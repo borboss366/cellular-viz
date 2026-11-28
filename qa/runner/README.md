@@ -49,8 +49,10 @@ day at main's head, inside its daytime window (08–20 UTC, clear of the ML jobs
 ```
 sh <RUNNER_HOME>/qa/commit-checks.sh   # in QA_HOME: commit only qa/check-*.mjs, todo.json, builds.json and the .md/.json
                                        # reports as "QA box"; never videos/screenshots, never pushes; nothing changed = no-op
-sh <RUNNER_HOME>/qa/test-pr.sh         # PR from ~/.cache/cellular-viz-runner/test-pr, else newest open PR labelled
-                                       # runner-test: /tmp/test-pr clone, node --check qa/runner/*.mjs + node --test; PASS/FAIL
+sh <RUNNER_HOME>/qa/test-pr.sh         # PR from ~/.cache/cellular-viz-runner/test-pr, else the OLDEST open PR labelled
+                                       # runner-test: /tmp/test-pr clone, node --check qa/runner/*.mjs + node --test; PASS/FAIL,
+                                       # then one comment on the PR (result, counts, failing tests, commit) and the label off
+                                       # (kept if the head moved during the run); TEST_PR_POST=0 prints it instead
 ```
 
 `board-sync.sh` prints at most 8 lines (failures first) and a count; `node qa/runner/board.mjs sync --verbose` prints all.
