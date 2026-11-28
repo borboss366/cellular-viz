@@ -1,0 +1,42 @@
+// qa/test-pr.sh, the box's gate for every PR (docs/TEAMS.md "Testing: who proves what", 28 Nov): labelled PRs are
+// worked through oldest first, and each run ends with one comment on the PR (PASS or FAIL, the counts, the commit)
+// and the label off. No network here: the script's shape (sh -n) and the rules it must keep.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const QA = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const SH = path.join(QA, 'test-pr.sh');
+
+test('test-pr.sh: the oldest labelled PR first; one result comment and the label off after a run; nothing posted for a refused PR', () => {
+  const sh = fs.readFileSync(SH, 'utf8');
+  const n = spawnSync('sh', ['-n', SH], { encoding: 'utf8' });
+  assert.equal(n.status, 0, n.stderr);
+  // the queue: the lowest number among the open runner-test PRs, never the newest
+  assert.match(sh, /gh pr list --repo "\$REPO" --label runner-test --state open --limit 100 --json number --jq 'map\(\.number\) \| min \/\/ empty'/);
+  assert.doesNotMatch(sh, /--limit 1 --json number --jq '\.\[0\]\.number/, 'the old newest-first pick is gone');
+  assert.match(sh, /oldest open PR labelled runner-test/);
+  // the comment: the result, the counts, the failing tests, the full commit; then the label off, unless the head moved
+  assert.match(sh, /\*\*test-pr: \$RESULT\*\* on \\`\$SHA\\`/);
+  assert.match(sh, /- tests: \$\{COUNTS:-/);
+  assert.match(sh, /COUNTS=\$\(grep -E '\^# \(tests\|pass\|fail\|cancelled\|skipped\|todo\) '/);
+  assert.match(sh, /gh pr comment "\$PR" --repo "\$REPO" --body-file "\$BODY"/);
+  assert.match(sh, /gh pr view "\$PR" --repo "\$REPO" --json headRefOid --jq \.headRefOid/);
+  assert.match(sh, /if \[ "\$NOW" != "\$SHA" \]; then\s+echo "label runner-test kept/, 'a head pushed during the run keeps its place in the queue');
+  assert.match(sh, /gh pr edit "\$PR" --repo "\$REPO" --remove-label runner-test/);
+  assert.match(sh, /TEST_PR_POST:-1\}" = 0/, 'TEST_PR_POST=0 prints the comment instead');
+  // the comment comes after the run: every refusal (guard, fetch, a moved head) exits 2 before it
+  const post = sh.indexOf('gh pr comment'), guard = sh.indexOf('refused PR #$PR: pull/$PR/head is');
+  assert.ok(guard > 0 && post > guard, 'the comment is posted only after the guard and the fetch passed');
+  assert.doesNotMatch(sh.slice(post), /exit 2/, 'no refusal after the comment');
+  assert.match(sh.slice(post), /exit \$FAIL\s*$/, 'the exit code is still the result');
+  // the guard itself is unchanged: open, a branch in this repo, an author on RUNNER_AUTHORS, the exact commit
+  assert.match(sh, /RUNNER_AUTHORS/); assert.match(sh, /head branch is not in/);
+  // the comment carries names of tests and files only, never the corpus lines (R9: they stay in the box's output)
+  const body = sh.slice(sh.indexOf('BODY=$(mktemp)'), post);
+  assert.doesNotMatch(body, /corpus/);
+  assert.match(body, /<!-- pi -->/);
+});

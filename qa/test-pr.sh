@@ -2,9 +2,14 @@
 # Test a runner PR before it is merged, in a scratch clone at /tmp/test-pr: the runner's unit tests
 # (node --test qa/runner/test/*.test.mjs) and a syntax check (node --check) of every qa/runner/*.mjs and qa/*.mjs file
 # (the check scripts too: check-shared runs after every page build), then a
-# one-line summary. Writes nothing to the QA tree, the runner clone or GitHub. No arguments; the PR is
+# one-line summary. Writes nothing to the QA tree or the runner clone. No arguments; the PR is
 #   1. the number in ~/.cache/cellular-viz-runner/test-pr (or $TEST_PR_FILE), written by QA box's file tool, else
-#   2. the newest open PR labelled runner-test (gh, the box's login).
+#   2. the OLDEST open PR labelled runner-test (gh, the box's login; docs/TEAMS.md "Testing: who proves what",
+#      28 Nov: labelled PRs are worked through in order, the newest no longer starves the rest).
+# After a run (PASS or FAIL) it posts one comment on the PR (the result, the counts, the failing tests, the commit)
+# and removes the runner-test label, so both teams read the outcome there (TEAMS.md, the same section). The label stays
+# when the PR's head moved during the run (that commit is untested: the next run takes it). Nothing is posted for a PR
+# the guard refuses or a run that never started. TEST_PR_POST=0 prints the comment instead of posting it.
 # It never takes the PR from an argument. Like the runner (guard rail 2 in runner.mjs) it only runs a PR that is open,
 # whose head branch is in this repo (no forks) and whose author is on RUNNER_AUTHORS (runner.env, default borboss366),
 # and only the exact commit the API showed; anything else exits 2 before any of the PR's code is fetched.
@@ -26,8 +31,9 @@ if [ -f "$PR_FILE" ]; then
   [ -n "$PR" ] && echo "PR #$PR (from $PR_FILE)"
 fi
 if [ -z "$PR" ]; then
-  PR=$(gh pr list --repo "$REPO" --label runner-test --state open --limit 1 --json number --jq '.[0].number // empty' 2>/dev/null)
-  [ -n "$PR" ] && echo "PR #$PR (newest open PR labelled runner-test)"
+  # oldest first: the lowest number among the open PRs with the label (numbers grow with creation time)
+  PR=$(gh pr list --repo "$REPO" --label runner-test --state open --limit 100 --json number --jq 'map(.number) | min // empty' 2>/dev/null)
+  [ -n "$PR" ] && echo "PR #$PR (oldest open PR labelled runner-test)"
 fi
 if [ -z "$PR" ]; then
   echo "test-pr: no PR: write its number to $PR_FILE or label it runner-test"
@@ -70,11 +76,11 @@ cd "$DIR" || exit 2
 
 FAIL=0
 echo "== node --check qa/runner/*.mjs qa/*.mjs"
-CHECKED=0
+CHECKED=0; SYNTAX_BAD=""; COUNTS=""; NOTOK=""
 for f in qa/runner/*.mjs qa/*.mjs; do
   [ -f "$f" ] || continue
   CHECKED=$((CHECKED + 1))
-  node --check "$f" || { echo "syntax error: $f"; FAIL=1; }
+  node --check "$f" || { echo "syntax error: $f"; FAIL=1; SYNTAX_BAD="$SYNTAX_BAD, syntax error: $f"; }
 done
 echo "$CHECKED files checked"
 
@@ -91,6 +97,9 @@ else
   # failures, skipped tests with their reason ("ok N - name # SKIP why"), the real corpus's "corpus:" lines
   # (ids and numbers only, corpus.test.mjs checks that), then the TAP totals
   grep -E '^not ok|# SKIP|^ *# corpus: |^# (tests|suites|pass|fail|cancelled|skipped|todo|duration_ms)' "$OUT" | sed 's/^ *//'
+  # for the PR comment: the totals on one line, and the failing tests (names only: no output, no stack)
+  COUNTS=$(grep -E '^# (tests|pass|fail|cancelled|skipped|todo) ' "$OUT" | sed 's/^# //' | tr '\n' ',' | sed 's/,$//; s/,/, /g')
+  NOTOK=$(grep -E '^ *not ok' "$OUT" | sed 's/^ *//' | cut -c1-200 | head -n 30)
   if [ $RC -ne 0 ]; then
     FAIL=1
     # every failure with its location and assertion message (not the stack), so one run gives the whole picture
@@ -123,5 +132,36 @@ else
   rm -f "$OUT"
 fi
 
-if [ $FAIL -eq 0 ]; then echo "PASS: PR #$PR"; else echo "FAIL: PR #$PR"; fi
+if [ $FAIL -eq 0 ]; then RESULT=PASS; else RESULT=FAIL; fi
+echo "$RESULT: PR #$PR"
+
+# ---- the result on the PR (TEAMS.md 28 Nov): one comment, then the label off -------------------------------------
+BODY=$(mktemp)
+{
+  echo "**test-pr: $RESULT** on \`$SHA\`"
+  echo
+  echo "- tests: ${COUNTS:-no totals (see the box's output)}"
+  echo "- syntax: $CHECKED files checked with node --check$SYNTAX_BAD"
+  if [ -n "${NOTOK:-}" ]; then
+    echo "- failing (the first 30):"
+    echo '```'
+    echo "$NOTOK"
+    echo '```'
+  fi
+  echo
+  echo "qa/test-pr.sh on the box, $(date -u '+%Y-%m-%d %H:%M') UTC. The label runner-test comes off with this comment."
+  echo '<!-- pi -->'
+} > "$BODY"
+if [ "${TEST_PR_POST:-1}" = 0 ]; then
+  echo "-- the comment (TEST_PR_POST=0: not posted):"; cat "$BODY"
+else
+  if gh pr comment "$PR" --repo "$REPO" --body-file "$BODY" >/dev/null 2>&1; then echo "posted the result on PR #$PR"
+  else echo "test-pr: could not post the result on PR #$PR (gh); the label stays"; rm -f "$BODY"; exit $FAIL; fi
+  NOW=$(gh pr view "$PR" --repo "$REPO" --json headRefOid --jq .headRefOid 2>/dev/null)
+  if [ "$NOW" != "$SHA" ]; then
+    echo "label runner-test kept: the head moved during the run (now ${NOW:-unknown}); the next run tests it"
+  elif gh pr edit "$PR" --repo "$REPO" --remove-label runner-test >/dev/null 2>&1; then echo "label runner-test removed from PR #$PR"
+  else echo "test-pr: could not remove the label from PR #$PR (gh)"; fi
+fi
+rm -f "$BODY"
 exit $FAIL
