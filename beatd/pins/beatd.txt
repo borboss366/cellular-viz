@@ -1,0 +1,20 @@
+# beatd's live env, pinned on the Mac (Apple M3 Pro, macOS 14.3): every package of beatd/pins/madmom.txt (the madmom
+# source runs in it), plus sounddevice for the live input (--in) and its cffi and pycparser. sounddevice's macOS wheel
+# bundles PortAudio. beatd's core, the file input and its tests need none of this: plain python3 runs them.
+# Rebuild from the worktree root (tools/start-beatd.sh wants it at beatd/.venv: change the .venv path to that):
+# conda create -y -p ./.venv python=3.10.22
+# .venv/bin/python -m pip install -r beatd/pins/beatd.txt
+# The same steps for beatd/test-mac.sh, run in order from the repo root (nothing else here is run):
+# build: conda create -y -p .venv python=3.10.22
+# build: .venv/bin/python -m pip install -r beatd/pins/beatd.txt
+cffi==2.1.1
+madmom @ git+https://github.com/CPJKU/madmom.git@27f032e8947204902c675e5e341a3faf5dc86dae
+mido==1.3.3
+numpy==2.2.6
+packaging==26.3
+pip==26.2.2
+pycparser==3.11
+scipy==1.15.3
+setuptools==84.2.1
+sounddevice==0.5.6
+wheel==0.48.0
