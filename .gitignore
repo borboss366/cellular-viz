@@ -156,3 +156,4 @@ qa-audio/
 
 # JetBrains IDE settings (WebStorm)
 .idea/
+/beatd/.venv/

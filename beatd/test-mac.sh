@@ -5,8 +5,10 @@
 #
 # For each tracker (aubio, madmom, beatnet): remove .venv, build it fresh from the "# build:" lines of
 # beatd/pins/<id>.txt only, run beatd/pins/smoke_<id>.py and compare its "120 bpm:", "128 bpm:" and "delay:" lines with
-# beatd/pins/<id>.md ("speed:" is printed, not compared), remove .venv. Then beatd's own tests (python3 -m
-# beatd.selftest, node --test qa/runner/test/beatd.test.mjs), and the timing test, which is "not run" until it exists.
+# beatd/pins/<id>.md ("speed:" is printed, not compared), remove .venv. Then beatd's live env the same way, from
+# beatd/pins/beatd.txt, and in it: sounddevice lists the input devices (listing opens no device, so macOS asks nothing)
+# and python -m beatd.test_audio runs; remove .venv. Then beatd's own tests (python3 -m beatd.selftest, node --test
+# qa/runner/test/beatd.test.mjs), and the timing test, which is "not run" until it exists.
 #
 # Refuses (exit 2, one line "refused: <reason>", nothing run) unless: macOS on arm64, a clean checkout (untracked files
 # included), OBS and Resolume not running, conda, node and python3 on PATH. stdout is only the summary; every step's
@@ -105,6 +107,24 @@ for id in $TRACKERS; do
   fi
   rm -rf .venv
 done
+
+# beatd's live env, and the audio checks in it: the device list (no device opened) and the file input's tests
+rm -rf .venv
+t0=$(date +%s)
+why=$(build beatd)
+if [ $? -eq 0 ]; then
+  line PASS "env beatd: PASS $(( $(date +%s) - t0 )) s"
+  if .venv/bin/python -c 'import sounddevice as sd; ins = [d["name"] for d in sd.query_devices() if d["max_input_channels"] > 0]; print("sounddevice", sd.__version__, "input devices:", len(ins), ins)' > "$LOG/beatd-audio.log" 2>&1 < /dev/null; then
+    ndev=$(sed -n 's/^sounddevice .* input devices: \([0-9]*\) .*/\1/p' "$LOG/beatd-audio.log" | head -n 1)
+    if .venv/bin/python -m beatd.test_audio >> "$LOG/beatd-audio.log" 2>&1 < /dev/null; then
+      line PASS "beatd audio: PASS $(grep -m 1 '^beatd test_audio: ' "$LOG/beatd-audio.log") | input devices: ${ndev:-?}"
+    else line FAIL "beatd audio: FAIL exit $? ($(tail -n 1 "$LOG/beatd-audio.log"))"; fi
+  else line FAIL "beatd audio: FAIL sounddevice cannot list the devices ($(tail -n 1 "$LOG/beatd-audio.log"))"; fi
+else
+  line FAIL "env beatd: FAIL $why (see env-beatd.log)"
+  line 'not run' "beatd audio: not run (no env)"
+fi
+rm -rf .venv
 
 if python3 -m beatd.selftest > "$LOG/beatd-selftest.log" 2>&1 < /dev/null; then line PASS "beatd selftest: PASS"
 else line FAIL "beatd selftest: FAIL exit $? ($(tail -n 1 "$LOG/beatd-selftest.log"))"; fi
