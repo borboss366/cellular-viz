@@ -16,6 +16,9 @@ read(now_ms) -> None before the first beat, else { t, beats, bpm, confidence, st
   confidence  madmom's own number: the RNN's beat activation (0-1) at the frame of the last beat. No other score.
   state       'waiting' until two beats have been seen; then 'locked' while the last beat is less than 2 periods old,
               'lost' after that
+madmom's online DBN has no threshold and may keep reporting beats on a noise floor; the state can stay 'locked' then,
+and the low confidence is what shows it: 0.006-0.023 on noise against a median of 0.29 on the 128 bpm clicks (but 0.023
+on the 120 bpm clicks, where its beat lands one frame before the activation peak; beatd/test_madmom.py logs both).
 A beat madmom reports on a block's frame gets that block's t_wall_ms (madmom's own frame time, the convention of the
 smoke script's numbers), plus DELAY_MS.
 """

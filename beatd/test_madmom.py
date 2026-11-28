@@ -14,7 +14,11 @@ real-time pace -> core.run -> the madmom source. Expected beat k is heard at sta
   - CPU: every block's feed after the first takes at most FEED_MS = 5 ms of the feeding thread's CPU time (beatd's
     budget is 10 ms, one block); the first feed of a fresh source, which pays madmom's one-time setup (measured 9.6 to
     10 ms), at most FIRST_FEED_MS = 20 ms: the input's queue absorbs one late block
-  - after the clicks, 4 s of the noise floor: the last message's state is lost
+  - after the clicks, 4 s of the noise floor alone: reported as madmom does (user decision, 29 Nov). madmom's online DBN
+    has no threshold and may keep beating on a noise floor, so no state is asserted there; the states seen, the bpm and
+    the confidence of the beats reported on noise alone go to stderr. Asserted: every message stays valid, and each
+    beat's confidence (on clicks and on noise alike) is the RNN's activation at that beat's frame, read independently
+    from the RNN's output
   - plain python3 without madmom (python3 -S, no site-packages): making the source fails with one line naming
     beatd/.venv and beatd/pins/beatd.txt
 Exit 0 and one line 'beatd test_madmom: ok (N checks)', else the first failure.
@@ -63,6 +67,13 @@ class Recorded(madmom_source.MadmomSource):
     def start(self, rate):
         super().start(rate)
         self.beats, self.feed_ms, self.feed_wall_ms = [], [], []
+        self.acts, rnn = [], self.rnn
+
+        def rnn_seen(sig, **kw):    # the RNN's own output, frame by frame, to check confidence against
+            act = rnn(sig, **kw)
+            self.acts.append(float(self.np.asarray(act).ravel()[-1]))
+            return act
+        self.rnn = rnn_seen
 
     def feed(self, samples, t_wall_ms):
         t0, w0, n = time.thread_time(), time.perf_counter(), self.seen
@@ -70,7 +81,8 @@ class Recorded(madmom_source.MadmomSource):
         self.feed_ms.append((time.thread_time() - t0) * 1000.0)
         self.feed_wall_ms.append((time.perf_counter() - w0) * 1000.0)
         if self.seen != n:
-            self.beats.append(self.last_ms)
+            r = self.read(t_wall_ms)
+            self.beats.append((self.last_ms, r['confidence'], round(self.acts[-1], 4), r['bpm']))
 
 
 def no_env():
@@ -105,7 +117,10 @@ def track(click, bpm, tmp):
     start = inp.start_ms
     want = [start + t * 1000.0 for t in times if t >= WARMUP_S]
     last_click = start + times[-1] * 1000.0
-    got = [b for b in src.beats if start + WARMUP_S * 1000.0 - MATCH_MS <= b <= last_click + period / 2]
+    ok(src.beats and all(c == a for _, c, a, _ in src.beats),
+       f'{bpm} bpm: every beat\'s confidence is the RNN activation at its frame '
+       f'({[(round(t - start), c, a) for t, c, a, _ in src.beats if c != a][:3]})')
+    got = [b for b, _, _, _ in src.beats if start + WARMUP_S * 1000.0 - MATCH_MS <= b <= last_click + period / 2]
     errs = []
     for w in want:
         near = [b - w for b in got if abs(b - w) <= MATCH_MS]
@@ -141,8 +156,12 @@ def track(click, bpm, tmp):
     ok(max(fm[1:]) <= FEED_MS, f'{bpm} bpm: every feed after the first takes at most {FEED_MS:g} ms CPU '
                                f'(worst {max(fm[1:]):.2f})')
     ok(fm[0] <= FIRST_FEED_MS, f'{bpm} bpm: the first feed takes at most {FIRST_FEED_MS:g} ms CPU ({fm[0]:.2f})')
+    clicks = [c for t, c, _, _ in src.beats if start + WARMUP_S * 1000.0 <= t <= end_ms]
+    log(f'beatd test_madmom: {bpm} bpm: confidence of the beats on clicks after {WARMUP_S:g} s: median '
+        f'{statistics.median(clicks):.3f}, range {min(clicks):.3f} to {max(clicks):.3f}')
     noise = [m for m in sent if m['t'] > end_ms]
-    return worst, noise, start
+    noise_beats = [(round((t - end_ms) / 1000, 2), bp, c) for t, c, _, bp in src.beats if t > end_ms]
+    return worst, noise, noise_beats
 
 
 def main():
@@ -152,18 +171,21 @@ def main():
     tails, worst = [], 0.0
     try:
         for bpm in (120, 128):
-            w, noise, start = track(click, bpm, tmp)
+            w, noise, noise_beats = track(click, bpm, tmp)
             worst = max(worst, w)
-            tails.append((bpm, noise, start))
+            tails.append((bpm, noise, noise_beats))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     log(f'beatd test_madmom: worst {worst:.1f} ms')
-    # last: the noise tails, so every other check above has run
-    for bpm, noise, start in tails:
-        st = noise[-1]['state'] if noise else None
-        log(f'beatd test_madmom: {bpm} bpm: after {NOISE_S:g} s of the noise floor alone: {st}, bpm {noise[-1]["bpm"]}, '
-            f'beats {noise[-1]["beats"]}' if noise else f'beatd test_madmom: {bpm} bpm: no message after the clicks')
-        ok(st == 'lost', f'{bpm} bpm: after {NOISE_S:g} s of the noise floor alone the state is {st}, not lost')
+    # the noise floor alone: reported as madmom does, logged, no state asserted (user decision, 29 Nov)
+    for bpm, noise, noise_beats in tails:
+        ok(noise, f'{bpm} bpm: messages during the {NOISE_S:g} s of noise alone')
+        states = []
+        for m in noise:
+            if not states or states[-1] != m['state']:
+                states.append(m['state'])
+        log(f'beatd test_madmom: {bpm} bpm: {NOISE_S:g} s of the noise floor alone: states {" -> ".join(states)}; '
+            f'{len(noise_beats)} beats reported there (s after the clicks, bpm, confidence): {noise_beats}')
     print(f'beatd test_madmom: ok ({checks} checks)', flush=True)
     return 0
 
