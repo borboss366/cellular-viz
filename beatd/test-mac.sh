@@ -1,0 +1,130 @@
+#!/bin/sh
+# beatd/test-mac.sh: the Mac run (docs/TEAMS.md, "Testing: who proves what", layer 3).
+#
+#   sh beatd/test-mac.sh        from anywhere inside a clean checkout; no arguments, nothing to configure
+#
+# For each tracker (aubio, madmom, beatnet): remove .venv, build it fresh from the "# build:" lines of
+# beatd/pins/<id>.txt only, run beatd/pins/smoke_<id>.py and compare its "120 bpm:", "128 bpm:" and "delay:" lines with
+# beatd/pins/<id>.md ("speed:" is printed, not compared), remove .venv. Then beatd's own tests (python3 -m
+# beatd.selftest, node --test qa/runner/test/beatd.test.mjs), and the timing test, which is "not run" until it exists.
+#
+# Refuses (exit 2, one line "refused: <reason>", nothing run) unless: macOS on arm64, a clean checkout (untracked files
+# included), OBS and Resolume not running, conda, node and python3 on PATH. stdout is only the summary; every step's
+# output goes to its own file in a fresh mktemp -d folder outside the checkout, named on the last line. Exit 0 when
+# nothing failed, 1 when anything failed ("not run" is not a failure). On any end, Control-C included, the checkout is
+# clean again: no .venv (the smoke scripts' wav files live in it), no __pycache__. POSIX sh. Plain ASCII.
+
+TRACKERS='aubio madmom beatnet'
+
+refuse() { echo "refused: $1"; exit 2; }
+
+# ---- preconditions
+[ "$(uname -s 2>/dev/null)" = Darwin ] || refuse "not macOS"
+[ "$(uname -m 2>/dev/null)" = arm64 ] || refuse "not arm64 ($(uname -m 2>/dev/null))"
+command -v git >/dev/null 2>&1 || refuse "no git on PATH"
+ROOT=$(cd "$(dirname "$0")" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null)
+[ -n "$ROOT" ] && [ -f "$ROOT/beatd/test-mac.sh" ] || refuse "not inside a cellular-viz checkout"
+cd "$ROOT" || refuse "cannot enter $ROOT"
+dirty=$(git status --porcelain 2>/dev/null | head -n 3 | awk '{ printf "%s%s", (n++ ? ", " : ""), $2 }')
+[ -z "$dirty" ] || refuse "the checkout is not clean ($dirty)"
+# the run must never happen during a set; OBS or Resolume running is the sign the script can see
+for p in OBS Arena Avenue; do
+  pgrep -ix "$p" >/dev/null 2>&1 && refuse "$p is running (never during a set)"
+done
+for c in conda node python3; do
+  command -v "$c" >/dev/null 2>&1 || refuse "no $c on PATH"
+done
+
+# ---- the run
+TMP=${TMPDIR:-/tmp}
+LOG=$(mktemp -d "${TMP%/}/beatd-mac-run.XXXXXX") || refuse "mktemp -d failed"
+export PYTHONDONTWRITEBYTECODE=1
+STARTED=$(date '+%Y-%m-%d %H:%M:%S')
+
+cleanup() {
+  rm -rf "$ROOT/.venv"
+  find "$ROOT/beatd" -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+NPASS=0; NFAIL=0; NNOT=0; OUT=''
+line() {   # status text : one summary line, counted
+  case "$1" in PASS) NPASS=$((NPASS + 1)) ;; FAIL) NFAIL=$((NFAIL + 1)) ;; *) NNOT=$((NNOT + 1)) ;; esac
+  OUT="$OUT$2
+"
+}
+
+build() {   # id : runs the "# build:" lines of beatd/pins/<id>.txt in order; prints why on failure
+  pins="beatd/pins/$1.txt"
+  [ -f "$pins" ] || { echo "no $pins"; return 1; }
+  steps=$(sed -n 's/^# build: //p' "$pins")
+  [ -n "$steps" ] || { echo "no # build: lines in $pins"; return 1; }
+  # the whole recipe is checked before any of it runs
+  bad=$(printf '%s\n' "$steps" | grep -v -E '^(conda create -y -p \.venv |\.venv/bin/python -m pip install )' | head -n 1)
+  [ -n "$bad" ] || bad=$(printf '%s\n' "$steps" | grep -E "[;&|\`$<>()\\\\'\"*?[]" | head -n 1)
+  [ -z "$bad" ] || { echo "refused build line: $bad"; return 1; }
+  n=0
+  set -f
+  while IFS= read -r s; do
+    n=$((n + 1))
+    echo "\$ $s" >> "$LOG/env-$1.log"
+    # shellcheck disable=SC2086 # the line is split into words on purpose; globbing is off and metacharacters refused
+    $s >> "$LOG/env-$1.log" 2>&1 < /dev/null || { set +f; echo "build line $n failed"; return 1; }
+  done <<EOF
+$steps
+EOF
+  set +f
+}
+
+for id in $TRACKERS; do
+  rm -rf .venv
+  t0=$(date +%s)
+  why=$(build "$id")
+  if [ $? -eq 0 ]; then
+    line PASS "env $id: PASS $(( $(date +%s) - t0 )) s"
+    .venv/bin/python "beatd/pins/smoke_$id.py" > "$LOG/smoke-$id.log" 2>&1 < /dev/null
+    rc=$?
+    speed=$(sed -n 's/^speed: //p' "$LOG/smoke-$id.log" | head -n 1)
+    got=''; fails=''
+    for key in '120 bpm' '128 bpm' delay; do
+      want=$(grep -m 1 "^$key: " "beatd/pins/$id.md")
+      have=$(grep -m 1 "^$key: " "$LOG/smoke-$id.log")
+      got="$got | ${have:-$key: missing}"
+      if [ -z "$want" ]; then fails="$fails; no $key line in $id.md"
+      elif [ -z "$have" ]; then fails="$fails; no $key line in the output"
+      elif [ "$want" != "$have" ]; then fails="$fails; expected \"$want\", actual \"$have\""; fi
+    done
+    if [ "$rc" -ne 0 ]; then line FAIL "smoke $id: FAIL exit $rc (see smoke-$id.log)${fails:+$fails}"
+    elif [ -n "$fails" ]; then line FAIL "smoke $id: FAIL ${fails#; } | speed: ${speed:-missing}"
+    else line PASS "smoke $id: PASS$got | speed: ${speed:-missing}"; fi
+  else
+    line FAIL "env $id: FAIL $why (see env-$id.log)"
+    line 'not run' "smoke $id: not run (no env)"
+  fi
+  rm -rf .venv
+done
+
+if python3 -m beatd.selftest > "$LOG/beatd-selftest.log" 2>&1 < /dev/null; then line PASS "beatd selftest: PASS"
+else line FAIL "beatd selftest: FAIL exit $? ($(tail -n 1 "$LOG/beatd-selftest.log"))"; fi
+if node --test qa/runner/test/beatd.test.mjs > "$LOG/beatd-node-test.log" 2>&1 < /dev/null; then line PASS "beatd node test: PASS"
+else line FAIL "beatd node test: FAIL exit $? (see beatd-node-test.log)"; fi
+
+# The audio interface, found as tools/mac-check.sh finds its "Line input" (every device with input channels, minus
+# BlackHole and the Mac's own microphone): its own result, read from its JSON
+sh tools/mac-check.sh --no-open --json > "$LOG/timing-mac-check.json" 2>&1 < /dev/null
+iface=$(sed -n 's/.*"status":"PASS","item":"Line input","detail":"\([^"]*\)".*/\1/p' "$LOG/timing-mac-check.json" | head -n 1)
+if [ -n "$iface" ]; then line 'not run' "timing test: not run (no timing test yet; interface: $iface)"
+else line 'not run' "timing test: not run (no audio interface)"; fi
+
+if [ "$NFAIL" -eq 0 ]; then result=PASS; else result=FAIL; fi
+echo "beatd mac run"
+echo "commit: $(git rev-parse HEAD)"
+echo "machine: macOS $(sw_vers -productVersion) ($(sw_vers -buildVersion)) $(uname -m), $(sysctl -n machdep.cpu.brand_string)"
+echo "date: $STARTED"
+printf '%s' "$OUT"
+echo "result: $result ($NPASS passed, $NFAIL failed, $NNOT not run)"
+echo "log: $LOG"
+[ "$NFAIL" -eq 0 ] || exit 1
+exit 0
