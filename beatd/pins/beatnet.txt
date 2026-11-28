@@ -3,6 +3,10 @@
 # .venv/bin/python -m pip install --no-build-isolation -r beatd/pins/beatnet.txt
 # order matters: madmom builds against the numpy and Cython already in .venv (no build isolation), and needs
 # setuptools<81 at run time (pkg_resources). madmom and BeatNet come from their own repositories at fixed commits.
+# The same steps for beatd/test-mac.sh, run in order from the repo root (nothing else here is run):
+# build: conda create -y -p .venv python=3.10.22 portaudio
+# build: .venv/bin/python -m pip install numpy==1.23.5 Cython==3.3.2 setuptools==80.10.2
+# build: .venv/bin/python -m pip install --no-build-isolation -r beatd/pins/beatnet.txt
 absl-py==2.5.1
 audioread==3.1.0
 BeatNet @ git+https://github.com/mjhydri/BeatNet.git@81cedd4beeb7235262db80969a0c9ce9a48a0ed4
