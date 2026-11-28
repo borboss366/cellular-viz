@@ -22,8 +22,15 @@ test('bakeoff scorer: exact, shifted, half-beat off, double tempo and silence on
     { tracker: 'offbeat', status: 'ok', beats: ref.map(t => [t + 0.25, t + 0.25]) },
     { tracker: 'double', status: 'ok', beats: grid(240, 0, 60).map(t => [t, t]) },
     { tracker: 'dead', status: 'dropped', why: 'did not install within 3600 s: no compiler' },
+    { tracker: 'whole', status: 'ok', offline: true, beats: ref.map(t => [t, null]) },   // BeatNet's fallback / btrack
   ] });
   const by = Object.fromEntries(res.candidates.map(c => [c.id, c]));
+  // an offline row (it saw the whole file): scored for in, but no delay, and the report says offline
+  assert.equal(by.whole.in, 100); assert.equal(by.whole.offline, true); assert.equal(by.whole.delayMs, null);
+  assert.equal(by.exact.offline, false);
+  const wmd = B.renderRecording(res);
+  assert.match(wmd, /\| whole \(offline\) \| 100 \|.*\| offline \(saw the whole file\) \|/);
+  assert.match(wmd, /\| exact \| 100 \|/);
   assert.equal(by.exact.in, 100); assert.equal(by.exact.inRaw, 100); assert.equal(by.exact.shiftMs, 0);
   assert.deepEqual(by.exact.delayMs && [by.exact.delayMs.median, by.exact.delayMs.p90], [120, 120], 'reported 120 ms after the beat');
   assert.equal(by.exact.cpuPerAudioS, 0.02);
@@ -103,11 +110,19 @@ test('bakeoff.sh: a fixed script for QA box (sh -n), named session and row only,
   assert.match(sh, /OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1/, 'one BLAS thread: CPU compares trackers, not BLAS builds');
   assert.match(sh, /sys\.modules\.setdefault\("pyaudio"/, 'BeatNet imports with the pyaudio stand-in');
   // the git installs are pinned to commits, Cython 3.0.x for madmom's build
-  const pins = ['madmom.txt', 'beatnet.txt', 'beatnet.nodeps.txt'].map(f => fs.readFileSync(path.join(QA, 'bakeoff', f), 'utf8')).join('\n');
-  for (const m of pins.matchAll(/git\+https:\/\/github\.com\/\S+/g)) assert.match(m[0], /@[0-9a-f]{40}$/, `pinned: ${m[0]}`);
+  const pins = ['madmom.txt', 'beatnet.txt', 'beatnet.nodeps.txt', 'btrack.txt'].map(f => fs.readFileSync(path.join(QA, 'bakeoff', f), 'utf8')).join('\n');
+  const gits = [...pins.matchAll(/^[^#\n]*(git\+https:\/\/github\.com\/\S+)/gm)].map(m => m[1]);
+  assert.equal(gits.length, 4, gits.join(' '));
+  for (const g of gits) assert.match(g, /@[0-9a-f]{40}(#subdirectory=[\w/.-]+)?$/, `pinned to a commit (BeatNet has no tags: no @1.2.0): ${g}`);
+  // the arms (VIZ research, 28 Nov): madmom-house in madmom's venv; btrack the replacement when an arm dies
+  assert.match(sh, /TRACKERS=\$\{\*:-aubio madmom madmom-house beatnet\}/);
+  assert.match(sh, /madmom-house\) echo madmom ;;/, 'madmom-house uses madmom\'s install list and venv');
+  assert.match(sh, /\[ -n "\$DEAD" \] && \[ "\$REPLACE" != 0 \]; then .*run_arm btrack/, 'btrack only when an arm was dropped or failed');
+  assert.match(sh, /REPLACE=\$\{BAKEOFF_REPLACE:-1\}/);
+  assert.match(fs.readFileSync(path.join(QA, 'bakeoff', 'btrack.pre.txt'), 'utf8'), /^scikit-build-core$/m);
   assert.match(fs.readFileSync(path.join(QA, 'bakeoff', 'madmom.pre.txt'), 'utf8'), /^Cython==3\.0\.\d+$/m);
   assert.doesNotMatch(sh, /\bapt(-get)?\b\s+install/, 'no apt');
-  for (const id of ['aubio', 'madmom', 'beatnet']) assert.ok(fs.existsSync(path.join(QA, 'bakeoff', `${id}.txt`)), `qa/bakeoff/${id}.txt`);
+  for (const id of ['aubio', 'madmom', 'beatnet', 'btrack']) assert.ok(fs.existsSync(path.join(QA, 'bakeoff', `${id}.txt`)), `qa/bakeoff/${id}.txt`);
   // a usage error: no session and row
   const u = spawnSync('sh', [path.join(QA, 'bakeoff.sh')], { encoding: 'utf8' });
   assert.notEqual(u.status, 0); assert.match(u.stderr, /usage/);
@@ -126,6 +141,18 @@ test('bakeoff runner: the three trackers in their online modes, beats as [t, at]
   assert.match(py, /aubio\.tempo\('default', win, hop, rate\)/); assert.match(py, /win, hop = 512, 256/, 'aubio command line defaults');
   assert.match(py, /'build': numpy_build\(\)/, 'the numpy / BLAS build is recorded');
   assert.doesNotMatch(py, /argparse[\s\S]*add_argument\('--(threshold|bpm|tempo|min_bpm|max_bpm)/, 'no per-recording settings');
+  // madmom-house: one fixed range for every recording, its own row next to madmom at the authors' defaults
+  assert.match(py, /HOUSE_BPM = \(110, 140\)/);
+  assert.match(py, /'madmom-house': \{'run': run_madmom_house/);
+  assert.match(py, /DBNBeatTrackingProcessor\(fps=fps, online=True, min_bpm=bpm_range\[0\], max_bpm=bpm_range\[1\]\)/);
+  // BeatNet falls back to its offline mode (an offline-only row); btrack is offline-only
+  assert.match(py, /mode='offline', inference_model='DBN'/);
+  assert.match(py, /'btrack': \{'run': run_btrack/); assert.match(py, /detect_beats\(/);
+  assert.match(py, /'offline': offline/, 'the result says offline');
+  // the per-beat lines (VIZ research's format)
+  assert.match(py, /'\.beats\.jsonl'/);
+  for (const k of ['t_wall', 'beat_index', 'bpm', 'confidence', 'latency_ms']) assert.match(py, new RegExp(`'${k}': `), k);
+  assert.match(py, /tr\.get_bpm\(\)\), float\(tr\.get_confidence\(\)\)/, 'aubio\'s own tempo and confidence');
   const ref = fs.readFileSync(path.join(QA, 'bakeoff_ref.py'), 'utf8');
   assert.match(ref, /Audio2Beats\(checkpoint_path=a\.model, device='cpu', dbn=False\)/, 'the same Beat This! call as ref_beats.py');
 });

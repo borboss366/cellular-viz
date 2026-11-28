@@ -7,7 +7,9 @@
 #   e.g.  sh qa/bakeoff.sh conductor-20261126-223503 wired-1
 # <session>: the conductor session whose recording is compared (<sessions>/<session>.wav, with its .jsonl log and
 # .wav.json when they are there); <row>: the name the report uses (wired-1, mic-1, mix-1). Trackers: aubio madmom
-# beatnet by default (qa/bakeoff/<id>.txt).
+# madmom-house beatnet by default (qa/bakeoff/<id>.txt; madmom-house is madmom with the house sets' 110-140 bpm range,
+# in madmom's venv). btrack is the replacement (VIZ research, 28 Nov): it runs when an arm was dropped or failed
+# (BAKEOFF_REPLACE=0: never), offline-only. Each arm also writes <id>.beats.jsonl (qa/bakeoff_run.py).
 #
 # Steps, each one line of output:
 #   1. the reference: Beat This! over the recording (the venv of qa/ref-beats.sh; run that script once first)
@@ -19,7 +21,8 @@
 #   3. the scorer (qa/bakeoff-score.mjs): <out>/report.md and <out>/result.json
 # Output: <data>/bakeoff/<row>/ (outside git). The recording is read in place, never copied; the outputs hold beat
 # times and numbers only, no names (R9). Heavy steps wait for the GPU lock (qa/gpu-lock.sh), as the runner does.
-# Nothing is tuned to the recording; each tracker runs with its authors' online defaults.
+# Nothing is tuned to the recording; each tracker runs with its authors' online defaults (madmom-house: one genre range,
+# 110-140 bpm, the same for every recording, as its own row beside madmom's defaults).
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 DATA=${QA_DATA_DIR:-/home/puggie/pi-durable-worker/data/qa-audio}
@@ -35,8 +38,10 @@ die() { echo "bakeoff.sh: $*" >&2; exit 1; }
 SESSION=$1; ROW=$2; shift 2
 echo "$SESSION" | grep -Eq '^conductor-[0-9]{8}-[0-9]{6}(-[a-z0-9]{1,8})?$' || die "not a session name: $SESSION"
 echo "$ROW" | grep -Eq '^[a-z][a-z0-9-]{0,23}$' || die "not a row name (like wired-1): $ROW"
-TRACKERS=${*:-aubio madmom beatnet}
-for id in $TRACKERS; do [ -f "$HERE/bakeoff/$id.txt" ] || die "no install list qa/bakeoff/$id.txt for tracker $id"; done
+TRACKERS=${*:-aubio madmom madmom-house beatnet}
+REPLACE=${BAKEOFF_REPLACE:-1}
+base_of() { case $1 in madmom-house) echo madmom ;; *) echo "$1" ;; esac; }   # the install list and venv an arm uses
+for id in $TRACKERS btrack; do b=$(base_of "$id"); [ -f "$HERE/bakeoff/$b.txt" ] || die "no install list qa/bakeoff/$b.txt for tracker $id"; done
 
 WAV=$SESS/$SESSION.wav; LOG=$SESS/$SESSION.jsonl; WJ=$SESS/$SESSION.wav.json
 [ -f "$WAV" ] || die "no recording $WAV"
@@ -84,21 +89,23 @@ check_import() {   # id -> the import that proves the tracker is usable
     aubio) echo 'import aubio' ;;
     madmom) echo 'import madmom.features.beats' ;;
     beatnet) echo 'import sys, types; sys.modules.setdefault("pyaudio", types.ModuleType("pyaudio")); from BeatNet.BeatNet import BeatNet' ;;
+    btrack) echo 'import btrack_beat_tracker' ;;
     *) echo 'pass' ;;
   esac
 }
-for id in $TRACKERS; do
-  VENV=$DATA/.venv-bakeoff-$id; PY=$VENV/bin/python; REQ=$HERE/bakeoff/$id.txt; NODEPS=$HERE/bakeoff/$id.nodeps.txt
-  PRE=$HERE/bakeoff/$id.pre.txt
+run_arm() {   # id: install (or reuse) its venv, then run it; a dropped or failed arm is a row, never a stop
+  id=$1; b=$(base_of "$id")
+  VENV=$DATA/.venv-bakeoff-$b; PY=$VENV/bin/python; REQ=$HERE/bakeoff/$b.txt; NODEPS=$HERE/bakeoff/$b.nodeps.txt
+  PRE=$HERE/bakeoff/$b.pre.txt
   SUM=$(cat "$PRE" "$REQ" "$NODEPS" 2>/dev/null | cksum | cut -d' ' -f1)
   # madmom: the vote's venv (qa/ref-beats-vote.sh) already has a madmom that imports on this box (a git build, or the
   # prebuilt wheel with its metadata fixed); it is used as it is, nothing installed or changed in it
-  if [ "$id" = madmom ] && [ -x "$DATA/.venv-vote/bin/python" ] && "$DATA/.venv-vote/bin/python" -c "$(check_import madmom)" >/dev/null 2>&1; then
+  if [ "$b" = madmom ] && [ -x "$DATA/.venv-vote/bin/python" ] && "$DATA/.venv-vote/bin/python" -c "$(check_import madmom)" >/dev/null 2>&1; then
     PY=$DATA/.venv-vote/bin/python
-    echo "madmom: the vote's venv, madmom $("$PY" -c 'import importlib.metadata as m; print(m.version("madmom"))' 2>/dev/null || echo '?')"
+    echo "$id: the vote's venv, madmom $("$PY" -c 'import importlib.metadata as m; print(m.version("madmom"))' 2>/dev/null || echo '?')"
   elif [ ! -f "$VENV/.bakeoff-ok-$SUM" ]; then
-    echo "$id: installing (at most ${INSTALL_S} s) from qa/bakeoff/$id.txt"
-    LOGF=$OUT/$id.install.log
+    echo "$id: installing (at most ${INSTALL_S} s) from qa/bakeoff/$b.txt"
+    LOGF=$OUT/$b.install.log
     if make_venv "$VENV" > "$LOGF" 2>&1 && timeout "$INSTALL_S" sh -c '
         set -e
         if [ -f "$5" ]; then "$1" -m pip install -q -r "$5"; fi
@@ -110,7 +117,7 @@ for id in $TRACKERS; do
     else
       WHY=$(grep -v '^\s*$' "$LOGF" | tail -n 1 | cut -c1-180)
       note "$id" dropped "did not install within ${INSTALL_S} s: ${WHY:-no output}"
-      continue
+      return 0
     fi
   fi
   if timeout "$RUN_S" sh "$HERE/gpu-lock.sh" "bakeoff-$id-$ROW" "$PY" "$HERE/bakeoff_run.py" --tracker "$id" --wav "$WAV" --out "$OUT/$id.json"; then
@@ -118,7 +125,17 @@ for id in $TRACKERS; do
   elif [ ! -s "$OUT/$id.json" ] || ! grep -q '"status": "failed"' "$OUT/$id.json"; then
     note "$id" failed "no result within ${RUN_S} s or the run crashed (see the output above)"
   fi
+}
+rm -f "$OUT/btrack.json" "$OUT/btrack.beats.jsonl"   # the replacement row is only there when it ran this time
+DEAD=
+for id in $TRACKERS; do
+  run_arm "$id"
+  grep -q '"status": "ok"' "$OUT/$id.json" 2>/dev/null || DEAD="$DEAD $id"
 done
+# the replacement: btrack (offline-only) when an arm was dropped or failed, unless asked for already or switched off
+case " $TRACKERS " in *" btrack "*) ;; *)
+  if [ -n "$DEAD" ] && [ "$REPLACE" != 0 ]; then echo "replacement for$DEAD: btrack (offline-only)"; run_arm btrack; fi ;;
+esac
 
 # ---- 3. the score --------------------------------------------------------------------------------------------------
 set -- --row "$ROW" --ref "$OUT/ref.beats" --dir "$OUT" --md "$OUT/report.md" --json "$OUT/result.json"

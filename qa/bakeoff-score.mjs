@@ -155,14 +155,15 @@ export function oursFromLog(records, startCtx) {
   return out;
 }
 
-/** one candidate's numbers. cand: { id, status, why?, times (s, sorted), reports ([t, at] or null), cpu } */
+/** one candidate's numbers. cand: { id, status, why?, times (s, sorted), reports ([t, at] or null), cpu, offline? }
+ *  offline: the tracker saw the whole file (BeatNet's fallback, btrack): no delay, and its row says offline */
 export function scoreCandidate(refs, cand, points) {
   if (cand.status !== 'ok') return { id: cand.id, status: cand.status || 'failed', why: cand.why || null };
   const raw = classify(refs, cand.times), shift = constantShift(raw), fixed = shift ? classify(refs, cand.times, shift) : raw;
   const sr = shares(raw), sf = shares(fixed), rec = recoveries(fixed, points, refs), ok = rec.filter(num);
   const d = cand.reports ? delays(refs, cand.reports) : null;
   return {
-    id: cand.id, status: 'ok', beats: cand.times.length,
+    id: cand.id, status: 'ok', beats: cand.times.length, offline: !!cand.offline,
     inRaw: pct(sr.in), in: pct(sf.in), shiftMs: rnd(shift * 1000, 1),
     side: pct(sf.side), octave: pct(sf.octave), tempo: pct(sf.tempo), lost: pct(sf.lost), loose: pct(sf.loose),
     delayMs: d && d.length ? { median: rnd(median(d), 1), p90: rnd(pctile(d, 0.9), 1), n: d.length } : null,
@@ -185,7 +186,8 @@ export function scoreRecording({ row, refTimes, runs = [], records = null, start
   for (const r of runs) {
     const beats = Array.isArray(r.beats) ? r.beats.filter(b => Array.isArray(b) && num(b[0])) : [];
     cands.push(r.status === 'ok'
-      ? { id: r.tracker, status: 'ok', times: beats.map(b => b[0]).sort((a, b) => a - b), reports: beats.map(b => [b[0], num(b[1]) ? b[1] : b[0]]), cpu: r.cpuPerAudioS }
+      ? { id: r.tracker, status: 'ok', times: beats.map(b => b[0]).sort((a, b) => a - b), offline: !!r.offline,
+        reports: r.offline ? null : beats.map(b => [b[0], num(b[1]) ? b[1] : b[0]]), cpu: r.cpuPerAudioS }
       : { id: r.tracker, status: r.status || 'failed', why: r.why || null });
   }
   const played = shares(refs.filter(r => !r.gap).map(r => ({ ...r, cls: 'in' }))).playedS;
@@ -201,8 +203,8 @@ export function renderRecording(res) {
     '|---|---|---|---|---|---|---|---|---|---|---|'];
   for (const c of res.candidates) {
     if (c.status !== 'ok') { L.push(`| ${c.id} | ${c.status}: ${cell(c.why)} | | | | | | | | | |`); continue; }
-    const d = c.delayMs ? `${c.delayMs.median} / ${c.delayMs.p90}` : 'n/a';
-    L.push(`| ${c.id} | ${cell(c.in)} | ${cell(c.inRaw)} | ${cell(c.shiftMs)} | ${cell(c.side)} | ${cell(c.octave)} | ${cell(c.tempo)} | ${cell(c.lost)} | ${d} | ${cell(c.recovery.medianS)}; ${c.recovery.notIn60s} | ${cell(c.cpuPerAudioS)} |`);
+    const d = c.offline ? 'offline (saw the whole file)' : c.delayMs ? `${c.delayMs.median} / ${c.delayMs.p90}` : 'n/a';
+    L.push(`| ${c.offline ? `${c.id} (offline)` : c.id} | ${cell(c.in)} | ${cell(c.inRaw)} | ${cell(c.shiftMs)} | ${cell(c.side)} | ${cell(c.octave)} | ${cell(c.tempo)} | ${cell(c.lost)} | ${d} | ${cell(c.recovery.medianS)}; ${c.recovery.notIn60s} | ${cell(c.cpuPerAudioS)} |`);
   }
   return L.join('\n') + '\n';
 }

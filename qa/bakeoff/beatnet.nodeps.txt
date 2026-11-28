@@ -1,1 +1,3 @@
+# BeatNet 1.2.0 (its setup.py at this commit; main's head on 28 Nov). The repo has no tags, so "@1.2.0" is not a ref
+# pip can fetch: the commit is the pin. Installed with --no-deps after beatnet.pre.txt and beatnet.txt.
 BeatNet @ git+https://github.com/mjhydri/BeatNet@81cedd4beeb7235262db80969a0c9ce9a48a0ed4

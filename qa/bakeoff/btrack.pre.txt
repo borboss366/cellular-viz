@@ -1,0 +1,10 @@
+# BTrack's Python module builds with scikit-build-core + CMake (its plugins/python-module/pyproject.toml), against the
+# venv's own numpy (--no-build-isolation). The PyPI sdist cannot build (it points at ../../src outside itself), and
+# its only wheels are macOS arm64, so the box builds it from the git repo. It also needs the system's libsamplerate
+# (a FATAL_ERROR in its CMake): without it, on a box with no apt, the arm is dropped with that line. VIZ research,
+# 28 Nov: the replacement if an arm dies, offline-only.
+scikit-build-core
+pybind11
+cmake>=3.15
+ninja
+numpy<2

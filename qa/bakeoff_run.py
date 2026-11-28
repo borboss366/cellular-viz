@@ -5,11 +5,20 @@ Run it through qa/bakeoff.sh: each tracker has its own venv there (qa/bakeoff/<i
 dropped. Each tracker is used as its authors ship it, in its documented online / causal mode with its default
 settings: no tuning to the recording, nothing patched.
 
-  python qa/bakeoff_run.py --tracker aubio|madmom|beatnet --wav <recording.wav> --out <id>.json
+  python qa/bakeoff_run.py --tracker aubio|madmom|madmom-house|beatnet|btrack --wav <recording.wav> --out <id>.json
 
-Output JSON (no names, R9): { version, tracker, status: ok|failed, why?, seconds, sampleRate, rate, cpuS, wallS,
+Output JSON (no names, R9): { version, tracker, status: ok|failed, why?, offline, seconds, sampleRate, rate, cpuS, wallS,
 cpuPerAudioS, settings, versions, beats: [[t, at], ...] } where t is the beat's time in the recording (s) and at is how
 much of the recording the tracker had read when it reported that beat (s), so at - (the true beat) is its delay.
+offline: true when the tracker saw the whole file (BeatNet's fallback, btrack): at is null, no delay is scored.
+Beside it <id>.beats.jsonl, one line per beat (VIZ research's format, 28 Nov): { t_wall, t, beat_index, bpm,
+confidence, latency_ms }. t_wall is null here (the recording's .wav.json has no wall time; beatd's live messages carry
+it), t the beat in the recording (s); bpm is the tracker's own when it gives one (aubio), else 60 / the beat's spacing;
+confidence the tracker's own (aubio) or null; latency_ms = (at - t) * 1000, null offline.
+
+madmom-house (VIZ research, 28 Nov): madmom as above with the DBN's tempo range set to the house sets' 110-140 bpm,
+the same for every recording (a genre range, never per track). It is its own row, next to madmom at the authors'
+defaults, so the report shows what the range buys; the brief's rule (authors' defaults) holds for the madmom row.
 
 The recording is the conductor's 16-bit WAV (qa/conduct-rec.mjs). It is read in place and never copied; it is mixed
 to mono and, where a tracker needs another rate, resampled here (a windowed-sinc low-pass, then linear interpolation):
@@ -97,28 +106,41 @@ def run_aubio(x, rate, path):
     tr = aubio.tempo('default', win, hop, rate)
     beats = []
     for i in range(0, len(x) - hop + 1, hop):
-        if tr(np.ascontiguousarray(x[i:i + hop], dtype=aubio.float_type))[0]:
-            beats.append([float(tr.get_last_s()), (i + hop) / rate])
+        if tr(np.ascontiguousarray(x[i:i + hop], dtype=aubio.float_type))[0]:   # with its own tempo and confidence
+            beats.append([float(tr.get_last_s()), (i + hop) / rate, float(tr.get_bpm()), float(tr.get_confidence())])
     return beats, {'method': 'default', 'win': win, 'hop': hop, 'rate': rate}
 
 
-def run_madmom(x, rate, path):
+HOUSE_BPM = (110, 140)   # madmom-house: the house sets' tempo range (VIZ research, 28 Nov), one range for every recording
+
+
+def run_madmom(x, rate, path, bpm_range=None):
     """madmom's online beat tracker as its DBNBeatTracker program runs it online: RNNBeatProcessor(online=True) with the
     one network the online mode uses (BEATS_LSTM[0]); the network is causal, so activations over the whole file equal
     streamed ones. They go to DBNBeatTrackingProcessor(online=True) one frame at a time (process_online, state kept from
-    frame 0): at = i / fps is how far the tracker had read when it reported beat t"""
+    frame 0): at = i / fps is how far the tracker had read when it reported beat t. bpm_range: madmom-house only"""
     from madmom.audio.signal import Signal
     from madmom.features.beats import RNNBeatProcessor, DBNBeatTrackingProcessor
     from madmom.models import BEATS_LSTM
     fps = 100
     act = RNNBeatProcessor(online=True, nn_files=[BEATS_LSTM[0]], fps=fps)(Signal(x, sample_rate=rate, num_channels=1))
-    dbn = DBNBeatTrackingProcessor(fps=fps, online=True)
+    if bpm_range is None:
+        dbn = DBNBeatTrackingProcessor(fps=fps, online=True)
+    else:
+        dbn = DBNBeatTrackingProcessor(fps=fps, online=True, min_bpm=bpm_range[0], max_bpm=bpm_range[1])
     beats = []
     for i in range(len(act)):
         for t in np.atleast_1d(dbn.process_online(act[i:i + 1], reset=(i == 0))):
             beats.append([float(t), i / fps])
-    return beats, {'rnn': 'RNNBeatProcessor(online=True, nn_files=[BEATS_LSTM[0]], fps=100)',
-                   'dbn': 'DBNBeatTrackingProcessor(fps=100, online=True)', 'rate': rate}
+    dbn_s = 'DBNBeatTrackingProcessor(fps=100, online=True)' if bpm_range is None else \
+        f'DBNBeatTrackingProcessor(fps=100, online=True, min_bpm={bpm_range[0]}, max_bpm={bpm_range[1]})'
+    return beats, {'rnn': 'RNNBeatProcessor(online=True, nn_files=[BEATS_LSTM[0]], fps=100)', 'dbn': dbn_s, 'rate': rate}
+
+
+def run_madmom_house(x, rate, path):
+    beats, settings = run_madmom(x, rate, path, HOUSE_BPM)
+    settings['range'] = 'the house sets, 110-140 bpm (VIZ research, 28 Nov): a genre range, the same for every recording'
+    return beats, settings
 
 
 def pyaudio_stub():
@@ -132,11 +154,31 @@ def pyaudio_stub():
 
 
 def run_beatnet(x, rate, path):
+    """BeatNet in its realtime mode, else (it fails, or reports nothing) its offline mode as the fallback VIZ research
+    named (28 Nov): that row is then offline-only (it saw the whole file, no delay is scored)"""
+    pyaudio_stub()
+    try:
+        beats, settings = run_beatnet_realtime(path)
+        if beats:
+            return beats, settings
+        why = 'realtime reported no beats'
+    except Exception as e:   # the realtime loop is BeatNet's own internals: if they changed, the offline call is public
+        traceback.print_exc()
+        why = f'realtime failed: {type(e).__name__}: {str(e)[:120]}'
+    print(f'beatnet: {why}; offline mode instead (offline-only row)')
+    from BeatNet.BeatNet import BeatNet
+    bn = BeatNet(1, mode='offline', inference_model='DBN', plot=[], thread=False)
+    out = np.atleast_2d(np.asarray(bn.process(path), dtype=float))
+    beats = [[float(r[0]), None] for r in out] if out.size else []
+    return beats, {'model': 1, 'mode': 'offline', 'inference_model': 'DBN', 'rate': bn.sample_rate, 'offline': True,
+                   'fallback': why, 'reads': 'the file itself', 'pyaudio': 'stub (stream mode only)'}
+
+
+def run_beatnet_realtime(path):
     """BeatNet in its realtime mode (model 1, particle filter), the loop of its own process() driven here frame by frame
     (20 ms hop, 50 fps): it reads the file itself (librosa, 22050 Hz). Frame c uses the audio up to c * hop + the 64 ms
     window; the particle filter reports a beat at c * 20 ms. So t = c * 0.02 and at = t + win / sr. Downbeats count
     as beats. (Its 'stream' mode has a documented 0.084 s window offset; realtime is the same network on a file.)"""
-    pyaudio_stub()
     from BeatNet.BeatNet import BeatNet
     bn = BeatNet(1, mode='realtime', inference_model='PF', plot=[], thread=False)
     look = bn.log_spec_win_length / bn.sample_rate
@@ -156,11 +198,36 @@ def run_beatnet(x, rate, path):
                    'lookS': round(look, 4), 'reads': 'the file itself', 'pyaudio': 'stub (stream mode only)'}
 
 
+def run_btrack(x, rate, path):
+    """BTrack (VIZ research's replacement if an arm dies, 28 Nov): its Python module only tracks a whole array
+    (detect_beats, 44.1 kHz mono), so the row is offline-only. The algorithm itself is causal; this binding is not."""
+    import btrack_beat_tracker as btrack
+    beats = [[float(t), None] for t in np.atleast_1d(btrack.detect_beats(np.ascontiguousarray(x, dtype=np.float64)))]
+    return beats, {'call': 'detect_beats(audio)', 'rate': rate, 'offline': True}
+
+
 TRACKERS = {
     'aubio': {'run': run_aubio, 'rate': None, 'pkgs': ['aubio', 'numpy']},
     'madmom': {'run': run_madmom, 'rate': 44100, 'pkgs': ['madmom', 'numpy', 'scipy']},
+    'madmom-house': {'run': run_madmom_house, 'rate': 44100, 'pkgs': ['madmom', 'numpy', 'scipy']},
     'beatnet': {'run': run_beatnet, 'rate': None, 'own_reader': True, 'pkgs': ['BeatNet', 'madmom', 'librosa', 'torch', 'numpy']},
+    'btrack': {'run': run_btrack, 'rate': 44100, 'pkgs': ['btrack-beat-tracker', 'numpy']},
 }
+
+
+def beat_lines(beats):
+    """the .beats.jsonl rows: [t, at, bpm?, conf?] -> { t_wall, t, beat_index, bpm, confidence, latency_ms }"""
+    out, prev = [], None
+    for i, b in enumerate(beats):
+        t, at = b[0], b[1]
+        own_bpm = b[2] if len(b) > 2 else None
+        bpm = own_bpm if own_bpm else (60.0 / (t - prev) if prev is not None and t > prev else None)
+        conf = b[3] if len(b) > 3 else None
+        out.append({'t_wall': None, 't': round(t, 4), 'beat_index': i, 'bpm': round(bpm, 2) if bpm else None,
+                    'confidence': round(float(conf), 3) if conf is not None else None,
+                    'latency_ms': round((at - t) * 1000, 1) if at is not None else None})
+        prev = t
+    return out
 
 
 def numpy_build():
@@ -197,10 +264,16 @@ def main():
         beats, settings = spec['run'](x, rate, a.wav)
         c2, t2 = time.process_time(), time.time()
         beats.sort(key=lambda b: b[0])
-        res.update({'status': 'ok', 'seconds': round(seconds, 3), 'sampleRate': sr, 'rate': settings.get('rate'),
+        offline = bool(settings.get('offline'))
+        res.update({'status': 'ok', 'offline': offline, 'seconds': round(seconds, 3), 'sampleRate': sr, 'rate': settings.get('rate'),
                     'cpuS': round(c2 - c1, 2), 'wallS': round(t2 - t0, 2), 'cpuPerAudioS': round((c2 - c1) / seconds, 4) if seconds else None,
                     'settings': settings, 'versions': {p: version(p) for p in spec['pkgs']}, 'build': numpy_build(),
-                    'beats': [[round(t, 4), round(at, 4)] for t, at in beats]})
+                    'beats': [[round(b[0], 4), round(b[1], 4) if b[1] is not None else None] for b in beats]})
+        lines = os.path.splitext(a.out)[0] + '.beats.jsonl'
+        with open(lines + '.tmp', 'w') as f:
+            for row in beat_lines(beats):
+                f.write(json.dumps(row) + '\n')
+        os.replace(lines + '.tmp', lines)
         print(f'{a.tracker}: {len(beats)} beats over {seconds:.0f} s, CPU {c2 - c1:.1f} s ({(c2 - c1) / seconds:.3f} s per s)')
     except Exception as e:   # one line why, the rest to stderr; the scorer lists it as failed
         traceback.print_exc()
