@@ -24,9 +24,12 @@ test('test-pr.sh: the oldest labelled PR first; one result comment and the label
   assert.match(sh, /- tests: \$\{COUNTS:-/);
   assert.match(sh, /COUNTS=\$\(grep -E '\^# \(tests\|pass\|fail\|cancelled\|skipped\|todo\) '/);
   assert.match(sh, /gh pr comment "\$PR" --repo "\$REPO" --body-file "\$BODY"/);
-  assert.match(sh, /gh pr view "\$PR" --repo "\$REPO" --json headRefOid --jq \.headRefOid/);
+  assert.match(sh, /NOW=\$\(gh api "repos\/\$REPO\/pulls\/\$PR" --jq \.head\.sha/);
   assert.match(sh, /if \[ "\$NOW" != "\$SHA" \]; then\s+echo "label runner-test kept/, 'a head pushed during the run keeps its place in the queue');
-  assert.match(sh, /gh pr edit "\$PR" --repo "\$REPO" --remove-label runner-test/);
+  // the label comes off through REST (gh pr edit --remove-label failed silently on the box: #342, 28 Nov)
+  assert.match(sh, /gh api -X DELETE "repos\/\$REPO\/issues\/\$PR\/labels\/runner-test"/);
+  assert.doesNotMatch(sh, /gh pr edit/); assert.doesNotMatch(sh, /gh pr view/);
+  assert.match(sh, /could not remove the label from PR #\$PR: \$\(echo "\$ERR"/, 'a failure says why');
   assert.match(sh, /TEST_PR_POST:-1\}" = 0/, 'TEST_PR_POST=0 prints the comment instead');
   // the comment comes after the run: every refusal (guard, fetch, a moved head) exits 2 before it
   const post = sh.indexOf('gh pr comment'), guard = sh.indexOf('refused PR #$PR: pull/$PR/head is');
