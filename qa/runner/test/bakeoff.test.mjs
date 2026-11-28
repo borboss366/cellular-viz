@@ -110,9 +110,16 @@ test('bakeoff.sh: a fixed script for QA box (sh -n), named session and row only,
   assert.match(sh, /OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1/, 'one BLAS thread: CPU compares trackers, not BLAS builds');
   assert.match(sh, /sys\.modules\.setdefault\("pyaudio"/, 'BeatNet imports with the pyaudio stand-in');
   // the git installs are pinned to commits, Cython 3.0.x for madmom's build
-  const pins = ['madmom.txt', 'beatnet.txt', 'beatnet.nodeps.txt', 'btrack.txt'].map(f => fs.readFileSync(path.join(QA, 'bakeoff', f), 'utf8')).join('\n');
+  const pins = ['aubio.txt', 'madmom.txt', 'beatnet.txt', 'beatnet.nodeps.txt', 'btrack.txt'].map(f => fs.readFileSync(path.join(QA, 'bakeoff', f), 'utf8')).join('\n');
   const gits = [...pins.matchAll(/^[^#\n]*(git\+https:\/\/github\.com\/\S+)/gm)].map(m => m[1]);
-  assert.equal(gits.length, 4, gits.join(' '));
+  assert.equal(gits.length, 5, gits.join(' '));
+  // the Mac's pins (beatd/pins/*.txt, 28 Nov) are the starting point: the same tracker commits on both machines
+  for (const id of ['aubio', 'madmom', 'beatnet']) {
+    const mac = fs.readFileSync(path.join(QA, '..', 'beatd', 'pins', `${id}.txt`), 'utf8');
+    const want = /(aubio|madmom|BeatNet) @ git\+https:\/\/github\.com\/[\w-]+\/\w+(?:\.git)?@([0-9a-f]{40})/.exec(mac);
+    assert.ok(want, `the Mac pins ${id} to a commit`);
+    assert.ok(gits.some(g => g.endsWith(`@${want[2]}`)), `${id}: the box pins the Mac's commit ${want[2].slice(0, 7)}`);
+  }
   for (const g of gits) assert.match(g, /@[0-9a-f]{40}(#subdirectory=[\w/.-]+)?$/, `pinned to a commit (BeatNet has no tags: no @1.2.0): ${g}`);
   // the arms (VIZ research, 28 Nov): madmom-house in madmom's venv; btrack the replacement when an arm dies
   assert.match(sh, /TRACKERS=\$\{\*:-aubio madmom madmom-house beatnet\}/);
@@ -136,9 +143,11 @@ test('bakeoff runner: the three trackers in their online modes, beats as [t, at]
   assert.match(py, /RNNBeatProcessor\(online=True, nn_files=\[BEATS_LSTM\[0\]\], fps=fps\)/, 'madmom: the online program\'s one network');
   assert.match(py, /DBNBeatTrackingProcessor\(fps=fps, online=True\)/);
   assert.match(py, /process_online\(act\[i:i \+ 1\], reset=\(i == 0\)\)/, 'madmom fed one frame at a time, state kept');
-  assert.match(py, /mode='realtime', inference_model='PF'/, 'BeatNet realtime, particle filter, frame by frame');
-  assert.match(py, /activation_extractor_realtime\(path\)/);
-  assert.match(py, /aubio\.tempo\('default', win, hop, rate\)/); assert.match(py, /win, hop = 512, 256/, 'aubio command line defaults');
+  assert.match(py, /BeatNet\(1, mode='online', inference_model='PF', plot=\[\], thread=False\)/, 'BeatNet online (README example 3), as the Mac pinned it');
+  assert.match(py, /np\.random\.seed\(1\)/, 'the particle filter repeats (BeatNet seeds 1 at import)');
+  assert.match(py, /need = i \* hop \+ \(win - win \/\/ 2\)/, 'the report time of a hop-by-hop feed (centred frames)');
+  assert.doesNotMatch(py, /activation_extractor_realtime/, 'no driving of BeatNet internals');
+  assert.match(py, /aubio\.tempo\('default', win, hop, rate\)/); assert.match(py, /win, hop = 1024, 512/, 'the aubio tempo command defaults (cmd.py), as on the Mac');
   assert.match(py, /'build': numpy_build\(\)/, 'the numpy / BLAS build is recorded');
   assert.doesNotMatch(py, /argparse[\s\S]*add_argument\('--(threshold|bpm|tempo|min_bpm|max_bpm)/, 'no per-recording settings');
   // madmom-house: one fixed range for every recording, its own row next to madmom at the authors' defaults

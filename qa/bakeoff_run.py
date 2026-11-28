@@ -98,11 +98,12 @@ def version(pkg):
 # ---------- the trackers: run(x at `rate`, rate, path) -> (beats [[t, at]], settings) ----------
 
 def run_aubio(x, rate, path):
-    """aubio's tempo tracker: the default method with the window / hop of the aubio command line (512 / 256); a beat
-    is reported in the hop just read: t = get_last_s() (aubio places it, its own 4-hop look-back included), at = the
-    end of that hop"""
+    """aubio's tempo tracker as the Mac pinned it (beatd/pins/aubio.md, 28 Nov): the `aubio tempo` command's defaults
+    (python/lib/aubio/cmd.py: method default, buf 1024, hop 512, the file's own rate), fed one hop at a time; a beat is
+    reported in the hop just read: t = get_last_s() (aubio places it, its own look-back included), at = the end of that
+    hop. Its silence gate stays at its default (-90 dB), not tuned"""
     import aubio
-    win, hop = 512, 256
+    win, hop = 1024, 512
     tr = aubio.tempo('default', win, hop, rate)
     beats = []
     for i in range(0, len(x) - hop + 1, hop):
@@ -154,17 +155,18 @@ def pyaudio_stub():
 
 
 def run_beatnet(x, rate, path):
-    """BeatNet in its realtime mode, else (it fails, or reports nothing) its offline mode as the fallback VIZ research
-    named (28 Nov): that row is then offline-only (it saw the whole file, no delay is scored)"""
+    """BeatNet in its online (causal) mode as the Mac pinned it (beatd/pins/beatnet.md, 28 Nov), else (it fails, or
+    reports nothing) its offline mode as the fallback VIZ research named (28 Nov): that row is then offline-only (it
+    saw the whole file, no delay is scored)"""
     pyaudio_stub()
     try:
-        beats, settings = run_beatnet_realtime(path)
+        beats, settings = run_beatnet_online(path)
         if beats:
             return beats, settings
-        why = 'realtime reported no beats'
-    except Exception as e:   # the realtime loop is BeatNet's own internals: if they changed, the offline call is public
+        why = 'online reported no beats'
+    except Exception as e:
         traceback.print_exc()
-        why = f'realtime failed: {type(e).__name__}: {str(e)[:120]}'
+        why = f'online failed: {type(e).__name__}: {str(e)[:120]}'
     print(f'beatnet: {why}; offline mode instead (offline-only row)')
     from BeatNet.BeatNet import BeatNet
     bn = BeatNet(1, mode='offline', inference_model='DBN', plot=[], thread=False)
@@ -174,28 +176,25 @@ def run_beatnet(x, rate, path):
                    'fallback': why, 'reads': 'the file itself', 'pyaudio': 'stub (stream mode only)'}
 
 
-def run_beatnet_realtime(path):
-    """BeatNet in its realtime mode (model 1, particle filter), the loop of its own process() driven here frame by frame
-    (20 ms hop, 50 fps): it reads the file itself (librosa, 22050 Hz). Frame c uses the audio up to c * hop + the 64 ms
-    window; the particle filter reports a beat at c * 20 ms. So t = c * 0.02 and at = t + win / sr. Downbeats count
-    as beats. (Its 'stream' mode has a documented 0.084 s window offset; realtime is the same network on a file.)"""
+def run_beatnet_online(path):
+    """BeatNet(1, mode='online', inference_model='PF'): the authors' documented online usage (README "Usage example 3"),
+    as the Mac's pin runs it (beatd/pins/smoke_beatnet.py). Its process() takes the whole file, and the Mac checked that
+    the beats equal feeding it one 20 ms hop at a time (0 ms difference), so the file is given whole here. The report
+    time is what a hop-by-hop feed gives: madmom frames are centred, so the beat of frame i (t = i * hop / sr) is known
+    once the audio reaches i * hop + (win - win // 2), at the end of that hop block. The particle filter draws from
+    numpy's global generator: seeded with 1, as BeatNet does at import, so a run repeats. Downbeats count as beats."""
     from BeatNet.BeatNet import BeatNet
-    bn = BeatNet(1, mode='realtime', inference_model='PF', plot=[], thread=False)
-    look = bn.log_spec_win_length / bn.sample_rate
-    bn.counter, bn.completed = 0, 0
-    beats, seen = [], 0
-    while bn.completed == 0:
-        bn.activation_extractor_realtime(path)
-        if bn.completed:
-            break
-        out = np.atleast_2d(np.asarray(bn.estimator.process(bn.pred), dtype=float))
-        n = out.shape[0] if out.size else 0
-        for r in out[seen:n]:
-            beats.append([float(r[0]), float(r[0]) + look])
-        seen = max(seen, n)
-        bn.counter += 1
-    return beats, {'model': 1, 'mode': 'realtime', 'inference_model': 'PF', 'fps': 50, 'rate': bn.sample_rate,
-                   'lookS': round(look, 4), 'reads': 'the file itself', 'pyaudio': 'stub (stream mode only)'}
+    np.random.seed(1)
+    bn = BeatNet(1, mode='online', inference_model='PF', plot=[], thread=False)
+    sr, hop, win = bn.sample_rate, bn.log_spec_hop_length, bn.log_spec_win_length
+    out = np.atleast_2d(np.asarray(bn.process(path), dtype=float))
+    beats = []
+    for r in (out if out.size else []):
+        i = int(round(float(r[0]) * sr / hop))
+        need = i * hop + (win - win // 2)
+        beats.append([float(r[0]), float(-(-need // hop) * hop) / sr])
+    return beats, {'model': 1, 'mode': 'online', 'inference_model': 'PF', 'fps': round(sr / hop), 'rate': sr,
+                   'hop': hop, 'win': win, 'seed': 1, 'reads': 'the file itself', 'pyaudio': 'stub (stream mode only)'}
 
 
 def run_btrack(x, rate, path):

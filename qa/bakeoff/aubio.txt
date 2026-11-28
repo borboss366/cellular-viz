@@ -1,3 +1,5 @@
-# aubio's tempo tracker: the light baseline (qa/bakeoff_run.py run_aubio). Installed with --no-build-isolation after
-# aubio.pre.txt.
-aubio==0.4.9
+# aubio's tempo tracker: the light baseline (qa/bakeoff_run.py run_aubio). The Mac's pin (beatd/pins/aubio.txt,
+# 28 Nov): git master ad5cf975 (0.5.0a0), because PyPI 0.4.9 did not compile there; the same source on the box, so
+# both machines run the same tracker. A source build (vendored libaubio, a C compiler, no apt) against the venv's own
+# numpy: installed with --no-build-isolation after aubio.pre.txt.
+aubio @ git+https://github.com/aubio/aubio@ad5cf975aed08cc4562dd008cf9f83b12b82ffb8
