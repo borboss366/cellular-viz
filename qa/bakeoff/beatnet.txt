@@ -1,0 +1,2 @@
+# BeatNet needs madmom (git, as qa/bakeoff/madmom.txt); installed with --no-build-isolation after beatnet.pre.txt.
+madmom @ git+https://github.com/CPJKU/madmom@27f032e8947204902c675e5e341a3faf5dc86dae

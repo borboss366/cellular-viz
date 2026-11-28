@@ -1,0 +1,4 @@
+# BTrack (qa/bakeoff_run.py run_btrack): the replacement arm, run only when another arm was dropped or failed. Pinned
+# to the repo's head on 28 Nov (the module is version 1.0.7 there); installed with --no-build-isolation after
+# btrack.pre.txt. On the Mac, the PyPI wheel btrack-beat-tracker==1.0.7 is the same module.
+btrack-beat-tracker @ git+https://github.com/adamstark/BTrack@9d6127618a5679e9caa74c594b88f1d74f0e035f#subdirectory=plugins/python-module
