@@ -14,6 +14,8 @@ through core.run into a test source and a fake source. Tolerances:
     them), stream clock drift of +-50 ppm, a wall clock step: block times stay on the ADC times within 0.1 ms
   - the silence warning: once after 2 s of exact zeros (not at 1.99 s), never on the noise floor
   - the device match and the mono mixes: exact
+  - the timing test's check (beatd.timing, on fake blocks): PASS on 1000 blocks 10 ms apart within 0.5 ms; FAIL on a
+    gap 0.6 ms off, on one dropped block, on all exact zeros (naming the permission setting) and on no block
 Exit 0 and one line 'beatd test_audio: ok (N checks)', else the first failure.
 """
 import array
@@ -25,7 +27,7 @@ import struct
 import sys
 import tempfile
 
-from . import audio, core, sources
+from . import audio, core, sources, timing
 
 checks = 0
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -185,8 +187,29 @@ def pure():
     ok(list(audio.mix_pcm16(pcm, 2)) == [0.0, -1 / 65536] and audio.mix_pcm16(pcm, 1)[0] == 0.5, 'pcm16 mono mix: the mean')
 
 
+def timing_check():
+    rng = random.Random(3)
+    def blocks(n=1000, jitter=0.4, zeros=False, gap_at=None):
+        out = []
+        for k in range(n):
+            t = 1.7e12 + k * 10.0 + rng.uniform(-jitter / 2, jitter / 2) + (0.6 if gap_at is not None and k >= gap_at else 0.0)
+            out.append(audio.Block(array.array('f', [0.0] * 441 if zeros else [rng.gauss(0, 0.001) for _ in range(4)]), t))
+        return out
+    passed, line = timing.check('M-Track 2X2', blocks(), 0)
+    ok(passed and line.startswith('timing test: PASS | M-Track 2X2: 1000 blocks in 10 s, worst gap error 0.'), f'timing: PASS on good blocks ({line})')
+    passed, line = timing.check('M-Track 2X2', blocks(jitter=0.0, gap_at=500), 0)
+    ok(not passed and 'blocks 499 and 500' in line and line.startswith('timing test: FAIL'), f'timing: a gap 0.6 ms off fails ({line})')
+    passed, line = timing.check('M-Track 2X2', blocks(), 1)
+    ok(not passed and '1 blocks dropped' in line, f'timing: a dropped block fails ({line})')
+    passed, line = timing.check('M-Track 2X2', blocks(zeros=True), 0)
+    ok(not passed and timing.PERMISSION in line and 'Privacy & Security' in line, f'timing: exact zeros fail, naming the setting ({line})')
+    passed, line = timing.check('M-Track 2X2', [], 0)
+    ok(not passed and 'no block' in line, f'timing: no block fails ({line})')
+
+
 def main():
     pure()
+    timing_check()
     silence()
     stream_clock()
     tmp = tempfile.mkdtemp(prefix='beatd-test-audio-')

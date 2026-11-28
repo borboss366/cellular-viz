@@ -3,8 +3,8 @@
   python3 -m beatd [--relay ws://127.0.0.1:8790/relay?v=1] [--source fake:120] [--source fake:126@fake-b]
                    [--in <part of the input's name> | --in-file <wav>] [--seconds N] [--print]
 
-Start it with tools/start-beatd.sh. Sources: kind[:arg][@id]; only the fake metronome exists so far (the trackers come
-after the comparison of task 1). --print writes each message as one JSON line (with no --relay: print only).
+Start it with tools/start-beatd.sh. Sources: kind[:arg][@id]; the fake metronome (fake:<bpm>) and madmom's online beat
+tracker (madmom, needs audio and the live env; the other trackers come after the comparison of task 1). --print writes each message as one JSON line (with no --relay: print only).
 --in names the audio input for the audio trackers (like the pages' ?in=; needs the live env, beatd/pins/beatd.txt);
 --in-file plays a 16-bit wav at real-time pace instead (tests; standard library only). The fake needs neither.
 """
