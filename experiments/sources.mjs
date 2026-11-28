@@ -1,7 +1,7 @@
 // The conductor's beat sources (docs/CELLULAR_VIZ_BRIEF_BEAT_SOURCES.md task 3, first half): every source side by side,
 // the user's pick, and what goes into the session log. Pure: the page feeds it and draws it (clock-conductor.html);
-// node tests it (qa/runner/test/sources.test.mjs). It decides nothing about the clock yet: steering the clock from the
-// picked source (clock.js source 'ext') is the next step; until then the pick is shown and logged only.
+// node tests it (qa/runner/test/sources.test.mjs). It decides nothing about the clock itself: when a pick lands the page
+// calls clock.useSource (clock.js; the model in clock-ext.js), which steers the clock from then on.
 //
 // Sources: beatd's { type: 'source', v: 1, id, t, beats, bpm, confidence, state } through the relay (t wall ms), and
 // ours (the conductor's own tracker, the shadow), always the first row with the id 'ours'.

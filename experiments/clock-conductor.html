@@ -24,7 +24,10 @@
   sources (the board, experiments/sources.mjs), pickSource(dir) }.
   Beat sources (docs/CELLULAR_VIZ_BRIEF_BEAT_SOURCES.md task 3): beatd's sources through the relay, side by side with
   ours (the shadow tracker): a beat lamp, tempo, confidence and how far each beat is from the playing clock. The pick
-  is shown and logged ('source' / 'sourcePick' records); it does not steer the clock yet.
+  is logged ('source' / 'sourcePick' records) and steers the clock when it lands on the bar line: clock.useSource
+  (clock.js, the model in clock-ext.js; origin 'fix:key' | 'fix:controller'), one jump { kind: 'source' } in the log.
+  Every source message also goes to clock.sourceMessage. Hand fixes and the hold work on any source; a picked source
+  that is lost free-runs the clock at its last tempo. A pick made before Play is taken when the clock plays.
   Controller (experiments/midi-controller.js): a Launch Control XL 3 on its DAW port; the lower button row = tap, flip,
   ÷2, ×2, nudge −10 / +10, set 1, restart (hold 1 s), as origin 'fix:controller'; its LEDs and display follow read().
   Upper buttons 1 and 2 (CC 37, 38) = hold and auto-hold (#239): hold LED green held / amber suspect, auto-hold LED green on.
@@ -86,6 +89,7 @@ button.reject{background:#c0182b !important;color:#fff}
 <script src="levels.js"></script>
 <script src="shared-link.js"></script>
 <script src="clock-tracker.js"></script>
+<script src="clock-ext.js"></script>
 <script src="midi-controller.js"></script>
 </head>
 <body>
@@ -124,7 +128,8 @@ button.reject{background:#c0182b !important;color:#fff}
   <ul><li>The table "Beat sources" shows each source: ours (this page's own tracker) and the sources of beatd on this Mac.</li>
     <li>The lamp flashes on each beat of the source. "from clock" is how far its beat is from the clock that plays (+ = later).</li>
     <li>Shift+O and Shift+P select the previous and the next source. On the controller: upper buttons 5 (yellow) and 6 (orange). The selection changes on the next bar line ("&gt;" until then, "*" after).</li>
-    <li>A source with no message for 2 s shows "lost". The selection does not change the clock yet.</li></ul>
+    <li>The clock follows the selected source. The hand fixes and the hold work on all sources.</li>
+    <li>A source with no message for 2 s shows "lost". If the selected source is lost, the clock continues at the last tempo. Select "ours" to go back to this page's tracker.</li></ul>
   <h2>Marks and the bar</h2>
   <ul><li>Select a name in the Marks list. Push M on that moment. [ and ] move bar1 by one beat.</li>
     <li>Shift+S confirms the bar. Push it on the "1" while the bar 1 lamp is on.</li>
@@ -239,12 +244,16 @@ let srcOrigin = null, srcBar = null, srcPanelAt = -Infinity, srcHtml = '';
 publisher.onSource = m => {
   const w = wallNow();
   if (!sources.ingest(m, w)) return;
+  clock.sourceMessage(m);   // the picked one steers the clock (clock.js, clock-ext.js)
   const rec = sources.logRecord(m.id, w);
   if (rec) log.add('source', rec);
 };
 function landSource() {
   const l = sources.land();
-  if (l) log.add('sourcePick', { id: l.to, from: l.from, origin: srcOrigin || 'key' });
+  if (l) {
+    log.add('sourcePick', { id: l.to, from: l.from, origin: srcOrigin || 'key' });
+    clock.useSource(l.to, { origin: 'fix:' + (srcOrigin || 'key') });   // the clock follows it (a 'source' jump), from this bar line
+  }
   srcOrigin = null;
   return l;
 }
@@ -259,6 +268,8 @@ function drawSources(now) {
   const w = wallNow(), r = clock.read({ raw: true });
   for (const lostId of sources.lostNow(w)) { const rec = sources.logRecord(lostId, w); if (rec) log.add('source', rec); }
   if (sources.pending && (!(r.beats >= 0) || (srcBar !== null && r.bar !== srcBar))) landSource();
+  // a pick made before Play (or before ours had a beat) is taken as soon as the clock plays
+  if (clock.playing && clock.beatSource && clock.beatSource !== sources.picked && r.beats >= 0) clock.useSource(sources.picked, { origin: 'fix:key' });
   srcBar = r.beats >= 0 ? r.bar : null;
   let sb = -1;
   try { sb = shadow.beatsAt ? shadow.beatsAt(now) : -1; } catch (e) { sb = -1; }   // a tracker before its first frame
