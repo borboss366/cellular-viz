@@ -7,8 +7,11 @@
 # beatd/pins/<id>.txt only, run beatd/pins/smoke_<id>.py and compare its "120 bpm:", "128 bpm:" and "delay:" lines with
 # beatd/pins/<id>.md ("speed:" is printed, not compared), remove .venv. Then beatd's live env the same way, from
 # beatd/pins/beatd.txt, and in it: sounddevice lists the input devices (listing opens no device, so macOS asks nothing)
-# and python -m beatd.test_audio runs; remove .venv. Then beatd's own tests (python3 -m beatd.selftest, node --test
-# qa/runner/test/beatd.test.mjs), and the timing test, which is "not run" until it exists.
+# and python -m beatd.test_audio and python -m beatd.test_madmom run. Then beatd's own tests (python3 -m beatd.selftest,
+# node --test qa/runner/test/beatd.test.mjs), and the timing test in the live env; remove .venv. The timing test runs
+# only with the audio interface plugged in (found as tools/mac-check.sh's "Line input", the first one listed):
+# python -m beatd.timing opens it with audio.LiveInput for 10 s, so macOS may ask for microphone permission the first
+# time (allow it for the terminal: System Settings > Privacy & Security > Microphone). Without it: "not run".
 #
 # Refuses (exit 2, one line "refused: <reason>", nothing run) unless: macOS on arm64, a clean checkout (untracked files
 # included), OBS and Resolume not running, conda, node and python3 on PATH. stdout is only the summary; every step's
@@ -120,11 +123,17 @@ if [ $? -eq 0 ]; then
       line PASS "beatd audio: PASS $(grep -m 1 '^beatd test_audio: ' "$LOG/beatd-audio.log") | input devices: ${ndev:-?}"
     else line FAIL "beatd audio: FAIL exit $? ($(tail -n 1 "$LOG/beatd-audio.log"))"; fi
   else line FAIL "beatd audio: FAIL sounddevice cannot list the devices ($(tail -n 1 "$LOG/beatd-audio.log"))"; fi
+  if .venv/bin/python -m beatd.test_madmom > "$LOG/beatd-madmom.log" 2>&1 < /dev/null; then
+    worst=$(sed -n 's/^beatd test_madmom: worst \([0-9.]*\) ms$/\1/p' "$LOG/beatd-madmom.log" | head -n 1)
+    line PASS "beatd madmom: PASS | $(grep -m 1 '^beatd test_madmom: ok' "$LOG/beatd-madmom.log") | worst ${worst:-?} ms"
+  else line FAIL "beatd madmom: FAIL exit $? ($(grep -m 1 '^beatd test_madmom: FAIL' "$LOG/beatd-madmom.log" || tail -n 1 "$LOG/beatd-madmom.log"))"; fi
+  liveenv=1
 else
   line FAIL "env beatd: FAIL $why (see env-beatd.log)"
   line 'not run' "beatd audio: not run (no env)"
+  line 'not run' "beatd madmom: not run (no env)"
+  liveenv=0
 fi
-rm -rf .venv
 
 if python3 -m beatd.selftest > "$LOG/beatd-selftest.log" 2>&1 < /dev/null; then line PASS "beatd selftest: PASS"
 else line FAIL "beatd selftest: FAIL exit $? ($(tail -n 1 "$LOG/beatd-selftest.log"))"; fi
@@ -135,8 +144,21 @@ else line FAIL "beatd node test: FAIL exit $? (see beatd-node-test.log)"; fi
 # BlackHole and the Mac's own microphone): its own result, read from its JSON
 sh tools/mac-check.sh --no-open --json > "$LOG/timing-mac-check.json" 2>&1 < /dev/null
 iface=$(sed -n 's/.*"status":"PASS","item":"Line input","detail":"\([^"]*\)".*/\1/p' "$LOG/timing-mac-check.json" | head -n 1)
-if [ -n "$iface" ]; then line 'not run' "timing test: not run (no timing test yet; interface: $iface)"
-else line 'not run' "timing test: not run (no audio interface)"; fi
+iface=${iface%%, *}
+if [ -z "$iface" ]; then line 'not run' "timing test: not run (no audio interface)"
+elif [ "$liveenv" -ne 1 ]; then line 'not run' "timing test: not run (no env; interface: $iface)"
+else
+  echo "beatd mac run: opening $iface for 10 s for the timing test (macOS may ask for microphone permission)" >&2
+  .venv/bin/python -m beatd.timing "$iface" > "$LOG/timing.log" 2>&1 < /dev/null
+  rc=$?
+  have=$(grep -m 1 '^timing test: ' "$LOG/timing.log")
+  case "$rc:$have" in
+    "0:timing test: PASS"*) line PASS "$have" ;;
+    *"timing test: FAIL"*) line FAIL "$have" ;;
+    *) line FAIL "timing test: FAIL exit $rc ($(tail -n 1 "$LOG/timing.log"))" ;;
+  esac
+fi
+rm -rf .venv
 
 if [ "$NFAIL" -eq 0 ]; then result=PASS; else result=FAIL; fi
 echo "beatd mac run"

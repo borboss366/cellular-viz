@@ -1,9 +1,10 @@
-"""beatd's sources, one file per tracker, all with the same three calls (see fake.py). Only the fake exists so far;
-the trackers (beatnet, madmom, aubio) and the non-audio sources (the DJ software helper, link players) come as more
+"""beatd's sources, one file per tracker, all with the same three calls (see fake.py): the fake and madmom so far;
+the other trackers (beatnet, aubio) and the non-audio sources (the DJ software helper, link players) come as more
 files here, named by a short fixed id."""
 from .fake import FakeMetronome
+from .madmom import MadmomSource
 
-KINDS = {'fake': FakeMetronome}
+KINDS = {'fake': FakeMetronome, 'madmom': MadmomSource}
 
 
 def make(spec):
