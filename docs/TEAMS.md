@@ -60,8 +60,61 @@ their own work; the user merges.
 - Mac builders' branches start with `mac/`. The box keeps its names.
 - A PR says at the top which team wrote it and which brief task it
   serves.
-- The box's test is queued the way it is today (the test label). The
-  Mac team asks the user for it; it does not reach into the box.
+- Either team asks for the box's test by putting the label on its own
+  pull request (`runner-test`, or `qa-ready` with an experiment
+  file). That is the only way the Mac team touches the box. Nobody
+  removes another team's label.
+
+## Testing: who proves what (added 28 Nov)
+
+Three layers. A pull request needs every layer that applies to it.
+
+1. **Quick tests, where the code was written.** The node unit tests
+   before every pull request. They keep plain failures out of the
+   box's queue. They are not a gate.
+2. **The box: the gate for everything.** The full run. Nothing merges
+   without it, from either team.
+3. **The Mac: the gate for what only a Mac can show.** The tracker
+   libraries, audio devices and `beatd` on macOS cannot be tested on
+   the box. A pull request that touches `beatd/` or a tracker plug-in
+   needs the Mac run as well as the box's.
+
+**The Mac run** is one fixed script, `beatd/test-mac.sh` (Mac
+builders, to be written):
+- it builds each tracker's environment fresh from its pin file, runs
+  each smoke script, and runs `beatd`'s own tests;
+- with the audio interface plugged in it also runs the timing test
+  against the real input; without it, it says "not run", never PASS;
+- it prints one summary in a fixed form and exits non-zero on any
+  failure.
+
+Rules for the Mac run:
+- It runs in a clean worktree at the pull request's head commit, by
+  the head or by a worker that did not write the change.
+- The head posts the script's output, unedited, as a comment on the
+  pull request, with the commit hash.
+- It never runs during a set or a session with the show helper.
+- It is weaker than the box's gate, because the team that wrote the
+  code also runs it. The fixed script and the unedited output are
+  what make it checkable; the user can run the same one command.
+
+**Keep as much as possible on the box.** `beatd`'s core, the fake
+source and the message checks use only the standard library and are
+tested on the box like any other code. Only what truly needs macOS
+goes to the Mac run.
+
+**Two changes to the box's runner** (Box; small):
+- Work through labelled pull requests oldest first. Today the newest
+  wins, which starves the rest when several workers open pull
+  requests together.
+- Post the result on the pull request as a comment (PASS or FAIL,
+  the counts, the commit) and remove the label, so the other team
+  reads the outcome there and the user is not the messenger.
+
+**Test signals.** A click on digital silence is not a fair signal:
+one tracker's silence gate drops most beats on it (28 Nov, the aubio
+pin). The shared click track gets a low noise floor, the same for
+every tracker. No tracker's settings are changed to suit a signal.
 
 ## What does not change for the box
 
