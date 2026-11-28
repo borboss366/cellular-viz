@@ -157,11 +157,14 @@ if [ "${TEST_PR_POST:-1}" = 0 ]; then
 else
   if gh pr comment "$PR" --repo "$REPO" --body-file "$BODY" >/dev/null 2>&1; then echo "posted the result on PR #$PR"
   else echo "test-pr: could not post the result on PR #$PR (gh); the label stays"; rm -f "$BODY"; exit $FAIL; fi
-  NOW=$(gh pr view "$PR" --repo "$REPO" --json headRefOid --jq .headRefOid 2>/dev/null)
+  # REST calls instead of gh's 'pr view' and 'pr edit' subcommands: on the box the label removal through 'pr edit'
+  # failed silently (#342, 28 Nov: the comment posted, the label stayed; 'pr edit' also queries the retired Projects
+  # classic API)
+  NOW=$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha 2>/dev/null)
   if [ "$NOW" != "$SHA" ]; then
     echo "label runner-test kept: the head moved during the run (now ${NOW:-unknown}); the next run tests it"
-  elif gh pr edit "$PR" --repo "$REPO" --remove-label runner-test >/dev/null 2>&1; then echo "label runner-test removed from PR #$PR"
-  else echo "test-pr: could not remove the label from PR #$PR (gh)"; fi
+  elif ERR=$(gh api -X DELETE "repos/$REPO/issues/$PR/labels/runner-test" 2>&1 >/dev/null); then echo "label runner-test removed from PR #$PR"
+  else echo "test-pr: could not remove the label from PR #$PR: $(echo "$ERR" | head -n 2 | cut -c1-200)"; fi
 fi
 rm -f "$BODY"
 exit $FAIL
