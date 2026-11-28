@@ -39,6 +39,19 @@
 //            nudge or setOne re-anchors it; hold again or restart leaves it. trackerState.held.suspect (holdSuspect) is
 //            a hint only: the free estimate disagrees > 3 % in tempo or > 1/4 beat in phase for > 8 beats
 // Every jump (tracker or hand) cancels and rebooks the clicks and future hits (#95 MUST 2); slews don't need to.
+// The picked beat source (docs/CELLULAR_VIZ_BRIEF_BEAT_SOURCES.md task 3): on line the clock can follow one of
+// beatd's sources instead of our tracker. clock.sourceMessage(msg) takes every { type: 'source', v: 1, id, t, beats,
+// bpm, confidence, state } (the conductor hands them over; t wall ms, put on the heard timeline as the shared receiver
+// does); clock.useSource(id, { origin }) switches (origin as fix(): the user's pick, 'fix:key' | 'fix:controller' |
+// 'qa'; the conductor calls it when the pick lands on a bar line). id 'ours' is our tracker again. The external
+// source is a model with the tracker's calls (clock-ext.js, loaded next to this file; ClockExt), swapped in as
+// line.tracker, so the authority table above holds for it as written (clock-ext.js has its numbers: the tempo locks,
+// a phase error <= 1/4 beat slews at <= 3 %, more is a jump on the next bar line { kind: 'acquire', origin:
+// 'source:<id>' }; lost after 2 s without a fresh message: free-run, confidence 0) and every hand fix and the hold
+// work on top of it. Our tracker keeps listening underneath (line.ours gets every frame), so going back is seamless.
+// A switch keeps the whole beat count (the bar does not move), leaves hand-held mode and the octave hold, drops a
+// booked flip or release, and lands as one jump { kind: 'source', origin, source: id, prev } (rebooked).
+// clock.beatSource: the id the clock follows ('ours' on line, null elsewhere); trackerState.source the same.
 //
 // ?clock=file:<url> (#95 "file grid", authority locked): plays the track and reads its beat grid, the sidecar
 // <url>.beatgrid.json (or ?grid=<url>): v2 { version: 2, beats: [{ ms, pos, conf }] } or v1 { bpm, firstBeatMs,
@@ -180,6 +193,11 @@
   function trackerLibSync() {
     if (root.ClockTracker) return root.ClockTracker;
     if (typeof module === 'object' && module.exports && typeof require === 'function') { try { return require('./clock-tracker.js'); } catch (e) { return null; } }
+    return null;
+  }
+  function extLibSync() {
+    if (root.ClockExt) return root.ClockExt;
+    if (typeof module === 'object' && module.exports && typeof require === 'function') { try { return require('./clock-ext.js'); } catch (e) { return null; } }
     return null;
   }
   function trackerLib() {
@@ -360,7 +378,8 @@
     const load = opts.load || loadFile;
     // line: the tracker, its input and worklet, the hand fixes' offset (beats) and the booking position
     const line = source === 'line' ? { status: 'idle', error: null, tracker: null, node: null, input: null, offset: 0,
-      step: null, lastBooked: -Infinity, seenJumps: 0, stateLog: [], rises: [], taps: [] } : null;
+      step: null, lastBooked: -Infinity, seenJumps: 0, stateLog: [], rises: [], taps: [],
+      ours: null, ext: null, extId: null, sources: new Map() } : null;   // the picked beat source (see the header)
     // shared: the flywheel from the conductor's messages (see the header)
     const shared = source === 'shared' ? { state: 'waiting', model: null, pending: 0, slewAt: null, lastMsg: null, msgs: 0, jumpsIn: 0,
       lastErrMs: null, lost: false, step: null, lastBooked: -Infinity, skipped: 0, channel: null, link: null, levels: null, levelsAt: null, levelsIn: 0, badge: null, stateLog: [], fixedOffset: null, knobs: new Array(KNOBS).fill(null), knobMsgs: 0 } : null;
@@ -937,6 +956,7 @@
         const go = lib => {
           if (!this.playing) return;
           if (!line.tracker) line.tracker = opts.tracker || lib.createTracker(opts.trackerOptions || {});
+          if (!line.ours) line.ours = line.tracker;
           line.seenJumps = line.tracker.jumps.length;
           if (useTimers && !this.timer) this.timer = setInterval(() => this.schedule(), 25);
           if (opts.lineFeed) { line.status = 'feeding'; return; }   // tests push frames with lineFrame()
@@ -1003,6 +1023,7 @@
       lineFrame(f) {
         if (!line || !line.tracker || !f) return;
         const tr = line.tracker;
+        if (line.ours && line.ours !== tr) line.ours.push(f);   // a picked beat source: ours keeps listening underneath
         tr.push(f);
         for (const fn of line.taps) { try { fn(f); } catch (e) { warnOnce('tee', 'onTrackerFrame listener: ' + ((e && e.message) || e)); } }
         if (f.rise) for (const r of f.rise) { line.rises.push(r); if (line.rises.length > 4096) line.rises.shift(); }   // the rise probe (3c truths)
@@ -1019,16 +1040,76 @@
             if (this.ctx && this.playing) this.lineRebook();
           }
         }
-        for (; line.seenJumps < tr.jumps.length; line.seenJumps++) {
-          const j = tr.jumps[line.seenJumps];
+        this.lineTakeJumps();
+        const L = line.stateLog;
+        if (!L.length || L[L.length - 1].state !== tr.state) { L.push({ t: f.t, state: tr.state }); if (L.length > 256) L.shift(); }
+      },
+      // the model's own jumps (the tracker's, or the picked source's) into the clock's log, each rebooked
+      lineTakeJumps() {
+        const tr = line.tracker;
+        while (line.seenJumps < tr.jumps.length) {   // counted before the rebook: lineRebook -> schedule() comes back here
+          const j = tr.jumps[line.seenJumps++];
           const jump = { type: 'jump', at: j.at, kind: j.kind, fromBeats: j.fromBeats + line.offset, toBeats: j.toBeats + line.offset, origin: j.origin || 'tracker' };
           this.jumps.push(jump);
           if (this.jumps.length > JUMPS_KEPT) this.jumps.shift();
           if (this.ctx && this.playing) this.lineRebook();   // #95 MUST 2: tracker jumps rebook like hand fixes
         }
-        const L = line.stateLog;
-        if (!L.length || L[L.length - 1].state !== tr.state) { L.push({ t: f.t, state: tr.state }); if (L.length > 256) L.shift(); }
       },
+      // the next bar line after model beat b, in model beats (the picked source's bar-line jumps and flips)
+      lineNextBar(b) {
+        const bpb = settings.bpb || 4, x = b + line.offset;
+        return this.oneAt + (Math.floor((x - this.oneAt) / bpb + 1e-9) + 1) * bpb - line.offset;
+      },
+      // beatd's beat sources (see the header): every message is kept (the last per id); the picked one steers
+      sourceMessage(m) {
+        if (!line || !m || m.type !== 'source' || typeof m.id !== 'string' || !this.ctx) return false;
+        if (![m.t, m.beats, m.bpm, m.confidence].every(Number.isFinite) || !(m.bpm > 0)) return false;
+        const now = this.now({ raw: true }), s = { t: now - (epochNow() - m.t) / 1000, beats: m.beats, bpm: m.bpm, conf: m.confidence, state: m.state, at: now };
+        if (line.sources.size >= 32 && !line.sources.has(m.id)) return false;
+        line.sources.set(m.id, s);
+        if (line.ext && line.extId === m.id && line.tracker === line.ext) { line.ext.source(s, now); this.lineTakeJumps(); }
+        return true;
+      },
+      // the user's pick (the conductor, when it lands on a bar line): follow source id, or 'ours' again
+      useSource(id, o = {}) {
+        if (!line) return null;
+        const origin = o.origin;
+        if (!FIX_ORIGINS.includes(origin)) {
+          this.fixRejected.push({ at: this.ctx ? this.now({ raw: true }) : null, kind: 'source', origin: origin === undefined ? null : origin });
+          if (this.fixRejected.length > JUMPS_KEPT) this.fixRejected.shift();
+          return null;
+        }
+        const prev = line.ext ? line.extId : 'ours';
+        if (typeof id !== 'string' || id === prev || !this.ctx || !this.playing || !line.ours) return null;
+        const lib = id === 'ours' ? null : (opts.extLib || extLibSync());
+        if (id !== 'ours' && (!lib || typeof lib.createExtModel !== 'function')) { warnOnce('ext', 'beat source: clock-ext.js is not loaded'); return null; }
+        const at = this.now({ raw: true }), from = this.baseBeats(at), leaving = line.tracker;
+        // the hand's state of the model it leaves stays behind: hand-held mode, the octave hold, a booked flip or release
+        if (leaving && leaving.held && leaving.handHold) leaving.handHold(false, at, 'source');
+        if (leaving === line.ours && line.hold && leaving.octaveLock && leaving.scaleTempo) {   // ours listens on at its own octave
+          leaving.scaleTempo(line.hold.kind === 'x2' ? 0.5 : 2, at); if (leaving.setOctaveLock) leaving.setOctaveLock(null);
+        }
+        line.hold = null; line.holdRelease = null; line.flipPending = null;
+        if (id === 'ours') {
+          line.ext = null; line.extId = null; line.tracker = line.ours;
+          const ob = line.ours.hasModel === false ? NaN : line.ours.beatsAt(at) + line.offset;
+          if (from >= 0 && Number.isFinite(ob)) line.offset += Math.round(from - ob);   // the whole beat count stays
+        } else {
+          line.ext = lib.createExtModel({ t: at, beats: from >= 0 ? from - line.offset : 0, bpm: settings.bpm || 120, id, nextBar: b => this.lineNextBar(b) });
+          line.extId = id; line.tracker = line.ext;
+          const s = line.sources.get(id);
+          if (s) { line.ext.source(s, at); line.ext.align(at); }
+          line.ext.jumps.length = 0;   // the pick is the one jump (below)
+        }
+        line.seenJumps = line.tracker.jumps.length;
+        const to = this.baseBeats(at);
+        const jump = { type: 'jump', at, kind: 'source', fromBeats: from, toBeats: to, origin, source: id, prev };
+        this.jumps.push(jump);
+        if (this.jumps.length > JUMPS_KEPT) this.jumps.shift();
+        this.lineRebook();
+        return jump;
+      },
+      get beatSource() { return line ? (line.ext ? line.extId : 'ours') : null; },
       lineBeats(t) {
         const tr = line.tracker;
         if (!tr || tr.hasModel === false) return -1;
@@ -1040,6 +1121,7 @@
       lineSchedule() {
         const tr = line.tracker;
         if (!tr || tr.hasModel === false || !this.ctx) return;
+        if (tr === line.ext) { tr.tick(this.now({ raw: true })); this.lineTakeJumps(); }   // the picked source: lost check, slew, bar-line jumps
         const ct = this.ctx.currentTime;
         if (line.step === null) {
           if (tr.state === 'acquire') return;
@@ -1092,10 +1174,21 @@
       // now), the onTrackerFrame listeners (the conductor's shadow) are kept, booked hits ahead are dropped, and the
       // clock re-acquires. Not a jump (nothing rewinds in the jump log); the caller logs it as a fix.
       lineRestart(origin, at) {
+        if (line && line.ext && line.tracker === line.ext) {   // on a picked source: its hand state starts over, ours too
+          const lib = opts.tracker ? null : (root.ClockTracker || trackerLibSync());
+          if (lib && typeof lib.createTracker === 'function') line.ours = lib.createTracker(opts.trackerOptions || {});
+          line.ext.restart(at);
+          line.offset = Math.round(line.offset); line.flipPending = null; line.hold = null; line.holdRelease = null; this.taps = [];
+          line.seenJumps = line.ext.jumps.length;
+          const s = line.sources.get(line.extId);
+          if (s) { line.ext.source(s, at); this.lineTakeJumps(); }
+          if (this.ctx) this.lineRebook();
+          return { type: 'restart', at, kind: 'restart', origin, source: line.extId };
+        }
         if (!line || !line.tracker || opts.tracker) return null;   // an injected tracker (tests) cannot be made again
         const lib = root.ClockTracker || trackerLibSync();
         if (!lib || typeof lib.createTracker !== 'function') return null;
-        line.tracker = lib.createTracker(opts.trackerOptions || {});
+        line.tracker = lib.createTracker(opts.trackerOptions || {}); line.ours = line.tracker;
         line.seenJumps = 0; line.offset = 0; line.flipPending = null; line.hold = null; line.holdRelease = null; this.oneAt = 0; this.taps = [];
         if (this.ctx) line.lastBooked = this.dropFuture(this.ctx.currentTime);
         line.step = null;
@@ -1232,7 +1325,7 @@
       get trackerState() {
         if (!line) return null;
         const s = line.tracker && line.tracker.snapshot ? line.tracker.snapshot() : { state: 'acquire', confidence: 0, octaveLock: null, bpm: 0, tapped: false, lastJump: null };
-        return { ...s, autoHold, status: line.status, error: line.error, offsetBeats: +line.offset.toFixed(4), states: line.stateLog.slice(-16), device: line.device || null };
+        return { ...s, source: line.ext ? line.extId : 'ours', autoHold, status: line.status, error: line.error, offsetBeats: +line.offset.toFixed(4), states: line.stateLog.slice(-16), device: line.device || null };
       },
 
       // a keydown from the page: Shift + a hand-fix key → fix(…, { origin: 'fix:key' }); anything else is ignored
@@ -1269,7 +1362,12 @@
         if (!L || stopped) return;
         link = L.create({ channel: ch || undefined, answerPings: true });
         // a scene's offset report (the owner's call A): the conductor page logs it (pub.onOffset)
-        link.onmessage = e => { const m = e && e.data; if (m && m.type === 'offset-report' && typeof pub.onOffset === 'function') pub.onOffset(m); };
+        // and beatd's beat sources (docs/CELLULAR_VIZ_BRIEF_BEAT_SOURCES.md task 3): the conductor page shows them (pub.onSource)
+        link.onmessage = e => {
+          const m = e && e.data;
+          if (m && m.type === 'offset-report' && typeof pub.onOffset === 'function') pub.onOffset(m);
+          else if (m && m.type === 'source' && typeof pub.onSource === 'function') pub.onSource(m);
+        };
         post = m => link.postMessage(m);
       });
     }
@@ -1334,6 +1432,7 @@
       },
       get link() { return link ? link.state : null; },
       onOffset: null,   // the conductor page: fn(report) for each scene's offset report (an 'offset' log record)
+      onSource: null,   // the conductor page: fn(msg) for each beatd source message (the sources panel, 'source' log records)
       // the conductor's levels (levels.js), at most RATE_HZ (30) a second: the object on the channel, binary on the socket
       levelsLast: -Infinity, levelsSent: 0,
       levels(m) {

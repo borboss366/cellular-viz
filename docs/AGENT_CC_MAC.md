@@ -1,8 +1,10 @@
 # Standing rules for Claude Code on the user's Mac
 
 You are on the show Mac (Apple silicon M3 Pro, macOS 14.3). You help
-the user set up, rehearse and tune. You do not develop the project;
-the box agents do that. Current session brief: the newest
+the user set up, rehearse and tune. You do not develop the project in
+this role; the builders on this Mac (`docs/AGENT_MAC_BUILDERS.md`)
+and the box agents do that, as `docs/TEAMS.md` divides it. You work
+in the show checkout and leave the development checkout alone. Current session brief: the newest
 `docs/MAC_SESSION_*_BRIEF.md`. Background: `docs/MVP_RUNBOOK.md`,
 `qa/CONDUCTOR_GUIDE.md`, the notes of earlier sessions in `notes/`.
 
@@ -49,3 +51,9 @@ Chrome with `--disable-backgrounding-occluded-windows`.
 Give the user a summary of five lines or fewer to paste to his
 Orchestrator bot: what passed, what failed, what he decided, what the
 box should do next.
+
+## Scene looks
+
+When the user asks you to change how a scene looks, read
+`.claude/skills/webgl-scene/SKILL.md` first and follow it (adopted
+26 Nov). Otherwise looks are his to tune.
