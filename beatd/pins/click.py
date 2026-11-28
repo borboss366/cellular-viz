@@ -5,16 +5,21 @@
 
 Beat k (k = 0, 1, ...) starts at OFFSET_S + k * 60 / bpm: the click's first sample is the beat time. The smoke scripts
 import beat_times() for the expected beats rather than reading anything back from the file. No real music is used.
+White noise at -60 dBFS RMS runs under the whole track, clicks included: real input has a noise floor, and digital
+silence between clicks trips silence gates (aubio's -90 dB gate dropped most beats). It is seeded, the same for every run.
 """
 import argparse
 import math
+import random
 import struct
 import wave
 
-OFFSET_S = 0.5        # silence before the first click, so a tracker sees an onset rather than a start-of-file edge
+OFFSET_S = 0.5        # only noise before the first click, so a tracker sees an onset rather than a start-of-file edge
 CLICK_S = 0.03        # 30 ms: long enough for 1024-sample blocks at 44.1 kHz to see energy, short enough to stay a click
 CLICK_HZ = 1000.0
 AMPLITUDE = 0.5       # -6 dBFS peak
+NOISE_DBFS = -60.0    # white noise floor, RMS: real audio is never digitally silent, and silence gates must not decide the count
+NOISE_SEED = 0        # fixed seed: every run and every tracker gets the same noise samples
 
 
 def beat_times(bpm, seconds=60.0, offset_s=OFFSET_S):
@@ -25,7 +30,7 @@ def beat_times(bpm, seconds=60.0, offset_s=OFFSET_S):
 
 
 def render(bpm, seconds=60.0, rate=44100, offset_s=OFFSET_S):
-    """the track as a list of floats in [-1, 1]: a decaying sine burst at each beat, silence between"""
+    """the track as a list of floats in [-1, 1]: a decaying sine burst at each beat, over a seeded white noise floor"""
     if not (20.0 <= bpm <= 300.0):
         raise ValueError(f'tempo {bpm}: 20-300 bpm')
     out = [0.0] * int(round(seconds * rate))
@@ -36,7 +41,9 @@ def render(bpm, seconds=60.0, rate=44100, offset_s=OFFSET_S):
         start = int(round(t * rate))
         for i, v in enumerate(burst[:len(out) - start]):
             out[start + i] = v
-    return out
+    rng = random.Random(NOISE_SEED)
+    sigma = 10.0 ** (NOISE_DBFS / 20.0)
+    return [s + rng.gauss(0.0, sigma) for s in out]
 
 
 def write_wav(path, samples, rate):
