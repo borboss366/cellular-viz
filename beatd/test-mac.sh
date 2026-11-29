@@ -137,6 +137,9 @@ fi
 
 if python3 -m beatd.selftest > "$LOG/beatd-selftest.log" 2>&1 < /dev/null; then line PASS "beatd selftest: PASS"
 else line FAIL "beatd selftest: FAIL exit $? ($(tail -n 1 "$LOG/beatd-selftest.log"))"; fi
+if python3 -m beatd.test_child > "$LOG/beatd-child.log" 2>&1 < /dev/null; then
+  line PASS "beatd child: PASS | $(grep -m 1 '^beatd test_child: ok' "$LOG/beatd-child.log")"
+else line FAIL "beatd child: FAIL exit $? ($(grep -m 1 '^beatd test_child: FAIL' "$LOG/beatd-child.log" || tail -n 1 "$LOG/beatd-child.log"))"; fi
 if node --test qa/runner/test/beatd.test.mjs > "$LOG/beatd-node-test.log" 2>&1 < /dev/null; then line PASS "beatd node test: PASS"
 else line FAIL "beatd node test: FAIL exit $? (see beatd-node-test.log)"; fi
 

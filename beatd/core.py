@@ -54,7 +54,7 @@ def run(sources, send, rate_hz=RATE_HZ, seconds=None, now=wall_ms, clock=time.mo
     for every block in order. A feeder thread does the feeding, so a slow feed never delays a reading by more than
     the one feed it waits for (each source has a lock: feed and read never run at once on one source). The loop ends
     when a file input has ended and every block was fed. A source that raises in feed or read is stopped with one
-    stderr line; the others carry on."""
+    stderr line; the others carry on. At the end, every source that has stop() gets it."""
     log = log or (lambda m: print(m, file=sys.stderr, flush=True))
     period, sent = 1.0 / max(1, min(RATE_HZ, rate_hz)), 0
     live = list(sources)
@@ -126,4 +126,10 @@ def run(sources, send, rate_hz=RATE_HZ, seconds=None, now=wall_ms, clock=time.mo
             feeder.join(1.0)
         if audio is not None:
             audio.stop()
+        for s in live:      # a source with a process of its own (sources/child.py) ends it here, so none outlives run
+            if hasattr(s, 'stop'):
+                try:
+                    s.stop()
+                except Exception as e:
+                    log(f'beatd: {s.id}: stop raised {type(e).__name__}: {e}')
     return sent
