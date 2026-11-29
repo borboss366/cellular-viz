@@ -196,8 +196,9 @@ echo "$RESULT: PR #$PR"
 
 # ---- the test set (the user, 29 Nov): a scene PR that passed merges by itself, its scene into test-set.json ----------
 # qa/runner/test-set.mjs (the runner's own copy) decides: only a PR whose qa/experiments/<PR>.json opts in with
-# "testSet", from TEST_SET_AUTHORS (default borboss366), that changes scene files, its own QA file and scene tests
-# only (never set.json, test-set.json, platform code or the show set's files). The merge is pinned to the tested
+# "testSet", from TEST_SET_AUTHORS (default borboss366), that only ADDS files: the scene's files, its own QA file and
+# its tests (docs/TEAMS.md "The test set": nothing that exists changes). The entry gets "pr" and "added" (the day),
+# the 7-day clock of qa/test-set-prune.sh. The merge is pinned to the tested
 # commit; then this script, the only writer, adds the scene to experiments/test-set.json on main (GitHub's contents
 # API, pinned to the file's blob, so a change in between fails instead of being overwritten). The show set
 # (set.json) changes only by hand, when the user promotes a scene. TEST_SET_MERGE=0 or TEST_PR_POST=0: no merge.
@@ -226,7 +227,7 @@ if [ $FAIL -eq 0 ] && [ "${TEST_SET_MERGE:-1}" = 1 ] && [ "${TEST_PR_POST:-1}" !
         echo "merged PR #$PR as $TS_MERGED (test set)"
         TS_BLOB=$(gh api "repos/$REPO/contents/experiments/test-set.json?ref=main" --jq .sha 2>/dev/null)
         if [ -n "$TS_BLOB" ] && gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/experiments/test-set.json?ref=main" > "$TS_CUR" 2>/dev/null \
-           && TS_ERR=$(node "$HERE/runner/test-set.mjs" add "$TS_CUR" "$TS_ENTRY" 2>&1 > "$TS_NEW") \
+           && TS_ERR=$(node "$HERE/runner/test-set.mjs" add "$TS_CUR" "$TS_ENTRY" "$PR" "$(date -u +%F)" 2>&1 > "$TS_NEW") \
            && TS_ERR=$(gh api -X PUT "repos/$REPO/contents/experiments/test-set.json" -f branch=main -f sha="$TS_BLOB" \
                 -f message="test-set: $TS_NAME from #$PR (qa/test-pr.sh on the box)" -f content="$(base64 -w0 < "$TS_NEW")" 2>&1 >/dev/null); then
           TS_LINE="- test set: merged as \`$TS_MERGED\` and added to experiments/test-set.json: $TS_NAME (set.html?set=test)"

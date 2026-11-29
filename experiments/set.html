@@ -14,7 +14,8 @@
   The input (Saturday brief task 2): the "Input" field (or set.html?in=<label>) is passed as in=<label> to every
   scene, over set.json's defaults.in; empty: set.json's. The same label as the conductor's ?in=.
   The test set (29 Nov): set.html?set=test reads test-set.json instead, the scenes that merged by themselves after the
-  box's tests (qa/runner/test-set.mjs), for the user to look at before promoting one to set.json. Slots stay on set.json.
+  box's tests (qa/runner/test-set.mjs), for the user to look at before promoting one to set.json. "Open slots" then
+  opens slot.html?set=test, the slots on the test set (audition only; the show never uses ?set=test).
   Logic: set.js (SetLib). __qa.set = { set, file, urls, errors, opened, inLabel }.
 -->
 <style>
@@ -53,10 +54,7 @@ const $ = id => document.getElementById(id);
 const TEST = /[?&]set=test(&|$)/.test((window.location && window.location.search) || '');
 const FILE = TEST ? 'test-set.json' : 'set.json';
 const qa = { set: null, file: FILE, urls: [], errors: [], opened: [], inLabel: null };
-if (TEST) {
-  $('title').textContent = 'Set launcher: the test set';
-  $('openSlots').disabled = true; $('openSlots').title = 'the slots show set.json only';
-}
+if (TEST) $('title').textContent = 'Set launcher: the test set (audition, not the show)';
 window.__qa = Object.assign(window.__qa || {}, { set: qa });
 // the input label for every scene: the field, filled from set.html?in= (Saturday brief task 2)
 const inField = $('inLabel');
@@ -105,7 +103,7 @@ $('openAll').onclick = () => { if (qa.set) qa.set.scenes.forEach((s, i) => openS
 // the two slot windows (slot.html): A starts on scene 1, B on scene 2; the controller's upper buttons 3/4 and 7/8 (or the
 // arrow keys in a slot window) step them; same diagonal layout, for two windows
 function openSlot(k) {
-  const slot = SetLib.SLOTS[k], url = SetLib.slotUrl(slot, qa.inLabel);
+  const slot = SetLib.SLOTS[k], url = SetLib.slotUrl(slot, qa.inLabel) + (TEST ? '&set=test' : '');
   const w = window.open(url, SetLib.slotWindowName(slot), SetLib.windowFeatures(qa.set, k, SetLib.SLOTS.length, window.screen));
   qa.opened.push({ slot, url, ok: !!w });
   $('status').textContent = w ? `opened: slot ${slot}` : 'the browser blocked the window: let this site open pop-ups';

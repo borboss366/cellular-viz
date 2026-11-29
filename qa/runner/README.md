@@ -130,25 +130,55 @@ Check it took: `systemctl --user list-timers cellular-viz-test-pr.timer` shows t
 
 ## The test set (scene PRs merge by themselves)
 
-The user, 29 Nov: agents make scenes all day, the box tests them, and the scenes that pass land in the test set
-(`experiments/test-set.json`). The user looks at the test set in the evening (`set.html?set=test`) and promotes the
-good ones to the show set (`experiments/set.json`), by hand, in a PR. Nothing else changes the show set.
+The user, 29 Nov (the rules: docs/TEAMS.md "The test set", #359): agents make scenes all day, the box tests them,
+and the scenes that pass land in the test set (`experiments/test-set.json`). The user auditions them in the evening
+(`set.html?set=test`, and "Open slots" there for `slot.html?set=test` on the controller) and promotes the good ones
+to the show set (`experiments/set.json`). The show never opens `?set=test`; nothing but a promotion changes the show
+set.
+
+### The automatic merge
 
 A PR merges by itself after a PASS (also `PASS (n flaky: ...)`) only when all of these are true.
 `qa/runner/test-set.mjs` decides, from the runner's own copy:
 - Its `qa/experiments/<PR>.json` has the opt-in, the scene's entry as in set.json:
   `"testSet": { "name": "Neon Rain", "page": "30-neon-rain.html", "query": { "speedKnob": "2" } }`.
-  The page is in the PR and is not in set.json.
-- Every file it changes is a scene file `experiments/NN-*.html|.mjs|.js|.json`, its own `qa/experiments/<PR>.json`,
-  or a test `qa/runner/test/*.test.mjs`. A changed (not new) scene file must not be part of the show set: the pages of
-  set.json and every file they name, then the files those name. A changed test must name only such scene files.
-- It removes and renames nothing. Its author is on `TEST_SET_AUTHORS` (default borboss366).
+  The page is one of the files the PR adds and is not in set.json.
+- It only ADDS files, and each is a scene file `experiments/NN-*.html|.mjs|.js|.json`, its own
+  `qa/experiments/<PR>.json` or a test `qa/runner/test/*.test.mjs`. Nothing that exists changes, so nothing it does
+  reaches the show, shared code or another scene. A change to a scene (also one in the test set) merges by hand.
+- Its author is on `TEST_SET_AUTHORS` (default borboss366).
 
-Then test-pr.sh merges it, pinned to the tested commit, and adds the entry to `experiments/test-set.json` on main.
-test-pr.sh is the only writer of that file, and the write is pinned to the file's blob, so a change in between fails
-and is not overwritten. The result comment has a "test set:" line: merged (with the merge commit), not merged and why,
-or what failed. Any other PR is as before: the result is posted and the user merges.
-`TEST_SET_MERGE=0` in the environment turns the merges off; `TEST_PR_POST=0` (a dry run) never merges.
+Then test-pr.sh merges it, pinned to the tested commit, and adds the entry to `experiments/test-set.json` on main,
+with `"pr"` and `"added"` (the day). test-pr.sh is the only writer of that file, and the write is pinned to the file's
+blob, so a change in between fails and is not overwritten. The result comment has a "test set:" line: merged (with
+the merge commit), not merged and why, or what failed. Any other PR is as before: the result is posted and the user
+merges. `TEST_SET_MERGE=0` in the environment turns the merges off; `TEST_PR_POST=0` (a dry run) never merges.
+
+### Promotion (by hand)
+
+A "promote X" PR is valid only when X's `qa-ready` run has passed (the light, flash and GPU gates): the automatic
+merge runs the test suite only. The PR moves X's entry from test-set.json to set.json (with scene-set.test and the
+runbook), links the passing run in its body, and gets runner-test. It changes set.json, so it never merges by itself:
+the user merges it.
+
+### The 7 days (by hand)
+
+`sh qa/test-set-prune.sh` lists the test-set scenes 7 or more days old (from `"added"`). With `--open` it opens one
+PR that removes them: their entries and the files their PRs added, but a file that another file still names (a module
+a later scene reuses) stays, and the PR says so. The PR gets runner-test; the user merges it. A promoted scene is not
+in test-set.json, so it is never listed. QA box runs it once the user approves it as a fixed script.
+
+### What the code enforces, what is procedure
+
+| rule (docs/TEAMS.md "The test set") | how |
+|---|---|
+| only a PR that adds a new scene outside the show set merges by itself | code: test-set.mjs `classify` (the runner's copy) |
+| FAIL never merges; `PASS (n flaky)` does | code: test-pr.sh (`FAIL -eq 0`) |
+| the merge is the tested commit | code: the merge call's `sha` |
+| the test set is not the show | code: set.html and slot.html read set.json unless `?set=test`; procedure: the show never opens `?set=test` |
+| promotion needs the user's keep and a passed qa-ready run, linked | procedure: the promotion PR's body; the user merges |
+| scenes not promoted in 7 days are removed | code: test-set-prune.sh finds them and opens the PR; procedure: QA box runs it, the user merges |
+| a scene is built from the skill, with its five lines of the look | procedure: the builder's PR |
 
 ## After each build (the runner, not QA box)
 

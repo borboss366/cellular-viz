@@ -1,101 +1,71 @@
-// The test set (the user, 29 Nov, via Orchestrator): scene PRs merge by themselves when the box's test-pr.sh passes,
-// and their scene goes into experiments/test-set.json; the show set (experiments/set.json) changes only by hand, when
-// the user promotes a scene. This file decides which PRs may merge by themselves and writes the test set's new text.
-// Pure functions, node-tested in qa/runner/test/test-set.test.mjs; the CLI is what test-pr.sh calls, always from the
-// runner's own copy (never from the PR it tests).
+// The test set (the user, 29 Nov, via Orchestrator; docs/TEAMS.md "The test set", #359): a pull request that only
+// adds a new scene outside the show set merges by itself when the box's test-pr.sh passes, and its scene goes into
+// experiments/test-set.json; the show set (experiments/set.json) changes only by hand, when the user promotes a scene.
+// A scene not promoted within 7 days is removed, files and entry, by one pull request the user merges
+// (qa/test-set-prune.sh). This file holds the decisions; test-pr.sh and test-set-prune.sh do the GitHub calls.
+// Pure functions, node-tested in qa/runner/test/test-set.test.mjs; the CLI always runs from the runner's own copy
+// (never from the pull request it decides about).
 //
-// A PR may merge by itself only when ALL of these hold (anything else: the result is posted, nobody merges, as before):
+// A pull request merges by itself only when ALL of these hold (anything else: the result is posted, the user merges):
 //   - its qa/experiments/<PR>.json has "testSet": { "name": "...", "page": "NN-name.html", "query": { ... } }
-//     (the opt-in, and the scene's entry; query as in set.json); the page is in the PR and not in set.json
-//   - every file it changes is one of
-//       experiments/NN-*.html|.mjs|.js|.json  added, or changed when it is not part of the show set (below)
-//       qa/experiments/<PR>.json             its own QA file
-//       qa/runner/test/*.test.mjs            added, or changed when every experiments/ file it names, in main and in
-//                                            the PR, is a NN- file outside the show set (a scene's own test)
-//   - nothing is removed or renamed
-// So it never touches set.json, test-set.json, platform code (clock.js, the conductor, slot/set, audio-in, panic, the
-// controller, qa/*.mjs, the runner, beatd, tools, docs) or a test of them.
-// The show set: the pages of set.json and every experiments/ file they name, and the files those name, and so on (a
-// scene page names its modules, a module its imports). Changing any of them changes the show: never by itself.
+//     (the opt-in, and the scene's entry; query as in set.json); the page is one of the files it adds
+//   - every file it changes is ADDED (a new file; nothing changed, removed or renamed), and is one of
+//       experiments/NN-*.html|.mjs|.js|.json    the scene's own files (no folders)
+//       qa/experiments/<PR>.json               its own QA file
+//       qa/runner/test/*.test.mjs              the scene's own tests
+// So it never touches set.json, test-set.json, a file that exists (shared code, the conductor, the clock, slot/set,
+// beatd, the runner, the docs, another scene, a test): a change to an existing scene merges by hand.
 //
-//   node qa/runner/test-set.mjs check <pr> <files.tsv> <root> <set.json> [<test-set.json>]
-//        files.tsv: "<status>\t<path>" per line (GitHub's pull files: added, modified, removed, renamed, ...);
-//        root: the PR's checkout, with origin/main fetched (for the main side of a changed test).
+//   node qa/runner/test-set.mjs check <pr> <files.tsv> <root> <set.json>
+//        files.tsv: "<status>\t<path>" per line (GitHub's pull files); root: the PR's checkout
 //        -> "yes\t<entry json>" or "no\t<reason>; <reason>..." (exit 0 both)
-//   node qa/runner/test-set.mjs add <test-set.json> <entry json>   -> the new text of test-set.json (stdout)
+//   node qa/runner/test-set.mjs add <test-set.json> <entry json> [<pr> <YYYY-MM-DD>]
+//        -> test-set.json's new text (stdout); the entry gets "pr" and "added" (the day it merged: the 7-day clock)
+//   node qa/runner/test-set.mjs stale <test-set.json> <YYYY-MM-DD today> [<days>, default 7]
+//        -> one line per scene added <days> or more days before today: "<pr>\t<page>\t<added>\t<name>"
+//           (an entry without "pr" or "added", put in by hand, is never stale)
+//   node qa/runner/test-set.mjs remove <test-set.json> <page>...     -> the new text without those scenes
+//   node qa/runner/test-set.mjs unused <root> <path>...
+//        -> per path "remove\t<path>", or "keep\t<path>\t<a file that still names it>" when an experiments/ or
+//           qa/runner/test/ file outside the list names it (a later scene that reuses a module keeps it)
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const SCENE_FILE = /^experiments\/(\d\d-[A-Za-z0-9._-]+\.(?:html|mjs|js|json))$/;
+export const DAYS = 7;
+const SCENE_FILE = /^experiments\/\d\d-[A-Za-z0-9._-]+\.(?:html|mjs|js|json)$/;
 const SCENE_PAGE = /^\d\d-[A-Za-z0-9._-]+\.html$/;
 const TEST_FILE = /^qa\/runner\/test\/[A-Za-z0-9._-]+\.test\.mjs$/;
 const NAMED = /experiments\/([A-Za-z0-9][A-Za-z0-9._-]*\.(?:html|mjs|js|json))/g;
 const SIBLING = /['"`](?:\.\/)?([A-Za-z0-9][A-Za-z0-9._-]*\.(?:html|mjs|js|json))['"`]/g;
 
 /** the experiments/ file names a text names: "experiments/x.mjs" anywhere, or a quoted 'x.mjs' / './x.mjs' (a page's
- *  own imports and script tags). More names than real imports is the safe side: it only keeps a PR from merging. */
+ *  own imports and script tags). More names than real imports is the safe side: a file is kept, not removed. */
 export function namedFiles(text) {
   const out = new Set();
   for (const re of [NAMED, SIBLING]) for (const m of String(text).matchAll(re)) out.add(m[1]);
   return out;
 }
 
-/** the show set: set.json's pages, then every experiments/ file one of them names, transitively.
- *  read(name) -> the file's text, or null when there is none */
-export function showFiles(set, read) {
-  const todo = (set && Array.isArray(set.scenes) ? set.scenes : []).map(s => s && s.page).filter(Boolean);
-  const seen = new Set();
-  while (todo.length) {
-    const f = todo.pop();
-    if (seen.has(f)) continue;
-    const text = read(f);
-    if (text == null) continue;
-    seen.add(f);
-    for (const g of namedFiles(text)) if (!seen.has(g)) todo.push(g);
-  }
-  return seen;
-}
-
 /**
- * may this PR merge by itself into the test set?
- *   pr: number; files: [{ status, path }]; set: set.json (main's); qaJson: the PR's qa/experiments/<pr>.json (parsed,
- *   or null); read(name): an experiments/ file of the PR's checkout; readTest(path, side): a test file's text, side
- *   'pr' or 'main' (null when missing); validate(set): set.js's validate
+ * may this pull request merge by itself into the test set?
+ *   pr: number; files: [{ status, path }]; set: set.json (main's); qaJson: the PR's qa/experiments/<pr>.json
+ *   (parsed, or null); validate(set): set.js's validate
  *   -> { ok: true, entry } or { ok: false, reasons: [...] }
  */
-export function classify({ pr, files, set, qaJson, read, readTest, validate }) {
-  const reasons = [];
-  // the opt-in first: a PR that does not ask for the test set gets one short line, not a list of its files
+export function classify({ pr, files, set, qaJson, validate }) {
+  // the opt-in first: a pull request that does not ask for the test set gets one short line, not a list of its files
   if (!qaJson || !qaJson.testSet || typeof qaJson.testSet !== 'object') {
     return { ok: false, reasons: [`not a test-set PR (no "testSet" in qa/experiments/${pr}.json)`] };
   }
-  const show = showFiles(set, read);
-  const setPages = new Set((set.scenes || []).map(s => s.page));
+  const reasons = [];
   const own = `qa/experiments/${pr}.json`;
   if (!files.length) reasons.push('no files');
   for (const { status, path: p } of files) {
-    if (status !== 'added' && status !== 'modified') { reasons.push(`${p}: ${status} (only added or changed files)`); continue; }
-    const sm = SCENE_FILE.exec(p);
-    if (sm) {
-      if (status === 'modified' && show.has(sm[1])) reasons.push(`${p}: part of the show set (set.json)`);
-      continue;
-    }
-    if (p === own) continue;
-    if (TEST_FILE.test(p)) {
-      if (status === 'added') continue;
-      for (const side of ['main', 'pr']) {
-        const names = [...namedFiles(readTest(p, side) || '')];
-        const bad = names.filter(n => !/^\d\d-/.test(n) || show.has(n));
-        if (!names.length) reasons.push(`${p}: a changed test that names no scene file (${side})`);
-        else if (bad.length) reasons.push(`${p}: a changed test of ${bad.slice(0, 3).join(', ')} (${side})`);
-      }
-      continue;
-    }
-    reasons.push(`${p}: not a scene file`);
+    if (status !== 'added') { reasons.push(`${p}: ${status} (the test set takes new files only; a change merges by hand)`); continue; }
+    if (!SCENE_FILE.test(p) && p !== own && !TEST_FILE.test(p)) reasons.push(`${p}: not a scene file`);
   }
   const ts = qaJson.testSet;
   const entry = { name: ts.name, page: ts.page };
@@ -103,8 +73,8 @@ export function classify({ pr, files, set, qaJson, read, readTest, validate }) {
   if (typeof ts.name !== 'string' || !ts.name.trim()) reasons.push('testSet.name: the scene\'s name');
   if (typeof ts.page !== 'string' || !SCENE_PAGE.test(ts.page)) reasons.push(`testSet.page: a scene page like 30-name.html (is ${JSON.stringify(ts.page)})`);
   else {
-    if (setPages.has(ts.page)) reasons.push(`testSet.page ${ts.page} is in set.json (the show set)`);
-    if (read(ts.page) == null) reasons.push(`testSet.page ${ts.page}: no such page in the PR`);
+    if ((set.scenes || []).some(s => s && s.page === ts.page)) reasons.push(`testSet.page ${ts.page} is in set.json (the show set)`);
+    if (!files.some(f => f.status === 'added' && f.path === `experiments/${ts.page}`)) reasons.push(`testSet.page ${ts.page}: not a page this PR adds`);
   }
   for (const e of validate({ version: 1, scenes: [entry] })) reasons.push(`testSet: ${e.replace(/^scenes\[0\]\.?/, '')}`);
   return reasons.length ? { ok: false, reasons } : { ok: true, entry };
@@ -119,13 +89,35 @@ export function addScene(testSet, entry) {
   return formatSet(t);
 }
 
-/** a set file's text in set.json's layout */
+/** test-set.json's text without the scenes on those pages */
+export function removeScenes(testSet, pages) {
+  const drop = new Set(pages);
+  return formatSet({ ...testSet, scenes: (testSet.scenes || []).filter(s => !(s && drop.has(s.page))) });
+}
+
+/** the scenes added days or more days before today (YYYY-MM-DD, UTC days); entries without pr or added never */
+export function staleScenes(testSet, today, days = DAYS) {
+  const day = s => (/^\d{4}-\d\d-\d\d$/.test(String(s)) ? Date.parse(`${s}T00:00:00Z`) : NaN);
+  const now = day(today);
+  if (!Number.isFinite(now)) throw new Error(`not a day: ${today}`);
+  return (testSet.scenes || []).filter(s => s && Number.isInteger(s.pr) && Number.isFinite(day(s.added)) && now - day(s.added) >= days * 864e5);
+}
+
+/** which of paths are still named by another file (others: { path: text }, the files outside paths) */
+export function stillNamed(paths, others) {
+  return paths.map(p => {
+    const base = path.posix.basename(p);
+    const by = p.startsWith('experiments/') ? Object.keys(others).find(o => namedFiles(others[o]).has(base)) : undefined;
+    return by ? { path: p, keep: true, by } : { path: p, keep: false };
+  });
+}
+
+/** a set file's text in set.json's layout: one key per line, one scene per line (a promotion's diff is one line) */
 export function formatSet(t) {
-  // set.json's layout: one key per line, one scene per line, so a promotion's diff is one line
   const fmt = v => v && typeof v === 'object' && !Array.isArray(v)
     ? (Object.keys(v).length ? `{ ${Object.entries(v).map(([k, x]) => `${JSON.stringify(k)}: ${fmt(x)}`).join(', ')} }` : '{}')
     : JSON.stringify(v);
-  const { scenes, ...rest } = t;
+  const { scenes = [], ...rest } = t;
   const top = Object.entries(rest).map(([k, v]) => `  ${JSON.stringify(k)}: ${fmt(v)}`);
   const list = scenes.map(s => `    ${fmt(s)}`);
   top.push(`  "scenes": [${list.length ? `\n${list.join(',\n')}\n  ` : ''}]`);
@@ -136,27 +128,46 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const [cmd, ...a] = process.argv.slice(2);
   const SetLib = require('../../experiments/set.js');
   const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+  const need = (t, f) => { if (!t) { console.error(`${f} did not read`); process.exit(1); } return t; };
+  const write = text => {
+    const errs = SetLib.validate(JSON.parse(text), { allowEmpty: true });
+    if (errs.length) { console.error('the new test-set.json has problems: ' + errs.join('; ')); process.exit(1); }
+    process.stdout.write(text);
+  };
   if (cmd === 'check') {
     const [pr, tsv, root, setFile] = a;
     const files = fs.readFileSync(tsv, 'utf8').split('\n').filter(Boolean).map(l => { const [status, ...p] = l.split('\t'); return { status, path: p.join('\t') }; });
     const set = readJson(setFile);
     if (!set) { console.log('no\tmain\'s set.json did not read'); process.exit(0); }
-    const read = name => { try { return fs.readFileSync(path.join(root, 'experiments', name), 'utf8'); } catch { return null; } };
-    const readTest = (p, side) => {
-      if (side === 'pr') { try { return fs.readFileSync(path.join(root, p), 'utf8'); } catch { return null; } }
-      try { return execFileSync('git', ['-C', root, 'show', `origin/main:${p}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return null; }
-    };
-    const r = classify({ pr: Number(pr), files, set, qaJson: readJson(path.join(root, 'qa/experiments', `${pr}.json`)), read, readTest, validate: s => SetLib.validate(s) });
+    const r = classify({ pr: Number(pr), files, set, qaJson: readJson(path.join(root, 'qa/experiments', `${pr}.json`)), validate: s => SetLib.validate(s) });
     console.log(r.ok ? `yes\t${JSON.stringify(r.entry)}` : `no\t${r.reasons.slice(0, 5).join('; ')}${r.reasons.length > 5 ? `; and ${r.reasons.length - 5} more` : ''}`);
   } else if (cmd === 'add') {
-    const t = readJson(a[0]);
-    if (!t) { console.error('test-set.json did not read'); process.exit(1); }
-    const next = addScene(t, JSON.parse(a[1]));
-    const errs = SetLib.validate(JSON.parse(next), { allowEmpty: true });
-    if (errs.length) { console.error('the new test-set.json has problems: ' + errs.join('; ')); process.exit(1); }
-    process.stdout.write(next);
+    const t = need(readJson(a[0]), a[0]);
+    const entry = JSON.parse(a[1]);
+    if (a[2] !== undefined) entry.pr = Number(a[2]);
+    if (a[3] !== undefined) entry.added = a[3];
+    write(addScene(t, entry));
+  } else if (cmd === 'stale') {
+    const t = need(readJson(a[0]), a[0]);
+    for (const s of staleScenes(t, a[1], a[2] !== undefined ? Number(a[2]) : DAYS)) console.log([s.pr, s.page, s.added, String(s.name || '').replace(/[^\x20-\x7e]/g, '?')].join('\t'));
+  } else if (cmd === 'remove') {
+    write(removeScenes(need(readJson(a[0]), a[0]), a.slice(1)));
+  } else if (cmd === 'unused') {
+    const [root, ...paths] = a;
+    const others = {};
+    const drop = new Set(paths);
+    for (const dir of ['experiments', 'qa/runner/test']) {
+      let names = [];
+      try { names = fs.readdirSync(path.join(root, dir)); } catch { /* none */ }
+      for (const n of names) {
+        const p = `${dir}/${n}`;
+        if (drop.has(p) || !/\.(?:html|mjs|js|json)$/.test(n) || p === 'experiments/test-set.json') continue;
+        try { others[p] = fs.readFileSync(path.join(root, p), 'utf8'); } catch { /* a folder */ }
+      }
+    }
+    for (const r of stillNamed(paths, others)) console.log(r.keep ? `keep\t${r.path}\t${r.by}` : `remove\t${r.path}`);
   } else {
-    console.error('usage: test-set.mjs check <pr> <files.tsv> <root> <set.json> | add <test-set.json> <entry json>');
+    console.error('usage: test-set.mjs check <pr> <files.tsv> <root> <set.json> | add <test-set.json> <entry> [<pr> <day>] | stale <test-set.json> <day> [<days>] | remove <test-set.json> <page>... | unused <root> <path>...');
     process.exit(2);
   }
 }

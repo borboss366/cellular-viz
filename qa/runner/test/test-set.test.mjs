@@ -1,7 +1,9 @@
-// The test set (the user, 29 Nov): qa/runner/test-set.mjs decides which PRs merge by themselves after the box's PASS
-// (a scene PR that opts in with "testSet", touching scene files, its own QA file and scene tests only, never the show
-// set) and writes test-set.json's new text; test-pr.sh merges pinned to the tested commit and adds the scene.
-// Synthetic PRs here; the real set.json and test-set.json for the files' own checks. No GitHub, no browser.
+// The test set (the user, 29 Nov; docs/TEAMS.md "The test set", #359): qa/runner/test-set.mjs decides which pull
+// requests merge by themselves after the box's PASS (one that opts in with "testSet" and only ADDS a new scene's files)
+// and writes test-set.json; test-pr.sh merges pinned to the tested commit and adds the scene with its day;
+// test-set-prune.sh lists the scenes 7 days old and opens one pull request removing them; set.html and slot.html
+// open the test set with ?set=test (audition only). Synthetic pull requests here; the real set.json and
+// test-set.json for the files' own checks. No GitHub, no browser.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -19,71 +21,47 @@ const SetLib = require('../../../experiments/set.js');
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const RUNNER = path.resolve(HERE, '..'), ROOT = path.resolve(HERE, '../../..');
 const EX = path.join(ROOT, 'experiments');
-const SH = path.join(ROOT, 'qa', 'test-pr.sh');
+const SH = path.join(ROOT, 'qa', 'test-pr.sh'), PRUNE = path.join(ROOT, 'qa', 'test-set-prune.sh');
 
-// a small world: the show set is 10-show.html -> 10-show.mjs -> 10-shared.mjs (and clock.js); 30-new is the PR's scene
 const SET = { version: 1, scenes: [{ name: 'Show', page: '10-show.html' }] };
-const FILES = {
-  '10-show.html': '<script src="clock.js"></script><script type="module">import "./10-show.mjs";</script>',
-  '10-show.mjs': "import { x } from './10-shared.mjs';",
-  '10-shared.mjs': 'export const x = 1;',
-  '20-other.mjs': 'export const y = 2;',
-  'clock.js': '',
-  '30-new.html': '<script type="module" src="./30-new.mjs"></script>',
-  '30-new.mjs': "import { x } from './10-shared.mjs';",
-};
-const read = n => (n in FILES ? FILES[n] : null);
 const QA = { version: 1, id: '30-new', testSet: { name: 'New', page: '30-new.html', query: { speedKnob: '2' } } };
 const add = p => ({ status: 'added', path: p });
 const mod = p => ({ status: 'modified', path: p });
-const SCENE_PR = [add('experiments/30-new.html'), add('experiments/30-new.mjs'), add('qa/experiments/400.json'), add('qa/runner/test/new30.test.mjs')];
-const run = (files, over = {}) => T.classify({ pr: 400, files, set: SET, qaJson: QA, read, readTest: () => null, validate: s => SetLib.validate(s), ...over });
+const SCENE_PR = [add('experiments/30-new.html'), add('experiments/30-new.mjs'), add('experiments/30-new-math.mjs'), add('qa/experiments/400.json'), add('qa/runner/test/new30.test.mjs')];
+const run = (files, over = {}) => T.classify({ pr: 400, files, set: SET, qaJson: QA, validate: s => SetLib.validate(s), ...over });
 
-test('test set: a new scene PR that opts in merges by itself; its entry comes from qa/experiments/<PR>.json', () => {
-  assert.deepEqual(T.showFiles(SET, read), new Set(['10-show.html', 'clock.js', '10-show.mjs', '10-shared.mjs']), 'the show set, through its imports');
+test('test set: a pull request that only adds a new scene and opts in merges by itself; its entry comes from qa/experiments/<PR>.json', () => {
   const r = run(SCENE_PR);
   assert.equal(r.ok, true, JSON.stringify(r.reasons));
   assert.deepEqual(r.entry, { name: 'New', page: '30-new.html', query: { speedKnob: '2' } });
-  // a later part of a test-set scene: its own files and its own test change
-  const test2 = { main: "import '../../../experiments/30-new.mjs'", pr: "import '../../../experiments/30-new.mjs'; import '../../../experiments/20-other.mjs'" };
-  const r2 = run([mod('experiments/30-new.mjs'), mod('experiments/20-other.mjs'), mod('qa/runner/test/new30.test.mjs'), mod('qa/experiments/400.json')], { readTest: (p, side) => test2[side] });
-  assert.equal(r2.ok, true, JSON.stringify(r2.reasons));
+  assert.deepEqual(E.validate({ version: 1, id: '30-new', testSet: QA.testSet }).errors, [], 'the QA run takes a file with testSet');
 });
 
-test('test set: never by itself when the PR touches the show set, platform code, another QA file or a platform test, or removes a file', () => {
+test('test set: never by itself when the pull request changes, removes or renames anything, or adds a file that is not the scene\'s', () => {
   const no = (files, re, over) => {
     const r = run(files, over);
     assert.equal(r.ok, false, `${files.map(f => f.path).join(', ')} merged by itself`);
     assert.match(r.reasons.join('; '), re);
   };
-  no([...SCENE_PR, mod('experiments/set.json')], /experiments\/set\.json: not a scene file/);
-  no([...SCENE_PR, mod('experiments/test-set.json')], /test-set\.json: not a scene file/);
-  no([...SCENE_PR, mod('experiments/clock.js')], /clock\.js: not a scene file/);
-  no([...SCENE_PR, add('experiments/lib/x.mjs')], /lib\/x\.mjs: not a scene file/);
-  no([...SCENE_PR, mod('qa/runner/runner.mjs')], /runner\.mjs: not a scene file/);
-  no([...SCENE_PR, mod('qa/test-pr.sh')], /test-pr\.sh: not a scene file/);
-  no([...SCENE_PR, mod('beatd/core.py')], /not a scene file/);
-  no([...SCENE_PR, mod('experiments/10-shared.mjs')], /10-shared\.mjs: part of the show set/, undefined);
-  no([...SCENE_PR, mod('experiments/10-show.html')], /10-show\.html: part of the show set/);
-  no([...SCENE_PR, add('qa/experiments/399.json')], /399\.json: not a scene file/);
-  no([...SCENE_PR, { status: 'removed', path: 'experiments/20-other.mjs' }], /removed/);
+  for (const p of ['experiments/set.json', 'experiments/test-set.json', 'experiments/clock.js', 'experiments/10-show.html', 'experiments/29-neon-tunnel.mjs',
+    'experiments/15-tsp-core.js', 'qa/runner/test/scene-set.test.mjs', 'qa/runner/test/new30.test.mjs', 'qa/experiments/400.json', 'docs/TEAMS.md'])
+    no([...SCENE_PR.filter(f => f.path !== p), mod(p)], new RegExp(`${p.replace(/[.]/g, '\\.')}: modified \\(the test set takes new files only`));
+  no([...SCENE_PR, { status: 'removed', path: 'experiments/20-other.mjs' }], /20-other\.mjs: removed/);
   no([...SCENE_PR, { status: 'renamed', path: 'experiments/20-other2.mjs' }], /renamed/);
-  no([...SCENE_PR, mod('qa/runner/test/scene-set.test.mjs')], /names no scene file|scene-set/, { readTest: () => "fs.readFileSync(path.join(EX, 'set.json'))" });
-  no([...SCENE_PR, mod('qa/runner/test/clock.test.mjs')], /a changed test of clock\.js/, { readTest: () => "require('../../../experiments/clock.js')" });
-  no([...SCENE_PR, mod('qa/runner/test/show.test.mjs')], /a changed test of 10-show\.mjs \(main\)/, { readTest: (p, side) => side === 'main' ? "import '../../../experiments/10-show.mjs'" : "import '../../../experiments/30-new.mjs'" });
+  for (const p of ['experiments/lib/x.mjs', 'experiments/helper.mjs', 'qa/runner/new.mjs', 'qa/new.mjs', 'qa/test-x.sh', 'beatd/x.py', 'tools/x.sh', 'docs/X.md', 'qa/experiments/399.json', 'experiments/30-new/x.mjs'])
+    no([...SCENE_PR, add(p)], new RegExp(`${p.replace(/[.]/g, '\\.')}: not a scene file`));
   // the opt-in and the entry
-  const r = run(SCENE_PR, { qaJson: { version: 1, id: '30-new' } });
-  assert.deepEqual(r.reasons, ['not a test-set PR (no "testSet" in qa/experiments/400.json)'], 'no opt-in: one short line');
+  assert.deepEqual(run(SCENE_PR, { qaJson: { version: 1, id: '30-new' } }).reasons, ['not a test-set PR (no "testSet" in qa/experiments/400.json)'], 'no opt-in: one short line');
   assert.equal(run(SCENE_PR, { qaJson: null }).ok, false);
-  assert.deepEqual(E.validate({ version: 1, id: '30-new', testSet: QA.testSet }).errors, [], 'the QA run takes a file with testSet');
-  no(SCENE_PR, /is in set\.json/, { qaJson: { testSet: { name: 'Show', page: '10-show.html' } } });
-  no(SCENE_PR, /no such page in the PR/, { qaJson: { testSet: { name: 'Gone', page: '31-gone.html' } } });
+  no(SCENE_PR, /is in set\.json/, { qaJson: { testSet: { name: 'Show', page: '10-show.html' } }, set: { version: 1, scenes: [{ page: '10-show.html' }] }, files: [...SCENE_PR, add('experiments/10-show.html')] });
+  no(SCENE_PR, /31-gone\.html: not a page this PR adds/, { qaJson: { testSet: { name: 'Gone', page: '31-gone.html' } } });
   no(SCENE_PR, /testSet\.page: a scene page/, { qaJson: { testSet: { name: 'X', page: 'clock-conductor.html' } } });
   no(SCENE_PR, /testSet\.name/, { qaJson: { testSet: { page: '30-new.html' } } });
   no(SCENE_PR, /testSet: query\.speed: must be a string/, { qaJson: { testSet: { name: 'New', page: '30-new.html', query: { speed: [1] } } } });
+  no([], /no files/);
 });
 
-test('test-set.json: valid while empty, in set.json\'s layout, shares no page with set.json; adding a scene adds one line or replaces its own', () => {
+test('test-set.json: valid while empty, in set.json\'s layout, shares no page with set.json; adding a scene adds one line or replaces its own; removing takes it out', () => {
   const file = fs.readFileSync(path.join(EX, 'test-set.json'), 'utf8');
   const ts = JSON.parse(file), set = JSON.parse(fs.readFileSync(path.join(EX, 'set.json'), 'utf8'));
   assert.deepEqual(SetLib.validate(ts, { allowEmpty: true }), []);
@@ -92,54 +70,83 @@ test('test-set.json: valid while empty, in set.json\'s layout, shares no page wi
   assert.deepEqual(ts.defaults, set.defaults, 'the same defaults as the show set');
   const pages = new Set(set.scenes.map(s => s.page));
   for (const s of ts.scenes) assert.ok(!pages.has(s.page), `${s.page} is in both sets`);
-  const one = T.addScene(ts, { name: 'New', page: '30-new.html', query: { speedKnob: '2' } });
+  const one = T.addScene(ts, { name: 'New', page: '30-new.html', query: { speedKnob: '2' }, pr: 400, added: '2026-11-30' });
   assert.equal(one.split('\n').length, file.split('\n').length + 2, 'the first scene opens the list');
-  assert.match(one, /\n    \{ "name": "New", "page": "30-new\.html", "query": \{ "speedKnob": "2" \} \}\n  \]\n\}\n$/);
-  const two = T.addScene(JSON.parse(one), { name: 'Next', page: '31-next.html' });
+  assert.match(one, /\n    \{ "name": "New", "page": "30-new\.html", "query": \{ "speedKnob": "2" \}, "pr": 400, "added": "2026-11-30" \}\n  \]\n\}\n$/);
+  const two = T.addScene(JSON.parse(one), { name: 'Next', page: '31-next.html', pr: 401, added: '2026-12-05' });
   assert.equal(two.split('\n').length, one.split('\n').length + 1, 'every next scene is one line');
   const again = JSON.parse(T.addScene(JSON.parse(two), { name: 'New 2', page: '30-new.html' }));
   assert.deepEqual(again.scenes.map(s => s.name), ['New 2', 'Next'], 'the same page again: replaced in place');
-  assert.deepEqual(SetLib.validate(again), []);
+  assert.deepEqual(SetLib.validate(again), [], 'pr and added are fine in a set file');
+  assert.deepEqual(JSON.parse(T.removeScenes(JSON.parse(two), ['30-new.html'])).scenes.map(s => s.page), ['31-next.html']);
+  assert.equal(T.removeScenes(JSON.parse(two), ['30-new.html', '31-next.html']), file, 'all removed: the empty file again');
+  // 7 days: from the day it merged; entries put in by hand (no pr or added) never go
+  const t = JSON.parse(T.addScene(JSON.parse(two), { name: 'Hand', page: '32-hand.html' }));
+  assert.deepEqual(T.staleScenes(t, '2026-12-06').map(s => s.page), [], '6 days: not yet');
+  assert.deepEqual(T.staleScenes(t, '2026-12-07').map(s => s.page), ['30-new.html'], '7 days: out');
+  assert.deepEqual(T.staleScenes(t, '2026-12-31').map(s => s.page), ['30-new.html', '31-next.html']);
+  assert.deepEqual(T.staleScenes(t, '2026-12-03', 3).map(s => s.page), ['30-new.html']);
+  assert.throws(() => T.staleScenes(t, 'today'), /not a day/);
 });
 
-test('set.html?set=test: reads test-set.json (empty is fine), the slots stay on set.json; without it set.json as before', async () => {
-  const html = fs.readFileSync(path.join(EX, 'set.html'), 'utf8');
-  assert.ok(/^[\x00-\x7f]*$/.test(html), 'ASCII only');
+test('test set removal keeps a file another file still names (a module a later scene reuses); tests and QA files go', () => {
+  const others = { 'experiments/31-next.mjs': "import { a } from './30-new-math.mjs';", 'experiments/10-show.html': '<script src="clock.js"></script>', 'qa/runner/test/next.test.mjs': "import '../../../experiments/31-next.mjs'" };
+  assert.deepEqual(T.stillNamed(['experiments/30-new.html', 'experiments/30-new-math.mjs', 'qa/experiments/400.json', 'qa/runner/test/new30.test.mjs'], others), [
+    { path: 'experiments/30-new.html', keep: false },
+    { path: 'experiments/30-new-math.mjs', keep: true, by: 'experiments/31-next.mjs' },
+    { path: 'qa/experiments/400.json', keep: false },
+    { path: 'qa/runner/test/new30.test.mjs', keep: false },
+  ]);
+  assert.deepEqual(T.stillNamed(['experiments/30-new.mjs'], { 'qa/runner/test/x.test.mjs': "import '../../../experiments/30-new.mjs'" }), [{ path: 'experiments/30-new.mjs', keep: true, by: 'qa/runner/test/x.test.mjs' }], 'a test of another scene that names it keeps it');
+});
+
+// a page's inline script with a fake window, as scene-set.test.mjs does
+async function page(file, search, body) {
+  const html = fs.readFileSync(path.join(EX, file), 'utf8');
+  assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(html), `${file}: ASCII only`);
   const inline = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
-  const page = async (search, body) => {
-    const els = {}, el = id => (els[id] ||= { id, value: undefined, disabled: false, title: '', textContent: '', onclick: null, oninput: null, children: [], appendChild(c) { this.children.push(c); }, append(...c) { this.children.push(...c); } });
-    const fetched = [];
-    const win = {
-      document: { getElementById: el, createElement: tag => ({ tag, textContent: '', className: '', children: [], appendChild(c) { this.children.push(c); }, append(...c) { this.children.push(...c); } }) },
-      fetch: async url => { fetched.push(url); return { ok: true, json: async () => body }; },
-      open: () => ({}), location: { search },
-    };
-    win.window = win; win.globalThis = win;
-    const ctx = vm.createContext(win);
-    vm.runInContext(fs.readFileSync(path.join(EX, 'set.js'), 'utf8'), ctx);
-    vm.runInContext(inline[0], ctx);
-    await new Promise(r => setImmediate(r));
-    return { win, el, fetched };
+  const els = {}, el = id => (els[id] ||= { id, value: undefined, disabled: false, title: '', textContent: '', onclick: null, oninput: null, children: [], appendChild(c) { this.children.push(c); }, append(...c) { this.children.push(...c); } });
+  const fetched = [], opened = [];
+  const win = {
+    document: { title: '', getElementById: el, createElement: tag => ({ tag, textContent: '', className: '', children: [], appendChild(c) { this.children.push(c); }, append(...c) { this.children.push(...c); } }) },
+    fetch: async url => { fetched.push(url); return { ok: true, json: async () => body }; },
+    open: (url, name) => { opened.push({ url, name }); return {}; }, location: { search },
   };
+  win.window = win; win.globalThis = win;
+  const ctx = vm.createContext(win);
+  vm.runInContext(fs.readFileSync(path.join(EX, 'set.js'), 'utf8'), ctx);
+  if (file === 'slot.html') vm.runInContext('var SlotLib = { parseSlot: () => "A", startIndex: () => 0, obsOverrides: () => null, create: () => { throw new Error("no slot here"); } };', ctx);
+  vm.runInContext(inline[inline.length - 1], ctx);
+  await new Promise(r => setImmediate(r)); await new Promise(r => setImmediate(r));
+  return { win, el, fetched, opened };
+}
+
+test('set.html?set=test and slot.html?set=test read test-set.json (audition only); without it both read set.json as before', async () => {
   const empty = JSON.parse(fs.readFileSync(path.join(EX, 'test-set.json'), 'utf8'));
-  const t = await page('?set=test', empty);
+  const one = { version: 1, scenes: [{ page: '30-new.html' }] };
+  const t = await page('set.html', '?set=test', empty);
   assert.deepEqual(t.fetched, ['test-set.json']);
   assert.equal(t.win.__qa.set.file, 'test-set.json');
   assert.equal(t.el('status').textContent, '0 scenes', 'an empty test set loads');
-  assert.equal(t.el('openSlots').disabled, true, 'the slots show set.json only');
-  assert.match(t.el('title').textContent, /test set/);
-  const s = await page('', { version: 1, scenes: [{ page: '16-hodge-kaleidoscope.html' }] });
+  assert.match(t.el('title').textContent, /the test set \(audition, not the show\)/);
+  const t1 = await page('set.html', '?set=test&in=USB', one);
+  t1.el('openSlots').onclick();
+  assert.deepEqual(t1.opened.map(o => o.url), ['slot.html?slot=A&in=USB&set=test', 'slot.html?slot=B&in=USB&set=test'], 'the slots on the test set');
+  const s = await page('set.html', '', one);
   assert.deepEqual(s.fetched, ['set.json']);
-  assert.equal(s.el('openSlots').disabled, false);
-  const e = await page('?in=X', { version: 1, scenes: [] });
-  assert.equal(e.el('status').textContent, 'set.json did not load', 'set.json still needs a scene');
+  s.el('openSlots').onclick();
+  assert.deepEqual(s.opened.map(o => o.url), ['slot.html?slot=A', 'slot.html?slot=B'], 'the show: unchanged');
+  assert.equal((await page('set.html', '?in=X', { version: 1, scenes: [] })).el('status').textContent, 'set.json did not load', 'set.json still needs a scene');
+  assert.deepEqual((await page('slot.html', '?slot=A&set=test', one)).fetched, ['test-set.json']);
+  assert.deepEqual((await page('slot.html', '?slot=A', one)).fetched, ['set.json']);
+  assert.deepEqual((await page('slot.html', '?slot=A&set=testx', one)).fetched, ['set.json'], 'only set=test exactly');
+  assert.match((await page('slot.html', '?slot=B&set=test', empty)).el('msg').textContent, /test-set\.json has problems/, 'an empty test set: the slot says so');
 });
 
-test('test-set.mjs CLI: check a scene PR in a checkout, then add its entry to test-set.json', () => {
+test('test-set.mjs CLI: check a scene pull request in a checkout, add its entry with pr and day, list the stale ones, remove them', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'test-set-'));
   try {
-    fs.mkdirSync(path.join(dir, 'experiments')); fs.mkdirSync(path.join(dir, 'qa/experiments'), { recursive: true });
-    for (const [n, t] of Object.entries(FILES)) fs.writeFileSync(path.join(dir, 'experiments', n), t);
+    fs.mkdirSync(path.join(dir, 'experiments')); fs.mkdirSync(path.join(dir, 'qa/experiments'), { recursive: true }); fs.mkdirSync(path.join(dir, 'qa/runner/test'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'qa/experiments/400.json'), JSON.stringify(QA));
     fs.writeFileSync(path.join(dir, 'set.json'), JSON.stringify(SET));
     fs.writeFileSync(path.join(dir, 'files.tsv'), SCENE_PR.map(f => `${f.status}\t${f.path}`).join('\n') + '\n');
@@ -149,24 +156,50 @@ test('test-set.mjs CLI: check a scene PR in a checkout, then add its entry to te
     const [verdict, entry] = c.stdout.trim().split('\t');
     assert.equal(verdict, 'yes', c.stdout);
     fs.appendFileSync(path.join(dir, 'files.tsv'), 'modified\texperiments/set.json\n');
-    assert.match(cli('check', '400', path.join(dir, 'files.tsv'), dir, path.join(dir, 'set.json')).stdout, /^no\texperiments\/set\.json: not a scene file/);
-    const a = cli('add', path.join(EX, 'test-set.json'), entry);
+    assert.match(cli('check', '400', path.join(dir, 'files.tsv'), dir, path.join(dir, 'set.json')).stdout, /^no\texperiments\/set\.json: modified/);
+    const a = cli('add', path.join(EX, 'test-set.json'), entry, '400', '2026-11-30');
     assert.equal(a.status, 0, a.stderr);
-    assert.deepEqual(JSON.parse(a.stdout).scenes, [JSON.parse(entry)]);
+    assert.deepEqual(JSON.parse(a.stdout).scenes, [{ ...JSON.parse(entry), pr: 400, added: '2026-11-30' }]);
     assert.notEqual(cli('add', path.join(EX, 'test-set.json'), JSON.stringify({ name: 'Bad', page: '../x.html' })).status, 0, 'a bad entry is never written');
+    fs.writeFileSync(path.join(dir, 'experiments/test-set.json'), a.stdout);
+    assert.equal(cli('stale', path.join(dir, 'experiments/test-set.json'), '2026-12-06').stdout, '');
+    assert.equal(cli('stale', path.join(dir, 'experiments/test-set.json'), '2026-12-07').stdout, '400\t30-new.html\t2026-11-30\tNew\n');
+    assert.deepEqual(JSON.parse(cli('remove', path.join(dir, 'experiments/test-set.json'), '30-new.html').stdout).scenes, []);
+    fs.writeFileSync(path.join(dir, 'experiments/30-new.mjs'), ''); fs.writeFileSync(path.join(dir, 'experiments/31-next.mjs'), "import './30-new.mjs';");
+    fs.writeFileSync(path.join(dir, 'experiments/30-new.html'), '<script src="./30-new.mjs"></script>');
+    assert.equal(cli('unused', dir, 'experiments/30-new.html', 'experiments/30-new.mjs', 'qa/experiments/400.json').stdout,
+      'remove\texperiments/30-new.html\nkeep\texperiments/30-new.mjs\texperiments/31-next.mjs\nremove\tqa/experiments/400.json\n', 'the page that names it goes too, so only 31 keeps it');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('test-pr.sh: a PASS of a test-set PR merges pinned to the tested commit, then adds the scene; FAIL or a dry run never merges', () => {
+test('test-pr.sh: a PASS of a test-set PR merges pinned to the tested commit, then adds the scene with its pr and day; FAIL or a dry run never merges', () => {
   const sh = fs.readFileSync(SH, 'utf8');
   assert.match(sh, /if \[ \$FAIL -eq 0 \] && \[ "\$\{TEST_SET_MERGE:-1\}" = 1 \] && \[ "\$\{TEST_PR_POST:-1\}" != 0 \]; then/);
   assert.match(sh, /node "\$HERE\/runner\/test-set\.mjs" check "\$PR" "\$TS_FILES" "\$PWD" "\$TS_SET"/, 'the runner\'s own test-set.mjs, never the PR\'s');
   assert.match(sh, /git show origin\/main:experiments\/set\.json/, 'the show set as it is on main now');
   assert.match(sh, /gh api -X PUT "repos\/\$REPO\/pulls\/\$PR\/merge" -f sha="\$SHA" -f merge_method=merge/, 'pinned to the tested commit');
   assert.match(sh, /gh api -X PUT "repos\/\$REPO\/contents\/experiments\/test-set\.json" -f branch=main -f sha="\$TS_BLOB"/, 'pinned to the blob it read');
-  assert.match(sh, /node "\$HERE\/runner\/test-set\.mjs" add "\$TS_CUR" "\$TS_ENTRY"/);
+  assert.match(sh, /node "\$HERE\/runner\/test-set\.mjs" add "\$TS_CUR" "\$TS_ENTRY" "\$PR" "\$\(date -u \+%F\)"/, 'the day it merged: the 7-day clock');
   assert.match(sh, /case ",\$TS_AUTHORS," in/, 'authors checked');
   assert.match(sh, /if \[ -n "\$TS_LINE" \]; then echo "\$TS_LINE"; fi/, 'the outcome is in the one result comment');
   assert.ok(sh.indexOf('pulls/$PR/merge') < sh.indexOf('BODY=$(mktemp)'), 'merged before the comment, so the comment says so');
   assert.equal((sh.match(/pulls\/\$PR\/merge/g) || []).length, 1, 'one merge call');
+});
+
+test('test-set-prune.sh: lists by default; --open makes one branch and one pull request through gh api, labelled runner-test, never a merge', () => {
+  const sh = fs.readFileSync(PRUNE, 'utf8');
+  assert.equal(spawnSync('sh', ['-n', PRUNE], { encoding: 'utf8' }).status, 0);
+  const b = spawnSync('bash', ['--posix', '-n', PRUNE], { encoding: 'utf8' });
+  if (!b.error) assert.equal(b.status, 0, b.stderr);
+  assert.doesNotMatch(sh, /\$\{[A-Za-z_]+:-[^}]*'[^}]*\}/, 'no quote inside a ${X:-default}');
+  assert.match(sh, /\[ "\$\{1:-\}" = "--open" \] && OPEN=1/);
+  assert.match(sh, /if \[ \$OPEN = 0 \]; then echo "test-set-prune: the list only/, 'no GitHub write without --open');
+  assert.ok(sh.indexOf('if [ $OPEN = 0 ]') < sh.indexOf('gh api -X'), 'every write after the list-only exit');
+  assert.match(sh, /node "\$HERE\/runner\/test-set\.mjs" stale experiments\/test-set\.json "\$TODAY" "\$DAYS"/);
+  assert.match(sh, /node "\$HERE\/runner\/test-set\.mjs" unused "\$PWD" \$FILES/, 'a reused module is kept');
+  assert.match(sh, /select\(\.status == "added"\)/, 'only the files the scene\'s pull request added');
+  assert.match(sh, /gh api -X POST "repos\/\$REPO\/pulls" -f title=/);
+  assert.match(sh, /labels\[\]=runner-test/);
+  assert.doesNotMatch(sh, /\/merge|git push/, 'it never merges, never pushes');
+  assert.match(sh, /DAYS=\$\{TEST_SET_DAYS:-7\}/);
 });
