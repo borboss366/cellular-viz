@@ -37,6 +37,44 @@ test('test set: a pull request that only adds a new scene and opts in merges by 
   assert.deepEqual(E.validate({ version: 1, id: '30-new', testSet: QA.testSet }).errors, [], 'the QA run takes a file with testSet');
 });
 
+// a scene on the scene host (#374): scene.html?s=<name>, no page of its own; the PR adds the module
+const HOSTED_QA = { version: 1, id: '30-new', testSet: { name: 'New', page: 'scene.html', query: { s: '30-new', speedKnob: '2' } } };
+const HOSTED_PR = [add('experiments/30-new.mjs'), add('experiments/30-new-math.mjs'), add('qa/experiments/400.json'), add('qa/runner/test/new30.test.mjs')];
+
+test('test set, scene host: scene.html with query.s merges by itself when the PR adds that module, and only new scene files', () => {
+  const r = run(HOSTED_PR, { qaJson: HOSTED_QA });
+  assert.equal(r.ok, true, JSON.stringify(r.reasons));
+  assert.deepEqual(r.entry, { name: 'New', page: 'scene.html', query: { s: '30-new', speedKnob: '2' } });
+  assert.equal(SetLib.buildUrl({ version: 1, scenes: [r.entry] }, r.entry), 'scene.html?s=30-new&speedKnob=2', 'set.html and the slots open scene.html?s=');
+  const no = (files, ts, re, set = SET) => {
+    const x = run(files, { qaJson: { ...HOSTED_QA, testSet: ts }, set });
+    assert.equal(x.ok, false, JSON.stringify(ts));
+    assert.match(x.reasons.join('; '), re);
+  };
+  const ts = HOSTED_QA.testSet;
+  no(HOSTED_PR.filter(f => f.path !== 'experiments/30-new.mjs'), ts, /experiments\/30-new\.mjs is not a module this PR adds/, SET);
+  no([...HOSTED_PR.filter(f => f.path !== 'experiments/30-new.mjs'), mod('experiments/30-new.mjs')], ts, /30-new\.mjs: modified/);
+  no(HOSTED_PR, { ...ts, query: { speedKnob: '2' } }, /testSet\.query\.s: the scene module's name, like 30-name \(is undefined\)/);
+  for (const s of ['../30-new', '30-New', '30_new', 'scene', '30-new.mjs', 'x/30-new']) no(HOSTED_PR, { ...ts, query: { s } }, /testSet\.query\.s: the scene module's name/);
+  no(HOSTED_PR, ts, /testSet\.query\.s 30-new is in set\.json/, { version: 1, scenes: [{ page: 'scene.html', query: { s: '30-new' } }] });
+  no(HOSTED_PR, ts, /testSet\.query\.s 30-new is in set\.json/, { version: 1, scenes: [{ page: '30-new.html' }] });
+  // the blocked list is the same: the host and its adapters are existing files
+  no([...HOSTED_PR, mod('experiments/host/adapters.js')], ts, /host\/adapters\.js: modified/);
+  no([...HOSTED_PR, mod('experiments/scene-host.js')], ts, /scene-host\.js: modified/);
+  no([...HOSTED_PR, add('experiments/scene.html')], ts, /scene\.html: not a scene file/);
+  // two hosted scenes share the page: the set keys them by s
+  assert.equal(T.sceneKey(r.entry), 'scene.html:s=30-new');
+  assert.equal(T.sceneKey({ page: '29-neon-tunnel.html' }), '29-neon-tunnel.html');
+  // an empty copy of the real file: it holds scenes by now (Flow Lab, Lattice Gas), as the other tests here assume
+  const empty = { ...JSON.parse(fs.readFileSync(path.join(EX, 'test-set.json'), 'utf8')), scenes: [] };
+  const both = JSON.parse(T.addScene(JSON.parse(T.addScene(empty, { ...r.entry, pr: 400, added: '2026-11-30' })), { name: 'Other', page: 'scene.html', query: { s: '31-other' }, pr: 401, added: '2026-11-30' }));
+  assert.deepEqual(both.scenes.map(s => s.query.s), ['30-new', '31-other'], 'a second hosted scene is added, not put in the first one\'s place');
+  assert.deepEqual(JSON.parse(T.addScene(both, { name: 'New 2', page: 'scene.html', query: { s: '30-new' } })).scenes.map(s => s.name), ['New 2', 'Other'], 'the same s again: replaced in place');
+  assert.deepEqual(JSON.parse(T.removeScenes(both, ['scene.html:s=30-new'])).scenes.map(s => s.query.s), ['31-other'], 'removed by key');
+  assert.deepEqual(T.staleScenes(both, '2026-12-07').map(T.sceneKey), ['scene.html:s=30-new', 'scene.html:s=31-other']);
+  assert.doesNotMatch(T.sceneKey(r.entry), /[*?[\]\s]/, 'no glob characters or spaces: test-set-prune.sh passes keys unquoted');
+});
+
 test('test set: never by itself when the pull request changes, removes or renames anything, or adds a file that is not the scene\'s', () => {
   const no = (files, re, over) => {
     const r = run(files, over);
@@ -55,7 +93,7 @@ test('test set: never by itself when the pull request changes, removes or rename
   assert.equal(run(SCENE_PR, { qaJson: null }).ok, false);
   no(SCENE_PR, /is in set\.json/, { qaJson: { testSet: { name: 'Show', page: '10-show.html' } }, set: { version: 1, scenes: [{ page: '10-show.html' }] }, files: [...SCENE_PR, add('experiments/10-show.html')] });
   no(SCENE_PR, /31-gone\.html: not a page this PR adds/, { qaJson: { testSet: { name: 'Gone', page: '31-gone.html' } } });
-  no(SCENE_PR, /testSet\.page: a scene page/, { qaJson: { testSet: { name: 'X', page: 'clock-conductor.html' } } });
+  no(SCENE_PR, /testSet\.page: scene\.html with query\.s, or a scene page like 30-name\.html/, { qaJson: { testSet: { name: 'X', page: 'clock-conductor.html' } } });
   no(SCENE_PR, /testSet\.name/, { qaJson: { testSet: { page: '30-new.html' } } });
   no(SCENE_PR, /testSet: query\.speed: must be a string/, { qaJson: { testSet: { name: 'New', page: '30-new.html', query: { speed: [1] } } } });
   no([], /no files/);
