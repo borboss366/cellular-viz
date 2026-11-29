@@ -1,10 +1,11 @@
-"""beatd's sources, one file per tracker, all with the same three calls (see fake.py): the fake and madmom so far;
-the other trackers (beatnet, aubio) and the non-audio sources (the DJ software helper, link players) come as more
-files here, named by a short fixed id."""
+"""beatd's sources, one file per tracker, all with the same three calls (see fake.py): the fake, madmom and aubio (in
+its own env, as a child process: sources/child.py) so far; beatnet and the non-audio sources (the DJ software helper,
+link players) come as more files here, named by a short fixed id."""
+from . import aubio
 from .fake import FakeMetronome
 from .madmom import MadmomSource
 
-KINDS = {'fake': FakeMetronome, 'madmom': MadmomSource}
+KINDS = {'fake': FakeMetronome, 'madmom': MadmomSource, 'aubio': aubio.source}
 
 
 def make(spec):
