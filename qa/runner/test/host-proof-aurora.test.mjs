@@ -1,0 +1,308 @@
+// The scene host's proof for 28 Aurora (docs/CELLULAR_VIZ_BRIEF_SCENE_HOST.md, stage 1, point 4: the same picture).
+// 28-aurora.html's own scripts and scene.html?s=28-aurora's run in node, each against a recording stand-in WebGL2
+// context and stand-in window, document and canvas, with the real clock.js and audio-in.js on a stepped clock; then
+// the two runs are compared frame by frame: every GL call with its arguments (uniform values, buffer and texture
+// uploads included), the __qa fields, __modules and the drop hook.
+// Same inputs on both: seed 7, the metronome at 120 bpm (Play pressed once, as panic.js does under ?capture=1), a
+// stepped performance.now(), requestAnimationFrame and AudioContext.currentTime, the canvas at 960x540, ?capture=1.
+// Nothing is written to the repo: each page's module script runs from a data: URL with absolute imports, and each run
+// loads its own copy of the scene module (28-aurora.mjs?old-N, ?host-N: ESM caches by URL, and the default export is
+// one shared instance per load) and its own clock.js and audio-in.js (require's cache cleared).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const EXP = new URL('../../../experiments/', import.meta.url);
+const CLOCK = require.resolve('../../../experiments/clock.js'), AUDIO = require.resolve('../../../experiments/audio-in.js');
+const html = name => fs.readFileSync(new URL(name, EXP), 'utf8');
+const W = 960, H = 540, FPS_MS = 1000 / 60, T0 = 1000, BASE = '?capture=1&seed=7';
+
+// ---------------------------------------------------------------- the pages' scripts
+// the inline classic script (before panic.js) and the module script, as written in the page
+function pageScripts(name) {
+  const src = html(name);
+  const classic = [...src.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+  const mod = [...src.matchAll(/<script type="module">([\s\S]*?)<\/script>/g)].map(m => m[1]);
+  assert.equal(classic.length, 1, `${name}: one inline classic script`); assert.equal(mod.length, 1, `${name}: one module script`);
+  return { classic: classic[0], module: mod[0], title: /<title>([^<]*)<\/title>/.exec(src)[1] };
+}
+// a page's module script as a data: module: its imports made absolute (rename maps a file to the URL this run loads),
+// its body inside a function of the page's globals, so each run hands it its own stand-ins
+const GLOBALS = ['window', 'document', 'location', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame', 'console', 'Clock', 'AudioIn', 'importer'];
+async function loadModuleScript(code, rename) {
+  const imports = [], body = [];
+  for (const line of code.split('\n')) (/^import\s/.test(line) ? imports : body).push(line);
+  const abs = imports.map(l => l.replace(/from '\.\/([^']+)'/, (_, f) => `from '${rename(f)}'`));
+  for (const l of abs) assert.match(l, /from 'file:/, 'every import made absolute: ' + l);
+  const src = `${abs.join('\n')}\nexport default function run({ ${GLOBALS.join(', ')} }) {\n${body.join('\n')}\n}`;
+  return (await import('data:text/javascript,' + encodeURIComponent(src))).default;
+}
+
+// ---------------------------------------------------------------- the stepped clock and audio
+function steppedTime() {
+  let T = T0;
+  return { now: () => T, step(dt) { T += dt; }, get T() { return T; } };
+}
+// enough of an AudioContext for clock.js's metronome and audio-in's analyser. currentTime is the stepped clock; the
+// analyser hears a kick-band pulse on each 120-bpm beat (so energy and no-beat mode have something to follow)
+function fakeAudioContext(time) {
+  const param = v => ({ value: v, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} });
+  const node = extra => ({ connect() {}, disconnect() {}, start() {}, stop() {}, gain: param(1), frequency: param(0), ...extra });
+  return class {
+    constructor() { this.sampleRate = 48000; this.state = 'running'; this.destination = node(); this.baseLatency = 0; this.outputLatency = 0; }
+    get currentTime() { return (time.T - T0) / 1000; }
+    resume() { return Promise.resolve(); }
+    createGain() { return node(); } createOscillator() { return node(); } createBufferSource() { return node({ buffer: null }); }
+    createBiquadFilter() { return node({ type: '' }); }
+    createBuffer(ch, n) { const d = new Float32Array(n); return { getChannelData: () => d }; }
+    createAnalyser() {
+      const ctx = this;
+      return node({ fftSize: 2048, get frequencyBinCount() { return this.fftSize / 2; }, smoothingTimeConstant: 0,
+        getFloatFrequencyData(a) {
+          const ph = (ctx.currentTime * 2) % 1, hz = ctx.sampleRate / 2 / a.length;
+          for (let i = 0; i < a.length; i++) a[i] = i * hz < 120 ? -25 - 50 * ph : i * hz < 2000 ? -60 : -85;
+        },
+        getFloatTimeDomainData(a) { a.fill(0); } });
+    }
+  };
+}
+
+// ---------------------------------------------------------------- the recording WebGL2 stand-in
+// Every call is logged as [name, ...args]: GL objects by kind and creation number, uniform locations by program and
+// name, typed arrays with their type and every value, numbers as they are (-0 and NaN kept apart). The shaders'
+// uniforms are read from their sources, so getActiveUniform / getUniformLocation answer as a driver would.
+const UNIFORM = /uniform\s+(?:(?:lowp|mediump|highp)\s+)?\w+\s+([^;]+);/g;
+function recordingGL() {
+  const C = { TEXTURE0: 33984, COMPILE_STATUS: 'COMPILE_STATUS', LINK_STATUS: 'LINK_STATUS', ACTIVE_UNIFORMS: 'ACTIVE_UNIFORMS', FRAMEBUFFER_COMPLETE: 'FRAMEBUFFER_COMPLETE' };
+  const counts = {}, frames = [[]], live = new Set();
+  let cur = frames[0];
+  const ser = x => {
+    if (x === null || x === undefined || typeof x === 'string' || typeof x === 'boolean') return x;
+    if (typeof x === 'number') return Object.is(x, -0) ? '-0' : Number.isNaN(x) ? 'NaN' : x;
+    if (ArrayBuffer.isView(x)) return { [x.constructor.name]: Array.from(x, ser) };
+    if (Array.isArray(x)) return x.map(ser);
+    if (x.__id) return '@' + x.__id;
+    return Object.fromEntries(Object.keys(x).sort().map(k => [k, ser(x[k])]));
+  };
+  const obj = kind => { counts[kind] = (counts[kind] || 0) + 1; const o = { __id: `${kind}#${counts[kind]}` }; live.add(o); return o; };
+  const uniformsOf = p => p.shaders.flatMap(s => [...(s.src || '').matchAll(UNIFORM)].flatMap(m => m[1].split(',').map(n => n.trim()).map(n => n.replace(/\[.*\]$/, '[0]'))));
+  const answer = {
+    getExtension: () => ({}), checkFramebufferStatus: () => C.FRAMEBUFFER_COMPLETE, getShaderParameter: () => true,
+    getShaderInfoLog: () => '', getProgramInfoLog: () => '',
+    getProgramParameter: (p, k) => (k === C.ACTIVE_UNIFORMS ? uniformsOf(p).length : true),
+    getActiveUniform: (p, i) => ({ name: uniformsOf(p)[i], size: 1, type: 0 }),
+    getUniformLocation: (p, n) => ({ __id: `loc(${p.__id}:${n.replace(/\[0\]$/, '')})` }),
+    shaderSource: (s, src) => { s.src = src; }, attachShader: (p, s) => { p.shaders.push(s); },
+  };
+  const gl = new Proxy({}, {
+    get(_, k) {
+      if (typeof k !== 'string') return undefined;
+      if (k in C) return C[k];
+      if (/^[A-Z0-9_]+$/.test(k)) return k;
+      return (...args) => {
+        cur.push([k, ...args.map(ser)]);
+        if (k.startsWith('create')) { const o = obj(k.slice(6)); if (k === 'createProgram') o.shaders = []; return o; }
+        if (k.startsWith('delete')) { live.delete(args[0]); return undefined; }
+        return k in answer ? answer[k](...args) : undefined;
+      };
+    },
+  });
+  return { gl, frames, live, mark() { frames.push(cur = []); } };
+}
+
+// ---------------------------------------------------------------- window, document, canvas
+function fakeEl(tag, id, all) {
+  const listeners = {};
+  const el = {
+    tagName: tag.toUpperCase(), children: [], textContent: '', value: '', className: '', style: {}, onclick: null,
+    classList: { set: new Set(), toggle(c, on) { if (on) this.set.add(c); else this.set.delete(c); } },
+    appendChild(c) { this.children.push(c); return c; },
+    addEventListener(t, f) { (listeners[t] = listeners[t] || []).push(f); },
+    removeEventListener(t, f) { listeners[t] = (listeners[t] || []).filter(x => x !== f); },
+    click() { const ev = { target: el, preventDefault() {} }; if (el.onclick) el.onclick(ev); for (const f of [...(listeners.click || [])]) f(ev); },
+  };
+  let _id = '';
+  Object.defineProperty(el, 'id', { get: () => _id, set: v => { _id = v; if (v) all.set(v, el); }, enumerable: true });
+  el.id = id;
+  return el;
+}
+// the elements in the page's HTML (28-aurora.html writes its sliders and buttons; scene.html has empty #macros and
+// #triggers that the host fills)
+function fakeDoc(page, title, gl) {
+  const els = new Map();
+  const ids = ['wrap', 'hud', 'panel', 'play', 'mute', 'full', 'macros', 'triggers', 'bpm', 'bpmOut'];
+  for (const id of [...ids, ...[...page.matchAll(/\bid="([^"]+)"/g)].map(m => m[1])]) if (!els.has(id)) fakeEl(/^(play|mute|full|t\d)$/.test(id) ? 'button' : 'div', id, els);
+  for (const id of ['bpm', ...[1, 2, 3, 4].map(i => 'm' + i)]) if (els.has(id)) els.get(id).tagName = 'INPUT';
+  els.delete('c');
+  const canvas = fakeEl('canvas', 'c', els);
+  canvas.clientWidth = W; canvas.clientHeight = H; canvas.width = 300; canvas.height = 150;
+  canvas.getContext = () => gl;
+  return { title, documentElement: { style: { setProperty() {} } }, getElementById: id => els.get(id) || null, createElement: tag => fakeEl(tag, '', els), els, canvas };
+}
+function fakeWin(search, time) {
+  let id = 0;
+  const rafs = new Map(), listeners = {};
+  return {
+    performance: { now: time.now, timeOrigin: 0 }, location: { search }, devicePixelRatio: 1, console: { error() {}, warn() {}, log() {} },
+    requestAnimationFrame(f) { rafs.set(++id, f); return id; }, cancelAnimationFrame(i) { rafs.delete(i); },
+    addEventListener(t, f) { (listeners[t] = listeners[t] || []).push(f); }, removeEventListener(t, f) { listeners[t] = (listeners[t] || []).filter(x => x !== f); },
+    // panic.js's #88 helper
+    __qaSectionDrop: (b, S, d) => { const k = Math.floor(b / S); return b - k * S < d ? k * S + d : (k + 1) * S + d; },
+    runFrames() { const fs = [...rafs.values()]; rafs.clear(); for (const f of fs) f(time.T); },
+    get pending() { return rafs.size; },
+  };
+}
+
+// ---------------------------------------------------------------- one run of one page
+let runN = 0;
+const realPerf = Object.getOwnPropertyDescriptor(globalThis, 'performance');
+// kind 'old': 28-aurora.html; 'host': scene.html?s=28-aurora. steps(ctx, i) runs before frame i (presses, knobs)
+async function runPage(kind, query, { frames, steps = () => {} } = {}) {
+  const n = ++runN, time = steppedTime(), rec = recordingGL();
+  const pageName = kind === 'old' ? '28-aurora.html' : 'scene.html';
+  const search = kind === 'old' ? query : `?s=28-aurora&${query.slice(1)}`;
+  const { classic, module: modCode, title } = pageScripts(pageName);
+  const win = fakeWin(search, time), doc = fakeDoc(html(pageName), title, rec.gl);
+  // clock.js and audio-in.js read root.performance and root.AudioContext: the stepped ones, for this run only
+  Object.defineProperty(globalThis, 'performance', { value: win.performance, configurable: true, writable: true });
+  globalThis.AudioContext = fakeAudioContext(time);
+  try {
+    delete require.cache[CLOCK]; delete require.cache[AUDIO];
+    win.Clock = require(CLOCK); win.AudioIn = require(AUDIO);
+    new Function('window', classic)(win);
+    let code = modCode;
+    if (kind === 'host') {
+      // scene.html's own call, with this run's copy of the module (the default importer would share one across runs)
+      assert.equal(code.split('bootHost({ window, document })').length, 2, "scene.html's module script calls bootHost({ window, document })");
+      code = code.replace('bootHost({ window, document })', 'bootHost({ window, document, importer })');
+    }
+    const run = await loadModuleScript(code, f => new URL(f, EXP).href + (kind === 'old' && f === '28-aurora.mjs' ? `?old-${n}` : ''));
+    const importer = name => import(new URL(`${name}.mjs`, EXP).href + `?host-${n}`);
+    const g = { window: win, document: doc, location: win.location, performance: win.performance, requestAnimationFrame: win.requestAnimationFrame.bind(win),
+      cancelAnimationFrame: win.cancelAnimationFrame.bind(win), console: win.console, Clock: win.Clock, AudioIn: win.AudioIn, importer };
+    run(g);
+    for (let i = 0; i < 200 && !win.pending; i++) await new Promise(r => setImmediate(r));   // the host imports its scene
+    assert.ok(win.pending, `${kind}: the frame loop started (${JSON.stringify(win.__qa.errors)})`);
+    doc.els.get('play').click();   // ?capture=1: panic.js presses Play once
+    const bars = [];
+    for (let i = 0; i < frames; i++) {
+      steps({ win, doc, i, time });
+      time.step(FPS_MS); rec.mark(); win.runFrames();
+      bars.push(win.__qaNowBars);
+    }
+    const qa = snapshotQa(win);
+    win.__qa.clock.stop();   // its setInterval, so node can exit
+    return { rec, win, doc, qa, bars };
+  } finally {
+    Object.defineProperty(globalThis, 'performance', realPerf);
+    delete globalThis.AudioContext;
+  }
+}
+
+// __qa after the last frame: every field, values made comparable (functions by type, the clock by its state)
+const QA_SKIP_VALUE = new Set(['clock']);
+function plain(x, seen = new Set(), depth = 0) {
+  if (x === null || x === undefined || typeof x !== 'object') return typeof x === 'function' ? '[function]' : typeof x === 'number' && Number.isNaN(x) ? 'NaN' : x;
+  if (seen.has(x) || depth > 6) return '[seen]';
+  seen.add(x);
+  if (ArrayBuffer.isView(x) || Array.isArray(x)) return Array.from(x, v => plain(v, seen, depth + 1));
+  return Object.fromEntries(Object.keys(x).sort().map(k => [k, plain(x[k], seen, depth + 1)]));
+}
+function snapshotQa(win) {
+  const qa = win.__qa, out = {};
+  for (const k of Object.keys(qa)) out[k] = QA_SKIP_VALUE.has(k) ? typeof qa[k] : plain(qa[k]);
+  out['clock.state'] = { playing: qa.clock.playing, source: qa.clock.source, step: qa.clock.step, hits: qa.clock.hitLog.length, read: plain(qa.clock.read()) };
+  out.__modules = plain(win.__modules);
+  out.__qaNextDrop = [0, 5, 15.5, 16, 31].map(b => win.__qaNextDrop(b));
+  return out;
+}
+
+// ---------------------------------------------------------------- the comparison
+function firstDiff(a, b) {
+  const n = Math.max(a.length, b.length);
+  for (let i = 0; i < n; i++) if (JSON.stringify(a[i]) !== JSON.stringify(b[i])) return { i, old: a[i], host: b[i] };
+  return null;
+}
+let callsCompared = 0;
+const framesCompared = [];
+function sameFrames(label, old, host) {
+  assert.equal(host.rec.frames.length, old.rec.frames.length, `${label}: the number of frames`);
+  old.rec.frames.forEach((calls, f) => {
+    const d = firstDiff(calls, host.rec.frames[f]);
+    const what = f === 0 ? 'init (before the first frame)' : `frame ${f} (bar ${old.bars[f - 1]})`;
+    assert.equal(d, null, d && `${label}, ${what}: call ${d.i} differs\n  old:  ${JSON.stringify(d.old)}\n  host: ${JSON.stringify(d.host)}`);
+    callsCompared += calls.length;
+  });
+  assert.deepEqual(host.bars, old.bars, `${label}: the bars each frame drew`);
+  assert.ok(old.rec.frames.slice(1).every(c => c.some(x => x[0] === 'drawElements') && c.some(x => x[0] === 'drawArrays')), `${label}: every frame drew`);
+}
+// __qa: the same fields, and every one the same value (none needs an exception)
+function sameQa(label, old, host) {
+  assert.deepEqual(Object.keys(host.qa).sort(), Object.keys(old.qa).sort(), `${label}: the same __qa fields`);
+  for (const k of Object.keys(old.qa)) {
+    assert.deepEqual(host.qa[k], old.qa[k], `${label}: __qa.${k}`);
+  }
+  assert.equal(host.doc.title, old.doc.title, `${label}: the title`);
+}
+async function prove(label, query, opts) {
+  const old = await runPage('old', query, opts), host = await runPage('host', query, opts);
+  sameFrames(label, old, host); sameQa(label, old, host);
+  return { old, host };
+}
+
+// ---------------------------------------------------------------- the frames
+test('host proof 28: two bars at 60 fps (8 frames across bar 2 named; every frame compared), with both triggers', async () => {
+  const steps = ({ win, i }) => { if (i === 130) win.__qa.pressTrigger(1); if (i === 170) win.__qa.pressTrigger(2); };
+  const { old, host } = await prove('bar', BASE, { frames: 240, steps });
+  // the 8 frames across one bar: the first frame at or after bar 1 + k/8
+  const named = [0, 1, 2, 3, 4, 5, 6, 7].map(k => old.bars.findIndex(b => b >= 1 + k / 8) + 1);
+  assert.ok(named.every(f => f > 0) && new Set(named).size === 8, 'eight distinct frames in bar 2: ' + named);
+  for (const f of named) assert.deepEqual(host.rec.frames[f], old.rec.frames[f]);
+  assert.notDeepEqual(old.rec.frames[named[1]], old.rec.frames[named[0]], 'the frames move (the recording is not degenerate)');
+  assert.ok(old.rec.frames[0].some(c => c[0] === 'bufferData' && c[2].Float32Array) && old.rec.frames[0].some(c => c[0] === 'texImage2D'), 'the uploads are recorded');
+  framesCompared.push(`bar: frames ${named.join(', ')} named, 240 frames in all`);
+  assert.ok(old.qa.aurora.ripplesStarted >= 6, 'the kicks rippled: ' + old.qa.aurora.ripplesStarted);
+  assert.deepEqual(old.qa.triggerLog.map(e => [e.slot, e.fired]), [['trigger1', true], ['trigger2', true]]);
+});
+
+test('host proof 28: no-beat mode (?qaConfidence=0), one second', async () => {
+  const { old } = await prove('no-beat', BASE + '&qaConfidence=0', { frames: 60 });
+  assert.ok(old.qa.aurora.w < 0.5, 'the beat weight fell: ' + old.qa.aurora.w);
+  framesCompared.push('no-beat: frame 60 named, 60 frames');
+});
+
+for (const [i, m] of ['height', 'colour', 'drift', 'intensity'].entries()) for (const v of [0, 1]) {
+  test(`host proof 28: macro ${i + 1} (${m}) at ${v}, ?macro${i + 1}=${v} (the slider path)`, async () => {
+    const { old } = await prove(`${m}=${v}`, `${BASE}&macro${i + 1}=${v}`, { frames: 30 });
+    const c = old.qa.aurora.controls;
+    assert.equal(m === 'intensity' ? c.intensity : c[m], m === 'intensity' ? 0.6 + 0.8 * v : v);
+    framesCompared.push(`?macro${i + 1}=${v}: frame 30 named, 30 frames`);
+  });
+}
+
+// the knobs as the page reads them on ?clock=shared: clock.knobs through the pick-up, clock.beatGain(n). The metronome
+// has no conductor, so both runs' clocks get the same knob row: 0.5 from the start, then the end from frame 10
+for (const [knob, n] of [['beat', 1], ['height', 2], ['colour', 3]]) for (const v of [0, 1]) {
+  test(`host proof 28: knob ${n} (${knob}) at ${v}, clock.knob(${n}) (the controller path)`, async () => {
+    const steps = ({ win, i }) => {
+      const c = win.__qa.clock;
+      if (i === 0) {
+        c.row = Array(8).fill(null); c.row[n - 1] = 0.5;
+        Object.defineProperty(c, 'knobs', { get: () => c.row.slice(), configurable: true });
+        c.beatGain = k => win.Clock.beatGain(c.row[k - 1]);
+      }
+      if (i === 10) c.row[n - 1] = v;
+    };
+    const { old } = await prove(`${knob}Knob=${v}`, BASE, { frames: 30, steps });
+    const c = old.qa.aurora.controls;
+    if (knob === 'beat') assert.equal(c.beatGain, v ? 3 : 0); else assert.equal(c[knob], v);
+    framesCompared.push(`clock.knob(${n})=${v}: frame 30 named, 30 frames`);
+  });
+}
+
+test('host proof 28: totals', () => {
+  assert.ok(callsCompared > 0);
+  console.log(`# compared ${callsCompared} GL calls; ${framesCompared.join('; ')}`);
+});
