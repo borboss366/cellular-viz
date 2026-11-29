@@ -51,7 +51,32 @@ if ! mkdir "$LOCK" 2>/dev/null; then
   rm -rf "$LOCK"; mkdir "$LOCK" 2>/dev/null || { echo "test-pr: could not take the lock $LOCK"; exit 2; }
 fi
 echo $$ > "$LOCK/pid"
-trap 'rm -rf "$LOCK"' EXIT
+
+# One heavy thing at a time on the box (docs/TEAMS.md "The gate must mean something", step 2; the user, 29 Nov): the
+# test run holds the box's GPU lock, the one the runner's builds (qa/runner/gpu.mjs) and the fixed scripts
+# (qa/gpu-lock.sh) take, with the same protocol: the file made exclusively with our pid in it; a lock whose pid is gone
+# is taken over. So a page build and the browser tests never share the CPU (SwiftShader) or the GPU. If the lock stays
+# busy for TEST_PR_GPU_WAIT_MIN (default 30) minutes, the run ends with exit 2 and posts nothing: the label stays and
+# the next timer run tries again.
+GPU_LOCK_FILE=${GPU_LOCK:-/tmp/cellular-viz-gpu.lock}
+GPU_WAIT_MIN=${TEST_PR_GPU_WAIT_MIN:-30}
+GPU_HELD=0
+gpu_lock() {
+  end=$(( $(date +%s) + GPU_WAIT_MIN * 60 )); said=0
+  while :; do
+    if ( set -C; echo "$$ $(date -u +%FT%TZ) test-pr #$1" > "$GPU_LOCK_FILE" ) 2>/dev/null; then GPU_HELD=1; return 0; fi
+    p=$(cut -d' ' -f1 "$GPU_LOCK_FILE" 2>/dev/null)
+    if [ -n "$p" ] && ! kill -0 "$p" 2>/dev/null; then echo "test-pr: taking over the GPU lock of pid $p (gone)"; rm -f "$GPU_LOCK_FILE"; continue; fi
+    [ "$(date +%s)" -ge "$end" ] && return 1
+    if [ $said = 0 ]; then echo "test-pr: waiting for the GPU lock (held by: $(cat "$GPU_LOCK_FILE" 2>/dev/null))"; said=1; fi
+    sleep 10
+  done
+}
+gpu_unlock() {
+  if [ "$GPU_HELD" = 1 ] && [ "$(cut -d' ' -f1 "$GPU_LOCK_FILE" 2>/dev/null)" = "$$" ]; then rm -f "$GPU_LOCK_FILE"; fi
+  GPU_HELD=0
+}
+trap 'gpu_unlock; rm -rf "$LOCK"' EXIT
 trap 'exit 143' TERM INT
 
 PR=""
@@ -125,16 +150,28 @@ done
 if [ -z "$TESTS" ]; then
   echo "no test files"
   FAIL=1
+elif ! gpu_lock "$PR"; then
+  echo "test-pr: the GPU lock stayed busy for $GPU_WAIT_MIN min (held by: $(cat "$GPU_LOCK_FILE" 2>/dev/null)); nothing posted, the label stays for the next run"
+  exit 2
 else
+  echo "GPU lock held for the test run ($GPU_LOCK_FILE)"
+  # TEAMS.md step 2: the unit tests run as before (node runs the files side by side), then the browser tests
+  # (*-smoke.test.mjs) one file at a time, so no two headless browsers share the CPU (SwiftShader)
+  UNIT=""; SMOKE=""
+  for f in $TESTS; do case "$f" in *-smoke.test.mjs) SMOKE="$SMOKE $f" ;; *) UNIT="$UNIT $f" ;; esac; done
   OUT=$(mktemp)
-  # the TAP tail (# tests, # pass, # fail …) is the summary; failing tests are listed before it
-  node --test --test-reporter=tap $TESTS > "$OUT" 2>&1
-  RC=$?
+  RC=0
+  # the TAP tails (# tests, # pass, # fail …, one per node run) are summed below; failing tests are listed before them
+  if [ -n "$UNIT" ]; then node --test --test-reporter=tap $UNIT > "$OUT" 2>&1 || RC=1; fi
+  for f in $SMOKE; do echo "-- browser test, alone: $f"; node --test --test-reporter=tap "$f" >> "$OUT" 2>&1 || RC=1; done
   # failures, skipped tests with their reason ("ok N - name # SKIP why"), the real corpus's "corpus:" lines
-  # (ids and numbers only, corpus.test.mjs checks that), then the TAP totals
-  grep -E '^not ok|# SKIP|^ *# corpus: |^# (tests|suites|pass|fail|cancelled|skipped|todo|duration_ms)' "$OUT" | sed 's/^ *//'
-  # for the PR comment: the totals on one line, and the failing tests (names only: no output, no stack)
-  COUNTS=$(grep -E '^# (tests|pass|fail|cancelled|skipped|todo) ' "$OUT" | sed 's/^# //' | tr '\n' ',' | sed 's/,$//; s/,/, /g')
+  # (ids and numbers only, corpus.test.mjs checks that)
+  grep -E '^not ok|# SKIP|^ *# corpus: ' "$OUT" | sed 's/^ *//'
+  # for the PR comment: the totals of every node run, summed, on one line (in the order node prints them), and the
+  # failing tests (names only: no output, no stack)
+  COUNTS=$(awk '/^# (tests|pass|fail|cancelled|skipped|todo) [0-9]+$/ { k = $2; if (!(k in s)) o[++n] = k; s[k] += $3 }
+    END { for (i = 1; i <= n; i++) printf "%s%s %d", (i > 1 ? ", " : ""), o[i], s[o[i]] }' "$OUT")
+  echo "# totals: $COUNTS"
   NOTOK=$(grep -E '^ *not ok' "$OUT" | sed 's/^ *//' | cut -c1-200 | head -n 30)
   if [ $RC -ne 0 ]; then
     FAIL=1
@@ -188,6 +225,8 @@ else
     rm -f "$FAILS"
   fi
   rm -f "$OUT"
+  gpu_unlock   # the retries above ran under the lock too; the test set's merge and the comment below need no GPU
+  echo "GPU lock released"
 fi
 
 if [ $FAIL -eq 0 ] && [ -n "$FLAKY" ]; then RESULT="PASS ($NFLAKY flaky: $FLAKY)"

@@ -108,12 +108,17 @@ the container. Each run takes the oldest open PR labelled runner-test, tests it,
 removes the label (docs/TEAMS.md "Testing: who proves what"). With no PR waiting it prints one line and exits 2.
 The unit holds no logic, so a change to `test-pr.sh` arrives with `update-runner.sh`.
 - Exit 0 (PASS) and 1 (FAIL) are results, posted on the PR. Exit 2 means no PR waiting, another run holds the lock,
-  or the guard refused the PR. None of these marks the unit failed. A failed unit means podman or the container is
-  missing.
+  the GPU lock stayed busy (below), or the guard refused the PR. None of these marks the unit failed. A failed unit
+  means podman or the container is missing.
 - A number in `~/.cache/cellular-viz-runner/test-pr` is used for one run, then the script deletes the file.
 - A run by hand while the timer runs one exits 2: they share `/tmp/test-pr`, so `test-pr.sh` takes a lock first.
-- The timer runs at any hour, ML job windows included, and test-pr's browser smokes do not wait for the GPU lock.
-  Stop the timer while the ML jobs need the GPU, if they must not share it.
+- One heavy thing at a time (docs/TEAMS.md "The gate must mean something", step 2): the test run holds the box's GPU
+  lock (`GPU_LOCK`, the runner's builds and `qa/gpu-lock.sh` take the same one), so a page build and the browser
+  tests never share the box. The unit tests run side by side as before; then each browser test (`*-smoke.test.mjs`)
+  runs alone, one file after another, and the counts of all the runs are summed. If the lock stays busy for
+  `TEST_PR_GPU_WAIT_MIN` (default 30) minutes, the run exits 2 and posts nothing; the label stays for the next run.
+- The timer runs at any hour, ML job windows included: the GPU lock does not see the host's ML jobs. Stop the timer
+  while the ML jobs need the box, if they must not share it.
 
 Install once on the host (the user, no sudo), like the viewer:
 
