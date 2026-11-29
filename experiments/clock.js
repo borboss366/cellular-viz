@@ -47,8 +47,10 @@
 // source is a model with the tracker's calls (clock-ext.js, loaded next to this file; ClockExt), swapped in as
 // line.tracker, so the authority table above holds for it as written (clock-ext.js has its numbers: the tempo locks,
 // a phase error <= 1/4 beat slews at <= 3 %, more is a jump on the next bar line { kind: 'acquire', origin:
-// 'source:<id>' }; lost after 2 s without a fresh message: free-run, confidence 0) and every hand fix and the hold
-// work on top of it. Our tracker keeps listening underneath (line.ours gets every frame), so going back is seamless.
+// 'source:<id>' }; lost after 2 s without a fresh message: free-run, confidence 0; fresh means state locked, the
+// source's own confidence is no gate, only shown and logged, and the clock's confidence is 1 while it follows) and
+// every hand fix and the hold work on top of it. Our tracker keeps listening underneath (line.ours gets every
+// frame), so going back is seamless.
 // A switch keeps the whole beat count (the bar does not move), leaves hand-held mode and the octave hold, drops a
 // booked flip or release, and lands as one jump { kind: 'source', origin, source: id, prev } (rebooked).
 // clock.beatSource: the id the clock follows ('ours' on line, null elsewhere); trackerState.source the same.
