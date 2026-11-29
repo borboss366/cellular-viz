@@ -185,7 +185,8 @@ BODY=$(mktemp)
 {
   echo "**test-pr: $RESULT** on \`$SHA\`"
   echo
-  echo "- tests: ${COUNTS:-no totals (see the box's output)}"
+  # (no apostrophe inside the default: bash 3.2, the Mac's sh, takes it for a quote and the file stops parsing)
+  echo "- tests: ${COUNTS:-no totals, see the box output}"
   echo "- syntax: $CHECKED files checked with node --check$SYNTAX_BAD"
   if [ -n "$FLAKY" ]; then
     echo "- retried alone and passed (flaky, counted): $FLAKY"

@@ -15,6 +15,11 @@ test('test-pr.sh: the oldest labelled PR first; one result comment and the label
   const sh = fs.readFileSync(SH, 'utf8');
   const n = spawnSync('sh', ['-n', SH], { encoding: 'utf8' });
   assert.equal(n.status, 0, n.stderr);
+  // and as bash parses it (the Mac's sh is bash 3.2: an apostrophe inside "${X:-...}" broke it there, #346, while the
+  // box's dash took it); skipped only where there is no bash
+  const b = spawnSync('bash', ['--posix', '-n', SH], { encoding: 'utf8' });
+  if (!b.error) assert.equal(b.status, 0, `bash --posix -n: ${b.stderr}`);
+  assert.doesNotMatch(sh, /\$\{[A-Za-z_]+:-[^}]*'[^}]*\}/, 'no quote inside a ${X:-default}: bash and dash read it differently');
   // the queue: the lowest number among the open runner-test PRs, never the newest
   assert.match(sh, /gh pr list --repo "\$REPO" --label runner-test --state open --limit 100 --json number --jq 'map\(\.number\) \| min \/\/ empty'/);
   assert.doesNotMatch(sh, /--limit 1 --json number --jq '\.\[0\]\.number/, 'the old newest-first pick is gone');
