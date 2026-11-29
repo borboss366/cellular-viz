@@ -43,3 +43,24 @@ test('test-pr.sh: the oldest labelled PR first; one result comment and the label
   assert.doesNotMatch(body, /corpus/);
   assert.match(body, /<!-- pi -->/);
 });
+
+test('test-pr every 5 minutes: the systemd timer and service run the fixed script once at a time; a PR number in the file is used once', () => {
+  const svc = fs.readFileSync(path.join(QA, 'runner', 'cellular-viz-test-pr.service'), 'utf8');
+  const tim = fs.readFileSync(path.join(QA, 'runner', 'cellular-viz-test-pr.timer'), 'utf8');
+  assert.match(svc, /^Type=oneshot$/m);
+  assert.match(svc, /^EnvironmentFile=%h\/\.config\/cellular-viz-runner\.env$/m);
+  assert.match(svc, /^ExecStart=\/usr\/bin\/podman exec --env-file %h\/\.config\/cellular-viz-runner\.env \$\{CONTAINER\} sh \$\{RUNNER_HOME\}\/qa\/test-pr\.sh$/m, 'the fixed script from main\'s clone, nothing else');
+  assert.match(svc, /^SuccessExitStatus=1 2$/m, 'PASS, FAIL and "no PR waiting" are not a failed unit');
+  assert.match(svc, /^TimeoutStartSec=2h$/m);
+  assert.match(tim, /^OnBootSec=2min$/m); assert.match(tim, /^OnUnitInactiveSec=5min$/m, '5 minutes after each run ends: no overlap');
+  assert.match(tim, /^WantedBy=timers\.target$/m);
+  // the script: one run at a time (a lock with the run's pid; a dead one is taken over), the PR file used once
+  const sh = fs.readFileSync(SH, 'utf8');
+  assert.match(sh, /LOCK=\$\{TEST_PR_LOCK:-\/tmp\/test-pr\.lock\}/);
+  assert.match(sh, /kill -0 "\$OLD" 2>\/dev\/null; then echo "test-pr: another run is going/);
+  assert.match(sh, /trap 'rm -rf "\$LOCK"' EXIT/);
+  assert.match(sh, /PR=\$\(tr -cd '0-9' < "\$PR_FILE"\)\n\s+rm -f "\$PR_FILE"/, 'the number is read, then the file deleted');
+  assert.ok(sh.indexOf('mkdir "$LOCK"') < sh.indexOf('gh pr list'), 'the lock comes before the PR is chosen');
+  const readme = fs.readFileSync(path.join(QA, 'runner', 'README.md'), 'utf8');
+  assert.match(readme, /systemctl --user daemon-reload && systemctl --user enable --now cellular-viz-test-pr\.timer/);
+});

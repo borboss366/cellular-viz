@@ -1,0 +1,19 @@
+# systemd user unit: one run of qa/test-pr.sh (the oldest open PR labelled runner-test: its tests, then one result
+# comment on the PR and the label off). Started every 5 minutes by cellular-viz-test-pr.timer. Install on the box itself
+# (the host), as the normal user (no sudo); see qa/runner/README.md "test-pr every 5 minutes".
+# It holds no logic: it runs the fixed script from RUNNER_HOME (main's clone) inside Puggie's container, so every change
+# arrives with qa/update-runner.sh and this file never changes. It uses the runner's env file (CONTAINER, RUNNER_HOME).
+[Unit]
+Description=cellular-viz test-pr (tests the oldest runner-test PR, posts the result)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/cellular-viz-runner.env
+ExecStart=/usr/bin/podman exec --env-file %h/.config/cellular-viz-runner.env ${CONTAINER} sh ${RUNNER_HOME}/qa/test-pr.sh
+# 0 PASS and 1 FAIL are results (posted on the PR), not a broken unit; 2 = no PR waiting, another run holds the lock,
+# or the guard refused the PR. Anything else (podman or the container missing: 125-127) shows as failed.
+SuccessExitStatus=1 2
+# a run takes 10-20 minutes; one that hangs is stopped so the timer goes on (the lock in test-pr.sh then frees itself)
+TimeoutStartSec=2h

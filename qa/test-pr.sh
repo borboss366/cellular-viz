@@ -3,7 +3,8 @@
 # (node --test qa/runner/test/*.test.mjs) and a syntax check (node --check) of every qa/runner/*.mjs and qa/*.mjs file
 # (the check scripts too: check-shared runs after every page build), then a
 # one-line summary. Writes nothing to the QA tree or the runner clone. No arguments; the PR is
-#   1. the number in ~/.cache/cellular-viz-runner/test-pr (or $TEST_PR_FILE), written by QA box's file tool, else
+#   1. the number in ~/.cache/cellular-viz-runner/test-pr (or $TEST_PR_FILE), written by QA box's file tool, used for
+#      one run and then deleted (the 5-minute timer would otherwise test it again and again, ahead of the queue), else
 #   2. the OLDEST open PR labelled runner-test (gh, the box's login; docs/TEAMS.md "Testing: who proves what",
 #      28 Nov: labelled PRs are worked through in order, the newest no longer starves the rest).
 # After a run (PASS or FAIL) it posts one comment on the PR (the result, the counts, the failing tests, the commit)
@@ -13,22 +14,38 @@
 # It never takes the PR from an argument. Like the runner (guard rail 2 in runner.mjs) it only runs a PR that is open,
 # whose head branch is in this repo (no forks) and whose author is on RUNNER_AUTHORS (runner.env, default borboss366),
 # and only the exact commit the API showed; anything else exits 2 before any of the PR's code is fetched.
-# QA box types it the same way every time:
+# QA box types it the same way every time, or the systemd timer starts it every 5 minutes
+# (qa/runner/cellular-viz-test-pr.timer):
 #   sh /path/to/cellular-viz-runner/qa/test-pr.sh
+# One run at a time: a second one while a run holds the lock exits 2 (they share the scratch clone /tmp/test-pr).
 set -u
 REPO=borboss366/cellular-viz
 DIR=/tmp/test-pr
 PR_FILE=${TEST_PR_FILE:-$HOME/.cache/cellular-viz-runner/test-pr}
 ENV_FILE=${RUNNER_ENV:-$HOME/.config/cellular-viz-runner.env}
 [ -f "$ENV_FILE" ] || ENV_FILE=$HOME/.cache/cellular-viz-runner/runner.env
-AUTHORS=""
-[ -f "$ENV_FILE" ] && AUTHORS=$(sed -n 's/^RUNNER_AUTHORS=//p' "$ENV_FILE" | tail -n 1 | tr -d '"'"'"' ')
+AUTHORS=$(printf '%s' "${RUNNER_AUTHORS:-}" | tr -d '"'"'"' ')   # the env (the timer's podman exec --env-file), else the file
+[ -z "$AUTHORS" ] && [ -f "$ENV_FILE" ] && AUTHORS=$(sed -n 's/^RUNNER_AUTHORS=//p' "$ENV_FILE" | tail -n 1 | tr -d '"'"'"' ')
 AUTHORS=${AUTHORS:-borboss366}
+
+# one run at a time: the lock is a folder holding the run's pid; a lock whose process is gone (killed, the box
+# restarted) is taken over
+LOCK=${TEST_PR_LOCK:-/tmp/test-pr.lock}
+if ! mkdir "$LOCK" 2>/dev/null; then
+  OLD=$(cat "$LOCK/pid" 2>/dev/null)
+  if [ -n "$OLD" ] && kill -0 "$OLD" 2>/dev/null; then echo "test-pr: another run is going (pid $OLD); not starting a second"; exit 2; fi
+  echo "test-pr: taking over a stale lock (pid ${OLD:-none} is gone)"
+  rm -rf "$LOCK"; mkdir "$LOCK" 2>/dev/null || { echo "test-pr: could not take the lock $LOCK"; exit 2; }
+fi
+echo $$ > "$LOCK/pid"
+trap 'rm -rf "$LOCK"' EXIT
+trap 'exit 143' TERM INT
 
 PR=""
 if [ -f "$PR_FILE" ]; then
   PR=$(tr -cd '0-9' < "$PR_FILE")
-  [ -n "$PR" ] && echo "PR #$PR (from $PR_FILE)"
+  rm -f "$PR_FILE"   # one run per number written: the next run takes the label queue again
+  [ -n "$PR" ] && echo "PR #$PR (from $PR_FILE, now deleted: one run)"
 fi
 if [ -z "$PR" ]; then
   # oldest first: the lowest number among the open PRs with the label (numbers grow with creation time)
