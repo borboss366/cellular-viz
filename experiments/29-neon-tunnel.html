@@ -27,10 +27,12 @@
   ?capture=1 (panic.js): no text, buttons or cursor, Play pressed by itself. ?seed=, ?renderScale=0.25..1 (default 0.5),
   ?bpm=, ?startBar=, ?muted=1, ?labels=0, ?clock=, ?audio=clock|mic|line. QA: ?qaConfidence=0..1 (the confidence the
   beat weight sees), ?qaTarget=x,y (the target, -1..1, from ?qaTargetAt=s seconds after load; it eases there under
-  the comfort caps like any target).
-  window.__qa: beat { g, kick, now, knob, fixed, fake }, fakeBeatGain(g | null), tunnel (the ride: rate, rings a beat,
+  the comfort caps like any target), ?qaShape=0..2 (the ring shape, 0 circle, 1 rounded square, 2 hexagon, from
+  ?qaShapeAt=s seconds after load; it morphs in over 4 bars like any new shape).
+  window.__qa: beat { g, kick, now, jag (the jag scale a kick fired now carries), knob, fixed, fake }, shape (a, b,
+  morph, morphing, morphs, morphBars, durMin/Max: the bars a finished morph took), fakeBeatGain(g | null), tunnel (the ride: rate, rings a beat,
   turn and roll maxima, kicks, target, far end, roll, widen, shape), impulses (kicks, rings, perKickMin/Max (chains too), scatterMin/Max (the scattered rings alone), visible,
-  neighbours, chains, chainMin/Max, sparks, fromEnergy, lit, peak, now), change (every, step, changes, gapMin/Max,
+  neighbours, chains, chainMin/Max, sparks, jagMax (the largest jag scale an impulse carried), fromEnergy, lit, peak, now), change (every, step, changes, gapMin/Max,
   offBarMax in bars), comfort (the caps), view, setMacro(i, v), macros, pressTrigger(i),
   releaseTrigger(i), triggers, triggerLog, triggerEnv, forceDrop() (panic.js: the next build, bar 12 of the section),
   setRenderScale(s), errors, plus audio-in's beatLog, beatWeight, energy, forceConfidence(c), events, clockLate.
@@ -120,6 +122,8 @@ params.beatGain = num('beatGain', 0, 3);
 // QA: a fixed target from a given second after load (stills: centred, hard left, the top corner, mid turn)
 const qaT = (() => { const s = (q('qaTarget') || '').split(',').map(Number); return s.length === 2 && s.every(Number.isFinite) ? s.map(x => Math.max(-1, Math.min(1, x))) : null; })();
 const qaTAt = num('qaTargetAt', 0, 3600) || 0, loadT = performance.now();
+// QA: a fixed ring shape from a given second after load (a still with a shape morph under way)
+const qaS = (() => { const n = parseInt(q('qaShape'), 10); return n >= 0 && n < M.SHAPES.length ? n : null; })(), qaSAt = num('qaShapeAt', 0, 3600) || 0;
 let qaBeatG = null;
 
 // ---------- the shared clock and audio-in ----------
@@ -170,6 +174,7 @@ const controls = now => (ctlNow = {
   intensity: intensityOf(params.macro[3]),
   beatGain: qaBeatG !== null ? qaBeatG : M.beatGainOf(clock, params.beatKnob, params.beatGain),
   qaTarget: qaT && (now - loadT) / 1000 >= qaTAt ? qaT : null,
+  qaShape: qaS !== null && (now - loadT) / 1000 >= qaSAt ? qaS : null,
 });
 window.__modules = { '29-neon-tunnel': { macros: Object.fromEntries(MACROS.map(m => [m.slot, m.name])), triggers: TRIGGERS.map(t => ({ slot: t.slot, name: t.name })), inputs: scene.inputs, perf: scene.perf } };
 
@@ -220,7 +225,7 @@ expose({
   get beat() { return { ...((S.metrics && S.metrics.beat) || {}), knob: params.beatKnob, fixed: params.beatGain, fake: qaBeatG }; },
   fakeBeatGain: g => { qaBeatG = g === null || g === undefined || !Number.isFinite(+g) ? null : Math.max(0, Math.min(3, +g)); return qaBeatG; },
   get tunnel() { const m = S.metrics || {}, v = S.view || {}; return { rate: m.rate, rateWant: m.rateWant, ringsPerBeat: m.ringsPerBeat, passed: m.passed, maxTurn: m.maxTurn, maxRollDeg: m.maxRollDeg, maxWidenRate: m.maxWidenRate, act: m.act, w: m.w, kicksStarted: m.kicksStarted, kicksFromEnergy: m.kicksFromEnergy, target: v.target, goal: v.goal, farEnd: v.farEnd, roll: v.roll, widen: v.widen, shape: v.shape, source: v.source, knobs: { beat: params.beatKnob, speed: params.speedKnob, turn: params.turnKnob, change: params.changeKnob }, controls: ctlNow }; },
-  get impulses() { return (S.metrics && S.metrics.impulses) || null; }, get change() { return (S.metrics && S.metrics.change) || null; }, comfort: { ...M.COMFORT },
+  get impulses() { return (S.metrics && S.metrics.impulses) || null; }, get change() { return (S.metrics && S.metrics.change) || null; }, get shape() { return (S.metrics && S.metrics.shape) || null; }, comfort: { ...M.COMFORT },
   get view() { return S.view; }, get metrics() { return S.metrics; },
   get macros() { return MACROS.map((m, i) => ({ slot: m.slot, name: m.name, label: m.label, value: params.macro[i], default: m.default })); },
   get triggerLog() { return S.triggerLog; }, get triggerEnv() { return S.triggerEnv; },

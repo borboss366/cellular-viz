@@ -13,8 +13,8 @@
 //   motion     one ring passes per beat (the speed knob: half, one or two a beat); across a bar the tunnel leans into
 //              its turn and the colour runs come toward the viewer; the turn target moves on every 16, 8, 4, 2 or 1
 //              bars or holds (the change knob), gliding over half the gap; every 16 bars the colours change and the
-//              ring shape may change (circle, rounded square, hexagon); the last 4 bars build (the view widens a little)
-//              and the next 1 brings one bright ring
+//              ring shape may change (circle, rounded square, hexagon; it morphs in over 4 bars, eased); the last 4
+//              bars build (the view widens a little) and the next 1 brings one bright ring
 //   kick       2 to 5 rings, never neighbours, take the kick as electric impulses (a jagged arc racing both ways round
 //              the ring, whitening to the accent, a fifth of a second); the bar's first beat sends one down 3 or 4 rings
 //              in a row; hats and highs throw small sparks; no whole-frame brightening; with no beat the music's own
@@ -67,11 +67,12 @@ float wallDepth(vec2 q) {
   return uZMax;
 }
 float aaLine(float d, float w, float fw) { float ww = max(w, fw * 0.8); return exp(-(d * d) / (ww * ww)) * (w / ww); }
-// a jagged line round the ring: a hashed offset at JAG points, joined straight (a polyline, so it reads as a spark)
-float jag(float th, float seed) {
+// a jagged line round the ring: a hashed offset at JAG points, joined straight (a polyline, so it reads as a spark);
+// ±${M.JAG.BASE} of the ring spacing, times the impulse's own jag scale (1 up to g 1, 3 at the knob's top: the maths)
+float jag(float th, float seed, float js) {
   float x = th / TAU * 22.0, i = floor(x), f = fract(x);
   float a = hash12(vec2(mod(i, 22.0), seed)), b = hash12(vec2(mod(i + 1.0, 22.0), seed));
-  return (mix(a, b, f) - 0.5) * 0.26;
+  return (mix(a, b, f) - 0.5) * ${(2 * M.JAG.BASE).toFixed(2)} * js;
 }
 void main() {
   vec2 q0 = (gl_FragCoord.xy - 0.5 * uRes) / (0.5 * uRes.y);
@@ -91,13 +92,16 @@ void main() {
   float th0 = atan(vn.y, vn.x);
   for (int i = 0; i < ${M.IMP.MAX}; i++) {
     vec4 im = uImp[i];
-    if (im.y <= 0.001 || abs(kRel - im.x) > 0.5) continue;
+    // the pixels within a ring spacing of the impulse's ring: a 3× jag (±0.39) strays past the half-way line, so
+    // the arc takes its own ring's colour there, not the nearest ring's
+    if (im.y <= 0.001 || abs(rr - im.x) > 1.0) continue;
+    vec3 ic = uRingCol[int(clamp(im.x, 0.0, ${NRINGS - 1}.0))];
     float d = abs(mod(th0 - im.z + 3.1415927, TAU) - 3.1415927);           // round the ring from the origin, 0..pi
     float on = smoothstep(im.w, im.w - 0.22, d) * step(0.001, im.w);       // inside the front, soft at the tips
     if (on <= 0.0) continue;
-    float sd = dr - jag(th0, uImp2[i].x), sc = aaLine(sd, 0.03, fr), sh = exp(-abs(sd) / 0.09) * min(1.0, 0.1 / max(fr, 1e-4));
+    float sd = (rr - im.x) - jag(th0, uImp2[i].x, uImp2[i].y), sc = aaLine(sd, 0.03, fr), sh = exp(-abs(sd) / 0.09) * min(1.0, 0.1 / max(fr, 1e-4));
     float head = 0.55 + 0.45 * exp(-(im.w - d) / 0.5);                      // the racing tips a little brighter
-    col += (mix(rc, uAccent, 0.8) * 2.2 * sc + rc * 0.35 * sh) * im.y * on * head * near * uGlow;
+    col += (mix(ic, uAccent, 0.8) * 2.2 * sc + ic * 0.35 * sh) * im.y * on * head * near * uGlow;
   }
   // the floor: a grid in the tunnel's lower part, orange fading to pink with depth
   float floorM = smoothstep(0.55, 0.8, -vn.y);
@@ -157,7 +161,7 @@ export function createScene() {
   const PAL = [M.lin(M.HEX.pink), M.lin(M.HEX.cyan), M.lin(M.HEX.orange)];
   const st = {
     seed: 1, I: M.impulsesCreate(), C: M.changeCreate(), colSet: 0, colSetPrev: 0, colStep: 0, sparkN: 0, tgt: { x: 0, y: 0, vx: 0, vy: 0 }, roll: 0, widen: 0, ride: null, act: 0, lastT: null, prevBeats: null,
-    sec: null, colPrev: null, colCur: null, colT0: -1e9, shape: { a: 0, b: 0, m: 1, want: 0, t0: 0 }, shapeStep: 0, recentre: null,
+    sec: null, colPrev: null, colCur: null, colT0: -1e9, shape: M.morphCreate(0), shapeStep: 0, recentre: null,
     passed: 0, beatsCounted: 0, maxTurn: 0, maxRoll: 0, maxWidenRate: 0, pending: [], triggerLog: [], triggerEnv: [0, 0, 0], frames: 0, metrics: {}, view: null,
   };
 
@@ -240,11 +244,11 @@ export function createScene() {
     const jumped = !(dB >= 0 && dB <= 4);   // a seek, forceDrop or Stop
     if (jumped) dB = 0;
     const w = Number.isFinite(beatWeight) ? M.clamp01(beatWeight) : 1, E = energy || { kick: 0, level: 0, bands: {} };
-    const tempo = bpm > 0 ? bpm : 120, barS = bpb * 60 / tempo;
+    const tempo = bpm > 0 ? bpm : 120;
     st.act = M.activityStep(st.act, M.activityTarget(w, E.level), dt);
     const glow = M.glowOf(st.act), intensity = ctl.intensity ?? 1;
     // the section: its waypoint, shape and colours; the next 1 after a build brings one bright ring
-    const secN = Math.floor(bars / M.SECTION_BARS), plan = M.sectionPlan(st.seed, secN);
+    const secN = Math.floor(bars / M.SECTION_BARS), plan = M.sectionPlan(st.seed, secN), secNew = st.sec !== null && st.sec !== secN && !jumped;
     if (st.sec !== secN) {
       const first = st.sec === null;
       st.colPrev = first ? plan.colourSeed : st.colCur; st.colCur = plan.colourSeed; st.colT0 = first ? -1e9 : tNow; st.colSetPrev = st.colSet;
@@ -253,12 +257,13 @@ export function createScene() {
     }
     for (const { slot, e } of st.pending.splice(0)) {   // the buttons, before the target and the shape read them
       if (slot === 1) { st.recentre = { at: tNow }; e.fired = true; e.firedAt = now; }
-      else if (slot === 2) { const ok = st.shape.m >= 1; if (ok) st.shapeStep++; e.fired = ok; e.firedAt = now; }   // not while a shape morphs in
+      else if (slot === 2) { st.shapeStep++; e.fired = true; e.firedAt = now; }   // queued: mid-morph it waits for the morph to finish
       else if (slot === 3) { st.colPrev = st.colCur; st.colSetPrev = st.colSet; st.colSet = M.colourSetOf(st.colSet + 1); st.colStep++; st.colT0 = tNow; e.fired = true; e.firedAt = now; }   // crossfades over a beat
     }
-    const shapeWant = (plan.shape + st.shapeStep) % M.SHAPES.length;
-    if (shapeWant !== st.shape.want) { st.shape = { a: st.shape.m >= 1 ? st.shape.b : st.shape.a, b: shapeWant, m: 0, want: shapeWant, t0: tNow }; }
-    if (st.shape.m < 1) st.shape.m = Math.min(1, st.shape.m + dt / barS);   // a new shape morphs in over a bar
+    // the ring shape: the section's, stepped by button 2 (QA: ?qaShape= fixes it); a new one morphs in over
+    // M.MORPH_BARS bars, eased, on the clock's bars, and one due mid-morph waits (the maths)
+    const shapeWant = Number.isInteger(ctl.qaShape) && M.SHAPES[ctl.qaShape] !== undefined ? ctl.qaShape : (plan.shape + st.shapeStep) % M.SHAPES.length;
+    M.morphStep(st.shape, bars, shapeWant, secNew ? secN * M.SECTION_BARS : bars);
     // the target: a pointer (part 2), else the seeded path (a new waypoint every `every` bars, the change knob) scaled
     // by the turn knob; recentre; QA's stand-in. The schedule runs on under a pointer, which wins: the knob does nothing.
     const every = M.changeEvery(ctl.change ?? M.CHANGE.DEFAULT), cp = M.changeStep(st.C, st.seed, bars, every);
@@ -349,9 +354,11 @@ export function createScene() {
     st.metrics = { act: st.act, w, glow, rate: st.ride.rate, rateWant, phase: st.ride.phase, ringsPerBeat: st.beatsCounted > 0 ? st.passed / st.beatsCounted : null,
       passed: st.passed, beatsCounted: st.beatsCounted, kicksStarted: I.kicks, kicksFromEnergy: I.fromEnergy,
       maxTurn: st.maxTurn, maxRollDeg: st.maxRoll * 180 / Math.PI, maxWidenRate: st.maxWidenRate, rollRate: dt > 0 ? Math.abs(st.roll - prevRoll) / dt : 0,
-      beat: { g: BT.g, kick: BT.kick, now: IU.peak },
+      beat: { g: BT.g, kick: BT.kick, now: IU.peak, jag: M.jagScale(BT.g) },
+      shape: { a: M.SHAPES[st.shape.a], b: M.SHAPES[st.shape.b], morph: st.shape.m, morphing: M.morphing(st.shape), morphs: st.shape.n, morphBars: M.MORPH_BARS,
+        durMin: st.shape.dur.length ? Math.min(...st.shape.dur) : null, durMax: st.shape.dur.length ? Math.max(...st.shape.dur) : null },
       impulses: { kicks: I.kicks, rings: I.rings, perKickMin: I.perKickMin, perKickMax: I.perKickMax, scatterMin: I.scatterMin, scatterMax: I.scatterMax, visible: M.IMP.SPAN, neighbours: I.neighbours,
-        chains: I.chains, chainMin: I.chainMin, chainMax: I.chainMax, sparks: I.sparks, fromEnergy: I.fromEnergy, lit: IU.lit, peak: I.peak, now: IU.peak },
+        chains: I.chains, chainMin: I.chainMin, chainMax: I.chainMax, sparks: I.sparks, jagMax: I.jagMax, fromEnergy: I.fromEnergy, lit: IU.lit, peak: I.peak, now: IU.peak },
       change: { every, step: M.changeIndex(ctl.change ?? M.CHANGE.DEFAULT), changes: st.C.n, at: st.C.at, waypoint: st.C.to,
         gapMin: gaps.length ? Math.min(...gaps) : null, gapMax: gaps.length ? Math.max(...gaps) : null, offBarMax: st.C.offBarMax } };
   }
