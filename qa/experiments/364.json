@@ -1,7 +1,7 @@
 {
   "version": 1,
   "id": "26-lattice-gas",
-  "note": "26 Lattice Gas as a test-set scene (the user's task of 29 Nov): the beat gain on knob 1 (g 0, 1, 3 via ?beatGain), the three knobs at both ends (density knob 2 = macro 1, splash knob 3 = macro 3, mix knob 4 = macro 4; a knob's value is the macro's, so ?macroN= is the knob end), no-beat (?qaConfidence=0), capture. params: the test set's capture=1 and beatKnob=1 and labels off; clock and audio stay the page's metronome (no conductor or BlackHole in the box's browser: on ?clock=shared unlocked every run would be in no-beat mode). seed 1 pins the default start's classic opening (vortices, bands) so stills compare. The song: bars 0-3 the fluid view (kicks stir), 4-7 zooming in, 8-11 the particles (kicks burst): the density and splash variants start at bar 8. Shared passes: the default, and g3mix1 (g 3, the brightest beat, with mix 6x, the costliest end), the head's change. Round 2: the light caps lowered (bloom lift 1 -> 0.7, gain lift 0.4 -> 0.25) after round 1's g3mix1 failed frame mean L (0.68) and window rise (0.34); the default pass passed and is not rerun. Shared: g3mix1 again, and g3 at the default mix, to tell the beat from the mix.",
+  "note": "26 Lattice Gas as a set scene. Shared passes (light, flash, GPU): the default settings only (g 1, every knob at its default). The user, 29 Nov: the middle of each knob must pass; its top and bottom are the VJ's call, judged on the projector. Rounds 1-2 measured g 3: frame mean L up to 0.68 and window rise up to 0.34 (gates 0.60 and 0.25), at mix 3x and 6x alike; the stills at both ends of each knob stay.",
   "params": {
     "capture": "1",
     "beatKnob": "1",
@@ -84,13 +84,6 @@
       }
     }
   ],
-  "shared": {
-    "variants": [
-      "g3mix1",
-      "g3"
-    ],
-    "default": false
-  },
   "values": {
     "g": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
     "w": "__qa.beat && __qa.beat.w !== undefined ? __qa.beat.w : -1",
@@ -211,13 +204,13 @@
     },
     {
       "metric": "value.bloomLift",
-      "max": 0.7,
-      "name": "the bloom lift never over its cap 0.7"
+      "max": 1,
+      "name": "the bloom lift never over its cap 1"
     },
     {
       "metric": "value.gainLift",
-      "max": 0.25,
-      "name": "the gain lift never over its cap 0.25"
+      "max": 0.4,
+      "name": "the gain lift never over its cap 0.4"
     },
     {
       "metric": "value.satLift",
