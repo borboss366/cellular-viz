@@ -61,7 +61,7 @@ test('test set: never by itself when the pull request changes, removes or rename
   no([], /no files/);
 });
 
-test('test-set.json: valid while empty, in set.json\'s layout, shares no page with set.json; adding a scene adds one line or replaces its own; removing takes it out', () => {
+test('test-set.json: valid (empty or not), in set.json\'s layout, shares no page with set.json; adding a scene adds one line or replaces its own; removing takes it out', () => {
   const file = fs.readFileSync(path.join(EX, 'test-set.json'), 'utf8');
   const ts = JSON.parse(file), set = JSON.parse(fs.readFileSync(path.join(EX, 'set.json'), 'utf8'));
   assert.deepEqual(SetLib.validate(ts, { allowEmpty: true }), []);
@@ -70,8 +70,14 @@ test('test-set.json: valid while empty, in set.json\'s layout, shares no page wi
   assert.deepEqual(ts.defaults, set.defaults, 'the same defaults as the show set');
   const pages = new Set(set.scenes.map(s => s.page));
   for (const s of ts.scenes) assert.ok(!pages.has(s.page), `${s.page} is in both sets`);
-  const one = T.addScene(ts, { name: 'New', page: '30-new.html', query: { speedKnob: '2' }, pr: 400, added: '2026-11-30' });
-  assert.equal(one.split('\n').length, file.split('\n').length + 2, 'the first scene opens the list');
+  // the real file may hold scenes (the box adds them on main): the layout checks start from its empty copy, and
+  // adding to the real file keeps what is there
+  const kept = JSON.parse(T.addScene(ts, { name: 'New', page: '30-new.html', pr: 400, added: '2026-11-30' }));
+  assert.deepEqual(kept.scenes.slice(0, -1), ts.scenes.filter(s => s.page !== '30-new.html'), 'adding keeps the scenes already there');
+  const bare = { ...ts, scenes: [] }, bareText = T.formatSet(bare);
+  assert.deepEqual(SetLib.validate(bare, { allowEmpty: true }), [], 'valid while empty');
+  const one = T.addScene(bare, { name: 'New', page: '30-new.html', query: { speedKnob: '2' }, pr: 400, added: '2026-11-30' });
+  assert.equal(one.split('\n').length, bareText.split('\n').length + 2, 'the first scene opens the list');
   assert.match(one, /\n    \{ "name": "New", "page": "30-new\.html", "query": \{ "speedKnob": "2" \}, "pr": 400, "added": "2026-11-30" \}\n  \]\n\}\n$/);
   const two = T.addScene(JSON.parse(one), { name: 'Next', page: '31-next.html', pr: 401, added: '2026-12-05' });
   assert.equal(two.split('\n').length, one.split('\n').length + 1, 'every next scene is one line');
@@ -79,7 +85,7 @@ test('test-set.json: valid while empty, in set.json\'s layout, shares no page wi
   assert.deepEqual(again.scenes.map(s => s.name), ['New 2', 'Next'], 'the same page again: replaced in place');
   assert.deepEqual(SetLib.validate(again), [], 'pr and added are fine in a set file');
   assert.deepEqual(JSON.parse(T.removeScenes(JSON.parse(two), ['30-new.html'])).scenes.map(s => s.page), ['31-next.html']);
-  assert.equal(T.removeScenes(JSON.parse(two), ['30-new.html', '31-next.html']), file, 'all removed: the empty file again');
+  assert.equal(T.removeScenes(JSON.parse(two), ['30-new.html', '31-next.html']), bareText, 'all removed: the empty file again');
   // 7 days: from the day it merged; entries put in by hand (no pr or added) never go
   const t = JSON.parse(T.addScene(JSON.parse(two), { name: 'Hand', page: '32-hand.html' }));
   assert.deepEqual(T.staleScenes(t, '2026-12-06').map(s => s.page), [], '6 days: not yet');
@@ -122,8 +128,10 @@ async function page(file, search, body) {
 }
 
 test('set.html?set=test and slot.html?set=test read test-set.json (audition only); without it both read set.json as before', async () => {
-  const empty = JSON.parse(fs.readFileSync(path.join(EX, 'test-set.json'), 'utf8'));
+  const real = JSON.parse(fs.readFileSync(path.join(EX, 'test-set.json'), 'utf8'));
+  const empty = { ...real, scenes: [] };   // the real file may hold scenes; the empty case is its empty copy
   const one = { version: 1, scenes: [{ page: '30-new.html' }] };
+  assert.equal((await page('set.html', '?set=test', real)).el('status').textContent, `${real.scenes.length} scenes`, 'the real test set loads');
   const t = await page('set.html', '?set=test', empty);
   assert.deepEqual(t.fetched, ['test-set.json']);
   assert.equal(t.win.__qa.set.file, 'test-set.json');
@@ -157,10 +165,12 @@ test('test-set.mjs CLI: check a scene pull request in a checkout, add its entry 
     assert.equal(verdict, 'yes', c.stdout);
     fs.appendFileSync(path.join(dir, 'files.tsv'), 'modified\texperiments/set.json\n');
     assert.match(cli('check', '400', path.join(dir, 'files.tsv'), dir, path.join(dir, 'set.json')).stdout, /^no\texperiments\/set\.json: modified/);
-    const a = cli('add', path.join(EX, 'test-set.json'), entry, '400', '2026-11-30');
+    // the add starts from an empty copy of the real file (which may hold scenes by now)
+    fs.writeFileSync(path.join(dir, 'empty-set.json'), T.formatSet({ ...JSON.parse(fs.readFileSync(path.join(EX, 'test-set.json'), 'utf8')), scenes: [] }));
+    const a = cli('add', path.join(dir, 'empty-set.json'), entry, '400', '2026-11-30');
     assert.equal(a.status, 0, a.stderr);
     assert.deepEqual(JSON.parse(a.stdout).scenes, [{ ...JSON.parse(entry), pr: 400, added: '2026-11-30' }]);
-    assert.notEqual(cli('add', path.join(EX, 'test-set.json'), JSON.stringify({ name: 'Bad', page: '../x.html' })).status, 0, 'a bad entry is never written');
+    assert.notEqual(cli('add', path.join(dir, 'empty-set.json'), JSON.stringify({ name: 'Bad', page: '../x.html' })).status, 0, 'a bad entry is never written');
     fs.writeFileSync(path.join(dir, 'experiments/test-set.json'), a.stdout);
     assert.equal(cli('stale', path.join(dir, 'experiments/test-set.json'), '2026-12-06').stdout, '');
     assert.equal(cli('stale', path.join(dir, 'experiments/test-set.json'), '2026-12-07').stdout, '400\t30-new.html\t2026-11-30\tNew\n');
