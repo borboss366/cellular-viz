@@ -1,7 +1,7 @@
 {
   "version": 1,
   "id": "24-paint-pour",
-  "note": "24 Paint Pour, paint that bleeds on a shaking surface (docs/CELLULAR_VIZ_BRIEF_PAINT_POUR_BLEED.md). The set's query, knob 4 = bleed (?bleed fallback 0 on the box, no controller). Stills after ~33 bars (warmup 58 s + 8 s at 120 bpm) at bleed 0, 0.5, 1 with ?qaPour=1 (a pour at bar 3-5); 8 frames every 4 frames from frame 480 (one beat, one kick, near the pour) on every run. song1 (beatFx=1, bleed 1) is the one run that bakes (the set's beatFx=0 makes too few ops to bake in 33 bars), for the bake's blur. Shared passes: the set's defaults (bleed 0) and bleed 0.5 (the knob's middle, the new look). The ends of the knob are the VJ's call.",
+  "note": "24 Paint Pour, paint that bleeds on a shaking surface (docs/CELLULAR_VIZ_BRIEF_PAINT_POUR_BLEED.md). The set's query, knob 4 = bleed (?bleed fallback 0 on the box, no controller). Stills after ~33 bars (warmup 58 s + 8 s at 120 bpm) at bleed 0, 0.5, 1 with ?qaPour=1 (a pour at bar 3-5); 8 frames every 4 frames from frame 480 (one beat, one kick, near the pour) on every run. song1 (beatFx=1, bleed 1) is the one run that bakes (the set's beatFx=0 makes too few ops to bake in 33 bars), for the bake's blur. Shared passes: the set's defaults (bleed 0) and bleed 0.5 (the knob's middle, the new look). The ends of the knob are the VJ's call. Round 2: round 1's default pass (the bare page: beatFx 1, pulse 0, tilt 35, bleed 0) failed GPU p95/p99 (9.38/10.59 ms) and one frame of window rise (0.2519); bleed05 on the set's query passed (p99 6.16). Shared now: the default pass again (bleed code on) and pageoff, the same page defaults with the bleed code compiled out (?qaBleedOff=1, today's scene call for call), to see what the bleed costs and whether main fails the same way.",
   "params": {
     "capture": "1",
     "labels": "0",
@@ -62,13 +62,24 @@
         "beatFx": 1,
         "bleed": 1
       }
+    },
+    {
+      "name": "pageoff",
+      "params": {
+        "beatFx": "1",
+        "pulse": "0",
+        "pulseKnob": "0",
+        "tilt": "35",
+        "tiltKnob": "0",
+        "qaPour": "0",
+        "qaBleedOff": "1"
+      }
     }
   ],
   "shared": {
     "variants": [
-      "bleed05"
-    ],
-    "default": true
+      "pageoff"
+    ]
   },
   "values": {
     "bleed": "__qa.bleed ? __qa.bleed.knob : -1",
