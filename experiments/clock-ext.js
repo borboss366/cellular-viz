@@ -7,8 +7,11 @@
 // Times are seconds on the clock's raw heard timeline (clock.js converts each message's wall time t); beats are the
 // model's own (clock.js adds its hand offset). The target is the source's beat count, times the octave factor (x2 /
 // half by hand), plus the hand's phase (a tap, a flip's half beat), so a hand fix stays put while the source steers.
-// Authority, as on line (clock.js header):
-//   following  a fresh message (state locked, confidence >= CONF_MIN): the tempo locks to it at once; a phase error
+// Authority, as on line (clock.js header). The source's confidence is no gate: beatd's trackers each report their own,
+// on scales that have nothing in common (madmom ~0.02-0.3, aubio ~2, BeatNet ~0.9; brief task 3, task 4 measures
+// them), so the model follows on the source's state and freshness alone. Its number is only shown (snapshot().sourceConf,
+// the conductor row) and logged; the model's own confidence is 1 while it follows, 0 when lost.
+//   following  a fresh message (state locked, at most LOST_S old): the tempo locks to it at once; a phase error
 //              <= SLEW_MAX (1/4 beat) slews at most SLEW_RATE (3 %) of the tempo; more is a jump on the next bar line,
 //              logged as jump { kind: 'acquire', origin: 'source:<id>' }. The first message after a pick or a restart
 //              (state acquire) may jump at once.
@@ -16,7 +19,7 @@
 //              state free-run, confidence 0. The next fresh message slews, or jumps on a bar line.
 //   tap        moves the phase (the tapped beat lands whole; the hand's phase absorbs it, so the source keeps it).
 //              A tap set (a new tempo) defers to the hand: the source's tempo is ignored until it agrees within
-//              DEFER_PCT, or disagrees for DEFER_S at confidence >= DEFER_CONF, then 'override' on a bar line.
+//              DEFER_PCT, or disagrees for DEFER_S while fresh, then 'override' on a bar line.
 //   x2 / half  the octave factor (2 or 0.5 of the source's tempo), beats continuous; the octave hold. A release (or a
 //              tap set) clears it: setOctaveLock(null) puts the factor back to 1.
 //   flip       half a beat at the next bar line (jump { kind: 'flip', origin }); the hand's side from then on.
@@ -31,9 +34,9 @@
 //   m.tick(now)       once per schedule: the lost check, the slew, a bar-line jump that is due
 (function (root) {
   'use strict';
-  const SLEW_MAX = 0.25, SLEW_RATE = 0.03, LOST_S = 2, CONF_MIN = 0.4;
+  const SLEW_MAX = 0.25, SLEW_RATE = 0.03, LOST_S = 2;
   const HOLD_WINDOW = 0.125, HOLD_NET = 0.25, HOLD_TEMPO = 0.01;
-  const DEFER_PCT = 0.03, DEFER_S = 4, DEFER_CONF = 0.7, TAP_SAME = 0.003;
+  const DEFER_PCT = 0.03, DEFER_S = 4, TAP_SAME = 0.003;
   const wrapHalf = x => { let y = x - Math.round(x); if (y <= -0.5) y += 1; return y; };
   const num = x => typeof x === 'number' && Number.isFinite(x);
 
@@ -47,7 +50,7 @@
     const out = t => B0 + (t - T0) / P;
     const setPeriod = (p, t) => { B0 = out(t); T0 = t; P = p; };
     const setState = (s, t) => { if (s !== state) { state = s; stateLog.push({ t, state: s }); if (stateLog.length > 256) stateLog.shift(); } };
-    const fresh = now => !!src && src.state === 'locked' && src.conf >= CONF_MIN && now - src.at <= LOST_S;
+    const fresh = now => !!src && src.state === 'locked' && now - src.at <= LOST_S;
     const srcBeats = t => src.beats + (t - src.t) * src.bpm / 60;
     const target = t => srcBeats(t) * factor + hand;
     const err = t => wrapHalf(target(t) - out(t));
@@ -61,7 +64,7 @@
     const jumpNow = (t, kind, d, jo) => { const from = out(t); B0 += d; pending = 0; return logJump(t, kind, from, jo); };
 
     function steer(now) {
-      if (!fresh(now)) { if (state !== 'acquire') setState('free-run', now); return; }
+      if (!fresh(now)) { if (defer) defer.since = null; if (state !== 'acquire') setState('free-run', now); return; }
       const want = 60 / (src.bpm * factor);
       if (held) {   // the hand owns tempo and side; small trims only
         if (Math.abs(P / want - 1) <= HOLD_TEMPO) setPeriod(want, now);
@@ -75,7 +78,7 @@
         const off = Math.abs(want / P - 1);
         if (off <= DEFER_PCT) { defer = null; }
         else {
-          if (src.conf >= DEFER_CONF) { if (defer.since === null) defer.since = now; } else defer.since = null;
+          if (defer.since === null) defer.since = now;   // only while fresh: a lost spell starts the count over
           if (defer.since !== null && now - defer.since > DEFER_S && !scheduled) scheduled = { kind: 'override', atBeat: nextBar(out(now)) };
           lastErr = err(now); setState('locked', now);
           return;
@@ -110,7 +113,7 @@
       },
       tick(now) {
         lastNow = now;
-        if (state !== 'acquire' && !fresh(now)) { setState('free-run', now); pending = 0; }
+        if (state !== 'acquire' && !fresh(now)) { setState('free-run', now); pending = 0; if (defer) defer.since = null; }
         if (slewAt === null) slewAt = now;
         const dt = Math.max(0, now - slewAt); slewAt = now;
         if (pending) {
@@ -166,7 +169,7 @@
       get jumps() { return jumps; },
       get stateLog() { return stateLog; },
       get state() { return state; },
-      get confidence() { return fresh(lastNow) ? src.conf : 0; },
+      get confidence() { return fresh(lastNow) ? 1 : 0; },
       get bpm() { return 60 / P; },
       get octaveLock() { return octaveLock; },
       get tapped() { return !!defer; },
@@ -176,13 +179,13 @@
         return { state, confidence: +m.confidence.toFixed(3), octaveLock: octaveLock ? +octaveLock.toFixed(2) : null, bpm: +(60 / P).toFixed(2),
           tapped: !!defer, lastJump: jumps[jumps.length - 1] || null, held: held ? { on: true, suspect: false, recentres: 0 } : null,
           source: id, factor, handPhase: +hand.toFixed(4), lastErrMs: lastErr === null ? null : +(lastErr * P * 1000).toFixed(1),
-          sourceAgeMs: src ? Math.round((lastNow - src.at) * 1000) : null };
+          sourceAgeMs: src ? Math.round((lastNow - src.at) * 1000) : null, sourceConf: src ? src.conf : null };
       },
     };
     return m;
   }
 
-  const api = { createExtModel, SLEW_MAX, SLEW_RATE, LOST_S, CONF_MIN, HOLD_WINDOW, HOLD_NET, HOLD_TEMPO, DEFER_PCT, DEFER_S, DEFER_CONF };
+  const api = { createExtModel, SLEW_MAX, SLEW_RATE, LOST_S, HOLD_WINDOW, HOLD_NET, HOLD_TEMPO, DEFER_PCT, DEFER_S };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.ClockExt = api;
 })(typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : this));

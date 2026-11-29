@@ -51,13 +51,13 @@ function rig() {
   const c = Clock.create({ source: 'line', settings: SETTINGS(), audioContext: () => ctx, timers: false, pump: true,
     now: () => perf, epochNow: () => EPOCH + perf, tracker: ours, lineFeed: true, keys: false, extLib: Ext });
   c.start();
-  const src = { id: 'fake', bpm: 124, ph: 0, on: true, last: -Infinity };
+  const src = { id: 'fake', bpm: 124, ph: 0, on: true, last: -Infinity, conf: 1, state: 'locked' };
   const srcB = t => t * src.bpm / 60 + src.ph;   // the source's beats at heard time t (s); wall = EPOCH + t * 1000
   const step = ms => {
     ctx.currentTime += ms / 1000; perf += ms;
     if (src.on && perf - src.last >= 50) {
       src.last = perf;
-      c.sourceMessage({ type: 'source', v: 1, id: src.id, t: EPOCH + perf, beats: srcB(perf / 1000), bpm: src.bpm, confidence: 1, state: 'locked' });
+      c.sourceMessage({ type: 'source', v: 1, id: src.id, t: EPOCH + perf, beats: srcB(perf / 1000), bpm: src.bpm, confidence: src.conf, state: src.state });
     }
     c.lineFrame({ t: ctx.currentTime, flux: 0 }); c.read();
   };
@@ -202,4 +202,85 @@ test('beat source: ours listens all along and back to it keeps the whole beat co
   assert.match(html, /clock\.sourceMessage\(m\);/);
   assert.match(html, /clock\.useSource\(l\.to, \{ origin: 'fix:' \+ \(srcOrigin \|\| 'key'\) \}\)/);
   assert.match(html, /clock\.beatSource !== sources\.picked/, 'a pick made before Play is taken when the clock plays');
+});
+
+// beatd's trackers report confidence on scales with nothing in common (madmom ~0.02-0.3, aubio ~2, BeatNet ~0.9):
+// the source is followed on its state and freshness alone; its number is only shown (snapshot().sourceConf)
+for (const conf of [0.02, 2.1]) {
+  test(`beat source: a locked source at confidence ${conf} is followed (the tempo locks, a small error slews, a big one jumps on a bar line) and the clock's confidence is 1; snapshot().sourceConf shows the raw number`, () => {
+    const r = rig(), { c } = r;
+    r.src.conf = conf; r.src.ph = 0.1;
+    r.run(2); c.useSource('fake', QA);
+    assert.ok(Math.abs(wrapHalf(r.diff())) < 1e-6, `on the source at the pick: ${r.diff()}`);
+    const n0 = c.jumps.length;
+    r.run(2);
+    assert.equal(c.read().bpm, 124); assert.equal(c.trackerState.state, 'locked');
+    assert.equal(c.read().confidence, 1);
+    assert.equal(c.trackerState.sourceConf, conf);
+    r.src.ph += 0.1; r.run(4);
+    assert.ok(Math.abs(wrapHalf(r.diff())) < 0.005, `slewed: ${r.diff()}`);
+    assert.equal(c.jumps.length, n0, 'a slew is no jump');
+    r.src.ph += 0.4; r.run(3);
+    const big = c.jumps.slice(n0);
+    assert.equal(big.length, 1, JSON.stringify(big)); assert.equal(big[0].kind, 'acquire');
+    assert.ok(onBar(c, big[0].fromBeats), `on a bar line: ${big[0].fromBeats}`);
+    assert.equal(c.read().confidence, 1); assert.equal(c.trackerState.sourceConf, conf);
+  });
+}
+
+test('beat source: a source that says lost or waiting, or is older than LOST_S, is not followed at any confidence (0.9 and 2.1 too): free-run, the clock\'s confidence 0', () => {
+  for (const conf of [0.02, 0.9, 2.1]) {
+    for (const how of ['lost', 'waiting', 'stale']) {
+      const r = rig(), { c } = r;
+      r.src.conf = conf;
+      r.run(2); c.useSource('fake', QA); r.run(1);
+      assert.equal(c.trackerState.state, 'locked');
+      if (how === 'stale') r.src.on = false; else r.src.state = how;
+      r.src.bpm = 130;   // what it would steer to, if it were followed
+      r.run(how === 'stale' ? Ext.LOST_S + 0.5 : 1);
+      const at = `${how} at ${conf}`;
+      assert.equal(c.trackerState.state, 'free-run', at);
+      assert.equal(c.read().confidence, 0, at);
+      assert.equal(c.read().bpm, 124, `${at}: free-runs at the last tempo`);
+    }
+  }
+});
+
+test('beat source: after a tap set, a fresh source at confidence 0.1 that disagrees for longer than DEFER_S books an override on a bar line; one that comes within DEFER_PCT ends the defer', () => {
+  const msg = (m, t, bpm, conf = 0.1) => m.source({ t, beats: t * bpm / 60, bpm, conf, state: 'locked', at: t }, t);
+  const run = (m, t0, secs, bpm, each) => {
+    let t = t0;
+    for (let i = 0; i < secs * 100; i++) { t = t0 + (i + 1) * 0.01; if (i % 5 === 0) msg(m, t, bpm); const j = m.tick(t); if (j && each) each(j, t); }
+    return t;
+  };
+  // disagrees: 124 against a tap set at 130 (4.8 %), at confidence 0.1
+  const m = Ext.createExtModel({ t: 0, beats: 0, bpm: 124, id: 'fake' });
+  let t = run(m, 0, 1, 124);
+  assert.equal(m.confidence, 1); assert.equal(m.snapshot().sourceConf, 0.1);
+  m.tap({ t, bpm: 130 });
+  assert.equal(m.tapped, true);
+  const over = [];
+  t = run(m, t, Ext.DEFER_S - 0.5, 124);
+  assert.equal(m.tapped, true); assert.equal(m.scheduled, null, 'not before DEFER_S');
+  assert.ok(Math.abs(m.bpm - 130) < 1e-9, 'the hand\'s tempo while deferring');
+  t = run(m, t, 3, 124, j => over.push(j));
+  const ov = over.filter(j => j.kind === 'override');
+  assert.equal(ov.length, 1, JSON.stringify(over));
+  assert.ok(Math.abs(ov[0].fromBeats / 4 - Math.round(ov[0].fromBeats / 4)) < 0.05, `on a bar line: ${ov[0].fromBeats}`);
+  assert.equal(m.tapped, false); assert.ok(Math.abs(m.bpm - 124) < 1e-9, 'the source\'s tempo again');
+  // agrees: the source comes to 128 (within 3 % of the tapped 130) at confidence 0.1, and the defer ends
+  const a = Ext.createExtModel({ t: 0, beats: 0, bpm: 124, id: 'fake' });
+  t = run(a, 0, 1, 124);
+  a.tap({ t, bpm: 130 });
+  t = run(a, t, 1, 124);
+  assert.equal(a.tapped, true);
+  run(a, t, 0.2, 128);
+  assert.equal(a.tapped, false, 'the source agrees: the defer ends');
+  assert.ok(Math.abs(a.bpm - 128) < 1e-9);
+  assert.ok(!a.jumps.some(j => j.kind === 'override'));
+});
+
+test('beat source: CONF_MIN and DEFER_CONF are gone from clock-ext.js', () => {
+  assert.equal(Ext.CONF_MIN, undefined); assert.equal(Ext.DEFER_CONF, undefined);
+  assert.doesNotMatch(fs.readFileSync(path.join(REPO, 'experiments', 'clock-ext.js'), 'utf8'), /CONF_MIN|DEFER_CONF/);
 });
