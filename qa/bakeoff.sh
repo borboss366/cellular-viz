@@ -40,6 +40,13 @@ echo "$SESSION" | grep -Eq '^conductor-[0-9]{8}-[0-9]{6}(-[a-z0-9]{1,8})?$' || d
 echo "$ROW" | grep -Eq '^[a-z][a-z0-9-]{0,23}$' || die "not a row name (like wired-1): $ROW"
 TRACKERS=${*:-aubio madmom madmom-house beatnet}
 REPLACE=${BAKEOFF_REPLACE:-1}
+# BAKEOFF_REUSE=1: a tracker whose last run here is ok is not run again (a scorer update re-reads its JSON)
+REUSE=${BAKEOFF_REUSE:-0}
+# BAKEOFF_LIVE=beatd-MMDD-HHMM.jsonl: the live beatd file of this session (in the sessions folder), for the diagnosis
+LIVE=${BAKEOFF_LIVE:-}
+if [ -n "$LIVE" ]; then
+  echo "$LIVE" | grep -Eq '^beatd-[0-9]{4}-[0-9]{4}\.jsonl$' || die "not a beatd file name (like beatd-1129-2352.jsonl): $LIVE"
+fi
 base_of() { case $1 in madmom-house) echo madmom ;; *) echo "$1" ;; esac; }   # the install list and venv an arm uses
 for id in $TRACKERS btrack; do b=$(base_of "$id"); [ -f "$HERE/bakeoff/$b.txt" ] || die "no install list qa/bakeoff/$b.txt for tracker $id"; done
 
@@ -129,7 +136,7 @@ run_arm() {   # id: install (or reuse) its venv, then run it; a dropped or faile
 rm -f "$OUT/btrack.json" "$OUT/btrack.beats.jsonl"   # the replacement row is only there when it ran this time
 DEAD=
 for id in $TRACKERS; do
-  run_arm "$id"
+  if [ "$REUSE" = 1 ] && grep -q '"status": "ok"' "$OUT/$id.json" 2>/dev/null; then echo "$id: reused (its last run here)"; else run_arm "$id"; fi
   grep -q '"status": "ok"' "$OUT/$id.json" 2>/dev/null || DEAD="$DEAD $id"
 done
 # the replacement: btrack (offline-only) when an arm was dropped or failed, unless asked for already or switched off
@@ -143,3 +150,12 @@ if [ -f "$LOG" ] && [ -f "$WJ" ]; then set -- "$@" --log "$LOG" --wavjson "$WJ"
 else echo "no session log or .wav.json next to the recording: ours (alone, with the hand) are left out"; fi
 node "$HERE/bakeoff-score.mjs" "$@" || die "the scorer failed"
 echo "report: $OUT/report.md (send it as it is: rows and numbers only)"
+
+# ---- 4. the diagnosis (qa/session-diag.mjs): the reference's tempo, offsets over time, no-beat time and level ---------
+set -- --row "$ROW" --ref "$OUT/ref.beats" --dir "$OUT" --wav "$WAV" --md "$OUT/diag.md" --json "$OUT/diag.json"
+if [ -f "$LOG" ] && [ -f "$WJ" ]; then set -- "$@" --log "$LOG" --wavjson "$WJ"; fi
+if [ -n "$LIVE" ]; then
+  if [ -f "$SESS/$LIVE" ]; then set -- "$@" --live "$SESS/$LIVE"; else echo "no live file $LIVE in the sessions folder: the live rows are left out"; fi
+fi
+if node "$HERE/session-diag.mjs" "$@" > /dev/null; then echo "diagnosis: $OUT/diag.md (send it as it is: rows and numbers only)"
+else echo "the diagnosis failed (the report above stands)"; fi

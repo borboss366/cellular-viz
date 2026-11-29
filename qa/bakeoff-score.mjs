@@ -23,6 +23,8 @@
 //   recovery seconds from each mix point (a tempo change or a phase break in the reference) to the first 4 reference
 //           beats in a row that are `in` (after the shift); "not within 60 s" counts apart
 //   cost    CPU seconds per second of audio on the box (the runner's process time)
+// and "in" split two ways (#384): the CUT_BEATS reference beats from each cut's start ("after cut") and all the other
+// played beats ("steady"). qa/session-diag.mjs adds the diagnosis (tempo by minute, offsets over time, no-beat time).
 // Privacy (R9): rows are named by the caller (wired-1, mix-1); no file, track or person names in any output.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -34,6 +36,7 @@ export const TEMPO_WIN_S = 4;                    // the candidate's local tempo:
 export const NEAR_PHI = 0.25;                    // beats this close (in phase) count for the constant shift
 export const MIX = { win: 8, tempoRel: 0.02, breakRel: 0.2, mergeS: 16 };
 export const RECOVER = { run: 4, maxS: 60 };
+export const CUT_BEATS = 8;                      // the reference beats after a cut (mix point) scored apart from steady play
 export const OURS = { shadow: 'ours-alone', clock: 'ours-hand' };
 
 const num = x => typeof x === 'number' && Number.isFinite(x);
@@ -131,6 +134,29 @@ export function recoveries(classified, points, refs, o = RECOVER) {
   });
 }
 
+/** where a cut really starts: mixPoints finds a tempo change up to half its window early (the window straddles it), so
+ *  from the mix point, the first beat whose period leaves the median of the `win` before it by more than tempoRel (or
+ *  breakRel); the mix point itself after a gap or when none does */
+export function cutStart(refs, i, o = MIX) {
+  if (i < o.win || refs[i - 1].gap) return i;
+  const mb = median(refs.slice(i - o.win, i).filter(r => !r.gap).map(r => r.P));
+  if (!(mb > 0)) return i;
+  for (let j = i; j < Math.min(refs.length, i + o.win); j++) {
+    if (refs[j].gap) return i;
+    if (Math.abs(refs[j].P / mb - 1) > o.tempoRel) return j;
+  }
+  return i;
+}
+/** the played reference beats in the `n` from each cut's start, as a Set of their times; the rest is steady */
+export function afterCutTimes(refs, points, n = CUT_BEATS) {
+  const s = new Set();
+  for (const p of points) {
+    let k = 0;
+    for (let j = cutStart(refs, p); j < refs.length && k < n; j++) { if (refs[j].gap) continue; s.add(refs[j].t); k++; }
+  }
+  return s;
+}
+
 /** the session log, leniently: only the beat records are used, so a line of a newer record type (or a cut last line)
  *  does not stop the comparison; -> { records, skipped } */
 export function readLogLenient(text) {
@@ -162,9 +188,11 @@ export function scoreCandidate(refs, cand, points) {
   const raw = classify(refs, cand.times), shift = constantShift(raw), fixed = shift ? classify(refs, cand.times, shift) : raw;
   const sr = shares(raw), sf = shares(fixed), rec = recoveries(fixed, points, refs), ok = rec.filter(num);
   const d = cand.reports ? delays(refs, cand.reports) : null;
+  const cut = afterCutTimes(refs, points), steady = shares(fixed.filter(b => !cut.has(b.t))), after = fixed.filter(b => cut.has(b.t));
   return {
     id: cand.id, status: 'ok', beats: cand.times.length, offline: !!cand.offline,
     inRaw: pct(sr.in), in: pct(sf.in), shiftMs: rnd(shift * 1000, 1),
+    inSteady: steady.playedS > 0 ? pct(steady.in) : null, inAfterCut: after.length ? pct(shares(after).in) : null, afterCutBeats: after.length,
     side: pct(sf.side), octave: pct(sf.octave), tempo: pct(sf.tempo), lost: pct(sf.lost), loose: pct(sf.loose),
     delayMs: d && d.length ? { median: rnd(median(d), 1), p90: rnd(pctile(d, 0.9), 1), n: d.length } : null,
     recovery: { points: points.length, medianS: ok.length ? rnd(median(ok), 1) : null, notIn60s: rec.length - ok.length },
@@ -198,13 +226,14 @@ const cell = x => (x === null || x === undefined ? '-' : String(x));
 /** the markdown table for one recording (no names: the row id only) */
 export function renderRecording(res) {
   const L = [`### ${res.row}`, '', `Reference: Beat This! (${res.refBeats} beats, ${res.playedS} s played, ${res.mixPoints} mix points). ` +
-    `"in": nearest beat inside +-${W_MS} ms after one constant shift per candidate (shown); "raw": without the shift.`, '',
-    '| candidate | in % | raw % | shift ms | side % | octave % | tempo % | lost % | delay ms (median / p90) | recovery s (median; not in 60 s) | CPU s per s |',
-    '|---|---|---|---|---|---|---|---|---|---|---|'];
+    `"in": nearest beat inside +-${W_MS} ms after one constant shift per candidate (shown); "raw": without the shift. ` +
+    `"after cut": the ${CUT_BEATS} reference beats after each mix point; "steady": all the other played beats.`, '',
+    '| candidate | in % | raw % | steady % | after cut % | shift ms | side % | octave % | tempo % | lost % | delay ms (median / p90) | recovery s (median; not in 60 s) | CPU s per s |',
+    '|---|---|---|---|---|---|---|---|---|---|---|---|---|'];
   for (const c of res.candidates) {
-    if (c.status !== 'ok') { L.push(`| ${c.id} | ${c.status}: ${cell(c.why)} | | | | | | | | | |`); continue; }
+    if (c.status !== 'ok') { L.push(`| ${c.id} | ${c.status}: ${cell(c.why)} | | | | | | | | | | | |`); continue; }
     const d = c.offline ? 'offline (saw the whole file)' : c.delayMs ? `${c.delayMs.median} / ${c.delayMs.p90}` : 'n/a';
-    L.push(`| ${c.offline ? `${c.id} (offline)` : c.id} | ${cell(c.in)} | ${cell(c.inRaw)} | ${cell(c.shiftMs)} | ${cell(c.side)} | ${cell(c.octave)} | ${cell(c.tempo)} | ${cell(c.lost)} | ${d} | ${cell(c.recovery.medianS)}; ${c.recovery.notIn60s} | ${cell(c.cpuPerAudioS)} |`);
+    L.push(`| ${c.offline ? `${c.id} (offline)` : c.id} | ${cell(c.in)} | ${cell(c.inRaw)} | ${cell(c.inSteady)} | ${cell(c.inAfterCut)} | ${cell(c.shiftMs)} | ${cell(c.side)} | ${cell(c.octave)} | ${cell(c.tempo)} | ${cell(c.lost)} | ${d} | ${cell(c.recovery.medianS)}; ${c.recovery.notIn60s} | ${cell(c.cpuPerAudioS)} |`);
   }
   return L.join('\n') + '\n';
 }
@@ -237,7 +266,7 @@ function main(argv) {
   }
   const row = opt('--row'), dir = opt('--dir'), ref = opt('--ref');
   if (!row || !/^[a-z][a-z0-9-]{0,23}$/.test(row) || !dir || !ref) throw new Error('usage: --row <id like wired-1> --ref <ref.beats> --dir <out dir> [--log x.jsonl --wavjson x.wav.json] [--md] [--json]');
-  const runs = fs.readdirSync(dir).filter(f => /^[a-z0-9-]+\.json$/.test(f) && !/^(result|ref)\b/.test(f))
+  const runs = fs.readdirSync(dir).filter(f => /^[a-z0-9-]+\.json$/.test(f) && !/^(result|ref|diag)\b/.test(f))
     .map(f => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))).filter(r => r && typeof r.tracker === 'string');
   let records = null, startCtx = null;
   if (opt('--log')) records = readLogLenient(fs.readFileSync(opt('--log'), 'utf8')).records;
