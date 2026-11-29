@@ -177,7 +177,8 @@ else
     if [ $RETRY = 1 ] && [ $AGAIN_OK = 1 ]; then
       FAIL=0
       NFLAKY=$(printf '%s\n' "$FAILING" | grep -c .)
-      FLAKY=$(printf '%s\n' "$FAILING" | cut -f2- | tr '\n' ';' | sed 's/;$//; s/;/; /g')
+      # joined with " | ": a test name can hold "; " (clock-shared-smoke's does), so ";" read as two tests (#356)
+      FLAKY=$(printf '%s\n' "$FAILING" | cut -f2- | awk 'NF { if (n++) printf " | "; printf "%s", $0 }')
       echo "-- flaky (failed, then passed alone): $FLAKY"
       FINDINGS=$(printf '%s\n' "$FAILING" | node "$HERE/runner/flaky.mjs" record "$FLAKY_LOG" "$PR" "$SHA" 2>&1)
       echo "$FINDINGS"
@@ -193,6 +194,55 @@ if [ $FAIL -eq 0 ] && [ -n "$FLAKY" ]; then RESULT="PASS ($NFLAKY flaky: $FLAKY)
 elif [ $FAIL -eq 0 ]; then RESULT=PASS; else RESULT=FAIL; fi
 echo "$RESULT: PR #$PR"
 
+# ---- the test set (the user, 29 Nov): a scene PR that passed merges by itself, its scene into test-set.json ----------
+# qa/runner/test-set.mjs (the runner's own copy) decides: only a PR whose qa/experiments/<PR>.json opts in with
+# "testSet", from TEST_SET_AUTHORS (default borboss366), that only ADDS files: the scene's files, its own QA file and
+# its tests (docs/TEAMS.md "The test set": nothing that exists changes). The entry gets "pr" and "added" (the day),
+# the 7-day clock of qa/test-set-prune.sh. The merge is pinned to the tested
+# commit; then this script, the only writer, adds the scene to experiments/test-set.json on main (GitHub's contents
+# API, pinned to the file's blob, so a change in between fails instead of being overwritten). The show set
+# (set.json) changes only by hand, when the user promotes a scene. TEST_SET_MERGE=0 or TEST_PR_POST=0: no merge.
+TS_LINE=""
+if [ $FAIL -eq 0 ] && [ "${TEST_SET_MERGE:-1}" = 1 ] && [ "${TEST_PR_POST:-1}" != 0 ]; then
+  TS_FILES=$(mktemp); TS_SET=$(mktemp); TS_CUR=$(mktemp); TS_NEW=$(mktemp)
+  TS_AUTHOR=$(gh api "repos/$REPO/pulls/$PR" --jq .user.login 2>/dev/null)
+  TS_AUTHORS=$(printf '%s' "${TEST_SET_AUTHORS:-borboss366}" | tr -d ' ')
+  if ! gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[] | [.status, .filename] | @tsv' > "$TS_FILES" 2>/dev/null \
+     || ! git fetch -q origin main || ! git show origin/main:experiments/set.json > "$TS_SET" 2>/dev/null; then
+    TS_CHECK="no	the PR's files or main's set.json did not read"
+  else
+    case ",$TS_AUTHORS," in
+      *",$TS_AUTHOR,"*) TS_CHECK=$(node "$HERE/runner/test-set.mjs" check "$PR" "$TS_FILES" "$PWD" "$TS_SET" 2>&1) ;;
+      *) TS_CHECK="no	author ${TS_AUTHOR:-unknown} is not on TEST_SET_AUTHORS ($TS_AUTHORS)" ;;
+    esac
+  fi
+  TS_WHY=$(printf '%s' "$TS_CHECK" | cut -f2-)
+  case "$TS_CHECK" in
+    yes*)
+      TS_ENTRY=$TS_WHY
+      TS_NAME=$(printf '%s' "$TS_ENTRY" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const e=JSON.parse(s);console.log(`${e.name} (${e.page})`.replace(/[^\x20-\x7e]/g,"?"))})')
+      if TS_MERGED=$(gh api -X PUT "repos/$REPO/pulls/$PR/merge" -f sha="$SHA" -f merge_method=merge \
+           -f commit_title="Merge pull request #$PR (test set: $TS_NAME)" \
+           -f commit_message="Merged by qa/test-pr.sh on the box after PASS on $SHA (the test set, qa/runner/test-set.mjs)." --jq .sha 2>&1); then
+        echo "merged PR #$PR as $TS_MERGED (test set)"
+        TS_BLOB=$(gh api "repos/$REPO/contents/experiments/test-set.json?ref=main" --jq .sha 2>/dev/null)
+        if [ -n "$TS_BLOB" ] && gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/experiments/test-set.json?ref=main" > "$TS_CUR" 2>/dev/null \
+           && TS_ERR=$(node "$HERE/runner/test-set.mjs" add "$TS_CUR" "$TS_ENTRY" "$PR" "$(date -u +%F)" 2>&1 > "$TS_NEW") \
+           && TS_ERR=$(gh api -X PUT "repos/$REPO/contents/experiments/test-set.json" -f branch=main -f sha="$TS_BLOB" \
+                -f message="test-set: $TS_NAME from #$PR (qa/test-pr.sh on the box)" -f content="$(base64 -w0 < "$TS_NEW")" 2>&1 >/dev/null); then
+          TS_LINE="- test set: merged as \`$TS_MERGED\` and added to experiments/test-set.json: $TS_NAME (set.html?set=test)"
+        else
+          TS_LINE="- test set: merged as \`$TS_MERGED\`, but adding it to experiments/test-set.json failed ($(printf '%s' "${TS_ERR:-no blob}" | head -n 1 | cut -c1-160)): add $TS_NAME by hand"
+        fi
+      else
+        TS_LINE="- test set: the merge failed ($(printf '%s' "$TS_MERGED" | head -n 1 | cut -c1-160)); nothing merged"
+      fi ;;
+    *) TS_LINE="- test set: not merged by itself: $(printf '%s' "$TS_WHY" | cut -c1-400)" ;;
+  esac
+  echo "$TS_LINE"
+  rm -f "$TS_FILES" "$TS_SET" "$TS_CUR" "$TS_NEW"
+fi
+
 # ---- the result on the PR (TEAMS.md 28 Nov): one comment, then the label off -------------------------------------
 BODY=$(mktemp)
 {
@@ -202,6 +252,7 @@ BODY=$(mktemp)
   echo "- tests: ${COUNTS:-no totals, see the box output}"
   echo "- syntax: $CHECKED files checked with node --check$SYNTAX_BAD"
   if [ -n "$SKIPPED" ]; then echo "- not run here (SKIP_TESTS, $SKIP_WHY):$SKIPPED"; fi
+  if [ -n "$TS_LINE" ]; then echo "$TS_LINE"; fi
   if [ -n "$FLAKY" ]; then
     echo "- retried alone and passed (flaky, counted): $FLAKY"
     printf '%s\n' "$FINDINGS" | grep '^finding: ' | sed 's/^/- **/; s/$/**/'

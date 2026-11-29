@@ -69,7 +69,8 @@ export const METRICS = {
 };
 export const KINDS = ['render', 'perf', 'audio', 'both'];   // #141: render = CPU (SwiftShader), perf = GPU, audio = a real track as the line input
 const TOP = ['$schema', 'version', 'id', 'page', 'note', 'params', 'resolutions', 'warmup', 'seconds', 'play', 'variants', 'sweep',
-  'values', 'gates', 'checks', 'record', 'swipe', 'debug', 'timeoutMin', 'kind', 'audio', 'shared', 'renders', 'privacy'];
+  'values', 'gates', 'checks', 'record', 'swipe', 'debug', 'timeoutMin', 'kind', 'audio', 'shared', 'renders', 'privacy',
+  'testSet'];   // the test set's opt-in and entry (qa/runner/test-set.mjs, read by test-pr.sh; the QA run ignores it)
 const MAX_RUNS = 64;
 
 const isObj = x => x !== null && typeof x === 'object' && !Array.isArray(x);

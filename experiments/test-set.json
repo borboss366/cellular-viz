@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "about": "The test set: new scenes land here by themselves when their PR passes the box's test-pr.sh (qa/runner/test-set.mjs). Open it with set.html?set=test. The show set is set.json; a scene moves there only when the user promotes it. Same defaults and window as set.json.",
+  "defaults": { "clock": "shared", "audio": "line", "in": "BlackHole", "capture": "1", "beatKnob": "1" },
+  "window": { "width": 960, "height": 540, "bar": 63 },
+  "scenes": []
+}

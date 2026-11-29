@@ -274,7 +274,9 @@ test('slot.html, the conductor and the controller wiring; plain ASCII (#205)', (
   assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(fs.readFileSync(path.join(EX, 'slot.js'), 'utf8')), 'slot.js is plain ASCII');
   assert.match(html, /<script src="set\.js"><\/script>\s*<script src="relay-lib\.js"><\/script>\s*<script src="levels\.js"><\/script>\s*<script src="shared-link\.js"><\/script>\s*<script src="slot\.js"><\/script>/);
   assert.match(html, /SharedLink\.create\(\{ measureConductor: false \}\)/, 'the relay socket too, when conduct-serve has it (beat server task 2)');
-  assert.match(html, /fetch\('set\.json', \{ cache: 'no-store' \}\)/);
+  // set.json unless ?set=test (the test set's audition, 29 Nov; test-set.test.mjs runs both)
+  assert.match(html, /const FILE = \/\[\?&\]set=test\(&\|\$\)\/\.test\(search \|\| ''\) \? 'test-set\.json' : 'set\.json';/);
+  assert.match(html, /fetch\(FILE, \{ cache: 'no-store' \}\)/);
   assert.match(html, /new BroadcastChannel\('cellular-viz-clock'\)/);
   assert.match(html, /SlotLib\.create\(\{ doc: document, win: window, set, slot: slotName, start: SlotLib\.startIndex\(slotName, search, set\.scenes\.length\)/);
   assert.match(html, /<div id="cover" class="on"><\/div>/, 'black from the start');
