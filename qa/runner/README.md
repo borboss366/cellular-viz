@@ -206,6 +206,12 @@ in test-set.json, so it is never listed. QA box runs it once the user approves i
    for them. A failure that is only "no check script for this page" moves nothing (that is QA box's gap, not dev's),
    nor does a queued/running build older than `RUNNER_TIMEOUT_MIN` that never finished; a finished "running" build
    (every gate passed, swipe run to come) counts as Your review.
+5. **PR comment** (`RUNNER_PR_COMMENT=1`, `pr-comment.mjs`, with the box's gh login): each qa-ready build posts one
+   comment on its PR, as test-pr.sh does for runner-test. The comment has the verdict (PASS only when every gate
+   passed), the gate count, each failed gate with its value, the report-only rows that would fail, and links to the
+   report, the build and the swipe on the viewer (`RUNNER_VIEWER_URL`). If the PR's head moved since the build, it
+   says so. A hidden `<!-- qa-ready <build id> -->` line keeps it to one comment per build. A daily run, a swipe-only
+   job and a discarded (contended) run post nothing.
 
 The commit uses QA_HOME's git identity, or `RUNNER_GIT_NAME` / `RUNNER_GIT_EMAIL` (default `QA box`,
 `qa-box@puggie.local`) when it has none. If the commit fails, what it staged is unstaged again.

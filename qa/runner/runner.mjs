@@ -37,6 +37,7 @@ import { settled } from './settle.mjs';
 import { defaultSwipe, swipeOnlyRaw, takeRequests } from './swipe.mjs';
 import { dailyConfig, dailyDue, dayOf } from './daily.mjs';
 import { emit, buildEvent } from './events.mjs';
+import { postResult, VIEWER_DEFAULT } from './pr-comment.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -57,6 +58,8 @@ const CFG = {
   commit: env('RUNNER_COMMIT', '1') !== '0',   // after each build: commit its .md/.json reports + history entry in QA_HOME (never pushes)
   board: env('RUNNER_BOARD', '1') !== '0',     // after each build and merge: move the board cards (gh, the box's login)
   notes: env('RUNNER_NOTES', '1') !== '0',     // post the user's shared build notes to their PRs (gh, the box's login; #162)
+  prComment: env('RUNNER_PR_COMMENT', '1') !== '0',   // post each qa-ready build's result on its PR (pr-comment.mjs; gh, the box's login)
+  viewer: env('RUNNER_VIEWER_URL', VIEWER_DEFAULT),   // the viewer's address in those comments' links
   shared: env('SHARED_CHECKS', '1') !== '0',   // after each page's own check: qa/check-shared.mjs (flash + GPU gates, #88)
   sharedMin: Math.max(1, +env('SHARED_TIMEOUT_MIN', '12') || 12),
   audioDir: audioDir(flag('audio-dir', '')),   // QA_AUDIO_DIR: the real tracks (#95 truth (b)); never in git or a run folder
@@ -622,6 +625,21 @@ async function afterBuild(rec, gate, tr) {
   }
   await moveCards();
 }
+// a qa-ready build's result on its PR, once (pr-comment.mjs), as test-pr.sh does for runner-test; never for a daily run
+async function postQaResult(rec, job) {
+  if (!CFG.prComment || job.kind !== 'experiment' || job.daily || !rec.id) return;
+  const b = latestBuilds().find(x => x.id === rec.id);
+  if (!b) return;
+  let md = null;
+  try { if (b.report) md = fs.readFileSync(path.join(CFG.qaHome, b.report), 'utf8'); } catch {}
+  const r = await postResult({
+    b, md, viewer: CFG.viewer, log,
+    existing: async (pr, since) => ((await gh(`issues/${pr}/comments?per_page=100&since=${encodeURIComponent(since)}`)).data || []).map(c => ({ body: c.body, url: c.html_url })),
+    post: async (pr, body) => JSON.parse(await must('gh', ['api', '--method', 'POST', `repos/${CFG.repo}/issues/${pr}/comments`, '-f', `body=${body}`])).html_url || null,
+    head: async pr => ((await gh(`pulls/${pr}`)).data.head || {}).sha || null,
+  });
+  if (r.how === 'posted' || r.how === 'found') log(`result of ${b.id} ${r.how === 'found' ? 'was already posted' : 'posted'} on #${b.pr}: ${r.url}`);
+}
 async function afterMerge(n, marked, status = 'merged') {
   if (CFG.commit) {
     const r = await commitPaths(CFG.qaHome, ['qa/builds.json'], `qa: #${n} ${status} (${marked.map(b => b.id).join(', ')})\n\nMade-by: QA runner\n`);
@@ -717,6 +735,7 @@ async function work() {
         continue;
       }
       if (fresh) await afterBuild(rec, gate, tr);
+      if (fresh) await postQaResult(rec, job);
       if (fresh) {   // the build's line as it stands now (settled, swipe), or an error when the runner itself broke
         const b = rec.id && latestBuilds().find(x => x.id === rec.id);
         event(buildEvent(/^error:/.test(String(rec.result)) ? 'error' : 'finished', b, job, { result: String(rec.result || '').slice(0, 200) }));
