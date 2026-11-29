@@ -265,7 +265,10 @@ test('set.js: per-scene query overrides and removes defaults, encodes values; ba
 test('set.html: loads set.json and set.js, opens each scene in its own named window, plain ASCII (#205)', () => {
   const html = fs.readFileSync(path.join(EX, 'set.html'), 'utf8');
   assert.match(html, /<script src="set\.js"><\/script>/);
-  assert.match(html, /fetch\('set\.json', \{ cache: 'no-store' \}\)/);
+  // set.json unless ?set=test (the test set, 29 Nov: qa/runner/test-set.mjs; test-set.test.mjs runs both)
+  assert.match(html, /const FILE = TEST \? 'test-set\.json' : 'set\.json';/);
+  assert.match(html, /const TEST = \/\[\?&\]set=test\(&\|\$\)\/\.test\(/);
+  assert.match(html, /fetch\(FILE, \{ cache: 'no-store' \}\)/);
   assert.match(html, /window\.open\(qa\.urls\[i\], SetLib\.windowName\(i\), SetLib\.windowFeatures\(qa\.set, i, qa\.set\.scenes\.length, window\.screen\)\)/);
   assert.ok(/^[\x00-\x7f]*$/.test(html), 'ASCII only');
   assert.ok(/^[\x00-\x7f]*$/.test(fs.readFileSync(path.join(EX, 'set.json'), 'utf8')), 'set.json ASCII only');
