@@ -1,7 +1,7 @@
 {
   "version": 1,
   "id": "29-neon-tunnel",
-  "note": "Measurement: which turn speed cap keeps the general flash gate at the fastest change (every bar) with the turn knob at the top. #355 found c1t1 fails at today's cap (0.35/s: about 1000 frames, worst 51 %), while the turn held still passes (2.1 %). Here ?qaTurnMax lowers COMFORT.TURN_RATE_MAX to 0.1 and 0.2/s (QA only; the default is unchanged). c1t1cap15 for stills only.",
+  "note": "Measurement: which turn speed cap keeps the general flash gate at the fastest change (every bar) with the turn knob at the top. Round 1 (15:16 UTC): 0.1/s passes (0 frames, worst 11.1 %), 0.2/s fails by a hair (3 frames, worst 26.5 %); today's 0.35/s failed in #355 (worst 51 %). Round 2: 0.15 and 0.12/s. c1t1cap10 for stills only. ?qaTurnMax is QA only; the default is unchanged.",
   "params": {
     "labels": "0"
   },
@@ -11,14 +11,35 @@
   "warmup": 4,
   "seconds": 8,
   "variants": [
-    { "name": "c1t1cap10", "params": { "change": 1, "turn": 1, "qaTurnMax": 0.1 } },
-    { "name": "c1t1cap20", "params": { "change": 1, "turn": 1, "qaTurnMax": 0.2 } },
-    { "name": "c1t1cap15", "params": { "change": 1, "turn": 1, "qaTurnMax": 0.15 } }
+    {
+      "name": "c1t1cap15",
+      "params": {
+        "change": 1,
+        "turn": 1,
+        "qaTurnMax": 0.15
+      }
+    },
+    {
+      "name": "c1t1cap12",
+      "params": {
+        "change": 1,
+        "turn": 1,
+        "qaTurnMax": 0.12
+      }
+    },
+    {
+      "name": "c1t1cap10",
+      "params": {
+        "change": 1,
+        "turn": 1,
+        "qaTurnMax": 0.1
+      }
+    }
   ],
   "shared": {
     "variants": [
-      "c1t1cap10",
-      "c1t1cap20"
+      "c1t1cap15",
+      "c1t1cap12"
     ],
     "default": false
   },
@@ -32,10 +53,33 @@
     "targetY": "__qa.tunnel && __qa.tunnel.target ? __qa.tunnel.target.y : -9"
   },
   "gates": [
-    { "metric": "errors", "max": 0 },
-    { "metric": "value.turnCap", "equals": 0.1, "variant": "c1t1cap10", "name": "?qaTurnMax=0.1 sets the cap" },
-    { "metric": "value.turnCap", "equals": 0.2, "variant": "c1t1cap20", "name": "?qaTurnMax=0.2 sets the cap" },
-    { "metric": "value.maxTurn", "max": 0.1001, "variant": "c1t1cap10", "name": "the turn stays under 0.1/s" },
-    { "metric": "value.maxTurn", "max": 0.2001, "variant": "c1t1cap20", "name": "the turn stays under 0.2/s" }
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.turnCap",
+      "equals": 0.15,
+      "variant": "c1t1cap15",
+      "name": "?qaTurnMax=0.15 sets the cap"
+    },
+    {
+      "metric": "value.maxTurn",
+      "max": 0.15009999999999998,
+      "variant": "c1t1cap15",
+      "name": "the turn stays under 0.15/s"
+    },
+    {
+      "metric": "value.turnCap",
+      "equals": 0.12,
+      "variant": "c1t1cap12",
+      "name": "?qaTurnMax=0.12 sets the cap"
+    },
+    {
+      "metric": "value.maxTurn",
+      "max": 0.1201,
+      "variant": "c1t1cap12",
+      "name": "the turn stays under 0.12/s"
+    }
   ]
 }
