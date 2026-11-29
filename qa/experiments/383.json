@@ -1,0 +1,335 @@
+{
+  "version": 1,
+  "id": "24-paint-pour",
+  "note": "24 Paint Pour, paint that bleeds on a shaking surface (docs/CELLULAR_VIZ_BRIEF_PAINT_POUR_BLEED.md). The set's query, knob 4 = bleed (?bleed fallback 0 on the box, no controller). Stills after ~33 bars (warmup 58 s + 8 s at 120 bpm) at bleed 0, 0.5, 1 with ?qaPour=1 (a pour at bar 3-5); 8 frames every 4 frames from frame 480 (one beat, one kick, near the pour) on every run. song1 (beatFx=1, bleed 1) is the one run that bakes (the set's beatFx=0 makes too few ops to bake in 33 bars), for the bake's blur. Shared passes: the set's defaults (bleed 0) and bleed 0.5 (the knob's middle, the new look). The ends of the knob are the VJ's call.",
+  "params": {
+    "capture": "1",
+    "labels": "0",
+    "seed": "1",
+    "beatFx": "0",
+    "pulseKnob": "2",
+    "pulse": "1",
+    "tilt": "0",
+    "tiltKnob": "3",
+    "bleedKnob": "4",
+    "qaPour": "1"
+  },
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 58,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "set",
+      "params": {}
+    },
+    {
+      "name": "bleed05",
+      "params": {
+        "bleed": 0.5
+      }
+    },
+    {
+      "name": "bleed1",
+      "params": {
+        "bleed": 1
+      }
+    },
+    {
+      "name": "g0",
+      "params": {
+        "beatGain": 0
+      }
+    },
+    {
+      "name": "g3",
+      "params": {
+        "beatGain": 3,
+        "bleed": 0.5
+      }
+    },
+    {
+      "name": "nobeat",
+      "params": {
+        "qaConfidence": 0,
+        "bleed": 0.5
+      }
+    },
+    {
+      "name": "song1",
+      "params": {
+        "beatFx": 1,
+        "bleed": 1
+      }
+    }
+  ],
+  "shared": {
+    "variants": [
+      "bleed05"
+    ],
+    "default": true
+  },
+  "values": {
+    "bleed": "__qa.bleed ? __qa.bleed.knob : -1",
+    "code": "__qa.bleed && __qa.bleed.code ? 1 : 0",
+    "g": "__qa.bleed ? __qa.bleed.g : -1",
+    "beatG": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
+    "w": "__qa.bleed ? __qa.bleed.w : -1",
+    "shakeMax": "__qa.bleed ? __qa.bleed.shakeMax : -1",
+    "shakeFrames": "__qa.bleed ? __qa.bleed.shakeFrames : -1",
+    "kicks": "__qa.bleed ? __qa.bleed.kicks : -1",
+    "energyKicks": "__qa.bleed ? __qa.bleed.energyKicks : -1",
+    "added": "__qa.bleed ? __qa.bleed.added : -1",
+    "agMax": "__qa.bleed ? __qa.bleed.agMax : -1",
+    "agNear": "__qa.bleed ? __qa.bleed.agNear : -1",
+    "agFar": "__qa.bleed ? __qa.bleed.agFar : -1",
+    "blurs": "__qa.bleed ? __qa.bleed.blurs : -1",
+    "bars": "__qa.bars !== undefined ? __qa.bars : -1",
+    "truthsOk": "(() => { const c = __qa.check(true); return c && c.ok ? 1 : 0; })()"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.code",
+      "equals": 1,
+      "name": "the bleed code is compiled (no ?qaBleedOff)"
+    },
+    {
+      "metric": "value.bleed",
+      "equals": 0,
+      "variant": [
+        "set",
+        "g0"
+      ],
+      "name": "knob 4 untouched, no ?bleed: bleed 0 (today's scene)"
+    },
+    {
+      "metric": "value.bleed",
+      "equals": 0.5,
+      "variant": [
+        "bleed05",
+        "g3",
+        "nobeat"
+      ],
+      "name": "?bleed=0.5: bleed 0.5"
+    },
+    {
+      "metric": "value.bleed",
+      "equals": 1,
+      "variant": "bleed1",
+      "name": "?bleed=1: bleed 1"
+    },
+    {
+      "metric": "value.g",
+      "equals": 1,
+      "variant": [
+        "set",
+        "bleed05",
+        "bleed1",
+        "nobeat",
+        "song1"
+      ],
+      "name": "no beat knob turned: the shake's gain 1"
+    },
+    {
+      "metric": "value.g",
+      "equals": 0,
+      "variant": "g0",
+      "name": "?beatGain=0: the shake's gain 0"
+    },
+    {
+      "metric": "value.beatG",
+      "equals": 3,
+      "variant": "g3",
+      "name": "?beatGain=3: g 3"
+    },
+    {
+      "metric": "value.g",
+      "equals": 1.5,
+      "variant": "g3",
+      "name": "g 3: the shake at its cap, 1.5x"
+    },
+    {
+      "metric": "value.shakeMax",
+      "equals": 0,
+      "variant": "g0",
+      "name": "g 0: the surface is still"
+    },
+    {
+      "metric": "value.shakeFrames",
+      "max": 0,
+      "variant": "g0",
+      "name": "g 0: no frame shakes"
+    },
+    {
+      "metric": "value.shakeMax",
+      "min": 0.5,
+      "max": 1.0001,
+      "variant": [
+        "set",
+        "bleed05",
+        "bleed1"
+      ],
+      "name": "g 1: the shake on the kicks, at most 1"
+    },
+    {
+      "metric": "value.shakeMax",
+      "min": 1,
+      "max": 1.5001,
+      "variant": "g3",
+      "name": "g 3: the shake under its cap 1.5"
+    },
+    {
+      "metric": "value.kicks",
+      "min": 100,
+      "variant": [
+        "set",
+        "bleed05",
+        "bleed1",
+        "g3"
+      ],
+      "name": "the clock's kicks reach the scene (with beatFx=0)"
+    },
+    {
+      "metric": "value.w",
+      "min": 0.95,
+      "variant": [
+        "set",
+        "bleed05",
+        "bleed1",
+        "g0",
+        "g3",
+        "song1"
+      ],
+      "name": "the metronome: the beat path"
+    },
+    {
+      "metric": "value.w",
+      "max": 0.05,
+      "variant": "nobeat",
+      "name": "?qaConfidence=0: no-beat mode"
+    },
+    {
+      "metric": "value.energyKicks",
+      "min": 1,
+      "variant": "nobeat",
+      "name": "no beat: the music's own kicks shake the surface",
+      "report": true
+    },
+    {
+      "metric": "value.agMax",
+      "max": 0,
+      "variant": [
+        "set",
+        "g0"
+      ],
+      "name": "bleed 0: no drop bleeds"
+    },
+    {
+      "metric": "value.added",
+      "max": 0,
+      "variant": [
+        "set",
+        "g0"
+      ],
+      "name": "bleed 0: no agitation added"
+    },
+    {
+      "metric": "value.added",
+      "min": 0.5,
+      "variant": [
+        "bleed05",
+        "bleed1",
+        "g3",
+        "nobeat",
+        "song1"
+      ],
+      "name": "knob up: agitation rises"
+    },
+    {
+      "metric": "value.agMax",
+      "min": 0.15,
+      "variant": "bleed05",
+      "name": "bleed 0.5: some paint has bled after ~33 bars"
+    },
+    {
+      "metric": "value.agMax",
+      "min": 0.3,
+      "variant": "bleed1",
+      "name": "bleed 1: more paint has bled"
+    },
+    {
+      "metric": "value.agNear",
+      "min": 0,
+      "variant": [
+        "bleed05",
+        "bleed1"
+      ],
+      "name": "near the pour vs far (agNear, agFar: see the values)",
+      "report": true
+    },
+    {
+      "metric": "value.blurs",
+      "min": 1,
+      "variant": "song1",
+      "name": "bleed 1 with the song's strokes (beatFx=1): a bake blurred the old base"
+    },
+    {
+      "metric": "value.bars",
+      "min": 32,
+      "name": "at least 32 bars played before the stills"
+    },
+    {
+      "metric": "value.truthsOk",
+      "equals": 1,
+      "name": "the truths (area, topology, GPU trace, determinism) pass with the bleed on"
+    },
+    {
+      "metric": "clip",
+      "max": 1,
+      "name": "at most 1 % clipped pixels"
+    },
+    {
+      "metric": "lum.mean",
+      "max": 25,
+      "name": "dark (mean luminance, % of white)",
+      "report": true
+    },
+    {
+      "metric": "lum.max",
+      "max": 25,
+      "name": "no frame brightens as a whole",
+      "report": true
+    },
+    {
+      "metric": "fps.p05",
+      "min": 55,
+      "variant": [
+        "set",
+        "bleed1"
+      ],
+      "name": "holds 60 fps alone at 1080p",
+      "report": true
+    }
+  ],
+  "record": {
+    "stills": 1
+  },
+  "debug": {
+    "console": true,
+    "screenshotAtFrame": [
+      480,
+      484,
+      488,
+      492,
+      496,
+      500,
+      504,
+      508
+    ]
+  }
+}
