@@ -2,7 +2,8 @@
 // it in the browser (window.SetLib); node's tests require it.
 //   set.json: { version: 1, defaults: { clock, audio, in, capture, ... }, window: { width, height, bar? },
 //               scenes: [{ name, page: 'NN-name.html', query?: { key: value | null } }] }
-//   validate(set)            -> [] or the problems, in words
+//   validate(set, opts)      -> [] or the problems, in words; opts.allowEmpty: an empty scenes list is fine (test-set.json,
+//                            the test set's file before its first scene, qa/runner/test-set.mjs)
 //   buildUrl(set, scene, over) -> 'NN-name.html?clock=shared&audio=line&in=BlackHole&capture=1' (relative to set.html);
 //                            over (optional) wins over the defaults and the scene's own query, e.g. { in: 'USB Audio' }
 //                            from set.html's input field (Saturday brief task 2: one input label for every scene)
@@ -23,7 +24,8 @@
   const KEY = /^[A-Za-z][A-Za-z0-9_-]*$/;
   const scalar = v => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean';
 
-  function validate(set) {
+  function validate(set, opts) {
+    const allowEmpty = !!(opts && opts.allowEmpty);
     const errs = [];
     if (!set || typeof set !== 'object') return ['set.json is not an object'];
     if (set.version !== 1) errs.push(`version must be 1 (is ${JSON.stringify(set.version)})`);
@@ -41,7 +43,7 @@
       for (const k of ['width', 'height']) if (w[k] !== undefined && !(Number.isInteger(w[k]) && w[k] >= 320 && w[k] <= 7680)) errs.push(`window.${k}: a whole number from 320 to 7680`);
       if (w.bar !== undefined && !(Number.isInteger(w.bar) && w.bar >= 0 && w.bar <= 200)) errs.push('window.bar: a whole number from 0 to 200');
     }
-    if (!Array.isArray(set.scenes) || !set.scenes.length) errs.push('scenes: a list with at least one scene');
+    if (!Array.isArray(set.scenes) || (!set.scenes.length && !allowEmpty)) errs.push('scenes: a list with at least one scene');
     else set.scenes.forEach((s, i) => {
       if (!s || typeof s !== 'object') { errs.push(`scenes[${i}]: must be an object`); return; }
       if (typeof s.page !== 'string' || !PAGE.test(s.page)) errs.push(`scenes[${i}].page: a page in this folder, like 13-flow-lab.html (is ${JSON.stringify(s.page)})`);

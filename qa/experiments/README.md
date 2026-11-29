@@ -45,6 +45,7 @@ Check a file before pushing: `node qa/runner/experiment.mjs qa/experiments/57.js
 | `kind` | `"both"` | what the run checks (#141): `"render"` (CPU: SwiftShader), `"perf"` (GPU: the 780M), `"audio"` (a real track as the page's line input, below), `"both"` (today's runs) |
 | `audio` | none | kind `"audio"` only: `{"track": "<name>", "from": s, "len": s, "noloop": true, "via": "fake"}`, or a list of named excerpts that variants pick with `"audio": "<name>"` (one browser per excerpt). Truths (clock PR 3c, `qa/runner/truth.mjs`): `"truth": true` (marker lead + references from `<track>.ref.beats`), `"step": 1.067` (the cut resampled after it), or `{"name", "synth": "metronome", "bpm", "len"}` for truth (a) |
 | `shared` | default URL | where the shared gates run: `{"variants": ["fast"], "default": true}`, below |
+| `testSet` | none | the test set's opt-in (29 Nov): `{"name": "Neon Rain", "page": "30-neon-rain.html", "query": {"speedKnob": "2"}}`, the scene's entry as in set.json. A scene PR with it merges by itself after the box's test-pr.sh PASS, and its scene goes into `experiments/test-set.json` (`qa/runner/README.md`, "The test set"). The QA run ignores it |
 
 Unknown fields are errors, so a typo never passes silently. At most 64 runs (variants × sweep × resolutions).
 

@@ -128,6 +128,28 @@ Check it took: `systemctl --user list-timers cellular-viz-test-pr.timer` shows t
 `systemctl --user stop cellular-viz-test-pr.timer` (`start` resumes it). To stop it for good:
 `systemctl --user disable --now cellular-viz-test-pr.timer`.
 
+## The test set (scene PRs merge by themselves)
+
+The user, 29 Nov: agents make scenes all day, the box tests them, and the scenes that pass land in the test set
+(`experiments/test-set.json`). The user looks at the test set in the evening (`set.html?set=test`) and promotes the
+good ones to the show set (`experiments/set.json`), by hand, in a PR. Nothing else changes the show set.
+
+A PR merges by itself after a PASS (also `PASS (n flaky: ...)`) only when all of these are true.
+`qa/runner/test-set.mjs` decides, from the runner's own copy:
+- Its `qa/experiments/<PR>.json` has the opt-in, the scene's entry as in set.json:
+  `"testSet": { "name": "Neon Rain", "page": "30-neon-rain.html", "query": { "speedKnob": "2" } }`.
+  The page is in the PR and is not in set.json.
+- Every file it changes is a scene file `experiments/NN-*.html|.mjs|.js|.json`, its own `qa/experiments/<PR>.json`,
+  or a test `qa/runner/test/*.test.mjs`. A changed (not new) scene file must not be part of the show set: the pages of
+  set.json and every file they name, then the files those name. A changed test must name only such scene files.
+- It removes and renames nothing. Its author is on `TEST_SET_AUTHORS` (default borboss366).
+
+Then test-pr.sh merges it, pinned to the tested commit, and adds the entry to `experiments/test-set.json` on main.
+test-pr.sh is the only writer of that file, and the write is pinned to the file's blob, so a change in between fails
+and is not overwritten. The result comment has a "test set:" line: merged (with the merge commit), not merged and why,
+or what failed. Any other PR is as before: the result is posted and the user merges.
+`TEST_SET_MERGE=0` in the environment turns the merges off; `TEST_PR_POST=0` (a dry run) never merges.
+
 ## After each build (the runner, not QA box)
 
 1. **Builds log:** `qa/builds.mjs` start → running → finish `--check <dir>` [`--swipe <url>`], and merged when the PR merges.
