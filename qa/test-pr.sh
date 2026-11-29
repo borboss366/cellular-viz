@@ -12,7 +12,8 @@
 # when the PR's head moved during the run (that commit is untested: the next run takes it). A failing browser test
 # (a *-smoke.test.mjs file) runs once more, alone: passing then gives PASS (n flaky: <test>), named and counted in
 # ~/.cache/cellular-viz-runner/flaky.tsv (3 retries in a week = a finding); failing twice is FAIL. Nothing is retried
-# silently and nothing is skipped (docs/TEAMS.md "The gate must mean something"). Nothing is posted for a PR
+# silently (docs/TEAMS.md "The gate must mean something"). The only skips are the user's, in SKIP_TESTS below, and
+# every result comment names them with the reason. Nothing is posted for a PR
 # the guard refuses or a run that never started. TEST_PR_POST=0 prints the comment instead of posting it.
 # It never takes the PR from an argument. Like the runner (guard rail 2 in runner.mjs) it only runs a PR that is open,
 # whose head branch is in this repo (no forks) and whose author is on RUNNER_AUTHORS (runner.env, default borboss366),
@@ -28,6 +29,12 @@ HERE=$(cd "$(dirname "$0")" && pwd)   # the runner's own qa/ (RUNNER_HOME): flak
 PR_FILE=${TEST_PR_FILE:-$HOME/.cache/cellular-viz-runner/test-pr}
 # the honest retry's count, one line per retried test (qa/runner/flaky.mjs; 3 in a week = a finding)
 FLAKY_LOG=${TEST_PR_FLAKY_LOG:-$HOME/.cache/cellular-viz-runner/flaky.tsv}
+# Test files the box does not run, by the user's decision only, each with where it runs instead. The list is in the
+# runner's copy of this script, so a PR cannot skip its own tests. Every result comment lists them.
+#   beatd-child: the user, 29 Nov: its real-time checks fail under the box's load; he runs it on the Mac
+#   (sh beatd/test-mac.sh, step "beatd child")
+SKIP_TESTS="qa/runner/test/beatd-child.test.mjs"
+SKIP_WHY="runs on the Mac (sh beatd/test-mac.sh), user 29 Nov"
 ENV_FILE=${RUNNER_ENV:-$HOME/.config/cellular-viz-runner.env}
 [ -f "$ENV_FILE" ] || ENV_FILE=$HOME/.cache/cellular-viz-runner/runner.env
 AUTHORS=$(printf '%s' "${RUNNER_AUTHORS:-}" | tr -d '"'"'"' ')   # the env (the timer's podman exec --env-file), else the file
@@ -108,7 +115,13 @@ done
 echo "$CHECKED files checked"
 
 echo "== node --test qa/runner/test/*.test.mjs"
-TESTS=$(ls qa/runner/test/*.test.mjs 2>/dev/null)
+TESTS=""; SKIPPED=""
+for f in $(ls qa/runner/test/*.test.mjs 2>/dev/null); do
+  case " $SKIP_TESTS " in
+    *" $f "*) SKIPPED="$SKIPPED $f"; echo "skipped (SKIP_TESTS): $f" ;;
+    *) TESTS="$TESTS $f" ;;
+  esac
+done
 if [ -z "$TESTS" ]; then
   echo "no test files"
   FAIL=1
@@ -188,6 +201,7 @@ BODY=$(mktemp)
   # (no apostrophe inside the default: bash 3.2, the Mac's sh, takes it for a quote and the file stops parsing)
   echo "- tests: ${COUNTS:-no totals, see the box output}"
   echo "- syntax: $CHECKED files checked with node --check$SYNTAX_BAD"
+  if [ -n "$SKIPPED" ]; then echo "- not run here (SKIP_TESTS, $SKIP_WHY):$SKIPPED"; fi
   if [ -n "$FLAKY" ]; then
     echo "- retried alone and passed (flaky, counted): $FLAKY"
     printf '%s\n' "$FINDINGS" | grep '^finding: ' | sed 's/^/- **/; s/$/**/'

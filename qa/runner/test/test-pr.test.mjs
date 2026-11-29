@@ -27,6 +27,11 @@ test('test-pr.sh: the oldest labelled PR first; one result comment and the label
   // the comment: the result, the counts, the failing tests, the full commit; then the label off, unless the head moved
   assert.match(sh, /\*\*test-pr: \$RESULT\*\* on \\`\$SHA\\`/);
   assert.match(sh, /- tests: \$\{COUNTS:-/);
+  // the only skips are the user's list, and every comment names them (TEAMS.md: never a silent skip)
+  assert.match(sh, /^SKIP_TESTS="qa\/runner\/test\/beatd-child\.test\.mjs"$/m);
+  assert.match(sh, /\*" \$f "\*\) SKIPPED="\$SKIPPED \$f"/);
+  assert.match(sh, /if \[ -n "\$SKIPPED" \]; then echo "- not run here \(SKIP_TESTS, \$SKIP_WHY\):\$SKIPPED"; fi/);
+  assert.equal((sh.match(/^SKIP_TESTS=/gm) || []).length, 1, 'one list, no other skip');
   assert.match(sh, /COUNTS=\$\(grep -E '\^# \(tests\|pass\|fail\|cancelled\|skipped\|todo\) '/);
   assert.match(sh, /gh pr comment "\$PR" --repo "\$REPO" --body-file "\$BODY"/);
   assert.match(sh, /NOW=\$\(gh api "repos\/\$REPO\/pulls\/\$PR" --jq \.head\.sha/);
