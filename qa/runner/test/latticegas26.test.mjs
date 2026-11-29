@@ -63,7 +63,7 @@ test('26 beat gain: g 0 turns every beat term off, g 1 is today\'s coefficient e
     assert.equal(top.kick, BEAT.KICK_CAP);
   }
   const t = beatTerms(3, 1, 1);
-  assert.deepEqual([t.bloom, t.gain, t.sat, t.hat], [1, 0.4, 0.6, 1.8], 'g 3 at a full kick and hat: the caps');
+  assert.deepEqual([t.bloom, t.gain, t.sat, t.hat], [0.7, 0.25, 0.6, 1.8], 'g 3 at a full kick and hat: the caps (light caps lowered in #364 round 1)');
   assert.deepEqual([beatTerms(undefined).g, beatTerms(NaN).g, beatTerms(9).g, beatTerms(-1).g], [1, 1, 3, 0]);
   // the knob: ?beatGain wins, else clock.beatGain(n), else 1; clamped to 0..3 (clock.js BEAT_GAIN_MAX)
   assert.equal(beatGainOf(null, 1, 2.5), 2.5); assert.equal(beatGainOf(null, 1, 7), 3); assert.equal(beatGainOf(null, 1, null), 1);

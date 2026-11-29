@@ -385,11 +385,12 @@ export const huesAt = (name, L) => (HUES[name] || HUES.prism).map(c => { const k
 
 // ---------------------------------------------------------------- the set: beat gain, no-beat, knobs
 // g = clock.beatGain(?beatKnob) (1 untouched, 0 the knob down, 3 its top) or ?beatGain. Each beat term is today's
-// coefficient × g, capped: the kick envelope's bloom lift 0.5 (cap 1), gain lift 0.25 (cap 0.4), saturation lift 0.3
-// (cap 0.6); the hats' spark lift 0.9 (cap 1.8); a kick burst's or stir's size × min(g, 1.5) (a burst at most
+// coefficient × g, capped: the kick envelope's bloom lift 0.5 (cap 0.7), gain lift 0.25 (cap 0.25: g above 1 adds no
+// gain), saturation lift 0.3 (cap 0.6); the light caps were 1 and 0.4, and at g 3 with mix 6x the frame's mean light
+// reached 0.68 (gate 0.6) and a window rose 0.34 in 100 ms (gate 0.25) on the box (#364 round 1); the hats' spark lift 0.9 (cap 1.8); a kick burst's or stir's size × min(g, 1.5) (a burst at most
 // 1.5 × burstSize, under the drop's 1.6 ×; a stir's spin at most the drop's 0.6, its radius at most the drop's
 // sitesAcross / 10). Below BEAT.ON a kick makes no edit.
-export const BEAT = { G_MAX: 3, BLOOM: 0.5, BLOOM_CAP: 1, GAIN: 0.25, GAIN_CAP: 0.4, SAT: 0.3, SAT_CAP: 0.6, HAT: 0.9, HAT_CAP: 1.8,
+export const BEAT = { G_MAX: 3, BLOOM: 0.5, BLOOM_CAP: 0.7, GAIN: 0.25, GAIN_CAP: 0.25, SAT: 0.3, SAT_CAP: 0.6, HAT: 0.9, HAT_CAP: 1.8,
   KICK_CAP: 1.5, STIR: 0.45, STIR_CAP: 0.6, STIR_R_CAP: 1.2, ON: 0.05 };
 const clamp01 = x => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0);
 const clampG = g => Math.max(0, Math.min(BEAT.G_MAX, g));
