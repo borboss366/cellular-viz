@@ -140,9 +140,14 @@ set.
 
 A PR merges by itself after a PASS (also `PASS (n flaky: ...)`) only when all of these are true.
 `qa/runner/test-set.mjs` decides, from the runner's own copy:
-- Its `qa/experiments/<PR>.json` has the opt-in, the scene's entry as in set.json:
-  `"testSet": { "name": "Neon Rain", "page": "30-neon-rain.html", "query": { "speedKnob": "2" } }`.
-  The page is one of the files the PR adds and is not in set.json.
+- Its `qa/experiments/<PR>.json` has the opt-in, the scene's entry as in set.json. A new scene runs on the scene host
+  (#374) and ships no page of its own:
+  `"testSet": { "name": "Neon Rain", "page": "scene.html", "query": { "s": "30-neon-rain", "speedKnob": "2" } }`.
+  The module `experiments/30-neon-rain.mjs` is one of the files the PR adds, and the scene is not in set.json.
+  A scene with its own page still works the old way: `"page": "30-neon-rain.html"`, the page added by the PR.
+  The test set keys a hosted scene by its name (`scene.html:s=30-neon-rain`), so two hosted scenes never replace each
+  other. Today the host also needs the scene's entry in `experiments/host/adapters.js`, an existing file: until the
+  host runs a scene without it, a hosted scene's PR merges by hand.
 - It only ADDS files, and each is a scene file `experiments/NN-*.html|.mjs|.js|.json`, its own
   `qa/experiments/<PR>.json` or a test `qa/runner/test/*.test.mjs`. Nothing that exists changes, so nothing it does
   reaches the show, shared code or another scene. A change to a scene (also one in the test set) merges by hand.

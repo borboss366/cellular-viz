@@ -7,8 +7,11 @@
 // (never from the pull request it decides about).
 //
 // A pull request merges by itself only when ALL of these hold (anything else: the result is posted, the user merges):
-//   - its qa/experiments/<PR>.json has "testSet": { "name": "...", "page": "NN-name.html", "query": { ... } }
-//     (the opt-in, and the scene's entry; query as in set.json); the page is one of the files it adds
+//   - its qa/experiments/<PR>.json has "testSet", the opt-in and the scene's entry (query as in set.json), either
+//       { "name": "...", "page": "scene.html", "query": { "s": "NN-name", ... } }   a scene on the scene host (#374,
+//         29 Nov: new scenes use scene.html?s=<name> and ship no page of their own); the PR adds experiments/NN-name.mjs
+//       { "name": "...", "page": "NN-name.html", "query": { ... } }   a scene with its own page; the PR adds the page
+//     and the scene is not in set.json (the same page, or scene.html with the same s)
 //   - every file it changes is ADDED (a new file; nothing changed, removed or renamed), and is one of
 //       experiments/NN-*.html|.mjs|.js|.json    the scene's own files (no folders)
 //       qa/experiments/<PR>.json               its own QA file
@@ -22,9 +25,9 @@
 //   node qa/runner/test-set.mjs add <test-set.json> <entry json> [<pr> <YYYY-MM-DD>]
 //        -> test-set.json's new text (stdout); the entry gets "pr" and "added" (the day it merged: the 7-day clock)
 //   node qa/runner/test-set.mjs stale <test-set.json> <YYYY-MM-DD today> [<days>, default 7]
-//        -> one line per scene added <days> or more days before today: "<pr>\t<page>\t<added>\t<name>"
-//           (an entry without "pr" or "added", put in by hand, is never stale)
-//   node qa/runner/test-set.mjs remove <test-set.json> <page>...     -> the new text without those scenes
+//        -> one line per scene added <days> or more days before today: "<pr>\t<key>\t<added>\t<name>"
+//           (an entry without "pr" or "added", put in by hand, is never stale); key: sceneKey below
+//   node qa/runner/test-set.mjs remove <test-set.json> <key>...      -> the new text without those scenes
 //   node qa/runner/test-set.mjs unused <root> <path>...
 //        -> per path "remove\t<path>", or "keep\t<path>\t<a file that still names it>" when an experiments/ or
 //           qa/runner/test/ file outside the list names it (a later scene that reuses a module keeps it)
@@ -55,6 +58,13 @@ export function namedFiles(text) {
  *   (parsed, or null); validate(set): set.js's validate
  *   -> { ok: true, entry } or { ok: false, reasons: [...] }
  */
+/** a scene's identity in a set: its page, or for the scene host "scene.html:s=<name>" (two hosted scenes share the
+ *  page). No glob characters, so test-set-prune.sh can pass it unquoted. */
+export const HOST_PAGE = 'scene.html';
+export const sceneKey = s => (s && s.page === HOST_PAGE && s.query && typeof s.query.s === 'string' ? `${HOST_PAGE}:s=${s.query.s}` : s && s.page);
+// the scene host's own name rule (experiments/host/options.js SCENE_NAME): NN-name, lower case, no path
+const HOST_NAME = /^\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
 export function classify({ pr, files, set, qaJson, validate }) {
   // the opt-in first: a pull request that does not ask for the test set gets one short line, not a list of its files
   if (!qaJson || !qaJson.testSet || typeof qaJson.testSet !== 'object') {
@@ -71,28 +81,39 @@ export function classify({ pr, files, set, qaJson, validate }) {
   const entry = { name: ts.name, page: ts.page };
   if (ts.query !== undefined) entry.query = ts.query;
   if (typeof ts.name !== 'string' || !ts.name.trim()) reasons.push('testSet.name: the scene\'s name');
-  if (typeof ts.page !== 'string' || !SCENE_PAGE.test(ts.page)) reasons.push(`testSet.page: a scene page like 30-name.html (is ${JSON.stringify(ts.page)})`);
-  else {
-    if ((set.scenes || []).some(s => s && s.page === ts.page)) reasons.push(`testSet.page ${ts.page} is in set.json (the show set)`);
-    if (!files.some(f => f.status === 'added' && f.path === `experiments/${ts.page}`)) reasons.push(`testSet.page ${ts.page}: not a page this PR adds`);
+  const added = p => files.some(f => f.status === 'added' && f.path === p);
+  const inShow = key => (set.scenes || []).some(s => s && sceneKey(s) === key);
+  if (ts.page === HOST_PAGE) {
+    // a hosted scene: its module is the scene; the host page exists already, so the PR adds only the module
+    const s = ts.query && ts.query.s;
+    if (typeof s !== 'string' || !HOST_NAME.test(s)) reasons.push(`testSet.query.s: the scene module's name, like 30-name (is ${JSON.stringify(s)})`);
+    else {
+      if (!added(`experiments/${s}.mjs`)) reasons.push(`testSet.query.s ${s}: experiments/${s}.mjs is not a module this PR adds`);
+      if (inShow(sceneKey(ts)) || inShow(`${s}.html`)) reasons.push(`testSet.query.s ${s} is in set.json (the show set)`);
+    }
+  } else if (typeof ts.page !== 'string' || !SCENE_PAGE.test(ts.page)) {
+    reasons.push(`testSet.page: scene.html with query.s, or a scene page like 30-name.html (is ${JSON.stringify(ts.page)})`);
+  } else {
+    if (inShow(ts.page)) reasons.push(`testSet.page ${ts.page} is in set.json (the show set)`);
+    if (!added(`experiments/${ts.page}`)) reasons.push(`testSet.page ${ts.page}: not a page this PR adds`);
   }
   for (const e of validate({ version: 1, scenes: [entry] })) reasons.push(`testSet: ${e.replace(/^scenes\[0\]\.?/, '')}`);
   return reasons.length ? { ok: false, reasons } : { ok: true, entry };
 }
 
-/** test-set.json's text with entry added (a page already there: its entry is replaced, in place) */
+/** test-set.json's text with entry added (the same scene already there, by sceneKey: its entry is replaced, in place) */
 export function addScene(testSet, entry) {
   const t = JSON.parse(JSON.stringify(testSet));
   if (!Array.isArray(t.scenes)) t.scenes = [];
-  const i = t.scenes.findIndex(s => s && s.page === entry.page);
+  const i = t.scenes.findIndex(s => s && sceneKey(s) === sceneKey(entry));
   if (i >= 0) t.scenes[i] = entry; else t.scenes.push(entry);
   return formatSet(t);
 }
 
-/** test-set.json's text without the scenes on those pages */
-export function removeScenes(testSet, pages) {
-  const drop = new Set(pages);
-  return formatSet({ ...testSet, scenes: (testSet.scenes || []).filter(s => !(s && drop.has(s.page))) });
+/** test-set.json's text without those scenes (keys: sceneKey, a page or scene.html:s=<name>) */
+export function removeScenes(testSet, keys) {
+  const drop = new Set(keys);
+  return formatSet({ ...testSet, scenes: (testSet.scenes || []).filter(s => !(s && drop.has(sceneKey(s)))) });
 }
 
 /** the scenes added days or more days before today (YYYY-MM-DD, UTC days); entries without pr or added never */
@@ -149,7 +170,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     write(addScene(t, entry));
   } else if (cmd === 'stale') {
     const t = need(readJson(a[0]), a[0]);
-    for (const s of staleScenes(t, a[1], a[2] !== undefined ? Number(a[2]) : DAYS)) console.log([s.pr, s.page, s.added, String(s.name || '').replace(/[^\x20-\x7e]/g, '?')].join('\t'));
+    for (const s of staleScenes(t, a[1], a[2] !== undefined ? Number(a[2]) : DAYS)) console.log([s.pr, sceneKey(s), s.added, String(s.name || '').replace(/[^\x20-\x7e]/g, '?')].join('\t'));
   } else if (cmd === 'remove') {
     write(removeScenes(need(readJson(a[0]), a[0]), a.slice(1)));
   } else if (cmd === 'unused') {
