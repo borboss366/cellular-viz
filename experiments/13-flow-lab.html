@@ -41,6 +41,29 @@
   strouhal {St, f, U, d}, wake (probe log of the sideways velocity behind the cylinder with
   ?probe=1), sheddingHz(), set(params), preset(name), sourcesOff(), massLog, events, errors.
   Modules: window.__modules['flow-lab'].inputs (ISF-style).
+
+  A set scene (the user, 29 Nov: kh, ink and vortex in the test set, each this page with ?preset=; helpers in
+  13-flow-lab-set.mjs, the fluid maths here unchanged). The set's defaults (?clock=shared&audio=line&in=…&capture=1
+  &beatKnob=1) go to clock.js and audio-in.js as before. ?capture=1 (panic.js): no text, buttons or cursor, Play pressed
+  by itself; nothing morphs, randomises or changes recipe by itself (it never did: only the buttons do).
+  Beat strength: ?beatKnob=N (default 1) reads clock.beatGain(N) every frame (untouched 1, as before; bottom 0; top 3),
+  ?beatGain=0..3 fixes g. g multiplies only the beat terms, each capped (13-flow-lab-set.mjs BEAT): the kick's dye and
+  heat pulse, the display's kick and hat, kh's nudge, the snare's vorticity burst, ink's splat push, curl's speed pulse.
+  Not the dye a splat drops, the steady sources or vortex's wake lock. At g 1 every term is as before.
+  Knobs (the controller's top row on ?clock=shared, through the pick-up; slot B adds 4), per recipe, each an existing
+  slider over 🎲's range: kh ?curlKnob=N (default 2) vorticity 1..25, ?fadeKnob=N (3) dye fade 0.05..0.6; ink the same
+  two and ?windKnob=N (4) curl wind 0..80; vortex ?fadeKnob dye fade 0.05..0.6, ?curlKnob vorticity 1..12. Until a knob
+  moves, the recipe's own value. Stills at a knob's end: the slider's own ?curl=, ?dissipation=, ?wind=.
+  No-beat mode: below clock confidence 0.4 (or the shared clock not locked) the clock's hits fade out over a bar
+  (audio-in's beat weight) and the music's own onsets take over (energy.kick for the kick's action, energy.bands.mid for
+  the snare's); the display's kick and hat follow the energy envelopes. Before Play, the page's own pattern as before.
+  QA: ?qaConfidence=0..1 (the confidence the beat weight sees). Seeded: each hit's random numbers come from the recipe's
+  seed, its lane and its quarter-beat (🎲 alone still uses Math.random: a button, never in capture).
+  Slots: dispose() (on pagehide, or __qa.dispose()) stops the frame loop, the clock and audio-in, removes the listeners
+  and frees every GL object (13-flow-lab-set.mjs trackGL). Shader and link logs and framebuffer completeness fail into
+  the panic path (calm), as do frame errors.
+  window.__qa also: beat { g, w, knob, fixed, fake, kick, hat, terms }, fakeBeatGain(g | null), knobs, fakeKnob(name,
+  v | null), gl (made, freed, live), dispose(), disposed, plus audio-in's beatWeight, energy, forceConfidence(c).
 -->
 <html lang="en">
 <head>
@@ -111,12 +134,18 @@
   <a href="../index.html">← all experiments</a>
 </div>
 
+<script>window.__qa = window.__qa || {};</script>
+<script src="panic.js"></script>
 <script src="clock.js"></script>
 <script src="audio-in.js"></script>
-<script>
+<!-- the page's own script stays a classic script: its globals (project, F, st, settings, readTarget, obsU, obsN) are
+     what qa/check-13.mjs hooks into. The module below loads the set helpers first, then runs it. -->
+<script type="text/plain" id="flowMain">
 'use strict';
+const SET = window.FlowLabSet;   // 13-flow-lab-set.mjs
 
 const query = new URLSearchParams(location.search);
+const errors = [], events = [];
 // Strouhal lock by similarity: the vortex recipe always runs the same flow (inflow Uref cells per
 // sim-second, fixed sim step dtSim), and the sim clock runs at (BPM/120)/fNat sim-seconds per real
 // second, so its natural shedding fNat (per sim-second) lands at BPM/120 Hz and St stays the same
@@ -192,13 +221,22 @@ window.__modules = { 'flow-lab': { inputs: [
 const metronome = Clock.create({ source: query.get('clock') || 'metronome', settings: settings });
 const BEAT_LANES = ['kick', 'snare', 'hat'];   // every hit reaches onHit and the event log; kick and hat also drive the display pass
 const audio = AudioIn.create({ clock: metronome, source: query.get('audio') || 'clock' }).start();
+// the set scene (see the header): the beat knob or a fixed g, the other knobs' numbers, QA's stand-ins
+const qNum = (k, lo, hi) => { const v = parseFloat(query.get(k)); return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : null; };
+const SS = { beatKnob: (() => { const n = parseInt(query.get('beatKnob'), 10); return n >= 1 && n <= 8 ? n : 1; })(),
+  beatGain: qNum('beatGain', 0, SET.BEAT.G_MAX), knobs: SET.knobNumbers(k => query.get(k)), picks: SET.pickupCreate(),
+  fakeG: null, fakeKnobs: {}, eKick: SET.onsetCreate(), eSnare: SET.onsetCreate(), fromEnergy: 0, beat: null, knobState: [] };
+// QA: ?qaConfidence=0..1 fixes the confidence the beat weight sees (0: no-beat mode while the metronome plays)
+if (qNum('qaConfidence', 0, 1) !== null) audio.forceConfidence(qNum('qaConfidence', 0, 1));
 
 // ---------- WebGL ----------
 const canvas = document.getElementById('c');
 const hud = document.getElementById('hud');
 const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: false });
-function fail(msg) { hud.textContent = msg; throw new Error(msg); }
+// errors are loud: into __qa.errors and the panic path (calm), not a black frame
+function fail(msg) { hud.textContent = msg; if (errors.length < 20) errors.push(msg); if (window.__panic) window.__panic.calm(msg.split('\n')[0]); throw new Error(msg); }
 if (!gl) fail('WebGL2 is not available in this browser.');
+const glT = SET.trackGL(gl);   // every GL object the page makes, for dispose()
 if (!gl.getExtension('EXT_color_buffer_float')) fail('This GPU cannot render to float textures.');
 gl.getExtension('OES_texture_float_linear');
 function compile(type, src) { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) fail('Shader error:\n' + gl.getShaderInfoLog(sh)); return sh; }
@@ -487,6 +525,7 @@ function target(w, h) {
   const fbo = gl.createFramebuffer();
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) fail(`Framebuffer incomplete (${w}×${h})`);
   gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
   return { t, fbo, w, h };
 }
@@ -498,6 +537,7 @@ function maskTarget(w, h) {   // the baked obstacles: R8, nearest
   const fbo = gl.createFramebuffer();
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) fail(`Framebuffer incomplete (${w}×${h})`);
   gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
   return { t, fbo, w, h };
 }
@@ -552,6 +592,7 @@ function splat(field, x, y, value, radius) {
 }
 
 // ---------- state: the current recipe, an optional morph, music hooks ----------
+const BEAT_ONE = SET.beatTerms(1);   // every beat term's coefficient at g 1 (all 1)
 const st = { cur: clone(PRESETS.vortex), next: null, morphStart: 0, saved: [], simTime: 0, kickPulse: 0, curlBurst: 0, speedPulse: 0,
              wake: [], massRef: null, massLog: [], sourcesOn: true, lastMass: 0, steps: 0, idleBeat: -1, nudgeWake: true, tuneFrames: 0, iters: 40 };
 try { st.saved = JSON.parse(localStorage.getItem('flowlab.saved') || '[]'); } catch { st.saved = []; }
@@ -640,7 +681,7 @@ function step(dt, eff, L) {
   pass(P.mask, F.mask, () => {});   // the obstacles, once per step
 
   // sources (dye and heat), stronger on the kick when the recipe says so; all dye in one pass
-  const pulse = 1 + 2.5 * st.kickPulse, srcS = [], srcC = [];
+  const T = st.T || BEAT_ONE, pulse = 1 + 2.5 * (st.kickPulse * T.pulse), srcS = [], srcC = [];
   if (st.sourcesOn) for (const [R, w] of layers) for (const s of R.sources) {
     // alternate: the inflow swaps between the first two colours every bar, so neighbouring wakes read apart
     const ci = R.alternate ? (s.c + Math.floor(curBars)) % 2 : s.c;
@@ -656,16 +697,16 @@ function step(dt, eff, L) {
     pass(P.sources, F.dye.b, (u, tex) => { tex('uTarget', F.dye.a); gl.uniform4fv(u.uS, S4); gl.uniform3fv(u.uC, C3); gl.uniform1i(u.uN, nSrc); });
     F.dye.swap();
   }
-  for (const h of heats) if (st.sourcesOn) splat(F.temp, h.x, h.y, [h.rate * h.w * dt * (1 + 4 * st.kickPulse), 0, 0], h.r * h.r);
+  for (const h of heats) if (st.sourcesOn) splat(F.temp, h.x, h.y, [h.rate * h.w * dt * (1 + 4 * (st.kickPulse * T.pulse)), 0, 0], h.r * h.r);
 
   // forces → advect velocity → vorticity confinement → diffusion → projection
   pass(P.forces, F.vel.b, (u, tex) => {
     tex('uVel', F.vel.a); tex('uTemp', F.temp.a);
-    gl.uniform1f(u.uDt, dt); gl.uniform1f(u.uWind, wind * (1 + st.speedPulse)); gl.uniform1f(u.uNoiseScale, params.noiseScale);
+    gl.uniform1f(u.uDt, dt); gl.uniform1f(u.uWind, wind * (1 + st.speedPulse * T.speed)); gl.uniform1f(u.uNoiseScale, params.noiseScale);
     gl.uniform1f(u.uOct, Math.round(params.octaves)); gl.uniform1f(u.uTime, time); gl.uniform1f(u.uSeed, params.seed);
     gl.uniform1f(u.uBuoy, buoy); gl.uniform1f(u.uKH, kh); gl.uniform1f(u.uKHU, khU);
     gl.uniform1f(u.uInflow, Math.min(1, inflowW)); gl.uniform1f(u.uU, inflowU);
-    gl.uniform1f(u.uCurlEng, Math.min(1, curlEng)); gl.uniform1f(u.uCurlSpeed, wind * (1 + 1.5 * st.speedPulse));
+    gl.uniform1f(u.uCurlEng, Math.min(1, curlEng)); gl.uniform1f(u.uCurlSpeed, wind * (1 + 1.5 * (st.speedPulse * T.speed)));
     gl.uniform4fv(u.uLock, lock); gl.uniform1f(u.uLockS, Math.sin(Math.PI * st.beats));   // sin 2π f t with f = BPM/120
   });
   F.vel.swap();
@@ -676,7 +717,7 @@ function step(dt, eff, L) {
     pass(P.advect, F.vel.b, (u, tex) => { tex('uVel', F.vel.a); tex('uSrc', F.vel.a); gl.uniform1f(u.uDt, dt); gl.uniform1f(u.uDiss, params.velDissipation); gl.uniform1i(u.uIsVel, 1); gl.uniform4fv(u.uWalls, walls); });
     F.vel.swap();
   }
-  const curlK = pureCurl ? 0 : params.curl * (1 + 2 * st.curlBurst);
+  const curlK = pureCurl ? 0 : params.curl * (1 + 2 * (st.curlBurst * T.curl));
   if (curlK > 0) {
     pass(P.curl, F.curlT, (u, tex) => tex('uVel', F.vel.a));
     pass(P.vort, F.vel.b, (u, tex) => { tex('uVel', F.vel.a); tex('uCurl', F.curlT); gl.uniform1f(u.uDt, dt); gl.uniform1f(u.uCurlK, curlK); });
@@ -713,25 +754,27 @@ function project(iters, walls, openRight) {
 }
 
 // ---------- music → flow ----------
-function onHit(h, eff) {
-  const R = st.cur, pal = eff.palette, rr = eff.params.splatRadius * 0.002;
+// amp: 1 for a hit on a confident clock (the beat weight w for the clock's hits, 1 - w for the music's own onsets in
+// no-beat mode); rnd: the hit's own seeded stream (SET.rngAt); the push terms take this frame's gain (st.T)
+function onHit(h, eff, amp = 1, rnd = SET.rngAt(eff.params.seed, h.lane, Math.round(st.beats * 4))) {
+  if (!(amp > 0.02)) return;
+  const R = st.cur, pal = eff.palette, rr = eff.params.splatRadius * 0.002, T = st.T || BEAT_ONE;
   const act = h.lane === 'kick' ? (h.vel >= 1 && R.music.downbeat !== 'none' ? R.music.downbeat : R.music.kick) : h.lane === 'snare' ? R.music.snare : 'none';
-  const rnd = Math.random;
-  if (act === 'pulse') st.kickPulse = 1;
-  if (act === 'heat') st.kickPulse = 1;
-  if (act === 'speed') st.speedPulse = 1;
-  if (act === 'curl') st.curlBurst = 1;
+  if (act === 'pulse') st.kickPulse = Math.max(st.kickPulse, amp);
+  if (act === 'heat') st.kickPulse = Math.max(st.kickPulse, amp);
+  if (act === 'speed') st.speedPulse = Math.max(st.speedPulse, amp);
+  if (act === 'curl') st.curlBurst = Math.max(st.curlBurst, amp);
   if (act === 'nudge') {   // a sine row of pushes along the interface
-    const k = 3 + Math.floor(rnd() * 4), A = 60 * h.vel;
+    const k = 3 + Math.floor(rnd() * 4), A = 60 * h.vel * amp * T.nudge;
     for (let i = 0; i < 8; i++) { const x = (i + 0.5) / 8; splat(F.vel, x, 0.5, [0, A * Math.sin(2 * Math.PI * k * x + rnd()), 0], 0.0015); }
   }
   if (act === 'splat' || act === 'bigsplat') {
     const big = act === 'bigsplat', n = big ? 3 : 1;
     for (let i = 0; i < n; i++) {
-      const x = 0.15 + 0.7 * rnd(), y = 0.15 + 0.7 * rnd(), a = 2 * Math.PI * rnd(), sp = (big ? 900 : 450) * h.vel;
+      const x = 0.15 + 0.7 * rnd(), y = 0.15 + 0.7 * rnd(), a = 2 * Math.PI * rnd(), sp = (big ? 900 : 450) * h.vel * amp * T.splat;
       splat(F.vel, x, y, [Math.cos(a) * sp, Math.sin(a) * sp, 0], rr * (big ? 2 : 1));
       const c = pal[Math.floor(rnd() * pal.length)];
-      splat(F.dye, x, y, c.map(v => v * (big ? 2.2 : 1.2)), rr * (big ? 2.5 : 1.2));
+      splat(F.dye, x, y, c.map(v => v * (big ? 2.2 : 1.2) * amp), rr * (big ? 2.5 : 1.2));
     }
   }
 }
@@ -788,6 +831,8 @@ function sheddingHz(clock = 't') {   // zero crossings of the wake's sideways ve
 
 // ---------- UI ----------
 const $ = id => document.getElementById(id);
+// every listener goes through `listen`, so dispose() removes them all at once
+const listening = new AbortController(), listen = (el, ev, f) => el.addEventListener(ev, f, { signal: listening.signal });
 const SLIDERS = { curl: 1, dissipation: 2, viscosity: 1, pressureIters: 0, splatRadius: 2, wind: 0, noiseScale: 1 };
 function applyPreset(R, morph) {
   if (morph) { st.next = clone(R); st.morphStart = curBars; }
@@ -830,10 +875,10 @@ $('morph').onclick = () => {
   const keys = Object.keys(PRESETS), i = keys.indexOf(st.cur.name);
   applyPreset(PRESETS[keys[(i + 1 + keys.length) % keys.length]], true);
 };
-for (const [name, dec] of Object.entries(SLIDERS)) $(name).addEventListener('input', e => {
+for (const [name, dec] of Object.entries(SLIDERS)) listen($(name), 'input', e => {
   const v = parseFloat(e.target.value); (st.next || st.cur).params[name] = v; st.cur.params[name] = v; $(name + 'Out').textContent = v.toFixed(dec);
 });
-for (const name of ['morphBars', 'bpm']) $(name).addEventListener('input', e => { settings[name] = parseFloat(e.target.value); $(name + 'Out').textContent = settings[name]; });
+for (const name of ['morphBars', 'bpm']) listen($(name), 'input', e => { settings[name] = parseFloat(e.target.value); $(name + 'Out').textContent = settings[name]; });
 function sync() {
   const p = (st.next || st.cur).params;
   for (const [name, dec] of Object.entries(SLIDERS)) { $(name).value = p[name] ?? BASE[name]; $(name + 'Out').textContent = Number(p[name] ?? BASE[name]).toFixed(dec); }
@@ -841,18 +886,19 @@ function sync() {
   $('mute').classList.toggle('on', settings.muted);
   for (const b of $('presets').children) b.classList.toggle('on', b.dataset.key === st.cur.name);
 }
+let copyTimer = 0;
 $('copy').onclick = async e => {
   const text = JSON.stringify(st.next || st.cur);
   let ok = false;
   try { await navigator.clipboard.writeText(text); ok = true; } catch { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); ok = document.execCommand('copy'); ta.remove(); }
   if (!ok) { prompt('Copy this:', text); return; }
-  e.target.textContent = 'Copied ✓'; setTimeout(() => { e.target.textContent = 'Copy setup (JSON)'; }, 1500);
+  e.target.textContent = 'Copied ✓'; clearTimeout(copyTimer); copyTimer = setTimeout(() => { e.target.textContent = 'Copy setup (JSON)'; }, 1500);
 };
 // drag to stir: velocity and dye along the stroke
 let drag = null;
-$('wrap').addEventListener('pointerdown', e => { drag = { x: e.offsetX, y: e.offsetY }; $('wrap').setPointerCapture(e.pointerId); });
-$('wrap').addEventListener('pointerup', () => { drag = null; });
-$('wrap').addEventListener('pointermove', e => {
+listen($('wrap'), 'pointerdown', e => { drag = { x: e.offsetX, y: e.offsetY }; $('wrap').setPointerCapture(e.pointerId); });
+listen($('wrap'), 'pointerup', () => { drag = null; });
+listen($('wrap'), 'pointermove', e => {
   if (!drag || !F.simW) return;
   const w = $('wrap').clientWidth, h = $('wrap').clientHeight, dx = e.offsetX - drag.x, dy = e.offsetY - drag.y;
   const x = e.offsetX / w, y = 1 - e.offsetY / h, eff = effective(curBars);
@@ -870,17 +916,18 @@ function resize() {
   allocate();
 }
 let clockStart = performance.now(), frames = 0, fps = 0, lastFpsTime = performance.now(), lastHud = 0, lastNow = 0, curBars = 0, lastMassCheck = 0;
-const errors = [], events = [];
 function logEvent(e, now) {
   e.tHeard = e.tBeat + metronome.latency();
   e.perfHeard = performance.now() + (e.tHeard - metronome.ctx.currentTime) * 1000;
   e.perfDrawn = now;
   events.push(e); if (events.length > 256) events.shift();
 }
+let raf = 0, disposed = false;
 function frame(now) {
+  if (disposed) return;
   audio.frameStart(now);   // __qa.frame, t, dt (clock port)
-  requestAnimationFrame(frame);
-  try { draw(now); } catch (e) { if (errors.length < 20) { errors.push(String(e && e.stack || e)); console.error(e); } hud.textContent = `frame error: ${e && e.message}`; }
+  raf = requestAnimationFrame(frame);
+  try { draw(now); } catch (e) { if (errors.length < 20) { errors.push(String(e && e.stack || e)); console.error(e); } hud.textContent = `frame error: ${e && e.message}`; if (window.__panicError) window.__panicError(); }
 }
 function draw(now) {
   resize();
@@ -890,17 +937,34 @@ function draw(now) {
   const beats = Math.max(0, metronome.playing && L.beats >= 0 ? L.beats : (now - clockStart) / 1000 * settings.bpm / 60);
   curBars = beats / settings.bpb; st.beats = beats;
   const eff = effective(curBars);
-  if (metronome.playing) {   // hits, on the frame they are heard
-    const heard = metronome.ctx.currentTime - metronome.latency();
-    for (const h of metronome.hits) { if (h.logged || h.time > heard) continue; h.logged = true; onHit(h, eff); logEvent({ type: h.lane, vel: h.vel, tBeat: h.time, act: h.lane === 'kick' ? st.cur.music.kick : st.cur.music.snare }, now); }
+  // the set scene: the moved knobs onto this frame's params (a copy), the gain's terms, the beat weight
+  const K = SET.applyKnobs(eff.params, st.cur.name, metronome, SS.picks, SS.knobs, SS.fakeKnobs);
+  eff.params = K.params; SS.knobState = K.knobs;
+  const g = SS.fakeG !== null ? SS.fakeG : SET.beatGainOf(metronome, SS.beatKnob, SS.beatGain);
+  st.T = SET.beatTerms(g);
+  const w = SET.weightOf(Number.isFinite(L.beatWeight) ? L.beatWeight : audio.beatWeight(), metronome.playing, audio.bw ? audio.bw.forced : null);
+  const energy = L.energy || audio.energy || { kick: 0, bands: {} };
+  if (metronome.playing) {   // hits, on the frame they are heard (at the beat weight's share)
+    const heard = metronome.ctx.currentTime - metronome.latency(), bps = settings.bpm / 60;
+    for (const h of metronome.hits) {
+      if (h.logged || h.time > heard) continue;
+      h.logged = true; onHit(h, eff, w, SET.rngAt(eff.params.seed, h.lane, Math.round((L.beats - (heard - h.time) * bps) * 4)));
+      logEvent({ type: h.lane, vel: h.vel, tBeat: h.time, act: h.lane === 'kick' ? st.cur.music.kick : st.cur.music.snare }, now);
+    }
   } else {                   // no audio yet: the same pattern on the page clock, so it is alive before Play
     const b = Math.floor(beats);
     if (b !== st.idleBeat) {
       st.idleBeat = b;
-      if (settings.kick[(b * 4) % 16] === 'x') onHit({ lane: 'kick', vel: b % settings.bpb === 0 ? 1 : 0.7 }, eff);
-      if (settings.snare[(b * 4) % 16] === 'x') onHit({ lane: 'snare', vel: 0.7 }, eff);
+      if (settings.kick[(b * 4) % 16] === 'x') onHit({ lane: 'kick', vel: b % settings.bpb === 0 ? 1 : 0.7 }, eff, w, SET.rngAt(eff.params.seed, 'kick', b * 4));
+      if (settings.snare[(b * 4) % 16] === 'x') onHit({ lane: 'snare', vel: 0.7 }, eff, w, SET.rngAt(eff.params.seed, 'snare', b * 4));
     }
   }
+  // no-beat mode: the music's own onsets act at 1 - w (nothing while the clock is trusted)
+  const tS = now / 1000, eb = energy.bands || {};
+  if (SET.onset(SS.eKick, energy.kick, tS) && 1 - w > 0.02) { SS.fromEnergy++; onHit({ lane: 'kick', vel: 0.7 }, eff, 1 - w, SET.rngAt(eff.params.seed, 'ekick', Math.round(beats * 4))); }
+  if (SET.onset(SS.eSnare, eb.mid, tS) && 1 - w > 0.02) { SS.fromEnergy++; onHit({ lane: 'snare', vel: 0.7 }, eff, 1 - w, SET.rngAt(eff.params.seed, 'esnare', Math.round(beats * 4))); }
+  const uKick = st.T.kick * SET.envMix(w, L.kick, energy.kick), uHat = st.T.hat * SET.envMix(w, L.hat, eb.air);
+  SS.beat = { g: st.T.g, w, kick: uKick, hat: uHat, kickPulse: st.kickPulse, curlBurst: st.curlBurst, terms: { ...st.T }, fromEnergy: SS.fromEnergy };
   if (st.nudgeWake) {   // break the symmetry once so the street starts shedding
     st.nudgeWake = false;
     for (const ob of st.cur.obstacles) splat(F.vel, ob.x + 1.5 * ob.r * F.simH / F.simW, ob.y + 0.3 * ob.r, [0, 60, 0], ob.r * ob.r * 0.5);
@@ -930,7 +994,7 @@ function draw(now) {
     }
   }
 
-  pass(P.display, null, (u, tex) => { tex('uDye', F.dye.a); gl.uniform1f(u.uKick, L.kick); gl.uniform1f(u.uHat, L.hat);
+  pass(P.display, null, (u, tex) => { tex('uDye', F.dye.a); gl.uniform1f(u.uKick, uKick); gl.uniform1f(u.uHat, uHat);
     gl.uniform1f(u.uExposure, eff.params.exposure || 0); gl.uniform1f(u.uTone, eff.params.tone || 0); });
   gpuTimer.end();
   if (++st.tuneFrames >= 30) { st.tuneFrames = 0; tuneIters(); }
@@ -950,7 +1014,28 @@ function draw(now) {
   }
 }
 
-window.__qa = {
+// a slot throws the scene away many times a night: stop the loop, the clock and audio-in, remove the listeners and the
+// buttons' handlers, and free every GL object still alive (textures, framebuffers, programs, shaders, the vertex array,
+// timer queries). Once; on pagehide (the slot removes the frame) or __qa.dispose().
+function dispose() {
+  if (disposed) return glT.counts();
+  disposed = true;
+  cancelAnimationFrame(raf); clearTimeout(copyTimer);
+  listening.abort();
+  for (const id of ['play', 'mute', 'full', 'rand', 'save', 'morph', 'copy']) $(id).onclick = null;
+  for (const b of [...$('presets').children, ...$('saved').children]) b.onclick = null;
+  try { if (metronome.playing) metronome.stop(); } catch (e) {}
+  try { audio.stop(); } catch (e) {}
+  if (gpuTimer.active) { try { gl.endQuery(timerExt.TIME_ELAPSED_EXT); } catch (e) {} }
+  gpuTimer.q = []; gpuTimer.active = null;
+  glT.disposeAll();
+  for (const k of Object.keys(F)) if (typeof F[k] === 'object') F[k] = null;
+  F.simW = F.simH = F.dyeW = F.dyeH = 0;
+  return glT.counts();
+}
+listen(window, 'pagehide', e => { if (!(e && e.persisted)) dispose(); });   // not when kept in the back-forward cache
+const expose = o => { for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors(o))) Object.defineProperty(window.__qa, k, { ...d, configurable: true, enumerable: true }); };
+expose({
   // #88: the adaptive solver aims at 10–13 ms of GPU time, over the 7 ms blend budget by design, so 13 runs
   // solo-only (gated at p95 ≤ 14 ms) until it gets a gpuTargetMs setting and __qa.perf
   soloOnly: true,
@@ -963,7 +1048,14 @@ window.__qa = {
   // with ?probe=1&lock=0 on the vortex recipe, after ~20 s: set fNat to the measured natural
   // shedding per sim-second, so the street then lands on the beat without forcing
   calibrate() { const ts = sheddingHz('ts'); if (!ts) return null; settings.fNat = +ts.toFixed(4); return { fNat: settings.fNat, St: strouhal().St }; },
-};
+  // the set scene: this frame's beat terms, a stand-in g (null: clock.beatGain(?beatKnob) again), the knobs, a
+  // stand-in knob by name (0..1; null: the controller again), the GL objects, dispose
+  get beat() { return { ...(SS.beat || {}), knob: SS.beatKnob, fixed: SS.beatGain, fake: SS.fakeG }; },
+  fakeBeatGain: g => { SS.fakeG = g === null || g === undefined || !Number.isFinite(+g) ? null : Math.max(0, Math.min(SET.BEAT.G_MAX, +g)); return SS.fakeG; },
+  get knobs() { return SS.knobState.map(k => ({ ...k })); },
+  fakeKnob: (name, v) => { SS.fakeKnobs[name] = v === null || v === undefined || !Number.isFinite(+v) ? null : Math.max(0, Math.min(1, +v)); return SS.fakeKnobs[name]; },
+  get gl() { return glT.counts(); }, dispose, get disposed() { return disposed; },
+});
 // clock port: the shared hooks (beatLog, frame, beatLanes, audioIn); __qa.events stays this page's sync log
 // (perfHeard/perfDrawn, check-events) followed by the clock's hits and jumps for the shared beat-match row
 AudioIn.qa(audio, window.__qa);
@@ -976,8 +1068,14 @@ for (const k of Object.keys(BASE)) { const v = parseFloat(q(k)); if (Number.isFi
 for (const k of ['bpm', 'res', 'morphBars', 'Uref', 'fNat', 'dtSim', 'maxSteps', 'omega', 'lock']) { const v = parseFloat(q(k)); if (Number.isFinite(v)) settings[k] = v; }
 settings.probe = q('probe') === '1'; settings.conserve = q('conserve') !== '0'; settings.muted = q('muted') === '1'; settings.adaptive = q('adaptive') !== '0';
 sync();
-requestAnimationFrame(frame);
+raf = requestAnimationFrame(frame);
 </script>
-<script src="panic.js"></script>
+<script type="module">
+import * as SET from './13-flow-lab-set.mjs';
+window.FlowLabSet = SET;
+const main = document.createElement('script');
+main.textContent = document.getElementById('flowMain').textContent;
+document.body.appendChild(main);   // runs now, as a classic script, before DOMContentLoaded (panic.js's capture start)
+</script>
 </body>
 </html>

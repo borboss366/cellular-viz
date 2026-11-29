@@ -1,0 +1,358 @@
+// 13 · Flow Lab as set scenes (the user, 29 Nov: kh, ink and vortex in the test set): the helpers in
+// experiments/13-flow-lab-set.mjs (the beat gain, the no-beat mix, the knobs, the seeded hits, the GL tracker), and the
+// page's own script run in node against stand-ins (DOM, WebGL2, clock, audio-in): g 1 replays the page as it was
+// before (d871b3d) call for call, g 0 and 3, the knobs, no-beat mode, no Math.random, capture, errors into the panic
+// path, and ten loads in a slot each freeing every GL object, its frame loop and its listeners.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import crypto from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import * as SET from '../../../experiments/13-flow-lab-set.mjs';
+
+const require = createRequire(import.meta.url);
+const Clock = require('../../../experiments/clock.js');
+const read = f => fs.readFileSync(new URL(`../../../experiments/${f}`, import.meta.url), 'utf8');
+const PAGE = read('13-flow-lab.html'), HELP = read('13-flow-lab-set.mjs');
+const MAIN = /<script type="text\/plain" id="flowMain">([\s\S]*?)<\/script>/.exec(PAGE)[1];
+const BEFORE_REF = 'd871b3d';   // main before this change: the page as it was
+const before = (() => {
+  const r = spawnSync('git', ['show', `${BEFORE_REF}:experiments/13-flow-lab.html`], { cwd: new URL('../../../', import.meta.url), encoding: 'utf8' });
+  const m = r.status === 0 ? /<script>\n'use strict';([\s\S]*?)<\/script>/.exec(r.stdout) : null;
+  return m ? m[1] : null;
+})();
+
+// ---------------------------------------------------------------- stand-ins
+// WebGL2: create* returns a numbered object, every call goes into a running hash (per frame), uniforms by value
+function fakeGL(o = {}) {
+  const live = new Set(), calls = {};
+  let id = 0, hash = crypto.createHash('sha1'), log = null;
+  const C = { COMPILE_STATUS: 35713, LINK_STATUS: 35714, ACTIVE_UNIFORMS: 35718, FRAMEBUFFER_COMPLETE: 36053, FRAMEBUFFER: 36160, TEXTURE0: 33984 };
+  const ser = a => a.map(x => (x && typeof x === 'object' ? (ArrayBuffer.isView(x) ? Array.from(x) : x.id ?? x) : x));
+  const own = {};
+  const gl = new Proxy(own, {
+    get(t, k) {
+      if (typeof k !== 'string') return undefined;
+      if (Object.prototype.hasOwnProperty.call(t, k)) return t[k];
+      if (k in C) return C[k];
+      if (/^[A-Z0-9_]+$/.test(k)) return k;
+      if (k.startsWith('create')) return () => { const ob = { id: ++id, kind: k.slice(6) }; live.add(ob); calls[k] = (calls[k] || 0) + 1; hash.update(k + ob.id); return ob; };
+      if (k.startsWith('delete')) return ob => { if (ob) live.delete(ob); calls[k] = (calls[k] || 0) + 1; };
+      if (k === 'getShaderParameter') return () => !o.badShader;
+      if (k === 'getProgramParameter') return (p, q) => (q === C.ACTIVE_UNIFORMS ? 0 : true);
+      if (k === 'checkFramebufferStatus') return () => (o.badFbo ? 0 : C.FRAMEBUFFER_COMPLETE);
+      if (k === 'getExtension') return name => (name === 'EXT_disjoint_timer_query_webgl2' ? null : {});
+      if (k === 'getShaderInfoLog' || k === 'getProgramInfoLog') return () => 'ERROR: 0:1: stand-in';
+      return (...a) => { calls[k] = (calls[k] || 0) + 1; const s = k + JSON.stringify(ser(a)); hash.update(s); if (log) log.push([k, ...ser(a)]); };
+    },
+    set(t, k, v) { t[k] = v; return true; },
+  });
+  return { gl, live, calls, cut() { const h = hash.digest('hex'); hash = crypto.createHash('sha1'); return h; }, startLog() { log = []; return log; } };
+}
+// the DOM the page touches: elements by id (listeners honour an AbortSignal), buttons it makes, a canvas
+function fakeDOM(gl) {
+  const listeners = new Set();
+  const el = (id, tag = 'div') => {
+    const e = { id, tagName: tag.toUpperCase(), textContent: '', value: '', children: [], dataset: {}, onclick: null, clientWidth: 960, clientHeight: 540, width: 300, height: 150,
+      classList: { toggle() {}, add() {}, contains: () => false },
+      set innerHTML(v) { this.children = []; }, appendChild(c) { this.children.push(c); return c; },
+      addEventListener(ev, f, opt) {
+        const L = { e, ev, f }; listeners.add(L);
+        if (opt && opt.signal) { if (opt.signal.aborted) listeners.delete(L); else opt.signal.addEventListener('abort', () => listeners.delete(L)); }
+      },
+      removeEventListener(ev, f) { for (const L of listeners) if (L.e === e && L.ev === ev && L.f === f) listeners.delete(L); },
+      setPointerCapture() {}, getContext: () => gl };
+    return e;
+  };
+  const ids = new Map();
+  const document = { getElementById: id => { if (!ids.has(id)) ids.set(id, el(id, id === 'c' ? 'canvas' : 'div')); return ids.get(id); },
+    createElement: tag => el(null, tag), body: el('body'), fullscreenElement: null };
+  return { document, listeners, el: id => document.getElementById(id) };
+}
+// the shared clock as the page reads it (?clock=…): playing or not, its hits, the knobs, clock.js's own beatGain
+function fakeClock(o) {
+  const bps = 2, knobs = o.knobs || Array(8).fill(null);
+  const m = { playing: !!o.playing, ctx: o.playing ? { currentTime: 0 } : null, hits: [], knobs, startCalls: 0, stopCalls: 0,
+    read() { const t = this.ctx ? this.ctx.currentTime : 0; return { beats: this.playing ? t * bps : -1, bpm: 120, confidence: 1 }; },
+    latency: () => 0, start() { this.startCalls++; this.playing = true; }, stop() { this.stopCalls++; this.playing = false; }, setMuted() {},
+    knob: n => (n >= 1 && n <= 8 ? knobs[n - 1] : null), beatGain: n => Clock.beatGain(n >= 1 && n <= 8 ? knobs[n - 1] : null),
+    // the next steps' hits up to time t (s): the kick pattern x...x...x...x... with the downbeat at velocity 1, the snare on 2 and 4
+    book(t) {
+      while ((this.next ?? 0) / 4 / bps <= t + 0.05) {
+        const q = this.next ?? 0, time = q / 4 / bps; this.next = q + 1;
+        if (q % 4 === 0) this.hits.push({ lane: 'kick', time, vel: q % 16 === 0 ? 1 : 0.7, q });
+        if (q % 8 === 4) this.hits.push({ lane: 'snare', time, vel: 0.7, q });
+      }
+    } };
+  return m;
+}
+// audio-in: this frame's envelopes, the beat weight, the energy (a function of the frame number)
+function fakeAudio(o, frameNo) {
+  const a = { stopped: 0, bw: { w: o.w ?? 1, forced: o.forced ?? null }, energyF: o.energy || (() => ({ kick: 0, bands: {} })),
+    start() { return this; }, stop() { this.stopped++; }, frameStart() {}, due: () => [],
+    beatWeight() { return this.bw.w; }, forceConfidence(c) { this.bw.forced = c; return c; },
+    get energy() { return this.energyF(frameNo()); },
+    read() { const f = frameNo(); return { kick: 0.5 + 0.5 * Math.sin(f * 0.37), snare: 0, hat: 0.25 + 0.25 * Math.cos(f * 0.91), beatWeight: typeof o.wF === 'function' ? o.wF(f) : this.bw.w, energy: this.energyF(f) }; } };
+  return a;
+}
+// one page load: the script in its own context; frames(n) runs n animation frames at 60 fps and returns a hash a frame
+function load(src, o = {}) {
+  const G = fakeGL(o.gl), D = fakeDOM(G.gl), clock = fakeClock(o), calm = [], panicErrors = [];
+  let now = 1000, raf = [], rafId = 0, frameNo = 0;
+  const audio = fakeAudio(o, () => frameNo);
+  const ctx = { console: { log() {}, warn() {}, error() {} }, URLSearchParams, AbortController, JSON, Math, Object, Array, Float32Array, Uint8Array, Number, String, Promise,
+    location: { search: o.search || '' }, document: D.document, localStorage: { getItem: () => null, setItem() {} }, navigator: {},
+    performance: { now: () => now }, devicePixelRatio: 1,
+    requestAnimationFrame: f => { raf.push({ id: ++rafId, f }); return rafId; }, cancelAnimationFrame: id => { raf = raf.filter(r => r.id !== id); },
+    setTimeout: () => 0, clearTimeout() {},
+    Clock: { create: () => clock, qaEvents: () => [], beatGain: Clock.beatGain },
+    AudioIn: { create: () => audio, qa() {} },
+    FlowLabSet: SET, __qa: {}, __panic: { calm: r => calm.push(r) }, __panicError: () => panicErrors.push(now) };
+  ctx.window = ctx;
+  const winListeners = new Set();
+  ctx.addEventListener = (ev, f, opt) => { const L = { ev, f }; winListeners.add(L); if (opt && opt.signal) opt.signal.addEventListener('abort', () => winListeners.delete(L)); };
+  vm.createContext(ctx);
+  if (o.poisonRandom) vm.runInContext("Math.random = () => { throw new Error('Math.random in what draws or moves'); };", ctx);
+  if (o.matchRandom) {   // the page before: Math.random reads the same per-hit stream the new page draws from SET.rngAt
+    ctx.__SET = SET;
+    vm.runInContext('Math.random = () => __rs();', ctx);
+  }
+  let threw = null;
+  try { vm.runInContext(src, ctx, { filename: '13-flow-lab.html' }); } catch (e) { threw = e; }
+  if (o.matchRandom) vm.runInContext('(() => { const orig = onHit; onHit = function (h, eff) { globalThis.__rs = __SET.rngAt(eff.params.seed, h.lane, h.q !== undefined ? h.q : st.idleBeat * 4); return orig(h, eff); }; })();', ctx);
+  G.cut();
+  const frames = n => {
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      now += 1000 / 60; frameNo++;
+      if (clock.ctx) { clock.ctx.currentTime = (now - 1000) / 1000; clock.book(clock.ctx.currentTime); }
+      const due = raf; raf = [];
+      for (const r of due) r.f(now);
+      out.push(G.cut());
+    }
+    return out;
+  };
+  const pagehide = () => { for (const L of [...winListeners]) if (L.ev === 'pagehide') L.f({}); };
+  return { ctx, G, D, clock, audio, calm, panicErrors, threw, frames, pagehide, get raf() { return raf.length; }, get winListeners() { return winListeners.size; },
+    qa: ctx.__qa, run: code => vm.runInContext(code, ctx) };
+}
+const uniform = (log, name) => log.filter(c => c[0] === 'uniform1f' && c[1] === undefined).map(c => c[2]);   // stand-in locations are undefined
+
+// ---------------------------------------------------------------- the helpers
+test('flowlab13 beat gain: clock.beatGain(?beatKnob), fixed g, terms 0 / 1 / 3 with their caps', () => {
+  assert.equal(SET.beatGainOf(null, 1, null), 1);
+  assert.equal(SET.beatGainOf({ beatGain: () => null }, 1, null), 1, 'a knob not moved yet: 1');
+  assert.equal(SET.beatGainOf({ beatGain: n => Clock.beatGain([0.5][n - 1]) }, 1, null), 1, 'the knob centred: 1');
+  assert.equal(SET.beatGainOf({ beatGain: n => Clock.beatGain([1][n - 1]) }, 1, null), 3, 'top: clock.js BEAT_GAIN_MAX');
+  assert.equal(SET.beatGainOf({ beatGain: n => Clock.beatGain([0][n - 1]) }, 1, null), 0, 'bottom: 0');
+  assert.equal(SET.beatGainOf({ beatGain: () => 2 }, 1, 0.5), 0.5, '?beatGain wins');
+  assert.equal(SET.beatGainOf(null, 1, 9), 3, 'clamped to 3 (clampG)');
+  assert.equal(SET.BEAT.G_MAX, Clock.BEAT_GAIN_MAX);
+  const one = SET.beatTerms(1), zero = SET.beatTerms(0), top = SET.beatTerms(3);
+  for (const k of ['pulse', 'kick', 'hat', 'nudge', 'curl', 'splat', 'speed']) {
+    assert.equal(one[k], 1, `${k} at g 1`); assert.equal(zero[k], 0, `${k} at g 0`);
+    assert.ok(top[k] > 1 && top[k] <= 3, `${k} at g 3: ${top[k]}`);
+  }
+  assert.deepEqual([top.pulse, top.kick, top.hat, top.nudge, top.curl, top.splat, top.speed], [2, 2, 3, 2, 2, 2, 2], 'the caps');
+  assert.equal(SET.beatTerms(NaN).g, 1);
+});
+
+test('flowlab13 no-beat: the weight, the envelopes mixed, onsets on the music\'s own kick', () => {
+  assert.equal(SET.weightOf(0, false, null), 1, 'before Play: the page\'s own pattern, as before');
+  assert.equal(SET.weightOf(0, false, 0), 0, '?qaConfidence=0 before Play: no-beat');
+  assert.equal(SET.weightOf(0.3, true, null), 0.3);
+  for (const k of [0, 0.25, 0.731, 1]) assert.ok(Object.is(SET.envMix(1, k, 0.9), k), `w 1: exactly the clock's envelope ${k}`);
+  assert.equal(SET.envMix(0, 0.8, 0.3), 0.3); assert.ok(Math.abs(SET.envMix(0.5, 0.8, 0.2) - 0.5) < 1e-12);
+  assert.equal(SET.envMix(1, undefined, NaN), 0);
+  const R = SET.onsetCreate(); const fired = [];
+  for (let f = 0; f < 120; f++) if (SET.onset(R, 0.9 * Math.exp(-(f % 30) / 6), f / 60)) fired.push(f);
+  assert.deepEqual(fired, [0, 30, 60, 90], 'one onset a rise');
+  const S = SET.onsetCreate(); assert.equal(SET.onset(S, 0.9, 0), true); SET.onset(S, 0.1, 0.05); assert.equal(SET.onset(S, 0.9, 0.1), false, 'not twice within 0.2 s');
+});
+
+test('flowlab13 knobs: per recipe, existing sliders over 🎲\'s ranges, defaults 2 3 4, the pick-up', () => {
+  assert.deepEqual(SET.knobNumbers(() => null), { curlKnob: 2, fadeKnob: 3, windKnob: 4 });
+  assert.deepEqual(SET.knobNumbers(k => ({ curlKnob: '6', fadeKnob: '9', windKnob: 'x' })[k]), { curlKnob: 6, fadeKnob: 3, windKnob: 4 }, 'slot B: 6; out of range: the default');
+  assert.deepEqual(Object.fromEntries(Object.entries(SET.KNOBS).map(([r, s]) => [r, s.map(k => `${k.name}:${k.param} ${k.lo}..${k.hi}`)])), {
+    kh: ['curlKnob:curl 1..25', 'fadeKnob:dissipation 0.05..0.6'],
+    ink: ['curlKnob:curl 1..25', 'fadeKnob:dissipation 0.05..0.6', 'windKnob:wind 0..80'],
+    vortex: ['fadeKnob:dissipation 0.05..0.6', 'curlKnob:curl 1..12'] });
+  // inside the page's own slider ranges and 🎲's (RAND); the recipe's own value inside each range
+  const RAND = { curl: [1, 25], dissipation: [0.05, 0.6], wind: [0, 80] };
+  const RECIPE = { kh: { curl: 10, dissipation: 0.05 }, ink: { curl: 18, dissipation: 0.12, wind: 40 }, vortex: { curl: 5, dissipation: 0.25 } };
+  for (const [r, specs] of Object.entries(SET.KNOBS)) for (const s of specs) {
+    assert.ok(s.lo >= RAND[s.param][0] && s.hi <= RAND[s.param][1], `${r} ${s.param} inside 🎲's range`);
+    assert.ok(RECIPE[r][s.param] >= s.lo && RECIPE[r][s.param] <= s.hi, `${r} ${s.param}: the recipe's value inside`);
+    assert.equal(SET.knobValue(s, 0), s.lo); assert.equal(SET.knobValue(s, 1), s.hi);
+  }
+  const knobs = Array(8).fill(null), clock = { knob: n => knobs[n - 1] }, p = SET.pickupCreate(), nums = SET.knobNumbers(() => null);
+  const base = { curl: 10, dissipation: 0.05, wind: 0 };
+  assert.deepEqual(SET.applyKnobs(base, 'kh', clock, p, nums).params, base, 'no knob known: the recipe');
+  knobs[1] = 0.7; assert.equal(SET.applyKnobs(base, 'kh', clock, p, nums).params.curl, 10, 'a knob left by the last scene: nothing');
+  knobs[1] = 0.71; assert.equal(SET.applyKnobs(base, 'kh', clock, p, nums).params.curl, 10, 'within the pick-up');
+  knobs[1] = 1; let k = SET.applyKnobs(base, 'kh', clock, p, nums); assert.equal(k.params.curl, 25); assert.equal(k.knobs[0].live, true);
+  knobs[1] = 0; assert.equal(SET.applyKnobs(base, 'kh', clock, p, nums).params.curl, 1, 'bottom');
+  assert.equal(base.curl, 10, 'the recipe itself is not changed');
+  assert.equal(SET.applyKnobs(base, 'kh', clock, SET.pickupCreate(), nums, { fadeKnob: 1 }).params.dissipation, 0.6, 'QA\'s stand-in knob');
+  assert.deepEqual(SET.applyKnobs(base, 'rocks', clock, p, nums).params, base, 'the other recipes: no knobs');
+});
+
+test('flowlab13 seeded: each hit its own stream from seed, lane and quarter-beat; uniform; no Math.random', () => {
+  const a = SET.rngAt(1, 'kick', 16), b = SET.rngAt(1, 'kick', 16), xs = Array.from({ length: 8 }, a);
+  assert.deepEqual(xs, Array.from({ length: 8 }, b), 'the same hit: the same numbers');
+  assert.notDeepEqual(xs, Array.from({ length: 8 }, SET.rngAt(1, 'snare', 16)));
+  assert.notDeepEqual(xs, Array.from({ length: 8 }, SET.rngAt(2, 'kick', 16)));
+  assert.notDeepEqual(xs, Array.from({ length: 8 }, SET.rngAt(1, 'kick', 20)));
+  let s = 0, n = 0, lo = 1, hi = 0;
+  for (let q = 0; q < 2000; q++) { const r = SET.rngAt(1, 'kick', q); for (let i = 0; i < 6; i++) { const x = r(); s += x; n++; lo = Math.min(lo, x); hi = Math.max(hi, x); } }
+  assert.ok(Math.abs(s / n - 0.5) < 0.01 && lo >= 0 && hi < 1 && lo < 0.001 && hi > 0.999, `uniform in [0, 1): mean ${s / n}`);
+  assert.ok(!/Math\.random\(|Date\.now\(/.test(HELP), 'the helpers');
+  // in the page only 🎲's handler (a button, hidden in capture) still uses Math.random
+  const uses = MAIN.split('\n').filter(l => /Math\.random/.test(l));
+  assert.ok(uses.length === 2 && uses.every(l => /R\.palette|r = \(a, b\)/.test(l)), uses.join('\n'));
+});
+
+test('flowlab13 trackGL: counts what was made and freed; disposeAll frees the rest', () => {
+  const G = fakeGL(), T = SET.trackGL(G.gl);
+  const t1 = G.gl.createTexture(), t2 = G.gl.createTexture(), f = G.gl.createFramebuffer(), p = G.gl.createProgram();
+  G.gl.deleteTexture(t1);
+  assert.equal(T.live, 3); assert.equal(G.live.size, 3);
+  assert.equal(T.disposeAll(), 0); assert.equal(G.live.size, 0, 'the context freed them');
+  assert.deepEqual(T.counts().made, { Texture: 2, Framebuffer: 1, Program: 1, Shader: 0, Buffer: 0, VertexArray: 0, Query: 0, Renderbuffer: 0 });
+  void t2; void f; void p;
+});
+
+// ---------------------------------------------------------------- the page itself
+test('flowlab13 page at g 1: kh, ink and vortex exactly as before, call for call (before Play and playing)', t => {
+  if (!before) { t.skip(`git show ${BEFORE_REF} not available in this checkout`); return; }
+  const energy = f => ({ kick: 0.9 * Math.exp(-(f % 23) / 5), bands: { mid: 0.6 * Math.exp(-(f % 17) / 4), air: 0.3 } });   // ignored at w 1
+  for (const preset of ['kh', 'ink', 'vortex']) for (const playing of [false, true]) {
+    const o = { search: `?preset=${preset}`, playing, energy };
+    const A = load(before, { ...o, matchRandom: true }), B = load(MAIN, o);
+    assert.equal(A.threw, null); assert.equal(B.threw, null);
+    const a = A.frames(240), b = B.frames(240);
+    const first = a.findIndex((h, i) => h !== b[i]);
+    assert.equal(first, -1, `${preset}${playing ? ' playing' : ''}: the GL calls differ from frame ${first}`);
+    assert.equal(B.qa.beat.g, 1); assert.equal(B.qa.beat.w, 1); assert.equal(B.qa.preset, preset);
+    assert.ok(B.clock.hits.length === 0 || B.clock.hits.every(h => h.logged || h.time > B.clock.ctx.currentTime), 'every hit heard');
+  }
+});
+
+test('flowlab13 page: g 0 turns the beat terms off, g 3 doubles them at their caps', () => {
+  const kickU = (preset, g) => {
+    const P = load(MAIN, { search: `?preset=${preset}&beatGain=${g}`, playing: true });
+    P.frames(30); const log = P.G.startLog(); P.frames(120);
+    return { P, log };
+  };
+  // the display's kick: uKick is set right after uDye's sampler, then uHat (the display pass's first two uniform1f)
+  const display = log => { const out = []; for (let i = 0; i < log.length - 2; i++) if (log[i][0] === 'uniform1i' && log[i + 1][0] === 'uniform1f' && log[i + 2][0] === 'uniform1f' && log[i + 3] && log[i + 3][0] === 'uniform1f' && log[i + 4] && log[i + 4][0] === 'uniform1f' && log[i + 5] && log[i + 5][0] === 'bindVertexArray' && log[i - 1] && log[i - 1][0] === 'bindTexture') out.push([log[i + 1][2], log[i + 2][2]]); return out; };
+  for (const preset of ['kh', 'ink', 'vortex']) {
+    const z = kickU(preset, 0), one = kickU(preset, 1), top = kickU(preset, 3);
+    assert.equal(z.P.qa.beat.g, 0); assert.equal(top.P.qa.beat.g, 3);
+    const dz = display(z.log), d1 = display(one.log), d3 = display(top.log);
+    assert.ok(d1.length >= 100 && dz.length === d1.length && d3.length === d1.length, `${preset}: display passes ${dz.length} ${d1.length}`);
+    assert.ok(dz.every(([k, h]) => k === 0 && h === 0), `${preset} g 0: no kick or hat in the display`);
+    assert.ok(d1.some(([k]) => k > 0.5), `${preset} g 1: the kick shows`);
+    d3.forEach(([k, h], i) => { assert.ok(Math.abs(k - 2 * d1[i][0]) < 1e-12 && Math.abs(h - 3 * d1[i][1]) < 1e-12, `${preset} g 3: kick ×2 (cap), hat ×3`); });
+  }
+  // kh's nudge: the velocity splats' values (uValue) are 0 at g 0 and twice g 1's at g 3
+  const nudges = log => log.filter(c => c[0] === 'uniform3fv' && Array.isArray(c[2]) && c[2].length === 3 && c[2][0] === 0 && c[2][2] === 0).map(c => c[2][1]);
+  const n0 = nudges(kickU('kh', 0).log), n1 = nudges(kickU('kh', 1).log), n3 = nudges(kickU('kh', 3).log);
+  assert.ok(n1.length >= 16 && n1.some(v => Math.abs(v) > 1), `kh g 1: nudges ${n1.length}`);
+  assert.ok(n0.length === n1.length && n0.every(v => v === 0), 'kh g 0: no nudge');
+  n3.forEach((v, i) => assert.ok(Math.abs(v - 2 * n1[i]) < 1e-9, 'kh g 3: the nudge ×2 (cap)'));
+  // __qa.fakeBeatGain overrides the knob, null gives it back
+  const P = load(MAIN, { search: '?preset=ink', playing: true, knobs: [1, null, null, null, null, null, null, null] });
+  P.frames(2); assert.equal(P.qa.beat.g, 3, 'the knob at the top: g 3');
+  P.qa.fakeBeatGain(0); P.frames(2); assert.equal(P.qa.beat.g, 0); assert.equal(P.qa.beat.fake, 0);
+  P.qa.fakeBeatGain(null); P.frames(2); assert.equal(P.qa.beat.g, 3);
+});
+
+test('flowlab13 page: the knobs set their slider\'s value once moved, the recipe otherwise', () => {
+  for (const [preset, specs] of Object.entries(SET.KNOBS)) {
+    const knobs = Array(8).fill(null), P = load(MAIN, { search: `?preset=${preset}`, playing: true, knobs });
+    P.frames(3);
+    const recipe = { ...P.qa.params };
+    assert.deepEqual(P.qa.knobs.map(k => [k.name, k.knob, k.param, k.live]), specs.map(s => [s.name, SET.KNOB_DEFAULTS[s.name], s.param, false]));
+    for (const s of specs) knobs[SET.KNOB_DEFAULTS[s.name] - 1] = 0.5;
+    P.frames(3); assert.deepEqual(P.qa.params, recipe, `${preset}: a knob as the last scene left it does nothing`);
+    for (const end of [1, 0]) {
+      for (const s of specs) knobs[SET.KNOB_DEFAULTS[s.name] - 1] = end;
+      P.frames(3);
+      for (const s of specs) assert.equal(P.qa.params[s.param], end ? s.hi : s.lo, `${preset} ${s.name} at ${end}`);
+    }
+    for (const k of ['viscosity', 'splatRadius', 'noiseScale', 'exposure', 'tone']) assert.equal(P.qa.params[k], recipe[k], `${preset}: ${k} untouched`);
+  }
+  const B = load(MAIN, { search: '?preset=ink&windKnob=8', playing: true, knobs: [null, null, null, null, null, null, null, 0.2] });
+  B.frames(2); B.clock.knobs[7] = 0.75; B.frames(2);
+  assert.equal(B.qa.params.wind, 60, 'slot B: ?windKnob=8');
+});
+
+test('flowlab13 page: no-beat mode, the clock\'s hits fade with the weight and the music\'s onsets take over', () => {
+  const energy = f => ({ kick: 0.9 * Math.exp(-(f % 30) / 6), bands: { mid: 0, air: 0.4 } });
+  // w 0: no splat from the clock's hits on ink, the energy's kicks splat instead; the display follows energy.kick
+  const P = load(MAIN, { search: '?preset=ink&qaConfidence=0', playing: true, w: 0, energy });
+  assert.equal(P.audio.bw.forced, 0, '?qaConfidence=0 reaches audio-in');
+  P.frames(10); const log = P.G.startLog(); P.frames(300);
+  assert.equal(P.qa.beat.w, 0);
+  assert.ok(P.qa.beat.fromEnergy >= 9 && P.qa.beat.fromEnergy <= 11, `energy onsets: ${P.qa.beat.fromEnergy}`);
+  const splats = log.filter(c => c[0] === 'uniform3fv' && Array.isArray(c[2]) && c[2].length === 3 && c[2][2] === 0 && (c[2][0] !== 0 || c[2][1] !== 0));
+  assert.ok(splats.length >= 9 && splats.length <= 11, `ink's pushes come from the music's kicks only: ${splats.length}`);
+  // w 1 with the same energy: none from the energy
+  const Q = load(MAIN, { search: '?preset=ink', playing: true, w: 1, energy }); Q.frames(310);
+  assert.equal(Q.qa.beat.fromEnergy, 0, 'a confident clock ignores the energy');
+  // w halfway: the display's kick is the mix
+  const H = load(MAIN, { search: '?preset=vortex', playing: true, w: 0.5, energy }); H.frames(5);
+  const b = H.qa.beat; assert.ok(b.w === 0.5 && b.kick > 0, JSON.stringify(b));
+});
+
+test('flowlab13 page: seeded, capture holds its recipe, errors go to the panic path', () => {
+  // two loads of each recipe, Math.random poisoned in the page: the same frames
+  for (const preset of ['kh', 'ink', 'vortex']) {
+    const a = load(MAIN, { search: `?preset=${preset}`, playing: true, poisonRandom: true }), b = load(MAIN, { search: `?preset=${preset}`, playing: true, poisonRandom: true });
+    assert.equal(a.threw, null);
+    assert.deepEqual(a.frames(200), b.frames(200), `${preset}: reproducible`);
+    assert.equal(a.qa.errors.length, 0, `${preset}: no Math.random in what draws or moves: ${a.qa.errors.join('; ')}`);
+  }
+  // capture: the recipe stays put for a minute of frames (no morph, no 🎲, no switch)
+  const C = load(MAIN, { search: '?preset=kh&capture=1&clock=shared&audio=line&in=BlackHole&beatKnob=1', playing: true });
+  C.frames(10); const p0 = JSON.stringify(C.qa.recipe); C.frames(3600);
+  assert.equal(C.qa.preset, 'kh'); assert.equal(C.qa.morphing, null); assert.equal(JSON.stringify(C.qa.recipe), p0);
+  assert.equal(C.qa.errors.length, 0, C.qa.errors.join('; '));
+  // panic.js before the scene (capture, Play by itself), the stage holds the canvas and the HUD (hidden in capture)
+  const order = ['<script src="panic.js"></script>', '<script src="clock.js"></script>', '<script src="audio-in.js"></script>', '<script type="text/plain" id="flowMain">', "import * as SET from './13-flow-lab-set.mjs';"].map(s => PAGE.indexOf(s));
+  assert.ok(order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])), `script order ${order}`);
+  assert.match(PAGE, /<div id="wrap">\s*<canvas id="c"><\/canvas>\s*<div id="hud">/);
+  assert.ok(PAGE.includes('<button id="play">'), 'panic.js presses #play in capture');
+  assert.ok(MAIN.includes("getContext('webgl2', { antialias: false, alpha: false"));
+  for (const s of ["source: query.get('clock') || 'metronome'", "source: query.get('audio') || 'clock'", 'SET.beatGainOf(metronome, SS.beatKnob, SS.beatGain)', 'window.__panicError', 'checkFramebufferStatus', 'getShaderInfoLog', 'getProgramInfoLog']) assert.ok(MAIN.includes(s), s);
+  // a shader that does not compile, a framebuffer that is not complete: __qa.errors and calm, not a black frame
+  const S = load(MAIN, { search: '?preset=kh', gl: { badShader: true } });
+  assert.ok(S.threw && /Shader error/.test(S.threw.message)); assert.ok(S.calm.length === 1 && /Shader error/.test(S.calm[0]), JSON.stringify(S.calm));
+  const F = load(MAIN, { search: '?preset=kh', gl: { badFbo: true } });
+  F.frames(3);
+  assert.ok(F.calm.some(r => /Framebuffer incomplete/.test(r)), JSON.stringify(F.calm)); assert.ok(F.panicErrors.length >= 3, 'frame errors reported');
+});
+
+test('flowlab13 page: ten loads in a slot, each disposed on pagehide: no GL object, frame, listener or clock left', () => {
+  const made = [];
+  for (let i = 0; i < 10; i++) {
+    const preset = ['kh', 'ink', 'vortex'][i % 3];
+    const P = load(MAIN, { search: `?preset=${preset}&clock=shared&capture=1`, playing: true });
+    const h = P.frames(60);
+    assert.ok(h.length === 60 && P.qa.steps > 0, `${preset}: running`);
+    assert.ok(P.G.live.size > 10 && P.D.listeners.size > 5 && P.raf === 1 && P.winListeners === 1);
+    P.pagehide();
+    assert.equal(P.G.live.size, 0, `${preset} #${i + 1}: left after dispose: ${[...P.G.live].map(o => o.kind).join(', ')}`);
+    assert.equal(P.raf, 0, 'the frame loop stopped'); assert.equal(P.D.listeners.size, 0, 'the listeners removed'); assert.equal(P.winListeners, 0);
+    assert.equal(P.D.el('play').onclick, null); assert.equal(P.clock.stopCalls, 1); assert.equal(P.audio.stopped, 1);
+    assert.equal(P.qa.disposed, true); assert.equal(P.qa.gl.live, 0);
+    const c = P.qa.gl; for (const k of Object.keys(c.made)) assert.equal(c.made[k], c.freed[k], `${k}: made ${c.made[k]}, freed ${c.freed[k]}`);
+    made.push(c.made.Texture);
+    const draws = P.G.calls.drawArrays; P.frames(5); assert.equal(P.G.calls.drawArrays, draws, 'nothing runs after'); P.qa.dispose();
+    assert.equal(P.qa.errors.length, 0, P.qa.errors.join('; '));
+  }
+  assert.ok(made.every(n => n === made[0]), `the same objects each load: ${made}`);
+});

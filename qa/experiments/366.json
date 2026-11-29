@@ -1,0 +1,552 @@
+{
+  "version": 1,
+  "id": "13-flow-lab",
+  "note": "13 Flow Lab, recipes kh, ink and vortex as set scenes (the user's task, 29 Nov): the set's defaults as params; every beat run on the metronome (the box has no shared-clock publisher), the *_set runs on the set's own clock=shared&audio=line&in=BlackHole (a clean load, no beat). Stills at g 0 / 1 / 3, both ends of each knob (the slider's own ?curl= / ?dissipation= / ?wind=, which is what the knob sets), and no-beat (?qaConfidence=0). Shared passes: kh and vortex (ink in a second round).",
+  "params": {
+    "clock": "shared",
+    "audio": "line",
+    "in": "BlackHole",
+    "capture": "1",
+    "beatKnob": "1"
+  },
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "kh_g0",
+      "params": {
+        "preset": "kh",
+        "clock": "metronome",
+        "audio": "clock",
+        "beatGain": 0
+      }
+    },
+    {
+      "name": "kh_g1",
+      "params": {
+        "preset": "kh",
+        "clock": "metronome",
+        "audio": "clock",
+        "beatGain": 1
+      }
+    },
+    {
+      "name": "kh_g3",
+      "params": {
+        "preset": "kh",
+        "clock": "metronome",
+        "audio": "clock",
+        "beatGain": 3
+      }
+    },
+    {
+      "name": "kh_curl0",
+      "params": {
+        "preset": "kh",
+        "clock": "metronome",
+        "audio": "clock",
+        "curl": 1
+      }
+    },
+    {
+      "name": "kh_curl1",
+      "params": {
+        "preset": "kh",
+        "clock": "metronome",
+        "audio": "clock",
+        "curl": 25
+      }
+    },
+    {
+      "name": "kh_fade0",
+      "params": {
+        "preset": "kh",
+        "clock": "metronome",
+        "audio": "clock",
+        "dissipation": 0.05
+      }
+    },
+    {
+      "name": "kh_fade1",
+      "params": {
+        "preset": "kh",
+        "clock": "metronome",
+        "audio": "clock",
+        "dissipation": 0.6
+      }
+    },
+    {
+      "name": "kh_nobeat",
+      "params": {
+        "preset": "kh",
+        "clock": "metronome",
+        "audio": "clock",
+        "qaConfidence": 0
+      }
+    },
+    {
+      "name": "kh_set",
+      "params": {
+        "preset": "kh"
+      }
+    },
+    {
+      "name": "ink_g0",
+      "params": {
+        "preset": "ink",
+        "clock": "metronome",
+        "audio": "clock",
+        "beatGain": 0
+      }
+    },
+    {
+      "name": "ink_g1",
+      "params": {
+        "preset": "ink",
+        "clock": "metronome",
+        "audio": "clock",
+        "beatGain": 1
+      }
+    },
+    {
+      "name": "ink_g3",
+      "params": {
+        "preset": "ink",
+        "clock": "metronome",
+        "audio": "clock",
+        "beatGain": 3
+      }
+    },
+    {
+      "name": "ink_curl0",
+      "params": {
+        "preset": "ink",
+        "clock": "metronome",
+        "audio": "clock",
+        "curl": 1
+      }
+    },
+    {
+      "name": "ink_curl1",
+      "params": {
+        "preset": "ink",
+        "clock": "metronome",
+        "audio": "clock",
+        "curl": 25
+      }
+    },
+    {
+      "name": "ink_fade0",
+      "params": {
+        "preset": "ink",
+        "clock": "metronome",
+        "audio": "clock",
+        "dissipation": 0.05
+      }
+    },
+    {
+      "name": "ink_fade1",
+      "params": {
+        "preset": "ink",
+        "clock": "metronome",
+        "audio": "clock",
+        "dissipation": 0.6
+      }
+    },
+    {
+      "name": "ink_wind0",
+      "params": {
+        "preset": "ink",
+        "clock": "metronome",
+        "audio": "clock",
+        "wind": 0
+      }
+    },
+    {
+      "name": "ink_wind1",
+      "params": {
+        "preset": "ink",
+        "clock": "metronome",
+        "audio": "clock",
+        "wind": 80
+      }
+    },
+    {
+      "name": "ink_nobeat",
+      "params": {
+        "preset": "ink",
+        "clock": "metronome",
+        "audio": "clock",
+        "qaConfidence": 0
+      }
+    },
+    {
+      "name": "ink_set",
+      "params": {
+        "preset": "ink"
+      }
+    },
+    {
+      "name": "vortex_g0",
+      "params": {
+        "preset": "vortex",
+        "clock": "metronome",
+        "audio": "clock",
+        "beatGain": 0
+      }
+    },
+    {
+      "name": "vortex_g1",
+      "params": {
+        "preset": "vortex",
+        "clock": "metronome",
+        "audio": "clock",
+        "beatGain": 1
+      }
+    },
+    {
+      "name": "vortex_g3",
+      "params": {
+        "preset": "vortex",
+        "clock": "metronome",
+        "audio": "clock",
+        "beatGain": 3
+      }
+    },
+    {
+      "name": "vortex_fade0",
+      "params": {
+        "preset": "vortex",
+        "clock": "metronome",
+        "audio": "clock",
+        "dissipation": 0.05
+      }
+    },
+    {
+      "name": "vortex_fade1",
+      "params": {
+        "preset": "vortex",
+        "clock": "metronome",
+        "audio": "clock",
+        "dissipation": 0.6
+      }
+    },
+    {
+      "name": "vortex_curl0",
+      "params": {
+        "preset": "vortex",
+        "clock": "metronome",
+        "audio": "clock",
+        "curl": 1
+      }
+    },
+    {
+      "name": "vortex_curl1",
+      "params": {
+        "preset": "vortex",
+        "clock": "metronome",
+        "audio": "clock",
+        "curl": 12
+      }
+    },
+    {
+      "name": "vortex_nobeat",
+      "params": {
+        "preset": "vortex",
+        "clock": "metronome",
+        "audio": "clock",
+        "qaConfidence": 0
+      }
+    },
+    {
+      "name": "vortex_set",
+      "params": {
+        "preset": "vortex"
+      }
+    }
+  ],
+  "shared": {
+    "variants": [
+      "kh_g1",
+      "vortex_g1"
+    ],
+    "default": false
+  },
+  "values": {
+    "g": "__qa.beat && Number.isFinite(__qa.beat.g) ? __qa.beat.g : -1",
+    "w": "__qa.beat && Number.isFinite(__qa.beat.w) ? __qa.beat.w : -1",
+    "kick": "__qa.beat && Number.isFinite(__qa.beat.kick) ? __qa.beat.kick : -1",
+    "fromEnergy": "__qa.beat ? __qa.beat.fromEnergy : -1",
+    "recipe": "['kh', 'ink', 'vortex'].indexOf(__qa.preset)",
+    "morphing": "__qa.morphing === null ? 0 : 1",
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
+    "curl": "__qa.params ? __qa.params.curl : -1",
+    "dissipation": "__qa.params ? __qa.params.dissipation : -1",
+    "wind": "__qa.params ? __qa.params.wind : -1",
+    "glLive": "__qa.gl ? __qa.gl.live : -1"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.curl",
+      "equals": 1,
+      "variant": "kh_curl0",
+      "name": "kh: the curl knob's bottom (curl 1)"
+    },
+    {
+      "metric": "value.curl",
+      "equals": 25,
+      "variant": "kh_curl1",
+      "name": "kh: the curl knob's top (curl 25)"
+    },
+    {
+      "metric": "value.dissipation",
+      "equals": 0.05,
+      "variant": "kh_fade0",
+      "name": "kh: the fade knob's bottom (dissipation 0.05)"
+    },
+    {
+      "metric": "value.dissipation",
+      "equals": 0.6,
+      "variant": "kh_fade1",
+      "name": "kh: the fade knob's top (dissipation 0.6)"
+    },
+    {
+      "metric": "value.curl",
+      "equals": 1,
+      "variant": "ink_curl0",
+      "name": "ink: the curl knob's bottom (curl 1)"
+    },
+    {
+      "metric": "value.curl",
+      "equals": 25,
+      "variant": "ink_curl1",
+      "name": "ink: the curl knob's top (curl 25)"
+    },
+    {
+      "metric": "value.dissipation",
+      "equals": 0.05,
+      "variant": "ink_fade0",
+      "name": "ink: the fade knob's bottom (dissipation 0.05)"
+    },
+    {
+      "metric": "value.dissipation",
+      "equals": 0.6,
+      "variant": "ink_fade1",
+      "name": "ink: the fade knob's top (dissipation 0.6)"
+    },
+    {
+      "metric": "value.wind",
+      "equals": 0,
+      "variant": "ink_wind0",
+      "name": "ink: the wind knob's bottom (wind 0)"
+    },
+    {
+      "metric": "value.wind",
+      "equals": 80,
+      "variant": "ink_wind1",
+      "name": "ink: the wind knob's top (wind 80)"
+    },
+    {
+      "metric": "value.dissipation",
+      "equals": 0.05,
+      "variant": "vortex_fade0",
+      "name": "vortex: the fade knob's bottom (dissipation 0.05)"
+    },
+    {
+      "metric": "value.dissipation",
+      "equals": 0.6,
+      "variant": "vortex_fade1",
+      "name": "vortex: the fade knob's top (dissipation 0.6)"
+    },
+    {
+      "metric": "value.curl",
+      "equals": 1,
+      "variant": "vortex_curl0",
+      "name": "vortex: the curl knob's bottom (curl 1)"
+    },
+    {
+      "metric": "value.curl",
+      "equals": 12,
+      "variant": "vortex_curl1",
+      "name": "vortex: the curl knob's top (curl 12)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 0,
+      "variant": [
+        "kh_g0",
+        "ink_g0",
+        "vortex_g0"
+      ],
+      "name": "?beatGain=0: g 0"
+    },
+    {
+      "metric": "value.g",
+      "equals": 3,
+      "variant": [
+        "kh_g3",
+        "ink_g3",
+        "vortex_g3"
+      ],
+      "name": "?beatGain=3: g 3 (the top, clampG)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 1,
+      "variant": [
+        "kh_g1",
+        "kh_curl0",
+        "kh_curl1",
+        "kh_fade0",
+        "kh_fade1",
+        "kh_nobeat",
+        "kh_set",
+        "ink_g1",
+        "ink_curl0",
+        "ink_curl1",
+        "ink_fade0",
+        "ink_fade1",
+        "ink_wind0",
+        "ink_wind1",
+        "ink_nobeat",
+        "ink_set",
+        "vortex_g1",
+        "vortex_fade0",
+        "vortex_fade1",
+        "vortex_curl0",
+        "vortex_curl1",
+        "vortex_nobeat",
+        "vortex_set"
+      ],
+      "name": "no knob moved: g 1"
+    },
+    {
+      "metric": "value.kick",
+      "max": 0,
+      "variant": [
+        "kh_g0",
+        "ink_g0",
+        "vortex_g0"
+      ],
+      "name": "g 0: no kick in the display"
+    },
+    {
+      "metric": "value.w",
+      "min": 0.99,
+      "variant": [
+        "kh_g0",
+        "kh_g1",
+        "kh_g3",
+        "kh_curl0",
+        "kh_curl1",
+        "kh_fade0",
+        "kh_fade1",
+        "ink_g0",
+        "ink_g1",
+        "ink_g3",
+        "ink_curl0",
+        "ink_curl1",
+        "ink_fade0",
+        "ink_fade1",
+        "ink_wind0",
+        "ink_wind1",
+        "vortex_g0",
+        "vortex_g1",
+        "vortex_g3",
+        "vortex_fade0",
+        "vortex_fade1",
+        "vortex_curl0",
+        "vortex_curl1"
+      ],
+      "name": "the metronome after warm-up: the beat path (w 1)"
+    },
+    {
+      "metric": "value.w",
+      "max": 0.01,
+      "variant": [
+        "kh_nobeat",
+        "ink_nobeat",
+        "vortex_nobeat"
+      ],
+      "name": "?qaConfidence=0: no-beat mode (w 0)"
+    },
+    {
+      "metric": "value.morphing",
+      "max": 0,
+      "name": "capture: no morph"
+    },
+    {
+      "metric": "value.capture",
+      "equals": 1,
+      "name": "capture mode on (?capture=1, panic.js)"
+    },
+    {
+      "metric": "value.glLive",
+      "min": 10,
+      "name": "the fluid's GL objects alive (dispose not run)"
+    },
+    {
+      "metric": "value.recipe",
+      "equals": 0,
+      "variant": [
+        "kh_g0",
+        "kh_g1",
+        "kh_g3",
+        "kh_curl0",
+        "kh_curl1",
+        "kh_fade0",
+        "kh_fade1",
+        "kh_nobeat",
+        "kh_set"
+      ],
+      "name": "kh: stays on its recipe"
+    },
+    {
+      "metric": "value.recipe",
+      "equals": 1,
+      "variant": [
+        "ink_g0",
+        "ink_g1",
+        "ink_g3",
+        "ink_curl0",
+        "ink_curl1",
+        "ink_fade0",
+        "ink_fade1",
+        "ink_wind0",
+        "ink_wind1",
+        "ink_nobeat",
+        "ink_set"
+      ],
+      "name": "ink: stays on its recipe"
+    },
+    {
+      "metric": "value.recipe",
+      "equals": 2,
+      "variant": [
+        "vortex_g0",
+        "vortex_g1",
+        "vortex_g3",
+        "vortex_fade0",
+        "vortex_fade1",
+        "vortex_curl0",
+        "vortex_curl1",
+        "vortex_nobeat",
+        "vortex_set"
+      ],
+      "name": "vortex: stays on its recipe"
+    }
+  ],
+  "record": {
+    "stills": 1
+  },
+  "debug": {
+    "console": true
+  }
+}
