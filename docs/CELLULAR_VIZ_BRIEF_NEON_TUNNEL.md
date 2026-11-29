@@ -134,3 +134,82 @@ audition before the Wednesday freeze. Part 2 is not for that night.
 
 The lidar bridge; the tablet pad; steering any other scene; a second
 tunnel scene.
+
+## Part 3, on the user's request (29 Nov): the change knob, and electric impulses
+
+Owner: the Mac builders, with the scene skill. One pull request.
+
+### A knob for how often the ride changes direction
+
+In the ride's own path the target moves every 16 bars today. The
+user wants to set that by hand.
+
+- **The change knob.** At the bottom the target holds where it is.
+  Going up, a new target comes every 16, 8, 4, 2 bars, then every
+  bar. The steps are musical; the knob snaps to them, and a change
+  always starts on a bar line.
+- The glide to a new target takes about half the gap, so slow
+  settings sweep and fast ones dart.
+- **The comfort caps stay as they are.** At the fast end the ride may
+  not reach a far target before the next one comes; that is correct.
+  Do not raise the turning cap to make it arrive.
+- The turn knob keeps its meaning (how far from the centre a target
+  may be). Turn sets the size of the moves, change sets how often.
+- With a pointer from outside, the change knob does nothing.
+
+**Where the knob goes.** A slot has four knobs and this scene uses
+them all (beat, speed, turn, colour). Colour gives its knob up: the
+change knob becomes knob 4, and colour moves to a third button that
+steps through the colour sets. The colours still change by
+themselves at sections. If the user would rather keep the colour
+knob, he says which other one gives way.
+
+### The beat as electric impulses on a few rings
+
+Today a kick lights the nearest ring and that light runs down the
+whole tunnel. The user wants the rings to take the beat like
+electric discharges, a few at a time, never all together.
+
+- **On each kick, a few rings fire.** Two to five of the visible
+  rings, picked afresh each time, spread along the tunnel and not
+  next to each other. The pick comes from the seed and the beat
+  number, so a still can be reproduced; no `Math.random()`.
+- **What an impulse looks like.** A bright arc that starts at one
+  point of the ring and races round it in both directions, jagged
+  along its length like a spark, with the ring's colour whitening to
+  the accent at the core. A fast rise, then a short decay with a
+  little afterglow: about a fifth of a second in all. It is one
+  rise and one fall, not a flicker.
+- **The beat knob** sets how many rings fire and how bright, from
+  none at the bottom to five strong ones at the top. At gain 1 the
+  count is two or three.
+- **Hats and highs** throw small sparks on single rings: short arcs
+  that cover part of a ring only.
+- **The first beat of a bar** is the one larger gesture: an impulse
+  that jumps down three or four rings in a row, one after the other.
+  This replaces the light that ran the whole tunnel.
+- **With no beat**, the music's own kicks fire the rings the same
+  way. In silence nothing fires and the ride drifts, lit.
+- The frame as a whole never brightens. The box's light and flash
+  gates apply unchanged; an impulse is local and small.
+
+### Checks
+
+- Maths tests: the rings picked differ from kick to kick; the count
+  stays inside two to five and follows the beat gain; never every
+  ring; the same seed and beat give the same rings; no two picked
+  rings are neighbours; the bar's chain runs in order.
+- The change knob: each step gives its number of bars; a change
+  starts on a bar line; the turning cap holds at the fastest step,
+  tested with targets in opposite corners.
+- Stills: a strip of eight frames across one bar showing different
+  rings firing; both ends of the change knob.
+- The beat and level row, once it exists: strength must rise with
+  the gain here too, measured over a bar, not on one frame.
+
+### The party on 4 Dec
+
+This changes a scene that is in the set. It goes on the wall on
+Friday only if it is merged and the user has kept it on the
+projector before Wednesday's tag. Otherwise the scene stays as it is
+for that night and this lands after.
