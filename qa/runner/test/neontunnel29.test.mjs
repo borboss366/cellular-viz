@@ -92,7 +92,7 @@ test('29 a stale pointer hands back to the path smoothly', () => {
   assert.deepEqual(M.pickTarget({ x: -0.9, y: 0.9, t: 10 }, 12.1, own), { x: 0.3, y: -0.2, from: 'path' });
   assert.equal(M.pickTarget(null, 5, own).from, 'path'); assert.equal(M.pickTarget({ x: 5, y: 0, t: 5 }, 5, own).x, 1, 'clamped to the screen');
   let s = { x: -0.9, y: 0.9, vx: 0, vy: 0 }, maxStep = 0;
-  for (let f = 0; f < 600; f++) { const t = 11 + f * DT, g = M.pickTarget({ x: -0.9, y: 0.9, t: 10 }, t, own), n = M.easeTarget(s, g, DT); maxStep = Math.max(maxStep, Math.hypot(n.x - s.x, n.y - s.y)); s = n; }
+  for (let f = 0; f < 900; f++) { const t = 11 + f * DT, g = M.pickTarget({ x: -0.9, y: 0.9, t: 10 }, t, own), n = M.easeTarget(s, g, DT); maxStep = Math.max(maxStep, Math.hypot(n.x - s.x, n.y - s.y)); s = n; }
   assert.ok(maxStep <= M.COMFORT.TURN_RATE_MAX * DT + 1e-9 && Math.hypot(s.x - own.x, s.y - own.y) < 0.05, 'glides back, no jump');
 });
 
@@ -286,7 +286,7 @@ test('29 the change knob: each step its bars, a change on a bar line, the glide 
   assert.deepEqual(M.changeTarget({ x: 0.5, y: -0.5 }, 3.3, 1, 0), { x: 0.5, y: -0.5 }, 'hold: still');
 });
 test('29 the change knob: the turning cap holds at the fastest step, targets in opposite corners; the caps unchanged', () => {
-  assert.deepEqual(M.COMFORT, { TURN_RATE_MAX: 0.35, TURN_ACC_MAX: 0.6, TURN_TAU: 1.2, ROLL_MAX: 15 * Math.PI / 180, ROLL_RATE_MAX: 10 * Math.PI / 180, ROLL_GAIN: 0.3, WIDEN_MAX: 0.12, WIDEN_RATE_MAX: 0.06 }, 'part 1\'s caps, unchanged');
+  assert.deepEqual(M.COMFORT, { TURN_RATE_MAX: 0.15, TURN_ACC_MAX: 0.6, TURN_TAU: 1.2, ROLL_MAX: 15 * Math.PI / 180, ROLL_RATE_MAX: 10 * Math.PI / 180, ROLL_GAIN: 0.3, WIDEN_MAX: 0.12, WIDEN_RATE_MAX: 0.06 }, 'part 1\'s caps, with the turn at 0.15/s (#357\'s flash measurement)');
   // every bar (2 s at 120 bpm) the goal glides corner to opposite corner over half a bar
   const barS = 2, corners = [[-1, -1], [1, 1]];
   let s = { x: 0, y: 0, vx: 0, vy: 0 }, maxV = 0, maxA = 0, maxStep = 0, maxRoll = 0, roll = 0, far = 0;
