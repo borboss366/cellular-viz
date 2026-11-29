@@ -1,6 +1,6 @@
 // 16b · Hodge Kaleidoscope, the dive, the burst and the glints (the user's Saturday upgrades, 19 Nov): the page's own
-// arithmetic (experiments/16-dive.js) in node, frame by frame at 60 fps. The rendered frame's brightness is the box smoke
-// (dive16-smoke.test.mjs).
+// arithmetic (experiments/16-dive.js) in node, frame by frame at 60 fps. The box's browser smoke of the rendered
+// brightness (dive16-smoke.test.mjs) was removed on 29 Nov (the user): it failed at random on software GL.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
