@@ -9,7 +9,10 @@
 #      28 Nov: labelled PRs are worked through in order, the newest no longer starves the rest).
 # After a run (PASS or FAIL) it posts one comment on the PR (the result, the counts, the failing tests, the commit)
 # and removes the runner-test label, so both teams read the outcome there (TEAMS.md, the same section). The label stays
-# when the PR's head moved during the run (that commit is untested: the next run takes it). Nothing is posted for a PR
+# when the PR's head moved during the run (that commit is untested: the next run takes it). A failing browser test
+# (a *-smoke.test.mjs file) runs once more, alone: passing then gives PASS (n flaky: <test>), named and counted in
+# ~/.cache/cellular-viz-runner/flaky.tsv (3 retries in a week = a finding); failing twice is FAIL. Nothing is retried
+# silently and nothing is skipped (docs/TEAMS.md "The gate must mean something"). Nothing is posted for a PR
 # the guard refuses or a run that never started. TEST_PR_POST=0 prints the comment instead of posting it.
 # It never takes the PR from an argument. Like the runner (guard rail 2 in runner.mjs) it only runs a PR that is open,
 # whose head branch is in this repo (no forks) and whose author is on RUNNER_AUTHORS (runner.env, default borboss366),
@@ -21,7 +24,10 @@
 set -u
 REPO=borboss366/cellular-viz
 DIR=/tmp/test-pr
+HERE=$(cd "$(dirname "$0")" && pwd)   # the runner's own qa/ (RUNNER_HOME): flaky.mjs comes from here, never from the PR
 PR_FILE=${TEST_PR_FILE:-$HOME/.cache/cellular-viz-runner/test-pr}
+# the honest retry's count, one line per retried test (qa/runner/flaky.mjs; 3 in a week = a finding)
+FLAKY_LOG=${TEST_PR_FLAKY_LOG:-$HOME/.cache/cellular-viz-runner/flaky.tsv}
 ENV_FILE=${RUNNER_ENV:-$HOME/.config/cellular-viz-runner.env}
 [ -f "$ENV_FILE" ] || ENV_FILE=$HOME/.cache/cellular-viz-runner/runner.env
 AUTHORS=$(printf '%s' "${RUNNER_AUTHORS:-}" | tr -d '"'"'"' ')   # the env (the timer's podman exec --env-file), else the file
@@ -93,7 +99,7 @@ cd "$DIR" || exit 2
 
 FAIL=0
 echo "== node --check qa/runner/*.mjs qa/*.mjs"
-CHECKED=0; SYNTAX_BAD=""; COUNTS=""; NOTOK=""
+CHECKED=0; SYNTAX_BAD=""; COUNTS=""; NOTOK=""; FLAKY=""; NFLAKY=0; FINDINGS=""; AGAIN_FAILED=""; RETRY=0
 for f in qa/runner/*.mjs qa/*.mjs; do
   [ -f "$f" ] || continue
   CHECKED=$((CHECKED + 1))
@@ -131,25 +137,47 @@ else
          /^ *(location|error|expected|actual|operator):/ { key = ind($0); n = 0; print; next }
          /^ *(stack:|\.\.\.$)/ { inf = 0 }' "$OUT" | sed 's/^ *//' > "$FAILS"
     head -n 200 "$FAILS"
-    # what the failing tests' files printed (console.log lands as TAP comments: per-scenario numbers, measured
-    # values). The first run mixes every file's lines, so the files that failed run again on their own, for their
-    # output only; the result above stands.
+    # Each file that failed runs again, alone (docs/TEAMS.md "The gate must mean something", step 4). Its printed
+    # lines (console.log lands as TAP comments) show here, as before. It is also the honest retry, when every failing
+    # test is a browser test (a *-smoke.test.mjs file) and the syntax check passed: if each file then passes alone,
+    # the result is PASS (n flaky: <the tests>), named in the comment and counted in the flaky log; a file that fails
+    # again is FAIL. Any other failure is FAIL at once (the files still run again, for their output only).
     FFILES=$(sed -n "s/^location: *'\{0,1\}\([^']*\.mjs\):[0-9]*:[0-9]*'\{0,1\}\$/\1/p" "$FAILS" | sed "s|^$PWD/||" | sort -u)
-    FEXIST=""
-    for f in $FFILES; do [ -f "$f" ] && FEXIST="$FEXIST $f"; done
-    if [ -n "$FEXIST" ]; then
-      echo "-- test output of the failing files (run again on their own):$FEXIST"
-      node --test --test-reporter=tap $FEXIST 2>&1 | grep -E '^ *# ' \
-        | grep -vE '^ *# (Subtest:|tests |suites |pass |fail |cancelled |skipped |todo |duration_ms )' | sed 's/^ *//' | head -n 150
-    else
-      echo "-- test output: no failing file found in the locations"
+    FAILING=$(node "$HERE/runner/flaky.mjs" failing "$OUT" "$PWD" 2>/dev/null)
+    RETRY=1
+    { [ -n "$FAILING" ] && [ -n "$FFILES" ] && [ -z "$SYNTAX_BAD" ]; } || RETRY=0
+    for f in $FFILES; do case "$f" in *-smoke.test.mjs) ;; *) RETRY=0 ;; esac; done
+    if [ $RETRY = 1 ]; then echo "-- the honest retry: every failing test is a browser test; each file runs once more, alone"
+    else echo "-- no retry (a failure that is not a browser test, or the syntax check failed): the files run again for their output only"; fi
+    AGAIN_OK=1
+    for f in $FFILES; do
+      if [ ! -f "$f" ]; then echo "-- $f: not found"; AGAIN_OK=0; continue; fi
+      echo "-- $f, alone:"
+      ROUT=$(mktemp)
+      node --test --test-reporter=tap "$f" > "$ROUT" 2>&1
+      RRC=$?
+      grep -E '^ *# ' "$ROUT" | grep -vE '^ *# (Subtest:|tests |suites |pass |fail |cancelled |skipped |todo |duration_ms )' | sed 's/^ *//' | head -n 80
+      if [ $RRC -eq 0 ]; then echo "   passed alone: $f"
+      else echo "   failed again: $f"; grep -E '^ *not ok' "$ROUT" | sed 's/^ *//' | head -n 10; AGAIN_OK=0; AGAIN_FAILED="$AGAIN_FAILED $f"; fi
+      rm -f "$ROUT"
+    done
+    if [ $RETRY = 1 ] && [ $AGAIN_OK = 1 ]; then
+      FAIL=0
+      NFLAKY=$(printf '%s\n' "$FAILING" | grep -c .)
+      FLAKY=$(printf '%s\n' "$FAILING" | cut -f2- | tr '\n' ';' | sed 's/;$//; s/;/; /g')
+      echo "-- flaky (failed, then passed alone): $FLAKY"
+      FINDINGS=$(printf '%s\n' "$FAILING" | node "$HERE/runner/flaky.mjs" record "$FLAKY_LOG" "$PR" "$SHA" 2>&1)
+      echo "$FINDINGS"
+    elif [ $RETRY = 1 ]; then
+      echo "-- failed twice:$AGAIN_FAILED"
     fi
     rm -f "$FAILS"
   fi
   rm -f "$OUT"
 fi
 
-if [ $FAIL -eq 0 ]; then RESULT=PASS; else RESULT=FAIL; fi
+if [ $FAIL -eq 0 ] && [ -n "$FLAKY" ]; then RESULT="PASS ($NFLAKY flaky: $FLAKY)"
+elif [ $FAIL -eq 0 ]; then RESULT=PASS; else RESULT=FAIL; fi
 echo "$RESULT: PR #$PR"
 
 # ---- the result on the PR (TEAMS.md 28 Nov): one comment, then the label off -------------------------------------
@@ -159,8 +187,14 @@ BODY=$(mktemp)
   echo
   echo "- tests: ${COUNTS:-no totals (see the box's output)}"
   echo "- syntax: $CHECKED files checked with node --check$SYNTAX_BAD"
+  if [ -n "$FLAKY" ]; then
+    echo "- retried alone and passed (flaky, counted): $FLAKY"
+    printf '%s\n' "$FINDINGS" | grep '^finding: ' | sed 's/^/- **/; s/$/**/'
+  elif [ -n "$AGAIN_FAILED" ] && [ "${RETRY:-0}" = 1 ]; then
+    echo "- retried alone and failed again:$AGAIN_FAILED"
+  fi
   if [ -n "${NOTOK:-}" ]; then
-    echo "- failing (the first 30):"
+    echo "- failing in the first run (the first 30):"
     echo '```'
     echo "$NOTOK"
     echo '```'

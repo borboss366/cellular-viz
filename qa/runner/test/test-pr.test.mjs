@@ -64,3 +64,18 @@ test('test-pr every 5 minutes: the systemd timer and service run the fixed scrip
   const readme = fs.readFileSync(path.join(QA, 'runner', 'README.md'), 'utf8');
   assert.match(readme, /systemctl --user daemon-reload && systemctl --user enable --now cellular-viz-test-pr\.timer/);
 });
+
+test('test-pr: the honest retry (TEAMS.md step 4): browser tests only, each file once more alone, PASS (n flaky: <test>) named and counted; twice is FAIL', () => {
+  const sh = fs.readFileSync(SH, 'utf8');
+  assert.match(sh, /HERE=\$\(cd "\$\(dirname "\$0"\)" && pwd\)/, 'flaky.mjs from the runner, not from the PR under test');
+  assert.match(sh, /FAILING=\$\(node "\$HERE\/runner\/flaky\.mjs" failing "\$OUT" "\$PWD"/);
+  assert.match(sh, /for f in \$FFILES; do case "\$f" in \*-smoke\.test\.mjs\) ;; \*\) RETRY=0 ;; esac; done/, 'any other failure: no retry');
+  assert.match(sh, /\[ -z "\$SYNTAX_BAD" \]; \} \|\| RETRY=0/, 'a syntax error: no retry');
+  assert.match(sh, /node --test --test-reporter=tap "\$f" > "\$ROUT"/, 'each file alone');
+  assert.match(sh, /if \[ \$RETRY = 1 \] && \[ \$AGAIN_OK = 1 \]; then\s+FAIL=0/, 'PASS only when every retried file passed alone');
+  assert.match(sh, /RESULT="PASS \(\$NFLAKY flaky: \$FLAKY\)"/);
+  assert.match(sh, /node "\$HERE\/runner\/flaky\.mjs" record "\$FLAKY_LOG" "\$PR" "\$SHA"/, 'every retry is counted');
+  assert.match(sh, /retried alone and passed \(flaky, counted\)/);
+  assert.match(sh, /grep '\^finding: '/, 'a finding goes into the comment');
+  assert.doesNotMatch(sh, /--test-skip-pattern|SKIP_SMOKE|\bskip\b.*smoke/i, 'no test is skipped');
+});
