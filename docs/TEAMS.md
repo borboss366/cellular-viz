@@ -67,8 +67,10 @@ is merged by the box after its PASS, and listed in
   file, the conductor, the clock, `beatd`, the runner or the docs is
   never merged this way.
 - FAIL never merges. `PASS (n flaky: ...)` does.
-- **The test set is not the show.** The slots read `set.json` only.
-  Nothing in the test set is shown to guests.
+- **The test set is not the show.** The show's slots read `set.json`.
+  `set.html?set=test` and `slot.html?set=test` open the test set for
+  the user's audition only; the show never uses that option. Nothing
+  in the test set is shown to guests.
 - **Promotion is by hand and has two conditions:** the user has kept
   the scene on the projector, and its `qa-ready` run has passed (the
   light, flash and GPU gates). The automatic merge runs the test
