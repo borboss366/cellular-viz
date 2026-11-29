@@ -1,8 +1,8 @@
 // The shared clock through the beat relay in two separate browser processes (docs/CELLULAR_VIZ_BRIEF_BEAT_SERVER.md
 // task 2): conduct-serve with its relay (makeServer: the pages get the cookie cvrelay=1, so clock.js loads
 // shared-link.js and opens /relay). Browser A: the publisher page (clock-publish.html, a silent metronome at 128 that
-// publishes as the conductor does) and scene 13 on ?clock=shared, one context, so A's scene hears the channel AND the
-// socket. Browser B: another process with scene 13 on ?clock=shared; the channel does not reach it, only the socket
+// publishes as the conductor does) and a scene on ?clock=shared, one context, so A's scene hears the channel AND the
+// socket. Browser B: another process with a scene on ?clock=shared; the channel does not reach it, only the socket
 // does (what a page in OBS's browser gets). Checks: B locks through the relay; a hand jump on the publisher (a nudge
 // of half a beat: the metronome has no flip, the shared path is the same) lands once on both scenes at the same
 // beat; panic reaches both and its release too; B measured its offset to the publisher once (report only).
@@ -10,6 +10,12 @@
 // Every step waits for the state it checks, never a fixed time (docs/TEAMS.md "The gate must mean something", step 3:
 // 2 of 5 idle runs failed on 29 Nov when it slept 6 s / 2 s / 0.8 s and asserted whatever was there by then). The one
 // "nothing more happens" check (a jump must not land twice) waits for a count of relay messages, not for seconds.
+// The scene is 27 EQ calibrate (a 2D canvas: the same clock.js, audio-in.js, panic.js, #play and __qa.sharedClock as
+// every scene), not 13 Flow Lab (WebGL). QA box, 29 Nov: with two 13s and the publisher on SwiftShader (software GL),
+// 3 of 5 idle runs failed with scene B starved: 1 relay message in 30 s, its conductor ping stuck at 'pinging' (its
+// 100 ms timers never ran), or '#play' never stable for the click. This test checks the relay, not rendering; the GL
+// scenes have their own smokes. Every failure now shows the page's frame count, to tell a starved page from a
+// quiet socket.
 //   node --test qa/runner/test/*.test.mjs
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -45,7 +51,7 @@ function headlessShell(fullExe) {
 // what a scene page shows of its shared clock, its link, its jumps and its panic mode
 const sceneState = () => {
   const qa = window.__qa || {}, sh = qa.sharedClock || null;
-  return { shared: sh && { state: sh.state, msgs: sh.msgs, lastErrMs: sh.lastErrMs, bpm: sh.bpm, link: sh.link },
+  return { frame: qa.frame, shared: sh && { state: sh.state, msgs: sh.msgs, lastErrMs: sh.lastErrMs, bpm: sh.bpm, link: sh.link },
     jumps: (qa.events || []).filter(e => e && e.type === 'jump').map(j => ({ kind: j.kind, origin: j.origin, fromBeats: j.fromBeats, toBeats: j.toBeats })),
     panic: window.__panic ? window.__panic.mode : null };
 };
@@ -93,7 +99,7 @@ test('the shared clock through the relay in two browser processes: the socket-on
   await pub.goto(`${base}/clock-publish.html?bpm=128`, { timeout: 20e3 });
   await pub.waitForFunction(() => window.__qa && window.__qa.publisher && window.__qa.publisher.state().sent > 5 && window.__qa.publisher.publisher.link && window.__qa.publisher.publisher.link.socket === 'open', null, { timeout: 15e3 });
   for (const s of [sceneA, sceneB]) {
-    await s.goto(`${base}/13-flow-lab.html?clock=shared`, { timeout: 30e3 });
+    await s.goto(`${base}/27-eq-calibrate.html?clock=shared`, { timeout: 30e3 });
     await s.click('#play', { timeout: 5000 });
   }
   for (const s of [sceneA, sceneB]) {
