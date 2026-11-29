@@ -52,7 +52,8 @@ sh <RUNNER_HOME>/qa/commit-checks.sh   # in QA_HOME: commit only qa/check-*.mjs,
 sh <RUNNER_HOME>/qa/test-pr.sh         # PR from ~/.cache/cellular-viz-runner/test-pr, else the OLDEST open PR labelled
                                        # runner-test: /tmp/test-pr clone, node --check qa/runner/*.mjs + node --test; PASS/FAIL,
                                        # then one comment on the PR (result, counts, failing tests, commit) and the label off
-                                       # (kept if the head moved during the run); TEST_PR_POST=0 prints it instead
+                                       # (kept if the head moved during the run); TEST_PR_POST=0 prints it instead;
+                                       # the timer (below) runs it every 5 min, one run at a time (a lock)
 ```
 
 `board-sync.sh` prints at most 8 lines (failures first) and a count; `node qa/runner/board.mjs sync --verbose` prints all.
@@ -95,6 +96,34 @@ systemctl --user daemon-reload && systemctl --user enable --now cellular-viz-vie
 
 Check it took: `systemctl --user status cellular-viz-viewer` is active, http://192.168.8.164:8787/builds answers,
 and `update-runner.sh` prints `stopped viewer <pid>` and the page is back within a few seconds.
+
+## test-pr every 5 minutes (a timer)
+
+`cellular-viz-test-pr.timer` starts `cellular-viz-test-pr.service` 2 minutes after boot, then 5 minutes after each
+run ends, so two runs never overlap. The service is one run of the fixed script `qa/test-pr.sh` from RUNNER_HOME inside
+the container. Each run takes the oldest open PR labelled runner-test, tests it, posts one comment on the PR and
+removes the label (docs/TEAMS.md "Testing: who proves what"). With no PR waiting it prints one line and exits 2.
+The unit holds no logic, so a change to `test-pr.sh` arrives with `update-runner.sh`.
+- Exit 0 (PASS) and 1 (FAIL) are results, posted on the PR. Exit 2 means no PR waiting, another run holds the lock,
+  or the guard refused the PR. None of these marks the unit failed. A failed unit means podman or the container is
+  missing.
+- A number in `~/.cache/cellular-viz-runner/test-pr` is used for one run, then the script deletes the file.
+- A run by hand while the timer runs one exits 2: they share `/tmp/test-pr`, so `test-pr.sh` takes a lock first.
+- The timer runs at any hour, ML job windows included, and test-pr's browser smokes do not wait for the GPU lock.
+  Stop the timer while the ML jobs need the GPU, if they must not share it.
+
+Install once on the host (the user, no sudo), like the viewer:
+
+```
+cp /home/puggie/pi-durable-worker/data/cellular-viz-runner/qa/runner/cellular-viz-test-pr.service ~/.config/systemd/user/
+cp /home/puggie/pi-durable-worker/data/cellular-viz-runner/qa/runner/cellular-viz-test-pr.timer ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now cellular-viz-test-pr.timer
+```
+
+Check it took: `systemctl --user list-timers cellular-viz-test-pr.timer` shows the next run, and
+`journalctl --user -u cellular-viz-test-pr -n 30` shows the last run's lines. To pause it:
+`systemctl --user stop cellular-viz-test-pr.timer` (`start` resumes it). To stop it for good:
+`systemctl --user disable --now cellular-viz-test-pr.timer`.
 
 ## After each build (the runner, not QA box)
 

@@ -1,0 +1,11 @@
+# systemd user timer: cellular-viz-test-pr.service 2 minutes after boot, then 5 minutes after each run ends (so runs never
+# overlap, however long one takes). Install with the service (qa/runner/README.md "test-pr every 5 minutes").
+[Unit]
+Description=Run cellular-viz test-pr every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+
+[Install]
+WantedBy=timers.target
