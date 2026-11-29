@@ -6,6 +6,7 @@
   "scenes": [
     { "name": "Flow Lab kh", "page": "13-flow-lab.html", "query": { "preset": "kh", "curlKnob": "2", "fadeKnob": "3" } },
     { "name": "Flow Lab ink", "page": "13-flow-lab.html", "query": { "preset": "ink", "curlKnob": "2", "fadeKnob": "3", "windKnob": "4" } },
-    { "name": "Flow Lab vortex", "page": "13-flow-lab.html", "query": { "preset": "vortex", "curlKnob": "2", "fadeKnob": "3" } }
+    { "name": "Flow Lab vortex", "page": "13-flow-lab.html", "query": { "preset": "vortex", "curlKnob": "2", "fadeKnob": "3" } },
+    { "name": "Lattice Gas", "page": "26-lattice-gas.html", "query": { "densityKnob": "2", "splashKnob": "3", "mixKnob": "4" } }
   ]
 }
