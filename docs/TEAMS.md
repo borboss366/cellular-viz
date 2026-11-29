@@ -111,6 +111,39 @@ goes to the Mac run.
   the counts, the commit) and remove the label, so the other team
   reads the outcome there and the user is not the messenger.
 
+**The gate must mean something (added 29 Nov; Box).** On 28 and 29
+Nov four of five box runs said FAIL, each on a different browser
+test (the relay in two browser processes, the shared clock in
+Chromium, once a Hodge check), and all four pull requests were merged
+anyway. A gate that fails at random is ignored, and then it guards
+nothing. These tests cover the show path, so they are fixed, not
+skipped:
+
+1. **Measure first.** Run the suite on main five times with the box
+   otherwise idle, and five times while it is busy as on a normal
+   day. Report each browser test's pass count in both. That says
+   whether the failures come from load or from the code.
+2. **One heavy thing at a time.** The test run takes the same GPU
+   lock as the scene runs and the tracker comparison. Browser tests
+   run one after another, not side by side.
+3. **Fix the waiting, not the deadline.** Where a test sleeps for a
+   fixed time or races a timeout, make it wait for the thing it
+   needs. Do not just raise the timeouts.
+4. **An honest retry.** A browser test that fails is run once more,
+   alone. If it then passes, the result says so by name:
+   `PASS (1 flaky: <test>)`. If it fails twice, the result is FAIL.
+   Nothing is retried silently, and no test is skipped or deleted.
+5. **A flake is a finding.** The runner keeps a count per test. A
+   test that needs its retry three times in a week goes to the owner
+   of the code it tests, as a finding with the numbers. A jump that
+   lands twice or a panic that does not arrive is a real fault until
+   shown otherwise.
+6. If step 1 shows a test failing on idle main every time, that is a
+   regression, not a flake: stop and report it at once.
+
+With that in place the rule is kept without exceptions: **FAIL means
+no merge**, for both teams and for the user.
+
 **Test signals.** A click on digital silence is not a fair signal:
 one tracker's silence gate drops most beats on it (28 Nov, the aubio
 pin). The shared click track gets a low noise floor, the same for
