@@ -1,0 +1,88 @@
+// The result of a qa-ready build, posted once on its PR, as test-pr.sh does for runner-test (user, 30 Nov).
+// The runner calls postResult after each experiment build of a labelled PR (never for a daily run or a swipe-only job):
+// the verdict, the gate count, every failed gate with its value, the report-only rows that would fail, and the links
+// to the box viewer. A hidden marker with the build id keeps it to one comment per build, also across restarts.
+//
+//   RUNNER_PR_COMMENT=0     no comments
+//   RUNNER_VIEWER_URL       the viewer's address in the links (default http://192.168.8.164:8787)
+export const VIEWER_DEFAULT = 'http://192.168.8.164:8787';
+export const MAX_FAILED = 20;        // failed gates listed; the rest are counted
+export const MAX_WOULD_FAIL = 10;    // report-only rows listed
+export const MAX_VALUE = 300;        // characters of a gate's value
+export const marker = id => `<!-- qa-ready ${id} -->`;
+
+const enc = s => String(s).split('/').map(encodeURIComponent).join('/');
+const cut = (s, n = MAX_VALUE) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 3) + '...' : t; };
+const viewerOf = v => String(v || VIEWER_DEFAULT).replace(/\/+$/, '');
+
+/** report-only rows of a check.md that would fail: `| name | ℹ️ | would fail · … |` */
+export function wouldFailRows(md) {
+  if (typeof md !== 'string') return [];
+  const out = [];
+  for (const line of md.split('\n')) {
+    const m = line.match(/^\| (.+?) \| ℹ️ \| would fail(?: · )?(.*)\|$/);
+    if (m) out.push({ name: m[1].trim(), value: m[2].trim() || null });
+  }
+  return out;
+}
+
+/** viewer links of a build: its round on the PR's page, its check.md, its swipe */
+export function linksFor(b, viewer) {
+  const v = viewerOf(viewer), out = [];
+  if (b.report) out.push(['report', `${v}/report/${enc(b.report)}`]);
+  if (b.pr) out.push(['build', `${v}/builds/${encodeURIComponent(b.kind || 'viz')}/${encodeURIComponent(b.pr)}#round-${encodeURIComponent(b.round ?? 1)}`]);
+  if (typeof b.swipe === 'string' && b.swipe.startsWith('/')) out.push(['swipe', `${v}${b.swipe}`]);
+  return out;
+}
+
+/** PASS only when there are gates and every one passed */
+export const verdictOf = b => (Array.isArray(b.gates) && b.gates.length && b.gates.every(g => g && g.ok) && b.status !== 'failed' ? 'PASS' : 'FAIL');
+
+/** the comment body for a finished build line (qa/builds.json); md: its check.md text; head: the PR's head sha now */
+export function commentFor(b, { viewer, md, head, now = new Date() } = {}) {
+  const gates = Array.isArray(b.gates) ? b.gates : [], ok = gates.filter(g => g && g.ok).length;
+  const failed = gates.filter(g => !g || !g.ok), verdict = verdictOf(b);
+  const L = [`**qa-ready: ${verdict}** ${b.id} on \`${b.commit}\`: ${ok}/${gates.length} gates`, ''];
+  if (head && b.commit && !String(head).startsWith(String(b.commit))) L.push(`This result is for \`${b.commit}\`. The PR's head is now \`${String(head).slice(0, 7)}\`.`, '');
+  if (!gates.length) L.push('No gates were recorded. See the report.', '');
+  if (failed.length) {
+    L.push('**Failed:**');
+    for (const g of failed.slice(0, MAX_FAILED)) L.push(`- ${cut(g && g.name, 200)}${g && g.value ? `: ${cut(g.value)}` : ''}`);
+    if (failed.length > MAX_FAILED) L.push(`- and ${failed.length - MAX_FAILED} more (see the report)`);
+    L.push('');
+  }
+  const wf = wouldFailRows(md);
+  if (wf.length) {
+    L.push('**Report-only, would fail (not gated):**');
+    for (const r of wf.slice(0, MAX_WOULD_FAIL)) L.push(`- ${cut(r.name, 200)}${r.value ? `: ${cut(r.value)}` : ''}`);
+    if (wf.length > MAX_WOULD_FAIL) L.push(`- and ${wf.length - MAX_WOULD_FAIL} more`);
+    L.push('');
+  }
+  const links = linksFor(b, viewer);
+  if (links.length) { L.push('**Box viewer (LAN):**'); for (const [k, u] of links) L.push(`- ${k}: ${u}`); L.push(''); }
+  const when = now.toISOString().slice(0, 16).replace('T', ' ');
+  L.push(`qa/runner on the box, ${when} UTC. Status: ${b.status || '?'}${b.waitingOn ? `, waiting on ${b.waitingOn}` : ''}.`);
+  L.push(marker(b.id), '<!-- pi -->', '');
+  return L.join('\n');
+}
+
+/**
+ * Post a build's result on its PR once. existing(pr, since) → [{body, url}]; post(pr, body) → url; head(pr) → sha.
+ * Never throws: a failure is logged and the build goes on as before. Returns {how: 'posted'|'found'|'skipped'|'error', url?}.
+ */
+export async function postResult({ b, viewer, md, existing, post, head, log = () => {}, now = new Date() }) {
+  if (!b || !b.id || !b.pr || b.kind === 'daily') return { how: 'skipped' };
+  try {
+    const since = b.started || new Date(now - 7 * 864e5).toISOString();
+    const mark = marker(b.id);
+    const found = (await existing(b.pr, since)).find(c => typeof c.body === 'string' && c.body.includes(mark));
+    if (found) return { how: 'found', url: found.url };
+    let h = null;
+    try { h = head ? await head(b.pr) : null; } catch (e) { log(`result comment for ${b.id}: head of #${b.pr} not read: ${e.message}`); }
+    const url = await post(b.pr, commentFor(b, { viewer, md, head: h, now }));
+    return { how: 'posted', url };
+  } catch (e) {
+    log(`result comment for ${b.id} on #${b.pr} not posted: ${e.message}`);
+    return { how: 'error' };
+  }
+}
