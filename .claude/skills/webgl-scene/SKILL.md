@@ -167,3 +167,17 @@ Add to this list only what a viewer actually said, with the date.
 The five lines of the look; the scene, its check and its experiment
 file with the usual gates; the strip; the change log; the list of
 knobs with what each end does.
+
+**A new scene goes to the test set.** In the pull request's
+`qa/experiments/<PR>.json`, add the opt-in, written as the scene's
+entry would be in `set.json`:
+
+`"testSet": {"name": "Neon Rain", "page": "30-neon-rain.html", "query": {"speedKnob": "2"}}`
+
+The box then merges the pull request by itself after its PASS and
+lists the scene in `experiments/test-set.json`, where the user
+auditions it (`docs/TEAMS.md`, "The test set"). For that to work the
+pull request may hold only the new scene's own files, its experiment
+file and its tests. Do not add the scene to `set.json`; promotion to
+the show is the user's step. A change to a scene that is already in
+the show set never uses this; it waits for the user's merge.
