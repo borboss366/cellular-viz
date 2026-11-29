@@ -63,7 +63,9 @@ test('clockLate: every page that loads clock.js exposes __qa.clockLate (AudioIn.
     const src = fs.readFileSync(path.join(dir, f), 'utf8');
     if (!loadsClock([...src.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map(m => m[1]))) continue;
     onClock++;
-    if (!SETS_CLOCK_LATE_RE.test(src)) missing.push(f);
+    // a page on the scene host (scene.html) gets __qa from the host: host/qa.js must then call AudioIn.qa
+    const viaHost = /from\s+['"]\.\/scene-host\.js['"]/.test(src) && SETS_CLOCK_LATE_RE.test(fs.readFileSync(path.join(dir, 'host', 'qa.js'), 'utf8'));
+    if (!SETS_CLOCK_LATE_RE.test(src) && !viaHost) missing.push(f);
   }
   assert.deepEqual(missing, [], `pages on the clock without __qa.clockLate: ${missing.join(', ')}`);
   assert.ok(onClock >= 24, `${onClock} pages on the clock`);

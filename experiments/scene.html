@@ -1,0 +1,84 @@
+<!doctype html>
+<!--
+  scene.html?s=<name>   (the scene host, docs/CELLULAR_VIZ_BRIEF_SCENE_HOST.md, stage 1)
+
+  One page for the new-style scenes: it loads <name>.mjs (NN-name only, next to this page) through scene-host.js, which
+  does what each scene's own page does: the canvas and its size, ?capture=1 (panic.js), the frame loop, the URL options,
+  the shared clock (clock.js) and audio-in (audio-in.js), the beat lanes and the beat gain, the knobs through the
+  pick-up, the no-beat weight and energy, the triggers and their keys, panic and the error path, window.__qa. The
+  options, the knobs, the triggers and __qa are each scene's own page's: see the header of 28-aurora.html,
+  29-neon-tunnel.html or 18-little-bang-2.html. Hosted today: 28-aurora, 29-neon-tunnel, 18-little-bang-2 (the
+  differences between their pages are in host/adapters.js). An unknown name, a module that does not load or an init
+  that throws goes to the calm fallback with the message on the HUD and in __qa.errors.
+  Stage 1 runs beside the old pages; the show does not use this page yet.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>scene</title>
+<style>
+  :root { --text: #e6f2ee; --h3: #2cff9a; --label: #b9cfc8; --border: #1f3a33; --button: #0b1512; --on: #183c2f; --on-border: #2cff9a; --link: #36d6ff; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: #000; color: var(--text);
+    font: 14px/1.3 system-ui, -apple-system, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  #wrap { position: relative; width: min(100vw, calc(100vh - 230px)); width: min(100vw, calc(100dvh - 230px)); aspect-ratio: 16 / 9;
+    margin: 0 auto; flex: none; background: #000; }
+  #wrap:fullscreen { width: 100vw; height: 100vh; aspect-ratio: auto; }
+  #wrap:fullscreen #hud { display: none; }
+  canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+  #hud { position: absolute; left: 6px; bottom: 6px; padding: 4px 7px; border-radius: 6px;
+    background: rgba(0,0,0,.55); font: 12px/1.35 ui-monospace, Menlo, monospace;
+    white-space: pre-wrap; max-width: calc(100% - 12px); pointer-events: none; }
+  #panel { flex: 1; min-height: 200px; padding: 8px 12px 16px; }
+  h3 { margin: 12px 0 2px; font-size: 13px; color: var(--h3); font-weight: 600; }
+  .row { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
+  .row label { width: 104px; flex: none; color: var(--label); }
+  .row input[type=range] { flex: 1; }
+  .row output { width: 64px; text-align: right; font-family: ui-monospace, monospace; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+  button { flex: 1 1 18%; padding: 9px 6px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--button); color: inherit; font: inherit; }
+  button.on { background: var(--on); border-color: var(--on-border); }
+  a { color: var(--link); }
+  @media (orientation: landscape) {
+    body { flex-direction: row; }
+    #wrap { width: min(62vw, calc(100vh * 16 / 9)); margin: 0; position: sticky; top: 0; align-self: flex-start; }
+    #panel { min-height: 0; min-width: 38vw; }
+  }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="c"></canvas>
+  <div id="hud">loading…</div>
+</div>
+<div id="panel">
+  <div class="buttons">
+    <button id="play">▶ Play</button>
+    <button id="mute">Mute clicks</button>
+    <button id="full">Fullscreen</button>
+  </div>
+  <h3>Macros</h3>
+  <div id="macros"></div>
+  <h3>Triggers</h3>
+  <div class="buttons" id="triggers"></div>
+  <h3>Detail</h3>
+  <div class="row"><label for="bpm">BPM</label><input id="bpm" type="range" min="60" max="180" step="1"><output id="bpmOut"></output></div>
+  <a href="../index.html">← all experiments</a>
+</div>
+<script>
+  // #88 drop hook, before panic.js so its forceDrop attaches at once; the host puts the scene's own in its place
+  window.__qaNextDrop = b => NaN;
+  window.__qa = window.__qa || {};
+</script>
+<script src="panic.js"></script>
+<script src="clock.js"></script>
+<script src="audio-in.js"></script>
+<script type="module">
+import { bootHost } from './scene-host.js';
+bootHost({ window, document });
+</script>
+</body>
+</html>

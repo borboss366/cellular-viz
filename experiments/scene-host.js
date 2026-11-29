@@ -1,0 +1,114 @@
+// The scene host (docs/CELLULAR_VIZ_BRIEF_SCENE_HOST.md, stage 1): one page of wiring for the new-style scenes, taken
+// from 28-aurora.html, 29-neon-tunnel.html and 18-little-bang-2.html, which repeat it. scene.html?s=<name> loads
+// <name>.mjs through it; the old pages stay as they are. A scene is its module (createScene, MACROS, TRIGGERS, DETAIL,
+// intensityOf) and its maths; what still differs between the three pages is in host/adapters.js.
+//
+// Plain ES module, no DOM or window access at import time, so node's tests run it with stand-ins:
+//   startHost({ window, document, canvas?, gl?, Clock, AudioIn, name, mod, adapter?, search? })   a loaded module
+//   bootHost({ window, document, Clock?, AudioIn?, importer?, search? })   ?s=<name>: checks the name, imports, starts
+// Both return the host: { name, params, clock, audio, scene, loop, controls, state, errors, qa, dispose() }.
+// A bad name, a module that does not load, no WebGL2 or an init that throws goes to the panic path: the error in
+// __qa.errors and on the HUD, and panic.js's calm fallback (frame errors: panic.js's own 3-in-a-second rule).
+import { readOptions, validSceneName } from './host/options.js';
+import { createControls } from './host/controls.js';
+import { createLoop } from './host/loop.js';
+import { fillQa, failQa } from './host/qa.js';
+import { adapterFor, ADAPTERS } from './host/adapters.js';
+
+export { validSceneName, ADAPTERS, adapterFor };
+
+const THEME_VARS = { text: '--text', h3: '--h3', label: '--label', border: '--border', button: '--button', on: '--on', onBorder: '--on-border', link: '--link' };
+function applyLook(doc, adapter) {
+  if (!doc) return;
+  doc.title = adapter.title;
+  const st = doc.documentElement && doc.documentElement.style;
+  if (st && typeof st.setProperty === 'function') for (const [k, v] of Object.entries(adapter.theme || {})) if (THEME_VARS[k]) st.setProperty(THEME_VARS[k], v);
+}
+const byId = (doc, id) => (doc && typeof doc.getElementById === 'function' ? doc.getElementById(id) : null);
+const calm = (win, reason) => { if (win.__panic) win.__panic.calm(reason); };
+const logError = (win, e) => { if (win.console) win.console.error(e); };
+
+export function startHost({ window: win, document: doc, canvas = null, gl = null, Clock = win.Clock, AudioIn = win.AudioIn, name, mod, adapter = adapterFor(name), search }) {
+  const scene = mod.default;
+  const now = () => win.performance.now();
+  const errors = [];
+  const hud = byId(doc, 'hud');
+  applyLook(doc, adapter);
+  // #88 drop hook: scene.html sets a stand-in before panic.js so forceDrop attaches at once; this is the scene's
+  const [dropS, dropAt] = adapter.drop;
+  win.__qaNextDrop = b => win.__qaSectionDrop(b, dropS, dropAt);
+  win.__qa = win.__qa || {};
+
+  const { params, q, num } = readOptions(search !== undefined ? search : win.location.search, { MACROS: mod.MACROS, adapter });
+  const extraControls = adapter.setup ? adapter.setup({ q, num, now }) : null;
+
+  // ---------- the shared clock and audio-in ----------
+  const clock = Clock.create({ source: q('clock') || 'metronome', settings: params });
+  const audio = AudioIn.create({ clock, source: q('audio') || 'clock' }).start();
+  // QA: ?qaConfidence=0..1 fixes the confidence the beat weight sees (0: no-beat mode while the metronome plays)
+  if (num('qaConfidence', 0, 1) !== null) audio.forceConfidence(num('qaConfidence', 0, 1));
+  const state = { clockStart: now(), ready: false, ctlNow: null, qaBeatG: null };
+
+  const controls = createControls({ win, doc, mod, adapter, params, clock, state, now, extraControls });
+
+  // ---------- canvas, scene ----------
+  canvas = canvas || byId(doc, 'c');
+  if (!gl && canvas && typeof canvas.getContext === 'function') gl = canvas.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: false });
+  const loop = createLoop({ win, canvas, hud, mod, adapter, params, clock, audio, state, controls: controls.controls, errors, now });
+  const qa = fillQa({ win, name, mod, adapter, params, clock, audio, AudioIn, state, ctl: controls, loop, errors, now });
+
+  if (!gl) { if (hud) hud.textContent = 'WebGL2 needed'; errors.push('no WebGL2'); calm(win, 'no WebGL2'); }
+  else {
+    try {
+      loop.resize();
+      const detail = Object.fromEntries((adapter.detail || []).map(([k]) => [k, params[k]]));
+      scene.init(gl, { width: canvas.width || 1, height: canvas.height || 1, seed: params.seed, renderScale: params.renderScale, ...detail });
+      state.ready = true;
+    } catch (e) { errors.push(String(e && e.stack || e)); logError(win, e); if (hud) hud.textContent = 'init error: ' + e.message; calm(win, 'init error'); }
+    controls.sync();
+    if (state.ready) loop.start();
+  }
+
+  let disposed = false;
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    loop.stop(); controls.dispose();
+    if (state.ready) { state.ready = false; try { scene.dispose(); } catch (e) { errors.push(String(e && e.stack || e)); } }
+    try { if (clock.playing) clock.stop(); } catch (e) {}
+    try { if (typeof audio.stop === 'function') audio.stop(); } catch (e) {}
+  }
+  return { name, params, clock, audio, scene, loop, controls, state, errors, qa, dispose, get disposed() { return disposed; } };
+}
+
+// the panic path before a scene runs: the message in __qa.errors, on the HUD and in panic.js's calm tag
+function fail(win, doc, reason, msg) {
+  const errors = [msg];
+  failQa(win, errors);
+  const hud = byId(doc, 'hud');
+  if (hud) hud.textContent = msg;
+  logError(win, msg);
+  calm(win, reason);
+  return { failed: true, errors, dispose() {} };
+}
+
+export async function bootHost({ window: win, document: doc, Clock = win.Clock, AudioIn = win.AudioIn, importer = n => import(`./${n}.mjs`), search }) {
+  const s = new URLSearchParams(search !== undefined ? search : win.location.search).get('s');
+  if (!validSceneName(s)) return fail(win, doc, 'unknown scene', `unknown scene ${JSON.stringify(s)}: ?s= takes a scene name like 28-aurora (NN-name, no path)`);
+  const adapter = adapterFor(s);
+  if (!adapter) return fail(win, doc, 'unknown scene', `unknown scene "${s}": the host runs ${Object.keys(ADAPTERS).join(', ')}`);
+  let mod;
+  try { mod = await importer(s); }
+  catch (e) { return fail(win, doc, 'load error', `scene "${s}" did not load: ${e && e.message}`); }
+  const sc = mod && mod.default;
+  if (!sc || typeof sc.init !== 'function' || typeof sc.frame !== 'function' || !Array.isArray(mod.MACROS) || !Array.isArray(mod.TRIGGERS))
+    return fail(win, doc, 'load error', `scene "${s}" is not a scene module (default { init, frame, … }, MACROS, TRIGGERS)`);
+  let host;
+  try { host = startHost({ window: win, document: doc, Clock, AudioIn, name: s, mod, adapter, search }); }
+  catch (e) { return fail(win, doc, 'host error', `scene "${s}": the host failed: ${e && e.message}`); }
+  // ?capture=1: panic.js presses Play once, just after DOMContentLoaded. The old pages import their scene statically,
+  // so Play is wired by then; here the import is dynamic and may land later, so a press that came too early is redone.
+  const cap = win.__capture, play = byId(doc, 'play');
+  if (cap && cap.on && cap.played && play && !host.clock.playing && typeof play.click === 'function') play.click();
+  return host;
+}

@@ -1,0 +1,62 @@
+// What differs between the three new-style pages, one adapter per scene, keyed by the scene's NAME: the __qa row
+// names (aurora, tunnel, bang), the knob numbers and the HUD line are not in the modules' exports, so they cannot be
+// keyed by exports. Everything here is copied from that scene's page; nothing is shared until two pages share it.
+//   title, hudName, surface, theme   the page's title, HUD line and colours
+//   drop [S, d]                      #88's drop hook: the next drop at bar d of an S-bar section
+//   lanes                            the beat lanes the scene answers (audio.due)
+//   knobs { name: default }          ?<name>Knob=N for the macro of that name (beatKnob is the host's, default 1)
+//   macroAliases                     ?speed= etc. for macros 1, 2, …
+//   detail [[key, lo, hi, default]]  whole-number options passed to init
+//   setup({ q, num, now })           page-only URL options read at load; controls(t) adds them to the frame's controls
+//   hud(m, v)                        the middle of the HUD line
+//   qa({ S, params, state })         the scene's own __qa rows (qaTail: rows the page puts after view / metrics)
+import * as M29 from '../29-neon-tunnel-math.mjs';
+
+const knobsOf = (params, names) => Object.fromEntries([['beat', params.beatKnob], ...names.map(n => [n, params[n + 'Knob']])]);
+
+const aurora = {
+  title: '28 · Aurora', hudName: '28 aurora', surface: 'curtains',
+  theme: { text: '#e6f2ee', h3: '#2cff9a', label: '#b9cfc8', border: '#1f3a33', button: '#0b1512', on: '#183c2f', onBorder: '#2cff9a', link: '#36d6ff' },
+  drop: [16, 0], lanes: ['kick'], knobs: { height: 2, colour: 3 }, macroAliases: [], detail: [],
+  hud: (m, v) => ` · section ${v.section} · beat ${m.w.toFixed(2)} · light ${m.glow.toFixed(2)}`,
+  qa: ({ S, params, state }) => ({
+    get aurora() { const m = S.metrics || {}; return { act: m.act, w: m.w, tau: m.tau, glow: m.glow, surge: m.surge, height: m.height, colour: m.colour, ripples: m.ripples, ripplesStarted: m.ripplesStarted, ripplesFromEnergy: m.ripplesFromEnergy, knobs: knobsOf(params, ['height', 'colour']), controls: state.ctlNow }; },
+  }),
+};
+
+const neonTunnel = {
+  title: '29 · Neon Tunnel', hudName: '29 neon tunnel', surface: 'tunnel',
+  theme: { text: '#f3e8ff', h3: '#ff2e88', label: '#d8c8ec', border: '#3a1f4a', button: '#12081c', on: '#3b0f2a', onBorder: '#ff2e88', link: '#22e6ff' },
+  drop: [16, 12], lanes: ['kick', 'hat'], knobs: { speed: 2, turn: 3, change: 4 }, macroAliases: ['speed', 'turn', 'change'],
+  detail: [['colourSet', 0, 3, 0]],
+  // QA: a fixed target (stills: centred, hard left, the top corner, mid turn) and a fixed ring shape (a still with a
+  // shape morph under way), each from a given second after load
+  setup({ q, num, now }) {
+    const qaT = (() => { const s = (q('qaTarget') || '').split(',').map(Number); return s.length === 2 && s.every(Number.isFinite) ? s.map(x => Math.max(-1, Math.min(1, x))) : null; })();
+    const qaTAt = num('qaTargetAt', 0, 3600) || 0, loadT = now();
+    const qaS = (() => { const n = parseInt(q('qaShape'), 10); return n >= 0 && n < M29.SHAPES.length ? n : null; })(), qaSAt = num('qaShapeAt', 0, 3600) || 0;
+    return t => ({
+      qaTarget: qaT && (t - loadT) / 1000 >= qaTAt ? qaT : null,
+      qaShape: qaS !== null && (t - loadT) / 1000 >= qaSAt ? qaS : null,
+    });
+  },
+  hud: (m, v) => `${v.build ? ' · build' : ''} · ${v.shape} · ${m.rateWant} a beat · ${m.change.every ? 'change ' + m.change.every + ' bars' : 'hold'} · ${v.colourSetName} · target ${v.target.x.toFixed(2)},${v.target.y.toFixed(2)} · roll ${(v.roll * 180 / Math.PI).toFixed(1)}° · beat ${m.w.toFixed(2)}`,
+  qa: ({ S, params, state }) => ({
+    get tunnel() { const m = S.metrics || {}, v = S.view || {}; return { rate: m.rate, rateWant: m.rateWant, ringsPerBeat: m.ringsPerBeat, passed: m.passed, maxTurn: m.maxTurn, maxRollDeg: m.maxRollDeg, maxWidenRate: m.maxWidenRate, act: m.act, w: m.w, kicksStarted: m.kicksStarted, kicksFromEnergy: m.kicksFromEnergy, target: v.target, goal: v.goal, farEnd: v.farEnd, roll: v.roll, widen: v.widen, shape: v.shape, source: v.source, knobs: knobsOf(params, ['speed', 'turn', 'change']), controls: state.ctlNow }; },
+    get impulses() { return (S.metrics && S.metrics.impulses) || null; }, get change() { return (S.metrics && S.metrics.change) || null; }, get shape() { return (S.metrics && S.metrics.shape) || null; }, comfort: { ...M29.COMFORT },
+  }),
+};
+
+const littleBang2 = {
+  title: '18 · Little Bang 2', hudName: '18 little bang 2', surface: 'tube',
+  theme: { text: '#e8eef5', h3: '#ffc83d', label: '#c3cbe0', border: '#23284a', button: '#0b0d1a', on: '#1d2557', onBorder: '#1f4bff', link: '#36d6ff' },
+  drop: [16, 12], lanes: ['kick'], knobs: { speed: 2 }, macroAliases: ['speed'], detail: [],
+  hud: (m, v) => `${v.drop ? ' · drop' : ''} · speed ${m.speed.toFixed(1)} · beat ${m.w.toFixed(2)} · light ${m.glow.toFixed(2)}`,
+  qa: ({ S, params, state }) => ({
+    get bang() { const m = S.metrics || {}; return { speed: m.speed, speedTarget: m.speedTarget, hoopRate: m.hoopRate, hoopAmp: m.hoopAmp, act: m.act, w: m.w, glow: m.glow, kicksStarted: m.kicksStarted, kicksFromEnergy: m.kicksFromEnergy, rayPeaks: m.rayPeaks, collisions: m.collisions, fire: m.fire, knobs: knobsOf(params, ['speed']), controls: state.ctlNow }; },
+  }),
+  qaTail: ({ S }) => ({ get crossings() { return S.events; } }),
+};
+
+export const ADAPTERS = { '28-aurora': aurora, '29-neon-tunnel': neonTunnel, '18-little-bang-2': littleBang2 };
+export const adapterFor = name => (Object.prototype.hasOwnProperty.call(ADAPTERS, name) ? ADAPTERS[name] : null);
