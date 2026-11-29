@@ -53,7 +53,10 @@ sh <RUNNER_HOME>/qa/test-pr.sh         # PR from ~/.cache/cellular-viz-runner/te
                                        # runner-test: /tmp/test-pr clone, node --check qa/runner/*.mjs + node --test; PASS/FAIL,
                                        # then one comment on the PR (result, counts, failing tests, commit) and the label off
                                        # (kept if the head moved during the run); TEST_PR_POST=0 prints it instead;
-                                       # the timer (below) runs it every 5 min, one run at a time (a lock)
+                                       # the timer (below) runs it every 5 min, one run at a time (a lock); a failing
+                                       # browser test (*-smoke) runs once more, alone: PASS (1 flaky: <test>), named
+                                       # and counted in ~/.cache/cellular-viz-runner/flaky.tsv (3 in a week = a finding
+                                       # for the code's owner), or FAIL when it fails twice; never skipped
 ```
 
 `board-sync.sh` prints at most 8 lines (failures first) and a count; `node qa/runner/board.mjs sync --verbose` prints all.

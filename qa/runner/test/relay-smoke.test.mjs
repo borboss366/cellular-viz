@@ -7,6 +7,9 @@
 // of half a beat: the metronome has no flip, the shared path is the same) lands once on both scenes at the same
 // beat; panic reaches both and its release too; B measured its offset to the publisher once (report only).
 // Box only (Playwright from the runner settings' QA_HOME, as clock-shared-smoke.test.mjs; skipped anywhere else).
+// Every step waits for the state it checks, never a fixed time (docs/TEAMS.md "The gate must mean something", step 3:
+// 2 of 5 idle runs failed on 29 Nov when it slept 6 s / 2 s / 0.8 s and asserted whatever was there by then). The one
+// "nothing more happens" check (a jump must not land twice) waits for a count of relay messages, not for seconds.
 //   node --test qa/runner/test/*.test.mjs
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -46,6 +49,18 @@ const sceneState = () => {
     jumps: (qa.events || []).filter(e => e && e.type === 'jump').map(j => ({ kind: j.kind, origin: j.origin, fromBeats: j.fromBeats, toBeats: j.toBeats })),
     panic: window.__panic ? window.__panic.mode : null };
 };
+// wait until fn(arg) holds on the page and return its value (so a check reads the state at the moment it held, not a
+// later one); on a timeout, fail with what the page showed (not Playwright's bare timeout)
+async function until(page, fn, arg, what, ms = 20e3) {
+  try { const h = await page.waitForFunction(fn, arg, { timeout: ms, polling: 50 }); return await h.jsonValue(); }
+  catch (e) {
+    const seen = await page.evaluate(sceneState).catch(err => `(no state: ${err.message})`);
+    assert.fail(`${what}: not within ${ms / 1000} s; the page showed ${JSON.stringify(seen).slice(0, 900)}`);
+  }
+}
+// in the page: how many nudge jumps it has logged, and its shared clock's message count
+const nudgeCount = () => ((window.__qa && window.__qa.events) || []).filter(e => e && e.type === 'jump' && e.kind === 'nudge').length;
+const msgCount = () => (window.__qa && window.__qa.sharedClock ? window.__qa.sharedClock.msgs : 0);
 
 test('the shared clock through the relay in two browser processes: the socket-only scene locks, a jump lands once on both, panic reaches both (box only)', { timeout: SMOKE_TIMEOUT_MS }, async t => {
   const home = qaHome();
@@ -82,21 +97,36 @@ test('the shared clock through the relay in two browser processes: the socket-on
     await s.click('#play', { timeout: 5000 });
   }
   for (const s of [sceneA, sceneB]) {
-    await s.waitForFunction(() => { const sh = window.__qa && window.__qa.sharedClock; return sh && sh.state === 'locked' && sh.link && sh.link.socket === 'open'; }, null, { timeout: 20e3 });
+    await until(s, () => { const sh = window.__qa && window.__qa.sharedClock; return sh && sh.state === 'locked' && sh.link && sh.link.socket === 'open'; }, null, 'locked with the socket open');
   }
-  await sceneB.waitForTimeout(6e3);
-  const before = { a: await sceneA.evaluate(sceneState), b: await sceneB.evaluate(sceneState) };
-  // a hand jump on the publisher: half a beat back
+  // B settled on the socket alone: 50+ messages through it, on the publisher's phase, its offset ping done; A has taken
+  // the channel's copy and dropped the socket's at least once (the states the checks below read)
+  const settledB = await until(sceneB, () => {
+    const sh = window.__qa.sharedClock, l = sh && sh.link;
+    const ok = sh.state === 'locked' && l && l.fromSocket >= 50 && Math.abs(sh.lastErrMs) < 10 && l.conductorPing === 'done' && l.conductorOffset && Number.isFinite(l.conductorOffset.ms);
+    return ok && { state: sh.state, msgs: sh.msgs, lastErrMs: sh.lastErrMs, bpm: sh.bpm, link: JSON.parse(JSON.stringify(l)) };
+  }, null, 'scene B settled on the socket (50 messages, error < 10 ms, offset measured)', 30e3);
+  const settledA = await until(sceneA, () => {
+    const sh = window.__qa.sharedClock, l = sh && sh.link;
+    return l && l.fromChannel > 0 && l.dropped && l.dropped.copy > 0 && { state: sh.state, msgs: sh.msgs, lastErrMs: sh.lastErrMs, bpm: sh.bpm, link: JSON.parse(JSON.stringify(l)) };
+  }, null, 'scene A took the channel copy and dropped the socket copy');
+  const before = { a: { shared: settledA }, b: { shared: settledB } };   // the states at the moment each held
+  // a hand jump on the publisher: half a beat back. Each scene has landed it once it logs the nudge; then 10 more clock
+  // messages (half a second of the publisher's 20 a second) on each, so a second copy of the jump would have landed too
   await pub.evaluate(() => window.__qa.publisher.clock.fix('nudge', -1000 * 30 / 128, { origin: 'qa' }));
-  await sceneB.waitForTimeout(2e3);
+  for (const s of [sceneA, sceneB]) await until(s, nudgeCount, null, 'the jump landed', 10e3);
+  const seen = { a: await sceneA.evaluate(msgCount), b: await sceneB.evaluate(msgCount) };
+  await until(sceneA, n => window.__qa.sharedClock.msgs >= n, seen.a + 10, 'ten clock messages after the jump (A)', 10e3);
+  await until(sceneB, n => window.__qa.sharedClock.msgs >= n, seen.b + 10, 'ten clock messages after the jump (B)', 10e3);
   const afterJump = { a: await sceneA.evaluate(sceneState), b: await sceneB.evaluate(sceneState) };
-  // panic and its release, from the publisher through Clock.publish (channel and socket)
+  // panic and its release, from the publisher through Clock.publish (channel and socket): each scene in that mode
+  const mode = () => window.__panic && window.__panic.mode;
   await pub.evaluate(() => window.__qa.publisher.publisher.panic('blackout'));
-  await sceneB.waitForTimeout(800);
-  const black = { a: await sceneA.evaluate(() => window.__panic && window.__panic.mode), b: await sceneB.evaluate(() => window.__panic && window.__panic.mode) };
+  for (const s of [sceneA, sceneB]) await until(s, () => window.__panic && window.__panic.mode === 'blackout', null, 'the blackout arrived', 10e3);
+  const black = { a: await sceneA.evaluate(mode), b: await sceneB.evaluate(mode) };
   await pub.evaluate(() => window.__qa.publisher.publisher.panic('clear'));
-  await sceneB.waitForTimeout(800);
-  const clear = { a: await sceneA.evaluate(() => window.__panic && window.__panic.mode), b: await sceneB.evaluate(() => window.__panic && window.__panic.mode) };
+  for (const s of [sceneA, sceneB]) await until(s, () => window.__panic && window.__panic.mode === 'off', null, 'the release arrived', 10e3);
+  const clear = { a: await sceneA.evaluate(mode), b: await sceneB.evaluate(mode) };
   const stats = relay.stats();
   const nudges = s => s.jumps.filter(j => j.kind === 'nudge');
   const summary = { b: before.b.shared, aLink: before.a.shared && before.a.shared.link, nudgesA: nudges(afterJump.a), nudgesB: nudges(afterJump.b), black, clear,
