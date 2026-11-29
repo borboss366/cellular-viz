@@ -1,29 +1,37 @@
 <!doctype html>
 <!--
-  29 · Neon Tunnel   (brief: docs/CELLULAR_VIZ_BRIEF_NEON_TUNNEL.md, #329, part 1; built with .claude/skills/webgl-scene/SKILL.md)
+  29 · Neon Tunnel   (brief: docs/CELLULAR_VIZ_BRIEF_NEON_TUNNEL.md, #329, parts 1 and 3; built with .claude/skills/webgl-scene/SKILL.md)
 
   A synthwave ride through a tunnel of neon rings over a lit grid floor. One ring passes per beat; the tunnel bends
   toward a target (near rings stay round the viewer, far rings slide to the turn) and the view banks a little into it.
-  Every 16 bars the target moves on, the colours change and the ring shape may change; the last 4 bars build. The kick
-  lights the nearest ring and the light runs away down the tunnel. The scene is a #85 module (29-neon-tunnel.mjs, maths
+  The target moves on every 16, 8, 4, 2 or 1 bars, or holds (the change knob, part 3); every 16 bars the colours change
+  and the ring shape may change; the last 4 bars build. Each kick fires 2 to 5 rings, never neighbours, as electric
+  impulses (a jagged arc racing both ways round the ring); a bar's first beat sends one down 3 or 4 rings in a row;
+  hats and highs throw small sparks. The scene is a #85 module (29-neon-tunnel.mjs, maths
   and comfort caps in 29-neon-tunnel-math.mjs) on the shared clock (clock.js) and the shared audio input (audio-in.js).
   Part 2 (the pointer message and pad.html) is not here: the target comes from the scene's own seeded path.
 
   Knobs (the controller's top-row knobs on ?clock=shared, through the pick-up: a knob left by the last scene does
-  nothing until it moves; slot B adds 4): ?beatKnob=N (default 1): clock.beatGain(N), the kick's light (0 none, top 2x,
-  capped); ?speedKnob=N (default 2): rings a beat, half / one / two (the thirds of the knob); ?turnKnob=N (default 3):
-  how far the far end may leave the centre, 0 a straight tunnel, 1 the corners; ?colourKnob=N (default 4): pink and
-  cyan only (0) to the full set with orange (1). Until a knob moves: ?speed=, ?turn=, ?colour= (0..1) or the sliders
-  (macros 1-3); macro 4 the light. ?beatGain=0..3 fixes g.
-  No-beat mode: below clock confidence 0.4 (or the shared clock not locked) the music's own kicks light the rings and
-  the ride drifts calmly in seconds; silence leaves it lit at half light.
-  Triggers: 1 recentre (Z: the ride turns back to the centre for the rest of the section), 2 next ring shape (X).
+  nothing until it moves; slot B adds 4): ?beatKnob=N (default 1): clock.beatGain(N), the impulses (0 none; 1 two or
+  three rings a kick; top five strong ones, the light capped at 2x); ?speedKnob=N (default 2): rings a beat, half / one
+  / two (the thirds of the knob); ?turnKnob=N (default 3): how far the far end may leave the centre, 0 a straight
+  tunnel, 1 the corners; ?changeKnob=N (default 4): how often the target moves on, snapped to six steps: hold (0),
+  every 16, 8, 4, 2 bars, every bar (1); a change starts on a bar line and glides over half the gap; a pointer from
+  outside makes it do nothing. Until a knob moves: ?speed=, ?turn=, ?change= (0..1) or the sliders (macros 1-3);
+  macro 4 the light. ?beatGain=0..3 fixes g.
+  No-beat mode: below clock confidence 0.4 (or the shared clock not locked) the music's own kicks fire the rings and
+  its highs throw the sparks; the ride drifts calmly in seconds; silence fires nothing and leaves it lit at half light.
+  Triggers: 1 recentre (Z: the ride turns back to the centre for the rest of the section), 2 next ring shape (X),
+  3 next colour set (C; ?colourSet=0..3 starts on one: 0 pink and cyan with a little orange, 1 pink and cyan, 2 all
+  three, 3 pink and orange). The colours still change by themselves every section.
   ?capture=1 (panic.js): no text, buttons or cursor, Play pressed by itself. ?seed=, ?renderScale=0.25..1 (default 0.5),
   ?bpm=, ?startBar=, ?muted=1, ?labels=0, ?clock=, ?audio=clock|mic|line. QA: ?qaConfidence=0..1 (the confidence the
   beat weight sees), ?qaTarget=x,y (the target, -1..1, from ?qaTargetAt=s seconds after load; it eases there under
   the comfort caps like any target).
   window.__qa: beat { g, kick, now, knob, fixed, fake }, fakeBeatGain(g | null), tunnel (the ride: rate, rings a beat,
-  turn and roll maxima, kicks, target, far end, roll, widen, shape), view, setMacro(i, v), macros, pressTrigger(i),
+  turn and roll maxima, kicks, target, far end, roll, widen, shape), impulses (kicks, rings, perKickMin/Max (chains too), scatterMin/Max (the scattered rings alone), visible,
+  neighbours, chains, chainMin/Max, sparks, fromEnergy, lit, peak, now), change (every, step, changes, gapMin/Max,
+  offBarMax in bars), comfort (the caps), view, setMacro(i, v), macros, pressTrigger(i),
   releaseTrigger(i), triggers, triggerLog, triggerEnv, forceDrop() (panic.js: the next build, bar 12 of the section),
   setRenderScale(s), errors, plus audio-in's beatLog, beatWeight, energy, forceConfidence(c), events, clockLate.
 -->
@@ -77,10 +85,10 @@
   <h3>Macros</h3>
   <div class="row"><label for="m1">1 speed</label><input id="m1" type="range" min="0" max="1" step="0.01"><output id="m1Out"></output></div>
   <div class="row"><label for="m2">2 turn</label><input id="m2" type="range" min="0" max="1" step="0.01"><output id="m2Out"></output></div>
-  <div class="row"><label for="m3">3 colour</label><input id="m3" type="range" min="0" max="1" step="0.01"><output id="m3Out"></output></div>
+  <div class="row"><label for="m3">3 change</label><input id="m3" type="range" min="0" max="1" step="0.01"><output id="m3Out"></output></div>
   <div class="row"><label for="m4">4 intensity</label><input id="m4" type="range" min="0" max="1" step="0.01"><output id="m4Out"></output></div>
   <h3>Triggers</h3>
-  <div class="buttons"><button id="t1">Z recentre</button><button id="t2">X next shape</button></div>
+  <div class="buttons"><button id="t1">Z recentre</button><button id="t2">X next shape</button><button id="t3">C next colours</button></div>
   <h3>Detail</h3>
   <div class="row"><label for="bpm">BPM</label><input id="bpm" type="range" min="60" max="180" step="1"><output id="bpmOut"></output></div>
   <a href="../index.html">← all experiments</a>
@@ -101,13 +109,13 @@ const query = new URLSearchParams(location.search);
 const q = k => query.get(k), num = (k, lo, hi) => { const v = parseFloat(q(k)); return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : null; };
 const knobParam = (k, d) => { const n = parseInt(q(k), 10); return n >= 1 && n <= 8 ? n : d; };
 // the live settings object: the clock reads bpm, bpb, muted and the drum patterns from it at every step
-const params = { bpm: 120, bpb: 4, muted: false, startBar: 0, labels: true, seed: 1, renderScale: 0.5,
+const params = { bpm: 120, bpb: 4, muted: false, startBar: 0, labels: true, seed: 1, renderScale: 0.5, colourSet: 0,
   macro: MACROS.map(m => m.default), kick: 'x...x...x...x...', snare: '....x.......x...', hat: 'x.x.x.x.x.x.x.x.' };
 for (let i = 1; i <= 4; i++) { const v = num('macro' + i, 0, 1); if (v !== null) params.macro[i - 1] = v; }
-['speed', 'turn', 'colour'].forEach((k, i) => { const v = num(k, 0, 1); if (v !== null) params.macro[i] = v; });
-for (const [k, lo, hi] of [['bpm', 60, 180], ['startBar', 0, 4096], ['seed', 1, 1e6], ['renderScale', 0.25, 1]]) { const v = num(k, lo, hi); if (v !== null) params[k] = v; }
-params.seed = Math.round(params.seed); params.labels = q('labels') !== '0'; params.muted = q('muted') === '1';
-params.beatKnob = knobParam('beatKnob', 1); params.speedKnob = knobParam('speedKnob', 2); params.turnKnob = knobParam('turnKnob', 3); params.colourKnob = knobParam('colourKnob', 4);
+['speed', 'turn', 'change'].forEach((k, i) => { const v = num(k, 0, 1); if (v !== null) params.macro[i] = v; });
+for (const [k, lo, hi] of [['bpm', 60, 180], ['startBar', 0, 4096], ['seed', 1, 1e6], ['renderScale', 0.25, 1], ['colourSet', 0, 3]]) { const v = num(k, lo, hi); if (v !== null) params[k] = v; }
+params.seed = Math.round(params.seed); params.colourSet = Math.round(params.colourSet); params.labels = q('labels') !== '0'; params.muted = q('muted') === '1';
+params.beatKnob = knobParam('beatKnob', 1); params.speedKnob = knobParam('speedKnob', 2); params.turnKnob = knobParam('turnKnob', 3); params.changeKnob = knobParam('changeKnob', 4);
 params.beatGain = num('beatGain', 0, 3);
 // QA: a fixed target from a given second after load (stills: centred, hard left, the top corner, mid turn)
 const qaT = (() => { const s = (q('qaTarget') || '').split(',').map(Number); return s.length === 2 && s.every(Number.isFinite) ? s.map(x => Math.max(-1, Math.min(1, x))) : null; })();
@@ -116,7 +124,7 @@ let qaBeatG = null;
 
 // ---------- the shared clock and audio-in ----------
 const clock = Clock.create({ source: q('clock') || 'metronome', settings: params });
-const BEAT_LANES = ['kick'];   // the kick lights the rings; audio.due() logs each one in __qa.beatLog (beat-match row)
+const BEAT_LANES = ['kick', 'hat'];   // kick → the impulses, hat → the sparks; audio.due() logs each in __qa.beatLog (beat-match row)
 const audio = AudioIn.create({ clock, source: q('audio') || 'clock' }).start();
 // QA: ?qaConfidence=0..1 fixes the confidence the beat weight sees (0: no-beat mode while the metronome plays)
 if (num('qaConfidence', 0, 1) !== null) audio.forceConfidence(num('qaConfidence', 0, 1));
@@ -135,11 +143,11 @@ function setMacro(i, v) { if (!(i >= 1 && i <= 4)) return null; params.macro[i -
 for (let i = 1; i <= 4; i++) $('m' + i).addEventListener('input', e => setMacro(i, parseFloat(e.target.value)));
 function pressTrigger(i, holdMs = 0) { return scene.press(i, holdMs, performance.now()); }
 function releaseTrigger(i) { return scene.release(i, performance.now()); }
-$('t1').onclick = () => pressTrigger(1); $('t2').onclick = () => pressTrigger(2);
+$('t1').onclick = () => pressTrigger(1); $('t2').onclick = () => pressTrigger(2); $('t3').onclick = () => pressTrigger(3);
 window.addEventListener('keydown', e => {
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.target && (e.target.tagName === 'TEXTAREA' || (e.target.tagName === 'INPUT' && e.target.type === 'text'))) return;
-  const k = 'zx'.indexOf(e.key.toLowerCase());
+  const k = 'zxc'.indexOf(e.key.toLowerCase());
   if (k >= 0) { e.preventDefault(); pressTrigger(k + 1); }
 });
 $('bpm').addEventListener('input', e => { params.bpm = parseFloat(e.target.value); sync(); });
@@ -158,7 +166,7 @@ let ctlNow = null;
 const controls = now => (ctlNow = {
   speed: M.knobOr(clock, picks, params.speedKnob, params.macro[0]),
   turn: M.knobOr(clock, picks, params.turnKnob, params.macro[1]),
-  colour: M.knobOr(clock, picks, params.colourKnob, params.macro[2]),
+  change: M.knobOr(clock, picks, params.changeKnob, params.macro[2]),
   intensity: intensityOf(params.macro[3]),
   beatGain: qaBeatG !== null ? qaBeatG : M.beatGainOf(clock, params.beatKnob, params.beatGain),
   qaTarget: qaT && (now - loadT) / 1000 >= qaTAt ? qaT : null,
@@ -186,18 +194,19 @@ function draw(now) {
   const beats = beatsNow(now);
   const hits = audio.due(BEAT_LANES);   // the kicks this frame reached, logged in __qa.beatLog
   const at = Number.isFinite(audio.now) ? audio.now : null;
-  const kicks = hits.map(h => (at !== null && Number.isFinite(h.time) ? Math.max(0, at - h.time) : 0));
+  const ageOf = h => (at !== null && Number.isFinite(h.time) ? Math.max(0, at - h.time) : 0);
+  const kicks = hits.filter(h => h.lane === 'kick').map(ageOf), hats = hits.filter(h => h.lane === 'hat').map(ageOf);
   const w = audio.bw && Number.isFinite(audio.bw.w) ? audio.bw.w : audio.beatWeight();   // the weight frameStart stepped
   const energy = audio.readEnergy();
   window.__qaNowBars = beats / params.bpb;
-  scene.frame({ target: null, t: now / 1000, beats, bpb: params.bpb, bpm: params.bpm, controls: controls(now), now, kicks, beatWeight: w, energy });
+  scene.frame({ target: null, t: now / 1000, beats, bpb: params.bpb, bpm: params.bpm, controls: controls(now), now, kicks, hats, beatWeight: w, energy });
   frames++;
   if (now - lastFpsTime > 500) { fps = Math.round(frames * 1000 / (now - lastFpsTime)); frames = 0; lastFpsTime = now; }
   if (now - lastHud > 200 && params.labels) {
     lastHud = now;
     const m = scene.qa.metrics, v = scene.qa.view, s = clock.playing ? '▶' : (clock.ctx ? '■' : 'tap ▶ Play');
     const bar = ((Math.floor(beats / params.bpb) % 16) + 16) % 16;
-    hud.textContent = `29 neon tunnel · bar ${bar}/16${v.build ? ' · build' : ''} · ${v.shape} · ${m.rateWant} a beat · target ${v.target.x.toFixed(2)},${v.target.y.toFixed(2)} · roll ${(v.roll * 180 / Math.PI).toFixed(1)}° · beat ${m.w.toFixed(2)} · g ${m.beat.g.toFixed(2)} · ${params.bpm} bpm · ${s}\n${canvas.width}×${canvas.height} (tunnel ${v.render[0]}×${v.render[1]}${v.floatTargets ? '' : ', 8-bit'}) · ${fps} fps`;
+    hud.textContent = `29 neon tunnel · bar ${bar}/16${v.build ? ' · build' : ''} · ${v.shape} · ${m.rateWant} a beat · ${m.change.every ? 'change ' + m.change.every + ' bars' : 'hold'} · ${v.colourSetName} · target ${v.target.x.toFixed(2)},${v.target.y.toFixed(2)} · roll ${(v.roll * 180 / Math.PI).toFixed(1)}° · beat ${m.w.toFixed(2)} · g ${m.beat.g.toFixed(2)} · ${params.bpm} bpm · ${s}\n${canvas.width}×${canvas.height} (tunnel ${v.render[0]}×${v.render[1]}${v.floatTargets ? '' : ', 8-bit'}) · ${fps} fps`;
   }
 }
 
@@ -210,7 +219,8 @@ expose({
   // the beat gain: this frame's terms, and a stand-in g for tests (null: clock.beatGain(?beatKnob) again)
   get beat() { return { ...((S.metrics && S.metrics.beat) || {}), knob: params.beatKnob, fixed: params.beatGain, fake: qaBeatG }; },
   fakeBeatGain: g => { qaBeatG = g === null || g === undefined || !Number.isFinite(+g) ? null : Math.max(0, Math.min(3, +g)); return qaBeatG; },
-  get tunnel() { const m = S.metrics || {}, v = S.view || {}; return { rate: m.rate, rateWant: m.rateWant, ringsPerBeat: m.ringsPerBeat, passed: m.passed, maxTurn: m.maxTurn, maxRollDeg: m.maxRollDeg, maxWidenRate: m.maxWidenRate, act: m.act, w: m.w, kicksStarted: m.kicksStarted, kicksFromEnergy: m.kicksFromEnergy, target: v.target, goal: v.goal, farEnd: v.farEnd, roll: v.roll, widen: v.widen, shape: v.shape, source: v.source, knobs: { beat: params.beatKnob, speed: params.speedKnob, turn: params.turnKnob, colour: params.colourKnob }, controls: ctlNow }; },
+  get tunnel() { const m = S.metrics || {}, v = S.view || {}; return { rate: m.rate, rateWant: m.rateWant, ringsPerBeat: m.ringsPerBeat, passed: m.passed, maxTurn: m.maxTurn, maxRollDeg: m.maxRollDeg, maxWidenRate: m.maxWidenRate, act: m.act, w: m.w, kicksStarted: m.kicksStarted, kicksFromEnergy: m.kicksFromEnergy, target: v.target, goal: v.goal, farEnd: v.farEnd, roll: v.roll, widen: v.widen, shape: v.shape, source: v.source, knobs: { beat: params.beatKnob, speed: params.speedKnob, turn: params.turnKnob, change: params.changeKnob }, controls: ctlNow }; },
+  get impulses() { return (S.metrics && S.metrics.impulses) || null; }, get change() { return (S.metrics && S.metrics.change) || null; }, comfort: { ...M.COMFORT },
   get view() { return S.view; }, get metrics() { return S.metrics; },
   get macros() { return MACROS.map((m, i) => ({ slot: m.slot, name: m.name, label: m.label, value: params.macro[i], default: m.default })); },
   get triggerLog() { return S.triggerLog; }, get triggerEnv() { return S.triggerEnv; },
@@ -219,7 +229,7 @@ expose({
 AudioIn.qa(audio, window.__qa);   // beatLog, frame, beatLanes, clockLate, beatWeight, energy, forceConfidence, events, audioIn
 if (!gl) { hud.textContent = 'WebGL2 needed'; errors.push('no WebGL2'); if (window.__panic) window.__panic.calm('no WebGL2'); }
 else {
-  try { resize(); scene.init(gl, { width: canvas.width || 1, height: canvas.height || 1, seed: params.seed, renderScale: params.renderScale }); ready = true; }
+  try { resize(); scene.init(gl, { width: canvas.width || 1, height: canvas.height || 1, seed: params.seed, renderScale: params.renderScale, colourSet: params.colourSet }); ready = true; }
   catch (e) { errors.push(String(e && e.stack || e)); console.error(e); hud.textContent = 'init error: ' + e.message; if (window.__panic) window.__panic.calm('init error'); }
   sync();
   if (ready) requestAnimationFrame(frame);

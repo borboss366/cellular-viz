@@ -1,9 +1,10 @@
 // 29 · Neon Tunnel: the maths, apart from the drawing (node runs this file; qa/runner/test/neontunnel29.test.mjs checks
 // it). The scene (29-neon-tunnel.mjs) draws what these say: the bent tunnel (near rings stay round the viewer, far
 // rings slide to the turn and the far end stays in sight), the eased target with its comfort caps, the
-// banking roll and the view width, the rings locked to the beat at each speed, the kick's light running down the
-// tunnel, the seeded path, the colour runs, the ring shapes and the knobs. No clock or unseeded random source here.
-// Brief: docs/CELLULAR_VIZ_BRIEF_NEON_TUNNEL.md (#329), part 1 (the scene, its own path and the turn knob).
+// banking roll and the view width, the rings locked to the beat at each speed, the seeded path and the change knob,
+// the kicks as electric impulses on a few rings, the colour runs and sets, the ring shapes and the knobs. No clock or
+// unseeded random source here. Brief: docs/CELLULAR_VIZ_BRIEF_NEON_TUNNEL.md (#329), part 1 (the scene, its own path
+// and the turn knob) and part 3 (the change knob, the impulses).
 
 const TAU = 2 * Math.PI;
 export const clamp01 = x => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0);
@@ -129,10 +130,59 @@ export function rideStep(st, { dB, dt, beats, w, rateWant, act }) {
   return { rate, phase };
 }
 
-// ---------------------------------------------------------------- the beat gain and the kick's running light
-// g = clock.beatGain(?beatKnob) (1 untouched, 0 the knob down, 3 its top) or ?beatGain: it scales the kick's light only
-// (0.9 at g 1, capped at 1.8; the cap limits the coefficient, the envelope multiplies it: no flat top). The light starts
-// on the nearest ring ahead and runs away down the tunnel at RUN_RATE rings a second.
+// ---------------------------------------------------------------- the change knob (part 3)
+// The ride's own path takes a new target every CHANGE.STEPS bars (0: hold where it is); knob 4 snaps to the six steps.
+// A change starts on a bar line that is a multiple of its step (so at 16 it falls on the section lines, today's path),
+// and the goal glides from where it was to the new waypoint over GLIDE × the gap (smoothstep). The easing and its
+// comfort caps above still sit between that goal and the view: at the fast end the ride may not arrive before the next
+// change, by design. A pointer from outside wins over all of it (pickTarget), so then the knob does nothing.
+export const CHANGE = { STEPS: [0, 16, 8, 4, 2, 1], GLIDE: 0.5, DEFAULT: 0.25, CATCH_UP: 64 };
+export const changeIndex = k => Math.min(CHANGE.STEPS.length - 1, Math.floor(clamp01(k) * CHANGE.STEPS.length));
+export const changeEvery = k => CHANGE.STEPS[changeIndex(k)];
+// the waypoint a change at bar `bar` goes to: on a section line the section's own (part 1's path), else a seeded other one
+export function changeWaypoint(seed, bar, prevWp) {
+  if (bar % SECTION_BARS === 0) return sectionPlan(seed, bar / SECTION_BARS).wp;
+  const r = mulberry32(hash3(seed, bar, 4409)), n = WAYPOINTS.length;
+  let wp = Math.floor(r() * n);
+  if (wp === prevWp) wp = (wp + 1 + Math.floor(r() * (n - 1))) % n;
+  return wp;
+}
+export const smooth01 = u => { const x = clamp01(u); return x * x * (3 - 2 * x); };
+export const glide = (from, to, u) => { const s = smooth01(u); return [from[0] + (to[0] - from[0]) * s, from[1] + (to[1] - from[1]) * s]; };
+export const changeCreate = () => ({ at: null, from: null, to: null, gap: SECTION_BARS, lastBar: null, lastBars: null, n: 0, gaps: [], offBarMax: 0, lastAt: null });
+function changePoint(C, b) { return glide(C.from, WAYPOINTS[C.to], (b - C.at) / Math.max(1e-9, C.gap * CHANGE.GLIDE)); }
+// one frame of the schedule at `bars` with a step of `every` bars (0 hold); returns the unscaled goal and the change
+export function changeStep(C, seed, bars, every) {
+  const b = Number.isFinite(bars) ? Math.max(0, bars) : 0, bar = Math.floor(b), ev = CHANGE.STEPS.includes(every) ? every : SECTION_BARS;
+  if (C.to === null || b < C.lastBars - 1e-9 || bar - C.lastBar > CHANGE.CATCH_UP) {   // a fresh start, a seek back or far ahead
+    const g = ev || SECTION_BARS, at = Math.floor(bar / g) * g;
+    Object.assign(C, { at, to: changeWaypoint(seed, at, -1), gap: g, lastBar: bar, lastAt: null });
+    C.from = WAYPOINTS[C.to].slice();
+  } else if (bar > C.lastBar && ev > 0) {
+    // the newest bar line of this step since the last frame; more than one bar skipped is a seek: change, but the
+    // gap and the lateness are not the schedule's
+    const L = Math.floor(bar / ev) * ev, seek = bar - C.lastBar > 1;
+    if (L > C.lastBar) {
+      const from = changePoint(C, L);
+      if (!seek && C.lastAt !== null && C.gap === ev) { C.gaps.push(L - C.lastAt); if (C.gaps.length > 64) C.gaps.shift(); }
+      if (!seek) C.offBarMax = Math.max(C.offBarMax, b - L);
+      Object.assign(C, { from, to: changeWaypoint(seed, L, C.to), at: L, gap: ev, lastAt: seek ? null : L }); C.n++;
+    }
+    C.lastBar = bar;
+  } else C.lastBar = Math.max(C.lastBar, bar);
+  C.lastBars = b;
+  const p = changePoint(C, b);
+  return { x: p[0], y: p[1], wp: C.to, at: C.at, every: ev };
+}
+// the goal the turn knob scales (0 straight, 1 the corners), with part 1's slow wobble while the ride changes at all
+export function changeTarget(point, bars, turn, every) {
+  const b = Number.isFinite(bars) ? Math.max(0, bars) : 0, k = clamp01(turn), wob = every > 0 ? 0.08 * k : 0;
+  return { x: clampN(k * point.x + wob * Math.sin(TAU * b / 7.3), -1, 1), y: clampN(k * point.y + wob * Math.sin(TAU * b / 11.1 + 1.3), -1, 1) };
+}
+
+// ---------------------------------------------------------------- the beat gain
+// g = clock.beatGain(?beatKnob) (1 untouched, 0 the knob down, 3 its top) or ?beatGain: it scales the impulses' light
+// (0.9 at g 1, capped at 1.8; the cap limits the coefficient, the envelope multiplies it: no flat top) and their count.
 export const BEAT = { G_MAX: 3, KICK: 0.9, KICK_CAP: 1.8 };
 const clampG = g => clampN(g, 0, BEAT.G_MAX);
 export function beatGainOf(clock, n, fixed) {
@@ -142,43 +192,141 @@ export function beatGainOf(clock, n, fixed) {
   return g === null || g === undefined || !Number.isFinite(+g) ? 1 : clampG(+g);
 }
 export const beatTerms = g => { const gg = Number.isFinite(g) ? clampG(g) : 1; return { g: gg, kick: Math.min(BEAT.KICK_CAP, BEAT.KICK * gg) }; };
-export const KICK = { ATTACK_S: 0.025, RELEASE_S: 0.6, RUN_RATE: 10, MAX: 4, Z_START: 2.5, ENERGY_ON: 0.45, ENERGY_GAP_S: 0.2 };
-const peakOf = (a, b) => { const t = a * Math.log((a + b) / a); return (1 - Math.exp(-t / a)) * Math.exp(-t / b); };
-const KICK_PEAK = peakOf(KICK.ATTACK_S, KICK.RELEASE_S);
-export const kickEnv = age => (age >= 0 && Number.isFinite(age) ? (1 - Math.exp(-age / KICK.ATTACK_S)) * Math.exp(-age / KICK.RELEASE_S) / KICK_PEAK : 0);
-// the absolute index of the first ring ahead of the viewer beyond Z_START, at ride phase p (rings travelled)
-export const firstRingAhead = p => Math.ceil(p + KICK.Z_START / TUN.L);
-export const kicksCreate = () => ({ list: [], started: 0, fromEnergy: 0, prevKick: 0, lastEnergyAt: -1e9 });
-export function kickAdd(K, t0, phase, amp, fixed = false) {
+
+// ---------------------------------------------------------------- the beat as electric impulses (part 3)
+// On each kick a few of the SPAN rings ahead fire (positions counted from the first ring past Z_START): 2 to 5 of them,
+// spread along the tunnel (one per equal stretch of it, the last slot of each stretch left out, so no two are
+// neighbours), picked from the seed and the beat number, never the same pattern as the beat before. The first beat of
+// a bar fires a chain instead: 3 or 4 rings in a row, one after the other. Hats and highs throw sparks: part of one ring.
+// An impulse is an arc from one point racing both ways round its ring: one rise and one fall, about a fifth of a second.
+export const IMP = {
+  SPAN: 16, Z_START: 4, MAX: 14, MIN: 2, TOP: 5, G_ON: 0.02,
+  ATTACK_S: 0.012, DECAY_S: 0.055, GLOW: 0.18, GLOW_S: 0.14, LIFE_S: 0.35, RACE_S: 0.09,
+  CHAIN: [3, 4], CHAIN_STEP_S: 0.05, CHAIN_FROM: 6,
+  SPARK: 0.45, SPARK_REACH: [0.35, 0.9], SPARK_RACE_S: 0.04,
+  ENERGY_ON: 0.45, ENERGY_GAP_S: 0.2, HIGHS_ON: 0.35, HIGHS_GAP_S: 0.12,
+};
+const impRaw = age => (age >= 0 && Number.isFinite(age) ? (1 - Math.exp(-age / IMP.ATTACK_S)) * ((1 - IMP.GLOW) * Math.exp(-age / IMP.DECAY_S) + IMP.GLOW * Math.exp(-age / IMP.GLOW_S)) : 0);
+const IMP_PEAK = (() => { let p = 0; for (let i = 0; i <= 4000; i++) p = Math.max(p, impRaw(i * IMP.LIFE_S / 4000)); return p; })();
+export const impulseEnv = age => (age >= 0 && age < IMP.LIFE_S ? impRaw(age) / IMP_PEAK : 0);
+// the arc's half-width: from 0 to `reach` radians (π: the whole ring) in raceS, decelerating
+export const impulseFront = (age, reach = Math.PI, raceS = IMP.RACE_S) => { const u = clamp01(age / raceS); return reach * (1 - (1 - u) * (1 - u)); };
+// the absolute index of the first ring ahead of the viewer beyond z, at ride phase p (rings travelled)
+export const firstRingAhead = (p, z = IMP.Z_START) => Math.ceil(p + z / TUN.L);
+// how many rings a kick fires at gain g (h in 0..1 from the hash): 0 at g 0, 2 or 3 at g 1, 5 at the top
+export function impulseCount(g, h) {
+  const gg = Number.isFinite(g) ? clampG(g) : 1;
+  if (!(gg > IMP.G_ON)) return 0;
+  const e = gg <= 1 ? 2 + 0.5 * gg : 2.5 + 1.25 * (gg - 1);
+  return clampN(Math.floor(e + clamp01(h) * 0.999999), IMP.MIN, IMP.TOP);
+}
+const countHash = (seed, beat) => mulberry32(hash3(seed, beat, 5501))();
+function pickRaw(seed, beat, c, salt, S) {
+  const r = mulberry32(hash3(seed, beat, 7717 + 131 * salt)), out = [];
+  for (let i = 0; i < c; i++) { const lo = Math.floor(i * S / c), hi = Math.floor((i + 1) * S / c); out.push(lo + Math.floor(r() * Math.max(1, hi - 1 - lo))); }
+  return out;
+}
+const sameRings = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+const PICK_TRIES = 6;
+// the rings one kick fires (positions 0..SPAN-1 ahead, ascending): { count, rings }
+export function kickPick(seed, beat, g, S = IMP.SPAN) {
+  const c = impulseCount(g, countHash(seed, beat));
+  if (c === 0) return { count: 0, rings: [] };
+  const cp = impulseCount(g, countHash(seed, beat - 1)), prev = [];
+  if (cp === c) for (let s = 0; s < PICK_TRIES; s++) prev.push(pickRaw(seed, beat - 1, cp, s, S));
+  for (let s = 0; s < PICK_TRIES; s++) { const p = pickRaw(seed, beat, c, s, S); if (!prev.some(q => sameRings(p, q))) return { count: c, rings: p }; }
+  const p = pickRaw(seed, beat, c, 0, S); p[c - 1] += 1;   // the last stretch never yields its last slot, so this is new
+  return { count: c, rings: p };
+}
+// the bar's chain: len rings in a row from `start`, each CHAIN_STEP_S after the one before
+export function barChain(seed, bar, g) {
+  if (!(clampG(Number.isFinite(g) ? g : 1) > IMP.G_ON)) return { start: 0, len: 0, rings: [], delays: [] };
+  const r = mulberry32(hash3(seed, bar, 3313)), len = r() < 0.5 ? IMP.CHAIN[0] : IMP.CHAIN[1], start = Math.floor(r() * (IMP.CHAIN_FROM - 1));
+  return { start, len, rings: Array.from({ length: len }, (_, i) => start + i), delays: Array.from({ length: len }, (_, i) => i * IMP.CHAIN_STEP_S) };
+}
+export const hasNeighbours = rings => rings.some((x, i) => i > 0 && x - rings[i - 1] < 2);
+export const impulsesCreate = () => ({ list: [], kicks: 0, rings: 0, perKickMin: null, perKickMax: 0, scatterMin: null, scatterMax: 0, neighbours: 0, chains: 0, chainMin: null, chainMax: 0,
+  sparks: 0, fromEnergy: 0, prevKick: 0, lastEnergyAt: -1e9, prevHighs: 0, lastHighsAt: -1e9, energyN: 0, peak: 0 });
+function impPush(I, o) { I.list.push(o); while (I.list.length > IMP.MAX) I.list.shift(); }
+// a kick at t0 (beat number `beat`, `bpb` beats a bar) with weight amp: the scatter, or on a bar's first beat the chain
+export function fireKick(I, { seed, beat, bpb = 4, t0, phase, amp, g }) {
+  const a = clamp01(amp), k0 = firstRingAhead(phase);
+  if (!(a > 0.02) || !Number.isFinite(t0) || !Number.isFinite(beat)) return 0;
+  const r = mulberry32(hash3(seed, beat, 9001)), down = ((beat % bpb) + bpb) % bpb === 0;
+  let n = 0;
+  if (down) {
+    const ch = barChain(seed, Math.floor(beat / bpb), g); let th = r() * TAU;
+    ch.rings.forEach((p, i) => { impPush(I, { t0: t0 + ch.delays[i], k: k0 + p, amp: a, th, reach: Math.PI, race: IMP.RACE_S, jag: r() * 97 }); th += 0.6 + 0.8 * r(); });
+    n = ch.len; if (n) { I.chains++; I.chainMin = I.chainMin === null ? n : Math.min(I.chainMin, n); I.chainMax = Math.max(I.chainMax, n); }
+  } else {
+    const pk = kickPick(seed, beat, g);
+    for (const p of pk.rings) impPush(I, { t0, k: k0 + p, amp: a, th: r() * TAU, reach: Math.PI, race: IMP.RACE_S, jag: r() * 97 });
+    n = pk.count; if (hasNeighbours(pk.rings)) I.neighbours++;
+    if (n) { I.scatterMin = I.scatterMin === null ? n : Math.min(I.scatterMin, n); I.scatterMax = Math.max(I.scatterMax, n); }
+  }
+  if (n) { I.kicks++; I.rings += n; I.perKickMin = I.perKickMin === null ? n : Math.min(I.perKickMin, n); I.perKickMax = Math.max(I.perKickMax, n); }
+  return n;
+}
+// a hat or a burst of highs: a short arc on one ring
+export function fireSpark(I, { seed, n, t0, phase, amp, g }) {
   const a = clamp01(amp);
-  if (!(a > 0.02) || !Number.isFinite(t0)) return false;
-  K.list.push({ t0, k0: firstRingAhead(phase), amp: a, fixed }); K.started++;
-  while (K.list.length > KICK.MAX) K.list.shift();
+  if (!(a > 0.02) || !Number.isFinite(t0) || !(clampG(Number.isFinite(g) ? g : 1) > IMP.G_ON)) return false;
+  const r = mulberry32(hash3(seed, n, 6143)), [r0, r1] = IMP.SPARK_REACH;
+  impPush(I, { t0, k: firstRingAhead(phase) + Math.floor(r() * IMP.SPAN), amp: a * IMP.SPARK, th: r() * TAU, reach: r0 + (r1 - r0) * r(), race: IMP.SPARK_RACE_S, jag: r() * 97 });
+  I.sparks++;
   return true;
 }
-export function energyOnset(K, kick, t) {
-  const k = Number.isFinite(kick) ? kick : 0, on = k > KICK.ENERGY_ON && K.prevKick <= KICK.ENERGY_ON && t - K.lastEnergyAt >= KICK.ENERGY_GAP_S;
-  K.prevKick = k; if (on) K.lastEnergyAt = t;
+// the section's one bright ring (part 1's, kept): a whole-ring impulse on the first ring ahead, not the beat knob's
+export function fireSection(I, t0, phase) { impPush(I, { t0, k: firstRingAhead(phase), amp: 1, th: 0, reach: Math.PI, race: IMP.RACE_S, jag: 11, fixed: true }); }
+export function energyOnset(I, kick, t) {
+  const k = Number.isFinite(kick) ? kick : 0, on = k > IMP.ENERGY_ON && I.prevKick <= IMP.ENERGY_ON && t - I.lastEnergyAt >= IMP.ENERGY_GAP_S;
+  I.prevKick = k; if (on) I.lastEnergyAt = t;
   return on;
 }
-// the lights as the shader reads them: MAX × [ring index now (absolute, fractional), brightness, 0, 0]
-export function kickUniforms(K, t, terms, out = new Float32Array(4 * KICK.MAX)) {
-  K.list = K.list.filter(k => t - k.t0 < 2.5);
-  out.fill(0);
-  let peak = 0;
-  K.list.forEach((k, i) => { const age = Math.max(0, t - k.t0), e = (k.fixed ? 1 : terms.kick) * kickEnv(age) * k.amp; out[4 * i] = k.k0 + KICK.RUN_RATE * age; out[4 * i + 1] = e; peak = Math.max(peak, e); });
-  return { u: out, peak, n: K.list.length };
+export function highsOnset(I, highs, t) {
+  const h = Number.isFinite(highs) ? highs : 0, on = h > IMP.HIGHS_ON && I.prevHighs <= IMP.HIGHS_ON && t - I.lastHighsAt >= IMP.HIGHS_GAP_S;
+  I.prevHighs = h; if (on) I.lastHighsAt = t;
+  return on;
+}
+// the impulses as the shader reads them: MAX × [ring (relative to kBase), brightness, origin angle, arc half-width]
+// and MAX × [jag seed, 0, 0, 0]
+export function impulseUniforms(I, t, terms, kBase, out = new Float32Array(4 * IMP.MAX), out2 = new Float32Array(4 * IMP.MAX)) {
+  I.list = I.list.filter(o => t - o.t0 < IMP.LIFE_S);
+  out.fill(0); out2.fill(0);
+  let peak = 0, lit = 0;
+  I.list.forEach((o, i) => {
+    const age = t - o.t0, e = age < 0 ? 0 : (o.fixed ? 1 : terms.kick) * impulseEnv(age) * o.amp;
+    out[4 * i] = o.k - kBase; out[4 * i + 1] = e; out[4 * i + 2] = o.th; out[4 * i + 3] = age < 0 ? 0 : impulseFront(age, o.reach, o.race);
+    out2[4 * i] = o.jag;
+    if (e > 0.01) lit++;
+    peak = Math.max(peak, e);
+  });
+  I.peak = Math.max(I.peak, peak);
+  return { u: out, u2: out2, peak, lit, n: I.list.length };
 }
 
-// ---------------------------------------------------------------- colour: runs of rings, the colour knob
-// pink #ff2e88, cyan #22e6ff, orange #ff8a1f; accent white-blue #dff6ff (the far glow and the kick's ring); walls
-// violet-black #07030f. Colour knob 0: pink and cyan only; 1: orange joins (a run is orange with probability k/3).
+// ---------------------------------------------------------------- colour: runs of rings, the colour sets (button 3)
+// pink #ff2e88, cyan #22e6ff, orange #ff8a1f; accent white-blue #dff6ff (the far glow and the impulses' cores); walls
+// violet-black #07030f. Part 3: the colour knob gave way to the change knob; button 3 steps through COLOUR_SETS (the
+// hue weights of a run: pink, cyan, orange). Set 0 is part 1's default look (the knob in the middle: orange a sixth).
+// The runs still change by themselves at every section (a new colour seed).
 export const HEX = { pink: '#ff2e88', cyan: '#22e6ff', orange: '#ff8a1f', accent: '#dff6ff', wall: '#07030f' };
 export const lin = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(v => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)));
-export function runColour(colourSeed, run, colourKnob) {   // 0 pink, 1 cyan, 2 orange
+export function runColour(colourSeed, run, colourKnob) {   // 0 pink, 1 cyan, 2 orange (part 1's knob, kept for set 0)
   const r = mulberry32(hash3(colourSeed, run, 97)), a = r(), b = r();
   if (b < clamp01(colourKnob) / 3) return 2;
   return a < 0.5 ? 0 : 1;
+}
+export const COLOUR_SETS = [
+  { name: 'pink and cyan, a little orange', w: [5, 5, 2] },
+  { name: 'pink and cyan', w: [1, 1, 0] },
+  { name: 'all three', w: [1, 1, 1] },
+  { name: 'pink and orange', w: [1, 0, 1] },
+];
+export const colourSetOf = i => ((Math.round(Number.isFinite(i) ? i : 0) % COLOUR_SETS.length) + COLOUR_SETS.length) % COLOUR_SETS.length;
+export function runColourSet(colourSeed, run, set) {
+  const w = COLOUR_SETS[colourSetOf(set)].w, sum = w[0] + w[1] + w[2], x = mulberry32(hash3(colourSeed, run, 197))() * sum;
+  return x < w[0] ? 0 : x < w[0] + w[1] ? 1 : 2;
 }
 
 // ---------------------------------------------------------------- silence, no-beat, knobs (as 28 and 18 b)

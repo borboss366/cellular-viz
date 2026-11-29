@@ -1,6 +1,6 @@
-// 29 · Neon Tunnel (docs/CELLULAR_VIZ_BRIEF_NEON_TUNNEL.md, part 1): the maths in experiments/29-neon-tunnel-math.mjs (the
-// bend, the comfort caps, the ride on the beat, the kick's running light, the path), the scene module run against a
-// stand-in WebGL2 context (init, frames, dispose frees everything), and the page's wiring.
+// 29 · Neon Tunnel (docs/CELLULAR_VIZ_BRIEF_NEON_TUNNEL.md, parts 1 and 3): the maths in experiments/29-neon-tunnel-math.mjs
+// (the bend, the comfort caps, the ride on the beat, the path and the change knob, the kicks as electric impulses), the
+// scene module run against a stand-in WebGL2 context (init, frames, dispose frees everything), and the page's wiring.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -31,11 +31,12 @@ function fakeGL() {
   });
   return { gl, live, calls };
 }
-function run(sc, n, { t0 = 0, beats0 = 0, g = 1, w = 1, speed = 0.5, turn = 0.6, qaTarget = null, energy = () => ({ kick: 0, level: 0, bands: {} }) } = {}) {
+function run(sc, n, { t0 = 0, beats0 = 0, g = 1, w = 1, speed = 0.5, turn = 0.6, change = M.CHANGE.DEFAULT, qaTarget = null, pointer = null, energy = () => ({ kick: 0, level: 0, bands: {} }) } = {}) {
   for (let f = 0; f < n; f++) {
     const t = t0 + f * DT, beats = beats0 + f / 30, prev = beats0 + (f - 1) / 30;
     const kicks = f > 0 && Math.floor(beats) > Math.floor(prev) ? [(beats - Math.floor(beats)) * 0.5] : [];
-    sc.frame({ t, beats, bpb: 4, bpm: 120, now: t * 1000, kicks, beatWeight: w, energy: energy(f), controls: { beatGain: g, speed, turn, colour: 0.5, intensity: 1, qaTarget } });
+    const pt = typeof pointer === 'function' ? pointer(t) : pointer;
+    sc.frame({ t, beats, bpb: 4, bpm: 120, now: t * 1000, kicks, beatWeight: w, energy: energy(f), controls: { beatGain: g, speed, turn, change, intensity: 1, qaTarget, pointer: pt } });
   }
   return sc.qa.metrics;
 }
@@ -109,17 +110,19 @@ test('29 one ring a beat at each speed, back on the grid after a change', () => 
   assert.ok(n.phase > 1 && n.phase < 3, `no beat: a calm drift (${n.phase} rings in 10 s)`);
 });
 
-test('29 the kick: g scales it under its cap, the light runs down the tunnel ring by ring', () => {
+// part 3 changed this test: the kick's light no longer runs down the tunnel (the impulses replace it), so the running
+// assertions became the impulse's: it stays on its ring, one rise and one fall, a fifth of a second
+test('29 the kick: g scales it under its cap; an impulse stays on its ring, rises once and falls', () => {
   assert.deepEqual(M.beatTerms(1), { g: 1, kick: 0.9 }); assert.deepEqual(M.beatTerms(0), { g: 0, kick: 0 }); assert.equal(M.beatTerms(3).kick, 1.8);
   assert.equal(M.beatGainOf({}, 1, null), 1); assert.equal(M.beatGainOf({ beatGain: () => 2 }, 1, 0), 0);
-  let peak = 0; for (let i = 0; i <= 2000; i++) peak = Math.max(peak, M.kickEnv(i / 2000)); assert.ok(close(peak, 1, 1e-3));
-  const K = M.kicksCreate(); M.kickAdd(K, 0, 7.3, 1);
-  assert.equal(K.list[0].k0, M.firstRingAhead(7.3)); assert.ok((K.list[0].k0 - 7.3) * M.TUN.L >= M.KICK.Z_START, 'the nearest ring ahead');
-  const a = M.kickUniforms(K, 0.1, M.beatTerms(1)), b = M.kickUniforms(K, 0.4, M.beatTerms(1));
-  assert.ok(close(b.u[0] - a.u[0], 0.3 * M.KICK.RUN_RATE, 1e-9) && b.u[1] < a.u[1], 'the light runs away and fades');
-  for (const g of [1, 3]) { const K2 = M.kicksCreate(); M.kickAdd(K2, 0, 0, 1); let prev = Infinity; for (let f = 6; f < 60; f++) { const u = M.kickUniforms(K2, f / 60, M.beatTerms(g)); assert.ok(u.peak < prev && u.peak <= 1.8 + 1e-9); prev = u.peak; } }
-  const K0 = M.kicksCreate(); M.kickAdd(K0, 0, 0, 1); M.kickAdd(K0, 0, 0, 1, true);
-  const u0 = M.kickUniforms(K0, 0.05, M.beatTerms(0)); assert.equal(u0.u[1], 0); assert.ok(u0.u[5] > 0.5, 'the section\'s bright ring is not the beat knob\'s');
+  let peak = 0; for (let i = 0; i <= 2000; i++) peak = Math.max(peak, M.impulseEnv(i / 2000 * M.IMP.LIFE_S)); assert.ok(close(peak, 1, 1e-3));
+  const I = M.impulsesCreate(); M.fireKick(I, { seed: 1, beat: 5, t0: 0, phase: 7.3, amp: 1, g: 1 });
+  const k0 = M.firstRingAhead(7.3); assert.ok((k0 - 7.3) * M.TUN.L >= M.IMP.Z_START, 'counted from the first ring ahead');
+  const a = M.impulseUniforms(I, 0.03, M.beatTerms(1), 0), b = M.impulseUniforms(I, 0.15, M.beatTerms(1), 0);
+  assert.equal(a.u[0], b.u[0], 'the impulse stays on its ring'); assert.ok(b.u[1] < a.u[1], 'and fades');
+  for (const g of [1, 3]) { const I2 = M.impulsesCreate(); M.fireKick(I2, { seed: 1, beat: 5, t0: 0, phase: 0, amp: 1, g }); let prev = Infinity; for (let f = 2; f < 20; f++) { const u = M.impulseUniforms(I2, f / 60, M.beatTerms(g), 0); assert.ok(u.peak < prev && u.peak <= 1.8 + 1e-9); prev = u.peak; } }
+  const I0 = M.impulsesCreate(); M.fireKick(I0, { seed: 1, beat: 5, t0: 0, phase: 0, amp: 1, g: 0 }); M.fireSection(I0, 0, 0);
+  const u0 = M.impulseUniforms(I0, 0.03, M.beatTerms(0), 0); assert.equal(u0.n, 1, 'g 0: no kick impulse'); assert.ok(u0.u[1] > 0.5, 'the section\'s bright ring is not the beat knob\'s');
 });
 
 test('29 the path, the colours and the knobs', () => {
@@ -131,6 +134,12 @@ test('29 the path, the colours and the knobs', () => {
   assert.deepEqual(M.sectionPlan(4, 9), M.sectionPlan(4, 9), 'seeded');
   let o0 = 0, o1 = 0; for (let r = 0; r < 300; r++) { if (M.runColour(5, r, 0) === 2) o0++; if (M.runColour(5, r, 1) === 2) o1++; }
   assert.equal(o0, 0, 'colour knob 0: pink and cyan only'); assert.ok(o1 > 60 && o1 < 140, `colour knob 1: orange joins (${o1}/300)`);
+  // part 3: the colour sets button 3 steps through
+  const hues = set => { const c = [0, 0, 0]; for (let r = 0; r < 600; r++) c[M.runColourSet(5, r, set)]++; return c; };
+  assert.equal(hues(1)[2], 0, 'set 1: pink and cyan only'); assert.equal(hues(3)[1], 0, 'set 3: no cyan');
+  assert.ok(hues(0)[2] > 50 && hues(0)[2] < 150, `set 0: a little orange (${hues(0)[2]}/600), part 1's default`); assert.ok(hues(2).every(n => n > 150), 'set 2: all three');
+  assert.equal(M.colourSetOf(4), 0, 'the button wraps round');
+  assert.notDeepEqual([0, 1, 2, 3, 4, 5, 6, 7].map(r => M.runColourSet(M.sectionPlan(1, 1).colourSeed, r, 2)), [0, 1, 2, 3, 4, 5, 6, 7].map(r => M.runColourSet(M.sectionPlan(1, 2).colourSeed, r, 2)), 'the runs change by themselves at sections');
   assert.ok(M.inBuild(12) && M.inBuild(15.5) && !M.inBuild(11.9) && !M.inBuild(16));
   const p = M.pickupCreate(), knobs = [0.2, 0.9, 0.1, 0.5, null, null, null, null];
   assert.equal(M.pickup(p, 3, knobs), null); knobs[2] = 0.4; assert.equal(M.pickup(p, 3, knobs), 0.4);
@@ -156,9 +165,11 @@ test('29 scene: init, frames on the beat, turns under the caps, g 0, no-beat, di
   assert.ok(m.kicksFromEnergy >= 9 && m.kicksStarted - before === m.kicksFromEnergy, `no-beat: ${m.kicksFromEnergy}`);
   m = run(sc, 600, { t0: 27, beats0: 54, w: 0 });
   assert.ok(m.glow < M.ACT.GLOW_MIN + 0.05 && m.glow >= M.ACT.GLOW_MIN, 'silence: still lit, at half light');
-  assert.equal(sc.press(1, 0, 40000), true); assert.equal(sc.press(2, 0, 40000), true); assert.equal(sc.press(5, 0, 40000), false);
+  assert.equal(sc.press(1, 0, 40000), true); assert.equal(sc.press(2, 0, 40000), true); assert.equal(sc.press(3, 0, 40000), true); assert.equal(sc.press(5, 0, 40000), false);
+  const set0 = sc.qa.view.colourSet;
   run(sc, 1, { t0: 40, beats0: 80 });
-  assert.deepEqual(sc.qa.triggerLog.slice(-3).map(e => e.fired), [true, true, false]);
+  assert.deepEqual(sc.qa.triggerLog.slice(-4).map(e => e.fired), [true, true, true, false]);
+  assert.equal(sc.qa.view.colourSet, (set0 + 1) % M.COLOUR_SETS.length, 'button 3: the next colour set');
   assert.equal(sc.qa.view.goal.x, 0, 'recentre'); assert.equal(sc.qa.view.morph < 1, true, 'the next shape morphs in');
   sc.dispose();
   assert.equal(live.size, 0, `left after dispose: ${[...live].map(o => o.kind).join(', ')}`);
@@ -171,13 +182,165 @@ test('29 conventions: four knobs, clock time, seeded, capture, drop hook, #85 ma
   }
   for (const s of ['panic.js', 'clock.js', 'audio-in.js']) assert.ok(PAGE.includes(`<script src="${s}"></script>`), s);
   assert.ok(PAGE.includes("getContext('webgl2', { antialias: false, alpha: false"));
-  for (const [k, n] of [['beatKnob', 1], ['speedKnob', 2], ['turnKnob', 3], ['colourKnob', 4]]) assert.ok(PAGE.includes(`knobParam('${k}', ${n})`), k);
+  for (const [k, n] of [['beatKnob', 1], ['speedKnob', 2], ['turnKnob', 3], ['changeKnob', 4]]) assert.ok(PAGE.includes(`knobParam('${k}', ${n})`), k);
+  assert.ok(!PAGE.includes("knobParam('colourKnob'"), 'part 3: the colour knob gave way');
   assert.ok(PAGE.includes('M.beatGainOf(clock, params.beatKnob, params.beatGain)'));
   assert.ok(PAGE.includes('window.__qaNextDrop = b => window.__qaSectionDrop(b, 16, 12)'));
   for (const s of ['audio.due(BEAT_LANES)', 'audio.frameStart(now)', 'audio.readEnergy()', 'window.__panicError', "__panic.calm('init error')"]) assert.ok(PAGE.includes(s), s);
   for (const s of ['checkFramebufferStatus', 'getShaderInfoLog', 'EXT_color_buffer_float']) assert.ok(SCENE.includes(s), s);
-  assert.deepEqual(MACROS.map(m => m.name), ['speed', 'turn', 'colour', 'intensity']);
-  assert.deepEqual(TRIGGERS.map(t => t.key), ['Z', 'X'], 'not B or ` (panic.js)');
+  assert.deepEqual(MACROS.map(m => m.name), ['speed', 'turn', 'change', 'intensity'], 'part 3: change takes colour\'s place');
+  assert.deepEqual(TRIGGERS.map(t => t.key), ['Z', 'X', 'C'], 'not B or ` (panic.js); part 3: C the colour sets');
   const sc = createScene();
   for (const k of ['init', 'resize', 'frame', 'press', 'release', 'dispose', 'reset']) assert.equal(typeof sc[k], 'function', k);
+});
+
+// ---------------------------------------------------------------- part 3 (the brief's Part 3 checks)
+const G_GRID = [0, 0.02, 0.1, 0.5, 1, 1.5, 2, 2.5, 3];
+test('29 impulses: the count stays in 2..5 and follows the gain, 0 at gain 0, 2 or 3 at gain 1, 5 at the top; never every ring', () => {
+  for (let beat = 0; beat < 2000; beat++) {
+    assert.equal(M.kickPick(3, beat, 0).count, 0, 'g 0: none');
+    const c1 = M.kickPick(3, beat, 1).count; assert.ok(c1 === 2 || c1 === 3, `g 1: ${c1}`);
+    assert.equal(M.kickPick(3, beat, 3).count, 5, 'the top: five');
+    for (const g of G_GRID.slice(2)) { const p = M.kickPick(3, beat, g); assert.ok(p.count >= 2 && p.count <= 5 && p.rings.length === p.count); assert.ok(p.count < M.IMP.SPAN, 'never every ring'); }
+  }
+  for (let i = 0; i < 200; i++) { const h = i / 200; let prev = 0; for (const g of G_GRID) { const c = M.impulseCount(g, h); assert.ok(c >= prev, `the count follows the gain (h ${h}, g ${g})`); prev = c; } }
+  const mean = g => { let s = 0; for (let b = 0; b < 1000; b++) s += M.kickPick(1, b, g).count; return s / 1000; };
+  assert.ok(mean(0.5) < mean(1) && mean(1) < mean(2) && mean(2) < mean(3), 'more rings as the knob goes up');
+  assert.ok(M.IMP.TOP < M.IMP.SPAN && M.barChain(1, 3, 3).len < M.IMP.SPAN, 'never every ring, the chain neither');
+});
+test('29 impulses: the rings differ kick to kick, come from the seed and the beat, are never neighbours, spread along', () => {
+  for (const seed of [1, 7, 4242]) for (const g of [0.5, 1, 2, 3]) {
+    for (let beat = 1; beat < 1500; beat++) {
+      const p = M.kickPick(seed, beat, g), q = M.kickPick(seed, beat - 1, g);
+      assert.notDeepEqual(p.rings, q.rings, `seed ${seed} g ${g} beat ${beat}: a fresh pick`);
+      assert.ok(!M.hasNeighbours(p.rings), `no neighbours: ${p.rings}`);
+      assert.ok(p.rings.every((x, i) => x >= 0 && x < M.IMP.SPAN && (i === 0 || x > p.rings[i - 1])), 'inside the visible rings, ascending');
+      p.rings.forEach((x, i) => assert.ok(x >= Math.floor(i * M.IMP.SPAN / p.count) && x < Math.floor((i + 1) * M.IMP.SPAN / p.count), `spread along the tunnel, one a stretch: ${p.rings}`));
+    }
+    assert.deepEqual(M.kickPick(seed, 77, g), M.kickPick(seed, 77, g), 'the same seed and beat, the same rings');
+  }
+  let differ = 0; for (let b = 0; b < 100; b++) if (JSON.stringify(M.kickPick(1, b, 1)) !== JSON.stringify(M.kickPick(2, b, 1))) differ++;
+  assert.ok(differ > 80, 'another seed, other rings');
+  // the scene's own record: no kick ever picked neighbours
+  const I = M.impulsesCreate(); for (let b = 0; b < 400; b++) M.fireKick(I, { seed: 9, beat: b, t0: b / 2, phase: b, amp: 1, g: 1 + (b % 3) });
+  assert.equal(I.neighbours, 0); assert.ok(I.perKickMin >= 2 && I.perKickMax <= 5);
+});
+test('29 impulses: the bar\'s first beat sends a chain down 3 or 4 rings in a row, in order', () => {
+  const lens = new Set();
+  for (let bar = 0; bar < 500; bar++) {
+    const ch = M.barChain(5, bar, 1); lens.add(ch.len);
+    assert.ok(ch.len === 3 || ch.len === 4);
+    ch.rings.forEach((r, i) => { if (i) { assert.equal(r, ch.rings[i - 1] + 1, 'rings in a row'); assert.ok(ch.delays[i] > ch.delays[i - 1], 'one after the other'); } });
+    assert.ok(ch.rings[ch.len - 1] < M.IMP.SPAN);
+  }
+  assert.deepEqual([...lens].sort(), [3, 4]); assert.equal(M.barChain(5, 3, 0).len, 0, 'g 0: no chain');
+  const I = M.impulsesCreate(), n = M.fireKick(I, { seed: 5, beat: 8, bpb: 4, t0: 1, phase: 10, amp: 1, g: 1 });   // beat 8: a bar's first
+  assert.equal(n, M.barChain(5, 2, 1).len); assert.equal(I.chains, 1);
+  const ks = I.list.map(o => o.k), ts = I.list.map(o => o.t0);
+  ks.forEach((k, i) => { if (i) { assert.equal(k, ks[i - 1] + 1); assert.ok(ts[i] > ts[i - 1]); } });
+  // it fires in order: at a moment between two steps the earlier rings are lit and the later not yet
+  const u = M.impulseUniforms(I, 1 + M.IMP.CHAIN_STEP_S * 1.5, M.beatTerms(1), 0);
+  assert.ok(u.u[1] > 0 && u.u[5] > 0 && u.u[9] === 0, 'the chain runs ring by ring');
+  assert.equal(M.fireKick(M.impulsesCreate(), { seed: 5, beat: 9, bpb: 4, t0: 1, phase: 10, amp: 1, g: 1 }) >= 2, true, 'other beats: the scatter');
+});
+test('29 impulses: one rise and one fall in about a fifth of a second, the arc racing round; sparks cover part of a ring', () => {
+  const xs = []; for (let i = 0; i <= 400; i++) xs.push(M.impulseEnv(i / 1000));
+  const top = xs.indexOf(Math.max(...xs));
+  for (let i = 1; i <= top; i++) assert.ok(xs[i] >= xs[i - 1], 'rises'); for (let i = top + 1; i < xs.length; i++) assert.ok(xs[i] <= xs[i - 1], 'then falls, no flicker');
+  assert.ok(top < 40 && xs[200] < 0.15 && xs[350] === 0, `peak at ${top} ms, ${xs[200]} at 0.2 s, gone by ${M.IMP.LIFE_S} s`);
+  assert.ok(close(M.impulseFront(M.IMP.RACE_S), Math.PI) && M.impulseFront(0) === 0 && M.impulseFront(M.IMP.RACE_S / 2) < Math.PI, 'the arc races both ways to the far side');
+  const I = M.impulsesCreate();
+  for (let n = 0; n < 50; n++) assert.ok(M.fireSpark(I, { seed: 1, n, t0: 0, phase: 0, amp: 1, g: 1 }));
+  for (const o of I.list) assert.ok(o.reach >= M.IMP.SPARK_REACH[0] && o.reach <= M.IMP.SPARK_REACH[1] && o.reach < Math.PI && o.amp < 1, 'a short, small arc');
+  assert.equal(M.fireSpark(M.impulsesCreate(), { seed: 1, n: 0, t0: 0, phase: 0, amp: 1, g: 0 }), false, 'g 0: no sparks');
+});
+test('29 the change knob: each step its bars, a change on a bar line, the glide over half the gap', () => {
+  assert.deepEqual(M.CHANGE.STEPS, [0, 16, 8, 4, 2, 1]);
+  assert.deepEqual([0, 0.1, 0.2, 0.4, 0.55, 0.7, 0.9, 1].map(M.changeEvery), [0, 0, 16, 8, 4, 2, 1, 1], 'it snaps to the steps');
+  assert.equal(M.changeEvery(M.CHANGE.DEFAULT), 16, 'untouched: every 16 bars, as part 1');
+  for (const every of M.CHANGE.STEPS) {
+    const C = M.changeCreate(); let lastAt = null;
+    for (let f = 0; f <= 64 * 137; f++) {   // 137 frames a bar: frames never land on the bar line itself
+      const bars = 0.3 + f / 137, p = M.changeStep(C, 1, bars, every);
+      if (p.at !== lastAt && lastAt !== null) { assert.ok(Number.isInteger(p.at) && p.at % every === 0, `a change at bar ${p.at}`); assert.ok(bars - p.at < 1 / 137 + 1e-9, 'starts on that bar line'); }
+      lastAt = p.at;
+    }
+    if (every === 0) assert.equal(C.n, 0, 'hold: the target holds');
+    else { assert.ok(C.gaps.length >= 64 / every - 2 && C.gaps.every(g => g === every), `every ${every}: gaps ${[...new Set(C.gaps)]}`); assert.ok(C.offBarMax <= 1 / 137 + 1e-9); }
+  }
+  // the glide: from where it was to the new waypoint over half the gap
+  for (const every of [16, 4, 1]) {
+    const C = M.changeCreate(); M.changeStep(C, 2, every * 3 - 0.01, every); const a = M.changeStep(C, 2, every * 3, every), to = M.WAYPOINTS[a.wp];
+    const mid = M.changeStep(C, 2, every * 3 + every * M.CHANGE.GLIDE * 0.5, every), end = M.changeStep(C, 2, every * 3 + every * M.CHANGE.GLIDE, every);
+    assert.ok(Math.hypot(end.x - to[0], end.y - to[1]) < 1e-9, 'arrived (as a goal) at half the gap');
+    assert.ok(Math.hypot(mid.x - to[0], mid.y - to[1]) > 1e-6 || Math.hypot(a.x - to[0], a.y - to[1]) < 1e-9, 'gliding on the way');
+  }
+  // at 16 a change falls on the section lines and goes to part 1's waypoint
+  const C = M.changeCreate(); for (let b = 0; b < 100; b += 0.05) M.changeStep(C, 1, b, 16);
+  assert.equal(C.to, M.sectionPlan(1, Math.floor(99.95 / 16)).wp); assert.equal(C.at % 16, 0);
+  // a knob turned mid-way: the next change waits for a bar line of the new step; never between bars
+  const D = M.changeCreate(); for (let b = 0; b < 17.5; b += 0.01) M.changeStep(D, 1, b, 16); const n0 = D.n;
+  for (let b = 17.5; b < 18.6; b += 0.01) M.changeStep(D, 1, b, 1); assert.equal(D.n, n0 + 1); assert.equal(D.at, 18);
+  // turn 0 still a straight tunnel; hold has no wobble
+  for (let b = 0; b < 50; b += 1.7) { const p = M.changeTarget({ x: 0.85, y: 0.75 }, b, 0, 1); assert.ok(Math.abs(p.x) < 1e-12 && Math.abs(p.y) < 1e-12); }
+  assert.deepEqual(M.changeTarget({ x: 0.5, y: -0.5 }, 3.3, 1, 0), { x: 0.5, y: -0.5 }, 'hold: still');
+});
+test('29 the change knob: the turning cap holds at the fastest step, targets in opposite corners; the caps unchanged', () => {
+  assert.deepEqual(M.COMFORT, { TURN_RATE_MAX: 0.35, TURN_ACC_MAX: 0.6, TURN_TAU: 1.2, ROLL_MAX: 15 * Math.PI / 180, ROLL_RATE_MAX: 10 * Math.PI / 180, ROLL_GAIN: 0.3, WIDEN_MAX: 0.12, WIDEN_RATE_MAX: 0.06 }, 'part 1\'s caps, unchanged');
+  // every bar (2 s at 120 bpm) the goal glides corner to opposite corner over half a bar
+  const barS = 2, corners = [[-1, -1], [1, 1]];
+  let s = { x: 0, y: 0, vx: 0, vy: 0 }, maxV = 0, maxA = 0, maxStep = 0, maxRoll = 0, roll = 0, far = 0;
+  for (let f = 0; f < 60 * 120; f++) {
+    const t = f * DT, bar = Math.floor(t / barS), u = (t / barS - bar) / M.CHANGE.GLIDE, g = M.glide(corners[bar % 2], corners[(bar + 1) % 2], u);
+    const n = M.easeTarget(s, { x: g[0], y: g[1] }, DT);
+    maxV = Math.max(maxV, Math.hypot(n.vx, n.vy)); maxA = Math.max(maxA, Math.hypot(n.vx - s.vx, n.vy - s.vy) / DT); maxStep = Math.max(maxStep, Math.hypot(n.x - s.x, n.y - s.y));
+    const nr = M.rollStep(roll, n.x, DT); maxRoll = Math.max(maxRoll, Math.abs(nr)); roll = nr; s = n; far = Math.max(far, Math.abs(s.x));
+  }
+  assert.ok(maxV <= M.COMFORT.TURN_RATE_MAX + 1e-9 && maxA <= M.COMFORT.TURN_ACC_MAX + 1e-6 && maxStep <= M.COMFORT.TURN_RATE_MAX * DT + 1e-9, `v ${maxV}, a ${maxA}`);
+  assert.ok(maxRoll <= M.COMFORT.ROLL_MAX + 1e-12);
+  assert.ok(far < 1, `the ride never reaches a corner before the next change comes (|x| up to ${far.toFixed(2)}): correct, the cap is not raised`);
+  // the scheduler itself at its fastest step and the turn knob at the corners
+  const C = M.changeCreate(); s = { x: 0, y: 0, vx: 0, vy: 0 }; maxV = 0;
+  for (let f = 0; f < 60 * 120; f++) { const bars = f * DT / barS, p = M.changeStep(C, 3, bars, 1), g = M.changeTarget(p, bars, 1, 1), n = M.easeTarget(s, g, DT); maxV = Math.max(maxV, Math.hypot(n.vx, n.vy)); s = n; }
+  assert.ok(C.n >= 59 && maxV <= M.COMFORT.TURN_RATE_MAX + 1e-9, `${C.n} changes, v ${maxV}`);
+});
+test('29 scene, part 3: impulses per kick, g 0 none, chains on the 1, no-beat fires from the music, silence fires nothing, the change knob and the pointer', () => {
+  const { gl } = fakeGL(), sc = createScene();
+  sc.init(gl, { width: 960, height: 540, seed: 1 });
+  let m = run(sc, 1200, { g: 1 });
+  let I = m.impulses;
+  assert.ok(I.kicks >= 38 && I.perKickMin >= 2 && I.perKickMax <= 4 && I.neighbours === 0, `g 1: ${JSON.stringify(I)}`);
+  assert.ok(I.scatterMin >= 2 && I.scatterMax <= 3, 'g 1: two or three scattered rings a kick');
+  assert.ok(I.chains >= 9 && I.chainMin >= 3 && I.chainMax <= 4, 'a chain each bar');
+  assert.ok(I.sparks >= 30, `the off-beat hats throw sparks (${I.sparks})`);
+  assert.ok(I.peak > 0 && I.peak <= 0.9 + 1e-9, `g 1: the light at most 0.9 (${I.peak})`);
+  const k0 = I.kicks, s0 = I.sparks;
+  m = run(sc, 300, { t0: 20, beats0: 40, g: 0 }); I = m.impulses;
+  assert.equal(I.kicks, k0, 'g 0: no impulses'); assert.equal(I.sparks, s0, 'g 0: no sparks'); assert.equal(m.beat.now, 0);
+  m = run(sc, 300, { t0: 25, beats0: 50, g: 3 }); I = m.impulses;
+  assert.equal(I.perKickMax, 5, 'the top: five'); assert.equal(I.scatterMax, 5); assert.ok(I.peak <= M.BEAT.KICK_CAP + 1e-9);
+  const k1 = I.kicks;
+  m = run(sc, 300, { t0: 30, beats0: 60, w: 0, energy: f => ({ kick: 0.9 * Math.exp(-(f % 30) / 9), level: 0.5, bands: {} }) }); I = m.impulses;
+  assert.ok(I.fromEnergy >= 9 && I.kicks - k1 === I.fromEnergy - 0, `no-beat: the music's kicks fire the rings (${I.fromEnergy})`);
+  const k2 = I.kicks, s2 = I.sparks;
+  m = run(sc, 600, { t0: 35, beats0: 70, w: 0 }); I = m.impulses;
+  assert.equal(I.kicks, k2, 'silence: nothing fires'); assert.equal(I.sparks, s2); assert.equal(m.impulses.lit, 0);
+  // the change knob: every bar, hold
+  m = run(sc, 30 * 4 * 12, { t0: 50, beats0: 100, change: 1, turn: 1 });
+  assert.equal(m.change.every, 1); assert.ok(m.change.changes >= 10 && m.change.gapMin === 1 && m.change.gapMax === 1, JSON.stringify(m.change));
+  assert.ok(m.maxTurn <= M.COMFORT.TURN_RATE_MAX + 1e-9 && m.maxRollDeg <= 15 + 1e-9, 'the caps hold');
+  const n1 = m.change.changes;
+  m = run(sc, 30 * 4 * 12, { t0: 80, beats0: 148, change: 0 });
+  assert.equal(m.change.every, 0); assert.equal(m.change.changes, n1, 'hold: no change');
+  // a pointer from outside: the change knob does nothing
+  m = run(sc, 30 * 4 * 6, { t0: 110, beats0: 196, change: 1, turn: 1, pointer: t => ({ x: 0.4, y: -0.3, t }) });
+  assert.equal(sc.qa.view.source, 'pointer'); assert.ok(Math.abs(sc.qa.view.goal.x - 0.4) < 1e-9 && Math.abs(sc.qa.view.goal.y + 0.3) < 1e-9, 'the pointer holds the goal');
+  sc.dispose();
+});
+test('29 page, part 3: the change knob, the colour button, hats, __qa', () => {
+  for (const s of ["params.changeKnob = knobParam('changeKnob', 4)", "change: M.knobOr(clock, picks, params.changeKnob, params.macro[2])", "const BEAT_LANES = ['kick', 'hat']",
+    "$('t3').onclick = () => pressTrigger(3)", "'zxc'.indexOf", "['colourSet', 0, 3]", 'get impulses()', 'get change()', 'comfort: { ...M.COMFORT }', 'kicks, hats, beatWeight']) assert.ok(PAGE.includes(s), s);
+  const set = JSON.parse(read('set.json')), neon = set.scenes.find(x => x.page === '29-neon-tunnel.html');
+  assert.deepEqual(neon.query, { speedKnob: '2', turnKnob: '3', changeKnob: '4' }, 'set.json: change on knob 4, speed 2, turn 3');
+  assert.equal(TRIGGERS[2].name, 'colours');
 });

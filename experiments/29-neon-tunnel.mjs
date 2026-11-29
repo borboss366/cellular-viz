@@ -1,19 +1,24 @@
 // 29 · Neon Tunnel: a #85 module (init / resize / frame / press / release / dispose / reset, qa), built with the scene
-// skill (.claude/skills/webgl-scene/SKILL.md) from docs/CELLULAR_VIZ_BRIEF_NEON_TUNNEL.md (#329), part 1: the scene
-// with its own seeded path and the turn knob. Maths in 29-neon-tunnel-math.mjs.
-// The look (the brief's five lines):
+// skill (.claude/skills/webgl-scene/SKILL.md) from docs/CELLULAR_VIZ_BRIEF_NEON_TUNNEL.md (#329), part 1 (the scene with
+// its own seeded path and the turn knob) and part 3 (the change knob, the beat as electric impulses). Maths in
+// 29-neon-tunnel-math.mjs.
+// The look (the brief's five lines, as part 3 leaves them):
 //   reference  a 1980s neon tunnel ride: laser rings and a grid floor, as on synthwave sleeves and arcade racers
-//   palette    walls violet-black #07030f; rings hot pink #ff2e88, cyan #22e6ff, orange #ff8a1f in runs of 4; the floor
-//              grid orange fading to pink; accent white-blue #dff6ff for the far glow and the kick's ring
+//   palette    walls violet-black #07030f; rings hot pink #ff2e88, cyan #22e6ff, orange #ff8a1f in runs of 4 (button 3
+//              steps the colour set); the floor grid orange fading to pink; accent white-blue #dff6ff for the far glow
+//              and the impulses' cores
 //   light      everything is lit by the rings: thin cores, soft halos, a little light spilt on the wall round each ring;
-//              between them faint stars and spirals, so no part of the frame is empty; the far glow and the kick's
-//              ring are the brightest things and both are small
+//              between them faint stars and spirals, so no part of the frame is empty; the far glow and the impulses
+//              are the brightest things and all are small
 //   motion     one ring passes per beat (the speed knob: half, one or two a beat); across a bar the tunnel leans into
-//              its turn and the colour runs come toward the viewer; every 16 bars the turn target moves, the colours
-//              change and the ring shape may change (circle, rounded square, hexagon); the last 4 bars build (the view
-//              widens a little) and the next 1 brings one bright ring
-//   kick       the nearest ring ahead lights white-blue and the light runs away down the tunnel, ring by ring; no
-//              whole-frame brightening; with no beat the music's own kicks do it; silence: a calm drift, still lit
+//              its turn and the colour runs come toward the viewer; the turn target moves on every 16, 8, 4, 2 or 1
+//              bars or holds (the change knob), gliding over half the gap; every 16 bars the colours change and the
+//              ring shape may change (circle, rounded square, hexagon); the last 4 bars build (the view widens a little)
+//              and the next 1 brings one bright ring
+//   kick       2 to 5 rings, never neighbours, take the kick as electric impulses (a jagged arc racing both ways round
+//              the ring, whitening to the accent, a fifth of a second); the bar's first beat sends one down 3 or 4 rings
+//              in a row; hats and highs throw small sparks; no whole-frame brightening; with no beat the music's own
+//              kicks fire them; silence fires nothing and the ride drifts calmly, still lit
 // The bend: on screen the ring at depth z is centred at tq·f(z) (f rises smoothly from 0 at the viewer to 1 far away, the
 // least bend that keeps the far end in sight through every ring), so the rings nest off-centre toward the turn; the
 // shader finds each pixel's wall depth by a coarse march and a bisection on z·N(q − c(z)) = F·R (N the ring's norm). One full-screen pass at half size into a float target, a 4-level bloom chain, the final
@@ -31,7 +36,7 @@ uniform float uBendM, uF, uRoll, uR, uPhaseFrac, uKBase, uL, uFog, uNear0, uNear
 uniform int uShapeA, uShapeB; uniform float uMorph;
 uniform vec3 uRingCol[${NRINGS}];
 uniform vec3 uPink, uOrange, uAccent, uWall;
-uniform vec4 uKick[${M.KICK.MAX}];
+uniform vec4 uImp[${M.IMP.MAX}], uImp2[${M.IMP.MAX}];
 uniform float uFarAmp;
 out vec4 o;
 const float TAU = 6.2831853;
@@ -62,6 +67,12 @@ float wallDepth(vec2 q) {
   return uZMax;
 }
 float aaLine(float d, float w, float fw) { float ww = max(w, fw * 0.8); return exp(-(d * d) / (ww * ww)) * (w / ww); }
+// a jagged line round the ring: a hashed offset at JAG points, joined straight (a polyline, so it reads as a spark)
+float jag(float th, float seed) {
+  float x = th / TAU * 22.0, i = floor(x), f = fract(x);
+  float a = hash12(vec2(mod(i, 22.0), seed)), b = hash12(vec2(mod(i + 1.0, 22.0), seed));
+  return (mix(a, b, f) - 0.5) * 0.26;
+}
 void main() {
   vec2 q0 = (gl_FragCoord.xy - 0.5 * uRes) / (0.5 * uRes.y);
   float cr = cos(uRoll), sr = sin(uRoll);
@@ -74,17 +85,26 @@ void main() {
   // rings: ring k sits at depth (k - phase)·L; rr counts rings from the base ring
   float rr = uPhaseFrac + z / uL, kRel = floor(rr + 0.5), dr = rr - kRel, fr = fwidth(rr);
   vec3 rc = uRingCol[int(clamp(kRel, 0.0, ${NRINGS - 1}.0))];
-  float kb = 0.0;
-  for (int i = 0; i < ${M.KICK.MAX}; i++) { float d = (kRel - uKick[i].x) / 0.6; kb += uKick[i].y * exp(-d * d); }
-  vec3 ringCol = mix(rc, uAccent, min(1.0, 0.6 * kb)) * (1.0 + kb);
   float core = aaLine(dr, 0.035, fr), halo = exp(-abs(dr) / 0.12) * min(1.0, 0.12 / max(fr, 1e-4)), spill = exp(-abs(dr) / 0.4);
-  vec3 col = ringCol * uRingAmp * (1.5 * core + 0.25 * halo) * near + rc * 0.035 * spill * uGlow;
+  vec3 col = rc * uRingAmp * (1.5 * core + 0.25 * halo) * near + rc * 0.035 * spill * uGlow;
+  // the impulses: an arc from its origin racing both ways round its ring, jagged, whitening to the accent at the core
+  float th0 = atan(vn.y, vn.x);
+  for (int i = 0; i < ${M.IMP.MAX}; i++) {
+    vec4 im = uImp[i];
+    if (im.y <= 0.001 || abs(kRel - im.x) > 0.5) continue;
+    float d = abs(mod(th0 - im.z + 3.1415927, TAU) - 3.1415927);           // round the ring from the origin, 0..pi
+    float on = smoothstep(im.w, im.w - 0.22, d) * step(0.001, im.w);       // inside the front, soft at the tips
+    if (on <= 0.0) continue;
+    float sd = dr - jag(th0, uImp2[i].x), sc = aaLine(sd, 0.03, fr), sh = exp(-abs(sd) / 0.09) * min(1.0, 0.1 / max(fr, 1e-4));
+    float head = 0.55 + 0.45 * exp(-(im.w - d) / 0.5);                      // the racing tips a little brighter
+    col += (mix(rc, uAccent, 0.8) * 2.2 * sc + rc * 0.35 * sh) * im.y * on * head * near * uGlow;
+  }
   // the floor: a grid in the tunnel's lower part, orange fading to pink with depth
   float floorM = smoothstep(0.55, 0.8, -vn.y);
   float g1 = aaLine(abs(fract(rr * 2.0 + 0.5) - 0.5), 0.03, fwidth(rr * 2.0)), gx = vn.x * 6.0, g2 = aaLine(abs(fract(gx + 0.5) - 0.5), 0.03, fwidth(gx));
   col += mix(uOrange, uPink, smoothstep(2.0, 20.0, z)) * floorM * (g1 + g2) * 0.3 * uGlow * near;
   // the walls: violet-black, faint stars and spirals (periodic round the tunnel and along it)
-  float th = atan(vn.y, vn.x), along = rr + mod(uKBase, 64.0);
+  float th = th0, along = rr + mod(uKBase, 64.0);
   vec2 cell = vec2(th / TAU * 28.0, along * 1.5), id = floor(cell);
   vec2 idw = vec2(mod(id.x, 28.0), mod(id.y, 96.0));
   float h = hash12(idw + uSeed), h2 = hash12(idw + uSeed + 17.0);
@@ -133,12 +153,12 @@ void main() {
 
 export function createScene() {
   let gl = null, W = 0, H = 0, progs = null, vao = null, T = null, floatOk = false, scale = 0.5;
-  const kickU = new Float32Array(4 * M.KICK.MAX), ringCols = new Float32Array(3 * NRINGS);
+  const impU = new Float32Array(4 * M.IMP.MAX), impU2 = new Float32Array(4 * M.IMP.MAX), ringCols = new Float32Array(3 * NRINGS);
   const PAL = [M.lin(M.HEX.pink), M.lin(M.HEX.cyan), M.lin(M.HEX.orange)];
   const st = {
-    seed: 1, K: M.kicksCreate(), tgt: { x: 0, y: 0, vx: 0, vy: 0 }, roll: 0, widen: 0, ride: null, act: 0, lastT: null, prevBeats: null,
+    seed: 1, I: M.impulsesCreate(), C: M.changeCreate(), colSet: 0, colSetPrev: 0, colStep: 0, sparkN: 0, tgt: { x: 0, y: 0, vx: 0, vy: 0 }, roll: 0, widen: 0, ride: null, act: 0, lastT: null, prevBeats: null,
     sec: null, colPrev: null, colCur: null, colT0: -1e9, shape: { a: 0, b: 0, m: 1, want: 0, t0: 0 }, shapeStep: 0, recentre: null,
-    passed: 0, beatsCounted: 0, maxTurn: 0, maxRoll: 0, maxWidenRate: 0, pending: [], triggerLog: [], triggerEnv: [0, 0], frames: 0, metrics: {}, view: null,
+    passed: 0, beatsCounted: 0, maxTurn: 0, maxRoll: 0, maxWidenRate: 0, pending: [], triggerLog: [], triggerEnv: [0, 0, 0], frames: 0, metrics: {}, view: null,
   };
 
   function compile(fs, vs = VS_FULL) {
@@ -180,8 +200,8 @@ export function createScene() {
     T = t;
   }
   function setRenderScale(s) { if (Number.isFinite(s)) { scale = Math.max(0.25, Math.min(1, s)); if (gl && W && H) { const w = W, h = H; W = 0; resize(w, h); } } return scale; }
-  function init(g, { width, height, seed = 1, renderScale = 0.5 }) {
-    gl = g; st.seed = Math.max(1, Math.round(+seed) || 1); scale = Math.max(0.25, Math.min(1, +renderScale || 0.5));
+  function init(g, { width, height, seed = 1, renderScale = 0.5, colourSet = 0 }) {
+    gl = g; st.seed = Math.max(1, Math.round(+seed) || 1); st.colSet = st.colSetPrev = M.colourSetOf(+colourSet); scale = Math.max(0.25, Math.min(1, +renderScale || 0.5));
     floatOk = !!gl.getExtension('EXT_color_buffer_float');
     progs = { tunnel: compile(TUNNEL_FS), down: compile(DOWN_FS), final: compile(FINAL_FS) };
     vao = gl.createVertexArray();
@@ -196,19 +216,20 @@ export function createScene() {
     progs = null; vao = null; gl = null; W = H = 0;
   }
   // Play pressed (or a new slot): the clock starts again; the ride keeps where it is looking (no jump), the counts restart
-  function reset() { st.K = M.kicksCreate(); st.prevBeats = null; st.lastT = null; st.pending = []; st.passed = 0; st.beatsCounted = 0; st.recentre = null; }
+  function reset() { st.I = M.impulsesCreate(); st.C = M.changeCreate(); st.sparkN = 0; st.prevBeats = null; st.lastT = null; st.pending = []; st.passed = 0; st.beatsCounted = 0; st.recentre = null; }
 
-  // triggers: 1 recentre (the ride turns back to the centre for the rest of the section), 2 the next ring shape
+  // triggers: 1 recentre (the ride turns back to the centre for the rest of the section), 2 the next ring shape,
+  // 3 the next colour set (part 3: the colour knob gave way to the change knob)
   function press(slot, holdMs = 0, now = performance.now()) {
     const e = { t: now, slot: `trigger${slot}`, holdMs, firedAt: null, quantisedTo: now, fired: null };
     st.triggerLog.push(e); if (st.triggerLog.length > 256) st.triggerLog.shift();
-    if (slot !== 1 && slot !== 2) { e.fired = false; return false; }
+    if (slot !== 1 && slot !== 2 && slot !== 3) { e.fired = false; return false; }
     st.pending.push({ slot, e });
     return true;
   }
   function release() { return true; }
 
-  function frame({ target = null, t, beats, bpb = 4, bpm = 120, controls: ctl = {}, now = performance.now(), kicks, beatWeight, energy }) {
+  function frame({ target = null, t, beats, bpb = 4, bpm = 120, controls: ctl = {}, now = performance.now(), kicks, hats, beatWeight, energy }) {
     if (!gl) return;
     const fw = target ? target.width : W, fh = target ? target.height : H;
     resize(fw, fh);
@@ -226,19 +247,22 @@ export function createScene() {
     const secN = Math.floor(bars / M.SECTION_BARS), plan = M.sectionPlan(st.seed, secN);
     if (st.sec !== secN) {
       const first = st.sec === null;
-      st.colPrev = first ? plan.colourSeed : st.colCur; st.colCur = plan.colourSeed; st.colT0 = first ? -1e9 : tNow;
-      if (!first) { st.recentre = null; if (st.ride) M.kickAdd(st.K, tNow, st.ride.phase, 1, true); }
+      st.colPrev = first ? plan.colourSeed : st.colCur; st.colCur = plan.colourSeed; st.colT0 = first ? -1e9 : tNow; st.colSetPrev = st.colSet;
+      if (!first) { st.recentre = null; if (st.ride) M.fireSection(st.I, tNow, st.ride.phase); }
       st.sec = secN;
     }
     for (const { slot, e } of st.pending.splice(0)) {   // the buttons, before the target and the shape read them
       if (slot === 1) { st.recentre = { at: tNow }; e.fired = true; e.firedAt = now; }
       else if (slot === 2) { const ok = st.shape.m >= 1; if (ok) st.shapeStep++; e.fired = ok; e.firedAt = now; }   // not while a shape morphs in
+      else if (slot === 3) { st.colPrev = st.colCur; st.colSetPrev = st.colSet; st.colSet = M.colourSetOf(st.colSet + 1); st.colStep++; st.colT0 = tNow; e.fired = true; e.firedAt = now; }   // crossfades over a beat
     }
     const shapeWant = (plan.shape + st.shapeStep) % M.SHAPES.length;
     if (shapeWant !== st.shape.want) { st.shape = { a: st.shape.m >= 1 ? st.shape.b : st.shape.a, b: shapeWant, m: 0, want: shapeWant, t0: tNow }; }
     if (st.shape.m < 1) st.shape.m = Math.min(1, st.shape.m + dt / barS);   // a new shape morphs in over a bar
-    // the target: a pointer (part 2), else the seeded path scaled by the turn knob; recentre; QA's stand-in
-    let own = M.pathTarget(st.seed, bars, ctl.turn ?? 0.6);
+    // the target: a pointer (part 2), else the seeded path (a new waypoint every `every` bars, the change knob) scaled
+    // by the turn knob; recentre; QA's stand-in. The schedule runs on under a pointer, which wins: the knob does nothing.
+    const every = M.changeEvery(ctl.change ?? M.CHANGE.DEFAULT), cp = M.changeStep(st.C, st.seed, bars, every);
+    let own = M.changeTarget(cp, bars, ctl.turn ?? 0.6, every);
     if (st.recentre) own = { x: 0, y: 0 };
     if (ctl.qaTarget) own = { x: ctl.qaTarget[0], y: ctl.qaTarget[1] };
     const goal = M.pickTarget(ctl.pointer || null, tNow, own);   // part 2 hands in pointer { x, y, t } on this clock
@@ -257,21 +281,27 @@ export function createScene() {
     const before = Math.floor(st.ride.phase);
     st.ride = M.rideStep(st.ride, { dB, dt, beats: b, w, rateWant, act: st.act });
     if (!jumped && w > 0.5) { st.passed += Math.max(0, Math.floor(st.ride.phase) - before); st.beatsCounted += dB; }
-    // kicks: the clock's (ages in s, weight w), else each beat; no-beat: the music's own kick
-    if (Array.isArray(kicks)) { for (const age of kicks) M.kickAdd(st.K, tNow - Math.max(0, +age || 0), st.ride.phase, w); }
-    else if (st.prevBeats !== null && !jumped && Math.floor(b) > Math.floor(st.prevBeats)) M.kickAdd(st.K, tNow - (b - Math.floor(b)) * 60 / tempo, st.ride.phase, w);
-    if (M.energyOnset(st.K, E.kick, tNow) && w < 0.98) { if (M.kickAdd(st.K, tNow, st.ride.phase, (1 - w) * M.clamp01(E.kick))) st.K.fromEnergy++; }
+    // kicks: the clock's (ages in s, weight w), else each beat; each fires a few rings (the beat number picks them, a
+    // bar's first beat the chain). Hats (the clock's, off the beat) throw sparks. No-beat: the music's own kicks fire
+    // the rings the same way and its highs throw the sparks; silence fires nothing.
+    const BT = M.beatTerms(ctl.beatGain), spb = 60 / tempo, beatAt = age => Math.round(b - age / spb);
+    if (Array.isArray(kicks)) { for (const a of kicks) { const age = Math.max(0, +a || 0); M.fireKick(st.I, { seed: st.seed, beat: beatAt(age), bpb, t0: tNow - age, phase: st.ride.phase, amp: w, g: BT.g }); } }
+    else if (st.prevBeats !== null && !jumped && Math.floor(b) > Math.floor(st.prevBeats)) M.fireKick(st.I, { seed: st.seed, beat: Math.floor(b), bpb, t0: tNow - (b - Math.floor(b)) * spb, phase: st.ride.phase, amp: w, g: BT.g });
+    const offBeat = age => { const x = b - age / spb; return Math.abs(x - Math.round(x)) > 0.2; };   // the hats on the kick are the kick's
+    if (Array.isArray(hats)) { for (const a of hats) { const age = Math.max(0, +a || 0); if (offBeat(age)) M.fireSpark(st.I, { seed: st.seed, n: st.sparkN++, t0: tNow - age, phase: st.ride.phase, amp: w, g: BT.g }); } }
+    else if (st.prevBeats !== null && !jumped && Math.floor(b + 0.5) > Math.floor(st.prevBeats + 0.5)) M.fireSpark(st.I, { seed: st.seed, n: st.sparkN++, t0: tNow, phase: st.ride.phase, amp: w, g: BT.g });
+    if (M.energyOnset(st.I, E.kick, tNow) && w < 0.98) { if (M.fireKick(st.I, { seed: st.seed, beat: 100003 + st.I.energyN++, bpb, t0: tNow, phase: st.ride.phase, amp: (1 - w) * M.clamp01(E.kick), g: BT.g })) st.I.fromEnergy++; }
     st.prevBeats = b;
-    const BT = M.beatTerms(ctl.beatGain), KU = M.kickUniforms(st.K, tNow, BT, kickU);
     const kBase = Math.floor(st.ride.phase), phaseFrac = st.ride.phase - kBase;
-    for (let i = 0; i < M.KICK.MAX; i++) if (kickU[4 * i + 1] > 0) kickU[4 * i] -= kBase;   // relative to the base ring
-    // ring colours: runs of 4, crossfaded over a beat when a section changes
-    const cx = M.clamp01((tNow - st.colT0) / (60 / tempo)), colour = ctl.colour ?? 0.5;
+    // ring colours: runs of 4 from the colour set, crossfaded over a beat when a section changes or button 3 steps
+    const cx = M.clamp01((tNow - st.colT0) / (60 / tempo));
     for (let i = 0; i < NRINGS; i++) {
-      const run = Math.floor((kBase + i) / M.TUN.RUN), c1 = PAL[M.runColour(st.colCur, run, colour)], c0 = PAL[M.runColour(st.colPrev, run, colour)];
+      const run = Math.floor((kBase + i) / M.TUN.RUN), c1 = PAL[M.runColourSet(st.colCur, run, st.colSet)], c0 = PAL[M.runColourSet(st.colPrev, run, st.colSetPrev)];
       for (let j = 0; j < 3; j++) ringCols[3 * i + j] = c0[j] + (c1[j] - c0[j]) * cx;
     }
     const bass = E.bands ? M.clamp01(((E.bands.sub || 0) + (E.bands.kick || 0)) / 2) : 0, highs = E.bands ? M.clamp01(((E.bands.presence || 0) + (E.bands.air || 0)) / 2) : 0;
+    if (M.highsOnset(st.I, highs, tNow) && w < 0.98) M.fireSpark(st.I, { seed: st.seed, n: st.sparkN++, t0: tNow, phase: st.ride.phase, amp: (1 - w) * highs, g: BT.g });
+    const IU = M.impulseUniforms(st.I, tNow, BT, kBase, impU, impU2);
 
     // ======================= draw
     const aw = T.main.w, ah = T.main.h;
@@ -288,7 +318,7 @@ export function createScene() {
     gl.uniform1i(tu.uShapeA, st.shape.a); gl.uniform1i(tu.uShapeB, st.shape.b); gl.uniform1f(tu.uMorph, st.shape.m);
     gl.uniform3fv(tu.uRingCol, ringCols); gl.uniform3fv(tu.uPink, PAL[0]); gl.uniform3fv(tu.uOrange, PAL[2]);
     gl.uniform3fv(tu.uAccent, M.lin(M.HEX.accent)); gl.uniform3fv(tu.uWall, M.lin(M.HEX.wall));
-    gl.uniform4fv(tu.uKick, kickU); gl.uniform1f(tu.uFarAmp, 0.55 * glow * intensity);
+    gl.uniform4fv(tu.uImp, impU); gl.uniform4fv(tu.uImp2, impU2); gl.uniform1f(tu.uFarAmp, 0.55 * glow * intensity);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     // bloom chain
     const dp = progs.down; gl.useProgram(dp.p); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(dp.u.uSrc, 0);
@@ -311,20 +341,25 @@ export function createScene() {
     for (let i = 4; i >= 0; i--) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, null); }
     gl.bindVertexArray(null); gl.useProgram(null);
     st.frames++;
-    st.triggerEnv[0] = st.recentre ? 1 : 0; st.triggerEnv[1] = st.shape.m < 1 ? st.shape.m : 0;
+    st.triggerEnv[0] = st.recentre ? 1 : 0; st.triggerEnv[1] = st.shape.m < 1 ? st.shape.m : 0; st.triggerEnv[2] = cx < 1 ? cx : 0;
     st.view = { bars, section: secN, build: M.inBuild(bars), shape: M.SHAPES[st.shape.b], morph: st.shape.m, waypoint: plan.wp, source: goal.from,
       target: { x: st.tgt.x, y: st.tgt.y }, goal: { x: goal.x, y: goal.y }, farEnd: { x: tq[0] / aspect, y: tq[1] }, roll: st.roll, widen: st.widen, focal: F,
-      floatTargets: floatOk, render: [aw, ah], canvas: [fw, fh] };
+      colourSet: st.colSet, colourSetName: M.COLOUR_SETS[st.colSet].name, floatTargets: floatOk, render: [aw, ah], canvas: [fw, fh] };
+    const I = st.I, gaps = st.C.gaps;
     st.metrics = { act: st.act, w, glow, rate: st.ride.rate, rateWant, phase: st.ride.phase, ringsPerBeat: st.beatsCounted > 0 ? st.passed / st.beatsCounted : null,
-      passed: st.passed, beatsCounted: st.beatsCounted, kicksStarted: st.K.started, kicksFromEnergy: st.K.fromEnergy,
+      passed: st.passed, beatsCounted: st.beatsCounted, kicksStarted: I.kicks, kicksFromEnergy: I.fromEnergy,
       maxTurn: st.maxTurn, maxRollDeg: st.maxRoll * 180 / Math.PI, maxWidenRate: st.maxWidenRate, rollRate: dt > 0 ? Math.abs(st.roll - prevRoll) / dt : 0,
-      beat: { g: BT.g, kick: BT.kick, now: KU.peak } };
+      beat: { g: BT.g, kick: BT.kick, now: IU.peak },
+      impulses: { kicks: I.kicks, rings: I.rings, perKickMin: I.perKickMin, perKickMax: I.perKickMax, scatterMin: I.scatterMin, scatterMax: I.scatterMax, visible: M.IMP.SPAN, neighbours: I.neighbours,
+        chains: I.chains, chainMin: I.chainMin, chainMax: I.chainMax, sparks: I.sparks, fromEnergy: I.fromEnergy, lit: IU.lit, peak: I.peak, now: IU.peak },
+      change: { every, step: M.changeIndex(ctl.change ?? M.CHANGE.DEFAULT), changes: st.C.n, at: st.C.at, waypoint: st.C.to,
+        gapMin: gaps.length ? Math.min(...gaps) : null, gapMax: gaps.length ? Math.max(...gaps) : null, offBarMax: st.C.offBarMax } };
   }
 
   return {
     id: '29-neon-tunnel', title: '29 · Neon Tunnel',
     init, resize, frame, dispose, press, release, reset, setRenderScale,
-    trigger(name) { const i = ['recentre', 'shape'].indexOf(name); return i >= 0 ? press(i + 1) : false; },
+    trigger(name) { const i = ['recentre', 'shape', 'colours'].indexOf(name); return i >= 0 ? press(i + 1) : false; },
     qa: { get view() { return st.view; }, get metrics() { return st.metrics; }, get triggerLog() { return st.triggerLog; }, get triggerEnv() { return st.triggerEnv; },
       get frames() { return st.frames; }, get renderScale() { return scale; } },
   };
@@ -334,16 +369,18 @@ export function createScene() {
 export const MACROS = [
   { slot: 'macro1', name: 'speed', label: 'speed (rings a beat)', default: 0.5, quantise: 'beat' },
   { slot: 'macro2', name: 'turn', label: 'turn', default: 0.6, quantise: 'none' },
-  { slot: 'macro3', name: 'colour', label: 'colour', default: 0.5, quantise: 'none' },
+  { slot: 'macro3', name: 'change', label: 'change (every … bars)', default: M.CHANGE.DEFAULT, quantise: 'none' },
   { slot: 'macro4', name: 'intensity', label: 'intensity', default: 0.5, quantise: 'none' },
 ];
 export const TRIGGERS = [
   { slot: 'trigger1', name: 'recentre', label: 'recentre', key: 'Z', mode: 'tap', timing: 'now', repeats: 'ignore', attackMs: 0, decayMs: 3000 },
   { slot: 'trigger2', name: 'shape', label: 'next shape', key: 'X', mode: 'tap', timing: 'now', repeats: 'ignore', attackMs: 0, decayMs: 2000 },
+  { slot: 'trigger3', name: 'colours', label: 'next colours', key: 'C', mode: 'tap', timing: 'now', repeats: 'ignore', attackMs: 0, decayMs: 500 },
 ];
 export const DETAIL = [
   { name: 'seed', type: 'long', default: 1, min: 1, max: 1e6 },
   { name: 'renderScale', type: 'float', default: 0.5, min: 0.25, max: 1 },
+  { name: 'colourSet', type: 'long', default: 0, min: 0, max: 3 },
 ];
 export const intensityOf = m => 0.6 + 0.8 * M.clamp01(m);   // macro 4 → the light (0.6 … 1.4 ×, 1 in the middle)
 const scene = createScene();
