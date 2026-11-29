@@ -42,8 +42,21 @@
   new seed). __qa.seed, __qa.start, check().start: S1–S4.
   Named starts (#172 grade): ?start=shear (seed 1, shear, checker) and ?start=dipoles (seed 1, dipoles, rings, fluid
   light 2.3, still-dye light ?fieldBase= 0.5) bring back the graded looks; the start: button cycles them. __qa.preset.
+  The set (the user's task of 29 Nov; wired as 24 Paint Pour and 29 Neon Tunnel). Knobs (the controller's top-row knobs
+  on ?clock=shared, through the pick-up: a knob left by the last scene does nothing until it moves; slot B adds 4):
+  ?beatKnob=N (default 1): clock.beatGain(N), g 0..3, untouched 1 (as before); it scales only the beat terms, each
+  capped: the kick's bloom, gain and saturation lift, the hats' sparks, the kick bursts and stirs (26-lattice-gas.mjs
+  BEAT); ?beatGain=0..3 fixes g. ?densityKnob=N (default 2): macro 1, density 0.10-0.40 a link; ?splashKnob=N
+  (default 3): macro 3, splash contrast 0-1; ?mixKnob=N (default 4): macro 4, mix speed 1-6x. Until a knob moves, the
+  macros as before. No-beat mode: below clock confidence 0.4 (or the shared clock not locked) audio-in's beat weight
+  fades the beat terms over a bar to the music's energy (the energy kick envelope, the highs, the energy's own
+  onsets for the bursts); not playing, the page's own kick pattern as before. ?capture=1 (panic.js): no text, buttons
+  or cursor, Play pressed by itself. QA: ?qaConfidence=0..1 (the confidence the beat weight sees); __qa.beat { g, w,
+  kick, bloom, gain, sat, hat, pulse, look, spark, kicks, fromEnergy, skipped, knob, fixed, fake },
+  fakeBeatGain(g | null), knobs { beat, density, splash, mix: { knob, value } }, plus audio-in's beatWeight, energy,
+  forceConfidence(c).
   ?macro1..4=0..1, ?palette=prism|ice, ?seed=, ?dotLum=, ?persist=, ?core=, ?bloom=, ?sat=, ?exposure=, ?burstSize=, ?nodes=, ?qa=conserve (no bursts,
-  source or sink: the live mass stays exact), ?startBar=, ?bpm=, ?muted=1, ?clock=metronome, ?audio=clock, ?labels=0.
+  source or sink: the live mass stays exact), ?startBar=, ?bpm=, ?muted=1, ?clock=metronome|shared, ?audio=clock|mic|line|shared, ?labels=0.
 -->
 <html lang="en">
 <head>
@@ -124,7 +137,7 @@
 <script src="clock.js"></script>
 <script src="audio-in.js"></script>
 <script type="module">
-import scene, { MACROS, TRIGGERS, DETAIL, PALETTES, NAMED_STARTS, stepsPerBeatOf, densityOf, mixOf } from './26-lattice-gas.mjs';
+import scene, { MACROS, TRIGGERS, DETAIL, PALETTES, NAMED_STARTS, stepsPerBeatOf, densityOf, mixOf, beatGainOf, knobOr, pickupCreate } from './26-lattice-gas.mjs';
 const $ = id => document.getElementById(id);
 const query = new URLSearchParams(location.search);
 const def = Object.fromEntries(DETAIL.map(d => [d.name, d.default]));
@@ -146,9 +159,16 @@ for (const d of DETAIL) {
 for (const [k, lo, hi] of [['bpm', 60, 180], ['startBar', 0, 4096]]) { const v = num(k, lo, hi); if (v !== null) params[k] = v; }
 params.conserve = q('qa') === 'conserve'; params.fluidQa = q('qa') === 'fluid'; params.splashQa = q('qa') === 'splash'; params.lattice = q('lattice') === '1024' ? 1024 : 2048;
 params.labels = q('labels') !== '0'; params.muted = q('muted') === '1';
+// the set's knobs: ?beatKnob=N (default 1) for clock.beatGain(N), ?beatGain=0..3 a fixed g (stills), QA's stand-in g;
+// ?densityKnob / ?splashKnob / ?mixKnob (default 2, 3, 4) for macros 1, 3 and 4
+const knobParam = (k, d) => { const n = parseInt(q(k), 10); return n >= 1 && n <= 8 ? n : d; };
+params.beatKnob = knobParam('beatKnob', 1); params.densityKnob = knobParam('densityKnob', 2); params.splashKnob = knobParam('splashKnob', 3); params.mixKnob = knobParam('mixKnob', 4);
+params.beatGain = num('beatGain', 0, 3);
+let qaBeatG = null;
 // a random start on every load without ?seed= (QA pins seed=1); the seed goes into the address bar, so a reload or a
 // copied link brings the same look back
-function randomSeed() { const a = new Uint32Array(1); (window.crypto || {}).getRandomValues ? crypto.getRandomValues(a) : (a[0] = Math.random() * 4294967296); return a[0] || 1; }
+// (no crypto: seed 1, the classic opening; nothing unseeded)
+function randomSeed() { const a = new Uint32Array(1); if ((window.crypto || {}).getRandomValues) crypto.getRandomValues(a); return a[0] || 1; }
 function withParams(set) { const u = new URL(location.href); for (const [k, v] of Object.entries(set)) u.searchParams.set(k, String(v)); return u; }
 if (!query.has('seed') && params.start === 'none') { params.seed = randomSeed(); try { history.replaceState(history.state, '', withParams({ seed: params.seed })); } catch (e) {} }
 
@@ -160,6 +180,9 @@ if (!query.has('seed') && params.start === 'none') { params.seed = randomSeed();
 const metronome = Clock.create({ source: q('clock') || 'metronome', settings: params });
 const BEAT_LANES = ['kick', 'hat'];   // kick → a burst, hat → brighter sparks
 const audio = AudioIn.create({ clock: metronome, source: q('audio') || 'clock' }).start();
+// QA: ?qaConfidence=0..1 fixes the confidence the beat weight sees (0: no-beat mode while the metronome plays)
+if (num('qaConfidence', 0, 1) !== null) audio.forceConfidence(num('qaConfidence', 0, 1));
+const picks = pickupCreate();
 let clockStart = performance.now(), lastBeats = null;
 function clockRead(now) {
   const mb = metronome.read().beats;
@@ -220,11 +243,15 @@ $('play').onclick = () => {
 };
 $('mute').onclick = () => { params.muted = !params.muted; metronome.setMuted(params.muted); sync(); };
 $('full').onclick = () => { const w = $('wrap'); (document.fullscreenElement ? document.exitFullscreen() : w.requestFullscreen()).catch(() => {}); };
+// the knobs' values this frame (null: not moved, the macro as before)
+const knobVals = { density: null, splash: null, mix: null };
+const knobOrMacro = (name, n, i) => { const v = knobOr(metronome, picks, n, params.macro[i]); knobVals[name] = v === params.macro[i] ? null : v; return v; };
 const controls = () => ({
-  macro: params.macro, density: densityOf(params.macro[0]), tempo: params.macro[1], splash: params.macro[2], mix: mixOf(params.macro[3]), sparks: params.sparks, zoom: params.zoom,
+  macro: params.macro, density: densityOf(knobOrMacro('density', params.densityKnob, 0)), tempo: params.macro[1], splash: knobOrMacro('splash', params.splashKnob, 2), mix: mixOf(knobOrMacro('mix', params.mixKnob, 3)), sparks: params.sparks, zoom: params.zoom,
   palette: params.palette, dotLum: params.dotLum, persist: params.persist, core: params.core, bloom: params.bloom, sat: params.sat,
   exposure: params.exposure, burstSize: params.burstSize, nodes: params.nodes, conserve: params.conserve,
   scene: params.scene, fieldGain: params.fieldGain, fieldBase: params.fieldBase, emaMs: params.emaMs, splashGain: params.splashGain, force: params.force, maxSpb: params.maxSpb,
+  beatGain: qaBeatG !== null ? qaBeatG : beatGainOf(metronome, params.beatKnob, params.beatGain),
 });
 window.__modules = { '26-lattice-gas': { macros: Object.fromEntries(MACROS.map(m => [m.slot, m.name])), triggers: TRIGGERS.map(t => ({ slot: t.slot, name: t.name })), inputs: scene.inputs, perf: scene.perf } };
 
@@ -251,7 +278,9 @@ function draw(now) {
   const kicks = metronome.playing ? Math.min(2, due.filter(h => h.lane === 'kick').length) : patternKicks(lastBeats, beats);
   lastBeats = beats;
   window.__qaNowBars = beats / bpb;
-  scene.frame({ target: null, t: now / 1000, beats, bpb, bpm: params.bpm, controls: controls(), kicks, hat: A.hat, kick: A.kick, now });
+  // no-beat mode: audio-in's beat weight and energy; not playing, the page's own kick pattern drives it as before (w 1)
+  const w = metronome.playing ? A.beatWeight : 1;
+  scene.frame({ target: null, t: now / 1000, beats, bpb, bpm: params.bpm, controls: controls(), kicks, hat: A.hat, kick: A.kick, now, beatWeight: w, energy: A.energy });
   const v = scene.qa.view;
   Object.assign(window.__qa, { beats, bars: beats / bpb, bpm: params.bpm, view: v, metrics: scene.qa.metrics });
   frames++;
@@ -272,6 +301,10 @@ const S = scene.qa;
 // check() runs the truths once and keeps them (they stall the GPU for a moment; the runner reads them after its window)
 expose({
   errors, setMacro, pressTrigger, releaseTrigger, triggers: TRIGGERS, clock: metronome,
+  // the beat gain: this frame's terms, and a stand-in g for tests (null: clock.beatGain(?beatKnob) again)
+  get beat() { return { ...((S.metrics && S.metrics.beat) || {}), knob: params.beatKnob, fixed: params.beatGain, fake: qaBeatG }; },
+  fakeBeatGain: g => { qaBeatG = g === null || g === undefined || !Number.isFinite(+g) ? null : Math.max(0, Math.min(3, +g)); return qaBeatG; },
+  get knobs() { return { beat: params.beatKnob, density: { knob: params.densityKnob, value: knobVals.density }, splash: { knob: params.splashKnob, value: knobVals.splash }, mix: { knob: params.mixKnob, value: knobVals.mix } }; },
   get macros() { return MACROS.map((m, i) => ({ slot: m.slot, name: m.name, label: m.label, value: params.macro[i], default: m.default, shown: macroText(i) })); },
   get triggerLog() { return S.triggerLog; }, get triggerEnv() { return S.triggerEnv; },
   check: fresh => S.check(fresh), conserveTest: o => S.conserveTest(o), soundSpeed: o => S.soundSpeed(o),
@@ -281,11 +314,11 @@ expose({
   get seed() { return S.seed; }, get start() { return S.start; }, get preset() { return params.start; }, get fieldGain() { return params.fieldGain; }, get fieldBase() { return params.fieldBase; }, startTruths: () => S.startTruths(),
   splash: () => S.splashSummary(), get splashLog() { return S.splashLog; }, mixHalfTime: (mix, o) => S.mixHalfTime(mix, o), mixLive: () => S.mixLive(),
 });
-AudioIn.qa(audio, window.__qa);   // beatLog, frame, beatLanes, events (Clock.qaEvents), audioIn
-if (!gl) { hud.textContent = 'WebGL2 needed'; errors.push('no WebGL2'); }
+AudioIn.qa(audio, window.__qa);   // beatLog, frame, beatLanes, events (Clock.qaEvents), audioIn, beatWeight, energy, forceConfidence
+if (!gl) { hud.textContent = 'WebGL2 needed'; errors.push('no WebGL2'); if (window.__panic) window.__panic.calm('no WebGL2'); }
 else {
   try { resize(); scene.init(gl, { width: canvas.width || 1, height: canvas.height || 1, seed: params.seed, conserve: params.conserve, lattice: params.lattice, scene: params.scene, fluidQa: params.fluidQa, splashQa: params.splashQa, flow: params.flow, dye: params.dye }); }
-  catch (e) { errors.push(String(e && e.stack || e)); hud.textContent = 'init error: ' + e.message; }
+  catch (e) { errors.push(String(e && e.stack || e)); console.error(e); hud.textContent = 'init error: ' + e.message; if (window.__panic) window.__panic.calm('init error'); }
   sync();
   requestAnimationFrame(frame);
 }
