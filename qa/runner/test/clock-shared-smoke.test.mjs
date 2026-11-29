@@ -1,9 +1,14 @@
 // ?clock=shared in Chromium (the apartment MVP, Task 1): the shared-clock publisher page (experiments/clock-publish.html,
-// a silent metronome at 128 that publishes the way the conductor page does) and scene 13 (flow lab) with
+// a silent metronome at 128 that publishes the way the conductor page does) and a scene with
 // ?clock=shared, in ONE browser context, so the BroadcastChannel reaches the scene. Box only (Playwright from the
 // runner settings' QA_HOME, as conduct-smoke.test.mjs; skipped anywhere else). Checks: the scene locks to the
-// publisher (messages, last error), and check-shared's beat-match row on scene 13 holds under ?clock=shared: every
+// publisher (messages, last error), and check-shared's beat-match row on the scene holds under ?clock=shared: every
 // clock hit on its lanes since Play has exactly one beatLog entry, drawn in the first frame that reaches it.
+// The scene is 27 EQ calibrate (a 2D canvas, the same clock.js and audio-in.js hooks as every scene: sharedClock,
+// beatLog, beatLanes, the clock's hits in __qa.events, clockLate, #play), not 13 Flow Lab (WebGL), as relay-smoke since
+// #356. QA box, 29 Nov: 13 on SwiftShader (software GL) starved the page under load, and the test failed on its frame
+// timing, not on the clock. This test checks the shared clock, not rendering; 13 has its own render checks. Each
+// failure also shows the page's frame count, to tell a starved page from a clock fault.
 // Not the conductor itself: its output only exists once it has locked to a played track; the publisher page sends
 // the same messages through the same Clock.publish.
 //   node --test qa/runner/test/*.test.mjs
@@ -55,7 +60,7 @@ function beatMatch(b) {
   return { lanes, due: due.length, missing, dup, early, late, pass: due.length >= 20 && !missing && !dup && !early && !late };
 }
 
-test('?clock=shared in Chromium: scene 13 follows the publisher page in the same browser; the beat-match row holds (box only)', { timeout: SMOKE_TIMEOUT_MS }, async t => {
+test('?clock=shared in Chromium: a scene follows the publisher page in the same browser, and the beat-match row holds (box only)', { timeout: SMOKE_TIMEOUT_MS }, async t => {
   const home = qaHome();
   if (!home) { t.skip('no runner settings here (not the box)'); return; }
   let pw;
@@ -84,12 +89,12 @@ test('?clock=shared in Chromium: scene 13 follows the publisher page in the same
   for (const [p, tag] of [[pub, 'publisher'], [scene, 'scene']]) p.on('pageerror', e => errors.push(`${tag}: ${String(e && e.message || e)}`));
   await pub.goto(`${base}/clock-publish.html?bpm=128`, { timeout: 20e3 });
   await pub.waitForFunction(() => window.__qa && window.__qa.publisher && window.__qa.publisher.state().sent > 5, null, { timeout: 15e3 });
-  await scene.goto(`${base}/13-flow-lab.html?clock=shared`, { timeout: 30e3 });
+  await scene.goto(`${base}/27-eq-calibrate.html?clock=shared`, { timeout: 30e3 });
   await scene.click('#play', { timeout: 5000 });
   await scene.waitForTimeout(15e3);
   const got = await scene.evaluate(() => {
     const qa = window.__qa || {}, ai = qa.audioIn || {};
-    return { shared: qa.sharedClock, late: qa.clockLate, badge: (document.getElementById('clockSharedBadge') || {}).textContent || null,
+    return { frame: qa.frame, shared: qa.sharedClock, late: qa.clockLate, badge: (document.getElementById('clockSharedBadge') || {}).textContent || null,
       beat: Array.isArray(qa.beatLog) ? { log: qa.beatLog.map(e => ({ time: e.time, lane: e.lane, now: e.now, dt: e.dt })),
         hits: (qa.events || []).filter(e => e && e.type === 'hit').map(h => ({ time: h.time, lane: h.lane })),
         lanes: Array.isArray(qa.beatLanes) ? qa.beatLanes : null, now: Number.isFinite(ai.now) ? ai.now : null } : null };
@@ -97,15 +102,15 @@ test('?clock=shared in Chromium: scene 13 follows the publisher page in the same
   const pubState = await pub.evaluate(() => window.__qa.publisher.state());
   const bm = got.beat ? beatMatch(got.beat) : null;
   const summary = { shared: got.shared && { state: got.shared.state, msgs: got.shared.msgs, lastErrMs: got.shared.lastErrMs, bpm: got.shared.bpm, lost: got.shared.lost },
-    badge: got.badge, clockLate: got.late, publisher: pubState, beatMatch: bm, errors: errors.length };
+    badge: got.badge, clockLate: got.late, frame: got.frame, publisher: pubState, beatMatch: bm, errors: errors.length };
   t.diagnostic(`corpus: report: shared smoke ${JSON.stringify(summary).slice(0, 700)}`);
   assert.deepEqual(errors, [], 'no page errors');
-  assert.ok(got.shared, '__qa.sharedClock on the scene');
-  assert.equal(got.shared.state, 'locked', `the scene is locked to the publisher: ${JSON.stringify(got.shared)}`);
-  assert.ok(got.shared.msgs >= 100, `messages received: ${got.shared.msgs}`);
+  assert.ok(got.shared, `__qa.sharedClock on the scene (frame ${got.frame})`);
+  assert.equal(got.shared.state, 'locked', `the scene is locked to the publisher: ${JSON.stringify(got.shared)} (frame ${got.frame})`);
+  assert.ok(got.shared.msgs >= 100, `messages received: ${got.shared.msgs} (frame ${got.frame})`);
   assert.ok(Math.abs(got.shared.lastErrMs) < 10, `last error ${got.shared.lastErrMs} ms (audio clocks tick in 128-frame quanta on both pages)`);
   assert.equal(got.shared.bpm, 128);
   assert.equal(got.badge, 'shared', 'the badge');
-  assert.ok(bm && bm.pass, `beat match under ?clock=shared: ${JSON.stringify(bm)}`);
-  assert.ok(got.late && got.late.late === 0, `clockLate: ${JSON.stringify(got.late)}`);
+  assert.ok(bm && bm.pass, `beat match under ?clock=shared: ${JSON.stringify(bm)} (frame ${got.frame})`);
+  assert.ok(got.late && got.late.late === 0, `clockLate: ${JSON.stringify(got.late)} (frame ${got.frame})`);
 });
