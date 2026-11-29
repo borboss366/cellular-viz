@@ -27,7 +27,8 @@
   ?capture=1 (panic.js): no text, buttons or cursor, Play pressed by itself. ?seed=, ?renderScale=0.25..1 (default 0.5),
   ?bpm=, ?startBar=, ?muted=1, ?labels=0, ?clock=, ?audio=clock|mic|line. QA: ?qaConfidence=0..1 (the confidence the
   beat weight sees), ?qaTarget=x,y (the target, -1..1, from ?qaTargetAt=s seconds after load; it eases there under
-  the comfort caps like any target).
+  the comfort caps like any target), ?qaTurnMax=0.02..0.35 (lowers the turn's speed cap, COMFORT.TURN_RATE_MAX, to
+  measure which cap keeps the flash gate; it can never raise it).
   window.__qa: beat { g, kick, now, knob, fixed, fake }, fakeBeatGain(g | null), tunnel (the ride: rate, rings a beat,
   turn and roll maxima, kicks, target, far end, roll, widen, shape), impulses (kicks, rings, perKickMin/Max (chains too), scatterMin/Max (the scattered rings alone), visible,
   neighbours, chains, chainMin/Max, sparks, fromEnergy, lit, peak, now), change (every, step, changes, gapMin/Max,
@@ -120,6 +121,8 @@ params.beatGain = num('beatGain', 0, 3);
 // QA: a fixed target from a given second after load (stills: centred, hard left, the top corner, mid turn)
 const qaT = (() => { const s = (q('qaTarget') || '').split(',').map(Number); return s.length === 2 && s.every(Number.isFinite) ? s.map(x => Math.max(-1, Math.min(1, x))) : null; })();
 const qaTAt = num('qaTargetAt', 0, 3600) || 0, loadT = performance.now();
+// QA: ?qaTurnMax lowers the turn's speed cap for a measurement (the fast change steps flash at 0.35/s, #355)
+if (num('qaTurnMax', 0.02, M.COMFORT.TURN_RATE_MAX) !== null) M.COMFORT.TURN_RATE_MAX = num('qaTurnMax', 0.02, M.COMFORT.TURN_RATE_MAX);
 let qaBeatG = null;
 
 // ---------- the shared clock and audio-in ----------
