@@ -55,6 +55,31 @@ their own work; the user merges.
 | Owner's brief: scene kit | Mac builders |
 | Owner's brief: click tests, run files off main, truth in docs | Box |
 
+## The test set: the one case that merges by itself (29 Nov)
+
+Nobody merges their own work, with one exception the user asked for:
+a pull request that only adds a **new scene outside the show set**
+is merged by the box after its PASS, and listed in
+`experiments/test-set.json` (#358). The rules that keep it safe:
+
+- The box decides with its own copy of the classifier, never the
+  pull request's. A pull request that touches the show set, a shared
+  file, the conductor, the clock, `beatd`, the runner or the docs is
+  never merged this way.
+- FAIL never merges. `PASS (n flaky: ...)` does.
+- **The test set is not the show.** The slots read `set.json` only.
+  Nothing in the test set is shown to guests.
+- **Promotion is by hand and has two conditions:** the user has kept
+  the scene on the projector, and its `qa-ready` run has passed (the
+  light, flash and GPU gates). The automatic merge runs the test
+  suite only, so a scene can be in the test set without those gates.
+  A promotion changes `set.json` and is merged by the user.
+- **The test set is emptied, not left to grow.** A scene that is not
+  promoted within 7 days is removed, files and entry, by a pull
+  request the user merges. The repo keeps what was kept.
+- A scene is still built from the skill, with its five lines of the
+  look in the pull request. Volume does not replace that.
+
 ## Branches and pull requests
 
 - Mac builders' branches start with `mac/`. The box keeps its names.
