@@ -70,21 +70,13 @@ that code if it makes both scenes smaller; do not fork it.
 
 ## The target from outside
 
-One small message through the relay and the channel, so any page or
-bridge can steer:
-
-`{ type: 'pointer', v: 1, id, x, y, t }`
-
-- `x`, `y` from -1 to 1, `t` wall time, `id` a short name (`pad`,
-  `lidar`). A message class of its own, lossy like the levels.
-- The scene uses the newest pointer younger than 2 s. Older than
-  that, it glides back to its own path. Nothing jumps either way.
-- To test it now: `pad.html`, a plain page with a dot to drag with
-  the mouse, publishing that message. It runs on the Mac.
-- The lidar bridge will send the same message later. Do not build
-  the bridge here. The fuller `pointers` input of the owner's brief
-  (touches, strokes, which scene listens) stays for later too; this
-  message must not block it.
+Changed 29 Nov: there is no separate pointer message. The scene
+declares that it takes `bodies` and steers by the host's `target`
+helper (`CELLULAR_VIZ_BRIEF_BODIES_INPUT.md`, stage 2). The rules
+stay: a target younger than 2 s wins; older than that, the ride
+glides back to its own path; nothing jumps either way. The pad and
+the fake walkers of that brief are how it is tested; the lidar
+bridge sends the same input later.
 
 ## Worth adding
 
@@ -109,14 +101,14 @@ bridge can steer:
 - One full-screen pass at half size plus the bloom chain, as Little
   Bang 2 does. It must hold 60 fps as slot B with another scene in
   slot A.
-- No change to shared files beyond the pointer message.
+- No change to shared files.
 
 ## Checks
 
 - Node tests on the maths: the far end lands on the target; near
   rings stay centred within a stated tolerance; the eased target
-  never exceeds the turning cap, including for a pointer that jumps
-  corner to corner; a stale pointer hands back smoothly; one ring per
+  never exceeds the turning cap, including for an outside target that jumps
+  corner to corner; a stale target hands back smoothly; one ring per
   beat at each speed setting.
 - The scene's own check with stills: centred, hard left, top corner,
   and one frame in mid turn; both ends of each knob; no-beat mode.
@@ -125,7 +117,7 @@ bridge can steer:
 ## Order, and the party on 4 Dec
 
 1. The scene with its own path and the turn knob.
-2. The pointer message and `pad.html`.
+2. The outside target, from `bodies` (the input brief, stage 2).
 
 Part 1 may go on the wall on 4 Dec only if the user keeps it at an
 audition before the Wednesday freeze. Part 2 is not for that night.
@@ -155,7 +147,7 @@ user wants to set that by hand.
   Do not raise the turning cap to make it arrive.
 - The turn knob keeps its meaning (how far from the centre a target
   may be). Turn sets the size of the moves, change sets how often.
-- With a pointer from outside, the change knob does nothing.
+- With a target from outside, the change knob does nothing.
 
 **Where the knob goes.** A slot has four knobs and this scene uses
 them all (beat, speed, turn, colour). Colour gives its knob up: the
