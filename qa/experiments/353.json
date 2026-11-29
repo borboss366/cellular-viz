@@ -1,0 +1,894 @@
+{
+  "version": 1,
+  "id": "29-neon-tunnel",
+  "note": "#353 29 Neon Tunnel: the shape morphs over 4 bars, eased (smootherstep), a shape due mid-morph waits; the impulse jags 1x up to g 1, rising to 3x (+-0.39 of the ring spacing) at g 3, carried by each impulse. Based on #351's file: its variants, values and gates unchanged; added a 'morph' run (?qaShape=2 from 2 s: circle to hexagon over 4 bars, 2 to 10 s, so the eight stills at 6 to 7.75 s are mid-morph), the jag scale at g1 and g3 through __qa (beat.jag, impulses.jagMax) and the morph's 4 bars (shape.morphBars, the measured durMin/Max). g1 and g3 strips show the jag size at both ends.",
+  "params": {
+    "labels": "0"
+  },
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "g1",
+      "params": {}
+    },
+    {
+      "name": "change0",
+      "params": {
+        "change": 0
+      }
+    },
+    {
+      "name": "change1",
+      "params": {
+        "change": 1,
+        "turn": 1
+      }
+    },
+    {
+      "name": "g0",
+      "params": {
+        "beatGain": 0
+      }
+    },
+    {
+      "name": "g3",
+      "params": {
+        "beatGain": 3
+      }
+    },
+    {
+      "name": "nobeat",
+      "params": {
+        "qaConfidence": 0
+      }
+    },
+    {
+      "name": "cs1",
+      "params": {
+        "colourSet": 1
+      }
+    },
+    {
+      "name": "cs2",
+      "params": {
+        "colourSet": 2
+      }
+    },
+    {
+      "name": "cs3",
+      "params": {
+        "colourSet": 3
+      }
+    },
+    {
+      "name": "centre",
+      "params": {
+        "qaTarget": "0,0"
+      }
+    },
+    {
+      "name": "left",
+      "params": {
+        "qaTarget": "-1,0"
+      }
+    },
+    {
+      "name": "corner",
+      "params": {
+        "qaTarget": "0.85,0.75"
+      }
+    },
+    {
+      "name": "midturn",
+      "params": {
+        "qaTarget": "1,-0.6",
+        "qaTargetAt": 10.5
+      }
+    },
+    {
+      "name": "s0",
+      "params": {
+        "speed": 0
+      }
+    },
+    {
+      "name": "s1",
+      "params": {
+        "speed": 1
+      }
+    },
+    {
+      "name": "t0",
+      "params": {
+        "turn": 0
+      }
+    },
+    {
+      "name": "t1",
+      "params": {
+        "turn": 1
+      }
+    },
+    {
+      "name": "morph",
+      "params": {
+        "qaShape": 2,
+        "qaShapeAt": 2
+      }
+    }
+  ],
+  "shared": {
+    "variants": [
+      "g3",
+      "change1"
+    ]
+  },
+  "values": {
+    "g": "__qa.beat ? __qa.beat.g : -1",
+    "kick": "__qa.beat ? __qa.beat.kick : -1",
+    "kickNow": "__qa.beat ? __qa.beat.now : -1",
+    "rate": "__qa.tunnel ? __qa.tunnel.rate : -1",
+    "ringsPerBeat": "__qa.tunnel && __qa.tunnel.ringsPerBeat !== null ? __qa.tunnel.ringsPerBeat : -1",
+    "maxTurn": "__qa.tunnel ? __qa.tunnel.maxTurn : -1",
+    "maxRollDeg": "__qa.tunnel ? __qa.tunnel.maxRollDeg : -1",
+    "maxWidenRate": "__qa.tunnel ? __qa.tunnel.maxWidenRate : -1",
+    "w": "__qa.tunnel ? __qa.tunnel.w : -1",
+    "kicks": "__qa.tunnel ? __qa.tunnel.kicksStarted : -1",
+    "fromEnergy": "__qa.tunnel ? __qa.tunnel.kicksFromEnergy : -1",
+    "targetX": "__qa.tunnel && __qa.tunnel.target ? __qa.tunnel.target.x : -9",
+    "targetY": "__qa.tunnel && __qa.tunnel.target ? __qa.tunnel.target.y : -9",
+    "farOff": "__qa.tunnel && __qa.tunnel.target ? Math.hypot(__qa.tunnel.farEnd.x - __qa.tunnel.target.x, __qa.tunnel.farEnd.y - __qa.tunnel.target.y) : -1",
+    "floatTargets": "__qa.view ? (__qa.view.floatTargets ? 1 : 0) : -1",
+    "impKicks": "__qa.impulses ? __qa.impulses.kicks : -1",
+    "impMin": "__qa.impulses && __qa.impulses.perKickMin !== null ? __qa.impulses.perKickMin : -1",
+    "impMax": "__qa.impulses ? __qa.impulses.perKickMax : -1",
+    "impAll": "__qa.impulses ? (__qa.impulses.perKickMax >= __qa.impulses.visible ? 1 : 0) : -1",
+    "impNeighbours": "__qa.impulses ? __qa.impulses.neighbours : -1",
+    "chains": "__qa.impulses ? __qa.impulses.chains : -1",
+    "chainMin": "__qa.impulses && __qa.impulses.chainMin !== null ? __qa.impulses.chainMin : -1",
+    "chainMax": "__qa.impulses ? __qa.impulses.chainMax : -1",
+    "sparks": "__qa.impulses ? __qa.impulses.sparks : -1",
+    "impPeak": "__qa.impulses ? __qa.impulses.peak : -1",
+    "changeEvery": "__qa.change ? __qa.change.every : -1",
+    "changes": "__qa.change ? __qa.change.changes : -1",
+    "changeGapMin": "__qa.change && __qa.change.gapMin !== null ? __qa.change.gapMin : -1",
+    "changeGapMax": "__qa.change && __qa.change.gapMax !== null ? __qa.change.gapMax : -1",
+    "changeOffBar": "__qa.change ? __qa.change.offBarMax : -1",
+    "capTurn": "__qa.comfort ? __qa.comfort.TURN_RATE_MAX : -1",
+    "capAcc": "__qa.comfort ? __qa.comfort.TURN_ACC_MAX : -1",
+    "capRollDeg": "__qa.comfort ? __qa.comfort.ROLL_MAX * 180 / Math.PI : -1",
+    "capWidenRate": "__qa.comfort ? __qa.comfort.WIDEN_RATE_MAX : -1",
+    "colourSet": "__qa.view ? __qa.view.colourSet : -1",
+    "scatterMin": "__qa.impulses && __qa.impulses.scatterMin !== null ? __qa.impulses.scatterMin : -1",
+    "scatterMax": "__qa.impulses ? __qa.impulses.scatterMax : -1",
+    "jag": "__qa.beat && __qa.beat.jag !== undefined ? __qa.beat.jag : -1",
+    "jagMax": "__qa.impulses && __qa.impulses.jagMax !== undefined ? __qa.impulses.jagMax : -1",
+    "morphBars": "__qa.shape ? __qa.shape.morphBars : -1",
+    "morphs": "__qa.shape ? __qa.shape.morphs : -1",
+    "morphDurMin": "__qa.shape && __qa.shape.durMin !== null ? __qa.shape.durMin : -1",
+    "morphDurMax": "__qa.shape && __qa.shape.durMax !== null ? __qa.shape.durMax : -1",
+    "morphShape": "__qa.shape ? ['circle', 'rounded square', 'hexagon'].indexOf(__qa.shape.b) : -1"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.g",
+      "equals": 0,
+      "variant": "g0",
+      "name": "?beatGain=0: g 0"
+    },
+    {
+      "metric": "value.g",
+      "equals": 3,
+      "variant": "g3",
+      "name": "?beatGain=3: g 3"
+    },
+    {
+      "metric": "value.g",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "change0",
+        "change1",
+        "cs1",
+        "cs2",
+        "cs3",
+        "centre",
+        "left",
+        "corner",
+        "midturn",
+        "s0",
+        "s1",
+        "t0",
+        "t1",
+        "nobeat",
+        "morph"
+      ],
+      "name": "no knob: g 1"
+    },
+    {
+      "metric": "value.impKicks",
+      "max": 0,
+      "variant": "g0",
+      "name": "g 0: no impulses"
+    },
+    {
+      "metric": "value.sparks",
+      "max": 0,
+      "variant": "g0",
+      "name": "g 0: no sparks"
+    },
+    {
+      "metric": "value.impPeak",
+      "max": 0,
+      "variant": "g0",
+      "name": "g 0: no impulse light drawn"
+    },
+    {
+      "metric": "value.kickNow",
+      "max": 0,
+      "variant": "g0",
+      "name": "g 0: no kick light drawn"
+    },
+    {
+      "metric": "value.impMin",
+      "min": 2,
+      "variant": [
+        "g1",
+        "change0",
+        "change1",
+        "g3",
+        "cs1",
+        "cs2",
+        "cs3",
+        "centre",
+        "left",
+        "corner",
+        "midturn",
+        "s0",
+        "s1",
+        "t0",
+        "t1"
+      ],
+      "name": "each kick fires at least 2 rings (the maths: 2 + 0.5 g at g <= 1)"
+    },
+    {
+      "metric": "value.scatterMin",
+      "min": 2,
+      "variant": [
+        "g1",
+        "change0",
+        "change1",
+        "cs1",
+        "cs2",
+        "cs3",
+        "centre",
+        "left",
+        "corner",
+        "midturn",
+        "s0",
+        "s1",
+        "t0",
+        "t1"
+      ],
+      "name": "g 1: at least 2 scattered rings a kick"
+    },
+    {
+      "metric": "value.impMax",
+      "min": 2,
+      "max": 5,
+      "variant": [
+        "g1",
+        "change0",
+        "change1",
+        "cs1",
+        "cs2",
+        "cs3",
+        "centre",
+        "left",
+        "corner",
+        "midturn",
+        "s0",
+        "s1",
+        "t0",
+        "t1"
+      ],
+      "name": "g 1: every kick fires 2 to 5 rings (chains included)"
+    },
+    {
+      "metric": "value.scatterMax",
+      "max": 3,
+      "variant": [
+        "g1",
+        "change0",
+        "change1",
+        "cs1",
+        "cs2",
+        "cs3",
+        "centre",
+        "left",
+        "corner",
+        "midturn",
+        "s0",
+        "s1",
+        "t0",
+        "t1"
+      ],
+      "name": "g 1: at most 3 scattered rings a kick (the maths: 2 or 3)"
+    },
+    {
+      "metric": "value.scatterMax",
+      "min": 5,
+      "max": 5,
+      "variant": "g3",
+      "name": "g 3: five scattered rings a kick"
+    },
+    {
+      "metric": "value.impMax",
+      "max": 5,
+      "name": "never more than 5 rings a kick"
+    },
+    {
+      "metric": "value.impAll",
+      "equals": 0,
+      "name": "never every ring (5 of the 16 at most)"
+    },
+    {
+      "metric": "value.impNeighbours",
+      "max": 0,
+      "name": "no two picked rings are neighbours"
+    },
+    {
+      "metric": "value.impKicks",
+      "min": 8,
+      "variant": [
+        "g1",
+        "change0",
+        "change1",
+        "g3",
+        "cs1",
+        "cs2",
+        "cs3",
+        "centre",
+        "left",
+        "corner",
+        "midturn",
+        "s0",
+        "s1",
+        "t0",
+        "t1"
+      ],
+      "name": "the clock's kicks fire impulses"
+    },
+    {
+      "metric": "value.chains",
+      "min": 3,
+      "variant": [
+        "g1",
+        "change0",
+        "change1",
+        "g3",
+        "cs1",
+        "cs2",
+        "cs3",
+        "centre",
+        "left",
+        "corner",
+        "midturn",
+        "s0",
+        "s1",
+        "t0",
+        "t1"
+      ],
+      "name": "a chain on each bar's first beat"
+    },
+    {
+      "metric": "value.chainMin",
+      "min": 3,
+      "variant": [
+        "g1",
+        "change0",
+        "change1",
+        "g3",
+        "cs1",
+        "cs2",
+        "cs3",
+        "centre",
+        "left",
+        "corner",
+        "midturn",
+        "s0",
+        "s1",
+        "t0",
+        "t1"
+      ],
+      "name": "the chain: at least 3 rings in a row"
+    },
+    {
+      "metric": "value.chainMax",
+      "max": 4,
+      "name": "the chain: at most 4 rings in a row"
+    },
+    {
+      "metric": "value.sparks",
+      "min": 8,
+      "variant": [
+        "g1",
+        "change0",
+        "change1",
+        "cs1",
+        "cs2",
+        "cs3",
+        "centre",
+        "left",
+        "corner",
+        "midturn",
+        "s0",
+        "s1",
+        "t0",
+        "t1"
+      ],
+      "name": "the off-beat hats throw sparks",
+      "report": true
+    },
+    {
+      "metric": "value.kick",
+      "min": 0.899,
+      "max": 0.901,
+      "variant": "g1",
+      "name": "g 1: impulse light 0.9 (as designed)"
+    },
+    {
+      "metric": "value.kick",
+      "max": 1.8,
+      "name": "the impulse light never over its cap 1.8"
+    },
+    {
+      "metric": "value.kickNow",
+      "max": 1.8,
+      "name": "the impulse light drawn never over 1.8"
+    },
+    {
+      "metric": "value.impPeak",
+      "max": 1.8,
+      "name": "the brightest impulse since Play never over 1.8"
+    },
+    {
+      "metric": "value.impPeak",
+      "max": 0.9001,
+      "variant": [
+        "g1",
+        "change0",
+        "change1",
+        "cs1",
+        "cs2",
+        "cs3",
+        "centre",
+        "left",
+        "corner",
+        "midturn",
+        "s0",
+        "s1",
+        "t0",
+        "t1"
+      ],
+      "name": "g 1: the brightest impulse at most 0.9"
+    },
+    {
+      "metric": "value.changeEvery",
+      "equals": 16,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "cs1",
+        "cs2",
+        "cs3",
+        "centre",
+        "left",
+        "corner",
+        "midturn",
+        "s0",
+        "s1",
+        "t0",
+        "t1"
+      ],
+      "name": "change knob untouched: every 16 bars (part 1's path)"
+    },
+    {
+      "metric": "value.changeEvery",
+      "equals": 0,
+      "variant": "change0",
+      "name": "change knob 0: hold"
+    },
+    {
+      "metric": "value.changes",
+      "max": 0,
+      "variant": "change0",
+      "name": "hold: the target never moves on"
+    },
+    {
+      "metric": "value.changeEvery",
+      "equals": 1,
+      "variant": "change1",
+      "name": "change knob 1: every bar"
+    },
+    {
+      "metric": "value.changes",
+      "min": 4,
+      "variant": "change1",
+      "name": "every bar: a change each bar (6 bars in 12 s at 120 bpm)"
+    },
+    {
+      "metric": "value.changeGapMin",
+      "min": 1,
+      "max": 1,
+      "variant": "change1",
+      "name": "every bar: the gap is 1 bar (shortest)"
+    },
+    {
+      "metric": "value.changeGapMax",
+      "min": 1,
+      "max": 1,
+      "variant": "change1",
+      "name": "every bar: the gap is 1 bar (longest)"
+    },
+    {
+      "metric": "value.changeOffBar",
+      "max": 0.1,
+      "variant": "change1",
+      "name": "a change starts on its bar line (late by at most the frame that sees it, in bars)"
+    },
+    {
+      "metric": "value.capTurn",
+      "equals": 0.35,
+      "name": "comfort cap unchanged: turn speed 0.35 a second"
+    },
+    {
+      "metric": "value.capAcc",
+      "equals": 0.6,
+      "name": "comfort cap unchanged: turn acceleration 0.6 a second²"
+    },
+    {
+      "metric": "value.capRollDeg",
+      "min": 14.999,
+      "max": 15.001,
+      "name": "comfort cap unchanged: roll 15 degrees"
+    },
+    {
+      "metric": "value.capWidenRate",
+      "equals": 0.06,
+      "name": "comfort cap unchanged: widening 6 % a second"
+    },
+    {
+      "metric": "value.maxTurn",
+      "max": 0.3501,
+      "name": "comfort: the target never moves faster than 0.35 a second"
+    },
+    {
+      "metric": "value.maxRollDeg",
+      "max": 15.001,
+      "name": "comfort: the roll never past 15 degrees"
+    },
+    {
+      "metric": "value.maxWidenRate",
+      "max": 0.0601,
+      "name": "comfort: the view never widens faster than 6 % a second"
+    },
+    {
+      "metric": "value.kicks",
+      "min": 8,
+      "variant": [
+        "g1",
+        "g3",
+        "s0",
+        "s1"
+      ],
+      "name": "the clock's kicks reach the scene"
+    },
+    {
+      "metric": "value.rate",
+      "equals": 0.5,
+      "variant": "s0",
+      "name": "speed knob 0: half a ring a beat"
+    },
+    {
+      "metric": "value.rate",
+      "equals": 1,
+      "variant": "g1",
+      "name": "speed knob middle: one ring a beat"
+    },
+    {
+      "metric": "value.rate",
+      "equals": 2,
+      "variant": "s1",
+      "name": "speed knob 1: two rings a beat"
+    },
+    {
+      "metric": "value.ringsPerBeat",
+      "min": 0.42,
+      "max": 0.58,
+      "variant": "s0",
+      "name": "half a ring passes a beat (counted)"
+    },
+    {
+      "metric": "value.ringsPerBeat",
+      "min": 0.9,
+      "max": 1.1,
+      "variant": "g1",
+      "name": "one ring passes a beat (counted)"
+    },
+    {
+      "metric": "value.ringsPerBeat",
+      "min": 1.85,
+      "max": 2.15,
+      "variant": "s1",
+      "name": "two rings pass a beat (counted)"
+    },
+    {
+      "metric": "value.farOff",
+      "max": 0.001,
+      "name": "the far end sits on the target"
+    },
+    {
+      "metric": "value.targetX",
+      "min": -0.02,
+      "max": 0.02,
+      "variant": [
+        "centre",
+        "t0"
+      ],
+      "name": "centred: x"
+    },
+    {
+      "metric": "value.targetY",
+      "min": -0.02,
+      "max": 0.02,
+      "variant": [
+        "centre",
+        "t0"
+      ],
+      "name": "centred: y"
+    },
+    {
+      "metric": "value.targetX",
+      "max": -0.95,
+      "variant": "left",
+      "name": "hard left reached under the caps"
+    },
+    {
+      "metric": "value.targetX",
+      "min": 0.8,
+      "variant": "corner",
+      "name": "the top corner reached: x"
+    },
+    {
+      "metric": "value.targetY",
+      "min": 0.7,
+      "variant": "corner",
+      "name": "the top corner reached: y"
+    },
+    {
+      "metric": "value.targetX",
+      "min": 0.05,
+      "max": 0.95,
+      "variant": "midturn",
+      "name": "mid turn: on the way to the corner",
+      "report": true
+    },
+    {
+      "metric": "value.w",
+      "max": 0.05,
+      "variant": "nobeat",
+      "name": "?qaConfidence=0: no-beat mode (beat weight 0)"
+    },
+    {
+      "metric": "value.fromEnergy",
+      "min": 1,
+      "variant": "nobeat",
+      "name": "no-beat: the music's own kick fires the rings",
+      "report": true
+    },
+    {
+      "metric": "value.impMin",
+      "min": 2,
+      "variant": "nobeat",
+      "name": "no-beat: each heard kick fires at least 2 rings",
+      "report": true
+    },
+    {
+      "metric": "value.scatterMax",
+      "max": 3,
+      "variant": "nobeat",
+      "name": "no-beat: at most 3 scattered rings a heard kick (g 1)",
+      "report": true
+    },
+    {
+      "metric": "value.colourSet",
+      "equals": 0,
+      "variant": [
+        "g1",
+        "change0",
+        "change1",
+        "g0",
+        "g3",
+        "nobeat"
+      ],
+      "name": "colour set 0 by default"
+    },
+    {
+      "metric": "value.colourSet",
+      "equals": 1,
+      "variant": "cs1",
+      "name": "?colourSet=1"
+    },
+    {
+      "metric": "value.colourSet",
+      "equals": 2,
+      "variant": "cs2",
+      "name": "?colourSet=2"
+    },
+    {
+      "metric": "value.colourSet",
+      "equals": 3,
+      "variant": "cs3",
+      "name": "?colourSet=3"
+    },
+    {
+      "metric": "value.floatTargets",
+      "equals": 1,
+      "name": "float render targets (else 8 bits, dithered)",
+      "report": true
+    },
+    {
+      "metric": "value.jag",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "change0",
+        "change1",
+        "cs1",
+        "cs2",
+        "cs3",
+        "centre",
+        "left",
+        "corner",
+        "midturn",
+        "s0",
+        "s1",
+        "t0",
+        "t1",
+        "nobeat",
+        "morph"
+      ],
+      "name": "g 1: the jag scale 1x (today's +-0.13)"
+    },
+    {
+      "metric": "value.jag",
+      "equals": 3,
+      "variant": "g3",
+      "name": "g 3: the jag scale 3x (+-0.39)"
+    },
+    {
+      "metric": "value.jag",
+      "max": 3,
+      "name": "the jag scale never above 3x"
+    },
+    {
+      "metric": "value.jagMax",
+      "min": 1,
+      "max": 1,
+      "variant": [
+        "g1",
+        "change0",
+        "change1",
+        "cs1",
+        "cs2",
+        "cs3",
+        "centre",
+        "left",
+        "corner",
+        "midturn",
+        "s0",
+        "s1",
+        "t0",
+        "t1",
+        "morph"
+      ],
+      "name": "g 1: every impulse fired carries 1x"
+    },
+    {
+      "metric": "value.jagMax",
+      "min": 3,
+      "max": 3,
+      "variant": "g3",
+      "name": "g 3: the impulses fired carry 3x"
+    },
+    {
+      "metric": "value.jagMax",
+      "max": 0,
+      "variant": "g0",
+      "name": "g 0: no impulse, no jag"
+    },
+    {
+      "metric": "value.morphBars",
+      "equals": 4,
+      "name": "the shape morph takes 4 bars"
+    },
+    {
+      "metric": "value.morphs",
+      "min": 1,
+      "max": 1,
+      "variant": "morph",
+      "name": "?qaShape=2: one morph"
+    },
+    {
+      "metric": "value.morphShape",
+      "equals": 2,
+      "variant": "morph",
+      "name": "?qaShape=2: to the hexagon"
+    },
+    {
+      "metric": "value.morphDurMin",
+      "min": 3.95,
+      "max": 4.05,
+      "variant": "morph",
+      "name": "the morph took 4 bars, measured (within a frame or two)"
+    },
+    {
+      "metric": "value.morphDurMax",
+      "min": 3.95,
+      "max": 4.05,
+      "variant": "morph",
+      "name": "the morph took 4 bars, measured (longest)"
+    },
+    {
+      "metric": "clip",
+      "max": 1,
+      "name": "at most 1 % clipped pixels"
+    },
+    {
+      "metric": "lum.mean",
+      "max": 25,
+      "name": "dark, never empty (mean luminance, % of white)",
+      "report": true
+    },
+    {
+      "metric": "lum.max",
+      "max": 25,
+      "name": "no frame brightens as a whole (brightest sampled frame, % of white)",
+      "report": true
+    },
+    {
+      "metric": "fps.p05",
+      "min": 55,
+      "variant": "g1",
+      "name": "holds 60 fps alone at 1080p (the slot-B pairing is not measurable here)",
+      "report": true
+    }
+  ],
+  "record": {
+    "stills": 2
+  },
+  "debug": {
+    "console": true,
+    "screenshotAtFrame": [
+      360,
+      375,
+      390,
+      405,
+      420,
+      435,
+      450,
+      465
+    ]
+  }
+}

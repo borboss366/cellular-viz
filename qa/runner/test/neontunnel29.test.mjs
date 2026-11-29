@@ -344,3 +344,110 @@ test('29 page, part 3: the change knob, the colour button, hats, __qa', () => {
   assert.deepEqual(neon.query, { speedKnob: '2', turnKnob: '3', changeKnob: '4' }, 'set.json: change on knob 4, speed 2, turn 3');
   assert.equal(TRIGGERS[2].name, 'colours');
 });
+
+// ---------------------------------------------------------------- the user's asks of 29 Nov: a smoother morph, bigger jags
+test('29 jag scale: 1× up to g 1, linear to 3× at the top of the knob, carried by each impulse from when it fired', () => {
+  assert.equal(M.BEAT.G_MAX, 3, 'the top of clampG is 3');
+  for (const g of [0, 0.5, 1]) assert.equal(M.jagScale(g), 1, `g ${g}`);
+  assert.equal(M.jagScale(2), 2); assert.equal(M.jagScale(3), 3); assert.ok(close(M.jagScale(1.5), 1.5) && close(M.jagScale(2.5), 2.5), 'linear between');
+  for (let g = -1; g <= 10; g += 0.05) assert.ok(M.jagScale(g) >= 1 && M.jagScale(g) <= 3, `never above 3 (g ${g})`);
+  assert.equal(M.jagScale(NaN), 1); assert.ok(close(M.JAG.BASE * M.JAG.MAX, 0.39), '±0.39 at the top');
+  // a kick at g 3 carries 3×, at g 1 1×: the scatter, the chain and the sparks; the section's ring is not the knob's
+  const at = (g, beat) => { const I = M.impulsesCreate(); M.fireKick(I, { seed: 1, beat, t0: 0, phase: 0, amp: 1, g }); return I; };
+  for (const [g, js] of [[3, 3], [1, 1], [2, 2]]) for (const beat of [5, 8]) {   // beat 8: a bar's first, the chain
+    const I = at(g, beat), u = M.impulseUniforms(I, 0.03, M.beatTerms(g), 0);
+    assert.ok(I.list.length >= 2 && I.list.every(o => o.js === js) && I.jagMax === js, `g ${g} beat ${beat}`);
+    for (let i = 0; i < I.list.length; i++) assert.ok(close(u.u2[4 * i + 1], js, 1e-6), 'reaches the shader in uImp2[i].y');
+  }
+  const S = M.impulsesCreate(); M.fireSpark(S, { seed: 1, n: 0, t0: 0, phase: 0, amp: 1, g: 3 }); assert.equal(S.list[0].js, 3, 'sparks too');
+  const F = M.impulsesCreate(); M.fireSection(F, 0, 0); assert.equal(F.list[0].js, 1); assert.equal(F.jagMax, 0, 'the section ring is not the beat knob\'s');
+  // a later change of gain does not change an impulse already firing; the light is today's
+  const I = at(3, 5), u1 = M.impulseUniforms(I, 0.02, M.beatTerms(3), 0), j1 = Array.from(u1.u2), u2 = M.impulseUniforms(I, 0.04, M.beatTerms(1), 0);
+  for (let i = 0; i < I.list.length; i++) assert.equal(u2.u2[4 * i + 1], j1[4 * i + 1], 'still 3× after the knob went down');
+  M.fireKick(I, { seed: 1, beat: 6, t0: 0.04, phase: 0, amp: 1, g: 1 });
+  assert.deepEqual(I.list.map(o => o.js), [...Array(5).fill(3), ...Array(I.list.length - 5).fill(1)], 'old ones keep 3×, the new kick 1×');
+  for (const g of [1, 3]) { const J = at(g, 5); assert.ok(M.impulseUniforms(J, 0.03, M.beatTerms(g), 0).peak <= Math.min(M.BEAT.KICK_CAP, M.BEAT.KICK * g) + 1e-9, 'the light under its caps, as before'); }
+  assert.deepEqual(at(3, 5).list.map(o => [o.k, o.th, o.jag]), (() => { const I0 = M.impulsesCreate(); M.fireKick(I0, { seed: 1, beat: 5, t0: 0, phase: 0, amp: 1, g: 3 }); return I0.list.map(o => [o.k, o.th, o.jag]); })(), 'the picks unchanged');
+  assert.ok(SCENE.includes('jag(th0, uImp2[i].x, uImp2[i].y)'), 'the shader reads it');
+});
+
+test('29 the morph: 4 bars, smootherstep (monotonic, flat at both ends)', () => {
+  assert.equal(M.MORPH_BARS, 4);
+  let prev = -1; for (let i = 0; i <= 1000; i++) { const y = M.smoother01(i / 1000); assert.ok(y >= prev); prev = y; }
+  assert.equal(M.smoother01(0), 0); assert.equal(M.smoother01(1), 1); assert.ok(close(M.smoother01(0.5), 0.5));
+  const h = 1e-4, slope = u => (M.smoother01(u + h) - M.smoother01(u - h)) / (2 * h);
+  assert.ok(M.smoother01(h) / h < 1e-6 && (1 - M.smoother01(1 - h)) / h < 1e-6, 'zero slope at both ends');
+  assert.ok(close(slope(0.5), 1.875, 1e-6), 'the steepest in the middle, 15/8');
+  // it takes 4 bars from the bar it came due
+  const S = M.morphCreate(0), walk = (to, want) => { for (let x = S.lastBars + 0.01; x < to - 1e-9; x += 0.01) M.morphStep(S, x, want); M.morphStep(S, to, want); };
+  M.morphStep(S, 10, 0); walk(11, 0); M.morphStep(S, 11, 2); assert.deepEqual([S.a, S.b, S.m], [0, 2, 0]);
+  walk(13, 2); assert.ok(close(S.m, 0.5));
+  walk(14.999, 2); assert.ok(S.m < 1 && M.morphing(S)); M.morphStep(S, 15, 2); assert.equal(S.m, 1); assert.ok(!M.morphing(S));
+  // a section line: the morph counts from the line, not from the frame that saw it
+  const T = M.morphCreate(0); M.morphStep(T, 15.99, 0); M.morphStep(T, 16.01, 1, 16); assert.ok(close(T.at, 16) && close(T.m, M.smoother01(0.01 / 4)));
+  // a seek keeps the progress (no jump either way)
+  const U = M.morphCreate(0); M.morphStep(U, 4, 0); M.morphStep(U, 5, 1); M.morphStep(U, 5.5, 1); M.morphStep(U, 6, 1); const m0 = U.m;
+  M.morphStep(U, 1, 1); assert.ok(close(U.m, m0), 'a seek back'); M.morphStep(U, 40, 1); assert.ok(close(U.m, m0), 'a seek ahead');
+});
+
+// the drawn shape as weights of circle, rounded square, hexagon
+const weights = S => { const w = [0, 0, 0]; w[S.a] += 1 - S.m; w[S.b] += S.m; return w; };
+test('29 the morph: a shape due mid-morph waits, the drawn mix never steps back', () => {
+  const S = M.morphCreate(0), per = 137;   // frames a bar
+  let prevW = weights(S), prevM = 1, prevAB = '0,0', maxStep = 0;
+  for (let f = 0; f <= 20 * per; f++) {
+    const bars = 15 + f / per;
+    // the section at bar 16 brings hexagon; mid-morph at bar 17.3 a section change (or button 2) brings rounded square
+    const want = bars < 16 ? 0 : bars < 17.3 ? 2 : 1;
+    M.morphStep(S, bars, want, bars >= 16 && bars - 1 / per < 16 ? 16 : bars);
+    const w = weights(S), ab = `${S.a},${S.b}`;
+    maxStep = Math.max(maxStep, ...w.map((x, i) => Math.abs(x - prevW[i])));
+    if (ab === prevAB) assert.ok(S.m >= prevM - 1e-12, `bar ${bars}: the mix never moves back (${prevM} → ${S.m})`);
+    else assert.ok(prevM > 1 - 1e-5 && S.a === +prevAB.split(',')[1], `bar ${bars}: a new morph starts only from a finished one, from where the picture is`);
+    if (bars > 16 && bars < 20) assert.deepEqual([S.a, S.b], [0, 2], 'the waiting shape does not cut in');
+    prevW = w; prevM = S.m; prevAB = ab;
+  }
+  assert.ok(maxStep < 2 / per, `no jump: at most ${maxStep} of a shape a frame`);
+  assert.ok(close(S.at, 20), 'the waiting shape starts where the first morph ended, bar 20'); assert.deepEqual([S.a, S.b, S.m], [2, 1, 1]);
+  assert.equal(S.n, 2); assert.ok(S.dur.every(d => Math.abs(d - 4) < 1.01 / per), `each morph took 4 bars: ${S.dur}`);
+});
+
+test('29 scene: the morph is the same at 30 and 144 fps, a section change and button 2 queue, never a step back', () => {
+  assert.notEqual(M.sectionPlan(6, 1).shape, M.sectionPlan(6, 0).shape, 'seed 6: section 1 brings a new shape');
+  const rec = fps => {
+    const { gl } = fakeGL(), sc = createScene(); sc.init(gl, { width: 960, height: 540, seed: 6 });
+    const out = new Map(); let prevW = null, prevM = 1, prevAB = null, maxStep = 0, pressed = false;
+    for (let f = 0; f <= 24 * fps; f++) {
+      const t = f / fps, beats = 56 + 2 * t, bars = beats / 4;   // bars 14 to 26 at 120 bpm
+      if (!pressed && bars >= 17.5) { pressed = true; assert.equal(sc.press(2, 0, t * 1000), true, 'button 2 is queued, not refused'); }
+      sc.frame({ t, beats, bpb: 4, bpm: 120, now: t * 1000, beatWeight: 1, energy: { kick: 0, level: 0.5, bands: {} }, controls: { beatGain: 1, speed: 0.5, turn: 0.6, change: M.CHANGE.DEFAULT, intensity: 1 } });
+      const s = sc.qa.metrics.shape, A = M.SHAPES.indexOf(s.a), B = M.SHAPES.indexOf(s.b), w = weights({ a: A, b: B, m: s.morph }), ab = `${A},${B}`;
+      if (prevW) maxStep = Math.max(maxStep, ...w.map((x, i) => Math.abs(x - prevW[i])));
+      if (ab === prevAB) assert.ok(s.morph >= prevM - 1e-12, 'never back'); else if (prevAB !== null) assert.ok(prevM > 1 - 1e-5, `a new morph only after the last one finished (${prevM})`);
+      prevW = w; prevM = s.morph; prevAB = ab;
+      if (Math.abs(t * 6 - Math.round(t * 6)) < 1e-9) out.set(Math.round(t * 6), [ab, s.morph]);   // every 1/6 s, on both frame grids
+    }
+    const m = sc.qa.metrics.shape; sc.dispose();
+    return { out, maxStep, m };
+  };
+  const a = rec(30), b = rec(144);
+  assert.equal(a.out.size, b.out.size);
+  for (const [k, [ab, m]] of a.out) { const o = b.out.get(k); assert.equal(o[0], ab, `t ${k / 6}: the same shapes`); assert.ok(Math.abs(o[1] - m) < 1e-9, `t ${k / 6}: the same mix (${m} vs ${o[1]})`); }
+  const p = s => a.out.get(s * 6);   // bars 14 + t/2
+  assert.deepEqual(p(6)[0].split(',').map(Number), [0, 2], 'bar 17: the section\'s hexagon morphs in');
+  assert.ok(close(p(8)[1], 0.5, 1e-9), 'bar 18: half way, two bars in');
+  assert.deepEqual(p(14)[0].split(',').map(Number), [2, 0], 'bar 21: button 2\'s shape waited for bar 20, then morphs in');
+  assert.equal(a.m.morphs, 2); assert.equal(a.m.morphBars, 4); assert.ok(a.m.durMin > 3.9 && a.m.durMax <= 4 + 1e-9, `measured ${a.m.durMin}..${a.m.durMax} bars`);
+  assert.ok(a.maxStep < 0.02 && b.maxStep < 0.005, `no jump (${a.maxStep}, ${b.maxStep} a frame)`);
+});
+
+test('29 page: ?qaShape, the jag and the shape in __qa', () => {
+  for (const s of ["q('qaShape')", "num('qaShapeAt', 0, 3600)", 'qaShape: qaS !== null', 'get shape()']) assert.ok(PAGE.includes(s), s);
+  const { gl } = fakeGL(), sc = createScene(); sc.init(gl, { width: 960, height: 540, seed: 1 });
+  let m = run(sc, 60, { g: 3 }); assert.equal(m.beat.jag, 3); assert.equal(m.impulses.jagMax, 3);
+  m = run(sc, 60, { t0: 1, beats0: 2, g: 1 }); assert.equal(m.beat.jag, 1);
+  const sc2 = createScene(); sc2.init(fakeGL().gl, { width: 960, height: 540, seed: 1 });
+  for (let f = 0; f <= 30 * 6; f++) { const t = f / 30; sc2.frame({ t, beats: 2 * t, bpb: 4, bpm: 120, now: t * 1000, beatWeight: 1, energy: { kick: 0, level: 0, bands: {} }, controls: { beatGain: 1, qaShape: t >= 2 ? 2 : null } }); }
+  const s = sc2.qa.metrics.shape; assert.deepEqual([s.a, s.b, s.morphs], ['circle', 'hexagon', 1]); assert.ok(s.morph > 0.4 && s.morph < 0.6, `?qaShape at 2 s: half way at 6 s (${s.morph})`);
+  sc.dispose(); sc2.dispose();
+});

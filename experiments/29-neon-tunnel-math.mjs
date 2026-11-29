@@ -71,6 +71,37 @@ export function shapeNorm(x, y, k) {
   return Math.hypot(ax, ay);
 }
 export const normMix = (x, y, a, b, m) => shapeNorm(x, y, a) * (1 - m) + shapeNorm(x, y, b) * m;
+// ---------------------------------------------------------------- the shape morph
+// A new ring shape morphs in over MORPH_BARS bars, eased by smootherstep (zero slope and zero acceleration at both
+// ends): the user asked for smoother (29 Nov; it was one bar, linear, and a shape due mid-morph jumped back to the old
+// one). Still a blend of two shapes (normMix). The progress comes from the clock's bars, so it is the same at any
+// frame rate. A shape that comes due mid-morph (a section, button 2, QA) waits until the morph has finished, then
+// morphs in from where the picture is: the drawn shape never steps back.
+export const MORPH_BARS = 4;
+export const smoother01 = u => { const x = clamp01(u); return x * x * x * (x * (6 * x - 15) + 10); };
+export const morphCreate = (shape = 0) => ({ a: shape, b: shape, at: -Infinity, m: 1, want: shape, dueAt: -Infinity, lastBars: null, n: 0, started: null, dur: [] });
+// one frame at `bars` wanting shape `want` (`due`: the bar it came due, e.g. the section line; default now). On a seek
+// (back, or ahead by more than a bar) the morph keeps its progress: its start moves with the clock.
+export function morphStep(S, bars, want, due = bars) {
+  const b = Number.isFinite(bars) ? bars : 0, w = SHAPES[want] !== undefined ? want : S.want;
+  if (S.lastBars !== null) {
+    const d = b - S.lastBars;
+    if (d < 0 || d > 1) { S.at += d; S.dueAt += d; if (S.started !== null) S.started += d; }
+  }
+  S.lastBars = b;
+  // a due point more than half a bar back (after a seek) counts from now, so a morph never starts half done
+  if (w !== S.want) { S.want = w; S.dueAt = Number.isFinite(due) && due <= b && b - due < 0.5 ? due : b; }
+  const end = S.at + MORPH_BARS;
+  if (b >= end && S.started !== null) { S.dur.push(b - S.started); if (S.dur.length > 16) S.dur.shift(); S.started = null; }   // as measured in frames
+  if (b >= end && S.want !== S.b) {
+    // the next morph starts where the last one ended or where its shape came due, whichever is later
+    S.a = S.b; S.b = S.want; S.at = Math.max(end, S.dueAt); S.started = b; S.n++;
+  }
+  S.m = Number.isFinite(S.at) ? smoother01((b - S.at) / MORPH_BARS) : 1;
+  return S;
+}
+export const morphing = S => S.m < 1;
+
 // the wall's depth for a pixel q (as the shader finds it): the first z where z·N(q − c(z)) reaches F·R
 export function wallDepth(q, tq, F, R = 1, a = 0, b = 0, m = 0) {
   const h = z => { const c = ringCentre(tq, z, F); return z * normMix(q[0] - c[0], q[1] - c[1], a, b, m) - F * R; };
@@ -191,6 +222,11 @@ export function beatGainOf(clock, n, fixed) {
   let g = null; try { g = clock.beatGain(n); } catch (e) { g = null; }
   return g === null || g === undefined || !Number.isFinite(+g) ? 1 : clampG(+g);
 }
+// the impulse's jag (how far the arc's zig-zag strays from its ring, ±0.13 of the ring spacing in the shader) grows with
+// g above 1: 1× up to g 1, linearly to 3× (±0.39) at the top of the knob, g 3 (the user, 29 Nov: "3× bigger on the max
+// knob value"). Taken when an impulse fires and carried with it; the light, the counts and the caps do not change.
+export const JAG = { BASE: 0.13, MAX: 3 };
+export const jagScale = g => { const gg = Number.isFinite(g) ? clampG(g) : 1; return Math.min(JAG.MAX, Math.max(1, 1 + (JAG.MAX - 1) * (gg - 1) / (BEAT.G_MAX - 1))); };
 export const beatTerms = g => { const gg = Number.isFinite(g) ? clampG(g) : 1; return { g: gg, kick: Math.min(BEAT.KICK_CAP, BEAT.KICK * gg) }; };
 
 // ---------------------------------------------------------------- the beat as electric impulses (part 3)
@@ -246,21 +282,21 @@ export function barChain(seed, bar, g) {
 }
 export const hasNeighbours = rings => rings.some((x, i) => i > 0 && x - rings[i - 1] < 2);
 export const impulsesCreate = () => ({ list: [], kicks: 0, rings: 0, perKickMin: null, perKickMax: 0, scatterMin: null, scatterMax: 0, neighbours: 0, chains: 0, chainMin: null, chainMax: 0,
-  sparks: 0, fromEnergy: 0, prevKick: 0, lastEnergyAt: -1e9, prevHighs: 0, lastHighsAt: -1e9, energyN: 0, peak: 0 });
-function impPush(I, o) { I.list.push(o); while (I.list.length > IMP.MAX) I.list.shift(); }
+  sparks: 0, jagMax: 0, fromEnergy: 0, prevKick: 0, lastEnergyAt: -1e9, prevHighs: 0, lastHighsAt: -1e9, energyN: 0, peak: 0 });
+function impPush(I, o) { I.list.push(o); if (!o.fixed) I.jagMax = Math.max(I.jagMax, o.js); while (I.list.length > IMP.MAX) I.list.shift(); }
 // a kick at t0 (beat number `beat`, `bpb` beats a bar) with weight amp: the scatter, or on a bar's first beat the chain
 export function fireKick(I, { seed, beat, bpb = 4, t0, phase, amp, g }) {
   const a = clamp01(amp), k0 = firstRingAhead(phase);
   if (!(a > 0.02) || !Number.isFinite(t0) || !Number.isFinite(beat)) return 0;
   const r = mulberry32(hash3(seed, beat, 9001)), down = ((beat % bpb) + bpb) % bpb === 0;
-  let n = 0;
+  let n = 0; const js = jagScale(g);
   if (down) {
     const ch = barChain(seed, Math.floor(beat / bpb), g); let th = r() * TAU;
-    ch.rings.forEach((p, i) => { impPush(I, { t0: t0 + ch.delays[i], k: k0 + p, amp: a, th, reach: Math.PI, race: IMP.RACE_S, jag: r() * 97 }); th += 0.6 + 0.8 * r(); });
+    ch.rings.forEach((p, i) => { impPush(I, { t0: t0 + ch.delays[i], k: k0 + p, amp: a, th, reach: Math.PI, race: IMP.RACE_S, jag: r() * 97, js }); th += 0.6 + 0.8 * r(); });
     n = ch.len; if (n) { I.chains++; I.chainMin = I.chainMin === null ? n : Math.min(I.chainMin, n); I.chainMax = Math.max(I.chainMax, n); }
   } else {
     const pk = kickPick(seed, beat, g);
-    for (const p of pk.rings) impPush(I, { t0, k: k0 + p, amp: a, th: r() * TAU, reach: Math.PI, race: IMP.RACE_S, jag: r() * 97 });
+    for (const p of pk.rings) impPush(I, { t0, k: k0 + p, amp: a, th: r() * TAU, reach: Math.PI, race: IMP.RACE_S, jag: r() * 97, js });
     n = pk.count; if (hasNeighbours(pk.rings)) I.neighbours++;
     if (n) { I.scatterMin = I.scatterMin === null ? n : Math.min(I.scatterMin, n); I.scatterMax = Math.max(I.scatterMax, n); }
   }
@@ -272,12 +308,12 @@ export function fireSpark(I, { seed, n, t0, phase, amp, g }) {
   const a = clamp01(amp);
   if (!(a > 0.02) || !Number.isFinite(t0) || !(clampG(Number.isFinite(g) ? g : 1) > IMP.G_ON)) return false;
   const r = mulberry32(hash3(seed, n, 6143)), [r0, r1] = IMP.SPARK_REACH;
-  impPush(I, { t0, k: firstRingAhead(phase) + Math.floor(r() * IMP.SPAN), amp: a * IMP.SPARK, th: r() * TAU, reach: r0 + (r1 - r0) * r(), race: IMP.SPARK_RACE_S, jag: r() * 97 });
+  impPush(I, { t0, k: firstRingAhead(phase) + Math.floor(r() * IMP.SPAN), amp: a * IMP.SPARK, th: r() * TAU, reach: r0 + (r1 - r0) * r(), race: IMP.SPARK_RACE_S, jag: r() * 97, js: jagScale(g) });
   I.sparks++;
   return true;
 }
 // the section's one bright ring (part 1's, kept): a whole-ring impulse on the first ring ahead, not the beat knob's
-export function fireSection(I, t0, phase) { impPush(I, { t0, k: firstRingAhead(phase), amp: 1, th: 0, reach: Math.PI, race: IMP.RACE_S, jag: 11, fixed: true }); }
+export function fireSection(I, t0, phase) { impPush(I, { t0, k: firstRingAhead(phase), amp: 1, th: 0, reach: Math.PI, race: IMP.RACE_S, jag: 11, js: 1, fixed: true }); }
 export function energyOnset(I, kick, t) {
   const k = Number.isFinite(kick) ? kick : 0, on = k > IMP.ENERGY_ON && I.prevKick <= IMP.ENERGY_ON && t - I.lastEnergyAt >= IMP.ENERGY_GAP_S;
   I.prevKick = k; if (on) I.lastEnergyAt = t;
@@ -289,7 +325,7 @@ export function highsOnset(I, highs, t) {
   return on;
 }
 // the impulses as the shader reads them: MAX × [ring (relative to kBase), brightness, origin angle, arc half-width]
-// and MAX × [jag seed, 0, 0, 0]
+// and MAX × [jag seed, jag scale (from the gain when it fired), 0, 0]
 export function impulseUniforms(I, t, terms, kBase, out = new Float32Array(4 * IMP.MAX), out2 = new Float32Array(4 * IMP.MAX)) {
   I.list = I.list.filter(o => t - o.t0 < IMP.LIFE_S);
   out.fill(0); out2.fill(0);
@@ -297,7 +333,7 @@ export function impulseUniforms(I, t, terms, kBase, out = new Float32Array(4 * I
   I.list.forEach((o, i) => {
     const age = t - o.t0, e = age < 0 ? 0 : (o.fixed ? 1 : terms.kick) * impulseEnv(age) * o.amp;
     out[4 * i] = o.k - kBase; out[4 * i + 1] = e; out[4 * i + 2] = o.th; out[4 * i + 3] = age < 0 ? 0 : impulseFront(age, o.reach, o.race);
-    out2[4 * i] = o.jag;
+    out2[4 * i] = o.jag; out2[4 * i + 1] = o.js ?? 1;
     if (e > 0.01) lit++;
     peak = Math.max(peak, e);
   });
