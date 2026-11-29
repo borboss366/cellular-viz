@@ -190,7 +190,7 @@ test('set.json is valid and its URLs are right: each scene with ?clock=shared&au
   // the knobs per slot (20 Nov 15:34; slot B adds 4, slot.js): 1 = the beat (defaults; clock.beatGain), then each
   // scene's own from 2: Hodge dive 2 + glints 3, Paint Pour pulse 2 + tilt 3 (21 Nov), Little Bang speed 2; 27 EQ has no beat knob
   assert.equal(set.defaults.beatKnob, '1');
-  const extra = ['&beatKnob=1&diveKnob=2&glintKnob=3', '&beatKnob=1&lights=1', '&beatKnob=1&beatFx=0&pulseKnob=2&pulse=1&tilt=0&tiltKnob=3', '&beatKnob=1&scene=ribbon', '&kick=1', '&beatKnob=1&thickKnob=2', '&beatKnob=1&scene=beamline&speedKnob=2', '&beatKnob=1&heightKnob=2&colourKnob=3', '&beatKnob=1&speedKnob=2', '&beatKnob=1&speedKnob=2&turnKnob=3&changeKnob=4'];
+  const extra = ['&beatKnob=1&diveKnob=2&glintKnob=3', '&beatKnob=1&lights=1', '&beatKnob=1&beatFx=0&pulseKnob=2&pulse=1&tilt=0&tiltKnob=3&bleedKnob=4', '&beatKnob=1&scene=ribbon', '&kick=1', '&beatKnob=1&thickKnob=2', '&beatKnob=1&scene=beamline&speedKnob=2', '&beatKnob=1&heightKnob=2&colourKnob=3', '&beatKnob=1&speedKnob=2', '&beatKnob=1&speedKnob=2&turnKnob=3&changeKnob=4'];
   const urls = set.scenes.map(s => SetLib.buildUrl(set, s));
   for (const [i, u] of urls.entries()) {
     assert.equal(u, `${set.scenes[i].page}?clock=shared&audio=line&in=BlackHole&capture=1${extra[i]}`);
@@ -377,7 +377,7 @@ test('set.html: the input label (field or ?in=) goes to every scene as in=<label
 test('Paint Pour in the set: the pulse is on before knob 2 / 6 moves, so beat knob 1 / 5 alone shows the beat; the knob takes over once moved', async () => {
   const set = JSON.parse(fs.readFileSync(path.join(EX, 'set.json'), 'utf8'));
   const pour = set.scenes.find(s => s.page === '24-paint-pour.html');
-  assert.deepEqual(pour.query, { beatFx: '0', pulseKnob: '2', pulse: '1', tilt: '0', tiltKnob: '3' });
+  assert.deepEqual(pour.query, { beatFx: '0', pulseKnob: '2', pulse: '1', tilt: '0', tiltKnob: '3', bleedKnob: '4' });
   const P = await import('../../../experiments/24-paint-pour.mjs'), K = await import('../../../experiments/24-marble.mjs');
   const def = P.DETAIL.find(d => d.name === 'pulse');
   assert.ok(def && def.type === 'float' && def.min === 0 && def.max === 1, 'the page reads ?pulse=0..1');
@@ -398,7 +398,7 @@ test('Paint Pour in the set: the pulse is on before knob 2 / 6 moves, so beat kn
   knobs[1] = 0; assert.equal(atBeat(1, 2), 0, 'pulse knob down: off, as before');
   // slot B: knobs 5 / 6 the same way (slot.js adds 4)
   const SlotLib = require(path.join(EX, 'slot.js'));
-  assert.deepEqual(SlotLib.slotKnobs(set, pour, 'B'), { beatKnob: '5', pulseKnob: '6', tiltKnob: '7' });
+  assert.deepEqual(SlotLib.slotKnobs(set, pour, 'B'), { beatKnob: '5', pulseKnob: '6', tiltKnob: '7', bleedKnob: '8' });
 });
 
 // the tilted plane (the user, 20 Nov 22:21): knob 3 / 7 tips Paint Pour's plane and the paint runs downhill. The set starts
