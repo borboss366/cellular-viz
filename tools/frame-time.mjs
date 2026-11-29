@@ -48,11 +48,12 @@ const server = http.createServer((req, res) => {
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}/`;
 
-const kids = [], dirs = [];
+const kids = [], dirs = [], socks = [];
 function cleanup() {
+  for (const w of socks) try { w.close(); } catch {}
   for (const k of kids) try { k.kill('SIGTERM'); } catch {}
   for (const d of dirs) try { fs.rmSync(d, { recursive: true, force: true }); } catch {}
-  server.close();
+  server.closeAllConnections(); server.close();
 }
 process.on('SIGINT', () => { cleanup(); process.exit(130); });
 
@@ -74,6 +75,7 @@ async function open(page) {
   });
   const list = await (await fetch(ws.replace(/^ws:/, 'http:').replace(/\/devtools\/browser\/.*/, '/json/list'))).json();
   const sock = new WebSocket(list.find(t => t.type === 'page').webSocketDebuggerUrl);
+  socks.push(sock);
   await new Promise((r, j) => { sock.onopen = r; sock.onerror = j; });
   let id = 0; const wait = new Map();
   sock.onmessage = e => { const m = JSON.parse(e.data); if (m.id && wait.has(m.id)) { wait.get(m.id)(m); wait.delete(m.id); } };
@@ -111,4 +113,4 @@ try {
   });
   if (bad) { console.error('refused: a software renderer; these numbers do not measure the GPU'); process.exitCode = 3; }
 } catch (e) { console.error('frame-time:', e.message); process.exitCode = 1; }
-finally { cleanup(); }
+finally { cleanup(); setTimeout(() => process.exit(), 500).unref(); }   // a Chrome slow to quit must not keep node up
