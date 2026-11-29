@@ -17,6 +17,7 @@ test('gating: a page from before #88 is gated once it has __qa.forceDrop or decl
   assert.equal(gating('09-riemann', { noDrop: true }).gated, true, 'the declaration gates a legacy page too');
   assert.deepEqual(gating('29-neon-tunnel'), { legacy: false, hook: false, noDrop: false, gated: true });
   assert.equal(gating('29-neon-tunnel', { noDrop: true }).gated, true);
+  assert.equal(gating('09-riemann', { noDrop: 1 }).gated, false, 'only true declares');
   // #372: 13 Flow Lab is off LEGACY, so without its declaration its rows are gated and its drop row fails
   assert.equal(LEGACY.has('13-flow-lab'), false);
   assert.equal(gating('13-flow-lab').gated, true);

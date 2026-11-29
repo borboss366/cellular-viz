@@ -20,14 +20,14 @@ export const DROP_ROW = '__qa.forceDrop() puts a drop inside the measured 60 s';
 
 /** { legacy, hook, noDrop, gated }: a page is gated unless it is from before #88 with neither a hook nor a declaration */
 export function gating(id, { hook = false, noDrop = false } = {}) {
-  const legacy = LEGACY.has(id);
-  return { legacy, hook: !!hook, noDrop: !!noDrop, gated: !legacy || !!hook || !!noDrop };
+  const legacy = LEGACY.has(id), declared = noDrop === true;   // only true declares, as the page reads it (qa.noDrop === true)
+  return { legacy, hook: !!hook, noDrop: declared, gated: !legacy || !!hook || declared };
 }
 
 /** the drop row: { pass: true | false | 'warn' | null (ℹ️), detail }. p: the GPU pass ({ hook, drop, noDrop }) */
 export function dropRow(p, legacy) {
   if (p.hook) return { pass: p.drop === 'forceDrop', detail: p.drop ? `__qa.${p.drop}() at 20 s` : 'the hook did not run' };
-  if (p.noDrop) return { pass: null, detail: 'not measured: the page has no musical drop (__qa.noDrop)' };
+  if (p.noDrop === true) return { pass: null, detail: 'not measured: the page has no musical drop (__qa.noDrop)' };
   if (legacy) return { pass: 'warn', detail: 'hook missing (page from before #88)' };
   return { pass: false, detail: p.drop ? `__qa.${p.drop}() at 20 s, not __qa.forceDrop()` : 'no __qa.forceDrop hook (required by #88 for new scenes; a page with no musical drop sets __qa.noDrop = true)' };
 }
