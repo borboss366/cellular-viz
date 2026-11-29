@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "id": "29-neon-tunnel",
+  "note": "#355 measurement only (29 Neon Tunnel, part 3 as on main): #351 and #353 failed the general flash check on change1 (change knob 'every bar', turn 1: about 1000 failing frames, worst ~51 % of a 10-degree window, limit 25 %). check-shared takes two passes, so this file runs it (flash, comfort) at every 2 bars with turn 1 (does dropping the 'every bar' step fix it?) and at every bar with turn 0.5 (is it the size of the moves?); c1t1 runs for stills only. If c2t1 fails too, a next commit tries every 4 bars. No scene change.",
+  "params": {
+    "labels": "0"
+  },
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "c2t1",
+      "params": {
+        "change": 0.75,
+        "turn": 1
+      }
+    },
+    {
+      "name": "c1t1",
+      "params": {
+        "change": 1,
+        "turn": 1
+      }
+    },
+    {
+      "name": "c1t05",
+      "params": {
+        "change": 1,
+        "turn": 0.5
+      }
+    }
+  ],
+  "shared": {
+    "variants": [
+      "c2t1",
+      "c1t05"
+    ],
+    "default": false
+  },
+  "values": {
+    "g": "__qa.beat ? __qa.beat.g : -1",
+    "rate": "__qa.tunnel ? __qa.tunnel.rate : -1",
+    "maxTurn": "__qa.tunnel ? __qa.tunnel.maxTurn : -1",
+    "maxRollDeg": "__qa.tunnel ? __qa.tunnel.maxRollDeg : -1",
+    "maxWidenRate": "__qa.tunnel ? __qa.tunnel.maxWidenRate : -1",
+    "w": "__qa.tunnel ? __qa.tunnel.w : -1",
+    "targetX": "__qa.tunnel && __qa.tunnel.target ? __qa.tunnel.target.x : -9",
+    "targetY": "__qa.tunnel && __qa.tunnel.target ? __qa.tunnel.target.y : -9"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    }
+  ]
+}
