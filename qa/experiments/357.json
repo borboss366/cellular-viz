@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "id": "29-neon-tunnel",
+  "note": "Measurement: which turn speed cap keeps the general flash gate at the fastest change (every bar) with the turn knob at the top. #355 found c1t1 fails at today's cap (0.35/s: about 1000 frames, worst 51 %), while the turn held still passes (2.1 %). Here ?qaTurnMax lowers COMFORT.TURN_RATE_MAX to 0.1 and 0.2/s (QA only; the default is unchanged). c1t1cap15 for stills only.",
+  "params": {
+    "labels": "0"
+  },
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    { "name": "c1t1cap10", "params": { "change": 1, "turn": 1, "qaTurnMax": 0.1 } },
+    { "name": "c1t1cap20", "params": { "change": 1, "turn": 1, "qaTurnMax": 0.2 } },
+    { "name": "c1t1cap15", "params": { "change": 1, "turn": 1, "qaTurnMax": 0.15 } }
+  ],
+  "shared": {
+    "variants": [
+      "c1t1cap10",
+      "c1t1cap20"
+    ],
+    "default": false
+  },
+  "values": {
+    "g": "__qa.beat ? __qa.beat.g : -1",
+    "turnCap": "__qa.comfort ? __qa.comfort.TURN_RATE_MAX : -1",
+    "maxTurn": "__qa.tunnel ? __qa.tunnel.maxTurn : -1",
+    "maxRollDeg": "__qa.tunnel ? __qa.tunnel.maxRollDeg : -1",
+    "w": "__qa.tunnel ? __qa.tunnel.w : -1",
+    "targetX": "__qa.tunnel && __qa.tunnel.target ? __qa.tunnel.target.x : -9",
+    "targetY": "__qa.tunnel && __qa.tunnel.target ? __qa.tunnel.target.y : -9"
+  },
+  "gates": [
+    { "metric": "errors", "max": 0 },
+    { "metric": "value.turnCap", "equals": 0.1, "variant": "c1t1cap10", "name": "?qaTurnMax=0.1 sets the cap" },
+    { "metric": "value.turnCap", "equals": 0.2, "variant": "c1t1cap20", "name": "?qaTurnMax=0.2 sets the cap" },
+    { "metric": "value.maxTurn", "max": 0.1001, "variant": "c1t1cap10", "name": "the turn stays under 0.1/s" },
+    { "metric": "value.maxTurn", "max": 0.2001, "variant": "c1t1cap20", "name": "the turn stays under 0.2/s" }
+  ]
+}
