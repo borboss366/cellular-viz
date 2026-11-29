@@ -12,6 +12,12 @@
 // Flash (#88): every spot of the screen sees about ten dots glide past it a second, so a dot is kept below a
 // luminance step of 0.1 (the general-flash transition): saturated hues at a fixed linear luminance (dotLum), on
 // near black. Sparks are white but small and short, and dim themselves above 16 steps a second.
+// The set (the user's task of 29 Nov, wired as 24 Paint Pour and 29 Neon Tunnel): controls.beatGain g scales only the
+// beat terms (beatTerms: the kick envelope's bloom, gain and saturation lift, the hats' sparks, the kick bursts and
+// stirs), each with its own cap; at g 1 every one is today's value bit for bit. frame()'s beatWeight w (audio-in's
+// no-beat weight, absent = 1) fades them over a bar to the music's energy: the energy kick envelope for the lift,
+// the highs for the sparks, the energy's own onsets for the bursts. The knobs (knobOr, the pick-up) stand in for
+// macros 1, 3 and 4 on the page; the gas, its steps and their order are 26-fhp.mjs's and are not touched here.
 
 import * as F from './26-fhp.mjs';
 
@@ -377,6 +383,70 @@ const lumOf = c => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 // each hue scaled to the linear luminance L (a dot's peak is 1.3 L: dotP(0) = 1.3)
 export const huesAt = (name, L) => (HUES[name] || HUES.prism).map(c => { const k = L / lumOf(c); return c.map(v => v * k); });
 
+// ---------------------------------------------------------------- the set: beat gain, no-beat, knobs
+// g = clock.beatGain(?beatKnob) (1 untouched, 0 the knob down, 3 its top) or ?beatGain. Each beat term is today's
+// coefficient × g, capped: the kick envelope's bloom lift 0.5 (cap 1), gain lift 0.25 (cap 0.4), saturation lift 0.3
+// (cap 0.6); the hats' spark lift 0.9 (cap 1.8); a kick burst's or stir's size × min(g, 1.5) (a burst at most
+// 1.5 × burstSize, under the drop's 1.6 ×; a stir's spin at most the drop's 0.6, its radius at most the drop's
+// sitesAcross / 10). Below BEAT.ON a kick makes no edit.
+export const BEAT = { G_MAX: 3, BLOOM: 0.5, BLOOM_CAP: 1, GAIN: 0.25, GAIN_CAP: 0.4, SAT: 0.3, SAT_CAP: 0.6, HAT: 0.9, HAT_CAP: 1.8,
+  KICK_CAP: 1.5, STIR: 0.45, STIR_CAP: 0.6, STIR_R_CAP: 1.2, ON: 0.05 };
+const clamp01 = x => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0);
+const clampG = g => Math.max(0, Math.min(BEAT.G_MAX, g));
+export function beatGainOf(clock, n, fixed) {   // fixed (?beatGain) wins, else clock.beatGain(n), else 1
+  if (fixed !== null && fixed !== undefined && fixed !== '' && Number.isFinite(+fixed)) return clampG(+fixed);
+  if (!clock || typeof clock.beatGain !== 'function') return 1;
+  let g = null; try { g = clock.beatGain(n); } catch (e) { g = null; }
+  return g === null || g === undefined || !Number.isFinite(+g) ? 1 : clampG(+g);
+}
+// pulse: the kick envelope 0..1, hat: the hats' 0..1 (both after the no-beat mix)
+export function beatTerms(g, pulse = 0, hat = 0) {
+  const gg = Number.isFinite(g) ? clampG(g) : 1, p = clamp01(pulse), h = clamp01(hat);
+  return { g: gg, pulse: p, hatIn: h, bloom: Math.min(BEAT.BLOOM_CAP, BEAT.BLOOM * p * gg), gain: Math.min(BEAT.GAIN_CAP, BEAT.GAIN * p * gg),
+    sat: Math.min(BEAT.SAT_CAP, BEAT.SAT * p * gg), hat: Math.min(BEAT.HAT_CAP, BEAT.HAT * h * gg), kick: Math.min(BEAT.KICK_CAP, gg) };
+}
+// a kick's edit at strength k (the gain's kick term × the burst's own weight): the burst's radius, the stir's spin and
+// radius; null below BEAT.ON (no edit)
+export function kickEdit(k, burstSize, sitesAcross) {
+  if (!(k >= BEAT.ON)) return null;
+  return { burstR: burstSize * k, stirSpin: Math.min(BEAT.STIR_CAP, BEAT.STIR * k), stirR: sitesAcross / 12 * Math.min(BEAT.STIR_R_CAP, k) };
+}
+// no-beat mode (audio-in's beatWeight w: 1 the clock's beats, 0 the music's energy, ramped over a bar)
+export const mixBeat = (w, beat, energy) => { const ww = Number.isFinite(w) ? clamp01(w) : 1; return ww * clamp01(beat) + (1 - ww) * clamp01(energy); };
+// the energy's own kicks when the clock can't be trusted (as 29 Neon Tunnel): a rise through ON, at most one each GAP_S
+export const ENERGY = { ON: 0.45, GAP_S: 0.2, W_MAX: 0.98 };
+export function energyOnset(o, kick, t) {
+  const k = Number.isFinite(kick) ? kick : 0, on = k > ENERGY.ON && o.prev <= ENERGY.ON && t - o.lastAt >= ENERGY.GAP_S;
+  o.prev = k; if (on) o.lastAt = t;
+  return on;
+}
+// the knobs (?densityKnob, ?splashKnob, ?mixKnob): the controller's knob N through the pick-up (a knob left by the
+// last scene does nothing until it moves), else the macro as before. As 29 Neon Tunnel's knobOr.
+export const PICK_EPS = 0.02;
+export const pickupCreate = () => ({ snap: null, live: {} });
+export function pickup(p, n, knobs) {
+  const k = Math.round(+n);
+  if (!p || !(k >= 1 && k <= 8) || !Array.isArray(knobs)) return null;
+  const val = x => (x !== null && x !== undefined && Number.isFinite(+x) ? clamp01(+x) : null);
+  if (p.snap === null) { if (!knobs.some(x => val(x) !== null)) return null; p.snap = Array.from({ length: 8 }, (_, i) => val(knobs[i])); }
+  const v = val(knobs[k - 1]);
+  if (p.live[k]) return v;
+  if (v === null) return null;
+  const v0 = p.snap[k - 1];
+  if (v0 === null || Math.abs(v - v0) > PICK_EPS) { p.live[k] = true; return v; }
+  return null;
+}
+export function knobOr(clock, p, n, fallback) {
+  const k = Math.round(+n);
+  if (k >= 1 && k <= 8 && clock) {
+    let all = null;
+    try { all = Array.isArray(clock.knobs) ? clock.knobs : null; } catch (e) { all = null; }
+    const v = all ? pickup(p, k, all) : null;
+    if (v !== null && v !== undefined) return v;
+  }
+  return clamp01(fallback);
+}
+
 // ---------------------------------------------------------------- the scene
 export function createScene() {
   let gl = null, W = 1, H = 1, vao = null, NQ = 2048, NR = 1152;
@@ -390,6 +460,7 @@ export function createScene() {
     stepAcc: 0, lastBeatsStep: null, zoom: 0, scene: 'auto', fluidQa: false, lastLod: 0, reseed: 1, coarseLog: [],
     splashes: [], splashHue: 0, splashQa: false, splashTest: null, splashLog: [], lumMedian: null,
     fluidSpb: 96, lastBpm: 120, lastBpb: 4, lastMix: 3, lastSplash: 0.8,
+    eOnset: { prev: 0, lastAt: -1e9 }, beat: {},
   };
   const fl = { coarse: null, ema: [], ei: 0, dye: [], di: 0 };   // F2's textures
   let red = null, pbo = null, lumPbo = null, mixPbo = null;
@@ -397,16 +468,25 @@ export function createScene() {
 
   function compile(type, src) {
     const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('26 shader: ' + gl.getShaderInfoLog(s));
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { const log = gl.getShaderInfoLog(s); gl.deleteShader(s); throw new Error('26 shader: ' + log); }
     return s;
   }
   function program(name, fs, uniforms, vs = VS) {
     const p = gl.createProgram();
-    gl.attachShader(p, compile(gl.VERTEX_SHADER, vs)); gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('26 link ' + name + ': ' + gl.getProgramInfoLog(p));
+    const v = compile(gl.VERTEX_SHADER, vs), f = compile(gl.FRAGMENT_SHADER, fs);
+    gl.attachShader(p, v); gl.attachShader(p, f); gl.linkProgram(p);
+    const ok = gl.getProgramParameter(p, gl.LINK_STATUS), log = ok ? '' : gl.getProgramInfoLog(p);
+    gl.deleteShader(v); gl.deleteShader(f);   // the program keeps them; dispose frees the program
+    if (!ok) { gl.deleteProgram(p); throw new Error('26 link ' + name + ': ' + log); }
     P[name] = p; U[name] = {};
     for (const u of ['uN', 'uStep', 'uSeed', 'uLut', 'uS', ...uniforms]) U[name][u] = gl.getUniformLocation(p, u);
     gl.useProgram(p); gl.uniform1uiv(U[name].uLut, Uint32Array.from(F.LUT)); gl.uniform1i(U[name].uS, 0);
+  }
+  // a render target that the GPU cannot draw into fails loudly (the page's panic path), never a black frame
+  function complete(f, what) {
+    const s = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    if (s !== gl.FRAMEBUFFER_COMPLETE) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); throw new Error(`26 framebuffer ${what} incomplete (0x${Number(s).toString(16)})`); }
+    return f;
   }
   function stateTex(nq, nr, data) {
     const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
@@ -416,6 +496,7 @@ export function createScene() {
     for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
     const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    complete(f, `state ${nq}x${nr}`);
     return { t, f, nq, nr };
   }
   function colourTex(w, h, internal, format, type) {
@@ -424,6 +505,7 @@ export function createScene() {
     for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
     const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    complete(f, `colour ${w}x${h}`);
     return { t, f, w, h };
   }
   const reduceTex = (nq, nr) => colourTex(Math.ceil(nq / RB), Math.ceil(nr / RB), gl.RGBA32I, gl.RGBA_INTEGER, gl.INT);
@@ -533,6 +615,7 @@ export function createScene() {
     for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.REPEAT);
     const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    complete(f, `fluid ${w}x${h}`);
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
     if (mips) gl.generateMipmap(gl.TEXTURE_2D);
     return { t, f, w, h, mips, levels: mips ? Math.floor(Math.log2(Math.max(w, h))) + 1 : 1 };
@@ -659,6 +742,7 @@ export function createScene() {
     for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
     const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    complete(f, `look ${w}x${h}`);
     gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
     return { t, f, w, h };
   }
@@ -838,6 +922,12 @@ export function createScene() {
     gl.deleteBuffer(lumPbo);
     for (const p of Object.values(P)) gl.deleteProgram(p);
     gl.deleteBuffer(pbo); gl.deleteVertexArray(vao);
+    for (const k of ['pending', 'lumPending', 'mixPending']) { if (st[k]) gl.deleteSync(st[k]); st[k] = null; }
+    // nothing left that a later init or a stray frame could reach
+    for (const k of Object.keys(P)) { delete P[k]; delete U[k]; }
+    Object.assign(fx, { w: 0, h: 0, acc: [], bl: [], ai: 0, lum: null, lum2: null });
+    Object.assign(fl, { coarse: null, ema: [], ei: 0, dye: [], di: 0 });
+    live = red = pbo = lumPbo = vao = null;
     gl = null;
   }
   // a fresh start (Play): an opening burst in the middle, so the scene never opens static
@@ -918,7 +1008,8 @@ export function createScene() {
     return true;
   }
 
-  function frame({ target = null, beats, bpb = 4, bpm = 120, controls: ctl, kicks = 0, hat = 0, kick = 0, now = performance.now() }) {
+  // beatWeight, energy: audio-in's no-beat weight and energy envelopes (absent: 1 and none, the beat path as before)
+  function frame({ target = null, beats, bpb = 4, bpm = 120, controls: ctl, kicks = 0, hat = 0, kick = 0, now = performance.now(), beatWeight = 1, energy = null }) {
     if (!gl) return;
     // the knobs this round added (a host that predates them gets the defaults)
     ctl = { splash: 0.8, mix: 3, sparks: 0.5, zoom: 1 / 3, splashGain: 0.32, force: 0.0008, maxSpb: 96, ...ctl };
@@ -941,6 +1032,10 @@ export function createScene() {
     const fieldW = fl.coarse ? smooth01(0.25, 0.5, z) : 0, dotsW = fl.coarse ? 1 - smooth01(0.2, 0.45, z) : 1;
     const blockB = Math.max(8, sitesAcross / 32), lod = Math.min(4, Math.log2(blockB / 8));
     const dt = st.lastNow ? Math.min(0.1, (now - st.lastNow) / 1000) : 0; st.lastNow = now;
+    // the beat terms at gain g, after the no-beat mix (w 1: the clock's kick envelope and hats exactly as before)
+    const w = Number.isFinite(beatWeight) ? clamp01(beatWeight) : 1, E = energy || { kick: 0, bands: {} }, eb = E.bands || {};
+    const highs = clamp01(((eb.presence || 0) + (eb.air || 0)) / 2);
+    const BT = beatTerms(ctl.beatGain, mixBeat(w, kick, E.kick), mixBeat(w, hat, highs));
     pollMass(ctl);
 
     // triggers due this frame
@@ -975,11 +1070,17 @@ export function createScene() {
     // either way round); the drop (bar 0 of each section) a big burst and a vortex pair in the middle, and fresh dye
     // (#165: kick vortices 1.8× the spin and a larger radius; #71 round 2: bursts about 2×, fuller and wider)
     const quiet = st.fluidQa || st.splashQa;
-    for (let k = 0; k < kicks && !quiet; k++) {
-      const c = randomSpot(sitesAcross);
-      if (z > 0.5) stir(c[0], c[1], sitesAcross / 12, (st.rng() < 0.5 ? -1 : 1) * 0.45, 'kick', now);
-      else burst(c[0], c[1], ctl.burstSize, 0.95, 'kick', now);
-    }
+    // each kick's size: g's kick term × w (the clock's kicks) or × (1 − w) × the energy kick (the music's own onsets
+    // in no-beat mode); the seeded spot and spin are drawn either way, so the stream does not depend on g
+    const kickAt = (s, cause) => {
+      const c = randomSpot(sitesAcross), spin = z > 0.5 ? (st.rng() < 0.5 ? -1 : 1) : 0, K = kickEdit(BT.kick * s, ctl.burstSize, sitesAcross);
+      if (!K) { st.beat.skipped = (st.beat.skipped || 0) + 1; return; }
+      if (z > 0.5) stir(c[0], c[1], K.stirR, spin * K.stirSpin, cause, now);
+      else burst(c[0], c[1], K.burstR, 0.95, cause, now);
+      st.beat.kicks = (st.beat.kicks || 0) + 1; if (cause === 'energy') st.beat.fromEnergy = (st.beat.fromEnergy || 0) + 1;
+    };
+    for (let k = 0; k < kicks && !quiet; k++) kickAt(w, 'kick');
+    if (energyOnset(st.eOnset, E.kick, now / 1000) && w < ENERGY.W_MAX && !quiet) kickAt((1 - w) * clamp01(E.kick), 'energy');
     if (st.splashQa) splashQaStep(beats, now, ctl);
     const section = Math.floor(beats / (SECTION_BARS * bpb));
     if (!quiet && st.lastSection !== null && section === st.lastSection + 1) {
@@ -1011,7 +1112,7 @@ export function createScene() {
     const [cx, cy] = camWorld();
     gl.uniform2f(u.uCam, cx, cy); gl.uniform2f(u.uRes, fw, fh); gl.uniform1f(u.uScale, sitesAcross / Math.max(1, fw));
     gl.uniform1f(u.uF, f);
-    const sparkGain = ctl.sparks * (0.6 + 0.9 * Math.max(0, Math.min(1, hat))) * Math.min(1, SPARK_STEPS_PER_S / Math.max(1, stepsPerSec));
+    const sparkGain = ctl.sparks * (0.6 + BT.hat) * Math.min(1, SPARK_STEPS_PER_S / Math.max(1, stepsPerSec));
     const decay = Math.exp(-dt / Math.max(0.01, ctl.persist / 1000));
     // a still dot builds up to 1 / (1 − decay) of its frame value (freeze, slow tempos): the lattice and the burst
     // glow are scaled by (1 − decay) so they sit at their frame value; the moving dots keep theirs (a pass is ~1 frame)
@@ -1051,8 +1152,9 @@ export function createScene() {
     blit('blur', fx.bl[1], fx.bl[0], v => gl.uniform2f(v.uStep, 0, 1.5 / fx.bl[0].h));
     // the beat (#155 ruling 1): audio-in's kick envelope (τ 150 ms) lifts the bloom's gain and the saturation; the
     // core is left alone, so a dot's own step stays under the flash transition
-    const pulse = Math.max(0, Math.min(1, kick));
-    const look = { core: ctl.core, bloom: ctl.bloom * (1 + 0.5 * pulse), gain: 1 + 0.25 * pulse, sat: ctl.sat * (1 + 0.3 * pulse), exposure: ctl.exposure };
+    // (× the beat gain, each lift capped: beatTerms; in no-beat mode the energy's kick envelope)
+    const pulse = BT.pulse;
+    const look = { core: ctl.core, bloom: ctl.bloom * (1 + BT.bloom), gain: 1 + BT.gain, sat: ctl.sat * (1 + BT.sat), exposure: ctl.exposure };
     composite(target ? target.fbo : null, fw, fh, next, look);
     if (st.frameNo % 30 === 15) lumSample(next, look);
     pollLum();
@@ -1064,7 +1166,8 @@ export function createScene() {
       frozen: st.frozen, conserve: st.conserve, bars: beats / bpb, section, spark: +sparkGain.toFixed(3),
       pulse: +pulse.toFixed(3), decay: +decay.toFixed(4), lumMean: st.lumMean, lumMedian: st.lumMedian, fxFormat: fx.half ? 'RGBA16F' : 'RGBA8',
       contrast: +contrast.toFixed(2), mix: ctl.mix, force: force ? +force.amp.toExponential(2) : 0 };
-    st.metrics = { mass: st.mass, massAt: st.massAt, momentum: [st.pq, st.pr], srcP: st.srcP, sinkP: st.sinkP, bursts: st.rings.length };
+    Object.assign(st.beat, { g: BT.g, w, kick: BT.kick, bloom: BT.bloom, gain: BT.gain, sat: BT.sat, hat: BT.hat, pulse: BT.pulse, look: { bloom: look.bloom, gain: look.gain, sat: look.sat }, spark: sparkGain });
+    st.metrics = { mass: st.mass, massAt: st.massAt, momentum: [st.pq, st.pr], srcP: st.srcP, sinkP: st.sinkP, bursts: st.rings.length, beat: { ...st.beat } };
   }
 
   // ---- QA truths

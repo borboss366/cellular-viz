@@ -1,0 +1,422 @@
+{
+  "version": 1,
+  "id": "26-lattice-gas",
+  "note": "26 Lattice Gas as a set scene. Shared passes (light, flash, GPU): the default settings only (g 1, every knob at its default). The user, 29 Nov: the middle of each knob must pass; its top and bottom are the VJ's call, judged on the projector. Rounds 1-2 measured g 3: frame mean L up to 0.68 and window rise up to 0.34 (gates 0.60 and 0.25), at mix 3x and 6x alike; the stills at both ends of each knob stay.",
+  "params": {
+    "capture": "1",
+    "beatKnob": "1",
+    "labels": "0",
+    "seed": "1"
+  },
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "g1",
+      "params": {}
+    },
+    {
+      "name": "g0",
+      "params": {
+        "beatGain": 0
+      }
+    },
+    {
+      "name": "g3",
+      "params": {
+        "beatGain": 3
+      }
+    },
+    {
+      "name": "nobeat",
+      "params": {
+        "qaConfidence": 0
+      }
+    },
+    {
+      "name": "density0",
+      "params": {
+        "macro1": 0,
+        "startBar": 8
+      }
+    },
+    {
+      "name": "density1",
+      "params": {
+        "macro1": 1,
+        "startBar": 8
+      }
+    },
+    {
+      "name": "splash0",
+      "params": {
+        "macro3": 0,
+        "startBar": 8
+      }
+    },
+    {
+      "name": "splash1",
+      "params": {
+        "macro3": 1,
+        "startBar": 8
+      }
+    },
+    {
+      "name": "mix0",
+      "params": {
+        "macro4": 0
+      }
+    },
+    {
+      "name": "mix1",
+      "params": {
+        "macro4": 1
+      }
+    },
+    {
+      "name": "g3mix1",
+      "params": {
+        "beatGain": 3,
+        "macro4": 1
+      }
+    }
+  ],
+  "values": {
+    "g": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
+    "w": "__qa.beat && __qa.beat.w !== undefined ? __qa.beat.w : -1",
+    "kickTerm": "__qa.beat && __qa.beat.kick !== undefined ? __qa.beat.kick : -1",
+    "bloomLift": "__qa.beat && __qa.beat.bloom !== undefined ? __qa.beat.bloom : -1",
+    "gainLift": "__qa.beat && __qa.beat.gain !== undefined ? __qa.beat.gain : -1",
+    "satLift": "__qa.beat && __qa.beat.sat !== undefined ? __qa.beat.sat : -1",
+    "hatLift": "__qa.beat && __qa.beat.hat !== undefined ? __qa.beat.hat : -1",
+    "kicks": "__qa.beat && __qa.beat.kicks !== undefined ? __qa.beat.kicks : 0",
+    "fromEnergy": "__qa.beat && __qa.beat.fromEnergy !== undefined ? __qa.beat.fromEnergy : 0",
+    "skipped": "__qa.beat && __qa.beat.skipped !== undefined ? __qa.beat.skipped : 0",
+    "target": "__qa.view ? __qa.view.target : -1",
+    "contrast": "__qa.view ? __qa.view.contrast : -1",
+    "mix": "__qa.view ? __qa.view.mix : -1",
+    "seed": "__qa.seed !== undefined ? __qa.seed : -1",
+    "lumMean": "__qa.lumMean !== null && __qa.lumMean !== undefined ? __qa.lumMean : -1",
+    "step": "__qa.step !== undefined ? __qa.step : -1",
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.capture",
+      "equals": 1,
+      "name": "capture=1: the capture layout is on"
+    },
+    {
+      "metric": "value.seed",
+      "equals": 1,
+      "name": "seed 1 (the default start's classic opening)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 0,
+      "variant": "g0",
+      "name": "?beatGain=0: g 0"
+    },
+    {
+      "metric": "value.g",
+      "equals": 3,
+      "variant": "g3",
+      "name": "?beatGain=3: g 3 (the top of the knob)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "nobeat",
+        "density0",
+        "density1",
+        "splash0",
+        "splash1",
+        "mix0",
+        "mix1"
+      ],
+      "name": "no knob turned: g 1"
+    },
+    {
+      "metric": "value.kickTerm",
+      "equals": 0,
+      "variant": "g0",
+      "name": "g 0: the kick term off"
+    },
+    {
+      "metric": "value.kicks",
+      "max": 0,
+      "variant": "g0",
+      "name": "g 0: no kick bursts or stirs"
+    },
+    {
+      "metric": "value.bloomLift",
+      "max": 0,
+      "variant": "g0",
+      "name": "g 0: no bloom lift"
+    },
+    {
+      "metric": "value.gainLift",
+      "max": 0,
+      "variant": "g0",
+      "name": "g 0: no gain lift"
+    },
+    {
+      "metric": "value.satLift",
+      "max": 0,
+      "variant": "g0",
+      "name": "g 0: no saturation lift"
+    },
+    {
+      "metric": "value.hatLift",
+      "max": 0,
+      "variant": "g0",
+      "name": "g 0: no hat lift on the sparks"
+    },
+    {
+      "metric": "value.kickTerm",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "nobeat",
+        "density0",
+        "density1",
+        "splash0",
+        "splash1",
+        "mix0",
+        "mix1"
+      ],
+      "name": "g 1: the kick bursts at today's size"
+    },
+    {
+      "metric": "value.kickTerm",
+      "equals": 1.5,
+      "variant": "g3",
+      "name": "g 3: the kick bursts at their cap, 1.5x"
+    },
+    {
+      "metric": "value.bloomLift",
+      "max": 1,
+      "name": "the bloom lift never over its cap 1"
+    },
+    {
+      "metric": "value.gainLift",
+      "max": 0.4,
+      "name": "the gain lift never over its cap 0.4"
+    },
+    {
+      "metric": "value.satLift",
+      "max": 0.6,
+      "name": "the saturation lift never over its cap 0.6"
+    },
+    {
+      "metric": "value.hatLift",
+      "max": 1.8,
+      "name": "the hat lift never over its cap 1.8"
+    },
+    {
+      "metric": "value.bloomLift",
+      "max": 0.5,
+      "variant": [
+        "g1",
+        "nobeat",
+        "density0",
+        "density1",
+        "splash0",
+        "splash1",
+        "mix0",
+        "mix1"
+      ],
+      "name": "g 1: the bloom lift at most today's 0.5"
+    },
+    {
+      "metric": "value.kicks",
+      "min": 8,
+      "variant": [
+        "g1",
+        "g3",
+        "density0",
+        "density1",
+        "splash0",
+        "splash1",
+        "mix0",
+        "mix1"
+      ],
+      "name": "the clock's kicks reach the gas"
+    },
+    {
+      "metric": "value.w",
+      "min": 0.95,
+      "variant": [
+        "g1",
+        "g3",
+        "density0",
+        "density1",
+        "splash0",
+        "splash1",
+        "mix0",
+        "mix1"
+      ],
+      "name": "the metronome: the beat path (weight 1)"
+    },
+    {
+      "metric": "value.w",
+      "max": 0.05,
+      "variant": "nobeat",
+      "name": "?qaConfidence=0: no-beat mode (beat weight 0)"
+    },
+    {
+      "metric": "value.fromEnergy",
+      "min": 1,
+      "variant": "nobeat",
+      "name": "no-beat: the music's own onsets burst",
+      "report": true
+    },
+    {
+      "metric": "value.target",
+      "equals": 0.1,
+      "variant": "density0",
+      "name": "density knob 0: 0.10 a link"
+    },
+    {
+      "metric": "value.target",
+      "equals": 0.4,
+      "variant": "density1",
+      "name": "density knob 1: 0.40 a link"
+    },
+    {
+      "metric": "value.target",
+      "equals": 0.25,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "splash0",
+        "splash1",
+        "mix0",
+        "mix1"
+      ],
+      "name": "density untouched: 0.25"
+    },
+    {
+      "metric": "value.contrast",
+      "equals": 0,
+      "variant": "splash0",
+      "name": "splash knob 0: contrast 0"
+    },
+    {
+      "metric": "value.contrast",
+      "equals": 1,
+      "variant": "splash1",
+      "name": "splash knob 1: contrast 1"
+    },
+    {
+      "metric": "value.contrast",
+      "equals": 0.8,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "density0",
+        "density1",
+        "mix0",
+        "mix1"
+      ],
+      "name": "splash untouched: 0.8"
+    },
+    {
+      "metric": "value.mix",
+      "equals": 1,
+      "variant": "mix0",
+      "name": "mix knob 0: 1x"
+    },
+    {
+      "metric": "value.mix",
+      "equals": 6,
+      "variant": "mix1",
+      "name": "mix knob 1: 6x"
+    },
+    {
+      "metric": "value.mix",
+      "equals": 3,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "density0",
+        "density1",
+        "splash0",
+        "splash1"
+      ],
+      "name": "mix untouched: 3x"
+    },
+    {
+      "metric": "value.step",
+      "min": 100,
+      "name": "the gas steps"
+    },
+    {
+      "metric": "value.lumMean",
+      "min": 0.05,
+      "name": "dark, never empty (the page's mean linear luminance)",
+      "report": true
+    },
+    {
+      "metric": "clip",
+      "max": 1,
+      "name": "at most 1 % clipped pixels"
+    },
+    {
+      "metric": "lum.mean",
+      "max": 25,
+      "name": "dark (mean luminance, % of white)",
+      "report": true
+    },
+    {
+      "metric": "lum.max",
+      "max": 25,
+      "name": "no frame brightens as a whole (brightest sampled frame, % of white)",
+      "report": true
+    },
+    {
+      "metric": "fps.p05",
+      "min": 55,
+      "variant": "g1",
+      "name": "holds 60 fps alone at 1080p",
+      "report": true
+    },
+    {
+      "metric": "value.g",
+      "equals": 3,
+      "variant": "g3mix1",
+      "name": "g3mix1: g 3"
+    }
+  ],
+  "record": {
+    "stills": 2
+  },
+  "debug": {
+    "console": true,
+    "screenshotAtFrame": [
+      360,
+      375,
+      390,
+      405,
+      420,
+      435,
+      450,
+      465
+    ]
+  }
+}
