@@ -22,8 +22,10 @@
 // B) GPU (plain page). Prefers the page's __qa.perf (#85 host: [{module, gpuMs[], method}]). Otherwise I wrap
 //    every rAF callback in a TIME_ELAPSED_EXT query on the scene's WebGL2 context (sequential, never nested,
 //    frames with GPU_DISJOINT_EXT dropped), or a fenceSync wall time (upper bound) without the extension.
-//    A page that uses the timer extension itself (13) is not wrapped (queries can't nest): it needs __qa.perf.
-//    2 min warm-up, then 60 s measured; __qa.forceDrop() at 20 s if the page has it.
+//    A page that uses the timer extension itself (13) is not wrapped (queries can't nest): it needs __qa.perf; on a
+//    gated page its "GPU time measured" row fails until it has it (#372).
+//    2 min warm-up, then 60 s measured; __qa.forceDrop() at 20 s if the page has it. A page with no musical drop
+//    declares __qa.noDrop = true: gated as any page, its drop row ℹ️ not measured (qa/check-gating.mjs, #372).
 //    Solo gate: GPU p95 ≤ 7.0 ms and p99 ≤ 9.0 ms (standard). Ray-march ruling (#88 comment 6491353229): a page with
 //    __qa.scales {soloScale ≥ 0.75, blendScale ≥ 0.5} and blendScale < soloScale is "scaled": solo 12/14 ms + 0 rAF
 //    frames > 20 ms, then (with __qa.setRenderScale) a second 60 s window at blendScale gated at 7/9. soloOnly: 14/16.
@@ -35,6 +37,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { NAME as CLOCK_LATE, clockLateRow, loadsClock } from './clock-late.mjs';
+import { LEGACY, DROP_ROW, gating, dropRow, gatingDetail, gpuUnmeasured } from './check-gating.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
@@ -55,14 +58,8 @@ const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-$
 const out = path.resolve(arg('out', path.join(here, id, 'checks', `${stamp}-shared`)));
 fs.mkdirSync(out, { recursive: true });
 
-// Gating (VIZ research, 28 Oct, so #80 auto-merge isn't blocked): pages that existed before #88 are gated only
-// once they have __qa.forceDrop(); until then a failing row shows ⚠️ "would fail". New scenes are always gated.
-// When the forceDrop hook PR merges, drop the pages it covers from LEGACY so a lost hook fails again.
-const LEGACY = new Set(['01-gray-scott', '02-lenia', '03-lenia-audio', '04-lenia-metronome', '05-flow-lenia', '06-lenia-effects', '07-particle-lenia',
-  '08-blend', '09-riemann', '10-bsd', '11-riemann-show', '13-flow-lab', '17-bsd-skater', '19-skate-park',
-  '16-hodge-kaleidoscope']);   // 12, 14, 18 left with #94 (29c3e9c, 29 Oct); 23, 25 left with #127 (30 Oct): they have __qa.forceDrop
-// by file name only (VIZ research's ruling on #124): 16b (#84) was in flight before #88; 16-neon-lines (16c) and every
-// later page are new scenes, so their flash and GPU rows are hard gates (❌), never ⚠️
+// Gating and the drop row (pages from before #88, __qa.forceDrop, __qa.noDrop for a page with no musical drop):
+// qa/check-gating.mjs, with LEGACY and the rulings behind it
 const legacy = LEGACY.has(id);
 // the user's ruling (30 Oct 2026, after watching both pages): no visible flash on 23 and 25, so their general-flash row is
 // report-only (⚠️, never ❌); every other row on them stays gated
@@ -331,7 +328,7 @@ if (only !== 'flash') {
     if (Array.isArray(qp) && qp.length) modules = qp.map((m, i) => ({ module: m.module, method: m.method, gpuMs: (m.gpuMs || []).slice(S.perf0 ? S.perf0[i] || 0 : 0) }));
     const fr = S.frames, dt = fr.slice(1).map((x, i) => x - fr[i]);
     return { method: S.method, bits: S.bits, disjoint: S.disjoint, canvas: S.canvas, dpr: devicePixelRatio, soloOnly: !!(window.__qa && window.__qa.soloOnly),
-      gpu: [...byFrame.values()], modules, dt, drop, hook: typeof qa.forceDrop === 'function', pageGpuMs: window.__qa && window.__qa.gpuMs, secs, scales, setScale, blend };
+      gpu: [...byFrame.values()], modules, dt, drop, hook: typeof qa.forceDrop === 'function', noDrop: qa.noDrop === true, pageGpuMs: window.__qa && window.__qa.gpuMs, secs, scales, setScale, blend };
   }, SECS);
   clearInterval(clkTimer);
   try { res.perf.dpmLevel = fs.readFileSync('/sys/class/drm/card0/device/power_dpm_force_performance_level', 'utf8').trim(); } catch { res.perf.dpmLevel = null; }
@@ -392,7 +389,7 @@ if (only !== 'perf') {
         mash.logged[e.slot] = (mash.logged[e.slot] || 0) + 1; if (Number.isFinite(e.firedAt)) mash.fired[e.slot] = (mash.fired[e.slot] || 0) + 1; }
       mash.slots = Array.isArray(qa.triggers) ? qa.triggers.map(s => ({ slot: s.slot, name: s.name, timing: s.timing, repeats: s.repeats })) : null;
     }
-    return { ...r, drops, mash, hook: typeof qa.forceDrop === 'function', tapErr: S.tapErr || null };
+    return { ...r, drops, mash, hook: typeof qa.forceDrop === 'function', noDrop: qa.noDrop === true, tapErr: S.tapErr || null };
   }, [FSECS_RUN, FOV, STAGES, HZ, PSECS]);
   await page.close();
 }
@@ -400,11 +397,12 @@ await browser.close(); server.close();
 
 // ---------- report ----------
 const hook = !!((res.perf && res.perf.hook) || (res.flash && res.flash.hook));
-const gated = !legacy || hook;
-res.gating = { legacy, hook, gated };
+const noDrop = !!((res.perf && res.perf.noDrop) || (res.flash && res.flash.noDrop));
+res.gating = gating(id, { hook, noDrop });
+const { gated } = res.gating;
 const rows = [], ok = v => v ? '✅' : '❌';
 const add = (g, pass, detail) => {
-  if (pass === false && !gated) { pass = 'warn'; detail = `would fail; not gated (page from before #88, no __qa.forceDrop yet) · ${detail}`; }
+  if (pass === false && !gated) { pass = 'warn'; detail = `would fail; not gated (page from before #88, no __qa.forceDrop or __qa.noDrop yet) · ${detail}`; }
   rows.push(`| ${g} | ${pass === null ? 'ℹ️' : pass === 'warn' ? '⚠️' : ok(pass)} | ${String(detail).replace(/[|\n]/g, ' ')} |`);
 };
 if (res.perf) {
@@ -415,7 +413,7 @@ if (res.perf) {
   const cls = p.soloOnly ? 'soloOnly' : scaled ? 'scaled' : 'standard', lim = p.soloOnly ? [14, 16] : scaled ? [12, 14] : [7, 9];
   const measured = s.modules ? s.modules.some(m => m.n > 100) : s.n > 100;
   const p95 = s.modules ? Math.max(...s.modules.map(m => m.p95 ?? 0)) : s.p95, p99 = s.modules ? Math.max(...s.modules.map(m => m.p99 ?? 0)) : s.p99;
-  if (!measured) add('GPU time measured', 'warn', `method: ${p.method}; ${s.n} frames timed${p.pageGpuMs != null ? ` · page's own gpuMs ${(+p.pageGpuMs).toFixed(1)} ms (EMA, not a gate)` : ''}`);
+  if (!measured) { const u = gpuUnmeasured(p.method, gated); add('GPU time measured', u.pass, `method: ${p.method}; ${s.n} frames timed${p.pageGpuMs != null ? ` · page's own gpuMs ${(+p.pageGpuMs).toFixed(1)} ms (EMA, not a gate)` : ''}${u.hint}`); }
   else add(`GPU p95 ≤ ${lim[0]} ms and p99 ≤ ${lim[1]} ms (${cls}${scaled ? `, solo at soloScale ${sc.soloScale}` : ' at 1440p'})`, p95 <= lim[0] && p99 <= lim[1],
     `p50 ${s.p50 ?? '–'} · p95 ${p95} · p99 ${p99} ms over ${s.modules ? s.modules.map(m => `${m.module} ${m.n}`).join(', ') : s.n + ' frames'} · ${p.method}${p.disjoint ? ` · ${p.disjoint} disjoint dropped` : ''}`);
   add('perf class (#88 ray-march ruling)', null, sc ? `soloScale ${sc.soloScale} · blendScale ${sc.blendScale} → ${cls}` : `${cls} (no __qa.scales declared)`);
@@ -430,9 +428,9 @@ if (res.perf) {
   }
   add('canvas 2560×1440 at dpr 1', !!p.canvas && p.canvas[0] === 2560 && p.canvas[1] === 1440 && p.dpr === 1 ? true : 'warn', `${p.canvas ? p.canvas.join('×') : 'none'} · dpr ${p.dpr}`);
   add('rAF interval (solo, headless 60 Hz clock)', null, `p50 ${s.raf.p50} · p95 ${s.raf.p95} · p99 ${s.raf.p99} ms · ${s.raf.over} of ${s.raf.n} > 17.5 ms (${s.raf.overPct} %) · ${s.raf.fps} fps`);
-  // #88 ruling (VIZ research, 28 Oct): __qa.forceDrop() is required on every page, so a missing hook fails
-  if (!p.hook && legacy) add('__qa.forceDrop() puts a drop inside the measured 60 s', 'warn', 'hook missing (page from before #88)');
-  else add('__qa.forceDrop() puts a drop inside the measured 60 s', p.drop === 'forceDrop', p.drop ? `__qa.${p.drop}() at 20 s` : 'no __qa.forceDrop hook (required by #88 for new scenes)');
+  // #88 ruling (VIZ research, 28 Oct): __qa.forceDrop() is required on every page, so a missing hook fails, unless the
+  // page declares it has no musical drop (__qa.noDrop, #372): then the row is ℹ️ not measured (qa/check-gating.mjs)
+  { const d = dropRow(p, legacy); add(DROP_ROW, d.pass, d.detail); }
   add('pair gate (50/50 with the heaviest scene)', null, 'waits for the #85 host: two modules in one context');
   add('GPU clock during the measured windows (report-only)', null, p.sclk ? `mean ${p.sclk.mean} MHz of ${p.sclk.top ?? '?'} · ${p.sclk.bands.map(([b, pc]) => `${b} MHz ${pc} %`).join(' · ')} · ${p.sclk.n} samples · power_dpm_force_performance_level ${p.dpmLevel ?? '–'}` : 'pp_dpm_sclk not readable');
   // #88 clock ruling (VIZ research comment 6498837801; user said yes to pinning, 29 Oct): with the level pinned
@@ -516,7 +514,7 @@ if (res.flash) {
   const r = clockLateRow(res.clockLate, res.clockOn);
   rows.push(`| ${CLOCK_LATE} | ${r.pass === null ? 'ℹ️' : ok(r.pass)} | ${String(r.detail).replace(/[|\n]/g, ' ')} |`);
 }
-add('#88 gating for this page', null, gated ? (legacy ? 'gated: page from before #88 that has __qa.forceDrop' : 'gated: new scene') : 'report-only: page from before #88 without __qa.forceDrop');
+add('#88 gating for this page', null, gatingDetail(res.gating));
 add('page errors', errors.length === 0, errors.length ? errors.slice(0, 3).join(' / ') : 'none');
 fs.writeFileSync(path.join(out, 'check.json'), JSON.stringify(res, null, 1));
 fs.writeFileSync(path.join(out, 'check.md'), `# Shared gates (#88) · ${pageName} · ${stamp}\n\n- ${res.renderer} · Chromium ${res.chromium}\n- 2560×1440, dpr 1, headless (rAF on Chromium's 60 Hz clock)` +
