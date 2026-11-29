@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "id": "29-neon-tunnel",
+  "note": "The turn's speed cap drops from 0.35 to 0.15/s (measured in #355 and #357). Shared passes: the old failing case (change every bar, turn 1) and the defaults' 16 bars at turn 1, both now at the default cap, no QA override. c1t0 (turn 0) for stills.",
+  "params": { "labels": "0" },
+  "resolutions": [ "1080p" ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    { "name": "c1t1", "params": { "change": 1, "turn": 1 } },
+    { "name": "c16t1", "params": { "change": 0.25, "turn": 1 } },
+    { "name": "c1t0", "params": { "change": 1, "turn": 0 } }
+  ],
+  "shared": { "variants": [ "c1t1", "c16t1" ], "default": false },
+  "values": {
+    "g": "__qa.beat ? __qa.beat.g : -1",
+    "turnCap": "__qa.comfort ? __qa.comfort.TURN_RATE_MAX : -1",
+    "maxTurn": "__qa.tunnel ? __qa.tunnel.maxTurn : -1",
+    "maxRollDeg": "__qa.tunnel ? __qa.tunnel.maxRollDeg : -1",
+    "targetX": "__qa.tunnel && __qa.tunnel.target ? __qa.tunnel.target.x : -9",
+    "targetY": "__qa.tunnel && __qa.tunnel.target ? __qa.tunnel.target.y : -9"
+  },
+  "gates": [
+    { "metric": "errors", "max": 0 },
+    { "metric": "value.turnCap", "equals": 0.15, "name": "the turn's cap is 0.15/s" },
+    { "metric": "value.maxTurn", "max": 0.1501, "name": "the turn stays under 0.15/s" },
+    { "metric": "value.maxRollDeg", "max": 15.0001, "name": "the roll stays under 15°" }
+  ]
+}
