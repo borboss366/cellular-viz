@@ -4,7 +4,9 @@ whose docstring states the protocol.
 The trackers' pins cannot share beatd's live env (numpy 2.2.6 there, 1.26.4 for aubio, 1.23.5 for BeatNet), so each
 keeps its own env, beatd/.venv-<pin id>, and beatd runs that source in that env's python:
 
-  ChildSource(env_python('aubio'), 'beatd.sources.aubio:AubioSource', 'aubio', arg)
+  ChildSource(env_python('aubio'), 'beatd.sources.aubio:AubioTracker', 'aubio')
+
+BEATD_VENV_<PIN ID> overrides that path (env_python), for beatd/test-mac.sh, which has the env at .venv already.
 
 It has the three calls of every source (see fake.py) and a fourth, stop(), which core.run calls at its end.
   start(rate)   spawns the child (cwd the repo root) and sends start. Never raises: a child that cannot start raises
@@ -48,10 +50,14 @@ class ChildError(Exception):
     """the child died or its source raised; the message has the child's error and exit code"""
 
 
-def env_python(pin_id, root=ROOT):
+def env_python(pin_id, root=ROOT, environ=os.environ):
     """beatd/.venv-<pin_id>/bin/python3; when missing, ValueError with the command that builds it: the "# build:"
-    lines of beatd/pins/<pin_id>.txt with .venv changed to beatd/.venv-<pin_id>, as tools/start-beatd.sh does"""
-    env = f'beatd/.venv-{pin_id}'
+    lines of beatd/pins/<pin_id>.txt with .venv changed to beatd/.venv-<pin_id>, as tools/start-beatd.sh does.
+
+    BEATD_VENV_<PIN_ID> (upper case, - as _), when set, is the env instead, relative to the repo root or absolute:
+    beatd/test-mac.sh runs each source's test in the env it has just built for the smoke script (BEATD_VENV_AUBIO=.venv),
+    so it builds no second env"""
+    env = environ.get('BEATD_VENV_' + pin_id.upper().replace('-', '_')) or f'beatd/.venv-{pin_id}'
     py = os.path.join(root, env, 'bin', 'python3')
     if os.path.isfile(py):
         return py

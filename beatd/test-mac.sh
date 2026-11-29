@@ -5,7 +5,8 @@
 #
 # For each tracker (aubio, madmom, beatnet): remove .venv, build it fresh from the "# build:" lines of
 # beatd/pins/<id>.txt only, run beatd/pins/smoke_<id>.py and compare its "120 bpm:", "128 bpm:" and "delay:" lines with
-# beatd/pins/<id>.md ("speed:" is printed, not compared), remove .venv. Then beatd's live env the same way, from
+# beatd/pins/<id>.md ("speed:" is printed, not compared); for aubio, also python -m beatd.test_aubio in that same .venv
+# (BEATD_VENV_AUBIO=.venv); remove .venv. Then beatd's live env the same way, from
 # beatd/pins/beatd.txt, and in it: sounddevice lists the input devices (listing opens no device, so macOS asks nothing)
 # and python -m beatd.test_audio and python -m beatd.test_madmom run. Then beatd's own tests (python3 -m beatd.selftest,
 # node --test qa/runner/test/beatd.test.mjs), and the timing test in the live env; remove .venv. The timing test runs
@@ -104,9 +105,16 @@ for id in $TRACKERS; do
     if [ "$rc" -ne 0 ]; then line FAIL "smoke $id: FAIL exit $rc (see smoke-$id.log)${fails:+$fails}"
     elif [ -n "$fails" ]; then line FAIL "smoke $id: FAIL ${fails#; } | speed: ${speed:-missing}"
     else line PASS "smoke $id: PASS$got | speed: ${speed:-missing}"; fi
+    # the aubio source through beatd's path, in the env just built (BEATD_VENV_AUBIO: no second env)
+    if [ "$id" = aubio ]; then
+      if BEATD_VENV_AUBIO=.venv .venv/bin/python -m beatd.test_aubio > "$LOG/beatd-aubio.log" 2>&1 < /dev/null; then
+        line PASS "beatd aubio: PASS | $(grep -m 1 '^beatd test_aubio: ok' "$LOG/beatd-aubio.log")"
+      else line FAIL "beatd aubio: FAIL exit $? ($(grep -m 1 '^beatd test_aubio: FAIL' "$LOG/beatd-aubio.log" || tail -n 1 "$LOG/beatd-aubio.log"))"; fi
+    fi
   else
     line FAIL "env $id: FAIL $why (see env-$id.log)"
     line 'not run' "smoke $id: not run (no env)"
+    [ "$id" = aubio ] && line 'not run' "beatd aubio: not run (no env)"
   fi
   rm -rf .venv
 done
