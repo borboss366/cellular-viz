@@ -65,7 +65,8 @@ test('test set, scene host: scene.html with query.s merges by itself when the PR
   // two hosted scenes share the page: the set keys them by s
   assert.equal(T.sceneKey(r.entry), 'scene.html:s=30-new');
   assert.equal(T.sceneKey({ page: '29-neon-tunnel.html' }), '29-neon-tunnel.html');
-  const empty = JSON.parse(fs.readFileSync(path.join(EX, 'test-set.json'), 'utf8'));
+  // an empty copy of the real file: it holds scenes by now (Flow Lab, Lattice Gas), as the other tests here assume
+  const empty = { ...JSON.parse(fs.readFileSync(path.join(EX, 'test-set.json'), 'utf8')), scenes: [] };
   const both = JSON.parse(T.addScene(JSON.parse(T.addScene(empty, { ...r.entry, pr: 400, added: '2026-11-30' })), { name: 'Other', page: 'scene.html', query: { s: '31-other' }, pr: 401, added: '2026-11-30' }));
   assert.deepEqual(both.scenes.map(s => s.query.s), ['30-new', '31-other'], 'a second hosted scene is added, not put in the first one\'s place');
   assert.deepEqual(JSON.parse(T.addScene(both, { name: 'New 2', page: 'scene.html', query: { s: '30-new' } })).scenes.map(s => s.name), ['New 2', 'Other'], 'the same s again: replaced in place');
