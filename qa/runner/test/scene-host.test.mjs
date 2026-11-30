@@ -124,13 +124,13 @@ test('host: ?s= takes NN-name only, no paths, dots or upper case', () => {
 test('host: a bad or unknown name, a module that does not load or is not a scene, goes to the panic path', async () => {
   const cases = [
     ['?s=../x', 'unknown scene', /unknown scene "\.\.\/x"/], ['', 'unknown scene', /unknown scene null/],
-    ['?s=24-paint-pour', 'unknown scene', /the host runs 28-aurora, 29-neon-tunnel, 18-little-bang-2/],
+    ['?s=24-paint-pour', 'unknown scene', /the host runs 28-aurora, 29-neon-tunnel, 18-little-bang-2, or a module that exports HOST/, 1],
   ];
-  for (const [search, reason, re] of cases) {
+  for (const [search, reason, re, imports = 0] of cases) {
     const win = fakeWin(search), doc = fakeDoc();
     let imported = 0;
     const h = await bootHost({ window: win, document: doc, Clock: fakeClock().Clock, AudioIn: fakeAudio().AudioIn, importer: () => { imported++; return {}; } });
-    assert.ok(h.failed); assert.equal(imported, 0, 'nothing is imported for a bad name');
+    assert.ok(h.failed); assert.equal(imported, imports, 'nothing is imported for a bad name; a valid unlisted one is, to look for HOST');
     assert.deepEqual(win.calm, [reason]); assert.match(win.__qa.errors[0], re); assert.match(doc.els.get('hud').textContent, re);
     assert.equal(win.pending, 0, 'no frame loop');
   }

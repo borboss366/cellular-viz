@@ -1,7 +1,8 @@
 // The scene host (docs/CELLULAR_VIZ_BRIEF_SCENE_HOST.md, stage 1): one page of wiring for the new-style scenes, taken
 // from 28-aurora.html, 29-neon-tunnel.html and 18-little-bang-2.html, which repeat it. scene.html?s=<name> loads
 // <name>.mjs through it; the old pages stay as they are. A scene is its module (createScene, MACROS, TRIGGERS, DETAIL,
-// intensityOf) and its maths; what still differs between the three pages is in host/adapters.js.
+// intensityOf) and its maths; what still differs between the three pages is in host/adapters.js. A scene that table
+// does not list brings its own adapter as `export const HOST = { … }` (checked by checkAdapter), so it is new files only.
 //
 // Plain ES module, no DOM or window access at import time, so node's tests run it with stand-ins:
 //   startHost({ window, document, canvas?, gl?, Clock, AudioIn, name, mod, adapter?, search? })   a loaded module
@@ -13,9 +14,9 @@ import { readOptions, validSceneName } from './host/options.js';
 import { createControls } from './host/controls.js';
 import { createLoop } from './host/loop.js';
 import { fillQa, failQa } from './host/qa.js';
-import { adapterFor, ADAPTERS } from './host/adapters.js';
+import { adapterFor, ADAPTERS, checkAdapter } from './host/adapters.js';
 
-export { validSceneName, ADAPTERS, adapterFor };
+export { validSceneName, ADAPTERS, adapterFor, checkAdapter };
 
 const THEME_VARS = { text: '--text', h3: '--h3', label: '--label', border: '--border', button: '--button', on: '--on', onBorder: '--on-border', link: '--link' };
 function applyLook(doc, adapter) {
@@ -95,11 +96,17 @@ function fail(win, doc, reason, msg) {
 export async function bootHost({ window: win, document: doc, Clock = win.Clock, AudioIn = win.AudioIn, importer = n => import(`./${n}.mjs`), search }) {
   const s = new URLSearchParams(search !== undefined ? search : win.location.search).get('s');
   if (!validSceneName(s)) return fail(win, doc, 'unknown scene', `unknown scene ${JSON.stringify(s)}: ?s= takes a scene name like 28-aurora (NN-name, no path)`);
-  const adapter = adapterFor(s);
-  if (!adapter) return fail(win, doc, 'unknown scene', `unknown scene "${s}": the host runs ${Object.keys(ADAPTERS).join(', ')}`);
+  // the table's adapter wins for the scenes it lists; any other valid name is imported and must export HOST
+  let adapter = adapterFor(s);
   let mod;
   try { mod = await importer(s); }
   catch (e) { return fail(win, doc, 'load error', `scene "${s}" did not load: ${e && e.message}`); }
+  if (!adapter) {
+    if (!mod || mod.HOST === undefined) return fail(win, doc, 'unknown scene', `unknown scene "${s}": the host runs ${Object.keys(ADAPTERS).join(', ')}, or a module that exports HOST (its adapter, the shape of an ADAPTERS entry)`);
+    const bad = checkAdapter(mod.HOST);
+    if (bad) return fail(win, doc, 'host error', `scene "${s}": ${bad}`);
+    adapter = mod.HOST;
+  }
   const sc = mod && mod.default;
   if (!sc || typeof sc.init !== 'function' || typeof sc.frame !== 'function' || !Array.isArray(mod.MACROS) || !Array.isArray(mod.TRIGGERS))
     return fail(win, doc, 'load error', `scene "${s}" is not a scene module (default { init, frame, … }, MACROS, TRIGGERS)`);
