@@ -60,3 +60,26 @@ const littleBang2 = {
 
 export const ADAPTERS = { '28-aurora': aurora, '29-neon-tunnel': neonTunnel, '18-little-bang-2': littleBang2 };
 export const adapterFor = name => (Object.prototype.hasOwnProperty.call(ADAPTERS, name) ? ADAPTERS[name] : null);
+
+// A scene the table above does not list may bring its own adapter as `export const HOST = { … }`, the same shape as
+// an entry here (so a new hosted scene is new files only). bootHost checks it with this before the host starts: null
+// when it is usable, else the first bad field, named, so the page says what to fix rather than crashing mid-start.
+const isObj = x => x !== null && typeof x === 'object' && !Array.isArray(x);
+const isStr = x => typeof x === 'string' && x.length > 0;
+const isNum = x => typeof x === 'number' && Number.isFinite(x);
+const KNOB_NAME = /^[a-z][a-zA-Z0-9]*$/;
+export function checkAdapter(a) {
+  if (!isObj(a)) return 'HOST must be an object (the shape of an ADAPTERS entry in host/adapters.js)';
+  for (const k of ['title', 'hudName', 'surface']) if (!isStr(a[k])) return `HOST.${k} must be a non-empty string`;
+  if (!isObj(a.theme) || !Object.values(a.theme).every(v => typeof v === 'string')) return 'HOST.theme must be an object of colour strings';
+  if (!Array.isArray(a.drop) || a.drop.length !== 2 || !a.drop.every(isNum)) return 'HOST.drop must be [S, d]: the next drop at bar d of an S-bar section';
+  if (!Array.isArray(a.lanes) || !a.lanes.length || !a.lanes.every(isStr)) return "HOST.lanes must be a non-empty array of lane names (e.g. ['kick'])";
+  if (!isObj(a.knobs) || !Object.entries(a.knobs).every(([k, n]) => KNOB_NAME.test(k) && Number.isInteger(n) && n >= 1 && n <= 8))
+    return 'HOST.knobs must be { macroName: knob number 1..8 }';
+  if (!Array.isArray(a.macroAliases) || !a.macroAliases.every(isStr)) return 'HOST.macroAliases must be an array of names';
+  if (!Array.isArray(a.detail) || !a.detail.every(d => Array.isArray(d) && d.length === 4 && isStr(d[0]) && d.slice(1).every(isNum)))
+    return 'HOST.detail must be an array of [key, lo, hi, default]';
+  for (const k of ['hud', 'qa']) if (typeof a[k] !== 'function') return `HOST.${k} must be a function`;
+  for (const k of ['setup', 'qaTail']) if (a[k] !== undefined && typeof a[k] !== 'function') return `HOST.${k} must be a function when given`;
+  return null;
+}
