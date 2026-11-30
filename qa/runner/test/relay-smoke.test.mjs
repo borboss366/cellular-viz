@@ -157,7 +157,13 @@ test('the shared clock through the relay in two browser processes: the socket-on
   assert.equal(nb.length, 1, `one jump on B: ${JSON.stringify(afterJump.b.jumps)}`);
   assert.equal(na[0].origin, 'shared:qa'); assert.equal(nb[0].origin, 'shared:qa');
   assert.ok(Math.abs(na[0].toBeats - nb[0].toBeats) < 1e-6, `to the same beat: ${na[0].toBeats} / ${nb[0].toBeats}`);
-  assert.ok(Math.abs(na[0].fromBeats - nb[0].fromBeats) < 0.02, `from the same beat: ${na[0].fromBeats} / ${nb[0].fromBeats}`);
+  // fromBeats is where each page's own clock stood when it applied the jump, so it holds each page's arrival time: A by
+  // the channel, B by the socket, each on its own frame. 0.02 beats (9.4 ms at 128) was under one frame (16.7 ms): the
+  // box failed it at 0.0204 (A later) and 0.0251 (B later) on 29 Nov with toBeats equal to 1e-15. FROM_TOL is one
+  // frame plus a socket hop; toBeats (where the jump lands, from the message) stays exact above.
+  const FROM_TOL = 0.05;   // beats: 23 ms at 128 bpm
+  const dFrom = Math.abs(na[0].fromBeats - nb[0].fromBeats);
+  assert.ok(dFrom < FROM_TOL, `from the same beat (one frame + the socket): ${na[0].fromBeats} / ${nb[0].fromBeats}, ${(dFrom * 60000 / 128).toFixed(1)} ms apart`);
   // panic and its release reach both
   assert.deepEqual(black, { a: 'blackout', b: 'blackout' }, 'the blackout reaches both (B by the socket)');
   assert.deepEqual(clear, { a: 'off', b: 'off' }, 'and its release');
