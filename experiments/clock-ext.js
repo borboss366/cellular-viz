@@ -7,10 +7,10 @@
 // Times are seconds on the clock's raw heard timeline (clock.js converts each message's wall time t); beats are the
 // model's own (clock.js adds its hand offset). The target is the source's beat count, times the octave factor (x2 /
 // half by hand), plus the hand's phase (a tap, a flip's half beat), so a hand fix stays put while the source steers.
-// Authority, as on line (clock.js header). The source's confidence is no gate: beatd's trackers each report their own,
-// on scales that have nothing in common (madmom ~0.02-0.3, aubio ~2, BeatNet ~0.9; brief task 3, task 4 measures
-// them), so the model follows on the source's state and freshness alone. Its number is only shown (snapshot().sourceConf,
-// the conductor row) and logged; the model's own confidence is 1 while it follows, 0 when lost.
+// Authority, as on line (clock.js header). The source's confidence is no gate: each tracker reports its own, on a
+// scale of its own (madmom ~0.02-0.3; brief task 3), so the model follows on the source's state and freshness alone.
+// Its number is only shown (snapshot().sourceConf, the conductor row) and logged; the model's own confidence is 1
+// while it follows, 0 when lost.
 //   following  a fresh message (state locked, at most LOST_S old): the tempo locks to it at once; a phase error
 //              <= SLEW_MAX (1/4 beat) slews at most SLEW_RATE (3 %) of the tempo; more is a jump on the next bar line,
 //              logged as jump { kind: 'acquire', origin: 'source:<id>' }. The first message after a pick or a restart

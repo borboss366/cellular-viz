@@ -5,6 +5,7 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -61,16 +62,73 @@ test('beatd -> the relay -> another page: source messages from two fake metronom
   assert.equal(relay.stats().rejected, 0, 'the relay took every message (type source, v 1)');
 });
 
-test('tools/start-beatd.sh: the tunnel relay and the fake by default, any beatd arguments passed on (sh -n, --dry-run)', () => {
+// tools/start-beatd.sh (beat sources task 5): madmom by default, the input from --in, else BEATD_IN, else a stop with
+// the inputs it can see; the fake needs neither. Run on copies of the script in a temp root, one without beatd/.venv
+// and one with a stub env python3 (--dry-run never runs it), so the result does not depend on this checkout's env.
+const roots = [];
+after(() => { for (const r of roots) fs.rmSync(r, { recursive: true, force: true }); });
+function startRoot(withEnv) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'start-beatd-'));
+  roots.push(root);
+  fs.mkdirSync(path.join(root, 'tools'));
+  fs.mkdirSync(path.join(root, 'beatd', 'pins'), { recursive: true });
+  fs.copyFileSync(path.join(REPO, 'tools', 'start-beatd.sh'), path.join(root, 'tools', 'start-beatd.sh'));
+  fs.copyFileSync(path.join(REPO, 'beatd', 'pins', 'beatd.txt'), path.join(root, 'beatd', 'pins', 'beatd.txt'));
+  if (withEnv) {
+    fs.mkdirSync(path.join(root, 'beatd', '.venv', 'bin'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'beatd', '.venv', 'bin', 'python3'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  }
+  return root;
+}
+function startDry(root, args, beatdIn) {
+  const env = { ...process.env, BEATD_RELAY: '' };
+  delete env.BEATD_IN;
+  if (beatdIn !== undefined) env.BEATD_IN = beatdIn;
+  return spawnSync('sh', [path.join(root, 'tools', 'start-beatd.sh'), '--dry-run', ...args], { encoding: 'utf8', env, timeout: 30e3 });
+}
+
+test('tools/start-beatd.sh: madmom by default with the input from --in or BEATD_IN, and the env python (--dry-run, a stub beatd/.venv)', () => {
   const sh = path.join(REPO, 'tools', 'start-beatd.sh');
   assert.equal(spawnSync('sh', ['-n', sh]).status, 0);
-  const dry = (...a) => spawnSync('sh', [sh, '--dry-run', ...a], { encoding: 'utf8', env: { ...process.env, BEATD_RELAY: '' } }).stdout;
-  assert.match(dry(), /python3 -m beatd --relay ws:\/\/127\.0\.0\.1:8790\/relay\?v=1 --source fake:120$/m);
-  assert.match(dry('--source', 'fake:128'), /python3 -m beatd --relay ws:\/\/127\.0\.0\.1:8790\/relay\?v=1 --source fake:128$/m, 'no default source when one is given');
-  assert.match(dry('--relay', 'ws://10.0.0.2:8790/relay?v=1'), /python3 -m beatd --relay ws:\/\/10\.0\.0\.2:8790\/relay\?v=1 --source fake:120$/m);
-  const env = spawnSync('sh', [sh, '--dry-run'], { encoding: 'utf8', env: { ...process.env, BEATD_RELAY: 'ws://127.0.0.1:9999/relay?v=1' } }).stdout;
+  const root = startRoot(true), py = path.join(root, 'beatd', '.venv', 'bin', 'python3');
+  const line = r => { assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
+  assert.equal(line(startDry(root, [], 'CODEC')), `cd ${root} && ${py} -m beatd --relay ws://127.0.0.1:8790/relay?v=1 --source madmom --in CODEC`, 'no arguments, BEATD_IN=CODEC');
+  assert.equal(line(startDry(root, ['--in', 'CODEC'])), `cd ${root} && ${py} -m beatd --relay ws://127.0.0.1:8790/relay?v=1 --in CODEC --source madmom`, '--in CODEC');
+  assert.equal(line(startDry(root, ['--in', 'M-Track'], 'CODEC')), `cd ${root} && ${py} -m beatd --relay ws://127.0.0.1:8790/relay?v=1 --in M-Track --source madmom`, '--in wins over BEATD_IN');
+  assert.equal(line(startDry(root, ['--source', 'madmom'], 'CODEC')), `cd ${root} && ${py} -m beatd --relay ws://127.0.0.1:8790/relay?v=1 --source madmom --in CODEC`, 'an explicit madmom takes BEATD_IN too');
+  assert.equal(line(startDry(root, ['--source', 'fake:120'], 'CODEC')), `cd ${root} && ${py} -m beatd --relay ws://127.0.0.1:8790/relay?v=1 --source fake:120`, 'the fake: BEATD_IN not used');
+  assert.match(line(startDry(root, ['--source', 'fake:128', '--relay', 'ws://10.0.0.2:8790/relay?v=1'])), /-m beatd --source fake:128 --relay ws:\/\/10\.0\.0\.2:8790\/relay\?v=1$/);
+  const env = spawnSync('sh', [path.join(root, 'tools', 'start-beatd.sh'), '--dry-run', '--source', 'fake:120'], { encoding: 'utf8', env: { ...process.env, BEATD_RELAY: 'ws://127.0.0.1:9999/relay?v=1' } }).stdout;
   assert.match(env, /--relay ws:\/\/127\.0\.0\.1:9999\/relay\?v=1/);
   // the protocol doc lists the source message now
   const doc = fs.readFileSync(path.join(REPO, 'docs', 'BEAT_RELAY_PROTOCOL.md'), 'utf8');
   assert.match(doc, /\| `source` \| beatd \(the Mac\) \|/);
+});
+
+test('tools/start-beatd.sh: no input stops with the inputs and an example line; without beatd/.venv madmom stops with the build line, the fake runs in python3 (--dry-run)', () => {
+  for (const withEnv of [true, false]) {
+    const root = startRoot(withEnv);
+    const r = startDry(root, []);
+    assert.equal(r.status, 1, `no arguments, no BEATD_IN, ${withEnv ? 'with' : 'without'} the env: stops`);
+    assert.equal(r.stdout, '', 'nothing printed as a command');
+    assert.match(r.stderr, /^start-beatd: madmom needs an input: give --in <part of its name>, or set BEATD_IN\. Nothing started\.$/m);
+    assert.match(r.stderr, /^(The audio inputs this Mac can see:|No audio input found: .*|\(no system_profiler here, so no list of the audio inputs\))$/m);
+    assert.match(r.stderr, /^  sh tools\/start-beatd\.sh --in CODEC$/m);
+    assert.match(r.stderr, /^  BEATD_IN=CODEC sh tools\/start-beatd\.sh$/m);
+  }
+  const root = startRoot(false);
+  for (const [args, beatdIn] of [[[], 'CODEC'], [['--in', 'CODEC']], [['--source', 'madmom', '--in-file', 'x.wav']]]) {
+    const r = startDry(root, args, beatdIn);
+    assert.equal(r.status, 1, `${args.join(' ') || 'BEATD_IN=CODEC'} without the env: stops`);
+    assert.equal(r.stdout, '');
+    assert.match(r.stderr, /^start-beatd: madmom needs the live env beatd\/\.venv; build it from .*: conda create -y -p beatd\/\.venv .* && beatd\/\.venv\/bin\/python -m pip install -r beatd\/pins\/beatd\.txt$/m);
+  }
+  for (const [args, want] of [[['--source', 'fake:120'], '--source fake:120'], [['--source=fake:128', '--in-file', 'x.wav'], '--source=fake:128 --in-file x.wav']]) {
+    const r = startDry(root, args, 'CODEC');
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout.trim(), `cd ${root} && python3 -m beatd --relay ws://127.0.0.1:8790/relay?v=1 ${want}`, 'the fake without the env: the system python3, BEATD_IN not used');
+  }
+  const r = startDry(root, ['--source', 'fake:120', '--in', 'CODEC']);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^start-beatd: --in needs the live env beatd\/\.venv/);
 });

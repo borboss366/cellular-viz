@@ -204,7 +204,7 @@ test('beat source: ours listens all along and back to it keeps the whole beat co
   assert.match(html, /clock\.beatSource !== sources\.picked/, 'a pick made before Play is taken when the clock plays');
 });
 
-// beatd's trackers report confidence on scales with nothing in common (madmom ~0.02-0.3, aubio ~2, BeatNet ~0.9):
+// each tracker reports confidence on a scale of its own (madmom ~0.02-0.3; others differ, e.g. 2.1 below):
 // the source is followed on its state and freshness alone; its number is only shown (snapshot().sourceConf)
 for (const conf of [0.02, 2.1]) {
   test(`beat source: a locked source at confidence ${conf} is followed (the tempo locks, a small error slews, a big one jumps on a bar line) and the clock's confidence is 1; snapshot().sourceConf shows the raw number`, () => {
