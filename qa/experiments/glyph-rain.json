@@ -1,0 +1,471 @@
+{
+  "version": 1,
+  "id": "30-glyph-rain",
+  "page": "scene",
+  "note": "30 Glyph Rain (docs/CELLULAR_VIZ_BRIEF_GLYPH_RAIN.md), on the scene host: scene.html?s=30-glyph-rain, knobs beat 1, speed 2, density 3, colour 4 (the box has no controller: the variants set the macros through ?speed= / ?density= / ?colour=). Stills: 8 frames across one bar (every 15 frames from frame 360, a ring a beat, the big one on the 1) on every run; break (startBar 13) crosses the section line at bar 16 about 6 s after Play, so its strip is mid-break; each hue (hue0..hue4, colour 0 to 0.8; the top, 1, cycles and is the default); both ends of each knob (g0/g3, speed0/1, density0/1, colour hue0 and the default 1); no-beat (?qaConfidence=0). Shared passes: the defaults only (g1), the user's rule: the knob middles must pass, the ends are the VJ's call. The default pass is off because scene.html with no ?s= is not a scene.",
+  "params": {
+    "s": "30-glyph-rain",
+    "capture": "1",
+    "labels": "0",
+    "seed": "1",
+    "beatKnob": "1",
+    "speedKnob": "2",
+    "densityKnob": "3",
+    "colourKnob": "4"
+  },
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "g1",
+      "params": {}
+    },
+    {
+      "name": "g0",
+      "params": {
+        "beatGain": 0
+      }
+    },
+    {
+      "name": "g3",
+      "params": {
+        "beatGain": 3
+      }
+    },
+    {
+      "name": "nobeat",
+      "params": {
+        "qaConfidence": 0
+      }
+    },
+    {
+      "name": "speed0",
+      "params": {
+        "speed": 0
+      }
+    },
+    {
+      "name": "speed1",
+      "params": {
+        "speed": 1
+      }
+    },
+    {
+      "name": "density0",
+      "params": {
+        "density": 0
+      }
+    },
+    {
+      "name": "density1",
+      "params": {
+        "density": 1
+      }
+    },
+    {
+      "name": "hue0",
+      "params": {
+        "colour": 0
+      }
+    },
+    {
+      "name": "hue1",
+      "params": {
+        "colour": 0.2
+      }
+    },
+    {
+      "name": "hue2",
+      "params": {
+        "colour": 0.4
+      }
+    },
+    {
+      "name": "hue3",
+      "params": {
+        "colour": 0.6
+      }
+    },
+    {
+      "name": "hue4",
+      "params": {
+        "colour": 0.8
+      }
+    },
+    {
+      "name": "break",
+      "params": {
+        "startBar": 13
+      }
+    }
+  ],
+  "shared": {
+    "variants": [
+      "g1"
+    ],
+    "default": false
+  },
+  "values": {
+    "g": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
+    "push": "__qa.beat && __qa.beat.push !== undefined ? __qa.beat.push : -1",
+    "w": "__qa.glyph && __qa.glyph.w !== undefined && __qa.glyph.w !== null ? __qa.glyph.w : -1",
+    "act": "__qa.glyph && __qa.glyph.act !== undefined && __qa.glyph.act !== null ? __qa.glyph.act : -1",
+    "rings": "__qa.glyph && __qa.glyph.ringsStarted !== undefined && __qa.glyph.ringsStarted !== null ? __qa.glyph.ringsStarted : 0",
+    "bigRings": "__qa.glyph && __qa.glyph.bigRings !== undefined && __qa.glyph.bigRings !== null ? __qa.glyph.bigRings : 0",
+    "fromEnergy": "__qa.glyph && __qa.glyph.ringsFromEnergy !== undefined && __qa.glyph.ringsFromEnergy !== null ? __qa.glyph.ringsFromEnergy : 0",
+    "peakDisp": "__qa.glyph && __qa.glyph.peakDisp !== undefined && __qa.glyph.peakDisp !== null ? __qa.glyph.peakDisp : -1",
+    "dispCap": "__qa.comfort ? __qa.comfort.DISP_CAP_CELLS : -1",
+    "breaks": "__qa.glyph && __qa.glyph.breaks !== undefined && __qa.glyph.breaks !== null ? __qa.glyph.breaks : -1",
+    "peakShift": "__qa.glyph && __qa.glyph.peakShift !== undefined && __qa.glyph.peakShift !== null ? __qa.glyph.peakShift : -1",
+    "breakCap": "__qa.comfort ? __qa.comfort.BREAK_CAP_CELLS : -1",
+    "division": "__qa.glyph && __qa.glyph.division !== undefined && __qa.glyph.division !== null ? __qa.glyph.division : -1",
+    "densityFrac": "__qa.glyph && __qa.glyph.densityFrac !== undefined && __qa.glyph.densityFrac !== null ? __qa.glyph.densityFrac : -1",
+    "runningMin": "__qa.glyph && __qa.glyph.runningMin !== undefined && __qa.glyph.runningMin !== null ? __qa.glyph.runningMin : -1",
+    "hue": "__qa.glyph && __qa.glyph.hue !== undefined && __qa.glyph.hue !== null ? __qa.glyph.hue : -1",
+    "cycling": "__qa.glyph && __qa.glyph.cycling !== undefined && __qa.glyph.cycling !== null ? __qa.glyph.cycling : -1",
+    "set": "__qa.glyph && __qa.glyph.set !== undefined && __qa.glyph.set !== null ? __qa.glyph.set : -1",
+    "cols": "__qa.glyph && __qa.glyph.cols !== undefined && __qa.glyph.cols !== null ? __qa.glyph.cols : -1",
+    "glyphsFont": "__qa.glyph && __qa.glyph.glyphs === 'font' ? 1 : 0",
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.capture",
+      "equals": 1,
+      "name": "capture=1: the capture layout is on"
+    },
+    {
+      "metric": "value.glyphsFont",
+      "equals": 1,
+      "name": "the glyphs drawn from the system monospace font (not the stand-in)"
+    },
+    {
+      "metric": "value.cols",
+      "equals": 80,
+      "name": "the grid: 80 columns of 27 rows (12x20 px cells at 960x540)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 0,
+      "variant": "g0",
+      "name": "?beatGain=0: g 0"
+    },
+    {
+      "metric": "value.g",
+      "equals": 3,
+      "variant": "g3",
+      "name": "?beatGain=3: g 3 (the top of the beat knob)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "nobeat",
+        "speed0",
+        "speed1",
+        "density0",
+        "density1",
+        "hue0",
+        "hue1",
+        "hue2",
+        "hue3",
+        "hue4",
+        "break"
+      ],
+      "name": "no knob turned: g 1"
+    },
+    {
+      "metric": "value.push",
+      "equals": 0,
+      "variant": "g0",
+      "name": "g 0: the rings push nothing"
+    },
+    {
+      "metric": "value.peakDisp",
+      "max": 0,
+      "variant": "g0",
+      "name": "g 0: no cell moved"
+    },
+    {
+      "metric": "value.push",
+      "equals": 1,
+      "variant": "g3",
+      "name": "g 3: the push at its cap, 1 cell"
+    },
+    {
+      "metric": "value.dispCap",
+      "equals": 1.2,
+      "name": "the push cap: 1.2 cells"
+    },
+    {
+      "metric": "value.peakDisp",
+      "max": 1.2,
+      "name": "no cell ever moved more than the cap (1.2 cells)"
+    },
+    {
+      "metric": "value.peakDisp",
+      "min": 0.2,
+      "variant": "g1",
+      "name": "g 1: the rings bend the text"
+    },
+    {
+      "metric": "value.rings",
+      "min": 8,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "speed0",
+        "speed1",
+        "density0",
+        "density1",
+        "hue0",
+        "hue1",
+        "hue2",
+        "hue3",
+        "hue4",
+        "break"
+      ],
+      "name": "the clock's kicks start rings"
+    },
+    {
+      "metric": "value.bigRings",
+      "min": 2,
+      "variant": "g1",
+      "name": "the bar's first beat: a big ring"
+    },
+    {
+      "metric": "value.w",
+      "min": 0.95,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "speed0",
+        "speed1",
+        "density0",
+        "density1",
+        "hue0",
+        "hue1",
+        "hue2",
+        "hue3",
+        "hue4",
+        "break"
+      ],
+      "name": "the metronome: the beat path (weight 1)"
+    },
+    {
+      "metric": "value.w",
+      "max": 0.05,
+      "variant": "nobeat",
+      "name": "?qaConfidence=0: no-beat mode (beat weight 0)"
+    },
+    {
+      "metric": "value.fromEnergy",
+      "min": 1,
+      "variant": "nobeat",
+      "name": "no-beat: the music's own kicks start rings",
+      "report": true
+    },
+    {
+      "metric": "value.breaks",
+      "equals": 1,
+      "variant": "break",
+      "name": "the section line (bar 16): one break"
+    },
+    {
+      "metric": "value.peakShift",
+      "min": 1,
+      "variant": "break",
+      "name": "the break: the shards slipped"
+    },
+    {
+      "metric": "value.breaks",
+      "max": 0,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "speed0",
+        "speed1",
+        "density0",
+        "density1",
+        "hue0",
+        "hue1",
+        "hue2",
+        "hue3",
+        "hue4"
+      ],
+      "name": "no section line crossed: no break"
+    },
+    {
+      "metric": "value.breakCap",
+      "equals": 3,
+      "name": "the break cap: 3 cells"
+    },
+    {
+      "metric": "value.peakShift",
+      "max": 3,
+      "name": "no shard ever moved more than the cap (3 cells)"
+    },
+    {
+      "metric": "value.division",
+      "equals": 4,
+      "variant": "speed0",
+      "name": "speed knob 0: a cell per quarter beat"
+    },
+    {
+      "metric": "value.division",
+      "equals": 16,
+      "variant": "speed1",
+      "name": "speed knob 1: a cell per sixteenth of a beat"
+    },
+    {
+      "metric": "value.division",
+      "equals": 8,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "density0",
+        "density1",
+        "hue0",
+        "hue1",
+        "hue2",
+        "hue3",
+        "hue4",
+        "break"
+      ],
+      "name": "speed untouched: a cell per eighth of a beat"
+    },
+    {
+      "metric": "value.densityFrac",
+      "equals": 0.45,
+      "variant": "density0",
+      "name": "density knob 0: the floor, 45 % of the columns may run"
+    },
+    {
+      "metric": "value.runningMin",
+      "min": 0.333,
+      "name": "dark, never empty: at least a third of the columns always run"
+    },
+    {
+      "metric": "value.hue",
+      "equals": 0,
+      "variant": "hue0",
+      "name": "colour 0: amber"
+    },
+    {
+      "metric": "value.hue",
+      "equals": 1,
+      "variant": "hue1",
+      "name": "colour 0.2: cyan"
+    },
+    {
+      "metric": "value.hue",
+      "equals": 2,
+      "variant": "hue2",
+      "name": "colour 0.4: magenta"
+    },
+    {
+      "metric": "value.hue",
+      "equals": 3,
+      "variant": "hue3",
+      "name": "colour 0.6: green"
+    },
+    {
+      "metric": "value.hue",
+      "equals": 4,
+      "variant": "hue4",
+      "name": "colour 0.8: violet"
+    },
+    {
+      "metric": "value.cycling",
+      "equals": 0,
+      "variant": [
+        "hue0",
+        "hue1",
+        "hue2",
+        "hue3",
+        "hue4"
+      ],
+      "name": "colour below 0.9: one fixed hue"
+    },
+    {
+      "metric": "value.cycling",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "speed0",
+        "speed1",
+        "density0",
+        "density1",
+        "break"
+      ],
+      "name": "colour untouched (1, the top): the hue cycles by section"
+    },
+    {
+      "metric": "clip",
+      "max": 1,
+      "name": "at most 1 % clipped pixels"
+    },
+    {
+      "metric": "lum.mean",
+      "max": 25,
+      "name": "dark (mean luminance, % of white)",
+      "report": true
+    },
+    {
+      "metric": "lum.max",
+      "max": 25,
+      "name": "no frame brightens as a whole (brightest sampled frame, % of white)",
+      "report": true
+    },
+    {
+      "metric": "fps.p05",
+      "min": 55,
+      "variant": "g1",
+      "name": "holds 60 fps alone at 1080p",
+      "report": true
+    }
+  ],
+  "record": {
+    "stills": 1
+  },
+  "debug": {
+    "console": true,
+    "screenshotAtFrame": [
+      360,
+      375,
+      390,
+      405,
+      420,
+      435,
+      450,
+      465
+    ]
+  },
+  "testSet": {
+    "name": "Glyph Rain",
+    "page": "scene.html",
+    "query": {
+      "s": "30-glyph-rain",
+      "speedKnob": "2",
+      "densityKnob": "3",
+      "colourKnob": "4"
+    }
+  }
+}
