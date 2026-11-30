@@ -113,10 +113,12 @@ test('bakeoff.sh: a fixed script for QA box (sh -n), named session and row only,
   const pins = ['aubio.txt', 'madmom.txt', 'beatnet.txt', 'beatnet.nodeps.txt', 'btrack.txt'].map(f => fs.readFileSync(path.join(QA, 'bakeoff', f), 'utf8')).join('\n');
   const gits = [...pins.matchAll(/^[^#\n]*(git\+https:\/\/github\.com\/\S+)/gm)].map(m => m[1]);
   assert.equal(gits.length, 5, gits.join(' '));
-  // the Mac's pins (beatd/pins/*.txt, 28 Nov) are the starting point: the same tracker commits on both machines
-  for (const id of ['aubio', 'madmom', 'beatnet']) {
+  // the Mac's pins (beatd/pins/*.txt, 28 Nov) are the starting point: the same tracker commits on both machines.
+  // Since 30 Nov madmom is beatd's only tracker (the user; #391 removes the aubio and BeatNet pins), so only madmom's
+  // pin is checked against the Mac; the box's aubio and BeatNet arms stay pinned to commits (the loop below)
+  for (const id of ['madmom']) {
     const mac = fs.readFileSync(path.join(QA, '..', 'beatd', 'pins', `${id}.txt`), 'utf8');
-    const want = /(aubio|madmom|BeatNet) @ git\+https:\/\/github\.com\/[\w-]+\/\w+(?:\.git)?@([0-9a-f]{40})/.exec(mac);
+    const want = /(madmom) @ git\+https:\/\/github\.com\/[\w-]+\/\w+(?:\.git)?@([0-9a-f]{40})/.exec(mac);
     assert.ok(want, `the Mac pins ${id} to a commit`);
     assert.ok(gits.some(g => g.endsWith(`@${want[2]}`)), `${id}: the box pins the Mac's commit ${want[2].slice(0, 7)}`);
   }
