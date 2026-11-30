@@ -1,6 +1,7 @@
 // 13 Flow Lab as a set scene (the user, 29 Nov: kh, ink and vortex into the test set): the beat gain, the no-beat mix,
-// the knobs, the seeded hits and the GL object tracker, apart from the page so node can test them. The fluid maths
-// (the solver passes, their constants and order) stay in 13-flow-lab.html, unchanged.
+// the knobs, the seeded hits and the GL object tracker, apart from the page so node can test them; and (#366 hand-over)
+// the GPU budget's band, the page's __qa.perf log and the display's kick per recipe. The fluid maths (the solver
+// passes, their constants and order) stay in 13-flow-lab.html, unchanged.
 
 // ---------------------------------------------------------------- the beat gain
 // g = clock.beatGain(?beatKnob) (1 untouched, 0 knob down, 3 top: clock.js BEAT_GAIN_MAX) or ?beatGain. It multiplies
@@ -128,4 +129,63 @@ export function trackGL(gl) {
       return live.size;
     },
   };
+}
+
+// ---------------------------------------------------------------- the GPU budget (#366 hand-over, the user's (a))
+// The box gates a scene at GPU p95 ≤ 7 ms and p99 ≤ 9 ms at 2560×1440 (two scenes share a frame in the show). Every
+// 30 frames the page's own timer (an EMA of whole frames) moves the pressure iterations: +STEP below RAISE_BELOW ms,
+// ×BACK above BACK_OFF_ABOVE ms, never under FLOOR or over CEIL. One SOR iteration costs ~0.17 ms per step on the box's
+// 780M (qa/13-flow-lab/checks/2026-10-25-1604: kh 16 → 120 iterations, 8.3 → 44 ms at 2 steps a frame), the rest of a
+// one-step frame ~3.5 ms (2026-10-25-1957: kh 46 iterations 11.3 ms). So STEP 6 is ~1 ms, under the band's 1.5 ms
+// width (no hunting), and CEIL 32 is a one-step frame of ~9 ms (3.5 + 32 × 0.17): the p99 bar even if the EMA lags.
+// FLOOR 16 is the old floor (the projection's least, QA box). Without a timer: min(slider, 40), as before.
+export const GPU_BAND = { RAISE_BELOW: 5, BACK_OFF_ABOVE: 6.5, STEP: 6, BACK: 0.8, FLOOR: 16, CEIL: 32 };
+export function tuneStep(iters, ms, B = GPU_BAND) {
+  if (!Number.isFinite(ms)) return iters;
+  if (ms < B.RAISE_BELOW) return Math.min(B.CEIL, iters + B.STEP);
+  if (ms > B.BACK_OFF_ABOVE) return Math.max(B.FLOOR, Math.floor(iters * B.BACK));
+  return iters;
+}
+
+// ---------------------------------------------------------------- __qa.perf (#366 hand-over)
+// [{ module, method, gpuMs }]: gpuMs gets one number per timed frame, append only. The box notes gpuMs.length when it
+// starts measuring and reads gpuMs.slice(thatLength) 60 s later, so a value, once at index i, must stay at index i.
+// A plain array can't be bounded that way (dropping old values shifts every index). So gpuMs is a view: its length
+// and indices count every value ever pushed, and only the newest values are kept. Past CAP kept values it drops all
+// but the newest KEEP; their indices stay (base moves up), reading an older index gives undefined. KEEP 20 000 is
+// > 60 s at up to 330 timed frames a second (one per frame at most), so whatever lies after an index the box took
+// less than 60 s ago is never touched; with CAP 100 000 the first cut comes after ~28 min at 60 fps, never inside
+// a box run (a fresh load, 2 min warm-up + 60 s). Array.isArray(gpuMs) is true; length, [i], slice, spread work.
+export const PERF_LOG = { CAP: 100000, KEEP: 20000 };
+export function perfLog(module, method, cap = PERF_LOG.CAP, keep = PERF_LOG.KEEP) {
+  const kept = [];
+  let base = 0;
+  const index = k => (typeof k === 'string' && /^(0|[1-9]\d*)$/.test(k) ? +k : -1);
+  const gpuMs = new Proxy(kept, {
+    get(t, k) {
+      if (k === 'length') return base + t.length;
+      const i = index(k);
+      return i < 0 ? Reflect.get(t, k) : i >= base ? t[i - base] : undefined;
+    },
+    has(t, k) { const i = index(k); return i < 0 ? Reflect.has(t, k) : i >= base && i - base < t.length; },
+    set() { return false; },              // append only, through push() below
+    deleteProperty() { return false; },
+  });
+  return {
+    perf: [{ module, method, gpuMs }],
+    push(ms) {
+      kept.push(ms);
+      if (kept.length > cap) { const drop = kept.length - keep; kept.splice(0, drop); base += drop; }
+    },
+    get base() { return base; },
+  };
+}
+
+// ---------------------------------------------------------------- the display's kick, per recipe
+// The display curve's gain is 1.4 + 0.4·uKick over the whole frame. A recipe may scale the kick it gets with
+// `displayKick` (kh: 0.5, its flash, see the page's kh preset); a recipe without it gets exactly uKick (×1), so
+// every other look is as before bit for bit. In a morph, the layers' weighted mean.
+export function displayKickOf(layers) {
+  if (!layers.some(([R]) => R && R.displayKick !== undefined)) return 1;
+  return layers.reduce((s, [R, w]) => s + w * (R && Number.isFinite(R.displayKick) ? R.displayKick : 1), 0);
 }

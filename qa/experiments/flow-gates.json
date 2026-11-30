@@ -1,0 +1,159 @@
+{
+  "version": 1,
+  "id": "13-flow-lab",
+  "note": "13 Flow Lab, the box's hand-over on #366: __qa.noDrop = true, __qa.perf (the page's own GPU time of every whole frame, append only), the adaptive solver under the gate (5-6.5 ms, 16-32 iterations), kh at -2 EV with half the display's kick. Runs and shared passes at the test set's exact queries (test-set.json's defaults, then the scene's query): kh and vortex. vortex's look is unchanged (its near-black frame is reported, not changed).",
+  "params": {
+    "clock": "shared",
+    "audio": "line",
+    "in": "BlackHole",
+    "capture": "1",
+    "beatKnob": "1"
+  },
+  "resolutions": [
+    "1440p"
+  ],
+  "warmup": 4,
+  "seconds": 12,
+  "variants": [
+    {
+      "name": "kh_test",
+      "params": {
+        "preset": "kh",
+        "curlKnob": "2",
+        "fadeKnob": "3"
+      }
+    },
+    {
+      "name": "vortex_test",
+      "params": {
+        "preset": "vortex",
+        "curlKnob": "2",
+        "fadeKnob": "3"
+      }
+    }
+  ],
+  "shared": {
+    "variants": [
+      "kh_test",
+      "vortex_test"
+    ],
+    "default": false
+  },
+  "values": {
+    "noDrop": "__qa.noDrop === true ? 1 : 0",
+    "soloOnly": "__qa.soloOnly ? 1 : 0",
+    "perfShape": "Array.isArray(__qa.perf) && __qa.perf.length === 1 && __qa.perf[0].module === '13-flow-lab' && __qa.perf[0].method === 'timer-elapsed (page)' && Array.isArray(__qa.perf[0].gpuMs) ? 1 : 0",
+    "perfN": "Array.isArray(__qa.perf) && __qa.perf[0] ? __qa.perf[0].gpuMs.length : -1",
+    "perfLast": "Array.isArray(__qa.perf) && __qa.perf[0] && __qa.perf[0].gpuMs.length ? __qa.perf[0].gpuMs[__qa.perf[0].gpuMs.length - 1] : -1",
+    "timer": "__qa.timer ? 1 : 0",
+    "iters": "Number.isFinite(__qa.iters) ? __qa.iters : -1",
+    "pageGpuMs": "Number.isFinite(__qa.gpuMs) ? __qa.gpuMs : -1",
+    "exposure": "__qa.params ? __qa.params.exposure : -99",
+    "displayKick": "__qa.beat && Number.isFinite(__qa.beat.displayKick) ? __qa.beat.displayKick : -1",
+    "recipe": "['kh', 'ink', 'vortex'].indexOf(__qa.preset)",
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
+    "g": "__qa.beat && Number.isFinite(__qa.beat.g) ? __qa.beat.g : -1"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.noDrop",
+      "equals": 1,
+      "name": "__qa.noDrop is the boolean true (no musical drop)"
+    },
+    {
+      "metric": "value.soloOnly",
+      "equals": 0,
+      "name": "no soloOnly: gated as a standard scene"
+    },
+    {
+      "metric": "value.perfShape",
+      "equals": 1,
+      "name": "__qa.perf = [{ module: '13-flow-lab', method: 'timer-elapsed (page)', gpuMs: [] }]"
+    },
+    {
+      "metric": "value.timer",
+      "equals": 1,
+      "name": "the page has the GPU timer (EXT_disjoint_timer_query_webgl2)"
+    },
+    {
+      "metric": "value.perfN",
+      "min": 200,
+      "name": "__qa.perf[0].gpuMs grows: > 200 values by the end of a 16 s run (one per timed frame)"
+    },
+    {
+      "metric": "value.perfLast",
+      "min": 0.01,
+      "max": 100,
+      "name": "the last GPU time is a time in ms"
+    },
+    {
+      "metric": "value.iters",
+      "min": 16,
+      "max": 32,
+      "name": "the adaptive solver stays in its band (16-32 iterations)"
+    },
+    {
+      "metric": "value.pageGpuMs",
+      "report": true,
+      "max": 6.5,
+      "name": "the page's own GPU EMA at the end of the run is under the band's top (6.5 ms)"
+    },
+    {
+      "metric": "value.exposure",
+      "equals": -2,
+      "variant": "kh_test",
+      "name": "kh: -2 EV"
+    },
+    {
+      "metric": "value.displayKick",
+      "equals": 0.5,
+      "variant": "kh_test",
+      "name": "kh: half the display's kick"
+    },
+    {
+      "metric": "value.exposure",
+      "equals": 0,
+      "variant": "vortex_test",
+      "name": "vortex: 0 EV, as before"
+    },
+    {
+      "metric": "value.displayKick",
+      "equals": 1,
+      "variant": "vortex_test",
+      "name": "vortex: the display's kick as before"
+    },
+    {
+      "metric": "value.recipe",
+      "equals": 0,
+      "variant": "kh_test",
+      "name": "kh: stays on its recipe"
+    },
+    {
+      "metric": "value.recipe",
+      "equals": 2,
+      "variant": "vortex_test",
+      "name": "vortex: stays on its recipe"
+    },
+    {
+      "metric": "value.capture",
+      "equals": 1,
+      "name": "capture mode on (?capture=1, panic.js)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 1,
+      "name": "no knob moved: g 1"
+    }
+  ],
+  "record": {
+    "stills": 1
+  },
+  "debug": {
+    "console": true,
+    "gpu": true
+  }
+}
