@@ -23,6 +23,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { median, pctile, W_MS } from './conduct-score.mjs';
 import { refBeats, mixPoints, cutStart, readBeatsTsv, readLogLenient, scoreCandidate } from './bakeoff-score.mjs';
+import { parseClicks, findClicks, clickOffsets } from './click-delay.mjs';
 
 export const BIN_S = 60;                 // the rows of the offset table and of the reference's tempo
 export const PHASE_BINS = 8;             // the phase strip: 8 bins over (-1/2, +1/2] beat
@@ -271,7 +272,7 @@ export function noBeat(spans, refs, levels) {
 
 // ---------- the whole session ----------
 /** runs: the bakeoff's tracker JSONs; live: beatd file records; log + startCtx: the conductor's session */
-export function diagnoseSession({ row, refTimes, runs = [], live = null, records = null, startCtx = null, levels = null }) {
+export function diagnoseSession({ row, refTimes, runs = [], live = null, records = null, startCtx = null, levels = null, clicks = null }) {
   const refs = refBeats(refTimes), points = mixPoints(refs), cands = [], notes = [];
   for (const r of runs) {
     if (r.status !== 'ok' || !Array.isArray(r.beats)) continue;
@@ -296,14 +297,19 @@ export function diagnoseSession({ row, refTimes, runs = [], live = null, records
     version: 1, row, reference: refProfile(refs, points), notes,
     clocks: map ? { records: map.n, spanS: map.spanS, ppm: map.ppm, driftMs: map.driftMs, jitterMs: map.jitterMs } : null,
     level: levels ? { seconds: levels.seconds, medianDb: rnd(median(levels.db.filter(d => d > -60)), 1) } : null,
+    clicks: clicks ? clicks.map(w => ({ from: w.from, to: w.to, bpm: w.bpm, grid: w.grid ? { t0: rnd(w.grid.t0, 4), periodMs: rnd(w.grid.P * 1000, 3), onsets: w.grid.onsets, used: w.grid.used, residMs: w.grid.residMs, ppm: w.grid.ppm } : null, why: w.why || null })) : null,
     candidates: [],
   };
   for (const c of cands) {
-    const rows = offsetRows(refs, c.times), score = scoreCandidate(refs, { id: c.id, status: 'ok', times: c.times }, points);
+    // a live log covers only its own span (the log may end before the recording): its reference is that span (#389)
+    const T = c.times, R = c.kind === 'live' && T.length ? refs.filter(r => r.t >= T[0] - 0.3 && r.t <= T[T.length - 1] + 0.3) : refs, pts = R === refs ? points : mixPoints(R);
+    const rows = offsetRows(R, T), score = scoreCandidate(R, { id: c.id, status: 'ok', times: T }, pts);
     out.candidates.push({
-      id: c.id, kind: c.kind, beats: c.times.length, messages: c.messages, states: c.states || null,
+      id: c.id, kind: c.kind, beats: T.length, messages: c.messages, states: c.states || null,
+      span: c.kind === 'live' && T.length ? [rnd(T[0], 1), rnd(T[T.length - 1], 1)] : null,
       score: { in: score.in, inRaw: score.inRaw, inSteady: score.inSteady, inAfterCut: score.inAfterCut, shiftMs: score.shiftMs, side: score.side, octave: score.octave, tempo: score.tempo, lost: score.lost },
-      diagnosis: diagnose(refs, c.times, rows), noBeat: noBeat(c.spans, refs, levels), rows,
+      diagnosis: diagnose(R, T, rows), noBeat: noBeat(c.spans, R, levels), rows,
+      clicks: clicks ? clicks.map(w => clickOffsets(T, w.grid, w.from, w.to)) : null,
     });
   }
   return out;
@@ -321,10 +327,24 @@ export function renderDiag(d) {
   if (d.level) L.push(`**Input level:** median ${cell(d.level.medianDb)} dBFS RMS over ${d.level.seconds} s.`, '');
   for (const n of d.notes) L.push(`- ${n}`);
   if (d.notes.length) L.push('');
+  if (d.clicks) {
+    L.push('**Click delay** (#389). The clicks are found in the recording and a grid is fitted through them; each tracker\'s beats are',
+      'compared with the nearest click. beatd gives a beat the time `t_wall_ms + DELAY_MS`, so DELAY_MS = -median(beat - click):',
+      'late beats need a negative value, early beats a positive one. Live rows are placed through the source-record map, whose',
+      'lower edge includes the fastest delivery (Mac to the relay and back), so a live beat reads late by that much at most.', '');
+    L.push('| window (s) | bpm | clicks found / used | grid period ms (ppm) | fit residual ms |', '|---|---|---|---|---|');
+    for (const w of d.clicks) L.push(w.grid ? `| ${w.from}-${w.to} | ${w.bpm} | ${w.grid.onsets} / ${w.grid.used} | ${w.grid.periodMs} (${w.grid.ppm}) | ${w.grid.residMs} |` : `| ${w.from}-${w.to} | ${w.bpm} | no grid: ${cell(w.why)} | | |`);
+    L.push('', '| candidate | window (s) | beats / matched / clicks | median ms (beat - click) | p10 / p90 ms | DELAY_MS |', '|---|---|---|---|---|---|');
+    for (const c of d.candidates) (c.clicks || []).forEach((k, i) => {
+      const w = d.clicks[i];
+      L.push(`| ${c.id} | ${w.from}-${w.to} | ${k.beats} / ${k.matched} / ${cell(k.ticks)} | ${cell(k.medianMs)} | ${cell(k.p10Ms)} / ${cell(k.p90Ms)} | ${k.delayMs == null ? '-' : (k.delayMs > 0 ? '+' : '') + k.delayMs} |`);
+    });
+    L.push('');
+  }
   for (const c of d.candidates) {
     const g = c.diagnosis, s = c.score, nb = c.noBeat;
     L.push(`#### ${c.id} (${c.kind === 'live' ? 'live log, placed on the recording' : 'run over the recording'})`, '');
-    L.push(`${c.beats} beats. Diagnosis: ${g.verdicts.join('; ')}.`);
+    L.push(`${c.beats} beats${c.span ? `, scored over the log's own span ${c.span[0]}-${c.span[1]} s` : ''}. Diagnosis: ${g.verdicts.join('; ')}.`);
     L.push(`Within +-${W_MS} ms of a reference beat: ${cell(g.in35)} % of its beats (chance ${cell(g.chance35)} %). Scored: in ${cell(s.in)} % (raw ${cell(s.inRaw)} %, shift ${cell(s.shiftMs)} ms), steady ${cell(s.inSteady)} %, after cut ${cell(s.inAfterCut)} %, side ${cell(s.side)} %, octave ${cell(s.octave)} %, tempo ${cell(s.tempo)} %, lost ${cell(s.lost)} %.`);
     if (c.states) L.push(`States (s): ${Object.entries(c.states).map(([k, v]) => `${k} ${v}`).join(', ')}.`);
     L.push(`No beat (${c.kind === 'live' ? 'not locked' : `gaps over ${GAP_PERIODS} periods`}): ${cell(nb.noBeatS)} s; in played time ${cell(nb.inPlayedS)} of ${cell(nb.playedS)} s (${cell(nb.playedPct)} %).` +
@@ -349,7 +369,8 @@ function main(argv) {
   const live = opt('--live') ? readLogLenient(fs.readFileSync(opt('--live'), 'utf8')).records : null;
   let levels = null;
   if (opt('--wav')) { try { levels = wavLevels(opt('--wav')); } catch (e) { console.error(`session-diag: no levels: ${e.message}`); } }
-  const d = diagnoseSession({ row, refTimes: readBeatsTsv(fs.readFileSync(ref, 'utf8')), runs, live, records, startCtx, levels });
+  const clicks = opt('--clicks') ? (opt('--wav') ? findClicks(opt('--wav'), parseClicks(opt('--clicks'))) : parseClicks(opt('--clicks')).map(w => ({ ...w, grid: null, why: 'no --wav' }))) : null;
+  const d = diagnoseSession({ row, refTimes: readBeatsTsv(fs.readFileSync(ref, 'utf8')), runs, live, records, startCtx, levels, clicks });
   const md = renderDiag(d);
   if (opt('--json')) fs.writeFileSync(opt('--json'), JSON.stringify(d) + '\n');
   if (opt('--md')) fs.writeFileSync(opt('--md'), md);
