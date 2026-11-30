@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "id": "26-lattice-gas",
+  "note": "Promotion run for 26 Lattice Gas (test set -> show set, the user's Tuesday target). 'set' is the exact URL a slot loads from experiments/test-set.json (its defaults and its query): on the box that is the shared clock with no publisher and silence on the line input, so no beat. 'show' is the same URL on the metronome (clock=metronome&audio=clock), the beat the show gives, with seed 1 so the run repeats. The shared gates (light, flash, GPU, drop) run at both; they are what promotion needs.",
+  "params": {
+    "clock": "shared",
+    "audio": "line",
+    "in": "BlackHole",
+    "capture": "1",
+    "beatKnob": "1",
+    "densityKnob": "2",
+    "splashKnob": "3",
+    "mixKnob": "4"
+  },
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "set",
+      "params": {}
+    },
+    {
+      "name": "show",
+      "params": {
+        "clock": "metronome",
+        "audio": "clock",
+        "seed": "1"
+      }
+    }
+  ],
+  "shared": {
+    "variants": [
+      "set",
+      "show"
+    ],
+    "default": false
+  },
+  "values": {
+    "lumMean": "__qa.lumMean !== null && __qa.lumMean !== undefined ? __qa.lumMean : -1",
+    "g": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
+    "kicks": "__qa.beat && __qa.beat.kicks !== undefined ? __qa.beat.kicks : 0"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.g",
+      "equals": 1,
+      "name": "the beat knob untouched: g 1",
+      "report": true
+    },
+    {
+      "metric": "value.lumMean",
+      "min": 0.15,
+      "name": "the frame's mean luminance >= 0.15 (the page's own aim)",
+      "report": true
+    },
+    {
+      "metric": "value.kicks",
+      "min": 1,
+      "variant": "show",
+      "name": "show: the metronome's kicks reach the scene",
+      "report": true
+    }
+  ]
+}
