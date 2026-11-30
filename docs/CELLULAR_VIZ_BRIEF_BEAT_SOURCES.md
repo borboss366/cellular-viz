@@ -136,3 +136,79 @@ software helper.
 Changes to our tracker; an ensemble or automatic switching; the
 helper and link-player bridges (they will be more plug-ins here);
 running `beatd` on the box; a second machine.
+
+## Result and decisions, 30 Nov
+
+Three sessions on the line input, scored on each recording's own
+timeline against Beat This! (the tables are on #384 and #389). On the
+38 minutes of normal mixing of 30 Nov, time on the beat:
+
+| | in % |
+|---|---|
+| madmom over the recording | 62 |
+| madmom live on the Mac | 53 (about 60 over its own span) |
+| ours with the hand | 51 |
+| ours alone | 31 |
+| aubio live | 22 |
+
+- madmom alone matches or beats ours with the hand, in both scored
+  sessions. Its timing is steady, 20 to 30 ms early. Its misses are
+  the metrical level: double time, and the off-beat. Those are what
+  ÷2, flip and hold are for.
+- The first scoring (29 Nov, about 15 % for everything) compared a
+  live log with a separate recording across two clocks and measured
+  the misalignment. Trackers are scored on the recording itself; live
+  rows are placed on it through the conductor's log.
+
+**The user's decisions:** madmom is the only tracker. aubio and
+BeatNet are dropped. madmom is the default source.
+
+Not measured yet: madmom with the hand on top, which should be the
+best combination. BeatNet was never scored on music; it is dropped
+for its click results, its missed ticks and for simplicity.
+
+## Task 5: the clean-up (Mac builders; one worker)
+
+1. **Remove aubio and BeatNet** from `beatd/`: their sources, tests,
+   pin files, reports and smoke scripts, and their entries in
+   `beatd/sources/__init__.py` (`KINDS` keeps `fake` and `madmom`).
+2. **Remove the child-process code**, which has no user now:
+   `beatd/sources/child.py`, `beatd/test_child.py` and
+   `qa/runner/test/beatd-child.test.mjs`. It is in git if a later
+   tracker needs it. (The box then takes that test out of
+   `SKIP_TESTS` in `qa/test-pr.sh`.)
+3. **`beatd/test-mac.sh`**: one tracker, madmom. The summary keeps
+   its fixed form.
+4. **`tools/start-beatd.sh`**: with no `--source`, it starts madmom.
+   madmom needs the live environment and an input, so:
+   - the input comes from `--in`, else from the environment variable
+     `BEATD_IN`;
+   - with neither, it stops and prints the names of the audio inputs
+     it can see and an example line. It never guesses a device;
+   - `--source fake:120` still works without the live environment.
+   The usage text at the top says all of this.
+5. Comments that compare the three trackers
+   (`experiments/clock-ext.js` line 11, the matching test,
+   `beatd/audio.py`, `beatd/pins/click.py`): bring them in line. No
+   change to what the code does.
+6. **No behaviour change for madmom.** Its source file, its settings
+   and its delay constant stay as they are. The delay is set later
+   from the click sections, by measurement.
+
+Checks: `beatd/test-mac.sh` in a clean worktree, output posted
+unedited; the node tests; `start-beatd.sh --dry-run` for each of the
+four cases (no arguments with and without `BEATD_IN`, `--in`, the
+fake). The conductor's source rows and the two picker buttons work
+with the sources that remain.
+
+On this Mac the interface is named "USB AUDIO  CODEC", so the input
+is `CODEC`, not `M-Track`.
+
+## Next, after the clean-up
+
+- The delay constant for madmom, from the click sections (the box's
+  click-delay step), then written into its source.
+- One session with madmom picked and the user conducting: the number
+  for madmom with the hand.
+- The tempo-range variant the box proposed is judged on a session it
+  was not chosen from.
