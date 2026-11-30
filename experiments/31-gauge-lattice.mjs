@@ -144,11 +144,11 @@ void main() {
   vec2 c = vec2(2.0 * cornerT(v) - 1.0, cornerS(v));
   vec4 cp = uMVP * vec4(aP.xyz, 1.0);
   float w = max(cp.w, 0.05);
-  float r = 0.5 * max(aK.y * uPx, aP.w * uFocal * 0.5 * uRes.y / w);
+  float r = min(0.5 * max(aK.y * uPx, aP.w * uFocal * 0.5 * uRes.y / w), 24.0 * uPx);   // a mote near the lens stays small
   float ext = r + 1.0 * uPx;
   vec2 P = cp.xy / w * 0.5 * uRes + c * ext;
   gl_Position = vec4(P / (0.5 * uRes), clamp(cp.z / w, -1.0, 1.0), 1.0);
-  vUV = c * ext / r; vE = uPx / r; vCol = aC.rgb * aC.a * fogOf(w); vKind = aK.x;
+  vUV = c * ext / r; vE = uPx / r; vCol = aC.rgb * aC.a * fogOf(w) * smoothstep(1.0, 3.0, w); vKind = aK.x;   // and fades out there
 }`;
 const SPRITE_FS = `#version 300 es
 precision highp float;
