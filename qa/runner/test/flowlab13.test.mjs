@@ -185,7 +185,7 @@ test('flowlab13 knobs: per recipe, existing sliders over 🎲\'s ranges, default
     vortex: ['fadeKnob:dissipation 0.05..0.6', 'curlKnob:curl 1..12'] });
   // inside the page's own slider ranges and 🎲's (RAND); the recipe's own value inside each range
   const RAND = { curl: [1, 25], dissipation: [0.05, 0.6], wind: [0, 80] };
-  const RECIPE = { kh: { curl: 5, dissipation: 0.05 }, ink: { curl: 18, dissipation: 0.12, wind: 40 }, vortex: { curl: 5, dissipation: 0.25 } };
+  const RECIPE = { kh: { curl: 10, dissipation: 0.05 }, ink: { curl: 18, dissipation: 0.12, wind: 40 }, vortex: { curl: 5, dissipation: 0.25 } };
   for (const [r, specs] of Object.entries(SET.KNOBS)) for (const s of specs) {
     assert.ok(s.lo >= RAND[s.param][0] && s.hi <= RAND[s.param][1], `${r} ${s.param} inside 🎲's range`);
     assert.ok(RECIPE[r][s.param] >= s.lo && RECIPE[r][s.param] <= s.hi, `${r} ${s.param}: the recipe's value inside`);
@@ -229,34 +229,18 @@ test('flowlab13 trackGL: counts what was made and freed; disposeAll frees the re
 });
 
 // ---------------------------------------------------------------- the page itself
-// the display pass in a call log: the index of its uKick uniform (uDye's sampler, then uKick, uHat, uExposure, uTone)
-const displayKicks = log => { const out = []; for (let i = 1; i < log.length - 5; i++) if (log[i][0] === 'uniform1i' && log[i - 1][0] === 'bindTexture' && log[i + 1][0] === 'uniform1f' && log[i + 2][0] === 'uniform1f' && log[i + 3][0] === 'uniform1f' && log[i + 4][0] === 'uniform1f' && log[i + 5][0] === 'bindVertexArray') out.push(i + 1); return out; };
-test('flowlab13 page at g 1: ink and vortex exactly as before, call for call; kh as before at −2 EV with half the kick', t => {
+test('flowlab13 page at g 1: kh, ink and vortex exactly as before, call for call (before Play and playing)', t => {
   if (!before) { t.skip(`git show ${BEFORE_REF} not available in this checkout`); return; }
   const energy = f => ({ kick: 0.9 * Math.exp(-(f % 23) / 5), bands: { mid: 0.6 * Math.exp(-(f % 17) / 4), air: 0.3 } });   // ignored at w 1
-  for (const preset of ['ink', 'vortex']) for (const playing of [false, true]) {
+  for (const preset of ['kh', 'ink', 'vortex']) for (const playing of [false, true]) {
     const o = { search: `?preset=${preset}`, playing, energy };
     const A = load(before, { ...o, matchRandom: true }), B = load(MAIN, o);
     assert.equal(A.threw, null); assert.equal(B.threw, null);
     const a = A.frames(240), b = B.frames(240);
     const first = a.findIndex((h, i) => h !== b[i]);
     assert.equal(first, -1, `${preset}${playing ? ' playing' : ''}: the GL calls differ from frame ${first}`);
-    assert.equal(B.qa.beat.displayKick, 1, `${preset}: the display gets exactly uKick`);
     assert.equal(B.qa.beat.g, 1); assert.equal(B.qa.beat.w, 1); assert.equal(B.qa.preset, preset);
     assert.ok(B.clock.hits.length === 0 || B.clock.hits.every(h => h.logged || h.time > B.clock.ctx.currentTime), 'every hit heard');
-  }
-  // kh: the old page with ?exposure=-2&curl=5 is the new kh but for the display's kick, which is half (×0.5, exact)
-  for (const playing of [false, true]) {
-    const A = load(before, { search: '?preset=kh&exposure=-2&curl=5', playing, energy, matchRandom: true }), B = load(MAIN, { search: '?preset=kh', playing, energy });
-    const la = A.G.startLog(), lb = B.G.startLog(); A.frames(240); B.frames(240);
-    const ka = displayKicks(la), kb = displayKicks(lb);
-    assert.ok(ka.length === 240 && kb.length === 240, `display passes ${ka.length} ${kb.length}`);
-    assert.ok(kb.some(i => lb[i][2] > 0), 'kh: the kick reaches the display');
-    for (const i of kb) lb[i] = [lb[i][0], lb[i][1], lb[i][2] * 2];
-    const first = la.findIndex((c, i) => JSON.stringify(c) !== JSON.stringify(lb[i]));
-    assert.equal(first, -1, `kh${playing ? ' playing' : ''}: call ${first} differs: ${JSON.stringify(la[first])} vs ${JSON.stringify(lb[first])}`);
-    assert.equal(la.length, lb.length);
-    assert.equal(B.qa.params.exposure, -2); assert.equal(B.qa.params.curl, 5); assert.equal(B.qa.beat.displayKick, 0.5);
   }
 });
 
@@ -274,8 +258,7 @@ test('flowlab13 page: g 0 turns the beat terms off, g 3 doubles them at their ca
     const dz = display(z.log), d1 = display(one.log), d3 = display(top.log);
     assert.ok(d1.length >= 100 && dz.length === d1.length && d3.length === d1.length, `${preset}: display passes ${dz.length} ${d1.length}`);
     assert.ok(dz.every(([k, h]) => k === 0 && h === 0), `${preset} g 0: no kick or hat in the display`);
-    const dk = one.P.qa.beat.displayKick; assert.equal(dk, preset === 'kh' ? 0.5 : 1);
-    assert.ok(d1.some(([k]) => k > 0.5 * dk), `${preset} g 1: the kick shows`);
+    assert.ok(d1.some(([k]) => k > 0.5), `${preset} g 1: the kick shows`);
     d3.forEach(([k, h], i) => { assert.ok(Math.abs(k - 2 * d1[i][0]) < 1e-12 && Math.abs(h - 3 * d1[i][1]) < 1e-12, `${preset} g 3: kick ×2 (cap), hat ×3`); });
   }
   // kh's nudge: the velocity splats' values (uValue) are 0 at g 0 and twice g 1's at g 3
@@ -438,19 +421,13 @@ test('flowlab13 page: noDrop and perf at load, every frame timed whole, values a
   const A = load(MAIN, { search: '?preset=kh&adaptive=0', playing: true, gl: { timer: { ms: () => 3 } } }); A.frames(100); assert.equal(A.qa.iters, 120);
 });
 
-test('flowlab13 page: kh\'s new look (−2 EV, curl 5, half the display\'s kick); ink and vortex recipes unchanged', t => {
-  const plain = o => JSON.parse(JSON.stringify(o));   // out of the page's own realm, for deepStrictEqual
-  const now = p => { const P = load(MAIN, { search: `?preset=${p}` }); P.frames(2); return { qa: plain({ params: P.qa.params, recipe: P.qa.recipe }) }; };
-  const kh = now('kh');
-  assert.equal(kh.qa.params.exposure, -2); assert.equal(kh.qa.params.curl, 5); assert.equal(kh.qa.recipe.displayKick, 0.5); assert.equal(kh.qa.params.tone, 0);
+test('flowlab13 page: kh, ink and vortex recipes unchanged (the look is not part of the gate plumbing, brief FLOW_LAB_KH)', t => {
   if (!before) { t.skip(`git show ${BEFORE_REF} not available in this checkout`); return; }
-  const old = p => { const P = load(before, { search: `?preset=${p}`, matchRandom: true }); P.frames(2); return { qa: plain({ params: P.qa.params, recipe: P.qa.recipe }) }; };
-  for (const p of ['ink', 'vortex']) {
-    assert.deepEqual(now(p).qa.params, old(p).qa.params, `${p}: params as before`);
-    assert.deepEqual(now(p).qa.recipe, old(p).qa.recipe, `${p}: the whole recipe as before`);
+  const plain = o => JSON.parse(JSON.stringify(o));   // out of the page's own realm, for deepStrictEqual
+  const read = (src, p, o = {}) => { const P = load(src, { search: `?preset=${p}`, ...o }); P.frames(2); return plain({ params: P.qa.params, recipe: P.qa.recipe }); };
+  for (const p of ['kh', 'ink', 'vortex']) {
+    const now = read(MAIN, p), old = read(before, p, { matchRandom: true });
+    assert.deepEqual(now.params, old.params, `${p}: params as before`);
+    assert.deepEqual(now.recipe, old.recipe, `${p}: the whole recipe as before`);
   }
-  const o = old('kh').qa;
-  assert.deepEqual(kh.qa.params, { ...o.params, exposure: -2, curl: 5 }, 'kh: only the exposure (0 → −2 EV) and the curl (10 → 5) moved');
-  const { displayKick, ...rest } = kh.qa.recipe; void displayKick;
-  assert.deepEqual(rest, { ...o.recipe, params: { ...o.recipe.params, exposure: -2, curl: 5 } }, 'kh: its forces, sources, palette and music as before');
 });

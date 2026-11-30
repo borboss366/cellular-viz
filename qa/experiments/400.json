@@ -1,7 +1,7 @@
 {
   "version": 1,
   "id": "13-flow-lab",
-  "note": "13 Flow Lab, the box's hand-over on #366: __qa.noDrop = true, __qa.perf (the page's own GPU time of every whole frame, append only), the adaptive solver under the gate (5-6.5 ms, 16-32 iterations), kh at -2 EV and curl 5 (round 2, the user: lower kh's curl) with half the display's kick. Runs and shared passes at the test set's exact queries (test-set.json's defaults, then the scene's query): kh and vortex. vortex's look is unchanged (its near-black frame is reported, not changed).",
+  "note": "13 Flow Lab, the box's hand-over on #366, split per docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_KH.md: the gate plumbing only (__qa.noDrop = true; __qa.perf, the page's own GPU time of every whole frame, append only; the adaptive solver under the gate, 5-6.5 ms, 16-32 iterations). Every recipe's look is main's. Runs and shared passes at the test set's exact queries for ink and vortex (the two to promote), on the metronome clock. kh is the brief's own work, not run here.",
   "params": {
     "clock": "shared",
     "audio": "line",
@@ -16,11 +16,12 @@
   "seconds": 12,
   "variants": [
     {
-      "name": "kh_test",
+      "name": "ink_test",
       "params": {
-        "preset": "kh",
+        "preset": "ink",
         "curlKnob": "2",
         "fadeKnob": "3",
+        "windKnob": "4",
         "clock": "metronome",
         "audio": "clock"
       }
@@ -38,7 +39,7 @@
   ],
   "shared": {
     "variants": [
-      "kh_test",
+      "ink_test",
       "vortex_test"
     ],
     "default": false
@@ -52,8 +53,6 @@
     "timer": "__qa.timer ? 1 : 0",
     "iters": "Number.isFinite(__qa.iters) ? __qa.iters : -1",
     "pageGpuMs": "Number.isFinite(__qa.gpuMs) ? __qa.gpuMs : -1",
-    "exposure": "__qa.params ? __qa.params.exposure : -99",
-    "displayKick": "__qa.beat && Number.isFinite(__qa.beat.displayKick) ? __qa.beat.displayKick : -1",
     "recipe": "['kh', 'ink', 'vortex'].indexOf(__qa.preset)",
     "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
     "g": "__qa.beat && Number.isFinite(__qa.beat.g) ? __qa.beat.g : -1"
@@ -107,40 +106,16 @@
       "name": "the page's own GPU EMA at the end of the run is under the band's top (6.5 ms)"
     },
     {
-      "metric": "value.exposure",
-      "equals": -2,
-      "variant": "kh_test",
-      "name": "kh: -2 EV"
-    },
-    {
-      "metric": "value.displayKick",
-      "equals": 0.5,
-      "variant": "kh_test",
-      "name": "kh: half the display's kick"
-    },
-    {
-      "metric": "value.exposure",
-      "equals": 0,
-      "variant": "vortex_test",
-      "name": "vortex: 0 EV, as before"
-    },
-    {
-      "metric": "value.displayKick",
-      "equals": 1,
-      "variant": "vortex_test",
-      "name": "vortex: the display's kick as before"
-    },
-    {
-      "metric": "value.recipe",
-      "equals": 0,
-      "variant": "kh_test",
-      "name": "kh: stays on its recipe"
-    },
-    {
       "metric": "value.recipe",
       "equals": 2,
       "variant": "vortex_test",
       "name": "vortex: stays on its recipe"
+    },
+    {
+      "metric": "value.recipe",
+      "equals": 1,
+      "variant": "ink_test",
+      "name": "ink: stays on its recipe"
     },
     {
       "metric": "value.capture",

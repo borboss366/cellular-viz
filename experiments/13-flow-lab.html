@@ -36,8 +36,6 @@
   Display (#58): `exposure` (EV) and `tone` params; curl and plume run at +0.6 EV with tone 1 (the
   curve's white point capped at 0.97, so brighter dye never clips); plume's source 1.5x, dissipation
   0.35 -> 0.2, so the smoke stays visible all the way up. The other recipes look as before.
-  kh (#366 hand-over, the user: "darken until it passes", then "lower kh's curl"): curl 10 → 5, −2 EV (its dye fills the frame to ~4.6 at steady state, white
-  at 0 EV) and half the display's kick (displayKick 0.5: at −2 EV a full kick would swing L by 0.14 over the whole frame).
 
   window.__qa: divergenceRMS() (after projection, over fluid cells), dyeMass(), probe(x, y),
   strouhal {St, f, U, d}, wake (probe log of the sideways velocity behind the cylinder with
@@ -64,7 +62,7 @@
   Slots: dispose() (on pagehide, or __qa.dispose()) stops the frame loop, the clock and audio-in, removes the listeners
   and frees every GL object (13-flow-lab-set.mjs trackGL). Shader and link logs and framebuffer completeness fail into
   the panic path (calm), as do frame errors.
-  window.__qa also: beat { g, w, knob, fixed, fake, kick, hat, terms, displayKick }, fakeBeatGain(g | null), knobs,
+  window.__qa also: beat { g, w, knob, fixed, fake, kick, hat, terms }, fakeBeatGain(g | null), knobs,
   fakeKnob(name, v | null), gl (made, freed, live), dispose(), disposed, plus audio-in's beatWeight, energy,
   forceConfidence(c). For the box's shared gates (#366 hand-over): noDrop = true (no musical drop) and perf, the
   page's own GPU time of every timed frame ([{ module, method, gpuMs }], 13-flow-lab-set.mjs perfLog).
@@ -174,14 +172,7 @@ const PRESETS = {
   kh: { name: 'kh', engine: 'fluid',
     forces: [{ type: 'bands', U: 90 }], obstacles: [],
     sources: [{ band: 'top', c: 0, rate: 1.5 }, { band: 'bottom', c: 1, rate: 1.5 }],
-    // #366 hand-over, the user: "darken until it passes" (frame mean L 0.87, 45 % of it ≥ 0.9 at 0 EV). Its dye fades
-    // slowly (0.05/s), so the bands fill the frame to ~4.6 (12 sources × 0.9/s each ÷ 0.05), white through the curve;
-    // −2 EV puts that at L ~0.35. At L ~0.5 the kick's gain (1.4 + 0.4·k) swings L by 0.14: a WCAG flash transition,
-    // now over the whole frame, twice a second; displayKick 0.5 keeps it ≤ 0.073 at k 1 (below 0.1, so the kick alone
-    // never makes one at g 1). Curl 10 → 5 (viz-400-1, the user: "lower kh's curl"): at −2 EV the window mean held
-    // steady, but the fine billows still flickered ≥ 4/s on 41 % of a 10° window (gate 25 %); less vorticity makes
-    // fewer, larger billows. The sources and the knobs are as before (curlKnob still spans 1..25).
-    params: { ...BASE, curl: 5, dissipation: 0.05, exposure: -2 }, palette: ['#ffb14a', '#4a7dff', '#ffffff'], displayKick: 0.5,
+    params: { ...BASE, curl: 10, dissipation: 0.05 }, palette: ['#ffb14a', '#4a7dff', '#ffffff'],
     music: { kick: 'nudge', snare: 'curl', downbeat: 'none' } },
   plume: { name: 'plume', engine: 'fluid',
     forces: [{ type: 'buoyancy', sigma: 120, cool: 0.5, heat: { x: 0.5, y: 0.06, r: 0.03, rate: 2.5 } }, { type: 'wind', strength: 25 }], obstacles: [],
@@ -982,8 +973,7 @@ function draw(now) {
   if (SET.onset(SS.eKick, energy.kick, tS) && 1 - w > 0.02) { SS.fromEnergy++; onHit({ lane: 'kick', vel: 0.7 }, eff, 1 - w, SET.rngAt(eff.params.seed, 'ekick', Math.round(beats * 4))); }
   if (SET.onset(SS.eSnare, eb.mid, tS) && 1 - w > 0.02) { SS.fromEnergy++; onHit({ lane: 'snare', vel: 0.7 }, eff, 1 - w, SET.rngAt(eff.params.seed, 'esnare', Math.round(beats * 4))); }
   const uKick = st.T.kick * SET.envMix(w, L.kick, energy.kick), uHat = st.T.hat * SET.envMix(w, L.hat, eb.air);
-  const displayKick = SET.displayKickOf(eff.layers);   // 1 (exactly uKick) but on kh
-  SS.beat = { g: st.T.g, w, kick: uKick, hat: uHat, kickPulse: st.kickPulse, curlBurst: st.curlBurst, terms: { ...st.T }, fromEnergy: SS.fromEnergy, displayKick };
+  SS.beat = { g: st.T.g, w, kick: uKick, hat: uHat, kickPulse: st.kickPulse, curlBurst: st.curlBurst, terms: { ...st.T }, fromEnergy: SS.fromEnergy };
   if (st.nudgeWake) {   // break the symmetry once so the street starts shedding
     st.nudgeWake = false;
     for (const ob of st.cur.obstacles) splat(F.vel, ob.x + 1.5 * ob.r * F.simH / F.simW, ob.y + 0.3 * ob.r, [0, 60, 0], ob.r * ob.r * 0.5);
@@ -1012,7 +1002,7 @@ function draw(now) {
     }
   }
 
-  pass(P.display, null, (u, tex) => { tex('uDye', F.dye.a); gl.uniform1f(u.uKick, uKick * displayKick); gl.uniform1f(u.uHat, uHat);
+  pass(P.display, null, (u, tex) => { tex('uDye', F.dye.a); gl.uniform1f(u.uKick, uKick); gl.uniform1f(u.uHat, uHat);
     gl.uniform1f(u.uExposure, eff.params.exposure || 0); gl.uniform1f(u.uTone, eff.params.tone || 0); });
   gpuTimer.end();
   if (++st.tuneFrames >= 30) { st.tuneFrames = 0; tuneIters(); }

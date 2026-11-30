@@ -1,6 +1,6 @@
 // 13 Flow Lab as a set scene (the user, 29 Nov: kh, ink and vortex into the test set): the beat gain, the no-beat mix,
 // the knobs, the seeded hits and the GL object tracker, apart from the page so node can test them; and (#366 hand-over)
-// the GPU budget's band, the page's __qa.perf log and the display's kick per recipe. The fluid maths (the solver
+// the GPU budget's band and the page's __qa.perf log. The fluid maths (the solver
 // passes, their constants and order) stay in 13-flow-lab.html, unchanged.
 
 // ---------------------------------------------------------------- the beat gain
@@ -179,13 +179,4 @@ export function perfLog(module, method, cap = PERF_LOG.CAP, keep = PERF_LOG.KEEP
     },
     get base() { return base; },
   };
-}
-
-// ---------------------------------------------------------------- the display's kick, per recipe
-// The display curve's gain is 1.4 + 0.4·uKick over the whole frame. A recipe may scale the kick it gets with
-// `displayKick` (kh: 0.5, its flash, see the page's kh preset); a recipe without it gets exactly uKick (×1), so
-// every other look is as before bit for bit. In a morph, the layers' weighted mean.
-export function displayKickOf(layers) {
-  if (!layers.some(([R]) => R && R.displayKick !== undefined)) return 1;
-  return layers.reduce((s, [R, w]) => s + w * (R && Number.isFinite(R.displayKick) ? R.displayKick : 1), 0);
 }
