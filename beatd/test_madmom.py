@@ -11,8 +11,11 @@ real-time pace -> core.run -> the madmom source. Expected beat k is heard at sta
     or 130.4 from beat to beat (47 or 46 frames); every reading of the click part's last 10 s is logged to stderr
   - every read() result passes core.message (core.run checks each one; none may be refused); the state goes waiting,
     then locked, and stays locked from the first locked message to the end of the click part
-  - CPU: every block's feed after the first takes at most FEED_MS = 5 ms of the feeding thread's CPU time (beatd's
-    budget is 10 ms, one block); the first feed of a fresh source, which pays madmom's one-time setup (measured 9.6 to
+  - CPU, in the feeding thread's CPU time per block's feed, after the first: the 99th percentile at most P99_FEED_MS =
+    5 ms (half of beatd's budget, 10 ms = one block: the headroom in normal running), and every feed at most
+    MAX_FEED_MS = 10 ms (the budget itself). Not the worst single feed against 5 ms: on the Mac one scheduling spike in
+    3400 blocks reached 5.14 and 6.50 ms on otherwise quiet runs (99th percentile 3.0-3.6 ms; #402, the user, 30 Nov).
+    The first feed of a fresh source, which pays madmom's one-time setup (measured 9.6 to
     10 ms), at most FIRST_FEED_MS = 20 ms: the input's queue absorbs one late block
   - after the clicks, 4 s of the noise floor alone: reported as madmom does (user decision, 29 Nov). madmom's online DBN
     has no threshold and may keep beating on a noise floor, so no state is asserted there; the states seen, the bpm and
@@ -39,7 +42,7 @@ from .sources import madmom as madmom_source
 checks = 0
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CLICK_S, NOISE_S, WARMUP_S = 30.0, 4.0, 4.0
-MATCH_MS, BPM_TOL, FEED_MS, FIRST_FEED_MS = 35.0, 1.0, 5.0, 20.0
+MATCH_MS, BPM_TOL, P99_FEED_MS, MAX_FEED_MS, FIRST_FEED_MS = 35.0, 1.0, 5.0, 10.0, 20.0
 
 
 def log(m):
@@ -153,8 +156,11 @@ def track(click, bpm, tmp):
     log(f'beatd test_madmom: {bpm} bpm: feed CPU per block median {statistics.median(fm):.2f} ms, worst after the first '
         f'{max(fm[1:]):.2f} ms, first {fm[0]:.2f} ms ({len(fm)} blocks); bpm at the end {playing[-1]["bpm"]}; first '
         f'locked at {(playing[first_locked]["t"] - start) / 1000:.2f} s')
-    ok(max(fm[1:]) <= FEED_MS, f'{bpm} bpm: every feed after the first takes at most {FEED_MS:g} ms CPU '
-                               f'(worst {max(fm[1:]):.2f})')
+    p99 = sorted(fm[1:])[int(0.99 * (len(fm) - 1))]
+    ok(p99 <= P99_FEED_MS, f'{bpm} bpm: the feeds after the first take at most {P99_FEED_MS:g} ms CPU at the 99th '
+                           f'percentile ({p99:.2f})')
+    ok(max(fm[1:]) <= MAX_FEED_MS, f'{bpm} bpm: every feed after the first takes at most {MAX_FEED_MS:g} ms CPU '
+                                   f'(worst {max(fm[1:]):.2f})')
     ok(fm[0] <= FIRST_FEED_MS, f'{bpm} bpm: the first feed takes at most {FIRST_FEED_MS:g} ms CPU ({fm[0]:.2f})')
     clicks = [c for t, c, _, _ in src.beats if start + WARMUP_S * 1000.0 <= t <= end_ms]
     log(f'beatd test_madmom: {bpm} bpm: confidence of the beats on clicks after {WARMUP_S:g} s: median '
