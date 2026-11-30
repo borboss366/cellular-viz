@@ -47,6 +47,11 @@ LIVE=${BAKEOFF_LIVE:-}
 if [ -n "$LIVE" ]; then
   echo "$LIVE" | grep -Eq '^beatd-[0-9]{4}-[0-9]{4}\.jsonl$' || die "not a beatd file name (like beatd-1129-2352.jsonl): $LIVE"
 fi
+# BAKEOFF_CLICKS=230.4-299.5@120,2160-2209.5@112.8: the click sections (recording s, @ bpm) for the click delay (#389)
+CLICKS=${BAKEOFF_CLICKS:-}
+if [ -n "$CLICKS" ]; then
+  echo "$CLICKS" | grep -Eq '^[0-9]+(\.[0-9]+)?-[0-9]+(\.[0-9]+)?@[0-9]+(\.[0-9]+)?(,[0-9]+(\.[0-9]+)?-[0-9]+(\.[0-9]+)?@[0-9]+(\.[0-9]+)?)*$' || die "not click windows (like 230.4-299.5@120,2160-2209.5@112.8): $CLICKS"
+fi
 base_of() { case $1 in madmom-house) echo madmom ;; *) echo "$1" ;; esac; }   # the install list and venv an arm uses
 for id in $TRACKERS btrack; do b=$(base_of "$id"); [ -f "$HERE/bakeoff/$b.txt" ] || die "no install list qa/bakeoff/$b.txt for tracker $id"; done
 
@@ -154,6 +159,7 @@ echo "report: $OUT/report.md (send it as it is: rows and numbers only)"
 # ---- 4. the diagnosis (qa/session-diag.mjs): the reference's tempo, offsets over time, no-beat time and level ---------
 set -- --row "$ROW" --ref "$OUT/ref.beats" --dir "$OUT" --wav "$WAV" --md "$OUT/diag.md" --json "$OUT/diag.json"
 if [ -f "$LOG" ] && [ -f "$WJ" ]; then set -- "$@" --log "$LOG" --wavjson "$WJ"; fi
+if [ -n "$CLICKS" ]; then set -- "$@" --clicks "$CLICKS"; fi
 if [ -n "$LIVE" ]; then
   if [ -f "$SESS/$LIVE" ]; then set -- "$@" --live "$SESS/$LIVE"; else echo "no live file $LIVE in the sessions folder: the live rows are left out"; fi
 fi
