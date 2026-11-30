@@ -212,3 +212,48 @@ is `CODEC`, not `M-Track`.
   for madmom with the hand.
 - The tempo-range variant the box proposed is judged on a session it
   was not chosen from.
+
+## Task 6: a steady tempo from madmom's beats (Mac builders; one worker; 1 Dec)
+
+**Finding (the box, on the 30 Nov live log).** madmom's reported
+tempo flickers: within runs of 8 beats the spread is 2.2 % at the
+median and 5.6 % at the 90th percentile, in steps of about 2.5 BPM,
+with spikes of 10 BPM or more in 6 % of windows. The cause is
+arithmetic, not the tracker: the source takes the tempo from the gap
+between the last two beats, and madmom places beats on a 10 ms grid,
+so one step is about 2 % at 128 BPM. The conductor takes a source's
+tempo at once, so the flicker reaches the scenes.
+
+**The change.** The tempo a source reports is fitted over its recent
+beats. One small module, `beatd/tempo.py`, used by the madmom source
+and by any later one:
+
+- Keep the times of the last **8** beats. The period is the span
+  from the oldest to the newest divided by the number of gaps: the
+  average gap, which cancels the 10 ms steps.
+- **One odd gap is ignored.** A gap more than 12 % away from the
+  current period (a beat madmom dropped or added) does not enter the
+  fit.
+- **Two odd gaps in a row that agree with each other are a tempo
+  change.** The window restarts from them, so a real change is
+  followed within three beats.
+- Until there are 3 beats, the tempo is the plain gap, as now.
+- Only the tempo changes. A beat's time, the beat count, the state,
+  the confidence and the delay constant stay exactly as they are.
+
+The three numbers (8 beats, 12 %, two in a row) are stated here and
+are not tuned to any recording. madmom's own settings are untouched.
+
+**Checks**
+- Unit tests on `tempo.py` with made-up beat times on a 10 ms grid:
+  at 128 BPM the reported tempo stays within 0.3 % after 8 beats; a
+  single doubled gap and a single halved gap change nothing; a step
+  from 120 to 128 is followed within 3 beats; a 2 % ramp over 16
+  beats is followed with less than 1 % lag.
+- The smoke test's tempo line: the 128 BPM click track reads 128.0
+  within 0.3 % (it reads 127.7 today).
+- `beatd/test-mac.sh` in a clean worktree, output posted unedited.
+- The box replays the 30 Nov live log's beats through `tempo.py` and
+  reports the same spread table as before (target: the median under
+  0.5 %), and re-scores the session to show the time on the beat did
+  not fall.
