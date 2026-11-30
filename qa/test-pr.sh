@@ -31,10 +31,9 @@ PR_FILE=${TEST_PR_FILE:-$HOME/.cache/cellular-viz-runner/test-pr}
 FLAKY_LOG=${TEST_PR_FLAKY_LOG:-$HOME/.cache/cellular-viz-runner/flaky.tsv}
 # Test files the box does not run, by the user's decision only, each with where it runs instead. The list is in the
 # runner's copy of this script, so a PR cannot skip its own tests. Every result comment lists them.
-#   beatd-child: the user, 29 Nov: its real-time checks fail under the box's load; he runs it on the Mac
-#   (sh beatd/test-mac.sh, step "beatd child")
-SKIP_TESTS="qa/runner/test/beatd-child.test.mjs"
-SKIP_WHY="runs on the Mac (sh beatd/test-mac.sh), user 29 Nov"
+# Empty since 30 Nov: beatd-child.test.mjs (skipped from 29 Nov) went with beatd's child process in #391 (madmom only).
+SKIP_TESTS=""
+SKIP_WHY=""
 ENV_FILE=${RUNNER_ENV:-$HOME/.config/cellular-viz-runner.env}
 [ -f "$ENV_FILE" ] || ENV_FILE=$HOME/.cache/cellular-viz-runner/runner.env
 AUTHORS=$(printf '%s' "${RUNNER_AUTHORS:-}" | tr -d '"'"'"' ')   # the env (the timer's podman exec --env-file), else the file
