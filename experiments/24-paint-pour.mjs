@@ -15,6 +15,7 @@
 // The scene reads beats, beats per bar and bpm from the clock, and the drum hits as beat positions (frame.hits).
 
 import * as K from './24-marble.mjs';
+import * as B from './24-bleed.mjs';
 
 // Beat strength (the user, 20 Nov: "all scenes react too weakly to the beat"; VIZ research's shared beat gain): the host's
 // controls.beatGain g (the page: clock.beatGain(?beatKnob), or ?beatGain; absent = 1, as before) scales the kick's gloss
@@ -120,16 +121,17 @@ uniform vec3 uPal[16];
 // crosses 0 at every boundary and its screen derivative is smooth there
 // gV: the fastest the paint at this pixel is moving (stage units a second), from the ops still running
 float gD, gV; int gHit;
-void cand(float s) { if (abs(s) < abs(gD)) gD = s; }
+${B.MARK_OPEN}int gDi; uniform float uBaseBlur;   // gDi: the drop of the nearest boundary (-1 none, -2 the base); the bake's blur (texels)
+${B.MARK_CLOSE}void cand(float s) { if (abs(s) < abs(gD)) gD = s; }
 vec2 traceOps(vec2 q) {
-  gD = 0.05; gV = 0.0; gHit = -1;
+  gD = 0.05; gV = 0.0; gHit = -1;${B.MARK_OPEN} gDi = -1;${B.MARK_CLOSE}
   for (int i = uN - 1; i >= 0; i--) {
     vec4 a = uOp[3 * i]; int ty = int(a.x + 0.5);
     if (ty == 1) {
       float r = a.w; if (r <= 0.0) continue;
       vec2 dv = q - a.yz; float h2 = dot(dv, dv), h = sqrt(h2);
-      if (h < r) { gHit = i; cand(h - r); break; }
-      cand(h - r);
+      if (h < r) { gHit = i; cand(h - r);${B.MARK_OPEN} if (gD == h - r) gDi = i;${B.MARK_CLOSE} break; }
+      cand(h - r);${B.MARK_OPEN} if (gD == h - r) gDi = i;${B.MARK_CLOSE}
       gV = max(gV, uOp[3 * i + 1].y / h);
       q = a.yz + dv * (sqrt(max(0.0, (h - r) * (h + r))) / h);   // (h−r)(h+r): no cancellation at the rim
     } else if (ty == 2) {
@@ -156,7 +158,10 @@ vec3 colourOf(vec2 q) {
   vec2 uv = (q - uBaseRect.xy) / uBaseRect.zw;
   if (uBaseOn > 0.5 && all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)))) {
     vec4 t = textureLod(uBase, uv, 0.0);   // explicit LOD: this is after a divergent loop
-    cand((t.a * 2.0 - 1.0) * ${BASE_DIST_K.toFixed(4)});
+${B.MARK_OPEN}    // the bake's blur (bleed knob up): the old base softens a little more with every bake, in its stored (sRGB) values
+    if (uBaseBlur > 0.0) { vec2 e = uBaseBlur / vec2(textureSize(uBase, 0)), f = vec2(e.x, -e.y);
+      t.rgb = (2.0 * t.rgb + textureLod(uBase, uv + e, 0.0).rgb + textureLod(uBase, uv - e, 0.0).rgb + textureLod(uBase, uv + f, 0.0).rgb + textureLod(uBase, uv - f, 0.0).rgb) / 6.0; }
+${B.MARK_CLOSE}    cand((t.a * 2.0 - 1.0) * ${BASE_DIST_K.toFixed(4)});${B.MARK_OPEN} if (gD == (t.a * 2.0 - 1.0) * ${BASE_DIST_K.toFixed(4)}) gDi = -2;${B.MARK_CLOSE}
     return pow(t.rgb, vec3(2.2));
   }
   return uPal[0];
@@ -169,10 +174,17 @@ uniform float uPulse;   // the colour pulse: ?pulse × K.beatPulse(beats), 0 = o
 uniform vec3 uVein;
 uniform vec4 uStr[2]; uniform vec3 uStrCol; uniform float uStrOn;   // strings: pour point (px), top x (px), sag (px)
 uniform sampler2D uRip; uniform float uRipple;   // ripples: a tiling gradient field (RG) in paint coordinates
-out vec4 o;
+${B.MARK_OPEN}
+// the bleed (24-bleed.mjs): uShake = pour point (world), the wobble (world) and the ripple slope this frame (0: still);
+// uShakeK = the wobble's and the ripple's wave numbers (radians a world unit), 1 / falloff^2; uBleedOn, uBleedPx (px at
+// bleed 1), uBaseBleed (the base's edges)
+uniform vec4 uShake, uShakeK; uniform float uBleedOn, uBleedPx, uBaseBleed;
+${B.GLSL_OKLAB}${B.MARK_CLOSE}out vec4 o;
 void main() {
   vec2 Q = uCam.xy + (gl_FragCoord.xy - 0.5 * uRes) / uRes.y * uCam.z;
-  vec2 q = traceOps(Q);
+${B.MARK_OPEN}  // the shake: the traced point wobbles radially around the pour point and returns (zero mean over a kick)
+  if (uShake.z != 0.0) { vec2 r = Q - uShake.xy; float rr = length(r); Q += r / max(rr, 1e-6) * (uShake.z * exp(-rr * rr * uShakeK.z) * sin(uShakeK.x * rr)); }
+${B.MARK_CLOSE}  vec2 q = traceOps(Q);
   vec3 col = colourOf(q);
   // the colour beats with the clock: more saturated and a little brighter on the beat (K.PULSE_SAT, K.PULSE_GAIN)
   if (uPulse > 0.0) { float l = dot(col, vec3(0.2126, 0.7152, 0.0722)); col = clamp(mix(vec3(l), col, 1.0 + ${K.PULSE_SAT.toFixed(3)} * uPulse) * (1.0 + ${K.PULSE_GAIN.toFixed(3)} * uPulse), 0.0, 1.0); }
@@ -180,10 +192,23 @@ void main() {
   vec2 g = vec2(dFdx(d), dFdy(d)); float gn = max(length(g), 1e-12);
   float dpx = abs(d) / gn;                     // distance to the nearest boundary, in screen pixels
   vec2 nd = sign(d) * g / gn;                  // pointing away from that boundary
-  // motion damping (flash safety, viz-134-2): where the paint moves fast (around a growing drop, under a stroke)
+${B.MARK_OPEN}  // edges that bleed: the nearest boundary's bleed (its drop's, or the base's), and across it the other paint (outside
+  // drop gDi: gDi's own colour; inside it: the paint its rim pushed aside, the colour under its centre), mixed in Oklab
+  // half and half on the boundary, fading to none at bleed x uBleedPx
+  float bB = 0.0;
+  if (uBleedOn > 0.5 && gDi != -1) {
+    if (gDi == -2) bB = uBaseBleed; else bB = uOp[3 * gDi + 1].z;
+    float bw = bB * uBleedPx;
+    if (gDi >= 0 && bw > 0.0 && dpx < bw) {
+      vec3 co = uPal[int((d > 0.0 ? uOp[3 * gDi + 1].x : uOp[3 * gDi + 1].w) + 0.5)];
+      if (uPulse > 0.0) { float l = dot(co, vec3(0.2126, 0.7152, 0.0722)); co = clamp(mix(vec3(l), co, 1.0 + ${K.PULSE_SAT.toFixed(3)} * uPulse) * (1.0 + ${K.PULSE_GAIN.toFixed(3)} * uPulse), 0.0, 1.0); }
+      col = clamp(fromOklab(mix(toOklab(col), toOklab(co), 0.5 * (1.0 - smoothstep(0.0, bw, dpx)))), 0.0, 1.0);
+    }
+  }
+${B.MARK_CLOSE}  // motion damping (flash safety, viz-134-2): where the paint moves fast (around a growing drop, under a stroke)
   // fine stripes sweep past each pixel many times a second; there the veins fade and the paint eases to a dark mid tone
   float mv = smoothstep(uV0, uV1, gV);
-  if (uVeinOn > 0.5) col = mix(col, uVein, (1.0 - smoothstep(uVeinW - 0.5, uVeinW + 0.5, dpx)) * (1.0 - smoothstep(0.3 * uV0, uV0, gV)));
+  if (uVeinOn > 0.5) col = mix(col, uVein, (1.0 - smoothstep(uVeinW - 0.5, uVeinW + 0.5, dpx)) * (1.0 - smoothstep(0.3 * uV0, uV0, gV))${B.MARK_OPEN} * (1.0 - smoothstep(0.05, 0.4, bB))${B.MARK_CLOSE});
   col = mix(col, vec3(0.035), 0.8 * mv);
   // thick wet paint: a height field in screen pixels, lit by one soft key light, with no extra pass and no extra texture
   // except a 128² ripple field (2 fetches)
@@ -197,7 +222,9 @@ void main() {
     float w = upper ? 1.6 * uBevel : uBevel, x = clamp(dpx / w, 0.0, 1.0), ix = 1.0 - x;
     float h = upper ? 1.0 - ix * ix * ix : x * x * (3.0 - 2.0 * x);
     vec2 grad = (upper ? uHeight * 3.0 * ix * ix : 0.6 * uHeight * 6.0 * x * ix) * nd;   // dH/dpx
-    // ripples ride with the paint (paint coordinates q), so they never shimmer in place; they fade where the paint is
+${B.MARK_OPEN}    // a bled edge has no lip, crease or contact shadow to outline it
+    float lf = 0.0; if (bB > 0.0) { lf = 0.85 * smoothstep(0.05, 0.6, bB); grad *= 1.0 - lf; h = mix(h, 1.0, lf); }
+${B.MARK_CLOSE}    // ripples ride with the paint (paint coordinates q), so they never shimmer in place; they fade where the paint is
     // stretched finer than ~1/6 cycle a pixel and at the boundaries (q jumps there), and where it moves fast
     vec2 uv = q * 1.6, ux = dFdx(uv), uy = dFdy(uv);
     float cpp = 20.0 * max(length(ux), length(uy));
@@ -205,7 +232,9 @@ void main() {
     vec2 g1 = textureGrad(uRip, uv, ux, uy).rg * 2.0 - 1.0;
     vec2 g2 = textureGrad(uRip, uv * 2.9 + 0.37, ux * 2.9, uy * 2.9).rg * 2.0 - 1.0;   // a finer layer, 0.35 high
     vec2 rip = (vec2(dot(g1, ux), dot(g1, uy)) + vec2(dot(g2, ux), dot(g2, uy))) * (rf * 0.25 * uRes.y / (1.6 * uCam.z));
-    float rl = length(rip); if (rl > 0.5) rip *= 0.5 / rl;
+${B.MARK_OPEN}    // the shiver: a standing ripple around the pour point on each kick, in the light first
+    if (uShake.w != 0.0) { vec2 r = Q - uShake.xy; float rr = length(r); rip += r / max(rr, 1e-6) * (uShake.w * calm * exp(-rr * rr * uShakeK.z) * cos(uShakeK.y * rr)); }
+${B.MARK_CLOSE}    float rl = length(rip); if (rl > 0.5) rip *= 0.5 / rl;
     vec3 n = normalize(vec3(-(grad + rip), 1.0));
     // a soft box above the top left of the frame (px): flat paint keeps its colour; lips and ripples that face it
     // catch a broad sheen and a sharp wet glint
@@ -214,7 +243,8 @@ void main() {
     // contact shadow: a lip shades the older paint beside it when it stands between that paint and the light
     float face = upper ? 0.0 : max(dot(-nd, normalize(L.xy)), 0.0);
     float reach = uHeight * 1.6 * uBevel * length(L.xy) / max(L.z, 0.2), sh = face * (1.0 - smoothstep(0.0, reach, dpx));
-    float ao = upper ? mix(0.88, 1.0, h) : mix(0.72, 1.0, h), nh = max(dot(n, Hh), 0.0);
+${B.MARK_OPEN}    if (lf > 0.0) sh *= 1.0 - lf;
+${B.MARK_CLOSE}    float ao = upper ? mix(0.88, 1.0, h) : mix(0.72, 1.0, h), nh = max(dot(n, Hh), 0.0);
     float spec = uGloss * (1.0 + 0.1 * uKick) * calm * (0.22 * pow(nh, 32.0) + 0.85 * pow(nh, 160.0));
     // flat paint at 0.82 of its colour, as on #134 (the first view): that leaves every colour room for the highlight;
     // at 1.0 the psych palettes' full channels sat at 255 and clipped (viz-140-1)
@@ -272,6 +302,13 @@ export function createScene() {
   // each op's group (WeakMap: never in the op's own fields, so the op log and truth 9 are as before):
   // { h0, s0 (S when its first op went live), g (downhill drift), lift, endBeat, frozen (baked: no more drift) }
   const grp = new WeakMap();
+  // the bleed (24-bleed.mjs), display only: each drop's agitation a (its bleed) and the colour under its centre when it
+  // fell (the paint its rim pushed aside), in a WeakMap like grp so the ops, the op log and the float64 trace are as
+  // before. code: the bleed code is compiled (false only under ?qaBleedOff=1, the proof's "off": main's shaders and calls)
+  const bl = new WeakMap();
+  const newBleed = () => ({ knob: 0, src: null, baseBleed: 0, lastNow: null, onset: { on: false, t: null }, eKickT: null,
+    shake: 0, env: 0, g: 1, w: 1, kicks: 0, energyKicks: 0, lastKick: undefined, blurLast: 0, blurs: 0, shakeMax: 0, shakeFrames: 0, added: 0 });
+  st.bleed = newBleed(); let bleedCode = true;
   let cpuBase = null;   // the base's colours on a BASE_GRID over BASE_RECT (built with the bake), for the coverage estimate
   // an op's shift up the screen now (heights): the scroll since it went live, minus its drift, plus its lift. 0 at tilt 0.
   const shiftOf = op => { const G = grp.get(op); return !G || G.s0 === null ? 0 : st.tilt.S - G.s0 - G.g + G.lift; };
@@ -286,7 +323,7 @@ export function createScene() {
   function compile(fs) {
     const p = gl.createProgram();
     for (const [type, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fs]]) {
-      const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+      const s = gl.createShader(type); gl.shaderSource(s, bleedCode ? src : B.stripBleed(src)); gl.compileShader(s);
       if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
       gl.attachShader(p, s);
     }
@@ -339,8 +376,8 @@ export function createScene() {
     return t;
   }
   function resize(w, h) { W = w; H = h; }
-  function init(g, { width, height, seed = 1 }) {
-    gl = g; st.seed = seed; W = width; H = height;
+  function init(g, { width, height, seed = 1, bleed = true }) {
+    gl = g; st.seed = seed; W = width; H = height; bleedCode = bleed !== false;
     gl.getExtension('EXT_color_buffer_float');
     progs = { render: compile(RENDER_FS), bake: compile(BAKE_FS), probe: compile(PROBE_FS) };
     rip = rippleTex();
@@ -373,6 +410,7 @@ export function createScene() {
       const pi = st.live.findIndex(o => o.role === 'pour' && beats < o.start + o.dur);
       if (pi >= 0 && op.role !== 'pour') st.live.splice(pi, 0, op); else st.live.push(op);
       st.history.push(op); if (st.history.length > HISTORY_MAX) st.history.shift();
+      if (op.type === K.DROP) bleedAdmit(op, beats);
       st.opLog.push({ tBeat: op.start, type: K.TYPE_NAMES[op.type], role: op.role, cause: op.cause, epoch: st.epochId, syncMs: op.syncMs,
         frame: st.frames, baking: !!st.bake, queuedMs: now - op.created, measured: globalThis.__qaFTon === true, params: paramsOf(op) });
       if (st.opLog.length > HISTORY_MAX) st.opLog.shift();
@@ -381,13 +419,21 @@ export function createScene() {
     }
     while (st.pending.length > 512) st.pending.shift();
   }
+  // a new drop: agitation 0, and the colour under its centre among the older paint (the live ops below it, then the base)
+  function bleedAdmit(op, beats) {
+    const i = st.live.indexOf(op), below = st.live.slice(0, i < 0 ? st.live.length : i).map(o => shifted(o, beats)), e = shifted(op, beats);
+    const t = K.trace(below, e.cx, e.cy), under = t.hit >= 0 ? below[t.hit].colour : base.cur >= 0 ? gridAt(cpuBase, t.x, t.y - baseOff()) : 0;
+    bl.set(op, { a: 0, under });
+    if (op.role === 'drop' || op.role === 'pour' || op.role === 'feed') st.bleed.src = op;   // the pour point: the newest pour
+  }
+  const bleedOf = op => { const b = bl.get(op); return b ? b.a : 0; };
   const paramsOf = op => { const p = {}; for (const [k, v] of Object.entries(op)) if (!['cause', 'created', 'perfStart', 'syncMs', 'role'].includes(k)) p[k] = typeof v === 'number' ? +v.toPrecision(12) : v; return p; };
   // dyOf(op, i): the op's shift up the screen (the tilted plane; 0 at tilt 0, so every value is main's)
   function pack(ops, beats, bpm = st.bpm || 120, dyOf = shiftOf) {
     opData.fill(0);
     ops.forEach((op, i) => {
       const e = K.effective(op, beats), o = i * 12, v = K.rateOf(op, beats, bpm), dy = dyOf(op, i);
-      if (e.type === K.DROP) opData.set([1, e.cx, e.cy + dy, e.r, e.colour, v, 0, 0], o);
+      if (e.type === K.DROP) { const b = bl.get(op), a = b ? b.a : 0; opData.set([1, e.cx, e.cy + dy, e.r, e.colour, v, a, a > 0 ? b.under : 0], o); }
       else if (e.type === K.COMB) opData.set([2, e.bx, e.by + dy, e.mx, e.my, e.z, e.u, e.lam, e.sp, e.n, v, 0], o);
       else opData.set([3, e.cx, e.cy + dy, e.z, e.u, e.r0, e.lam, e.hmin, e.ring, K.swirlReach(e), v, 0], o);
     });
@@ -406,7 +452,7 @@ export function createScene() {
   // a fresh canvas: no paint, no ops (the page calls it on Play, so the song starts from the ground)
   function reset() {
     Object.assign(st, { live: [], pending: [], history: [], opLog: [], lastBeat: null, bake: null, bakes: [], pour: null, trig: [], lastTrigDrop: -1e9, kickBeat: undefined, lastDropColour: undefined, lastBakeEnd: undefined, userPour: null, pourRelease: false, pourAt: null, pourInfo: null, userGroup: null });
-    base.cur = -1;
+    base.cur = -1; st.bleed = newBleed();
     const deg = st.tilt.deg; st.tilt = newTilt(); st.tilt.deg = deg; base.s0 = 0; cpuBase = null;   // the plane back at 0, the angle kept
   }
   // at (page extra, trigger 2 only): where to pour, as screen fractions { x, y } (0–1, y up); none = a seeded point.
@@ -517,6 +563,47 @@ export function createScene() {
         T.feedNext = at + TILT.FEED_BEATS; T.feeds++;
       }
     }
+  }
+  // ---------------------------------------------------------------- the bleed (see 24-bleed.mjs)
+  // every frame: the knob, the kick (the clock's, or in no-beat mode the music's own onsets) times the beat gain's capped
+  // term, every live drop's agitation, and the shake's uniforms: [pour x, y (world), wobble (world), ripple slope],
+  // [wobble and ripple wave numbers (radians a world unit), 1 / falloff^2, 0]. All 0 at knob 0 and g 0.
+  function stepBleed(ctl, beats, now, kickAge, cam) {
+    const L = st.bleed, dt = L.lastNow === null ? 0 : Math.max(0, Math.min(0.1, (now - L.lastNow) / 1000));
+    L.lastNow = now;
+    L.knob = bleedCode ? Math.max(0, Math.min(1, Number.isFinite(+ctl.bleed) ? +ctl.bleed : 0)) : 0;
+    L.g = B.shakeGain(ctl.beatGain); L.w = Number.isFinite(+ctl.beatWeight) ? Math.max(0, Math.min(1, +ctl.beatWeight)) : 1;
+    if (st.kickBeat !== undefined && st.kickBeat !== L.lastKick) { L.lastKick = st.kickBeat; L.kicks++; }
+    if (B.energyOnset(L.onset, L.w < 1 ? ctl.energyKick : 0, now / 1000)) { L.eKickT = now / 1000; L.energyKicks++; }
+    const eAge = L.eKickT === null ? 99 : now / 1000 - L.eKickT, gg = bleedCode ? L.g : 0;
+    L.shake = gg * (L.w * B.shakeWave(kickAge) + (1 - L.w) * B.shakeWave(eAge));
+    L.env = gg * (L.w * B.kickEnv(kickAge) + (1 - L.w) * B.kickEnv(eAge));
+    L.shakeMax = Math.max(L.shakeMax, Math.abs(L.shake)); if (L.shake !== 0) L.shakeFrames++;
+    const P = L.src ? shifted(L.src, beats) : null;
+    for (const op of st.live) {
+      const b = bl.get(op); if (!b) continue;
+      const e = P ? shifted(op, beats) : null;
+      const a0 = b.a;
+      b.a = B.agitate(b.a, { dt, knob: L.knob, shake: L.env, d: P ? B.dropDistance(e.cx, e.cy, e.r, P.cx, P.cy, cam.zoom) : Infinity });
+      L.added += b.a - a0;
+    }
+    const z = cam.zoom, on = P && L.shake !== 0;
+    return {
+      on: L.knob > 0 ? 1 : 0,
+      shake: on ? [P.cx, P.cy, B.BLEED.SHAKE_DISP * z * L.shake, B.BLEED.SHAKE_RIPPLE * L.shake] : [0, 0, 0, 0],
+      k: on ? [2 * Math.PI / (B.BLEED.SHAKE_DISP_WAVE * z), 2 * Math.PI / (B.BLEED.SHAKE_RIPPLE_WAVE * z), 1 / (B.BLEED.SHAKE_FALL * z) ** 2, 0] : [0, 0, 0, 0],
+    };
+  }
+  function bleedView() {
+    const L = st.bleed, P = L.src ? shifted(L.src, st.beats ?? 0) : null, zoom = st.view ? st.view.cam.zoom : 1, rows = [];
+    for (const op of st.live) { const b = bl.get(op); if (!b) continue; const e = shifted(op, st.beats ?? 0); rows.push({ a: b.a, d: P ? B.dropDistance(e.cx, e.cy, e.r, P.cx, P.cy, zoom) : null }); }
+    const mean = xs => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
+    const near = rows.filter(r => r.d !== null && r.d < B.BLEED.FALL / 2), far = rows.filter(r => r.d !== null && r.d > 2 * B.BLEED.FALL);
+    return { code: bleedCode, knob: L.knob, g: L.g, w: L.w, shake: L.shake, env: L.env, kicks: L.kicks, energyKicks: L.energyKicks,
+      shakeMax: L.shakeMax, shakeFrames: L.shakeFrames, added: L.added,
+      drops: rows.length, agMean: mean(rows.map(r => r.a)), agMax: rows.length ? Math.max(...rows.map(r => r.a)) : 0,
+      agNear: mean(near.map(r => r.a)), agFar: mean(far.map(r => r.a)), nNear: near.length, nFar: far.length,
+      baseBleed: L.baseBleed, blurLast: L.blurLast, blurs: L.blurs, pour: P ? { x: P.cx, y: P.cy } : null };
   }
   // TT3 on the scene's own step: a band twice as thick advances 4x as far (the h^2 law)
   function lawCheck(deg = 45) {
@@ -638,6 +725,10 @@ export function createScene() {
         b.dy = b.ops.map(o => shiftOf(o)); b.S0 = st.tilt.S; b.off = baseOff();
         for (const o of b.ops) { const G = grp.get(o); if (G) G.frozen = true; }
         b.eff = b.ops.map((o, i) => shifted(o, beats, b.dy[i])); b.grid = new Uint8Array(TILT.BASE_GRID[0] * TILT.BASE_GRID[1]); b.oldGrid = cpuBase;
+        // the bleed: this bake blurs the old base a little more (0 at knob 0), and the base's edges take the baked drops' bleed
+        const drops = b.ops.filter(o => o.type === K.DROP);
+        b.blur = bleedCode && base.cur >= 0 ? B.bakeBlur(st.bleed.knob) : 0;
+        b.bleed = drops.length ? drops.reduce((s, o) => s + bleedOf(o), 0) / drops.length : 0;
       }
       st.forceBake = false;
     }
@@ -656,6 +747,7 @@ export function createScene() {
       gl.useProgram(bp.p); setTrace(bp, b.n0, b.off);
       bakeGridRows(b, b.tile);   // the CPU copy of the same tile's rows (the coverage estimate reads it)
       gl.uniform2f(bp.u.uBakeSize, base.tw, base.th); gl.uniform4fv(bp.u.uBakeRect, BASE_RECT);
+      if (bleedCode) gl.uniform1f(bp.u.uBaseBlur, b.blur);
       gl.bindFramebuffer(gl.FRAMEBUFFER, base.fbo[b.dst]); gl.viewport(0, 0, base.tw, base.th);
       gl.enable(gl.SCISSOR_TEST); gl.scissor(0, b.tile * rows, base.tw, rows);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -664,6 +756,7 @@ export function createScene() {
       (st.bakeFrames = st.bakeFrames || []).push(now); if (st.bakeFrames.length > 1024) st.bakeFrames.shift();   // for splitting GPU times
       if (b.tile >= BAKE_TILES) {   // swap: the new base holds exactly what the baked ops drew
         base.cur = b.dst; base.s0 = b.S0; cpuBase = b.grid; st.live.splice(0, b.n0);
+        st.bleed.baseBleed = Math.min(1, Math.max(st.bleed.baseBleed, b.bleed)); if (b.blur > 0) { st.bleed.blurLast = b.blur; st.bleed.blurs++; }
         st.bakes.push({ t: now, beat: b.beat, ops: b.n0, frames: BAKE_TILES, ms: now - b.t0, forced: b.forced }); if (st.bakes.length > 64) st.bakes.shift();
         st.bake = null; st.lastBakeEnd = now;
       }
@@ -673,6 +766,7 @@ export function createScene() {
     const kick = kickAge >= 0 ? Math.exp(-kickAge / 0.15) : 0;
     stepTilt(ctl, inp, beats, bpb, bpm, now, kickAge, fw / fh);   // the tilted plane: angle, drift, scroll, coverage, feed
     const cam = K.cameraAt(beats, bpb, inp.camDrift);
+    const SH = stepBleed(ctl, beats, now, kickAge, cam);   // the bleed: agitation, the shake
     const toPx = (x, y) => [fw / 2 + (x - cam.x) / cam.zoom * fh, fh / 2 + (y - cam.y) / cam.zoom * fh];
     let strOn = 0; const str = new Float32Array(8), strCol = [0, 0, 0];
     const pour = st.pour && beats < st.pour.start + st.pour.dur + 0.5 && beats >= st.pour.start ? shifted(st.pour, beats) : null;
@@ -696,6 +790,10 @@ export function createScene() {
     gl.uniform1f(u.uKick, BT.kick); gl.uniform1f(u.uPulse, BT.pulse);
     gl.uniform4fv(u.uStr, str); gl.uniform3fv(u.uStrCol, strCol); gl.uniform1f(u.uStrOn, strOn);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, rip); gl.uniform1i(u.uRip, 2); gl.uniform1f(u.uRipple, ctl.ripple ?? 0.6);
+    if (bleedCode) {
+      gl.uniform4fv(u.uShake, SH.shake); gl.uniform4fv(u.uShakeK, SH.k);
+      gl.uniform1f(u.uBleedOn, SH.on); gl.uniform1f(u.uBleedPx, B.bleedPx(1, fh)); gl.uniform1f(u.uBaseBleed, st.bleed.baseBleed);
+    }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     // leave the GL state as found (#85 GL rules)
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, null);
@@ -827,7 +925,7 @@ export function createScene() {
     release, trigger(name) { const i = ['drop', 'pour', 'vortex', 'comb'].indexOf(name); return i >= 0 ? press(i + 1) : false; },
     qa: { get view() { return st.view; }, get metrics() { return st.metrics; }, get ops() { return opsView(); }, get opLog() { return st.opLog; },
       get bakes() { return st.bakes; }, get bakeFrames() { return st.bakeFrames || []; }, get pour() { return pourView(); }, get palette() { return st.pal; },
-      get triggerLog() { return st.triggerLog; }, get triggerEnv() { return st.triggerEnv; }, get tilt() { return tiltView(); }, lawCheck,
+      get triggerLog() { return st.triggerLog; }, get triggerEnv() { return st.triggerEnv; }, get tilt() { return tiltView(); }, get bleed() { return bleedView(); }, lawCheck,
       forceBake() { st.forceBake = true; return true; }, traceGPU, traceCPU, colourAt, colourGrid, fwd: fwdAll, inv: invAll, check },
   };
 }
@@ -867,6 +965,7 @@ export const DETAIL = [
   { name: 'bakeScale', type: 'float', default: 1, min: 0.5, max: 2 },
   { name: 'pulse', type: 'float', default: 0, min: 0, max: 1 },   // the colour pulse on the beat (0 = off, as before)
   { name: 'tilt', type: 'float', default: TILT.DEFAULT, min: 0, max: TILT.MAX },   // the plane's tilt, degrees (0 = flat, main's look)
+  { name: 'bleed', type: 'float', default: 0, min: 0, max: 1 },   // the bleed (knob 4): 0 = today's crisp paint, no blur in the bake
 ];
 // macro value → inputs
 export function macroInputs(m) {
