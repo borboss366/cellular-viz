@@ -431,3 +431,21 @@ test('flowlab13 page: kh, ink and vortex recipes unchanged (the look is not part
     assert.deepEqual(now.recipe, old.recipe, `${p}: the whole recipe as before`);
   }
 });
+
+test('flowlab13 page: ?displayKick=0 (kh brief step 1, measurement only) zeroes the display\'s kick and nothing else', () => {
+  // the display pass in a call log: the index of its uKick uniform (uDye's sampler, then uKick, uHat, uExposure, uTone)
+  const kicks = log => { const out = []; for (let i = 1; i < log.length - 5; i++) if (log[i][0] === 'uniform1i' && log[i - 1][0] === 'bindTexture' && log[i + 1][0] === 'uniform1f' && log[i + 2][0] === 'uniform1f' && log[i + 3][0] === 'uniform1f' && log[i + 4][0] === 'uniform1f' && log[i + 5][0] === 'bindVertexArray') out.push(i + 1); return out; };
+  for (const preset of ['kh', 'ink', 'vortex']) {
+    const A = load(MAIN, { search: `?preset=${preset}`, playing: true }), B = load(MAIN, { search: `?preset=${preset}&displayKick=0`, playing: true });
+    const la = A.G.startLog(), lb = B.G.startLog(); A.frames(240); B.frames(240);
+    const ka = kicks(la), kb = kicks(lb);
+    assert.ok(ka.length === 240 && kb.length === 240, `${preset}: display passes ${ka.length} ${kb.length}`);
+    assert.ok(ka.some(i => la[i][2] > 0.5), `${preset}: without the switch the kick reaches the display`);
+    assert.ok(kb.every(i => lb[i][2] === 0), `${preset} ?displayKick=0: no kick in the display`);
+    for (const i of ka) la[i] = [la[i][0], la[i][1], 0];
+    const first = la.findIndex((c, i) => JSON.stringify(c) !== JSON.stringify(lb[i]));
+    assert.equal(first, -1, `${preset}: call ${first} differs beyond the display's kick: ${JSON.stringify(la[first])} vs ${JSON.stringify(lb[first])}`);
+    assert.equal(la.length, lb.length);
+    assert.equal(B.qa.beat.g, 1); assert.ok(B.qa.beat.kick > 0 || B.qa.beat.terms.kick === 1, 'the beat terms themselves untouched');
+  }
+});

@@ -50,6 +50,8 @@
   ?beatGain=0..3 fixes g. g multiplies only the beat terms, each capped (13-flow-lab-set.mjs BEAT): the kick's dye and
   heat pulse, the display's kick and hat, kh's nudge, the snare's vorticity burst, ink's splat push, curl's speed pulse.
   Not the dye a splat drops, the steady sources or vortex's wake lock. At g 1 every term is as before.
+  ?displayKick=0 (measurement only, docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_KH.md step 1): the display pass gets no kick, every
+  other beat term as it is, to tell the kick's frame-wide brightness from the fluid's own flashing. Absent: as before.
   Knobs (the controller's top row on ?clock=shared, through the pick-up; slot B adds 4), per recipe, each an existing
   slider over 🎲's range: kh ?curlKnob=N (default 2) vorticity 1..25, ?fadeKnob=N (3) dye fade 0.05..0.6; ink the same
   two and ?windKnob=N (4) curl wind 0..80; vortex ?fadeKnob dye fade 0.05..0.6, ?curlKnob vorticity 1..12. Until a knob
@@ -154,7 +156,7 @@ const errors = [], events = [];
 // at every tempo. fNat is calibrated with __qa.calibrate() (?probe=1&lock=0). lock: wake forcing
 // as a fraction of U (undefined = the recipe's, 0 = off, to see the natural shedding).
 const settings = { bpm: 120, bpb: 4, muted: false, res: 256, morphBars: 8, probe: false, conserve: true,
-                   Uref: 219, fNat: 1.2081, dtSim: 1 / 60, maxSteps: 2, omega: 1.85, lock: undefined, adaptive: true,
+                   Uref: 219, fNat: 1.2081, dtSim: 1 / 60, maxSteps: 2, omega: 1.85, lock: undefined, adaptive: true, displayKick: true,
                    kick: 'x...x...x...x...', snare: '....x.......x...', hat: 'x.x.x.x.x.x.x.x.' };
 const ST = 0.2;   // Strouhal number of a cylinder wake (≈ 0.2 for Re ~ 300 … 2·10⁵)
 
@@ -1002,7 +1004,7 @@ function draw(now) {
     }
   }
 
-  pass(P.display, null, (u, tex) => { tex('uDye', F.dye.a); gl.uniform1f(u.uKick, uKick); gl.uniform1f(u.uHat, uHat);
+  pass(P.display, null, (u, tex) => { tex('uDye', F.dye.a); gl.uniform1f(u.uKick, settings.displayKick ? uKick : 0); gl.uniform1f(u.uHat, uHat);
     gl.uniform1f(u.uExposure, eff.params.exposure || 0); gl.uniform1f(u.uTone, eff.params.tone || 0); });
   gpuTimer.end();
   if (++st.tuneFrames >= 30) { st.tuneFrames = 0; tuneIters(); }
@@ -1075,7 +1077,7 @@ if (q('preset') && PRESETS[q('preset')]) st.cur = clone(PRESETS[q('preset')]);
 if (q('recipe')) { try { st.cur = JSON.parse(q('recipe')); } catch { errors.push('bad ?recipe JSON'); } }
 for (const k of Object.keys(BASE)) { const v = parseFloat(q(k)); if (Number.isFinite(v)) st.cur.params[k] = v; }
 for (const k of ['bpm', 'res', 'morphBars', 'Uref', 'fNat', 'dtSim', 'maxSteps', 'omega', 'lock']) { const v = parseFloat(q(k)); if (Number.isFinite(v)) settings[k] = v; }
-settings.probe = q('probe') === '1'; settings.conserve = q('conserve') !== '0'; settings.muted = q('muted') === '1'; settings.adaptive = q('adaptive') !== '0';
+settings.probe = q('probe') === '1'; settings.conserve = q('conserve') !== '0'; settings.muted = q('muted') === '1'; settings.adaptive = q('adaptive') !== '0'; settings.displayKick = q('displayKick') !== '0';
 sync();
 raf = requestAnimationFrame(frame);
 </script>
