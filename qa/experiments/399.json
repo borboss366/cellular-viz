@@ -1,0 +1,419 @@
+{
+  "version": 1,
+  "id": "31-gauge-lattice",
+  "page": "scene",
+  "note": "31 Gauge Lattice (docs/CELLULAR_VIZ_BRIEF_GAUGE_LATTICE.md), on the scene host: scene.html?s=31-gauge-lattice, knobs beat 1, gap 2, view 3, colour 4 (the box has no controller: the variants set the macros through ?gap= / ?view= / ?colour=). Stills: 8 frames across one bar (every 15 frames from frame 360: a lump a beat travelling from its bead, and the bar's wave front, which crosses the net in about 2.6 s, so the strip holds one mid-way) on every run; the gap at both ends (gap0: free ripples, gap1: ringing lumps); the drop (startBar 9: the gap opens at bar 12, about 6 s after Play, so the strip is in the drop); the view at both ends (view0 nearly flat-on, view1 grazing); colour at both ends; no-beat (?qaConfidence=0). The pair button is not pressed (the box presses no triggers). Shared passes: the defaults only (g1), the user's rule: the knob middles must pass, the ends are the VJ's call. The default pass is off because scene.html with no ?s= is not a scene.",
+  "params": {
+    "s": "31-gauge-lattice",
+    "capture": "1",
+    "labels": "0",
+    "seed": "1",
+    "beatKnob": "1",
+    "gapKnob": "2",
+    "viewKnob": "3",
+    "colourKnob": "4"
+  },
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "g1",
+      "params": {}
+    },
+    {
+      "name": "g0",
+      "params": {
+        "beatGain": 0
+      }
+    },
+    {
+      "name": "g3",
+      "params": {
+        "beatGain": 3
+      }
+    },
+    {
+      "name": "nobeat",
+      "params": {
+        "qaConfidence": 0
+      }
+    },
+    {
+      "name": "gap0",
+      "params": {
+        "gap": 0
+      }
+    },
+    {
+      "name": "gap1",
+      "params": {
+        "gap": 1
+      }
+    },
+    {
+      "name": "drop",
+      "params": {
+        "startBar": 9
+      }
+    },
+    {
+      "name": "view0",
+      "params": {
+        "view": 0
+      }
+    },
+    {
+      "name": "view1",
+      "params": {
+        "view": 1
+      }
+    },
+    {
+      "name": "colour0",
+      "params": {
+        "colour": 0
+      }
+    },
+    {
+      "name": "colour1",
+      "params": {
+        "colour": 1
+      }
+    }
+  ],
+  "shared": {
+    "variants": [
+      "g1"
+    ],
+    "default": false
+  },
+  "values": {
+    "g": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
+    "lump": "__qa.beat && __qa.beat.lump !== undefined ? __qa.beat.lump : -1",
+    "front": "__qa.beat && __qa.beat.front !== undefined ? __qa.beat.front : -1",
+    "w": "__qa.lattice && __qa.lattice.w !== undefined && __qa.lattice.w !== null ? __qa.lattice.w : -1",
+    "act": "__qa.lattice && __qa.lattice.act !== undefined && __qa.lattice.act !== null ? __qa.lattice.act : -1",
+    "mass": "__qa.lattice && __qa.lattice.mass !== undefined && __qa.lattice.mass !== null ? __qa.lattice.mass : -1",
+    "lumps": "__qa.lattice && __qa.lattice.lumps !== undefined && __qa.lattice.lumps !== null ? __qa.lattice.lumps : 0",
+    "fromEnergy": "__qa.lattice && __qa.lattice.lumpsFromEnergy !== undefined && __qa.lattice.lumpsFromEnergy !== null ? __qa.lattice.lumpsFromEnergy : 0",
+    "belowGap": "__qa.lattice && __qa.lattice.belowGap !== undefined && __qa.lattice.belowGap !== null ? __qa.lattice.belowGap : 0",
+    "fronts": "__qa.lattice && __qa.lattice.fronts !== undefined && __qa.lattice.fronts !== null ? __qa.lattice.fronts : 0",
+    "meets": "__qa.lattice && __qa.lattice.meets !== undefined && __qa.lattice.meets !== null ? __qa.lattice.meets : 0",
+    "chargedWant": "__qa.lattice && __qa.lattice.chargedWant !== undefined && __qa.lattice.chargedWant !== null ? __qa.lattice.chargedWant : -1",
+    "elev": "__qa.lattice && __qa.lattice.elev !== undefined && __qa.lattice.elev !== null ? __qa.lattice.elev : -1",
+    "maxTurn": "__qa.lattice && __qa.lattice.maxTurn !== undefined && __qa.lattice.maxTurn !== null ? __qa.lattice.maxTurn : -1",
+    "beadPx": "__qa.lattice && __qa.lattice.beadPx !== undefined && __qa.lattice.beadPx !== null ? __qa.lattice.beadPx : -1",
+    "threadPx": "__qa.lattice && __qa.lattice.threadPx !== undefined && __qa.lattice.threadPx !== null ? __qa.lattice.threadPx : -1",
+    "heatMax": "__qa.lattice && __qa.lattice.heatMax !== undefined && __qa.lattice.heatMax !== null ? __qa.lattice.heatMax : -1",
+    "dustShed": "__qa.lattice && __qa.lattice.dustShed !== undefined && __qa.lattice.dustShed !== null ? __qa.lattice.dustShed : 0",
+    "turnCap": "__qa.comfort ? __qa.comfort.TURN_CAP_DEG_S : -1",
+    "lumpCap": "__qa.comfort ? __qa.comfort.LUMP_CAP : -1",
+    "frontCap": "__qa.comfort ? __qa.comfort.FRONT_CAP : -1",
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.capture",
+      "equals": 1,
+      "name": "capture=1: the capture layout is on"
+    },
+    {
+      "metric": "value.g",
+      "equals": 0,
+      "variant": "g0",
+      "name": "?beatGain=0: g 0"
+    },
+    {
+      "metric": "value.g",
+      "equals": 3,
+      "variant": "g3",
+      "name": "?beatGain=3: g 3 (the top of the beat knob)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "nobeat",
+        "gap0",
+        "gap1",
+        "drop",
+        "view0",
+        "view1",
+        "colour0",
+        "colour1"
+      ],
+      "name": "no knob turned: g 1"
+    },
+    {
+      "metric": "value.lump",
+      "equals": 0,
+      "variant": "g0",
+      "name": "g 0: the lumps have no amplitude"
+    },
+    {
+      "metric": "value.lumps",
+      "max": 0,
+      "variant": "g0",
+      "name": "g 0: no lump dropped"
+    },
+    {
+      "metric": "value.fronts",
+      "max": 0,
+      "variant": [
+        "g0",
+        "nobeat"
+      ],
+      "name": "g 0 and no-beat: no wave front"
+    },
+    {
+      "metric": "value.lumpCap",
+      "equals": 1.6,
+      "name": "the lump cap: 1.6"
+    },
+    {
+      "metric": "value.frontCap",
+      "equals": 1.25,
+      "name": "the front cap: 1.25"
+    },
+    {
+      "metric": "value.lump",
+      "equals": 1.6,
+      "variant": "g3",
+      "name": "g 3: the lump at its cap"
+    },
+    {
+      "metric": "value.front",
+      "equals": 1.25,
+      "variant": "g3",
+      "name": "g 3: the front at its cap"
+    },
+    {
+      "metric": "value.lumps",
+      "min": 8,
+      "variant": [
+        "g1",
+        "g3",
+        "gap0",
+        "gap1",
+        "drop",
+        "view0",
+        "view1",
+        "colour0",
+        "colour1"
+      ],
+      "name": "the clock's kicks drop lumps (one a kick)"
+    },
+    {
+      "metric": "value.fronts",
+      "min": 2,
+      "variant": [
+        "g1",
+        "g3",
+        "gap0",
+        "gap1",
+        "drop",
+        "view0",
+        "view1",
+        "colour0",
+        "colour1"
+      ],
+      "name": "the bar's first beat: a wave front"
+    },
+    {
+      "metric": "value.w",
+      "min": 0.95,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "gap0",
+        "gap1",
+        "drop",
+        "view0",
+        "view1",
+        "colour0",
+        "colour1"
+      ],
+      "name": "the metronome: the beat path (weight 1)"
+    },
+    {
+      "metric": "value.w",
+      "max": 0.05,
+      "variant": "nobeat",
+      "name": "?qaConfidence=0: no-beat mode (beat weight 0)"
+    },
+    {
+      "metric": "value.fromEnergy",
+      "min": 1,
+      "variant": "nobeat",
+      "name": "no-beat: the music's own kicks drop lumps",
+      "report": true
+    },
+    {
+      "metric": "value.mass",
+      "equals": 0,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "view0",
+        "view1",
+        "colour0",
+        "colour1"
+      ],
+      "name": "the build-up (bars 0 to 6): no gap, free ripples"
+    },
+    {
+      "metric": "value.mass",
+      "equals": 0,
+      "variant": "gap0",
+      "name": "gap knob 0: no gap"
+    },
+    {
+      "metric": "value.mass",
+      "min": 1.19,
+      "max": 1.2,
+      "variant": "gap1",
+      "name": "gap knob 1: the full gap (1.2) even in the build-up"
+    },
+    {
+      "metric": "value.mass",
+      "min": 1.19,
+      "max": 1.2,
+      "variant": "drop",
+      "name": "the drop (bar 12): the gap on (1.2)"
+    },
+    {
+      "metric": "value.turnCap",
+      "equals": 8,
+      "name": "the view's turn cap: 8 °/s"
+    },
+    {
+      "metric": "value.maxTurn",
+      "max": 8,
+      "name": "the view never turned faster than its cap"
+    },
+    {
+      "metric": "value.elev",
+      "min": 74,
+      "max": 82,
+      "variant": "view0",
+      "name": "view knob 0: nearly flat-on (78° ± the drift)"
+    },
+    {
+      "metric": "value.elev",
+      "min": 12,
+      "max": 20,
+      "variant": "view1",
+      "name": "view knob 1: grazing (16° ± the drift)"
+    },
+    {
+      "metric": "value.elev",
+      "min": 43,
+      "max": 51,
+      "variant": "g1",
+      "name": "view untouched: 47° ± the drift"
+    },
+    {
+      "metric": "value.beadPx",
+      "min": 6,
+      "name": "every bead at least 6 px (960x540 pixels)"
+    },
+    {
+      "metric": "value.threadPx",
+      "min": 2,
+      "name": "every thread at least 2 px (960x540 pixels)"
+    },
+    {
+      "metric": "value.chargedWant",
+      "equals": 3,
+      "variant": "colour0",
+      "name": "colour knob 0: one triplet of charges"
+    },
+    {
+      "metric": "value.chargedWant",
+      "equals": 15,
+      "variant": "colour1",
+      "name": "colour knob 1: fifteen charges"
+    },
+    {
+      "metric": "value.chargedWant",
+      "equals": 9,
+      "variant": "g1",
+      "name": "colour untouched: nine charges"
+    },
+    {
+      "metric": "value.meets",
+      "min": 1,
+      "variant": "colour1",
+      "name": "three charges met (a white flash) at least once",
+      "report": true
+    },
+    {
+      "metric": "value.heatMax",
+      "min": 0.5,
+      "variant": "g1",
+      "name": "g 1: the lumps and fronts heat the net toward amber",
+      "report": true
+    },
+    {
+      "metric": "clip",
+      "max": 1,
+      "name": "at most 1 % clipped pixels"
+    },
+    {
+      "metric": "lum.mean",
+      "max": 25,
+      "name": "dark (mean luminance, % of white)",
+      "report": true
+    },
+    {
+      "metric": "lum.max",
+      "max": 25,
+      "name": "no frame brightens as a whole (brightest sampled frame, % of white)",
+      "report": true
+    },
+    {
+      "metric": "fps.p05",
+      "min": 55,
+      "variant": "g1",
+      "name": "holds 60 fps alone at 1080p",
+      "report": true
+    }
+  ],
+  "record": {
+    "stills": 1
+  },
+  "debug": {
+    "console": true,
+    "screenshotAtFrame": [
+      360,
+      375,
+      390,
+      405,
+      420,
+      435,
+      450,
+      465
+    ]
+  },
+  "testSet": {
+    "name": "Gauge Lattice",
+    "page": "scene.html",
+    "query": {
+      "s": "31-gauge-lattice",
+      "gapKnob": "2",
+      "viewKnob": "3",
+      "colourKnob": "4"
+    }
+  }
+}
