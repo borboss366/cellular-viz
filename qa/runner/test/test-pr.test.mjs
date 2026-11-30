@@ -29,7 +29,7 @@ test('test-pr.sh: the oldest labelled PR first; one result comment and the label
   assert.match(sh, /\*\*test-pr: \$RESULT\*\* on \\`\$SHA\\`/);
   assert.match(sh, /- tests: \$\{COUNTS:-/);
   // the only skips are the user's list, and every comment names them (TEAMS.md: never a silent skip)
-  assert.match(sh, /^SKIP_TESTS="qa\/runner\/test\/beatd-child\.test\.mjs"$/m);
+  assert.match(sh, /^SKIP_TESTS=""$/m, 'no test is skipped (beatd-child went with #391, 30 Nov)');
   assert.match(sh, /\*" \$f "\*\) SKIPPED="\$SKIPPED \$f"/);
   assert.match(sh, /if \[ -n "\$SKIPPED" \]; then echo "- not run here \(SKIP_TESTS, \$SKIP_WHY\):\$SKIPPED"; fi/);
   assert.equal((sh.match(/^SKIP_TESTS=/gm) || []).length, 1, 'one list, no other skip');
