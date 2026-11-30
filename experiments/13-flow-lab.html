@@ -36,7 +36,7 @@
   Display (#58): `exposure` (EV) and `tone` params; curl and plume run at +0.6 EV with tone 1 (the
   curve's white point capped at 0.97, so brighter dye never clips); plume's source 1.5x, dissipation
   0.35 -> 0.2, so the smoke stays visible all the way up. The other recipes look as before.
-  kh (#366 hand-over, the user: "darken until it passes"): −2 EV (its dye fills the frame to ~4.6 at steady state, white
+  kh (#366 hand-over, the user: "darken until it passes", then "lower kh's curl"): curl 10 → 5, −2 EV (its dye fills the frame to ~4.6 at steady state, white
   at 0 EV) and half the display's kick (displayKick 0.5: at −2 EV a full kick would swing L by 0.14 over the whole frame).
 
   window.__qa: divergenceRMS() (after projection, over fluid cells), dyeMass(), probe(x, y),
@@ -178,8 +178,10 @@ const PRESETS = {
     // slowly (0.05/s), so the bands fill the frame to ~4.6 (12 sources × 0.9/s each ÷ 0.05), white through the curve;
     // −2 EV puts that at L ~0.35. At L ~0.5 the kick's gain (1.4 + 0.4·k) swings L by 0.14: a WCAG flash transition,
     // now over the whole frame, twice a second; displayKick 0.5 keeps it ≤ 0.073 at k 1 (below 0.1, so the kick alone
-    // never makes one at g 1). The fluid, its sources and the knobs are as before.
-    params: { ...BASE, curl: 10, dissipation: 0.05, exposure: -2 }, palette: ['#ffb14a', '#4a7dff', '#ffffff'], displayKick: 0.5,
+    // never makes one at g 1). Curl 10 → 5 (viz-400-1, the user: "lower kh's curl"): at −2 EV the window mean held
+    // steady, but the fine billows still flickered ≥ 4/s on 41 % of a 10° window (gate 25 %); less vorticity makes
+    // fewer, larger billows. The sources and the knobs are as before (curlKnob still spans 1..25).
+    params: { ...BASE, curl: 5, dissipation: 0.05, exposure: -2 }, palette: ['#ffb14a', '#4a7dff', '#ffffff'], displayKick: 0.5,
     music: { kick: 'nudge', snare: 'curl', downbeat: 'none' } },
   plume: { name: 'plume', engine: 'fluid',
     forces: [{ type: 'buoyancy', sigma: 120, cool: 0.5, heat: { x: 0.5, y: 0.06, r: 0.03, rate: 2.5 } }, { type: 'wind', strength: 25 }], obstacles: [],

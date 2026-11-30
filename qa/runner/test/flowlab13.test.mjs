@@ -185,7 +185,7 @@ test('flowlab13 knobs: per recipe, existing sliders over 🎲\'s ranges, default
     vortex: ['fadeKnob:dissipation 0.05..0.6', 'curlKnob:curl 1..12'] });
   // inside the page's own slider ranges and 🎲's (RAND); the recipe's own value inside each range
   const RAND = { curl: [1, 25], dissipation: [0.05, 0.6], wind: [0, 80] };
-  const RECIPE = { kh: { curl: 10, dissipation: 0.05 }, ink: { curl: 18, dissipation: 0.12, wind: 40 }, vortex: { curl: 5, dissipation: 0.25 } };
+  const RECIPE = { kh: { curl: 5, dissipation: 0.05 }, ink: { curl: 18, dissipation: 0.12, wind: 40 }, vortex: { curl: 5, dissipation: 0.25 } };
   for (const [r, specs] of Object.entries(SET.KNOBS)) for (const s of specs) {
     assert.ok(s.lo >= RAND[s.param][0] && s.hi <= RAND[s.param][1], `${r} ${s.param} inside 🎲's range`);
     assert.ok(RECIPE[r][s.param] >= s.lo && RECIPE[r][s.param] <= s.hi, `${r} ${s.param}: the recipe's value inside`);
@@ -245,9 +245,9 @@ test('flowlab13 page at g 1: ink and vortex exactly as before, call for call; kh
     assert.equal(B.qa.beat.g, 1); assert.equal(B.qa.beat.w, 1); assert.equal(B.qa.preset, preset);
     assert.ok(B.clock.hits.length === 0 || B.clock.hits.every(h => h.logged || h.time > B.clock.ctx.currentTime), 'every hit heard');
   }
-  // kh: the old page with ?exposure=-2 is the new kh but for the display's kick, which is half (×0.5, exact)
+  // kh: the old page with ?exposure=-2&curl=5 is the new kh but for the display's kick, which is half (×0.5, exact)
   for (const playing of [false, true]) {
-    const A = load(before, { search: '?preset=kh&exposure=-2', playing, energy, matchRandom: true }), B = load(MAIN, { search: '?preset=kh', playing, energy });
+    const A = load(before, { search: '?preset=kh&exposure=-2&curl=5', playing, energy, matchRandom: true }), B = load(MAIN, { search: '?preset=kh', playing, energy });
     const la = A.G.startLog(), lb = B.G.startLog(); A.frames(240); B.frames(240);
     const ka = displayKicks(la), kb = displayKicks(lb);
     assert.ok(ka.length === 240 && kb.length === 240, `display passes ${ka.length} ${kb.length}`);
@@ -256,7 +256,7 @@ test('flowlab13 page at g 1: ink and vortex exactly as before, call for call; kh
     const first = la.findIndex((c, i) => JSON.stringify(c) !== JSON.stringify(lb[i]));
     assert.equal(first, -1, `kh${playing ? ' playing' : ''}: call ${first} differs: ${JSON.stringify(la[first])} vs ${JSON.stringify(lb[first])}`);
     assert.equal(la.length, lb.length);
-    assert.equal(B.qa.params.exposure, -2); assert.equal(B.qa.beat.displayKick, 0.5);
+    assert.equal(B.qa.params.exposure, -2); assert.equal(B.qa.params.curl, 5); assert.equal(B.qa.beat.displayKick, 0.5);
   }
 });
 
@@ -438,11 +438,11 @@ test('flowlab13 page: noDrop and perf at load, every frame timed whole, values a
   const A = load(MAIN, { search: '?preset=kh&adaptive=0', playing: true, gl: { timer: { ms: () => 3 } } }); A.frames(100); assert.equal(A.qa.iters, 120);
 });
 
-test('flowlab13 page: kh\'s new look (−2 EV, half the display\'s kick); ink and vortex recipes unchanged', t => {
+test('flowlab13 page: kh\'s new look (−2 EV, curl 5, half the display\'s kick); ink and vortex recipes unchanged', t => {
   const plain = o => JSON.parse(JSON.stringify(o));   // out of the page's own realm, for deepStrictEqual
   const now = p => { const P = load(MAIN, { search: `?preset=${p}` }); P.frames(2); return { qa: plain({ params: P.qa.params, recipe: P.qa.recipe }) }; };
   const kh = now('kh');
-  assert.equal(kh.qa.params.exposure, -2); assert.equal(kh.qa.recipe.displayKick, 0.5); assert.equal(kh.qa.params.tone, 0);
+  assert.equal(kh.qa.params.exposure, -2); assert.equal(kh.qa.params.curl, 5); assert.equal(kh.qa.recipe.displayKick, 0.5); assert.equal(kh.qa.params.tone, 0);
   if (!before) { t.skip(`git show ${BEFORE_REF} not available in this checkout`); return; }
   const old = p => { const P = load(before, { search: `?preset=${p}`, matchRandom: true }); P.frames(2); return { qa: plain({ params: P.qa.params, recipe: P.qa.recipe }) }; };
   for (const p of ['ink', 'vortex']) {
@@ -450,7 +450,7 @@ test('flowlab13 page: kh\'s new look (−2 EV, half the display\'s kick); ink an
     assert.deepEqual(now(p).qa.recipe, old(p).qa.recipe, `${p}: the whole recipe as before`);
   }
   const o = old('kh').qa;
-  assert.deepEqual(kh.qa.params, { ...o.params, exposure: -2 }, 'kh: only the exposure moved (0 → −2 EV)');
+  assert.deepEqual(kh.qa.params, { ...o.params, exposure: -2, curl: 5 }, 'kh: only the exposure (0 → −2 EV) and the curl (10 → 5) moved');
   const { displayKick, ...rest } = kh.qa.recipe; void displayKick;
-  assert.deepEqual(rest, { ...o.recipe, params: { ...o.recipe.params, exposure: -2 } }, 'kh: its forces, sources, palette and music as before');
+  assert.deepEqual(rest, { ...o.recipe, params: { ...o.recipe.params, exposure: -2, curl: 5 } }, 'kh: its forces, sources, palette and music as before');
 });

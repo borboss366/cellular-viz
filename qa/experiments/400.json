@@ -1,7 +1,7 @@
 {
   "version": 1,
   "id": "13-flow-lab",
-  "note": "13 Flow Lab, the box's hand-over on #366: __qa.noDrop = true, __qa.perf (the page's own GPU time of every whole frame, append only), the adaptive solver under the gate (5-6.5 ms, 16-32 iterations), kh at -2 EV with half the display's kick. Runs and shared passes at the test set's exact queries (test-set.json's defaults, then the scene's query): kh and vortex. vortex's look is unchanged (its near-black frame is reported, not changed).",
+  "note": "13 Flow Lab, the box's hand-over on #366: __qa.noDrop = true, __qa.perf (the page's own GPU time of every whole frame, append only), the adaptive solver under the gate (5-6.5 ms, 16-32 iterations), kh at -2 EV and curl 5 (round 2, the user: lower kh's curl) with half the display's kick. Runs and shared passes at the test set's exact queries (test-set.json's defaults, then the scene's query): kh and vortex. vortex's look is unchanged (its near-black frame is reported, not changed).",
   "params": {
     "clock": "shared",
     "audio": "line",
@@ -20,7 +20,9 @@
       "params": {
         "preset": "kh",
         "curlKnob": "2",
-        "fadeKnob": "3"
+        "fadeKnob": "3",
+        "clock": "metronome",
+        "audio": "clock"
       }
     },
     {
@@ -28,7 +30,9 @@
       "params": {
         "preset": "vortex",
         "curlKnob": "2",
-        "fadeKnob": "3"
+        "fadeKnob": "3",
+        "clock": "metronome",
+        "audio": "clock"
       }
     }
   ],
