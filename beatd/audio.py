@@ -24,7 +24,7 @@ from . import core
 # 441 frames = 10 ms at 44100 Hz: short enough that a tracker sees fresh audio every 10 ms, and a whole number of ms,
 # so block times are exact and easy to read in logs.
 BLOCK = 441
-# The trackers' rate (madmom, BeatNet and aubio all run at 44.1 kHz); PortAudio converts on macOS when the device
+# The trackers' rate (madmom runs at 44.1 kHz); PortAudio converts on macOS when the device
 # runs at another rate, so we always ask for this one.
 RATE = 44100
 SILENCE_S = 2.0         # this long of exact zeros on the live input -> one warning (permission denied, or muted)

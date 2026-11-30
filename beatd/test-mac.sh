@@ -3,10 +3,9 @@
 #
 #   sh beatd/test-mac.sh        from anywhere inside a clean checkout; no arguments, nothing to configure
 #
-# For each tracker (aubio, madmom, beatnet): remove .venv, build it fresh from the "# build:" lines of
+# For the tracker (madmom, the one left; brief task 5): remove .venv, build it fresh from the "# build:" lines of
 # beatd/pins/<id>.txt only, run beatd/pins/smoke_<id>.py and compare its "120 bpm:", "128 bpm:" and "delay:" lines with
-# beatd/pins/<id>.md ("speed:" is printed, not compared); for aubio and beatnet, also python -m beatd.test_<id> in that same .venv
-# (BEATD_VENV_<ID>=.venv); remove .venv. Then beatd's live env the same way, from
+# beatd/pins/<id>.md ("speed:" is printed, not compared); remove .venv. Then beatd's live env the same way, from
 # beatd/pins/beatd.txt, and in it: sounddevice lists the input devices (listing opens no device, so macOS asks nothing)
 # and python -m beatd.test_audio and python -m beatd.test_madmom run. Then beatd's own tests (python3 -m beatd.selftest,
 # node --test qa/runner/test/beatd.test.mjs), and the timing test in the live env; remove .venv. The timing test runs
@@ -20,7 +19,7 @@
 # nothing failed, 1 when anything failed ("not run" is not a failure). On any end, Control-C included, the checkout is
 # clean again: no .venv (the smoke scripts' wav files live in it), no __pycache__. POSIX sh. Plain ASCII.
 
-TRACKERS='aubio madmom beatnet'
+TRACKERS='madmom'
 
 refuse() { echo "refused: $1"; exit 2; }
 
@@ -105,17 +104,9 @@ for id in $TRACKERS; do
     if [ "$rc" -ne 0 ]; then line FAIL "smoke $id: FAIL exit $rc (see smoke-$id.log)${fails:+$fails}"
     elif [ -n "$fails" ]; then line FAIL "smoke $id: FAIL ${fails#; } | speed: ${speed:-missing}"
     else line PASS "smoke $id: PASS$got | speed: ${speed:-missing}"; fi
-    # an own-env source (aubio, beatnet) through beatd's path, in the env just built: env_python takes it from
-    # BEATD_VENV_<ID> (sources/child.py), so no second env is built
-    case $id in aubio|beatnet)
-      if env "BEATD_VENV_$(echo "$id" | tr a-z A-Z)=.venv" .venv/bin/python -m "beatd.test_$id" > "$LOG/beatd-$id.log" 2>&1 < /dev/null; then
-        line PASS "beatd $id: PASS | $(grep -m 1 "^beatd test_$id: ok" "$LOG/beatd-$id.log")"
-      else line FAIL "beatd $id: FAIL exit $? ($(grep -m 1 "^beatd test_$id: FAIL" "$LOG/beatd-$id.log" || tail -n 1 "$LOG/beatd-$id.log"))"; fi
-    esac
   else
     line FAIL "env $id: FAIL $why (see env-$id.log)"
     line 'not run' "smoke $id: not run (no env)"
-    case $id in aubio|beatnet) line 'not run' "beatd $id: not run (no env)" ;; esac
   fi
   rm -rf .venv
 done
@@ -146,9 +137,6 @@ fi
 
 if python3 -m beatd.selftest > "$LOG/beatd-selftest.log" 2>&1 < /dev/null; then line PASS "beatd selftest: PASS"
 else line FAIL "beatd selftest: FAIL exit $? ($(tail -n 1 "$LOG/beatd-selftest.log"))"; fi
-if python3 -m beatd.test_child > "$LOG/beatd-child.log" 2>&1 < /dev/null; then
-  line PASS "beatd child: PASS | $(grep -m 1 '^beatd test_child: ok' "$LOG/beatd-child.log")"
-else line FAIL "beatd child: FAIL exit $? ($(grep -m 1 '^beatd test_child: FAIL' "$LOG/beatd-child.log" || tail -n 1 "$LOG/beatd-child.log"))"; fi
 if node --test qa/runner/test/beatd.test.mjs > "$LOG/beatd-node-test.log" 2>&1 < /dev/null; then line PASS "beatd node test: PASS"
 else line FAIL "beatd node test: FAIL exit $? (see beatd-node-test.log)"; fi
 

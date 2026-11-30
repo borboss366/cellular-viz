@@ -6,7 +6,7 @@
 Beat k (k = 0, 1, ...) starts at OFFSET_S + k * 60 / bpm: the click's first sample is the beat time. The smoke scripts
 import beat_times() for the expected beats rather than reading anything back from the file. No real music is used.
 White noise at -60 dBFS RMS runs under the whole track, clicks included: real input has a noise floor, and digital
-silence between clicks trips silence gates (aubio's -90 dB gate dropped most beats). It is seeded, the same for every run.
+silence between clicks trips silence gates (one tracker's -90 dB gate dropped most beats, 28 Nov). It is seeded, the same for every run.
 """
 import argparse
 import math

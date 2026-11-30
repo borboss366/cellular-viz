@@ -126,7 +126,7 @@ def run(sources, send, rate_hz=RATE_HZ, seconds=None, now=wall_ms, clock=time.mo
             feeder.join(1.0)
         if audio is not None:
             audio.stop()
-        for s in live:      # a source with a process of its own (sources/child.py) ends it here, so none outlives run
+        for s in live:      # a source that holds something of its own (a process, a device) lets it go here
             if hasattr(s, 'stop'):
                 try:
                     s.stop()
