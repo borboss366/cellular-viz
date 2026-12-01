@@ -11,9 +11,10 @@
 //                                    hueOff, phase, dir); the crowd knob shows the first n of them in a fixed order
 //                                    that keeps every row filled at the lowest crowd.
 //   worldStep(W, inp, knobs, trig) → advances W to inp.t; returns W.metrics.
-//       inp   = { t, dt, beats, bpb, bpm, w, gain, energy }
+//       inp   = { t, dt, beats, bpb, bpm, w, gain, energy, kicks }
 //               t, dt in s; beats (float, the clock's); w the beat weight (0 no beat … 1 a beat to trust);
-//               gain the beat gain (clock.beatGain, 0 … 3); energy as audio-in gives it (kick, bass, highs, level)
+//               gain the beat gain (clock.beatGain, 0 … 3); energy as audio-in gives it (kick, bass, highs, level);
+//               kicks: the host's 'kick' lane this frame, ages in s (the music's own kicks, for no-beat mode)
 //       knobs = { beat, speed, crowd, colour }, each 0 … 1 (the knobs' meaning is in this file)
 //       trig  = { turn, wave }, true on the frame a button is pressed
 //   pack(W, out)                   → n, the crabs to draw; out (Float32Array, CROWD.MAX * CRAB_FLOATS) holds them
