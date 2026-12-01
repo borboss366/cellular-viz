@@ -82,6 +82,28 @@ the newest scene.
   numbers. Nothing in this file replaces or loosens them; if this
   file and a gate disagree, the gate is right.
 
+### Gates are not met by dimming (the user, 1 Dec)
+
+The box's light and flash gates protect guests. They are not a reason
+to make a scene darker, flatter or slower than it was kept.
+
+- **Do not lower exposure, gain, bloom or contrast to pass a gate.**
+  The flash rows count how fast and over how much area the picture
+  changes, so the fix is in what changes: move a beat's energy out of
+  frame-wide brightness into motion, edges or colour at constant
+  brightness; make a change local; give it a slower attack.
+- **Any change to how a scene looks that was made for a gate is
+  listed in the pull request** under "look changes for gates", each
+  with its before and after value and a still of both. It is not
+  merged into a show scene until the user has kept it on the wall.
+- **If a kept look cannot pass, stop and say so**, with the numbers
+  and the evidence the runner saves for a failing flash row (clips,
+  the window's mean luminance, the heat map). Whether the gate is
+  right about that scene is the user's ruling, not the builder's.
+- A scene is judged at its defaults. The ends of a knob are the VJ's
+  call (the user, 29 Nov), so do not shrink a knob's range to keep
+  its top end inside a gate.
+
 ### What the audience has told us
 
 - **Liked (the guest DJ, on Hodge Kaleidoscope):** the lights that
