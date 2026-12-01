@@ -83,8 +83,10 @@ export const u01 = (seed, salt, a, b = 0) => mulberry32(hash3(seed, a, b) ^ Math
 // at 960x540 the near crabs are about 120 px whole (the brief) and the far ones about 60 (the brief's 40 whole does
 // not read as a crab; the head takes that to the user); each crab within ±SIZE_JITTER of its row's
 export const ROW = {
-  Y_FAR: 0.3, Y_NEAR: 0.8,     // body centres of the far and near rows, 0 at the top of the frame
-  Y_CURVE: 1.25,               // > 1: rows bunch toward the horizon (perspective)
+  Y_FAR: 0.14, Y_NEAR: 0.89,   // body centres of the far and near rows, 0 at the top: the rows fill the frame (dark,
+                               // never empty) with the near feet and the far raised claws still on screen (FEET, CLAWS_UP)
+  FEET: 0.7, CLAWS_UP: 1.1,    // body widths from the body's centre down to the feet, up to raised claw tips (the stills)
+  Y_CURVE: 1.15,               // > 1: rows bunch toward the horizon (perspective)
   Y_JITTER: 0.012,             // each crab's own height off its row line (small: rows stay apart in draw order)
   SIZE_FAR: 28, SIZE_NEAR: 57, // body width in px at 540 lines (whole crab about 60 and 120 px)
   WHOLE: 2.1,                  // a whole crab's width in body widths (the shader's drawing)
@@ -115,7 +117,7 @@ export function crowdOrder(max = CROWD.MAX, rows = CROWD.ROWS) {
   return out;
 }
 const GOLDEN = 0.6180339887498949;   // the j-th crab of a row at frac(j·φ): any first few of a row stay spread out
-const X_JITTER = 0.03;                // ± of the frame's width off that place
+const X_JITTER = 0.005;               // ± of the frame's width off that place (small: jitter made clumps)
 
 // ---------------------------------------------------------------- the walk: legs and feet
 // One leg cycle = two steps: pair A swings in leg 0 … 0.5 (pair B planted), pair B in 0.5 … 1. The body moves
@@ -288,6 +290,16 @@ export function stopLoss(seed, i, n, b0, b1, bpb = 4) {
   return Math.min(b1 - b0, l);
 }
 
+// ---------------------------------------------------------------- spacing in a row: a crab that closes in pauses
+// Each crab walks at its own size (0.48 body widths a cycle), so in a row they drift into each other. A crab whose
+// centre comes within GAP of the next shown crab ahead in its row pauses for one beat (the stop's trapezoid, claws
+// down): that costs exactly one beat of steps, so it stays on the beat's divisions and its feet stay planted. GAP is
+// WHOLE_K whole crabs, but never more than SHARE_K of the row's mean spacing (a full row would otherwise stand still)
+export const PAUSE = { WHOLE_K: 1.1, SHARE_K: 0.6, COOL: 0.25 };   // COOL: beats after a pause before the next
+export const pauseGapW = (size, aspect, perRow) => Math.min(PAUSE.WHOLE_K * ROW.WHOLE * size / (540 * aspect), PAUSE.SHARE_K / Math.max(1, perRow));
+export const pauseAt = (start, beats) => (start === null ? 0 : trapezoid(beats - start));
+export const pauseLoss = (start, b0, b1) => (start === null || !(b1 > b0) ? 0 : trapInt(b1 - start) - trapInt(b0 - start));
+
 // ---------------------------------------------------------------- across a section: hue and the turn
 // A section is SECTION_BARS bars. Colour knob at TOP or above: the hue steps coral → pink → amber → … by section,
 // blended over HUE_BEATS at the section's start; below TOP it picks the hue along the palette. Every section, and
@@ -333,7 +345,7 @@ export function crowdCreate(seed = 1) {
     c.x = c.x0; c.dir = c.dir0; c.cyc = c.phase;
     c.turn = null;            // { from, to, p } while turning
     c.kickAt = -1e9; c.kickL = false; c.kickR = false;
-    c.waveAt = null; c.waveRaise = 0; c.stop = 0;
+    c.waveAt = null; c.waveRaise = 0; c.stop = 0; c.pauseFrom = null; c.pause = 0;
     return c;
   });
   // draw order: far row first; within a row higher (farther) crabs first
@@ -413,10 +425,24 @@ export function worldStep(W, inp = {}, knobs = {}, trig = {}) {
   const setP = snapSet(orderFor(W, SALT_BEAT, Bp), n, kB), setN = snapSet(orderFor(W, SALT_BEAT, Bn), n, kB);
   const sideP = sideOf(Bp, bpb), sideN = sideOf(Bn, bpb), phP = beats - Bp, phN = beats - Bn;
 
+  const db = beats - prevBeats;
   const cpsBeat = (bpm / 60) * div / 2, cps = LEGS.SILENT_CPS + (cpsBeat - LEGS.SILENT_CPS) * act;
   const gridGoal = beats * div / 2, pull = Math.min(1, LEGS.PULL * dt) * mix * act;
   let snapping = 0, sparks = 0, stopped = 0, turning = 0, waving = 0;
   const rowsShown = new Set();
+  // the gap to the next shown crab ahead in the row (frame widths), from where the crabs stand now
+  const rowLists = Array.from({ length: CROWD.ROWS }, () => []);
+  for (let i = 0; i < n; i++) rowLists[W.crabs[i].row].push(W.crabs[i]);
+  for (const list of rowLists) {
+    list.sort((a, b) => a.x - b.x);
+    for (let j = 0; j < list.length; j++) {
+      const c = list[j], m = list.length;
+      if (m < 2 || c.dir === 0) { c.ahead = Infinity; continue; }
+      const o = list[(j + (c.dir > 0 ? 1 : m - 1)) % m];
+      c.ahead = c.dir > 0 ? frac(o.x - c.x) : frac(c.x - o.x);
+      c.perRow = m;
+    }
+  }
   for (const c of W.crabs) {
     const shown = c.i < n;
     // turning
@@ -427,8 +453,13 @@ export function worldStep(W, inp = {}, knobs = {}, trig = {}) {
     }
     // the walk: the body and the legs from one cycle count (planted feet stay put)
     c.stop = shown ? stopAt(W.seed, c.i, n, beats, bpb) : 0;
-    const gate = 1 - c.stop, db = beats - prevBeats;
-    const walked = db > 0 && db < 1 && shown ? 1 - stopLoss(W.seed, c.i, n, prevBeats, beats, bpb) / db : gate;
+    if (c.pauseFrom !== null && beats - c.pauseFrom > stopWidth + PAUSE.COOL) c.pauseFrom = null;
+    if (shown && c.pauseFrom === null && c.stop === 0 && Math.abs(c.dir) > 0.5 && c.ahead < pauseGapW(c.size, aspect, c.perRow)) c.pauseFrom = prevBeats;
+    if (!shown || db < 0 || db > 1) c.pauseFrom = null;   // hidden, or the beats jumped (a seek)
+    c.pause = pauseAt(c.pauseFrom, beats);
+    const gate = 1 - Math.max(c.stop, c.pause);
+    const walked = db > 0 && db < 1 && shown
+      ? Math.max(0, 1 - (stopLoss(W.seed, c.i, n, prevBeats, beats, bpb) + pauseLoss(c.pauseFrom, prevBeats, beats)) / db) : gate;
     const free = cps * dt * walked;   // then pulled toward the grid from where the free step lands
     const dc = free + wrapTo(gridGoal + c.phase - (c.cyc + free), 0.25) * pull * gate;
     c.cyc += dc;
