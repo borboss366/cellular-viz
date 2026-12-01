@@ -19,6 +19,10 @@
 //    - comfort: frame mean L ≤ 0.60, every window mean ≤ 0.80, window mean rises ≤ 0.25 within 100 ms,
 //      pixels with L ≥ 0.9 ≤ 5 % of the frame or for at most 3 frames in a row.
 //    The capture must keep ≥ 55 analysed frames/s, else the flash rows are ⚠️ not measured.
+//    Evidence (report-only, 1 Dec): when a general or red flash row fails, the frames 1 s before to 1 s after its worst
+//    frame become clips (real and quarter speed, the window outlined), a plot of the window mean and 3 pixels, a heat map
+//    of flashes per pixel, the numbers, and two controls through the same worker (qa/flash-evidence.mjs,
+//    qa/flash-controls.mjs, worker in qa/flash-worker.mjs). Nothing of it feeds a row's verdict.
 // B) GPU (plain page). Prefers the page's __qa.perf (#85 host: [{module, gpuMs[], method}]). Otherwise I wrap
 //    every rAF callback in a TIME_ELAPSED_EXT query on the scene's WebGL2 context (sequential, never nested,
 //    frames with GPU_DISJOINT_EXT dropped), or a fenceSync wall time (upper bound) without the extension.
@@ -38,6 +42,9 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { NAME as CLOCK_LATE, clockLateRow, loadsClock } from './clock-late.mjs';
 import { LEGACY, DROP_ROW, gating, dropRow, gatingDetail, gpuUnmeasured } from './check-gating.mjs';
+import { WORKER } from './flash-worker.mjs';
+import { writeEvidence, evidenceDetail } from './flash-evidence.mjs';
+import * as FlashControls from './flash-controls.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
@@ -175,9 +182,9 @@ void main(){ ivec2 sz = textureSize(src,0); vec2 b = floor(gl_FragCoord.xy)*scal
     g.viewport(0, 0, AW, AH); g.uniform1i(g.getUniformLocation(pr, 'src'), 0);
     const uScale = g.getUniformLocation(pr, 'scale');
     const W = new Worker(URL.createObjectURL(new Blob([S.workerSrc], { type: 'text/javascript' })));
-    W.postMessage({ init: { AW, AH, fov } });
-    S.flash = { n: 0, ms: 0, W, src: [src.width, src.height], inflight: 0, skipped: 0, done: null };
-    W.onmessage = e => { if (e.data.ack) S.flash.inflight--; else if (S.flash.done) S.flash.done(e.data); };
+    W.postMessage({ init: { AW, AH, fov, evidence: true } });   // evidence: frames around the worst flash, report-only (qa/flash-evidence.mjs)
+    S.flash = { n: 0, ms: 0, W, src: [src.width, src.height], inflight: 0, skipped: 0, done: null, ev: null };
+    W.onmessage = e => { if (e.data.ack) S.flash.inflight--; else if (e.data.evidence !== undefined) { if (S.flash.ev) S.flash.ev(e.data.evidence); } else if (S.flash.done) S.flash.done(e.data); };
     S.tap = ts => {
       if (S.flash.inflight > 20) { S.flash.skipped++; return; }   // the worker is behind: skip, never queue gigabytes
       const t0 = performance.now();
@@ -190,88 +197,16 @@ void main(){ ivec2 sz = textureSize(src,0); vec2 b = floor(gl_FragCoord.xy)*scal
       S.flash.n++; S.flash.ms += performance.now() - t0;
     };
   };
+  // the evidence snapshots as base64 (after flashStop; only fetched when a flash row failed)
+  S.flashEvidence = () => new Promise(r => {
+    const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+    const one = s => s && { t: s.t, at: s.at, win: s.win, half: s.half, end: s.end, heat: b64(s.heat), frames: s.frames.map(f => ({ t: f.t, w: b64(f.w), h: b64(f.h) })) };
+    S.flash.ev = ev => r(ev ? { AW: ev.AW, AH: ev.AH, flash: one(ev.flash), red: one(ev.red) } : null);
+    S.flash.W.postMessage({ evidence: true });
+  });
   S.flashStop = () => new Promise(r => { S.tap = null; S.flash.done = d => r({ ...d, tapMs: +(S.flash.ms / Math.max(1, S.flash.n)).toFixed(2), src: S.flash.src, skipped: S.flash.skipped }); S.flash.W.postMessage({ done: true }); });
 })();`;
 
-// the worker: per-pixel transition state machines, flash rings, windows, comfort
-const WORKER = `
-let AW, AH, N, ww, wh, st, nx, ny, A, B, D, tc, ring, ri, rU, rV, rR, rOk, rtc, rring, rri, IL, IM, IR, hist = [], R;
-// trace (report-only): the worst general-flash window's mean L and flashing share per frame, from 1 s before to 1 s after its worst frame
-let trHist = [], trW = -1, trEnd = -1;
-const nwin = () => nx * ny;
-onmessage = e => {
-  const m = e.data;
-  if (m.init) {
-    ({ AW, AH } = m.init); N = AW * AH; ww = Math.round(AW * 10 / m.init.fov); wh = Math.round(ww * 3 / 4); st = Math.max(1, Math.round(ww / 4));
-    nx = Math.floor((AW - ww) / st) + 1; ny = Math.floor((AH - wh) / st) + 1;
-    A = new Float32Array(N); B = new Float32Array(N); D = new Int8Array(N); tc = new Uint8Array(N); ring = new Float64Array(N * 4).fill(-1e9); ri = new Uint8Array(N);
-    rU = new Float32Array(N); rV = new Float32Array(N); rR = new Uint8Array(N); rOk = new Uint8Array(N); rtc = new Uint8Array(N); rring = new Float64Array(N * 4).fill(-1e9); rri = new Uint8Array(N);
-    IL = new Float64Array((AW + 1) * (AH + 1)); IM = new Int32Array((AW + 1) * (AH + 1)); IR = new Int32Array((AW + 1) * (AH + 1));
-    R = { frames: 0, t0: null, t1: null, win: [ww, wh, st, nx * ny], flashFail: 0, redFail: 0, meanFail: 0, winFail: 0, riseFail: 0, whiteFail: 0,
-      worst: { flash: { v: 0 }, red: { v: 0 }, mean: { v: 0 }, win: { v: 0 }, rise: { v: 0 }, white: { v: 0, run: 0 } }, whiteRun: 0, perSec: [] };
-    return;
-  }
-  if (m.done) { postMessage(R); return; }
-  const px = m.px, t = m.t, first = R.frames === 0;
-  if (first) R.t0 = t; R.t1 = t; R.frames++;
-  let sumL = 0, white = 0;
-  const cut = t - 1000;
-  for (let y = 0; y < AH; y++) {
-    let rowL = 0, rowM = 0, rowR = 0; const o = (y + 1) * (AW + 1), op = y * (AW + 1);
-    for (let x = 0; x < AW; x++) {
-      const i = y * AW + x, k = i * 4, L = px[k] / 255;
-      sumL += L; if (L >= 0.9) white++;
-      // general transitions
-      if (first) { A[i] = L; B[i] = L; }
-      else if (D[i] === 0) {
-        if (L < A[i]) A[i] = L; if (L > B[i]) B[i] = L;
-        if (L - A[i] >= 0.1 && A[i] < 0.8) { D[i] = 1; A[i] = L; tr(i, t, tc, ring, ri); }
-        else if (B[i] - L >= 0.1 && L < 0.8) { D[i] = -1; A[i] = L; tr(i, t, tc, ring, ri); }
-      } else if (D[i] > 0) { if (L > A[i]) A[i] = L; else if (A[i] - L >= 0.1 && L < 0.8) { D[i] = -1; A[i] = L; tr(i, t, tc, ring, ri); } }
-      else { if (L < A[i]) A[i] = L; else if (L - A[i] >= 0.1 && A[i] < 0.8) { D[i] = 1; A[i] = L; tr(i, t, tc, ring, ri); } }
-      // red transitions; black has no chromaticity, so L < 0.002 counts as the D65 white point (u' .1978, v' .4683):
-      // then a red/black strobe is a red flash (red u'v' is ~0.26 away), as it is to the eye
-      {
-        const dark = L < 0.002, u = dark ? 0.1978 : px[k + 1] / 255 * 0.7, v = dark ? 0.4683 : px[k + 2] / 255 * 0.7, red = !dark && px[k + 3] / 255 >= 0.8 ? 1 : 0;
-        if (!rOk[i]) { rOk[i] = 1; rU[i] = u; rV[i] = v; rR[i] = red; }
-        else if ((red || rR[i]) && (u - rU[i]) * (u - rU[i]) + (v - rV[i]) * (v - rV[i]) > 0.04) { rU[i] = u; rV[i] = v; rR[i] = red; tr(i, t, rtc, rring, rri); }
-      }
-      const j = i * 4;
-      const fl = ring[j] > cut && ring[j + 1] > cut && ring[j + 2] > cut && ring[j + 3] > cut ? 1 : 0;
-      const rf = rring[j] > cut && rring[j + 1] > cut && rring[j + 2] > cut && rring[j + 3] > cut ? 1 : 0;
-      rowL += L; rowM += fl; rowR += rf;
-      IL[o + x + 1] = IL[op + x + 1] + rowL; IM[o + x + 1] = IM[op + x + 1] + rowM; IR[o + x + 1] = IR[op + x + 1] + rowR;
-    }
-  }
-  const area = ww * wh, means = new Float32Array(nwin()), fs = new Float32Array(nwin());
-  let fMax = 0, fAt = null, fW = -1, rMax = 0, rAt = null, wMax = 0, wAt = null;
-  for (let wy = 0; wy < ny; wy++) for (let wx = 0; wx < nx; wx++) {
-    const x0 = wx * st, y0 = wy * st, x1 = x0 + ww, y1 = y0 + wh;
-    const box = I => I[y1 * (AW + 1) + x1] - I[y0 * (AW + 1) + x1] - I[y1 * (AW + 1) + x0] + I[y0 * (AW + 1) + x0];
-    const f = box(IM) / area, r = box(IR) / area, mL = box(IL) / area;
-    means[wy * nx + wx] = mL; fs[wy * nx + wx] = f;
-    if (f > fMax) { fMax = f; fAt = [x0, y0]; fW = wy * nx + wx; } if (r > rMax) { rMax = r; rAt = [x0, y0]; } if (mL > wMax) { wMax = mL; wAt = [x0, y0]; }
-  }
-  // rise within 100 ms: current window mean minus the lowest of that window over the last 100 ms
-  hist.push([t, means]); while (hist.length && hist[0][0] < t - 100) hist.shift();
-  let rise = 0, riseAt = null;
-  for (let w = 0; w < means.length; w++) { let lo = means[w]; for (const [, mm] of hist) if (mm[w] < lo) lo = mm[w]; if (means[w] - lo > rise) { rise = means[w] - lo; riseAt = [(w % nx) * st, Math.floor(w / nx) * st]; } }
-  const mean = sumL / N, wf = white / N;
-  R.whiteRun = wf > 0.05 ? R.whiteRun + 1 : 0;
-  const ts = +((t - R.t0) / 1000).toFixed(2), at = p => p && [p[0] * 4, p[1] * 4];   // window corner in 1440p pixels
-  const note = (key, v, extra) => { if (v > R.worst[key].v) R.worst[key] = { v: +v.toFixed(4), t: ts, ...extra }; };
-  trHist.push([ts, means, fs]); while (trHist.length && trHist[0][0] < ts - 1) trHist.shift();
-  const tp = (h, w) => [+(h[0] - R.trace.t).toFixed(3), +h[1][w].toFixed(3), +h[2][w].toFixed(3)];
-  if (fMax > 0 && fMax > R.worst.flash.v) { R.trace = { t: ts, at: at(fAt), pts: [] }; trW = fW; trEnd = ts + 1; R.trace.pts = trHist.map(h => tp(h, trW)); }
-  else if (R.trace && ts <= trEnd) R.trace.pts.push(tp([ts, means, fs], trW));
-  if (fMax > 0.25) R.flashFail++; if (rMax > 0.25) R.redFail++; if (mean > 0.60) R.meanFail++; if (wMax > 0.80) R.winFail++; if (rise > 0.25) R.riseFail++; if (R.whiteRun > 3) R.whiteFail++;
-  note('flash', fMax, { at: at(fAt) }); note('red', rMax, { at: at(rAt) }); note('mean', mean); note('win', wMax, { at: at(wAt) }); note('rise', rise, { at: at(riseAt) });
-  if (wf > R.worst.white.v || R.whiteRun > R.worst.white.run) R.worst.white = { v: +Math.max(wf, R.worst.white.v).toFixed(4), t: ts, run: Math.max(R.whiteRun, R.worst.white.run) };
-  const s = Math.floor(ts); const ps = R.perSec[s] ||= [0, 0, 0]; ps[0] = Math.max(ps[0], +mean.toFixed(3)); ps[1] = Math.max(ps[1], +wMax.toFixed(3)); ps[2] = Math.max(ps[2], +rise.toFixed(3));
-  postMessage({ ack: 1 });
-};
-function tr(i, t, c, rg, ix) { c[i] ^= 1; if (c[i] === 0) { rg[i * 4 + ix[i]] = t; ix[i] = (ix[i] + 1) & 3; } }
-`;
 
 async function open(extra) {
   const page = await browser.newPage({ viewport: { width: 2560, height: 1440 }, deviceScaleFactor: 1 });
@@ -391,7 +326,16 @@ if (only !== 'perf') {
     }
     return { ...r, drops, mash, hook: typeof qa.forceDrop === 'function', noDrop: qa.noDrop === true, tapErr: S.tapErr || null };
   }, [FSECS_RUN, FOV, STAGES, HZ, PSECS]);
+  // a failing flash row: keep the frames around its worst moment as evidence (report-only, never a gate)
+  let evRaw = null;
+  if (res.flash && !res.flash.err && (res.flash.flashFail > 0 || res.flash.redFail > 0)) {
+    evRaw = await page.evaluate(() => window.__qaShared.flashEvidence()).catch(e => { res.evidenceErr = String(e && e.message || e).slice(0, 200); return null; });
+  }
   await page.close();
+  if (evRaw) {
+    try { res.evidence = await writeEvidence({ browser, raw: evRaw, out, fov: FOV, controls: FlashControls, log: s => console.error(s) }); }
+    catch (e) { res.evidenceErr = String(e && e.message || e).slice(0, 200); }
+  }
 }
 await browser.close(); server.close();
 
@@ -476,6 +420,9 @@ if (res.flash) {
           (dead.length ? ` · pressed but never fired: ${dead.map(p => p.i).join(', ')}` : ''));
       }
     } else add('drops during the flash clip', null, f.drops.length ? f.drops.map(k => '__qa.' + k + '()').join(', ') : 'no drop hook: the page ran its own show');
+    // evidence for a failing flash row (report-only, qa/flash-evidence.mjs): clips, plot, heat map, numbers, controls
+    if (res.evidence && res.evidence.rows) for (const key of ['flash', 'red']) { const r = res.evidence.rows[key]; if (r) add(`${key === 'red' ? 'red' : 'general'} flash evidence (report-only)`, null, evidenceDetail(r, res.evidence.controls)); }
+    if (res.evidenceErr) add('flash evidence (report-only)', null, `not made: ${res.evidenceErr}`);
   }
 }
 // the beat-match row (contract #95 comment 6533515449): every clock hit on the page's lanes since Play has exactly one
