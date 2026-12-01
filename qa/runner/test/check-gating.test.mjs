@@ -61,7 +61,7 @@ test('the gating row names why the page is gated', () => {
 
 test('check-shared.mjs uses check-gating.mjs: reads qa.noDrop in both passes, one LEGACY list, the drop row from dropRow', () => {
   const src = fs.readFileSync(path.join(QA, 'check-shared.mjs'), 'utf8');
-  assert.match(src, /import \{ LEGACY, DROP_ROW, gating, dropRow, gatingDetail, gpuUnmeasured \} from '\.\/check-gating\.mjs';/);
+  assert.match(src, /import \{ LEGACY, DROP_ROW, gating, dropRow, gatingDetail, gpuUnmeasured, GENERAL_FLASH, generalFlashRow \} from '\.\/check-gating\.mjs';/);
   assert.match(src, /if \(!measured\) \{ const u = gpuUnmeasured\(p\.method, gated\); add\('GPU time measured', u\.pass,/);
   assert.doesNotMatch(src, /const LEGACY = new Set/, 'no second list');
   assert.equal((src.match(/noDrop: qa\.noDrop === true/g) || []).length, 2, 'the GPU pass and the flash pass');
@@ -70,4 +70,27 @@ test('check-shared.mjs uses check-gating.mjs: reads qa.noDrop in both passes, on
   assert.match(src, /add\('#88 gating for this page', null, gatingDetail\(res\.gating\)\);/);
   // no forceDrop is called for a page without one: the calls stay behind typeof qa.forceDrop / qa[k] === 'function'
   assert.doesNotMatch(src, /qa\.noDrop[^\n]*forceDrop\(\)/);
+});
+
+// the user, 1 Dec evening (#427): the general flash row is a notice for every scene, never a fail
+test('general flash: ⚠️ "flash notice" with its numbers when it fires, ✅ at 0, ⚠️ not measured below 55 fps; never false', async () => {
+  const { generalFlashRow, GENERAL_FLASH, FLASH_NOTICE } = await import('../../check-gating.mjs');
+  assert.equal(GENERAL_FLASH, 'general flash: ≥ 4 flashes/s on ≤ 25 % of any 10° window');
+  const lattice = generalFlashRow({ good: true, fps: 60, failing: 1161, worst: 0.619, at: '0,320', t: 15.8 });
+  assert.equal(lattice.pass, 'warn');
+  assert.equal(lattice.detail, `${FLASH_NOTICE}: 61.9 % of a window · report-only, the user looks (#427) · 1161 failing frames · worst 61.9 % at 0,320 (t 15.8 s)`);
+  assert.deepEqual(generalFlashRow({ good: true, fps: 60, failing: 0, worst: 0.092, at: '960,160', t: 18.52 }), { pass: true, detail: '0 failing frames · worst 9.2 % at 960,160 (t 18.52 s)' });
+  const slow = generalFlashRow({ good: false, fps: 41.26, failing: 3, worst: 0.3 });
+  assert.equal(slow.pass, 'warn');
+  assert.match(slow.detail, /^not measured: analysed only 41\.3 fps · 3 failing frames · worst 30\.0 %$/);
+  for (const failing of [0, 1, 5000]) for (const good of [true, false]) assert.notEqual(generalFlashRow({ good, fps: 60, failing, worst: 0.9 }).pass, false, 'never a fail');
+});
+
+test('check-shared writes the general flash row from generalFlashRow, has no per-page list, and still gates red flash and light', () => {
+  const src = fs.readFileSync(path.join(QA, 'check-shared.mjs'), 'utf8');
+  assert.doesNotMatch(src, /FLASH_REPORT_ONLY/, 'the 30 Oct list (23, 25) is covered by the rule for every page');
+  assert.match(src, /const r = generalFlashRow\(\{ good, fps, failing: f\.flashFail, worst: w\.flash\.v, at: w\.flash\.at, t: w\.flash\.t \}\); add\(GENERAL_FLASH, r\.pass, r\.detail\);/);
+  for (const row of ["g\\('red flash: ", "g\\('frame mean L ≤ 0\\.60'", "g\\('10° window mean L ≤ 0\\.80'", "g\\('window mean rises ≤ 0\\.25 in 100 ms'", "g\\('L ≥ 0\\.9 on ≤ 5 % of the frame"])
+    assert.match(src, new RegExp(row), `${row} is still a gate (g: ✅/❌)`);
+  assert.match(src, /const g = \(name, n, detail\) => add\(name, good \? n === 0 : 'warn'/, 'g still fails on any failing frame');
 });

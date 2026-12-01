@@ -46,3 +46,18 @@ export function gatingDetail(g) {
   if (!g.legacy) return g.noDrop && !g.hook ? 'gated: new scene with no musical drop (__qa.noDrop)' : 'gated: new scene';
   return g.hook ? 'gated: page from before #88 that has __qa.forceDrop' : 'gated: page from before #88 that declares __qa.noDrop';
 }
+
+// The general flash row is a notice for every scene (the user, 1 Dec evening, #427): it counts single pixels and fires
+// on fine structure that moves (ink, kh, Gauge Lattice) with no area flashing as a whole. It stays in every report with
+// its numbers, as ⚠️ "flash notice", and never fails a run; the PR comment names it on its first lines and a scene with
+// a notice does not join the test set by itself (qa/runner/test-set.mjs qaVerdict). Red flash, the light and comfort
+// rows and GPU still bind. This replaces the per-page list of 30 Oct (23, 25), which it covers.
+export const GENERAL_FLASH = 'general flash: ≥ 4 flashes/s on ≤ 25 % of any 10° window';
+export const FLASH_NOTICE = 'flash notice';
+/** the general flash row: { pass: true | 'warn', detail }. good: the capture kept ≥ 55 fps (else ⚠️ not measured) */
+export function generalFlashRow({ good, fps, failing, worst = 0, at = null, t = null }) {
+  const where = `worst ${(100 * worst).toFixed(1)} %${at ? ` at ${at} (t ${t} s)` : ''}`;
+  if (!good) return { pass: 'warn', detail: `not measured: analysed only ${(+fps).toFixed(1)} fps · ${failing} failing frames · ${where}` };
+  if (!failing) return { pass: true, detail: `0 failing frames · ${where}` };
+  return { pass: 'warn', detail: `${FLASH_NOTICE}: ${(100 * worst).toFixed(1)} % of a window · report-only, the user looks (#427) · ${failing} failing frames · ${where}` };
+}

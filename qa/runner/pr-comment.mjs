@@ -26,6 +26,22 @@ export function wouldFailRows(md) {
   return out;
 }
 
+/**
+ * the flash notices of a check.md (the user, 1 Dec, #427): general flash rows shown ⚠️ with "flash notice: <share> of a
+ * window" → [{ name, share, value }]. They never fail a run; the comment names them on its first lines, and a scene
+ * with one does not join the test set by itself (qa/runner/test-set.mjs qaVerdict reads this line).
+ */
+export const NOTICE_LINE = '**Flash notice:**';
+export function flashNotices(md) {
+  if (typeof md !== 'string') return [];
+  const out = [];
+  for (const line of md.split('\n')) {
+    const m = line.match(/^\| (.+?) \| ⚠️ \| flash notice: ([^·|]+?) · (.*)\|$/);
+    if (m) out.push({ name: m[1].trim(), share: m[2].trim(), value: m[3].trim() });
+  }
+  return out;
+}
+
 /** viewer links of a build: its round on the PR's page, its check.md, its swipe */
 export function linksFor(b, viewer) {
   const v = viewerOf(viewer), out = [];
@@ -43,6 +59,12 @@ export function commentFor(b, { viewer, md, head, now = new Date() } = {}) {
   const gates = Array.isArray(b.gates) ? b.gates : [], ok = gates.filter(g => g && g.ok).length;
   const failed = gates.filter(g => !g || !g.ok), verdict = verdictOf(b);
   const L = [`**qa-ready: ${verdict}** ${b.id} on \`${b.commit}\`: ${ok}/${gates.length} gates`, ''];
+  const notices = flashNotices(md);
+  if (notices.length) {
+    const label = n => { const v = n.name.match(/^\[([^\]]+)\] /); return v ? ` [${v[1]}]` : ''; };
+    L.push(`${NOTICE_LINE} ${notices.map(n => `${n.share}${label(n)}`).join(', ')}. General flash is report-only (#427): `
+      + 'the user looks at the scene; it does not join the test set by itself.', '');
+  }
   if (head && b.commit && !String(head).startsWith(String(b.commit))) L.push(`This result is for \`${b.commit}\`. The PR's head is now \`${String(head).slice(0, 7)}\`.`, '');
   if (!gates.length) L.push('No gates were recorded. See the report.', '');
   if (failed.length) {

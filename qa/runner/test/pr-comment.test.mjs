@@ -116,3 +116,22 @@ test('the runner posts after each fresh qa-ready build, after its reports, and n
   // a contended run is discarded with `continue` before that point
   assert.ok(src.indexOf('requeued ${job.requeues}/2') < src.indexOf('await postQaResult(rec, job)'));
 });
+
+// the user, 1 Dec evening (#427): the general flash row is a notice; the comment names it on its first lines
+test('flash notice: named on the first lines of the comment, with its share and variant; a passing build stays PASS', async () => {
+  const { flashNotices, NOTICE_LINE } = await import('../pr-comment.mjs');
+  const md = '# x\n\n| gate | result | detail |\n|---|---|---|\n| errors ≤ 0 | ✅ | set@1080p 0 |\n\n## shared gates (qa/check-shared.mjs) · variant set (?s=31-gauge-lattice)\n\n| gate | result | detail |\n|---|---|---|\n'
+    + '| [set] general flash: ≥ 4 flashes/s on ≤ 25 % of any 10° window | ⚠️ | flash notice: 61.9 % of a window · report-only, the user looks (#427) · 1161 failing frames · worst 61.9 % at 0,320 (t 15.8 s) |\n'
+    + '| [set] red flash: ≥ 4 flashes/s on ≤ 25 % of any 10° window | ✅ | 0 failing frames · worst 0.0 % |\n'
+    + '| [set] frame mean L ≤ 0.60 | ⚠️ | not measured: analysed only 41.0 fps · 0 failing frames · max 0.1 |\n';
+  const n = flashNotices(md);
+  assert.deepEqual(n.map(x => [x.share, x.name.startsWith('[set] general flash')]), [['61.9 % of a window', true]], 'only the notice, not other ⚠️ rows');
+  assert.deepEqual(flashNotices(null), []);
+  const b = { id: 'viz-423-3', kind: 'viz', pr: 423, commit: '0b75917', status: 'ready', waitingOn: 'user', round: 3,
+    gates: [gate('errors ≤ 0', true), gate('[set] red flash: ≥ 4 flashes/s on ≤ 25 % of any 10° window', true)] };
+  const body = commentFor(b, { md, now });
+  const lines = body.split('\n');
+  assert.equal(lines[0], '**qa-ready: PASS** viz-423-3 on `0b75917`: 2/2 gates', 'the notice is no gate: still a PASS');
+  assert.equal(lines[2], `${NOTICE_LINE} 61.9 % of a window [set]. General flash is report-only (#427): the user looks at the scene; it does not join the test set by itself.`);
+  assert.doesNotMatch(commentFor(b, { md: md.replace(/\| ⚠️ \| flash notice: [^|]*\|\n/, '| ✅ | 0 failing frames |\n'), now }), /Flash notice/, 'no notice, no line');
+});

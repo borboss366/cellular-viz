@@ -133,6 +133,28 @@ export function stillNamed(paths, others) {
   });
 }
 
+/**
+ * The qa-ready result a test-set merge waits for (the user, 1 Dec, #427): the general flash row is a notice, so the
+ * shared gates no longer stop a scene that only flickers in texture, but a scene with a notice waits for the user's
+ * look. comments: the PR's comments [{ body }]; sha: the commit test-pr tested. The runner's comment for that commit
+ * ("**qa-ready: PASS** viz-N-k on `<7>`", marker <!-- qa-ready ... -->) must be a PASS without a "**Flash notice:**"
+ * line. The newest such comment counts. -> { ok, why }
+ */
+export function qaVerdict(comments, sha) {
+  const short = String(sha || '').slice(0, 7);
+  if (!/^[0-9a-f]{7}$/.test(short)) return { ok: false, why: 'no commit to look for' };
+  const mine = (Array.isArray(comments) ? comments : []).filter(c => c && typeof c.body === 'string'
+    && c.body.includes('<!-- qa-ready ') && c.body.includes(` on \`${short}\``));
+  const last = mine[mine.length - 1];
+  if (!last) return { ok: false, why: `no qa-ready result on ${short} yet (the shared gates); add runner-test again after it, or the user merges` };
+  if (!/^\*\*qa-ready: PASS\*\*/.test(last.body)) return { ok: false, why: `the qa-ready run on ${short} failed` };
+  if (last.body.includes('**Flash notice:**')) {
+    const m = last.body.match(/\*\*Flash notice:\*\* (.+?)\.(?: |$)/m);   // "61.9 % of a window [set]. General ..."
+    return { ok: false, why: `flash notice on ${short} (${m ? m[1].trim() : 'see the result'}): the user looks before it merges` };
+  }
+  return { ok: true, why: `qa-ready PASS on ${short}, no flash notice` };
+}
+
 /** a set file's text in set.json's layout: one key per line, one scene per line (a promotion's diff is one line) */
 export function formatSet(t) {
   const fmt = v => v && typeof v === 'object' && !Array.isArray(v)
@@ -162,6 +184,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (!set) { console.log('no\tmain\'s set.json did not read'); process.exit(0); }
     const r = classify({ pr: Number(pr), files, set, qaJson: readJson(path.join(root, 'qa/experiments', `${pr}.json`)), validate: s => SetLib.validate(s) });
     console.log(r.ok ? `yes\t${JSON.stringify(r.entry)}` : `no\t${r.reasons.slice(0, 5).join('; ')}${r.reasons.length > 5 ? `; and ${r.reasons.length - 5} more` : ''}`);
+  } else if (cmd === 'qa') {
+    // node qa/runner/test-set.mjs qa <sha> <comments.json>  ->  "yes\t<why>" or "no\t<why>" (exit 0 both)
+    // comments.json: one JSON object per line ({ body }), as gh api --paginate --jq '... | tojson' writes them
+    let text = '';
+    try { text = fs.readFileSync(a[1], 'utf8'); } catch { /* none */ }
+    const comments = text.split('\n').filter(l => l.trim()).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+    const r = qaVerdict(comments, a[0]);
+    console.log(`${r.ok ? 'yes' : 'no'}\t${r.why}`);
   } else if (cmd === 'add') {
     const t = need(readJson(a[0]), a[0]);
     const entry = JSON.parse(a[1]);
