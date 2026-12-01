@@ -1,6 +1,6 @@
 // The flash gate's remaining controls (qa/flash-controls-area.mjs): what each generator IS, measured from its own
 // frames (the share of a window that changes at the worker's window positions, the rate and size of the change per
-// pixel, the frame mean, determinism, no red), then all 14 through the CURRENT worker as a printed table. The table is
+// pixel, the frame mean, determinism, no red), then all 15 through the CURRENT worker as a printed table. The table is
 // the old rule's half of the box's comparison: nothing is asserted on it, and no control is tuned to it.
 //   node --test qa/runner/test/flash-controls-area.test.mjs
 import test from 'node:test';
@@ -65,12 +65,12 @@ function onOffMask(kind, g, hz = 5) {
 
 const range = a => [Math.min(...a), Math.max(...a)];
 
-test('the table: 14 rows, rows 1 and 9 point at flash-controls.mjs, 9 and 11 disputed', () => {
-  assert.deepEqual(A.AREA_CONTROLS.map(c => c.n), [...Array(14)].map((_, i) => i + 1));
+test('the table: 15 rows, rows 1 and 9 point at flash-controls.mjs, 9, 11 and 15 disputed', () => {
+  assert.deepEqual(A.AREA_CONTROLS.map(c => c.n), [...Array(15)].map((_, i) => i + 1));
   assert.deepEqual(A.AREA_CONTROLS.filter(c => c.where.startsWith('flash-controls.mjs')).map(c => c.kind), ['onoff', 'grating']);
-  assert.deepEqual(A.AREA_CONTROLS.filter(c => c.expect === 'disputed').map(c => c.n), [9, 11]);
-  assert.deepEqual(A.AREA_CONTROLS.map(c => c.expect).join(' '), 'fail fail pass fail fail pass fail fail disputed pass disputed pass pass pass');
-  assert.equal(BUILT.length, 12);
+  assert.deepEqual(A.AREA_CONTROLS.filter(c => c.expect === 'disputed').map(c => c.n), [9, 11, 15]);
+  assert.deepEqual(A.AREA_CONTROLS.map(c => c.expect).join(' '), 'fail fail pass fail fail pass fail fail disputed pass disputed pass pass pass disputed');
+  assert.equal(BUILT.length, 13);
   assert.deepEqual(A.windowOf(640, 40), { ww: 160, wh: 120, st: 40 });
   assert.deepEqual(A.windowOf(160, 40), { ww: 40, wh: 30, st: 10 });
 });
@@ -184,12 +184,24 @@ test('12: slow irregular bands; the frame mean steady, every pixel slow, in rang
   assert.ok(fr.every(f => Math.min(...f) > 0 && Math.max(...f) < 255), 'never clipped');
 });
 
-test('all 14 through the current worker at 640 x 360 (the old rule; printed, not asserted)', () => {
+test('15: fast irregular bands; the median pixel flashes 5 a second, the frame mean steady', () => {
+  const fr = series('fluidFast', small, 6 * FPS);
+  const means = fr.map(f => f.reduce((s, v) => s + v, 0) / f.length / 255), [a, b] = range(means);
+  assert.ok(Math.abs(a - 0.4) < 0.003 && Math.abs(b - 0.4) < 0.003, `the mean ${a}..${b}`);
+  const r = Array.from(transitions(fr, 1), c => c / 2 / 5).sort((p, q) => p - q);   // flashes a second, over 5 s
+  const q = p => r[Math.floor(p * (r.length - 1))];
+  console.log(`control 15: flashes a second per pixel, p10 ${q(0.1)} · median ${q(0.5)} · p90 ${q(0.9)} · min ${r[0]} · max ${r.at(-1)}`);
+  assert.ok(q(0.5) >= 4.5 && q(0.5) <= 5.5, `the median pixel at 5 a second: ${q(0.5)}`);
+  assert.ok(q(0.9) < 7, `no pixel band far above it: p90 ${q(0.9)}`);
+  assert.ok(fr.every(f => Math.min(...f) > 0 && Math.max(...f) < 255), 'never clipped');
+});
+
+test('all 15 through the current worker at 640 x 360 (the old rule; printed, not asserted)', () => {
   const t0 = performance.now(), rows = A.AREA_CONTROLS.map(c => {
     const { R } = A.runArea(c.kind, full);
     return `| ${c.n} | ${c.name} | ${c.expect} | ${R.flashFail} / ${R.frames} | ${R.worst.flash.v} | ${R.redFail} |`;
   });
   const out = ['| # | control | expectation (new rule) | failing frames (old rule) | worst share | red failing |', '|---|---|---|---|---|---|', ...rows].join('\n');
   console.log(`\nflash controls, 640x360, fov 40, 3 s at 60 fps, current worker (${((performance.now() - t0) / 1000).toFixed(1)} s):\n${out}\n`);
-  assert.equal(rows.length, 14);
+  assert.equal(rows.length, 15);
 });

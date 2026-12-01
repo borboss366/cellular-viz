@@ -1,5 +1,5 @@
 // The remaining control sequences of the flash-gate brief (docs/CELLULAR_VIZ_BRIEF_FLASH_GATE.md, "Controls", as
-// amended by #420): the twelve that qa/flash-controls.mjs does not have. Same frame format and signature as its
+// amended by #420, and control 15 from #425): the thirteen that qa/flash-controls.mjs does not have. Same frame format and signature as its
 // controlFrame (RGBA8 = L, u'/0.7, v'/0.7, R/(R+G+B)); rows 1 and 9 stay there and are only listed here. Deterministic
 // (no Math.random, no Date) and grey (the existing white point). Nothing here changes a gate, a threshold or a list.
 import { CONTROLS, controlFrame, runWorker } from './flash-controls.mjs';
@@ -27,8 +27,11 @@ const BANDS = [
   { kx: 7, ky: 3, a: 0.08, hz: 0.29 },
   { kx: 2, ky: 5, a: 0.06, hz: 0.37 },
 ];
+// row 15: the same bands, every speed times FAST, so the median pixel makes 5 flashes a second (measured by the test:
+// 5.0 at the median, about 3 at the 10th percentile and 5.5 at the 90th; irregular bands have no single rate)
+const FAST = 24;
 
-/** the brief's 14 controls: #, name, the expectation under the new rule (none for a disputed one), where it lives */
+/** the brief's 15 controls: #, name, the expectation under the new rule (none for a disputed one), where it lives */
 export const AREA_CONTROLS = [
   { n: 1, kind: 'onoff', name: 'whole frame on/off at 5 a second', expect: 'fail', where: 'flash-controls.mjs onoff' },
   { n: 2, kind: 'onoff4', name: 'whole frame on/off at 4 a second', expect: 'fail', hz: 4 },
@@ -44,6 +47,7 @@ export const AREA_CONTROLS = [
   { n: 12, kind: 'fluid', name: 'slow irregular bands with a steady mean', expect: 'pass' },
   { n: 13, kind: 'small8', name: 'whole frame, a change of 8 % at 5 a second', expect: 'pass', hz: 5 },
   { n: 14, kind: 'bright', name: 'whole frame at 5 a second, both states above 0.80', expect: 'pass', hz: 5 },
+  { n: 15, kind: 'fluidFast', name: "fast irregular bands: 12's bands sped up to 5 a second per pixel, the mean steady", expect: 'disputed' },
 ].map(c => ({ where: `flash-controls-area.mjs ${c.kind}`, ...c }));
 const BY_KIND = Object.fromEntries(AREA_CONTROLS.map(c => [c.kind, c]));
 
@@ -91,21 +95,22 @@ function painter(kind, AW, AH, fov) {
       const d = deg(AW, fov, 0.5), px = 2 * d, py = 5 * d, starts = [0, 1, 2].map(k => Math.round(k * py / 3));
       return t => { const L = on(c.hz, t) ? HI : LO; return (x, y) => { if (x % px >= d) return LO; const v = y % py; return starts.some(s => v >= s && v < s + d) ? L : LO; }; };
     }
-    case 'fluid': {
+    case 'fluid': case 'fluidFast': {
       // sin(X + Y) = sin X cos Y + cos X sin Y, with X the band's x term and Y its y term minus the drift: the same
       // sum as sin(2π(kx x/AW + ky y/AH - hz t)), without four sines per pixel (the suite runs it at 640 x 360)
       const sx = BANDS.map(b => Float64Array.from({ length: AW }, (_, x) => Math.sin(2 * Math.PI * b.kx * x / AW)));
       const cx = BANDS.map(b => Float64Array.from({ length: AW }, (_, x) => Math.cos(2 * Math.PI * b.kx * x / AW)));
+      const k = kind === 'fluidFast' ? FAST : 1;
       return t => {
-        const sy = BANDS.map(b => Float64Array.from({ length: AH }, (_, y) => Math.sin(2 * Math.PI * (b.ky * y / AH - b.hz * t))));
-        const cy = BANDS.map(b => Float64Array.from({ length: AH }, (_, y) => Math.cos(2 * Math.PI * (b.ky * y / AH - b.hz * t))));
+        const sy = BANDS.map(b => Float64Array.from({ length: AH }, (_, y) => Math.sin(2 * Math.PI * (b.ky * y / AH - k * b.hz * t))));
+        const cy = BANDS.map(b => Float64Array.from({ length: AH }, (_, y) => Math.cos(2 * Math.PI * (b.ky * y / AH - k * b.hz * t))));
         return (x, y) => { let L = 0.4; for (let j = 0; j < BANDS.length; j++) L += BANDS[j].a * (sx[j][x] * cy[j][y] + cx[j][x] * sy[j][y]); return L; };
       };
     }
   }
 }
 
-/** one frame of control `kind` (any of the 14) at t s, as the tap writes it; rows 1 and 9 come from flash-controls.mjs */
+/** one frame of control `kind` (any of the 15) at t s, as the tap writes it; rows 1 and 9 come from flash-controls.mjs */
 export function areaFrame(kind, t, AW, AH, fov) {
   if (CONTROLS[kind]) return controlFrame(kind, t, AW, AH, fov);
   const at = painter(kind, AW, AH, fov)(t), px = new Uint8Array(AW * AH * 4);
