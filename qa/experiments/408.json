@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "id": "30-glyph-rain",
+  "page": "scene",
+  "note": "Promotion run for Glyph Rain (test set -> show set). The scene's query is exactly the test set's (experiments/test-set.json), on the metronome (clock=metronome&audio=clock), the beat the show gives (the box has no line input), seed 1 so it repeats. The shared gates (light, flash, GPU, beat match) run on it; they are what promotion needs. Its own build run (#396) never had them.",
+  "params": {
+    "s": "30-glyph-rain",
+    "speedKnob": "2",
+    "densityKnob": "3",
+    "colourKnob": "4",
+    "clock": "metronome",
+    "audio": "clock",
+    "capture": "1",
+    "beatKnob": "1",
+    "seed": "1"
+  },
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "set",
+      "params": {}
+    }
+  ],
+  "shared": {
+    "variants": [
+      "set"
+    ],
+    "default": false
+  },
+  "record": {
+    "stills": 1
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    }
+  ]
+}
