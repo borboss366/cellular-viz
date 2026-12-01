@@ -141,13 +141,27 @@ expectation:
 | 6 | One block of 20 % of the window flashing at 5 a second | pass |
 | 7 | A disc of 30 % of a window at 5 a second, centred where four window positions meet | fail |
 | 8 | A checkerboard swapping its squares at 5 a second, squares 2.5 degrees wide | fail |
-| 9 | A full-contrast grating drifting so each pixel changes 5 a second | **disputed** |
+| 9 | A full-contrast grating drifting so each pixel makes 5 full cycles (5 flashes) a second | **disputed** |
 | 10 | The same grating drifting slowly (each pixel under 2 a second) | pass |
 | 11 | Speckle: separate dots of half a degree, 30 % of the window in all, flashing together at 5 a second | **disputed** |
 | 12 | Slow irregular bands, as in a fluid, with a steady mean | pass |
 | 13 | A change of 8 % (under the 10 %) at 5 a second | pass |
 | 14 | A bright state above 0.80 on both sides | pass |
-| 15 | Fast irregular bands: control 12 sped up until each pixel changes 5 a second, the mean steady | **disputed** |
+| 15 | Fast noise, the case that looks like our fluids (defined below) | **disputed** |
+| 16 | A recorded stretch of Flow Lab ink at the middle setting, 10 s, as the gate saw it | **disputed** |
+
+"5 a second" in this table always means 5 full cycles, which is 5
+flashes and 10 transitions.
+
+**Control 15.** Noise in several octaves, the finest about half a
+degree to one degree across, drifting so that the median pixel makes
+5 full cycles a second. A fixed seed (no `Math.random`). Each pixel's
+swing is at least 0.10 with its darker state under 0.80. The frame
+mean stays within 0.01. A sped-up control 12 would not do: four sine
+bands are a wide grating, which is control 9 again.
+
+**Control 16** is not synthetic. It is the frames of ink that failed
+on #400, kept at a fixed rate. The box says how it stores them.
 
 The squares of control 8 are far above the 0.1 degree of the
 standard's exception for fine patterns, so it tests the rule and not
@@ -156,34 +170,49 @@ the exception.
 If a control with an expectation disagrees, the rule is wrong and is
 not adopted.
 
-### What the first table showed (owner, 1 Dec, on #421)
+### What the first table showed (owner, 1 Dec, on #421; corrected after the box's review on #425)
 
-The Mac builders ran all fourteen through the **current** worker. It
-already gives the expected verdict on every control that has one
-(control 3 fails on 2 of 180 frames, a rounding at exactly one
-second). So these controls prove a rule is not broken. They do not
-show that a new rule is better than the old one. Only the disputed
-controls can.
+The Mac builders ran the first fourteen through the **current**
+worker. Thirteen give the expected verdict. **Control 3 does not:**
+2 failing frames of 180, and the gate is zero failing frames. The
+cause is in #421: at exactly 3 a second four flashes span exactly one
+second, and `ring > t - 1000` on float frame times lets the fourth
+in.
 
-Second, the scattered share will not clear our failing scenes. If
-80 % of a window's pixels each flash 4 times a second, then in an
-average 100 ms about 0.8 x 4 / 10 = 32 % of them go up. That is over
-25 %, again and again. Ink (69 to 81 %) and kh are in that range. So
-the scattered share is close to the old rule for them, and only the
-connected share would change their verdict. The connected share is
-also the one that passes a fast grating.
+- The box settles that boundary on purpose, in the old rule and in
+  the new one: a second is half-open, and is counted on whole frames.
+- Control 3 passes under both rules before any table is compared.
+- This is a change to the gate, so it waits for 4 Dec like the rest.
 
-So the whole question is one question: **does texture that moves
-fast, with no area changing as a whole, count as flashing?** Controls
-9, 11 and 15 ask it, and the outside tool answers it. Control 15 is
-the one that looks like our fluids, and was missing.
+Apart from that boundary, the old rule already agrees with every
+control that has an expectation. So those controls prove a rule is
+not broken. They do not show that a new rule is better. Only the
+disputed controls can.
 
-- If the tool passes 9, 11 and 15: the connected share gates.
-- If it fails them: the old rule was about right, the scattered share
-  gates, and Flow Lab's fix is in the scenes (slower or softer fine
-  structure), which is the user's decision to take or leave.
-- If it splits (say, fails the regular grating and passes the
-  irregular bands): bring the result to the owner before choosing.
+**The scattered share will probably not clear our failing scenes.**
+Where most of a window's pixels each flash several times a second, a
+quarter of them go up in most stretches of 100 ms. That is argued,
+not measured. So the run beside the old rule (step 1 below) also
+reports, for the worst window, the **mean number of up transitions a
+second over all its pixels**, uncapped (the heat map of #413 stops at
+4). That number, not the argument, says how far a scene is from the
+line. Known so far: ink's worst window is 69 to 81 %; kh is 79 to
+84 % at beat gain 1 and 32.7 % at gain 0.
+
+**Two questions go to the outside tool, and it may answer them
+differently.**
+
+- **A. Does texture that moves fast, with no area changing as a
+  whole, count as flashing?** Controls 9, 15 and 16.
+- **B. Do separate small regions that flash in step add up?**
+  Control 11. Its dots really do change together.
+
+| A (9, 15, 16) | B (11) | Then |
+|---|---|---|
+| fail | either | The old rule was about right. The scattered share gates. Flow Lab's fix is in the scenes (slower or softer fine structure), which the user takes or leaves. |
+| pass | pass | The connected share gates. |
+| pass | fail | The connected share gates, and regions that change in the same frames add up. How "in the same frames" is told from a moving front is not designed here; the box brings the tool's numbers to the owner first. |
+| 9, 15 and 16 disagree among themselves | | To the owner before anything is chosen. A regular grating may be judged as a pattern, which is another rule than flashing. |
 
 ## How it is brought in
 
@@ -192,11 +221,29 @@ the one that looks like our fluids, and was missing.
    and the worst window's numbers under each. The evidence from #413
    (clips, the plot, the heat map) goes with any scene where they
    differ.
-2. **A second opinion.** Run all fifteen controls, and the evidence
-   clips of two or three scenes (first those where the scattered and
-   the connected share disagree), through an existing analysis tool the standard itself lists
-   (the Trace Center's PEAT) and put its verdict beside ours. If it
-   cannot be run, say so; do not skip it silently.
+2. **A second opinion, from two outside tools.**
+   - **IRIS** (Electronic Arts, open source, BSD-3) on the box. It
+     reads video files, finds luminance flashes, red flashes and
+     regular patterns, and writes a result per frame. The box builds
+     it and runs every control and clip through it. Its thresholds
+     are its own; the report states them beside ours.
+   - **PEAT** (the Trace Center's tool, which the standard lists) on
+     the disputed controls and the ink clip at least. It runs on
+     Windows only and takes AVI at 1024 by 768, 25 or 30 frames a
+     second. Its guide says it is made for web content and software,
+     not for commercial video or games; that is our case. Nobody in
+     the teams has Windows: the user says whether he can run it (a
+     virtual machine will do). If not, IRIS stands alone and the
+     report says so.
+   - **The files.** The box renders each control frame by frame to a
+     constant-rate file at real speed: 30 frames a second, 1024 by
+     768 for PEAT, the control's pattern laid out for that tool's
+     window (341 by 256). Never the evidence clips of #413: those are
+     webm with uneven frame times, and one is quarter speed. Control
+     4 (15 a second) is one frame on, one off at 30; say so in the
+     table. Control 16 is resampled to 30 and the report says how.
+   - If the two tools disagree on a disputed control, both verdicts
+     go to the owner. Neither is skipped silently.
 3. **The user signs off** on the table. Then the new rule gates and
    the per-pixel count stays in the report as "texture flicker", not
    gated.
