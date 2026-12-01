@@ -147,6 +147,7 @@ expectation:
 | 12 | Slow irregular bands, as in a fluid, with a steady mean | pass |
 | 13 | A change of 8 % (under the 10 %) at 5 a second | pass |
 | 14 | A bright state above 0.80 on both sides | pass |
+| 15 | Fast irregular bands: control 12 sped up until each pixel changes 5 a second, the mean steady | **disputed** |
 
 The squares of control 8 are far above the 0.1 degree of the
 standard's exception for fine patterns, so it tests the rule and not
@@ -155,6 +156,35 @@ the exception.
 If a control with an expectation disagrees, the rule is wrong and is
 not adopted.
 
+### What the first table showed (owner, 1 Dec, on #421)
+
+The Mac builders ran all fourteen through the **current** worker. It
+already gives the expected verdict on every control that has one
+(control 3 fails on 2 of 180 frames, a rounding at exactly one
+second). So these controls prove a rule is not broken. They do not
+show that a new rule is better than the old one. Only the disputed
+controls can.
+
+Second, the scattered share will not clear our failing scenes. If
+80 % of a window's pixels each flash 4 times a second, then in an
+average 100 ms about 0.8 x 4 / 10 = 32 % of them go up. That is over
+25 %, again and again. Ink (69 to 81 %) and kh are in that range. So
+the scattered share is close to the old rule for them, and only the
+connected share would change their verdict. The connected share is
+also the one that passes a fast grating.
+
+So the whole question is one question: **does texture that moves
+fast, with no area changing as a whole, count as flashing?** Controls
+9, 11 and 15 ask it, and the outside tool answers it. Control 15 is
+the one that looks like our fluids, and was missing.
+
+- If the tool passes 9, 11 and 15: the connected share gates.
+- If it fails them: the old rule was about right, the scattered share
+  gates, and Flow Lab's fix is in the scenes (slower or softer fine
+  structure), which is the user's decision to take or leave.
+- If it splits (say, fails the regular grating and passes the
+  irregular bands): bring the result to the owner before choosing.
+
 ## How it is brought in
 
 1. **Beside the old rule first.** Both run on every set and test-set
@@ -162,7 +192,7 @@ not adopted.
    and the worst window's numbers under each. The evidence from #413
    (clips, the plot, the heat map) goes with any scene where they
    differ.
-2. **A second opinion.** Run all fourteen controls, and the evidence
+2. **A second opinion.** Run all fifteen controls, and the evidence
    clips of two or three scenes (first those where the scattered and
    the connected share disagree), through an existing analysis tool the standard itself lists
    (the Trace Center's PEAT) and put its verdict beside ours. If it
