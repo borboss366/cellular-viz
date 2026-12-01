@@ -214,6 +214,20 @@ differently.**
 | pass | fail | The connected share gates, and regions that change in the same frames add up. How "in the same frames" is told from a moving front is not designed here; the box brings the tool's numbers to the owner first. |
 | 9, 15 and 16 disagree among themselves | | To the owner before anything is chosen. A regular grating may be judged as a pattern, which is another rule than flashing. |
 
+## Status: parked (the user, 1 Dec)
+
+The outside tools are postponed, and without them questions A and B
+have no answer. So the rule does not change:
+
+- **The current per-pixel gate stays the gate.** No connected share,
+  no scattered share, no new verdicts.
+- Flow Lab kh and ink stay out of the show set, or the user rules on
+  them by eye as he did for the Shape Shifters on 30 Oct.
+- What may still be done after 4 Dec, because it needs no outside
+  tool: the one-second boundary (control 3), the controls as tests of
+  the current gate, and the uncapped transition rate in the report.
+- Nobody builds the new rule until the user takes this up again.
+
 ## How it is brought in
 
 1. **Beside the old rule first.** Both run on every set and test-set
@@ -221,18 +235,16 @@ differently.**
    and the worst window's numbers under each. The evidence from #413
    (clips, the plot, the heat map) goes with any scene where they
    differ.
-2. **A second opinion, from two outside tools.**
+2. **A second opinion, from two outside tools. Postponed (the user,
+   1 Dec): neither is run for now.** What is written here is kept for
+   when it is taken up.
    - **IRIS** (Electronic Arts, open source, BSD-3) on the box. It
      reads video files, finds luminance flashes, red flashes and
-     regular patterns, and writes a result per frame. The box builds
-     it and runs every control and clip through it. Its thresholds
-     are its own; the report states them beside ours.
-   - **PEAT** (the Trace Center's tool, which the standard lists)
-     is **postponed** (the user, 1 Dec). It runs on Windows only and
-     takes AVI at 1024 by 768, 25 or 30 frames a second, and nobody
-     in the teams has Windows. IRIS decides alone for now. PEAT comes
-     back only if IRIS's verdict on a disputed control is unclear, or
-     before a show for a public the user does not know.
+     regular patterns, and writes a result per frame. It is the first
+     to run: it can be automated on every control and scene.
+   - **PEAT** (the Trace Center's tool, which the standard lists). It
+     runs on Windows only and takes AVI at 1024 by 768, 25 or 30
+     frames a second; nobody in the teams has Windows.
    - **The files.** The box renders each control frame by frame to a
      constant-rate file at real speed: 30 frames a second, the size
      IRIS is given stated in the report. Never the evidence clips of #413: those are
