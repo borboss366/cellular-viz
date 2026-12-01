@@ -113,7 +113,7 @@ test('32 walk: steps fall on the beat\'s divisions (one step per division at eac
     run(W, { secs: 12, knobs: { speed }, each: (W, t, beats, f) => {
       if (t < 4) return;   // the pull has settled
       for (const c of shown(W)) {
-        if (c.stop > 0) continue;
+        if (c.stop > 0 || c.pause > 0) continue;   // stopped or pausing: off the grid until it walks on
         const err = ((c.cyc - beats * div / 2) % 0.5 + 0.5) % 0.5;   // a step boundary every half cycle
         worst = Math.max(worst, Math.min(err, 0.5 - err));
       }
@@ -121,6 +121,34 @@ test('32 walk: steps fall on the beat\'s divisions (one step per division at eac
     assert.equal(W.metrics.division, 4 * div);
     assert.ok(worst < 0.02, `speed ${speed}: off the grid by ${worst} cycles`);
     log(`speed ${speed}: ${div} step(s) a beat, division metric ${W.metrics.division}, worst off-grid ${worst.toExponential(2)} cycles`);
+  }
+});
+
+test('32 rows: fill the frame (far y about 0.14, near about 0.89, feet and raised claws on screen); crabs in a row stay spread', () => {
+  const top = M.rowY(0) - M.ROW.CLAWS_UP * M.rowSize(0) * (1 + M.ROW.SIZE_JITTER) / 540;
+  const bottom = M.rowY(M.CROWD.ROWS - 1) + (M.ROW.FEET + M.RANGE.BOUNCE[1]) * M.rowSize(M.CROWD.ROWS - 1) * (1 + M.ROW.SIZE_JITTER) / 540;
+  assert.ok(Math.abs(M.rowY(0) - 0.14) < 0.02 && Math.abs(M.rowY(M.CROWD.ROWS - 1) - 0.9) < 0.02);
+  assert.ok(top > 0 && bottom < 1, `far claw tips ${top}, near feet ${bottom}`);
+  log(`rows at y ${Array.from({ length: M.CROWD.ROWS }, (_, r) => M.rowY(r).toFixed(3)).join(' ')}; far claw tips reach ${(top * 540).toFixed(0)} px, near feet ${(bottom * 540).toFixed(0)} px of 540`);
+  // spacing: centre distance to the row neighbour, in whole-crab widths, sampled each second for 3 minutes
+  for (const crowd of [0, 0.5, 1]) {
+    const W = M.crowdCreate(21), tight = { n: 0, all: 0 };
+    let pauses = 0, prevPause = new Map();
+    run(W, { secs: 180, knobs: { crowd }, input: (inp, trig, f) => { if (f === 5000) trig.turn = true; }, each: (W, t, b, f) => {
+      for (const c of shown(W)) { const was = prevPause.get(c.i) || 0; if (c.pause > 0 && was === 0) pauses++; prevPause.set(c.i, c.pause); }
+      if (f % 60 || t < 10) return;
+      for (let r = 0; r < M.CROWD.ROWS; r++) {
+        const row = shown(W).filter(c => c.row === r).sort((a, b) => a.x - b.x);
+        for (let j = 0; j < row.length && row.length > 1; j++) {
+          const a = row[j], o = row[(j + 1) % row.length], d = ((o.x - a.x) % 1 + 1) % 1;
+          const meanGap = 1 / row.length, whole = M.ROW.WHOLE * (a.size + o.size) / 2 / (540 * W.aspect);
+          tight.all++; if (d < 0.5 * Math.min(whole, meanGap)) tight.n++;
+        }
+      }
+    } });
+    const share = tight.n / tight.all;
+    assert.ok(share < 0.05, `crowd ${crowd}: ${(100 * share).toFixed(1)} % of neighbours closer than half a crab (or half the row's mean spacing)`);
+    log(`crowd ${crowd}: ${(100 * share).toFixed(2)} % of ${tight.all} neighbour samples closer than half a crab / half the mean spacing; ${pauses} pauses in 3 min`);
   }
 });
 
