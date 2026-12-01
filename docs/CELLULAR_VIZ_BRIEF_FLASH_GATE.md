@@ -227,23 +227,21 @@ differently.**
      regular patterns, and writes a result per frame. The box builds
      it and runs every control and clip through it. Its thresholds
      are its own; the report states them beside ours.
-   - **PEAT** (the Trace Center's tool, which the standard lists) on
-     the disputed controls and the ink clip at least. It runs on
-     Windows only and takes AVI at 1024 by 768, 25 or 30 frames a
-     second. Its guide says it is made for web content and software,
-     not for commercial video or games; that is our case. Nobody in
-     the teams has Windows: the user says whether he can run it (a
-     virtual machine will do). If not, IRIS stands alone and the
-     report says so.
+   - **PEAT** (the Trace Center's tool, which the standard lists)
+     is **postponed** (the user, 1 Dec). It runs on Windows only and
+     takes AVI at 1024 by 768, 25 or 30 frames a second, and nobody
+     in the teams has Windows. IRIS decides alone for now. PEAT comes
+     back only if IRIS's verdict on a disputed control is unclear, or
+     before a show for a public the user does not know.
    - **The files.** The box renders each control frame by frame to a
-     constant-rate file at real speed: 30 frames a second, 1024 by
-     768 for PEAT, the control's pattern laid out for that tool's
-     window (341 by 256). Never the evidence clips of #413: those are
+     constant-rate file at real speed: 30 frames a second, the size
+     IRIS is given stated in the report. Never the evidence clips of #413: those are
      webm with uneven frame times, and one is quarter speed. Control
      4 (15 a second) is one frame on, one off at 30; say so in the
      table. Control 16 is resampled to 30 and the report says how.
-   - If the two tools disagree on a disputed control, both verdicts
-     go to the owner. Neither is skipped silently.
+   - IRIS's own thresholds (the size of a change, the area, the
+     rate) are read from its source and put beside ours. Where they
+     differ from the standard's, the report says which is stricter.
 3. **The user signs off** on the table. Then the new rule gates and
    the per-pixel count stays in the report as "texture flicker", not
    gated.
