@@ -257,3 +257,41 @@ are not tuned to any recording. madmom's own settings are untouched.
   reports the same spread table as before (target: the median under
   0.5 %), and re-scores the session to show the time on the beat did
   not fall.
+
+### Task 6, corrected (1 Dec): "odd" is measured in milliseconds
+
+The head found that the rule above cannot meet its own check. A step
+from 120 to 128 BPM is 6.7 %, under the 12 % threshold, so it is not
+seen as a change: the average reads 123 after three beats and reaches
+128 on the seventh. The owner wrote a check the rule could not pass.
+
+The correction replaces the percentage with a time, taken from the
+only thing the threshold is there for, madmom's 10 ms grid:
+
+- A gap is **odd** when it differs from the current period by more
+  than **15 ms** (one and a half grid steps).
+- One odd gap is ignored, as before.
+- Two odd gaps in a row that agree with each other **within 15 ms**
+  are a tempo change, and the window restarts from them.
+- A long gap followed by a short one (a beat placed late, then the
+  next on time) is not a change; both are left out of the fit.
+
+Why a time and not a lower percentage: the grid's error is 10 ms at
+every tempo, so a fixed time keeps the same margin at 90 BPM and at
+180. Grid noise alone cannot reach 15 ms; a dropped or added beat is
+far beyond it; and 120 to 128 moves the gap by 31 ms, so it is
+followed within three beats. A change smaller than 15 ms per beat
+(about 3 % at 128) is taken up by the average over a few beats, where
+the error it leaves is small.
+
+Checks, replacing the two affected lines above:
+- a step from 120 to 128 reads within 0.5 % of 128 by the third beat
+  after the step, and so does a step from 128 to 120;
+- a 2 % ramp over 16 beats is followed with less than 1 % lag, with no
+  window restart during it;
+- on a 10 ms grid at 90, 128 and 180 BPM, no restart ever happens at a
+  steady tempo (1000 beats each).
+
+The numbers are now 8 beats, 15 ms and two in a row. They come from
+the grid, not from a recording. This is a short follow-up to the
+merged change; it is not needed for the session of 1 Dec.
