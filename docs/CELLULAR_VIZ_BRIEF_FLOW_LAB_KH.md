@@ -90,8 +90,11 @@ picks:
 
 - Replay test: kh at beat gain 0 is identical to main's kh, frame for
   frame; ink and vortex are identical at every gain.
-- The box's flash and light rows on kh at gains 0, 1 and 3, at the
-  test set's query. All gated.
+- The box's flash and light rows on kh and ink at the test set's
+  query with no knob moved (beat gain 1): gated. The same rows at
+  beat gain 0 and 3 are run and reported, not gated: the user's rule
+  (29 Nov, again 1 Dec) is that gates judge a scene at its middle
+  setting and the knob ends are his to judge.
 - The frame's mean luminance swing per kick at gain 1 and 3, stated
   and tested.
 - `tools/frame-time.mjs` beside another set scene, as before.
