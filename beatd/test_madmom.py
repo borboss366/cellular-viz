@@ -6,9 +6,10 @@ real-time pace -> core.run -> the madmom source. Expected beat k is heard at sta
   - after WARMUP_S = 4 s, every expected beat has exactly one reported beat within MATCH_MS = 35 ms (the brief's own
     scoring window, task 4), and no reported beat from then until half a period after the last click is further than
     35 ms from every expected beat; the worst and the median error go to stderr
-  - bpm in the last message of the click part (t up to start_ms + 30 s, where the noise alone begins) is within 1 bpm
-    of the track's tempo. The DBN's tempo is 60 / its last beat interval in 10 ms frames, so at 128 bpm it reads 127.7
-    or 130.4 from beat to beat (47 or 46 frames); every reading of the click part's last 10 s is logged to stderr
+  - bpm in the last message of the click part (t up to start_ms + 30 s, where the noise alone begins) is within
+    BPM_TOL = 0.3 % of the track's tempo (the brief's task 6 bound). The source reports beatd/tempo.py's fit, the mean
+    gap of the last 8 beats: at 128 bpm 7 gaps of 46 or 47 frames span 328 or 329, 128.05 or 127.66, where the DBN's
+    own last gap read 127.7 or 130.4 from beat to beat; every reading of the click part's last 10 s is logged to stderr
   - every read() result passes core.message (core.run checks each one; none may be refused); the state goes waiting,
     then locked, and stays locked from the first locked message to the end of the click part
   - CPU, in the feeding thread's CPU time per block's feed, after the first: the 99th percentile at most P99_FEED_MS =
@@ -42,7 +43,7 @@ from .sources import madmom as madmom_source
 checks = 0
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CLICK_S, NOISE_S, WARMUP_S = 30.0, 4.0, 4.0
-MATCH_MS, BPM_TOL, P99_FEED_MS, MAX_FEED_MS, FIRST_FEED_MS = 35.0, 1.0, 5.0, 10.0, 20.0
+MATCH_MS, BPM_TOL, P99_FEED_MS, MAX_FEED_MS, FIRST_FEED_MS = 35.0, 0.003, 5.0, 10.0, 20.0
 
 
 def log(m):
@@ -141,7 +142,8 @@ def track(click, bpm, tmp):
     playing = [m for m in sent if m['t'] <= end_ms]
     seen = sorted(set(m['bpm'] for m in playing if m['t'] > end_ms - 10000.0))
     log(f'beatd test_madmom: {bpm} bpm: bpm readings in the click part\'s last 10 s: {seen}')
-    ok(abs(playing[-1]['bpm'] - bpm) <= BPM_TOL, f'{bpm} bpm: bpm at the end {playing[-1]["bpm"]} (within {BPM_TOL:g})')
+    ok(abs(playing[-1]['bpm'] / bpm - 1) <= BPM_TOL, f'{bpm} bpm: bpm at the end {playing[-1]["bpm"]} (within '
+                                                    f'{BPM_TOL * 100:g} %)')
     states = [m['state'] for m in playing]
     ok(states[0] == 'waiting' and 'locked' in states, f'{bpm} bpm: the state starts waiting, then locks '
                                                       f'({states[:3]})')

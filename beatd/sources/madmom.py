@@ -10,18 +10,23 @@ madmom and numpy are imported in the constructor, so plain python3 imports beatd
 
 read(now_ms) -> None before the first beat, else { t, beats, bpm, confidence, state }:
   t           now_ms
-  bpm         the DBN's own tempo (60 / the interval between its last two beats)
+  bpm         fitted over the recent beats by beatd/tempo.py (the mean gap of the last 8 beats, one odd gap left out;
+              brief task 6), fed each beat's reported time; before the second beat, the DBN's own tempo as before
   beats       fractional beats since this source's first beat, extrapolated to now_ms:
-              (beats seen - 1) + (now_ms - last beat) / period, the period from that bpm
+              (beats seen - 1) + (now_ms - last beat) / period, the period from the DBN's own tempo (60 / the
+              interval between its last two beats), as before task 6: the brief keeps the beat count and the state
+              exactly as they were, so they do not take the fitted tempo
   confidence  madmom's own number: the RNN's beat activation (0-1) at the frame of the last beat. No other score.
   state       'waiting' until two beats have been seen; then 'locked' while the last beat is less than 2 periods old,
-              'lost' after that
+              'lost' after that (2 of the DBN's own periods, as beats)
 madmom's online DBN has no threshold and may keep reporting beats on a noise floor; the state can stay 'locked' then,
 and the low confidence is what shows it: 0.006-0.023 on noise against a median of 0.29 on the 128 bpm clicks (but 0.023
 on the 120 bpm clicks, where its beat lands one frame before the activation peak; beatd/test_madmom.py logs both).
 A beat madmom reports on a block's frame gets that block's t_wall_ms (madmom's own frame time, the convention of the
 smoke script's numbers), plus DELAY_MS.
 """
+from ..tempo import Tempo
+
 # The source's look-back constant, added to every beat (t_wall_ms + DELAY_MS), one for every track, never tuned per
 # track. From the QA box's click-delay step (#401, qa/bakeoff.sh) on the click sections of session mac-3 (30 Nov,
 # #389): live madmom's beats come about 18 ms before the click, so +18 moves them onto it. (The first estimate, from
@@ -82,6 +87,7 @@ class MadmomSource:
         self.buf = self._Buffer(self.frame_size)
         self.frames = 0
         self.seen, self.last_ms, self.last_act = 0, None, 0.0
+        self.tempo = Tempo()
 
     def feed(self, samples, t_wall_ms):
         if len(samples) != HOP:
@@ -96,13 +102,15 @@ class MadmomSource:
         if len(beats):      # one frame in, so at most one beat out, on this frame
             self.seen += 1
             self.last_ms = t_wall_ms + DELAY_MS
+            self.tempo.add(self.last_ms)
             self.last_act = float(np.asarray(act).ravel()[-1])
 
     def read(self, now_ms):
         if not self.seen:
             return None
-        bpm = float(self.dbn.tempo)
-        period = 60000.0 / bpm
+        own = float(self.dbn.tempo)
+        period = 60000.0 / own   # beats and state: the DBN's last gap, unchanged by task 6
+        bpm = own if self.tempo.bpm is None else self.tempo.bpm
         since = now_ms - self.last_ms
         if self.seen < 2:
             state = 'waiting'
