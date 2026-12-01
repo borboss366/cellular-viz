@@ -23,7 +23,7 @@ test('32 host: MACROS, TRIGGERS and DETAIL are well formed (#85 manifest)', () =
     assert.equal(m.slot, `macro${i + 1}`); assert.ok(m.label, `${m.name} label`);
     assert.ok(m.default >= 0 && m.default <= 1, `${m.name} default`); assert.ok(['none', 'beat'].includes(m.quantise), `${m.name} quantise`);
   });
-  assert.ok(MACROS.every(m => m.default === 0.5), 'every knob starts in its middle');
+  assert.deepEqual(MACROS.map(m => m.default), [0.5, 0.5, 1], 'speed and crowd in their middle, colour at its top (by section)');
   assert.ok(!MACROS.some(m => m.name === 'intensity'), 'no intensity macro: the host would need intensityOf from the scene');
   assert.deepEqual(TRIGGERS.map(t => t.name), ['turn', 'wave']);
   assert.deepEqual(TRIGGERS.map(t => t.key), ['Z', 'X'], 'not B or ` (panic.js)');
@@ -121,7 +121,7 @@ test('32 host: scene.html?s=32-crab-walk runs through bootHost with this HOST (s
   const host = await bootHost({ window: win, document: doc, Clock: fakeClock(), AudioIn: fakeAudioIn(), importer: async () => mod });
   assert.ok(!host.failed, String(host.errors));
   assert.equal(doc.title, '32 · Crab Walk'); assert.equal(doc.documentElement.style.props['--h3'], '#ff5a4d');
-  assert.deepEqual(host.params.macro, [0.2, 0.5, 0.5]); assert.equal(host.params.crowdKnob, 6); assert.equal(host.params.speedKnob, 2);
+  assert.deepEqual(host.params.macro, [0.2, 0.5, 1]); assert.equal(host.params.crowdKnob, 6); assert.equal(host.params.speedKnob, 2);
   assert.deepEqual(log.inits, [{ width: 960, height: 540, seed: 7, renderScale: 0.5 }]);
   assert.equal(win.__qaNextDrop(5), 16, 'the drop hook: the next section start');
   win.tick();

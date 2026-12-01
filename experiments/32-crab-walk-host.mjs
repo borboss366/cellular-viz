@@ -7,11 +7,12 @@
 import { METRICS } from './32-crab-walk-math.mjs';
 
 // the step division and the hue are steps, so a turn of either lands on a beat (as 29's speed); the crowd is smooth.
+// colour starts at its top (the hue changes by section, the brief's look; the maths' KNOB_DEFAULT colour is 1 too)
 // No intensity macro: the brief has no light control, and the gates are not met by dimming (the skill, section 3)
 export const MACROS = [
   { slot: 'macro1', name: 'speed', label: 'speed (steps a beat)', default: 0.5, quantise: 'beat' },
   { slot: 'macro2', name: 'crowd', label: 'crowd', default: 0.5, quantise: 'none' },
-  { slot: 'macro3', name: 'colour', label: 'colour (top: by section)', default: 0.5, quantise: 'beat' },
+  { slot: 'macro3', name: 'colour', label: 'colour (top: by section)', default: 1, quantise: 'beat' },
 ];
 // Z and X as the other hosted scenes (not B or `: panic.js has those). A turn or a wave under way finishes before
 // another is taken; both start on the beat, so the crowd moves together with the music
