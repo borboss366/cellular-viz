@@ -315,3 +315,20 @@ Checks, replacing the two affected lines above:
 The numbers are now 8 beats, 15 ms and two in a row. They come from
 the grid, not from a recording. This is a short follow-up to the
 merged change; it is not needed for the session of 1 Dec.
+
+### Task 6: result and decision (1 Dec)
+
+- **Built:** #410 (the fit over 8 beats) and #412 (odd gaps in
+  milliseconds). Both pass the box's tests and the Mac run. The
+  smoke's 128 BPM click track reads 128.0 (it read 127.7 before).
+  Every unit check in "Task 6, corrected" passes on the 10 ms grid,
+  including 120 to 128 within 0.5 % by the third beat (0.446 %) and
+  no restart in 1000 steady beats at 90, 128 and 180 BPM.
+- **On real data:** the box replayed the 30 Nov live log through
+  #412's `tempo.py`. The median spread within 8-beat runs is
+  **0.61 %**, against the target of under 0.5 % (2.2 % before
+  task 6).
+- **Decision (the user, 1 Dec):** 0.61 % is good enough for now.
+  The rule stays as it is, with 8 beats, 15 ms and two in a row. No
+  further tuning toward 0.5 %. The question can be reopened if the
+  tempo is seen to flicker on the wall.
