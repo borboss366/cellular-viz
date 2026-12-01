@@ -70,7 +70,8 @@ export const METRICS = {
 export const KINDS = ['render', 'perf', 'audio', 'both'];   // #141: render = CPU (SwiftShader), perf = GPU, audio = a real track as the line input
 const TOP = ['$schema', 'version', 'id', 'page', 'note', 'params', 'resolutions', 'warmup', 'seconds', 'play', 'variants', 'sweep',
   'values', 'gates', 'checks', 'record', 'swipe', 'debug', 'timeoutMin', 'kind', 'audio', 'shared', 'renders', 'privacy',
-  'testSet'];   // the test set's opt-in and entry (qa/runner/test-set.mjs, read by test-pr.sh; the QA run ignores it)
+  'testSet',   // the test set's opt-in and entry (qa/runner/test-set.mjs, read by test-pr.sh); its *Knob names also mark knob ends
+  'knobs'];    // more knob params (names) than the set files give, for knob ends (below)
 const MAX_RUNS = 64;
 
 const isObj = x => x !== null && typeof x === 'object' && !Array.isArray(x);
@@ -122,9 +123,10 @@ export function validate(raw) {
       if (!isObj(v) || !LABEL_RE.test(v.name || '')) errs.push(`variants[${i}]: needs a name (letters, digits, . _ -, up to 40)`);
       else {
         checkParams(v.params ?? {}, `variants[${i}].params`, errs);
-        for (const k of Object.keys(v)) if (!['name', 'params', 'audio'].includes(k)) errs.push(`variants[${i}]: unknown field "${k}"`);
+        for (const k of Object.keys(v)) if (!['name', 'params', 'audio', 'knobEnd'].includes(k)) errs.push(`variants[${i}]: unknown field "${k}"`);
+        if (v.knobEnd !== undefined && v.knobEnd !== true) errs.push(`variants[${i}].knobEnd: only true (a knob end the runner can't see in the params); leave it out otherwise`);
       }
-      return { name: v && v.name, params: (v && v.params) || {}, ...(v && typeof v.audio === 'string' ? { audio: v.audio } : {}) };
+      return { name: v && v.name, params: (v && v.params) || {}, ...(v && typeof v.audio === 'string' ? { audio: v.audio } : {}), ...(v && v.knobEnd === true ? { knobEnd: true } : {}) };
     });
     const names = variants.map(v => v.name);
     if (new Set(names).size !== names.length) errs.push('variant names must be unique');
@@ -273,9 +275,14 @@ export function validate(raw) {
   // #188 PR1b: renders: true makes the conductor renders (renders.mjs) in QA_AUDIO_DIR/renders/ before the runs;
   // privacy: true logs every request and adds the Q10 row (privacy.mjs: POST only to same-origin /log)
   for (const k of ['renders', 'privacy']) if (raw[k] !== undefined && typeof raw[k] !== 'boolean') errs.push(`${k} must be true or false`);
+  // knobs: page params that are knob positions, besides the *Knob names of the page's set entries (knob ends, below)
+  const knobs = raw.knobs ?? [];
+  if (!Array.isArray(knobs) || knobs.length > 16 || !knobs.every(k => typeof k === 'string' && KEY_RE.test(k)))
+    errs.push('knobs: a list of up to 16 page params that set a knob\'s position, like ["speed", "turn"]');
   const exp = { version: VERSION, id: raw.id, page, note: raw.note || '', params, sizes, warmup, seconds, play, variants, sweep: raw.sweep || null,
     values: isObj(values) ? values : {}, gates: Array.isArray(gates) ? gates : [], checks, record, swipe, debug: isObj(debug) ? debug : {}, timeoutMin, kind, audio, audios, shared,
-    renders: raw.renders === true, privacy: raw.privacy === true };
+    renders: raw.renders === true, privacy: raw.privacy === true, knobs: Array.isArray(knobs) ? knobs.filter(k => typeof k === 'string') : [],
+    testSet: isObj(raw.testSet) ? raw.testSet : null };
   if (!errs.length) {
     const n = expand(exp).length;
     if (n > MAX_RUNS) errs.push(`${n} runs (variants × sweep × resolutions); keep it to ${MAX_RUNS}`);
@@ -301,6 +308,69 @@ export function expand(exp) {
 }
 export const query = params => new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString();
 
+// ---- knob ends (the user's rule, scene skill, 1 Dec) ----
+// Light, flash and GPU gates bind at the middle setting only: no knob moved, beat gain 1, every knob at its default.
+// Knob ends are run and reported, not gated: on a run at a knob end those rows are report-only (ℹ️, "would fail" or
+// "would pass"), marked "knob end, the user's call". Rows that check a value (value.*, errors, audio.*, truth.*) gate.
+// A run is at a knob end when its params (the file's params + the variant's)
+//   - set beatGain to anything but 1, or
+//   - set a knob param to a value the scene isn't played at. Knob params: the page's *Knob names in experiments/set.json,
+//     experiments/test-set.json and the file's testSet (speedKnob → speed; beatKnob is the beat gain), the #85 macro
+//     knobs macro1..macro8, and the file's "knobs" list. "Played at": the value that scene entry's query gives it, if
+//     any; with none, any value moves it (to run a knob at its middle, leave its param out).
+//   - or its variant says "knobEnd": true (a knob the params don't show, like a stored clock knob).
+export const KNOB_END = "knob end, the user's call";
+// the light (lum, clip) and frame-cost (fps, frame times, long frames) metrics of the experiment's own runs
+export const KNOB_END_METRIC = /^(?:lum\.(?:mean|min|max)|clip(?:\.mean)?|fps(?:\.p05)?|frameMs\.(?:p95|max)|longFrames)$/;
+const KNOB_PARAM = /^([a-z][A-Za-z0-9]*)Knob$/, MACRO_PARAM = /^macro[1-8]$/;
+
+/** the queries of the scene entries that show this page: set files ({scenes: [{page, query}]}) and the file's testSet */
+function sceneQueries(exp, params, sets) {
+  const all = [...(sets || []).flatMap(s => (isObj(s) && Array.isArray(s.scenes) ? s.scenes : [])), ...(isObj(exp.testSet) ? [exp.testSet] : [])];
+  const out = [];
+  for (const e of all) {
+    if (!isObj(e) || typeof e.page !== 'string' || e.page.replace(/\.html$/, '') !== exp.page) continue;
+    const q = isObj(e.query) ? e.query : {};
+    if (q.s !== undefined && q.s !== null && String(q.s) !== String(params.s ?? '')) continue;   // the scene host: its s
+    out.push(q);
+  }
+  return out;
+}
+
+/** why these params are at a knob end ('beatGain=3, speed=1'), or null at the middle. variant: its {knobEnd} */
+export function knobEnd(exp, params, { sets = [], variant = null } = {}) {
+  const why = [];
+  if (params.beatGain !== undefined && params.beatGain !== null && params.beatGain !== '' && Number(params.beatGain) !== 1) why.push(`beatGain=${params.beatGain}`);
+  const qs = sceneQueries(exp, params, sets);
+  const names = new Set(exp.knobs || []);
+  for (const q of qs) for (const k of Object.keys(q)) { const m = k.match(KNOB_PARAM); if (m && m[1] !== 'beat') names.add(m[1]); }
+  for (const k of Object.keys(params)) if (MACRO_PARAM.test(k)) names.add(k);
+  for (const k of names) {
+    if (params[k] === undefined || params[k] === null) continue;
+    const played = qs.map(q => q[k]).filter(v => v !== undefined && v !== null).map(String);
+    if (!played.includes(String(params[k]))) why.push(`${k}=${params[k]}`);
+  }
+  if (variant && variant.knobEnd === true) why.push('knobEnd');
+  return why.length ? why.join(', ') : null;
+}
+
+/** run label → why it is at a knob end (only the runs that are) */
+export function knobEnds(exp, sets = []) {
+  const out = new Map();
+  for (const r of expand(exp)) {
+    const why = knobEnd(exp, r.params, { sets, variant: exp.variants.find(v => v.name === r.base) || null });
+    if (why) out.set(r.label, why);
+  }
+  return out;
+}
+
+/** experiments/set.json and experiments/test-set.json from a page folder (missing or bad files: left out) */
+export function readSets(dir) {
+  const out = [];
+  for (const f of ['set.json', 'test-set.json']) { try { out.push(JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))); } catch {} }
+  return out;
+}
+
 /** metric value of one run result ({metrics, values}) */
 export function metricOf(run, m) { return m.startsWith('value.') ? run.values?.[m.slice(6)] : run.metrics?.[m]; }
 
@@ -308,8 +378,12 @@ export function metricOf(run, m) { return m.startsWith('value.') ? run.values?.[
  * gates against measured runs: [{name, ok, value}] (value: the worst run). missing: track names absent from
  * QA_AUDIO_DIR. A gate with a missing track, or whose runs were all skipped for one, is {ok: null, skipped: true}:
  * a report-only row, never a fail.
+ * sets: the set files (readSets) for knob ends: a light or frame-cost gate (KNOB_END_METRIC) gates only the runs at the
+ * middle setting; its knob-end runs are reported ("would fail" / "would pass"), and a gate with only knob-end runs is
+ * a report-only row marked KNOB_END.
  */
-export function evalGates(exp, runs, { missing = [] } = {}) {
+export function evalGates(exp, runs, { missing = [], sets = [] } = {}) {
+  const ends = knobEnds(exp, sets);
   return exp.gates.map(g => {
     const vs = g.variant === undefined ? null : list(g.variant), rs = g.resolution === undefined ? null : list(g.resolution).map(r => size(r).name);
     const matched = runs.filter(r => (!vs || vs.includes(r.variant) || vs.includes(r.base)) && (!rs || rs.includes(r.size.name)));
@@ -331,6 +405,15 @@ export function evalGates(exp, runs, { missing = [] } = {}) {
     const value = (fails.length ? `fails on ${fails.join(', ')} · ` : '') + seen.join(' · ');
     // report: true (an audio gate in its first week, #141): shown as a note with what it would say, never a fail
     if (g.report) return { name: `${name} (report-only)`, ok: null, skipped: true, value: `${fails.length ? 'would fail' : 'would pass'} · ${value}` };
+    // knob ends (the user's rule, 1 Dec): light and frame-cost rows gate the middle setting only
+    const atEnd = KNOB_END_METRIC.test(g.metric) ? mine.filter(r => ends.has(r.label)) : [];
+    if (atEnd.length) {
+      const endFails = fails.filter(l => ends.has(l)), midFails = fails.filter(l => !ends.has(l));
+      const endNote = `${KNOB_END} (${atEnd.map(r => `${r.label}: ${ends.get(r.label)}`).join('; ')}): ${endFails.length ? `would fail on ${endFails.join(', ')}` : 'would pass'}`;
+      if (atEnd.length === mine.length) return { name: `${name} (${KNOB_END})`, ok: null, skipped: true, value: `${endFails.length ? 'would fail' : 'would pass'} · ${endNote} · ${seen.join(' · ')}` };
+      // the note before the values: check.md cuts a cell at 280 characters
+      return { name, ok: !midFails.length, value: `${midFails.length ? `fails on ${midFails.join(', ')} · ` : ''}not gated: ${endNote} · ${seen.join(' · ')}` };
+    }
     return { name, ok: !fails.length, value };
   });
 }

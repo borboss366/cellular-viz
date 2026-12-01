@@ -80,6 +80,25 @@ and the build to `qa/builds.json` (start → running → finish, with `--swipe` 
 Pass or fail is in `state.json` (`recent`) and `/api/status`.
 Unlabelled PRs keep the page checks below.
 
+### Knob ends are reported, not gated (the user, 1 Dec)
+
+**Light, flash and GPU gates bind at the middle setting only (no knob moved, beat gain 1, every knob at its default).
+Knob ends are run and reported, not gated.** The runner does this itself, for every experiment:
+
+- `experiment.mjs` `knobEnd` finds the runs at a knob end: `beatGain` other than 1, a knob param (the page's `*Knob`
+  names in the PR's `experiments/set.json` and `test-set.json` and the file's `testSet`, `macro1`–`macro8`, the file's
+  `knobs`) at a value the scene isn't played at, or a variant with `"knobEnd": true`.
+- `evalGates`: an own gate on light or frame cost (`lum.*`, `clip`, `clip.mean`, `fps`, `fps.p05`, `frameMs.*`,
+  `longFrames`) gates the middle runs only; the knob-end runs are reported in the row ("not gated: knob end, the user's
+  call"), and a gate with only knob-end runs is an ℹ️ "would fail" / "would pass" row.
+- `shared.mjs`: a `shared.variants` pass at a knob end turns its flash, comfort (light) and GPU-time rows into ℹ️
+  rows named `… (knob end, the user's call)`; the default URL's pass always gates.
+- Rows that check a value (`value.*` like "g is 3", errors, beat match, clock booking, the drop row, the plumbing rows)
+  gate at every setting.
+
+The ℹ️ rows that would fail are in the PR comment under "Report-only, would fail". The rules and the full row list:
+[`qa/experiments/README.md`](../experiments/README.md), "Knob ends".
+
 ## Viewer at :8787 (a service too)
 
 `cellular-viz-viewer.service` only starts and stops the fixed script `qa/runner/viewer.sh` from RUNNER_HOME (main's

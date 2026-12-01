@@ -26,7 +26,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { gpuGate, unlock as gpuUnlock, GPU, renderHolders, watchForeign, closeTail } from './gpu.mjs';
 import { putJob, superseded, settleWaitMs } from './queue.mjs';
-import { loadFile, query as toQuery } from './experiment.mjs';
+import { loadFile, query as toQuery, readSets } from './experiment.mjs';
 import { historyEntry, commitPaths, reportFiles, buildDirs, messageFor } from './post.mjs';
 import { sync as boardSync } from './board.mjs';
 import { notesDir, shareNotes } from '../notes.mjs';
@@ -494,9 +494,11 @@ async function runExperiment(job, gate) {
     // rows join dest/check.md before builds finish. A qa-ready PR never reaches runBuild (its page builds are
     // dropped), so before this no labelled page was flash- or GPU-gated (16c, #124).
     const sharedPage = CFG.shared ? experimentPage({ page, tree, dest }) : null;
-    if (sharedPage) for (const pass of sharedPasses(exp, toQuery)) {
+    // A variant pass at a knob end (the user's rule, 1 Dec: light, flash and GPU gates bind at the middle only) gets
+    // those rows report-only; the PR's set files name the page's knobs.
+    if (sharedPage) for (const pass of sharedPasses(exp, toQuery, { sets: readSets(path.join(tree, 'experiments')) })) {
       const t0 = Date.now(), what = `${sharedPage}${pass.label ? ` (variant ${pass.label})` : ''}`;
-      try { await runShared({ run, tree, page: sharedPage, dest, timeoutMs: CFG.sharedMin * 60e3, query: pass.query, label: pass.label, log }); }
+      try { await runShared({ run, tree, page: sharedPage, dest, timeoutMs: CFG.sharedMin * 60e3, query: pass.query, label: pass.label, knobEnd: pass.knobEnd || null, log }); }
       catch (e) { log(`shared gates for ${what} could not run: ${e.message}`); }
       log(`shared gates for ${what} took ${((Date.now() - t0) / 60e3).toFixed(1)} min`);
     }

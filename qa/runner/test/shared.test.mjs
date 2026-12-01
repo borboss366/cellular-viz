@@ -109,8 +109,8 @@ test('experiment files: shared.variants names variants (≤ 2), default:false ne
   const base = { version: 1, id: '26-lattice-gas', params: { muted: 1 }, variants: [{ name: 'default' }, { name: 'fast', params: { bpm: 174, macro2: 0.9 } }] };
   const ok = validate({ ...base, shared: { variants: ['fast'] } });
   assert.deepEqual(ok.errors, []);
-  assert.deepEqual(sharedPasses(ok.exp, toQuery), [{ label: null, query: '' }, { label: 'fast', query: 'muted=1&bpm=174&macro2=0.9' }]);
-  assert.deepEqual(sharedPasses(validate({ ...base, shared: { variants: ['fast'], default: false } }).exp, toQuery), [{ label: 'fast', query: 'muted=1&bpm=174&macro2=0.9' }]);
+  assert.deepEqual(sharedPasses(ok.exp, toQuery), [{ label: null, query: '' }, { label: 'fast', query: 'muted=1&bpm=174&macro2=0.9', knobEnd: 'macro2=0.9' }]);
+  assert.deepEqual(sharedPasses(validate({ ...base, shared: { variants: ['fast'], default: false } }).exp, toQuery), [{ label: 'fast', query: 'muted=1&bpm=174&macro2=0.9', knobEnd: 'macro2=0.9' }]);
   assert.deepEqual(sharedPasses(validate(base).exp, toQuery), [{ label: null, query: '' }], 'no shared field: the default pass only');
   assert.match(validate({ ...base, shared: { variants: ['slow'] } }).errors.join(), /shared.variants/);
   assert.match(validate({ ...base, shared: { variants: ['fast', 'default', 'fast'] } }).errors.join(), /shared.variants/);
@@ -127,4 +127,50 @@ test('experimentPage: experiment builds get shared gates only for a real page wi
   assert.equal(experimentPage({ page: '24-paint-pour', tree, dest }), null);   // page not in the PR's tree
   fs.rmSync(path.join(dest, 'check.md'));
   assert.equal(experimentPage({ page: '16-neon-lines', tree, dest }), null);   // the run wrote no check.md
+});
+
+// knob ends (the user's rule, scene skill, 1 Dec): a pass at a knob end gets its light, flash and GPU rows report-only
+test('a knob-end variant pass: light, flash and GPU rows become ℹ️ would fail / would pass; the other rows gate', async () => {
+  const { tree, dest } = setup();
+  const rows = ['| flash capture | ✅ | 60 fps |', '| general flash: ≥ 4 flashes/s on ≤ 25 % of any 10° window | ❌ | 3109 failing frames |',
+    '| red flash: ≥ 4 flashes/s on ≤ 25 % of any 10° window | ✅ | 0 failing frames |', '| frame mean L ≤ 0.60 | ✅ | max 0.3 |',
+    '| 10° window mean L ≤ 0.80 | ❌ | max 0.9 |', '| window mean rises ≤ 0.25 in 100 ms | ❌ | max 0.31 |',
+    '| L ≥ 0.9 on ≤ 5 % of the frame, or ≤ 3 frames in a row | ✅ | max 1 % |', '| GPU p95 ≤ 7 ms and p99 ≤ 9 ms (standard at 1440p) | ❌ | p95 9.4 |',
+    '| scaled solo: 0 rAF frames > 20 ms | ❌ | 3 of 3600 |', '| GPU time measured | ❌ | method: none |',
+    '| beat match: every clock hit drawn in the first frame that reaches it (__qa.beatLog) | ❌ | 0 clock hits |', '| page errors | ✅ | none |',
+    '| frame mean L ≤ 0.60 | ⚠️ | not measured |'];
+  const run = async (cmd, a) => {
+    fs.writeFileSync(path.join(a[a.indexOf('--out') + 1], 'check.md'), `# check-shared\n\n| gate | result | detail |\n|---|---|---|\n${rows.join('\n')}\n`);
+    return { code: 0, out: '', err: '' };
+  };
+  await runShared({ run, tree, page: '29-neon-tunnel', dest, query: 'beatGain=3', label: 'g3', knobEnd: 'beatGain=3' });
+  const md = fs.readFileSync(path.join(dest, 'check.md'), 'utf8');
+  assert.ok(md.includes(`${HEADING} · variant g3 (?beatGain=3) · knob end, the user's call (beatGain=3): light, flash and GPU rows report-only`));
+  assert.deepEqual(gates(md), [
+    { name: 'fps p05 ≥ 55', ok: true },
+    { name: '[g3] flash capture', ok: true },
+    { name: '[g3] GPU time measured', ok: false },
+    { name: '[g3] beat match: every clock hit drawn in the first frame that reaches it (__qa.beatLog)', ok: false },
+    { name: '[g3] page errors', ok: true },
+  ], 'only the plumbing, beat and error rows still gate');
+  assert.ok(md.includes('| [g3] general flash: ≥ 4 flashes/s on ≤ 25 % of any 10° window (knob end, the user\'s call) | ℹ️ | would fail · knob end, the user\'s call: beatGain=3 · 3109 failing frames |'));
+  assert.ok(md.includes('| [g3] red flash: ≥ 4 flashes/s on ≤ 25 % of any 10° window (knob end, the user\'s call) | ℹ️ | would pass · '));
+  assert.ok(md.includes('| [g3] GPU p95 ≤ 7 ms and p99 ≤ 9 ms (standard at 1440p) (knob end, the user\'s call) | ℹ️ | would fail · '));
+  assert.ok(md.includes('| [g3] frame mean L ≤ 0.60 | ⚠️ | not measured |'), '⚠️ (not measured) rows stay as they are');
+  assert.equal((md.match(/\(knob end, the user's call\) \| ℹ️ \| would fail/g) || []).length, 5);
+  const { wouldFailRows } = await import('../pr-comment.mjs');
+  assert.equal(wouldFailRows(md).filter(r => /knob end/.test(r.name || JSON.stringify(r))).length, 5, 'the PR comment lists them as would fail');
+});
+
+test('a middle pass is untouched; sharedPasses marks the knob-end variants from beatGain and the set files', () => {
+  const md = '# x\n\n| gate | result | detail |\n|---|---|---|\n| general flash: ≥ 4 flashes/s on ≤ 25 % of any 10° window | ❌ | 12 failing frames |\n';
+  assert.ok(section(md).includes('| general flash: ≥ 4 flashes/s on ≤ 25 % of any 10° window | ❌ | 12 failing frames |'));
+  const sets = [{ scenes: [{ page: '29-neon-tunnel.html', query: { speedKnob: '2' } }] }];
+  const { errors, exp } = validate({ version: 1, id: '29-neon-tunnel', params: { labels: '0' },
+    variants: [{ name: 'g1' }, { name: 'g3', params: { beatGain: 3 } }, { name: 's1', params: { speed: 1 } }], shared: { variants: ['g3', 's1'] } });
+  assert.deepEqual(errors, []);
+  assert.deepEqual(sharedPasses(exp, toQuery, { sets }), [{ label: null, query: '' },
+    { label: 'g3', query: 'labels=0&beatGain=3', knobEnd: 'beatGain=3' }, { label: 's1', query: 'labels=0&speed=1', knobEnd: 'speed=1' }]);
+  assert.deepEqual(sharedPasses(validate({ version: 1, id: '29-neon-tunnel', variants: [{ name: 'g1', params: { beatGain: 1 } }], shared: { variants: ['g1'] } }).exp, toQuery, { sets }),
+    [{ label: null, query: '' }, { label: 'g1', query: 'beatGain=1' }], 'beat gain 1 is the middle');
 });

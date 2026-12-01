@@ -33,7 +33,7 @@ Check a file before pushing: `node qa/runner/experiment.mjs qa/experiments/57.js
 | `warmup` | `4` | seconds after load and Play before measuring |
 | `seconds` | `12` | measured seconds per run; `0` = no measured runs (checks and swipe only) |
 | `play` | `true` | press `#play` after load |
-| `variants` | one `default` | `[{"name": "quench", "params": {"scene": "quench"}}]`, params on top of `params` |
+| `variants` | one `default` | `[{"name": "quench", "params": {"scene": "quench"}}]`, params on top of `params`; `"knobEnd": true` marks a knob end the params don't show ("Knob ends", below) |
 | `sweep` | | `{"n": [150000, 1000000]}`: every value becomes a variant of every variant (`collide_n-150000`) |
 | `values` | `{}` | page expressions read at the end of each run: `{"crossings": "__qa.crossings"}` → metric `value.crossings` |
 | `gates` | `[]` | pass/fail bars, below |
@@ -45,6 +45,7 @@ Check a file before pushing: `node qa/runner/experiment.mjs qa/experiments/57.js
 | `kind` | `"both"` | what the run checks (#141): `"render"` (CPU: SwiftShader), `"perf"` (GPU: the 780M), `"audio"` (a real track as the page's line input, below), `"both"` (today's runs) |
 | `audio` | none | kind `"audio"` only: `{"track": "<name>", "from": s, "len": s, "noloop": true, "via": "fake"}`, or a list of named excerpts that variants pick with `"audio": "<name>"` (one browser per excerpt). Truths (clock PR 3c, `qa/runner/truth.mjs`): `"truth": true` (marker lead + references from `<track>.ref.beats`), `"step": 1.067` (the cut resampled after it), or `{"name", "synth": "metronome", "bpm", "len"}` for truth (a) |
 | `shared` | default URL | where the shared gates run: `{"variants": ["fast"], "default": true}`, below |
+| `knobs` | `[]` | page params that set a knob's position, beyond the page's `*Knob` names in the set files and `macro1`–`macro8`: a run that sets one is at a knob end ("Knob ends", below) |
 | `testSet` | none | the test set's opt-in (29 Nov): the scene's entry as in set.json. A hosted scene (the scene host, #374): `{"name": "Neon Rain", "page": "scene.html", "query": {"s": "30-neon-rain", "speedKnob": "2"}}`, with `experiments/30-neon-rain.mjs` added by the PR; a scene with its own page: `{"name": "Neon Rain", "page": "30-neon-rain.html", "query": {"speedKnob": "2"}}`. A PR with it that only adds new files (the scene's own) merges by itself after the box's test-pr.sh PASS, and its scene goes into `experiments/test-set.json` (`qa/runner/README.md`, "The test set"). The QA run ignores it |
 
 Unknown fields are errors, so a typo never passes silently. At most 64 runs (variants × sweep × resolutions).
@@ -56,6 +57,35 @@ Unknown fields are errors, so a typo never passes silently. At most 64 runs (var
 would pass, never a fail, for a gate in its first week).
 A gate holds on every run it applies to (all runs, or only the `variant` / `resolution` named; a sweep variant also
 answers to its parent's name). The report shows the value of every run and which ones failed.
+
+### Knob ends: run and reported, not gated (the user, 1 Dec)
+
+**Light, flash and GPU gates bind at the middle setting only: no knob moved, beat gain 1, every knob at its default.
+Knob ends are run and reported, not gated.** A scene is judged at its defaults; the ends of a knob are the VJ's call
+(`.claude/skills/webgl-scene/SKILL.md`, "Gates are not met by dimming"). So never dim a scene, or shrink a knob's
+range, to keep a knob end inside a gate.
+
+The runner decides which runs are at a knob end. A run is, when its params (the file's `params` + the variant's):
+
+- set `beatGain` to anything but 1 (`?beatGain=1` is the middle);
+- set a knob param to a value the scene isn't played at. Knob params are the page's `*Knob` names in
+  `experiments/set.json`, `experiments/test-set.json` and the file's own `testSet` (`speedKnob` → `speed`;
+  `beatKnob` is the beat gain), the #85 macros `macro1` … `macro8`, and the file's `"knobs": ["speed", "turn"]` for
+  any the set files don't name. "Played at": the value that scene's entry gives the param (Paint Pour's `tilt: "0"`);
+  with none, any value counts as moved. To run a knob at its middle, leave its param out.
+- or the variant says `"knobEnd": true`, for a knob the params don't show (a stored clock knob, a `qa…` override that
+  moves a knob). There is no `false`: a run the rules call a knob end can't be gated by hand.
+
+On a run at a knob end:
+
+| row | what happens |
+|---|---|
+| own gates on light and frame cost: `lum.mean`, `lum.min`, `lum.max`, `clip`, `clip.mean`, `fps`, `fps.p05`, `frameMs.p95`, `frameMs.max`, `longFrames` | the middle runs gate as before; the knob-end runs are reported after "not gated: knob end, the user's call (run: why): would fail on … / would pass". A gate that matches only knob-end runs is an ℹ️ row named `… (knob end, the user's call)` that says "would fail" or "would pass" |
+| shared gates on a knob-end variant (`shared.variants`, below): general and red flash, frame mean L, 10° window mean L, window rise, L ≥ 0.9, GPU p95/p99, scaled solo rAF frames | ℹ️ `[name] … (knob end, the user's call)` rows, "would fail" or "would pass", the heading says why (`beatGain=3`) |
+| rows that check a value: `value.*` ("g is 3", "rate is 2"), `errors`, `audio.*`, `truth.*`, `gpuBusy`, beat match, clock booking, page errors, the drop row, "GPU time measured", the capture and mash rows | gate as before |
+
+The PR comment lists the knob-end rows that would fail under "Report-only, would fail", so the user sees them and
+makes the call. The shared gates on the page's default URL are the middle setting by definition and always gate.
 
 | metric | what |
 |---|---|
@@ -158,7 +188,8 @@ After the experiment, the runner runs `qa/check-shared.mjs` (flash, comfort, GPU
 `"shared": {"variants": ["fast"]}` adds a pass at the `fast` variant's URL (the file's `params` plus the variant's
 `params`, as the runs load it), for worst cases the default URL never reaches. Up to 2 variant names. Their rows land
 under `## shared gates (qa/check-shared.mjs) · variant fast (?…)` with each gate named `[fast] …`, and they gate the
-build like the default pass. `"default": false` skips the default pass. Each pass is a full check-shared run, so
+build like the default pass, unless the variant is at a knob end: then its light, flash and GPU rows are report-only
+("Knob ends", above). `"default": false` skips the default pass. Each pass is a full check-shared run, so
 each variant adds several minutes to the build (bounded by `SHARED_TIMEOUT_MIN` per pass).
 
 ### Debug probes

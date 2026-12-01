@@ -344,3 +344,69 @@ test('board: a closed unmerged PR\'s builds go to Done like merged ones', () => 
   assert.equal(B.TARGET.closed, 'Done');
   assert.equal(B.TARGET.merged, 'Done');
 });
+
+// knob ends (the user's rule, scene skill, 1 Dec): light, flash and GPU gates bind at the middle setting only
+test('knobEnd: beatGain away from 1, a set file knob off its played value, the file\'s knobs list, knobEnd: true', () => {
+  const sets = [{ scenes: [{ name: 'Neon Tunnel', page: '29-neon-tunnel.html', query: { speedKnob: '2', turnKnob: '3' } }] },
+    { scenes: [{ name: 'Glyph Rain', page: 'scene.html', query: { s: '30-glyph-rain', speedKnob: '2', colourKnob: '4', colour: '0.5' } }] }];
+  const exp = E.validate({ version: 1, id: '29-neon-tunnel', knobs: ['light'], variants: [{ name: 'mid' }, { name: 'stored', knobEnd: true }] }).exp;
+  assert.equal(E.knobEnd(exp, {}, { sets }), null);
+  assert.equal(E.knobEnd(exp, { beatGain: 1 }, { sets }), null);
+  assert.equal(E.knobEnd(exp, { beatGain: '1' }, { sets }), null);
+  assert.equal(E.knobEnd(exp, { beatGain: 3 }, { sets }), 'beatGain=3');
+  assert.equal(E.knobEnd(exp, { beatGain: 0, speed: 1 }, { sets }), 'beatGain=0, speed=1');
+  assert.equal(E.knobEnd(exp, { beatKnob: '1', speedKnob: '2', qaTarget: '0,0' }, { sets }), null, 'knob numbers and other params move nothing');
+  assert.equal(E.knobEnd(exp, { light: 0 }, { sets }), 'light=0', 'the file\'s knobs list');
+  assert.equal(E.knobEnd(exp, {}, { sets, variant: exp.variants[1] }), 'knobEnd');
+  assert.equal(E.knobEnd({ ...exp, knobs: [] }, { speed: 1 }, { sets: [] }), null, 'no set entry, no knobs list: speed is just a param');
+  assert.equal(E.knobEnd({ ...exp, knobs: [] }, { macro2: 0.9, bpm: 174 }, { sets: [] }), 'macro2=0.9', 'the #85 macro knobs on any page');
+  const host = E.validate({ version: 1, id: '30-glyph-rain', page: 'scene', params: { s: '30-glyph-rain' } }).exp;
+  assert.equal(E.knobEnd(host, { s: '30-glyph-rain', colour: '0.5' }, { sets }), null, 'the value the set plays it at is the middle');
+  assert.equal(E.knobEnd(host, { s: '30-glyph-rain', colour: 1 }, { sets }), 'colour=1');
+  assert.equal(E.knobEnd(host, { s: '31-gauge-lattice', colour: 1 }, { sets }), null, 'another hosted scene\'s knobs are not this one\'s');
+  const ts = E.validate({ version: 1, id: '32-new', testSet: { name: 'New', page: '32-new.html', query: { gapKnob: '2' } } }).exp;
+  assert.equal(E.knobEnd(ts, { gap: 0 }), 'gap=0', 'the file\'s own testSet entry names knobs too');
+  assert.match(E.validate({ ...min, variants: [{ name: 'a', knobEnd: false }] }).errors.join(), /knobEnd: only true/);
+  assert.match(E.validate({ ...min, knobs: ['ok', 'bad name'] }).errors.join(), /knobs: a list/);
+});
+
+test('evalGates at knob ends: light and frame-cost gates gate the middle only; value gates still gate', () => {
+  const sets = [{ scenes: [{ page: '29-neon-tunnel.html', query: { speedKnob: '2' } }] }];
+  const { errors, exp } = E.validate({ version: 1, id: '29-neon-tunnel', values: { g: '__qa.beat.g' },
+    variants: [{ name: 'g1' }, { name: 'g3', params: { beatGain: 3 } }, { name: 's1', params: { speed: 1 } }],
+    gates: [{ metric: 'lum.mean', max: 40 }, { metric: 'fps.p05', min: 55, variant: ['g3', 's1'] }, { metric: 'value.g', equals: 3, variant: 'g3' },
+      { metric: 'clip', max: 1 }, { metric: 'lum.max', max: 50, report: true }] });
+  assert.deepEqual(errors, []);
+  const m = { 'g1@1080p': { 'lum.mean': 30, 'fps.p05': 60, clip: 2 }, 'g3@1080p': { 'lum.mean': 55, 'fps.p05': 40, clip: 0 }, 's1@1080p': { 'lum.mean': 35, 'fps.p05': 58, clip: 0 } };
+  const runs = E.expand(exp).map(r => ({ ...r, metrics: { ...m[r.label], 'lum.max': 60 }, values: { g: r.variant === 'g3' ? 3 : 1 } }));
+  const [lum, fps, g, clip, rep] = E.evalGates(exp, runs, { sets });
+  assert.equal(lum.ok, true, 'g3 is too bright, but at a knob end: not gated');
+  assert.match(lum.value, /not gated: knob end, the user's call \(g3@1080p: beatGain=3; s1@1080p: speed=1\): would fail on g3@1080p/);
+  assert.equal(fps.ok, null, 'only knob-end runs: a report-only row');
+  assert.equal(fps.skipped, true);
+  assert.equal(fps.name, 'fps.p05 ≥ 55 (g3, s1) (knob end, the user\'s call)');
+  assert.match(fps.value, /^would fail · knob end/);
+  assert.equal(g.ok, true, 'a value row gates at a knob end');
+  assert.equal(clip.ok, false, 'the middle run still fails');
+  assert.match(clip.value, /^fails on g1@1080p · not gated: knob end, the user's call \(.*\): would pass · g1@1080p 2 · /);
+  assert.equal(rep.ok, null, 'report: true stays as it was');
+  assert.match(rep.name, /\(report-only\)$/);
+  runs[1].values.g = 1;
+  assert.equal(E.evalGates(exp, runs, { sets })[2].ok, false, '"g is 3" fails when g is not 3');
+  assert.equal(E.evalGates(exp, runs)[0].ok, true, 'beatGain needs no set file');
+  const noSets = E.evalGates(exp, runs)[1];
+  assert.equal(noSets.ok, true, 'without the set file speed=1 is no knob: s1 (58) gates, g3 is reported');
+  assert.equal(noSets.skipped, undefined);
+  assert.match(noSets.value, /^not gated: knob end, the user's call \(g3@1080p: beatGain=3\): would fail on g3@1080p · /);
+  // the report-only row reads as "would fail" for the PR comment
+  const md = E.checkMd('t', [fps]);
+  assert.match(md, /\| fps\.p05 ≥ 55 \(g3, s1\) \(knob end, the user's call\) \| ℹ️ \| would fail · /);
+});
+
+test('readSets: set.json and test-set.json from a folder, missing ones left out', () => {
+  const d = fs.mkdtempSync(path.join(tmp, 'sets-'));
+  assert.deepEqual(E.readSets(d), []);
+  fs.writeFileSync(path.join(d, 'set.json'), JSON.stringify({ scenes: [{ page: 'a.html' }] }));
+  fs.writeFileSync(path.join(d, 'test-set.json'), '{bad');
+  assert.deepEqual(E.readSets(d), [{ scenes: [{ page: 'a.html' }] }]);
+});
