@@ -28,15 +28,20 @@ const BANDS = [
   { kx: 2, ky: 5, a: 0.06, hz: 0.37 },
 ];
 
-// row 15, fast noise (#425): seeded value noise in four octaves, 6°, 3°, 1.5° and 0.75° across (the finest within the
-// brief's 0.5-1°), each drifting its own way at NOISE_SPEED °/s. The speed puts the median pixel at 5 full cycles a
-// second by the 10 % rule (the test measures it; the brief fixes the rate, not the speed). Each octave is periodic over
-// the frame, centred and moves by wrapping, so the frame mean holds at 0.40; L = 0.40 + 0.18 x (sum, about -1.9..1.9)
-// stays inside about 0.05..0.75, so the darker state is always under 0.80 and nothing clips.
-const NOISE_SEED = 1, NOISE_SPEED = 92;
+// row 15, fast noise (#425, and the owner's review on #426): seeded value noise in three octaves, 1.5°, 0.75° and
+// 0.4° across, none larger, so a 10° window holds dozens of the coarsest cells and its mean barely moves while every
+// pixel is busy. The finest carries the most weight (1 : 0.6 : 0.3 from fine to coarse) and alone swings far past 0.10.
+// Each octave drifts its own way at NOISE_SPEED °/s: the speed that puts the median pixel at 5 full cycles a second by
+// the 10 % rule at 640 x 360 (the test measures it; the brief fixes the rate, not the speed), and under one finest
+// cell a frame at 60 fps (11/60 = 0.18° < 0.4°). Each octave is periodic over the frame, centred and moves by
+// wrapping, so the frame mean holds at 0.40; L = 0.40 + 0.16 x (sum, about -1.9..1.9) stays inside about 0.10..0.70,
+// so the darker state is always under 0.80 and nothing clips.
+const NOISE_SEED = 1, NOISE_SPEED = 11, NOISE_GAIN = 0.16;
 const OCTAVES = [
-  { deg: 6, a: 1, dir: 0.3 }, { deg: 3, a: 0.5, dir: 2.2 }, { deg: 1.5, a: 0.25, dir: 4.1 }, { deg: 0.75, a: 0.125, dir: 5.5 },
+  { deg: 1.5, a: 0.3, dir: 0.3 }, { deg: 0.75, a: 0.6, dir: 2.2 }, { deg: 0.4, a: 1, dir: 4.1 },
 ];
+/** control 15's numbers, for the test */
+export const NOISE = { seed: NOISE_SEED, speed: NOISE_SPEED, gain: NOISE_GAIN, octaves: OCTAVES };
 const hash01 = (i, j, o) => {   // a fixed integer hash to 0..1: the seed, not Math.random
   let h = Math.imul(i, 374761393) ^ Math.imul(j, 668265263) ^ Math.imul(o + 1, 1274126177) ^ Math.imul(NOISE_SEED, 2246822519);
   h = Math.imul(h ^ (h >>> 13), 1103515245); h ^= h >>> 16;
@@ -73,7 +78,7 @@ export const AREA_CONTROLS = [
   { n: 12, kind: 'fluid', name: 'slow irregular bands with a steady mean', expect: 'pass' },
   { n: 13, kind: 'small8', name: 'whole frame, a change of 8 % at 5 a second', expect: 'pass', hz: 5 },
   { n: 14, kind: 'bright', name: 'whole frame at 5 a second, both states above 0.80', expect: 'pass', hz: 5 },
-  { n: 15, kind: 'noise', name: 'fast noise: four octaves, finest 0.75°, the median pixel 5 cycles a second, the mean steady', expect: 'disputed' },
+  { n: 15, kind: 'noise', name: 'fast noise: octaves 1.5°, 0.75°, 0.4°, the median pixel 5 cycles a second, no window flashing as a whole', expect: 'disputed' },
 ].map(c => ({ where: `flash-controls-area.mjs ${c.kind}`, ...c }));
 const BY_KIND = Object.fromEntries(AREA_CONTROLS.map(c => [c.kind, c]));
 
@@ -135,7 +140,7 @@ function painter(kind, AW, AH, fov) {
             const i0 = i % AW, i1 = (i + 1) % AW, j0 = (j % AH) * AW, j1 = ((j + 1) % AH) * AW, T = tex[o];
             n += OCTAVES[o].a * ((T[j0 + i0] * (1 - u) + T[j0 + i1] * u) * (1 - w) + (T[j1 + i0] * (1 - u) + T[j1 + i1] * u) * w);
           }
-          return 0.4 + 0.18 * n;
+          return 0.4 + NOISE_GAIN * n;
         };
       };
     }
