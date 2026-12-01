@@ -12,7 +12,7 @@ import { bootHost, checkAdapter, ADAPTERS } from '../../../experiments/scene-hos
 import { validate, knobEnds } from '../experiment.mjs';
 
 const SRC = fs.readFileSync(new URL('../../../experiments/32-crab-walk-host.mjs', import.meta.url), 'utf8');
-const EXP_RAW = JSON.parse(fs.readFileSync(new URL('../../experiments/crab.json', import.meta.url), 'utf8'));
+const EXP_RAW = JSON.parse(fs.readFileSync(new URL('../../experiments/433.json', import.meta.url), 'utf8'));
 
 // a metrics object as the maths fills it: every METRICS name, plus the beat terms the host's HUD and __qa.beat read
 const metricsOf = (over = {}) => ({ ...Object.fromEntries(METRICS.map((k, i) => [k, i + 1])), share: 0.5, hue: 0.25, turning: 0, wave: 0, w: 1, beat: { g: 1 }, ...over });
