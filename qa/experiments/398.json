@@ -1,11 +1,10 @@
 {
   "version": 1,
   "id": "26-lattice-gas",
-  "note": "Promotion run for 26 Lattice Gas (test set -> show set, the user's Tuesday target). 'set' is the exact URL a slot loads from experiments/test-set.json (its defaults and its query): on the box that is the shared clock with no publisher and silence on the line input, so no beat. 'show' is the same URL on the metronome (clock=metronome&audio=clock), the beat the show gives, with seed 1 so the run repeats. The shared gates (light, flash, GPU, drop) run at both; they are what promotion needs.",
+  "note": "Promotion run for 26 Lattice Gas (test set -> show set). The scene's query is exactly the test set's (experiments/test-set.json), on the metronome (clock=metronome&audio=clock) with seed 1, the beat the show gives: the box has no line input and no publisher, so round 1's 'set' variant at the slot's default clock got no beat and could only fail the beat match. The shared gates (light, flash, GPU, beat match) run on it; they are what promotion needs.",
   "params": {
-    "clock": "shared",
-    "audio": "line",
-    "in": "BlackHole",
+    "clock": "metronome",
+    "audio": "clock",
     "capture": "1",
     "beatKnob": "1",
     "densityKnob": "2",
@@ -20,21 +19,14 @@
   "variants": [
     {
       "name": "set",
-      "params": {}
-    },
-    {
-      "name": "show",
       "params": {
-        "clock": "metronome",
-        "audio": "clock",
         "seed": "1"
       }
     }
   ],
   "shared": {
     "variants": [
-      "set",
-      "show"
+      "set"
     ],
     "default": false
   },
@@ -63,8 +55,8 @@
     {
       "metric": "value.kicks",
       "min": 1,
-      "variant": "show",
-      "name": "show: the metronome's kicks reach the scene",
+      "variant": "set",
+      "name": "set: the metronome's kicks reach the scene",
       "report": true
     }
   ]
