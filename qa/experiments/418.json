@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "29-neon-tunnel",
+  "note": "The turn's speed cap back to 0.35/s (the user, 1 Dec: #362 lowered it to 0.15 for a knob end; knob ends are report-only since #417). Shared passes: the default URL (the middle, gated) and c1t1, change every bar with the turn knob at the top (a knob end: its light, flash and GPU rows are report-only, expected 'would fail' as in #355).",
+  "params": { "labels": "0" },
+  "resolutions": [ "1080p" ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    { "name": "mid", "params": {} },
+    { "name": "c1t1", "params": { "change": 1, "turn": 1 } }
+  ],
+  "shared": { "variants": [ "c1t1" ] },
+  "values": {
+    "g": "__qa.beat ? __qa.beat.g : -1",
+    "turnCap": "__qa.comfort ? __qa.comfort.TURN_RATE_MAX : -1",
+    "maxTurn": "__qa.tunnel ? __qa.tunnel.maxTurn : -1",
+    "maxRollDeg": "__qa.tunnel ? __qa.tunnel.maxRollDeg : -1"
+  },
+  "gates": [
+    { "metric": "errors", "max": 0 },
+    { "metric": "value.g", "equals": 1, "name": "no beat knob moved: g 1" },
+    { "metric": "value.turnCap", "equals": 0.35, "name": "the turn's cap is 0.35/s" },
+    { "metric": "value.maxTurn", "max": 0.3501, "name": "the turn stays under 0.35/s" },
+    { "metric": "value.maxRollDeg", "max": 15.0001, "name": "the roll stays under 15°" }
+  ]
+}
