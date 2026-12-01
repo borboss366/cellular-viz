@@ -100,6 +100,11 @@ to make a scene darker, flatter or slower than it was kept.
   and the evidence the runner saves for a failing flash row (clips,
   the window's mean luminance, the heat map). Whether the gate is
   right about that scene is the user's ruling, not the builder's.
+- **The general flash row is a notice, not a gate (the user,
+  1 Dec).** It counts single pixels and fires on fine structure that
+  moves. Leave the look alone and put the notice's numbers in the
+  pull request; the user looks at the scene and decides. What still
+  fails a run is in `docs/CELLULAR_VIZ_BRIEF_FLASH_GATE.md`, "Status".
 - A scene is judged at its defaults. The ends of a knob are the VJ's
   call (the user, 29 Nov), so do not shrink a knob's range to keep
   its top end inside a gate.

@@ -229,10 +229,34 @@ differently.**
 The outside tools are postponed, and without them questions A and B
 have no answer. So the rule does not change:
 
-- **The current per-pixel gate stays the gate.** No connected share,
-  no scattered share, no new verdicts.
-- Flow Lab kh and ink stay out of the show set, or the user rules on
-  them by eye as he did for the Shape Shifters on 30 Oct.
+- No connected share, no scattered share, no new verdicts.
+- **The general flash row is report-only for every scene (the user,
+  1 Dec, evening).** His words: the rule was meant for a significant
+  part of the screen changing brightness very fast; bright spots that
+  are "super local" are not that. Gauge Lattice was the third scene,
+  after ink and kh, where the per-pixel count failed a picture with no
+  visible flash. He takes the row as a notice to look.
+  - The row stays in every report with its numbers, shown as a
+    warning. It does not fail a run and does not stop a merge or a
+    promotion.
+  - **A warning is not silence.** The result comment names it on its
+    first lines ("flash notice: 61.9 % of a window"), so the user sees
+    it without opening the report. A scene with a flash notice does
+    not merge into the test set by itself; it waits for his look.
+  - Red flash, the light and comfort rows (frame mean, window mean,
+    the rise in 100 ms, bright pixels) and GPU still bind.
+  - **The owner's addition, to build unless the user says no: one
+    flash row that still fails a run.** The mean light of any
+    10 degree window making more than three flashes in a second (the
+    10 % rule on the window's mean; the evidence of #413 already
+    computes it). It cannot be tripped by moving texture: ink's worst
+    window swings 0.044, control 15's 0.041. A real strobe trips it:
+    controls 1, 2, 4, 5 and 7 swing 0.26 to 0.88. It is stricter than
+    the standard on a small bright block (control 6) and blind to a
+    swapping checkerboard (control 8); it is a backstop, not the rule
+    this brief is looking for.
+- The skill's sentence holds more than before: a builder never dims a
+  scene or slows it to quiet a flash notice.
 - What may still be done after 4 Dec, because it needs no outside
   tool: the one-second boundary (control 3), the controls as tests of
   the current gate, and the uncapped transition rate in the report.
