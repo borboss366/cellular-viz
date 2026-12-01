@@ -1,0 +1,311 @@
+{
+  "version": 1,
+  "id": "32-crab-walk",
+  "page": "scene",
+  "note": "32 Crab Walk (docs/CELLULAR_VIZ_BRIEF_CRAB_WALK.md), on the scene host: scene.html?s=32-crab-walk, knobs beat 1, speed 2, crowd 3, colour 4 (the box has no controller: the variants set the macros through ?speed= / ?crowd= / ?colour=). The params are the test set's query on the metronome (clock=metronome&audio=clock), seed 1 so it repeats. Stills: 8 frames across one beat (every 4 frames from frame 360; one beat is 30 frames at 120 BPM: the claws open over the half beat before it and shut on it) on every run; each end of every knob (report-only: the knob ends are the VJ's call); each hue (colour 0, 0.3, 0.6 and the top, which changes by section); no-beat (?qaConfidence=0). The buttons are not pressed (the box presses no triggers). Shared passes: the set variant only (the middle setting, which binds); the default pass is off because scene.html with no ?s= is not a scene.",
+  "params": {
+    "s": "32-crab-walk",
+    "speedKnob": "2",
+    "crowdKnob": "3",
+    "colourKnob": "4",
+    "clock": "metronome",
+    "audio": "clock",
+    "capture": "1",
+    "beatKnob": "1",
+    "seed": "1"
+  },
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "set",
+      "params": {}
+    },
+    {
+      "name": "g0",
+      "params": {
+        "beatGain": 0
+      }
+    },
+    {
+      "name": "g3",
+      "params": {
+        "beatGain": 3
+      }
+    },
+    {
+      "name": "nobeat",
+      "params": {
+        "qaConfidence": 0
+      }
+    },
+    {
+      "name": "speed0",
+      "params": {
+        "speed": 0
+      }
+    },
+    {
+      "name": "speed1",
+      "params": {
+        "speed": 1
+      }
+    },
+    {
+      "name": "crowd0",
+      "params": {
+        "crowd": 0
+      }
+    },
+    {
+      "name": "crowd1",
+      "params": {
+        "crowd": 1
+      }
+    },
+    {
+      "name": "colour0",
+      "params": {
+        "colour": 0
+      }
+    },
+    {
+      "name": "colour03",
+      "params": {
+        "colour": 0.3
+      }
+    },
+    {
+      "name": "colour06",
+      "params": {
+        "colour": 0.6
+      }
+    },
+    {
+      "name": "colour1",
+      "params": {
+        "colour": 1
+      }
+    }
+  ],
+  "shared": {
+    "variants": [
+      "set"
+    ],
+    "default": false
+  },
+  "values": {
+    "g": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
+    "w": "__qa.crab && __qa.crab.w !== undefined && __qa.crab.w !== null ? __qa.crab.w : -1",
+    "crabs": "__qa.crab && __qa.crab.crabs !== undefined && __qa.crab.crabs !== null ? __qa.crab.crabs : -1",
+    "rows": "__qa.crab && __qa.crab.rows !== undefined && __qa.crab.rows !== null ? __qa.crab.rows : -1",
+    "snapping": "__qa.crab && __qa.crab.snapping !== undefined && __qa.crab.snapping !== null ? __qa.crab.snapping : -1",
+    "share": "__qa.crab && __qa.crab.share !== undefined && __qa.crab.share !== null ? __qa.crab.share : -1",
+    "sparks": "__qa.crab && __qa.crab.sparks !== undefined && __qa.crab.sparks !== null ? __qa.crab.sparks : -1",
+    "stopped": "__qa.crab && __qa.crab.stopped !== undefined && __qa.crab.stopped !== null ? __qa.crab.stopped : -1",
+    "turning": "__qa.crab && __qa.crab.turning !== undefined && __qa.crab.turning !== null ? __qa.crab.turning : -1",
+    "wave": "__qa.crab && __qa.crab.wave !== undefined && __qa.crab.wave !== null ? __qa.crab.wave : -1",
+    "division": "__qa.crab && __qa.crab.division !== undefined && __qa.crab.division !== null ? __qa.crab.division : -1",
+    "hue": "__qa.crab && __qa.crab.hue !== undefined && __qa.crab.hue !== null ? __qa.crab.hue : -1",
+    "section": "__qa.crab && __qa.crab.section !== undefined && __qa.crab.section !== null ? __qa.crab.section : -1",
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.capture",
+      "equals": 1,
+      "name": "capture=1: the capture layout is on"
+    },
+    {
+      "metric": "value.g",
+      "equals": 0,
+      "variant": "g0",
+      "name": "?beatGain=0: g 0"
+    },
+    {
+      "metric": "value.g",
+      "equals": 3,
+      "variant": "g3",
+      "name": "?beatGain=3: g 3 (the top of the beat knob)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 1,
+      "variant": [
+        "set",
+        "speed0",
+        "speed1",
+        "crowd0",
+        "crowd1",
+        "colour0",
+        "colour03",
+        "colour06",
+        "colour1",
+        "nobeat"
+      ],
+      "name": "no beat knob turned: g 1"
+    },
+    {
+      "metric": "value.w",
+      "min": 0.95,
+      "variant": [
+        "set",
+        "g0",
+        "g3",
+        "speed0",
+        "speed1",
+        "crowd0",
+        "crowd1",
+        "colour0",
+        "colour03",
+        "colour06",
+        "colour1"
+      ],
+      "name": "the metronome: the beat path (weight 1)"
+    },
+    {
+      "metric": "value.w",
+      "max": 0.05,
+      "variant": "nobeat",
+      "name": "?qaConfidence=0: no-beat mode (beat weight 0)"
+    },
+    {
+      "metric": "value.crabs",
+      "min": 12,
+      "max": 80,
+      "name": "the crowd stays within 12 … 80 crabs"
+    },
+    {
+      "metric": "value.crabs",
+      "max": 16,
+      "variant": "crowd0",
+      "name": "crowd knob 0: about 12 crabs",
+      "report": true
+    },
+    {
+      "metric": "value.crabs",
+      "min": 76,
+      "variant": "crowd1",
+      "name": "crowd knob 1: about 80 crabs",
+      "report": true
+    },
+    {
+      "metric": "value.rows",
+      "equals": 5,
+      "name": "dark, never empty: all five rows hold crabs, also at the lowest crowd"
+    },
+    {
+      "metric": "value.turning",
+      "max": 0,
+      "variant": "set",
+      "name": "no button pressed, mid-section: no row turning",
+      "report": true
+    },
+    {
+      "metric": "value.wave",
+      "max": 0,
+      "name": "no button pressed: no wave",
+      "report": true
+    },
+    {
+      "metric": "value.share",
+      "min": 0.3,
+      "max": 0.7,
+      "variant": "set",
+      "name": "beat knob middle: about half the crabs snap",
+      "report": true
+    },
+    {
+      "metric": "value.share",
+      "min": 0.95,
+      "variant": "g3",
+      "name": "beat knob top: all the crabs snap",
+      "report": true
+    },
+    {
+      "metric": "value.share",
+      "max": 0.25,
+      "variant": "g0",
+      "name": "beat knob bottom: a few crabs snap",
+      "report": true
+    },
+    {
+      "metric": "value.division",
+      "equals": 4,
+      "variant": "speed0",
+      "name": "speed knob 0: a step a quarter",
+      "report": true
+    },
+    {
+      "metric": "value.division",
+      "equals": 8,
+      "variant": "set",
+      "name": "speed knob middle: a step an eighth",
+      "report": true
+    },
+    {
+      "metric": "value.division",
+      "equals": 16,
+      "variant": "speed1",
+      "name": "speed knob 1: a step a sixteenth",
+      "report": true
+    },
+    {
+      "metric": "clip",
+      "max": 1,
+      "name": "at most 1 % clipped pixels"
+    },
+    {
+      "metric": "lum.mean",
+      "max": 25,
+      "name": "dark (mean luminance, % of white)",
+      "report": true
+    },
+    {
+      "metric": "lum.max",
+      "max": 25,
+      "name": "no frame brightens as a whole: a snap is local (brightest sampled frame, % of white)",
+      "report": true
+    },
+    {
+      "metric": "fps.p05",
+      "min": 55,
+      "variant": "set",
+      "name": "holds 60 fps alone at 1080p",
+      "report": true
+    }
+  ],
+  "record": {
+    "stills": 1
+  },
+  "debug": {
+    "console": true,
+    "screenshotAtFrame": [
+      360,
+      364,
+      368,
+      372,
+      376,
+      380,
+      384,
+      388
+    ]
+  },
+  "testSet": {
+    "name": "Crab Walk",
+    "page": "scene.html",
+    "query": {
+      "s": "32-crab-walk",
+      "speedKnob": "2",
+      "crowdKnob": "3",
+      "colourKnob": "4"
+    }
+  }
+}
