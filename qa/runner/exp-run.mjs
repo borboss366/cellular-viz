@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
-import { loadFile, expand, query, evalGates, gatesFromMd, checkMd, readExpr, METRICS } from './experiment.mjs';
+import { loadFile, expand, query, evalGates, gatesFromMd, checkMd, readExpr, METRICS, readSets } from './experiment.mjs';
 import { PROBES } from './probes.mjs';
 import { readGpuBusy } from './gpu.mjs';
 import { audioDir, serveAudio, tracksUsed, trackInfo, describe } from './audio.mjs';
@@ -360,7 +360,8 @@ if (exp.swipe) {
 }
 
 // ---- 4. results ----
-const gates = [...evalGates(exp, runs, { missing }), ...checks.flatMap(c => c.gates)];
+// knob ends (the user's rule, 1 Dec): the PR's set files name the page's knobs, so light and frame-cost gates bind at the middle only
+const gates = [...evalGates(exp, runs, { missing, sets: readSets(EXP_DIR) }), ...checks.flatMap(c => c.gates)];
 // --swipe-optional: the runner's default swipe (the file asked for none): a failed recording is a note, not a fail
 if (exp.privacy) {
   const row = privacyRow(REQS);
