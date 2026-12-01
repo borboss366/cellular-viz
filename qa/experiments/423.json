@@ -2,7 +2,7 @@
   "version": 1,
   "id": "31-gauge-lattice",
   "page": "scene",
-  "note": "Round 2 on the runner with #422 (restarted 17:52Z; round 1 ran on the old process and had no shared pass). Promotion run for Gauge Lattice (test set -> show set). The scene's query is exactly the test set's (experiments/test-set.json), on the metronome (clock=metronome&audio=clock), the beat the show gives (the box has no line input), seed 1 so it repeats. The shared gates (light, flash, GPU, beat match) run on it; they are what promotion needs. Its own build run (#399) never had them.",
+  "note": "Round 3 on the runner with #429 (general flash a notice, restarted 20:24Z). Promotion run for Gauge Lattice (test set -> show set). The scene's query is exactly the test set's (experiments/test-set.json), on the metronome (clock=metronome&audio=clock), the beat the show gives (the box has no line input), seed 1 so it repeats. The shared gates (light, flash, GPU, beat match) run on it; they are what promotion needs. Its own build run (#399) never had them.",
   "params": {
     "s": "31-gauge-lattice",
     "gapKnob": "2",
