@@ -160,6 +160,16 @@ swing is at least 0.10 with its darker state under 0.80. The frame
 mean stays within 0.01. A sped-up control 12 would not do: four sine
 bands are a wide grating, which is control 9 again.
 
+One more condition, found on #426 (owner, 1 Dec): **no 10 degree
+window may flash as a whole.** The mean of every window swings less
+than 0.05 over the run, as ink's worst window does (0.044, no
+flashes). The first build had octaves of 6 and 3 degrees; its window
+means swung 0.20 to 0.24 and made about 3.5 flashes a second, which
+is real flicker and not the case in question. So the coarsest octave
+is about 1.5 degrees, well under a window, and the drift is slow
+enough that the finest octave moves less than one of its cells per
+frame.
+
 **Control 16** is not synthetic. It is the frames of ink that failed
 on #400, kept at a fixed rate. The box says how it stores them.
 
