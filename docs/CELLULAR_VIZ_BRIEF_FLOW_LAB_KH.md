@@ -90,8 +90,11 @@ picks:
 
 - Replay test: kh at beat gain 0 is identical to main's kh, frame for
   frame; ink and vortex are identical at every gain.
-- The box's flash and light rows on kh at gains 0, 1 and 3, at the
-  test set's query. All gated.
+- The box's flash and light rows on kh and ink at the test set's
+  query with no knob moved (beat gain 1): gated. The same rows at
+  beat gain 0 and 3 are run and reported, not gated: the user's rule
+  (29 Nov, again 1 Dec) is that gates judge a scene at its middle
+  setting and the knob ends are his to judge.
 - The frame's mean luminance swing per kick at gain 1 and 3, stated
   and tested.
 - `tools/frame-time.mjs` beside another set scene, as before.
@@ -113,3 +116,36 @@ before promoting it; it is not changed here.
 
 Changing the flash gate; the fluid solver; ink and vortex; the shared
 fluid module.
+
+## Addendum, 1 Dec: ink fails too, and it had never been tested
+
+The split run of #400 (round 3) put **ink** through the flash gate on
+the metronome for the first time, look unchanged from main:
+3109 failing frames, worst window 80.7 %. That is worse than kh.
+
+Corrections:
+- The owner said on 30 Nov that ink and vortex passed everything.
+  That was wrong for ink: rounds 1 and 2 ran kh and vortex only. Only
+  vortex has passed.
+- So this brief covers **kh and ink**. Everything above applies to
+  both: neither look is a variable, the gate is not a variable, and
+  step 1 (the three measuring runs) is done for each.
+
+What it means:
+- The likely common cause is the one named in step 1: these recipes
+  fill the frame with bright dye, and the beat changes brightness
+  over the whole picture. ink also throws a coloured splat on every
+  hit, hats included, which at 4 or more a second is a flash rate by
+  itself. Step 1 for ink therefore adds a fourth run: beat on, the
+  frame-wide kick off, and splats on the kick only (no hats).
+- **#400 stays open as the working branch.** Its plumbing is good
+  (37 of 38 gates), but it is not merged on a FAIL, and no variant is
+  taken out to turn it green. The measuring runs and the fix for both
+  recipes happen on it; it merges when ink, kh and vortex all pass.
+- **Flow Lab is not for the party on 4 Dec.** vortex passes but is
+  near black and has not been kept by the user. Nothing here is worth
+  rushing before Wednesday's tag.
+- These recipes have been watched since October with their flash
+  rows switched off by the legacy list. The gate is showing a real
+  property of them, late. It is a safety gate for guests; it is not
+  waived.
