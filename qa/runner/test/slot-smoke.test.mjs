@@ -84,6 +84,26 @@ test('slot.html: 40 switches on the shared channel, each scene locked within 1 s
       await slot.waitForTimeout(50);
     }
   };
+  // a scene that times out (shown by slot.js's 2.5 s deadline, not locked): look into its frame for up to 10 s more, so
+  // the report says whether it was slow (locks later: how late), stuck (a page, no lock) or broken (errors, no __qa).
+  // #428, 1 Dec: Glyph Rain (scene.html?s=30-glyph-rain, a hosted scene) timed out on every load, the others locked.
+  const probeFrame = () => slot.evaluate(() => {
+    const f = document.querySelector('iframe.scene');
+    let w = null; try { w = f && f.contentWindow; } catch (e) { w = null; }
+    let q = null; try { q = w && w.__qa; } catch (e) { q = null; }
+    let sh = null; try { sh = q && q.sharedClock; } catch (e) { sh = null; }
+    let hud = null; try { const h = w && w.document && w.document.getElementById('hud'); hud = h ? String(h.textContent).slice(0, 120) : null; } catch (e) { hud = null; }
+    let errs = null; try { errs = q && Array.isArray(q.errors) ? q.errors.slice(0, 3).map(e => String(e).slice(0, 160)) : null; } catch (e) { errs = null; }
+    return { src: f ? String(f.src).replace(/^.*\/experiments\//, '') : null, ready: w && w.document ? w.document.readyState : null, qa: !!q,
+      shared: sh ? { state: sh.state, msgs: sh.msgs } : null, frame: q ? q.frame : null, errors: errs, hud };
+  });
+  const lateProbes = [];
+  const probeLate = async (name) => {
+    const t0 = Date.now();
+    let p = await probeFrame();
+    while (!(p && p.shared && p.shared.state === 'locked') && Date.now() - t0 < 10e3 && !t.signal.aborted) { await slot.waitForTimeout(100); p = await probeFrame(); }
+    lateProbes.push({ name, lockedAfterMs: p && p.shared && p.shared.state === 'locked' ? 2500 + Date.now() - t0 : null, ...p });
+  };
   const first = await waitShown(1);
   assert.ok(first && first.switches && first.switches.length === 1, `the first scene loads: ${JSON.stringify(first).slice(0, 300)}`);
   const heap = () => slot.evaluate(() => (performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null));
@@ -93,6 +113,8 @@ test('slot.html: 40 switches on the shared channel, each scene locked within 1 s
     await pub.evaluate(() => window.__qa.publisher.publisher.slot('A', 1));
     last = await waitShown(k + 1);
     if (!last || last.switches.length < k + 1 || last.loading) break;
+    const cur = last.switches[last.switches.length - 1];
+    if (cur && cur.timeout && lateProbes.length < 3) await probeLate(cur.name);
   }
   const heap1 = await heap();
   // slot B's command: nothing moves in slot A
@@ -108,9 +130,10 @@ test('slot.html: 40 switches on the shared channel, each scene locked within 1 s
   t.diagnostic(`corpus: report: slot smoke ${JSON.stringify({ switches: total, n: last && last.n, lockMaxMs: Math.max(0, ...lockMs), showMaxMs: Math.max(0, ...showMs),
     showMedianMs: showMs.slice().sort((a, b) => a - b)[Math.floor(showMs.length / 2)] || null, timeouts, lost: last && last.lost, frames: last && last.frames,
     heapMB: [heap0, heap1], glWarnings: glWarnings.slice(0, 3), errors: errors.slice(0, 3) })}`);
+  if (lateProbes.length) t.diagnostic(`corpus: report: slot smoke timed-out scenes, looked into for 10 s more: ${JSON.stringify(lateProbes).slice(0, 1500)}`);
   assert.deepEqual(errors, [], 'no page errors');
   assert.ok(total >= Math.min(SWITCHES + 1, 64), `all ${SWITCHES} switches done: ${total - 1}`);
-  assert.deepEqual(timeouts, [], 'every scene locked (none shown by the 2.5 s timeout)');
+  assert.deepEqual(timeouts, [], `every scene locked (none shown by the 2.5 s timeout); the timed-out frames, 10 s more: ${JSON.stringify(lateProbes).slice(0, 900)}`);
   const slow = sw.filter(s => s.lockedAt !== null && s.loadAt !== null && s.lockedAt - s.loadAt > LOCK_MS).map(s => `${s.name} ${Math.round(s.lockedAt - s.loadAt)} ms`);
   assert.deepEqual(slow, [], `each scene locked within ${LOCK_MS} ms of its load`);
   assert.equal(last.lost, 0, 'no lost WebGL context in a live scene');
