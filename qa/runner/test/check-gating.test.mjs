@@ -61,7 +61,7 @@ test('the gating row names why the page is gated', () => {
 
 test('check-shared.mjs uses check-gating.mjs: reads qa.noDrop in both passes, one LEGACY list, the drop row from dropRow', () => {
   const src = fs.readFileSync(path.join(QA, 'check-shared.mjs'), 'utf8');
-  assert.match(src, /import \{ LEGACY, DROP_ROW, gating, dropRow, gatingDetail, gpuUnmeasured \} from '\.\/check-gating\.mjs';/);
+  assert.match(src, /import \{ LEGACY, DROP_ROW, gating, dropRow, gatingDetail, gpuUnmeasured, GENERAL_FLASH, generalFlashRow \} from '\.\/check-gating\.mjs';/);
   assert.match(src, /if \(!measured\) \{ const u = gpuUnmeasured\(p\.method, gated\); add\('GPU time measured', u\.pass,/);
   assert.doesNotMatch(src, /const LEGACY = new Set/, 'no second list');
   assert.equal((src.match(/noDrop: qa\.noDrop === true/g) || []).length, 2, 'the GPU pass and the flash pass');
