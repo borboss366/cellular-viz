@@ -43,7 +43,55 @@ What changes is how an area is judged:
 3. **The gate.** A frame fails when any window has had more than
    three window flashes in the last second. Zero failing frames, as
    now.
-4. Red flash: the same, with the red transitions.
+4. Red flash: the same, with the red transitions the worker already
+   finds. Those follow the standard's own definition (a state with
+   R/(R+G+B) of 0.8 or more, and a move of more than 0.2 in the CIE
+   1976 u'v' diagram), not the luminance of a red channel. That stays.
+
+### After VIZ research's review (1 Dec, on #419)
+
+Five points, all taken; one of them opens a question this brief
+cannot close by itself.
+
+**"Together" also means "next to each other".** The standard's
+explanation says the area is found "by adding up the contiguous area
+that is flashing simultaneously". Step 1 above counts pixels wherever
+they lie in the window. So two numbers are computed for every window
+and stretch, per direction:
+
+- **scattered share**: all pixels that made the transition (step 1 as
+  written);
+- **connected share**: the largest connected region of such pixels.
+  Pixels touching at a corner count as connected, so the squares of a
+  checkerboard form one region. With edges only, a swapping
+  checkerboard would count as many small squares and pass; that must
+  not happen, and control 8 guards it.
+
+**Which of the two gates is not decided here.** They agree on a
+strobe and on a flat fluid. They disagree on two cases: speckle
+flashing together (controls 11), and a fast grating, whose bars each
+stay under 25 % while together they cover half the window (control
+9). The standard's wording does not settle whether separate regions
+add up. So:
+
+- Both numbers go in the table for every scene and every control.
+- Controls 9 and 11 are **disputed**: they have no expectation of
+  ours. They go to the outside tool with the others, and its verdict
+  on them picks the rule.
+- If the outside tool cannot be run, the **scattered share gates**,
+  as the stricter of the two, and the connected share is reported.
+
+**The 100 ms stretch slides.** It is not a fixed grid of bins: a
+change that straddles a bin edge would be split in two and missed.
+After a window transition, the same direction cannot be counted again
+until the opposite one has been, or 100 ms have passed. The sentence
+above, that a longer stretch only fails more, was half the truth: it
+gathers more pixels, and it can also merge two changes into one.
+Controls 2 to 4 test the counting.
+
+**Windows.** The worker already slides its windows in steps of a
+quarter window, which meets "anywhere on the screen" closely enough;
+control 7 proves it. The step never becomes larger than that.
 
 Why these choices:
 - **Up and down apart** keeps the gate right for a checkerboard that
@@ -73,26 +121,39 @@ then a 10 degree window is a smaller part of the frame, which is
   user's room as the default: he measures the projected width and the
   nearest place a guest stands, once, and the box computes it.
 - The report states the field of view it used.
+- Pages served to unknown viewers (GitHub Pages) are also judged at
+  the standard's own geometry, a 341 by 256 window on a 1024 by 768
+  screen, which is a field of 30 degrees. A scene passes when it
+  passes at both.
 
 ## Controls: the gate is proved before it is trusted
 
 Synthetic pages through the real gate, as tests, each with a stated
 expectation:
 
-| Control | Must |
-|---|---|
-| Whole window on and off at 5 a second | fail |
-| Whole window on and off at 3 a second | pass (more than three is the limit) |
-| 30 % of the window flashing together at 5 a second | fail |
-| 20 % of the window flashing together at 5 a second | pass |
-| A checkerboard swapping its squares at 5 a second | fail |
-| A full-contrast grating drifting so each pixel changes 5 a second | fail |
-| The same grating drifting slowly (each pixel under 2 a second) | pass |
-| Slow irregular bands, as in a fluid, with a steady mean | pass |
-| A change of 8 % (under the 10 %) at 5 a second | pass |
-| A bright state above 0.80 on both sides | pass |
+| # | Control | Must |
+|---|---|---|
+| 1 | Whole window on and off at 5 a second | fail |
+| 2 | Whole window on and off at 4 a second | fail |
+| 3 | Whole window on and off at 3 a second | pass (more than three is the limit) |
+| 4 | Whole window on and off at 15 a second | fail (changes must not merge) |
+| 5 | One block of 30 % of the window flashing at 5 a second | fail |
+| 6 | One block of 20 % of the window flashing at 5 a second | pass |
+| 7 | A disc of 30 % of a window at 5 a second, centred where four window positions meet | fail |
+| 8 | A checkerboard swapping its squares at 5 a second, squares 2.5 degrees wide | fail |
+| 9 | A full-contrast grating drifting so each pixel changes 5 a second | **disputed** |
+| 10 | The same grating drifting slowly (each pixel under 2 a second) | pass |
+| 11 | Speckle: separate dots of half a degree, 30 % of the window in all, flashing together at 5 a second | **disputed** |
+| 12 | Slow irregular bands, as in a fluid, with a steady mean | pass |
+| 13 | A change of 8 % (under the 10 %) at 5 a second | pass |
+| 14 | A bright state above 0.80 on both sides | pass |
 
-If any control disagrees, the rule is wrong and is not adopted.
+The squares of control 8 are far above the 0.1 degree of the
+standard's exception for fine patterns, so it tests the rule and not
+the exception.
+
+If a control with an expectation disagrees, the rule is wrong and is
+not adopted.
 
 ## How it is brought in
 
@@ -101,8 +162,9 @@ If any control disagrees, the rule is wrong and is not adopted.
    and the worst window's numbers under each. The evidence from #413
    (clips, the plot, the heat map) goes with any scene where they
    differ.
-2. **A second opinion.** Run the evidence clips of two or three
-   scenes through an existing analysis tool the standard itself lists
+2. **A second opinion.** Run all fourteen controls, and the evidence
+   clips of two or three scenes (first those where the scattered and
+   the connected share disagree), through an existing analysis tool the standard itself lists
    (the Trace Center's PEAT) and put its verdict beside ours. If it
    cannot be run, say so; do not skip it silently.
 3. **The user signs off** on the table. Then the new rule gates and
