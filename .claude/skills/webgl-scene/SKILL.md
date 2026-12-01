@@ -100,9 +100,13 @@ to make a scene darker, flatter or slower than it was kept.
   and the evidence the runner saves for a failing flash row (clips,
   the window's mean luminance, the heat map). Whether the gate is
   right about that scene is the user's ruling, not the builder's.
-- A scene is judged at its defaults. The ends of a knob are the VJ's
-  call (the user, 29 Nov), so do not shrink a knob's range to keep
-  its top end inside a gate.
+- **Gates judge the middle setting.** The light, flash and GPU rows
+  bind with no knob moved: beat gain 1 and every knob at its default.
+  The ends of each knob are run as well and **reported, not gated**:
+  what the top of a knob does is the VJ's call (the user, 29 Nov and
+  1 Dec). So do not shrink a knob's range, lower a cap, or soften the
+  top end to get it inside a gate. If the top end looks dangerous in
+  the report, say so in the pull request and leave it.
 
 ### What the audience has told us
 
