@@ -22,9 +22,11 @@ on the 120 bpm clicks, where its beat lands one frame before the activation peak
 A beat madmom reports on a block's frame gets that block's t_wall_ms (madmom's own frame time, the convention of the
 smoke script's numbers), plus DELAY_MS.
 """
-# The source's look-back constant, added to every beat: to be measured in brief task 4 on the calibration page, never
-# tuned per track.
-DELAY_MS = 0.0
+# The source's look-back constant, added to every beat (t_wall_ms + DELAY_MS), one for every track, never tuned per
+# track. From the QA box's click-delay step (#401, qa/bakeoff.sh) on the click sections of session mac-3 (30 Nov,
+# #389): live madmom's beats come about 18 ms before the click, so +18 moves them onto it. (The first estimate, from
+# the box's own tooling before #401, was 13 ms.)
+DELAY_MS = 18.0  # from click-track sections 30 Nov, mac-3
 
 RATE = 44100
 HOP = 441               # fps 100 at 44.1 kHz: one madmom frame per beatd block
