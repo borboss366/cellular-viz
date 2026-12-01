@@ -31,8 +31,8 @@ const clamp01 = x => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0);
 // the crab's quad in body widths around its body centre (y up): wide enough for the feet and a raised claw
 const BOX = { X: 1.25, Y0: -0.62, Y1: 1.3 };
 // how far the body travels while one pair of feet is planted (half a LEG cycle), in body widths: the feet are drawn
-// sliding back by this much, so the maths' walk must cover STRIDE body widths per half cycle for them to stay put
-export const STRIDE = 0.24;
+// sliding back by this much, so the maths' walk (LEGS.STRIDE, a whole cycle) covers it and they stay put
+export const STRIDE = M.LEGS.STRIDE / 2;
 
 const VS_FULL = `#version 300 es
 void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
@@ -130,7 +130,7 @@ void main() {
       float fi = float(i);
       float ph = fract(leg + ((i == 1 || i == 3) ? 0.5 : 0.0)) * 2.0;   // 0..1 swinging, 1..2 planted
       float off, up;
-      if (ph < 1.0) { off = STRIDE * (ph - 0.5); up = 0.10 * sin(PI * ph); }
+      if (ph < 1.0) { off = STRIDE * (smoothstep(0.0, 1.0, ph) - 0.5); up = ${M.LEGS.LIFT.toFixed(3)} * sin(PI * ph); }   // footShiftPx, footLift
       else { off = STRIDE * (1.5 - ph); up = 0.0; }
       off *= dir;
       // fanned like a spider's: the front leg (0) high and short, the back one (3) low and reaching out
@@ -161,7 +161,9 @@ void main() {
   vec3 rimC = uRim * (1.0 + 1.5 * glint);
   // claws: the hand as an outline with a soft fill, arm and fingers as solid glowing strokes
   float aH = fill(dHand), aL = fill(dLimb);
-  vec3 cClaw = shell * (0.6 * aL * (1.0 - aH) + 0.45 * aH) + shell * 1.1 * line(dHand, hw);
+  // the snapping claw lights up with its spark (its own pixels only), so the snap reads at a far row's size
+  float flare = 1.0 + 0.6 * (p.x < 0.0 ? vC.z : vC.w);
+  vec3 cClaw = shell * flare * (0.6 * aL * (1.0 - aH) + 0.45 * aH + 1.1 * line(dHand, hw));
   float aClaw = max(aH, aL);
   // the shell: soft fill brightening to the edge, the outline cyan on its upper rim (the light from above), a ridge
   float aB = fill(dB);
@@ -237,14 +239,14 @@ void main() {
   vec3 glow = 0.6 * b3 + 0.4 * b4;
   c += glow * (0.06 + 0.5 * rip * (0.4 + 0.6 * wet)) * depth + uFoam * foam;
   c = srgb(aces(c));
-  c = c + uSand * (0.8 + 1.2 * rip * depth - 0.2 * wet) * (1.0 - c);   // the blue-black sand under it all
+  c = c + uSand * (0.8 + 1.8 * rip * depth - 0.2 * wet) * (1.0 - c);   // the blue-black sand under it all
   c *= uOpacity;
   c += (hash12(gl_FragCoord.xy + fract(uFrame * 0.618) * 97.0) - 0.5) / 255.0;   // ±0.5/255: no banding
   o = vec4(max(c, 0.0), 1.0);
 }`;
 
 // light levels (linear, before the tone map)
-const LIGHT = { CRAB: 1.0, BLOOM: 0.5, SPARK: 1.6, FOAM: 0.012 };
+const LIGHT = { CRAB: 1.0, BLOOM: 0.5, SPARK: 1.6, FOAM: 0.03 };
 const SAND_SRGB = hexToSrgb(M.PALETTE.SAND), SAND_LIN = toLinear(SAND_SRGB);
 const SHELLS = M.PALETTE.SHELLS.map(LIN), RIM = LIN(M.PALETTE.RIM), SPARK = LIN(M.PALETTE.SPARK);
 
@@ -348,7 +350,11 @@ export function createScene() {
     } else {
       const trig = { turn: false, wave: false };
       for (const { slot, e } of st.pending.splice(0)) { if (slot === 1) trig.turn = true; else trig.wave = true; e.fired = true; e.firedAt = now; }
-      const inp = { t: tNow, dt, beats: Number.isFinite(beats) ? beats : 0, bpb, bpm: bpm > 0 ? bpm : 120, w, gain, energy: energy || { kick: 0, bass: 0, highs: 0, level: 0 }, kicks: Array.isArray(kicks) ? kicks : [] };
+      // audio-in's energy in the maths' terms: the bass from sub and kick, the highs from presence and air (as 29, 30)
+      const E = energy || {}, bands = E.bands || {};
+      const en = { kick: clamp01(E.kick), level: clamp01(E.level), bass: clamp01(((bands.sub || 0) + (bands.kick || 0)) / 2), highs: clamp01(((bands.presence || 0) + (bands.air || 0)) / 2) };
+      st.world.aspect = fw / Math.max(1, fh);
+      const inp = { t: tNow, dt, beats: Number.isFinite(beats) ? beats : 0, bpb, bpm: bpm > 0 ? bpm : 120, w, gain, energy: en, kicks: Array.isArray(kicks) ? kicks : [] };
       const knobs = { beat: M.beatKnobOf(gain), speed: clamp01(ctl.speed ?? 0.5), crowd: clamp01(ctl.crowd ?? 0.5), colour: clamp01(ctl.colour ?? 0.5) };
       st.metrics = { ...M.worldStep(st.world, inp, knobs, trig) };
       n = M.pack(st.world, data);
