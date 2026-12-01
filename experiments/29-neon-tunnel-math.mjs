@@ -24,11 +24,12 @@ export const TUN = {
 // The target (x, y in -1..1, screen half-widths and half-heights) moves at most TURN_RATE_MAX a second and changes
 // speed by at most TURN_ACC_MAX a second², whatever the input does. The view rolls into the turn by at most ROLL_MAX
 // (15 degrees) and at most ROLL_RATE_MAX a second. The view widens (the build) by at most WIDEN_MAX, at most
-// WIDEN_RATE_MAX a second. TURN_RATE_MAX was 0.35: at the fastest change step with the turn knob at the top, the
-// sweep of the rings failed the general flash gate (worst 51 %); 0.2 fails by a hair (26.5 %), 0.15 passes (18.5 %),
-// measured on the box in #355 and #357.
+// WIDEN_RATE_MAX a second. TURN_RATE_MAX is 0.35 again (1 Dec): #362 lowered it to 0.15 because at the fastest change
+// step with the turn knob at the top the sweep of the rings failed the general flash gate (worst 51 %; 0.2 failed at
+// 26.5 %, 0.15 passed at 18.5 %, measured on the box in #355 and #357). That setting is a knob end, and since #417
+// knob ends are reported, not gated (the user's rule: light, flash and GPU gates bind at the middle setting only).
 export const COMFORT = {
-  TURN_RATE_MAX: 0.15, TURN_ACC_MAX: 0.6, TURN_TAU: 1.2,
+  TURN_RATE_MAX: 0.35, TURN_ACC_MAX: 0.6, TURN_TAU: 1.2,
   ROLL_MAX: 15 * Math.PI / 180, ROLL_RATE_MAX: 10 * Math.PI / 180, ROLL_GAIN: 0.3,
   WIDEN_MAX: 0.12, WIDEN_RATE_MAX: 0.06,
 };
