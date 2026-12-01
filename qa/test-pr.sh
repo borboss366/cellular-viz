@@ -254,6 +254,23 @@ if [ $FAIL -eq 0 ] && [ "${TEST_SET_MERGE:-1}" = 1 ] && [ "${TEST_PR_POST:-1}" !
       *) TS_CHECK="no	author ${TS_AUTHOR:-unknown} is not on TEST_SET_AUTHORS ($TS_AUTHORS)" ;;
     esac
   fi
+  # the shared gates too (the user, 1 Dec, #427): general flash is a notice, not a gate, so a scene merges by itself only
+  # after the runner's qa-ready PASS on this very commit with no flash notice in it (test-set.mjs qaVerdict). Otherwise
+  # the user looks first; runner-test again after the qa-ready run merges it.
+  case "$TS_CHECK" in
+    yes*)
+      TS_QA=$(mktemp)
+      if gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" --jq '.[] | {body: .body} | tojson' > "$TS_QA" 2>/dev/null; then
+        TS_QAV=$(node "$HERE/runner/test-set.mjs" qa "$SHA" "$TS_QA" 2>&1)
+      else
+        TS_QAV=$(printf 'no\t%s' "the PR's comments did not read")
+      fi
+      rm -f "$TS_QA"
+      case "$TS_QAV" in
+        yes*) ;;
+        *) TS_CHECK=$(printf 'no\t%s' "$(printf '%s' "$TS_QAV" | cut -f2-)") ;;
+      esac ;;
+  esac
   TS_WHY=$(printf '%s' "$TS_CHECK" | cut -f2-)
   case "$TS_CHECK" in
     yes*)

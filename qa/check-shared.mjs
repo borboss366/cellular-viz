@@ -15,7 +15,8 @@
 //      transitions = one flash (pairs, so 3 Hz on/off = 3 flashes/s).
 //    - red transitions: one state has R/(R+G+B) ≥ 0.8 and the u′v′ distance between the states is > 0.2.
 //    - 10° window = 640·10/fov wide, 4:3 (160×120 at fov 40), stride ¼ window. Fail frame: in any window,
-//      pixels with ≥ 4 flashes in the trailing 1 s cover > 25 % (general and red separately). Gate: 0 frames.
+//      pixels with ≥ 4 flashes in the trailing 1 s cover > 25 % (general and red separately). Gate: 0 frames, red
+//      only: the general row is a ⚠️ "flash notice" on every page since the user's ruling of 1 Dec (#427).
 //    - comfort: frame mean L ≤ 0.60, every window mean ≤ 0.80, window mean rises ≤ 0.25 within 100 ms,
 //      pixels with L ≥ 0.9 ≤ 5 % of the frame or for at most 3 frames in a row.
 //    The capture must keep ≥ 55 analysed frames/s, else the flash rows are ⚠️ not measured.
@@ -41,7 +42,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { NAME as CLOCK_LATE, clockLateRow, loadsClock } from './clock-late.mjs';
-import { LEGACY, DROP_ROW, gating, dropRow, gatingDetail, gpuUnmeasured } from './check-gating.mjs';
+import { LEGACY, DROP_ROW, gating, dropRow, gatingDetail, gpuUnmeasured, GENERAL_FLASH, generalFlashRow } from './check-gating.mjs';
 import { WORKER } from './flash-worker.mjs';
 import { writeEvidence, evidenceDetail } from './flash-evidence.mjs';
 import * as FlashControls from './flash-controls.mjs';
@@ -68,9 +69,8 @@ fs.mkdirSync(out, { recursive: true });
 // Gating and the drop row (pages from before #88, __qa.forceDrop, __qa.noDrop for a page with no musical drop):
 // qa/check-gating.mjs, with LEGACY and the rulings behind it
 const legacy = LEGACY.has(id);
-// the user's ruling (30 Oct 2026, after watching both pages): no visible flash on 23 and 25, so their general-flash row is
-// report-only (⚠️, never ❌); every other row on them stays gated
-const FLASH_REPORT_ONLY = new Set(['23-shape-shifter', '25-shape-shifter-2']);
+// the general flash row is a notice (⚠️, never ❌) on every page since the user's ruling of 1 Dec (#427); it replaces the
+// per-page list of 30 Oct (23, 25). check-gating.mjs generalFlashRow writes it. Every other flash and light row binds.
 // if this check itself breaks, say so in check.md: ⚠️ on pages from before #88 (never blocks them), ❌ on new scenes
 const crash = e => {
   try { fs.writeFileSync(path.join(out, 'check.md'), `# Shared gates (#88) · ${pageName} · ${stamp}\n\n| gate | result | detail |\n|---|---|---|\n` +
@@ -391,8 +391,7 @@ if (res.flash) {
     const secs = (f.t1 - f.t0) / 1000, fps = f.frames / Math.max(secs, 1e-3), good = fps >= 55, w = f.worst;
     const g = (name, n, detail) => add(name, good ? n === 0 : 'warn', (good ? '' : `not measured: analysed only ${fps.toFixed(1)} fps · `) + `${n} failing frames · ${detail}`);
     add('flash capture', good ? true : 'warn', `${f.frames} frames in ${secs.toFixed(1)} s (${fps.toFixed(1)} fps, ${f.skipped} skipped) · tap ${f.tapMs} ms/frame · scene canvas ${f.src.join('×')} → 640×360 linear · window ${f.win[0]}×${f.win[1]} (${f.win[0] * 4}×${f.win[1] * 4} at 1440p, fov ${FOV}°) · ${f.win[3]} windows${f.tapErr ? ' · tap error ' + f.tapErr : ''}`);
-    if (FLASH_REPORT_ONLY.has(id) && good && f.flashFail > 0) add('general flash: ≥ 4 flashes/s on ≤ 25 % of any 10° window', 'warn', `report-only (user's ruling 30 Oct: no visible flash on this page) · ${f.flashFail} failing frames · worst ${(100 * w.flash.v).toFixed(1)} %${w.flash.at ? ` at ${w.flash.at} (t ${w.flash.t} s)` : ''}`);
-    else g('general flash: ≥ 4 flashes/s on ≤ 25 % of any 10° window', f.flashFail, `worst ${(100 * w.flash.v).toFixed(1)} %${w.flash.at ? ` at ${w.flash.at} (t ${w.flash.t} s)` : ''}`);
+    { const r = generalFlashRow({ good, fps, failing: f.flashFail, worst: w.flash.v, at: w.flash.at, t: w.flash.t }); add(GENERAL_FLASH, r.pass, r.detail); }
     g('red flash: ≥ 4 flashes/s on ≤ 25 % of any 10° window', f.redFail, `worst ${(100 * w.red.v).toFixed(1)} %${w.red.at ? ` at ${w.red.at} (t ${w.red.t} s)` : ''}`);
     g('frame mean L ≤ 0.60', f.meanFail, `max ${w.mean.v} (t ${w.mean.t ?? '–'} s)`);
     g('10° window mean L ≤ 0.80', f.winFail, `max ${w.win.v}${w.win.at ? ` at ${w.win.at} (t ${w.win.t} s)` : ''}`);

@@ -96,6 +96,11 @@ Knob ends are run and reported, not gated.** The runner does this itself, for ev
 - Rows that check a value (`value.*` like "g is 3", errors, beat match, clock booking, the drop row, the plumbing rows)
   gate at every setting.
 
+**General flash is a notice (the user, 1 Dec evening, #427):** on every page the general flash row is ⚠️
+"flash notice: <share> of a window" with its numbers and evidence, never ❌ (`check-gating.mjs` `generalFlashRow`;
+the per-page list of 30 Oct is gone). The result comment names it on its first lines (`**Flash notice:**`), and a
+scene with a notice does not join the test set by itself. Red flash, the light and comfort rows and GPU still bind.
+
 **Hosted scenes and no silent skips (1 Dec, #408):** an experiment with `"page": "scene"` gets its shared passes
 on `scene.html` with `s=<id>` in every query (`shared.mjs` `experimentPage`, `sharedPasses`). Before this fix every
 hosted scene's shared passes were skipped without a row. Now, when shared passes are expected and none can run, or
@@ -181,6 +186,9 @@ A PR merges by itself after a PASS (also `PASS (n flaky: ...)`) only when all of
   `qa/experiments/<PR>.json` or a test `qa/runner/test/*.test.mjs`. Nothing that exists changes, so nothing it does
   reaches the show, shared code or another scene. A change to a scene (also one in the test set) merges by hand.
 - Its author is on `TEST_SET_AUTHORS` (default borboss366).
+- **The runner's qa-ready result on the same commit is a PASS with no flash notice** (the user, 1 Dec, #427;
+  `qaVerdict`). The general flash row no longer fails a run, so a scene with a notice waits for the user's look. If the
+  qa-ready run hasn't finished yet, the line says so: add `runner-test` again after it, or the user merges.
 
 Then test-pr.sh merges it, pinned to the tested commit, and adds the entry to `experiments/test-set.json` on main,
 with `"pr"` and `"added"` (the day). test-pr.sh is the only writer of that file, and the write is pinned to the file's

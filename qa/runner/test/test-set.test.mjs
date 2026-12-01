@@ -251,3 +251,31 @@ test('test-set-prune.sh: lists by default; --open makes one branch and one pull 
   assert.doesNotMatch(sh, /\/merge|git push/, 'it never merges, never pushes');
   assert.match(sh, /DAYS=\$\{TEST_SET_DAYS:-7\}/);
 });
+
+// the user, 1 Dec evening (#427): a scene with a flash notice does not join the test set by itself
+test('qaVerdict: a test-set merge needs the runner\'s qa-ready PASS on the tested commit, without a flash notice', () => {
+  const sha = '0b759175fbde74f409ca87c76a9cec5f99ade919';
+  const qa = (head, extra = '', verdict = 'PASS') => ({ body: `**qa-ready: ${verdict}** viz-423-2 on \`${head}\`: 15/15 gates\n\n${extra}qa/runner on the box.\n<!-- qa-ready viz-423-2 -->\n<!-- pi -->\n` });
+  const testpr = { body: `**test-pr: PASS** on \`${sha}\`\n\n- tests: 900\n<!-- pi -->\n` };
+  assert.deepEqual(T.qaVerdict([testpr, qa('0b75917')], sha), { ok: true, why: 'qa-ready PASS on 0b75917, no flash notice' });
+  const notice = T.qaVerdict([qa('0b75917', '**Flash notice:** 61.9 % of a window [set]. General flash is report-only (#427): the user looks.\n\n')], sha);
+  assert.equal(notice.ok, false);
+  assert.match(notice.why, /^flash notice on 0b75917 \(61\.9 % of a window \[set\]\): the user looks before it merges$/);
+  assert.match(T.qaVerdict([qa('0b75917', '', 'FAIL')], sha).why, /failed/);
+  assert.match(T.qaVerdict([testpr], sha).why, /^no qa-ready result on 0b75917 yet/, 'test-pr\'s own comment (full sha) is not a qa-ready result');
+  assert.match(T.qaVerdict([qa('7a5ea1f')], sha).why, /no qa-ready result on 0b75917/, 'another commit\'s result does not count');
+  assert.equal(T.qaVerdict([qa('0b75917', '', 'FAIL'), qa('0b75917')], sha).ok, true, 'the newest result counts');
+  assert.equal(T.qaVerdict(null, sha).ok, false);
+  assert.equal(T.qaVerdict([qa('0b75917')], '').ok, false);
+});
+
+test('test-pr.sh asks qaVerdict before a test-set merge, with the PR\'s comments one JSON per line', () => {
+  const sh = fs.readFileSync(SH, 'utf8');
+  assert.match(sh, /--jq '\.\[\] \| \{body: \.body\} \| tojson'/);
+  assert.match(sh, /node "\$HERE\/runner\/test-set\.mjs" qa "\$SHA" "\$TS_QA"/);
+  assert.ok(sh.indexOf('test-set.mjs" qa ') < sh.indexOf('pulls/$PR/merge'), 'the qa check comes before the merge');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tsqa-')), f = path.join(dir, 'c.jsonl');
+  fs.writeFileSync(f, `${JSON.stringify({ body: 'hello' })}\nnot json\n${JSON.stringify({ body: '**qa-ready: PASS** viz-1-1 on `abcdef1`: 1/1 gates\n<!-- qa-ready viz-1-1 -->' })}\n`);
+  const r = spawnSync(process.execPath, [path.join(RUNNER, 'test-set.mjs'), 'qa', 'abcdef1234', f], { encoding: 'utf8' });
+  assert.equal(r.stdout, 'yes\tqa-ready PASS on abcdef1, no flash notice\n');
+});
