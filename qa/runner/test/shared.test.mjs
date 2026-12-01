@@ -174,3 +174,60 @@ test('a middle pass is untouched; sharedPasses marks the knob-end variants from 
   assert.deepEqual(sharedPasses(validate({ version: 1, id: '29-neon-tunnel', variants: [{ name: 'g1', params: { beatGain: 1 } }], shared: { variants: ['g1'] } }).exp, toQuery, { sets }),
     [{ label: null, query: '' }, { label: 'g1', query: 'beatGain=1' }], 'beat gain 1 is the middle');
 });
+
+// hosted scenes (the scene host, #374; the finding on #408, 1 Dec): the shared passes run on scene.html with s=<id>
+test('a hosted scene (page "scene") yields its shared passes on scene.html, every query with s=<id>', async () => {
+  const { experimentPage, sharedExpected, noSharedWhy } = await import('../shared.mjs');
+  const { tree, dest } = setup();
+  const file = { version: 1, id: '30-glyph-rain', page: 'scene',
+    params: { s: '30-glyph-rain', speedKnob: '2', clock: 'metronome', audio: 'clock', seed: '1' },
+    variants: [{ name: 'set', params: {} }, { name: 'g3', params: { beatGain: 3 } }], shared: { variants: ['set', 'g3'] } };
+  const { errors, exp } = validate(file);
+  assert.deepEqual(errors, []);
+  assert.equal(experimentPage({ page: '30-glyph-rain', tree, dest, exp }), null, 'no scene.html in the tree');
+  fs.writeFileSync(path.join(tree, 'experiments', 'scene.html'), '<!doctype html>\n');
+  assert.equal(experimentPage({ page: '30-glyph-rain', tree, dest, exp }), 'scene', 'the page is the scene host, not experiments/<id>.html');
+  assert.equal(experimentPage({ page: '30-glyph-rain', tree, dest }), null, 'without the file it is the old rule: no 30-glyph-rain.html');
+  const passes = sharedPasses(exp, toQuery);
+  assert.deepEqual(passes.map(p => p.label), [null, 'set', 'g3']);
+  assert.equal(passes[0].query, 's=30-glyph-rain', 'the default URL of a hosted scene is ?s=<id>');
+  assert.equal(passes[1].query, 's=30-glyph-rain&speedKnob=2&clock=metronome&audio=clock&seed=1');
+  assert.ok(passes.every(p => new URLSearchParams(p.query).get('s') === '30-glyph-rain' && !p.error));
+  assert.equal(passes[2].knobEnd, 'beatGain=3');
+  assert.equal(sharedExpected(exp, '30-glyph-rain'), true);
+  assert.equal(noSharedWhy({ exp, page: '30-glyph-rain', sharedPage: 'scene', passes }), null);
+  // they reach check-shared as --page scene.html --query s=...
+  const seen = [];
+  const run = async (cmd, a) => {
+    seen.push({ page: a[a.indexOf('--page') + 1], q: a[a.indexOf('--query') + 1] });
+    fs.writeFileSync(path.join(a[a.indexOf('--out') + 1], 'check.md'), '# c\n\n| gate | result | detail |\n|---|---|---|\n| page errors | ✅ | none |\n');
+    return { code: 0, out: '', err: '' };
+  };
+  for (const p of passes) await runShared({ run, tree, page: 'scene', dest, query: p.query, label: p.label });
+  assert.deepEqual(seen.map(s => s.page), ['scene.html', 'scene.html', 'scene.html']);
+  assert.ok(seen.every(s => s.q.startsWith('s=30-glyph-rain')));
+  assert.ok(fs.readFileSync(path.join(dest, 'check.md'), 'utf8').includes('| [set] page errors | ✅ |'));
+});
+
+test('a hosted scene without s, or expected passes that cannot run: a failing row, never silence', async () => {
+  const { sharedExpected, noSharedWhy, appendNoShared, NO_SHARED } = await import('../shared.mjs');
+  const noS = validate({ version: 1, id: '30-glyph-rain', page: 'scene', variants: [{ name: 'set', params: {} }], shared: { variants: ['set'] } }).exp;
+  const p = sharedPasses(noS, toQuery);
+  assert.ok(p.length === 2 && p.every(x => /no s=<scene id>/.test(x.error)), 'both passes carry the reason');
+  const numbered = validate({ version: 1, id: '16-neon-lines' }).exp;
+  assert.equal(sharedExpected(numbered, '16-neon-lines'), true);
+  assert.match(noSharedWhy({ exp: numbered, page: '16-neon-lines', sharedPage: null, passes: [] }), /16-neon-lines\.html is not in the PR's tree/);
+  assert.match(noSharedWhy({ exp: noS, page: '30-glyph-rain', sharedPage: null, passes: [] }), /scene\.html is not in the PR's tree/);
+  assert.match(noSharedWhy({ exp: numbered, page: '16-neon-lines', sharedPage: '16-neon-lines', passes: [], enabled: false }), /SHARED_CHECKS=0/);
+  const qaOnly = validate({ version: 1, id: '18-little-bang', page: 'clock-truth' }).exp;
+  assert.equal(noSharedWhy({ exp: qaOnly, page: 'pr-12', sharedPage: null, passes: [] }), null, 'a QA-only page with no shared field expects none');
+  const { dest } = setup();
+  appendNoShared(dest, 'experiments/scene.html is not in the PR\'s tree: no page to load');
+  appendNoShared(dest, 'no s=<scene id> in the params: scene.html has no scene to load', 'set');
+  const md = fs.readFileSync(path.join(dest, 'check.md'), 'utf8');
+  assert.deepEqual(gates(md), [
+    { name: 'fps p05 ≥ 55', ok: true },
+    { name: NO_SHARED, ok: false },
+    { name: `[set] ${NO_SHARED}`, ok: false },
+  ], 'the build fails: a run without a shared section is not a PASS');
+});

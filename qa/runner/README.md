@@ -96,6 +96,11 @@ Knob ends are run and reported, not gated.** The runner does this itself, for ev
 - Rows that check a value (`value.*` like "g is 3", errors, beat match, clock booking, the drop row, the plumbing rows)
   gate at every setting.
 
+**Hosted scenes and no silent skips (1 Dec, #408):** an experiment with `"page": "scene"` gets its shared passes
+on `scene.html` with `s=<id>` in every query (`shared.mjs` `experimentPage`, `sharedPasses`). Before this fix every
+hosted scene's shared passes were skipped without a row. Now, when shared passes are expected and none can run, or
+one can't start, a failing row says why (`noSharedWhy`, `appendNoShared`).
+
 The ℹ️ rows that would fail are in the PR comment under "Report-only, would fail". The rules and the full row list:
 [`qa/experiments/README.md`](../experiments/README.md), "Knob ends".
 
