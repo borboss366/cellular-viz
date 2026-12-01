@@ -6,7 +6,8 @@ The processors are built exactly as madmom's own `DBNBeatTracker online` program
 io_arguments(online=True) in madmom/processors.py): the same argument parser, parsed with just `online`, so every
 setting is the authors' default. Audio goes in the way madmom.audio.signal.Stream delivers it live: 441 new samples
 (fps 100 at 44.1 kHz) appended to a 2048-sample buffer, the last 2048 samples wrapped as a Signal, reset=False.
-Click wavs are written into .venv/ only.
+Click wavs are written into .venv/ only. The tempo line is the tempo the madmom source reports: the reported beats fitted
+by beatd/tempo.py (beat sources task 6), read after the last beat.
 """
 import argparse
 import os
@@ -22,10 +23,12 @@ from madmom.features import ActivationsProcessor, DBNBeatTrackingProcessor, RNNB
 from madmom.ml.nn import NeuralNetworkEnsemble
 from madmom.processors import BufferProcessor, io_arguments
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from click import beat_times, render, write_wav  # noqa: E402
-
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+from click import beat_times, render, write_wav  # noqa: E402
+from beatd.tempo import Tempo  # noqa: E402
+
 WAV_DIR = os.path.join(ROOT, '.venv')
 MATCH_S = 0.070
 
@@ -91,22 +94,22 @@ def score(bpm, reported):
     return expected, matched
 
 
-def tempo_of(reported, own):
-    if own:
-        return own
-    late = [b for b, _ in reported if b >= 30.0]
-    iv = [y - x for x, y in zip(late, late[1:])]
-    return 60.0 / statistics.median(iv) if iv else float('nan')
+def tempo_of(reported):
+    """the tempo the madmom source reports after the last beat: every reported beat through beatd/tempo.py"""
+    tempo = Tempo()
+    for b, _ in reported:
+        tempo.add(b * 1000.0)
+    return tempo.bpm or float('nan')
 
 
 def main():
     delay = speed = None
     for bpm in (120, 128):
-        reported, cpu, own_tempo = run(bpm)
+        reported, cpu, _ = run(bpm)
         expected, matched = score(bpm, reported)
         err = statistics.median(e for _, e, _ in matched) * 1000 if matched else float('nan')
         print(f'{bpm} bpm: beats {len(matched)}/{len(expected)}, median error {err:.1f}, '
-              f'tempo {tempo_of(reported, own_tempo):.1f}')
+              f'tempo {tempo_of(reported):.1f}')
         if bpm == 120:
             delay = statistics.median((at - t) * 1000 for t, _, at in matched) if matched else float('nan')
             speed = 60.0 / cpu

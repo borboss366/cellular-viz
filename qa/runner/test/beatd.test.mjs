@@ -1,6 +1,7 @@
-// beatd, the skeleton (docs/CELLULAR_VIZ_BRIEF_BEAT_SOURCES.md task 2): the Python checks (python3 -m beatd.selftest),
-// beatd against a real relay (the fake metronome's source messages reach another client, at most 20 a second, on wall
-// time), and tools/start-beatd.sh. Python 3 is on the box; where there is none, the Python parts are skipped.
+// beatd, the skeleton (docs/CELLULAR_VIZ_BRIEF_BEAT_SOURCES.md task 2): the Python checks (python3 -m beatd.selftest,
+// and python3 -m beatd.test_tempo, task 6), beatd against a real relay (the fake metronome's source messages reach
+// another client, at most 20 a second, on wall time), and tools/start-beatd.sh. Python 3 is on the box; where there is
+// none, the Python parts are skipped.
 //   node --test qa/runner/test/beatd.test.mjs
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,6 +24,13 @@ test('beatd selftest: the fake metronome, the message, 20 a second, the frames, 
   const r = spawnSync('python3', ['-m', 'beatd.selftest'], { cwd: REPO, encoding: 'utf8', timeout: 30e3 });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /^beatd selftest: ok \(\d+ checks\)/m);
+});
+
+test('beatd tempo: the fit over the last 8 beats, odd gaps, tempo changes, a ramp (python3 -m beatd.test_tempo)', t => {
+  if (!hasPython) { t.skip('no python3 here'); return; }
+  const r = spawnSync('python3', ['-m', 'beatd.test_tempo'], { cwd: REPO, encoding: 'utf8', timeout: 30e3, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /^beatd test_tempo: ok \(\d+ checks\)/m);
 });
 
 test('beatd -> the relay -> another page: source messages from two fake metronomes, on wall time, at most 20 a second each', { timeout: 30e3 }, async t => {
