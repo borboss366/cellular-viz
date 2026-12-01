@@ -27,9 +27,35 @@ const BANDS = [
   { kx: 7, ky: 3, a: 0.08, hz: 0.29 },
   { kx: 2, ky: 5, a: 0.06, hz: 0.37 },
 ];
-// row 15: the same bands, every speed times FAST, so the median pixel makes 5 flashes a second (measured by the test:
-// 5.0 at the median, about 3 at the 10th percentile and 5.5 at the 90th; irregular bands have no single rate)
-const FAST = 24;
+
+// row 15, fast noise (#425): seeded value noise in four octaves, 6°, 3°, 1.5° and 0.75° across (the finest within the
+// brief's 0.5-1°), each drifting its own way at NOISE_SPEED °/s. The speed puts the median pixel at 5 full cycles a
+// second by the 10 % rule (the test measures it; the brief fixes the rate, not the speed). Each octave is periodic over
+// the frame, centred and moves by wrapping, so the frame mean holds at 0.40; L = 0.40 + 0.18 x (sum, about -1.9..1.9)
+// stays inside about 0.05..0.75, so the darker state is always under 0.80 and nothing clips.
+const NOISE_SEED = 1, NOISE_SPEED = 92;
+const OCTAVES = [
+  { deg: 6, a: 1, dir: 0.3 }, { deg: 3, a: 0.5, dir: 2.2 }, { deg: 1.5, a: 0.25, dir: 4.1 }, { deg: 0.75, a: 0.125, dir: 5.5 },
+];
+const hash01 = (i, j, o) => {   // a fixed integer hash to 0..1: the seed, not Math.random
+  let h = Math.imul(i, 374761393) ^ Math.imul(j, 668265263) ^ Math.imul(o + 1, 1274126177) ^ Math.imul(NOISE_SEED, 2246822519);
+  h = Math.imul(h ^ (h >>> 13), 1103515245); h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+};
+/** one octave as a frame-periodic AW x AH texture in -1..1: value noise on a lattice of whole cells across the frame */
+function octave(o, AW, AH, fov) {
+  const cell = AW * OCTAVES[o].deg / fov, nx = Math.max(1, Math.round(AW / cell)), ny = Math.max(1, Math.round(AH / cell));
+  const sx = AW / nx, sy = AH / ny, tex = new Float32Array(AW * AH), f = u => u * u * (3 - 2 * u);
+  for (let y = 0; y < AH; y++) for (let x = 0; x < AW; x++) {
+    const gx = x / sx, gy = y / sy, i = Math.floor(gx), j = Math.floor(gy), u = f(gx - i), v = f(gy - j);
+    const at = (a, b) => 2 * hash01((i + a) % nx, (j + b) % ny, o) - 1;
+    tex[y * AW + x] = (at(0, 0) * (1 - u) + at(1, 0) * u) * (1 - v) + (at(0, 1) * (1 - u) + at(1, 1) * u) * v;
+  }
+  const m = tex.reduce((s, z) => s + z, 0) / tex.length;   // centred, so the frame mean is 0.40, not where the seed lands
+  for (let k = 0; k < tex.length; k++) tex[k] -= m;
+  return tex;
+}
+const NOISE_CACHE = new Map();
 
 /** the brief's 15 controls: #, name, the expectation under the new rule (none for a disputed one), where it lives */
 export const AREA_CONTROLS = [
@@ -47,7 +73,7 @@ export const AREA_CONTROLS = [
   { n: 12, kind: 'fluid', name: 'slow irregular bands with a steady mean', expect: 'pass' },
   { n: 13, kind: 'small8', name: 'whole frame, a change of 8 % at 5 a second', expect: 'pass', hz: 5 },
   { n: 14, kind: 'bright', name: 'whole frame at 5 a second, both states above 0.80', expect: 'pass', hz: 5 },
-  { n: 15, kind: 'fluidFast', name: "fast irregular bands: 12's bands sped up to 5 a second per pixel, the mean steady", expect: 'disputed' },
+  { n: 15, kind: 'noise', name: 'fast noise: four octaves, finest 0.75°, the median pixel 5 cycles a second, the mean steady', expect: 'disputed' },
 ].map(c => ({ where: `flash-controls-area.mjs ${c.kind}`, ...c }));
 const BY_KIND = Object.fromEntries(AREA_CONTROLS.map(c => [c.kind, c]));
 
@@ -95,15 +121,32 @@ function painter(kind, AW, AH, fov) {
       const d = deg(AW, fov, 0.5), px = 2 * d, py = 5 * d, starts = [0, 1, 2].map(k => Math.round(k * py / 3));
       return t => { const L = on(c.hz, t) ? HI : LO; return (x, y) => { if (x % px >= d) return LO; const v = y % py; return starts.some(s => v >= s && v < s + d) ? L : LO; }; };
     }
-    case 'fluid': case 'fluidFast': {
+    case 'noise': {
+      // each octave's texture sampled at (x - vx t, y - vy t), wrapped, bilinear: a translation, so its mean holds
+      const key = `${AW}x${AH}@${fov}`;
+      if (!NOISE_CACHE.has(key)) NOISE_CACHE.set(key, OCTAVES.map((_, o) => octave(o, AW, AH, fov)));
+      const tex = NOISE_CACHE.get(key), v = deg(AW, fov, 1) * NOISE_SPEED;
+      return t => {
+        const off = OCTAVES.map(oc => [((Math.cos(oc.dir) * v * t) % AW + AW) % AW, ((Math.sin(oc.dir) * v * t) % AH + AH) % AH]);
+        return (x, y) => {
+          let n = 0;
+          for (let o = 0; o < OCTAVES.length; o++) {
+            const gx = x - off[o][0] + AW, gy = y - off[o][1] + AH, i = Math.floor(gx), j = Math.floor(gy), u = gx - i, w = gy - j;
+            const i0 = i % AW, i1 = (i + 1) % AW, j0 = (j % AH) * AW, j1 = ((j + 1) % AH) * AW, T = tex[o];
+            n += OCTAVES[o].a * ((T[j0 + i0] * (1 - u) + T[j0 + i1] * u) * (1 - w) + (T[j1 + i0] * (1 - u) + T[j1 + i1] * u) * w);
+          }
+          return 0.4 + 0.18 * n;
+        };
+      };
+    }
+    case 'fluid': {
       // sin(X + Y) = sin X cos Y + cos X sin Y, with X the band's x term and Y its y term minus the drift: the same
       // sum as sin(2π(kx x/AW + ky y/AH - hz t)), without four sines per pixel (the suite runs it at 640 x 360)
       const sx = BANDS.map(b => Float64Array.from({ length: AW }, (_, x) => Math.sin(2 * Math.PI * b.kx * x / AW)));
       const cx = BANDS.map(b => Float64Array.from({ length: AW }, (_, x) => Math.cos(2 * Math.PI * b.kx * x / AW)));
-      const k = kind === 'fluidFast' ? FAST : 1;
       return t => {
-        const sy = BANDS.map(b => Float64Array.from({ length: AH }, (_, y) => Math.sin(2 * Math.PI * (b.ky * y / AH - k * b.hz * t))));
-        const cy = BANDS.map(b => Float64Array.from({ length: AH }, (_, y) => Math.cos(2 * Math.PI * (b.ky * y / AH - k * b.hz * t))));
+        const sy = BANDS.map(b => Float64Array.from({ length: AH }, (_, y) => Math.sin(2 * Math.PI * (b.ky * y / AH - b.hz * t))));
+        const cy = BANDS.map(b => Float64Array.from({ length: AH }, (_, y) => Math.cos(2 * Math.PI * (b.ky * y / AH - b.hz * t))));
         return (x, y) => { let L = 0.4; for (let j = 0; j < BANDS.length; j++) L += BANDS[j].a * (sx[j][x] * cy[j][y] + cx[j][x] * sy[j][y]); return L; };
       };
     }

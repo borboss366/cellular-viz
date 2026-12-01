@@ -184,15 +184,18 @@ test('12: slow irregular bands; the frame mean steady, every pixel slow, in rang
   assert.ok(fr.every(f => Math.min(...f) > 0 && Math.max(...f) < 255), 'never clipped');
 });
 
-test('15: fast irregular bands; the median pixel flashes 5 a second, the frame mean steady', () => {
-  const fr = series('fluidFast', small, 6 * FPS);
+test('15: fast noise; the median pixel makes 5 cycles a second, every pixel swings >= 0.10 under 0.80, the mean steady', () => {
+  const fr = series('noise', small, 6 * FPS);
   const means = fr.map(f => f.reduce((s, v) => s + v, 0) / f.length / 255), [a, b] = range(means);
-  assert.ok(Math.abs(a - 0.4) < 0.003 && Math.abs(b - 0.4) < 0.003, `the mean ${a}..${b}`);
-  const r = Array.from(transitions(fr, 1), c => c / 2 / 5).sort((p, q) => p - q);   // flashes a second, over 5 s
+  assert.ok(b - a <= 0.01 && Math.abs(a - 0.4) <= 0.01 && Math.abs(b - 0.4) <= 0.01, `the frame mean within 0.01: ${a}..${b}`);
+  const r = Array.from(transitions(fr, 1), c => c / 2 / 5).sort((p, q) => p - q);   // full cycles a second, over 5 s
   const q = p => r[Math.floor(p * (r.length - 1))];
-  console.log(`control 15: flashes a second per pixel, p10 ${q(0.1)} · median ${q(0.5)} · p90 ${q(0.9)} · min ${r[0]} · max ${r.at(-1)}`);
-  assert.ok(q(0.5) >= 4.5 && q(0.5) <= 5.5, `the median pixel at 5 a second: ${q(0.5)}`);
-  assert.ok(q(0.9) < 7, `no pixel band far above it: p90 ${q(0.9)}`);
+  const sw = swing(fr), lo = Array.from(fr[0], (_, i) => Math.min(...fr.map(f => f[i])) / 255);
+  console.log(`control 15: cycles a second per pixel, p10 ${q(0.1)} · median ${q(0.5)} · p90 ${q(0.9)} · min ${r[0]} · max ${r.at(-1)}; ` +
+    `smallest swing ${Math.min(...sw).toFixed(3)}; darkest state at most ${Math.max(...lo).toFixed(3)}; frame mean ${a.toFixed(4)}..${b.toFixed(4)}`);
+  assert.ok(q(0.5) >= 4.5 && q(0.5) <= 5.5, `the median pixel at 5 cycles a second: ${q(0.5)}`);
+  assert.ok(Math.min(...sw) >= 0.10, `every pixel swings at least 0.10: ${Math.min(...sw)}`);
+  assert.ok(Math.max(...lo) < 0.80, 'the darker state of every pixel under 0.80');
   assert.ok(fr.every(f => Math.min(...f) > 0 && Math.max(...f) < 255), 'never clipped');
 });
 
