@@ -53,3 +53,426 @@ export const PALETTE = Object.freeze({
 export const METRICS = Object.freeze(['crabs', 'rows', 'snapping', 'share', 'sparks', 'stopped', 'turning', 'wave',
   'division', 'hue', 'w', 'gain', 'section']);
 // ---------------------------------------------------------------- end of the interface
+
+export const clamp01 = x => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0);
+const clampN = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+const fin = (x, d) => (Number.isFinite(x) ? x : d);
+const frac = x => x - Math.floor(x);
+const smooth01 = x => { const u = clamp01(x); return u * u * (3 - 2 * u); };
+// wrap a phase difference to (−h, h] for a period of 2h
+const wrapTo = (d, h) => d - 2 * h * Math.floor((d + h) / (2 * h));
+
+// every float a crab may hold, [lo, hi] (the test checks each of them every frame; the shader may rely on them)
+export const RANGE = Object.freeze({
+  X: [0, 1], Y: [0, 1], SIZE: [20, 70], DIR: [-1, 1], LEG: [0, 1], BOUNCE: [0, 0.08], EYE: [-1, 1], LIGHT: [0, 1],
+  CLAW_L: [0, 1], CLAW_R: [0, 1], SPARK_L: [0, 1], SPARK_R: [0, 1], HUE: [0, 1], SHAPE: [0, 1], RAISE: [0, 1], GLINT: [0, 1],
+});
+
+// ---------------------------------------------------------------- seeded numbers (as 30 and 31)
+export function mulberry32(a) {
+  let s = a >>> 0;
+  return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+export const hash3 = (a, b, c) => (Math.imul(a | 0, 73856093) ^ Math.imul(b | 0, 19349663) ^ Math.imul(c | 0, 83492791)) >>> 0;
+// one number 0 … 1 from (seed, a, b), with a salt per use so two uses of the same beat do not agree
+export const u01 = (seed, salt, a, b = 0) => mulberry32(hash3(seed, a, b) ^ Math.imul(salt, 2654435761))();
+
+// ---------------------------------------------------------------- the rows: depth
+// far row 0 at the top … near row ROWS−1 at the bottom. Sizes grow geometrically (perspective). SIZE is the BODY's
+// width; a whole crab with legs and claws is about WHOLE body widths (the shader's crab, the head's ruling 1 Dec), so
+// at 960x540 the near crabs are about 120 px whole (the brief) and the far ones about 60 (the brief's 40 whole does
+// not read as a crab; the head takes that to the user); each crab within ±SIZE_JITTER of its row's
+export const ROW = {
+  Y_FAR: 0.3, Y_NEAR: 0.8,     // body centres of the far and near rows, 0 at the top of the frame
+  Y_CURVE: 1.25,               // > 1: rows bunch toward the horizon (perspective)
+  Y_JITTER: 0.012,             // each crab's own height off its row line (small: rows stay apart in draw order)
+  SIZE_FAR: 28, SIZE_NEAR: 57, // body width in px at 540 lines (whole crab about 60 and 120 px)
+  WHOLE: 2.1,                  // a whole crab's width in body widths (the shader's drawing)
+  SIZE_JITTER: 0.1,            // ± fraction of the row's size
+  LIGHT_FAR: 0.45, LIGHT_NEAR: 1, LIGHT_JITTER: 0.08, // far rows dim; each crab a little apart
+  HUE_OFF: 0.06,               // ± each crab's hue offset along the palette
+};
+export const rowT = r => r / Math.max(1, CROWD.ROWS - 1);
+export const rowY = r => ROW.Y_FAR + (ROW.Y_NEAR - ROW.Y_FAR) * Math.pow(rowT(r), ROW.Y_CURVE);
+export const rowSize = r => ROW.SIZE_FAR * Math.pow(ROW.SIZE_NEAR / ROW.SIZE_FAR, rowT(r));
+export const rowLight = r => ROW.LIGHT_FAR + (ROW.LIGHT_NEAR - ROW.LIGHT_FAR) * rowT(r);
+// neighbouring rows walk in opposite directions (before any turn)
+export const rowSign = r => (r % 2 === 0 ? 1 : -1);
+
+// ---------------------------------------------------------------- the crowd knob
+// crowd 0 … 1 → CROWD.MIN … CROWD.MAX crabs shown: the first n of W.crabs. A row's share of the crowd goes as
+// 1 / its size (a row of small crabs holds more of them); the order is Sainte-Laguë's, so every prefix is near its
+// share and the first CROWD.MIN have every row in them
+export const crowdOf = k => Math.round(CROWD.MIN + (CROWD.MAX - CROWD.MIN) * clamp01(k));
+export function crowdOrder(max = CROWD.MAX, rows = CROWD.ROWS) {
+  const q = Array.from({ length: rows }, (_, r) => 1 / rowSize(r)), qs = q.reduce((a, b) => a + b, 0);
+  const cnt = new Array(rows).fill(0), out = [];
+  for (let i = 0; i < max; i++) {
+    let best = 0, bv = Infinity;
+    for (let r = 0; r < rows; r++) { const v = (cnt[r] + 0.5) / (q[r] / qs); if (v < bv) { bv = v; best = r; } }
+    out.push(best); cnt[best]++;
+  }
+  return out;
+}
+const GOLDEN = 0.6180339887498949;   // the j-th crab of a row at frac(j·φ): any first few of a row stay spread out
+const X_JITTER = 0.03;                // ± of the frame's width off that place
+
+// ---------------------------------------------------------------- the walk: legs and feet
+// One leg cycle = two steps: pair A swings in leg 0 … 0.5 (pair B planted), pair B in 0.5 … 1. The body moves
+// STRIDE body widths per cycle in the direction dir, always together with the leg phase (both come from the crab's
+// cycle count), so a planted foot stays put on the sand: footWorldPx is constant while its pair is planted
+export const LEGS = {
+  STRIDE: 2 * 0.24,  // body widths walked per cycle (two steps). The shader plants a foot and slides it back by
+                     // STRIDE = 0.24 body widths per half leg cycle (experiments/32-crab-walk.mjs:35, not importable
+                     // here), so the body travels twice that per cycle; near crabs walk faster in pixels
+  LIFT: 0.12,        // a swinging foot's height at mid-swing, body widths (for the shader: footLift × LIFT × size)
+  STEP_BOB: 0.015,   // body lift on each step, body widths
+  SILENT_CPS: 0.35,  // cycles per second in silence (a slow walk, 0.7 steps a second)
+  PULL: 4,           // per second: how fast a crab's steps fall back onto the beat's divisions (after a knob change)
+};
+export const DIVISIONS = [1, 2, 4];   // steps per beat: quarter, eighth, sixteenth
+export const divisionOf = k => DIVISIONS[Math.min(DIVISIONS.length - 1, Math.floor(clamp01(k) * DIVISIONS.length))];
+// the foot of pair (0 A, 1 B) along the walk, in px at 540 lines, from its rest point under the body (the shader's)
+export function footShiftPx(leg, dir, size, pair) {
+  const D = LEGS.STRIDE * size, u = frac(leg - 0.5 * pair);
+  if (u < 0.5) return dir * D * (-0.25 + 0.5 * smooth01(u / 0.5));   // swinging forward
+  return -dir * D * (u - 0.75);                                        // planted: the body passes over it
+}
+export const footLift = (leg, pair) => { const u = frac(leg - 0.5 * pair); return u < 0.5 ? Math.sin(Math.PI * u / 0.5) : 0; };
+export const footPlanted = (leg, pair) => frac(leg - 0.5 * pair) >= 0.5;
+// the foot's place on the sand in px at 540 lines (the frame is 540·aspect wide); the rest offset is left out
+export const footWorldPx = (x, leg, dir, size, pair, aspect = ASPECT) => x * 540 * aspect + footShiftPx(leg, dir, size, pair);
+export const ASPECT = 16 / 9;   // the capture's 960x540; the scene may set W.aspect = width / height on resize
+export const strideW = (size, aspect) => LEGS.STRIDE * size / (540 * aspect);   // frame widths per cycle
+
+// ---------------------------------------------------------------- the claws: a snap lands on the beat
+// The clock knows when the next beat comes: a snapping claw opens over the half beat before it (OPEN_BEATS), shuts
+// in SHUT_S, is fully shut AT the beat, holds shut HOLD_S, and comes back to rest. With no beat (no-beat mode) the
+// claws wait half open and the music's own kick shuts them in SHUT_S from the kick (it cannot be foreseen)
+export const CLAW = {
+  REST: 0.12,         // a claw at rest, slightly open
+  OPEN: 0.85,         // fully opened before a snap
+  OPEN_BEATS: 0.5,    // opening starts this many beats before the beat
+  SHUT_S: 0.06,       // the shut, about 60 ms (the brief)
+  SHUT_MAX_BEATS: 0.4, // never longer than this in beats (at very high tempi the shut is the opening's end)
+  HOLD_S: 0.05,       // held shut after the snap (a crisp snap, and shut within a frame of the beat)
+  RECOVER_BEATS: 0.3, // back to rest after the hold
+  READY: 0.5,         // no-beat mode: claws wait this far open for the music's kick
+  REOPEN_S: 0.3,      // no-beat mode: back to ready after a kick's snap
+  SWAY: 0.18,         // silence: claws sway open and shut this much above rest
+  SWAY_S: 2.6,        // silence: one sway, seconds (each crab its own phase)
+};
+// which claws a beat snaps. Beats are counted from 1 in the bar: beat 1 (the bar's first) both, odd beats (3, 5 …)
+// the left claw, even beats (2, 4 …) the right. B is the clock's integer beat (0 = a bar's first beat)
+export function sideOf(B, bpb = 4) {
+  const n = ((B % bpb) + bpb) % bpb + 1;
+  return n === 1 ? { L: true, R: true } : { L: n % 2 === 1, R: n % 2 === 0 };
+}
+export const shutBeats = bpm => Math.min(CLAW.SHUT_MAX_BEATS, CLAW.SHUT_S * fin(bpm, 120) / 60);
+// a snapping claw near the beat B, at beats; base is the claw at rest (with its sway)
+export function clawNearBeat(beats, B, bpm, base, open = CLAW.OPEN) {
+  const ph = beats - B, sh = shutBeats(bpm), hold = CLAW.HOLD_S * fin(bpm, 120) / 60;
+  if (ph < -CLAW.OPEN_BEATS) return base;
+  if (ph < -sh) return base + (open - base) * smooth01((ph + CLAW.OPEN_BEATS) / (CLAW.OPEN_BEATS - sh));
+  if (ph < 0) return open * (-ph / sh);
+  if (ph < hold) return 0;
+  if (ph < hold + CLAW.RECOVER_BEATS) return base * smooth01((ph - hold) / CLAW.RECOVER_BEATS);
+  return base;
+}
+// a claw after a kick at age a seconds (no-beat mode); ready is the waiting opening
+export function clawAfterKick(a, ready) {
+  if (!(a >= 0)) return ready;
+  if (a < CLAW.SHUT_S) return ready * (1 - a / CLAW.SHUT_S);
+  if (a < CLAW.SHUT_S + CLAW.HOLD_S) return 0;
+  return ready * smooth01((a - CLAW.SHUT_S - CLAW.HOLD_S) / CLAW.REOPEN_S);
+}
+// the spark: 1 at the snap, 0 a quarter beat later; local to the claw (the crab's light does not change with it)
+export const SPARK = { BEATS: 0.25 };
+export const sparkEnv = phBeats => (phBeats >= 0 && phBeats < SPARK.BEATS ? 1 - phBeats / SPARK.BEATS : 0);
+
+// ---------------------------------------------------------------- the beat knob: how many join in
+// The host's knob reaches the scene only as the beat gain (clock.js: gain = 3^(2k−1), 1 at the middle, 0 in the dead
+// zone), so the scene passes knobs.beat = beatKnobOf(gain). share: 0 → a few (SHARE_MIN, at least FEW crabs), 0.5 →
+// half, 1 → all; picked anew each beat, seeded by the beat number
+export const SNAP = { SHARE_MIN: 0.08, FEW: 2 };
+export const beatKnobOf = gain => (gain > 0 && Number.isFinite(gain) ? clamp01((Math.log(gain) / Math.log(3) + 1) / 2) : 0);
+export const shareOf = k => { const x = clamp01(k); return x <= 0.5 ? SNAP.SHARE_MIN + (0.5 - SNAP.SHARE_MIN) * x / 0.5 : 0.5 + 0.5 * (x - 0.5) / 0.5; };
+export const snapCount = (n, k) => Math.min(n, Math.max(SNAP.FEW, Math.round(shareOf(k) * n)));
+// crab i's place in the beat's draw (the first snapCount shown crabs in this order snap)
+export function snapOrder(seed, key, salt, max = CROWD.MAX) {
+  const sc = Array.from({ length: max }, (_, i) => u01(seed, salt, key, i));
+  return Array.from({ length: max }, (_, i) => i).sort((a, b) => sc[a] - sc[b]);
+}
+// membership (1 snaps) of the first n crabs for draw key on a share knob k
+export function snapSet(order, n, k) {
+  const m = new Uint8Array(order.length), want = snapCount(n, k);
+  let got = 0;
+  for (let j = 0; j < order.length && got < want; j++) if (order[j] < n) { m[order[j]] = 1; got++; }
+  return m;
+}
+const SALT_BEAT = 101, SALT_KICK = 202, SALT_STOP = 303, SALT_STOP_AT = 304;
+
+// ---------------------------------------------------------------- the beat gain: each beat term capped (as 31)
+// g = the beat gain (0 … 3, 1 untouched); it scales only the snap's spark and its little hop, each to its own cap.
+// The claws' opening is not a gain term: the beat knob's meaning is how many snap (the brief), and a crab that snaps
+// snaps fully, also at the knob's low end
+export const BEAT = { G_MAX: 3, SPARK: 1, SPARK_CAP: 1, HOP: 0.012, HOP_CAP: 0.025 };
+export function beatTerms(g) {
+  const gg = Number.isFinite(g) ? clampN(g, 0, BEAT.G_MAX) : 1;
+  return { g: gg, spark: Math.min(BEAT.SPARK_CAP, BEAT.SPARK * gg), hop: Math.min(BEAT.HOP_CAP, BEAT.HOP * gg) };
+}
+
+// ---------------------------------------------------------------- no-beat mode, silence and the energy
+// Below W_ON the beat's snaps fade over a bar to the music's own kicks (the lane's, or an energy onset as 31);
+// activity (as 31) runs the walk between the beat's pace and the silent slow walk, and the claws' sway
+export const MODE = { W_ON: 0.4 };
+export const ACT = { ENERGY_K: 1.6, ATTACK_S: 0.4, RELEASE_S: 3.0 };
+export const activityTarget = (w, level) => clamp01(w) + (1 - clamp01(w)) * clamp01(fin(level, 0) * ACT.ENERGY_K);
+export function activityStep(a, target, dt) {
+  const x = clamp01(a), tg = clamp01(target), d = Math.max(0, fin(dt, 0));
+  return x + (tg - x) * (1 - Math.exp(-d / (tg > x ? ACT.ATTACK_S : ACT.RELEASE_S)));
+}
+export const ONSET = { ENERGY_ON: 0.45, GAP_S: 0.2, SAME_S: 0.1 };   // SAME_S: an onset this near a lane kick is that kick
+export const onsetCreate = () => ({ prevKick: 0, lastAt: -1e9 });
+export function energyOnset(O, kick, t) {
+  const k = fin(kick, 0), on = k > ONSET.ENERGY_ON && O.prevKick <= ONSET.ENERGY_ON && t - O.lastAt >= ONSET.GAP_S;
+  O.prevKick = k;
+  if (on) O.lastAt = t;
+  return on;
+}
+// the highs make the shells glint along the rim; the bass bounces the bodies a little (energy terms, not beat terms)
+export const ENV = { ATTACK_S: 0.03, RELEASE_S: 0.25, GLINT_K: 1.2, BASS: 0.045, BOUNCE_CAP: 0.08 };
+export const envStep = (cur, x, dt) => cur + (x - cur) * (1 - Math.exp(-Math.max(0, dt) / (x > cur ? ENV.ATTACK_S : ENV.RELEASE_S)));
+
+// ---------------------------------------------------------------- across a bar: one crab stops and looks
+// Each bar, STOPS_PER crabs (one per that many shown, at least one) stop for a beat at a seeded time in the bar: the
+// walk eases out over RAMP beats, holds, eases back in; the claws go up meanwhile. The lost walk is exactly one beat
+// (the trapezoid's area), so the crab's steps stay on the beat's divisions. Eyes bob with the steps and lean to the walk
+export const STOP = { PER: 25, RAMP: 0.25, HOLD: 0.75 };
+export const EYE = { LEAN: 0.7, BOB: 0.25 };
+const stopWidth = 2 * STOP.RAMP + STOP.HOLD;
+const trapezoid = p => (p <= 0 || p >= stopWidth ? 0 : p < STOP.RAMP ? p / STOP.RAMP : p > stopWidth - STOP.RAMP ? (stopWidth - p) / STOP.RAMP : 1);
+export const stopsPerBar = n => Math.max(1, Math.round(n / STOP.PER));
+// the trapezoid's area from its start to p beats in
+const trapInt = p => {
+  if (p <= 0) return 0;
+  if (p >= stopWidth) return STOP.RAMP + STOP.HOLD;
+  if (p < STOP.RAMP) return p * p / (2 * STOP.RAMP);
+  const b = stopWidth - STOP.RAMP;
+  if (p <= b) return STOP.RAMP / 2 + (p - STOP.RAMP);
+  const q = stopWidth - p;
+  return STOP.RAMP + STOP.HOLD - q * q / (2 * STOP.RAMP);
+};
+// crab i's (of n shown) stops in the bars around beats: [start, …] in beats
+function stopStarts(seed, i, n, beats, bpb, out) {
+  const bar = Math.floor(beats / bpb);
+  for (let b = bar - 1; b <= bar; b++) for (let j = 0; j < stopsPerBar(n); j++) {
+    if (Math.floor(u01(seed, SALT_STOP, b, j) * n) !== i) continue;
+    out.push(b * bpb + u01(seed, SALT_STOP_AT, b, j) * Math.max(0, bpb - stopWidth));
+  }
+  return out;
+}
+// how far crab i (of n shown) is stopped at beats, 0 … 1
+export function stopAt(seed, i, n, beats, bpb = 4) {
+  let s = 0;
+  for (const st of stopStarts(seed, i, n, beats, bpb, [])) s = Math.max(s, trapezoid(beats - st));
+  return s;
+}
+// the walk lost to stops between beats b0 and b1, in beats (exact, so a stop costs the crab exactly one beat of steps
+// whatever the frame rate, and its steps stay on the beat's divisions)
+export function stopLoss(seed, i, n, b0, b1, bpb = 4) {
+  if (!(b1 > b0)) return 0;
+  const starts = new Set([...stopStarts(seed, i, n, b0, bpb, []), ...stopStarts(seed, i, n, b1, bpb, [])]);
+  let l = 0;
+  for (const st of starts) l += trapInt(b1 - st) - trapInt(b0 - st);
+  return Math.min(b1 - b0, l);
+}
+
+// ---------------------------------------------------------------- across a section: hue and the turn
+// A section is SECTION_BARS bars. Colour knob at TOP or above: the hue steps coral → pink → amber → … by section,
+// blended over HUE_BEATS at the section's start; below TOP it picks the hue along the palette. Every section, and
+// on the turn button, every crab turns round: dir eases from its value to the other side over TURN_S, through 0,
+// each crab after its own seeded lag (the turn ripples along the rows)
+export const SECTION = { BARS: 16, HUE_BEATS: 4, HUES: [0, 0.5, 1] };
+export const COLOUR = { TOP: 0.95 };
+export const TURN = { S: 1.2, LAG_S: 0.8 };
+export const sectionOf = (beats, bpb = 4) => Math.floor(beats / (SECTION.BARS * bpb));
+export function hueOf(k, beats, bpb = 4) {
+  const x = clamp01(k);
+  if (x < COLOUR.TOP) return x / COLOUR.TOP;
+  const s = sectionOf(beats, bpb), H = SECTION.HUES, L = H.length;
+  const cur = H[((s % L) + L) % L], prev = H[(((s - 1) % L) + L) % L];
+  const into = beats - s * SECTION.BARS * bpb;
+  return prev + (cur - prev) * smooth01(into / SECTION.HUE_BEATS);
+}
+
+// ---------------------------------------------------------------- the wave button
+// claws go up one after another across the frame, left to right by where each crab was when it was pressed, once:
+// crab at x peaks at WAVE.S·x after the press, its claws up for ±HALF_S around that. A press during a wave is ignored
+export const WAVE = { S: 2.4, HALF_S: 0.45 };
+export const waveBump = d => (Math.abs(d) < WAVE.HALF_S ? 0.5 + 0.5 * Math.cos(Math.PI * d / WAVE.HALF_S) : 0);
+
+// ---------------------------------------------------------------- the world
+export const STEP = { DT_MAX: 0.1 };
+const KNOB_DEFAULT = { beat: 0.5, speed: 0.5, crowd: 0.5, colour: 1 };
+export function crowdCreate(seed = 1) {
+  const rows = crowdOrder(), perRow = new Array(CROWD.ROWS).fill(0);
+  const rowOff = Array.from({ length: CROWD.ROWS }, (_, r) => u01(seed, 11, r));
+  const crabs = rows.map((r, i) => {
+    const rnd = mulberry32(hash3(seed, 7919, i)), j = perRow[r]++;
+    const size = rowSize(r) * (1 + ROW.SIZE_JITTER * (2 * rnd() - 1));
+    const c = {
+      i, row: r, size, y: clamp01(rowY(r) + ROW.Y_JITTER * (2 * rnd() - 1)),
+      x0: frac(rowOff[r] + j * GOLDEN + X_JITTER * (2 * rnd() - 1)),
+      shape: rnd(), hueOff: ROW.HUE_OFF * (2 * rnd() - 1), phase: rnd() < 0.5 ? 0 : 0.5,
+      light: clamp01(rowLight(r) * (1 + ROW.LIGHT_JITTER * (2 * rnd() - 1))),
+      swayPh: rnd(), turnLag: TURN.LAG_S * rnd(),
+      dir0: rowSign(r),
+      f: new Float32Array(CRAB_FLOATS),
+    };
+    c.x = c.x0; c.dir = c.dir0; c.cyc = c.phase;
+    c.turn = null;            // { from, to, p } while turning
+    c.kickAt = -1e9; c.kickL = false; c.kickR = false;
+    c.waveAt = null; c.waveRaise = 0; c.stop = 0;
+    return c;
+  });
+  // draw order: far row first; within a row higher (farther) crabs first
+  const drawOrder = crabs.map(c => c.i).sort((a, b) => crabs[a].row - crabs[b].row || crabs[a].y - crabs[b].y || a - b);
+  const W = {
+    seed, crabs, drawOrder, aspect: ASPECT, n: crowdOf(KNOB_DEFAULT.crowd),
+    t: null, beats: null, beatMix: null, act: null, bass: 0, highs: 0, section: null, kicks: 0, lastKickAt: -1e9,
+    onset: onsetCreate(), wave: null, orders: new Map(), metrics: {},
+  };
+  for (const c of crabs) writeFloats(W, c, { claw: CLAW.REST, hue: hueOf(KNOB_DEFAULT.colour, 0), glint: 0, bounce: 0 });
+  for (const k of METRICS) W.metrics[k] = 0;
+  return W;
+}
+function writeFloats(W, c, { clawL = CLAW.REST, clawR = CLAW.REST, sparkL = 0, sparkR = 0, hue, glint = 0, bounce = 0, eye = 0, raise = 0 }) {
+  const f = c.f, L = LAYOUT;
+  f[L.X] = c.x; f[L.Y] = c.y; f[L.SIZE] = c.size; f[L.DIR] = c.dir;
+  f[L.LEG] = frac(c.cyc); f[L.BOUNCE] = bounce; f[L.EYE] = eye; f[L.LIGHT] = c.light;
+  f[L.CLAW_L] = clamp01(clawL); f[L.CLAW_R] = clamp01(clawR); f[L.SPARK_L] = clamp01(sparkL); f[L.SPARK_R] = clamp01(sparkR);
+  f[L.HUE] = clamp01(hue + c.hueOff); f[L.SHAPE] = c.shape; f[L.RAISE] = clamp01(raise); f[L.GLINT] = clamp01(glint);
+  if (f[L.LEG] >= 1) f[L.LEG] = 0;   // a Float32 rounding of 0.99999999 to 1
+  if (f[L.X] >= 1) f[L.X] = 0;
+}
+// the beat's (or kick's) draw order, kept for the last few keys
+function orderFor(W, salt, key) {
+  const id = `${salt}:${key}`;
+  let o = W.orders.get(id);
+  if (!o) { o = snapOrder(W.seed, key, salt); W.orders.set(id, o); if (W.orders.size > 8) W.orders.delete(W.orders.keys().next().value); }
+  return o;
+}
+// which of the shown crabs snap on beat B (1 snaps)
+export const snappersOn = (W, B, k = KNOB_DEFAULT.beat) => snapSet(orderFor(W, SALT_BEAT, B), W.n, k);
+function flipAll(W) {
+  for (const c of W.crabs) c.turn = { from: c.dir, to: c.turn ? -c.turn.to : -Math.sign(c.dir || c.dir0), p: -c.turnLag };
+}
+
+export function worldStep(W, inp = {}, knobs = {}, trig = {}) {
+  const t = fin(inp.t, W.t ?? 0), dt = clampN(fin(inp.dt, 0), 0, STEP.DT_MAX);
+  const beats = fin(inp.beats, 0), bpb = Math.max(1, Math.round(fin(inp.bpb, 4))), bpm = clampN(fin(inp.bpm, 120), 30, 300);
+  const w = Number.isFinite(inp.w) ? clamp01(inp.w) : 1, gain = Number.isFinite(inp.gain) ? clampN(inp.gain, 0, BEAT.G_MAX) : 1;
+  const E = inp.energy || {}, kicks = Array.isArray(inp.kicks) ? inp.kicks : [];
+  const kB = clamp01(fin(knobs.beat, KNOB_DEFAULT.beat)), kS = clamp01(fin(knobs.speed, KNOB_DEFAULT.speed));
+  const kC = clamp01(fin(knobs.crowd, KNOB_DEFAULT.crowd)), kH = clamp01(fin(knobs.colour, KNOB_DEFAULT.colour));
+  const n = (W.n = crowdOf(kC)), div = divisionOf(kS), BT = beatTerms(gain), aspect = W.aspect > 0 ? W.aspect : ASPECT;
+  const beatS = 60 / bpm, barS = bpb * beatS, prevBeats = W.beats ?? beats;
+  W.t = t; W.beats = beats;
+
+  // the modes: the beat's weight fades over a bar (no-beat below W_ON); activity, the bass and the highs
+  const mixGoal = w >= MODE.W_ON ? 1 : 0;
+  W.beatMix = W.beatMix === null ? mixGoal : W.beatMix + clampN(mixGoal - W.beatMix, -dt / barS, dt / barS);
+  const actGoal = activityTarget(w, E.level);
+  W.act = W.act === null ? actGoal : activityStep(W.act, actGoal, dt);
+  W.bass = envStep(W.bass, clamp01(E.bass), dt); W.highs = envStep(W.highs, clamp01(E.highs), dt);
+  const mix = W.beatMix, act = W.act;
+
+  // the section: every crab turns round (also on the button); the hue
+  const section = sectionOf(beats, bpb);
+  if (W.section !== null && section !== W.section) flipAll(W);
+  W.section = section;
+  if (trig.turn) flipAll(W);
+  const hue = hueOf(kH, beats, bpb);
+
+  // the wave button
+  if (trig.wave && !W.wave) { W.wave = { t0: t }; for (const c of W.crabs) c.waveAt = t + WAVE.S * c.x; }
+  if (W.wave && t > W.wave.t0 + WAVE.S + WAVE.HALF_S) { W.wave = null; for (const c of W.crabs) c.waveAt = null; }
+
+  // the music's own kicks: the lane's hits (ages), and energy onsets not already one of them
+  const kickTimes = kicks.filter(Number.isFinite).map(a => t - Math.max(0, a)).sort((a, b) => a - b);
+  if (energyOnset(W.onset, E.kick, t) && !kickTimes.some(k => Math.abs(k - t) < ONSET.SAME_S) && t - W.lastKickAt >= ONSET.SAME_S) kickTimes.push(t);
+  for (const tk of kickTimes) {
+    const c0 = W.kicks++, set = snapSet(orderFor(W, SALT_KICK, c0), n, kB), sd = sideOf(c0, bpb);
+    for (let i = 0; i < n; i++) if (set[i]) { const c = W.crabs[i]; c.kickAt = tk; c.kickL = sd.L; c.kickR = sd.R; }
+    W.lastKickAt = tk; W.lastKickSet = set;
+  }
+
+  // the beat's snaps: the latest beat (its spark, its recovery) and the next one (its opening)
+  const Bp = Math.floor(beats), Bn = Bp + 1;
+  const setP = snapSet(orderFor(W, SALT_BEAT, Bp), n, kB), setN = snapSet(orderFor(W, SALT_BEAT, Bn), n, kB);
+  const sideP = sideOf(Bp, bpb), sideN = sideOf(Bn, bpb), phP = beats - Bp, phN = beats - Bn;
+
+  const cpsBeat = (bpm / 60) * div / 2, cps = LEGS.SILENT_CPS + (cpsBeat - LEGS.SILENT_CPS) * act;
+  const gridGoal = beats * div / 2, pull = Math.min(1, LEGS.PULL * dt) * mix * act;
+  let snapping = 0, sparks = 0, stopped = 0, turning = 0, waving = 0;
+  const rowsShown = new Set();
+  for (const c of W.crabs) {
+    const shown = c.i < n;
+    // turning
+    if (c.turn) {
+      c.turn.p += dt;
+      c.dir = c.turn.from + (c.turn.to - c.turn.from) * smooth01(c.turn.p / TURN.S);
+      if (c.turn.p >= TURN.S) { c.dir = c.turn.to; c.turn = null; }
+    }
+    // the walk: the body and the legs from one cycle count (planted feet stay put)
+    c.stop = shown ? stopAt(W.seed, c.i, n, beats, bpb) : 0;
+    const gate = 1 - c.stop, db = beats - prevBeats;
+    const walked = db > 0 && db < 1 && shown ? 1 - stopLoss(W.seed, c.i, n, prevBeats, beats, bpb) / db : gate;
+    const free = cps * dt * walked;   // then pulled toward the grid from where the free step lands
+    const dc = free + wrapTo(gridGoal + c.phase - (c.cyc + free), 0.25) * pull * gate;
+    c.cyc += dc;
+    c.x = frac(c.x + c.dir * strideW(c.size, aspect) * dc);
+    const leg = frac(c.cyc);
+    // the claws: at rest with the silence's sway; the beat's snaps and the kicks' snaps, mixed by the beat's weight
+    const sway = CLAW.SWAY * (1 - act) * (0.5 + 0.5 * Math.sin(2 * Math.PI * (t / CLAW.SWAY_S + c.swayPh)));
+    const rest = CLAW.REST + sway, ready = rest + (CLAW.READY - CLAW.REST) * act;
+    const beatClaw = side => {
+      if (setN[c.i] && sideN[side] && phN >= -CLAW.OPEN_BEATS) return clawNearBeat(beats, Bn, bpm, rest);
+      if (setP[c.i] && sideP[side]) return clawNearBeat(beats, Bp, bpm, rest);
+      return rest;
+    };
+    const kickAge = t - c.kickAt;
+    const kickClaw = side => (c[side === 'L' ? 'kickL' : 'kickR'] ? clawAfterKick(kickAge, ready) : ready);
+    const beatSpark = side => (setP[c.i] && sideP[side] ? sparkEnv(phP) : 0);
+    const kickSpark = side => (c[side === 'L' ? 'kickL' : 'kickR'] ? sparkEnv((kickAge - CLAW.SHUT_S) / beatS) : 0);
+    const claw = side => (mix >= 1 ? beatClaw(side) : mix <= 0 ? kickClaw(side) : mix * beatClaw(side) + (1 - mix) * kickClaw(side));
+    const spark = side => BT.spark * (mix * beatSpark(side) + (1 - mix) * kickSpark(side));
+    const sL = spark('L'), sR = spark('R');
+    // the wave and the stop raise the claws
+    c.waveRaise = c.waveAt === null ? 0 : waveBump(t - c.waveAt);
+    const raise = Math.max(c.stop, c.waveRaise);
+    const bounce = Math.min(ENV.BOUNCE_CAP, LEGS.STEP_BOB * (0.5 - 0.5 * Math.cos(4 * Math.PI * leg)) * gate * Math.abs(c.dir) +
+      ENV.BASS * W.bass + BT.hop * Math.max(sL, sR));
+    const eye = clampN(EYE.LEAN * c.dir + EYE.BOB * Math.sin(4 * Math.PI * leg) * gate, -1, 1);
+    writeFloats(W, c, { clawL: claw('L'), clawR: claw('R'), sparkL: sL, sparkR: sR, hue, glint: ENV.GLINT_K * W.highs, bounce, eye, raise });
+    if (!shown) continue;
+    rowsShown.add(c.row);
+    if (sL > 0 || sR > 0) sparks++;
+    if (c.stop > 0.5) stopped++;
+    if (c.turn) turning = 1;
+    if (c.waveRaise > 0) waving = 1;
+    if (mix >= 0.5 ? setP[c.i] : (W.lastKickSet && W.lastKickSet[c.i])) snapping++;
+  }
+  const M = W.metrics;
+  M.crabs = n; M.rows = rowsShown.size; M.snapping = snapping; M.share = n ? snapping / n : 0; M.sparks = sparks;
+  M.stopped = stopped; M.turning = turning; M.wave = W.wave || waving ? 1 : 0; M.division = 4 * div; M.hue = hue;
+  M.w = w; M.gain = gain; M.section = section;
+  return M;
+}
+
+export function pack(W, out) {
+  let k = 0;
+  for (const i of W.drawOrder) { if (i >= W.n) continue; out.set(W.crabs[i].f, k * CRAB_FLOATS); k++; }
+  return k;
+}
