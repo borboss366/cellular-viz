@@ -192,6 +192,15 @@ build like the default pass, unless the variant is at a knob end: then its light
 ("Knob ends", above). `"default": false` skips the default pass. Each pass is a full check-shared run, so
 each variant adds several minutes to the build (bounded by `SHARED_TIMEOUT_MIN` per pass).
 
+**A hosted scene** (`"page": "scene"`, the scene host, #374) gets its passes on `scene.html`. Every pass's query
+carries `s=<id>`: the default pass is `?s=<id>` (from `params.s`), a variant pass the file's `params` plus the
+variant's, as the runs load it. A pass without `s` can't load a scene and is a failing row.
+
+**Never silent (1 Dec, #408).** Shared passes are expected on every experiment of a scene (a numbered page, a
+hosted scene, or a file with `shared`). When none can run (no page in the PR's tree, no pass named, the shared
+gates switched off on the runner) or one can't start, the report gets a failing row, `shared gates ran (light,
+flash, GPU, beat match)`, with the reason. A run without a shared section is never a PASS.
+
 ### Debug probes
 
 When QA box needs to see more, it adds a probe to the PR's experiment file (a commit, so a new run), never a command

@@ -83,16 +83,44 @@ export async function runShared({ run, tree, page, dest, timeoutMs = 12 * 60e3, 
  * → [{ label: null | name, query, knobEnd? }]
  */
 export function sharedPasses(exp, toQuery, { sets = [] } = {}) {
-  const s = (exp && exp.shared) || {}, out = [];
-  if (s.default !== false) out.push({ label: null, query: '' });
+  const s = (exp && exp.shared) || {}, out = [], hosted = isHosted(exp);
+  // a hosted scene (the scene host, #374): scene.html loads nothing without ?s=<id>, so its default URL is ?s=<id>
+  if (s.default !== false) {
+    const sid = exp && exp.params ? exp.params.s : undefined;
+    if (!hosted) out.push({ label: null, query: '' });
+    else if (sid) out.push({ label: null, query: toQuery({ s: sid }) });
+    else out.push({ label: null, query: '', error: NO_S });
+  }
   for (const name of s.variants || []) {
     const v = (exp.variants || []).find(x => x.name === name);
     if (!v) continue;
     const params = { ...(exp.params || {}), ...(v.params || {}) };
     const why = knobEnd({ page: exp.page, knobs: exp.knobs || [], testSet: exp.testSet || null }, params, { sets, variant: v });
-    out.push({ label: name, query: toQuery(params), ...(why ? { knobEnd: why } : {}) });
+    out.push({ label: name, query: toQuery(params), ...(why ? { knobEnd: why } : {}), ...(hosted && !params.s ? { error: NO_S } : {}) });
   }
   return out;
+}
+
+const NO_S = 'no s=<scene id> in the params: scene.html has no scene to load';
+/** an experiment on the scene host (#374): page "scene", the scene a module named by ?s= */
+export const isHosted = exp => !!exp && exp.page === 'scene';
+
+/**
+ * Shared passes are expected on every experiment of a real scene: a numbered page (its id), a hosted scene (page
+ * "scene"), or any file that names shared passes itself. QA-only pages (clock-truth, levels-host) are not scenes.
+ */
+export function sharedExpected(exp, page) {
+  if (!exp) return false;
+  if (exp.shared) return true;
+  return isHosted(exp) || (typeof page === 'string' && /^\d\d-[a-z0-9-]+$/.test(page));
+}
+
+export const NO_SHARED = 'shared gates ran (light, flash, GPU, beat match)';
+/** the failing row when an expected shared pass can't run: a run without a shared section is never a PASS */
+export function appendNoShared(dest, why, label = null) {
+  const checkMd = path.join(dest, 'check.md');
+  const block = section(`# x\n\n${table([row(NO_SHARED, '❌', why)])}\n`, label);
+  fs.appendFileSync(checkMd, block);
 }
 
 /**
@@ -100,9 +128,21 @@ export function sharedPasses(exp, toQuery, { sets = [] } = {}) {
  * like '16-neon-lines'), when that page is in the PR's experiments/ folder and the run wrote a check.md.
  * → the page id, or null (no page, the 'pr-<n>' placeholder, or no check.md to append to)
  */
-export function experimentPage({ page, tree, dest }) {
+export function experimentPage({ page, tree, dest, exp = null }) {
+  if (!fs.existsSync(path.join(dest, 'check.md'))) return null;
+  // a hosted scene (#374): the page is the scene host, scene.html; the passes' queries carry s=<id>
+  if (isHosted(exp)) return fs.existsSync(path.join(tree, 'experiments', 'scene.html')) ? 'scene' : null;
   if (typeof page !== 'string' || !/^\d\d-[a-z0-9-]+$/.test(page)) return null;
   if (!fs.existsSync(path.join(tree, 'experiments', `${page}.html`))) return null;
-  if (!fs.existsSync(path.join(dest, 'check.md'))) return null;
   return page;
+}
+
+/** why no shared pass will run when one is expected (null: they run, or none is expected) */
+export function noSharedWhy({ exp, page, sharedPage, passes, enabled = true }) {
+  if (!sharedExpected(exp, page)) return null;
+  if (!enabled) return 'SHARED_CHECKS=0 on this runner: the shared gates are off';
+  if (!sharedPage) return isHosted(exp) ? 'experiments/scene.html is not in the PR\'s tree: no page to load'
+    : `experiments/${page}.html is not in the PR's tree: no page to load`;
+  if (!passes.length) return 'no shared pass: shared.default is false and shared.variants names none';
+  return null;
 }

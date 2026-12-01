@@ -30,7 +30,7 @@ import { loadFile, query as toQuery, readSets } from './experiment.mjs';
 import { historyEntry, commitPaths, reportFiles, buildDirs, messageFor } from './post.mjs';
 import { sync as boardSync } from './board.mjs';
 import { notesDir, shareNotes } from '../notes.mjs';
-import { runShared, experimentPage, sharedPasses } from './shared.mjs';
+import { runShared, experimentPage, sharedPasses, noSharedWhy, appendNoShared } from './shared.mjs';
 import { addTodo } from './todo.mjs';
 import { audioDir, scanTracks } from './audio.mjs';
 import { settled } from './settle.mjs';
@@ -493,13 +493,21 @@ async function runExperiment(job, gate) {
     // page at its default URL and at each variant named in the file's shared.variants (rows prefixed [name]); their
     // rows join dest/check.md before builds finish. A qa-ready PR never reaches runBuild (its page builds are
     // dropped), so before this no labelled page was flash- or GPU-gated (16c, #124).
-    const sharedPage = CFG.shared ? experimentPage({ page, tree, dest }) : null;
+    // A hosted scene (page "scene", #374) runs them on scene.html with s=<id> in every pass's query.
+    const sharedPage = CFG.shared ? experimentPage({ page, tree, dest, exp }) : null;
     // A variant pass at a knob end (the user's rule, 1 Dec: light, flash and GPU gates bind at the middle only) gets
     // those rows report-only; the PR's set files name the page's knobs.
-    if (sharedPage) for (const pass of sharedPasses(exp, toQuery, { sets: readSets(path.join(tree, 'experiments')) })) {
+    const passes = sharedPage ? sharedPasses(exp, toQuery, { sets: readSets(path.join(tree, 'experiments')) }) : [];
+    // never silent (1 Dec, #408): when shared passes are expected and none can run, a failing row says why
+    if (fs.existsSync(path.join(dest, 'check.md'))) {
+      const none = noSharedWhy({ exp, page, sharedPage, passes, enabled: CFG.shared });
+      if (none) { appendNoShared(dest, none); log(`shared gates for ${page}: none ran: ${none}`); }
+    }
+    for (const pass of passes) {
       const t0 = Date.now(), what = `${sharedPage}${pass.label ? ` (variant ${pass.label})` : ''}`;
+      if (pass.error) { appendNoShared(dest, pass.error, pass.label); log(`shared gates for ${what} can't run: ${pass.error}`); continue; }
       try { await runShared({ run, tree, page: sharedPage, dest, timeoutMs: CFG.sharedMin * 60e3, query: pass.query, label: pass.label, knobEnd: pass.knobEnd || null, log }); }
-      catch (e) { log(`shared gates for ${what} could not run: ${e.message}`); }
+      catch (e) { log(`shared gates for ${what} could not run: ${e.message}`); appendNoShared(dest, `could not run: ${e.message}`, pass.label); }
       log(`shared gates for ${what} took ${((Date.now() - t0) / 60e3).toFixed(1)} min`);
     }
     saveGate(dest, gate);
