@@ -43,7 +43,11 @@ function fakeGL(o = {}) {
       if (k === 'getShaderParameter') return () => !o.badShader;
       if (k === 'getProgramParameter') return (p, q) => (q === C.ACTIVE_UNIFORMS ? 0 : true);
       if (k === 'checkFramebufferStatus') return () => (o.badFbo ? 0 : C.FRAMEBUFFER_COMPLETE);
-      if (k === 'getExtension') return name => (name === 'EXT_disjoint_timer_query_webgl2' ? null : {});
+      if (k === 'getExtension') return name => (name === 'EXT_disjoint_timer_query_webgl2' ? (o.timer ? { TIME_ELAPSED_EXT: 'TIME_ELAPSED_EXT', GPU_DISJOINT_EXT: 'GPU_DISJOINT_EXT' } : null) : {});
+      // o.timer: the timer extension, every query's result there at once; ms(n) and disjoint(n) by query number
+      if (o.timer && k === 'getQueryParameter') return (q, what) => (what === 'QUERY_RESULT_AVAILABLE' ? true : o.timer.ms(q.id) * 1e6);
+      if (o.timer && k === 'getParameter') return what => (what === 'GPU_DISJOINT_EXT' ? !!(o.timer.disjoint && o.timer.disjoint()) : 0);
+      if (o.timer && (k === 'beginQuery' || k === 'endQuery')) return (...a) => { calls[k] = (calls[k] || 0) + 1; if (log) log.push([k, ...ser(a)]); };
       if (k === 'getShaderInfoLog' || k === 'getProgramInfoLog') return () => 'ERROR: 0:1: stand-in';
       return (...a) => { calls[k] = (calls[k] || 0) + 1; const s = k + JSON.stringify(ser(a)); hash.update(s); if (log) log.push([k, ...ser(a)]); };
     },
@@ -355,4 +359,75 @@ test('flowlab13 page: ten loads in a slot, each disposed on pagehide: no GL obje
     assert.equal(P.qa.errors.length, 0, P.qa.errors.join('; '));
   }
   assert.ok(made.every(n => n === made[0]), `the same objects each load: ${made}`);
+});
+
+// ---------------------------------------------------------------- the box's shared gates (#366 hand-over)
+test('flowlab13 GPU band and __qa.perf\'s log: the numbers, the tuner\'s steps, append only and bounded', () => {
+  assert.deepEqual(SET.GPU_BAND, { RAISE_BELOW: 5, BACK_OFF_ABOVE: 6.5, STEP: 6, BACK: 0.8, FLOOR: 16, CEIL: 32 });
+  const B = SET.GPU_BAND;
+  assert.ok(B.RAISE_BELOW < B.BACK_OFF_ABOVE && B.BACK_OFF_ABOVE < 7 && B.FLOOR < B.CEIL, 'the band under the gate\'s p95 7 ms');
+  assert.ok(B.STEP * 0.17 < B.BACK_OFF_ABOVE - B.RAISE_BELOW, 'a raise (~0.17 ms an iteration) is narrower than the band');
+  assert.equal(SET.tuneStep(16, 3), 22); assert.equal(SET.tuneStep(30, 3), 32, 'never over the ceiling'); assert.equal(SET.tuneStep(32, 4.9), 32);
+  assert.equal(SET.tuneStep(32, 6.6), 25); assert.equal(SET.tuneStep(18, 20), 16, 'never under the floor');
+  assert.equal(SET.tuneStep(25, 5), 25); assert.equal(SET.tuneStep(25, 6.5), 25, 'inside the band: as it is'); assert.equal(SET.tuneStep(25, NaN), 25);
+
+  const L = SET.perfLog('13-flow-lab', 'timer-elapsed (page)', 10, 4), g = L.perf[0].gpuMs;
+  assert.ok(Array.isArray(L.perf) && Array.isArray(g)); assert.equal(L.perf[0].module, '13-flow-lab'); assert.equal(L.perf[0].method, 'timer-elapsed (page)');
+  assert.equal(g.length, 0); assert.deepEqual(g.slice(0), []);
+  for (let i = 0; i < 10; i++) L.push(i);
+  assert.equal(g.length, 10); assert.deepEqual(g.slice(7), [7, 8, 9]); assert.deepEqual([...g], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  const at = g.length - 3;   // the box takes an index...
+  L.push(10);                 // ...past the cap: cut to the newest 4, indices kept
+  assert.equal(L.base, 7); assert.equal(g.length, 11); assert.equal(g[6], undefined); assert.equal(g[7], 7); assert.equal(g[10], 10);
+  for (let i = 11; i < 40; i++) L.push(i);
+  assert.equal(g.length, 40, 'the length counts every value ever pushed');
+  for (let i = 0; i < 40; i++) assert.ok(g[i] === undefined || g[i] === i, `index ${i} holds its own value`);
+  assert.deepEqual(g.slice(36), [36, 37, 38, 39], 'the newest KEEP always there'); void at;
+  assert.ok(SET.PERF_LOG.KEEP / 60.3 > 300 && SET.PERF_LOG.CAP / 60 / 60 > 25, 'KEEP > 60 s at 300 values/s; first cut after > 25 min at 60 fps');
+  assert.throws(() => { 'use strict'; g[3] = 1; }, TypeError, 'append only from outside');
+  assert.throws(() => { 'use strict'; g.push(1); }, TypeError);
+  assert.equal(JSON.stringify(SET.perfLog('m', 'x').perf), '[{"module":"m","method":"x","gpuMs":[]}]');
+});
+
+test('flowlab13 page: noDrop and perf at load, every frame timed whole, values appended, the band held', () => {
+  for (const preset of ['kh', 'ink', 'vortex']) {
+    const P = load(MAIN, { search: `?preset=${preset}` });   // before any frame or Play
+    assert.equal(P.qa.noDrop, true); assert.equal(P.qa.soloOnly, undefined, 'gated like any scene');
+    assert.ok(Array.isArray(P.qa.perf) && P.qa.perf.length === 1 && Array.isArray(P.qa.perf[0].gpuMs) && P.qa.perf[0].gpuMs.length === 0);
+    assert.deepEqual([P.qa.perf[0].module, P.qa.perf[0].method], ['13-flow-lab', 'timer-elapsed (page)']);
+  }
+  // no timer: nothing timed, the iterations as before (min(slider, 40))
+  const N = load(MAIN, { search: '?preset=kh', playing: true }); N.frames(60);
+  assert.equal(N.qa.perf[0].gpuMs.length, 0); assert.equal(N.qa.iters, 40);
+  // a timer at 10 ms a frame (over the band), every 7th frame disjoint
+  let ms = () => 10, n = 0;
+  const T = load(MAIN, { search: '?preset=kh', playing: true, gl: { timer: { ms: () => ms(), disjoint: () => ++n % 7 === 0 } } });
+  const g = T.qa.perf[0].gpuMs, log = T.G.startLog();
+  T.frames(120);
+  assert.equal(T.qa.perf[0].gpuMs, g, 'the same array');
+  assert.ok(g.length >= 95 && g.length < 120 && [...g].every(v => v === 10), `timed ${g.length} of 120 frames, disjoint dropped`);
+  // the query wraps the whole frame: every draw and blit of a frame lies between its beginQuery and endQuery
+  const begins = log.map((c, i) => (c[0] === 'beginQuery' ? i : -1)).filter(i => i >= 0), ends = log.map((c, i) => (c[0] === 'endQuery' ? i : -1)).filter(i => i >= 0);
+  assert.ok(begins.length >= 118 && begins.length === ends.length, `${begins.length} queries`);
+  const draws = log.map((c, i) => (c[0] === 'drawArrays' || c[0] === 'blitFramebuffer' || c[0] === 'clear' ? i : -1)).filter(i => i >= 0);
+  assert.ok(draws.every(i => begins.some((b, k) => b < i && i < ends[k])), 'no draw outside a timed span');
+  assert.ok(T.qa.iters === 16, `over the band: down to the floor (${T.qa.iters})`);
+  const head = [...g];
+  ms = () => 3; T.frames(400);
+  assert.deepEqual([...g].slice(0, head.length), head, 'append only: the old values stay at their indices');
+  assert.equal(T.qa.iters, 32, 'under the band: up to the ceiling, not past it');
+  ms = () => 5.8; const it = T.qa.iters; T.frames(200); assert.equal(T.qa.iters, it, 'inside the band: held');
+  // ?adaptive=0: exactly the slider, as before
+  const A = load(MAIN, { search: '?preset=kh&adaptive=0', playing: true, gl: { timer: { ms: () => 3 } } }); A.frames(100); assert.equal(A.qa.iters, 120);
+});
+
+test('flowlab13 page: kh, ink and vortex recipes unchanged (the look is not part of the gate plumbing, brief FLOW_LAB_KH)', t => {
+  if (!before) { t.skip(`git show ${BEFORE_REF} not available in this checkout`); return; }
+  const plain = o => JSON.parse(JSON.stringify(o));   // out of the page's own realm, for deepStrictEqual
+  const read = (src, p, o = {}) => { const P = load(src, { search: `?preset=${p}`, ...o }); P.frames(2); return plain({ params: P.qa.params, recipe: P.qa.recipe }); };
+  for (const p of ['kh', 'ink', 'vortex']) {
+    const now = read(MAIN, p), old = read(before, p, { matchRandom: true });
+    assert.deepEqual(now.params, old.params, `${p}: params as before`);
+    assert.deepEqual(now.recipe, old.recipe, `${p}: the whole recipe as before`);
+  }
 });
