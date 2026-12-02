@@ -36,6 +36,12 @@
   Display (#58): `exposure` (EV) and `tone` params; curl and plume run at +0.6 EV with tone 1 (the
   curve's white point capped at 0.97, so brighter dye never clips); plume's source 1.5x, dissipation
   0.35 -> 0.2, so the smoke stays visible all the way up. The other recipes look as before.
+  vortex's base flow (the user's audition, 1 Dec: it goes almost dark, strokes stay fine): the inflow sweeps the steady
+  sources' dye out in ~2 s, so the street was near-black from the start (box: mean L ~0.005). srcGain (BASE 1, every
+  recipe) scales the steady sources' dye; vortex's is 10 (13-flow-lab-set.mjs VORTEX; ?srcGain=1 is vortex as before).
+  Long runs (the user's audition, 1 Dec: vortex fades, ink turns dirty, kh goes white, each after minutes): ?qaLog=N
+  (seconds, 1-60) notes every N s the frame's mean luminance and saturation, the dye and the velocity in __qa.qaLog;
+  __qa.qaLogStats(key) and __qa.qaLogLine(key) sum it up (13-flow-lab-set.mjs QALOG). Off by default.
 
   window.__qa: divergenceRMS() (after projection, over fluid cells), dyeMass(), probe(x, y),
   strouhal {St, f, U, d}, wake (probe log of the sideways velocity behind the cylinder with
@@ -161,13 +167,16 @@ const ST = 0.2;   // Strouhal number of a cylinder wake (≈ 0.2 for Re ~ 300 �
 // ---------- recipes (JSON presets) ----------
 // exposure (EV) and tone (1 caps the display curve's white point at 0.97, so nothing clips):
 // #58, user on curl and plume: "make it brighter"; the other recipes keep their look
-const BASE = { viscosity: 0, curl: 6, dissipation: 0.15, velDissipation: 0.02, pressureIters: 120, splatRadius: 0.35, noiseScale: 2.5, octaves: 3, wind: 0, seed: 1, exposure: 0, tone: 0 };
+// srcGain (vortex, the user's audition 1 Dec): the steady sources' rate x srcGain (1: as before, the same numbers)
+const BASE = { viscosity: 0, curl: 6, dissipation: 0.15, velDissipation: 0.02, pressureIters: 120, splatRadius: 0.35, noiseScale: 2.5, octaves: 3, wind: 0, seed: 1, exposure: 0, tone: 0, srcGain: 1 };
 const PRESETS = {
   vortex: { name: 'vortex', engine: 'fluid',
     forces: [{ type: 'inflow', U: 'strouhal', lock: 0.15 }], obstacles: [{ x: 0.2, y: 0.5, r: 0.07 }],
     sources: [{ x: 0.2, y: 0.5 + 0.075, r: 0.012, c: 0, rate: 3 }, { x: 0.2, y: 0.5 - 0.075, r: 0.012, c: 1, rate: 3 },
               { x: 0.02, y: 0.3, r: 0.006, c: 2, rate: 1.2 }, { x: 0.02, y: 0.7, r: 0.006, c: 2, rate: 1.2 }],
-    params: { ...BASE, curl: 5, dissipation: 0.25 }, palette: ['#ff4f6d', '#3fc8ff', '#f4e9b8'],
+    // the user's audition (1 Dec): the base flow was near-black (the sources' dye swept out in ~2 s); srcGain puts
+    // SRC_GAIN x the dye into the street (13-flow-lab-set.mjs VORTEX; ?srcGain=1 is vortex as before)
+    params: { ...BASE, curl: 5, dissipation: 0.25, srcGain: SET.VORTEX.SRC_GAIN }, palette: ['#ff4f6d', '#3fc8ff', '#f4e9b8'],
     music: { kick: 'pulse', snare: 'none', downbeat: 'none' } },
   kh: { name: 'kh', engine: 'fluid',
     forces: [{ type: 'bands', U: 90 }], obstacles: [],
@@ -693,7 +702,7 @@ function step(dt, eff, L) {
   if (st.sourcesOn) for (const [R, w] of layers) for (const s of R.sources) {
     // alternate: the inflow swaps between the first two colours every bar, so neighbouring wakes read apart
     const ci = R.alternate ? (s.c + Math.floor(curBars)) % 2 : s.c;
-    const c = eff.palette[ci % eff.palette.length], amt = s.rate * w * dt * pulse;
+    const c = eff.palette[ci % eff.palette.length], amt = s.rate * w * dt * pulse * (params.srcGain ?? 1);
     if (s.band) {   // a whole band of colour (Kelvin–Helmholtz layers)
       const y = s.band === 'top' ? 0.85 : 0.15;
       for (let k = 0; k < 6; k++) { srcS.push((k + 0.5) / 6, y, 0.012, 0); srcC.push(...c.map(v => v * amt * 0.6)); }
@@ -793,6 +802,45 @@ function readTarget(t) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo);
   gl.readPixels(0, 0, t.w, t.h, gl.RGBA, gl.FLOAT, out);
   return out;
+}
+// the display pass: onto the canvas (dst null), or into a target (the long-run log's small copy of the frame)
+function drawDisplay(dst, eff, uKick, uHat) {
+  pass(P.display, dst, (u, tex) => { tex('uDye', F.dye.a); gl.uniform1f(u.uKick, uKick); gl.uniform1f(u.uHat, uHat);
+    gl.uniform1f(u.uExposure, eff.params.exposure || 0); gl.uniform1f(u.uTone, eff.params.tone || 0); });
+}
+// the long-run log (?qaLog=N, 13-flow-lab-set.mjs QALOG): every N s of real time, the frame (the display pass again
+// into a small RGBA8 target, read back), the dye (a small float copy) and the velocity (the sim grid), into __qa.qaLog.
+// Nothing of it exists without ?qaLog: no target, no read, no draw.
+const QL = { every: SET.qaLogEvery(query.get('qaLog')), t0: null, last: 0, frames: 0, steps: 0, dropped: 0, log: [], frame: null, dye: null };
+function qaLogFrame(now, eff, uKick, uHat) {
+  QL.frames++;
+  if (QL.t0 === null) { QL.t0 = QL.last = now; QL.steps = st.steps; return; }
+  if (now - QL.last < QL.every * 1000) return;
+  const W = SET.QALOG.W, H = SET.QALOG.H, span = (now - QL.last) / 1000;
+  if (!QL.frame) {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) fail(`Framebuffer incomplete (qaLog ${W}×${H})`);
+    QL.frame = { t, fbo, w: W, h: H }; QL.dye = target(W, H); QL.px = new Uint8Array(W * H * 4);
+  }
+  drawDisplay(QL.frame, eff, uKick, uHat);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, QL.frame.fbo);
+  gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, QL.px);
+  pass(P.clear, QL.dye, (u, tex) => { tex('uSrc', F.dye.a); gl.uniform1f(u.uK, 1); });
+  const ob = st.cur.obstacles[0], d = ob ? 2 * ob.r * F.simH / F.simW : 0;   // a diameter in uv x
+  const box = ob ? [ob.x + 2 * d, ob.x + 8 * d, ob.y - 3 * ob.r, ob.y + 3 * ob.r] : null;   // the wake, 2-8 diameters behind
+  const e = { t: +((now - QL.t0) / 1000).toFixed(1), simT: +st.simTime.toFixed(2), stepsPerS: +((st.steps - QL.steps) / span).toFixed(1),
+    fps: +(QL.frames / span).toFixed(1), iters: st.iters, gpuMs: gpuTimer.ms == null ? null : +gpuTimer.ms.toFixed(2),
+    droppedS: +((st.dropped || 0) - QL.dropped).toFixed(2), preset: st.cur.name };
+  for (const [k, v] of Object.entries({ ...SET.frameStats(QL.px), ...SET.dyeStats(readTarget(QL.dye)), ...SET.velStats(readTarget(F.vel.a), F.simW, F.simH, box) }))
+    e[k] = v === null ? null : +v.toFixed(4);
+  QL.log.push(e); if (QL.log.length > SET.QALOG.MAX) QL.log.shift();
+  QL.last = now; QL.frames = 0; QL.steps = st.steps; QL.dropped = st.dropped || 0;
 }
 function solidAt(x, y) {   // uv
   for (let i = 0; i < obsN; i++) {
@@ -1002,9 +1050,9 @@ function draw(now) {
     }
   }
 
-  pass(P.display, null, (u, tex) => { tex('uDye', F.dye.a); gl.uniform1f(u.uKick, uKick); gl.uniform1f(u.uHat, uHat);
-    gl.uniform1f(u.uExposure, eff.params.exposure || 0); gl.uniform1f(u.uTone, eff.params.tone || 0); });
+  drawDisplay(null, eff, uKick, uHat);
   gpuTimer.end();
+  if (QL.every) qaLogFrame(now, eff, uKick, uHat);   // QA only (?qaLog=N), after the timed span
   if (++st.tuneFrames >= 30) { st.tuneFrames = 0; tuneIters(); }
 
   const S = strouhal();
@@ -1065,6 +1113,8 @@ expose({
   fakeKnob: (name, v) => { SS.fakeKnobs[name] = v === null || v === undefined || !Number.isFinite(+v) ? null : Math.max(0, Math.min(1, +v)); return SS.fakeKnobs[name]; },
   get gl() { return glT.counts(); }, dispose, get disposed() { return disposed; },
 });
+// the long-run log (?qaLog=N): every entry, a key summed up (13-flow-lab-set.mjs seriesStats), a key as one line
+expose({ get qaLog() { return QL.log.map(e => ({ ...e })); }, qaLogStats: (k = 'lum') => SET.seriesStats(QL.log, k), qaLogLine: (k = 'lum') => SET.seriesLine(QL.log, k) });
 // clock port: the shared hooks (beatLog, frame, beatLanes, audioIn); __qa.events stays this page's sync log
 // (perfHeard/perfDrawn, check-events) followed by the clock's hits and jumps for the shared beat-match row
 AudioIn.qa(audio, window.__qa);

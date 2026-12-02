@@ -233,7 +233,8 @@ test('flowlab13 page at g 1: kh, ink and vortex exactly as before, call for call
   if (!before) { t.skip(`git show ${BEFORE_REF} not available in this checkout`); return; }
   const energy = f => ({ kick: 0.9 * Math.exp(-(f % 23) / 5), bands: { mid: 0.6 * Math.exp(-(f % 17) / 4), air: 0.3 } });   // ignored at w 1
   for (const preset of ['kh', 'ink', 'vortex']) for (const playing of [false, true]) {
-    const o = { search: `?preset=${preset}`, playing, energy };
+    // vortex's source gain (1 Dec) is the one change since: with ?srcGain=1 vortex is as before, call for call
+    const o = { search: `?preset=${preset}${preset === 'vortex' ? '&srcGain=1' : ''}`, playing, energy };
     const A = load(before, { ...o, matchRandom: true }), B = load(MAIN, o);
     assert.equal(A.threw, null); assert.equal(B.threw, null);
     const a = A.frames(240), b = B.frames(240);
@@ -425,9 +426,67 @@ test('flowlab13 page: kh, ink and vortex recipes unchanged (the look is not part
   if (!before) { t.skip(`git show ${BEFORE_REF} not available in this checkout`); return; }
   const plain = o => JSON.parse(JSON.stringify(o));   // out of the page's own realm, for deepStrictEqual
   const read = (src, p, o = {}) => { const P = load(src, { search: `?preset=${p}`, ...o }); P.frames(2); return plain({ params: P.qa.params, recipe: P.qa.recipe }); };
+  // the user's audition fixes (1 Dec) add one param each, on purpose: srcGain (vortex 10, the rest 1). Everything else
+  // in the recipes is as before.
+  const AUDITION = { srcGain: { kh: 1, ink: 1, vortex: SET.VORTEX.SRC_GAIN } };
+  const strip = o => { const c = { ...o }; for (const k of Object.keys(AUDITION)) delete c[k]; return c; };
   for (const p of ['kh', 'ink', 'vortex']) {
     const now = read(MAIN, p), old = read(before, p, { matchRandom: true });
-    assert.deepEqual(now.params, old.params, `${p}: params as before`);
-    assert.deepEqual(now.recipe, old.recipe, `${p}: the whole recipe as before`);
+    for (const [k, v] of Object.entries(AUDITION)) { assert.equal(now.params[k], v[p], `${p}: ${k}`); assert.equal(now.recipe.params[k], v[p], `${p}: ${k} in the recipe`); }
+    assert.deepEqual(strip(now.params), old.params, `${p}: params as before`);
+    assert.deepEqual({ ...now.recipe, params: strip(now.recipe.params) }, old.recipe, `${p}: the whole recipe as before`);
   }
+});
+
+// ---------------------------------------------------------------- the long-run log (?qaLog=N, the audition, 1 Dec)
+test('flowlab13 qaLog helpers: frame, dye and velocity stats, the series summed up', () => {
+  assert.equal(SET.qaLogEvery('10'), 10); assert.equal(SET.qaLogEvery('0'), 0); assert.equal(SET.qaLogEvery('61'), 0); assert.equal(SET.qaLogEvery(null), 0);
+  // two pixels: white and black: luminance 0.5; a pure red pixel is saturation 1, lit; grey 0
+  let f = SET.frameStats(new Uint8Array([255, 255, 255, 255, 0, 0, 0, 255]));
+  assert.equal(f.lum, 0.5); assert.equal(f.sat, 0); assert.equal(f.lit, 0.5); assert.equal(f.hi, 0.5);
+  f = SET.frameStats(new Uint8Array([255, 0, 0, 255])); assert.ok(Math.abs(f.lum - 0.2126) < 1e-9); assert.equal(f.sat, 1);
+  // dye: a pure colour is not grey, an even mix is; the share is by amount
+  const d = SET.dyeStats(new Float32Array([1, 0, 0, 0, 1, 1, 1, 0]));
+  assert.equal(d.dye, 2); assert.equal(d.dyeMax, 3); assert.equal(d.grey, 0.75);
+  // velocity: 2 x 1 grid, the wake box over the right cell only
+  const v = SET.velStats(new Float32Array([3, 4, 0, 0, 0, -2, 0, 0]), 2, 1, [0.5, 1, 0, 1]);
+  assert.equal(v.speed, 3.5); assert.equal(v.wake, 2); assert.equal(SET.velStats(new Float32Array(8), 2, 1, null).wake, null);
+  // a series: flat, then falling to half over 10 minutes
+  const flat = Array.from({ length: 61 }, (_, i) => ({ t: 10 * (i + 1), lum: 0.2 }));
+  let s = SET.seriesStats(flat); assert.deepEqual([s.min, s.max, s.first, s.last, s.drift, s.floor, s.trend], [0.2, 0.2, 0.2, 0.2, 0, 1, 0]);
+  const fall = flat.map(e => ({ ...e, lum: 0.2 * (1 - 0.5 * e.t / 610) }));
+  s = SET.seriesStats(fall); assert.ok(s.drift < -0.35 && s.trend < -0.4 && s.floor < 0.6, JSON.stringify(s));
+  assert.equal(SET.seriesStats([{ t: 1, lum: 1 }]), null); assert.equal(SET.seriesStats(null), null);
+  assert.equal(SET.seriesLine([{ t: 1, lum: 0.1234 }, { t: 2 }]), '0.123 -');
+});
+
+test('flowlab13 page: ?qaLog=N notes the run every N s; without it nothing is made or read', () => {
+  for (const preset of ['vortex', 'ink']) {
+    const P = load(MAIN, { search: `?preset=${preset}&qaLog=1`, playing: true }), log = P.G.startLog();
+    P.frames(200);   // 3.3 s at 60 fps: the first frame starts the clock, then one entry a second
+    const L = P.qa.qaLog;
+    assert.equal(L.length, 3, `${preset}: ${L.length} entries`);
+    for (const k of ['t', 'simT', 'stepsPerS', 'fps', 'iters', 'lum', 'sat', 'lit', 'hi', 'dye', 'dyeMax', 'grey', 'speed', 'wake', 'preset']) assert.ok(k in L[0], `${preset}: ${k}`);
+    assert.equal(L[0].preset, preset); assert.ok(L[0].fps > 55 && L[0].fps < 65, `fps ${L[0].fps}`);
+    assert.equal(L[0].wake === null, preset !== 'vortex', 'the wake box behind the first obstacle only');
+    assert.equal(log.filter(c => c[0] === 'readPixels').length, 9, 'three reads an entry: frame, dye, velocity');
+    assert.ok(P.qa.qaLogStats('lum') !== undefined); assert.equal(P.qa.qaLogLine('lum').split(' ').length, 3);
+    const n = P.qa.gl.live; P.pagehide(); assert.equal(P.G.live.size, 0, `disposed with the log's targets (${n} live before)`);
+  }
+  const N = load(MAIN, { search: '?preset=vortex', playing: true }), log = N.G.startLog();
+  N.frames(200);
+  assert.equal(N.qa.qaLog.length, 0); assert.equal(log.filter(c => c[0] === 'readPixels').length, 0, 'no read without ?qaLog');
+  assert.equal(N.qa.qaLogStats('lum'), null);
+});
+
+test('flowlab13 page: ?srcGain=k scales the steady sources\' dye by k; 1 (the default) is the page as before', () => {
+  const srcCalls = P => { const log = P.G.startLog(); P.frames(30); return log.filter(c => c[0] === 'uniform3fv' && Array.isArray(c[2]) && c[2].length === 72).map(c => c[2]); };
+  const A = load(MAIN, { search: '?preset=vortex&srcGain=1', playing: true }), B = load(MAIN, { search: '?preset=vortex&srcGain=2', playing: true });
+  const D = load(MAIN, { search: '?preset=vortex', playing: true }); D.frames(1);
+  assert.equal(D.qa.params.srcGain, SET.VORTEX.SRC_GAIN, 'vortex\'s own gain'); assert.equal(SET.VORTEX.SRC_GAIN, 10);
+  for (const p of ['kh', 'ink']) { const P = load(MAIN, { search: `?preset=${p}`, playing: true }); P.frames(1); assert.equal(P.qa.params.srcGain, 1, `${p}: sources as before`); }
+  const a = srcCalls(A), b = srcCalls(B);   // __qa.params is filled by the first frame
+  assert.equal(A.qa.params.srcGain, 1); assert.equal(B.qa.params.srcGain, 2);
+  assert.ok(a.length > 10 && a.length === b.length, `${a.length} source passes`);
+  for (let k = 0; k < a.length; k++) for (let i = 0; i < 72; i++) assert.ok(Math.abs(b[k][i] - 2 * a[k][i]) <= 1e-6 * Math.max(1, Math.abs(a[k][i])), `pass ${k} value ${i}`);
 });
