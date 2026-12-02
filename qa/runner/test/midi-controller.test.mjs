@@ -41,7 +41,7 @@ async function rig(o = {}) {
   let now = 1000;
   const nav = o.noMidi ? {} : { requestMIDIAccess: async q => { if (o.deny) throw new Error('denied'); if (o.denySysex && q && q.sysex) throw new Error('no sysex'); return access; } };
   const bridges = [];
-  const ctl = M.create({ clock, navigator: nav, perfNow: () => now, lastFix: () => o.lastFix || '', storage: o.storage, onBridge: (b, n) => bridges.push([b, n]), toggleAutoHold: o.toggleAutoHold, onKnob: o.onKnob, onSlot: o.onSlot, onSource: o.onSource, log: o.log,
+  const ctl = M.create({ clock, navigator: nav, perfNow: () => now, lastFix: () => o.lastFix || '', storage: o.storage, onBridge: (b, n) => bridges.push([b, n]), toggleAutoHold: o.toggleAutoHold, onKnob: o.onKnob, onSlot: o.onSlot, onSource: o.onSource, onPanic: o.onPanic, panicMode: o.panicMode, log: o.log,
     setInterval: () => 1, clearInterval: () => {}, setTimeout: (f, ms) => { timers.push({ f, at: now + ms }); return timers.length; },
     clearTimeout: h => { timers[h - 1] = null; }, onStatus: s => statuses.push(s) });
   clock.nowRef = () => now;
@@ -611,4 +611,84 @@ test('source buttons: upper 5/6 (CC 41/42) = previous / next beat source, one ca
   // the conductor gives onSource: the press picks the previous / next source (origin controller)
   const html = fs.readFileSync(path.join(REPO, 'experiments', 'clock-conductor.html'), 'utf8');
   assert.match(html, /onSource: dir => pickSource\(dir, 'controller'\)/);
+});
+
+// ---------- panic on the controller (the user, 3 Dec; notes/mac-session-2026-12-02.md "the panic buttons") ----------
+// a fake conductor with the page's own rule (conductor.mjs panicNext, as clock-conductor.html panic() uses it)
+async function panicRig(o = {}) {
+  const { panicNext } = await import('../../../experiments/conductor.mjs');
+  const page = { sent: 'clear', published: [] };
+  page.panic = mode => { const m = panicNext(page.sent, mode); page.published.push(m); page.sent = m; return m; };
+  const r = await rig({ onPanic: mode => page.panic(mode), panicMode: () => page.sent, ...o });
+  const led = cc => { r.clear(); r.ctl.tick(); return r.out().sent.filter(b => b[0] === 0xB0 && b[1] === cc).map(hex); };
+  const tap = (cc, ts = 5) => { r.press(cc, 127, ts); r.press(cc, 0, ts + 40); };
+  return { ...r, page, led, tap };
+}
+
+test('panic mapping: Record (ch1 CC 118) = blackout, Play (CC 116) = calm, the hardware-checked CCs; presses only; no other CC panics', async () => {
+  assert.equal(M.MAP.RECORD_CC, MAP.buttons.record.cc); assert.equal(M.MAP.PLAY_CC, MAP.buttons.play.cc);
+  for (const k of ['record', 'play']) assert.equal(MAP.buttons[k].verified, 'hardware 15 Nov', k);
+  assert.deepEqual(M.decode([0xB0, 118, 127]), { type: 'panic', mode: 'blackout', down: true });
+  assert.deepEqual(M.decode([0xB0, 116, 127]), { type: 'panic', mode: 'calm', down: true });
+  assert.deepEqual(M.decode([0xB0, 118, 0]), { type: 'panic', mode: 'blackout', down: false });
+  for (const st of [0xB1, 0xB6, 0xBF]) for (const cc of [116, 118]) assert.notEqual((M.decode([st, cc, 127]) || {}).type, 'panic', `ch ${st - 0xAF} CC ${cc}`);
+  const calls = [];
+  const { press, inp, ctl } = await rig({ onPanic: m => calls.push(m), onSlot: () => calls.push('slot'), onSource: () => calls.push('source'), toggleAutoHold: () => calls.push('autoHold') });
+  press(118, 127); press(118, 0); press(116, 127); press(116, 0);
+  assert.deepEqual(calls, ['blackout', 'calm'], 'one call per press, none on release');
+  calls.length = 0;
+  for (let cc = 0; cc < 128; cc++) if (cc !== 116 && cc !== 118 && cc !== 30) { for (const st of [0xB0, 0xB1, 0xB6, 0xBF]) { inp().onmidimessage({ data: [st, cc, 127] }); inp().onmidimessage({ data: [st, cc, 0] }); } }
+  assert.ok(!calls.includes('blackout') && !calls.includes('calm'), `no other CC panics: ${calls.filter(c => c === 'blackout' || c === 'calm')}`);
+  ctl.stop();
+  // Record / Play make no clock fix, with or without onPanic
+  const plain = await rig();
+  plain.press(118); plain.press(116);
+  assert.equal(plain.clock.fixes.length, 0);
+});
+
+test('panic toggle through the page\'s own rule: blackout, again -> clear; calm, again -> clear; blackout then Play -> calm', async () => {
+  const { page, tap } = await panicRig();
+  tap(118); assert.equal(page.sent, 'blackout');
+  tap(118); assert.equal(page.sent, 'clear', 'Record again clears');
+  tap(116); assert.equal(page.sent, 'calm');
+  tap(116); assert.equal(page.sent, 'clear', 'Play again clears');
+  tap(118); tap(116); assert.equal(page.sent, 'calm', 'blackout, then Play switches to calm');
+  tap(118); assert.equal(page.sent, 'blackout', 'calm, then Record switches to blackout');
+  assert.deepEqual(page.published, ['blackout', 'clear', 'calm', 'clear', 'blackout', 'calm', 'blackout'], 'one publish per press, none on release');
+});
+
+test('panic LEDs follow the page\'s mode: Record red while blackout, Play green while calm, dark after clear, also when set from the conductor; dark on stop', async () => {
+  const r = await panicRig();
+  const both = () => { r.clear(); r.ctl.tick(); return r.out().sent.filter(b => b[1] === 118 || b[1] === 116).map(hex); };
+  assert.deepEqual(both(), ['b0 76 00', 'b0 74 00'], 'first tick, panic clear: both dark');
+  assert.deepEqual(both(), [], 'diffed: nothing per frame');
+  r.tap(118); assert.deepEqual(both(), ['b0 76 05'], 'blackout: Record red (5)'); assert.equal(r.ctl.panic, 'blackout');
+  assert.deepEqual(both(), [], 'diffed: nothing more');
+  r.tap(116); assert.deepEqual(both(), ['b0 76 00', 'b0 74 15'], 'Play during blackout -> calm: Record dark, Play green (21)');
+  r.tap(116); assert.deepEqual(both(), ['b0 74 00'], 'Play again -> clear: both dark');
+  r.tap(118); r.tap(118); assert.deepEqual(both(), [], 'blackout and clear between two ticks: still dark');
+  // set from the conductor (its B / ` / Clear): the LEDs follow the page's mode without a controller press
+  r.page.panic('blackout'); assert.deepEqual(both(), ['b0 76 05'], 'B on the conductor: Record red');
+  r.page.panic('calm'); assert.deepEqual(both(), ['b0 76 00', 'b0 74 15'], '` on the conductor: Play green');
+  r.page.panic('clear'); assert.deepEqual(both(), ['b0 74 00'], 'Clear on the conductor: dark'); assert.equal(r.ctl.panic, 'clear');
+  r.page.panic('calm'); both(); r.clear(); r.ctl.stop();
+  const s = r.out().sent.map(hex);
+  assert.ok(s.includes('b0 76 00') && s.includes('b0 74 00'), 'stop darkens both');
+  assert.equal(s[s.length - 1], '9f 0c 00', 'DAW mode off stays last');
+  // a page that throws (or reports junk): dark, and the controller carries on
+  const bad = await rig({ onPanic: () => { throw new Error('page'); }, panicMode: () => { throw new Error('not ready'); } });
+  bad.press(118); bad.clear(); bad.ctl.tick();
+  assert.deepEqual(bad.out().sent.filter(b => b[1] === 118 || b[1] === 116).map(hex), ['b0 76 00', 'b0 74 00']);
+  const junk = await rig({ onPanic: () => {}, panicMode: () => 'party' });
+  junk.clear(); junk.ctl.tick();
+  assert.deepEqual(junk.out().sent.filter(b => b[1] === 118 || b[1] === 116).map(hex), ['b0 76 00', 'b0 74 00']);
+  // a page without onPanic leaves Record / Play untouched
+  const plain = await rig(); plain.clear(); plain.ctl.tick(); plain.ctl.stop();
+  assert.deepEqual(plain.out().sent.filter(b => b[1] === 118 || b[1] === 116), []);
+});
+
+test('the conductor hands Record / Play to its own panic(): the same path as B / ` / Clear, and the LEDs read panicSent', () => {
+  const html = fs.readFileSync(path.join(REPO, 'experiments/clock-conductor.html'), 'utf8');
+  assert.match(html, /onPanic: mode => panic\(mode\), panicMode: \(\) => panicSent,/);
+  assert.match(html, /function panic\(mode\) \{\s*const m = publisher\.panic\(C\.panicNext\(panicSent, mode\)\);/);
 });

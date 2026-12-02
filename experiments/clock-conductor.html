@@ -31,6 +31,8 @@
   Controller (experiments/midi-controller.js): a Launch Control XL 3 on its DAW port; the lower button row = tap, flip,
   ÷2, ×2, nudge −10 / +10, set 1, restart (hold 1 s), as origin 'fix:controller'; its LEDs and display follow read().
   Upper buttons 1 and 2 (CC 37, 38) = hold and auto-hold (#239): hold LED green held / amber suspect, auto-hold LED green on.
+  Panic (3 Dec): Record (CC 118) = blackout, Play (CC 116) = calm, through panic() as B / ` / Clear: the same button
+  again clears, the other one switches; Record lit red while blackout, Play green while calm, however it was set.
   Bridge: the faders and pot rows 2-3 go out unchanged on the IAC bus (the "bridge" lamp) for Resolume.
   Knobs: pot row 1 (CC 13-20) is not bridged; its 8 values (0..1) go to the scenes on the shared clock (publisher.setKnobs;
   a scene reads clock.knob(1..8)) and show 0-100 in the "knobs 1-8" line under the calibrate profiles.
@@ -544,6 +546,8 @@ if (controlsChannel) {
 }
 const controller = MidiController.create({ clock, lastFix: () => lastFixShort, storage: pageStorage, toggleAutoHold, onKnob, onSlot, onFader,
   onSource: dir => pickSource(dir, 'controller'),   // upper 5 / 6: the previous / next beat source (the user, 27 Nov)
+  // Record / Play (3 Dec): the same panic() as B / ` / Clear; the LEDs read panicSent, wherever it was set
+  onPanic: mode => panic(mode), panicMode: () => panicSent,
   onBridge: (b, name) => { $('bridge').textContent = BRIDGE_TEXT[b] || `bridge: ${b}`; $('bridge').title = name || 'no IAC bus: turn on the IAC Driver (Help)'; $('bridge').classList.toggle('unscored', b !== 'on'); showBridgePorts(); },
   onStatus: s => { $('ctl').textContent = CTL_TEXT[s] || `controller: ${s}`; $('ctl').classList.toggle('unscored', s !== 'connected'); } });
 ledsOn = true; pushLeds();   // the controls known so far; the controller sends them on connect (and on every replug)
