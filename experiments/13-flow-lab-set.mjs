@@ -258,3 +258,16 @@ export const seriesLine = (log, key = 'lum') => (log || []).map(e => (e && Numbe
 // with the sources' rate (x1 0.0056 / x2 0.0087 / x4 0.0145): SRC_GAIN is vortex's srcGain, its steady sources' dye
 // x SRC_GAIN. The display (exposure, curve, kick) is unchanged.
 export const VORTEX = { SRC_GAIN: 10 };
+
+// ---------------------------------------------------------------- ink's clean colour (the user's audition, 1 Dec)
+// "When all colours have mixed it looks dirty. Old dye should fade faster so new colour stays clean." Mixed dye is
+// grey: the saturation (max - min) / max of its amounts drops from the palette's 0.64-0.82 (ink) to ~0.15 when its
+// colours cancel. The dye pass fades at dissipation x (1 + mixFade x w), w = 1 - smoothstep(S0, S1, sat): a full
+// extra fade below S0, none above S1. INK is ink's mixFade: at the fade knob's default (dissipation 0.12) a clean
+// colour fades in ~8 s as before and a grey mix in ~1.4 s. mixFade 0 (every other recipe, or ?mixFade=0): as before.
+export const MIX = { S0: 0.25, S1: 0.5, INK: 5 };
+export function mixFadeRate(dissipation, mixFade, rgb) {   // the JS twin of the pass's fade, for the tests
+  const [r, g, b] = rgb.map(x => Math.max(0, x)), mx = Math.max(r, g, b), sat = mx > 1e-5 ? (mx - Math.min(r, g, b)) / mx : 1;
+  const t = Math.max(0, Math.min(1, (sat - MIX.S0) / (MIX.S1 - MIX.S0))), w = 1 - t * t * (3 - 2 * t);
+  return dissipation * (1 + Math.max(0, mixFade) * w);
+}
