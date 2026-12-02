@@ -10,7 +10,7 @@
   is (slot.html?slot=A, slot.html?slot=B), B over A, adding light (?blend=over: plain opacity). The levels come as
   { type: 'mix', v: 1, a, b } on the shared clock's channel; the stage asks with { type: 'mix-ask', v: 1 } on load.
   Start levels A 1, B 0 (?a=, ?b=); ?sceneA=N / ?sceneB=N start a slot on scene N; other keys go to both slots
-  (?set=test, ?in=<label>). F or a click: fullscreen. M or the button (shown before fullscreen): the monitor
+  (?set=test, ?in=<label>). F or a click: fullscreen. W or the button (shown before fullscreen): the monitor
   window (stage-monitor.html). Logic: stage.js (StageLib).
   window.__stage = { levels: { a, b }, target: { a, b }, blend: 'plus' | 'over', layers: { A, B } } (for the monitor);
   __qa.stage = { levels, target, blend, mixes, ignored, asks, frames, src, monitorOpen }.
@@ -30,7 +30,7 @@ body.idle #monitor, body.fs #monitor { display: none; }
 </head>
 <body>
 <div id="layers"></div>
-<button id="monitor" type="button">monitor (M)</button>
+<button id="monitor" type="button">monitor (W)</button>
 <script src="stage.js"></script>
 <script>
 (function () {

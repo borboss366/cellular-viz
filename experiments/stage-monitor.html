@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>stage monitor</title>
 <!--
-  The stage monitor (docs/CELLULAR_VIZ_BRIEF_STAGE_WINDOW.md, "The monitor"): opened by stage.html (M, or its button)
+  The stage monitor (docs/CELLULAR_VIZ_BRIEF_STAGE_WINDOW.md, "The monitor"): opened by stage.html (W, or its button)
   on the laptop's screen. Slot A and slot B as they are before their faders, the scene's name, the level, LIVE, and
   the mix as the projector has it. The pixels are the stage's own (canvas.captureStream), not a second copy of the
   scenes. Logic: stage-monitor.js (MonitorLib). ?fps=15|30 fixes the rate (default 30, down to 15 when the stage
@@ -124,7 +124,7 @@ html, body { margin: 0; background: #0b0b0b; color: #bbb; font: 13px ui-monospac
       p.live.classList.toggle('on', lab.live); p.el.classList.toggle('on', lab.live); p.tagEl.textContent = lab.tag;
     }
     $('blend').textContent = s ? (s.blend === 'over' ? 'over' : 'plus') : '';
-    $('status').textContent = !s ? 'no stage: open this window from stage.html (M)'
+    $('status').textContent = !s ? 'no stage: open this window from stage.html (W)'
       : `monitor ${rate.fps} fps (${rate.reason})` + (qa.stageFps ? ` - stage ${qa.stageFps} fps` : '');
   }
   // the projector's picture: A at its level over black, B added (plus) or over (over) at its level; a layer whose

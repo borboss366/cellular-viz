@@ -1,6 +1,6 @@
 // The stage monitor (docs/CELLULAR_VIZ_BRIEF_STAGE_WINDOW.md, "The monitor"; the user, 2 Dec: "how would I see the
 // window with the second scene? I have to guess?"). stage-monitor.html is a second window on the laptop's screen,
-// opened by the stage (M, or its button). It shows the SAME pixels as the stage's layers, not a second copy of the
+// opened by the stage (W, or its button). It shows the SAME pixels as the stage's layers, not a second copy of the
 // scenes: each scene canvas is handed over by canvas.captureStream(fps) into a <video> here. The other way the brief
 // names (drawImage of the scene canvas from this window) gives black for the WebGL scenes, which keep no drawing
 // buffer (preserveDrawingBuffer false); measured 2 Dec, report in the PR.
