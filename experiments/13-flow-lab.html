@@ -38,7 +38,8 @@
   0.35 -> 0.2, so the smoke stays visible all the way up. The other recipes look as before.
   ink's dye (the user's audition, 1 Dec: "when all colours have mixed it looks dirty"): a grey mix of the palette fades
   1 + mixFade times as fast as a clean colour (mixFade 5; ?mixFade=0 is ink as before), so old mixed dye goes and a new
-  splat stays clean. The fade knob (dissipation) scales both. The other recipes have mixFade 0: their pass as it was.
+  splat stays clean. The fade knob (dissipation) scales both. kh the same (the user, 2 Dec: "goes almost white": its
+  orange and blue mix to white; mixFade 12, ?mixFade=0 is kh as before). The other recipes have mixFade 0, the pass as it was.
   vortex's base flow (the user's audition, 1 Dec: it goes almost dark, strokes stay fine): the inflow sweeps the steady
   sources' dye out in ~2 s, so the street was near-black from the start (box: mean L ~0.005). srcGain (BASE 1, every
   recipe) scales the steady sources' dye; vortex's is 10 (13-flow-lab-set.mjs VORTEX; ?srcGain=1 is vortex as before).
@@ -186,7 +187,9 @@ const PRESETS = {
   kh: { name: 'kh', engine: 'fluid',
     forces: [{ type: 'bands', U: 90 }], obstacles: [],
     sources: [{ band: 'top', c: 0, rate: 1.5 }, { band: 'bottom', c: 1, rate: 1.5 }],
-    params: { ...BASE, curl: 10, dissipation: 0.05 }, palette: ['#ffb14a', '#4a7dff', '#ffffff'],
+    // the user (2 Dec): "goes almost white after some minutes": orange and blue are complements and their mix is
+    // white; it fades 1 + mixFade times as fast, the layers' own colours as before (13-flow-lab-set.mjs MIX.KH)
+    params: { ...BASE, curl: 10, dissipation: 0.05, mixFade: SET.MIX.KH }, palette: ['#ffb14a', '#4a7dff', '#ffffff'],
     music: { kick: 'nudge', snare: 'curl', downbeat: 'none' } },
   plume: { name: 'plume', engine: 'fluid',
     forces: [{ type: 'buoyancy', sigma: 120, cool: 0.5, heat: { x: 0.5, y: 0.06, r: 0.03, rate: 2.5 } }, { type: 'wind', strength: 25 }], obstacles: [],
