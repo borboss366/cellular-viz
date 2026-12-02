@@ -26,7 +26,7 @@ const server = http.createServer((req, res) => {
   const name = path.basename(decodeURIComponent(new URL(req.url, 'http://x').pathname));
   const p = name === 'flash.html' ? path.join(here, 'data', 'flash.html') : path.join(expDir, name);
   if (!fs.existsSync(p)) { res.writeHead(404); return res.end(); }
-  res.writeHead(200, { 'content-type': 'text/html' }); fs.createReadStream(p).pipe(res);
+  res.writeHead(200, { 'content-type': ({ '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css' })[path.extname(p).toLowerCase()] || 'text/html; charset=utf-8' }); fs.createReadStream(p).pipe(res);
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const R = path.join(os.homedir(), 'qa-libs/root');
