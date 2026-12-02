@@ -62,6 +62,12 @@
 //   ctl.bridge   → 'off' | 'on' | 'degraded' (opts.onBridge(state, portName)); ctl.bridgePort → its name or null
 //   ctl.faders   → 8 raw fader values (0..127, null until moved); opts.onFader(n, raw, all) on each move
 //   ctl.bridgePorts() → the outputs the bridge may use (every output but the device's); ctl.setBridgePort(name)
+// Panic (the user, 3 Dec; notes/mac-session-2026-12-02.md "the panic buttons"): Record (ch1 CC 118) = blackout, Play
+// (CC 116) = calm, each press opts.onPanic(mode) and nothing on release. The page owns the toggle: the conductor's
+// panic(mode) (the same path as its B / ` / Clear) clears when that mode is already on and switches when the other one
+// is. The LEDs follow opts.panicMode() (the page's current 'blackout' | 'calm' | 'clear', wherever it was set) on every
+// tick: Record red while blackout, Play green while calm, else dark; dark on stop. Without onPanic both stay untouched.
+//   ctl.panic → the mode the LEDs last showed ('clear' until the page reports one)
 // Include with <script src="midi-controller.js"></script>; node's tests load it with require.
 (function (root) {
   'use strict';
@@ -78,6 +84,8 @@
   const SOURCE_CCS = { 41: -1, 42: 1 };
   const SOURCE_BUTTON_RGB = { 41: [127, 120, 0], 42: [127, 64, 0] };
   const SOURCE_BUTTON_CCS = [41, 42];
+  // panic (3 Dec): the transport buttons, apart from both rows; CC -> the mode it asks the page for
+  const RECORD_CC = 118, PLAY_CC = 116, PANIC_CCS = { 118: 'blackout', 116: 'calm' }, PANIC_LED_CCS = [RECORD_CC, PLAY_CC];
   const COLOUR = { off: 0, red: 5, amber: 9, green: 21 };
   const POT_CH = 0xBF, BRIDGE_CCS = [[5, 12], [21, 36]], BRIDGE_DEFAULT = /IAC/, DEVICE_PORT = /LCXL3/;
   const KNOB_CCS = [13, 20], KNOBS = 8;   // pot row 1: the page's knobs (not bridged)
@@ -123,7 +131,7 @@
 
   /** one inbound message → { type: 'button', index (0–7 lower row), down } | { type: 'upper', which, down } |
    *  { type: 'knob', index (0–7, pot row 1), value (0..1) } | { type: 'fader', index (0–7), value (raw 0..127) } |
-   *  { type: 'mode', value } | null */
+   *  { type: 'panic', mode ('blackout' | 'calm'), down } | { type: 'mode', value } | null */
   function decode(data) {
     if (!data || data.length < 3) return null;
     const [st, cc, v] = data;
@@ -133,6 +141,7 @@
     if (st === BUTTON_CH && UPPER.includes(cc)) return { type: 'upper', which: cc === HOLD_CC ? 'hold' : 'autoHold', down: v > 0 };
     if (st === BUTTON_CH && SLOT_CCS[cc]) return { type: 'slot', slot: SLOT_CCS[cc][0], dir: SLOT_CCS[cc][1], down: v > 0 };
     if (st === BUTTON_CH && SOURCE_CCS[cc]) return { type: 'source', dir: SOURCE_CCS[cc], down: v > 0 };
+    if (st === BUTTON_CH && PANIC_CCS[cc]) return { type: 'panic', mode: PANIC_CCS[cc], down: v > 0 };
     if (st === FEATURE_CH && cc === MODE_CC) return { type: 'mode', value: v };
     return null;
   }
@@ -140,13 +149,16 @@
   /**
    * what each lower-row and used upper-row LED shows: { [cc]: [status, cc, index] }; the tap LED is null while it
    * flashes on the beats (booked ahead by the controller, not diffed).
-   * view: { playing, state, beats, phase, rejecting, restartHeld, held, holdSuspect, autoHold }
+   * view: { playing, state, beats, phase, rejecting, restartHeld, held, holdSuspect, autoHold, panic }; Record / Play
+   * (CC 118 / 116) are in the answer too: Record red while panic is 'blackout', Play green while 'calm', else dark
    */
   function leds(view) {
     const out = {};
     for (const cc of [...LOWER, ...UPPER]) out[cc] = [BUTTON_CH, cc, COLOUR.off];
     if (view.held) out[HOLD_CC] = [BUTTON_CH, HOLD_CC, view.holdSuspect ? COLOUR.amber : COLOUR.green];
     if (view.autoHold) out[AUTO_HOLD_CC] = [BUTTON_CH, AUTO_HOLD_CC, COLOUR.green];
+    out[RECORD_CC] = [BUTTON_CH, RECORD_CC, view.panic === 'blackout' ? COLOUR.red : COLOUR.off];
+    out[PLAY_CC] = [BUTTON_CH, PLAY_CC, view.panic === 'calm' ? COLOUR.green : COLOUR.off];
     const tap = LOWER[0], restart = LOWER[7];
     if (view.rejecting) out[tap] = [FLASH_CH, tap, COLOUR.red];
     else if (view.playing && STATE_COLOUR[view.state]) out[tap] = view.beats >= 0 ? null : [BUTTON_CH, tap, STATE_COLOUR[view.state]];
@@ -177,10 +189,17 @@
     let knobSent = {}, controls = {}, ledWarned = false;
     // the source buttons light only on a page that picks sources with them (the conductor gives onSource)
     const sourceCcs = () => (typeof o.onSource === 'function' ? SOURCE_BUTTON_CCS : []);
+    // Record / Play light only on a page that takes panic from them (the conductor gives onPanic)
+    const panicCcs = () => (typeof o.onPanic === 'function' ? PANIC_LED_CCS : []);
+    const ledCcs = () => [...LOWER, ...UPPER, ...panicCcs()];
+    // the page's panic mode, read on every tick so a mode set by its keys or buttons shows too; never in the way
+    function panicMode() {
+      try { const m = o.panicMode ? o.panicMode() : 'clear'; return m === 'blackout' || m === 'calm' ? m : 'clear'; } catch (e) { return 'clear'; }
+    }
     const warn = msg => { if (ledWarned) return; ledWarned = true; try { (o.log || (m => root.console && root.console.warn(m)))(msg); } catch (e) { /* never in the way */ } };
     let ledSent = {}, linesSent = [], bookedBeat = null, lastTickAt = null, gaps = [], lastDisplayAt = -1e9, rejectUntil = -1e9, modeSelectUntil = -1e9, restartHeld = false;
     const ctl = { status: 'off', sysex: false, sent: 0, bridge: 'off', bridgePort: null, forwarded: 0, start, stop, tick, bridgePorts, setBridgePort,
-      knobs: new Array(KNOBS).fill(null), faders: new Array(FADERS).fill(null), setControls, ledBatches: 0, ledError: null };
+      knobs: new Array(KNOBS).fill(null), faders: new Array(FADERS).fill(null), setControls, ledBatches: 0, ledError: null, panic: 'clear' };
 
     function setStatus(s) {
       if (ctl.status === s) return;
@@ -283,6 +302,10 @@
       if (m.type === 'upper') return onUpper(m.which, m.down, e.timeStamp);
       if (m.type === 'slot') { if (m.down && o.onSlot) o.onSlot(m.slot, m.dir); return; }   // upper 3/4, 7/8: the slot windows
       if (m.type === 'source') { if (m.down && o.onSource) o.onSource(m.dir); return; }   // upper 5/6: the beat source
+      if (m.type === 'panic') {   // Record / Play: the page's panic (it clears or switches); the LED follows on the next tick
+        if (m.down && o.onPanic) { try { o.onPanic(m.mode); } catch (err) { /* the page's trouble never stops the controller */ } }
+        return;
+      }
       if (m.type === 'knob') {   // pot row 1: kept and handed to the page (the scenes' knobs), never bridged
         ctl.knobs[m.index] = m.value;
         if (o.onKnob) o.onKnob(m.index + 1, m.value, ctl.knobs.slice());
@@ -314,7 +337,7 @@
       const h = ts.held || null;
       return { playing, state: ts.state, beats: r.beats, phase: r.phase, bpm: r.bpm, confidence: r.confidence, lastFix: lastFix(),
         rejecting: perfNow() < rejectUntil, restartHeld, modeSelect: ctl.status === 'mode-select',
-        held: !!(h && h.on), holdSuspect: !!(h && h.on && h.suspect), autoHold: !!clock.autoHold };
+        held: !!(h && h.on), holdSuspect: !!(h && h.on && h.suspect), autoHold: !!clock.autoHold, panic: panicMode() };
     }
     // the tap LED's flashes, booked on the device's clock for every beat in the look-ahead not booked yet
     function bookBeats(v, now) {
@@ -341,7 +364,8 @@
       lastTickAt = now;
       if (ctl.status === 'mode-select' && now >= modeSelectUntil) setStatus('connected');
       const v = view(), want = leds(v);
-      for (const cc of [...LOWER, ...UPPER]) {
+      ctl.panic = v.panic;
+      for (const cc of ledCcs()) {
         const m = want[cc];
         if (m === null) {
           if (ledSent[cc] && ledSent[cc].startsWith(String(FLASH_CH))) send([FLASH_CH, cc, COLOUR.off]);
@@ -385,7 +409,7 @@
       if (output) {
         if (ctl.sysex) send(displayConfig(0x00));
         for (const cc of LOWER) { send([FLASH_CH, cc, COLOUR.off]); send([BUTTON_CH, cc, COLOUR.off]); }
-        for (const cc of UPPER) send([BUTTON_CH, cc, COLOUR.off]);
+        for (const cc of [...UPPER, ...panicCcs()]) send([BUTTON_CH, cc, COLOUR.off]);
         if (ctl.sysex) for (const cc of [...Array.from({ length: KNOBS }, (_, i) => KNOB_CCS[0] + i), ...SLOT_BUTTON_CCS, ...sourceCcs()]) send(encoderLed(cc, KNOB_RGB.off));
         send(DAW_OFF);
       }
@@ -397,7 +421,7 @@
 
   const api = { create, decode, forwarded, leds, displayLines, encoderLed, knobColours,
     MAP: { KNOB_RGB, LED_RGB, SYSEX, SLOT_BUTTON_RGB, SLOT_BUTTON_CCS, LOWER, UPPER, HOLD_CC, AUTO_HOLD_CC, COLOUR, FLASH_CH, BUTTON_CH, FEATURE_CH, QUERY_CH, DAW_ON, DAW_OFF, MODE_CC, DISPLAY_TARGET, ACTIONS, BEAT_ON, RESTART_HOLD_MS, POT_CH, BRIDGE_CCS, BRIDGE_KEY, KNOB_CCS, FADER_CCS, SLOT_CCS,
-      SOURCE_CCS, SOURCE_BUTTON_RGB, SOURCE_BUTTON_CCS } };
+      SOURCE_CCS, SOURCE_BUTTON_RGB, SOURCE_BUTTON_CCS, RECORD_CC, PLAY_CC, PANIC_CCS, PANIC_LED_CCS } };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MidiController = api;
 })(typeof window !== 'undefined' ? window : globalThis);
