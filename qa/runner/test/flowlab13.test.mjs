@@ -234,7 +234,7 @@ test('flowlab13 page at g 1: kh, ink and vortex exactly as before, call for call
   const energy = f => ({ kick: 0.9 * Math.exp(-(f % 23) / 5), bands: { mid: 0.6 * Math.exp(-(f % 17) / 4), air: 0.3 } });   // ignored at w 1
   for (const preset of ['kh', 'ink', 'vortex']) for (const playing of [false, true]) {
     // the audition fixes (1 Dec) are the changes since: with ?srcGain=1 vortex and ?mixFade=0 ink are as before, call for call
-    const o = { search: `?preset=${preset}${preset === 'vortex' ? '&srcGain=1' : preset === 'ink' ? '&mixFade=0' : ''}`, playing, energy };
+    const o = { search: `?preset=${preset}${preset === 'vortex' ? '&srcGain=1' : '&mixFade=0'}`, playing, energy };   // kh, ink: ?mixFade=0
     const A = load(before, { ...o, matchRandom: true }), B = load(MAIN, o);
     assert.equal(A.threw, null); assert.equal(B.threw, null);
     const a = A.frames(240), b = B.frames(240);
@@ -429,7 +429,7 @@ test('flowlab13 page: kh, ink and vortex recipes unchanged (the look is not part
   // the user's audition fixes (1 Dec) add two params, on purpose: srcGain (vortex 10, the rest 1) and mixFade (ink 5,
   // the rest 0). Everything else
   // in the recipes is as before.
-  const AUDITION = { srcGain: { kh: 1, ink: 1, vortex: SET.VORTEX.SRC_GAIN }, mixFade: { kh: 0, ink: SET.MIX.INK, vortex: 0 } };
+  const AUDITION = { srcGain: { kh: 1, ink: 1, vortex: SET.VORTEX.SRC_GAIN }, mixFade: { kh: SET.MIX.KH, ink: SET.MIX.INK, vortex: 0 } };
   const strip = o => { const c = { ...o }; for (const k of Object.keys(AUDITION)) delete c[k]; return c; };
   for (const p of ['kh', 'ink', 'vortex']) {
     const now = read(MAIN, p), old = read(before, p, { matchRandom: true });
@@ -494,7 +494,11 @@ test('flowlab13 page: ?srcGain=k scales the steady sources\' dye by k; 1 (the de
 
 // ---------------------------------------------------------------- ink's clean colour (the user's audition, 1 Dec)
 test('flowlab13 ink: a grey mix fades 1 + mixFade times as fast, a clean colour as before', () => {
-  assert.deepEqual(SET.MIX, { S0: 0.25, S1: 0.5, INK: 5 });
+  assert.deepEqual(SET.MIX, { S0: 0.25, S1: 0.5, INK: 5, KH: 5 });
+  // kh (2 Dec): orange and blue are complements: their colours fade as before, their even mix 6 x
+  const kh = ['#ffb14a', '#4a7dff'].map(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255));
+  for (const c of kh) assert.equal(SET.mixFadeRate(0.05, SET.MIX.KH, c), 0.05, `kh's own colour: ${c}`);
+  assert.ok(Math.abs(SET.mixFadeRate(0.05, SET.MIX.KH, kh[0].map((x, i) => x + kh[1][i])) - 0.3) < 1e-9, 'orange + blue: 6 x');
   const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
   const ink = ['#ff3d9a', '#29e0c0', '#ffd23f', '#7b5cff'].map(hex);
   for (const c of ink) assert.equal(SET.mixFadeRate(0.12, 5, c), 0.12, `a palette colour fades as before: ${c}`);
@@ -509,7 +513,7 @@ test('flowlab13 ink: a grey mix fades 1 + mixFade times as fast, a clean colour 
   assert.equal(SET.mixFadeRate(0.12, 5, fresh), 0.12);
 });
 
-test('flowlab13 page: ink uses the mix pass (made once, on its first step); kh and vortex never make it', () => {
+test('flowlab13 page: ink and kh use the mix pass (made once, on its first step); vortex never makes it', () => {
   const programs = P => P.G.calls.createProgram || 0;
   const A = load(MAIN, { search: '?preset=ink', playing: true }), B = load(MAIN, { search: '?preset=ink&mixFade=0', playing: true });
   const p0 = programs(A);
@@ -519,9 +523,11 @@ test('flowlab13 page: ink uses the mix pass (made once, on its first step); kh a
   assert.equal(A.qa.params.mixFade, SET.MIX.INK); assert.equal(B.qa.params.mixFade, 0);
   const log = A.G.startLog(); A.frames(30);
   assert.ok(log.some(c => c[0] === 'uniform1f' && c[2] === SET.MIX.INK), 'uMixFade set on the dye pass');
-  for (const preset of ['kh', 'vortex']) {
-    const P = load(MAIN, { search: `?preset=${preset}`, playing: true }), n = programs(P);
-    P.frames(60); assert.equal(programs(P), n, `${preset}: no mix pass`); assert.equal(P.qa.params.mixFade, 0);
-  }
+  const V = load(MAIN, { search: '?preset=vortex', playing: true }), nv = programs(V);
+  V.frames(60); assert.equal(programs(V), nv, 'vortex: no mix pass'); assert.equal(V.qa.params.mixFade, 0);
+  const K = load(MAIN, { search: '?preset=kh', playing: true }), nk = programs(K), K0 = load(MAIN, { search: '?preset=kh&mixFade=0', playing: true });
+  K.frames(60); K0.frames(60);
+  assert.equal(programs(K), nk + 1, 'kh: the mix pass'); assert.equal(K.qa.params.mixFade, SET.MIX.KH);
+  assert.equal(programs(K0), nk, 'kh ?mixFade=0: none');
   const n = A.qa.gl.live; A.pagehide(); assert.equal(A.G.live.size, 0, `the mix pass freed with the rest (${n} live before)`);
 });
