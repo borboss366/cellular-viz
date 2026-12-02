@@ -27,7 +27,7 @@ const MP = [{ name: '0++', mev: 1730 }, { name: '2++', mev: 2400 }, { name: '0âˆ
 const server = http.createServer((req, res) => {
   const p = path.join(expDir, path.basename(decodeURIComponent(new URL(req.url, 'http://x').pathname)));
   if (!fs.existsSync(p)) { res.writeHead(404); return res.end(); }
-  res.writeHead(200, { 'content-type': 'text/html' }); fs.createReadStream(p).pipe(res);
+  res.writeHead(200, { 'content-type': ({ '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css' })[path.extname(p).toLowerCase()] || 'text/html; charset=utf-8' }); fs.createReadStream(p).pipe(res);
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}/12-mass-gap.html`;

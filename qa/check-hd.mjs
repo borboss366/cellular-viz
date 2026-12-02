@@ -45,7 +45,7 @@ async function measure(browser, url, [w, h]) {
 const out = {};
 for (const spec of process.argv.slice(2)) {
   const [label, rest] = spec.split('='), [dir, pageName, query] = rest.split('|');
-  const server = http.createServer((q, res) => { const p = path.join(dir, path.basename(new URL(q.url, 'http://x').pathname)); if (!fs.existsSync(p)) { res.writeHead(404); return res.end(); } res.writeHead(200, { 'content-type': 'text/html' }); fs.createReadStream(p).pipe(res); });
+  const server = http.createServer((q, res) => { const p = path.join(dir, path.basename(new URL(q.url, 'http://x').pathname)); if (!fs.existsSync(p)) { res.writeHead(404); return res.end(); } res.writeHead(200, { 'content-type': ({ '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css' })[path.extname(p).toLowerCase()] || 'text/html; charset=utf-8' }); fs.createReadStream(p).pipe(res); });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${server.address().port}/${pageName}?${query}`;
   out[label] = {};
