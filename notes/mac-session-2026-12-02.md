@@ -167,3 +167,21 @@ Files: beatd `~/beatd-1203-0024b.jsonl` (after b), `~/beatd-1203-0026c.jsonl` (a
 - **The user asks for panic on the controller.** For the Mac builders (the controller code is theirs, docs/TEAMS.md).
   A proposal: Record (CC 118) = blackout, Play (CC 116) = calm, each pressed again = clear, the LED lit while that mode
   is on; both are verified on the hardware (15 Nov) and stand apart from the rows. Not changed tonight.
+
+### 3 Dec, the stage monitor
+- The monitor was not open at first (Chrome had only the conductor and the stage). The user's M went to the
+  conductor, which has the keyboard focus after any click there, and the conductor's M is "Mark" (it answered "Marks
+  go on the LIVE deck only, while it plays"; nothing was marked in line mode). With the stage window in front, M opened
+  the monitor. **The key M means two things** (conductor: Mark; stage: Monitor), and which one runs depends on the
+  focus: a finding for the builders.
+- Closed and reopened with M on the stage: **it comes back**.
+- **With the monitor open, the fading gets a bit sluggish and stutters** (the user, 3 Dec). Earlier in the same evening
+  (step 3 d) the stage looked smooth with the monitor open; this was seen while fading. The monitor's own frame rate
+  (30, or 15 when it slows down for the stage) was not read. For the builders: the frame-time table with the monitor
+  open, during a fade.
+- The user's ideas for the monitor (for the builders):
+  - **Mouse clicks through the monitor:** a click on a layer's picture in the monitor goes to that scene on the stage
+    (Paint Pour, Flow Lab pour where clicked), so the cursor never has to be over the projected window. Clicking on
+    the stage itself should still be possible too (today the stage's layers take no mouse, see the stage test above).
+  - **The knob values on the monitor:** per layer, each of its knobs with its value and what it does (the scene's
+    names are already sent with each switch: the slot's `controls` message, `{ knob, name }`).
