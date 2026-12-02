@@ -185,3 +185,11 @@ Files: beatd `~/beatd-1203-0024b.jsonl` (after b), `~/beatd-1203-0026c.jsonl` (a
     the stage itself should still be possible too (today the stage's layers take no mouse, see the stage test above).
   - **The knob values on the monitor:** per layer, each of its knobs with its value and what it does (the scene's
     names are already sent with each switch: the slot's `controls` message, `{ knob, name }`).
+- **For the next session (4 Dec), the monitor checks not run tonight**, together with the improvements above once they
+  are built:
+  1. Preview: fader 5 down, step slot B (upper 8): the monitor shows B's new scene and its name, the projector only A.
+  2. Fade in: fader 5 up slowly: B's level follows, B gets LIVE.
+  3. The monitor's mix view matches the projector.
+  4. A switch during a mix (both faders up, upper 4): the monitor follows within a second or two.
+  5. The monitor's frame rate: 30, or 15 (it slowed down for the stage).
+  6. The fading with the monitor open: smooth or sluggish (the finding above), with the frame-time table.
