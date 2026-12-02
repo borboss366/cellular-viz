@@ -16,6 +16,10 @@
     { "name": "Neon Tunnel", "page": "29-neon-tunnel.html", "query": { "speedKnob": "2", "turnKnob": "3", "changeKnob": "4" } },
     { "name": "Lattice Gas", "page": "26-lattice-gas.html", "query": { "densityKnob": "2", "splashKnob": "3", "mixKnob": "4" } },
     { "name": "Glyph Rain", "page": "scene.html", "query": { "s": "30-glyph-rain", "speedKnob": "2", "densityKnob": "3", "colourKnob": "4" } },
-    { "name": "Crab Walk", "page": "scene.html", "query": { "s": "32-crab-walk", "speedKnob": "2", "crowdKnob": "3", "colourKnob": "4" } }
+    { "name": "Crab Walk", "page": "scene.html", "query": { "s": "32-crab-walk", "speedKnob": "2", "crowdKnob": "3", "colourKnob": "4" } },
+    { "name": "Gauge Lattice", "page": "scene.html", "query": { "s": "31-gauge-lattice", "gapKnob": "2", "viewKnob": "3", "colourKnob": "4" } },
+    { "name": "Flow Lab ink", "page": "13-flow-lab.html", "query": { "preset": "ink", "curlKnob": "2", "fadeKnob": "3", "windKnob": "4" } },
+    { "name": "Flow Lab vortex", "page": "13-flow-lab.html", "query": { "preset": "vortex", "curlKnob": "2", "fadeKnob": "3" } },
+    { "name": "Flow Lab kh", "page": "13-flow-lab.html", "query": { "preset": "kh", "curlKnob": "2", "fadeKnob": "3" } }
   ]
 }
