@@ -157,3 +157,13 @@ Files: beatd `~/beatd-1203-0024b.jsonl` (after b), `~/beatd-1203-0026c.jsonl` (a
    input again.
 3. Reload the conductor: Cmd+R, Start, Shift+P (madmom), the offset +90 (or the saved profile). Its recording and its
    own tracker hear the input again. This starts a new session.
+
+### 3 Dec, the panic buttons
+- Tested from the conductor with the stage on the projector: B (blackout), Clear, ` (calm), Clear, and a slot step
+  during a blackout (stays black). The user: "yes works fine".
+- The controller has no panic button today: no LCXL3 button maps to panic (`experiments/lcxl3.map.json`,
+  `experiments/midi-controller.js`); both button rows are in use (upper: hold, auto-hold, slot A, beat source, slot B;
+  lower: tap, flip, /2, x2, -10, +10, set 1, restart).
+- **The user asks for panic on the controller.** For the Mac builders (the controller code is theirs, docs/TEAMS.md).
+  A proposal: Record (CC 118) = blackout, Play (CC 116) = calm, each pressed again = clear, the LED lit while that mode
+  is on; both are verified on the hardware (15 Nov) and stand apart from the rows. Not changed tonight.
