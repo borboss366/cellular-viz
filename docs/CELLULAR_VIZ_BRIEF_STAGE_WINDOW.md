@@ -51,6 +51,43 @@ no second program between the scene and the projector.
 - **A layer at level 0 keeps running**, so it is there the moment its
   fader comes up. That is what the two windows do today.
 
+## The monitor: what the user looks at
+
+The user, 2 Dec: "how would I see the window with the second scene?
+I have to guess?" He must not. A layer with its fader down is on the
+stage and invisible, so the stage shows it to him elsewhere.
+
+**A second window, `stage-monitor.html`, on the laptop's screen,
+opened by the stage** (`M`, or a button before fullscreen). It shows
+the **same pixels** as the layers, not a second copy of the scenes:
+
+- Two pictures side by side, slot A and slot B, each as it is
+  **before** its fader: B is seen at full while its level is 0.
+- Under each: the scene's name, its level as a bar, and "LIVE" when
+  the level is above 0.
+- A small third picture: the mix as the projector has it.
+
+How the pixels get there: the stage and the monitor are windows of
+one site in one browser, so the stage can hand a layer's canvas to
+the monitor. Two ways, the worker tries them in this order in the
+first half hour and says which holds:
+
+1. `canvas.captureStream()` of each scene's canvas, set as the
+   source of a `<video>` in the monitor.
+2. Failing that, the stage draws each scene's canvas into the
+   monitor's own canvases right after the scene has drawn, at 30
+   frames a second.
+
+The monitor is small (each picture about 480x270), and must not cost
+the stage a frame: the frame-time table below is taken **with the
+monitor open**. If it costs frames, it drops to 15 frames a second
+before anything else is given up.
+
+If neither way works by the afternoon of 3 Dec, the fallback is
+plain: the conductor's line already names the scene in each slot,
+and the user brings fader 5 up a little to look. Say so early; do
+not hold the stage for the monitor.
+
 ## What stays as it is
 
 - **The Resolume route is not removed or changed** (the user, 2 Dec:
@@ -110,11 +147,6 @@ on the evening of 3 Dec.
 
 ## Later, not now
 
-- **A preview window** for the next scene (the user's idea). A second
-  window that opens the same scene would show a look-alike, not the
-  same pixels: a fluid in two windows is two different fluids. The
-  true preview copies layer B's picture out of the stage. Its own
-  short brief after 4 Dec.
 - Effects on the mix (a blur, a colour wash), a cap on the sum, a
   second output.
 - Whether Resolume stays in the rig at all: after the user has run a
