@@ -2,8 +2,8 @@
 // No browser here: the pure parts of MonitorLib (finding the scene canvas through the stage's layer, the slot and its
 // scene frame; the labels and LIVE; the blend; the rate choice from the stage's frame intervals). The canvas is found
 // through a real SlotLib instance (slot.js) on a fake document, so a change in how the slot keeps its frame or its
-// scene name shows here. The page's wiring is checked in its source. captureStream itself is measured in Chrome
-// (the PR's report).
+// scene name shows here. The page's wiring is checked in its source. The copy's cost and the picture's look are
+// measured in Chrome (the PR's tables).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -28,7 +28,7 @@ function el(tag) {
   e.classList = { toggle(c, on) { if (on) cls.add(c); else cls.delete(c); }, contains: c => cls.has(c) };
   return e;
 }
-const canvas = name => ({ name, width: 1920, height: 1080, captureStream() { return { canvas: name }; } });
+const canvas = name => ({ name, width: 1920, height: 1080, getContext() { return null; } });
 function layer(slot, o = {}) {
   const stage = el('div'), cover = el('div'), made = [];
   const doc = { title: '', getElementById: id => (id === 'stage' ? stage : id === 'cover' ? cover : null),
@@ -66,7 +66,7 @@ test('findCanvas: nothing to find is null, never a throw', () => {
   assert.equal(M.findCanvas(denied), null);
   assert.equal(M.slotState(denied), null);
   const noStream = { contentWindow: { __slot: { frame: { contentDocument: { getElementById: () => ({ width: 1 }) } } } } };
-  assert.equal(M.findCanvas(noStream), null);                                       // not a canvas
+  assert.equal(M.findCanvas(noStream), null);                                       // not a canvas (no getContext)
 });
 
 test('findStage: the opener\'s __stage, else null', () => {
@@ -106,10 +106,54 @@ test('level and LIVE: clamped to 0..1, junk is 0; an eased level near 0 is not L
   assert.equal(M.label('A', null, 0.996).pct, 100);
 });
 
-test('mixOp: plus adds the light (lighter, as plus-lighter on the stage), over is plain opacity', () => {
-  assert.equal(M.mixOp('plus'), 'lighter');
-  assert.equal(M.mixOp('over'), 'source-over');
-  assert.equal(M.mixOp(undefined), 'lighter');
+test('mixBlend: plus adds the light (as plus-lighter on the stage), over is plain opacity', () => {
+  assert.equal(M.mixBlend('plus'), 'add');
+  assert.equal(M.mixBlend('over'), 'over');
+  assert.equal(M.mixBlend(undefined), 'add');
+});
+
+test('due: 30 fps from a 60 Hz stage is every other frame, 15 every fourth', () => {
+  for (const [fps, every] of [[30, 2], [15, 4]]) {
+    let last = -1e9, n = 0;
+    for (let i = 0; i < 120; i++) { const t = i * 1000 / 60 + (i % 3 ? 0.3 : -0.3); if (M.due(last, t, fps)) { last = t; n++; } }
+    assert.equal(n, 120 / every, `${fps} fps`);
+  }
+});
+
+test('sceneWindow: the window the scene canvas lives in, else null', () => {
+  const w = { requestAnimationFrame() {} };
+  assert.equal(M.sceneWindow({ ownerDocument: { defaultView: w } }), w);
+  assert.equal(M.sceneWindow({ ownerDocument: { defaultView: null } }), null);
+  assert.equal(M.sceneWindow(null), null);
+  assert.equal(M.sceneWindow({ get ownerDocument() { throw new Error('gone'); } }), null);
+});
+
+// a fake WebGL2 context that records what createPicture asks of it
+function fakeGl() {
+  const calls = [];
+  const gl = new Proxy({ TEXTURE_2D: 1, RGBA: 2, UNSIGNED_BYTE: 3, BLEND: 4, ONE: 5, ONE_MINUS_SRC_ALPHA: 6, COLOR_BUFFER_BIT: 7, TRIANGLES: 8, LINK_STATUS: 9 }, {
+    get(o, k) { if (k in o) return o[k]; return (...a) => { calls.push([k, ...a]); return k === 'getProgramParameter' ? true : {}; }; } });
+  return { gl, calls };
+}
+test('createPicture: a WebGL2 picture; draw uploads the source as a texture (a GPU copy) and blends by mode', () => {
+  const { gl, calls } = fakeGl();
+  let opts = null;
+  const pic = M.createPicture({ getContext(kind, o) { opts = o; return kind === 'webgl2' ? gl : null; } });
+  assert.ok(pic);
+  assert.equal(opts.preserveDrawingBuffer, true, 'the mix reads the pictures after they are shown');
+  const src = { id: 'scene' };
+  calls.length = 0;
+  pic.draw(src, 1, null);
+  assert.deepEqual(calls.find(c => c[0] === 'texImage2D'), ['texImage2D', 1, 0, 2, 2, 3, src]);
+  assert.ok(calls.some(c => c[0] === 'disable' && c[1] === gl.BLEND));
+  assert.deepEqual(calls.find(c => c[0] === 'uniform1f').slice(2), [1]);
+  assert.ok(calls.some(c => c[0] === 'drawArrays'));
+  calls.length = 0; pic.draw(src, 0.5, 'add');
+  assert.deepEqual(calls.find(c => c[0] === 'blendFunc'), ['blendFunc', gl.ONE, gl.ONE]);
+  calls.length = 0; pic.draw(src, 0.5, 'over');
+  assert.deepEqual(calls.find(c => c[0] === 'blendFunc'), ['blendFunc', gl.ONE, gl.ONE_MINUS_SRC_ALPHA]);
+  assert.equal(M.createPicture({ getContext: () => null }), null, 'no WebGL2: null, never a throw');
+  assert.equal(M.createPicture({ getContext() { throw new Error('no'); } }), null);
 });
 
 test('parseFps: 15 or 30 fixes the rate, anything else is automatic', () => {
@@ -161,13 +205,18 @@ test('rate: ?fps= fixes it, whatever the stage does', () => {
   assert.equal(M.createRate({ fixed: 15 }).fps, 15);
 });
 
-test('stage-monitor.html: captureStream into videos, the opener\'s __stage, the mix with the stage\'s blend, ASCII only', () => {
+test('stage-monitor.html: GPU copies in the scene window\'s rAF, no stream or video, the opener\'s __stage, the mix with the stage\'s blend, ASCII only', () => {
   const src = fs.readFileSync(path.join(EX, 'stage-monitor.html'), 'utf8');
   assert.match(src, /<script src="stage-monitor\.js"><\/script>/);
-  assert.match(src, /captureStream\(fps\)/);
+  // 3 Dec: a captureStream or a 2D drawImage of a scene canvas cost the GPU thread ~4.5 ms a copy (the PR's tables)
+  const code = src.replace(/<!--[\s\S]*?-->/g, '').replace(/^\s*\/\/.*$/gm, '');
+  assert.doesNotMatch(code, /captureStream|<video|getContext\('2d'/);
+  assert.match(src, /M\.sceneWindow\(c\)/);
+  assert.match(src, /w\.requestAnimationFrame\(cb\)/);
+  assert.match(src, /p\.pic\.draw\(c, 1, null\)/);
+  assert.match(src, /mixPic\.draw\(p\.cv, a, i \? M\.mixBlend\(s\.blend\) : null\)/);   // the mix from the small pictures
   assert.match(src, /M\.findStage\(window\)/);
   assert.match(src, /M\.findCanvas\(s\.layers\[L\]\)/);
-  assert.match(src, /M\.mixOp\(s\.blend\)/);
   assert.match(src, /w\.requestAnimationFrame\(tick\)/);   // the stage's own frames decide the rate
   assert.equal(/[^\x00-\x7f]/.test(src), false);
   assert.equal(/[^\x00-\x7f]/.test(fs.readFileSync(path.join(EX, 'stage-monitor.js'), 'utf8')), false);
