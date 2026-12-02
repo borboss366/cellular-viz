@@ -139,3 +139,21 @@ with madmom steering (`~/beatd-1203-0005.jsonl`), conductor session `conductor-2
 5. Changed: mouse clicks no longer reach the scenes on the stage, so Paint Pour and Flow Lab do not pour where the
    user clicks. By design: `experiments/stage.html` line 25 (`pointer-events: none` on the layers), and a click on the
    stage means fullscreen (`experiments/stage.js` line 180). Whether clicks should go to a layer is the builders' call.
+
+### 3 Dec, the panic test (the stage on the projector, music playing, madmom steering)
+| Test | What happened | Right again |
+|---|---|---|
+| a) The controller's USB out 00:23:45, back 00:24:10 | Knobs and buttons worked again by themselves | at once on plug-in, nothing to do |
+| b) beatd restarted mid-track at 00:24:59 | The user: "the beat carried on". madmom locked within 0.5 s (122.4, then 124.6 BPM by 00:25:08); the conductor kept madmom without a new pick | ~2 s, nothing visible |
+| c) The M-Track's USB out 00:25:53, back 00:26:02 | beatd and the conductor both went deaf with the M-Track back and playing (-18.9 dB): beatd "lost" at ~1% CPU, the conductor's recording silent (-90 dB), its own tracker in free-run | the beat right at ~00:26:33 after the beatd restart (about 40 s after the pull); everything back at ~00:28:10 after steps 2 and 3 below |
+
+Files: beatd `~/beatd-1203-0024b.jsonl` (after b), `~/beatd-1203-0026c.jsonl` (after c); conductor sessions
+`conductor-20261203-000548` (until c) and `conductor-20261203-002808` (after the reload).
+
+**Recovery card: the M-Track's USB came out and went back in**
+1. Restart beatd: Ctrl-C, then `sh tools/start-beatd.sh --in CODEC --print > ~/beatd-<date>.jsonl`. madmom locks
+   within ~4 s and the beat on the picture is right again (the conductor keeps madmom as its source).
+2. Step each slot one scene away and back (upper 3 then 4 for slot A, 7 then 8 for slot B): the scenes open the
+   input again.
+3. Reload the conductor: Cmd+R, Start, Shift+P (madmom), the offset +90 (or the saved profile). Its recording and its
+   own tracker hear the input again. This starts a new session.
