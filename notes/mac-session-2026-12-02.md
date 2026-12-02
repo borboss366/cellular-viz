@@ -120,3 +120,76 @@ All 17 reached from the controller (upper 3/4 on slot A) and drawing ("all good 
 - The user's idea of one fullscreen Chrome window that draws and mixes two scenes, with a second window to preview
   the next one: for the Orchestrator to decide and brief.
 - The dropouts on a scene switch, the conductor dying after 97 min, set.html's out-of-date help: findings (Problems).
+
+## 3 Dec, quick test of the stage
+Main 71134b8 (with #443, the stage window, and #444, the stage monitor); the box's conductor server updated to the
+same commit (`qa/update-runner.sh`, the runner idle; then `qa/runner/conductor.sh`). OBS and Resolume closed. beatd
+with madmom steering (`~/beatd-1203-0005.jsonl`), conductor session `conductor-20261203-000548`.
+
+1. Smooth: slot A alone fullscreen on the projector, without OBS or Resolume: **yes** (the user: "watched all scenes -
+   no stutter!"). The stage with Flow Lab ink on A and Flow Lab kh on B, both faders up, 30 s: **yes**.
+2. Stage checks a) to e): **all yes**: faders 1 and 5 fade A and B; upper 3/4 and 7/8 step the slots; the monitor
+   shows A and B with names and levels, B visible at fader 0; the stage stays fullscreen and smooth with the monitor
+   open; the conductor's "mix" line follows the faders.
+3. Frame time (`tools/frame-time.mjs`, Flow Lab ink as A beside Flow Lab kh as B, 1920x1080, dpr 1, 30 s after 10 s
+   warm-up, headless Chrome, metronome clock, run next to the live stage): p99 16.80 ms on both, 0 of 1,800 frames
+   over 17.5 ms per layer, 60 fps. The tool cannot attach to the stage window itself.
+4. Offset on the stage route: **+90 ms** (EQ Calibrate's beat square against the kick; `visualOffsetMs` 90 in the
+   conductor's log), to be fine-tuned with the DJ. The +78 of 2 Dec was through the old chain and does not count.
+5. Changed: mouse clicks no longer reach the scenes on the stage, so Paint Pour and Flow Lab do not pour where the
+   user clicks. By design: `experiments/stage.html` line 25 (`pointer-events: none` on the layers), and a click on the
+   stage means fullscreen (`experiments/stage.js` line 180). Whether clicks should go to a layer is the builders' call.
+
+### 3 Dec, the panic test (the stage on the projector, music playing, madmom steering)
+| Test | What happened | Right again |
+|---|---|---|
+| a) The controller's USB out 00:23:45, back 00:24:10 | Knobs and buttons worked again by themselves | at once on plug-in, nothing to do |
+| b) beatd restarted mid-track at 00:24:59 | The user: "the beat carried on". madmom locked within 0.5 s (122.4, then 124.6 BPM by 00:25:08); the conductor kept madmom without a new pick | ~2 s, nothing visible |
+| c) The M-Track's USB out 00:25:53, back 00:26:02 | beatd and the conductor both went deaf with the M-Track back and playing (-18.9 dB): beatd "lost" at ~1% CPU, the conductor's recording silent (-90 dB), its own tracker in free-run | the beat right at ~00:26:33 after the beatd restart (about 40 s after the pull); everything back at ~00:28:10 after steps 2 and 3 below |
+
+Files: beatd `~/beatd-1203-0024b.jsonl` (after b), `~/beatd-1203-0026c.jsonl` (after c); conductor sessions
+`conductor-20261203-000548` (until c) and `conductor-20261203-002808` (after the reload).
+
+**Recovery card: the M-Track's USB came out and went back in**
+1. Restart beatd: Ctrl-C, then `sh tools/start-beatd.sh --in CODEC --print > ~/beatd-<date>.jsonl`. madmom locks
+   within ~4 s and the beat on the picture is right again (the conductor keeps madmom as its source).
+2. Step each slot one scene away and back (upper 3 then 4 for slot A, 7 then 8 for slot B): the scenes open the
+   input again.
+3. Reload the conductor: Cmd+R, Start, Shift+P (madmom), the offset +90 (or the saved profile). Its recording and its
+   own tracker hear the input again. This starts a new session.
+
+### 3 Dec, the panic buttons
+- Tested from the conductor with the stage on the projector: B (blackout), Clear, ` (calm), Clear, and a slot step
+  during a blackout (stays black). The user: "yes works fine".
+- The controller has no panic button today: no LCXL3 button maps to panic (`experiments/lcxl3.map.json`,
+  `experiments/midi-controller.js`); both button rows are in use (upper: hold, auto-hold, slot A, beat source, slot B;
+  lower: tap, flip, /2, x2, -10, +10, set 1, restart).
+- **The user asks for panic on the controller.** For the Mac builders (the controller code is theirs, docs/TEAMS.md).
+  A proposal: Record (CC 118) = blackout, Play (CC 116) = calm, each pressed again = clear, the LED lit while that mode
+  is on; both are verified on the hardware (15 Nov) and stand apart from the rows. Not changed tonight.
+
+### 3 Dec, the stage monitor
+- The monitor was not open at first (Chrome had only the conductor and the stage). The user's M went to the
+  conductor, which has the keyboard focus after any click there, and the conductor's M is "Mark" (it answered "Marks
+  go on the LIVE deck only, while it plays"; nothing was marked in line mode). With the stage window in front, M opened
+  the monitor. **The key M means two things** (conductor: Mark; stage: Monitor), and which one runs depends on the
+  focus: a finding for the builders.
+- Closed and reopened with M on the stage: **it comes back**.
+- **With the monitor open, the fading gets a bit sluggish and stutters** (the user, 3 Dec). Earlier in the same evening
+  (step 3 d) the stage looked smooth with the monitor open; this was seen while fading. The monitor's own frame rate
+  (30, or 15 when it slows down for the stage) was not read. For the builders: the frame-time table with the monitor
+  open, during a fade.
+- The user's ideas for the monitor (for the builders):
+  - **Mouse clicks through the monitor:** a click on a layer's picture in the monitor goes to that scene on the stage
+    (Paint Pour, Flow Lab pour where clicked), so the cursor never has to be over the projected window. Clicking on
+    the stage itself should still be possible too (today the stage's layers take no mouse, see the stage test above).
+  - **The knob values on the monitor:** per layer, each of its knobs with its value and what it does (the scene's
+    names are already sent with each switch: the slot's `controls` message, `{ knob, name }`).
+- **For the next session (4 Dec), the monitor checks not run tonight**, together with the improvements above once they
+  are built:
+  1. Preview: fader 5 down, step slot B (upper 8): the monitor shows B's new scene and its name, the projector only A.
+  2. Fade in: fader 5 up slowly: B's level follows, B gets LIVE.
+  3. The monitor's mix view matches the projector.
+  4. A switch during a mix (both faders up, upper 4): the monitor follows within a second or two.
+  5. The monitor's frame rate: 30, or 15 (it slowed down for the stage).
+  6. The fading with the monitor open: smooth or sluggish (the finding above), with the frame-time table.
