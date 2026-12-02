@@ -15,6 +15,7 @@
     { "name": "Little Bang Tunnel", "page": "18-little-bang-2.html", "query": { "speedKnob": "2" } },
     { "name": "Neon Tunnel", "page": "29-neon-tunnel.html", "query": { "speedKnob": "2", "turnKnob": "3", "changeKnob": "4" } },
     { "name": "Lattice Gas", "page": "26-lattice-gas.html", "query": { "densityKnob": "2", "splashKnob": "3", "mixKnob": "4" } },
-    { "name": "Glyph Rain", "page": "scene.html", "query": { "s": "30-glyph-rain", "speedKnob": "2", "densityKnob": "3", "colourKnob": "4" } }
+    { "name": "Glyph Rain", "page": "scene.html", "query": { "s": "30-glyph-rain", "speedKnob": "2", "densityKnob": "3", "colourKnob": "4" } },
+    { "name": "Crab Walk", "page": "scene.html", "query": { "s": "32-crab-walk", "speedKnob": "2", "crowdKnob": "3", "colourKnob": "4" } }
   ]
 }
