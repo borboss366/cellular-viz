@@ -98,6 +98,14 @@ test('conduct-serve static: / → the page, experiments/ files, only the browser
     for (const p of ['/qa/conduct-score.mjs', '/qa/corpus.json', '/experiments/..%2Fqa%2Fcorpus.json', '/experiments/%2e%2e/qa/corpus.json', '/tracks/artist-a.flac']) {
       assert.equal((await fetch(`${base}${p}`)).status, 404, p);
     }
+    // #428: the scene host's modules (scene.html?s=<id> imports ./host/*.js), one level, and nothing else below experiments/
+    assert.deepEqual(S.EXPERIMENT_DIRS, ['host']);
+    for (const f of fs.readdirSync(path.join(S.REPO, 'experiments', 'host')).filter(f => f.endsWith('.js'))) {
+      const r = await fetch(`${base}/experiments/host/${f}`);
+      assert.equal(r.status, 200, `host/${f}`); assert.match(r.headers.get('content-type'), /javascript/);
+    }
+    for (const p of ['/experiments/host/..%2F..%2Fqa%2Fcorpus.json', '/experiments/host/%2e%2e', '/experiments/qa/corpus.json', '/experiments/host/x/options.js', '/experiments/host/missing.js'])
+      assert.equal((await fetch(`${base}${p}`)).status, 404, p);
   });
 });
 

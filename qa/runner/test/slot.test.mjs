@@ -319,7 +319,8 @@ test('set.html: "Open slots" opens slot A and slot B (the input label passed) on
   assert.deepEqual(opened.map(o => o.features.replace(/^.*left=/, 'left=')), ['left=0,top=38', 'left=768,top=514'], 'two windows on the diagonal');
   el2('openAll').onclick();
   assert.equal(opened.length, 2 + SET.scenes.length, '"Open all scenes" still opens every scene');
-  assert.ok(opened.slice(2).every(o => /^\d{2}-[a-z0-9-]+\.html\?/.test(o.url)));
+  // a scene's own page, or the scene host with its scene (Glyph Rain, scene 12: scene.html?...&s=30-glyph-rain)
+  assert.ok(opened.slice(2).every(o => /^\d{2}-[a-z0-9-]+\.html\?/.test(o.url) || /^scene\.html\?(?:.*&)?s=\d{2}-[a-z0-9-]+(?:&|$)/.test(o.url)), opened.slice(2).map(o => o.url).join(' '));
 });
 
 test('slot OBS route (?obs=1, beat server task 5): each scene on audio=shared with no in= and relay=1; the Chrome route and set.json stay as they are', () => {

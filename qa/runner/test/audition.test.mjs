@@ -21,7 +21,11 @@ test('audition: a scene page is NN-name.html that loads panic.js; the tool pages
   assert.ok(scenes.length >= 20, `${scenes.length} scenes`);
   for (const f of ['clock-conductor.html', 'set.html', 'setup-check.html', 'audition.html', 'clock-publish.html', 'clock-truth.html']) assert.ok(!scenes.includes(f), `${f} is not a scene`);
   const set = JSON.parse(src('set.json'));
-  for (const s of set.scenes) assert.ok(scenes.includes(s.page), `${s.page} (set.json) is a scene`);
+  // a hosted scene (scene.html?s=<id>, #374) is not an NN-name.html page; its module is experiments/<id>.mjs
+  for (const s of set.scenes) {
+    if (s.page === 'scene.html') { assert.ok(fs.existsSync(path.join(EXP, `${s.query.s}.mjs`)), `${s.query.s}.mjs (set.json, hosted) exists`); continue; }
+    assert.ok(scenes.includes(s.page), `${s.page} (set.json) is a scene`);
+  }
   // every numbered page that obeys the panic key is in the list, and only those
   assert.deepEqual(scenes, all.filter(f => A.SCENE_FILE.test(f) && src(f).includes('<script src="panic.js"></script>')));
   assert.equal(A.isScenePage('16-hodge-kaleidoscope.html', '<p>no panic here</p>'), false);

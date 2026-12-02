@@ -106,8 +106,9 @@ test('test-set.json: valid (empty or not), in set.json\'s layout, shares no page
   assert.deepEqual(SetLib.validate({ version: 1, scenes: [] }), ['scenes: a list with at least one scene'], 'set.json still needs a scene');
   assert.equal(T.formatSet(ts), file, 'the file is in the layout the runner writes');
   assert.deepEqual(ts.defaults, set.defaults, 'the same defaults as the show set');
-  const pages = new Set(set.scenes.map(s => s.page));
-  for (const s of ts.scenes) assert.ok(!pages.has(s.page), `${s.page} is in both sets`);
+  // by scene, not page: hosted scenes share scene.html (Glyph Rain in the show set, Gauge Lattice in the test set)
+  const keys = new Set(set.scenes.map(T.sceneKey));
+  for (const s of ts.scenes) assert.ok(!keys.has(T.sceneKey(s)), `${T.sceneKey(s)} is in both sets`);
   // the real file may hold scenes (the box adds them on main): the layout checks start from its empty copy, and
   // adding to the real file keeps what is there
   const kept = JSON.parse(T.addScene(ts, { name: 'New', page: '30-new.html', pr: 400, added: '2026-11-30' }));
