@@ -1,11 +1,12 @@
 // The flash gate's remaining controls (qa/flash-controls-area.mjs): what each generator IS, measured from its own
 // frames (the share of a window that changes at the worker's window positions, the rate and size of the change per
-// pixel, the frame mean, determinism, no red), then all 14 through the CURRENT worker as a printed table. The table is
+// pixel, the frame mean, determinism, no red), then all 15 through the CURRENT worker as a printed table, with each control's window-mean swing. The table is
 // the old rule's half of the box's comparison: nothing is asserted on it, and no control is tuned to it.
 //   node --test qa/runner/test/flash-controls-area.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as A from '../../flash-controls-area.mjs';
+import { runWorker } from '../../flash-controls.mjs';
 
 const small = { AW: 160, AH: 90, fov: 40 };   // the window is 40 x 30, step 10 (160 x 120, step 40 at 640 x 360)
 const full = { AW: 640, AH: 360, fov: 40 };   // check-shared's analysis size, for the shares and the worker table
@@ -65,12 +66,12 @@ function onOffMask(kind, g, hz = 5) {
 
 const range = a => [Math.min(...a), Math.max(...a)];
 
-test('the table: 14 rows, rows 1 and 9 point at flash-controls.mjs, 9 and 11 disputed', () => {
-  assert.deepEqual(A.AREA_CONTROLS.map(c => c.n), [...Array(14)].map((_, i) => i + 1));
+test('the table: 15 rows, rows 1 and 9 point at flash-controls.mjs, 9, 11 and 15 disputed', () => {
+  assert.deepEqual(A.AREA_CONTROLS.map(c => c.n), [...Array(15)].map((_, i) => i + 1));
   assert.deepEqual(A.AREA_CONTROLS.filter(c => c.where.startsWith('flash-controls.mjs')).map(c => c.kind), ['onoff', 'grating']);
-  assert.deepEqual(A.AREA_CONTROLS.filter(c => c.expect === 'disputed').map(c => c.n), [9, 11]);
-  assert.deepEqual(A.AREA_CONTROLS.map(c => c.expect).join(' '), 'fail fail pass fail fail pass fail fail disputed pass disputed pass pass pass');
-  assert.equal(BUILT.length, 12);
+  assert.deepEqual(A.AREA_CONTROLS.filter(c => c.expect === 'disputed').map(c => c.n), [9, 11, 15]);
+  assert.deepEqual(A.AREA_CONTROLS.map(c => c.expect).join(' '), 'fail fail pass fail fail pass fail fail disputed pass disputed pass pass pass disputed');
+  assert.equal(BUILT.length, 13);
   assert.deepEqual(A.windowOf(640, 40), { ww: 160, wh: 120, st: 40 });
   assert.deepEqual(A.windowOf(160, 40), { ww: 40, wh: 30, st: 10 });
 });
@@ -184,12 +185,57 @@ test('12: slow irregular bands; the frame mean steady, every pixel slow, in rang
   assert.ok(fr.every(f => Math.min(...f) > 0 && Math.max(...f) < 255), 'never clipped');
 });
 
-test('all 14 through the current worker at 640 x 360 (the old rule; printed, not asserted)', () => {
+/** the mean L of every worker window (all quarter-step positions) of one frame of L bytes, by an integral image */
+function windowMeans(L, { AW, AH, fov }) {
+  const { ww, wh, st } = A.windowOf(AW, fov), I = new Float64Array((AW + 1) * (AH + 1)), out = [];
+  for (let y = 0; y < AH; y++) { let row = 0; for (let x = 0; x < AW; x++) { row += L[y * AW + x]; I[(y + 1) * (AW + 1) + x + 1] = I[y * (AW + 1) + x + 1] + row; } }
+  for (let y0 = 0; y0 + wh <= AH; y0 += st) for (let x0 = 0; x0 + ww <= AW; x0 += st) {
+    const S = I[(y0 + wh) * (AW + 1) + x0 + ww] - I[y0 * (AW + 1) + x0 + ww] - I[(y0 + wh) * (AW + 1) + x0] + I[y0 * (AW + 1) + x0];
+    out.push(S / (ww * wh) / 255);
+  }
+  return out;
+}
+/** frames' window means -> the largest swing (max - min over the frames) of any one window's mean */
+function windowSwing(seq) {
+  let worst = 0;
+  for (let w = 0; w < seq[0].length; w++) { let lo = 9, hi = -9; for (const m of seq) { if (m[w] < lo) lo = m[w]; if (m[w] > hi) hi = m[w]; } worst = Math.max(worst, hi - lo); }
+  return worst;
+}
+
+test('15: fast noise at 640 x 360; the median pixel 5 cycles a second, every pixel swings >= 0.10 under 0.80, no window flashes as a whole', () => {
+  // at check-shared's size: the finest octave (0.4°) is 6 px there and under 2 px at 160 x 90, where it would alias
+  const n = 3 * FPS, fr = series('noise', full, n), N = fr[0].length;
+  const means = fr.map(f => { let s = 0; for (let i = 0; i < N; i++) s += f[i]; return s / N / 255; }), [a, b] = range(means);
+  assert.ok(b - a <= 0.01 && Math.abs(a - 0.4) <= 0.01 && Math.abs(b - 0.4) <= 0.01, `the frame mean within 0.01: ${a}..${b}`);
+  const r = Array.from(transitions(fr, 1), c => c / 2 / 2).sort((p, q) => p - q);   // full cycles a second, over the last 2 s
+  const q = p => r[Math.floor(p * (r.length - 1))];
+  let minSwing = 1, maxDark = 0;
+  for (let i = 0; i < N; i++) { let lo = 255, hi = 0; for (const f of fr) { if (f[i] < lo) lo = f[i]; if (f[i] > hi) hi = f[i]; } minSwing = Math.min(minSwing, (hi - lo) / 255); maxDark = Math.max(maxDark, lo / 255); }
+  const ws = windowSwing(fr.slice(FPS).map(f => windowMeans(f, full)));   // every 10° window, 2 s
+  console.log(`control 15: cycles a second per pixel, p10 ${q(0.1)} · median ${q(0.5)} · p90 ${q(0.9)} · min ${r[0]} · max ${r.at(-1)}; ` +
+    `smallest swing ${minSwing.toFixed(3)}; darkest state at most ${maxDark.toFixed(3)}; frame mean ${a.toFixed(4)}..${b.toFixed(4)}; ` +
+    `largest window-mean swing ${ws.toFixed(4)}`);
+  assert.ok(q(0.5) >= 4.5 && q(0.5) <= 5.5, `the median pixel at 5 cycles a second: ${q(0.5)}`);
+  assert.ok(minSwing >= 0.10, `every pixel swings at least 0.10: ${minSwing}`);
+  assert.ok(maxDark < 0.80, 'the darker state of every pixel under 0.80');
+  assert.ok(ws < 0.05, `no 10° window's mean swings 0.05 or more: ${ws}`);
+  assert.ok(fr.every(f => { for (let i = 0; i < N; i++) if (f[i] === 0 || f[i] === 255) return false; return true; }), 'never clipped');
+  assert.ok(A.NOISE.speed / FPS < A.NOISE.octaves.at(-1).deg, `the finest octave moves under one cell a frame: ${A.NOISE.speed / FPS}° < ${A.NOISE.octaves.at(-1).deg}°`);
+  assert.ok(Math.max(...A.NOISE.octaves.map(o => o.deg)) <= 1.5, 'no octave above 1.5°');
+});
+
+test('all 15 through the current worker at 640 x 360 (the old rule; printed, not asserted), with the window-mean swing', () => {
+  const { AW, AH, fov } = full, n = 3 * FPS;
   const t0 = performance.now(), rows = A.AREA_CONTROLS.map(c => {
-    const { R } = A.runArea(c.kind, full);
-    return `| ${c.n} | ${c.name} | ${c.expect} | ${R.flashFail} / ${R.frames} | ${R.worst.flash.v} | ${R.redFail} |`;
+    const wm = [];
+    const { R } = runWorker({ AW, AH, fov, n, evidence: false, frame: i => {
+      const px = A.areaFrame(c.kind, i / FPS, AW, AH, fov);
+      if (i >= FPS) { const L = new Uint8Array(AW * AH); for (let j = 0; j < L.length; j++) L[j] = px[j * 4]; wm.push(windowMeans(L, full)); }
+      return { t: 1000 * i / FPS, px };
+    } });
+    return `| ${c.n} | ${c.name} | ${c.expect} | ${R.flashFail} / ${R.frames} | ${R.worst.flash.v} | ${R.redFail} | ${windowSwing(wm).toFixed(3)} |`;
   });
-  const out = ['| # | control | expectation (new rule) | failing frames (old rule) | worst share | red failing |', '|---|---|---|---|---|---|', ...rows].join('\n');
+  const out = ['| # | control | expectation (new rule) | failing frames (old rule) | worst share | red failing | window-mean swing (max, 2 s) |', '|---|---|---|---|---|---|---|', ...rows].join('\n');
   console.log(`\nflash controls, 640x360, fov 40, 3 s at 60 fps, current worker (${((performance.now() - t0) / 1000).toFixed(1)} s):\n${out}\n`);
-  assert.equal(rows.length, 14);
+  assert.equal(rows.length, 15);
 });

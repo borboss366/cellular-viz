@@ -1,5 +1,5 @@
 // The remaining control sequences of the flash-gate brief (docs/CELLULAR_VIZ_BRIEF_FLASH_GATE.md, "Controls", as
-// amended by #420): the twelve that qa/flash-controls.mjs does not have. Same frame format and signature as its
+// amended by #420, and control 15 from #425): the thirteen that qa/flash-controls.mjs does not have. Same frame format and signature as its
 // controlFrame (RGBA8 = L, u'/0.7, v'/0.7, R/(R+G+B)); rows 1 and 9 stay there and are only listed here. Deterministic
 // (no Math.random, no Date) and grey (the existing white point). Nothing here changes a gate, a threshold or a list.
 import { CONTROLS, controlFrame, runWorker } from './flash-controls.mjs';
@@ -28,7 +28,41 @@ const BANDS = [
   { kx: 2, ky: 5, a: 0.06, hz: 0.37 },
 ];
 
-/** the brief's 14 controls: #, name, the expectation under the new rule (none for a disputed one), where it lives */
+// row 15, fast noise (#425, and the owner's review on #426): seeded value noise in three octaves, 1.5°, 0.75° and
+// 0.4° across, none larger, so a 10° window holds dozens of the coarsest cells and its mean barely moves while every
+// pixel is busy. The finest carries the most weight (1 : 0.6 : 0.3 from fine to coarse) and alone swings far past 0.10.
+// Each octave drifts its own way at NOISE_SPEED °/s: the speed that puts the median pixel at 5 full cycles a second by
+// the 10 % rule at 640 x 360 (the test measures it; the brief fixes the rate, not the speed), and under one finest
+// cell a frame at 60 fps (11/60 = 0.18° < 0.4°). Each octave is periodic over the frame, centred and moves by
+// wrapping, so the frame mean holds at 0.40; L = 0.40 + 0.16 x (sum, about -1.9..1.9) stays inside about 0.10..0.70,
+// so the darker state is always under 0.80 and nothing clips.
+const NOISE_SEED = 1, NOISE_SPEED = 11, NOISE_GAIN = 0.16;
+const OCTAVES = [
+  { deg: 1.5, a: 0.3, dir: 0.3 }, { deg: 0.75, a: 0.6, dir: 2.2 }, { deg: 0.4, a: 1, dir: 4.1 },
+];
+/** control 15's numbers, for the test */
+export const NOISE = { seed: NOISE_SEED, speed: NOISE_SPEED, gain: NOISE_GAIN, octaves: OCTAVES };
+const hash01 = (i, j, o) => {   // a fixed integer hash to 0..1: the seed, not Math.random
+  let h = Math.imul(i, 374761393) ^ Math.imul(j, 668265263) ^ Math.imul(o + 1, 1274126177) ^ Math.imul(NOISE_SEED, 2246822519);
+  h = Math.imul(h ^ (h >>> 13), 1103515245); h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+};
+/** one octave as a frame-periodic AW x AH texture in -1..1: value noise on a lattice of whole cells across the frame */
+function octave(o, AW, AH, fov) {
+  const cell = AW * OCTAVES[o].deg / fov, nx = Math.max(1, Math.round(AW / cell)), ny = Math.max(1, Math.round(AH / cell));
+  const sx = AW / nx, sy = AH / ny, tex = new Float32Array(AW * AH), f = u => u * u * (3 - 2 * u);
+  for (let y = 0; y < AH; y++) for (let x = 0; x < AW; x++) {
+    const gx = x / sx, gy = y / sy, i = Math.floor(gx), j = Math.floor(gy), u = f(gx - i), v = f(gy - j);
+    const at = (a, b) => 2 * hash01((i + a) % nx, (j + b) % ny, o) - 1;
+    tex[y * AW + x] = (at(0, 0) * (1 - u) + at(1, 0) * u) * (1 - v) + (at(0, 1) * (1 - u) + at(1, 1) * u) * v;
+  }
+  const m = tex.reduce((s, z) => s + z, 0) / tex.length;   // centred, so the frame mean is 0.40, not where the seed lands
+  for (let k = 0; k < tex.length; k++) tex[k] -= m;
+  return tex;
+}
+const NOISE_CACHE = new Map();
+
+/** the brief's 15 controls: #, name, the expectation under the new rule (none for a disputed one), where it lives */
 export const AREA_CONTROLS = [
   { n: 1, kind: 'onoff', name: 'whole frame on/off at 5 a second', expect: 'fail', where: 'flash-controls.mjs onoff' },
   { n: 2, kind: 'onoff4', name: 'whole frame on/off at 4 a second', expect: 'fail', hz: 4 },
@@ -44,6 +78,7 @@ export const AREA_CONTROLS = [
   { n: 12, kind: 'fluid', name: 'slow irregular bands with a steady mean', expect: 'pass' },
   { n: 13, kind: 'small8', name: 'whole frame, a change of 8 % at 5 a second', expect: 'pass', hz: 5 },
   { n: 14, kind: 'bright', name: 'whole frame at 5 a second, both states above 0.80', expect: 'pass', hz: 5 },
+  { n: 15, kind: 'noise', name: 'fast noise: octaves 1.5°, 0.75°, 0.4°, the median pixel 5 cycles a second, no window flashing as a whole', expect: 'disputed' },
 ].map(c => ({ where: `flash-controls-area.mjs ${c.kind}`, ...c }));
 const BY_KIND = Object.fromEntries(AREA_CONTROLS.map(c => [c.kind, c]));
 
@@ -91,6 +126,24 @@ function painter(kind, AW, AH, fov) {
       const d = deg(AW, fov, 0.5), px = 2 * d, py = 5 * d, starts = [0, 1, 2].map(k => Math.round(k * py / 3));
       return t => { const L = on(c.hz, t) ? HI : LO; return (x, y) => { if (x % px >= d) return LO; const v = y % py; return starts.some(s => v >= s && v < s + d) ? L : LO; }; };
     }
+    case 'noise': {
+      // each octave's texture sampled at (x - vx t, y - vy t), wrapped, bilinear: a translation, so its mean holds
+      const key = `${AW}x${AH}@${fov}`;
+      if (!NOISE_CACHE.has(key)) NOISE_CACHE.set(key, OCTAVES.map((_, o) => octave(o, AW, AH, fov)));
+      const tex = NOISE_CACHE.get(key), v = deg(AW, fov, 1) * NOISE_SPEED;
+      return t => {
+        const off = OCTAVES.map(oc => [((Math.cos(oc.dir) * v * t) % AW + AW) % AW, ((Math.sin(oc.dir) * v * t) % AH + AH) % AH]);
+        return (x, y) => {
+          let n = 0;
+          for (let o = 0; o < OCTAVES.length; o++) {
+            const gx = x - off[o][0] + AW, gy = y - off[o][1] + AH, i = Math.floor(gx), j = Math.floor(gy), u = gx - i, w = gy - j;
+            const i0 = i % AW, i1 = (i + 1) % AW, j0 = (j % AH) * AW, j1 = ((j + 1) % AH) * AW, T = tex[o];
+            n += OCTAVES[o].a * ((T[j0 + i0] * (1 - u) + T[j0 + i1] * u) * (1 - w) + (T[j1 + i0] * (1 - u) + T[j1 + i1] * u) * w);
+          }
+          return 0.4 + NOISE_GAIN * n;
+        };
+      };
+    }
     case 'fluid': {
       // sin(X + Y) = sin X cos Y + cos X sin Y, with X the band's x term and Y its y term minus the drift: the same
       // sum as sin(2π(kx x/AW + ky y/AH - hz t)), without four sines per pixel (the suite runs it at 640 x 360)
@@ -105,7 +158,7 @@ function painter(kind, AW, AH, fov) {
   }
 }
 
-/** one frame of control `kind` (any of the 14) at t s, as the tap writes it; rows 1 and 9 come from flash-controls.mjs */
+/** one frame of control `kind` (any of the 15) at t s, as the tap writes it; rows 1 and 9 come from flash-controls.mjs */
 export function areaFrame(kind, t, AW, AH, fov) {
   if (CONTROLS[kind]) return controlFrame(kind, t, AW, AH, fov);
   const at = painter(kind, AW, AH, fov)(t), px = new Uint8Array(AW * AH * 4);
