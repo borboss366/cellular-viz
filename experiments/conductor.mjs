@@ -281,3 +281,62 @@ export function controlsLine(bySlot, layout) {
     return `${head}: ${list}`;
   }).join(' | ');
 }
+
+// ---------- the stage's mix (docs/CELLULAR_VIZ_BRIEF_STAGE_WINDOW.md) ----------
+// Fader 1 is slot A's level and fader 5 slot B's (the faders under each slot's knobs). The conductor publishes
+// { type: 'mix', v: 1, a, b } (0..1) on the shared clock's channel when either moves, and answers every
+// { type: 'mix-ask', v: 1 } with the present values. The LCXL3 reports a fader only when it moves and no query for its
+// position is known (lcxl3.map.json, notes/lcxl3-hardware-check.md: "fader pickup" not checked), so before any mix
+// fader has moved the conductor knows nothing and says nothing: the stage keeps its own start values (A 1, B 0, or its
+// ?a= / ?b=). Once one mix fader has moved, the other, not moved yet, stands at the stage's start value.
+export const MIX_FADERS = { 1: 'a', 5: 'b' };
+export const MIX_START = { a: 1, b: 0 };
+export const MIX_ASK = { type: 'mix-ask', v: 1 };
+export const MIX_MS = 16;   // at most one mix message per frame; the last value always goes out
+/** a fader's raw value (0..127) -> its level 0..1 */
+export const faderLevel = raw => Math.min(1, Math.max(0, (Number(raw) || 0) / 127));
+export const mixMessage = ({ a, b }) => ({ type: 'mix', v: 1, a, b });
+export const isMixAsk = msg => !!msg && typeof msg === 'object' && msg.type === 'mix-ask';
+/** the levels the conductor knows: fader(n, raw) -> true when it changed the mix; message() -> the mix message, or null
+ *  before any mix fader has moved; answer(msg) -> the message for a mix-ask, else null */
+export function mixState() {
+  const levels = { ...MIX_START };
+  let moved = false;
+  return {
+    get moved() { return moved; },
+    get levels() { return { ...levels }; },
+    fader(n, raw) {
+      const k = MIX_FADERS[n];
+      if (!k) return false;
+      const v = faderLevel(raw), changed = !moved || levels[k] !== v;
+      levels[k] = v; moved = true;
+      return changed;
+    },
+    message() { return moved ? mixMessage(levels) : null; },
+    answer(msg) { return isMixAsk(msg) ? this.message() : null; },
+  };
+}
+/** the mix's rate: send(m) at once when MIX_MS has passed since the last, else the newest is held and sent when it
+ *  has; a held message is replaced, never dropped, so the stage eases to the fader's true end. post(m) sends. */
+export function mixSender({ post, now, setTimeout: setT, clearTimeout: clearT, ms = MIX_MS }) {
+  let last = -Infinity, held = null, timer = null;
+  const flush = () => { timer = null; if (!held) return; const m = held; held = null; last = now(); post(m); };
+  return {
+    send(m) {
+      const wait = last + ms - now();
+      if (wait <= 0 && !held) { last = now(); post(m); return true; }
+      held = m;
+      if (timer === null) timer = setT(flush, Math.max(0, wait));
+      return false;
+    },
+    stop() { if (timer !== null) clearT(timer); timer = null; held = null; },
+    get pending() { return !!held; },
+  };
+}
+/** the line on the conductor: "mix (faders 1 / 5): A 100 . B 0" or "... not moved yet (the stage starts A 100 . B 0)" */
+export function mixLine(state) {
+  const pct = x => String(Math.round(x * 100));
+  if (!state || !state.moved) return `mix (faders 1 / 5): not moved yet (the stage starts A ${pct(MIX_START.a)} . B ${pct(MIX_START.b)})`;
+  const l = state.levels;
+  return `mix (faders 1 / 5): A ${pct(l.a)} . B ${pct(l.b)}`;
+}
