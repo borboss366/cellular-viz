@@ -29,7 +29,7 @@ function world(search = '') {
   const doc = Object.assign(el('document'), { body, documentElement: docEl, fullscreenElement: null,
     getElementById: id => ({ layers, monitor: button }[id] || null), createElement: el });
   const opened = [];
-  const win = Object.assign(el('window'), { location: { search }, open: (url, name) => { opened.push([url, name]); return { closed: false }; } });
+  const win = Object.assign(el('window'), { location: { search }, open: (url, name, features) => { opened.push([url, name, features]); return { closed: false }; } });
   let t = 0, seq = 0;
   const timers = new Map(), frames = new Map();
   const add = (f, ms, every) => { const id = ++seq; timers.set(id, { f, at: t + ms, every: every ? ms : 0 }); return id; };
@@ -164,7 +164,7 @@ test('stage.js: F and a click go fullscreen, M and the button open the monitor w
   W.doc.fire('click', { target: W.layers });
   assert.equal(W.fsReq(), 2);
   assert.ok(key('M').prevented);
-  assert.deepEqual(W.opened, [['stage-monitor.html', 'stage-monitor']]);
+  assert.deepEqual(W.opened, [['stage-monitor.html', 'stage-monitor', 'popup,width=1280,height=400']], 'a popup window: a tab would hide the stage');
   W.button.fire('click', { target: W.button, stopPropagation() {} });
   W.doc.fire('click', { target: W.button });
   assert.equal(W.opened.length, 2); assert.equal(W.fsReq(), 2, 'the button does not go fullscreen');

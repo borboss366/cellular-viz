@@ -15,7 +15,7 @@
 // Start values with no message yet: A 1, B 0; ?a= and ?b= set them. ?sceneA=N / ?sceneB=N (1-based) start a slot on
 // scene N (the slot's ?scene=). Every other query key goes to both slots as it is (?set=test, ?in=<label>, ...).
 // The monitor (worker 3's stage-monitor.html) is opened by M or the button with win.open('stage-monitor.html',
-// 'stage-monitor') and reads window.__stage = { levels: { a, b } (applied), target: { a, b }, blend, layers: { A, B } }.
+// 'stage-monitor', MONITOR.features: a popup window) and reads window.__stage = { levels: { a, b } (applied), target: { a, b }, blend, layers: { A, B } }.
 //   StageLib.parseQuery(search) -> { blend: 'plus' | 'over', a, b, pass: [[key, value]], scene: { A, B } }
 //   StageLib.clamp(x) -> x in 0..1, or null for anything but a finite number
 //   StageLib.mixLevels(msg) -> { a?, b? } (the valid levels of a mix v1 message), else null
@@ -29,7 +29,9 @@
   const BLENDS = { plus: 'plus-lighter', over: 'normal' };
   const EASE_MS = 30, IDLE_MS = 1000, HOOK_MS = 250;
   const START = { a: 1, b: 0 };
-  const MONITOR = { url: 'stage-monitor.html', name: 'stage-monitor' };
+  // a window, not a tab: window.open(url, name) alone opens a tab, which hides the stage (its rAF stops, fullscreen
+  // ends). The features make it a popup window on the laptop's screen, at the monitor's size
+  const MONITOR = { url: 'stage-monitor.html', name: 'stage-monitor', features: 'popup,width=1280,height=400' };
   // the stage's own query keys; the rest goes to both slots ('slot' and 'scene' are per slot)
   const OWN = ['blend', 'a', 'b', 'sceneA', 'sceneB', 'slot', 'scene'];
 
@@ -138,7 +140,7 @@
       try { const p = el.requestFullscreen(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
     }
     function openMonitor() {
-      try { monitor = win.open(MONITOR.url, MONITOR.name); } catch (e) { monitor = null; }
+      try { monitor = win.open(MONITOR.url, MONITOR.name, MONITOR.features); } catch (e) { monitor = null; }
       return monitor;
     }
     function onKey(e) {
