@@ -120,3 +120,22 @@ All 17 reached from the controller (upper 3/4 on slot A) and drawing ("all good 
 - The user's idea of one fullscreen Chrome window that draws and mixes two scenes, with a second window to preview
   the next one: for the Orchestrator to decide and brief.
 - The dropouts on a scene switch, the conductor dying after 97 min, set.html's out-of-date help: findings (Problems).
+
+## 3 Dec, quick test of the stage
+Main 71134b8 (with #443, the stage window, and #444, the stage monitor); the box's conductor server updated to the
+same commit (`qa/update-runner.sh`, the runner idle; then `qa/runner/conductor.sh`). OBS and Resolume closed. beatd
+with madmom steering (`~/beatd-1203-0005.jsonl`), conductor session `conductor-20261203-000548`.
+
+1. Smooth: slot A alone fullscreen on the projector, without OBS or Resolume: **yes** (the user: "watched all scenes -
+   no stutter!"). The stage with Flow Lab ink on A and Flow Lab kh on B, both faders up, 30 s: **yes**.
+2. Stage checks a) to e): **all yes**: faders 1 and 5 fade A and B; upper 3/4 and 7/8 step the slots; the monitor
+   shows A and B with names and levels, B visible at fader 0; the stage stays fullscreen and smooth with the monitor
+   open; the conductor's "mix" line follows the faders.
+3. Frame time (`tools/frame-time.mjs`, Flow Lab ink as A beside Flow Lab kh as B, 1920x1080, dpr 1, 30 s after 10 s
+   warm-up, headless Chrome, metronome clock, run next to the live stage): p99 16.80 ms on both, 0 of 1,800 frames
+   over 17.5 ms per layer, 60 fps. The tool cannot attach to the stage window itself.
+4. Offset on the stage route: **+90 ms** (EQ Calibrate's beat square against the kick; `visualOffsetMs` 90 in the
+   conductor's log), to be fine-tuned with the DJ. The +78 of 2 Dec was through the old chain and does not count.
+5. Changed: mouse clicks no longer reach the scenes on the stage, so Paint Pour and Flow Lab do not pour where the
+   user clicks. By design: `experiments/stage.html` line 25 (`pointer-events: none` on the layers), and a click on the
+   stage means fullscreen (`experiments/stage.js` line 180). Whether clicks should go to a layer is the builders' call.
