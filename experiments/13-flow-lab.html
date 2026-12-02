@@ -36,6 +36,9 @@
   Display (#58): `exposure` (EV) and `tone` params; curl and plume run at +0.6 EV with tone 1 (the
   curve's white point capped at 0.97, so brighter dye never clips); plume's source 1.5x, dissipation
   0.35 -> 0.2, so the smoke stays visible all the way up. The other recipes look as before.
+  ink's dye (the user's audition, 1 Dec: "when all colours have mixed it looks dirty"): a grey mix of the palette fades
+  1 + mixFade times as fast as a clean colour (mixFade 5; ?mixFade=0 is ink as before), so old mixed dye goes and a new
+  splat stays clean. The fade knob (dissipation) scales both. The other recipes have mixFade 0: their pass as it was.
   vortex's base flow (the user's audition, 1 Dec: it goes almost dark, strokes stay fine): the inflow sweeps the steady
   sources' dye out in ~2 s, so the street was near-black from the start (box: mean L ~0.005). srcGain (BASE 1, every
   recipe) scales the steady sources' dye; vortex's is 10 (13-flow-lab-set.mjs VORTEX; ?srcGain=1 is vortex as before).
@@ -168,7 +171,9 @@ const ST = 0.2;   // Strouhal number of a cylinder wake (≈ 0.2 for Re ~ 300 �
 // exposure (EV) and tone (1 caps the display curve's white point at 0.97, so nothing clips):
 // #58, user on curl and plume: "make it brighter"; the other recipes keep their look
 // srcGain (vortex, the user's audition 1 Dec): the steady sources' rate x srcGain (1: as before, the same numbers)
-const BASE = { viscosity: 0, curl: 6, dissipation: 0.15, velDissipation: 0.02, pressureIters: 120, splatRadius: 0.35, noiseScale: 2.5, octaves: 3, wind: 0, seed: 1, exposure: 0, tone: 0, srcGain: 1 };
+// mixFade (ink, the user's audition 1 Dec): how much faster a grey mix of dye fades than a clean colour (0: no
+// difference, as before; see advectFS)
+const BASE = { viscosity: 0, curl: 6, dissipation: 0.15, velDissipation: 0.02, pressureIters: 120, splatRadius: 0.35, noiseScale: 2.5, octaves: 3, wind: 0, seed: 1, exposure: 0, tone: 0, srcGain: 1, mixFade: 0 };
 const PRESETS = {
   vortex: { name: 'vortex', engine: 'fluid',
     forces: [{ type: 'inflow', U: 'strouhal', lock: 0.15 }], obstacles: [{ x: 0.2, y: 0.5, r: 0.07 }],
@@ -190,7 +195,9 @@ const PRESETS = {
     music: { kick: 'heat', snare: 'curl', downbeat: 'none' } },
   ink: { name: 'ink', engine: 'fluid',
     forces: [{ type: 'wind', strength: 40 }], obstacles: [], sources: [],
-    params: { ...BASE, curl: 18, dissipation: 0.12, splatRadius: 0.5, wind: 40 }, palette: ['#ff3d9a', '#29e0c0', '#ffd23f', '#7b5cff'],
+    // the user's audition (1 Dec): "when all colours have mixed it looks dirty": the grey mix fades 1 + mixFade times
+    // as fast as a clean colour, so a new splat stays clean (the fade knob still sets both)
+    params: { ...BASE, curl: 18, dissipation: 0.12, splatRadius: 0.5, wind: 40, mixFade: SET.MIX.INK }, palette: ['#ff3d9a', '#29e0c0', '#ffd23f', '#7b5cff'],
     music: { kick: 'splat', snare: 'splat', downbeat: 'bigsplat' } },
   rocks: { name: 'rocks', engine: 'fluid',
     forces: [{ type: 'inflow', U: 154 }, { type: 'wind', strength: 15 }],
@@ -215,7 +222,7 @@ const clone = o => JSON.parse(JSON.stringify(o));
 const hex = h => { const n = parseInt(h.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; };
 const toHex = c => '#' + c.map(v => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, '0')).join('');
 // safe ranges for 🎲 and for sliders (ISF-style inputs)
-const RANGES = { curl: [0, 40], dissipation: [0, 2], viscosity: [0, 20], pressureIters: [5, 120], splatRadius: [0.05, 1.5], noiseScale: [0.5, 8], wind: [0, 200], velDissipation: [0, 0.5], octaves: [1, 5], exposure: [-1, 2], tone: [0, 1] };
+const RANGES = { curl: [0, 40], dissipation: [0, 2], viscosity: [0, 20], pressureIters: [5, 120], splatRadius: [0.05, 1.5], noiseScale: [0.5, 8], wind: [0, 200], velDissipation: [0, 0.5], octaves: [1, 5], exposure: [-1, 2], tone: [0, 1], mixFade: [0, 20] };
 const RAND = { curl: [1, 25], dissipation: [0.05, 0.6], viscosity: [0, 3], splatRadius: [0.15, 0.8], noiseScale: [1, 5], wind: [0, 80] };
 window.__modules = { 'flow-lab': { inputs: [
   { name: 'preset', type: 'long', values: Object.keys(PRESETS), default: 'vortex' },
@@ -335,24 +342,14 @@ vec2 curlNoise(vec2 p) {   // u = (dψ/dy, −dψ/dx): divergence-free
   return vec2(psi(p + vec2(0, e)) - psi(p - vec2(0, e)), -(psi(p + vec2(e, 0)) - psi(p - vec2(e, 0)))) / (2.0 * e);
 }
 `;
-const P = {
-  mask: program(HEAD_A + `
-void main() { o = vec4(solid(vUv), 0.0, 0.0, 1.0); }`),
-  // all of a step's dye sources in one pass (they were one full-resolution pass each: kh drew 12)
-  sources: program(HEAD + `
-uniform sampler2D uTarget; uniform vec4 uS[24]; uniform vec3 uC[24]; uniform int uN;
-void main() {
-  vec3 c = texture(uTarget, vUv).xyz;
-  for (int i = 0; i < 24; i++) { if (i >= uN) break; vec2 p = vUv - uS[i].xy; p.x *= uAspect; c += exp(-dot(p, p) / uS[i].z) * uC[i]; }
-  o = vec4(c, 1.0);
-}`),
-  splat: program(HEAD + `
-uniform sampler2D uTarget; uniform vec2 uPoint; uniform vec3 uValue; uniform float uRadius;
-void main() { vec2 p = vUv - uPoint; p.x *= uAspect; o = vec4(texture(uTarget, vUv).xyz + exp(-dot(p, p) / uRadius) * uValue, 1.0); }`),
-  // Velocity lives on a staggered (MAC) grid: texel (i, j) holds u on the cell's left face and v
-  // on its bottom face, so u is at the texel centre − ½ cell in x, v at − ½ cell in y.
-  advect: program(HEAD + `
-uniform sampler2D uVel, uSrc; uniform float uDt, uDiss; uniform int uIsVel;
+// Velocity lives on a staggered (MAC) grid: texel (i, j) holds u on the cell's left face and v
+// on its bottom face, so u is at the texel centre − ½ cell in x, v at − ½ cell in y.
+// mix (ink, the user's audition, 1 Dec: "when all colours have mixed it looks dirty"): the dye's fade grows where its
+// colour is a grey mix, k = uDiss·(1 + uMixFade·(1 − smoothstep(S0, S1, sat))) with sat = (max − min) / max of the dye
+// amounts (13-flow-lab-set.mjs MIX). A splat's own colour (sat 0.6–0.8) fades as before; only the mix goes faster.
+// The recipes without mixFade use the pass as it was (mix false: the same source, the same calls).
+const advectFS = mix => HEAD + `
+uniform sampler2D uVel, uSrc; uniform float uDt, uDiss; uniform int uIsVel;${mix ? ' uniform float uMixFade;' : ''}
 uniform vec4 uWalls;
 vec2 velAt(vec2 p) {
   float u = texture(uVel, p + vec2(0.5 * uTexel.x, 0.0)).x, v = texture(uVel, p + vec2(0.0, 0.5 * uTexel.y)).y;
@@ -382,9 +379,26 @@ void main() {
     if (solid(vUv) > 0.5) o = vec4(0.0);
   } else {             // cell-centred dye and temperature
     vec2 c = trace(vUv);
-    o = texture(uSrc, c) / (1.0 + uDiss * uDt);
+${mix ? `    vec4 s = texture(uSrc, c);
+    float mx = max(s.r, max(s.g, s.b)), sat = mx > 1e-5 ? (mx - min(s.r, min(s.g, s.b))) / mx : 1.0;
+    o = s / (1.0 + uDiss * (1.0 + uMixFade * (1.0 - smoothstep(${SET.MIX.S0.toFixed(3)}, ${SET.MIX.S1.toFixed(3)}, sat))) * uDt);` : '    o = texture(uSrc, c) / (1.0 + uDiss * uDt);'}
   }
+}`;
+const P = {
+  mask: program(HEAD_A + `
+void main() { o = vec4(solid(vUv), 0.0, 0.0, 1.0); }`),
+  // all of a step's dye sources in one pass (they were one full-resolution pass each: kh drew 12)
+  sources: program(HEAD + `
+uniform sampler2D uTarget; uniform vec4 uS[24]; uniform vec3 uC[24]; uniform int uN;
+void main() {
+  vec3 c = texture(uTarget, vUv).xyz;
+  for (int i = 0; i < 24; i++) { if (i >= uN) break; vec2 p = vUv - uS[i].xy; p.x *= uAspect; c += exp(-dot(p, p) / uS[i].z) * uC[i]; }
+  o = vec4(c, 1.0);
 }`),
+  splat: program(HEAD + `
+uniform sampler2D uTarget; uniform vec2 uPoint; uniform vec3 uValue; uniform float uRadius;
+void main() { vec2 p = vUv - uPoint; p.x *= uAspect; o = vec4(texture(uTarget, vUv).xyz + exp(-dot(p, p) / uRadius) * uValue, 1.0); }`),
+  advect: program(advectFS(false)),
   forces: program(HEAD + NOISE + `
 uniform sampler2D uVel, uTemp; uniform float uDt, uWind, uBuoy, uKH, uKHU, uInflow, uU, uCurlEng, uCurlSpeed, uLockS;
 uniform vec4 uLock;   // wake forcing (lock-in): x, y, radius (height units), acceleration
@@ -750,7 +764,9 @@ function step(dt, eff, L) {
   st.walls = walls; st.openRight = openRight;
 
   // dye and temperature ride on the projected velocity
-  pass(P.advect, F.dye.b, (u, tex) => { tex('uVel', F.vel.a); tex('uSrc', F.dye.a); gl.uniform1f(u.uDt, dt); gl.uniform1f(u.uDiss, params.dissipation); gl.uniform1i(u.uIsVel, 0); gl.uniform4fv(u.uWalls, walls); });
+  // the dye: with mixFade the pass whose fade grows on a grey mix (made the first time a recipe asks for it)
+  const mixK = params.mixFade > 0 ? params.mixFade : 0, ADV = mixK ? (P.advectMix || (P.advectMix = program(advectFS(true)))) : P.advect;
+  pass(ADV, F.dye.b, (u, tex) => { tex('uVel', F.vel.a); tex('uSrc', F.dye.a); gl.uniform1f(u.uDt, dt); gl.uniform1f(u.uDiss, params.dissipation); gl.uniform1i(u.uIsVel, 0); gl.uniform4fv(u.uWalls, walls); if (mixK) gl.uniform1f(u.uMixFade, mixK); });
   F.dye.swap();
   const cool = heats.length ? heats.reduce((s, h) => s + h.cool * h.w, 0) : 1;
   pass(P.advect, F.temp.b, (u, tex) => { tex('uVel', F.vel.a); tex('uSrc', F.temp.a); gl.uniform1f(u.uDt, dt); gl.uniform1f(u.uDiss, cool); gl.uniform1i(u.uIsVel, 0); gl.uniform4fv(u.uWalls, walls); });

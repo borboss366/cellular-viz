@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "id": "13-flow-lab",
+  "note": "Flow Lab ink, the user's audition (1 Dec): when all colours have mixed it looks dirty; old dye should fade faster so new colour stays clean. A grey mix of the palette now fades 1 + mixFade (5) times as fast as a clean colour; the fade knob still sets both. Before (?mixFade=0, ink as it was) and after, each 10 minutes at the test set's query on the metronome; every 10 s the frame's mean luminance and saturation, the dye and its grey share (?qaLog=10). Screenshots at 5 s, 2, 5 and 10 minutes. Round 2 (viz-435-2): grey share 0.50 -> 0.13, saturation 0.30 -> 0.50, mean L 0.13 -> 0.07; both runs peak at 50-70 s and settle, so the trend is now fitted from 2 min on.",
+  "params": {
+    "preset": "ink",
+    "curlKnob": "2",
+    "fadeKnob": "3",
+    "windKnob": "4",
+    "clock": "metronome",
+    "audio": "clock",
+    "capture": "1",
+    "beatKnob": "1",
+    "qaLog": "10"
+  },
+  "resolutions": ["1440p"],
+  "warmup": 4,
+  "seconds": 600,
+  "timeoutMin": 60,
+  "variants": [
+    { "name": "ink_test", "params": {} },
+    { "name": "ink_before", "params": { "mixFade": "0" } }
+  ],
+  "shared": { "variants": ["ink_test"], "default": false },
+  "values": {
+    "lumFirst": "(__qa.qaLogStats('lum') || {}).first ?? null",
+    "lumLast": "(__qa.qaLogStats('lum') || {}).last ?? null",
+    "lumMin": "(__qa.qaLogStats('lum') || {}).min ?? null",
+    "lumMax": "(__qa.qaLogStats('lum') || {}).max ?? null",
+    "lumFloor": "(__qa.qaLogStats('lum') || {}).floor ?? null",
+    "lumDrift": "(__qa.qaLogStats('lum') || {}).drift ?? null",
+    "lumTrend": "(__qa.qaLogStats('lum') || {}).trend ?? null",
+    "satFirst": "(__qa.qaLogStats('sat') || {}).first ?? null",
+    "satLast": "(__qa.qaLogStats('sat') || {}).last ?? null",
+    "satDrift": "(__qa.qaLogStats('sat') || {}).drift ?? null",
+    "greyFirst": "(__qa.qaLogStats('grey') || {}).first ?? null",
+    "greyLast": "(__qa.qaLogStats('grey') || {}).last ?? null",
+    "dyeFirst": "(__qa.qaLogStats('dye') || {}).first ?? null",
+    "dyeLast": "(__qa.qaLogStats('dye') || {}).last ?? null",
+    "mixFade": "__qa.params ? __qa.params.mixFade : null",
+    "lumLine": "__qa.qaLogLine('lum')",
+    "satLine": "__qa.qaLogLine('sat')",
+    "qaLog": "__qa.qaLog"
+  },
+  "gates": [
+    { "metric": "errors", "max": 0 },
+    { "metric": "value.mixFade", "equals": 5, "variant": "ink_test", "name": "ink: mixFade 5 (the grey mix fades 6 x)" },
+    { "metric": "value.mixFade", "equals": 0, "variant": "ink_before", "name": "before: mixFade 0 (ink as it was)" },
+    { "metric": "value.lumMax", "max": 0.6, "variant": "ink_test", "name": "10 min: the frame's mean luminance never above 0.60" },
+    { "metric": "value.lumFloor", "min": 0.6, "variant": "ink_test", "name": "10 min: never below 0.6 x the first minute's (never near black)" },
+    { "metric": "value.lumDrift", "min": -0.25, "max": 0.25, "variant": "ink_test", "name": "10 min: the last 2 minutes within 25 % of the first" },
+    { "metric": "value.lumTrend", "min": -0.2, "max": 0.2, "variant": "ink_test", "name": "10 min: no trend from 2 minutes on (slope within 20 % per 10 min)" },
+    { "metric": "value.satDrift", "min": -0.15, "variant": "ink_test", "name": "10 min: the colour stays clean (saturation of the last 2 minutes within 15 % of the first)" }
+  ],
+  "record": { "stills": 1 },
+  "debug": { "screenshotAt": [5, 120, 300, 595], "console": true }
+}
