@@ -157,13 +157,15 @@ test('stage.js: the ease reaches the target within ~30 ms, moves within a frame 
   assert.equal(W.s.levels.a, 0);
 });
 
-test('stage.js: F and a click go fullscreen, M and the button open the monitor window, the cursor hides after a second', () => {
+test('stage.js: F and a click go fullscreen, W and the button open the monitor window, the cursor hides after a second', () => {
   const W = world();
   const key = k => { const e = { key: k, preventDefault() { e.prevented = true; } }; W.win.fire('keydown', e); return e; };
   assert.ok(key('f').prevented); assert.equal(W.fsReq(), 1);
   W.doc.fire('click', { target: W.layers });
   assert.equal(W.fsReq(), 2);
-  assert.ok(key('M').prevented);
+  assert.ok(!key('m').prevented, 'M is the conductor\'s Mark: the stage leaves it alone');
+  assert.equal(W.opened.length, 0);
+  assert.ok(key('W').prevented);
   assert.deepEqual(W.opened, [['stage-monitor.html', 'stage-monitor', 'popup,width=1280,height=400']], 'a popup window: a tab would hide the stage');
   W.button.fire('click', { target: W.button, stopPropagation() {} });
   W.doc.fire('click', { target: W.button });
@@ -206,4 +208,24 @@ test('stage.html: window.__stage has the interface\'s shape; plain ASCII (#205)'
   assert.deepEqual(BroadcastChannel.names, ['cellular-viz-clock']);
   assert.deepEqual(JSON.parse(JSON.stringify(posted)), [{ type: 'mix-ask', v: 1 }]);
   assert.equal(win.__qa.stage.blend, 'over');
+});
+
+test('the monitor key is free: not the conductor\'s (M is its Mark), not a clock hand fix, not panic, not a scene of the set', async () => {
+  const k = StageLib.MONITOR.key, code = 'Key' + k.toUpperCase();
+  assert.equal(k, 'w');
+  const C = await import(path.join(EX, 'conductor.mjs'));
+  for (const shiftKey of [false, true]) {
+    assert.equal(C.pageKey({ key: shiftKey ? k.toUpperCase() : k, code, shiftKey }), null, `the conductor binds ${shiftKey ? 'Shift+' : ''}${k}`);
+  }
+  assert.deepEqual(C.pageKey({ key: 'm', code: 'KeyM' }), { type: 'mark' }, 'M is still the conductor\'s Mark');
+  // clock.js FIX_KEYS (Shift + key, the conductor and every scene on the clock): not exported, read from the source
+  const fix = /const FIX_KEYS = \{([^}]*)\}/.exec(fs.readFileSync(path.join(EX, 'clock.js'), 'utf8'));
+  assert.ok(fix && !new RegExp(`\\b${code}\\b`).test(fix[1]), `clock.js FIX_KEYS has ${code}`);
+  // panic.js and the scenes of the set: no key handler compares with this letter
+  const SET = JSON.parse(fs.readFileSync(path.join(EX, 'set.json'), 'utf8'));
+  const files = ['panic.js', 'slot.js', ...new Set(SET.scenes.map(s => s.page))];
+  for (const f of files) {
+    const src = fs.readFileSync(path.join(EX, f), 'utf8');
+    assert.ok(!new RegExp(`'[a-z]*${k}[a-z]*'\\.indexOf\\(e\\.key|e\\.key(\\.toLowerCase\\(\\))? === '${k}'|e\\.code === '${code}'`, 'i').test(src), `${f} binds ${k}`);
+  }
 });

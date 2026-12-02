@@ -5,12 +5,13 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>stage monitor</title>
 <!--
-  The stage monitor (docs/CELLULAR_VIZ_BRIEF_STAGE_WINDOW.md, "The monitor"): opened by stage.html (M, or its button)
+  The stage monitor (docs/CELLULAR_VIZ_BRIEF_STAGE_WINDOW.md, "The monitor"): opened by stage.html (W, or its button)
   on the laptop's screen. Slot A and slot B as they are before their faders, the scene's name, the level, LIVE, and
-  the mix as the projector has it. The pixels are the stage's own (canvas.captureStream), not a second copy of the
-  scenes. Logic: stage-monitor.js (MonitorLib). ?fps=15|30 fixes the rate (default 30, down to 15 when the stage
-  misses frames). __qa.monitor = { stage, fps, reason, stageFps, mixFrames, A: { attached, swaps, frames, name,
-  level, live, tag }, B }. Plain ASCII only (#205).
+  the mix as the projector has it. The pixels are the stage's own, not a second copy of the scenes: each scene canvas
+  is copied on the GPU (WebGL texImage2D) into a small WebGL canvas here, from the scene window's own rAF (why, and
+  why not captureStream: stage-monitor.js). Logic: stage-monitor.js (MonitorLib). ?fps=15|30 fixes the rate (default
+  30, down to 15 when the stage misses frames). __qa.monitor = { stage, gl, fps, reason, stageFps, mixFrames,
+  A: { attached, swaps, frames, errors, name, level, live, tag }, B }. Plain ASCII only (#205).
 -->
 <style>
 html, body { margin: 0; background: #0b0b0b; color: #bbb; font: 13px ui-monospace, Menlo, monospace; }
@@ -18,7 +19,7 @@ html, body { margin: 0; background: #0b0b0b; color: #bbb; font: 13px ui-monospac
 /* A and B side by side at up to 480x270 each, the mix at half that; all shrink with a narrow window */
 .pic { flex: 0 1 480px; min-width: 0; }
 #mixpic { flex: 0 1 240px; min-width: 0; }
-.pic video, #mix { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #000; object-fit: contain; }
+.pic canvas, #mix { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #000; }
 .cap { display: flex; align-items: center; gap: 8px; margin-top: 6px; height: 20px; }
 .slot { color: #fff; font-weight: bold; }
 .name { flex: 1; color: #ddd; font-size: 15px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -34,10 +35,10 @@ html, body { margin: 0; background: #0b0b0b; color: #bbb; font: 13px ui-monospac
 </head>
 <body>
 <div id="wrap">
-  <div class="pic" id="picA"><video muted playsinline autoplay></video>
+  <div class="pic" id="picA"><canvas width="480" height="270"></canvas>
     <div class="cap"><span class="slot">A</span><span class="name"></span><span class="tag"></span></div>
     <div class="cap"><span class="bar"><i></i></span><span class="pct"></span><span class="live">LIVE</span></div></div>
-  <div class="pic" id="picB"><video muted playsinline autoplay></video>
+  <div class="pic" id="picB"><canvas width="480" height="270"></canvas>
     <div class="cap"><span class="slot">B</span><span class="name"></span><span class="tag"></span></div>
     <div class="cap"><span class="bar"><i></i></span><span class="pct"></span><span class="live">LIVE</span></div></div>
   <div id="mixpic"><canvas id="mix" width="480" height="270"></canvas>
@@ -50,35 +51,43 @@ html, body { margin: 0; background: #0b0b0b; color: #bbb; font: 13px ui-monospac
   const M = MonitorLib, $ = id => document.getElementById(id);
   const fixed = M.parseFps(window.location && window.location.search);
   const rate = M.createRate({ fixed });
-  const mix = $('mix'), mg = mix.getContext('2d', { alpha: false });
+  const mixPic = M.createPicture($('mix'));
   const pics = {};
   for (const L of M.LAYERS) {
-    const el = $('pic' + L);
-    pics[L] = { el, video: el.querySelector('video'), name: el.querySelector('.name'), bar: el.querySelector('.bar i'), pct: el.querySelector('.pct'),
-      live: el.querySelector('.live'), tagEl: el.querySelector('.tag'), canvas: null, stream: null, fps: 0, swaps: 0, frames: 0, lab: null, state: null };
-    const v = pics[L].video, count = () => { pics[L].frames++; v.requestVideoFrameCallback(count); };
-    if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(count);
+    const el = $('pic' + L), cv = el.querySelector('canvas');
+    pics[L] = { el, cv, pic: M.createPicture(cv), name: el.querySelector('.name'), bar: el.querySelector('.bar i'), pct: el.querySelector('.pct'),
+      live: el.querySelector('.live'), tagEl: el.querySelector('.tag'), canvas: null, chain: 0, armedAt: -1e9, swaps: 0, frames: 0, errors: 0, lab: null, state: null };
+    if (pics[L].pic) pics[L].pic.clear();
   }
+  const gl = !!(mixPic && pics.A.pic && pics.B.pic);
   const qa = { stage: false, stageFps: null, mixFrames: 0 };
   window.__qa = Object.assign(window.__qa || {}, {});
   Object.defineProperty(window.__qa, 'monitor', { configurable: true, enumerable: true, get: () => ({
-    stage: qa.stage, fps: rate.fps, reason: rate.reason, stageFps: qa.stageFps, mixFrames: qa.mixFrames,
+    stage: qa.stage, gl, fps: rate.fps, reason: rate.reason, stageFps: qa.stageFps, mixFrames: qa.mixFrames,
     A: snap(pics.A), B: snap(pics.B) }) });
-  const snap = p => ({ attached: !!p.canvas, swaps: p.swaps, frames: p.frames, name: p.lab && p.lab.name, level: p.lab && p.lab.level, live: !!(p.lab && p.lab.live), tag: p.lab ? p.lab.tag : '' });
+  const snap = p => ({ attached: !!p.canvas, swaps: p.swaps, frames: p.frames, errors: p.errors, name: p.lab && p.lab.name, level: p.lab && p.lab.level, live: !!(p.lab && p.lab.live), tag: p.lab ? p.lab.tag : '' });
 
-  function detach(p) {
-    if (p.stream) { try { p.stream.getTracks().forEach(t => t.stop()); } catch (e) {} }
-    p.stream = null; p.video.srcObject = null;
+  // the copy, in the scene window's own rAF right after the scene has drawn (stage-monitor.js, the header); a new
+  // chain ends the old one at its next frame
+  function arm(p, c) {
+    const my = ++p.chain, w = M.sceneWindow(c);
+    p.armedAt = performance.now();
+    if (!w || !p.pic) return;
+    let last = -1e9;
+    const cb = t => {
+      if (my !== p.chain) return;
+      if (M.due(last, t, rate.fps)) { last = t; try { p.pic.draw(c, 1, null); p.frames++; } catch (e) { p.errors++; } }
+      try { w.requestAnimationFrame(cb); } catch (e) {}
+    };
+    try { w.requestAnimationFrame(cb); } catch (e) {}
   }
-  // the scene's canvas into the picture: on a new canvas (a slot switch, a reloaded stage) or a new rate
-  function attach(p, c, fps) {
-    if (c === p.canvas && fps === p.fps) return;
-    detach(p);
-    p.canvas = c; p.fps = fps;
-    if (!c) return;
-    p.swaps++;
-    try { p.stream = c.captureStream(fps); p.video.srcObject = p.stream; const pr = p.video.play(); if (pr && pr.catch) pr.catch(() => {}); }
-    catch (e) { p.stream = null; }
+  function detach(p) { p.chain++; p.canvas = null; }
+  // on a new canvas (a slot switch, a reloaded stage) at once; the same canvas is re-armed every REARM_MS
+  function attach(p, c, t) {
+    if (c === p.canvas && t - p.armedAt < M.REARM_MS) return;
+    if (c !== p.canvas) { detach(p); if (p.pic) p.pic.clear(); if (c) p.swaps++; }
+    p.canvas = c;
+    if (c) arm(p, c);
   }
 
   // the stage's own frame interval, from a rAF on the stage window (re-armed when the stage reloads)
@@ -103,15 +112,17 @@ html, body { margin: 0; background: #0b0b0b; color: #bbb; font: 13px ui-monospac
     try { w.requestAnimationFrame(tick); } catch (e) {}
   }
 
-  let lastMix = 0, lastLabels = 0;
+  let lastMix = -1e9, lastLabels = 0;
   function frame(t) {
     const s = M.findStage(window);
     qa.stage = !!s;
     armStage(s);
-    const fps = rate.fps;
-    for (const L of M.LAYERS) attach(pics[L], s && !document.hidden ? M.findCanvas(s.layers[L]) : null, fps);
+    for (const L of M.LAYERS) {
+      const c = s && !document.hidden ? M.findCanvas(s.layers[L]) : null;
+      if (c) attach(pics[L], c, t); else if (pics[L].canvas) detach(pics[L]);
+    }
     if (t - lastLabels >= 250) { lastLabels = t; labels(s); }
-    if (t - lastMix >= 1000 / fps - 2) { lastMix = t; drawMix(s); }
+    if (M.due(lastMix, t, rate.fps)) { lastMix = t; drawMix(s); }
     requestAnimationFrame(frame);
   }
   function labels(s) {
@@ -124,27 +135,26 @@ html, body { margin: 0; background: #0b0b0b; color: #bbb; font: 13px ui-monospac
       p.live.classList.toggle('on', lab.live); p.el.classList.toggle('on', lab.live); p.tagEl.textContent = lab.tag;
     }
     $('blend').textContent = s ? (s.blend === 'over' ? 'over' : 'plus') : '';
-    $('status').textContent = !s ? 'no stage: open this window from stage.html (M)'
+    $('status').textContent = !gl ? 'no WebGL2 here: the pictures are off'
+      : !s ? 'no stage: open this window from stage.html (W)'
       : `monitor ${rate.fps} fps (${rate.reason})` + (qa.stageFps ? ` - stage ${qa.stageFps} fps` : '');
   }
-  // the projector's picture: A at its level over black, B added (plus) or over (over) at its level; a layer whose
-  // slot cover is up is black on the stage, so it is left out here too
+  // the projector's picture, from the two small pictures (never a scene canvas again): A at its level over black, B
+  // added (plus) or over (over) at its level; a layer whose slot cover is up is black on the stage, so it is left out
   function drawMix(s) {
-    mg.globalCompositeOperation = 'source-over'; mg.globalAlpha = 1; mg.fillStyle = '#000'; mg.fillRect(0, 0, mix.width, mix.height);
+    if (!mixPic) return;
+    mixPic.clear();
     if (!s) return;
     const lv = s.levels || {};
     M.LAYERS.forEach((L, i) => {
       const p = pics[L], a = M.level(lv[L.toLowerCase()]);
-      if (!p.stream || a <= 0 || p.video.readyState < 2 || (p.state && p.state.coverOn)) return;
-      mg.globalCompositeOperation = i ? M.mixOp(s.blend) : 'source-over';
-      mg.globalAlpha = a;
-      try { mg.drawImage(p.video, 0, 0, mix.width, mix.height); } catch (e) {}
+      if (!p.canvas || !p.frames || a <= 0 || (p.state && p.state.coverOn)) return;
+      try { mixPic.draw(p.cv, a, i ? M.mixBlend(s.blend) : null); } catch (e) {}
     });
-    mg.globalCompositeOperation = 'source-over'; mg.globalAlpha = 1;
     qa.mixFrames++;
   }
-  // a hidden or minimised monitor stops capturing, so it costs the stage nothing; the next frame shown attaches again
-  const release = () => { for (const L of M.LAYERS) { detach(pics[L]); pics[L].canvas = null; } };
+  // a hidden or minimised monitor copies nothing, so it costs the stage nothing; the next frame shown attaches again
+  const release = () => { for (const L of M.LAYERS) detach(pics[L]); };
   document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
   window.addEventListener('pagehide', release);
   requestAnimationFrame(frame);

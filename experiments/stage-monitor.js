@@ -1,14 +1,22 @@
 // The stage monitor (docs/CELLULAR_VIZ_BRIEF_STAGE_WINDOW.md, "The monitor"; the user, 2 Dec: "how would I see the
 // window with the second scene? I have to guess?"). stage-monitor.html is a second window on the laptop's screen,
-// opened by the stage (M, or its button). It shows the SAME pixels as the stage's layers, not a second copy of the
-// scenes: each scene canvas is handed over by canvas.captureStream(fps) into a <video> here. The other way the brief
-// names (drawImage of the scene canvas from this window) gives black for the WebGL scenes, which keep no drawing
-// buffer (preserveDrawingBuffer false); measured 2 Dec, report in the PR.
+// opened by the stage (W, or its button). It shows the SAME pixels as the stage's layers, not a second copy of the
+// scenes. How the pixels get here (3 Dec, the fade turned sluggish with the monitor open; measured in the PR):
+//   - every copy out of a 1920x1080 scene canvas into a stream or a 2D canvas (captureStream, 2D drawImage) cost the
+//     GPU process's main thread about 4.5 ms; 2 layers x 30 fps more than doubled its busy time, and the stage's own
+//     frames wait on that thread. A WebGL texImage2D from the scene canvas into a small WebGL canvas here is a copy on
+//     the GPU and costs about nothing. So each picture is a 480x270 WebGL2 canvas (createPicture), and the mix is one
+//     more, composited in WebGL from the two pictures (no 2D canvas reads a WebGL one).
+//   - the scenes keep no drawing buffer (preserveDrawingBuffer false): after a frame is shown the canvas reads black
+//     (2 Dec). So the copy runs in the SCENE window's own rAF, armed from this window's task between two stage frames,
+//     which puts it after the scene's own rAF callback (the scene re-arms inside its callback): the scene has drawn
+//     and nothing is shown yet. The chain is re-armed every REARM_MS, so the order comes back if it ever slipped.
 //   - slot A and slot B side by side, each BEFORE its fader (B is seen at full while its level is 0); under each the
 //     scene's name, the level as a bar, LIVE when the level is above 0, and COVER / BLACKOUT while the slot's black
 //     cover is up (a switch, the panic blackout): the stage shows black for that layer then
 //   - a small third picture: the mix as the projector has it (both pictures with the stage's applied levels and
 //     blend: 'plus' adds the light, as plus-lighter on the stage; 'over' is plain opacity)
+// The pictures go black (nothing is copied) when the monitor is hidden or minimised, so then it costs nothing.
 // Everything comes from window.opener.__stage (the stage's interface: { levels: { a, b }, target, blend,
 // layers: { A, B } }, each layer an iframe on slot.html), read every frame, so the stage never waits for the monitor
 // and a reloaded stage or a slot switch (the slot replaces its scene iframe) is picked up on the next frame.
@@ -21,7 +29,12 @@
 //   MonitorLib.slotState(layer) -> { scene, loading, coverOn, panicMode } | null
 //   MonitorLib.level(x) -> 0..1 (anything else 0); isLive(x) -> level > LIVE_MIN
 //   MonitorLib.label(slot, state, x) -> { slot, name, level, pct, live, tag }
-//   MonitorLib.mixOp(blend) -> the 2D composite operation for layer B ('lighter' | 'source-over')
+//   MonitorLib.mixBlend(blend) -> how layer B goes onto A in the mix: 'add' (plus) | 'over'
+//   MonitorLib.due(last, t, fps) -> true when a picture is due at frame time t (last: the time of the last one)
+//   MonitorLib.sceneWindow(canvas) -> the window the canvas lives in (the scene's) | null
+//   MonitorLib.createPicture(canvas) -> { draw(src, alpha, mode), clear() } on a WebGL2 context of the canvas, or null:
+//     draw uploads src (a canvas) as a texture (a copy on the GPU) and draws it over the whole picture times alpha;
+//     mode null replaces, 'add' adds the light, 'over' is plain opacity
 //   MonitorLib.parseFps(search) -> 15 | 30 | null (null: automatic)
 //   MonitorLib.createRate({ fixed, high, low, slowMs, window, share, run }) -> { push(intervalMs, skip) -> fps, fps,
 //     reason, seen }: the rate choice from the stage's frame intervals
@@ -36,6 +49,8 @@
   // the eased level comes down towards 0 without reaching it: below this the layer is not on the projector
   const LIVE_MIN = 0.005;
   const LAYERS = ['A', 'B'];
+  // the scene-window chain is started again this often from the monitor's own task (see the header)
+  const REARM_MS = 2000;
 
   function findStage(win) {
     try { const s = win && win.opener && win.opener.__stage; return s && s.layers ? s : null; } catch (e) { return null; }
@@ -47,7 +62,7 @@
     try {
       const s = slotOf(layer), f = s && s.frame, d = f && f.contentDocument;
       const c = d && d.getElementById ? d.getElementById('c') : null;
-      return c && typeof c.captureStream === 'function' ? c : null;
+      return c && typeof c.getContext === 'function' ? c : null;
     } catch (e) { return null; }
   }
   function slotState(layer) {
@@ -65,7 +80,42 @@
     else if (state && state.coverOn) tag = 'COVER';
     return { slot, name: state ? (state.scene || '(loading)') : '(no slot)', level: v, pct: Math.round(v * 100), live: isLive(v), tag };
   }
-  const mixOp = blend => (blend === 'over' ? 'source-over' : 'lighter');
+  const mixBlend = blend => (blend === 'over' ? 'over' : 'add');
+  const due = (last, t, fps) => t - last >= 1000 / fps - 2;   // 2 ms early: a 60 Hz frame must not round 30 down to 20
+  function sceneWindow(c) {
+    try { const d = c && c.ownerDocument, w = d && d.defaultView; return w && typeof w.requestAnimationFrame === 'function' ? w : null; } catch (e) { return null; }
+  }
+  const VS = '#version 300 es\nout vec2 uv;\nvoid main() { vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));\n' +
+    '  uv = vec2(p.x, 1.0 - p.y); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }';
+  const FS = '#version 300 es\nprecision mediump float;\nin vec2 uv; uniform sampler2D t; uniform float a; out vec4 o;\n' +
+    'void main() { o = vec4(texture(t, uv).rgb * a, a); }';
+  function createPicture(cv) {
+    let gl = null;
+    try { gl = cv && cv.getContext ? cv.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true }) : null; } catch (e) { gl = null; }
+    if (!gl) return null;
+    const shader = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); return o; };
+    const prog = gl.createProgram();
+    gl.attachShader(prog, shader(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FS));
+    gl.linkProgram(prog);
+    if (gl.getProgramParameter && !gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
+    gl.useProgram(prog);
+    const uA = gl.getUniformLocation(prog, 'a'), tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return {
+      gl,
+      clear() { gl.disable(gl.BLEND); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); },
+      draw(src, alpha, mode) {
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+        if (!mode) gl.disable(gl.BLEND);
+        else { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, mode === 'add' ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA); }
+        gl.uniform1f(uA, alpha);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      },
+    };
+  }
   function parseFps(search) {
     const m = /[?&]fps=(\d+)(&|#|$)/.exec(String(search || ''));
     const n = m ? parseInt(m[1], 10) : NaN;
@@ -101,8 +151,8 @@
     return api;
   }
 
-  const api = { FPS_HIGH, FPS_LOW, SLOW_MS, WINDOW, SLOW_SHARE, SLOW_RUN, GAP_MS, LIVE_MIN, LAYERS,
-    findStage, slotOf, findCanvas, slotState, level, isLive, label, mixOp, parseFps, createRate };
+  const api = { FPS_HIGH, FPS_LOW, SLOW_MS, WINDOW, SLOW_SHARE, SLOW_RUN, GAP_MS, LIVE_MIN, LAYERS, REARM_MS,
+    findStage, slotOf, findCanvas, slotState, level, isLive, label, mixBlend, due, sceneWindow, createPicture, parseFps, createRate };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.MonitorLib = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

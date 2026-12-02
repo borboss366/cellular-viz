@@ -14,7 +14,7 @@
 //     its fader comes up
 // Start values with no message yet: A 1, B 0; ?a= and ?b= set them. ?sceneA=N / ?sceneB=N (1-based) start a slot on
 // scene N (the slot's ?scene=). Every other query key goes to both slots as it is (?set=test, ?in=<label>, ...).
-// The monitor (worker 3's stage-monitor.html) is opened by M or the button with win.open('stage-monitor.html',
+// The monitor (worker 3's stage-monitor.html) is opened by W or the button with win.open('stage-monitor.html',
 // 'stage-monitor', MONITOR.features: a popup window) and reads window.__stage = { levels: { a, b } (applied), target: { a, b }, blend, layers: { A, B } }.
 //   StageLib.parseQuery(search) -> { blend: 'plus' | 'over', a, b, pass: [[key, value]], scene: { A, B } }
 //   StageLib.clamp(x) -> x in 0..1, or null for anything but a finite number
@@ -31,7 +31,10 @@
   const START = { a: 1, b: 0 };
   // a window, not a tab: window.open(url, name) alone opens a tab, which hides the stage (its rAF stops, fullscreen
   // ends). The features make it a popup window on the laptop's screen, at the monitor's size
-  const MONITOR = { url: 'stage-monitor.html', name: 'stage-monitor', features: 'popup,width=1280,height=400' };
+  // The key is W, not M: M is the conductor's Mark, and whichever window has the focus takes the key (3 Dec). W is
+  // bound nowhere else: not in the conductor (conductor.mjs pageKey, with or without Shift), not in clock.js FIX_KEYS
+  // (Shift + A H D F R L 1 0 , .), not in panic.js (B, `) and not in a scene of the set (z x c v t d l [ ]).
+  const MONITOR = { url: 'stage-monitor.html', name: 'stage-monitor', features: 'popup,width=1280,height=400', key: 'w' };
   // the stage's own query keys; the rest goes to both slots ('slot' and 'scene' are per slot)
   const OWN = ['blend', 'a', 'b', 'sceneA', 'sceneB', 'slot', 'scene'];
 
@@ -147,12 +150,12 @@
       if (!e || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return false;
       const k = String(e.key || '').toLowerCase();
       if (k === 'f') fullscreen();
-      else if (k === 'm') openMonitor();
+      else if (k === MONITOR.key) openMonitor();
       else return false;
       if (e.preventDefault) e.preventDefault();
       return true;
     }
-    // the slots and their scenes take the focus (slot.js focuses each new scene), so F and M are heard in every frame
+    // the slots and their scenes take the focus (slot.js focuses each new scene), so F and W are heard in every frame
     // of the stage: each layer's window and its current scene's window, hooked once each
     function hookFrames() {
       if (!hooked) return;
