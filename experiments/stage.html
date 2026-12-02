@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>stage</title>
+<!--
+  The stage window (docs/CELLULAR_VIZ_BRIEF_STAGE_WINDOW.md, 2 Dec): one page, fullscreen on the projector, that holds
+  both slots and mixes them by the conductor's faders 1 (slot A) and 5 (slot B). Two layers, each the slot page as it
+  is (slot.html?slot=A, slot.html?slot=B), B over A, adding light (?blend=over: plain opacity). The levels come as
+  { type: 'mix', v: 1, a, b } on the shared clock's channel; the stage asks with { type: 'mix-ask', v: 1 } on load.
+  Start levels A 1, B 0 (?a=, ?b=); ?sceneA=N / ?sceneB=N start a slot on scene N; other keys go to both slots
+  (?set=test, ?in=<label>). F or a click: fullscreen. M or the button (shown before fullscreen): the monitor
+  window (stage-monitor.html). Logic: stage.js (StageLib).
+  window.__stage = { levels: { a, b }, target: { a, b }, blend: 'plus' | 'over', layers: { A, B } } (for the monitor);
+  __qa.stage = { levels, target, blend, mixes, ignored, asks, frames, src, monitorOpen }.
+  Plain ASCII only (#205).
+-->
+<style>
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+body.idle, body.idle * { cursor: none; }
+#layers { position: fixed; inset: 0; background: #000; isolation: isolate; }
+/* never display:none or visibility:hidden: a layer at 0 keeps running. The frames take no mouse, so a click and the
+   cursor stay on the stage */
+#layers iframe.layer { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; pointer-events: none; background: transparent; }
+#monitor { position: fixed; right: 12px; bottom: 12px; z-index: 2; font: 12px ui-monospace, Menlo, monospace; color: #aaa; background: #111;
+  border: 1px solid #333; border-radius: 4px; padding: 4px 10px; cursor: pointer; }
+body.idle #monitor, body.fs #monitor { display: none; }
+</style>
+</head>
+<body>
+<div id="layers"></div>
+<button id="monitor" type="button">monitor (M)</button>
+<script src="stage.js"></script>
+<script>
+(function () {
+  // the shared clock's channel (clock.js SHARED_CHANNEL): the conductor's mix and the answer to the ask
+  let channel = null;
+  try { if (typeof BroadcastChannel === 'function') channel = new BroadcastChannel('cellular-viz-clock'); } catch (e) { channel = null; }
+  const stage = StageLib.create({ doc: document, win: window, search: window.location.search, channel });
+  window.__stage = { levels: stage.levels, target: stage.target, blend: stage.blend, layers: stage.layers };
+  window.__qa = Object.assign(window.__qa || {}, {});
+  Object.defineProperty(window.__qa, 'stage', { get: () => stage.qa, configurable: true, enumerable: true });
+})();
+</script>
+</body>
+</html>

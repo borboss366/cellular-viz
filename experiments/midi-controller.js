@@ -29,6 +29,10 @@
 // opts.onKnob(n 1–8, value, all 8); the conductor publishes them to the scenes on the shared clock (clock.js
 // Clock.publish setKnobs, a scene reads clock.knob(n)). Absolute is the device's default for row 1 (hardware check);
 // nothing here switches it.
+// Faders (the stage window, docs/CELLULAR_VIZ_BRIEF_STAGE_WINDOW.md; ch16 CC 5-12, absolute 0-127): still bridged
+// unchanged, every one of them, and also kept in ctl.faders (8 entries, the raw 0..127, null until that fader moves)
+// and handed to opts.onFader(n 1-8, raw, all 8), with or without a bus. The page picks the ones it mixes with (the
+// conductor: fader 1 = slot A's level, 5 = slot B's; conductor.mjs). The device reports a fader only when it moves.
 // LEDs (D3), from the page's own read() and trackerState, diffed, at most 20 Hz: the tap button lights in the first
 // quarter of each beat, green locked / amber acquiring / red free-run (steady before the first lock: no beats to
 // flash on), dark with no tracker. The beat flashes are booked ahead with MIDIOutput.send(bytes, timestamp): Chrome
@@ -56,6 +60,7 @@
 //   ctl.stop()   → leaves DAW mode (safe to call twice)
 //   ctl.status   → 'off' | 'no-midi' | 'no-device' | 'connected' | 'mode-select'; ctl.sysex → boolean
 //   ctl.bridge   → 'off' | 'on' | 'degraded' (opts.onBridge(state, portName)); ctl.bridgePort → its name or null
+//   ctl.faders   → 8 raw fader values (0..127, null until moved); opts.onFader(n, raw, all) on each move
 //   ctl.bridgePorts() → the outputs the bridge may use (every output but the device's); ctl.setBridgePort(name)
 // Include with <script src="midi-controller.js"></script>; node's tests load it with require.
 (function (root) {
@@ -76,6 +81,7 @@
   const COLOUR = { off: 0, red: 5, amber: 9, green: 21 };
   const POT_CH = 0xBF, BRIDGE_CCS = [[5, 12], [21, 36]], BRIDGE_DEFAULT = /IAC/, DEVICE_PORT = /LCXL3/;
   const KNOB_CCS = [13, 20], KNOBS = 8;   // pot row 1: the page's knobs (not bridged)
+  const FADER_CCS = [5, 12], FADERS = 8;   // the faders: bridged, and reported to the page (the stage's mix)
   const BRIDGE_KEY = 'cellular-viz.lcxl3.bridgePort';
   const DAW_ON = [0x9F, 0x0C, 0x7F], DAW_OFF = [0x9F, 0x0C, 0x00];
   const MODE_CC = 30, MODE_MIXER = 1, MODE_CONTROL = 2;
@@ -116,10 +122,12 @@
   const forwarded = data => !!data && data.length === 3 && data[0] === POT_CH && BRIDGE_CCS.some(([a, b]) => data[1] >= a && data[1] <= b);
 
   /** one inbound message → { type: 'button', index (0–7 lower row), down } | { type: 'upper', which, down } |
-   *  { type: 'knob', index (0–7, pot row 1), value (0..1) } | { type: 'mode', value } | null */
+   *  { type: 'knob', index (0–7, pot row 1), value (0..1) } | { type: 'fader', index (0–7), value (raw 0..127) } |
+   *  { type: 'mode', value } | null */
   function decode(data) {
     if (!data || data.length < 3) return null;
     const [st, cc, v] = data;
+    if (st === POT_CH && cc >= FADER_CCS[0] && cc <= FADER_CCS[1]) return { type: 'fader', index: cc - FADER_CCS[0], value: Math.max(0, Math.min(127, v)) };
     if (st === POT_CH && cc >= KNOB_CCS[0] && cc <= KNOB_CCS[1]) return { type: 'knob', index: cc - KNOB_CCS[0], value: Math.max(0, Math.min(127, v)) / 127 };
     if (st === BUTTON_CH && LOWER.includes(cc)) return { type: 'button', index: LOWER.indexOf(cc), down: v > 0 };
     if (st === BUTTON_CH && UPPER.includes(cc)) return { type: 'upper', which: cc === HOLD_CC ? 'hold' : 'autoHold', down: v > 0 };
@@ -172,7 +180,7 @@
     const warn = msg => { if (ledWarned) return; ledWarned = true; try { (o.log || (m => root.console && root.console.warn(m)))(msg); } catch (e) { /* never in the way */ } };
     let ledSent = {}, linesSent = [], bookedBeat = null, lastTickAt = null, gaps = [], lastDisplayAt = -1e9, rejectUntil = -1e9, modeSelectUntil = -1e9, restartHeld = false;
     const ctl = { status: 'off', sysex: false, sent: 0, bridge: 'off', bridgePort: null, forwarded: 0, start, stop, tick, bridgePorts, setBridgePort,
-      knobs: new Array(KNOBS).fill(null), setControls, ledBatches: 0, ledError: null };
+      knobs: new Array(KNOBS).fill(null), faders: new Array(FADERS).fill(null), setControls, ledBatches: 0, ledError: null };
 
     function setStatus(s) {
       if (ctl.status === s) return;
@@ -263,10 +271,14 @@
     function onMessage(e) {
       if (bridgeOut && forwarded(e && e.data)) {
         try { bridgeOut.send([...e.data]); ctl.forwarded++; } catch (err) { bridgeOut = null; bridgeState(); }
-        return;
       }
       const m = decode(e && e.data);
       if (!m) return;
+      if (m.type === 'fader') {   // after the bridge has sent it on: the page's mix (the stage window) reads it too
+        ctl.faders[m.index] = m.value;
+        if (o.onFader) { try { o.onFader(m.index + 1, m.value, ctl.faders.slice()); } catch (err) { /* the page's trouble never stops the bridge */ } }
+        return;
+      }
       if (m.type === 'button') return onButton(m.index, m.down, e.timeStamp);
       if (m.type === 'upper') return onUpper(m.which, m.down, e.timeStamp);
       if (m.type === 'slot') { if (m.down && o.onSlot) o.onSlot(m.slot, m.dir); return; }   // upper 3/4, 7/8: the slot windows
@@ -384,7 +396,7 @@
   }
 
   const api = { create, decode, forwarded, leds, displayLines, encoderLed, knobColours,
-    MAP: { KNOB_RGB, LED_RGB, SYSEX, SLOT_BUTTON_RGB, SLOT_BUTTON_CCS, LOWER, UPPER, HOLD_CC, AUTO_HOLD_CC, COLOUR, FLASH_CH, BUTTON_CH, FEATURE_CH, QUERY_CH, DAW_ON, DAW_OFF, MODE_CC, DISPLAY_TARGET, ACTIONS, BEAT_ON, RESTART_HOLD_MS, POT_CH, BRIDGE_CCS, BRIDGE_KEY, KNOB_CCS, SLOT_CCS,
+    MAP: { KNOB_RGB, LED_RGB, SYSEX, SLOT_BUTTON_RGB, SLOT_BUTTON_CCS, LOWER, UPPER, HOLD_CC, AUTO_HOLD_CC, COLOUR, FLASH_CH, BUTTON_CH, FEATURE_CH, QUERY_CH, DAW_ON, DAW_OFF, MODE_CC, DISPLAY_TARGET, ACTIONS, BEAT_ON, RESTART_HOLD_MS, POT_CH, BRIDGE_CCS, BRIDGE_KEY, KNOB_CCS, FADER_CCS, SLOT_CCS,
       SOURCE_CCS, SOURCE_BUTTON_RGB, SOURCE_BUTTON_CCS } };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MidiController = api;
