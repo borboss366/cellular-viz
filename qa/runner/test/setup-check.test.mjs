@@ -67,7 +67,8 @@ test('setup-check: set.json -> the pages to check, every one a file in experimen
   const set = JSON.parse(fs.readFileSync(path.join(EXP, 'set.json'), 'utf8'));
   const urls = S.setUrls(set);
   assert.deepEqual(urls.slice(0, 3), ['/experiments/clock-conductor.html', '/experiments/set.html', '/experiments/set.json']);
-  assert.equal(urls.length, 3 + set.scenes.length);
+  // each page once: hosted scenes share scene.html (Glyph Rain and Crab Walk, ?s=), so count the pages, not the scenes
+  assert.equal(urls.length, 3 + new Set(set.scenes.map(s => s.page)).size);
   for (const u of urls) assert.ok(fs.existsSync(path.join(EXP, u.replace('/experiments/', ''))), `${u} exists`);
   assert.deepEqual(S.setUrls({ scenes: [{ page: 'a.html' }, { page: 'a.html' }, {}, null] }), ['/experiments/clock-conductor.html', '/experiments/set.html', '/experiments/set.json', '/experiments/a.html']);
   assert.equal(S.setUrls(null).length, 3);
