@@ -268,8 +268,9 @@ export const VORTEX = { SRC_GAIN: 10 };
 // KH is kh's (the user, 2 Dec: "goes almost white after some minutes"): its orange #ffb14a and blue #4a7dff are
 // complements, saturation 0.71 each, and their even mix is (1.29, 1.18, 1.29), saturation 0.09: white under the
 // display curve. With dissipation 0.05 (~20 s) and closed walls the mix builds up for minutes. At KH the mix fades
-// 6 x as fast (~3 s), the layers' own colours as before.
-export const MIX = { S0: 0.25, S1: 0.5, INK: 5, KH: 5 };
+// 13 x as fast (~1.5 s), the layers' own colours as before. viz-437-2 at 5: mean L 0.92 -> 0.60, the grey share
+// 0.96 -> 0.2-0.48 (creeping up), peaks to 0.65; 12 takes more of the mix that sets that level.
+export const MIX = { S0: 0.25, S1: 0.5, INK: 5, KH: 12 };
 export function mixFadeRate(dissipation, mixFade, rgb) {   // the JS twin of the pass's fade, for the tests
   const [r, g, b] = rgb.map(x => Math.max(0, x)), mx = Math.max(r, g, b), sat = mx > 1e-5 ? (mx - Math.min(r, g, b)) / mx : 1;
   const t = Math.max(0, Math.min(1, (sat - MIX.S0) / (MIX.S1 - MIX.S0))), w = 1 - t * t * (3 - 2 * t);

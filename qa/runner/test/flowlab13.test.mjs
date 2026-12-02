@@ -494,11 +494,11 @@ test('flowlab13 page: ?srcGain=k scales the steady sources\' dye by k; 1 (the de
 
 // ---------------------------------------------------------------- ink's clean colour (the user's audition, 1 Dec)
 test('flowlab13 ink: a grey mix fades 1 + mixFade times as fast, a clean colour as before', () => {
-  assert.deepEqual(SET.MIX, { S0: 0.25, S1: 0.5, INK: 5, KH: 5 });
-  // kh (2 Dec): orange and blue are complements: their colours fade as before, their even mix 6 x
+  assert.deepEqual(SET.MIX, { S0: 0.25, S1: 0.5, INK: 5, KH: 12 });
+  // kh (2 Dec): orange and blue are complements: their colours fade as before, their even mix 13 x
   const kh = ['#ffb14a', '#4a7dff'].map(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255));
   for (const c of kh) assert.equal(SET.mixFadeRate(0.05, SET.MIX.KH, c), 0.05, `kh's own colour: ${c}`);
-  assert.ok(Math.abs(SET.mixFadeRate(0.05, SET.MIX.KH, kh[0].map((x, i) => x + kh[1][i])) - 0.3) < 1e-9, 'orange + blue: 6 x');
+  assert.ok(Math.abs(SET.mixFadeRate(0.05, SET.MIX.KH, kh[0].map((x, i) => x + kh[1][i])) - 0.65) < 1e-9, 'orange + blue: 13 x');
   const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
   const ink = ['#ff3d9a', '#29e0c0', '#ffd23f', '#7b5cff'].map(hex);
   for (const c of ink) assert.equal(SET.mixFadeRate(0.12, 5, c), 0.12, `a palette colour fades as before: ${c}`);

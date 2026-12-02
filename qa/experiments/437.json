@@ -1,7 +1,7 @@
 {
   "version": 1,
   "id": "13-flow-lab",
-  "note": "Flow Lab kh, the user (2 Dec): goes almost white after some minutes. kh's orange and blue are complements; their mix is white under the display curve and, with dissipation 0.05 and closed walls, builds up for minutes. Same fix as ink (#435): the grey mix fades 1 + mixFade (5) times as fast, the layers' own colours as before. Before (?mixFade=0, kh as it was) and after, each 10 minutes at the test set's query on the metronome; every 10 s the frame's mean luminance, saturation, the share at L > 0.9, the dye and its grey share (?qaLog=10). Screenshots at 5 s, 2, 5 and 10 minutes.",
+  "note": "Flow Lab kh, round 2. Round 1 (viz-437-2, mixFade 5): mean L 0.92 (before) -> 0.60, near-white share 0.68 -> 0, but the grey share stayed 0.2-0.48 and crept up, so the level sat at the 0.60 bar with peaks to 0.65. Now mixFade 12 (the mix fades 13 x), with 20 beside it. The user (2 Dec): goes almost white after some minutes. kh's orange and blue are complements; their mix is white under the display curve and, with dissipation 0.05 and closed walls, builds up for minutes. Same fix as ink (#435): the grey mix fades 1 + mixFade (5) times as fast, the layers' own colours as before. Before (?mixFade=0, kh as it was) and after, each 10 minutes at the test set's query on the metronome; every 10 s the frame's mean luminance, saturation, the share at L > 0.9, the dye and its grey share (?qaLog=10). Screenshots at 5 s, 2, 5 and 10 minutes.",
   "params": {
     "preset": "kh",
     "curlKnob": "2",
@@ -18,7 +18,7 @@
   "timeoutMin": 60,
   "variants": [
     { "name": "kh_test", "params": {} },
-    { "name": "kh_before", "params": { "mixFade": "0" } }
+    { "name": "kh_mix20", "params": { "mixFade": "20" } }
   ],
   "shared": { "variants": ["kh_test"], "default": false },
   "values": {
@@ -46,8 +46,8 @@
   },
   "gates": [
     { "metric": "errors", "max": 0 },
-    { "metric": "value.mixFade", "equals": 5, "variant": "kh_test", "name": "kh: mixFade 5 (the grey mix fades 6 x)" },
-    { "metric": "value.mixFade", "equals": 0, "variant": "kh_before", "name": "before: mixFade 0 (kh as it was)" },
+    { "metric": "value.mixFade", "equals": 12, "variant": "kh_test", "name": "kh: mixFade 12 (the grey mix fades 13 x)" },
+    { "metric": "value.mixFade", "equals": 20, "variant": "kh_mix20", "name": "the stronger one: mixFade 20" },
     { "metric": "value.lumMax", "max": 0.6, "variant": "kh_test", "name": "10 min: the frame's mean luminance never above 0.60" },
     { "metric": "value.lumMin", "min": 0.02, "variant": "kh_test", "name": "10 min: never near black (mean luminance always at least 0.02)" },
     { "metric": "value.lumFloor", "min": 0.6, "variant": "kh_test", "name": "10 min: never below 0.6 x the first minute's" },
