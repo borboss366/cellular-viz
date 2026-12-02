@@ -1,0 +1,174 @@
+// The stage monitor (stage-monitor.html + stage-monitor.js; docs/CELLULAR_VIZ_BRIEF_STAGE_WINDOW.md, "The monitor").
+// No browser here: the pure parts of MonitorLib (finding the scene canvas through the stage's layer, the slot and its
+// scene frame; the labels and LIVE; the blend; the rate choice from the stage's frame intervals). The canvas is found
+// through a real SlotLib instance (slot.js) on a fake document, so a change in how the slot keeps its frame or its
+// scene name shows here. The page's wiring is checked in its source. captureStream itself is measured in Chrome
+// (the PR's report).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+const require = createRequire(import.meta.url);
+const EX = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../experiments');
+const SetLib = require(path.join(EX, 'set.js'));
+const SlotLib = require(path.join(EX, 'slot.js'));
+const M = require(path.join(EX, 'stage-monitor.js'));
+const SET = JSON.parse(fs.readFileSync(path.join(EX, 'set.json'), 'utf8'));
+
+// ---------- a slot.html as a layer: a real SlotLib on a fake document; each scene frame has a canvas #c ----------
+function el(tag) {
+  const e = { tagName: tag.toUpperCase(), attrs: {}, listeners: {}, children: [], parentNode: null, className: '', src: '',
+    setAttribute(k, v) { this.attrs[k] = String(v); }, addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); },
+    appendChild(c) { c.parentNode = this; this.children.push(c); return c; },
+    remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter(x => x !== this); this.parentNode = null; },
+    querySelectorAll() { return []; } };
+  const cls = new Set();
+  e.classList = { toggle(c, on) { if (on) cls.add(c); else cls.delete(c); }, contains: c => cls.has(c) };
+  return e;
+}
+const canvas = name => ({ name, width: 1920, height: 1080, captureStream() { return { canvas: name }; } });
+function layer(slot, o = {}) {
+  const stage = el('div'), cover = el('div'), made = [];
+  const doc = { title: '', getElementById: id => (id === 'stage' ? stage : id === 'cover' ? cover : null),
+    createElement(t) { const f = el(t); made.push(f); if (o.noCanvas) f.contentDocument = { getElementById: () => null };
+      else { const c = canvas(`${slot}${made.length}`); f.canvas = c; f.contentDocument = { getElementById: id => (id === 'c' ? c : null) }; } return f; } };
+  const noop = () => 0;
+  const s = SlotLib.create({ SetLib, doc, set: SET, slot, start: o.start || 0, setTimeout: noop, clearTimeout: noop, setInterval: noop, clearInterval: noop });
+  s.show(o.start || 0);
+  return { contentWindow: { __slot: s }, slot: s, made };
+}
+
+test('findCanvas: the stage layer -> the slot (window.__slot) -> its scene frame -> #c', () => {
+  const A = layer('A');
+  assert.equal(M.slotOf(A), A.slot);
+  assert.equal(M.findCanvas(A), A.made[0].canvas);
+  assert.equal(M.findCanvas(A).width, 1920);
+});
+
+test('findCanvas: a slot switch replaces the frame, and the new canvas is found', () => {
+  const A = layer('A');
+  const first = M.findCanvas(A);
+  A.slot.step(1);
+  const second = M.findCanvas(A);
+  assert.ok(second && second !== first);
+  assert.equal(second, A.made[1].canvas);
+});
+
+test('findCanvas: nothing to find is null, never a throw', () => {
+  assert.equal(M.findCanvas(null), null);
+  assert.equal(M.findCanvas({}), null);
+  assert.equal(M.findCanvas({ contentWindow: {} }), null);                          // slot.html still loading set.json
+  assert.equal(M.findCanvas({ contentWindow: { __slot: { frame: null } } }), null);  // between two scenes
+  assert.equal(M.findCanvas(layer('A', { noCanvas: true })), null);
+  const denied = { get contentWindow() { throw new Error('SecurityError'); } };
+  assert.equal(M.findCanvas(denied), null);
+  assert.equal(M.slotState(denied), null);
+  const noStream = { contentWindow: { __slot: { frame: { contentDocument: { getElementById: () => ({ width: 1 }) } } } } };
+  assert.equal(M.findCanvas(noStream), null);                                       // not a canvas
+});
+
+test('findStage: the opener\'s __stage, else null', () => {
+  const st = { levels: { a: 1, b: 0 }, layers: { A: {}, B: {} } };
+  assert.equal(M.findStage({ opener: { __stage: st } }), st);
+  assert.equal(M.findStage({ opener: null }), null);
+  assert.equal(M.findStage({ opener: {} }), null);
+  assert.equal(M.findStage({ get opener() { throw new Error('gone'); } }), null);
+});
+
+test('slotState and the label: the scene\'s name from the slot, the level, LIVE above 0', () => {
+  const B = layer('B', { start: 1 });
+  const st = M.slotState(B);
+  assert.equal(st.scene, SET.scenes[1].name);
+  assert.equal(st.coverOn, true);   // the cover stays up until the scene's clock locks (no timers run here)
+  assert.equal(st.panicMode, 'off');
+  const lab = M.label('B', { ...st, coverOn: false }, 0);
+  assert.deepEqual(lab, { slot: 'B', name: SET.scenes[1].name, level: 0, pct: 0, live: false, tag: '' });
+  assert.equal(M.label('B', st, 0.5).live, true);
+  assert.equal(M.label('B', st, 0.5).pct, 50);
+  assert.equal(M.label('B', st, 0.5).tag, 'COVER');
+  B.slot.onMessage({ type: 'panic', mode: 'blackout' });
+  assert.equal(M.label('B', M.slotState(B), 1).tag, 'BLACKOUT');
+  assert.equal(M.label('A', null, 1).name, '(no slot)');
+  assert.equal(M.label('A', { scene: null }, 1).name, '(loading)');
+});
+
+test('level and LIVE: clamped to 0..1, junk is 0; an eased level near 0 is not LIVE', () => {
+  assert.equal(M.level(1.4), 1);
+  assert.equal(M.level(-0.2), 0);
+  assert.equal(M.level('0.5'), 0);
+  assert.equal(M.level(NaN), 0);
+  assert.equal(M.isLive(0), false);
+  assert.equal(M.isLive(0.001), false);
+  assert.equal(M.isLive(0.01), true);
+  assert.equal(M.isLive(1), true);
+  assert.equal(M.label('A', null, 0.996).pct, 100);
+});
+
+test('mixOp: plus adds the light (lighter, as plus-lighter on the stage), over is plain opacity', () => {
+  assert.equal(M.mixOp('plus'), 'lighter');
+  assert.equal(M.mixOp('over'), 'source-over');
+  assert.equal(M.mixOp(undefined), 'lighter');
+});
+
+test('parseFps: 15 or 30 fixes the rate, anything else is automatic', () => {
+  assert.equal(M.parseFps('?fps=15'), 15);
+  assert.equal(M.parseFps('?x=1&fps=30'), 30);
+  assert.equal(M.parseFps('?fps=60'), null);
+  assert.equal(M.parseFps('?fps=150'), null);
+  assert.equal(M.parseFps(''), null);
+});
+
+test('rate: 30 while the stage keeps its frames, 15 once it misses 2 % of a window, and it stays at 15', () => {
+  const r = M.createRate();
+  assert.equal(r.fps, 30);
+  for (let i = 0; i < 500; i++) assert.equal(r.push(16.7), 30);
+  // one missed frame in 120 (under 2 %): stays
+  for (let i = 0; i < 119; i++) r.push(i === 50 ? 33.4 : 16.7);
+  assert.equal(r.fps, 30);
+  // three missed frames apart within one window of 120 (2.5 %): down
+  for (let i = 0; i < 120; i++) r.push(i % 40 === 0 ? 33.4 : 16.7);
+  assert.equal(r.fps, 15);
+  assert.match(r.reason, /3 of 120 stage frames missed/);
+  for (let i = 0; i < 1000; i++) r.push(16.7);
+  assert.equal(r.fps, 15);
+});
+
+test('rate: a run of three missed frames drops at once', () => {
+  const r = M.createRate();
+  r.push(16.7); r.push(25); r.push(25);
+  assert.equal(r.fps, 30);
+  r.push(25);
+  assert.equal(r.fps, 15);
+  assert.match(r.reason, /3 stage frames missed in a row/);
+});
+
+test('rate: a scene loading in a slot, or a gap (a hidden window), is not counted', () => {
+  const r = M.createRate();
+  for (let i = 0; i < 200; i++) r.push(i % 10 === 0 ? 40 : 16.7, true);   // during a slot switch
+  assert.equal(r.fps, 30);
+  r.push(16.7); r.push(25); r.push(25); r.push(1000); r.push(25);         // the gap clears the run
+  assert.equal(r.fps, 30);
+  assert.equal(r.push(NaN), 30);
+});
+
+test('rate: ?fps= fixes it, whatever the stage does', () => {
+  const r = M.createRate({ fixed: 30 });
+  for (let i = 0; i < 300; i++) r.push(40);
+  assert.equal(r.fps, 30);
+  assert.equal(r.reason, 'fixed');
+  assert.equal(M.createRate({ fixed: 15 }).fps, 15);
+});
+
+test('stage-monitor.html: captureStream into videos, the opener\'s __stage, the mix with the stage\'s blend, ASCII only', () => {
+  const src = fs.readFileSync(path.join(EX, 'stage-monitor.html'), 'utf8');
+  assert.match(src, /<script src="stage-monitor\.js"><\/script>/);
+  assert.match(src, /captureStream\(fps\)/);
+  assert.match(src, /M\.findStage\(window\)/);
+  assert.match(src, /M\.findCanvas\(s\.layers\[L\]\)/);
+  assert.match(src, /M\.mixOp\(s\.blend\)/);
+  assert.match(src, /w\.requestAnimationFrame\(tick\)/);   // the stage's own frames decide the rate
+  assert.equal(/[^\x00-\x7f]/.test(src), false);
+  assert.equal(/[^\x00-\x7f]/.test(fs.readFileSync(path.join(EX, 'stage-monitor.js'), 'utf8')), false);
+});
