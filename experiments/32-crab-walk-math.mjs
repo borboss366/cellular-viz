@@ -103,6 +103,12 @@ export function mulberry32(a) {
 export const hash3 = (a, b, c) => (Math.imul(a | 0, 73856093) ^ Math.imul(b | 0, 19349663) ^ Math.imul(c | 0, 83492791)) >>> 0;
 // one number 0 … 1 from (seed, a, b), with a salt per use so two uses of the same beat do not agree
 export const u01 = (seed, salt, a, b = 0) => mulberry32(hash3(seed, a, b) ^ Math.imul(salt, 2654435761))();
+// the same number as u01, without making a closure (the twerk's bar-line decisions make nothing per frame)
+export function u01n(seed, salt, a, b = 0) {
+  let t = ((hash3(seed, a, b) ^ Math.imul(salt, 2654435761)) + 0x6D2B79F5) >>> 0;
+  t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
 
 // ---------------------------------------------------------------- the rows: depth
 // far row 0 at the top … near row ROWS−1 at the bottom. Sizes grow geometrically (perspective). SIZE is the BODY's
@@ -240,6 +246,7 @@ export function snapSet(order, n, k) {
   return m;
 }
 const SALT_BEAT = 101, SALT_KICK = 202, SALT_STOP = 303, SALT_STOP_AT = 304;
+const SALT_TW_N = 401, SALT_TW_PICK = 402, SALT_TW_LEN = 403, SALT_TW_NB = 404, SALT_TW_EV = 405;
 
 // ---------------------------------------------------------------- the beat gain: each beat term capped (as 31)
 // g = the beat gain (0 … 3, 1 untouched); it scales only the snap's spark and its little hop, each to its own cap.
@@ -380,6 +387,138 @@ export function twerkAt(u, L, out) {
   return out;
 }
 
+// ---------------------------------------------------------------- the twerk: who and when
+// Decided on bar lines only, one bar ahead: on the line into bar b the maths picks who starts on the line into b + 1,
+// so the beat before it (its claws open over the half beat before) already knows who will be facing away.
+// - Starts a bar: floor(PER_BAR · twerk knob · n / MID_CROWD + a seeded 0 … 1) tries, so PER_BAR a bar at the middle
+//   crowd and knob 1, of which about 0.55 land (the rules below drop some): the brief's one every two bars. More with
+//   a bigger crowd, none at knob 0.
+// - Only a walking crab (not stopped, pausing, turning, mid-wave, or holding its claws up for a neighbour), never the
+//   last one to start, at most max(1, ceil(n · CAP_SHARE)) random ones at once, none planned into a section's first
+//   bar (every crab turns round on that line), none on a line while the button's bar is waiting or under way, none without a
+//   clock (w < MODE.W_ON, or the beats not moving) and none in silence (energy level < SILENT_LEVEL); a planned start
+//   whose line comes with no clock, in silence, at knob 0, or with the crab turning round, is dropped.
+// - The walk: X, LEG and DIR are held from the bar line through the turn back (H = L + TURN_BEATS), then the walk
+//   comes back in a linear RAMP: the loss is H + RAMP/2 = L + 1 whole beats, so the steps land back on the beat's
+//   divisions at every speed (as the stop's one beat). A random crab is only picked if no stop of its own falls in
+//   [B0, B0 + H + RAMP], and it starts no pause from being picked until the ramp ends, so the loss stays exact.
+// - The neighbours: the nearest shown crab on each side in the same row, each with NB_ODDS (seeded), holds both claws
+//   up while the twerker's back is turned (RAISE follows the twerker's twBack).
+// - The button: on the next bar line a third of the shown crabs (per row, by a seeded draw, so the third is spread
+//   over the rows) twerk for one bar (L = bpb) and turn back on the bar line after. Not capped; a press meanwhile, or
+//   without a clock, or in silence, is ignored.
+export const TW = { PER_BAR: 0.6, MID_CROWD: 46, KNOB_MAX: 2, RAMP: 1.5, NB_ODDS: 0.5, SILENT_LEVEL: 0.03 };
+export const twHoldBeats = L => L + TWERK.TURN_BEATS;
+// how much of the walk is held, u beats after the bar line: 1 through the turn back, then a linear ramp to 0
+export const twHold = (u, L) => { const H = twHoldBeats(L); return !(u >= 0) ? 0 : u <= H ? 1 : u < H + TW.RAMP ? 1 - (u - H) / TW.RAMP : 0; };
+// its integral from the bar line to u (the walk lost, in beats); L + 1 at the end
+export const twHoldInt = (u, L) => {
+  const H = twHoldBeats(L), R = TW.RAMP;
+  if (!(u > 0)) return 0;
+  if (u <= H) return u;
+  if (u < H + R) { const p = u - H; return H + p - p * p / (2 * R); }
+  return H + R / 2;
+};
+export const twerkCap = n => Math.max(1, Math.ceil(n * TWERK.CAP_SHARE));
+// does crab i (of n shown) have a stop of its own overlapping beats [a, b]? (the stops' own seeded draw)
+function stopOverlaps(seed, i, n, a, b, bpb) {
+  const per = stopsPerBar(n);
+  for (let bar = Math.floor((a - stopWidth) / bpb); bar <= Math.floor(b / bpb); bar++) for (let j = 0; j < per; j++) {
+    if (Math.floor(u01n(seed, SALT_STOP, bar, j) * n) !== i) continue;
+    const s = bar * bpb + u01n(seed, SALT_STOP_AT, bar, j) * Math.max(0, bpb - stopWidth);
+    if (s < b && s + stopWidth > a) return true;
+  }
+  return false;
+}
+// is crab c away from the room on beat B (twerking over it: its back turned, or turning from it)? It does not snap on
+// that beat and does not count among those facing the room. B0 ≤ B ≤ B0 + L
+const awayOn = (c, B) => c.twB0 !== null && B >= c.twB0 && B <= c.twB0 + c.twL;
+function twAdd(W, c, B0, L, ev) {
+  c.twB0 = B0; c.twL = L; c.twEv = ev; c.nbB0 = null;
+  W.twIdx[W.twN++] = c.i;
+}
+function twEnd(W, c) {
+  c.twB0 = null; c.twL = 0; c.twEv = false; c.twHold = 0;
+  for (let j = 0; j < W.twN; j++) if (W.twIdx[j] === c.i) { W.twIdx[j] = W.twIdx[--W.twN]; break; }
+}
+// a planned start dropped on its line: its neighbours put their claws down too (the same row, the same line)
+function twCancel(W, c, n) {
+  const B0 = c.twB0;
+  if (!c.twEv) for (let i = 0; i < n; i++) { const o = W.crabs[i]; if (o.row === c.row && o.nbB0 === B0) { o.nbB0 = null; o.nbL = 0; } }
+  twEnd(W, c);
+}
+function twClearAll(W) {
+  for (const c of W.crabs) { c.twB0 = null; c.twL = 0; c.twEv = false; c.twHold = 0; c.nbB0 = null; c.nbL = 0; }
+  W.twN = 0; W.evB0 = null; W.evL = 0;
+}
+// can crab c be picked for a random twerk starting on B0 for L beats?
+function twEligible(W, c, n, B0, L, bpb) {
+  return c.i < n && c.twB0 === null && c.nbB0 === null && c.i !== W.twLast && !c.turn && c.waveAt === null &&
+    c.stop === 0 && c.pause === 0 && Math.abs(c.dir) > 0.5 &&
+    !stopOverlaps(W.seed, c.i, n, B0, B0 + twHoldBeats(L) + TW.RAMP, bpb);
+}
+// on the line into bar `bar`: plan the random starts for the line into bar + 1
+function twPlan(W, bar, n, kT, bpb) {
+  const B0 = (bar + 1) * bpb, x = TW.PER_BAR * kT * n / TW.MID_CROWD;
+  const starts = Math.floor(x + u01n(W.seed, SALT_TW_N, bar));
+  for (let j = 0; j < starts; j++) {
+    let away = 0;
+    for (let q = 0; q < W.twN; q++) { const o = W.crabs[W.twIdx[q]]; if (!o.twEv && o.twB0 + twHoldBeats(o.twL) > B0) away++; }
+    if (away >= twerkCap(n)) return;
+    const L = u01n(W.seed, SALT_TW_LEN, bar, j) < 0.5 ? TWERK.LENGTHS[0] : TWERK.LENGTHS[1];
+    let m = 0;
+    for (let i = 0; i < n; i++) if (twEligible(W, W.crabs[i], n, B0, L, bpb)) m++;
+    if (m === 0) return;
+    let k = Math.floor(u01n(W.seed, SALT_TW_PICK, bar, j) * m), c = null;
+    for (let i = 0; i < n && !c; i++) if (twEligible(W, W.crabs[i], n, B0, L, bpb) && k-- === 0) c = W.crabs[i];
+    twAdd(W, c, B0, L, false);
+    W.twLast = c.i;
+    // the neighbours: the nearest shown crab on each side in the row, each may hold its claws up meanwhile
+    let left = null, right = null, dl = Infinity, dr = Infinity;
+    for (let i = 0; i < n; i++) {
+      const o = W.crabs[i];
+      if (o === c || o.row !== c.row) continue;
+      const r = frac(o.x - c.x), l = frac(c.x - o.x);
+      if (r < dr) { dr = r; right = o; }
+      if (l < dl) { dl = l; left = o; }
+    }
+    for (let side = 0; side < 2; side++) {
+      const o = side ? right : left;
+      if (!o || (side && o === left) || o.twB0 !== null || o.nbB0 !== null) continue;
+      if (u01n(W.seed, SALT_TW_NB, bar, 2 * j + side) < TW.NB_ODDS) { o.nbB0 = B0; o.nbL = L; }
+    }
+  }
+}
+// the button: a third of the shown crabs, the third taken in each row, on the line B0, for one bar
+function twEverybody(W, B0, n, bpb) {
+  const key = Math.round(B0), cnt = W.rowCnt;
+  cnt.fill(0);
+  for (let i = 0; i < n; i++) cnt[W.crabs[i].row]++;
+  for (let i = 0; i < n; i++) {
+    const c = W.crabs[i];
+    if (c.twB0 !== null) continue;   // already twerking or planned: it shakes anyway
+    const s = u01n(W.seed, SALT_TW_EV, key, i);
+    let rank = 0;
+    for (let q = 0; q < n; q++) {
+      const o = W.crabs[q];
+      const cand = o.twB0 === null || (o.twEv && o.twB0 === B0);   // a candidate, or one this press already took
+      if (q !== i && o.row === c.row && cand && u01n(W.seed, SALT_TW_EV, key, q) < s) rank++;
+    }
+    if (rank < Math.round(cnt[c.row] * TWERK.EVERYBODY_SHARE)) twAdd(W, c, B0, bpb, true);
+  }
+  W.evB0 = B0; W.evL = bpb;
+}
+// the snap set on beat B among the crabs facing the room (into m; the first snapCount(facing, k) of the order)
+function snapSetInto(m, order, n, k, W, B) {
+  let away = 0;
+  for (let q = 0; q < W.twN; q++) { const c = W.crabs[W.twIdx[q]]; if (c.i < n && awayOn(c, B)) away++; }
+  const want = snapCount(n - away, k);
+  m.fill(0);
+  let got = 0;
+  for (let j = 0; j < order.length && got < want; j++) { const i = order[j]; if (i < n && !awayOn(W.crabs[i], B)) { m[i] = 1; got++; } }
+  return n - away;
+}
+
 // ---------------------------------------------------------------- the world
 export const STEP = { DT_MAX: 0.1 };
 const KNOB_DEFAULT = { beat: 0.5, speed: 0.5, crowd: 0.5, colour: 1 };
@@ -402,6 +541,8 @@ export function crowdCreate(seed = 1) {
     c.turn = null;            // { from, to, p } while turning
     c.kickAt = -1e9; c.kickL = false; c.kickR = false;
     c.waveAt = null; c.waveRaise = 0; c.stop = 0; c.pauseFrom = null; c.pause = 0;
+    // the twerk: its bar line (null: none planned), length, from the button; the walk held now; a neighbour's raise
+    c.twB0 = null; c.twL = 0; c.twEv = false; c.twHold = 0; c.nbB0 = null; c.nbL = 0;
     return c;
   });
   // draw order: far row first; within a row higher (farther) crabs first
@@ -410,6 +551,11 @@ export function crowdCreate(seed = 1) {
     seed, crabs, drawOrder, aspect: ASPECT, n: crowdOf(KNOB_DEFAULT.crowd),
     t: null, beats: null, beatMix: null, act: null, bass: 0, highs: 0, section: null, kicks: 0, lastKickAt: -1e9,
     onset: onsetCreate(), wave: null, orders: new Map(), metrics: {},
+    // the twerk, all made here once: the crabs with a twerk planned or under way (twIdx[0 … twN−1]), the last random
+    // one, starts so far, the button's bar line and length, the beat's snap sets, a row count, the pose's out
+    twIdx: new Int16Array(CROWD.MAX), twN: 0, twLast: -1, twStarts: 0, twBar: null, evB0: null, evL: 0,
+    setP: new Uint8Array(CROWD.MAX), setN: new Uint8Array(CROWD.MAX), rowCnt: new Int16Array(CROWD.ROWS),
+    pose: { back: 0, drop: 0, tip: 0, body: 0 }, facing: 0,
   };
   for (const c of crabs) writeFloats(W, c, { claw: CLAW.REST, hue: hueOf(KNOB_DEFAULT.colour, 0), glint: 0, bounce: 0 });
   for (const k of METRICS) W.metrics[k] = 0;
@@ -433,7 +579,12 @@ function orderFor(W, salt, key) {
   return o;
 }
 // which of the shown crabs snap on beat B (1 snaps)
-export const snappersOn = (W, B, k = KNOB_DEFAULT.beat) => snapSet(orderFor(W, SALT_BEAT, B), W.n, k);
+// which of the shown crabs snap on beat B (1 snaps): among those facing the room (a twerking crab never snaps)
+export function snappersOn(W, B, k = KNOB_DEFAULT.beat) {
+  const m = new Uint8Array(CROWD.MAX);
+  snapSetInto(m, orderFor(W, SALT_BEAT, B), W.n, k, W, B);
+  return m;
+}
 function flipAll(W) {
   for (const c of W.crabs) c.turn = { from: c.dir, to: c.turn ? -c.turn.to : -Math.sign(c.dir || c.dir0), p: -c.turnLag };
 }
@@ -445,6 +596,7 @@ export function worldStep(W, inp = {}, knobs = {}, trig = {}) {
   const E = inp.energy || {}, kicks = Array.isArray(inp.kicks) ? inp.kicks : [];
   const kB = clamp01(fin(knobs.beat, KNOB_DEFAULT.beat)), kS = clamp01(fin(knobs.speed, KNOB_DEFAULT.speed));
   const kC = clamp01(fin(knobs.crowd, KNOB_DEFAULT.crowd)), kH = clamp01(fin(knobs.colour, KNOB_DEFAULT.colour));
+  const kT = clampN(fin(knobs.twerk, 1), 0, TW.KNOB_MAX);
   const n = (W.n = crowdOf(kC)), div = divisionOf(kS), BT = beatTerms(gain), aspect = W.aspect > 0 ? W.aspect : ASPECT;
   const beatS = 60 / bpm, barS = bpb * beatS, prevBeats = W.beats ?? beats;
   W.t = t; W.beats = beats;
@@ -468,6 +620,16 @@ export function worldStep(W, inp = {}, knobs = {}, trig = {}) {
   if (trig.wave && !W.wave) { W.wave = { t0: t }; for (const c of W.crabs) c.waveAt = t + WAVE.S * c.x; }
   if (W.wave && t > W.wave.t0 + WAVE.S + WAVE.HALF_S) { W.wave = null; for (const c of W.crabs) c.waveAt = null; }
 
+  // the twerk: decided on bar lines (and the button's press) only, into fields made in crowdCreate
+  const dbTw = beats - prevBeats, bar = Math.floor(beats / bpb);
+  const clock = w >= MODE.W_ON && Number.isFinite(inp.beats) && dbTw > 0, silent = !(fin(E.level, 0) >= TW.SILENT_LEVEL);
+  if (dbTw < 0 || dbTw > 1) { if (W.twN || W.evB0 !== null || W.twBar !== null) twClearAll(W); W.twBar = null; }
+  if (W.evB0 !== null && (beats > W.evB0 + twHoldBeats(W.evL) || (!clock && beats >= W.evB0 && prevBeats < W.evB0))) W.evB0 = null;
+  if (trig.everybody && kT > 0 && W.evB0 === null && clock && !silent) twEverybody(W, (bar + 1) * bpb, n, bpb);
+  if (W.twBar !== null && bar !== W.twBar && dbTw > 0 && kT > 0 && clock && !silent && (bar + 1) % SECTION.BARS !== 0 &&
+      (W.evB0 === null || (bar + 1) * bpb > W.evB0 + twHoldBeats(W.evL))) twPlan(W, bar, n, kT, bpb);
+  W.twBar = bar;
+
   // the music's own kicks: the lane's hits (ages), and energy onsets not already one of them
   const kickTimes = kicks.filter(Number.isFinite).map(a => t - Math.max(0, a)).sort((a, b) => a - b);
   if (energyOnset(W.onset, E.kick, t) && !kickTimes.some(k => Math.abs(k - t) < ONSET.SAME_S) && t - W.lastKickAt >= ONSET.SAME_S) kickTimes.push(t);
@@ -479,13 +641,15 @@ export function worldStep(W, inp = {}, knobs = {}, trig = {}) {
 
   // the beat's snaps: the latest beat (its spark, its recovery) and the next one (its opening)
   const Bp = Math.floor(beats), Bn = Bp + 1;
-  const setP = snapSet(orderFor(W, SALT_BEAT, Bp), n, kB), setN = snapSet(orderFor(W, SALT_BEAT, Bn), n, kB);
+  const setP = W.setP, setN = W.setN;
+  W.facing = snapSetInto(setP, orderFor(W, SALT_BEAT, Bp), n, kB, W, Bp);
+  snapSetInto(setN, orderFor(W, SALT_BEAT, Bn), n, kB, W, Bn);
   const sideP = sideOf(Bp, bpb), sideN = sideOf(Bn, bpb), phP = beats - Bp, phN = beats - Bn;
 
   const db = beats - prevBeats;
   const cpsBeat = (bpm / 60) * div / 2, cps = LEGS.SILENT_CPS + (cpsBeat - LEGS.SILENT_CPS) * act;
   const gridGoal = beats * div / 2, pull = Math.min(1, LEGS.PULL * dt) * mix * act;
-  let snapping = 0, sparks = 0, stopped = 0, turning = 0, waving = 0;
+  let snapping = 0, sparks = 0, stopped = 0, turning = 0, waving = 0, twerking = 0;
   const rowsShown = new Set();
   // the gap to the next shown crab ahead in the row (frame widths), from where the crabs stand now
   const rowLists = Array.from({ length: CROWD.ROWS }, () => []);
@@ -502,23 +666,38 @@ export function worldStep(W, inp = {}, knobs = {}, trig = {}) {
   }
   for (const c of W.crabs) {
     const shown = c.i < n;
-    // turning
-    if (c.turn) {
+    // the twerk: u beats since its bar line; a planned start that meets no clock, silence or a turn is dropped
+    let twU = -1, held = false;
+    if (c.twB0 !== null) {
+      twU = beats - c.twB0;
+      const u0 = prevBeats - c.twB0;
+      if (twU >= 0 && u0 < 0) {
+        if (!clock || silent || kT === 0 || (!c.twEv && c.turn)) { twCancel(W, c, n); twU = -1; } else W.twStarts++;
+      } else if (u0 > twHoldBeats(c.twL) + TW.RAMP) { twEnd(W, c); twU = -1; }   // after the frame that ends the ramp
+      if (c.twB0 !== null) { c.twHold = twHold(twU, c.twL); held = twU >= 0 && twU <= twHoldBeats(c.twL); }
+    }
+    const inTw = twU >= 0;
+    // turning (held still while it twerks: it walks on in its old direction, then turns)
+    if (c.turn && !held) {
       c.turn.p += dt;
       c.dir = c.turn.from + (c.turn.to - c.turn.from) * smooth01(c.turn.p / TURN.S);
       if (c.turn.p >= TURN.S) { c.dir = c.turn.to; c.turn = null; }
     }
     // the walk: the body and the legs from one cycle count (planted feet stay put)
-    c.stop = shown ? stopAt(W.seed, c.i, n, beats, bpb) : 0;
+    c.stop = shown && !inTw ? stopAt(W.seed, c.i, n, beats, bpb) : 0;
     if (c.pauseFrom !== null && beats - c.pauseFrom > stopWidth + PAUSE.COOL) c.pauseFrom = null;
-    if (shown && c.pauseFrom === null && c.stop === 0 && Math.abs(c.dir) > 0.5 && c.ahead < pauseGapW(c.size, aspect, c.perRow)) c.pauseFrom = prevBeats;
-    if (!shown || db < 0 || db > 1) c.pauseFrom = null;   // hidden, or the beats jumped (a seek)
+    if (shown && c.pauseFrom === null && c.twB0 === null && c.stop === 0 && Math.abs(c.dir) > 0.5 && c.ahead < pauseGapW(c.size, aspect, c.perRow)) c.pauseFrom = prevBeats;
+    if (!shown || db < 0 || db > 1 || inTw) c.pauseFrom = null;   // hidden, the beats jumped (a seek), or twerking
     c.pause = pauseAt(c.pauseFrom, beats);
-    const gate = 1 - Math.max(c.stop, c.pause);
-    const walked = db > 0 && db < 1 && shown
-      ? Math.max(0, 1 - (stopLoss(W.seed, c.i, n, prevBeats, beats, bpb) + pauseLoss(c.pauseFrom, prevBeats, beats)) / db) : gate;
+    const gate = inTw ? 1 - c.twHold : 1 - Math.max(c.stop, c.pause);
+    // while it twerks the walk lost is the hold's integral (exact: L + 1 beats in all); held, nothing moves at all
+    const walked = inTw
+      ? (held && prevBeats >= c.twB0 ? 0 : db > 0 && db < 1 ? Math.max(0, 1 - (twHoldInt(twU, c.twL) - twHoldInt(prevBeats - c.twB0, c.twL)) / db) : gate)
+      : db > 0 && db < 1 && shown
+        ? Math.max(0, 1 - (stopLoss(W.seed, c.i, n, prevBeats, beats, bpb) + pauseLoss(c.pauseFrom, prevBeats, beats)) / db) : gate;
     const free = cps * dt * walked;   // then pulled toward the grid from where the free step lands
-    const dc = free + wrapTo(gridGoal + c.phase - (c.cyc + free), 0.25) * pull * gate;
+    // no pull while it twerks: the hold's exact loss brings it back onto the grid (the pull would pick the nearest step)
+    const dc = free + wrapTo(gridGoal + c.phase - (c.cyc + free), 0.25) * pull * (inTw ? 0 : gate);
     c.cyc += dc;
     c.x = frac(c.x + c.dir * strideW(c.size, aspect) * dc);
     const leg = frac(c.cyc);
@@ -536,26 +715,37 @@ export function worldStep(W, inp = {}, knobs = {}, trig = {}) {
     const kickSpark = side => (c[side === 'L' ? 'kickL' : 'kickR'] ? sparkEnv((kickAge - CLAW.SHUT_S) / beatS) : 0);
     const claw = side => (mix >= 1 ? beatClaw(side) : mix <= 0 ? kickClaw(side) : mix * beatClaw(side) + (1 - mix) * kickClaw(side));
     const spark = side => BT.spark * (mix * beatSpark(side) + (1 - mix) * kickSpark(side));
-    const sL = spark('L'), sR = spark('R');
-    // the wave and the stop raise the claws
+    // a crab that shakes does not clack: claws at rest, no spark, eyes ahead, while it is turned or turning
+    const sL = held ? 0 : spark('L'), sR = held ? 0 : spark('R');
+    // the wave and the stop raise the claws; so does a twerking neighbour (while its back is turned)
     c.waveRaise = c.waveAt === null ? 0 : waveBump(t - c.waveAt);
-    const raise = Math.max(c.stop, c.waveRaise);
+    let raise = Math.max(c.stop, c.waveRaise);
+    if (c.nbB0 !== null) {
+      if (beats - c.nbB0 > twHoldBeats(c.nbL)) { c.nbB0 = null; c.nbL = 0; }
+      else raise = Math.max(raise, twerkAt(beats - c.nbB0, c.nbL, W.pose).back);
+    }
     const bounce = Math.min(ENV.BOUNCE_CAP, LEGS.STEP_BOB * (0.5 - 0.5 * Math.cos(4 * Math.PI * leg)) * gate * Math.abs(c.dir) +
       ENV.BASS * W.bass + BT.hop * Math.max(sL, sR));
-    const eye = clampN(EYE.LEAN * c.dir + EYE.BOB * Math.sin(4 * Math.PI * leg) * gate, -1, 1);
-    writeFloats(W, c, { clawL: claw('L'), clawR: claw('R'), sparkL: sL, sparkR: sR, hue, glint: ENV.GLINT_K * W.highs, bounce, eye, raise });
+    const eye = held ? 0 : clampN(EYE.LEAN * c.dir + EYE.BOB * Math.sin(4 * Math.PI * leg) * gate, -1, 1);
+    writeFloats(W, c, { clawL: held ? rest : claw('L'), clawR: held ? rest : claw('R'), sparkL: sL, sparkR: sR, hue, glint: ENV.GLINT_K * W.highs, bounce, eye, raise });
+    if (held) {
+      const P = twerkAt(twU, c.twL, W.pose), f = c.f;
+      f[LAYOUT.TW_BACK] = P.back; f[LAYOUT.TW_DROP] = P.drop; f[LAYOUT.TW_TIP] = P.tip; f[LAYOUT.TW_BODY] = P.body;
+    }
     if (!shown) continue;
+    if (c.f[LAYOUT.TW_BACK] > 0) twerking++;
     rowsShown.add(c.row);
     if (sL > 0 || sR > 0) sparks++;
     if (c.stop > 0.5) stopped++;
     if (c.turn) turning = 1;
     if (c.waveRaise > 0) waving = 1;
-    if (mix >= 0.5 ? setP[c.i] : (W.lastKickSet && W.lastKickSet[c.i])) snapping++;
+    if (mix >= 0.5 ? setP[c.i] : (W.lastKickSet && W.lastKickSet[c.i] && !held)) snapping++;
   }
   const M = W.metrics;
-  M.crabs = n; M.rows = rowsShown.size; M.snapping = snapping; M.share = n ? snapping / n : 0; M.sparks = sparks;
+  M.crabs = n; M.rows = rowsShown.size; M.snapping = snapping; M.share = W.facing ? snapping / W.facing : 0; M.sparks = sparks;
   M.stopped = stopped; M.turning = turning; M.wave = W.wave || waving ? 1 : 0; M.division = 4 * div; M.hue = hue;
   M.w = w; M.gain = gain; M.section = section;
+  M.twerking = twerking; M.twerkStarts = W.twStarts; M.everybody = W.evB0 !== null ? 1 : 0;
   return M;
 }
 
