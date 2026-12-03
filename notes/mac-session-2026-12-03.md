@@ -1,7 +1,7 @@
 # Mac session 3 Dec (evening): the last one before the party, on the stage window
 
 The picture went through the stage window (`stage.html`), not OBS or Resolume. Times are Mac time (UTC+2); the box's
-files are stamped in UTC. No code changed. Written during the hour (in progress at the time of writing).
+files are stamped in UTC. No code changed.
 
 ## Versions, commit and tag
 - Show checkout pulled at main 434c968 (Merge #448: the monitor copies each scene on the GPU; with #447: panic on the
@@ -67,7 +67,7 @@ Chrome drew every frame. The 17.6 ms frames are timing jitter, not skips. The mo
 
 Nothing is OUT, so no set.json change (step 9 not needed).
 
-## E. The hour (from the tag; in progress)
+## E. The hour (from the tag; ended early, 21:50 to 22:13)
 - Started 21:50 on the stage with the monitor open, madmom steering, offset +90. The conductor reloaded **without
   recording** (`?rec=0`): session `conductor-20261203-214851`, no `.wav`. The earlier session
   `conductor-20261203-205727` (54 min, 541 MB) ended with that reload.
@@ -78,14 +78,24 @@ Nothing is OUT, so no set.json change (step 9 not needed).
 | Time | Conductor | Stage | Monitor | Chrome total | Clock | Hand fixes |
 |---|---|---|---|---|---|---|
 | 21:50 | 10/18 MB | 23/40 MB | 24/40 MB | 3,507 MB | locked 111.4 | none (21:49:07 the source pick) |
+| 22:00 | 5/6 MB | 31/77 MB | 35/77 MB | 3,917 MB | locked 111.4 | none |
+| 22:10 | 7/9 MB | 34/78 MB | 37/78 MB | 3,952 MB | locked 111.4 | none |
+| 22:13 | 6/8 MB | 31/80 MB | 34/80 MB | 4,074 MB | locked 111.4 | none |
 
-The user's lines per ten minutes, the rest of the readings and the offset at the end: to follow.
+- The user left the stage running on one scene and stopped at 22:13: "lets finish for today ... all seems to be good,
+  yesterday I was running for almost two hours all was good". No lines per ten minutes were given; no hand fixes in
+  the conductor's log. The clock stayed locked at 111.4 BPM throughout.
+- Memory: the tabs' JavaScript heaps stayed small and flat (conductor 5-10 MB, stage and monitor about 31-37 MB used);
+  Chrome's total resident memory rose from 3.5 to 4.1 GB in 23 minutes (the GPU and renderer processes). Too short to
+  call a leak; worth watching tomorrow.
+- **Offset at the end: +90** (unchanged; the conductor's log).
 
 ## Findings for the builders
 - Flow Lab's step hitches (above).
 - The monitor slows the stage's fades (step 5): smoother with it closed, even after #448.
 - Crab Walk's Z / X on controller buttons (the user's request).
 - The box's conductor serves its runner clone, not the tag: the show is frozen only while nobody updates it.
+- Chrome's total memory grew 0.57 GB in 23 minutes with the stage and monitor open: a reading for tomorrow's run.
 
 ## Card for tomorrow (one screen)
 **Start, in this order**
