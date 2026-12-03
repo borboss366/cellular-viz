@@ -79,6 +79,62 @@ game or mascot crab is copied, and no image or model is downloaded.
 - **Highs** make the shells glint along the rim. **The bass** makes
   the bodies bounce a little on their legs.
 
+## The twerk (added 3 Dec, a guest's wish)
+
+Asked for after the audition of 3 Dec: now and then a crab turns
+its back to the room and shakes its rear to the music.
+
+- **Who and when.** Seeded and random, decided on a bar line: at the
+  middle crowd about one crab starts every two bars. Never the same
+  crab twice in a row, and never more than about one crab in eight
+  at once, so it stays a surprise and the walk stays the scene.
+- **The turn.** The crab stops (its feet stay where they are),
+  squeezes thin and opens out again facing away, like a card turned
+  over, in a quarter beat. From behind it has no eyes and no claws to
+  show: the back of the shell, with a marking of its own so the turn
+  reads at once, and the legs bent wide.
+- **The shake.** The rear of the shell bounces down and up **twice
+  per beat**, tipping left on one bounce and right on the next, with
+  the body following a little late. The legs stay planted and bend
+  with it. It lands on the clock like the claws do: the lowest point
+  is on the beat and on the half beat.
+- **How long.** Two beats or four, picked with the seed. Then it
+  turns back the same way and walks on in the direction it had.
+- **A crab that shakes does not clack.** The beat knob's share is
+  counted among the crabs facing the room.
+- **The neighbours notice.** The crab on each side of it, in the same
+  row, may stop for those beats and hold both claws up. Not more than
+  that.
+- **A button: "everybody".** One bar in which a third of the crowd
+  turns and shakes together, then all turn back on the next bar line.
+  If the host has no room for a third button, say so; the random
+  ones are the wish, the button is extra.
+- **No beat, silence.** With no clock there is no twerk. In silence
+  nobody turns.
+
+It is a cartoon crab's dance: a bounce of the shell, drawn from the
+same simple shapes as the rest.
+
+Checks added: the same crabs turn for the same seed; the bounce's
+lowest point is at the beat and the half beat within one frame, at
+100, 128 and 174 BPM; a shaking crab's feet do not move; it faces
+away for exactly 2 or 4 beats and leaves in its old direction; the
+cap on how many at once; the share of clacking crabs is unchanged
+among those facing the room; none starts without a clock. A strip of
+8 stills across the turn and one beat of the shake.
+
+Limits that already hold and must still: the frame's mean brightness
+level over ten minutes; GPU p95 at or under 7 ms at the largest
+crowd (the first build failed this on spikes; no new work per frame
+on the CPU side, no arrays made per frame). Everything else about
+the scene stays as it is: with the twerk's rate at zero, the GL
+calls are identical to today's.
+
+How it ships: Crab Walk is in the show set, so this does not merge
+by itself. The box's PASS (`runner-test`, `qa-ready`), then the
+user's look. The show for 4 Dec runs from its tag; this goes into
+that show only if the user tags again after seeing it.
+
 ## Controls
 
 Knobs: beat (how many crabs snap), speed (the step division), crowd
