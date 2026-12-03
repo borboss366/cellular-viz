@@ -351,6 +351,35 @@ export function hueOf(k, beats, bpb = 4) {
 export const WAVE = { S: 2.4, HALF_S: 0.45 };
 export const waveBump = d => (Math.abs(d) < WAVE.HALF_S ? 0.5 + 0.5 * Math.cos(Math.PI * d / WAVE.HALF_S) : 0);
 
+// ---------------------------------------------------------------- the twerk: the pose (brief, "The twerk")
+// twerkAt(u, L, out): the pose u beats after the twerk's bar line, for a twerk of L beats, written into out (no
+// allocation; the caller keeps one out and reuses it). The card turn runs twBack 0 → 1 over [0, T] and 1 → 0 over
+// [L, L + T] with the same symmetric ease, so it crosses 0.5 at T/2 and at L + T/2: twBack ≥ 0.5 for exactly L beats.
+// The shake: the rear lands on every beat and half beat from 0.5 to L − 0.5 (twDrop exactly 1 there) and is up (0) at
+// every quarter point between. Each half beat's bounce is a ball's bounce upside down, drop = (1 − d)² with d the
+// distance to the landing in quarter beats: a sharp low on the clock (the eye reads the hit there, as with the claws'
+// shut) and a soft top. The last landing is L − 0.5; the rear is up from L − T and holds there through the turn back,
+// so nothing jumps where the turn begins. twTip carries the bounce to the left on the half beats (odd landings) and to
+// the right on the beats (even ones): it changes side at the quarter points, where twDrop is 0, so it never jumps.
+// twBody is twDrop LAG_BEATS late: the same height (never above twDrop's peak), so at each landing it is still lower
+export function twerkDrop(u, L) {
+  const T = TWERK.TURN_BEATS;
+  if (!(u >= T) || !(u <= L - T)) return 0;
+  const k = Math.round(2 * u), d = Math.abs(u - k / 2) / T;
+  return d >= 1 ? 0 : (1 - d) * (1 - d);
+}
+export function twerkAt(u, L, out) {
+  const T = TWERK.TURN_BEATS;
+  out.back = 0; out.drop = 0; out.tip = 0; out.body = 0;
+  if (!(u >= 0) || !(L > 0) || u > L + T) return out;
+  out.back = u < T ? smooth01(u / T) : u <= L ? 1 : smooth01((L + T - u) / T);
+  const drop = twerkDrop(u, L);
+  out.drop = drop;
+  out.tip = drop > 0 ? (Math.round(2 * u) % 2 === 1 ? -drop : drop) : 0;
+  out.body = twerkDrop(u - TWERK.LAG_BEATS, L);
+  return out;
+}
+
 // ---------------------------------------------------------------- the world
 export const STEP = { DT_MAX: 0.1 };
 const KNOB_DEFAULT = { beat: 0.5, speed: 0.5, crowd: 0.5, colour: 1 };

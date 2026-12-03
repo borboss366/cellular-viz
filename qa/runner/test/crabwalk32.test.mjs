@@ -401,3 +401,45 @@ test('32 ranges: every float of every crab in its LAYOUT range over minutes of s
   log(`${checked} floats checked`);
   for (const k of M.METRICS) assert.ok(k in M.crowdCreate(1).metrics);
 });
+
+// ---------------------------------------------------------------- the twerk (brief, "The twerk", 3 Dec)
+test('32 twerk pose: twerkAt — back ≥ 0.5 for exactly L beats, drop exactly 1 on every beat and half beat of the shake, 0 at the quarters and outside, tip alternates, body lags and stays under', () => {
+  const T = M.TWERK.TURN_BEATS, LAG = M.TWERK.LAG_BEATS, o = {};
+  for (const Lb of M.TWERK.LENGTHS) {
+    assert.equal(M.twerkAt(0.3, Lb, o), o, 'writes into out and returns it');
+    // outside the twerk: all 0
+    for (const u of [-1, -1e-9, Lb + T + 1e-9, Lb + 2, NaN]) { M.twerkAt(u, Lb, o); assert.deepEqual(o, { back: 0, drop: 0, tip: 0, body: 0 }, `u ${u}`); }
+    // the turn: 0 → 1 over [0, T], 1 through the shake, 1 → 0 over [L, L + T]; ≥ 0.5 for exactly L beats
+    assert.equal(M.twerkAt(0, Lb, o).back, 0); assert.equal(M.twerkAt(T, Lb, o).back, 1); assert.equal(M.twerkAt(Lb, Lb, o).back, 1);
+    assert.equal(M.twerkAt(T / 2, Lb, o).back, 0.5); assert.equal(M.twerkAt(Lb + T / 2, Lb, o).back, 0.5); assert.equal(M.twerkAt(Lb + T, Lb, o).back, 0);
+    const N = 200000, du = (Lb + T) / N;
+    let away = 0, prevBack = 0, monoUp = true, monoDown = true, prevTipSign = 0, flips = 0, bodyOver = 0;
+    for (let j = 0; j <= N; j++) {
+      const u = j * du, { back, drop, tip, body } = M.twerkAt(u, Lb, o);
+      if (back >= 0.5) away += du;
+      if (u <= T && back < prevBack) monoUp = false;
+      if (u >= Lb && back > prevBack) monoDown = false;
+      prevBack = back;
+      for (const [k, v] of Object.entries(o)) { const [lo, hi] = M.RANGE[`TW_${k.toUpperCase()}`]; assert.ok(v >= lo && v <= hi, `${k} ${v}`); }
+      if (u < T || u > Lb - T) assert.equal(drop, 0, `drop outside the shake, u ${u}`);
+      assert.ok(Math.abs(Math.abs(tip) - drop) < 1e-15, 'tip follows drop');
+      if (tip !== 0) { const s = Math.sign(tip); if (prevTipSign && s !== prevTipSign) flips++; prevTipSign = s; }
+      bodyOver = Math.max(bodyOver, body - 1);
+      assert.ok(Math.abs(body - M.twerkDrop(u - LAG, Lb)) < 1e-15, 'body = drop, LAG_BEATS late');
+    }
+    assert.ok(Math.abs(away - Lb) <= 2 * du, `L ${Lb}: back ≥ 0.5 for ${away} beats`);
+    assert.ok(monoUp && monoDown, 'the turns are monotone');
+    // every beat and half beat of the shake: drop exactly 1, body below it; every quarter point: 0
+    const lows = [];
+    for (let k = 1; k <= 2 * Lb - 1; k++) {
+      const u = k / 2; M.twerkAt(u, Lb, o);
+      assert.equal(o.drop, 1, `L ${Lb}: drop at ${u}`); assert.ok(o.body < o.drop, `body below at ${u}`);
+      assert.equal(Math.sign(o.tip), k % 2 ? -1 : 1, `tip side at ${u}`);
+      lows.push(u);
+    }
+    for (let q = 0.25; q <= Lb + T; q += 0.5) assert.equal(M.twerkAt(q, Lb, o).drop, 0, `drop at quarter ${q}`);
+    assert.equal(flips, 2 * Lb - 2, 'one change of side per bounce');
+    assert.equal(bodyOver, 0);
+    log(`twerkAt L ${Lb}: back ≥ 0.5 for ${away.toFixed(5)} beats; lows (drop = 1) at u = ${lows.join(' ')}; tip − + − …, ${flips} changes of side; body ${LAG} beats late`);
+  }
+});
