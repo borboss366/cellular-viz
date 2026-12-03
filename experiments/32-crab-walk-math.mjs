@@ -15,13 +15,17 @@
 //               t, dt in s; beats (float, the clock's); w the beat weight (0 no beat … 1 a beat to trust);
 //               gain the beat gain (clock.beatGain, 0 … 3); energy as audio-in gives it (kick, bass, highs, level);
 //               kicks: the host's 'kick' lane this frame, ages in s (the music's own kicks, for no-beat mode)
-//       knobs = { beat, speed, crowd, colour }, each 0 … 1 (the knobs' meaning is in this file)
-//       trig  = { turn, wave }, true on the frame a button is pressed
+//       knobs = { beat, speed, crowd, colour }, each 0 … 1 (the knobs' meaning is in this file);
+//               knobs.twerk (added 3 Dec): the twerk's rate, 0 … 2, default 1 (the host's DETAIL 'twerk'). 1 = the
+//               brief's rate (about one crab starts every two bars at the middle crowd); 0 = no twerk at all, and
+//               then every float a crab gets is the same as before the twerk existed (TW_* all 0)
+//       trig  = { turn, wave, everybody }, true on the frame a button is pressed ('everybody', added 3 Dec: one bar
+//               in which a third of the crowd turns and shakes together)
 //   pack(W, out)                   → n, the crabs to draw; out (Float32Array, CROWD.MAX * CRAB_FLOATS) holds them
 //                                    far row first (draw order), CRAB_FLOATS floats each, laid out as LAYOUT.
 //   W.metrics                      → numbers for the HUD and the box's qa (METRICS names them).
 //
-// One crab, CRAB_FLOATS = 16 floats, four vec4 attributes:
+// One crab, CRAB_FLOATS = 20 floats, five vec4 attributes (a4 added 3 Dec for the twerk; a0 … a3 unchanged):
 //   a0  x      centre, 0 … 1 of the frame's width (wraps: a crab leaving one edge is drawn at the other too)
 //       y      body centre, 0 … 1 of the frame's height, 0 at the top (far rows high, near rows low)
 //       size   body width in pixels at 540 lines (about 40 far … 120 near; the shader scales by height / 540)
@@ -38,12 +42,28 @@
 //       shape  0 … 1, the crab's own shell shape (seeded, fixed for the crab)
 //       raise  0 … 1, both claws raised (a crab that stops and looks; the wave)
 //       glint  0 … 1, the highs along the shell's rim
-export const CRAB_FLOATS = 16;
+//   a4  the twerk (brief, "The twerk"; all 0 for a crab not twerking, so the drawing is today's)
+//       twBack  0 … 1, how far the crab has turned its back to the room: 0 facing the room, 1 facing away. The card
+//               turn: the shader squeezes the crab's width by |cos(π·twBack)| (with a floor so it never vanishes) and
+//               draws the FRONT for twBack < 0.5 and the BACK (no eyes, no claws, the back of the shell with its own
+//               marking, the legs bent wide) for twBack ≥ 0.5. The maths runs 0 → 1 over a quarter beat
+//               (TWERK.TURN_BEATS) and back the same way; twBack ≥ 0.5 for exactly the twerk's 2 or 4 beats
+//       twDrop  0 … 1, the rear's bounce: 0 up (rest), 1 at the lowest point. Exactly 1 at each beat and half beat of
+//               the shake (within a frame), back to 0 between them; 0 outside the shake (also during the turns)
+//       twTip   −1 … +1, the shell's tip: left (−) on one bounce, right (+) on the next, its size following twDrop
+//       twBody  0 … 1, the body's follow-through: twDrop a little late (TWERK.LAG_BEATS) and never above it at its peak
+//   While a crab twerks the maths holds X, LEG and DIR still (its feet stay where they are; it walks on in its old
+//   direction after), keeps CLAW_L/R at rest, SPARK_L/R 0 (a crab that shakes does not clack), EYE 0. RAISE also
+//   carries "the neighbours notice" (a neighbour holds both claws up for those beats). BOUNCE keeps its meaning.
+//   The shader owns the sizes: how far twDrop lowers the rear, twTip tips it and twBody moves the body, in body
+//   widths, with the feet fixed (only hips, knees and the body move), capped so the crab stays inside its quad's box.
+export const CRAB_FLOATS = 20;
 export const LAYOUT = Object.freeze({
   X: 0, Y: 1, SIZE: 2, DIR: 3,
   LEG: 4, BOUNCE: 5, EYE: 6, LIGHT: 7,
   CLAW_L: 8, CLAW_R: 9, SPARK_L: 10, SPARK_R: 11,
   HUE: 12, SHAPE: 13, RAISE: 14, GLINT: 15,
+  TW_BACK: 16, TW_DROP: 17, TW_TIP: 18, TW_BODY: 19,
 });
 export const CROWD = Object.freeze({ MIN: 12, MAX: 80, ROWS: 5 });
 export const PALETTE = Object.freeze({
@@ -51,7 +71,13 @@ export const PALETTE = Object.freeze({
 });
 // W.metrics, by name (the host's qa exposes these; the maths fills every one each step)
 export const METRICS = Object.freeze(['crabs', 'rows', 'snapping', 'share', 'sparks', 'stopped', 'turning', 'wave',
-  'division', 'hue', 'w', 'gain', 'section']);
+  'division', 'hue', 'w', 'gain', 'section', 'twerking', 'twerkStarts', 'everybody']);
+// twerking: shown crabs with twBack > 0 now; twerkStarts: twerks started so far; everybody: 1 during the button's bar
+// The twerk's timing (the brief; the maths fills in the rest, the drawing relies on these): a twerk starts on a bar
+// line B0 (a beat number) and lasts L = 2 or 4 beats (seeded); with u = beats − B0: turn away over [0, TURN_BEATS],
+// shake over [TURN_BEATS, L], turn back over [L, L + TURN_BEATS], then walk on. At most CAP_SHARE of the shown crabs
+// at once (random ones); the button turns EVERYBODY_SHARE of them for one bar
+export const TWERK = Object.freeze({ TURN_BEATS: 0.25, LENGTHS: [2, 4], LAG_BEATS: 0.06, CAP_SHARE: 1 / 8, EVERYBODY_SHARE: 1 / 3 });
 // ---------------------------------------------------------------- end of the interface
 
 export const clamp01 = x => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0);
@@ -66,6 +92,7 @@ const wrapTo = (d, h) => d - 2 * h * Math.floor((d + h) / (2 * h));
 export const RANGE = Object.freeze({
   X: [0, 1], Y: [0, 1], SIZE: [20, 70], DIR: [-1, 1], LEG: [0, 1], BOUNCE: [0, 0.08], EYE: [-1, 1], LIGHT: [0, 1],
   CLAW_L: [0, 1], CLAW_R: [0, 1], SPARK_L: [0, 1], SPARK_R: [0, 1], HUE: [0, 1], SHAPE: [0, 1], RAISE: [0, 1], GLINT: [0, 1],
+  TW_BACK: [0, 1], TW_DROP: [0, 1], TW_TIP: [-1, 1], TW_BODY: [0, 1],
 });
 
 // ---------------------------------------------------------------- seeded numbers (as 30 and 31)
@@ -365,6 +392,7 @@ function writeFloats(W, c, { clawL = CLAW.REST, clawR = CLAW.REST, sparkL = 0, s
   f[L.LEG] = frac(c.cyc); f[L.BOUNCE] = bounce; f[L.EYE] = eye; f[L.LIGHT] = c.light;
   f[L.CLAW_L] = clamp01(clawL); f[L.CLAW_R] = clamp01(clawR); f[L.SPARK_L] = clamp01(sparkL); f[L.SPARK_R] = clamp01(sparkR);
   f[L.HUE] = clamp01(hue + c.hueOff); f[L.SHAPE] = c.shape; f[L.RAISE] = clamp01(raise); f[L.GLINT] = clamp01(glint);
+  f[L.TW_BACK] = 0; f[L.TW_DROP] = 0; f[L.TW_TIP] = 0; f[L.TW_BODY] = 0;   // the twerk: the maths fills these (3 Dec)
   if (f[L.LEG] >= 1) f[L.LEG] = 0;   // a Float32 rounding of 0.99999999 to 1
   if (f[L.X] >= 1) f[L.X] = 0;
 }
