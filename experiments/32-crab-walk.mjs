@@ -40,7 +40,7 @@ const BOX = { X: 1.25, Y0: -0.62, Y1: 1.3 };
 // BOX.Y0 is 0.62), at twTip ±1 the shell tips by TIP round PIVOT (its far side moves about 0.13) and the lobe swings
 // SWAY further to that side; the card turn's width never
 // falls below CARD_FLOOR; MARK the chevron's stroke radius (2 px across on a far crab)
-export const TW = { SINK: 0.08, REAR: 0.15, TIP: 0.22, SWAY: 0.06, PIVOT: 0.20, CARD_FLOOR: 0.06, MARK: 0.036 };
+export const TW = { SINK: 0.08, REAR: 0.13, TIP: 0.22, SWAY: 0.06, PIVOT: 0.20, CARD_FLOOR: 0.06, MARK: 0.036 };
 // how far the body travels while one pair of feet is planted (half a LEG cycle), in body widths: the feet are drawn
 // sliding back by this much, so the maths' walk (LEGS.STRIDE, a whole cycle) covers it and they stay put
 export const STRIDE = M.LEGS.STRIDE / 2;
@@ -105,6 +105,28 @@ void legBackG(float sg, int i, float leg, float dir, float lift, vec4 tw, out ve
   float fi = float(i), bend = max(clamp(tw.y, 0.0, 1.0), clamp(tw.w, 0.0, 1.0));
   hip = backToWorld(vec2(sg * (0.42 - 0.04 * fi), -0.07 * fi), backC(lift, tw), backA(tw));
   knee = vec2(sg * (0.64 + 0.15 * fi + 0.06 * bend), hip.y + 0.22 - 0.03 * fi - 0.08 * bend);
+}
+// the claw of side sg from behind: hands on knees. It comes round from the front's rest pose as the card turn ends
+// (twBack 0.5 … 0.9) and rests on the second leg's knee, the hand lying on the joint with its fingers down over it,
+// the arm reaching out to it from the shell, the elbow a little up; it rides down and up
+// with the knee, so with the bounce
+ClawG clawBackG(float sg, float leg, float dir, float lift, vec4 tw) {
+  ClawG g0 = clawG(sg, ${M.CLAW.REST.toFixed(3)}, 0.0, lift), g = g0;
+  vec2 hip, knee, foot; legBackG(sg, 1, leg, dir, lift, tw, hip, knee, foot);
+  g.ax = normalize(vec2(sg * 0.35, -1.0));                     // the hand points down and a little out
+  g.inw = vec2(-g.ax.y, g.ax.x) * -sg;
+  g.hc = knee - g.ax * 0.05;                                    // the hand on the knee, its fingers over it
+  g.sh = backToWorld(vec2(sg * 0.40, 0.04), backC(lift, tw), backA(tw));
+  g.el = mix(g.sh, g.hc, 0.5) + vec2(0.0, 0.07);
+  vec2 base = g.hc + g.ax * 0.11, fd = rot(g.ax, -sg * 0.06), md = rot(g.ax, sg * 0.10);
+  g.fo = base - g.inw * 0.05; g.f1 = g.fo + fd * 0.20; g.f2 = g.f1 + rot(fd, sg * 0.85) * 0.12;
+  g.mo = base + g.inw * 0.05; g.m1 = g.mo + md * 0.19; g.m2 = g.m1 + rot(md, -sg * 0.85) * 0.12;
+  float e = smoothstep(0.5, 0.9, tw.x);
+  g.sh = mix(g0.sh, g.sh, e); g.el = mix(g0.el, g.el, e); g.hc = mix(g0.hc, g.hc, e);
+  g.ax = normalize(mix(g0.ax, g.ax, e)); g.inw = normalize(mix(g0.inw, g.inw, e));
+  g.fo = mix(g0.fo, g.fo, e); g.f1 = mix(g0.f1, g.f1, e); g.f2 = mix(g0.f2, g.f2, e);
+  g.mo = mix(g0.mo, g.mo, e); g.m1 = mix(g0.m1, g.m1, e); g.m2 = mix(g0.m2, g.m2, e);
+  return g;
 }`;
 
 const CRAB_VS = `#version 300 es
@@ -159,10 +181,11 @@ void main() {
   vec4 M = vec4(-m, -m, m, m);
   float lift = b.y;
   if (tw.x >= 0.5) {
-    // from behind: no claws or eyes (their boxes empty, so the fragment shader never evaluates them); the shell's box
-    // grown by the tip and the sink
+    // from behind: no eyes (their box empty, so the fragment shader never evaluates them), the claws on the knees; the
+    // shell's box grown by the tip and the sink
     vLegL = legBackBox(-1.0, b.x, aA.w, lift, tw) + M; vLegR = legBackBox(1.0, b.x, aA.w, lift, tw) + M;
-    vClawL = EMPTY; vClawR = EMPTY; vEyes = EMPTY;
+    vClawL = clawBox(clawBackG(-1.0, b.x, aA.w, lift, tw)) + M; vClawR = clawBox(clawBackG(1.0, b.x, aA.w, lift, tw)) + M;
+    vEyes = EMPTY;
     vBody = vec4(-0.75, -0.62, 0.75, 0.46 + lift) + M;
     return;
   }
@@ -212,14 +235,19 @@ vec2 sdClaw(vec2 p, ClawG g) {
   return vec2(limb, hand);
 }
 float smin(float a, float b, float k) { float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0); return mix(b, a, h) - k * h * (1.0 - h); }
-// the shell from behind, in the shell's own frame l: its smooth back (no teeth) joined to a rear lobe below that
-// sinks further on each bounce; dLobe the lobe alone (its seam is drawn on the shell), lc its centre
-float sdBack(vec2 l, float shape, float drop, float tip, out float dLobe, out vec2 lc) {
+// the shell from behind, in the shell's own frame l: its smooth back (no teeth), and below it the rear: two round
+// cheeks (a cartoon bum, our own shapes: two ellipses joined by a smooth min) that drop on each bounce, swing to the
+// tip's side and jiggle after the landing (flatter and wider while twBody, which lags, is still down and twDrop is
+// already back up). dShell the shell alone, d1, d2 the cheeks, m the middle of the cleft
+float sdBack(vec2 l, float shape, vec4 tw, out float dShell, out float d1, out float d2, out vec2 m) {
   float ry = mix(0.24, 0.32, shape), taper = mix(0.16, -0.10, fract(shape * 2.7));
   float rx = 0.5 * (1.0 + taper * clamp(l.y / ry, -1.0, 1.0));
-  lc = vec2(TW_SWAY * tip, -0.55 * ry - TW_REAR * drop);
-  dLobe = sdEllipse(l - lc, vec2(0.32, 0.16));
-  return smin(sdEllipse(l, vec2(rx, ry)), dLobe, 0.05);
+  dShell = sdEllipse(l, vec2(rx, ry));
+  float drop = clamp(tw.y, 0.0, 1.0), jig = clamp(tw.w, 0.0, 1.0) * (1.0 - drop);
+  m = vec2(TW_SWAY * clamp(tw.z, -1.0, 1.0), -0.45 * ry - TW_REAR * drop);
+  vec2 r = vec2(0.21 * (1.0 + 0.10 * jig), 0.19 * (1.0 - 0.14 * jig));
+  d1 = sdEllipse(l - m + vec2(0.17, 0.0), r); d2 = sdEllipse(l - m - vec2(0.17, 0.0), r);
+  return smin(dShell, smin(d1, d2, 0.03), 0.05);
 }
 // the crab from behind (twBack >= 0.5): legs bent wide, the back of the shell with its marking, the rear lobe. No eyes,
 // no claws, no sparks: fewer distance functions than the front
@@ -235,13 +263,12 @@ vec4 backView(vec2 p, vec3 shell, float hw) {
       dLeg = min(dLeg, min(sdSeg(p, hip, knee, 0.034, 0.030), sdSeg(p, knee, foot, 0.030, 0.012)));
     }
   }
-  float dB = 1e3, dLobe = 1e3, dMark = 1e3, dCleft = 1e3;
-  vec2 l = vec2(0.0);
+  float dB = 1e3, dShell = 1e3, d1 = 1e3, d2 = 1e3, dMark = 1e3;
+  vec2 l = vec2(0.0), m = vec2(0.0, -1e3);
   if (inBox(p, vBody)) {
     vec2 c = backC(lift, tw); float a = backA(tw);
     l = TW_PIVOT + rot(p - c - TW_PIVOT, -a);
-    vec2 lc; dB = sdBack(l, shape, clamp(tw.y, 0.0, 1.0), clamp(tw.z, -1.0, 1.0), dLobe, lc);
-    dCleft = sdSeg(l, lc - vec2(0.0, 0.16), lc - vec2(0.0, 0.07), 0.7 * hw, 0.7 * hw);   // the rear's cleft, short
+    dB = sdBack(l, shape, tw, dShell, d1, d2, m);
     // the marking: a cyan chevron across the back, where the front has its eyes, so the turn reads at once
     dMark = min(sdSeg(l, vec2(-0.25, -0.02), vec2(0.0, 0.14), ${TW.MARK.toFixed(3)}, ${TW.MARK.toFixed(3)}), sdSeg(l, vec2(0.0, 0.14), vec2(0.25, -0.02), ${TW.MARK.toFixed(3)}, ${TW.MARK.toFixed(3)}));
   }
@@ -250,12 +277,28 @@ vec4 backView(vec2 p, vec3 shell, float hw) {
   float rim = smoothstep(-0.02, 0.22, l.y);
   float sweep = exp(-pow((l.x - (2.0 * fract(leg) - 1.0) * 0.45) * 5.0, 2.0));
   vec3 edge = mix(shell * 1.15, rimC, rim * 0.85) * (1.0 + 1.6 * glint * sweep * rim);
-  vec3 cBody = shell * aB * (0.07 + 0.12 * smoothstep(-0.25, 0.0, dB)) + edge * line(dB, hw) + shell * 0.5 * (line(dLobe, 0.7 * hw) + fill(dCleft)) * aB;
-  float aM = fill(dMark) * aB;
+  vec3 cBody = shell * aB * (0.07 + 0.12 * smoothstep(-0.25, 0.0, dB)) + edge * line(dB, hw);
+  float aM = fill(dMark) * fill(dShell);
   cBody = cBody * (1.0 - aM) + uRim * 1.4 * aM;
+  // the cheeks over the shell: plump (a fill brightening to their edge), each with its outline, a soft shine up and
+  // out, and the cleft where the two meet, from their lower half down
+  float dC = min(d1, d2), aC = fill(dC);
+  vec2 q1 = l - m + vec2(0.17, 0.0), q2 = l - m - vec2(0.17, 0.0);
+  float shine = exp(-dot(q1 - vec2(-0.07, 0.07), q1 - vec2(-0.07, 0.07)) / 0.003) + exp(-dot(q2 - vec2(0.07, 0.07), q2 - vec2(0.07, 0.07)) / 0.003);
+  float cleft = line(d1 - d2, 0.6 * hw) * smoothstep(m.y + 0.10, m.y + 0.02, l.y);
+  vec3 cCheek = shell * (0.12 + 0.22 * smoothstep(-0.14, 0.0, dC) + 0.5 * shine) + shell * 1.15 * max(line(dC, hw), cleft);
+  cBody = cBody * (1.0 - aC) + cCheek * aC;
   float aLeg = fill(dLeg);
+  // the claws on the knees, in front of the legs and the shell
+  vec2 dL = inBox(p, vClawL) ? sdClaw(p, clawBackG(-1.0, leg, dir, lift, tw)) : vec2(1e3);
+  vec2 dR = inBox(p, vClawR) ? sdClaw(p, clawBackG(1.0, leg, dir, lift, tw)) : vec2(1e3);
+  float dHand = min(dL.y, dR.y), aH = fill(dHand), aL = fill(min(dL.x, dR.x));
+  vec3 cClaw = shell * (0.6 * aL * (1.0 - aH) + 0.45 * aH + 1.1 * line(dHand, hw));
+  float aClaw = max(aH, aL);
   vec3 col = cBody + (1.0 - aB) * shell * 0.5 * aLeg;
-  return vec4(col * light * uGain, max(aB, aLeg) * 0.92);
+  float a0 = max(aB, aLeg);
+  col = col * (1.0 - aClaw) + cClaw;
+  return vec4(col * light * uGain, max(a0, aClaw) * 0.92);
 }
 
 void main() {
