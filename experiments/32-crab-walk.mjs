@@ -11,10 +11,10 @@
 //              crab here and there stops, looks, turns; across a section the hue changes and every row turns round
 //   kick       the claws snap shut on the kick, a small spark at the tip; no beat: the music's own kicks snap them;
 //              silence: the crabs walk slowly and the claws only sway
-// Drawing: each crab is one instanced quad (five vec4s straight from the maths' pack(), the layout at the top of
+// Drawing: each crab is one instanced quad (four vec4s straight from the maths' pack(), the layout at the top of
 // 32-crab-walk-math.mjs) whose fragment shader draws it from distance functions, front-on and walking sideways:
 // eight legs behind the shell, the shell with its own seeded outline, two eye stalks, two arms and claws in front.
-// The twerk (a4): the quad's width squeezes like a card turned over, and past the half turn the crab is drawn from
+// The twerk (RAISE < 0, its numbers in the slots the maths names in TW_SLOT): the quad's width squeezes like a card turned over, and past the half turn the crab is drawn from
 // behind (the back of the shell with its own marking over a rear lobe that bounces, the legs bent wide, no eyes and
 // no claws, so it costs less than the front).
 // Lines carry a pixel floor and fwidth edges. The cost is per pixel (2560x1440 on the box), so the vertex shader gives
@@ -36,10 +36,11 @@ const clamp01 = x => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0);
 // the crab's quad in body widths around its body centre (y up): wide enough for the feet and a raised claw
 const BOX = { X: 1.25, Y0: -0.62, Y1: 1.3 };
 // the twerk's sizes in body widths (radians for the tip), all inside BOX: at twBody 1 the body sinks by SINK, at twDrop
-// 1 the rear lobe by REAR more (its lowest edge then about 0.5 below the body's centre, the feet's line; BOX.Y0 is
-// 0.62), at twTip ±1 the shell tips by TIP round PIVOT (its far side moves about 0.13); the card turn's width never
+// 1 the rear lobe by REAR more (its lowest edge then about 0.55 below the body's centre, just under the feet's line;
+// BOX.Y0 is 0.62), at twTip ±1 the shell tips by TIP round PIVOT (its far side moves about 0.13) and the lobe swings
+// SWAY further to that side; the card turn's width never
 // falls below CARD_FLOOR; MARK the chevron's stroke radius (2 px across on a far crab)
-export const TW = { SINK: 0.08, REAR: 0.10, TIP: 0.22, PIVOT: 0.20, CARD_FLOOR: 0.06, MARK: 0.036 };
+export const TW = { SINK: 0.08, REAR: 0.15, TIP: 0.22, SWAY: 0.06, PIVOT: 0.20, CARD_FLOOR: 0.06, MARK: 0.036 };
 // how far the body travels while one pair of feet is planted (half a LEG cycle), in body widths: the feet are drawn
 // sliding back by this much, so the maths' walk (LEGS.STRIDE, a whole cycle) covers it and they stay put
 export const STRIDE = M.LEGS.STRIDE / 2;
@@ -92,18 +93,18 @@ void eyeG(float sg, float leg, float eye, float lift, out vec2 a, out vec2 b) {
 // ---- the twerk from behind (tw = twBack, twDrop, twTip, twBody; drawn for twBack >= 0.5). The sizes, in body widths,
 // are capped so the crab stays inside the quad's box (BOX) and its part boxes: the body sinks by TW_SINK at twBody 1,
 // the rear lobe by TW_REAR more at twDrop 1, and the shell tips by TW_TIP radians round a point above its centre
-const float TW_SINK = ${TW.SINK.toFixed(3)}, TW_REAR = ${TW.REAR.toFixed(3)}, TW_TIP = ${TW.TIP.toFixed(3)};
+const float TW_SINK = ${TW.SINK.toFixed(3)}, TW_REAR = ${TW.REAR.toFixed(3)}, TW_TIP = ${TW.TIP.toFixed(3)}, TW_SWAY = ${TW.SWAY.toFixed(3)};
 const vec2 TW_PIVOT = vec2(0.0, ${TW.PIVOT.toFixed(3)});
 vec2 backC(float lift, vec4 tw) { return vec2(0.0, lift - TW_SINK * clamp(tw.w, 0.0, 1.0)); }
 float backA(vec4 tw) { return TW_TIP * clamp(tw.z, -1.0, 1.0); }   // twTip < 0: the rear swings to the left
 vec2 backToWorld(vec2 l, vec2 c, float a) { return c + TW_PIVOT + rot(l - TW_PIVOT, a); }
 // leg i of side sg from behind: the foot exactly where the front's is (it does not move), the hip carried by the
-// shell, the knee out to the side above the hip-foot line, wider as the rear sinks
+// shell, the knee high and out like the front's, pushed wider and lower as the rear sinks (the legs bend with it)
 void legBackG(float sg, int i, float leg, float dir, float lift, vec4 tw, out vec2 hip, out vec2 knee, out vec2 foot) {
   vec2 h0, k0; legG(sg, i, leg, dir, lift, h0, k0, foot);
-  float fi = float(i), drop = clamp(tw.y, 0.0, 1.0);
+  float fi = float(i), bend = max(clamp(tw.y, 0.0, 1.0), clamp(tw.w, 0.0, 1.0));
   hip = backToWorld(vec2(sg * (0.42 - 0.04 * fi), -0.07 * fi), backC(lift, tw), backA(tw));
-  knee = 0.5 * (hip + foot) + vec2(sg * (0.20 + 0.02 * fi) * (1.0 + 0.3 * drop), 0.15 - 0.02 * fi);
+  knee = vec2(sg * (0.64 + 0.15 * fi + 0.06 * bend), hip.y + 0.22 - 0.03 * fi - 0.08 * bend);
 }`;
 
 const CRAB_VS = `#version 300 es
@@ -113,11 +114,10 @@ layout(location = 1) in vec4 aB;   // leg, bounce, eye, light
 layout(location = 2) in vec4 aC;   // clawL, clawR, sparkL, sparkR
 layout(location = 3) in vec4 aD;   // hue, shape, raise, glint
 layout(location = 4) in float aCorner;
-layout(location = 5) in vec4 aE;   // twBack, twDrop, twTip, twBody (the twerk)
 uniform vec2 uRes;
 uniform float uShift;              // -1, 0, +1 frame widths: the wrap
 out vec2 vP;                       // body widths from the body's rest centre, y up
-flat out vec4 vA, vB, vC, vD, vE;
+flat out vec4 vA, vB, vC, vD, vE;  // vE: the twerk (twBack, twDrop, twTip, twBody), 0 when not twerking
 // each part's box (min x, min y, max x, max y) in body widths, grown by a margin past which its fill and outline are
 // exactly 0: the fragment shader skips a part's distance functions outside its box, so the pixels do not change
 flat out vec4 vLegL, vLegR, vClawL, vClawR, vEyes, vBody;
@@ -143,28 +143,32 @@ void main() {
   int v = int(aCorner + 0.5);
   vec2 c = vec2((v == 1 || v == 2 || v == 4) ? 1.0 : 0.0, (v == 2 || v == 4 || v == 5) ? 1.0 : 0.0);
   vec2 lp = vec2(mix(-${BOX.X.toFixed(2)}, ${BOX.X.toFixed(2)}, c.x), mix(${BOX.Y0.toFixed(2)}, ${BOX.Y1.toFixed(2)}, c.y));
+  // the twerk rides in the 16 floats (the maths' interface): RAISE < 0 is −twBack, and then SPARK_L, EYE, SPARK_R are
+  // twDrop, twTip, twBody; while it twerks the slots' own meanings are off: no sparks, no eye lean, no raise
+  vec4 b = aB, k = aC, d = aD, tw = vec4(0.0);
+  if (aD.z < 0.0) { tw = vec4(-aD.z, aC.z, aB.z, aC.w); b.z = 0.0; k.zw = vec2(0.0); d.z = 0.0; }
   float s = aA.z * uRes.y / 540.0;                       // px per body width
   float sq = 0.8 + 0.2 * min(1.0, abs(aA.w) * 1.5);      // a crab turning round narrows for a moment
-  if (aE.x > 0.0) sq *= max(${TW.CARD_FLOOR.toFixed(2)}, abs(cos(PI * aE.x)));   // the twerk's card turn (never quite gone)
+  if (tw.x > 0.0) sq *= max(${TW.CARD_FLOOR.toFixed(2)}, abs(cos(PI * tw.x)));   // the twerk's card turn (never quite gone)
   vec2 P = vec2((aA.x + uShift) * uRes.x, (1.0 - aA.y) * uRes.y) + vec2(lp.x * sq, lp.y) * s;
   gl_Position = vec4(P / uRes * 2.0 - 1.0, 0.0, 1.0);
-  vP = lp; vA = aA; vB = aB; vC = aC; vD = aD; vE = aE;
+  vP = lp; vA = aA; vB = b; vC = k; vD = d; vE = tw;
   // the margin: the thickest part's radius (or its 1-px floor), the outline and its soft edge, and as much again
   float px = 0.75 * length(vec2(1.0 / (s * sq), 1.0 / s));
   float m = 2.0 * (0.06 + max(0.016, 0.8 * px) + 1.6 * px) + 0.05;
   vec4 M = vec4(-m, -m, m, m);
-  float lift = aB.y;
-  if (aE.x >= 0.5) {
+  float lift = b.y;
+  if (tw.x >= 0.5) {
     // from behind: no claws or eyes (their boxes empty, so the fragment shader never evaluates them); the shell's box
     // grown by the tip and the sink
-    vLegL = legBackBox(-1.0, aB.x, aA.w, lift, aE) + M; vLegR = legBackBox(1.0, aB.x, aA.w, lift, aE) + M;
+    vLegL = legBackBox(-1.0, b.x, aA.w, lift, tw) + M; vLegR = legBackBox(1.0, b.x, aA.w, lift, tw) + M;
     vClawL = EMPTY; vClawR = EMPTY; vEyes = EMPTY;
     vBody = vec4(-0.75, -0.62, 0.75, 0.46 + lift) + M;
     return;
   }
-  vLegL = legBox(-1.0, aB.x, aA.w, lift) + M; vLegR = legBox(1.0, aB.x, aA.w, lift) + M;
-  vClawL = clawBox(clawG(-1.0, aC.x, aD.z, lift)) + M; vClawR = clawBox(clawG(1.0, aC.y, aD.z, lift)) + M;
-  vec2 ea, eb, fa, fb; eyeG(-1.0, aB.x, aB.z, lift, ea, eb); eyeG(1.0, aB.x, aB.z, lift, fa, fb);
+  vLegL = legBox(-1.0, b.x, aA.w, lift) + M; vLegR = legBox(1.0, b.x, aA.w, lift) + M;
+  vClawL = clawBox(clawG(-1.0, k.x, d.z, lift)) + M; vClawR = clawBox(clawG(1.0, k.y, d.z, lift)) + M;
+  vec2 ea, eb, fa, fb; eyeG(-1.0, b.x, b.z, lift, ea, eb); eyeG(1.0, b.x, b.z, lift, fa, fb);
   vEyes = grow(grow(grow(grow(EMPTY, ea), eb), fa), fb) + M + vec4(-0.06, -0.06, 0.06, 0.06);   // the eyes round b
   vBody = vec4(-0.6, -0.34 + lift, 0.6, 0.34 + lift) + M;   // rx ≤ 0.5 × 1.16, ry ≤ 0.32, the teeth 0.006
 }`;
@@ -209,11 +213,12 @@ vec2 sdClaw(vec2 p, ClawG g) {
 }
 float smin(float a, float b, float k) { float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0); return mix(b, a, h) - k * h * (1.0 - h); }
 // the shell from behind, in the shell's own frame l: its smooth back (no teeth) joined to a rear lobe below that
-// sinks further on each bounce; dLobe the lobe alone (its seam is drawn on the shell)
-float sdBack(vec2 l, float shape, float drop, out float dLobe) {
+// sinks further on each bounce; dLobe the lobe alone (its seam is drawn on the shell), lc its centre
+float sdBack(vec2 l, float shape, float drop, float tip, out float dLobe, out vec2 lc) {
   float ry = mix(0.24, 0.32, shape), taper = mix(0.16, -0.10, fract(shape * 2.7));
   float rx = 0.5 * (1.0 + taper * clamp(l.y / ry, -1.0, 1.0));
-  dLobe = sdEllipse(l - vec2(0.0, -0.55 * ry - TW_REAR * drop), vec2(0.30, 0.15));
+  lc = vec2(TW_SWAY * tip, -0.55 * ry - TW_REAR * drop);
+  dLobe = sdEllipse(l - lc, vec2(0.32, 0.16));
   return smin(sdEllipse(l, vec2(rx, ry)), dLobe, 0.05);
 }
 // the crab from behind (twBack >= 0.5): legs bent wide, the back of the shell with its marking, the rear lobe. No eyes,
@@ -230,12 +235,13 @@ vec4 backView(vec2 p, vec3 shell, float hw) {
       dLeg = min(dLeg, min(sdSeg(p, hip, knee, 0.034, 0.030), sdSeg(p, knee, foot, 0.030, 0.012)));
     }
   }
-  float dB = 1e3, dLobe = 1e3, dMark = 1e3;
+  float dB = 1e3, dLobe = 1e3, dMark = 1e3, dCleft = 1e3;
   vec2 l = vec2(0.0);
   if (inBox(p, vBody)) {
     vec2 c = backC(lift, tw); float a = backA(tw);
     l = TW_PIVOT + rot(p - c - TW_PIVOT, -a);
-    dB = sdBack(l, shape, clamp(tw.y, 0.0, 1.0), dLobe);
+    vec2 lc; dB = sdBack(l, shape, clamp(tw.y, 0.0, 1.0), clamp(tw.z, -1.0, 1.0), dLobe, lc);
+    dCleft = sdSeg(l, lc - vec2(0.0, 0.16), lc - vec2(0.0, 0.07), 0.7 * hw, 0.7 * hw);   // the rear's cleft, short
     // the marking: a cyan chevron across the back, where the front has its eyes, so the turn reads at once
     dMark = min(sdSeg(l, vec2(-0.25, -0.02), vec2(0.0, 0.14), ${TW.MARK.toFixed(3)}, ${TW.MARK.toFixed(3)}), sdSeg(l, vec2(0.0, 0.14), vec2(0.25, -0.02), ${TW.MARK.toFixed(3)}, ${TW.MARK.toFixed(3)}));
   }
@@ -244,7 +250,7 @@ vec4 backView(vec2 p, vec3 shell, float hw) {
   float rim = smoothstep(-0.02, 0.22, l.y);
   float sweep = exp(-pow((l.x - (2.0 * fract(leg) - 1.0) * 0.45) * 5.0, 2.0));
   vec3 edge = mix(shell * 1.15, rimC, rim * 0.85) * (1.0 + 1.6 * glint * sweep * rim);
-  vec3 cBody = shell * aB * (0.07 + 0.12 * smoothstep(-0.25, 0.0, dB)) + edge * line(dB, hw) + shell * 0.5 * line(dLobe, 0.7 * hw) * aB;
+  vec3 cBody = shell * aB * (0.07 + 0.12 * smoothstep(-0.25, 0.0, dB)) + edge * line(dB, hw) + shell * 0.5 * (line(dLobe, 0.7 * hw) + fill(dCleft)) * aB;
   float aM = fill(dMark) * aB;
   cBody = cBody * (1.0 - aM) + uRim * 1.4 * aM;
   float aLeg = fill(dLeg);
@@ -407,7 +413,7 @@ export function createScene() {
   let gl = null, W = 0, H = 0, progs = null, T = null, floatOk = false, scale = 0.5;
   let inst = null, cornerBuf = null, fullVao = null;
   const data = new Float32Array(M.CROWD.MAX * F);
-  const st = { seed: 1, world: null, lastT: null, frames: 0, metrics: {}, viewOut: null, pending: [], triggerLog: [], triggerEnv: [0, 0], pose: null, n: 0 };
+  const st = { seed: 1, world: null, lastT: null, frames: 0, metrics: {}, viewOut: null, pending: [], triggerLog: [], triggerEnv: [0, 0], pose: null, n: 0, twerk: 1 };
 
   function compile(vs, fs) {
     const p = gl.createProgram();
@@ -469,8 +475,9 @@ export function createScene() {
   }
   function setRenderScale(s) { if (Number.isFinite(s)) { scale = Math.max(0.25, Math.min(1, s)); if (gl && W && H) { const w = W, h = H; W = 0; resize(w, h); } } return scale; }
 
-  function init(g, { width, height, seed = 1, renderScale = 0.5 }) {
-    gl = g; st.seed = Math.max(1, Math.round(+seed) || 1); scale = Math.max(0.25, Math.min(1, +renderScale || 0.5));
+  // twerk: the twerk's rate 0 … 2 (the host's detail, whole numbers, passed to init; a 'twerk' control overrides it)
+  function init(g, { width, height, seed = 1, renderScale = 0.5, twerk = 1 }) {
+    gl = g; st.seed = Math.max(1, Math.round(+seed) || 1); st.twerk = Number.isFinite(+twerk) ? Math.max(0, Math.min(2, +twerk)) : 1; scale = Math.max(0.25, Math.min(1, +renderScale || 0.5));
     floatOk = !!gl.getExtension('EXT_color_buffer_float');
     progs = { crab: compile(CRAB_VS, CRAB_FS), down: compile(VS_FULL, DOWN_FS), final: compile(VS_FULL, FINAL_FS(false)) };
     if (floatOk) Object.assign(progs, { sand: compile(VS_FULL, SAND_FS), finalTex: compile(VS_FULL, FINAL_FS(true)) });
@@ -480,8 +487,7 @@ export function createScene() {
     gl.bindVertexArray(vao);
     gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 1, gl.FLOAT, false, 4, 0); gl.vertexAttribDivisor(4, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW);
-    // a0 … a3 at locations 0 … 3, a4 (the twerk) at 5: aCorner keeps 4
-    for (let k = 0; k < 5; k++) { const loc = k < 4 ? k : 5; gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, F * 4, k * 16); gl.vertexAttribDivisor(loc, 1); }
+    for (let k = 0; k < 4; k++) { gl.enableVertexAttribArray(k); gl.vertexAttribPointer(k, 4, gl.FLOAT, false, F * 4, k * 16); gl.vertexAttribDivisor(k, 1); }
     gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, null);
     inst = { buf, vao }; fullVao = gl.createVertexArray();
     st.world = M.crowdCreate(st.seed);
@@ -500,11 +506,11 @@ export function createScene() {
   // Play pressed (or a new slot): the beat's bookkeeping starts clean; the crowd keeps walking
   function reset() { st.lastT = null; st.pending = []; }
 
-  // triggers: 1 everyone turns round, 2 the wave
+  // triggers: 1 everyone turns round, 2 the wave, 3 everybody twerks (one bar, a third of the crowd)
   function press(slot, holdMs = 0, now = performance.now()) {
     const e = { t: now, slot: `trigger${slot}`, holdMs, firedAt: null, quantisedTo: now, fired: null };
     st.triggerLog.push(e); if (st.triggerLog.length > 256) st.triggerLog.shift();
-    if (slot !== 1 && slot !== 2) { e.fired = false; return false; }
+    if (slot !== 1 && slot !== 2 && slot !== 3) { e.fired = false; return false; }
     st.pending.push({ slot, e });
     return true;
   }
@@ -524,14 +530,14 @@ export function createScene() {
       n = Math.min(st.pose.n, M.CROWD.MAX); data.set(st.pose.data.subarray(0, n * F));
       st.metrics = { crabs: n, posed: true };
     } else {
-      const trig = { turn: false, wave: false };
-      for (const { slot, e } of st.pending.splice(0)) { if (slot === 1) trig.turn = true; else trig.wave = true; e.fired = true; e.firedAt = now; }
+      const trig = { turn: false, wave: false, everybody: false };
+      for (const { slot, e } of st.pending.splice(0)) { if (slot === 1) trig.turn = true; else if (slot === 2) trig.wave = true; else trig.everybody = true; e.fired = true; e.firedAt = now; }
       // audio-in's energy in the maths' terms: the bass from sub and kick, the highs from presence and air (as 29, 30)
       const E = energy || {}, bands = E.bands || {};
       const en = { kick: clamp01(E.kick), level: clamp01(E.level), bass: clamp01(((bands.sub || 0) + (bands.kick || 0)) / 2), highs: clamp01(((bands.presence || 0) + (bands.air || 0)) / 2) };
       st.world.aspect = fw / Math.max(1, fh);
       const inp = { t: tNow, dt, beats: Number.isFinite(beats) ? beats : 0, bpb, bpm: bpm > 0 ? bpm : 120, w, gain, energy: en, kicks: Array.isArray(kicks) ? kicks : [] };
-      const knobs = { beat: M.beatKnobOf(gain), speed: clamp01(ctl.speed ?? 0.5), crowd: clamp01(ctl.crowd ?? 0.5), colour: clamp01(ctl.colour ?? 0.5) };
+      const knobs = { beat: M.beatKnobOf(gain), speed: clamp01(ctl.speed ?? 0.5), crowd: clamp01(ctl.crowd ?? 0.5), colour: clamp01(ctl.colour ?? 0.5), twerk: Number.isFinite(ctl.twerk) ? ctl.twerk : st.twerk };
       st.metrics = { ...M.worldStep(st.world, inp, knobs, trig) };
       n = M.pack(st.world, data);
     }
@@ -582,7 +588,7 @@ export function createScene() {
   return {
     id: '32-crab-walk', title: '32 · Crab Walk',
     init, resize, frame, dispose, press, release, reset, setRenderScale,
-    trigger(name) { const i = ['turn', 'wave'].indexOf(name); return i >= 0 ? press(i + 1) : false; },
+    trigger(name) { const i = ['turn', 'wave', 'everybody'].indexOf(name); return i >= 0 ? press(i + 1) : false; },
     qa: { get view() { return st.viewOut; }, get metrics() { return st.metrics; }, get triggerLog() { return st.triggerLog; }, get triggerEnv() { return st.triggerEnv; },
       get world() { return st.world; }, get frames() { return st.frames; }, get renderScale() { return scale; },
       // stills: draw this packed buffer (CRAB_FLOATS a crab, LAYOUT) in place of the maths until pose(null)
