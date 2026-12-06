@@ -572,7 +572,6 @@ function writeFloats(W, c, { clawL = CLAW.REST, clawR = CLAW.REST, sparkL = 0, s
   f[L.LEG] = frac(c.cyc); f[L.BOUNCE] = bounce; f[L.EYE] = eye; f[L.LIGHT] = c.light;
   f[L.CLAW_L] = clamp01(clawL); f[L.CLAW_R] = clamp01(clawR); f[L.SPARK_L] = clamp01(sparkL); f[L.SPARK_R] = clamp01(sparkR);
   f[L.HUE] = clamp01(hue + c.hueOff); f[L.SHAPE] = c.shape; f[L.RAISE] = clamp01(raise); f[L.GLINT] = clamp01(glint);
-  f[L.TW_BACK] = 0; f[L.TW_DROP] = 0; f[L.TW_TIP] = 0; f[L.TW_BODY] = 0;   // the twerk: the maths fills these (3 Dec)
   if (f[L.LEG] >= 1) f[L.LEG] = 0;   // a Float32 rounding of 0.99999999 to 1
   if (f[L.X] >= 1) f[L.X] = 0;
 }
@@ -733,12 +732,14 @@ export function worldStep(W, inp = {}, knobs = {}, trig = {}) {
       ENV.BASS * W.bass + BT.hop * Math.max(sL, sR));
     const eye = held ? 0 : clampN(EYE.LEAN * c.dir + EYE.BOB * Math.sin(4 * Math.PI * leg) * gate, -1, 1);
     writeFloats(W, c, { clawL: held ? rest : claw('L'), clawR: held ? rest : claw('R'), sparkL: sL, sparkR: sR, hue, glint: ENV.GLINT_K * W.highs, bounce, eye, raise });
+    // the twerk rides in the 16 floats (the interface): RAISE = −twBack, and SPARK_L, EYE, SPARK_R its pose (no spark,
+    // no eyes while it twerks). At twBack exactly 0 (its first frame, the end of the turn back) it is not twerking
     if (held) {
       const P = twerkAt(twU, c.twL, W.pose), f = c.f;
-      f[LAYOUT.TW_BACK] = P.back; f[LAYOUT.TW_DROP] = P.drop; f[LAYOUT.TW_TIP] = P.tip; f[LAYOUT.TW_BODY] = P.body;
+      if (P.back > 0) { f[TW_SLOT.BACK] = -P.back; f[TW_SLOT.DROP] = P.drop; f[TW_SLOT.TIP] = P.tip; f[TW_SLOT.BODY] = P.body; }
     }
     if (!shown) continue;
-    if (c.f[LAYOUT.TW_BACK] > 0) twerking++;
+    if (c.f[LAYOUT.RAISE] < 0) twerking++;
     rowsShown.add(c.row);
     if (sL > 0 || sR > 0) sparks++;
     if (c.stop > 0.5) stopped++;

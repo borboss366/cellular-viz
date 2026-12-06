@@ -25,6 +25,12 @@ function run(W, { secs, bpm = 128, bpb = 4, w = 1, gain = 1, knobs = {}, t0 = 0,
   }
 }
 const shown = W => W.crabs.slice(0, W.n);
+// the twerk as the shader decodes it from one crab's floats (the interface: twerking while RAISE < 0)
+const TWZ = Object.freeze({ back: 0, drop: 0, tip: 0, body: 0 });
+const twOf = (f, o = 0) => (f[o + L.RAISE] < 0
+  ? { back: -f[o + L.RAISE], drop: f[o + M.TW_SLOT.DROP], tip: f[o + M.TW_SLOT.TIP], body: f[o + M.TW_SLOT.BODY] } : TWZ);
+// each twerk number's range, from its slot's RANGE (back is −RAISE, so 0 … 1)
+const TW_RANGE = { back: [0, -M.RANGE.RAISE[0]], drop: M.RANGE.SPARK_L, tip: M.RANGE.EYE, body: M.RANGE.SPARK_R };
 
 test('32 crowd: the same seed gives the same crowd and the same run (pack deepEqual); another seed another crowd', () => {
   const go = seed => {
@@ -266,13 +272,15 @@ test('32 walk: a crab leaving one edge enters at the other', () => {
 
 test('32 wave: claws go up across the frame, left to right, each crab once; a press during it is ignored', () => {
   const W = M.crowdCreate(12), ups = new Map(), at = new Map();
+  let twerking = 0;
   run(W, { secs: 6, knobs: { crowd: 1 }, input: (inp, trig, f) => { if (f === 30 || f === 90) trig.wave = true; }, each: (W, t, b, f) => {
     for (const c of shown(W)) {
       const was = (ups.get(c.i) || { n: 0, up: false });
       const up = c.waveRaise > 0.5;
       if (up && !was.up) { was.n++; at.set(c.i, { t, x: c.waveAt === null ? null : c.waveAt }); }
       was.up = up; ups.set(c.i, was);
-      assert.ok(c.f[L.RAISE] >= c.waveRaise - 1e-6);
+      // a crab with its back turned has no claws to raise: the twerk holds RAISE (< 0) and the wave passes it
+      if (c.f[L.RAISE] < 0) twerking++; else assert.ok(c.f[L.RAISE] >= c.waveRaise - 1e-6);
     }
     if (f === 60) assert.equal(W.metrics.wave, 1);
   } });
@@ -280,7 +288,7 @@ test('32 wave: claws go up across the frame, left to right, each crab once; a pr
   assert.ok(counts.every(n => n === 1), `wave counts ${counts}`);
   const order = shown(W).map(c => at.get(c.i).t).sort((a, b) => a - b);
   assert.equal(W.metrics.wave, 0);
-  log(`wave: ${counts.length} crabs reached once each, from ${order[0].toFixed(2)} s to ${order[order.length - 1].toFixed(2)} s (pressed at 0.50 s, again at 1.50 s: ignored)`);
+  log(`wave: ${counts.length} crabs reached once each, from ${order[0].toFixed(2)} s to ${order[order.length - 1].toFixed(2)} s (pressed at 0.50 s, again at 1.50 s: ignored); ${twerking} crab-frames twerking meanwhile (RAISE < 0)`);
 });
 
 test('32 section: the hue changes with the colour knob at the top, every row turns round (dir through 0); the turn button too', () => {
@@ -382,6 +390,7 @@ test('32 ranges: every float of every crab in its LAYOUT range over minutes of s
   let checked = 0;
   for (const [si, knobs] of settings.entries()) {
     const W = M.crowdCreate(20 + si), seen = Object.fromEntries(names.map(k => [k, [Infinity, -Infinity]]));
+    const tw = Object.fromEntries(Object.keys(TWZ).map(k => [k, [Infinity, -Infinity]]));
     const secs = 150;
     run(W, { secs, bpm: [100, 128, 174, 140][si], knobs, gain: Math.pow(3, 2 * knobs.beat - 1), input: (inp, trig, f) => {
       const t = inp.t, s = Math.floor(t / 20) % 3;   // beat, no-beat, silence in turn
@@ -398,9 +407,17 @@ test('32 ranges: every float of every crab in its LAYOUT range over minutes of s
         if (k === 'LEG' || k === 'X') assert.ok(v < 1);
         seen[k][0] = Math.min(seen[k][0], v); seen[k][1] = Math.max(seen[k][1], v); checked++;
       }
+      for (let j = 0; j < n; j++) {
+        const z = twOf(out, j * F);
+        if (z === TWZ) continue;
+        for (const k of Object.keys(TWZ)) { const [lo, hi] = TW_RANGE[k]; assert.ok(z[k] >= lo && z[k] <= hi, `${k} ${z[k]}`); tw[k][0] = Math.min(tw[k][0], z[k]); tw[k][1] = Math.max(tw[k][1], z[k]); }
+        assert.ok(z.back > 0 && z.body <= 1);
+      }
     } });
-    if (knobs.twerk === 0) assert.ok(seen.TW_BACK[1] === 0, 'twerk knob 0: no twerk'); else assert.ok(seen.TW_BACK[1] > 0.9 && seen.TW_DROP[1] > 0.8 && seen.TW_BODY[1] > 0.8 && seen.TW_TIP[0] < -0.8 && seen.TW_TIP[1] > 0.8, `the twerk ran: ${JSON.stringify(seen)}`);
-    log(`setting ${JSON.stringify(knobs)}: ${names.map(k => `${k} ${seen[k][0].toFixed(2)}…${seen[k][1].toFixed(2)}`).join(', ')}`);
+    if (knobs.twerk === 0) assert.ok(seen.RAISE[0] >= 0 && tw.back[1] === -Infinity, 'twerk knob 0: no twerk, RAISE never < 0');
+    else assert.ok(tw.back[1] > 0.9 && tw.drop[1] > 0.8 && tw.body[1] > 0.8 && tw.tip[0] < -0.8 && tw.tip[1] > 0.8, `the twerk ran: ${JSON.stringify(tw)}`);
+    log(`setting ${JSON.stringify(knobs)}: ${names.map(k => `${k} ${seen[k][0].toFixed(2)}…${seen[k][1].toFixed(2)}`).join(', ')}` +
+      (knobs.twerk === 0 ? '' : `; twerking: ${Object.keys(TWZ).map(k => `${k} ${tw[k][0].toFixed(2)}…${tw[k][1].toFixed(2)}`).join(', ')}`));
   }
   log(`${checked} floats checked`);
   for (const k of M.METRICS) assert.ok(k in M.crowdCreate(1).metrics);
@@ -424,7 +441,7 @@ test('32 twerk pose: twerkAt — back ≥ 0.5 for exactly L beats, drop exactly 
       if (u <= T && back < prevBack) monoUp = false;
       if (u >= Lb && back > prevBack) monoDown = false;
       prevBack = back;
-      for (const [k, v] of Object.entries(o)) { const [lo, hi] = M.RANGE[`TW_${k.toUpperCase()}`]; assert.ok(v >= lo && v <= hi, `${k} ${v}`); }
+      for (const [k, v] of Object.entries(o)) { const [lo, hi] = TW_RANGE[k]; assert.ok(v >= lo && v <= hi, `${k} ${v}`); }
       if (u < T || u > Lb - T) assert.equal(drop, 0, `drop outside the shake, u ${u}`);
       assert.ok(Math.abs(Math.abs(tip) - drop) < 1e-15, 'tip follows drop');
       if (tip !== 0) { const s = Math.sign(tip); if (prevTipSign && s !== prevTipSign) flips++; prevTipSign = s; }
@@ -459,7 +476,7 @@ function twerkRun(seed, opts) {
         let e = eps.get(key);
         if (!e) { e = { i: c.i, row: c.row, B0: c.twB0, L: c.twL, ev: c.twEv, before: p, frames: [] }; eps.set(key, e); starts.push(e); }
         if (!opts.light) e.frames.push({ t, beats, u: beats - c.twB0, hold: c.twHold, x: c.f[L.X], leg: c.f[L.LEG], dir: c.f[L.DIR], size: c.size,
-          back: c.f[L.TW_BACK], drop: c.f[L.TW_DROP], tip: c.f[L.TW_TIP], body: c.f[L.TW_BODY], clawL: c.f[L.CLAW_L], clawR: c.f[L.CLAW_R],
+          ...twOf(c.f), raise: c.f[L.RAISE], clawL: c.f[L.CLAW_L], clawR: c.f[L.CLAW_R],
           sparkL: c.f[L.SPARK_L], sparkR: c.f[L.SPARK_R], eye: c.f[L.EYE], aspect: W.aspect });
       }
       prev.set(c.i, { x: c.f[L.X], dir: c.f[L.DIR], beats });
@@ -528,7 +545,10 @@ test('32 twerk: the feet stay put (X, LEG, DIR held, footWorldPx unchanged); it 
         heldFrames++;
       }
       if (b.u <= H) {
-        assert.equal(b.sparkL, 0); assert.equal(b.sparkR, 0); assert.equal(b.eye, 0); assert.equal(b.clawL, b.clawR);
+        // RAISE < 0: SPARK_L, EYE, SPARK_R are the twerk's (no spark); at twBack 0 (the edges) no spark and eyes level
+        if (b.back > 0) assert.ok(b.raise < 0 && b.sparkL === b.drop && b.eye === b.tip && b.sparkR === b.body);
+        else { assert.equal(b.sparkL, 0); assert.equal(b.sparkR, 0); assert.equal(b.eye, 0); }
+        assert.equal(b.clawL, b.clawR);
         assert.ok(b.clawL >= M.CLAW.REST - 1e-6 && b.clawL <= M.CLAW.REST + M.CLAW.SWAY + 1e-6, `claw at rest ${b.clawL}`);
       } else assert.equal(b.back, 0);
     }
@@ -596,41 +616,48 @@ test('32 twerk: none without a clock, none in silence; one under way when the be
   log(`no starts with no beat, in silence, or with a beat but a silent room (button pressed too); the beat lost at ${cut.toFixed(2)} s: ${under.length} under way finished, ${after.length} after`);
 });
 
-test('32 twerk: knob 0 gives exactly today\'s floats (a0 … a3 equal to the maths before the twerk, a4 all 0)', async t => {
+// main's maths, as it is on origin/main (git show into the test's tmp dir), while main has no twerk; once this branch
+// is merged, main's file has the twerk and the comparison falls back to the last maths before it (4021904, PR #449)
+const BEFORE_TWERK = ['origin/main', 'main', '4021904'];
+test('32 twerk: knob 0 gives exactly main\'s floats (pack() deepEqual against main\'s maths, same seed and inputs, 2 min, every button)', async t => {
   const { execFileSync } = await import('node:child_process'), fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path');
-  let Old;
-  try {
-    const src = execFileSync('git', ['show', '4021904:experiments/32-crab-walk-math.mjs'], { cwd: path.dirname(new URL(import.meta.url).pathname), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'crab32-')), 'before-twerk.mjs');
+  const cwd = path.dirname(new URL(import.meta.url).pathname);
+  let Old = null, ref = null;
+  for (const r of BEFORE_TWERK) {
+    let src;
+    try { src = execFileSync('git', ['show', `${r}:experiments/32-crab-walk-math.mjs`], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { continue; }
+    if (/twerk/i.test(src)) continue;   // main has taken the twerk: compare with the maths before it
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'crab32-')), 'main-math.mjs');
     fs.writeFileSync(file, src);
-    Old = await import(file);
-  } catch { t.skip('the maths before the twerk (4021904, on main) is not in this checkout\'s git'); return; }
-  assert.equal(Old.CRAB_FLOATS, 16);
-  const go = (Mod, twerk) => {
+    Old = await import(file); ref = r;
+    break;
+  }
+  if (!Old) { t.skip(`main's maths before the twerk (${BEFORE_TWERK.join(', ')}) is not in this checkout's git`); return; }
+  assert.equal(Old.CRAB_FLOATS, F); assert.deepEqual(Old.LAYOUT, L);
+  const go = (Mod, knobs) => {
     const W = Mod.crowdCreate(19), out = new Float32Array(Mod.CROWD.MAX * Mod.CRAB_FLOATS), packs = [];
     for (let f = 0; f <= 60 * 120; f++) {
       const tt = f * FRAME, s = Math.floor(tt / 20) % 3;
       const inp = { t: tt, dt: f ? FRAME : 0, beats: tt * 128 / 60, bpb: 4, bpm: 128, w: s === 0 ? 1 : s === 1 ? 0.2 : 0, gain: 1.3,
         energy: s === 2 ? QUIET : { kick: (f % 28) < 3 ? 0.9 : 0.1, bass: 0.5 + 0.5 * Math.sin(tt * 3), highs: 0.5, level: 0.6 }, kicks: s === 1 && f % 31 === 0 ? [0.01] : [] };
       const trig = { turn: f % 1500 === 700, wave: f % 2100 === 1000, everybody: f % 400 === 100 };
-      Mod.worldStep(W, inp, { beat: 0.6, speed: 0.5, crowd: 0.5 + 0.5 * Math.sin(tt / 9), colour: 1, twerk }, trig);
+      Mod.worldStep(W, inp, { beat: 0.6, speed: 0.5, crowd: 0.5 + 0.5 * Math.sin(tt / 9), colour: 1, ...knobs }, trig);
       if (f % 2 === 0) { const n = Mod.pack(W, out); packs.push(out.slice(0, n * Mod.CRAB_FLOATS)); }
     }
     return packs;
   };
-  const before = go(Old), now = go(M, 0);
-  assert.equal(before.length, now.length);
+  const before = go(Old, {}), now = go(M, { twerk: 0 }), on = go(M, { twerk: 1 });
+  assert.equal(now.length, before.length);
   let floats = 0;
+  for (let j = 0; j < before.length; j++) { assert.deepEqual(now[j], before[j], `pack ${j}`); floats += now[j].length; }
+  // and the comparison can see a difference: with the twerk on, the same run differs (RAISE < 0 somewhere)
+  let differ = 0, neg = 0;
   for (let j = 0; j < before.length; j++) {
-    const nb = before[j].length / 16;
-    assert.equal(now[j].length / F, nb);
-    for (let k = 0; k < nb; k++) {
-      for (let q = 0; q < 16; q++) assert.equal(now[j][k * F + q], before[j][k * 16 + q], `pack ${j} crab ${k} float ${q}`);
-      for (let q = 16; q < 20; q++) assert.equal(now[j][k * F + q], 0);
-      floats += 20;
-    }
+    if (on[j].length !== before[j].length || on[j].some((v, q) => !Object.is(v, before[j][q]))) differ++;
+    for (let q = L.RAISE; q < on[j].length; q += F) if (on[j][q] < 0) neg++;
   }
-  log(`twerk knob 0 against the maths before the twerk (git 4021904): ${before.length} packs over 2 min (beat, no beat, silence; turn, wave and everybody pressed), ${floats} floats equal, a4 all 0`);
+  assert.ok(differ > 100 && neg > 0, `twerk 1 differs in ${differ} packs`);
+  log(`twerk knob 0 against main's maths (git show ${ref}): ${before.length} packs over 2 min (beat, no beat, silence; turn, wave and everybody pressed, crowd swept), ${floats} floats deepEqual; with the twerk at 1 the same run differs in ${differ} packs (${neg} crab-frames with RAISE < 0)`);
 });
 
 test('32 twerk: everybody — a third of the shown crabs, spread over the rows, turn on the next bar line, shake one bar, all back on the bar line after; a press during it is ignored; random ones pause', () => {
