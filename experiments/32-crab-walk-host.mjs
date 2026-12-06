@@ -14,15 +14,22 @@ export const MACROS = [
   { slot: 'macro2', name: 'crowd', label: 'crowd', default: 0.5, quantise: 'none' },
   { slot: 'macro3', name: 'colour', label: 'colour (top: by section)', default: 1, quantise: 'beat' },
 ];
-// Z and X as the other hosted scenes (not B or `: panic.js has those). A turn or a wave under way finishes before
-// another is taken; both start on the beat, so the crowd moves together with the music
+// Z, X and C as the other hosted scenes (not B or `: panic.js has those). A turn, a wave or an everybody under way
+// finishes before another is taken; all start on the beat, so the crowd moves together with the music. 'everybody'
+// (the brief, "The twerk", 3 Dec): a third of the crowd turns its back on the next bar line and shakes for one bar
+// (the scene's press(3) → trig.everybody; the maths waits for the bar line and ignores a press while one is under way)
 export const TRIGGERS = [
   { slot: 'trigger1', name: 'turn', label: 'everyone turn round', key: 'Z', mode: 'tap', timing: 'beat', repeats: 'ignore', attackMs: 0, decayMs: 1000 },
   { slot: 'trigger2', name: 'wave', label: 'the wave', key: 'X', mode: 'tap', timing: 'beat', repeats: 'ignore', attackMs: 0, decayMs: 2000 },
+  { slot: 'trigger3', name: 'everybody', label: 'everybody twerk', key: 'C', mode: 'tap', timing: 'beat', repeats: 'ignore', attackMs: 0, decayMs: 2000 },
 ];
+// twerk: the twerk's rate (the maths' knobs.twerk): 0 none, and then every float is today's; 1 the brief's (about one
+// crab every two bars at the middle crowd); 2 twice that. The scene host passes HOST.detail to init as whole numbers
+// (host/options.js rounds them), so ?twerk= reaches the scene as 0, 1 or 2
 export const DETAIL = [
   { name: 'seed', type: 'long', default: 1, min: 1, max: 1e6 },
   { name: 'renderScale', type: 'float', default: 0.5, min: 0.25, max: 1 },
+  { name: 'twerk', type: 'float', default: 1, min: 0, max: 2 },
 ];
 
 // the HUD runs before the first frame has metrics, so a missing number prints a dash rather than throwing
@@ -35,7 +42,8 @@ const KNOBS = { speed: 2, crowd: 3, colour: 4 };
 export const HOST = {
   title: '32 · Crab Walk', hudName: '32 crab walk', surface: 'beach',
   theme: { text: '#f4fbff', h3: '#ff5a4d', label: '#c6d4e4', border: '#1a2234', button: '#05070f', on: '#3a1512', onBorder: '#ff5a4d', link: '#3fe0ff' },
-  drop: [16, 0], lanes: ['kick'], knobs: { ...KNOBS }, macroAliases: MACROS.map(m => m.name), detail: [],
+  drop: [16, 0], lanes: ['kick'], knobs: { ...KNOBS }, macroAliases: MACROS.map(m => m.name),
+  detail: [['twerk', 0, 2, 1]],   // ?twerk= → init's opts.twerk (as DETAIL's)
   hud: (m = {}) => `${m.turning ? ' · turn' : ''}${m.wave ? ' · wave' : ''} · ${num(m.crabs)} crabs in ${num(m.rows)} rows · ${num(m.snapping)} snap (${num(m.share, 2)})` +
     ` · step ${num(m.division)} · hue ${num(m.hue, 2)} · section ${num(m.section)} · beat ${num(m.w, 2)}`,
   qa: ({ S, params, state }) => ({

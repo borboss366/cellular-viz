@@ -619,19 +619,22 @@ test('32 twerk: none without a clock, none in silence; one under way when the be
 // main's maths, as it is on origin/main (git show into the test's tmp dir), while main has no twerk; once this branch
 // is merged, main's file has the twerk and the comparison falls back to the last maths before it (4021904, PR #449)
 const BEFORE_TWERK = ['origin/main', 'main', '4021904'];
-test('32 twerk: knob 0 gives exactly main\'s floats (pack() deepEqual against main\'s maths, same seed and inputs, 2 min, every button)', async t => {
+let mainMathsP = null;
+const mainMaths = () => (mainMathsP ||= (async () => {
   const { execFileSync } = await import('node:child_process'), fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path');
   const cwd = path.dirname(new URL(import.meta.url).pathname);
-  let Old = null, ref = null;
-  for (const r of BEFORE_TWERK) {
+  for (const ref of BEFORE_TWERK) {
     let src;
-    try { src = execFileSync('git', ['show', `${r}:experiments/32-crab-walk-math.mjs`], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { continue; }
+    try { src = execFileSync('git', ['show', `${ref}:experiments/32-crab-walk-math.mjs`], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { continue; }
     if (/twerk/i.test(src)) continue;   // main has taken the twerk: compare with the maths before it
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'crab32-')), 'main-math.mjs');
     fs.writeFileSync(file, src);
-    Old = await import(file); ref = r;
-    break;
+    return { Old: await import(file), ref };
   }
+  return { Old: null, ref: null };
+})());
+test('32 twerk: knob 0 gives exactly main\'s floats (pack() deepEqual against main\'s maths, same seed and inputs, 2 min, every button)', async t => {
+  const { Old, ref } = await mainMaths();
   if (!Old) { t.skip(`main's maths before the twerk (${BEFORE_TWERK.join(', ')}) is not in this checkout's git`); return; }
   assert.equal(Old.CRAB_FLOATS, F); assert.deepEqual(Old.LAYOUT, L);
   const go = (Mod, knobs) => {
@@ -658,6 +661,42 @@ test('32 twerk: knob 0 gives exactly main\'s floats (pack() deepEqual against ma
   }
   assert.ok(differ > 100 && neg > 0, `twerk 1 differs in ${differ} packs`);
   log(`twerk knob 0 against main's maths (git show ${ref}): ${before.length} packs over 2 min (beat, no beat, silence; turn, wave and everybody pressed, crowd swept), ${floats} floats deepEqual; with the twerk at 1 the same run differs in ${differ} packs (${neg} crab-frames with RAISE < 0)`);
+});
+
+// worldStep makes nothing per frame: no arrays, no closures, no option objects (by inspection: its working space is made
+// in crowdCreate, W.kickBuf, W.rowBuf, W.setP/setN, W.kickSet, W.fr, W.pose; only a press (the wave's and the turns'
+// small objects) or a new beat or kick number (its draw order, two arrays of CROWD.MAX, once a beat) makes any). What is
+// left per frame is V8 boxing doubles across calls. Counted with V8's sampling heap profiler (every allocation, also
+// those collected since), against main's maths over the same frames
+test('32 twerk: worldStep allocates next to nothing per frame with the twerk on (V8 sampling heap profiler, 3000 frames at the largest crowd)', async t => {
+  let Session;
+  try { ({ Session } = await import('node:inspector/promises')); } catch { t.skip('no node:inspector'); return; }
+  const s = new Session();
+  s.connect();
+  const ENERGY = { kick: 0.2, bass: 0.5, highs: 0.4, level: 0.5 }, inp = { t: 0, dt: 0, beats: 0, bpb: 4, bpm: 128, w: 1, gain: 1, energy: ENERGY, kicks: [] };
+  const NO = {}, EV = { everybody: true };
+  const perFrame = async (Mod, knobs) => {
+    const W = Mod.crowdCreate(5);
+    const step = f => { inp.t = f * FRAME; inp.dt = f ? FRAME : 0; inp.beats = inp.t * 128 / 60; Mod.worldStep(W, inp, knobs, f % 900 === 400 ? EV : NO); };
+    for (let f = 0; f < 1800; f++) step(f);   // warm: the JIT settles
+    const N = 3000;
+    await s.post('HeapProfiler.startSampling', { samplingInterval: 256, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true });
+    for (let f = 1800; f < 1800 + N; f++) step(f);
+    const { profile } = await s.post('HeapProfiler.stopSampling');
+    let bytes = 0;
+    const walk = nd => { bytes += nd.selfSize; nd.children.forEach(walk); };
+    walk(profile.head);
+    return { kb: bytes / N / 1024, starts: W.metrics.twerkStarts };
+  };
+  const off = await perFrame(M, { crowd: 1, twerk: 0 }), on = await perFrame(M, { crowd: 1, twerk: 2 });
+  const { Old, ref } = await mainMaths(), main = Old ? await perFrame(Old, { crowd: 1 }) : null;
+  s.disconnect();
+  assert.ok(on.starts > 20, `${on.starts} twerks`);
+  assert.ok(on.kb < 40, `twerk on: ${on.kb.toFixed(1)} KB a frame`);
+  assert.ok(on.kb < off.kb + 12, `the twerk adds ${(on.kb - off.kb).toFixed(1)} KB a frame`);
+  if (main) assert.ok(on.kb < main.kb / 4, `main ${main.kb.toFixed(1)} KB a frame, now ${on.kb.toFixed(1)}`);
+  log(`allocated a frame at 80 crabs (3000 frames, 128 BPM): twerk 0 ${off.kb.toFixed(1)} KB, twerk 2 ${on.kb.toFixed(1)} KB (${on.starts} twerks, everybody pressed)` +
+    (main ? `; main's maths (${ref}) ${main.kb.toFixed(1)} KB` : ''));
 });
 
 test('32 twerk: everybody — a third of the shown crabs, spread over the rows, turn on the next bar line, shake one bar, all back on the bar line after; a press during it is ignored; random ones pause', () => {

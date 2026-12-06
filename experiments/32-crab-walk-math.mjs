@@ -204,9 +204,10 @@ export const CLAW = {
 };
 // which claws a beat snaps. Beats are counted from 1 in the bar: beat 1 (the bar's first) both, odd beats (3, 5 …)
 // the left claw, even beats (2, 4 …) the right. B is the clock's integer beat (0 = a bar's first beat)
-export function sideOf(B, bpb = 4) {
+const SIDE_LR = Object.freeze({ L: true, R: true }), SIDE_L = Object.freeze({ L: true, R: false }), SIDE_R = Object.freeze({ L: false, R: true });
+export function sideOf(B, bpb = 4) {   // one of three frozen objects: worldStep calls it every frame and makes nothing
   const n = ((B % bpb) + bpb) % bpb + 1;
-  return n === 1 ? { L: true, R: true } : { L: n % 2 === 1, R: n % 2 === 0 };
+  return n === 1 ? SIDE_LR : n % 2 === 1 ? SIDE_L : SIDE_R;
 }
 export const shutBeats = bpm => Math.min(CLAW.SHUT_MAX_BEATS, CLAW.SHUT_S * fin(bpm, 120) / 60);
 // a snapping claw near the beat B, at beats; base is the claw at rest (with its sway)
@@ -258,9 +259,11 @@ const SALT_TW_N = 401, SALT_TW_PICK = 402, SALT_TW_LEN = 403, SALT_TW_NB = 404, 
 // The claws' opening is not a gain term: the beat knob's meaning is how many snap (the brief), and a crab that snaps
 // snaps fully, also at the knob's low end
 export const BEAT = { G_MAX: 3, SPARK: 1, SPARK_CAP: 1, HOP: 0.012, HOP_CAP: 0.025 };
+const beatG = g => (Number.isFinite(g) ? clampN(g, 0, BEAT.G_MAX) : 1);
+const beatSparkOf = gg => Math.min(BEAT.SPARK_CAP, BEAT.SPARK * gg), beatHopOf = gg => Math.min(BEAT.HOP_CAP, BEAT.HOP * gg);
 export function beatTerms(g) {
-  const gg = Number.isFinite(g) ? clampN(g, 0, BEAT.G_MAX) : 1;
-  return { g: gg, spark: Math.min(BEAT.SPARK_CAP, BEAT.SPARK * gg), hop: Math.min(BEAT.HOP_CAP, BEAT.HOP * gg) };
+  const gg = beatG(g);
+  return { g: gg, spark: beatSparkOf(gg), hop: beatHopOf(gg) };
 }
 
 // ---------------------------------------------------------------- no-beat mode, silence and the energy
@@ -304,28 +307,32 @@ const trapInt = p => {
   const q = stopWidth - p;
   return STOP.RAMP + STOP.HOLD - q * q / (2 * STOP.RAMP);
 };
-// crab i's (of n shown) stops in the bars around beats: [start, …] in beats
-function stopStarts(seed, i, n, beats, bpb, out) {
-  const bar = Math.floor(beats / bpb);
-  for (let b = bar - 1; b <= bar; b++) for (let j = 0; j < stopsPerBar(n); j++) {
-    if (Math.floor(u01(seed, SALT_STOP, b, j) * n) !== i) continue;
-    out.push(b * bpb + u01(seed, SALT_STOP_AT, b, j) * Math.max(0, bpb - stopWidth));
-  }
-  return out;
-}
+// crab i's (of n shown) stops are drawn per bar: the j-th of a bar picks a crab and a start. A stop lasts less than a
+// bar, so those touching beats start in its bar or the one before. Every frame asks for each crab, so these walk the
+// draws in place with u01n (u01's number, no closure) and make nothing
+const stopStartOf = (seed, i, n, b, j, bpb) =>
+  (Math.floor(u01n(seed, SALT_STOP, b, j) * n) !== i ? null : b * bpb + u01n(seed, SALT_STOP_AT, b, j) * Math.max(0, bpb - stopWidth));
 // how far crab i (of n shown) is stopped at beats, 0 … 1
 export function stopAt(seed, i, n, beats, bpb = 4) {
+  const bar = Math.floor(beats / bpb), per = stopsPerBar(n);
   let s = 0;
-  for (const st of stopStarts(seed, i, n, beats, bpb, [])) s = Math.max(s, trapezoid(beats - st));
+  for (let b = bar - 1; b <= bar; b++) for (let j = 0; j < per; j++) {
+    const st = stopStartOf(seed, i, n, b, j, bpb);
+    if (st !== null) s = Math.max(s, trapezoid(beats - st));
+  }
   return s;
 }
 // the walk lost to stops between beats b0 and b1, in beats (exact, so a stop costs the crab exactly one beat of steps
-// whatever the frame rate, and its steps stay on the beat's divisions)
+// whatever the frame rate, and its steps stay on the beat's divisions). The stops near b0 and near b1, each once, in
+// bar and draw order (b1 − b0 < a bar here, so the bars from b0's one before to b1's are one run)
 export function stopLoss(seed, i, n, b0, b1, bpb = 4) {
   if (!(b1 > b0)) return 0;
-  const starts = new Set([...stopStarts(seed, i, n, b0, bpb, []), ...stopStarts(seed, i, n, b1, bpb, [])]);
+  const per = stopsPerBar(n), last = Math.floor(b1 / bpb);
   let l = 0;
-  for (const st of starts) l += trapInt(b1 - st) - trapInt(b0 - st);
+  for (let b = Math.floor(b0 / bpb) - 1; b <= last; b++) for (let j = 0; j < per; j++) {
+    const st = stopStartOf(seed, i, n, b, j, bpb);
+    if (st !== null) l += trapInt(b1 - st) - trapInt(b0 - st);
+  }
   return Math.min(b1 - b0, l);
 }
 
@@ -526,6 +533,34 @@ function snapSetInto(m, order, n, k, W, B) {
 
 // ---------------------------------------------------------------- the world
 export const STEP = { DT_MAX: 0.1 };
+const KICKS_MAX = 64;
+const popcount = m => { let k = 0; for (; m; m &= m - 1) k++; return k; };   // kicks taken in one frame (the lane gives one or two)
+const NO_ENERGY = Object.freeze({}), NO_KICKS = Object.freeze([]);
+
+// one claw of crab c this frame (isL: the left), from the beat's snaps, the kicks' and their mix (W.fr); module
+// functions, not closures made per crab per frame
+function beatClaw(W, c, isL, rest) {
+  const F = W.fr;
+  if (W.setN[c.i] && (isL ? F.sideN.L : F.sideN.R) && F.phN >= -CLAW.OPEN_BEATS) return clawNearBeat(F.beats, F.Bn, F.bpm, rest);
+  if (W.setP[c.i] && (isL ? F.sideP.L : F.sideP.R)) return clawNearBeat(F.beats, F.Bp, F.bpm, rest);
+  return rest;
+}
+const kickClaw = (c, isL, kickAge, ready) => ((isL ? c.kickL : c.kickR) ? clawAfterKick(kickAge, ready) : ready);
+const beatSpark = (W, c, isL) => (W.setP[c.i] && (isL ? W.fr.sideP.L : W.fr.sideP.R) ? sparkEnv(W.fr.phP) : 0);
+const kickSpark = (W, c, isL, kickAge) => ((isL ? c.kickL : c.kickR) ? sparkEnv((kickAge - CLAW.SHUT_S) / W.fr.beatS) : 0);
+function clawOf(W, c, isL, rest, kickAge, ready) {
+  const mix = W.fr.mix;
+  return mix >= 1 ? beatClaw(W, c, isL, rest) : mix <= 0 ? kickClaw(c, isL, kickAge, ready) : mix * beatClaw(W, c, isL, rest) + (1 - mix) * kickClaw(c, isL, kickAge, ready);
+}
+const sparkOf = (W, c, isL, kickAge) => W.fr.sparkG * (W.fr.mix * beatSpark(W, c, isL) + (1 - W.fr.mix) * kickSpark(W, c, isL, kickAge));
+// snapSet into m (made once), for the kicks
+function snapSetFill(m, order, n, k) {
+  const want = snapCount(n, k);
+  m.fill(0);
+  let got = 0;
+  for (let j = 0; j < order.length && got < want; j++) if (order[j] < n) { m[order[j]] = 1; got++; }
+  return m;
+}
 const KNOB_DEFAULT = { beat: 0.5, speed: 0.5, crowd: 0.5, colour: 1 };
 export function crowdCreate(seed = 1) {
   const rows = crowdOrder(), perRow = new Array(CROWD.ROWS).fill(0);
@@ -561,12 +596,18 @@ export function crowdCreate(seed = 1) {
     twIdx: new Int16Array(CROWD.MAX), twN: 0, twLast: -1, twStarts: 0, twBar: null, evB0: null, evL: 0,
     setP: new Uint8Array(CROWD.MAX), setN: new Uint8Array(CROWD.MAX), rowCnt: new Int16Array(CROWD.ROWS),
     pose: { back: 0, drop: 0, tip: 0, body: 0 }, facing: 0,
+    // worldStep's own working space, made once so a frame makes nothing: the frame's kicks, the rows sorted by x, and
+    // the frame's beat numbers the claws read (FR)
+    kickBuf: new Float64Array(KICKS_MAX), rowBuf: Array.from({ length: CROWD.ROWS }, () => new Array(CROWD.MAX).fill(null)),
+    rowLen: new Int16Array(CROWD.ROWS), kickSet: new Uint8Array(CROWD.MAX),
+    fr: { beats: 0, bpm: 120, Bp: 0, Bn: 1, phP: 0, phN: -1, sideP: SIDE_LR, sideN: SIDE_LR, mix: 1, sparkG: 1, beatS: 0.5 },
   };
-  for (const c of crabs) writeFloats(W, c, { claw: CLAW.REST, hue: hueOf(KNOB_DEFAULT.colour, 0), glint: 0, bounce: 0 });
+  for (const c of crabs) writeFloats(W, c, CLAW.REST, CLAW.REST, 0, 0, hueOf(KNOB_DEFAULT.colour, 0), 0, 0, 0, 0);
   for (const k of METRICS) W.metrics[k] = 0;
   return W;
 }
-function writeFloats(W, c, { clawL = CLAW.REST, clawR = CLAW.REST, sparkL = 0, sparkR = 0, hue, glint = 0, bounce = 0, eye = 0, raise = 0 }) {
+// positional, not an options object: worldStep writes every crab every frame and makes nothing doing it
+function writeFloats(W, c, clawL, clawR, sparkL, sparkR, hue, glint, bounce, eye, raise) {
   const f = c.f, L = LAYOUT;
   f[L.X] = c.x; f[L.Y] = c.y; f[L.SIZE] = c.size; f[L.DIR] = c.dir;
   f[L.LEG] = frac(c.cyc); f[L.BOUNCE] = bounce; f[L.EYE] = eye; f[L.LIGHT] = c.light;
@@ -577,7 +618,7 @@ function writeFloats(W, c, { clawL = CLAW.REST, clawR = CLAW.REST, sparkL = 0, s
 }
 // the beat's (or kick's) draw order, kept for the last few keys
 function orderFor(W, salt, key) {
-  const id = `${salt}:${key}`;
+  const id = key * 1000 + salt;   // a number, not a string made each frame (key is a whole beat or kick count)
   let o = W.orders.get(id);
   if (!o) { o = snapOrder(W.seed, key, salt); W.orders.set(id, o); if (W.orders.size > 8) W.orders.delete(W.orders.keys().next().value); }
   return o;
@@ -597,11 +638,11 @@ export function worldStep(W, inp = {}, knobs = {}, trig = {}) {
   const t = fin(inp.t, W.t ?? 0), dt = clampN(fin(inp.dt, 0), 0, STEP.DT_MAX);
   const beats = fin(inp.beats, 0), bpb = Math.max(1, Math.round(fin(inp.bpb, 4))), bpm = clampN(fin(inp.bpm, 120), 30, 300);
   const w = Number.isFinite(inp.w) ? clamp01(inp.w) : 1, gain = Number.isFinite(inp.gain) ? clampN(inp.gain, 0, BEAT.G_MAX) : 1;
-  const E = inp.energy || {}, kicks = Array.isArray(inp.kicks) ? inp.kicks : [];
+  const E = inp.energy || NO_ENERGY, kicks = Array.isArray(inp.kicks) ? inp.kicks : NO_KICKS;
   const kB = clamp01(fin(knobs.beat, KNOB_DEFAULT.beat)), kS = clamp01(fin(knobs.speed, KNOB_DEFAULT.speed));
   const kC = clamp01(fin(knobs.crowd, KNOB_DEFAULT.crowd)), kH = clamp01(fin(knobs.colour, KNOB_DEFAULT.colour));
   const kT = clampN(fin(knobs.twerk, 1), 0, TW.KNOB_MAX);
-  const n = (W.n = crowdOf(kC)), div = divisionOf(kS), BT = beatTerms(gain), aspect = W.aspect > 0 ? W.aspect : ASPECT;
+  const n = (W.n = crowdOf(kC)), div = divisionOf(kS), btG = beatG(gain), btHop = beatHopOf(btG), aspect = W.aspect > 0 ? W.aspect : ASPECT;
   const beatS = 60 / bpm, barS = bpb * beatS, prevBeats = W.beats ?? beats;
   W.t = t; W.beats = beats;
 
@@ -621,8 +662,9 @@ export function worldStep(W, inp = {}, knobs = {}, trig = {}) {
   const hue = hueOf(kH, beats, bpb);
 
   // the wave button
-  if (trig.wave && !W.wave) { W.wave = { t0: t }; for (const c of W.crabs) c.waveAt = t + WAVE.S * c.x; }
-  if (W.wave && t > W.wave.t0 + WAVE.S + WAVE.HALF_S) { W.wave = null; for (const c of W.crabs) c.waveAt = null; }
+  const crabs = W.crabs;
+  if (trig.wave && !W.wave) { W.wave = { t0: t }; for (let i = 0; i < crabs.length; i++) crabs[i].waveAt = t + WAVE.S * crabs[i].x; }
+  if (W.wave && t > W.wave.t0 + WAVE.S + WAVE.HALF_S) { W.wave = null; for (let i = 0; i < crabs.length; i++) crabs[i].waveAt = null; }
 
   // the twerk: decided on bar lines (and the button's press) only, into fields made in crowdCreate
   const dbTw = beats - prevBeats, bar = Math.floor(beats / bpb);
@@ -635,11 +677,22 @@ export function worldStep(W, inp = {}, knobs = {}, trig = {}) {
   W.twBar = bar;
 
   // the music's own kicks: the lane's hits (ages), and energy onsets not already one of them
-  const kickTimes = kicks.filter(Number.isFinite).map(a => t - Math.max(0, a)).sort((a, b) => a - b);
-  if (energyOnset(W.onset, E.kick, t) && !kickTimes.some(k => Math.abs(k - t) < ONSET.SAME_S) && t - W.lastKickAt >= ONSET.SAME_S) kickTimes.push(t);
-  for (const tk of kickTimes) {
-    const c0 = W.kicks++, set = snapSet(orderFor(W, SALT_KICK, c0), n, kB), sd = sideOf(c0, bpb);
-    for (let i = 0; i < n; i++) if (set[i]) { const c = W.crabs[i]; c.kickAt = tk; c.kickL = sd.L; c.kickR = sd.R; }
+  // (their times sorted into W.kickBuf, an insertion sort: a frame has one or two)
+  const kb = W.kickBuf;
+  let nk = 0, near = false;
+  for (let q = 0; q < kicks.length && nk < KICKS_MAX - 1; q++) {
+    const a = kicks[q];
+    if (!Number.isFinite(a)) continue;
+    const tk = t - Math.max(0, a);
+    let j = nk++;
+    while (j > 0 && kb[j - 1] > tk) { kb[j] = kb[j - 1]; j--; }
+    kb[j] = tk;
+  }
+  for (let q = 0; q < nk; q++) if (Math.abs(kb[q] - t) < ONSET.SAME_S) near = true;
+  if (energyOnset(W.onset, E.kick, t) && !near && t - W.lastKickAt >= ONSET.SAME_S) kb[nk++] = t;
+  for (let q = 0; q < nk; q++) {
+    const tk = kb[q], c0 = W.kicks++, set = snapSetFill(W.kickSet, orderFor(W, SALT_KICK, c0), n, kB), sd = sideOf(c0, bpb);
+    for (let i = 0; i < n; i++) if (set[i]) { const c = crabs[i]; c.kickAt = tk; c.kickL = sd.L; c.kickR = sd.R; }
     W.lastKickAt = tk; W.lastKickSet = set;
   }
 
@@ -648,28 +701,37 @@ export function worldStep(W, inp = {}, knobs = {}, trig = {}) {
   const setP = W.setP, setN = W.setN;
   W.facing = snapSetInto(setP, orderFor(W, SALT_BEAT, Bp), n, kB, W, Bp);
   snapSetInto(setN, orderFor(W, SALT_BEAT, Bn), n, kB, W, Bn);
-  const sideP = sideOf(Bp, bpb), sideN = sideOf(Bn, bpb), phP = beats - Bp, phN = beats - Bn;
+  const F = W.fr;
+  F.beats = beats; F.bpm = bpm; F.Bp = Bp; F.Bn = Bn; F.phP = beats - Bp; F.phN = beats - Bn; F.sideP = sideOf(Bp, bpb); F.sideN = sideOf(Bn, bpb);
+  F.beatS = beatS; F.sparkG = beatSparkOf(btG);
 
   const db = beats - prevBeats;
   const cpsBeat = (bpm / 60) * div / 2, cps = LEGS.SILENT_CPS + (cpsBeat - LEGS.SILENT_CPS) * act;
   const gridGoal = beats * div / 2, pull = Math.min(1, LEGS.PULL * dt) * mix * act;
-  let snapping = 0, sparks = 0, stopped = 0, turning = 0, waving = 0, twerking = 0;
-  const rowsShown = new Set();
-  // the gap to the next shown crab ahead in the row (frame widths), from where the crabs stand now
-  const rowLists = Array.from({ length: CROWD.ROWS }, () => []);
-  for (let i = 0; i < n; i++) rowLists[W.crabs[i].row].push(W.crabs[i]);
-  for (const list of rowLists) {
-    list.sort((a, b) => a.x - b.x);
-    for (let j = 0; j < list.length; j++) {
-      const c = list[j], m = list.length;
+  let snapping = 0, sparks = 0, stopped = 0, turning = 0, waving = 0, twerking = 0, rowsMask = 0;
+  // the gap to the next shown crab ahead in the row (frame widths), from where the crabs stand now. Each row's crabs
+  // sorted by x in W.rowBuf: an insertion sort, stable as Array.sort was, so ties keep the crabs' order
+  const rowLen = W.rowLen;
+  rowLen.fill(0);
+  for (let i = 0; i < n; i++) {
+    const c = crabs[i], list = W.rowBuf[c.row];
+    let j = rowLen[c.row]++;
+    while (j > 0 && list[j - 1].x > c.x) { list[j] = list[j - 1]; j--; }
+    list[j] = c;
+  }
+  for (let r = 0; r < CROWD.ROWS; r++) {
+    const list = W.rowBuf[r], m = rowLen[r];
+    for (let j = 0; j < m; j++) {
+      const c = list[j];
       if (m < 2 || c.dir === 0) { c.ahead = Infinity; continue; }
       const o = list[(j + (c.dir > 0 ? 1 : m - 1)) % m];
       c.ahead = c.dir > 0 ? frac(o.x - c.x) : frac(c.x - o.x);
       c.perRow = m;
     }
   }
-  for (const c of W.crabs) {
-    const shown = c.i < n;
+  F.mix = mix;
+  for (let ci = 0; ci < crabs.length; ci++) {
+    const c = crabs[ci], shown = c.i < n;
     // the twerk: u beats since its bar line; a planned start that meets no clock, silence or a turn is dropped
     let twU = -1, held = false;
     if (c.twB0 !== null) {
@@ -708,19 +770,9 @@ export function worldStep(W, inp = {}, knobs = {}, trig = {}) {
     // the claws: at rest with the silence's sway; the beat's snaps and the kicks' snaps, mixed by the beat's weight
     const sway = CLAW.SWAY * (1 - act) * (0.5 + 0.5 * Math.sin(2 * Math.PI * (t / CLAW.SWAY_S + c.swayPh)));
     const rest = CLAW.REST + sway, ready = rest + (CLAW.READY - CLAW.REST) * act;
-    const beatClaw = side => {
-      if (setN[c.i] && sideN[side] && phN >= -CLAW.OPEN_BEATS) return clawNearBeat(beats, Bn, bpm, rest);
-      if (setP[c.i] && sideP[side]) return clawNearBeat(beats, Bp, bpm, rest);
-      return rest;
-    };
     const kickAge = t - c.kickAt;
-    const kickClaw = side => (c[side === 'L' ? 'kickL' : 'kickR'] ? clawAfterKick(kickAge, ready) : ready);
-    const beatSpark = side => (setP[c.i] && sideP[side] ? sparkEnv(phP) : 0);
-    const kickSpark = side => (c[side === 'L' ? 'kickL' : 'kickR'] ? sparkEnv((kickAge - CLAW.SHUT_S) / beatS) : 0);
-    const claw = side => (mix >= 1 ? beatClaw(side) : mix <= 0 ? kickClaw(side) : mix * beatClaw(side) + (1 - mix) * kickClaw(side));
-    const spark = side => BT.spark * (mix * beatSpark(side) + (1 - mix) * kickSpark(side));
     // a crab that shakes does not clack: claws at rest, no spark, eyes ahead, while it is turned or turning
-    const sL = held ? 0 : spark('L'), sR = held ? 0 : spark('R');
+    const sL = held ? 0 : sparkOf(W, c, true, kickAge), sR = held ? 0 : sparkOf(W, c, false, kickAge);
     // the wave and the stop raise the claws; so does a twerking neighbour (while its back is turned)
     c.waveRaise = c.waveAt === null ? 0 : waveBump(t - c.waveAt);
     let raise = Math.max(c.stop, c.waveRaise);
@@ -729,9 +781,9 @@ export function worldStep(W, inp = {}, knobs = {}, trig = {}) {
       else raise = Math.max(raise, twerkAt(beats - c.nbB0, c.nbL, W.pose).back);
     }
     const bounce = Math.min(ENV.BOUNCE_CAP, LEGS.STEP_BOB * (0.5 - 0.5 * Math.cos(4 * Math.PI * leg)) * gate * Math.abs(c.dir) +
-      ENV.BASS * W.bass + BT.hop * Math.max(sL, sR));
+      ENV.BASS * W.bass + btHop * Math.max(sL, sR));
     const eye = held ? 0 : clampN(EYE.LEAN * c.dir + EYE.BOB * Math.sin(4 * Math.PI * leg) * gate, -1, 1);
-    writeFloats(W, c, { clawL: held ? rest : claw('L'), clawR: held ? rest : claw('R'), sparkL: sL, sparkR: sR, hue, glint: ENV.GLINT_K * W.highs, bounce, eye, raise });
+    writeFloats(W, c, held ? rest : clawOf(W, c, true, rest, kickAge, ready), held ? rest : clawOf(W, c, false, rest, kickAge, ready), sL, sR, hue, ENV.GLINT_K * W.highs, bounce, eye, raise);
     // the twerk rides in the 16 floats (the interface): RAISE = −twBack, and SPARK_L, EYE, SPARK_R its pose (no spark,
     // no eyes while it twerks). At twBack exactly 0 (its first frame, the end of the turn back) it is not twerking
     if (held) {
@@ -740,7 +792,7 @@ export function worldStep(W, inp = {}, knobs = {}, trig = {}) {
     }
     if (!shown) continue;
     if (c.f[LAYOUT.RAISE] < 0) twerking++;
-    rowsShown.add(c.row);
+    rowsMask |= 1 << c.row;
     if (sL > 0 || sR > 0) sparks++;
     if (c.stop > 0.5) stopped++;
     if (c.turn) turning = 1;
@@ -748,7 +800,7 @@ export function worldStep(W, inp = {}, knobs = {}, trig = {}) {
     if (mix >= 0.5 ? setP[c.i] : (W.lastKickSet && W.lastKickSet[c.i] && !held)) snapping++;
   }
   const M = W.metrics;
-  M.crabs = n; M.rows = rowsShown.size; M.snapping = snapping; M.share = W.facing ? snapping / W.facing : 0; M.sparks = sparks;
+  M.crabs = n; M.rows = popcount(rowsMask); M.snapping = snapping; M.share = W.facing ? snapping / W.facing : 0; M.sparks = sparks;
   M.stopped = stopped; M.turning = turning; M.wave = W.wave || waving ? 1 : 0; M.division = 4 * div; M.hue = hue;
   M.w = w; M.gain = gain; M.section = section;
   M.twerking = twerking; M.twerkStarts = W.twStarts; M.everybody = W.evB0 !== null ? 1 : 0;
@@ -757,6 +809,6 @@ export function worldStep(W, inp = {}, knobs = {}, trig = {}) {
 
 export function pack(W, out) {
   let k = 0;
-  for (const i of W.drawOrder) { if (i >= W.n) continue; out.set(W.crabs[i].f, k * CRAB_FLOATS); k++; }
+  for (let q = 0; q < W.drawOrder.length; q++) { const i = W.drawOrder[q]; if (i >= W.n) continue; out.set(W.crabs[i].f, k * CRAB_FLOATS); k++; }
   return k;
 }
