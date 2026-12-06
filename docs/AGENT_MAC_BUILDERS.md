@@ -68,3 +68,10 @@ drifting stops it and reports; it does not quietly redo the work. If
 the setup itself fails (sessions lost, workers hanging), write down
 what happened: the user is comparing this way of working with the
 box, and that record is part of the result.
+
+## When something is broken or slow
+
+Read `.claude/skills/diagnosing-bugs/SKILL.md` first and follow it
+(adopted 7 Dec): a fast check that catches this exact fault comes
+before any theory. Its last section, "In this repo", says where such
+a check comes from here.

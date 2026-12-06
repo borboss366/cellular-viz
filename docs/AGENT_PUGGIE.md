@@ -57,3 +57,10 @@ the product. Everything else serves them.
 ## Talking to the user
 Short, plain sentences. Lead with the result. One question at a time,
 only when the answer changes what you do next.
+
+## When something is broken or slow
+
+Read `.claude/skills/diagnosing-bugs/SKILL.md` first and follow it
+(adopted 7 Dec): a fast check that catches this exact fault comes
+before any theory. Its last section, "In this repo", says where such
+a check comes from here.
