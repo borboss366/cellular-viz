@@ -25,15 +25,18 @@ test('32 host: MACROS, TRIGGERS and DETAIL are well formed (#85 manifest)', () =
   });
   assert.deepEqual(MACROS.map(m => m.default), [0.5, 0.5, 1], 'speed and crowd in their middle, colour at its top (by section)');
   assert.ok(!MACROS.some(m => m.name === 'intensity'), 'no intensity macro: the host would need intensityOf from the scene');
-  assert.deepEqual(TRIGGERS.map(t => t.name), ['turn', 'wave']);
-  assert.deepEqual(TRIGGERS.map(t => t.key), ['Z', 'X'], 'not B or ` (panic.js)');
+  assert.deepEqual(TRIGGERS.map(t => t.name), ['turn', 'wave', 'everybody']);
+  assert.deepEqual(TRIGGERS.map(t => t.key), ['Z', 'X', 'C'], 'not B or ` (panic.js)');
+  const ev = TRIGGERS[2];
+  assert.deepEqual([ev.slot, ev.mode, ev.timing, ev.repeats], ['trigger3', 'tap', 'beat', 'ignore'], 'everybody: a tap on the beat; a press during it is ignored');
   TRIGGERS.forEach((t, i) => {
     assert.equal(t.slot, `trigger${i + 1}`); assert.ok(t.label);
     assert.ok(['tap', 'hold'].includes(t.mode)); assert.ok(['now', 'beat', 'bar'].includes(t.timing)); assert.ok(['ignore', 'restart'].includes(t.repeats));
     assert.ok(Number.isFinite(t.attackMs) && Number.isFinite(t.decayMs));
   });
-  assert.deepEqual(DETAIL.map(d => d.name), ['seed', 'renderScale']);
-  assert.deepEqual(DETAIL.map(d => d.default), [1, 0.5]);
+  assert.deepEqual(DETAIL.map(d => d.name), ['seed', 'renderScale', 'twerk']);
+  assert.deepEqual(DETAIL.map(d => d.default), [1, 0.5, 1]);
+  assert.deepEqual(DETAIL[2], { name: 'twerk', type: 'float', default: 1, min: 0, max: 2 }, 'the twerk\'s rate, the maths\' knobs.twerk');
   assert.ok(DETAIL.every(d => d.min <= d.default && d.default <= d.max));
 });
 
@@ -51,7 +54,9 @@ test('32 host: HOST has every field the host reads, and its knobs are distinct, 
   assert.equal(new Set(nums).size, nums.length, 'distinct'); assert.ok(nums.every(n => n >= 2 && n <= 4), '2..4: 1 is the beat knob');
   assert.deepEqual(Object.keys(HOST.knobs), MACROS.map(m => m.name), 'every macro has its knob');
   assert.deepEqual(HOST.macroAliases, MACROS.map(m => m.name));
-  assert.deepEqual(HOST.detail, []);
+  assert.deepEqual(HOST.detail, [['twerk', 0, 2, 1]], 'the twerk\'s rate reaches init, as DETAIL\'s');
+  const tw = DETAIL.find(d => d.name === 'twerk');
+  assert.deepEqual(HOST.detail[0].slice(1), [tw.min, tw.max, tw.default]);
   assert.equal(HOST.setup, undefined); assert.equal(HOST.qaTail, undefined);
 });
 
@@ -117,12 +122,12 @@ function standIn() {
 
 test('32 host: scene.html?s=32-crab-walk runs through bootHost with this HOST (stand-in scene)', async () => {
   const { mod, log } = standIn();
-  const win = fakeWin('?s=32-crab-walk&seed=7&speed=0.2&crowdKnob=6'), doc = fakeDoc();
+  const win = fakeWin('?s=32-crab-walk&seed=7&speed=0.2&crowdKnob=6&twerk=2'), doc = fakeDoc();
   const host = await bootHost({ window: win, document: doc, Clock: fakeClock(), AudioIn: fakeAudioIn(), importer: async () => mod });
   assert.ok(!host.failed, String(host.errors));
   assert.equal(doc.title, '32 · Crab Walk'); assert.equal(doc.documentElement.style.props['--h3'], '#ff5a4d');
   assert.deepEqual(host.params.macro, [0.2, 0.5, 1]); assert.equal(host.params.crowdKnob, 6); assert.equal(host.params.speedKnob, 2);
-  assert.deepEqual(log.inits, [{ width: 960, height: 540, seed: 7, renderScale: 0.5 }]);
+  assert.deepEqual(log.inits, [{ width: 960, height: 540, seed: 7, renderScale: 0.5, twerk: 2 }], '?twerk= reaches init');
   assert.equal(win.__qaNextDrop(5), 16, 'the drop hook: the next section start');
   win.tick();
   const f = log.frames[0];
@@ -131,8 +136,8 @@ test('32 host: scene.html?s=32-crab-walk runs through bootHost with this HOST (s
   assert.deepEqual(win.__qa.crab.knobs, { beat: 1, speed: 2, crowd: 6, colour: 4 });
   for (const k of METRICS) assert.ok(k in win.__qa.crab, `__qa.crab.${k}`);
   assert.match(doc.els.get('hud').textContent, /^32 crab walk · bar 0\/16 · \d+ crabs in \d+ rows/);
-  assert.deepEqual(doc.els.get('triggers').children.map(b => b.textContent), ['Z everyone turn round', 'X the wave']);
-  win.__qa.pressTrigger(2); assert.deepEqual(log.presses, [2]);
+  assert.deepEqual(doc.els.get('triggers').children.map(b => b.textContent), ['Z everyone turn round', 'X the wave', 'C everybody twerk']);
+  win.__qa.pressTrigger(2); win.__qa.pressTrigger(3); assert.deepEqual(log.presses, [2, 3], 'the third trigger reaches the scene as press(3)');
   assert.deepEqual(win.calm, []); assert.deepEqual(win.__qa.errors, []);
   host.dispose();
 });
