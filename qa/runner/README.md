@@ -329,6 +329,36 @@ as for the 8787 viewer), then `curl http://127.0.0.1:8788/api/status`.
 
 Try one round by hand first, inside the container: `node qa/runner/runner.mjs --once` (polls once, runs the queue, exits).
 
+## The worker container (`puggie-worker`)
+
+Everything here runs inside Puggie's container (`podman exec ... puggie-worker`). Its image is built from Puggie's
+own `app/slopbot/kit/Containerfile` on the box; [puggie-worker.Containerfile](puggie-worker.Containerfile) is a copy of
+it, kept in this repo since 7 Dec so the packages the QA needs are written down: the fonts for headless Chromium and
+`libatomic1` for Node 26. Node 26 itself is not in the image: it lives in `/home/puggie/pi-durable-worker/home/node-26`
+(`$HOME/node-26` inside the container, test-pr.sh's default).
+
+The two files must stay the same. If `setup.sh` rebuilds the image from a kit file without these packages, test-pr
+falls back to Node 22 (its comments then say `node: v22`) and Chromium has no fonts.
+
+Rebuild, as on 7 Dec, on the host as the normal user (the bot is down for a few seconds in step 3):
+
+```
+podman tag localhost/puggie-worker:latest localhost/puggie-worker:pre-rebuild          # 1. a rollback image
+podman build -t localhost/puggie-worker:latest -f qa/runner/puggie-worker.Containerfile qa/runner   # 2. nothing stops yet
+systemctl --user stop pi-durable-worker && podman rename puggie-worker puggie-worker-old             # 3. the swap
+T=/home/puggie/pi-durable-worker
+podman create --name puggie-worker --init --userns=keep-id --restart unless-stopped -v "$T:$T" -w "$T" -e HOME="$T/home" \
+  localhost/puggie-worker:latest node "$T/app/slopbot/main.mjs" serve "$T/data" --config "$T/config.json"
+systemctl --user start pi-durable-worker
+podman exec puggie-worker sh -c '$HOME/node-26/bin/node --version'                    # 4. v26.x
+```
+
+The options are `setup.sh`'s. Then the runner and the viewer restart by themselves (their units retry); the conductor
+needs `conductor.sh` again (above). Rollback: `podman rm -f puggie-worker && podman rename puggie-worker-old
+puggie-worker && podman tag localhost/puggie-worker:pre-rebuild localhost/puggie-worker:latest && systemctl --user
+start pi-durable-worker`. When the new one holds: `podman rm puggie-worker-old && podman rmi
+localhost/puggie-worker:pre-rebuild`.
+
 ## Conductor page (:8790)
 
 The conductor page (#188) for listening sessions from the laptop: `qa/runner/conductor.sh` runs main's
