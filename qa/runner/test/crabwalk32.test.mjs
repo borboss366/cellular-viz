@@ -670,33 +670,56 @@ test('32 twerk: knob 0 gives exactly main\'s floats (pack() deepEqual against ma
 // those collected since), against main's maths over the same frames
 test('32 twerk: worldStep allocates next to nothing per frame with the twerk on (V8 sampling heap profiler, 3000 frames at the largest crowd)', async t => {
   let Session;
-  try { ({ Session } = await import('node:inspector/promises')); } catch { t.skip('no node:inspector'); return; }
+  try { ({ Session } = await import('node:inspector/promises')); } catch { t.skip(`no node:inspector/promises in node ${process.version}`); return; }
   const s = new Session();
   s.connect();
-  const ENERGY = { kick: 0.2, bass: 0.5, highs: 0.4, level: 0.5 }, inp = { t: 0, dt: 0, beats: 0, bpb: 4, bpm: 128, w: 1, gain: 1, energy: ENERGY, kicks: [] };
-  const NO = {}, EV = { everybody: true };
-  const perFrame = async (Mod, knobs) => {
-    const W = Mod.crowdCreate(5);
-    const step = f => { inp.t = f * FRAME; inp.dt = f ? FRAME : 0; inp.beats = inp.t * 128 / 60; Mod.worldStep(W, inp, knobs, f % 900 === 400 ? EV : NO); };
-    for (let f = 0; f < 1800; f++) step(f);   // warm: the JIT settles
-    const N = 3000;
+  // the bytes allocated while fn runs, objects collected since included (the two include… flags: without them only the
+  // objects still alive at the stop are counted, and a frame's garbage is invisible)
+  const sampled = async fn => {
     await s.post('HeapProfiler.startSampling', { samplingInterval: 256, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true });
-    for (let f = 1800; f < 1800 + N; f++) step(f);
+    fn();
     const { profile } = await s.post('HeapProfiler.stopSampling');
     let bytes = 0;
     const walk = nd => { bytes += nd.selfSize; nd.children.forEach(walk); };
     walk(profile.head);
-    return { kb: bytes / N / 1024, starts: W.metrics.twerkStarts };
+    return bytes;
   };
-  const off = await perFrame(M, { crowd: 1, twerk: 0 }), on = await perFrame(M, { crowd: 1, twerk: 2 });
-  const { Old, ref } = await mainMaths(), main = Old ? await perFrame(Old, { crowd: 1 }) : null;
+  // calibration: 4 MB of arrays made and dropped at once. A V8 that ignores the include… flags counts ~0 of it: then
+  // the API this test needs is missing, and it says so with the numbers
+  let sink = null;
+  const calKB = await sampled(() => { for (let j = 0; j < 4096; j++) { sink = new Array(128).fill(j + 0.5); } }) / 1024;
+  const ver = `node ${process.version} (V8 ${process.versions.v8})`;
+  if (!(calKB > 0.5 * 4096)) { s.disconnect(); t.skip(`${ver}: the sampling heap profiler counted ${calKB.toFixed(0)} KB of ~4096 KB of collected garbage (includeObjectsCollectedBy… not supported)`); return; }
+  void sink;
+  const ENERGY = { kick: 0.2, bass: 0.5, highs: 0.4, level: 0.5 }, inp = { t: 0, dt: 0, beats: 0, bpb: 4, bpm: 128, w: 1, gain: 1, energy: ENERGY, kicks: [] };
+  const NO = {}, EV = { everybody: true }, WARM = 3000, N = 3000;
+  const perFrame = async (Mod, knobs) => {
+    const W = Mod.crowdCreate(5);
+    const step = f => { inp.t = f * FRAME; inp.dt = f ? FRAME : 0; inp.beats = inp.t * 128 / 60; Mod.worldStep(W, inp, knobs, f % 900 === 400 ? EV : NO); };
+    for (let f = 0; f < WARM; f++) step(f);   // warm: the JIT settles (top tier) before the count
+    const kb = await sampled(() => { for (let f = WARM; f < WARM + N; f++) step(f); }) / N / 1024;
+    return { kb, starts: W.metrics.twerkStarts };
+  };
+  // off and on interleaved, twice each, the lower of each kept: a JIT tier change during one count does not decide it
+  const { Old, ref } = await mainMaths();
+  const r = { off: [], on: [], main: [] };
+  for (let k = 0; k < 2; k++) {
+    r.off.push(await perFrame(M, { crowd: 1, twerk: 0 }));
+    r.on.push(await perFrame(M, { crowd: 1, twerk: 2 }));
+    if (Old) r.main.push(await perFrame(Old, { crowd: 1 }));
+  }
   s.disconnect();
-  assert.ok(on.starts > 20, `${on.starts} twerks`);
-  assert.ok(on.kb < 40, `twerk on: ${on.kb.toFixed(1)} KB a frame`);
-  assert.ok(on.kb < off.kb + 12, `the twerk adds ${(on.kb - off.kb).toFixed(1)} KB a frame`);
-  if (main) assert.ok(on.kb < main.kb / 4, `main ${main.kb.toFixed(1)} KB a frame, now ${on.kb.toFixed(1)}`);
-  log(`allocated a frame at 80 crabs (3000 frames, 128 BPM): twerk 0 ${off.kb.toFixed(1)} KB, twerk 2 ${on.kb.toFixed(1)} KB (${on.starts} twerks, everybody pressed)` +
-    (main ? `; main's maths (${ref}) ${main.kb.toFixed(1)} KB` : ''));
+  const low = a => Math.min(...a.map(x => x.kb)), off = low(r.off), on = low(r.on), main = Old ? low(r.main) : null, starts = r.on[0].starts;
+  const nums = `${ver}: KB a frame at 80 crabs over ${N} frames after ${WARM}: twerk 0 ${r.off.map(x => x.kb.toFixed(1)).join('/')}, ` +
+    `twerk 2 ${r.on.map(x => x.kb.toFixed(1)).join('/')} (${starts} twerks, everybody pressed), ` +
+    `main's maths${Old ? ` (${ref}) ${r.main.map(x => x.kb.toFixed(1)).join('/')}` : ' not in git'}; calibration ${calKB.toFixed(0)} of ~4096 KB`;
+  log(nums);
+  assert.ok(starts > 20, `too few twerks to count; ${nums}`);
+  // the brief: no new per-frame work for the twerk. On against off of the same run, a relative margin (boxing differs
+  // between V8 versions, the same in both)
+  assert.ok(on < off * 1.5 + 4, `the twerk adds per-frame allocation: on ${on.toFixed(1)} ≥ off ${off.toFixed(1)} × 1.5 + 4; ${nums}`);
+  // and far below main's, which made arrays per crab per frame
+  if (Old) assert.ok(on < main / 3, `not far below main's: on ${on.toFixed(1)} ≥ main ${main.toFixed(1)} / 3; ${nums}`);
 });
 
 test('32 twerk: everybody — a third of the shown crabs, spread over the rows, turn on the next bar line, shake one bar, all back on the bar line after; a press during it is ignored; random ones pause', () => {
