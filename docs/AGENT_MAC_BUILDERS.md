@@ -28,6 +28,11 @@ and contradictions between the repo and a brief.
   Python environments live inside the project folder (`beatd/.venv`).
 - Do not close or restart Chrome, the conductor, OBS, Resolume or the
   tunnel.
+- A Chrome you start yourself (headless, for stills, clips, frame
+  times or checks; its own process and temp profile, never the user's
+  Chrome) is started muted: `--mute-audio`, and `?muted=1` on a page
+  that takes it. Scenes on the metronome clock click out loud
+  otherwise, and the user hears it in the room (the user, 7 Dec).
 - Do not run with permission checks switched off.
 
 ## Head and workers
@@ -68,3 +73,10 @@ drifting stops it and reports; it does not quietly redo the work. If
 the setup itself fails (sessions lost, workers hanging), write down
 what happened: the user is comparing this way of working with the
 box, and that record is part of the result.
+
+## When something is broken or slow
+
+Read `.claude/skills/diagnosing-bugs/SKILL.md` first and follow it
+(adopted 7 Dec): a fast check that catches this exact fault comes
+before any theory. Its last section, "In this repo", says where such
+a check comes from here.

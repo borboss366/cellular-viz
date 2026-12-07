@@ -61,7 +61,7 @@ process.on('SIGINT', () => { cleanup(); process.exit(130); });
 async function open(page) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'frame-time-'));
   dirs.push(dir);
-  const kid = spawn(CHROME, ['--headless=new', `--user-data-dir=${dir}`, '--remote-debugging-port=0', '--no-first-run',
+  const kid = spawn(CHROME, ['--headless=new', '--mute-audio', `--user-data-dir=${dir}`, '--remote-debugging-port=0', '--no-first-run',
     '--no-default-browser-check', `--window-size=${W},${H}`, `--force-device-scale-factor=${opt.dpr}`,
     '--autoplay-policy=no-user-gesture-required', '--disable-backgrounding-occluded-windows',
     '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--enable-gpu', '--ignore-gpu-blocklist',

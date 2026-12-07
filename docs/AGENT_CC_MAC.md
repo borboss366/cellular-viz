@@ -57,3 +57,10 @@ box should do next.
 When the user asks you to change how a scene looks, read
 `.claude/skills/webgl-scene/SKILL.md` first and follow it (adopted
 26 Nov). Otherwise looks are his to tune.
+
+## When something is broken or slow
+
+Read `.claude/skills/diagnosing-bugs/SKILL.md` first and follow it
+(adopted 7 Dec): a fast check that catches this exact fault comes
+before any theory. Its last section, "In this repo", says where such
+a check comes from here.
