@@ -1,6 +1,6 @@
 // 34 · Octopus in Boots: the maths on experiments/34-octopus-boots-math.mjs (the legs step in pairs and land on the
 // beat, the body's bob and the lift under their caps, the bits in turn and never twice in a row, the outfits starting
-// from the drawing, the ripple's front, the tentacle curves, the smoke rings), the scene module against a stand-in
+// from the drawing, the ripple's front, the tentacle curves), the scene module against a stand-in
 // WebGL2 context, and the scene host's contract (bootHost with stand-ins, through the module's HOST).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -65,15 +65,11 @@ test('34 outfits: the drawing first, then all the others, round again; the rippl
   assert.ok(M.COMFORT.CHANGE_BEATS >= 4, 'a change is a ripple over beats, never a flash');
 });
 
-test('34 tentacles: from root to tip, tapering, the length along them growing; smoke rings rise, grow and fade', () => {
+test('34 tentacles: from root to tip, tapering, the length along them growing', () => {
   const t = M.tentacle([0, 0], [0.3, -0.3], 0.05, { amp: 0.01, phase: 0.3 });
   assert.equal(t.length, M.N_PTS); assert.deepEqual([t[0].x, t[0].y], [0, 0]); assert.ok(close(t.at(-1).x, 0.3) && close(t.at(-1).y, -0.3));
   for (let i = 1; i < t.length; i++) { assert.ok(t[i].r < t[i - 1].r); assert.ok(t[i].s > t[i - 1].s); }
   assert.ok(t.at(-1).s >= Math.hypot(0.3, 0.3), 'bent: longer than straight');
-  const r = { b: 10, x: 0.9, y: 0.6 };
-  assert.equal(M.ringAt(r, 9.9), null); assert.equal(M.ringAt(r, 10 + M.SMOKE_BEATS), null);
-  const a = M.ringAt(r, 11), b = M.ringAt(r, 14);
-  assert.ok(b.y > a.y && b.r > a.r && b.alpha < a.alpha, 'rises, grows, fades');
 });
 
 // ---------------------------------------------------------------- the scene module
@@ -105,7 +101,7 @@ function run(sc, n, { t0 = 0, beats0 = 0, g = 1, w = 1, energy = () => ({ kick: 
   return sc.qa.metrics;
 }
 
-test('34 scene: 64 bars (every bit, the glasses on and off, every outfit by ripple, smoke rings, caps), triggers, g 0, no-beat, dispose frees every GL object', () => {
+test('34 scene: 64 bars (every bit, the glasses on and off, every outfit by ripple, caps), triggers, g 0, no-beat, dispose frees every GL object', () => {
   const { gl, live, calls } = fakeGL(), sc = createScene();
   sc.init(gl, { width: 960, height: 540, seed: 1 });
   assert.ok(live.size > 0);
@@ -136,16 +132,17 @@ test('34 scene: 64 bars (every bit, the glasses on and off, every outfit by ripp
   assert.equal(typeof g0, 'boolean');
 });
 
-test('34 scene: the smoke bit blows a ring; the glasses go on with one glasses bit and off with the next', () => {
+test('34 scene: the lollipop goes to the mouth; the glasses go on with one glasses bit and off with the next', () => {
   const { gl } = fakeGL(), sc = createScene();
   sc.init(gl, { width: 960, height: 540, seed: 1 });
-  let rings = 0, swaps = 0, last = false;
+  let licks = 0, swaps = 0, last = false;
   for (let f = 0; f < 64 * 4 * 30; f++) {
     const m = run(sc, 1, { t0: f / 60, beats0: f / 30 });
-    rings = Math.max(rings, m.rings);
+    licks = Math.max(licks, m.licks);
     if (sc.qa.view.glasses !== last) { swaps++; last = sc.qa.view.glasses; }
   }
-  assert.ok(rings >= 1, 'a smoke ring'); assert.ok(swaps >= 2, `the glasses on and off again (${swaps} swaps)`);
+  assert.ok(licks >= 1, 'a lick');
+  assert.ok(!M.BITS.includes('smoke') && M.BITS.includes('lolly'), 'a lollipop, no cigarette'); assert.ok(swaps >= 2, `the glasses on and off again (${swaps} swaps)`);
   sc.dispose();
 });
 

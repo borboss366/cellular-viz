@@ -3,7 +3,7 @@
 //
 // The character is the user's own drawing (7 Dec): a purple octopus with a doubled blue outline, lavender undersides
 // with suckers, red heeled boots. Four tentacles wear the boots and dance; the other four wear gloves, wave, and do one
-// bit at a time with a prop: a cocktail, a cigarette, a fan, a phone, the sunglasses. Each section it changes its
+// bit at a time with a prop: a cocktail, a lollipop, a fan, a phone, the sunglasses. Each section it changes its
 // outfit the way an octopus changes colour: a ripple of colour spots spreads from the head down the tentacles.
 
 export const clamp01 = x => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0);
@@ -33,11 +33,11 @@ export const LEGS = [
 ];
 export const ARMS = [
   { root: [-0.13, 0.0], rest: [-0.32, 0.06], side: -1 },   // left, lower: the fan
-  { root: [-0.12, 0.04], rest: [-0.28, 0.24], side: -1 },  // left, upper: the cigarette
+  { root: [-0.12, 0.04], rest: [-0.28, 0.24], side: -1 },  // left, upper: the lollipop
   { root: [0.12, 0.04], rest: [0.28, 0.24], side: 1 },     // right, upper: the cocktail
   { root: [0.13, 0.0], rest: [0.32, 0.06], side: 1 },      // right, lower: the phone (and the sunglasses)
 ];
-export const ARM_OF = { fan: 0, smoke: 1, drink: 2, phone: 3, glasses: 3 };
+export const ARM_OF = { fan: 0, lolly: 1, drink: 2, phone: 3, glasses: 3 };
 
 // ---------------------------------------------------------------- the dance
 // The four legs step in two pairs: the outer left and inner right on one beat, the others on the next. A lifted leg
@@ -69,7 +69,8 @@ export function bodyPose(b, k = 0.5, g = 1, w = 1) {
 }
 
 // ---------------------------------------------------------------- the bits
-export const BITS = ['drink', 'smoke', 'fan', 'phone', 'glasses'];
+// (the lollipop replaced a cigarette and its smoke ring: the user, 7 Dec)
+export const BITS = ['drink', 'lolly', 'fan', 'phone', 'glasses'];
 // the bits knob: one bit every 4, 2 or 1 bars; a bit lasts at most BIT_BEATS beats, the rest is waving
 export const BIT_EVERY = [16, 8, 4], BIT_BEATS = 6;
 export const bitEvery = k => BIT_EVERY[Math.min(BIT_EVERY.length - 1, Math.floor(clamp01(k) * BIT_EVERY.length))];
@@ -133,15 +134,6 @@ export function tentacle(root, tip, bend = 0.04, wave = { amp: 0, phase: 0 }, rR
     out.push({ x, y, r: mix(rRoot, rTip, t), s });
   }
   return out;
-}
-
-// ---------------------------------------------------------------- the smoke
-// A puff blows a ring from the mouth: it rises, grows and fades over SMOKE_BEATS beats
-export const SMOKE_BEATS = 6, SMOKE_MAX = 4;
-export function ringAt(r0, b) {
-  const a = (b - r0.b) / SMOKE_BEATS;
-  if (!(a >= 0 && a < 1)) return null;
-  return { x: r0.x + 0.06 * Math.sin(a * 5 + r0.b), y: r0.y + 0.32 * a, r: 0.018 + 0.05 * a, alpha: (1 - a) * smooth(a * 8) };
 }
 
 // ---------------------------------------------------------------- beat strength

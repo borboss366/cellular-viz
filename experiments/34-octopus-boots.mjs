@@ -7,10 +7,10 @@
 //   palette    true black; body #4b2a9e, outline #2f5fe0, undersides #c9b6e6, boots and gloves #d9606a; accents a
 //              warm spotlight and the phone's cyan
 //   light      a soft spotlight from above, a pool on the floor under the boots; dim caustic ripples on the back wall
-//              and slow bubbles so the frame is never empty; small bright things only: the phone, the ember, a glint
+//              and slow bubbles so the frame is never empty; small bright things only: the phone, the lollipop's shine, a glint
 //   motion     within a beat: four booted tentacles step in pairs, the heels land on the kick, the body bobs and
 //              squashes; across a bar or two: the four gloved tentacles wave and do one bit at a time (a cocktail, a
-//              cigarette and its smoke ring, a fan, the phone, the sunglasses on or off); across a section: a new
+//              lollipop twirled in the mouth, a fan, the phone, the sunglasses on or off); across a section: a new
 //              outfit, spreading from the head as a ripple of colour spots the way an octopus changes colour
 //   kick       the heels stomp with a puff of bubbles, the body squashes. No beat: it floats and sways under water,
 //              the bits go on slowly
@@ -19,7 +19,8 @@
 // sRGB by hand, ±0.5/255 dither). The figure's curves come from the CPU each frame (34-octopus-boots-math.mjs).
 import * as M from './34-octopus-boots-math.mjs';
 
-const NT = 8, NP = M.N_PTS, MAX_RINGS = M.SMOKE_MAX;
+const NT = 8, NP = M.N_PTS;
+const lerpAngle = (a, b, t) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
 const fx = x => (Number.isInteger(x) ? x.toFixed(1) : String(x));
 
 const VS_FULL = `#version 300 es
@@ -32,14 +33,13 @@ uniform float uTime, uBoil, uExposure, uFloor;
 uniform vec4 uHead, uHeadB, uSkirt;
 uniform vec4 uT[${NT * NP}], uTB[${NT}];
 uniform vec4 uBoot[4], uGlove[4];
-uniform vec4 uDrink, uCig, uFan, uPhone, uGlass;
-uniform vec4 uRing[${MAX_RINGS}];
+uniform vec4 uDrink, uLolly, uFan, uPhone, uGlass;
 uniform vec4 uOutfit;
 uniform vec3 uSpot;
 out vec4 o;
 
 const vec3 PURPLE = vec3(0.07, 0.023, 0.36), BLUE = vec3(0.028, 0.115, 0.75), LAV = vec3(0.58, 0.47, 0.79);
-const vec3 INK = vec3(0.01, 0.008, 0.03), AQUA = vec3(0.05, 0.35, 0.45), CYAN = vec3(0.2, 0.85, 1.0), EMBER = vec3(1.0, 0.35, 0.05);
+const vec3 INK = vec3(0.01, 0.008, 0.03), AQUA = vec3(0.05, 0.35, 0.45), CYAN = vec3(0.2, 0.85, 1.0);
 
 uint hu(uint x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16; return x; }
 float h21(vec2 p) { uvec2 q = uvec2(ivec2(floor(p)) + 32768); return float(hu(q.x * 1973u + hu(q.y * 9277u))) / 4294967295.0; }
@@ -283,15 +283,17 @@ void drawProps(inout vec3 c, vec2 p, float aa) {
       c = mix(c, vec3(0.7, 0.75, 0.8), fillA(min(min(abs(bowl) - 0.0012, stem), foot), aa));
     }
   }
-  // the cigarette: white with an orange filter and a glowing ember; a wisp of smoke off the ember
+  // the lollipop: a white stick and a round candy with a red and yellow swirl; twirled in the mouth, it shines after
   {
-    vec2 a = uCig.xy, b = uCig.xy + 0.05 * vec2(cos(uCig.z), sin(uCig.z));
-    c = mix(c, vec3(0.75, 0.73, 0.7), fillA(sdSeg(p, a + (b - a) * 0.3, b, 0.0042), aa));
-    c = mix(c, vec3(0.8, 0.4, 0.1), fillA(sdSeg(p, a, a + (b - a) * 0.3, 0.0044), aa));
-    c += EMBER * (0.6 + 2.4 * uCig.w) * fillA(length(p - b) - 0.0045, aa);
-    vec2 w = p - b;
-    float wisp = smoothstep(0.012, 0.0, abs(w.x - 0.012 * sin(w.y * 60.0 - uTime * 3.0))) * smoothstep(0.0, 0.01, w.y) * smoothstep(0.12, 0.02, w.y);
-    c += vec3(0.4, 0.4, 0.45) * 0.12 * wisp * vnoise(w * 80.0 - vec2(0.0, uTime * 2.0));
+    vec2 a = uLolly.xy, b = uLolly.xy + 0.054 * vec2(cos(uLolly.z), sin(uLolly.z));
+    c = mix(c, vec3(0.72, 0.7, 0.68), fillA(sdSeg(p, a, b, 0.0032), aa));
+    vec2 q = p - b;
+    float r = length(q), d = r - 0.021;
+    float swirl = step(0.5, fract((atan(q.y, q.x) + r * 220.0 + uTime * 6.0 * uLolly.w) / 6.2832 * 3.0));
+    vec3 cand = mix(vec3(0.85, 0.06, 0.05), vec3(1.0, 0.72, 0.08), swirl) * 0.75;
+    c = mix(c, cand, fillA(d, aa));
+    c = mix(c, INK, fillA(abs(d) - 0.0014, aa));
+    c += vec3(1.0) * (0.25 + 0.9 * uLolly.w) * fillA(length(q - vec2(-0.006, 0.007)) - 0.0035, aa);   // the shine
   }
   // the fan: folds open around the glove, red with gold ribs
   {
@@ -335,13 +337,6 @@ void main() {
     drawProps(c, p, aa);
     for (int i = 0; i < 4; i++) drawGlove(c, p, uGlove[i], aa);
   }
-  // the smoke rings, in front of everything, soft
-  for (int i = 0; i < ${MAX_RINGS}; i++) {
-    vec4 R = uRing[i];
-    if (R.w <= 0.0) continue;
-    float d = abs(length(p - R.xy) - R.z) - 0.006 * (1.0 + R.z * 6.0);
-    c += vec3(0.45, 0.45, 0.5) * 0.35 * R.w * fillA(d, 0.006) * (0.6 + 0.6 * vnoise(p * 60.0 + uTime));
-  }
   o = vec4(c * uExposure, 1.0);
 }`;
 
@@ -377,10 +372,10 @@ void main() {
 
 export function createScene() {
   let gl = null, W = 0, H = 0, progs = null, T = null, floatOk = false, scale = 0.5;
-  const tU = new Float32Array(4 * NT * NP), tbU = new Float32Array(4 * NT), bootU = new Float32Array(16), gloveU = new Float32Array(16), ringU = new Float32Array(4 * MAX_RINGS);
+  const tU = new Float32Array(4 * NT * NP), tbU = new Float32Array(4 * NT), bootU = new Float32Array(16), gloveU = new Float32Array(16);
   const st = {
     seed: 1, lastT: null, prevBeats: null, act: 0, onset: M.onsetCreate(), stomp: [0, 0, 0, 0], glasses: false, glassesBits: 0, lastBitN: null,
-    rings: [], puffed: null, outfit: { from: 0, to: 0, at: -1e9 }, outfitPresses: 0, bitPresses: 0, bitStart: 0, blinkAt: 0,
+    licks: 0, licked: null, outfit: { from: 0, to: 0, at: -1e9 }, outfitPresses: 0, bitPresses: 0, bitStart: 0, blinkAt: 0,
     kicks: 0, kicksFromEnergy: 0, bits: {}, outfits: 0, maxBob: 0, maxLift: 0, pending: [], triggerLog: [], triggerEnv: [0, 0], frames: 0, metrics: {}, view: null,
   };
 
@@ -436,7 +431,7 @@ export function createScene() {
     progs = null; gl = null; W = H = 0;
   }
   function reset() {
-    st.prevBeats = null; st.lastT = null; st.rings = []; st.puffed = null; st.stomp = [0, 0, 0, 0]; st.pending = []; st.lastBitN = null; st.bitStart = 0;
+    st.prevBeats = null; st.lastT = null; st.licked = null; st.stomp = [0, 0, 0, 0]; st.pending = []; st.lastBitN = null; st.bitStart = 0;
   }
   // triggers: 1 the next bit now (when none is under way); 2 a quick change of outfit
   function press(slot, holdMs = 0, now = performance.now()) {
@@ -471,8 +466,8 @@ export function createScene() {
     // the arms: rooted on the skirt; they wave on the beat and go to a bit's spot when it is their turn
     const every = M.bitEvery(ctl.bits ?? 0.5), bit = M.bitAt(st.seed, b - st.bitStart, every, st.bitPresses);
     const reach = M.reachOf(bit.t), arm = bit.t >= 0 ? M.ARM_OF[bit.bit] : -1;
-    const mouth = [head[0], head[1] - 0.075];
-    const spots = { drink: [mouth[0] + 0.045, mouth[1] - 0.03], smoke: [mouth[0] - 0.05, mouth[1] - 0.005], fan: [head[0] - 0.2, head[1] - 0.02],
+    const mouth = [head[0], head[1] - 0.037];   // where drawHead puts the mouth (0.035 under the centre, its "o" 0.002 lower)
+    const spots = { drink: [mouth[0] + 0.022, mouth[1] - 0.04], lolly: [mouth[0] - 0.038, mouth[1] - 0.038], fan: [head[0] - 0.2, head[1] - 0.02],
       phone: [head[0] + 0.02, head[1] - 0.2], glasses: [head[0] + 0.1, head[1] + 0.1] };
     const tips = M.ARMS.map((A, i) => {
       const root = [skirt[0] + A.root[0] * body.sx, skirt[1] + A.root[1] * body.sy];
@@ -488,16 +483,18 @@ export function createScene() {
     // the bit: what it does with its prop
     if (bit.n !== st.lastBitN) {
       if (st.lastBitN !== null && st.lastBit === 'glasses') st.glasses = !st.glasses;
-      st.lastBitN = bit.n; st.lastBit = bit.bit; st.puffed = null;
+      st.lastBitN = bit.n; st.lastBit = bit.bit;
       st.bits[bit.bit] = (st.bits[bit.bit] || 0) + 1;
     }
     const act = bit.t >= M.REACH && bit.t < M.RETURN ? (bit.t - M.REACH) / (M.RETURN - M.REACH) : -1;
-    let mouthO = 0, ember = 0, fanOpen = 0, fanWave = 0, screen = 0, look = 0, glassOn = st.glasses ? 1 : 0;
+    let mouthO = 0, shine = 0, fanOpen = 0, fanWave = 0, screen = 0, look = 0, glassOn = st.glasses ? 1 : 0;
     if (bit.bit === 'drink' && act >= 0) mouthO = Math.sin(Math.PI * act);
-    if (bit.bit === 'smoke' && act >= 0) {
-      ember = act < 0.5 ? Math.sin(Math.PI * act * 2) : 0; mouthO = act > 0.5 && act < 0.75 ? Math.sin(Math.PI * (act - 0.5) * 4) : 0;
-      if (act > 0.55 && st.puffed !== bit.n) { st.puffed = bit.n; st.rings.push({ b, x: mouth[0], y: mouth[1] }); if (st.rings.length > M.SMOKE_MAX) st.rings.shift(); }
+    if (bit.bit === 'lolly' && act >= 0) {
+      // in the mouth for most of the act (the candy pointing at the mouth, twirling), then out with a shine
+      mouthO = act < 0.75 ? 1 : 0; shine = act < 0.75 ? 1 : 0.5;
+      if (st.licked !== bit.n) { st.licked = bit.n; st.licks++; }
     }
+    if (bit.bit === 'lolly' && bit.t >= M.RETURN) shine = 1 - (bit.t - M.RETURN) / (1 - M.RETURN);
     if (bit.bit === 'fan') { fanOpen = reach; fanWave = act >= 0 ? 0.35 * Math.sin(2 * Math.PI * 4 * act * (bit.beats * (M.RETURN - M.REACH)) / 4) : 0; }
     if (bit.bit === 'phone') { screen = reach; look = reach; }
     if (bit.bit === 'glasses' && bit.t >= 0) { const g = M.smooth((bit.t - 0.35) / 0.3); glassOn = st.glasses ? 1 - g : g; }
@@ -514,7 +511,8 @@ export function createScene() {
       skirtU: [skirt[0], skirt[1], M.FIG.SKIRT_RX * body.sx, M.FIG.SKIRT_RY * body.sy],
       gloves: tips.map(t => [t[0], t[1], t[2], 0]),
       drink: [t2[0] + 0.01, t2[1] + 0.03, bit.bit === 'drink' && act >= 0 ? -0.5 * Math.sin(Math.PI * act) : 0.15, 1],
-      cig: [t1[0], t1[1], t1[2] + 0.4, ember],
+      // while it licks, the stick points from the glove at the mouth, so the candy lands on it
+      lolly: [t1[0], t1[1], bit.bit === 'lolly' && reach > 0 ? lerpAngle(t1[2] + 0.4, Math.atan2(mouth[1] - t1[1], mouth[0] - t1[0]), reach) : t1[2] + 0.4, shine],
       fan: [t0[0], t0[1], t0[2] + fanWave, fanOpen],
       phone: [t3[0] - 0.01, t3[1] + 0.03, 0.1, screen],
     };
@@ -530,7 +528,7 @@ export function createScene() {
     const b = Number.isFinite(beats) ? beats : 0;
     const dB = st.prevBeats === null ? 0 : b - st.prevBeats;
     const jumped = st.prevBeats !== null && !(dB >= 0 && dB <= 4);
-    if (jumped) { st.rings = []; st.lastBitN = null; }
+    if (jumped) st.lastBitN = null;
     const w = Number.isFinite(beatWeight) ? M.clamp01(beatWeight) : 1;
     const E = energy || { kick: 0, level: 0, bands: {} };
     st.act += (M.clamp01(w + (1 - w) * (Number.isFinite(E.level) ? E.level : 0) * 1.6) - st.act) * (1 - Math.exp(-dt / 0.6));
@@ -558,7 +556,6 @@ export function createScene() {
 
     const P = pose(b, aspect, ctl, w, BT, dt, nk);
     st.prevBeats = b;
-    st.rings = st.rings.filter(r => M.ringAt(r, b));
 
     // ======================= draw
     P.tents.forEach((pts, i) => {
@@ -568,8 +565,6 @@ export function createScene() {
     });
     P.boots.forEach((v, i) => bootU.set(v, 4 * i));
     P.gloves.forEach((v, i) => gloveU.set(v, 4 * i));
-    ringU.fill(0);
-    st.rings.forEach((r, i) => { const R = M.ringAt(r, b); if (R) ringU.set([R.x, R.y, R.r, R.alpha], 4 * i); });
 
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);
     gl.bindFramebuffer(gl.FRAMEBUFFER, T.scene.f); gl.viewport(0, 0, T.scene.w, T.scene.h);
@@ -580,8 +575,7 @@ export function createScene() {
     gl.uniform1f(su.uExposure, 1.0 * (ctl.intensity ?? 1)); gl.uniform1f(su.uFloor, M.FIG.FLOOR);
     set4('uHead', P.headU); set4('uHeadB', P.headB); set4('uSkirt', P.skirtU);
     gl.uniform4fv(su.uT, tU); gl.uniform4fv(su.uTB, tbU); gl.uniform4fv(su.uBoot, bootU); gl.uniform4fv(su.uGlove, gloveU);
-    set4('uDrink', P.drink); set4('uCig', P.cig); set4('uFan', P.fan); set4('uPhone', P.phone); set4('uGlass', P.glass);
-    gl.uniform4fv(su.uRing, ringU);
+    set4('uDrink', P.drink); set4('uLolly', P.lolly); set4('uFan', P.fan); set4('uPhone', P.phone); set4('uGlass', P.glass);
     set4('uOutfit', [st.outfit.from, st.outfit.to, front, 0]);
     if (su.uSpot) gl.uniform3f(su.uSpot, 1.0, 0.78, 0.5);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -606,7 +600,7 @@ export function createScene() {
     st.view = { section: secN, outfit: st.outfit.to, outfitName: M.OUTFITS[st.outfit.to], changing: front <= M.FRONT_MAX + M.FRONT_WIDTH, bit: P.bit.t >= 0 ? P.bit.bit : null,
       glasses: st.glasses, floatTargets: floatOk, render: [T.scene.w, T.scene.h], canvas: [fw, fh] };
     st.metrics = { act: st.act, w, dance: M.clamp01(ctl.dance ?? 0.6), every: P.every, bit: st.view.bit, bitT: P.bit.t, bits: { ...st.bits }, glasses: st.glasses,
-      outfit: st.outfit.to, outfitName: st.view.outfitName, cycling: cycling ? 1 : 0, outfits: st.outfits, front, rings: st.rings.length,
+      outfit: st.outfit.to, outfitName: st.view.outfitName, cycling: cycling ? 1 : 0, outfits: st.outfits, front, licks: st.licks,
       kicks: st.kicks, kicksFromEnergy: st.kicksFromEnergy, maxBob: st.maxBob, maxLift: st.maxLift, stomps: P.boots.filter(v => v[3] > 0.9).length,
       beat: { g: BT.g } };
   }
@@ -654,7 +648,7 @@ export const HOST = {
     get octopus() {
       const m = S.metrics || {}, v = S.view || {};
       return { act: m.act, w: m.w, dance: m.dance, every: m.every, bit: m.bit, bits: m.bits, glasses: m.glasses, outfit: m.outfit, outfitName: m.outfitName,
-        cycling: m.cycling, outfits: m.outfits, changing: v.changing, rings: m.rings, kicks: m.kicks, kicksFromEnergy: m.kicksFromEnergy,
+        cycling: m.cycling, outfits: m.outfits, changing: v.changing, licks: m.licks, kicks: m.kicks, kicksFromEnergy: m.kicksFromEnergy,
         maxBob: m.maxBob, maxLift: m.maxLift, knobs: knobsOf(params, ['dance', 'bits', 'outfit']), controls: state.ctlNow };
     },
     comfort: { ...M.COMFORT },
