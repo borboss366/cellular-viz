@@ -62,7 +62,7 @@ export const MACHINES = [
 export const KIND_ID = Object.fromEntries(['hopper', 'press', 'nori', 'wasabi', 'arm', 'slicer', 'torch', 'roe', 'eyes', 'scanner'].map((k, i) => [k, i]));
 
 // ---------------------------------------------------------------- the menu
-// One menu a section (16 bars); the machines a menu does not use stand idle as its parts pass.
+// The four menus; the machines a part's menu does not use stand idle as it passes. One is featured each section (16 bars).
 export const MENUS = [
   { name: 'nigiri', uses: FLAG.RICE | FLAG.PRESSED | FLAG.WASABI | FLAG.FISH | FLAG.TORCHED | FLAG.EYES | FLAG.CHECKED },
   { name: 'maki', uses: FLAG.RICE | FLAG.PRESSED | FLAG.NORI | FLAG.WASABI | FLAG.FISH | FLAG.SLICED | FLAG.EYES | FLAG.CHECKED },
@@ -72,6 +72,16 @@ export const MENUS = [
 export const SECTION_BARS = 16;
 /** the menu of section n: a seeded start, then each section the next one; presses of "next menu" add on */
 export const menuOf = (seed, section, presses = 0) => (((hash2(seed, 77) % MENUS.length) + Math.max(0, Math.floor(section)) + presses) % MENUS.length + MENUS.length) % MENUS.length;
+
+// The parts are mixed (the user, 7 Dec: "lets mix the types"): each part's type is drawn when it enters, seeded per
+// part. The section's menu is the featured one, FEATURED of the parts; the other three share the rest equally.
+export const FEATURED = 0.4;
+export function partMenu(seed, k, featured) {
+  const u = unit(seed, k * 7 + 3), f = ((featured % MENUS.length) + MENUS.length) % MENUS.length;
+  if (u < FEATURED) return f;
+  const i = Math.min(MENUS.length - 2, Math.floor((u - FEATURED) / (1 - FEATURED) * (MENUS.length - 1)));
+  return (f + 1 + i) % MENUS.length;
+}
 
 // a machine is working (the menu uses it and a part stands under it); the flag lands at its action point in the dwell
 export const uses = (menu, flag) => (MENUS[menu].uses & flag) !== 0;
@@ -209,10 +219,23 @@ export function heroPlace(seed, ph, aspect = 16 / 9) {
   const dist = 1.6 * aspect;
   return { x: cx + Math.cos(ang) * dist * t, y: cy + Math.sin(ang) * dist * t, s: HERO.SCALE * (1 - 0.35 * t), on: true };
 }
-/** the hero's pose: { angle (turns), sx, sy, shear }. b: the beat (the rock and the lean ride it), g: the beat gain,
+// Each turn goes one of four ways, seeded (the user, 7 Dec: "spin the sushi in random directions"): clockwise,
+// counter-clockwise, a flip over sideways (around the upright axis) or a somersault (around the level axis). The two
+// flips are drawn in 2D as the piece narrowing to its edge and back, a little darker while its back is to us. A
+// piece that dances twice turns a different way the second time.
+export const TURNS = ['cw', 'ccw', 'flipH', 'flipV'];
+export function heroTurn(seed, n, routine = 0) {
+  const t0 = Math.floor(unit(seed, n * 17 + 5) * TURNS.length) % TURNS.length;
+  if (!routine) return TURNS[t0];
+  return TURNS[(t0 + 1 + Math.floor(unit(seed, n * 17 + 6) * (TURNS.length - 1)) % (TURNS.length - 1)) % TURNS.length];
+}
+export const EDGE_MIN = 0.03;   // a flip never draws the piece thinner than this (no division by 0 in the shader)
+const edge = c => (c < 0 ? -1 : 1) * Math.max(EDGE_MIN, Math.abs(c));
+
+/** the hero's pose: { angle (turns), sx, sy, shear, light, travel }. b: the beat (the rock and the lean ride it), g: the beat gain,
  *  w: the beat weight, squash: the kick envelope 0..1. The turn is one whole turn (it always ends upright), only with a
  *  beat gain; the rock, lean and squash are beat terms with their caps. */
-export function heroPose(ph, b, g = 1, w = 1, squash = 0) {
+export function heroPose(ph, b, g = 1, w = 1, squash = 0, turn = 'ccw') {
   const gg = Number.isFinite(g) ? clampN(g, 0, 3) : 1, ww = clamp01(w);
   let angle = 0, rock = 0, lean = 0;
   if (ph.stage === 'spin' && gg > 0.25) {
@@ -230,7 +253,14 @@ export function heroPose(ph, b, g = 1, w = 1, squash = 0) {
     lean = Math.min(HERO.LEAN_CAP, HERO.LEAN * k) * Math.sin(Math.PI * ph.sa + 0.5 * Math.PI);  // one way, then the other
   }
   const sq = Math.min(HERO.SQUASH_CAP, HERO.SQUASH * gg * clamp01(squash));
-  return { angle: (angle % 1) + rock / (2 * Math.PI), sx: 1 + 0.8 * sq, sy: 1 - sq, shear: lean };
+  // the turn's progress p (0..1) the way this turn goes
+  const p = angle % 1, c = Math.cos(2 * Math.PI * p);
+  const spin = turn === 'cw' ? -p : turn === 'ccw' ? p : 0;
+  const fx = turn === 'flipH' ? edge(c) : 1, fy = turn === 'flipV' ? edge(c) : 1;
+  return { angle: spin + rock / (2 * Math.PI), sx: (1 + 0.8 * sq) * fx, sy: (1 - sq) * fy, shear: lean,
+    light: 0.6 + 0.4 * Math.abs(fx * fy),
+    // how far it has turned, whichever way, plus the rock (turns): its rate is the comfort gate's number
+    travel: p + rock / (2 * Math.PI) };
 }
 /** the kick envelope for the squash: a kick sets it to 1, it falls back in SQUASH_S */
 export const squashStep = (e, dt, kicked) => (kicked ? 1 : e * Math.exp(-Math.max(0, dt) / HERO.SQUASH_S));

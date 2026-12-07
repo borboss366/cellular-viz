@@ -2,7 +2,7 @@
   "version": 1,
   "id": "33-sushi-factory",
   "page": "scene",
-  "note": "33 Sushi Factory, on the scene host: scene.html?s=33-sushi-factory, knobs beat 1, speed 2, crowd 3, colour 4 (the box has no controller: the variants set the macros through ?speed= / ?crowd= / ?colour=). Stills: 8 frames across one bar (every 15 frames from frame 360: the belts step on each beat, the hero turns once, then wiggles and flexes for two beats) on every run; each menu (maki startBar 16, uramaki 32, gunkan 48; the default run is nigiri); both ends of each knob (g0/g3, speed0/1, crowd0/1, colour1; colour 0 is the default); no-beat (?qaConfidence=0). Shared passes: the defaults only (g1): the knob middles must pass, the ends are the VJ's call. The default pass is off because scene.html with no ?s= is not a scene.",
+  "note": "33 Sushi Factory, on the scene host: scene.html?s=33-sushi-factory, knobs beat 1, speed 2, crowd 3, colour 4 (the box has no controller: the variants set the macros through ?speed= / ?crowd= / ?colour=). Stills: 8 frames across one bar (every 15 frames from frame 360: the belts step on each beat, the hero turns once, then wiggles and flexes for two beats) on every run; each featured menu (maki startBar 16, uramaki 32, gunkan 48; the default run features nigiri; the types are mixed on the line); both ends of each knob (g0/g3, speed0/1, crowd0/1, colour1; colour 0 is the default); no-beat (?qaConfidence=0). Shared passes: the defaults only (g1): the knob middles must pass, the ends are the VJ's call. The default pass is off because scene.html with no ?s= is not a scene.",
   "params": {
     "s": "33-sushi-factory",
     "capture": "1",
@@ -113,7 +113,9 @@
     "worked": "__qa.sushi && __qa.sushi.worked ? Object.keys(__qa.sushi.worked).length : -1",
     "spinCap": "__qa.comfort ? __qa.comfort.SPIN_CAP : -1",
     "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
-    "turns": "__qa.sushi && __qa.sushi.turns !== undefined && __qa.sushi.turns !== null ? __qa.sushi.turns : -1"
+    "turns": "__qa.sushi && __qa.sushi.turns !== undefined && __qa.sushi.turns !== null ? __qa.sushi.turns : -1",
+    "menusOnLine": "__qa.sushi && __qa.sushi.menusOnLine !== undefined ? __qa.sushi.menusOnLine : -1",
+    "turnWays": "__qa.sushi && __qa.sushi.turnKinds ? Object.keys(__qa.sushi.turnKinds).length : -1"
   },
   "gates": [
     {
@@ -309,25 +311,25 @@
       "metric": "value.menuName",
       "equals": "maki",
       "variant": "maki",
-      "name": "section 2: maki"
+      "name": "section 2: maki featured"
     },
     {
       "metric": "value.menuName",
       "equals": "uramaki",
       "variant": "uramaki",
-      "name": "section 3: uramaki"
+      "name": "section 3: uramaki featured"
     },
     {
       "metric": "value.menuName",
       "equals": "gunkan",
       "variant": "gunkan",
-      "name": "section 4: gunkan"
+      "name": "section 4: gunkan featured"
     },
     {
       "metric": "value.menuName",
       "equals": "nigiri",
       "variant": "g1",
-      "name": "section 1 (seed 1): nigiri"
+      "name": "section 1 (seed 1): nigiri featured"
     },
     {
       "metric": "value.worked",
@@ -358,6 +360,18 @@
       "variant": "g1",
       "name": "holds 60 fps alone at 1080p",
       "report": true
+    },
+    {
+      "metric": "value.menusOnLine",
+      "min": 3,
+      "variant": "g1",
+      "name": "the types are mixed: 3 or more on the line at once"
+    },
+    {
+      "metric": "value.turnWays",
+      "min": 2,
+      "variant": "g1",
+      "name": "the turns go different ways (2 or more in the run)"
     }
   ],
   "record": {

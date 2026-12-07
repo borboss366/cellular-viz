@@ -141,6 +141,34 @@ test('33 dance: exactly one turn on the beat (upright after it), the wiggle ease
   const bt = M.beatTerms(3); assert.ok(bt.strip <= M.BEAT.STRIP_CAP && bt.dust <= M.BEAT.DUST_CAP); assert.equal(M.beatTerms(0).strip, 0);
 });
 
+test('33 mix: every type on the line together, the featured one about 40 %, the rest shared; seeded per part', () => {
+  for (let f = 0; f < 4; f++) {
+    const n = [0, 0, 0, 0], N = 4000;
+    for (let k = 0; k < N; k++) n[M.partMenu(1, k, f)]++;
+    assert.ok(Math.abs(n[f] / N - M.FEATURED) < 0.04, `featured ${f}: ${n[f] / N}`);
+    for (let o = 0; o < 4; o++) if (o !== f) assert.ok(Math.abs(n[o] / N - (1 - M.FEATURED) / 3) < 0.04, `other ${o}: ${n[o] / N}`);
+  }
+  assert.equal(M.partMenu(5, 77, 2), M.partMenu(5, 77, 2)); assert.equal(M.partMenu(5, 77, 6), M.partMenu(5, 77, 2), 'the featured index wraps');
+});
+
+test('33 turns: four ways (clockwise, anticlockwise, a flip over sideways, a somersault); the second routine another way', () => {
+  const seen = new Set();
+  for (let n = 0; n < 40; n++) {
+    const a = M.heroTurn(1, n, 0), b = M.heroTurn(1, n, 1);
+    assert.ok(M.TURNS.includes(a) && M.TURNS.includes(b)); assert.notEqual(a, b, `hero ${n}: ${a} twice`);
+    seen.add(a);
+  }
+  assert.equal(seen.size, 4, 'all four ways happen');
+  const ph = { stage: 'spin', sa: 0.25 };
+  assert.ok(close(M.heroPose(ph, 0, 1, 1, 0, 'cw').angle, -M.smooth(0.25))); assert.ok(close(M.heroPose(ph, 0, 1, 1, 0, 'ccw').angle, M.smooth(0.25)));
+  const h = M.heroPose({ stage: 'spin', sa: 0.5 }, 0, 1, 1, 0, 'flipH');
+  assert.equal(h.angle, 0); assert.ok(close(h.sx, -1, 1e-9) && h.sy === 1, 'half way over: mirrored'); assert.ok(close(h.light, 1));
+  const quarter = [...Array(1000).keys()].map(i => i / 1000).find(x => M.smooth(x) >= 0.25);   // a quarter turn: edge-on
+  const e = M.heroPose({ stage: 'spin', sa: quarter }, 0, 1, 1, 0, 'flipV');
+  assert.ok(Math.abs(e.sy) >= M.EDGE_MIN && Math.abs(e.sy) < 0.4 && e.light < 0.75, 'edge-on: thin, never 0, darker');
+  for (const t of M.TURNS) assert.ok(close(M.heroPose({ stage: 'spin', sa: 0.5 }, 0, 1, 1, 0, t).travel, 0.5), `${t}: the same pace`);
+});
+
 test('33 colour: the knob runs from izakaya neon to a cold factory, each end its palette', () => {
   const a = M.paletteAt(0), b = M.paletteAt(1);
   for (const k of ['steel', 'strip', 'flame']) {
@@ -192,6 +220,8 @@ test('33 scene: init, a minute of frames (every machine works, the heroes fly, t
   assert.ok(m.spinPeak > 2 && m.spinPeak <= M.HERO.SPIN_CAP, `one turn a beat (${m.spinPeak})`);
   assert.ok(m.turns >= m.heroes && m.turns <= 2 * m.heroes, `one or two turns a piece (${m.turns} for ${m.heroes})`);
   assert.ok(m.repeats > 0 && m.repeats < m.heroes, `some dance twice, some once (${m.repeats} of ${m.heroes})`);
+  assert.ok(Object.keys(m.turnKinds).length === 4, `every way of turning (${JSON.stringify(m.turnKinds)})`);
+  assert.ok(m.menusOnLine >= 3, `the types mixed on the line (${m.menusOnLine})`);
   assert.ok(m.maxStep <= M.COMFORT.MAX_SLOTS_PER_FRAME, `no part jumps (${m.maxStep})`);
   assert.ok(m.partsMin >= 10, `the line is full (${m.partsMin})`);
   // "next menu" and "order up" (refused while one spins, then a new piece at once)
