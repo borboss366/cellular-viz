@@ -666,9 +666,9 @@ test('32 twerk: knob 0 gives exactly main\'s floats (pack() deepEqual against ma
 // worldStep makes nothing per frame: no arrays, no closures, no option objects (by inspection: its working space is made
 // in crowdCreate, W.kickBuf, W.rowBuf, W.setP/setN, W.kickSet, W.fr, W.pose; only a press (the wave's and the turns'
 // small objects) or a new beat or kick number (its draw order, two arrays of CROWD.MAX, once a beat) makes any). What is
-// left per frame is V8 boxing doubles across calls. Counted with V8's sampling heap profiler (every allocation, also
-// those collected since), against main's maths over the same frames
-test('32 twerk: worldStep allocates next to nothing per frame with the twerk on (V8 sampling heap profiler, 3000 frames at the largest crowd)', async t => {
+// left per frame is V8 boxing doubles across calls (how much differs by V8 version: ~14 KB a frame on node 26, ~145 on 22).
+// Counted with V8's sampling heap profiler (every allocation, also those collected since), against twerk 0 and main's maths
+test('32 twerk: the twerk adds no per-frame allocation: twerk 2 no more than twerk 0 or main\'s maths (V8 sampling heap profiler, 3000 frames at the largest crowd)', async t => {
   let Session;
   try { ({ Session } = await import('node:inspector/promises')); } catch { t.skip(`no node:inspector/promises in node ${process.version}`); return; }
   const s = new Session();
@@ -710,9 +710,9 @@ test('32 twerk: worldStep allocates next to nothing per frame with the twerk on 
   }
   s.disconnect();
   const low = a => Math.min(...a.map(x => x.kb)), off = low(r.off), on = low(r.on), main = Old ? low(r.main) : null, starts = r.on[0].starts;
-  const nums = `${ver}: KB a frame at 80 crabs over ${N} frames after ${WARM}: twerk 0 ${r.off.map(x => x.kb.toFixed(1)).join('/')}, ` +
-    `twerk 2 ${r.on.map(x => x.kb.toFixed(1)).join('/')} (${starts} twerks, everybody pressed), ` +
-    `main's maths${Old ? ` (${ref}) ${r.main.map(x => x.kb.toFixed(1)).join('/')}` : ' not in git'}; calibration ${calKB.toFixed(0)} of ~4096 KB`;
+  // short, the numbers first: test-pr's comment cuts a failing name at about 200 characters
+  const nums = `KB/frame: main ${Old ? r.main.map(x => x.kb.toFixed(1)).join('/') : '-'}, twerk 0 ${r.off.map(x => x.kb.toFixed(1)).join('/')}, ` +
+    `twerk 2 ${r.on.map(x => x.kb.toFixed(1)).join('/')}; ${starts} twerks; node ${process.version} V8 ${process.versions.v8}; main ${ref}, cal ${calKB.toFixed(0)}/4096`;
   log(nums);
   // the asserts run in a subtest named by the numbers: test-pr's comment lists the names of failing tests, not their
   // messages, so a failure on the box shows what it measured
@@ -721,8 +721,9 @@ test('32 twerk: worldStep allocates next to nothing per frame with the twerk on 
     // the brief: no new per-frame work for the twerk. On against off of the same run, a relative margin (boxing differs
     // between V8 versions, the same in both)
     assert.ok(on < off * 1.5 + 4, `the twerk adds per-frame allocation: on ${on.toFixed(1)} ≥ off ${off.toFixed(1)} × 1.5 + 4; ${nums}`);
-    // and far below main's, which made arrays per crab per frame
-    if (Old) assert.ok(on < main / 3, `not far below main's: on ${on.toFixed(1)} ≥ main ${main.toFixed(1)} / 3; ${nums}`);
+    // and no more than main's maths (the brief: no new per-frame work). Not "far below": on node 26 it is ~14 against
+    // ~275 KB, on the box's node 22 (V8 12.4) ~145 with the twerk off and on alike, the boxing of doubles differing
+    if (Old) assert.ok(on <= main * 1.1 + 4, `more than main's: on ${on.toFixed(1)} > main ${main.toFixed(1)} × 1.1 + 4; ${nums}`);
   });
 });
 
