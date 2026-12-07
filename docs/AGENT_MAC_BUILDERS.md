@@ -68,6 +68,60 @@ and contradictions between the repo and a brief.
   the interface, CPU beside OBS and Resolume) is measured here and
   written into the pull request with the script that produced it.
 
+## Steered from a phone (herdr-core)
+
+Since 7 Dec some builder sessions run under herdr-core (`hc`) and
+are steered from a phone, beside the head and workers in the herdr
+TUI. The same rules apply. What is particular to them:
+
+- **One full clone per phone**, never a worktree of another checkout
+  and never the show checkout: `~/cv-phone/cellular-viz`,
+  `~/cv-phone2/cellular-viz`. Inside it, one worktree per task as
+  usual.
+- **How one is started**, from inside its clone:
+  `hc run --bg "zsh -lic claude"`. The login shell gives the session
+  the user's normal path (Homebrew, node, `gh`); herdr-core's own
+  path has none of it. `hc ls` lists them, `hc get <t>` shows the
+  folder, `hc read <t>` prints the screen without sending anything.
+- **Stay in your own clone.** The other clones and `~/cv-dev` belong
+  to other sessions; do not read their work in progress as yours or
+  touch their branches.
+- **Different sessions, different tasks.** Before you start, look at
+  the open pull requests; if another session is on the same thing,
+  say so and stop.
+- **The person at the phone may not be the user.** Ask who decides
+  if it matters (a merge, a promotion, a look ruling): those stay
+  the user's.
+
+### Showing work to someone at a phone
+
+The person steering may have no Claude account and no GitHub
+access, so a published artifact or a pull request is not something
+they can open. Show work over the home network, which the phones
+are on (Wi-Fi, or the VPN from outside):
+
+- Keep everything meant to be looked at (stills, strips, clips) in
+  one folder outside the repo's tracked files, `out/` in your clone
+  (it is not committed), with a plain `index.html` that lists the
+  newest first.
+- Serve that folder from the Mac on your clone's own port: 8801 for
+  `cv-phone`, 8802 for `cv-phone2`. Give the link each time
+  something new is in it: `http://192.168.8.161:8801/`.
+- **A live scene**: serve your worktree the same way and give the
+  scene's page with the clock on the metronome and no audio device
+  (`?clock=metronome&audio=clock`, as the experiment files do), so
+  it runs on a phone with no conductor. Open the link yourself in a
+  headless browser first: a page that fails to load its modules is a
+  black screen on the phone.
+- These links work only on the home network. Nothing is uploaded
+  anywhere. Stop the server when the task is done.
+- No track, artist or people's names in file names or pages, as
+  everywhere.
+
+If the user wants a thing shared outside the home, he publishes it
+from his own account and sets who may open it. A session does not
+do that for him.
+
 ## When something goes wrong
 
 A worker that is stuck says so and stops. A head that sees a worker
