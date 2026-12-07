@@ -30,9 +30,11 @@ and contradictions between the repo and a brief.
   tunnel.
 - A Chrome you start yourself (headless, for stills, clips, frame
   times or checks; its own process and temp profile, never the user's
-  Chrome) is started muted: `--mute-audio`, and `?muted=1` on a page
-  that takes it. Scenes on the metronome clock click out loud
-  otherwise, and the user hears it in the room (the user, 7 Dec).
+  Chrome) is started muted with Chrome's `--mute-audio`. Scenes on the
+  metronome clock click out loud otherwise, and the user hears it in
+  the room (the user, 7 Dec). Not the page's `?muted=1`: that silences
+  the clock's drums for the scene too, so it sees no energy and
+  behaves as in silence (Crab Walk's twerk never starts).
 - Do not run with permission checks switched off.
 
 ## Head and workers
