@@ -185,7 +185,7 @@ test('set.json is valid and its URLs are right: each scene with ?clock=shared&au
   // scene 8 (26 Nov): 28 Aurora (the blind grade's winner, #305), height on knob 2, colour on knob 3
   // scene 9 (27 Nov): 18 Little Bang 2 (#326) as "Little Bang Tunnel"; the user keeps both Little Bangs, scene 7 stays
   assert.deepEqual(set.scenes.map(s => s.page), ['16-hodge-kaleidoscope.html', '06-lenia-effects.html', '24-paint-pour.html', '11-riemann-show.html', '27-eq-calibrate.html', '16-neon-lines.html', '18-little-bang.html', '28-aurora.html', '18-little-bang-2.html', '29-neon-tunnel.html', '26-lattice-gas.html', 'scene.html', 'scene.html',
-    'scene.html', '13-flow-lab.html', '13-flow-lab.html', '13-flow-lab.html']);
+    'scene.html', '13-flow-lab.html', '13-flow-lab.html', '13-flow-lab.html', 'scene.html']);
   // scene 10 (27 Nov): 29 Neon Tunnel part 1 (#330), added before its audition on the user's word; speed 2, turn 3, colour 4; part 3 (29 Nov): change 4, colour moved to a button
   // scene 11 (1 Dec): 26 Lattice Gas, promoted from the test set by the user after its promotion run passed with the
   // shared gates (viz-398-2, 15/15, #398); density 2, splash 3, mix 4
@@ -196,15 +196,18 @@ test('set.json is valid and its URLs are right: each scene with ?clock=shared&au
   // scenes 14-17 (2 Dec): the rest of the test set, on the user's word, each after its run passed with the shared gates:
   // 31 Gauge Lattice (viz-423-3, 14/14), 13 Flow Lab ink (viz-435-3, 20/20), vortex (viz-434-3, 20/20), kh (viz-437-3,
   // 21/21); three recipes of one page (?preset=), so the same page three times
+  // scene 18 (7 Dec): 34 Octopus in Boots on the scene host (scene.html?s=34-octopus-boots), on the user's word after its
+  // run passed with the shared gates (viz-458-2, 37/37, #458); dance 2, bits 3, outfit 4
   assert.deepEqual(set.scenes.slice(6).map(s => s.name), ['Little Bang Beamline', 'Aurora', 'Little Bang Tunnel', 'Neon Tunnel', 'Lattice Gas', 'Glyph Rain', 'Crab Walk',
-    'Gauge Lattice', 'Flow Lab ink', 'Flow Lab vortex', 'Flow Lab kh']);
+    'Gauge Lattice', 'Flow Lab ink', 'Flow Lab vortex', 'Flow Lab kh', 'Octopus in Boots']);
   // the knobs per slot (20 Nov 15:34; slot B adds 4, slot.js): 1 = the beat (defaults; clock.beatGain), then each
   // scene's own from 2: Hodge dive 2 + glints 3, Paint Pour pulse 2 + tilt 3 (21 Nov), Little Bang speed 2; 27 EQ has no beat knob
   assert.equal(set.defaults.beatKnob, '1');
   const extra = ['&beatKnob=1&diveKnob=2&glintKnob=3', '&beatKnob=1&lights=1', '&beatKnob=1&beatFx=0&pulseKnob=2&pulse=1&tilt=0&tiltKnob=3&bleedKnob=4', '&beatKnob=1&scene=ribbon', '&kick=1', '&beatKnob=1&thickKnob=2', '&beatKnob=1&scene=beamline&speedKnob=2', '&beatKnob=1&heightKnob=2&colourKnob=3', '&beatKnob=1&speedKnob=2', '&beatKnob=1&speedKnob=2&turnKnob=3&changeKnob=4',
     '&beatKnob=1&densityKnob=2&splashKnob=3&mixKnob=4', '&beatKnob=1&s=30-glyph-rain&speedKnob=2&densityKnob=3&colourKnob=4',
     '&beatKnob=1&s=32-crab-walk&speedKnob=2&crowdKnob=3&colourKnob=4', '&beatKnob=1&s=31-gauge-lattice&gapKnob=2&viewKnob=3&colourKnob=4',
-    '&beatKnob=1&preset=ink&curlKnob=2&fadeKnob=3&windKnob=4', '&beatKnob=1&preset=vortex&curlKnob=2&fadeKnob=3', '&beatKnob=1&preset=kh&curlKnob=2&fadeKnob=3'];
+    '&beatKnob=1&preset=ink&curlKnob=2&fadeKnob=3&windKnob=4', '&beatKnob=1&preset=vortex&curlKnob=2&fadeKnob=3', '&beatKnob=1&preset=kh&curlKnob=2&fadeKnob=3',
+    '&beatKnob=1&s=34-octopus-boots&danceKnob=2&bitsKnob=3&outfitKnob=4'];
   const urls = set.scenes.map(s => SetLib.buildUrl(set, s));
   for (const [i, u] of urls.entries()) {
     assert.equal(u, `${set.scenes[i].page}?clock=shared&audio=line&in=BlackHole&capture=1${extra[i]}`);
