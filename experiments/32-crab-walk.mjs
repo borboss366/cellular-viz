@@ -14,9 +14,9 @@
 // Drawing: each crab is one instanced quad (four vec4s straight from the maths' pack(), the layout at the top of
 // 32-crab-walk-math.mjs) whose fragment shader draws it from distance functions, front-on and walking sideways:
 // eight legs behind the shell, the shell with its own seeded outline, two eye stalks, two arms and claws in front.
-// The twerk (RAISE < 0, its numbers in the slots the maths names in TW_SLOT): the quad's width squeezes like a card turned over, and past the half turn the crab is drawn from
-// behind (the back of the shell with its own marking over a rear lobe that bounces, the legs bent wide, no eyes and
-// no claws, so it costs less than the front).
+// The twerk (RAISE < 0, its numbers in the slots the maths names in TW_SLOT): the quad's width squeezes like a card
+// turned over, and past the half turn the crab is drawn from behind: the plain back of the shell over two round cheeks
+// that bounce, the legs bent wide, the claws resting on the knees, no eyes.
 // Lines carry a pixel floor and fwidth edges. The cost is per pixel (2560x1440 on the box), so the vertex shader gives
 // each part a bounding box once per crab and the fragment shader evaluates a part's distances only inside it (outside,
 // its fill and outline are exactly 0); the sand's ripples, which never move, are drawn once per size into a texture.
@@ -39,8 +39,8 @@ const BOX = { X: 1.25, Y0: -0.62, Y1: 1.3 };
 // 1 the rear lobe by REAR more (its lowest edge then about 0.55 below the body's centre, just under the feet's line;
 // BOX.Y0 is 0.62), at twTip ±1 the shell tips by TIP round PIVOT (its far side moves about 0.13) and the lobe swings
 // SWAY further to that side; the card turn's width never
-// falls below CARD_FLOOR; MARK the chevron's stroke radius (2 px across on a far crab)
-export const TW = { SINK: 0.08, REAR: 0.13, TIP: 0.22, SWAY: 0.06, PIVOT: 0.20, CARD_FLOOR: 0.06, MARK: 0.036 };
+// falls below CARD_FLOOR
+export const TW = { SINK: 0.08, REAR: 0.13, TIP: 0.22, SWAY: 0.06, PIVOT: 0.20, CARD_FLOOR: 0.06 };
 // how far the body travels while one pair of feet is planted (half a LEG cycle), in body widths: the feet are drawn
 // sliding back by this much, so the maths' walk (LEGS.STRIDE, a whole cycle) covers it and they stay put
 export const STRIDE = M.LEGS.STRIDE / 2;
@@ -249,8 +249,8 @@ float sdBack(vec2 l, float shape, vec4 tw, out float dShell, out float d1, out f
   d1 = sdEllipse(l - m + vec2(0.17, 0.0), r); d2 = sdEllipse(l - m - vec2(0.17, 0.0), r);
   return smin(dShell, smin(d1, d2, 0.03), 0.05);
 }
-// the crab from behind (twBack >= 0.5): legs bent wide, the back of the shell with its marking, the rear lobe. No eyes,
-// no claws, no sparks: fewer distance functions than the front
+// the crab from behind (twBack >= 0.5): legs bent wide, the plain back of the shell (no marking: the user, 7 Dec; the
+// cheeks and the hands on the knees read the back), the cheeks, the claws on the knees. No eyes, no sparks
 vec4 backView(vec2 p, vec3 shell, float hw) {
   float dir = vA.w, leg = vB.x, lift = vB.y, light = vB.w, shape = vD.y, glint = vD.w;
   vec4 tw = vE;
@@ -263,14 +263,12 @@ vec4 backView(vec2 p, vec3 shell, float hw) {
       dLeg = min(dLeg, min(sdSeg(p, hip, knee, 0.034, 0.030), sdSeg(p, knee, foot, 0.030, 0.012)));
     }
   }
-  float dB = 1e3, dShell = 1e3, d1 = 1e3, d2 = 1e3, dMark = 1e3;
+  float dB = 1e3, dShell = 1e3, d1 = 1e3, d2 = 1e3;
   vec2 l = vec2(0.0), m = vec2(0.0, -1e3);
   if (inBox(p, vBody)) {
     vec2 c = backC(lift, tw); float a = backA(tw);
     l = TW_PIVOT + rot(p - c - TW_PIVOT, -a);
     dB = sdBack(l, shape, tw, dShell, d1, d2, m);
-    // the marking: a cyan chevron across the back, where the front has its eyes, so the turn reads at once
-    dMark = min(sdSeg(l, vec2(-0.25, -0.02), vec2(0.0, 0.14), ${TW.MARK.toFixed(3)}, ${TW.MARK.toFixed(3)}), sdSeg(l, vec2(0.0, 0.14), vec2(0.25, -0.02), ${TW.MARK.toFixed(3)}, ${TW.MARK.toFixed(3)}));
   }
   vec3 rimC = uRim * (1.0 + 1.5 * glint);
   float aB = fill(dB);
@@ -278,8 +276,6 @@ vec4 backView(vec2 p, vec3 shell, float hw) {
   float sweep = exp(-pow((l.x - (2.0 * fract(leg) - 1.0) * 0.45) * 5.0, 2.0));
   vec3 edge = mix(shell * 1.15, rimC, rim * 0.85) * (1.0 + 1.6 * glint * sweep * rim);
   vec3 cBody = shell * aB * (0.07 + 0.12 * smoothstep(-0.25, 0.0, dB)) + edge * line(dB, hw);
-  float aM = fill(dMark) * fill(dShell);
-  cBody = cBody * (1.0 - aM) + uRim * 1.4 * aM;
   // the cheeks over the shell: plump (a fill brightening to their edge), each with its outline, a soft shine up and
   // out, and the cleft where the two meet, from their lower half down
   float dC = min(d1, d2), aC = fill(dC);
