@@ -213,11 +213,12 @@ export function heroPlace(seed, ph, aspect = 16 / 9) {
     const bob = HERO.BOB * Math.sin(Math.PI * (ph.a - HERO.IN));
     return { x: cx, y: cy + bob, s: HERO.SCALE, on: true };
   }
-  // off out of the frame in a seeded direction (up-left, up, up-right), speeding up
+  // off out of the frame in a seeded direction (up-left, up, up-right), speeding up and shrinking into the distance (to
+  // 0.4 of its size: at 0.65 the big piece swept into a dark window too fast, a rise of 0.248 in 100 ms, #457 round 1)
   const t = easeIn(clamp01(ph.sa / HERO.OUT));
   const ang = Math.PI * (0.15 + 0.7 * unit(seed, ph.n * 31 + 7));
   const dist = 1.6 * aspect;
-  return { x: cx + Math.cos(ang) * dist * t, y: cy + Math.sin(ang) * dist * t, s: HERO.SCALE * (1 - 0.35 * t), on: true };
+  return { x: cx + Math.cos(ang) * dist * t, y: cy + Math.sin(ang) * dist * t, s: HERO.SCALE * (1 - 0.6 * t), on: true };
 }
 // Each turn goes one of four ways, seeded (the user, 7 Dec: "spin the sushi in random directions"): clockwise,
 // counter-clockwise, a flip over sideways (around the upright axis) or a somersault (around the level axis). The two
@@ -229,8 +230,11 @@ export function heroTurn(seed, n, routine = 0) {
   if (!routine) return TURNS[t0];
   return TURNS[(t0 + 1 + Math.floor(unit(seed, n * 17 + 6) * (TURNS.length - 1)) % (TURNS.length - 1)) % TURNS.length];
 }
-export const EDGE_MIN = 0.03;   // a flip never draws the piece thinner than this (no division by 0 in the shader)
-const edge = c => (c < 0 ? -1 : 1) * Math.max(EDGE_MIN, Math.abs(c));
+// Edge-on a piece shows its side, a third of its width: it has thickness. Narrowing to a sliver made the centre
+// window go from dark to the whole lit piece in a tenth of a second (the box, #457 round 1: a rise of 0.2515 in
+// 100 ms against the 0.25 gate). The bright face is unchanged.
+export const EDGE_MIN = 0.33;
+const edge = c => (c < 0 ? -1 : 1) * (EDGE_MIN + (1 - EDGE_MIN) * Math.abs(c));
 
 /** the hero's pose: { angle (turns), sx, sy, shear, light, travel }. b: the beat (the rock and the lean ride it), g: the beat gain,
  *  w: the beat weight, squash: the kick envelope 0..1. The turn is one whole turn (it always ends upright), only with a
