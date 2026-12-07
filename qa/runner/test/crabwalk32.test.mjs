@@ -714,12 +714,16 @@ test('32 twerk: worldStep allocates next to nothing per frame with the twerk on 
     `twerk 2 ${r.on.map(x => x.kb.toFixed(1)).join('/')} (${starts} twerks, everybody pressed), ` +
     `main's maths${Old ? ` (${ref}) ${r.main.map(x => x.kb.toFixed(1)).join('/')}` : ' not in git'}; calibration ${calKB.toFixed(0)} of ~4096 KB`;
   log(nums);
-  assert.ok(starts > 20, `too few twerks to count; ${nums}`);
-  // the brief: no new per-frame work for the twerk. On against off of the same run, a relative margin (boxing differs
-  // between V8 versions, the same in both)
-  assert.ok(on < off * 1.5 + 4, `the twerk adds per-frame allocation: on ${on.toFixed(1)} ≥ off ${off.toFixed(1)} × 1.5 + 4; ${nums}`);
-  // and far below main's, which made arrays per crab per frame
-  if (Old) assert.ok(on < main / 3, `not far below main's: on ${on.toFixed(1)} ≥ main ${main.toFixed(1)} / 3; ${nums}`);
+  // the asserts run in a subtest named by the numbers: test-pr's comment lists the names of failing tests, not their
+  // messages, so a failure on the box shows what it measured
+  await t.test(nums, () => {
+    assert.ok(starts > 20, `too few twerks to count; ${nums}`);
+    // the brief: no new per-frame work for the twerk. On against off of the same run, a relative margin (boxing differs
+    // between V8 versions, the same in both)
+    assert.ok(on < off * 1.5 + 4, `the twerk adds per-frame allocation: on ${on.toFixed(1)} ≥ off ${off.toFixed(1)} × 1.5 + 4; ${nums}`);
+    // and far below main's, which made arrays per crab per frame
+    if (Old) assert.ok(on < main / 3, `not far below main's: on ${on.toFixed(1)} ≥ main ${main.toFixed(1)} / 3; ${nums}`);
+  });
 });
 
 test('32 twerk: everybody — a third of the shown crabs, spread over the rows, turn on the next bar line, shake one bar, all back on the bar line after; a press during it is ignored; random ones pause', () => {
