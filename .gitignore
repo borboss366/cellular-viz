@@ -158,3 +158,6 @@ qa-audio/
 .idea/
 /beatd/.venv/
 /beatd/.venv-*/
+
+# What a phone-steered builder shows over the home network (docs/AGENT_MAC_BUILDERS.md)
+/out/
