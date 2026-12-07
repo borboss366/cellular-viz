@@ -12,11 +12,12 @@
 //              slicer's sparks; the finished piece in a soft spotlight with a rim; the machines stay dark mid
 //   motion     within a beat: the belts step one slot with a small overshoot and stand while the machines work (the
 //              press slams, the blade drops, the torch flares); across a bar: a finished piece flies from the end of
-//              the line to the centre, spins hard on every kick, flies off (a piece every 2 bars); across a 16-bar
+//              the line to the centre, turns once on the beat, wiggles and flexes for two beats, then flies off or
+//              dances that once more (a piece every 2 bars; the user, 7 Dec: the spinning was dizzying); across a 16-bar
 //              section: the menu changes (nigiri, maki, uramaki, gunkan) and with it what the machines do
-//   kick       the spinning piece gets a push (a velocity with friction, never a jump) and the strips pulse a little;
-//              the press throws dust. No beat: the belts crawl smoothly, the piece turns slowly, the music's own kicks
-//              push it
+//   kick       the piece squashes and springs back (fast attack, slow release) and the strips pulse a little;
+//              the press throws dust. No beat: the belts crawl smoothly, the turn takes two beats, the music's own
+//              kicks squash it
 // Drawing: one full-screen pass draws everything as distance fields into a float target (the parts and machines are
 // uniform arrays the CPU fills each frame from 33-sushi-factory-math.mjs), then a bloom chain (4 downsamples) and the
 // final pass (ACES tone map, sRGB by hand, ±0.5/255 dither).
@@ -36,7 +37,7 @@ uniform vec3 uSteel, uWall, uStripC, uFlame, uLamp;
 uniform vec4 uPart[${MAX_PARTS}], uPartB[${MAX_PARTS}];
 uniform int uNParts;
 uniform vec4 uMach[${NM}], uMachB[${NM}];
-uniform vec4 uHero, uHeroB;
+uniform vec4 uHero, uHeroB, uHeroC;
 out vec4 o;
 
 const float BY0 = ${fx(M.BELT_Y[0])}, BY1 = ${fx(M.BELT_Y[1])}, BY2 = ${fx(M.BELT_Y[2])};
@@ -394,7 +395,10 @@ void main() {
     float rd = 0.065 * s, rs = 0.07 * s;
     c *= 1.0 - 0.45 * exp(-dot(hp, hp) / (rd * rd));      // the room dims behind it, so it stands out
     c += uLamp * 0.02 * exp(-dot(hp, hp) / (rs * rs));   // and a soft spot of the lamp colour
-    vec2 q = rot(-uHero.w) * hp / s + vec2(0.0, 0.028);
+    vec2 q = rot(-uHero.w) * hp / s;
+    q = vec2(q.x / uHeroC.x, q.y / uHeroC.y);   // the flex: squashed wider and lower on a kick
+    q.x -= uHeroC.z * q.y;                       // and leaning into the beat
+    q += vec2(0.0, 0.028);
     if (abs(q.x) < 0.09 && q.y > -0.02 && q.y < 0.09) {
       vec2 down = rot(-uHero.w) * vec2(0.0, -1.0);
       part(c, q, uHeroB.x, int(uHeroB.y), aa / s, down, 1.15, uHeroB.w, false);
@@ -438,7 +442,7 @@ export function createScene() {
   const partA = new Float32Array(4 * MAX_PARTS), partB = new Float32Array(4 * MAX_PARTS);
   const machA = new Float32Array(4 * NM), machB = new Float32Array(4 * NM);
   const st = {
-    seed: 1, steps: M.stepsCreate(), spin: M.spinCreate(), onset: M.onsetCreate(), menus: new Map(), heroMenus: new Map(), heroStart: 0,
+    seed: 1, steps: M.stepsCreate(), squash: 0, prevAngle: null, turnPeak: 0, turnRate: 0, turns: 0, repeats: 0, onset: M.onsetCreate(), menus: new Map(), heroMenus: new Map(), heroStart: 0,
     presses: 0, act: 0, lastT: null, prevBeats: null, strip: 0, dust: 0, heroN: null, heroes: 0, kicks: 0, kicksFromEnergy: 0,
     flagsSeen: 0, worked: {}, prevWork: new Array(M.MACHINES.length).fill(-1), partsMin: null, pending: [], triggerLog: [], triggerEnv: [0, 0], frames: 0, metrics: {}, view: null, maxStep: 0,
   };
@@ -496,11 +500,11 @@ export function createScene() {
   }
   // Play pressed (or a new slot): the line starts clean from the clock's beat 0
   function reset() {
-    st.steps = M.stepsCreate(); st.spin = M.spinCreate(); st.onset = M.onsetCreate(); st.menus.clear(); st.heroMenus.clear();
+    st.steps = M.stepsCreate(); st.squash = 0; st.prevAngle = null; st.onset = M.onsetCreate(); st.menus.clear(); st.heroMenus.clear();
     st.heroStart = 0; st.prevBeats = null; st.lastT = null; st.strip = 0; st.dust = 0; st.heroN = null; st.pending = [];
   }
 
-  // triggers: 1 "order up" (the next piece now, when none is spinning); 2 the next menu
+  // triggers: 1 "order up" (the next piece now, once the last one is leaving); 2 the next menu
   function press(slot, holdMs = 0, now = performance.now()) {
     const e = { t: now, slot: `trigger${slot}`, holdMs, firedAt: null, quantisedTo: now, fired: null };
     st.triggerLog.push(e); if (st.triggerLog.length > 256) st.triggerLog.shift();
@@ -525,14 +529,14 @@ export function createScene() {
     const E = energy || { kick: 0, level: 0, bands: {} };
     const level = Number.isFinite(E.level) ? E.level : 0;
     st.act += (M.clamp01(w + (1 - w) * level * 1.6) - st.act) * (1 - Math.exp(-dt / 0.6));
-    const BT = M.beatTerms(ctl.beatGain);
+    const BT = M.beatTerms(ctl.beatGain), tempo = bpm > 0 ? bpm : 120;
 
     // the menu: one a section, "next menu" presses on top
     const secN = Math.floor(b / bpb / M.SECTION_BARS);
     for (const { slot, e } of st.pending.splice(0)) {
       if (slot === 2) { st.presses++; e.fired = true; e.firedAt = now; }
       else if (slot === 1) {
-        const ph0 = M.heroPhase(b, st.heroStart), ok = ph0.stage !== 'spin' && ph0.stage !== 'in';
+        const ph0 = M.heroPhase(b, st.heroStart, st.seed), ok = ph0.stage === 'out' || ph0.stage === 'gap';
         if (ok) { st.heroStart = b; st.heroMenus.clear(); st.heroN = null; }   // a new piece starts now
         e.fired = ok; e.firedAt = now;
       }
@@ -569,14 +573,24 @@ export function createScene() {
     st.strip = Math.max(st.strip * Math.exp(-dt / 0.15), pushes > 0 ? w * BT.strip : 0);
     st.dust = Math.max(st.dust * Math.exp(-dt / 0.3), pushes > 0 ? w * BT.dust : 0);
 
-    // the hero: which piece, where, its spin
-    const ph = M.heroPhase(b, st.heroStart);
-    if (ph.n !== st.heroN) { st.heroN = ph.n; if (ph.stage !== 'gap') st.heroes++; if (!st.heroMenus.has(ph.n)) st.heroMenus.set(ph.n, menuNow); st.spin.v = M.HERO.SPIN_BASE; }
+    // the hero: which piece, where, its dance (one turn, two beats of wiggle and flex; once or twice)
+    const ph = M.heroPhase(b, st.heroStart, st.seed);
+    if (ph.n !== st.heroN) { st.heroN = ph.n; if (ph.stage !== 'gap') { st.heroes++; if (ph.repeats) st.repeats++; } if (!st.heroMenus.has(ph.n)) st.heroMenus.set(ph.n, menuNow); st.prevAngle = null; }
     const heroMenu = st.heroMenus.get(ph.n) ?? menuNow;
     const place = M.heroPlace(st.seed, ph, aspect);
-    const spinning = ph.stage === 'spin' || ph.stage === 'in';
-    M.spinStep(st.spin, dt, spinning ? pushes : 0, w * BT.g, M.HERO.SPIN_BASE * (0.5 + 0.5 * st.act));
-    if (spinning && ePush > 0) st.spin.v = Math.min(M.HERO.SPIN_CAP, st.spin.v + M.HERO.SPIN_KICK * ePush);
+    // each kick squashes it (the clock's at the beat weight, the music's own without a beat)
+    st.squash = M.squashStep(st.squash, dt, false);
+    if (pushes > 0) st.squash = Math.max(st.squash, w);
+    if (ePush > 0) st.squash = Math.max(st.squash, ePush);
+    const pose = M.heroPose(ph, b, BT.g, w, st.squash);
+    // how fast it turns (turns a second), for the comfort gate; a new piece or a jump starts the count again
+    // (against the beat, not the frame time: a late frame must not read as a fast turn)
+    if (st.prevAngle !== null && dB > 1e-4 && !jumped) {
+      let d = pose.angle - st.prevAngle; d -= Math.round(d);
+      st.turnRate = Math.abs(d) / dB * tempo / 60; st.turnPeak = Math.max(st.turnPeak, st.turnRate);
+    }
+    if (st.prevStage === 'spin' && ph.stage !== 'spin' && BT.g > 0.25) st.turns++;
+    st.prevStage = ph.stage; st.prevAngle = pose.angle;
     const heroFlags = M.MENUS[heroMenu].uses;
     st.prevBeats = b;
 
@@ -603,7 +617,8 @@ export function createScene() {
     gl.uniform3fv(su.uSteel, pal.steel); gl.uniform3fv(su.uWall, pal.wall); gl.uniform3fv(su.uStripC, pal.strip); gl.uniform3fv(su.uFlame, pal.flame); gl.uniform3fv(su.uLamp, pal.lamp);
     gl.uniform4fv(su.uPart, partA); gl.uniform4fv(su.uPartB, partB); gl.uniform1i(su.uNParts, parts.length);
     gl.uniform4fv(su.uMach, machA); if (su.uMachB) gl.uniform4fv(su.uMachB, machB);
-    gl.uniform4f(su.uHero, place.x, place.y, place.s, st.spin.angle * 2 * Math.PI);
+    gl.uniform4f(su.uHero, place.x, place.y, place.s, pose.angle * 2 * Math.PI);
+    gl.uniform4f(su.uHeroC, pose.sx, pose.sy, pose.shear, 0);
     gl.uniform4f(su.uHeroB, heroMenu, heroFlags, place.on ? 1 : 0, heroMenu === 0 ? 0.6 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     // bloom chain
@@ -629,7 +644,7 @@ export function createScene() {
     st.view = { section: secN, menu: menuNow, menuName: M.MENUS[menuNow].name, hero: { stage: ph.stage, n: ph.n, menu: heroMenu, x: place.x, y: place.y, s: place.s },
       palette: (ctl.colour ?? 0) < 0.5 ? 'izakaya' : 'factory', floatTargets: floatOk, render: [T.scene.w, T.scene.h], canvas: [fw, fh] };
     st.metrics = { act: st.act, w, rate, steps: st.steps.c, offset: bo.O, dwell: bo.dwell, parts: parts.length, partsMin: st.partsMin, crowd: M.clamp01(ctl.crowd ?? 0.6), crowdFrac: frac,
-      menu: menuNow, presses: st.presses, heroStage: ph.stage, heroes: st.heroes, spin: st.spin.v, spinPeak: st.spin.peak, kicks: st.kicks, kicksFromEnergy: st.kicksFromEnergy,
+      menu: menuNow, presses: st.presses, heroStage: ph.stage, heroes: st.heroes, repeats: st.repeats, turns: st.turns, spin: st.turnRate, spinPeak: st.turnPeak, squash: st.squash, kicks: st.kicks, kicksFromEnergy: st.kicksFromEnergy,
       flagsSeen: st.flagsSeen, worked: { ...st.worked }, maxStep: st.maxStep, strip: st.strip,
       beat: { g: BT.g, strip: BT.strip, dust: BT.dust, now: st.strip } };
   }
@@ -675,12 +690,12 @@ export const HOST = {
   title: '33 · Sushi Factory', hudName: '33 sushi factory', surface: 'line',
   theme: { text: '#f4ece0', h3: '#8cff5a', label: '#d6cbbd', border: '#2a2238', button: '#0e0912', on: '#2d1a24', onBorder: '#ff7a4d', link: '#ffb030' },
   drop: [16, 0], lanes: ['kick'], knobs: { speed: 2, crowd: 3, colour: 4 }, macroAliases: ['speed', 'crowd', 'colour'], detail: [],
-  hud: (m, v) => ` · ${v.menuName} · ${m.rate} step a beat · ${m.parts} parts · hero ${m.heroStage} · spin ${m.spin.toFixed(2)} · beat ${m.w.toFixed(2)}`,
+  hud: (m, v) => ` · ${v.menuName} · ${m.rate} step a beat · ${m.parts} parts · hero ${m.heroStage} · beat ${m.w.toFixed(2)}`,
   qa: ({ S, params, state }) => ({
     get sushi() {
       const m = S.metrics || {}, v = S.view || {};
       return { act: m.act, w: m.w, rate: m.rate, steps: m.steps, offset: m.offset, parts: m.parts, partsMin: m.partsMin, crowd: m.crowd, crowdFrac: m.crowdFrac,
-        menu: m.menu, menuName: v.menuName, presses: m.presses, heroStage: m.heroStage, heroes: m.heroes, spin: m.spin, spinPeak: m.spinPeak,
+        menu: m.menu, menuName: v.menuName, presses: m.presses, heroStage: m.heroStage, heroes: m.heroes, repeats: m.repeats, turns: m.turns, spin: m.spin, spinPeak: m.spinPeak,
         kicks: m.kicks, kicksFromEnergy: m.kicksFromEnergy, flagsSeen: m.flagsSeen, worked: m.worked, maxStep: m.maxStep, palette: v.palette,
         knobs: knobsOf(params, ['speed', 'crowd', 'colour']), controls: state.ctlNow };
     },

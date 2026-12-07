@@ -2,7 +2,7 @@
   "version": 1,
   "id": "33-sushi-factory",
   "page": "scene",
-  "note": "33 Sushi Factory, on the scene host: scene.html?s=33-sushi-factory, knobs beat 1, speed 2, crowd 3, colour 4 (the box has no controller: the variants set the macros through ?speed= / ?crowd= / ?colour=). Stills: 8 frames across one bar (every 15 frames from frame 360: the belts step on each beat, the hero spins on each kick) on every run; each menu (maki startBar 16, uramaki 32, gunkan 48; the default run is nigiri); both ends of each knob (g0/g3, speed0/1, crowd0/1, colour1; colour 0 is the default); no-beat (?qaConfidence=0). Shared passes: the defaults only (g1): the knob middles must pass, the ends are the VJ's call. The default pass is off because scene.html with no ?s= is not a scene.",
+  "note": "33 Sushi Factory, on the scene host: scene.html?s=33-sushi-factory, knobs beat 1, speed 2, crowd 3, colour 4 (the box has no controller: the variants set the macros through ?speed= / ?crowd= / ?colour=). Stills: 8 frames across one bar (every 15 frames from frame 360: the belts step on each beat, the hero turns once, then wiggles and flexes for two beats) on every run; each menu (maki startBar 16, uramaki 32, gunkan 48; the default run is nigiri); both ends of each knob (g0/g3, speed0/1, crowd0/1, colour1; colour 0 is the default); no-beat (?qaConfidence=0). Shared passes: the defaults only (g1): the knob middles must pass, the ends are the VJ's call. The default pass is off because scene.html with no ?s= is not a scene.",
   "params": {
     "s": "33-sushi-factory",
     "capture": "1",
@@ -112,7 +112,8 @@
     "palette": "__qa.sushi && __qa.sushi.palette || ''",
     "worked": "__qa.sushi && __qa.sushi.worked ? Object.keys(__qa.sushi.worked).length : -1",
     "spinCap": "__qa.comfort ? __qa.comfort.SPIN_CAP : -1",
-    "capture": "__qa.capture && __qa.capture.on ? 1 : 0"
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
+    "turns": "__qa.sushi && __qa.sushi.turns !== undefined && __qa.sushi.turns !== null ? __qa.sushi.turns : -1"
   },
   "gates": [
     {
@@ -162,18 +163,30 @@
     {
       "metric": "value.spinCap",
       "equals": 4.5,
-      "name": "the spin cap: 4.5 turns a second"
+      "name": "the turn cap: 4.5 turns a second"
     },
     {
       "metric": "value.spinPeak",
       "max": 4.5,
-      "name": "the hero never spun faster than the cap"
+      "name": "the hero never turned faster than the cap (4.5 turns a second)"
     },
     {
       "metric": "value.spinPeak",
       "min": 1.5,
       "variant": "g1",
-      "name": "g 1: the kicks spin the hero"
+      "name": "g 1: the hero turns once a routine (peak turns a second)"
+    },
+    {
+      "metric": "value.turns",
+      "min": 2,
+      "variant": "g1",
+      "name": "g 1: one whole turn per routine, at least 2 in the run"
+    },
+    {
+      "metric": "value.spinPeak",
+      "max": 0.01,
+      "variant": "g0",
+      "name": "g 0: the hero does not turn or rock"
     },
     {
       "metric": "value.maxStep",

@@ -1,6 +1,6 @@
 // 33 · Sushi Factory: the maths on experiments/33-sushi-factory-math.mjs (the route and its chutes, the step and its
 // overshoot, a speed change only on an even beat, what a part has after each machine, the crowd's floor, the hero's
-// flight and its spin with its cap), the scene module against a stand-in WebGL2 context, and the scene host's contract
+// flight and its dance: one turn, two beats of wiggle, with their caps), the scene module against a stand-in WebGL2 context, and the scene host's contract
 // as the other hosted scenes meet it (bootHost with stand-ins, through the module's HOST).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -97,31 +97,47 @@ test('33 menu: one a section, all four in turn, the button moves it on', () => {
   assert.equal(M.menuOf(3, 0, 1), M.menuOf(3, 1)); assert.notEqual(M.menuOf(3, 0), M.menuOf(3, 1));
 });
 
-test('33 hero: from the end of the line to the centre in a beat, spins, off out of the frame; a piece every 2 bars', () => {
-  assert.equal(M.HERO.BEATS, 8);
-  const stages = [0, 0.5, 1.2, 5.9, 6.2, 7.6].map(b => M.heroPhase(b).stage);
-  assert.deepEqual(stages, ['in', 'in', 'spin', 'spin', 'out', 'gap']);
-  const end = M.routeXY(M.ROUTE_END), p0 = M.heroPlace(1, M.heroPhase(0));
+test('33 hero: from the end of the line to the centre in a beat, one turn, two beats of wiggle, once or twice, then off out of the frame', () => {
+  assert.equal(M.HERO.BEATS, 8); assert.equal(M.ROUTINE, 3);
+  // find one hero of each kind (seeded): one routine then off, or two
+  const kinds = {};
+  for (let n = 0; n < 40; n++) kinds[M.heroRepeats(1, n) ? 'twice' : 'once'] ??= n;
+  assert.ok(kinds.once !== undefined && kinds.twice !== undefined, 'both kinds happen');
+  const at = (n, a) => M.heroPhase(n * 8 + a, 0, 1);
+  assert.deepEqual([0.5, 1.5, 2.5, 3.9, 4.5, 5.5, 7.5].map(a => at(kinds.once, a).stage), ['in', 'spin', 'wiggle', 'wiggle', 'out', 'gap', 'gap']);
+  assert.deepEqual([0.5, 1.5, 2.5, 4.5, 5.5, 6.9, 7.5].map(a => at(kinds.twice, a).stage), ['in', 'spin', 'wiggle', 'spin', 'wiggle', 'wiggle', 'out']);
+  assert.equal(at(kinds.twice, 4.5).routine, 1);
+  const end = M.routeXY(M.ROUTE_END), p0 = M.heroPlace(1, M.heroPhase(0, 0, 1));
   assert.ok(close(p0.x, end.x) && close(p0.y, end.y) && close(p0.s, 1), 'starts as the part at the end of the line');
-  const p1 = M.heroPlace(1, M.heroPhase(1.5));
+  const p1 = M.heroPlace(1, at(kinds.once, 1.5));
   assert.ok(close(p1.x, 0.5 * 16 / 9) && Math.abs(p1.y - 0.5) <= M.HERO.BOB + 1e-9 && p1.s === M.HERO.SCALE, 'in the centre');
   for (let n = 0; n < 12; n++) {
-    const p = M.heroPlace(n, M.heroPhase(n * 8 + 7.499));
-    const r = 0.06 * p.s;
+    const ph = M.heroPhase(n * 8 + M.heroPhase(n * 8, 0, n).outAt + M.HERO.OUT - 0.001, 0, n);
+    assert.equal(ph.stage, 'out');
+    const p = M.heroPlace(n, ph), r = 0.06 * p.s;
     assert.ok(p.x - r > 16 / 9 || p.x + r < 0 || p.y - r > 1 || p.y + r < 0, `hero ${n} left the frame (${p.x.toFixed(2)}, ${p.y.toFixed(2)})`);
   }
-  assert.equal(M.heroPlace(1, M.heroPhase(7.8)).on, false);
 });
 
-test('33 spin: each kick pushes, friction brings it back to the base, never past the cap; gain 0 pushes nothing', () => {
-  const sp = M.spinCreate();
-  M.spinStep(sp, 1 / 60, 1, 1); assert.ok(close(sp.v, M.HERO.SPIN_BASE + M.HERO.SPIN_KICK, 0.05));
-  for (let i = 0; i < 300; i++) M.spinStep(sp, 1 / 60, 0, 1);
-  assert.ok(Math.abs(sp.v - M.HERO.SPIN_BASE) < 0.01, 'back to the base');
-  for (let i = 0; i < 60; i++) M.spinStep(sp, 1 / 60, 3, 3);
-  assert.ok(sp.v <= M.HERO.SPIN_CAP && sp.peak <= M.HERO.SPIN_CAP, 'the cap');
-  const z = M.spinCreate(); M.spinStep(z, 1 / 60, 4, 0); assert.ok(z.v <= M.HERO.SPIN_BASE + 1e-9, 'g 0');
-  assert.equal(M.COMFORT.SPIN_CAP, M.HERO.SPIN_CAP);
+test('33 dance: exactly one turn on the beat (upright after it), the wiggle eases in and out, caps hold, g 0 still', () => {
+  const ph = sa => ({ stage: 'spin', sa }), wg = sa => ({ stage: 'wiggle', sa });
+  assert.equal(M.heroPose(ph(0), 0).angle, 0); assert.ok(close(M.heroPose(ph(0.5), 0).angle, 0.5));
+  assert.ok(close(M.heroPose(ph(0.999999), 0).angle, 1, 1e-6) || M.heroPose(ph(0.999999), 0).angle < 1e-5, 'a whole turn');
+  assert.ok(Math.abs(M.heroPose(wg(0), 0).angle) < 1e-9 && Math.abs(M.heroPose(wg(2), 0).angle) < 1e-9, 'upright at both ends of the wiggle');
+  // the fastest turn: 1.5 turns a beat (smoothstep's peak) at w 1; at 180 bpm that is the cap, 4.5 turns a second
+  let peak = 0; for (let x = 0; x < 1; x += 0.001) peak = Math.max(peak, (M.heroPose(ph(x + 0.001), 0).angle - M.heroPose(ph(x), 0).angle) / 0.001);
+  assert.ok(peak <= 1.5 + 1e-3 && peak * 3 <= M.COMFORT.SPIN_CAP + 1e-2, `peak ${peak} turns a beat`);
+  // no beat: the turn takes two beats and finishes in the wiggle's first beat
+  assert.ok(close(M.heroPose(ph(0.5), 0, 1, 0).angle, M.smooth(0.25))); assert.ok(close(M.heroPose(wg(0.5), 0, 1, 0).angle, M.smooth(0.75), 1e-6));
+  let rock = 0, lean = 0, sq = 0;
+  for (let x = 0; x <= 2; x += 0.01) for (const g of [1, 3]) {
+    const p = M.heroPose(wg(x), 0, g, 1, 1);
+    rock = Math.max(rock, Math.abs(p.angle) * 2 * Math.PI); lean = Math.max(lean, Math.abs(p.shear)); sq = Math.max(sq, 1 - p.sy);
+  }
+  assert.ok(rock > 0.15 && rock <= M.HERO.ROCK_CAP + 1e-9, `rock ${rock}`); assert.ok(lean > 0.1 && lean <= M.HERO.LEAN_CAP + 1e-9); assert.ok(sq <= M.HERO.SQUASH_CAP + 1e-9);
+  const z = [ph(0.5), wg(0.7)].map(p => M.heroPose(p, 0, 0, 1, 1));
+  assert.ok(z.every(p => p.angle === 0 && p.shear === 0 && p.sy === 1), 'g 0: no turn, no wiggle, no squash');
+  assert.equal(M.squashStep(0.2, 0.01, true), 1); assert.ok(M.squashStep(1, M.HERO.SQUASH_S, false) < 0.37);
   const bt = M.beatTerms(3); assert.ok(bt.strip <= M.BEAT.STRIP_CAP && bt.dust <= M.BEAT.DUST_CAP); assert.equal(M.beatTerms(0).strip, 0);
 });
 
@@ -173,7 +189,9 @@ test('33 scene: init, a minute of frames (every machine works, the heroes fly, t
   for (const k of M.MACHINES.map(x => x.kind)) assert.ok(m.worked[k] > 0, `${k} worked`);
   assert.equal(m.flagsSeen, 1023, 'every part a machine makes was seen');
   assert.ok(m.heroes >= 31 && m.heroes <= 33, `a piece every 2 bars (${m.heroes})`);
-  assert.ok(m.spinPeak > 2 && m.spinPeak <= M.HERO.SPIN_CAP, `kicks spin it (${m.spinPeak})`);
+  assert.ok(m.spinPeak > 2 && m.spinPeak <= M.HERO.SPIN_CAP, `one turn a beat (${m.spinPeak})`);
+  assert.ok(m.turns >= m.heroes && m.turns <= 2 * m.heroes, `one or two turns a piece (${m.turns} for ${m.heroes})`);
+  assert.ok(m.repeats > 0 && m.repeats < m.heroes, `some dance twice, some once (${m.repeats} of ${m.heroes})`);
   assert.ok(m.maxStep <= M.COMFORT.MAX_SLOTS_PER_FRAME, `no part jumps (${m.maxStep})`);
   assert.ok(m.partsMin >= 10, `the line is full (${m.partsMin})`);
   // "next menu" and "order up" (refused while one spins, then a new piece at once)
@@ -181,13 +199,14 @@ test('33 scene: init, a minute of frames (every machine works, the heroes fly, t
   assert.equal(m.menu, (menu0 + 1) % 4);
   run(sc, 30, { t0: 601, beats0: 1025 });
   assert.equal(sc.qa.metrics.heroStage, 'spin'); sc.press(1, 0, 2); run(sc, 1, { t0: 602, beats0: 1026.1 });
-  assert.equal(sc.qa.triggerLog.at(-1).fired, false, 'refused while one spins');
-  run(sc, 60, { t0: 603, beats0: 1028.4 }); sc.press(1, 0, 3); m = run(sc, 1, { t0: 605, beats0: 1030.5 });   // 6.5 beats into its 8: flying off
+  assert.equal(sc.qa.triggerLog.at(-1).fired, false, 'refused while one dances');
+  const gapAt = [5.5, 7.6].map(a => 1024 + a).find(b => ['out', 'gap'].includes(M.heroPhase(b, 0, 1).stage));
+  run(sc, 60, { t0: 603, beats0: gapAt - 2 }); sc.press(1, 0, 3); m = run(sc, 1, { t0: 605, beats0: gapAt });   // the last one leaving
   assert.equal(sc.qa.triggerLog.at(-1).fired, true); assert.equal(m.heroStage, 'in', 'a new piece on its way');
-  // g 0: the kicks push nothing, the strips do not pulse
+  // g 0: no turn, no wiggle, the strips do not pulse
   m = run(sc, 120, { t0: 610, beats0: 1040, g: 0 });
-  assert.equal(m.beat.strip, 0); assert.ok(m.strip < 1e-4, 'the last pulse died away'); assert.ok(m.spin <= M.HERO.SPIN_BASE + 1e-6, `spin ${m.spin}`);
-  // no-beat: the belts run smoothly, the music's kick pushes the piece
+  assert.equal(m.beat.strip, 0); assert.ok(m.strip < 1e-4, 'the last pulse died away'); assert.equal(m.spin, 0, 'g 0: it does not turn');
+  // no-beat: the belts run smoothly, the music's kick squashes the piece
   const e0 = m.kicksFromEnergy;
   m = run(sc, 300, { t0: 620, beats0: 1050, w: 0, energy: f => ({ kick: 0.9 * Math.exp(-(f % 30) / 9), level: 0.5, bands: {} }) });
   assert.ok(m.kicksFromEnergy - e0 >= 9, `energy kicks ${m.kicksFromEnergy - e0}`);

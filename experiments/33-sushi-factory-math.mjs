@@ -159,47 +159,81 @@ export function machineStates(seed, O, frac, menuOfPart, u, w) {
 }
 
 // ---------------------------------------------------------------- the hero
-// Every HERO.BEATS beats the line sends one finished piece to the centre: it flies up from the end of the line,
-// spins there to the beat, and flies off. The spin is a velocity: each kick pushes it, friction brings it down.
-export const HERO = { BEATS: 8, IN: 1, OUT: 1.5, GAP: 0.5, SCALE: 4.2, CX: 0.5, CY: 0.5,
-  SPIN_BASE: 0.35, SPIN_KICK: 2.2, SPIN_CAP: 4.5, FRICTION_S: 0.45, BOB: 0.015 };
-/** the hero's phase at beat b: { n (which hero), a (beats into it), stage 'in' | 'spin' | 'out' | 'gap' } */
-export function heroPhase(b, start = 0) {
+// Every HERO.BEATS beats the line sends one finished piece to the centre: it flies up from the end of the line in a
+// beat, then dances a routine of 3 beats: one full turn on the beat, then two beats of wiggle and flex to the music.
+// A seeded coin per piece decides whether it dances the routine once more or flies off after the first; after one
+// routine the line has 3 beats alone in the centre (the user, 7 Dec: "the sushi spins, it is a bit dizzying. let it
+// spin once then wiggle and flex to the music for two beats then either fly away or repeat").
+export const HERO = { BEATS: 8, IN: 1, SPIN: 1, WIGGLE: 2, OUT: 1, SCALE: 4.2, CX: 0.5, CY: 0.5, BOB: 0.012, REPEAT: 0.5,
+  // the wiggle: a rock side to side on the eighths (radians), a lean into each beat (shear), a squash on each kick
+  ROCK: 0.2, ROCK_CAP: 0.32, LEAN: 0.18, LEAN_CAP: 0.3, SQUASH: 0.16, SQUASH_CAP: 0.26, SQUASH_S: 0.16,
+  // no beat: the turn takes 2 beats
+  SPIN_NOBEAT: 2, SPIN_CAP: 4.5 };
+export const ROUTINE = HERO.SPIN + HERO.WIGGLE;
+/** does hero n dance its routine twice? In each pair of pieces (4 bars) one dances twice and one once, the order
+ *  seeded, so the same kind never comes three times in a row */
+export const heroRepeats = (seed, n) => ((n & 1) === 0) !== (unit(seed, Math.floor(n / 2) * 131 + 17) < HERO.REPEAT);
+/** the hero's phase at beat b: { n, a (beats into it), stage 'in' | 'spin' | 'wiggle' | 'out' | 'gap', sa (beats into
+ *  the stage), routine (0 or 1), repeats, outAt (beat of the 8 it leaves at) } */
+export function heroPhase(b, start = 0, seed = 1) {
   const x = (Number.isFinite(b) ? b : 0) - start, n = Math.floor(x / HERO.BEATS), a = x - n * HERO.BEATS;
-  const stage = a < HERO.IN ? 'in' : a < HERO.BEATS - HERO.OUT - HERO.GAP ? 'spin' : a < HERO.BEATS - HERO.GAP ? 'out' : 'gap';
-  return { n, a, stage };
+  const repeats = heroRepeats(seed, n), routines = repeats ? 2 : 1, outAt = HERO.IN + routines * ROUTINE;
+  let stage, sa, routine = 0;
+  if (a < HERO.IN) { stage = 'in'; sa = a; }
+  else if (a < outAt) {
+    const r = a - HERO.IN; routine = Math.floor(r / ROUTINE); const ra = r - routine * ROUTINE;
+    if (ra < HERO.SPIN) { stage = 'spin'; sa = ra; } else { stage = 'wiggle'; sa = ra - HERO.SPIN; }
+  } else if (a < outAt + HERO.OUT) { stage = 'out'; sa = a - outAt; }
+  else { stage = 'gap'; sa = a - outAt - HERO.OUT; }
+  return { n, a, stage, sa, routine, repeats, outAt };
 }
 const easeOut = t => 1 - (1 - t) ** 3, easeIn = t => t * t * t;
+export const smooth = t => { const x = clamp01(t); return x * x * (3 - 2 * x); };
 /** where the hero is: { x, y, s (scale), on }, aspect: the frame's width in screen heights */
 export function heroPlace(seed, ph, aspect = 16 / 9) {
   const cx = HERO.CX * aspect, cy = HERO.CY;
   const start = routeXY(ROUTE_END);   // the end of the line
   if (ph.stage === 'gap') return { x: cx, y: cy, s: 0, on: false };
   if (ph.stage === 'in') {
-    const t = easeOut(clamp01(ph.a / HERO.IN));
+    const t = easeOut(clamp01(ph.sa / HERO.IN));
     // an arc: up out of the line, over to the centre
     return { x: start.x + (cx - start.x) * t, y: start.y + (cy - start.y) * t + 0.18 * Math.sin(Math.PI * t), s: 1 + (HERO.SCALE - 1) * t, on: true };
   }
-  if (ph.stage === 'spin') {
-    const bob = HERO.BOB * Math.sin(Math.PI * 2 * (ph.a - HERO.IN) / 2);
+  if (ph.stage === 'spin' || ph.stage === 'wiggle') {
+    const bob = HERO.BOB * Math.sin(Math.PI * (ph.a - HERO.IN));
     return { x: cx, y: cy + bob, s: HERO.SCALE, on: true };
   }
-  // off out of the frame in a seeded direction (up-left, up, up-right, or a sideways flight), speeding up
-  const t = easeIn(clamp01((ph.a - (HERO.BEATS - HERO.OUT - HERO.GAP)) / HERO.OUT));
+  // off out of the frame in a seeded direction (up-left, up, up-right), speeding up
+  const t = easeIn(clamp01(ph.sa / HERO.OUT));
   const ang = Math.PI * (0.15 + 0.7 * unit(seed, ph.n * 31 + 7));
   const dist = 1.6 * aspect;
   return { x: cx + Math.cos(ang) * dist * t, y: cy + Math.sin(ang) * dist * t, s: HERO.SCALE * (1 - 0.35 * t), on: true };
 }
-/** the spin: velocity (turns per second) with friction; kicks (ages ignored, one push each) add SPIN_KICK x gain */
-export function spinStep(sp, dt, kicks, gain, base = HERO.SPIN_BASE) {
-  const d = Math.max(0, Math.min(0.1, Number.isFinite(dt) ? dt : 0));
-  let v = sp.v + (base - sp.v) * (1 - Math.exp(-d / HERO.FRICTION_S));
-  const g = Number.isFinite(gain) ? clampN(gain, 0, 3) : 1;
-  for (let i = 0; i < (kicks | 0); i++) v = Math.min(HERO.SPIN_CAP, v + HERO.SPIN_KICK * g / (1 + 0.5 * i));
-  sp.v = v; sp.angle = (sp.angle + v * d) % 1; sp.peak = Math.max(sp.peak || 0, v);
-  return sp;
+/** the hero's pose: { angle (turns), sx, sy, shear }. b: the beat (the rock and the lean ride it), g: the beat gain,
+ *  w: the beat weight, squash: the kick envelope 0..1. The turn is one whole turn (it always ends upright), only with a
+ *  beat gain; the rock, lean and squash are beat terms with their caps. */
+export function heroPose(ph, b, g = 1, w = 1, squash = 0) {
+  const gg = Number.isFinite(g) ? clampN(g, 0, 3) : 1, ww = clamp01(w);
+  let angle = 0, rock = 0, lean = 0;
+  if (ph.stage === 'spin' && gg > 0.25) {
+    // the turn starts on the beat; without a beat it is slower and spills into the wiggle's first beat
+    const dur = HERO.SPIN + (HERO.SPIN_NOBEAT - HERO.SPIN) * (1 - ww);
+    angle = smooth(ph.sa / dur);
+  }
+  if (ph.stage === 'wiggle') {
+    const dur = HERO.SPIN_NOBEAT - HERO.SPIN;
+    if (gg > 0.25 && ww < 1 && ph.sa < dur * (1 - ww)) angle = smooth((ph.sa + HERO.SPIN) / (HERO.SPIN + dur * (1 - ww)));
+    // in and out of the wiggle over a quarter beat, so it never snaps
+    const env = smooth(ph.sa / 0.25) * smooth((HERO.WIGGLE - ph.sa) / 0.25);
+    const k = env * gg * (0.35 + 0.65 * ww);
+    rock = Math.min(HERO.ROCK_CAP, HERO.ROCK * k) * Math.sin(2 * Math.PI * 2 * ph.sa);   // twice a beat
+    lean = Math.min(HERO.LEAN_CAP, HERO.LEAN * k) * Math.sin(Math.PI * ph.sa + 0.5 * Math.PI);  // one way, then the other
+  }
+  const sq = Math.min(HERO.SQUASH_CAP, HERO.SQUASH * gg * clamp01(squash));
+  return { angle: (angle % 1) + rock / (2 * Math.PI), sx: 1 + 0.8 * sq, sy: 1 - sq, shear: lean };
 }
-export const spinCreate = () => ({ v: HERO.SPIN_BASE, angle: 0, peak: 0 });
+/** the kick envelope for the squash: a kick sets it to 1, it falls back in SQUASH_S */
+export const squashStep = (e, dt, kicked) => (kicked ? 1 : e * Math.exp(-Math.max(0, dt) / HERO.SQUASH_S));
 
 // ---------------------------------------------------------------- beat strength, activity, the no-beat kick
 export const BEAT = { G_MAX: 3, STRIP: 0.35, STRIP_CAP: 0.7, DUST: 1, DUST_CAP: 2 };
@@ -241,6 +275,6 @@ export function paletteAt(k) {
   return out;
 }
 
-// what a frame may do to comfort (checked in the tests and by the box): the hero never spins faster than SPIN_CAP turns
+// what a frame may do to comfort (checked in the tests and by the box): the hero never turns faster than SPIN_CAP turns
 // a second; the strips' kick pulse is capped; the belts never jump more than a slot in a frame
 export const COMFORT = { SPIN_CAP: HERO.SPIN_CAP, STRIP_CAP: BEAT.STRIP_CAP, MAX_SLOTS_PER_FRAME: 1 };
