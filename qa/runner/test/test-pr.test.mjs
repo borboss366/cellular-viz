@@ -28,6 +28,15 @@ test('test-pr.sh: the oldest labelled PR first; one result comment and the label
   // the comment: the result, the counts, the failing tests, the full commit; then the label off, unless the head moved
   assert.match(sh, /\*\*test-pr: \$RESULT\*\* on \\`\$SHA\\`/);
   assert.match(sh, /- tests: \$\{COUNTS:-/);
+  // Node 26 first (7 Dec: V8 12.4 and 14.6 measure #453's allocations differently), before any node runs; the comment
+  // names the node and V8 that ran
+  assert.match(sh, /^NODE_DIR=\$\{TEST_PR_NODE_DIR:-\$HOME\/node-26\}$/m);
+  assert.match(sh, /^export PATH="\$NODE_DIR\/bin:\$PATH"$/m);
+  const at = sh.indexOf('export PATH="$NODE_DIR/bin:$PATH"');
+  for (const call of ['NODE_LINE=$(node -e', 'SHA=$(PR=', 'node --check "$f"', 'node --test --test-reporter=tap $UNIT'])
+    assert.ok(at > 0 && at < sh.indexOf(call), `the PATH is set before ${call}`);
+  assert.match(sh, /echo "- node: \$NODE_LINE"/);
+  assert.match(sh, /process\.version \+ " \(V8 " \+ v\[0\] \+ "\." \+ v\[1\] \+ "\)"/, 'node v26.0.0 (V8 14.6)');
   // the only skips are the user's list, and every comment names them (TEAMS.md: never a silent skip)
   assert.match(sh, /^SKIP_TESTS=""$/m, 'no test is skipped (beatd-child went with #391, 30 Nov)');
   assert.match(sh, /\*" \$f "\*\) SKIPPED="\$SKIPPED \$f"/);

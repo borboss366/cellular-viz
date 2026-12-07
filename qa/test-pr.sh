@@ -23,6 +23,14 @@
 #   sh /path/to/cellular-viz-runner/qa/test-pr.sh
 # One run at a time: a second one while a run holds the lock exits 2 (they share the scratch clone /tmp/test-pr).
 set -u
+# Node 26 first (the user, 7 Dec): Node 22's V8 12.4 and Node 26's V8 14.6 measure differently (#453's allocation
+# test: 145 KB against 14 KB), so the tests run on the Node the user installed in ~/node-26. TEST_PR_NODE_DIR (the
+# env file) points elsewhere if the container sees it at another path. Where it is missing, the PATH's node runs as
+# before; the comment's "- node:" line says which one ran.
+NODE_DIR=${TEST_PR_NODE_DIR:-$HOME/node-26}
+export PATH="$NODE_DIR/bin:$PATH"
+NODE_LINE=$(node -e 'const v = process.versions.v8.split("."); console.log(process.version + " (V8 " + v[0] + "." + v[1] + ")")' 2>/dev/null)
+NODE_LINE=${NODE_LINE:-no node on the PATH}
 REPO=borboss366/cellular-viz
 DIR=/tmp/test-pr
 HERE=$(cd "$(dirname "$0")" && pwd)   # the runner's own qa/ (RUNNER_HOME): flaky.mjs comes from here, never from the PR
@@ -306,6 +314,7 @@ BODY=$(mktemp)
   # (no apostrophe inside the default: bash 3.2, the Mac's sh, takes it for a quote and the file stops parsing)
   echo "- tests: ${COUNTS:-no totals, see the box output}"
   echo "- syntax: $CHECKED files checked with node --check$SYNTAX_BAD"
+  echo "- node: $NODE_LINE"
   if [ -n "$SKIPPED" ]; then echo "- not run here (SKIP_TESTS, $SKIP_WHY):$SKIPPED"; fi
   if [ -n "$TS_LINE" ]; then echo "$TS_LINE"; fi
   if [ -n "$FLAKY" ]; then

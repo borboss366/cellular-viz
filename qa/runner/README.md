@@ -140,6 +140,10 @@ The unit holds no logic, so a change to `test-pr.sh` arrives with `update-runner
   the GPU lock stayed busy (below), or the guard refused the PR. None of these marks the unit failed. A failed unit
   means podman or the container is missing.
 - A number in `~/.cache/cellular-viz-runner/test-pr` is used for one run, then the script deletes the file.
+- The tests run on Node 26 (the user, 7 Dec: V8 12.4 and 14.6 measure allocations differently, #453): `test-pr.sh`
+  puts `$HOME/node-26/bin` first on the PATH, as the container sees `$HOME`. `TEST_PR_NODE_DIR` in the env file
+  points elsewhere. Every comment has a `- node: v26.x (V8 14.x)` line; a `v22` there means the container did not
+  find Node 26 and the tests ran on the old node.
 - A run by hand while the timer runs one exits 2: they share `/tmp/test-pr`, so `test-pr.sh` takes a lock first.
 - One heavy thing at a time (docs/TEAMS.md "The gate must mean something", step 2): the test run holds the box's GPU
   lock (`GPU_LOCK`, the runner's builds and `qa/gpu-lock.sh` take the same one), so a page build and the browser
