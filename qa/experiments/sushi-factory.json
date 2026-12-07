@@ -1,0 +1,376 @@
+{
+  "version": 1,
+  "id": "33-sushi-factory",
+  "page": "scene",
+  "note": "33 Sushi Factory, on the scene host: scene.html?s=33-sushi-factory, knobs beat 1, speed 2, crowd 3, colour 4 (the box has no controller: the variants set the macros through ?speed= / ?crowd= / ?colour=). Stills: 8 frames across one bar (every 15 frames from frame 360: the belts step on each beat, the hero spins on each kick) on every run; each menu (maki startBar 16, uramaki 32, gunkan 48; the default run is nigiri); both ends of each knob (g0/g3, speed0/1, crowd0/1, colour1; colour 0 is the default); no-beat (?qaConfidence=0). Shared passes: the defaults only (g1): the knob middles must pass, the ends are the VJ's call. The default pass is off because scene.html with no ?s= is not a scene.",
+  "params": {
+    "s": "33-sushi-factory",
+    "capture": "1",
+    "labels": "0",
+    "seed": "1",
+    "beatKnob": "1",
+    "speedKnob": "2",
+    "crowdKnob": "3",
+    "colourKnob": "4"
+  },
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "g1",
+      "params": {}
+    },
+    {
+      "name": "g0",
+      "params": {
+        "beatGain": 0
+      }
+    },
+    {
+      "name": "g3",
+      "params": {
+        "beatGain": 3
+      }
+    },
+    {
+      "name": "nobeat",
+      "params": {
+        "qaConfidence": 0
+      }
+    },
+    {
+      "name": "speed0",
+      "params": {
+        "speed": 0
+      }
+    },
+    {
+      "name": "speed1",
+      "params": {
+        "speed": 1
+      }
+    },
+    {
+      "name": "crowd0",
+      "params": {
+        "crowd": 0
+      }
+    },
+    {
+      "name": "crowd1",
+      "params": {
+        "crowd": 1
+      }
+    },
+    {
+      "name": "colour1",
+      "params": {
+        "colour": 1
+      }
+    },
+    {
+      "name": "maki",
+      "params": {
+        "startBar": 16
+      }
+    },
+    {
+      "name": "uramaki",
+      "params": {
+        "startBar": 32
+      }
+    },
+    {
+      "name": "gunkan",
+      "params": {
+        "startBar": 48
+      }
+    }
+  ],
+  "shared": {
+    "variants": [
+      "g1"
+    ],
+    "default": false
+  },
+  "values": {
+    "g": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
+    "strip": "__qa.beat && __qa.beat.strip !== undefined ? __qa.beat.strip : -1",
+    "w": "__qa.sushi && __qa.sushi.w !== undefined && __qa.sushi.w !== null ? __qa.sushi.w : -1",
+    "rate": "__qa.sushi && __qa.sushi.rate !== undefined && __qa.sushi.rate !== null ? __qa.sushi.rate : -1",
+    "crowdFrac": "__qa.sushi && __qa.sushi.crowdFrac !== undefined && __qa.sushi.crowdFrac !== null ? __qa.sushi.crowdFrac : -1",
+    "partsMin": "__qa.sushi && __qa.sushi.partsMin !== undefined && __qa.sushi.partsMin !== null ? __qa.sushi.partsMin : -1",
+    "heroes": "__qa.sushi && __qa.sushi.heroes !== undefined && __qa.sushi.heroes !== null ? __qa.sushi.heroes : -1",
+    "spinPeak": "__qa.sushi && __qa.sushi.spinPeak !== undefined && __qa.sushi.spinPeak !== null ? __qa.sushi.spinPeak : -1",
+    "kicks": "__qa.sushi && __qa.sushi.kicks !== undefined && __qa.sushi.kicks !== null ? __qa.sushi.kicks : -1",
+    "fromEnergy": "__qa.sushi && __qa.sushi.kicksFromEnergy !== undefined && __qa.sushi.kicksFromEnergy !== null ? __qa.sushi.kicksFromEnergy : -1",
+    "maxStep": "__qa.sushi && __qa.sushi.maxStep !== undefined && __qa.sushi.maxStep !== null ? __qa.sushi.maxStep : -1",
+    "menuName": "__qa.sushi && __qa.sushi.menuName || ''",
+    "palette": "__qa.sushi && __qa.sushi.palette || ''",
+    "worked": "__qa.sushi && __qa.sushi.worked ? Object.keys(__qa.sushi.worked).length : -1",
+    "spinCap": "__qa.comfort ? __qa.comfort.SPIN_CAP : -1",
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.capture",
+      "equals": 1,
+      "name": "capture=1: the capture layout is on"
+    },
+    {
+      "metric": "value.g",
+      "equals": 0,
+      "variant": "g0",
+      "name": "?beatGain=0: g 0"
+    },
+    {
+      "metric": "value.g",
+      "equals": 3,
+      "variant": "g3",
+      "name": "?beatGain=3: g 3 (the top of the beat knob)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "speed0",
+        "speed1",
+        "crowd0",
+        "crowd1",
+        "colour1",
+        "maki",
+        "uramaki",
+        "gunkan",
+        "nobeat"
+      ],
+      "name": "no knob turned: g 1"
+    },
+    {
+      "metric": "value.strip",
+      "equals": 0,
+      "variant": "g0",
+      "name": "g 0: the strips do not pulse"
+    },
+    {
+      "metric": "value.spinCap",
+      "equals": 4.5,
+      "name": "the spin cap: 4.5 turns a second"
+    },
+    {
+      "metric": "value.spinPeak",
+      "max": 4.5,
+      "name": "the hero never spun faster than the cap"
+    },
+    {
+      "metric": "value.spinPeak",
+      "min": 1.5,
+      "variant": "g1",
+      "name": "g 1: the kicks spin the hero"
+    },
+    {
+      "metric": "value.maxStep",
+      "max": 1,
+      "name": "no part moved more than a slot in a frame"
+    },
+    {
+      "metric": "value.heroes",
+      "min": 2,
+      "name": "a piece every 2 bars: at least 2 in the run"
+    },
+    {
+      "metric": "value.kicks",
+      "min": 8,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "speed0",
+        "speed1",
+        "crowd0",
+        "crowd1",
+        "colour1",
+        "maki",
+        "uramaki",
+        "gunkan"
+      ],
+      "name": "the clock's kicks arrive"
+    },
+    {
+      "metric": "value.w",
+      "min": 0.95,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "speed0",
+        "speed1",
+        "crowd0",
+        "crowd1",
+        "colour1",
+        "maki",
+        "uramaki",
+        "gunkan"
+      ],
+      "name": "the metronome: the beat path (weight 1)"
+    },
+    {
+      "metric": "value.w",
+      "max": 0.05,
+      "variant": "nobeat",
+      "name": "?qaConfidence=0: no-beat mode (beat weight 0)"
+    },
+    {
+      "metric": "value.fromEnergy",
+      "min": 1,
+      "variant": "nobeat",
+      "name": "no-beat: the music's own kicks push the hero",
+      "report": true
+    },
+    {
+      "metric": "value.rate",
+      "equals": 0.5,
+      "variant": "speed0",
+      "name": "speed knob 0: a step each 2 beats"
+    },
+    {
+      "metric": "value.rate",
+      "equals": 2,
+      "variant": "speed1",
+      "name": "speed knob 1: a step each half beat"
+    },
+    {
+      "metric": "value.rate",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "crowd0",
+        "crowd1",
+        "colour1",
+        "maki",
+        "uramaki",
+        "gunkan",
+        "nobeat"
+      ],
+      "name": "speed untouched: a step a beat"
+    },
+    {
+      "metric": "value.crowdFrac",
+      "equals": 0.4,
+      "variant": "crowd0",
+      "name": "crowd knob 0: the floor, 40 % of the slots carry a part"
+    },
+    {
+      "metric": "value.partsMin",
+      "min": 10,
+      "variant": "g1",
+      "name": "dark, never empty: at least 10 parts on the line at the defaults"
+    },
+    {
+      "metric": "value.partsMin",
+      "min": 3,
+      "name": "never an empty line, at any knob end"
+    },
+    {
+      "metric": "value.palette",
+      "equals": "factory",
+      "variant": "colour1",
+      "name": "colour 1: the cold factory"
+    },
+    {
+      "metric": "value.palette",
+      "equals": "izakaya",
+      "variant": "g1",
+      "name": "colour untouched (0): izakaya neon"
+    },
+    {
+      "metric": "value.menuName",
+      "equals": "maki",
+      "variant": "maki",
+      "name": "section 2: maki"
+    },
+    {
+      "metric": "value.menuName",
+      "equals": "uramaki",
+      "variant": "uramaki",
+      "name": "section 3: uramaki"
+    },
+    {
+      "metric": "value.menuName",
+      "equals": "gunkan",
+      "variant": "gunkan",
+      "name": "section 4: gunkan"
+    },
+    {
+      "metric": "value.menuName",
+      "equals": "nigiri",
+      "variant": "g1",
+      "name": "section 1 (seed 1): nigiri"
+    },
+    {
+      "metric": "value.worked",
+      "min": 6,
+      "variant": "g1",
+      "name": "the machines work (6 or more kinds in a nigiri run)"
+    },
+    {
+      "metric": "clip",
+      "max": 1,
+      "name": "at most 1 % clipped pixels"
+    },
+    {
+      "metric": "lum.mean",
+      "max": 25,
+      "name": "dark (mean luminance, % of white)",
+      "report": true
+    },
+    {
+      "metric": "lum.max",
+      "max": 25,
+      "name": "no frame brightens as a whole (brightest sampled frame, % of white)",
+      "report": true
+    },
+    {
+      "metric": "fps.p05",
+      "min": 55,
+      "variant": "g1",
+      "name": "holds 60 fps alone at 1080p",
+      "report": true
+    }
+  ],
+  "record": {
+    "stills": 1
+  },
+  "debug": {
+    "console": true,
+    "screenshotAtFrame": [
+      360,
+      375,
+      390,
+      405,
+      420,
+      435,
+      450,
+      465
+    ]
+  },
+  "testSet": {
+    "name": "Sushi Factory",
+    "page": "scene.html",
+    "query": {
+      "s": "33-sushi-factory",
+      "speedKnob": "2",
+      "crowdKnob": "3",
+      "colourKnob": "4"
+    }
+  }
+}
