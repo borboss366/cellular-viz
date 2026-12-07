@@ -1,0 +1,331 @@
+{
+  "version": 1,
+  "id": "34-octopus-boots",
+  "page": "scene",
+  "note": "34 Octopus in Boots (the user's own drawing, 7 Dec), on the scene host: scene.html?s=34-octopus-boots, knobs beat 1, dance 2, bits 3, outfit 4 (the variants set the macros through ?dance= / ?bits= / ?outfit=). Stills: 8 frames across one bar (every 15 frames from frame 360: the legs step in pairs and land on the beat, the body bobs) on every run; change (startBar 15) crosses the section line, so its strip shows the outfit ripple; both ends of each knob (g0/g3, dance0/1, bits0/1, a fixed outfit); no-beat (?qaConfidence=0). Shared passes: the defaults only (g1). The default pass is off because scene.html with no ?s= is not a scene.",
+  "params": {
+    "s": "34-octopus-boots",
+    "capture": "1",
+    "labels": "0",
+    "seed": "1",
+    "beatKnob": "1",
+    "danceKnob": "2",
+    "bitsKnob": "3",
+    "outfitKnob": "4"
+  },
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "g1",
+      "params": {}
+    },
+    {
+      "name": "g0",
+      "params": {
+        "beatGain": 0
+      }
+    },
+    {
+      "name": "g3",
+      "params": {
+        "beatGain": 3
+      }
+    },
+    {
+      "name": "nobeat",
+      "params": {
+        "qaConfidence": 0
+      }
+    },
+    {
+      "name": "dance0",
+      "params": {
+        "dance": 0
+      }
+    },
+    {
+      "name": "dance1",
+      "params": {
+        "dance": 1
+      }
+    },
+    {
+      "name": "bits0",
+      "params": {
+        "bits": 0
+      }
+    },
+    {
+      "name": "bits1",
+      "params": {
+        "bits": 1
+      }
+    },
+    {
+      "name": "outfitFixed",
+      "params": {
+        "outfit": 0.55
+      }
+    },
+    {
+      "name": "change",
+      "params": {
+        "startBar": 15
+      }
+    }
+  ],
+  "shared": {
+    "variants": [
+      "g1"
+    ],
+    "default": false
+  },
+  "values": {
+    "g": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
+    "w": "__qa.octopus && __qa.octopus.w !== undefined && __qa.octopus.w !== null ? __qa.octopus.w : -1",
+    "every": "__qa.octopus && __qa.octopus.every !== undefined && __qa.octopus.every !== null ? __qa.octopus.every : -1",
+    "outfits": "__qa.octopus && __qa.octopus.outfits !== undefined && __qa.octopus.outfits !== null ? __qa.octopus.outfits : -1",
+    "cycling": "__qa.octopus && __qa.octopus.cycling !== undefined && __qa.octopus.cycling !== null ? __qa.octopus.cycling : -1",
+    "outfitName": "__qa.octopus && __qa.octopus.outfitName || ''",
+    "maxBob": "__qa.octopus && __qa.octopus.maxBob !== undefined && __qa.octopus.maxBob !== null ? __qa.octopus.maxBob : -1",
+    "maxLift": "__qa.octopus && __qa.octopus.maxLift !== undefined && __qa.octopus.maxLift !== null ? __qa.octopus.maxLift : -1",
+    "kicks": "__qa.octopus && __qa.octopus.kicks !== undefined && __qa.octopus.kicks !== null ? __qa.octopus.kicks : -1",
+    "fromEnergy": "__qa.octopus && __qa.octopus.kicksFromEnergy !== undefined && __qa.octopus.kicksFromEnergy !== null ? __qa.octopus.kicksFromEnergy : -1",
+    "bitKinds": "__qa.octopus && __qa.octopus.bits ? Object.keys(__qa.octopus.bits).length : -1",
+    "bobCap": "__qa.comfort ? __qa.comfort.BOB_CAP : -1",
+    "liftCap": "__qa.comfort ? __qa.comfort.LIFT_CAP : -1",
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.capture",
+      "equals": 1,
+      "name": "capture=1: the capture layout is on"
+    },
+    {
+      "metric": "value.g",
+      "equals": 0,
+      "variant": "g0",
+      "name": "?beatGain=0: g 0"
+    },
+    {
+      "metric": "value.g",
+      "equals": 3,
+      "variant": "g3",
+      "name": "?beatGain=3: g 3"
+    },
+    {
+      "metric": "value.g",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "dance0",
+        "dance1",
+        "bits0",
+        "bits1",
+        "outfitFixed",
+        "change",
+        "nobeat"
+      ],
+      "name": "no knob turned: g 1"
+    },
+    {
+      "metric": "value.maxLift",
+      "equals": 0,
+      "variant": "g0",
+      "name": "g 0: no leg lifts"
+    },
+    {
+      "metric": "value.maxBob",
+      "equals": 0,
+      "variant": "g0",
+      "name": "g 0: the body does not bob"
+    },
+    {
+      "metric": "value.maxLift",
+      "min": 0.02,
+      "variant": "g1",
+      "name": "g 1: the legs step"
+    },
+    {
+      "metric": "value.bobCap",
+      "equals": 0.035,
+      "name": "the bob cap: 0.035 screen heights"
+    },
+    {
+      "metric": "value.liftCap",
+      "equals": 0.08,
+      "name": "the lift cap: 0.08 screen heights"
+    },
+    {
+      "metric": "value.maxBob",
+      "max": 0.035,
+      "name": "the body never dropped more than the cap"
+    },
+    {
+      "metric": "value.maxLift",
+      "max": 0.08,
+      "name": "no leg lifted more than the cap"
+    },
+    {
+      "metric": "value.kicks",
+      "min": 8,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "dance0",
+        "dance1",
+        "bits0",
+        "bits1",
+        "outfitFixed",
+        "change"
+      ],
+      "name": "the clock's kicks arrive"
+    },
+    {
+      "metric": "value.w",
+      "min": 0.95,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "dance0",
+        "dance1",
+        "bits0",
+        "bits1",
+        "outfitFixed",
+        "change"
+      ],
+      "name": "the metronome: the beat path (weight 1)"
+    },
+    {
+      "metric": "value.w",
+      "max": 0.05,
+      "variant": "nobeat",
+      "name": "?qaConfidence=0: no-beat mode"
+    },
+    {
+      "metric": "value.fromEnergy",
+      "min": 1,
+      "variant": "nobeat",
+      "name": "no-beat: the music's own kicks",
+      "report": true
+    },
+    {
+      "metric": "value.every",
+      "equals": 16,
+      "variant": "bits0",
+      "name": "bits knob 0: a bit every 4 bars"
+    },
+    {
+      "metric": "value.every",
+      "equals": 4,
+      "variant": "bits1",
+      "name": "bits knob 1: a bit every bar"
+    },
+    {
+      "metric": "value.every",
+      "equals": 8,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "dance0",
+        "dance1",
+        "outfitFixed",
+        "change"
+      ],
+      "name": "bits untouched: a bit every 2 bars"
+    },
+    {
+      "metric": "value.bitKinds",
+      "min": 2,
+      "variant": "g1",
+      "name": "the arms do different bits"
+    },
+    {
+      "metric": "value.outfitName",
+      "equals": "drawing",
+      "variant": "g1",
+      "name": "section 1: the drawing itself"
+    },
+    {
+      "metric": "value.outfitName",
+      "equals": "leopard",
+      "variant": "outfitFixed",
+      "name": "outfit knob 0.55: leopard, fixed"
+    },
+    {
+      "metric": "value.cycling",
+      "equals": 0,
+      "variant": "outfitFixed",
+      "name": "a fixed outfit does not cycle"
+    },
+    {
+      "metric": "value.outfits",
+      "min": 1,
+      "variant": "change",
+      "name": "the section line: a new outfit"
+    },
+    {
+      "metric": "clip",
+      "max": 1,
+      "name": "at most 1 % clipped pixels"
+    },
+    {
+      "metric": "lum.mean",
+      "max": 25,
+      "name": "dark (mean luminance, % of white)",
+      "report": true
+    },
+    {
+      "metric": "lum.max",
+      "max": 25,
+      "name": "no frame brightens as a whole",
+      "report": true
+    },
+    {
+      "metric": "fps.p05",
+      "min": 55,
+      "variant": "g1",
+      "name": "holds 60 fps alone at 1080p",
+      "report": true
+    }
+  ],
+  "record": {
+    "stills": 1
+  },
+  "debug": {
+    "console": true,
+    "screenshotAtFrame": [
+      360,
+      375,
+      390,
+      405,
+      420,
+      435,
+      450,
+      465
+    ]
+  },
+  "testSet": {
+    "name": "Octopus in Boots",
+    "page": "scene.html",
+    "query": {
+      "s": "34-octopus-boots",
+      "danceKnob": "2",
+      "bitsKnob": "3",
+      "outfitKnob": "4"
+    }
+  }
+}
