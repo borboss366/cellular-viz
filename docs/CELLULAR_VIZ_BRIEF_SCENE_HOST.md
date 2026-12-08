@@ -82,6 +82,113 @@ green. Nothing in the show has changed.
   Reviving one means porting it to the host. (Box, since most of the
   change is in tests and paths.)
 
+## Stage 2, made concrete (owner, 8 Dec): the show set moves onto the host
+
+The user's word of 8 Dec: start with the scenes. Owner of the work:
+the Mac builders under herdr. The bullets above stay as the wider
+plan; this section is the order of work for the first of them.
+
+### Where the set stands
+
+19 entries. 5 already run on the host (Glyph Rain, Crab Walk, Gauge
+Lattice, Octopus in Boots, Sushi Factory). 14 open their own page:
+
+| Tier | Scenes | State | Work per scene |
+|---|---|---|---|
+| 1 | Aurora, Neon Tunnel, Little Bang Tunnel | Module in the host's shape, and the proof of stage 1 already passes (`host-proof-*.test.mjs`) | Switch the set's entry |
+| 2 | Neon Lines, Lattice Gas, Paint Pour | A scene module exists; its page is 300 to 380 lines of its own wiring | Adapter, proof, switch |
+| 3 | Hodge Kaleidoscope, Lenia Effects, Little Bang Beamline, Riemann Ribbon | One page of 970 to 1,350 lines, everything inline | Lift the scene out into a module first, then as tier 2 |
+| - | Flow Lab ink, vortex, kh | Their own brief (`CELLULAR_VIZ_BRIEF_FLOW_LAB_ENGINE.md`); the host comes after its stage 4 | Not here |
+| - | EQ Calibrate | A tool, not a scene | Stays as it is |
+
+### Why now
+
+Everything planned next is written once in the host and reaches
+only hosted scenes: the stage's overlays and transparent layers, the
+monitor showing a scene's knobs, the `bodies` input, the ten-minute
+brightness log. With 14 scenes outside it, each of those is built 14
+times or left out.
+
+### One scene, one pull request, the same four steps
+
+1. **The proof first.** A test in the pattern of
+   `host-proof-aurora.test.mjs`: the old page and
+   `scene.html?s=<name>` run in node against the recording WebGL
+   stand-in, same seed, same stepped clock, same size, **with the
+   set entry's own query**. Compared frame by frame: every GL call
+   with its arguments, the `__qa` fields, the drop hook. Across a
+   bar, in no-beat mode, at both ends of each knob the entry names,
+   and each button once. **Identical, no tolerance.** For tier 1 the
+   test exists; check it covers the entry's query and extend it if
+   not.
+2. **The adapter lives in the scene's own module**, as
+   `export const HOST = { ... }` (the shape `host/adapters.js`
+   checks). Not a new row in `host/adapters.js`: workers must not
+   meet in a shared file.
+3. **The switch**: the set's entry points at `scene.html` with
+   `s=<name>` and the same knob options as before. One line.
+4. **The box and the user.** `runner-test` and `qa-ready` on the
+   pull request, with the scene's experiment file opening the hosted
+   page. Then the user looks at it on the stage and merges. A port
+   never joins the set by itself.
+
+The old page **stays** for now. It is the other half of the proof
+and the way back.
+
+### Tier 3: lifting a scene out of its page
+
+The page's script becomes `NN-name.mjs` with `createScene()`,
+`MACROS`, `TRIGGERS`, `DETAIL`, as the newer scenes have, and the
+old page then loads that module in place of its inline script. That
+is **its own pull request, before the port**, with its own proof:
+the page before and after the lift gives identical GL calls. Only
+then the four steps above.
+
+Move code; do not improve it. No renamed uniform, no reordered
+call, no tidied shader. If a page does something the module shape
+cannot hold, stop and say what.
+
+### When the host is missing something
+
+A worker does not change `scene-host.js` or `host/*.js`. It stops
+and reports what the scene needs. The head decides, makes the host
+change as its own pull request with **every existing proof still
+green**, and the worker continues after it is merged. A feature
+goes into the host when a second scene needs it (the rule below).
+
+### Order, and how many at once
+
+- **First, tier 1, all three**, one worker, one after another. They
+  are nearly free and they prove the routine: three switches, three
+  looks by the user.
+- **Then tier 2**, up to three workers at once, one scene each.
+- **Then tier 3**, one worker per scene; Hodge Kaleidoscope, Lenia
+  Effects, Little Bang Beamline.
+- **Riemann Ribbon last, and only on the user's word.** He named it
+  and Paint Pour on 2 Dec as scenes to rework or drop. Ask before
+  starting either; a scene that is leaving the set is not ported.
+
+### After a scene has been played on the host
+
+When the user has played a ported scene in one session and kept it,
+one clean-up pull request per batch: the old page is deleted, and
+the proof test becomes a frozen record of the host's GL calls for
+that scene (a hash per checked frame), so a later change to the
+host is still caught. Until then nothing is deleted.
+
+### Not in this stage
+
+Scenes declaring their knobs so the `?speedKnob=2` options go away;
+the contract tests; the `gl/` kit; the archive folder. Each is a
+bullet above and comes after the set has moved. Keeping them out
+keeps every pull request here a pure move with a yes-or-no proof.
+
+### Done when
+
+Every scene the user keeps, bar Flow Lab and EQ Calibrate, opens
+through `scene.html`, each with its proof on main and his look on
+the stage.
+
 ## Rules
 
 - A port never changes how a scene looks. The proof is the same
