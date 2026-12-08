@@ -253,7 +253,7 @@ function firstDiff(a, b) {
   for (let i = 0; i < n; i++) if (JSON.stringify(a[i]) !== JSON.stringify(b[i])) return { i, old: a[i], host: b[i] };
   return null;
 }
-let callsCompared = 0;
+let callsCompared = 0, labelCalls = 0;
 const framesCompared = [];
 // The host sizes the canvas before init (960x540); the page inits at the browser's 300x150 and resizes on frame 1.
 // Accepted (the user's ruling 3, 8 Dec): init and frame 1 are listed, not compared, and may differ only in setup and
@@ -262,9 +262,13 @@ const FROM = 2;
 const SIZING = new Set(['getExtension', 'texImage2D', 'createTexture', 'deleteTexture', 'createFramebuffer', 'deleteFramebuffer', 'bindTexture', 'bindFramebuffer',
   'texParameteri', 'framebufferTexture2D', 'checkFramebufferStatus', 'viewport', 'clearColor', 'clear', 'activeTexture', 'uniform1i']);
 const earlyDiffs = new Map();
+// the label overlay's 2D calls ('2d.*'): the page draws them after scene.frame, the host's adapter before the next one
+// (no point after the frame; the user's ruling 1, 8 Dec), so the host's frame f+1 has the page's frame f's calls
+const is2d = c => String(c[0]).startsWith('2d.');
+const glOnly = calls => calls.filter(c => !is2d(c));
 function listEarly(old, host) {
   for (let f = 0; f < FROM; f++) {
-    const a = old.rec.frames[f].map(c => JSON.stringify(c)), b = host.rec.frames[f].map(c => JSON.stringify(c));
+    const a = glOnly(old.rec.frames[f]).map(c => JSON.stringify(c)), b = glOnly(host.rec.frames[f]).map(c => JSON.stringify(c));
     const count = xs => xs.reduce((m, x) => m.set(x, (m.get(x) || 0) + 1), new Map());
     const ca = count(a), cb = count(b);
     for (const [x, n] of [...ca, ...cb]) {
@@ -294,7 +298,12 @@ function renumbered(frames) {
 function sameFrames(label, old, host) {
   assert.equal(host.rec.frames.length, old.rec.frames.length, `${label}: the number of frames`);
   listEarly(old, host);
-  old.cmp = renumbered(old.rec.frames); host.cmp = renumbered(host.rec.frames);
+  old.cmp = renumbered(old.rec.frames).map(glOnly); host.cmp = renumbered(host.rec.frames).map(glOnly);
+  const o2 = old.rec.frames.map(c => c.filter(is2d)), h2 = host.rec.frames.map(c => c.filter(is2d));
+  assert.deepEqual(h2[0].concat(h2[1]), [], `${label}: the host draws no labels before frame 2`);
+  for (let f = 1; f + 1 < o2.length; f++) assert.deepEqual(h2[f + 1], o2[f], `${label}: the page's frame ${f} labels in the host's frame ${f + 1}`);
+  assert.ok(o2[1].some(c => c[0] === '2d.fillText'), `${label}: the labels are recorded`);
+  labelCalls += o2.slice(1, -1).flat().length;
   old.cmp.forEach((calls, f) => {
     if (f < FROM) return;
     const d = firstDiff(calls, host.cmp[f]);
@@ -306,11 +315,26 @@ function sameFrames(label, old, host) {
   assert.ok(old.rec.frames.slice(1).every(c => c.some(x => /^draw/.test(x[0]))), `${label}: every frame drew`);
 }
 // __qa: the same fields, and every one the same value (none needs an exception)
+// The user's ruling 2 (8 Dec): the host may add rows (HOST_ONLY); every row the page has is compared except three:
+//   events   the page's own sync log first (kick / glide / drop with perfHeard, perfDrawn), and its clock's hits carry
+//            no .step (hitStep: false); the host's is Clock.qaEvents(clock) alone, set by audio-in after the adapter
+//   energy   the host reads audio-in's energy every frame; the page never reads it (the scene uses no audio)
+//   audioIn  for the same reason the page's audio-in never builds its analyser or opens its input (status idle)
+// What the box's shared beat-match row reads from two of them is compared: the clock's hits as { time, lane }, and
+// audioIn's now, source, fallback and error.
+const HOST_ONLY = new Set(['clock', 'releaseTrigger']), NOT_COMPARED = new Set(['events', 'energy', 'audioIn']);
+const beatMatchView = qa => ({ hits: (qa.events || []).filter(e => e && e.type === 'hit').map(h => ({ time: h.time, lane: h.lane })),
+  audioIn: qa.audioIn && { now: qa.audioIn.now, source: qa.audioIn.source, fallback: qa.audioIn.fallback, error: qa.audioIn.error } });
 function sameQa(label, old, host) {
-  assert.deepEqual(Object.keys(host.qa).sort(), Object.keys(old.qa).sort(), `${label}: the same __qa fields`);
-  for (const k of Object.keys(old.qa)) {
+  const ko = Object.keys(old.qa), kh = Object.keys(host.qa);
+  assert.deepEqual(ko.filter(k => !kh.includes(k)), [], `${label}: every __qa field of the page is on the host`);
+  assert.deepEqual(kh.filter(k => !ko.includes(k)).filter(k => !HOST_ONLY.has(k)), [], `${label}: the host adds only ${[...HOST_ONLY]}`);
+  for (const k of ko) {
+    if (NOT_COMPARED.has(k)) continue;
     assert.deepEqual(host.qa[k], old.qa[k], `${label}: __qa.${k}`);
   }
+  assert.deepEqual(beatMatchView(host.qa), beatMatchView(old.qa), `${label}: what the shared beat-match row reads`);
+  assert.deepEqual(host.win.__qa.beatLog, old.win.__qa.beatLog, `${label}: __qa.beatLog`);
   assert.equal(host.doc.title, old.doc.title, `${label}: the title`);
 }
 async function prove(label, query, opts) {
@@ -321,7 +345,8 @@ async function prove(label, query, opts) {
 
 // ---------------------------------------------------------------- the frames
 const PRESS = ({ win, i }) => { for (const [f, t] of [[110, 1], [140, 2], [170, 3], [200, 4]]) if (i === f) win.__qa.pressTrigger(t); };
-const TRIGGERED = [['trigger1', true], ['trigger2', true], ['trigger3', true], ['trigger4', true]];
+// each pressed once; whether a press fires is the scene's (trigger 3's mirror ignores a press while one is under way)
+const TRIGGERED = ['trigger1', 'trigger2', 'trigger3', 'trigger4'];
 
 test('host proof 16: two bars at 60 fps (8 frames across bar 2 named; every frame compared), each trigger once', async () => {
   const { old, host } = await prove('bar', BASE, { frames: 240, steps: PRESS });
@@ -332,7 +357,7 @@ test('host proof 16: two bars at 60 fps (8 frames across bar 2 named; every fram
   assert.notDeepEqual(old.rec.frames[named[1]], old.rec.frames[named[0]], 'the frames move (the recording is not degenerate)');
   assert.ok(old.rec.frames.flat().some(c => c[0] === 'bufferData' || c[0] === 'bufferSubData'), 'the uploads are recorded');
   framesCompared.push(`bar: frames ${named.join(', ')} named, 240 frames in all`);
-  assert.deepEqual(old.qa.triggerLog.map(e => [e.slot, e.fired]), TRIGGERED);
+  assert.deepEqual(old.qa.triggerLog.map(e => e.slot), TRIGGERED);
 });
 
 test('host proof 16: no-beat mode (?qaConfidence=0), one second', async () => {
@@ -394,7 +419,7 @@ test('host proof 16, the set entry: two bars on the shared clock and the line in
   // the page asks for the line but never reads it (the scene reads no audio), so audio-in never opens it
   assert.equal(old.win.__qa.audioIn.requested, 'line', 'the line asked for');
   assert.equal(old.win.__qa.audioIn.status, 'idle', 'the page never opens the line');
-  assert.deepEqual(old.qa.triggerLog.map(e => [e.slot, e.fired]), TRIGGERED);
+  assert.deepEqual(old.qa.triggerLog.map(e => e.slot), TRIGGERED);
   framesCompared.push('entry: 240 frames');
 });
 
@@ -422,6 +447,6 @@ for (const [knob, n] of [['beat', 1], ...Object.entries(KNOB_OF)]) for (const v 
 
 test('host proof 16: totals', () => {
   assert.ok(callsCompared > 0);
-  console.log(`# compared ${callsCompared} GL calls (from frame ${FROM}); ${framesCompared.join('; ')}`);
+  console.log(`# compared ${callsCompared} GL calls (from frame ${FROM}) and ${labelCalls} label-overlay calls (one frame later on the host); ${framesCompared.join('; ')}`);
   for (const [k, xs] of earlyDiffs) console.log(`# not compared, ${k}: ${xs.size} distinct, e.g. ${[...xs][0]}`);
 });
