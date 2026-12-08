@@ -2,7 +2,7 @@
   "version": 1,
   "id": "36-paw-walk",
   "page": "scene",
-  "note": "36 Paw Walk, on the scene host: scene.html?s=36-paw-walk, knobs beat 1, animal 2, pace 3, dusk 4 (the box has no controller: the variants set the macros through ?animal= / ?pace= / ?dusk=). One paw lands on each beat and a duck's webbed foot on each off-beat beside it (pace 0: every other beat, pace 1: eighths), a ring from the newest paw on each kick; the paper turns to the next pastel pair every 16 bars. Stills: 8 frames across one bar on every run; both ends of each knob (g0/g3, dog, pace0/1, dusk1; the other ends are the defaults); no-beat (?qaConfidence=0). The paper is pastel by the user's ask, so the light rows are expected to read bright (disclosed in the PR). Shared passes: the defaults only (g1). The default pass is off because scene.html with no ?s= is not a scene.",
+  "note": "36 Paw Walk, on the scene host: scene.html?s=36-paw-walk, knobs beat 1, animal 2, pace 3, dusk 4 (the box has no controller: the variants set the macros through ?animal= / ?pace= / ?dusk=). One paw lands on each beat and a duck's webbed foot on each off-beat beside it (pace 0: every other beat, pace 1: eighths), a ring from the newest paw on each kick, the whole trail hopping in a wave and puffs and splashes at each foot; a visitor (a dinosaur striding across, or a pirate round a corner) 3 bars in and then every 24 to 40 bars; on each drop zoomies or a pounce; the paper turns to the next pastel pair every 16 bars. Stills: 8 frames across one bar on every run; both ends of each knob (g0/g3, dog, pace0/1, dusk1; the other ends are the defaults); no-beat (?qaConfidence=0). The paper is pastel by the user's ask, so the light rows are expected to read bright (disclosed in the PR). Shared passes: the defaults only (g1). The default pass is off because scene.html with no ?s= is not a scene.",
   "params": {
     "s": "36-paw-walk",
     "capture": "1",
@@ -99,7 +99,14 @@
     "pressCap": "__qa.comfort ? __qa.comfort.PRESS_MAX : -1",
     "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
     "duckSteps": "__qa.paws && __qa.paws.duckSteps !== undefined && __qa.paws.duckSteps !== null ? __qa.paws.duckSteps : -1",
-    "duckAlive": "__qa.paws && __qa.paws.duckAlive !== undefined && __qa.paws.duckAlive !== null ? __qa.paws.duckAlive : -1"
+    "duckAlive": "__qa.paws && __qa.paws.duckAlive !== undefined && __qa.paws.duckAlive !== null ? __qa.paws.duckAlive : -1",
+    "visits": "__qa.paws && __qa.paws.visits !== undefined && __qa.paws.visits !== null ? __qa.paws.visits : -1",
+    "visitAlive": "__qa.paws && __qa.paws.visitAlive !== undefined && __qa.paws.visitAlive !== null ? __qa.paws.visitAlive : -1",
+    "partsMade": "__qa.paws && __qa.paws.partsMade !== undefined && __qa.paws.partsMade !== null ? __qa.paws.partsMade : -1",
+    "hopPeak": "__qa.paws && __qa.paws.hopPeak !== undefined && __qa.paws.hopPeak !== null ? __qa.paws.hopPeak : -1",
+    "splashes": "__qa.paws && __qa.paws.splashes !== undefined && __qa.paws.splashes !== null ? __qa.paws.splashes : -1",
+    "autoPlays": "__qa.paws && __qa.paws.autoPlays !== undefined && __qa.paws.autoPlays !== null ? __qa.paws.autoPlays : -1",
+    "hopCap": "__qa.comfort ? __qa.comfort.HOP_MAX : -1"
   },
   "gates": [
     {
@@ -305,6 +312,60 @@
       "equals": "peach",
       "variant": "g1",
       "name": "the first section's paper: peach and lavender"
+    },
+    {
+      "metric": "value.hopPeak",
+      "min": 0.1,
+      "variant": [
+        "g1",
+        "dog",
+        "pace0",
+        "pace1",
+        "dusk1",
+        "dogdusk"
+      ],
+      "name": "the dance: the trail hops on the kick"
+    },
+    {
+      "metric": "value.hopPeak",
+      "max": 0.001,
+      "variant": "g0",
+      "name": "?beatGain=0: no hop"
+    },
+    {
+      "metric": "value.hopPeak",
+      "max": 0.3,
+      "variant": "g3",
+      "name": "g 3: the hop at its cap (0.3)"
+    },
+    {
+      "metric": "value.partsMade",
+      "min": 40,
+      "variant": [
+        "g1",
+        "dog",
+        "dusk1"
+      ],
+      "name": "puffs and splashes from the landing feet"
+    },
+    {
+      "metric": "value.splashes",
+      "min": 8,
+      "variant": [
+        "g1",
+        "dog",
+        "dusk1"
+      ],
+      "name": "the duck splashes on each step"
+    },
+    {
+      "metric": "value.visits",
+      "min": 1,
+      "variant": [
+        "g1",
+        "dusk1"
+      ],
+      "name": "a visitor (dinosaur or pirate) comes 3 bars in"
     }
   ],
   "testSet": {

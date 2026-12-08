@@ -166,13 +166,114 @@ export const RING = { R0: 0.05, GROW: 0.32, RATE: 3, FADE: 2.2, END: 2, N: 6 };
 export const ringAt = (age, amp) => (age < 0 || age > RING.END ? null
   : { r: RING.R0 + RING.GROW * (1 - Math.exp(-age * RING.RATE)), a: amp * Math.exp(-age * RING.FADE) * (1 - smooth(RING.END * 0.6, RING.END, age)) });
 
+// ---------------------------------------------------------------- the dance (the user, 8 Dec: "more joyful and active")
+// On each kick every print on the page hops: it swells a little and lifts, the newest first and the wave running back
+// down the trail (a quarter beat to reach the 20th). On the snare (beats 2 and 4) the duck's feet wiggle.
+export const DANCE = { HOP: 0.14, HOP_CAP: 0.3, LIFT: 0.22, WAVE: 0.0125, ATTACK: 0.05, DECAY: 0.18, WIGGLE: 0.32, WIGGLE_CAP: 0.6, WIGGLE_HZ: 3, WIGGLE_DECAY: 0.3 };
+// a hop's envelope at t beats after it starts: a fast attack, a slow fall (no snap)
+export const hopEnv = t => (t < 0 ? 0 : smooth(0, DANCE.ATTACK, t) * Math.exp(-Math.max(0, t - DANCE.ATTACK) / DANCE.DECAY));
+// a print of rank r (0 the newest) t beats after the kick
+export const hopOf = (t, rank) => hopEnv(t - rank * DANCE.WAVE);
+export const wiggleOf = t => (t < 0 ? 0 : Math.sin(t * 2 * Math.PI * DANCE.WIGGLE_HZ) * Math.exp(-t / DANCE.WIGGLE_DECAY) * smooth(0, 0.04, t));
+export const isSnare = (beat, bpb = 4) => { const k = ((Math.floor(beat) % bpb) + bpb) % bpb; return k === 1 || k === 3; };
+
+// ---------------------------------------------------------------- puffs, splashes, hearts, sparkles
+// Particles live for a beat or two in a pool of 64. A landing paw kicks out a few dots of ink, a duck's foot splashes
+// a small ring of water, the cat and the duck crossing paths send up hearts, a pounce and a drop sparkles.
+export const PART = { N: 64, PUFF: 5, PUFF_DIST: 0.075, PUFF_R: 0.013, PUFF_LIFE: 0.6, SPLASH_R: [0.025, 0.1], SPLASH_LIFE: 0.9,
+  HEARTS: 3, HEART_R: 0.045, HEART_RISE: 0.22, HEART_LIFE: 2.2, SPARKS: 7, SPARK_R: 0.04, SPARK_DIST: 0.3, SPARK_LIFE: 1.4 };
+export const KIND = { DOT: 0, HEART: 1, SPARK: 2, SPLASH: 3 };
+// the dots kicked out by a landing foot (seeded by its number): out to the sides and ahead, never back under it
+export function puffOf(pr, seed = 1, n = PART.PUFF, scale = 1) {
+  const out = [];
+  for (let k = 0; k < n; k++) {
+    const u = unit(seed, 9000 + pr.i * 7 + k), v = unit(seed, 9500 + pr.i * 7 + k);
+    const a = pr.ang + (k / Math.max(1, n - 1) - 0.5) * 2.6 + (u - 0.5) * 0.4, d = PART.PUFF_DIST * scale * (0.7 + 0.6 * v);
+    const r0 = pr.size * 0.45 * scale;
+    out.push({ kind: KIND.DOT, x: pr.x + Math.cos(a + Math.PI / 2) * r0, y: pr.y + Math.sin(a + Math.PI / 2) * r0, dx: Math.cos(a + Math.PI / 2) * d, dy: Math.sin(a + Math.PI / 2) * d,
+      r: PART.PUFF_R * scale * (0.7 + 0.6 * u), life: PART.PUFF_LIFE * (0.8 + 0.4 * v) });
+  }
+  return out;
+}
+export const splashOf = (x, y) => ({ kind: KIND.SPLASH, x, y, dx: 0, dy: 0, r: PART.SPLASH_R[0], life: PART.SPLASH_LIFE });
+export function heartsOf(x, y, seed = 1, i = 0) {
+  return Array.from({ length: PART.HEARTS }, (_, k) => {
+    const u = unit(seed, 11000 + i * 5 + k);
+    return { kind: KIND.HEART, x: x + (k - 1) * 0.07, y: y + (u - 0.5) * 0.04, dx: (k - 1) * 0.04, dy: PART.HEART_RISE * (0.8 + 0.4 * u), r: PART.HEART_R * (0.8 + 0.4 * u), life: PART.HEART_LIFE, phase: u * 6.28 };
+  });
+}
+export function sparksOf(x, y, seed = 1, i = 0) {
+  return Array.from({ length: PART.SPARKS }, (_, k) => {
+    const u = unit(seed, 12000 + i * 9 + k), a = (k / PART.SPARKS) * 2 * Math.PI + u;
+    return { kind: KIND.SPARK, x, y, dx: Math.cos(a) * PART.SPARK_DIST * (0.7 + 0.5 * u), dy: Math.sin(a) * PART.SPARK_DIST * (0.7 + 0.5 * u), r: PART.SPARK_R * (0.7 + 0.6 * u), life: PART.SPARK_LIFE, phase: u * 6.28 };
+  });
+}
+// where a particle is age beats after it was made: it flies out and slows (an ease-out), and fades over its last 60%;
+// a splash ring grows, a heart sways as it rises, a sparkle turns and shrinks
+export function partAt(p, age) {
+  const t = age / p.life;
+  if (t < 0 || t >= 1) return null;
+  const e = 1 - (1 - t) * (1 - t), a = smooth(0, 0.06, t) * (1 - smooth(0.4, 1, t));
+  if (p.kind === KIND.SPLASH) return { x: p.x, y: p.y, r: lerp(PART.SPLASH_R[0], PART.SPLASH_R[1], e), a: a * 0.8, spin: 0 };
+  if (p.kind === KIND.HEART) return { x: p.x + p.dx * e + 0.025 * Math.sin(age * 4 + p.phase), y: p.y + p.dy * e, r: p.r * (0.6 + 0.4 * smooth(0, 0.15, t)), a, spin: 0.25 * Math.sin(age * 3 + p.phase) };
+  if (p.kind === KIND.SPARK) return { x: p.x + p.dx * e, y: p.y + p.dy * e, r: p.r * (1 - 0.6 * t), a, spin: p.phase + age * 2 };
+  return { x: p.x + p.dx * e, y: p.y + p.dy * e, r: p.r * (1 - 0.4 * t), a: a * 0.85, spin: 0 };
+}
+
+// ---------------------------------------------------------------- they play by themselves
+// On each drop (the paper turning, every 16 bars) the cat gets the zoomies, or on every other one pounces with a
+// burst of sparkles. When the music gets busy they trot (twice the steps); a beat's rate is never above 4 steps.
+export const PLAY = { BUSY_ON: 0.6, BUSY_OFF: 0.42, BUSY_TAU: 1.2, TROT: 2, RATE_MAX: 4 };
+export const dropAction = section => (section % 2 === 0 ? 'zoomies' : 'pounce');
+export function busyNext(busy, level) { return busy ? level > PLAY.BUSY_OFF : level > PLAY.BUSY_ON; }
+
+// ---------------------------------------------------------------- visitors (the user: "randomly something like a giant
+// dinosaur footprint appear, or a pirate with a wooden leg walking around in the corner")
+// Now and then someone else passes: a dinosaur strides across the page in five giant prints, one every two beats, each
+// landing with a big ring; or a pirate walks round a corner, boot, peg, boot, peg, on the beat. The first comes 4 bars
+// in, then one every 24 to 40 bars; which one is the seed's.
+export const VISIT = { FIRST: 16, GAP: [96, 160], N: 24, AGE: [32, 64], DINO: { N: 5, SIZE: 0.36, STRIDE: 0.82, GAP: 0.2, EVERY: 2 },
+  PIRATE: { N: 12, BOOT: 0.11, PEG: 0.08, R: 0.62, GAP: 0.06, EVERY: 1 }, APPEAR: 0.3 };
+export const VKIND = { DINO: 2, BOOT: 3, PEG: 4 };
+export const visitorKind = (seed, n) => (unit(seed, 7000 + n) < 0.5 ? 'dino' : 'pirate');
+// a giant print comes in over a third of a beat, not at once: at dusk it is a large pale shape, and the box's flash
+// rows count how fast a 10-degree window brightens
+export const visitAlpha = (age, kind = VKIND.DINO) => (1 - smooth(VISIT.AGE[0], VISIT.AGE[1], age)) * smooth(0, kind === VKIND.DINO ? VISIT.APPEAR : TRAIL.APPEAR, age + 1e-6);
+// a visitor's prints, each with the beat it lands on (from `at`)
+export function visitorPrints(kind, seed, n, at) {
+  const u = k => unit(seed, 7100 + n * 13 + k);
+  if (kind === 'dino') {
+    const D = VISIT.DINO, dir = u(0) < 0.5 ? 1 : -1, h = (dir > 0 ? 0 : Math.PI) + (u(1) - 0.5) * 0.4, y0 = (u(2) - 0.5) * 0.6;
+    // y0 is where it crosses the middle, so a slanted stride still keeps inside the frame's height
+    const fx = Math.cos(h), fy = Math.sin(h), mid = (D.N - 1) / 2, out = [];
+    for (let k = 0; k < D.N; k++) {
+      const side = k % 2 ? 1 : -1, cx = fx * D.STRIDE * (k - mid), cy = y0 + fy * D.STRIDE * (k - mid);
+      out.push({ kind: VKIND.DINO, x: cx + fy * D.GAP * side, y: cy - fx * D.GAP * side, ang: h - side * 0.12, size: D.SIZE * (0.96 + 0.08 * u(3 + k)), side, i: 100000 + n * 100 + k, at: at + k * D.EVERY });
+    }
+    return out;
+  }
+  // the pirate: round a corner, in from one edge and out at the other, a quarter circle about the corner
+  const P = VISIT.PIRATE, sx = u(0) < 0.5 ? 1 : -1, sy = u(1) < 0.5 ? 1 : -1, cx = sx * 16 / 9, cy = sy * 1, out = [];
+  // from the point on the bottom/top edge to the point on the side edge, the way round that is chosen
+  const a0 = Math.atan2(0, -sx), a1 = Math.atan2(-sy, 0), dirA = u(2) < 0.5 ? 1 : -1;
+  const from = dirA > 0 ? a0 : a1, to = dirA > 0 ? a1 : a0, span = Math.atan2(Math.sin(to - from), Math.cos(to - from));
+  for (let k = 0; k < P.N; k++) {
+    const f = (k + 0.5) / P.N, a = from + span * f, side = k % 2 ? 1 : -1;
+    const px = cx + Math.cos(a) * P.R, py = cy + Math.sin(a) * P.R, h = a + Math.sign(span) * Math.PI / 2;
+    const nx = Math.sin(h), ny = -Math.cos(h), peg = side > 0;
+    out.push({ kind: peg ? VKIND.PEG : VKIND.BOOT, x: px + nx * P.GAP * side, y: py + ny * P.GAP * side, ang: h + (peg ? 0 : -side * 0.06), size: peg ? P.PEG : P.BOOT, side, i: 200000 + n * 100 + k, at: at + k * P.EVERY });
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- beat strength, the no-beat kick
 // g scales only the beat terms, each with its own cap; at g 1 the scene is as built. The steps are the clock's
 // (like a cut on a beat), so at g 0 the animal still walks; it no longer stamps or sends rings.
 export const BEAT = { G_MAX: 3, PRESS: PRESS.AMP, PRESS_CAP: 0.45, RING: 1, RING_CAP: 2 };
 export function beatTerms(g) {
   const gg = Number.isFinite(g) ? clampN(g, 0, BEAT.G_MAX) : 1;
-  return { g: gg, press: Math.min(BEAT.PRESS_CAP, BEAT.PRESS * gg), ring: Math.min(BEAT.RING_CAP, BEAT.RING * gg) };
+  return { g: gg, press: Math.min(BEAT.PRESS_CAP, BEAT.PRESS * gg), ring: Math.min(BEAT.RING_CAP, BEAT.RING * gg),
+    hop: Math.min(DANCE.HOP_CAP, DANCE.HOP * gg), wiggle: Math.min(DANCE.WIGGLE_CAP, DANCE.WIGGLE * gg) };
 }
 export const ENERGY = { ON: 0.35, GAP_S: 0.2 };
 export const onsetCreate = () => ({ prev: 0, last: -1e9 });

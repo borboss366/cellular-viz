@@ -82,6 +82,48 @@ test('36 duck: it waddles beside the cat (never lost, never on top of it), insid
   assert.ok(M.lumLinear(pd.duck) > M.lumLinear(pd.a) * 3, 'and pale at dusk');
 });
 
+test('36 dance and play: the hop runs back down the trail and settles; the wiggle on the snare; particles fly out and go; drops; trotting', () => {
+  assert.equal(M.hopEnv(-0.1), 0); assert.ok(close(M.hopEnv(M.DANCE.ATTACK), 1)); assert.ok(M.hopEnv(1) < 0.03, 'settled within a beat');
+  for (let t = 0; t < 1; t += 0.01) assert.ok(close(M.hopOf(t + 10 * M.DANCE.WAVE, 10), M.hopOf(t, 0), 1e-12), 'the wave: rank 10 the same hop, a little later');
+  assert.ok(M.hopOf(0.05, 0) > 0.9 && M.hopOf(0.05, 20) === 0, 'newest first');
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(k => M.isSnare(k)), [false, true, false, true, false, true]);
+  assert.equal(M.wiggleOf(-1), 0); assert.ok(Math.abs(M.wiggleOf(2)) < 0.01);
+  const BT = M.beatTerms(3); assert.equal(BT.hop, M.DANCE.HOP_CAP); assert.equal(BT.wiggle, M.DANCE.WIGGLE_CAP); assert.equal(M.beatTerms(0).hop, 0);
+  const pr = { x: 0, y: 0, ang: 0, size: 0.1, i: 3 };
+  const puff = M.puffOf(pr, 1);
+  assert.equal(puff.length, M.PART.PUFF);
+  for (const p of [...puff, M.splashOf(0, 0), ...M.heartsOf(0, 0, 1, 0), ...M.sparksOf(0, 0, 1, 0)]) {
+    assert.equal(M.partAt(p, p.life), null, 'gone at the end of its life'); assert.equal(M.partAt(p, -0.1), null);
+    const mid = M.partAt(p, p.life * 0.3); assert.ok(mid.a > 0.3 && mid.r > 0, JSON.stringify(p));
+  }
+  assert.ok(M.partAt(M.splashOf(0, 0), 0.5).r > M.partAt(M.splashOf(0, 0), 0.1).r, 'a splash grows');
+  for (const h of M.heartsOf(0, 0, 1, 0)) assert.ok(M.partAt(h, 1.5).y > 0.1, 'hearts rise');
+  assert.deepEqual([0, 1, 2, 3].map(M.dropAction), ['zoomies', 'pounce', 'zoomies', 'pounce']);
+  assert.equal(M.busyNext(false, 0.5), false); assert.equal(M.busyNext(false, 0.7), true); assert.equal(M.busyNext(true, 0.5), true); assert.equal(M.busyNext(true, 0.3), false);
+});
+
+test('36 visitors: a dinosaur strides across in five giant prints, two beats apart; a pirate goes round a corner, boot and peg', () => {
+  const kinds = new Set();
+  for (let n = 0; n < 40; n++) for (const seed of [1, 2, 3]) {
+    const kind = M.visitorKind(seed, n); kinds.add(kind);
+    const ps = M.visitorPrints(kind, seed, n, 100);
+    if (kind === 'dino') {
+      assert.equal(ps.length, M.VISIT.DINO.N); assert.ok(ps.every(p => p.kind === M.VKIND.DINO && p.size > 0.3));
+      assert.deepEqual(ps.map(p => p.at), [100, 102, 104, 106, 108]);
+      assert.ok(Math.abs(ps[4].x - ps[0].x) > 2.5, 'across the page');
+      for (const p of ps) assert.ok(Math.abs(p.y) < 0.75 && Math.abs(p.x) < 1.95, `${p.x}, ${p.y}`);
+    } else {
+      assert.equal(ps.length, M.VISIT.PIRATE.N); assert.deepEqual(ps.slice(0, 4).map(p => p.kind), [M.VKIND.BOOT, M.VKIND.PEG, M.VKIND.BOOT, M.VKIND.PEG]);
+      // in a corner: every print within the corner's quarter of the frame
+      const sx = Math.sign(ps[0].x), sy = Math.sign(ps[5].y);
+      for (const p of ps) assert.ok(p.x * sx > 0.9 && p.y * sy > 0.2, `${p.x}, ${p.y}`);
+      for (let k = 1; k < ps.length; k++) assert.ok(Math.hypot(ps[k].x - ps[k - 1].x, ps[k].y - ps[k - 1].y) < 0.2, 'small steps');
+    }
+  }
+  assert.deepEqual([...kinds].sort(), ['dino', 'pirate']);
+  assert.ok(M.visitAlpha(1) === 1 && M.visitAlpha(M.VISIT.AGE[1]) === 0 && M.visitAlpha(0.1) < 0.5 && M.visitAlpha(0.1, M.VKIND.BOOT) === 1, 'a giant print comes in over a third of a beat');
+});
+
 test('36 trail: the newest 20 full, gone by the 48th; a print fades over 12-24 bars; it lands at once; the stamp', () => {
   assert.ok(close(M.alphaOf(0, 1), 1) && close(M.alphaOf(19, 1), 1) && M.alphaOf(M.TRAIL.N, 1) === 0);
   for (let r = 1; r < 60; r++) assert.ok(M.alphaOf(r, 1) <= M.alphaOf(r - 1, 1));
@@ -158,7 +200,11 @@ test('36 scene: a paw a beat, a ring a kick, the page never bare; triggers; no-b
   assert.equal(m.steps, 64, `one paw a beat over 16 bars (${m.steps})`);
   assert.equal(m.duckSteps, 64, `a duck step a beat, on the off-beat (${m.duckSteps})`);
   assert.ok(m.duckAlive >= 24 && m.duckAlive <= M.DUCK_TRAIL.N, `duck feet ${m.duckAlive}`);
-  assert.ok(m.kicks === 64 && m.rings === 64, `kicks ${m.kicks} rings ${m.rings}`);
+  // a ring each kick, plus the drop's pounce at beat 64 and a dinosaur's five if the first visitor is one
+  assert.ok(m.kicks === 64 && m.rings >= 65 && m.rings <= 70, `kicks ${m.kicks} rings ${m.rings}`);
+  assert.equal(m.autoPlays, 1, 'the drop at beat 64: they play'); assert.equal(m.visits, 1, 'a visitor 3 bars in');
+  assert.ok(m.hopPeak > M.DANCE.HOP * 0.9 && m.hopPeak <= M.DANCE.HOP + 1e-9, `hop ${m.hopPeak}`);
+  assert.ok(m.splashes === 64 && m.partsMade >= 64 * (M.PART.PUFF + 1), `splashes ${m.splashes} particles ${m.partsMade}`);
   assert.ok(m.minAlive >= 16, `the page is never bare (${m.minAlive})`);
   assert.ok(m.maxAlive <= M.TRAIL.N);
   assert.ok(close(m.pressPeak, 1 + M.PRESS.AMP, 0.02), `press ${m.pressPeak}`);
@@ -167,7 +213,7 @@ test('36 scene: a paw a beat, a ring a kick, the page never bare; triggers; no-b
   const s0 = m.steps; sc.press(1, 0, 1); m = run(sc, 8 * 30, { t0: 100, beats0: 100.5 });
   assert.equal(m.zooms, 1); assert.ok(m.steps - s0 >= 23 && m.steps - s0 <= 24, `zoomies ${m.steps - s0}`);
   const r0 = m.rings; sc.press(2, 0, 2); m = run(sc, 3, { t0: 110, beats0: 120.2 });
-  assert.equal(m.pounces, 1); assert.equal(m.rings - r0, 1); assert.equal(sc.qa.view.prints, M.TRAIL.N + 4 + M.DUCK_TRAIL.N);
+  assert.equal(m.pounces, 2); assert.equal(m.rings - r0, 1); assert.equal(sc.qa.view.prints, M.TRAIL.N + 4 + M.DUCK_TRAIL.N);
   assert.equal(sc.press(5), false);
   // no-beat: the paws land on the music's own kicks
   const e0 = m.stepsFromEnergy;
@@ -218,7 +264,7 @@ test('36 conventions: clock time, seeded, nothing downloaded, loud errors, #85 m
   assert.ok(!/sin\(\s*dot/.test(SCENE), 'no sin hash');
   assert.match(SCENE, /checkFramebufferStatus/); assert.match(SCENE, /getShaderInfoLog/); assert.match(SCENE, /EXT_color_buffer_float/);
   assert.deepEqual(MACROS.map(m => m.name), ['animal', 'pace', 'dusk', 'intensity']);
-  assert.deepEqual(TRIGGERS.map(t => t.key), ['Z', 'X'], 'not B or ` (panic.js), not W (the stage)');
+  assert.deepEqual(TRIGGERS.map(t => t.key), ['Z', 'X', 'C'], 'not B or ` (panic.js), not W (the stage)');
   assert.deepEqual(DETAIL.map(d => d.name), ['seed', 'renderScale']);
   assert.equal(S.intensityOf(0.5), 1);
   const sc = createScene();
@@ -279,7 +325,7 @@ test('36 host: scene.html?s=36-paw-walk starts through bootHost with its own HOS
   assert.deepEqual(Object.keys(q.controls), ['animal', 'pace', 'dusk', 'intensity', 'beatGain']);
   assert.equal(win.__qa.beat.g, 1);
   assert.match(doc.els.get('hud').textContent, /^36 paw walk · bar \d+\/16 · 32 prints/);
-  assert.deepEqual(doc.els.get('triggers').children.map(b => b.textContent), ['Z zoomies', 'X pounce']);
+  assert.deepEqual(doc.els.get('triggers').children.map(b => b.textContent), ['Z zoomies', 'X pounce', 'C visitor']);
   assert.equal(win.__qaNextDrop(3), 16, 'the drop: the paper turns every 16 bars');
   host.dispose();
   assert.equal(win.pending, 0); assert.equal(win.count('keydown'), 0); assert.equal(live.size, 0, 'dispose freed every GL object');
