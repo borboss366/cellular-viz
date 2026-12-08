@@ -160,12 +160,13 @@ async function loadOldPage(tag) {
   fs.writeFileSync(file, `${fixed.join('\n')}\nexport default function run(window, document, location, performance, requestAnimationFrame, Clock, AudioIn, console) {\n${body}\n}\n`);
   return { classic, run: (await import(pathToFileURL(file).href)).default };
 }
+const REAL = Object.fromEntries(['BroadcastChannel', 'navigator', 'location'].map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
 const OLD_IDS = ['wrap', 'hud', 'panel', 'play', 'mute', 'full', 'm1', 'm1Out', 'm2', 'm2Out', 't1', 't2', 'bpm', 'bpmOut'];
 const HOST_IDS = ['wrap', 'hud', 'panel', 'play', 'mute', 'full', 'macros', 'triggers', 'bpm', 'bpmOut'];
 
 // one run of a page: start it, press Play as panic.js does under ?capture=1, then `frames` frames; script(f, page)
 // acts before frame f (keys, knobs). Returns the GL calls split per frame (index 0: load and init), __qa, the HUD lines.
-async function runPage(kind, search, { tag, frames, script = () => {}, mutate = null }) {
+async function runPage(kind, search, { tag, frames, script = () => {}, mutate = null, env = null }) {
   const clockState = { T: 1000 };
   const win = fakeWin(search, clockState), doc = fakeDoc(kind === 'old' ? OLD_IDS : HOST_IDS);
   const { gl, log, live } = recordingGL({ mutate });
@@ -173,6 +174,9 @@ async function runPage(kind, search, { tag, frames, script = () => {}, mutate = 
   const saved = { AudioContext: globalThis.AudioContext, performance: Object.getOwnPropertyDescriptor(globalThis, 'performance') };
   globalThis.AudioContext = fakeAudioContext(clockState);
   Object.defineProperty(globalThis, 'performance', { value: win.performance, configurable: true, writable: true });   // clock.js's pump reads it
+  // the set entry's stand-ins (below): the conductor's channel, the line input, the page's location, for this run only
+  const shared = env && env(clockState, search);
+  if (shared) for (const [k, v] of Object.entries(shared.globals)) Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
   const byFrame = [], huds = [];
   let page;
   try {
@@ -192,8 +196,11 @@ async function runPage(kind, search, { tag, frames, script = () => {}, mutate = 
     byFrame.push(log.splice(0));
     for (let f = 1; f <= frames; f++) {
       clockState.T += DT;
-      script(f, win);
+      script(f, win, shared);
+      if (shared) shared.feed();
       win.runFrame();
+      // a browser settles promises between frames: the line input opens after the first frame starts the clock
+      if (shared) await new Promise(r => setImmediate(r));
       byFrame.push(log.splice(0));
       huds.push(doc.els.get('hud').textContent);
     }
@@ -204,6 +211,7 @@ async function runPage(kind, search, { tag, frames, script = () => {}, mutate = 
   } finally {
     globalThis.AudioContext = saved.AudioContext;
     Object.defineProperty(globalThis, 'performance', saved.performance);
+    if (shared) for (const k of Object.keys(shared.globals)) { if (REAL[k]) Object.defineProperty(globalThis, k, REAL[k]); else delete globalThis[k]; }
   }
 }
 // __qa as data: functions by name, the clock by its source and bpm (each run has its own clock object)
@@ -229,9 +237,9 @@ function firstDiff(a, b) {
 }
 const countCalls = r => r.byFrame.reduce((s, f) => s + f.length, 0);
 
-async function prove(label, query, { frames, script, check = [] }) {
-  const old = await runPage('old', `?${query}`, { tag: label, frames, script });
-  const host = await runPage('host', `?s=${NAME}&${query}`, { tag: label, frames, script });
+async function prove(label, query, { frames, script, check = [], env = null }) {
+  const old = await runPage('old', `?${query}`, { tag: label, frames, script, env });
+  const host = await runPage('host', `?s=${NAME}&${query}`, { tag: label, frames, script, env });
   assert.deepEqual(old.errors, [], 'the old page ran clean'); assert.deepEqual(host.errors, [], 'the host ran clean');
   const d = firstDiff(old.byFrame, host.byFrame);
   assert.equal(d, null, `${label}: the first differing GL call: ${JSON.stringify(d)}`);
@@ -298,6 +306,81 @@ for (const g of [0, 3]) {
     totals[`beat${g}`] = r.calls;
     assert.equal(r.old.snap.beat.g, g);
     if (streams[`beat${3 - g}`]) assert.notEqual(firstDiff(streams.beat0, streams.beat3), null, 'beat 0 and 3 differ');
+  });
+}
+
+// ---------------------------------------------------------------- the set entry's own query (stage 2)
+// The show opens Little Bang Tunnel with set.json's entry: ?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1
+// and its knob options, read here from set.json itself (with or without the switch to scene.html), so the proof
+// follows the entry. Stand-ins, the same on both runs: the conductor (clock.js's own Clock.publish over a recording
+// BroadcastChannel, a locked 120-bpm clock from the first frame, the controller's knob row), and the line input
+// (navigator.mediaDevices with the Mac's microphone first and "BlackHole 2ch", so ?in= does the picking; its stream
+// into the analyser above). location is the page's, so clock.js and audio-in.js read the entry's options as in a browser.
+const SetLib = require('../../../experiments/set.js');
+const SET = JSON.parse(fs.readFileSync(new URL('set.json', EXP), 'utf8'));
+const ENTRY = SET.scenes.find(e => e.name === 'Little Bang Tunnel');
+const entryQuery = () => {
+  const u = new URL(SetLib.buildUrl(SET, ENTRY), 'http://x/');
+  assert.ok(ENTRY.page === `${NAME}.html` || (ENTRY.page === 'scene.html' && u.searchParams.get('s') === NAME), 'the entry opens Little Bang Tunnel: ' + ENTRY.page);
+  u.searchParams.delete('s');
+  return u.searchParams.toString();
+};
+const KNOB_OF = Object.fromEntries(Object.entries(ENTRY.query).filter(([k]) => /Knob$/.test(k)).map(([k, v]) => [k.slice(0, -4), +v]));
+const showEnv = (clockState, search) => {
+  const chans = [];
+  class FakeChannel { constructor(name) { this.name = name; this.onmessage = null; chans.push(this); } postMessage() {} close() {} }
+  const t0 = clockState.T, beats = () => (clockState.T - t0) / 1000 * BPM / 60;
+  const conductor = { ctx: {}, playing: true, jumps: [], settings: { bpb: 4 }, now: () => beats(),
+    read() { const b = beats(); return { beats: b, bpm: BPM, phase: b % 1, bar: Math.floor(b / 4), beatInBar: Math.floor(b % 4), confidence: 1 }; },
+    get trackerState() { return { state: 'locked' }; } };
+  const pub = Clock.publish(conductor, { post: m => { for (const c of chans) if (c.name === 'cellular-viz-clock' && c.onmessage) c.onmessage({ data: m }); }, epochNow: () => clockState.T, timers: false });
+  const devs = [{ kind: 'audioinput', deviceId: 'default', label: 'MacBook Pro Microphone', groupId: 'm' }, { kind: 'audioinput', deviceId: 'bh2', label: 'BlackHole 2ch', groupId: 'g' }];
+  const navigator = { mediaDevices: { enumerateDevices: async () => devs, getUserMedia: async c => ({ constraints: c, getTracks: () => [] }) } };
+  globalThis.AudioContext.prototype.createMediaStreamSource = function (stream) { return { stream, connect() {}, disconnect() {} }; };
+  return { pub, knobs: Array(8).fill(null), globals: { BroadcastChannel: FakeChannel, navigator, location: { search } },
+    feed() { pub.setKnobs(this.knobs); pub.tick(); } };
+};
+// prove() on the entry's URL, then __qa as well: the same fields, each the same value
+async function proveEntry(label, extra, opts) {
+  const r = await prove(label, entryQuery() + extra, { ...opts, env: showEnv });
+  assert.deepEqual([...r.host.keys].sort(), [...r.old.keys].sort(), `${label}: the same __qa fields`);
+  for (const k of r.old.keys) assert.deepEqual(r.host.snap[k], r.old.snap[k], `${label}: __qa.${k}`);
+  for (const x of [r.old, r.host]) {
+    assert.equal(x.qa.clock.source, 'shared', `${label}: the shared clock`);
+    assert.equal(x.qa.clock.sharedState.state, 'locked', `${label}: locked to the conductor`);
+    assert.equal(x.qa.audioIn.source, 'line', `${label}: the line input`);
+    assert.equal(x.qa.audioIn.status, 'line', `${label}: the line is open: ${JSON.stringify(x.qa.audioIn)}`);
+    assert.equal(x.qa.audioIn.device.deviceId, 'bh2', `${label}: ?in=BlackHole picked, by its id`);
+  }
+  totals[label] = r.calls;
+  return r;
+}
+
+test('proof 18b, the set entry: two bars on the shared clock and the line input, both triggers', async () => {
+  const r = await proveEntry('entry-bar', '', { frames: 2 * BAR_FRAMES + 1, check: [BAR_FRAMES, 2 * BAR_FRAMES],
+    script: (f, w) => { if (f === 30) w.key('x'); if (f === 200) w.key('z'); } });
+  assert.ok(r.old.snap.bang.collisions >= 2 && r.old.snap.bang.kicksStarted >= 6, JSON.stringify(r.old.snap.bang));
+  assert.deepEqual(r.old.snap.triggerLog.map(e => e.fired), [true, true]);
+});
+
+test('proof 18b, the set entry: no-beat mode (&qaConfidence=0), one bar', async () => {
+  const r = await proveEntry('entry-nobeat', '&qaConfidence=0', { frames: BAR_FRAMES, check: [BAR_FRAMES] });
+  assert.equal(r.old.snap.beatWeight.w, 0, 'no-beat mode');
+});
+
+// each knob the entry names, plus the beat (beatKnob=1 from the defaults), at both ends: the conductor's row holds
+// 0.5 from the start, then the end from frame 20, through the pick-up
+test('proof 18b, the set entry: its knobs are the ones these tests turn', () => {
+  assert.deepEqual(KNOB_OF, { speed: 2 }); assert.equal(SET.defaults.beatKnob, '1');
+});
+for (const [knob, n] of [['beat', 1], ...Object.entries(KNOB_OF)]) for (const v of [0, 1]) {
+  test(`proof 18b, the set entry: knob ${n} (${knob}) at ${v}, from the conductor`, async () => {
+    const r = await proveEntry(`entry-${knob}Knob${v}`, '', { frames: 60, check: [60],
+      script: (f, w, sh) => { sh.knobs[n - 1] = f < 20 ? 0.5 : v; } });
+    if (knob === 'beat') assert.equal(r.old.snap.beat.g, v ? 3 : 0); else assert.equal(r.old.snap.bang.controls[knob], v);
+    // the two ends draw differently, so the comparison sees the knob
+    const other = streams[`entry-${knob}Knob${1 - v}`];
+    if (other) assert.notEqual(firstDiff(other, streams[`entry-${knob}Knob${v}`]), null, `${knob} 0 and 1 differ`);
   });
 }
 
