@@ -93,52 +93,21 @@ export function bounce(b, n, k, hopK = 1, sqK = 1) {
 export const OPEN_BEATS = 2.2;
 const easeOpen = u => { const x = clamp01(u); return smooth(0, 1, x) + 0.07 * Math.sin(Math.PI * x) ** 2 * (x > 0.5 ? 1 : 0); };
 export function openness(b, n) {
-  if (n === 2) return b < 20.25 ? 0 : easeOpen((b - 20.25) / 2.6) * (1 - smooth(30, 32.5, b));
+  if (n === 2) return Math.max(crackOf(b, 2), b < 20.25 ? 0 : easeOpen((b - 20.25) / 2.6)) * (1 - smooth(30, 32.5, b));
   const [o, c0, c1] = { 4: [36, 45.5, 47], 8: [52, 61.5, 63], 16: [68, 78, 79.6] }[n];
-  return b < o ? 0 : easeOpen((b - o) / OPEN_BEATS) * (1 - smooth(c0, c1, b));
+  return Math.max(crackOf(b, n), b < o ? 0 : easeOpen((b - o) / OPEN_BEATS)) * (1 - smooth(c0, c1, b));
 }
 export const SPREAD = { 4: 0.42, 8: 0.52, 16: 0.62 };
 export const HALF = { SLIDE: 0.15, TURN: 0.6 };   // the halves open like a book: a slide and a turn about the back
 
-// the knife: a pass is an entry, strokes (each ends on its beat at y1), an exit; yaw lays the blade along the cut line
-const DEG = Math.PI / 180;
-export const PASSES = [
-  { enter: [11.5, 15.4], exit: [20, 25], strokes: [[16, 0, 1.02, 0.79], [17, 0, 0.79, 0.56], [18, 0, 0.56, 0.33], [19, 0, 0.33, 0.055]] },
-  { enter: [30.5, 33.4], exit: [35.2, 40.2], strokes: [[34, -90 * DEG, 1.02, 0.5], [35, -90 * DEG, 0.5, 0.055]] },
-  { enter: [45.5, 47.4], exit: [50.2, 55.2], strokes: [[48, -45 * DEG, 1.02, 0.055], [50, 45 * DEG, 1.02, 0.055]] },
-  { enter: [61.5, 63.4], exit: [67.2, 72.2], strokes: [[64, -67.5 * DEG, 1.02, 0.055], [65, -22.5 * DEG, 1.02, 0.055], [66, 22.5 * DEG, 1.02, 0.055], [67, 67.5 * DEG, 1.02, 0.055]] },
-];
-export const KNIFE_AWAY = 6;
-export const STROKE_BEATS = 0.6;
-/** cycle beat -> [blade bottom y, tilt, visible 0/1, yaw] */
-export function knifeAt(b) {
-  const P = PASSES.find(p => b >= p.enter[0] && b < p.exit[1]);
-  if (!P) return [KNIFE_AWAY, 0, 0, 0];
-  const S = P.strokes;
-  let y, yaw = S[0][1], tilt = 0;
-  if (b < S[0][0] - STROKE_BEATS) {
-    y = lerp(KNIFE_AWAY, S[0][2], 1 - (1 - smooth(P.enter[0], P.enter[1], b)) ** 2);
-    tilt = 0.04 * Math.sin(b * Math.PI);
-  } else {
-    y = S[0][2];
-    for (let i = 0; i < S.length; i++) {
-      const [end, yw, y0, y1] = S[i], prev = S[i - 1];
-      if (prev && (prev[1] !== yw || y0 > prev[3])) {   // lift, turn, then come down for this stroke
-        if (b >= prev[0] + 0.02) y = lerp(prev[3], y0, smooth(prev[0] + 0.02, prev[0] + 0.3, b));
-        if (b >= prev[0] + 0.05) yaw = lerp(prev[1], yw, smooth(prev[0] + 0.05, end - 0.3, b));   // the turn runs on into the stroke: a quick turn swung the handle across the cake
-      }
-      // the stroke: an even cut over STROKE_BEATS (0.6 beat) that reaches its depth on the beat. It was a fifth of a beat, and
-      // the blade and its shadow uncovering the white top that fast raised a 10-degree window's mean by 0.40 in
-      // 100 ms (the box's rise row is 0.25; #462 run 3)
-      const u = clamp01((b - (end - STROKE_BEATS)) / STROKE_BEATS);
-      if (u > 0) y = lerp(y0, y1, smooth(0, 1, u));
-    }
-    const last = S[S.length - 1];
-    // the way out: an even lift over five beats, never faster than 1.8 units a beat (it crossed the cake in about a third
-    // of a beat, and uncovering the white top that fast raised a 10-degree window's mean by 0.38 in 100 ms; #462 run 3)
-    if (b > P.exit[0]) y = lerp(last[3], KNIFE_AWAY, smooth(P.exit[0], P.exit[1], b));
-  }
-  return [y, tilt, 1, yaw];
+// No knife (the user, 8 Dec): the cake divides itself. On each beat where a stroke was, the seams crack open a little
+// (CRACK of the way, over a quarter beat), and on the drop the pieces spring apart as before.
+export const CUTS = { 2: [16, 17, 18, 19], 4: [34, 35], 8: [48, 50], 16: [64, 65, 66, 67] };
+export const CRACK = 0.1;
+export function crackOf(b, n) {
+  const c = CUTS[n]; if (!c) return 0;
+  let k = 0; for (const x of c) k += smooth(x - 0.05, x + 0.2, b);
+  return CRACK * k / c.length;
 }
 
 // ---------------------------------------------------------------- the camera
@@ -220,7 +189,7 @@ export function jumpAt(J, beats) {
  * Everything the picture needs at cycle beat b.
  * o: { hopK, sqK (the beat terms times the beat weight), spread (spreadOf), wob (extra squash, -..+: the music's own
  *      kick without a beat, and the jump trigger), jumpHop }
- * -> { n, pieces (Float32Array 64: per piece slide, turn, hop, y scale), open, knife, cam (sway) }
+ * -> { n, pieces (Float32Array 64: per piece slide, turn, hop, y scale), open, cam (sway) }
  */
 export function stateAt(b, { hopK = 1, sqK = 1, spread = 1, wob = 0, jumpHop = 0 } = {}) {
   const n = stageAt(b), open = openness(b, n);
@@ -231,7 +200,7 @@ export function stateAt(b, { hopK = 1, sqK = 1, spread = 1, wob = 0, jumpHop = 0
     const rot = n === 2 ? (k === 0 ? 1 : -1) * HALF.TURN * open * Math.min(1.2, spread) : 0;
     pieces.set([off, rot, hop + jumpHop, clampN(sy + wob, SQUASH.MIN, SQUASH.MAX)], k * 4);
   }
-  return { n, pieces, open, knife: knifeAt(b), cam: camAt(b) };
+  return { n, pieces, open, cam: camAt(b) };
 }
 // seconds since the last drop (the crumbs fly from it), or -1 before the first one of the cycle
 export function sinceDrop(b, bpm) {

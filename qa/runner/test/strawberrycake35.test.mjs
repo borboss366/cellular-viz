@@ -1,5 +1,5 @@
 // 35 · Strawberry Cake: the maths on experiments/35-strawberry-cake-math.mjs (the 80-beat cycle, the cuts changing only
-// while the pieces are closed, no piece jumping, the knife's strokes on their beats, the camera's seam, the beat terms
+// while the pieces are closed, no piece jumping, the cracks on their beats, the camera's seam, the beat terms
 // and their caps, the knobs' ends, the crumbs), the scene module against a stand-in WebGL2 context, and the scene
 // host's contract (bootHost with stand-ins, through the module's HOST).
 import test from 'node:test';
@@ -24,9 +24,9 @@ test('35 cycle: 80 beats, whole -> 2 -> 4 -> 8 -> 16 -> whole; the clock\'s beat
   assert.equal(M.BEATS, 80); assert.equal(M.BARS, 20);
   assert.equal(M.cycleBeat(80), 0); assert.equal(M.cycleBeat(163.5), 3.5); assert.equal(M.cycleBeat(-1), 79);
   assert.deepEqual([0, 30, 40, 55, 75].map(M.stageAt), [2, 2, 4, 8, 16]);
-  for (const n of M.STAGES) assert.ok(M.CHOPS.length && M.PASSES.length === 4, `${n}`);
+  for (const n of M.STAGES) assert.ok(M.CHOPS.length && Object.keys(M.CUTS).length === 4, `${n}`);
   // before the first stroke the two halves are closed and still (it reads as a whole cake)
-  for (let b = 0; b < 20.25; b += 0.05) assert.equal(M.openness(b, 2), 0);
+  for (let b = 0; b < 15.9; b += 0.05) assert.equal(M.openness(b, 2), 0);
 });
 
 test('35 cuts: N changes only while every piece is closed and on the plate', () => {
@@ -71,13 +71,14 @@ test('35 hops: halves on beats, quarters one a beat, 8ths on eighths, 16ths on s
   const [, sy] = M.bounce(5.05, 2, 0); assert.ok(sy < 0.95, 'squashed just after a landing');
 });
 
-test('35 knife: away between passes, each stroke reaches its depth on its beat, the 16ths\' strokes along their lines', () => {
-  assert.equal(M.knifeAt(5)[2], 0); assert.equal(M.knifeAt(41)[2], 0);
-  for (const P of M.PASSES) for (const [b, yaw, , y1] of P.strokes) {
-    const k = M.knifeAt(b + 1e-6); assert.ok(close(k[0], y1, 1e-3) && close(k[3], yaw, 1e-9), `stroke at ${b}`);
+test('35 cracks: no knife; on each cut beat the seams crack a little more, CRACK by the last, before the drop opens them', () => {
+  assert.ok(!('knifeAt' in M), 'no knife');
+  for (const [n, beats] of Object.entries(M.CUTS)) {
+    const N = +n, before = M.crackOf(beats[0] - 0.1, N), after = M.crackOf(beats[beats.length - 1] + 0.3, N);
+    assert.equal(before, 0, `${n}: closed before its first cut`); assert.ok(close(after, M.CRACK, 1e-9), `${n}: ${after}`);
+    for (let i = 1; i < beats.length; i++) assert.ok(M.crackOf(beats[i] + 0.3, N) > M.crackOf(beats[i - 1] + 0.3, N), `${n}: cracks grow`);
   }
-  let prev = M.knifeAt(11.5);
-  for (let b = 11.5; b < 70; b += STEP) { const k = M.knifeAt(b); assert.ok(Math.abs(k[0] - prev[0]) < 0.6, `knife jump at ${b.toFixed(2)}`); prev = k; }
+  assert.deepEqual(Object.values(M.CUTS).flat().sort((a, b) => a - b), [...M.CHOPS].sort((a, b) => a - b), 'the cuts are the chops');
 });
 
 test('35 camera: the sway is periodic (no seam at beat 80), the orbit knob is the steady turn', () => {
@@ -171,7 +172,7 @@ test('35 scene: init, a whole cycle (every cut, every stroke, the kicks), trigge
   let m = run(sc, 80 * 30 + 1, { beats0: 0 });
   assert.equal(calls.drawArrays, 2 * (80 * 30 + 1), 'the raymarch and the final pass');
   assert.deepEqual(Object.keys(m.stages).map(Number).sort((a, b) => a - b), [2, 4, 8, 16]);
-  assert.equal(m.chops, M.CHOPS.length, 'every stroke of the knife');
+  assert.equal(m.chops, M.CHOPS.length, 'every beat the cake cracks itself');
   assert.ok(m.kicks >= 79, `kicks ${m.kicks}`);
   assert.ok(m.hopPeak > 0.15 && m.hopPeak <= M.COMFORT.HOP_MAX, `hops ${m.hopPeak}`);
   assert.ok(m.maxMove < 0.1, `no piece jumps (${m.maxMove})`);

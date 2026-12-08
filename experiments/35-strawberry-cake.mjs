@@ -1,21 +1,22 @@
 // 35 · Strawberry Cake: the scene as a #85 module (init / resize / frame / press / release / dispose / reset, qa), hosted
 // by scene-host.js with no page of its own: scene.html?s=35-strawberry-cake. Its adapter is the HOST export at the end.
 // The look (.claude/skills/webgl-scene/SKILL.md, section 1), from the user's cake video of 6-8 Dec:
-//   reference  a white party cake on a pale plate, a bakery advert at night: frosting rosettes and four strawberries
-//              on top, two layers of strawberry jam and cream inside; a chef's knife cuts it to the music, in half,
-//              quarters, 8ths and 16ths, and the pieces hop apart to show the inside, then jump back together
-//   palette    a dark plum room #160a22 (true black at the corners); the cake white #fff6ee with jam red #c8102e and
+//   reference  a beige buttercream party cake on a dark plate, a bakery advert at night: frosting rosettes and four
+//              strawberries on top, two layers of strawberry jam and cream inside; with no knife (the user, 8 Dec) it
+//              cracks itself to the music, in half, quarters, 8ths and 16ths, and the pieces hop apart to show the
+//              inside, then jump back together
+//   palette    a dark plum room #160a22 (true black at the corners); the cake beige #d9b88f (it was white #fff6ee; the user, 8 Dec) with jam red #c8102e and
 //              strawberries #d90a1f; lights pink #ff4d9e (rim) and blue #4fa0ff (fill); the bokeh lights behind are pink,
 //              blue and amber. The colour knob turns it to candlelight: amber rim #ffa040, ember fill #b03a2e
-//   light      a warm key from above left with soft shadows, a pink rim light from behind that outlines the cake, the
-//              steel blade's glint; the bright things are the frosting's lit side, the jam's gloss and the bokeh
+//   light      a warm key from above left with soft shadows, a pink rim light from behind that outlines the cake; the
+//              bright things are the frosting's lit side, the jam's gloss and the bokeh
 //   motion     within a beat: the cake (or each piece) hops and lands with a squash and a wobble; across a bar: the
-//              knife's strokes on the beats, the pieces hopping in turn (halves on beats, 8ths on eighths, 16ths on
+//              cake cracking along its lines on the beats, the pieces hopping in turn (halves on beats, 8ths on eighths, 16ths on
 //              sixteenths); across the 20-bar cycle: whole, halves, quarters, 8ths, 16ths, then whole again, with the
 //              camera turning once round the plate
 //   kick       the landing squash and the rim light's glow on each kick, the bokeh lights flare on each section's
 //              first beat. No beat: no hops; the music's own kicks wobble the cake, the cuts still follow the clock
-// Drawing: one raymarched pass (distance fields: the cake pieces as wedges, the plate, the knife, crumbs; soft shadows,
+// Drawing: one raymarched pass (distance fields: the cake pieces as wedges, the plate, crumbs; soft shadows,
 // ambient occlusion, one reflection off the plate and the table) into a float target at the render scale, then the
 // final pass (vignette, ACES, sRGB by hand, ±0.5/255 dither).
 import * as M from './35-strawberry-cake-math.mjs';
@@ -30,7 +31,6 @@ uniform float uSeed, uCrumbT, uRim, uBokeh, uExposure;
 uniform int uN;                // wedge pieces: 2, 4, 8, 16
 uniform int uZero;             // 0, but the compiler can't know: loops over map() stay loops (one inlined copy each)
 uniform vec4 uPiece[16];       // per piece: slide out along its bisector, turn (halves only), hop, y scale
-uniform vec4 uKnife;           // blade bottom y, tilt, visible, yaw
 uniform vec4 uCam;             // azimuth, elevation, distance, target y
 uniform vec3 uRimC, uFilC, uKeyC, uBok0, uBok1, uBok2, uRoom;
 uniform vec4 uCrumb[${M.N_CRUMBS}];   // x, y, z, radius (0: none)
@@ -57,6 +57,7 @@ float sdBox(vec3 p, vec3 b){ vec3 q=abs(p)-b; return length(max(q,0.0))+min(max(
 // materials (-1: a bounding proxy, a safe step but not a surface: shadows and occlusion ignore it): 1 frosting, 2 cut face, 3 strawberry, 4 leaf, 5 plate, 6 table, 7 blade, 8 handle, 9 crumb, 10 jam drop
 vec3 gQ;
 float gCap;   // how far a march step may go before it could reach a piece map() did not check
+const vec3 FROST = vec3(0.68, 0.48, 0.27);   // beige buttercream, #d9b88f in sRGB (the user, 8 Dec: "beige, not white")
 const float PHI0 = -1.5707963;   // the first cut runs along x = 0
 
 vec2 cakeWhole(vec3 q){
@@ -110,26 +111,6 @@ vec2 cakePiece(vec3 p, int k, out vec3 lq){
   return c;
 }
 
-vec2 knife(vec3 p){
-  if (uKnife.z < 0.5) return vec2(1e5, 7.0);
-  vec3 k = p - vec3(0.0, uKnife.x, 0.0);
-  k.xz = rot(uKnife.w) * k.xz;
-  k.yz = rot(uKnife.y) * k.yz;
-  // the blade's profile in (z, y): spine at y .62, edge at y 0 curving up to the tip at z -1.5
-  float zb = -0.5;
-  float edge = k.z < zb ? 0.62*pow(clamp((zb-k.z)/1.0,0.0,1.0),1.6) : 0.0;
-  float prof = max(max(edge - k.y, k.y - 0.62), max(-1.5 - k.z, k.z - 1.15));
-  float th = 0.002 + 0.018*clamp(k.y/0.62,0.0,1.0);
-  float blade = max(prof*0.6, abs(k.x) - th);
-  vec2 res = vec2(blade, 7.0);
-  vec3 hp = k - vec3(0.0, 0.47, 1.62);
-  float handle = sdBox(hp, vec3(0.045, 0.085, 0.45)) - 0.03;
-  float bolster = sdBox(k - vec3(0.0, 0.42, 1.17), vec3(0.03, 0.2, 0.03)) - 0.01;
-  if (bolster < res.x) res = vec2(bolster, 7.0);
-  if (handle < res.x) res = vec2(handle, 8.0);
-  return res;
-}
-
 vec2 map(vec3 p){
   gCap = 1e5;
   vec2 res = vec2(p.y, 6.0);   // the table
@@ -159,8 +140,6 @@ vec2 map(vec3 p){
       gCap = exitCone + 0.004;
     }
   }
-  vec2 kn = knife(p);
-  if (kn.x < res.x) { res = kn; }
   if (uCrumbT > 0.0) {
     for (int i=0;i<${M.N_CRUMBS};i++){
       vec4 c = uCrumb[i];
@@ -174,7 +153,7 @@ vec2 map(vec3 p){
 }
 
 // the cake for shadows and occlusion: each piece as its wedge of a plain cylinder (rosettes and strawberries left out),
-// the knife; no plate or table (they only receive). A tenth of map()'s cost, and shadows are soft anyway
+// no plate or table (they only receive). A tenth of map()'s cost, and shadows are soft anyway
 // (as the reflected ray's cake: material 2 on the cut faces, 1 on the shell, gQ the piece-local point, as map() sets them)
 vec2 pieceLite(vec3 p, int k, out vec3 lq){
   float w = 2.0*PI/float(uN);
@@ -208,8 +187,6 @@ vec2 mapLite(vec3 p){
     float lo = PHI0 + float(kc-1)*w, hi = PHI0 + float(kc+2)*w;
     gCap = max(min(dot(p.xz, vec2(-sin(lo), cos(lo))), dot(p.xz, vec2(sin(hi), -cos(hi)))), 0.0) + 0.004;
   }
-  vec2 kn = knife(p);
-  if (kn.x < res.x) res = kn;
   return res;
 }
 
@@ -287,7 +264,7 @@ vec3 env(vec3 rd){
 vec3 cutColor(vec3 q, out float gloss){
   gloss = 0.1;
   float r = length(q.xz);
-  vec3 frost = vec3(1.0, 0.985, 0.97);
+  vec3 frost = FROST;
   if (q.y > H - 0.01) {
     vec2 sc = vec2(0.0); float best = 1e5;
     for (int k=0;k<4;k++){ float ang = PI*0.25 + float(k)*PI*0.5; vec2 c = vec2(cos(ang), sin(ang))*0.42;
@@ -333,11 +310,11 @@ vec3 shade(vec3 ro, vec3 rd, vec2 hit, bool allowRefl){
   vec3 n = m == 6.0 ? vec3(0.0, 1.0, 0.0) : calcNormal(p);
   if (!allowRefl) {   // the reflected cake (seen at 12-45 % in the plate and the table): flat colours, the key and the rim
     float y = q.y;
-    vec3 a = m == 7.0 ? vec3(0.6,0.62,0.66) : m == 8.0 ? vec3(0.05,0.04,0.045) : vec3(1.0,0.985,0.965);
+    vec3 a = FROST;
     if (m == 2.0 && length(q.xz) < R - 0.06 && y < H - 0.065) {
       float j = max(smoothstep(0.046,0.042,abs(y-0.315)), smoothstep(0.046,0.042,abs(y-0.635)));
       float c = max(smoothstep(0.02,0.016,abs(y-0.262)), smoothstep(0.02,0.016,abs(y-0.582)));
-      a = mix(mix(vec3(0.9,0.8,0.66), vec3(1.0,0.985,0.97), c), vec3(0.7,0.03,0.1), j);
+      a = mix(mix(vec3(0.9,0.8,0.66), FROST, c), vec3(0.7,0.03,0.1), j);
     }
     vec3 kL = normalize(vec3(-0.5, 0.95, 0.65)), rL = normalize(vec3(0.7, 0.35, -0.8)), fL = normalize(vec3(-0.8, 0.25, -0.4));
     float wrap = clamp((dot(n,rL)+0.45)/1.45, 0.0, 1.0);   // the frosting's glow under the rim, as shade() gives it
@@ -345,7 +322,7 @@ vec3 shade(vec3 ro, vec3 rd, vec2 hit, bool allowRefl){
       + mix(vec3(0.08,0.068,0.064), vec3(0.19,0.176,0.168), n.y*0.5+0.5));
   }
   vec3 alb = vec3(1.0); float gloss = 0.2; float sss = 0.0; float metal = 0.0;
-  if (m == 1.0) { alb = vec3(1.0,0.985,0.965); gloss = 0.3; sss = 0.5; }
+  if (m == 1.0) { alb = FROST; gloss = 0.3; sss = 0.5; }
   else if (m == 2.0) { alb = cutColor(q, gloss); sss = 0.3;
     vec3 qn = q*40.0;
     n = normalize(n + 0.25*(0.67*vec3(noise(qn+3.0), noise(qn+7.0), noise(qn+11.0)) + 0.33*vec3(noise(qn*2.03+3.0), noise(qn*2.03+7.0), noise(qn*2.03+11.0)) - 0.5)*(1.0-gloss)); }   // crumb relief (two octaves)
@@ -363,8 +340,6 @@ vec3 shade(vec3 ro, vec3 rd, vec2 hit, bool allowRefl){
   else if (m == 5.0) { float r = length(p.xz); float gold = smoothstep(1.80,1.82,r)*smoothstep(1.86,1.84,r);   // a black glazed plate with a gold line
     alb = mix(vec3(0.018,0.012,0.02), vec3(1.0,0.72,0.3), gold); gloss = mix(0.85, 0.6, gold); }
   else if (m == 6.0) { alb = vec3(0.012,0.009,0.016); gloss = 0.6; }
-  else if (m == 7.0) { alb = vec3(0.75,0.77,0.80); metal = 0.35; gloss = 0.95; }   // brushed: a little diffuse light, so the blade is steel grey, not a dark cut-out over the white cake (#462 run 3)
-  else if (m == 8.0) { alb = vec3(0.05,0.04,0.045); gloss = 0.6; }
   else if (m == 9.0) { alb = vec3(0.98,0.93,0.82); gloss = 0.05; sss = 0.3; }
   else if (m == 10.0) { alb = vec3(0.75,0.02,0.1); gloss = 0.95; }
 
@@ -607,7 +582,7 @@ export function createScene() {
     }
     st.prevPieces = S.pieces; st.prevN = S.n;
 
-    // the camera: the keys' sway, the orbit knob's steady turn, a small shake on each stroke of the knife
+    // the camera: the keys' sway, the orbit knob's steady turn, a small shake on each beat the cake cracks itself
     const orbit = M.orbitRate(ctl.orbit ?? 0.5);
     if (!jumped && dB > 0) st.az = (st.az + dB * orbit * 2 * Math.PI / M.BEATS) % (2 * Math.PI);
     const cam = S.cam.slice();
@@ -641,7 +616,7 @@ export function createScene() {
     gl.uniform4fv(su.uCrumb, M.crumbsAt(st.seed, Number.isFinite(crumbT) ? crumbT : -1));
     gl.uniform1f(su.uRim, rim); gl.uniform1f(su.uBokeh, bokeh);
     gl.uniform1f(su.uExposure, ctl.intensity ?? 1);
-    gl.uniform1i(su.uN, S.n); gl.uniform1i(su.uZero, 0); gl.uniform4fv(su.uPiece, S.pieces); gl.uniform4fv(su.uKnife, S.knife); gl.uniform4fv(su.uCam, cam);
+    gl.uniform1i(su.uN, S.n); gl.uniform1i(su.uZero, 0); gl.uniform4fv(su.uPiece, S.pieces); gl.uniform4fv(su.uCam, cam);
     gl.uniform3fv(su.uRimC, pal.rim); gl.uniform3fv(su.uFilC, pal.fill); gl.uniform3fv(su.uKeyC, pal.key);
     gl.uniform3fv(su.uBok0, pal.bokeh[0]); gl.uniform3fv(su.uBok1, pal.bokeh[1]); gl.uniform3fv(su.uBok2, pal.bokeh[2]); gl.uniform3fv(su.uRoom, pal.room);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -656,7 +631,7 @@ export function createScene() {
     gl.bindTexture(gl.TEXTURE_2D, null); gl.useProgram(null);
     }
     st.frames++;
-    st.view = { bar: Math.floor(cb / bpb), cycleBeat: cb, n: S.n, open: S.open, knife: S.knife[2] > 0.5, palette: pal.name, cam,
+    st.view = { bar: Math.floor(cb / bpb), cycleBeat: cb, n: S.n, open: S.open, palette: pal.name, cam,
       floatTargets: floatOk, render: [T.scene.w, T.scene.h], canvas: [fw, fh] };
     st.metrics = { act: st.act, w, n: S.n, open: S.open, stages: { ...st.stages }, chops: st.chops, kicks: st.kicks, kicksFromEnergy: st.kicksFromEnergy,
       hopPeak: st.hopPeak, squashMin: st.squashMin, maxMove: st.maxMove, maxMoveAt: st.maxMoveAt, compileFrames: st.compileFrames, orbit, spread: spreadT, jumps: st.jumps, crumbs: st.crumbs, crumbT: Number.isFinite(crumbT) ? crumbT : -1,
@@ -704,7 +679,7 @@ export const HOST = {
   title: '35 · Strawberry Cake', hudName: '35 strawberry cake', surface: 'cake',
   theme: { text: '#fff6ee', h3: '#ff4d9e', label: '#e8d6dc', border: '#3a2032', button: '#14080f', on: '#3a1024', onBorder: '#ff4d9e', link: '#4fa0ff' },
   drop: [M.BARS, 5], lanes: ['kick'], knobs: { orbit: 2, spread: 3, colour: 4 }, macroAliases: ['orbit', 'spread', 'colour'], detail: [],
-  hud: (m, v) => ` · ${m.n} pieces${v.knife ? ' · knife' : ''} · open ${m.open.toFixed(2)} · ${v.palette} · beat ${m.w.toFixed(2)}`,
+  hud: (m, v) => ` · ${m.n} pieces · open ${m.open.toFixed(2)} · ${v.palette} · beat ${m.w.toFixed(2)}`,
   qa: ({ S, params, state }) => ({
     get cake() {
       const m = S.metrics || {}, v = S.view || {};
