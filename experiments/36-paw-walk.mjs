@@ -1,0 +1,397 @@
+// 36 · Paw Walk: the scene as a #85 module (init / resize / frame / press / release / dispose / reset, qa), hosted
+// by scene-host.js with no page of its own: scene.html?s=36-paw-walk. Its adapter is the HOST export at the end.
+// The look (.claude/skills/webgl-scene/SKILL.md, section 1), from the user's ask of 8 Dec ("the background in pastel
+// hues and paws appear to music as if a cat or a dog is walking to the music"):
+//   reference  a picture book's trail of paw prints, stamped in ink across pastel paper: a cat (or a dog) walking
+//              round the page to the music, one paw on each beat
+//   palette    pastel paper, two hues in a slow gradient with paler clouds drifting over it, a new pair each section:
+//              peach #ffd9c7 / lavender #dccdf5, mint #c8eedd / sky #c9e2f8, butter #fbefc0 / rose #f8cfdd, lilac
+//              #e4d4f7 / aqua #c7f0ef. The prints are the section's deep ink (plum #6e3b63, slate #2f4f6e, cocoa
+//              #6b4235, indigo #3f3a78); the accent is the ring's (pink #ff7fa8 …). NOT true black: the user asked for
+//              a pastel background; the dusk knob takes the paper down to night (L 0.25) with pale glowing prints
+//   light      flat soft paper light with a soft vignette; nothing is bright but the paper itself, which is what the
+//              user asked for. The ink is darker at a print's edge, the way a stamp pools
+//   motion     within a beat: a paw lands, stamps a little big and presses down; across a bar: four prints, left,
+//              right, left, right, the walk wandering round the page and now and then crossing its own trail; across a section
+//              (16 bars): the trail of the last bars fades behind, the paper turns to the next pastel pair, the clouds drift
+//   kick       a ripple ring from the newest paw, in the accent colour; the stamp's press. No beat: the paws land on
+//              the music's own kicks; silence: the animal stops, its trail lingers and fades, the paper keeps drifting
+// Drawing: one 2D pass (the paper, the clouds, up to 48 prints as distance fields, the rings) into a float target at
+// the render scale, then the final pass (vignette, a soft clip, sRGB by hand, ±0.5/255 dither).
+import * as M from './36-paw-walk-math.mjs';
+
+const VS_FULL = `#version 300 es
+void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
+
+const NP = M.TRAIL.N + 4, NR = M.RING.N;   // 48 in the trail, plus a pounce's four landing at once
+const SCENE_FS = `#version 300 es
+precision highp float;
+uniform vec2 uRes;
+uniform float uFit, uDrift, uDusk, uAnimal, uSeed;
+uniform vec3 uA, uB, uC, uInk, uRing;
+uniform int uN, uNR;
+uniform vec4 uP[${NP}];   // x, y, heading, size (negative: a left paw)
+uniform vec4 uQ[${NP}];   // alpha, press, wet, jitter
+uniform vec4 uR[${NR}];   // x, y, radius, alpha
+out vec4 o;
+
+// Dave Hoskins' hash (no sin), value noise
+float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash12(i), hash12(i + vec2(1, 0)), f.x), mix(hash12(i + vec2(0, 1)), hash12(i + vec2(1, 1)), f.x), f.y);
+}
+float smin(float a, float b, float k) { float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0); return mix(b, a, h) - k * h * (1.0 - h); }
+// an ellipse's distance, near enough at the edge (where the antialiasing reads it)
+float sdEll(vec2 p, vec2 r) { float k = length(p / r); return (k - 1.0) * min(r.x, r.y); }
+vec2 rot(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(c * p.x + s * p.y, -s * p.x + c * p.y); }
+
+// one paw in its own units (the heading is +y; a right paw, mirrored for a left one): a pad with three lobes behind,
+// four toes in an arc, and on a dog oval toes with a claw mark ahead of each
+float paw(vec2 p, float side, float animal) {
+  p.x *= side;
+  float pad = sdEll(p - vec2(0.0, -0.2), vec2(0.4, 0.29));
+  pad = smin(pad, length(p - vec2(-0.21, -0.4)) - 0.17, 0.12);
+  pad = smin(pad, length(p - vec2(0.21, -0.4)) - 0.17, 0.12);
+  pad = smin(pad, length(p - vec2(0.0, -0.46)) - 0.17, 0.12);
+  vec2 tr = mix(vec2(0.15, 0.165), vec2(0.12, 0.19), animal);
+  float claw = smoothstep(0.35, 0.9, animal);
+  float d = pad;
+  for (int k = 0; k < 4; k++) {
+    float fk = float(k);
+    // outer, inner, inner (leading), outer: the toes fan out from the pad
+    float x = mix(-0.41, 0.41, fk / 3.0), y = (k == 0 || k == 3) ? 0.16 : 0.4;
+    y += (k == 2 ? 0.05 : 0.0) + animal * (k == 0 || k == 3 ? 0.05 : 0.07);
+    x *= mix(1.0, 0.92, animal);
+    float a = -x * 0.9;
+    vec2 c = vec2(x, y);
+    d = min(d, sdEll(rot(p - c, a), tr));
+    if (claw > 0.01) {
+      vec2 dir = vec2(-sin(a), cos(a));
+      d = min(d, sdEll(rot(p - c - dir * (tr.y + 0.1), a), vec2(0.045, 0.07) * claw));
+    }
+  }
+  return d;
+}
+
+void main() {
+  vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y * 2.0 * uFit;   // ±1 high, ±16/9 wide (fitted)
+  float px = 2.0 * uFit / uRes.y;                                      // one pixel, for the edges
+  // the paper: two pastels in a slow turning gradient (mixed in a perceptual-ish space), clouds of the pale one
+  float t = uDrift;
+  vec2 gd = vec2(cos(t * 0.11 + uSeed), sin(t * 0.11 + uSeed));
+  float g = smoothstep(-1.4, 1.4, dot(uv, gd) + 0.35 * sin(uv.y * 1.3 + t * 0.07));
+  vec3 col = mix(sqrt(uA), sqrt(uB), g); col *= col;
+  for (int k = 0; k < 5; k++) {
+    float fk = float(k);
+    vec2 c = vec2(1.5 * sin(t * (0.05 + 0.013 * fk) + fk * 1.7 + uSeed), 0.8 * sin(t * (0.043 + 0.011 * fk) + fk * 2.3));
+    vec2 d = uv - c;
+    col = mix(col, uC, 0.38 * exp(-dot(d, d) / (0.22 + 0.08 * fk)));
+  }
+  // the paper's grain: still, and three pixels or more across, so it does not shimmer
+  col *= 1.0 + 0.03 * (vnoise(gl_FragCoord.xy / 3.0 + uSeed * 17.0) - 0.5) + 0.02 * (vnoise(uv * 6.0) - 0.5);
+
+  // the prints, oldest first so a new one lands on top
+  vec3 glow = vec3(0.0);
+  for (int i = 0; i < ${NP}; i++) {
+    if (i >= uN) break;
+    vec4 P = uP[i], Q = uQ[i];
+    float s = abs(P.w) * Q.y;
+    vec2 d = uv - P.xy;
+    float bound = s * 0.95 + 0.1 * uDusk;
+    if (Q.x < 0.004 || dot(d, d) > bound * bound) continue;
+    vec2 h = vec2(cos(P.z), sin(P.z));
+    vec2 lp = vec2(dot(d, vec2(h.y, -h.x)), dot(d, h)) / s;
+    float dist = paw(lp, sign(P.w), uAnimal) * s;
+    float cover = 1.0 - smoothstep(-px, px, dist);
+    // a stamp: the ink pools at the edge, a little uneven inside, darker while it is wet
+    float tex = 0.86 + 0.14 * vnoise(lp * 3.5 + Q.w * 40.0);
+    float edge = smoothstep(-0.05 * s - px, -px, dist);
+    vec3 ink = uInk * mix(1.0, 0.72, edge * (1.0 - uDusk)) * mix(1.0, 0.8, Q.z * (1.0 - uDusk));
+    ink = mix(ink, uInk * (1.0 + 0.25 * edge), uDusk);
+    col = mix(col, ink, cover * Q.x * tex * mix(0.9, 0.95, uDusk));
+    // the glow fades out before the bound, so it never shows the bound's circle
+    glow += uInk * (Q.x * uDusk * 0.2 * exp(-max(dist, 0.0) / 0.018) * (1.0 - cover) * (1.0 - smoothstep(0.55, 1.0, length(d) / bound)));
+  }
+  col += glow;
+  // the rings: a line two and a half pixels wide or more
+  for (int i = 0; i < ${NR}; i++) {
+    if (i >= uNR) break;
+    vec4 R = uR[i];
+    float w = max(0.012, 1.25 * px);
+    float l = abs(length(uv - R.xy) - R.z);
+    col = mix(col, uRing, R.w * (1.0 - smoothstep(w - px, w + px, l)));
+  }
+  o = vec4(col, 1.0);
+}`;
+
+const FINAL_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uScene;
+uniform vec2 uRes;
+uniform float uFrame, uOpacity, uVig, uExposure;
+out vec4 o;
+float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+vec3 srgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+void main() {
+  vec2 uv = gl_FragCoord.xy / uRes;
+  vec3 c = texture(uScene, uv).rgb * uExposure;
+  c *= 1.0 - uVig + uVig * pow(16.0 * uv.x * uv.y * (1.0 - uv.x) * (1.0 - uv.y), 0.3);   // a soft vignette
+  // a soft clip, not ACES: the paper is flat light already in 0..1, and a filmic curve would grey the pastels
+  c = mix(c, 0.85 + 0.15 * (1.0 - exp(-(c - 0.85) / 0.15)), step(0.85, c));
+  c = srgb(c) * uOpacity;
+  c += (hash12(gl_FragCoord.xy + fract(uFrame * 0.618) * 97.0) - 0.5) / 255.0;   // ±0.5/255: no banding
+  o = vec4(clamp(c, 0.0, 1.0), 1.0);
+}`;
+
+export function createScene() {
+  let gl = null, W = 0, H = 0, progs = null, T = null, floatOk = false, scale = 0.5;
+  const P = new Float32Array(4 * NP), Q = new Float32Array(4 * NP), R = new Float32Array(4 * NR);
+  const st = {
+    seed: 1, walker: null, trail: [], rings: [], stepClock: null, prevBeats: null, lastT: null, act: 0, onset: M.onsetCreate(),
+    zoomUntil: null, pending: [], triggerLog: [], triggerEnv: [0, 0], frames: 0, metrics: {}, view: null,
+    steps: 0, stepsFromEnergy: 0, kicks: 0, ringsMade: 0, lastRate: null, pounces: 0, zooms: 0, pressPeak: 1, ringPeak: 0, minAlive: Infinity, maxAlive: 0, sections: {},
+  };
+  const nRings = () => st.rings.length;
+
+  function compile(fs) {
+    const p = gl.createProgram();
+    for (const [type, src] of [[gl.VERTEX_SHADER, VS_FULL], [gl.FRAGMENT_SHADER, fs]]) {
+      const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { const log = gl.getShaderInfoLog(s); gl.deleteShader(s); gl.deleteProgram(p); throw new Error('36 paw walk shader: ' + log); }
+      gl.attachShader(p, s); gl.deleteShader(s);
+    }
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { const log = gl.getProgramInfoLog(p); gl.deleteProgram(p); throw new Error('36 paw walk link: ' + log); }
+    const u = {}, nu = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+    for (let i = 0; i < nu; i++) { const info = gl.getActiveUniform(p, i); u[info.name.replace(/\[0\]$/, '')] = gl.getUniformLocation(p, info.name); }
+    return { p, u };
+  }
+  function target(w, h) {
+    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    const make = fl => gl.texImage2D(gl.TEXTURE_2D, 0, fl ? gl.RGBA16F : gl.RGBA8, w, h, 0, gl.RGBA, fl ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null);
+    make(floatOk);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    let ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    if (!ok && floatOk) { floatOk = false; gl.bindTexture(gl.TEXTURE_2D, t); make(false); ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE; }   // 8 bits, dithered at the end
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindTexture(gl.TEXTURE_2D, null);
+    if (!ok) { gl.deleteFramebuffer(f); gl.deleteTexture(t); throw new Error(`36 paw walk: framebuffer ${w}x${h} incomplete`); }
+    return { t, f, w, h };
+  }
+  function freeTargets() { if (T) { gl.deleteTexture(T.scene.t); gl.deleteFramebuffer(T.scene.f); } T = null; }
+  // the paper and prints at the render scale (960x540 at 1080p by default, the capture size), upscaled by the final pass
+  function resize(w, h) {
+    if (!gl || !(w > 0 && h > 0)) return;
+    if (T && W === w && H === h && T.scale === scale) return;
+    freeTargets(); W = w; H = h;
+    T = { scene: target(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale))), scale };
+  }
+  function setRenderScale(s) { if (Number.isFinite(s)) { scale = Math.max(0.25, Math.min(1, s)); if (gl && W && H) { const w = W, h = H; W = 0; resize(w, h); } } return scale; }
+  function init(g, { width, height, seed = 1, renderScale = 0.5 }) {
+    gl = g; st.seed = Math.max(1, Math.round(+seed) || 1); scale = Math.max(0.25, Math.min(1, +renderScale || 0.5));
+    floatOk = !!gl.getExtension('EXT_color_buffer_float');
+    progs = { scene: compile(SCENE_FS), final: compile(FINAL_FS) };
+    resize(width, height);
+    reset();
+  }
+  function dispose() {
+    if (!gl) return;
+    freeTargets();
+    for (const p of Object.values(progs || {})) gl.deleteProgram(p.p);
+    progs = null; gl = null; W = H = 0;
+  }
+  // Play pressed (or a new slot): a fresh walker where the seed puts it; its first frame lays a trail behind it
+  function reset() {
+    st.walker = M.walkerAt(st.seed); st.trail = []; st.rings = []; st.stepClock = null;
+    st.prevBeats = null; st.lastT = null; st.onset = M.onsetCreate(); st.zoomUntil = null; st.pending = [];
+  }
+
+  // triggers: 1 "zoomies" (three times the steps for two bars); 2 "pounce" (four paws at once, a big ring)
+  function press(slot, holdMs = 0, now = performance.now()) {
+    const e = { t: now, slot: `trigger${slot}`, holdMs, firedAt: null, quantisedTo: now, fired: null };
+    st.triggerLog.push(e); if (st.triggerLog.length > 256) st.triggerLog.shift();
+    if (slot !== 1 && slot !== 2) { e.fired = false; return false; }
+    st.pending.push({ slot, e });
+    return true;
+  }
+  function release() { return true; }
+
+  function land(pr, born) {
+    st.trail.push({ ...pr, born, jit: M.unit(st.seed, 3000 + pr.i) });
+    if (st.trail.length > NP) st.trail.splice(0, st.trail.length - NP);
+  }
+  function ring(x, y, born, amp) {
+    if (!(amp > 0)) return;
+    st.rings.push({ x, y, born, amp }); st.ringsMade++; if (st.rings.length > NR) st.rings.shift();
+    st.ringPeak = Math.max(st.ringPeak, amp);
+  }
+
+  function frame({ target = null, t, beats, bpb = 4, bpm = 120, controls: ctl = {}, now = performance.now(), kicks, beatWeight, energy }) {
+    if (!gl) return;
+    const fw = target ? target.width : W, fh = target ? target.height : H;
+    resize(fw, fh);
+    const tNow = Number.isFinite(t) ? t : now / 1000;
+    const dt = st.lastT === null ? 1 / 60 : Math.min(0.1, Math.max(0, tNow - st.lastT)); st.lastT = tNow;
+    const b = Number.isFinite(beats) ? beats : 0;
+    const dB = st.prevBeats === null ? 0 : b - st.prevBeats;
+    const jumped = st.prevBeats !== null && !(dB >= 0 && dB <= 4);   // a seek, forceDrop or Stop: the trail stays, the clock follows
+    const w = Number.isFinite(beatWeight) ? M.clamp01(beatWeight) : 1;
+    const E = energy || { kick: 0, level: 0, bands: {} };
+    const level = Number.isFinite(E.level) ? E.level : 0;
+    st.act += (M.clamp01(w + (1 - w) * level * 1.6) - st.act) * (1 - Math.exp(-dt / 0.6));
+    const BT = M.beatTerms(ctl.beatGain);
+    const gait = M.gaitOf(ctl.animal ?? 0), pace = M.paceRate(ctl.pace ?? 0.5);
+
+    // the first frame: a trail of 16 steps behind the walker, already landed, so the page is never bare
+    if (st.prevBeats === null && !st.trail.length) {
+      for (let k = 0; k < 16; k++) land(M.stepPrint(st.walker, gait, st.seed), b - (16 - k) / pace - 1);
+    }
+    for (const { slot, e } of st.pending.splice(0)) {
+      if (slot === 1) { st.zoomUntil = b + M.ZOOM.BEATS; st.zooms++; }
+      else {
+        const ps = M.pouncePrints(st.walker, gait, st.seed);
+        for (const p of ps) land(p, b);
+        const c = ps.reduce((a, p) => [a[0] + p.x / 4, a[1] + p.y / 4], [0, 0]);
+        ring(c[0], c[1], b, Math.max(0.6, BT.ring) * 1.5); st.pounces++;
+      }
+      e.fired = true; e.firedAt = now;
+    }
+    const zoom = st.zoomUntil !== null && b < st.zoomUntil;
+    if (st.zoomUntil !== null && !zoom) st.zoomUntil = null;
+    const rate = pace * (zoom ? M.ZOOM.RATE : 1);
+
+    // the steps: on the clock (a paw on each beat at the default pace) when there is a beat; without one, on the
+    // music's own kicks. A jump of the clock moves the step count with it and lands nothing.
+    const sc = b * rate;
+    // a jump of the clock, or the pace changing (a knob, zoomies): the count follows, nothing lands at once
+    if (st.stepClock === null || jumped || rate !== st.lastRate) st.stepClock = sc;
+    st.lastRate = rate;
+    let stepped = null;
+    if (w >= 0.5) {
+      for (let n = 0; Math.floor(sc) > Math.floor(st.stepClock) && n < 8; n++) {
+        st.stepClock = Math.floor(st.stepClock) + 1;
+        const pr = M.stepPrint(st.walker, gait, st.seed, zoom ? M.ZOOM.STRIDE : 1);
+        land(pr, st.stepClock / rate); st.steps++; stepped = pr;
+      }
+      st.stepClock = Math.max(st.stepClock, sc);
+    } else st.stepClock = sc;
+    const fromEnergy = !jumped && M.energyOnset(st.onset, E.kick, tNow) && w < 0.5;
+    if (fromEnergy) { const pr = M.stepPrint(st.walker, gait, st.seed); land(pr, b); st.steps++; st.stepsFromEnergy++; stepped = pr; }
+
+    // the kick: a ring from the newest paw (the clock's kicks this frame, else the beat crossing; no beat: the onset)
+    let nk = 0;
+    if (!jumped && w >= 0.5) {
+      if (Array.isArray(kicks)) nk = kicks.length;
+      else if (st.prevBeats !== null && Math.floor(b) > Math.floor(st.prevBeats)) nk = 1;
+    }
+    st.kicks += nk;
+    const newest = st.trail[st.trail.length - 1];
+    if (nk > 0 && newest) ring(newest.x, newest.y, b, BT.ring * w);
+    if (fromEnergy && stepped) ring(stepped.x, stepped.y, b, BT.ring * (1 - w) * M.clamp01(E.kick));
+    st.rings = st.rings.filter(r => b - r.born <= M.RING.END && b >= r.born - 1e-6);
+
+    // what goes to the shader: the prints oldest first (rank 0 is the newest), the live rings
+    const n = st.trail.length;
+    let alive = 0, pressNow = 1;
+    for (let k = 0; k < n; k++) {
+      const pr = st.trail[k], age = Math.max(0, b - pr.born), rank = n - 1 - k;
+      const a = M.alphaOf(rank, age), pz = M.pressOf(age, BT.press);
+      if (a > 0.05) alive++;
+      pressNow = Math.max(pressNow, pz);
+      P.set([pr.x, pr.y, pr.ang, pr.size * (pr.side < 0 ? -1 : 1)], 4 * k);
+      Q.set([a, pz, Math.exp(-age * 1.5), pr.jit], 4 * k);
+    }
+    st.pressPeak = Math.max(st.pressPeak, pressNow);
+    if (st.frames > 2) { st.minAlive = Math.min(st.minAlive, alive); st.maxAlive = Math.max(st.maxAlive, alive); }
+    let nr = 0;
+    for (const r of st.rings) { const g = M.ringAt(b - r.born, r.amp); if (g && g.a > 0.003) { R.set([r.x, r.y, g.r, Math.min(1, g.a)], 4 * nr); nr++; } }
+    const dusk = M.clamp01(ctl.dusk ?? 0), pal = M.paletteAt(b, dusk);
+    st.sections[pal.name] = (st.sections[pal.name] || 0) + 1;
+    st.prevBeats = b;
+
+    // ======================= draw
+    gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, T.scene.f); gl.viewport(0, 0, T.scene.w, T.scene.h);
+    const sp = progs.scene, su = sp.u; gl.useProgram(sp.p);
+    gl.uniform2f(su.uRes, T.scene.w, T.scene.h);
+    gl.uniform1f(su.uFit, Math.max(1, (16 / 9) / (T.scene.w / T.scene.h)));
+    gl.uniform1f(su.uDrift, (b % 4096) * 0.5);
+    gl.uniform1f(su.uDusk, dusk); gl.uniform1f(su.uAnimal, M.clamp01(ctl.animal ?? 0));
+    if (su.uSeed) gl.uniform1f(su.uSeed, (st.seed % 97) * 0.37);
+    gl.uniform3fv(su.uA, pal.a); gl.uniform3fv(su.uB, pal.b); gl.uniform3fv(su.uC, pal.c); gl.uniform3fv(su.uInk, pal.ink); gl.uniform3fv(su.uRing, pal.ring);
+    gl.uniform1i(su.uN, n); gl.uniform4fv(su.uP, P); gl.uniform4fv(su.uQ, Q);
+    gl.uniform1i(su.uNR, nr); gl.uniform4fv(su.uR, R);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target.fbo : null); gl.viewport(0, 0, fw, fh);
+    const fp = progs.final, fu = fp.u; gl.useProgram(fp.p);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, T.scene.t); gl.uniform1i(fu.uScene, 0);
+    gl.uniform2f(fu.uRes, fw, fh);
+    gl.uniform1f(fu.uFrame, st.frames % 1024); gl.uniform1f(fu.uOpacity, ctl.opacity ?? 1);
+    gl.uniform1f(fu.uVig, M.lerp(0.18, 0.5, dusk)); gl.uniform1f(fu.uExposure, ctl.intensity ?? 1);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    // leave the GL state as found (#85 GL rules)
+    gl.bindTexture(gl.TEXTURE_2D, null); gl.useProgram(null);
+    st.frames++;
+    st.view = { bar: Math.floor(b / bpb), beats: b, palette: pal.name, section: pal.section, prints: n, rings: nr, zoom,
+      floatTargets: floatOk, render: [T.scene.w, T.scene.h], canvas: [fw, fh] };
+    st.metrics = { act: st.act, w, steps: st.steps, stepsFromEnergy: st.stepsFromEnergy, kicks: st.kicks, rings: st.ringsMade, pounces: st.pounces, zooms: st.zooms,
+      alive, minAlive: Number.isFinite(st.minAlive) ? st.minAlive : alive, maxAlive: st.maxAlive, pace, rate, animal: M.clamp01(ctl.animal ?? 0), dusk,
+      size: gait.size, pressPeak: st.pressPeak, ringPeak: st.ringPeak, palettes: { ...st.sections },
+      beat: { g: BT.g, press: BT.press, ring: BT.ring, now: pressNow - 1 } };
+  }
+
+  return {
+    id: '36-paw-walk', title: '36 · Paw Walk',
+    init, resize, frame, dispose, press, release, reset, setRenderScale,
+    trigger(name) { const i = ['zoomies', 'pounce'].indexOf(name); return i >= 0 ? press(i + 1) : false; },
+    qa: { get view() { return st.view; }, get metrics() { return st.metrics; }, get triggerLog() { return st.triggerLog; }, get triggerEnv() { return st.triggerEnv; },
+      get frames() { return st.frames; }, get renderScale() { return scale; }, get rings() { return nRings(); } },
+  };
+}
+
+// the #85 manifest: macros, triggers, detail inputs (the host reads the same lists)
+export const MACROS = [
+  { slot: 'macro1', name: 'animal', label: 'cat … dog', default: 0, quantise: 'none' },
+  { slot: 'macro2', name: 'pace', label: 'pace', default: 0.5, quantise: 'none' },
+  { slot: 'macro3', name: 'dusk', label: 'day … dusk', default: 0, quantise: 'none' },
+  { slot: 'macro4', name: 'intensity', label: 'intensity', default: 0.5, quantise: 'none' },
+];
+export const TRIGGERS = [
+  { slot: 'trigger1', name: 'zoomies', label: 'zoomies', key: 'Z', mode: 'tap', timing: 'now', repeats: 'restart', attackMs: 0, decayMs: 0 },
+  { slot: 'trigger2', name: 'pounce', label: 'pounce', key: 'X', mode: 'tap', timing: 'now', repeats: 'restart', attackMs: 0, decayMs: 0 },
+];
+export const DETAIL = [
+  { name: 'seed', type: 'long', default: 1, min: 1, max: 1e6 },
+  { name: 'renderScale', type: 'float', default: 0.5, min: 0.25, max: 1 },
+];
+// macro 4 → the light (0.6 … 1.4 ×; 1 at the default 0.5)
+export const intensityOf = m => 0.6 + 0.8 * M.clamp01(m);
+const scene = createScene();
+export default {
+  ...scene,
+  inputs: [...MACROS.map(m => ({ name: m.name, type: 'float', default: m.default, min: 0, max: 1, quantise: m.quantise })), ...DETAIL],
+  pin: ['seed'], outputs: [],
+  macros: MACROS, triggers: TRIGGERS, perf: { soloScale: 1, blendScale: 1 },
+};
+
+// the scene host's adapter (experiments/host/adapters.js has the shape). Knobs: beat on 1 (the host's), animal 2,
+// pace 3, dusk 4; the paper turns to the next pastel pair every 16 bars, which is the drop
+const knobsOf = (params, names) => Object.fromEntries([['beat', params.beatKnob], ...names.map(n => [n, params[n + 'Knob']])]);
+export const HOST = {
+  title: '36 · Paw Walk', hudName: '36 paw walk', surface: 'paper',
+  theme: { text: '#fff1e6', h3: '#ff9ec4', label: '#e6dcef', border: '#3a2f45', button: '#151020', on: '#3a2440', onBorder: '#ff9ec4', link: '#9fd8f5' },
+  drop: [16, 0], lanes: ['kick'], knobs: { animal: 2, pace: 3, dusk: 4 }, macroAliases: ['animal', 'pace', 'dusk'], detail: [],
+  hud: (m, v) => ` · ${v.prints} prints${v.zoom ? ' · zoomies' : ''} · ${m.rate} a beat · ${v.palette} · beat ${m.w.toFixed(2)}`,
+  qa: ({ S, params, state }) => ({
+    get paws() {
+      const m = S.metrics || {}, v = S.view || {};
+      return { act: m.act, w: m.w, steps: m.steps, stepsFromEnergy: m.stepsFromEnergy, kicks: m.kicks, rings: m.rings, pounces: m.pounces, zooms: m.zooms,
+        alive: m.alive, minAlive: m.minAlive, maxAlive: m.maxAlive, pace: m.pace, rate: m.rate, animal: m.animal, dusk: m.dusk, size: m.size,
+        pressPeak: m.pressPeak, ringPeak: m.ringPeak, palettes: m.palettes, palette: v.palette, beats: v.beats,
+        knobs: knobsOf(params, ['animal', 'pace', 'dusk']), controls: state.ctlNow };
+    },
+    comfort: { PRESS_MAX: 1 + M.BEAT.PRESS_CAP, RING_MAX: M.BEAT.RING_CAP * 1.5 },
+  }),
+};
