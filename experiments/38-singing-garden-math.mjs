@@ -43,7 +43,7 @@ export function mouthShape(o, e) {
 
 // ---- the kick: the whole garden bounces. A damped spring; the kick pushes its velocity, not its place (inertia).
 // x is the squash (+ down, the stems compressed), v its velocity in squash per second.
-export const BOUNCE = { IMPULSE: 4.2, FREQ_HZ: 3.2, DAMP: 0.42, CAP: 0.32 };
+export const BOUNCE = { IMPULSE: 5.8, FREQ_HZ: 3.2, DAMP: 0.42, CAP: 0.32 };
 export const springCreate = () => ({ x: 0, v: 0 });
 export function springStep(S, dt) {
   // semi-implicit Euler in small steps (a dropped frame must not blow the spring up)
@@ -69,28 +69,31 @@ export function energyOnset(O, kick, t) {
   return on;
 }
 
-// ---- the garden: where each flower stands, how tall, its petals. One flower until the head says go.
-export const GARDEN = { N: 1, BASE_Y: -1.08, HEAD_R: 0.3 };
+// ---- the garden: five flowers across the frame, tall and short in turn so the short ones stand in front.
+export const GARDEN = { N: 5, BASE_Y: -1.08, HEAD_R: 0.27, SPAN: 1.3, TALL: [1.36, 1.48], SHORT: [0.98, 1.1], SHORT_R: 0.92 };
 export const PETAL_HUES = [[1.0, 0.36, 0.62], [1.0, 0.74, 0.16], [1.0, 0.48, 0.3], [0.7, 0.45, 1.0], [0.3, 0.75, 1.0]];   // sRGB
+// returned in drawing order: the tall ones first, so a short flower's head is drawn over its neighbours' petals
 export function gardenLayout(n = GARDEN.N, seed = 1) {
-  const out = [];
+  const out = [], hue0 = Math.floor(unit(seed, 7) * PETAL_HUES.length);
   for (let i = 0; i < n; i++) {
-    const u = k => unit(seed, 100 * i + k);
-    const x = n === 1 ? 0 : lerp(-1.32, 1.32, i / (n - 1)) + (u(1) - 0.5) * 0.12;
+    const u = k => unit(seed, 100 * i + k), tall = n === 1 || i % 2 === 0;
+    const x = n === 1 ? 0 : lerp(-GARDEN.SPAN, GARDEN.SPAN, i / (n - 1)) + (u(1) - 0.5) * 0.08;
     out.push({
-      i, x, base: x + (u(2) - 0.5) * 0.2,
-      height: n === 1 ? 1.25 : lerp(1.1, 1.65, u(3)),   // from the ground to the face's centre
-      r: GARDEN.HEAD_R * (n === 1 ? 1.25 : lerp(0.85, 1.1, u(4))),
-      petals: [8, 10, 12, 9, 11][i % 5], hue: (i + Math.floor(u(5) * 2)) % PETAL_HUES.length,
+      i, x, base: x + (u(2) - 0.5) * 0.16, tall,
+      height: n === 1 ? 1.25 : lerp(...(tall ? GARDEN.TALL : GARDEN.SHORT), u(3)),   // from the ground to the face's centre
+      r: GARDEN.HEAD_R * (n === 1 ? 1.4 : (tall ? 1 : GARDEN.SHORT_R) * lerp(0.95, 1.05, u(4))),
+      petals: [8, 10, 12, 9, 11][i % 5],
+      // every flower its own colour: steps of two round the five, from a seeded start
+      hue: (hue0 + 2 * i) % PETAL_HUES.length,
       phase: u(6) * Math.PI * 2,
       // a choir, not a unison: each flower leans a little more to the bass or the highs
       bassK: lerp(0.8, 1.15, u(7)), highK: lerp(0.8, 1.15, u(8)),
     });
   }
-  return out;
+  return out.sort((a, b) => (b.tall - a.tall) || (a.i - b.i));
 }
 // the stems sway: one slow lean a bar, each flower a little behind the one on its left (a wave down the row)
-export const SWAY = { AMP: 0.11, PER_BARS: 1, LAG: 0.18, SILENT: 0.5 };
+export const SWAY = { AMP: 0.075, PER_BARS: 1, LAG: 0.07, SILENT: 0.5 };
 export const swayOf = (beats, bpb, f, act = 1) =>
   SWAY.AMP * lerp(SWAY.SILENT, 1, clamp01(act)) * Math.sin(2 * Math.PI * (beats / (bpb * SWAY.PER_BARS)) - f.i * SWAY.LAG * 2 * Math.PI + f.phase * 0.2);
 // the head on its stem: the bounce pushes it down (the stem compresses) and the sway leans it
@@ -121,12 +124,14 @@ export function blinkOf(beats, f, seed = 1) {
 
 // ---- the spiral behind: a slow log spiral of rainbow arms with black between them. It turns a little each beat
 // (and gets a twist on the kick, as a velocity), its hues walk round the wheel across a section.
-export const SPIRAL = { ARMS: 5, TWIST: 1.6, TURN_PER_BEAT: 0.012, HUE_PER_SECTION: 0.25, SECTION_BEATS: 64, DECAY_S: 0.5 };
+export const SPIRAL = { ARMS: 5, TWIST: 1.6, TURN_PER_BEAT: 0.03, RATE: [0.25, 3], HUE_PER_SECTION: 0.25, SECTION_BEATS: 64, DECAY_S: 0.5 };
 export function spiralStep(S, dt, kickAmp) {
-  S.spin = (S.spin || 0) + (SPIRAL.TURN_PER_BEAT * (S.bps || 2) + (S.kv || 0)) * Math.max(0, dt);
+  S.spin = (S.spin || 0) + (SPIRAL.TURN_PER_BEAT * (S.bps || 2) * (S.rate ?? 1) + (S.kv || 0)) * Math.max(0, dt);
   S.kv = (S.kv || 0) * Math.exp(-Math.max(0, dt) / SPIRAL.DECAY_S) + (kickAmp > 0 ? kickAmp : 0);
   return S;
 }
+// the spin knob (0..1, 0.5 the default): a quarter of the speed … three times it, 1 at the middle (exponential)
+export const spinRate = k => { const x = Number.isFinite(k) ? clamp01(k) : 0.5; return x <= 0.5 ? SPIRAL.RATE[0] ** (1 - 2 * x) : SPIRAL.RATE[1] ** (2 * x - 1); };
 export const hueShiftOf = beats => (beats / SPIRAL.SECTION_BEATS) * SPIRAL.HUE_PER_SECTION;
 export const srgbToLinear = c => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 export const linearOf = rgb => rgb.map(srgbToLinear);

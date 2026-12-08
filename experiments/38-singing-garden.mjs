@@ -15,18 +15,21 @@
 //   kick       the whole garden bounces: the stems squash and spring back (a velocity, so it wobbles), the heads squash
 //              and stretch, the spiral gets a small twist. No beat: the mouths still sing from the bands, the bounce
 //              comes from the music's own kicks; silence: mouths closed in a smile, a slow sway, a blink now and then
-// Drawing: one 2D pass (the spiral, the stems, the flowers as distance fields) into a float target at the render scale,
-// then the final pass (a soft clip, sRGB by hand, ±0.5/255 dither).
+// The garden: five flowers across the frame, tall and short in turn (the short ones in front), each its own petal colour
+// and a little more bass or highs in its voice, so they sing as a choir, not in unison. Grass at their feet.
+// Knobs: beat 1 (the host's: the bounce and the spiral's twist), spin 2 (the spiral, a quarter … three times its speed).
+// Drawing: one 2D pass (the spiral, the stems, the grass, the flowers as distance fields) into a float target at the
+// render scale, then the final pass (a soft clip, sRGB by hand, ±0.5/255 dither).
 import * as M from './38-singing-garden-math.mjs';
 
 const VS_FULL = `#version 300 es
 void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
 
-const NF = 8;   // flowers the shader can hold
+const NF = 8;   // flowers the shader can hold (the garden has M.GARDEN.N)
 const SCENE_FS = `#version 300 es
 precision highp float;
 uniform vec2 uRes;
-uniform float uFit, uSpin, uHue, uDrift;
+uniform float uFit, uSpin, uHue, uSway, uSquash;
 uniform int uN;
 uniform vec4 uHead[${NF}];    // x, y, radius, tilt
 uniform vec4 uFace[${NF}];    // squash, blink, mouth half width, mouth half height (in radii)
@@ -112,6 +115,20 @@ void main() {
         col = mix(col, lc, cover(ld, px));
       }
     }
+  }
+
+
+  // ---- the grass at the foot: two rows of blades, the back one darker; they lean with the sway, duck on the kick
+  for (int k = 0; k < 2; k++) {
+    float fk = float(k), dens = mix(22.0, 31.0, fk);
+    float gx = uv.x + (uv.y + 1.0) * uSway * mix(0.6, 1.0, fk) + fk * 0.37;
+    float cell = floor(gx * dens), fr = fract(gx * dens);
+    float bh = (0.07 + 0.09 * hash12(vec2(cell, fk * 7.0 + 1.0))) * (1.0 - 0.6 * uSquash) * mix(1.0, 0.8, fk);
+    float ground = mix(-0.8, -0.9, fk) + 0.03 * sin(uv.x * 1.7 + fk * 2.0);
+    float top = ground + bh * pow(1.0 - abs(2.0 * fr - 1.0), 1.6);
+    float gd = uv.y - top;
+    vec3 gc = mix(vec3(0.006, 0.03, 0.01), vec3(0.02, 0.12, 0.035), fk) * (0.55 + 0.45 * smoothstep(ground - 0.1, top, uv.y));
+    col = mix(col, gc, cover(gd, px));
   }
 
   // ---- the heads
@@ -313,17 +330,18 @@ export function createScene() {
     M.springStep(st.spring, dt);
     const squash = st.spring.x;
     st.squashPeak = Math.max(st.squashPeak, squash); st.stretchPeak = Math.max(st.stretchPeak, -squash);
-    st.spiral.bps = bpm / 60;
+    st.spiral.bps = bpm / 60; st.spiral.rate = M.spinRate(ctl.spin);
     M.spiralStep(st.spiral, dt, amp > 0 ? BT.twist * amp / Math.max(1e-6, BT.kick) : 0);
 
     const n = Math.min(NF, st.garden.length);
-    let oNow = 0, eNow = 0;
+    let oNow = 0, eNow = 0, swayMid = 0;
     for (let i = 0; i < n; i++) {
       const f = st.garden[i], v = st.voice[i];
       v.o = M.follow(v.o, M.clamp01(bass * f.bassK), dt); v.e = M.follow(v.e, M.clamp01(high * f.highK), dt);
       oNow = Math.max(oNow, v.o); eNow = Math.max(eNow, v.e);
       const mouth = M.mouthShape(v.o, v.e);
       const sway = M.swayOf(b, bpb, f, st.act);
+      if (f.i === 2 || n === 1) swayMid = sway;
       const head = M.headOf(f, sway, squash), stem = M.stemOf(f, head, sway, squash);
       const blink = M.blinkOf(b, f, st.seed);
       U.head.set([head.x, head.y, f.r, head.tilt], 4 * i);
@@ -344,7 +362,7 @@ export function createScene() {
     gl.uniform1f(su.uFit, Math.max(1, (16 / 9) / (T.scene.w / T.scene.h)));
     gl.uniform1f(su.uSpin, st.spiral.spin % 4096);
     gl.uniform1f(su.uHue, M.hueShiftOf(b) % 1);
-    if (su.uDrift) gl.uniform1f(su.uDrift, (b % 4096) * 0.5);
+    gl.uniform1f(su.uSway, swayMid * 0.6); gl.uniform1f(su.uSquash, Math.max(0, squash));
     gl.uniform1i(su.uN, n);
     gl.uniform4fv(su.uHead, U.head); gl.uniform4fv(su.uFace, U.face); gl.uniform4fv(su.uMouth, U.mouth);
     gl.uniform4fv(su.uStem, U.stem); gl.uniform4fv(su.uStem2, U.stem2); gl.uniform3fv(su.uPetal, U.petal);
@@ -360,7 +378,7 @@ export function createScene() {
     st.frames++;
     st.view = { bar: Math.floor(b / bpb), beats: b, flowers: n, squash, floatTargets: floatOk, render: [T.scene.w, T.scene.h], canvas: [fw, fh] };
     st.metrics = { act: st.act, w, kicks: st.kicks, kicksFromEnergy: st.kicksFromEnergy, squash, squashPeak: st.squashPeak, stretchPeak: st.stretchPeak,
-      o: oNow, e: eNow, oPeak: st.oPeak, ePeak: st.ePeak, bass, high, flowers: n, spin: st.spiral.spin,
+      o: oNow, e: eNow, oPeak: st.oPeak, ePeak: st.ePeak, bass, high, flowers: n, spin: st.spiral.spin, spinRate: st.spiral.rate,
       beat: { g: BT.g, kick: BT.kick, twist: BT.twist, now: squash } };
   }
 
@@ -373,8 +391,10 @@ export function createScene() {
   };
 }
 
+// macro 1 turns the spiral (a quarter of the speed … three times it); macro 2 is the light
 export const MACROS = [
-  { slot: 'macro1', name: 'intensity', label: 'intensity', default: 0.5, quantise: 'none' },
+  { slot: 'macro1', name: 'spin', label: 'spiral slow … fast', default: 0.5, quantise: 'none' },
+  { slot: 'macro2', name: 'intensity', label: 'intensity', default: 0.5, quantise: 'none' },
 ];
 export const TRIGGERS = [];
 export const DETAIL = [
@@ -394,7 +414,7 @@ const knobsOf = (params, names) => Object.fromEntries([['beat', params.beatKnob]
 export const HOST = {
   title: '38 · Singing Garden', hudName: '38 singing garden', surface: 'garden',
   theme: { text: '#fff1e0', h3: '#ffbd29', label: '#e8dcc8', border: '#3a2a1a', button: '#140d08', on: '#3a2410', onBorder: '#ffbd29', link: '#4cbfff' },
-  drop: [16, 0], lanes: ['kick'], knobs: {}, macroAliases: [], detail: [],
+  drop: [16, 0], lanes: ['kick'], knobs: { spin: 2 }, macroAliases: ['spin'], detail: [],
   // ?qaBass= / ?qaHigh= (0..1): hold the voice there, for stills and the box's mouth variants
   setup({ num }) {
     const qb = num('qaBass', 0, 1), qh = num('qaHigh', 0, 1);
@@ -406,7 +426,7 @@ export const HOST = {
       const m = S.metrics || {}, v = S.view || {};
       return { act: m.act, w: m.w, kicks: m.kicks, kicksFromEnergy: m.kicksFromEnergy, squash: m.squash, squashPeak: m.squashPeak, stretchPeak: m.stretchPeak,
         o: m.o, e: m.e, oPeak: m.oPeak, ePeak: m.ePeak, bass: m.bass, high: m.high, flowers: m.flowers, beats: v.beats,
-        knobs: knobsOf(params, []), controls: state.ctlNow };
+        spin: m.spin, spinRate: m.spinRate, knobs: knobsOf(params, ['spin']), controls: state.ctlNow };
     },
     comfort: { SQUASH_MAX: M.BOUNCE.CAP },
   }),
