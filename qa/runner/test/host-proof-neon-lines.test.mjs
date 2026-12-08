@@ -124,6 +124,7 @@ function fakeEl(tag, id, all) {
     tagName: tag.toUpperCase(), children: [], textContent: '', value: '', className: '', style: {}, onclick: null,
     classList: { set: new Set(), toggle(c, on) { if (on) this.set.add(c); else this.set.delete(c); } },
     appendChild(c) { this.children.push(c); return c; },
+    insertBefore(c, ref) { const i = this.children.indexOf(ref); this.children.splice(i < 0 ? this.children.length : i, 0, c); return c; },
     addEventListener(t, f) { (listeners[t] = listeners[t] || []).push(f); },
     removeEventListener(t, f) { listeners[t] = (listeners[t] || []).filter(x => x !== f); },
     click() { const ev = { target: el, preventDefault() {} }; if (el.onclick) el.onclick(ev); for (const f of [...(listeners.click || [])]) f(ev); },
@@ -149,7 +150,13 @@ function fakeDoc(page, title, gl, ctx2d) {
     ov.tagName = 'CANVAS'; ov.clientWidth = W; ov.clientHeight = H; ov.width = 300; ov.height = 150;
     ov.getContext = kind => (kind === '2d' ? ctx2d : null);
   }
-  return { title, documentElement: { style: { setProperty() {} } }, getElementById: id => els.get(id) || null, createElement: tag => fakeEl(tag, '', els), els, canvas };
+  // a canvas the page makes (the host's label overlay) is a 2D canvas over the scene's, the same CSS size
+  const createElement = tag => {
+    const el = fakeEl(tag, '', els);
+    if (tag === 'canvas') { el.tagName = 'CANVAS'; el.clientWidth = W; el.clientHeight = H; el.width = 300; el.height = 150; el.getContext = kind => (kind === '2d' ? ctx2d : null); }
+    return el;
+  };
+  return { title, documentElement: { style: { setProperty() {} } }, getElementById: id => els.get(id) || null, createElement, els, canvas };
 }
 function fakeWin(search, time) {
   let id = 0;
@@ -248,10 +255,49 @@ function firstDiff(a, b) {
 }
 let callsCompared = 0;
 const framesCompared = [];
+// The host sizes the canvas before init (960x540); the page inits at the browser's 300x150 and resizes on frame 1.
+// Accepted (the user's ruling 3, 8 Dec): init and frame 1 are listed, not compared, and may differ only in setup and
+// sizing calls; from frame 2 every call is compared for the whole run.
+const FROM = 2;
+const SIZING = new Set(['getExtension', 'texImage2D', 'createTexture', 'deleteTexture', 'createFramebuffer', 'deleteFramebuffer', 'bindTexture', 'bindFramebuffer',
+  'texParameteri', 'framebufferTexture2D', 'checkFramebufferStatus', 'viewport', 'clearColor', 'clear', 'activeTexture', 'uniform1i']);
+const earlyDiffs = new Map();
+function listEarly(old, host) {
+  for (let f = 0; f < FROM; f++) {
+    const a = old.rec.frames[f].map(c => JSON.stringify(c)), b = host.rec.frames[f].map(c => JSON.stringify(c));
+    const count = xs => xs.reduce((m, x) => m.set(x, (m.get(x) || 0) + 1), new Map());
+    const ca = count(a), cb = count(b);
+    for (const [x, n] of [...ca, ...cb]) {
+      const d = (ca.get(x) || 0) - (cb.get(x) || 0);
+      if (!d) continue;
+      const name = JSON.parse(x)[0];
+      assert.ok(SIZING.has(name), `frame ${f}: a call that is not setup or sizing differs: ${x}`);
+      earlyDiffs.set(`frame ${f}: ${name}`, (earlyDiffs.get(`frame ${f}: ${name}`) || new Set()).add(x.replace(/@\w+#\d+/g, '@*')));
+    }
+  }
+}
+// The page's first resize deletes the targets init made and makes new ones, so its GL objects carry other creation
+// numbers than the host's for the whole run. From frame FROM on, each kind's objects are named by their order among
+// those alive at frame FROM (then made after it): the same object in both runs gets the same name.
+function renumbered(frames) {
+  const made = {}, gone = new Set();
+  for (const calls of frames.slice(0, FROM)) for (const c of calls) {
+    if (c[0].startsWith('create')) made[c[0].slice(6)] = (made[c[0].slice(6)] || 0) + 1;
+    if (c[0].startsWith('delete') && typeof c[1] === 'string') gone.add(c[1].slice(1));
+  }
+  const name = {};
+  for (const [kind, n] of Object.entries(made)) { let k = 0; for (let i = 1; i <= n; i++) if (!gone.has(`${kind}#${i}`)) name[`${kind}#${i}`] = `${kind}#${++k}`; made[kind] = [n, k]; }
+  const re = (kind, i) => name[`${kind}#${i}`] || (made[kind] && +i > made[kind][0] ? `${kind}#${made[kind][1] + (+i - made[kind][0])}` : `${kind}#${i}`);
+  const fix = x => (typeof x === 'string' ? x.replace(/([A-Za-z]+)#(\d+)/g, (_, kind, i) => re(kind, i)) : Array.isArray(x) ? x.map(fix) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, fix(v)])) : x);
+  return frames.map((calls, f) => (f < FROM ? calls : calls.map(fix)));
+}
 function sameFrames(label, old, host) {
   assert.equal(host.rec.frames.length, old.rec.frames.length, `${label}: the number of frames`);
-  old.rec.frames.forEach((calls, f) => {
-    const d = firstDiff(calls, host.rec.frames[f]);
+  listEarly(old, host);
+  old.cmp = renumbered(old.rec.frames); host.cmp = renumbered(host.rec.frames);
+  old.cmp.forEach((calls, f) => {
+    if (f < FROM) return;
+    const d = firstDiff(calls, host.cmp[f]);
     const what = f === 0 ? 'init (before the first frame)' : `frame ${f} (bar ${old.bars[f - 1]})`;
     assert.equal(d, null, d && `${label}, ${what}: call ${d.i} differs\n  old:  ${JSON.stringify(d.old)}\n  host: ${JSON.stringify(d.host)}`);
     callsCompared += calls.length;
@@ -281,7 +327,8 @@ test('host proof 16: two bars at 60 fps (8 frames across bar 2 named; every fram
   const { old, host } = await prove('bar', BASE, { frames: 240, steps: PRESS });
   const named = [0, 1, 2, 3, 4, 5, 6, 7].map(k => old.bars.findIndex(b => b >= 1 + k / 8) + 1);
   assert.ok(named.every(f => f > 0) && new Set(named).size === 8, 'eight distinct frames in bar 2: ' + named);
-  for (const f of named) assert.deepEqual(host.rec.frames[f], old.rec.frames[f]);
+  for (const f of named) assert.deepEqual(host.cmp[f], old.cmp[f]);
+  assert.ok(named[0] >= FROM, 'the named frames are compared ones');
   assert.notDeepEqual(old.rec.frames[named[1]], old.rec.frames[named[0]], 'the frames move (the recording is not degenerate)');
   assert.ok(old.rec.frames.flat().some(c => c[0] === 'bufferData' || c[0] === 'bufferSubData'), 'the uploads are recorded');
   framesCompared.push(`bar: frames ${named.join(', ')} named, 240 frames in all`);
@@ -336,16 +383,17 @@ const showEnv = (time, search) => {
   return { pub, chans, knobs: Array(8).fill(null), globals: { BroadcastChannel: FakeChannel, navigator, location: { search } },
     feed() { pub.setKnobs(this.knobs); pub.tick(); } };
 };
-const proveEntry = (label, extra, frames, steps) => prove(label, entryQuery() + extra, { frames, env: showEnv, steps });
+// the seed is the proof's (the entry has none: the page then starts at 1, the adapter's rule the same)
+const proveEntry = (label, extra, frames, steps) => prove(label, entryQuery() + '&seed=7' + extra, { frames, env: showEnv, steps });
 
 test('host proof 16, the set entry: two bars on the shared clock and the line input, each trigger once', async () => {
   const { old } = await proveEntry('entry bar', '', 240, PRESS);
   assert.equal(old.qa['clock.state'].source, 'shared', 'the shared clock');
   assert.equal(old.win.__made[0].sharedState.state, 'locked', 'locked to the conductor');
   assert.equal(old.win.__qa.audioIn.source, 'line', 'the line input');
-  assert.equal(old.win.__qa.audioIn.device.label, 'BlackHole 2ch', "the entry's ?in=BlackHole picked");
-  assert.equal(old.win.__qa.audioIn.status, 'line', 'the line is open');
-  assert.equal(old.win.__qa.audioIn.device.deviceId, 'bh2', 'opened by its id');
+  // the page asks for the line but never reads it (the scene reads no audio), so audio-in never opens it
+  assert.equal(old.win.__qa.audioIn.requested, 'line', 'the line asked for');
+  assert.equal(old.win.__qa.audioIn.status, 'idle', 'the page never opens the line');
   assert.deepEqual(old.qa.triggerLog.map(e => [e.slot, e.fired]), TRIGGERED);
   framesCompared.push('entry: 240 frames');
 });
@@ -374,5 +422,6 @@ for (const [knob, n] of [['beat', 1], ...Object.entries(KNOB_OF)]) for (const v 
 
 test('host proof 16: totals', () => {
   assert.ok(callsCompared > 0);
-  console.log(`# compared ${callsCompared} GL calls; ${framesCompared.join('; ')}`);
+  console.log(`# compared ${callsCompared} GL calls (from frame ${FROM}); ${framesCompared.join('; ')}`);
+  for (const [k, xs] of earlyDiffs) console.log(`# not compared, ${k}: ${xs.size} distinct, e.g. ${[...xs][0]}`);
 });
