@@ -6,10 +6,16 @@
 //   lanes                            the beat lanes the scene answers (audio.due)
 //   knobs { name: default }          ?<name>Knob=N for the macro of that name (beatKnob is the host's, default 1)
 //   macroAliases                     ?speed= etc. for macros 1, 2, …
-//   detail [[key, lo, hi, default]]  whole-number options passed to init
-//   setup({ q, num, now })           page-only URL options read at load; controls(t) adds them to the frame's controls
-//   hud(m, v)                        the middle of the HUD line
+//   detail [[key, lo, hi, default]]  page options passed to init: whole numbers, or [key, lo, hi, default, 'real'],
+//                                    [key, true|false], [key, 'text'] or [key, 'text', [choices]] (host/options.js)
+//   setup({ q, num, now, win, doc, params, scene })   page-only URL options and furniture (a label overlay) at load;
+//                                    the controls(t) it returns adds to the frame's controls
+//   hud(m, v)                        the middle of the HUD line (hudLine(ctx), optional: the whole line, host/loop.js)
 //   qa({ S, params, state })         the scene's own __qa rows (qaTail: rows the page puts after view / metrics)
+// Optional seams, each filled from the scene's own module (a scene without them runs as before):
+//   controls(ctx)                    sees the clock, params and raw knob / button events, release too (host/controls.js)
+//   beforeFrame(input, ctx)          shapes the input the scene's frame() gets (host/loop.js)
+//   seed({ q, num, random })         the scene's seed rule, in place of the host's 1..1e6, default 1 (host/options.js)
 import * as M29 from '../29-neon-tunnel-math.mjs';
 
 const knobsOf = (params, names) => Object.fromEntries([['beat', params.beatKnob], ...names.map(n => [n, params[n + 'Knob']])]);
@@ -68,6 +74,10 @@ const isObj = x => x !== null && typeof x === 'object' && !Array.isArray(x);
 const isStr = x => typeof x === 'string' && x.length > 0;
 const isNum = x => typeof x === 'number' && Number.isFinite(x);
 const KNOB_NAME = /^[a-z][a-zA-Z0-9]*$/;
+const isDetail = d => Array.isArray(d) && isStr(d[0]) && (
+  ((d.length === 4 || (d.length === 5 && d[4] === 'real')) && d.slice(1, 4).every(isNum)) ||
+  (d.length === 2 && typeof d[1] === 'boolean') ||
+  ((d.length === 2 || (d.length === 3 && Array.isArray(d[2]) && d[2].every(c => typeof c === 'string') && d[2].includes(d[1]))) && typeof d[1] === 'string'));
 export function checkAdapter(a) {
   if (!isObj(a)) return 'HOST must be an object (the shape of an ADAPTERS entry in host/adapters.js)';
   for (const k of ['title', 'hudName', 'surface']) if (!isStr(a[k])) return `HOST.${k} must be a non-empty string`;
@@ -77,9 +87,9 @@ export function checkAdapter(a) {
   if (!isObj(a.knobs) || !Object.entries(a.knobs).every(([k, n]) => KNOB_NAME.test(k) && Number.isInteger(n) && n >= 1 && n <= 8))
     return 'HOST.knobs must be { macroName: knob number 1..8 }';
   if (!Array.isArray(a.macroAliases) || !a.macroAliases.every(isStr)) return 'HOST.macroAliases must be an array of names';
-  if (!Array.isArray(a.detail) || !a.detail.every(d => Array.isArray(d) && d.length === 4 && isStr(d[0]) && d.slice(1).every(isNum)))
-    return 'HOST.detail must be an array of [key, lo, hi, default]';
+  if (!Array.isArray(a.detail) || !a.detail.every(isDetail))
+    return "HOST.detail must be an array of [key, lo, hi, default] (+ 'real'), [key, true|false] or [key, 'text', [choices]?]";
   for (const k of ['hud', 'qa']) if (typeof a[k] !== 'function') return `HOST.${k} must be a function`;
-  for (const k of ['setup', 'qaTail']) if (a[k] !== undefined && typeof a[k] !== 'function') return `HOST.${k} must be a function when given`;
+  for (const k of ['setup', 'qaTail', 'hudLine', 'controls', 'beforeFrame', 'seed']) if (a[k] !== undefined && typeof a[k] !== 'function') return `HOST.${k} must be a function when given`;
   return null;
 }
