@@ -10,6 +10,12 @@ with a controller. Read your role's rules before you do anything:
 - On the box (testing, and the work the box owns):
   `docs/AGENT_PUGGIE.md`
 
+If the `hc` command works where you run (herdr-core: the Herdr app,
+the phones), you start helpers that build as `hc` terminals the user
+can see, never as sub-agents inside your own session. How:
+"A worker is a terminal the user can see" in
+`docs/AGENT_MAC_BUILDERS.md`, and `hc --skill`.
+
 Two teams write to this repo. `docs/TEAMS.md` says who owns which
 files and which open task. Every pull request gets the box's QA run
 before the user merges it.
