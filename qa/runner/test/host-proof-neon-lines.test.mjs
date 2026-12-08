@@ -320,6 +320,7 @@ function sameFrames(label, old, host) {
 //            no .step (hitStep: false); the host's is Clock.qaEvents(clock) alone, set by audio-in after the adapter
 //   energy   the host reads audio-in's energy every frame; the page never reads it (the scene uses no audio)
 //   audioIn  for the same reason the page's audio-in never builds its analyser or opens its input (status idle)
+// and beatWeight under ?qaConfidence only (the page has no no-beat mode). The user's ruling, 8 Dec.
 // What the box's shared beat-match row reads from two of them is compared: the clock's hits as { time, lane }, and
 // audioIn's now, source, fallback and error.
 const HOST_ONLY = new Set(['clock', 'releaseTrigger']), NOT_COMPARED = new Set(['events', 'energy', 'audioIn']);
@@ -329,8 +330,10 @@ function sameQa(label, old, host) {
   const ko = Object.keys(old.qa), kh = Object.keys(host.qa);
   assert.deepEqual(ko.filter(k => !kh.includes(k)), [], `${label}: every __qa field of the page is on the host`);
   assert.deepEqual(kh.filter(k => !ko.includes(k)).filter(k => !HOST_ONLY.has(k)), [], `${label}: the host adds only ${[...HOST_ONLY]}`);
+  // beatWeight: the host applies ?qaConfidence (no-beat mode), the page never reads it; the scene reads no beat weight
+  const forced = /[?&]qaConfidence=/.test(old.win.location.search);
   for (const k of ko) {
-    if (NOT_COMPARED.has(k)) continue;
+    if (NOT_COMPARED.has(k) || (forced && k === 'beatWeight')) continue;
     assert.deepEqual(host.qa[k], old.qa[k], `${label}: __qa.${k}`);
   }
   assert.deepEqual(beatMatchView(host.qa), beatMatchView(old.qa), `${label}: what the shared beat-match row reads`);

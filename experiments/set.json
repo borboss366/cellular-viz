@@ -9,7 +9,7 @@
     { "name": "Paint Pour", "page": "24-paint-pour.html", "query": { "beatFx": "0", "pulseKnob": "2", "pulse": "1", "tilt": "0", "tiltKnob": "3", "bleedKnob": "4" } },
     { "name": "Riemann Ribbon", "page": "11-riemann-show.html", "query": { "scene": "ribbon" } },
     { "name": "EQ Calibrate", "page": "27-eq-calibrate.html", "query": { "kick": "1", "beatKnob": null } },
-    { "name": "Neon Lines", "page": "16-neon-lines.html", "query": { "thickKnob": "2" } },
+    { "name": "Neon Lines", "page": "scene.html", "query": { "s": "16-neon-lines", "thickKnob": "2" } },
     { "name": "Little Bang Beamline", "page": "18-little-bang.html", "query": { "scene": "beamline", "speedKnob": "2" } },
     { "name": "Aurora", "page": "scene.html", "query": { "s": "28-aurora", "heightKnob": "2", "colourKnob": "3" } },
     { "name": "Little Bang Tunnel", "page": "scene.html", "query": { "s": "18-little-bang-2", "speedKnob": "2" } },
