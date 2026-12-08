@@ -157,9 +157,10 @@ function fakeWin(search, time) {
 
 // ---------------------------------------------------------------- one run of one page
 let runN = 0;
+const REAL = Object.fromEntries(['BroadcastChannel', 'navigator', 'location'].map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
 const realPerf = Object.getOwnPropertyDescriptor(globalThis, 'performance');
 // kind 'old': 28-aurora.html; 'host': scene.html?s=28-aurora. steps(ctx, i) runs before frame i (presses, knobs)
-async function runPage(kind, query, { frames, steps = () => {} } = {}) {
+async function runPage(kind, query, { frames, steps = () => {}, env = null } = {}) {
   const n = ++runN, time = steppedTime(), rec = recordingGL();
   const pageName = kind === 'old' ? '28-aurora.html' : 'scene.html';
   const search = kind === 'old' ? query : `?s=28-aurora&${query.slice(1)}`;
@@ -168,6 +169,8 @@ async function runPage(kind, query, { frames, steps = () => {} } = {}) {
   // clock.js and audio-in.js read root.performance and root.AudioContext: the stepped ones, for this run only
   Object.defineProperty(globalThis, 'performance', { value: win.performance, configurable: true, writable: true });
   globalThis.AudioContext = fakeAudioContext(time);
+  const shared = env && env(time, search);
+  if (shared) for (const [k, v] of Object.entries(shared.globals)) Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
   try {
     delete require.cache[CLOCK]; delete require.cache[AUDIO];
     win.Clock = require(CLOCK); win.AudioIn = require(AUDIO);
@@ -188,8 +191,8 @@ async function runPage(kind, query, { frames, steps = () => {} } = {}) {
     doc.els.get('play').click();   // ?capture=1: panic.js presses Play once
     const bars = [];
     for (let i = 0; i < frames; i++) {
-      steps({ win, doc, i, time });
-      time.step(FPS_MS); rec.mark(); win.runFrames();
+      steps({ win, doc, i, time, shared });
+      time.step(FPS_MS); if (shared) shared.feed(); rec.mark(); win.runFrames();
       bars.push(win.__qaNowBars);
     }
     const qa = snapshotQa(win);
@@ -198,6 +201,7 @@ async function runPage(kind, query, { frames, steps = () => {} } = {}) {
   } finally {
     Object.defineProperty(globalThis, 'performance', realPerf);
     delete globalThis.AudioContext;
+    if (shared) for (const k of Object.keys(shared.globals)) { if (REAL[k]) Object.defineProperty(globalThis, k, REAL[k]); else delete globalThis[k]; }
   }
 }
 
@@ -299,6 +303,79 @@ for (const [knob, n] of [['beat', 1], ['height', 2], ['colour', 3]]) for (const 
     const c = old.qa.aurora.controls;
     if (knob === 'beat') assert.equal(c.beatGain, v ? 3 : 0); else assert.equal(c[knob], v);
     framesCompared.push(`clock.knob(${n})=${v}: frame 30 named, 30 frames`);
+  });
+}
+
+// ---------------------------------------------------------------- the set entry's own query (stage 2)
+// The show opens Aurora with set.json's entry: ?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1 and its
+// knob options, read here from set.json itself (with or without the switch to scene.html), so the proof follows the
+// entry. Stand-ins, the same on both runs: the conductor (clock.js's own Clock.publish over a recording
+// BroadcastChannel, a locked 120-bpm clock from the first frame, the controller's knob row), and the line input
+// (navigator.mediaDevices with a "BlackHole 2ch" device, its stream into the analyser above). location is the page's,
+// so clock.js and audio-in.js read the entry's options as in a browser.
+const SetLib = require('../../../experiments/set.js');
+const SET = JSON.parse(fs.readFileSync(new URL('set.json', EXP), 'utf8'));
+const ENTRY = SET.scenes.find(e => e.name === 'Aurora');
+const entryQuery = () => {
+  const u = new URL(SetLib.buildUrl(SET, ENTRY), 'http://x/');
+  assert.ok(ENTRY.page === '28-aurora.html' || (ENTRY.page === 'scene.html' && u.searchParams.get('s') === '28-aurora'), 'the entry opens Aurora: ' + ENTRY.page);
+  u.searchParams.delete('s');
+  return '?' + u.searchParams.toString();
+};
+const KNOB_OF = Object.fromEntries(Object.entries(ENTRY.query).filter(([k]) => /Knob$/.test(k)).map(([k, v]) => [k.slice(0, -4), +v]));
+const showEnv = (time, search) => {
+  const chans = [], Clock = require(CLOCK);
+  class FakeChannel { constructor(name) { this.name = name; this.onmessage = null; chans.push(this); } postMessage() {} close() {} }
+  const BPM = 120, t0 = time.T;
+  const beats = () => (time.T - t0) / 1000 * BPM / 60;
+  const conductor = { ctx: {}, playing: true, jumps: [], settings: { bpb: 4 }, now: () => beats(),
+    read() { const b = beats(); return { beats: b, bpm: BPM, phase: b % 1, bar: Math.floor(b / 4), beatInBar: Math.floor(b % 4), confidence: 1 }; },
+    get trackerState() { return { state: 'locked' }; } };
+  const pub = Clock.publish(conductor, { post: m => { for (const c of chans) if (c.name === 'cellular-viz-clock' && c.onmessage) c.onmessage({ data: m }); }, epochNow: () => time.T, timers: false });
+  // the Mac's default input first, so the pick is ?in='s doing
+  const devs = [{ kind: 'audioinput', deviceId: 'default', label: 'MacBook Pro Microphone', groupId: 'm' }, { kind: 'audioinput', deviceId: 'bh2', label: 'BlackHole 2ch', groupId: 'g' }];
+  const navigator = { mediaDevices: { enumerateDevices: async () => devs, getUserMedia: async c => ({ constraints: c, getTracks: () => [] }) } };
+  // the analyser's kick pulse is the line's sound: the stream source connects into it like the metronome's master
+  const AC = globalThis.AudioContext;
+  AC.prototype.createMediaStreamSource = function (stream) { return { stream, connect() {}, disconnect() {} }; };
+  return { pub, chans, knobs: Array(8).fill(null), globals: { BroadcastChannel: FakeChannel, navigator, location: { search } },
+    feed() { pub.setKnobs(this.knobs); pub.tick(); } };
+};
+const proveEntry = (label, extra, frames, steps) => prove(label, entryQuery() + extra, { frames, env: showEnv, steps });
+
+test('host proof 28, the set entry: two bars on the shared clock and the line input, both triggers', async () => {
+  const { old } = await proveEntry('entry bar', '', 240, ({ win, i }) => { if (i === 130) win.__qa.pressTrigger(1); if (i === 170) win.__qa.pressTrigger(2); });
+  assert.equal(old.qa['clock.state'].source, 'shared', 'the shared clock');
+  assert.equal(old.win.__qa.clock.sharedState.state, 'locked', 'locked to the conductor');
+  assert.equal(old.win.__qa.audioIn.source, 'line', 'the line input');
+  assert.equal(old.win.__qa.audioIn.device.label, 'BlackHole 2ch', 'the entry\'s ?in=BlackHole picked');
+  assert.equal(old.win.__qa.audioIn.status, 'line', 'the line is open');
+  assert.equal(old.win.__qa.audioIn.device.deviceId, 'bh2', 'opened by its id');
+  assert.ok(old.qa.aurora.ripplesStarted >= 6, 'the kicks rippled: ' + old.qa.aurora.ripplesStarted);
+  assert.deepEqual(old.qa.triggerLog.map(e => [e.slot, e.fired]), [['trigger1', true], ['trigger2', true]]);
+  framesCompared.push('entry: 240 frames');
+});
+
+test('host proof 28, the set entry: no-beat mode (&qaConfidence=0), one second', async () => {
+  const { old } = await proveEntry('entry no-beat', '&qaConfidence=0', 60);
+  assert.ok(old.qa.aurora.w < 0.5, 'the beat weight fell: ' + old.qa.aurora.w);
+  framesCompared.push('entry no-beat: 60 frames');
+});
+
+// each knob the entry names, plus the beat (beatKnob=1 from the defaults), at both ends: the conductor's row holds
+// 0.5 from the start, then the end from frame 10, through the pick-up
+test('host proof 28, the set entry: its knobs are the ones these tests turn', () => {
+  assert.deepEqual(KNOB_OF, { height: 2, colour: 3 }); assert.equal(SET.defaults.beatKnob, '1');
+});
+for (const [knob, n] of [['beat', 1], ...Object.entries(KNOB_OF)]) for (const v of [0, 1]) {
+  test(`host proof 28, the set entry: knob ${n} (${knob}) at ${v}, from the conductor`, async () => {
+    const { old } = await proveEntry(`entry ${knob}Knob=${v}`, '', 30, ({ i, shared }) => {
+      if (i === 0) shared.knobs[n - 1] = 0.5;
+      if (i === 10) shared.knobs[n - 1] = v;
+    });
+    const c = old.qa.aurora.controls;
+    if (knob === 'beat') assert.equal(c.beatGain, v ? 3 : 0); else assert.equal(c[knob], v);
+    framesCompared.push(`entry knob ${n}=${v}: 30 frames`);
   });
 }
 
