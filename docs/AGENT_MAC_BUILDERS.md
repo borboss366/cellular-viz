@@ -55,6 +55,41 @@ and contradictions between the repo and a brief.
 - State lives in the repo and the pull requests, not in a session. A
   new session must be able to continue from them alone.
 
+### A worker is a terminal the user can see
+
+A worker is **its own Claude Code session in its own terminal**,
+started through the tool you run under. It is not a sub-agent you
+start inside your own session (the Agent or Task tool). The user
+cannot see those, cannot read or steer them from the app or the
+phone, and they leave nothing behind when your session ends.
+
+Find out which tool you are in before you start one:
+
+- **Under herdr-core** (the Herdr app, the phone; the `hc` command
+  works and `hc ls` lists you): run `hc --skill` once and follow it.
+  In short, from the head's terminal:
+  - a worktree for the task, then
+    `hc run --bg --name <task> --cwd <worktree> "zsh -lic claude"`
+    (the login shell gives it Homebrew, node and `gh`; a name is
+    a-z, 0-9, `-`, `_`);
+  - `hc send <task> "<the written task>"` gives it its task;
+  - `hc wait --children` waits for your workers, `hc read <task>`
+    prints one's screen without disturbing it;
+  - it is your child: it ends when your own program ends, and it
+    types a note to you when it stops. Do not pass
+    `--outlive-parent` unless the user asks.
+- **Under the herdr TUI** (the `herdr` command, panes and tabs):
+  `herdr pane split` and `herdr agent start`, as before.
+- If neither command works, say so and ask. Do not fall back to
+  sub-agents for building.
+
+Sub-agents inside your own session are fine for looking things up:
+searching the code, reading a long file, checking a claim. Not for
+anything that writes to the repo.
+
+One piece of work that does not split (three small pull requests
+one after another, say) needs no worker at all: do it yourself.
+
 ## Getting work in
 
 - Branches start with `mac/`. One pull request per task, saying the
@@ -76,10 +111,12 @@ TUI. The same rules apply. What is particular to them:
 
 - **One full clone per phone**, never a worktree of another checkout
   and never the show checkout: `~/cv-phone/cellular-viz`,
-  `~/cv-phone2/cellular-viz`. Inside it, one worktree per task as
-  usual.
+  `~/cv-phone2/viz-phone2` (the second clone's folder has its own
+  name, so the two spaces can be told apart on a phone). Inside it,
+  one worktree per task as usual.
 - **How one is started**, from inside its clone:
-  `hc run --bg "zsh -lic claude"`. The login shell gives the session
+  `hc run --bg "zsh -lic claude"`, or from a pane of a space in the
+  Herdr app: `claude`. The login shell gives the session
   the user's normal path (Homebrew, node, `gh`); herdr-core's own
   path has none of it. `hc ls` lists them, `hc get <t>` shows the
   folder, `hc read <t>` prints the screen without sending anything.
