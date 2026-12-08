@@ -27,6 +27,18 @@ function applyLook(doc, adapter) {
 }
 const byId = (doc, id) => (doc && typeof doc.getElementById === 'function' ? doc.getElementById(id) : null);
 const calm = (win, reason) => { if (win.__panic) win.__panic.calm(reason); };
+// a 32-bit random number from the browser's crypto, 0 without it (the adapter's rule then keeps its fixed seed)
+function randomU32(win) {
+  const c = win.crypto;
+  if (!c || typeof c.getRandomValues !== 'function') return 0;
+  const a = new Uint32Array(1); c.getRandomValues(a); return a[0];
+}
+function writeSeed(win, seed) {
+  try {
+    const u = new URL(win.location.href); u.searchParams.set('seed', String(seed));
+    win.history.replaceState(win.history.state, '', u);
+  } catch (e) {}
+}
 const logError = (win, e) => { if (win.console) win.console.error(e); };
 
 export function startHost({ window: win, document: doc, canvas = null, gl = null, Clock = win.Clock, AudioIn = win.AudioIn, name, mod, adapter = adapterFor(name), search }) {
@@ -40,8 +52,11 @@ export function startHost({ window: win, document: doc, canvas = null, gl = null
   win.__qaNextDrop = b => win.__qaSectionDrop(b, dropS, dropAt);
   win.__qa = win.__qa || {};
 
-  const { params, q, num } = readOptions(search !== undefined ? search : win.location.search, { MACROS: mod.MACROS, adapter });
-  const extraControls = adapter.setup ? adapter.setup({ q, num, now }) : null;
+  const { params, q, num, seedWrite } = readOptions(search !== undefined ? search : win.location.search, { MACROS: mod.MACROS, adapter, random: () => randomU32(win) });
+  // a seed the adapter's rule picked goes into the address bar, so a reload or a copied link brings the same look back
+  if (seedWrite) writeSeed(win, params.seed);
+  // setup: page-only options, and the page's own furniture (a label overlay): it sees the window, document and scene
+  const extraControls = adapter.setup ? adapter.setup({ q, num, now, win, doc, params, scene }) : null;
 
   // ---------- the shared clock and audio-in ----------
   const clock = Clock.create({ source: q('clock') || 'metronome', settings: params });

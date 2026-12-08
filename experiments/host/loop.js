@@ -2,6 +2,12 @@
 // rAF callback, the next frame booked before drawing, the beat lanes through audio.due (logged in __qa.beatLog), the
 // beat weight and energy from audio-in, the scene's frame(), the HUD; a frame that throws is logged and reported to
 // panic.js (3 in a second → the calm fallback).
+//
+// The before-frame seam: an adapter's beforeFrame(input, ctx) gets the frame's input as the host built it and ctx
+// { t, beats, hits (this frame's lane hits, as audio.due gave them), audio, clock, params, state } and returns the
+// input the scene's frame() gets (the scene's own shape: a kick count instead of ages, envelopes, …).
+// The HUD line: an adapter's hudLine({ m, v, beats, bar, playing, params, clock, fps, canvas }) owns the whole text;
+// without it the host's two lines as before. The HUD never throws into the frame: a failing line shows its error.
 export function createLoop({ win, canvas, hud, mod, adapter, params, clock, audio, state, controls, errors, now }) {
   const scene = mod.default;
   const lanes = adapter.lanes;
@@ -50,16 +56,26 @@ export function createLoop({ win, canvas, hud, mod, adapter, params, clock, audi
     const w = audio.bw && Number.isFinite(audio.bw.w) ? audio.bw.w : audio.beatWeight();   // the weight frameStart stepped
     const energy = audio.readEnergy();
     win.__qaNowBars = beats / params.bpb;
-    scene.frame({ target: null, t: t / 1000, beats, bpb: params.bpb, bpm: params.bpm, controls: controls(t), now: t, ...ins, beatWeight: w, energy });
+    let input = { target: null, t: t / 1000, beats, bpb: params.bpb, bpm: params.bpm, controls: controls(t), now: t, ...ins, beatWeight: w, energy };
+    if (adapter.beforeFrame) input = adapter.beforeFrame(input, { t, beats, hits, audio, clock, params, state });
+    scene.frame(input);
     frames++;
     if (t - lastFpsTime > 500) { fps = Math.round(frames * 1000 / (t - lastFpsTime)); frames = 0; lastFpsTime = t; }
     if (t - lastHud > 200 && params.labels && hud) {
       lastHud = t;
-      const m = scene.qa.metrics, v = scene.qa.view, s = clock.playing ? '▶' : (clock.ctx ? '■' : 'tap ▶ Play');
-      const bar = ((Math.floor(beats / params.bpb) % 16) + 16) % 16;
-      hud.textContent = `${adapter.hudName} · bar ${bar}/16${adapter.hud(m, v)} · g ${m.beat.g.toFixed(2)} · ${params.bpm} bpm · ${s}\n` +
-        `${canvas.width}×${canvas.height} (${adapter.surface} ${v.render[0]}×${v.render[1]}${v.floatTargets ? '' : ', 8-bit'}) · ${fps} fps`;
+      try { hud.textContent = hudText(beats); }
+      catch (e) { hud.textContent = `${adapter.hudName} · HUD error: ${e && e.message}`; }
     }
+  }
+  function hudText(beats) {
+    const m = scene.qa.metrics || {}, v = scene.qa.view || {};
+    const bar = ((Math.floor(beats / params.bpb) % 16) + 16) % 16;
+    if (adapter.hudLine) return adapter.hudLine({ m, v, beats, bar, playing: clock.playing, params, clock, fps, canvas });
+    const s = clock.playing ? '▶' : (clock.ctx ? '■' : 'tap ▶ Play');
+    const g = m.beat && Number.isFinite(m.beat.g) ? ` · g ${m.beat.g.toFixed(2)}` : '';
+    const r = Array.isArray(v.render) ? ` ${v.render[0]}×${v.render[1]}` : '';
+    return `${adapter.hudName} · bar ${bar}/16${adapter.hud(m, v)}${g} · ${params.bpm} bpm · ${s}\n` +
+      `${canvas.width}×${canvas.height} (${adapter.surface}${r}${v.floatTargets ? '' : ', 8-bit'}) · ${fps} fps`;
   }
 
   return {

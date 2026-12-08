@@ -2,6 +2,15 @@
 // Play / Mute / Fullscreen, the BPM slider, and each frame's controls object (the knobs through the pick-up, else
 // the sliders / ?macroN; the macro named 'intensity' through the module's intensityOf; the beat gain).
 // Every listener goes through on(), so dispose() removes them all.
+//
+// The controls seam: an adapter's controls(ctx) is called once, with ctx { clock, params, scene, now, knob(n, fallback)
+// (knob n through its own pick-up, else fallback), press(i, holdMs), release(i), setMacro(i, v), sync() }, and returns
+// { frame(c, t), event(ev) }, both optional. frame gets this frame's controls after the host's and returns them (it
+// may add or change fields). event gets every raw input before the host acts on it: { type: 'macro', i, v, via
+// 'slider' | 'qa' }, { type: 'press' | 'release', i, holdMs, via 'button' | 'key' | 'qa', e }, { type: 'down' | 'up',
+// i, via 'button', e } (pointerdown; pointerup, pointercancel, pointerleave) and { type: 'keyup', key, e }; it returns
+// true when it handled one, and the host then does nothing more with it. Only a scene with the seam gets the release
+// listeners; one without it runs exactly as before.
 import { knobOr, beatGainOf, pickupCreate } from './knobs.js';
 
 export function createControls({ win, doc, mod, adapter, params, clock, state, now, extraControls = null }) {
@@ -30,12 +39,18 @@ export function createControls({ win, doc, mod, adapter, params, clock, state, n
     });
   }
 
-  function setMacro(i, v) {
+  let seam = null;
+  const handled = ev => !!(seam && typeof seam.event === 'function' && seam.event(ev));
+  const applyMacro = (i, v) => { params.macro[i - 1] = Math.max(0, Math.min(1, +v)); sync(); return params.macro[i - 1]; };
+  function setMacro(i, v, via = 'qa') {
     if (!(i >= 1 && i <= MACROS.length)) return null;
-    params.macro[i - 1] = Math.max(0, Math.min(1, +v)); sync(); return params.macro[i - 1];
+    if (handled({ type: 'macro', i, v: +v, via })) return params.macro[i - 1];
+    return applyMacro(i, v);
   }
-  const pressTrigger = (i, holdMs = 0) => scene.press(i, holdMs, now());
-  const releaseTrigger = i => scene.release(i, now());
+  const press = (i, holdMs = 0) => scene.press(i, holdMs, now());
+  const release = i => (typeof scene.release === 'function' ? scene.release(i, now()) : false);
+  const pressTrigger = (i, holdMs = 0, via = 'qa', e) => (handled({ type: 'press', i, holdMs, via, e }) ? true : press(i, holdMs));
+  const releaseTrigger = (i, via = 'qa', e) => (handled({ type: 'release', i, via, e }) ? true : release(i));
   function sync() {
     for (let i = 1; i <= MACROS.length; i++) {
       const s = $('m' + i), o = $('m' + i + 'Out');
@@ -49,19 +64,27 @@ export function createControls({ win, doc, mod, adapter, params, clock, state, n
   }
 
   function wire() {
-    for (let i = 1; i <= MACROS.length; i++) on($('m' + i), 'input', e => setMacro(i, parseFloat(e.target.value)));
-    for (let i = 1; i <= TRIGGERS.length; i++) on($('t' + i), 'click', () => pressTrigger(i));
+    for (let i = 1; i <= MACROS.length; i++) on($('m' + i), 'input', e => setMacro(i, parseFloat(e.target.value), 'slider'));
+    for (let i = 1; i <= TRIGGERS.length; i++) on($('t' + i), 'click', e => pressTrigger(i, 0, 'button', e));
+    const typing = e => e.target && (e.target.tagName === 'TEXTAREA' || (e.target.tagName === 'INPUT' && e.target.type === 'text'));
     on(win, 'keydown', e => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.target && (e.target.tagName === 'TEXTAREA' || (e.target.tagName === 'INPUT' && e.target.type === 'text'))) return;
+      if (typing(e)) return;
       const k = keys.indexOf(e.key.toLowerCase());
-      if (k >= 0) { e.preventDefault(); pressTrigger(k + 1); }
+      if (k >= 0) { e.preventDefault(); pressTrigger(k + 1, 0, 'key', e); }
     });
+    if (seam && typeof seam.event === 'function') {
+      for (let i = 1; i <= TRIGGERS.length; i++) {
+        on($('t' + i), 'pointerdown', e => handled({ type: 'down', i, via: 'button', e }));
+        for (const t of ['pointerup', 'pointercancel', 'pointerleave']) on($('t' + i), t, e => handled({ type: 'up', i, via: 'button', e }));
+      }
+      on(win, 'keyup', e => { if (!typing(e)) handled({ type: 'keyup', key: e.key, e }); });
+    }
     on($('bpm'), 'input', e => { params.bpm = parseFloat(e.target.value); sync(); });
     const play = $('play');
     on(play, 'click', () => {
       if (clock.playing) { clock.stop(); play.textContent = '▶ Play'; }
-      else { clock.start(); state.clockStart = now(); scene.reset(); play.textContent = '■ Stop'; }
+      else { clock.start(); state.clockStart = now(); if (typeof scene.reset === 'function') scene.reset(); play.textContent = '■ Stop'; }
     });
     on($('mute'), 'click', () => { params.muted = !params.muted; clock.setMuted(params.muted); sync(); });
     on($('full'), 'click', () => {
@@ -81,9 +104,14 @@ export function createControls({ win, doc, mod, adapter, params, clock, state, n
     });
     c.beatGain = state.qaBeatG !== null ? state.qaBeatG : beatGainOf(clock, params.beatKnob, params.beatGain);
     if (extraControls) Object.assign(c, extraControls(t));
-    return (state.ctlNow = c);
+    return (state.ctlNow = seam && typeof seam.frame === 'function' ? seam.frame(c, t) : c);
   }
 
+  if (typeof adapter.controls === 'function') {
+    const own = {};   // the seam's knobs have their own pick-up, apart from the macros'
+    const knob = (n, fallback) => knobOr(clock, own[n] || (own[n] = pickupCreate()), n, fallback);
+    seam = adapter.controls({ clock, params, scene, now, knob, press, release, setMacro: applyMacro, sync }) || null;
+  }
   build(); wire();
   return { setMacro, pressTrigger, releaseTrigger, sync, controls, dispose() { while (offs.length) offs.pop()(); } };
 }
