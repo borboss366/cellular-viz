@@ -1,0 +1,227 @@
+{
+  "version": 1,
+  "id": "38-singing-garden",
+  "page": "scene",
+  "note": "38 Singing Garden, on the scene host: scene.html?s=38-singing-garden, knobs beat 1, spin 2 (the box has no controller: the variants set the spiral's speed through ?spin=). Five flowers with faces on bendy stems in front of a slow rainbow spiral; the mouths follow the bands (bass: a round O, highs: a wide E), the whole garden bounces on each kick (a damped spring: squash, rebound). voiceO / voiceE hold the voice with ?qaBass= / ?qaHigh= so the stills show each mouth exactly. Stills: both ends of the beat knob (g0/g3) and the spin knob (spin0/spin1), no-beat (?qaConfidence=0). Shared passes: the defaults only (g1). The default pass is off because scene.html with no ?s= is not a scene.",
+  "params": {
+    "s": "38-singing-garden",
+    "capture": "1",
+    "labels": "0",
+    "seed": "1",
+    "beatKnob": "1",
+    "spinKnob": "2"
+  },
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "g1",
+      "params": {}
+    },
+    {
+      "name": "g0",
+      "params": {
+        "beatGain": 0
+      }
+    },
+    {
+      "name": "g3",
+      "params": {
+        "beatGain": 3
+      }
+    },
+    {
+      "name": "nobeat",
+      "params": {
+        "qaConfidence": 0
+      }
+    },
+    {
+      "name": "spin0",
+      "params": {
+        "spin": 0
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "spin1",
+      "params": {
+        "spin": 1
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "voiceO",
+      "params": {
+        "qaBass": 1,
+        "qaHigh": 0
+      }
+    },
+    {
+      "name": "voiceE",
+      "params": {
+        "qaBass": 0,
+        "qaHigh": 1
+      }
+    }
+  ],
+  "shared": {
+    "variants": [
+      "g1"
+    ],
+    "default": false
+  },
+  "values": {
+    "g": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
+    "w": "__qa.garden && __qa.garden.w !== undefined && __qa.garden.w !== null ? __qa.garden.w : -1",
+    "kicks": "__qa.garden && __qa.garden.kicks !== undefined && __qa.garden.kicks !== null ? __qa.garden.kicks : -1",
+    "kicksFromEnergy": "__qa.garden && __qa.garden.kicksFromEnergy !== undefined && __qa.garden.kicksFromEnergy !== null ? __qa.garden.kicksFromEnergy : -1",
+    "squashPeak": "__qa.garden && __qa.garden.squashPeak !== undefined && __qa.garden.squashPeak !== null ? __qa.garden.squashPeak : -1",
+    "stretchPeak": "__qa.garden && __qa.garden.stretchPeak !== undefined && __qa.garden.stretchPeak !== null ? __qa.garden.stretchPeak : -1",
+    "oPeak": "__qa.garden && __qa.garden.oPeak !== undefined && __qa.garden.oPeak !== null ? __qa.garden.oPeak : -1",
+    "ePeak": "__qa.garden && __qa.garden.ePeak !== undefined && __qa.garden.ePeak !== null ? __qa.garden.ePeak : -1",
+    "o": "__qa.garden && __qa.garden.o !== undefined && __qa.garden.o !== null ? __qa.garden.o : -1",
+    "e": "__qa.garden && __qa.garden.e !== undefined && __qa.garden.e !== null ? __qa.garden.e : -1",
+    "flowers": "__qa.garden && __qa.garden.flowers !== undefined && __qa.garden.flowers !== null ? __qa.garden.flowers : -1",
+    "spinRate": "__qa.garden && __qa.garden.spinRate !== undefined && __qa.garden.spinRate !== null ? __qa.garden.spinRate : -1",
+    "squashCap": "__qa.comfort ? __qa.comfort.SQUASH_MAX : -1",
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.capture",
+      "equals": 1,
+      "name": "capture=1: the capture layout is on"
+    },
+    {
+      "metric": "value.g",
+      "equals": 0,
+      "variant": "g0",
+      "name": "?beatGain=0: g 0"
+    },
+    {
+      "metric": "value.g",
+      "equals": 3,
+      "variant": "g3",
+      "name": "?beatGain=3: g 3 (the top of the beat knob)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "nobeat",
+        "spin0",
+        "spin1",
+        "voiceO",
+        "voiceE"
+      ],
+      "name": "no knob turned: g 1"
+    },
+    {
+      "metric": "value.flowers",
+      "equals": 5,
+      "name": "five flowers"
+    },
+    {
+      "metric": "value.kicks",
+      "min": 8,
+      "variant": [
+        "g1",
+        "g3",
+        "spin0",
+        "spin1",
+        "voiceO",
+        "voiceE"
+      ],
+      "name": "the clock's kicks reach the scene"
+    },
+    {
+      "metric": "value.squashPeak",
+      "min": 0.05,
+      "variant": [
+        "g1",
+        "g3",
+        "spin0",
+        "spin1"
+      ],
+      "name": "the garden bounces on the kick"
+    },
+    {
+      "metric": "value.squashPeak",
+      "max": 0.32,
+      "variant": [
+        "g1",
+        "g3"
+      ],
+      "name": "the bounce stays under its cap (SQUASH_MAX 0.32)"
+    },
+    {
+      "metric": "value.squashPeak",
+      "equals": 0,
+      "variant": "g0",
+      "name": "g 0: no bounce"
+    },
+    {
+      "metric": "value.stretchPeak",
+      "min": 0.01,
+      "variant": [
+        "g1",
+        "g3"
+      ],
+      "name": "it rebounds (a spring, not a step)"
+    },
+    {
+      "metric": "value.oPeak",
+      "min": 0.9,
+      "variant": "voiceO",
+      "name": "?qaBass=1: the round O"
+    },
+    {
+      "metric": "value.ePeak",
+      "min": 0.9,
+      "variant": "voiceE",
+      "name": "?qaHigh=1: the wide E"
+    },
+    {
+      "metric": "value.spinRate",
+      "equals": 0.25,
+      "variant": "spin0",
+      "name": "spin knob at 0: a quarter of the speed"
+    },
+    {
+      "metric": "value.spinRate",
+      "equals": 3,
+      "variant": "spin1",
+      "name": "spin knob at 1: three times the speed"
+    },
+    {
+      "metric": "value.spinRate",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "voiceO",
+        "voiceE"
+      ],
+      "name": "spin knob untouched: 1"
+    }
+  ],
+  "testSet": {
+    "name": "Singing Garden",
+    "page": "scene.html",
+    "query": {
+      "s": "38-singing-garden",
+      "spinKnob": "2"
+    }
+  }
+}
