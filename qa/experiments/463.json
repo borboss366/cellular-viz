@@ -2,7 +2,7 @@
   "version": 1,
   "id": "36-paw-walk",
   "page": "scene",
-  "note": "36 Paw Walk, on the scene host: scene.html?s=36-paw-walk, knobs beat 1, animal 2, pace 3, dusk 4 (the box has no controller: the variants set the macros through ?animal= / ?pace= / ?dusk=). One paw lands on each beat (pace 0: every other beat, pace 1: eighths), a ring from the newest paw on each kick; the paper turns to the next pastel pair every 16 bars. Stills: 8 frames across one bar on every run; both ends of each knob (g0/g3, dog, pace0/1, dusk1; the other ends are the defaults); no-beat (?qaConfidence=0). The paper is pastel by the user's ask, so the light rows are expected to read bright (disclosed in the PR). Shared passes: the defaults only (g1). The default pass is off because scene.html with no ?s= is not a scene.",
+  "note": "36 Paw Walk, on the scene host: scene.html?s=36-paw-walk, knobs beat 1, animal 2, pace 3, dusk 4 (the box has no controller: the variants set the macros through ?animal= / ?pace= / ?dusk=). One paw lands on each beat and a duck's webbed foot on each off-beat beside it (pace 0: every other beat, pace 1: eighths), a ring from the newest paw on each kick; the paper turns to the next pastel pair every 16 bars. Stills: 8 frames across one bar on every run; both ends of each knob (g0/g3, dog, pace0/1, dusk1; the other ends are the defaults); no-beat (?qaConfidence=0). The paper is pastel by the user's ask, so the light rows are expected to read bright (disclosed in the PR). Shared passes: the defaults only (g1). The default pass is off because scene.html with no ?s= is not a scene.",
   "params": {
     "s": "36-paw-walk",
     "capture": "1",
@@ -97,7 +97,9 @@
     "size": "__qa.paws && __qa.paws.size !== undefined && __qa.paws.size !== null ? __qa.paws.size : -1",
     "palette": "__qa.paws && __qa.paws.palette || ''",
     "pressCap": "__qa.comfort ? __qa.comfort.PRESS_MAX : -1",
-    "capture": "__qa.capture && __qa.capture.on ? 1 : 0"
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
+    "duckSteps": "__qa.paws && __qa.paws.duckSteps !== undefined && __qa.paws.duckSteps !== null ? __qa.paws.duckSteps : -1",
+    "duckAlive": "__qa.paws && __qa.paws.duckAlive !== undefined && __qa.paws.duckAlive !== null ? __qa.paws.duckAlive : -1"
   },
   "gates": [
     {
@@ -205,6 +207,36 @@
       "metric": "value.maxAlive",
       "max": 52,
       "name": "no more prints than the trail holds"
+    },
+    {
+      "metric": "value.duckSteps",
+      "min": 8,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "dog",
+        "dusk1"
+      ],
+      "name": "the duck: a step on each off-beat, at least 8 in the run"
+    },
+    {
+      "metric": "value.duckAlive",
+      "min": 10,
+      "variant": [
+        "g1",
+        "dog",
+        "pace0",
+        "pace1",
+        "dusk1",
+        "dogdusk"
+      ],
+      "name": "the duck's trail shows beside the cat's: at least 10 duck feet"
+    },
+    {
+      "metric": "value.duckAlive",
+      "max": 40,
+      "name": "no more duck feet than its trail holds"
     },
     {
       "metric": "value.w",

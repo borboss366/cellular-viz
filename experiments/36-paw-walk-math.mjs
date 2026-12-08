@@ -28,7 +28,17 @@ const wrapPi = a => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 export function walkerAt(seed = 1) {
   // it starts near the middle heading sideways, so its first steps (the trail laid on the first frame) stay inside
   const x = (unit(seed, 4) - 0.5) * 1.2, y = (unit(seed, 5) - 0.5) * 0.4;
-  return { x, y, h: (unit(seed, 6) < 0.5 ? 0 : Math.PI) + (unit(seed, 7) - 0.5) * 0.6, side: 1, i: 0, n: 0 };
+  return { x, y, h: (unit(seed, 6) < 0.5 ? 0 : Math.PI) + (unit(seed, 7) - 0.5) * 0.6, side: 1, i: 0, n: 0, arc: 0, path: [{ x, y, arc: 0 }] };
+}
+const PATH_N = 64;
+// the point on the walker's recent path at a distance along it (clamped to what is kept), and the path's direction there
+export function pathAt(W, arc) {
+  const P = W.path;
+  if (P.length < 2) return { x: P[0].x, y: P[0].y, h: W.h };
+  const s = clampN(arc, P[0].arc, P[P.length - 1].arc);
+  let k = 1; while (k < P.length - 1 && P[k].arc < s) k++;
+  const A = P[k - 1], B = P[k], f = B.arc > A.arc ? (s - A.arc) / (B.arc - A.arc) : 1;
+  return { x: lerp(A.x, B.x, f), y: lerp(A.y, B.y, f), h: Math.atan2(B.y - A.y, B.x - A.x) };
 }
 // the heading's turn for the next step: the wander, and near an edge a turn towards the heading with its outward part
 // pushed back in (so it turns along the edge and back, the near way round, never across it)
@@ -44,11 +54,13 @@ export function turnOf(W, seed = 1) {
   const max = lerp(WALK.TURN_MAX, WALK.TURN_EDGE, edge);   // it turns tighter at the edge than in the open
   return clampN(wander * (1 - edge) + edge * WALK.STEER * away, -max, max);
 }
-// move the walker on by a distance, turning as it goes
+// move the walker on by a distance, turning as it goes; the walker keeps its recent path (for the duck)
 export function walk(W, dist, seed = 1) {
+  const turn = turnOf(W, seed);
   // turns are per distance (a curvature), so a dog's or a running stride turns as tightly as a cat's walk
-  W.h = wrapPi(W.h + turnOf(W, seed) * dist / WALK.UNIT); W.n++;
+  W.h = wrapPi(W.h + turn * dist / WALK.UNIT); W.n++;
   W.x += Math.cos(W.h) * dist; W.y += Math.sin(W.h) * dist;
+  W.arc += dist; W.path.push({ x: W.x, y: W.y, arc: W.arc }); if (W.path.length > PATH_N) W.path.shift();
   return W;
 }
 
@@ -73,6 +85,60 @@ export function stepPrint(W, gait, seed = 1, strideK = 1) {
   return { x: W.x + nx * gait.gap * W.side, y: W.y + ny * gait.gap * W.side, ang: W.h - W.side * 0.1 + (j - 0.5) * 0.16,
     size: gait.size * (0.95 + 0.1 * k), side: W.side, i: W.i };
 }
+// The duck (the user, 8 Dec: "duck footsteps together with the cat ones"): it waddles beside the cat, a step to each
+// of the cat's, on the off-beat (the cat on the beat, the duck on the "and"), its webbed feet toed in. It walks the cat's own path
+// a little behind it and off to one side, the side facing the middle of the frame (so near an edge it is never pushed
+// out); when that side changes it crosses over behind the cat. So the two stay together whatever the cat does.
+export const DUCK = { SIZE: 0.11, GAP: 0.06, TOE_IN: 0.22, RATE: 1, SIDE: 0.22, BEHIND: 0.24, CROSS: 0.07, HYST: 0.55, INNER: 0.3,
+  CATCH: [0.5, 1.4], BOX: [1.5, 0.86], SEED: 7919 };
+export function duckAt(C, seed = 1) {
+  const D = { arc: Math.max(C.path[0].arc, C.arc - DUCK.BEHIND), off: DUCK.SIDE, eff: undefined, sgn: 1, x: 0, y: 0, h: C.h, side: 1, i: 0, seed: seed + DUCK.SEED };
+  D.sgn = inwardOf(C, D.arc, 1); D.off = DUCK.SIDE * D.sgn;
+  Object.assign(D, duckSpot(C, D));
+  return D;
+}
+// which side of the path faces the middle (+1 its left), keeping the side it has until the other is clearly better
+function inwardOf(C, arc, sgn) {
+  const p = smoothAt(C, arc), lx = -Math.sin(p.h), ly = Math.cos(p.h);
+  const inward = -(lx * p.x / 1.45 + ly * p.y / 0.8);   // the left normal against where it is, the frame squeezed to round
+  return Math.abs(inward) > DUCK.HYST ? Math.sign(inward) : sgn;
+}
+// its spot: off the path to its side; in a tight turn it keeps closer in, so on the inside it never walks backwards
+// and on the outside it never has to run (its steps stay within about 0.7 and 1.3 of the path's).
+// The path is a line of strides with corners at the paws, so it is read smoothed: the mean of three points along it,
+// the direction of the chord across them.
+const SMOOTH = 0.1;
+function smoothAt(C, arc) {
+  const a = pathAt(C, arc - SMOOTH), b = pathAt(C, arc), c = pathAt(C, arc + SMOOTH);
+  const cx = c.x - a.x, cy = c.y - a.y;   // no chord yet (a path of one point): the walker's heading
+  return { x: (a.x + b.x + c.x) / 3, y: (a.y + b.y + c.y) / 3, h: Math.hypot(cx, cy) > 1e-6 ? Math.atan2(cy, cx) : b.h };
+}
+function duckSpot(C, D) {
+  const p = smoothAt(C, D.arc), lx = -Math.sin(p.h), ly = Math.cos(p.h);
+  const k = wrapPi(smoothAt(C, D.arc + 0.1).h - smoothAt(C, D.arc - 0.1).h) / 0.2;   // the path's curvature, + turning left
+  const want = Math.sign(D.off) * Math.min(Math.abs(D.off), DUCK.INNER / Math.max(1e-6, Math.abs(k)));
+  // eased, a little a step, so a turn's change of side does not jump it sideways
+  const off = D.eff === undefined ? want : D.eff + clampN(want - D.eff, -DUCK.CROSS, DUCK.CROSS);
+  const lean = 0.5 * Math.atan2(off - (D.eff ?? off), Math.max(0.02, D.base ?? 0.1));   // crossing over: it heads across a little
+  D.eff = off;
+  return { x: clampN(p.x + lx * off, -DUCK.BOX[0], DUCK.BOX[0]), y: clampN(p.y + ly * off, -DUCK.BOX[1], DUCK.BOX[1]), h: p.h + lean };
+}
+// one step, to where the cat was a little before (phase: how far the cat is through its own step, 0..1, so the two
+// steps between the cat's are even); after a jump or a pounce it catches up over a few steps. Its feet point along the
+// path, leaning across it while it crosses over.
+export function duckStep(D, C, catStride, phase = 0) {
+  const base = catStride / DUCK.RATE, want = C.arc + catStride * clamp01(phase) - DUCK.BEHIND;
+  D.arc = Math.min(C.arc - 0.02, D.arc + clampN(want - D.arc, base * DUCK.CATCH[0], base * DUCK.CATCH[1]));
+  D.sgn = inwardOf(C, D.arc, D.sgn);
+  D.off += clampN(DUCK.SIDE * D.sgn - D.off, -DUCK.CROSS, DUCK.CROSS);
+  D.base = base;
+  const q = duckSpot(C, D);
+  D.h = q.h; D.x = q.x; D.y = q.y; D.side = -D.side; D.i++;
+  const nx = Math.sin(D.h), ny = -Math.cos(D.h), j = unit(D.seed, 1000 + D.i), k = unit(D.seed, 2000 + D.i);
+  return { x: D.x + nx * DUCK.GAP * D.side, y: D.y + ny * DUCK.GAP * D.side, ang: D.h + D.side * DUCK.TOE_IN + (j - 0.5) * 0.12,
+    size: DUCK.SIZE * (0.95 + 0.1 * k), side: D.side, i: D.i, duck: true };
+}
+
 // a pounce: both front paws side by side, both hind paws close behind them
 export function pouncePrints(W, gait, seed = 1) {
   walk(W, gait.stride * 1.5, seed);
@@ -89,7 +155,9 @@ export function pouncePrints(W, gait, seed = 1) {
 // The newest 20 prints are full, older ones fade out by the 48th; a print also fades over 12 to 24 bars, so in
 // silence (no steps) the trail lingers and then goes, leaving the pastel paper.
 export const TRAIL = { N: 48, FULL: 20, AGE: [48, 96], APPEAR: 0.04 };
-export const alphaOf = (rank, age) => (1 - smooth(TRAIL.FULL, TRAIL.N, rank)) * (1 - smooth(TRAIL.AGE[0], TRAIL.AGE[1], age)) * smooth(0, TRAIL.APPEAR, age + 1e-6);
+// the duck's: as long as the cat's, a little shorter
+export const DUCK_TRAIL = { N: 40, FULL: 18, AGE: TRAIL.AGE, APPEAR: TRAIL.APPEAR };
+export const alphaOf = (rank, age, T = TRAIL) => (1 - smooth(T.FULL, T.N, rank)) * (1 - smooth(T.AGE[0], T.AGE[1], age)) * smooth(0, T.APPEAR, age + 1e-6);
 // the stamp: a print lands a little big and presses down to its size within a quarter beat (k is the beat term)
 export const PRESS = { AMP: 0.22, BEATS: 0.25 };
 export const pressOf = (age, k) => 1 + k * (1 - smooth(0, PRESS.BEATS, age));
@@ -129,6 +197,7 @@ export const PALETTES = [
 // light gates (frame mean L <= 0.60, a 10-degree window <= 0.80, linear luminance) failed the full pastels at 0.77
 // and 0.86 (#463 run 1); the user chose a darker default over a ruling on the gate (8 Dec).
 export const DAY = { L_PAPER: 0.78, L_CLOUD: 0.82, CHROMA: 1.25 };
+export const DUCK_INK = 0.4;
 export const DUSK = { L_PAPER: 0.25, L_CLOUD: 0.31, CHROMA: 1, L_INK: 0.9 };
 export const srgbToLinear = c => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 export const hexToLinear = h => [0, 2, 4].map(i => srgbToLinear(parseInt(h.slice(1 + i, 3 + i), 16) / 255));
@@ -152,7 +221,10 @@ function labOf(P, dusk) {
     ink: withL(raw.a, DUSK.L_INK, 1.4), ring: lab.ring };
   // the ink turns pale before the paper is dark, so halfway the prints are light on a mid paper, not grey on grey
   const d = clamp01(dusk), di = smooth(0.1, 0.55, d);
-  return Object.fromEntries(Object.keys(lab).map(k => [k, mixLab(lab[k], night[k], k === 'ink' ? di : d)]));
+  const out = Object.fromEntries(Object.keys(lab).map(k => [k, mixLab(lab[k], night[k], k === 'ink' ? di : d)]));
+  // the duck's ink: the section's ink a third of the way to the accent, so the two trails tell apart and stay dark by day
+  out.duck = mixLab(out.ink, withL(out.ring, out.ink[0]), DUCK_INK);
+  return out;
 }
 export const sectionOf = b => { const s = Math.floor(b / SECTION); return ((s % PALETTES.length) + PALETTES.length) % PALETTES.length; };
 // the palette at a beat: this section's, turning into the next one over the last bar of the section
@@ -161,7 +233,7 @@ export function paletteAt(beats, dusk = 0) {
   const t = smooth(SECTION - FADE_BEATS, SECTION, inS);
   const A = labOf(PALETTES[s], dusk), B = labOf(PALETTES[(s + 1) % PALETTES.length], dusk);
   const out = { name: t < 0.5 ? PALETTES[s].name : PALETTES[(s + 1) % PALETTES.length].name, section: s, fade: t };
-  for (const k of ['a', 'b', 'c', 'ink', 'ring']) out[k] = oklabToLinear(mixLab(A[k], B[k], t));
+  for (const k of ['a', 'b', 'c', 'ink', 'ring', 'duck']) out[k] = oklabToLinear(mixLab(A[k], B[k], t));
   return out;
 }
 // Rec. 709 luma of a linear colour, encoded to sRGB (the box's light rows read it the same way)

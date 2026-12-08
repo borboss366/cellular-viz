@@ -16,6 +16,9 @@
 //              (16 bars): the trail of the last bars fades behind, the paper turns to the next pastel pair, the clouds drift
 //   kick       a ripple ring from the newest paw, in the accent colour; the stamp's press. No beat: the paws land on
 //              the music's own kicks; silence: the animal stops, its trail lingers and fades, the paper keeps drifting
+//   duck       (the user, 8 Dec: "duck footsteps together with the cat ones") a duck waddles beside the cat, a webbed
+//              step on the off-beat of each paw's (the cat on the beat, the duck on the "and"), toed in, in the
+//              section's ink a third of the way to the accent
 // Drawing: one 2D pass (the paper, the clouds, up to 48 prints as distance fields, the rings) into a float target at
 // the render scale, then the final pass (vignette, a soft clip, sRGB by hand, ±0.5/255 dither).
 import * as M from './36-paw-walk-math.mjs';
@@ -23,15 +26,16 @@ import * as M from './36-paw-walk-math.mjs';
 const VS_FULL = `#version 300 es
 void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
 
-const NP = M.TRAIL.N + 4, NR = M.RING.N;   // 48 in the trail, plus a pounce's four landing at once
+const NP = M.TRAIL.N + 4 + M.DUCK_TRAIL.N, NR = M.RING.N;   // 48 paws, a pounce's four landing at once, 40 duck feet
+// two vec4 a print (92 prints: 184 of WebGL2's guaranteed 224 fragment uniform vectors)
 const SCENE_FS = `#version 300 es
 precision highp float;
 uniform vec2 uRes;
 uniform float uFit, uDrift, uDusk, uAnimal, uSeed;
-uniform vec3 uA, uB, uC, uInk, uRing;
+uniform vec3 uA, uB, uC, uInk, uRing, uDuck;
 uniform int uN, uNR;
-uniform vec4 uP[${NP}];   // x, y, heading, size (negative: a left paw)
-uniform vec4 uQ[${NP}];   // alpha, press, wet, jitter
+uniform vec4 uP[${NP}];   // x, y, heading, size with its press (negative: a left foot)
+uniform vec4 uQ[${NP}];   // alpha, kind (0 a paw, 1 a duck's foot), wet, jitter
 uniform vec4 uR[${NR}];   // x, y, radius, alpha
 out vec4 o;
 
@@ -74,6 +78,38 @@ float paw(vec2 p, float side, float animal) {
   return d;
 }
 
+float sdSeg(vec2 p, vec2 a, vec2 b, out float h) { vec2 pa = p - a, ba = b - a; h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * h); }
+// Inigo Quilez's triangle
+float sdTri(vec2 p, vec2 p0, vec2 p1, vec2 p2) {
+  vec2 e0 = p1 - p0, e1 = p2 - p1, e2 = p0 - p2, v0 = p - p0, v1 = p - p1, v2 = p - p2;
+  vec2 q0 = v0 - e0 * clamp(dot(v0, e0) / dot(e0, e0), 0.0, 1.0), q1 = v1 - e1 * clamp(dot(v1, e1) / dot(e1, e1), 0.0, 1.0), q2 = v2 - e2 * clamp(dot(v2, e2) / dot(e2, e2), 0.0, 1.0);
+  float s = sign(e0.x * e2.y - e0.y * e2.x);
+  vec2 d = min(min(vec2(dot(q0, q0), s * (v0.x * e0.y - v0.y * e0.x)), vec2(dot(q1, q1), s * (v1.x * e1.y - v1.y * e1.x))), vec2(dot(q2, q2), s * (v2.x * e2.y - v2.y * e2.x)));
+  return -sqrt(d.x) * sign(d.y);
+}
+// a duck's foot in its own units (the heading is +y; a right foot, mirrored for a left one): three long toes fanned
+// from the heel, tapering, and the web between them with its front edge scalloped. Returns the toes; web gets the web.
+float duckFoot(vec2 p, float side, out float web) {
+  p.x *= side;
+  vec2 heel = vec2(0.0, -0.5);
+  float toes = length(p - heel) - 0.13, h;
+  vec2 tip[3];
+  for (int k = 0; k < 3; k++) {
+    float a = (float(k) - 1.0) * 0.62, len = k == 1 ? 0.98 : (k == 0 ? 0.84 : 0.8);
+    tip[k] = heel + len * vec2(sin(a), cos(a));
+    float d = sdSeg(p, heel, tip[k], h);
+    toes = min(toes, d - mix(0.12, 0.07, h * h));
+  }
+  web = sdTri(p, heel, tip[0] * 0.92 + heel * 0.08, tip[2] * 0.92 + heel * 0.08);
+  web = smin(web, sdTri(p, heel, tip[0] * 0.92 + heel * 0.08, tip[1] * 0.88 + heel * 0.12), 0.02);
+  web = smin(web, sdTri(p, heel, tip[1] * 0.88 + heel * 0.12, tip[2] * 0.92 + heel * 0.08), 0.02);
+  for (int k = 0; k < 2; k++) {
+    float a = (float(k) - 0.5) * 0.62;
+    web = max(web, -(length(p - heel - 0.95 * vec2(sin(a), cos(a))) - 0.24));   // the scallop between two toes
+  }
+  return toes;
+}
+
 void main() {
   vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y * 2.0 * uFit;   // ±1 high, ±16/9 wide (fitted)
   float px = 2.0 * uFit / uRes.y;                                      // one pixel, for the edges
@@ -96,22 +132,32 @@ void main() {
   for (int i = 0; i < ${NP}; i++) {
     if (i >= uN) break;
     vec4 P = uP[i], Q = uQ[i];
-    float s = abs(P.w) * Q.y;
+    float s = abs(P.w);
     vec2 d = uv - P.xy;
     float bound = s * 0.95 + 0.1 * uDusk;
     if (Q.x < 0.004 || dot(d, d) > bound * bound) continue;
     vec2 h = vec2(cos(P.z), sin(P.z));
     vec2 lp = vec2(dot(d, vec2(h.y, -h.x)), dot(d, h)) / s;
-    float dist = paw(lp, sign(P.w), uAnimal) * s;
-    float cover = 1.0 - smoothstep(-px, px, dist);
+    float dist, cover;
+    if (Q.y > 0.5) {
+      float web = 1.0;
+      float toes = duckFoot(lp, sign(P.w), web) * s;
+      web *= s; dist = min(toes, web);
+      // the toes press deep, the web a little lighter
+      cover = max(1.0 - smoothstep(-px, px, toes), 0.85 * (1.0 - smoothstep(-px, px, web)));
+    } else {
+      dist = paw(lp, sign(P.w), uAnimal) * s;
+      cover = 1.0 - smoothstep(-px, px, dist);
+    }
+    vec3 inkC = mix(uInk, uDuck, Q.y);
     // a stamp: the ink pools at the edge, a little uneven inside, darker while it is wet
     float tex = 0.86 + 0.14 * vnoise(lp * 3.5 + Q.w * 40.0);
     float edge = smoothstep(-0.05 * s - px, -px, dist);
-    vec3 ink = uInk * mix(1.0, 0.72, edge * (1.0 - uDusk)) * mix(1.0, 0.8, Q.z * (1.0 - uDusk));
-    ink = mix(ink, uInk * (1.0 + 0.25 * edge), uDusk);
+    vec3 ink = inkC * mix(1.0, 0.72, edge * (1.0 - uDusk)) * mix(1.0, 0.8, Q.z * (1.0 - uDusk));
+    ink = mix(ink, inkC * (1.0 + 0.25 * edge), uDusk);
     col = mix(col, ink, cover * Q.x * tex * mix(0.9, 0.95, uDusk));
     // the glow fades out before the bound, so it never shows the bound's circle
-    glow += uInk * (Q.x * uDusk * 0.2 * exp(-max(dist, 0.0) / 0.018) * (1.0 - cover) * (1.0 - smoothstep(0.55, 1.0, length(d) / bound)));
+    glow += inkC * (Q.x * uDusk * 0.2 * exp(-max(dist, 0.0) / 0.018) * (1.0 - cover) * (1.0 - smoothstep(0.55, 1.0, length(d) / bound)));
   }
   col += glow;
   // the rings: a line two and a half pixels wide or more
@@ -148,7 +194,7 @@ export function createScene() {
   let gl = null, W = 0, H = 0, progs = null, T = null, floatOk = false, scale = 0.5;
   const P = new Float32Array(4 * NP), Q = new Float32Array(4 * NP), R = new Float32Array(4 * NR);
   const st = {
-    seed: 1, walker: null, trail: [], rings: [], stepClock: null, prevBeats: null, lastT: null, act: 0, onset: M.onsetCreate(),
+    seed: 1, walker: null, duck: null, trail: [], dtrail: [], duckClock: null, duckSteps: 0, rings: [], stepClock: null, prevBeats: null, lastT: null, act: 0, onset: M.onsetCreate(),
     zoomUntil: null, pending: [], triggerLog: [], triggerEnv: [0, 0], frames: 0, metrics: {}, view: null,
     steps: 0, stepsFromEnergy: 0, kicks: 0, ringsMade: 0, lastRate: null, pounces: 0, zooms: 0, pressPeak: 1, ringPeak: 0, minAlive: Infinity, maxAlive: 0, sections: {},
   };
@@ -204,7 +250,7 @@ export function createScene() {
   }
   // Play pressed (or a new slot): a fresh walker where the seed puts it; its first frame lays a trail behind it
   function reset() {
-    st.walker = M.walkerAt(st.seed); st.trail = []; st.rings = []; st.stepClock = null;
+    st.walker = M.walkerAt(st.seed); st.duck = M.duckAt(st.walker, st.seed); st.trail = []; st.dtrail = []; st.rings = []; st.stepClock = null; st.duckClock = null;
     st.prevBeats = null; st.lastT = null; st.onset = M.onsetCreate(); st.zoomUntil = null; st.pending = [];
   }
 
@@ -220,7 +266,13 @@ export function createScene() {
 
   function land(pr, born) {
     st.trail.push({ ...pr, born, jit: M.unit(st.seed, 3000 + pr.i) });
-    if (st.trail.length > NP) st.trail.splice(0, st.trail.length - NP);
+    if (st.trail.length > M.TRAIL.N + 4) st.trail.splice(0, st.trail.length - (M.TRAIL.N + 4));
+  }
+  // a duck's step: phase is how far the cat is through its own step (0 when they step together)
+  function waddle(gait, phase, born, k = 1) {
+    const pr = M.duckStep(st.duck, st.walker, gait.stride * k, phase);
+    st.dtrail.push({ ...pr, born, jit: M.unit(st.seed, 5000 + pr.i) });
+    if (st.dtrail.length > M.DUCK_TRAIL.N) st.dtrail.splice(0, st.dtrail.length - M.DUCK_TRAIL.N);
   }
   function ring(x, y, born, amp) {
     if (!(amp > 0)) return;
@@ -246,7 +298,11 @@ export function createScene() {
 
     // the first frame: a trail of 16 steps behind the walker, already landed, so the page is never bare
     if (st.prevBeats === null && !st.trail.length) {
-      for (let k = 0; k < 16; k++) land(M.stepPrint(st.walker, gait, st.seed), b - (16 - k) / pace - 1);
+      for (let k = 0; k < 16; k++) {
+        const born = b - (16 - k) / pace - 1;
+        land(M.stepPrint(st.walker, gait, st.seed), born);
+        for (let j = 0; j < M.DUCK.RATE; j++) waddle(gait, (j + 0.5) / M.DUCK.RATE, born + (j + 0.5) / (pace * M.DUCK.RATE));
+      }
     }
     for (const { slot, e } of st.pending.splice(0)) {
       if (slot === 1) { st.zoomUntil = b + M.ZOOM.BEATS; st.zooms++; }
@@ -266,8 +322,10 @@ export function createScene() {
     // music's own kicks. A jump of the clock moves the step count with it and lands nothing.
     const sc = b * rate;
     // a jump of the clock, or the pace changing (a knob, zoomies): the count follows, nothing lands at once
-    if (st.stepClock === null || jumped || rate !== st.lastRate) st.stepClock = sc;
+    const dc = sc * M.DUCK.RATE + 0.5;   // half a duck step after the cat's: the off-beat
+    if (st.stepClock === null || jumped || rate !== st.lastRate) { st.stepClock = sc; st.duckClock = dc; }
     st.lastRate = rate;
+    const kStride = zoom ? M.ZOOM.STRIDE : 1;
     let stepped = null;
     if (w >= 0.5) {
       for (let n = 0; Math.floor(sc) > Math.floor(st.stepClock) && n < 8; n++) {
@@ -276,9 +334,16 @@ export function createScene() {
         land(pr, st.stepClock / rate); st.steps++; stepped = pr;
       }
       st.stepClock = Math.max(st.stepClock, sc);
-    } else st.stepClock = sc;
+      // the duck after the cat (so on a beat they step together, the duck to where the cat just was)
+      for (let n = 0; Math.floor(dc) > Math.floor(st.duckClock) && n < 16; n++) {
+        st.duckClock = Math.floor(st.duckClock) + 1;
+        const m = st.duckClock - 0.5;
+        waddle(gait, (((m % M.DUCK.RATE) + M.DUCK.RATE) % M.DUCK.RATE) / M.DUCK.RATE, m / (rate * M.DUCK.RATE), kStride); st.duckSteps++;
+      }
+      st.duckClock = Math.max(st.duckClock, dc);
+    } else { st.stepClock = sc; st.duckClock = dc; }
     const fromEnergy = !jumped && M.energyOnset(st.onset, E.kick, tNow) && w < 0.5;
-    if (fromEnergy) { const pr = M.stepPrint(st.walker, gait, st.seed); land(pr, b); st.steps++; st.stepsFromEnergy++; stepped = pr; }
+    if (fromEnergy) { const pr = M.stepPrint(st.walker, gait, st.seed); land(pr, b); waddle(gait, 0.5, b); st.duckSteps++; st.steps++; st.stepsFromEnergy++; stepped = pr; }
 
     // the kick: a ring from the newest paw (the clock's kicks this frame, else the beat crossing; no beat: the onset)
     let nk = 0;
@@ -293,15 +358,20 @@ export function createScene() {
     st.rings = st.rings.filter(r => b - r.born <= M.RING.END && b >= r.born - 1e-6);
 
     // what goes to the shader: the prints oldest first (rank 0 is the newest), the live rings
-    const n = st.trail.length;
-    let alive = 0, pressNow = 1;
+    // both trails, each faded by its own rank, merged oldest first so a newer print lands on top whichever it is
+    const all = [];
+    for (const [tr, T, duck] of [[st.trail, M.TRAIL, 0], [st.dtrail, M.DUCK_TRAIL, 1]]) {
+      for (let k = 0; k < tr.length; k++) { const pr = tr[k], age = Math.max(0, b - pr.born); all.push({ pr, age, a: M.alphaOf(tr.length - 1 - k, age, T), duck }); }
+    }
+    all.sort((u, v) => u.pr.born - v.pr.born);
+    const n = all.length;
+    let alive = 0, duckAlive = 0, pressNow = 1;
     for (let k = 0; k < n; k++) {
-      const pr = st.trail[k], age = Math.max(0, b - pr.born), rank = n - 1 - k;
-      const a = M.alphaOf(rank, age), pz = M.pressOf(age, BT.press);
-      if (a > 0.05) alive++;
+      const { pr, age, a, duck } = all[k], pz = M.pressOf(age, BT.press);
+      if (a > 0.05) { if (duck) duckAlive++; else alive++; }
       pressNow = Math.max(pressNow, pz);
-      P.set([pr.x, pr.y, pr.ang, pr.size * (pr.side < 0 ? -1 : 1)], 4 * k);
-      Q.set([a, pz, Math.exp(-age * 1.5), pr.jit], 4 * k);
+      P.set([pr.x, pr.y, pr.ang, pr.size * pz * (pr.side < 0 ? -1 : 1)], 4 * k);
+      Q.set([a, duck, Math.exp(-age * 1.5), pr.jit], 4 * k);
     }
     st.pressPeak = Math.max(st.pressPeak, pressNow);
     if (st.frames > 2) { st.minAlive = Math.min(st.minAlive, alive); st.maxAlive = Math.max(st.maxAlive, alive); }
@@ -320,7 +390,7 @@ export function createScene() {
     gl.uniform1f(su.uDrift, (b % 4096) * 0.5);
     gl.uniform1f(su.uDusk, dusk); gl.uniform1f(su.uAnimal, M.clamp01(ctl.animal ?? 0));
     if (su.uSeed) gl.uniform1f(su.uSeed, (st.seed % 97) * 0.37);
-    gl.uniform3fv(su.uA, pal.a); gl.uniform3fv(su.uB, pal.b); gl.uniform3fv(su.uC, pal.c); gl.uniform3fv(su.uInk, pal.ink); gl.uniform3fv(su.uRing, pal.ring);
+    gl.uniform3fv(su.uA, pal.a); gl.uniform3fv(su.uB, pal.b); gl.uniform3fv(su.uC, pal.c); gl.uniform3fv(su.uInk, pal.ink); gl.uniform3fv(su.uRing, pal.ring); gl.uniform3fv(su.uDuck, pal.duck);
     gl.uniform1i(su.uN, n); gl.uniform4fv(su.uP, P); gl.uniform4fv(su.uQ, Q);
     gl.uniform1i(su.uNR, nr); gl.uniform4fv(su.uR, R);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -336,7 +406,7 @@ export function createScene() {
     st.frames++;
     st.view = { bar: Math.floor(b / bpb), beats: b, palette: pal.name, section: pal.section, prints: n, rings: nr, zoom,
       floatTargets: floatOk, render: [T.scene.w, T.scene.h], canvas: [fw, fh] };
-    st.metrics = { act: st.act, w, steps: st.steps, stepsFromEnergy: st.stepsFromEnergy, kicks: st.kicks, rings: st.ringsMade, pounces: st.pounces, zooms: st.zooms,
+    st.metrics = { act: st.act, w, steps: st.steps, stepsFromEnergy: st.stepsFromEnergy, duckSteps: st.duckSteps, duckAlive, kicks: st.kicks, rings: st.ringsMade, pounces: st.pounces, zooms: st.zooms,
       alive, minAlive: Number.isFinite(st.minAlive) ? st.minAlive : alive, maxAlive: st.maxAlive, pace, rate, animal: M.clamp01(ctl.animal ?? 0), dusk,
       size: gait.size, pressPeak: st.pressPeak, ringPeak: st.ringPeak, palettes: { ...st.sections },
       beat: { g: BT.g, press: BT.press, ring: BT.ring, now: pressNow - 1 } };
@@ -387,7 +457,7 @@ export const HOST = {
   qa: ({ S, params, state }) => ({
     get paws() {
       const m = S.metrics || {}, v = S.view || {};
-      return { act: m.act, w: m.w, steps: m.steps, stepsFromEnergy: m.stepsFromEnergy, kicks: m.kicks, rings: m.rings, pounces: m.pounces, zooms: m.zooms,
+      return { act: m.act, w: m.w, steps: m.steps, stepsFromEnergy: m.stepsFromEnergy, duckSteps: m.duckSteps, duckAlive: m.duckAlive, kicks: m.kicks, rings: m.rings, pounces: m.pounces, zooms: m.zooms,
         alive: m.alive, minAlive: m.minAlive, maxAlive: m.maxAlive, pace: m.pace, rate: m.rate, animal: m.animal, dusk: m.dusk, size: m.size,
         pressPeak: m.pressPeak, ringPeak: m.ringPeak, palettes: m.palettes, palette: v.palette, beats: v.beats,
         knobs: knobsOf(params, ['animal', 'pace', 'dusk']), controls: state.ctlNow };

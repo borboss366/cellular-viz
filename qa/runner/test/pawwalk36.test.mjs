@@ -52,6 +52,36 @@ test('36 gait: left, right, left …, each to its side of the path; cat and dog 
   assert.equal(ps.length, 4); assert.deepEqual(ps.map(p => p.side), [-1, 1, -1, 1]);
 });
 
+test('36 duck: it waddles beside the cat (never lost, never on top of it), inside the frame, a step to each paw, toed in', () => {
+  for (let seed = 1; seed < 20; seed++) for (const k of [0, 1]) {
+    const g = M.gaitOf(k), C = M.walkerAt(seed), D = M.duckAt(C, seed);
+    let far = 0, n = 0; const ratios = [];
+    for (let i = 0; i < 1500; i++) {
+      const zoom = i % 300 < 24 ? M.ZOOM.STRIDE : 1;
+      if (i % 97 === 50) M.pouncePrints(C, g, seed); else M.stepPrint(C, g, seed, zoom);
+      for (let j = 0; j < M.DUCK.RATE; j++) {
+        const x0 = D.x, y0 = D.y, p = M.duckStep(D, C, g.stride * zoom, (j + 0.5) / M.DUCK.RATE), d = Math.hypot(C.x - D.x, C.y - D.y);
+        assert.ok(d < 0.7, `seed ${seed} animal ${k} step ${i}: the duck is ${d.toFixed(2)} from the cat`);
+        assert.ok(Math.abs(p.x) < 1.6 && Math.abs(p.y) < 0.92, `seed ${seed} step ${i}: ${p.x.toFixed(2)}, ${p.y.toFixed(2)}`);
+        { const st = Math.hypot(D.x - x0, D.y - y0) / (g.stride * zoom); ratios.push(st); assert.ok(st < (i % 97 === 50 ? 2.4 : 2), `seed ${seed} step ${i}: a duck step ${st.toFixed(2)} paw steps`); }
+        assert.ok(p.duck && Math.abs(p.side * Math.atan2(Math.sin(p.ang - D.h), Math.cos(p.ang - D.h)) - M.DUCK.TOE_IN) < 0.07, 'toed in');
+        if (d > 0.5) far++; n++;
+      }
+    }
+    assert.ok(far / n < 0.02, `seed ${seed}: far ${far}/${n}`);
+    // its steps are about the cat's: half of them within about a quarter of it
+    ratios.sort((u, v) => u - v);
+    const q = f => ratios[Math.floor(f * (ratios.length - 1))];
+    assert.ok(q(0.25) > 0.6 && q(0.75) < 1.25, `seed ${seed}: duck steps ${q(0.25).toFixed(2)} … ${q(0.75).toFixed(2)}`);
+  }
+  const C = M.walkerAt(4), D = M.duckAt(C, 4), sides = [];
+  for (let i = 0; i < 20; i++) { M.stepPrint(C, M.gaitOf(0), 4); sides.push(M.duckStep(D, C, 0.2, 0.5).side); }
+  for (let i = 1; i < sides.length; i++) assert.equal(sides[i], -sides[i - 1], 'left, right');
+  const pal = M.paletteAt(10), pd = M.paletteAt(10, 1);
+  assert.ok(M.lumLinear(pal.duck) < 0.15 && Math.abs(M.lumLinear(pal.duck) - M.lumLinear(pal.ink)) < 0.05, 'the duck ink is as dark as the paw ink by day');
+  assert.ok(M.lumLinear(pd.duck) > M.lumLinear(pd.a) * 3, 'and pale at dusk');
+});
+
 test('36 trail: the newest 20 full, gone by the 48th; a print fades over 12-24 bars; it lands at once; the stamp', () => {
   assert.ok(close(M.alphaOf(0, 1), 1) && close(M.alphaOf(19, 1), 1) && M.alphaOf(M.TRAIL.N, 1) === 0);
   for (let r = 1; r < 60; r++) assert.ok(M.alphaOf(r, 1) <= M.alphaOf(r - 1, 1));
@@ -126,6 +156,8 @@ test('36 scene: a paw a beat, a ring a kick, the page never bare; triggers; no-b
   let m = run(sc, 64 * 30 + 1, { beats0: 0.5 });
   assert.equal(calls.drawArrays, 2 * (64 * 30 + 1), 'the paper and the final pass');
   assert.equal(m.steps, 64, `one paw a beat over 16 bars (${m.steps})`);
+  assert.equal(m.duckSteps, 64, `a duck step a beat, on the off-beat (${m.duckSteps})`);
+  assert.ok(m.duckAlive >= 24 && m.duckAlive <= M.DUCK_TRAIL.N, `duck feet ${m.duckAlive}`);
   assert.ok(m.kicks === 64 && m.rings === 64, `kicks ${m.kicks} rings ${m.rings}`);
   assert.ok(m.minAlive >= 16, `the page is never bare (${m.minAlive})`);
   assert.ok(m.maxAlive <= M.TRAIL.N);
@@ -135,7 +167,7 @@ test('36 scene: a paw a beat, a ring a kick, the page never bare; triggers; no-b
   const s0 = m.steps; sc.press(1, 0, 1); m = run(sc, 8 * 30, { t0: 100, beats0: 100.5 });
   assert.equal(m.zooms, 1); assert.ok(m.steps - s0 >= 23 && m.steps - s0 <= 24, `zoomies ${m.steps - s0}`);
   const r0 = m.rings; sc.press(2, 0, 2); m = run(sc, 3, { t0: 110, beats0: 120.2 });
-  assert.equal(m.pounces, 1); assert.equal(m.rings - r0, 1); assert.equal(sc.qa.view.prints, M.TRAIL.N + 4);
+  assert.equal(m.pounces, 1); assert.equal(m.rings - r0, 1); assert.equal(sc.qa.view.prints, M.TRAIL.N + 4 + M.DUCK_TRAIL.N);
   assert.equal(sc.press(5), false);
   // no-beat: the paws land on the music's own kicks
   const e0 = m.stepsFromEnergy;
@@ -246,7 +278,7 @@ test('36 host: scene.html?s=36-paw-walk starts through bootHost with its own HOS
   assert.ok(Number.isFinite(q.w) && Number.isFinite(q.act) && q.alive >= 16);
   assert.deepEqual(Object.keys(q.controls), ['animal', 'pace', 'dusk', 'intensity', 'beatGain']);
   assert.equal(win.__qa.beat.g, 1);
-  assert.match(doc.els.get('hud').textContent, /^36 paw walk · bar \d+\/16 · 16 prints/);
+  assert.match(doc.els.get('hud').textContent, /^36 paw walk · bar \d+\/16 · 32 prints/);
   assert.deepEqual(doc.els.get('triggers').children.map(b => b.textContent), ['Z zoomies', 'X pounce']);
   assert.equal(win.__qaNextDrop(3), 16, 'the drop: the paper turns every 16 bars');
   host.dispose();
