@@ -340,8 +340,9 @@ test('29 scene, part 3: impulses per kick, g 0 none, chains on the 1, no-beat fi
 test('29 page, part 3: the change knob, the colour button, hats, __qa', () => {
   for (const s of ["params.changeKnob = knobParam('changeKnob', 4)", "change: M.knobOr(clock, picks, params.changeKnob, params.macro[2])", "const BEAT_LANES = ['kick', 'hat']",
     "$('t3').onclick = () => pressTrigger(3)", "'zxc'.indexOf", "['colourSet', 0, 3]", 'get impulses()', 'get change()', 'comfort: { ...M.COMFORT }', 'kicks, hats, beatWeight']) assert.ok(PAGE.includes(s), s);
-  const set = JSON.parse(read('set.json')), neon = set.scenes.find(x => x.page === '29-neon-tunnel.html');
-  assert.deepEqual(neon.query, { speedKnob: '2', turnKnob: '3', changeKnob: '4' }, 'set.json: change on knob 4, speed 2, turn 3');
+  // the entry by its name: since 8 Dec it opens scene.html?s=29-neon-tunnel (stage 2), with the same knobs
+  const set = JSON.parse(read('set.json')), neon = set.scenes.find(x => x.name === 'Neon Tunnel');
+  assert.deepEqual(neon.query, { s: '29-neon-tunnel', speedKnob: '2', turnKnob: '3', changeKnob: '4' }, 'set.json: on the host, change on knob 4, speed 2, turn 3');
   assert.equal(TRIGGERS[2].name, 'colours');
 });
 
