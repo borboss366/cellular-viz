@@ -556,7 +556,7 @@ export function createScene() {
     // after a seek (forceDrop, Stop, a slot's start) the picture fades in from black over FADE_IN_S instead of cutting:
     // a cut to the white cake raised a window's mean by 0.55 in 100 ms on the box (8 Dec, flash pass at the drop)
     if (jumped || st.fadeAt === null) st.fadeAt = tNow;
-    const fadeIn = M.smooth(0, M.FADE_IN_S, tNow - st.fadeAt);
+    const fadeIn = M.fadeInOf(tNow - st.fadeAt);
     const w = Number.isFinite(beatWeight) ? M.clamp01(beatWeight) : 1;
     const E = energy || { kick: 0, level: 0, bands: {} };
     const level = Number.isFinite(E.level) ? E.level : 0;
@@ -630,6 +630,7 @@ export function createScene() {
       gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target.fbo : null); gl.viewport(0, 0, fw, fh);
       gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
       st.compileFrames++;
+      st.fadeAt = tNow;   // the fade starts when the cake is first drawn, not while the shader builds (box run 2: a cut from black)
     } else {
     gl.bindFramebuffer(gl.FRAMEBUFFER, T.scene.f); gl.viewport(0, 0, T.scene.w, T.scene.h);
     const sp = progs.scene, su = sp.u; gl.useProgram(sp.p);

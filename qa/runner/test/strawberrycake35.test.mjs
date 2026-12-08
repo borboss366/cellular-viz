@@ -121,6 +121,11 @@ test('35 knobs: spread 0.5..1.3 (the 16ths stay on the plate), the palettes at b
   }
 });
 
+test('35 fade-in: linear light rises in a straight line, at most 1/15 of white in 100 ms, done in 1.5 s', () => {
+  assert.equal(M.fadeInOf(0), 0); assert.equal(M.fadeInOf(M.FADE_IN_S), 1); assert.equal(M.fadeInOf(9), 1);
+  for (let t = 0; t < 2; t += 0.01) assert.ok(M.fadeInOf(t + 0.1) ** 2.4 - M.fadeInOf(t) ** 2.4 <= 0.1 / M.FADE_IN_S + 1e-9);
+});
+
 test('35 crumbs: seeded, the same for the same seed, gone after the burst, never under the table', () => {
   assert.deepEqual(M.crumbsAt(3, 1.2), M.crumbsAt(3, 1.2)); assert.notDeepEqual(M.crumbsAt(3, 1.2), M.crumbsAt(4, 1.2));
   assert.ok(M.crumbsAt(1, M.CRUMB_S + 0.1).every(x => x === 0) && M.crumbsAt(1, -1).every(x => x === 0));
