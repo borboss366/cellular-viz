@@ -126,6 +126,7 @@ function fakeEl(tag, id, all) {
     addEventListener(t, f) { (listeners[t] = listeners[t] || []).push(f); },
     removeEventListener(t, f) { listeners[t] = (listeners[t] || []).filter(x => x !== f); },
     click() { const ev = { target: el, preventDefault() {} }; if (el.onclick) el.onclick(ev); for (const f of [...(listeners.click || [])]) f(ev); },
+    fire(type) { const ev = { target: el, preventDefault() {} }; for (const f of [...(listeners[type] || [])]) f(ev); },
   };
   let _id = '';
   Object.defineProperty(el, 'id', { get: () => _id, set: v => { _id = v; if (v) all.set(v, el); }, enumerable: true });
@@ -154,6 +155,8 @@ function fakeWin(search, time) {
     addEventListener(t, f) { (listeners[t] = listeners[t] || []).push(f); }, removeEventListener(t, f) { listeners[t] = (listeners[t] || []).filter(x => x !== f); },
     // panic.js's #88 helper
     __qaSectionDrop: (b, S, d) => { const k = Math.floor(b / S); return b - k * S < d ? k * S + d : (k + 1) * S + d; },
+    // a key as the browser sends it, to the window's listeners
+    key(type, key, mods = {}) { const ev = { type, key, repeat: false, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...mods, target: {}, preventDefault() {} }; for (const f of [...(listeners[type] || [])]) f(ev); },
     runFrames() { const fs = [...rafs.values()]; rafs.clear(); for (const f of fs) f(time.T); },
     get pending() { return rafs.size; },
   };
@@ -256,6 +259,7 @@ function sameQa(label, old, host) {
     assert.deepEqual(host.qa[k], old.qa[k], `${label}: __qa.${k}`);
   }
   assert.equal(host.doc.title, old.doc.title, `${label}: the title`);
+  assert.equal(host.doc.els.get('hud').textContent, old.doc.els.get('hud').textContent, `${label}: the HUD line`);
 }
 async function prove(label, query, opts) {
   const old = await runPage('old', query, opts), host = await runPage('host', query, opts);
@@ -279,9 +283,37 @@ test('host proof 26: two bars at 60 fps (8 frames across bar 2 named; every fram
   for (const f of named) assert.deepEqual(host.rec.frames[f], old.rec.frames[f]);
   assert.notDeepEqual(old.rec.frames[named[1]], old.rec.frames[named[0]], 'the frames move (the recording is not degenerate)');
   assert.ok(old.rec.frames[0].some(c => c[0] === 'texImage2D'), 'the uploads are recorded');
+  assert.match(old.doc.els.get('hud').textContent, /^26 lattice gas · seed 7 · /, 'the HUD line is written');
   framesCompared.push(`bar: frames ${named.join(', ')} named, 240 frames in all`);
   assert.ok(old.qa.beat.kicks >= 6, 'the kicks burst: ' + old.qa.beat.kicks);
   assert.deepEqual(old.qa.triggerLog.map(e => [e.slot, e.fired]), TRIGGERS_FIRED);
+});
+
+// the same four through the page's own inputs: button 1 clicked, X pressed, button 3 held (pointer down, up 15 frames
+// later), C held (keydown, keyup), V with Shift (the clock's hand-fix keys: no trigger), button 4 clicked
+test('host proof 26: the buttons and keys, trigger 3 held by pointer and by key', async () => {
+  const steps = ({ win, doc, i }) => {
+    if (i === 100) doc.els.get('t1').click(); if (i === 120) win.key('keydown', 'x');
+    if (i === 140) doc.els.get('t3').fire('pointerdown'); if (i === 155) doc.els.get('t3').fire('pointerup');
+    if (i === 165) win.key('keydown', 'c'); if (i === 180) win.key('keyup', 'c');
+    if (i === 185) win.key('keydown', 'V', { shiftKey: true }); if (i === 190) doc.els.get('t4').click();
+  };
+  const { old } = await prove('inputs', BASE, { frames: 240, steps });
+  assert.deepEqual(old.qa.triggerLog.map(e => [e.slot, e.fired]), [['trigger1', true], ['trigger2', true], ['trigger3', true], ['trigger3', true], ['trigger4', true]]);
+  framesCompared.push('inputs: 240 frames');
+});
+
+// the seed rule (the proof passes seed=7): ?seed= wins, a named start brings its own, else a random one, written into
+// the address bar as the page does
+test('host proof 26: the adapter\'s seed rule is the page\'s', async () => {
+  const { HOST } = await import(new URL('26-lattice-gas.mjs', EXP).href + '?seed-rule');
+  const rule = search => { const u = new URLSearchParams(search); const q = k => u.get(k); const num = (k, lo, hi) => { const v = parseFloat(q(k)); return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : null; }; return HOST.seed({ q, num, random: () => 123456789 }); };
+  assert.deepEqual(rule('?seed=7'), { seed: 7, write: false });
+  assert.deepEqual(rule('?seed=99999999999'), { seed: 4294967295, write: false });
+  assert.deepEqual(rule('?start=dipoles'), { seed: 1, write: false });
+  assert.deepEqual(rule('?start=dipoles&seed=5'), { seed: 5, write: false });
+  assert.deepEqual(rule(''), { seed: 123456789, write: true });
+  assert.deepEqual(HOST.seed({ q: () => null, num: () => null, random: () => 0 }), { seed: 1, write: true }, 'no crypto: seed 1, as the page');
 });
 
 test('host proof 26: no-beat mode (?qaConfidence=0), one second', async () => {
