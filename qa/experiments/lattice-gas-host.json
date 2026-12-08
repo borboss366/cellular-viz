@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "id": "26-lattice-gas",
+  "page": "scene",
+  "note": "26 Lattice Gas on the scene host (scene host brief, stage 2, tier 2): scene.html?s=26-lattice-gas with the set entry's knobs, beat 1, density 2, splash 3, mix 4. Same variant and gates as its promotion run (#398): the metronome (clock=metronome&audio=clock: the box has no line input and no publisher), seed 1, the shared gates (light, flash, GPU, beat match) on the defaults. The proof that the hosted page draws what 26-lattice-gas.html drew, call for call, is qa/runner/test/host-proof-lattice-gas.test.mjs. The default pass is off: 'set' is the defaults with seed 1 (without ?seed= the scene picks a random start).",
+  "params": {
+    "s": "26-lattice-gas",
+    "clock": "metronome",
+    "audio": "clock",
+    "capture": "1",
+    "beatKnob": "1",
+    "densityKnob": "2",
+    "splashKnob": "3",
+    "mixKnob": "4"
+  },
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "set",
+      "params": {
+        "seed": "1"
+      }
+    }
+  ],
+  "shared": {
+    "variants": [
+      "set"
+    ],
+    "default": false
+  },
+  "values": {
+    "lumMean": "__qa.lumMean !== null && __qa.lumMean !== undefined ? __qa.lumMean : -1",
+    "g": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
+    "kicks": "__qa.beat && __qa.beat.kicks !== undefined ? __qa.beat.kicks : 0"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.g",
+      "equals": 1,
+      "name": "the beat knob untouched: g 1",
+      "report": true
+    },
+    {
+      "metric": "value.lumMean",
+      "min": 0.15,
+      "name": "the frame's mean luminance >= 0.15 (the page's own aim)",
+      "report": true
+    },
+    {
+      "metric": "value.kicks",
+      "min": 1,
+      "variant": "set",
+      "name": "set: the metronome's kicks reach the scene",
+      "report": true
+    }
+  ]
+}
