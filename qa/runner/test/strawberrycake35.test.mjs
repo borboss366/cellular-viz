@@ -72,7 +72,7 @@ test('35 hops: halves on beats, quarters one a beat, 8ths on eighths, 16ths on s
 });
 
 test('35 knife: away between passes, each stroke reaches its depth on its beat, the 16ths\' strokes along their lines', () => {
-  assert.equal(M.knifeAt(5)[2], 0); assert.equal(M.knifeAt(40)[2], 0);
+  assert.equal(M.knifeAt(5)[2], 0); assert.equal(M.knifeAt(41)[2], 0);
   for (const P of M.PASSES) for (const [b, yaw, , y1] of P.strokes) {
     const k = M.knifeAt(b + 1e-6); assert.ok(close(k[0], y1, 1e-3) && close(k[3], yaw, 1e-9), `stroke at ${b}`);
   }
@@ -98,7 +98,8 @@ test('35 beat terms: g scales only the beat terms, each capped; g 0 still, g 1 a
   let top = 0, low = 1;
   for (let b = 0; b < 80; b += 0.01) { const t = M.stateAt(b, { hopK: M.BEAT.HOP_CAP, sqK: M.BEAT.SQUASH_CAP, jumpHop: M.JUMP.HEIGHT }); for (let k = 0; k < t.n; k++) { top = Math.max(top, t.pieces[4 * k + 2]); low = Math.min(low, t.pieces[4 * k + 3]); } }
   assert.ok(top <= M.COMFORT.HOP_MAX + 1e-9 && low >= M.SQUASH.MIN, `hop ${top}, squash ${low}`);
-  assert.ok(M.crashAt(20.01) > 0.9 && M.crashAt(31) < 1e-4, 'the crash on the section\'s first beat, gone within the section');
+  assert.ok(M.crashAt(20) < 1e-6 && M.crashAt(20 + M.CRASH_RISE) > 0.99 && M.crashAt(31) < 1e-4, 'the crash on the section\'s first beat, built over 0.35 beat, gone within the section');
+  { let pk = 0; for (let t = 0; t < 1; t += 0.001) pk = Math.max(pk, M.kickEnvOf(t)); assert.ok(Math.abs(pk - 1) < 1e-3 && M.kickEnvOf(0) === 0, 'the kick light keeps its peak, with an attack'); }
   assert.ok(M.kickWobble(0) < 0 && M.kickWobble(5) === 0);
 });
 

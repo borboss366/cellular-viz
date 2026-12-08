@@ -48,8 +48,8 @@ export const EVENTS = (() => {
   for (let b = 1; b <= 15; b++) all(b, 1, b === 1 ? 0.08 : 0.15);
   for (const b of [16, 17, 18, 19]) all(b, 0.3, 0);
   all(22.6, 0.25, 0);
-  for (const b of [24, 26, 28]) one(2, 1, b, 1, b === 24 ? 0.16 : 0.2);   // the left half
-  for (const b of [25, 27, 29]) one(2, 0, b, 1, b === 25 ? 0.16 : 0.2);   // the right half
+  for (const b of [24, 26, 28]) one(2, 1, b, 1, 0.16);   // the left half (0.2 landed too hard for the box's rise row; #462 run 3)
+  for (const b of [25, 27, 29]) one(2, 0, b, 1, 0.16);   // the right half
   all(33, 1, 0.14);
   all(34, 0.3, 0); all(35, 0.3, 0); all(36, 0.35, 0);
   for (let m = 0; m < 3; m++) for (let k = 0; k < 4; k++) { const b = 37 + k + 4 * m; if (b < 46) one(4, k, b, 0.9, 0.2); }
@@ -88,10 +88,14 @@ export function bounce(b, n, k, hopK = 1, sqK = 1) {
 }
 
 // how far the pieces have slid apart: 0 closed .. 1 open (with an overshoot)
+// The pieces open with an eased start and a small overshoot. They sprang open (easeOutBack over 1.5 beats) and
+// uncovered the white cut faces too fast for the box's rise row (0.33 in 100 ms on a 10-degree window; #462 run 3).
+export const OPEN_BEATS = 2.2;
+const easeOpen = u => { const x = clamp01(u); return smooth(0, 1, x) + 0.07 * Math.sin(Math.PI * x) ** 2 * (x > 0.5 ? 1 : 0); };
 export function openness(b, n) {
-  if (n === 2) return b < 20.25 ? 0 : easeOutBack((b - 20.25) / 2.3) * (1 - smooth(30, 32.5, b));
+  if (n === 2) return b < 20.25 ? 0 : easeOpen((b - 20.25) / 2.6) * (1 - smooth(30, 32.5, b));
   const [o, c0, c1] = { 4: [36, 45.5, 47], 8: [52, 61.5, 63], 16: [68, 78, 79.6] }[n];
-  return b < o ? 0 : easeOutBack((b - o) / 1.5) * (1 - smooth(c0, c1, b));
+  return b < o ? 0 : easeOpen((b - o) / OPEN_BEATS) * (1 - smooth(c0, c1, b));
 }
 export const SPREAD = { 4: 0.42, 8: 0.52, 16: 0.62 };
 export const HALF = { SLIDE: 0.15, TURN: 0.6 };   // the halves open like a book: a slide and a turn about the back
@@ -99,19 +103,20 @@ export const HALF = { SLIDE: 0.15, TURN: 0.6 };   // the halves open like a book
 // the knife: a pass is an entry, strokes (each ends on its beat at y1), an exit; yaw lays the blade along the cut line
 const DEG = Math.PI / 180;
 export const PASSES = [
-  { enter: [11.5, 15.5], exit: [20, 21.5], strokes: [[16, 0, 1.02, 0.79], [17, 0, 0.79, 0.56], [18, 0, 0.56, 0.33], [19, 0, 0.33, 0.055]] },
-  { enter: [30.5, 33.6], exit: [35.2, 36.5], strokes: [[34, -90 * DEG, 1.02, 0.5], [35, -90 * DEG, 0.5, 0.055]] },
-  { enter: [45.5, 47.6], exit: [50.2, 51.5], strokes: [[48, -45 * DEG, 1.02, 0.055], [50, 45 * DEG, 1.02, 0.055]] },
-  { enter: [61.5, 63.6], exit: [67.2, 68.5], strokes: [[64, -67.5 * DEG, 1.02, 0.055], [65, -22.5 * DEG, 1.02, 0.055], [66, 22.5 * DEG, 1.02, 0.055], [67, 67.5 * DEG, 1.02, 0.055]] },
+  { enter: [11.5, 15.4], exit: [20, 25], strokes: [[16, 0, 1.02, 0.79], [17, 0, 0.79, 0.56], [18, 0, 0.56, 0.33], [19, 0, 0.33, 0.055]] },
+  { enter: [30.5, 33.4], exit: [35.2, 40.2], strokes: [[34, -90 * DEG, 1.02, 0.5], [35, -90 * DEG, 0.5, 0.055]] },
+  { enter: [45.5, 47.4], exit: [50.2, 55.2], strokes: [[48, -45 * DEG, 1.02, 0.055], [50, 45 * DEG, 1.02, 0.055]] },
+  { enter: [61.5, 63.4], exit: [67.2, 72.2], strokes: [[64, -67.5 * DEG, 1.02, 0.055], [65, -22.5 * DEG, 1.02, 0.055], [66, 22.5 * DEG, 1.02, 0.055], [67, 67.5 * DEG, 1.02, 0.055]] },
 ];
 export const KNIFE_AWAY = 6;
+export const STROKE_BEATS = 0.6;
 /** cycle beat -> [blade bottom y, tilt, visible 0/1, yaw] */
 export function knifeAt(b) {
   const P = PASSES.find(p => b >= p.enter[0] && b < p.exit[1]);
   if (!P) return [KNIFE_AWAY, 0, 0, 0];
   const S = P.strokes;
   let y, yaw = S[0][1], tilt = 0;
-  if (b < S[0][0] - 0.2) {
+  if (b < S[0][0] - STROKE_BEATS) {
     y = lerp(KNIFE_AWAY, S[0][2], 1 - (1 - smooth(P.enter[0], P.enter[1], b)) ** 2);
     tilt = 0.04 * Math.sin(b * Math.PI);
   } else {
@@ -119,14 +124,19 @@ export function knifeAt(b) {
     for (let i = 0; i < S.length; i++) {
       const [end, yw, y0, y1] = S[i], prev = S[i - 1];
       if (prev && (prev[1] !== yw || y0 > prev[3])) {   // lift, turn, then come down for this stroke
-        if (b >= prev[0] + 0.1) y = lerp(prev[3], y0, smooth(prev[0] + 0.1, prev[0] + 0.4, b));
-        if (b >= prev[0] + 0.4) yaw = lerp(prev[1], yw, smooth(prev[0] + 0.4, end - 0.25, b));
+        if (b >= prev[0] + 0.02) y = lerp(prev[3], y0, smooth(prev[0] + 0.02, prev[0] + 0.3, b));
+        if (b >= prev[0] + 0.05) yaw = lerp(prev[1], yw, smooth(prev[0] + 0.05, end - 0.3, b));   // the turn runs on into the stroke: a quick turn swung the handle across the cake
       }
-      const u = clamp01((b - (end - 0.2)) / 0.2);
-      if (u > 0) { y = lerp(y0, y1, 1 - (1 - u) ** 3); yaw = yw; }
+      // the stroke: an even cut over STROKE_BEATS (0.6 beat) that reaches its depth on the beat. It was a fifth of a beat, and
+      // the blade and its shadow uncovering the white top that fast raised a 10-degree window's mean by 0.40 in
+      // 100 ms (the box's rise row is 0.25; #462 run 3)
+      const u = clamp01((b - (end - STROKE_BEATS)) / STROKE_BEATS);
+      if (u > 0) y = lerp(y0, y1, smooth(0, 1, u));
     }
     const last = S[S.length - 1];
-    if (b > P.exit[0]) y = lerp(last[3], KNIFE_AWAY, smooth(P.exit[0], P.exit[1], b) ** 2);
+    // the way out: an even lift over five beats, never faster than 1.8 units a beat (it crossed the cake in about a third
+    // of a beat, and uncovering the white top that fast raised a 10-degree window's mean by 0.38 in 100 ms; #462 run 3)
+    if (b > P.exit[0]) y = lerp(last[3], KNIFE_AWAY, smooth(P.exit[0], P.exit[1], b));
   }
   return [y, tilt, 1, yaw];
 }
@@ -189,7 +199,13 @@ export function energyOnset(O, kick, t) {
 // the squash a kick of the music gives without a beat: the same wobble as a landing, from its age in beats
 export const kickWobble = tau => (tau >= 0 && tau < 3 ? -SQUASH.DEPTH * Math.exp(-tau * SQUASH.DECAY) * Math.cos(tau * SQUASH.FREQ) : 0);
 // the crash on each section's first beat: the bokeh lights only (never the whole frame), a slow release
-export function crashAt(b) { let c = 0; for (const x of CRASHES) if (b >= x) c = Math.max(c, Math.exp(-(b - x) * 1.4)); return c; }
+// the crash's flare builds over 0.35 beat (it was instant, and lit the whole background in one frame: #462 run 3)
+export const CRASH_RISE = 0.35;
+export function crashAt(b) { let c = 0; for (const x of CRASHES) if (b >= x) c = Math.max(c, smooth(0, CRASH_RISE, b - x) * Math.exp(-Math.max(0, b - x - CRASH_RISE) * 1.4)); return c; }
+// the kick's light (rim, bokeh): a 60 ms attack and a 150 ms release, at the same peak as the instant pulse it replaces
+export const KICK_ENV = { ATTACK_S: 0.06, RELEASE_S: 0.15 };
+const KICK_PEAK = (() => { const { ATTACK_S: a, RELEASE_S: d } = KICK_ENV, t = a * Math.log(1 + d / a); return (1 - Math.exp(-t / a)) * Math.exp(-t / d); })();
+export const kickEnvOf = s => (s >= 0 && s < 3 ? (1 - Math.exp(-s / KICK_ENV.ATTACK_S)) * Math.exp(-s / KICK_ENV.RELEASE_S) / KICK_PEAK : 0);
 
 // the "jump" trigger: every piece hops and lands on a beat (the next one at least half a beat away)
 export const JUMP = { HEIGHT: 0.24, AMP: 1 };

@@ -363,7 +363,7 @@ vec3 shade(vec3 ro, vec3 rd, vec2 hit, bool allowRefl){
   else if (m == 5.0) { float r = length(p.xz); float gold = smoothstep(1.80,1.82,r)*smoothstep(1.86,1.84,r);   // a black glazed plate with a gold line
     alb = mix(vec3(0.018,0.012,0.02), vec3(1.0,0.72,0.3), gold); gloss = mix(0.85, 0.6, gold); }
   else if (m == 6.0) { alb = vec3(0.012,0.009,0.016); gloss = 0.6; }
-  else if (m == 7.0) { alb = vec3(0.75,0.77,0.80); metal = 1.0; gloss = 0.95; }
+  else if (m == 7.0) { alb = vec3(0.75,0.77,0.80); metal = 0.35; gloss = 0.95; }   // brushed: a little diffuse light, so the blade is steel grey, not a dark cut-out over the white cake (#462 run 3)
   else if (m == 8.0) { alb = vec3(0.05,0.04,0.045); gloss = 0.6; }
   else if (m == 9.0) { alb = vec3(0.98,0.93,0.82); gloss = 0.05; sss = 0.3; }
   else if (m == 10.0) { alb = vec3(0.75,0.02,0.1); gloss = 0.95; }
@@ -458,7 +458,7 @@ const CAP_PX = 720 * 405;
 export function createScene() {
   let gl = null, W = 0, H = 0, progs = null, T = null, floatOk = false, scale = 0.5, parallel = null, building = null;
   const st = {
-    seed: 1, az: 0, kickEnv: 0, eKickAt: null, eAmp: 0, onset: M.onsetCreate(), jump: null, crumbAt: null, prevBeats: null, lastT: null, act: 0,
+    seed: 1, az: 0, kickEnv: 0, kickAt: null, eKickAt: null, eAmp: 0, onset: M.onsetCreate(), jump: null, crumbAt: null, prevBeats: null, lastT: null, act: 0,
     kicks: 0, kicksFromEnergy: 0, jumps: 0, crumbs: 0, stages: {}, chops: 0, hopPeak: 0, squashMin: 1, maxMove: 0, maxMoveAt: null, prevPieces: null, prevN: 0,
     spreadS: null, hopKS: 0, fadeAt: null,
     pending: [], compileFrames: 0, triggerLog: [], triggerEnv: [0, 0], frames: 0, metrics: {}, view: null,
@@ -529,7 +529,7 @@ export function createScene() {
   }
   // Play pressed (or a new slot): the camera starts where the seed puts it, nothing in the air
   function reset() {
-    st.az = (M.unit(st.seed, 11) - 0.5) * 0.8; st.kickEnv = 0; st.eKickAt = null; st.eAmp = 0; st.onset = M.onsetCreate();
+    st.az = (M.unit(st.seed, 11) - 0.5) * 0.8; st.kickEnv = 0; st.kickAt = null; st.eKickAt = null; st.eAmp = 0; st.onset = M.onsetCreate();
     st.jump = null; st.crumbAt = null; st.prevBeats = null; st.lastT = null; st.prevPieces = null; st.pending = []; st.spreadS = null; st.fadeAt = null;
   }
 
@@ -577,7 +577,8 @@ export function createScene() {
       else if (st.prevBeats !== null && Math.floor(b) > Math.floor(st.prevBeats)) nk = 1;
     }
     st.kicks += nk;
-    st.kickEnv = nk > 0 ? 1 : st.kickEnv * Math.exp(-dt / 0.15);
+    if (nk > 0) st.kickAt = tNow;
+    st.kickEnv = st.kickAt === null ? 0 : M.kickEnvOf(tNow - st.kickAt);
     const fromEnergy = M.energyOnset(st.onset, E.kick, tNow) && w < 0.98;
     if (fromEnergy) { st.kicksFromEnergy++; st.eKickAt = b; st.eAmp = M.clamp01(E.kick); }
     const eWob = st.eKickAt === null ? 0 : (1 - w) * st.eAmp * Math.min(1.5, BT.squash + 0.5) * M.kickWobble(b - st.eKickAt);
