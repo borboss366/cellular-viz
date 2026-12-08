@@ -80,13 +80,13 @@ test('36 palettes: a new pastel pair each 16 bars, turning over the last bar onl
   for (const b of [10, 70, 140, 200]) {
     const day = M.paletteAt(b, 0), night = M.paletteAt(b, 1);
     for (const k of ['a', 'b']) {
-      assert.ok(M.lumaSrgb(day[k]) > 0.75, `day paper ${day.name}.${k} ${M.lumaSrgb(day[k])}`);
+      const y = M.lumLinear(day[k]); assert.ok(y > 0.4 && y < 0.52, `day paper ${day.name}.${k}: linear luminance ${y} (the box's frame mean gate is 0.60)`);
       assert.ok(M.lumaSrgb(night[k]) < 0.32, `night paper ${night.name}.${k} ${M.lumaSrgb(night[k])}`);
       assert.ok(M.lumaSrgb(day[k]) - M.lumaSrgb(day.ink) > 0.4, `day ink on ${day.name}.${k}`);
       assert.ok(M.lumaSrgb(night.ink) - M.lumaSrgb(night[k]) > 0.4, `night ink on ${night.name}.${k}`);
     }
   }
-  const d0 = M.paletteAt(10, 0); M.hexToLinear(M.PALETTES[0].a).forEach((x, i) => assert.ok(close(d0.a[i], x, 1e-4)));
+  const d0 = M.paletteAt(10, 0); M.hexToLinear(M.PALETTES[0].ink).forEach((x, i) => assert.ok(close(d0.ink[i], x, 1e-4)));
 });
 
 // ---------------------------------------------------------------- the scene module

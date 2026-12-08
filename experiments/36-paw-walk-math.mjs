@@ -125,6 +125,10 @@ export const PALETTES = [
   { name: 'butter', a: '#fbefc0', b: '#f8cfdd', c: '#fffaf0', ink: '#6b4235', ring: '#ff9a4d' },
   { name: 'lilac', a: '#e4d4f7', b: '#c7f0ef', c: '#f7f2ff', ink: '#3f3a78', ring: '#8f7cff' },
 ];
+// The day paper is the same hues at Oklab L 0.78 (clouds 0.82) with a little more chroma: a dusty pastel. The box's
+// light gates (frame mean L <= 0.60, a 10-degree window <= 0.80, linear luminance) failed the full pastels at 0.77
+// and 0.86 (#463 run 1); the user chose a darker default over a ruling on the gate (8 Dec).
+export const DAY = { L_PAPER: 0.78, L_CLOUD: 0.82, CHROMA: 1.25 };
 export const DUSK = { L_PAPER: 0.25, L_CLOUD: 0.31, CHROMA: 1, L_INK: 0.9 };
 export const srgbToLinear = c => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 export const hexToLinear = h => [0, 2, 4].map(i => srgbToLinear(parseInt(h.slice(1 + i, 3 + i), 16) / 255));
@@ -142,9 +146,10 @@ const mixLab = (A, B, t) => A.map((x, i) => x + (B[i] - x) * t);
 const withL = ([, a, b], L, chroma = 1) => [L, a * chroma, b * chroma];
 // a palette's five colours in Oklab, at dusk 0 (day) and 1 (night)
 function labOf(P, dusk) {
-  const lab = Object.fromEntries(['a', 'b', 'c', 'ink', 'ring'].map(k => [k, linearToOklab(hexToLinear(P[k]))]));
+  const raw = Object.fromEntries(['a', 'b', 'c', 'ink', 'ring'].map(k => [k, linearToOklab(hexToLinear(P[k]))]));
+  const lab = { ...raw, a: withL(raw.a, DAY.L_PAPER, DAY.CHROMA), b: withL(raw.b, DAY.L_PAPER, DAY.CHROMA), c: withL(raw.c, DAY.L_CLOUD, DAY.CHROMA) };
   const night = { a: withL(lab.a, DUSK.L_PAPER, DUSK.CHROMA), b: withL(lab.b, DUSK.L_PAPER, DUSK.CHROMA), c: withL(lab.c, DUSK.L_CLOUD, 1.6),
-    ink: withL(lab.a, DUSK.L_INK, 1.4), ring: lab.ring };
+    ink: withL(raw.a, DUSK.L_INK, 1.4), ring: lab.ring };
   // the ink turns pale before the paper is dark, so halfway the prints are light on a mid paper, not grey on grey
   const d = clamp01(dusk), di = smooth(0.1, 0.55, d);
   return Object.fromEntries(Object.keys(lab).map(k => [k, mixLab(lab[k], night[k], k === 'ink' ? di : d)]));
@@ -160,4 +165,5 @@ export function paletteAt(beats, dusk = 0) {
   return out;
 }
 // Rec. 709 luma of a linear colour, encoded to sRGB (the box's light rows read it the same way)
+export const lumLinear = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 export const lumaSrgb = c => { const e = x => (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055); const [r, g, b] = c.map(e); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
