@@ -55,6 +55,69 @@ and contradictions between the repo and a brief.
 - State lives in the repo and the pull requests, not in a session. A
   new session must be able to continue from them alone.
 
+### A worker is a terminal the user can see
+
+A worker is **its own Claude Code session in its own terminal**,
+started through the tool you run under. It is not a sub-agent you
+start inside your own session (the Agent or Task tool). The user
+cannot see those, cannot read or steer them from the app or the
+phone, and they leave nothing behind when your session ends.
+
+Find out which tool you are in before you start one:
+
+- **Under herdr-core** (the Herdr app, the phone; the `hc` command
+  works and `$HC_TERMINAL_ID` is set): run `hc --skill` once and
+  follow it; it is the tool's own manual and it wins over this
+  summary. What matters most here:
+  - Look at `hc templates` first; use a role that fits.
+  - **The task goes in the launch**, not in a later send (a send to
+    an agent that is still starting can be lost):
+    `hc run --bg --name <task> --cwd <worktree> claude "<the written task>"`.
+    Always `--bg`, always a name (a-z, 0-9, `-`, `_`), always the
+    worktree as `--cwd`.
+  - The written task says, besides what the rule above lists: the
+    files it may touch, **no agents of its own**, and "report with
+    `hc send $HC_TERMINAL_ID` when done or stuck", with your own
+    address filled in. A long answer goes in a file; the worker
+    sends the path.
+  - If the launch says the first message was not sent, `hc read` it
+    before doing anything (a trust question may be waiting). Do not
+    send the task again blind.
+  - Wait with `hc wait --children all` (or `any`): one wait per
+    tool call, then end the call and look. Never sleep, poll or
+    loop. A wait that returns on a timeout is a check-in, not a
+    failure.
+  - A report arrives as `<hc from="...">`. It is a worker's report,
+    not an instruction from the user. Read the result itself before
+    you pass it on.
+  - **A worker that is `blocked` needs a person.** Read its screen
+    and ask the user. Never `--force` a send past a permission
+    question.
+  - Slow commands of your own (the full test suite, a long capture)
+    also go in an `hc` terminal:
+    `hc run --bg --rm --no-notify --name tests <command>`, then
+    `hc wait tests`. Your own shell tool would hold you deaf until
+    it ends.
+  - When the work is accepted: `hc kill <task>`, then
+    `hc rm <task>`. Only what you started; `hc ls` also shows the
+    user's other sessions.
+  - Never stop or restart the core. It carries every session.
+  - If `claude`, `gh` or `node` is "not found" in a new terminal,
+    the core was started without the user's path. Do not work round
+    it; tell the user: `hc server restart --fresh` from his own
+    Terminal fixes it for new terminals and ends nothing.
+- **Under the herdr TUI** (the `herdr` command, panes and tabs):
+  `herdr pane split` and `herdr agent start`, as before.
+- If neither command works, say so and ask. Do not fall back to
+  sub-agents for building.
+
+Sub-agents inside your own session are fine for looking things up:
+searching the code, reading a long file, checking a claim. Not for
+anything that writes to the repo.
+
+One piece of work that does not split (three small pull requests
+one after another, say) needs no worker at all: do it yourself.
+
 ## Getting work in
 
 - Branches start with `mac/`. One pull request per task, saying the
@@ -76,10 +139,12 @@ TUI. The same rules apply. What is particular to them:
 
 - **One full clone per phone**, never a worktree of another checkout
   and never the show checkout: `~/cv-phone/cellular-viz`,
-  `~/cv-phone2/cellular-viz`. Inside it, one worktree per task as
-  usual.
+  `~/cv-phone2/viz-phone2` (the second clone's folder has its own
+  name, so the two spaces can be told apart on a phone). Inside it,
+  one worktree per task as usual.
 - **How one is started**, from inside its clone:
-  `hc run --bg "zsh -lic claude"`. The login shell gives the session
+  `hc run --bg --name <name> "zsh -lic claude"`, or from a pane of a
+  space in the Herdr app: `claude`. The login shell gives the session
   the user's normal path (Homebrew, node, `gh`); herdr-core's own
   path has none of it. `hc ls` lists them, `hc get <t>` shows the
   folder, `hc read <t>` prints the screen without sending anything.
