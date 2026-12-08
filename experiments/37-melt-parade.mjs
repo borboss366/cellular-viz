@@ -21,8 +21,8 @@
 // then the final pass (a soft clip, sRGB by hand, ±0.5/255 dither).
 import * as M from './37-melt-parade-math.mjs';
 
-// Stage one of the build (the head's word before the rest): the toaster alone, in the middle of the line
-const CAST = ['toaster'];
+// The objects built (stage one was the toaster alone, as the line's middle slot)
+const CAST = M.TYPES;
 
 const VS_FULL = `#version 300 es
 void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
@@ -117,20 +117,109 @@ vec3 pattern(vec2 uv, float px) {
 // One object at q (its own frame: the soles on y = 0, the hips at HIPY, facing +x, the way they march). Returns the
 // silhouette's distance; sec: the second colour's part; front: 1 when that part is drawn over the body, 0 behind;
 // det: its detail lines (drawn in the outline's cream); face: the eyes' height, their spacing, their size, the mouth's
-// height. pop is the eyes' pop (0 … ~1), which also hops the toast.
+// height. pop is the eyes' pop (0 … ~1), which also hops the toast, the lid and the antennae. All our own drawings.
+float capsule(vec2 q, vec2 a, vec2 b, float r) { return sdSeg(q, a, b) - r; }
 float object(int k, vec2 q, float pop, out float sec, out float front, out float det, out vec4 face) {
-  // 0 the toaster: a rounded box with a lever on its side, two slices of toast standing up out of its slots, a dial
-  // and a chrome trim line on its front
-  float body = sdBox(q - vec2(0.0, 0.405), vec2(0.235, 0.165), 0.075);
-  body = min(body, sdBox(q - vec2(0.255, 0.47), vec2(0.04, 0.017), 0.012));
   float hop = 0.035 * max(pop, 0.0);
-  sec = min(sdBox(q - vec2(-0.09, 0.6 + hop), vec2(0.062, 0.07), 0.04), sdBox(q - vec2(0.085, 0.605 + hop * 1.3), vec2(0.062, 0.07), 0.04));
+  if (k == 0) {
+    // the toaster: a rounded box with a lever on its side, two slices of toast standing up out of its slots, a dial
+    // and a chrome trim line on its front
+    float body = sdBox(q - vec2(0.0, 0.405), vec2(0.235, 0.165), 0.075);
+    body = min(body, sdBox(q - vec2(0.255, 0.47), vec2(0.04, 0.017), 0.012));
+    sec = min(sdBox(q - vec2(-0.09, 0.6 + hop), vec2(0.062, 0.07), 0.04), sdBox(q - vec2(0.085, 0.605 + hop * 1.3), vec2(0.062, 0.07), 0.04));
+    front = 0.0;
+    det = min(abs(length(q - vec2(0.17, 0.305)) - 0.024) - 0.004, sdSeg(q, vec2(-0.19, 0.285), vec2(0.11, 0.285)) - 0.004);
+    face = vec4(0.45, 0.088, 0.066, 0.335);
+    return body;
+  }
+  if (k == 1) {
+    // the sneaker: a high-top seen from the side, toe forward, a thick white sole with a toe cap, laces across the
+    // tongue, stitching round the collar (plain: no stripe, no mark)
+    float upper = sdBox(q - vec2(-0.09, 0.46), vec2(0.13, 0.19), 0.09);
+    upper = smin(upper, sdEll(q - vec2(0.1, 0.355), vec2(0.17, 0.09)), 0.07);
+    float sole = sdBox(q - vec2(0.02, 0.285), vec2(0.27, 0.04), 0.035);
+    float cap = sdEll(q - vec2(0.2, 0.33), vec2(0.08, 0.055));
+    sec = min(sole, max(cap, -sdBox(q - vec2(0.0, 0.2), vec2(0.4, 0.13), 0.0)));
+    front = 1.0;
+    float laces = 1e3;
+    for (int i = 0; i < 3; i++) {
+      vec2 c = vec2(0.03 + 0.045 * float(i), 0.5 - 0.045 * float(i));
+      laces = min(laces, sdSeg(q, c + vec2(-0.03, -0.025), c + vec2(0.03, 0.025)));
+    }
+    det = min(laces - 0.006, abs(sdBox(q - vec2(-0.09, 0.62 + hop * 0.5), vec2(0.1, 0.012), 0.012)) - 0.004);
+    face = vec4(0.47, 0.075, 0.056, 0.38);
+    return min(upper, sole);
+  }
+  if (k == 2) {
+    // the cactus: a tall rounded column with two bent arms, in a pink pot with a rim, a pink flower on its head that
+    // hops on the kick; spines as little ticks
+    float body = sdBox(q - vec2(0.0, 0.53), vec2(0.115, 0.22), 0.115);
+    body = smin(body, min(capsule(q, vec2(-0.1, 0.47), vec2(-0.21, 0.47), 0.045), capsule(q, vec2(-0.21, 0.47), vec2(-0.21, 0.6), 0.045)), 0.03);
+    body = smin(body, min(capsule(q, vec2(0.1, 0.41), vec2(0.2, 0.41), 0.04), capsule(q, vec2(0.2, 0.41), vec2(0.2, 0.52), 0.04)), 0.03);
+    float pot = sdBox(q - vec2(0.0, 0.29), vec2(0.13 - (0.31 - q.y) * 0.25, 0.06), 0.02);
+    float rim = sdBox(q - vec2(0.0, 0.355), vec2(0.165, 0.025), 0.015);
+    vec2 fq = q - vec2(0.02, 0.775 + hop * 1.4);
+    float petal = 1e3;
+    for (int i = 0; i < 5; i++) { float a = float(i) * 1.2566; petal = min(petal, length(fq - 0.035 * vec2(cos(a), sin(a))) - 0.028); }
+    sec = min(min(pot, rim), petal);
+    front = 1.0;
+    float ticks = 1e3;
+    for (int i = 0; i < 6; i++) {
+      vec2 c = vec2(i < 3 ? -0.07 : 0.075, 0.62 - 0.1 * float(i % 3) + (i < 3 ? 0.0 : 0.04));
+      ticks = min(ticks, sdSeg(q, c, c + vec2(i < 3 ? -0.018 : 0.018, 0.012)));
+    }
+    det = ticks - 0.005;
+    face = vec4(0.58, 0.058, 0.05, 0.495);
+    return body;
+  }
+  if (k == 3) {
+    // the TV: an old set with a rounded cabinet, two rabbit-ear antennae that spring up on the kick, a glowing screen
+    // (the face is on it) and two dials beside it
+    float body = sdBox(q - vec2(0.0, 0.44), vec2(0.25, 0.19), 0.06);
+    float ears = min(capsule(q, vec2(-0.03, 0.62), vec2(-0.14, 0.78 + hop), 0.011), capsule(q, vec2(0.03, 0.62), vec2(0.15, 0.76 + hop * 1.3), 0.011));
+    ears = min(ears, min(length(q - vec2(-0.14, 0.78 + hop)) - 0.025, length(q - vec2(0.15, 0.76 + hop * 1.3)) - 0.025));
+    body = min(body, ears);
+    body = smin(body, sdBox(q - vec2(0.0, 0.64), vec2(0.06, 0.02), 0.015), 0.02);
+    sec = sdBox(q - vec2(-0.035, 0.44), vec2(0.165, 0.14), 0.055);
+    front = 1.0;
+    det = min(abs(length(q - vec2(0.19, 0.5)) - 0.024) - 0.004, abs(length(q - vec2(0.19, 0.39)) - 0.024) - 0.004);
+    det = min(det, sdSeg(q, vec2(0.17, 0.3), vec2(0.21, 0.3)) - 0.004);
+    face = vec4(0.47, 0.075, 0.058, 0.37);
+    return body;
+  }
+  // the teapot: a round belly on a foot, a lid with a knob that lifts on the kick, a spout forward and a handle behind,
+  // a wavy stripe round its middle
+  float body = sdEll(q - vec2(0.0, 0.43), vec2(0.205, 0.165));
+  body = smin(body, sdBox(q - vec2(0.0, 0.275), vec2(0.12, 0.03), 0.02), 0.03);
+  float sp = 1e3;
+  for (int i = 0; i < 4; i++) {
+    float t0 = float(i) / 4.0, t1 = float(i + 1) / 4.0;
+    vec2 a = vec2(0.16 + 0.15 * t0, 0.38 + 0.2 * t0 * t0), b = vec2(0.16 + 0.15 * t1, 0.38 + 0.2 * t1 * t1);
+    sp = min(sp, capsule(q, a, b, mix(0.05, 0.022, t1)));
+  }
+  body = smin(body, sp, 0.03);
+  float handle = abs(length(q - vec2(-0.21, 0.44)) - 0.075) - 0.02;
+  body = min(body, max(handle, q.x + 0.19));
+  sec = min(sdEll(q - vec2(0.0, 0.59 + hop), vec2(0.11, 0.035)), length(q - vec2(0.0, 0.64 + hop * 1.3)) - 0.03);
   front = 0.0;
-  det = min(abs(length(q - vec2(0.17, 0.305)) - 0.024) - 0.004, sdSeg(q, vec2(-0.19, 0.285), vec2(0.11, 0.285)) - 0.004);
-  face = vec4(0.45, 0.088, 0.066, 0.335);
+  det = abs(q.y - 0.31 - 0.012 * sin(q.x * 45.0)) - 0.005;
+  det = max(det, sdEll(q - vec2(0.0, 0.43), vec2(0.18, 0.15)));
+  face = vec4(0.46, 0.08, 0.058, 0.37);
   return body;
 }
+// where an object's arms hang from (half its width, the height), so the arms meet its sides
+vec2 shoulderOf(int k) { return k == 0 ? vec2(0.235, 0.4) : k == 1 ? vec2(0.2, 0.45) : k == 2 ? vec2(0.12, 0.5) : k == 3 ? vec2(0.25, 0.42) : vec2(0.2, 0.43); }
 
+// mixing two fills in Oklab, so a melt's middle is not a muddy grey (Björn Ottosson's matrices)
+vec3 toLab(vec3 c) {
+  vec3 l = pow(max(mat3(0.4122214708, 0.2119034982, 0.0883024619, 0.5363325363, 0.6806995451, 0.2817188376, 0.0514459929, 0.1073969566, 0.6299787005) * c, 0.0), vec3(1.0 / 3.0));
+  return mat3(0.2104542553, 1.9779984951, 0.0259040371, 0.793617785, -2.428592205, 0.7827717662, -0.0040720468, 0.4505937099, -0.808675766) * l;
+}
+vec3 fromLab(vec3 L) {
+  vec3 l = mat3(1.0, 1.0, 1.0, 0.3963377774, -0.1055613458, -0.0894841775, 0.2158037573, -0.0638541728, -1.291485548) * L;
+  return max(mat3(4.0767416621, -1.2684380046, -0.0041960863, -3.3077115913, 2.6097574011, -0.7034186147, 0.2309699292, -0.3413193965, 1.707614701) * (l * l * l), 0.0);
+}
+vec3 mixLab(vec3 a, vec3 b, float t) { return t <= 0.0 ? a : t >= 1.0 ? b : fromLab(mix(toLab(a), toLab(b), t)); }
 // a filled part with its outline: the fill, then the cream line of half-width w on its edge
 void inked(inout vec3 col, float d, vec3 fill, float w, float px) {
   col = mix(col, fill, 1.0 - smoothstep(-px, px, d));
@@ -167,7 +256,7 @@ void marcher(inout vec3 col, vec2 p0, int idx, float px) {
   }
   float body = mix(bA, bB, mo) * ds, sec = mix(secA, secB, mo) * ds, det = mix(detA, detB, mo) * ds, fr = mix(frA, frB, mo);
   vec4 face = mix(fA, fB, mo);
-  vec3 fill = mix(uFill[ka * 3], uFill[kb * 3], mo), fill2 = mix(uFill[ka * 3 + 1], uFill[kb * 3 + 1], mo), feetC = mix(uFill[ka * 3 + 2], uFill[kb * 3 + 2], mo);
+  vec3 fill = mixLab(uFill[ka * 3], uFill[kb * 3], mo), fill2 = mixLab(uFill[ka * 3 + 1], uFill[kb * 3 + 1], mo), feetC = mixLab(uFill[ka * 3 + 2], uFill[kb * 3 + 2], mo);
   // the melt: drips hanging from the sagging body and a puddle spreading on the ground
   if (m > 0.002) {
     float bot = (HIPY + 0.02) * bsy + lift;
@@ -202,7 +291,8 @@ void marcher(inout vec3 col, vec2 p0, int idx, float px) {
   float arms = 1e3, hands = 1e3;
   for (int s = 0; s < 2; s++) {
     float side = s == 0 ? -1.0 : 1.0;
-    vec2 sh = vec2(side * 0.235 * bsx, 0.4 * bsy + lift);
+    vec2 sho = mix(shoulderOf(ka), shoulderOf(kb), mo);
+    vec2 sh = vec2(side * sho.x * bsx, sho.y * bsy + lift);
     float sw = uPose.z * side * amp;
     vec2 hand = sh + vec2(side * 0.055 + 0.07 * sin(sw), -0.1 + 0.02 * abs(sin(sw)));
     arms = min(arms, sdSeg(p, sh, mix(sh, hand, 0.5) + vec2(side * 0.02, 0.0)));
@@ -388,7 +478,7 @@ export function createScene() {
       st.off = st.phase - b * rate;
     }
     const step = Math.floor(st.phase);
-    if (st.lastStep !== null && step > st.lastStep) st.steps += Math.min(8, step - st.lastStep);
+    if (st.lastStep !== null && step > st.lastStep && !jumped) st.steps += Math.min(8, step - st.lastStep);   // a seek steps nothing
     st.lastStep = step;
     const P = M.poseAt(st.phase, st.act);
 

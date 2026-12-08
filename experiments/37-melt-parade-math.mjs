@@ -25,7 +25,7 @@ export const nextType = k => mod(k + 1, TYPES.length);
 // ---------------------------------------------------------------- the line
 // The marchers stand in a line across the frame and march on the spot; the squiggle pattern scrolls under them the
 // other way, so the line walks. Ground is the soles' line; a marcher's local frame has its feet at y = 0.
-export const LINE = { N: 5, GAP: 0.7, GROUND: -0.62, SIZE: 1 };
+export const LINE = { N: 5, GAP: 0.66, GROUND: -0.5, SIZE: 1 };
 export const slotX = (i, n = LINE.N) => (i - (n - 1) / 2) * LINE.GAP;
 
 // ---------------------------------------------------------------- the march
@@ -146,7 +146,7 @@ export const INK = '#fff1d2', PUPIL_C = '#0b0710', EYE_C = '#fffaf0', CHEEK = '#
 // each object: its body, its second colour (toast, laces, flower, screen, lid) and its feet
 export const FILLS = {
   toaster: { body: '#58c7b8', second: '#d9954a', feet: '#e8457e' },
-  sneaker: { body: '#ff5d8f', second: '#fff1d2', feet: '#4d8be8' },
+  sneaker: { body: '#ff5d8f', second: '#ffcf4a', feet: '#4d8be8' },
   cactus: { body: '#4fbf5a', second: '#ff7fb0', feet: '#e7a91f' },
   tv: { body: '#8a6be8', second: '#2ad1e0', feet: '#ff5d8f' },
   teapot: { body: '#f2b632', second: '#d8337f', feet: '#1aa39b' },
