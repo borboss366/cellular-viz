@@ -2,7 +2,7 @@
   "version": 1,
   "id": "35-strawberry-cake",
   "page": "scene",
-  "note": "35 Strawberry Cake, on the scene host: scene.html?s=35-strawberry-cake, knobs beat 1, orbit 2, spread 3, colour 4 (the box has no controller: the variants set the macros through ?orbit= / ?spread= / ?colour=). The cycle is 80 beats (20 bars): whole cake (bars 0-3), cut in half (bar 4, the halves open at bar 5), quarters (bar 9), 8ths (bar 13), 16ths (bar 17), back together on bar 20 = bar 0. Stills: 8 frames across one bar (every 15 frames from frame 360) on every run; each stage (quarters startBar 9, 8ths startBar 13, 16ths startBar 17); both ends of each knob (g0/g3, orbit0/1, spread0/1, colour1; colour 0 is the default); no-beat (?qaConfidence=0). Shared passes: the defaults only (g1). The default pass is off because scene.html with no ?s= is not a scene.",
+  "note": "35 Strawberry Cake, on the scene host: scene.html?s=35-strawberry-cake, knobs beat 1, orbit 2, spread 3, colour 4 (the box has no controller: the variants set the macros through ?orbit= / ?spread= / ?colour=). The cycle is 80 beats (20 bars): whole cake (bars 0-3), cut in half (bar 4, the halves open at bar 5), quarters (bar 9), 8ths (bar 13), 16ths (bar 17), back together on bar 20 = bar 0. Stills: 8 frames across one bar (every 15 frames from frame 360) on every run; each stage (quarters startBar 9, 8ths startBar 13, 16ths startBar 17); both ends of each knob (g0/g3, orbit0/1, spread0/1, colour1; colour 0 is the default); no-beat (?qaConfidence=0). Each run lives about 24 s or more on the box (warm-up, the measured 8 s, the light measure, stills), 12+ bars at 120 bpm, so the stage gates are minimums from the start bar. Shared passes: the defaults only (g1). The default pass is off because scene.html with no ?s= is not a scene.",
   "params": {
     "s": "35-strawberry-cake",
     "capture": "1",
@@ -115,7 +115,10 @@
     "rim": "__qa.cake && __qa.cake.rim !== undefined && __qa.cake.rim !== null ? __qa.cake.rim : -1",
     "palette": "__qa.cake && __qa.cake.palette || ''",
     "hopCap": "__qa.comfort ? __qa.comfort.HOP_MAX : -1",
-    "capture": "__qa.capture && __qa.capture.on ? 1 : 0"
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
+    "maxMoveAt": "__qa.cake && __qa.cake.maxMoveAt ? JSON.stringify(__qa.cake.maxMoveAt) : ''",
+    "compileFrames": "__qa.cake && __qa.cake.compileFrames !== undefined ? __qa.cake.compileFrames : -1",
+    "render": "__qa.cake && __qa.cake.render ? __qa.cake.render.join('x') : ''"
   },
   "gates": [
     {
@@ -197,7 +200,7 @@
     },
     {
       "metric": "value.maxN",
-      "equals": 2,
+      "min": 2,
       "variant": [
         "g1",
         "g0",
@@ -206,27 +209,34 @@
         "orbit0",
         "orbit1"
       ],
-      "name": "bars 0-6: the whole cake, then halves"
+      "name": "from bar 0: the whole cake, cut in half at bar 4 (a run lasts 24 s or more, so later stages may follow)"
     },
     {
       "metric": "value.maxN",
-      "equals": 8,
+      "min": 4,
       "variant": [
         "quarters",
         "colour1"
       ],
-      "name": "from bar 9: quarters, then 8ths"
+      "name": "from bar 9: quarters (8ths and on may follow)"
+    },
+    {
+      "metric": "value.maxN",
+      "min": 8,
+      "variant": [
+        "eighths"
+      ],
+      "name": "from bar 13: 8ths"
     },
     {
       "metric": "value.maxN",
       "equals": 16,
       "variant": [
-        "eighths",
         "sixteenths",
         "spread0",
         "spread1"
       ],
-      "name": "from bar 13 / 17: 16ths"
+      "name": "from bar 17: 16ths"
     },
     {
       "metric": "value.kicks",

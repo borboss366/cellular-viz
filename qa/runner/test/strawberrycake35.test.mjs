@@ -199,8 +199,21 @@ test('35 scene: the knob ends reach the metrics; another size another target', (
   }
   run(sc, 1, { ctl: { colour: 1 } }); assert.equal(sc.qa.view.palette, 'candle');
   run(sc, 1, { ctl: { colour: 0 } }); assert.equal(sc.qa.view.palette, 'party');
-  assert.deepEqual(sc.qa.view.render, [960, 540], 'the raymarch at the render scale');
-  sc.setRenderScale(1); run(sc, 1); assert.deepEqual(sc.qa.view.render, [1920, 1080]);
+  assert.deepEqual(sc.qa.view.render, [720, 405], 'the raymarch at most 720x405 (the box GPU gate)');
+  sc.setRenderScale(1); run(sc, 1); assert.deepEqual(sc.qa.view.render, [720, 405], 'a larger scale stays at the cap');
+  sc.setRenderScale(0.25); run(sc, 1); assert.deepEqual(sc.qa.view.render, [480, 270], 'a smaller scale goes below it');
+  sc.dispose();
+});
+
+test('35 scene: a knob turned in one frame, or the beat knob flicked, glides the pieces (the comfort gate holds)', () => {
+  const { gl } = fakeGL(), sc = createScene();
+  sc.init(gl, { width: 1920, height: 1080, seed: 1 });
+  run(sc, 60, { beats0: 70, ctl: { spread: 0 } });   // 16ths, open
+  let m = run(sc, 60, { t0: 1, beats0: 72, ctl: { spread: 1 } });
+  assert.ok(m.maxMove < 0.1, `spread 0 -> 1 in a frame: ${m.maxMove} at ${JSON.stringify(m.maxMoveAt)}`);
+  assert.equal(m.spread, M.SPREAD_K.MAX, 'the metric reports the knob, the picture glides to it');
+  m = run(sc, 60, { t0: 2, beats0: 74, g: 3, ctl: { spread: 1 } });
+  assert.ok(m.maxMove < 0.1, `beat gain 1 -> 3 in a frame: ${m.maxMove}`);
   sc.dispose();
 });
 

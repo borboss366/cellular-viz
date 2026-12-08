@@ -161,6 +161,10 @@ export const ORBIT_MAX = 2;
 export const orbitRate = k => ORBIT_MAX * clamp01(k);
 // the spread knob: how far the pieces part, 0.5 .. 1.3 of the built spread (1 at the default 0.5); at the top the
 // 16ths' outer edge stays on the plate
+// the time (s) a knob's new spread or a new hop strength takes to glide in (about 63 % of the way)
+export const GLIDE_S = 0.12;
+// after a seek the picture fades in from black over this many seconds (a cut to the white cake is a flash)
+export const FADE_IN_S = 0.8;
 export const SPREAD_K = { MIN: 0.5, MAX: 1.3 };
 export const spreadOf = k => { const x = clamp01(k ?? 0.5); return x < 0.5 ? lerp(SPREAD_K.MIN, 1, 2 * x) : lerp(1, SPREAD_K.MAX, 2 * x - 1); };
 

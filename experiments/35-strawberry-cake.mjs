@@ -28,6 +28,7 @@ precision highp float; precision highp int;
 uniform vec2 uRes;
 uniform float uSeed, uCrumbT, uRim, uBokeh, uExposure;
 uniform int uN;                // wedge pieces: 2, 4, 8, 16
+uniform int uZero;             // 0, but the compiler can't know: loops over map() stay loops (one inlined copy each)
 uniform vec4 uPiece[16];       // per piece: slide out along its bisector, turn (halves only), hop, y scale
 uniform vec4 uKnife;           // blade bottom y, tilt, visible, yaw
 uniform vec4 uCam;             // azimuth, elevation, distance, target y
@@ -172,14 +173,60 @@ vec2 map(vec3 p){
   return res;
 }
 
-vec3 calcNormal(vec3 p){
-  const vec2 e = vec2(1.0,-1.0)*0.0007;
-  return normalize(e.xyy*map(p+e.xyy).x + e.yyx*map(p+e.yyx).x + e.yxy*map(p+e.yxy).x + e.xxx*map(p+e.xxx).x);
+// the cake for shadows and occlusion: each piece as its wedge of a plain cylinder (rosettes and strawberries left out),
+// the knife; no plate or table (they only receive). A tenth of map()'s cost, and shadows are soft anyway
+// (as the reflected ray's cake: material 2 on the cut faces, 1 on the shell, gQ the piece-local point, as map() sets them)
+vec2 pieceLite(vec3 p, int k, out vec3 lq){
+  float w = 2.0*PI/float(uN);
+  float a0 = PHI0 + float(k)*w, a1 = a0 + w, bm = a0 + 0.5*w;
+  vec4 P = uPiece[k];
+  vec3 q = p;
+  q.xz -= P.x * vec2(cos(bm), sin(bm));
+  vec3 piv = vec3(0.0, 0.0, -0.95);
+  q -= piv; q.xz = rot(P.y) * q.xz; q += piv;
+  q.y -= BASE + P.z;
+  float sy = P.w, sxz = inversesqrt(sy);
+  vec3 qs = vec3(q.x/sxz, q.y/sy, q.z/sxz);
+  float cut = max(dot(qs.xz, vec2(sin(a0), -cos(a0))), dot(qs.xz, vec2(-sin(a1), cos(a1))));
+  float cyl = sdRoundCyl(qs, R, H, 0.06);
+  lq = qs;
+  // 0.012 inside the real surface, so a point on the real cake never shadows itself
+  return vec2((max(cyl, cut) + 0.012) * min(sy, sxz), cut > cyl && P.x + abs(P.y) > 0.005 ? 2.0 : 1.0);   // a closed seam reads as shell
+}
+vec2 mapLite(vec3 p){
+  gCap = 1e5;
+  float bound = length(vec2(max(length(p.xz) - 2.5, 0.0), max(p.y - 2.6, 0.0)));
+  vec2 res = vec2(1e5, -1.0);
+  vec3 lq;
+  if (bound > 0.05) res = vec2(bound, -1.0);
+  else if (uN <= 4) {
+    for (int k=0;k<4;k++){ if (k >= uN) break; vec2 c = pieceLite(p, k, lq); if (c.x < res.x) { res = c; gQ = lq; } }
+  } else {
+    float w = 2.0*PI/float(uN);
+    int kc = int(floor(mod(atan(p.z,p.x) - PHI0, 2.0*PI) / w));
+    for (int j=-1;j<=1;j++){ vec2 c = pieceLite(p, (kc + j + uN) % uN, lq); if (c.x < res.x) { res = c; gQ = lq; } }
+    float lo = PHI0 + float(kc-1)*w, hi = PHI0 + float(kc+2)*w;
+    gCap = max(min(dot(p.xz, vec2(-sin(lo), cos(lo))), dot(p.xz, vec2(sin(hi), -cos(hi)))), 0.0) + 0.004;
+  }
+  vec2 kn = knife(p);
+  if (kn.x < res.x) res = kn;
+  return res;
+}
+
+vec3 calcNormal(vec3 p){   // the tetrahedron of four map() calls, as a loop: one copy of map() for the compiler
+  vec3 n = vec3(0.0);
+  for (int i=uZero;i<4;i++){ vec3 e = 0.5773*(2.0*vec3(float(((i+3)>>1)&1), float((i>>1)&1), float(i&1)) - 1.0); n += e*map(p + 0.0007*e).x; }
+  return normalize(n);
+}
+vec3 calcNormalLite(vec3 p){   // the reflected cake's normal: the plain wedges are enough at 12-45 %
+  vec3 n = vec3(0.0);
+  for (int i=uZero;i<4;i++){ vec3 e = 0.5773*(2.0*vec3(float(((i+3)>>1)&1), float((i>>1)&1), float(i&1)) - 1.0); n += e*mapLite(p + 0.002*e).x; }
+  return normalize(n);
 }
 
 vec2 march(vec3 ro, vec3 rd, int steps){
   float t = 0.02;
-  for (int i=0;i<160;i++){
+  for (int i=uZero;i<110;i++){
     if (i >= steps) break;
     vec2 h = map(ro + rd*t);
     if (h.x < 0.0004*t) return vec2(t, h.y);
@@ -189,19 +236,33 @@ vec2 march(vec3 ro, vec3 rd, int steps){
   return vec2(-1.0, 0.0);
 }
 
-float shadow(vec3 ro, vec3 rd){
+// the reflected ray: the plain cake (mapLite), the plate and the table as planes it can't see from the plate
+vec2 marchLite(vec3 ro, vec3 rd, int steps){
+  float t = 0.02;
+  for (int i=uZero;i<48;i++){
+    if (i >= steps) break;
+    vec2 h = mapLite(ro + rd*t);
+    if (h.x < 0.0008*t && h.y > 0.0) return vec2(t, h.y);
+    t += min(h.x, max(gCap, 0.006));
+    if (t > 12.0) break;
+  }
+  return vec2(-1.0, 0.0);
+}
+
+float shadow(vec3 ro, vec3 rd, int steps, float minStep){
   float res = 1.0, t = 0.02;
-  for (int i=0;i<40;i++){
-    vec2 hm = map(ro + rd*t); float h = hm.x;
+  for (int i=uZero;i<16;i++){
+    if (i >= steps) break;
+    vec2 hm = mapLite(ro + rd*t); float h = hm.x;
     if (hm.y > 0.0) res = min(res, 10.0*h/t);
-    t += clamp(min(h, gCap), 0.004, 0.25);
+    t += clamp(min(h, gCap), minStep, 0.3);
     if (res < 0.002 || t > 8.0) break;
   }
   return clamp(res, 0.0, 1.0);
 }
 float ao(vec3 p, vec3 n){
   float o = 0.0, s = 1.0;
-  for (int i=0;i<5;i++){ float h = 0.01 + 0.06*float(i); vec2 hm = map(p+n*h); o += (h - (hm.y > 0.0 ? hm.x : h))*s; s *= 0.8; }
+  for (int i=uZero;i<3;i++){ float h = 0.015 + 0.09*float(i); vec2 hm = mapLite(p+n*h); o += (h - (hm.y > 0.0 ? hm.x : h))*s; s *= 0.8; }
   return clamp(1.0 - 2.2*o, 0.0, 1.0);
 }
 
@@ -265,16 +326,29 @@ vec3 cutColor(vec3 q, out float gloss){
 vec3 shade(vec3 ro, vec3 rd, vec2 hit, bool allowRefl){
   vec3 p = ro + rd*hit.x;
   float m = hit.y;
-  map(p);                       // sets gQ, the piece-local point, before the normal's map calls overwrite it
-  vec3 q = gQ;
+  vec3 q = gQ;                  // the piece-local point: march's last map() call was at this hit
   float rr0 = length(p.xz);
   // the table is flat: its normal is known; far from the plate it gets no occlusion, no shadow, the room as reflection
   bool far = m == 6.0 && rr0 > 2.7;
   vec3 n = m == 6.0 ? vec3(0.0, 1.0, 0.0) : calcNormal(p);
+  if (!allowRefl) {   // the reflected cake (seen at 12-45 % in the plate and the table): flat colours, the key and the rim
+    float y = q.y;
+    vec3 a = m == 7.0 ? vec3(0.6,0.62,0.66) : m == 8.0 ? vec3(0.05,0.04,0.045) : vec3(1.0,0.985,0.965);
+    if (m == 2.0 && length(q.xz) < R - 0.06 && y < H - 0.065) {
+      float j = max(smoothstep(0.046,0.042,abs(y-0.315)), smoothstep(0.046,0.042,abs(y-0.635)));
+      float c = max(smoothstep(0.02,0.016,abs(y-0.262)), smoothstep(0.02,0.016,abs(y-0.582)));
+      a = mix(mix(vec3(0.9,0.8,0.66), vec3(1.0,0.985,0.97), c), vec3(0.7,0.03,0.1), j);
+    }
+    vec3 kL = normalize(vec3(-0.5, 0.95, 0.65)), rL = normalize(vec3(0.7, 0.35, -0.8)), fL = normalize(vec3(-0.8, 0.25, -0.4));
+    float wrap = clamp((dot(n,rL)+0.45)/1.45, 0.0, 1.0);   // the frosting's glow under the rim, as shade() gives it
+    return a * (uKeyC*1.15*max(dot(n,kL),0.0) + uRimC*1.3*(1.0+uRim)*wrap + uFilC*0.6*max(dot(n,fL),0.0)
+      + mix(vec3(0.08,0.068,0.064), vec3(0.19,0.176,0.168), n.y*0.5+0.5));
+  }
   vec3 alb = vec3(1.0); float gloss = 0.2; float sss = 0.0; float metal = 0.0;
   if (m == 1.0) { alb = vec3(1.0,0.985,0.965); gloss = 0.3; sss = 0.5; }
   else if (m == 2.0) { alb = cutColor(q, gloss); sss = 0.3;
-    n = normalize(n + 0.25*(vec3(fbm(q*40.0+3.0), fbm(q*40.0+7.0), fbm(q*40.0+11.0)) - 0.5)*(1.0-gloss)); }   // crumb relief
+    vec3 qn = q*40.0;
+    n = normalize(n + 0.25*(0.67*vec3(noise(qn+3.0), noise(qn+7.0), noise(qn+11.0)) + 0.33*vec3(noise(qn*2.03+3.0), noise(qn*2.03+7.0), noise(qn*2.03+11.0)) - 0.5)*(1.0-gloss)); }   // crumb relief (two octaves)
   else if (m == 3.0) {
     vec3 lq = q;
     alb = vec3(0.85,0.04,0.08);
@@ -300,9 +374,10 @@ vec3 shade(vec3 ro, vec3 rd, vec2 hit, bool allowRefl){
   vec3 keyC = uKeyC*1.15;   // the frosting in the upper mids, so the jam, the rim and the glints are the bright things (loop round 1)
   vec3 rimC = uRimC*1.3*(1.0 + uRim);
   vec3 filC = uFilC*0.6*(1.0 + 0.5*uRim);
-  float occ = far ? 1.0 : ao(p, n);
-  float sh = m == 6.0 && rr0 > 4.2 ? 1.0 : shadow(p + n*0.003, keyL);
-  float shRim = allowRefl && !far ? shadow(p + n*0.003, rimL) : 1.0;
+  // the reflected ray (allowRefl false) is seen at 12-45 %: no occlusion, no shadows there
+  float occ = far || !allowRefl ? 1.0 : ao(p, n);
+  float sh = !allowRefl || (m == 6.0 && rr0 > 4.2) ? 1.0 : shadow(p + n*0.003, keyL, 16, 0.025);
+  float shRim = allowRefl && !far ? shadow(p + n*0.003, rimL, 8, 0.05) : 1.0;
   vec3 col = vec3(0.0);
   float spPow = mix(8.0, 140.0, gloss);
   for (int i=0;i<3;i++){
@@ -325,7 +400,7 @@ vec3 shade(vec3 ro, vec3 rd, vec2 hit, bool allowRefl){
   if (m == 2.0 || m == 10.0 || m == 3.0) col += gloss*0.25*mix(vec3(0.05), vec3(1.0,0.95,0.95), smoothstep(0.2,0.9,reflect(rd,n).y));
   if (allowRefl && (m == 6.0 || m == 5.0)) {
     vec3 rr = reflect(rd, n);
-    vec2 h2 = far && rr0 > 4.5 ? vec2(-1.0, 0.0) : march(p + n*0.004, rr, 80);
+    vec2 h2 = far && rr0 > 4.5 ? vec2(-1.0, 0.0) : marchLite(p + n*0.004, rr, 40);
     vec3 rc = h2.x > 0.0 ? shade(p + n*0.004, rr, h2, false) : env(rr);
     float fr = 0.04 + 0.96*pow(1.0 - max(dot(n,-rd),0.0), 5.0);
     col += rc * (m == 6.0 ? mix(0.12, 0.45, fr) : 0.12 + 0.4*fr);
@@ -345,7 +420,7 @@ void main(){
   float fl = aspect >= 1.0 ? min(2.0, 1.2*aspect) : 1.45*aspect;
   vec2 uv = (gl_FragCoord.xy - 0.5*uRes) / uRes.y;
   vec3 rd = normalize(uv.x*cu + uv.y*cv + fl*cw);
-  vec2 h = march(ro, rd, 160);
+  vec2 h = march(ro, rd, 110);
   vec3 col = h.x > 0.0 ? shade(ro, rd, h, true) : env(rd);
   o = vec4(col * uExposure, 1.0);
 }
@@ -353,7 +428,7 @@ void main(){
 export function sceneSource() {
   const at = SCENE_FS.indexOf('vec3 shade(');
   const shadeSrc = SCENE_FS.slice(at);
-  const shade0 = shadeSrc.replace('vec3 shade(', 'vec3 shade0(').replace('shade(p + n*0.004, rr, h2, false)', 'vec3(0.0)');
+  const shade0 = shadeSrc.replace('vec3 shade(', 'vec3 shade0(').replace('shade(p + n*0.004, rr, h2, false)', 'vec3(0.0)').replace(': calcNormal(p);', ': calcNormalLite(p);');
   const shadeMain = shadeSrc.replace('shade(p + n*0.004, rr, h2, false)', 'shade0(p + n*0.004, rr, h2, false)');
   return SCENE_FS.slice(0, at) + shade0 + shadeMain + SCENE_MAIN;
 }
@@ -376,22 +451,36 @@ void main() {
   o = vec4(max(c, 0.0), 1.0);
 }`;
 
+// the raymarch's most pixels: 720x405, three quarters of the capture size (960x540) each way, upscaled by the final
+// pass (box GPU gate, 8 Dec: the 780M took 33 ms at 1280x720)
+const CAP_PX = 720 * 405;
+
 export function createScene() {
-  let gl = null, W = 0, H = 0, progs = null, T = null, floatOk = false, scale = 0.5;
+  let gl = null, W = 0, H = 0, progs = null, T = null, floatOk = false, scale = 0.5, parallel = null, building = null;
   const st = {
     seed: 1, az: 0, kickEnv: 0, eKickAt: null, eAmp: 0, onset: M.onsetCreate(), jump: null, crumbAt: null, prevBeats: null, lastT: null, act: 0,
-    kicks: 0, kicksFromEnergy: 0, jumps: 0, crumbs: 0, stages: {}, chops: 0, hopPeak: 0, squashMin: 1, maxMove: 0, prevPieces: null, prevN: 0,
-    pending: [], triggerLog: [], triggerEnv: [0, 0], frames: 0, metrics: {}, view: null,
+    kicks: 0, kicksFromEnergy: 0, jumps: 0, crumbs: 0, stages: {}, chops: 0, hopPeak: 0, squashMin: 1, maxMove: 0, maxMoveAt: null, prevPieces: null, prevN: 0,
+    spreadS: null, hopKS: 0, fadeAt: null,
+    pending: [], compileFrames: 0, triggerLog: [], triggerEnv: [0, 0], frames: 0, metrics: {}, view: null,
   };
 
-  function compile(fs) {
-    const p = gl.createProgram();
+  // build starts the compile and asks nothing, so with KHR_parallel_shader_compile the page's thread never waits on it
+  // (the box, 8 Dec: a 9 s first compile held the clock's timers, 72 steps booked late); finish checks and reads it
+  function build(fs) {
+    const p = gl.createProgram(), sh = [];
     for (const [type, src] of [[gl.VERTEX_SHADER, VS_FULL], [gl.FRAGMENT_SHADER, fs]]) {
-      const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { const log = gl.getShaderInfoLog(s); gl.deleteShader(s); gl.deleteProgram(p); throw new Error('35 strawberry cake shader: ' + log); }
-      gl.attachShader(p, s); gl.deleteShader(s);
+      const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(p, s); sh.push(s);
     }
     gl.linkProgram(p);
+    return { p, sh };
+  }
+  function ready(b) { return !parallel || gl.getProgramParameter(b.p, parallel.COMPLETION_STATUS_KHR) !== false; }
+  function compile(fs) { return finish(build(fs)); }
+  function finish({ p, sh }) {
+    for (const s of sh) {
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { const log = gl.getShaderInfoLog(s); for (const x of sh) gl.deleteShader(x); gl.deleteProgram(p); throw new Error('35 strawberry cake shader: ' + log); }
+    }
+    for (const s of sh) gl.deleteShader(s);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { const log = gl.getProgramInfoLog(p); gl.deleteProgram(p); throw new Error('35 strawberry cake link: ' + log); }
     const u = {}, nu = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
     for (let i = 0; i < nu; i++) { const info = gl.getActiveUniform(p, i); u[info.name.replace(/\[0\]$/, '')] = gl.getUniformLocation(p, info.name); }
@@ -411,31 +500,37 @@ export function createScene() {
     return { t, f, w, h };
   }
   function freeTargets() { if (T) { gl.deleteTexture(T.scene.t); gl.deleteFramebuffer(T.scene.f); } T = null; }
-  // the raymarch at the render scale (960x540 at 1080p by default, the capture size), upscaled by the final pass
+  // the raymarch at the render scale, at most 720x405 (CAP_PX), upscaled by the final pass
   function resize(w, h) {
     if (!gl || !(w > 0 && h > 0)) return;
     if (T && W === w && H === h && T.scale === scale) return;
     freeTargets(); W = w; H = h;
-    T = { scene: target(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale))), scale };
+    // never more pixels than CAP_PX: at 1080p and above the scale drops to stay there
+    const s = Math.min(scale, Math.sqrt(CAP_PX / (w * h)));
+    T = { scene: target(Math.max(1, Math.round(w * s)), Math.max(1, Math.round(h * s))), scale };
   }
   function setRenderScale(s) { if (Number.isFinite(s)) { scale = Math.max(0.25, Math.min(1, s)); if (gl && W && H) { const w = W, h = H; W = 0; resize(w, h); } } return scale; }
   function init(g, { width, height, seed = 1, renderScale = 0.5 }) {
     gl = g; st.seed = Math.max(1, Math.round(+seed) || 1); scale = Math.max(0.25, Math.min(1, +renderScale || 0.5));
     floatOk = !!gl.getExtension('EXT_color_buffer_float');
-    progs = { scene: compile(sceneSource()), final: compile(FINAL_FS) };
+    parallel = gl.getExtension('KHR_parallel_shader_compile');
+    progs = { scene: null, final: compile(FINAL_FS) };
+    building = build(sceneSource());
+    if (!parallel) { progs.scene = finish(building); building = null; }
     resize(width, height);
     reset();
   }
   function dispose() {
     if (!gl) return;
     freeTargets();
-    for (const p of Object.values(progs || {})) gl.deleteProgram(p.p);
-    progs = null; gl = null; W = H = 0;
+    for (const p of Object.values(progs || {})) if (p) gl.deleteProgram(p.p);
+    if (building) { for (const s of building.sh) gl.deleteShader(s); gl.deleteProgram(building.p); }
+    progs = null; building = null; gl = null; W = H = 0;
   }
   // Play pressed (or a new slot): the camera starts where the seed puts it, nothing in the air
   function reset() {
     st.az = (M.unit(st.seed, 11) - 0.5) * 0.8; st.kickEnv = 0; st.eKickAt = null; st.eAmp = 0; st.onset = M.onsetCreate();
-    st.jump = null; st.crumbAt = null; st.prevBeats = null; st.lastT = null; st.prevPieces = null; st.pending = [];
+    st.jump = null; st.crumbAt = null; st.prevBeats = null; st.lastT = null; st.prevPieces = null; st.pending = []; st.spreadS = null; st.fadeAt = null;
   }
 
   // triggers: 1 "jump" (every piece hops and lands on a beat); 2 "crumbs" (a burst now)
@@ -458,6 +553,10 @@ export function createScene() {
     const dB = st.prevBeats === null ? 0 : b - st.prevBeats;
     const jumped = st.prevBeats !== null && !(dB >= 0 && dB <= 4);   // a seek, forceDrop or Stop: the picture follows at once
     if (jumped) { st.jump = null; st.eKickAt = null; st.crumbAt = null; }
+    // after a seek (forceDrop, Stop, a slot's start) the picture fades in from black over FADE_IN_S instead of cutting:
+    // a cut to the white cake raised a window's mean by 0.55 in 100 ms on the box (8 Dec, flash pass at the drop)
+    if (jumped || st.fadeAt === null) st.fadeAt = tNow;
+    const fadeIn = M.smooth(0, M.FADE_IN_S, tNow - st.fadeAt);
     const w = Number.isFinite(beatWeight) ? M.clamp01(beatWeight) : 1;
     const E = energy || { kick: 0, level: 0, bands: {} };
     const level = Number.isFinite(E.level) ? E.level : 0;
@@ -485,15 +584,26 @@ export function createScene() {
     const J = M.jumpAt(st.jump, b);
 
     // the cake: where every piece is
-    const spread = M.spreadOf(ctl.spread ?? 0.5);
-    const S = M.stateAt(cb, { hopK: BT.hop * w, sqK: BT.squash * w, spread, wob: eWob + J.sq, jumpHop: J.hop });
+    // the spread and the hop's strength glide to a new value (a knob turned fast, the beat knob, a weight that steps),
+    // so only the music moves a piece in a frame (the box, 8 Dec: 0.118 in a frame on both spread ends)
+    const spreadT = M.spreadOf(ctl.spread ?? 0.5), hopT = BT.hop * w, glide = 1 - Math.exp(-dt / M.GLIDE_S);
+    if (st.spreadS === null || jumped) { st.spreadS = spreadT; st.hopKS = hopT; }
+    else { st.spreadS += (spreadT - st.spreadS) * glide; st.hopKS += (hopT - st.hopKS) * glide; }
+    const spread = st.spreadS;
+    const S = M.stateAt(cb, { hopK: st.hopKS, sqK: BT.squash * w, spread, wob: eWob + J.sq, jumpHop: J.hop });
     st.stages[S.n] = (st.stages[S.n] || 0) + 1;
     if (!jumped && st.prevBeats !== null) for (const c of M.CHOPS) if (M.cycleBeat(st.prevBeats) < c && cb >= c && cb - c < 1) st.chops++;
     for (let k = 0; k < S.n; k++) { st.hopPeak = Math.max(st.hopPeak, S.pieces[4 * k + 2]); st.squashMin = Math.min(st.squashMin, S.pieces[4 * k + 3]); }
     // the largest move of a piece in one frame (slide, hop), for the comfort gate; a stage change or a jump starts again
     // (per 60 fps frame at 120 bpm, a 30th of a beat, so a slow machine's longer frames do not read as jumps)
-    if (st.prevPieces && st.prevN === S.n && !jumped && dB > 1e-4) for (let k = 0; k < S.n; k++)
-      st.maxMove = Math.max(st.maxMove, Math.max(Math.abs(S.pieces[4 * k] - st.prevPieces[4 * k]), Math.abs(S.pieces[4 * k + 2] - st.prevPieces[4 * k + 2])) / (dB * 30));
+    if (st.prevPieces && st.prevN === S.n && !jumped && dB > 1e-4) for (let k = 0; k < S.n; k++) {
+      const slide = Math.abs(S.pieces[4 * k] - st.prevPieces[4 * k]), hop = Math.abs(S.pieces[4 * k + 2] - st.prevPieces[4 * k + 2]);
+      const mv = Math.max(slide, hop) / (dB * 30);
+      if (mv > st.maxMove) {   // where it happened, so a box run that fails says what moved
+        st.maxMove = mv;
+        st.maxMoveAt = { cb: +cb.toFixed(3), dB: +dB.toFixed(4), n: S.n, k, what: slide >= hop ? 'slide' : 'hop', w: +w.toFixed(3), g: +BT.g.toFixed(3), spread: +spread.toFixed(3), jump: !!st.jump };
+      }
+    }
     st.prevPieces = S.pieces; st.prevN = S.n;
 
     // the camera: the keys' sway, the orbit knob's steady turn, a small shake on each stroke of the knife
@@ -515,6 +625,12 @@ export function createScene() {
 
     // ======================= draw
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);
+    if (building && ready(building)) { progs.scene = finish(building); building = null; }
+    if (!progs.scene) {   // still compiling: the room's black, and the clock runs on
+      gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target.fbo : null); gl.viewport(0, 0, fw, fh);
+      gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+      st.compileFrames++;
+    } else {
     gl.bindFramebuffer(gl.FRAMEBUFFER, T.scene.f); gl.viewport(0, 0, T.scene.w, T.scene.h);
     const sp = progs.scene, su = sp.u; gl.useProgram(sp.p);
     gl.uniform2f(su.uRes, T.scene.w, T.scene.h);
@@ -523,7 +639,7 @@ export function createScene() {
     gl.uniform4fv(su.uCrumb, M.crumbsAt(st.seed, Number.isFinite(crumbT) ? crumbT : -1));
     gl.uniform1f(su.uRim, rim); gl.uniform1f(su.uBokeh, bokeh);
     gl.uniform1f(su.uExposure, ctl.intensity ?? 1);
-    gl.uniform1i(su.uN, S.n); gl.uniform4fv(su.uPiece, S.pieces); gl.uniform4fv(su.uKnife, S.knife); gl.uniform4fv(su.uCam, cam);
+    gl.uniform1i(su.uN, S.n); gl.uniform1i(su.uZero, 0); gl.uniform4fv(su.uPiece, S.pieces); gl.uniform4fv(su.uKnife, S.knife); gl.uniform4fv(su.uCam, cam);
     gl.uniform3fv(su.uRimC, pal.rim); gl.uniform3fv(su.uFilC, pal.fill); gl.uniform3fv(su.uKeyC, pal.key);
     gl.uniform3fv(su.uBok0, pal.bokeh[0]); gl.uniform3fv(su.uBok1, pal.bokeh[1]); gl.uniform3fv(su.uBok2, pal.bokeh[2]); gl.uniform3fv(su.uRoom, pal.room);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -532,15 +648,16 @@ export function createScene() {
     const fp = progs.final, fu = fp.u; gl.useProgram(fp.p);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, T.scene.t); gl.uniform1i(fu.uScene, 0);
     gl.uniform2f(fu.uRes, fw, fh);
-    gl.uniform1f(fu.uFrame, st.frames % 1024); gl.uniform1f(fu.uOpacity, ctl.opacity ?? 1);
+    gl.uniform1f(fu.uFrame, st.frames % 1024); gl.uniform1f(fu.uOpacity, (ctl.opacity ?? 1) * fadeIn);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     // leave the GL state as found (#85 GL rules)
     gl.bindTexture(gl.TEXTURE_2D, null); gl.useProgram(null);
+    }
     st.frames++;
     st.view = { bar: Math.floor(cb / bpb), cycleBeat: cb, n: S.n, open: S.open, knife: S.knife[2] > 0.5, palette: pal.name, cam,
       floatTargets: floatOk, render: [T.scene.w, T.scene.h], canvas: [fw, fh] };
     st.metrics = { act: st.act, w, n: S.n, open: S.open, stages: { ...st.stages }, chops: st.chops, kicks: st.kicks, kicksFromEnergy: st.kicksFromEnergy,
-      hopPeak: st.hopPeak, squashMin: st.squashMin, maxMove: st.maxMove, orbit, spread, jumps: st.jumps, crumbs: st.crumbs, crumbT: Number.isFinite(crumbT) ? crumbT : -1,
+      hopPeak: st.hopPeak, squashMin: st.squashMin, maxMove: st.maxMove, maxMoveAt: st.maxMoveAt, compileFrames: st.compileFrames, orbit, spread: spreadT, jumps: st.jumps, crumbs: st.crumbs, crumbT: Number.isFinite(crumbT) ? crumbT : -1,
       rim, bokeh, beat: { g: BT.g, hop: BT.hop, squash: BT.squash, rim: BT.rim, now: rim } };
   }
 
@@ -590,7 +707,7 @@ export const HOST = {
     get cake() {
       const m = S.metrics || {}, v = S.view || {};
       return { act: m.act, w: m.w, n: m.n, open: m.open, stages: m.stages, chops: m.chops, kicks: m.kicks, kicksFromEnergy: m.kicksFromEnergy, hopPeak: m.hopPeak,
-        squashMin: m.squashMin, maxMove: m.maxMove, orbit: m.orbit, spread: m.spread, jumps: m.jumps, crumbs: m.crumbs, rim: m.rim, bokeh: m.bokeh,
+        squashMin: m.squashMin, maxMove: m.maxMove, maxMoveAt: m.maxMoveAt, compileFrames: m.compileFrames, render: v.render, orbit: m.orbit, spread: m.spread, jumps: m.jumps, crumbs: m.crumbs, rim: m.rim, bokeh: m.bokeh,
         cycleBeat: v.cycleBeat, palette: v.palette, knobs: knobsOf(params, ['orbit', 'spread', 'colour']), controls: state.ctlNow };
     },
     comfort: { ...M.COMFORT },
