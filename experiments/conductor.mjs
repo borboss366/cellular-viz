@@ -317,12 +317,19 @@ export function mixState() {
   };
 }
 /** the mix's rate: send(m) at once when MIX_MS has passed since the last, else the newest is held and sent when it
- *  has; a held message is replaced, never dropped, so the stage eases to the fader's true end. post(m) sends. */
-export function mixSender({ post, now, setTimeout: setT, clearTimeout: clearT, ms = MIX_MS }) {
+ *  has; a held message is replaced, never dropped, so the stage eases to the fader's true end. post(m) sends.
+ *  hidden() true (the conductor minimised or a background tab): every message goes at once. Chrome runs a hidden
+ *  page's timers about once a second, so a held message waited up to 1 s (fades in steps, 9 Dec); the faders' own
+ *  MIDI events are not slowed, so the rate is the controller's. */
+export function mixSender({ post, now, setTimeout: setT, clearTimeout: clearT, ms = MIX_MS, hidden = () => false }) {
   let last = -Infinity, held = null, timer = null;
   const flush = () => { timer = null; if (!held) return; const m = held; held = null; last = now(); post(m); };
   return {
     send(m) {
+      if (hidden()) {
+        if (timer !== null) clearT(timer);
+        timer = null; held = null; last = now(); post(m); return true;
+      }
       const wait = last + ms - now();
       if (wait <= 0 && !held) { last = now(); post(m); return true; }
       held = m;
