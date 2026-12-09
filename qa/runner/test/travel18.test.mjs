@@ -6,7 +6,9 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const T = require('../../../experiments/18-travel.js');
-const PAGE = fs.readFileSync(new URL('../../../experiments/18-little-bang.html', import.meta.url), 'utf8');
+// the page and its scene module (the page's script, lifted into 18-little-bang.mjs: stage 2, tier 3)
+const PAGE = fs.readFileSync(new URL('../../../experiments/18-little-bang.html', import.meta.url), 'utf8')
+  + fs.readFileSync(new URL('../../../experiments/18-little-bang.mjs', import.meta.url), 'utf8');
 
 test('18 travel: the speed eases after the knob (no jump), 0 stops the camera, 1 is the full speed; off without ?speedKnob', () => {
   const s = T.speedCreate(0.5), fps = 60, vs = [];
@@ -20,8 +22,8 @@ test('18 travel: the speed eases after the knob (no jump), 0 stops the camera, 1
   assert.equal(T.knobOf({ knob: n => (n === 4 ? 0.7 : null) }, 4), 0.7); assert.equal(T.knobOf({}, 4), null, 'no knob() before #268');
   // the page: travel only with ?speedKnob or ?travel=1; the bend and the ray are 0 / off otherwise
   assert.match(PAGE, /travel\.on = params\.speedKnob > 0 \|\| q\('travel'\) === '1';/);
-  assert.match(PAGE, /bendNow = \[0, 0\];\n  if \(beam\) \{/);
-  assert.match(PAGE, /let s = camS\(u\), tq = null;\n    if \(travel\.on\) \{/, "without travel the camera is today's camS(u)");
+  assert.match(PAGE, /bendNow = \[0, 0\];\n +if \(beam\) \{/);
+  assert.match(PAGE, /let s = camS\(u\), tq = null;\n +if \(travel\.on\) \{/, "without travel the camera is today's camS(u)");
   assert.match(PAGE, /c\.xy \+= uBend \* c\.w \* \(1\.0 - exp\(-max\(c\.w, 0\.0\) \/ /, 'the bend is 0 when uBend is 0');
 });
 

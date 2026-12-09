@@ -7,7 +7,10 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const T = require('../../../experiments/18-travel.js');
-const PAGE = fs.readFileSync(new URL('../../../experiments/18-little-bang.html', import.meta.url), 'utf8');
+// the page and its scene module (the page's script, lifted into 18-little-bang.mjs: stage 2, tier 3): the wiring is on
+// the page, the drawing in the module
+const PAGE = fs.readFileSync(new URL('../../../experiments/18-little-bang.html', import.meta.url), 'utf8')
+  + fs.readFileSync(new URL('../../../experiments/18-little-bang.mjs', import.meta.url), 'utf8');
 const levels = [0, 0.001, 0.1, 1 / 3, 0.5, 0.7, 0.999, 1];
 const lanes = (k, s, h) => ({ kick: k, snare: s, hat: h, bars: 7.5, beats: 30, phase: 0.5 });
 
