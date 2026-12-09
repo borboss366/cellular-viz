@@ -251,7 +251,7 @@ export function createScene() {
     busy: false, busyLvl: 0, section: null, autoPlays: 0, hopPeak: 0, crossings: 0,
     seed: 1, walker: null, duck: null, trail: [], dtrail: [], duckClock: null, duckSteps: 0, rings: [], stepClock: null, prevBeats: null, lastT: null, act: 0, onset: M.onsetCreate(),
     zoomUntil: null, pending: [], triggerLog: [], triggerEnv: [0, 0, 0], frames: 0, metrics: {}, view: null,
-    steps: 0, stepsFromEnergy: 0, kicks: 0, ringsMade: 0, lastRate: null, pounces: 0, zooms: 0, pressPeak: 1, ringPeak: 0, minAlive: Infinity, maxAlive: 0, sections: {},
+    steps: 0, stepsFromEnergy: 0, kicks: 0, ringsMade: 0, lastRate: null, pounces: 0, zooms: 0, pressPeak: 1, ringPeak: 0, eventRingPeak: 0, minAlive: Infinity, maxAlive: 0, sections: {},
   };
   const nRings = () => st.rings.length;
 
@@ -356,13 +356,15 @@ export function createScene() {
     const ps = M.pouncePrints(st.walker, gait, st.seed);
     for (const p of ps) land(p, b, true);
     const c = ps.reduce((a, p) => [a[0] + p.x / 4, a[1] + p.y / 4], [0, 0]);
-    ring(c[0], c[1], b, Math.max(0.6, BT.ring) * 1.5); st.pounces++;
+    ring(c[0], c[1], b, Math.max(0.6, BT.ring) * 1.5, true); st.pounces++;
     spawn(M.sparksOf(c[0], c[1], st.seed, st.pounces), b); st.sparks++;
   }
-  function ring(x, y, born, amp) {
+  // a pounce's or a dinosaur's ring is an event, not a kick: it shows at beat 0 too, but never over the kick ring's cap
+  function ring(x, y, born, amp, event = false) {
     if (!(amp > 0)) return;
+    if (event) amp = Math.min(M.BEAT.RING_CAP, amp);
     st.rings.push({ x, y, born, amp }); st.ringsMade++; if (st.rings.length > NR) st.rings.shift();
-    st.ringPeak = Math.max(st.ringPeak, amp);
+    if (event) st.eventRingPeak = Math.max(st.eventRingPeak, amp); else st.ringPeak = Math.max(st.ringPeak, amp);
   }
 
   function frame({ target = null, t, beats, bpb = 4, bpm = 120, controls: ctl = {}, now = performance.now(), kicks, beatWeight, energy }) {
@@ -456,7 +458,7 @@ export function createScene() {
     while (st.vqueue.length && st.vqueue[0].at <= b) {
       const v = st.vqueue.shift();
       st.vtrail.push({ ...v, born: v.at, jit: M.unit(st.seed, 13000 + v.i) });
-      if (v.kind === M.VKIND.DINO) { ring(v.x, v.y, v.at, Math.max(0.6, BT.ring) * 1.4); spawn(M.puffOf(v, st.seed, 9, 2.4), v.at); }
+      if (v.kind === M.VKIND.DINO) { ring(v.x, v.y, v.at, Math.max(0.6, BT.ring) * 1.4, true); spawn(M.puffOf(v, st.seed, 9, 2.4), v.at); }
       else if (v.kind === M.VKIND.BOOT) spawn(M.puffOf(v, st.seed, 3, 0.8), v.at);
     }
     st.vtrail = st.vtrail.filter(v => b - v.born < M.VISIT.AGE[1] && b >= v.born - 1e-6).slice(-M.VISIT.N);
@@ -532,7 +534,7 @@ export function createScene() {
       floatTargets: floatOk, render: [T.scene.w, T.scene.h], canvas: [fw, fh] };
     st.metrics = { act: st.act, w, steps: st.steps, stepsFromEnergy: st.stepsFromEnergy, duckSteps: st.duckSteps, duckAlive, kicks: st.kicks, rings: st.ringsMade, pounces: st.pounces, zooms: st.zooms,
       alive, minAlive: Number.isFinite(st.minAlive) ? st.minAlive : alive, maxAlive: st.maxAlive, pace, rate, animal: M.clamp01(ctl.animal ?? 0), dusk,
-      size: gait.size, pressPeak: st.pressPeak, ringPeak: st.ringPeak, palettes: { ...st.sections },
+      size: gait.size, pressPeak: st.pressPeak, ringPeak: st.ringPeak, eventRingPeak: st.eventRingPeak, palettes: { ...st.sections },
       visits: st.visits, visitAlive, particles: ns, partsMade: st.partsMade, hearts: st.hearts, sparks: st.sparks, splashes: st.splashes, autoPlays: st.autoPlays,
       busy: st.busy, hopPeak: st.hopPeak, hop: hopNow,
       beat: { g: BT.g, press: BT.press, ring: BT.ring, now: pressNow - 1 } };
@@ -586,7 +588,7 @@ export const HOST = {
       const m = S.metrics || {}, v = S.view || {};
       return { act: m.act, w: m.w, steps: m.steps, stepsFromEnergy: m.stepsFromEnergy, duckSteps: m.duckSteps, duckAlive: m.duckAlive, kicks: m.kicks, rings: m.rings, pounces: m.pounces, zooms: m.zooms,
         alive: m.alive, minAlive: m.minAlive, maxAlive: m.maxAlive, pace: m.pace, rate: m.rate, animal: m.animal, dusk: m.dusk, size: m.size,
-        pressPeak: m.pressPeak, ringPeak: m.ringPeak, palettes: m.palettes, palette: v.palette, beats: v.beats,
+        pressPeak: m.pressPeak, ringPeak: m.ringPeak, eventRingPeak: m.eventRingPeak, palettes: m.palettes, palette: v.palette, beats: v.beats,
         visits: m.visits, visitAlive: m.visitAlive, particles: m.particles, partsMade: m.partsMade, hearts: m.hearts, sparks: m.sparks, splashes: m.splashes,
         autoPlays: m.autoPlays, busy: m.busy, hopPeak: m.hopPeak,
         knobs: knobsOf(params, ['animal', 'pace', 'dusk']), controls: state.ctlNow };

@@ -106,7 +106,8 @@
     "hopPeak": "__qa.paws && __qa.paws.hopPeak !== undefined && __qa.paws.hopPeak !== null ? __qa.paws.hopPeak : -1",
     "splashes": "__qa.paws && __qa.paws.splashes !== undefined && __qa.paws.splashes !== null ? __qa.paws.splashes : -1",
     "autoPlays": "__qa.paws && __qa.paws.autoPlays !== undefined && __qa.paws.autoPlays !== null ? __qa.paws.autoPlays : -1",
-    "hopCap": "__qa.comfort ? __qa.comfort.HOP_MAX : -1"
+    "hopCap": "__qa.comfort ? __qa.comfort.HOP_MAX : -1",
+    "eventRingPeak": "__qa.paws && __qa.paws.eventRingPeak !== undefined && __qa.paws.eventRingPeak !== null ? __qa.paws.eventRingPeak : -1"
   },
   "gates": [
     {
@@ -203,7 +204,12 @@
     {
       "metric": "value.ringPeak",
       "max": 2,
-      "name": "the ring never over its cap (2)"
+      "name": "the kick ring never over its cap (2)"
+    },
+    {
+      "metric": "value.eventRingPeak",
+      "max": 2,
+      "name": "a pounce's or a dinosaur's ring never over the cap (2)"
     },
     {
       "metric": "value.minAlive",
