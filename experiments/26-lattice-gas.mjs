@@ -1345,3 +1345,105 @@ export default {
   pin: ['palette', 'seed'], outputs: ['burst', 'drop'],
   macros: MACROS, triggers: TRIGGERS, perf: { soloScale: 1, blendScale: 0.5 },
 };
+
+// ---------- the scene host's adapter (docs/CELLULAR_VIZ_BRIEF_SCENE_HOST.md, stage 2; the shape host/adapters.js
+// checks): scene.html?s=26-lattice-gas runs this module as 26-lattice-gas.html does. Everything here is copied from
+// that page's script; the page stays as it is. Per-run state is kept by the run's params object.
+const hostRuns = new WeakMap();
+const hostRun = params => { let r = hostRuns.get(params); if (!r) hostRuns.set(params, r = { knobVals: { density: null, splash: null, mix: null }, lastBeats: null, clockStart: null }); return r; };
+const hostMacroText = (params, i) => i === 0 ? densityOf(params.macro[0]).toFixed(2) : i === 1 ? `${stepsPerBeatOf(params.macro[1])}` : i === 3 ? `${mixOf(params.macro[3]).toFixed(1)}×` : params.macro[i].toFixed(2);
+// the pattern's kicks between two beat positions (16ths), when the clock isn't playing
+function hostPatternKicks(params, b0, b1) {
+  if (b0 === null || b1 <= b0 || b1 - b0 > 1) return 0;
+  let n = 0; for (let k = Math.floor(b0 * 4) + 1; k <= Math.floor(b1 * 4); k++) if (params.kick[((k % 16) + 16) % 16] === 'x') n++;
+  return Math.min(n, 2);
+}
+// a URL value the page's DETAIL loop would take (else a named start's own value stays)
+const hostDetailGiven = (q, d) => d.values ? d.values.includes(q(d.name)) : Number.isFinite(parseFloat(q(d.name)));
+export const HOST = {
+  title: '26 · Lattice Gas', hudName: '26 lattice gas', surface: 'lattice',
+  theme: { text: '#e6ebff', h3: '#7fd6ff', label: '#c6cde6', border: '#253052', button: '#0e1324', on: '#233a7a', onBorder: '#5aa0ff', link: '#7fd6ff' },
+  drop: [16, 0], lanes: ['kick', 'hat'], knobs: { density: 2, splash: 3, mix: 4 }, macroAliases: [],
+  // DETAIL (seed apart: the seed rule below; a text option is [name, default, choices]), then the init options the page derives from ?qa= and ?lattice= (setup)
+  detail: [
+    ...DETAIL.filter(d => d.name !== 'seed').map(d => d.values ? [d.name, d.default, d.values] : d.type === 'long' ? [d.name, d.min, d.max, d.default] : [d.name, d.min, d.max, d.default, 'real']),
+    ['conserve', false], ['fluidQa', false], ['splashQa', false], ['lattice', 1024, 2048, 2048],
+  ],
+  // the page's seed: ?seed= (1..2^32-1), else a named start's, else a random one written into the address bar
+  seed({ q, num, random }) {
+    const v = num('seed', 1, 4294967295);
+    if (v !== null) return { seed: Math.round(v), write: false };
+    if (Object.hasOwn(NAMED_STARTS, q('start') || '')) return { seed: NAMED_STARTS[q('start')].seed, write: false };
+    return { seed: random() || 1, write: true };
+  },
+  setup({ q, params, win }) {
+    hostRun(params).win = win;
+    params.start = Object.hasOwn(NAMED_STARTS, q('start') || '') ? q('start') : 'none';
+    if (params.start !== 'none') for (const [k, v] of Object.entries(NAMED_STARTS[params.start])) {
+      const d = DETAIL.find(x => x.name === k);
+      if (k !== 'seed' && !(d && hostDetailGiven(q, d))) params[k] = v;
+    }
+    params.conserve = q('qa') === 'conserve'; params.fluidQa = q('qa') === 'fluid'; params.splashQa = q('qa') === 'splash'; params.lattice = q('lattice') === '1024' ? 1024 : 2048;
+    return null;
+  },
+  // the knobs through the host's pick-up, then the page's transforms (density 0.10-0.40, mix 1-6x) and its detail;
+  // trigger 3 is a hold: pointer down presses, up / cancel / leave and the C key's keyup release; Shift keys are the
+  // clock's hand-fix keys
+  controls({ params, press, release }) {
+    const run = hostRun(params);
+    return {
+      frame(c) {
+        const raw = (name, i) => { const v = c[name]; run.knobVals[name] = v === params.macro[i] ? null : v; return v; };
+        return {
+          macro: params.macro, density: densityOf(raw('density', 0)), tempo: params.macro[1], splash: raw('splash', 2), mix: mixOf(raw('mix', 3)), sparks: params.sparks, zoom: params.zoom,
+          palette: params.palette, dotLum: params.dotLum, persist: params.persist, core: params.core, bloom: params.bloom, sat: params.sat,
+          exposure: params.exposure, burstSize: params.burstSize, nodes: params.nodes, conserve: params.conserve,
+          scene: params.scene, fieldGain: params.fieldGain, fieldBase: params.fieldBase, emaMs: params.emaMs, splashGain: params.splashGain, force: params.force, maxSpb: params.maxSpb,
+          beatGain: c.beatGain,
+        };
+      },
+      event(ev) {
+        if (ev.type === 'press' && ev.via === 'key' && ev.e && ev.e.shiftKey) return true;
+        if (ev.type === 'press' && ev.via === 'button' && ev.i === 3) return true;   // t3 has no click, only the hold
+        if (ev.type === 'down' && ev.i === 3) { if (ev.e && ev.e.preventDefault) ev.e.preventDefault(); press(3); return true; }
+        if (ev.type === 'up' && ev.i === 3) { release(3); return true; }
+        if (ev.type === 'keyup' && String(ev.key).toLowerCase() === 'c') { release(3); return true; }
+        return false;
+      },
+    };
+  },
+  // the page's frame input: its beats (while the clock plays but reads below 0, the time since Play at the BPM, where
+  // the host holds at 0; the host's beats then are the shift alone), the kicks as a count (the pattern's when not
+  // playing), audio-in's kick and hat envelopes, the beat weight 1 when not playing
+  beforeFrame(input, { t, hits, audio, clock, params, state }) {
+    const run = hostRun(params);
+    let beats = input.beats;
+    if (clock.playing && !(clock.read().beats >= 0)) beats = input.beats + Math.max(0, (t - state.clockStart) / 1000 * params.bpm / 60);
+    if (run.win) run.win.__qaNowBars = beats / params.bpb;
+    if (run.clockStart !== state.clockStart) { run.clockStart = state.clockStart; run.lastBeats = null; }   // Play pressed
+    const A = audio.read();
+    const kicks = clock.playing ? Math.min(2, hits.filter(h => h.lane === 'kick').length) : hostPatternKicks(params, run.lastBeats, beats);
+    run.lastBeats = beats;
+    return { target: null, t: input.t, beats, bpb: input.bpb, bpm: input.bpm, controls: input.controls, kicks, hat: A.hat, kick: A.kick, now: input.now,
+      beatWeight: clock.playing ? A.beatWeight : 1, energy: A.energy };
+  },
+  hud: () => '',
+  hudLine({ v, bar, params, clock, fps, canvas }) {
+    const s = clock.playing ? '▶' : (clock.ctx ? '■' : 'tap ▶ Play');
+    const st0 = scene.qa.start;
+    return `26 lattice gas · ${params.start !== 'none' ? params.start + ' · ' : ''}seed ${params.seed} · ${st0.flow} / ${st0.dyeNow} · ${v.scene} (zoom ${v.zoom}, B ${v.blockB}) · ${v.lattice} · bar ${bar}/16 · ${v.stepsPerBeat} steps a beat · density ${v.density ?? '…'}${v.conserve ? ' · conserve' : ''}${v.frozen ? ' · frozen' : ''} · ${params.bpm} bpm · ${s}\n${canvas.width}×${canvas.height} · ${fps} fps`;
+  },
+  qa: ({ S, params }) => ({
+    get knobs() { const k = hostRun(params).knobVals; return { beat: params.beatKnob, density: { knob: params.densityKnob, value: k.density }, splash: { knob: params.splashKnob, value: k.splash }, mix: { knob: params.mixKnob, value: k.mix } }; },
+    check: fresh => S.check(fresh), conserveTest: o => S.conserveTest(o), soundSpeed: o => S.soundSpeed(o),
+    mass: () => S.mass(), momentum: () => S.momentum(), lut: S.lut,
+    get rings() { return S.rings; }, get step() { return S.step; }, get massHistory() { return S.massHistory; },
+    get lumMean() { return S.lumMean; }, get lumHistory() { return S.lumHistory; },
+    get seed() { return S.seed; }, get start() { return S.start; }, get preset() { return params.start; }, get fieldGain() { return params.fieldGain; }, get fieldBase() { return params.fieldBase; }, startTruths: () => S.startTruths(),
+    splash: () => S.splashSummary(), get splashLog() { return S.splashLog; }, mixHalfTime: (mix, o) => S.mixHalfTime(mix, o), mixLive: () => S.mixLive(),
+  }),
+  // the page's macros row has the shown value too
+  qaTail: ({ params }) => ({
+    get macros() { return MACROS.map((m, i) => ({ slot: m.slot, name: m.name, label: m.label, value: params.macro[i], default: m.default, shown: hostMacroText(params, i) })); },
+  }),
+};
