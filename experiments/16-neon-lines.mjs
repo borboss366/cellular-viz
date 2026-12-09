@@ -774,3 +774,110 @@ export default {
   pin: ['film', 'tails'], outputs: ['drop armed', 'glide'],
   macros: MACROS, triggers: TRIGGERS, perf: { soloScale: 1, blendScale: 1 },
 };
+
+// ---------- the scene host's adapter (scene.html?s=16-neon-lines; host/adapters.js has the shape) ----------
+// Moved from 16-neon-lines.html, which stays as it is: its page options, the label overlay (#ov), the HUD line, the
+// thickness knob, macro 3's switch to manual, the [ ] keys and its own __qa rows. One host per page, so the page's
+// own state lives here, set by setup and read by the seams.
+let page = null;
+const macroText = (params, i) => i === 0 ? `${holdOf(params.macro[0])} bar${holdOf(params.macro[0]) === 1 ? '' : 's'}` : i === 2 ? `${LEVELS[levelOf(params.macro[2])]}` : params.macro[i].toFixed(2);
+// the thickness knob (Sunday 22 Nov): ?thickKnob=N reads the controller's knob N through the pick-up: 0 = a quarter
+// of today's beam, the middle = today, 1 = 4x; until it moves (or without it) ?thick=0.25..4 (default 1). The page's
+// own code: the host's knob(n, fallback) falls back to a 0..1 value, and ?thick is not one.
+function thickNow(clock) {
+  const params = page.params;
+  if (page.qaThick !== null) return thickOf(page.qaThick);
+  if (params.thickKnob) {
+    let all = null; try { all = Array.isArray(clock.knobs) ? clock.knobs : null; } catch (e) { all = null; }
+    const k = all ? pickup(page.thickPick, params.thickKnob, all) : null;
+    if (k !== null) return thickOf(k);
+  }
+  return params.thick;
+}
+function labels(v) {
+  const { octx: c, ov, params } = page, OW = ov.width, OH = ov.height, s = OH / 720;
+  const glide = v.glide ? `glide ${v.glide.type === '3' ? '3-cycle' : v.glide.type === '5' ? '5-cycle' : 'double swap'} (${v.glide.sig.map(x => x + 1).join(' ')})` : `S5 · ${v.pc.map(x => x + 1).join('')}`;
+  const text = `${v.lines}|${v.eckardt}|${v.full}|${glide}|${v.mode}`;
+  if (text === page.lastLabel) return; page.lastLabel = text;
+  c.clearRect(0, 0, OW, OH);
+  if (!params.labels) return;
+  c.textBaseline = 'top'; c.fillStyle = 'rgba(255,200,61,0.85)'; c.font = `600 ${Math.round(20 * s)}px ui-monospace, Menlo, monospace`;
+  c.fillText('16c · 27 Neon Lines', 18 * s, 16 * s);
+  c.fillStyle = 'rgba(220,210,255,0.62)'; c.font = `500 ${Math.round(13 * s)}px ui-monospace, Menlo, monospace`;
+  c.fillText(v.full ? 'exact · Clebsch diagonal cubic · ray–cubic solve' : 'exact · P² blown up at Klein\'s 6 points', 18 * s, 42 * s);
+  c.fillText(`${v.lines} real lines${v.full ? ' · 135 meetings' : ''} · ${v.eckardt} Eckardt points`, 18 * s, 60 * s);
+  c.textAlign = 'right'; c.fillText(glide, OW - 18 * s, 16 * s); c.textAlign = 'left';
+}
+export const HOST = {
+  title: '16c · 27 Neon Lines', hudName: '16c neon lines', surface: 'film',
+  theme: { text: '#f1e9ff', h3: '#c7b6e8', label: '#c7b6e8', border: '#3b2a5c', button: '#191233', on: '#5b2a6b', onBorder: '#ff1f8e', link: '#ffc83d' },
+  drop: [32, 24], lanes: ['kick'], knobs: {}, macroAliases: [], detail: [],
+  // the page's seed rule: ?seed= a whole number above 0, else 1 (not random)
+  seed: ({ q }) => ({ seed: parseInt(q('seed'), 10) > 0 ? parseInt(q('seed'), 10) : 1, write: false }),
+  setup({ q, num, win, doc, params, scene }) {
+    Object.assign(params, { variant: 'auto', u: null, chart: 'affine', glides: true, film: 0.55, filmThickness: 520, clipRadius: 1.6, diamondSize: 11, tails: 0.35,
+      intensity: 0.7, speed: 0.5, hue: 0, opacity: 1 });
+    // ?macro3 takes the build-up off the song schedule (the host has read ?macro1..4 into params.macro)
+    if (num('macro3', 0, 1) !== null) params.variant = 'manual';
+    if (q('variant') === 'auto' || q('variant') === 'manual') params.variant = q('variant');
+    if (q('u')) { const u = q('u').split(',').map(Number); if (u.length === 3 && u.every(x => Number.isFinite(x) && x >= -1 && x <= 1)) params.u = u; }
+    if (q('chart') === 'allFinite') params.chart = 'allFinite';
+    for (const [k, lo, hi] of [['film', 0, 1], ['filmThickness', 150, 1200], ['clipRadius', 0.6, 2.4], ['diamondSize', 0, 30], ['tails', 0, 1], ['intensity', 0, 1], ['speed', 0, 1], ['hue', 0, 1]]) { const v = num(k, lo, hi); if (v !== null) params[k] = v; }
+    params.glides = q('glides') !== '0';
+    { const n = parseInt(q('thickKnob'), 10), t = parseFloat(q('thick'));
+      params.thickKnob = n >= 1 && n <= 8 ? n : 0; params.thick = Number.isFinite(t) ? Math.max(THICK_MIN, Math.min(THICK_MAX, t)) : 1; }
+    // the label overlay: a 2D canvas over the scene's, at most 1280 px wide (CSS scales it)
+    const canvas = doc.getElementById('c'), wrap = doc.getElementById('wrap'), hud = doc.getElementById('hud');
+    const ov = doc.createElement('canvas'); ov.id = 'ov'; ov.style.pointerEvents = 'none';
+    if (wrap) { if (hud && typeof wrap.insertBefore === 'function') wrap.insertBefore(ov, hud); else wrap.appendChild(ov); }
+    page = { win, params, scene, canvas, ov, octx: ov.getContext('2d'), lastLabel: '', thickPick: pickupCreate(), qaThick: null, ctx: null };
+    // [ ] step the shape rate (the trigger keys Z X C V are the host's)
+    win.addEventListener('keydown', e => {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || !page.ctx) return;
+      if (e.target && (e.target.tagName === 'TEXTAREA' || (e.target.tagName === 'INPUT' && e.target.type === 'text'))) return;
+      const d = e.key === '[' ? -1 : e.key === ']' ? 1 : 0;
+      if (d) { e.preventDefault(); page.ctx.setMacro(1, Math.max(0, Math.min(4, Math.round(params.macro[0] * 4) + d)) / 4); }
+    });
+    return null;
+  },
+  controls(ctx) {
+    page.ctx = ctx;
+    const p = ctx.params;
+    return {
+      // the page's controls object: the macros as one array, its detail options, the thickness
+      frame: c => Object.assign(c, { macro: p.macro, intensity: p.intensity, speed: p.speed, speedMul: Math.pow(4, p.speed - 0.5), hue: p.hue, opacity: p.opacity,
+        colourSpeed: 1, variant: p.variant, u: p.u, chart: p.chart, film: p.film, thickness: p.filmThickness,
+        clipRadius: p.clipRadius, diamondSize: p.diamondSize, tails: p.tails, glides: p.glides, thick: thickNow(ctx.clock) }),
+      // touching the lines knob takes the build-up off the song schedule; the host then sets the macro
+      event(ev) { if (ev.type === 'macro' && ev.i === 3 && !p.u) p.variant = 'manual'; return false; },
+    };
+  },
+  // the page's frame input (no lane ages, beat weight or energy; its beats rule: while the clock plays but has not
+  // reached beat 0 yet, the time since Play, never below 0), and the overlay's size and labels. A second read() in
+  // the same frame changes nothing (the clock pumps once a frame).
+  beforeFrame(input, { t, clock, params, state }) {
+    const mb = clock.read().beats, shift = (params.startBar + (page.win.__qaShift || 0)) * params.bpb;
+    const beats = Math.max(0, clock.playing && mb >= 0 ? mb : (t - state.clockStart) / 1000 * params.bpm / 60) + shift;
+    page.win.__qaNowBars = beats / params.bpb;
+    const { canvas, ov } = page;
+    const os = Math.min(1, 1280 / Math.max(1, canvas.clientWidth)), ow = Math.round(canvas.clientWidth * os), oh = Math.round(canvas.clientHeight * os);
+    if (ov.width !== ow || ov.height !== oh) { ov.width = ow; ov.height = oh; page.lastLabel = ''; }
+    if (page.scene.qa.view) labels(page.scene.qa.view);
+    return { target: null, t: input.t, beats, bpb: input.bpb, bpm: input.bpm, controls: input.controls, now: input.now };
+  },
+  hud: () => '',
+  hudLine: ({ v, playing, params, clock, fps, canvas }) => {
+    const s = playing ? '▶' : (clock.ctx ? '■' : 'tap ▶ Play');
+    return `16c neon lines · ${v.lines} lines · ${v.mode} · bar ${((v.bars % 32) + 32) % 32 | 0}/32 · hold ${v.hold} bar · ${params.bpm} bpm · ${s}\n${canvas.width}×${canvas.height} · ${fps} fps`;
+  },
+  qa: ({ S }) => ({
+    // the thickness knob: a stand-in knob value 0..1 for tests (null: ?thickKnob / ?thick again)
+    fakeThick: k => { page.qaThick = k === null || k === undefined || !Number.isFinite(+k) ? null : Math.max(0, Math.min(1, +k)); return page.qaThick; },
+    check: () => S.truths(), truths: () => S.truths(),
+    get glides() { return S.glides; }, get walls() { return S.walls; }, get wallCrossings() { return S.wallCrossings; }, get drops() { return S.drops; }, get peaks() { return S.peaks; },
+    get live() { return S.live; },
+  }),
+  qaTail: ({ params }) => ({
+    get macros() { return MACROS.map((m, i) => ({ slot: m.slot, name: m.name, label: m.label, value: params.macro[i], default: m.default, shown: macroText(params, i) })); },
+  }),
+};

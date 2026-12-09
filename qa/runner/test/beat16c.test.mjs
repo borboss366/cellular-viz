@@ -111,7 +111,7 @@ test('16c thickness knob: knob 2 (slot B 6) through the pick-up, a quarter .. to
   assert.match(PAGE, /params\.thickKnob = n >= 1 && n <= 8 \? n : 0;/);
   assert.match(PAGE, /thick: thickNow\(\),/);
   assert.match(PAGE, /fakeThick: k =>/);
-  const neon = SET.scenes.find(s => s.page === '16-neon-lines.html');
-  assert.deepEqual(neon.query, { thickKnob: '2' }, 'set.json: the thickness knob is the slot\'s knob 2 (slot B 6)');
+  const neon = SET.scenes.find(s => s.name === 'Neon Lines');
+  assert.deepEqual(neon.query, { s: '16-neon-lines', thickKnob: '2' }, 'set.json: on the scene host (8 Dec), the thickness knob the slot\'s knob 2 (slot B 6)');
   assert.ok(/WIDTH_MAX: 48/.test(SRC) && /Math\.min\(BEAT\.WIDTH_MAX \* sc,/.test(SRC), 'beam width capped');
 });
