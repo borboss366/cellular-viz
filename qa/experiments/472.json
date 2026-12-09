@@ -1,0 +1,285 @@
+{
+  "version": 1,
+  "id": "37-melt-parade",
+  "page": "scene",
+  "note": "37 Melt Parade, on the scene host: scene.html?s=37-melt-parade, knobs beat 1, pace 2, wobble 3, print 4 (the box has no controller: the variants set the macros through ?pace= / ?wobble= / ?pattern=). Five everyday objects with legs (toaster, sneaker, cactus, TV, teapot; our own drawings) march in a line in thick boiling outlines over a scrolling 1980s squiggle print on black: a foot strikes on each beat (pace 0: every other beat, pace 1: eighths), the eyes pop on each kick, and each bar one marcher melts into a puddle and rises as the next object in the line. The print's three hues rotate every 16 bars. Stills: 8 frames across one bar on every run; both ends of each knob (g0/g3, pace0/1, wobble0/1, print0/1; the other ends are the defaults); no-beat (?qaConfidence=0). Shared passes: the defaults only (g1). The default pass is off because scene.html with no ?s= is not a scene.",
+  "params": {
+    "s": "37-melt-parade",
+    "capture": "1",
+    "labels": "0",
+    "seed": "1",
+    "beatKnob": "1",
+    "paceKnob": "2",
+    "wobbleKnob": "3",
+    "patternKnob": "4"
+  },
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "g1",
+      "params": {}
+    },
+    {
+      "name": "g0",
+      "params": {
+        "beatGain": 0
+      }
+    },
+    {
+      "name": "g3",
+      "params": {
+        "beatGain": 3
+      }
+    },
+    {
+      "name": "nobeat",
+      "params": {
+        "qaConfidence": 0
+      }
+    },
+    {
+      "name": "pace0",
+      "params": {
+        "pace": 0
+      }
+    },
+    {
+      "name": "pace1",
+      "params": {
+        "pace": 1
+      }
+    },
+    {
+      "name": "wobble0",
+      "params": {
+        "wobble": 0
+      }
+    },
+    {
+      "name": "wobble1",
+      "params": {
+        "wobble": 1
+      }
+    },
+    {
+      "name": "print0",
+      "params": {
+        "pattern": 0
+      }
+    },
+    {
+      "name": "print1",
+      "params": {
+        "pattern": 1
+      }
+    }
+  ],
+  "shared": {
+    "variants": [
+      "g1"
+    ],
+    "default": false
+  },
+  "values": {
+    "g": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
+    "w": "__qa.parade && __qa.parade.w !== undefined && __qa.parade.w !== null ? __qa.parade.w : -1",
+    "steps": "__qa.parade && __qa.parade.steps !== undefined && __qa.parade.steps !== null ? __qa.parade.steps : -1",
+    "kicks": "__qa.parade && __qa.parade.kicks !== undefined && __qa.parade.kicks !== null ? __qa.parade.kicks : -1",
+    "melts": "__qa.parade && __qa.parade.melts !== undefined && __qa.parade.melts !== null ? __qa.parade.melts : -1",
+    "popPeak": "__qa.parade && __qa.parade.popPeak !== undefined && __qa.parade.popPeak !== null ? __qa.parade.popPeak : -1",
+    "squashPeak": "__qa.parade && __qa.parade.squashPeak !== undefined && __qa.parade.squashPeak !== null ? __qa.parade.squashPeak : -1",
+    "rate": "__qa.parade && __qa.parade.rate !== undefined && __qa.parade.rate !== null ? __qa.parade.rate : -1",
+    "wobble": "__qa.parade && __qa.parade.wobble !== undefined && __qa.parade.wobble !== null ? __qa.parade.wobble : -1",
+    "pattern": "__qa.parade && __qa.parade.pattern !== undefined && __qa.parade.pattern !== null ? __qa.parade.pattern : -1",
+    "marchers": "__qa.parade && __qa.parade.line ? __qa.parade.line.length : -1",
+    "melting": "__qa.parade && __qa.parade.melting ? __qa.parade.melting.length : -1",
+    "popCap": "__qa.comfort ? __qa.comfort.POP_MAX : -1",
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.capture",
+      "equals": 1,
+      "name": "capture=1: the capture layout is on"
+    },
+    {
+      "metric": "value.g",
+      "equals": 0,
+      "variant": "g0",
+      "name": "?beatGain=0: g 0"
+    },
+    {
+      "metric": "value.g",
+      "equals": 3,
+      "variant": "g3",
+      "name": "?beatGain=3: g 3 (the top of the beat knob)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "nobeat",
+        "pace0",
+        "pace1",
+        "wobble0",
+        "wobble1",
+        "print0",
+        "print1"
+      ],
+      "name": "no knob turned: g 1"
+    },
+    {
+      "metric": "value.steps",
+      "min": 8,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "wobble0",
+        "wobble1",
+        "print0",
+        "print1"
+      ],
+      "name": "a step on each beat: at least 8 in the run"
+    },
+    {
+      "metric": "value.steps",
+      "min": 16,
+      "variant": "pace1",
+      "name": "pace 1: a step on each eighth, at least 16"
+    },
+    {
+      "metric": "value.rate",
+      "equals": 0.5,
+      "variant": "pace0",
+      "name": "pace 0: a step every other beat"
+    },
+    {
+      "metric": "value.rate",
+      "equals": 2,
+      "variant": "pace1",
+      "name": "pace 1: a step on each eighth"
+    },
+    {
+      "metric": "value.rate",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "wobble0",
+        "wobble1",
+        "print0",
+        "print1"
+      ],
+      "name": "the default pace: a step a beat"
+    },
+    {
+      "metric": "value.kicks",
+      "min": 8,
+      "variant": "g1",
+      "name": "the clock's kicks reach the scene"
+    },
+    {
+      "metric": "value.popPeak",
+      "min": 0.3,
+      "variant": "g1",
+      "name": "g 1: the eyes pop on the kick"
+    },
+    {
+      "metric": "value.popPeak",
+      "max": 0,
+      "variant": "g0",
+      "name": "g 0: no pop"
+    },
+    {
+      "metric": "value.squashPeak",
+      "max": 0,
+      "variant": "g0",
+      "name": "g 0: no strike squash"
+    },
+    {
+      "metric": "value.popPeak",
+      "max": 0.8,
+      "name": "the pop never over its cap (0.8)"
+    },
+    {
+      "metric": "value.squashPeak",
+      "max": 0.12,
+      "name": "the squash never over its cap (0.06 x 2)"
+    },
+    {
+      "metric": "value.melts",
+      "min": 2,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "wobble0",
+        "wobble1",
+        "print0",
+        "print1"
+      ],
+      "name": "a melt each bar: at least 2 in the run"
+    },
+    {
+      "metric": "value.marchers",
+      "equals": 5,
+      "name": "five marchers in the line"
+    },
+    {
+      "metric": "value.melting",
+      "max": 1,
+      "name": "one marcher melts at a time (no trigger pressed)"
+    },
+    {
+      "metric": "value.w",
+      "max": 0.1,
+      "variant": "nobeat",
+      "name": "?qaConfidence=0: the beat effects fade out"
+    },
+    {
+      "metric": "value.wobble",
+      "equals": 0.3,
+      "variant": "wobble0",
+      "name": "wobble 0 reaches the scene"
+    },
+    {
+      "metric": "value.wobble",
+      "equals": 2.2,
+      "variant": "wobble1",
+      "name": "wobble 1 reaches the scene"
+    },
+    {
+      "metric": "value.pattern",
+      "equals": 0,
+      "variant": "print0",
+      "name": "print 0 reaches the scene"
+    },
+    {
+      "metric": "value.pattern",
+      "equals": 1,
+      "variant": "print1",
+      "name": "print 1 reaches the scene"
+    }
+  ],
+  "testSet": {
+    "name": "Melt Parade",
+    "page": "scene.html",
+    "query": {
+      "s": "37-melt-parade",
+      "paceKnob": "2",
+      "wobbleKnob": "3",
+      "patternKnob": "4"
+    }
+  }
+}
