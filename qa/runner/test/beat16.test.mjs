@@ -8,7 +8,9 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const Dive = require('../../../experiments/16-dive.js');
-const PAGE = fs.readFileSync(new URL('../../../experiments/16-hodge-kaleidoscope.html', import.meta.url), 'utf8');
+// the page and its scene module (the lift, stage 2 tier 3, moved the page's script into 16-hodge-kaleidoscope.mjs): the same
+// code, now in two files, so the source checks read both
+const PAGE = ['16-hodge-kaleidoscope.html', '16-hodge-kaleidoscope.mjs'].map(f => fs.readFileSync(new URL('../../../experiments/' + f, import.meta.url), 'utf8')).join('\n');
 const grid = [0, 0.001, 0.1, 0.25, 1 / 3, 0.5, 0.7, 0.9, 0.999, 1];
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-12, `${msg}: ${a} vs ${b}`);
 

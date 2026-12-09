@@ -12,7 +12,9 @@ import * as M from '../../../experiments/24-marble.mjs';
 const require = createRequire(import.meta.url);
 const Dive = require('../../../experiments/16-dive.js');
 const T = require('../../../experiments/18-travel.js');
-const PAGE = fs.readFileSync(new URL('../../../experiments/16-hodge-kaleidoscope.html', import.meta.url), 'utf8');
+// the page and its scene module (the lift, stage 2 tier 3, moved the page's script into 16-hodge-kaleidoscope.mjs): the same
+// code, now in two files, so the source checks read both
+const PAGE = ['16-hodge-kaleidoscope.html', '16-hodge-kaleidoscope.mjs'].map(f => fs.readFileSync(new URL('../../../experiments/' + f, import.meta.url), 'utf8')).join('\n');
 const PAGE18 = fs.readFileSync(new URL('../../../experiments/18-little-bang.html', import.meta.url), 'utf8');
 const PAGE24 = fs.readFileSync(new URL('../../../experiments/24-paint-pour.html', import.meta.url), 'utf8');
 const K = (o = {}) => Array.from({ length: 8 }, (_, i) => (o[i + 1] === undefined ? null : o[i + 1]));
