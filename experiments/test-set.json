@@ -3,5 +3,10 @@
   "about": "The test set: new scenes land here by themselves when their PR passes the box's test-pr.sh (qa/runner/test-set.mjs). Open it with set.html?set=test. The show set is set.json; a scene moves there only when the user promotes it. Same defaults and window as set.json.",
   "defaults": { "clock": "shared", "audio": "line", "in": "BlackHole", "capture": "1", "beatKnob": "1" },
   "window": { "width": 960, "height": 540, "bar": 63 },
-  "scenes": []
+  "scenes": [
+    { "name": "Strawberry Cake", "page": "scene.html", "query": { "s": "35-strawberry-cake", "orbitKnob": "2", "spreadKnob": "3", "colourKnob": "4" }, "pr": 462, "added": "2026-12-08" },
+    { "name": "Paw Walk", "page": "scene.html", "query": { "s": "36-paw-walk", "animalKnob": "2", "paceKnob": "3", "duskKnob": "4" }, "pr": 463, "added": "2026-12-09" },
+    { "name": "Melt Parade", "page": "scene.html", "query": { "s": "37-melt-parade", "paceKnob": "2", "wobbleKnob": "3", "patternKnob": "4" }, "pr": 472, "added": "2026-12-09" },
+    { "name": "Singing Garden", "page": "scene.html", "query": { "s": "38-singing-garden", "spinKnob": "2" }, "pr": 470, "added": "2026-12-09" }
+  ]
 }
