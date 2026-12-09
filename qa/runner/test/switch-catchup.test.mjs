@@ -13,13 +13,14 @@ import { schedStep as neonStep } from '../../../experiments/16-neon-lines.mjs';
 const require = createRequire(import.meta.url);
 const RB = require('../../../experiments/11-beat.js');
 const EX = new URL('../../../experiments/', import.meta.url);
-const HODGE = fs.readFileSync(new URL('16-hodge-kaleidoscope.html', EX), 'utf8');
+// 16b's scene code is 16-hodge-kaleidoscope.mjs since the lift (stage 2, tier 3): the page's script, moved unchanged
+const HODGE = fs.readFileSync(new URL('16-hodge-kaleidoscope.mjs', EX), 'utf8');
 const RIEMANN = fs.readFileSync(new URL('11-riemann-show.html', EX), 'utf8');
 
-// 16b's scheduler, run from the page's own source (const newSched … through schedStep)
+// 16b's scheduler, run from the scene's own source (const newSched … through schedStep)
 const hodgeSched = (() => {
-  const a = HODGE.indexOf('const newSched = () =>'), b = HODGE.indexOf('const sched = newSched();');
-  assert.ok(a > 0 && b > a, 'the scheduler source is on the page');
+  const a = HODGE.indexOf('const newSched = () =>'), b = HODGE.indexOf('function simulate(');
+  assert.ok(a > 0 && b > a, 'the scheduler source is in the scene module');
   return new Function(`${HODGE.slice(a, b)}; return { newSched, schedStep };`)();
 })();
 const newSched = () => ({ next: null, last: null, hold: null, pending: false, cause: 'auto' });
