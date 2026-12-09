@@ -72,6 +72,15 @@
   // #88 drop hook, before panic.js so its forceDrop attaches at once; the host puts the scene's own in its place
   window.__qaNextDrop = b => NaN;
   window.__qa = window.__qa || {};
+  // the scene's module through a parser-inserted module script, ahead of the host's, handed to the host as
+  // window.__sceneModule: the host then sets the scene up before the page's load event, as on the old pages, whose
+  // module is static (slot.js times a scene's lock from load; a dynamic import lands after load, #473). Only a name the
+  // host accepts (host/options.js SCENE_NAME) is written; a module that does not load is reported by the host's import.
+  (function (w) {
+    var s = new URLSearchParams(w.location.search).get('s');
+    if (w.document && w.document.write && typeof s === 'string' && /^\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(s))
+      w.document.write('<script type=' + '"module">import * as m from "./' + s + '.mjs"; window.__sceneModule = { name: "' + s + '", mod: m };<\/script>');
+  })(window);
 </script>
 <script src="panic.js"></script>
 <script src="clock.js"></script>
