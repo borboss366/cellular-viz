@@ -108,7 +108,9 @@ function fail(win, doc, reason, msg) {
   return { failed: true, errors, dispose() {} };
 }
 
-export async function bootHost({ window: win, document: doc, Clock = win.Clock, AudioIn = win.AudioIn, importer = n => import(`./${n}.mjs`), search }) {
+// scene.html's module script for the scene (window.__sceneModule): a resolved promise, so the scene's init runs before load
+export const preloaded = (win, n) => { const p = win.__sceneModule; return p && p.name === n && p.mod ? Promise.resolve(p.mod) : null; };
+export async function bootHost({ window: win, document: doc, Clock = win.Clock, AudioIn = win.AudioIn, importer = n => preloaded(win, n) || import(`./${n}.mjs`), search }) {
   const s = new URLSearchParams(search !== undefined ? search : win.location.search).get('s');
   if (!validSceneName(s)) return fail(win, doc, 'unknown scene', `unknown scene ${JSON.stringify(s)}: ?s= takes a scene name like 28-aurora (NN-name, no path)`);
   // the table's adapter wins for the scenes it lists; any other valid name is imported and must export HOST
