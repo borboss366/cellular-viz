@@ -8,6 +8,8 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const B = require('../../../experiments/06-beat.js');
 const PAGE = fs.readFileSync(new URL('../../../experiments/06-lenia-effects.html', import.meta.url), 'utf8');
+// the page's script was lifted into 06-lenia-effects.mjs (stage 2, tier 3): the code checks read the page and the module
+const SRC = PAGE + fs.readFileSync(new URL('../../../experiments/06-lenia-effects.mjs', import.meta.url), 'utf8');
 const grid = [0, 0.001, 0.02, 0.1, 0.25, 1 / 3, 0.5, 0.7, 0.9, 0.999, 1];
 
 test('06 beat gain: g = 1, untouched or no beatGain() yet draws exactly as today', () => {
@@ -27,10 +29,10 @@ test('06 beat gain: g = 1, untouched or no beatGain() yet draws exactly as today
   assert.equal(B.beatGainOf({ beatGain: () => 3 }, 1, null), 2, 'at most 2 here');
   assert.equal(B.beatGainOf({ beatGain: () => 2 }, 1, 0), 0, '?beatGain wins');
   // the page: every lane term goes through beatTerms; μ, the blobs and the bases are untouched
-  for (const old of ['1 + 1.5 * L.kick', '0.8 + 1.2 * L.snare', '(1 + 2 * L.kick)', 'mSnareFlash ? L.snare : 0', 'mHatShimmer ? L.hat : 0']) assert.ok(!PAGE.includes(old), `old term gone: ${old}`);
-  assert.match(PAGE, /const BT = LeniaBeat\.beatTerms\(qaBeatG !== null \? qaBeatG : LeniaBeat\.beatGainOf\(metronome, params\.beatKnob \|\| 1, params\.beatGain\), L\.kick, L\.snare, L\.hat\);/);
-  assert.match(PAGE, /bulge\(params\.fxBulge \* L\.kick \* 0\.02 \* BT\.bulge\)/);
-  assert.match(PAGE, /const muEff = params\.mu \+ \(maps\.mKickMu \? 0\.005 \* L\.kick : 0\);/, 'μ as before');
+  for (const old of ['1 + 1.5 * L.kick', '0.8 + 1.2 * L.snare', '(1 + 2 * L.kick)', 'mSnareFlash ? L.snare : 0', 'mHatShimmer ? L.hat : 0']) assert.ok(!SRC.includes(old), `old term gone: ${old}`);
+  assert.match(SRC, /const BT = LeniaBeat\.beatTerms\(qaBeatG !== null \? qaBeatG : LeniaBeat\.beatGainOf\(metronome, params\.beatKnob \|\| 1, params\.beatGain\), L\.kick, L\.snare, L\.hat\);/);
+  assert.match(SRC, /bulge\(params\.fxBulge \* L\.kick \* 0\.02 \* BT\.bulge\)/);
+  assert.match(SRC, /const muEff = params\.mu \+ \(maps\.mKickMu \? 0\.005 \* L\.kick : 0\);/, 'μ as before');
   assert.match(PAGE, /<script src="06-beat\.js"><\/script>/);
 });
 
