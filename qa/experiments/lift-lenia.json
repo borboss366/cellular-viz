@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "id": "06-lenia-effects",
+  "note": "06 Lenia Effects after the lift (scene host brief, stage 2, tier 3, step 1): the page's inline script now lives in 06-lenia-effects.mjs and the page loads it; same page, same look. Opened with the set entry's query (lights=1, beatKnob=1, capture=1). Same variants and gates as its last run (#295): the lights on (the entry), off (?lights=0) and on at beatGain 3 (06 caps g at 2). The proof that the page draws what it drew before the lift, call for call, is qa/runner/test/lift-proof-lenia.test.mjs. Shared passes: the default URL (the entry, lights on) and on3, as #295 ran them on both on variants.",
+  "params": {
+    "capture": "1",
+    "beatKnob": "1",
+    "lights": "1"
+  },
+  "resolutions": ["1080p"],
+  "warmup": 6,
+  "seconds": 8,
+  "variants": [
+    { "name": "on", "params": {} },
+    { "name": "off", "params": { "lights": 0 } },
+    { "name": "on3", "params": { "beatGain": 3 } }
+  ],
+  "shared": { "variants": ["on3"] },
+  "values": {
+    "on": "__qa.lights ? __qa.lights.on : -1",
+    "fired": "__qa.lights ? __qa.lights.fired : -1",
+    "maxPerSec": "__qa.lights ? __qa.lights.maxPerSec : -1",
+    "maxJump": "__qa.lights ? __qa.lights.maxJump : -1",
+    "amp": "__qa.lights ? __qa.lights.amp : -1",
+    "g": "__qa.beat ? __qa.beat.g : -1"
+  },
+  "gates": [
+    { "metric": "errors", "max": 0 },
+    { "metric": "value.on", "equals": false, "variant": "off", "name": "?lights=0: the switch off" },
+    { "metric": "value.fired", "max": 0, "variant": "off", "name": "switch off: no light at all" },
+    { "metric": "value.on", "equals": true, "variant": ["on", "on3"], "name": "?lights=1 (the set entry) turns the switch on" },
+    { "metric": "value.fired", "min": 1, "variant": ["on", "on3"], "name": "the lights fire on the kick" },
+    { "metric": "value.maxPerSec", "max": 3, "variant": ["on", "on3"], "name": "at most 3 flashes a second" },
+    { "metric": "value.maxJump", "max": 0.35, "variant": ["on", "on3"], "name": "each flash's brightness jump at most 0.35 luma" },
+    { "metric": "clip", "max": 4.7, "variant": ["on", "on3"], "name": "the lights add no white: clip <= off (3.72 %) + 1 point" }
+  ],
+  "record": { "stills": 2 },
+  "debug": { "console": true }
+}

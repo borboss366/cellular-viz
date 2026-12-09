@@ -9,6 +9,8 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const B = require('../../../experiments/06-beat.js');
 const PAGE = fs.readFileSync(new URL('../../../experiments/06-lenia-effects.html', import.meta.url), 'utf8');
+// the page's script was lifted into 06-lenia-effects.mjs (stage 2, tier 3): the code checks read the page and the module
+const SRC = PAGE + fs.readFileSync(new URL('../../../experiments/06-lenia-effects.mjs', import.meta.url), 'utf8');
 const SET = JSON.parse(fs.readFileSync(new URL('../../../experiments/set.json', import.meta.url), 'utf8'));
 
 // kicks every gapMs for ms milliseconds at 60 fps; returns the state and every frame's light
@@ -29,10 +31,10 @@ test('06 beat lights: off by default on the page, on in the set; the switch is ?
   assert.ok(lenia, 'Lenia is in the set');
   assert.equal(lenia.query && lenia.query.lights, '1', 'the set turns the lights on (the user, 22 Nov)');
   assert.ok(!('lights' in (SET.defaults || {})), 'only for Lenia, not in the set defaults');
-  assert.match(PAGE, /setLights\(query\.get\('lights'\) === '1'\)/, 'only ?lights=1 turns them on at load');
-  assert.match(PAGE, /const lights = LeniaBeat\.lightsNew\(false\);/);
-  assert.match(PAGE, /LeniaBeat\.lightsStep\(lights, now, anyKick, BT\.g\)/, 'driven by the kick and the beat knob');
-  assert.match(PAGE, /smoothstep\(0\.05, 0\.35, t\)/, 'the spot lights only the mass');
+  assert.match(SRC, /setLights\(query\.get\('lights'\) === '1'\)/, 'only ?lights=1 turns them on at load');
+  assert.match(SRC, /const lights = LeniaBeat\.lightsNew\(false\);/);
+  assert.match(SRC, /LeniaBeat\.lightsStep\(lights, now, anyKick, BT\.g\)/, 'driven by the kick and the beat knob');
+  assert.match(SRC, /smoothstep\(0\.05, 0\.35, t\)/, 'the spot lights only the mass');
 });
 
 test('06 beat lights: flash safety, at most 3 a second and a brightness jump of at most 0.35, even at 10 kicks a second', () => {
