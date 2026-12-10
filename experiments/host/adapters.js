@@ -90,6 +90,8 @@ export function checkAdapter(a) {
   if (!Array.isArray(a.detail) || !a.detail.every(isDetail))
     return "HOST.detail must be an array of [key, lo, hi, default] (+ 'real'), [key, true|false] or [key, 'text', [choices]?]";
   for (const k of ['hud', 'qa']) if (typeof a[k] !== 'function') return `HOST.${k} must be a function`;
+  if (a.maxSize !== undefined && !(Array.isArray(a.maxSize) && a.maxSize.length === 2 && a.maxSize.every(n => Number.isInteger(n) && n >= 1)))
+    return 'HOST.maxSize must be [w, h], whole numbers of pixels, when given (the drawing buffer\'s cap; else 3840x2160)';
   for (const k of ['setup', 'qaTail', 'hudLine', 'controls', 'beforeFrame', 'seed']) if (a[k] !== undefined && typeof a[k] !== 'function') return `HOST.${k} must be a function when given`;
   return null;
 }

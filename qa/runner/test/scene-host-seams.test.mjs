@@ -1,6 +1,6 @@
 // The scene host's fixes and seams for stage 2 (docs/CELLULAR_VIZ_BRIEF_SCENE_HOST.md, "Stage 2, made concrete"; the
 // user's rulings of 8 Dec in the pull request): Play without a reset, a HUD that never throws, page options as text or
-// true/false, the adapter's seed rule, the controls seam (raw events, release too) and the before-frame seam. A stand-in
+// true/false, the adapter's seed rule, the controls seam (raw events, release too), the before-frame seam and the size cap. A stand-in
 // scene through bootHost, as scene-host-module.test.mjs does; a scene using none of it is covered there and by the
 // proofs (host-proof-*.test.mjs), which stay identical.
 import test from 'node:test';
@@ -188,4 +188,22 @@ test('host seams: beforeFrame shapes the scene\'s input (a kick count in place o
   assert.deepEqual(log.frames.map(f => f.kicks), [0, 2]); assert.equal(log.frames[1].kick, 0); assert.ok(Array.isArray(log.frames[1].controls ? [] : null));
   host.dispose();
   assert.match(checkAdapter(HOST({ beforeFrame: {} })), /HOST\.beforeFrame/); assert.match(checkAdapter(HOST({ controls: 1 })), /HOST\.controls/); assert.match(checkAdapter(HOST({ hudLine: '' })), /HOST\.hudLine/);
+});
+
+test('host seams: maxSize caps the drawing buffer (a page that drew at 1024x1024, stretched); without it 3840x2160 as before', async () => {
+  for (const [host, size] of [[HOST({ maxSize: [1024, 1024] }), [1024, 1024]], [HOST({ maxSize: [800, 450] }), [800, 450]], [HOST(), [1920, 1080]]]) {
+    const { log, scene } = bare();
+    const sizes = []; scene.resize = (w, h) => sizes.push([w, h]);
+    const { win, doc, host: h } = await boot('', { host, scene });
+    const c = doc.els.get('c'); c.clientWidth = 1920; c.clientHeight = 1080;
+    h.loop.resize();
+    assert.deepEqual([c.width, c.height], size);
+    assert.ok(sizes.every(([w, hh]) => w <= size[0] && hh <= size[1]), 'the scene is never sized over the cap');
+    c.clientWidth = 640; c.clientHeight = 360; h.loop.resize();
+    assert.deepEqual([c.width, c.height], [640, 360], 'under the cap the buffer follows the canvas');
+    assert.deepEqual(sizes.at(-1), [640, 360]);
+    h.dispose(); void win; void log;
+  }
+  for (const bad of [[1024], [0, 10], [1024.5, 10], '1024x1024', [1024, '1024']]) assert.match(checkAdapter(HOST({ maxSize: bad })), /HOST\.maxSize/);
+  assert.equal(checkAdapter(HOST({ maxSize: [1024, 1024] })), null);
 });
