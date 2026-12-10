@@ -161,6 +161,44 @@ test('the pure parts: faderLevel clamps to 0..1; mixSender.stop drops a held mes
   assert.equal(st.fader(2, 1), false);
 });
 
+// 9 Dec: a hidden conductor (minimised, or a background tab) gets its timers about once a second from Chrome, so a held
+// mix message waited up to 1 s and fades reached the stage in steps. Hidden, every fader move goes at once.
+function slowTimers(lateMs) {   // Chrome's hidden-page timers: each one fires about lateMs after it was asked for
+  const t = timers();
+  return { ...t, setTimeout: (f, ms) => t.setTimeout(f, Math.max(ms, lateMs)) };
+}
+function sweep(hidden) {   // a fader moved over 400 ms, one MIDI step every 4 ms, with 1 s timers
+  const t = slowTimers(1000), posted = [];
+  const s = C.mixSender({ post: m => posted.push({ at: t.now(), m }), now: t.now, setTimeout: t.setTimeout, clearTimeout: t.clearTimeout, hidden: () => hidden });
+  const sent = [];
+  for (let i = 0; i <= 100; i++) { sent.push({ at: t.now(), m: i }); s.send(i); t.advance(4); }
+  t.advance(2000);
+  // the stage's lag: for each move, the time until a message with it (or a later one) was posted
+  const lag = sent.map(x => { const p = posted.find(p => p.m >= x.m); return p ? p.at - x.at : Infinity; });
+  return { posted, maxLag: Math.max(...lag), last: posted.at(-1).m };
+}
+test('a hidden conductor sends every fader move at once (Chrome slows a hidden page\'s timers to about 1 s)', () => {
+  const hid = sweep(true);
+  assert.equal(hid.maxLag, 0, 'no move waits');
+  assert.equal(hid.posted.length, 101, 'every move posted');
+  assert.equal(hid.last, 100, 'the fader\'s true end');
+  const vis = sweep(false);   // what the hidden page did before: the same sender, its timer slowed
+  assert.ok(vis.maxLag >= 900, `with the slowed timer a move waited ${vis.maxLag} ms (the 9 Dec fault)`);
+  assert.equal(vis.last, 100, 'held, never dropped');
+  assert.match(HTML, /C\.mixSender\(\{[^]*?hidden: \(\) => document\.hidden \}\);/, 'the page tells the sender when it is hidden');
+});
+test('hidden after a held message: the next move replaces it and goes at once; the slow timer then sends nothing', () => {
+  let hidden = false;
+  const t = slowTimers(1000), posted = [];
+  const s = C.mixSender({ post: m => posted.push(m), now: t.now, setTimeout: t.setTimeout, clearTimeout: t.clearTimeout, hidden: () => hidden });
+  s.send(1); s.send(2);
+  assert.deepEqual(posted, [1]); assert.equal(s.pending, true);
+  hidden = true; s.send(3);
+  assert.deepEqual(posted, [1, 3]); assert.equal(s.pending, false);
+  t.advance(2000);
+  assert.deepEqual(posted, [1, 3]);
+});
+
 test('a second channel object on the conductor reaches another window\'s channel, and hears its mix-ask; not its own', async () => {
   assert.equal(Clock.SHARED_CHANNEL, 'cellular-viz-clock');
   // the conductor holds the publisher's object and its own (controls, mix); the stage holds one more

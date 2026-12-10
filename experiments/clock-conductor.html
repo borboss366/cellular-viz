@@ -529,7 +529,8 @@ showControls();
 // (Clock.publish's own object has no way to send another message); every mix-ask is answered once a fader has moved
 const mix = C.mixState();
 const mixOut = C.mixSender({ post: m => { try { controlsChannel.postMessage(m); } catch (e) { /* closed */ } },
-  now: () => performance.now(), setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: h => clearTimeout(h) });
+  now: () => performance.now(), setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: h => clearTimeout(h),
+  hidden: () => document.hidden });
 function onFader(n, raw) {
   if (!mix.fader(n, raw)) return;
   $('mix').textContent = C.mixLine(mix);
