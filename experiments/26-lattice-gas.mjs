@@ -1362,6 +1362,7 @@ function hostPatternKicks(params, b0, b1) {
 const hostDetailGiven = (q, d) => d.values ? d.values.includes(q(d.name)) : Number.isFinite(parseFloat(q(d.name)));
 export const HOST = {
   title: '26 · Lattice Gas', hudName: '26 lattice gas', surface: 'lattice',
+  ownEnergy: true,   // beforeFrame calls audio.read(), as the page does: the loop must not step the energy as well
   theme: { text: '#e6ebff', h3: '#7fd6ff', label: '#c6cde6', border: '#253052', button: '#0e1324', on: '#233a7a', onBorder: '#5aa0ff', link: '#7fd6ff' },
   drop: [16, 0], lanes: ['kick', 'hat'], knobs: { density: 2, splash: 3, mix: 4 }, macroAliases: [],
   // DETAIL (seed apart: the seed rule below; a text option is [name, default, choices]), then the init options the page derives from ?qa= and ?lattice= (setup)
