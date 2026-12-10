@@ -800,6 +800,8 @@ export const HOST = {
   title: '16b · Hodge Kaleidoscope', hudName: '16b hodge kaleidoscope', surface: 'kaleidoscope',
   theme: { text: '#f1e9ff', h3: '#c7b6e8', label: '#c7b6e8', border: '#3b2a5c', button: '#191233', on: '#5b2a6b', onBorder: '#ff1f8e', link: '#ffc83d' },
   drop: [16, 0], lanes: BEAT_LANES, knobs: {}, macroAliases: [], detail: [],
+  // the scene reads audio.readEnergy() itself once a frame (as the page did): the host loop must not step it again (#482)
+  ownEnergy: true,
   setup({ q, win, doc, params: hostParams, scene }) {
     // report-only, as the page is (the user's ruling, 10 Dec): the page is from before #88 and has no drop hook, so
     // no __qa.forceDrop and no __qaNextDrop (panic.js's rAF attach then finds none); check-gating keeps it in LEGACY

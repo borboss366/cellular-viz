@@ -209,7 +209,14 @@ async function runPage(kind, query, { frames, steps = () => {}, env = null, snap
     for (const f of [CLOCK, AUDIO, DIVE]) delete require.cache[f];
     const ClockReal = require(CLOCK);
     const Clock = { ...ClockReal, create: o => { const c = ClockReal.create(o); clocks.push(c); return c; } };
-    const AudioIn = require(AUDIO), Dive = require(DIVE);
+    const AudioReal = require(AUDIO), Dive = require(DIVE);
+    // the energy probe: audio-in's stepEnergy (the envelopes and the kick-onset detector) counted each frame
+    let energySteps = 0;
+    const AudioIn = { ...AudioReal, create: (...a) => {
+      const au = AudioReal.create(...a), step = au.stepEnergy;
+      au.stepEnergy = function (...b) { energySteps++; return step.apply(this, b); };
+      return au;
+    } };
     setGlobal('Dive', Dive);
     Object.assign(win, { Clock, AudioIn, Dive });
     const importer = name => import(new URL(`${name}.mjs`, EXP).href + `?host-${n}`);
@@ -229,19 +236,20 @@ async function runPage(kind, query, { frames, steps = () => {}, env = null, snap
     for (let i = 0; i < 200 && win.pending <= queued; i++) await new Promise(r => setImmediate(r));   // the host imports its scene
     assert.ok(win.pending > queued, `${kind}: the frame loop started (${JSON.stringify(win.__qa && win.__qa.errors)})`);
     if (query.includes('capture=1')) doc.els.get('play').click();   // ?capture=1: panic.js presses Play once
-    const bars = [], qas = [], huds = [];
+    const bars = [], qas = [], huds = [], steps_ = [];
     for (let i = 0; i < frames; i++) {
       // audio-in opens the line input on the first frame's read; the same few turns on both runs after it, so the
       // device pick and getUserMedia (promises) land (the frames themselves never yield)
       if (i === 1) for (let k = 0; k < 20; k++) await new Promise(r => setImmediate(r));
       steps({ win, doc, i, time, shared, qa: win.__qa, kind });
-      time.step(FPS_MS); if (shared) shared.feed(i); rec.mark(); win.runFrames();
+      time.step(FPS_MS); if (shared) shared.feed(i); rec.mark(); energySteps = 0; win.runFrames();
+      steps_.push(energySteps);
       bars.push(win.__qa.bars);
       huds.push(doc.els.get('hud').textContent);
       if (snaps.includes(i + 1)) qas.push([i + 1, snapshotQa(win)]);
     }
     qas.push([frames, snapshotQa(win)]);
-    return { rec, win, doc, qas, qa: qas[qas.length - 1][1], bars, huds };
+    return { rec, win, doc, qas, qa: qas[qas.length - 1][1], bars, huds, energySteps: steps_ };
   } finally {
     for (const c of clocks) { try { c.stop(); } catch (e) {} if (c.timer) clearInterval(c.timer); }
     for (const k of ['performance', 'AudioContext', 'location', 'navigator', 'BroadcastChannel', 'Dive']) restoreGlobal(k);
@@ -273,7 +281,7 @@ function firstDiff(a, b) {
   for (let i = 0; i < n; i++) if (JSON.stringify(a[i]) !== JSON.stringify(b[i])) return { i, old: a[i], host: b[i] };
   return null;
 }
-let callsCompared = 0, glCompared = 0;
+let callsCompared = 0, glCompared = 0, energyFrames = 0;
 const runsCompared = [];
 function sameFrames(label, old, host) {
   assert.equal(host.rec.frames.length, old.rec.frames.length, `${label}: the number of frames`);
@@ -285,6 +293,11 @@ function sameFrames(label, old, host) {
   });
   assert.deepEqual(host.bars, old.bars, `${label}: the bars each frame`);
   assert.deepEqual(host.huds, old.huds, `${label}: the HUD line each frame`);
+  // audio-in's energy (and its kick onsets) steps once a frame on both sides: the scene reads it, the host loop must not
+  // read it again (HOST.ownEnergy; #482). The proof's stand-in input saturates, so a second step would not show in the GL
+  assert.ok(old.energySteps.every(n => n <= 1), `${label}: the page steps the energy at most once a frame (${old.energySteps})`);
+  assert.deepEqual(host.energySteps, old.energySteps, `${label}: stepEnergy calls each frame (the old page / the host)`);
+  energyFrames += old.energySteps.filter(n => n === 1).length;
   assert.ok(old.rec.frames.slice(1).every(c => c.filter(x => x[0] === 'drawArrays').length >= 3), `${label}: every frame drew its three passes`);
   assert.ok(old.rec.frames.slice(1).every(c => c.some(x => x[0] === '2d.fillText')), `${label}: every frame wrote the numbers`);
 }
@@ -474,5 +487,6 @@ test('host proof 16b, red-check: conductor messages held back ten frames around 
 
 test('host proof 16b: totals', () => {
   assert.ok(glCompared > 0);
+  assert.ok(energyFrames > 600, `the energy probe saw the line input step once a frame (${energyFrames} frames)`);
   console.log(`# compared ${callsCompared} calls (${glCompared} GL, the rest 2D) over ${runsCompared.length} runs: ${runsCompared.join('; ')}`);
 });
