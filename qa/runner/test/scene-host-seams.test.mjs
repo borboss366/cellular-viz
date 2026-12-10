@@ -225,14 +225,14 @@ test('host seams: ownEnergy, the scene steps the energy once a frame through aud
   assert.match(checkAdapter(HOST({ ownEnergy: 1 })), /HOST\.ownEnergy/); assert.equal(checkAdapter(HOST({ ownEnergy: true })), null);
 });
 
-test('host seams: every hosted module that steps audio-in itself (audio.read() or readEnergy()) declares ownEnergy: true', async () => {
+test('host seams: every hosted module that steps audio-in itself (audio.read() or readEnergy()) declares ownEnergy: true', () => {
   const dir = new URL('../../../experiments/', import.meta.url);
   const own = [];
   for (const f of readdirSync(dir).filter(f => /^\d{2}-.*\.mjs$/.test(f))) {
     const src = readFileSync(new URL(f, dir), 'utf8');
     if (!/^export const HOST = \{/m.test(src) || !/\baudio\.read\(\)|\.readEnergy\(\)/.test(src)) continue;
-    const { HOST: H } = await import(new URL(f, dir));
-    assert.equal(H.ownEnergy, true, `${f} steps the energy itself; without ownEnergy the loop steps it a second time each frame`);
+    // read from the source, not imported: a module may need its page's classic helper as a global (16-dive.js)
+    assert.match(src, /^\s*ownEnergy: true,/m, `${f} steps the energy itself; without ownEnergy the loop steps it a second time each frame`);
     own.push(f);
   }
   assert.ok(own.includes('26-lattice-gas.mjs'), String(own));
