@@ -1,9 +1,10 @@
 {
   "version": 1,
   "id": "06-lenia-effects",
-  "page": "06-lenia-effects",
-  "note": "round A: the old page, for the user's comparison. 06-lenia-effects.html with the set entry's query (lights=1, beatKnob=1, capture=1), so the three brightness rows that failed on the hosted run (on: frame mean L <= 0.60, window mean rises <= 0.25 in 100 ms, the lights clip row) are measured on the page they came from. Same variants and gates as the lift's run (#479, from #295): the lights on (the entry), off (?lights=0) and on at beatGain 3 (06 caps g at 2). Round B, after this, is the same file with \"page\": \"scene\" and s=06-lenia-effects (the hosted page; its proof is qa/runner/test/host-proof-lenia.test.mjs). Shared passes: the defaults (on) only; the default pass is off because on is the same URL. Lenia stays report-only (no drop hook, the user's ruling of 10 Dec); the hosted page sets __qa.noDrop (no musical drop, the user, 10 Dec), the old page does not.",
+  "page": "scene",
+  "note": "06 Lenia Effects on the scene host (scene host brief, stage 2, tier 3, step 2): scene.html?s=06-lenia-effects with the set entry's query (lights=1, beatKnob=1, capture=1). The drawing buffer keeps the page's 1024x1024 cap (HOST.maxSize, #482) and the scene steps audio-in's energy once a frame as its page did (HOST.ownEnergy, #482). Same variants and gates as the lift's run (#479, from #295): the lights on (the entry), off (?lights=0) and on at beatGain 3 (06 caps g at 2). The proof that the hosted page draws what 06-lenia-effects.html drew, call for call, is qa/runner/test/host-proof-lenia.test.mjs. Shared passes: the defaults (on) only; the default pass is off because on is the same URL. Lenia stays report-only (no drop hook, the user's ruling of 10 Dec). round A (old page, f60b27e) for comparison: report 2026-12-10-1811-pr484",
   "params": {
+    "s": "06-lenia-effects",
     "capture": "1",
     "beatKnob": "1",
     "lights": "1"
