@@ -959,6 +959,7 @@ export const HOST = {
   // the page's loadFromUrl, its params part (seed(5) is init's, after the GL setup, as on the page)
   setup({ q, win, params, scene: S }) {
     delete win.__qaNextDrop; if (win.__qa) delete win.__qa.forceDrop;   // report-only: no drop hook
+    if (win.__qa) win.__qa.noDrop = true;   // no musical drop (no sections; Auto's orbium 'drops' are refills): the user, 10 Dec
     const P = S.params, has = k => q(k) !== null;
     params.size = q('size') === '512' ? 512 : 256; params.lights = q('lights') === '1';
     Object.assign(P, PRESETS[PRESETS[q('preset')] ? q('preset') : 'four'], { preset: PRESETS[q('preset')] ? q('preset') : 'four' });

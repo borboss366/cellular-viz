@@ -16,7 +16,8 @@
 // order, and every frame after on its own.
 // Known __qa differences (the standing rule of 8 Dec: the GL calls identical, no check reads them, listed in the PR):
 // the host's own rows (HOST_ONLY below) are extra; window.__qaNowBars is written by the host's loop each frame (only
-// forceDrop reads it, and there is none). The HUD's cadence is the host's (every 200 ms, the page's every 100 ms):
+// forceDrop reads it, and there is none); __qa.noDrop = true on the host's side only (Lenia has no musical drop, the user,
+// 10 Dec; the old page has no such row). The HUD's cadence is the host's (every 200 ms, the page's every 100 ms):
 // the text is compared at every frame where both wrote it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -302,7 +303,8 @@ function sameRuns(label, a, b) {
   // __qa: every field of the page's, the same value; the host's extra rows exactly HOST_ONLY
   const pageKeys = Object.keys(a.qa), extra = Object.keys(b.qa).filter(k => !pageKeys.includes(k));
   for (const k of pageKeys) if (k !== 'nowBars') assert.deepEqual(b.qa[k], a.qa[k], `${label}: __qa.${k}`);
-  assert.deepEqual(extra.sort(), [...HOST_ONLY].sort(), `${label}: the host's own __qa rows`);
+  assert.deepEqual(extra.sort(), [...HOST_ONLY, 'noDrop'].sort(), `${label}: the host's own __qa rows`);
+  assert.equal(b.qa.noDrop, true, `${label}: __qa.noDrop on the host (no musical drop)`);
   assert.equal(a.qa.nowBars, 'undefined'); assert.equal(b.qa.nowBars, 'number');
   assert.equal(b.doc.title, a.doc.title, `${label}: the title`);
   // the HUD: the same text at every frame where both wrote it
@@ -330,6 +332,7 @@ test('host proof 06: two bars at 60 fps (240 frames), Auto through its branches'
   assert.ok(a.qa['clock.state'].hits > 0 && a.qa.beatLog.length > 0, 'the metronome plays and the hits are logged');
   assert.ok(a.steps.energy.slice(2).every(n => n === 1) && a.steps.onset.slice(2).every(n => n === 1), 'the energy steps once a frame once the clock plays');
   assert.deepEqual(b.qa.dropHook, { next: 'undefined', shift: undefined, forceDrop: 'undefined' }, 'no drop hook (report-only)');
+  assert.equal(a.qa.noDrop, undefined, 'the old page: no noDrop row');
 });
 
 test('host proof 06: the capture stage (1920x1080): the 1024x1024 cap on both (HOST.maxSize)', async () => {
