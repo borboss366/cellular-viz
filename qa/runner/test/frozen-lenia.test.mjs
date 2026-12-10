@@ -1,28 +1,26 @@
-// The scene host's proof for 06 Lenia Effects (docs/CELLULAR_VIZ_BRIEF_SCENE_HOST.md, "Stage 2, made concrete", tier 3,
-// step 2: the port). 06-lenia-effects.html's scripts and scene.html?s=06-lenia-effects's run in node, each against a
-// recording stand-in WebGL2 context and stand-in window, document and canvas, with the real clock.js, audio-in.js and
-// 06-beat.js on a stepped clock; then the two runs are compared frame by frame: every GL call with its arguments
-// (uniform values, texture uploads and the read-backs' order included), the page's __qa fields, the drop hook (none on
-// either: report-only, the user's ruling of 10 Dec), the title and the HUD. The harness is lift-proof-lenia.test.mjs's
-// (the old page's side) and host-proof-lattice-gas.test.mjs's (the host's side).
-// Same inputs on both: Math.random seeded (Lenia has no seed of its own), the metronome at its default groove (Play
-// pressed once, as panic.js does under ?capture=1), a stepped performance.now(), requestAnimationFrame and
-// AudioContext.currentTime, the canvas at 960x540 (one run at the capture stage's 1920x1080: the 1024x1024 cap).
-// Auto's read-back (readPixels) answers a fixed cycle of summaries, so Auto's branches all run.
-// audio-in's energy (and its kick-onset detector) is stepped by the scene's audio.read() once a frame, as on the page:
-// HOST.ownEnergy keeps the host's loop from stepping it again (#482); the probe counts both steps per frame.
-// The init order: the page builds the trail textures in its first frame's resize, the host's init (hosted: the page's
-// loadFromUrl tail, then its first resize) before the first frame, so init and frame 1 are compared as one stream, in
-// order, and every frame after on its own.
-// Known __qa differences (the standing rule of 8 Dec: the GL calls identical, no check reads them, listed in the PR):
-// the host's own rows (HOST_ONLY below) are extra; window.__qaNowBars is written by the host's loop each frame (only
-// forceDrop reads it, and there is none); __qa.noDrop = true on the host's side only (Lenia has no musical drop, the user,
-// 10 Dec; the old page has no such row). The HUD's cadence is the host's (every 200 ms, the page's every 100 ms):
-// the text is compared at every frame where both wrote it.
+// The frozen record of 06 Lenia Effects on the scene host (docs/CELLULAR_VIZ_BRIEF_SCENE_HOST.md, "After a scene has
+// been played on the host"). Until stage 2's clean-up this was host-proof-lenia: the old page 06-lenia-effects.html and
+// scene.html?s=06-lenia-effects ran side by side and were compared frame by frame. The old page is deleted; its last
+// proof passed at the commit the record names, and the host's side of every case was recorded then (frozen-lib.mjs):
+// a hash per frame of every GL call with its arguments (uniform values, texture uploads and the read-backs' order
+// included; index 0: init); and a hash of the __qa rows the proof compared (the page's rows: the host's own rows,
+// HOST_ONLY below, and __qaNowBars apart, as the standing rule of 8 Dec let them be), the set of __qa field names, the
+// drop hook (none: report-only, the user's ruling of 10 Dec; __qa.noDrop on the host), audio-in's energy and
+// kick-onset steps per frame, the drawing buffer's size, the title and the HUD lines. This test runs the host side only
+// and compares. Regenerate (a decision that the picture changed on purpose):
+//   FROZEN_RECORD=lenia node --test qa/runner/test/frozen-lenia.test.mjs
+// scene.html?s=06-lenia-effects runs in node against a recording stand-in WebGL2 context and stand-in window, document
+// and canvas, with the real clock.js, audio-in.js and 06-beat.js on a stepped clock: Math.random seeded (Lenia has no
+// seed of its own), the metronome at its default groove (Play pressed once, as panic.js does under ?capture=1), a
+// stepped performance.now(), requestAnimationFrame and AudioContext.currentTime, the canvas at 960x540 (one run at the
+// capture stage's 1920x1080: the 1024x1024 cap). Auto's read-back (readPixels) answers a fixed cycle of summaries, so
+// Auto's branches all run. audio-in's energy (and its kick-onset detector) is stepped by the scene's audio.read() once
+// a frame: HOST.ownEnergy keeps the host's loop from stepping it again (#482); the probe counts both steps per frame.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import { frozen } from './frozen-lib.mjs';
 import { createHash } from 'node:crypto';
 
 const require = createRequire(import.meta.url);
@@ -188,13 +186,12 @@ const REAL = Object.fromEntries(['BroadcastChannel', 'navigator', 'location', 'L
 const realPerf = Object.getOwnPropertyDescriptor(globalThis, 'performance'), realRandom = Math.random;
 const setGlobal = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
 const restore = k => { if (REAL[k]) Object.defineProperty(globalThis, k, REAL[k]); else delete globalThis[k]; };
-// kind 'old': 06-lenia-effects.html; 'host': scene.html?s=06-lenia-effects. steps(ctx) runs before frame i
-async function runPage(kind, query, { frames, steps = () => {}, env = null, play = true, size = [W, H] } = {}) {
-  const n = ++runN, time = steppedTime(), rec = recordingGL();
-  const pageName = kind === 'old' ? '06-lenia-effects.html' : 'scene.html';
-  const search = kind === 'old' ? query : `?s=06-lenia-effects${query ? '&' + query.slice(1) : ''}`;
-  const page = html(pageName), scripts = pageScripts(page);
-  assert.deepEqual(scripts.srcs, kind === 'old' ? ['clock.js', 'audio-in.js', '06-beat.js', 'panic.js'] : ['panic.js', 'clock.js', 'audio-in.js'], `${kind}: the page's shared scripts`);
+// scene.html?s=06-lenia-effects. steps(ctx) runs before frame i
+async function runPage(query, { frames, steps = () => {}, env = null, play = true, size = [W, H] } = {}) {
+  const kind = 'host', n = ++runN, time = steppedTime(), rec = recordingGL();
+  const search = `?s=06-lenia-effects${query ? '&' + query.slice(1) : ''}`;
+  const page = html('scene.html'), scripts = pageScripts(page);
+  assert.deepEqual(scripts.srcs, ['panic.js', 'clock.js', 'audio-in.js'], `${kind}: the page's shared scripts`);
   const win = fakeWin(search, time), doc = fakeDoc(page, scripts.title, rec.gl, size);
   setGlobal('performance', win.performance);
   globalThis.AudioContext = fakeAudioContext(time);
@@ -209,7 +206,7 @@ async function runPage(kind, query, { frames, steps = () => {}, env = null, play
     const RealClock = require(CLOCK);
     win.Clock = Object.assign(Object.create(RealClock), { create: (...a) => { const c = RealClock.create(...a); clocks.push(c); return c; } });
     win.AudioIn = require(AUDIO); win.LeniaBeat = require(BEAT);
-    // the probe: audio-in's energy step and its kick-onset step, counted per frame (once a frame on both sides)
+    // the probe: audio-in's energy step and its kick-onset step, counted per frame (once a frame)
     const steps1 = { energy: [], onset: [] }, RealAudioIn = win.AudioIn;
     const count = (k, a, name) => { const f = a[name]; a[name] = function (...x) { steps1[k][doc.frame] = (steps1[k][doc.frame] || 0) + 1; return f.apply(this, x); }; };
     win.AudioIn = Object.assign(Object.create(RealAudioIn), { create: (...x) => { const a = RealAudioIn.create(...x); count('energy', a, 'stepEnergy'); count('onset', a.eKick, 'step'); return a; } });
@@ -219,16 +216,12 @@ async function runPage(kind, query, { frames, steps = () => {}, env = null, play
       cancelAnimationFrame: win.cancelAnimationFrame.bind(win), console: win.console, Clock: win.Clock, AudioIn: win.AudioIn, LeniaBeat: win.LeniaBeat,
       navigator: { clipboard: { writeText: async () => {} } }, prompt: () => null, setTimeout: () => 0, importer };
     assert.equal(scripts.module.length, 1, `${kind}: one module script`);
-    let code = scripts.module[0];
-    if (kind === 'old') assert.equal(scripts.classic.length, 0, 'old: no inline classic script');
-    else {
-      assert.equal(scripts.classic.length, 1, 'host: one inline classic script');
-      new Function('window', scripts.classic[0])(win);
-      // scene.html's own call, with this run's copy of the module (the default importer would share one across runs)
-      assert.equal(code.split('bootHost({ window, document })').length, 2, "scene.html's module script calls bootHost({ window, document })");
-      code = code.replace('bootHost({ window, document })', 'bootHost({ window, document, importer })');
-    }
-    const run = await loadModuleScript(code, f => new URL(f, EXP).href + (f === '06-lenia-effects.mjs' ? `?old-${n}` : ''));
+    assert.equal(scripts.classic.length, 1, 'host: one inline classic script');
+    new Function('window', scripts.classic[0])(win);
+    // scene.html's own call, with this run's copy of the module (the default importer would share one across runs)
+    assert.equal(scripts.module[0].split('bootHost({ window, document })').length, 2, "scene.html's module script calls bootHost({ window, document })");
+    const code = scripts.module[0].replace('bootHost({ window, document })', 'bootHost({ window, document, importer })');
+    const run = await loadModuleScript(code, f => new URL(f, EXP).href);
     run(g);
     for (let i = 0; i < 200 && !win.pending; i++) await new Promise(r => setImmediate(r));   // the host imports its scene
     assert.ok(win.pending, `${kind}: the frame loop started (${JSON.stringify(win.__qa && win.__qa.errors)})`);
@@ -264,7 +257,7 @@ function snapshotQa(win, clock) {
   const qa = win.__qa, out = {};
   for (const k of Object.keys(qa)) out[k] = QA_SKIP_VALUE.has(k) ? typeof qa[k] : plain(qa[k]);
   out['clock.state'] = { playing: clock.playing, source: clock.source, step: clock.step, hits: (clock.hitLog || []).length, read: plain(clock.read()) };
-  // the drop hook: none on either (report-only); __qaNowBars apart (the host's loop writes it, nothing reads it)
+  // the drop hook: none (report-only); __qaNowBars apart (the host's loop writes it, nothing reads it)
   out.dropHook = { next: typeof win.__qaNextDrop, shift: win.__qaShift, forceDrop: typeof qa.forceDrop };
   out.nowBars = typeof win.__qaNowBars;
   out.fakeBeatGain = [qa.fakeBeatGain(0.5), qa.fakeBeatGain(9), qa.fakeBeatGain('x'), qa.fakeBeatGain(null)];
@@ -272,109 +265,81 @@ function snapshotQa(win, clock) {
   return out;
 }
 
-// ---------------------------------------------------------------- the comparison
-// the host's own __qa rows, which the page has not (the standing rule of 8 Dec: no check of 06 reads them)
+// ---------------------------------------------------------------- the comparison with the record
+const record = frozen('lenia');
+// the host's own __qa rows, which the old page had not (the standing rule of 8 Dec: no check of 06 reads them)
 const HOST_ONLY = ['errors', 'setMacro', 'pressTrigger', 'releaseTrigger', 'triggers', 'clock', 'beats', 'bars', 'bpm', 'view', 'metrics', 'macros', 'triggerLog', 'triggerEnv'];
-function firstDiff(a, b) {
-  const n = Math.max(a.length, b.length);
-  for (let i = 0; i < n; i++) if (JSON.stringify(a[i]) !== JSON.stringify(b[i])) return { i, old: a[i], host: b[i] };
-  return null;
-}
 let callsCompared = 0, runsCompared = 0;
 const framesCompared = [];
-function sameRuns(label, a, b) {
-  assert.equal(b.rec.frames.length, a.rec.frames.length, `${label}: the number of frames`);
-  // init and frame 1 as one stream (the trail textures: the page's first resize, the host's init), then each frame
-  const streams = r => [[...r.rec.frames[0], ...r.rec.frames[1]], ...r.rec.frames.slice(2)];
-  const sa = streams(a), sb = streams(b);
-  sa.forEach((calls, f) => {
-    const d = firstDiff(calls, sb[f]);
-    const what = f === 0 ? 'init and frame 1' : `frame ${f + 1}`;
-    assert.equal(d, null, d && `${label}, ${what}: call ${d.i} differs\n  old:  ${JSON.stringify(d.old)}\n  host: ${JSON.stringify(d.host)}`);
-    callsCompared += calls.length;
-  });
-  assert.ok(a.rec.frames.slice(1).every(c => c.some(x => x[0] === 'drawArrays')), `${label}: every frame drew`);
-  // audio-in's energy and kick-onset steps: the same in every frame on both sides, at most once a frame
-  for (const k of ['energy', 'onset']) {
-    assert.deepEqual(b.steps[k], a.steps[k], `${label}: audio-in's ${k} steps per frame (old ${a.steps[k].join('')}, host ${b.steps[k].join('')})`);
-    assert.ok(a.steps[k].every(n => n <= 1), `${label}: the ${k} step at most once a frame`);
-  }
-  assert.deepEqual(b.canvas, a.canvas, `${label}: the drawing buffer's size`);
-  // __qa: every field of the page's, the same value; the host's extra rows exactly HOST_ONLY
-  const pageKeys = Object.keys(a.qa), extra = Object.keys(b.qa).filter(k => !pageKeys.includes(k));
-  for (const k of pageKeys) if (k !== 'nowBars') assert.deepEqual(b.qa[k], a.qa[k], `${label}: __qa.${k}`);
-  assert.deepEqual(extra.sort(), [...HOST_ONLY, 'noDrop'].sort(), `${label}: the host's own __qa rows`);
-  assert.equal(b.qa.noDrop, true, `${label}: __qa.noDrop on the host (no musical drop)`);
-  assert.equal(a.qa.nowBars, 'undefined'); assert.equal(b.qa.nowBars, 'number');
-  assert.equal(b.doc.title, a.doc.title, `${label}: the title`);
-  // the HUD: the same text at every frame where both wrote it
-  const oldAt = new Map(a.doc.hudLog), common = b.doc.hudLog.filter(([f]) => oldAt.has(f));
-  assert.ok(common.length >= Math.floor(a.rec.frames.length / 100), `${label}: the HUD compared at ${common.length} frames`);
-  for (const [f, t] of common) assert.equal(t, oldAt.get(f), `${label}: the HUD at frame ${f}`);
-  runsCompared++;
-}
+// what host-proof-lenia compared, the host's side: every frame's GL calls (the proof joined init and frame 1, as the
+// page built its trail textures a frame later), audio-in's steps, the buffer's size, the page's __qa rows, the host's
+// field names, the title, the HUD (the proof compared it where both wrote it; the record holds every line)
 async function prove(label, query, opts) {
-  const a = await runPage('old', query, opts), b = await runPage('host', query, opts);
-  sameRuns(label, a, b);
+  const b = await runPage(query, opts);
+  assert.ok(b.rec.frames.slice(1).every(c => c.some(x => x[0] === 'drawArrays')), `${label}: every frame drew`);
+  for (const k of ['energy', 'onset']) assert.ok(b.steps[k].every(n => n <= 1), `${label}: the ${k} step at most once a frame`);
+  assert.equal(b.qa.noDrop, true, `${label}: __qa.noDrop on the host (no musical drop)`);
+  assert.equal(b.qa.nowBars, 'number');
+  const qa = Object.fromEntries(Object.keys(b.qa).filter(k => !HOST_ONLY.includes(k) && k !== 'nowBars').map(k => [k, b.qa[k]]));
+  const { calls } = record.check(label, b.rec.frames, { qa, qaFields: Object.keys(b.qa).sort(), steps: b.steps, canvas: b.canvas, title: b.doc.title, hud: b.doc.hudLog });
+  callsCompared += calls; runsCompared++;
   framesCompared.push(`${label}: ${opts.frames}`);
-  return { a, b };
+  return { b };
 }
 const calls = (run, name) => run.rec.frames.flat().filter(c => c[0] === name);
 
 // ---------------------------------------------------------------- the metronome
-test('host proof 06: two bars at 60 fps (240 frames), Auto through its branches', async () => {
-  const { a, b } = await prove('bar', BASE, { frames: 240 });
-  assert.notDeepEqual(a.rec.frames[121], a.rec.frames[120], 'the frames move (the recording is not degenerate)');
-  assert.ok(calls(a, 'readPixels').length >= 15, "Auto's read-back ran: " + calls(a, 'readPixels').length);
-  assert.ok(a.rec.frames[1].some(c => c[0] === 'texImage2D' && c[4] === W), "the page's trail textures: its first frame");
+test('frozen 06: two bars at 60 fps (240 frames), Auto through its branches', async () => {
+  const { b } = await prove('bar', BASE, { frames: 240 });
+  assert.notDeepEqual(b.rec.frames[121], b.rec.frames[120], 'the frames move (the recording is not degenerate)');
+  assert.ok(calls(b, 'readPixels').length >= 15, "Auto's read-back ran: " + calls(b, 'readPixels').length);
   assert.ok(b.rec.frames[0].some(c => c[0] === 'texImage2D' && c[4] === W), "the host's: its init");
   assert.match(b.doc.els.get('hud').textContent, /^metronome · four · 120 bpm 4\/4 · ▶ · beat weight /, 'the HUD line is written');
-  assert.ok(a.qa['clock.state'].hits > 0 && a.qa.beatLog.length > 0, 'the metronome plays and the hits are logged');
-  assert.ok(a.steps.energy.slice(2).every(n => n === 1) && a.steps.onset.slice(2).every(n => n === 1), 'the energy steps once a frame once the clock plays');
+  assert.ok(b.qa['clock.state'].hits > 0 && b.qa.beatLog.length > 0, 'the metronome plays and the hits are logged');
+  assert.ok(b.steps.energy.slice(2).every(n => n === 1) && b.steps.onset.slice(2).every(n => n === 1), 'the energy steps once a frame once the clock plays');
   assert.deepEqual(b.qa.dropHook, { next: 'undefined', shift: undefined, forceDrop: 'undefined' }, 'no drop hook (report-only)');
-  assert.equal(a.qa.noDrop, undefined, 'the old page: no noDrop row');
 });
 
-test('host proof 06: the capture stage (1920x1080): the 1024x1024 cap on both (HOST.maxSize)', async () => {
+test('frozen 06: the capture stage (1920x1080): the 1024x1024 cap (HOST.maxSize)', async () => {
   const { b } = await prove('capture size', BASE, { frames: 30, size: [1920, 1080] });
   assert.deepEqual(b.canvas, [1024, 1024]);
 });
 
-test('host proof 06: the metronome stopped (no Play), two seconds', async () => {
-  const { a } = await prove('stopped', '', { frames: 120, play: false });
-  assert.equal(a.qa['clock.state'].playing, false);
+test('frozen 06: the metronome stopped (no Play), two seconds', async () => {
+  const { b } = await prove('stopped', '', { frames: 120, play: false });
+  assert.equal(b.qa['clock.state'].playing, false);
 });
 
-// no-beat mode: 06 reads no ?qaConfidence; QA sets it with __qa.forceConfidence(0) (audio-in), on both sides
+// no-beat mode: 06 reads no ?qaConfidence; QA sets it with __qa.forceConfidence(0) (audio-in)
 const noBeat = ({ win, i }) => { if (i === 0) win.__qa.forceConfidence(0); };
-test('host proof 06: no-beat mode (__qa.forceConfidence(0)), two seconds', async () => {
-  const { a } = await prove('no-beat', BASE, { frames: 120, steps: noBeat });
-  assert.ok(a.win.__qa.nobeat.w < 0.5, 'the beat weight fell: ' + a.win.__qa.nobeat.w);
+test('frozen 06: no-beat mode (__qa.forceConfidence(0)), two seconds', async () => {
+  const { b } = await prove('no-beat', BASE, { frames: 120, steps: noBeat });
+  assert.ok(b.win.__qa.nobeat.w < 0.5, 'the beat weight fell: ' + b.win.__qa.nobeat.w);
 });
 
-// the beat knob on the metronome: both clocks get the same knob row, 0.5 from the start, then the end from frame 10
+// the beat knob on the metronome: the clock gets a knob row, 0.5 from the start, then the end from frame 10
 for (const v of [0, 1]) {
-  test(`host proof 06: beat knob 1 at ${v}, clock.beatGain(1)`, async () => {
+  test(`frozen 06: beat knob 1 at ${v}, clock.beatGain(1)`, async () => {
     const steps = ({ win, i, clock: c }) => {
       if (i === 0) { c.row = Array(8).fill(null); c.row[0] = 0.5; c.beatGain = k => win.Clock.beatGain(c.row[k - 1]); }
       if (i === 10) c.row[0] = v;
     };
-    const { a } = await prove(`beatKnob=${v}`, BASE + '&lights=1', { frames: 60, steps });
-    assert.equal(a.win.__qa.beat.g, v ? 2 : 0, 'the knob reaches its end (g at most 2 here)');
+    const { b } = await prove(`beatKnob=${v}`, BASE + '&lights=1', { frames: 60, steps });
+    assert.equal(b.win.__qa.beat.g, v ? 2 : 0, 'the knob reaches its end (g at most 2 here)');
   });
 }
 
-// the triggers, by the page's buttons and the host's (t1 lights, t2 reset, t3 clear) and the L key on both
-test('host proof 06: the lights, reset and clear, by button and by the L key', async () => {
-  const BTN = { old: ['lights', 'reset', 'clear'], host: ['t1', 't2', 't3'] };
-  const steps = ({ win, doc, i, kind }) => {
-    const click = k => doc.els.get(BTN[kind][k]).click();
+// the triggers, by the host's buttons (t1 lights, t2 reset, t3 clear; the old page's lights, reset, clear) and the L key
+test('frozen 06: the lights, reset and clear, by button and by the L key', async () => {
+  const BTN = ['t1', 't2', 't3'];
+  const steps = ({ win, doc, i }) => {
+    const click = k => doc.els.get(BTN[k]).click();
     if (i === 20) click(0); if (i === 40) click(1); if (i === 60) click(2); if (i === 80) click(1);
     if (i === 100) win.key('keydown', 'l'); if (i === 120) win.key('keydown', 'L');
   };
-  const { a } = await prove('triggers', BASE, { frames: 160, steps });
-  assert.equal(a.win.__qa.lights.on, true, 'the lights on (the button, then L twice)');
-  assert.ok(a.win.__qa.lights.fired > 0, 'the lights fired');
+  const { b } = await prove('triggers', BASE, { frames: 160, steps });
+  assert.equal(b.win.__qa.lights.on, true, 'the lights on (the button, then L twice)');
+  assert.ok(b.win.__qa.lights.fired > 0, 'the lights fired');
 });
 
 // ---------------------------------------------------------------- the page's options (its header and loadFromUrl)
@@ -391,15 +356,14 @@ const OPTIONS = [
   ['beatGain=0', '&beatGain=0&lights=1'], ['beatGain=2', '&beatGain=2&lights=1'], ['beatKnob=3', '&beatKnob=3'],
 ];
 for (const [label, extra] of OPTIONS) {
-  test(`host proof 06: ?${extra.slice(1)} (${label}), one second`, async () => {
+  test(`frozen 06: ?${extra.slice(1)} (${label}), one second`, async () => {
     await prove(label, BASE + extra, { frames: 60 });
   });
 }
 
 // ---------------------------------------------------------------- the set entry's own query (stage 2)
 // The show opens Lenia with set.json's entry and defaults (?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1
-// &lights=1), read here from set.json itself (with or without the switch to scene.html). Stand-ins, the same on both
-// runs: the conductor (clock.js's own Clock.publish over a recording BroadcastChannel, a locked 120-bpm clock from the
+// &lights=1), read here from set.json itself. Stand-ins: the conductor (clock.js's own Clock.publish over a recording BroadcastChannel, a locked 120-bpm clock from the
 // first frame, the controller's knob row) and the line input (navigator.mediaDevices with the Mac's microphone first
 // and a "BlackHole 2ch" device).
 const SetLib = require('../../../experiments/set.js');
@@ -407,7 +371,7 @@ const SET = JSON.parse(fs.readFileSync(new URL('set.json', EXP), 'utf8'));
 const ENTRY = SET.scenes.find(e => e.name === 'Lenia Effects');
 const entryQuery = () => {
   const u = new URL(SetLib.buildUrl(SET, ENTRY), 'http://x/');
-  assert.ok(ENTRY.page === '06-lenia-effects.html' || (ENTRY.page === 'scene.html' && u.searchParams.get('s') === '06-lenia-effects'), 'the entry opens Lenia: ' + ENTRY.page);
+  assert.ok(ENTRY.page === 'scene.html' && u.searchParams.get('s') === '06-lenia-effects', 'the entry opens Lenia: ' + ENTRY.page);
   u.searchParams.delete('s');
   return '?' + u.searchParams.toString();
 };
@@ -432,45 +396,45 @@ const showEnv = (time, search, hold = null) => {
 const HOLD = null;   // the red-check: [5, 15]
 const proveEntry = (label, extra, frames, steps, size) => prove(label, entryQuery() + extra, { frames, env: (t, s) => showEnv(t, s, HOLD), steps, size });
 
-test('host proof 06, the set entry: its query is the one these tests run', () => {
+test('frozen 06, the set entry: its query is the one these tests run', () => {
   assert.equal(SET.defaults.beatKnob, '1');
   assert.equal(entryQuery(), '?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&lights=1');
 });
 
-test('host proof 06, the set entry: two bars on the shared clock and the line input, the lights on', async () => {
-  const { a, b } = await proveEntry('entry bar', '', 240);
-  assert.equal(a.qa['clock.state'].source, 'shared', 'the shared clock');
-  assert.equal(a.clock.sharedState.state, 'locked', 'locked to the conductor');
-  assert.equal(b.clock.sharedState.state, 'locked', 'the host locked too');
-  assert.equal(a.win.__qa.audioIn.source, 'line', 'the line input');
-  assert.equal(a.win.__qa.audioIn.device.deviceId, 'bh2', "the entry's ?in=BlackHole, opened by its id");
-  assert.equal(a.win.__qa.lights.on, true, 'the lights on (the entry)');
-  assert.ok(a.steps.energy.slice(2).every(n => n === 1) && a.steps.onset.slice(2).every(n => n === 1), 'the line input: the energy steps once a frame');
-  assert.ok(a.win.__qa.lights.fired > 0, 'the lights fired: ' + a.win.__qa.lights.fired);
+test('frozen 06, the set entry: two bars on the shared clock and the line input, the lights on', async () => {
+  const { b } = await proveEntry('entry bar', '', 240);
+  assert.equal(b.qa['clock.state'].source, 'shared', 'the shared clock');
+  assert.equal(b.clock.sharedState.state, 'locked', 'locked to the conductor');
+  assert.equal(b.win.__qa.audioIn.source, 'line', 'the line input');
+  assert.equal(b.win.__qa.audioIn.device.deviceId, 'bh2', "the entry's ?in=BlackHole, opened by its id");
+  assert.equal(b.win.__qa.lights.on, true, 'the lights on (the entry)');
+  assert.ok(b.steps.energy.slice(2).every(n => n === 1) && b.steps.onset.slice(2).every(n => n === 1), 'the line input: the energy steps once a frame');
+  assert.ok(b.win.__qa.lights.fired > 0, 'the lights fired: ' + b.win.__qa.lights.fired);
 });
 
-test('host proof 06, the set entry at the capture stage (1920x1080): one second', async () => {
+test('frozen 06, the set entry at the capture stage (1920x1080): one second', async () => {
   const { b } = await proveEntry('entry capture size', '', 60, undefined, [1920, 1080]);
   assert.deepEqual(b.canvas, [1024, 1024]);
 });
 
-test('host proof 06, the set entry: no-beat mode (__qa.forceConfidence(0)), two seconds', async () => {
-  const { a } = await proveEntry('entry no-beat', '', 120, noBeat);
-  assert.ok(a.win.__qa.nobeat.w < 0.5, 'the beat weight fell: ' + a.win.__qa.nobeat.w);
+test('frozen 06, the set entry: no-beat mode (__qa.forceConfidence(0)), two seconds', async () => {
+  const { b } = await proveEntry('entry no-beat', '', 120, noBeat);
+  assert.ok(b.win.__qa.nobeat.w < 0.5, 'the beat weight fell: ' + b.win.__qa.nobeat.w);
 });
 
 // the entry names no knob of its own: the beat (beatKnob=1 from the defaults) at both ends, from the conductor's row
 for (const v of [0, 1]) {
-  test(`host proof 06, the set entry: knob 1 (beat) at ${v}, from the conductor`, async () => {
-    const { a } = await proveEntry(`entry beatKnob=${v}`, '', 60, ({ i, shared }) => {
+  test(`frozen 06, the set entry: knob 1 (beat) at ${v}, from the conductor`, async () => {
+    const { b } = await proveEntry(`entry beatKnob=${v}`, '', 60, ({ i, shared }) => {
       if (i === 0) shared.knobs[0] = 0.5;
       if (i === 10) shared.knobs[0] = v;
     });
-    assert.equal(a.win.__qa.beat.g, v ? 2 : 0, 'the knob reaches its end (g at most 2 here)');
+    assert.equal(b.win.__qa.beat.g, v ? 2 : 0, 'the knob reaches its end (g at most 2 here)');
   });
 }
 
-test('host proof 06: totals', () => {
+test('frozen 06: totals, every recorded case run', () => {
   assert.ok(callsCompared > 0);
-  console.log(`# compared ${callsCompared} GL calls in ${runsCompared} pairs of runs; frames: ${framesCompared.join('; ')}`);
+  record.finish('06 Lenia Effects on the scene host (scene.html?s=06-lenia-effects), the host side of host-proof-lenia: frozen-lenia.test.mjs');
+  console.log(`# compared ${callsCompared} GL calls with the record in ${runsCompared} runs; frames: ${framesCompared.join('; ')}`);
 });

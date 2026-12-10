@@ -1,17 +1,25 @@
-// The scene host's proof for 28 Aurora (docs/CELLULAR_VIZ_BRIEF_SCENE_HOST.md, stage 1, point 4: the same picture).
-// 28-aurora.html's own scripts and scene.html?s=28-aurora's run in node, each against a recording stand-in WebGL2
-// context and stand-in window, document and canvas, with the real clock.js and audio-in.js on a stepped clock; then
-// the two runs are compared frame by frame: every GL call with its arguments (uniform values, buffer and texture
-// uploads included), the __qa fields, __modules and the drop hook.
-// Same inputs on both: seed 7, the metronome at 120 bpm (Play pressed once, as panic.js does under ?capture=1), a
-// stepped performance.now(), requestAnimationFrame and AudioContext.currentTime, the canvas at 960x540, ?capture=1.
-// Nothing is written to the repo: each page's module script runs from a data: URL with absolute imports, and each run
-// loads its own copy of the scene module (28-aurora.mjs?old-N, ?host-N: ESM caches by URL, and the default export is
-// one shared instance per load) and its own clock.js and audio-in.js (require's cache cleared).
+// The frozen record of 16 Neon Lines on the scene host (docs/CELLULAR_VIZ_BRIEF_SCENE_HOST.md, "After a scene has been
+// played on the host"). Until stage 2's clean-up this was host-proof-neon-lines: the old page 16-neon-lines.html and
+// scene.html?s=16-neon-lines ran side by side and were compared frame by frame. The old page is deleted; its last proof
+// passed at the commit the record names, and the host's side of every case was recorded then (frozen-lib.mjs): a hash
+// per frame of every GL call with its arguments and of the label overlay's 2D calls (logged in the same frames as
+// '2d.<name>'), from init (index 0) on; and a hash of the __qa rows the proof compared (all the page had, bar events,
+// energy and audioIn, and beatWeight under ?qaConfidence: the user's rulings of 8 Dec, below), of what the shared
+// beat-match row reads, of beatLog, of the bars each frame drew and of the title. The proof compared from frame 2 (the
+// page sized its canvas a frame later than the host); the record holds the host's init and frame 1 as well. This test
+// runs the host side only and compares. Regenerate (a decision that the picture changed on purpose):
+//   FROZEN_RECORD=neon-lines node --test qa/runner/test/frozen-neon-lines.test.mjs
+// scene.html?s=16-neon-lines runs in node against a recording stand-in WebGL2 context and a recording 2D context for
+// the labels, stand-in window, document and canvases, with the real clock.js and audio-in.js on a stepped clock: seed
+// 7, the metronome at 120 bpm (Play pressed once, as panic.js does under ?capture=1), a stepped performance.now(),
+// requestAnimationFrame and AudioContext.currentTime, the canvas at 960x540 CSS px, ?capture=1; and the set entry's
+// own query. Nothing is written to the repo: scene.html's module script runs from a data: URL with absolute imports,
+// and each run loads its own copy of the scene module (16-neon-lines.mjs?host-N) and its own clock.js and audio-in.js.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import { frozen } from './frozen-lib.mjs';
 
 const require = createRequire(import.meta.url);
 const EXP = new URL('../../../experiments/', import.meta.url);
@@ -109,7 +117,12 @@ function recordingGL() {
       };
     },
   });
-  return { gl, frames, live, mark() { frames.push(cur = []); } };
+  // the label overlay: its 2D calls and property sets, logged in the same frames as '2d.<name>'
+  const ctx2d = new Proxy({}, {
+    get(_, k) { return typeof k !== 'string' ? undefined : (...args) => { cur.push(['2d.' + k, ...args.map(ser)]); }; },
+    set(_, k, v) { cur.push(['2d.' + String(k) + '=', ser(v)]); return true; },
+  });
+  return { gl, ctx2d, frames, live, mark() { frames.push(cur = []); } };
 }
 
 // ---------------------------------------------------------------- window, document, canvas
@@ -119,6 +132,7 @@ function fakeEl(tag, id, all) {
     tagName: tag.toUpperCase(), children: [], textContent: '', value: '', className: '', style: {}, onclick: null,
     classList: { set: new Set(), toggle(c, on) { if (on) this.set.add(c); else this.set.delete(c); } },
     appendChild(c) { this.children.push(c); return c; },
+    insertBefore(c, ref) { const i = this.children.indexOf(ref); this.children.splice(i < 0 ? this.children.length : i, 0, c); return c; },
     addEventListener(t, f) { (listeners[t] = listeners[t] || []).push(f); },
     removeEventListener(t, f) { listeners[t] = (listeners[t] || []).filter(x => x !== f); },
     click() { const ev = { target: el, preventDefault() {} }; if (el.onclick) el.onclick(ev); for (const f of [...(listeners.click || [])]) f(ev); },
@@ -128,9 +142,8 @@ function fakeEl(tag, id, all) {
   el.id = id;
   return el;
 }
-// the elements in the page's HTML (28-aurora.html writes its sliders and buttons; scene.html has empty #macros and
-// #triggers that the host fills)
-function fakeDoc(page, title, gl) {
+// the elements in scene.html's HTML (empty #macros and #triggers that the host fills)
+function fakeDoc(page, title, gl, ctx2d) {
   const els = new Map();
   const ids = ['wrap', 'hud', 'panel', 'play', 'mute', 'full', 'macros', 'triggers', 'bpm', 'bpmOut'];
   for (const id of [...ids, ...[...page.matchAll(/\bid="([^"]+)"/g)].map(m => m[1])]) if (!els.has(id)) fakeEl(/^(play|mute|full|t\d)$/.test(id) ? 'button' : 'div', id, els);
@@ -139,7 +152,13 @@ function fakeDoc(page, title, gl) {
   const canvas = fakeEl('canvas', 'c', els);
   canvas.clientWidth = W; canvas.clientHeight = H; canvas.width = 300; canvas.height = 150;
   canvas.getContext = () => gl;
-  return { title, documentElement: { style: { setProperty() {} } }, getElementById: id => els.get(id) || null, createElement: tag => fakeEl(tag, '', els), els, canvas };
+  // a canvas the page makes (the host's label overlay) is a 2D canvas over the scene's, the same CSS size
+  const createElement = tag => {
+    const el = fakeEl(tag, '', els);
+    if (tag === 'canvas') { el.tagName = 'CANVAS'; el.clientWidth = W; el.clientHeight = H; el.width = 300; el.height = 150; el.getContext = kind => (kind === '2d' ? ctx2d : null); }
+    return el;
+  };
+  return { title, documentElement: { style: { setProperty() {} } }, getElementById: id => els.get(id) || null, createElement, els, canvas };
 }
 function fakeWin(search, time) {
   let id = 0;
@@ -159,13 +178,13 @@ function fakeWin(search, time) {
 let runN = 0;
 const REAL = Object.fromEntries(['BroadcastChannel', 'navigator', 'location'].map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
 const realPerf = Object.getOwnPropertyDescriptor(globalThis, 'performance');
-// kind 'old': 28-aurora.html; 'host': scene.html?s=28-aurora. steps(ctx, i) runs before frame i (presses, knobs)
-async function runPage(kind, query, { frames, steps = () => {}, env = null } = {}) {
-  const n = ++runN, time = steppedTime(), rec = recordingGL();
-  const pageName = kind === 'old' ? '28-aurora.html' : 'scene.html';
-  const search = kind === 'old' ? query : `?s=28-aurora&${query.slice(1)}`;
+// scene.html?s=16-neon-lines. steps(ctx, i) runs before frame i (presses, knobs)
+async function runPage(query, { frames, steps = () => {}, env = null } = {}) {
+  const kind = 'host', n = ++runN, time = steppedTime(), rec = recordingGL();
+  const pageName = 'scene.html';
+  const search = `?s=16-neon-lines&${query.slice(1)}`;
   const { classic, module: modCode, title } = pageScripts(pageName);
-  const win = fakeWin(search, time), doc = fakeDoc(html(pageName), title, rec.gl);
+  const win = fakeWin(search, time), doc = fakeDoc(html(pageName), title, rec.gl, rec.ctx2d);
   // clock.js and audio-in.js read root.performance and root.AudioContext: the stepped ones, for this run only
   Object.defineProperty(globalThis, 'performance', { value: win.performance, configurable: true, writable: true });
   globalThis.AudioContext = fakeAudioContext(time);
@@ -174,14 +193,15 @@ async function runPage(kind, query, { frames, steps = () => {}, env = null } = {
   try {
     delete require.cache[CLOCK]; delete require.cache[AUDIO];
     win.Clock = require(CLOCK); win.AudioIn = require(AUDIO);
+    // the page's clock: the one Clock.create this run makes
+    const create = win.Clock.create, made = [];
+    win.Clock.create = o => { const c = create(o); made.push(c); return c; };
+    win.__made = made; globalThis.__runMade = made;
     new Function('window', classic)(win);
-    let code = modCode;
-    if (kind === 'host') {
-      // scene.html's own call, with this run's copy of the module (the default importer would share one across runs)
-      assert.equal(code.split('bootHost({ window, document })').length, 2, "scene.html's module script calls bootHost({ window, document })");
-      code = code.replace('bootHost({ window, document })', 'bootHost({ window, document, importer })');
-    }
-    const run = await loadModuleScript(code, f => new URL(f, EXP).href + (kind === 'old' && f === '28-aurora.mjs' ? `?old-${n}` : ''));
+    // scene.html's own call, with this run's copy of the module (the default importer would share one across runs)
+    assert.equal(modCode.split('bootHost({ window, document })').length, 2, "scene.html's module script calls bootHost({ window, document })");
+    const code = modCode.replace('bootHost({ window, document })', 'bootHost({ window, document, importer })');
+    const run = await loadModuleScript(code, f => new URL(f, EXP).href);
     const importer = name => import(new URL(`${name}.mjs`, EXP).href + `?host-${n}`);
     const g = { window: win, document: doc, location: win.location, performance: win.performance, requestAnimationFrame: win.requestAnimationFrame.bind(win),
       cancelAnimationFrame: win.cancelAnimationFrame.bind(win), console: win.console, Clock: win.Clock, AudioIn: win.AudioIn, importer };
@@ -196,9 +216,11 @@ async function runPage(kind, query, { frames, steps = () => {}, env = null } = {
       bars.push(win.__qaNowBars);
     }
     const qa = snapshotQa(win);
-    win.__qa.clock.stop();   // its setInterval, so node can exit
+    win.__made[0].stop();   // its setInterval, so node can exit
     return { rec, win, doc, qa, bars };
   } finally {
+    // a run that fails half-way still stops its clock's timers, so node can exit
+    for (const c of (globalThis.__runMade || [])) try { c.stop(); } catch (e) {}
     Object.defineProperty(globalThis, 'performance', realPerf);
     delete globalThis.AudioContext;
     if (shared) for (const k of Object.keys(shared.globals)) { if (REAL[k]) Object.defineProperty(globalThis, k, REAL[k]); else delete globalThis[k]; }
@@ -217,108 +239,83 @@ function plain(x, seen = new Set(), depth = 0) {
 function snapshotQa(win) {
   const qa = win.__qa, out = {};
   for (const k of Object.keys(qa)) out[k] = QA_SKIP_VALUE.has(k) ? typeof qa[k] : plain(qa[k]);
-  out['clock.state'] = { playing: qa.clock.playing, source: qa.clock.source, step: qa.clock.step, hits: qa.clock.hitLog.length, read: plain(qa.clock.read()) };
+  const c = win.__made[0];
+  out['clock.state'] = { made: win.__made.length, playing: c.playing, source: c.source, step: c.step, hits: c.hitLog.length, read: plain(c.read()) };
   out.__modules = plain(win.__modules);
   out.__qaNextDrop = [0, 5, 15.5, 16, 31].map(b => win.__qaNextDrop(b));
   return out;
 }
 
-// ---------------------------------------------------------------- the comparison
-function firstDiff(a, b) {
-  const n = Math.max(a.length, b.length);
-  for (let i = 0; i < n; i++) if (JSON.stringify(a[i]) !== JSON.stringify(b[i])) return { i, old: a[i], host: b[i] };
-  return null;
-}
+// ---------------------------------------------------------------- the comparison with the record
+const record = frozen('neon-lines');
 let callsCompared = 0;
 const framesCompared = [];
-function sameFrames(label, old, host) {
-  assert.equal(host.rec.frames.length, old.rec.frames.length, `${label}: the number of frames`);
-  old.rec.frames.forEach((calls, f) => {
-    const d = firstDiff(calls, host.rec.frames[f]);
-    const what = f === 0 ? 'init (before the first frame)' : `frame ${f} (bar ${old.bars[f - 1]})`;
-    assert.equal(d, null, d && `${label}, ${what}: call ${d.i} differs\n  old:  ${JSON.stringify(d.old)}\n  host: ${JSON.stringify(d.host)}`);
-    callsCompared += calls.length;
-  });
-  assert.deepEqual(host.bars, old.bars, `${label}: the bars each frame drew`);
-  assert.ok(old.rec.frames.slice(1).every(c => c.some(x => x[0] === 'drawElements') && c.some(x => x[0] === 'drawArrays')), `${label}: every frame drew`);
-}
-// __qa: the same fields, and every one the same value (none needs an exception)
-function sameQa(label, old, host) {
-  assert.deepEqual(Object.keys(host.qa).sort(), Object.keys(old.qa).sort(), `${label}: the same __qa fields`);
-  for (const k of Object.keys(old.qa)) {
-    assert.deepEqual(host.qa[k], old.qa[k], `${label}: __qa.${k}`);
-  }
-  assert.equal(host.doc.title, old.doc.title, `${label}: the title`);
+const is2d = c => String(c[0]).startsWith('2d.');
+// __qa: host-proof-neon-lines compared every row the page had, except three (the user's ruling 2, 8 Dec):
+//   events   the page's own sync log differed; the host's is Clock.qaEvents(clock) alone
+//   energy   the host reads audio-in's energy every frame; the page never read it (the scene uses no audio)
+//   audioIn  for the same reason the page's audio-in never built its analyser or opened its input (status idle)
+// and beatWeight under ?qaConfidence only (the page had no no-beat mode); clock and releaseTrigger are the host's own
+// rows, which the page did not have. What the box's shared beat-match row reads from two of them was compared: the
+// clock's hits as { time, lane }, and audioIn's now, source, fallback and error. The record hashes the same.
+const NOT_COMPARED = new Set(['events', 'energy', 'audioIn', 'clock', 'releaseTrigger']);
+const beatMatchView = qa => ({ hits: (qa.events || []).filter(e => e && e.type === 'hit').map(h => ({ time: h.time, lane: h.lane })),
+  audioIn: qa.audioIn && { now: qa.audioIn.now, source: qa.audioIn.source, fallback: qa.audioIn.fallback, error: qa.audioIn.error } });
+function comparedQa(host) {
+  const forced = /[?&]qaConfidence=/.test(host.win.location.search);
+  return Object.fromEntries(Object.keys(host.qa).filter(k => !NOT_COMPARED.has(k) && !(forced && k === 'beatWeight')).map(k => [k, host.qa[k]]));
 }
 async function prove(label, query, opts) {
-  const old = await runPage('old', query, opts), host = await runPage('host', query, opts);
-  sameFrames(label, old, host); sameQa(label, old, host);
-  return { old, host };
+  const host = await runPage(query, opts);
+  const f2 = host.rec.frames.map(c => c.filter(is2d));
+  assert.deepEqual(f2[0].concat(f2[1]), [], `${label}: the host draws no labels before frame 2`);
+  assert.ok(f2[2].some(c => c[0] === '2d.fillText'), `${label}: the labels are recorded`);
+  assert.ok(host.rec.frames.slice(1).every(c => c.some(x => /^draw/.test(x[0]))), `${label}: every frame drew`);
+  callsCompared += record.check(label, host.rec.frames, { qa: comparedQa(host), beatMatch: beatMatchView(host.qa), beatLog: host.win.__qa.beatLog, bars: host.bars, title: host.doc.title }).calls;
+  return { host };
 }
 
 // ---------------------------------------------------------------- the frames
-test('host proof 28: two bars at 60 fps (8 frames across bar 2 named; every frame compared), with both triggers', async () => {
-  const steps = ({ win, i }) => { if (i === 130) win.__qa.pressTrigger(1); if (i === 170) win.__qa.pressTrigger(2); };
-  const { old, host } = await prove('bar', BASE, { frames: 240, steps });
-  // the 8 frames across one bar: the first frame at or after bar 1 + k/8
-  const named = [0, 1, 2, 3, 4, 5, 6, 7].map(k => old.bars.findIndex(b => b >= 1 + k / 8) + 1);
+const PRESS = ({ win, i }) => { for (const [f, t] of [[110, 1], [140, 2], [170, 3], [200, 4]]) if (i === f) win.__qa.pressTrigger(t); };
+// each pressed once; whether a press fires is the scene's (trigger 3's mirror ignores a press while one is under way)
+const TRIGGERED = ['trigger1', 'trigger2', 'trigger3', 'trigger4'];
+
+test('frozen 16: two bars at 60 fps (8 frames across bar 2 named; every frame compared), each trigger once', async () => {
+  const { host } = await prove('bar', BASE, { frames: 240, steps: PRESS });
+  const named = [0, 1, 2, 3, 4, 5, 6, 7].map(k => host.bars.findIndex(b => b >= 1 + k / 8) + 1);
   assert.ok(named.every(f => f > 0) && new Set(named).size === 8, 'eight distinct frames in bar 2: ' + named);
-  for (const f of named) assert.deepEqual(host.rec.frames[f], old.rec.frames[f]);
-  assert.notDeepEqual(old.rec.frames[named[1]], old.rec.frames[named[0]], 'the frames move (the recording is not degenerate)');
-  assert.ok(old.rec.frames[0].some(c => c[0] === 'bufferData' && c[2].Float32Array) && old.rec.frames[0].some(c => c[0] === 'texImage2D'), 'the uploads are recorded');
+  assert.notDeepEqual(host.rec.frames[named[1]], host.rec.frames[named[0]], 'the frames move (the recording is not degenerate)');
+  assert.ok(host.rec.frames.flat().some(c => c[0] === 'bufferData' || c[0] === 'bufferSubData'), 'the uploads are recorded');
   framesCompared.push(`bar: frames ${named.join(', ')} named, 240 frames in all`);
-  assert.ok(old.qa.aurora.ripplesStarted >= 6, 'the kicks rippled: ' + old.qa.aurora.ripplesStarted);
-  assert.deepEqual(old.qa.triggerLog.map(e => [e.slot, e.fired]), [['trigger1', true], ['trigger2', true]]);
+  assert.deepEqual(host.qa.triggerLog.map(e => e.slot), TRIGGERED);
 });
 
-test('host proof 28: no-beat mode (?qaConfidence=0), one second', async () => {
-  const { old } = await prove('no-beat', BASE + '&qaConfidence=0', { frames: 60 });
-  assert.ok(old.qa.aurora.w < 0.5, 'the beat weight fell: ' + old.qa.aurora.w);
-  framesCompared.push('no-beat: frame 60 named, 60 frames');
+test('frozen 16: no-beat mode (?qaConfidence=0), one second', async () => {
+  await prove('no-beat', BASE + '&qaConfidence=0', { frames: 60 });
+  framesCompared.push('no-beat: 60 frames');
 });
 
-for (const [i, m] of ['height', 'colour', 'drift', 'intensity'].entries()) for (const v of [0, 1]) {
-  test(`host proof 28: macro ${i + 1} (${m}) at ${v}, ?macro${i + 1}=${v} (the slider path)`, async () => {
-    const { old } = await prove(`${m}=${v}`, `${BASE}&macro${i + 1}=${v}`, { frames: 30 });
-    const c = old.qa.aurora.controls;
-    assert.equal(m === 'intensity' ? c.intensity : c[m], m === 'intensity' ? 0.6 + 0.8 * v : v);
-    framesCompared.push(`?macro${i + 1}=${v}: frame 30 named, 30 frames`);
-  });
-}
-
-// the knobs as the page reads them on ?clock=shared: clock.knobs through the pick-up, clock.beatGain(n). The metronome
-// has no conductor, so both runs' clocks get the same knob row: 0.5 from the start, then the end from frame 10
-for (const [knob, n] of [['beat', 1], ['height', 2], ['colour', 3]]) for (const v of [0, 1]) {
-  test(`host proof 28: knob ${n} (${knob}) at ${v}, clock.knob(${n}) (the controller path)`, async () => {
-    const steps = ({ win, i }) => {
-      const c = win.__qa.clock;
-      if (i === 0) {
-        c.row = Array(8).fill(null); c.row[n - 1] = 0.5;
-        Object.defineProperty(c, 'knobs', { get: () => c.row.slice(), configurable: true });
-        c.beatGain = k => win.Clock.beatGain(c.row[k - 1]);
-      }
-      if (i === 10) c.row[n - 1] = v;
-    };
-    const { old } = await prove(`${knob}Knob=${v}`, BASE, { frames: 30, steps });
-    const c = old.qa.aurora.controls;
-    if (knob === 'beat') assert.equal(c.beatGain, v ? 3 : 0); else assert.equal(c[knob], v);
-    framesCompared.push(`clock.knob(${n})=${v}: frame 30 named, 30 frames`);
+for (const [i, m] of ['shapeRate', 'glow', 'lines', 'trails'].entries()) for (const v of [0, 1]) {
+  test(`frozen 16: macro ${i + 1} (${m}) at ${v}, ?macro${i + 1}=${v} (the slider path)`, async () => {
+    const { host } = await prove(`${m}=${v}`, `${BASE}&macro${i + 1}=${v}`, { frames: 30 });
+    assert.equal(host.qa.macros[i].value, v);
+    framesCompared.push(`?macro${i + 1}=${v}: 30 frames`);
   });
 }
 
 // ---------------------------------------------------------------- the set entry's own query (stage 2)
-// The show opens Aurora with set.json's entry: ?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1 and its
-// knob options, read here from set.json itself (with or without the switch to scene.html), so the proof follows the
-// entry. Stand-ins, the same on both runs: the conductor (clock.js's own Clock.publish over a recording
+// The show opens Neon Lines with set.json's entry: ?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1 and its
+// knob options, read here from set.json itself, so the proof follows the
+// entry. Stand-ins: the conductor (clock.js's own Clock.publish over a recording
 // BroadcastChannel, a locked 120-bpm clock from the first frame, the controller's knob row), and the line input
 // (navigator.mediaDevices with a "BlackHole 2ch" device, its stream into the analyser above). location is the page's,
 // so clock.js and audio-in.js read the entry's options as in a browser.
 const SetLib = require('../../../experiments/set.js');
 const SET = JSON.parse(fs.readFileSync(new URL('set.json', EXP), 'utf8'));
-const ENTRY = SET.scenes.find(e => e.name === 'Aurora');
+const ENTRY = SET.scenes.find(e => e.name === 'Neon Lines');
 const entryQuery = () => {
   const u = new URL(SetLib.buildUrl(SET, ENTRY), 'http://x/');
-  assert.ok(ENTRY.page === '28-aurora.html' || (ENTRY.page === 'scene.html' && u.searchParams.get('s') === '28-aurora'), 'the entry opens Aurora: ' + ENTRY.page);
+  assert.ok(ENTRY.page === 'scene.html' && u.searchParams.get('s') === '16-neon-lines', 'the entry opens Neon Lines: ' + ENTRY.page);
   u.searchParams.delete('s');
   return '?' + u.searchParams.toString();
 };
@@ -341,45 +338,45 @@ const showEnv = (time, search) => {
   return { pub, chans, knobs: Array(8).fill(null), globals: { BroadcastChannel: FakeChannel, navigator, location: { search } },
     feed() { pub.setKnobs(this.knobs); pub.tick(); } };
 };
-const proveEntry = (label, extra, frames, steps) => prove(label, entryQuery() + extra, { frames, env: showEnv, steps });
+// the seed is the proof's (the entry has none: the page then starts at 1, the adapter's rule the same)
+const proveEntry = (label, extra, frames, steps) => prove(label, entryQuery() + '&seed=7' + extra, { frames, env: showEnv, steps });
 
-test('host proof 28, the set entry: two bars on the shared clock and the line input, both triggers', async () => {
-  const { old } = await proveEntry('entry bar', '', 240, ({ win, i }) => { if (i === 130) win.__qa.pressTrigger(1); if (i === 170) win.__qa.pressTrigger(2); });
-  assert.equal(old.qa['clock.state'].source, 'shared', 'the shared clock');
-  assert.equal(old.win.__qa.clock.sharedState.state, 'locked', 'locked to the conductor');
-  assert.equal(old.win.__qa.audioIn.source, 'line', 'the line input');
-  assert.equal(old.win.__qa.audioIn.device.label, 'BlackHole 2ch', 'the entry\'s ?in=BlackHole picked');
-  assert.equal(old.win.__qa.audioIn.status, 'line', 'the line is open');
-  assert.equal(old.win.__qa.audioIn.device.deviceId, 'bh2', 'opened by its id');
-  assert.ok(old.qa.aurora.ripplesStarted >= 6, 'the kicks rippled: ' + old.qa.aurora.ripplesStarted);
-  assert.deepEqual(old.qa.triggerLog.map(e => [e.slot, e.fired]), [['trigger1', true], ['trigger2', true]]);
+test('frozen 16, the set entry: two bars on the shared clock and the line input, each trigger once', async () => {
+  const { host } = await proveEntry('entry bar', '', 240, PRESS);
+  assert.equal(host.qa['clock.state'].source, 'shared', 'the shared clock');
+  assert.equal(host.win.__made[0].sharedState.state, 'locked', 'locked to the conductor');
+  assert.equal(host.win.__qa.audioIn.source, 'line', 'the line input');
+  // the line is asked for but the scene reads no audio; the old page's audio-in never opened it (status idle). The
+  // host's state is in the record only as far as the beat-match row reads it
+  assert.equal(host.win.__qa.audioIn.requested, 'line', 'the line asked for');
+  assert.deepEqual(host.qa.triggerLog.map(e => e.slot), TRIGGERED);
   framesCompared.push('entry: 240 frames');
 });
 
-test('host proof 28, the set entry: no-beat mode (&qaConfidence=0), one second', async () => {
-  const { old } = await proveEntry('entry no-beat', '&qaConfidence=0', 60);
-  assert.ok(old.qa.aurora.w < 0.5, 'the beat weight fell: ' + old.qa.aurora.w);
+test('frozen 16, the set entry: no-beat mode (&qaConfidence=0), one second', async () => {
+  await proveEntry('entry no-beat', '&qaConfidence=0', 60);
   framesCompared.push('entry no-beat: 60 frames');
 });
 
-// each knob the entry names, plus the beat (beatKnob=1 from the defaults), at both ends: the conductor's row holds
-// 0.5 from the start, then the end from frame 10, through the pick-up
-test('host proof 28, the set entry: its knobs are the ones these tests turn', () => {
-  assert.deepEqual(KNOB_OF, { height: 2, colour: 3 }); assert.equal(SET.defaults.beatKnob, '1');
+// each knob the entry names (thick, not a macro: the beams' thickness), plus the beat (beatKnob=1 from the defaults),
+// at both ends: the conductor's row holds 0.5 from the start, then the end from frame 10, through the pick-up
+test('frozen 16, the set entry: its knobs are the ones these tests turn', () => {
+  assert.deepEqual(KNOB_OF, { thick: 2 }); assert.equal(SET.defaults.beatKnob, '1');
 });
 for (const [knob, n] of [['beat', 1], ...Object.entries(KNOB_OF)]) for (const v of [0, 1]) {
-  test(`host proof 28, the set entry: knob ${n} (${knob}) at ${v}, from the conductor`, async () => {
-    const { old } = await proveEntry(`entry ${knob}Knob=${v}`, '', 30, ({ i, shared }) => {
+  test(`frozen 16, the set entry: knob ${n} (${knob}) at ${v}, from the conductor`, async () => {
+    const { host } = await proveEntry(`entry ${knob}Knob=${v}`, '', 30, ({ i, shared }) => {
       if (i === 0) shared.knobs[n - 1] = 0.5;
       if (i === 10) shared.knobs[n - 1] = v;
     });
-    const c = old.qa.aurora.controls;
-    if (knob === 'beat') assert.equal(c.beatGain, v ? 3 : 0); else assert.equal(c[knob], v);
+    const b = host.qa.metrics.beat;
+    if (knob === 'beat') assert.equal(b.g, v ? 3 : 0); else assert.equal(b.base, v ? 4 : 0.25);
     framesCompared.push(`entry knob ${n}=${v}: 30 frames`);
   });
 }
 
-test('host proof 28: totals', () => {
+test('frozen 16: totals, every recorded case run', () => {
   assert.ok(callsCompared > 0);
-  console.log(`# compared ${callsCompared} GL calls; ${framesCompared.join('; ')}`);
+  record.finish('16 Neon Lines on the scene host (scene.html?s=16-neon-lines), the host side of host-proof-neon-lines: frozen-neon-lines.test.mjs');
+  console.log(`# compared ${callsCompared} GL and label calls with the record; ${framesCompared.join('; ')}`);
 });
