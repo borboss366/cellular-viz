@@ -5,7 +5,8 @@
 // init / resize / frame. The proof that the page draws the same GL calls as before is
 // qa/runner/test/lift-proof-beamline.test.mjs. The page's comment block says what each scene shows.
 //
-// Reads from the page's globals for now: Travel (18-travel.js, a classic script) and location.search (?qa=wires).
+// Reads from the globals: Travel (18-travel.js, a classic UMD script: imported below for its side effect, which sets
+// globalThis.Travel in a browser; the page keeps its own <script src> too) and location.search (?qa=wires).
 //   init(gl, { params, ov, octx, hud })   params: the page's live settings object (the page parses the URL into it,
 //                                          its sliders write it, the clock reads it); ov / octx: the 2D label overlay;
 //                                          hud: the HUD element (an init error is written there, ?qa=wires hides it)
@@ -18,6 +19,10 @@
 //                                          screen, lastEvent, lastJet, strings, camera, wakes, dijets, wires, ray)
 //   qa.api, qa.events                     __qa's maths (event, trackPos, ...) and the page's sync log
 //   travel                                beamline's travel state (the page sets travel.on from ?speedKnob / ?travel)
+//   usePage({ params, ov, octx, hud })    on the scene host: HOST.setup hands init the page's parts this way
+// HOST (the end of this file): the scene host's adapter, scene.html?s=18-little-bang runs this as the page does.
+
+import './18-travel.js';
 
 // the controls in the newer scenes' shape (declarations; the page reads its own URL options and knobs as before)
 export const MACROS = [
@@ -54,6 +59,7 @@ export const MODULES = {
 export function createScene() {
   // the page's: its WebGL2 context, 2D overlay, HUD and live settings (init), and its clock (each frame)
   let gl = null, ov = null, octx = null, hud = null, params = null, metronome = null;
+  let hosted = null;   // on the scene host: the page's parts from HOST.setup (usePage), as the page hands them to init
   const AUTO = ['collide', 'beamline', 'quench'];
 
   // ---------- physics constants ----------
@@ -829,7 +835,7 @@ void main() { o = vec4(vC.rgb * vC.a, 1.0); }`;
   }
 
   function init(g, opts) {
-    gl = g; ({ params, ov, octx, hud } = opts);
+    gl = g; ({ params, ov, octx, hud } = opts.params ? opts : hosted);
     if (!gl) fail('WebGL2 is not available in this browser.');
     if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) fail('This GPU cannot render to float textures.');
     BEND_GLSL = `uniform vec2 uBend;
@@ -1151,9 +1157,99 @@ void main() {
     bunchPos, ringPoint, camS, ringR: RING_R, pipeR: PIPE_R, calR: CAL_R, cs: CS,
   };
   return {
-    init, resize, frame, press, release, dispose, travel,
+    init, resize, frame, press, release, dispose, travel, usePage: p => { hosted = p; },
     qa: { get frame() { return qaFrame; }, events, api: qaApi },
   };
 }
 
 export default createScene();
+
+// ---------- the scene host's adapter (docs/CELLULAR_VIZ_BRIEF_SCENE_HOST.md, stage 2; the shape host/adapters.js
+// checks): scene.html?s=18-little-bang runs this module as 18-little-bang.html does. Everything here is copied from
+// that page's module script; the page stays as it is. Per-run state is kept by the run's params object (the host's
+// live settings object, which the clock reads: the page's own options are parsed into it, as the page does).
+// Seed: the page's rule, ?seed= as given (any number), else 1; never random, never written to the address bar.
+// The page's panel (scene buttons, bars / tracks / glow / trails / dE/dx sliders, Copy setup) is not built: scene.html
+// has the host's panel (Play, Mute, Fullscreen, the speed macro, BPM); the URL options stay.
+const HOST_SCENES = ['collide', 'beamline', 'quench', 'strings'];
+const hostRuns = new WeakMap();
+const hostRun = params => { let r = hostRuns.get(params); if (!r) hostRuns.set(params, r = { qaKnobs: new Map(), qaBeatG: null, clockStart: 0, clock: null, first: true }); return r; };
+export const HOST = {
+  title: '18 · Little Bang', hudName: '18 little bang', surface: 'collider',
+  theme: { text: '#e8eef5', h3: '#9fb0c3', label: '#9fb0c3', border: '#2a3647', button: '#121a26', on: '#24496b', onBorder: '#4f86b8', link: '#7fb4e6' },
+  // the drop: the last 2 bars of each ?bars section (8 by default); setup puts the page's own hook, which follows ?bars
+  drop: [8, 6], lanes: ['kick', 'snare', 'hat'], knobs: {}, macroAliases: [], detail: [],
+  // the page's URL options (after the host's: these are the page's rules, so they win), its label overlay, the page's
+  // parts for init, its drop hook and its clock start (Play and Stop both restart the free-running bars)
+  setup({ q, now, win, doc, params, scene }) {
+    const run = hostRun(params);
+    Object.assign(run, { win, scene, canvas: doc.getElementById('c'), clockStart: now() });
+    Object.assign(params, { scene: 'auto', bars: 8, lead: 0, seed: 1, res: 'cap', n: 30000, gain: 1, tau: 0.08, loss: 0.06 });
+    if (q('scene') && (q('scene') === 'auto' || HOST_SCENES.includes(q('scene')))) params.scene = q('scene');
+    for (const k of ['bars', 'bpm', 'n', 'gain', 'tau', 'loss', 'lead', 'seed']) { const v = parseFloat(q(k)); if (Number.isFinite(v)) params[k] = v; }
+    if (q('res') === 'native') params.res = 'native';
+    params.n = Math.max(1000, Math.min(1000000, Math.round(params.n)));
+    params.muted = q('muted') === '1';
+    params.speedKnob = (() => { const k = parseInt(q('speedKnob'), 10); return k >= 1 && k <= 8 ? k : 0; })();
+    params.speed = (() => { const v = parseFloat(q('speed')); return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : Travel.C.SPEED_DEFAULT; })();
+    scene.travel.on = params.speedKnob > 0 || q('travel') === '1';
+    { const n = parseInt(q('beatKnob'), 10), g = parseFloat(q('beatGain'));
+      params.beatKnob = n >= 1 && n <= 8 ? n : 1; params.beatGain = Number.isFinite(g) ? Math.max(0, Math.min(Travel.C.BEAT_G_MAX, g)) : null; }
+    // the label overlay (#ov on the page): a second canvas over the scene's, under the HUD
+    const wrap = doc.getElementById('wrap'), hud = doc.getElementById('hud');
+    const ov = doc.createElement('canvas'); ov.id = 'ov'; ov.style.pointerEvents = 'none';
+    if (wrap) { if (hud && typeof wrap.insertBefore === 'function') wrap.insertBefore(ov, hud); else wrap.appendChild(ov); }
+    run.ov = ov;
+    scene.usePage({ params, ov, octx: ov.getContext('2d'), hud });
+    win.__qaNextDrop = b => win.__qaSectionDrop(Math.floor(b), params.bars, Math.max(1, params.bars - 2));
+    const play = doc.getElementById('play');
+    if (play && typeof play.addEventListener === 'function') play.addEventListener('click', () => { run.clockStart = now(); });
+    return null;
+  },
+  // the page's frame: the rest of its resize (the overlay's size, scene.resize every frame), the clock's lanes and
+  // audio-in's levels (the clock's look-ahead read under ?lead), the beat gain (18-travel.js), the page's bars
+  beforeFrame(input, { t, audio, clock, params }) {
+    const run = hostRun(params), win = run.win, canvas = run.canvas, ov = run.ov;
+    run.clock = clock;
+    if (run.first) {
+      run.first = false;
+      // the host's __qa and __modules are filled once at start, AudioIn.qa last; the page's events are its sync log then
+      // the clock's hits and jumps, and its modules its ISF inputs, so they are put back here, once (rows are configurable)
+      Object.defineProperty(win.__qa, 'events', { get: () => [...run.scene.qa.events, ...win.Clock.qaEvents(clock)], configurable: true, enumerable: true });
+      win.__modules = Object.fromEntries(Object.entries(MODULES).map(([k, m]) => [k, { inputs: m.inputs }]));
+    }
+    const dpr = Math.min(win.devicePixelRatio || 1, 2);
+    const ow = Math.round(canvas.clientWidth * Math.min(dpr, 1.5)), oh = Math.round(canvas.clientHeight * Math.min(dpr, 1.5));
+    if (ov.width !== ow || ov.height !== oh) { ov.width = ow; ov.height = oh; }
+    run.scene.resize(canvas.width, canvas.height);
+    const L0 = Object.assign(clock.read(params.lead / 1000), params.lead ? {} : audio.read());
+    const L = Travel.beatLanes(run.qaBeatG !== null ? run.qaBeatG : Travel.beatGainOf(clock, params.beatKnob || 1, params.beatGain), L0);
+    const bars = Math.max(0, clock.playing && L.bars >= 0 ? L.bars : (t - run.clockStart) / 1000 * params.bpm / 60 / params.bpb) + (win.__qaShift || 0);
+    win.__qaNowBars = bars;
+    run.beat = { ...L.beat, knob: params.beatKnob, fixed: params.beatGain, fake: run.qaBeatG };
+    run.latency = clock.latency();
+    const readKnob = n => (n ? (run.qaKnobs.has(n) ? run.qaKnobs.get(n) : Travel.knobOf(clock, n)) : null);
+    return { now: t, L0, L, bars, clock, readKnob };
+  },
+  hud: () => '',
+  hudLine({ playing, params, clock, fps }) {
+    const f = hostRun(params).scene.qa.frame;
+    const state = playing ? '▶' : (clock.ctx ? '■' : 'tap ▶ Play');
+    return `Little Bang · ${f.scene} · ${f.drop ? 'DROP' : 'build-up'} · ${params.bpm} bpm · ${state}\n` +
+      `${f.drawnTracks.toLocaleString()} tracks drawn · ${f.render[0]}×${f.render[1]}${f.render[0] !== f.screen[0] ? ` → ${f.screen[0]}×${f.screen[1]}` : ''} · ${fps} fps`;
+  },
+  // the page's rows: the maths, QA's stand-ins, and each frame's rows (live getters where the page copies them each frame)
+  qa: ({ S, params }) => {
+    const run = hostRun(params), fr = k => () => (S.frame ? S.frame[k] : undefined), rows = {};
+    for (const k of ['scene', 'bars', 'drop', 'sectionEnergy', 'drawnTracks', 'render', 'screen', 'lastEvent', 'lastJet', 'strings', 'camera', 'wakes', 'dijets', 'wires', 'ray'])
+      Object.defineProperty(rows, k, { get: fr(k), enumerable: true, configurable: true });
+    return Object.defineProperties(Object.assign(rows, S.api, {
+      fakeKnob: (n, v) => { const k = Math.round(+n); if (!(k >= 1 && k <= 8)) return false; if (v === null || v === undefined) run.qaKnobs.delete(k); else run.qaKnobs.set(k, Math.max(0, Math.min(1, +v))); return true; },
+      targetAt: (b, seed = params.seed) => Travel.targetAt(b, seed),
+      fakeBeatGain: g => { run.qaBeatG = g === null || g === undefined || !Number.isFinite(+g) ? null : Math.max(0, Math.min(Travel.C.BEAT_G_MAX, +g)); return run.qaBeatG; },
+    }), {
+      latency: { get: () => run.latency, enumerable: true, configurable: true },
+      beat: { get: () => run.beat, enumerable: true, configurable: true },
+    });
+  },
+};

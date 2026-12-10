@@ -182,13 +182,14 @@ test('set.json is valid and its URLs are right: each scene with ?clock=shared&au
   // scene 5 (20 Nov): 27 EQ calibrate with the kick square on, for setting the mixer's EQ at the venue
   // scene 6 (20 Nov): 16c Neon Lines; its thickness knob on the slot's knob 2 (22 Nov); on the scene host since 8 Dec
   // (scene.html?s=16-neon-lines, stage 2; host-proof-neon-lines.test.mjs proves this entry's own query)
-  // scene 7 (20 Nov): 18 Little Bang's beamline, travel speed on knob 4 (#278)
+  // scene 7 (20 Nov): 18 Little Bang's beamline, travel speed on knob 4 (#278); on the scene host since 10 Dec
+  // (scene.html?s=18-little-bang&scene=beamline, stage 2; host-proof-beamline.test.mjs proves this entry's own query)
   // scene 8 (26 Nov): 28 Aurora (the blind grade's winner, #305), height on knob 2, colour on knob 3; on the scene host
   // since 8 Dec (scene.html?s=28-aurora, stage 2; host-proof-aurora.test.mjs proves this entry's own query)
   // scene 9 (27 Nov): 18 Little Bang 2 (#326) as "Little Bang Tunnel"; the user keeps both Little Bangs, scene 7 stays
   // on the scene host since 8 Dec (scene.html?s=18-little-bang-2, stage 2; host-proof-bang2.test.mjs proves this entry's
   // own query)
-  assert.deepEqual(set.scenes.map(s => s.page), ['16-hodge-kaleidoscope.html', '06-lenia-effects.html', '24-paint-pour.html', '11-riemann-show.html', '27-eq-calibrate.html', 'scene.html', '18-little-bang.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html',
+  assert.deepEqual(set.scenes.map(s => s.page), ['16-hodge-kaleidoscope.html', '06-lenia-effects.html', '24-paint-pour.html', '11-riemann-show.html', '27-eq-calibrate.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html',
     'scene.html', '13-flow-lab.html', '13-flow-lab.html', '13-flow-lab.html', 'scene.html', 'scene.html']);
   // scene 10 (27 Nov): 29 Neon Tunnel part 1 (#330), added before its audition on the user's word; speed 2, turn 3, colour 4; part 3 (29 Nov): change 4, colour moved to a button
   // on the scene host since 8 Dec (scene.html?s=29-neon-tunnel, stage 2; host-proof-neon.test.mjs proves this entry's own query)
@@ -211,7 +212,7 @@ test('set.json is valid and its URLs are right: each scene with ?clock=shared&au
   // the knobs per slot (20 Nov 15:34; slot B adds 4, slot.js): 1 = the beat (defaults; clock.beatGain), then each
   // scene's own from 2: Hodge dive 2 + glints 3, Paint Pour pulse 2 + tilt 3 (21 Nov), Little Bang speed 2; 27 EQ has no beat knob
   assert.equal(set.defaults.beatKnob, '1');
-  const extra = ['&beatKnob=1&diveKnob=2&glintKnob=3', '&beatKnob=1&lights=1', '&beatKnob=1&beatFx=0&pulseKnob=2&pulse=1&tilt=0&tiltKnob=3&bleedKnob=4', '&beatKnob=1&scene=ribbon', '&kick=1', '&beatKnob=1&s=16-neon-lines&thickKnob=2', '&beatKnob=1&scene=beamline&speedKnob=2', '&beatKnob=1&s=28-aurora&heightKnob=2&colourKnob=3', '&beatKnob=1&s=18-little-bang-2&speedKnob=2', '&beatKnob=1&s=29-neon-tunnel&speedKnob=2&turnKnob=3&changeKnob=4',
+  const extra = ['&beatKnob=1&diveKnob=2&glintKnob=3', '&beatKnob=1&lights=1', '&beatKnob=1&beatFx=0&pulseKnob=2&pulse=1&tilt=0&tiltKnob=3&bleedKnob=4', '&beatKnob=1&scene=ribbon', '&kick=1', '&beatKnob=1&s=16-neon-lines&thickKnob=2', '&beatKnob=1&s=18-little-bang&scene=beamline&speedKnob=2', '&beatKnob=1&s=28-aurora&heightKnob=2&colourKnob=3', '&beatKnob=1&s=18-little-bang-2&speedKnob=2', '&beatKnob=1&s=29-neon-tunnel&speedKnob=2&turnKnob=3&changeKnob=4',
     '&beatKnob=1&s=26-lattice-gas&densityKnob=2&splashKnob=3&mixKnob=4', '&beatKnob=1&s=30-glyph-rain&speedKnob=2&densityKnob=3&colourKnob=4',
     '&beatKnob=1&s=32-crab-walk&speedKnob=2&crowdKnob=3&colourKnob=4', '&beatKnob=1&s=31-gauge-lattice&gapKnob=2&viewKnob=3&colourKnob=4',
     '&beatKnob=1&preset=ink&curlKnob=2&fadeKnob=3&windKnob=4', '&beatKnob=1&preset=vortex&curlKnob=2&fadeKnob=3', '&beatKnob=1&preset=kh&curlKnob=2&fadeKnob=3',
