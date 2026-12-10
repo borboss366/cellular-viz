@@ -120,5 +120,6 @@ test('?capture=1 layout and the panic over the shared clock channel, in Chromium
   const own = s => Object.entries(Object.assign({}, want.defaults, s.query || {})).filter(([, v]) => v !== null && v !== undefined)
     .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join('&');
   assert.deepEqual(set.urls, want.scenes.map(s => `${s.page}?${own(s)}`));
-  assert.ok(set.urls[0].startsWith('16-hodge-kaleidoscope.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&'), set.urls[0]);
+  // the first scene: Hodge on the scene host since stage 2 tier 3 (the set's defaults, then its own s and knobs)
+  assert.equal(set.urls[0], 'scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&s=16-hodge-kaleidoscope&diveKnob=2&glintKnob=3');
 });
