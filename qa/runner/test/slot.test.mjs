@@ -214,7 +214,7 @@ test('slot: a scene that never locks shows after 2.5 s (timeout logged); a late 
 // the knobs per slot (the user, 20 Nov 15:34): set.json numbers each scene's knobs 1-4; slot B adds 4
 test('slot.js knobs per slot: the *Knob params as this slot\'s knob numbers (A as written, B + 4) and the controls list', () => {
   const by = page => SET.scenes.find(s => s.page === page);
-  const hodge = by('16-hodge-kaleidoscope.html'), pour = by('24-paint-pour.html'), eq = by('27-eq-calibrate.html'), bang = by('18-little-bang.html');
+  const hodge = by('16-hodge-kaleidoscope.html'), pour = by('24-paint-pour.html'), eq = by('27-eq-calibrate.html'), bang = SET.scenes.find(s => s.name === 'Little Bang Beamline');   // on scene.html since 10 Dec
   assert.deepEqual(SlotLib.KNOB_OFFSET, { A: 0, B: 4 }); assert.equal(SlotLib.SLOT_KNOBS, 4);
   assert.deepEqual(SlotLib.slotKnobs(SET, hodge, 'A'), { beatKnob: '1', diveKnob: '2', glintKnob: '3' });
   assert.deepEqual(SlotLib.slotKnobs(SET, hodge, 'B'), { beatKnob: '5', diveKnob: '6', glintKnob: '7' });
