@@ -57,3 +57,15 @@ test('start-chrome.sh: running without the flags -> refuse; --restart quits, the
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(r.stdout.trim().split('\n'), ['> osascript -e quit app "Google Chrome"', START]);
 });
+
+test('start-chrome.sh: a headless Chrome (a tool\'s, 10 Dec) does not count as the user\'s Chrome', () => {
+  const headless = `${MAIN} --headless=new --mute-audio --user-data-dir=/tmp/melt-stills-x about:blank`;
+  const alone = run([headless, HELPER]);
+  assert.equal(alone.status, 0, alone.stderr);
+  assert.equal(alone.stdout.trim(), START, 'starts Chrome, quits nothing');
+  const beside = run([`${MAIN} ${FLAGS}`, headless]);
+  assert.equal(beside.status, 0);
+  assert.match(beside.stdout, /^OK: Chrome already runs with/);
+  const restart = run([MAIN, headless], ['--restart']);
+  assert.deepEqual(restart.stdout.trim().split('\n'), ['> osascript -e quit app "Google Chrome"', START]);
+});

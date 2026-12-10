@@ -30,8 +30,10 @@ for a in "$@"; do
   esac
 done
 
-chrome_main() {  # the main Chrome process's command lines (helpers do not count)
-  if [ -n "$FAKE_PS" ]; then cat "$FAKE_PS" 2>/dev/null; else ps -axww -o command= 2>/dev/null; fi | grep -E "$MAIN_RE"
+chrome_main() {  # the main Chrome process's command lines (helpers and headless Chromes do not count)
+  # A headless Chrome left by a tool (melt-stills, 10 Dec) is not the user's window and ignores a quit: counting it
+  # made --restart quit the real Chrome, wait 15 s for the headless one and never start Chrome again.
+  if [ -n "$FAKE_PS" ]; then cat "$FAKE_PS" 2>/dev/null; else ps -axww -o command= 2>/dev/null; fi | grep -E "$MAIN_RE" | grep -v -e ' --headless'
 }
 has_flags() {    # true when every main process carries every flag
   m=$(chrome_main)
