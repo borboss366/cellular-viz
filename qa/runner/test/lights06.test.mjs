@@ -27,7 +27,7 @@ function run(on, g, gapMs, ms = 10000) {
 test('06 beat lights: off by default on the page, on in the set; the switch is ?lights=1, the button or L', () => {
   const { s, out } = run(false, 2, 500);
   assert.equal(s.fired, 0); assert.ok(out.every(f => f.amp === 0), 'no light while off');
-  const lenia = SET.scenes.find(x => x.page === '06-lenia-effects.html');
+  const lenia = SET.scenes.find(x => x.name === 'Lenia Effects');   // scene.html?s=06-lenia-effects since 10 Dec
   assert.ok(lenia, 'Lenia is in the set');
   assert.equal(lenia.query && lenia.query.lights, '1', 'the set turns the lights on (the user, 22 Nov)');
   assert.ok(!('lights' in (SET.defaults || {})), 'only for Lenia, not in the set defaults');
