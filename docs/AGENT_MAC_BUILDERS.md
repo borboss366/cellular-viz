@@ -118,6 +118,35 @@ anything that writes to the repo.
 One piece of work that does not split (three small pull requests
 one after another, say) needs no worker at all: do it yourself.
 
+## The independent review
+
+Since 10 Dec a second agent on another model reviews a pull request
+before the user is asked to merge it. It did not build the change
+and has not seen your reasoning; that is its use.
+
+- **Which pull requests:** any that change code. Not docs, notes, a
+  one-line promotion in a set file, or a run vehicle.
+- **When:** after your own tests pass and the pull request is up.
+  It runs beside the box's runs; do not wait for the box.
+- **How**, under herdr-core, from the pull request's worktree:
+  `hc run --bg --name review-<pr> --cwd <worktree> reviewer "Pull request #<n>. Brief: <path>, section <name>. Base: origin/main. Report with hc send $HC_TERMINAL_ID when your comment is posted."`
+  with your own address filled in. `hc templates` must list
+  `reviewer`; if it does not, say so and go on without the review
+  (`tools/hc-templates/README.md` says how the user installs it).
+- **It only reads.** If it edits, pushes or labels anything, stop it
+  and tell the user.
+- **What you do with its comment:**
+  - **Must-fix:** fix it, or answer on the pull request why it is
+    not a fault, with the rule or the brief's words. Never silence.
+  - **To consider:** list them for the user in one line each. Do not
+    act on them unless he says so. A reviewer's taste is not the
+    brief, and a move is still not improved.
+  - One round. A second review only when the user asks.
+- **Your report to the user** carries the review's first line and
+  what you did about each must-fix.
+- The reviewer does not replace the box's gates or the user's look,
+  and a clean review is not a reason to merge on a FAIL.
+
 ## Getting work in
 
 - Branches start with `mac/`. One pull request per task, saying the
