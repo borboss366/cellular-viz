@@ -776,9 +776,9 @@ export default {
 };
 
 // ---------- the scene host's adapter (scene.html?s=16-neon-lines; host/adapters.js has the shape) ----------
-// Moved from 16-neon-lines.html, which stays as it is: its page options, the label overlay (#ov), the HUD line, the
-// thickness knob, macro 3's switch to manual, the [ ] keys and its own __qa rows. One host per page, so the page's
-// own state lives here, set by setup and read by the seams.
+// Moved from 16-neon-lines.html (deleted in stage 2's clean-up; frozen-neon-lines.test.mjs): its page options, the
+// label overlay (#ov), the HUD line, the thickness knob, macro 3's switch to manual, the [ ] keys and its own __qa
+// rows. One host per page, so the page's own state lives here, set by setup and read by the seams.
 let page = null;
 const macroText = (params, i) => i === 0 ? `${holdOf(params.macro[0])} bar${holdOf(params.macro[0]) === 1 ? '' : 's'}` : i === 2 ? `${LEVELS[levelOf(params.macro[2])]}` : params.macro[i].toFixed(2);
 // the thickness knob (Sunday 22 Nov): ?thickKnob=N reads the controller's knob N through the pick-up: 0 = a quarter

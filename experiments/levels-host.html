@@ -12,7 +12,8 @@
   message, 30 a second (publisher.levels), as the conductor does with its input. The scene runs with
   ?clock=shared&audio=shared and its confidence forced to 0 (no-beat mode), so its energy path runs on the shared
   levels alone (not ?capture=1: that presses the scene's Play by itself, and the host presses it). No audio file, no names (R9).
-  ?scene=16-hodge-kaleidoscope.html (default)  ?sceneQuery=<extra scene query, URL-encoded>  ?seed=7
+  ?scene=<page>.html (default: scene.html with ?s=16-hodge-kaleidoscope, Hodge on the scene host)
+  ?sceneQuery=<extra scene query, URL-encoded>  ?seed=7
   Play (#play) starts the clock, the signal and the scene. __qa.levelsHost = { sent, scene: { status, levelsIn,
   kicksSeen, level, kick, w }, max: { level, kick }, energyFrames }; __qa.errors = the scene's page errors.
   Plain ASCII only (#205).
@@ -32,8 +33,9 @@ html, body { margin: 0; height: 100%; background: #000; color: #889; font: 12px 
 <script>
 (function () {
   const qs = new URLSearchParams(location.search), $ = id => document.getElementById(id);
-  const scene = /^[\w.-]+\.html$/.test(qs.get('scene') || '') ? qs.get('scene') : '16-hodge-kaleidoscope.html';
-  const extra = qs.get('sceneQuery') || '';
+  const named = /^[\w.-]+\.html$/.test(qs.get('scene') || '');
+  const scene = named ? qs.get('scene') : 'scene.html';
+  const extra = [named ? '' : 's=16-hodge-kaleidoscope', qs.get('sceneQuery') || ''].filter(Boolean).join('&');
   let seed = Number(qs.get('seed')) > 0 ? Number(qs.get('seed')) : 7;
   const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   const clock = Clock.create({ source: 'metronome', settings: { bpm: 120, bpb: 4, muted: true, kick: 'x---x---x---x---', snare: '----x-------x---', hat: '--x---x---x---x-' }, keys: false });

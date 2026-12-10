@@ -7,9 +7,9 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const Dive = require('../../../experiments/16-dive.js');
-// the page and its scene module (the lift, stage 2 tier 3, moved the page's script into 16-hodge-kaleidoscope.mjs): the same
-// code, now in two files, so the source checks read both
-const PAGE = ['16-hodge-kaleidoscope.html', '16-hodge-kaleidoscope.mjs'].map(f => fs.readFileSync(new URL('../../../experiments/' + f, import.meta.url), 'utf8')).join('\n');
+// the scene module (the lift, stage 2 tier 3, moved the page's script into 16-hodge-kaleidoscope.mjs; the page was deleted
+// in stage 2's clean-up): the source checks read it
+const PAGE = fs.readFileSync(new URL('../../../experiments/16-hodge-kaleidoscope.mjs', import.meta.url), 'utf8');
 
 // run frames at 60 fps, 120 bpm; knobAt(beats) → the knob (or null); returns the outputs per frame
 function run(seconds, knobAt, opts = {}) {
@@ -32,8 +32,8 @@ test('16b dive: at rest (no knob, no key, ?dive 0, glint 0) every output is the 
   assert.match(PAGE, /uZoomFb, D\.fbZoom\)/);
   assert.match(PAGE, /diveKnob: knobArg\('diveKnob'\), glintKnob: knobArg\('glintKnob'\), dive: unit\('dive'\), glint: unit\('glint'\), autoDrop: q\('autoDrop'\) === '1'/);
   assert.match(PAGE, /if \(uGlint > 0\.0\)/); assert.match(PAGE, /if \(uPrism > 0\.0\)/);
-  // the macros and the trigger are as before
-  assert.match(PAGE, /const MACROS = \{ macro1: \['shapeRate', 0, 1\], macro2: \['spin', -2, 2\], macro3: \['tileRadius', 0\.6, 4\], macro4: \['trail', 0, 0\.98\] \};/);
+  // the macros and the trigger are as before (the old page's MACROS, the module's adapter's PAGE_MACROS since the page went)
+  assert.match(PAGE, /const PAGE_MACROS = \{ macro1: \['shapeRate', 0, 1\], macro2: \['spin', -2, 2\], macro3: \['tileRadius', 0\.6, 4\], macro4: \['trail', 0, 0\.98\] \};/);
 });
 
 test('16b dive: the depth follows a fake knob (low-pass with a rate cap), and the zoom with it', () => {

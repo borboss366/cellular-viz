@@ -169,7 +169,7 @@ function fakeWin(search, time) {
   let id = 0;
   const rafs = new Map(), listeners = {};
   return {
-    performance: { now: time.now, timeOrigin: 0 }, location: { search, origin: 'http://localhost:8000', pathname: '/experiments/06-lenia-effects.html', href: 'http://localhost:8000/experiments/06-lenia-effects.html' + search },
+    performance: { now: time.now, timeOrigin: 0 }, location: { search, origin: 'http://localhost:8000', pathname: '/experiments/scene.html', href: 'http://localhost:8000/experiments/scene.html' + search },
     devicePixelRatio: 1, console: { error() {}, warn() {}, log() {} },
     requestAnimationFrame(f) { rafs.set(++id, f); return id; }, cancelAnimationFrame(i) { rafs.delete(i); },
     addEventListener(t, f) { (listeners[t] = listeners[t] || []).push(f); }, removeEventListener(t, f) { listeners[t] = (listeners[t] || []).filter(x => x !== f); },

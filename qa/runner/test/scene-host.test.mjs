@@ -310,9 +310,7 @@ const QA_COMMON = ['errors', 'setMacro', 'pressTrigger', 'releaseTrigger', 'trig
 const QA_OWN = { '28-aurora': ['aurora'], '29-neon-tunnel': ['tunnel', 'impulses', 'change', 'shape', 'comfort'], '18-little-bang-2': ['bang', 'crossings'] };
 test("host: __qa has each page's fields (the shared rows, the scene's own, audio-in's) and __modules", () => {
   for (const name of Object.keys(QA_OWN)) {
-    const page = fs.readFileSync(new URL(`../../../experiments/${name}.html`, import.meta.url), 'utf8');
-    const block = page.slice(page.indexOf('expose({'), page.indexOf('AudioIn.qa('));
-    for (const k of [...QA_COMMON, ...QA_OWN[name]]) assert.match(block, new RegExp(`\\b${k}\\b`), `${name}.html exposes ${k}`);
+    // the fields each old page exposed (its expose({ ... }) block, checked here until the pages were deleted, 11 Dec)
     const { win } = setup(name);
     for (const k of [...QA_COMMON, ...QA_OWN[name], 'frame', 'forceConfidence']) assert.ok(k in win.__qa, `${name}: __qa.${k}`);
     assert.deepEqual(Object.keys(win.__modules), [name]);

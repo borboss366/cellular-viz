@@ -1,6 +1,7 @@
 // 06 · Lenia + effects: beat strength (the user, 20 Nov: "all scenes react too weakly to the beat"; VIZ research's shared
-// beat gain). Pure arithmetic, no GL: the page (06-lenia-effects.html) and node (qa/runner/test/beat06.test.mjs) run the
-// same code. <script src="06-beat.js"></script> gives window.LeniaBeat; node: require('./06-beat.js').
+// beat gain). Pure arithmetic, no GL: the scene (06-lenia-effects.mjs, on the scene host) and node
+// (qa/runner/test/beat06.test.mjs) run the same code. The module imports it for its side effect, which gives
+// window.LeniaBeat; node: require('./06-beat.js').
 //
 // g comes from clock.beatGain(?beatKnob, default 1) (null/untouched or no getter = 1, today), or ?beatGain fixed
 // (stills); here g is at most 2. It scales only the lanes' terms where they are used: the kick's bulge (fxBulge·kick·0.02),

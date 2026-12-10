@@ -7,9 +7,9 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const B = require('../../../experiments/06-beat.js');
-const PAGE = fs.readFileSync(new URL('../../../experiments/06-lenia-effects.html', import.meta.url), 'utf8');
-// the page's script was lifted into 06-lenia-effects.mjs (stage 2, tier 3): the code checks read the page and the module
-const SRC = PAGE + fs.readFileSync(new URL('../../../experiments/06-lenia-effects.mjs', import.meta.url), 'utf8');
+// the page's script was lifted into 06-lenia-effects.mjs (stage 2, tier 3) and the page deleted (stage 2's clean-up):
+// the code checks read the module
+const SRC = fs.readFileSync(new URL('../../../experiments/06-lenia-effects.mjs', import.meta.url), 'utf8');
 const grid = [0, 0.001, 0.02, 0.1, 0.25, 1 / 3, 0.5, 0.7, 0.9, 0.999, 1];
 
 test('06 beat gain: g = 1, untouched or no beatGain() yet draws exactly as today', () => {
@@ -33,7 +33,7 @@ test('06 beat gain: g = 1, untouched or no beatGain() yet draws exactly as today
   assert.match(SRC, /const BT = LeniaBeat\.beatTerms\(qaBeatG !== null \? qaBeatG : LeniaBeat\.beatGainOf\(metronome, params\.beatKnob \|\| 1, params\.beatGain\), L\.kick, L\.snare, L\.hat\);/);
   assert.match(SRC, /bulge\(params\.fxBulge \* L\.kick \* 0\.02 \* BT\.bulge\)/);
   assert.match(SRC, /const muEff = params\.mu \+ \(maps\.mKickMu \? 0\.005 \* L\.kick : 0\);/, 'μ as before');
-  assert.match(PAGE, /<script src="06-beat\.js"><\/script>/);
+  assert.match(SRC, /^import '\.\/06-beat\.js';$/m, 'the module loads 06-beat.js (the page had it as a <script src>)');
 });
 
 test('06 beat gain: g = 0 removes the beat terms (no bulge, bloom pump, zoom kick, light swing, snare flash, hat shimmer)', () => {

@@ -1,5 +1,6 @@
 // No-beat mode QA row in Chromium (the apartment MVP, Task 3), box only (Playwright from the runner settings' QA_HOME,
-// as clock-shared-smoke.test.mjs; skipped anywhere else). Scene 16b ?capture=1 at 1280x720 on software rendering, the
+// as clock-shared-smoke.test.mjs; skipped anywhere else). Scene 16b ?capture=1 on the scene host (scene.html?s=16-hodge-
+// kaleidoscope; the old page was deleted in stage 2's clean-up, 11 Dec) at 1280x720 on software rendering, the
 // three phases of qa/nobeat.mjs at 6 s each (the CLI qa/check-nobeat.mjs runs 30 s each on the 780M): the beat weight
 // at 0 / 1 / 0 one bar into each phase, no pop, no NaN, the scene alive, a still per phase. The frame budget is
 // report-only here (software WebGL); check-nobeat.mjs gates it on the GPU.
@@ -62,7 +63,7 @@ test('no-beat QA row on 16b in Chromium: weight 0 / 1 / 0 by phase, no pop, no N
   const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(String(e && e.message || e)));
-  await page.goto(`http://127.0.0.1:${srv.address().port}/experiments/16-hodge-kaleidoscope.html?capture=1`, { timeout: 30e3 });
+  await page.goto(`http://127.0.0.1:${srv.address().port}/experiments/scene.html?s=16-hodge-kaleidoscope&capture=1`, { timeout: 30e3 });
   await page.waitForTimeout(3000);
   const stills = path.join(root, 'stills');
   const res = await NB.runNoBeat(page, { phaseSecs: 6, outDir: stills });

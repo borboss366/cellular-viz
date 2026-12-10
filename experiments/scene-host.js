@@ -1,6 +1,7 @@
 // The scene host (docs/CELLULAR_VIZ_BRIEF_SCENE_HOST.md, stage 1): one page of wiring for the new-style scenes, taken
-// from 28-aurora.html, 29-neon-tunnel.html and 18-little-bang-2.html, which repeat it. scene.html?s=<name> loads
-// <name>.mjs through it; the old pages stay as they are. A scene is its module (createScene, MACROS, TRIGGERS, DETAIL,
+// from 28-aurora.html, 29-neon-tunnel.html and 18-little-bang-2.html, which repeated it (those pages were deleted in
+// stage 2's clean-up, 11 Dec; frozen-*.test.mjs hold what the host drew for them). scene.html?s=<name> loads
+// <name>.mjs through it. A scene is its module (createScene, MACROS, TRIGGERS, DETAIL,
 // intensityOf) and its maths; what still differs between the three pages is in host/adapters.js. A scene that table
 // does not list brings its own adapter as `export const HOST = { … }` (checked by checkAdapter), so it is new files only.
 //

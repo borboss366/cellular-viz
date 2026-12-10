@@ -1,4 +1,5 @@
-// URL options, as the three new-style pages read them (28-aurora.html, 29-neon-tunnel.html, 18-little-bang-2.html).
+// URL options, as the three new-style pages read them (28-aurora.html, 29-neon-tunnel.html, 18-little-bang-2.html;
+// deleted in stage 2's clean-up, 11 Dec).
 // The returned params object is the live settings object: the clock reads bpm, bpb, muted and the drum patterns from
 // it at every step, so it is handed to Clock.create as it is and changed in place.
 

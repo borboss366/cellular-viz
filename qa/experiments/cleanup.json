@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "id": "00-stage2-cleanup",
+  "page": "scene",
+  "note": "Stage 2's clean-up (scene host brief, 'After a scene has been played on the host'): the old pages of Aurora, Neon Tunnel, Little Bang Tunnel, Neon Lines, Hodge Kaleidoscope and Lenia Effects are deleted and Little Bang Beamline is out of the set. This runs the six on the scene host with their set entries' queries (capture=1, beatKnob=1 and each entry's own knobs), one variant each, so the box sees each hosted scene load and draw without errors after the deletions. Nothing hosted changed in this PR: the proofs became frozen records of the host's GL calls (qa/runner/test/frozen-*.test.mjs). Shared passes: Hodge and Lenia, the two ported last (10 Dec). Frame rate reported, not gated (the ports' own runs gated it).",
+  "params": {
+    "capture": "1",
+    "beatKnob": "1"
+  },
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    { "name": "hodge", "params": { "s": "16-hodge-kaleidoscope", "diveKnob": "2", "glintKnob": "3" } },
+    { "name": "lenia", "params": { "s": "06-lenia-effects", "lights": "1" } },
+    { "name": "neon-lines", "params": { "s": "16-neon-lines", "thickKnob": "2" } },
+    { "name": "aurora", "params": { "s": "28-aurora", "heightKnob": "2", "colourKnob": "3" } },
+    { "name": "tunnel", "params": { "s": "18-little-bang-2", "speedKnob": "2" } },
+    { "name": "neon-tunnel", "params": { "s": "29-neon-tunnel", "speedKnob": "2", "turnKnob": "3", "changeKnob": "4" } }
+  ],
+  "shared": {
+    "variants": [
+      "hodge",
+      "lenia"
+    ],
+    "default": false
+  },
+  "values": {
+    "module": "window.__modules ? Object.keys(window.__modules).join(',') : ''",
+    "hostErrors": "__qa.errors ? __qa.errors.length : -1"
+  },
+  "gates": [
+    { "metric": "errors", "max": 0 },
+    { "metric": "value.hostErrors", "equals": 0, "name": "the host reports no error (__qa.errors)" },
+    { "metric": "value.module", "equals": "16-hodge-kaleidoscope", "variant": "hodge", "name": "scene.html?s=16-hodge-kaleidoscope runs Hodge's module" },
+    { "metric": "value.module", "equals": "06-lenia-effects", "variant": "lenia", "name": "scene.html?s=06-lenia-effects runs Lenia's module" },
+    { "metric": "value.module", "equals": "16-neon-lines", "variant": "neon-lines", "name": "scene.html?s=16-neon-lines runs Neon Lines' module" },
+    { "metric": "value.module", "equals": "28-aurora", "variant": "aurora", "name": "scene.html?s=28-aurora runs Aurora's module" },
+    { "metric": "value.module", "equals": "18-little-bang-2", "variant": "tunnel", "name": "scene.html?s=18-little-bang-2 runs Little Bang Tunnel's module" },
+    { "metric": "value.module", "equals": "29-neon-tunnel", "variant": "neon-tunnel", "name": "scene.html?s=29-neon-tunnel runs Neon Tunnel's module" },
+    { "metric": "fps.p05", "min": 55, "resolution": "1080p", "report": true, "name": "fps p05 at 1080p (report only)" }
+  ],
+  "record": {
+    "stills": 1
+  },
+  "debug": {
+    "console": true
+  }
+}

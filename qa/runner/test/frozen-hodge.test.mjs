@@ -176,7 +176,7 @@ function fakeWin(search, time) {
   let id = 0;
   const rafs = new Map(), listeners = {};
   return {
-    performance: { now: time.now, timeOrigin: 0 }, location: { search, origin: 'http://x', pathname: '/experiments/16-hodge-kaleidoscope.html' }, devicePixelRatio: 1,
+    performance: { now: time.now, timeOrigin: 0 }, location: { search, origin: 'http://x', pathname: '/experiments/scene.html' }, devicePixelRatio: 1,
     console: { error() {}, warn() {}, log() {} },
     requestAnimationFrame(f) { rafs.set(++id, f); return id; }, cancelAnimationFrame(i) { rafs.delete(i); },
     addEventListener(t, f) { (listeners[t] = listeners[t] || []).push(f); }, removeEventListener(t, f) { listeners[t] = (listeners[t] || []).filter(x => x !== f); },

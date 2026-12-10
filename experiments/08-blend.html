@@ -107,7 +107,7 @@
 
 const query = new URLSearchParams(location.search);
 const FILES = { '01': '01-gray-scott.html', '02': '02-lenia.html', '04': '04-lenia-metronome.html',
-                '05': '05-flow-lenia.html', '06': '06-lenia-effects.html', '07': '07-particle-lenia.html' };
+                '05': '05-flow-lenia.html', '06': 'scene.html?s=06-lenia-effects', '07': '07-particle-lenia.html' };
 // Pages that are lit from the first second: 06 looks and 05 soups. 02 needs ~12 s from its
 // seed and 04 sits near-empty until the Auto fix (#26) lands, so they are opt-in via ?list=.
 const DEFAULT_LIST = '06:look=dream,05:preset=blobs,06:look=glow,05:preset=cells,06:look=pulse';
@@ -173,7 +173,7 @@ function loadSlot(slot, item) {
   q.set('muted', '1');
   q.set('hud', 'short');
   slot.frame.onload = () => attach(slot);
-  slot.frame.src = item.file + '?' + q;
+  slot.frame.src = item.file + (item.file.includes('?') ? '&' : '?') + q;   // 06 is on the scene host (scene.html?s=)
 }
 function unloadSlot(slot) {
   slot.item = null; slot.ready = false; slot.video.srcObject = null;
