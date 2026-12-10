@@ -379,7 +379,9 @@ const SET = JSON.parse(fs.readFileSync(new URL('set.json', EXP), 'utf8'));
 const ENTRY = SET.scenes.find(e => e.name === 'Hodge Kaleidoscope');
 const entryQuery = () => {
   const u = new URL(SetLib.buildUrl(SET, ENTRY), 'http://x/');
-  assert.equal(ENTRY.page, '16-hodge-kaleidoscope.html', 'the entry opens the page (the port is the next step)');
+  // since the port the entry opens scene.html?s=16-hodge-kaleidoscope: its own query without ?s= (host-proof-hodge)
+  assert.ok(ENTRY.page === '16-hodge-kaleidoscope.html' || (ENTRY.page === 'scene.html' && u.searchParams.get('s') === '16-hodge-kaleidoscope'), 'the entry opens Hodge: ' + ENTRY.page);
+  u.searchParams.delete('s');
   return '?' + u.searchParams.toString();
 };
 const KNOB_OF = Object.fromEntries(Object.entries(ENTRY.query).filter(([k]) => /Knob$/.test(k)).map(([k, v]) => [k.slice(0, -4), +v]));

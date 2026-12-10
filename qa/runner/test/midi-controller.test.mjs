@@ -467,8 +467,9 @@ test('encoder LEDs: the SysEx bytes, the colours, and which knobs light per slot
   // end to end with the set: Hodge in slot A, Paint Pour in slot B (slot.js numbers them, slot B + 4)
   const SetLib = require('../../../experiments/set.js'), SlotLib = require('../../../experiments/slot.js');
   const SET = JSON.parse(fs.readFileSync(path.join(REPO, 'experiments/set.json'), 'utf8'));
-  const by = page => SET.scenes.find(s => s.page === page);
-  const lit = M.knobColours({ A: { controls: SlotLib.controls(SET, by('16-hodge-kaleidoscope.html'), 'A') }, B: { controls: SlotLib.controls(SET, by('24-paint-pour.html'), 'B') } });
+  // Hodge by its name: its entry opens scene.html?s=16-hodge-kaleidoscope since the port (stage 2, tier 3)
+  const by = page => SET.scenes.find(s => s.page === page), hodge = SET.scenes.find(s => s.name === 'Hodge Kaleidoscope');
+  const lit = M.knobColours({ A: { controls: SlotLib.controls(SET, hodge, 'A') }, B: { controls: SlotLib.controls(SET, by('24-paint-pour.html'), 'B') } });
   assert.deepEqual(lit, [A, A, A, off, B, B, B, B], 'Paint Pour in B: beat 5, pulse 6, tilt 7, bleed 8');
   assert.ok(SetLib.buildUrl(SET, by('24-paint-pour.html')).includes('pulseKnob=2'));
 });

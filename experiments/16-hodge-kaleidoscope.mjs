@@ -12,8 +12,10 @@
 //   reset()             ▶ Play restarted the clock: the turn's phase starts on the beat again
 //   dispose()           frees the GL objects (the page never calls it)
 //   qa                  params (the page's controls write it), the logs, the QA hooks the page's __qa lists
-// 16-dive.js stays a classic script on the page: this module reads its window.Dive (the port will need it reachable
-// from a module).
+// 16-dive.js stays a classic script on the page: this module reads its window.Dive. The port: the module imports it
+// for its side effect too (UMD: it sets globalThis.Dive), so scene.html?s=16-hodge-kaleidoscope has it; the page keeps
+// its <script src>. At the end: HOST, the scene host's adapter.
+import './16-dive.js';
 
 // ================================================================================================
 // pure: the numbers, the shape clock, no-beat mode's lanes, the shaders (no state, no GL)
@@ -767,4 +769,129 @@ export default {
   ...scene,
   inputs: [...MACROS.map(m => ({ name: m.name, type: 'float', default: m.default, min: 0, max: 1, quantise: m.quantise })), ...DETAIL],
   macros: MACROS, triggers: TRIGGERS,
+};
+
+// ---------- the scene host's adapter (scene.html?s=16-hodge-kaleidoscope; host/adapters.js has the shape) ----------
+// Copied from 16-hodge-kaleidoscope.html, which stays as it is: its URL options (into the scene's params, as the page
+// reads them), the numbers overlay (#ov), the keys [ ] T D, its macro table and its own __qa rows. The scene keeps its
+// own params, its HUD line (it writes the HUD itself) and its beats; the host's params share the clock's settings with
+// it (bpm, bpb, muted, labels, the drum patterns), so the clock, the BPM slider and Mute read and write the scene's.
+// One host per page, so the page's state lives here, set by setup and read by the seams. No seed: nothing is random.
+let page = null;
+// the page's #85 macro table: macro N → the param and its range
+const PAGE_MACROS = { macro1: ['shapeRate', 0, 1], macro2: ['spin', -2, 2], macro3: ['tileRadius', 0.6, 4], macro4: ['trail', 0, 0.98] };
+const PAGE_SLIDERS = { genus: 0, tileRadius: 2, spin: 2, goldBoost: 2, trail: 2, floor: 2, shapeRate: 2, bpm: 0 };
+const SHARED_SETTINGS = ['bpm', 'bpb', 'muted', 'labels', 'kick', 'snare', 'hat'];
+// the host's macro sliders show the scene's four params (the page's sync)
+function pageSync() {
+  if (!page || !page.ctx) return;
+  const { params } = page;
+  Object.keys(PAGE_MACROS).forEach((key, i) => { const [name, lo, hi] = PAGE_MACROS[key]; page.hostParams.macro[i] = Math.max(0, Math.min(1, (params[name] - lo) / (hi - lo))); });
+  page.ctx.sync();
+}
+// setMacro(1..4 or 'macro1'..'macro4', v 0–1) → the param's new value (the page's #85 knob QA hook)
+function pageSetMacro(m, v) {
+  const params = page.params;
+  const key = typeof m === 'number' ? `macro${m}` : m; if (!PAGE_MACROS[key]) return null;
+  const [name, lo, hi] = PAGE_MACROS[key]; params[name] = lo + (hi - lo) * Math.max(0, Math.min(1, v)); pageSync(); return params[name];
+}
+const pageMacroValue = key => { const [name, lo, hi] = PAGE_MACROS[key]; return (page.params[name] - lo) / (hi - lo); };
+export const HOST = {
+  title: '16b · Hodge Kaleidoscope', hudName: '16b hodge kaleidoscope', surface: 'kaleidoscope',
+  theme: { text: '#f1e9ff', h3: '#c7b6e8', label: '#c7b6e8', border: '#3b2a5c', button: '#191233', on: '#5b2a6b', onBorder: '#ff1f8e', link: '#ffc83d' },
+  drop: [16, 0], lanes: BEAT_LANES, knobs: {}, macroAliases: [], detail: [],
+  // the scene reads audio.readEnergy() itself once a frame (as the page did): the host loop must not step it again (#482)
+  ownEnergy: true,
+  setup({ q, win, doc, params: hostParams, scene }) {
+    // no musical drop (the user, 10 Dec: the box gates a hosted page as a new scene): the burst comes from the dive knob
+    // or ?autoDrop's low-band return, nothing at a section bar, and __qaShift moves nothing it draws. So no
+    // __qaNextDrop and no __qa.forceDrop (panic.js's rAF attach then finds none; with both a hook and noDrop the box
+    // would keep the hook), and __qa.noDrop = true: the drop row reads "not measured"
+    delete win.__qaNextDrop; win.__qa = win.__qa || {}; delete win.__qa.forceDrop; win.__qa.noDrop = true;
+    const S = scene.qa, params = S.params;
+    // the page's URL options, as the page reads them (into the scene's params)
+    const pick = q('variant') || q('preset');
+    if (pick && (pick === 'auto' || PRESET_NAMES.includes(pick))) params.preset = pick;
+    if (HOLDS.includes(parseFloat(q('hold')))) params.shapeRate = HOLDS.indexOf(parseFloat(q('hold'))) / 4;
+    if (parseInt(q('autoTrigger'), 10) > 0) params.autoTrigger = parseInt(q('autoTrigger'), 10);
+    for (const key of Object.keys(PAGE_MACROS)) { const v = parseFloat(q(key)); if (Number.isFinite(v)) { const [name, lo, hi] = PAGE_MACROS[key]; params[name] = lo + (hi - lo) * Math.max(0, Math.min(1, v)); } }   // ?macro1=0..1
+    for (const key of Object.keys(PAGE_SLIDERS)) { const v = parseFloat(q(key)); if (Number.isFinite(v)) params[key] = v; }
+    params.genus = Math.max(0, Math.min(6, Math.round(params.genus)));
+    if (q('bands') === 'flat') params.bands = 'flat';
+    if (q('labels') === '0') params.labels = false;
+    if (q('bandGains')) { const g = q('bandGains').split(',').map(Number); if (g.length === 7 && g.every(Number.isFinite)) params.bandGains = g; }
+    params.muted = q('muted') === '1';
+    // the dive and the glints (all off by default)
+    const knobArg = k => { const n = parseInt(q(k), 10); return n >= 1 && n <= 8 ? n : 0; }, unit = k => { const v = parseFloat(q(k)); return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0; };
+    Object.assign(params, { diveKnob: knobArg('diveKnob'), glintKnob: knobArg('glintKnob'), dive: unit('dive'), glint: unit('glint'), autoDrop: q('autoDrop') === '1',
+      prismHold: q('prismHold') === '1', burstEvery: Math.max(0, parseInt(q('burstEvery'), 10) || 0) });
+    // the beat gain: ?beatKnob=N (default 1) for clock.beatGain(N), ?beatGain=0..3 a fixed g (stills)
+    params.beatKnob = knobArg('beatKnob') || 1;
+    params.beatGain = Number.isFinite(parseFloat(q('beatGain'))) ? Math.max(0, Math.min(Dive.C.G_MAX, parseFloat(q('beatGain')))) : null;
+    // the clock's settings are the host's params: these read and write the scene's, as the page's clock did
+    for (const k of SHARED_SETTINGS) Object.defineProperty(hostParams, k, { get: () => params[k], set: v => { params[k] = v; }, configurable: true, enumerable: true });
+    // the numbers overlay: a 2D canvas over the scene's (the page's <canvas id="ov">, pointer-events: none), and the
+    // HUD element: the scene draws both, so init gets them, the window and ?audio=, as the page passed them
+    const canvas = doc.getElementById('c'), wrap = doc.getElementById('wrap'), hud = doc.getElementById('hud');
+    const ov = doc.createElement('canvas'); ov.id = 'ov'; ov.style.pointerEvents = 'none';
+    if (wrap) { if (hud && typeof wrap.insertBefore === 'function') wrap.insertBefore(ov, hud); else wrap.appendChild(ov); }
+    const init = scene.init, audioSrc = q('audio') || 'clock';
+    scene.init = (gl, o) => init(gl, { ...o, overlay: ov, hud, win, audioSrc });
+    page = { win, params, hostParams, scene, S, canvas, ov, hud, ctx: null };
+    // shape rate one step slower / faster, T (Z is the host's trigger key), D held: the page's keys
+    const { trigger, diveKey } = S;
+    const stepRate = d => { params.shapeRate = Math.max(0, Math.min(4, Math.round(params.shapeRate * 4) + d)) / 4; pageSync(); };
+    win.addEventListener('keydown', e => {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.target && (e.target.tagName === 'TEXTAREA' || (e.target.tagName === 'INPUT' && e.target.type === 'text'))) return;
+      if (e.key === '[') { e.preventDefault(); stepRate(-1); }
+      else if (e.key === ']') { e.preventDefault(); stepRate(1); }
+      else if (e.key === 't' || e.key === 'T') { e.preventDefault(); trigger(); }
+      else if (e.key === 'd' && !e.shiftKey) { e.preventDefault(); diveKey.held = true; }   // D: hold = dive in, release = burst (B is panic.js's blackout; Shift+D is the clock's x2)
+    });
+    win.addEventListener('keyup', e => { if (e.key === 'd' || e.key === 'D') diveKey.held = false; });
+    win.addEventListener('blur', () => { diveKey.held = false; });
+    return null;
+  },
+  // the macro sliders (and the host's setMacro) set the page's params through its macro table
+  controls(ctx) {
+    page.ctx = ctx;
+    pageSync();
+    return { event(ev) { if (ev.type === 'macro') { pageSetMacro(ev.i, ev.v); return true; } return false; } };
+  },
+  // the page's frame: its resize() sized the overlay (the host has sized the canvas), then the scene's frame with the
+  // clock, audio-in and the time ▶ Play was pressed
+  beforeFrame(input, { clock, audio, state }) {
+    const { win, canvas, ov } = page;
+    const dpr = Math.min(win.devicePixelRatio || 1, 2);
+    // the numbers overlay is redrawn every frame: at most 1920 px wide (CSS scales it), a 4K 2D canvas cost slow frames
+    const os = Math.min(Math.min(dpr, 1.5), 1920 / Math.max(1, canvas.clientWidth));
+    const ow = Math.round(canvas.clientWidth * os), oh = Math.round(canvas.clientHeight * os);
+    if (ov.width !== ow || ov.height !== oh) { ov.width = ow; ov.height = oh; }
+    return { now: input.now, clock, audio, clockStart: state.clockStart };
+  },
+  // the scene writes the HUD line itself (as on the page): the host's write keeps it
+  hud: () => '',
+  hudLine: () => page.hud.textContent,
+  qa: () => ({}),
+  // the page's own rows, after the host's (the same names: the page's win); bars, beats and beat are the scene's,
+  // written by its draw (Object.assign: plain fields, not the host's getters)
+  qaTail: ({ S }) => {
+    const { params, triggerLog, trigger, check, measureRowGlow, rateTruths, morphs, morphSync, liveTruths } = S;
+    return {
+      bars: undefined, beats: undefined, beat: undefined,
+      presets: PRESET_NAMES, hodge, table: TABLE, betti: BETTI, euler: EULER, check, measureRowGlow, rowSums,
+      holds: HOLDS, auto: AUTO, autoOrder, trigger, setShapeRate: v => { params.shapeRate = Math.max(0, Math.min(1, v)); pageSync(); return holdOf(params.shapeRate); },
+      setMacro: pageSetMacro, setKnob: pageSetMacro,
+      get macros() { return Object.fromEntries(Object.entries(PAGE_MACROS).map(([m, [name, lo, hi]]) => [m, { name, min: lo, max: hi, value: pageMacroValue(m), param: params[name] }])); },
+      get knobs() { return this.macros; },
+      press: b => { if (b === 1 || b === 'button1' || b === 'trigger') { trigger(); return true; } return false; },
+      triggers: [{ slot: 1, name: 'next shape', key: 'Z', does: 'next shape on the next beat' }], triggerLog,
+      pressTrigger: (i, holdMs = 0) => { if (i !== 1) return false; trigger(); return true; },
+      simulate, rateTruths, morphs, morphSync, liveTruths,
+      rowBands: [0, 1, 2, 3, 4, 5, 6],
+      get dive() { return S.dive; }, fakeKnob: S.fakeKnob, fakeBeatGain: S.fakeBeatGain, pressDive: S.pressDive, releaseDive: S.releaseDive,
+      lumaProbe: S.lumaProbe, get lumaLog() { return S.lumaLog; },
+    };
+  },
 };
