@@ -16,9 +16,9 @@
 //   the host's own rows, which the page has not: HOST_ROWS below (setMacro, pressTrigger, releaseTrigger, triggers,
 //   clock, beats, bpm, view, metrics, macros, triggerLog, triggerEnv);
 //   __qa.events: the clock's hits carry .step on the host (its clock has hitStep on; the page's passes hitStep: false);
-//   the rest of each entry, and the page's sync log before them, are compared as they are;
-//   under ?lead=N only (a QA option, not the show's): __qa.audioIn's opening and __qa.energy (the page never reads
-//   audio-in under ?lead, the host reads its energy each frame; the scene draws from neither).
+//   the rest of each entry, and the page's sync log before them, are compared as they are.
+// HOST.ownEnergy (#482): the module calls audio.read() itself, so the loop does not step audio-in's energy as well;
+// the probe counts audio-in's energy steps each frame on both runs (equal). Under ?lead=N neither opens audio-in.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -203,7 +203,10 @@ async function runPage(kind, query, { frames, steps = () => {}, env = null, host
     for (const f of [CLOCK, AUDIO, TRAVEL]) delete require.cache[f];
     const ClockLib = require(CLOCK), clocks = [];
     win.Clock = { ...ClockLib, create: o => { const c = ClockLib.create(o); clocks.push(c); return c; } };
-    win.AudioIn = require(AUDIO); win.Travel = require(TRAVEL);
+    // the probe (#482): audio-in's energy steps (envelopes and the kick-onset detector) counted per frame, on both runs
+    const AudioLib = require(AUDIO), energy = { n: 0 }, energySteps = [];
+    win.AudioIn = { ...AudioLib, create: (...a) => { const ai = AudioLib.create(...a), stepEnergy = ai.stepEnergy; ai.stepEnergy = function (...b) { energy.n++; return stepEnergy.apply(this, b); }; return ai; } };
+    win.Travel = require(TRAVEL);
     setGlobal('Travel', win.Travel);   // the scene module reads it from the global (18-travel.js sets it in a browser)
     let code = modCode;
     if (kind === 'host') {
@@ -226,12 +229,12 @@ async function runPage(kind, query, { frames, steps = () => {}, env = null, host
       // audio-in attaches the line input on the first frame's read; the same few turns on both runs after it
       if (i === 1) for (let k = 0; k < 20; k++) await new Promise(r => setImmediate(r));
       steps({ win, doc, i, time, shared });
-      time.step(FPS_MS); if (shared) shared.feed(i); rec.mark(); win.runFrames();
+      time.step(FPS_MS); if (shared) shared.feed(i); rec.mark(); energy.n = 0; win.runFrames(); energySteps.push(energy.n);
       bars.push(win.__qaNowBars);
     }
     const qa = snapshotQa(win);
     for (const c of clocks) if (c.playing) c.stop();   // its setInterval, so node can exit
-    return { rec, win, doc, qa, bars, timers };
+    return { rec, win, doc, qa, bars, timers, energySteps };
   } finally {
     Object.defineProperty(globalThis, 'performance', realPerf);
     delete globalThis.AudioContext;
@@ -268,7 +271,7 @@ function firstDiff(a, b) {
   for (let i = 0; i < n; i++) if (JSON.stringify(a[i]) !== JSON.stringify(b[i])) return { i, old: a[i], host: b[i] };
   return null;
 }
-let callsCompared = 0;
+let callsCompared = 0, energyStepsCompared = 0;
 const runsCompared = [];
 function sameFrames(label, old, host) {
   assert.equal(host.rec.frames.length, old.rec.frames.length, `${label}: the number of frames`);
@@ -293,14 +296,6 @@ function sameQa(label, old, host, opts = {}) {
     if (k === 'events') {
       assert.ok(host.qa.events.some(e => e.type === 'hit' && 'step' in e) || !host.qa.events.some(e => e.type === 'hit'), `${label}: the host's hits carry .step`);
       assert.deepEqual(noHitStep(host.qa.events), old.qa.events, `${label}: __qa.events (the sync log, then the clock's hits without .step)`);
-    } else if (k === 'audioIn' && opts.leadOpen) {
-      // ?lead=N (a QA option; not the show's): the page never calls audio.read(), so audio-in stays unopened ('idle');
-      // the host's frame reads audio-in's energy each frame, which opens it ('clock', its analyser's numbers)
-      const { status, fftSize, sampleRate, smoothing, ...rest } = host.qa.audioIn, { status: s0, fftSize: f0, sampleRate: r0, smoothing: m0, ...rest0 } = old.qa.audioIn;
-      assert.deepEqual([s0, f0, r0, m0], ['idle', null, null, null]); assert.equal(status, 'clock');
-      assert.deepEqual(rest, rest0, `${label}: __qa.audioIn, apart from the opening`);
-    } else if (k === 'energy' && opts.leadOpen) {
-      assert.equal(old.qa.energy.level, 0, 'the page never reads the energy under ?lead');   // the host's moves (above); nothing draws from it
     } else assert.deepEqual(host.qa[k], old.qa[k], `${label}: __qa.${k}`);
   }
   assert.equal(host.doc.title, old.doc.title, `${label}: the title`);
@@ -312,6 +307,11 @@ function sameQa(label, old, host, opts = {}) {
 async function prove(label, query, opts) {
   const old = await runPage('old', query, opts), host = await runPage('host', query, opts);
   sameFrames(label, old, host); sameQa(label, old, host, opts);
+  // the host loop must not step audio-in's energy a second time (HOST.ownEnergy, #482): the same steps each frame
+  const d = old.energySteps.findIndex((n, i) => n !== host.energySteps[i]);
+  assert.equal(d, -1, d >= 0 && `${label}, frame ${d + 1}: audio-in's energy stepped ${host.energySteps[d]} times on the host, ${old.energySteps[d]} on the page`);
+  assert.equal(host.energySteps.length, old.energySteps.length);
+  energyStepsCompared += old.energySteps.reduce((a, n) => a + n, 0);
   runsCompared.push(`${label}: ${opts.frames} frames`);
   return { old, host };
 }
@@ -352,7 +352,7 @@ test('host proof 18: ?qa=wires on beamline (the wires only)', async () => {
   assert.equal(old.doc.els.get('hud').style.display, 'none');
 });
 test('host proof 18: the URL options: n, gain, tau, loss, lead, res=native, muted, bpm, bars, a fractional seed', async () => {
-  await prove('options', `?capture=1&seed=7.5&scene=collide&n=12000&gain=2.5&tau=0&loss=0.2&lead=40&res=native&muted=1&bpm=100&bars=5`, { frames: 240, leadOpen: true });
+  await prove('options', `?capture=1&seed=7.5&scene=collide&n=12000&gain=2.5&tau=0&loss=0.2&lead=40&res=native&muted=1&bpm=100&bars=5`, { frames: 240 });
 });
 test('host proof 18: ?beatGain=0 and ?beatGain=3 (stills), and __qa.fakeBeatGain / __qa.fakeKnob mid-run', async () => {
   for (const g of [0, 3]) {
@@ -470,6 +470,6 @@ test('host proof 18, red-check: the conductor\'s messages held back ten frames o
 });
 
 test('host proof 18: totals', () => {
-  assert.ok(callsCompared > 0);
-  console.log(`# compared ${callsCompared} GL and overlay calls; ${runsCompared.join('; ')}`);
+  assert.ok(callsCompared > 0); assert.ok(energyStepsCompared > 0, "audio-in's energy was stepped (the probe saw it)");
+  console.log(`# compared ${callsCompared} GL and overlay calls, ${energyStepsCompared} energy steps; ${runsCompared.join('; ')}`);
 });

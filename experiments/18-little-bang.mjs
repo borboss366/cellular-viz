@@ -1178,6 +1178,7 @@ export const HOST = {
   title: '18 · Little Bang', hudName: '18 little bang', surface: 'collider',
   theme: { text: '#e8eef5', h3: '#9fb0c3', label: '#9fb0c3', border: '#2a3647', button: '#121a26', on: '#24496b', onBorder: '#4f86b8', link: '#7fb4e6' },
   // the drop: the last 2 bars of each ?bars section (8 by default); setup puts the page's own hook, which follows ?bars
+  ownEnergy: true,   // beforeFrame calls audio.read(), as the page does: the loop must not step the energy as well (#482)
   drop: [8, 6], lanes: ['kick', 'snare', 'hat'], knobs: {}, macroAliases: [], detail: [],
   // the page's URL options (after the host's: these are the page's rules, so they win), its label overlay, the page's
   // parts for init, its drop hook and its clock start (Play and Stop both restart the free-running bars)
