@@ -214,7 +214,8 @@ test('slot: a scene that never locks shows after 2.5 s (timeout logged); a late 
 // the knobs per slot (the user, 20 Nov 15:34): set.json numbers each scene's knobs 1-4; slot B adds 4
 test('slot.js knobs per slot: the *Knob params as this slot\'s knob numbers (A as written, B + 4) and the controls list', () => {
   const by = page => SET.scenes.find(s => s.page === page);
-  const hodge = by('16-hodge-kaleidoscope.html'), pour = by('24-paint-pour.html'), eq = by('27-eq-calibrate.html'), bang = SET.scenes.find(s => s.name === 'Little Bang Beamline');   // on scene.html since 10 Dec
+  // Hodge by its name: its entry opens scene.html?s=16-hodge-kaleidoscope since the port (stage 2, tier 3)
+  const hodge = SET.scenes.find(s => s.name === 'Hodge Kaleidoscope'), pour = by('24-paint-pour.html'), eq = by('27-eq-calibrate.html'), bang = SET.scenes.find(s => s.name === 'Little Bang Beamline');   // on scene.html since 10 Dec
   assert.deepEqual(SlotLib.KNOB_OFFSET, { A: 0, B: 4 }); assert.equal(SlotLib.SLOT_KNOBS, 4);
   assert.deepEqual(SlotLib.slotKnobs(SET, hodge, 'A'), { beatKnob: '1', diveKnob: '2', glintKnob: '3' });
   assert.deepEqual(SlotLib.slotKnobs(SET, hodge, 'B'), { beatKnob: '5', diveKnob: '6', glintKnob: '7' });
@@ -236,16 +237,16 @@ test('slot.js knobs per slot: the *Knob params as this slot\'s knob numbers (A a
 });
 
 test('slot B\'s scene gets knobs 5-8 in its URL (slot A and "Open all scenes" as written); each switch and a controls-ask send the scene\'s controls', () => {
-  const hodge = SET.scenes.findIndex(s => s.page === '16-hodge-kaleidoscope.html');
+  const hodge = SET.scenes.findIndex(s => s.name === 'Hodge Kaleidoscope');   // scene.html?s=16-hodge-kaleidoscope since the port
   const A = world();
   A.s.show(hodge);
   assert.equal(A.stage.children[0].src, SetLib.buildUrl(SET, SET.scenes[hodge]), 'slot A: the URL as set.html builds it');
-  assert.match(A.stage.children[0].src, /[?&]beatKnob=1&diveKnob=2&glintKnob=3(&|$)/);
+  assert.match(A.stage.children[0].src, /[?&]beatKnob=1&s=16-hodge-kaleidoscope&diveKnob=2&glintKnob=3(&|$)/);
   assert.deepEqual(A.posted, [{ type: 'controls', v: 1, slot: 'A', scene: 'Hodge Kaleidoscope', controls: [{ knob: 1, name: 'beat' }, { knob: 2, name: 'dive' }, { knob: 3, name: 'glint' }] }]);
   const B = world({ slot: 'B', inLabel: 'USB Audio' });
   B.s.show(hodge);
   const src = B.stage.children[0].src;
-  assert.match(src, /[?&]beatKnob=5&diveKnob=6&glintKnob=7(&|$)/, src);
+  assert.match(src, /[?&]beatKnob=5&s=16-hodge-kaleidoscope&diveKnob=6&glintKnob=7(&|$)/, src);
   assert.match(src, /[?&]in=USB%20Audio(&|$)/); assert.match(src, /[?&]capture=1(&|$)/);
   assert.equal(src, SetLib.buildUrl(SET, SET.scenes[hodge], { beatKnob: '5', diveKnob: '6', glintKnob: '7', in: 'USB Audio' }));
   assert.deepEqual(B.posted[0].controls, [{ knob: 5, name: 'beat' }, { knob: 6, name: 'dive' }, { knob: 7, name: 'glint' }]);
