@@ -803,9 +803,11 @@ export const HOST = {
   // the scene reads audio.readEnergy() itself once a frame (as the page did): the host loop must not step it again (#482)
   ownEnergy: true,
   setup({ q, win, doc, params: hostParams, scene }) {
-    // report-only, as the page is (the user's ruling, 10 Dec): the page is from before #88 and has no drop hook, so
-    // no __qa.forceDrop and no __qaNextDrop (panic.js's rAF attach then finds none); check-gating keeps it in LEGACY
-    delete win.__qaNextDrop; if (win.__qa) delete win.__qa.forceDrop;
+    // no musical drop (the user, 10 Dec: the box gates a hosted page as a new scene): the burst comes from the dive knob
+    // or ?autoDrop's low-band return, nothing at a section bar, and __qaShift moves nothing it draws. So no
+    // __qaNextDrop and no __qa.forceDrop (panic.js's rAF attach then finds none; with both a hook and noDrop the box
+    // would keep the hook), and __qa.noDrop = true: the drop row reads "not measured"
+    delete win.__qaNextDrop; win.__qa = win.__qa || {}; delete win.__qa.forceDrop; win.__qa.noDrop = true;
     const S = scene.qa, params = S.params;
     // the page's URL options, as the page reads them (into the scene's params)
     const pick = q('variant') || q('preset');

@@ -306,7 +306,8 @@ function sameFrames(label, old, host) {
 //             false); the host's: Clock.qaEvents(clock) alone (audio-in sets it after the adapter). What the box's
 //             shared beat-match row reads from it is compared: the clock's hits as { time, lane }
 // and outside __qa: __modules (the host's, keyed by the module's name, from MACROS / TRIGGERS; no check reads it for
-// this scene). The drop hook is compared: report-only kept on the user's ruling (10 Dec), so neither side has one.
+// this scene). The drop hook: neither side has one; the hosted page declares __qa.noDrop (Hodge has no musical drop,
+// the user, 10 Dec), the old page does not (it stays in check-gating's LEGACY, report-only).
 const HOST_ONLY = new Set(['clock', 'bpm', 'view', 'metrics', 'triggerEnv', 'releaseTrigger']), NOT_COMPARED = new Set(['events', '__modules']);
 const beatMatchView = qa => ({ hits: (qa.events || []).filter(e => e && e.type === 'hit').map(h => ({ time: h.time, lane: h.lane })) });
 function sameQa(label, old, host) {
@@ -314,9 +315,12 @@ function sameQa(label, old, host) {
   old.qas.forEach(([f, o], j) => {
     const h = host.qas[j][1], ko = Object.keys(o), kh = Object.keys(h);
     assert.deepEqual(ko.filter(k => !kh.includes(k)), [], `${label}, after frame ${f}: every __qa field of the page is on the host`);
-    assert.deepEqual(kh.filter(k => !ko.includes(k) && !HOST_ONLY.has(k)), [], `${label}, after frame ${f}: the host adds only ${[...HOST_ONLY]}`);
+    assert.deepEqual(kh.filter(k => !ko.includes(k) && !HOST_ONLY.has(k) && k !== 'noDrop'), [], `${label}, after frame ${f}: the host adds only ${[...HOST_ONLY]}`);
     for (const k of ko) if (!NOT_COMPARED.has(k)) assert.deepEqual(h[k], o[k], `${label}, after frame ${f}: __qa.${k}`);
-    assert.deepEqual(h.__dropHook, ['undefined', 'undefined', 0], `${label}, after frame ${f}: no drop hook on the hosted page (report-only, as the page)`);
+    assert.deepEqual(h.__dropHook, ['undefined', 'undefined', 0], `${label}, after frame ${f}: no drop hook on the hosted page`);
+    assert.deepEqual(o.__dropHook, ['undefined', 'undefined', 0], `${label}, after frame ${f}: none on the old page`);
+    assert.equal(h.noDrop, true, `${label}, after frame ${f}: the hosted page declares __qa.noDrop`);
+    assert.equal(o.noDrop, undefined, `${label}, after frame ${f}: the old page does not`);
     assert.deepEqual(beatMatchView(h), beatMatchView(o), `${label}, after frame ${f}: what the shared beat-match row reads`);
   });
   assert.equal(host.doc.title, old.doc.title, `${label}: the title`);
