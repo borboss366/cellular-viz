@@ -142,6 +142,32 @@ and has not seen your reasoning; that is its use.
     act on them unless he says so. A reviewer's taste is not the
     brief, and a move is still not improved.
   - One round. A second review only when the user asks.
+- **The loop, without the user in it.** You start the review, you
+  pick its findings up, you close it:
+  1. Open the pull request, then launch the reviewer (the line
+     above). Go on with other work.
+  2. `hc wait review-<pr>` in its own tool call; a timeout is a
+     check-in, wait again. When it reports, read its comment from
+     the pull request itself (`gh pr view <n> --comments`), not from
+     its one-line report.
+  3. Fix the must-fix findings as new commits on the same branch.
+     Run your tests. Push.
+  4. Answer on the pull request in one comment: each must-fix with
+     "fixed in <sha>" or why it is not a fault; each "to consider"
+     in one line, left for the user.
+  5. The head moved, so the box's results are for the old commit:
+     put `runner-test` back, and `qa-ready` if the picture could
+     have changed.
+  6. `hc kill review-<pr>`, `hc rm review-<pr>`.
+- **It stops after one round.** You do not start a second review of
+  your own fixes, and a reviewer never starts a builder. A second
+  round happens only when the user asks for it on that pull
+  request. Two agents answering each other without him is the thing
+  this rule prevents.
+- **If the reviewer cannot be started or never reports** (20 minutes
+  without a comment), say so on the pull request in one line and
+  carry on. A missing review never blocks a pull request; it is
+  stated.
 - **Your report to the user** carries the review's first line and
   what you did about each must-fix.
 - The reviewer does not replace the box's gates or the user's look,
