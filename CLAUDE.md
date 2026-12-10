@@ -16,6 +16,11 @@ can see, never as sub-agents inside your own session. How:
 "A worker is a terminal the user can see" in
 `docs/AGENT_MAC_BUILDERS.md`, and `hc --skill`.
 
+A pull request that changes code gets one independent review, by
+an agent on another model, started and answered by the builder that
+opened it: "The independent review" in
+`docs/AGENT_MAC_BUILDERS.md`.
+
 Two teams write to this repo. `docs/TEAMS.md` says who owns which
 files and which open task. Every pull request gets the box's QA run
 before the user merges it.
