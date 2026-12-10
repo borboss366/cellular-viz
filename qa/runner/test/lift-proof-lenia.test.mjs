@@ -424,7 +424,8 @@ const showEnv = (time, search) => {
 const proveEntry = (label, extra, frames, steps) => prove(label, entryQuery() + extra, { frames, env: showEnv, steps });
 
 test('lift proof 06, the set entry: its query is the one these tests run', () => {
-  assert.deepEqual(ENTRY.query, { lights: '1' });
+  const { s, ...knobs } = ENTRY.query;   // s: the scene host's name since the port (10 Dec)
+  assert.ok(s === undefined || s === '06-lenia-effects'); assert.deepEqual(knobs, { lights: '1' });
   assert.equal(SET.defaults.beatKnob, '1');
   assert.equal(entryQuery(), '?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&lights=1');
 });
