@@ -10,8 +10,10 @@
 //                                     .beat and .lights hold this frame's __qa rows and scene.qa.view the HUD's numbers
 //   scene.press(i) / release(i)       TRIGGERS: 1 the beat lights, 2 reset, 3 clear
 //   scene.params, .auto, .maps, .pointer, .activePointers, .palDrift   the live settings the page's panel changes
-// 06-beat.js stays a classic script on the page: this module reads its LeniaBeat from the page's global (the port
-// will need it reachable from a module; that is the head's decision).
+//   scene.reset()                     ▶ Play: the palette drift starts on the beat again (the scene host's Play)
+// 06-beat.js is a classic (UMD) script: imported here for its side effect, it sets globalThis.LeniaBeat, which this
+// module reads (the page keeps its own <script src> too). scene.html?s=06-lenia-effects runs it through HOST below.
+import './06-beat.js';
 
 // kick → blob fires when the kick envelope rises past this. A downbeat (vel 1) stays above
 // 0.75 for ~35 ms, so even a 30 fps frame catches it; other kicks (vel 0.7) peak at ~0.61.
@@ -724,9 +726,11 @@ export function createScene() {
 
   function init(glIn, opts = {}) {
     gl = glIn;
+    // the scene host (HOST below) gives the canvas size and ?lights as true / false; the page its lights object
+    const hosted = opts.width !== undefined;
     SIZE = opts.size === 512 ? 512 : 256;   // grid is SIZE × SIZE, wrapping
     BRUSH = 10 * SIZE / 256;                // finger brush radius in texels
-    lights = opts.lights;
+    lights = hosted ? LeniaBeat.lightsNew(false) : opts.lights;
     for (const [k, key] of Object.entries(AUTO_URL)) {   // tuning from the URL, for QA sweeps
       const v = parseFloat(opts[k]);
       if (Number.isFinite(v)) AUTO[key] = v;
@@ -768,6 +772,9 @@ export function createScene() {
     // ---------- Kernel texture ----------
     // Ring of radius R: weight exp(4 − 1/(r(1−r))) at r = distance/R, zero outside, sum 1.
     kernelTex = gl.createTexture();
+
+    // hosted: the page's loadFromUrl tail (its params part is HOST.setup's) and the page's first resize, in its order
+    if (hosted) { lights.on = opts.lights === true; seed(5); resize(opts.width, opts.height); }
   }
 
   // the canvas's new size: the two trail textures, rebuilt
@@ -878,6 +885,8 @@ export function createScene() {
     return false;
   }
   function release() { return false; }
+  // ▶ Play (the scene host's; the page calls palDrift.sync() itself)
+  function reset() { palDrift.sync(); }
 
   function dispose() {
     if (!gl) return;
@@ -889,13 +898,14 @@ export function createScene() {
 
   return {
     id: '06-lenia-effects', title: '06 · Lenia + effects',
-    init, resize, frame, press, release, dispose, seed,
+    init, resize, frame, press, release, reset, dispose, seed,
     params, auto, maps, pointer, activePointers, palDrift,
     fxLine, autoLine, mapsLabel,
     qa: {
       get nobeat() { return qaNow.nobeat; }, get beat() { return qaNow.beat; }, get lights() { return qaNow.lights; },
       get view() { return view; }, get blobs() { return blobs; }, get size() { return SIZE; },
       get precisionLabel() { return precisionLabel; }, get seededAt() { return seededAt; }, fakeBeatGain,
+      setLights: on => { lights.on = !!on; return lights.on; },   // the page's __qa.setLights, for the host
     },
   };
 }
@@ -921,4 +931,94 @@ const scene = createScene();
 export default {
   ...scene,
   inputs: DETAIL, macros: MACROS, triggers: TRIGGERS,
+};
+
+// ---------- the scene host's adapter (docs/CELLULAR_VIZ_BRIEF_SCENE_HOST.md, stage 2, tier 3; the shape host/adapters.js
+// checks): scene.html?s=06-lenia-effects runs this module as 06-lenia-effects.html does. Everything here is copied from
+// that page's script; the page stays as it is.
+//   size      the page's 1024x1024 cap (maxSize): the browser stretches it to the stage, as on the page
+//   seed      none: every Orbium, blob, cut and painted noise comes from Math.random, random on each load, as on the
+//             page (?seed= is not read)
+//   energy    the scene's own (ownEnergy): its audio.read() steps the energy once a frame, as on the page
+//   drop      none: Lenia stays report-only (the user, 10 Dec): setup takes the host's drop hook away again
+//   the clock's settings are the scene's params (the page hands its params to Clock.create): the host's params read
+//   and write the groove fields through to them, so the BPM slider and Mute reach the scene as the page's do
+const CLOCK_KEYS = ['bpm', 'bpb', 'swing', 'human', 'muted', 'kick', 'snare', 'hat'];
+const SLIDERS = ['bpm', 'bpb', 'swing', 'human', 'T', 'mu', 'sigma', 'fill', 'thin', 'refill',
+  'fxBloom', 'fxEmboss', 'fxSheen', 'fxPal', 'fxZoom', 'fxDecay', 'fxBulge'];   // the page's slider names
+const GROOVE = ['bpm', 'bpb', 'swing', 'human'];
+const cleanPattern = s => (String(s).toLowerCase().replace(/[^x]/g, '.') + '.'.repeat(16)).slice(0, 16);
+const meter = v => '█'.repeat(Math.round(v * 8)).padEnd(8, '·');   // the page's HUD level meter
+export const HOST = {
+  title: '06 · Lenia + effects', hudName: '06 lenia effects', surface: 'lenia',
+  theme: { text: '#e8eef5', h3: '#9fb0c3', label: '#9fb0c3', border: '#2a3647', button: '#121a26', on: '#24496b', onBorder: '#4f86b8', link: '#7fb4e6' },
+  drop: [16, 0], lanes: BEAT_LANES, knobs: {}, macroAliases: [], maxSize: [1024, 1024],
+  ownEnergy: true,   // the scene steps audio-in's energy itself (audio.read(), once a frame, as the page): the host does not
+  // init's options: ?size and ?lights by the page's rules (setup), Auto's tuning as the page's text (init parses it)
+  detail: [['size', 256, 512, 256], ['lights', false], ...Object.keys(AUTO_URL).map(k => [k, ''])],
+  // the page's loadFromUrl, its params part (seed(5) is init's, after the GL setup, as on the page)
+  setup({ q, win, params, scene: S }) {
+    delete win.__qaNextDrop; if (win.__qa) delete win.__qa.forceDrop;   // report-only: no drop hook
+    const P = S.params, has = k => q(k) !== null;
+    params.size = q('size') === '512' ? 512 : 256; params.lights = q('lights') === '1';
+    Object.assign(P, PRESETS[PRESETS[q('preset')] ? q('preset') : 'four'], { preset: PRESETS[q('preset')] ? q('preset') : 'four' });
+    Object.assign(P, LOOKS[LOOKS[q('look')] ? q('look') : 'glow'], { look: LOOKS[q('look')] ? q('look') : 'glow' });
+    let changed = false, fxChanged = false;
+    for (const name of SLIDERS) {
+      const v = parseFloat(q(name));
+      if (Number.isNaN(v) || v === P[name]) continue;
+      P[name] = v;
+      if (GROOVE.includes(name)) changed = true;
+      if (name.startsWith('fx')) fxChanged = true;
+    }
+    for (const name of FX_FLAGS) {
+      if (!has(name)) continue;
+      const flag = q(name) === '1' ? 1 : 0;
+      if (flag !== P[name]) { P[name] = flag; fxChanged = true; }
+    }
+    if (fxChanged) P.look = 'custom';
+    for (const lane of ['kick', 'snare', 'hat']) {
+      if (!has(lane)) continue;
+      const p = cleanPattern(q(lane));
+      if (p !== P[lane]) { P[lane] = p; changed = true; }
+    }
+    if (q('padBars') === '4') P.padBars = 4;
+    for (const name of Object.keys(S.maps)) if (has(name)) S.maps[name] = q(name) === '1';
+    P.muted = q('muted') === '1';
+    if (q('auto') === '0') S.auto.on = false;
+    P.hudShort = q('hud') === 'short';
+    { const n = parseInt(q('beatKnob'), 10), g = parseFloat(q('beatGain'));
+      P.beatKnob = n >= 1 && n <= 8 ? n : 1; P.beatGain = Number.isFinite(g) ? Math.max(0, Math.min(LeniaBeat.C.G_MAX, g)) : null; }
+    if (changed) P.preset = 'custom';
+    for (const k of CLOCK_KEYS) Object.defineProperty(params, k, { get: () => P[k], set: v => { P[k] = v; }, enumerable: true, configurable: true });
+    return null;
+  },
+  // the page's frame input: its rAF time, the clock, and audio-in as the scene calls it: read() first, then due(),
+  // which hands back the hits the host just took (host/loop.js calls audio.due(lanes) before this)
+  beforeFrame(input, { hits, audio, clock }) {
+    return { now: input.now, clock, audio: { read: () => audio.read(), due: () => hits, get bw() { return audio.bw; }, get energy() { return audio.energy; } } };
+  },
+  hud: () => '',
+  hudLine({ v, clock, fps }) {
+    const P = scene.params, auto = scene.auto, { L, muEff, sigmaEff } = v;
+    const state = clock.playing ? '▶' : (clock.ctx ? '■' : 'tap ▶ Play');
+    return P.hudShort
+      ? `${P.preset} · ${P.bpm} bpm · ${state} · ${fps} fps · ` +
+        (auto.on ? `cover ${(Math.max(0, auto.coverSmooth) * 100).toFixed(0)}% · ${auto.note}` : 'auto off')
+      :
+      `metronome · ${P.preset} · ${P.bpm} bpm ${P.bpb}/4 · ${state} · beat weight ${L.w.toFixed(2)}\n` +
+      `kick  ${meter(L.kick)} ${L.kick.toFixed(2)}   beat ${L.beatPhase.toFixed(2)}\n` +
+      `snare ${meter(L.snare)} ${L.snare.toFixed(2)}   bar  ${L.barPhase.toFixed(2)}\n` +
+      `hat   ${meter(L.hat)} ${L.hat.toFixed(2)}\n` +
+      `pad   ${meter(L.pad)} ${L.pad.toFixed(2)}   ${scene.qa.blobs} blobs\n` +
+      `R ${P.R} T ${P.T} μ ${muEff.toFixed(4)} σ ${sigmaEff.toFixed(4)}\n` +
+      `${scene.qa.size}² ${scene.qa.precisionLabel} · ${fps} fps\n` +
+      scene.autoLine() + '\n' +
+      scene.fxLine();
+  },
+  // the page's own __qa rows: this frame's nobeat, beat and lights, setLights, and the beat gain's stand-in g
+  qa: ({ S }) => ({
+    get nobeat() { return S.nobeat; }, get beat() { return S.beat; }, get lights() { return S.lights; },
+    setLights: on => S.setLights(on), fakeBeatGain: g => S.fakeBeatGain(g),
+  }),
 };
