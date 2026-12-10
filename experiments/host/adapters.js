@@ -92,6 +92,7 @@ export function checkAdapter(a) {
   for (const k of ['hud', 'qa']) if (typeof a[k] !== 'function') return `HOST.${k} must be a function`;
   if (a.maxSize !== undefined && !(Array.isArray(a.maxSize) && a.maxSize.length === 2 && a.maxSize.every(n => Number.isInteger(n) && n >= 1)))
     return 'HOST.maxSize must be [w, h], whole numbers of pixels, when given (the drawing buffer\'s cap; else 3840x2160)';
+  if (a.ownEnergy !== undefined && typeof a.ownEnergy !== 'boolean') return 'HOST.ownEnergy must be true or false when given (the scene calls audio.read() itself)';
   for (const k of ['setup', 'qaTail', 'hudLine', 'controls', 'beforeFrame', 'seed']) if (a[k] !== undefined && typeof a[k] !== 'function') return `HOST.${k} must be a function when given`;
   return null;
 }

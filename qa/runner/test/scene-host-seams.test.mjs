@@ -6,6 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bootHost, checkAdapter } from '../../../experiments/scene-host.js';
+import { readdirSync, readFileSync } from 'node:fs';
 
 function fakeEl(id) {
   const listeners = {};
@@ -41,7 +42,8 @@ function fakeClock() {
   return { create: () => c, c };
 }
 const fakeAudioIn = (hits = () => []) => {
-  const a = { now: 1, bw: { w: 1 }, start() { return a; }, forceConfidence() {}, frameStart() {}, due: () => hits(), beatWeight: () => 1, readEnergy: () => ({ kick: 0 }), stop() {} };
+  const a = { now: 1, bw: { w: 1 }, steps: 0, start() { return a; }, forceConfidence() {}, frameStart() {}, due: () => hits(), beatWeight: () => 1,
+    readEnergy: () => { a.steps++; return { kick: 0, steps: a.steps }; }, read: () => { a.steps++; return { kick: 0 }; }, get energy() { return { kick: 0, steps: a.steps }; }, stop() {} };
   return { create: () => a, qa: (x, t) => t };
 };
 // a bare scene: no reset, no release, no setRenderScale, and a view with no render size (as 16 and 26 have)
@@ -56,13 +58,14 @@ const HOST = extra => ({
   hud: () => '', qa: () => ({}), ...extra,
 });
 async function boot(search, { host, scene, random = null, hits, withRelease = false } = {}) {
+  const AudioIn = fakeAudioIn(hits);
   if (withRelease) scene.release = (i) => { scene.released = (scene.released || []).concat(i); return true; };
   const mod = { default: scene, MACROS: [{ slot: 'macro1', name: 'density', label: 'density', default: 0.5 }],
     TRIGGERS: [{ slot: 'trigger1', name: 'burst', label: 'burst', key: 'Z' }, { slot: 'trigger2', name: 'freeze', label: 'freeze', key: 'C' }], intensityOf: x => x, HOST: host };
   const win = fakeWin(`?s=98-bare${search}`, { random }), doc = fakeDoc(), Clock = fakeClock();
-  const h = await bootHost({ window: win, document: doc, Clock, AudioIn: fakeAudioIn(hits), importer: async () => mod });
+  const h = await bootHost({ window: win, document: doc, Clock, AudioIn, importer: async () => mod });
   assert.ok(!h.failed, String(h.errors));
-  return { win, doc, host: h, clock: Clock.c };
+  return { win, doc, host: h, clock: Clock.c, audio: AudioIn.create() };
 }
 
 test('host seams: Play starts a scene that has no reset; the HUD of a view with no render size does not throw', async () => {
@@ -206,4 +209,31 @@ test('host seams: maxSize caps the drawing buffer (a page that drew at 1024x1024
   }
   for (const bad of [[1024], [0, 10], [1024.5, 10], '1024x1024', [1024, '1024']]) assert.match(checkAdapter(HOST({ maxSize: bad })), /HOST\.maxSize/);
   assert.equal(checkAdapter(HOST({ maxSize: [1024, 1024] })), null);
+});
+
+test('host seams: ownEnergy, the scene steps the energy once a frame through audio.read(), the loop does not as well', async () => {
+  for (const ownEnergy of [true, undefined]) {
+    const { log, scene } = bare();
+    scene.frame = input => { log.frames.push(input); input.audioIn.read(); };
+    const beforeFrame = (input, ctx) => ({ ...input, audioIn: ctx.audio });
+    const { win, host, audio } = await boot('', { host: HOST({ beforeFrame, ...(ownEnergy === undefined ? {} : { ownEnergy }) }), scene });
+    win.tick(); win.tick(); win.tick();
+    assert.equal(audio.steps, ownEnergy ? 3 : 6, ownEnergy ? 'once a frame: the scene\'s read()' : 'without the flag the loop steps as before (readEnergy, then the scene\'s read)');
+    assert.equal(typeof log.frames[0].energy, 'object');
+    host.dispose();
+  }
+  assert.match(checkAdapter(HOST({ ownEnergy: 1 })), /HOST\.ownEnergy/); assert.equal(checkAdapter(HOST({ ownEnergy: true })), null);
+});
+
+test('host seams: every hosted module that steps audio-in itself (audio.read() or readEnergy()) declares ownEnergy: true', async () => {
+  const dir = new URL('../../../experiments/', import.meta.url);
+  const own = [];
+  for (const f of readdirSync(dir).filter(f => /^\d{2}-.*\.mjs$/.test(f))) {
+    const src = readFileSync(new URL(f, dir), 'utf8');
+    if (!/^export const HOST = \{/m.test(src) || !/\baudio\.read\(\)|\.readEnergy\(\)/.test(src)) continue;
+    const { HOST: H } = await import(new URL(f, dir));
+    assert.equal(H.ownEnergy, true, `${f} steps the energy itself; without ownEnergy the loop steps it a second time each frame`);
+    own.push(f);
+  }
+  assert.ok(own.includes('26-lattice-gas.mjs'), String(own));
 });
