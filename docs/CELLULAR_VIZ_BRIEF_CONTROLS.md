@@ -178,7 +178,7 @@ columns 5 to 8):
 | The slot's second fader (2, 6) | only bridged to Resolume | beat strength |
 | The slot's third fader (3, 7) | only bridged to Resolume | the scene's amount |
 | The slot's fourth fader (4, 8) | only bridged to Resolume | a value |
-| Four buttons | none | actions, switches, a choice's "next" (see the open question) |
+| Four buttons (the lower row on its scene page) | none | actions, switches, a choice's "next" |
 | A pad: two knobs as x and y, and a button | none | one gesture |
 
 The bridge to Resolume keeps sending everything it sends today. A
@@ -212,22 +212,33 @@ switch on it is on.
   keys stop reaching the scene) are fixed in their own pull request,
   not here.
 
-## Open question for the user, before stage 2
+## The buttons: two pages for the lower row (the user, 11 Dec)
 
-**Which four buttons per slot?** Both button rows are taken: the
-upper by hold, auto-hold, slot steps and beat source; the lower by
-the beat's hand fixes (tap, flip, ÷2, ×2, nudge, set 1, restart).
+Both button rows were taken: the upper by hold, auto-hold, slot
+steps and beat source; the lower by the beat's hand fixes (tap,
+flip, ÷2, ×2, nudge −, nudge +, set 1, restart). The user chose
+paging over holding Shift: "Page down yes."
 
-- **A. Two pages for the lower row (the owner's pick).** Page down:
-  the lower row is the scenes' actions, 1 to 4 slot A, 5 to 8 slot B,
-  lit in the slots' colours. Page up: the hand fixes, as today. The
-  page buttons are free now and their lights show which page is on.
-  With madmom steering, the hand fixes are the rarer need.
-- **B. Shift.** Hold Shift and the lower row is the scenes' actions.
-  Nothing moves, but every action is a two-hand press and a held
-  action is awkward.
-
-Stage 1 does not depend on the answer.
+- **Page down: the scene page.** The lower row is the scenes'
+  buttons: 1 to 4 for the scene in slot A, 5 to 8 for the scene in
+  slot B. A button with something mapped is lit in its slot's colour
+  (blue A, orange B), dimly for an action, fully while a switch on
+  it is on; one with nothing mapped is dark and does nothing.
+- **Page up: the beat page.** The lower row is the hand fixes,
+  exactly as today, lights included.
+- **Which page is on is always visible:** the page-down button is lit
+  on the scene page, the page-up button on the beat page, and the
+  device's display names the page for a moment when it changes.
+- **The controller starts on the beat page**, as it behaves today,
+  so nothing changes for a show until page down is pressed. The
+  conductor remembers the page across its own reload.
+- **Nothing is held across a page change.** If the page changes
+  while a button is down, the host releases what that button held (a
+  hold switch goes off; a restart being held is dropped), so no
+  press is ever stuck on a page that is no longer shown.
+- The upper row does not page. Hold, auto-hold, the slot steps and
+  the beat source are reachable on both pages.
+- Shift stays unused.
 
 ## Stages
 
@@ -237,8 +248,9 @@ Stage 1 does not depend on the answer.
    monitor's list with names and live values. **Proof: nothing
    changes.** The frozen records of every hosted scene pass
    untouched, and each scene's knobs do what they did.
-2. **Actions on the controller** (after the user's answer above),
-   with press and release, the lights, and the monitor's marks.
+2. **Actions and switches on the controller:** the lower row's two
+   pages, with press and release, the lights, and the monitor's
+   marks.
    Every hosted scene's actions are reachable with the stage never
    focused.
 3. **The rest of the controller as values:** relative knobs, rows 2
@@ -259,6 +271,9 @@ Stage 1 does not depend on the answer.
   switch survives a scene reload; a hold turns off at the release
   and when the scene is switched away while held; a gesture always
   ends.
+- Node tests for the pages: the beat page behaves as today, byte
+  for byte to the device; the scene page sends no hand fix; a page
+  change releases a held button; the page survives a reload.
 - Node tests for the mapping: a declared layout with no `map`; a
   `map` that overrides it; an unknown name in a `map` is reported
   once and ignored; slot B's half; a relative knob's steps (up from
