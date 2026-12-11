@@ -12,7 +12,7 @@
 //                                         caller sends what ask(t) returns (one time-ask, or null) and feeds the
 //                                         relay's { type: 'time' } answers to onTime. Asks unanswered for `timeout` ms
 //                                         are dropped.
-//   RelayLib.onceFilter(keep)          -> { first(msg) }: commands (COMMAND_TYPES: panic, slot, jump) that carry an id
+//   RelayLib.onceFilter(keep)          -> { first(msg) }: commands (COMMAND_TYPES: panic, slot, jump, button) that carry an id
 //                                         are applied once: false for an id already seen (a resend after a
 //                                         reconnect, or the same command by channel and socket); the last `keep` ids
 //   RelayLib.seqGate()                 -> { fresh(msg) }: false for a relay message whose seq is not newer than the
@@ -29,7 +29,7 @@
   const BACKOFF_MIN_MS = 250, BACKOFF_MAX_MS = 8000;
   const OFFSET_SAMPLES = 5, OFFSET_EVERY_MS = 30000, OFFSET_TIMEOUT_MS = 2000;
   const STALE_MS = 2000, ONCE_KEEP = 256;
-  const COMMAND_TYPES = ['panic', 'slot', 'jump'];
+  const COMMAND_TYPES = ['panic', 'slot', 'jump', 'button'];   // button: the controller's scene page (controls, stage 2)
 
   function backoffMs(attempt, rand) {
     const n = Math.max(0, Math.min(30, Math.floor(Number(attempt) || 0)));

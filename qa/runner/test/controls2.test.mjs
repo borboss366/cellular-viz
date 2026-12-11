@@ -18,6 +18,7 @@ import { resolveMap, createButtons, createPublisher, suggested, BUTTONS, BLINK_M
 import { adapterFor, checkAdapter } from '../../../experiments/host/adapters.js';
 import { bootHost } from '../../../experiments/scene-host.js';
 import * as C from '../../../experiments/conductor.mjs';
+import * as R from '../../beat-relay.mjs';
 
 const require = createRequire(import.meta.url);
 const M = require('../../../experiments/midi-controller.js');
@@ -25,6 +26,8 @@ const Clock = require('../../../experiments/clock.js');
 const SetLib = require('../../../experiments/set.js');
 const SlotLib = require('../../../experiments/slot.js');
 const MonitorLib = require('../../../experiments/stage-monitor.js');
+const Link = require('../../../experiments/shared-link.js');
+const Lib = require('../../../experiments/relay-lib.js');
 const read = f => fs.readFileSync(new URL(f, import.meta.url), 'utf8');
 const SET = JSON.parse(read('../../../experiments/set.json'));
 const MAIN_RUN = JSON.parse(read('./fixtures/controls2/beat-page-main.json'));
@@ -184,6 +187,31 @@ test('controls 2, the message: the conductor sends { type: "button", slot, n, do
   const c = C.controlsFrom({ type: 'controls', slot: 'B', controls: [{ knob: 5, name: 'beat' }], buttons: [{ button: 5, name: 'burst', kind: 'action', on: false }, { button: 9, name: 'x' }, { button: 6, name: 'lights', kind: 'switch', on: true }] });
   assert.deepEqual(c.buttons, [{ button: 5, name: 'burst', kind: 'action', on: false }, { button: 6, name: 'lights', kind: 'switch', on: true }]);
   assert.deepEqual(C.controlsFrom({ type: 'controls', slot: 'A', controls: [] }).buttons, [], 'a slot from before stage 2: no buttons');
+});
+
+test('controls 2, the message over conduct-serve: a scene that hears both the channel and the relay applies each press once (review #495)', () => {
+  // the conductor's link sends every message on the channel and the socket; a Chrome window hears both copies
+  const relay = R.createRelay({ pingMs: 0 }), sockets = [];
+  class WS { constructor() { this.readyState = 0; sockets.push(this); } open() { this.readyState = 1; if (this.onopen) this.onopen({}); }
+    recv(m) { if (this.onmessage) this.onmessage({ data: typeof m === 'string' ? m : JSON.stringify(m) }); } close() { this.readyState = 3; } }
+  const chan = () => ({ peer: null, onmessage: null, postMessage(m) { if (this.peer && this.peer.onmessage) this.peer.onmessage({ data: JSON.parse(JSON.stringify(m)) }); }, close() {} });
+  const pubCh = chan(), sceneCh = chan(); pubCh.peer = sceneCh;
+  const opts = { WebSocket: WS, url: 'ws://relay', now: () => 1e6, setTimeout: () => 0, clearTimeout: () => {}, measureConductor: false };
+  const pubLink = Link.create({ channel: pubCh, ...opts }), sceneLink = Link.create({ channel: sceneCh, ...opts });
+  const [ps, ss] = sockets;
+  ps.send = text => { const out = relay.pass(text, ans => ps.recv(ans)); if (out) ss.recv(out); };
+  ss.send = text => { relay.pass(text, ans => ss.recv(ans)); };
+  ps.open(); ss.open();
+  const P = page();
+  sceneLink.onmessage = e => P.b.message(e.data);
+  let t = 0;
+  const pub = Clock.publish({ jumps: [] }, { post: m => pubLink.postMessage(m), timers: false, epochNow: () => ++t });
+  pub.button('A', 3, true); pub.button('A', 3, false);   // the lights switch: one tap
+  pub.button('A', 1, true); pub.button('A', 1, false);   // the burst action: one tap
+  assert.equal(P.value('lights').value, true, 'one tap: on, not flipped back off by the socket\'s copy');
+  assert.deepEqual(P.calls.filter(c => c[0] === 'press' && c[1] === 1).length, 1, 'the action fires once');
+  assert.equal(sceneLink.state.dropped.repeat, 4, 'each of the four messages came twice and passed once');
+  assert.deepEqual(Lib.COMMAND_TYPES, R.COMMAND_TYPES, 'the page and the relay agree on the commands');
 });
 
 // ---------------------------------------------------------------- the kinds, in the scene's page
