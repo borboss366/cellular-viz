@@ -99,6 +99,13 @@
       }
     }
   ],
+  "shared": {
+    "variants": [
+      "hodge-kaleidoscope",
+      "lenia-effects"
+    ],
+    "default": false
+  },
   "values": {
     "hostErrors": "__qa.errors ? __qa.errors.length : -1",
     "knobs": "window.__controls ? window.__controls.controls.map(c => c.knob + ' ' + c.name).join(',') : ''",

@@ -161,3 +161,5 @@ qa-audio/
 
 # What a phone-steered builder shows over the home network (docs/AGENT_MAC_BUILDERS.md)
 /out/
+__pycache__/
+*.pyc

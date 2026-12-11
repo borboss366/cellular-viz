@@ -113,11 +113,11 @@ export function resolveMap({ search, mod, adapter = {}, slot = null, report = ()
 // the conductor's shape (slot.js's controls message): [{ knob, name }] by knob
 export const knobList = resolved => resolved.list.filter(x => x.knob).map(x => ({ knob: x.knob, name: x.name })).sort((a, b) => a.knob - b.knob);
 
-// this frame's value 0..1 of a control on a knob: what the scene got (beat: its gain over G_MAX 3), else the knob
+// this frame's value 0..1 of a control on a knob: beat, its gain over G_MAX 3; any other range, the knob's position
+// (the frame's c.thick, c.mix are already in the scene's own units: Neon Lines' 0.25..4, Lattice Gas's 1..6)
 const unit = x => (typeof x === 'number' && Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : null);
 function valueOf(x, c, clock) {
   if (x.name === 'beat' && c && Number.isFinite(c.beatGain)) return unit(c.beatGain / 3);
-  if (c && unit(c[x.name]) !== null) return unit(c[x.name]);
   try { return unit(clock && Array.isArray(clock.knobs) ? clock.knobs[x.knob - 1] : null); } catch (e) { return null; }
 }
 

@@ -216,11 +216,11 @@ test('controls 1, the monitor\'s message: window.__controls at most every 250 ms
   let sent = 0;
   for (let t = 1000; t < 3000; t += 1000 / 60) { const before = win.__controls; pub.tick(t, { beatGain: 1.5, speed: 0.25 }, clock); if (win.__controls !== before) sent++; }
   assert.ok(sent >= 7 && sent <= 8, `2 s of frames at 60 fps: ${sent} messages (at most one per ${PUBLISH_MS} ms)`);
-  // beat: its gain over 3; speed: what the scene got this frame; turn (not in the frame's controls): the knob itself
-  assert.deepEqual(win.__controls.controls.map(c => c.value), [0.5, 0.25, 0.9]);
+  // beat: its gain over 3; speed and turn: the knob's position (the frame's speed 0.25 is in the scene's units, #491 review)
+  assert.deepEqual(win.__controls.controls.map(c => c.value), [0.5, 0.2, 0.9]);
   assert.equal(win.__controls.slot, 'B'); assert.equal(win.__controls.scene, '29-x');
   // the monitor's rows, and where it finds the message (the slot's scene frame, as it finds the canvas)
-  assert.deepEqual(MonitorLib.controlRows(win.__controls).map(x => [x.control, x.name, x.pct]), [['knob1', 'beat', 50], ['knob2', 'speed', 25], ['knob3', 'turn', 90]]);
+  assert.deepEqual(MonitorLib.controlRows(win.__controls).map(x => [x.control, x.name, x.pct]), [['knob1', 'beat', 50], ['knob2', 'speed', 20], ['knob3', 'turn', 90]]);
   assert.deepEqual(MonitorLib.controlRows(null), []);
   assert.deepEqual(MonitorLib.controlRows({ controls: [{ control: 'knob2', name: 'xé', value: NaN }] }), [{ control: 'knob2', name: 'x', label: '', pct: null }], 'plain ASCII, no value: no bar');
   const layer = { contentWindow: { __slot: { frame: { contentWindow: win } } } };
