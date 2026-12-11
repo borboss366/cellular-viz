@@ -86,7 +86,7 @@ adapter. Gestures are new and optional. The exact export is the
 builder's to shape; it must be data (a list of names, labels, kinds,
 defaults), readable without running the scene.
 
-The beat knob stays what it is for every scene: the value `beat`.
+Beat strength is the value `beat` in every scene, as now.
 
 ### What the set maps
 
@@ -106,8 +106,64 @@ The set's entry maps controls to those names, replacing the
 - The mapping is resolved in the scene's page by the host, which
   already knows its slot and its entry. The conductor goes on
   sending what the controller does; it does not learn about scenes.
-- Soft pick-up stays as it is: a knob takes a value over only when
-  it is moved, so switching scenes never makes a value jump.
+
+### Positions: a knob follows the scene, a fader is where it is
+
+The user, 11 Dec: after a scene change, "the next scene I wanted to
+increase knob I had to move it lower at first." The cause: the
+device's knobs turn without end, but in the mode we use the device
+keeps a position for each, 0 to 127, and stops sending at either
+end. A knob left at the top by the last scene cannot go up for the
+next one. The pick-up in `host/knobs.js` hides the jump and cannot
+hide the stop.
+
+- **Knobs run in relative mode.** The device then sends steps (up or
+  down, faster when turned fast) and holds no position. The host
+  holds each value: a step up always raises it from where the scene
+  has it, and there is no end stop to run into. Row 1's relative
+  mode was checked on the hardware on 15 Nov
+  (`experiments/lcxl3.map.json`, "relative"); rows 2 and 3 are
+  written there as unverified and are checked first.
+  - A full turn of the knob covers the whole range of a value, at
+    the speed the hand turns. The builder proposes the steps per
+    unit; the user sets it by feel in the session.
+  - With relative knobs the pick-up is not needed for them and goes.
+- **Faders are where they are.** A fader cannot be moved by the
+  software, so a fader's value belongs to the **slot**, not to the
+  scene: when a scene is switched in, it takes each fader's present
+  position as its value at once. Nothing to pick up, nothing jumps
+  later, and the hand always finds the value where the fader is.
+  The device reports a fader only when it moves, so the conductor
+  remembers the last position of each and hands it on.
+- So the layout follows from the hardware: **what should stay put
+  when the scene changes goes on a fader; what belongs to one scene
+  goes on a knob.**
+
+### Strength and density on the faders
+
+The user, 11 Dec: "For the strength and density sliders seem to be
+a better choice."
+
+- **Beat strength moves to the slot's second fader** (2 for slot A,
+  6 for slot B), beside the level on the first. It then stays where
+  the hand left it across scene changes, as the level does.
+- **A scene's amount** (density, crowd, how many) goes on the slot's
+  third fader when the scene has one; the scene marks that value as
+  its amount.
+- The fourth fader is the map's to give.
+- Knob 1 of the slot's row is free again and becomes an ordinary
+  value.
+- The four scenes not on the host keep beat strength on knob 1
+  until they are hosted. The monitor says so under their picture,
+  so the user is not left guessing.
+
+### The device's own display
+
+The controller has a small text display the page can write to
+(`lcxl3.map.json`, "display"). When a control is touched, it shows
+that control's name and value for a moment ("A speed 0.62"), then
+goes back to what it shows today. The user reads the name where his
+hand is.
 
 ### The controls a slot has
 
@@ -116,11 +172,12 @@ columns 5 to 8):
 
 | Control | Today | In this design |
 |---|---|---|
-| Knob row 1, first of the four | beat | beat, unchanged |
-| Knob row 1, the other three | the scene's `…Knob` options | values |
+| Knob row 1, four | beat, and the scene's `…Knob` options | values (beat moves to a fader) |
 | Knob rows 2 and 3, four each | only bridged to Resolume | values |
 | The slot's first fader (1, 5) | the slot's level on the stage | unchanged |
-| The slot's other three faders | only bridged to Resolume | values |
+| The slot's second fader (2, 6) | only bridged to Resolume | beat strength |
+| The slot's third fader (3, 7) | only bridged to Resolume | the scene's amount |
+| The slot's fourth fader (4, 8) | only bridged to Resolume | a value |
 | Four buttons | none | actions, switches, a choice's "next" (see the open question) |
 | A pad: two knobs as x and y, and a button | none | one gesture |
 
@@ -184,8 +241,9 @@ Stage 1 does not depend on the answer.
    with press and release, the lights, and the monitor's marks.
    Every hosted scene's actions are reachable with the stage never
    focused.
-3. **The rest of the controller as values:** knob rows 2 and 3 and
-   the three faders per slot. Then the user's three wishes, as map
+3. **The rest of the controller as values:** relative knobs, rows 2
+   and 3, the three faders per slot with beat strength and the
+   amount on them, the device's display. Then the user's three wishes, as map
    lines and declarations: Neon Lines' shape rate on a knob; Hodge's
    dive on a fader and next shape on a button.
 4. **Gestures.** The host delivers them; one scene takes one as the
@@ -203,7 +261,9 @@ Stage 1 does not depend on the answer.
   ends.
 - Node tests for the mapping: a declared layout with no `map`; a
   `map` that overrides it; an unknown name in a `map` is reported
-  once and ignored; slot B's half; pick-up across a scene switch; a
+  once and ignored; slot B's half; a relative knob's steps (up from
+  any value, clamped at the ends, fast turns); a fader's remembered
+  position taken at a scene switch; a
   held action gets its release even when the scene is switched away
   while it is held.
 - A test that walks the set: every hosted entry's map names only
