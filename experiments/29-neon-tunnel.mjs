@@ -384,6 +384,19 @@ export const TRIGGERS = [
   { slot: 'trigger2', name: 'shape', label: 'next shape', key: 'X', mode: 'tap', timing: 'now', repeats: 'ignore', attackMs: 0, decayMs: 2000 },
   { slot: 'trigger3', name: 'colours', label: 'next colours', key: 'C', mode: 'tap', timing: 'now', repeats: 'ignore', attackMs: 0, decayMs: 500 },
 ];
+// controls, stage 1 (docs/CELLULAR_VIZ_BRIEF_CONTROLS.md; host/map.js reads it): what this scene can be told, as data.
+// Beat first, then MACROS as ranges and TRIGGERS as actions, under their names. The order is the scene's own
+// layout: knob1-4 take the first four ranges unless the set's map says otherwise.
+export const CONTROLS = [
+  { name: 'beat', label: 'beat strength', kind: 'range', default: 0.5 },
+  { name: 'speed', label: 'speed (rings a beat)', kind: 'range', default: 0.5 },
+  { name: 'turn', label: 'turn', kind: 'range', default: 0.6 },
+  { name: 'change', label: 'change (every … bars)', kind: 'range', default: 0.25 },
+  { name: 'intensity', label: 'intensity', kind: 'range', default: 0.5 },
+  { name: 'recentre', label: 'recentre', kind: 'action' },
+  { name: 'shape', label: 'next shape', kind: 'action' },
+  { name: 'colours', label: 'next colours', kind: 'action' },
+];
 export const DETAIL = [
   { name: 'seed', type: 'long', default: 1, min: 1, max: 1e6 },
   { name: 'renderScale', type: 'float', default: 0.5, min: 0.25, max: 1 },

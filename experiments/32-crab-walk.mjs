@@ -24,8 +24,8 @@
 // (a crab at one edge shows at the other), into a float target; then a bloom chain (4 downsamples) and the final pass: the sand under it all (ripples and the tide line, lit a little by
 // the blurred glow), tone map, sRGB by hand, ±0.5/255 dither. Nothing about a crab is computed here.
 import * as M from './32-crab-walk-math.mjs';
-import { MACROS, TRIGGERS, DETAIL, HOST } from './32-crab-walk-host.mjs';
-export { MACROS, TRIGGERS, DETAIL, HOST };
+import { MACROS, TRIGGERS, CONTROLS, DETAIL, HOST } from './32-crab-walk-host.mjs';
+export { MACROS, TRIGGERS, CONTROLS, DETAIL, HOST };
 
 const L = M.LAYOUT, F = M.CRAB_FLOATS;
 const hexToSrgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);

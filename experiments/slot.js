@@ -99,10 +99,19 @@
     const switches = [];
     const url = i => SetLib.buildUrl(set, set.scenes[i], Object.assign(slotKnobs(set, set.scenes[i], slot), o.inLabel ? { in: o.inLabel } : {}, o.over || {}));
     let controlsSent = 0;
+    // a scene on the scene host says its knobs itself (host/map.js: its window's __controls, slot B's half in): its
+    // set entry has a map, not *Knob params. Until it has started, the entry's *Knob params (the beat) stand in
+    function pageControls() {
+      try {
+        const c = frame && frame.contentWindow && frame.contentWindow.__controls;
+        return c && Array.isArray(c.controls) ? c.controls.filter(x => x && Number.isInteger(x.knob)).map(x => ({ knob: x.knob, name: x.name })).sort((a, b) => a.knob - b.knob) : null;
+      } catch (e) { return null; }
+    }
+    const knobsNow = () => pageControls() || controls(set, set.scenes[index], slot);
     // the scene's knobs to the conductor (its controls line, the LEDs)
     function sendControls() {
       if (!o.channel || typeof o.channel.postMessage !== 'function') return null;
-      const sc = set.scenes[index], m = { type: 'controls', v: 1, slot, scene: sc.name || sc.page, controls: controls(set, sc, slot) };
+      const sc = set.scenes[index], m = { type: 'controls', v: 1, slot, scene: sc.name || sc.page, controls: knobsNow() };
       try { o.channel.postMessage(m); controlsSent++; } catch (e) { return null; }
       return m;
     }
@@ -147,6 +156,7 @@
       loading = false;
       if (timedOut) sw.timeout = true; else sw.lockedAt = now();
       setCover(panicMode === 'blackout');
+      if (pageControls()) sendControls();   // a hosted scene's own knobs, now that it runs
     }
     function locked(w) {
       try { const s = w && w.__qa && w.__qa.sharedClock; return !!(s && s.state === 'locked'); } catch (e) { return false; }
@@ -198,7 +208,7 @@
       get frame() { return frame; },
       get qa() {
         return { slot, index, scene: set.scenes[index].name || set.scenes[index].page, url: url(index), n, loading, coverOn: coverOn(),
-          panicMode, loads, lost, controls: controls(set, set.scenes[index], slot), controlsSent, frames: stage && stage.querySelectorAll ? stage.querySelectorAll('iframe').length : null,
+          panicMode, loads, lost, controls: knobsNow(), controlsSent, frames: stage && stage.querySelectorAll ? stage.querySelectorAll('iframe').length : null,
           switches: switches.map(s => ({ ...s })) };
       },
       stop() { stopWaiting(); token++; teardown(frame); frame = null; },

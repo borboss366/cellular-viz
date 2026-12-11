@@ -2,6 +2,7 @@
 // lower-row button → its clock.fix, every clock state → the tap LED's bytes, the display lines, the Mode Select trap,
 // hot-plug, no SysEx, no device, and the constants equal to the hardware-checked map (experiments/lcxl3.map.json).
 //   node --test qa/runner/test/*.test.mjs
+import { entryKnobs } from './entry-knobs.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -469,7 +470,10 @@ test('encoder LEDs: the SysEx bytes, the colours, and which knobs light per slot
   const SET = JSON.parse(fs.readFileSync(path.join(REPO, 'experiments/set.json'), 'utf8'));
   // Hodge by its name: its entry opens scene.html?s=16-hodge-kaleidoscope since the port (stage 2, tier 3)
   const by = page => SET.scenes.find(s => s.page === page), hodge = SET.scenes.find(s => s.name === 'Hodge Kaleidoscope');
-  const lit = M.knobColours({ A: { controls: SlotLib.controls(SET, hodge, 'A') }, B: { controls: SlotLib.controls(SET, by('24-paint-pour.html'), 'B') } });
+  // Hodge is on the scene host: its page says its knobs (host/map.js, controls stage 1); Paint Pour's *Knob params
+  const hodgeKnobs = [{ knob: 1, name: 'beat' }, ...Object.entries(entryKnobs(SET, hodge)).map(([name, knob]) => ({ knob, name }))];
+  assert.deepEqual(hodgeKnobs, [{ knob: 1, name: 'beat' }, { knob: 2, name: 'dive' }, { knob: 3, name: 'glint' }]);
+  const lit = M.knobColours({ A: { controls: hodgeKnobs }, B: { controls: SlotLib.controls(SET, by('24-paint-pour.html'), 'B') } });
   assert.deepEqual(lit, [A, A, A, off, B, B, B, B], 'Paint Pour in B: beat 5, pulse 6, tilt 7, bleed 8');
   assert.ok(SetLib.buildUrl(SET, by('24-paint-pour.html')).includes('pulseKnob=2'));
 });

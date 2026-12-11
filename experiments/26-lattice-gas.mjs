@@ -1293,6 +1293,20 @@ export const TRIGGERS = [
   { slot: 'trigger3', name: 'freeze', label: 'freeze', key: 'C', mode: 'hold', timing: 'now', repeats: 'restart', attackMs: 0, decayMs: 0 },
   { slot: 'trigger4', name: 'scatter', label: 'scatter', key: 'V', mode: 'tap', timing: 'beat', repeats: 'restart', attackMs: 0, decayMs: 400 },
 ];
+// controls, stage 1 (docs/CELLULAR_VIZ_BRIEF_CONTROLS.md; host/map.js reads it): what this scene can be told, as data.
+// Beat first, then MACROS as ranges and TRIGGERS as actions (freeze: a switch, on and off), under their names.
+// The order is the scene's own layout: knob1-4 take the first four ranges unless the set's map says otherwise.
+export const CONTROLS = [
+  { name: 'beat', label: 'beat strength', kind: 'range', default: 0.5 },
+  { name: 'density', label: 'density', kind: 'range', default: 0.5, amount: true },
+  { name: 'tempo', label: 'steps a beat', kind: 'range', default: 0.6 },
+  { name: 'splash', label: 'splash contrast', kind: 'range', default: 0.8 },
+  { name: 'mix', label: 'mix speed', kind: 'range', default: 0.4 },
+  { name: 'burst', label: 'burst', kind: 'action' },
+  { name: 'bigBurst', label: 'big burst', kind: 'action' },
+  { name: 'freeze', label: 'freeze', kind: 'switch', default: false },
+  { name: 'scatter', label: 'scatter', kind: 'action' },
+];
 export const DETAIL = [
   { name: 'palette', type: 'long', values: PALETTES, default: 'prism' },
   { name: 'seed', type: 'long', default: 1, min: 1, max: 4294967295 },   // the page picks a random one when ?seed= is missing

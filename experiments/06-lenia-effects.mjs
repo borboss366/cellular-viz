@@ -920,6 +920,15 @@ export const TRIGGERS = [
   { slot: 'trigger2', name: 'reset', label: 'reset', mode: 'tap', timing: 'now', repeats: 'restart', attackMs: 0, decayMs: 0 },
   { slot: 'trigger3', name: 'clear', label: 'clear', mode: 'tap', timing: 'now', repeats: 'restart', attackMs: 0, decayMs: 0 },
 ];
+// controls, stage 1 (docs/CELLULAR_VIZ_BRIEF_CONTROLS.md; host/map.js reads it): what this scene can be told, as data.
+// Beat first (no MACROS), then TRIGGERS as actions (lights: a switch, on and off), under their names. The order is
+// the scene's own layout: knob1-4 take the first four ranges unless the set's map says otherwise.
+export const CONTROLS = [
+  { name: 'beat', label: 'beat strength', kind: 'range', default: 0.5 },
+  { name: 'lights', label: 'beat lights', kind: 'switch', default: false },
+  { name: 'reset', label: 'reset', kind: 'action' },
+  { name: 'clear', label: 'clear', kind: 'action' },
+];
 export const DETAIL = [
   { name: 'size', type: 'long', values: [256, 512], default: 256 },   // ?size=512 for 512²
   { name: 'aStep', type: 'float', default: 0.0002 },   // Auto's tuning for QA sweeps (the page's header)

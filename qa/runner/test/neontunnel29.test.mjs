@@ -2,6 +2,7 @@
 // (the bend, the comfort caps, the ride on the beat, the path and the change knob, the kicks as electric impulses), the
 // scene module run against a stand-in WebGL2 context (init, frames, dispose frees everything). The page's wiring is the
 // scene host's since stage 2 (29-neon-tunnel.html deleted; frozen-neon.test.mjs).
+import { entryKnobs } from './entry-knobs.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -336,7 +337,7 @@ test('29 part 3: the set entry, the colour button', () => {
   // the old page's wiring of the change knob, the colour button, hats and __qa is the host's since stage 2
   // the entry by its name: since 8 Dec it opens scene.html?s=29-neon-tunnel (stage 2), with the same knobs
   const set = JSON.parse(read('set.json')), neon = set.scenes.find(x => x.name === 'Neon Tunnel');
-  assert.deepEqual(neon.query, { s: '29-neon-tunnel', speedKnob: '2', turnKnob: '3', changeKnob: '4' }, 'set.json: on the host, change on knob 4, speed 2, turn 3');
+  assert.deepEqual(entryKnobs(set, neon), { speed: 2, turn: 3, change: 4 }, 'set.json: on the host, change on knob 4, speed 2, turn 3 (the scene\'s own layout, controls stage 1)');
   assert.equal(TRIGGERS[2].name, 'colours');
 });
 

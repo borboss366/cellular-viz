@@ -29,6 +29,10 @@
 //   MonitorLib.slotState(layer) -> { scene, loading, coverOn, panicMode } | null
 //   MonitorLib.level(x) -> 0..1 (anything else 0); isLive(x) -> level > LIVE_MIN
 //   MonitorLib.label(slot, state, x) -> { slot, name, level, pct, live, tag }
+//   MonitorLib.sceneControls(layer) -> the scene's mapped controls (controls brief, stage 1): the scene host writes
+//     window.__controls in the scene's window at most 4 times a second (host/map.js), read here through the slot as the
+//     canvas is, in the labels' 4-a-second pass, never per frame | null (a page not on the host has none)
+//   MonitorLib.controlRows(snapshot) -> [{ control, name, label, pct (0-100, null: no value yet) }] for the rows
 //   MonitorLib.mixBlend(blend) -> how layer B goes onto A in the mix: 'add' (plus) | 'over'
 //   MonitorLib.due(last, t, fps) -> true when a picture is due at frame time t (last: the time of the last one)
 //   MonitorLib.sceneWindow(canvas) -> the window the canvas lives in (the scene's) | null
@@ -70,6 +74,15 @@
       const s = slotOf(layer), q = s && s.qa;
       return q ? { scene: q.scene || null, loading: !!q.loading, coverOn: !!q.coverOn, panicMode: q.panicMode || 'off' } : null;
     } catch (e) { return null; }
+  }
+  function sceneControls(layer) {
+    try { const s = slotOf(layer), w = s && s.frame && s.frame.contentWindow, c = w && w.__controls; return c && Array.isArray(c.controls) ? c : null; } catch (e) { return null; }
+  }
+  const ascii = x => String(x == null ? '' : x).replace(/[^ -~]/g, '').slice(0, 24);
+  function controlRows(snap) {
+    if (!snap || !Array.isArray(snap.controls)) return [];
+    return snap.controls.filter(c => c && typeof c.name === 'string').map(c => ({ control: ascii(c.control), name: ascii(c.name), label: ascii(c.label),
+      pct: typeof c.value === 'number' && Number.isFinite(c.value) ? Math.round(Math.max(0, Math.min(1, c.value)) * 100) : null }));
   }
   const level = x => (typeof x === 'number' && Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0);
   const isLive = x => level(x) > LIVE_MIN;
@@ -152,7 +165,7 @@
   }
 
   const api = { FPS_HIGH, FPS_LOW, SLOW_MS, WINDOW, SLOW_SHARE, SLOW_RUN, GAP_MS, LIVE_MIN, LAYERS, REARM_MS,
-    findStage, slotOf, findCanvas, slotState, level, isLive, label, mixBlend, due, sceneWindow, createPicture, parseFps, createRate };
+    findStage, slotOf, findCanvas, slotState, sceneControls, controlRows, level, isLive, label, mixBlend, due, sceneWindow, createPicture, parseFps, createRate };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.MonitorLib = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

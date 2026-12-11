@@ -16,6 +16,7 @@ import { createControls } from './host/controls.js';
 import { createLoop } from './host/loop.js';
 import { fillQa, failQa } from './host/qa.js';
 import { adapterFor, ADAPTERS, checkAdapter } from './host/adapters.js';
+import { resolveMap, createPublisher, slotOf } from './host/map.js';
 
 export { validSceneName, ADAPTERS, adapterFor, checkAdapter };
 
@@ -53,7 +54,9 @@ export function startHost({ window: win, document: doc, canvas = null, gl = null
   win.__qaNextDrop = b => win.__qaSectionDrop(b, dropS, dropAt);
   win.__qa = win.__qa || {};
 
-  const { params, q, num, seedWrite } = readOptions(search !== undefined ? search : win.location.search, { MACROS: mod.MACROS, adapter, random: () => randomU32(win) });
+  // controls, stage 1: the set's map (?map=) becomes the …Knob options the page reads below (host/map.js)
+  const slot = slotOf(win), mapped = resolveMap({ search: search !== undefined ? search : win.location.search, mod, adapter, slot, report: m => logError(win, m) });
+  const { params, q, num, seedWrite } = readOptions(mapped.search, { MACROS: mod.MACROS, adapter, random: () => randomU32(win) });
   // a seed the adapter's rule picked goes into the address bar, so a reload or a copied link brings the same look back
   if (seedWrite) writeSeed(win, params.seed);
   // setup: page-only options, and the page's own furniture (a label overlay): it sees the window, document and scene
@@ -71,7 +74,8 @@ export function startHost({ window: win, document: doc, canvas = null, gl = null
   // ---------- canvas, scene ----------
   canvas = canvas || byId(doc, 'c');
   if (!gl && canvas && typeof canvas.getContext === 'function') gl = canvas.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: false });
-  const loop = createLoop({ win, canvas, hud, mod, adapter, params, clock, audio, state, controls: controls.controls, errors, now });
+  const pub = createPublisher({ win, resolved: mapped, name, slot });
+  const loop = createLoop({ win, canvas, hud, mod, adapter, params, clock, audio, state, controls: t => { const c = controls.controls(t); pub.tick(t, c, clock); return c; }, errors, now });
   const qa = fillQa({ win, name, mod, adapter, params, clock, audio, AudioIn, state, ctl: controls, loop, errors, now });
 
   if (!gl) { if (hud) hud.textContent = 'WebGL2 needed'; errors.push('no WebGL2'); calm(win, 'no WebGL2'); }

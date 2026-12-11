@@ -758,6 +758,22 @@ export const TRIGGERS = [
   { slot: 'trigger3', name: 'mirror', label: 'mirror', key: 'C', mode: 'tap', timing: 'beat', repeats: 'ignore', attackMs: 0, decayMs: 500 },
   { slot: 'trigger4', name: 'flare', label: 'flare', key: 'V', mode: 'tap', timing: 'now', repeats: 'restart', attackMs: 100, decayMs: 600 },
 ];
+// controls, stage 1 (docs/CELLULAR_VIZ_BRIEF_CONTROLS.md; host/map.js reads it): what this scene can be told, as data.
+// Beat first, then thick (the page's own option, ?thickKnob; the middle is today's beam), then MACROS as ranges and
+// TRIGGERS as actions, under their names. The order is the scene's own layout: knob1-4 take the first four ranges
+// unless the set's map says otherwise.
+export const CONTROLS = [
+  { name: 'beat', label: 'beat strength', kind: 'range', default: 0.5 },
+  { name: 'thick', label: 'beam thickness', kind: 'range', default: 0.5 },
+  { name: 'shapeRate', label: 'shape rate', kind: 'range', default: 1 },
+  { name: 'glow', label: 'laser glow', kind: 'range', default: 0.5 },
+  { name: 'lines', label: 'lines', kind: 'range', default: 1 },
+  { name: 'trails', label: 'trails', kind: 'range', default: 0.85 },
+  { name: 'next', label: 'next glide', kind: 'action' },
+  { name: 'drop', label: 'drop', kind: 'action' },
+  { name: 'mirror', label: 'mirror', kind: 'action' },
+  { name: 'flare', label: 'flare', kind: 'action' },
+];
 export const DETAIL = [
   { name: 'variant', type: 'long', values: ['auto', 'manual'], default: 'auto' },
   { name: 'chart', type: 'long', values: ['affine', 'allFinite'], default: 'affine' },

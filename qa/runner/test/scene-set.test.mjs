@@ -212,14 +212,14 @@ test('set.json is valid and its URLs are right: each scene with ?clock=shared&au
   assert.deepEqual(set.scenes.slice(6).map(s => s.name), ['Aurora', 'Little Bang Tunnel', 'Neon Tunnel', 'Lattice Gas', 'Glyph Rain', 'Crab Walk',
     'Gauge Lattice', 'Flow Lab ink', 'Flow Lab vortex', 'Flow Lab kh', 'Octopus in Boots', 'Sushi Factory']);
   // the knobs per slot (20 Nov 15:34; slot B adds 4, slot.js): 1 = the beat (defaults; clock.beatGain), then each
-  // scene's own from 2: Hodge dive 2 + glints 3, Paint Pour pulse 2 + tilt 3 (21 Nov), Little Bang Tunnel speed 2; 27 EQ has no beat knob
+  // scene's own from 2 (a hosted scene's by its map, controls stage 1: controls-map.test.mjs turns them into the old numbers): Hodge dive 2 + glints 3, Paint Pour pulse 2 + tilt 3 (21 Nov), Little Bang Tunnel speed 2; 27 EQ has no beat knob
   assert.equal(set.defaults.beatKnob, '1');
-  const extra = ['&beatKnob=1&s=16-hodge-kaleidoscope&diveKnob=2&glintKnob=3', '&beatKnob=1&s=06-lenia-effects&lights=1', '&beatKnob=1&beatFx=0&pulseKnob=2&pulse=1&tilt=0&tiltKnob=3&bleedKnob=4', '&beatKnob=1&scene=ribbon', '&kick=1', '&beatKnob=1&s=16-neon-lines&thickKnob=2', '&beatKnob=1&s=28-aurora&heightKnob=2&colourKnob=3', '&beatKnob=1&s=18-little-bang-2&speedKnob=2', '&beatKnob=1&s=29-neon-tunnel&speedKnob=2&turnKnob=3&changeKnob=4',
-    '&beatKnob=1&s=26-lattice-gas&densityKnob=2&splashKnob=3&mixKnob=4', '&beatKnob=1&s=30-glyph-rain&speedKnob=2&densityKnob=3&colourKnob=4',
-    '&beatKnob=1&s=32-crab-walk&speedKnob=2&crowdKnob=3&colourKnob=4', '&beatKnob=1&s=31-gauge-lattice&gapKnob=2&viewKnob=3&colourKnob=4',
+  const extra = ['&beatKnob=1&s=16-hodge-kaleidoscope&map=knob4.-', '&beatKnob=1&s=06-lenia-effects&lights=1&map=', '&beatKnob=1&beatFx=0&pulseKnob=2&pulse=1&tilt=0&tiltKnob=3&bleedKnob=4', '&beatKnob=1&scene=ribbon', '&kick=1', '&beatKnob=1&s=16-neon-lines&map=knob3.-_knob4.-', '&beatKnob=1&s=28-aurora&map=knob4.-', '&beatKnob=1&s=18-little-bang-2&map=knob3.-', '&beatKnob=1&s=29-neon-tunnel&map=',
+    '&beatKnob=1&s=26-lattice-gas&map=knob3.splash_knob4.mix', '&beatKnob=1&s=30-glyph-rain&map=',
+    '&beatKnob=1&s=32-crab-walk&map=', '&beatKnob=1&s=31-gauge-lattice&map=',
     '&beatKnob=1&preset=ink&curlKnob=2&fadeKnob=3&windKnob=4', '&beatKnob=1&preset=vortex&curlKnob=2&fadeKnob=3', '&beatKnob=1&preset=kh&curlKnob=2&fadeKnob=3',
-    '&beatKnob=1&s=34-octopus-boots&danceKnob=2&bitsKnob=3&outfitKnob=4',
-    '&beatKnob=1&s=33-sushi-factory&speedKnob=2&crowdKnob=3&colourKnob=4'];
+    '&beatKnob=1&s=34-octopus-boots&map=',
+    '&beatKnob=1&s=33-sushi-factory&map='];
   const urls = set.scenes.map(s => SetLib.buildUrl(set, s));
   for (const [i, u] of urls.entries()) {
     assert.equal(u, `${set.scenes[i].page}?clock=shared&audio=line&in=BlackHole&capture=1${extra[i]}`);

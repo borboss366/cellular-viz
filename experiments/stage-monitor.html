@@ -7,7 +7,8 @@
 <!--
   The stage monitor (docs/CELLULAR_VIZ_BRIEF_STAGE_WINDOW.md, "The monitor"): opened by stage.html (W, or its button)
   on the laptop's screen. Slot A and slot B as they are before their faders, the scene's name, the level, LIVE, and
-  the mix as the projector has it. The pixels are the stage's own, not a second copy of the scenes: each scene canvas
+  the mix as the projector has it; under each slot, its scene's mapped controls with their live values (from the scene
+  host's window.__controls, 4 a second; stage-monitor.js sceneControls). The pixels are the stage's own, not a second copy of the scenes: each scene canvas
   is copied on the GPU (WebGL texImage2D) into a small WebGL canvas here, from the scene window's own rAF (why, and
   why not captureStream: stage-monitor.js). Logic: stage-monitor.js (MonitorLib). ?fps=15|30 fixes the rate (default
   30, down to 15 when the stage misses frames). __qa.monitor = { stage, gl, fps, reason, stageFps, mixFrames,
@@ -31,16 +32,25 @@ html, body { margin: 0; background: #0b0b0b; color: #bbb; font: 13px ui-monospac
 .tag { color: #fc3; }
 .pic.on .bar i { background: #e33; }
 #status { padding: 0 12px 10px; color: #777; white-space: pre-wrap; }
+/* the scene's mapped controls (controls brief, stage 1): control, name, a bar for the live value */
+.ctl { margin-top: 6px; }
+.ctl div { display: flex; align-items: center; gap: 8px; height: 16px; font-size: 12px; }
+.ctl .k { width: 44px; color: #888; }
+.ctl .n { width: 110px; color: #ddd; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ctl .bar i { background: #6af; }
+#picB .ctl .bar i { background: #f93; }
 </style>
 </head>
 <body>
 <div id="wrap">
   <div class="pic" id="picA"><canvas width="480" height="270"></canvas>
     <div class="cap"><span class="slot">A</span><span class="name"></span><span class="tag"></span></div>
-    <div class="cap"><span class="bar"><i></i></span><span class="pct"></span><span class="live">LIVE</span></div></div>
+    <div class="cap"><span class="bar"><i></i></span><span class="pct"></span><span class="live">LIVE</span></div>
+    <div class="ctl"></div></div>
   <div class="pic" id="picB"><canvas width="480" height="270"></canvas>
     <div class="cap"><span class="slot">B</span><span class="name"></span><span class="tag"></span></div>
-    <div class="cap"><span class="bar"><i></i></span><span class="pct"></span><span class="live">LIVE</span></div></div>
+    <div class="cap"><span class="bar"><i></i></span><span class="pct"></span><span class="live">LIVE</span></div>
+    <div class="ctl"></div></div>
   <div id="mixpic"><canvas id="mix" width="480" height="270"></canvas>
     <div class="cap"><span class="name">mix</span><span id="blend"></span></div></div>
 </div>
@@ -56,7 +66,7 @@ html, body { margin: 0; background: #0b0b0b; color: #bbb; font: 13px ui-monospac
   for (const L of M.LAYERS) {
     const el = $('pic' + L), cv = el.querySelector('canvas');
     pics[L] = { el, cv, pic: M.createPicture(cv), name: el.querySelector('.name'), bar: el.querySelector('.bar i'), pct: el.querySelector('.pct'),
-      live: el.querySelector('.live'), tagEl: el.querySelector('.tag'), canvas: null, chain: 0, armedAt: -1e9, swaps: 0, frames: 0, errors: 0, lab: null, state: null };
+      live: el.querySelector('.live'), tagEl: el.querySelector('.tag'), ctl: el.querySelector('.ctl'), ctlSeq: null, canvas: null, chain: 0, armedAt: -1e9, swaps: 0, frames: 0, errors: 0, lab: null, state: null };
     if (pics[L].pic) pics[L].pic.clear();
   }
   const gl = !!(mixPic && pics.A.pic && pics.B.pic);
@@ -133,11 +143,27 @@ html, body { margin: 0; background: #0b0b0b; color: #bbb; font: 13px ui-monospac
       const lab = p.lab = M.label(L, p.state, lv[L.toLowerCase()]);
       p.name.textContent = lab.name; p.pct.textContent = lab.pct + '%'; p.bar.style.width = lab.pct + '%';
       p.live.classList.toggle('on', lab.live); p.el.classList.toggle('on', lab.live); p.tagEl.textContent = lab.tag;
+      controlsOf(p, s ? M.sceneControls(s.layers[L]) : null);
     }
     $('blend').textContent = s ? (s.blend === 'over' ? 'over' : 'plus') : '';
     $('status').textContent = !gl ? 'no WebGL2 here: the pictures are off'
       : !s ? 'no stage: open this window from stage.html (W)'
       : `monitor ${rate.fps} fps (${rate.reason})` + (qa.stageFps ? ` - stage ${qa.stageFps} fps` : '');
+  }
+  // the scene's mapped controls under its picture, redrawn only when the scene host wrote a new message
+  function controlsOf(p, snap) {
+    const seq = snap ? snap.seq + ':' + snap.scene : null;
+    if (seq === p.ctlSeq) return;
+    p.ctlSeq = seq;
+    p.ctl.textContent = '';
+    for (const r of M.controlRows(snap)) {
+      const row = document.createElement('div'), k = document.createElement('span'), n = document.createElement('span');
+      const bar = document.createElement('span'), fill = document.createElement('i'), pct = document.createElement('span');
+      k.className = 'k'; k.textContent = r.control; n.className = 'n'; n.textContent = r.name; n.title = r.label;
+      bar.className = 'bar'; fill.style.width = (r.pct || 0) + '%'; bar.appendChild(fill);
+      pct.className = 'pct'; pct.textContent = r.pct === null ? '-' : r.pct + '%';
+      row.append(k, n, bar, pct); p.ctl.appendChild(row);
+    }
   }
   // the projector's picture, from the two small pictures (never a scene canvas again): A at its level over black, B
   // added (plus) or over (over) at its level; a layer whose slot cover is up is black on the stage, so it is left out

@@ -17,6 +17,7 @@
 //                 the macro; the pick-up itself is the host test's (scene-host.test.mjs).
 // Each run imports its own copy of the scene module (29-neon-tunnel.mjs?host-<case>): the default export is one shared
 // instance per module load.
+import { entryKnobs } from './entry-knobs.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -299,7 +300,7 @@ const entryQuery = () => {
   u.searchParams.delete('s');
   return u.searchParams.toString();
 };
-const KNOB_OF = Object.fromEntries(Object.entries(ENTRY.query).filter(([k]) => /Knob$/.test(k)).map(([k, v]) => [k.slice(0, -4), +v]));
+const KNOB_OF = entryKnobs(SET, ENTRY);   // the entry's map, as the page resolves it (entry-knobs.mjs)
 const showEnv = (tm, search) => {
   const chans = [];
   class FakeChannel { constructor(name) { this.name = name; this.onmessage = null; chans.push(this); } postMessage() {} close() {} }
