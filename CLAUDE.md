@@ -28,6 +28,8 @@ before the user merges it.
 Current work (11 Dec): what a scene can be told and which control
 tells it, `docs/CELLULAR_VIZ_BRIEF_CONTROLS.md`. The show set runs
 on the scene host (`docs/CELLULAR_VIZ_BRIEF_SCENE_HOST.md`, stage 2
-done). Older briefs in `docs/` are history unless one of these two
-or the user names them.
+done). After the controls: sets the user builds himself,
+`docs/CELLULAR_VIZ_BRIEF_SETS.md`; it does not start until he says.
+Older briefs in `docs/` are history unless one of these or the user
+names them.
 `experiments/clock-tracker.js` is closed to changes.
