@@ -1,0 +1,215 @@
+{
+  "version": 1,
+  "id": "00-controls-stage1",
+  "page": "scene",
+  "note": "Controls, stage 1 (docs/CELLULAR_VIZ_BRIEF_CONTROLS.md): the hosted scenes declare CONTROLS and set.json's hosted entries carry a map instead of *Knob params; the page resolves the map (experiments/host/map.js) into the *Knob options it read before. This opens every hosted scene of the set through its new URL (its entry's query and ?map=, the defaults' capture=1 and beatKnob=1), each on its defaults, so the box sees each load and draw without errors and report main's knob numbers (window.__controls, the list the monitor and the conductor get). Nothing about the look changes: the frozen records pass untouched. Frame rate reported, not gated.",
+  "params": {
+    "capture": "1",
+    "beatKnob": "1"
+  },
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "hodge-kaleidoscope",
+      "params": {
+        "s": "16-hodge-kaleidoscope",
+        "map": "knob4.-"
+      }
+    },
+    {
+      "name": "lenia-effects",
+      "params": {
+        "s": "06-lenia-effects",
+        "lights": "1",
+        "map": ""
+      }
+    },
+    {
+      "name": "neon-lines",
+      "params": {
+        "s": "16-neon-lines",
+        "map": "knob3.-_knob4.-"
+      }
+    },
+    {
+      "name": "aurora",
+      "params": {
+        "s": "28-aurora",
+        "map": "knob4.-"
+      }
+    },
+    {
+      "name": "little-bang-2",
+      "params": {
+        "s": "18-little-bang-2",
+        "map": "knob3.-"
+      }
+    },
+    {
+      "name": "neon-tunnel",
+      "params": {
+        "s": "29-neon-tunnel",
+        "map": ""
+      }
+    },
+    {
+      "name": "lattice-gas",
+      "params": {
+        "s": "26-lattice-gas",
+        "map": "knob3.splash_knob4.mix"
+      }
+    },
+    {
+      "name": "glyph-rain",
+      "params": {
+        "s": "30-glyph-rain",
+        "map": ""
+      }
+    },
+    {
+      "name": "crab-walk",
+      "params": {
+        "s": "32-crab-walk",
+        "map": ""
+      }
+    },
+    {
+      "name": "gauge-lattice",
+      "params": {
+        "s": "31-gauge-lattice",
+        "map": ""
+      }
+    },
+    {
+      "name": "octopus-boots",
+      "params": {
+        "s": "34-octopus-boots",
+        "map": ""
+      }
+    },
+    {
+      "name": "sushi-factory",
+      "params": {
+        "s": "33-sushi-factory",
+        "map": ""
+      }
+    }
+  ],
+  "shared": {
+    "variants": [
+      "hodge-kaleidoscope",
+      "lenia-effects"
+    ],
+    "default": false
+  },
+  "values": {
+    "hostErrors": "__qa.errors ? __qa.errors.length : -1",
+    "knobs": "window.__controls ? window.__controls.controls.map(c => c.knob + ' ' + c.name).join(',') : ''",
+    "mapProblems": "window.__controls ? window.__controls.problems.length : -1"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.hostErrors",
+      "equals": 0,
+      "name": "the host reports no error (__qa.errors)"
+    },
+    {
+      "metric": "value.mapProblems",
+      "equals": 0,
+      "name": "the map resolves without a problem (__controls.problems)"
+    },
+    {
+      "metric": "value.knobs",
+      "equals": "1 beat,2 dive,3 glint",
+      "variant": "hodge-kaleidoscope",
+      "name": "Hodge Kaleidoscope: the knobs it reports are main's (1 beat,2 dive,3 glint)"
+    },
+    {
+      "metric": "value.knobs",
+      "equals": "1 beat",
+      "variant": "lenia-effects",
+      "name": "Lenia Effects: the knobs it reports are main's (1 beat)"
+    },
+    {
+      "metric": "value.knobs",
+      "equals": "1 beat,2 thick",
+      "variant": "neon-lines",
+      "name": "Neon Lines: the knobs it reports are main's (1 beat,2 thick)"
+    },
+    {
+      "metric": "value.knobs",
+      "equals": "1 beat,2 height,3 colour",
+      "variant": "aurora",
+      "name": "Aurora: the knobs it reports are main's (1 beat,2 height,3 colour)"
+    },
+    {
+      "metric": "value.knobs",
+      "equals": "1 beat,2 speed",
+      "variant": "little-bang-2",
+      "name": "Little Bang Tunnel: the knobs it reports are main's (1 beat,2 speed)"
+    },
+    {
+      "metric": "value.knobs",
+      "equals": "1 beat,2 speed,3 turn,4 change",
+      "variant": "neon-tunnel",
+      "name": "Neon Tunnel: the knobs it reports are main's (1 beat,2 speed,3 turn,4 change)"
+    },
+    {
+      "metric": "value.knobs",
+      "equals": "1 beat,2 density,3 splash,4 mix",
+      "variant": "lattice-gas",
+      "name": "Lattice Gas: the knobs it reports are main's (1 beat,2 density,3 splash,4 mix)"
+    },
+    {
+      "metric": "value.knobs",
+      "equals": "1 beat,2 speed,3 density,4 colour",
+      "variant": "glyph-rain",
+      "name": "Glyph Rain: the knobs it reports are main's (1 beat,2 speed,3 density,4 colour)"
+    },
+    {
+      "metric": "value.knobs",
+      "equals": "1 beat,2 speed,3 crowd,4 colour",
+      "variant": "crab-walk",
+      "name": "Crab Walk: the knobs it reports are main's (1 beat,2 speed,3 crowd,4 colour)"
+    },
+    {
+      "metric": "value.knobs",
+      "equals": "1 beat,2 gap,3 view,4 colour",
+      "variant": "gauge-lattice",
+      "name": "Gauge Lattice: the knobs it reports are main's (1 beat,2 gap,3 view,4 colour)"
+    },
+    {
+      "metric": "value.knobs",
+      "equals": "1 beat,2 dance,3 bits,4 outfit",
+      "variant": "octopus-boots",
+      "name": "Octopus in Boots: the knobs it reports are main's (1 beat,2 dance,3 bits,4 outfit)"
+    },
+    {
+      "metric": "value.knobs",
+      "equals": "1 beat,2 speed,3 crowd,4 colour",
+      "variant": "sushi-factory",
+      "name": "Sushi Factory: the knobs it reports are main's (1 beat,2 speed,3 crowd,4 colour)"
+    },
+    {
+      "metric": "fps.p05",
+      "min": 55,
+      "resolution": "1080p",
+      "report": true,
+      "name": "fps p05 at 1080p (report only)"
+    }
+  ],
+  "record": {
+    "stills": 1
+  },
+  "debug": {
+    "console": true
+  }
+}

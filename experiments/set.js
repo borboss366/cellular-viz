@@ -7,6 +7,13 @@
 //   buildUrl(set, scene, over) -> 'NN-name.html?clock=shared&audio=line&in=BlackHole&capture=1' (relative to set.html);
 //                            over (optional) wins over the defaults and the scene's own query, e.g. { in: 'USB Audio' }
 //                            from set.html's input field (Saturday brief task 2: one input label for every scene)
+//   mapOption(map)           -> the entry's map as the page's one ?map= option (host/map.js reads it): control.name pairs
+//                            joined by _, '-' for null: { knob2: 'dive', knob4: null } -> 'knob2.dive_knob4.-'. One option,
+//                            so "the map wins over an old *Knob option" is decided in one place on the page; only
+//                            unreserved characters, so it reads plainly in the address bar and the box's logs.
+//                            buildUrl adds it to every entry on the scene host (scene.html), empty when the entry has
+//                            no map (the scene's own layout); other pages, and a hosted entry that still names its
+//                            own *Knob params and no map (the test set's), keep their *Knob params
 //   queryIn(search)          -> the ?in= value of a location.search ('' when there is none)
 //   windowFeatures(set, i, n, screen) -> the window.open features: a popup whose CONTENT is window.width x height
 //                            (Chrome's width/height set the content, not the outer window). With n (the scene count)
@@ -23,6 +30,12 @@
   const PAGE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.html$/;   // a page next to set.html: no folders, no other sites
   const KEY = /^[A-Za-z][A-Za-z0-9_-]*$/;
   const scalar = v => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean';
+  // controls, stage 1 (docs/CELLULAR_VIZ_BRIEF_CONTROLS.md): a map names knob1-4 only; faders, buttons, pad come later
+  const HOST_PAGE = 'scene.html', MAP_CONTROL = /^knob[1-4]$/, MAP_NAME = /^[a-z][a-zA-Z0-9]*$/;
+  // a hosted entry gets ?map=, but one that still names its own *Knob params (the test set's scenes, which declare no
+  // CONTROLS yet) is opened as before
+  const mapped = sc => sc.page === HOST_PAGE && (sc.map !== undefined || !Object.keys(sc.query || {}).some(k => k !== 'beatKnob' && /Knob$/.test(k)));
+  const mapOption = map => Object.entries(map || {}).map(([k, v]) => `${k}.${v === null ? '-' : v}`).join('_');
 
   function validate(set, opts) {
     const allowEmpty = !!(opts && opts.allowEmpty);
@@ -49,13 +62,22 @@
       if (typeof s.page !== 'string' || !PAGE.test(s.page)) errs.push(`scenes[${i}].page: a page in this folder, like 13-flow-lab.html (is ${JSON.stringify(s.page)})`);
       if (s.name !== undefined && typeof s.name !== 'string') errs.push(`scenes[${i}].name: must be text`);
       checkQuery(s.query, `scenes[${i}].query`);
+      if (s.map !== undefined) {
+        const at = `scenes[${i}].map`;
+        if (s.page !== HOST_PAGE) errs.push(`${at}: only a scene on the scene host (${HOST_PAGE}) has a map; this page reads *Knob params`);
+        else if (!s.map || typeof s.map !== 'object' || Array.isArray(s.map)) errs.push(`${at}: must be an object like { "knob2": "speed" }`);
+        else for (const [k, v] of Object.entries(s.map)) {
+          if (!MAP_CONTROL.test(k)) errs.push(`${at}.${k}: stage 1 maps knob1-knob4 only (faders, buttons and the pad come in stages 2 and 3)`);
+          if (v !== null && !(typeof v === 'string' && MAP_NAME.test(v))) errs.push(`${at}.${k}: a control's name like "speed", or null for nothing`);
+        }
+      }
     });
     return errs;
   }
 
   function buildUrl(set, scene, over) {
     if (!scene || typeof scene.page !== 'string' || !PAGE.test(scene.page)) throw new Error(`not a page in this folder: ${scene && scene.page}`);
-    const q = Object.assign({}, (set && set.defaults) || {}, scene.query || {}, over || {});
+    const q = Object.assign({}, (set && set.defaults) || {}, scene.query || {}, mapped(scene) ? { map: mapOption(scene.map) } : {}, over || {});
     const parts = [];
     for (const [k, v] of Object.entries(q)) {
       if (v === null || v === undefined || !KEY.test(k)) continue;
@@ -89,7 +111,7 @@
     try { return decodeURIComponent(m[1].replace(/\+/g, ' ')).trim(); } catch (e) { return ''; }
   }
 
-  const api = { validate, buildUrl, windowFeatures, windowName, queryIn, PAGE, SLOTS, slotUrl, slotWindowName };
+  const api = { validate, buildUrl, mapOption, windowFeatures, windowName, queryIn, PAGE, SLOTS, slotUrl, slotWindowName };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.SetLib = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

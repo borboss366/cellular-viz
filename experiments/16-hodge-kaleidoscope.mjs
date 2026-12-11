@@ -758,6 +758,20 @@ export const MACROS = [
 export const TRIGGERS = [
   { slot: 'trigger1', name: 'nextShape', label: 'next shape', key: 'Z', mode: 'tap', timing: 'beat', repeats: 'restart', attackMs: 0, decayMs: 0 },
 ];
+// controls, stage 1 (docs/CELLULAR_VIZ_BRIEF_CONTROLS.md; host/map.js reads it): what this scene can be told, as data.
+// Beat first, then dive and glint (the page's own options, ?diveKnob and ?glintKnob), then MACROS as ranges and
+// TRIGGERS as actions, under their names. The order is the scene's own layout: knob1-4 take the first four ranges
+// unless the set's map says otherwise.
+export const CONTROLS = [
+  { name: 'beat', label: 'beat strength', kind: 'range', default: 0.5 },
+  { name: 'dive', label: 'dive', kind: 'range', default: 0 },
+  { name: 'glint', label: 'glints', kind: 'range', default: 0 },
+  { name: 'shapeRate', label: 'shape rate', kind: 'range', default: 1 },
+  { name: 'spin', label: 'spin', kind: 'range', default: 0.75 },
+  { name: 'tileRadius', label: 'tiles', kind: 'range', default: 0.294118 },
+  { name: 'trail', label: 'oil trails', kind: 'range', default: 0.979592 },
+  { name: 'nextShape', label: 'next shape', kind: 'action' },
+];
 export const DETAIL = [
   { name: 'variant', type: 'long', values: ['auto', ...PRESET_NAMES], default: 'auto' },
   { name: 'genus', type: 'long', default: 2, min: 0, max: 6 },

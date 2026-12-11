@@ -7,7 +7,8 @@ export function queryReaders(search) {
   const query = new URLSearchParams(search || '');
   const q = k => query.get(k);
   const num = (k, lo, hi) => { const v = parseFloat(q(k)); return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : null; };
-  const knobParam = (k, d) => { const n = parseInt(q(k), 10); return n >= 1 && n <= 8 ? n : d; };
+  // ?nameKnob=0: no knob (host/map.js writes it for a name its map takes off the knobs); else 1..8, or the default
+  const knobParam = (k, d) => { if (q(k) === '0') return 0; const n = parseInt(q(k), 10); return n >= 1 && n <= 8 ? n : d; };
   return { q, num, knobParam };
 }
 

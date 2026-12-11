@@ -117,10 +117,11 @@ test('?capture=1 layout and the panic over the shared clock channel, in Chromium
   assert.deepEqual(set.errors, []);
   assert.equal(set.rows, want.scenes.length);
   // a scene's own query (24: beatFx=0, 11: scene=ribbon; the Saturday set, 19 Nov) comes after the defaults; null
-  // removes a default (27: no beat knob, 20 Nov)
-  const own = s => Object.entries(Object.assign({}, want.defaults, s.query || {})).filter(([, v]) => v !== null && v !== undefined)
-    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join('&');
-  assert.deepEqual(set.urls, want.scenes.map(s => `${s.page}?${own(s)}`));
-  // the first scene: Hodge on the scene host since stage 2 tier 3 (the set's defaults, then its own s and knobs)
-  assert.equal(set.urls[0], 'scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&s=16-hodge-kaleidoscope&diveKnob=2&glintKnob=3');
+  // removes a default (27: no beat knob, 20 Nov); a hosted entry's map comes last as ?map= (controls stage 1: the page
+  // turns it into the old *Knob numbers, controls-map.test.mjs), as set.js builds it
+  const SetLib = createRequire(import.meta.url)('../../../experiments/set.js');
+  assert.deepEqual(set.urls, want.scenes.map(s => SetLib.buildUrl(want, s)));
+  // the first scene: Hodge on the scene host since stage 2 tier 3 (the set's defaults, then its own s and its map:
+  // the scene's layout, dive 2 and glints 3, with nothing on knob 4)
+  assert.equal(set.urls[0], 'scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&s=16-hodge-kaleidoscope&map=knob4.-');
 });

@@ -23,6 +23,18 @@ export const TRIGGERS = [
   { slot: 'trigger2', name: 'wave', label: 'the wave', key: 'X', mode: 'tap', timing: 'beat', repeats: 'ignore', attackMs: 0, decayMs: 2000 },
   { slot: 'trigger3', name: 'everybody', label: 'everybody twerk', key: 'C', mode: 'tap', timing: 'beat', repeats: 'ignore', attackMs: 0, decayMs: 2000 },
 ];
+// controls, stage 1 (docs/CELLULAR_VIZ_BRIEF_CONTROLS.md; host/map.js reads it): what this scene can be told, as data.
+// Beat first, then MACROS as ranges and TRIGGERS as actions, under their names. The order is the scene's own
+// layout: knob1-4 take the first four ranges unless the set's map says otherwise.
+export const CONTROLS = [
+  { name: 'beat', label: 'beat strength', kind: 'range', default: 0.5 },
+  { name: 'speed', label: 'speed (steps a beat)', kind: 'range', default: 0.5 },
+  { name: 'crowd', label: 'crowd', kind: 'range', default: 0.5, amount: true },
+  { name: 'colour', label: 'colour (top: by section)', kind: 'range', default: 1 },
+  { name: 'turn', label: 'everyone turn round', kind: 'action' },
+  { name: 'wave', label: 'the wave', kind: 'action' },
+  { name: 'everybody', label: 'everybody twerk', kind: 'action' },
+];
 // twerk: the twerk's rate (the maths' knobs.twerk): 0 none, and then every float is today's; 1 the brief's (about one
 // crab every two bars at the middle crowd); 2 twice that. The scene host passes HOST.detail to init as whole numbers
 // (host/options.js rounds them), so ?twerk= reaches the scene as 0, 1 or 2

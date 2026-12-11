@@ -16,6 +16,7 @@
 // Nothing is written to the repo: scene.html's module script runs from a data: URL with absolute imports, and each run
 // loads its own copy of the scene module (16-hodge-kaleidoscope.mjs?host-N: the default export is one instance per
 // load) and its own clock.js, audio-in.js and 16-dive.js (require's cache cleared).
+import { entryKnobs } from './entry-knobs.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -401,7 +402,7 @@ const entryQuery = () => {
   u.searchParams.delete('s');
   return '?' + u.searchParams.toString();
 };
-const KNOB_OF = Object.fromEntries(Object.entries(ENTRY.query).filter(([k]) => /Knob$/.test(k)).map(([k, v]) => [k.slice(0, -4), +v]));
+const KNOB_OF = entryKnobs(SET, ENTRY);   // the entry's map, as the page resolves it (entry-knobs.mjs)
 // hold (the red-check): a frame range whose conductor messages the run does not get until the range ends
 const showEnv = (time, hold) => {
   const chans = [], Clock = require(CLOCK);
@@ -467,7 +468,7 @@ const red = async (more, re) => {
   assert.match(record.mismatch('entry diveKnob=1', host.rec.frames, partsOf(host)), re);
 };
 test('frozen 16b, red-check: a knob on the wrong slot fails the frozen record', { skip: record.recording && 'recording' }, async () => {
-  const swap = q => q.replace('diveKnob=2', 'diveKnob=X').replace('glintKnob=3', 'glintKnob=2').replace('diveKnob=X', 'diveKnob=3');
+  const swap = q => q.replace('map=knob4.-', 'map=knob2.glint_knob3.dive_knob4.-');   // the entry's map with dive and glint swapped
   await red({ hostQuery: swap }, /case "entry diveKnob=1": frame \d+ differs from the record/);
 });
 test('frozen 16b, red-check: conductor messages held back ten frames around a knob change fail the frozen record', { skip: record.recording && 'recording' }, async () => {

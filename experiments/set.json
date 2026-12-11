@@ -1,26 +1,26 @@
 {
   "version": 1,
-  "about": "The set for set.html (the apartment MVP). Edit freely: scenes are pages in this folder; query adds to or overrides defaults (null removes a key). Knobs: every *Knob param is one of the slot's four top-row knobs, 1-4 (slot B adds 4, slot.js); beatKnob 1 is the beat (clock.beatGain). window: each scene's content size (pt) and Chrome's bar height; Open all scenes places them on an even diagonal of the screen.",
+  "about": "The set for set.html (the apartment MVP). Edit freely: scenes are pages in this folder; query adds to or overrides defaults (null removes a key). Knobs: a scene on the scene host (scene.html) declares its controls (CONTROLS in its module) and its own layout: knob1 the beat, knob2-4 its next three ranges; map changes that per knob, slot-relative (knob1-4, slot B is knobs 5-8), null = nothing on that knob (experiments/host/map.js). Pages not on the host keep their *Knob params, 1-4 (slot B adds 4, slot.js); beatKnob 1 is the beat (clock.beatGain). window: each scene's content size (pt) and Chrome's bar height; Open all scenes places them on an even diagonal of the screen.",
   "defaults": { "clock": "shared", "audio": "line", "in": "BlackHole", "capture": "1", "beatKnob": "1" },
   "window": { "width": 960, "height": 540, "bar": 63 },
   "scenes": [
-    { "name": "Hodge Kaleidoscope", "page": "scene.html", "query": { "s": "16-hodge-kaleidoscope", "diveKnob": "2", "glintKnob": "3" } },
+    { "name": "Hodge Kaleidoscope", "page": "scene.html", "query": { "s": "16-hodge-kaleidoscope" }, "map": { "knob4": null } },
     { "name": "Lenia Effects", "page": "scene.html", "query": { "s": "06-lenia-effects", "lights": "1" } },
     { "name": "Paint Pour", "page": "24-paint-pour.html", "query": { "beatFx": "0", "pulseKnob": "2", "pulse": "1", "tilt": "0", "tiltKnob": "3", "bleedKnob": "4" } },
     { "name": "Riemann Ribbon", "page": "11-riemann-show.html", "query": { "scene": "ribbon" } },
     { "name": "EQ Calibrate", "page": "27-eq-calibrate.html", "query": { "kick": "1", "beatKnob": null } },
-    { "name": "Neon Lines", "page": "scene.html", "query": { "s": "16-neon-lines", "thickKnob": "2" } },
-    { "name": "Aurora", "page": "scene.html", "query": { "s": "28-aurora", "heightKnob": "2", "colourKnob": "3" } },
-    { "name": "Little Bang Tunnel", "page": "scene.html", "query": { "s": "18-little-bang-2", "speedKnob": "2" } },
-    { "name": "Neon Tunnel", "page": "scene.html", "query": { "s": "29-neon-tunnel", "speedKnob": "2", "turnKnob": "3", "changeKnob": "4" } },
-    { "name": "Lattice Gas", "page": "scene.html", "query": { "s": "26-lattice-gas", "densityKnob": "2", "splashKnob": "3", "mixKnob": "4" } },
-    { "name": "Glyph Rain", "page": "scene.html", "query": { "s": "30-glyph-rain", "speedKnob": "2", "densityKnob": "3", "colourKnob": "4" } },
-    { "name": "Crab Walk", "page": "scene.html", "query": { "s": "32-crab-walk", "speedKnob": "2", "crowdKnob": "3", "colourKnob": "4" } },
-    { "name": "Gauge Lattice", "page": "scene.html", "query": { "s": "31-gauge-lattice", "gapKnob": "2", "viewKnob": "3", "colourKnob": "4" } },
+    { "name": "Neon Lines", "page": "scene.html", "query": { "s": "16-neon-lines" }, "map": { "knob3": null, "knob4": null } },
+    { "name": "Aurora", "page": "scene.html", "query": { "s": "28-aurora" }, "map": { "knob4": null } },
+    { "name": "Little Bang Tunnel", "page": "scene.html", "query": { "s": "18-little-bang-2" }, "map": { "knob3": null } },
+    { "name": "Neon Tunnel", "page": "scene.html", "query": { "s": "29-neon-tunnel" } },
+    { "name": "Lattice Gas", "page": "scene.html", "query": { "s": "26-lattice-gas" }, "map": { "knob3": "splash", "knob4": "mix" } },
+    { "name": "Glyph Rain", "page": "scene.html", "query": { "s": "30-glyph-rain" } },
+    { "name": "Crab Walk", "page": "scene.html", "query": { "s": "32-crab-walk" } },
+    { "name": "Gauge Lattice", "page": "scene.html", "query": { "s": "31-gauge-lattice" } },
     { "name": "Flow Lab ink", "page": "13-flow-lab.html", "query": { "preset": "ink", "curlKnob": "2", "fadeKnob": "3", "windKnob": "4" } },
     { "name": "Flow Lab vortex", "page": "13-flow-lab.html", "query": { "preset": "vortex", "curlKnob": "2", "fadeKnob": "3" } },
     { "name": "Flow Lab kh", "page": "13-flow-lab.html", "query": { "preset": "kh", "curlKnob": "2", "fadeKnob": "3" } },
-    { "name": "Octopus in Boots", "page": "scene.html", "query": { "s": "34-octopus-boots", "danceKnob": "2", "bitsKnob": "3", "outfitKnob": "4" } },
-    { "name": "Sushi Factory", "page": "scene.html", "query": { "s": "33-sushi-factory", "speedKnob": "2", "crowdKnob": "3", "colourKnob": "4" } }
+    { "name": "Octopus in Boots", "page": "scene.html", "query": { "s": "34-octopus-boots" } },
+    { "name": "Sushi Factory", "page": "scene.html", "query": { "s": "33-sushi-factory" } }
   ]
 }

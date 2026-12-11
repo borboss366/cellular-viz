@@ -376,6 +376,16 @@ export const TRIGGERS = [
   { slot: 'trigger1', name: 'crossing', label: 'crossing', key: 'Z', mode: 'tap', timing: 'now', repeats: 'restart', attackMs: 50, decayMs: 700 },
   { slot: 'trigger2', name: 'flare', label: 'flare', key: 'X', mode: 'tap', timing: 'now', repeats: 'ignore', attackMs: 200, decayMs: 1500 },
 ];
+// controls, stage 1 (docs/CELLULAR_VIZ_BRIEF_CONTROLS.md; host/map.js reads it): what this scene can be told, as data.
+// Beat first, then MACROS as ranges and TRIGGERS as actions, under their names. The order is the scene's own
+// layout: knob1-4 take the first four ranges unless the set's map says otherwise.
+export const CONTROLS = [
+  { name: 'beat', label: 'beat strength', kind: 'range', default: 0.5 },
+  { name: 'speed', label: 'speed', kind: 'range', default: 0.5 },
+  { name: 'intensity', label: 'intensity', kind: 'range', default: 0.5 },
+  { name: 'crossing', label: 'crossing', kind: 'action' },
+  { name: 'flare', label: 'flare', kind: 'action' },
+];
 export const DETAIL = [
   { name: 'seed', type: 'long', default: 1, min: 1, max: 1e6 },
   { name: 'renderScale', type: 'float', default: 0.5, min: 0.25, max: 1 },

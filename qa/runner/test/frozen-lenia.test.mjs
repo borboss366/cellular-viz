@@ -398,7 +398,7 @@ const proveEntry = (label, extra, frames, steps, size) => prove(label, entryQuer
 
 test('frozen 06, the set entry: its query is the one these tests run', () => {
   assert.equal(SET.defaults.beatKnob, '1');
-  assert.equal(entryQuery(), '?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&lights=1');
+  assert.equal(entryQuery(), '?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&lights=1&map=');
 });
 
 test('frozen 06, the set entry: two bars on the shared clock and the line input, the lights on', async () => {

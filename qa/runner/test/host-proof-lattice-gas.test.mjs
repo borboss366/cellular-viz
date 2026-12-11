@@ -11,6 +11,7 @@
 // Nothing is written to the repo: each page's module script runs from a data: URL with absolute imports, and each run
 // loads its own copy of the scene module (26-lattice-gas.mjs?old-N, ?host-N: ESM caches by URL, and the default
 // export is one shared instance per load) and its own clock.js and audio-in.js (require's cache cleared).
+import { entryKnobs } from './entry-knobs.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -367,7 +368,7 @@ const entryQuery = () => {
   u.searchParams.set('seed', '7');
   return '?' + u.searchParams.toString();
 };
-const KNOB_OF = Object.fromEntries(Object.entries(ENTRY.query).filter(([k]) => /Knob$/.test(k)).map(([k, v]) => [k.slice(0, -4), +v]));
+const KNOB_OF = entryKnobs(SET, ENTRY);   // the entry's map, as the page resolves it (entry-knobs.mjs)
 const showEnv = (time, search) => {
   const chans = [], Clock = require(CLOCK);
   class FakeChannel { constructor(name) { this.name = name; this.onmessage = null; chans.push(this); } postMessage() {} close() {} }
