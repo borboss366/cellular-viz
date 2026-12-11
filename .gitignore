@@ -161,3 +161,7 @@ qa-audio/
 
 # What a phone-steered builder shows over the home network (docs/AGENT_MAC_BUILDERS.md)
 /out/
+
+# Python bytecode (beatd, qa/ref-beats): made by running the tools, never committed (#489, #491)
+__pycache__/
+*.pyc
