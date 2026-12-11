@@ -200,6 +200,54 @@ below keep it to what he asked for.
 - When the scene's pull request is merged or dropped, delete
   `out/drafts/<scene>/`.
 
+## Working on the box
+
+From 11 Dec the box has no agent (`docs/BOX.md`). You look after it,
+over `ssh puggie@192.168.8.164`, under these rules. They replace
+"you never touch the box" below.
+
+**Always allowed, without asking:** reading. Logs, `ps`, the
+runner's state, `sh qa/status.sh` from the runner's clone, files in
+the runner's clone and in scratch folders. Remove any temp file you
+made.
+
+**Allowed when the reason is stated to the user first, one line:**
+
+- `qa/update-runner.sh`, run the way its header says (inside the
+  container, from the runner's clone), **after** a change to the
+  runner's code or to a page the box serves is merged, and only when
+  no run is in progress (`qa/status.sh` shows the queue).
+- Starting the conductor's page server with `qa/runner/conductor.sh`
+  while the show is still served from the box.
+- One test file, once, in a scratch clone under `/tmp` that you
+  delete, when a log does not hold what a diagnosis needs and the
+  queue is idle.
+
+**Never, unless the user says so in that task:**
+
+- Editing, checking out, pulling or resetting anything in the
+  runner's clone or the QA tree by hand. Code reaches the box by
+  merge and `update-runner`, nothing else.
+- Stopping, restarting or removing the container
+  `pi-durable-worker`, a systemd unit, WireGuard or ollama.
+- Reading out, copying or committing anything from the private data
+  folder; changing the env file; touching the `gh` login.
+- Labels are put on your own pull requests from the Mac, as always,
+  not from the box.
+- Anything that would make a failing run pass by changing the
+  machine instead of the code.
+
+**A change to the runner's own code** (`qa/runner/`, `qa/check-*.mjs`,
+the box's scripts) is a pull request like any other, with two
+additions: say in it what the box will do differently, and after the
+merge say when `update-runner` was run and what `qa/status.sh` shows.
+Until then the box is still running the old code, and a result is
+read with that in mind.
+
+**If the box is silent** (no result on a labelled pull request for
+30 minutes): `qa/status.sh` first; then tell the user what it shows.
+A loaded ollama model holds the GPU; that is his to stop.
+
 ## Getting work in
 
 - Branches start with `mac/`. One pull request per task, saying the
@@ -207,7 +255,8 @@ below keep it to what he asked for.
 - Before the pull request: `node --test qa/runner/test/*.test.mjs`
   and the tests of your own folder. Green here is not the gate; the
   box's run is. Ask the user to queue it.
-- You never merge. You never touch the box, its services or its data
+- You never merge. You touch the box only as "Working on the box"
+  allows; never its services or its data
   folder.
 - What only this Mac can show (a real audio device, timing against
   the interface, CPU beside OBS and Resolume) is measured here and

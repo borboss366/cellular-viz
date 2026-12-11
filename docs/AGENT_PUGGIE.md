@@ -1,3 +1,9 @@
+> **Retired on 11 Dec.** The user stopped using the box's agents; the
+> box is a test machine with no agent (`docs/BOX.md`, `docs/TEAMS.md`).
+> This page is kept for history. If you are an agent on the box and
+> read this: your one remaining task is the hand-over at the end of
+> `docs/BOX.md`. Start nothing else.
+
 # Standing rules for Puggie and the box agents (Orchestrator, VIZ dev, QA box, VIZ research)
 
 The user holds taste and the final word. The reviewer writes briefs in
