@@ -27,3 +27,10 @@ line. A head starts it with
 and the task names the job (describe a reference, or draw style
 frames), the folder under `out/` for the results, and the address
 to report to.
+
+A reference for job A is a folder of frames. They come from
+`tools/fetch-reference.sh <link> <scene>` (the user's decision of
+11 Dec: a tool fetches, so he does not have to), or from files the
+user put in `out/drafts/<scene>/ref/` himself. The rules for the
+tool are in `docs/AGENT_MAC_BUILDERS.md`, "A reference from a
+link". Nothing fetched is ever committed.
