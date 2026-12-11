@@ -1,6 +1,7 @@
 // 16b · Hodge Kaleidoscope: the dive, the burst and the glints (the user's Saturday upgrades, 19 Nov 22:07).
-// Pure state and arithmetic, no GL: the page (16-hodge-kaleidoscope.html) and node (qa/runner/test/dive16.test.mjs) run
-// the same code. <script src="16-dive.js"></script> gives window.Dive; node: require('./16-dive.js').
+// Pure state and arithmetic, no GL: the scene (16-hodge-kaleidoscope.mjs, on the scene host) and node
+// (qa/runner/test/dive16.test.mjs) run the same code. The module imports it for its side effect, which gives window.Dive;
+// node: require('./16-dive.js').
 //
 // The dive (?diveKnob=N, the set: 2): the knob is the dive depth. The depth follows it through a low-pass (DIVE_TAU) with
 //   a rate cap (DIVE_RATE), so a slammed knob still flies in smoothly; depth d zooms the camera into the centre of the

@@ -28,20 +28,21 @@ test('audition: a scene page is NN-name.html that loads panic.js; the tool pages
   }
   // every numbered page that obeys the panic key is in the list, and only those
   assert.deepEqual(scenes, all.filter(f => A.SCENE_FILE.test(f) && src(f).includes('<script src="panic.js"></script>')));
-  assert.equal(A.isScenePage('16-hodge-kaleidoscope.html', '<p>no panic here</p>'), false);
+  assert.equal(A.isScenePage('26-lattice-gas.html', '<p>no panic here</p>'), false);
 });
 
 test('audition: no-beat mode and the declared controls come from the page source; none declared is null', () => {
-  for (const f of ['06-lenia-effects.html', '12-mass-gap.html', '16-hodge-kaleidoscope.html']) assert.equal(A.hasNoBeat(src(f)), 'yes', f);
+  // Lattice Gas's old page stands in for Hodge's and Lenia's (deleted in stage 2's clean-up, 11 Dec)
+  for (const f of ['26-lattice-gas.html', '12-mass-gap.html', '24-paint-pour.html']) assert.equal(A.hasNoBeat(src(f)), 'yes', f);
   assert.equal(A.hasNoBeat(src('01-gray-scott.html')), 'no');
   const pp = A.parseControls(src('24-paint-pour.html'));
   assert.deepEqual(pp.knobs.map(k => k.n), [1, 2, 3, 4]);
   assert.equal(pp.knobs[0].name, 'bass swirl');
   assert.deepEqual(pp.buttons.map(b => b.n), [1, 2, 3, 4]);
   assert.equal(pp.buttons[0].name, 'big drop');
-  const hk = A.parseControls(src('16-hodge-kaleidoscope.html'));
-  assert.deepEqual(hk.knobs.map(k => k.name), ['shape rate', 'spin', 'tiles', 'trails']);
-  assert.deepEqual(hk.buttons, []);
+  const lg = A.parseControls(src('26-lattice-gas.html'));
+  assert.deepEqual(lg.knobs.map(k => k.name), ['density', 'steps a beat', 'splash contrast', 'mix speed']);
+  assert.equal(lg.buttons.length, 4);
   assert.equal(A.parseControls(src('01-gray-scott.html')), null);
   assert.equal(A.controlsText(null), 'none declared');
   assert.match(A.controlsText(pp), /^knobs: macro1 bass swirl, .*; buttons: 1 big drop, /);
@@ -87,7 +88,7 @@ test('audition: scene URL with the set defaults, controller buttons 5 and 6, ste
 
 test('audition: conduct-serve GET /api/audition (facts from the newest checks, else unknown) and the verdict file', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'audition-')), qaHome = path.join(root, 'home'), sessions = path.join(root, 'sessions');
-  const chk = (stamp, body) => { const d = path.join(qaHome, 'qa', '16-hodge-kaleidoscope', 'checks', stamp); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'check.md'), body); };
+  const chk = (stamp, body) => { const d = path.join(qaHome, 'qa', '26-lattice-gas', 'checks', stamp); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'check.md'), body); };
   chk('2026-11-01-1000', '| gate | result | detail |\n|---|---|---|\n| 1080p p95 <= 16.8 ms (hard) | \u2705 | 9.2 ms |\n');
   chk('2026-11-10-1200-shared', '| gate | result | detail |\n|---|---|---|\n| beat match: every clock hit drawn in the first frame that reaches it (__qa.beatLog) | \u274c | missing 2 |\n| GPU p95 <= 7 ms and p99 <= 9 ms (standard at 1440p) | \u2705 | p95 5.0 ms |\n');
   chk('2026-11-09-1200-shared', '| gate | result | detail |\n|---|---|---|\n| beat match: every clock hit drawn in the first frame that reaches it (__qa.beatLog) | \u2705 | old |\n');
@@ -99,17 +100,17 @@ test('audition: conduct-serve GET /api/audition (facts from the newest checks, e
     const j = await (await fetch(`${base}/api/audition`)).json();
     assert.equal(j.target, 7);
     const by = Object.fromEntries(j.scenes.map(s => [s.page, s]));
-    const hk = by['16-hodge-kaleidoscope.html'];
+    const hk = by['26-lattice-gas.html'];
     assert.equal(hk.noBeat, 'yes');
-    assert.deepEqual([hk.beatMatch.value, hk.beatMatch.source], ['fail', 'qa/16-hodge-kaleidoscope/checks/2026-11-10-1200-shared/check.md'], 'the newest shared check');
+    assert.deepEqual([hk.beatMatch.value, hk.beatMatch.source], ['fail', 'qa/26-lattice-gas/checks/2026-11-10-1200-shared/check.md'], 'the newest shared check');
     assert.equal(hk.gpu1440.value, 'pass');
-    assert.deepEqual([hk.frame1080.value, hk.frame1080.source], ['pass', 'qa/16-hodge-kaleidoscope/checks/2026-11-01-1000/check.md']);
+    assert.deepEqual([hk.frame1080.value, hk.frame1080.source], ['pass', 'qa/26-lattice-gas/checks/2026-11-01-1000/check.md']);
     const mg = by['12-mass-gap.html'];
     assert.deepEqual([mg.beatMatch.value, mg.frame1080.value, mg.gpu1440.value], ['unknown', 'unknown', 'unknown'], 'no checks: unknown, never a guess');
     assert.equal(by['set.html'], undefined);
     assert.equal((await fetch(`${base}/qa/audition.mjs`)).status, 200);
     assert.equal((await fetch(`${base}/experiments/audition.html`)).status, 200);
-    const stamp = 'audition-20261116-181500', body = { version: 1, stamp, verdicts: { '16-hodge-kaleidoscope.html': { verdict: 'keep', note: 'fast' } } };
+    const stamp = 'audition-20261116-181500', body = { version: 1, stamp, verdicts: { '26-lattice-gas.html': { verdict: 'keep', note: 'fast' } } };
     const post = b => fetch(`${base}/api/audition/${stamp}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: typeof b === 'string' ? b : JSON.stringify(b) });
     const ok = await post(body);
     assert.equal(ok.status, 200);

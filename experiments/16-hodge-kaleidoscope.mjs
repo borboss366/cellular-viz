@@ -1,9 +1,10 @@
 // 16b · Hodge Kaleidoscope: the scene, lifted out of 16-hodge-kaleidoscope.html (docs/CELLULAR_VIZ_BRIEF_SCENE_HOST.md,
-// "Stage 2, made concrete", tier 3, step 1). The spec, the truths, the controls and the QA hooks are in that page's
-// header. This file is the page's inline script, moved and not changed: the numbers, the shape clock, no-beat mode,
-// the bands, the three programs and the draw, the numbers overlay, in the order the page had them. The page keeps its
-// HTML, its controls, its keys, its URL options, the clock and audio-in, the frame loop and window.__qa; it creates
-// them as before and hands this scene what the draw used to read from the page's globals:
+// "Stage 2, made concrete", tier 3, step 1). The spec, the truths, the controls and the QA hooks were in that page's
+// header (the page was deleted in stage 2's clean-up, 11 Dec; git show 66f5b9b:experiments/16-hodge-kaleidoscope.html).
+// This file is the page's inline script, moved and not changed: the numbers, the shape clock, no-beat mode, the bands,
+// the three programs and the draw, the numbers overlay, in the order the page had them. The page keeps its HTML, its
+// controls, its keys, its URL options, the clock and audio-in, the frame loop and window.__qa; it creates them as
+// before and hands this scene what the draw used to read from the page's globals:
 //   init(gl, { width, height, overlay, hud, win, audioSrc })   the programs (as the page compiled them), the numbers
 //                       canvas (a 2D canvas), the HUD element, the window (draw() writes its rows into win.__qa) and ?audio=
 //   resize(w, h)        the drawing buffer's size (the page's canvas after its resize())
@@ -772,11 +773,12 @@ export default {
 };
 
 // ---------- the scene host's adapter (scene.html?s=16-hodge-kaleidoscope; host/adapters.js has the shape) ----------
-// Copied from 16-hodge-kaleidoscope.html, which stays as it is: its URL options (into the scene's params, as the page
-// reads them), the numbers overlay (#ov), the keys [ ] T D, its macro table and its own __qa rows. The scene keeps its
-// own params, its HUD line (it writes the HUD itself) and its beats; the host's params share the clock's settings with
-// it (bpm, bpb, muted, labels, the drum patterns), so the clock, the BPM slider and Mute read and write the scene's.
-// One host per page, so the page's state lives here, set by setup and read by the seams. No seed: nothing is random.
+// Copied from 16-hodge-kaleidoscope.html (deleted in stage 2's clean-up; frozen-hodge.test.mjs): its URL options (into
+// the scene's params, as the page reads them), the numbers overlay (#ov), the keys [ ] T D, its macro table and its own
+// __qa rows. The scene keeps its own params, its HUD line (it writes the HUD itself) and its beats; the host's params
+// share the clock's settings with it (bpm, bpb, muted, labels, the drum patterns), so the clock, the BPM slider and
+// Mute read and write the scene's. One host per page, so the page's state lives here, set by setup and read by the
+// seams. No seed: nothing is random.
 let page = null;
 // the page's #85 macro table: macro N → the param and its range
 const PAGE_MACROS = { macro1: ['shapeRate', 0, 1], macro2: ['spin', -2, 2], macro3: ['tileRadius', 0.6, 4], macro4: ['trail', 0, 0.98] };

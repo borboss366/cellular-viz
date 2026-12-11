@@ -1,25 +1,28 @@
-// The same-picture proof for 29 Neon Tunnel (docs/CELLULAR_VIZ_BRIEF_SCENE_HOST.md, stage 1, point 4): the old page
-// (experiments/29-neon-tunnel.html, its own inline scripts) and scene.html?s=29-neon-tunnel (scene.html's first inline
-// script, then the host through bootHost) both run in node against a recording stand-in WebGL2 context, a stand-in
-// window, document, canvas and AudioContext, and the real clock.js and audio-in.js. Same seed, the metronome at a
-// fixed bpm, one stepped performance.now() and a requestAnimationFrame the test drives, the canvas at 960x540 with
-// ?capture=1 and dpr 1, the same query otherwise. Compared: every GL call with its arguments (uniform values, uploads)
-// from getContext to the last frame, and the __qa fields (and __modules) and the HUD line at the end. No tolerance:
-// every value is compared with Object.is, since both runs see the same inputs at the same times.
-//   the bar:      3 bars from Play, every frame compared; the 8 frames on the eighths of bar 2 are checked to draw and
-//                 to differ from each other
-//   no-beat:      ?qaConfidence=0 (the page's own QA option), the last frame of bar 2
+// The frozen record of 29 Neon Tunnel on the scene host (docs/CELLULAR_VIZ_BRIEF_SCENE_HOST.md, "After a scene has
+// been played on the host"). Until stage 2's clean-up this was host-proof-neon: the old page 29-neon-tunnel.html and
+// scene.html?s=29-neon-tunnel ran side by side and were compared call for call. The old page is deleted; its last
+// proof passed at the commit the record names, and the host's side of every case was recorded then (frozen-lib.mjs):
+// a hash per frame of every GL call with its arguments (uniform values, uploads; frame 0 is getContext to Play), and
+// a hash of the __qa fields, __modules and the HUD line at the end. This test runs the host side only and compares.
+// Regenerate (a decision that the picture changed on purpose): FROZEN_RECORD=neon node --test qa/runner/test/frozen-neon.test.mjs
+// scene.html?s=29-neon-tunnel (scene.html's first inline script, then the host through bootHost) runs in node against
+// a recording stand-in WebGL2 context, a stand-in window, document, canvas and AudioContext, and the real clock.js and
+// audio-in.js: seed 7, the metronome at a fixed bpm, one stepped performance.now() and a requestAnimationFrame the
+// test drives, the canvas at 960x540 with ?capture=1 and dpr 1.
+//   the bar:      3 bars from Play, every frame; the 8 frames on the eighths of bar 2 are checked to draw and to differ
+//                 from each other
+//   no-beat:      ?qaConfidence=0 (the page's own QA option), to the last frame of bar 2
 //   knob ends:    ?speed= ?turn= ?change= ?macro4= at 0 and 1: the macro each knob falls back to. On ?clock=metronome
-//                 clock.knobs is all null (only ?clock=shared fills it), so ?<name>Knob reads null and both pages take
+//                 clock.knobs is all null (only ?clock=shared fills it), so ?<name>Knob reads null and the host takes
 //                 the macro; the pick-up itself is the host test's (scene-host.test.mjs).
-// Each run imports its own copy of the scene module (29-neon-tunnel.mjs?old-<case> / ?host-<case>): the default export
-// is one shared instance per module load. The old page's script is run from a data: URL; nothing is written.
+// Each run imports its own copy of the scene module (29-neon-tunnel.mjs?host-<case>): the default export is one shared
+// instance per module load.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
-import { pathToFileURL } from 'node:url';
 import { bootHost } from '../../../experiments/scene-host.js';
+import { frozen } from './frozen-lib.mjs';
 
 const require = createRequire(import.meta.url);
 const RealClock = require('../../../experiments/clock.js');
@@ -135,14 +138,12 @@ function fakeEl(tag, id, els) {
   el.id = id;
   return el;
 }
-// the old page's markup has the macro rows and trigger buttons; scene.html has only #macros and #triggers (the host
-// builds the rest with createElement)
-function fakeDoc(gl, extraIds) {
+// scene.html has only #macros and #triggers (the host builds the rest with createElement)
+function fakeDoc(gl) {
   const els = new Map();
   for (const id of ['wrap', 'hud', 'panel', 'macros', 'triggers']) fakeEl('div', id, els);
   for (const id of ['play', 'mute', 'full']) fakeEl('button', id, els);
   fakeEl('input', 'bpm', els); fakeEl('output', 'bpmOut', els);
-  for (const id of extraIds) fakeEl(/^t\d$/.test(id) ? 'button' : /Out$/.test(id) ? 'output' : 'input', id, els);
   const canvas = fakeEl('canvas', 'c', els);
   canvas.clientWidth = W; canvas.clientHeight = H; canvas.width = 300; canvas.height = 150;
   canvas.contexts = [];
@@ -164,51 +165,35 @@ function fakeWin(tm, search) {
   };
 }
 
-// ---------------------------------------------------------------- the two pages
-const OLD_HTML = read('29-neon-tunnel.html'), HOST_HTML = read('scene.html');
-const OLD_SCRIPTS = scripts(OLD_HTML), HOST_SCRIPTS = scripts(HOST_HTML);
-const MATH_URL = new URL('29-neon-tunnel-math.mjs', EXP).href, SCENE_URL = new URL('29-neon-tunnel.mjs', EXP).href;
-// the old page's module script as a module of its own: its two imports made absolute (the scene with this run's
-// query), its body a function of the globals a page script sees
-function oldPageModule(tag) {
-  const src = OLD_SCRIPTS[OLD_SCRIPTS.length - 1];
-  const imports = [...src.matchAll(/^import .*;$/gm)].map(m => m[0]);
-  assert.deepEqual(imports, ["import scene, { MACROS, TRIGGERS, intensityOf } from './29-neon-tunnel.mjs';", "import * as M from './29-neon-tunnel-math.mjs';"], 'the old page imports what this proof rewrites');
-  const body = src.replace(/^import .*;$/gm, '');
-  const head = `import scene, { MACROS, TRIGGERS, intensityOf } from ${JSON.stringify(SCENE_URL + '?old-' + tag)};\nimport * as M from ${JSON.stringify(MATH_URL)};\n`;
-  return 'data:text/javascript,' + encodeURIComponent(head + 'export function run(window, document, location, performance, requestAnimationFrame, Clock, AudioIn, console) {\n' + body + '\n}\n');
-}
+// ---------------------------------------------------------------- the page
+const HOST_SCRIPTS = scripts(read('scene.html'));
 const inline = (src, win) => new Function('window', src)(win);
 
 // one run of one page: load, press Play (as panic.js does under ?capture=1, just after load), then `frames` frames
-async function runPage(which, query, frames, tag, { env = null, steps = () => {} } = {}) {
+async function runPage(query, frames, tag, { env = null, steps = () => {} } = {}) {
   const tm = makeTime(), clocks = [], { gl, log } = recordingGL();
   const savedPerf = Object.getOwnPropertyDescriptor(globalThis, 'performance');
   Object.defineProperty(globalThis, 'performance', { value: tm.performance, configurable: true, writable: true });   // clock.js and audio-in.js read root.performance
-  const search = which === 'old' ? '?' + query : '?s=29-neon-tunnel&' + query;
+  const search = '?s=29-neon-tunnel&' + query;
   const shared = env && env(tm, search);
   const saved = shared ? Object.fromEntries(Object.keys(shared.globals).map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)])) : {};
   if (shared) for (const [k, v] of Object.entries(shared.globals)) Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
   try {
     const win = fakeWin(tm, search), Clock = makeClock(tm, clocks);
-    const doc = fakeDoc(gl, which === 'old' ? ['m1', 'm2', 'm3', 'm4', 'm1Out', 'm2Out', 'm3Out', 'm4Out', 't1', 't2', 't3'] : []);
+    const doc = fakeDoc(gl);
     win.Clock = Clock; win.AudioIn = RealAudioIn;
-    let host = null;
-    if (which === 'old') {
-      inline(OLD_SCRIPTS[0], win);
-      const mod = await import(oldPageModule(tag));
-      mod.run(win, doc, win.location, win.performance, f => win.requestAnimationFrame(f), Clock, RealAudioIn, win.console);
-    } else {
-      inline(HOST_SCRIPTS[0], win);
-      assert.match(HOST_SCRIPTS[HOST_SCRIPTS.length - 1], /bootHost\(\{ window, document \}\)/, "scene.html's module script is what this proof calls");
-      host = await bootHost({ window: win, document: doc, importer: n => import(new URL(`${n}.mjs?host-${tag}`, EXP).href) });
-      assert.ok(!host.failed, String(host.errors));
-    }
+    inline(HOST_SCRIPTS[0], win);
+    assert.match(HOST_SCRIPTS[HOST_SCRIPTS.length - 1], /bootHost\(\{ window, document \}\)/, "scene.html's module script is what this proof calls");
+    const host = await bootHost({ window: win, document: doc, importer: n => import(new URL(`${n}.mjs?host-${tag}`, EXP).href) });
+    assert.ok(!host.failed, String(host.errors));
     doc.els.get('play').click();
     const marks = [log.length];   // marks[i]: where frame i starts in the stream (0: getContext to Play)
     for (let f = 0; f < frames; f++) { steps({ win, f, shared }); if (shared) shared.feed(); win.tick(); marks.push(log.length); }
     const out = { log: log.slice(), marks, win, doc, playing: clocks[0].playing, contexts: doc.els.get('c').contexts, canvas: [doc.els.get('c').width, doc.els.get('c').height], qa: snapshotQa(win.__qa), modules: plain(win.__modules), hud: doc.els.get('hud').textContent };
-    if (host) host.dispose();
+    // the line input opens through promises (device list, stream): let them settle while this run's stand-ins are
+    // installed, after the snapshot (host-proof-neon read the input's state after the second page's run)
+    if (shared) for (let i = 0; i < 50; i++) await new Promise(r => setImmediate(r));
+    host.dispose();
     return out;
   } finally {
     if (savedPerf) Object.defineProperty(globalThis, 'performance', savedPerf); else delete globalThis.performance;
@@ -237,49 +222,21 @@ function snapshotQa(qa) {
   return o;
 }
 
-// ---------------------------------------------------------------- the comparison
-// the first difference between two values, as a path, or null
-function firstDiff(a, b, path = '') {
-  if (Object.is(a, b)) return null;
-  if (typeof a !== typeof b || a === null || b === null || typeof a !== 'object') return { path, old: a, host: b };
-  if (Array.isArray(a) !== Array.isArray(b)) return { path, old: a, host: b };
-  const ka = Object.keys(a), kb = Object.keys(b);
-  if (Array.isArray(a) && a.length !== b.length) return { path: path + '.length', old: a.length, host: b.length };
-  for (const k of ka) { if (!(k in b)) return { path: path + '.' + k, old: a[k], host: '<missing>' }; const d = firstDiff(a[k], b[k], path + '.' + k); if (d) return d; }
-  for (const k of kb) if (!(k in a)) return { path: path + '.' + k, old: '<missing>', host: b[k] };
-  return null;
-}
-const frameOf = (marks, i) => marks.filter(m => m <= i).length;   // 0: load to Play, then frame 1, 2, …
-// every call, in order, identical; on a difference, the frame, the call and the argument
-function sameStream(old, host, label) {
-  const n = Math.min(old.log.length, host.log.length);
-  for (let i = 0; i < n; i++) {
-    const d = firstDiff(old.log[i], host.log[i]);
-    if (d) assert.fail(`${label}: call ${i} (frame ${frameOf(old.marks, i)}) differs at ${d.path}: old ${JSON.stringify(d.old)}, host ${JSON.stringify(d.host)}\n  old  ${JSON.stringify(old.log[i]).slice(0, 300)}\n  host ${JSON.stringify(host.log[i]).slice(0, 300)}`);
-  }
-  assert.equal(host.log.length, old.log.length, `${label}: the same number of GL calls`);
-  assert.deepEqual(host.marks, old.marks, `${label}: the same calls in each frame`);
-  return n;
-}
-// __qa: the same fields; the same values (all of them are deterministic here)
-function sameQa(old, host, label) {
-  assert.deepEqual(Object.keys(host.qa), Object.keys(old.qa), `${label}: the same __qa fields, in the same order`);
-  for (const k of Object.keys(old.qa)) { const d = firstDiff(old.qa[k], host.qa[k]); if (d) assert.fail(`${label}: __qa.${k}${d.path} old ${JSON.stringify(d.old)}, host ${JSON.stringify(d.host)}`); }
-  assert.deepEqual(host.modules, old.modules, `${label}: __modules`);
-}
+// ---------------------------------------------------------------- the comparison with the record
+const record = frozen('neon');
+// a run's stream cut at its marks: frame 0 is getContext to Play, then frame 1, 2, …
+const framesOf = r => [r.log.slice(0, r.marks[0]), ...r.marks.slice(1).map((m, i) => r.log.slice(r.marks[i], m))];
+// what host-proof-neon compared, the host's side: every GL call in its frame, __qa, __modules and the HUD line
 async function prove(tag, query, frames, opts) {
-  const old = await runPage('old', query, frames, tag, opts), host = await runPage('host', query, frames, tag, opts);
-  for (const r of [old, host]) {
-    assert.deepEqual(r.win.consoleErrors, [], 'no errors');
-    assert.deepEqual(r.contexts, [['webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: false }]]);
-    assert.deepEqual(r.canvas, [W, H], 'the capture size');
-    assert.equal(r.playing, true, 'the clock plays');
-    assert.ok(r.log.slice(r.marks.at(-2)).some(c => c[0] === 'drawArrays'), 'the last frame drew');
-  }
-  const calls = sameStream(old, host, tag);
-  sameQa(old, host, tag);
-  assert.equal(host.hud, old.hud, `${tag}: the HUD line`);
-  return { old, host, calls };
+  const host = await runPage(query, frames, tag, opts);
+  assert.deepEqual(host.win.consoleErrors, [], 'no errors');
+  assert.deepEqual(host.contexts, [['webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: false }]]);
+  assert.deepEqual(host.canvas, [W, H], 'the capture size');
+  assert.equal(host.playing, true, 'the clock plays');
+  assert.ok(host.log.slice(host.marks.at(-2)).some(c => c[0] === 'drawArrays'), 'the last frame drew');
+  const { calls } = record.check(tag, framesOf(host), { qa: host.qa, modules: host.modules, hud: host.hud });
+  assert.equal(calls, host.log.length);
+  return { host, calls };
 }
 
 // the frame whose rAF time is the first at or after ms after Play; a frame's calls in a run
@@ -289,38 +246,38 @@ const ONE = frameAt(2 * BAR_MS);   // the no-beat and knob frame: the last of ba
 const totals = [];
 let defaultOne = null;   // the default run's calls in frame ONE, which each knob end must change
 
-test('host proof 29: one bar at the default knobs, 8 frames on its eighths (and every frame from load)', async () => {
+test('frozen 29: one bar at the default knobs, 8 frames on its eighths (and every frame from load)', async () => {
   const frames = frameAt(3 * BAR_MS);
-  const { old, calls } = await prove('bar', BASE, frames);
+  const { host, calls } = await prove('bar', BASE, frames);
   const eighths = Array.from({ length: 8 }, (_, k) => frameAt(BAR_MS + k * BAR_MS / 8));
   const seen = new Set();
   for (const [k, f] of eighths.entries()) {
-    const s = callsOf(old, f);
+    const s = callsOf(host, f);
     assert.ok(s.some(c => c[0] === 'drawArrays') && s.some(c => c[0].startsWith('uniform')), `eighth ${k} (frame ${f}) drew with uniforms`);
     seen.add(JSON.stringify(s));
   }
   assert.equal(seen.size, 8, 'the 8 frames differ from each other (the picture moves)');
-  assert.ok(old.qa.tunnel.kicksStarted > 0 && old.qa.beatLog.length > 0, "the metronome's kicks reached the scene");
-  defaultOne = JSON.stringify(callsOf(old, ONE));
+  assert.ok(host.qa.tunnel.kicksStarted > 0 && host.qa.beatLog.length > 0, "the metronome's kicks reached the scene");
+  defaultOne = JSON.stringify(callsOf(host, ONE));
   totals.push(['bar', calls, frames]);
 });
 
-test('host proof 29: no-beat mode (?qaConfidence=0), the last frame of bar 2', async () => {
-  const { old, calls } = await prove('nobeat', BASE + '&qaConfidence=0', ONE);
-  assert.equal(old.qa.beatWeight.forced, 0, 'the confidence is forced to 0');
-  assert.equal(old.qa.tunnel.w, 0, 'the beat weight is 0');
-  assert.ok(old.qa.tunnel.kicksFromEnergy > 0, "the music's own kicks fire the rings");
-  assert.notEqual(JSON.stringify(callsOf(old, ONE)), defaultOne, 'no-beat mode changes the frame');
+test('frozen 29: no-beat mode (?qaConfidence=0), the last frame of bar 2', async () => {
+  const { host, calls } = await prove('nobeat', BASE + '&qaConfidence=0', ONE);
+  assert.equal(host.qa.beatWeight.forced, 0, 'the confidence is forced to 0');
+  assert.equal(host.qa.tunnel.w, 0, 'the beat weight is 0');
+  assert.ok(host.qa.tunnel.kicksFromEnergy > 0, "the music's own kicks fire the rings");
+  assert.notEqual(JSON.stringify(callsOf(host, ONE)), defaultOne, 'no-beat mode changes the frame');
   totals.push(['nobeat', calls, ONE]);
 });
 
 for (const [name, opt] of [['speed', 'speed'], ['turn', 'turn'], ['change', 'change'], ['intensity', 'macro4']]) {
   for (const end of [0, 1]) {
-    test(`host proof 29: knob ${name} at ${end} (?${opt}=${end}), the last frame of bar 2`, async () => {
-      const { old, calls } = await prove(`${name}${end}`, `${BASE}&${opt}=${end}`, ONE);
-      assert.equal(old.qa.macros.find(x => x.name === name).value, end, `macro ${name} at ${end}`);
-      if (name !== 'intensity') assert.equal(old.qa.tunnel.controls[name], end, 'the frame got it');
-      assert.notEqual(JSON.stringify(callsOf(old, ONE)), defaultOne, `${name} at ${end} changes the frame`);
+    test(`frozen 29: knob ${name} at ${end} (?${opt}=${end}), the last frame of bar 2`, async () => {
+      const { host, calls } = await prove(`${name}${end}`, `${BASE}&${opt}=${end}`, ONE);
+      assert.equal(host.qa.macros.find(x => x.name === name).value, end, `macro ${name} at ${end}`);
+      if (name !== 'intensity') assert.equal(host.qa.tunnel.controls[name], end, 'the frame got it');
+      assert.notEqual(JSON.stringify(callsOf(host, ONE)), defaultOne, `${name} at ${end} changes the frame`);
       totals.push([`${name}${end}`, calls, ONE]);
     });
   }
@@ -328,8 +285,8 @@ for (const [name, opt] of [['speed', 'speed'], ['turn', 'turn'], ['change', 'cha
 
 // ---------------------------------------------------------------- the set entry's own query (stage 2)
 // The show opens Neon Tunnel with set.json's entry: ?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1 and
-// its knob options, read here from set.json itself (with or without the switch to scene.html), so the proof follows
-// the entry. Stand-ins, the same on both runs: the conductor (clock.js's own Clock.publish over a recording
+// its knob options, read here from set.json itself, so the proof follows
+// the entry. Stand-ins: the conductor (clock.js's own Clock.publish over a recording
 // BroadcastChannel, a locked clock at BPM from the first frame, the controller's knob row), and the line input
 // (navigator.mediaDevices with the Mac's microphone first and "BlackHole 2ch", so ?in= does the picking). location
 // is the page's from load, so clock.js and audio-in.js read the entry's options as in a browser.
@@ -338,7 +295,7 @@ const SET = JSON.parse(read('set.json'));
 const ENTRY = SET.scenes.find(e => e.name === 'Neon Tunnel');
 const entryQuery = () => {
   const u = new URL(SetLib.buildUrl(SET, ENTRY), 'http://x/');
-  assert.ok(ENTRY.page === '29-neon-tunnel.html' || (ENTRY.page === 'scene.html' && u.searchParams.get('s') === '29-neon-tunnel'), 'the entry opens Neon Tunnel: ' + ENTRY.page);
+  assert.ok(ENTRY.page === 'scene.html' && u.searchParams.get('s') === '29-neon-tunnel', 'the entry opens Neon Tunnel: ' + ENTRY.page);
   u.searchParams.delete('s');
   return u.searchParams.toString();
 };
@@ -358,45 +315,46 @@ const showEnv = (tm, search) => {
 };
 const proveEntry = (tag, extra, frames, steps) => prove(tag, entryQuery() + extra, frames, { env: showEnv, steps });
 
-test('host proof 29, the set entry: two bars on the shared clock and the line input, each trigger once', async () => {
+test('frozen 29, the set entry: two bars on the shared clock and the line input, each trigger once', async () => {
   const frames = frameAt(2 * BAR_MS);
   const press = { 40: 1, 70: 2, 100: 3 };
-  const { old, calls } = await proveEntry('entry', '', frames, ({ win, f }) => { if (press[f]) win.__qa.pressTrigger(press[f]); });
-  assert.equal(old.qa.clock.source, 'shared', 'the shared clock');
-  assert.equal(old.win.__qa.clock.sharedState.state, 'locked', 'locked to the conductor');
-  assert.equal(old.win.__qa.audioIn.source, 'line', 'the line input');
-  assert.equal(old.win.__qa.audioIn.status, 'line', 'the line is open');
-  assert.equal(old.win.__qa.audioIn.device.deviceId, 'bh2', "the entry's ?in=BlackHole picked it by its id");
-  assert.ok(old.qa.tunnel.kicksStarted > 0, "the conductor's kicks reached the scene");
-  assert.deepEqual(old.qa.triggerLog.map(e => e.slot), ['trigger1', 'trigger2', 'trigger3'], 'each trigger once');
+  const { host, calls } = await proveEntry('entry', '', frames, ({ win, f }) => { if (press[f]) win.__qa.pressTrigger(press[f]); });
+  assert.equal(host.qa.clock.source, 'shared', 'the shared clock');
+  assert.equal(host.win.__qa.clock.sharedState.state, 'locked', 'locked to the conductor');
+  assert.equal(host.win.__qa.audioIn.source, 'line', 'the line input');
+  assert.equal(host.win.__qa.audioIn.status, 'line', 'the line is open');
+  assert.equal(host.win.__qa.audioIn.device.deviceId, 'bh2', "the entry's ?in=BlackHole picked it by its id");
+  assert.ok(host.qa.tunnel.kicksStarted > 0, "the conductor's kicks reached the scene");
+  assert.deepEqual(host.qa.triggerLog.map(e => e.slot), ['trigger1', 'trigger2', 'trigger3'], 'each trigger once');
   totals.push(['entry', calls, frames]);
 });
 
-test('host proof 29, the set entry: no-beat mode (&qaConfidence=0), the last frame of bar 2', async () => {
-  const { old, calls } = await proveEntry('entry-nobeat', '&qaConfidence=0', ONE);
-  assert.equal(old.qa.tunnel.w, 0, 'the beat weight is 0');
+test('frozen 29, the set entry: no-beat mode (&qaConfidence=0), the last frame of bar 2', async () => {
+  const { host, calls } = await proveEntry('entry-nobeat', '&qaConfidence=0', ONE);
+  assert.equal(host.qa.tunnel.w, 0, 'the beat weight is 0');
   totals.push(['entry-nobeat', calls, ONE]);
 });
 
 // each knob the entry names, plus the beat (beatKnob=1 from the defaults), at both ends: the conductor's row holds
 // 0.5 from the start, then the end from frame 10, through the pick-up
-test('host proof 29, the set entry: its knobs are the ones these tests turn', () => {
+test('frozen 29, the set entry: its knobs are the ones these tests turn', () => {
   assert.deepEqual(KNOB_OF, { speed: 2, turn: 3, change: 4 }); assert.equal(SET.defaults.beatKnob, '1');
 });
 for (const [knob, n] of [['beat', 1], ...Object.entries(KNOB_OF)]) for (const v of [0, 1]) {
-  test(`host proof 29, the set entry: knob ${n} (${knob}) at ${v}, from the conductor`, async () => {
-    const { old, calls } = await proveEntry(`entry-${knob}${v}`, '', 30, ({ f, shared }) => {
+  test(`frozen 29, the set entry: knob ${n} (${knob}) at ${v}, from the conductor`, async () => {
+    const { host, calls } = await proveEntry(`entry-${knob}${v}`, '', 30, ({ f, shared }) => {
       if (f === 0) shared.knobs[n - 1] = 0.5;
       if (f === 10) shared.knobs[n - 1] = v;
     });
-    if (knob === 'beat') assert.equal(old.qa.tunnel.controls.beatGain, v ? 3 : 0, 'the beat gain at its end');
-    else assert.equal(old.qa.tunnel.controls[knob], v, `${knob} at its end`);
+    if (knob === 'beat') assert.equal(host.qa.tunnel.controls.beatGain, v ? 3 : 0, 'the beat gain at its end');
+    else assert.equal(host.qa.tunnel.controls[knob], v, `${knob} at its end`);
     totals.push([`entry-${knob}${v}`, calls, 30]);
   });
 }
 
-test('host proof 29: the totals', () => {
+test('frozen 29: the totals, every recorded case run', () => {
+  record.finish('29 Neon Tunnel on the scene host (scene.html?s=29-neon-tunnel), the host side of host-proof-neon: frozen-neon.test.mjs');
   const all = totals.reduce((s, [, c]) => s + c, 0);
-  console.log(`# host proof 29: ${totals.length} runs, ${all} GL calls compared, identical: ${totals.map(([k, c, f]) => `${k} ${c} calls / ${f} frames`).join('; ')}`);
+  console.log(`# frozen 29: ${totals.length} runs, ${all} GL calls compared with the record: ${totals.map(([k, c, f]) => `${k} ${c} calls / ${f} frames`).join('; ')}`);
   assert.equal(totals.length, 20);
 });

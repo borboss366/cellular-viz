@@ -1,6 +1,7 @@
 // 29 · Neon Tunnel (docs/CELLULAR_VIZ_BRIEF_NEON_TUNNEL.md, parts 1 and 3): the maths in experiments/29-neon-tunnel-math.mjs
 // (the bend, the comfort caps, the ride on the beat, the path and the change knob, the kicks as electric impulses), the
-// scene module run against a stand-in WebGL2 context (init, frames, dispose frees everything), and the page's wiring.
+// scene module run against a stand-in WebGL2 context (init, frames, dispose frees everything). The page's wiring is the
+// scene host's since stage 2 (29-neon-tunnel.html deleted; frozen-neon.test.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -8,7 +9,7 @@ import * as M from '../../../experiments/29-neon-tunnel-math.mjs';
 import { createScene, MACROS, TRIGGERS } from '../../../experiments/29-neon-tunnel.mjs';
 
 const read = f => fs.readFileSync(new URL(`../../../experiments/${f}`, import.meta.url), 'utf8');
-const PAGE = read('29-neon-tunnel.html'), SCENE = read('29-neon-tunnel.mjs'), MATH = read('29-neon-tunnel-math.mjs');
+const ADAPTERS = read('host/adapters.js'), SCENE = read('29-neon-tunnel.mjs'), MATH = read('29-neon-tunnel-math.mjs');
 const close = (a, b, eps = 1e-9) => Math.abs(a - b) <= eps;
 const DT = 1 / 60;
 
@@ -177,16 +178,10 @@ test('29 scene: init, frames on the beat, turns under the caps, g 0, no-beat, di
 });
 
 test('29 conventions: four knobs, clock time, seeded, capture, drop hook, #85 manifest', () => {
-  for (const [name, src] of [['scene', SCENE], ['maths', MATH], ['page', PAGE]]) {
+  for (const [name, src] of [['scene', SCENE], ['maths', MATH]]) {
     assert.ok(!/Math\.random\(/.test(src), `${name}: no Math.random`); assert.ok(!/Date\.now\(/.test(src), `${name}: no Date.now`);
   }
-  for (const s of ['panic.js', 'clock.js', 'audio-in.js']) assert.ok(PAGE.includes(`<script src="${s}"></script>`), s);
-  assert.ok(PAGE.includes("getContext('webgl2', { antialias: false, alpha: false"));
-  for (const [k, n] of [['beatKnob', 1], ['speedKnob', 2], ['turnKnob', 3], ['changeKnob', 4]]) assert.ok(PAGE.includes(`knobParam('${k}', ${n})`), k);
-  assert.ok(!PAGE.includes("knobParam('colourKnob'"), 'part 3: the colour knob gave way');
-  assert.ok(PAGE.includes('M.beatGainOf(clock, params.beatKnob, params.beatGain)'));
-  assert.ok(PAGE.includes('window.__qaNextDrop = b => window.__qaSectionDrop(b, 16, 12)'));
-  for (const s of ['audio.due(BEAT_LANES)', 'audio.frameStart(now)', 'audio.readEnergy()', 'window.__panicError', "__panic.calm('init error')"]) assert.ok(PAGE.includes(s), s);
+  // the old page's wiring (scripts, knobs, beat gain, drop hook, panic) is the host's since stage 2 (frozen-neon.test.mjs)
   for (const s of ['checkFramebufferStatus', 'getShaderInfoLog', 'EXT_color_buffer_float']) assert.ok(SCENE.includes(s), s);
   assert.deepEqual(MACROS.map(m => m.name), ['speed', 'turn', 'change', 'intensity'], 'part 3: change takes colour\'s place');
   assert.deepEqual(TRIGGERS.map(t => t.key), ['Z', 'X', 'C'], 'not B or ` (panic.js); part 3: C the colour sets');
@@ -337,9 +332,8 @@ test('29 scene, part 3: impulses per kick, g 0 none, chains on the 1, no-beat fi
   assert.equal(sc.qa.view.source, 'pointer'); assert.ok(Math.abs(sc.qa.view.goal.x - 0.4) < 1e-9 && Math.abs(sc.qa.view.goal.y + 0.3) < 1e-9, 'the pointer holds the goal');
   sc.dispose();
 });
-test('29 page, part 3: the change knob, the colour button, hats, __qa', () => {
-  for (const s of ["params.changeKnob = knobParam('changeKnob', 4)", "change: M.knobOr(clock, picks, params.changeKnob, params.macro[2])", "const BEAT_LANES = ['kick', 'hat']",
-    "$('t3').onclick = () => pressTrigger(3)", "'zxc'.indexOf", "['colourSet', 0, 3]", 'get impulses()', 'get change()', 'comfort: { ...M.COMFORT }', 'kicks, hats, beatWeight']) assert.ok(PAGE.includes(s), s);
+test('29 part 3: the set entry, the colour button', () => {
+  // the old page's wiring of the change knob, the colour button, hats and __qa is the host's since stage 2
   // the entry by its name: since 8 Dec it opens scene.html?s=29-neon-tunnel (stage 2), with the same knobs
   const set = JSON.parse(read('set.json')), neon = set.scenes.find(x => x.name === 'Neon Tunnel');
   assert.deepEqual(neon.query, { s: '29-neon-tunnel', speedKnob: '2', turnKnob: '3', changeKnob: '4' }, 'set.json: on the host, change on knob 4, speed 2, turn 3');
@@ -442,8 +436,9 @@ test('29 scene: the morph is the same at 30 and 144 fps, a section change and bu
   assert.ok(a.maxStep < 0.02 && b.maxStep < 0.005, `no jump (${a.maxStep}, ${b.maxStep} a frame)`);
 });
 
-test('29 page: ?qaShape, the jag and the shape in __qa', () => {
-  for (const s of ["q('qaShape')", "num('qaShapeAt', 0, 3600)", 'qaShape: qaS !== null', 'get shape()']) assert.ok(PAGE.includes(s), s);
+test('29 on the host: ?qaShape, the jag and the shape in __qa', () => {
+  // the old page's ?qaShape wiring, in the host's adapter for 29 since stage 2
+  for (const s of ["q('qaShape')", "num('qaShapeAt', 0, 3600)", 'qaShape: qaS !== null', 'get shape()']) assert.ok(ADAPTERS.includes(s), s);
   const { gl } = fakeGL(), sc = createScene(); sc.init(gl, { width: 960, height: 540, seed: 1 });
   let m = run(sc, 60, { g: 3 }); assert.equal(m.beat.jag, 3); assert.equal(m.impulses.jagMax, 3);
   m = run(sc, 60, { t0: 1, beats0: 2, g: 1 }); assert.equal(m.beat.jag, 1);

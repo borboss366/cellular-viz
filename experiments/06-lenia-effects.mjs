@@ -1,7 +1,8 @@
 // 06 · Lenia + effects: the scene, lifted out of 06-lenia-effects.html (docs/CELLULAR_VIZ_BRIEF_SCENE_HOST.md, stage 2,
-// tier 3, step 1). The code is the page's script, moved and not changed; the page's header says what the scene does
-// and lists its URL options. The page keeps its HTML, its panel and keys, the shared clock and audio input, the HUD
-// and the frame loop, and calls this module:
+// tier 3, step 1; the page was deleted in stage 2's clean-up, 11 Dec; git show
+// 66f5b9b:experiments/06-lenia-effects.html). The code is the page's script, moved and not changed; the page's header
+// said what the scene does and listed its URL options. The page keeps its HTML, its panel and keys, the shared clock
+// and audio input, the HUD and the frame loop, and calls this module:
 //   scene.init(gl, { size, lights, aStep, aFloor, aKick, aFall, aCut })   the GL setup (programs, state textures,
 //                                     Auto's read-back target, the kernel texture); throws with the page's message
 //   scene.seed(count)                 Orbiums on a fresh field (0 clears it); scene.resize(w, h) the trail textures
@@ -934,8 +935,8 @@ export default {
 };
 
 // ---------- the scene host's adapter (docs/CELLULAR_VIZ_BRIEF_SCENE_HOST.md, stage 2, tier 3; the shape host/adapters.js
-// checks): scene.html?s=06-lenia-effects runs this module as 06-lenia-effects.html does. Everything here is copied from
-// that page's script; the page stays as it is.
+// checks): scene.html?s=06-lenia-effects runs this module as 06-lenia-effects.html did. Everything here is copied from
+// that page's script (the page went in stage 2's clean-up; frozen-lenia.test.mjs holds what the host drew then).
 //   size      the page's 1024x1024 cap (maxSize): the browser stretches it to the stage, as on the page
 //   seed      none: every Orbium, blob, cut and painted noise comes from Math.random, random on each load, as on the
 //             page (?seed= is not read)

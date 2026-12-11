@@ -9,7 +9,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { BEAT, beatGainOf, beatTerms, thickOf, coreGain, pickupCreate, pickup, THICK_MIN, THICK_MAX } from '../../../experiments/16-neon-lines.mjs';
 const SRC = fs.readFileSync(new URL('../../../experiments/16-neon-lines.mjs', import.meta.url), 'utf8');
-const PAGE = fs.readFileSync(new URL('../../../experiments/16-neon-lines.html', import.meta.url), 'utf8');
 const SET = JSON.parse(fs.readFileSync(new URL('../../../experiments/set.json', import.meta.url), 'utf8'));
 // the beat pulse as the scene makes it, over one beat at 60 fps and 120 bpm, and pulseK's values (smear, the drop glide)
 const pulses = Array.from({ length: 31 }, (_, i) => { const f = i / 30; return (1 - Math.exp(-f / 0.06)) * Math.exp(-f / 0.36) / 0.62; });
@@ -43,7 +42,7 @@ test('16c beat gain: g = 1 or absent (no beatGain() yet, knob untouched): the th
   assert.match(SRC, /1\.6 \* core \* uCore \+ 0\.30 \* halo \* uHalo/, 'the line shader: core and halo light');
   assert.match(SRC, /gl\.uniform1f\(lu\.uCore, uCoreNow\); gl\.uniform1f\(lu\.uHalo, uHaloNow\);/);
   assert.match(SRC, /const pulseK = st\.glide && st\.glide\.cause === 'drop' && s > 0 \? 0 : 1 - smear;/, 'the flash guard as before');
-  assert.match(PAGE, /beatGain: qaBeatG !== null \? qaBeatG : beatGainOf\(metronome, params\.beatKnob, params\.beatGain\)/);
+  // the old page's beat-gain read (qaBeatG, else beatGainOf the clock) is the host's since stage 2 (host/controls.js)
 });
 
 test('16c camera punch: a zoom after the speed fade, on beams, diamonds and the surface alike', () => {
@@ -107,10 +106,10 @@ test('16c thickness knob: knob 2 (slot B 6) through the pick-up, a quarter .. to
   assert.equal(pickup(p, 2, [0.5, 0.9, null, null, null, null, null, null]), null);
   assert.equal(pickup(p, 2, [0.5, 0.7, null, null, null, null, null, null]), 0.7);
   assert.equal(pickup(p, 2, [0.5, 0.9, null, null, null, null, null, null]), 0.9, 'stays live');
-  // the page and the set
-  assert.match(PAGE, /params\.thickKnob = n >= 1 && n <= 8 \? n : 0;/);
-  assert.match(PAGE, /thick: thickNow\(\),/);
-  assert.match(PAGE, /fakeThick: k =>/);
+  // the module's adapter (the old page's wiring, moved) and the set
+  assert.match(SRC, /params\.thickKnob = n >= 1 && n <= 8 \? n : 0;/);
+  assert.match(SRC, /thick: thickNow\(ctx\.clock\)/);
+  assert.match(SRC, /fakeThick: k =>/);
   const neon = SET.scenes.find(s => s.name === 'Neon Lines');
   assert.deepEqual(neon.query, { s: '16-neon-lines', thickKnob: '2' }, 'set.json: on the scene host (8 Dec), the thickness knob the slot\'s knob 2 (slot B 6)');
   assert.ok(/WIDTH_MAX: 48/.test(SRC) && /Math\.min\(BEAT\.WIDTH_MAX \* sc,/.test(SRC), 'beam width capped');

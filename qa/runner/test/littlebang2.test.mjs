@@ -1,5 +1,6 @@
 // 18 · Little Bang 2 (the beamline rebuilt with the scene skill): the maths in experiments/18-little-bang-2-math.mjs, the
-// scene module run against a stand-in WebGL2 context (init, frames, dispose frees everything), and the page's wiring.
+// scene module run against a stand-in WebGL2 context (init, frames, dispose frees everything). The page's wiring is the
+// scene host's since stage 2 (18-little-bang-2.html deleted; frozen-bang2.test.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,7 +8,7 @@ import * as M from '../../../experiments/18-little-bang-2-math.mjs';
 import { createScene, MACROS, TRIGGERS } from '../../../experiments/18-little-bang-2.mjs';
 
 const read = f => fs.readFileSync(new URL(`../../../experiments/${f}`, import.meta.url), 'utf8');
-const PAGE = read('18-little-bang-2.html'), SCENE = read('18-little-bang-2.mjs'), MATH = read('18-little-bang-2-math.mjs');
+const SCENE = read('18-little-bang-2.mjs'), MATH = read('18-little-bang-2-math.mjs');
 const close = (a, b, eps = 1e-9) => Math.abs(a - b) <= eps;
 
 // a stand-in WebGL2 context: every create* is tracked until its delete*, framebuffers are complete
@@ -152,15 +153,10 @@ test('18b scene: init, frames with kicks and crossings, g 0, speed 0, no-beat, d
 });
 
 test('18b conventions: same knobs as the set\'s Little Bang, clock time, seeded, capture, drop hook, #85 manifest', () => {
-  for (const [name, src] of [['scene', SCENE], ['maths', MATH], ['page', PAGE]]) {
+  for (const [name, src] of [['scene', SCENE], ['maths', MATH]]) {
     assert.ok(!/Math\.random\(/.test(src), `${name}: no Math.random`); assert.ok(!/Date\.now\(/.test(src), `${name}: no Date.now`);
   }
-  for (const s of ['panic.js', 'clock.js', 'audio-in.js']) assert.ok(PAGE.includes(`<script src="${s}"></script>`), s);
-  assert.ok(PAGE.includes("getContext('webgl2', { antialias: false, alpha: false"));
-  assert.ok(PAGE.includes("knobParam('beatKnob', 1)") && PAGE.includes("knobParam('speedKnob', 2)"), 'beat on 1 (slot B 5), speed on 2 (slot B 6)');
-  assert.ok(PAGE.includes('M.beatGainOf(clock, params.beatKnob, params.beatGain)'));
-  assert.ok(PAGE.includes('window.__qaNextDrop = b => window.__qaSectionDrop(b, 16, 12)'));
-  for (const s of ['audio.due(BEAT_LANES)', 'audio.frameStart(now)', 'audio.readEnergy()', 'window.__panicError', "__panic.calm('init error')"]) assert.ok(PAGE.includes(s), s);
+  // the old page's wiring (scripts, knobs, beat gain, drop hook, panic) is the host's since stage 2 (frozen-bang2.test.mjs)
   for (const s of ['checkFramebufferStatus', 'getShaderInfoLog', 'EXT_color_buffer_float']) assert.ok(SCENE.includes(s), s);
   assert.deepEqual(MACROS.map(m => m.name), ['speed', 'intensity']);
   assert.deepEqual(TRIGGERS.map(t => t.key), ['Z', 'X'], 'not B or ` (panic.js)');

@@ -1,0 +1,230 @@
+{
+  "about": "16 Neon Lines on the scene host (scene.html?s=16-neon-lines), the host side of host-proof-neon-lines: frozen-neon-lines.test.mjs",
+  "hash": "the first 16 hex digits of the sha256 of the JSON of each frame's GL calls (index 0: init, before the first frame) and of each other part; every number rounded to float32, paths relative to the repo",
+  "regenerate": "FROZEN_RECORD=<short> node --test qa/runner/test/frozen-<short>.test.mjs, only when the picture changed on purpose",
+  "recordedAt": "27bb20995021d4d78fad98ec4eede634608d7aed",
+  "cases": {
+    "bar": {
+      "calls": 20188,
+      "parts": {"qa":"3f58a7849340c6a6","beatMatch":"73e6d8ed5ce0628b","beatLog":"0eb44eaae0be196b","bars":"8efaaab46b468b12","title":"c5a787f7095d05fa"},
+      "frames": [
+        "b0ed95cc361cef1c", "544a2093526e30e5", "96cf02a4a3055394", "671fe3561812a1b9", "548c91ed1ac4fa24", "a4bac6c22cfd588f", "6a7f0d446a384d20", "91560dd9875f21bd",
+        "047535947cfcc364", "5e9d7edcf4faaf0e", "bc4cb6c7ad1f813a", "a9d4af6d4709d572", "11d9fe2adc4ca335", "eaa3340725043eba", "e48ff949846b9e7a", "9db9ba7123a84fc2",
+        "1d42d24d176d16ca", "8c1e2359322656f4", "49b663cbc6a558d3", "975a93558f3e2087", "414092473cd4afc7", "a6391e807a12e89f", "d1bbbcd99651f468", "fd7bab3b02d84994",
+        "4cf7fa2cf54ccefa", "5b95b9618de77399", "9d78f078ff60f3e6", "4153583482ec4aeb", "b80cba8b1bca0588", "867d9a1946217a88", "bf6bae15c6a0741e", "9e950380c6bde0b3",
+        "06eedcc65b84c08f", "9b28217b445c1e40", "61cc7ecfaef58fee", "5d328183edbdb488", "1cbe0edf8164f54e", "1b656eb58297e1eb", "0882949d6c9afc00", "73ececf89bc7d062",
+        "6145fd6e5fcf2c4f", "76c5c73c2c422d83", "410017e863df3dba", "1f17b60761627658", "69a85e04480c5daa", "814e7b535fb24b89", "e4ef53ff71467d3a", "ec3464565b7765ad",
+        "1699da282d873086", "9d75217cceaa2418", "4e8bd6c4249268b1", "b381e2811ba9e1fa", "881664e6f634c5fa", "9dec0a2e05e6cb60", "b5631059eaaafcf1", "e2ab604ffd25bec8",
+        "e1f8f8c9121211f1", "480aae3bf0b46194", "6c0911ab6c7389f1", "e91dd138dac8bd7d", "ee13c737e5c00228", "a5579e98667fa951", "1d35a36b3e6c5a21", "54488dc1ad5078ae",
+        "7c93a1446f922b20", "af37520abf40c95f", "4e907f6db0100b33", "f90dae8190c069de", "4c00fc4b198a4fcf", "bbae75aca2f7cd94", "c5f69e46274d5177", "304b98e36df36f8f",
+        "88490dffa6041173", "69c1eeacada0cb72", "47bc04e5ed1b6697", "598e0643d130ecf0", "13cedaec83080bcb", "20f93a084f39e891", "93591ec52a5ad634", "8e388d3b8d9aa35c",
+        "0445330645c64a84", "104392276ebb60e7", "a5d5498246fb0dcb", "8932045b380cb278", "d08db44f418103df", "bd745a1f14577e33", "dc0161a7fd0e3647", "9e56acc8005d2d06",
+        "02c1a9b02e8c19f5", "40169fbbb0ed4667", "ae02e51a1fd97f67", "4b3e5d16d8e0e186", "31442a49ee5577e3", "17db38bce8a3e0c3", "ea88b92bf18782d5", "f415e42636a1406f",
+        "9fedbffaae6ee6f7", "3e2c4e2aec143edc", "e0dade703b3f7335", "6c0b29f64e720d52", "921ea4d229f695d3", "c6aa68d7f8cfa000", "d6cd7f299dcae7b8", "ada7a008fef5b80e",
+        "67a0ac1999686d5b", "4bd323edd39248a4", "0123897928ee833f", "755485d1af465e29", "e3c77dd941903580", "007ee3ac0b408ca0", "c03fca25c42df815", "08238c5a08003769",
+        "de8c97b678ffdb88", "be18b69675adba0e", "aa486772a94a5539", "07195852bccaa9f4", "1c35a14ad4100b41", "2cc430fb3971b665", "f175c635530e425b", "c6bed0749e9946aa",
+        "ce8abbb27f0aa9fd", "6bbc4180eb6b58f4", "29d106b79f41f97b", "01185f7527ba0c8b", "57b5282d2b5c6550", "bc86de6a3730eb12", "d5e105b8ac934e71", "43ad9cecbcff3cc1",
+        "05f7d2b65b4a830e", "d07b4a8411147cf0", "cc54ac34eedd97e1", "2e32823b0086b8ae", "c5c2baf0143dd86a", "9113040008eeb6e9", "dc5052f75b5a3a10", "e47a489508fa1758",
+        "bc3d6f88411a5300", "0da1163a818991b0", "5647e52f925c233e", "e03aa6ee3ca83b6e", "b033a251e8122648", "6a0d878cdf06782e", "fe9941ed77259cf1", "95bc45996de99423",
+        "af3975f1b0cae947", "56ce80ad4387e766", "15d247d73dd4a0b5", "2514c64377c96a29", "440131b3b731354d", "3f8e18d27b57dbe7", "03fa9461a8ba6aa1", "06394e8e7bff4f61",
+        "76b68a9adc9f6eea", "0e631bfa552d3993", "5240c56ead440205", "63ad55341cd2521a", "fc63351bd223e435", "66952f1379d2acaa", "6f2cbb5a886b800c", "f8677b4fe3b8d35e",
+        "677e08d5af9f6b22", "f6fe2ddbe98b1984", "00661b7ca7d30a21", "62b8a625729c8e01", "ee568bb743cdf917", "7581175587afdf87", "e634662ba006f3b9", "1c8de1b329028232",
+        "1e51042631c8446c", "c56fc614cd8959d5", "d06f2483396dcb7c", "fe2d29a6f735433d", "9d5c2ea16dc09705", "ed135f864c3e7e3f", "a97e629a90fbc56b", "8398d31109b6ca75",
+        "57f2499945c8168c", "0148744189968301", "ef2c9e2c8ba733c7", "2840922b87796d13", "89747f47644cb614", "91297686e9f63ef1", "f3be3a7d69917fac", "73bda8090adb078e",
+        "6ec302d764e0b374", "2dca6adab556b42b", "9c50a60ee4e9f845", "6ecf2b16a3d3de58", "7589cbcb3d0e5163", "4f9487056ee2a79c", "a1d257214e65e141", "2e83b53ec436e624",
+        "b6f19d275fb0e76a", "d901111a254221da", "9097e81a9b8cec66", "b6efc0506889145f", "ca2d568e49fff95c", "7732916a79067092", "54d2f5f100263c4f", "d6b046a00562c8cf",
+        "415c049ff3b79770", "c25670743b686c0c", "f0305522ec0bcd87", "1a6f369a5b5c604a", "314a685a1809bf5f", "2afcc2330308942c", "24c7e7933ec3f25f", "ce3a4fca4399c37d",
+        "f972f623bcee8480", "adc95fa584d8a1db", "15706fdf94c802ea", "796374642aa6c78a", "fc4adf4c668319f9", "8f65bd54445c4e0a", "cb0df3016d691f9f", "03ef05d0de04e8d7",
+        "8081e22d61e04e08", "9ca3a97b12584abd", "1c39258fcb2d758a", "6a4084a873f59f29", "3e932e2fbef41e11", "b25b548c44e87fef", "5a29ffb0e05ee0cd", "8c756fafa509d24b",
+        "55381f636261e2d6", "eac018fb252c108f", "7296286dcc16f10b", "783185fd14588e00", "b284576c94941a93", "452557e92b3570c6", "526b4862e008e5b2", "285833a67410e76e",
+        "a1a38254f1fddeef", "1f070cc674c28244", "35f65156feec45e6", "f31e194ae7514449", "a0f3bde3218c34cb", "bddcc2bf19e18672", "4a4ce000ec620fd3", "3befb9c824283ba9",
+        "095ebb6dae246802"
+      ]
+    },
+    "no-beat": {
+      "calls": 5176,
+      "parts": {"qa":"b9c480c522ca1b07","beatMatch":"c1cd8336b8d340ce","beatLog":"0068fa378f4d3705","bars":"4f93201e57bacfec","title":"c5a787f7095d05fa"},
+      "frames": [
+        "b0ed95cc361cef1c", "544a2093526e30e5", "96cf02a4a3055394", "671fe3561812a1b9", "548c91ed1ac4fa24", "a4bac6c22cfd588f", "6a7f0d446a384d20", "91560dd9875f21bd",
+        "047535947cfcc364", "5e9d7edcf4faaf0e", "bc4cb6c7ad1f813a", "a9d4af6d4709d572", "11d9fe2adc4ca335", "eaa3340725043eba", "e48ff949846b9e7a", "9db9ba7123a84fc2",
+        "1d42d24d176d16ca", "8c1e2359322656f4", "49b663cbc6a558d3", "975a93558f3e2087", "414092473cd4afc7", "a6391e807a12e89f", "d1bbbcd99651f468", "fd7bab3b02d84994",
+        "4cf7fa2cf54ccefa", "5b95b9618de77399", "9d78f078ff60f3e6", "4153583482ec4aeb", "b80cba8b1bca0588", "867d9a1946217a88", "bf6bae15c6a0741e", "9e950380c6bde0b3",
+        "06eedcc65b84c08f", "9b28217b445c1e40", "61cc7ecfaef58fee", "5d328183edbdb488", "1cbe0edf8164f54e", "1b656eb58297e1eb", "0882949d6c9afc00", "73ececf89bc7d062",
+        "6145fd6e5fcf2c4f", "76c5c73c2c422d83", "410017e863df3dba", "1f17b60761627658", "69a85e04480c5daa", "814e7b535fb24b89", "e4ef53ff71467d3a", "ec3464565b7765ad",
+        "1699da282d873086", "9d75217cceaa2418", "4e8bd6c4249268b1", "b381e2811ba9e1fa", "881664e6f634c5fa", "9dec0a2e05e6cb60", "b5631059eaaafcf1", "e2ab604ffd25bec8",
+        "e1f8f8c9121211f1", "480aae3bf0b46194", "6c0911ab6c7389f1", "e91dd138dac8bd7d", "ee13c737e5c00228"
+      ]
+    },
+    "shapeRate=0": {
+      "calls": 2686,
+      "parts": {"qa":"3d81b717b8ba3bb2","beatMatch":"abff3a1305815023","beatLog":"cc9966cc75092e90","bars":"3587f576fcb98fde","title":"c5a787f7095d05fa"},
+      "frames": [
+        "b0ed95cc361cef1c", "544a2093526e30e5", "96cf02a4a3055394", "671fe3561812a1b9", "548c91ed1ac4fa24", "a4bac6c22cfd588f", "6a7f0d446a384d20", "91560dd9875f21bd",
+        "047535947cfcc364", "5e9d7edcf4faaf0e", "bc4cb6c7ad1f813a", "a9d4af6d4709d572", "11d9fe2adc4ca335", "eaa3340725043eba", "e48ff949846b9e7a", "9db9ba7123a84fc2",
+        "1d42d24d176d16ca", "8c1e2359322656f4", "49b663cbc6a558d3", "975a93558f3e2087", "414092473cd4afc7", "a6391e807a12e89f", "d1bbbcd99651f468", "fd7bab3b02d84994",
+        "4cf7fa2cf54ccefa", "5b95b9618de77399", "9d78f078ff60f3e6", "4153583482ec4aeb", "b80cba8b1bca0588", "867d9a1946217a88", "bf6bae15c6a0741e"
+      ]
+    },
+    "shapeRate=1": {
+      "calls": 2686,
+      "parts": {"qa":"0e7025344fb494b2","beatMatch":"abff3a1305815023","beatLog":"cc9966cc75092e90","bars":"3587f576fcb98fde","title":"c5a787f7095d05fa"},
+      "frames": [
+        "b0ed95cc361cef1c", "544a2093526e30e5", "96cf02a4a3055394", "671fe3561812a1b9", "548c91ed1ac4fa24", "a4bac6c22cfd588f", "6a7f0d446a384d20", "91560dd9875f21bd",
+        "047535947cfcc364", "5e9d7edcf4faaf0e", "bc4cb6c7ad1f813a", "a9d4af6d4709d572", "11d9fe2adc4ca335", "eaa3340725043eba", "e48ff949846b9e7a", "9db9ba7123a84fc2",
+        "1d42d24d176d16ca", "8c1e2359322656f4", "49b663cbc6a558d3", "975a93558f3e2087", "414092473cd4afc7", "a6391e807a12e89f", "d1bbbcd99651f468", "fd7bab3b02d84994",
+        "4cf7fa2cf54ccefa", "5b95b9618de77399", "9d78f078ff60f3e6", "4153583482ec4aeb", "b80cba8b1bca0588", "867d9a1946217a88", "bf6bae15c6a0741e"
+      ]
+    },
+    "glow=0": {
+      "calls": 2686,
+      "parts": {"qa":"4b238454743b2133","beatMatch":"abff3a1305815023","beatLog":"cc9966cc75092e90","bars":"3587f576fcb98fde","title":"c5a787f7095d05fa"},
+      "frames": [
+        "b0ed95cc361cef1c", "f00e4aa70143cd27", "8259be48ddbedaa9", "0c8a01895ce99be1", "642a7aee43cff7f2", "ad6e8d301a84d569", "a7680180ec608215", "0d1211c22ed9b023",
+        "03d42bc3dfa8bf50", "22e550c9c25ce2cd", "d224aea97e42fb5a", "7c5de3947571aa67", "e03cb480a97f38fe", "1fe93870003af00d", "3aab024e3aa4412a", "d67804d47fcb362a",
+        "2c1d909018f633ed", "8ae690a5e758402d", "e098d5145c071963", "1d37f6a9c470d060", "7b1587debffaa94f", "2159143207a0b7d3", "7725b6217ad0f0d9", "6c8521c805b622d3",
+        "d970b9047e052635", "b66a4722e8300560", "1c358ff040a0ab97", "19f0ab8711fee61f", "876566d81899901f", "bba100c4a3116475", "82db455216822e69"
+      ]
+    },
+    "glow=1": {
+      "calls": 2686,
+      "parts": {"qa":"9d1d42c4260dd533","beatMatch":"abff3a1305815023","beatLog":"cc9966cc75092e90","bars":"3587f576fcb98fde","title":"c5a787f7095d05fa"},
+      "frames": [
+        "b0ed95cc361cef1c", "d1c5272dc3cd4664", "ffbdb108555e8347", "d84efe5d14c98ec3", "25ba68d2a96ae989", "d46a7747f5fda5df", "76fd22b557431869", "d89c932445d8a5c3",
+        "07a1bc928ccfb0e6", "c7ab60b4afd0b3aa", "332a4f493bae070d", "1dc5cb4ff5d040d7", "d9709a1e4a4401fb", "f223dda3d7f13791", "829251e31749b9f4", "48179129fb5c5593",
+        "db9cd955a4435587", "6beeb3909b96754f", "59ff82e10261cfdb", "b1ade038d3741115", "b4f550ddfd61fb3c", "8bdd8a44923d5ebc", "02a23082ca10bf55", "c537fa26763923f3",
+        "ebaaff938f0df74b", "5d486df90a5a1b89", "8ef8b6e665d5b322", "e59d72bfa1dcbc26", "58b6bf29971b7ecb", "0ebdb53785a84ab7", "3ef16bf1b404502d"
+      ]
+    },
+    "lines=0": {
+      "calls": 2686,
+      "parts": {"qa":"bb44ac4e080deef1","beatMatch":"abff3a1305815023","beatLog":"cc9966cc75092e90","bars":"3587f576fcb98fde","title":"c5a787f7095d05fa"},
+      "frames": [
+        "b0ed95cc361cef1c", "544a2093526e30e5", "96cf02a4a3055394", "671fe3561812a1b9", "548c91ed1ac4fa24", "a4bac6c22cfd588f", "6a7f0d446a384d20", "91560dd9875f21bd",
+        "047535947cfcc364", "5e9d7edcf4faaf0e", "bc4cb6c7ad1f813a", "a9d4af6d4709d572", "11d9fe2adc4ca335", "eaa3340725043eba", "e48ff949846b9e7a", "9db9ba7123a84fc2",
+        "1d42d24d176d16ca", "8c1e2359322656f4", "49b663cbc6a558d3", "975a93558f3e2087", "414092473cd4afc7", "a6391e807a12e89f", "d1bbbcd99651f468", "fd7bab3b02d84994",
+        "4cf7fa2cf54ccefa", "5b95b9618de77399", "9d78f078ff60f3e6", "4153583482ec4aeb", "b80cba8b1bca0588", "867d9a1946217a88", "bf6bae15c6a0741e"
+      ]
+    },
+    "lines=1": {
+      "calls": 3016,
+      "parts": {"qa":"3d43ec637ea6daab","beatMatch":"abff3a1305815023","beatLog":"cc9966cc75092e90","bars":"3587f576fcb98fde","title":"c5a787f7095d05fa"},
+      "frames": [
+        "b0ed95cc361cef1c", "e944536d3db21025", "d6ae80df67ee8a8e", "a4a344726a363ef8", "eff41cabf96316c2", "61221d6dcd64fbf0", "e9dc9a9956d258ba", "d376f046377d07b7",
+        "5d550bb35cb5a8fe", "e9b94e391388b1e0", "95df107718ebbeb9", "d80286705b201abe", "726bc72065ce12a6", "237c3b9cefbfeba0", "35b57956bd11293a", "eff9ab5b0ddf5235",
+        "049a23eaa6de02ce", "3f9e57ad068769f4", "767bd37e8dced7da", "516841aa16f153f9", "e3739f8bd25c3619", "480af5b3c74244de", "665be8945da80b1a", "37a365cdcbcd16cf",
+        "2f2a946e52c1558d", "12e50d09fdeab620", "249c8c02fd2bb764", "30f0b6a7ede95388", "459100ae2413823c", "56fc0ef1a40a3719", "7d7027f323efe3da"
+      ]
+    },
+    "trails=0": {
+      "calls": 2686,
+      "parts": {"qa":"95fc5101897b0a43","beatMatch":"abff3a1305815023","beatLog":"cc9966cc75092e90","bars":"3587f576fcb98fde","title":"c5a787f7095d05fa"},
+      "frames": [
+        "b0ed95cc361cef1c", "0a75bd9b54415869", "5f2ff86fd3f993f2", "ba0d70a34fa6980f", "15ddb12016849f9d", "9aa841a571d20b83", "80de2b033e5a092d", "532649944abdfe06",
+        "3657565cabd14d5d", "643f041a72eb22a6", "ad3ed8a59e6673ad", "47276fd7b07d6629", "4539254691d54cfe", "c7d3e6bc8e6e3cea", "1c28112431168876", "c48c26b11e867b2e",
+        "01ee35bf13e45923", "94254b68e6ef822c", "fedc98b82c2faa0b", "0889f81140469e96", "fc5c66dacbf4e4b9", "a85654cdef90811c", "f3c81f735729f976", "0d9c44b8d1c769d3",
+        "318a2423e9b1637f", "2de5f71ca039a568", "b5d17c217de73f57", "501bf6669b4f5f9a", "4b198b372e1898f7", "5e444836cf09a328", "f8281f2d0ac27c69"
+      ]
+    },
+    "trails=1": {
+      "calls": 2686,
+      "parts": {"qa":"c7b7b6a5e68f5080","beatMatch":"abff3a1305815023","beatLog":"cc9966cc75092e90","bars":"3587f576fcb98fde","title":"c5a787f7095d05fa"},
+      "frames": [
+        "b0ed95cc361cef1c", "b3035f54a1365c16", "096f97966f529fc0", "bf4c44bb9d903864", "41aa7ac34bb34acc", "8a52df7ea70f5ab8", "40b50685827a2639", "7b867867ef7f1f75",
+        "ecd91d055349f85c", "a1a05ce08edee355", "418e4b1279eaf57e", "8f9c28cf7586735e", "d3a022a6f2e8a405", "ae43bfc22b6d2fb9", "520355df82179076", "5433f618ccbe81c1",
+        "3162635e28f7f701", "db3547da200e3f91", "f5d09e1344ce4f77", "e894c2c9d79d1b32", "46615045842fc334", "7c1b2b806cf5848f", "f464b199d462e25f", "6b6441669b85fa1f",
+        "d318b055f06f2bbe", "777ca9561ca02546", "087b83597c79cbfa", "4a74ad366643c58a", "a520977e8ed7aa88", "85c4f1e90dbdf57c", "e68f6bac16b1d466"
+      ]
+    },
+    "entry bar": {
+      "calls": 20188,
+      "parts": {"qa":"02004c35200785df","beatMatch":"5a4ad25292d55b8d","beatLog":"0946076e483b2c8e","bars":"ca492690795dc504","title":"c5a787f7095d05fa"},
+      "frames": [
+        "b0ed95cc361cef1c", "544a2093526e30e5", "96cf02a4a3055394", "dd05dadf2a10537f", "dcaad8ebb5763662", "6896b95a86852dba", "98295168ff9a3a68", "a29248335857a6c6",
+        "12724678006020b0", "9b44e17de050fd87", "289e87167f9db54d", "2670cc6c806dd415", "69ccda93dc1bd950", "280c75be67829ee2", "3f0848bbb0e938ec", "d3144d7fa92d448d",
+        "f358618f7c99f590", "2ff45baac5a4326f", "c16cea176ae959b3", "3bfdeecd1d9a4866", "f1afcf75635acbf7", "5c2507f834f7fbfc", "873a8d42550653b6", "72eea3acf545396e",
+        "2aa3fd87fde29406", "8ea0e020a2e97d3f", "a086ca05d7418c9e", "fb25f5604b165841", "36b1d02f3e7aca9c", "62b33493e59d52aa", "913be3169ea18cdf", "fb9be8cb5d17cb88",
+        "e59ffc1d03275020", "1713e85f26aaf1c3", "b854b3953c187e73", "943687f4de2950b9", "243551636660892b", "aa10aea26b8165e6", "cb6f059311251aec", "f01a7221b27d7e7b",
+        "94cae7a5fc9e17b8", "0f15c23061dacc8c", "886e2e498f450a1c", "21eb001f2db0bc0c", "7c0ac4f4b6a21853", "30d1731cb2e190d5", "2351a41a6d3d804f", "9bce646260552a77",
+        "370d2bbfccdefd93", "02ef11af54eeae22", "d0134cffe82d15f8", "f067c090c9d7dd37", "1f012550c99b1c9a", "0c76c977a6ab01da", "e5018b7fbf52ef3d", "ee60677a1177c6e0",
+        "37691effa286581d", "aed1d571f727f5e4", "1e6d57a63d0913be", "5f2d4625e94c6500", "cc4e7d3b640418cc", "e0f252e68ae536c9", "fddcb9117eac5475", "be5031e101181a87",
+        "73fbe90f8aa43b5c", "9bf92ef5e097dfe8", "660400245ab4c7b8", "63515f187c0096ca", "16c402ea27214cac", "2adea8d510356897", "cf78ed85e98a4e54", "30eecf16306b9696",
+        "7829e092fc860d10", "cb80eb0b54f02610", "e3588a2422b751bd", "0237f98cd3016c3d", "80cbe9141f2bf92d", "64d7a5a50ba94c7c", "5f1692abb6fc4143", "f12f028b753f07a7",
+        "faf485c5bf533d3b", "43debd4e399a3855", "970e094376705d07", "977086a450606497", "f36adf23f0645d35", "03b495989e1f6815", "576ad5770ff4c6cf", "301c48c06da7b96f",
+        "34246c16ca89280c", "9efcfc5882106003", "be836c357b7782d9", "cfaba339c2857bce", "1dad67e17e44a755", "8486fa035c643075", "32e741ad29c50c2a", "250e8246e890214e",
+        "46f0c0ccff2db4b8", "6e92fe6442e1fc00", "6b829e71b613d986", "867eba9370e27684", "00e9fdc43e2d2f30", "4b84f248a716ab29", "e3ab4f9a9512dad6", "c94ef5da42136600",
+        "82b335d35f18b548", "8bafee096efd384c", "984822d1e4dde390", "dde5e0eb27727555", "b9a74c6c808828e8", "99dda422f40bca2a", "e56bfbc146488bd7", "5133dfab02000ca8",
+        "c7242653586ca265", "ab7d3fa0eac94cf0", "faadb30852158ad7", "cdd28f17a943a7a6", "44cbcb9aed6355ba", "654ea1e068ed9321", "e4730b887c48937f", "d23c59104eeac275",
+        "985ec43d659106b6", "bcd4450c5e0959ad", "314f7031e33f270c", "648f39441bd55700", "dd21ddd1be76025c", "3c79ddb49f3fbb12", "36e19c2c595103d1", "37ea318c068166df",
+        "de263a1000ed8e97", "cd78b4747bc776a3", "1333dbef53db3704", "34dc26ec565e6419", "8de0e63a946ba4ff", "43fb80022eb31870", "94d1b201edb98d2a", "d1c8ac079fbfa012",
+        "df3d681a836297ba", "555fbdd107d969e7", "8495bffb09a30157", "19cc8d876631da36", "780d416e79969f8d", "04c992781209fb8c", "ae7c7b54da780caa", "5be4c36b10e48bbb",
+        "51b99a186ebd350f", "72d3cd57ba8acd58", "fbb3c283e6545f42", "ba53c23a73544d91", "a5ba5ea842f03e85", "4e5bf35010f10719", "36c7b184ef8579af", "714c20a81eb2ae69",
+        "a2b9096b1dbab427", "1e2b481bdfcb5da1", "e275d13bb32c28b5", "e8ceca3a07e0b195", "0260a087b7f562c7", "57d13d969201ab3e", "d9c6574fe56445b5", "4675dcab4c4c8330",
+        "cebac40da3bd774a", "6cd7b07c62b365ec", "707bcc7d51a9646f", "658f949ce2a0042a", "9a852e05dacb9e91", "4028880df657c37b", "06f7ef816fb36658", "5b9eae369173c6ea",
+        "3acf6f304a39d875", "a16fa440ec12f635", "40c55c08647fac34", "ae0c6b7de354ca79", "926550a2ba461660", "eb4a49c974a59809", "21f319bff391e5b7", "5c656839e14c60bd",
+        "5c7728adb61172c1", "539fcfc0c1e50a86", "2a388132561085d6", "4fe389b1500fa2ab", "560042218b1833e6", "df76980da17e0eb9", "336e499086d82890", "34fb5390ca7d1d98",
+        "3bf3720f1c870d0b", "883c7e96d5076247", "2ebc10c6bc8b00c1", "efdb5d267f602f82", "f464bb6f993890ce", "b30679a8195a6010", "e0ce78522e76dff2", "4aa3de081cb1dadd",
+        "14501c5c8fd31185", "b349d6d822baf40e", "cb2b12ce3b20c3ec", "e0a5c9c3f4f781b7", "2aafd4aba9f7765f", "e2aa7910273fdc71", "4838e812370db1ea", "4c29b7ff8a00d6ae",
+        "fceaaa00fd70e270", "ac12b477e755416b", "4209c46bbd7bace0", "5a0844f8532bd1b1", "82a98add1d324c73", "23a949eb455f05e7", "a479a552449f93e9", "ee82b4750ce7afd8",
+        "435f008dbb0bc6ec", "931344ebaf2e5a29", "9ab6466a161b5c48", "fbd4cb77b7c9cbbb", "f2ab7324d1d0089e", "768efba5c6f00348", "d6c439c3daa502ef", "834243e1884b7c0f",
+        "628bf77d09bd612a", "13bd0d2a070813ec", "369fb4aef0db30ff", "c162c8340f550517", "a6d41332c3e0b25d", "79ca524e7592661e", "65616f63a077acc4", "9dc8170232e5e739",
+        "88505ff7bcf06ac6", "a0d01cef5cbb6bd2", "b485d91c3cc04f55", "2ffcc9b7ccaf8d5d", "f2b751838137ce83", "36bc236346d00593", "96adf9802fe4695a", "995b4da763acf564",
+        "36e9ac06301a448d", "05e6d4bc4161177e", "be6aa6efb2e4c8b7", "ac17514e9983f6c8", "d2077526e64c48b8", "ce20506cf4379c7c", "2c4a713c65e316d2", "b929f68bac4a79d7",
+        "42fcc734b21ed0fa"
+      ]
+    },
+    "entry no-beat": {
+      "calls": 5176,
+      "parts": {"qa":"f6a0c442b2a16d1e","beatMatch":"2f0aeb02b7efe686","beatLog":"c2da601387530c84","bars":"5450393147624e6f","title":"c5a787f7095d05fa"},
+      "frames": [
+        "b0ed95cc361cef1c", "544a2093526e30e5", "96cf02a4a3055394", "dd05dadf2a10537f", "dcaad8ebb5763662", "6896b95a86852dba", "98295168ff9a3a68", "a29248335857a6c6",
+        "12724678006020b0", "9b44e17de050fd87", "289e87167f9db54d", "2670cc6c806dd415", "69ccda93dc1bd950", "280c75be67829ee2", "3f0848bbb0e938ec", "d3144d7fa92d448d",
+        "f358618f7c99f590", "2ff45baac5a4326f", "c16cea176ae959b3", "3bfdeecd1d9a4866", "f1afcf75635acbf7", "5c2507f834f7fbfc", "873a8d42550653b6", "72eea3acf545396e",
+        "2aa3fd87fde29406", "8ea0e020a2e97d3f", "a086ca05d7418c9e", "fb25f5604b165841", "36b1d02f3e7aca9c", "62b33493e59d52aa", "913be3169ea18cdf", "fb9be8cb5d17cb88",
+        "e59ffc1d03275020", "1713e85f26aaf1c3", "b854b3953c187e73", "943687f4de2950b9", "243551636660892b", "aa10aea26b8165e6", "cb6f059311251aec", "f01a7221b27d7e7b",
+        "94cae7a5fc9e17b8", "0f15c23061dacc8c", "886e2e498f450a1c", "21eb001f2db0bc0c", "7c0ac4f4b6a21853", "30d1731cb2e190d5", "2351a41a6d3d804f", "9bce646260552a77",
+        "370d2bbfccdefd93", "02ef11af54eeae22", "d0134cffe82d15f8", "f067c090c9d7dd37", "1f012550c99b1c9a", "0c76c977a6ab01da", "e5018b7fbf52ef3d", "ee60677a1177c6e0",
+        "37691effa286581d", "aed1d571f727f5e4", "1e6d57a63d0913be", "5f2d4625e94c6500", "cc4e7d3b640418cc"
+      ]
+    },
+    "entry beatKnob=0": {
+      "calls": 2686,
+      "parts": {"qa":"76319a7fd0446178","beatMatch":"ebf8bd3c03a487ea","beatLog":"d0415a638c5312a0","bars":"3b0f0dec8ea32e97","title":"c5a787f7095d05fa"},
+      "frames": [
+        "b0ed95cc361cef1c", "544a2093526e30e5", "96cf02a4a3055394", "dd05dadf2a10537f", "dcaad8ebb5763662", "6896b95a86852dba", "98295168ff9a3a68", "a29248335857a6c6",
+        "12724678006020b0", "9b44e17de050fd87", "289e87167f9db54d", "8985b39f0dbfffd5", "af033cc3bf65bd7c", "33ae08a388f42c09", "3bfbc3e8f966fa04", "fd364f4c75531e49",
+        "62078bc3f8c1477b", "72182ff4a08fd130", "c6c3b3c3c874c5e8", "5d7b877fcb43c3cb", "7d9f293bd1f3c601", "88a5bf8862d6a077", "de8c44b328252451", "df1dc54b182b8399",
+        "49e28cdbd6882542", "0de701f2c69ffbe5", "331acd81c4d9d3a4", "4b2ee1309ef20846", "e83291e47ff34311", "400b91881082d942", "913be3169ea18cdf"
+      ]
+    },
+    "entry beatKnob=1": {
+      "calls": 2686,
+      "parts": {"qa":"ea31fcbc9137894e","beatMatch":"ebf8bd3c03a487ea","beatLog":"d0415a638c5312a0","bars":"3b0f0dec8ea32e97","title":"c5a787f7095d05fa"},
+      "frames": [
+        "b0ed95cc361cef1c", "544a2093526e30e5", "96cf02a4a3055394", "dd05dadf2a10537f", "dcaad8ebb5763662", "6896b95a86852dba", "98295168ff9a3a68", "a29248335857a6c6",
+        "12724678006020b0", "9b44e17de050fd87", "289e87167f9db54d", "f7f11ae9c82a38dd", "195615a3bf672584", "5870fc7c1558d3e4", "785dc038f520558a", "1a8263d983b00739",
+        "c8c02a49d3f92c7d", "57d2de3f7ec93a83", "7ed4a5dd9dc74c8d", "1ff25bce2a87cc6b", "ea999d86e782963f", "4e13ab69d7a47d27", "ae923fef124b5c1d", "647a8f5923f1ec94",
+        "9ad877998a57dd75", "2f17749ea5e4dc63", "990f1855b9a0d07b", "db16610107d47c3f", "662609ea0b5a1762", "6bbe5475cf842fff", "913be3169ea18cdf"
+      ]
+    },
+    "entry thickKnob=0": {
+      "calls": 2686,
+      "parts": {"qa":"9526883df2ccf69b","beatMatch":"ebf8bd3c03a487ea","beatLog":"d0415a638c5312a0","bars":"3b0f0dec8ea32e97","title":"c5a787f7095d05fa"},
+      "frames": [
+        "b0ed95cc361cef1c", "544a2093526e30e5", "96cf02a4a3055394", "dd05dadf2a10537f", "dcaad8ebb5763662", "6896b95a86852dba", "98295168ff9a3a68", "a29248335857a6c6",
+        "12724678006020b0", "9b44e17de050fd87", "289e87167f9db54d", "9c503715992bea73", "63ddfc8e567727fa", "c0a7ab7a212487be", "fa691e252d6f0ab0", "e2e13952fa46507a",
+        "104c9c949069a589", "02fc0f9df7b30989", "6fdbbac6147e2648", "aaa05ef9f6394f9c", "088f0697ec6bf9d0", "e701287c997d1b96", "059399073e5b752b", "6a6b602fa7971bd9",
+        "ebb04d50cdae88fe", "4bee2764472675ff", "2ceb275db8a2d803", "8dd253f4a3ce6235", "f27c22a32e6c094e", "fe5d353e7edb2976", "8f7bacdc3959d782"
+      ]
+    },
+    "entry thickKnob=1": {
+      "calls": 2686,
+      "parts": {"qa":"d1702ae9d01b045d","beatMatch":"ebf8bd3c03a487ea","beatLog":"d0415a638c5312a0","bars":"3b0f0dec8ea32e97","title":"c5a787f7095d05fa"},
+      "frames": [
+        "b0ed95cc361cef1c", "544a2093526e30e5", "96cf02a4a3055394", "dd05dadf2a10537f", "dcaad8ebb5763662", "6896b95a86852dba", "98295168ff9a3a68", "a29248335857a6c6",
+        "12724678006020b0", "9b44e17de050fd87", "289e87167f9db54d", "cedc60c5f0c08488", "629294a95d386820", "7eb71d9fabd4130a", "d05e17c5916bcd21", "f122a4074af7822d",
+        "975344777aeaa5ab", "c3f5b3a6a0538e20", "fd5e69471d6c0469", "eb959a0b4ca9e720", "4199cb2f25cf2e82", "e66627eb1dbedd71", "3ba78e56e618f90e", "6a41802df6e3d46d",
+        "79f18004f1b28fb0", "226327e4cbf99088", "23f3c81de0257718", "5b43cb7cb5ded861", "e68b115245b9df8a", "ef502638ab4496fb", "215fa8018c37b926"
+      ]
+    }
+  }
+}

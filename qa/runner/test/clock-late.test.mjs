@@ -38,7 +38,7 @@ test('clockLate: a page that loads clock.js but reports no __qa.clockLate fails'
   const pages = fs.readdirSync(dir).filter(f => f.endsWith('.html'));
   const onClock = pages.filter(f => loadsClock([...fs.readFileSync(path.join(dir, f), 'utf8').matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map(m => m[1])));
   assert.ok(onClock.length >= 20, `${onClock.length} pages on the clock`);
-  assert.ok(onClock.includes('16-hodge-kaleidoscope.html') && onClock.includes('26-lattice-gas.html'));
+  assert.ok(onClock.includes('scene.html') && onClock.includes('26-lattice-gas.html'));   // the scene host; a page of its own
 });
 
 test('clockLate: a page not on the clock is n/a (listed, not failed); a flash-only run is not measured', () => {

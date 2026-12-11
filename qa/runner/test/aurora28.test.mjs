@@ -1,5 +1,6 @@
 // 28 · Aurora (the skill trial's scene, docs/CELLULAR_VIZ_BRIEF_SKILL_TRIAL.md): the maths in experiments/28-aurora-math.mjs,
-// the scene module run against a stand-in WebGL2 context (init, frames, dispose frees everything), and the page's wiring.
+// the scene module run against a stand-in WebGL2 context (init, frames, dispose frees everything). The page's wiring is
+// the scene host's since stage 2 (28-aurora.html deleted; frozen-aurora.test.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,7 +8,7 @@ import * as M from '../../../experiments/28-aurora-math.mjs';
 import { createScene, MACROS, TRIGGERS } from '../../../experiments/28-aurora.mjs';
 
 const read = f => fs.readFileSync(new URL(`../../../experiments/${f}`, import.meta.url), 'utf8');
-const PAGE = read('28-aurora.html'), SCENE = read('28-aurora.mjs'), MATH = read('28-aurora-math.mjs');
+const SCENE = read('28-aurora.mjs'), MATH = read('28-aurora-math.mjs');
 const close = (a, b, eps = 1e-9) => Math.abs(a - b) <= eps;
 
 // a stand-in WebGL2 context: every create* is tracked until its delete*, framebuffers are complete
@@ -156,16 +157,10 @@ test('28 scene: init, frames with kicks, g 0 and no-beat, dispose frees every GL
 });
 
 test('28 conventions: clock time, seeded, knobs, beat gain, capture, drop hook, #85 manifest', () => {
-  for (const [name, src] of [['scene', SCENE], ['maths', MATH], ['page', PAGE]]) {
+  for (const [name, src] of [['scene', SCENE], ['maths', MATH]]) {
     assert.ok(!/Math\.random\(/.test(src), `${name}: no Math.random`); assert.ok(!/Date\.now\(/.test(src), `${name}: no Date.now`);
   }
-  for (const s of ['panic.js', 'clock.js', 'audio-in.js']) assert.match(PAGE, new RegExp(`<script src="${s.replace('.', '\\.')}"></script>`));
-  assert.match(PAGE, /getContext\('webgl2', \{ antialias: false, alpha: false/);
-  assert.match(PAGE, /M\.beatGainOf\(clock, params\.beatKnob, params\.beatGain\)/);
-  assert.match(PAGE, /knobParam\('heightKnob', 2\)/); assert.match(PAGE, /knobParam\('colourKnob', 3\)/); assert.match(PAGE, /knobParam\('beatKnob', 1\)/);
-  assert.match(PAGE, /window\.__qaNextDrop = b => window\.__qaSectionDrop\(b, 16, 0\)/);
-  assert.match(PAGE, /audio\.due\(BEAT_LANES\)/); assert.match(PAGE, /audio\.frameStart\(now\)/); assert.match(PAGE, /audio\.readEnergy\(\)/);
-  assert.match(PAGE, /window\.__panicError/); assert.match(PAGE, /__panic\.calm\('init error'\)/);
+  // the old page's wiring (scripts, knobs, beat gain, drop hook, panic) is the host's since stage 2 (frozen-aurora.test.mjs)
   assert.match(SCENE, /checkFramebufferStatus/); assert.match(SCENE, /getShaderInfoLog/);
   assert.match(SCENE, /EXT_color_buffer_float/);
   assert.deepEqual(MACROS.map(m => m.name), ['height', 'colour', 'drift', 'intensity']);

@@ -1,6 +1,7 @@
 // ?capture=1 and the conductor's panic in Chromium (the apartment MVP, Task 2). Box only (Playwright from the runner
-// settings' QA_HOME, as conduct-smoke.test.mjs; skipped anywhere else). Scene 16 (Hodge Kaleidoscope, in set.json)
-// with ?clock=shared&capture=1 in a 1000x800 window, and the shared-clock publisher page in the same browser context:
+// settings' QA_HOME, as conduct-smoke.test.mjs; skipped anywhere else). Scene 16 (Hodge Kaleidoscope, in set.json) on
+// the scene host as the set opens it (scene.html?s=16-hodge-kaleidoscope; the old page was deleted in stage 2's clean-up,
+// 11 Dec) with ?clock=shared&capture=1 in a 1000x800 window, and the shared-clock publisher page in the same browser context:
 //   - the layout: a 1920x1080 canvas, the stage letterboxed to 1000x562.5 in the window's middle, nothing else
 //     visible, no cursor, black page
 //   - the page keys still work (B blackout on and off)
@@ -67,7 +68,7 @@ test('?capture=1 layout and the panic over the shared clock channel, in Chromium
   const pub = await context.newPage(), scene = await context.newPage();
   for (const [p, tag] of [[pub, 'publisher'], [scene, 'scene']]) p.on('pageerror', e => errors.push(`${tag}: ${String(e && e.message || e)}`));
   await pub.goto(`${base}/clock-publish.html?bpm=128`, { timeout: 20e3 });
-  await scene.goto(`${base}/16-hodge-kaleidoscope.html?clock=shared&capture=1`, { timeout: 30e3 });
+  await scene.goto(`${base}/scene.html?s=16-hodge-kaleidoscope&clock=shared&capture=1`, { timeout: 30e3 });
   await scene.waitForTimeout(3000);
   const lay = await scene.evaluate(() => {
     const stage = document.querySelector('.captureStage'), r = stage ? stage.getBoundingClientRect() : null, c = document.getElementById('c');

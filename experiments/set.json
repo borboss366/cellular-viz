@@ -10,7 +10,6 @@
     { "name": "Riemann Ribbon", "page": "11-riemann-show.html", "query": { "scene": "ribbon" } },
     { "name": "EQ Calibrate", "page": "27-eq-calibrate.html", "query": { "kick": "1", "beatKnob": null } },
     { "name": "Neon Lines", "page": "scene.html", "query": { "s": "16-neon-lines", "thickKnob": "2" } },
-    { "name": "Little Bang Beamline", "page": "scene.html", "query": { "s": "18-little-bang", "scene": "beamline", "speedKnob": "2" } },
     { "name": "Aurora", "page": "scene.html", "query": { "s": "28-aurora", "heightKnob": "2", "colourKnob": "3" } },
     { "name": "Little Bang Tunnel", "page": "scene.html", "query": { "s": "18-little-bang-2", "speedKnob": "2" } },
     { "name": "Neon Tunnel", "page": "scene.html", "query": { "s": "29-neon-tunnel", "speedKnob": "2", "turnKnob": "3", "changeKnob": "4" } },

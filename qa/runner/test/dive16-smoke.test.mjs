@@ -1,5 +1,6 @@
 // 16b · the dive, the burst and the glints in Chromium, box only (Playwright from the runner settings' QA_HOME, as
-// nobeat-smoke.test.mjs; skipped anywhere else). 16b ?capture=1&diveKnob=2&glint=1 at 640x360 on software rendering,
+// nobeat-smoke.test.mjs; skipped anywhere else). 16b ?capture=1&diveKnob=2&glint=1 at 640x360 on software rendering, on
+// the scene host (scene.html?s=16-hodge-kaleidoscope; the old page was deleted in stage 2's clean-up, 11 Dec),
 // with a stand-in knob (__qa.fakeKnob): rest, a 3 s dive, a hold, a fast turn-down. The page's luminance probe reads
 // every frame's mean linear luminance right after its draw. Asserts: no page error, exactly one burst, the depth followed
 // the knob, and no frame-to-frame brightness change of 10 % or more, scaled to a 60 fps frame (software frames are slow).
@@ -75,7 +76,7 @@ test('16b dive + burst + glints in Chromium: one burst, the depth follows the kn
   const page = await (await browser.newContext({ viewport: { width: 640, height: 360 } })).newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(String(e && e.message || e)));
-  await page.goto(`http://127.0.0.1:${srv.address().port}/experiments/16-hodge-kaleidoscope.html?capture=1&diveKnob=2&glint=1`, { timeout: 30e3 });
+  await page.goto(`http://127.0.0.1:${srv.address().port}/experiments/scene.html?s=16-hodge-kaleidoscope&capture=1&diveKnob=2&glint=1`, { timeout: 30e3 });
   await page.waitForTimeout(3000);
   // rest 1.5 s; a 3 s dive to 1, held until the depth is past 0.8; the turn-down to 0.05 on the next frame; then until
   // the burst fired and the depth is under 0.3, and 2 s more for the burst to settle

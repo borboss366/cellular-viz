@@ -179,43 +179,42 @@ test('set.json is valid and its URLs are right: each scene with ?clock=shared&au
   assert.deepEqual(SetLib.validate(set), []);
   // the user's Saturday set (19 Nov 22:04): Hodge, Lenia, Paint Pour without the song's stirring, Riemann's ribbon
   // (12 Mass Gap left the set; its page stays); Hodge on the scene host since 10 Dec (scene.html?s=16-hodge-kaleidoscope,
-  // stage 2, tier 3; host-proof-hodge.test.mjs proves this entry's own query)
+  // stage 2, tier 3; frozen-hodge.test.mjs holds this entry's own query since the old page went, 11 Dec)
   // scene 2, 06 Lenia Effects: on the scene host since 10 Dec (scene.html?s=06-lenia-effects, stage 2, tier 3; its 1024x1024
-  // cap by HOST.maxSize; host-proof-lenia.test.mjs proves this entry's own query)
+  // cap by HOST.maxSize; frozen-lenia.test.mjs holds this entry's own query)
   // scene 5 (20 Nov): 27 EQ calibrate with the kick square on, for setting the mixer's EQ at the venue
   // scene 6 (20 Nov): 16c Neon Lines; its thickness knob on the slot's knob 2 (22 Nov); on the scene host since 8 Dec
-  // (scene.html?s=16-neon-lines, stage 2; host-proof-neon-lines.test.mjs proves this entry's own query)
-  // scene 7 (20 Nov): 18 Little Bang's beamline, travel speed on knob 4 (#278); on the scene host since 10 Dec
-  // (scene.html?s=18-little-bang&scene=beamline, stage 2; host-proof-beamline.test.mjs proves this entry's own query)
-  // scene 8 (26 Nov): 28 Aurora (the blind grade's winner, #305), height on knob 2, colour on knob 3; on the scene host
-  // since 8 Dec (scene.html?s=28-aurora, stage 2; host-proof-aurora.test.mjs proves this entry's own query)
-  // scene 9 (27 Nov): 18 Little Bang 2 (#326) as "Little Bang Tunnel"; the user keeps both Little Bangs, scene 7 stays
-  // on the scene host since 8 Dec (scene.html?s=18-little-bang-2, stage 2; host-proof-bang2.test.mjs proves this entry's
-  // own query)
-  assert.deepEqual(set.scenes.map(s => s.page), ['scene.html', 'scene.html', '24-paint-pour.html', '11-riemann-show.html', '27-eq-calibrate.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html',
+  // (scene.html?s=16-neon-lines, stage 2; frozen-neon-lines.test.mjs holds this entry's own query)
+  // 18 Little Bang's beamline (scene 7 from 20 Nov) left the set on 11 Dec, its files to trash/little-bang-beamline/
+  // (the user, stage 2's clean-up); the scenes after it moved up one
+  // scene 7 (26 Nov): 28 Aurora (the blind grade's winner, #305), height on knob 2, colour on knob 3; on the scene host
+  // since 8 Dec (scene.html?s=28-aurora, stage 2; frozen-aurora.test.mjs holds this entry's own query)
+  // scene 8 (27 Nov): 18 Little Bang 2 (#326) as "Little Bang Tunnel"; on the scene host since 8 Dec
+  // (scene.html?s=18-little-bang-2, stage 2; frozen-bang2.test.mjs holds this entry's own query)
+  assert.deepEqual(set.scenes.map(s => s.page), ['scene.html', 'scene.html', '24-paint-pour.html', '11-riemann-show.html', '27-eq-calibrate.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html',
     'scene.html', '13-flow-lab.html', '13-flow-lab.html', '13-flow-lab.html', 'scene.html', 'scene.html']);
-  // scene 10 (27 Nov): 29 Neon Tunnel part 1 (#330), added before its audition on the user's word; speed 2, turn 3, colour 4; part 3 (29 Nov): change 4, colour moved to a button
-  // on the scene host since 8 Dec (scene.html?s=29-neon-tunnel, stage 2; host-proof-neon.test.mjs proves this entry's own query)
-  // scene 11 (1 Dec): 26 Lattice Gas, promoted from the test set by the user after its promotion run passed with the
+  // scene 9 (27 Nov): 29 Neon Tunnel part 1 (#330), added before its audition on the user's word; speed 2, turn 3, colour 4; part 3 (29 Nov): change 4, colour moved to a button
+  // on the scene host since 8 Dec (scene.html?s=29-neon-tunnel, stage 2; frozen-neon.test.mjs holds this entry's own query)
+  // scene 10 (1 Dec): 26 Lattice Gas, promoted from the test set by the user after its promotion run passed with the
   // shared gates (viz-398-2, 15/15, #398); density 2, splash 3, mix 4; on the scene host since 8 Dec
   // (scene.html?s=26-lattice-gas, stage 2; host-proof-lattice-gas.test.mjs proves this entry's own query)
-  // scene 12 (1 Dec): 30 Glyph Rain on the scene host (scene.html?s=30-glyph-rain), promoted from the test set by the
+  // scene 11 (1 Dec): 30 Glyph Rain on the scene host (scene.html?s=30-glyph-rain), promoted from the test set by the
   // user after its promotion run passed with the shared gates (viz-424-2, 15/15); speed 2, density 3, colour 4
-  // scene 13 (2 Dec): 32 Crab Walk on the scene host (scene.html?s=32-crab-walk), promoted from the test set on the
+  // scene 12 (2 Dec): 32 Crab Walk on the scene host (scene.html?s=32-crab-walk), promoted from the test set on the
   // user's word after its run passed with the shared gates (viz-433-2, 24/24, #433); speed 2, crowd 3, colour 4
-  // scenes 14-17 (2 Dec): the rest of the test set, on the user's word, each after its run passed with the shared gates:
+  // scenes 13-16 (2 Dec): the rest of the test set, on the user's word, each after its run passed with the shared gates:
   // 31 Gauge Lattice (viz-423-3, 14/14), 13 Flow Lab ink (viz-435-3, 20/20), vortex (viz-434-3, 20/20), kh (viz-437-3,
   // 21/21); three recipes of one page (?preset=), so the same page three times
-  // scene 18 (7 Dec): 34 Octopus in Boots on the scene host (scene.html?s=34-octopus-boots), on the user's word after its
+  // scene 17 (7 Dec): 34 Octopus in Boots on the scene host (scene.html?s=34-octopus-boots), on the user's word after its
   // run passed with the shared gates (viz-458-2, 37/37, #458); dance 2, bits 3, outfit 4
-  // scene 19 (7 Dec): 33 Sushi Factory on the scene host (scene.html?s=33-sushi-factory), on the user's word after its
+  // scene 18 (7 Dec): 33 Sushi Factory on the scene host (scene.html?s=33-sushi-factory), on the user's word after its
   // run passed with the shared gates (viz-457-2, 45/45, #457); speed 2, crowd 3, colour 4
-  assert.deepEqual(set.scenes.slice(6).map(s => s.name), ['Little Bang Beamline', 'Aurora', 'Little Bang Tunnel', 'Neon Tunnel', 'Lattice Gas', 'Glyph Rain', 'Crab Walk',
+  assert.deepEqual(set.scenes.slice(6).map(s => s.name), ['Aurora', 'Little Bang Tunnel', 'Neon Tunnel', 'Lattice Gas', 'Glyph Rain', 'Crab Walk',
     'Gauge Lattice', 'Flow Lab ink', 'Flow Lab vortex', 'Flow Lab kh', 'Octopus in Boots', 'Sushi Factory']);
   // the knobs per slot (20 Nov 15:34; slot B adds 4, slot.js): 1 = the beat (defaults; clock.beatGain), then each
-  // scene's own from 2: Hodge dive 2 + glints 3, Paint Pour pulse 2 + tilt 3 (21 Nov), Little Bang speed 2; 27 EQ has no beat knob
+  // scene's own from 2: Hodge dive 2 + glints 3, Paint Pour pulse 2 + tilt 3 (21 Nov), Little Bang Tunnel speed 2; 27 EQ has no beat knob
   assert.equal(set.defaults.beatKnob, '1');
-  const extra = ['&beatKnob=1&s=16-hodge-kaleidoscope&diveKnob=2&glintKnob=3', '&beatKnob=1&s=06-lenia-effects&lights=1', '&beatKnob=1&beatFx=0&pulseKnob=2&pulse=1&tilt=0&tiltKnob=3&bleedKnob=4', '&beatKnob=1&scene=ribbon', '&kick=1', '&beatKnob=1&s=16-neon-lines&thickKnob=2', '&beatKnob=1&s=18-little-bang&scene=beamline&speedKnob=2', '&beatKnob=1&s=28-aurora&heightKnob=2&colourKnob=3', '&beatKnob=1&s=18-little-bang-2&speedKnob=2', '&beatKnob=1&s=29-neon-tunnel&speedKnob=2&turnKnob=3&changeKnob=4',
+  const extra = ['&beatKnob=1&s=16-hodge-kaleidoscope&diveKnob=2&glintKnob=3', '&beatKnob=1&s=06-lenia-effects&lights=1', '&beatKnob=1&beatFx=0&pulseKnob=2&pulse=1&tilt=0&tiltKnob=3&bleedKnob=4', '&beatKnob=1&scene=ribbon', '&kick=1', '&beatKnob=1&s=16-neon-lines&thickKnob=2', '&beatKnob=1&s=28-aurora&heightKnob=2&colourKnob=3', '&beatKnob=1&s=18-little-bang-2&speedKnob=2', '&beatKnob=1&s=29-neon-tunnel&speedKnob=2&turnKnob=3&changeKnob=4',
     '&beatKnob=1&s=26-lattice-gas&densityKnob=2&splashKnob=3&mixKnob=4', '&beatKnob=1&s=30-glyph-rain&speedKnob=2&densityKnob=3&colourKnob=4',
     '&beatKnob=1&s=32-crab-walk&speedKnob=2&crowdKnob=3&colourKnob=4', '&beatKnob=1&s=31-gauge-lattice&gapKnob=2&viewKnob=3&colourKnob=4',
     '&beatKnob=1&preset=ink&curlKnob=2&fadeKnob=3&windKnob=4', '&beatKnob=1&preset=vortex&curlKnob=2&fadeKnob=3', '&beatKnob=1&preset=kh&curlKnob=2&fadeKnob=3',
@@ -239,13 +238,8 @@ test('set.json is valid and its URLs are right: each scene with ?clock=shared&au
   assert.match(pour, /params\.pulseKnob = .*q\('pulseKnob'\)/, '24 reads ?pulseKnob= (#269)');
   // 16's diveKnob / glintKnob come with #271 (VIZ pages); until then the page ignores them
   assert.match(riemann, /const SCENES = \[[^\]]*'ribbon'/, '11 has the ribbon scene');
-  const bang = fs.readFileSync(path.join(EX, '18-little-bang.html'), 'utf8');
-  assert.match(bang, /const SCENES = \[[^\]]*'beamline'/, '18 has the beamline scene');
-  assert.match(bang, /params\.speedKnob = .*q\('speedKnob'\)/, '18 reads ?speedKnob= (#278)');
-  const bang2 = fs.readFileSync(path.join(EX, '18-little-bang-2.html'), 'utf8');
-  assert.match(bang2, /params\.speedKnob = knobParam\('speedKnob', 2\)/, '18 Little Bang 2 reads ?speedKnob= (#326)');
-  const neon29 = fs.readFileSync(path.join(EX, '29-neon-tunnel.html'), 'utf8');
-  for (const [k, d] of [['speedKnob', 2], ['turnKnob', 3], ['changeKnob', 4]]) assert.match(neon29, new RegExp(`knobParam\\('${k}', ${d}\\)`), `29 Neon Tunnel reads ?${k}= (#330, part 3)`);
+  // 18 Little Bang 2 and 29 Neon Tunnel read their knobs through the scene host since stage 2 (their old pages deleted,
+  // 11 Dec; frozen-bang2 and frozen-neon turn each knob the entry names)
   assert.match(riemann, /if \(q\('scene'\) && \(q\('scene'\) === 'auto' \|\| SCENES\.includes\(q\('scene'\)\)\)\) params\.scene = q\('scene'\);/, '11 reads ?scene=');
   assert.deepEqual(set.window, { width: 960, height: 540, bar: 63 }, 'content 960x540 pt + the 63 pt Chrome bar (mac session 18 Nov)');
   assert.notEqual(SetLib.windowName(0), SetLib.windowName(1));
@@ -349,8 +343,8 @@ test('set.html: "Open all scenes" and each "Open" call the browser\'s window.ope
 // script runs with a fake window (as above), location.search included.
 test('set.html: the input label (field or ?in=) goes to every scene as in=<label>, over set.json; empty: set.json\'s', async () => {
   const set = { version: 1, defaults: { clock: 'shared', audio: 'line', in: 'BlackHole', capture: '1' },
-    scenes: [{ page: '16-hodge-kaleidoscope.html' }, { page: '12-mass-gap.html', query: { in: 'Loopback' } }, { page: '06-lenia-effects.html' }] };
-  assert.equal(SetLib.buildUrl(set, set.scenes[0], { in: 'USB Audio' }), '16-hodge-kaleidoscope.html?clock=shared&audio=line&in=USB%20Audio&capture=1');
+    scenes: [{ page: '24-paint-pour.html' }, { page: '12-mass-gap.html', query: { in: 'Loopback' } }, { page: '11-riemann-show.html' }] };
+  assert.equal(SetLib.buildUrl(set, set.scenes[0], { in: 'USB Audio' }), '24-paint-pour.html?clock=shared&audio=line&in=USB%20Audio&capture=1');
   assert.equal(SetLib.buildUrl(set, set.scenes[1], { in: 'USB Audio' }), '12-mass-gap.html?clock=shared&audio=line&in=USB%20Audio&capture=1', 'over the scene\'s own in=');
   assert.equal(SetLib.buildUrl(set, set.scenes[1], null), '12-mass-gap.html?clock=shared&audio=line&in=Loopback&capture=1');
   assert.equal(SetLib.queryIn('?in=USB%20Audio&x=1'), 'USB Audio');
