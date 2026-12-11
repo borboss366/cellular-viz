@@ -25,10 +25,9 @@ Two teams write to this repo. `docs/TEAMS.md` says who owns which
 files and which open task. Every pull request gets the box's QA run
 before the user merges it.
 
-The guest DJ session was on 22 Nov; a rehearsal follows in early
-December. The brief is `docs/CELLULAR_VIZ_BRIEF_OWNER.md`. Its task 3
-comes first and has its own brief:
-`docs/CELLULAR_VIZ_BRIEF_BEAT_SERVER.md` (tasks 1 to 6 are merged;
-task 7, the show runs from the Mac, is next). After it:
-`docs/CELLULAR_VIZ_BRIEF_BEAT_SOURCES.md`.
+Current work (11 Dec): what a scene can be told and which control
+tells it, `docs/CELLULAR_VIZ_BRIEF_CONTROLS.md`. The show set runs
+on the scene host (`docs/CELLULAR_VIZ_BRIEF_SCENE_HOST.md`, stage 2
+done). Older briefs in `docs/` are history unless one of these two
+or the user names them.
 `experiments/clock-tracker.js` is closed to changes.

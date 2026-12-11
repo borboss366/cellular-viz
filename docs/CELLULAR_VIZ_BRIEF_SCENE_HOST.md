@@ -189,6 +189,40 @@ Every scene the user keeps, bar Flow Lab and EQ Calibrate, opens
 through `scene.html`, each with its proof on main and his look on
 the stage.
 
+## Stage 2: done (11 Dec), and what was ruled on the way
+
+13 of the 18 show scenes run on the host. Off it by the user's
+decision: Paint Pour and Riemann Ribbon (a rework later), the three
+Flow Lab entries (their own brief), EQ Calibrate (a tool). Little
+Bang Beamline left the set on 10 Dec (`trash/`). The six old pages
+the user played on 10 Dec are deleted and their proofs are frozen
+records (#489). Lattice Gas keeps its old page until its re-review.
+
+Rulings that hold for any later port:
+
+- **Init order.** Where the old page sets up in a different order,
+  the proof compares from frame 2 and must be identical for the whole
+  run; frame 1's differing calls are listed, setup and sizing only.
+- **`__qa` differences** are accepted without asking when the GL
+  calls are identical, no check or test reads the differing field
+  (or the part read is proven identical), and the pull request lists
+  the field and the reason.
+- **Inherited failures.** A port is judged against its old page. A
+  gate row that fails the same way on the old page is listed as
+  inherited and does not block the move.
+- **`noDrop`.** A page with no musical drop sets `__qa.noDrop`.
+- **The host's seams** (#471, #475, #482): `controls`, `beforeFrame`,
+  `setup`, `hudLine`, a seed rule, `maxSize`, `ownEnergy`; the scene
+  is set up before the page's load event. A thing one scene needs
+  goes through a seam in its own adapter. A new seam needs a second
+  scene that wants it.
+- **Frozen records** are made on one machine and checked on another.
+  If they ever differ between machines, the values are hashed at the
+  precision the GL call receives, never regenerated per machine.
+
+Next on the host: what a scene can be told and which control tells
+it, `docs/CELLULAR_VIZ_BRIEF_CONTROLS.md`.
+
 ## Rules
 
 - A port never changes how a scene looks. The proof is the same

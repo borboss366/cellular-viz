@@ -1,0 +1,196 @@
+# cellular-viz — brief: what a scene can be told, and which control tells it
+
+Owner, 11 Dec, on the user's design of 9 Dec and his session of
+10 Dec (`notes/mac-session-2026-12-10.md`). Owner of the work: the
+Mac builders under herdr-core. Each stage is its own pull request,
+with the independent review.
+
+## What the user asked for
+
+9 Dec: "Scene has an interface that gives the control values. And
+then we have a mapping of them to the controller. I also think to add
+the gestures that can go to these scenes (like mouse, push at point
+or drag from point 1 to point 2) and then the set has the mappings to
+the knobs sliders and buttons."
+
+10 Dec, after playing the hosted scenes: "i should never need to
+click stage except when i set it up and drag on to the projector.
+Everything should be handled from the controller or monitor window."
+And three wishes that are mappings: Neon Lines' shape rate on a knob;
+Hodge Kaleidoscope's dive on a slider and its next shape on a button.
+
+## Finding
+
+- **A scene's buttons cannot be reached from the controller.** They
+  are keyboard keys on the stage window (Z, X, C, V). No controller
+  button is wired to them. After a click on the stage, the keys stop
+  reaching the scene at all.
+- **A knob's meaning is an address option.** `speedKnob=2` in the
+  set's entry, one made-up option per scene, read by each scene's
+  adapter in its own way. A scene has at most knobs 2 to 4 beside
+  the beat knob.
+- **Most of the controller is idle on the stage route.** Per slot:
+  one row of four knobs is used. Two more rows of knobs and three
+  faders per slot only feed Resolume, which is closed.
+- **Nothing shows the user what a knob does** or where it stands.
+- 13 of 18 show scenes are on the scene host, so this is built once.
+
+## The design: three kinds of input, one mapping
+
+### What a scene declares
+
+A hosted scene says what it can be told, by name, and nothing about
+hardware. Three kinds, and no fourth:
+
+| Kind | What it is | The scene gets |
+|---|---|---|
+| **value** | Something with a level: speed, density, colour, dive | a name and a number 0 to 1 |
+| **action** | Something that happens: turn round, next shape, surge. May be a hold | a name, and press or release |
+| **gesture** | Something at a place in the picture: a push at a point, a drag from one point to another | a name and points, each `x, y` from 0 to 1 across the picture (0, 0 top left), with a phase: start, move, end |
+
+A scene keeps what it has: `MACROS` are values, `TRIGGERS` are
+actions, under the names they carry. A value that is today only an
+address option (`thick`, `dive`, `density`) is declared by the
+adapter. Gestures are new and optional. The exact export is the
+builder's to shape; it must be data (a list of names, labels, kinds,
+defaults), readable without running the scene.
+
+The beat knob stays what it is for every scene: the value `beat`.
+
+### What the set maps
+
+The set's entry maps controls to those names, replacing the
+`…Knob` options:
+
+    "map": { "knob2": "speed", "knob3": "turn", "fader2": "dive",
+             "button1": "next shape", "pad": "poke" }
+
+- Controls are named **per slot**, as the knobs already are: slot A
+  has the device's left half, slot B the right half.
+- **A scene suggests its own layout** (the order it declares things
+  in), so an entry needs a `map` only where the user wants it
+  different. A new scene works on the controller with no entry
+  edits.
+- The mapping is resolved in the scene's page by the host, which
+  already knows its slot and its entry. The conductor goes on
+  sending what the controller does; it does not learn about scenes.
+- Soft pick-up stays as it is: a knob takes a value over only when
+  it is moved, so switching scenes never makes a value jump.
+
+### The controls a slot has
+
+On the stage route, per slot (slot A: columns 1 to 4; slot B:
+columns 5 to 8):
+
+| Control | Today | In this design |
+|---|---|---|
+| Knob row 1, first of the four | beat | beat, unchanged |
+| Knob row 1, the other three | the scene's `…Knob` options | values |
+| Knob rows 2 and 3, four each | only bridged to Resolume | values |
+| The slot's first fader (1, 5) | the slot's level on the stage | unchanged |
+| The slot's other three faders | only bridged to Resolume | values |
+| Four buttons | none | actions (see the open question) |
+| A pad: two knobs as x and y, and a button | none | one gesture |
+
+The bridge to Resolume keeps sending everything it sends today. A
+show on the Resolume route would have to choose; that is said in the
+runbook, not solved here.
+
+### Where it shows: the monitor
+
+Under each slot's picture, the monitor lists that scene's mapped
+controls: the control, the name, the value as a bar, and a mark on
+a button while its action is on. The user asked for this on 3 Dec.
+It is drawn from the declarations and the map; no scene writes
+interface code.
+
+The controller's lights say the same: a mapped knob is lit in its
+slot's colour (blue A, orange B, as row 1 is today), an unmapped one
+dark; a button with an action is lit, and brighter while held.
+
+### The stage is never clicked
+
+- Everything a scene can be told reaches it from the controller or
+  the monitor. Keyboard keys on the stage stay as a spare for the
+  desk and are no longer needed in a show.
+- The monitor can press any action and set any value with the mouse,
+  for a scene with more than the controller holds.
+- Fullscreen is part of setting up (the one time the stage is
+  touched). After that nothing depends on the stage having the
+  keyboard's focus. The faults of 10 Dec (a click leaves fullscreen;
+  keys stop reaching the scene) are fixed in their own pull request,
+  not here.
+
+## Open question for the user, before stage 2
+
+**Which four buttons per slot?** Both button rows are taken: the
+upper by hold, auto-hold, slot steps and beat source; the lower by
+the beat's hand fixes (tap, flip, ÷2, ×2, nudge, set 1, restart).
+
+- **A. Two pages for the lower row (the owner's pick).** Page down:
+  the lower row is the scenes' actions, 1 to 4 slot A, 5 to 8 slot B,
+  lit in the slots' colours. Page up: the hand fixes, as today. The
+  page buttons are free now and their lights show which page is on.
+  With madmom steering, the hand fixes are the rarer need.
+- **B. Shift.** Hold Shift and the lower row is the scenes' actions.
+  Nothing moves, but every action is a two-hand press and a held
+  action is awkward.
+
+Stage 1 does not depend on the answer.
+
+## Stages
+
+1. **Names and the map, nothing new on the hardware.** The
+   declarations; `map` in the set replacing the `…Knob` options for
+   every hosted scene; the scene's own suggested layout; the
+   monitor's list with names and live values. **Proof: nothing
+   changes.** The frozen records of every hosted scene pass
+   untouched, and each scene's knobs do what they did.
+2. **Actions on the controller** (after the user's answer above),
+   with press and release, the lights, and the monitor's marks.
+   Every hosted scene's actions are reachable with the stage never
+   focused.
+3. **The rest of the controller as values:** knob rows 2 and 3 and
+   the three faders per slot. Then the user's three wishes, as map
+   lines and declarations: Neon Lines' shape rate on a knob; Hodge's
+   dive on a fader and next shape on a button.
+4. **Gestures.** The host delivers them; one scene takes one as the
+   proof (a push that does something where it lands). Two sources:
+   the mouse on a slot's picture in the monitor, and the pad (two
+   knobs and a button). Coordinates as above, clipped to the
+   picture.
+
+## Checks
+
+- Node tests for the mapping: a declared layout with no `map`; a
+  `map` that overrides it; an unknown name in a `map` is reported
+  once and ignored; slot B's half; pick-up across a scene switch; a
+  held action gets its release even when the scene is switched away
+  while it is held.
+- A test that walks the set: every hosted entry's map names only
+  things its scene declares.
+- Stage 1's proof as stated. From stage 2 on, each pull request says
+  what a control did before and does now.
+- With the user at the controller, one short run per stage: the
+  show helper asks yes or no per scene (the diagnosing-bugs skill's
+  human-in-the-loop script).
+
+## Limits
+
+- Three kinds of input. A fourth needs the user's word.
+- A scene never reads the controller, MIDI, the mouse or the
+  keyboard for these; only what the host hands it.
+- No change to how any scene looks. The retuning asked for on 10 Dec
+  (stronger beats, longer surges) is separate work, after the level
+  check noted in that session's review.
+- Scenes not on the host (Paint Pour, Riemann Ribbon, Flow Lab, EQ
+  Calibrate) keep their `…Knob` options until they are.
+- The host stays small: if this adds more than one file of about
+  200 lines to `host/`, stop and say so.
+
+## Later, on the same three kinds
+
+A phone as a touch pad; the depth camera's bodies as gestures (a
+hand is a point, a movement a drag); overlays, whose box on the
+picture is a drag. None is built here. Each is one more source of
+the same gestures, which is the point of having them.
