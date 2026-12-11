@@ -16,7 +16,7 @@ import { createControls } from './host/controls.js';
 import { createLoop } from './host/loop.js';
 import { fillQa, failQa } from './host/qa.js';
 import { adapterFor, ADAPTERS, checkAdapter } from './host/adapters.js';
-import { resolveMap, createPublisher, slotOf } from './host/map.js';
+import { resolveMap, createPublisher, slotOf, createButtons } from './host/map.js';
 
 export { validSceneName, ADAPTERS, adapterFor, checkAdapter };
 
@@ -74,7 +74,14 @@ export function startHost({ window: win, document: doc, canvas = null, gl = null
   // ---------- canvas, scene ----------
   canvas = canvas || byId(doc, 'c');
   if (!gl && canvas && typeof canvas.getContext === 'function') gl = canvas.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: false });
-  const pub = createPublisher({ win, resolved: mapped, name, slot });
+  // controls, stage 2: the controller's scene page (clock.onButton: the conductor's button messages); a press is
+  // published at once and the slot window told ('cv-controls'), so the conductor's lights follow
+  let store = null;
+  try { store = win.sessionStorage; } catch (e) { /* blocked: switches are not kept across a reload */ }
+  const buttons = createButtons({ resolved: mapped, mod, adapter, ctl: controls, scene, params, slot, store, key: `cellular-viz.switches.${slot || '-'}.${name}`, now,
+    changed: () => { pub.now(); try { win.dispatchEvent(new win.Event('cv-controls')); } catch (e) {} } });
+  clock.onButton = m => buttons.message(m);
+  const pub = createPublisher({ win, resolved: mapped, name, slot, buttons: buttons.view });
   const loop = createLoop({ win, canvas, hud, mod, adapter, params, clock, audio, state, controls: t => { const c = controls.controls(t); pub.tick(t, c, clock); return c; }, errors, now });
   const qa = fillQa({ win, name, mod, adapter, params, clock, audio, AudioIn, state, ctl: controls, loop, errors, now });
 
@@ -87,19 +94,22 @@ export function startHost({ window: win, document: doc, canvas = null, gl = null
       state.ready = true;
     } catch (e) { errors.push(String(e && e.stack || e)); logError(win, e); if (hud) hud.textContent = 'init error: ' + e.message; calm(win, 'init error'); }
     controls.sync();
-    if (state.ready) loop.start();
+    if (state.ready) { buttons.restore(); loop.start(); }
   }
 
   let disposed = false;
   function dispose() {
     if (disposed) return;
     disposed = true;
+    buttons.releaseAll(); clock.onButton = null;
     loop.stop(); controls.dispose();
     if (state.ready) { state.ready = false; try { scene.dispose(); } catch (e) { errors.push(String(e && e.stack || e)); } }
     try { if (clock.playing) clock.stop(); } catch (e) {}
     try { if (typeof audio.stop === 'function') audio.stop(); } catch (e) {}
   }
-  return { name, params, clock, audio, scene, loop, controls, state, errors, qa, dispose, get disposed() { return disposed; } };
+  // a scene switched out (the slot loads about:blank) lets go of what its held buttons hold
+  if (typeof win.addEventListener === 'function') win.addEventListener('pagehide', () => buttons.releaseAll());
+  return { name, params, clock, audio, scene, loop, controls, buttons, state, errors, qa, dispose, get disposed() { return disposed; } };
 }
 
 // the panic path before a scene runs: the message in __qa.errors, on the HUD and in panic.js's calm tag

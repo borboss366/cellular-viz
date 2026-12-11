@@ -39,6 +39,9 @@ html, body { margin: 0; background: #0b0b0b; color: #bbb; font: 13px ui-monospac
 .ctl .n { width: 110px; color: #ddd; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ctl .bar i { background: #6af; }
 #picB .ctl .bar i { background: #f93; }
+.ctl .mark { min-width: 34px; color: #888; }
+.ctl .mark.on { color: #6af; font-weight: bold; }
+#picB .ctl .mark.on { color: #f93; }
 </style>
 </head>
 <body>
@@ -163,6 +166,13 @@ html, body { margin: 0; background: #0b0b0b; color: #bbb; font: 13px ui-monospac
       bar.className = 'bar'; fill.style.width = (r.pct || 0) + '%'; bar.appendChild(fill);
       pct.className = 'pct'; pct.textContent = r.pct === null ? '-' : r.pct + '%';
       row.append(k, n, bar, pct); p.ctl.appendChild(row);
+    }
+    // the buttons (controls, stage 2): on / off for a switch, a blink for an action, the value for a choice
+    for (const r of M.buttonRows(snap)) {
+      const row = document.createElement('div'), k = document.createElement('span'), n = document.createElement('span'), mark = document.createElement('span');
+      k.className = 'k'; k.textContent = r.control; n.className = 'n'; n.textContent = r.name; n.title = r.label;
+      mark.className = 'mark' + (r.on ? ' on' : ''); mark.textContent = r.mark;
+      row.append(k, n, mark); p.ctl.appendChild(row);
     }
   }
   // the projector's picture, from the two small pictures (never a scene canvas again): A at its level over black, B

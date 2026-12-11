@@ -18,6 +18,7 @@
 // "Open all scenes" and a scene opened alone use the numbers as written. On every switch (and when the conductor asks
 // with { type: 'controls-ask', v: 1 }) the slot sends { type: 'controls', v: 1, slot, scene, controls: [{ knob, name }] }
 // on the channel: the scene's knobs, named after the param (beatKnob -> beat), for the conductor's line and LEDs.
+// A hosted scene adds buttons: [{ button (1-8), name, kind, on }] (controls, stage 2), sent again on each press.
 //   SlotLib.parseSlot(search) -> 'A' | 'B' (default 'A'); startIndex(slot, search, n) -> A: 0, B: 1, ?scene=N (1-based)
 //   SlotLib.step(i, dir, n), slotCommand(msg, slot) -> -1 | 1 | 0, keyDir(e) -> -1 | 1 | 0
 //   SlotLib.slotKnobs(set, scene, slot) -> { [param]: 'N' } (the *Knob params, slot B + 4); controls(set, scene, slot)
@@ -108,10 +109,18 @@
       } catch (e) { return null; }
     }
     const knobsNow = () => pageControls() || controls(set, set.scenes[index], slot);
-    // the scene's knobs to the conductor (its controls line, the LEDs)
+    // controls, stage 2: the scene's buttons (1-8, slot B's half in) and whether each is lit (a switch on), for the
+    // conductor's lower-row lights on the scene page; none until the scene runs
+    function pageButtons() {
+      try {
+        const c = frame && frame.contentWindow && frame.contentWindow.__controls;
+        return c && Array.isArray(c.buttons) ? c.buttons.filter(x => x && Number.isInteger(x.button)).map(x => ({ button: x.button, name: x.name, kind: x.kind, on: x.kind === 'switch' && x.value === true })) : [];
+      } catch (e) { return []; }
+    }
+    // the scene's knobs and buttons to the conductor (its controls line, the LEDs)
     function sendControls() {
       if (!o.channel || typeof o.channel.postMessage !== 'function') return null;
-      const sc = set.scenes[index], m = { type: 'controls', v: 1, slot, scene: sc.name || sc.page, controls: knobsNow() };
+      const sc = set.scenes[index], m = { type: 'controls', v: 1, slot, scene: sc.name || sc.page, controls: knobsNow(), buttons: pageButtons() };
       try { o.channel.postMessage(m); controlsSent++; } catch (e) { return null; }
       return m;
     }
@@ -134,7 +143,7 @@
       let w = null;
       try { w = f.contentWindow; } catch (e) { w = null; }
       if (w) {
-        try { w.removeEventListener('keydown', onKey, true); } catch (e) {}
+        try { w.removeEventListener('keydown', onKey, true); w.removeEventListener('cv-controls', sendControls); } catch (e) {}
         try { w.document.removeEventListener('webglcontextlost', onLost, true); } catch (e) {}
         try {
           const c = w.document.getElementById('c');
@@ -178,7 +187,7 @@
         try { w = f.contentWindow; } catch (e) { w = null; }
         if (!w || (w.location && w.location.href === 'about:blank')) return;
         sw.loadAt = now(); loads++;
-        try { w.addEventListener('keydown', onKey, true); } catch (e) {}
+        try { w.addEventListener('keydown', onKey, true); w.addEventListener('cv-controls', sendControls); } catch (e) {}   // a button press: the lights again
         try { w.document.addEventListener('webglcontextlost', onLost, true); } catch (e) {}
         try { if (panicMode !== 'off' && w.__panic && w.__panic.set) w.__panic.set(panicMode); } catch (e) {}
         try { if (w.focus) w.focus(); } catch (e) {}

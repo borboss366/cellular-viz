@@ -509,7 +509,7 @@ test('conductor load() by name (14 Nov: hc-09 logged while another track played)
 test('conductor: the knobs per slot (20 Nov): controls messages from the slot windows -> one plain ASCII line per slot; the page asks once and keeps the latest', () => {
   assert.equal(C.controlsLine({}), 'A: - | B: -');
   const a = C.controlsFrom({ type: 'controls', v: 1, slot: 'A', scene: 'Hodge Kaleidoscope', controls: [{ knob: 3, name: 'glint' }, { knob: 1, name: 'beat' }, { knob: 2, name: 'dive' }] });
-  assert.deepEqual(a, { slot: 'A', scene: 'Hodge Kaleidoscope', controls: [{ knob: 1, name: 'beat' }, { knob: 2, name: 'dive' }, { knob: 3, name: 'glint' }] });
+  assert.deepEqual(a, { slot: 'A', scene: 'Hodge Kaleidoscope', controls: [{ knob: 1, name: 'beat' }, { knob: 2, name: 'dive' }, { knob: 3, name: 'glint' }], buttons: [] });
   const b = C.controlsFrom({ type: 'controls', v: 1, slot: 'B', scene: 'Paint Pour', controls: [{ knob: 5, name: 'beat' }, { knob: 6, name: 'pulse' }, { knob: 9, name: 'bad' }, null, { knob: 7 }] });
   assert.deepEqual(b.controls, [{ knob: 5, name: 'beat' }, { knob: 6, name: 'pulse' }], 'bad entries dropped');
   assert.equal(C.controlsLine({ A: a, B: b }), 'A: 1 beat . 2 dive . 3 glint | B: 5 beat . 6 pulse');

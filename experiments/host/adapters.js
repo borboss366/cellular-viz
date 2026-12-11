@@ -16,6 +16,7 @@
 //   controls(ctx)                    sees the clock, params and raw knob / button events, release too (host/controls.js)
 //   beforeFrame(input, ctx)          shapes the input the scene's frame() gets (host/loop.js)
 //   seed({ q, num, random })         the scene's seed rule, in place of the host's 1..1e6, default 1 (host/options.js)
+//   set(name, value, scene)          a switch or choice the controller set (host/map.js createButtons); true: taken
 import * as M29 from '../29-neon-tunnel-math.mjs';
 
 const knobsOf = (params, names) => Object.fromEntries([['beat', params.beatKnob], ...names.map(n => [n, params[n + 'Knob']])]);
@@ -93,6 +94,6 @@ export function checkAdapter(a) {
   if (a.maxSize !== undefined && !(Array.isArray(a.maxSize) && a.maxSize.length === 2 && a.maxSize.every(n => Number.isInteger(n) && n >= 1)))
     return 'HOST.maxSize must be [w, h], whole numbers of pixels, when given (the drawing buffer\'s cap; else 3840x2160)';
   if (a.ownEnergy !== undefined && typeof a.ownEnergy !== 'boolean') return 'HOST.ownEnergy must be true or false when given (the scene calls audio.read() itself)';
-  for (const k of ['setup', 'qaTail', 'hudLine', 'controls', 'beforeFrame', 'seed']) if (a[k] !== undefined && typeof a[k] !== 'function') return `HOST.${k} must be a function when given`;
+  for (const k of ['setup', 'qaTail', 'hudLine', 'controls', 'beforeFrame', 'seed', 'set']) if (a[k] !== undefined && typeof a[k] !== 'function') return `HOST.${k} must be a function when given`;
   return null;
 }

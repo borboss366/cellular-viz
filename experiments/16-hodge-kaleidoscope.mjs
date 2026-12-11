@@ -771,6 +771,8 @@ export const CONTROLS = [
   { name: 'tileRadius', label: 'tiles', kind: 'range', default: 0.294118 },
   { name: 'trail', label: 'oil trails', kind: 'range', default: 0.979592 },
   { name: 'nextShape', label: 'next shape', kind: 'action' },
+  // controls, stage 2: the page's D key (hold = dive in, release = burst) as a switch the host holds while the button is down
+  { name: 'diveIn', label: 'dive (hold)', kind: 'switch', default: false, hold: true },
 ];
 export const DETAIL = [
   { name: 'variant', type: 'long', values: ['auto', ...PRESET_NAMES], default: 'auto' },
@@ -869,6 +871,8 @@ export const HOST = {
     win.addEventListener('blur', () => { diveKey.held = false; });
     return null;
   },
+  // controls, stage 2: the held dive on a controller button, as the D key holds it
+  set(name, on) { if (name !== 'diveIn') return false; if (on) page.S.pressDive(); else page.S.releaseDive(); return true; },
   // the macro sliders (and the host's setMacro) set the page's params through its macro table
   controls(ctx) {
     page.ctx = ctx;

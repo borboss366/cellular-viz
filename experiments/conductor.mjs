@@ -248,15 +248,21 @@ export function wheelHintLog(holdS = WHEEL_HOLD_S) {
 // Each slot window (slot.js) sends { type: 'controls', v: 1, slot, scene, controls: [{ knob, name }] } on the shared
 // clock's channel when its scene changes; the conductor keeps the latest per slot and shows one line (plain ASCII, #205).
 export const CONTROL_SLOTS = ['A', 'B'];
+// the controller's scene page (controls, stage 2): lower button n (1-8) -> the slot and its own button 1-4
+export const sceneButton = n => (Number.isInteger(n) && n >= 1 && n <= 8 ? { slot: n <= 4 ? 'A' : 'B', n: ((n - 1) % 4) + 1 } : null);
 export const CONTROLS_ASK = { type: 'controls-ask', v: 1 };
-/** a channel message -> { slot, scene, controls } when it is a well-formed controls message, else null */
+/** a channel message -> { slot, scene, controls, buttons } when it is a well-formed controls message, else null;
+ *  buttons (controls, stage 2): [{ button (1-8), name, kind, on }], the scene page's lights (midi-controller.js) */
 export function controlsFrom(msg) {
   if (!msg || typeof msg !== 'object' || msg.type !== 'controls' || !CONTROL_SLOTS.includes(msg.slot) || !Array.isArray(msg.controls)) return null;
   const controls = msg.controls
     .filter(c => c && Number.isInteger(c.knob) && c.knob >= 1 && c.knob <= 8 && typeof c.name === 'string')
     .map(c => ({ knob: c.knob, name: c.name.replace(/[^ -~]/g, '').slice(0, 16) }))
     .sort((a, b) => a.knob - b.knob);
-  return { slot: msg.slot, scene: typeof msg.scene === 'string' ? msg.scene.replace(/[^ -~]/g, '') : '', controls };
+  const buttons = (Array.isArray(msg.buttons) ? msg.buttons : [])
+    .filter(b => b && Number.isInteger(b.button) && b.button >= 1 && b.button <= 8 && typeof b.name === 'string')
+    .map(b => ({ button: b.button, name: b.name.replace(/[^ -~]/g, '').slice(0, 16), kind: String(b.kind || ''), on: b.on === true }));
+  return { slot: msg.slot, scene: typeof msg.scene === 'string' ? msg.scene.replace(/[^ -~]/g, '') : '', controls, buttons };
 }
 // one half of the controller per slot (the user, 20 Nov 15:47): the top-row knobs (slot.js adds 4 in slot B)
 export const SLOT_KNOB_RANGE = { A: [1, 4], B: [5, 8] };

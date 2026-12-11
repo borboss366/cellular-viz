@@ -33,6 +33,8 @@
 //     window.__controls in the scene's window at most 4 times a second (host/map.js), read here through the slot as the
 //     canvas is, in the labels' 4-a-second pass, never per frame | null (a page not on the host has none)
 //   MonitorLib.controlRows(snapshot) -> [{ control, name, label, pct (0-100, null: no value yet) }] for the rows
+//   MonitorLib.buttonRows(snapshot) -> [{ control, name, label, mark, on }] (controls, stage 2): a switch 'on' / 'off',
+//     a choice its value, an action a blink ('*' while held and just after a press, else '')
 //   MonitorLib.mixBlend(blend) -> how layer B goes onto A in the mix: 'add' (plus) | 'over'
 //   MonitorLib.due(last, t, fps) -> true when a picture is due at frame time t (last: the time of the last one)
 //   MonitorLib.sceneWindow(canvas) -> the window the canvas lives in (the scene's) | null
@@ -83,6 +85,11 @@
     if (!snap || !Array.isArray(snap.controls)) return [];
     return snap.controls.filter(c => c && typeof c.name === 'string').map(c => ({ control: ascii(c.control), name: ascii(c.name), label: ascii(c.label),
       pct: typeof c.value === 'number' && Number.isFinite(c.value) ? Math.round(Math.max(0, Math.min(1, c.value)) * 100) : null }));
+  }
+  function buttonRows(snap) {
+    if (!snap || !Array.isArray(snap.buttons)) return [];
+    return snap.buttons.filter(b => b && typeof b.name === 'string').map(b => ({ control: ascii(b.control), name: ascii(b.name), label: ascii(b.label), on: b.lit === true,
+      mark: b.kind === 'switch' ? (b.value === true ? 'on' : 'off') : b.kind === 'choice' ? ascii(b.value) : b.lit === true ? '*' : '' }));
   }
   const level = x => (typeof x === 'number' && Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0);
   const isLive = x => level(x) > LIVE_MIN;
@@ -165,7 +172,7 @@
   }
 
   const api = { FPS_HIGH, FPS_LOW, SLOW_MS, WINDOW, SLOW_SHARE, SLOW_RUN, GAP_MS, LIVE_MIN, LAYERS, REARM_MS,
-    findStage, slotOf, findCanvas, slotState, sceneControls, controlRows, level, isLive, label, mixBlend, due, sceneWindow, createPicture, parseFps, createRate };
+    findStage, slotOf, findCanvas, slotState, sceneControls, controlRows, buttonRows, level, isLive, label, mixBlend, due, sceneWindow, createPicture, parseFps, createRate };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.MonitorLib = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

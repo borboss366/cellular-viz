@@ -635,7 +635,7 @@ export const CONTROLS = [
   { name: 'outfit', label: 'outfit', kind: 'range', default: 1 },
   { name: 'intensity', label: 'intensity', kind: 'range', default: 0.5 },
   { name: 'bit', label: 'next bit', kind: 'action' },
-  { name: 'nextOutfit', label: 'change outfit', kind: 'action' },   // TRIGGERS' 'outfit': the macro has that name
+  { name: 'nextOutfit', label: 'change outfit', kind: 'action', trigger: 'outfit' },   // TRIGGERS' 'outfit': the macro has that name
 ];
 export const DETAIL = [
   { name: 'seed', type: 'long', default: 1, min: 1, max: 1e6 },

@@ -82,16 +82,17 @@ test('controls 1, the set walk: every hosted scene declares CONTROLS; every map 
     assert.equal(checkControls(C), null, `${at}: CONTROLS`);
     // beat first; MACROS as ranges and TRIGGERS as actions or switches, in order, under their names (Octopus' trigger
     // 'outfit' is 'nextOutfit': its macro has that name)
-    const ranges = C.filter(c => c.kind === 'range').map(c => c.name), others = C.filter(c => c.kind === 'action' || c.kind === 'switch');
+    // (stage 2: Hodge's diveIn, the page's D key held, is a hold switch with no trigger of its own)
+    const ranges = C.filter(c => c.kind === 'range').map(c => c.name), others = C.filter(c => (c.kind === 'action' || c.kind === 'switch') && c.name !== 'diveIn');
     const macros = mod.MACROS.map(m => m.name);
     assert.deepEqual(ranges.filter(n => macros.includes(n)), macros, `${at}: the MACROS, in order`);
     for (const m of mod.MACROS) { const c = C.find(x => x.name === m.name); assert.equal(c.label, m.label); assert.ok(Math.abs(c.default - m.default) < 1e-6, `${at} ${m.name} default`); }
     assert.equal(others.length, mod.TRIGGERS.length, `${at}: one control per trigger`);
-    others.forEach((c, i) => { assert.equal(c.label, mod.TRIGGERS[i].label); if (c.name !== 'nextOutfit') assert.equal(c.name, mod.TRIGGERS[i].name); });
+    others.forEach((c, i) => { assert.equal(c.label, mod.TRIGGERS[i].label); assert.equal(c.trigger || c.name, mod.TRIGGERS[i].name); });
     assert.ok(!Object.keys(e.query).some(k => /Knob$/.test(k)), `${at}: no *Knob params, the map says the knobs`);
     for (const [k, v] of Object.entries(e.map || {})) {
-      assert.match(k, /^knob[1-4]$/, at);
-      if (v !== null) assert.equal(C.find(c => c.name === v)?.kind, 'range', `${at}: map ${k} -> ${v} is a declared range`);
+      assert.match(k, /^(knob|button)[1-4]$/, at);
+      if (v !== null) assert.ok(k.startsWith('knob') ? C.find(c => c.name === v)?.kind === 'range' : ['action', 'switch', 'choice'].includes(C.find(c => c.name === v)?.kind), `${at}: map ${k} -> ${v} is declared, of a kind ${k} takes`);
     }
   }
   // the four pages not on the host keep their *Knob params and have no map
@@ -113,7 +114,7 @@ const ADAPTER = { knobs: { speed: 2, turn: 3 } };
 const run = (search, slot = null) => { const said = []; const r = resolveMap({ search, mod: MOD, adapter: ADAPTER, slot, report: m => said.push(m) }); return { ...r, said, q: new URLSearchParams(r.search) }; };
 
 test('controls 1: the scene\'s own layout with no map lines: beat, then its next ranges in declaration order', () => {
-  assert.deepEqual(suggested(MOD.CONTROLS), { knob1: 'beat', knob2: 'speed', knob3: 'turn', knob4: 'drift' });
+  assert.deepEqual(suggested(MOD.CONTROLS), { knob1: 'beat', knob2: 'speed', knob3: 'turn', knob4: 'drift', button1: 'freeze', button2: 'burst', button3: null, button4: null });
   const r = run('?s=x&map=');
   assert.deepEqual(r.said, []);
   assert.deepEqual(knobList(r), [{ knob: 1, name: 'beat' }, { knob: 2, name: 'speed' }, { knob: 3, name: 'turn' }, { knob: 4, name: 'drift' }]);
@@ -124,7 +125,7 @@ test('controls 1: the scene\'s own layout with no map lines: beat, then its next
 test('controls 1: a map overrides the layout per knob; a name it moves leaves its old knob; null = nothing; the map wins over old options', () => {
   const r = run('?s=x&speedKnob=4&glowKnob=1&map=knob3.speed_knob4.-');
   assert.deepEqual(r.said, []);
-  assert.deepEqual(r.layout, { knob1: 'beat', knob2: null, knob3: 'speed', knob4: null });
+  assert.deepEqual(r.layout, { knob1: 'beat', knob2: null, knob3: 'speed', knob4: null, button1: 'freeze', button2: 'burst', button3: null, button4: null });
   // speed on 3 (the old ?speedKnob=4 lost), turn taken off: 0 (no knob; its adapter would default it to 3), drift and
   // glow: no option at all (the old ?glowKnob=1 dropped)
   assert.deepEqual(['beatKnob', 'speedKnob', 'turnKnob', 'driftKnob', 'glowKnob'].map(k => r.q.get(k)), ['1', '3', '0', null, null]);
@@ -136,26 +137,26 @@ test('controls 1: a map overrides the layout per knob; a name it moves leaves it
 
 test('controls 1: an unknown name is reported once and ignored; so are a non-range, a twice-mapped knob or name, bad text', () => {
   const r = run('?map=knob2.shpe_knob3.burst_knob4.glow_knob4.drift_knob1.glow_oops');
-  assert.deepEqual(r.layout, { knob1: 'beat', knob2: 'speed', knob3: 'turn', knob4: 'glow' }, 'only knob4.glow holds');
+  assert.deepEqual(r.layout, { ...suggested(MOD.CONTROLS), knob4: 'glow' }, 'only knob4.glow holds');
   assert.equal(r.said.length, 5, r.said.join(' | '));
   assert.equal(r.said.filter(m => m.includes('"shpe"')).length, 1, 'the unknown name, once');
   assert.match(r.said.find(m => m.includes('shpe')), /declares no such control; ignored/);
   assert.match(r.said.find(m => m.includes('burst')), /is a action; a knob takes a range/);
-  assert.ok(r.said.some(m => /knob4 twice/.test(m)) && r.said.some(m => /"glow" is on two knobs/.test(m)) && r.said.some(m => /"oops" is not control\.name/.test(m)));
+  assert.ok(r.said.some(m => /knob4 twice/.test(m)) && r.said.some(m => /"glow" is on two controls/.test(m)) && r.said.some(m => /"oops" is not control\.name/.test(m)));
   assert.deepEqual(r.problems, r.said, 'the same words on __controls.problems');
   assert.deepEqual(parseMap('knob2.speed_knob3.-').lines, [['knob2', 'speed'], ['knob3', null]]);
 });
 
-test('controls 1: a control stage 1 does not map (faders, buttons, the pad, knob5+) is refused with a clear message', () => {
-  const r = run('?map=fader2.speed_button1.burst_pad.speed_knob5.speed');
+test('controls 2: a control stage 2 does not map (faders, the pad, knob5+, button5+) is refused with a clear message', () => {
+  const r = run('?map=fader2.speed_button5.burst_pad.speed_knob5.speed');
   assert.deepEqual(r.layout, suggested(MOD.CONTROLS));
   assert.equal(r.said.length, 4);
-  for (const m of r.said) assert.match(m, /is not mapped in stage 1 \(knob1-knob4 only; faders, buttons and the pad come in stages 2 and 3\)/);
+  for (const m of r.said) assert.match(m, /is not mapped in stage 2 \(knob1-knob4 and button1-button4; faders and the pad come in stage 3\)/);
   // set.js refuses it in the set too
   const bad = { version: 1, scenes: [{ page: 'scene.html', query: { s: '29-neon-tunnel' }, map: { fader2: 'speed', knob3: 'x y', knob2: null } }, { page: '13-flow-lab.html', map: { knob2: 'curl' } }] };
   const errs = SetLib.validate(bad);
   assert.equal(errs.length, 3, errs.join(' | '));
-  assert.match(errs[0], /scenes\[0\]\.map\.fader2: stage 1 maps knob1-knob4 only \(faders, buttons and the pad come in stages 2 and 3\)/);
+  assert.match(errs[0], /scenes\[0\]\.map\.fader2: stage 2 maps knob1-knob4 and button1-button4 only \(faders and the pad come in stage 3\)/);
   assert.match(errs[1], /map\.knob3: a control's name/);
   assert.match(errs[2], /scenes\[1\]\.map: only a scene on the scene host/);
 });
@@ -232,7 +233,7 @@ test('controls 1, the monitor\'s message: window.__controls at most every 250 ms
 test('controls 1: the wiring is small: host/ grows by one file, scene-host.js and the monitor read it as stated', () => {
   const read = f => fs.readFileSync(new URL(`../../../experiments/${f}`, import.meta.url), 'utf8');
   const lines = read('host/map.js').split('\n').length;
-  assert.ok(lines < 150, `host/map.js: ${lines} lines`);
+  assert.ok(lines <= 200, `host/map.js: ${lines} lines (the brief: one file of about 200 lines)`);
   const host = read('scene-host.js');
   assert.match(host, /readOptions\(mapped\.search,/, 'the page reads the resolved options');
   assert.match(host, /pub\.tick\(t, c, clock\)/, 'the message is ticked from the frame\'s controls, not a timer');
