@@ -8,6 +8,12 @@
 // first 16 hex digits of the sha256 of the JSON. Paths are made relative to the repo first, so the record holds on any
 // checkout.
 //
+// Every number is rounded to float32 (Math.fround) before hashing, so the record holds across machines. V8's doubles
+// differ in the last bits between arm64 (this Mac) and x86_64 (the box): the first record, hashed at full double
+// precision, failed on the box (#489, 11 Dec): e.g. Little Bang Tunnel's uniform3fv(uColA) at frame 1 was
+// 0.013702087905376942 here and ...886 there. GL takes uniforms and vertex data as float32 anyway, so the rounding loses
+// nothing the GPU sees.
+//
 // Regenerating: FROZEN_RECORD=<short> node --test qa/runner/test/frozen-<short>.test.mjs
 // That is a decision that the scene's picture changed on purpose (or that the recording itself changed): say so in the
 // pull request. A normal run never writes the record.
@@ -20,8 +26,9 @@ import { fileURLToPath } from 'node:url';
 const ROOT = new URL('../../../', import.meta.url);
 const ROOT_PATH = fileURLToPath(ROOT);
 
-// the JSON of a value with the checkout's location and the tests' per-run cache-busters taken out
-const stable = v => JSON.stringify(v)
+// the JSON of a value, its numbers at float32, with the checkout's location and the tests' per-run cache-busters taken out
+const f32 = (k, v) => (typeof v === 'number' ? Math.fround(v) : v);
+const stable = v => JSON.stringify(v, f32)
   .split(ROOT.href).join('<repo>/').split(ROOT_PATH).join('<repo>/')
   .replace(/\?(?:host|old)-\d+/g, '');
 export const hash = v => crypto.createHash('sha256').update(stable(v)).digest('hex').slice(0, 16);
@@ -32,6 +39,13 @@ export function frozen(short) {
   const want = recording ? null : JSON.parse(fs.readFileSync(file, 'utf8'));
   const got = {};
 
+  // FROZEN_DUMP=<dir>: also write each case's frames, one JSON line per frame as hashed, to diff two machines' runs
+  const dump = (name, frames, parts) => {
+    if (!process.env.FROZEN_DUMP) return;
+    fs.mkdirSync(process.env.FROZEN_DUMP, { recursive: true });
+    fs.writeFileSync(`${process.env.FROZEN_DUMP}/${short}--${name.replace(/[^\w.=-]+/g, '_')}.jsonl`, frames.map(stable).join('\n') + '\n');
+    fs.writeFileSync(`${process.env.FROZEN_DUMP}/${short}--${name.replace(/[^\w.=-]+/g, '_')}.parts.json`, stable(parts));
+  };
   const hashed = (frames, parts) => ({
     calls: frames.reduce((n, f) => n + f.length, 0),
     parts: Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, hash(v)])),
@@ -40,6 +54,7 @@ export function frozen(short) {
   // one case: frames is the list of frames, each a list of GL calls; parts the other things the proof compared
   function check(name, frames, parts = {}) {
     assert.ok(!(name in got), `case "${name}" checked twice`);
+    dump(name, frames, parts);
     const rec = hashed(frames, parts);
     got[name] = rec;
     if (recording) return rec;
@@ -84,7 +99,7 @@ export function frozen(short) {
 // one case per block, eight frame hashes to a line: small enough to read and to diff
 function format({ about, recordedAt, cases }) {
   const q = JSON.stringify;
-  const out = ['{', `  "about": ${q(about)},`, `  "hash": "the first 16 hex digits of the sha256 of the JSON of each frame's GL calls (index 0: init, before the first frame) and of each other part; paths relative to the repo",`,
+  const out = ['{', `  "about": ${q(about)},`, `  "hash": "the first 16 hex digits of the sha256 of the JSON of each frame's GL calls (index 0: init, before the first frame) and of each other part; every number rounded to float32, paths relative to the repo",`,
     `  "regenerate": "FROZEN_RECORD=<short> node --test qa/runner/test/frozen-<short>.test.mjs, only when the picture changed on purpose",`,
     `  "recordedAt": ${q(recordedAt)},`, '  "cases": {'];
   const names = Object.keys(cases);

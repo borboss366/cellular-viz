@@ -4,7 +4,8 @@
 // passed at the commit the record names, and the host's side of every case was recorded then (frozen-lib.mjs): a hash
 // per frame of every GL call with its arguments and of the label overlay's 2D calls (logged in the same frames as
 // '2d.<name>'), from init (index 0) on; and a hash of the __qa rows the proof compared (all the page had, bar events,
-// energy and audioIn, and beatWeight under ?qaConfidence: the user's rulings of 8 Dec, below), of what the shared
+// energy and audioIn, and beatWeight under ?qaConfidence: the user's rulings of 8 Dec, below; live.maxRelF as whether
+// it is under the box's gate of 1e-8, not its value, which is round-off and differs between arm64 and x86_64), of what the shared
 // beat-match row reads, of beatLog, of the bars each frame drew and of the title. The proof compared from frame 2 (the
 // page sized its canvas a frame later than the host); the record holds the host's init and frame 1 as well. This test
 // runs the host side only and compares. Regenerate (a decision that the picture changed on purpose):
@@ -261,9 +262,18 @@ const is2d = c => String(c[0]).startsWith('2d.');
 const NOT_COMPARED = new Set(['events', 'energy', 'audioIn', 'clock', 'releaseTrigger']);
 const beatMatchView = qa => ({ hits: (qa.events || []).filter(e => e && e.type === 'hit').map(h => ({ time: h.time, lane: h.lane })),
   audioIn: qa.audioIn && { now: qa.audioIn.now, source: qa.audioIn.source, fallback: qa.audioIn.fallback, error: qa.audioIn.error } });
+// live.maxRelF (how far a drawn laser lies from the drawn surface, relative) is round-off itself: 1.31e-14 on arm64,
+// 1.49e-14 on x86_64 in case "bar", at any precision. The record holds whether it is under the box's gate
+// (qa/experiments/124.json, max 1e-8), not its value (the user's word, 11 Dec, #489)
+const MAX_REL_F = 1e-8;
 function comparedQa(host) {
   const forced = /[?&]qaConfidence=/.test(host.win.location.search);
-  return Object.fromEntries(Object.keys(host.qa).filter(k => !NOT_COMPARED.has(k) && !(forced && k === 'beatWeight')).map(k => [k, host.qa[k]]));
+  const qa = Object.fromEntries(Object.keys(host.qa).filter(k => !NOT_COMPARED.has(k) && !(forced && k === 'beatWeight')).map(k => [k, host.qa[k]]));
+  if (qa.live && typeof qa.live === 'object') {
+    const { maxRelF, ...rest } = qa.live;
+    qa.live = { ...rest, maxRelFUnderGate: maxRelF < MAX_REL_F };
+  }
+  return qa;
 }
 async function prove(label, query, opts) {
   const host = await runPage(query, opts);
