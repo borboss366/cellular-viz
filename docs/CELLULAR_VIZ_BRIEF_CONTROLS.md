@@ -227,7 +227,7 @@ Stage 1 does not depend on the answer.
 - The host stays small: if this adds more than one file of about
   200 lines to `host/`, stop and say so.
 
-## Later, on the same three kinds
+## Later, on the same kinds
 
 A phone as a touch pad; the depth camera's bodies as gestures (a
 hand is a point, a movement a drag); overlays, whose box on the
