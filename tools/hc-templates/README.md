@@ -27,3 +27,8 @@ line. A head starts it with
 and the task names the job (describe a reference, or draw style
 frames), the folder under `out/` for the results, and the address
 to report to.
+
+A reference for job A is a link the drafter can open, or files the
+user has put in `out/drafts/<scene>/ref/` himself (a video, or
+screenshots). Fetching a reference is the user's act and his
+decision; no agent downloads one, and none is committed.
