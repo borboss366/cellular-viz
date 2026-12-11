@@ -108,6 +108,47 @@ used during a show.
   server already has for logs. A set's name is letters, digits and
   dashes; the server writes only into its own sets folder.
 
+### A pinned set: the party is prepared once, and work goes on
+
+The user, 11 Dec: "I can prepare the party scene and then work on
+the new stuff without locking the code."
+
+A set alone does not give that. A set is a list of names, and the
+scenes behind the names keep changing on `main`. For the party of
+4 Dec the answer was a freeze: a tag, nothing merged, nobody
+allowed to update the box, for three days. The reason was not the
+tag; it was that the show's pages were served from the same clone
+the box tests and updates.
+
+**A pinned set is a set together with the code it was prepared
+on, in a folder of its own.**
+
+- "Pin" on the page (or `tools/pin-set.sh <set> <name>`) makes a
+  folder outside the builders' clones, `~/cv-shows/<name>/`: the
+  repo's files at one commit, and the set's file beside them. The
+  commit is the one the user has just played the set on. It gets a
+  tag of the same name, so the pin can be made again from nothing.
+- **The show is served from that folder**, by the page server on the
+  Mac, on its own port. Development goes on in the other clones and
+  on `main`; merges, pulls, the box's runs and its updates never
+  touch the folder. There is no freeze and nothing to remember not
+  to do.
+- **A pin never updates by itself.** To take a fix into it, the user
+  pins again under a new name and plays it; the old pin stays as
+  the way back until he deletes it.
+- The conductor and the stage open from the pin's address. The
+  runbook's start card names the pin.
+- The pin records what it is: the set's name, the commit, the date,
+  and the offset profile in use, in one small file the monitor shows
+  ("party-dec, pinned 11 Dec, a1b2c3d").
+- beatd, the controller and the audio are the rig's, not the pin's,
+  and are the same for every pin.
+
+This needs the page server to run on the Mac, from a folder it is
+pointed at. That is the still-open task "the show runs from the Mac"
+(`docs/CELLULAR_VIZ_BRIEF_BEAT_SERVER.md`, task 7), and it becomes
+stage 2 here.
+
 ### What follows from a set
 
 - **The runbook's press table is made, not written.** "Print" on the
@@ -121,12 +162,16 @@ used during a show.
 1. **The catalogue**: the script, the file, the test that keeps it
    true, the stills. Nothing the user sees changes; the four orphaned
    scenes of 9 Dec could not happen again.
-2. **Sets by name**: the server's three calls, the slots loading a
+2. **The show from the Mac, and the pin**: the page server runs on
+   the Mac from a folder it is pointed at; `tools/pin-set.sh`; the
+   pin's own file. With the show set as the only set, this alone
+   gives "prepare the party, then go on working".
+3. **Sets by name**: the server's three calls, the slots loading a
    named set, "use it now". Sets are still written by hand, but one
-   can be saved and loaded.
-3. **The page**: pick, order, save. No mapping yet.
-4. **The mapping on the page**, with the picture of the controller.
-5. The made press table and the display.
+   can be saved, loaded and pinned.
+4. **The page**: pick, order, save, pin. No mapping yet.
+5. **The mapping on the page**, with the picture of the controller.
+6. The made press table and the display.
 
 Each stage is its own pull request, with the independent review.
 
@@ -141,9 +186,15 @@ Each stage is its own pull request, with the independent review.
   check, tested with paths that try).
 - The slots on a named set step through it in order; "use it now"
   changes both slots within a second and leaves the clock alone.
+- A pin is unchanged, byte for byte, after `main` has moved on,
+  after a pull in every builders' clone, and after the box has
+  updated itself. A second pin of the same commit and set equals the
+  first.
 - With the user at the Mac: he builds a set of five scenes, remaps
-  one control, saves it, loads it, and plays it, without an agent and
-  without a file being opened by hand. That is the acceptance test.
+  one control, saves it, pins it, and plays it from the pin, without
+  an agent and without a file being opened by hand; then a scene in
+  that set is changed on `main` and merged, and the pin still plays
+  the old one. That is the acceptance test.
 
 ## Limits
 
@@ -162,11 +213,11 @@ Each stage is its own pull request, with the independent review.
 ## Depends on
 
 - Controls stage 3 (a layout is a map over knobs, faders and
-  buttons). Stages 1 and 2 here do not; they may start earlier.
-- The page server. If the show's pages still come from the box when
-  this is built, the user's sets are saved there; when the server
-  moves to the Mac, they move with it. Say which in the pull
-  request.
+  buttons), for stage 5 here. Stages 1 to 4 do not need it and may
+  start earlier.
+- Nothing on the box. From stage 2 the show's pages and the user's
+  sets are served and saved on the Mac. The box goes on testing from
+  its own clone.
 
 ## Later
 
