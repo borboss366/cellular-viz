@@ -138,3 +138,35 @@ export function follow(env, x, dt, att = FLARE.ATTACK_S, rel = FLARE.RELEASE_S) 
 }
 // the disc turns slowly, a little faster with the music
 export const DISC = { TURN_PER_S: 0.06 };
+
+// ---- the shader's time, continuous for a whole night. float32 holds seconds to about 0.1 ms only up to a few
+// thousand s, so the shader gets time wrapped at TIME.WRAP_S, and every motion that reads it runs at a whole number
+// of turns per wrap: at the wrap each phase is back where it started and nothing jumps. The haze's drift is not a
+// cycle, so it does not read the wrapped time at all: it goes round a wide circle in noise space (TIME.DRIFT_R
+// units), its angle taken modulo a turn here in float64, so the offsets the shader gets stay small and precise.
+export const TIME = { WRAP_S: 600, DRIFT_R: 40 };
+export const TIME_W0 = 2 * Math.PI / TIME.WRAP_S;   // one turn per wrap, rad/s
+// a rate (rad/s) rounded to a whole number of turns per wrap; the shader does the same sum (see twinkleRate)
+export const wrapRate = w => TIME_W0 * Math.max(1, Math.round(w / TIME_W0));
+export const wrapTime = tS => { const t = Number.isFinite(tS) ? tS : 0; return t - Math.floor(t / TIME.WRAP_S) * TIME.WRAP_S; };
+// the twinkle of a star with hash h: 1.3 to 3.5 rad/s, on the wrap's grid
+export const twinkleRate = h => wrapRate(1.3 + 2.2 * h);
+// the rim's hue drift
+export const RIM_RATE = wrapRate(0.15);
+// the haze: [hx, hy] moves the cloud field (about 0.022, 0.007 units/s as before), [cx, cy] the cloud inside it
+// (about 0.01 units/s). Each goes round its own circle; only its direction turns, over hours.
+const DRIFTS = [{ v: Math.hypot(0.022, 0.007), a0: Math.atan2(0.007, 0.022) }, { v: 0.01, a0: Math.PI / 2 }];
+export function hazeDrift(tS) {
+  const t = Number.isFinite(tS) ? tS : 0, R = TIME.DRIFT_R, out = [];
+  for (const { v, a0 } of DRIFTS) {
+    const w = v / R, th = (w * t) % (2 * Math.PI);
+    // the tangent at t = 0 points along a0: the drift starts as it did before
+    out.push(R * (Math.sin(th + a0) - Math.sin(a0)), R * (Math.cos(a0) - Math.cos(th + a0)));
+  }
+  return out;
+}
+
+// ---- the bloom: LEVELS halvings of the render target (960x540 → 15x8), up again with a tent; K of the top level is
+// added back. The up chain sums the six levels, so K is about the old 0.5 shared over six; 0.075 keeps the strip's
+// mean luma across a bar where the old 4-level chain had it (44.9 of 255), no brighter, no dimmer.
+export const BLOOM = { LEVELS: 6, K: 0.075 };

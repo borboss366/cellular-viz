@@ -18,7 +18,7 @@
 // spokes … large, 48). Buttons (controls stage 2, in this order): 1 "turn" the next section starts now; 2 "pulse" a kick
 // by hand (the fans swing, the emitters flare, a ring leaves the disc); 3 "freeze" (hold) the beams keep their angles.
 // Drawing: one 2D pass (sky, haze, disc, beams, lasers, silhouettes, emitters as distance fields) into a float target
-// at the render scale, a 4-level bloom chain, then the final pass (a soft clip, sRGB by hand, ±0.5/255 dither).
+// at the render scale, a 6-level bloom chain (13-tap down, tent up), then the final pass (a soft clip, sRGB by hand, ±0.5/255 dither).
 import * as M from './39-psy-pulse-math.mjs';
 
 const VS_FULL = `#version 300 es
@@ -33,10 +33,14 @@ uniform vec3 uSky, uMag, uCob, uGrn, uCyn, uAmb, uStar;
 uniform vec4 uEmit[${NE}];   // x, y, flare, -
 uniform vec4 uFan[${NE}];    // cobalt beam, magenta beam, laser A, laser B (angles from straight up)
 uniform vec4 uDisc;          // x, y, radius, -
+uniform vec4 uDrift;         // the haze's drift: the field (xy), the cloud in it (zw); see M.hazeDrift
 uniform vec4 uRing[${NR}];   // radius, alpha
 out vec4 o;
 
 const float PI = 3.14159265;
+// uTime is wrapped at ${M.TIME.WRAP_S} s; a rate on this grid (a whole number of turns per wrap) does not jump at the wrap
+const float W0 = ${M.TIME_W0.toFixed(10)};
+float wrapRate(float w) { return W0 * max(1.0, floor(w / W0 + 0.5)); }
 // Dave Hoskins' hash (no sin: the same on every GPU)
 float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float vnoise(vec2 p) {
@@ -60,6 +64,14 @@ vec3 fromOklab(vec3 c) {
 }
 vec3 washMix(float t) { return max(fromOklab(mix(toOklab(uMag), toOklab(uCob), clamp(t, 0.0, 1.0))), 0.0); }
 
+// a mushroom standing at \`at\`, scale s: a stem and a cap (the upper half of an ellipse, half-height capH)
+float sdMushroom(vec2 p, vec2 at, float s, float stemW, float capH) {
+  float stem = sdBox(p - at - vec2(0.0, 0.07 * s), vec2(stemW * s, 0.07 * s)) - 0.004;
+  vec2 cq = (p - at - vec2(0.0, 0.13 * s)) / (vec2(0.12, capH) * s);
+  float cap = max((length(cq) - 1.0) * capH * s, -(p.y - at.y - 0.12 * s));
+  return min(stem, cap);
+}
+
 // the silhouettes, as one distance (negative inside): a ground band with a low plinth under each emitter, and on the
 // right stepped rocks carrying two mushrooms and a forked branch. Our own shapes.
 float land(vec2 p, float xr) {
@@ -67,27 +79,14 @@ float land(vec2 p, float xr) {
   float d = p.y - (${M.GROUND_Y.toFixed(3)} - 0.015 + 0.035 * smoothstep(-0.2, 1.0, sin(p.x * 4.6 + 1.9)) + 0.008 * sin(p.x * 13.0));
   for (int i = 0; i < ${NE}; i++) d = min(d, sdBox(p - vec2(uEmit[i].x, ${M.GROUND_Y.toFixed(3)}), vec2(0.06, 0.026)) - 0.01);
   // a stand of mushrooms on the far left, small, so the band along the bottom has a shape of its own
-  for (int m = 0; m < 2; m++) {
-    vec2 at = vec2(-xr + 0.12 + 0.13 * float(m), ${M.GROUND_Y.toFixed(3)} - 0.01);
-    float s = m == 0 ? 0.9 : 0.6;
-    float stem = sdBox(p - at - vec2(0.0, 0.07 * s), vec2(0.02 * s, 0.07 * s)) - 0.004;
-    vec2 cq = (p - at - vec2(0.0, 0.13 * s)) / (vec2(0.12, 0.08) * s);
-    d = min(d, min(stem, max((length(cq) - 1.0) * 0.08 * s, -(p.y - at.y - 0.12 * s))));
-  }
+  for (int m = 0; m < 2; m++) d = min(d, sdMushroom(p, vec2(-xr + 0.12 + 0.13 * float(m), ${M.GROUND_Y.toFixed(3)} - 0.01), m == 0 ? 0.9 : 0.6, 0.02, 0.08));
   float rocks = sdBox(p - vec2(xr - 0.13, -0.45), vec2(0.2, 0.43)) - 0.02;
   rocks = smin(rocks, sdBox(p - vec2(xr - 0.42, -0.66), vec2(0.17, 0.2)) - 0.015, 0.03);
   rocks = smin(rocks, sdBox(p - vec2(xr - 0.66, -0.74), vec2(0.12, 0.08)) - 0.012, 0.03);
   d = min(d, rocks);
-  // two mushrooms: a stem and a cap (the upper half of an ellipse)
-  // each stands clear of the next rock's wall, so no gap under a cap is closed in
-  for (int m = 0; m < 2; m++) {
-    vec2 at = m == 0 ? vec2(xr - 0.5, -0.45) : vec2(xr - 0.75, -0.655);
-    float s = m == 0 ? 1.0 : 0.7;
-    float stem = sdBox(p - at - vec2(0.0, 0.07 * s), vec2(0.022 * s, 0.07 * s)) - 0.004;
-    vec2 cq = (p - at - vec2(0.0, 0.13 * s)) / (vec2(0.12, 0.085) * s);
-    float cap = max((length(cq) - 1.0) * 0.085 * s, -(p.y - at.y - 0.12 * s));
-    d = min(d, min(stem, cap));
-  }
+  // two mushrooms on the rocks, each clear of the next rock's wall, so no gap under a cap is closed in
+  d = min(d, sdMushroom(p, vec2(xr - 0.5, -0.45), 1.0, 0.022, 0.085));
+  d = min(d, sdMushroom(p, vec2(xr - 0.75, -0.655), 0.7, 0.022, 0.085));
   // the forked branch on the top rock
   vec2 b0 = vec2(xr - 0.2, -0.05), b1 = vec2(xr - 0.25, 0.24), f1 = vec2(xr - 0.4, 0.4), f2 = vec2(xr - 0.18, 0.46);
   float br = sdSeg(p, b0, b1) - 0.026;
@@ -107,9 +106,9 @@ void main() {
 
   // ---- the sky: deep indigo, a little lighter towards the horizon, with drifting haze tinted by the wash
   vec3 col = uSky * (1.0 + 0.7 * smoothstep(0.3, -0.9, uv.y));
-  vec2 hp = uv * 1.25 + vec2(uTime * 0.022, uTime * 0.007);
+  vec2 hp = uv * 1.25 + uDrift.xy;
   float warp = fbm(hp * 0.7 + 3.1);
-  float cloud = fbm(hp + 1.6 * vec2(warp, -warp) + vec2(0.0, uTime * 0.01));
+  float cloud = fbm(hp + 1.6 * vec2(warp, -warp) + uDrift.zw);
   vec3 wash = washMix(uWash + 0.4 * (cloud - 0.5));
   col += wash * 0.028 * uHaze * smoothstep(0.35, 0.8, cloud) * (0.8 + 0.5 * uLevel);
   col += uSky * 0.9 * (cloud - 0.4);
@@ -150,7 +149,7 @@ void main() {
     float ac = ((cell + 0.5) / N - 0.5) * 2.0 * PI;
     vec2 pos = uDisc.xy + (Rk + (h - 0.5) * 0.025) * dirOf(ac);
     float d = length(uv - pos);
-    float tw = 0.5 + 0.5 * sin(uTime * (1.3 + 2.2 * h) + h * 40.0);
+    float tw = 0.5 + 0.5 * sin(uTime * wrapRate(1.3 + 2.2 * h) + h * 40.0);   // M.twinkleRate
     float on = step(0.15, h) * smoothstep(2.1, 1.5, abs(ac));
     bool amber = h > 0.88;
     vec3 sc = amber ? uAmb * uTurn * 1.6 : uStar * (0.25 + 0.75 * tw);
@@ -185,7 +184,7 @@ void main() {
   // ---- the silhouettes: true black, a magenta / cobalt rim, a faint glow off it
   float dl = land(uv, xr);
   float inside = 1.0 - smoothstep(-0.5 * px, 0.5 * px, dl);
-  vec3 rimCol = washMix(0.5 + 0.5 * sin(uv.x * 2.3 + uv.y * 4.0 + uTime * 0.15));
+  vec3 rimCol = washMix(0.5 + 0.5 * sin(uv.x * 2.3 + uv.y * 4.0 + uTime * ${M.RIM_RATE.toFixed(10)}));
   float rim = 1.0 - smoothstep(0.5 * px, 1.6 * px, abs(dl - 0.6 * px));
   col *= 1.0 - inside;
   float sil = inside;
@@ -202,31 +201,46 @@ void main() {
   o = vec4(col, 1.0 - sil);   // alpha: where the bloom may land (not on the silhouettes: they stay true black)
 }`;
 
+// the bloom (.claude/skills/webgl-scene, section 4): BLOOM.LEVELS halvings with the 13-tap filter (Jimenez, CoD AW
+// 2014: five overlapping 4-tap boxes, no aliasing as a beam swings), then back up one level at a time, each adding a
+// 3x3 tent of the level below to its own. The final pass adds a few per cent of the top level back.
 const DOWN_FS = `#version 300 es
 precision highp float;
 uniform sampler2D uSrc; uniform vec2 uDst, uSrcTexel;
 out vec4 o;
+vec3 at(vec2 uv, float x, float y) { return texture(uSrc, uv + vec2(x, y) * uSrcTexel).rgb; }
 void main() {
-  vec2 uv = gl_FragCoord.xy / uDst, h = uSrcTexel;
-  vec3 c = texture(uSrc, uv).rgb * 4.0 + texture(uSrc, uv + vec2(-h.x, -h.y)).rgb + texture(uSrc, uv + vec2(h.x, -h.y)).rgb
-    + texture(uSrc, uv + vec2(-h.x, h.y)).rgb + texture(uSrc, uv + vec2(h.x, h.y)).rgb;
-  o = vec4(c / 8.0, 1.0);
+  vec2 uv = gl_FragCoord.xy / uDst;
+  vec3 c = at(uv, 0.0, 0.0) * 0.125
+    + (at(uv, -1.0, -1.0) + at(uv, 1.0, -1.0) + at(uv, -1.0, 1.0) + at(uv, 1.0, 1.0)) * 0.125
+    + (at(uv, -2.0, -2.0) + at(uv, 2.0, -2.0) + at(uv, -2.0, 2.0) + at(uv, 2.0, 2.0)) * 0.03125
+    + (at(uv, 0.0, -2.0) + at(uv, -2.0, 0.0) + at(uv, 2.0, 0.0) + at(uv, 0.0, 2.0)) * 0.0625;
+  o = vec4(c, 1.0);
+}`;
+const UP_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uLow, uCur; uniform vec2 uDst, uLowTexel;
+out vec4 o;
+vec3 at(vec2 uv, float x, float y) { return texture(uLow, uv + vec2(x, y) * uLowTexel).rgb; }
+void main() {
+  vec2 uv = gl_FragCoord.xy / uDst;
+  vec3 t = at(uv, 0.0, 0.0) * 4.0
+    + (at(uv, -1.0, 0.0) + at(uv, 1.0, 0.0) + at(uv, 0.0, -1.0) + at(uv, 0.0, 1.0)) * 2.0
+    + (at(uv, -1.0, -1.0) + at(uv, 1.0, -1.0) + at(uv, -1.0, 1.0) + at(uv, 1.0, 1.0));
+  o = vec4(texture(uCur, uv).rgb + t / 16.0, 1.0);
 }`;
 const FINAL_FS = `#version 300 es
 precision highp float;
-uniform sampler2D uMain, uB1, uB2, uB3, uB4;
-uniform vec2 uRes, uT1, uT2, uT3, uT4;
-uniform float uFrame, uBloom, uExposure, uOpacity;
+uniform sampler2D uMain, uBloom;
+uniform vec2 uRes;
+uniform float uFrame, uBloomK, uExposure, uOpacity;
 out vec4 o;
 float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
-vec3 tent(sampler2D t, vec2 uv, vec2 h) {
-  return 0.25 * (texture(t, uv + vec2(-h.x, -h.y)).rgb + texture(t, uv + vec2(h.x, -h.y)).rgb + texture(t, uv + vec2(-h.x, h.y)).rgb + texture(t, uv + vec2(h.x, h.y)).rgb);
-}
 vec3 srgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
 void main() {
   vec2 uv = gl_FragCoord.xy / uRes;
   vec4 m = texture(uMain, uv);
-  vec3 c = m.rgb + m.a * uBloom * (0.34 * tent(uB1, uv, uT1) + 0.28 * tent(uB2, uv, uT2) + 0.22 * tent(uB3, uv, uT3) + 0.16 * tent(uB4, uv, uT4));
+  vec3 c = m.rgb + m.a * uBloomK * texture(uBloom, uv).rgb;
   c *= uExposure;
   // a soft clip above 0.75: the darks and the palette stay as written (the indigo is the indigo), only the hot cores roll off
   c = mix(c, 0.75 + 0.25 * (1.0 - exp(-(c - 0.75) / 0.25)), step(0.75, c));
@@ -271,23 +285,25 @@ export function createScene() {
     if (!ok) { gl.deleteFramebuffer(f); gl.deleteTexture(t); throw new Error(`39 psy pulse: framebuffer ${w}x${h} incomplete`); }
     return { t, f, w, h };
   }
-  const LEVELS = ['main', 'b1', 'b2', 'b3', 'b4'];
-  function freeTargets() { if (T) for (const k of LEVELS) { gl.deleteTexture(T[k].t); gl.deleteFramebuffer(T[k].f); } T = null; }
+  // down[0] is the scene's own target; down[1..N] the halvings; up[i] (i < N) is down[i] plus the tent of the level below
+  function freeTargets() { if (T) for (const x of [...T.down, ...T.up].filter(Boolean)) { gl.deleteTexture(x.t); gl.deleteFramebuffer(x.f); } T = null; }
   function resize(w, h) {
     if (!gl || !(w > 0 && h > 0)) return;
     if (T && W === w && H === h && T.scale === scale) return;
     freeTargets(); W = w; H = h;
     const half = n => Math.max(1, n >> 1);
     const mw = Math.max(1, Math.round(w * scale)), mh = Math.max(1, Math.round(h * scale));
-    T = { scale, main: target(mw, mh) };
+    T = { scale, down: [target(mw, mh)], up: [] };
     let pw = mw, ph = mh;
-    for (const k of LEVELS.slice(1)) { pw = half(pw); ph = half(ph); T[k] = target(pw, ph); }
+    for (let i = 1; i <= M.BLOOM.LEVELS; i++) { pw = half(pw); ph = half(ph); T.down.push(target(pw, ph)); }
+    for (let i = 1; i < M.BLOOM.LEVELS; i++) T.up[i] = target(T.down[i].w, T.down[i].h);
+    T.main = T.down[0];
   }
   function setRenderScale(s) { if (Number.isFinite(s)) { scale = Math.max(0.25, Math.min(1, s)); if (gl && W && H) { const w = W, h = H; W = 0; resize(w, h); } } return scale; }
   function init(g, { width, height, seed = 1, renderScale = 0.5 }) {
     gl = g; st.seed = Math.max(1, Math.round(+seed) || 1); scale = Math.max(0.25, Math.min(1, +renderScale || 0.5));
     floatOk = !!gl.getExtension('EXT_color_buffer_float');
-    progs = { scene: compile(SCENE_FS), down: compile(DOWN_FS), final: compile(FINAL_FS) };
+    progs = { scene: compile(SCENE_FS), down: compile(DOWN_FS), up: compile(UP_FS), final: compile(FINAL_FS) };
     resize(width, height);
     reset();
   }
@@ -404,37 +420,46 @@ export function createScene() {
     const sp = progs.scene, su = sp.u; gl.useProgram(sp.p);
     gl.uniform2f(su.uRes, T.main.w, T.main.h);
     gl.uniform1f(su.uFit, Math.max(1, (16 / 9) / (T.main.w / T.main.h)));
-    gl.uniform1f(su.uTime, tNow % 600); gl.uniform1f(su.uHaze, haze); gl.uniform1f(su.uWash, wash); gl.uniform1f(su.uTurn, turnGlow);
+    gl.uniform1f(su.uTime, M.wrapTime(tNow)); gl.uniform4fv(su.uDrift, M.hazeDrift(tNow)); gl.uniform1f(su.uHaze, haze); gl.uniform1f(su.uWash, wash); gl.uniform1f(su.uTurn, turnGlow);
     gl.uniform1f(su.uGreen, green); gl.uniform1f(su.uBeams, L.beams); gl.uniform1f(su.uLasers, L.lasers);
     gl.uniform1f(su.uSpin, st.spin % (2 * Math.PI * 64)); gl.uniform1f(su.uSpokes, spokes); gl.uniform1f(su.uSeed, st.seed % 97); gl.uniform1f(su.uLevel, st.level);
     gl.uniform3fv(su.uSky, PAL.sky); gl.uniform3fv(su.uMag, PAL.magenta); gl.uniform3fv(su.uCob, PAL.cobalt); gl.uniform3fv(su.uGrn, PAL.green);
     gl.uniform3fv(su.uCyn, PAL.cyan); gl.uniform3fv(su.uAmb, PAL.amber); gl.uniform3fv(su.uStar, PAL.star);
     gl.uniform4fv(su.uEmit, EMIT); gl.uniform4fv(su.uFan, FAN); gl.uniform4f(su.uDisc, 0, discY, discR, 0); gl.uniform4fv(su.uRing, RINGS);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    // the bloom chain
+    // the bloom chain: down to the smallest level, then back up to the first halving
     const dp = progs.down; gl.useProgram(dp.p); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(dp.u.uSrc, 0);
-    for (let i = 1; i < LEVELS.length; i++) {
-      const src = T[LEVELS[i - 1]], dst = T[LEVELS[i]];
+    for (let i = 1; i <= M.BLOOM.LEVELS; i++) {
+      const src = T.down[i - 1], dst = T.down[i];
       gl.bindFramebuffer(gl.FRAMEBUFFER, dst.f); gl.viewport(0, 0, dst.w, dst.h);
       gl.bindTexture(gl.TEXTURE_2D, src.t);
       gl.uniform2f(dp.u.uDst, dst.w, dst.h); gl.uniform2f(dp.u.uSrcTexel, 1 / src.w, 1 / src.h);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
+    const upp = progs.up; gl.useProgram(upp.p); gl.uniform1i(upp.u.uLow, 0); gl.uniform1i(upp.u.uCur, 1);
+    for (let i = M.BLOOM.LEVELS - 1; i >= 1; i--) {
+      const low = i === M.BLOOM.LEVELS - 1 ? T.down[i + 1] : T.up[i + 1], dst = T.up[i];
+      gl.bindFramebuffer(gl.FRAMEBUFFER, dst.f); gl.viewport(0, 0, dst.w, dst.h);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, low.t);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, T.down[i].t);
+      gl.uniform2f(upp.u.uDst, dst.w, dst.h); gl.uniform2f(upp.u.uLowTexel, 1 / low.w, 1 / low.h);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target.fbo : null); gl.viewport(0, 0, fw, fh);
     const fp = progs.final, fu = fp.u; gl.useProgram(fp.p);
-    [['main', 'uMain'], ['b1', 'uB1'], ['b2', 'uB2'], ['b3', 'uB3'], ['b4', 'uB4']].forEach(([k, name], i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, T[k].t); gl.uniform1i(fu[name], i); });
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, T.main.t); gl.uniform1i(fu.uMain, 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, T.up[1].t); gl.uniform1i(fu.uBloom, 1);
     gl.uniform2f(fu.uRes, fw, fh);
-    gl.uniform2f(fu.uT1, 1 / T.b1.w, 1 / T.b1.h); gl.uniform2f(fu.uT2, 1 / T.b2.w, 1 / T.b2.h); gl.uniform2f(fu.uT3, 1 / T.b3.w, 1 / T.b3.h); gl.uniform2f(fu.uT4, 1 / T.b4.w, 1 / T.b4.h);
-    gl.uniform1f(fu.uFrame, st.frames % 1024); gl.uniform1f(fu.uBloom, 0.5); gl.uniform1f(fu.uExposure, ctl.intensity ?? 1); gl.uniform1f(fu.uOpacity, ctl.opacity ?? 1);
+    gl.uniform1f(fu.uFrame, st.frames % 1024); gl.uniform1f(fu.uBloomK, M.BLOOM.K); gl.uniform1f(fu.uExposure, ctl.intensity ?? 1); gl.uniform1f(fu.uOpacity, ctl.opacity ?? 1);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    for (let i = 4; i >= 0; i--) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, null); }
+    for (let i = 1; i >= 0; i--) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, null); }
     gl.useProgram(null);
     st.frames++;
     st.triggerEnv[0] = turnGlow;
     st.view = { bar: Math.floor(bars), beats: b, section: M.sectionOf(bars), layout, discR, spokes, floatTargets: floatOk, render: [T.main.w, T.main.h], canvas: [fw, fh] };
     st.metrics = { act: st.act, w, kicks: st.kicks, kicksFromEnergy: st.kicksFromEnergy, snares: st.snares, rings: st.ringsBorn, ringsLive: st.rings.length,
       swingNow, swingPeak: st.swingPeak, flareNow, flarePeak: st.flarePeak, ringPeak: st.ringPeak, layout, section: M.sectionOf(bars), turns: st.turns, pulses: st.pulses, frozen: st.frozen, turnGlow,
-      wash, green, greenFlips: st.greenFlips, discR, spokes, swing, haze, disc: discK,
+      wash, green, greenFlips: st.greenFlips, discR, spokes, swing, haze, disc: discK, drift: st.drift, spin: st.spin,
       beat: { g: BT.g, kick: BT.kick, flare: BT.flare, ring: BT.ring, now: swingNow } };
   }
 

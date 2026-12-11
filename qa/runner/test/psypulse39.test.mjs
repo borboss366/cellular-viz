@@ -91,6 +91,41 @@ test('39 knobs: 1 at the middle, the ends as listed; spokes even', () => {
   for (let k = 0; k <= 1; k += 0.05) assert.equal(M.spokesOf(k) % 2, 0, 'magenta and cobalt in turn: an even count');
 });
 
+test('39 time: the shader time wraps every 10 min but nothing it drives jumps there, nor at hour 8; float32 stays precise', () => {
+  const f32 = Math.fround, P = M.TIME.WRAP_S, dt = 1 / 60;
+  // what the shader computes from its uniforms (float32), against the same thing from unwrapped float64 time
+  const twinkle = (h, t) => Math.sin(f32(M.wrapTime(t)) * f32(M.twinkleRate(h)) + h * 40);
+  const rim = t => Math.sin(f32(M.wrapTime(t)) * f32(M.RIM_RATE));
+  assert.ok(M.wrapTime(P - 0.001) > P - 0.01 && M.wrapTime(P + 0.001) < 0.01, 'it does wrap');
+  for (const h of [0, 0.13, 0.5, 0.77, 0.999]) {
+    const r = M.twinkleRate(h), turns = r * P / (2 * Math.PI);
+    assert.ok(Math.abs(turns - Math.round(turns)) < 1e-9, `twinkle ${h}: a whole number of turns per wrap (${turns})`);
+    assert.ok(Math.abs(r - (1.3 + 2.2 * h)) <= M.TIME_W0 / 2 + 1e-12, 'the rate as designed, to a hundredth');
+  }
+  const turnsRim = M.RIM_RATE * P / (2 * Math.PI);
+  assert.ok(Math.abs(turnsRim - Math.round(turnsRim)) < 1e-9, 'the rim: a whole number of turns per wrap');
+  // the old code: sin(fround(t % 600) * rate) for an off-grid rate jumps at the wrap; this test would see it
+  const old = t => Math.sin(f32(t % P) * 1.7);
+  assert.ok(Math.abs(old(P + dt / 2) - old(P - dt / 2)) > 0.1, 'the old wrap jumped (the check can fail)');
+  for (const t0 of [P, 2 * P, 8 * 3600, 48 * P]) {
+    for (const t of [t0 - dt / 2, t0 + dt / 2]) {
+      for (const h of [0.13, 0.77]) assert.ok(Math.abs(twinkle(h, t) - Math.sin(t * M.twinkleRate(h) + h * 40)) < 2e-3, `twinkle at ${t}`);
+      assert.ok(Math.abs(rim(t) - Math.sin(t * M.RIM_RATE)) < 2e-3, `rim at ${t}`);
+    }
+    // across the wrap, a frame's step is as small as any other frame's
+    for (const h of [0.13, 0.77]) assert.ok(Math.abs(twinkle(h, t0 + dt / 2) - twinkle(h, t0 - dt / 2)) <= 3.5 * dt + 2e-3, `twinkle step at ${t0}`);
+    assert.ok(Math.abs(rim(t0 + dt / 2) - rim(t0 - dt / 2)) <= 0.15 * dt + 2e-3, `rim step at ${t0}`);
+    // the haze moves at its speed, no faster, across the wrap and at hour 8; its offsets stay small for float32
+    const a = M.hazeDrift(t0 - dt / 2), b = M.hazeDrift(t0 + dt / 2);
+    assert.ok(Math.hypot(b[0] - a[0], b[1] - a[1]) <= 0.0231 * dt * 1.001 && Math.hypot(b[2] - a[2], b[3] - a[3]) <= 0.01 * dt * 1.001, `haze step at ${t0}`);
+    assert.ok(Math.hypot(b[0] - a[0], b[1] - a[1]) >= 0.0231 * dt * 0.999, 'and it does move');
+    assert.ok(b.every(x => Math.abs(x) <= 2 * M.TIME.DRIFT_R), `haze offsets bounded: ${b}`);
+  }
+  // the drift starts as it did before (0.022, 0.007 units/s; the cloud 0.01 up)
+  const d1 = M.hazeDrift(1);
+  assert.ok(Math.abs(d1[0] - 0.022) < 1e-5 && Math.abs(d1[1] - 0.007) < 1e-5 && Math.abs(d1[2]) < 1e-5 && Math.abs(d1[3] - 0.01) < 1e-5, `${d1}`);
+});
+
 // ---------------------------------------------------------------- the scene module
 function fakeGL() {
   const live = new Set(), calls = {};
@@ -127,7 +162,7 @@ test('39 scene: kicks swing the fans, flare the emitters, send rings; snares ste
   sc.init(gl, { width: 1920, height: 1080, seed: 1 });
   assert.ok(live.size > 0); assert.equal(sc.qa.renderScale, 0.5);
   let m = run(sc, 32 * 30 + 1, { beats0: 0.5 });
-  assert.equal(calls.drawArrays, 6 * (32 * 30 + 1), 'the scene pass, four downsamples, the final pass');
+  assert.equal(calls.drawArrays, (1 + 2 * M.BLOOM.LEVELS) * (32 * 30 + 1), 'the scene pass, six downsamples, five upsamples, the final pass');
   assert.equal(m.kicks, 32); assert.equal(m.snares, 16); assert.equal(m.rings, 32);
   assert.ok(m.swingPeak > 0.15 && m.swingPeak <= M.SWING.CAP, `swing ${m.swingPeak}`);
   assert.ok(m.flarePeak > 0.5 && m.flarePeak <= M.BEAT.FLARE_CAP, `flare ${m.flarePeak}`);
@@ -139,9 +174,14 @@ test('39 scene: kicks swing the fans, flare the emitters, send rings; snares ste
   m = run(sc, 300, { t0: 40, beats0: 100, w: 0, lanes: false, energy: f => ({ kick: 0.9 * Math.exp(-(f % 30) / 9), level: 0.5 }) });
   assert.ok(m.kicksFromEnergy >= 9, `energy kicks ${m.kicksFromEnergy}`); assert.equal(m.snares, sn);
   // silence: it still moves (the drift and the disc), the fans come to rest
-  const spin0 = run(sc, 1, { t0: 60, beats0: 120, w: 0, lanes: false }).act;
+  run(sc, 1, { t0: 60, beats0: 120, w: 0, lanes: false });
+  const { drift: drift0, spin: spin0 } = sc.qa.metrics;
   m = run(sc, 600, { t0: 60, beats0: 120, w: 0, lanes: false });
-  assert.ok(m.swingNow < 0.02 && m.act < 0.1 && spin0 >= 0, `silence: ${m.swingNow} ${m.act}`);
+  assert.ok(m.swingNow < 0.02 && m.act < 0.1, `silence, the fans at rest: ${m.swingNow} ${m.act}`);
+  // 10 s of silence: the drift at its slowest (0.6 x 0.045 turns/s), the disc at 0.7 x its turn rate; both still move
+  const dDrift = m.drift - drift0, dSpin = m.spin - spin0;
+  assert.ok(dDrift > 0.9 * 10 * 2 * Math.PI * 0.045 * 0.6 && dDrift < 10 * 2 * Math.PI * 0.045 * 0.7, `silence, the drift moves: ${dDrift} rad`);
+  assert.ok(dSpin > 0.9 * 10 * 2 * Math.PI * M.DISC.TURN_PER_S * 0.7 && dSpin < 10 * 2 * Math.PI * M.DISC.TURN_PER_S * 0.8, `silence, the disc turns: ${dSpin} rad`);
   // a clock jump (forceDrop): no kick from it
   run(sc, 2, { t0: 80, beats0: 300, lanes: false }); m = run(sc, 2, { t0: 81, beats0: 4000, lanes: false });
   assert.ok(m.swingNow < 0.02 && m.ringsLive === 0, 'a seek is not a kick');
