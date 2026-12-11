@@ -1304,7 +1304,7 @@ export const CONTROLS = [
   { name: 'mix', label: 'mix speed', kind: 'range', default: 0.4 },
   { name: 'burst', label: 'burst', kind: 'action' },
   { name: 'bigBurst', label: 'big burst', kind: 'action' },
-  { name: 'freeze', label: 'freeze', kind: 'switch', default: false },
+  { name: 'freeze', label: 'freeze', kind: 'switch', default: false, hold: true },   // a hold (mode 'hold'): on while the button is down
   { name: 'scatter', label: 'scatter', kind: 'action' },
 ];
 export const DETAIL = [

@@ -1009,6 +1009,8 @@ export const HOST = {
   beforeFrame(input, { hits, audio, clock }) {
     return { now: input.now, clock, audio: { read: () => audio.read(), due: () => hits, get bw() { return audio.bw; }, get energy() { return audio.energy; } } };
   },
+  // controls, stage 2: the beat lights switch, set outright (the host keeps on / off; the L key still toggles)
+  set(name, on, S) { if (name !== 'lights') return false; S.qa.setLights(on); return true; },
   hud: () => '',
   hudLine({ v, clock, fps }) {
     const P = scene.params, auto = scene.auto, { L, muEff, sigmaEff } = v;

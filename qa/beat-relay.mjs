@@ -25,7 +25,7 @@
 //     move the beat; receivers ignore rt and late.
 //   - Every message passed on also gets seq: a number per message type, rising by 1 (VIZ research note 2: a page
 //     that rejoins can tell a replayed state from a new one). The late state keeps its seq.
-//   - Commands (COMMAND_TYPES: panic, slot, jump) that carry an id are passed on once: the same type and id again (a
+//   - Commands (COMMAND_TYPES: panic, slot, jump, button) that carry an id are passed on once: the same type and id again (a
 //     resend after a reconnect) is dropped and counted (duplicates), over the last ONCE_KEEP ids (note 2). Pages
 //     filter again with experiments/relay-lib.js onceFilter, since a command can also come by the channel.
 //   - Type 'source' is reserved for beat sources (none is built in this brief); only the version is checked, like
@@ -56,7 +56,7 @@ export const LEVEL_BYTES = 64 << 10, DRAIN_POLL_MS = 10;
 export const SERVER_TYPES = ['hello', 'relay-error', 'time'];
 export const RELAY_ASKS = ['resync', 'time-ask'];
 export const DROPPABLE = ['levels'];
-export const COMMAND_TYPES = ['panic', 'slot', 'jump'], ONCE_KEEP = 256;
+export const COMMAND_TYPES = ['panic', 'slot', 'jump', 'button'], ONCE_KEEP = 256;   // button: controls, stage 2
 const TYPE_RE = /^[a-z][a-z-]{0,31}$/;
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 

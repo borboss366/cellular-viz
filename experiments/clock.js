@@ -143,6 +143,7 @@
 //   Clock.publish(clock, { timers, post, epochNow }) → { tick(), panic(mode), setKnobs(values), stop(), sent }: the conductor side;
 //   panic(mode) sends { type: 'panic', v: 1, t, mode: blackout|calm|clear } on the same channel (panic.js in every scene)
 //   slot(slot, dir) sends { type: 'slot', v: 1, t, slot: 'A'|'B', dir: -1|1 } for the slot windows (slot.html); scenes ignore it
+//   button(slot, n, down) sends { type: 'button', v: 1, t, slot, n: 1-4, down } (controls, stage 2): a receiver hands it to clock.onButton
 //
 // Booking under long frames (#95, 31 Oct): read() and hitsDue() call schedule() first, at most once per frame, so a
 // frame longer than the 25 ms timer can't push the booking past its look-ahead; the look-ahead is
@@ -846,6 +847,7 @@
         if (msg.type === 'knobs' || msg.type === 'clock') { const k = knobList(msg.knobs); if (k) { shared.knobs = k; shared.knobMsgs++; } }
         // the conductor's levels (levels.js): kept for audio-in's ?audio=shared, intensity only, never the beat
         if (msg.type === 'levels') { if (Number.isFinite(msg.t) && Array.isArray(msg.bands)) { shared.levels = msg; shared.levelsAt = epochNow(); shared.levelsIn++; } return; }
+        if (msg.type === 'button') { if (typeof this.onButton === 'function') this.onButton(msg); return; }   // the scene host's (controls, stage 2)
         if (!this.ctx) return;
         if (msg.type === 'jump') return this.sharedJump(msg);
         if (msg.type !== 'clock' || !(msg.bpm > 0) || !Number.isFinite(msg.beats) || !Number.isFinite(msg.t)) return;
@@ -1427,6 +1429,14 @@
         return m;
       },
       slots: 0,
+      // the controller's scene page (controls, stage 2): button n (1-4) of slot 'A' | 'B' pressed or released
+      button(slot, n, down) {
+        if ((slot !== 'A' && slot !== 'B') || !(n >= 1 && n <= 4)) return null;
+        const m = { type: 'button', v: 1, t: now(), slot, n, down: !!down };
+        post(m); this.buttons++;
+        return m;
+      },
+      buttons: 0,
       stop() {
         clearInterval(this.timer); this.timer = 0; stopped = true;
         if (link) { try { link.close(); } catch (err) {} link = null; }

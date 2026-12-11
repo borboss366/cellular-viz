@@ -9,7 +9,7 @@
 //   - a socket message whose seq is not newer than the last of its type is old (a late state already seen)
 //   - a late clock (the relay's stored state) older than 2 s by its own t is dropped: the page free-runs, no jump
 //   - clock and knobs: a copy with the same or an older t is dropped (the other path's copy)
-//   - commands (panic, slot, jump) with an id apply once (onceFilter)
+//   - commands (panic, slot, jump, button) with an id apply once (onceFilter)
 // What a page posts goes to the channel and the socket; a command without an id gets one first (idMaker), so a
 // receiver that hears both applies it once.
 // The socket: opened when relayWanted(search, cookie) (?relay=0: never; ?relay=1 or ?relay=ws://...: always; else when

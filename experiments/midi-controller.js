@@ -68,6 +68,16 @@
 // is. The LEDs follow opts.panicMode() (the page's current 'blackout' | 'calm' | 'clear', wherever it was set) on every
 // tick: Record red while blackout, Play green while calm, else dark; dark on stop. Without onPanic both stay untouched.
 //   ctl.panic → the mode the LEDs last showed ('clear' until the page reports one)
+// The lower row's two pages (controls, stage 2; docs/CELLULAR_VIZ_BRIEF_CONTROLS.md, "The buttons"), only on a page that
+// gives opts.onSceneButton (the conductor): Page up (ch1 CC 106) = the beat page, the hand fixes above, byte for byte as
+// before; Page down (CC 107) = the scene page: lower buttons 1-4 are slot A's scene's, 5-8 slot B's, each press and
+// release opts.onSceneButton(n 1-8, down) and never a clock fix. The beat page at start; the page is kept in storage
+// (PAGE_KEY), so a reload keeps it. The lit page button (white) says which page is on, and the display names it for
+// PAGE_SHOW_MS. A page change lets go of what a held lower button holds (a scene button gets its release, a restart
+// being held is dropped). On the scene page a button lights in its slot's colour (setControls' buttons, slot.js):
+// dim when something is on it, full while a switch on it is on, dark with nothing (SysEx RGB; without SysEx the
+// palette's blue / orange and white for on).
+//   ctl.page → 'beat' | 'scene'
 // Include with <script src="midi-controller.js"></script>; node's tests load it with require.
 (function (root) {
   'use strict';
@@ -114,6 +124,23 @@
   const SLOT_BUTTON_RGB = [100, 0, 127];
   const SLOT_BUTTON_CCS = Object.keys(SLOT_CCS).map(Number).sort((a, b) => a - b);
   const LED_RGB = 0x53;
+  // the two pages of the lower row (see the header)
+  const PAGE_CCS = { 106: 'beat', 107: 'scene' }, PAGE_LED_CCS = [106, 107], PAGE_KEY = 'cellular-viz.lcxl3.page', PAGE_SHOW_MS = 1500, PAGE_LIT = 3;
+  const BUTTON_DIM = 0.25, BUTTON_PALETTE = { A: 45, B: 9, on: 3 };
+  /** the conductor's controls per slot -> the lower row's 8 lights on the scene page: null (nothing) | { slot, on } */
+  function buttonLights(bySlot) {
+    const out = new Array(8).fill(null);
+    for (const s of ['A', 'B']) {
+      const c = bySlot && bySlot[s], lo = s === 'A' ? 1 : 5;
+      for (const b of (c && Array.isArray(c.buttons) ? c.buttons : [])) if (b && Number.isInteger(b.button) && b.button >= lo && b.button < lo + 4) out[b.button - 1] = { slot: s, on: b.on === true };
+    }
+    return out;
+  }
+  /** one scene-page light as bytes: RGB SysEx (dim / full slot colour, off) or, without SysEx, the palette */
+  function buttonLed(cc, light, sysex) {
+    if (!sysex) return [BUTTON_CH, cc, !light ? COLOUR.off : light.on ? BUTTON_PALETTE.on : BUTTON_PALETTE[light.slot]];
+    return encoderLed(cc, !light ? KNOB_RGB.off : KNOB_RGB[light.slot].map(x => (light.on ? x : x * BUTTON_DIM)));
+  }
   const clamp7 = x => Math.max(0, Math.min(127, Math.round(Number(x) || 0)));
   const encoderLed = (cc, rgb) => [...SYSEX, 0x01, LED_RGB, cc, clamp7(rgb[0]), clamp7(rgb[1]), clamp7(rgb[2]), 0xF7];
   /** the conductor's controls per slot -> pot row 1's 8 colours (index 0 = knob 1): slot A's knobs blue, B's orange */
@@ -142,6 +169,7 @@
     if (st === BUTTON_CH && SLOT_CCS[cc]) return { type: 'slot', slot: SLOT_CCS[cc][0], dir: SLOT_CCS[cc][1], down: v > 0 };
     if (st === BUTTON_CH && SOURCE_CCS[cc]) return { type: 'source', dir: SOURCE_CCS[cc], down: v > 0 };
     if (st === BUTTON_CH && PANIC_CCS[cc]) return { type: 'panic', mode: PANIC_CCS[cc], down: v > 0 };
+    if (st === BUTTON_CH && PAGE_CCS[cc]) return { type: 'page', page: PAGE_CCS[cc], down: v > 0 };
     if (st === FEATURE_CH && cc === MODE_CC) return { type: 'mode', value: v };
     return null;
   }
@@ -163,12 +191,14 @@
     if (view.rejecting) out[tap] = [FLASH_CH, tap, COLOUR.red];
     else if (view.playing && STATE_COLOUR[view.state]) out[tap] = view.beats >= 0 ? null : [BUTTON_CH, tap, STATE_COLOUR[view.state]];
     if (view.restartHeld) out[restart] = [FLASH_CH, restart, COLOUR.red];
+    if (view.page) for (const cc of PAGE_LED_CCS) out[cc] = [BUTTON_CH, cc, PAGE_CCS[cc] === view.page ? PAGE_LIT : COLOUR.off];
     return out;
   }
 
   /** the display's two lines (16 characters each at most) */
   function displayLines(view) {
     if (view.modeSelect) return ['PRESS MODE', 'TO CLOSE MENU'];
+    if (view.pageShow) return view.page === 'scene' ? ['SCENE PAGE', 'A 1-4  B 5-8'] : ['BEAT PAGE', 'HAND FIXES'];
     const bpm = view.playing && Number.isFinite(view.bpm) && view.bpm > 0 ? view.bpm.toFixed(1) : '---.-';
     const state = view.playing ? STATE_TEXT[view.state] || 'WAIT' : 'STOP';
     const conf = Number.isFinite(view.confidence) ? Math.round(Math.max(0, Math.min(1, view.confidence)) * 100) : 0;
@@ -191,7 +221,12 @@
     const sourceCcs = () => (typeof o.onSource === 'function' ? SOURCE_BUTTON_CCS : []);
     // Record / Play light only on a page that takes panic from them (the conductor gives onPanic)
     const panicCcs = () => (typeof o.onPanic === 'function' ? PANIC_LED_CCS : []);
-    const ledCcs = () => [...LOWER, ...UPPER, ...panicCcs()];
+    // the two pages: only a page that takes the scene buttons pages (the conductor gives onSceneButton)
+    const paging = typeof o.onSceneButton === 'function', pageCcs = () => (paging ? PAGE_LED_CCS : []);
+    let page = 'beat', sceneSent = {}, pageShowUntil = -1e9, bookedUntil = -1e9;
+    const sceneHeld = new Set();
+    try { if (paging && storage && storage.getItem(PAGE_KEY) === 'scene') page = 'scene'; } catch (e) { /* storage blocked: the beat page */ }
+    const ledCcs = () => [...LOWER, ...UPPER, ...panicCcs(), ...pageCcs()];
     // the page's panic mode, read on every tick so a mode set by its keys or buttons shows too; never in the way
     function panicMode() {
       try { const m = o.panicMode ? o.panicMode() : 'clear'; return m === 'blackout' || m === 'calm' ? m : 'clear'; } catch (e) { return 'clear'; }
@@ -199,7 +234,7 @@
     const warn = msg => { if (ledWarned) return; ledWarned = true; try { (o.log || (m => root.console && root.console.warn(m)))(msg); } catch (e) { /* never in the way */ } };
     let ledSent = {}, linesSent = [], bookedBeat = null, lastTickAt = null, gaps = [], lastDisplayAt = -1e9, rejectUntil = -1e9, modeSelectUntil = -1e9, restartHeld = false;
     const ctl = { status: 'off', sysex: false, sent: 0, bridge: 'off', bridgePort: null, forwarded: 0, start, stop, tick, bridgePorts, setBridgePort,
-      knobs: new Array(KNOBS).fill(null), faders: new Array(FADERS).fill(null), setControls, ledBatches: 0, ledError: null, panic: 'clear' };
+      knobs: new Array(KNOBS).fill(null), faders: new Array(FADERS).fill(null), setControls, ledBatches: 0, ledError: null, panic: 'clear', page };
 
     function setStatus(s) {
       if (ctl.status === s) return;
@@ -260,7 +295,7 @@
     function enter() {
       send(DAW_ON);
       send([QUERY_CH, MODE_CC, 0]);
-      ledSent = {}; linesSent = []; lastDisplayAt = -1e9; bookedBeat = null; knobSent = {}; ctl.ledError = null;
+      ledSent = {}; linesSent = []; lastDisplayAt = -1e9; bookedBeat = null; knobSent = {}; sceneSent = {}; ctl.ledError = null;
       if (ctl.sysex) send(displayConfig(0x01));
       knobLeds();
     }
@@ -269,7 +304,38 @@
       if (kind === 'tap' && j && j.rejected) rejectUntil = perfNow() + REJECT_MS;
       return j;
     }
+    // the scene page: each press and release to the page, once (a second press of a held button is not sent)
+    function sceneButton(n, down) {
+      if (down === sceneHeld.has(n)) return;
+      if (down) sceneHeld.add(n); else sceneHeld.delete(n);
+      try { o.onSceneButton(n, down); } catch (err) { /* the page's trouble never stops the controller */ }
+    }
+    // a page change: what a held lower button holds is let go; the lower row's lights start again on the new page
+    function setPage(p) {
+      if (p === page) return;
+      for (const n of [...sceneHeld]) sceneButton(n, false);
+      if (restartHeld) { restartHeld = false; if (holdTimer !== null) { clearT(holdTimer); holdTimer = null; } }
+      for (const cc of LOWER) {
+        if (ledSent[cc] && ledSent[cc].startsWith(String(FLASH_CH))) send([FLASH_CH, cc, COLOUR.off]);
+        if (page === 'scene' && sceneSent[cc]) send(buttonLed(cc, null, ctl.sysex));
+        delete ledSent[cc];
+      }
+      sceneSent = {}; bookedBeat = null;
+      page = ctl.page = p;
+      try { if (storage) storage.setItem(PAGE_KEY, p); } catch (e) { /* not kept */ }
+      pageShowUntil = perfNow() + PAGE_SHOW_MS; lastDisplayAt = -1e9;
+    }
+    // the scene page's lights, only those that changed; the tap button's also after the beat flashes booked ahead
+    function sceneLeds(now) {
+      buttonLights(controls).forEach((light, i) => {
+        const cc = LOWER[i], bytes = buttonLed(cc, light, ctl.sysex), key = bytes.join(',');
+        if (sceneSent[cc] === key) return;
+        send(bytes); if (i === 0 && bookedUntil > now) send(bytes, bookedUntil + 1);
+        sceneSent[cc] = key;
+      });
+    }
     function onButton(index, down, eventTs) {
+      if (paging && page === 'scene') return sceneButton(index + 1, down);
       const [kind, arg] = ACTIONS[index];
       if (kind !== 'restart') { if (down) fix(kind, arg, eventTs); return; }
       if (down && !restartHeld) {
@@ -300,6 +366,7 @@
       }
       if (m.type === 'button') return onButton(m.index, m.down, e.timeStamp);
       if (m.type === 'upper') return onUpper(m.which, m.down, e.timeStamp);
+      if (m.type === 'page') { if (m.down && paging) setPage(m.page); return; }   // Page up / down: the lower row's pages
       if (m.type === 'slot') { if (m.down && o.onSlot) o.onSlot(m.slot, m.dir); return; }   // upper 3/4, 7/8: the slot windows
       if (m.type === 'source') { if (m.down && o.onSource) o.onSource(m.dir); return; }   // upper 5/6: the beat source
       if (m.type === 'panic') {   // Record / Play: the page's panic (it clears or switches); the LED follows on the next tick
@@ -317,7 +384,7 @@
         setStatus('mode-select');
         send([FEATURE_CH, MODE_CC, MODE_MIXER]);
       }
-      ledSent = {}; linesSent = []; knobSent = {};   // the rings go out again on the next tick
+      ledSent = {}; linesSent = []; knobSent = {}; sceneSent = {};   // the rings go out again on the next tick
     }
     const daw = ports => { for (const p of ports.values()) if (/DAW/.test(p.name || '') && p.state !== 'disconnected') return p; return null; };
     function resolve() {
@@ -326,7 +393,7 @@
       if (input && input !== i) input.onmidimessage = null;
       if (i && i !== input) i.onmidimessage = onMessage;
       input = i;
-      if (!out) { output = null; ledSent = {}; linesSent = []; knobSent = {}; setStatus('no-device'); return resolveBridge(); }
+      if (!out) { output = null; ledSent = {}; linesSent = []; knobSent = {}; sceneSent = {}; setStatus('no-device'); return resolveBridge(); }
       if (out !== output) { output = out; enter(); }
       if (ctl.status !== 'mode-select') setStatus('connected');
       resolveBridge();
@@ -337,7 +404,8 @@
       const h = ts.held || null;
       return { playing, state: ts.state, beats: r.beats, phase: r.phase, bpm: r.bpm, confidence: r.confidence, lastFix: lastFix(),
         rejecting: perfNow() < rejectUntil, restartHeld, modeSelect: ctl.status === 'mode-select',
-        held: !!(h && h.on), holdSuspect: !!(h && h.on && h.suspect), autoHold: !!clock.autoHold, panic: panicMode() };
+        held: !!(h && h.on), holdSuspect: !!(h && h.on && h.suspect), autoHold: !!clock.autoHold, panic: panicMode(),
+        page: paging ? page : undefined, pageShow: paging && perfNow() < pageShowUntil };
     }
     // the tap LED's flashes, booked on the device's clock for every beat in the look-ahead not booked yet
     function bookBeats(v, now) {
@@ -353,7 +421,7 @@
         const k = base + n, at = now + (n - v.phase) * period;
         if (k <= bookedBeat) continue;
         send([BUTTON_CH, tap, colour], at); send([BUTTON_CH, tap, COLOUR.off], at + BEAT_ON * period);
-        bookedBeat = k;
+        bookedBeat = k; bookedUntil = Math.max(bookedUntil, at + BEAT_ON * period);
       }
     }
     // one frame: only what changed goes out; the display at most every DISPLAY_MS
@@ -366,6 +434,7 @@
       const v = view(), want = leds(v);
       ctl.panic = v.panic;
       for (const cc of ledCcs()) {
+        if (page === 'scene' && LOWER[0] <= cc && cc <= LOWER[7]) continue;   // the scene page's lights, below
         const m = want[cc];
         if (m === null) {
           if (ledSent[cc] && ledSent[cc].startsWith(String(FLASH_CH))) send([FLASH_CH, cc, COLOUR.off]);
@@ -378,6 +447,7 @@
         if (ledSent[cc] && ledSent[cc].startsWith(String(FLASH_CH)) && m[0] !== FLASH_CH) send([FLASH_CH, cc, COLOUR.off]);
         send(m); ledSent[cc] = key;
       }
+      if (page === 'scene') sceneLeds(now);
       if (!ctl.sysex) return;
       if (!ctl.ledError && Object.keys(knobSent).length < KNOBS + SLOT_BUTTON_CCS.length + sourceCcs().length) knobLeds();   // only after Mode Select cleared them: nothing per frame
       const lines = displayLines(v);
@@ -408,8 +478,8 @@
       if (input) input.onmidimessage = null;
       if (output) {
         if (ctl.sysex) send(displayConfig(0x00));
-        for (const cc of LOWER) { send([FLASH_CH, cc, COLOUR.off]); send([BUTTON_CH, cc, COLOUR.off]); }
-        for (const cc of [...UPPER, ...panicCcs()]) send([BUTTON_CH, cc, COLOUR.off]);
+        for (const cc of LOWER) { send([FLASH_CH, cc, COLOUR.off]); send([BUTTON_CH, cc, COLOUR.off]); if (page === 'scene' && ctl.sysex) send(encoderLed(cc, KNOB_RGB.off)); }
+        for (const cc of [...UPPER, ...panicCcs(), ...pageCcs()]) send([BUTTON_CH, cc, COLOUR.off]);
         if (ctl.sysex) for (const cc of [...Array.from({ length: KNOBS }, (_, i) => KNOB_CCS[0] + i), ...SLOT_BUTTON_CCS, ...sourceCcs()]) send(encoderLed(cc, KNOB_RGB.off));
         send(DAW_OFF);
       }
@@ -419,9 +489,9 @@
     return ctl;
   }
 
-  const api = { create, decode, forwarded, leds, displayLines, encoderLed, knobColours,
+  const api = { create, decode, forwarded, leds, displayLines, encoderLed, knobColours, buttonLights, buttonLed,
     MAP: { KNOB_RGB, LED_RGB, SYSEX, SLOT_BUTTON_RGB, SLOT_BUTTON_CCS, LOWER, UPPER, HOLD_CC, AUTO_HOLD_CC, COLOUR, FLASH_CH, BUTTON_CH, FEATURE_CH, QUERY_CH, DAW_ON, DAW_OFF, MODE_CC, DISPLAY_TARGET, ACTIONS, BEAT_ON, RESTART_HOLD_MS, POT_CH, BRIDGE_CCS, BRIDGE_KEY, KNOB_CCS, FADER_CCS, SLOT_CCS,
-      SOURCE_CCS, SOURCE_BUTTON_RGB, SOURCE_BUTTON_CCS, RECORD_CC, PLAY_CC, PANIC_CCS, PANIC_LED_CCS } };
+      SOURCE_CCS, SOURCE_BUTTON_RGB, SOURCE_BUTTON_CCS, RECORD_CC, PLAY_CC, PANIC_CCS, PANIC_LED_CCS, PAGE_CCS, PAGE_LED_CCS, PAGE_KEY, PAGE_LIT, BUTTON_DIM, BUTTON_PALETTE } };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MidiController = api;
 })(typeof window !== 'undefined' ? window : globalThis);
