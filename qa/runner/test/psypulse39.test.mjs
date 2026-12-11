@@ -212,7 +212,7 @@ function fakeEl(id, all) {
   const el = { id, tagName: 'DIV', children: [], textContent: '', value: '', className: '', style: {}, classList: { toggle() {}, contains() { return false; } },
     appendChild(c) { el.children.push(c); return c; }, addEventListener(t, f) { (listeners[t] = listeners[t] || []).push(f); },
     removeEventListener(t, f) { listeners[t] = (listeners[t] || []).filter(x => x !== f); }, click() { for (const f of [...(listeners.click || [])]) f({ target: el }); },
-    count: t => (listeners[t] || []).length };
+    count: t => (listeners[t] || []).length, fire: (t, e = {}) => { for (const f of [...(listeners[t] || [])]) f({ target: el, preventDefault() {}, ...e }); } };
   if (all && id) all.set(id, el);
   return el;
 }
@@ -229,7 +229,7 @@ function fakeWin(search) {
   return { performance: { now: () => T }, location: { search }, devicePixelRatio: 1, console: { error() {} },
     requestAnimationFrame(f) { rafs.set(++id, f); return id; }, cancelAnimationFrame(i) { rafs.delete(i); },
     addEventListener(t, f) { (listeners[t] = listeners[t] || []).push(f); }, removeEventListener(t, f) { listeners[t] = (listeners[t] || []).filter(x => x !== f); },
-    count: t => (listeners[t] || []).length, __panic: { calm: r => calm.push(r) }, __panicError() {},
+    count: t => (listeners[t] || []).length, fire: (t, e = {}) => { for (const f of [...(listeners[t] || [])]) f({ target: {}, preventDefault() {}, ...e }); }, __panic: { calm: r => calm.push(r) }, __panicError() {},
     __qaSectionDrop: (b, S_, d) => { const k = Math.floor(b / S_); return b - k * S_ < d ? k * S_ + d : (k + 1) * S_ + d; },
     tick(dt = 1000 / 60) { T += dt; const fs_ = [...rafs.values()]; rafs.clear(); for (const f of fs_) f(T); }, get pending() { return rafs.size; }, get calm() { return calm; } };
 }
@@ -271,4 +271,26 @@ test('39 host: ?swing / ?haze / ?disc aliases, ?beatGain, no-beat (?qaConfidence
   for (let i = 0; i < 3; i++) n.win.tick();
   assert.ok(n.win.__qa.psy.w < 0.05, `no-beat: w ${n.win.__qa.psy.w}`); assert.deepEqual(n.win.__qa.errors, []);
   n.host.dispose();
+});
+
+test('39 host: freeze is a hold on the page too: the C key holds until its keyup, #t3 while the pointer is down', async () => {
+  const { win, doc, host } = await boot('');
+  for (let i = 0; i < 3; i++) win.tick();
+  win.fire('keydown', { key: 'c' }); win.tick();
+  assert.equal(win.__qa.psy.frozen, true, 'C down: frozen');
+  win.fire('keyup', { key: 'c' }); win.tick();
+  assert.equal(win.__qa.psy.frozen, false, 'C up: released (no latch)');
+  const t3 = doc.els.get('t3');
+  assert.ok(t3, 'the page has a button for trigger 3');
+  t3.fire('pointerdown'); win.tick(); assert.equal(win.__qa.psy.frozen, true, 'pointer down: frozen');
+  t3.click(); win.tick(); assert.equal(win.__qa.psy.frozen, true, 'a click is not a toggle');
+  t3.fire('pointerup'); win.tick(); assert.equal(win.__qa.psy.frozen, false, 'pointer up: released');
+  t3.fire('pointerdown'); t3.fire('pointerleave'); win.tick(); assert.equal(win.__qa.psy.frozen, false, 'leaving the button releases it');
+  // the controller's hold (stage 2) goes through pressTrigger / releaseTrigger
+  host.controls.pressTrigger(3, 0, 'controller'); win.tick(); assert.equal(win.__qa.psy.frozen, true);
+  host.controls.releaseTrigger(3, 'controller'); win.tick(); assert.equal(win.__qa.psy.frozen, false);
+  // the other buttons still fire on a click
+  doc.els.get('t2').click(); win.tick(); assert.equal(win.__qa.psy.pulses, 1);
+  host.dispose();
+  assert.equal(win.count('keyup'), 0, 'dispose takes its keyup listener off');
 });

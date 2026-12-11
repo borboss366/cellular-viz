@@ -48,6 +48,17 @@ float sdBox(vec2 p, vec2 b) { vec2 d = abs(p) - b; return length(max(d, 0.0)) + 
 float sdSeg(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * h); }
 float smin(float a, float b, float k) { float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0); return mix(b, a, h) - k * h * (1.0 - h); }
 vec2 dirOf(float a) { return vec2(sin(a), cos(a)); }
+// magenta and cobalt mixed in Oklab (Björn Ottosson's matrices): an RGB mix of the two gives a muddy violet middle
+vec3 toOklab(vec3 c) {
+  vec3 l = mat3(0.4122214708, 0.2119034982, 0.0883024619, 0.5363325363, 0.6806995451, 0.2817188376, 0.0514459929, 0.1073969566, 0.6299787005) * c;
+  l = pow(max(l, 0.0), vec3(1.0 / 3.0));
+  return mat3(0.2104542553, 1.9779984951, 0.0259040371, 0.7936177850, -2.4285922050, 0.7827717662, -0.0040720468, 0.4505937099, -0.8086757660) * l;
+}
+vec3 fromOklab(vec3 c) {
+  vec3 l = mat3(1.0, 1.0, 1.0, 0.3963377774, -0.1055613458, -0.0894841775, 0.2158037573, -0.0638541728, -1.2914855480) * c;
+  return mat3(4.0767416621, -1.2684380046, -0.0041960863, -3.3077115913, 2.6097574011, -0.7034186147, 0.2309699292, -0.3413193965, 1.7076147010) * (l * l * l);
+}
+vec3 washMix(float t) { return max(fromOklab(mix(toOklab(uMag), toOklab(uCob), clamp(t, 0.0, 1.0))), 0.0); }
 
 // the silhouettes, as one distance (negative inside): a ground band with a low plinth under each emitter, and on the
 // right stepped rocks carrying two mushrooms and a forked branch. Our own shapes.
@@ -99,7 +110,7 @@ void main() {
   vec2 hp = uv * 1.25 + vec2(uTime * 0.022, uTime * 0.007);
   float warp = fbm(hp * 0.7 + 3.1);
   float cloud = fbm(hp + 1.6 * vec2(warp, -warp) + vec2(0.0, uTime * 0.01));
-  vec3 wash = mix(uMag, uCob, clamp(uWash + 0.4 * (cloud - 0.5), 0.0, 1.0));
+  vec3 wash = washMix(uWash + 0.4 * (cloud - 0.5));
   col += wash * 0.028 * uHaze * smoothstep(0.35, 0.8, cloud) * (0.8 + 0.5 * uLevel);
   col += uSky * 0.9 * (cloud - 0.4);
   col += wash * 0.018 * exp(-(uv.y + 0.86) * 2.2);                    // the wash low over the horizon
@@ -123,10 +134,10 @@ void main() {
     col += rc * (1.1 * (1.0 - smoothstep(1.0 * px, 2.2 * px, d)) + 0.18 * exp(-d / (5.0 * px)));
   }
   float ray = 1.0 - abs(fract(ang * 8.0 / PI) - 0.5) * 2.0;
-  col += mix(uMag, uCob, 0.5) * 0.06 * pow(ray, 10.0) * exp(-max(r - R, 0.0) / (R * 0.35)) * step(R, r);
+  col += washMix(0.5) * 0.06 * pow(ray, 10.0) * exp(-max(r - R, 0.0) / (R * 0.35)) * step(R, r);
   for (int k = 0; k < ${NR}; k++) {
     float d = abs(r - uRing[k].x), al = uRing[k].y;
-    col += mix(uMag, uCob, 0.35) * al * (0.9 * (1.0 - smoothstep(1.1 * px, 2.4 * px, d)) + 0.15 * exp(-d / (7.0 * px)));
+    col += washMix(0.35) * al * (0.9 * (1.0 - smoothstep(1.1 * px, 2.4 * px, d)) + 0.15 * exp(-d / (7.0 * px)));
   }
   col += uAmb * uTurn * (0.9 * exp(-r * r / (R * R * 0.012)) + 0.05 * exp(-r / (R * 0.5)));   // amber, at the turn only
 
@@ -174,7 +185,7 @@ void main() {
   // ---- the silhouettes: true black, a magenta / cobalt rim, a faint glow off it
   float dl = land(uv, xr);
   float inside = 1.0 - smoothstep(-0.5 * px, 0.5 * px, dl);
-  vec3 rimCol = mix(uMag, uCob, 0.5 + 0.5 * sin(uv.x * 2.3 + uv.y * 4.0 + uTime * 0.15));
+  vec3 rimCol = washMix(0.5 + 0.5 * sin(uv.x * 2.3 + uv.y * 4.0 + uTime * 0.15));
   float rim = 1.0 - smoothstep(0.5 * px, 1.6 * px, abs(dl - 0.6 * px));
   col *= 1.0 - inside;
   float sil = inside;
@@ -184,7 +195,7 @@ void main() {
   for (int i = 0; i < ${NE}; i++) {
     vec2 p = uv - uEmit[i].xy; float d = length(p), fl = uEmit[i].z;
     col += vec3(1.0, 0.86, 1.0) * (0.9 + 1.6 * fl) * exp(-d * d / (0.0105 * 0.0105));
-    col += mix(uMag, uCob, float(i % 2)) * 0.1 * (1.0 + 2.0 * fl) * exp(-d / 0.05);
+    col += (i % 2 == 0 ? uMag : uCob) * 0.1 * (1.0 + 2.0 * fl) * exp(-d / 0.05);
     float star = exp(-abs(p.y) / (0.9 * px)) * exp(-abs(p.x) / (0.03 + 0.07 * fl)) + exp(-abs(p.x) / (0.9 * px)) * exp(-abs(p.y) / (0.03 + 0.07 * fl));
     col += vec3(1.0, 0.9, 1.0) * 0.5 * fl * star * step(-0.02, p.y);
   }
@@ -481,6 +492,20 @@ export const HOST = {
   title: '39 · Psy Pulse', hudName: '39 psy pulse', surface: 'sky',
   theme: { text: '#efe6ff', h3: '#F41E8C', label: '#cfc6f0', border: '#22224a', button: '#0a0c22', on: '#1c1f4a', onBorder: '#288CFF', link: '#5CFF2E' },
   drop: [16, 0], lanes: ['kick', 'snare'], knobs: { swing: 2, haze: 3, disc: 4 }, macroAliases: ['swing', 'haze', 'disc'], detail: [],
+  // trigger 3 "freeze" is a hold on the page too (as 26's): the #t3 button holds while the pointer is down (no click),
+  // the C key's keyup releases it. Without this seam the host wires no keyup or pointer-up and a page press latches.
+  controls({ press, release }) {
+    return {
+      frame: c => c,
+      event(ev) {
+        if (ev.type === 'press' && ev.via === 'button' && ev.i === 3) return true;
+        if (ev.type === 'down' && ev.i === 3) { if (ev.e && ev.e.preventDefault) ev.e.preventDefault(); press(3); return true; }
+        if (ev.type === 'up' && ev.i === 3) { release(3); return true; }
+        if (ev.type === 'keyup' && String(ev.key).toLowerCase() === 'c') { release(3); return true; }
+        return false;
+      },
+    };
+  },
   hud: (m, v) => ` · ${['portal', 'default', 'open sky'][Math.round(v.layout * 2)] || '-'} · rings ${m.ringsLive} · swing ${m.swingNow.toFixed(2)} · beat ${m.w.toFixed(2)}`,
   qa: ({ S, params, state }) => ({
     get psy() {
