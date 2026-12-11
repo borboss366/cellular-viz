@@ -35,21 +35,52 @@ Hodge Kaleidoscope's dive on a slider and its next shape on a button.
 - **Nothing shows the user what a knob does** or where it stands.
 - 13 of 18 show scenes are on the scene host, so this is built once.
 
-## The design: three kinds of input, one mapping
+## The design: values, actions and gestures, and one mapping
 
 ### What a scene declares
 
 A hosted scene says what it can be told, by name, and nothing about
-hardware. Three kinds, and no fourth:
+hardware. The user's own list of 11 Dec, sorted by one question:
+**does it have a state, or is it an event?**
 
-| Kind | What it is | The scene gets |
-|---|---|---|
-| **value** | Something with a level: speed, density, colour, dive | a name and a number 0 to 1 |
-| **action** | Something that happens: turn round, next shape, surge. May be a hold | a name, and press or release |
-| **gesture** | Something at a place in the picture: a push at a point, a drag from one point to another | a name and points, each `x, y` from 0 to 1 across the picture (0, 0 top left), with a phase: start, move, end |
+| Kind | The user's words | The scene gets | Has a state |
+|---|---|---|---|
+| **value: range** | "some value like 0-100" | a name and a number 0 to 1 (the scene scales it) | yes |
+| **value: choice** | "some fixed values like 0.5 1 2" | a name and one of the listed values | yes |
+| **value: switch** | "press and something is switched on and on second press it is switched off" | a name and on or off | yes |
+| **action** | "press and something happens" | a name, once | no |
+| **gesture** | "click on some place in the scene and drag: those can produce multiple events" | a name and a run of events: start, move (any number), end, each with `x, y` from 0 to 1 across the picture (0, 0 top left) | no |
 
-A scene keeps what it has: `MACROS` are values, `TRIGGERS` are
-actions, under the names they carry. A value that is today only an
+No sixth kind without the user's word.
+
+Three things follow from sorting them this way:
+
+- **A switch is a value, not a button.** The host keeps whether it is
+  on, so the controller's light and the monitor always agree with the
+  scene, and a reloaded scene gets its switches back. The scene is
+  told "on" or "off"; it never counts presses.
+- **A hold** ("on while the button is down") is a switch that the
+  host turns on at the press and off at the release. No kind of its
+  own.
+- **Any control that fits may drive a value.** A range sits on a knob
+  or a fader. A choice sits on a knob (its travel cut into as many
+  parts as there are values) or on a button (each press, the next
+  value). A switch sits on a button. The map says which; the scene
+  does not know or care.
+
+Gestures, since they are runs of events:
+
+- A click is a start and an end at one point. A drag is a start,
+  moves, an end.
+- The host hands a scene at most one move per frame, the latest; a
+  fast mouse does not flood it.
+- Every start gets its end. If the source goes away mid-drag (the
+  window loses the mouse, the scene is switched out), the host sends
+  the end itself.
+
+A scene keeps what it has: `MACROS` are range values, `TRIGGERS` are
+actions (or switches, where a trigger today turns something on and
+off), under the names they carry. A value that is today only an
 address option (`thick`, `dive`, `density`) is declared by the
 adapter. Gestures are new and optional. The exact export is the
 builder's to shape; it must be data (a list of names, labels, kinds,
@@ -63,7 +94,8 @@ The set's entry maps controls to those names, replacing the
 `…Knob` options:
 
     "map": { "knob2": "speed", "knob3": "turn", "fader2": "dive",
-             "button1": "next shape", "pad": "poke" }
+             "button1": "next shape", "button2": "lights",
+             "pad": "poke" }
 
 - Controls are named **per slot**, as the knobs already are: slot A
   has the device's left half, slot B the right half.
@@ -89,7 +121,7 @@ columns 5 to 8):
 | Knob rows 2 and 3, four each | only bridged to Resolume | values |
 | The slot's first fader (1, 5) | the slot's level on the stage | unchanged |
 | The slot's other three faders | only bridged to Resolume | values |
-| Four buttons | none | actions (see the open question) |
+| Four buttons | none | actions, switches, a choice's "next" (see the open question) |
 | A pad: two knobs as x and y, and a button | none | one gesture |
 
 The bridge to Resolume keeps sending everything it sends today. A
@@ -99,14 +131,16 @@ runbook, not solved here.
 ### Where it shows: the monitor
 
 Under each slot's picture, the monitor lists that scene's mapped
-controls: the control, the name, the value as a bar, and a mark on
-a button while its action is on. The user asked for this on 3 Dec.
+controls: the control, the name, and its state: a bar for a range,
+the chosen value for a choice, on or off for a switch, a blink for
+an action. The user asked for this on 3 Dec.
 It is drawn from the declarations and the map; no scene writes
 interface code.
 
 The controller's lights say the same: a mapped knob is lit in its
 slot's colour (blue A, orange B, as row 1 is today), an unmapped one
-dark; a button with an action is lit, and brighter while held.
+dark; a button is lit dimly when it has an action, and fully while a
+switch on it is on.
 
 ### The stage is never clicked
 
@@ -162,6 +196,11 @@ Stage 1 does not depend on the answer.
 
 ## Checks
 
+- Node tests for the kinds: a choice on a knob lands on a listed
+  value at every position; a choice on a button steps and wraps; a
+  switch survives a scene reload; a hold turns off at the release
+  and when the scene is switched away while held; a gesture always
+  ends.
 - Node tests for the mapping: a declared layout with no `map`; a
   `map` that overrides it; an unknown name in a `map` is reported
   once and ignored; slot B's half; pick-up across a scene switch; a
@@ -177,7 +216,7 @@ Stage 1 does not depend on the answer.
 
 ## Limits
 
-- Three kinds of input. A fourth needs the user's word.
+- The five kinds in the table. A sixth needs the user's word.
 - A scene never reads the controller, MIDI, the mouse or the
   keyboard for these; only what the host hands it.
 - No change to how any scene looks. The retuning asked for on 10 Dec
