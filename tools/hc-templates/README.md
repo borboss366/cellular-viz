@@ -14,3 +14,16 @@ To install or update one on the Mac:
 there the command that starts his reviewing agent interactively on
 the model he chose (10 Dec: Gemini 4 Neon). The command is his
 machine's and his account's, so it is not written in the repo.
+
+`drafter.md` is installed the same way and has the same
+`command: REPLACE-ME`. It runs on the user's Antigravity CLI (`agy`),
+whose built-in image generator draws the frames (a Nano Banana model;
+which one is the CLI's choice, `--model` only picks the agent that
+briefs it). So its command is the reviewer's: the user copies that
+line. A head starts it with
+
+    hc run --bg --name drafts-<scene> --cwd <its clone> drafter "<task>"
+
+and the task names the job (describe a reference, or draw style
+frames), the folder under `out/` for the results, and the address
+to report to.
