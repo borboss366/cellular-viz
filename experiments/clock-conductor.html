@@ -504,10 +504,14 @@ $('autoHold').onclick = () => toggleAutoHold();
 // pot row 1: the scenes' knobs over the shared clock, and one line here (plain ASCII, #205)
 const knobsText = all => 'knobs 1-8: ' + all.map(v => (v === null ? '-' : String(Math.round(v * 100)))).join(' ');
 let lastSlotText = '';
+// the knob last turned (stage 3), for its new value on the display when its slot reports it; any other touch clears it
+let touched = null;
+const SHOW_MS = typeof MidiController === 'object' && MidiController.MAP && MidiController.MAP.SHOW_MS || 1500;
 function onKnob(n, v, all) { publisher.setKnobs(all); $('knobs').textContent = knobsText(all) + lastSlotText; }
 // upper buttons 3/4 (slot A) and 7/8 (slot B): the slot windows step their scene (slot.html); the last press shows after the knobs
 function onSlot(slot, dir) {
   publisher.slot(slot, dir);
+  touched = null;
   lastSlotText = ` . slot ${slot} ${dir > 0 ? 'next' : 'prev'}`;
   $('knobs').textContent = knobsText(controller ? controller.knobs : []) + lastSlotText;
 }
@@ -516,6 +520,7 @@ function onSlot(slot, dir) {
 function onSceneButton(n, down) {
   const b = C.sceneButton(n);
   if (!b) return;
+  touched = null;
   publisher.button(b.slot, b.n, down);
   if (down) { lastSlotText = ` . slot ${b.slot} button ${b.n}`; $('knobs').textContent = knobsText(controller ? controller.knobs : []) + lastSlotText; }
 }
@@ -539,7 +544,7 @@ function onControls(msg) {
   slotControls[c.slot] = c;
   showControls();
   pushLeds();
-  if (touched && touched.slot === c.slot && performance.now() - touched.at < 1500) show(C.knobShow(touched.slot, touched.control, slotControls, touched.pos));
+  if (touched && touched.slot === c.slot && performance.now() - touched.at < SHOW_MS) show(C.knobShow(touched.slot, touched.control, slotControls, touched.pos), true);
 }
 showControls();
 // the stage's mix (stage.html): faders 1 / 5 -> { type: 'mix' } on this channel object, which other windows hear
@@ -551,8 +556,9 @@ const mixOut = C.mixSender({ post: m => { try { controlsChannel.postMessage(m); 
 // controls, stage 3: every fader to the scenes (0..1), remembered here across a reload; the touched one on the display
 let faderPos = C.fadersFrom(pageStorage ? (() => { try { return pageStorage.getItem(C.FADERS_KEY); } catch (e) { return null; } })() : null);
 if (faderPos.some(x => x !== null)) publisher.setFaders(faderPos);
-const show = lines => { if (lines && controller) { try { controller.show(lines[0], lines[1]); } catch (e) { /* never in the way */ } } };
+const show = (lines, refresh = false) => { if (lines && controller) { try { controller.show(lines[0], lines[1], refresh); } catch (e) { /* never in the way */ } } };
 function onFader(n, raw) {
+  touched = null;   // the fader is on the display now; a slot's late report must not bring the knob back
   faderPos[n - 1] = C.faderLevel(raw);
   publisher.setFaders(faderPos);
   try { if (pageStorage) pageStorage.setItem(C.FADERS_KEY, JSON.stringify(faderPos)); } catch (e) { /* not kept */ }
@@ -564,7 +570,6 @@ function onFader(n, raw) {
 // a relative knob: the step to its slot's scene; the display shows its name now and its new value when the slot reports it
 let knobTurn = C.KNOB_TURN;
 try { knobTurn = C.knobTurnOf(location.search, pageStorage ? pageStorage.getItem(C.KNOB_TURN_KEY) : null); if (new URLSearchParams(location.search).has('knobTurn') && pageStorage) pageStorage.setItem(C.KNOB_TURN_KEY, String(knobTurn)); } catch (e) { /* the default */ }
-let touched = null;
 function onStep(row, column, steps) {
   const k = C.stepControl(row, column);
   if (!k) return;

@@ -33,7 +33,7 @@ async function rig(o = {}) {
   let now = 1000;
   const clock = { playing: false, trackerState: {}, read: () => ({}), fix: () => null };
   const ctl = M.create({ clock, navigator: { requestMIDIAccess: async () => a }, perfNow: () => now, storage: o.storage || memStore(), setInterval: () => 1, clearInterval: () => {},
-    setTimeout: () => 1, clearTimeout: () => {}, onKnob: (n, v, all) => knobs.push([n, v, all]), ...(o.noStep ? {} : { onStep: (r, c, s) => steps.push([r, c, s]) }), knobTurn: o.knobTurn });
+    setTimeout: () => 1, clearTimeout: () => {}, ...(o.onSceneButton ? { onSceneButton: o.onSceneButton } : {}), onKnob: (n, v, all) => knobs.push([n, v, all]), ...(o.noStep ? {} : { onStep: (r, c, s) => steps.push([r, c, s]) }), knobTurn: o.knobTurn });
   await ctl.start();
   const dev = a.outputs.get('out-daw'), iac = a.outputs.get('out-iac'), turn = (cc, v) => a.inputs.get('in-daw').onmidimessage({ data: [0xBF, cc, v], timeStamp: 1 });
   return { ctl, dev, iac, turn, knobs, steps, advance: ms => { now += ms; } };
@@ -190,4 +190,60 @@ test('controls 3, the conductor: a knob\'s slot and control, the knob turn, the 
   assert.match(html, /publisher\.setFaders\(faderPos\)/);
   assert.match(html, /pageStorage\.setItem\(C\.FADERS_KEY, JSON\.stringify\(faderPos\)\)/);
   assert.match(html, /show\(C\.faderShow\(n, raw, slotControls, v => Clock\.beatGain\(v\)\)\)/);
+});
+
+// ---------------------------------------------------------------- review #501
+test('controls 3, the display (review #501): a late refresh changes only what is showing; it never brings a touch back or covers the page\'s name', async () => {
+  const a = access(), { ctl, dev, advance } = await rig({ access: a, onSceneButton: () => {} });
+  const text = () => dev.sent.filter(b => b[0] === 0xF0 && b[6] === 0x06).map(b => String.fromCharCode(...b.slice(9, -1)));
+  const button = (cc, v) => a.inputs.get('in-daw').onmidimessage({ data: [0xB0, cc, v], timeStamp: 1 });   // ch1: the buttons
+  ctl.show('A speed', '0.50'); advance(1000);
+  dev.sent.length = 0; ctl.show('A speed', '0.62', true); ctl.tick();
+  assert.deepEqual(text(), ['A speed', '0.62'], 'new words for the show that is on');
+  dev.sent.length = 0; advance(M.MAP.SHOW_MS - 900); ctl.tick();
+  assert.match(text()[0], /BPM/, 'the refresh did not make it longer');
+  dev.sent.length = 0; ctl.show('A speed', '0.70', true); ctl.tick();
+  assert.ok(!text().includes('A speed'), 'nothing showing: a refresh shows nothing');
+  ctl.show('A speed', '0.70'); button(107, 127); button(107, 0);   // Page down while a knob shows
+  dev.sent.length = 0; ctl.show('A speed', '0.72', true); ctl.tick();
+  assert.deepEqual(text(), ['SCENE PAGE', 'A 1-4  B 5-8'], 'the page\'s name stays');
+  const page = read('clock-conductor.html');
+  for (const f of ['onFader', 'onSlot', 'onSceneButton']) assert.match(page.slice(page.indexOf(`function ${f}(`)).split('\n}')[0], /touched = null/, `${f} lets go of the touched knob`);
+  assert.match(page, /show\(C\.knobShow\([^\n]*, true\)/, 'the slot\'s report refreshes, it does not touch');
+});
+
+test('controls 3, over conduct-serve (review #501): a scene that hears the channel and the relay applies each step once; faders keep their order; a page that joins gets the faders', () => {
+  return import('../../beat-relay.mjs').then(R => {
+    const Link = require('../../../experiments/shared-link.js'), Lib = require('../../../experiments/relay-lib.js');
+    const relay = R.createRelay({ pingMs: 0 }), sockets = [];
+    class WS { constructor() { this.readyState = 0; sockets.push(this); } open() { this.readyState = 1; if (this.onopen) this.onopen({}); }
+      recv(m) { if (this.onmessage) this.onmessage({ data: typeof m === 'string' ? m : JSON.stringify(m) }); } close() { this.readyState = 3; } }
+    const chan = () => ({ peer: null, onmessage: null, postMessage(m) { if (this.peer && this.peer.onmessage) this.peer.onmessage({ data: JSON.parse(JSON.stringify(m)) }); }, close() {} });
+    const pubCh = chan(), sceneCh = chan(); pubCh.peer = sceneCh;
+    const opts = { WebSocket: WS, url: 'ws://relay', now: () => 1e6, setTimeout: () => 0, clearTimeout: () => {}, measureConductor: false };
+    const pubLink = Link.create({ channel: pubCh, ...opts }), sceneLink = Link.create({ channel: sceneCh, ...opts });
+    const [ps, ss] = sockets, held = [];
+    let hold = false;
+    ps.send = text => { const out = relay.pass(text, ans => ps.recv(ans)); if (out) { if (hold) held.push(out); else ss.recv(out); } };
+    ss.send = text => { relay.pass(text, ans => ss.recv(ans)); };
+    ps.open(); ss.open();
+    const got = [];
+    sceneLink.onmessage = e => got.push(e.data);
+    let t = 100;
+    const pub = Clock.publish({ jumps: [] }, { post: m => pubLink.postMessage(m), timers: false, epochNow: () => t });
+    pub.step('A', 'knob2', 3, 3 / 64); pub.step('A', 'knob2', 3, 3 / 64);
+    assert.equal(got.filter(m => m.type === 'step').length, 2, 'two turns, two steps, not four');
+    assert.deepEqual(Lib.COMMAND_TYPES, R.COMMAND_TYPES, 'the page and the relay agree on the commands');
+    assert.ok(Link.MONO_TYPES.includes('faders'));
+    // the socket's copy of an older faders message comes after the channel's newer one: dropped
+    const f8 = v => [null, v, null, null, null, null, null, null];
+    hold = true; pub.setFaders(f8(0.2));
+    hold = false; t = 200; pub.setFaders(f8(0.8));
+    for (const m of held.splice(0)) ss.recv(m);
+    const last = got.filter(m => m.type === 'faders').pop();
+    assert.ok(last && last.faders[1] === 0.8, `the newest position stays: ${JSON.stringify(last && last.faders)}`);
+    // a page that joins now gets the faders in the late state
+    const late = []; relay.pass(JSON.stringify({ type: 'resync', v: 1 }), m => late.push(typeof m === 'string' ? JSON.parse(m) : m));
+    assert.ok(late.some(m => m.type === 'faders' && m.late && m.faders[1] === 0.8), 'faders in the late state');
+  });
 });

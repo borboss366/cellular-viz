@@ -9,9 +9,10 @@
 // it passes messages on and remembers the latest state:
 //   - clock: the last { type: 'clock' }      - knobs: the last { type: 'knobs' }
 //   - panic: the last { type: 'panic' } unless its mode is 'clear' (a scene loaded during a blackout stays black)
-//   - controls: the last { type: 'controls' } of each slot (A, B)
+//   - controls: the last { type: 'controls' } of each slot (A, B)   - faders: the last { type: 'faders' } (controls, stage 3)
 // A client that joins gets { type: 'hello', v, ok: true, relay, t, clients } and then that state at once (knobs,
-// controls A, controls B, panic, clock), each marked late: true. Jumps and slot steps are events and are not replayed.
+// faders, controls A, controls B, panic, clock), each marked late: true. Jumps, slot steps, buttons and knob steps are
+// events and are not replayed.
 //
 // Protocol (version RELAY_VERSION = 1)
 //   - Connect to /relay?v=1. Another v: { type: 'hello', v: 1, ok: false, error: 'version', want: 1 }, then close 4001.
@@ -25,7 +26,7 @@
 //     move the beat; receivers ignore rt and late.
 //   - Every message passed on also gets seq: a number per message type, rising by 1 (VIZ research note 2: a page
 //     that rejoins can tell a replayed state from a new one). The late state keeps its seq.
-//   - Commands (COMMAND_TYPES: panic, slot, jump, button) that carry an id are passed on once: the same type and id again (a
+//   - Commands (COMMAND_TYPES: panic, slot, jump, button, step) that carry an id are passed on once: the same type and id again (a
 //     resend after a reconnect) is dropped and counted (duplicates), over the last ONCE_KEEP ids (note 2). Pages
 //     filter again with experiments/relay-lib.js onceFilter, since a command can also come by the channel.
 //   - Type 'source' is reserved for beat sources (none is built in this brief); only the version is checked, like
@@ -56,7 +57,7 @@ export const LEVEL_BYTES = 64 << 10, DRAIN_POLL_MS = 10;
 export const SERVER_TYPES = ['hello', 'relay-error', 'time'];
 export const RELAY_ASKS = ['resync', 'time-ask'];
 export const DROPPABLE = ['levels'];
-export const COMMAND_TYPES = ['panic', 'slot', 'jump', 'button'], ONCE_KEEP = 256;   // button: controls, stage 2
+export const COMMAND_TYPES = ['panic', 'slot', 'jump', 'button', 'step'], ONCE_KEEP = 256;   // button: controls, stage 2; step: stage 3
 const TYPE_RE = /^[a-z][a-z-]{0,31}$/;
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
@@ -199,7 +200,7 @@ export function checkMessage(m) {
 
 export function createRelay({ now = () => Date.now(), slowBytes = SLOW_BYTES, levelBytes = LEVEL_BYTES, pingMs = PING_MS, maxMsg = MAX_MSG } = {}) {
   const clients = new Set();
-  const state = { clock: null, knobs: null, panic: null, controls: new Map() };
+  const state = { clock: null, knobs: null, faders: null, panic: null, controls: new Map() };
   const seqs = {}, seenIds = new Set(), idOrder = [];
   const counts = { joined: 0, left: 0, in: 0, out: 0, rejected: 0, slow: 0, silent: 0, versionRefused: 0, levelsDropped: 0, resyncs: 0, timeAsks: 0, duplicates: 0, binaryIn: 0 };
   // a command with an id is passed on once (a page that reconnects may send it again)
@@ -214,13 +215,14 @@ export function createRelay({ now = () => Date.now(), slowBytes = SLOW_BYTES, le
   let timer = null;
 
   function remember(m) {
-    if (m.type === 'clock' || m.type === 'knobs') state[m.type] = m;
+    if (m.type === 'clock' || m.type === 'knobs' || m.type === 'faders') state[m.type] = m;
     else if (m.type === 'panic') state.panic = m.mode === 'clear' ? null : m;
     else if (m.type === 'controls' && (m.slot === 'A' || m.slot === 'B')) state.controls.set(m.slot, m);
   }
   function snapshot() {
     const out = [];
     if (state.knobs) out.push(state.knobs);
+    if (state.faders) out.push(state.faders);
     for (const s of ['A', 'B']) if (state.controls.has(s)) out.push(state.controls.get(s));
     if (state.panic) out.push(state.panic);
     if (state.clock) out.push(state.clock);
