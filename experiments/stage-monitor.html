@@ -155,16 +155,18 @@ html, body { margin: 0; background: #0b0b0b; color: #bbb; font: 13px ui-monospac
   }
   // the scene's mapped controls under its picture, redrawn only when the scene host wrote a new message
   function controlsOf(p, snap) {
-    const seq = snap ? snap.seq + ':' + snap.scene : null;
+    const seq = snap ? snap.seq + ':' + snap.scene : p.state && p.state.scene && !p.state.loading ? 'not hosted' : null;
     if (seq === p.ctlSeq) return;
     p.ctlSeq = seq;
     p.ctl.textContent = '';
+    // controls, stage 3: a scene not on the host keeps its beat strength on knob 1 (the brief: say so under its picture)
+    if (seq === 'not hosted') { const row = document.createElement('div'); row.className = 'n'; row.textContent = M.NOT_HOSTED; p.ctl.appendChild(row); return; }
     for (const r of M.controlRows(snap)) {
       const row = document.createElement('div'), k = document.createElement('span'), n = document.createElement('span');
       const bar = document.createElement('span'), fill = document.createElement('i'), pct = document.createElement('span');
       k.className = 'k'; k.textContent = r.control; n.className = 'n'; n.textContent = r.name; n.title = r.label;
       bar.className = 'bar'; fill.style.width = (r.pct || 0) + '%'; bar.appendChild(fill);
-      pct.className = 'pct'; pct.textContent = r.pct === null ? '-' : r.pct + '%';
+      pct.className = 'pct'; pct.textContent = r.text !== null ? r.text : r.pct === null ? '-' : r.pct + '%';
       row.append(k, n, bar, pct); p.ctl.appendChild(row);
     }
     // the buttons (controls, stage 2): on / off for a switch, a blink for an action, the value for a choice

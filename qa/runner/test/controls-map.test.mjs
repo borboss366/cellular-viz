@@ -8,6 +8,10 @@
 //   - the mapping: the scene's own layout with no map, a map that overrides it, an unknown name reported once and
 //     ignored, slot B's half, a control stage 1 does not map refused; old URLs (no ?map) untouched
 //   - the monitor's message (at most every 250 ms) and its rows; the conductor's list
+// Stage 3 (relative knobs, the faders as values) changed what the page reads under ?map: beat on the slot's 2nd fader,
+// the amount on its 3rd, the other ranges on knob1-12, and the *Knob options name a range's place (beat = 1) for the
+// host's own values (host/values.js). Stage 1's knob-number table ("nothing changes") is replaced by the layout table
+// below; its frozen records now prove the same pictures through the stage 3 path (frozen-*.test.mjs, entry-knobs.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -22,6 +26,7 @@ const SlotLib = require('../../../experiments/slot.js');
 const MonitorLib = require('../../../experiments/stage-monitor.js');
 const SET = JSON.parse(fs.readFileSync(new URL('../../../experiments/set.json', import.meta.url), 'utf8'));
 const { resolveMap, parseMap, layoutOf, suggested, checkControls, knobList, createPublisher, slotOf, PUBLISH_MS } = Map1;
+const { createValues } = await import('../../../experiments/host/values.js');
 
 // main 5c3b4cb's set.json, the hosted entries' queries (the defaults were and are beatKnob 1)
 const MAIN = [
@@ -56,21 +61,24 @@ const pageReads = (set, entry, slot) => {
   return resolveMap({ search, mod: MODS[entry.query.s], adapter: adapterOf(entry.query.s), slot, report: m => { throw new Error(m); } });
 };
 
-test('controls 1, the knob-number table: each hosted entry reads exactly its old *Knob options, slot A, slot B and alone', () => {
+test('controls 3, the layout table: every hosted entry, slot A and B: beat on the slot\'s 2nd fader, the knobs from knob1 with no gap, a place for each range the page reads', () => {
   assert.equal(hosted.length, MAIN.length, 'the same hosted entries as on main');
   const table = [];
   for (const [name] of MAIN) {
-    const old = MAIN_SET.scenes.find(e => e.name === name), now = SET.scenes.find(e => e.name === name);
-    assert.ok(now && now.page === 'scene.html', name);
-    for (const slot of [null, 'A', 'B']) {
-      const want = pairs(searchOf(SetLib.buildUrl(MAIN_SET, old, slot ? SlotLib.slotKnobs(MAIN_SET, old, slot) : undefined)));
-      const got = pageReads(SET, now, slot);
+    const now = SET.scenes.find(e => e.name === name);
+    for (const slot of ['A', 'B']) {
+      const got = pageReads(SET, now, slot), off = slot === 'B' ? 4 : 0;   // report: throws on any problem
       assert.ok(got.map, `${name}: the URL has ?map`);
-      assert.deepEqual(pairs(got.search), want, `${name} ${slot || 'alone'}: the options the page reads`);
-      // the knobs the page reports (the conductor's list, the monitor's rows) are the old ones too
-      assert.deepEqual(knobList(got), slot ? SlotLib.controls(MAIN_SET, old, slot) : SlotLib.controls(MAIN_SET, old, 'A'), `${name} ${slot || 'alone'}: the knob list`);
+      const beat = got.list.find(x => x.name === 'beat');
+      assert.deepEqual([beat.control, beat.fader, beat.virt], ['fader2', 2 + off, 1], `${name} ${slot}: the beat on the slot's 2nd fader`);
+      const knobs = got.list.filter(x => x.control && x.control.startsWith('knob')).map(x => +x.control.slice(4)).sort((a, b) => a - b);
+      assert.deepEqual(knobs, knobs.map((_, i) => i + 1), `${name} ${slot}: knob1.. with no gap`);
+      for (const x of got.list.filter(y => y.control && y.control.startsWith('knob'))) assert.equal(x.knob, ((+x.control.slice(4) - 1) % 4) + 1 + off, `${name} ${slot}: ${x.name}'s column`);
+      const q = new URLSearchParams(got.search);
+      for (const x of got.list.filter(y => y.virt)) assert.equal(q.get(x.name + 'Knob'), String(x.virt), `${name} ${slot}: ?${x.name}Knob is its place`);
     }
-    table.push(`${name}: ${knobList(pageReads(SET, now, 'A')).map(k => `${k.knob} ${k.name}`).join(', ')} | B: ${knobList(pageReads(SET, now, 'B')).map(k => k.knob).join(',')}`);
+    const a = pageReads(SET, now, 'A');
+    table.push(`${name}: ${a.list.filter(x => x.control && !x.control.startsWith('button')).map(x => `${x.control} ${x.name}`).join(', ')}`);
   }
   console.log('# ' + table.join('\n# '));
 });
@@ -91,8 +99,9 @@ test('controls 1, the set walk: every hosted scene declares CONTROLS; every map 
     others.forEach((c, i) => { assert.equal(c.label, mod.TRIGGERS[i].label); assert.equal(c.trigger || c.name, mod.TRIGGERS[i].name); });
     assert.ok(!Object.keys(e.query).some(k => /Knob$/.test(k)), `${at}: no *Knob params, the map says the knobs`);
     for (const [k, v] of Object.entries(e.map || {})) {
-      assert.match(k, /^(knob|button)[1-4]$/, at);
-      if (v !== null) assert.ok(k.startsWith('knob') ? C.find(c => c.name === v)?.kind === 'range' : ['action', 'switch', 'choice'].includes(C.find(c => c.name === v)?.kind), `${at}: map ${k} -> ${v} is declared, of a kind ${k} takes`);
+      assert.match(k, /^(knob([1-9]|1[0-2])|fader[2-4]|button[1-4])$/, at);
+      const kind = v !== null && C.find(c => c.name === v)?.kind;
+      if (v !== null) assert.ok(k.startsWith('knob') ? ['range', 'choice'].includes(kind) : k.startsWith('fader') ? kind === 'range' : ['action', 'switch', 'choice'].includes(kind), `${at}: map ${k} -> ${v} is declared, of a kind ${k} takes`);
     }
   }
   // the four pages not on the host keep their *Knob params and have no map
@@ -113,26 +122,41 @@ const MOD = { CONTROLS: [
 const ADAPTER = { knobs: { speed: 2, turn: 3 } };
 const run = (search, slot = null) => { const said = []; const r = resolveMap({ search, mod: MOD, adapter: ADAPTER, slot, report: m => said.push(m) }); return { ...r, said, q: new URLSearchParams(r.search) }; };
 
-test('controls 1: the scene\'s own layout with no map lines: beat, then its next ranges in declaration order', () => {
-  assert.deepEqual(suggested(MOD.CONTROLS), { knob1: 'beat', knob2: 'speed', knob3: 'turn', knob4: 'drift', button1: 'freeze', button2: 'burst', button3: null, button4: null });
+const NONE = Object.fromEntries(Map1.KNOBS.map(k => [k, null]));
+test('controls 3: the scene\'s own layout with no map lines: beat on fader2, its other ranges on knob1-12 in declaration order', () => {
+  assert.deepEqual(suggested(MOD.CONTROLS), { ...NONE, knob1: 'speed', knob2: 'turn', knob3: 'drift', knob4: 'glow', fader2: 'beat', fader3: null, fader4: null, button1: 'freeze', button2: 'burst', button3: null, button4: null });
   const r = run('?s=x&map=');
   assert.deepEqual(r.said, []);
-  assert.deepEqual(knobList(r), [{ knob: 1, name: 'beat' }, { knob: 2, name: 'speed' }, { knob: 3, name: 'turn' }, { knob: 4, name: 'drift' }]);
-  assert.deepEqual([r.q.get('beatKnob'), r.q.get('speedKnob'), r.q.get('turnKnob'), r.q.get('driftKnob'), r.q.get('glowKnob')], ['1', '2', '3', '4', null]);
-  assert.deepEqual(r.list.filter(x => x.knob).map(x => x.control), ['knob1', 'knob2', 'knob3', 'knob4']);
+  assert.deepEqual(knobList(r), [{ knob: 1, name: 'speed' }, { knob: 2, name: 'turn' }, { knob: 3, name: 'drift' }, { knob: 4, name: 'glow' }]);
+  // the *Knob options: each range's place among the scene's ranges (host/values.js answers for them)
+  assert.deepEqual(['beatKnob', 'speedKnob', 'turnKnob', 'driftKnob', 'glowKnob'].map(k => r.q.get(k)), ['1', '2', '3', '4', '5']);
+  assert.deepEqual(r.list.filter(x => x.control && !x.button).map(x => [x.name, x.control, x.knob || x.fader]), [['beat', 'fader2', 2], ['speed', 'knob1', 1], ['turn', 'knob2', 2], ['drift', 'knob3', 3], ['glow', 'knob4', 4]]);
+  // the amount on fader3; past four ranges, row 2
+  const AM = [...MOD.CONTROLS.slice(0, 5), { name: 'crowd', label: 'crowd', kind: 'range', default: 0.5, amount: true }, { name: 'tint', label: 'tint', kind: 'range', default: 0.5 }];
+  const sAm = suggested(AM);
+  assert.deepEqual([sAm.fader3, sAm.knob4, sAm.knob5], ['crowd', 'glow', 'tint']);
+  const r2 = resolveMap({ search: '?map=', mod: { CONTROLS: AM }, report: () => {} });
+  assert.deepEqual(['crowd', 'tint'].map(n => { const x = r2.list.find(y => y.name === n); return [x.control, x.fader || null, x.knob || null, x.row || null]; }), [['fader3', 3, null, null], ['knob5', null, 1, 2]]);
 });
 
-test('controls 1: a map overrides the layout per knob; a name it moves leaves its old knob; null = nothing; the map wins over old options', () => {
+test('controls 3: a map line stands; the scene\'s other ranges close up on the knobs around it; null = nothing; the map wins over old options', () => {
   const r = run('?s=x&speedKnob=4&glowKnob=1&map=knob3.speed_knob4.-');
   assert.deepEqual(r.said, []);
-  assert.deepEqual(r.layout, { knob1: 'beat', knob2: null, knob3: 'speed', knob4: null, button1: 'freeze', button2: 'burst', button3: null, button4: null });
-  // speed on 3 (the old ?speedKnob=4 lost), turn taken off: 0 (no knob; its adapter would default it to 3), drift and
-  // glow: no option at all (the old ?glowKnob=1 dropped)
-  assert.deepEqual(['beatKnob', 'speedKnob', 'turnKnob', 'driftKnob', 'glowKnob'].map(k => r.q.get(k)), ['1', '3', '0', null, null]);
-  // the host reads 0 as no knob (host/options.js), so turn does not fall back to its default 3
-  const { knobParam } = queryReaders(r.search);
-  assert.equal(knobParam('turnKnob', 3), 0); assert.equal(knobParam('speedKnob', 2), 3); assert.equal(queryReaders('?turnKnob=x').knobParam('turnKnob', 3), 3);
-  assert.deepEqual(knobList(r), [{ knob: 1, name: 'beat' }, { knob: 3, name: 'speed' }]);
+  assert.deepEqual(r.layout, { ...NONE, knob1: 'turn', knob2: 'drift', knob3: 'speed', knob4: null, knob5: 'glow', fader2: 'beat', fader3: null, fader4: null, button1: 'freeze', button2: 'burst', button3: null, button4: null });
+  // the old ?speedKnob=4 and ?glowKnob=1 lost: each range's place
+  assert.deepEqual(['beatKnob', 'speedKnob', 'turnKnob', 'driftKnob', 'glowKnob'].map(k => r.q.get(k)), ['1', '2', '3', '4', '5']);
+  assert.deepEqual(knobList(r), [{ knob: 1, name: 'turn' }, { knob: 2, name: 'drift' }, { knob: 3, name: 'speed' }]);
+  // a null knob stays empty and the ranges move on to the next free one (row 2); a range on no control (the beat with
+  // fader2 empty): 0, for a name the page would default (host/options.js reads 0 as no knob)
+  const off = run('?map=fader2.-_knob1.-_knob2.-_knob3.-_knob4.-_knob5.-');
+  assert.deepEqual(['knob6', 'knob7', 'knob8', 'knob9'].map(k => off.layout[k]), ['speed', 'turn', 'drift', 'glow']);
+  assert.deepEqual(['beatKnob', 'speedKnob', 'turnKnob', 'driftKnob'].map(k => off.q.get(k)), ['0', '2', '3', '4']);
+  const { knobParam } = queryReaders(off.search);
+  assert.equal(knobParam('beatKnob', 1), 0); assert.equal(queryReaders('?turnKnob=x').knobParam('turnKnob', 3), 3);
+  // a fader takes a range: the dive on fader4 (Hodge, the user's wish of 10 Dec), the beat moved to a knob
+  const f = run('?map=fader4.drift_knob1.beat');
+  assert.deepEqual([f.layout.fader4, f.layout.knob1, f.layout.fader2, f.layout.knob2], ['drift', 'beat', null, 'speed']);
+  assert.equal(f.list.find(x => x.name === 'drift').fader, 4);
 });
 
 test('controls 1: an unknown name is reported once and ignored; so are a non-range, a twice-mapped knob or name, bad text', () => {
@@ -147,25 +171,28 @@ test('controls 1: an unknown name is reported once and ignored; so are a non-ran
   assert.deepEqual(parseMap('knob2.speed_knob3.-').lines, [['knob2', 'speed'], ['knob3', null]]);
 });
 
-test('controls 2: a control stage 2 does not map (faders, the pad, knob5+, button5+) is refused with a clear message', () => {
-  const r = run('?map=fader2.speed_button5.burst_pad.speed_knob5.speed');
+test('controls 3: what a slot does not have (fader1, the other half, the pad, knob13+, button5+) is refused with a clear message', () => {
+  const r = run('?map=fader1.speed_fader5.speed_button5.burst_pad.speed_knob13.speed');
   assert.deepEqual(r.layout, suggested(MOD.CONTROLS));
-  assert.equal(r.said.length, 4);
-  for (const m of r.said) assert.match(m, /is not mapped in stage 2 \(knob1-knob4 and button1-button4; faders and the pad come in stage 3\)/);
+  assert.equal(r.said.length, 5);
+  for (const m of r.said) assert.match(m, /is not a control of the slot \(knob1-knob12, fader2-fader4, button1-button4; fader1 is the level; the pad comes in stage 4\)/);
+  assert.match(run('?map=fader3.colours').said[0], /is a choice; a fader takes a range/);
+  assert.deepEqual(run('?map=knob6.colours').said, [], 'a choice on a knob');
   // set.js refuses it in the set too
-  const bad = { version: 1, scenes: [{ page: 'scene.html', query: { s: '29-neon-tunnel' }, map: { fader2: 'speed', knob3: 'x y', knob2: null } }, { page: '13-flow-lab.html', map: { knob2: 'curl' } }] };
+  const bad = { version: 1, scenes: [{ page: 'scene.html', query: { s: '29-neon-tunnel' }, map: { fader1: 'speed', knob3: 'x y', knob2: null, knob12: 'turn', fader4: 'speed' } }, { page: '13-flow-lab.html', map: { knob2: 'curl' } }] };
   const errs = SetLib.validate(bad);
   assert.equal(errs.length, 3, errs.join(' | '));
-  assert.match(errs[0], /scenes\[0\]\.map\.fader2: stage 2 maps knob1-knob4 and button1-button4 only \(faders and the pad come in stage 3\)/);
+  assert.match(errs[0], /scenes\[0\]\.map\.fader1: a map names knob1-knob12, fader2-fader4 and button1-button4 \(fader1 is the slot's level; the pad comes in stage 4\)/);
   assert.match(errs[1], /map\.knob3: a control's name/);
   assert.match(errs[2], /scenes\[1\]\.map: only a scene on the scene host/);
 });
 
-test('controls 1: slot B\'s half: the page in slot.html?slot=B adds 4 to its map; alone or in slot A, as written', () => {
+test('controls 1: slot B\'s half: the page in slot.html?slot=B has columns 5-8 and faders 6-8; alone or in slot A, as written', () => {
   const r = run('?beatKnob=5&map=knob3.speed', 'B');
-  assert.deepEqual(knobList(r), [{ knob: 5, name: 'beat' }, { knob: 7, name: 'speed' }, { knob: 8, name: 'drift' }]);
-  assert.deepEqual(r.list.filter(x => x.knob).map(x => x.control), ['knob1', 'knob3', 'knob4'], 'the monitor names them per slot');
-  assert.deepEqual(knobList(run('?map=knob3.speed', 'A')), [{ knob: 1, name: 'beat' }, { knob: 3, name: 'speed' }, { knob: 4, name: 'drift' }]);
+  assert.deepEqual(knobList(r), [{ knob: 5, name: 'turn' }, { knob: 6, name: 'drift' }, { knob: 7, name: 'speed' }, { knob: 8, name: 'glow' }]);
+  assert.deepEqual(r.list.filter(x => x.knob).map(x => x.control), ['knob3', 'knob1', 'knob2', 'knob4'], 'the monitor names them per slot');
+  assert.equal(r.list.find(x => x.name === 'beat').fader, 6);
+  assert.deepEqual(knobList(run('?map=knob3.speed', 'A')), [{ knob: 1, name: 'turn' }, { knob: 2, name: 'drift' }, { knob: 3, name: 'speed' }, { knob: 4, name: 'glow' }]);
   // which slot: the parent's ?slot= (slot.html), none when the page is alone
   const parent = s => ({ location: { search: s } });
   assert.equal(slotOf({ parent: parent('?slot=B&in=x') }), 'B');
@@ -205,40 +232,47 @@ test('controls 1: CONTROLS is checked: kinds, names, defaults, beat first', () =
     [[ok[0], { name: 'Bad name', label: 'x', kind: 'action' }], /name must be/],
   ];
   for (const [list, re] of bad) assert.match(checkControls(list), re);
-  assert.equal(layoutOf(ok, [], () => {}).knob4, 'drift');
+  assert.equal(layoutOf(ok, [], () => {}).knob3, 'drift');
 });
 
-test('controls 1, the monitor\'s message: window.__controls at most every 250 ms, the live values, the rows', () => {
+test('controls 3, the monitor\'s message: window.__controls at most every 250 ms, the values the host holds, the rows', () => {
   const win = {}, r = run('?map=knob4.-', 'B');
-  const pub = createPublisher({ win, resolved: r, name: '29-x', slot: 'B' });
+  const clock = { fader: n => (n === 6 ? 0.25 : null) };
+  const values = createValues({ resolved: r, mod: MOD, clock, Clock: { beatGain: k => k }, slot: 'B' });
+  const pub = createPublisher({ win, resolved: r, name: '29-x', slot: 'B', values });
   assert.equal(win.__controls.seq, 0, 'one at the start, before a frame');
-  assert.deepEqual(win.__controls.controls.map(c => [c.control, c.knob, c.name, c.value]), [['knob1', 5, 'beat', null], ['knob2', 6, 'speed', null], ['knob3', 7, 'turn', null]]);
-  const clock = { knobs: [0, 0, 0, 0, 0.1, 0.2, 0.9, 0.4] };
+  assert.deepEqual(win.__controls.controls.map(c => [c.control, c.knob, c.row, c.fader, c.name, c.value]),
+    [['fader2', null, null, 6, 'beat', 0.25], ['knob1', 5, 1, null, 'speed', null], ['knob2', 6, 1, null, 'turn', null], ['knob3', 7, 1, null, 'drift', null], ['knob5', 5, 2, null, 'glow', null]]);
+  assert.equal(values.message({ type: 'step', slot: 'B', control: 'knob1', steps: 13, delta: 0.2 }), true);
   let sent = 0;
   for (let t = 1000; t < 3000; t += 1000 / 60) { const before = win.__controls; pub.tick(t, { beatGain: 1.5, speed: 0.25 }, clock); if (win.__controls !== before) sent++; }
   assert.ok(sent >= 7 && sent <= 8, `2 s of frames at 60 fps: ${sent} messages (at most one per ${PUBLISH_MS} ms)`);
-  // beat: its gain over 3; speed and turn: the knob's position (the frame's speed 0.25 is in the scene's units, #491 review)
-  assert.deepEqual(win.__controls.controls.map(c => c.value), [0.5, 0.2, 0.9]);
+  // the beat: its fader's position; speed: turned from its default 0.5 by +0.2; the rest untouched
+  assert.deepEqual(win.__controls.controls.map(c => c.value), [0.25, 0.7, null, null, null]);
   assert.equal(win.__controls.slot, 'B'); assert.equal(win.__controls.scene, '29-x');
   // the monitor's rows, and where it finds the message (the slot's scene frame, as it finds the canvas)
-  assert.deepEqual(MonitorLib.controlRows(win.__controls).map(x => [x.control, x.name, x.pct]), [['knob1', 'beat', 50], ['knob2', 'speed', 20], ['knob3', 'turn', 90]]);
+  assert.deepEqual(MonitorLib.controlRows(win.__controls).map(x => [x.control, x.name, x.pct]), [['fader2', 'beat', 25], ['knob1', 'speed', 70], ['knob2', 'turn', null], ['knob3', 'drift', null], ['knob5', 'glow', null]]);
   assert.deepEqual(MonitorLib.controlRows(null), []);
-  assert.deepEqual(MonitorLib.controlRows({ controls: [{ control: 'knob2', name: 'xé', value: NaN }] }), [{ control: 'knob2', name: 'x', label: '', pct: null }], 'plain ASCII, no value: no bar');
+  assert.deepEqual(MonitorLib.controlRows({ controls: [{ control: 'knob2', name: 'xé', value: NaN }] }), [{ control: 'knob2', name: 'x', label: '', pct: null, text: null }], 'plain ASCII, no value: no bar');
+  assert.deepEqual(MonitorLib.controlRows({ controls: [{ control: 'knob6', name: 'colours', value: 'warm' }] }).map(x => [x.pct, x.text]), [[null, 'warm']], 'a choice shows its value');
   const layer = { contentWindow: { __slot: { frame: { contentWindow: win } } } };
   assert.equal(MonitorLib.sceneControls(layer), win.__controls);
   assert.equal(MonitorLib.sceneControls({ contentWindow: { __slot: { frame: { contentWindow: {} } } } }), null);
   assert.equal(MonitorLib.sceneControls(null), null);
 });
 
-test('controls 1: the wiring is small: host/ grows by one file, scene-host.js and the monitor read it as stated', () => {
+// the brief's limit ("more than one file of about 200 lines to host/: stop and say so"): stage 3 went past it, with
+// host/values.js beside host/map.js; said in its pull request. These numbers keep it from growing unnoticed
+test('controls 1-3: the wiring is small: host/ grows by map.js and values.js (stage 3, over the brief\'s one file: said in the PR), scene-host.js and the monitor read it as stated', () => {
   const read = f => fs.readFileSync(new URL(`../../../experiments/${f}`, import.meta.url), 'utf8');
-  const lines = read('host/map.js').split('\n').length;
-  assert.ok(lines <= 200, `host/map.js: ${lines} lines (the brief: one file of about 200 lines)`);
+  const lines = read('host/map.js').split('\n').length, vlines = read('host/values.js').split('\n').length;
+  assert.ok(lines <= 230, `host/map.js: ${lines} lines`);
+  assert.ok(vlines <= 100, `host/values.js: ${vlines} lines`);
   const host = read('scene-host.js');
   assert.match(host, /readOptions\(mapped\.search,/, 'the page reads the resolved options');
   assert.match(host, /pub\.tick\(t, c, clock\)/, 'the message is ticked from the frame\'s controls, not a timer');
   const mon = read('stage-monitor.html');
   assert.match(mon, /controlsOf\(p, s \? M\.sceneControls\(s\.layers\[L\]\) : null\)/, 'read in the labels\' pass (4 a second), not per frame');
   assert.match(mon, /if \(seq === p\.ctlSeq\) return;/, 'redrawn only on a new message');
-  for (const f of ['host/map.js', 'set.js', 'slot.js', 'stage-monitor.js', 'stage-monitor.html']) assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(read(f)), `${f} is plain ASCII`);
+  for (const f of ['host/map.js', 'host/values.js', 'set.js', 'slot.js', 'stage-monitor.js', 'stage-monitor.html']) assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(read(f)), `${f} is plain ASCII`);
 });

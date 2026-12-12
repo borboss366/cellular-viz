@@ -2,7 +2,7 @@
 // lower-row button → its clock.fix, every clock state → the tap LED's bytes, the display lines, the Mode Select trap,
 // hot-plug, no SysEx, no device, and the constants equal to the hardware-checked map (experiments/lcxl3.map.json).
 //   node --test qa/runner/test/*.test.mjs
-import { entryKnobs } from './entry-knobs.mjs';
+import { entryControls } from './entry-knobs.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -470,11 +470,16 @@ test('encoder LEDs: the SysEx bytes, the colours, and which knobs light per slot
   const SET = JSON.parse(fs.readFileSync(path.join(REPO, 'experiments/set.json'), 'utf8'));
   // Hodge by its name: its entry opens scene.html?s=16-hodge-kaleidoscope since the port (stage 2, tier 3)
   const by = page => SET.scenes.find(s => s.page === page), hodge = SET.scenes.find(s => s.name === 'Hodge Kaleidoscope');
-  // Hodge is on the scene host: its page says its knobs (host/map.js, controls stage 1); Paint Pour's *Knob params
-  const hodgeKnobs = [{ knob: 1, name: 'beat' }, ...Object.entries(entryKnobs(SET, hodge)).map(([name, knob]) => ({ knob, name }))];
-  assert.deepEqual(hodgeKnobs, [{ knob: 1, name: 'beat' }, { knob: 2, name: 'dive' }, { knob: 3, name: 'glint' }]);
+  // Hodge is on the scene host: its page says its knobs (host/map.js; controls stage 3: the beat and the dive on faders,
+  // its other five ranges on knobs 1-5, so row 1 full and row 2's first); Paint Pour's *Knob params
+  const on = entryControls(SET, hodge), hodgeKnobs = Object.entries(on).filter(([, c]) => c.startsWith('knob'))
+    .map(([name, c]) => { const i = +c.slice(4) - 1; return { knob: (i % 4) + 1, row: Math.floor(i / 4) + 1, name }; });
+  assert.deepEqual(hodgeKnobs.map(x => [x.row, x.knob, x.name]), [[1, 1, 'glint'], [1, 2, 'shapeRate'], [1, 3, 'spin'], [1, 4, 'tileRadius'], [2, 1, 'trail']]);
   const lit = M.knobColours({ A: { controls: hodgeKnobs }, B: { controls: SlotLib.controls(SET, by('24-paint-pour.html'), 'B') } });
-  assert.deepEqual(lit, [A, A, A, off, B, B, B, B], 'Paint Pour in B: beat 5, pulse 6, tilt 7, bleed 8');
+  assert.deepEqual(lit, [A, A, A, A, B, B, B, B], 'Paint Pour in B: beat 5, pulse 6, tilt 7, bleed 8; row 1 only by default');
+  const rows = M.knobColours({ A: { controls: hodgeKnobs } }, 3);
+  assert.equal(rows.length, 24, 'three rows of rings');
+  assert.deepEqual([rows[8], rows[9], rows[16]], [A, off, off], 'row 2: the trail on its first knob');
   assert.ok(SetLib.buildUrl(SET, by('24-paint-pour.html')).includes('pulseKnob=2'));
 });
 

@@ -244,23 +244,26 @@ test('slot B\'s scene gets knobs 5-8 in its URL (slot A and "Open all scenes" as
   const A = world();
   A.s.show(hodge);
   assert.equal(A.stage.children[0].src, SetLib.buildUrl(SET, SET.scenes[hodge]), 'slot A: the URL as set.html builds it');
-  assert.match(A.stage.children[0].src, /[?&]beatKnob=1&s=16-hodge-kaleidoscope&map=knob4\.-(&|$)/);
+  assert.match(A.stage.children[0].src, /[?&]beatKnob=1&s=16-hodge-kaleidoscope&map=fader4\.dive(&|$)/);
   // at the switch the entry's beat stands in; once the scene runs, its page's own knobs (host/map.js's __controls)
-  assert.deepEqual(A.posted, [{ type: 'controls', v: 1, slot: 'A', scene: 'Hodge Kaleidoscope', controls: [{ knob: 1, name: 'beat' }], buttons: [] }]);
+  assert.deepEqual(A.posted, [{ type: 'controls', v: 1, slot: 'A', scene: 'Hodge Kaleidoscope', controls: [{ knob: 1, name: 'beat' }], buttons: [], faders: [] }]);
+  // controls, stage 3: a hosted scene's knobs carry their row, control and value (the conductor's display); compared here by knob and name
+  const slim = cs => cs.map(({ knob, name }) => ({ knob, name }));
   const page = knobs => ({ __controls: { v: 1, seq: 0, controls: knobs.map(([knob, name]) => ({ control: 'knob' + (((knob - 1) % 4) + 1), knob, name, value: null })) } });
   A.load('locked', page([[1, 'beat'], [2, 'dive'], [3, 'glint']]));
-  assert.deepEqual(A.posted[1], { type: 'controls', v: 1, slot: 'A', scene: 'Hodge Kaleidoscope', controls: [{ knob: 1, name: 'beat' }, { knob: 2, name: 'dive' }, { knob: 3, name: 'glint' }], buttons: [] });
+  assert.deepEqual({ ...A.posted[1], controls: slim(A.posted[1].controls) }, { type: 'controls', v: 1, slot: 'A', scene: 'Hodge Kaleidoscope', controls: [{ knob: 1, name: 'beat' }, { knob: 2, name: 'dive' }, { knob: 3, name: 'glint' }], buttons: [], faders: [] });
+  assert.deepEqual(A.posted[1].controls[1], { knob: 2, row: 1, name: 'dive', control: 'knob2', value: null });
   const B = world({ slot: 'B', inLabel: 'USB Audio' });
   B.s.show(hodge);
   const src = B.stage.children[0].src;
-  assert.match(src, /[?&]beatKnob=5&s=16-hodge-kaleidoscope&map=knob4\.-(&|$)/, src);   // the page adds slot B's 4 to the map (host/map.js)
+  assert.match(src, /[?&]beatKnob=5&s=16-hodge-kaleidoscope&map=fader4\.dive(&|$)/, src);   // the page adds slot B's 4 to the map (host/map.js)
   assert.match(src, /[?&]in=USB%20Audio(&|$)/); assert.match(src, /[?&]capture=1(&|$)/);
   assert.equal(src, SetLib.buildUrl(SET, SET.scenes[hodge], { beatKnob: '5', in: 'USB Audio' }));
   assert.deepEqual(B.posted[0].controls, [{ knob: 5, name: 'beat' }]);
   B.load('waiting', page([[5, 'beat'], [6, 'dive'], [7, 'glint']]));
   assert.equal(B.posted.length, 1, 'not before the scene runs (its clock locked or the deadline)');
   B.advance(SlotLib.READY_MS);
-  assert.deepEqual(B.posted[1].controls, [{ knob: 5, name: 'beat' }, { knob: 6, name: 'dive' }, { knob: 7, name: 'glint' }]);
+  assert.deepEqual(slim(B.posted[1].controls), [{ knob: 5, name: 'beat' }, { knob: 6, name: 'dive' }, { knob: 7, name: 'glint' }]);
   assert.deepEqual(B.s.qa.controls, B.posted[1].controls);
   assert.equal(B.posted[0].slot, 'B');
   B.posted.splice(0, 1);

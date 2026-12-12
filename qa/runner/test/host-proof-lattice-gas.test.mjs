@@ -11,7 +11,7 @@
 // Nothing is written to the repo: each page's module script runs from a data: URL with absolute imports, and each run
 // loads its own copy of the scene module (26-lattice-gas.mjs?old-N, ?host-N: ESM caches by URL, and the default
 // export is one shared instance per load) and its own clock.js and audio-in.js (require's cache cleared).
-import { entryKnobs } from './entry-knobs.mjs';
+import { entryControls, moveTo, stage3Env } from './entry-knobs.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -253,18 +253,22 @@ function sameFrames(label, old, host) {
   assert.deepEqual(host.bars, old.bars, `${label}: the bars each frame drew`);
   assert.ok(old.rec.frames.slice(1).every(c => c.some(x => x[0] === 'drawArrays' || x[0] === 'drawElements')), `${label}: every frame drew`);
 }
-// __qa: the same fields, and every one the same value (none needs an exception)
-function sameQa(label, old, host) {
+// __qa: the same fields, and every one the same value. One exception, on the set entry only (controls, stage 3): the
+// host there holds the knobs' values itself and __qa.knobs carries each value's place among the scene's ranges, not the
+// old page's knob number, so for the entry __qa.knobs is compared by its values
+const knobValues = k => Object.fromEntries(Object.entries(k || {}).map(([n, x]) => [n, x && typeof x === 'object' ? x.value : x]));
+function sameQa(label, old, host, entry = false) {
   assert.deepEqual(Object.keys(host.qa).sort(), Object.keys(old.qa).sort(), `${label}: the same __qa fields`);
   for (const k of Object.keys(old.qa)) {
-    assert.deepEqual(host.qa[k], old.qa[k], `${label}: __qa.${k}`);
+    if (entry && k === 'knobs') assert.deepEqual(knobValues(host.qa[k]), knobValues(old.qa[k]), `${label}: __qa.knobs, by value`);
+    else assert.deepEqual(host.qa[k], old.qa[k], `${label}: __qa.${k}`);
   }
   assert.equal(host.doc.title, old.doc.title, `${label}: the title`);
   assert.equal(host.doc.els.get('hud').textContent, old.doc.els.get('hud').textContent, `${label}: the HUD line`);
 }
 async function prove(label, query, opts) {
   const old = await runPage('old', query, opts), host = await runPage('host', query, opts);
-  sameFrames(label, old, host); sameQa(label, old, host);
+  sameFrames(label, old, host); sameQa(label, old, host, !!opts.entry);
   return { old, host };
 }
 
@@ -368,7 +372,7 @@ const entryQuery = () => {
   u.searchParams.set('seed', '7');
   return '?' + u.searchParams.toString();
 };
-const KNOB_OF = entryKnobs(SET, ENTRY);   // the entry's map, as the page resolves it (entry-knobs.mjs)
+const CONTROL_OF = entryControls(SET, ENTRY);   // the entry's map, as the page resolves it (entry-knobs.mjs; controls stage 3)
 const showEnv = (time, search) => {
   const chans = [], Clock = require(CLOCK);
   class FakeChannel { constructor(name) { this.name = name; this.onmessage = null; chans.push(this); } postMessage() {} close() {} }
@@ -385,9 +389,9 @@ const showEnv = (time, search) => {
   const AC = globalThis.AudioContext;
   AC.prototype.createMediaStreamSource = function (stream) { return { stream, connect() {}, disconnect() {} }; };
   return { pub, chans, knobs: Array(8).fill(null), globals: { BroadcastChannel: FakeChannel, navigator, location: { search } },
-    feed() { pub.setKnobs(this.knobs); pub.tick(); } };
+    ...stage3Env(pub), feed() { pub.setKnobs(this.knobs); this.feedFaders(); pub.tick(); } };
 };
-const proveEntry = (label, extra, frames, steps) => prove(label, entryQuery() + extra, { frames, env: showEnv, steps });
+const proveEntry = (label, extra, frames, steps) => prove(label, entryQuery() + extra, { frames, env: showEnv, steps, entry: true });
 
 test('host proof 26, the set entry: two bars on the shared clock and the line input, all four triggers', async () => {
   const { old } = await proveEntry('entry bar', '', 240, pressAll);
@@ -408,19 +412,22 @@ test('host proof 26, the set entry: no-beat mode (&qaConfidence=0), one second',
   framesCompared.push('entry no-beat: 60 frames');
 });
 
-// each knob the entry names, plus the beat (beatKnob=1 from the defaults), at both ends: the conductor's row holds
-// 0.5 from the start, then the end from frame 10, through the pick-up
-test('host proof 26, the set entry: its knobs are the ones these tests turn', () => {
-  assert.deepEqual(KNOB_OF, { density: 2, splash: 3, mix: 4 }); assert.equal(SET.defaults.beatKnob, '1');
+// the beat, the density and the two knobs stage 1 recorded, at both ends from frame 10 (controls, stage 3: the beat on
+// the slot's 2nd fader, the density, its amount, on the 3rd, the knobs relative, turned all the way)
+test('host proof 26, the set entry: its controls are the ones these tests move', () => {
+  assert.deepEqual([CONTROL_OF.beat, CONTROL_OF.density, CONTROL_OF.splash, CONTROL_OF.mix, CONTROL_OF.tempo], ['fader2', 'fader3', 'knob1', 'knob2', 'knob3']);
 });
-for (const [knob, n] of [['beat', 1], ...Object.entries(KNOB_OF)]) for (const v of [0, 1]) {
-  test(`host proof 26, the set entry: knob ${n} (${knob}) at ${v}, from the conductor`, async () => {
+const OLD_KNOB = { beat: 1, density: 2, splash: 3, mix: 4 };   // the old page's own defaults (it reads no map)
+for (const knob of ['beat', 'density', 'splash', 'mix']) for (const v of [0, 1]) {
+  test(`host proof 26, the set entry: ${CONTROL_OF[knob]} (${knob}) at ${v}, from the conductor`, async () => {
+    // the old page on its own knob numbers (0.5 from the start, through its pick-up), the host by its stage 3 control
+    const n = OLD_KNOB[knob];
     const { old } = await proveEntry(`entry ${knob}Knob=${v}`, '', 30, ({ i, shared }) => {
       if (i === 0) shared.knobs[n - 1] = 0.5;
-      if (i === 10) shared.knobs[n - 1] = v;
+      if (i === 10) { shared.knobs[n - 1] = v; moveTo(shared, CONTROL_OF[knob], v); }
     });
     if (knob === 'beat') assert.equal(old.qa.beat.g, v ? 3 : 0); else assert.equal(old.qa.knobs[knob].value, v);
-    framesCompared.push(`entry knob ${n}=${v}: 30 frames`);
+    framesCompared.push(`entry ${CONTROL_OF[knob]} (${knob})=${v}: 30 frames`);
   });
 }
 

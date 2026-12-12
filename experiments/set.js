@@ -30,8 +30,8 @@
   const PAGE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.html$/;   // a page next to set.html: no folders, no other sites
   const KEY = /^[A-Za-z][A-Za-z0-9_-]*$/;
   const scalar = v => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean';
-  // controls, stages 1-2 (docs/CELLULAR_VIZ_BRIEF_CONTROLS.md): a map names knob1-4 and button1-4; faders, pad come later
-  const HOST_PAGE = 'scene.html', MAP_CONTROL = /^(?:knob|button)[1-4]$/, MAP_NAME = /^[a-z][a-zA-Z0-9]*$/;
+  // controls, stages 1-3 (docs/CELLULAR_VIZ_BRIEF_CONTROLS.md): a map names knob1-12, fader2-4 and button1-4; the pad comes later
+  const HOST_PAGE = 'scene.html', MAP_CONTROL = /^(?:knob(?:[1-9]|1[0-2])|fader[2-4]|button[1-4])$/, MAP_NAME = /^[a-z][a-zA-Z0-9]*$/;
   // a hosted entry gets ?map=, but one that still names its own *Knob params (the test set's scenes, which declare no
   // CONTROLS yet) is opened as before
   const mapped = sc => sc.page === HOST_PAGE && (sc.map !== undefined || !Object.keys(sc.query || {}).some(k => k !== 'beatKnob' && /Knob$/.test(k)));
@@ -67,7 +67,7 @@
         if (s.page !== HOST_PAGE) errs.push(`${at}: only a scene on the scene host (${HOST_PAGE}) has a map; this page reads *Knob params`);
         else if (!s.map || typeof s.map !== 'object' || Array.isArray(s.map)) errs.push(`${at}: must be an object like { "knob2": "speed" }`);
         else for (const [k, v] of Object.entries(s.map)) {
-          if (!MAP_CONTROL.test(k)) errs.push(`${at}.${k}: stage 2 maps knob1-knob4 and button1-button4 only (faders and the pad come in stage 3)`);
+          if (!MAP_CONTROL.test(k)) errs.push(`${at}.${k}: a map names knob1-knob12, fader2-fader4 and button1-button4 (fader1 is the slot's level; the pad comes in stage 4)`);
           if (v !== null && !(typeof v === 'string' && MAP_NAME.test(v))) errs.push(`${at}.${k}: a control's name like "speed", or null for nothing`);
         }
       }
