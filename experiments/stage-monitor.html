@@ -37,6 +37,7 @@ html, body { margin: 0; background: #0b0b0b; color: #bbb; font: 13px ui-monospac
 .ctl div { display: flex; align-items: center; gap: 8px; height: 16px; font-size: 12px; }
 .ctl .k { width: 44px; color: #888; }
 .ctl .n { width: 110px; color: #ddd; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ctl .note { height: auto; color: #ddd; white-space: normal; }   /* the whole line, never clipped */
 .ctl .bar i { background: #6af; }
 #picB .ctl .bar i { background: #f93; }
 .ctl .mark { min-width: 34px; color: #888; }
@@ -160,7 +161,7 @@ html, body { margin: 0; background: #0b0b0b; color: #bbb; font: 13px ui-monospac
     p.ctlSeq = seq;
     p.ctl.textContent = '';
     // controls, stage 3: a scene not on the host keeps its beat strength on knob 1 (the brief: say so under its picture)
-    if (seq === 'not hosted') { const row = document.createElement('div'); row.className = 'n'; row.textContent = M.NOT_HOSTED; p.ctl.appendChild(row); return; }
+    if (seq === 'not hosted') { const row = document.createElement('div'); row.className = 'note'; row.textContent = M.NOT_HOSTED; p.ctl.appendChild(row); return; }
     for (const r of M.controlRows(snap)) {
       const row = document.createElement('div'), k = document.createElement('span'), n = document.createElement('span');
       const bar = document.createElement('span'), fill = document.createElement('i'), pct = document.createElement('span');

@@ -431,6 +431,15 @@ for (const knob of ['beat', 'density', 'splash', 'mix']) for (const v of [0, 1])
   });
 }
 
+// review #502: the tempo (steps a beat) is read from the page's macro table; its knob moves it there
+test('host proof 26, the set entry: the tempo on knob 3 moves the page\'s steps a beat', async () => {
+  for (const v of [0, 1]) {
+    const host = await runPage('host', entryQuery(), { frames: 20, env: showEnv, steps: ({ i, shared }) => { if (i === 10) moveTo(shared, CONTROL_OF.tempo, v); } });
+    const m = host.qa.macros.find(x => x.name === 'tempo');
+    assert.deepEqual([m.value, m.shown], [v, v ? '16' : '2'], `tempo (${CONTROL_OF.tempo}) at ${v}: the page's steps a beat`);
+  }
+});
+
 test('host proof 26: totals', () => {
   assert.ok(callsCompared > 0);
   console.log(`# compared ${callsCompared} GL calls; ${framesCompared.join('; ')}`);

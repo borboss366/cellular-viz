@@ -86,8 +86,9 @@
   function controlRows(snap) {
     if (!snap || !Array.isArray(snap.controls)) return [];
     return snap.controls.filter(c => c && typeof c.name === 'string').map(c => ({ control: ascii(c.control), name: ascii(c.name), label: ascii(c.label),
-      pct: typeof c.value === 'number' && Number.isFinite(c.value) ? Math.round(Math.max(0, Math.min(1, c.value)) * 100) : null,
-      text: typeof c.value === 'string' || typeof c.value === 'boolean' ? ascii(c.value) : null }));
+      // a choice shows the value it chose (0.5, 1, 2 are values, not a position), a range a bar
+      pct: c.kind !== 'choice' && typeof c.value === 'number' && Number.isFinite(c.value) ? Math.round(Math.max(0, Math.min(1, c.value)) * 100) : null,
+      text: c.kind === 'choice' ? (c.value == null ? null : ascii(c.value)) : typeof c.value === 'string' || typeof c.value === 'boolean' ? ascii(c.value) : null }));
   }
   const NOT_HOSTED = 'not on the scene host: beat strength on knob 1, its knobs as before';
   function buttonRows(snap) {

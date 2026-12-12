@@ -255,6 +255,10 @@ test('controls 3, the monitor\'s message: window.__controls at most every 250 ms
   assert.deepEqual(MonitorLib.controlRows(null), []);
   assert.deepEqual(MonitorLib.controlRows({ controls: [{ control: 'knob2', name: 'xé', value: NaN }] }), [{ control: 'knob2', name: 'x', label: '', pct: null, text: null }], 'plain ASCII, no value: no bar');
   assert.deepEqual(MonitorLib.controlRows({ controls: [{ control: 'knob6', name: 'colours', value: 'warm' }] }).map(x => [x.pct, x.text]), [[null, 'warm']], 'a choice shows its value');
+  assert.deepEqual(MonitorLib.controlRows({ controls: [{ control: 'knob6', name: 'zoom', kind: 'choice', value: 2 }, { control: 'knob7', name: 'zoom2', kind: 'choice', value: null }] }).map(x => [x.pct, x.text]), [[null, '2'], [null, null]], 'a numeric choice shows its value, not a bar (review #502)');
+  const mon = fs.readFileSync(new URL('../../../experiments/stage-monitor.html', import.meta.url), 'utf8');
+  assert.match(mon, /className = 'note'; row\.textContent = M\.NOT_HOSTED/, 'the notice is not a name cell (110 px, clipped)');
+  assert.match(mon, /\.ctl \.note \{[^}]*white-space: normal/, 'the notice wraps (review #502)');
   const layer = { contentWindow: { __slot: { frame: { contentWindow: win } } } };
   assert.equal(MonitorLib.sceneControls(layer), win.__controls);
   assert.equal(MonitorLib.sceneControls({ contentWindow: { __slot: { frame: { contentWindow: {} } } } }), null);

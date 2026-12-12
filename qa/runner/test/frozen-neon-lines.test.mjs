@@ -383,6 +383,16 @@ for (const knob of ['beat', 'thick']) for (const v of [0, 1]) {
   });
 }
 
+// review #502: the macros the page reads from its own table (shape rate, glow, lines, trails) move with their knobs
+// (no record: a moved macro is a new picture; the proof is that the scene's table and its frame have the value)
+test('frozen 16, the set entry: a knob on a macro moves the scene\'s own macro (shape rate on knob 2, trails on knob 5)', async () => {
+  for (const [name, i] of [['shapeRate', 0], ['trails', 3]]) for (const v of [0, 1]) {
+    const host = await runPage(entryQuery() + '&seed=7', { frames: 20, env: showEnv, steps: ({ i: f, shared }) => { if (f === 10) moveTo(shared, CONTROL_OF[name], v); } });
+    assert.equal(host.qa.macros[i].value, v, `${name} (${CONTROL_OF[name]}) at ${v}: the scene's macro table`);
+    if (name === 'trails') assert.equal(host.qa.metrics.trail, v * 0.97, `trails at ${v}: the frame drew with it`);
+  }
+});
+
 test('frozen 16: totals, every recorded case run', () => {
   assert.ok(callsCompared > 0);
   record.finish('16 Neon Lines on the scene host (scene.html?s=16-neon-lines), the host side of host-proof-neon-lines: frozen-neon-lines.test.mjs');

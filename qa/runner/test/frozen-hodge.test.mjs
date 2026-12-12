@@ -475,6 +475,16 @@ test('frozen 16b, red-check: conductor messages held back ten frames around a kn
   await red({ hostEnv: [5, 15] }, /case "entry diveKnob=1": frame \d+ differs from the record/);
 });
 
+// review #502: the page's macros (shape rate, spin, tiles, oil trails) move with their knobs; no record (a moved
+// macro is a new picture): the page's own macro table has the value
+test('frozen 16b, the set entry: a knob on a macro moves the page\'s own macro (shape rate on knob 2, oil trails on knob 5)', async () => {
+  for (const [name, slot] of [['shapeRate', 'macro1'], ['trail', 'macro4']]) for (const v of [0, 1]) {
+    const host = await runPage(entryQuery(), { frames: 20, env: showEnv, steps: ({ i, shared }) => { if (i === 10) moveTo(shared, CONTROL_OF[name], v); } });
+    const m = host.qa.macros[slot];
+    assert.deepEqual([m.value, m.param], [v, v * m.max], `${name} (${CONTROL_OF[name]}) at ${v}: the page's macro and its param`);
+  }
+});
+
 test('frozen 16b: totals, every recorded case run', () => {
   assert.ok(glCompared > 0);
   assert.ok(energyFrames > 600, `the energy probe saw the line input step once a frame (${energyFrames} frames)`);
