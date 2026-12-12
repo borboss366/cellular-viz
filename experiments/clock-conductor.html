@@ -53,6 +53,12 @@
   every 16 ms and always the last value; it answers every { type: 'mix-ask', v: 1 } with the present values, and
   nothing before a mix fader has moved (the device does not report positions: the stage keeps its start A 1, B 0).
   The "mix" line under the slot knobs shows the levels 0-100.
+  Controls, stage 3 (docs/CELLULAR_VIZ_BRIEF_CONTROLS.md, "Positions"): the knobs run in relative mode. Each step goes out
+  as { type: 'step', slot, control: knob1-12, steps, delta } (publisher.step; conductor.mjs stepControl, delta = steps /
+  the knob turn, ?knobTurn= or kept, 64 by default) and the scene host holds the value. Row 1 also keeps a position for
+  the scenes not on the host (their beat on knob 1). All 8 faders go to the scenes (publisher.setFaders, 0..1), kept in
+  localStorage so a reload of this page keeps where they stand: the slot's 2nd fader is its scene's beat strength, the
+  3rd its amount, the 4th what its map gives it. A touched knob or fader shows its name and value on the device's display.
   Shared clock: the output clock is published for ?clock=shared scenes (clock.js Clock.publish, BroadcastChannel
   'cellular-viz-clock'): beats, bpm, bar at most 20 Hz, every jump and hand fix as an event.
 -->
@@ -533,6 +539,7 @@ function onControls(msg) {
   slotControls[c.slot] = c;
   showControls();
   pushLeds();
+  if (touched && touched.slot === c.slot && performance.now() - touched.at < 1500) show(C.knobShow(touched.slot, touched.control, slotControls, touched.pos));
 }
 showControls();
 // the stage's mix (stage.html): faders 1 / 5 -> { type: 'mix' } on this channel object, which other windows hear
@@ -541,10 +548,29 @@ const mix = C.mixState();
 const mixOut = C.mixSender({ post: m => { try { controlsChannel.postMessage(m); } catch (e) { /* closed */ } },
   now: () => performance.now(), setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: h => clearTimeout(h),
   hidden: () => document.hidden });
+// controls, stage 3: every fader to the scenes (0..1), remembered here across a reload; the touched one on the display
+let faderPos = C.fadersFrom(pageStorage ? (() => { try { return pageStorage.getItem(C.FADERS_KEY); } catch (e) { return null; } })() : null);
+if (faderPos.some(x => x !== null)) publisher.setFaders(faderPos);
+const show = lines => { if (lines && controller) { try { controller.show(lines[0], lines[1]); } catch (e) { /* never in the way */ } } };
 function onFader(n, raw) {
+  faderPos[n - 1] = C.faderLevel(raw);
+  publisher.setFaders(faderPos);
+  try { if (pageStorage) pageStorage.setItem(C.FADERS_KEY, JSON.stringify(faderPos)); } catch (e) { /* not kept */ }
+  show(C.faderShow(n, raw, slotControls, v => Clock.beatGain(v)));
   if (!mix.fader(n, raw)) return;
   $('mix').textContent = C.mixLine(mix);
   if (controlsChannel) mixOut.send(mix.message());
+}
+// a relative knob: the step to its slot's scene; the display shows its name now and its new value when the slot reports it
+let knobTurn = C.KNOB_TURN;
+try { knobTurn = C.knobTurnOf(location.search, pageStorage ? pageStorage.getItem(C.KNOB_TURN_KEY) : null); if (new URLSearchParams(location.search).has('knobTurn') && pageStorage) pageStorage.setItem(C.KNOB_TURN_KEY, String(knobTurn)); } catch (e) { /* the default */ }
+let touched = null;
+function onStep(row, column, steps) {
+  const k = C.stepControl(row, column);
+  if (!k) return;
+  publisher.step(k.slot, k.control, steps, steps / knobTurn);
+  touched = { ...k, at: performance.now(), pos: row === 1 && controller ? controller.knobs[column - 1] : null };
+  show(C.knobShow(k.slot, k.control, slotControls, touched.pos));
 }
 function onChannel(msg) {
   const answer = mix.answer(msg);
@@ -555,7 +581,7 @@ if (controlsChannel) {
   controlsChannel.onmessage = e => onChannel(e && e.data);
   try { controlsChannel.postMessage(C.CONTROLS_ASK); } catch (e) { /* no slot window yet: it sends on its first scene */ }
 }
-const controller = MidiController.create({ clock, lastFix: () => lastFixShort, storage: pageStorage, toggleAutoHold, onKnob, onSlot, onFader, onSceneButton,
+const controller = MidiController.create({ clock, lastFix: () => lastFixShort, storage: pageStorage, toggleAutoHold, onKnob, onSlot, onFader, onSceneButton, onStep, knobTurn,
   onSource: dir => pickSource(dir, 'controller'),   // upper 5 / 6: the previous / next beat source (the user, 27 Nov)
   // Record / Play (3 Dec): the same panic() as B / ` / Clear; the LEDs read panicSent, wherever it was set
   onPanic: mode => panic(mode), panicMode: () => panicSent,

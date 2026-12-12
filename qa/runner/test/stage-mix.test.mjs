@@ -224,7 +224,8 @@ test('the conductor page wires it: onFader to the controller, the mix on its own
   assert.match(HTML, /MidiController\.create\(\{[^\n]*onKnob, onSlot, onFader,/);
   assert.match(HTML, /const mix = C\.mixState\(\);/);
   assert.match(HTML, /C\.mixSender\(\{ post: m => \{ try \{ controlsChannel\.postMessage\(m\); \}/);
-  assert.match(HTML, /function onFader\(n, raw\) \{\s*if \(!mix\.fader\(n, raw\)\) return;\s*\$\('mix'\)\.textContent = C\.mixLine\(mix\);\s*if \(controlsChannel\) mixOut\.send\(mix\.message\(\)\);/);
+  // controls, stage 3: every fader to the scenes first (kept, on the display), then the mix as before
+  assert.match(HTML, /function onFader\(n, raw\) \{[^}]*publisher\.setFaders\(faderPos\);[\s\S]*?if \(!mix\.fader\(n, raw\)\) return;\s*\$\('mix'\)\.textContent = C\.mixLine\(mix\);\s*if \(controlsChannel\) mixOut\.send\(mix\.message\(\)\);/);
   assert.match(HTML, /const answer = mix\.answer\(msg\);\s*if \(answer && controlsChannel\) \{ try \{ controlsChannel\.postMessage\(answer\); \}/);
   assert.match(HTML, /controlsChannel\.onmessage = e => onChannel\(e && e\.data\);/);
   assert.match(HTML, /<small id="mix"[^>]*>mix \(faders 1 \/ 5\): not moved yet/);

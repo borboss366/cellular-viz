@@ -144,6 +144,11 @@
 //   panic(mode) sends { type: 'panic', v: 1, t, mode: blackout|calm|clear } on the same channel (panic.js in every scene)
 //   slot(slot, dir) sends { type: 'slot', v: 1, t, slot: 'A'|'B', dir: -1|1 } for the slot windows (slot.html); scenes ignore it
 //   button(slot, n, down) sends { type: 'button', v: 1, t, slot, n: 1-4, down } (controls, stage 2): a receiver hands it to clock.onButton
+//   step(slot, control, steps, delta) sends { type: 'step', v: 1, t, slot, control: 'knob1'-'knob12', steps, delta } (controls, stage 3:
+//     a relative knob turned; delta = steps over the conductor's knob turn): a receiver hands it to clock.onStep
+//   setFaders(values) sends { type: 'faders', v: 1, t, faders: [8 x (0..1 | null)] } like setKnobs (20 Hz, and riding on every
+//     clock message once one is known); a scene reads clock.faders or clock.fader(n), n 1-8 (controls, stage 3: the
+//     device reports a fader only when it moves, so the conductor remembers them and a scene takes them at its start)
 //
 // Booking under long frames (#95, 31 Oct): read() and hitsDue() call schedule() first, at most once per frame, so a
 // frame longer than the 25 ms timer can't push the booking past its look-ahead; the look-ahead is
@@ -385,7 +390,7 @@
       ours: null, ext: null, extId: null, sources: new Map() } : null;   // the picked beat source (see the header)
     // shared: the flywheel from the conductor's messages (see the header)
     const shared = source === 'shared' ? { state: 'waiting', model: null, pending: 0, slewAt: null, lastMsg: null, msgs: 0, jumpsIn: 0,
-      lastErrMs: null, lost: false, step: null, lastBooked: -Infinity, skipped: 0, channel: null, link: null, levels: null, levelsAt: null, levelsIn: 0, badge: null, stateLog: [], fixedOffset: null, knobs: new Array(KNOBS).fill(null), knobMsgs: 0 } : null;
+      lastErrMs: null, lost: false, step: null, lastBooked: -Infinity, skipped: 0, channel: null, link: null, levels: null, levelsAt: null, levelsIn: 0, badge: null, stateLog: [], fixedOffset: null, knobs: new Array(KNOBS).fill(null), knobMsgs: 0, faders: new Array(KNOBS).fill(null) } : null;
     if (shared) {   // ?offset=<ms> on a scene's URL (or opts.offset) wins over the publisher's offsetMs
       const v = parseFloat(opts.offset !== undefined ? opts.offset : queryParam('offset'));
       if (Number.isFinite(v)) shared.fixedOffset = v;
@@ -845,9 +850,12 @@
         if (!shared || !msg || typeof msg !== 'object') return;
         // the conductor's knobs: their own message, or riding on a clock message; stored even before Play
         if (msg.type === 'knobs' || msg.type === 'clock') { const k = knobList(msg.knobs); if (k) { shared.knobs = k; shared.knobMsgs++; } }
+        if (msg.type === 'faders' || msg.type === 'clock') { const f = knobList(msg.faders); if (f) shared.faders = f; }   // controls, stage 3
         // the conductor's levels (levels.js): kept for audio-in's ?audio=shared, intensity only, never the beat
         if (msg.type === 'levels') { if (Number.isFinite(msg.t) && Array.isArray(msg.bands)) { shared.levels = msg; shared.levelsAt = epochNow(); shared.levelsIn++; } return; }
         if (msg.type === 'button') { if (typeof this.onButton === 'function') this.onButton(msg); return; }   // the scene host's (controls, stage 2)
+        if (msg.type === 'step') { if (typeof this.onStep === 'function') this.onStep(msg); return; }   // the scene host's (controls, stage 3)
+        if (msg.type === 'faders') return;
         if (!this.ctx) return;
         if (msg.type === 'jump') return this.sharedJump(msg);
         if (msg.type !== 'clock' || !(msg.bpm > 0) || !Number.isFinite(msg.beats) || !Number.isFinite(msg.t)) return;
@@ -945,6 +953,9 @@
       // a conductor wall time (ms) -> this page's audio time (s), raw: for a kick's own time (?audio=shared)
       heardAt(te) { return shared && this.ctx && Number.isFinite(te) ? this.sharedHeard(te) : null; },
       knob(n) { return shared && Number.isInteger(n) && n >= 1 && n <= KNOBS ? shared.knobs[n - 1] : null; },
+      // the conductor's faders (controls, stage 3): 8 positions 0..1, null until known; fader(n) for n 1-8
+      get faders() { return shared ? shared.faders.slice() : new Array(KNOBS).fill(null); },
+      fader(n) { return shared && Number.isInteger(n) && n >= 1 && n <= KNOBS ? shared.faders[n - 1] : null; },
       // the beat knob's gain (see the header): 1 until knob n is known, 0 at the bottom, 3 at the top
       beatGain(n) { return beatGain(shared && Number.isInteger(n) && n >= 1 && n <= KNOBS ? shared.knobs[n - 1] : null); },
       get sharedState() {
@@ -1378,7 +1389,7 @@
     const now = opts.epochNow || epochNowDefault;
     const pub = {
       sent: 0, events: 0, last: -Infinity, timer: 0, seenJumps: clock.jumps ? clock.jumps.length : 0,
-      knobs: null, knobsSent: 0, knobsDirty: false, knobsLast: -Infinity,
+      knobs: null, knobsSent: 0, knobsDirty: false, knobsLast: -Infinity, faders: null, fadersSent: 0, fadersDirty: false, fadersLast: -Infinity,
       // the controller's pot row 1: 8 values (0..1 or null); a change goes out at once, or within 50 ms (20 Hz)
       setKnobs(values) {
         const k = knobList(values);
@@ -1394,8 +1405,32 @@
         post(m); this.knobsSent++; this.knobsLast = e; this.knobsDirty = false;
         return m;
       },
+      // the controller's faders (controls, stage 3): 8 positions (0..1 or null), as setKnobs
+      setFaders(values) {
+        const f = knobList(values);
+        if (!f || (this.faders && f.every((x, i) => x === this.faders[i]))) return false;
+        this.faders = f; this.fadersDirty = true;
+        this.sendFaders();
+        return true;
+      },
+      sendFaders() {
+        const e = now();
+        if (!this.fadersDirty || e - this.fadersLast < SHARED_PUBLISH_MS - 1) return null;
+        const m = { type: 'faders', v: 1, t: e, faders: this.faders.slice() };
+        post(m); this.fadersSent++; this.fadersLast = e; this.fadersDirty = false;
+        return m;
+      },
+      // a relative knob (controls, stage 3): slot 'A' | 'B', its control 'knob1'-'knob12', the device's steps and the value's change
+      step(slot, control, steps, delta) {
+        if ((slot !== 'A' && slot !== 'B') || !/^knob([1-9]|1[0-2])$/.test(control) || !Number.isFinite(steps) || !Number.isFinite(delta)) return null;
+        const m = { type: 'step', v: 1, t: now(), slot, control, steps, delta };
+        post(m); this.steps++;
+        return m;
+      },
+      steps: 0,
       tick() {
         if (this.knobsDirty) this.sendKnobs();   // a change held back by the 20 Hz limit (also before Play)
+        if (this.fadersDirty) this.sendFaders();
         if (!clock.ctx || !clock.playing) return null;
         const e = now(), h = clock.now({ raw: true });
         for (; this.seenJumps < clock.jumps.length; this.seenJumps++) {   // every jump and hand fix, as it lands
@@ -1410,6 +1445,7 @@
         const m = { type: 'clock', v: 1, t: e, beats: r.beats, bpm: r.bpm, phase: r.phase, bar: r.bar, beatInBar: r.beatInBar,
           bpb: clock.settings ? clock.settings.bpb : 4, confidence: r.confidence, state: ts && ts.state ? ts.state : 'locked', offsetMs: clock.visualOffsetMs || 0 };
         if (this.knobs) m.knobs = this.knobs.slice();   // a scene opened later gets them at once
+        if (this.faders) m.faders = this.faders.slice();
         post(m); this.sent++; this.last = e;
         return m;
       },
