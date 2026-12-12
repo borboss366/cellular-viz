@@ -1,0 +1,344 @@
+{
+  "version": 1,
+  "id": "39-psy-pulse",
+  "page": "scene",
+  "note": "39 Psy Pulse, on the scene host: scene.html?s=39-psy-pulse, knobs beat 1, swing 2, haze 3, disc 4; the extras range (macro 4, slider and ?extras=); buttons turn, pulse, freeze (hold), flock, puff (the box has no controller: the variants set the macros through ?swing= / ?haze= / ?disc=). A night sky under UV light seen from below: four emitters on the bottom edge throw cobalt and magenta beam fans and green / cyan lasers up through drifting indigo haze, a pleated spoked disc turns in the upper middle, twinkling points strung in arcs round it, black silhouettes (mounds, stepped rocks, mushrooms, a forked branch; our own shapes) rim-lit magenta / cobalt. Kick: the fans swing (a velocity, each kick the other way), the emitters flare locally, one ring leaves the disc; snare: the lasers slide to new angles. Bar: the wash goes magenta to cobalt and back, green and cyan lasers trade every two beats. Round 2 (the user, 12 Dec): the wheel turns (spokes one way, tooth rings the other, a push on the kick that coasts out, the spokes breathe), the sky is a domain-warped psychedelic gradient (magenta, violet, cobalt, teal, mixed in Oklab, turning once a section, lightness steady), trees and mushrooms sway and squash with seeded delays and spores rise off the caps, vultures glide across about every 8-16 bars, gnomes hop on the front line landing on beats, smoke puffs curl up and fade at seeded places. Every 16 bars the layout moves (default, open sky, default, portal) with a small amber bloom at the turn. Stills: 8 frames across one bar on every run; both ends of each knob (g0/g3, swing0/1, haze0/1, disc0/1, extras0/1; the other ends are the defaults); no-beat (?qaConfidence=0). Shared passes: the defaults only (g1). The default pass is off because scene.html with no ?s= is not a scene.",
+  "params": {
+    "s": "39-psy-pulse",
+    "capture": "1",
+    "labels": "0",
+    "seed": "1",
+    "beatKnob": "1",
+    "swingKnob": "2",
+    "hazeKnob": "3",
+    "discKnob": "4"
+  },
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "g1",
+      "params": {}
+    },
+    {
+      "name": "g0",
+      "params": {
+        "beatGain": 0
+      }
+    },
+    {
+      "name": "g3",
+      "params": {
+        "beatGain": 3
+      }
+    },
+    {
+      "name": "nobeat",
+      "params": {
+        "qaConfidence": 0
+      }
+    },
+    {
+      "name": "swing0",
+      "params": {
+        "swing": 0
+      }
+    },
+    {
+      "name": "swing1",
+      "params": {
+        "swing": 1
+      }
+    },
+    {
+      "name": "haze0",
+      "params": {
+        "haze": 0
+      }
+    },
+    {
+      "name": "haze1",
+      "params": {
+        "haze": 1
+      }
+    },
+    {
+      "name": "disc0",
+      "params": {
+        "disc": 0
+      }
+    },
+    {
+      "name": "disc1",
+      "params": {
+        "disc": 1
+      }
+    },
+    {
+      "name": "extras0",
+      "params": {
+        "extras": 0
+      }
+    },
+    {
+      "name": "extras1",
+      "params": {
+        "extras": 1
+      }
+    }
+  ],
+  "shared": {
+    "variants": [
+      "g1"
+    ],
+    "default": false
+  },
+  "values": {
+    "g": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
+    "w": "__qa.psy && __qa.psy.w !== undefined && __qa.psy.w !== null ? __qa.psy.w : -1",
+    "kicks": "__qa.psy && __qa.psy.kicks !== undefined && __qa.psy.kicks !== null ? __qa.psy.kicks : -1",
+    "snares": "__qa.psy && __qa.psy.snares !== undefined && __qa.psy.snares !== null ? __qa.psy.snares : -1",
+    "rings": "__qa.psy && __qa.psy.rings !== undefined && __qa.psy.rings !== null ? __qa.psy.rings : -1",
+    "swingPeak": "__qa.psy && __qa.psy.swingPeak !== undefined && __qa.psy.swingPeak !== null ? __qa.psy.swingPeak : -1",
+    "flarePeak": "__qa.psy && __qa.psy.flarePeak !== undefined && __qa.psy.flarePeak !== null ? __qa.psy.flarePeak : -1",
+    "greenFlips": "__qa.psy && __qa.psy.greenFlips !== undefined && __qa.psy.greenFlips !== null ? __qa.psy.greenFlips : -1",
+    "layout": "__qa.psy && __qa.psy.layout !== undefined && __qa.psy.layout !== null ? __qa.psy.layout : -1",
+    "swing": "__qa.psy && __qa.psy.swing !== undefined && __qa.psy.swing !== null ? __qa.psy.swing : -1",
+    "haze": "__qa.psy && __qa.psy.haze !== undefined && __qa.psy.haze !== null ? __qa.psy.haze : -1",
+    "spokes": "__qa.psy && __qa.psy.spokes !== undefined && __qa.psy.spokes !== null ? __qa.psy.spokes : -1",
+    "swingCap": "__qa.comfort ? __qa.comfort.SWING_CAP : -1",
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
+    "hops": "__qa.psy && __qa.psy.hops !== undefined && __qa.psy.hops !== null ? __qa.psy.hops : -1",
+    "puffs": "__qa.psy && __qa.psy.puffs !== undefined && __qa.psy.puffs !== null ? __qa.psy.puffs : -1",
+    "flocks": "__qa.psy && __qa.psy.flocks !== undefined && __qa.psy.flocks !== null ? __qa.psy.flocks : -1",
+    "wheelPeak": "__qa.psy && __qa.psy.wheelPeak !== undefined && __qa.psy.wheelPeak !== null ? __qa.psy.wheelPeak : -1",
+    "extras": "__qa.psy && __qa.psy.extras !== undefined && __qa.psy.extras !== null ? __qa.psy.extras : -1"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.capture",
+      "equals": 1,
+      "name": "capture=1: the capture layout is on"
+    },
+    {
+      "metric": "value.g",
+      "equals": 0,
+      "variant": "g0",
+      "name": "?beatGain=0: g 0"
+    },
+    {
+      "metric": "value.g",
+      "equals": 3,
+      "variant": "g3",
+      "name": "?beatGain=3: g 3 (the top of the beat knob)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "nobeat",
+        "swing0",
+        "swing1",
+        "haze0",
+        "haze1",
+        "disc0",
+        "disc1",
+        "extras0",
+        "extras1"
+      ],
+      "name": "no knob turned: g 1"
+    },
+    {
+      "metric": "value.kicks",
+      "min": 8,
+      "variant": "g1",
+      "name": "the clock's kicks reach the scene"
+    },
+    {
+      "metric": "value.snares",
+      "min": 4,
+      "variant": "g1",
+      "name": "the clock's snares reach the scene (the lasers step)"
+    },
+    {
+      "metric": "value.rings",
+      "min": 8,
+      "variant": [
+        "g1",
+        "g3",
+        "swing0",
+        "swing1",
+        "haze0",
+        "haze1",
+        "disc0",
+        "disc1",
+        "extras0",
+        "extras1"
+      ],
+      "name": "a ring off the disc on each kick"
+    },
+    {
+      "metric": "value.swingPeak",
+      "min": 0.15,
+      "variant": "g1",
+      "name": "g 1: the fans swing on the kick"
+    },
+    {
+      "metric": "value.flarePeak",
+      "min": 0.5,
+      "variant": "g1",
+      "name": "g 1: the emitters flare on the kick"
+    },
+    {
+      "metric": "value.swingPeak",
+      "max": 0,
+      "variant": "g0",
+      "name": "g 0: no swing"
+    },
+    {
+      "metric": "value.flarePeak",
+      "max": 0,
+      "variant": "g0",
+      "name": "g 0: no flare"
+    },
+    {
+      "metric": "value.rings",
+      "max": 0,
+      "variant": "g0",
+      "name": "g 0: no rings"
+    },
+    {
+      "metric": "value.swingPeak",
+      "max": 0.6,
+      "name": "the swing never over its cap (0.6 rad)"
+    },
+    {
+      "metric": "value.flarePeak",
+      "max": 1.5,
+      "name": "the flare never over its cap (1.5)"
+    },
+    {
+      "metric": "value.greenFlips",
+      "min": 4,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "swing0",
+        "swing1",
+        "haze0",
+        "haze1",
+        "disc0",
+        "disc1",
+        "extras0",
+        "extras1"
+      ],
+      "name": "green and cyan trade every two beats"
+    },
+    {
+      "metric": "value.layout",
+      "equals": 0.5,
+      "variant": "g1",
+      "name": "the first section is the default layout"
+    },
+    {
+      "metric": "value.w",
+      "max": 0.1,
+      "variant": "nobeat",
+      "name": "?qaConfidence=0: the beat effects fade out"
+    },
+    {
+      "metric": "value.swing",
+      "equals": 0.3,
+      "variant": "swing0",
+      "name": "swing 0 reaches the scene"
+    },
+    {
+      "metric": "value.swing",
+      "equals": 1.9,
+      "variant": "swing1",
+      "name": "swing 1 reaches the scene"
+    },
+    {
+      "metric": "value.haze",
+      "equals": 0.35,
+      "variant": "haze0",
+      "name": "haze 0 reaches the scene"
+    },
+    {
+      "metric": "value.haze",
+      "equals": 1.7,
+      "variant": "haze1",
+      "name": "haze 1 reaches the scene"
+    },
+    {
+      "metric": "value.spokes",
+      "equals": 24,
+      "variant": "disc0",
+      "name": "disc 0 reaches the scene"
+    },
+    {
+      "metric": "value.spokes",
+      "equals": 48,
+      "variant": "disc1",
+      "name": "disc 1 reaches the scene"
+    },
+    {
+      "metric": "value.wheelPeak",
+      "min": 0.15,
+      "variant": "g1",
+      "name": "g 1: the kick pushes the wheel's spin"
+    },
+    {
+      "metric": "value.wheelPeak",
+      "max": 0,
+      "variant": "g0",
+      "name": "g 0: no push"
+    },
+    {
+      "metric": "value.hops",
+      "min": 4,
+      "variant": "g1",
+      "name": "the gnomes hop, landing on beats"
+    },
+    {
+      "metric": "value.puffs",
+      "min": 1,
+      "variant": [
+        "g1",
+        "extras1"
+      ],
+      "name": "smoke puffs come"
+    },
+    {
+      "metric": "value.extras",
+      "equals": 0.3,
+      "variant": "extras0",
+      "name": "extras 0 reaches the scene"
+    },
+    {
+      "metric": "value.extras",
+      "equals": 1.8,
+      "variant": "extras1",
+      "name": "extras 1 reaches the scene"
+    }
+  ],
+  "testSet": {
+    "name": "Psy Pulse",
+    "page": "scene.html",
+    "query": {
+      "s": "39-psy-pulse",
+      "swingKnob": "2",
+      "hazeKnob": "3",
+      "discKnob": "4"
+    }
+  }
+}
