@@ -78,6 +78,20 @@
 // dim when something is on it, full while a switch on it is on, dark with nothing (SysEx RGB; without SysEx the
 // palette's blue / orange and white for on).
 //   ctl.page → 'beat' | 'scene'
+// Relative knobs (controls, stage 3; docs/CELLULAR_VIZ_BRIEF_CONTROLS.md, "Positions"), only on a page that gives
+// opts.onStep (the conductor): on a fresh output the three knob rows go relative (B6 45 / 48 / 49 7F; verified on the
+// hardware, row 1 15 Nov, rows 2 and 3 11 Dec), and back to absolute on stop. The device then sends steps, never a
+// position: ch16 CC 77-84 (row 1), 85-92 (row 2), 93-100 (row 3), value - 64 = the step, +-1 to +-4 (faster turns,
+// bigger steps). Each one goes to opts.onStep(row 1-3, column 1-8, steps). And, so that what read the absolute knobs
+// before still works:
+//   - row 1: ctl.knobs keeps a position built from the steps (each step 1 / opts.knobTurn, KNOB_TURN by default; a knob
+//     not turned yet starts at the middle, 0.5) and hands it to opts.onKnob as before: the scenes not on the scene host
+//     read it (their beat on knob 1, their *Knob options). It stops at 0 and 1, as the absolute knob did.
+//   - rows 2 and 3 (the Resolume route): the bridge sends each as its old absolute CC (21-36), a position 0-127 built
+//     from the steps (one step = 1; a knob not turned yet starts at 64), kept in storage (ROWS_KEY) across a reload.
+//     Resolume sees the same CCs as before; the end stop at 0 and 127 is Resolume's range.
+// The rings of rows 2 and 3 light as row 1's (setControls: a control's row, 1-3), by the same SysEx on CC 21-36.
+// ctl.show(line1, line2): the display shows a control's name and value for SHOW_MS after the last touch, then the clock.
 // Include with <script src="midi-controller.js"></script>; node's tests load it with require.
 (function (root) {
   'use strict';
@@ -127,6 +141,11 @@
   // the two pages of the lower row (see the header)
   const PAGE_CCS = { 106: 'beat', 107: 'scene' }, PAGE_LED_CCS = [106, 107], PAGE_KEY = 'cellular-viz.lcxl3.page', PAGE_SHOW_MS = 1500, PAGE_LIT = 3;
   const BUTTON_DIM = 0.25, BUTTON_PALETTE = { A: 45, B: 9, on: 3 };
+  // relative knobs (see the header): the three rows' switches, their step CCs, the pivot, the bridge's rows 2-3
+  const RELATIVE_ON = [[FEATURE_CH, 0x45, 0x7F], [FEATURE_CH, 0x48, 0x7F], [FEATURE_CH, 0x49, 0x7F]];
+  const RELATIVE_OFF = RELATIVE_ON.map(([a, b]) => [a, b, 0x00]);
+  const STEP_CCS = [77, 100], PIVOT = 64, STEP_MAX = 4, ROWS = 3, RINGS = KNOBS * ROWS, ABS_ROW2 = 21;
+  const KNOB_TURN = 64, ROWS_KEY = 'cellular-viz.lcxl3.rows23', SHOW_MS = 1500;
   /** the conductor's controls per slot -> the lower row's 8 lights on the scene page: null (nothing) | { slot, on } */
   function buttonLights(bySlot) {
     const out = new Array(8).fill(null);
@@ -143,12 +162,16 @@
   }
   const clamp7 = x => Math.max(0, Math.min(127, Math.round(Number(x) || 0)));
   const encoderLed = (cc, rgb) => [...SYSEX, 0x01, LED_RGB, cc, clamp7(rgb[0]), clamp7(rgb[1]), clamp7(rgb[2]), 0xF7];
-  /** the conductor's controls per slot -> pot row 1's 8 colours (index 0 = knob 1): slot A's knobs blue, B's orange */
-  function knobColours(bySlot) {
-    const out = new Array(KNOBS).fill(KNOB_RGB.off);
+  /** the conductor's controls per slot -> the rings' colours, row 1's 8 then rows 2 and 3 (index (row - 1) * 8 + knob - 1;
+   *  a control without a row is row 1): slot A's knobs blue, B's orange */
+  function knobColours(bySlot, rows = 1) {
+    const out = new Array(KNOBS * rows).fill(KNOB_RGB.off);
     for (const s of ['B', 'A']) {   // A last: a knob both claim shows A's colour
       const c = bySlot && bySlot[s], list = Array.isArray(c) ? c : (c && Array.isArray(c.controls) ? c.controls : []);
-      for (const x of list) if (x && Number.isInteger(x.knob) && x.knob >= 1 && x.knob <= KNOBS) out[x.knob - 1] = KNOB_RGB[s];
+      for (const x of list) {
+        const r = x && x.row === undefined ? 1 : x && x.row;
+        if (x && Number.isInteger(x.knob) && x.knob >= 1 && x.knob <= KNOBS && Number.isInteger(r) && r >= 1 && r <= rows) out[(r - 1) * KNOBS + x.knob - 1] = KNOB_RGB[s];
+      }
     }
     return out;
   }
@@ -158,12 +181,17 @@
 
   /** one inbound message → { type: 'button', index (0–7 lower row), down } | { type: 'upper', which, down } |
    *  { type: 'knob', index (0–7, pot row 1), value (0..1) } | { type: 'fader', index (0–7), value (raw 0..127) } |
-   *  { type: 'panic', mode ('blackout' | 'calm'), down } | { type: 'mode', value } | null */
+   *  { type: 'panic', mode ('blackout' | 'calm'), down } | { type: 'mode', value } |
+   *  { type: 'step', row (1-3), index (0-7), steps (value - 64, +-1 to +-4) } (a knob in relative mode) | null */
   function decode(data) {
     if (!data || data.length < 3) return null;
     const [st, cc, v] = data;
     if (st === POT_CH && cc >= FADER_CCS[0] && cc <= FADER_CCS[1]) return { type: 'fader', index: cc - FADER_CCS[0], value: Math.max(0, Math.min(127, v)) };
     if (st === POT_CH && cc >= KNOB_CCS[0] && cc <= KNOB_CCS[1]) return { type: 'knob', index: cc - KNOB_CCS[0], value: Math.max(0, Math.min(127, v)) / 127 };
+    if (st === POT_CH && cc >= STEP_CCS[0] && cc <= STEP_CCS[1]) {
+      const steps = Math.max(-STEP_MAX, Math.min(STEP_MAX, v - PIVOT)), k = cc - STEP_CCS[0];
+      return steps ? { type: 'step', row: Math.floor(k / KNOBS) + 1, index: k % KNOBS, steps } : null;
+    }
     if (st === BUTTON_CH && LOWER.includes(cc)) return { type: 'button', index: LOWER.indexOf(cc), down: v > 0 };
     if (st === BUTTON_CH && UPPER.includes(cc)) return { type: 'upper', which: cc === HOLD_CC ? 'hold' : 'autoHold', down: v > 0 };
     if (st === BUTTON_CH && SLOT_CCS[cc]) return { type: 'slot', slot: SLOT_CCS[cc][0], dir: SLOT_CCS[cc][1], down: v > 0 };
@@ -199,6 +227,7 @@
   function displayLines(view) {
     if (view.modeSelect) return ['PRESS MODE', 'TO CLOSE MENU'];
     if (view.pageShow) return view.page === 'scene' ? ['SCENE PAGE', 'A 1-4  B 5-8'] : ['BEAT PAGE', 'HAND FIXES'];
+    if (Array.isArray(view.show)) return view.show;
     const bpm = view.playing && Number.isFinite(view.bpm) && view.bpm > 0 ? view.bpm.toFixed(1) : '---.-';
     const state = view.playing ? STATE_TEXT[view.state] || 'WAIT' : 'STOP';
     const conf = Number.isFinite(view.confidence) ? Math.round(Math.max(0, Math.min(1, view.confidence)) * 100) : 0;
@@ -227,6 +256,11 @@
     const sceneHeld = new Set();
     try { if (paging && storage && storage.getItem(PAGE_KEY) === 'scene') page = 'scene'; } catch (e) { /* storage blocked: the beat page */ }
     const ledCcs = () => [...LOWER, ...UPPER, ...panicCcs(), ...pageCcs()];
+    // relative knobs (see the header): only a page that takes the steps switches the rows
+    const relative = typeof o.onStep === 'function', rings = relative ? ROWS : 1;
+    const turn = Number.isFinite(o.knobTurn) && o.knobTurn > 0 ? o.knobTurn : KNOB_TURN;
+    let rows23 = new Array(KNOBS * 2).fill(null), showLines = null, showUntil = -1e9;
+    try { const r = JSON.parse((storage && storage.getItem(ROWS_KEY)) || 'null'); if (Array.isArray(r) && r.length === KNOBS * 2) rows23 = r.map(x => (Number.isInteger(x) && x >= 0 && x <= 127 ? x : null)); } catch (e) { /* not kept */ }
     // the page's panic mode, read on every tick so a mode set by its keys or buttons shows too; never in the way
     function panicMode() {
       try { const m = o.panicMode ? o.panicMode() : 'clear'; return m === 'blackout' || m === 'calm' ? m : 'clear'; } catch (e) { return 'clear'; }
@@ -234,7 +268,8 @@
     const warn = msg => { if (ledWarned) return; ledWarned = true; try { (o.log || (m => root.console && root.console.warn(m)))(msg); } catch (e) { /* never in the way */ } };
     let ledSent = {}, linesSent = [], bookedBeat = null, lastTickAt = null, gaps = [], lastDisplayAt = -1e9, rejectUntil = -1e9, modeSelectUntil = -1e9, restartHeld = false;
     const ctl = { status: 'off', sysex: false, sent: 0, bridge: 'off', bridgePort: null, forwarded: 0, start, stop, tick, bridgePorts, setBridgePort,
-      knobs: new Array(KNOBS).fill(null), faders: new Array(FADERS).fill(null), setControls, ledBatches: 0, ledError: null, panic: 'clear', page };
+      knobs: new Array(KNOBS).fill(null), faders: new Array(FADERS).fill(null), setControls, ledBatches: 0, ledError: null, panic: 'clear', page,
+      relative, rows23: () => rows23.slice(), show };
 
     function setStatus(s) {
       if (ctl.status === s) return;
@@ -273,8 +308,8 @@
     function knobLeds() {
       if (!output) return 0;
       if (!ctl.sysex) { if (Object.values(controls).some(c => c)) warn('LCXL3: the encoder LEDs need SysEx (allow it for this page); the knobs work without'); return 0; }
-      const rings = knobColours(controls);
-      const want = [...rings.map((rgb, i) => [KNOB_CCS[0] + i, rgb]), ...SLOT_BUTTON_CCS.map(cc => [cc, SLOT_BUTTON_RGB]),
+      const colours = knobColours(controls, rings);
+      const want = [...colours.map((rgb, i) => [KNOB_CCS[0] + i, rgb]), ...SLOT_BUTTON_CCS.map(cc => [cc, SLOT_BUTTON_RGB]),
         ...sourceCcs().map(cc => [cc, SOURCE_BUTTON_RGB[cc]])];
       let n = 0;
       for (const [cc, rgb] of want) {
@@ -294,6 +329,7 @@
     // a fresh output (start, replug): DAW mode, the surface mode asked for, and every LED and line sent again
     function enter() {
       send(DAW_ON);
+      if (relative) for (const m of RELATIVE_ON) send(m);
       send([QUERY_CH, MODE_CC, 0]);
       ledSent = {}; linesSent = []; lastDisplayAt = -1e9; bookedBeat = null; knobSent = {}; sceneSent = {}; ctl.ledError = null;
       if (ctl.sysex) send(displayConfig(0x01));
@@ -378,6 +414,7 @@
         if (o.onKnob) o.onKnob(m.index + 1, m.value, ctl.knobs.slice());
         return;
       }
+      if (m.type === 'step') return onStep(m);
       // the Mode Select page (or a Custom Mode) took the surface: set DAW Mixer back; the user has to close the page
       if (m.value !== MODE_MIXER && m.value !== MODE_CONTROL) {
         modeSelectUntil = perfNow() + MODE_SELECT_MS;
@@ -385,6 +422,28 @@
         send([FEATURE_CH, MODE_CC, MODE_MIXER]);
       }
       ledSent = {}; linesSent = []; knobSent = {}; sceneSent = {};   // the rings go out again on the next tick
+    }
+    // a relative knob (see the header): row 1's position for the old readers, rows 2-3's absolute CC for the bridge, the step to the page
+    function onStep(m) {
+      if (!relative) return;
+      if (m.row === 1) {
+        const v0 = ctl.knobs[m.index] === null ? 0.5 : ctl.knobs[m.index];
+        const v = Math.max(0, Math.min(1, v0 + m.steps / turn));
+        if (v !== ctl.knobs[m.index]) { ctl.knobs[m.index] = v; if (o.onKnob) { try { o.onKnob(m.index + 1, v, ctl.knobs.slice()); } catch (err) { /* never in the way */ } } }
+      } else {
+        const k = (m.row - 2) * KNOBS + m.index, v = clamp7((rows23[k] === null ? PIVOT : rows23[k]) + m.steps);
+        if (v !== rows23[k]) {
+          rows23[k] = v;
+          try { if (storage) storage.setItem(ROWS_KEY, JSON.stringify(rows23)); } catch (err) { /* not kept */ }
+          if (bridgeOut) { try { bridgeOut.send([POT_CH, ABS_ROW2 + k, v]); ctl.forwarded++; } catch (err) { bridgeOut = null; bridgeState(); } }
+        }
+      }
+      try { o.onStep(m.row, m.index + 1, m.steps); } catch (err) { /* the page's trouble never stops the controller */ }
+    }
+    // a control's name and value on the display for SHOW_MS after the last touch (the page's words, 16 characters a line)
+    function show(line1, line2) {
+      showLines = [String(line1 || '').slice(0, DISPLAY_CHARS), String(line2 || '').slice(0, DISPLAY_CHARS)];
+      showUntil = perfNow() + SHOW_MS; pageShowUntil = -1e9; lastDisplayAt = -1e9;
     }
     const daw = ports => { for (const p of ports.values()) if (/DAW/.test(p.name || '') && p.state !== 'disconnected') return p; return null; };
     function resolve() {
@@ -405,7 +464,7 @@
       return { playing, state: ts.state, beats: r.beats, phase: r.phase, bpm: r.bpm, confidence: r.confidence, lastFix: lastFix(),
         rejecting: perfNow() < rejectUntil, restartHeld, modeSelect: ctl.status === 'mode-select',
         held: !!(h && h.on), holdSuspect: !!(h && h.on && h.suspect), autoHold: !!clock.autoHold, panic: panicMode(),
-        page: paging ? page : undefined, pageShow: paging && perfNow() < pageShowUntil };
+        page: paging ? page : undefined, pageShow: paging && perfNow() < pageShowUntil, show: perfNow() < showUntil ? showLines : null };
     }
     // the tap LED's flashes, booked on the device's clock for every beat in the look-ahead not booked yet
     function bookBeats(v, now) {
@@ -449,7 +508,7 @@
       }
       if (page === 'scene') sceneLeds(now);
       if (!ctl.sysex) return;
-      if (!ctl.ledError && Object.keys(knobSent).length < KNOBS + SLOT_BUTTON_CCS.length + sourceCcs().length) knobLeds();   // only after Mode Select cleared them: nothing per frame
+      if (!ctl.ledError && Object.keys(knobSent).length < KNOBS * rings + SLOT_BUTTON_CCS.length + sourceCcs().length) knobLeds();   // only after Mode Select cleared them: nothing per frame
       const lines = displayLines(v);
       if (now - lastDisplayAt < DISPLAY_MS || (lines[0] === linesSent[0] && lines[1] === linesSent[1])) return;
       lastDisplayAt = now;
@@ -480,7 +539,8 @@
         if (ctl.sysex) send(displayConfig(0x00));
         for (const cc of LOWER) { send([FLASH_CH, cc, COLOUR.off]); send([BUTTON_CH, cc, COLOUR.off]); if (page === 'scene' && ctl.sysex) send(encoderLed(cc, KNOB_RGB.off)); }
         for (const cc of [...UPPER, ...panicCcs(), ...pageCcs()]) send([BUTTON_CH, cc, COLOUR.off]);
-        if (ctl.sysex) for (const cc of [...Array.from({ length: KNOBS }, (_, i) => KNOB_CCS[0] + i), ...SLOT_BUTTON_CCS, ...sourceCcs()]) send(encoderLed(cc, KNOB_RGB.off));
+        if (ctl.sysex) for (const cc of [...Array.from({ length: KNOBS * rings }, (_, i) => KNOB_CCS[0] + i), ...SLOT_BUTTON_CCS, ...sourceCcs()]) send(encoderLed(cc, KNOB_RGB.off));
+        if (relative) for (const m of RELATIVE_OFF) send(m);
         send(DAW_OFF);
       }
       setStatus('off');
@@ -491,7 +551,8 @@
 
   const api = { create, decode, forwarded, leds, displayLines, encoderLed, knobColours, buttonLights, buttonLed,
     MAP: { KNOB_RGB, LED_RGB, SYSEX, SLOT_BUTTON_RGB, SLOT_BUTTON_CCS, LOWER, UPPER, HOLD_CC, AUTO_HOLD_CC, COLOUR, FLASH_CH, BUTTON_CH, FEATURE_CH, QUERY_CH, DAW_ON, DAW_OFF, MODE_CC, DISPLAY_TARGET, ACTIONS, BEAT_ON, RESTART_HOLD_MS, POT_CH, BRIDGE_CCS, BRIDGE_KEY, KNOB_CCS, FADER_CCS, SLOT_CCS,
-      SOURCE_CCS, SOURCE_BUTTON_RGB, SOURCE_BUTTON_CCS, RECORD_CC, PLAY_CC, PANIC_CCS, PANIC_LED_CCS, PAGE_CCS, PAGE_LED_CCS, PAGE_KEY, PAGE_LIT, BUTTON_DIM, BUTTON_PALETTE } };
+      SOURCE_CCS, SOURCE_BUTTON_RGB, SOURCE_BUTTON_CCS, RECORD_CC, PLAY_CC, PANIC_CCS, PANIC_LED_CCS, PAGE_CCS, PAGE_LED_CCS, PAGE_KEY, PAGE_LIT, BUTTON_DIM, BUTTON_PALETTE,
+      RELATIVE_ON, RELATIVE_OFF, STEP_CCS, PIVOT, STEP_MAX, ROWS, RINGS, ABS_ROW2, KNOB_TURN, ROWS_KEY, SHOW_MS } };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MidiController = api;
 })(typeof window !== 'undefined' ? window : globalThis);
