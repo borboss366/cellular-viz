@@ -16,7 +16,7 @@
 // Nothing is written to the repo: scene.html's module script runs from a data: URL with absolute imports, and each run
 // loads its own copy of the scene module (16-hodge-kaleidoscope.mjs?host-N: the default export is one instance per
 // load) and its own clock.js, audio-in.js and 16-dive.js (require's cache cleared).
-import { entryKnobs } from './entry-knobs.mjs';
+import { entryControls, moveTo, stage3Env } from './entry-knobs.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -402,7 +402,7 @@ const entryQuery = () => {
   u.searchParams.delete('s');
   return '?' + u.searchParams.toString();
 };
-const KNOB_OF = entryKnobs(SET, ENTRY);   // the entry's map, as the page resolves it (entry-knobs.mjs)
+const CONTROL_OF = entryControls(SET, ENTRY);   // the entry's map, as the page resolves it (entry-knobs.mjs; controls stage 3)
 // hold (the red-check): a frame range whose conductor messages the run does not get until the range ends
 const showEnv = (time, hold) => {
   const chans = [], Clock = require(CLOCK);
@@ -419,7 +419,7 @@ const showEnv = (time, hold) => {
   // the Mac's default input first, so the pick is ?in='s doing
   const devs = [{ kind: 'audioinput', deviceId: 'default', label: 'MacBook Pro Microphone', groupId: 'm' }, { kind: 'audioinput', deviceId: 'bh2', label: 'BlackHole 2ch', groupId: 'g' }];
   const navigator = { mediaDevices: { enumerateDevices: async () => devs, getUserMedia: async c => ({ constraints: c, getTracks: () => [] }) } };
-  return { pub, chans, knobs: Array(8).fill(null), BroadcastChannel: FakeChannel, navigator, feed(i) { frame = i; pub.setKnobs(this.knobs); pub.tick(); } };
+  return { pub, chans, knobs: Array(8).fill(null), ...stage3Env(pub), BroadcastChannel: FakeChannel, navigator, feed(i) { frame = i; pub.setKnobs(this.knobs); this.feedFaders(); pub.tick(); } };
 };
 const proveEntry = (label, extra, frames, steps, snaps, more = {}) => prove(label, entryQuery() + extra, { frames, env: showEnv, steps, snaps, ...more });
 
@@ -438,15 +438,16 @@ test('frozen 16b, the set entry: no-beat mode (&qaConfidence=0 and __qa.forceCon
   assert.ok(host.qa.nobeat.w < 0.5, 'the beat weight fell: ' + host.qa.nobeat.w);
 });
 
-// each knob the entry names, and the beat (beatKnob=1 from the defaults), at both ends: the conductor's row holds 0.5
-// from the start, then the end from frame 10, through the pick-up; and the dive knob up then down fast (the burst)
-test('frozen 16b, the set entry: its knobs are the ones these tests turn', () => {
-  assert.deepEqual(KNOB_OF, { dive: 2, glint: 3 }); assert.equal(SET.defaults.beatKnob, '1');
+// the beat, the dive and the glints at both ends from frame 10 (controls, stage 3: the beat on the slot's 2nd fader,
+// the dive on its 4th, the user's wish of 10 Dec; the glints on knob 1, turned all the way); and the dive up then down
+// fast (the burst). The records are stage 1's (the same values from the same frame, then by absolute knobs)
+test('frozen 16b, the set entry: its controls are the ones these tests move', () => {
+  assert.deepEqual([CONTROL_OF.beat, CONTROL_OF.dive, CONTROL_OF.glint], ['fader2', 'fader4', 'knob1']);
 });
-const knobSteps = n => (v => ({ i, shared }) => { if (i === 0) shared.knobs[n - 1] = 0.5; if (i === 10) shared.knobs[n - 1] = v; });
-for (const [knob, n] of [['beat', 1], ...Object.entries(KNOB_OF)]) for (const v of [0, 1]) {
-  test(`frozen 16b, the set entry: knob ${n} (${knob}) at ${v}, from the conductor`, async () => {
-    const { host } = await proveEntry(`entry ${knob}Knob=${v}`, '', 60, knobSteps(n)(v));
+const knobSteps = control => (v => ({ i, shared }) => { if (i === 10) moveTo(shared, control, v); });
+for (const knob of ['beat', 'dive', 'glint']) for (const v of [0, 1]) {
+  test(`frozen 16b, the set entry: ${CONTROL_OF[knob]} (${knob}) at ${v}, from the conductor`, async () => {
+    const { host } = await proveEntry(`entry ${knob}Knob=${v}`, '', 60, knobSteps(CONTROL_OF[knob])(v));
     if (knob === 'beat') assert.equal(host.qa.beat.g, v ? 3 : 0);
     if (knob === 'dive') assert.ok(v ? host.qa.dive.depth > 0.3 : host.qa.dive.depth < 0.05, 'the depth: ' + host.qa.dive.depth);
     if (knob === 'glint') assert.ok(v ? host.qa.dive.glint > 0.5 : host.qa.dive.glint === 0, 'the glint: ' + host.qa.dive.glint);
@@ -454,9 +455,8 @@ for (const [knob, n] of [['beat', 1], ...Object.entries(KNOB_OF)]) for (const v 
 }
 test('frozen 16b, the set entry: the dive knob up, then down fast (the burst on the next beat)', async () => {
   const { host } = await proveEntry('entry dive burst', '', 150, ({ i, shared }) => {
-    if (i === 0) shared.knobs[1] = 0.5;
-    if (i === 10) shared.knobs[1] = 1;
-    if (i === 90) shared.knobs[1] = 0;
+    if (i === 10) moveTo(shared, CONTROL_OF.dive, 1);
+    if (i === 90) moveTo(shared, CONTROL_OF.dive, 0);
   });
   assert.ok(host.qa.dive.bursts.length >= 1, 'a burst: ' + JSON.stringify(host.qa.dive.bursts));
 });
@@ -464,11 +464,11 @@ test('frozen 16b, the set entry: the dive knob up, then down fast (the burst on 
 // the red-checks: a run that reads a knob on the wrong slot (the dive on 3, the glint on 2), and one whose conductor
 // messages are held back ten frames around a knob change (frames 5-15), each against the record of the dive knob at 1
 const red = async (more, re) => {
-  const host = await runPage(entryQuery(), { frames: 60, env: showEnv, steps: knobSteps(2)(1), ...more });
+  const host = await runPage(entryQuery(), { frames: 60, env: showEnv, steps: knobSteps(CONTROL_OF.dive)(1), ...more });
   assert.match(record.mismatch('entry diveKnob=1', host.rec.frames, partsOf(host)), re);
 };
 test('frozen 16b, red-check: a knob on the wrong slot fails the frozen record', { skip: record.recording && 'recording' }, async () => {
-  const swap = q => q.replace('map=knob4.-', 'map=knob2.glint_knob3.dive_knob4.-');   // the entry's map with dive and glint swapped
+  const swap = q => q.replace('map=fader4.dive', 'map=fader4.glint_knob1.dive');   // the entry's map with dive and glint swapped
   await red({ hostQuery: swap }, /case "entry diveKnob=1": frame \d+ differs from the record/);
 });
 test('frozen 16b, red-check: conductor messages held back ten frames around a knob change fail the frozen record', { skip: record.recording && 'recording' }, async () => {

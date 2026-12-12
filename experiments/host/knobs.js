@@ -14,13 +14,16 @@ export function beatGainOf(clock, n, fixed) {
   return g === null || g === undefined || !Number.isFinite(+g) ? 1 : clampG(+g);
 }
 
-// A knob left by the last scene in the slot does nothing here until it moves by more than PICK_EPS.
+// A knob left by the last scene in the slot does nothing here until it moves by more than PICK_EPS. A list the scene
+// host holds itself (host/values.js: held: true; relative knobs and faders, controls stage 3) has no stale knob to
+// hide: its values count at once.
 export const PICK_EPS = 0.02;
 export const pickupCreate = () => ({ snap: null, live: {} });
 export function pickup(p, n, knobs) {
   const k = Math.round(+n);
   if (!p || !(k >= 1 && k <= 8) || !Array.isArray(knobs)) return null;
   const val = x => (x !== null && x !== undefined && Number.isFinite(+x) ? clamp01(+x) : null);
+  if (knobs.held === true) return val(knobs[k - 1]);
   if (p.snap === null) {
     if (!knobs.some(x => val(x) !== null)) return null;
     p.snap = Array.from({ length: 8 }, (_, i) => val(knobs[i]));

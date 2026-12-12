@@ -17,7 +17,7 @@
 //                 the macro; the pick-up itself is the host test's (scene-host.test.mjs).
 // Each run imports its own copy of the scene module (29-neon-tunnel.mjs?host-<case>): the default export is one shared
 // instance per module load.
-import { entryKnobs } from './entry-knobs.mjs';
+import { entryControls, moveTo, stage3Env } from './entry-knobs.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -300,7 +300,7 @@ const entryQuery = () => {
   u.searchParams.delete('s');
   return u.searchParams.toString();
 };
-const KNOB_OF = entryKnobs(SET, ENTRY);   // the entry's map, as the page resolves it (entry-knobs.mjs)
+const CONTROL_OF = entryControls(SET, ENTRY);   // the entry's map, as the page resolves it (entry-knobs.mjs; controls stage 3)
 const showEnv = (tm, search) => {
   const chans = [];
   class FakeChannel { constructor(name) { this.name = name; this.onmessage = null; chans.push(this); } postMessage() {} close() {} }
@@ -312,7 +312,7 @@ const showEnv = (tm, search) => {
   const devs = [{ kind: 'audioinput', deviceId: 'default', label: 'MacBook Pro Microphone', groupId: 'm' }, { kind: 'audioinput', deviceId: 'bh2', label: 'BlackHole 2ch', groupId: 'g' }];
   const navigator = { mediaDevices: { enumerateDevices: async () => devs, getUserMedia: async c => ({ constraints: c, getTracks: () => [] }) } };
   return { knobs: Array(8).fill(null), globals: { BroadcastChannel: FakeChannel, navigator, location: { search } },
-    feed() { pub.setKnobs(this.knobs); pub.tick(); } };
+    ...stage3Env(pub), feed() { pub.setKnobs(this.knobs); this.feedFaders(); pub.tick(); } };
 };
 const proveEntry = (tag, extra, frames, steps) => prove(tag, entryQuery() + extra, frames, { env: showEnv, steps });
 
@@ -336,17 +336,14 @@ test('frozen 29, the set entry: no-beat mode (&qaConfidence=0), the last frame o
   totals.push(['entry-nobeat', calls, ONE]);
 });
 
-// each knob the entry names, plus the beat (beatKnob=1 from the defaults), at both ends: the conductor's row holds
-// 0.5 from the start, then the end from frame 10, through the pick-up
-test('frozen 29, the set entry: its knobs are the ones these tests turn', () => {
-  assert.deepEqual(KNOB_OF, { speed: 2, turn: 3, change: 4 }); assert.equal(SET.defaults.beatKnob, '1');
+// the beat and the three knobs stage 1 recorded, at both ends from frame 10 (controls, stage 3: the beat on the slot's
+// 2nd fader, the knobs relative, turned all the way); the records are stage 1's (the same values from the same frame)
+test('frozen 29, the set entry: its controls are the ones these tests move', () => {
+  assert.deepEqual(['beat', 'speed', 'turn', 'change', 'intensity'].map(k => CONTROL_OF[k]), ['fader2', 'knob1', 'knob2', 'knob3', 'knob4']);
 });
-for (const [knob, n] of [['beat', 1], ...Object.entries(KNOB_OF)]) for (const v of [0, 1]) {
-  test(`frozen 29, the set entry: knob ${n} (${knob}) at ${v}, from the conductor`, async () => {
-    const { host, calls } = await proveEntry(`entry-${knob}${v}`, '', 30, ({ f, shared }) => {
-      if (f === 0) shared.knobs[n - 1] = 0.5;
-      if (f === 10) shared.knobs[n - 1] = v;
-    });
+for (const knob of ['beat', 'speed', 'turn', 'change']) for (const v of [0, 1]) {
+  test(`frozen 29, the set entry: ${CONTROL_OF[knob]} (${knob}) at ${v}, from the conductor`, async () => {
+    const { host, calls } = await proveEntry(`entry-${knob}${v}`, '', 30, ({ f, shared }) => { if (f === 10) moveTo(shared, CONTROL_OF[knob], v); });
     if (knob === 'beat') assert.equal(host.qa.tunnel.controls.beatGain, v ? 3 : 0, 'the beat gain at its end');
     else assert.equal(host.qa.tunnel.controls[knob], v, `${knob} at its end`);
     totals.push([`entry-${knob}${v}`, calls, 30]);

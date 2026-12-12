@@ -214,8 +214,8 @@ test('set.json is valid and its URLs are right: each scene with ?clock=shared&au
   // the knobs per slot (20 Nov 15:34; slot B adds 4, slot.js): 1 = the beat (defaults; clock.beatGain), then each
   // scene's own from 2 (a hosted scene's by its map, controls stage 1: controls-map.test.mjs turns them into the old numbers): Hodge dive 2 + glints 3, Paint Pour pulse 2 + tilt 3 (21 Nov), Little Bang Tunnel speed 2; 27 EQ has no beat knob
   assert.equal(set.defaults.beatKnob, '1');
-  const extra = ['&beatKnob=1&s=16-hodge-kaleidoscope&map=knob4.-', '&beatKnob=1&s=06-lenia-effects&lights=1&map=', '&beatKnob=1&beatFx=0&pulseKnob=2&pulse=1&tilt=0&tiltKnob=3&bleedKnob=4', '&beatKnob=1&scene=ribbon', '&kick=1', '&beatKnob=1&s=16-neon-lines&map=knob3.-_knob4.-', '&beatKnob=1&s=28-aurora&map=knob4.-', '&beatKnob=1&s=18-little-bang-2&map=knob3.-', '&beatKnob=1&s=29-neon-tunnel&map=',
-    '&beatKnob=1&s=26-lattice-gas&map=knob3.splash_knob4.mix', '&beatKnob=1&s=30-glyph-rain&map=',
+  const extra = ['&beatKnob=1&s=16-hodge-kaleidoscope&map=fader4.dive', '&beatKnob=1&s=06-lenia-effects&lights=1&map=', '&beatKnob=1&beatFx=0&pulseKnob=2&pulse=1&tilt=0&tiltKnob=3&bleedKnob=4', '&beatKnob=1&scene=ribbon', '&kick=1', '&beatKnob=1&s=16-neon-lines&map=knob2.shapeRate', '&beatKnob=1&s=28-aurora&map=', '&beatKnob=1&s=18-little-bang-2&map=', '&beatKnob=1&s=29-neon-tunnel&map=',
+    '&beatKnob=1&s=26-lattice-gas&map=knob1.splash_knob2.mix', '&beatKnob=1&s=30-glyph-rain&map=',
     '&beatKnob=1&s=32-crab-walk&map=', '&beatKnob=1&s=31-gauge-lattice&map=',
     '&beatKnob=1&preset=ink&curlKnob=2&fadeKnob=3&windKnob=4', '&beatKnob=1&preset=vortex&curlKnob=2&fadeKnob=3', '&beatKnob=1&preset=kh&curlKnob=2&fadeKnob=3',
     '&beatKnob=1&s=34-octopus-boots&map=',
