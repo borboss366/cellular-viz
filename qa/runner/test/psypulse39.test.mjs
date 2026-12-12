@@ -126,6 +126,103 @@ test('39 time: the shader time wraps every 10 min but nothing it drives jumps th
   assert.ok(Math.abs(d1[0] - 0.022) < 1e-5 && Math.abs(d1[1] - 0.007) < 1e-5 && Math.abs(d1[2]) < 1e-5 && Math.abs(d1[3] - 0.01) < 1e-5, `${d1}`);
 });
 
+// ---------------------------------------------------------------- round 2: the user's feedback (12 Dec)
+test('39 wheel: the kick pushes the spin (a velocity, capped) and it coasts back; the tooth rings turn the other way; the spokes breathe', () => {
+  const W = M.wheelCreate();
+  M.wheelKick(W, 1); assert.equal(W.a, 0, 'a push moves the velocity, not the angle'); assert.equal(W.v, M.WHEEL.KICK_RPS);
+  const a0 = W.a; M.wheelStep(W, 0.5, 1); const fast = W.a - a0;
+  const Q = M.wheelCreate(); M.wheelStep(Q, 0.5, 1);
+  assert.ok(fast > Q.a * 1.4, `pushed it turns faster: ${fast} vs ${Q.a}`);
+  for (let i = 0; i < 300; i++) M.wheelStep(W, 1 / 60, 1);
+  assert.ok(W.v < 0.01, `it coasts back to its own rate: ${W.v}`);
+  assert.ok(Q.b < 0 && W.b < 0, 'the tooth rings turn the other way');
+  const C = M.wheelCreate(); for (let i = 0; i < 100; i++) M.wheelKick(C, 3); assert.equal(C.v, M.WHEEL.CAP_RPS, 'capped');
+  assert.deepEqual(M.wheelKick(M.wheelCreate(), 0), M.wheelCreate(), 'no push at g 0');
+  assert.ok(M.breathOf(0, 4, 1, 0) < 0.01 && M.breathOf(2, 4, 1, 0) > 0.99, 'narrow on the downbeat, wide mid-bar');
+  for (let t = 0; t < 16; t += 0.5) { const v = M.breathOf(0, 4, 0, t); assert.ok(v >= 0 && v <= 1); }
+});
+
+test('39 sky: the palette turns once a section without a seam; its stops are magenta to teal, never green', () => {
+  for (let b = 0; b < 64; b += 0.25) { const h = M.skyHueOf(b); assert.ok(h >= 0 && h < 1); }
+  assert.ok(Math.abs(M.skyHueOf(8) - 0.5) < 1e-12 && M.skyHueOf(16) === 0, 'one turn per 16 bars');
+  const w = M.linearToOklab([1, 1, 1]); assert.ok(Math.abs(w[0] - 1) < 1e-3 && Math.abs(w[1]) < 1e-3 && Math.abs(w[2]) < 1e-3, 'Oklab of white');
+  for (const h of M.SKY_STOPS) { const [r, g, b] = M.hexToLinear(h); assert.ok(g < Math.max(r, b), `${h}: not green`); }
+  assert.ok(M.SKY_STOPS.length >= 4);
+});
+
+test('39 outskirts: each tree and mushroom sways on its own (seeded delay, gain, frequency), mushrooms squash, capped, settled', () => {
+  const A = M.outskirtsCreate(1), B = M.outskirtsCreate(1), C = M.outskirtsCreate(2);
+  assert.deepEqual(A, B, 'seeded'); assert.notDeepEqual(A, C, 'another seed, another sway');
+  assert.ok(new Set(A.map(it => it.hz.toFixed(3))).size === A.length, 'no two at the same frequency');
+  M.outskirtsKick(A, 1, 0);
+  assert.ok(A.every(it => it.x === 0 && it.v === 0), 'nothing moves before its own delay');
+  const sqPeak = A.map(() => 0);
+  for (let f = 0; f < 15; f++) { M.outskirtsStep(A, 1 / 60); A.forEach((it, i) => { sqPeak[i] = Math.max(sqPeak[i], it.sq); }); }
+  const bends = A.map(it => it.x);
+  assert.ok(new Set(bends.map(x => x.toFixed(4))).size === A.length, `not in lockstep: ${bends.map(x => x.toFixed(3))}`);
+  assert.ok(A.every((it, i) => (it.kind === 'mush' ? sqPeak[i] > 0.3 : sqPeak[i] === 0)), `mushrooms squash, trees do not: ${sqPeak.map(x => x.toFixed(2))}`);
+  for (let f = 0; f < 600; f++) M.outskirtsStep(A, 1 / 60);
+  assert.ok(A.every(it => Math.abs(it.x) < 0.01 && it.sq < 0.01), 'settled in 10 s');
+  const D = M.outskirtsCreate(1); for (let i = 0; i < 20; i++) { M.outskirtsKick(D, 3, 0); M.outskirtsStep(D, 0.2); }
+  assert.ok(D.every(it => Math.abs(it.x) <= M.SWAY.CAP && Number.isFinite(it.v)), 'capped; a long frame is safe');
+  assert.ok(Math.abs(M.bendOf({ x: 0, idleHz: 0.1, idlePh: 0 }, 2.5) - M.SWAY.IDLE) < 1e-9, 'the slow sway of its own');
+});
+
+test('39 vultures: one flock per 12 bars, 8 to 16 bars apart, 1 to 4 birds, entering and leaving the frame; seeded; the extras knob thins or doubles them', () => {
+  const starts = [];
+  for (let b = 0; b < 12 * 40; b += 1) for (const f of M.flocksNear(1, b, 1)) if (!starts.includes(f.start)) { starts.push(f.start); assert.ok(f.n >= 1 && f.n <= 4); }
+  assert.equal(starts.length, 40);
+  for (let i = 1; i < starts.length; i++) { const g = starts[i] - starts[i - 1]; assert.ok(g >= 8 && g <= 16, `gap ${g} bars`); }
+  assert.deepEqual(M.flocksNear(1, 30.5, 1), M.flocksNear(1, 30.5, 1), 'seeded');
+  const f = M.flocksNear(1, starts[3] + 0.01, 1)[0], X = 16 / 9;
+  const at0 = M.birdAt(f, f.birds[0], f.start), at1 = M.birdAt(f, f.birds[0], f.start + M.VULTURE.FLIGHT_BARS - 1e-6);
+  assert.ok(Math.abs(at0.x) > X && Math.abs(at1.x) > X && Math.sign(at0.x) !== Math.sign(at1.x), `it enters and leaves: ${at0.x} → ${at1.x}`);
+  for (let b = f.start; b < f.start + M.VULTURE.FLIGHT_BARS; b += 0.05) for (const bd of M.birdsAt(1, b, 1)) {
+    assert.ok(bd.y > 0.1 && bd.y < 1.05, `in the sky: ${bd.y}`); assert.ok(bd.flap >= -1 && bd.flap <= 1);
+  }
+  const count = x => { const s = new Set(); for (let b = 0; b < 12 * 40; b++) for (const fl of M.flocksNear(1, b, x)) s.add(fl.key); return s.size; };
+  assert.ok(count(M.EXTRAS[0]) < 25 && count(M.EXTRAS[1]) > 55, `sparse ${count(M.EXTRAS[0])}, busy ${count(M.EXTRAS[1])}`);
+  assert.ok(M.birdsAt(1, starts[2] + 1, M.EXTRAS[1], [M.flockOf(1, 9, starts[2]), M.flockOf(1, 10, starts[2])]).length <= M.VULTURE.MAX);
+});
+
+test('39 gnomes: every hop lands on a beat; heights and periods from the seed; a few hop at a time, the rest stand', () => {
+  const G = M.gnomesCreate(1); assert.deepEqual(G, M.gnomesCreate(1));
+  assert.ok(new Set(G.map(g => g.h.toFixed(3))).size === G.length, 'each its own height');
+  let airborne = 0, landings = 0;
+  for (const g of G) for (let b = 0; b < 64; b += 1 / 30) {
+    const h = M.gnomeHop(1, g, b);
+    assert.ok(h.lift >= 0 && h.lift <= M.GNOME.H[1] + 1e-12);
+    if (h.lift > 0) { airborne++; assert.ok(Number.isInteger(h.land), 'it lands on a beat'); assert.ok(h.land - b < g.air + 1e-9); }
+  }
+  for (const g of G) for (let n = 0; n < 64; n++) {
+    if ((n - g.phase) % g.period !== 0) continue;
+    assert.equal(M.gnomeHop(1, g, n).lift, 0, `on its landing beat ${n} it is on the ground`);
+    if (M.gnomeHop(1, g, n - 0.1).lift > 0) { landings++; assert.ok(M.gnomeHop(1, g, n + 0.01).squash > 0.9, 'it squashes as it lands'); }
+  }
+  assert.ok(airborne > 0 && landings >= 20, `hops: ${landings}`);
+  // a few at a time: in each 4-bar cell some hop and some stand
+  let mixed = 0;
+  for (let c = 0; c < 16; c++) { const on = G.filter(g => M.gnomeActive(1, g, c * 16 + 1, 4, 1)).length; if (on > 0 && on < G.length) mixed++; }
+  assert.ok(mixed >= 8, `cells with some hopping and some standing: ${mixed} of 16`);
+});
+
+test('39 puffs: seeded, at most three a bar, on eighth notes (some on beats), live 2-6 beats, fade in fast and out slow; extras scales them', () => {
+  const born = new Set();
+  for (let b = 0; b < 4 * 64; b += 0.25) for (const p of M.puffsNear(1, b, 4, 1)) born.add(JSON.stringify([p.key, p.born]));
+  const all = [...born].map(s => JSON.parse(s)), perBar = {};
+  for (const [, t] of all) { assert.ok(Number.isInteger(2 * t), `an eighth note: ${t}`); perBar[Math.floor(t / 4)] = (perBar[Math.floor(t / 4)] || 0) + 1; }
+  assert.ok(Object.values(perBar).every(n => n <= M.PUFF.SLOTS), 'at most three a bar');
+  assert.ok(all.some(([, t]) => Number.isInteger(t)) && all.some(([, t]) => !Number.isInteger(t)), 'some on beats, some between');
+  assert.ok(all.length > 64 && all.length < 3 * 64, `${all.length} puffs in 64 bars`);
+  assert.deepEqual(M.puffsNear(1, 50, 4, 1), M.puffsNear(1, 50, 4, 1));
+  const p = M.puffOf(1, 3, 10); assert.ok(p.life >= M.PUFF.LIFE[0] && p.life <= M.PUFF.LIFE[1]);
+  const L = a => M.puffLook({ ...p, age: a });
+  assert.equal(L(0).alpha, 0); assert.ok(L(0.1).alpha > 0.8 && L(0.6).alpha < 0.3 && L(0.999).alpha < 1e-3, 'fast in, slow out');
+  assert.ok(L(0.9).r > L(0.1).r && L(0.9).y > L(0.1).y, 'it grows and rises');
+  const n = x => { let c = 0; for (let b = 0; b < 4 * 64; b += 4) c += M.puffsNear(1, b + 3.99, 4, x).filter(q => q.born > b).length; return c; };
+  assert.ok(n(M.EXTRAS[0]) < n(1) && n(1) < n(M.EXTRAS[1]), `extras: ${n(M.EXTRAS[0])} < ${n(1)} < ${n(M.EXTRAS[1])}`);
+});
+
 // ---------------------------------------------------------------- the scene module
 function fakeGL() {
   const live = new Set(), calls = {};
@@ -168,6 +265,12 @@ test('39 scene: kicks swing the fans, flare the emitters, send rings; snares ste
   assert.ok(m.flarePeak > 0.5 && m.flarePeak <= M.BEAT.FLARE_CAP, `flare ${m.flarePeak}`);
   assert.ok(m.ringsLive >= 1 && m.ringsLive <= M.RING.MAX);
   assert.ok(m.greenFlips >= 14, `green and cyan trade every two beats: ${m.greenFlips}`);
+  // round 2: the wheel is pushed on the kick, the outskirts sway and squash, gnomes hop, a flock and puffs came by
+  assert.ok(m.wheelPeak > 0.15 && m.wheelPeak <= M.WHEEL.CAP_RPS, `the wheel's push ${m.wheelPeak} rev/s`);
+  assert.ok(m.spin > 2 * Math.PI * 16 * (M.WHEEL.BASE_RPS * 1.3 + 0.1), `in 16 s with a beat the wheel turns more than ${16 * (M.WHEEL.BASE_RPS * 1.3 + 0.1)} turns: ${m.spin / 2 / Math.PI}`);
+  assert.ok(m.bendPeak > 0.12 && m.bendPeak <= M.SWAY.CAP && m.squashPeak > 0.3, `outskirts: bend ${m.bendPeak}, squash ${m.squashPeak}`);
+  assert.ok(m.hops >= 16, `gnome hops landed: ${m.hops}`);
+  assert.ok(m.flocks >= 1 && m.puffs >= 8, `flocks ${m.flocks}, puffs ${m.puffs}`);
   assert.deepEqual(sc.qa.view.render, [960, 540], 'drawn at 960x540 for a 1080p canvas');
   // no-beat: the kicks come from the music's own low end; no snare steps
   const sn = m.snares;
@@ -175,13 +278,16 @@ test('39 scene: kicks swing the fans, flare the emitters, send rings; snares ste
   assert.ok(m.kicksFromEnergy >= 9, `energy kicks ${m.kicksFromEnergy}`); assert.equal(m.snares, sn);
   // silence: it still moves (the drift and the disc), the fans come to rest
   run(sc, 1, { t0: 60, beats0: 120, w: 0, lanes: false });
-  const { drift: drift0, spin: spin0 } = sc.qa.metrics;
+  const { drift: drift0, spin: spin0, counter: counter0, wheelV: v0 } = sc.qa.metrics;
   m = run(sc, 600, { t0: 60, beats0: 120, w: 0, lanes: false });
   assert.ok(m.swingNow < 0.02 && m.act < 0.1, `silence, the fans at rest: ${m.swingNow} ${m.act}`);
-  // 10 s of silence: the drift at its slowest (0.6 x 0.045 turns/s), the disc at 0.7 x its turn rate; both still move
-  const dDrift = m.drift - drift0, dSpin = m.spin - spin0;
+  // 10 s of silence: the drift at its slowest (0.6 x 0.045 turns/s), the wheel at 0.7 x its base rate plus what is
+  // left of its last push coasting out (at most v0 x tau); the tooth rings the other way; all still move
+  const dDrift = m.drift - drift0, dSpin = m.spin - spin0, dCounter = m.counter - counter0, base = 2 * Math.PI * M.WHEEL.BASE_RPS * 10;
   assert.ok(dDrift > 0.9 * 10 * 2 * Math.PI * 0.045 * 0.6 && dDrift < 10 * 2 * Math.PI * 0.045 * 0.7, `silence, the drift moves: ${dDrift} rad`);
-  assert.ok(dSpin > 0.9 * 10 * 2 * Math.PI * M.DISC.TURN_PER_S * 0.7 && dSpin < 10 * 2 * Math.PI * M.DISC.TURN_PER_S * 0.8, `silence, the disc turns: ${dSpin} rad`);
+  assert.ok(dSpin > 0.9 * 0.7 * base && dSpin < 0.8 * base + 2 * Math.PI * v0 * M.WHEEL.TAU_S + 1e-9, `silence, the wheel turns: ${dSpin} rad (v0 ${v0})`);
+  assert.ok(dCounter < -0.9 * 0.7 * 0.75 * base, `silence, the tooth rings turn the other way: ${dCounter} rad`);
+  assert.ok(m.wheelV < 0.01, `the push has coasted out: ${m.wheelV}`);
   // a clock jump (forceDrop): no kick from it
   run(sc, 2, { t0: 80, beats0: 300, lanes: false }); m = run(sc, 2, { t0: 81, beats0: 4000, lanes: false });
   assert.ok(m.swingNow < 0.02 && m.ringsLive === 0, 'a seek is not a kick');
@@ -194,7 +300,7 @@ test('39 scene: g 0 has no kick, g 3 at the caps; the knobs reach the scene; the
   const { gl } = fakeGL();
   let sc = createScene(); sc.init(gl, { width: 960, height: 540 });
   let m = run(sc, 8 * 30, { g: 0, beats0: 0.5 });
-  assert.equal(m.swingPeak, 0); assert.equal(m.flarePeak, 0); assert.equal(m.rings, 0); assert.equal(m.beat.g, 0);
+  assert.equal(m.swingPeak, 0); assert.equal(m.flarePeak, 0); assert.equal(m.rings, 0); assert.equal(m.wheelPeak, 0); assert.equal(m.bendPeak, 0); assert.equal(m.beat.g, 0);
   assert.ok(m.snares > 0, 'g 0 still steps the lasers (not a beat term: a picture change)'); sc.dispose();
   sc = createScene(); sc.init(gl, { width: 960, height: 540 });
   m = run(sc, 8 * 30, { g: 3, beats0: 0.5 }); assert.equal(m.beat.kick, M.BEAT.KICK_CAP); assert.ok(m.swingPeak <= M.SWING.CAP && m.flarePeak <= M.BEAT.FLARE_CAP); sc.dispose();
@@ -220,7 +326,14 @@ test('39 buttons: turn starts the next section now, pulse is a kick by hand, fre
   const held = JSON.stringify(sc.qa.metrics.swingNow); run(sc, 60, { t0: 50.02, beats0: 220.03 });
   assert.equal(JSON.stringify(sc.qa.metrics.swingNow), held, 'held'); assert.equal(sc.qa.metrics.frozen, true);
   sc.release(3); run(sc, 60, { t0: 52, beats0: 224 }); assert.equal(sc.qa.metrics.frozen, false);
-  assert.equal(sc.press(4), false, 'no fourth trigger');
+  // flock and puff: one now, with or without a beat
+  const fl = sc.qa.metrics.flocks, pf = sc.qa.metrics.puffs;
+  assert.equal(sc.press(4), true); m = run(sc, 2, { t0: 60, beats0: 240, w: 0, lanes: false });
+  assert.ok(m.flocks >= fl + 1 && m.birds >= 1, `a flock now: ${m.flocks} (was ${fl}), birds ${m.birds}`);
+  assert.equal(sc.press(5), true); m = run(sc, 2, { t0: 61, beats0: 242, w: 0, lanes: false });
+  assert.ok(m.puffs >= pf + 1 && m.puffsLive >= 1, `a puff now: ${m.puffs} (was ${pf})`);
+  assert.equal(sc.press(6), false, 'no sixth trigger');
+  assert.equal(sc.trigger('flock'), true); assert.equal(sc.trigger('puff'), true);
   assert.equal(sc.trigger('pulse'), true); assert.equal(sc.trigger('nothing'), false);
   sc.dispose();
 });
@@ -232,17 +345,18 @@ test('39 conventions: clock time, seeded, nothing downloaded, loud errors, #85 m
   }
   assert.ok(!/sin\(\s*dot/.test(SCENE), 'no sin hash');
   assert.match(SCENE, /checkFramebufferStatus/); assert.match(SCENE, /getShaderInfoLog/); assert.match(SCENE, /EXT_color_buffer_float/);
-  assert.deepEqual(MACROS.map(m => m.name), ['swing', 'haze', 'disc', 'intensity']);
-  assert.deepEqual(TRIGGERS.map(t => [t.name, t.mode]), [['turn', 'tap'], ['pulse', 'tap'], ['freeze', 'hold']]);
+  assert.deepEqual(MACROS.map(m => m.name), ['swing', 'haze', 'disc', 'extras', 'intensity']);
+  assert.deepEqual(TRIGGERS.map(t => [t.name, t.mode]), [['turn', 'tap'], ['pulse', 'tap'], ['freeze', 'hold'], ['flock', 'tap'], ['puff', 'tap']]);
+  assert.equal(new Set(TRIGGERS.map(t => t.key)).size, TRIGGERS.length, 'a key each');
   assert.deepEqual(DETAIL.map(d => d.name), ['seed', 'renderScale']);
   assert.equal(checkControls(CONTROLS), null);
-  assert.deepEqual(suggested(CONTROLS), { knob1: 'beat', knob2: 'swing', knob3: 'haze', knob4: 'disc', button1: 'turn', button2: 'pulse', button3: 'freeze', button4: null });
+  assert.deepEqual(suggested(CONTROLS), { knob1: 'beat', knob2: 'swing', knob3: 'haze', knob4: 'disc', button1: 'turn', button2: 'pulse', button3: 'freeze', button4: 'flock' });
   assert.equal(S.intensityOf(0.5), 1);
   const sc = createScene();
   for (const k of ['init', 'resize', 'frame', 'press', 'release', 'dispose', 'reset', 'setRenderScale']) assert.equal(typeof sc[k], 'function', k);
   assert.equal(checkAdapter(HOST), null, 'HOST has an adapter\'s shape');
   assert.ok(!('39-psy-pulse' in ADAPTERS));
-  assert.deepEqual(HOST.knobs, { swing: 2, haze: 3, disc: 4 }); assert.deepEqual(HOST.macroAliases, ['swing', 'haze', 'disc']);
+  assert.deepEqual(HOST.knobs, { swing: 2, haze: 3, disc: 4 }); assert.deepEqual(HOST.macroAliases, ['swing', 'haze', 'disc', 'extras']);
   assert.deepEqual(HOST.drop, [16, 0]); assert.deepEqual(HOST.lanes, ['kick', 'snare']);
 });
 
@@ -301,11 +415,11 @@ test('39 host: scene.html?s=39-psy-pulse starts through bootHost with its own HO
 });
 
 test('39 host: ?swing / ?haze / ?disc aliases, ?beatGain, no-beat (?qaConfidence=0)', async () => {
-  const a = await boot('&swing=1&haze=0&disc=1&beatGain=0');
-  assert.deepEqual(a.host.params.macro, [1, 0, 1, 0.5]);
+  const a = await boot('&swing=1&haze=0&disc=1&extras=1&beatGain=0');
+  assert.deepEqual(a.host.params.macro, [1, 0, 1, 1, 0.5]);
   for (let i = 0; i < 20; i++) a.win.tick();
   const q = a.win.__qa.psy;
-  assert.equal(q.swing, M.KNOB.SWING[1]); assert.equal(q.haze, M.KNOB.HAZE[0]); assert.equal(q.spokes, 48); assert.equal(a.win.__qa.beat.g, 0);
+  assert.equal(q.swing, M.KNOB.SWING[1]); assert.equal(q.haze, M.KNOB.HAZE[0]); assert.equal(q.spokes, 48); assert.equal(q.extras, M.EXTRAS[1]); assert.equal(a.win.__qa.beat.g, 0);
   a.host.dispose();
   const n = await boot('&qaConfidence=0');
   for (let i = 0; i < 3; i++) n.win.tick();

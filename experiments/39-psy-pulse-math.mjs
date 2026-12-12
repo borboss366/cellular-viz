@@ -170,3 +170,163 @@ export function hazeDrift(tS) {
 // added back. The up chain sums the six levels, so K is about the old 0.5 shared over six; 0.075 keeps the strip's
 // mean luma across a bar where the old 4-level chain had it (44.9 of 255), no brighter, no dimmer.
 export const BLOOM = { LEVELS: 6, K: 0.075 };
+
+// ======================================================================================= round 2 (the user, 12 Dec:
+// "looks static: the wheel should move, the background should glow in gradient psychedelic colours, the mushrooms
+// and trees on the outskirts active too; vultures from time to time; gnomes jumping on the front line; smoke puffs")
+
+// ---- the extras knob (macro 5, "extras"): how busy the vultures, the gnomes and the puffs are. 0 sparse, 1 busy.
+export const EXTRAS = [0.3, 1.8];
+export const extrasOf = k => knobAt(k, EXTRAS);
+
+// ---- the wheel turns for real: the spokes one way, the outer and inner tooth rings the other. The kick pushes the
+// spin (a velocity that decays, so it coasts back), never the angle. The spokes breathe across the bar.
+export const WHEEL = { BASE_RPS: 0.1, COUNTER: -0.75, KICK_RPS: 0.11, TAU_S: 0.8, CAP_RPS: 0.45 };
+export const wheelCreate = (a = 0, b = 0) => ({ a, b, v: 0 });
+export function wheelStep(Wh, dt, act = 1) {
+  const d = Math.max(0, Number.isFinite(dt) ? dt : 0), base = WHEEL.BASE_RPS * (0.7 + 0.6 * clamp01(act));
+  Wh.v *= Math.exp(-d / WHEEL.TAU_S);
+  Wh.a += 2 * Math.PI * (base + Wh.v) * d;
+  Wh.b += 2 * Math.PI * (WHEEL.COUNTER * base - 0.6 * Wh.v) * d;
+  return Wh;
+}
+export function wheelKick(Wh, amp) { if (amp > 0) Wh.v = Math.min(WHEEL.CAP_RPS, Wh.v + WHEEL.KICK_RPS * amp); return Wh; }
+// the spokes' breath: wide on the bar's middle, narrow on its downbeat; no beat: an 8 s breath of its own
+export function breathOf(beats, bpb, w, tS) {
+  const onBar = 0.5 - 0.5 * Math.cos(2 * Math.PI * beats / Math.max(1, bpb)), free = 0.5 - 0.5 * Math.cos(2 * Math.PI * tS / 8);
+  return lerp(free, onBar, clamp01(w));
+}
+
+// ---- the sky: a domain-warped field picks a hue off a cyclic palette (Oklab); the whole palette turns once a section
+export const SKY_STOPS = ['#F41E8C', '#7B2CF0', '#288CFF', '#10B4D2', '#4A3CE0', '#C8248C'];
+export const SKY_AMBER = '#FFB82E';
+export const linearToOklab = ([r, g, b]) => {
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b),
+    s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+};
+// the hue phase (0..1, cyclic: the palette's last stop runs into its first, so the wrap does not show)
+export const skyHueOf = bars => { const x = (Number.isFinite(bars) ? bars : 0) / 16; return x - Math.floor(x); };
+
+// ---- the outskirts: two trees and six mushrooms, each a damped spring (its bend) with its own frequency, gain and
+// delay from the seed, a slow sway of its own on top, and (mushrooms) a squash on the kick. Not in lockstep.
+export const OUTSKIRTS = ['tree', 'tree', 'mush', 'mush', 'mush', 'mush', 'mush', 'mush'];
+export const SWAY = { IMPULSE: 0.8, DAMP: 0.16, CAP: 0.4, IDLE: 0.05, SQUASH_ATT_S: 0.03, SQUASH_REL_S: 0.22 };
+export function outskirtsCreate(seed) {
+  return OUTSKIRTS.map((kind, i) => ({
+    kind, x: 0, v: 0, sq: 0, sqT: 0, pend: -1, pendAmp: 0,
+    hz: lerp(0.65, 1.25, unit(seed * 41 + i, 700)), gain: lerp(0.55, 1.05, unit(seed * 41 + i, 701)) * (kind === 'tree' ? 0.7 : 1),
+    delay: lerp(0, 0.14, unit(seed * 41 + i, 702)), idleHz: lerp(0.08, 0.2, unit(seed * 41 + i, 703)), idlePh: 6.283 * unit(seed * 41 + i, 704),
+  }));
+}
+export function outskirtsKick(items, amp, n) {
+  if (!(amp > 0)) return items;
+  items.forEach((it, i) => { it.pend = it.delay; it.pendAmp = amp * (((n + i) % 2) ? 1 : -1); });
+  return items;
+}
+export function outskirtsStep(items, dt) {
+  const d = Math.max(0, Number.isFinite(dt) ? dt : 0);
+  for (const it of items) {
+    if (it.pend >= 0) { it.pend -= d; if (it.pend < 0) { it.v += SWAY.IMPULSE * it.gain * it.pendAmp; if (it.kind === 'mush') it.sqT = Math.min(1, Math.abs(it.pendAmp)); } }
+    const w = 2 * Math.PI * it.hz, n = Math.max(1, Math.ceil(d / (1 / 240))), h = d / n;
+    for (let k = 0; k < n; k++) { it.v += (-w * w * it.x - 2 * SWAY.DAMP * w * it.v) * h; it.x += it.v * h; }
+    if (Math.abs(it.x) > SWAY.CAP) { it.x = Math.sign(it.x) * SWAY.CAP; it.v = 0; }
+    it.sqT *= Math.exp(-d / 0.05);
+    it.sq = follow(it.sq, it.sqT, d, SWAY.SQUASH_ATT_S, SWAY.SQUASH_REL_S);
+  }
+  return items;
+}
+// the bend the shader gets: the spring plus the slow sway (tS in float64 here)
+export const bendOf = (it, tS) => it.x + SWAY.IDLE * Math.sin(2 * Math.PI * it.idleHz * tS + it.idlePh);
+
+// ---- vultures: one flock per 12-bar cell, starting 0-4 bars into it (so 8 to 16 bars apart), 1 to 4 birds, gliding
+// across the sky in 5 bars on a soaring arc, slow wingbeats between glides. Extras below 1 leave some cells empty;
+// above 1 a second flock may come half a cell later. The button "flock" sends one now.
+export const VULTURE = { CELL_BARS: 12, JITTER_BARS: 4, FLIGHT_BARS: 5, MAX: 8, XR: 16 / 9 + 0.3 };
+export function flockOf(seed, key, start) {
+  const u = j => unit(seed * 977 + key * 13 + 5, 800 + j);
+  const n = 1 + Math.floor(4 * u(1)), dir = u(2) < 0.5 ? 1 : -1, y0 = lerp(0.35, 0.78, u(3)), arc = lerp(0.05, 0.16, u(4)) * (u(5) < 0.5 ? 1 : -1);
+  const birds = [];
+  for (let i = 0; i < n; i++) birds.push({ dx: i === 0 ? 0 : -(0.3 + 0.16 * u(10 + i)) * i, dy: i === 0 ? 0 : (u(20 + i) - 0.5) * 0.3, ph: 6.283 * u(30 + i), s: lerp(0.75, 1.15, u(40 + i)) });
+  return { start, n, dir, y0, arc, birds, key };
+}
+export function flocksNear(seed, bars, extras = 1) {
+  const b = Number.isFinite(bars) ? bars : 0, out = [], C = VULTURE.CELL_BARS;
+  for (let k = Math.floor(b / C) - 1; k <= Math.floor(b / C); k++) {
+    if (k < 0) continue;
+    const start = k * C + VULTURE.JITTER_BARS * unit(seed * 977 + k, 799);
+    if (unit(seed * 977 + k, 798) < Math.min(1, extras)) out.push(flockOf(seed, k, start));
+    if (extras > 1 && unit(seed * 977 + k, 797) < extras - 1) out.push(flockOf(seed, k + 100000, start + C / 2));
+  }
+  return out.filter(f => b >= f.start && b < f.start + VULTURE.FLIGHT_BARS);
+}
+// one bird of a flock at a moment: where it is, its wing (-1 down … 1 up), its bank, its size and heading
+export function birdAt(f, bird, bars) {
+  const p = (bars - f.start) / VULTURE.FLIGHT_BARS, X = VULTURE.XR;
+  const x = f.dir * (lerp(-X, X, p) + bird.dx);
+  const y = f.y0 + bird.dy + f.arc * Math.sin(Math.PI * p) + 0.025 * Math.sin(2 * Math.PI * 1.3 * p * VULTURE.FLIGHT_BARS / 4 + bird.ph);
+  // flaps come in short bursts (about a beat and a half each), glides between; a flap is slow (about 1.5 per bar)
+  const burst = smooth(0.35, 0.6, Math.sin(2 * Math.PI * p * 1.6 + bird.ph));
+  const glide = 0.35;
+  const flap = lerp(glide, Math.sin(2 * Math.PI * bars * 1.5 + bird.ph), burst);
+  const tilt = f.arc * Math.cos(Math.PI * p) * 0.9 * f.dir;
+  return { x, y, flap, tilt, s: bird.s, dir: f.dir };
+}
+export function birdsAt(seed, bars, extras = 1, manual = []) {
+  const fl = [...flocksNear(seed, bars, extras), ...manual.filter(f => bars >= f.start && bars < f.start + VULTURE.FLIGHT_BARS)], out = [];
+  for (const f of fl) for (const b of f.birds) if (out.length < VULTURE.MAX) out.push(birdAt(f, b, bars));
+  return out;
+}
+
+// ---- gnomes on the front line: each hops on its own period (1 or 2 beats) and phase, and every hop lands on a
+// beat (a kick in four to the floor). Height and airtime from the seed. In each 4-bar cell a gnome hops or rests
+// (seeded, more of them hop at a high extras), so a few hop at a time; a hop that started always lands.
+export const GNOME_X = [-1.08, -0.8, -0.2, 0.54, 0.74];
+export const GNOME = { CELL_BARS: 4, H: [0.05, 0.12], AIR: [0.45, 0.8], ON: 0.55, SQUASH_B: 0.18, CAP: 1.5 };
+export function gnomesCreate(seed) {
+  return GNOME_X.map((x, i) => {
+    const u = j => unit(seed * 59 + i, 900 + j), period = u(1) < 0.55 ? 1 : 2;
+    return { i, x, period, phase: period === 2 ? Math.floor(2 * u(2)) : 0, h: lerp(GNOME.H[0], GNOME.H[1], u(3)), air: lerp(GNOME.AIR[0], GNOME.AIR[1], u(4)) * period,
+      s: lerp(0.85, 1.12, u(5)), face: u(6) < 0.5 ? -1 : 1 };
+  });
+}
+export const gnomeActive = (seed, g, landBeat, bpb, extras = 1) =>
+  unit(seed * 59 + g.i, 950 + Math.floor(landBeat / Math.max(1, bpb) / GNOME.CELL_BARS)) < Math.min(1, GNOME.ON * extras);
+// lift (scene units), squash (0..1, the landing), air (0..1, mid-hop) at beat position b
+export function gnomeHop(seed, g, b, bpb = 4, extras = 1) {
+  const bb = Number.isFinite(b) ? b : 0, P = g.period;
+  const land = g.phase + Math.ceil((bb - g.phase) / P) * P;          // the next landing at or after b: a beat
+  const prev = land - P;
+  let lift = 0, air = 0, squash = 0;
+  const s = 1 - (land - bb) / g.air;
+  if (s > 0 && s < 1 && gnomeActive(seed, g, land, bpb, extras)) { lift = g.h * 4 * s * (1 - s); air = Math.sin(Math.PI * s); }
+  const since = bb - prev, landedAt = land === bb ? bb : prev;
+  if (gnomeActive(seed, g, landedAt, bpb, extras)) squash = Math.exp(-(bb - landedAt) / GNOME.SQUASH_B) * (since >= 0 ? 1 : 0);
+  return { lift, air, squash, land };
+}
+
+// ---- smoke puffs: each bar has three seeded slots; a slot puffs with a chance (0.5 at the default extras) at an
+// eighth-note position (some on beats), somewhere in the frame, lives 2-6 beats, curls up and dissolves. The button
+// "puff" blows one now.
+export const PUFF = { SLOTS: 3, P: 0.5, LIFE: [2, 6], MAX: 8, RISE: 0.32 };
+export function puffOf(seed, key, born) {
+  const u = j => unit(seed * 613 + key, 1000 + j);
+  return { born, x: lerp(-1.55, 1.55, u(1)), y: lerp(-0.62, 0.62, u(2)), size: lerp(0.2, 0.36, u(3)), life: lerp(PUFF.LIFE[0], PUFF.LIFE[1], u(4)), tint: Math.floor(6 * u(5)), ph: u(6) * 50, key };
+}
+export function puffsNear(seed, beats, bpb = 4, extras = 1, manual = []) {
+  const B = Math.max(1, bpb), b = Number.isFinite(beats) ? beats : 0, bar = Math.floor(b / B), out = [];
+  for (let k = bar - Math.ceil(PUFF.LIFE[1] / B); k <= bar; k++) {
+    if (k < 0) continue;
+    for (let j = 0; j < PUFF.SLOTS; j++) {
+      if (unit(seed * 613 + k, 1100 + j) >= Math.min(0.95, PUFF.P * extras)) continue;
+      const born = k * B + Math.floor(unit(seed * 613 + k, 1200 + j) * 2 * B) / 2;   // an eighth-note position in the bar
+      out.push(puffOf(seed, k * 8 + j, born));
+    }
+  }
+  return [...out, ...manual].map(p => ({ ...p, age: (b - p.born) / p.life })).filter(p => p.age >= 0 && p.age < 1).slice(-PUFF.MAX);
+}
+// what the shader gets for one puff: centre (it rises), radius (it grows), alpha (fast in, slow out)
+export function puffLook(p) {
+  const a = clamp01(p.age);
+  return { x: p.x + 0.04 * Math.sin(p.ph + 3 * a), y: p.y + PUFF.RISE * p.size * 3 * a, r: p.size * (0.4 + 0.6 * Math.sqrt(a)), alpha: smooth(0, 0.08, a) * (1 - a) ** 1.5 };
+}

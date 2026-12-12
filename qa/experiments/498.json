@@ -2,7 +2,7 @@
   "version": 1,
   "id": "39-psy-pulse",
   "page": "scene",
-  "note": "39 Psy Pulse, on the scene host: scene.html?s=39-psy-pulse, knobs beat 1, swing 2, haze 3, disc 4; buttons turn, pulse, freeze (hold) (the box has no controller: the variants set the macros through ?swing= / ?haze= / ?disc=). A night sky under UV light seen from below: four emitters on the bottom edge throw cobalt and magenta beam fans and green / cyan lasers up through drifting indigo haze, a pleated spoked disc turns in the upper middle, twinkling points strung in arcs round it, black silhouettes (mounds, stepped rocks, mushrooms, a forked branch; our own shapes) rim-lit magenta / cobalt. Kick: the fans swing (a velocity, each kick the other way), the emitters flare locally, one ring leaves the disc; snare: the lasers slide to new angles. Bar: the wash goes magenta to cobalt and back, green and cyan lasers trade every two beats. Every 16 bars the layout moves (default, open sky, default, portal) with a small amber bloom at the turn. Stills: 8 frames across one bar on every run; both ends of each knob (g0/g3, swing0/1, haze0/1, disc0/1; the other ends are the defaults); no-beat (?qaConfidence=0). Shared passes: the defaults only (g1). The default pass is off because scene.html with no ?s= is not a scene.",
+  "note": "39 Psy Pulse, on the scene host: scene.html?s=39-psy-pulse, knobs beat 1, swing 2, haze 3, disc 4; the extras range (macro 4, slider and ?extras=); buttons turn, pulse, freeze (hold), flock, puff (the box has no controller: the variants set the macros through ?swing= / ?haze= / ?disc=). A night sky under UV light seen from below: four emitters on the bottom edge throw cobalt and magenta beam fans and green / cyan lasers up through drifting indigo haze, a pleated spoked disc turns in the upper middle, twinkling points strung in arcs round it, black silhouettes (mounds, stepped rocks, mushrooms, a forked branch; our own shapes) rim-lit magenta / cobalt. Kick: the fans swing (a velocity, each kick the other way), the emitters flare locally, one ring leaves the disc; snare: the lasers slide to new angles. Bar: the wash goes magenta to cobalt and back, green and cyan lasers trade every two beats. Round 2 (the user, 12 Dec): the wheel turns (spokes one way, tooth rings the other, a push on the kick that coasts out, the spokes breathe), the sky is a domain-warped psychedelic gradient (magenta, violet, cobalt, teal, mixed in Oklab, turning once a section, lightness steady), trees and mushrooms sway and squash with seeded delays and spores rise off the caps, vultures glide across about every 8-16 bars, gnomes hop on the front line landing on beats, smoke puffs curl up and fade at seeded places. Every 16 bars the layout moves (default, open sky, default, portal) with a small amber bloom at the turn. Stills: 8 frames across one bar on every run; both ends of each knob (g0/g3, swing0/1, haze0/1, disc0/1, extras0/1; the other ends are the defaults); no-beat (?qaConfidence=0). Shared passes: the defaults only (g1). The default pass is off because scene.html with no ?s= is not a scene.",
   "params": {
     "s": "39-psy-pulse",
     "capture": "1",
@@ -76,6 +76,18 @@
       "params": {
         "disc": 1
       }
+    },
+    {
+      "name": "extras0",
+      "params": {
+        "extras": 0
+      }
+    },
+    {
+      "name": "extras1",
+      "params": {
+        "extras": 1
+      }
     }
   ],
   "shared": {
@@ -98,7 +110,12 @@
     "haze": "__qa.psy && __qa.psy.haze !== undefined && __qa.psy.haze !== null ? __qa.psy.haze : -1",
     "spokes": "__qa.psy && __qa.psy.spokes !== undefined && __qa.psy.spokes !== null ? __qa.psy.spokes : -1",
     "swingCap": "__qa.comfort ? __qa.comfort.SWING_CAP : -1",
-    "capture": "__qa.capture && __qa.capture.on ? 1 : 0"
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
+    "hops": "__qa.psy && __qa.psy.hops !== undefined && __qa.psy.hops !== null ? __qa.psy.hops : -1",
+    "puffs": "__qa.psy && __qa.psy.puffs !== undefined && __qa.psy.puffs !== null ? __qa.psy.puffs : -1",
+    "flocks": "__qa.psy && __qa.psy.flocks !== undefined && __qa.psy.flocks !== null ? __qa.psy.flocks : -1",
+    "wheelPeak": "__qa.psy && __qa.psy.wheelPeak !== undefined && __qa.psy.wheelPeak !== null ? __qa.psy.wheelPeak : -1",
+    "extras": "__qa.psy && __qa.psy.extras !== undefined && __qa.psy.extras !== null ? __qa.psy.extras : -1"
   },
   "gates": [
     {
@@ -133,7 +150,9 @@
         "haze0",
         "haze1",
         "disc0",
-        "disc1"
+        "disc1",
+        "extras0",
+        "extras1"
       ],
       "name": "no knob turned: g 1"
     },
@@ -160,7 +179,9 @@
         "haze0",
         "haze1",
         "disc0",
-        "disc1"
+        "disc1",
+        "extras0",
+        "extras1"
       ],
       "name": "a ring off the disc on each kick"
     },
@@ -216,7 +237,9 @@
         "haze0",
         "haze1",
         "disc0",
-        "disc1"
+        "disc1",
+        "extras0",
+        "extras1"
       ],
       "name": "green and cyan trade every two beats"
     },
@@ -267,6 +290,45 @@
       "equals": 48,
       "variant": "disc1",
       "name": "disc 1 reaches the scene"
+    },
+    {
+      "metric": "value.wheelPeak",
+      "min": 0.15,
+      "variant": "g1",
+      "name": "g 1: the kick pushes the wheel's spin"
+    },
+    {
+      "metric": "value.wheelPeak",
+      "max": 0,
+      "variant": "g0",
+      "name": "g 0: no push"
+    },
+    {
+      "metric": "value.hops",
+      "min": 4,
+      "variant": "g1",
+      "name": "the gnomes hop, landing on beats"
+    },
+    {
+      "metric": "value.puffs",
+      "min": 1,
+      "variant": [
+        "g1",
+        "extras1"
+      ],
+      "name": "smoke puffs come"
+    },
+    {
+      "metric": "value.extras",
+      "equals": 0.3,
+      "variant": "extras0",
+      "name": "extras 0 reaches the scene"
+    },
+    {
+      "metric": "value.extras",
+      "equals": 1.8,
+      "variant": "extras1",
+      "name": "extras 1 reaches the scene"
     }
   ],
   "testSet": {
