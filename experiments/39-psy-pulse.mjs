@@ -418,7 +418,7 @@ export function createScene() {
   const PAL = Object.fromEntries(Object.entries(M.HEX).map(([k, h]) => [k, M.hexToLinear(h)]));
   const st = {
     seed: 1, springs: [], flare: [], flareT: [], laser: [], rings: [], onset: M.onsetCreate(), prevBeats: null, lastT: null, act: 0, level: 0,
-    drift: 0, spin: 0, flockN: 0, puffN: 0, turnOff: 0, pending: [], frozen: false, pulses: 0, triggerLog: [], triggerEnv: [0], frames: 0, metrics: {}, view: null,
+    drift: 0, roam: 0, discX: 0, discXmin: 0, discXmax: 0, spin: 0, flockN: 0, puffN: 0, turnOff: 0, pending: [], frozen: false, pulses: 0, triggerLog: [], triggerEnv: [0], frames: 0, metrics: {}, view: null,
     kickN: 0, kicks: 0, kicksFromEnergy: 0, snares: 0, ringsBorn: 0, turns: 0, swingPeak: 0, flarePeak: 0, ringPeak: 0, greenFlips: 0, lastGreen: null,
     wheel: M.wheelCreate(), wheelPeak: 0, kickEnv: 0, kickEnvT: 0, outskirts: [], gnomes: [], gnomeLand: [], hops: 0, bendPeak: 0, squashPeak: 0,
     manualFlocks: [], manualPuffs: [], flocks: 0, puffs: 0, birdsPeak: 0, puffsPeak: 0, seenFlocks: new Set(), seenPuffs: new Set(),
@@ -481,7 +481,7 @@ export function createScene() {
   function reset() {
     st.springs = M.EMITTERS.map(() => M.springCreate()); st.flare = M.EMITTERS.map(() => 0); st.flareT = M.EMITTERS.map(() => 0);
     st.laser = M.EMITTERS.map(e => [M.laserTarget(st.seed, 0, e, 0), M.laserTarget(st.seed, 0, e, 1)]);
-    st.rings = []; st.onset = M.onsetCreate(); st.prevBeats = null; st.lastT = null; st.drift = M.unit(st.seed, 3) * 6.28; st.spin = M.unit(st.seed, 4) * 6.28;
+    st.rings = []; st.onset = M.onsetCreate(); st.prevBeats = null; st.lastT = null; st.drift = M.unit(st.seed, 3) * 6.28; st.roam = M.unit(st.seed, 7) * 6.28; st.discXmin = 9; st.discXmax = -9; st.spin = M.unit(st.seed, 4) * 6.28;
     st.turnOff = 0; st.pending = []; st.frozen = false;
     st.wheel = M.wheelCreate(st.spin, M.unit(st.seed, 6) * 6.28); st.kickEnv = 0; st.kickEnvT = 0;
     st.outskirts = M.outskirtsCreate(st.seed); st.gnomes = M.gnomesCreate(st.seed); st.gnomeLand = st.gnomes.map(() => null);
@@ -561,6 +561,7 @@ export function createScene() {
 
     // the drift (no beat: this is what moves), the springs, the flares, the lasers
     if (!st.frozen) st.drift += dt * 2 * Math.PI * 0.045 * (0.6 + 0.4 * st.act);
+    st.roam += dt * 2 * Math.PI * M.ROAM.RATE * (0.7 + 0.6 * st.act);
     M.wheelStep(st.wheel, dt, st.act); st.spin = st.wheel.a; st.wheelPeak = Math.max(st.wheelPeak, st.wheel.v);
     st.kickEnvT *= Math.exp(-dt / 0.06); st.kickEnv = M.follow(st.kickEnv, st.kickEnvT, dt, 0.02, 0.35);
     M.outskirtsStep(st.outskirts, dt);
@@ -604,7 +605,9 @@ export function createScene() {
       FAN.set([fan.cobalt, fan.magenta, st.laser[i][0], st.laser[i][1]], 4 * i);
     });
     st.swingPeak = Math.max(st.swingPeak, swingNow); st.flarePeak = Math.max(st.flarePeak, flareNow);
-    const discR = L.discR * discK, discY = Math.min(L.discY, 0.96 - discR);
+    const roam = M.discRoam(st.roam), discR = L.discR * discK;
+    const discY = Math.min(L.discY + roam.y - M.ROAM.DIP * st.kickEnv, 0.96 - discR), discX = roam.x;
+    st.discX = discX; st.discXmin = Math.min(st.discXmin, discX); st.discXmax = Math.max(st.discXmax, discX);
     RINGS.fill(0);
     let ringNow = 0;
     st.rings.forEach((r, k) => { const g = M.ringOf(r, b, discR); RINGS.set([g.radius, g.alpha, 0, 0], 4 * k); ringNow = Math.max(ringNow, g.alpha); });
@@ -631,7 +634,7 @@ export function createScene() {
     gl.uniform1f(su.uSpokes, spokes); gl.uniform1f(su.uSeed, st.seed % 97); gl.uniform1f(su.uLevel, st.level);
     gl.uniform3fv(su.uSky, PAL.sky); gl.uniform3fv(su.uMag, PAL.magenta); gl.uniform3fv(su.uCob, PAL.cobalt); gl.uniform3fv(su.uGrn, PAL.green);
     gl.uniform3fv(su.uCyn, PAL.cyan); gl.uniform3fv(su.uAmb, PAL.amber); gl.uniform3fv(su.uStar, PAL.star);
-    gl.uniform4fv(su.uEmit, EMIT); gl.uniform4fv(su.uFan, FAN); gl.uniform4f(su.uDisc, 0, discY, discR, 0); gl.uniform4fv(su.uRing, RINGS);
+    gl.uniform4fv(su.uEmit, EMIT); gl.uniform4fv(su.uFan, FAN); gl.uniform4f(su.uDisc, discX, discY, discR, 0); gl.uniform4fv(su.uRing, RINGS);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     // the bloom chain: down to the smallest level, then back up to the first halving
     const dp = progs.down; gl.useProgram(dp.p); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(dp.u.uSrc, 0);
@@ -665,7 +668,7 @@ export function createScene() {
     st.view = { bar: Math.floor(bars), beats: b, section: M.sectionOf(bars), layout, discR, spokes, floatTargets: floatOk, render: [T.main.w, T.main.h], canvas: [fw, fh] };
     st.metrics = { act: st.act, w, kicks: st.kicks, kicksFromEnergy: st.kicksFromEnergy, snares: st.snares, rings: st.ringsBorn, ringsLive: st.rings.length,
       swingNow, swingPeak: st.swingPeak, flareNow, flarePeak: st.flarePeak, ringPeak: st.ringPeak, layout, section: M.sectionOf(bars), turns: st.turns, pulses: st.pulses, frozen: st.frozen, turnGlow,
-      wash, green, greenFlips: st.greenFlips, discR, spokes, swing, haze, disc: discK, drift: st.drift, spin: st.spin, counter: st.wheel.b, wheelV: st.wheel.v, wheelPeak: st.wheelPeak,
+      wash, green, greenFlips: st.greenFlips, discR, spokes, swing, haze, disc: discK, drift: st.drift, discX: st.discX, discXrange: st.discXmax - st.discXmin, spin: st.spin, counter: st.wheel.b, wheelV: st.wheel.v, wheelPeak: st.wheelPeak,
       breath, extras, hops: st.hops, bendPeak: st.bendPeak, squashPeak: st.squashPeak, flocks: st.flocks, birds: birds.length, birdsPeak: st.birdsPeak, puffs: st.puffs, puffsLive: puffs.length, puffsPeak: st.puffsPeak,
       beat: { g: BT.g, kick: BT.kick, flare: BT.flare, ring: BT.ring, now: swingNow } };
   }

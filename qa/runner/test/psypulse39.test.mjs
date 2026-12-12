@@ -448,3 +448,20 @@ test('39 host: freeze is a hold on the page too: the C key holds until its keyup
   host.dispose();
   assert.equal(win.count('keyup'), 0, 'dispose takes its keyup listener off');
 });
+
+test('39 disc roams: its centre wanders across the sky, smoothly, staying inside the frame (the user, 12 Dec)', () => {
+  const dt = 1 / 60, rate = 2 * Math.PI * M.ROAM.RATE;
+  let minX = 9, maxX = -9, maxStep = 0, prev = M.discRoam(0), moved2s = 0;
+  for (let i = 1; i <= 60 * 120; i++) {
+    const r = M.discRoam(i * dt * rate);
+    minX = Math.min(minX, r.x); maxX = Math.max(maxX, r.x);
+    maxStep = Math.max(maxStep, Math.hypot(r.x - prev.x, r.y - prev.y)); prev = r;
+    if (i === 120) moved2s = Math.hypot(r.x - M.discRoam(0).x, r.y - M.discRoam(0).y);
+    assert.ok(Math.abs(r.y) <= M.ROAM.AY + 1e-9 && Math.abs(r.x) <= M.ROAM.AX + 1e-9);
+  }
+  assert.ok(maxX - minX > 0.8, `the centre crosses a good part of the sky in two minutes (x range ${(maxX - minX).toFixed(2)})`);
+  assert.ok(moved2s > 0.15, `it has visibly moved after 2 s (${moved2s.toFixed(3)})`);
+  assert.ok(maxStep < 0.01, `no jumps: largest step per frame ${maxStep.toFixed(4)}`);
+  // the largest disc (portal, disc knob at its top end) still fits in the frame's width (16:9, x in ±16/9)
+  assert.ok(M.ROAM.AX + 0.52 * M.KNOB.DISC[1] < 16 / 9);
+});

@@ -98,6 +98,14 @@ export function layoutLook(p) {
   };
 }
 
+// ---- the disc roams (the user, 12 Dec: "the center of it moves"): a slow Lissajous wander over the sky, its phase
+// accumulated in float64 by the scene (continuous for a whole night), plus a small dip on the kick
+export const ROAM = { AX: 0.55, AY: 0.1, RATE: 0.06, DIP: 0.035 };
+export function discRoam(ph) {
+  const p = Number.isFinite(ph) ? ph : 0;
+  return { x: ROAM.AX * (0.75 * Math.sin(p) + 0.25 * Math.sin(2.3 * p + 1.1)), y: ROAM.AY * (0.7 * Math.sin(1.37 * p + 2.0) + 0.3 * Math.sin(3.1 * p)) };
+}
+
 // ---- the fan of one emitter: its two wash beams (cobalt, magenta) and its two lasers, as angles
 export function fanAngles(e, { swingX = 0, drift = 0, spread = 0.4, swing = 1 }) {
   const c = e.lean + swingX * e.k + 0.16 * swing * Math.sin(drift + e.i * 1.7);
