@@ -1,0 +1,287 @@
+{
+  "version": 1,
+  "id": "00-controls-stage3b",
+  "page": "scene",
+  "note": "Controls, stage 3b (docs/CELLULAR_VIZ_BRIEF_CONTROLS.md): under ?map the scene host holds each value (host/values.js), moved by the conductor's relative steps and the slot's faders: beat strength on fader 2, the scene's amount on fader 3, the other ranges on knobs 1-12 around the set's map lines. This opens every hosted scene of the set through its set URL (the new maps) on its defaults, so the box sees each load and draw without errors, gates the layout each reports (window.__controls: control and name) and its buttons, which stay stage 2's. No look changes: at the defaults every value is the scene's own, and the frozen records pass untouched. Frame rate reported, not gated.",
+  "params": {
+    "capture": "1",
+    "beatKnob": "1"
+  },
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "hodge-kaleidoscope",
+      "params": {
+        "s": "16-hodge-kaleidoscope",
+        "map": "fader4.dive"
+      }
+    },
+    {
+      "name": "lenia-effects",
+      "params": {
+        "s": "06-lenia-effects",
+        "map": ""
+      }
+    },
+    {
+      "name": "neon-lines",
+      "params": {
+        "s": "16-neon-lines",
+        "map": "knob2.shapeRate"
+      }
+    },
+    {
+      "name": "aurora",
+      "params": {
+        "s": "28-aurora",
+        "map": ""
+      }
+    },
+    {
+      "name": "little-bang-2",
+      "params": {
+        "s": "18-little-bang-2",
+        "map": ""
+      }
+    },
+    {
+      "name": "neon-tunnel",
+      "params": {
+        "s": "29-neon-tunnel",
+        "map": ""
+      }
+    },
+    {
+      "name": "lattice-gas",
+      "params": {
+        "s": "26-lattice-gas",
+        "map": "knob1.splash_knob2.mix"
+      }
+    },
+    {
+      "name": "glyph-rain",
+      "params": {
+        "s": "30-glyph-rain",
+        "map": ""
+      }
+    },
+    {
+      "name": "crab-walk",
+      "params": {
+        "s": "32-crab-walk",
+        "map": ""
+      }
+    },
+    {
+      "name": "gauge-lattice",
+      "params": {
+        "s": "31-gauge-lattice",
+        "map": ""
+      }
+    },
+    {
+      "name": "octopus-boots",
+      "params": {
+        "s": "34-octopus-boots",
+        "map": ""
+      }
+    },
+    {
+      "name": "sushi-factory",
+      "params": {
+        "s": "33-sushi-factory",
+        "map": ""
+      }
+    }
+  ],
+  "shared": {
+    "variants": [
+      "hodge-kaleidoscope",
+      "lenia-effects"
+    ],
+    "default": false
+  },
+  "values": {
+    "hostErrors": "__qa.errors ? __qa.errors.length : -1",
+    "mapProblems": "window.__controls ? window.__controls.problems.length : -1",
+    "buttons": "window.__controls && window.__controls.buttons ? window.__controls.buttons.map(b => b.button + ' ' + b.name + ' ' + b.kind).join(',') : ''",
+    "controls": "window.__controls ? window.__controls.controls.map(c => c.control + ' ' + c.name).join(',') : ''"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.hostErrors",
+      "equals": 0,
+      "name": "the host reports no error (__qa.errors)"
+    },
+    {
+      "metric": "value.mapProblems",
+      "equals": 0,
+      "name": "the map resolves without a problem (__controls.problems)"
+    },
+    {
+      "metric": "value.controls",
+      "equals": "fader2 beat,fader4 dive,knob1 glint,knob2 shapeRate,knob3 spin,knob4 tileRadius,knob5 trail",
+      "variant": "hodge-kaleidoscope",
+      "name": "Hodge Kaleidoscope: its controls are stage 3's layout"
+    },
+    {
+      "metric": "value.controls",
+      "equals": "fader2 beat",
+      "variant": "lenia-effects",
+      "name": "Lenia Effects: its controls are stage 3's layout"
+    },
+    {
+      "metric": "value.controls",
+      "equals": "fader2 beat,knob1 thick,knob2 shapeRate,knob3 glow,knob4 lines,knob5 trails",
+      "variant": "neon-lines",
+      "name": "Neon Lines: its controls are stage 3's layout"
+    },
+    {
+      "metric": "value.controls",
+      "equals": "fader2 beat,knob1 height,knob2 colour,knob3 drift,knob4 intensity",
+      "variant": "aurora",
+      "name": "Aurora: its controls are stage 3's layout"
+    },
+    {
+      "metric": "value.controls",
+      "equals": "fader2 beat,knob1 speed,knob2 intensity",
+      "variant": "little-bang-2",
+      "name": "Little Bang Tunnel: its controls are stage 3's layout"
+    },
+    {
+      "metric": "value.controls",
+      "equals": "fader2 beat,knob1 speed,knob2 turn,knob3 change,knob4 intensity",
+      "variant": "neon-tunnel",
+      "name": "Neon Tunnel: its controls are stage 3's layout"
+    },
+    {
+      "metric": "value.controls",
+      "equals": "fader2 beat,fader3 density,knob3 tempo,knob1 splash,knob2 mix",
+      "variant": "lattice-gas",
+      "name": "Lattice Gas: its controls are stage 3's layout"
+    },
+    {
+      "metric": "value.controls",
+      "equals": "fader2 beat,knob1 speed,fader3 density,knob2 colour,knob3 intensity",
+      "variant": "glyph-rain",
+      "name": "Glyph Rain: its controls are stage 3's layout"
+    },
+    {
+      "metric": "value.controls",
+      "equals": "fader2 beat,knob1 speed,fader3 crowd,knob2 colour",
+      "variant": "crab-walk",
+      "name": "Crab Walk: its controls are stage 3's layout"
+    },
+    {
+      "metric": "value.controls",
+      "equals": "fader2 beat,knob1 gap,knob2 view,knob3 colour,knob4 intensity",
+      "variant": "gauge-lattice",
+      "name": "Gauge Lattice: its controls are stage 3's layout"
+    },
+    {
+      "metric": "value.controls",
+      "equals": "fader2 beat,knob1 dance,knob2 bits,knob3 outfit,knob4 intensity",
+      "variant": "octopus-boots",
+      "name": "Octopus in Boots: its controls are stage 3's layout"
+    },
+    {
+      "metric": "value.controls",
+      "equals": "fader2 beat,knob1 speed,fader3 crowd,knob2 colour,knob3 intensity",
+      "variant": "sushi-factory",
+      "name": "Sushi Factory: its controls are stage 3's layout"
+    },
+    {
+      "metric": "value.buttons",
+      "equals": "1 nextShape action,2 diveIn switch",
+      "variant": "hodge-kaleidoscope",
+      "name": "Hodge Kaleidoscope: its buttons are stage 2's, unchanged (1 nextShape action,2 diveIn switch)"
+    },
+    {
+      "metric": "value.buttons",
+      "equals": "1 lights switch,2 reset action,3 clear action",
+      "variant": "lenia-effects",
+      "name": "Lenia Effects: its buttons are stage 2's, unchanged (1 lights switch,2 reset action,3 clear action)"
+    },
+    {
+      "metric": "value.buttons",
+      "equals": "1 next action,2 drop action,3 mirror action,4 flare action",
+      "variant": "neon-lines",
+      "name": "Neon Lines: its buttons are stage 2's, unchanged (1 next action,2 drop action,3 mirror action,4 flare action)"
+    },
+    {
+      "metric": "value.buttons",
+      "equals": "1 ripple action,2 surge action",
+      "variant": "aurora",
+      "name": "Aurora: its buttons are stage 2's, unchanged (1 ripple action,2 surge action)"
+    },
+    {
+      "metric": "value.buttons",
+      "equals": "1 crossing action,2 flare action",
+      "variant": "little-bang-2",
+      "name": "Little Bang Tunnel: its buttons are stage 2's, unchanged (1 crossing action,2 flare action)"
+    },
+    {
+      "metric": "value.buttons",
+      "equals": "1 recentre action,2 shape action,3 colours action",
+      "variant": "neon-tunnel",
+      "name": "Neon Tunnel: its buttons are stage 2's, unchanged (1 recentre action,2 shape action,3 colours action)"
+    },
+    {
+      "metric": "value.buttons",
+      "equals": "1 burst action,2 bigBurst action,3 freeze switch,4 scatter action",
+      "variant": "lattice-gas",
+      "name": "Lattice Gas: its buttons are stage 2's, unchanged (1 burst action,2 bigBurst action,3 freeze switch,4 scatter action)"
+    },
+    {
+      "metric": "value.buttons",
+      "equals": "1 break action,2 charset action",
+      "variant": "glyph-rain",
+      "name": "Glyph Rain: its buttons are stage 2's, unchanged (1 break action,2 charset action)"
+    },
+    {
+      "metric": "value.buttons",
+      "equals": "1 turn action,2 wave action,3 everybody action",
+      "variant": "crab-walk",
+      "name": "Crab Walk: its buttons are stage 2's, unchanged (1 turn action,2 wave action,3 everybody action)"
+    },
+    {
+      "metric": "value.buttons",
+      "equals": "1 front action,2 pair action",
+      "variant": "gauge-lattice",
+      "name": "Gauge Lattice: its buttons are stage 2's, unchanged (1 front action,2 pair action)"
+    },
+    {
+      "metric": "value.buttons",
+      "equals": "1 bit action,2 nextOutfit action",
+      "variant": "octopus-boots",
+      "name": "Octopus in Boots: its buttons are stage 2's, unchanged (1 bit action,2 nextOutfit action)"
+    },
+    {
+      "metric": "value.buttons",
+      "equals": "1 order action,2 menu action",
+      "variant": "sushi-factory",
+      "name": "Sushi Factory: its buttons are stage 2's, unchanged (1 order action,2 menu action)"
+    },
+    {
+      "metric": "fps.p05",
+      "min": 55,
+      "resolution": "1080p",
+      "report": true,
+      "name": "fps p05 at 1080p (report only)"
+    }
+  ],
+  "record": {
+    "stills": 1
+  },
+  "debug": {
+    "console": true
+  }
+}
