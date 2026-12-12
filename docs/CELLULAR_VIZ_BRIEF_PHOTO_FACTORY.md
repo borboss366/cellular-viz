@@ -216,7 +216,7 @@ changes both sides and the file together.
 | **The list** | any source of pictures → the scene | `{ v: 1, items: [{ id, kind: 'photo' or 'video', src, text, w, h }] }`. The scene knows nothing else about where a picture came from. A file on disk, the folder, the inbox and a test all give the same shape. |
 | **Send** | the guest's page → the inbox | one `POST` with the file as the body and the text beside it; the answer is `{ id, state }`. A different page (a kiosk, the Mac's camera, a script) is a new sender, not a change to the inbox. |
 | **Verdict** | the desk → the inbox | `waiting` gives the oldest item; `verdict` takes `{ id, say: 'yes' or 'no' or 'off' }`. A different desk (a page on the phone in his pocket, the controller alone) is a new caller. |
-| **Overlay** | the desk or controller → the stage | one message on the show's channel: `{ type: 'overlay', v: 1, name, on, src }`. The stage shows a named picture in a named place and knows nothing about QR codes. |
+| **Overlay** | the desk or controller → the stage | one message on the show's channel: `{ type: 'overlay', v: 1, name, on, src, kind, place, text }`. The stage shows a named picture or video in a named place (`corner`, `centre`) and knows nothing about QR codes or guests. |
 | **Station** | the scene → each machine on the belt | one small module per station with the same four entries (`name`, `bars`, `start(piece)`, `draw(piece, beat)`), and a list that names the stations in order. |
 
 What this buys, part by part:
@@ -291,6 +291,27 @@ finished part without reopening the others.
 
 14. **Video in:** accepted, checked, cut short and made playable.
 15. **Video at the desk and in the finish.**
+
+**After that (the user, 12 Dec): an approved photo or video over any
+scene**, "in case I need to show something without interrupting".
+
+16. **Show one over the scenes.** At the desk, any approved item
+    (a guest's or one from the folder) has a "show" button: it fades
+    in on the stage's overlay layer, in the centre, with its text,
+    over whatever both slots are doing, and fades out on a second
+    press or after a set number of bars. The scenes underneath keep
+    running and the faders keep working.
+    - It is the overlay seam's second user: the same message with
+      `place: 'centre'`. That is why the seam carries `kind`,
+      `place` and `text` from step 11 on, so this step adds no
+      change to the stage's side of it beyond drawing a video.
+    - Only approved items can be shown. The desk cannot put a
+      waiting one on the stage.
+    - A video plays muted, once, and leaves at its end.
+    - It does not need the factory scene to be in a slot, or to
+      exist: it depends on steps 6, 8, 9 and 11 only.
+17. **From the controller:** show and hide the item the desk has
+    selected, on a button the user picks.
 
 **Later, only if asked:** the wifi code, the Mac's camera as a
 sender, a wall mode, the night as an album for the guests.
