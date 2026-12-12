@@ -91,7 +91,8 @@
 //     from the steps (one step = 1; a knob not turned yet starts at 64), kept in storage (ROWS_KEY) across a reload.
 //     Resolume sees the same CCs as before; the end stop at 0 and 127 is Resolume's range.
 // The rings of rows 2 and 3 light as row 1's (setControls: a control's row, 1-3), by the same SysEx on CC 21-36.
-// ctl.show(line1, line2): the display shows a control's name and value for SHOW_MS after the last touch, then the clock.
+// ctl.show(line1, line2, refresh): the display shows a control's name and value for SHOW_MS after the last touch, then the clock;
+// with refresh, only new words for a show still on (not longer, not over a page change's name).
 // Include with <script src="midi-controller.js"></script>; node's tests load it with require.
 (function (root) {
   'use strict';
@@ -359,7 +360,7 @@
       sceneSent = {}; bookedBeat = null;
       page = ctl.page = p;
       try { if (storage) storage.setItem(PAGE_KEY, p); } catch (e) { /* not kept */ }
-      pageShowUntil = perfNow() + PAGE_SHOW_MS; lastDisplayAt = -1e9;
+      pageShowUntil = perfNow() + PAGE_SHOW_MS; showUntil = -1e9; lastDisplayAt = -1e9;   // the page's name wins over a control's
     }
     // the scene page's lights, only those that changed; the tap button's also after the beat flashes booked ahead
     function sceneLeds(now) {
@@ -440,10 +441,13 @@
       }
       try { o.onStep(m.row, m.index + 1, m.steps); } catch (err) { /* the page's trouble never stops the controller */ }
     }
-    // a control's name and value on the display for SHOW_MS after the last touch (the page's words, 16 characters a line)
-    function show(line1, line2) {
+    // a control's name and value on the display for SHOW_MS after the last touch (the page's words, 16 characters a line);
+    // refresh: new words for what is showing now (a value the slot reported late), never longer and never over the page's name
+    function show(line1, line2, refresh = false) {
+      if (refresh && perfNow() >= showUntil) return;
       showLines = [String(line1 || '').slice(0, DISPLAY_CHARS), String(line2 || '').slice(0, DISPLAY_CHARS)];
-      showUntil = perfNow() + SHOW_MS; pageShowUntil = -1e9; lastDisplayAt = -1e9;
+      if (!refresh) { showUntil = perfNow() + SHOW_MS; pageShowUntil = -1e9; }
+      lastDisplayAt = -1e9;
     }
     const daw = ports => { for (const p of ports.values()) if (/DAW/.test(p.name || '') && p.state !== 'disconnected') return p; return null; };
     function resolve() {
