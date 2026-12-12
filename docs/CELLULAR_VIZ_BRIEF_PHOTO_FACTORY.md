@@ -58,7 +58,7 @@ first thing in this repo that does, so it is small and strict.
 - `POST /send`: one image or one video as the raw body, the text in
   a header or a query field. No multipart, so no parser to get
   wrong. Refused unless the type is on the list (JPEG, PNG, WebP;
-  MP4 and MOV in stage 3) and the size is under the cap (photo
+  MP4 and MOV in step 14) and the size is under the cap (photo
   5 MB, video 40 MB). The file is checked by its first bytes, never
   by its name or declared type, and stored under a name the server
   makes.
@@ -154,7 +154,8 @@ Factory as its relative: a line that carries things past stations,
 on the beat.
 
 - **In:** the photo drops onto the belt as a print.
-- **Stations**, each a bar or two, each using the photo itself:
+- **Stations**, each a bar or two, each its own module (see "The
+  seams"), each using the photo itself:
   it is cut into strips that travel separately; a strip is stamped,
   another is dipped in colour; a machine inspects one piece far too
   closely (a zoomed part of the photo on a little screen); the
@@ -179,7 +180,7 @@ on the beat.
   into the middle of the one being made. With nothing new, the scene
   goes round the folder and earlier items, never the same one twice
   in a row.
-- **Video (stage 3):** the stations work on its first frame; in the
+- **Video (steps 14-15):** the stations work on its first frame; in the
   centre it plays once, muted, at most 10 s.
 
 ## The folder comes first
@@ -200,24 +201,102 @@ Pictures "from the internet" are **not** built: unknown content and
 unknown rights on a projector. The Mac's camera as a source is
 possible later through the same guest's page opened on the Mac.
 
-## Stages
+## The seams: what lets one part change without the others
 
-Each is one pull request, shown working before the next.
+The user, 12 Dec: "step by step and granular, so the changes can
+easily be done to any of the parts." So the parts meet only at five
+small agreements. Each is written down in one file
+(`docs/PHOTO_FACTORY_SEAMS.md`, made in step 1) with an example and
+a test. A pull request that stays on one side of a seam cannot break
+the other side; one that changes a seam says so in its title and
+changes both sides and the file together.
 
-1. **The folder and the scene.** The inbox with only the folder and
-   `/approved`; the made test pictures; the factory scene in the
-   test set, running on the folder. No phones yet. *Seen:* the user
-   puts ten photos in the folder and watches a set.
-2. **Guests.** `/send`, the guest's page, the desk in the monitor,
-   the QR layer on the stage, the controller's four controls.
-   *Seen:* a photo sent from a phone on the wifi appears at the
-   desk, never on the stage; Yes puts it through the factory; No
-   deletes the file; "take it off" removes one mid-show.
-3. **Video.** Accepting, checking and playing it; a short clip is
-   cut and made playable on the Mac with ffmpeg if needed.
-4. **Later, only if asked:** the wifi code, the camera, a wall mode
-   that shows the night's prints, saving the night as an album for
-   the guests.
+| Seam | Between | What it is |
+|---|---|---|
+| **The list** | any source of pictures → the scene | `{ v: 1, items: [{ id, kind: 'photo' or 'video', src, text, w, h }] }`. The scene knows nothing else about where a picture came from. A file on disk, the folder, the inbox and a test all give the same shape. |
+| **Send** | the guest's page → the inbox | one `POST` with the file as the body and the text beside it; the answer is `{ id, state }`. A different page (a kiosk, the Mac's camera, a script) is a new sender, not a change to the inbox. |
+| **Verdict** | the desk → the inbox | `waiting` gives the oldest item; `verdict` takes `{ id, say: 'yes' or 'no' or 'off' }`. A different desk (a page on the phone in his pocket, the controller alone) is a new caller. |
+| **Overlay** | the desk or controller → the stage | one message on the show's channel: `{ type: 'overlay', v: 1, name, on, src }`. The stage shows a named picture in a named place and knows nothing about QR codes. |
+| **Station** | the scene → each machine on the belt | one small module per station with the same four entries (`name`, `bars`, `start(piece)`, `draw(piece, beat)`), and a list that names the stations in order. |
+
+What this buys, part by part:
+
+- **A station** is added, removed, reordered or redrawn by touching
+  its own file and one line of the list. The belt, the entry and the
+  centre do not change.
+- **The finish** (the centre, the text, the wall of prints) is one
+  module after the last station, changed alone.
+- **The scene** can be thrown away and rebuilt as something that is
+  not a factory, on the same list.
+- **The inbox's rules** (sizes, limits, types) change without the
+  page, the desk or the scene knowing.
+- **The guest's page** is restyled or reworded with no server change.
+- **The QR code** is one user of the overlay; the next thing drawn
+  over the scenes uses the same message.
+
+## Steps
+
+Small on purpose. Each is one pull request, touches one part, and
+ends with something the user can see or run. He can stop after any
+step, reorder the ones marked free, or ask for a change to a
+finished part without reopening the others.
+
+**The scene, on pictures from a file (no server, no phones)**
+
+1. **The seams file and the test pictures.** `PHOTO_FACTORY_SEAMS.md`
+   with the five agreements; the script that draws the test
+   pictures; a list file in the list's shape pointing at them.
+   *Seen:* the pictures and the list open in a browser.
+2. **The belt, the entry and the finish, no stations.** A hosted
+   scene that takes the list, drops each picture on the belt, carries
+   it across, and shows it in the centre with its text for 4 bars.
+   In the test set. *Seen:* a plain but complete run, on the beat.
+3. **The station seam and the first station** (cutting into strips
+   and joining them again). *Seen:* one machine working on real
+   pieces of the picture.
+4. **One station per pull request**, free order, as many as wanted:
+   the stamp, the colour dip, the inspector with its little screen,
+   the press that first gets the order wrong. The user says after
+   each whether it stays.
+5. **The wall of finished prints** and the going-round when nothing
+   is new. Free: can come any time after 2.
+
+**Pictures from the Mac**
+
+6. **The inbox, folder only.** The server with `/approved` in the
+   list's shape, serving `~/cv-shows/photos/folder/`. The scene's
+   list address moves from the file to the server; nothing else in
+   the scene changes. *Seen:* ten of his photos through the factory.
+
+**Guests**
+
+7. **Send.** `/send`, storage outside the repo, the checks and the
+   limits. No page yet: tested with a script. Nothing sent is
+   visible anywhere.
+8. **Verdict.** `waiting` and `verdict`, Mac only. Tested with a
+   script: a sent picture appears in `/approved` after a yes, is
+   deleted after a no, leaves after an off.
+9. **The desk** in the monitor window, on the verdict seam.
+   *Seen:* yes and no with a mouse and two keys.
+10. **The guest's page**, on the send seam. *Seen:* a photo from a
+    phone on the wifi arrives at the desk.
+11. **The overlay layer on the stage**, with a test picture.
+    Free: any time after 2.
+12. **The QR code** as the overlay's first user, and its switch at
+    the desk.
+13. **The scene's controls** (`approve`, `reject`, `qr`, `next`) on
+    the controller's scene page.
+
+**Video**
+
+14. **Video in:** accepted, checked, cut short and made playable.
+15. **Video at the desk and in the finish.**
+
+**Later, only if asked:** the wifi code, the Mac's camera as a
+sender, a wall mode, the night as an album for the guests.
+
+A whole evening's feature is steps 1 to 13. A first look at the
+scene is steps 1 to 3.
 
 ## Checks
 
