@@ -10,8 +10,8 @@
 //   - its qa/experiments/<PR>.json has "testSet", the opt-in and the scene's entry (query as in set.json), either
 //       { "name": "...", "page": "scene.html", "query": { "s": "NN-name", ... } }   a scene on the scene host (#374,
 //         29 Nov: new scenes use scene.html?s=<name> and ship no page of their own); the PR adds experiments/NN-name.mjs
-//       { "name": "...", "page": "NN-name.html", "query": { ... } }   a scene with its own page; the PR adds the page
-//     and the scene is not in set.json (the same page, or scene.html with the same s)
+//     and the scene is not in set.json (scene.html with the same s, or a page of its name). Only scenes on the host:
+//     a page scene ("page": "NN-name.html") merges by hand since 13 Dec (the catalogue, docs/CELLULAR_VIZ_BRIEF_SETS.md)
 //   - every file it changes is ADDED (a new file; nothing changed, removed or renamed), and is one of
 //       experiments/NN-*.html|.mjs|.js|.json    the scene's own files (no folders)
 //       qa/experiments/<PR>.json               its own QA file
@@ -32,6 +32,7 @@
 //        -> one line per scene added <days> or more days before today: "<pr>\t<key>\t<added>\t<name>"
 //           (an entry without "pr" or "added", put in by hand, is never stale); key: sceneKey below
 //   node qa/runner/test-set.mjs remove <test-set.json> <key>...      -> the new text without those scenes
+//   node qa/runner/test-set.mjs stills <root> <key>...      -> the catalogue stills of those scenes that are on disk
 //   node qa/runner/test-set.mjs unused <root> <path>...
 //        -> per path "remove\t<path>", or "keep\t<path>\t<a file that still names it>" when an experiments/ or
 //           qa/runner/test/ file outside the list names it (a later scene that reuses a module keeps it)
@@ -43,7 +44,6 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 export const DAYS = 7;
 const SCENE_FILE = /^experiments\/\d\d-[A-Za-z0-9._-]+\.(?:html|mjs|js|json)$/;
-const SCENE_PAGE = /^\d\d-[A-Za-z0-9._-]+\.html$/;
 const TEST_FILE = /^qa\/runner\/test\/[A-Za-z0-9._-]+\.test\.mjs$/;
 const CATALOGUE = 'experiments/scenes.json', STILL = /^experiments\/stills\/(\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*)\.jpg$/;
 const NAMED = /experiments\/([A-Za-z0-9][A-Za-z0-9._-]*\.(?:html|mjs|js|json))/g;
@@ -100,11 +100,10 @@ export function classify({ pr, files, set, qaJson, validate }) {
       if (!added(`experiments/${s}.mjs`)) reasons.push(`testSet.query.s ${s}: experiments/${s}.mjs is not a module this PR adds`);
       if (inShow(sceneKey(ts)) || inShow(`${s}.html`)) reasons.push(`testSet.query.s ${s} is in set.json (the show set)`);
     }
-  } else if (typeof ts.page !== 'string' || !SCENE_PAGE.test(ts.page)) {
-    reasons.push(`testSet.page: scene.html with query.s, or a scene page like 30-name.html (is ${JSON.stringify(ts.page)})`);
   } else {
-    if (inShow(ts.page)) reasons.push(`testSet.page ${ts.page} is in set.json (the show set)`);
-    if (!added(`experiments/${ts.page}`)) reasons.push(`testSet.page ${ts.page}: not a page this PR adds`);
+    // 13 Dec (sets, stage 1): the test set takes scenes on the host only; the catalogue lists a page scene only through
+    // the show set, so a new page scene merges by hand
+    reasons.push(`testSet.page ${JSON.stringify(ts.page)}: page scenes merge by hand (the test set takes scene.html with query.s)`);
   }
   for (const e of validate({ version: 1, scenes: [entry] })) reasons.push(`testSet: ${e.replace(/^scenes\[0\]\.?/, '')}`);
   return reasons.length ? { ok: false, reasons } : { ok: true, entry };
@@ -212,6 +211,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     for (const s of staleScenes(t, a[1], a[2] !== undefined ? Number(a[2]) : DAYS)) console.log([s.pr, sceneKey(s), s.added, String(s.name || '').replace(/[^\x20-\x7e]/g, '?')].join('\t'));
   } else if (cmd === 'remove') {
     write(removeScenes(need(readJson(a[0]), a[0]), a.slice(1)));
+  } else if (cmd === 'stills') {
+    // the catalogue's stills of these scenes (keys as stale prints them), the ones on disk: the prune removes them too
+    const [root, ...keys] = a;
+    for (const k of keys) {
+      const m = /^scene\.html:s=(\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(k);
+      const p = m && `experiments/stills/${m[1]}.jpg`;
+      if (p && fs.existsSync(path.join(root, p))) console.log(p);
+    }
   } else if (cmd === 'unused') {
     const [root, ...paths] = a;
     const others = {};
@@ -221,13 +228,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       try { names = fs.readdirSync(path.join(root, dir)); } catch { /* none */ }
       for (const n of names) {
         const p = `${dir}/${n}`;
-        if (drop.has(p) || !/\.(?:html|mjs|js|json)$/.test(n) || p === 'experiments/test-set.json') continue;
+        // the two lists are not users of a file: test-set.json, and the catalogue (made again from the pruned tree)
+        if (drop.has(p) || !/\.(?:html|mjs|js|json)$/.test(n) || p === 'experiments/test-set.json' || p === 'experiments/scenes.json') continue;
         try { others[p] = fs.readFileSync(path.join(root, p), 'utf8'); } catch { /* a folder */ }
       }
     }
     for (const r of stillNamed(paths, others)) console.log(r.keep ? `keep\t${r.path}\t${r.by}` : `remove\t${r.path}`);
   } else {
-    console.error('usage: test-set.mjs check <pr> <files.tsv> <root> <set.json> | add <test-set.json> <entry> [<pr> <day>] | stale <test-set.json> <day> [<days>] | remove <test-set.json> <page>... | unused <root> <path>...');
+    console.error('usage: test-set.mjs check <pr> <files.tsv> <root> <set.json> | add <test-set.json> <entry> [<pr> <day>] | stale <test-set.json> <day> [<days>] | remove <test-set.json> <page>... | stills <root> <key>... | unused <root> <path>...');
     process.exit(2);
   }
 }

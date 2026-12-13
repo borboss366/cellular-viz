@@ -24,16 +24,23 @@ const EX = path.join(ROOT, 'experiments');
 const SH = path.join(ROOT, 'qa', 'test-pr.sh'), PRUNE = path.join(ROOT, 'qa', 'test-set-prune.sh');
 
 const SET = { version: 1, scenes: [{ name: 'Show', page: '10-show.html' }] };
-const QA = { version: 1, id: '30-new', testSet: { name: 'New', page: '30-new.html', query: { speedKnob: '2' } } };
+// a hosted scene (the only kind the test set takes since 13 Dec): scene.html?s=30-new; the PR adds its module
+const QA = { version: 1, id: '30-new', testSet: { name: 'New', page: 'scene.html', query: { s: '30-new', speedKnob: '2' } } };
+const PAGE_QA = { version: 1, id: '30-new', testSet: { name: 'New', page: '30-new.html', query: { speedKnob: '2' } } };
 const add = p => ({ status: 'added', path: p });
 const mod = p => ({ status: 'modified', path: p });
-const SCENE_PR = [add('experiments/30-new.html'), add('experiments/30-new.mjs'), add('experiments/30-new-math.mjs'), add('qa/experiments/400.json'), add('qa/runner/test/new30.test.mjs')];
+const SCENE_PR = [add('experiments/30-new.mjs'), add('experiments/30-new-math.mjs'), add('qa/experiments/400.json'), add('qa/runner/test/new30.test.mjs')];
+const PAGE_PR = [add('experiments/30-new.html'), ...SCENE_PR];
 const run = (files, over = {}) => T.classify({ pr: 400, files, set: SET, qaJson: QA, validate: s => SetLib.validate(s), ...over });
 
 test('test set: a pull request that only adds a new scene and opts in merges by itself; its entry comes from qa/experiments/<PR>.json', () => {
   const r = run(SCENE_PR);
   assert.equal(r.ok, true, JSON.stringify(r.reasons));
-  assert.deepEqual(r.entry, { name: 'New', page: '30-new.html', query: { speedKnob: '2' } });
+  assert.deepEqual(r.entry, { name: 'New', page: 'scene.html', query: { s: '30-new', speedKnob: '2' } });
+  // 13 Dec: a page scene (its own .html) merges by hand; the catalogue lists page scenes only through the show set
+  const pg = run(PAGE_PR, { qaJson: PAGE_QA });
+  assert.equal(pg.ok, false);
+  assert.match(pg.reasons.join('; '), /testSet\.page "30-new\.html": page scenes merge by hand/);
   assert.deepEqual(E.validate({ version: 1, id: '30-new', testSet: QA.testSet }).errors, [], 'the QA run takes a file with testSet');
 });
 
@@ -97,11 +104,10 @@ test('test set: never by itself when the pull request changes, removes or rename
   // the opt-in and the entry
   assert.deepEqual(run(SCENE_PR, { qaJson: { version: 1, id: '30-new' } }).reasons, ['not a test-set PR (no "testSet" in qa/experiments/400.json)'], 'no opt-in: one short line');
   assert.equal(run(SCENE_PR, { qaJson: null }).ok, false);
-  no(SCENE_PR, /is in set\.json/, { qaJson: { testSet: { name: 'Show', page: '10-show.html' } }, set: { version: 1, scenes: [{ page: '10-show.html' }] }, files: [...SCENE_PR, add('experiments/10-show.html')] });
-  no(SCENE_PR, /31-gone\.html: not a page this PR adds/, { qaJson: { testSet: { name: 'Gone', page: '31-gone.html' } } });
-  no(SCENE_PR, /testSet\.page: scene\.html with query\.s, or a scene page like 30-name\.html/, { qaJson: { testSet: { name: 'X', page: 'clock-conductor.html' } } });
-  no(SCENE_PR, /testSet\.name/, { qaJson: { testSet: { page: '30-new.html' } } });
-  no(SCENE_PR, /testSet: query\.speed: must be a string/, { qaJson: { testSet: { name: 'New', page: '30-new.html', query: { speed: [1] } } } });
+  no(SCENE_PR, /page scenes merge by hand/, { qaJson: { testSet: { name: 'Gone', page: '31-gone.html' } } });
+  no(SCENE_PR, /page scenes merge by hand/, { qaJson: { testSet: { name: 'X', page: 'clock-conductor.html' } } });
+  no(SCENE_PR, /testSet\.name/, { qaJson: { testSet: { page: 'scene.html', query: { s: '30-new' } } } });
+  no(SCENE_PR, /testSet: query\.speed: must be a string/, { qaJson: { testSet: { name: 'New', page: 'scene.html', query: { s: '30-new', speed: [1] } } } });
   no([], /no files/);
 });
 
@@ -218,8 +224,8 @@ test('test-set.mjs CLI: check a scene pull request in a checkout, add its entry 
     assert.notEqual(cli('add', path.join(dir, 'empty-set.json'), JSON.stringify({ name: 'Bad', page: '../x.html' })).status, 0, 'a bad entry is never written');
     fs.writeFileSync(path.join(dir, 'experiments/test-set.json'), a.stdout);
     assert.equal(cli('stale', path.join(dir, 'experiments/test-set.json'), '2026-12-06').stdout, '');
-    assert.equal(cli('stale', path.join(dir, 'experiments/test-set.json'), '2026-12-07').stdout, '400\t30-new.html\t2026-11-30\tNew\n');
-    assert.deepEqual(JSON.parse(cli('remove', path.join(dir, 'experiments/test-set.json'), '30-new.html').stdout).scenes, []);
+    assert.equal(cli('stale', path.join(dir, 'experiments/test-set.json'), '2026-12-07').stdout, '400\tscene.html:s=30-new\t2026-11-30\tNew\n');
+    assert.deepEqual(JSON.parse(cli('remove', path.join(dir, 'experiments/test-set.json'), 'scene.html:s=30-new').stdout).scenes, []);
     fs.writeFileSync(path.join(dir, 'experiments/30-new.mjs'), ''); fs.writeFileSync(path.join(dir, 'experiments/31-next.mjs'), "import './30-new.mjs';");
     fs.writeFileSync(path.join(dir, 'experiments/30-new.html'), '<script src="./30-new.mjs"></script>');
     assert.equal(cli('unused', dir, 'experiments/30-new.html', 'experiments/30-new.mjs', 'qa/experiments/400.json').stdout,
@@ -256,7 +262,25 @@ test('test-set-prune.sh: lists by default; --open makes one branch and one pull 
   assert.match(sh, /gh api -X POST "repos\/\$REPO\/pulls" -f title=/);
   assert.match(sh, /labels\[\]=runner-test/);
   assert.doesNotMatch(sh, /\/merge|git push/, 'it never merges, never pushes');
-  assert.match(sh, /DAYS=\$\{TEST_SET_DAYS:-7\}/);
+  assert.match(sh, /DAYS=\$\{TEST_SET_DAYS:-7\}/);  // the catalogue (sets brief, stage 1): the pruned scenes' stills go, and scenes.json is made again from the pruned tree
+  assert.match(sh, /node "\$HERE\/runner\/test-set\.mjs" stills "\$PWD" \$PAGES/, 'the stills of the pruned scenes');
+  assert.match(sh, /for f in \$REMOVE; do rm -f "\$f"; done\ncp "\$NEW" experiments\/test-set\.json/, 'the clone pruned first');
+  assert.match(sh, /node tools\/scene-catalogue\.mjs >\/dev\/null/, 'the clone\'s own catalogue script');
+  assert.match(sh, /gh api -X PUT "repos\/\$REPO\/contents\/experiments\/scenes\.json" -f branch="\$B"/, 'scenes.json on the prune\'s branch');
+  assert.ok(sh.indexOf('node tools/scene-catalogue.mjs') > sh.indexOf('for f in $REMOVE; do rm -f'), 'made after the files are gone');
+});
+
+test('test-set.mjs stills and unused: the pruned scenes\' stills are listed; the catalogue is not a user of a file', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'test-set-st-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'experiments/stills'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'experiments/stills/35-cake.jpg'), 'x');
+    fs.writeFileSync(path.join(dir, 'experiments/35-cake.mjs'), '');
+    fs.writeFileSync(path.join(dir, 'experiments/scenes.json'), JSON.stringify({ scenes: [{ id: '35-cake', still: 'stills/35-cake.jpg', query: { s: '35-cake' } }] }) + ' experiments/35-cake.mjs');
+    const cli = (...a) => spawnSync(process.execPath, [path.join(RUNNER, 'test-set.mjs'), ...a], { encoding: 'utf8' });
+    assert.equal(cli('stills', dir, 'scene.html:s=35-cake', 'scene.html:s=36-none', '24-page.html', 'scene.html:s=../x').stdout, 'experiments/stills/35-cake.jpg\n');
+    assert.equal(cli('unused', dir, 'experiments/35-cake.mjs').stdout, 'remove\texperiments/35-cake.mjs\n', 'scenes.json naming it does not keep it');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 // the user, 1 Dec evening (#427): a scene with a flash notice does not join the test set by itself

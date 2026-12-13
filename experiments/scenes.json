@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "about": "Every scene that can be played (docs/CELLULAR_VIZ_BRIEF_SETS.md). Made by tools/scene-catalogue.mjs from the scene modules and the repo's sets; do not edit by hand: run the script. layout \"host\": scene.html?s=<id>, its controls declared; \"fixed\": a page not on the host, picked and ordered, not remapped. seen: the show set plays it.",
+  "about": "Every scene that can be played (docs/CELLULAR_VIZ_BRIEF_SETS.md). Made by tools/scene-catalogue.mjs from the scene modules and the show set; do not edit by hand: run the script. layout \"host\": scene.html?s=<id>, its controls declared; \"fixed\": a page not on the host, picked and ordered, not remapped. seen: the show set plays it.",
   "scenes": [
     {
       "id": "06-lenia-effects",

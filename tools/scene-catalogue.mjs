@@ -9,7 +9,7 @@
 // What is a scene, in this order:
 //   - hosted (layout "host"): every experiments/NN-name.mjs the scene host can run, i.e. that exports HOST (its adapter)
 //     or has an entry in host/adapters.js's ADAPTERS, and exports createScene. Opened as scene.html?s=NN-name.
-//   - fixed layout (layout "fixed"): a page not on the host that a set in the repo plays (set.json, test-set.json), one
+//   - fixed layout (layout "fixed"): a page not on the host that the show set plays (set.json), one
 //     scene per page; the values its set lines give are its options (Flow Lab's preset). Picked and ordered, not
 //     remapped, until hosted.
 //   Nothing outside experiments/ is looked at, so trash/ is never in it.
@@ -83,8 +83,10 @@ function optionsOf(adapter, mod) {
   }
   return out;
 }
-const noNumber = t => oneLine(String(t || '').replace(/^\d+[a-z]?\s*·\s*/, ''));
-// the name a set in the repo gives it (the one the user knows), else its adapter's title without the number
+// a title's number off: "39 · Psy Pulse", "16a · 27 Neon Lines" and a bare "27 Neon Lines" -> the name
+const noNumber = t => oneLine(String(t || '').replace(/^\d+[a-z]?\s*·\s*/, '').replace(/^\d+[a-z]?\s+(?=\S)/, ''));
+// the name the show set gives it (the one the user knows), else its adapter's title without the number. Never from
+// test-set.json: the box writes that file on main by itself without making the catalogue again
 const titleOf = (named, host, s) => named || noNumber((host && host.title) || s);
 
 function readSet(file) {
@@ -94,9 +96,9 @@ function readSet(file) {
 export async function catalogue() {
   const { ADAPTERS } = await import(pathToFileURL(path.join(EXP, 'host', 'adapters.js')).href);
   const { checkControls, suggested } = await import(pathToFileURL(path.join(EXP, 'host', 'map.js')).href);
-  const show = readSet('set.json'), test = readSet('test-set.json');
+  const show = readSet('set.json');
   const showHosted = new Set(((show && show.scenes) || []).filter(e => e.page === 'scene.html').map(e => e.query && e.query.s));
-  const names = new Map([...(((test && test.scenes) || [])), ...(((show && show.scenes) || []))].filter(e => e && e.page === 'scene.html' && e.query && e.query.s).map(e => [e.query.s, oneLine(e.name)]));
+  const names = new Map([...(((show && show.scenes) || []))].filter(e => e && e.page === 'scene.html' && e.query && e.query.s).map(e => [e.query.s, oneLine(e.name)]));
   const stillOf = id => (fs.existsSync(path.join(EXP, 'stills', `${id}.jpg`)) ? `stills/${id}.jpg` : null);
   const scenes = [];
 
@@ -108,7 +110,10 @@ export async function catalogue() {
     const mod = await import(pathToFileURL(path.join(EXP, f)).href);
     const adapter = mod.HOST !== undefined ? mod.HOST : (Object.prototype.hasOwnProperty.call(ADAPTERS, s) ? ADAPTERS[s] : undefined);
     if (adapter === undefined || typeof mod.createScene !== 'function') continue;   // a module with no adapter is not on the host
-    const controls = mod.CONTROLS && !checkControls(mod.CONTROLS) ? mod.CONTROLS : null;
+    // a CONTROLS that does not check is an error in the scene, said as checkControls says it (review #509), not a null
+    const bad = mod.CONTROLS === undefined ? null : checkControls(mod.CONTROLS);
+    if (bad) throw new Error(`${s}.mjs: CONTROLS: ${bad}`);
+    const controls = mod.CONTROLS === undefined ? null : mod.CONTROLS;
     const layout = controls ? suggested(controls) : {};
     const placeOf = name => Object.keys(layout).filter(k => layout[k] === name);
     scenes.push({
@@ -124,7 +129,7 @@ export async function catalogue() {
   // fixed layout: the pages a set in the repo plays that are not on the host, one scene per page; the set lines' query
   // values are its options (Flow Lab's preset: ink, vortex, kh)
   const fixed = new Map();
-  for (const [set, data] of [['set.json', show], ['test-set.json', test]]) {
+  for (const [set, data] of [['set.json', show]]) {
     for (const e of (data && data.scenes) || []) {
       if (!e || e.page === 'scene.html' || typeof e.page !== 'string' || !/^[\w-]+\.html$/.test(e.page)) continue;
       const id = e.page.replace(/\.html$/, '');
@@ -147,14 +152,16 @@ export async function catalogue() {
   scenes.push(...[...fixed.values()].sort((a, b) => a.id.localeCompare(b.id)));
   return {
     version: 1,
-    about: 'Every scene that can be played (docs/CELLULAR_VIZ_BRIEF_SETS.md). Made by tools/scene-catalogue.mjs from the scene modules and the repo\'s sets; do not edit by hand: run the script. layout "host": scene.html?s=<id>, its controls declared; "fixed": a page not on the host, picked and ordered, not remapped. seen: the show set plays it.',
+    about: 'Every scene that can be played (docs/CELLULAR_VIZ_BRIEF_SETS.md). Made by tools/scene-catalogue.mjs from the scene modules and the show set; do not edit by hand: run the script. layout "host": scene.html?s=<id>, its controls declared; "fixed": a page not on the host, picked and ordered, not remapped. seen: the show set plays it.',
     scenes,
   };
 }
 
 const text = c => JSON.stringify(c, null, 2) + '\n';
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// run as a script (realpath both sides: a temp folder on macOS is /var, which is a link to /private/var)
+const isMain = () => { try { return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } };
+if (process.argv[1] && isMain()) {
   const arg = process.argv[2] || '';
   const made = text(await catalogue());
   if (arg === '--print') process.stdout.write(made);

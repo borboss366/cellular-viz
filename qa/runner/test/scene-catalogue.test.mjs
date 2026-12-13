@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -80,4 +81,68 @@ test('nothing in trash/ is in the catalogue; the four pages not on the host are 
   assert.ok(trashed.length > 0);
   for (const t of trashed) assert.ok(!ids.has(t), `${t} is in trash/`);
   assert.deepEqual(CAT.scenes.filter(s => s.layout === 'fixed').map(s => s.id).sort(), ['11-riemann-show', '13-flow-lab', '24-paint-pour', '27-eq-calibrate']);
+});
+
+// a copy of the tree the script reads (experiments/ and tools/), in a temp folder, for what the box does on main
+function treeCopy() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalogue-'));
+  fs.cpSync(EXP, path.join(dir, 'experiments'), { recursive: true });
+  fs.cpSync(path.join(ROOT, 'tools'), path.join(dir, 'tools'), { recursive: true });
+  const make = () => spawnSync(process.execPath, [path.join(dir, 'tools/scene-catalogue.mjs'), '--print'], { encoding: 'utf8', cwd: dir });
+  return { dir, make };
+}
+
+test('the box\'s test-set merge leaves the catalogue true: test-set.json gains a hosted scene under another name, scenes.json comes out byte-identical', () => {
+  const { dir, make } = treeCopy();
+  try {
+    const before = make();
+    assert.equal(before.status, 0, before.stderr);
+    // what test-pr.sh does on main after a PASS: test-set.mjs add, with a testSet.name unlike the scene's HOST.title
+    const ts = path.join(dir, 'experiments/test-set.json');
+    const entry = JSON.stringify({ name: 'Not The Title At All', page: 'scene.html', query: { s: '39-psy-pulse', swingKnob: '2' } });
+    const add = spawnSync(process.execPath, [path.join(ROOT, 'qa/runner/test-set.mjs'), 'add', ts, entry, '498', '2026-12-13'], { encoding: 'utf8' });
+    assert.equal(add.status, 0, add.stderr);
+    fs.writeFileSync(ts, add.stdout);
+    assert.match(fs.readFileSync(ts, 'utf8'), /Not The Title At All/);
+    const after = make();
+    assert.equal(after.status, 0, after.stderr);
+    assert.equal(after.stdout, before.stdout, 'nothing in scenes.json comes from test-set.json');
+    assert.equal(after.stdout, fs.readFileSync(path.join(EXP, 'scenes.json'), 'utf8'));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a CONTROLS that does not check fails the script with checkControls\' words (not a null)', () => {
+  const { dir, make } = treeCopy();
+  try {
+    const f = path.join(dir, 'experiments/39-psy-pulse.mjs');
+    fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/export const CONTROLS = \[/, "export const CONTROLS = [{ name: 'Bad Name', kind: 'range' },"));
+    const r = make();
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /39-psy-pulse\.mjs: CONTROLS: /);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('titles: the show set\'s name, else HOST.title with no number at all ("27 Neon Lines" -> "Neon Lines")', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'tools/scene-catalogue.mjs'), 'utf8');
+  const noNumber = new Function(`const oneLine = s => String(s || '').replace(/\\s+/g, ' ').trim(); ${/const noNumber = [^\n]+/.exec(src)[0]}; return noNumber;`)();
+  assert.equal(noNumber('39 · Psy Pulse'), 'Psy Pulse');
+  assert.equal(noNumber('16a · 27 Neon Lines'), 'Neon Lines');
+  assert.equal(noNumber('27 Neon Lines'), 'Neon Lines');
+  assert.equal(noNumber('Aurora'), 'Aurora');
+  assert.doesNotMatch(src.split('export async function catalogue')[1].split('return {')[0], /test-set\.json'/, 'the catalogue reads nothing from test-set.json');
+});
+
+test('a prune (qa/test-set-prune.sh) leaves the catalogue true: the scene\'s module and still gone, the catalogue made again from that tree has neither', () => {
+  const { dir, make } = treeCopy();
+  try {
+    fs.rmSync(path.join(dir, 'experiments/35-strawberry-cake.mjs')); fs.rmSync(path.join(dir, 'experiments/35-strawberry-cake-math.mjs'));
+    fs.rmSync(path.join(dir, 'experiments/stills/35-strawberry-cake.jpg'));
+    const w = spawnSync(process.execPath, [path.join(dir, 'tools/scene-catalogue.mjs')], { encoding: 'utf8', cwd: dir });
+    assert.equal(w.status, 0, w.stderr);
+    const c = JSON.parse(fs.readFileSync(path.join(dir, 'experiments/scenes.json'), 'utf8'));
+    assert.ok(!c.scenes.some(s => s.id === '35-strawberry-cake'));
+    assert.equal(c.scenes.length, CAT.scenes.length - 1);
+    const chk = spawnSync(process.execPath, [path.join(dir, 'tools/scene-catalogue.mjs'), '--check'], { encoding: 'utf8', cwd: dir });
+    assert.equal(chk.status, 0, chk.stderr);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
