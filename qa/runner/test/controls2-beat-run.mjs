@@ -16,7 +16,6 @@ function port(name) {
 function access() {
   const a = { sysexEnabled: true, inputs: new Map(), outputs: new Map(), onstatechange: null };
   a.inputs.set('in-daw', port('LCXL3 1 DAW Out')); a.outputs.set('out-daw', port('LCXL3 1 DAW In'));
-  a.outputs.set('out-iac', port('IAC Driver Bus 1'));
   return a;
 }
 

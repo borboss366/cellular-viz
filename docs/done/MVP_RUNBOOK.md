@@ -1,3 +1,5 @@
+> The Resolume route was removed on 13 Dec 2026 (the user: "lets remove resolume, i wont be using it"). The stage window is the only route. Kept as history.
+
 # MVP runbook: scenes into Resolume (Mac)
 
 Goal: 20 minutes of music, three scenes blended in Resolume on the projector. One flip on the conductor reaches all three scenes at the same bar. Panic on the conductor makes all black.

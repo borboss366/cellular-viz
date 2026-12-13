@@ -1,6 +1,6 @@
 // The levels message (docs/CELLULAR_VIZ_BRIEF_BEAT_SERVER.md task 3; the rules: docs/BEAT_RELAY_PROTOCOL.md). The
-// conductor listens to the music; it publishes what audio-in's energy holds, 30 times a second, so a scene in OBS's
-// browser (no audio input there) runs its no-beat effects with ?audio=shared. For INTENSITY ONLY: no page works out
+// conductor listens to the music; it publishes what audio-in's energy holds, 30 times a second, so a scene with no
+// audio input of its own runs its no-beat effects with ?audio=shared (built for OBS Browser Sources, removed 13 Dec). For INTENSITY ONLY: no page works out
 // tempo, phase or the bar from levels or kicks (the owner's call B, 23 Nov; the off-beat bass problem, #188).
 //   { type: 'levels', v: 1, t, broadband, low, bands: [8 x 0..1, audio-in's BANDS order], kicks: [{ t, vel }],
 //     phase, side }

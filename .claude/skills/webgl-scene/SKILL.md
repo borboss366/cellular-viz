@@ -74,7 +74,7 @@ the newest scene.
   more often than he stacks them.
 - Eight bits per channel through capture: dark gradients band. Dither
   the final colour (noise of ±0.5/255).
-- Two scenes run at once, beside OBS and Resolume on one GPU. Halve
+- Two scenes run at once in the stage window, on one GPU. Halve
   the resolution of expensive passes first.
 - Light and speed are **gated by the box, with numbers**: the #88
   light limiter and the GPU and flash gates in your PR's experiment

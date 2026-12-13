@@ -6,10 +6,10 @@
 #   sh tools/start-chrome.sh --restart      Chrome runs without the flags: quit it, then start it with them
 #   sh tools/start-chrome.sh --dry-run      print what it would do, change nothing
 #
-# The flags: --disable-backgrounding-occluded-windows (macOS occlusion: Chrome stops drawing a fully covered window and
-# OBS captures a still frame, the Resolume setup 16 Nov) and --autoplay-policy=no-user-gesture-required (the guest DJ
+# The flags: --disable-backgrounding-occluded-windows (macOS occlusion: Chrome stops drawing a fully covered window, so a
+# covered conductor or stage window stalls; seen in the setup of 16 Nov) and --autoplay-policy=no-user-gesture-required (the guest DJ
 # runbook). Chrome reads flags only at start, so a running Chrome without them must quit first. Quitting closes every
-# Chrome window: the scene windows come back with new ids, so re-pick each window in OBS afterwards.
+# Chrome window: open the conductor and the stage window again afterwards.
 #
 # Tests (qa/runner/test/start-chrome.test.mjs) run it with START_CHROME_PS=<file> (the ps output) and --dry-run.
 
@@ -60,7 +60,7 @@ if [ -n "$(chrome_main)" ]; then
   fi
   if [ "$RESTART" -eq 0 ]; then
     echo "Chrome runs without $FLAGS."
-    echo "Quitting it closes every Chrome window (scene windows too: re-pick them in OBS afterwards)."
+    echo "Quitting it closes every Chrome window (the conductor and the stage window too: open them again afterwards)."
     echo "To quit and start it again: sh tools/start-chrome.sh --restart"
     exit 1
   fi

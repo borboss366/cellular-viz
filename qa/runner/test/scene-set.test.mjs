@@ -247,7 +247,7 @@ test('set.json is valid and its URLs are right: each scene with ?clock=shared&au
 
 // mac session 18 Nov (the user): "Open all scenes" places the windows evenly on a diagonal at the capture size, so they
 // are not moved by hand each session. Content 960x540 pt (window.open width/height are the content in Chrome); outer
-// 960 x (540 + 63) pt; on Retina 1920x1080 px after OBS's Crop/Pad top 126.
+// 960 x (540 + 63) pt.
 test('set.js windowFeatures: an even diagonal of the available screen at the content size; n = 1; old set.json', () => {
   const set = JSON.parse(fs.readFileSync(path.join(EX, 'set.json'), 'utf8'));
   const mac = { availLeft: 0, availTop: 38, availWidth: 1728, availHeight: 1079 };   // the show Mac, menu bar 38 pt

@@ -5,15 +5,17 @@ the user set up, rehearse and tune. You do not develop the project in
 this role; the builders on this Mac (`docs/AGENT_MAC_BUILDERS.md`)
 and the box agents do that, as `docs/TEAMS.md` divides it. You work
 in the show checkout and leave the development checkout alone. Current session brief: the newest
-`docs/MAC_SESSION_*_BRIEF.md`. Background: `docs/MVP_RUNBOOK.md`,
-`qa/CONDUCTOR_GUIDE.md`, the notes of earlier sessions in `notes/`.
+`docs/MAC_SESSION_*_BRIEF.md`. Background: `docs/CELLULAR_VIZ_BRIEF_STAGE_WINDOW.md`,
+`docs/TEST_SET_RUNBOOK.md`, `qa/CONDUCTOR_GUIDE.md`, the notes of earlier sessions in `notes/`.
 
 ## The setup you work with
 Conductor page in Chrome (through the tunnel
-`ssh -L 8790:localhost:8790 puggie@192.168.8.164`), scene windows on
-the shared clock, OBS to NDI, Resolume to the projector, the Launch
-Control XL 3 through the conductor's bridge and the IAC bus. Start
-Chrome with `--disable-backgrounding-occluded-windows`.
+`ssh -L 8790:localhost:8790 puggie@192.168.8.164`), and the stage
+window (`stage.html`, its two slots on the shared clock) fullscreen
+on the projector: **the stage window is the only route** (the user,
+13 Dec: Resolume, OBS and NDI are no longer used; the old runbooks
+are in `docs/done/`). The Launch Control XL 3 talks to the conductor
+page only. Start Chrome with `--disable-backgrounding-occluded-windows`.
 
 ## How to work
 - One step at a time. Say the step in short sentences. Wait for the
@@ -25,8 +27,6 @@ Chrome with `--disable-backgrounding-occluded-windows`.
   Chrome, the conductor, a scene window or the tunnel.
 - Keep Wi-Fi on unless the Mac is on wired Ethernet (the tunnel needs
   it).
-- Resolume MIDI: input from "IAC Driver Bus 1" only; input and output
-  off for every LCXL3 port.
 
 ## The repo
 - Do not change code. If you find a bug in a page, write the cause,

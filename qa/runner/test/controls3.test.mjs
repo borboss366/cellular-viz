@@ -2,7 +2,7 @@
 // relative mode, the faders on the channel, the display; the scene host's side is stage 3b. Here:
 //   - the controller (experiments/midi-controller.js) against a fake MIDIAccess: the three rows switched relative on
 //     connect and back on stop, the steps decoded (value - 64), row 1's position for the scenes not on the host, rows
-//     2-3 bridged as their old absolute CCs, the display's name and value; nothing relative without onStep
+//     2-3 to the page only (no bridge since 13 Dec), the display's name and value; nothing relative without onStep
 //   - the channel (clock.js): step and faders messages, the faders kept and riding on every clock message
 //   - the conductor's parts (conductor.mjs): a knob's slot and control, the knob turn, the faders kept, the display text
 //   - the constants equal to the hardware-checked map (experiments/lcxl3.map.json, 11 Dec)
@@ -51,7 +51,6 @@ test('controls 3, the map: rows 2 and 3 relative and the lower-row lights verifi
   assert.deepEqual(M.MAP.RELATIVE_OFF.slice(1).map(hex).map(s => s.toUpperCase()).join(' / '), rel.rows2and3.off);
   assert.deepEqual(M.MAP.STEP_CCS, [rel.row1Ccs[0], rel.rows2and3.row3Ccs[1]]);
   assert.equal(M.MAP.PIVOT, rel.pivot); assert.equal(M.MAP.STEP_MAX, rel.fastTurn.cwMax - rel.pivot);
-  assert.equal(M.MAP.ABS_ROW2, MAP.encoders.absolute.row2[0]);
 });
 
 test('controls 3, decode: ch16 CC 77-100 are steps, value - 64, row by row; 64 and other channels are not', () => {
@@ -63,7 +62,6 @@ test('controls 3, decode: ch16 CC 77-100 are steps, value - 64, row by row; 64 a
   assert.equal(M.decode([0xBF, 77, 64]), null, 'no step');
   assert.equal(M.decode([0xB0, 77, 65]), null, 'another channel');
   assert.equal(M.decode([0xBF, 101, 65]), null);
-  assert.equal(M.forwarded([0xBF, 85, 65]), false, 'a step is never bridged as it is');
 });
 
 test('controls 3, the device: all three rows relative on connect (after DAW mode), back to absolute on stop before DAW off; only with onStep', async () => {
@@ -93,20 +91,16 @@ test('controls 3, the steps: each to the page (row, column, steps); row 1 builds
   assert.equal(knobs.length, n, 'no change at the end: nothing sent');
 });
 
-test('controls 3, the Resolume route: rows 2-3 go out as their old absolute CCs (21-36), a position from 64, clamped, kept across a reload', async () => {
+// the Resolume route was removed on 13 Dec (the stage window is the only route): rows 2-3 go to the page only
+test('controls 3, rows 2-3: each step to the page only; an IAC bus gets nothing, nothing is kept for it, row 1\'s knobs untouched', async () => {
   const storage = memStore();
-  const { turn, iac } = await rig({ storage });
-  turn(85, 66); turn(85, 68); turn(100, 60); turn(86, 63);
-  assert.deepEqual(iac.sent.map(hex), ['bf 15 42', 'bf 15 46', 'bf 24 3c', 'bf 16 3f'], 'row 2 knob 1 = CC 21, row 3 knob 8 = CC 36, row 2 knob 2 = CC 22');
-  for (let i = 0; i < 40; i++) turn(85, 68);
-  assert.deepEqual(iac.sent.slice(-1)[0], [0xBF, 21, 127], 'clamped at 127');
-  const before = iac.sent.length; turn(85, 65);
-  assert.equal(iac.sent.length, before, 'at the end: nothing more');
-  turn(77, 65);
-  assert.equal(iac.sent.length, before, 'row 1 is never bridged');
-  const again = await rig({ storage });
-  again.turn(85, 63);
-  assert.deepEqual(again.iac.sent.map(hex), ['bf 15 7e'], 'the reload went on from 127');
+  const { turn, iac, steps, knobs, ctl } = await rig({ storage });
+  turn(85, 66); turn(100, 60); turn(86, 63);
+  assert.deepEqual(steps, [[2, 1, 2], [3, 8, -4], [2, 2, -1]]);
+  assert.deepEqual(iac.sent, [], 'no bridge');
+  assert.deepEqual(knobs, [], 'rows 2-3 move no row-1 knob');
+  assert.deepEqual([...storage.m.keys()].filter(k => /rows23/.test(k)), [], 'no position kept for a bus');
+  assert.equal('rows23' in ctl, false);
 });
 
 test('controls 3, the display: a control\'s name and value for SHOW_MS after the last touch, then the clock again', async () => {

@@ -1,5 +1,5 @@
 // The stage's mix, the conductor's side (docs/CELLULAR_VIZ_BRIEF_STAGE_WINDOW.md): the controller reports the faders
-// to the page and still bridges every one unchanged (experiments/midi-controller.js); fader 1 / 5 become slot A / B's
+// to the page (experiments/midi-controller.js; no bridge to Resolume since 13 Dec); fader 1 / 5 become slot A / B's
 // level and go out as { type: 'mix', v: 1, a, b } at most every 16 ms, the last value always; every mix-ask is answered
 // with the present values, and nothing before a mix fader has moved (experiments/conductor.mjs); the page wires it
 // (experiments/clock-conductor.html).
@@ -72,26 +72,23 @@ test('the faders are the hardware-checked map: ch16 CC 5-12; fader 1 = CC 5 (slo
   assert.equal(M.decode([0xB0, 5, 64]), null, 'ch1 CC 5 is no fader');
 });
 
-test('the bridge still gets every fader (all eight) unchanged, and the page hears each of them', async () => {
+test('the page hears every fader (all eight); an IAC bus gets nothing (no bridge since 13 Dec)', async () => {
   const r = await rig();
   const sent = [];
   for (let n = 1; n <= 8; n++) for (const v of [0, 37, 127]) { sent.push([0xBF, 4 + n, v]); r.fader(n, v); }
-  assert.deepEqual(r.iac().sent, sent, 'the same bytes, in order, on the IAC bus');
-  assert.equal(r.ctl.forwarded, 24);
+  assert.deepEqual(r.iac().sent, [], 'nothing on the IAC bus');
   assert.deepEqual(r.faders.map(f => [f[0], f[1]]), sent.map(d => [d[1] - 4, d[2]]), 'onFader(n 1-8, raw 0..127)');
   assert.deepEqual(r.ctl.faders, new Array(8).fill(127));
   assert.deepEqual(r.faders[0][2], [0, null, null, null, null, null, null, null], 'with all 8, null until moved');
   assert.deepEqual(r.a.outputs.get('out-daw').sent.filter(d => d[0] === 0xBF), [], 'nothing goes back to the device');
 });
 
-test('without a bus the faders still reach the page; a throwing onFader never stops the bridge', async () => {
+test('without a bus the faders reach the page; a throwing onFader never stops the controller', async () => {
   const r = await rig({ iac: false });
-  assert.equal(r.ctl.bridge, 'off');
   r.fader(1, 100);
   assert.deepEqual(r.faders.map(f => [f[0], f[1]]), [[1, 100]]);
   const bad = await rig({ onFader: () => { throw new Error('page'); } });
   bad.fader(1, 10); bad.fader(5, 20);
-  assert.deepEqual(bad.iac().sent, [[0xBF, 5, 10], [0xBF, 9, 20]]);
   assert.deepEqual(bad.ctl.faders.slice(0, 5), [10, null, null, null, 20]);
 });
 

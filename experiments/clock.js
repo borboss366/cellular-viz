@@ -94,7 +94,8 @@
 //   Shift+1 set the 1, Shift+, / Shift+. nudge −10 / +10 ms, Shift+0 reset, Shift+F flip (line), Shift+R restart (line), Shift+L hold (line). The same commands come from the
 //   controller's Shift buttons as origin 'fix:controller' (#85 layout).
 //   metronome.setVisualOffset(ms) / .visualOffsetMs   → −100 … +500 ms, + = visuals earlier (#95 6498683963; +500 for the
-//                                  Chrome → OBS → NDI → Resolume → projector route, Saturday fix list 19 Nov). The booking
+//                                  Chrome → OBS → NDI → Resolume → projector route, Saturday fix list 19 Nov; that
+//                                  route was removed 13 Dec, the range stays). The booking
 //                                  look-ahead grows by a positive offset (bookAhead()), so hits still reach the visuals on
 //                                  time at a large offset (before, hits past currentTime + look-ahead came late)
 //   metronome.now()              → the clock's time on the audio clock that the visuals show now (heard + offset)
@@ -136,7 +137,7 @@
 // The beat relay (docs/CELLULAR_VIZ_BRIEF_BEAT_SERVER.md task 2): on a page that wants it (?relay=1, or served by
 // conduct-serve, whose cookie is cvrelay=1; ?relay=0 turns it off) the shared source and Clock.publish load
 // relay-lib.js and shared-link.js next to this file and use SharedLink: the same channel plus the relay socket
-// (/relay?v=1), each message once, so a page in OBS's browser (no channel there) gets the same clock. Same messages,
+// (/relay?v=1), each message once, so a page the channel does not reach gets the same clock (built for OBS Browser Sources, a route removed 13 Dec). Same messages,
 // same authority, same 2 s rule; the time base stays wall time. clock.sharedState.link: the link's state (null without).
 // Hand fixes do nothing on a scene (the conductor owns them). The page shows a small "shared" badge (opts.badge false:
 // none). clock.sharedState = { state: waiting|locked|free-run, msgs, jumpsIn, lastErrMs, lost, skipped, offsetMs, offsetFrom: url|publisher }.
@@ -808,7 +809,7 @@
               shared.link = L.create({ channel: mine || undefined });
               shared.link.onmessage = e => {
                 const m = e && e.data;
-                // the conductor's panic by the socket too (an OBS Browser Source has no channel for panic.js to hear)
+                // the conductor's panic by the socket too (a page the channel does not reach has no channel for panic.js to hear)
                 if (m && m.type === 'panic' && root.__panic && root.PanicLib) { const mode = root.PanicLib.panicMode(m); if (mode) root.__panic.set(mode); }
                 self.sharedMessage(m);
               };

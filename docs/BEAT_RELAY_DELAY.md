@@ -53,7 +53,7 @@ user for). The page and the relay come from conduct-serve, so nothing else start
 1. Open Terminal.
 2. Type this command and push Return:
    `ssh -L 8790:localhost:8790 puggie@192.168.8.164`
-   If the tunnel of the runbook (section 2 of `docs/GUEST_DJ_RUNBOOK.md`) is open, use it.
+   If the tunnel of the runbook (section 2 of `docs/done/GUEST_DJ_RUNBOOK.md`) is open, use it.
    Do not open a second tunnel.
 3. Keep this Terminal window open.
 4. Open Chrome.

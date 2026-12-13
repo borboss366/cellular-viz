@@ -4,12 +4,8 @@
 // constants below equal to the map.
 //
 // Ports: the input and output whose name contains "DAW" (CoreMIDI: "LCXL3 1 DAW Out" / "LCXL3 1 DAW In"). In DAW mode
-// the device's standalone MIDI port is silent (hardware check), so Resolume can't read the device while this holds
-// DAW mode. The bridge (the orchestrator's decision, 15 Nov): the 8 faders (ch16 CC 5–12) and pot rows 2 and 3 (ch16 CC
-// 21–36) go out unchanged on a virtual output, by default the macOS IAC Driver bus (the first output named "IAC"), and
-// Resolume listens to that bus only. The page's own controls (both button rows, pot row 1, Shift) never go out. The
-// choice of bus is kept by name in storage (localStorage on the page). ctl.bridge: 'off' (no such port), 'on', or
-// 'degraded' (the bus is there but the device isn't connected in DAW Mixer / Control, so nothing reaches it).
+// the device's standalone MIDI port is silent (hardware check). Every control goes to the page only: the IAC bridge
+// to Resolume was removed on 13 Dec (the stage window is the only route), so nothing is sent on to another port.
 // Lower button row (D2), ch1 CC 45–52, 7F press / 00 release:
 //   tap · flip · ÷2 · ×2 · nudge −10 · nudge +10 · set 1 · restart (fires after a 1 s hold; its LED flashes red while
 //   held, a release before 1 s does nothing). ÷2 / ×2 pressed again release the hold (clock.js D4, not here).
@@ -22,21 +18,19 @@
 // B previous / next, each press opts.onSlot('A' | 'B', -1 | 1) (the conductor sends it on the shared clock's channel,
 // Clock.publish slot()); no clock fix, no LED. Upper buttons 5 / 6 (CC 41 / 42) = the previous / next beat source (the
 // user, 27 Nov; beat sources task 3): each press opts.onSource(-1 | 1), lit yellow / orange with the ring SysEx while the
-// page gives onSource (the audition page reads the same two buttons when it is open); Shift is not used yet; the faders
-// and pot rows 2–3 go to the bridge.
-// Pot row 1 (ch16 CC 13–20, absolute 0–127; the fix list, 19 Nov 22:00): the page's own knobs, never bridged. Each
+// page gives onSource (the audition page reads the same two buttons when it is open); Shift is not used yet.
+// Pot row 1 (ch16 CC 13–20, absolute 0–127; the fix list, 19 Nov 22:00): the page's own knobs. Each
 // value is kept in ctl.knobs (8 entries, 0..1 = value / 127, null until that pot moves) and handed to
 // opts.onKnob(n 1–8, value, all 8); the conductor publishes them to the scenes on the shared clock (clock.js
 // Clock.publish setKnobs, a scene reads clock.knob(n)). Absolute is the device's default for row 1 (hardware check);
 // nothing here switches it.
-// Faders (the stage window, docs/CELLULAR_VIZ_BRIEF_STAGE_WINDOW.md; ch16 CC 5-12, absolute 0-127): still bridged
-// unchanged, every one of them, and also kept in ctl.faders (8 entries, the raw 0..127, null until that fader moves)
-// and handed to opts.onFader(n 1-8, raw, all 8), with or without a bus. The page picks the ones it mixes with (the
+// Faders (the stage window, docs/CELLULAR_VIZ_BRIEF_STAGE_WINDOW.md; ch16 CC 5-12, absolute 0-127): kept in
+// ctl.faders (8 entries, the raw 0..127, null until that fader moves) and handed to opts.onFader(n 1-8, raw, all 8). The page picks the ones it mixes with (the
 // conductor: fader 1 = slot A's level, 5 = slot B's; conductor.mjs). The device reports a fader only when it moves.
 // LEDs (D3), from the page's own read() and trackerState, diffed, at most 20 Hz: the tap button lights in the first
 // quarter of each beat, green locked / amber acquiring / red free-run (steady before the first lock: no beats to
 // flash on), dark with no tracker. The beat flashes are booked ahead with MIDIOutput.send(bytes, timestamp): Chrome
-// slows the timer to ~1 Hz when the window is covered (Resolume in front; seen 15 Nov), so each tick books every beat
+// slows the timer to ~1 Hz when the window is covered (another window in front, the stage window on one screen; seen 15 Nov), so each tick books every beat
 // up to twice the longest recent tick gap ahead (150 ms … 1.1 s). A rejected tap flashes it
 // red for 0.6 s. Display (SysEx only; without SysEx the LEDs still work): line 1 BPM + state, line 2 confidence +
 // the last fix, on the stationary target 35h.
@@ -59,9 +53,7 @@
 //   ctl.start()  → Promise; asks requestMIDIAccess({ sysex: true }), else without SysEx, else status 'no-midi'
 //   ctl.stop()   → leaves DAW mode (safe to call twice)
 //   ctl.status   → 'off' | 'no-midi' | 'no-device' | 'connected' | 'mode-select'; ctl.sysex → boolean
-//   ctl.bridge   → 'off' | 'on' | 'degraded' (opts.onBridge(state, portName)); ctl.bridgePort → its name or null
 //   ctl.faders   → 8 raw fader values (0..127, null until moved); opts.onFader(n, raw, all) on each move
-//   ctl.bridgePorts() → the outputs the bridge may use (every output but the device's); ctl.setBridgePort(name)
 // Panic (the user, 3 Dec; notes/mac-session-2026-12-02.md "the panic buttons"): Record (ch1 CC 118) = blackout, Play
 // (CC 116) = calm, each press opts.onPanic(mode) and nothing on release. The page owns the toggle: the conductor's
 // panic(mode) (the same path as its B / ` / Clear) clears when that mode is already on and switches when the other one
@@ -83,13 +75,9 @@
 // hardware, row 1 15 Nov, rows 2 and 3 11 Dec), and back to absolute on stop. The device then sends steps, never a
 // position: ch16 CC 77-84 (row 1), 85-92 (row 2), 93-100 (row 3), value - 64 = the step, +-1 to +-4 (faster turns,
 // bigger steps). Each one goes to opts.onStep(row 1-3, column 1-8, steps). And, so that what read the absolute knobs
-// before still works:
-//   - row 1: ctl.knobs keeps a position built from the steps (each step 1 / opts.knobTurn, KNOB_TURN by default; a knob
+// before still works, row 1: ctl.knobs keeps a position built from the steps (each step 1 / opts.knobTurn, KNOB_TURN by default; a knob
 //     not turned yet starts at the middle, 0.5) and hands it to opts.onKnob as before: the scenes not on the scene host
 //     read it (their beat on knob 1, their *Knob options). It stops at 0 and 1, as the absolute knob did.
-//   - rows 2 and 3 (the Resolume route): the bridge sends each as its old absolute CC (21-36), a position 0-127 built
-//     from the steps (one step = 1; a knob not turned yet starts at 64), kept in storage (ROWS_KEY) across a reload.
-//     Resolume sees the same CCs as before; the end stop at 0 and 127 is Resolume's range.
 // The rings of rows 2 and 3 light as row 1's (setControls: a control's row, 1-3), by the same SysEx on CC 21-36.
 // ctl.show(line1, line2, refresh): the display shows a control's name and value for SHOW_MS after the last touch, then the clock;
 // with refresh, only new words for a show still on (not longer, not over a page change's name).
@@ -112,10 +100,9 @@
   // panic (3 Dec): the transport buttons, apart from both rows; CC -> the mode it asks the page for
   const RECORD_CC = 118, PLAY_CC = 116, PANIC_CCS = { 118: 'blackout', 116: 'calm' }, PANIC_LED_CCS = [RECORD_CC, PLAY_CC];
   const COLOUR = { off: 0, red: 5, amber: 9, green: 21 };
-  const POT_CH = 0xBF, BRIDGE_CCS = [[5, 12], [21, 36]], BRIDGE_DEFAULT = /IAC/, DEVICE_PORT = /LCXL3/;
-  const KNOB_CCS = [13, 20], KNOBS = 8;   // pot row 1: the page's knobs (not bridged)
-  const FADER_CCS = [5, 12], FADERS = 8;   // the faders: bridged, and reported to the page (the stage's mix)
-  const BRIDGE_KEY = 'cellular-viz.lcxl3.bridgePort';
+  const POT_CH = 0xBF;
+  const KNOB_CCS = [13, 20], KNOBS = 8;   // pot row 1: the page's knobs
+  const FADER_CCS = [5, 12], FADERS = 8;   // the faders: reported to the page (the stage's mix, the scenes)
   const DAW_ON = [0x9F, 0x0C, 0x7F], DAW_OFF = [0x9F, 0x0C, 0x00];
   const MODE_CC = 30, MODE_MIXER = 1, MODE_CONTROL = 2;
   const SYSEX = [0xF0, 0x00, 0x20, 0x29, 0x02, 0x15], DISPLAY_TARGET = 0x35, DISPLAY_CHARS = 16;
@@ -142,11 +129,11 @@
   // the two pages of the lower row (see the header)
   const PAGE_CCS = { 106: 'beat', 107: 'scene' }, PAGE_LED_CCS = [106, 107], PAGE_KEY = 'cellular-viz.lcxl3.page', PAGE_SHOW_MS = 1500, PAGE_LIT = 3;
   const BUTTON_DIM = 0.25, BUTTON_PALETTE = { A: 45, B: 9, on: 3 };
-  // relative knobs (see the header): the three rows' switches, their step CCs, the pivot, the bridge's rows 2-3
+  // relative knobs (see the header): the three rows' switches, their step CCs, the pivot
   const RELATIVE_ON = [[FEATURE_CH, 0x45, 0x7F], [FEATURE_CH, 0x48, 0x7F], [FEATURE_CH, 0x49, 0x7F]];
   const RELATIVE_OFF = RELATIVE_ON.map(([a, b]) => [a, b, 0x00]);
-  const STEP_CCS = [77, 100], PIVOT = 64, STEP_MAX = 4, ROWS = 3, RINGS = KNOBS * ROWS, ABS_ROW2 = 21;
-  const KNOB_TURN = 64, ROWS_KEY = 'cellular-viz.lcxl3.rows23', SHOW_MS = 1500;
+  const STEP_CCS = [77, 100], PIVOT = 64, STEP_MAX = 4, ROWS = 3, RINGS = KNOBS * ROWS;
+  const KNOB_TURN = 64, SHOW_MS = 1500;
   /** the conductor's controls per slot -> the lower row's 8 lights on the scene page: null (nothing) | { slot, on } */
   function buttonLights(bySlot) {
     const out = new Array(8).fill(null);
@@ -177,8 +164,6 @@
     return out;
   }
 
-  /** the faders and pot rows 2–3, the controls the bridge passes to Resolume */
-  const forwarded = data => !!data && data.length === 3 && data[0] === POT_CH && BRIDGE_CCS.some(([a, b]) => data[1] >= a && data[1] <= b);
 
   /** one inbound message → { type: 'button', index (0–7 lower row), down } | { type: 'upper', which, down } |
    *  { type: 'knob', index (0–7, pot row 1), value (0..1) } | { type: 'fader', index (0–7), value (raw 0..127) } |
@@ -243,8 +228,6 @@
     const setT = o.setTimeout || ((f, ms) => root.setTimeout(f, ms)), clearT = o.clearTimeout || (h => root.clearTimeout(h));
     const lastFix = o.lastFix || (() => '');
     const storage = o.storage || null;
-    let bridgeOut = null, bridgeWant = null;
-    try { bridgeWant = storage ? storage.getItem(BRIDGE_KEY) : null; } catch (e) { /* storage blocked: the default bus */ }
     let access = null, input = null, output = null, timer = null, holdTimer = null, stopped = false;
     let knobSent = {}, controls = {}, ledWarned = false;
     // the source buttons light only on a page that picks sources with them (the conductor gives onSource)
@@ -260,44 +243,21 @@
     // relative knobs (see the header): only a page that takes the steps switches the rows
     const relative = typeof o.onStep === 'function', rings = relative ? ROWS : 1;
     const turn = Number.isFinite(o.knobTurn) && o.knobTurn > 0 ? o.knobTurn : KNOB_TURN;
-    let rows23 = new Array(KNOBS * 2).fill(null), showLines = null, showUntil = -1e9;
-    try { const r = JSON.parse((storage && storage.getItem(ROWS_KEY)) || 'null'); if (Array.isArray(r) && r.length === KNOBS * 2) rows23 = r.map(x => (Number.isInteger(x) && x >= 0 && x <= 127 ? x : null)); } catch (e) { /* not kept */ }
+    let showLines = null, showUntil = -1e9;
     // the page's panic mode, read on every tick so a mode set by its keys or buttons shows too; never in the way
     function panicMode() {
       try { const m = o.panicMode ? o.panicMode() : 'clear'; return m === 'blackout' || m === 'calm' ? m : 'clear'; } catch (e) { return 'clear'; }
     }
     const warn = msg => { if (ledWarned) return; ledWarned = true; try { (o.log || (m => root.console && root.console.warn(m)))(msg); } catch (e) { /* never in the way */ } };
     let ledSent = {}, linesSent = [], bookedBeat = null, lastTickAt = null, gaps = [], lastDisplayAt = -1e9, rejectUntil = -1e9, modeSelectUntil = -1e9, restartHeld = false;
-    const ctl = { status: 'off', sysex: false, sent: 0, bridge: 'off', bridgePort: null, forwarded: 0, start, stop, tick, bridgePorts, setBridgePort,
+    const ctl = { status: 'off', sysex: false, sent: 0, start, stop, tick,
       knobs: new Array(KNOBS).fill(null), faders: new Array(FADERS).fill(null), setControls, ledBatches: 0, ledError: null, panic: 'clear', page,
-      relative, rows23: () => rows23.slice(), show };
+      relative, show };
 
     function setStatus(s) {
       if (ctl.status === s) return;
       ctl.status = s;
       if (o.onStatus) o.onStatus(s);
-      bridgeState();
-    }
-    function bridgeState() {
-      const b = !bridgeOut ? 'off' : ctl.status === 'connected' ? 'on' : 'degraded', name = bridgeOut ? bridgeOut.name : null;
-      if (ctl.bridge === b && ctl.bridgePort === name) return;
-      ctl.bridge = b; ctl.bridgePort = name;
-      if (o.onBridge) o.onBridge(b, name);
-    }
-    function bridgePorts() {
-      if (!access) return [];
-      return [...access.outputs.values()].filter(p => !DEVICE_PORT.test(p.name || '') && p.state !== 'disconnected').map(p => p.name);
-    }
-    function setBridgePort(name) {
-      bridgeWant = name || null;
-      try { if (storage) { if (bridgeWant) storage.setItem(BRIDGE_KEY, bridgeWant); else storage.removeItem(BRIDGE_KEY); } } catch (e) { /* not kept */ }
-      resolve();
-    }
-    // the chosen bus by name, else the first IAC bus; never one of the device's own ports
-    function resolveBridge() {
-      const ok = [...access.outputs.values()].filter(p => !DEVICE_PORT.test(p.name || '') && p.state !== 'disconnected');
-      bridgeOut = (bridgeWant && ok.find(p => p.name === bridgeWant)) || ok.find(p => BRIDGE_DEFAULT.test(p.name || '')) || null;
-      bridgeState();
     }
     function send(bytes, at) {
       if (!output) return;
@@ -391,14 +351,11 @@
       return clock.fix('autoHold', undefined, { origin: 'fix:controller', eventTs });
     }
     function onMessage(e) {
-      if (bridgeOut && forwarded(e && e.data)) {
-        try { bridgeOut.send([...e.data]); ctl.forwarded++; } catch (err) { bridgeOut = null; bridgeState(); }
-      }
       const m = decode(e && e.data);
       if (!m) return;
-      if (m.type === 'fader') {   // after the bridge has sent it on: the page's mix (the stage window) reads it too
+      if (m.type === 'fader') {   // the page's mix (the stage window) and the scenes' faders
         ctl.faders[m.index] = m.value;
-        if (o.onFader) { try { o.onFader(m.index + 1, m.value, ctl.faders.slice()); } catch (err) { /* the page's trouble never stops the bridge */ } }
+        if (o.onFader) { try { o.onFader(m.index + 1, m.value, ctl.faders.slice()); } catch (err) { /* the page's trouble never stops the controller */ } }
         return;
       }
       if (m.type === 'button') return onButton(m.index, m.down, e.timeStamp);
@@ -410,7 +367,7 @@
         if (m.down && o.onPanic) { try { o.onPanic(m.mode); } catch (err) { /* the page's trouble never stops the controller */ } }
         return;
       }
-      if (m.type === 'knob') {   // pot row 1: kept and handed to the page (the scenes' knobs), never bridged
+      if (m.type === 'knob') {   // pot row 1: kept and handed to the page (the scenes' knobs)
         ctl.knobs[m.index] = m.value;
         if (o.onKnob) o.onKnob(m.index + 1, m.value, ctl.knobs.slice());
         return;
@@ -424,20 +381,13 @@
       }
       ledSent = {}; linesSent = []; knobSent = {}; sceneSent = {};   // the rings go out again on the next tick
     }
-    // a relative knob (see the header): row 1's position for the old readers, rows 2-3's absolute CC for the bridge, the step to the page
+    // a relative knob (see the header): row 1's position for the old readers, then the step to the page
     function onStep(m) {
       if (!relative) return;
       if (m.row === 1) {
         const v0 = ctl.knobs[m.index] === null ? 0.5 : ctl.knobs[m.index];
         const v = Math.max(0, Math.min(1, v0 + m.steps / turn));
         if (v !== ctl.knobs[m.index]) { ctl.knobs[m.index] = v; if (o.onKnob) { try { o.onKnob(m.index + 1, v, ctl.knobs.slice()); } catch (err) { /* never in the way */ } } }
-      } else {
-        const k = (m.row - 2) * KNOBS + m.index, v = clamp7((rows23[k] === null ? PIVOT : rows23[k]) + m.steps);
-        if (v !== rows23[k]) {
-          rows23[k] = v;
-          try { if (storage) storage.setItem(ROWS_KEY, JSON.stringify(rows23)); } catch (err) { /* not kept */ }
-          if (bridgeOut) { try { bridgeOut.send([POT_CH, ABS_ROW2 + k, v]); ctl.forwarded++; } catch (err) { bridgeOut = null; bridgeState(); } }
-        }
       }
       try { o.onStep(m.row, m.index + 1, m.steps); } catch (err) { /* the page's trouble never stops the controller */ }
     }
@@ -456,10 +406,9 @@
       if (input && input !== i) input.onmidimessage = null;
       if (i && i !== input) i.onmidimessage = onMessage;
       input = i;
-      if (!out) { output = null; ledSent = {}; linesSent = []; knobSent = {}; sceneSent = {}; setStatus('no-device'); return resolveBridge(); }
+      if (!out) { output = null; ledSent = {}; linesSent = []; knobSent = {}; sceneSent = {}; setStatus('no-device'); return; }
       if (out !== output) { output = out; enter(); }
       if (ctl.status !== 'mode-select') setStatus('connected');
-      resolveBridge();
     }
 
     function view() {
@@ -548,15 +497,14 @@
         send(DAW_OFF);
       }
       setStatus('off');
-      bridgeOut = null; bridgeState();
     }
     return ctl;
   }
 
-  const api = { create, decode, forwarded, leds, displayLines, encoderLed, knobColours, buttonLights, buttonLed,
-    MAP: { KNOB_RGB, LED_RGB, SYSEX, SLOT_BUTTON_RGB, SLOT_BUTTON_CCS, LOWER, UPPER, HOLD_CC, AUTO_HOLD_CC, COLOUR, FLASH_CH, BUTTON_CH, FEATURE_CH, QUERY_CH, DAW_ON, DAW_OFF, MODE_CC, DISPLAY_TARGET, ACTIONS, BEAT_ON, RESTART_HOLD_MS, POT_CH, BRIDGE_CCS, BRIDGE_KEY, KNOB_CCS, FADER_CCS, SLOT_CCS,
+  const api = { create, decode, leds, displayLines, encoderLed, knobColours, buttonLights, buttonLed,
+    MAP: { KNOB_RGB, LED_RGB, SYSEX, SLOT_BUTTON_RGB, SLOT_BUTTON_CCS, LOWER, UPPER, HOLD_CC, AUTO_HOLD_CC, COLOUR, FLASH_CH, BUTTON_CH, FEATURE_CH, QUERY_CH, DAW_ON, DAW_OFF, MODE_CC, DISPLAY_TARGET, ACTIONS, BEAT_ON, RESTART_HOLD_MS, POT_CH, KNOB_CCS, FADER_CCS, SLOT_CCS,
       SOURCE_CCS, SOURCE_BUTTON_RGB, SOURCE_BUTTON_CCS, RECORD_CC, PLAY_CC, PANIC_CCS, PANIC_LED_CCS, PAGE_CCS, PAGE_LED_CCS, PAGE_KEY, PAGE_LIT, BUTTON_DIM, BUTTON_PALETTE,
-      RELATIVE_ON, RELATIVE_OFF, STEP_CCS, PIVOT, STEP_MAX, ROWS, RINGS, ABS_ROW2, KNOB_TURN, ROWS_KEY, SHOW_MS } };
+      RELATIVE_ON, RELATIVE_OFF, STEP_CCS, PIVOT, STEP_MAX, ROWS, RINGS, KNOB_TURN, SHOW_MS } };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MidiController = api;
 })(typeof window !== 'undefined' ? window : globalThis);

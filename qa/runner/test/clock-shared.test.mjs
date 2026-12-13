@@ -182,7 +182,7 @@ test('shared: the conductor page publishes its output clock; ?clock=shared is a 
 // ---------- the visual offset on the shared clock (Saturday fix list, 19 Nov: "the delay should be done too") ----------
 // mac session 18 Nov: the conductor's Calibrate slider moved only the conductor's own flash; the scenes ignored the
 // offsetMs in every clock message. Now a scene takes it (+ = visuals earlier, as on the conductor: now() = heard time
-// + offset, so the visuals show the music offsetMs ahead, covering the Chrome -> OBS -> NDI -> Resolume -> projector lag).
+// + offset, so the visuals show the music offsetMs ahead, covering the route's lag to the projector).
 test('shared offset: the scene follows the publisher\'s offsetMs (+ = visuals earlier), changes and back to 0', () => {
   const W = world(), P = metronomePublisher(W.w, 128);
   P.pc.setVisualOffset(120);
