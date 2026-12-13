@@ -45,7 +45,7 @@
       "use": { "37": "hold (hand-held mode, #239): LED green held, amber held + holdSuspect, off not held", "38": "auto-hold on/off: LED green on, off off", "39": "slot A previous (slot.html; one half per slot, 20 Nov)", "40": "slot A next", "41": "beat source previous (conductor, the user 27 Nov; SysEx yellow); also audition previous when audition.html is open", "42": "beat source next (conductor; SysEx orange); also audition next", "43": "slot B previous", "44": "slot B next" } },
     "lowerRow": { "ccs": [45, 46, 47, 48, 49, 50, 51, 52], "verified": "hardware 15 Nov" },
     "pageUp": { "cc": 106, "verified": "hardware 15 Nov", "use": "the beat page: the lower row is the hand fixes (controls, stage 2, 11 Dec); lit white (palette 3) while on" },
-    "pageDown": { "cc": 107, "verified": "hardware 15 Nov", "use": "the scene page: lower 1-4 slot A's scene, 5-8 slot B's (controls, stage 2); lit white while on. Lower-row RGB SysEx and palette 3 on 106 / 107 unverified on the hardware" },
+    "pageDown": { "cc": 107, "verified": "hardware 15 Nov", "use": "the scene page: lower 1-4 slot A's scene, 5-8 slot B's (controls, stage 2); lit white while on. Lower-row RGB SysEx (dim blue A, dim orange B, unmapped dark) and palette 3 on 106 / 107 verified on the hardware 11 Dec (notes/mac-session-2026-12-11.md)" },
     "trackLeft": { "cc": 103, "verified": "unverified", "note": "103/102 seen in the order the user pressed left, right; direction not isolated" },
     "trackRight": { "cc": 102, "verified": "unverified", "note": "see trackLeft" },
     "record": { "cc": 118, "verified": "hardware 15 Nov" },
@@ -90,7 +90,9 @@
     "pivot": 64,
     "oneStep": { "cw": 65, "ccw": 63 },
     "fastTurn": { "cwMax": 68, "ccwMin": 60, "note": "accelerates up to +-4 per message; decode as value - 64" },
-    "rows2and3": { "on": "B6 48 7F / B6 49 7F", "verified": "unverified" },
+    "rows2and3": { "on": "B6 48 7F / B6 49 7F", "off": "B6 48 00 / B6 49 00", "row2Ccs": [85, 92], "row3Ccs": [93, 100], "pivot": 64, "steps": "+-1 to +-4, as row 1; no end stop",
+      "note": "after the off bytes row 2 sends absolute CC 21 again (put back 11 Dec)", "verified": "hardware 11 Dec (notes/mac-session-2026-12-11.md)" },
+    "use": "controls, stage 3: the conductor switches all three rows to relative on connect and back on stop (midi-controller.js)",
     "verified": "hardware 15 Nov"
   },
   "display": {

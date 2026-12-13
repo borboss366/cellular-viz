@@ -509,11 +509,17 @@ test('conductor load() by name (14 Nov: hc-09 logged while another track played)
 test('conductor: the knobs per slot (20 Nov): controls messages from the slot windows -> one plain ASCII line per slot; the page asks once and keeps the latest', () => {
   assert.equal(C.controlsLine({}), 'A: - | B: -');
   const a = C.controlsFrom({ type: 'controls', v: 1, slot: 'A', scene: 'Hodge Kaleidoscope', controls: [{ knob: 3, name: 'glint' }, { knob: 1, name: 'beat' }, { knob: 2, name: 'dive' }] });
-  assert.deepEqual(a, { slot: 'A', scene: 'Hodge Kaleidoscope', controls: [{ knob: 1, name: 'beat' }, { knob: 2, name: 'dive' }, { knob: 3, name: 'glint' }], buttons: [] });
+  const k = (knob, name) => ({ knob, row: 1, name, control: null, value: null });   // stage 3: a knob's row (1 when not given), its control and value
+  assert.deepEqual(a, { slot: 'A', scene: 'Hodge Kaleidoscope', controls: [k(1, 'beat'), k(2, 'dive'), k(3, 'glint')], buttons: [], faders: [] });
   const b = C.controlsFrom({ type: 'controls', v: 1, slot: 'B', scene: 'Paint Pour', controls: [{ knob: 5, name: 'beat' }, { knob: 6, name: 'pulse' }, { knob: 9, name: 'bad' }, null, { knob: 7 }] });
-  assert.deepEqual(b.controls, [{ knob: 5, name: 'beat' }, { knob: 6, name: 'pulse' }], 'bad entries dropped');
+  assert.deepEqual(b.controls, [k(5, 'beat'), k(6, 'pulse')], 'bad entries dropped');
   assert.equal(C.controlsLine({ A: a, B: b }), 'A: 1 beat . 2 dive . 3 glint | B: 5 beat . 6 pulse');
   assert.equal(C.controlsLine({ B: { slot: 'B', scene: 'EQ', controls: [] } }), 'A: - | B: no knobs');
+  // stage 3: rows 2 and 3 and the faders in the line
+  const h = C.controlsFrom({ type: 'controls', v: 1, slot: 'A', scene: 'Hodge', controls: [{ knob: 1, row: 2, name: 'trail', control: 'knob5', value: 0.4 }, { knob: 1, name: 'glint', control: 'knob1', value: null }, { knob: 2, row: 4, name: 'x' }],
+    faders: [{ fader: 4, name: 'dive', control: 'fader4', value: 0.5 }, { fader: 2, name: 'beat', control: 'fader2', value: null }, { fader: 9, name: 'bad' }] });
+  assert.deepEqual(h.controls.map(x => [x.row, x.knob, x.control, x.value]), [[1, 1, 'knob1', null], [2, 1, 'knob5', 0.4]], 'row 4: dropped');
+  assert.equal(C.controlsLine({ A: h }), 'A: 1 glint . r2:1 trail . f2 beat . f4 dive | B: -');
   for (const m of [null, 'x', { type: 'clock' }, { type: 'controls', slot: 'C', controls: [] }, { type: 'controls', slot: 'A' }, { type: 'controls-ask', v: 1 }])
     assert.equal(C.controlsFrom(m), null, JSON.stringify(m));
   assert.ok(/^[\x20-\x7e]+$/.test(C.controlsLine({ A: C.controlsFrom({ type: 'controls', slot: 'A', controls: [{ knob: 1, name: 'b\u00e9at' }] }) })), 'ASCII only (#205)');

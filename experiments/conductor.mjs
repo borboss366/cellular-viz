@@ -251,18 +251,69 @@ export const CONTROL_SLOTS = ['A', 'B'];
 // the controller's scene page (controls, stage 2): lower button n (1-8) -> the slot and its own button 1-4
 export const sceneButton = n => (Number.isInteger(n) && n >= 1 && n <= 8 ? { slot: n <= 4 ? 'A' : 'B', n: ((n - 1) % 4) + 1 } : null);
 export const CONTROLS_ASK = { type: 'controls-ask', v: 1 };
-/** a channel message -> { slot, scene, controls, buttons } when it is a well-formed controls message, else null;
- *  buttons (controls, stage 2): [{ button (1-8), name, kind, on }], the scene page's lights (midi-controller.js) */
+/** a channel message -> { slot, scene, controls, buttons, faders } when it is a well-formed controls message, else null;
+ *  buttons (controls, stage 2): [{ button (1-8), name, kind, on }], the scene page's lights (midi-controller.js);
+ *  controls (stage 3): [{ knob (column 1-8), row (1-3), name, control ('knob1'-'knob12', a hosted scene's), value }];
+ *  faders: [{ fader (1-8), name, control, value }] (a hosted scene's values on its slot's faders 2-4) */
+const text16 = x => String(x).replace(/[^ -~]/g, '').slice(0, 16);
+const valueOf = v => (typeof v === 'number' && Number.isFinite(v)) || typeof v === 'boolean' ? v : typeof v === 'string' ? text16(v) : null;
+const controlOf = c => (typeof c === 'string' && /^(knob|fader)([1-9]|1[0-2])$/.test(c) ? c : null);
 export function controlsFrom(msg) {
   if (!msg || typeof msg !== 'object' || msg.type !== 'controls' || !CONTROL_SLOTS.includes(msg.slot) || !Array.isArray(msg.controls)) return null;
+  const rowOf = c => (c.row === undefined ? 1 : c.row);
   const controls = msg.controls
-    .filter(c => c && Number.isInteger(c.knob) && c.knob >= 1 && c.knob <= 8 && typeof c.name === 'string')
-    .map(c => ({ knob: c.knob, name: c.name.replace(/[^ -~]/g, '').slice(0, 16) }))
-    .sort((a, b) => a.knob - b.knob);
+    .filter(c => c && Number.isInteger(c.knob) && c.knob >= 1 && c.knob <= 8 && [1, 2, 3].includes(rowOf(c)) && typeof c.name === 'string')
+    .map(c => ({ knob: c.knob, row: rowOf(c), name: text16(c.name), control: controlOf(c.control), value: valueOf(c.value) }))
+    .sort((a, b) => a.row - b.row || a.knob - b.knob);
   const buttons = (Array.isArray(msg.buttons) ? msg.buttons : [])
     .filter(b => b && Number.isInteger(b.button) && b.button >= 1 && b.button <= 8 && typeof b.name === 'string')
-    .map(b => ({ button: b.button, name: b.name.replace(/[^ -~]/g, '').slice(0, 16), kind: String(b.kind || ''), on: b.on === true }));
-  return { slot: msg.slot, scene: typeof msg.scene === 'string' ? msg.scene.replace(/[^ -~]/g, '') : '', controls, buttons };
+    .map(b => ({ button: b.button, name: text16(b.name), kind: String(b.kind || ''), on: b.on === true }));
+  const faders = (Array.isArray(msg.faders) ? msg.faders : [])
+    .filter(f => f && Number.isInteger(f.fader) && f.fader >= 1 && f.fader <= 8 && typeof f.name === 'string')
+    .map(f => ({ fader: f.fader, name: text16(f.name), control: controlOf(f.control), value: valueOf(f.value) }))
+    .sort((a, b) => a.fader - b.fader);
+  return { slot: msg.slot, scene: typeof msg.scene === 'string' ? msg.scene.replace(/[^ -~]/g, '') : '', controls, buttons, faders };
+}
+
+// ---------- controls, stage 3: relative knobs, the faders as values, the device's display ----------
+// A knob in relative mode (midi-controller.js onStep: row 1-3, column 1-8) belongs to slot A (columns 1-4) or B (5-8)
+// and is that slot's knob1-4 (row 1), knob5-8 (row 2) or knob9-12 (row 3). The conductor sends each step on the shared
+// channel with its change of value, steps / the knob turn (KNOB_TURN steps for the whole range of a value; the user sets
+// it by feel: ?knobTurn= on the conductor's address, kept in localStorage).
+export const KNOB_TURN = 64, KNOB_TURN_MIN = 8, KNOB_TURN_MAX = 512, KNOB_TURN_KEY = 'cellular-viz.conductor.knobTurn';
+export const FADERS_KEY = 'cellular-viz.conductor.faders';
+export function stepControl(row, column) {
+  if (![1, 2, 3].includes(row) || !(Number.isInteger(column) && column >= 1 && column <= 8)) return null;
+  return { slot: column <= 4 ? 'A' : 'B', control: 'knob' + ((row - 1) * 4 + ((column - 1) % 4) + 1) };
+}
+/** the knob turn: ?knobTurn= (search), else the stored one, else KNOB_TURN; clamped to KNOB_TURN_MIN..MAX */
+export function knobTurnOf(search, stored) {
+  const pick = x => { const n = Math.round(Number(x)); return x !== null && x !== undefined && x !== '' && Number.isFinite(n) ? Math.min(KNOB_TURN_MAX, Math.max(KNOB_TURN_MIN, n)) : null; };
+  return pick(new URLSearchParams(search || '').get('knobTurn')) || pick(stored) || KNOB_TURN;
+}
+/** the faders the conductor remembers (8 positions 0..1 or null) <-> storage text; anything else: all unknown */
+export function fadersFrom(text) {
+  try { const a = JSON.parse(text); if (Array.isArray(a) && a.length === 8) return a.map(x => (typeof x === 'number' && x >= 0 && x <= 1 ? x : null)); } catch (e) { /* none kept */ }
+  return new Array(8).fill(null);
+}
+const valueText = v => (typeof v === 'number' ? v.toFixed(2) : typeof v === 'boolean' ? (v ? 'on' : 'off') : v === null || v === undefined ? '-' : String(v));
+/** the display for a knob touched: ["A speed", "0.62"]; nothing on it: ["A knob6", "nothing"]. A slot that names no
+ *  controls (a scene not on the scene host) says only its row 1 knobs: found by their column; pos: the value to show
+ *  when the slot sends none (row 1's position the controller builds) */
+export function knobShow(slot, control, bySlot, pos = null) {
+  const c = bySlot && bySlot[slot], n = /^knob([1-4])$/.exec(control), col = n ? +n[1] + (slot === 'B' ? 4 : 0) : 0;
+  const x = c && (c.controls.find(k => k.control === control) || c.controls.find(k => !k.control && k.row === 1 && k.knob === col));
+  return x ? [`${slot} ${x.name}`, valueText(x.value === null || x.value === undefined ? pos : x.value)] : [`${slot} ${control}`, 'nothing'];
+}
+/** the display for fader n (1-8) at raw 0..127: the slot's level (1st), its beat strength as a gain (2nd, gain(v)),
+ *  else the value the scene has on it, or "nothing" */
+export function faderShow(n, raw, bySlot, gain) {
+  if (!(Number.isInteger(n) && n >= 1 && n <= 8)) return null;
+  const slot = n <= 4 ? 'A' : 'B', k = ((n - 1) % 4) + 1, v = faderLevel(raw);
+  if (k === 1) return [`${slot} level`, `${Math.round(v * 100)}%`];
+  if (k === 2) return [`${slot} beat`, `${(typeof gain === 'function' ? gain(v) : v).toFixed(2)}x`];
+  const c = bySlot && bySlot[slot], f = c && c.faders && c.faders.find(x => x.fader === n);
+  return f ? [`${slot} ${f.name}`, v.toFixed(2)] : [`${slot} fader ${k}`, 'nothing'];
 }
 // one half of the controller per slot (the user, 20 Nov 15:47): the top-row knobs (slot.js adds 4 in slot B)
 export const SLOT_KNOB_RANGE = { A: [1, 4], B: [5, 8] };
@@ -283,7 +334,8 @@ export function controlsLine(bySlot, layout) {
     const c = bySlot && bySlot[s], l = layout && layout[s];
     const head = l ? `${s} (${l.buttons.length ? `btn ${l.buttons.join('/')}, ` : ''}knobs ${l.knobs.join('-')})` : s;
     if (!c) return `${head}: -`;
-    const list = c.controls.length ? c.controls.map(x => `${x.knob} ${x.name}`).join(' . ') : 'no knobs';
+    const knobs = c.controls.map(x => `${x.row > 1 ? `r${x.row}:` : ''}${x.knob} ${x.name}`), faders = (c.faders || []).map(x => `f${x.fader} ${x.name}`);
+    const list = knobs.length || faders.length ? [...knobs, ...faders].join(' . ') : 'no knobs';
     return `${head}: ${list}`;
   }).join(' | ');
 }
