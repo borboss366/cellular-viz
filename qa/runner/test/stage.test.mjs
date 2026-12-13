@@ -227,6 +227,7 @@ test('stage.html: window.__stage has the interface\'s shape; plain ASCII (#205)'
   assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(fs.readFileSync(path.join(EX, 'stage.js'), 'utf8')), 'stage.js is plain ASCII');
   assert.ok(/<script src="stage\.js"><\/script>/.test(html));
   const layerCss = /#layers iframe\.layer \{([^}]*)\}/.exec(html);
+  assert.match(html, /html, body, #layers, iframe\.layer \{ -webkit-user-select: none; user-select: none; \}/, 'nothing to select: a double click once washed the picture grey (13 Dec)');
   assert.ok(layerCss && /pointer-events: none/.test(layerCss[1]) && !/display:\s*none|visibility/.test(layerCss[1]), 'a layer is never hidden; it takes no mouse');
   const inline = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
   assert.equal(inline.length, 1);
