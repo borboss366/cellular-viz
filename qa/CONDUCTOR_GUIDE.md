@@ -9,7 +9,7 @@ The show runs on the stage window (`experiments/stage.html`), the only route sin
 
 ## Before the sitting (on the box)
 1. Start the server:
-   `podman exec -d --env-file ~/.config/cellular-viz-runner.env pi-durable-worker sh -c 'sh "$RUNNER_HOME/qa/runner/conductor.sh"'`
+   `podman exec -d --env-file ~/.config/cellular-viz-runner.env cv-runner sh -c 'sh "$RUNNER_HOME/qa/runner/conductor.sh"'`
 2. On the laptop, open Chrome. Do not use Safari.
 3. On the laptop, run `ssh -L 8790:localhost:8790 puggie@192.168.8.164`. Keep it open.
 4. Go to http://localhost:8790/ . The address http://192.168.8.164:8790/ plays audio only: the clock needs localhost
@@ -128,7 +128,7 @@ Marks go on the LIVE deck only, while it plays. A track with no grid cannot have
 ## After the sitting
 1. Push "Download log" to keep a copy of the session.
 2. Stop the server. Run the start command with "stop" after conductor.sh, without -d:
-   `podman exec --env-file ~/.config/cellular-viz-runner.env pi-durable-worker sh -c 'sh "$RUNNER_HOME/qa/runner/conductor.sh" stop'`
+   `podman exec --env-file ~/.config/cellular-viz-runner.env cv-runner sh -c 'sh "$RUNNER_HOME/qa/runner/conductor.sh" stop'`
 3. Tell Orchestrator. VIZ dev then applies the marks.
 
 ## The controller (Launch Control XL 3)

@@ -55,7 +55,9 @@ const CFG = {
   state: path.resolve(flag('state', env('RUNNER_STATE', path.join(os.homedir(), '.cache', 'cellular-viz-runner')))),
   timeoutMin: Math.max(1, +flag('timeout', env('RUNNER_TIMEOUT_MIN', '90')) || 90),
   label: env('RUNNER_LABEL', 'qa-ready'),
-  commit: env('RUNNER_COMMIT', '1') !== '0',   // after each build: commit its .md/.json reports + history entry in QA_HOME (never pushes)
+  // after each build: commit its .md/.json reports + history entry in QA_HOME (never pushes). Off by default since 13 Dec:
+  // with no agent nobody pushes, so the commits only piled up; the report files stay for the viewer either way
+  commit: env('RUNNER_COMMIT', '0') === '1',
   board: env('RUNNER_BOARD', '1') !== '0',     // after each build and merge: move the board cards (gh, the box's login)
   notes: env('RUNNER_NOTES', '1') !== '0',     // post the user's shared build notes to their PRs (gh, the box's login; #162)
   prComment: env('RUNNER_PR_COMMENT', '1') !== '0',   // post each qa-ready build's result on its PR (pr-comment.mjs; gh, the box's login)

@@ -2,7 +2,7 @@
 #   cp /home/puggie/pi-durable-worker/data/cellular-viz-runner/qa/runner/cellular-viz-viewer.service ~/.config/systemd/user/
 #   systemctl --user daemon-reload && systemctl --user enable --now cellular-viz-viewer
 # The unit holds no logic: it only starts and stops the fixed script qa/runner/viewer.sh from RUNNER_HOME (main's clone)
-# inside Puggie's container, so every change arrives with qa/update-runner.sh and this file never changes.
+# inside the runner's container (cv-runner), so every change arrives with qa/update-runner.sh and this file never changes.
 # viewer.sh runs main's qa/serve.mjs on QA box's data (QA_HOME). update-runner.sh restarts it (kill -TERM; back in 5 s).
 # It uses the runner's env file (CONTAINER, RUNNER_HOME, RUNNER_STATE, QA_HOME, RUNNER_SOCKET).
 # No port is opened here: the viewer listens on a Unix socket in the bind-mounted data folder, and the host's existing

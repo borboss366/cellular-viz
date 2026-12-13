@@ -1,9 +1,9 @@
 #!/bin/sh
 # The conductor page at :8790 on the box (#188), for the user's listening sessions from the laptop. It runs main's
-# qa/conduct-serve.mjs from this clone (RUNNER_HOME, updated by qa/update-runner.sh) inside Puggie's container, on a
+# qa/conduct-serve.mjs from this clone (RUNNER_HOME, updated by qa/update-runner.sh) inside the runner's container (cv-runner), on a
 # Unix socket in the bind-mounted data folder; the host's cellular-viz-conductor.socket/.service forward :8790 to it.
 # Started by hand before a session (qa/runner/README.md, "Conductor page"):
-#   podman exec -d --env-file ~/.config/cellular-viz-runner.env pi-durable-worker sh -c 'sh "$RUNNER_HOME/qa/runner/conductor.sh"'
+#   podman exec -d --env-file ~/.config/cellular-viz-runner.env cv-runner sh -c 'sh "$RUNNER_HOME/qa/runner/conductor.sh"'
 #   sh conductor.sh          start (stops an older one and a stale socket first)
 #   sh conductor.sh stop     stop it and wait until it is gone
 # From the runner env file (R9: the private paths live only there, never in git):

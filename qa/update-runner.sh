@@ -1,8 +1,8 @@
 #!/bin/sh
 # Update the QA runner: pull its clone, then stop the running runner and the viewer; systemd starts both again.
-# Run it INSIDE Puggie's worker container (QA box's shell), where the runner and viewer run; on the host it refuses.
-# Nothing else. QA box types it the same way every time, from the runner's clone (RUNNER_HOME):
-#   sh /path/to/cellular-viz-runner/qa/update-runner.sh
+# Run it INSIDE the runner's container (cv-runner), where the runner and viewer run; on the host it refuses.
+# Nothing else. From the host, the same way every time:
+#   podman exec --env-file ~/.config/cellular-viz-runner.env cv-runner sh <RUNNER_HOME>/qa/update-runner.sh
 set -eu
 HOME_DIR=$(cd "$(dirname "$0")/.." && pwd)        # the clone this script lives in = RUNNER_HOME
 ENV_FILE=${RUNNER_ENV:-$HOME/.config/cellular-viz-runner.env}
@@ -12,9 +12,9 @@ ENV_FILE=${RUNNER_ENV:-$HOME/.config/cellular-viz-runner.env}
 if [ ! -e /run/.containerenv ] && [ -z "${container:-}" ]; then
   C=""
   [ -f "$ENV_FILE" ] && C=$(sed -n 's/^CONTAINER=//p' "$ENV_FILE" | tail -n 1 | tr -d '"')
-  C=${C:-pi-durable-worker}
-  echo "update-runner.sh: this is not Puggie's container, so nothing was pulled or restarted." >&2
-  echo "Run it in QA box's shell, or from the host:" >&2
+  C=${C:-cv-runner}
+  echo "update-runner.sh: this is not the runner's container, so nothing was pulled or restarted." >&2
+  echo "Run it from the host as:" >&2
   echo "  podman exec --env-file $ENV_FILE $C sh $HOME_DIR/qa/update-runner.sh" >&2
   exit 2
 fi

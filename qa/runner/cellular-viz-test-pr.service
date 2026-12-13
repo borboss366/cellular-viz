@@ -1,7 +1,7 @@
 # systemd user unit: one run of qa/test-pr.sh (the oldest open PR labelled runner-test: its tests, then one result
 # comment on the PR and the label off). Started every 5 minutes by cellular-viz-test-pr.timer. Install on the box itself
 # (the host), as the normal user (no sudo); see qa/runner/README.md "test-pr every 5 minutes".
-# It holds no logic: it runs the fixed script from RUNNER_HOME (main's clone) inside Puggie's container, so every change
+# It holds no logic: it runs the fixed script from RUNNER_HOME (main's clone) inside the runner's container (cv-runner), so every change
 # arrives with qa/update-runner.sh and this file never changes. It uses the runner's env file (CONTAINER, RUNNER_HOME).
 [Unit]
 Description=cellular-viz test-pr (tests the oldest runner-test PR, posts the result)

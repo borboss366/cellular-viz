@@ -1,0 +1,18 @@
+# systemd user unit on the box (the host): starts the QA runner's container cv-runner at boot and keeps it attached,
+# as pi-durable-worker does for Puggie's container. Linger is on, so user units start at boot. Install as the normal
+# user (no sudo): cp to ~/.config/systemd/user/, then systemctl --user daemon-reload && systemctl --user enable --now
+# cv-runner. The runner, the viewer and test-pr reach it with `podman exec` (CONTAINER=cv-runner in the env file);
+# their units retry until it is up. qa/runner/README.md, "The runner's container".
+[Unit]
+Description=cellular-viz QA runner's container (cv-runner)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/podman start -a cv-runner
+ExecStop=/usr/bin/podman stop -t 10 cv-runner
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
