@@ -7,8 +7,9 @@ with a controller. Read your role's rules before you do anything:
   `docs/AGENT_CC_MAC.md`
 - On the user's Mac, building (Claude Code under herdr):
   `docs/AGENT_MAC_BUILDERS.md`
-- On the box (testing, and the work the box owns):
-  `docs/AGENT_PUGGIE.md`
+
+The box is a test machine with no agent of its own since 11 Dec:
+`docs/BOX.md`. The Mac builders look after it.
 
 If the `hc` command works where you run (herdr-core: the Herdr app,
 the phones), you start helpers that build as `hc` terminals the user
@@ -21,8 +22,8 @@ an agent on another model, started and answered by the builder that
 opened it: "The independent review" in
 `docs/AGENT_MAC_BUILDERS.md`.
 
-Two teams write to this repo. `docs/TEAMS.md` says who owns which
-files and which open task. Every pull request gets the box's QA run
+One team writes to this repo, from the Mac; `docs/TEAMS.md` has the
+rules and their reasons. Every pull request gets the box's QA run
 before the user merges it.
 
 Current work (11 Dec): what a scene can be told and which control

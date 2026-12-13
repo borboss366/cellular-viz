@@ -1,4 +1,38 @@
-# Two teams, one repo
+# One team and a test machine (was: two teams, one repo)
+
+## From 11 Dec
+
+**The user stopped using Puggie's agents.** There is one team now:
+Claude Code sessions on the Mac under herdr-core, steered from the
+desk and from the phones, with the owner (reviewer) writing briefs.
+The box stays as a test machine with no agent: `docs/BOX.md`.
+
+What that changes on this page:
+
+- **Every file the table below gives to "Box" is the builders'.**
+  One team, so the rule "do not change the other team's file" has
+  nothing left to guard. What replaces it: a change under
+  `qa/runner/`, to a `qa/check-*.mjs` or to a box script is proven
+  by the box's own run on that pull request, and reaches the box
+  only by `update-runner` after the merge
+  (`docs/AGENT_MAC_BUILDERS.md`, "Working on the box").
+- **The gate does not change.** Every pull request still gets the
+  box's run before the user merges it, and nobody merges their own
+  work.
+- **The test set's merge-by-itself still happens**; it is the
+  runner's script, not an agent.
+- Tasks listed below under the box's name are nobody's until the
+  owner or the user names them again. None is picked up unasked.
+- Where this page says "ask the Orchestrator" or "hand over to the
+  box", read "do it under the rules for working on the box, or ask
+  the user".
+
+The rest of this page is kept as written on 27 Nov, for the reasons
+behind the rules.
+
+---
+
+# Two teams, one repo (27 Nov)
 
 Owner, 27 Nov. The user is moving the main coding to Claude Code on
 his Mac (several sessions run side by side under herdr) and keeping
