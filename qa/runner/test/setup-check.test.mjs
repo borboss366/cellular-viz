@@ -14,20 +14,17 @@ const here = path.dirname(fileURLToPath(import.meta.url)), REPO = path.join(here
 const EXP = path.join(REPO, 'experiments'), SCRIPT = path.join(REPO, 'tools', 'mac-check.sh');
 const S = await import('../../../experiments/setup-check.mjs');
 
-test('setup-check: MIDI ports -> the LCXL3 DAW ports and IAC Driver Bus 1, each PASS or FAIL with a fix step', () => {
+// no IAC bus row since 13 Dec: the bridge to Resolume was removed (the stage window is the only route)
+test('setup-check: MIDI ports -> the LCXL3 DAW ports, PASS or FAIL with a fix step; no IAC bus row', () => {
   const good = S.classifyMidi({ inputs: ['LCXL3 1 MIDI Out', 'LCXL3 1 DAW Out', 'IAC Driver Bus 1'], outputs: ['LCXL3 1 MIDI In', 'LCXL3 1 DAW In', 'IAC Driver Bus 1'] });
-  assert.deepEqual(good.map(r => [r.item, r.status]), [['LCXL3 DAW ports', 'PASS'], ['IAC Driver Bus 1', 'PASS']]);
+  assert.deepEqual(good.map(r => [r.item, r.status]), [['LCXL3 DAW ports', 'PASS']]);
   assert.ok(good.every(r => r.fix === ''), 'no fix step on PASS');
-  const noIac = S.classifyMidi({ inputs: ['LCXL3 1 DAW Out'], outputs: ['LCXL3 1 DAW In'] });
-  assert.equal(noIac[1].status, 'FAIL');
-  assert.equal(noIac[1].fix, 'Open Audio MIDI Setup. Open MIDI Studio. Double-click IAC Driver. Select Device is online');
-  // the Resolume side of the bus, shown with the IAC row whatever its status (VIZ research, 16 Nov)
-  for (const r of [good[1], noIac[1]]) assert.equal(r.hint, 'In Resolume, open Preferences > MIDI. Turn on MIDI Input for IAC Driver Bus 1. Open the MIDI monitor to see the messages.');
   assert.equal(good[0].hint, undefined);
-  const noDaw = S.classifyMidi({ inputs: ['LCXL3 1 MIDI Out'], outputs: ['LCXL3 1 MIDI In', 'IAC Driver Bus 1'] });
-  assert.deepEqual(noDaw.map(r => r.status), ['FAIL', 'PASS'], 'the MIDI port alone is not the DAW port');
+  assert.deepEqual(S.classifyMidi({ inputs: ['LCXL3 1 DAW Out'], outputs: ['LCXL3 1 DAW In'] }).map(r => r.status), ['PASS'], 'no IAC bus: nothing missing');
+  const noDaw = S.classifyMidi({ inputs: ['LCXL3 1 MIDI Out'], outputs: ['LCXL3 1 MIDI In'] });
+  assert.deepEqual(noDaw.map(r => r.status), ['FAIL'], 'the MIDI port alone is not the DAW port');
   assert.match(noDaw[0].detail, /input and output not found/);
-  assert.match(S.classifyMidi({ inputs: ['LCXL3 1 DAW Out'], outputs: ['IAC Driver Bus 1'] })[0].detail, /DAW output not found/);
+  assert.match(S.classifyMidi({ inputs: ['LCXL3 1 DAW Out'], outputs: [] })[0].detail, /DAW output not found/);
   const none = S.classifyMidi({ error: 'SecurityError' });
   assert.equal(none.length, 1); assert.equal(none[0].status, 'FAIL'); assert.match(none[0].fix, /Allow MIDI with system exclusive/);
 });
@@ -58,9 +55,9 @@ test('setup-check: the channel is the shared clock\'s (clock.js and panic.js), a
   assert.equal(/SHARED_CHANNEL = '([^']+)'/.exec(clock)[1], S.CLOCK_CHANNEL);
   assert.equal(/CHANNEL = '([^']+)'/.exec(panic)[1], S.CLOCK_CHANNEL);
   assert.match(clock, /const m = \{ type: 'clock', v: 1, t: e, beats: r\.beats, bpm: r\.bpm/, 'the message classifyClock reads');
-  // the controller's port rules (midi-controller.js) and the bridge's bus
+  // the controller's port rule (midi-controller.js): the DAW port by name
   const midi = fs.readFileSync(path.join(EXP, 'midi-controller.js'), 'utf8');
-  assert.match(midi, /DEVICE_PORT = \/LCXL3\//); assert.match(midi, /\/DAW\/\.test\(p\.name/);
+  assert.match(midi, /\/DAW\/\.test\(p\.name/);
 });
 
 test('setup-check: set.json -> the pages to check, every one a file in experiments/; the page is plain ASCII and served by name', () => {
@@ -86,12 +83,12 @@ test('setup-check: set.json -> the pages to check, every one a file in experimen
 test('setup-check timeouts (beat server task 4): a silent check answers with its fallback, a late answer is dropped; every check in the page is timed', async () => {
   assert.equal(await S.withTimeout(() => 7, 50, () => 'late'), 7, 'a value at once');
   assert.equal(await S.withTimeout(new Promise(r => setTimeout(() => r('ok'), 10)), 200, () => 'late'), 'ok');
-  const never = new Promise(() => {});   // the MIDI prompt that OBS never shows
+  const never = new Promise(() => {});   // a MIDI prompt that never shows
   const t0 = Date.now();
   const row = await S.withTimeout(never, 60, () => S.classifyTimeout('MIDI access', 15000));
   assert.ok(Date.now() - t0 < 1000, 'it does not wait for the silent check');
   assert.deepEqual([row.item, row.status], ['MIDI access', 'WARN']);
-  assert.match(row.detail, /no answer in 15 s/); assert.match(row.fix, /OBS Browser Source this check does not apply/);
+  assert.match(row.detail, /no answer in 15 s/); assert.equal(row.fix, 'In Chrome, answer the permission prompt. Then push Run checks again');
   assert.equal(await S.withTimeout(() => { throw new Error('boom'); }, 50, () => 'late', e => `caught ${e.message}`), 'caught boom');
   await assert.rejects(S.withTimeout(Promise.reject(new Error('x')), 50, () => 'late'), /x/, 'no onError: the rejection stays');
   let lateRan = false;
@@ -178,20 +175,15 @@ test('mac-check.sh: sh -n passes; with a fake Mac --json parses, every row has a
     assert.equal(j.tool, 'mac-check');
     assert.ok(j.results.every(x => ['PASS', 'WARN', 'FAIL', 'INFO'].includes(x.status) && x.item && typeof x.detail === 'string'));
     const by = Object.fromEntries(j.results.map(x => [x.item, x]));
-    for (const k of ['macOS', 'Google Chrome', 'BlackHole 2ch', 'Multi-Output Device', 'Default output', 'Line input', 'LCXL3 on USB', 'Displays', 'Resolume', 'Capture route NDI Scan Converter', 'Wi-Fi', 'Tunnel', 'Pages']) assert.equal(by[k] && by[k].status, 'PASS', `${k}: ${JSON.stringify(by[k])}`);
-    // the capture routes in VIZ research's order: NDI Scan Converter, OBS + DistroAV + NDI runtime, Syphon
-    const at = k => j.results.findIndex(x => x.item === k);
-    assert.ok(at('Capture route NDI Scan Converter') < at('Capture route OBS NDI') && at('Capture route OBS NDI') < at('Capture route Syphon'), 'route order');
-    assert.deepEqual([by['Capture route OBS NDI'].status, by['Capture route Syphon'].status], ['INFO', 'INFO'], 'not ready is info while another route is ready');
-    assert.equal(by['Local Network'].status, 'INFO');
-    assert.equal(by['Scan Converter'].status, 'INFO');
-    assert.equal(by['Scan Converter'].detail, 'Scan Converter sends one window per instance. Three scenes need three instances, or use OBS + DistroAV');
-    assert.equal(by['OBS version'], undefined, 'no OBS, no OBS version row');
-    assert.equal(by['Local Network'].detail, 'Allow Resolume in System Settings > Privacy & Security > Local Network');
+    for (const k of ['macOS', 'Google Chrome', 'BlackHole 2ch', 'Multi-Output Device', 'Default output', 'Line input', 'LCXL3 on USB', 'Displays', 'Tunnel', 'Pages']) assert.equal(by[k] && by[k].status, 'PASS', `${k}: ${JSON.stringify(by[k])}`);
+    // no Resolume, capture route (NDI, OBS, Syphon) or NDI network rows since 13 Dec, though the fake Mac has Resolume
+    // and NDI Tools installed: the stage window is the only route
+    assert.deepEqual(j.results.filter(x => /Resolume|Capture route|Scan Converter|OBS|NDI|Wi-Fi|Local Network/.test(x.item)).map(x => x.item), []);
     assert.match(by['Google Chrome'].detail, /131\.0\.6778\.86/); assert.match(by.Displays.detail, /^2 displays/);
     assert.deepEqual(j.summary, { pass: j.results.filter(x => x.status === 'PASS').length, warn: 0, fail: 0 });
     assert.equal(r.status, 0, 'no FAIL: exit code 0');
     assert.equal(j.browserCheck, 'http://localhost:8790/experiments/setup-check.html');
+    assert.doesNotMatch(JSON.stringify(j), /IAC|Resolume|OBS|NDI/, 'nothing in the output names the removed route (review #503)');
   } finally { fs.rmSync(a.d, { recursive: true, force: true }); }
   const b = fakeMac({ noBlackHole: true, pages404: ['/experiments/24-paint-pour.html'] });   // a page of set.json (12 left the set, 19 Nov; Hodge and Lenia on scene.html since 10 Dec)
   try {
@@ -204,22 +196,14 @@ test('mac-check.sh: sh -n passes; with a fake Mac --json parses, every row has a
   } finally { fs.rmSync(b.d, { recursive: true, force: true }); }
 });
 
-test('mac-check.sh: no tunnel is a FAIL with the ssh step; Wi-Fi on is a WARN; an unknown option exits 2', () => {
+test('mac-check.sh: no tunnel is a FAIL with the ssh step; an unknown option exits 2', () => {
   const c = fakeMac({ wifiOn: true, obs: '30.2.3' });
   try {
     fs.rmSync(path.join(c.env.MAC_CHECK_FAKE, 'tunnel'));
     const r = spawnSync('sh', [SCRIPT, '--no-open'], { encoding: 'utf8', env: c.env });
     assert.equal(r.status, 1);
     assert.match(r.stdout, /^FAIL Tunnel: port 8790 is not open on localhost\. Open the tunnel: ssh -L 8790:localhost:8790 puggie@192\.168\.8\.164$/m);
-    assert.match(r.stdout, /^WARN Wi-Fi: Wi-Fi \(en0\) is on\. Turn off Wi-Fi while you set up NDI\. NDI on a Mac uses Wi-Fi when it is on$/m);
-    assert.match(r.stdout, /^INFO Local Network: Allow Resolume in System Settings > Privacy & Security > Local Network$/m);
-    // DistroAV 6.2.x needs OBS 31.1.1 or later and the NDI runtime 6.3 or later (its 6.2.0 release notes)
-    assert.match(r.stdout, /^WARN OBS version: OBS 30\.2\.3 is below 31\.1\.1 \(DistroAV 6\.2 needs 31\.1\.1 or later\)\. Update OBS to 31\.1\.1 or later from obsproject\.com$/m);
-    assert.match(r.stdout, /^INFO NDI runtime version: not found/m);
-    const d = fakeMac({ obs: '31.1.1' });
-    try {
-      assert.match(spawnSync('sh', [SCRIPT, '--no-open'], { encoding: 'utf8', env: d.env }).stdout, /^PASS OBS version: OBS 31\.1\.1 /m);
-    } finally { fs.rmSync(d.d, { recursive: true, force: true }); }
+    assert.doesNotMatch(r.stdout, /Wi-Fi|OBS|NDI|Resolume/, 'an old OBS and Wi-Fi on: no rows (13 Dec)');
     assert.equal(spawnSync('sh', [SCRIPT, '--bogus'], { encoding: 'utf8', env: c.env }).status, 2);
   } finally { fs.rmSync(c.d, { recursive: true, force: true }); }
 });
@@ -245,7 +229,7 @@ test('mac-check.sh: the controller listed as "LCXL3 1" is PASS; "Launch Control 
   assert.equal(none.status, 'WARN'); assert.equal(none.fix, 'Connect the Launch Control XL 3 with a USB cable');
 });
 
-// The Resolume setup, 16 Nov: Chrome stops drawing a fully covered window, so OBS captured a still frame. The check reads
+// The Resolume setup, 16 Nov: Chrome stops drawing a fully covered window, so a covered window stalled (seen in OBS then). The check reads
 // the main Chrome process's arguments (ps); helper processes do not count.
 test('mac-check.sh: Chrome occlusion is PASS with --disable-backgrounding-occluded-windows, WARN without it, INFO when Chrome is not running', () => {
   const MAIN = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -257,7 +241,7 @@ test('mac-check.sh: Chrome occlusion is PASS with --disable-backgrounding-occlud
   const off = macRows({ chromePs: ps(MAIN) })['Chrome occlusion'];
   assert.equal(off.status, 'WARN', JSON.stringify(off));
   assert.equal(off.fix, 'Quit Chrome. Run: open -na "Google Chrome" --args --disable-backgrounding-occluded-windows');
-  assert.match(off.detail, /still frame/);
+  assert.match(off.detail, /a fully covered window stops drawing/);
   // the flag on a helper only is not enough
   assert.equal(macRows({ chromePs: ps(MAIN).replace('--type=renderer', '--type=renderer --disable-backgrounding-occluded-windows') })['Chrome occlusion'].status, 'WARN');
   const notRunning = macRows({ chromePs: ps('/usr/bin/true') })['Chrome occlusion'];

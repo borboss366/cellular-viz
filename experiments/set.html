@@ -6,11 +6,10 @@
 <title>set launcher</title>
 <!--
   The set launcher (the apartment MVP, Task 2). It reads set.json (next to this page; edit it to change the set) and
-  opens each scene in its own window (content 960x540 pt, set.json "window"; 1920x1080 px on Retina after OBS's Crop/Pad
-  top 126), evenly on a diagonal of the screen, with the set's query string, for example
+  opens each scene in its own window (content 960x540 pt, set.json "window"), evenly on a diagonal of the screen, with the set's query string, for example
     scene.html?clock=shared&audio=line&in=BlackHole&capture=1&s=16-hodge-kaleidoscope
   Open the conductor (clock-conductor.html) in the same browser: the scenes follow its clock (?clock=shared) and its
-  panic buttons. Resolume (or OBS) captures each window. Plain ASCII only (#205).
+  panic buttons. The show runs on the stage window (stage.html), the only route since 13 Dec. Plain ASCII only (#205).
   The input (Saturday brief task 2): the "Input" field (or set.html?in=<label>) is passed as in=<label> to every
   scene, over set.json's defaults.in; empty: set.json's. The same label as the conductor's ?in=.
   The test set (29 Nov): set.html?set=test reads test-set.json instead, the scenes that merged by themselves after the
@@ -41,7 +40,6 @@ small{color:#8a96ad}
   <li>Open the conductor page in this browser. Start the audio there.</li>
   <li>Push "Open" for each scene (or "Open all scenes"). Each scene opens in its own window.</li>
   <li>In each scene window, push a key or click one time. This starts the audio of that window.</li>
-  <li>In Resolume, capture each scene window.</li>
   <li>Or push "Open slots": two windows, slot A and slot B, each one scene of the set at a time. Upper buttons 5/6
     (slot A) and 7/8 (slot B) on the controller, or the left / right arrow keys in a slot window, step to the previous /
     next scene.</li>
@@ -67,7 +65,7 @@ function buildUrls() {
 inField.oninput = () => { if (qa.set) { buildUrls(); render(); } };
 const ascii = s => String(s).replace(/[^\x20-\x7e]/g, '?');
 // not `open`: a top-level function in a classic script replaces window.open, and the call below then recursed
-// until the stack overflowed, so no window ever opened (the Resolume setup, 16 Nov)
+// until the stack overflowed, so no window ever opened (the setup of 16 Nov)
 function openScene(i) {
   const w = window.open(qa.urls[i], SetLib.windowName(i), SetLib.windowFeatures(qa.set, i, qa.set.scenes.length, window.screen));
   qa.opened.push({ i, url: qa.urls[i], ok: !!w });

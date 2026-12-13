@@ -90,10 +90,12 @@ not hold the stage for the monitor.
 
 ## What stays as it is
 
-- **The Resolume route is not removed or changed** (the user, 2 Dec:
-  "if anything we can test it later"). The conductor's bridge keeps
-  sending the faders to the IAC bus. `set.html`, "Open slots", the
-  OBS sources and the runbook stay. The stage is one more page.
+- ~~The Resolume route is not removed or changed~~ (the user, 2 Dec).
+  **Reversed 13 Dec** (the user: "lets remove resolume, i wont be
+  using it"): **the stage window is the only route.** The conductor's
+  IAC bridge, the OBS slot route (`?obs=1`) and the Resolume, OBS and
+  NDI checks are gone; the Resolume runbook and brief are in
+  `docs/done/`. `set.html` and "Open slots" stay.
 - `slot.js` is not changed, unless a slot inside a frame needs one
   line to work; say so if it does.
 - Scenes are not changed.
@@ -149,5 +151,5 @@ on the evening of 3 Dec.
 
 - Effects on the mix (a blur, a colour wash), a cap on the sum, a
   second output.
-- Whether Resolume stays in the rig at all: after the user has run a
-  show on the stage.
+- ~~Whether Resolume stays in the rig at all~~: decided 13 Dec, it
+  does not.

@@ -41,8 +41,7 @@ async function rig(o = {}) {
   const access = o.access || fakeAccess(o), clock = fakeClock(), timers = [], statuses = [];
   let now = 1000;
   const nav = o.noMidi ? {} : { requestMIDIAccess: async q => { if (o.deny) throw new Error('denied'); if (o.denySysex && q && q.sysex) throw new Error('no sysex'); return access; } };
-  const bridges = [];
-  const ctl = M.create({ clock, navigator: nav, perfNow: () => now, lastFix: () => o.lastFix || '', storage: o.storage, onBridge: (b, n) => bridges.push([b, n]), toggleAutoHold: o.toggleAutoHold, onKnob: o.onKnob, onSlot: o.onSlot, onSource: o.onSource, onPanic: o.onPanic, panicMode: o.panicMode, log: o.log,
+  const ctl = M.create({ clock, navigator: nav, perfNow: () => now, lastFix: () => o.lastFix || '', storage: o.storage, toggleAutoHold: o.toggleAutoHold, onKnob: o.onKnob, onSlot: o.onSlot, onSource: o.onSource, onPanic: o.onPanic, panicMode: o.panicMode, log: o.log,
     setInterval: () => 1, clearInterval: () => {}, setTimeout: (f, ms) => { timers.push({ f, at: now + ms }); return timers.length; },
     clearTimeout: h => { timers[h - 1] = null; }, onStatus: s => statuses.push(s) });
   clock.nowRef = () => now;
@@ -50,7 +49,7 @@ async function rig(o = {}) {
   const out = () => access.outputs.get('out-daw'), inp = () => access.inputs.get('in-daw');
   const press = (cc, v = 127, ts = 5) => inp().onmidimessage({ data: [0xB0, cc, v], timeStamp: ts });
   const advance = ms => { now += ms; for (const t of timers) if (t && t.at <= now) { t.f(); timers[timers.indexOf(t)] = null; } };
-  return { access, clock, ctl, out, inp, press, advance, statuses, bridges, now: () => now, clear: () => { out().sent.length = 0; out().at.length = 0; } };
+  return { access, clock, ctl, out, inp, press, advance, statuses, now: () => now, clear: () => { out().sent.length = 0; out().at.length = 0; } };
 }
 const hex = b => b.map(x => x.toString(16).padStart(2, '0')).join(' ');
 
@@ -297,95 +296,30 @@ test('stop: display cancelled, LEDs dark, DAW mode off last; twice is harmless',
   assert.equal(ctl.status, 'off');
 });
 
-// ---------- the bridge (the orchestrator's decision, 15 Nov): faders and pot rows 2–3 → the IAC bus for Resolume ----------
-const memStore = (init = {}) => { const m = { ...init }; return { m, getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, removeItem: k => { delete m[k]; } }; };
-
-test('bridge: every fader and every pot in rows 2 and 3 → the same bytes on the IAC bus', async () => {
-  const { ctl, inp, access, out, clear } = await rig({ iac: true });
-  assert.equal(ctl.bridge, 'on');
-  assert.equal(ctl.bridgePort, 'IAC Driver Bus 1');
+// ---------- no bridge (13 Dec): the IAC bridge to Resolume was removed; every control goes to the page only ----------
+test('no bridge: an IAC bus present gets no byte from any control (faders, all three knob rows, both button rows, Shift, mode, SysEx)', async () => {
+  const { ctl, inp, access, clock } = await rig({ iac: true });
   const iac = access.outputs.get('out-iac');
-  clear();
-  const sent = [];
-  for (let cc = 5; cc <= 12; cc++) sent.push([0xBF, cc, cc * 3]);
-  for (let cc = 21; cc <= 36; cc++) sent.push([0xBF, cc, 127 - cc]);
-  for (const d of sent) inp().onmidimessage({ data: Uint8Array.from(d), timeStamp: 1 });
-  assert.deepEqual(iac.sent, sent);
-  assert.equal(ctl.forwarded, sent.length);
-  assert.deepEqual(out().sent, [], 'nothing goes back to the device');
-});
-
-test('bridge: the page\'s own controls never reach the bus (button rows, pot row 1 absolute and relative, Shift, mode, SysEx)', async () => {
-  const { inp, access, clock } = await rig({ iac: true });
-  const iac = access.outputs.get('out-iac');
-  const own = [];
-  for (let cc = 37; cc <= 52; cc++) own.push([0xB0, cc, 127], [0xB0, cc, 0]);
-  for (let cc = 13; cc <= 20; cc++) own.push([0xBF, cc, 64]);
-  for (let cc = 77; cc <= 84; cc++) own.push([0xBF, cc, 65]);
-  own.push([0xB6, 63, 127], [0xB6, 30, 1], [0xB0, 5, 64], [0xF0, 0x00, 0x20, 0x29, 0xF7], [0xBF, 4, 1], [0xBF, 37, 1]);
-  for (const d of own) inp().onmidimessage({ data: d, timeStamp: 1 });
-  assert.deepEqual(iac.sent, []);
+  const all = [];
+  for (let cc = 5; cc <= 36; cc++) all.push([0xBF, cc, 64]);
+  for (let cc = 77; cc <= 100; cc++) all.push([0xBF, cc, 65]);
+  for (let cc = 37; cc <= 52; cc++) all.push([0xB0, cc, 127], [0xB0, cc, 0]);
+  all.push([0xB6, 63, 127], [0xB0, 5, 64], [0xF0, 0x00, 0x20, 0x29, 0xF7], [0xBF, 4, 1]);
+  for (const d of all) inp().onmidimessage({ data: Uint8Array.from(d), timeStamp: 1 });
+  assert.deepEqual(iac.sent, [], 'nothing on another port');
+  for (const k of ['bridge', 'bridgePort', 'bridgePorts', 'setBridgePort', 'forwarded']) assert.equal(k in ctl, false, `no ctl.${k}`);
+  assert.equal(M.forwarded, undefined);
   // by kind: the 7 lower-row fixes (restart waits for its hold) and, since #239 c2, hold and autoHold from upper CC 37 / 38
   const kinds = clock.fixes.map(f => f.kind);
   assert.deepEqual(kinds.filter(k => k !== 'hold' && k !== 'autoHold'), ['tap', 'flip', 'half', 'x2', 'nudge', 'nudge', 'setOne'], 'the lower row still drives the clock (restart waits for its hold)');
   assert.deepEqual(kinds.filter(k => k === 'hold' || k === 'autoHold'), ['hold', 'autoHold'], 'upper CC 37 / 38: hold and auto-hold, one each (presses only)');
-  for (const d of own) assert.equal(M.forwarded(d), false, hex(d));
 });
 
-test('bridge: no IAC port → lamp off, faders dropped, no crash; the bus appearing later turns it on', async () => {
-  const { ctl, inp, access } = await rig();
-  assert.equal(ctl.bridge, 'off');
-  assert.equal(ctl.bridgePort, null);
-  inp().onmidimessage({ data: [0xBF, 5, 64], timeStamp: 1 });
-  assert.equal(ctl.forwarded, 0);
-  access.outputs.set('out-iac', port('IAC Driver Bus 1', 'output'));
-  access.onstatechange({});
-  assert.equal(ctl.bridge, 'on');
-  inp().onmidimessage({ data: [0xBF, 5, 64], timeStamp: 1 });
-  assert.deepEqual(access.outputs.get('out-iac').sent, [[0xBF, 5, 64]]);
-});
-
-test('bridge: the chosen bus is kept by name in storage; the device\'s own ports are never offered or used', async () => {
-  const access = fakeAccess({ iac: true });
-  access.outputs.set('out-other', port('loopMIDI Port', 'output'));
-  const storage = memStore({ [M.MAP.BRIDGE_KEY]: 'loopMIDI Port' });
-  const { ctl } = await rig({ access, storage });
-  assert.equal(ctl.bridgePort, 'loopMIDI Port');
-  assert.deepEqual(ctl.bridgePorts().sort(), ['IAC Driver Bus 1', 'loopMIDI Port']);
-  ctl.setBridgePort('IAC Driver Bus 1');
-  assert.equal(storage.m[M.MAP.BRIDGE_KEY], 'IAC Driver Bus 1');
-  assert.equal(ctl.bridgePort, 'IAC Driver Bus 1');
-  ctl.setBridgePort('LCXL3 1 DAW In');
-  assert.equal(ctl.bridgePort, 'IAC Driver Bus 1', 'a device port is refused: back to the default bus');
-  const blocked = { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); }, removeItem() {} };
-  assert.equal((await rig({ iac: true, storage: blocked })).ctl.bridge, 'on', 'blocked storage: the default bus');
-});
-
-test('bridge: degraded while the device is missing or on the Mode Select page; mode report 6 → re-select DAW Mixer', async () => {
-  const access = fakeAccess({ iac: true });
-  const { ctl, inp, out, clear, advance, bridges } = await rig({ access });
-  assert.equal(ctl.bridge, 'on');
-  clear();
-  inp().onmidimessage({ data: [0xB6, 30, 6] });
-  assert.equal(ctl.status, 'mode-select');
-  assert.equal(ctl.bridge, 'degraded');
-  assert.deepEqual(out().sent.map(hex), ['b6 1e 01']);
-  advance(3000); ctl.tick();
-  assert.equal(ctl.bridge, 'on');
-  unplug(access);
-  assert.equal(ctl.status, 'no-device');
-  assert.equal(ctl.bridge, 'degraded');
-  assert.deepEqual(bridges.map(b => b[0]), ['on', 'degraded', 'on', 'degraded']);
-  ctl.stop();
-  assert.equal(ctl.bridge, 'off');
-});
-
-// ---------- pot row 1 (the fix list, 19 Nov 22:00): the page's knobs for the scenes, never bridged ----------
-test('knobs: pot row 1 (CC 13-20) → ctl.knobs and onKnob (0..1); never on the IAC bus; the faders and rows 2-3 still are', async () => {
+// ---------- pot row 1 (the fix list, 19 Nov 22:00): the page's knobs for the scenes ----------
+test('knobs: pot row 1 (CC 13-20) → ctl.knobs and onKnob (0..1); the faders and rows 2-3 move no knob', async () => {
   assert.deepEqual(M.MAP.KNOB_CCS, MAP.encoders.absolute.row1, 'row 1 as in the hardware-checked map');
   const calls = [];
-  const { ctl, inp, access, clock, out, clear } = await rig({ iac: true, onKnob: (n, v, all) => calls.push([n, v, all]) });
-  const iac = access.outputs.get('out-iac');
+  const { ctl, inp, clock, out, clear } = await rig({ onKnob: (n, v, all) => calls.push([n, v, all]) });
   clear();
   assert.deepEqual(ctl.knobs, [null, null, null, null, null, null, null, null], 'null until a pot moves');
   inp().onmidimessage({ data: Uint8Array.from([0xBF, 13, 127]), timeStamp: 1 });
@@ -397,15 +331,11 @@ test('knobs: pot row 1 (CC 13-20) → ctl.knobs and onKnob (0..1); never on the 
   calls[2][2][0] = 0.5;
   assert.equal(ctl.knobs[0], 1, 'onKnob gets a copy');
   assert.deepEqual(M.decode([0xBF, 17, 32]), { type: 'knob', index: 4, value: 32 / 127 });
-  // the bridge: row 1 never, the faders and rows 2-3 unchanged
-  const bridged = [];
-  for (let cc = 5; cc <= 12; cc++) bridged.push([0xBF, cc, cc]);
-  for (let cc = 21; cc <= 36; cc++) bridged.push([0xBF, cc, cc]);
-  for (const d of bridged) inp().onmidimessage({ data: Uint8Array.from(d), timeStamp: 4 });
+  // the faders and the absolute rows 2-3 are not knobs
+  for (let cc = 5; cc <= 12; cc++) inp().onmidimessage({ data: Uint8Array.from([0xBF, cc, cc]), timeStamp: 4 });
+  for (let cc = 21; cc <= 36; cc++) inp().onmidimessage({ data: Uint8Array.from([0xBF, cc, cc]), timeStamp: 4 });
+  assert.equal(calls.length, 3, 'no onKnob for a fader or rows 2-3');
   for (let cc = 13; cc <= 20; cc++) inp().onmidimessage({ data: Uint8Array.from([0xBF, cc, 100]), timeStamp: 5 });
-  assert.deepEqual(iac.sent, bridged, 'only the faders and pot rows 2-3 on the IAC bus, no row-1 CC');
-  assert.ok(!iac.sent.some(d => d[1] >= 13 && d[1] <= 20), 'no CC 13-20 on the bus');
-  for (let cc = 13; cc <= 20; cc++) assert.equal(M.forwarded([0xBF, cc, 100]), false);
   assert.deepEqual(ctl.knobs, new Array(8).fill(100 / 127));
   assert.equal(clock.fixes.length, 0, 'the knobs move no clock fix');
   assert.deepEqual(out().sent, [], 'nothing goes back to the device');
@@ -416,20 +346,18 @@ test('knobs: pot row 1 (CC 13-20) → ctl.knobs and onKnob (0..1); never on the 
 });
 
 // ---------- the slot windows (19 Nov; one half of the device per slot, 20 Nov): upper 3/4 slot A, 7/8 slot B ----------
-test('slots: upper buttons 3/4 (CC 39/40) = slot A prev/next, 7/8 (CC 43/44) = slot B; presses only, no clock fix, never on the bus', async () => {
+test('slots: upper buttons 3/4 (CC 39/40) = slot A prev/next, 7/8 (CC 43/44) = slot B; presses only, no clock fix', async () => {
   assert.deepEqual(M.MAP.SLOT_CCS, { 39: ['A', -1], 40: ['A', 1], 43: ['B', -1], 44: ['B', 1] });
   for (const cc of [39, 40, 43, 44]) assert.match(MAP.buttons.upperRow.use[String(cc)], /^slot [AB] (previous|next)/, `map: ${cc}`);
   for (const cc of [41, 42]) assert.match(MAP.buttons.upperRow.use[String(cc)], /^beat source (previous|next) .*also audition/, `map: ${cc} (the source picker since 27 Nov)`);
   assert.equal(MAP.buttons.upperRow.use['39-40'], undefined);
   assert.deepEqual(M.MAP.UPPER, [37, 38], 'hold and auto-hold stay on 37 / 38');
   const calls = [];
-  const { inp, clock, access, out, clear } = await rig({ iac: true, onSlot: (s, d) => calls.push([s, d]) });
-  const iac = access.outputs.get('out-iac');
+  const { inp, clock, out, clear } = await rig({ onSlot: (s, d) => calls.push([s, d]) });
   clear();
   for (const cc of [39, 40, 43, 44]) { inp().onmidimessage({ data: [0xB0, cc, 127], timeStamp: 1 }); inp().onmidimessage({ data: [0xB0, cc, 0], timeStamp: 2 }); }
   assert.deepEqual(calls, [['A', -1], ['A', 1], ['B', -1], ['B', 1]], 'one call per press, none on release');
   assert.equal(clock.fixes.length, 0, 'no clock fix');
-  assert.deepEqual(iac.sent, [], 'not bridged');
   assert.deepEqual(out().sent, [], 'no LED or display bytes');
   for (const cc of [41, 42]) inp().onmidimessage({ data: [0xB0, cc, 127], timeStamp: 3 });
   assert.equal(calls.length, 4, 'CC 41 / 42 (the audition page\'s) step no slot');

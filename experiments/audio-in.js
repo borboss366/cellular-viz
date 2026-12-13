@@ -1,6 +1,6 @@
 // The shared audio input: batch A of the clock port (contract: #95 comment 6533515449). Every page takes its audio
 // from one of these instead of opening its own mic or reading its own clicks, so later sources (line-in through
-// BlackHole, a file, DJ Link) change only this file, clock.js and the bridge, never the pages.
+// BlackHole, a file, DJ Link) change only this file and clock.js, never the pages.
 //
 //   const clock = Clock.create({ source: qs.get('clock') || 'metronome', settings });
 //   const audio = AudioIn.create({ clock, source: qs.get('audio') || 'clock' });
@@ -24,8 +24,8 @@
 //                      ?audioFrom=<s>&audioTo=<s> (opts.fileFrom / fileTo) play and loop only that excerpt
 //                      (qa/check-nobeat.mjs plays a beatless intro this way).
 //   'shared'           (beat server task 3) no input here: the conductor's levels message through ?clock=shared's link
-//                      (channel or relay socket; experiments/levels.js), for a page in OBS's browser, which cannot open
-//                      an audio input. bands and the energy envelopes come from the message (re-smoothed here with
+//                      (channel or relay socket; experiments/levels.js), for a page that cannot open an audio input
+//                      (built for OBS Browser Sources, a route removed 13 Dec). bands and the energy envelopes come from the message (re-smoothed here with
 //                      this page's own frame time, today's attack and release); energy.kick from the message's kicks,
 //                      each aged from its OWN time (the conductor's wall time, mapped to this page's audio clock), so
 //                      relay delay does not move it. INTENSITY ONLY (docs/BEAT_RELAY_PROTOCOL.md): the lanes (kick,

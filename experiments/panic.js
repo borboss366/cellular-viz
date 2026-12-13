@@ -13,7 +13,7 @@
 // 'cellular-viz-clock' (the shared clock's) for { type: 'panic', mode: 'blackout' | 'calm' | 'clear' } and SETS that
 // mode (not a toggle, so every window ends up the same); the conductor's panic buttons and its B / ` keys send it.
 //
-// ?capture=1 (Task 2): the scene as a clean 1920x1080 source for a capture (Resolume, OBS). Everything but the
+// ?capture=1 (Task 2): the scene as a clean 1920x1080 picture (the stage window's slots; once Resolume and OBS captured it, a route removed 13 Dec). Everything but the
 // scene's canvas (#c) is hidden: controls, the HUD, the shared-clock badge, banners (also ones added later) and the
 // 2D label canvases (#ov on 14, 16b, 16c, 18: titles and numbers; a canvas marked data-capture="keep" stays), no cursor, black background. The stage (#wrap, else the canvas's parent) is 1920x1080 CSS px with
 // devicePixelRatio read as 1, so the page sizes its canvas to 1920x1080 (or its own cap) whatever the window, and is

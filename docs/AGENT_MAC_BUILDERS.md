@@ -24,10 +24,10 @@ and contradictions between the repo and a brief.
 - Do not build while the user is in a session with the show helper or
   playing a set. He says when; without his word, ask.
 - Ask before you install anything outside the repo folder, and never
-  change a system setting, an audio or MIDI setting, OBS or Resolume.
+  change a system setting or an audio or MIDI setting.
   Python environments live inside the project folder (`beatd/.venv`).
-- Do not close or restart Chrome, the conductor, OBS, Resolume or the
-  tunnel.
+- Do not close or restart Chrome, the conductor, the stage window or
+  the tunnel.
 - A Chrome you start yourself (headless, for stills, clips, frame
   times or checks; its own process and temp profile, never the user's
   Chrome) is started muted with Chrome's `--mute-audio`. Scenes on the
@@ -259,7 +259,7 @@ A loaded ollama model holds the GPU; that is his to stop.
   allows; never its services or its data
   folder.
 - What only this Mac can show (a real audio device, timing against
-  the interface, CPU beside OBS and Resolume) is measured here and
+  the interface, CPU beside the stage window) is measured here and
   written into the pull request with the script that produced it.
 
 ## Steered from a phone (herdr-core)

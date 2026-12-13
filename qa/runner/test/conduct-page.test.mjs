@@ -72,7 +72,7 @@ test('conductor.mjs: deck positions, equal-power fade, shadow beats once each, t
 test('conductor.mjs: calibrate steps accelerate and clamp (R10); venue profiles round-trip, bad files refused', () => {
   assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 20].map(C.calStep), [1, 1, 2, 2, 4, 4, 8, 8, 10, 10]);
   assert.deepEqual([C.clampOffset(-500), C.clampOffset(250), C.clampOffset(750), C.clampOffset('12.4')], [-100, 250, 500, 12]);
-  assert.equal(C.OFFSET_MAX, 500, 'the route delay (Chrome -> OBS -> NDI -> Resolume -> projector) needs up to +500 ms (19 Nov)');
+  assert.equal(C.OFFSET_MAX, 500, 'up to +500 ms (19 Nov, for the Resolume route; removed 13 Dec, the range stays)');
   const p = { club: { offsetMs: 35 }, 'home desk': { offsetMs: -4 } };
   assert.deepEqual(C.importProfiles(C.exportProfiles(p)), p);
   assert.throws(() => C.importProfiles('{"profiles":{}}'), /version 1/);

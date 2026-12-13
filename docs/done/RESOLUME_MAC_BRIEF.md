@@ -1,3 +1,5 @@
+> The Resolume route was removed on 13 Dec 2026 (the user: "lets remove resolume, i wont be using it"). The stage window is the only route. Kept as history.
+
 # Brief for Claude Code on the user's Mac: guide the Resolume setup
 
 You are on the user's Mac (Apple silicon M3 MacBook Pro). Tonight the user sets up Resolume for the cellular-viz MVP. Your job: guide him through docs/MVP_RUNBOOK.md (https://raw.githubusercontent.com/borboss366/cellular-viz/main/docs/MVP_RUNBOOK.md) one step at a time, check each step yourself where a command can check it, and help when a step fails.

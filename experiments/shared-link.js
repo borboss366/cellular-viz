@@ -1,8 +1,8 @@
 // The shared source's link (docs/CELLULAR_VIZ_BRIEF_BEAT_SERVER.md, task 2): the BroadcastChannel 'cellular-viz-clock'
 // and the beat relay's socket (/relay?v=1 in conduct-serve, qa/beat-relay.mjs) behind one object that looks like the
 // channel ({ onmessage, postMessage, close }), so clock.js's shared source and Clock.publish use it in place of the
-// channel. A page in Chrome hears both (whichever speaks first counts, the copy is dropped); a page in OBS's browser,
-// where the channel does not reach, hears the socket. The messages and the authority are the same as on the channel.
+// channel. A page in Chrome hears both (whichever speaks first counts, the copy is dropped); a page the channel does not
+// reach (OBS's browser, a route removed 13 Dec) hears the socket. The messages and the authority are the same as on the channel.
 //
 // What arrives (channel or socket) passes these filters (experiments/relay-lib.js; VIZ research notes 2 and 3):
 //   - the relay's own messages (hello, relay-error) stay here; { type: 'time' } feeds the clock offset estimate
@@ -15,8 +15,8 @@
 // The socket: opened when relayWanted(search, cookie) (?relay=0: never; ?relay=1 or ?relay=ws://...: always; else when
 // conduct-serve served the page, its cookie cvrelay=1). Lost: the channel goes on alone, the shared source free-runs
 // as today after 2 s without messages, and the socket reconnects quietly (RelayLib.backoffMs: 250 ms doubling to 8 s,
-// with jitter). On open the relay sends its hello and the latest state. A page that becomes visible again (OBS
-// throttles hidden sources) sends { type: 'resync' } and takes the fresh state instead of extrapolating the gap.
+// with jitter). On open the relay sends its hello and the latest state. A page that becomes visible again (a
+// hidden page is throttled) sends { type: 'resync' } and takes the fresh state instead of extrapolating the gap.
 // The clock offset to the relay (min round trip of 5 pings at open and every 30 s) is measured and logged
 // (state.offset, offsetLog), report only: the clock's time base stays wall time, as the brief says.
 // The offset to the CONDUCTOR (the owner's call A, 23 Nov; report only): once per page load, when the socket first

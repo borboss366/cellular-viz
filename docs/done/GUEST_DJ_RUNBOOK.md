@@ -1,3 +1,5 @@
+> The Resolume route was removed on 13 Dec 2026 (the user: "lets remove resolume, i wont be using it"). The stage window is the only route. Kept as history: this runbook is built on that route (OBS, NDI, Resolume, the IAC faders).
+
 # Guest DJ runbook (Saturday 21 Nov)
 
 A guest DJ plays house on a Pioneer DDJ-FLX4. You play the visuals on the projector with the LCXL3. The music comes

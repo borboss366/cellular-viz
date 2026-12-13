@@ -7,8 +7,8 @@
 #   MAC_CHECK_BASE=http://localhost:8790 sh tools/mac-check.sh   another server address
 #
 # One line per check: PASS / WARN / FAIL (INFO is not counted), the item, and for WARN / FAIL one fix step.
-# The end: a count, and exit code 1 when a check FAILs. macOS built-ins only (sw_vers, sysctl, system_profiler, ls,
-# defaults, pgrep, ps, curl, nc, networksetup, open); POSIX sh. Plain ASCII.
+# The end: a count, and exit code 1 when a check FAILs. macOS built-ins only (sw_vers, sysctl, system_profiler,
+# defaults, ps, curl, nc, open); POSIX sh. Plain ASCII.
 #
 # Tests (qa/runner/test/setup-check.test.mjs) run it on Linux with MAC_CHECK_FAKE=<folder>: each command's output is
 # read from a file in that folder, and the file system paths start at MAC_CHECK_ROOT.
@@ -16,7 +16,6 @@
 BASE="${MAC_CHECK_BASE:-http://localhost:8790}"
 FAKE="${MAC_CHECK_FAKE:-}"
 ROOT="${MAC_CHECK_ROOT:-}"
-HOMEDIR="${MAC_CHECK_HOME:-${HOME:-}}"
 APPS="$ROOT/Applications"
 TUNNEL='ssh -L 8790:localhost:8790 puggie@192.168.8.164'
 PAGE="$BASE/experiments/setup-check.html"
@@ -73,11 +72,6 @@ plistver() {  # app bundle path : CFBundleShortVersionString (fake: a line "CFBu
   defaults read "$1/Contents/Info" CFBundleShortVersionString 2>/dev/null
 }
 
-verlt() {  # a b : true when version a is below version b (dotted numbers; a missing part counts as 0)
-  awk -v a="$1" -v b="$2" 'BEGIN { na = split(a, x, "."); nb = split(b, y, "."); n = na > nb ? na : nb
-    for (i = 1; i <= n; i++) { p = x[i] + 0; q = y[i] + 0; if (p < q) exit 0; if (p > q) exit 1 } exit 1 }'
-}
-
 # ---- 1. macOS and the chip
 ver=$(out sw_vers sw_vers -productVersion)
 if [ -z "$ver" ]; then
@@ -99,8 +93,8 @@ if [ -d "$chrome" ]; then
 else
   report FAIL "Google Chrome" "not found in /Applications" "Install Google Chrome from google.com/chrome"
 fi
-# Chrome stops drawing a window that other windows cover fully (macOS occlusion), so OBS captures a still frame (the
-# Resolume setup, 16 Nov). The main process (not the helpers) must run with the flag.
+# Chrome stops drawing a window that other windows cover fully (macOS occlusion; seen in the setup of 16 Nov): a
+# covered conductor or stage window would stall. The main process (not the helpers) must run with the flag.
 OCCL='--disable-backgrounding-occluded-windows'
 cmain=$(out chrome_ps ps -axww -o command= | grep -E '/Google Chrome\.app/Contents/MacOS/Google Chrome( |$)')
 nmain=$(printf '%s\n' "$cmain" | grep -c .)
@@ -110,7 +104,7 @@ if [ "$nmain" -eq 0 ]; then
 elif [ "$nflag" -eq "$nmain" ]; then
   report PASS "Chrome occlusion" "Chrome runs with $OCCL"
 else
-  report WARN "Chrome occlusion" "Chrome runs without $OCCL: a fully covered scene window stops drawing and OBS captures a still frame" "Quit Chrome. Run: open -na \"Google Chrome\" --args $OCCL"
+  report WARN "Chrome occlusion" "Chrome runs without $OCCL: a fully covered window stops drawing" "Quit Chrome. Run: open -na \"Google Chrome\" --args $OCCL"
 fi
 
 # ---- 3. Audio: BlackHole 2ch, a Multi-Output Device, the default output
@@ -151,94 +145,7 @@ if [ "$nd" -ge 2 ]; then report PASS "Displays" "$nd displays: $reslist"
 elif [ "$nd" -eq 1 ]; then report WARN "Displays" "1 display: $reslist (no projector)" "Connect the projector or the second display"
 else report WARN "Displays" "no display found" "Connect the projector or the second display"; fi
 
-# ---- 6. Resolume (installed; running is info only)
-rfound=''
-for pair in "Resolume Arena/Arena.app" "Resolume Avenue/Avenue.app" "Resolume Arena.app" "Resolume Avenue.app"; do
-  if [ -d "$APPS/$pair" ]; then
-    v=$(plistver "$APPS/$pair")
-    rfound="${rfound:+$rfound, }${pair##*/} ${v:-version unknown}"
-  fi
-done
-if [ -n "$rfound" ]; then report PASS "Resolume" "$rfound"
-else report FAIL "Resolume" "Resolume Avenue or Arena not found in /Applications" "Install Resolume Avenue or Arena from resolume.com"; fi
-if ok resolume_running sh -c 'pgrep -x Arena || pgrep -x Avenue'; then report INFO "Resolume running" "yes"; else report INFO "Resolume running" "no"; fi
-
-# ---- 7. The capture route (FAIL only when no route is ready)
-obs="$APPS/OBS.app"
-plug_dirs="$ROOT/Library/Application Support/obs-studio/plugins|$ROOT$HOMEDIR/Library/Application Support/obs-studio/plugins"
-plugin() {   # name pattern (case-insensitive) : the first plugin folder entry that matches, or nothing
-  old=$IFS; IFS='|'
-  for d in $plug_dirs; do
-    [ -d "$d" ] || continue
-    m=$(ls "$d" 2>/dev/null | grep -i -E "$1" | head -n 1)
-    if [ -n "$m" ]; then IFS=$old; echo "$m"; return 0; fi
-  done
-  IFS=$old
-}
-ndilib=''
-for f in "$ROOT/usr/local/lib/libndi.dylib" "$ROOT/Library/NDI SDK for Apple/lib/macOS/libndi.dylib" "$ROOT/Library/NDI/lib/libndi.dylib"; do
-  if [ -e "$f" ]; then ndilib=$f; break; fi
-done
-routes=0
-# (c) NDI Tools for Mac with NDI Scan Converter (VIZ research's Resolume routing, 16 Nov: the first choice; it brings
-# its own NDI library): "NDI Scan Converter" (or its newer name "NDI Screen Capture") in /Applications or in an
-# "NDI Tools" folder there, or the "NDI Tools" folder itself
-scan=$( { ls "$APPS"; ls "$APPS/NDI Tools"; } 2>/dev/null | grep -i -E 'NDI.*(Scan Converter|Screen Capture)' | head -n 1)
-if [ -n "$scan" ]; then
-  report PASS "Capture route NDI Scan Converter" "$scan"; routes=$((routes + 1))
-elif [ -d "$APPS/NDI Tools" ]; then
-  report PASS "Capture route NDI Scan Converter" "NDI Tools folder in /Applications (NDI Scan Converter not seen in it)"; routes=$((routes + 1))
-else
-  report INFO "Capture route NDI Scan Converter" "not ready: NDI Scan Converter not found"
-fi
-if [ -n "$scan" ] || [ -d "$APPS/NDI Tools" ]; then
-  report INFO "Scan Converter" "Scan Converter sends one window per instance. Three scenes need three instances, or use OBS + DistroAV"
-fi
-# (a) OBS + the DistroAV plugin (or the older obs-ndi) + the NDI runtime. DistroAV 6.2.x needs OBS 31.1.1 or later and
-# the NDI runtime 6.3 or later (DistroAV 6.2.0 release notes)
-if [ -d "$obs" ]; then obsv=$(plistver "$obs"); obstxt="OBS ${obsv:-version unknown}"; else obstxt='OBS not found'; fi
-distro=$(plugin 'distroav|obs-ndi')
-if [ -d "$obs" ] && [ -n "$distro" ] && [ -n "$ndilib" ]; then
-  report PASS "Capture route OBS NDI" "$obstxt, plugin $distro, NDI runtime"; routes=$((routes + 1))
-else
-  report INFO "Capture route OBS NDI" "not ready: $obstxt; DistroAV plugin ${distro:-not found}; NDI runtime $( [ -n "$ndilib" ] && echo found || echo 'not found')"
-fi
-if [ -d "$obs" ]; then
-  if [ -z "$obsv" ]; then report INFO "OBS version" "not found"
-  elif verlt "$obsv" 31.1.1; then report WARN "OBS version" "OBS $obsv is below 31.1.1 (DistroAV 6.2 needs 31.1.1 or later)" "Update OBS to 31.1.1 or later from obsproject.com"
-  else report PASS "OBS version" "OBS $obsv (DistroAV 6.2 needs 31.1.1 or later)"; fi
-fi
-if [ -d "$obs" ] || [ -n "$ndilib" ]; then
-  report INFO "NDI runtime version" "not found (DistroAV 6.2 needs 6.3 or later; check it in the NDI installer)"
-fi
-# (b) Syphon: OBS + a syphon plugin, or a Syphon app in /Applications
-syph=$(plugin 'syphon')
-syapp=$(ls "$APPS" 2>/dev/null | grep -i 'syphon' | head -n 1)
-if [ -d "$obs" ] && [ -n "$syph" ]; then
-  report PASS "Capture route Syphon" "$obstxt, plugin $syph"; routes=$((routes + 1))
-elif [ -n "$syapp" ]; then
-  report PASS "Capture route Syphon" "$syapp in /Applications"; routes=$((routes + 1))
-else
-  report INFO "Capture route Syphon" "not ready: $obstxt; Syphon plugin not found; no Syphon app in /Applications"
-fi
-if [ "$routes" -eq 0 ]; then
-  report FAIL "Capture route" "no route is ready (NDI Scan Converter, OBS with NDI, or Syphon)" "Install NDI Tools from ndi.video. Or install OBS from obsproject.com, then DistroAV and the NDI runtime"
-fi
-# NDI and the network: Wi-Fi on is a WARN; the Local Network permission cannot be read from the shell (INFO)
-wdev=$(out wifi_ports networksetup -listallhardwareports | awk '/^Hardware Port: (Wi-Fi|AirPort)$/ { f = 1; next } f && /^Device:/ { print $2; exit }')
-if [ -z "$wdev" ]; then
-  report INFO "Wi-Fi" "no Wi-Fi device found"
-else
-  wp=$(out wifi_power networksetup -getairportpower "$wdev")
-  case "$wp" in
-    *": On"*) report WARN "Wi-Fi" "Wi-Fi ($wdev) is on" "Turn off Wi-Fi while you set up NDI. NDI on a Mac uses Wi-Fi when it is on" ;;
-    *": Off"*) report PASS "Wi-Fi" "Wi-Fi ($wdev) is off" ;;
-    *) report INFO "Wi-Fi" "the Wi-Fi state ($wdev) is not known" ;;
-  esac
-fi
-report INFO "Local Network" "Allow Resolume in System Settings > Privacy & Security > Local Network"
-
-# ---- 8. The tunnel and the pages
+# ---- 6. The tunnel and the pages
 if ok tunnel nc -z -G 2 localhost 8790; then
   report PASS "Tunnel" "port 8790 is open on localhost"
   set_json=$(if [ -n "$FAKE" ]; then out set_json true; else curl -s --max-time 5 "$BASE/experiments/set.json" 2>/dev/null; fi)
@@ -255,7 +162,7 @@ else
 fi
 
 # ---- the end: the count, then the browser check page
-NEXT="In Chrome, push Run checks. Look at: WebGL2 and the GPU, the LCXL3 DAW ports and IAC Driver Bus 1, BlackHole as an audio input, the shared clock (open the conductor page and push Play first), the panic channel."
+NEXT="In Chrome, push Run checks. Look at: WebGL2 and the GPU, the LCXL3 DAW ports, BlackHole as an audio input, the shared clock (open the conductor page and push Play first), the panic channel."
 if [ "$JSON" -eq 1 ]; then
   printf '{"tool":"mac-check","version":1,"base":"%s","results":[%s],"summary":{"pass":%d,"warn":%d,"fail":%d},"browserCheck":"%s","next":"%s"}\n' \
     "$(esc "$BASE")" "$ROWS" "$NPASS" "$NWARN" "$NFAIL" "$(esc "$PAGE")" "$(esc "$NEXT")"

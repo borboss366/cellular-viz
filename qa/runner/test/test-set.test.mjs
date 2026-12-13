@@ -160,7 +160,7 @@ async function page(file, search, body) {
   win.window = win; win.globalThis = win;
   const ctx = vm.createContext(win);
   vm.runInContext(fs.readFileSync(path.join(EX, 'set.js'), 'utf8'), ctx);
-  if (file === 'slot.html') vm.runInContext('var SlotLib = { parseSlot: () => "A", startIndex: () => 0, obsOverrides: () => null, create: () => { throw new Error("no slot here"); } };', ctx);
+  if (file === 'slot.html') vm.runInContext('var SlotLib = { parseSlot: () => "A", startIndex: () => 0, create: () => { throw new Error("no slot here"); } };', ctx);
   vm.runInContext(inline[inline.length - 1], ctx);
   await new Promise(r => setImmediate(r)); await new Promise(r => setImmediate(r));
   return { win, el, fetched, opened };
