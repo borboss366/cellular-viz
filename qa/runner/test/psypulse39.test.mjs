@@ -338,7 +338,7 @@ test('39 buttons: turn starts the next section now, pulse is a kick by hand, fre
   sc.dispose();
 });
 
-test('39 conventions: clock time, seeded, nothing downloaded, loud errors, #85 manifest, CONTROLS for stages 1-2, its own HOST', () => {
+test('39 conventions: clock time, seeded, nothing downloaded, loud errors, #85 manifest, CONTROLS for stages 1-3, its own HOST', () => {
   for (const [name, src] of [['scene', SCENE], ['maths', MATH]]) {
     assert.ok(!/Math\.random\(/.test(src), `${name}: no Math.random`); assert.ok(!/Date\.now\(/.test(src), `${name}: no Date.now`);
     assert.ok(!/fetch\(|XMLHttpRequest|url\(|\.png|\.jpg/.test(src), `${name}: nothing downloaded`);
@@ -350,7 +350,10 @@ test('39 conventions: clock time, seeded, nothing downloaded, loud errors, #85 m
   assert.equal(new Set(TRIGGERS.map(t => t.key)).size, TRIGGERS.length, 'a key each');
   assert.deepEqual(DETAIL.map(d => d.name), ['seed', 'renderScale']);
   assert.equal(checkControls(CONTROLS), null);
-  assert.deepEqual(suggested(CONTROLS), { knob1: 'beat', knob2: 'swing', knob3: 'haze', knob4: 'disc', button1: 'turn', button2: 'pulse', button3: 'freeze', button4: 'flock' });
+  // stage 3's layout (#502): beat strength on fader 2, the ranges from knob 1, rows 2-3 knob 5-12
+  assert.deepEqual(suggested(CONTROLS), { knob1: 'swing', knob2: 'haze', knob3: 'disc', knob4: 'extras', knob5: 'intensity',
+    knob6: null, knob7: null, knob8: null, knob9: null, knob10: null, knob11: null, knob12: null, fader2: 'beat', fader3: null, fader4: null,
+    button1: 'turn', button2: 'pulse', button3: 'freeze', button4: 'flock' });
   assert.equal(S.intensityOf(0.5), 1);
   const sc = createScene();
   for (const k of ['init', 'resize', 'frame', 'press', 'release', 'dispose', 'reset', 'setRenderScale']) assert.equal(typeof sc[k], 'function', k);
