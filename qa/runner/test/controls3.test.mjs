@@ -156,7 +156,8 @@ test('controls 3, the conductor: a knob\'s slot and control, the knob turn, the 
   assert.equal(C.knobTurnOf('', '40'), 40);
   assert.equal(C.knobTurnOf('?knobTurn=2', null), C.KNOB_TURN_MIN);
   assert.equal(C.knobTurnOf('?knobTurn=x', 'y'), C.KNOB_TURN);
-  assert.equal(C.KNOB_TURN, 64, 'the proposed start: a full sweep is 64 slow steps or 16 fast ones; the user sets it by feel');
+  assert.equal(C.KNOB_TURN, 96, 'the user, 13 Dec, at the controller: "lets do 96"');
+  assert.equal(M.MAP.KNOB_TURN, C.KNOB_TURN, 'the controller and the conductor agree on the default');
   assert.deepEqual(C.fadersFrom(JSON.stringify([0, 0.5, 1, null, 2, 'x', -1, 0.25])), [0, 0.5, 1, null, null, null, null, 0.25]);
   assert.deepEqual(C.fadersFrom('nope'), new Array(8).fill(null));
   const bySlot = { A: C.controlsFrom({ type: 'controls', slot: 'A', controls: [{ knob: 1, name: 'speed', control: 'knob1', value: 0.62 }, { knob: 2, name: 'colours', control: 'knob2', value: 'warm' }],

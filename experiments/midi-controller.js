@@ -133,7 +133,7 @@
   const RELATIVE_ON = [[FEATURE_CH, 0x45, 0x7F], [FEATURE_CH, 0x48, 0x7F], [FEATURE_CH, 0x49, 0x7F]];
   const RELATIVE_OFF = RELATIVE_ON.map(([a, b]) => [a, b, 0x00]);
   const STEP_CCS = [77, 100], PIVOT = 64, STEP_MAX = 4, ROWS = 3, RINGS = KNOBS * ROWS;
-  const KNOB_TURN = 64, SHOW_MS = 1500;
+  const KNOB_TURN = 96, SHOW_MS = 1500;
   /** the conductor's controls per slot -> the lower row's 8 lights on the scene page: null (nothing) | { slot, on } */
   function buttonLights(bySlot) {
     const out = new Array(8).fill(null);

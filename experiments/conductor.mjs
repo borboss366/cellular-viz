@@ -280,7 +280,7 @@ export function controlsFrom(msg) {
 // and is that slot's knob1-4 (row 1), knob5-8 (row 2) or knob9-12 (row 3). The conductor sends each step on the shared
 // channel with its change of value, steps / the knob turn (KNOB_TURN steps for the whole range of a value; the user sets
 // it by feel: ?knobTurn= on the conductor's address, kept in localStorage).
-export const KNOB_TURN = 64, KNOB_TURN_MIN = 8, KNOB_TURN_MAX = 512, KNOB_TURN_KEY = 'cellular-viz.conductor.knobTurn';
+export const KNOB_TURN = 96, KNOB_TURN_MIN = 8, KNOB_TURN_MAX = 512, KNOB_TURN_KEY = 'cellular-viz.conductor.knobTurn';
 export const FADERS_KEY = 'cellular-viz.conductor.faders';
 export function stepControl(row, column) {
   if (![1, 2, 3].includes(row) || !(Number.isInteger(column) && column >= 1 && column <= 8)) return null;
