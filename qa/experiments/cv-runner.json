@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "id": "00-cv-runner",
+  "page": "scene",
+  "note": "The runner's own container (13 Dec): the first qa-ready run from cv-runner instead of Puggie's container. No page changes: two hosted scenes of the set on their defaults load and draw without errors, Hodge Kaleidoscope with the shared gates (flash, comfort, GPU on the real GPU), so the end-to-end run proves the GPU, Chromium's libraries and the fonts in the new container. Frame rate reported, not gated.",
+  "params": { "capture": "1", "beatKnob": "1" },
+  "resolutions": ["1080p"],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    { "name": "hodge-kaleidoscope", "params": { "s": "16-hodge-kaleidoscope", "map": "fader4.dive" } },
+    { "name": "aurora", "params": { "s": "28-aurora" } }
+  ],
+  "shared": { "variants": ["hodge-kaleidoscope"], "default": false },
+  "values": { "hostErrors": "__qa.errors ? __qa.errors.length : -1" },
+  "gates": [
+    { "metric": "errors", "max": 0 },
+    { "metric": "value.hostErrors", "equals": 0, "name": "the host reports no error (__qa.errors)" }
+  ],
+  "record": { "stills": 1 },
+  "debug": { "console": true }
+}
