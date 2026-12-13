@@ -7,8 +7,8 @@
 #   MAC_CHECK_BASE=http://localhost:8790 sh tools/mac-check.sh   another server address
 #
 # One line per check: PASS / WARN / FAIL (INFO is not counted), the item, and for WARN / FAIL one fix step.
-# The end: a count, and exit code 1 when a check FAILs. macOS built-ins only (sw_vers, sysctl, system_profiler, ls,
-# defaults, pgrep, ps, curl, nc, open); POSIX sh. Plain ASCII.
+# The end: a count, and exit code 1 when a check FAILs. macOS built-ins only (sw_vers, sysctl, system_profiler,
+# defaults, ps, curl, nc, open); POSIX sh. Plain ASCII.
 #
 # Tests (qa/runner/test/setup-check.test.mjs) run it on Linux with MAC_CHECK_FAKE=<folder>: each command's output is
 # read from a file in that folder, and the file system paths start at MAC_CHECK_ROOT.
@@ -162,7 +162,7 @@ else
 fi
 
 # ---- the end: the count, then the browser check page
-NEXT="In Chrome, push Run checks. Look at: WebGL2 and the GPU, the LCXL3 DAW ports and IAC Driver Bus 1, BlackHole as an audio input, the shared clock (open the conductor page and push Play first), the panic channel."
+NEXT="In Chrome, push Run checks. Look at: WebGL2 and the GPU, the LCXL3 DAW ports, BlackHole as an audio input, the shared clock (open the conductor page and push Play first), the panic channel."
 if [ "$JSON" -eq 1 ]; then
   printf '{"tool":"mac-check","version":1,"base":"%s","results":[%s],"summary":{"pass":%d,"warn":%d,"fail":%d},"browserCheck":"%s","next":"%s"}\n' \
     "$(esc "$BASE")" "$ROWS" "$NPASS" "$NWARN" "$NFAIL" "$(esc "$PAGE")" "$(esc "$NEXT")"

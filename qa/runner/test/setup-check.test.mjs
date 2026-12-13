@@ -183,6 +183,7 @@ test('mac-check.sh: sh -n passes; with a fake Mac --json parses, every row has a
     assert.deepEqual(j.summary, { pass: j.results.filter(x => x.status === 'PASS').length, warn: 0, fail: 0 });
     assert.equal(r.status, 0, 'no FAIL: exit code 0');
     assert.equal(j.browserCheck, 'http://localhost:8790/experiments/setup-check.html');
+    assert.doesNotMatch(JSON.stringify(j), /IAC|Resolume|OBS|NDI/, 'nothing in the output names the removed route (review #503)');
   } finally { fs.rmSync(a.d, { recursive: true, force: true }); }
   const b = fakeMac({ noBlackHole: true, pages404: ['/experiments/24-paint-pour.html'] });   // a page of set.json (12 left the set, 19 Nov; Hodge and Lenia on scene.html since 10 Dec)
   try {
