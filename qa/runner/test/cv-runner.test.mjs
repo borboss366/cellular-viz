@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const read = f => fs.readFileSync(path.join(REPO, f), 'utf8');
@@ -66,13 +66,22 @@ test('prune-runs: lists runs older than 30 days, keeps each scene\'s newest, del
 test('prune-runs: never leaves QA_HOME\'s run folders; refuses anything under qa-audio', () => {
   const { root, qa, run } = tree();
   run('28-aurora', '2026-12-10-1200-pr500');
+  const earlier = run('00-first', '2026-01-01-0000-old'); run('00-first', '2026-12-12-0000-new');   // checked before 28-aurora
   // a run folder that is a link out of the tree (to a folder holding audio): refused, nothing deleted
   const outside = path.join(root, 'data', 'qa-audio', 'sessions'); fs.mkdirSync(outside, { recursive: true }); fs.writeFileSync(path.join(outside, 'x.jsonl'), 'secret');
   fs.symlinkSync(outside, path.join(qa, 'qa', '28-aurora', 'runs', '2026-01-01-0000-link'));
   const a = prune(['--qa-home', qa, '--delete', '--today', '2026-12-13']);
   assert.equal(a.status, 3, a.stdout + a.stderr);
-  assert.match(a.stderr, /refused: .*qa-audio/);
+  assert.match(a.stderr, /refused: .*link/, 'a link in runs/ (here to qa-audio) is refused');
   assert.ok(fs.existsSync(path.join(outside, 'x.jsonl')), 'the audio folder untouched');
+  assert.ok(fs.existsSync(earlier), 'nothing is deleted until every candidate passed (review #507)');
+  fs.unlinkSync(path.join(qa, 'qa', '28-aurora', 'runs', '2026-01-01-0000-link'));
+  // an old link inside the tree, to the scene's newest run: refused, the newest stays (review #507)
+  const newest = path.join(qa, 'qa', '28-aurora', 'runs', '2026-12-10-1200-pr500');
+  fs.symlinkSync(newest, path.join(qa, 'qa', '28-aurora', 'runs', '2026-02-01-0000-alias'));
+  const c = prune(['--qa-home', qa, '--delete', '--today', '2026-12-13']);
+  assert.equal(c.status, 3); assert.match(c.stderr, /is a link/);
+  assert.ok(fs.existsSync(path.join(newest, 'check.md')) && fs.existsSync(earlier));
   // a QA tree under qa-audio: refused before anything
   const inAudio = path.join(root, 'data', 'qa-audio', 'tree'); fs.mkdirSync(path.join(inAudio, 'qa', 's', 'runs', '2026-01-01-0000-x'), { recursive: true });
   const b = prune(['--qa-home', inAudio, '--today', '2026-12-13']);

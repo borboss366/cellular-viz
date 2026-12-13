@@ -8,8 +8,9 @@
 #   sh qa/prune-runs.sh --delete              delete those runs
 #   options: --qa-home <dir> (default $QA_HOME), --days <n> (default 30), --today YYYY-MM-DD (tests)
 #
-# It never leaves QA_HOME's run folders: every path it would delete is checked to be <QA_HOME>/qa/<scene>/runs/<run>
-# after resolving links, and it refuses outright when QA_HOME or a run resolves under a qa-audio folder (the private
+# It never leaves QA_HOME's run folders: a link anywhere in a runs/ folder is refused, every path it would delete is
+# checked to be <QA_HOME>/qa/<scene>/runs/<run> after resolving, all of them before the first is deleted, and it refuses
+# outright when QA_HOME or a run resolves under a qa-audio folder (the private
 # tracks and session recordings, docs/BOX.md). Nothing else is read or written; builds.json keeps its lines (the viewer
 # shows a pruned run's report as missing).
 set -eu
@@ -43,30 +44,43 @@ day_of() {   # a run folder -> YYYYMMDD from its name, else from its mtime
   esac
 }
 
-listed=0; kept=0; bytes=0
+refuse() { echo "prune-runs: refused: $1" >&2; exit 3; }
+LIST=$(mktemp); trap 'rm -f "$LIST"' EXIT
+kept=0
+# 1. collect and check every candidate; nothing is deleted until all of them pass
 for runs in "$REAL"/qa/*/runs; do
+  [ -e "$runs" ] || continue
+  [ -L "$runs" ] && refuse "$runs is a link"
   [ -d "$runs" ] || continue
   scene=$(basename "$(dirname "$runs")")
-  # the scene's newest run (by day, then name) stays
+  [ -L "$(dirname "$runs")" ] && refuse "$(dirname "$runs") is a link"
   newest=""; newest_key=""
-  for r in "$runs"/*/; do
+  for r in "$runs"/* "$runs"/.[!.]*; do
+    [ -e "$r" ] || [ -L "$r" ] || continue
+    [ -L "$r" ] && refuse "$r is a link (a run folder is a plain folder)"
     [ -d "$r" ] || continue
-    r=${r%/}; k="$(day_of "$r")-$(basename "$r")"
+    k="$(day_of "$r")-$(basename "$r")"
     if [ -z "$newest_key" ] || [ "$k" \> "$newest_key" ]; then newest_key=$k; newest=$r; fi
   done
-  for r in "$runs"/*/; do
+  for r in "$runs"/*; do
     [ -d "$r" ] || continue
-    r=${r%/}
     [ "$r" = "$newest" ] && { kept=$((kept + 1)); continue; }
-    d=$(day_of "$r")
-    [ "$d" -lt "$CUT" ] || continue
+    [ "$(day_of "$r")" -lt "$CUT" ] || continue
     rr=$(cd "$r" && pwd -P)
-    case "$rr/" in */qa-audio/*) echo "prune-runs: refused: $rr is under qa-audio" >&2; exit 3 ;; esac
-    case "$rr" in "$REAL"/qa/*/runs/*) ;; *) echo "prune-runs: refused: $rr is not a run folder of $REAL" >&2; exit 3 ;; esac
-    kb=$(du -sk "$rr" | cut -f1); bytes=$((bytes + kb)); listed=$((listed + 1))
-    if [ "$DELETE" = 1 ]; then rm -rf -- "$rr"; echo "deleted  $scene/runs/$(basename "$rr")  ${kb} KB"
-    else echo "would go $scene/runs/$(basename "$rr")  ${kb} KB"; fi
+    case "$rr/" in */qa-audio/*) refuse "$rr is under qa-audio" ;; esac
+    # exactly <QA_HOME>/qa/<scene>/runs/<run>, one name each, after resolving
+    [ "$(dirname "$rr")" = "$REAL/qa/$scene/runs" ] || refuse "$rr is not a run folder of $REAL"
+    case "$scene/$(basename "$rr")" in */*/*|.*|*/.|*/..) refuse "$rr" ;; esac
+    printf '%s\t%s\n' "$scene" "$rr" >> "$LIST"
   done
 done
+# 2. list or delete
+listed=0; bytes=0
+while IFS="$(printf '\t')" read -r scene rr; do
+  [ -n "$rr" ] || continue
+  kb=$(du -sk "$rr" | cut -f1); bytes=$((bytes + kb)); listed=$((listed + 1))
+  if [ "$DELETE" = 1 ]; then rm -rf -- "$rr"; echo "deleted  $scene/runs/$(basename "$rr")  ${kb} KB"
+  else echo "would go $scene/runs/$(basename "$rr")  ${kb} KB"; fi
+done < "$LIST"
 verb=$([ "$DELETE" = 1 ] && echo deleted || echo "would delete (run again with --delete)")
 echo "prune-runs: $listed run(s) older than $DAYS days ($((bytes / 1024)) MB) $verb; each scene's newest run kept ($kept)"

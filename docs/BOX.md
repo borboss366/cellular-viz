@@ -43,10 +43,13 @@ and the GPU (`/dev/dri/renderD128` with the render group) from the
 user's `~/.config/containers/containers.conf`, which applies to every
 container of this user.
 
-**Rollback** (back to Puggie's container, one line on the box):
+**Rollback** (back to Puggie's container, one line on the box). Stop
+first, then change the name: a unit's stop command reads the env file
+anew, so after the edit it would look for the runner in the wrong
+container.
 
 ```
-sed -i 's/^CONTAINER=.*/CONTAINER=puggie-worker/' ~/.config/cellular-viz-runner.env && systemctl --user restart cellular-viz-runner cellular-viz-viewer cellular-viz-test-pr.timer
+systemctl --user stop cellular-viz-runner cellular-viz-viewer cellular-viz-test-pr.timer && sed -i 's/^CONTAINER=.*/CONTAINER=puggie-worker/' ~/.config/cellular-viz-runner.env && systemctl --user start cellular-viz-runner cellular-viz-viewer cellular-viz-test-pr.timer
 ```
 
 The runner's code is the repo's own `qa/runner/`, run from **the

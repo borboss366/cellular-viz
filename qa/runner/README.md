@@ -357,7 +357,8 @@ cv-runner cellular-viz-runner cellular-viz-viewer cellular-viz-test-pr.timer` (w
 The conductor's page server is started again by hand (below).
 
 Rollback to Puggie's container (it is still there, untouched):
-`sed -i 's/^CONTAINER=.*/CONTAINER=puggie-worker/' ~/.config/cellular-viz-runner.env && systemctl --user restart cellular-viz-runner cellular-viz-viewer cellular-viz-test-pr.timer`.
+`systemctl --user stop cellular-viz-runner cellular-viz-viewer cellular-viz-test-pr.timer && sed -i 's/^CONTAINER=.*/CONTAINER=puggie-worker/' ~/.config/cellular-viz-runner.env && systemctl --user start cellular-viz-runner cellular-viz-viewer cellular-viz-test-pr.timer`
+(stop before the edit: the units' stop commands read the env file anew).
 
 History: until 13 Dec everything ran in Puggie's worker container `puggie-worker` (started by the host unit
 `pi-durable-worker`), from Puggie's own image; [puggie-worker.Containerfile](puggie-worker.Containerfile) is the copy
