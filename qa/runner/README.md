@@ -352,18 +352,20 @@ cp qa/runner/cv-runner.service ~/.config/systemd/user/ && systemctl --user daemo
 podman exec cv-runner sh -c 'node --version; ls /dev/dri'          # v26.x, renderD128
 ```
 
-A rebuild: build the image again, then `podman rm -f cv-runner`, the same `podman create`, `systemctl --user restart
-cv-runner cellular-viz-runner cellular-viz-viewer cellular-viz-test-pr.timer` (with the queue empty, `qa/status.sh`).
+A rebuild (with the queue empty, `qa/status.sh`): build the image again, then `systemctl --user stop cv-runner` (so its
+unit does not start the old one again), `podman rm -f cv-runner`, the same `podman create`, `systemctl --user start
+cv-runner && systemctl --user restart cellular-viz-runner cellular-viz-viewer cellular-viz-test-pr.timer`. This is how it
+was done on 13 Dec when python3 was added.
 The conductor's page server is started again by hand (below).
 
-Rollback to Puggie's container (it is still there, untouched):
-`systemctl --user stop cellular-viz-runner cellular-viz-viewer cellular-viz-test-pr.timer && sed -i 's/^CONTAINER=.*/CONTAINER=puggie-worker/' ~/.config/cellular-viz-runner.env && systemctl --user start cellular-viz-runner cellular-viz-viewer cellular-viz-test-pr.timer`
-(stop before the edit: the units' stop commands read the env file anew).
+There is no other container to roll back to: Puggie's (`puggie-worker`, unit `pi-durable-worker`) was removed on
+13 Dec. If cv-runner breaks, rebuild it as above; its state lives in the bind-mounted folder. If the container's name
+ever changes, stop the three units before editing `CONTAINER=`: their stop commands read the env file anew.
 
 History: until 13 Dec everything ran in Puggie's worker container `puggie-worker` (started by the host unit
 `pi-durable-worker`), from Puggie's own image; [puggie-worker.Containerfile](puggie-worker.Containerfile) is the copy
 kept here since 7 Dec, when the fonts and libatomic1 were added by rebuilding that image. That rebuild (and its
-rollback) is in this file's git history before 13 Dec; it is not needed any more.
+rollback) is in this file's git history before 13 Dec. The container and its unit were removed on 13 Dec at 21:16 UTC.
 
 ## Conductor page (:8790)
 

@@ -16,8 +16,9 @@ page, "the hand-over").
 
 Since 13 Dec all of it runs **inside the runner's own container,
 `cv-runner`**, as the user `puggie`. Until then it ran in Puggie's
-container (`puggie-worker`), which is still on the box, untouched,
-and is the rollback (below).
+container (`puggie-worker`). The user had that container and its unit
+`pi-durable-worker` removed on 13 Dec at 21:16 UTC, so there is no
+container to go back to (below).
 
 | What | How it is started | What it does |
 |---|---|---|
@@ -43,14 +44,14 @@ and the GPU (`/dev/dri/renderD128` with the render group) from the
 user's `~/.config/containers/containers.conf`, which applies to every
 container of this user.
 
-**Rollback** (back to Puggie's container, one line on the box). Stop
-first, then change the name: a unit's stop command reads the env file
-anew, so after the edit it would look for the runner in the wrong
-container.
-
-```
-systemctl --user stop cellular-viz-runner cellular-viz-viewer cellular-viz-test-pr.timer && sed -i 's/^CONTAINER=.*/CONTAINER=puggie-worker/' ~/.config/cellular-viz-runner.env && systemctl --user start cellular-viz-runner cellular-viz-viewer cellular-viz-test-pr.timer
-```
+**If cv-runner breaks** there is no other container to switch to:
+Puggie's was removed on 13 Dec. Build the image again and create the
+container again (`qa/runner/README.md`, "The runner's container",
+the rebuild). Everything the runner keeps lives in the bind-mounted
+folder, not in the container, so nothing is lost with it. If the
+container's name ever changes, stop the three units before changing
+`CONTAINER=` in the env file: a unit's stop command reads the file
+anew.
 
 The runner's code is the repo's own `qa/runner/`, run from **the
 runner's clone** on the box. That clone moves only when
@@ -68,15 +69,16 @@ model is loaded, GPU runs wait and time-bound tests fail, as on
 
 ### What still depends on Puggie
 
-Nothing that runs. The tests need neither Puggie's container, its
-unit, its worker nor its image. What is left of Puggie is only names
-and places:
+Nothing. Puggie's container and its unit were removed on 13 Dec
+(the user's word). What is left of Puggie is only names, places and
+images:
 
 - the folder `/home/puggie/pi-durable-worker` (the bind mount: the
   runner's clone, the QA tree, the private data, `HOME`) and the user
   `puggie` own everything; moving them is a separate job;
-- `puggie-worker` and the unit `pi-durable-worker` stay as the
-  rollback until the user removes them himself.
+- the images `localhost/puggie-worker:*` are still in podman's store
+  (nothing uses them; `podman rmi` frees the space), and Puggie's app
+  files (`app/slopbot`) are still in the folder.
 
 ### Housekeeping
 
@@ -201,8 +203,6 @@ No script or timer does these:
   `conductor.sh` is started by hand before a session
   (`qa/runner/README.md`, "Conductor page"). After a reboot, start it
   before a session and check `:8790`.
-- Puggie's container still starts too (its unit
-  `pi-durable-worker`); the tests no longer use it.
 
 ### In progress on 13 Dec
 
@@ -219,9 +219,9 @@ The agents are not processes you stop on the box.
   (`node app/slopbot/main.mjs serve ...`), and QA box was a bot
   session inside it. Orchestrator and VIZ dev ran on the phone.
 - To stop them, delete or stop the bots in the Puggie app.
-- Since 13 Dec the tests do not run in Puggie's container, so
-  stopping it no longer stops them. It is the rollback, though: leave
-  it until the user removes it himself.
+- Since 13 Dec the tests do not run in Puggie's container, and that
+  container and its unit were removed the same evening. Puggie's
+  worker no longer runs on the box.
 - **Do not** stop or remove `cv-runner` or disable its unit: that
   stops the runner, the viewer and test-pr.
 - Check that the tests still run:
