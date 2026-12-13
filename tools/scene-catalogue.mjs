@@ -14,7 +14,8 @@
 //     remapped, until hosted.
 //   Nothing outside experiments/ is looked at, so trash/ is never in it.
 // Per scene: its address (s, or page + query), title, one line of what it is, its declared controls with the place the
-// scene's own layout gives each, the options it takes with their defaults (DETAIL), its still, and seen.
+// scene's own layout gives each, the options it takes with their defaults (its adapter's detail, as host/options.js parses them, then the module's
+// DETAIL), its still, and seen.
 //   title: the name a set in the repo gives it, else HOST.title without its number ("39 · Psy Pulse" -> "Psy Pulse");
 //          a fixed page's: its <title> without the number
 //   line: the "reference" line of the look in the module's header (skill section 1), else the sentence on its "The
@@ -59,6 +60,29 @@ function lineOf(src) {
   }
   return null;   // no reference line in the header: the catalogue says so rather than guess
 }
+// the options a hosted scene takes, as host/options.js parses them from the address: its adapter's detail first
+// ([key, lo, hi, default(, 'real')] a number, [key, true|false] a switch, [key, 'text'(, [choices])] text), then the
+// module's DETAIL entries the adapter does not list
+function optionsOf(adapter, mod) {
+  const out = [], seen = new Set();
+  for (const d of (adapter && adapter.detail) || []) {
+    if (!Array.isArray(d) || typeof d[0] !== 'string' || seen.has(d[0])) continue;
+    seen.add(d[0]);
+    if (typeof d[1] === 'number') out.push({ name: d[0], type: d[4] === 'real' ? 'real' : 'int', min: d[1], max: d[2], default: d[3] });
+    else if (typeof d[1] === 'boolean') out.push({ name: d[0], type: 'switch', default: d[1] });
+    else out.push({ name: d[0], type: 'text', ...(Array.isArray(d[2]) ? { values: d[2] } : {}), default: d[1] === undefined ? null : d[1] });
+  }
+  for (const d of mod.DETAIL || []) {
+    if (!d || typeof d.name !== 'string') continue;
+    // an adapter's text option left empty ('' = not given) means the scene's own default: DETAIL's
+    const same = out.find(x => x.name === d.name);
+    if (same && same.type === 'text' && same.default === '' && d.default !== undefined) { Object.assign(same, { ...(d.type ? { type: d.type } : {}), default: d.default }); continue; }
+    if (seen.has(d.name)) continue;
+    seen.add(d.name);
+    out.push({ name: d.name, ...(d.type ? { type: d.type } : {}), ...(d.values ? { values: d.values } : {}), default: d.default === undefined ? null : d.default });
+  }
+  return out;
+}
 const noNumber = t => oneLine(String(t || '').replace(/^\d+[a-z]?\s*·\s*/, ''));
 // the name a set in the repo gives it (the one the user knows), else its adapter's title without the number
 const titleOf = (named, host, s) => named || noNumber((host && host.title) || s);
@@ -92,7 +116,7 @@ export async function catalogue() {
       title: titleOf(names.get(s), adapter, s), line: lineOf(src),
       controls: controls ? controls.map(c => ({ name: c.name, label: c.label, kind: c.kind, ...(c.values ? { values: c.values } : {}),
         ...(c.default !== undefined ? { default: c.default } : {}), on: placeOf(c.name) })) : null,
-      options: (mod.DETAIL || []).map(d => ({ name: d.name, ...(d.type ? { type: d.type } : {}), ...(d.values ? { values: d.values } : {}), default: d.default === undefined ? null : d.default })),
+      options: optionsOf(adapter, mod),
       seen: showHosted.has(s), still: stillOf(s),
     });
   }

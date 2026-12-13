@@ -57,6 +57,24 @@ test('every entry of every set in the repo names a scene in the catalogue; the s
   }
 });
 
+test('the options are the ones the host parses: the adapter\'s detail first (Lenia\'s lights, as set.json and the brief use it), then DETAIL', () => {
+  const opt = (id, n) => CAT.scenes.find(s => s.id === id).options.find(o => o.name === n);
+  assert.deepEqual(opt('06-lenia-effects', 'lights'), { name: 'lights', type: 'switch', default: false });
+  assert.equal(opt('06-lenia-effects', 'aStep').default, 0.0002, 'an empty adapter option takes DETAIL\'s default');
+  assert.ok(opt('26-lattice-gas', 'lattice'), 'Lattice Gas\'s lattice');
+  // every option a set line gives a hosted scene is one the catalogue lists (or a knob/map key of the slot)
+  for (const file of ['set.json', 'test-set.json']) {
+    for (const e of JSON.parse(fs.readFileSync(path.join(EXP, file), 'utf8')).scenes.filter(x => x.page === 'scene.html')) {
+      const sc = CAT.scenes.find(s => s.id === e.query.s);
+      for (const k of Object.keys(e.query)) if (k !== 's' && !/Knob$/.test(k)) assert.ok(sc.options.some(o => o.name === k), `${file} "${e.name}": ?${k} is not an option of ${sc.id}`);
+    }
+  }
+});
+
+test('scene-stills writes the catalogue again after the stills (following the skill leaves scenes.json true; review #509)', () => {
+  assert.match(fs.readFileSync(path.join(ROOT, 'tools/scene-stills.mjs'), 'utf8'), /spawnSync\(process\.execPath, \[path\.join\(ROOT, 'tools', 'scene-catalogue\.mjs'\)\]/);
+});
+
 test('nothing in trash/ is in the catalogue; the four pages not on the host are "fixed"', () => {
   const trashed = fs.readdirSync(path.join(ROOT, 'trash'), { recursive: true }).filter(f => /\.(mjs|html)$/.test(f)).map(f => path.basename(f).replace(/\.(mjs|html)$/, ''));
   assert.ok(trashed.length > 0);

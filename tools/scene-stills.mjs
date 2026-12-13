@@ -1,8 +1,8 @@
 // tools/scene-stills.mjs: a small still of each scene in the catalogue, experiments/stills/<id>.jpg, 320 px wide
 // (docs/CELLULAR_VIZ_BRIEF_SETS.md, "One catalogue of scenes": the page shows a card per scene). One frame of the
 // scene at its defaults, in headless Chrome over this checkout's own experiments/, with the clock on the metronome, no
-// audio device, ?capture=1 and seed 1, taken after a few seconds so it is past its first frames. Then
-// `node tools/scene-catalogue.mjs` writes the stills into the catalogue.
+// audio device, ?capture=1 and seed 1, taken after a few seconds so it is past its first frames. At the end it writes
+// the catalogue again (tools/scene-catalogue.mjs), so the new stills are in scenes.json without a second step.
 //
 //   node tools/scene-stills.mjs                 every scene with no still yet
 //   node tools/scene-stills.mjs --all           every scene again
@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -74,4 +74,6 @@ for (const sc of todo) {
 }
 sock.close(); chrome.kill(); srv.close();
 await sleep(300); fs.rmSync(prof, { recursive: true, force: true });
-process.exit(failed ? 1 : 0);
+// the catalogue names a still only when its file exists: write it again now that they do (review #509)
+const r = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'scene-catalogue.mjs')], { stdio: 'inherit' });
+process.exit(failed || r.status ? 1 : 0);
