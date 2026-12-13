@@ -24,6 +24,7 @@
       "name": "lenia-effects",
       "params": {
         "s": "06-lenia-effects",
+        "lights": "1",
         "map": ""
       }
     },
