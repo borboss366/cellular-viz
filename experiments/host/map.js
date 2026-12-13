@@ -12,9 +12,16 @@
 // button is down) and choices (the next value each press, wrapping); with no map line the scene's actions and switches
 // fill them in declaration order. Any other control, a name the scene does not declare, or a kind the control cannot
 // take is reported once (console and __controls.problems) and ignored.
+// Stage 3 (relative knobs, the faders as values): a slot has knob1-12 (row 1 knob1-4, row 2 knob5-8, row 3 knob9-12,
+// its four columns of the device) and fader2-4 (its 2nd to 4th faders; the 1st is its level on the stage). The scene's
+// own layout: beat on fader2, the range marked amount on fader3, the other ranges on knob1-12 in declaration order.
+// With ?map the host holds the values (host/values.js): the page's *Knob options then name a range by its place among
+// the scene's ranges (beat = 1), which host/values.js answers for, not the controller's knob numbers.
 export const KINDS = ['range', 'choice', 'switch', 'action'];
-export const STAGE1 = ['knob1', 'knob2', 'knob3', 'knob4'], BUTTONS = ['button1', 'button2', 'button3', 'button4'];
-const ON_BUTTON = ['action', 'switch', 'choice'], takes = (ctl, kind) => (BUTTONS.includes(ctl) ? ON_BUTTON.includes(kind) : kind === 'range');
+export const KNOBS = Array.from({ length: 12 }, (_, i) => 'knob' + (i + 1)), FADERS = ['fader2', 'fader3', 'fader4'];
+export const STAGE1 = KNOBS.slice(0, 4), BUTTONS = ['button1', 'button2', 'button3', 'button4'], VIRTUAL = 8;
+const ON_BUTTON = ['action', 'switch', 'choice'];
+const takes = (ctl, kind) => (BUTTONS.includes(ctl) ? ON_BUTTON.includes(kind) : KNOBS.includes(ctl) ? kind === 'range' || kind === 'choice' : kind === 'range');
 export const NAME = /^[a-z][a-zA-Z0-9]*$/;
 export const CONTROL = /^(?:(?:knob|fader|button)[1-9][0-9]?|pad)$/;
 export const PUBLISH_MS = 250, BLINK_MS = 500;   // the monitor's rows: at most 4 messages a second, never one per frame (#448)
@@ -53,25 +60,34 @@ export function parseMap(text) {
   return { lines, problems };
 }
 
-// the scene's own layout: knob1-4 take its first four ranges, button1-4 its first four actions and switches, in order
+// the scene's own layout: beat on fader2, its amount on fader3, its other ranges on knob1-12 in order, button1-4 its
+// first four actions and switches, in order; fader4 and choices only by the map
 export function suggested(controls) {
-  const of = kinds => controls.filter(c => kinds.includes(c.kind)).map(c => c.name), ranges = of(['range']), presses = of(['action', 'switch']);
-  return Object.fromEntries([...STAGE1.map((k, i) => [k, ranges[i] || null]), ...BUTTONS.map((b, i) => [b, presses[i] || null])]);
+  const of = kinds => controls.filter(c => kinds.includes(c.kind)).map(c => c.name), presses = of(['action', 'switch']);
+  const amount = (controls.find(c => c.kind === 'range' && c.amount === true && c.name !== 'beat') || {}).name || null;
+  const ranges = of(['range']).filter(n => n !== 'beat' && n !== amount);
+  return Object.fromEntries([...KNOBS.map((k, i) => [k, ranges[i] || null]), ['fader2', controls.some(c => c.name === 'beat' && c.kind === 'range') ? 'beat' : null],
+    ['fader3', amount], ['fader4', null], ...BUTTONS.map((b, i) => [b, presses[i] || null])]);
 }
 
 // the scene's layout with the map's lines over it; a refused line is reported and changes nothing
 export function layoutOf(controls, lines, report) {
   const layout = suggested(controls), placed = new Map(), kind = new Map(controls.map(c => [c.name, c.kind]));
   for (const [control, name] of lines) {
-    if (!(control in layout)) { report(`map: ${control} is not mapped in stage 2 (knob1-knob4 and button1-button4; faders and the pad come in stage 3)`); continue; }
+    if (!(control in layout)) { report(`map: ${control} is not a control of the slot (knob1-knob12, fader2-fader4, button1-button4; fader1 is the level; the pad comes in stage 4)`); continue; }
     if (name !== null && !kind.has(name)) { report(`map: ${control} -> "${name}": the scene declares no such control; ignored`); continue; }
-    if (name !== null && !takes(control, kind.get(name))) { report(`map: ${control} -> "${name}" is a ${kind.get(name)}; ${BUTTONS.includes(control) ? 'a button takes an action, a switch or a choice' : 'a knob takes a range'}`); continue; }
+    if (name !== null && !takes(control, kind.get(name))) { report(`map: ${control} -> "${name}" is a ${kind.get(name)}; ${BUTTONS.includes(control) ? 'a button takes an action, a switch or a choice' : KNOBS.includes(control) ? 'a knob takes a range or a choice' : 'a fader takes a range'}`); continue; }
     if (placed.has(control)) { report(`map: ${control} twice; the first line holds`); continue; }
     if (name !== null && [...placed.values()].includes(name)) { report(`map: "${name}" is on two controls; the first holds`); continue; }
-    // a name the map places leaves the control the scene's layout gave it
-    if (name !== null) for (const k of Object.keys(layout)) if (layout[k] === name && !placed.has(k)) layout[k] = null;
-    layout[control] = name; placed.set(control, name);
+    placed.set(control, name);
   }
+  // the map's lines stand. The knobs: the scene's own layout fills the rest, in its order, leaving out what the map
+  // placed, so a value the map moves away leaves no gap (stage 3: Hodge's dive on fader4, its other ranges from knob1).
+  // The buttons and faders as in stage 2: a name the map places leaves the control the scene's layout gave it
+  const taken = new Set([...placed.values()].filter(n => n !== null));
+  const names = KNOBS.map(k => layout[k]).filter(n => n !== null && !taken.has(n));
+  for (const k of KNOBS) layout[k] = placed.has(k) ? placed.get(k) : names.shift() || null;
+  for (const k of [...FADERS, ...BUTTONS]) layout[k] = placed.has(k) ? placed.get(k) : taken.has(layout[k]) ? null : layout[k];
   return layout;
 }
 
@@ -90,18 +106,22 @@ export function resolveMap({ search, mod, adapter = {}, slot = null, report = ()
   if (bad) { if (q.get('map')) say(`map ignored: ${bad}`); return { search: String(search || ''), map: false, layout: null, list: [], problems }; }
   const off = slot === 'B' ? 4 : 0, defaults = { beat: 1, ...(adapter.knobs || {}) };
   let layout = null;
+  // stage 3: a range's place among the scene's ranges (beat = 1), the number its *Knob option carries under ?map
+  const virt = new Map(controls.filter(c => c.kind === 'range').map((c, i) => [c.name, i + 1]));
   if (hasMap) {
     const { lines, problems: p } = parseMap(q.get('map'));
     p.forEach(say);
     layout = layoutOf(controls, lines, say);
-    const on = Object.fromEntries(Object.entries(layout).filter(([k, n]) => n && STAGE1.includes(k)).map(([k, n]) => [n, STAGE1.indexOf(k) + 1 + off]));
-    // the map wins: every declared range's *Knob option is the layout's (0: no knob, for a name the page would default)
+    const placed = new Set(Object.entries(layout).filter(([k, n]) => n && !BUTTONS.includes(k)).map(([, n]) => n));
+    // the map wins: every declared range's *Knob option names its place, when a knob or a fader holds it (0: on none,
+    // for a name the page would default); past the 8th range a scene's ranges cannot be read through *Knob options
     for (const c of controls) {
       if (c.kind !== 'range') continue;
-      const key = c.name + 'Knob';
+      const key = c.name + 'Knob', v = virt.get(c.name);
       q.delete(key);
-      if (on[c.name]) q.set(key, String(on[c.name]));
+      if (placed.has(c.name) && v <= VIRTUAL) q.set(key, String(v));
       else if (c.name in defaults) q.set(key, '0');
+      if (placed.has(c.name) && v > VIRTUAL) say(`map: "${c.name}" is the scene's range number ${v}; a page reads at most ${VIRTUAL} through its *Knob options`);
     }
   }
   const knobOf = c => {
@@ -109,8 +129,18 @@ export function resolveMap({ search, mod, adapter = {}, slot = null, report = ()
     const raw = q.get(c.name + 'Knob'), n = raw === null ? defaults[c.name] : parseInt(raw, 10);
     return Number.isInteger(n) && n >= 1 && n <= 8 ? n : null;
   };
-  const list = controls.map(c => ({ name: c.name, label: c.label, kind: c.kind, knob: knobOf(c) }));
-  for (const x of list) if (x.knob) x.control = 'knob' + (x.knob - off >= 1 ? x.knob - off : x.knob);
+  const list = controls.map(c => ({ name: c.name, label: c.label, kind: c.kind, knob: hasMap ? null : knobOf(c) }));
+  if (hasMap) {
+    // stage 3: where each placed value is on the device: a knob's column (1-8, slot B's half in) and row, a fader's number
+    for (const [control, n] of Object.entries(layout)) {
+      const x = n && list.find(y => y.name === n);
+      if (!x || BUTTONS.includes(control)) continue;
+      x.control = control;
+      if (KNOBS.includes(control)) { const i = KNOBS.indexOf(control); Object.assign(x, { knob: (i % 4) + 1 + off, row: Math.floor(i / 4) + 1 }); }
+      else x.fader = FADERS.indexOf(control) + 2 + off;
+      if (virt.has(n)) x.virt = virt.get(n);
+    }
+  } else for (const x of list) if (x.knob) x.control = 'knob' + (x.knob - off >= 1 ? x.knob - off : x.knob);
   // the buttons: the map's (no ?map: the scene's own layout), slot B's half in
   const buttons = layout || suggested(controls);
   BUTTONS.forEach((b, i) => { const x = buttons[b] && list.find(y => y.name === buttons[b]); if (x) Object.assign(x, { control: b, button: i + 1 + off }); });
@@ -118,8 +148,8 @@ export function resolveMap({ search, mod, adapter = {}, slot = null, report = ()
   return { search: s ? '?' + s : '', map: hasMap, layout, list, problems };
 }
 
-// the conductor's shape (slot.js's controls message): [{ knob, name }] by knob
-export const knobList = resolved => resolved.list.filter(x => x.knob).map(x => ({ knob: x.knob, name: x.name })).sort((a, b) => a.knob - b.knob);
+// the conductor's shape (slot.js's controls message): [{ knob, name }] by knob (stage 3: row 1's)
+export const knobList = resolved => resolved.list.filter(x => x.knob && (x.row || 1) === 1).map(x => ({ knob: x.knob, name: x.name })).sort((a, b) => a.knob - b.knob);
 
 // this frame's value 0..1 of a control on a knob: beat, its gain over G_MAX 3; any other range, the knob's position
 // (the frame's c.thick, c.mix are already in the scene's own units: Neon Lines' 0.25..4, Lattice Gas's 1..6)
@@ -134,13 +164,15 @@ function valueOf(x, c, clock) {
 // every PUBLISH_MS; tick(t, c, clock) runs each frame and costs one comparison between messages
 // buttons (stage 2): [{ control, button, name, label, kind, value, lit }] from createButtons' view; now() publishes at
 // once (a press), with the last frame's values
-export function createPublisher({ win, resolved, name, slot, buttons = () => [] }) {
+// stage 3 (values: host/values.js, under ?map): a knob's row and a fader's number too, and the values the host holds
+export function createPublisher({ win, resolved, name, slot, buttons = () => [], values = null }) {
   let seq = 0, last = -Infinity, c0 = null, k0 = null;
-  const on = resolved.list.filter(x => x.knob);
+  const on = resolved.list.filter(x => x.knob || x.fader);
+  const value = (x, c, clock) => (values ? values.shown(x.name) : valueOf(x, c, clock));
   const publish = (c, clock) => {
     c0 = c; k0 = clock;
     win.__controls = { v: 1, seq: seq++, slot, scene: name, problems: resolved.problems.slice(), buttons: buttons(),
-      controls: on.map(x => ({ control: x.control, knob: x.knob, name: x.name, label: x.label, kind: x.kind, value: valueOf(x, c, clock) })) };
+      controls: on.map(x => ({ control: x.control, knob: x.knob || null, row: x.row || (x.knob ? 1 : null), fader: x.fader || null, name: x.name, label: x.label, kind: x.kind, value: value(x, c, clock) })) };
   };
   publish(null, null);
   return { tick(t, c, clock) { if (t - last >= PUBLISH_MS) { last = t; publish(c, clock); } }, now: () => publish(c0, k0) };

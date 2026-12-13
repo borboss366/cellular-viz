@@ -17,6 +17,7 @@ import { createLoop } from './host/loop.js';
 import { fillQa, failQa } from './host/qa.js';
 import { adapterFor, ADAPTERS, checkAdapter } from './host/adapters.js';
 import { resolveMap, createPublisher, slotOf, createButtons } from './host/map.js';
+import { createValues } from './host/values.js';
 
 export { validSceneName, ADAPTERS, adapterFor, checkAdapter };
 
@@ -69,19 +70,23 @@ export function startHost({ window: win, document: doc, canvas = null, gl = null
   if (num('qaConfidence', 0, 1) !== null) audio.forceConfidence(num('qaConfidence', 0, 1));
   const state = { clockStart: now(), ready: false, ctlNow: null, qaBeatG: null };
 
-  const controls = createControls({ win, doc, mod, adapter, params, clock, state, now, extraControls });
+  let store = null;
+  try { store = win.sessionStorage; } catch (e) { /* blocked: switches and knob values are not kept across a reload */ }
+  const tellSlot = () => { pub.now(); try { win.dispatchEvent(new win.Event('cv-controls')); } catch (e) {} };
+  // controls, stage 3: under the set's map the host holds the knobs' values and reads the faders (host/values.js); the
+  // page's knob reads go to them (clock.knobs, knob, beatGain), and a turned knob tells the slot window (the display)
+  const values = mapped.map ? createValues({ resolved: mapped, mod, clock, Clock, params, adapter, scene, slot, store, key: `cellular-viz.values.${slot || '-'}.${name}`, now, changed: tellSlot }).install() : null;
+  const controls = createControls({ win, doc, mod, adapter, params, clock, state, now, extraControls, values });
 
   // ---------- canvas, scene ----------
   canvas = canvas || byId(doc, 'c');
   if (!gl && canvas && typeof canvas.getContext === 'function') gl = canvas.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: false });
   // controls, stage 2: the controller's scene page (clock.onButton: the conductor's button messages); a press is
   // published at once and the slot window told ('cv-controls'), so the conductor's lights follow
-  let store = null;
-  try { store = win.sessionStorage; } catch (e) { /* blocked: switches are not kept across a reload */ }
   const buttons = createButtons({ resolved: mapped, mod, adapter, ctl: controls, scene, params, slot, store, key: `cellular-viz.switches.${slot || '-'}.${name}`, now,
-    changed: () => { pub.now(); try { win.dispatchEvent(new win.Event('cv-controls')); } catch (e) {} } });
+    changed: tellSlot });
   clock.onButton = m => buttons.message(m);
-  const pub = createPublisher({ win, resolved: mapped, name, slot, buttons: buttons.view });
+  const pub = createPublisher({ win, resolved: mapped, name, slot, buttons: buttons.view, values });
   const loop = createLoop({ win, canvas, hud, mod, adapter, params, clock, audio, state, controls: t => { const c = controls.controls(t); pub.tick(t, c, clock); return c; }, errors, now });
   const qa = fillQa({ win, name, mod, adapter, params, clock, audio, AudioIn, state, ctl: controls, loop, errors, now });
 
@@ -94,14 +99,14 @@ export function startHost({ window: win, document: doc, canvas = null, gl = null
       state.ready = true;
     } catch (e) { errors.push(String(e && e.stack || e)); logError(win, e); if (hud) hud.textContent = 'init error: ' + e.message; calm(win, 'init error'); }
     controls.sync();
-    if (state.ready) { buttons.restore(); loop.start(); }
+    if (state.ready) { buttons.restore(); if (values) values.restore(); loop.start(); }
   }
 
   let disposed = false;
   function dispose() {
     if (disposed) return;
     disposed = true;
-    buttons.releaseAll(); clock.onButton = null;
+    buttons.releaseAll(); clock.onButton = null; clock.onStep = null; if (values) values.dispose();
     loop.stop(); controls.dispose();
     if (state.ready) { state.ready = false; try { scene.dispose(); } catch (e) { errors.push(String(e && e.stack || e)); } }
     try { if (clock.playing) clock.stop(); } catch (e) {}

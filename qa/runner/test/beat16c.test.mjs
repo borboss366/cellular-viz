@@ -4,7 +4,7 @@
 // and g 3). Sunday 22 Nov (the user, Saturday's Mac session): at the beat knob's top the beams about 10x thicker on the
 // beat, with their core light lowered as they widen (a 10x beam carries 10^0.4 = 2.5x the light, the old width +
 // intensity terms carried 2.7x), a glow that jumps with the beat, and a thickness knob (?thickKnob, set.json: 2).
-import { entryKnobs } from './entry-knobs.mjs';
+import { entryControls } from './entry-knobs.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -112,6 +112,7 @@ test('16c thickness knob: knob 2 (slot B 6) through the pick-up, a quarter .. to
   assert.match(SRC, /thick: thickNow\(ctx\.clock\)/);
   assert.match(SRC, /fakeThick: k =>/);
   const neon = SET.scenes.find(s => s.name === 'Neon Lines');
-  assert.deepEqual(entryKnobs(SET, neon), { thick: 2 }, 'set.json: on the scene host (8 Dec), the thickness knob the slot\'s knob 2 (slot B 6), now by its map (controls stage 1)');
+  const on = entryControls(SET, neon);
+  assert.deepEqual([on.thick, on.shapeRate], ['knob1', 'knob2'], 'set.json: on the scene host (8 Dec), the thickness on the slot\'s knob 1, the shape rate on knob 2 (controls stage 3; the user\'s wish of 10 Dec)');
   assert.ok(/WIDTH_MAX: 48/.test(SRC) && /Math\.min\(BEAT\.WIDTH_MAX \* sc,/.test(SRC), 'beam width capped');
 });

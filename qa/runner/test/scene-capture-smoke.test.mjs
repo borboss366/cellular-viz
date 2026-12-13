@@ -122,6 +122,6 @@ test('?capture=1 layout and the panic over the shared clock channel, in Chromium
   const SetLib = createRequire(import.meta.url)('../../../experiments/set.js');
   assert.deepEqual(set.urls, want.scenes.map(s => SetLib.buildUrl(want, s)));
   // the first scene: Hodge on the scene host since stage 2 tier 3 (the set's defaults, then its own s and its map:
-  // the scene's layout, dive 2 and glints 3, with nothing on knob 4)
-  assert.equal(set.urls[0], 'scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&s=16-hodge-kaleidoscope&map=knob4.-');
+  // controls stage 3, dive on fader 4 and the other ranges on the knobs)
+  assert.equal(set.urls[0], 'scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&s=16-hodge-kaleidoscope&map=fader4.dive');
 });

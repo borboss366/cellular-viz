@@ -19,6 +19,8 @@
 // with { type: 'controls-ask', v: 1 }) the slot sends { type: 'controls', v: 1, slot, scene, controls: [{ knob, name }] }
 // on the channel: the scene's knobs, named after the param (beatKnob -> beat), for the conductor's line and LEDs.
 // A hosted scene adds buttons: [{ button (1-8), name, kind, on }] (controls, stage 2), sent again on each press.
+// Controls, stage 3: a hosted scene's knobs carry their row (1-3), control (knob1-12) and value, and its faders come as
+// faders: [{ fader (1-8), name, control, value }]; sent again when a knob turns (the conductor's display).
 //   SlotLib.parseSlot(search) -> 'A' | 'B' (default 'A'); startIndex(slot, search, n) -> A: 0, B: 1, ?scene=N (1-based)
 //   SlotLib.step(i, dir, n), slotCommand(msg, slot) -> -1 | 1 | 0, keyDir(e) -> -1 | 1 | 0
 //   SlotLib.slotKnobs(set, scene, slot) -> { [param]: 'N' } (the *Knob params, slot B + 4); controls(set, scene, slot)
@@ -105,8 +107,15 @@
     function pageControls() {
       try {
         const c = frame && frame.contentWindow && frame.contentWindow.__controls;
-        return c && Array.isArray(c.controls) ? c.controls.filter(x => x && Number.isInteger(x.knob)).map(x => ({ knob: x.knob, name: x.name })).sort((a, b) => a.knob - b.knob) : null;
+        return c && Array.isArray(c.controls) ? c.controls.filter(x => x && Number.isInteger(x.knob)).map(x => ({ knob: x.knob, row: x.row || 1, name: x.name, control: x.control, value: x.value }))
+          .sort((a, b) => a.row - b.row || a.knob - b.knob) : null;
       } catch (e) { return null; }
+    }
+    function pageFaders() {
+      try {
+        const c = frame && frame.contentWindow && frame.contentWindow.__controls;
+        return c && Array.isArray(c.controls) ? c.controls.filter(x => x && Number.isInteger(x.fader)).map(x => ({ fader: x.fader, name: x.name, control: x.control, value: x.value })) : [];
+      } catch (e) { return []; }
     }
     const knobsNow = () => pageControls() || controls(set, set.scenes[index], slot);
     // controls, stage 2: the scene's buttons (1-8, slot B's half in) and whether each is lit (a switch on), for the
@@ -120,7 +129,7 @@
     // the scene's knobs and buttons to the conductor (its controls line, the LEDs)
     function sendControls() {
       if (!o.channel || typeof o.channel.postMessage !== 'function') return null;
-      const sc = set.scenes[index], m = { type: 'controls', v: 1, slot, scene: sc.name || sc.page, controls: knobsNow(), buttons: pageButtons() };
+      const sc = set.scenes[index], m = { type: 'controls', v: 1, slot, scene: sc.name || sc.page, controls: knobsNow(), buttons: pageButtons(), faders: pageFaders() };
       try { o.channel.postMessage(m); controlsSent++; } catch (e) { return null; }
       return m;
     }

@@ -17,6 +17,7 @@
 // Auto's branches all run. audio-in's energy (and its kick-onset detector) is stepped by the scene's audio.read() once
 // a frame: HOST.ownEnergy keeps the host's loop from stepping it again (#482); the probe counts both steps per frame.
 import test from 'node:test';
+import { moveTo, stage3Env } from './entry-knobs.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -391,7 +392,7 @@ const showEnv = (time, search, hold = null) => {
   const AC = globalThis.AudioContext;
   AC.prototype.createMediaStreamSource = function (stream) { return { stream, connect() {}, disconnect() {} }; };
   return { pub, chans, knobs: Array(8).fill(null), globals: { BroadcastChannel: FakeChannel, navigator },
-    feed(i, kind) { mute = !!(hold && kind === 'host' && i >= hold[0] && i < hold[1]); pub.setKnobs(this.knobs); pub.tick(); } };
+    ...stage3Env(pub), feed(i, kind) { mute = !!(hold && kind === 'host' && i >= hold[0] && i < hold[1]); pub.setKnobs(this.knobs); this.feedFaders(); pub.tick(); } };
 };
 const HOLD = null;   // the red-check: [5, 15]
 const proveEntry = (label, extra, frames, steps, size) => prove(label, entryQuery() + extra, { frames, env: (t, s) => showEnv(t, s, HOLD), steps, size });
@@ -422,12 +423,13 @@ test('frozen 06, the set entry: no-beat mode (__qa.forceConfidence(0)), two seco
   assert.ok(b.win.__qa.nobeat.w < 0.5, 'the beat weight fell: ' + b.win.__qa.nobeat.w);
 });
 
-// the entry names no knob of its own: the beat (beatKnob=1 from the defaults) at both ends, from the conductor's row
+// the entry names no knob of its own: the beat at both ends from frame 10 (controls, stage 3: on the slot's 2nd fader;
+// the conductor's knob row as well, for a page not on the host; the records are stage 1's)
 for (const v of [0, 1]) {
-  test(`frozen 06, the set entry: knob 1 (beat) at ${v}, from the conductor`, async () => {
+  test(`frozen 06, the set entry: fader2 (beat) at ${v}, from the conductor`, async () => {
     const { b } = await proveEntry(`entry beatKnob=${v}`, '', 60, ({ i, shared }) => {
       if (i === 0) shared.knobs[0] = 0.5;
-      if (i === 10) shared.knobs[0] = v;
+      if (i === 10) { shared.knobs[0] = v; moveTo(shared, 'fader2', v); }
     });
     assert.equal(b.win.__qa.beat.g, v ? 2 : 0, 'the knob reaches its end (g at most 2 here)');
   });

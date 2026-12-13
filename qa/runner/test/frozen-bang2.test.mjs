@@ -12,7 +12,7 @@
 // performance.now() and requestAnimationFrame driven here, the 960x540 capture size (?capture=1, dpr 1). Each run
 // loads its own instance of the scene module (the default export is one shared instance per URL, so each run imports
 // it under its own query).
-import { entryKnobs } from './entry-knobs.mjs';
+import { entryControls, moveTo, stage3Env } from './entry-knobs.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -307,7 +307,7 @@ const entryQuery = () => {
   u.searchParams.delete('s');
   return u.searchParams.toString();
 };
-const KNOB_OF = entryKnobs(SET, ENTRY);   // the entry's map, as the page resolves it (entry-knobs.mjs)
+const CONTROL_OF = entryControls(SET, ENTRY);   // the entry's map, as the page resolves it (entry-knobs.mjs; controls stage 3)
 const showEnv = (clockState, search) => {
   const chans = [];
   class FakeChannel { constructor(name) { this.name = name; this.onmessage = null; chans.push(this); } postMessage() {} close() {} }
@@ -320,7 +320,7 @@ const showEnv = (clockState, search) => {
   const navigator = { mediaDevices: { enumerateDevices: async () => devs, getUserMedia: async c => ({ constraints: c, getTracks: () => [] }) } };
   globalThis.AudioContext.prototype.createMediaStreamSource = function (stream) { return { stream, connect() {}, disconnect() {} }; };
   return { pub, knobs: Array(8).fill(null), globals: { BroadcastChannel: FakeChannel, navigator, location: { search } },
-    feed() { pub.setKnobs(this.knobs); pub.tick(); } };
+    ...stage3Env(pub), feed() { pub.setKnobs(this.knobs); this.feedFaders(); pub.tick(); } };
 };
 // prove() on the entry's URL
 async function proveEntry(label, extra, opts) {
@@ -348,15 +348,15 @@ test('proof 18b, the set entry: no-beat mode (&qaConfidence=0), one bar', async 
   assert.equal(r.host.snap.beatWeight.w, 0, 'no-beat mode');
 });
 
-// each knob the entry names, plus the beat (beatKnob=1 from the defaults), at both ends: the conductor's row holds
-// 0.5 from the start, then the end from frame 20, through the pick-up
-test('proof 18b, the set entry: its knobs are the ones these tests turn', () => {
-  assert.deepEqual(KNOB_OF, { speed: 2 }); assert.equal(SET.defaults.beatKnob, '1');
+// the beat and the speed at both ends from frame 20 (controls, stage 3: the beat on the slot's 2nd fader, the speed on
+// knob 1, relative, turned all the way); the records are stage 1's (the same values from the same frame)
+test('proof 18b, the set entry: its controls are the ones these tests move', () => {
+  assert.deepEqual([CONTROL_OF.beat, CONTROL_OF.speed, CONTROL_OF.intensity], ['fader2', 'knob1', 'knob2']);
 });
-for (const [knob, n] of [['beat', 1], ...Object.entries(KNOB_OF)]) for (const v of [0, 1]) {
-  test(`proof 18b, the set entry: knob ${n} (${knob}) at ${v}, from the conductor`, async () => {
+for (const knob of ['beat', 'speed']) for (const v of [0, 1]) {
+  test(`proof 18b, the set entry: ${CONTROL_OF[knob]} (${knob}) at ${v}, from the conductor`, async () => {
     const r = await proveEntry(`entry-${knob}Knob${v}`, '', { frames: 60, check: [60],
-      script: (f, w, sh) => { sh.knobs[n - 1] = f < 20 ? 0.5 : v; } });
+      script: (f, w, sh) => { if (f === 20) moveTo(sh, CONTROL_OF[knob], v); } });
     if (knob === 'beat') assert.equal(r.host.snap.beat.g, v ? 3 : 0); else assert.equal(r.host.snap.bang.controls[knob], v);
     // the two ends draw differently, so the comparison sees the knob
     const other = streams[`entry-${knob}Knob${1 - v}`];

@@ -183,6 +183,7 @@
     const k = Math.round(+n);
     if (!p || !(k >= 1 && k <= 8) || !Array.isArray(knobs)) return null;
     const val = x => (x !== null && x !== undefined && Number.isFinite(+x) ? clamp01(+x) : null);
+    if (knobs.held === true) return val(knobs[k - 1]);   // the scene host's own values (host/values.js, controls stage 3): nothing stale
     if (p.snap === null) {   // the values the page found on arrival: the last scene's knobs
       if (!knobs.some(x => val(x) !== null)) return null;
       p.snap = Array.from({ length: 8 }, (_, i) => val(knobs[i]));

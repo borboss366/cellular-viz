@@ -13,7 +13,7 @@
 // listeners; one without it runs exactly as before.
 import { knobOr, beatGainOf, pickupCreate } from './knobs.js';
 
-export function createControls({ win, doc, mod, adapter, params, clock, state, now, extraControls = null }) {
+export function createControls({ win, doc, mod, adapter, params, clock, state, now, extraControls = null, values = null }) {
   const { default: scene, MACROS, TRIGGERS, intensityOf } = mod;
   const $ = id => (doc && typeof doc.getElementById === 'function' ? doc.getElementById(id) : null);
   const offs = [];
@@ -95,10 +95,17 @@ export function createControls({ win, doc, mod, adapter, params, clock, state, n
   }
 
   // this frame's controls (#85 contract); state.ctlNow is what __qa shows
+  // controls, stage 3: a held macro that the scene reads from its own macro table (params.macro, or the page's own
+  // sliders behind the seam: Hodge, Neon Lines, Lattice Gas' tempo) moves that table as its slider would, once per change
+  const pushed = {};
   function controls(t) {
     const c = {};
     MACROS.forEach((m, i) => {
-      if (m.name === 'intensity') c.intensity = intensityOf(params.macro[i]);
+      // controls, stage 3: a macro on a knob or a fader (host/values.js) once it has a value; else as before
+      const held = values ? values.of(m.name) : null;
+      if (held !== null && m.name !== 'intensity' && !(adapter.knobs && m.name in adapter.knobs) && pushed[m.name] !== held) { pushed[m.name] = held; setMacro(i + 1, held, 'controller'); }
+      if (held !== null) c[m.name] = m.name === 'intensity' ? intensityOf(held) : held;
+      else if (m.name === 'intensity') c.intensity = intensityOf(params.macro[i]);
       else if (adapter.knobs && m.name in adapter.knobs) c[m.name] = knobOr(clock, picks, params[m.name + 'Knob'], params.macro[i]);
       else c[m.name] = params.macro[i];
     });

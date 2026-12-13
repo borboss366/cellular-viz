@@ -55,6 +55,7 @@ export const pickupCreate = () => ({ snap: null, live: {} });
 export function pickup(p, n, knobs) {
   const k = Math.round(+n), val = x => (x !== null && x !== undefined && Number.isFinite(+x) ? Math.max(0, Math.min(1, +x)) : null);
   if (!p || !(k >= 1 && k <= 8) || !Array.isArray(knobs)) return null;
+  if (knobs.held === true) return val(knobs[k - 1]);   // the scene host's own values (host/values.js): nothing stale to hide
   if (p.snap === null) { if (!knobs.some(x => val(x) !== null)) return null; p.snap = Array.from({ length: 8 }, (_, i) => val(knobs[i])); }
   const v = val(knobs[k - 1]);
   if (p.live[k]) return v;

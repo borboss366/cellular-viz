@@ -11,7 +11,7 @@
 // AudioContext.currentTime, the canvas at 960x540, ?capture=1. Nothing is written to the repo: scene.html's module
 // script runs from a data: URL with absolute imports, and each run loads its own copy of the scene module
 // (28-aurora.mjs?host-N: ESM caches by URL) and its own clock.js and audio-in.js (require's cache cleared).
-import { entryKnobs } from './entry-knobs.mjs';
+import { entryControls, moveTo, stage3Env } from './entry-knobs.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -305,7 +305,7 @@ const entryQuery = () => {
   u.searchParams.delete('s');
   return '?' + u.searchParams.toString();
 };
-const KNOB_OF = entryKnobs(SET, ENTRY);   // the entry's map, as the page resolves it (entry-knobs.mjs)
+const CONTROL_OF = entryControls(SET, ENTRY);   // the entry's map, as the page resolves it (entry-knobs.mjs; controls stage 3)
 const showEnv = (time, search) => {
   const chans = [], Clock = require(CLOCK);
   class FakeChannel { constructor(name) { this.name = name; this.onmessage = null; chans.push(this); } postMessage() {} close() {} }
@@ -322,7 +322,7 @@ const showEnv = (time, search) => {
   const AC = globalThis.AudioContext;
   AC.prototype.createMediaStreamSource = function (stream) { return { stream, connect() {}, disconnect() {} }; };
   return { pub, chans, knobs: Array(8).fill(null), globals: { BroadcastChannel: FakeChannel, navigator, location: { search } },
-    feed() { pub.setKnobs(this.knobs); pub.tick(); } };
+    ...stage3Env(pub), feed() { pub.setKnobs(this.knobs); this.feedFaders(); pub.tick(); } };
 };
 const proveEntry = (label, extra, frames, steps) => prove(label, entryQuery() + extra, { frames, env: showEnv, steps });
 
@@ -345,20 +345,17 @@ test('frozen 28, the set entry: no-beat mode (&qaConfidence=0), one second', asy
   framesCompared.push('entry no-beat: 60 frames');
 });
 
-// each knob the entry names, plus the beat (beatKnob=1 from the defaults), at both ends: the conductor's row holds
-// 0.5 from the start, then the end from frame 10, through the pick-up
-test('frozen 28, the set entry: its knobs are the ones these tests turn', () => {
-  assert.deepEqual(KNOB_OF, { height: 2, colour: 3 }); assert.equal(SET.defaults.beatKnob, '1');
+// the beat and the two knobs stage 1 recorded, at both ends from frame 10 (controls, stage 3: the beat on the slot's
+// 2nd fader, the knobs relative, turned all the way); the records are stage 1's (the same values from the same frame)
+test('frozen 28, the set entry: its controls are the ones these tests move', () => {
+  assert.deepEqual([CONTROL_OF.beat, CONTROL_OF.height, CONTROL_OF.colour], ['fader2', 'knob1', 'knob2']);
 });
-for (const [knob, n] of [['beat', 1], ...Object.entries(KNOB_OF)]) for (const v of [0, 1]) {
-  test(`frozen 28, the set entry: knob ${n} (${knob}) at ${v}, from the conductor`, async () => {
-    const { host } = await proveEntry(`entry ${knob}Knob=${v}`, '', 30, ({ i, shared }) => {
-      if (i === 0) shared.knobs[n - 1] = 0.5;
-      if (i === 10) shared.knobs[n - 1] = v;
-    });
+for (const knob of ['beat', 'height', 'colour']) for (const v of [0, 1]) {
+  test(`frozen 28, the set entry: ${CONTROL_OF[knob]} (${knob}) at ${v}, from the conductor`, async () => {
+    const { host } = await proveEntry(`entry ${knob}Knob=${v}`, '', 30, ({ i, shared }) => { if (i === 10) moveTo(shared, CONTROL_OF[knob], v); });
     const c = host.qa.aurora.controls;
     if (knob === 'beat') assert.equal(c.beatGain, v ? 3 : 0); else assert.equal(c[knob], v);
-    framesCompared.push(`entry knob ${n}=${v}: 30 frames`);
+    framesCompared.push(`entry ${CONTROL_OF[knob]} (${knob})=${v}: 30 frames`);
   });
 }
 
