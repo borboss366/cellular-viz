@@ -16,6 +16,10 @@
 //       experiments/NN-*.html|.mjs|.js|.json    the scene's own files (no folders)
 //       qa/experiments/<PR>.json               its own QA file
 //       qa/runner/test/*.test.mjs              the scene's own tests
+//       experiments/stills/<s>.jpg             the scene's still for the catalogue (its own name only)
+//     with one file that may be MODIFIED: experiments/scenes.json, the catalogue (docs/CELLULAR_VIZ_BRIEF_SETS.md,
+//     stage 1). A new scene must appear in it; scene-catalogue.test.mjs (in the same test run) holds the file to what
+//     tools/scene-catalogue.mjs makes from the PR's own files, so it can only change by the scene this PR adds
 // So it never touches set.json, test-set.json, a file that exists (shared code, the conductor, the clock, slot/set,
 // beatd, the runner, the docs, another scene, a test): a change to an existing scene merges by hand.
 //
@@ -41,6 +45,7 @@ export const DAYS = 7;
 const SCENE_FILE = /^experiments\/\d\d-[A-Za-z0-9._-]+\.(?:html|mjs|js|json)$/;
 const SCENE_PAGE = /^\d\d-[A-Za-z0-9._-]+\.html$/;
 const TEST_FILE = /^qa\/runner\/test\/[A-Za-z0-9._-]+\.test\.mjs$/;
+const CATALOGUE = 'experiments/scenes.json', STILL = /^experiments\/stills\/(\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*)\.jpg$/;
 const NAMED = /experiments\/([A-Za-z0-9][A-Za-z0-9._-]*\.(?:html|mjs|js|json))/g;
 const SIBLING = /['"`](?:\.\/)?([A-Za-z0-9][A-Za-z0-9._-]*\.(?:html|mjs|js|json))['"`]/g;
 
@@ -73,8 +78,12 @@ export function classify({ pr, files, set, qaJson, validate }) {
   const reasons = [];
   const own = `qa/experiments/${pr}.json`;
   if (!files.length) reasons.push('no files');
+  const sceneName = qaJson.testSet.page === HOST_PAGE ? qaJson.testSet.query && qaJson.testSet.query.s : String(qaJson.testSet.page || '').replace(/\.html$/, '');
   for (const { status, path: p } of files) {
+    if (p === CATALOGUE && status === 'modified') continue;   // the catalogue: held to the script's output by its test
     if (status !== 'added') { reasons.push(`${p}: ${status} (the test set takes new files only; a change merges by hand)`); continue; }
+    const still = STILL.exec(p);
+    if (still) { if (still[1] !== sceneName) reasons.push(`${p}: a still of another scene`); continue; }
     if (!SCENE_FILE.test(p) && p !== own && !TEST_FILE.test(p)) reasons.push(`${p}: not a scene file`);
   }
   const ts = qaJson.testSet;

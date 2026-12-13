@@ -58,6 +58,12 @@ test('test set, scene host: scene.html with query.s merges by itself when the PR
   for (const s of ['../30-new', '30-New', '30_new', 'scene', '30-new.mjs', 'x/30-new']) no(HOSTED_PR, { ...ts, query: { s } }, /testSet\.query\.s: the scene module's name/);
   no(HOSTED_PR, ts, /testSet\.query\.s 30-new is in set\.json/, { version: 1, scenes: [{ page: 'scene.html', query: { s: '30-new' } }] });
   no(HOSTED_PR, ts, /testSet\.query\.s 30-new is in set\.json/, { version: 1, scenes: [{ page: '30-new.html' }] });
+  // the catalogue (sets brief, stage 1): scenes.json changed and the scene's own still added still merge by itself;
+  // a still of another scene, or scenes.json removed or renamed, does not
+  const withCat = [...HOSTED_PR, mod('experiments/scenes.json'), { status: 'added', path: 'experiments/stills/30-new.jpg' }];
+  assert.equal(run(withCat, { qaJson: HOSTED_QA }).ok, true, JSON.stringify(run(withCat, { qaJson: HOSTED_QA }).reasons));
+  no([...HOSTED_PR, { status: 'added', path: 'experiments/stills/28-aurora.jpg' }], ts, /stills\/28-aurora\.jpg: a still of another scene/);
+  no([...HOSTED_PR, { status: 'removed', path: 'experiments/scenes.json' }], ts, /scenes\.json: removed/);
   // the blocked list is the same: the host and its adapters are existing files
   no([...HOSTED_PR, mod('experiments/host/adapters.js')], ts, /host\/adapters\.js: modified/);
   no([...HOSTED_PR, mod('experiments/scene-host.js')], ts, /scene-host\.js: modified/);
