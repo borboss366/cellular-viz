@@ -81,6 +81,13 @@
 // The rings of rows 2 and 3 light as row 1's (setControls: a control's row, 1-3), by the same SysEx on CC 21-36.
 // ctl.show(line1, line2, refresh): the display shows a control's name and value for SHOW_MS after the last touch, then the clock;
 // with refresh, only new words for a show still on (not longer, not over a page change's name).
+// The device's own pop-up (13 Dec): each fader and knob has a temporary display (targets 05h-24h, the control's
+// absolute CC) that shows on touch or change and covers the stationary one (35h), so the words above never showed: a
+// fader showed its own 0-127, a relative knob "0". A page that shows the words (the conductor: it takes the steps) sets
+// each control's display to arrangement 1 with neither auto-show bit (04h <05h-24h> 01h) on connect, and back to
+// DISPLAY_RESTORE (64h: auto-show on touch and change, name + number) on stop, before DAW mode off. Tried at the
+// controller 13 Dec: this works; 04h <target> 00h (the guide's "cancel"), the overlay 36h and the control's own target
+// (61h with the words sent to it) did not.
 // Include with <script src="midi-controller.js"></script>; node's tests load it with require.
 (function (root) {
   'use strict';
@@ -118,8 +125,11 @@
   const MODE_SELECT_MS = 3000;
 
   const ascii = s => [...String(s)].map(c => c.charCodeAt(0)).filter(b => b >= 0x20 && b <= 0x7E).slice(0, DISPLAY_CHARS);
-  const displayConfig = cfg => [...SYSEX, 0x04, DISPLAY_TARGET, cfg, 0xF7];
+  const displayConfig = (cfg, target = DISPLAY_TARGET) => [...SYSEX, 0x04, target, cfg, 0xF7];
   const displayText = (field, s) => [...SYSEX, 0x06, DISPLAY_TARGET, field, ...ascii(s), 0xF7];
+  // each control's own display (see the header): faders 05h-0Ch, knob rows 0Dh-24h
+  const CONTROL_TARGETS = [0x05, 0x24], DISPLAY_QUIET = 0x01, DISPLAY_RESTORE = 0x64;
+  const controlTargets = () => Array.from({ length: CONTROL_TARGETS[1] - CONTROL_TARGETS[0] + 1 }, (_, i) => CONTROL_TARGETS[0] + i);
   // the encoder rings (see the header): RGB 0-127 per slot; blue and orange, never a red / green pair
   const KNOB_RGB = { A: [0, 24, 127], B: [127, 40, 0], off: [0, 0, 0] };
   // the scene-change buttons (see the header): a magenta-leaning purple, apart from the blue rings
@@ -133,7 +143,7 @@
   const RELATIVE_ON = [[FEATURE_CH, 0x45, 0x7F], [FEATURE_CH, 0x48, 0x7F], [FEATURE_CH, 0x49, 0x7F]];
   const RELATIVE_OFF = RELATIVE_ON.map(([a, b]) => [a, b, 0x00]);
   const STEP_CCS = [77, 100], PIVOT = 64, STEP_MAX = 4, ROWS = 3, RINGS = KNOBS * ROWS;
-  const KNOB_TURN = 64, SHOW_MS = 1500;
+  const KNOB_TURN = 96, SHOW_MS = 1500;
   /** the conductor's controls per slot -> the lower row's 8 lights on the scene page: null (nothing) | { slot, on } */
   function buttonLights(bySlot) {
     const out = new Array(8).fill(null);
@@ -294,6 +304,7 @@
       send([QUERY_CH, MODE_CC, 0]);
       ledSent = {}; linesSent = []; lastDisplayAt = -1e9; bookedBeat = null; knobSent = {}; sceneSent = {}; ctl.ledError = null;
       if (ctl.sysex) send(displayConfig(0x01));
+      if (ctl.sysex && relative) for (const t of controlTargets()) send(displayConfig(DISPLAY_QUIET, t));   // no pop-up over the words
       knobLeds();
     }
     function fix(kind, arg, eventTs) {
@@ -490,6 +501,7 @@
       if (input) input.onmidimessage = null;
       if (output) {
         if (ctl.sysex) send(displayConfig(0x00));
+        if (ctl.sysex && relative) for (const t of controlTargets()) send(displayConfig(DISPLAY_RESTORE, t));   // the device's pop-ups back
         for (const cc of LOWER) { send([FLASH_CH, cc, COLOUR.off]); send([BUTTON_CH, cc, COLOUR.off]); if (page === 'scene' && ctl.sysex) send(encoderLed(cc, KNOB_RGB.off)); }
         for (const cc of [...UPPER, ...panicCcs(), ...pageCcs()]) send([BUTTON_CH, cc, COLOUR.off]);
         if (ctl.sysex) for (const cc of [...Array.from({ length: KNOBS * rings }, (_, i) => KNOB_CCS[0] + i), ...SLOT_BUTTON_CCS, ...sourceCcs()]) send(encoderLed(cc, KNOB_RGB.off));
@@ -502,7 +514,7 @@
   }
 
   const api = { create, decode, leds, displayLines, encoderLed, knobColours, buttonLights, buttonLed,
-    MAP: { KNOB_RGB, LED_RGB, SYSEX, SLOT_BUTTON_RGB, SLOT_BUTTON_CCS, LOWER, UPPER, HOLD_CC, AUTO_HOLD_CC, COLOUR, FLASH_CH, BUTTON_CH, FEATURE_CH, QUERY_CH, DAW_ON, DAW_OFF, MODE_CC, DISPLAY_TARGET, ACTIONS, BEAT_ON, RESTART_HOLD_MS, POT_CH, KNOB_CCS, FADER_CCS, SLOT_CCS,
+    MAP: { KNOB_RGB, LED_RGB, SYSEX, SLOT_BUTTON_RGB, SLOT_BUTTON_CCS, LOWER, UPPER, HOLD_CC, AUTO_HOLD_CC, COLOUR, FLASH_CH, BUTTON_CH, FEATURE_CH, QUERY_CH, DAW_ON, DAW_OFF, MODE_CC, DISPLAY_TARGET, CONTROL_TARGETS, DISPLAY_QUIET, DISPLAY_RESTORE, ACTIONS, BEAT_ON, RESTART_HOLD_MS, POT_CH, KNOB_CCS, FADER_CCS, SLOT_CCS,
       SOURCE_CCS, SOURCE_BUTTON_RGB, SOURCE_BUTTON_CCS, RECORD_CC, PLAY_CC, PANIC_CCS, PANIC_LED_CCS, PAGE_CCS, PAGE_LED_CCS, PAGE_KEY, PAGE_LIT, BUTTON_DIM, BUTTON_PALETTE,
       RELATIVE_ON, RELATIVE_OFF, STEP_CCS, PIVOT, STEP_MAX, ROWS, RINGS, KNOB_TURN, SHOW_MS } };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

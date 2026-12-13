@@ -18,6 +18,9 @@
 -->
 <style>
 html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+/* nothing to select: a double click selected the layers and Chrome painted the selection as a grey wash over the
+   whole picture (13 Dec, 'super bright'; on main too) */
+html, body, #layers, iframe.layer { -webkit-user-select: none; user-select: none; }
 body.idle, body.idle * { cursor: none; }
 #layers { position: fixed; inset: 0; background: #000; isolation: isolate; }
 /* never display:none or visibility:hidden: a layer at 0 keeps running. The frames take no mouse, so a click and the

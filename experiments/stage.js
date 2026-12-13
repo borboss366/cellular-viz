@@ -22,7 +22,11 @@
 //   StageLib.slotSrc(slot, q) -> 'slot.html?slot=A&...'
 //   StageLib.ramp(level, to, t) / eased(ramp, t): the linear ease
 //   StageLib.create({ doc, win, search, channel, now, raf, setInterval, clearInterval, setTimeout, clearTimeout })
-//     -> { levels, target, blend, layers, onMessage(msg), tick(t), onKey(e), qa, stop() }
+//     -> { levels, target, blend, layers, onMessage(msg), tick(t), onKey(e), giveFocus(), passKey(e), qa, stop() }
+// No click on the stage after setup (the user, 10 Dec). A click still goes fullscreen, then gives the focus back to the
+// scene in front (the slot with the higher level); a key the stage's own page hears that is not F or W goes on to that
+// scene as the same keydown / keyup, so a scene's keys work after a click. W opens the monitor only before F: opening a
+// window ends the stage's fullscreen (measured on the Mac, 13 Dec), so during the show it does nothing.
 (function (root) {
   'use strict';
   const SLOTS = ['A', 'B'];
@@ -89,7 +93,7 @@
     const levels = { a: q.a, b: q.b }, target = { a: q.a, b: q.b };
     const ramps = { a: ramp(q.a, q.a, now(), 0), b: ramp(q.b, q.b, now(), 0) };
     const shown = { a: null, b: null };   // the opacity last written, so a still level writes nothing
-    let mixes = 0, ignored = 0, asks = 0, frames = 0, stopped = false, rafId = null, idleT = null, monitor = null;
+    let mixes = 0, ignored = 0, asks = 0, passed = 0, frames = 0, stopped = false, rafId = null, idleT = null, monitor = null;
     const hooked = typeof WeakSet === 'function' ? new WeakSet() : null;
 
     const layers = {};
@@ -150,11 +154,46 @@
       if (!e || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return false;
       const k = String(e.key || '').toLowerCase();
       if (k === 'f') fullscreen();
-      else if (k === MONITOR.key) openMonitor();
+      // opening a window ends the stage's fullscreen (measured on the Mac, 13 Dec): during the show W does nothing; the
+      // monitor is opened at setup, before F (the user's rule, 10 Dec: no click on the stage after setup)
+      else if (k === MONITOR.key) { if (!doc.fullscreenElement) openMonitor(); }
       else return false;
       if (e.preventDefault) e.preventDefault();
       return true;
     }
+    // the scene in front: the slot with the higher level (A on a tie), and its scene's window
+    function front() { return (target.b > target.a ? 'B' : 'A'); }
+    function sceneWindow(slot) {
+      let w = null, s = null;
+      try { w = layers[slot].contentWindow; } catch (e) { w = null; }
+      try { const f = w && w.document && w.document.querySelector('iframe.scene'); s = f ? f.contentWindow : null; } catch (e) { s = null; }
+      return s || w;
+    }
+    // a click takes the focus to the stage's own page, where only F and W are heard (10 Dec: Aurora's Z and X went
+    // nowhere after a click): the focus goes back to the scene in front, as slot.js gives it on a load
+    function giveFocus() {
+      const w = sceneWindow(front());
+      try { if (w && w.focus) { w.focus(); return true; } } catch (e) {}
+      return false;
+    }
+    // a key the stage's own page hears that is not its own (F, W) goes on to the scene in front, then the focus does too
+    function passKey(e) {
+      if (!e || e.ctrlKey || e.metaKey || e.altKey) return false;
+      const w = sceneWindow(front());
+      let sent = false;
+      try {
+        const K = w && w.KeyboardEvent, d = w && w.document;
+        if (K && d) {
+          d.dispatchEvent(new K(e.type, { key: e.key, code: e.code, keyCode: e.keyCode, which: e.which, shiftKey: !!e.shiftKey,
+            repeat: !!e.repeat, location: e.location || 0, bubbles: true, cancelable: true }));
+          sent = true; passed++;
+        }
+      } catch (e2) { sent = false; }
+      if (sent && e.type === 'keydown') giveFocus();
+      return sent;
+    }
+    function onStageKey(e) { if (!onKey(e) && e && e.type === 'keydown') passKey(e); }
+    function onStageKeyUp(e) { if (!e || String(e.key || '').toLowerCase() === 'f' || String(e.key || '').toLowerCase() === MONITOR.key) return; passKey(e); }
     // the slots and their scenes take the focus (slot.js focuses each new scene), so F and W are heard in every frame
     // of the stage: each layer's window and its current scene's window, hooked once each
     function hookFrames() {
@@ -178,9 +217,9 @@
     }
     const onFs = () => { if (doc.body && doc.body.classList) doc.body.classList.toggle('fs', !!doc.fullscreenElement); };
 
-    if (win && win.addEventListener) win.addEventListener('keydown', onKey, true);
+    if (win && win.addEventListener) { win.addEventListener('keydown', onStageKey, true); win.addEventListener('keyup', onStageKeyUp, true); }
     if (doc.addEventListener) {
-      doc.addEventListener('click', e => { if (button && e && e.target === button) return; fullscreen(); });
+      doc.addEventListener('click', e => { if (button && e && e.target === button) return; fullscreen(); giveFocus(); });
       doc.addEventListener('mousemove', wake);
       doc.addEventListener('fullscreenchange', onFs);
     }
@@ -194,9 +233,9 @@
 
     const api = {
       levels, target, blend: q.blend, layers,
-      onMessage, tick, onKey, ask, openMonitor,
+      onMessage, tick, onKey, ask, openMonitor, giveFocus, passKey,
       get qa() {
-        return { levels: { ...levels }, target: { ...target }, blend: q.blend, mixes, ignored, asks, frames,
+        return { levels: { ...levels }, target: { ...target }, blend: q.blend, mixes, ignored, asks, frames, passed,
           src: { A: layers.A.src, B: layers.B.src }, monitorOpen: !!(monitor && !monitor.closed) };
       },
       stop() { stopped = true; if (rafId !== null) caf(rafId); clearI(hookI); if (idleT !== null) clearT(idleT); },

@@ -87,6 +87,11 @@ mode on connect and disables it on unload.
 - **Bitmap:** `F0h 00h 20h 29h 02h 15h 09h <target> <1216 bytes> F7h`, 19 bytes × 64 rows for the 128×64 screen, 7 pixels
   per byte, highest bit leftmost. The guide prints the terminator as `7Fh`, most likely a typo for F7h. An ack message
   follows that is "suitable for timing fluid animations". The device holds one bitmap in memory at a time.
+- **Checked on the hardware (13 Dec):** each control's temporary display (05h-24h) pops up over 35h on touch and
+  change, so a page's words on 35h never show while a control moves. What turns the pop-up off is a config with neither
+  auto-show bit, **`04h <target> 01h`**; `00h` only hides what is up, the overlay 36h blinks under the pop-up, and words
+  sent to the control's own target (config 61h) did not show. `64h` (auto-show on touch and change, name + number) gives
+  the pop-up back. `experiments/midi-controller.js` does both, on connect and on stop.
 - **To check on hardware:** the guide gives **20h** (stationary) and **21h** (global temporary) as the bitmap targets,
   while the text targets are **35h/36h**.
 

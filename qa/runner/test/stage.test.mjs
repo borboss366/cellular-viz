@@ -178,12 +178,56 @@ test('stage.js: F and a click go fullscreen, W and the button open the monitor w
   assert.ok(!W.body.classes.has('idle'));
 });
 
+// a fake scene window inside a layer: it records the keys dispatched to its document and its focus
+function sceneIn(W, slot) {
+  const got = [], sw = { focused: 0, focus() { this.focused++; } };
+  sw.KeyboardEvent = class { constructor(type, init) { Object.assign(this, init, { type }); } };
+  sw.document = { dispatchEvent: e => { got.push([e.type, e.key, !!e.shiftKey]); return true; } };
+  const sceneFrame = { contentWindow: sw };
+  W.s.layers[slot].contentWindow = { document: { querySelector: sel => (sel === 'iframe.scene' ? sceneFrame : null) } };
+  return { sw, got };
+}
+
+test('stage.js: no click after setup (10 Dec): a click gives the focus back to the scene in front; the stage passes a scene key on', () => {
+  const W = world();
+  const A = sceneIn(W, 'A'), B = sceneIn(W, 'B');
+  const fire = (type, k, more = {}) => { const e = { type, key: k, code: 'Key' + k.toUpperCase(), preventDefault() { e.prevented = true; }, ...more }; W.win.fire(type, e); return e; };
+  W.doc.fire('click', { target: W.layers });
+  assert.equal(W.fsReq(), 1, 'the click still goes fullscreen');
+  assert.equal(A.sw.focused, 1, 'the focus goes back to the scene in front (A at the start)');
+  assert.equal(B.sw.focused, 0);
+  // Aurora's Z and X, 10 Dec: heard by the stage's page after a click; now the scene gets them, down and up
+  fire('keydown', 'z'); fire('keyup', 'z'); fire('keydown', 'X', { shiftKey: true });
+  assert.deepEqual(A.got, [['keydown', 'z', false], ['keyup', 'z', false], ['keydown', 'X', true]]);
+  assert.equal(W.s.qa.passed, 3);
+  // F and W stay the stage's; Cmd/Ctrl keys stay the browser's
+  fire('keydown', 'f'); fire('keyup', 'f'); fire('keydown', 'r', { metaKey: true });
+  assert.equal(A.got.length, 3, 'F, its keyup and Cmd+R are not passed on');
+  // B in front once its level is higher
+  W.send({ type: 'mix', v: 1, a: 0.2, b: 0.9 });
+  fire('keydown', 'c');
+  assert.deepEqual(B.got, [['keydown', 'c', false]]);
+  assert.equal(B.sw.focused, 1, 'and the focus follows the key');
+});
+
+test('stage.js: W opens the monitor only before fullscreen: a window would end the stage\'s fullscreen (13 Dec)', () => {
+  const W = world();
+  const key = k => { const e = { type: 'keydown', key: k, preventDefault() { e.prevented = true; } }; W.win.fire('keydown', e); return e; };
+  W.doc.fullscreenElement = W.doc.documentElement;
+  assert.ok(key('w').prevented, 'the key is still the stage\'s: not passed to the scene');
+  assert.equal(W.opened.length, 0, 'nothing opens during the show');
+  W.doc.fullscreenElement = null;
+  key('w');
+  assert.equal(W.opened.length, 1, 'at setup it opens');
+});
+
 test('stage.html: window.__stage has the interface\'s shape; plain ASCII (#205)', () => {
   const html = fs.readFileSync(path.join(EX, 'stage.html'), 'utf8');
   assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(html), 'stage.html is plain ASCII');
   assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(fs.readFileSync(path.join(EX, 'stage.js'), 'utf8')), 'stage.js is plain ASCII');
   assert.ok(/<script src="stage\.js"><\/script>/.test(html));
   const layerCss = /#layers iframe\.layer \{([^}]*)\}/.exec(html);
+  assert.match(html, /html, body, #layers, iframe\.layer \{ -webkit-user-select: none; user-select: none; \}/, 'nothing to select: a double click once washed the picture grey (13 Dec)');
   assert.ok(layerCss && /pointer-events: none/.test(layerCss[1]) && !/display:\s*none|visibility/.test(layerCss[1]), 'a layer is never hidden; it takes no mouse');
   const inline = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
   assert.equal(inline.length, 1);

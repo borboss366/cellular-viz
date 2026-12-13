@@ -156,7 +156,8 @@ test('controls 3, the conductor: a knob\'s slot and control, the knob turn, the 
   assert.equal(C.knobTurnOf('', '40'), 40);
   assert.equal(C.knobTurnOf('?knobTurn=2', null), C.KNOB_TURN_MIN);
   assert.equal(C.knobTurnOf('?knobTurn=x', 'y'), C.KNOB_TURN);
-  assert.equal(C.KNOB_TURN, 64, 'the proposed start: a full sweep is 64 slow steps or 16 fast ones; the user sets it by feel');
+  assert.equal(C.KNOB_TURN, 96, 'the user, 13 Dec, at the controller: "lets do 96"');
+  assert.equal(M.MAP.KNOB_TURN, C.KNOB_TURN, 'the controller and the conductor agree on the default');
   assert.deepEqual(C.fadersFrom(JSON.stringify([0, 0.5, 1, null, 2, 'x', -1, 0.25])), [0, 0.5, 1, null, null, null, null, 0.25]);
   assert.deepEqual(C.fadersFrom('nope'), new Array(8).fill(null));
   const bySlot = { A: C.controlsFrom({ type: 'controls', slot: 'A', controls: [{ knob: 1, name: 'speed', control: 'knob1', value: 0.62 }, { knob: 2, name: 'colours', control: 'knob2', value: 'warm' }],
@@ -240,4 +241,24 @@ test('controls 3, over conduct-serve (review #501): a scene that hears the chann
     const late = []; relay.pass(JSON.stringify({ type: 'resync', v: 1 }), m => late.push(typeof m === 'string' ? JSON.parse(m) : m));
     assert.ok(late.some(m => m.type === 'faders' && m.late && m.faders[1] === 0.8), 'faders in the late state');
   });
+});
+
+test('controls 3, the display (13 Dec, tried at the controller): each control\'s own pop-up off while the conductor runs, back on stop', async () => {
+  const SX = 'f0 00 20 29 02 15';
+  const cfg = (t, c) => `${SX} 04 ${t} ${c} f7`;
+  const has = (dev, h) => dev.sent.some(b => hex(b) === h);
+  const targets = Array.from({ length: 0x24 - 0x05 + 1 }, (_, i) => (0x05 + i).toString(16).padStart(2, '0'));
+  assert.equal(targets.length, 32, '8 faders and 24 knobs');
+  const { ctl, dev, advance } = await rig();
+  for (const t of targets) assert.ok(has(dev, cfg(t, '01')), `on connect: ${t} arrangement 1, no auto-show`);
+  ctl.show('A glint', '0.98'); dev.sent.length = 0; advance(300); ctl.tick();
+  assert.ok(has(dev, `${SX} 06 35 00 ${hex([...'A glint'].map(c => c.charCodeAt(0)))} f7`), 'the words on 35h, as before');
+  dev.sent.length = 0; ctl.stop();
+  const idx = targets.map(t => dev.sent.findIndex(b => hex(b) === cfg(t, '64')));
+  assert.ok(idx.every(i => i >= 0), 'on stop: each control\'s pop-up back (64h)');
+  assert.ok(dev.sent.findIndex(b => hex(b) === hex(M.MAP.DAW_OFF)) > Math.max(...idx), 'before DAW mode off');
+  // a page that takes no steps (the beat page's proof, other pages) leaves the controls' displays alone
+  const plain = await rig({ noStep: true });
+  plain.ctl.stop();
+  assert.ok(!plain.dev.sent.some(b => b[6] === 0x04 && b[7] >= 0x05 && b[7] <= 0x24));
 });
