@@ -13,9 +13,9 @@ const read = f => fs.readFileSync(path.join(REPO, f), 'utf8');
 test('cv-runner: the image has what the QA needs and nothing of Puggie\'s', () => {
   const cf = read('qa/runner/cv-runner.Containerfile');
   assert.match(cf, /^FROM docker\.io\/library\/node:26-bookworm-slim$/m, 'Node 26 in the image');
-  for (const p of ['git', 'gh', 'ca-certificates', 'fontconfig', 'fonts-dejavu-core', 'libatomic1', 'libnss3', 'libgbm1', 'libegl1', 'libgl1-mesa-dri'])
+  for (const p of ['git', 'gh', 'ca-certificates', 'fontconfig', 'fonts-dejavu-core', 'libatomic1', 'python3', 'libnss3', 'libgbm1', 'libegl1', 'libgl1-mesa-dri'])
     assert.match(cf, new RegExp(`\\s${p.replace(/[.+]/g, '\\$&')}(\\s|$)`), p);
-  assert.doesNotMatch(cf, /slopbot|ripgrep|python3|openssh/, 'nothing of Puggie\'s');
+  assert.doesNotMatch(cf, /slopbot|ripgrep|openssh/, 'nothing of Puggie\'s');
 });
 
 test('cv-runner: the unit starts the container at boot; the env file only names it', () => {

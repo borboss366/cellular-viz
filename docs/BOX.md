@@ -33,8 +33,8 @@ the container through Unix sockets in the bind-mounted folder, so
 they do not depend on which container serves them.
 
 The image is `qa/runner/cv-runner.Containerfile` (Node 26, git, gh,
-Chromium's libraries and fonts, Mesa, libatomic1; nothing of
-Puggie's). Building and creating it: `qa/runner/README.md`, "The
+Chromium's libraries and fonts, Mesa, libatomic1, python3 for
+beatd's tests; nothing of Puggie's). Building and creating it: `qa/runner/README.md`, "The
 runner's container". It sees the same things Puggie's container saw:
 the one bind mount `/home/puggie/pi-durable-worker` at the same path,
 the same `HOME` (the `gh` login, `~/node-26`, `~/qa-libs`, the

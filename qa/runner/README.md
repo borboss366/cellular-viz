@@ -334,7 +334,7 @@ Try one round by hand first, inside the container: `node qa/runner/runner.mjs --
 
 Since 13 Dec the runner, the viewer, test-pr and the conductor's page server run in their own container, `cv-runner`,
 not in Puggie's. Its image is [cv-runner.Containerfile](cv-runner.Containerfile): Node 26, git, gh, Chromium's
-libraries and fonts, Mesa for the GPU, libatomic1, and nothing of Puggie's. Its main process is `sleep infinity`; the
+libraries and fonts, Mesa for the GPU, libatomic1, python3 (beatd's tests), and nothing of Puggie's. Its main process is `sleep infinity`; the
 work arrives by `podman exec` from the host units (`CONTAINER=cv-runner` in `~/.config/cellular-viz-runner.env`).
 It sees what Puggie's container saw: the one bind mount `/home/puggie/pi-durable-worker` at the same path, the same
 `HOME` (`.../home`: the gh login, git identity, `~/node-26`, `~/qa-libs`, the Playwright browsers), the same user
