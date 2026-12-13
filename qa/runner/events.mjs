@@ -1,5 +1,5 @@
 // Build events for QA box's folder trigger (VIZ evangelist + QA box, 1 Nov): one small JSON file per event in
-// QA_EVENTS_DIR (/home/puggie/pi-durable-worker/data/scratch/c14/qa-events on the box), so QA box hears about a build
+// QA_EVENTS_DIR (/home/puggie/pi-durable-worker/data/scratch/c2/qa-events on the box), so QA box hears about a build
 // without polling. Unset QA_EVENTS_DIR = no events.
 //   finished   a build (page, experiment or swipe-only) finished: its status, gates, report and swipe
 //   discarded  a run was thrown away (GPU contended, #144) and requeued, or given up after 3

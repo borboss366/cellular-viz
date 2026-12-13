@@ -56,10 +56,9 @@ commands, never by editing files on it.
 ## What only Puggie knows: the hand-over
 
 Filled by Puggie's last task on 13 Dec 2026: VIZ dev wrote it from
-Orchestrator's and QA box's notes, checked against the repo. Where
-the notes and the repo do not agree, the item says so and names what
-to look at on the box. "Not checked" means nobody looked at the box
-for that line.
+Orchestrator's and QA box's notes, checked against the repo. QA box
+confirmed the events folder, the conductor and the state of
+`QA_HOME` on the box itself.
 
 ### What the agents did by hand
 
@@ -116,9 +115,8 @@ No script or timer does these:
   `test`) into `QA_EVENTS_DIR` from the env file. QA box's folder
   trigger read them. `qa/emit-test-event.sh` writes a test event to
   check that trigger.
-  - Path: the notes say `/home/puggie/pi-durable-worker/data/scratch/c2/qa-events/`,
-    but the comment in `events.mjs` says `.../scratch/c14/qa-events`.
-    `QA_EVENTS_DIR` in the env file decides. Not checked.
+  - Path: `/home/puggie/pi-durable-worker/data/scratch/c2/qa-events/`
+    (`QA_EVENTS_DIR` in the env file; QA box confirmed it on 13 Dec).
   - If nobody reads them, nothing breaks. The folder keeps the newest
     500 events and none older than 14 days.
 - Board (`qa/runner/board.mjs`): after every build and merge, the
@@ -151,15 +149,15 @@ No script or timer does these:
   themselves.
 - The conductor does **not** come back by itself. `conductor.sh` is
   started by hand before a session (`qa/runner/README.md`, "Conductor
-  page"). The notes said it does come back. The repo says it does
-  not, so check `:8790` after a reboot before a session.
+  page"); QA box confirmed this on 13 Dec. After a reboot, start it
+  before a session and check `:8790`.
 
 ### In progress on 13 Dec
 
 - No open PR has `qa-ready` or `runner-test`, so the runner's queue
   is empty.
-- Report commits in `QA_HOME` that were never pushed may be waiting
-  there. Not checked.
+- `QA_HOME` has no unpushed commits, only untracked run artifacts
+  (QA box, 13 Dec).
 
 ### Stopping the agents, not the container
 
