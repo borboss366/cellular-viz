@@ -14,25 +14,49 @@ page, "the hand-over").
 
 ## What runs there, with nobody watching
 
-All of it runs **inside one container, `pi-durable-worker`**, as the
-user `puggie`. The container was Puggie's home and is still the
-tests' home.
-
-> **Stopping the agents must not stop or remove that container.**
-> The runner, the test timer and the viewer are started inside it
-> (`podman exec …`). No container, no tests.
+Since 13 Dec all of it runs **inside the runner's own container,
+`cv-runner`**, as the user `puggie`. Until then it ran in Puggie's
+container (`puggie-worker`), which is still on the box, untouched,
+and is the rollback (below).
 
 | What | How it is started | What it does |
 |---|---|---|
+| The runner's container | host user unit `cv-runner.service` (`podman start -a cv-runner`), enabled; the container has `--restart unless-stopped` | Holds the work. Its main process only keeps it alive (`sleep infinity`); the work arrives by `podman exec` from the units below. |
 | The QA runner | `cellular-viz-runner.service`, restarts itself | Watches pull requests. For one labelled `qa-ready` it runs the page checks from the pull request's `qa/experiments/<n>.json` on the GPU, posts the result as a comment, takes the label off. Merges a passing test-set scene by itself (`qa/runner/test-set.mjs`). |
 | The test run | `cellular-viz-test-pr.timer`, every 5 minutes | Takes the oldest pull request labelled `runner-test`, runs the node tests and the syntax check in a scratch clone, posts the result, takes the label off. |
-| The viewer | `cellular-viz-viewer.service`, port 8787 on the home network | Reports, builds and the swipe comparison of each run. |
-| The conductor's page server | by hand: `qa/runner/conductor.sh`, port 8790 through the tunnel | Serves the show's pages from the runner's clone. **Goes away** when the show is served from the Mac (`docs/CELLULAR_VIZ_BRIEF_SETS.md`, stage 2). |
+| The viewer | `cellular-viz-viewer.service`; port 8787 on the home network through `qa-viewer-proxy.socket` | Reports, builds and the swipe comparison of each run. |
+| The conductor's page server | by hand: `qa/runner/conductor.sh` in `cv-runner`, port 8790 through `cellular-viz-conductor.socket` and the tunnel | Serves the show's pages from the runner's clone. **Goes away** when the show is served from the Mac (`docs/CELLULAR_VIZ_BRIEF_SETS.md`, stage 2). |
+
+The three cellular-viz units name the container only through
+`CONTAINER=` in `~/.config/cellular-viz-runner.env`. The ports reach
+the container through Unix sockets in the bind-mounted folder, so
+they do not depend on which container serves them.
+
+The image is `qa/runner/cv-runner.Containerfile` (Node 26, git, gh,
+Chromium's libraries and fonts, Mesa, libatomic1, python3 for
+beatd's tests; nothing of Puggie's). Building and creating it: `qa/runner/README.md`, "The
+runner's container". It sees the same things Puggie's container saw:
+the one bind mount `/home/puggie/pi-durable-worker` at the same path,
+the same `HOME` (the `gh` login, `~/node-26`, `~/qa-libs`, the
+Playwright browsers live there), the same user (`--userns=keep-id`),
+and the GPU (`/dev/dri/renderD128` with the render group) from the
+user's `~/.config/containers/containers.conf`, which applies to every
+container of this user.
+
+**Rollback** (back to Puggie's container, one line on the box). Stop
+first, then change the name: a unit's stop command reads the env file
+anew, so after the edit it would look for the runner in the wrong
+container.
+
+```
+systemctl --user stop cellular-viz-runner cellular-viz-viewer cellular-viz-test-pr.timer && sed -i 's/^CONTAINER=.*/CONTAINER=puggie-worker/' ~/.config/cellular-viz-runner.env && systemctl --user start cellular-viz-runner cellular-viz-viewer cellular-viz-test-pr.timer
+```
 
 The runner's code is the repo's own `qa/runner/`, run from **the
 runner's clone** on the box. That clone moves only when
-`qa/update-runner.sh` is run inside the container: it pulls `main`
-and restarts the runner and the viewer.
+`qa/update-runner.sh` is run inside the container
+(`podman exec --env-file ~/.config/cellular-viz-runner.env cv-runner sh <RUNNER_HOME>/qa/update-runner.sh`):
+it pulls `main` and restarts the runner and the viewer.
 
 Settings and private paths are in
 `~/.config/cellular-viz-runner.env` on the box, never in git.
@@ -40,7 +64,31 @@ Settings and private paths are in
 Other things on the box that are not ours to manage from the repo:
 WireGuard (the home VPN), ollama (it shares the one GPU: while a
 model is loaded, GPU runs wait and time-bound tests fail, as on
-8 Dec).
+8 Dec and 12 Dec).
+
+### What still depends on Puggie
+
+Nothing that runs. The tests need neither Puggie's container, its
+unit, its worker nor its image. What is left of Puggie is only names
+and places:
+
+- the folder `/home/puggie/pi-durable-worker` (the bind mount: the
+  runner's clone, the QA tree, the private data, `HOME`) and the user
+  `puggie` own everything; moving them is a separate job;
+- `puggie-worker` and the unit `pi-durable-worker` stay as the
+  rollback until the user removes them himself.
+
+### Housekeeping
+
+- Old run folders: `sh qa/prune-runs.sh` (from the runner's clone,
+  in the container, `QA_HOME` set) lists the runs older than 30 days,
+  keeping each scene's newest; `--delete` deletes them. It never
+  leaves the QA tree's run folders and refuses anything under
+  `qa-audio`.
+- The runner no longer commits its reports in `QA_HOME`
+  (`RUNNER_COMMIT`, off by default since 13 Dec): nobody pushed them
+  after the agents stopped. The report files are still written, and
+  the viewer reads them.
 
 ## Who looks after it now
 
@@ -99,14 +147,14 @@ No script or timer does these:
 
 - Where: `/home/puggie/pi-durable-worker/data/scratch/c14/cellular-viz/`
   (a clone of this repo, separate from the runner's clone).
-- After each build the runner commits the reports there. Its log says
-  "reports of viz-N-R committed as SHA (not pushed)".
+- Until 13 Dec, after each build the runner committed the reports
+  there ("reports of viz-N-R committed as SHA (not pushed)"). Since
+  13 Dec it does not (`RUNNER_COMMIT`, off by default); the files are
+  still written.
   `qa/commit-reports.sh` commits leftover reports and
   `qa/commit-checks.sh` commits check results, both by hand.
-- With no agent: the runner still commits, but nothing pushes. The
-  commits pile up in `QA_HOME`. Results still reach the PR comments
-  and the viewer (:8787), so nothing breaks. Only the reports'
-  history in git stops.
+- Results reach the PR comments and the viewer (:8787) either way.
+  Only the reports' history in git stopped.
 
 ### The board and the events
 
@@ -140,17 +188,21 @@ No script or timer does these:
 
 ### After the box reboots
 
-- The container `puggie-worker` is created with
-  `--restart unless-stopped` and started by the host's user unit
-  `pi-durable-worker` (linger is on, so user units start at boot).
-  The command is in `qa/runner/README.md`, "The worker container".
+- Linger is on for `puggie`, so user units start at boot.
+- `cv-runner.service` starts the container `cv-runner` (and the
+  container has `--restart unless-stopped`).
 - Runner, viewer and test timer: their host units (`podman exec`,
   `Restart=always`) retry until the container is up, then start by
   themselves.
-- The conductor does **not** come back by itself. `conductor.sh` is
-  started by hand before a session (`qa/runner/README.md`, "Conductor
-  page"); QA box confirmed this on 13 Dec. After a reboot, start it
+- The ports: `qa-viewer-proxy.socket` (8787) and
+  `cellular-viz-conductor.socket` (8790) are socket units and need
+  nothing else.
+- The conductor's page server does **not** come back by itself.
+  `conductor.sh` is started by hand before a session
+  (`qa/runner/README.md`, "Conductor page"). After a reboot, start it
   before a session and check `:8790`.
+- Puggie's container still starts too (its unit
+  `pi-durable-worker`); the tests no longer use it.
 
 ### In progress on 13 Dec
 
@@ -163,13 +215,14 @@ No script or timer does these:
 
 The agents are not processes you stop on the box.
 
-- The container's main process is Puggie's worker
+- Puggie's container's main process is Puggie's worker
   (`node app/slopbot/main.mjs serve ...`), and QA box was a bot
   session inside it. Orchestrator and VIZ dev ran on the phone.
-- To stop them, delete or stop the bots in the Puggie app. The
-  worker and the container keep running.
-- **Do not** run `systemctl --user stop pi-durable-worker`,
-  `podman stop puggie-worker` or `podman rm puggie-worker`. Each of
-  them stops the runner, the viewer and test-pr with it.
+- To stop them, delete or stop the bots in the Puggie app.
+- Since 13 Dec the tests do not run in Puggie's container, so
+  stopping it no longer stops them. It is the rollback, though: leave
+  it until the user removes it himself.
+- **Do not** stop or remove `cv-runner` or disable its unit: that
+  stops the runner, the viewer and test-pr.
 - Check that the tests still run:
-  `systemctl --user status cellular-viz-runner cellular-viz-viewer cellular-viz-test-pr.timer`.
+  `systemctl --user status cv-runner cellular-viz-runner cellular-viz-viewer cellular-viz-test-pr.timer`.

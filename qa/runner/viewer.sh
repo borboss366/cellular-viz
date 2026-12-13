@@ -1,5 +1,5 @@
 #!/bin/sh
-# The QA viewer at :8787, for the cellular-viz-viewer systemd unit (inside Puggie's container, like the runner).
+# The QA viewer at :8787, for the cellular-viz-viewer systemd unit (inside the runner's container, cv-runner, like the runner).
 # It runs main's qa/serve.mjs from this clone (RUNNER_HOME, updated by qa/update-runner.sh) on QA box's data in QA_HOME
 # (runs, grades, builds). All logic lives here, so the unit file never has to change.
 #   sh viewer.sh          start (stops an older viewer and a stale socket first)

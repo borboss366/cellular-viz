@@ -89,7 +89,7 @@ and a note are saved to `verdicts.json` and written into `results.json` and
 `report.md`. Only those reports go to GitHub; videos stay on the box.
 LAN only, no login: don't expose the port to the internet.
 
-### Host side (once, on the box itself, outside Puggie's container)
+### Host side (once, on the box itself, outside the runner's container)
 
 Puggie's worker runs in rootless Podman with no published ports and no devices.
 `serve.mjs --socket /home/puggie/pi-durable-worker/data/qa-viewer.sock` listens

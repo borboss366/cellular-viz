@@ -13,8 +13,8 @@ GitHub (read only, anonymous)          the box
 
 ## The three commands QA box types
 
-All of them run inside Puggie's worker container (QA box's shell). `update-runner.sh` refuses on the host (exit 2, nothing
-pulled); from the host use `podman exec --env-file ~/.config/cellular-viz-runner.env pi-durable-worker sh <RUNNER_HOME>/qa/update-runner.sh`.
+All of them run inside the runner's container, `cv-runner`. `update-runner.sh` refuses on the host (exit 2, nothing
+pulled); from the host use `podman exec --env-file ~/.config/cellular-viz-runner.env cv-runner sh <RUNNER_HOME>/qa/update-runner.sh`.
 
 Always the same strings, so each needs approval once (RUNNER_HOME is the runner's own clone of main):
 
@@ -231,7 +231,8 @@ in test-set.json, so it is never listed. QA box runs it once the user approves i
 1. **Builds log:** `qa/builds.mjs` start → running → finish `--check <dir>` [`--swipe <url>`], and merged when the PR merges.
 2. **History:** `qa/history/<YYYY-MM-DD-HHMM>-runner-pr<N>-<page>.md` (build, result, report, swipe, GPU readings) and the
    same-name `.sh` with every command the runner ran for it, in order.
-3. **Reports commit** (`RUNNER_COMMIT=1`): a local commit in QA_HOME of only that build's `.md`/`.json` files, the history
+3. **Reports commit** (`RUNNER_COMMIT=1`, **off by default since 13 Dec**: with no agent nothing pushes them, so they only
+   piled up in QA_HOME; the report files are written either way and the viewer reads them): a local commit in QA_HOME of only that build's `.md`/`.json` files, the history
    entry and `qa/builds.json` (no stills, no videos). Other staged work in QA_HOME stays staged. The message comes from
    the results: `qa: #57 25-shape-shifter-2 @e046b75 failed 13/15 (viz-57-7)`, then the failed gates and where the
    report is. It never pushes: QA box's push command sends it.
@@ -329,35 +330,40 @@ as for the 8787 viewer), then `curl http://127.0.0.1:8788/api/status`.
 
 Try one round by hand first, inside the container: `node qa/runner/runner.mjs --once` (polls once, runs the queue, exits).
 
-## The worker container (`puggie-worker`)
+## The runner's container (`cv-runner`)
 
-Everything here runs inside Puggie's container (`podman exec ... puggie-worker`). Its image is built from Puggie's
-own `app/slopbot/kit/Containerfile` on the box; [puggie-worker.Containerfile](puggie-worker.Containerfile) is a copy of
-it, kept in this repo since 7 Dec so the packages the QA needs are written down: the fonts for headless Chromium and
-`libatomic1` for Node 26. Node 26 itself is not in the image: it lives in `/home/puggie/pi-durable-worker/home/node-26`
-(`$HOME/node-26` inside the container, test-pr.sh's default).
+Since 13 Dec the runner, the viewer, test-pr and the conductor's page server run in their own container, `cv-runner`,
+not in Puggie's. Its image is [cv-runner.Containerfile](cv-runner.Containerfile): Node 26, git, gh, Chromium's
+libraries and fonts, Mesa for the GPU, libatomic1, python3 (beatd's tests), and nothing of Puggie's. Its main process is `sleep infinity`; the
+work arrives by `podman exec` from the host units (`CONTAINER=cv-runner` in `~/.config/cellular-viz-runner.env`).
+It sees what Puggie's container saw: the one bind mount `/home/puggie/pi-durable-worker` at the same path, the same
+`HOME` (`.../home`: the gh login, git identity, `~/node-26`, `~/qa-libs`, the Playwright browsers), the same user
+(`--userns=keep-id`), and the GPU from the user's `~/.config/containers/containers.conf` (`/dev/dri/renderD128`, the
+render group kept), which applies to every container of this user.
 
-The two files must stay the same. If `setup.sh` rebuilds the image from a kit file without these packages, test-pr
-falls back to Node 22 (its comments then say `node: v22`) and Chromium has no fonts.
-
-Rebuild, as on 7 Dec, on the host as the normal user (the bot is down for a few seconds in step 3):
+Build and create, on the host as the normal user (nothing else stops):
 
 ```
-podman tag localhost/puggie-worker:latest localhost/puggie-worker:pre-rebuild          # 1. a rollback image
-podman build -t localhost/puggie-worker:latest -f qa/runner/puggie-worker.Containerfile qa/runner   # 2. nothing stops yet
-systemctl --user stop pi-durable-worker && podman rename puggie-worker puggie-worker-old             # 3. the swap
+podman build -t localhost/cv-runner:latest -f qa/runner/cv-runner.Containerfile qa/runner
 T=/home/puggie/pi-durable-worker
-podman create --name puggie-worker --init --userns=keep-id --restart unless-stopped -v "$T:$T" -w "$T" -e HOME="$T/home" \
-  localhost/puggie-worker:latest node "$T/app/slopbot/main.mjs" serve "$T/data" --config "$T/config.json"
-systemctl --user start pi-durable-worker
-podman exec puggie-worker sh -c '$HOME/node-26/bin/node --version'                    # 4. v26.x
+podman create --name cv-runner --init --userns=keep-id --restart unless-stopped -v "$T:$T" -w "$T" -e HOME="$T/home" \
+  localhost/cv-runner:latest sleep infinity
+cp qa/runner/cv-runner.service ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now cv-runner
+podman exec cv-runner sh -c 'node --version; ls /dev/dri'          # v26.x, renderD128
 ```
 
-The options are `setup.sh`'s. Then the runner and the viewer restart by themselves (their units retry); the conductor
-needs `conductor.sh` again (above). Rollback: `podman rm -f puggie-worker && podman rename puggie-worker-old
-puggie-worker && podman tag localhost/puggie-worker:pre-rebuild localhost/puggie-worker:latest && systemctl --user
-start pi-durable-worker`. When the new one holds: `podman rm puggie-worker-old && podman rmi
-localhost/puggie-worker:pre-rebuild`.
+A rebuild: build the image again, then `podman rm -f cv-runner`, the same `podman create`, `systemctl --user restart
+cv-runner cellular-viz-runner cellular-viz-viewer cellular-viz-test-pr.timer` (with the queue empty, `qa/status.sh`).
+The conductor's page server is started again by hand (below).
+
+Rollback to Puggie's container (it is still there, untouched):
+`systemctl --user stop cellular-viz-runner cellular-viz-viewer cellular-viz-test-pr.timer && sed -i 's/^CONTAINER=.*/CONTAINER=puggie-worker/' ~/.config/cellular-viz-runner.env && systemctl --user start cellular-viz-runner cellular-viz-viewer cellular-viz-test-pr.timer`
+(stop before the edit: the units' stop commands read the env file anew).
+
+History: until 13 Dec everything ran in Puggie's worker container `puggie-worker` (started by the host unit
+`pi-durable-worker`), from Puggie's own image; [puggie-worker.Containerfile](puggie-worker.Containerfile) is the copy
+kept here since 7 Dec, when the fonts and libatomic1 were added by rebuilding that image. That rebuild (and its
+rollback) is in this file's git history before 13 Dec; it is not needed any more.
 
 ## Conductor page (:8790)
 
@@ -380,11 +386,11 @@ to it (the container publishes no ports). How to use the page: [qa/CONDUCTOR_GUI
 3. Before each session, start the server (`$RUNNER_HOME` is expanded inside the container, from the env file; its
    log is `conductor.log` in the runner state folder):
    ```
-   podman exec -d --env-file ~/.config/cellular-viz-runner.env pi-durable-worker sh -c 'sh "$RUNNER_HOME/qa/runner/conductor.sh"'
+   podman exec -d --env-file ~/.config/cellular-viz-runner.env cv-runner sh -c 'sh "$RUNNER_HOME/qa/runner/conductor.sh"'
    ```
    and afterwards, to stop it:
    ```
-   podman exec --env-file ~/.config/cellular-viz-runner.env pi-durable-worker sh -c 'sh "$RUNNER_HOME/qa/runner/conductor.sh" stop'
+   podman exec --env-file ~/.config/cellular-viz-runner.env cv-runner sh -c 'sh "$RUNNER_HOME/qa/runner/conductor.sh" stop'
    ```
 4. On the laptop: run `ssh -L 8790:localhost:8790 puggie@192.168.8.164`, then open http://localhost:8790/
 
