@@ -9,8 +9,8 @@ real GPU, unattended.
 
 What is written here was read from the repo's own files
 (`qa/runner/*.service`, `*.timer`, the scripts' headers). Where the
-repo cannot say, the line ends "**hand-over**": Puggie's last task
-fills those in (the end of this page).
+repo cannot say, Puggie's last task filled it in (the end of this
+page, "the hand-over").
 
 ## What runs there, with nobody watching
 
@@ -55,24 +55,121 @@ commands, never by editing files on it.
 
 ## What only Puggie knows: the hand-over
 
-To be filled by Puggie's last task, as facts:
+Filled by Puggie's last task on 13 Dec 2026: VIZ dev wrote it from
+Orchestrator's and QA box's notes, checked against the repo. QA box
+confirmed the events folder, the conductor and the state of
+`QA_HOME` on the box itself.
 
-- What the agents did **by hand** that no script or timer does
-  (for each: how often, and what happens if nobody does it).
-  **hand-over**
-- The private data folder: where it is, what is in it (recordings,
-  session logs, reference beats), what must never be committed, and
-  what in the repo reads from it. **hand-over**
-- The QA tree (`QA_HOME`): what is committed from it and by which
-  script (`commit-reports.sh`, `commit-checks.sh`), and whether that
-  still happens with no agent. **hand-over**
-- The board and the events (`board.mjs`, `events.mjs`,
-  `emit-test-event.sh`): who read them; whether anything breaks if
-  nobody does. **hand-over**
-- The `gh` login the runner posts and merges with, and what it may
-  do. **hand-over**
-- How the container is started after the box reboots, and whether
-  the conductor comes back by itself. **hand-over**
-- Anything in progress or half-done on the box today. **hand-over**
-- How to stop the agents without stopping the container, as exact
-  commands. **hand-over**
+### What the agents did by hand
+
+No script or timer does these:
+
+| Who | What | How often | If nobody does it |
+|---|---|---|---|
+| VIZ dev | Put `qa-ready` (page checks) and `runner-test` (node tests) on PRs | Every PR | The PR is not tested. Both runs start only from a label. |
+| VIZ dev | Merged a PR on the user's "Merge", pinned to the head sha the box tested (`PUT pulls/N/merge` with `sha`), then read `main` | On the user's word | Nothing merges. The runner merges only passing test-set scenes (below). |
+| VIZ dev | Opened "vehicle" PRs to test branches the box team did not own | Now and then | Those branches are not tested. |
+| QA box | Read the build events (below) and told Orchestrator the results | Every build | Nobody is told. The result comment on the PR is still posted. |
+| QA box | Ran `qa/update-runner.sh` after a runner change was merged | After each runner merge | The box keeps running the old runner code (see "What runs there"). |
+| QA box | Pushed the report commits in `QA_HOME` with its fixed push | After builds | The commits stay on the box, not pushed (below). |
+| QA box | Started `conductor.sh` before a listening session | Each session | No conductor page on :8790. |
+| Orchestrator | Gave out the jobs and relayed the user's "Merge" | All the time | Nothing. The Mac builders now do this. |
+
+### The private data folder
+
+- Where: `/home/puggie/pi-durable-worker/data/qa-audio/` (in the
+  bind-mounted folder, so the container sees the same path).
+- What is in it:
+  - `tracks/`: reference audio, beat grids, reference beats and votes
+    (about 1.6 GB).
+  - `sessions/`: conductor session recordings and logs (about 6.6 GB,
+    mode 600).
+  - `bakeoff/`: beat-tracker bake-off results (about 2.5 MB).
+  - `corpus-map.json`.
+- Never commit any of it: the music is copyrighted (R9) and the
+  files are large. Its paths live only in
+  `~/.config/cellular-viz-runner.env`.
+- What reads it:
+  - `qa/conduct-serve.mjs` through `conductor.sh` (`CONDUCTOR_TRACKS`,
+    `CONDUCTOR_SESSIONS`).
+  - The runner (`QA_AUDIO_DIR`, `qa/runner/audio.mjs`): audio checks
+    need the fixed tracks there and serve them only on 127.0.0.1.
+
+### The QA tree (`QA_HOME`)
+
+- Where: `/home/puggie/pi-durable-worker/data/scratch/c14/cellular-viz/`
+  (a clone of this repo, separate from the runner's clone).
+- After each build the runner commits the reports there. Its log says
+  "reports of viz-N-R committed as SHA (not pushed)".
+  `qa/commit-reports.sh` commits leftover reports and
+  `qa/commit-checks.sh` commits check results, both by hand.
+- With no agent: the runner still commits, but nothing pushes. The
+  commits pile up in `QA_HOME`. Results still reach the PR comments
+  and the viewer (:8787), so nothing breaks. Only the reports'
+  history in git stops.
+
+### The board and the events
+
+- Events (`qa/runner/events.mjs`): the runner writes one small JSON
+  file per build event (`waiting`, `finished`, `discarded`, `error`,
+  `test`) into `QA_EVENTS_DIR` from the env file. QA box's folder
+  trigger read them. `qa/emit-test-event.sh` writes a test event to
+  check that trigger.
+  - Path: `/home/puggie/pi-durable-worker/data/scratch/c2/qa-events/`
+    (`QA_EVENTS_DIR` in the env file; QA box confirmed it on 13 Dec).
+  - If nobody reads them, nothing breaks. The folder keeps the newest
+    500 events and none older than 14 days.
+- Board (`qa/runner/board.mjs`): after every build and merge, the
+  runner moves the PR's card on the GitHub project board (Project v2
+  #1 of borboss366): QA, In progress, Your review, Done. Nobody has
+  to read it. If the `gh` login loses its project scope, the moves
+  fail but builds go on.
+
+### The `gh` login
+
+- Account: `borboss366` (the user's own account). The runner,
+  test-pr and all the Puggie agents used it.
+- The runner and test-pr may:
+  - post result comments on PRs
+  - take the `qa-ready` and `runner-test` labels off
+  - move board cards (project scope)
+  - merge a passing test-set scene PR pinned to its sha, and write
+    `experiments/test-set.json` on `main` (`qa/test-pr.sh`)
+- The agents also used it to add labels, open PRs and merge on the
+  user's word. With the agents gone, only the scripts above use it.
+
+### After the box reboots
+
+- The container `puggie-worker` is created with
+  `--restart unless-stopped` and started by the host's user unit
+  `pi-durable-worker` (linger is on, so user units start at boot).
+  The command is in `qa/runner/README.md`, "The worker container".
+- Runner, viewer and test timer: their host units (`podman exec`,
+  `Restart=always`) retry until the container is up, then start by
+  themselves.
+- The conductor does **not** come back by itself. `conductor.sh` is
+  started by hand before a session (`qa/runner/README.md`, "Conductor
+  page"); QA box confirmed this on 13 Dec. After a reboot, start it
+  before a session and check `:8790`.
+
+### In progress on 13 Dec
+
+- No open PR has `qa-ready` or `runner-test`, so the runner's queue
+  is empty.
+- `QA_HOME` has no unpushed commits, only untracked run artifacts
+  (QA box, 13 Dec).
+
+### Stopping the agents, not the container
+
+The agents are not processes you stop on the box.
+
+- The container's main process is Puggie's worker
+  (`node app/slopbot/main.mjs serve ...`), and QA box was a bot
+  session inside it. Orchestrator and VIZ dev ran on the phone.
+- To stop them, delete or stop the bots in the Puggie app. The
+  worker and the container keep running.
+- **Do not** run `systemctl --user stop pi-durable-worker`,
+  `podman stop puggie-worker` or `podman rm puggie-worker`. Each of
+  them stops the runner, the viewer and test-pr with it.
+- Check that the tests still run:
+  `systemctl --user status cellular-viz-runner cellular-viz-viewer cellular-viz-test-pr.timer`.
