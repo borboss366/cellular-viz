@@ -229,8 +229,7 @@ made.
   runner's clone or the QA tree by hand. Code reaches the box by
   merge and `update-runner`, nothing else.
 - Stopping, restarting or removing the runner's container
-  `cv-runner`, Puggie's container `puggie-worker` (and its unit
-  `pi-durable-worker`), a systemd unit, WireGuard or ollama.
+  `cv-runner`, a systemd unit, WireGuard or ollama.
 - Reading out, copying or committing anything from the private data
   folder; changing the env file; touching the `gh` login.
 - Labels are put on your own pull requests from the Mac, as always,

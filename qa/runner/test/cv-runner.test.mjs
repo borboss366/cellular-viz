@@ -25,7 +25,7 @@ test('cv-runner: the unit starts the container at boot; the env file only names 
   assert.match(read('qa/runner/runner.env.example'), /^CONTAINER=cv-runner$/m);
   assert.match(read('qa/update-runner.sh'), /C=\$\{C:-cv-runner\}/);
   for (const f of ['docs/BOX.md', 'docs/AGENT_MAC_BUILDERS.md', 'qa/runner/README.md']) assert.match(read(f), /cv-runner/, f);
-  assert.match(read('docs/BOX.md'), /CONTAINER=puggie-worker/, 'BOX.md has the rollback line');
+  assert.doesNotMatch(read('docs/BOX.md') + read('qa/runner/README.md'), /CONTAINER=puggie-worker/, 'no rollback to a container that was removed (13 Dec)');
 });
 
 test('the runner commits its reports in QA_HOME only with RUNNER_COMMIT=1 (off by default, 13 Dec)', () => {
