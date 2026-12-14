@@ -3,10 +3,17 @@
 // session log. Separate from the QA viewer (qa/serve.mjs, the box's grading page): this one runs where the user plays,
 // on the laptop or the box, and listens on 127.0.0.1 unless told otherwise.
 //
-//   node qa/conduct-serve.mjs [--dir <tracks dir>] [--sessions <dir>] [--port 8790] [--host 127.0.0.1] [--socket <path>]
+//   node qa/conduct-serve.mjs [--dir <tracks dir> | --guest] [--sessions <dir>] [--port <n>] [--host 127.0.0.1] [--socket <path>]
+//     [--label mac|box]
 //     (R9: the folders also come from CONDUCTOR_TRACKS / CONDUCTOR_SESSIONS, env only, never committed)
 //     [--qa-home <dir>]: where the box's check results are, for the audition page (default QA_HOME, else this clone)
 //     → http://127.0.0.1:8790/  (opens experiments/clock-conductor.html)
+//   --guest: no tracks folder (the guest DJ plays from the rig): /api/tracks is [], /audio and /grid answer 404;
+//     --sessions is then required. --label: where the server runs, for /api/pin and /api/relay (task 7 item 3, no host
+//     names). The port: 8790 is the show's (docs/CELLULAR_VIZ_BRIEF_SETS.md, "A pinned set"; the user, 14 Dec). Only a
+//     pin (a folder with pin.json beside qa/, made by tools/pin-set.sh, served by tools/start-show.sh) may take it; a
+//     working copy defaults to 8791 and is refused 8790, so its stored settings (localStorage is per origin) never mix
+//     with the show's.
 //   --socket: listen on a Unix socket instead of TCP (a stale socket file is removed first; mode 0600). On the box the
 //     container publishes no ports, so qa/runner/conductor.sh puts it in the bind-mounted data folder and the host's
 //     cellular-viz-conductor.socket/.service (systemd-socket-proxyd) forward :8790 to it, like the 8787 viewer.
@@ -42,7 +49,11 @@
 //   GET  /relay?v=1 (WebSocket)  the beat relay (qa/beat-relay.mjs, docs/CELLULAR_VIZ_BRIEF_BEAT_SERVER.md task 1): what the
 //                                BroadcastChannel carries (clock, jumps, knobs, slot commands, controls, panic), passed
 //                                to every other page, with the latest state for a page that joins late
-//   GET  /api/relay              the relay's counts { version, clients, joined, left, in, out, rejected, slow, ... }
+//   GET  /api/relay              the relay's counts { version, label, clients, joined, left, in, out, rejected, slow, ... }
+//   GET  /api/pin                what this server serves: { pinned: true, name, set, commit, date, offsetProfile, label }
+//                                from the pin's pin.json (checked at start), else { pinned: false, commit, label } (the
+//                                commit of a git checkout, or null). The conductor and the monitor show it in one line.
+//   Every answer carries Cache-Control: no-store (a pin's pages must never come from another pin's cache).
 //   With the relay, every page (.html under /experiments/) comes with the cookie cvrelay=1: the shared clock opens the
 //   relay socket on it (experiments/shared-link.js), and pages served anywhere else (the QA viewer, GitHub Pages) do not.
 // The tracks are read, never copied or listed outside this server; the session logs stay in the sessions folder
@@ -51,6 +62,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
 import { sourceTracks, audioDir } from './runner/audio.mjs';
 import { loadMap } from './corpus.mjs';
 import { checkRecord } from './conduct-score.mjs';
@@ -72,6 +84,7 @@ export const EXPERIMENT_DIRS = ['host'];
 
 /** the playable list: source tracks (corpus ids from the map) then the built mixes in renders/ (id = mix name) */
 export function listTracks(dir) {
+  if (!dir) return [];  // guest mode: no tracks folder
   let map = { tracks: {} };
   try { map = loadMap(dir); } catch { /* a broken map: no ids */ }
   const idOf = Object.fromEntries(Object.entries(map.tracks || {}).map(([id, stem]) => [stem, id]));
@@ -90,13 +103,55 @@ function sendFile(req, res, file, type, extra = {}) {
   const head = { 'content-type': type || TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-store', ...extra };
   if (range && (range[1] || range[2])) {
     let a = range[1] ? +range[1] : st.size - +range[2], b = range[1] && range[2] ? +range[2] : st.size - 1;
-    if (!(a >= 0 && a <= b && b < st.size)) { res.writeHead(416, { 'content-range': `bytes */${st.size}` }); return res.end(); }
+    if (!(a >= 0 && a <= b && b < st.size)) { res.writeHead(416, { 'content-range': `bytes */${st.size}`, 'cache-control': 'no-store' }); return res.end(); }
     res.writeHead(206, { ...head, 'content-range': `bytes ${a}-${b}/${st.size}`, 'content-length': b - a + 1 });
     return req.method === 'HEAD' ? res.end() : fs.createReadStream(file, { start: a, end: b }).pipe(res);
   }
   res.writeHead(200, { ...head, 'content-length': st.size });
   return req.method === 'HEAD' ? res.end() : fs.createReadStream(file).pipe(res);
 }
+export const SHOW_PORT = 8790, DEV_PORT = 8791;
+export const PIN_NAME = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
+const HEX = /^[0-9a-f]{7,40}$/, DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** a pin.json → the problems ([] when it is one tools/pin-set.sh writes) */
+export function checkPin(p) {
+  const e = [];
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return ['not an object'];
+  if (p.version !== 1) e.push('version is not 1');
+  if (typeof p.name !== 'string' || !PIN_NAME.test(p.name)) e.push('name: letters, digits, dashes');
+  if (typeof p.set !== 'string' || !PIN_NAME.test(p.set)) e.push('set: letters, digits, dashes');
+  if (typeof p.commit !== 'string' || !HEX.test(p.commit)) e.push('commit: a hex sha');
+  if (typeof p.date !== 'string' || !DAY.test(p.date)) e.push('date: YYYY-MM-DD');
+  if (p.offsetProfile !== null && !(typeof p.offsetProfile === 'string' && /^[\w .-]{1,40}$/.test(p.offsetProfile))) e.push('offsetProfile: a profile name or null');
+  return e;
+}
+/** the pin.json beside this code (repo/pin.json): { pin } when good, { pin: null } when there is none, { error } else */
+export function readPin(repo = REPO) {
+  let text;
+  try { text = fs.readFileSync(path.join(repo, 'pin.json'), 'utf8'); } catch { return { pin: null }; }
+  let p;
+  try { p = JSON.parse(text); } catch { return { error: 'pin.json is not JSON' }; }
+  const e = checkPin(p);
+  return e.length ? { error: `pin.json: ${e.join('; ')}` } : { pin: { name: p.name, set: p.set, commit: p.commit, date: p.date, offsetProfile: p.offsetProfile } };
+}
+/** the /api/pin answer */
+export function pinInfo({ pin = null, commit = null, label = null } = {}) {
+  return pin ? { pinned: true, ...pin, label } : { pinned: false, commit, label };
+}
+/** the port to listen on, or an error: 8790 is the show's, for a pin only */
+export function pickPort(asked, pinned) {
+  if (asked === undefined || asked === null) return { port: pinned ? SHOW_PORT : DEV_PORT };
+  const port = +asked;
+  if (!Number.isInteger(port) || port < 0 || port > 65535) return { error: `--port ${asked}: not a port` };
+  if (port === SHOW_PORT && !pinned) return { error: `${SHOW_PORT} is the show's port, for a pin only: serve a pin with tools/start-show.sh, or use --port ${DEV_PORT} (or higher) for a working copy` };
+  return { port };
+}
+/** the short commit of a git checkout, or null (a pin has no .git) */
+export function gitCommit(repo = REPO) {
+  if (!fs.existsSync(path.join(repo, '.git'))) return null;
+  try { return execFileSync('git', ['-C', repo, 'rev-parse', '--short=7', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null; } catch { return null; }
+}
+
 const send = (res, code, body, type = 'text/plain; charset=utf-8') => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' }); res.end(body); };
 const json = (res, code, obj) => send(res, code, JSON.stringify(obj), 'application/json');
 
@@ -148,12 +203,15 @@ export function auditionScenes(repo = REPO, qaHome = repo) {
 }
 
 /** the request handler for a tracks folder and a sessions folder (node-tested without a socket of its own) */
-export function createHandler({ tracksDir, sessionsDir, repo = REPO, qaHome = process.env.QA_HOME || repo, relay = null }) {
+export function createHandler({ tracksDir, sessionsDir, repo = REPO, qaHome = process.env.QA_HOME || repo, relay = null, pin = null, commit = null, label = null }) {
   return (req, res) => {
-    const url = new URL(req.url, 'http://local');
+    // the path only, against a fixed origin: a request for "//x" parsed as a URL of its own (host x) and threw outside
+    // the try below, which took the whole server down (found by the no-store test, 14 Dec)
+    let url;
+    try { url = new URL(`http://local${String(req.url || '/').startsWith('/') ? '' : '/'}${req.url || ''}`); } catch { return send(res, 400, 'bad request'); }
     const parts = url.pathname.split('/').filter(Boolean).map(p => { try { return decodeURIComponent(p); } catch { return '\u0000'; } });
     try {
-      if (req.method === 'GET' && !parts.length) { res.writeHead(302, { location: '/experiments/clock-conductor.html' }); return res.end(); }
+      if (req.method === 'GET' && !parts.length) { res.writeHead(302, { location: '/experiments/clock-conductor.html', 'cache-control': 'no-store' }); return res.end(); }
       if ((req.method === 'GET' || req.method === 'HEAD') && parts[0] === 'experiments' && parts.length === 2 && SAFE_FILE.test(parts[1])) {
         // with the relay here, a page is told so (clock.js / shared-link.js open the socket on this cookie; task 2)
         const extra = relay && parts[1].endsWith('.html') ? { 'set-cookie': `${RELAY_COOKIE}; Path=/; SameSite=Lax` } : {};
@@ -163,8 +221,9 @@ export function createHandler({ tracksDir, sessionsDir, repo = REPO, qaHome = pr
         return sendFile(req, res, path.join(repo, 'experiments', parts[1], parts[2]));
       if (req.method === 'GET' && parts[0] === 'qa' && parts.length === 2 && BROWSER_MODULES.includes(parts[1])) return sendFile(req, res, path.join(repo, 'qa', parts[1]));
       if (req.method === 'GET' && parts[0] === 'api' && parts[1] === 'relay' && parts.length === 2) {
-        return relay ? json(res, 200, relay.stats()) : json(res, 404, { error: 'no relay' });
+        return relay ? json(res, 200, { ...relay.stats(), label }) : json(res, 404, { error: 'no relay' });
       }
+      if (req.method === 'GET' && parts[0] === 'api' && parts[1] === 'pin' && parts.length === 2) return json(res, 200, pinInfo({ pin, commit, label }));
       if (req.method === 'GET' && parts[0] === 'api' && parts[1] === 'tracks' && parts.length === 2) {
         let rows = [];
         try { rows = JSON.parse(fs.readFileSync(path.join(repo, 'qa', 'corpus.json'), 'utf8')); } catch { /* no corpus: no mark names */ }
@@ -276,9 +335,9 @@ export function createHandler({ tracksDir, sessionsDir, repo = REPO, qaHome = pr
 }
 
 /** the server main() runs: the handler and the beat relay on one http server (same origin, same port) */
-export function makeServer({ tracksDir, sessionsDir, repo = REPO, qaHome = process.env.QA_HOME || repo, relayOpts = {} }) {
+export function makeServer({ tracksDir, sessionsDir, repo = REPO, qaHome = process.env.QA_HOME || repo, relayOpts = {}, pin = null, commit = null, label = null }) {
   const relay = createRelay(relayOpts);
-  const server = http.createServer(createHandler({ tracksDir, sessionsDir, repo, qaHome, relay }));
+  const server = http.createServer(createHandler({ tracksDir, sessionsDir, repo, qaHome, relay, pin, commit, label }));
   relay.attach(server);
   return { server, relay };
 }
@@ -294,19 +353,31 @@ export function listenSocket(server, sock) {
 
 function main(argv) {
   const args = argv.slice(2), opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
-  const tracksDir = audioDir(opt('--dir') || process.env.CONDUCTOR_TRACKS || undefined);
-  const sessionsDir = path.resolve(opt('--sessions', process.env.CONDUCTOR_SESSIONS || path.join(path.dirname(tracksDir), 'sessions')));
-  const port = +opt('--port', 8790), host = opt('--host', '127.0.0.1'), sock = opt('--socket');
+  const fail = m => { console.error(`conductor: ${m}`); process.exit(2); };
+  const guest = args.includes('--guest');
+  const tracksDir = guest ? null : audioDir(opt('--dir') || process.env.CONDUCTOR_TRACKS || undefined);
+  const sessionsArg = opt('--sessions', process.env.CONDUCTOR_SESSIONS || (tracksDir ? path.join(path.dirname(tracksDir), 'sessions') : ''));
+  if (!sessionsArg) fail('--guest needs --sessions <dir> (or CONDUCTOR_SESSIONS): the session logs stay outside the repo');
+  const sessionsDir = path.resolve(sessionsArg);
+  const host = opt('--host', '127.0.0.1'), sock = opt('--socket'), label = opt('--label', null);
+  if (label !== null && !/^[a-z][a-z0-9-]{0,15}$/.test(label)) fail(`--label ${label}: a short word (mac, box), never a host name`);
   const qaHome = path.resolve(opt('--qa-home', process.env.QA_HOME || REPO));
+  const { pin, error } = readPin(REPO);
+  if (error) fail(`${error} (${path.join(REPO, 'pin.json')}): not started`);
+  const picked = sock ? { port: null } : pickPort(opt('--port'), !!pin);
+  if (picked.error) fail(picked.error);
+  const port = picked.port;
   const n = listTracks(tracksDir).length;
-  const { server, relay } = makeServer({ tracksDir, sessionsDir, qaHome });
+  const { server, relay } = makeServer({ tracksDir, sessionsDir, qaHome, pin, commit: pin ? null : gitCommit(REPO), label });
   if (sock) {
     listenSocket(server, sock).then(() => console.log(`conductor on ${sock} (${n} track(s); logs → ${sessionsDir}; relay at /relay)`),
       e => { console.error(`conductor: cannot listen on ${sock}: ${e.message}`); process.exit(1); });
     for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { relay.close(); server.close(() => process.exit(0)); });
     return;
   }
+  server.once('error', e => fail(`cannot listen on ${host}:${port}: ${e.code || e.message}`));
   server.listen(port, host, () =>
-    console.log(`conductor on http://${host}:${port}/ (${n} track(s); logs → ${sessionsDir})`));
+    console.log(`conductor on http://${host}:${port}/ (${pin ? `pin ${pin.name}, ${pin.commit.slice(0, 7)}` : 'not pinned'}; ${tracksDir ? `${n} track(s)` : 'guest, no tracks'}; logs → ${sessionsDir})`));
+  for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { relay.close(); server.close(() => process.exit(0)); });
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv);

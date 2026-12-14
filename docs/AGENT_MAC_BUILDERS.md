@@ -18,8 +18,12 @@ and contradictions between the repo and a brief.
 
 ## This Mac is also the show machine
 
-- Work only in the development checkout. The show checkout holds a
-  release tag and is never touched, read from, or used for a test.
+- Work only in the development checkout. The show is served from a
+  pin, `~/cv-shows/<pin>/` (`tools/pin-set.sh`, since 14 Dec): never
+  touch, read from, or test in `~/cv-shows`, and never run
+  `pin-set.sh` or `start-show.sh` for real; their tests use temp
+  folders (`CV_SHOWS`). Port 8790 is the show's: serve a working copy
+  on 8791 or higher (`conduct-serve` refuses 8790 without a pin).
 - One git worktree per worker. Two workers never share a folder.
 - Do not build while the user is in a session with the show helper or
   playing a set. He says when; without his word, ask.

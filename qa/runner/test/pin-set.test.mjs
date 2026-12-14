@@ -1,0 +1,132 @@
+// tools/pin-set.sh (docs/CELLULAR_VIZ_BRIEF_SETS.md, "A pinned set", stage 2): a pin is the repo's files at one commit
+// in a folder of its own, outside every clone, read-only, never updated. Every test runs on a temp repo with its own
+// origin, with CV_SHOWS and HOME in a temp folder: no test ever reaches ~/cv-shows.
+//   node --test qa/runner/test/pin-set.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const git = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
+const unlock = d => { if (!fs.existsSync(d)) return; for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) unlock(p); } fs.chmodSync(d, 0o755); };
+
+/** a temp repo (a copy of the pin tools, a set, a page) with an origin, and a shows folder: { T, work, shows, env, run } */
+function setup() {
+  const T = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pin-set-'))), origin = path.join(T, 'origin.git'), work = path.join(T, 'work');
+  git(T, 'init', '-q', '--bare', '-b', 'main', origin);
+  git(T, 'clone', '-q', origin, work);
+  git(work, 'checkout', '-q', '-b', 'main');
+  for (const f of ['tools/pin-set.mjs', 'tools/pin-set.sh']) { fs.mkdirSync(path.dirname(path.join(work, f)), { recursive: true }); fs.copyFileSync(path.join(ROOT, f), path.join(work, f)); }
+  fs.mkdirSync(path.join(work, 'experiments'), { recursive: true });
+  fs.writeFileSync(path.join(work, 'experiments/set.json'), '{"scenes":[{"name":"One","page":"01-one.html"}]}\n');
+  fs.writeFileSync(path.join(work, 'experiments/01-one.html'), '<p>one, first</p>\n');
+  git(work, 'add', '-A'); git(work, 'commit', '-q', '-m', 'one'); git(work, 'push', '-q', 'origin', 'main');
+  const shows = path.join(T, 'shows'), env = { ...process.env, CV_SHOWS: shows, HOME: path.join(T, 'home') };
+  const run = (...a) => spawnSync('sh', [path.join(work, 'tools/pin-set.sh'), ...a], { cwd: work, encoding: 'utf8', env });
+  return { T, work, shows, env, run, done: () => { unlock(shows); fs.rmSync(T, { recursive: true, force: true }); } };
+}
+const commitMore = (work, text, push = true) => {
+  fs.writeFileSync(path.join(work, 'experiments/01-one.html'), text);
+  git(work, 'commit', '-q', '-am', 'more'); if (push) git(work, 'push', '-q', 'origin', 'main');
+  return git(work, 'rev-parse', 'HEAD').trim();
+};
+
+test('pin-set: makes the folder (no .git), set.json and pin.json, read-only, and the tag pushed to origin', () => {
+  const s = setup();
+  try {
+    const head = git(s.work, 'rev-parse', 'HEAD').trim();
+    const r = s.run('show', 'party-dec', '--profile', 'projector 1');
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.match(r.stdout, /pushing tag pin-party-dec to origin\n/, 'it says so before it pushes');
+    const dir = path.join(s.shows, 'party-dec');
+    assert.equal(fs.readFileSync(path.join(dir, 'experiments/01-one.html'), 'utf8'), '<p>one, first</p>\n');
+    assert.equal(fs.readFileSync(path.join(dir, 'set.json'), 'utf8'), fs.readFileSync(path.join(s.work, 'experiments/set.json'), 'utf8'));
+    assert.ok(!fs.existsSync(path.join(dir, '.git')), 'no .git: a pin can never be pulled');
+    const pin = JSON.parse(fs.readFileSync(path.join(dir, 'pin.json'), 'utf8'));
+    assert.deepEqual(Object.keys(pin), ['version', 'name', 'set', 'commit', 'date', 'offsetProfile', 'files']);
+    assert.equal(pin.name, 'party-dec'); assert.equal(pin.set, 'show'); assert.equal(pin.commit, head); assert.equal(pin.offsetProfile, 'projector 1');
+    assert.match(pin.date, /^\d{4}-\d{2}-\d{2}$/); assert.match(pin.files, /^[0-9a-f]{64}$/);
+    assert.equal(fs.statSync(dir).mode & 0o222, 0, 'the folder is read-only');
+    assert.equal(fs.statSync(path.join(dir, 'experiments/01-one.html')).mode & 0o222, 0, 'its files are read-only');
+    assert.equal(git(s.T, 'ls-remote', '--tags', path.join(s.T, 'origin.git')).includes('refs/tags/pin-party-dec'), true, 'the tag is on origin');
+    assert.equal(git(s.work, 'rev-parse', 'pin-party-dec^{commit}').trim(), head);
+    assert.ok(!fs.readdirSync(s.shows).some(n => n.startsWith('.making-')), 'no half-made folder left');
+    // the shows folder is the temp one, never the real ~/cv-shows
+    assert.ok(!fs.existsSync(path.join(s.env.HOME, 'cv-shows')));
+  } finally { s.done(); }
+});
+
+test('pin-set: refuses an existing name, a bad name, an unknown set, a dirty checkout, a commit not on origin/main', () => {
+  const s = setup();
+  try {
+    assert.equal(s.run('show', 'a', '--no-push').status, 0);
+    let r = s.run('show', 'a', '--no-push');
+    assert.equal(r.status, 2); assert.match(r.stderr, /exists: a pin never updates; pin again under a new name/);
+    for (const bad of ['../x', 'a b', '-x', 'a/b', 'é', '']) {
+      r = s.run('show', bad, '--no-push');
+      assert.equal(r.status, 2, `name ${JSON.stringify(bad)}`); assert.match(r.stderr, /pin-set: /);
+    }
+    r = s.run('party', 'b', '--no-push'); assert.equal(r.status, 2); assert.match(r.stderr, /set party: unknown \(sets: show\)/);
+    fs.appendFileSync(path.join(s.work, 'experiments/01-one.html'), 'local\n');
+    r = s.run('show', 'c', '--no-push'); assert.equal(r.status, 2); assert.match(r.stderr, /local changes/);
+    git(s.work, 'checkout', '-q', '--', '.');
+    const local = commitMore(s.work, '<p>not pushed</p>\n', false);
+    r = s.run('show', 'd', '--no-push'); assert.equal(r.status, 2); assert.match(r.stderr, /not on origin\/main's history/);
+    r = s.run('show', 'e', local, '--no-push'); assert.equal(r.status, 2); assert.match(r.stderr, /not on origin\/main's history/);
+    r = s.run('show', 'f', 'nope', '--no-push'); assert.equal(r.status, 2); assert.match(r.stderr, /commit nope: not found/);
+    r = s.run('show', 'g', '--bogus'); assert.equal(r.status, 2); assert.match(r.stderr, /unknown option --bogus/);
+    r = s.run('show', 'h', '--profile', '<x>'); assert.equal(r.status, 2); assert.match(r.stderr, /--profile <x>: a profile name/);
+    assert.deepEqual(fs.readdirSync(s.shows).sort(), ['a'], 'nothing made by a refusal');
+  } finally { s.done(); }
+});
+
+test('pin-set: a shows folder inside a git work tree is refused; --dry-run writes nothing and tags nothing', () => {
+  const s = setup();
+  try {
+    const inside = spawnSync('sh', [path.join(s.work, 'tools/pin-set.sh'), 'show', 'x', '--no-push'], { cwd: s.work, encoding: 'utf8', env: { ...s.env, CV_SHOWS: path.join(s.work, 'shows') } });
+    assert.equal(inside.status, 2); assert.match(inside.stderr, /inside a git work tree: a pin lives outside every clone/);
+    assert.ok(!fs.existsSync(path.join(s.work, 'shows')));
+    const r = s.run('show', 'dry', '--dry-run');
+    assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /dry run: would unpack/); assert.match(r.stdout, /would tag pin-dry and push it to origin/);
+    assert.ok(!fs.existsSync(path.join(s.shows, 'dry')));
+    assert.equal(git(s.work, 'tag', '-l', 'pin-dry').trim(), '');
+  } finally { s.done(); }
+});
+
+test('pin-set: a pin is unchanged byte for byte after main moves on and the clone pulls; a second pin of the same commit equals it; --verify catches one changed byte', () => {
+  const s = setup();
+  try {
+    const first = git(s.work, 'rev-parse', 'HEAD').trim();
+    assert.equal(s.run('show', 'one', '--no-push').status, 0);
+    const dir = path.join(s.shows, 'one'), before = fs.readFileSync(path.join(dir, 'experiments/01-one.html'));
+    commitMore(s.work, '<p>one, changed on main</p>\n');
+    const other = path.join(s.T, 'other'); git(s.T, 'clone', '-q', path.join(s.T, 'origin.git'), other); git(other, 'pull', '-q');
+    git(s.work, 'pull', '-q');
+    assert.deepEqual(fs.readFileSync(path.join(dir, 'experiments/01-one.html')), before, 'the pin still holds the old page');
+    let v = s.run('--verify', 'one');
+    assert.equal(v.status, 0, v.stdout + v.stderr); assert.match(v.stdout, /^OK: pin one equals [0-9a-f]{7} byte for byte/);
+    assert.equal(s.run('show', 'two', first, '--no-push').status, 0, 'a second pin of the same commit');
+    const p1 = JSON.parse(fs.readFileSync(path.join(dir, 'pin.json'), 'utf8')), p2 = JSON.parse(fs.readFileSync(path.join(s.shows, 'two', 'pin.json'), 'utf8'));
+    assert.equal(p2.files, p1.files, 'the same files, byte for byte');
+    // one byte changed in the pin: --verify fails and names the file
+    fs.chmodSync(dir, 0o755); fs.chmodSync(path.join(dir, 'experiments'), 0o755); fs.chmodSync(path.join(dir, 'experiments/01-one.html'), 0o644);
+    fs.writeFileSync(path.join(dir, 'experiments/01-one.html'), '<p>one, firsT</p>\n');
+    v = s.run('--verify', 'one');
+    assert.equal(v.status, 1); assert.match(v.stdout, /^FAIL: pin one differs/); assert.match(v.stdout, /experiments\/01-one\.html: changed/);
+  } finally { s.done(); }
+});
+
+test('pin-set: tests and the docs keep away from the real ~/cv-shows (every test sets CV_SHOWS and HOME)', () => {
+  const dir = path.join(ROOT, 'qa/runner/test');
+  for (const f of fs.readdirSync(dir).filter(n => n.endsWith('.mjs'))) {
+    const src = fs.readFileSync(path.join(dir, f), 'utf8');
+    if (!/['"](tools\/)?(pin-set|start-show)\.(sh|mjs)['"]/.test(src) || f === 'pin-set.test.mjs') continue;
+    assert.match(src, /CV_SHOWS/, `${f} runs the pin tools: it must set CV_SHOWS to a temp folder`);
+  }
+  const src = fs.readFileSync(path.join(ROOT, 'tools/pin-set.mjs'), 'utf8');
+  assert.match(src, /inWorkTree\(shows\)/, 'the work-tree guard is in the path that writes');
+});

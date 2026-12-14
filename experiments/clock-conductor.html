@@ -7,7 +7,7 @@
 <!--
   The conductor rehearsal (#188 Task 1, docs/CELLULAR_VIZ_BRIEF_CONDUCTOR.md, rulings R1–R13): the user plays the
   private tracks, the live tracker follows the page's own mix bus (?clock=line:page, R1) and he keeps the clock right
-  by hand. QA-only page, served by qa/conduct-serve.mjs (http://127.0.0.1:8790/); not a scene.
+  by hand. QA-only page, served by qa/conduct-serve.mjs (the show: a pin on http://127.0.0.1:8790/, tools/start-show.sh; a working copy: 8791 and up); not a scene.
 
   Decks (R1): two AudioBufferSourceNode decks → equal-power crossfade → mix bus → (tap: clock.attachInput) → master.
   Shadow (R3): a second ClockTracker fed the identical frames through clock.onTrackerFrame(), never fixed.
@@ -105,6 +105,8 @@ button.reject{background:#c0182b !important;color:#fff}
 <script src="shared-link.js"></script>
 <script src="clock-tracker.js"></script>
 <script src="clock-ext.js"></script>
+<script src="stored.js"></script>
+<script src="pin-line.js"></script>
 <script src="midi-controller.js"></script>
 </head>
 <body>
@@ -114,12 +116,14 @@ button.reject{background:#c0182b !important;color:#fff}
   <h1>clock conductor</h1><span class="banner" id="input">line:page</span><span class="badge" id="scored">no track</span>
   <span class="badge" id="session">–</span><span class="badge" id="logState">log: –</span>
   <span class="badge" id="ctl" title="Launch Control XL 3 (midi-controller.js)">controller: –</span>
+  <span class="badge" id="pin" hidden></span>
   <span class="actions"><button id="start">Start audio</button><button id="download">Download log</button><button id="help" title="Help (?)">Help</button></span>
 </header>
 <!-- the user guide in short (qa/CONDUCTOR_GUIDE.md has all of it); plain ASCII only: the box's Chromium aborts on font fallback (#205) -->
 <div id="helpPanel" hidden>
   <h2>Open the page</h2>
-  <ul><li>http://192.168.8.164:8790/ plays audio only. The clock needs http://localhost:8790/ through the tunnel: ssh -L 8790:localhost:8790 puggie@192.168.8.164</li></ul>
+  <ul><li>The show runs from a pin on this Mac: sh tools/start-show.sh &lt;pin&gt; serves http://localhost:8790/ (the pin's name and commit are in the header).</li>
+    <li>Fallback: the box's conductor through the tunnel, ssh -L 8790:localhost:8790 puggie@192.168.8.164 (close it before starting a pin). http://192.168.8.164:8790/ plays audio only: the clock needs localhost.</li></ul>
   <h2>Play a track</h2>
   <ol><li>In the Playlist box, click a track name.</li><li>Click "Load to NEXT".</li><li>Wait until the deck shows the track name (not "loading").</li>
     <li>Push "Play / pause" or Space. The deck changes to LIVE. This also starts the audio.</li></ol>
@@ -487,8 +491,10 @@ function setAutoHold(on, origin = 'fix:key', restored = false) {
   return j;
 }
 function toggleAutoHold(origin = 'fix:key') { return setAutoHold(!clock.autoHold, origin); }
-let autoHoldSaved = null;
-try { autoHoldSaved = pageStorage ? pageStorage.getItem(C.AUTO_HOLD_KEY) : null; } catch (e) { /* storage blocked: off */ }
+// stored settings are checked on load (stored.js): every pin on :8790 shares this origin's localStorage
+const stored = key => StoredLib.read(pageStorage, key, { say: t => say(t) });
+PinLine.show($('pin'));   // what this server serves, from its /api/pin (pin-line.js): the pin's name, date and commit
+const autoHoldSaved = stored(C.AUTO_HOLD_KEY);
 if (C.autoHoldStored(autoHoldSaved)) setAutoHold(true, 'fix:key', true);   // logged as restored, not a press
 $('autoHold').onclick = () => toggleAutoHold();
 // pot row 1: the scenes' knobs over the shared clock, and one line here (plain ASCII, #205)
@@ -544,7 +550,7 @@ const mixOut = C.mixSender({ post: m => { try { controlsChannel.postMessage(m); 
   now: () => performance.now(), setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: h => clearTimeout(h),
   hidden: () => document.hidden });
 // controls, stage 3: every fader to the scenes (0..1), remembered here across a reload; the touched one on the display
-let faderPos = C.fadersFrom(pageStorage ? (() => { try { return pageStorage.getItem(C.FADERS_KEY); } catch (e) { return null; } })() : null);
+let faderPos = stored(C.FADERS_KEY) || C.fadersFrom(null);
 if (faderPos.some(x => x !== null)) publisher.setFaders(faderPos);
 const show = (lines, refresh = false) => { if (lines && controller) { try { controller.show(lines[0], lines[1], refresh); } catch (e) { /* never in the way */ } } };
 function onFader(n, raw) {
@@ -559,7 +565,7 @@ function onFader(n, raw) {
 }
 // a relative knob: the step to its slot's scene; the display shows its name now and its new value when the slot reports it
 let knobTurn = C.KNOB_TURN;
-try { knobTurn = C.knobTurnOf(location.search, pageStorage ? pageStorage.getItem(C.KNOB_TURN_KEY) : null); if (new URLSearchParams(location.search).has('knobTurn') && pageStorage) pageStorage.setItem(C.KNOB_TURN_KEY, String(knobTurn)); } catch (e) { /* the default */ }
+try { knobTurn = C.knobTurnOf(location.search, String(stored(C.KNOB_TURN_KEY))); if (new URLSearchParams(location.search).has('knobTurn') && pageStorage) pageStorage.setItem(C.KNOB_TURN_KEY, String(knobTurn)); } catch (e) { /* the default */ }
 function onStep(row, column, steps) {
   const k = C.stepControl(row, column);
   if (!k) return;
@@ -639,7 +645,7 @@ function barOk() {
 
 // ---------- calibrate (R10) ----------
 const PROFILES = 'conductor.profiles';
-let profiles = {}; try { profiles = JSON.parse(localStorage.getItem(PROFILES) || '{}'); } catch (e) { profiles = {}; }
+let profiles = stored(PROFILES);
 let offRun = 0, offLastKey = 0;
 function setOffset(ms) {
   const v = C.clampOffset(ms);
@@ -649,7 +655,7 @@ function setOffset(ms) {
 function showProfiles() { $('profiles').innerHTML = '<option value="">profile…</option>' + Object.keys(profiles).map(n => `<option>${n}</option>`).join(''); }
 $('offset').oninput = e => setOffset(e.target.value);
 $('profiles').onchange = e => { const p = profiles[e.target.value]; if (p) setOffset(p.offsetMs); };
-$('saveProfile').onclick = () => { const n = $('profileName').value.trim(); if (!n) return; profiles[n] = { offsetMs: clock.visualOffsetMs }; localStorage.setItem(PROFILES, JSON.stringify(profiles)); showProfiles(); };
+$('saveProfile').onclick = () => { const n = $('profileName').value.trim(); if (!n) return; if (!/^[\w .-]{1,40}$/.test(n)) { say('profile name: letters, digits, space . _ - (at most 40)'); return; } profiles[n] = { offsetMs: clock.visualOffsetMs }; localStorage.setItem(PROFILES, JSON.stringify(profiles)); showProfiles(); };
 $('exportProfiles').onclick = () => download('conductor-profiles.json', C.exportProfiles(profiles), 'application/json');
 $('importBtn').onclick = () => $('importFile').click();
 $('importFile').onchange = async e => { try { profiles = { ...profiles, ...C.importProfiles(await e.target.files[0].text()) }; localStorage.setItem(PROFILES, JSON.stringify(profiles)); showProfiles(); } catch (err) { say(String(err.message || err)); } };

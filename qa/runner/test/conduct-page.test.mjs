@@ -184,7 +184,7 @@ test('clock-conductor: a red "Clock is off" banner when the page is not a secure
   assert.equal(C.clockWarning({ secure: true, status: 'listening' }), null, 'localhost / https: no banner');
   assert.equal(C.clockWarning({ secure: true }), null, 'before the audio starts: no banner');
   const lan = C.clockWarning({ secure: false });   // window.isSecureContext stubbed false: http://<LAN address>
-  assert.equal(lan, 'Clock is off: this address is not secure. Open http://localhost:8790/ through the ssh tunnel (see Help).');
+  assert.equal(lan, 'Clock is off: this address is not secure. Open http://localhost:8790/ from the pin of the show (sh tools/start-show.sh <pin>; the ssh tunnel is the fallback, see Help).');
   assert.equal(C.clockWarning({ secure: false, status: 'error', error: 'AudioWorklet is not available' }), `${lan} (AudioWorklet is not available)`);
   assert.match(C.clockWarning({ secure: true, status: 'error', error: 'boom \u2192 x' }), /^Clock is off: the tracker did not start\. Reload the page\. \(boom \? x\)$/);
   for (const w of [lan, C.clockWarning({ secure: true, status: 'error', error: 'caf\u00e9 \u2014 \u00d7' })]) assert.ok(/^[\x20-\x7e]+$/.test(w), `ASCII (#205): ${w}`);

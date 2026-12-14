@@ -165,7 +165,11 @@ stage 2 here.
 2. **The show from the Mac, and the pin**: the page server runs on
    the Mac from a folder it is pointed at; `tools/pin-set.sh`; the
    pin's own file. With the show set as the only set, this alone
-   gives "prepare the party, then go on working".
+   gives "prepare the party, then go on working". **Built 14 Dec**
+   (`tools/pin-set.sh`, `tools/start-show.sh`, `/api/pin`, the pin
+   line, stored settings checked on load; the user's rulings: one
+   pin at a time on 8790, every answer no-store, working copies on
+   8791+). Open: the user's session gate (Wi-Fi off, tunnel closed).
 3. **Sets by name**: the server's three calls, the slots loading a
    named set, "use it now". Sets are still written by hand, but one
    can be saved, loaded and pinned.

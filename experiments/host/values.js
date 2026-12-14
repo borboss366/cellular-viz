@@ -24,8 +24,13 @@ export function createValues({ resolved, mod, clock, Clock, params = {}, adapter
   const macros = (mod.MACROS || []).map(m => m.name);
   let held = {};
   try { held = JSON.parse((store && store.getItem(key)) || '{}') || {}; } catch (e) { held = {}; }
-  // only what is still a knob's value of this scene comes back (a map changed since: the rest is dropped)
-  held = Object.fromEntries(Object.entries(held).filter(([n, v]) => byControl.has((on.find(x => x.name === n) || {}).control) && unit(v) !== null));
+  // only what is still a knob's value of this scene comes back (a map changed since: the rest is dropped), and only a
+  // value from 0 to 1 (stored settings are checked on load, docs/CELLULAR_VIZ_BRIEF_SETS.md stage 2): one line for a drop
+  const keptHeld = Object.entries(held && typeof held === 'object' && !Array.isArray(held) ? held : {})
+    .filter(([n, v]) => byControl.has((on.find(x => x.name === n) || {}).control) && typeof v === 'number' && v >= 0 && v <= 1);
+  const droppedHeld = Object.keys(held && typeof held === 'object' ? held : {}).length - keptHeld.length;
+  if (droppedHeld > 0) try { console.warn(`stored setting ${key} (knob values): ${droppedHeld} value(s) this scene does not take; dropped to the default`); } catch (e) { /* no console */ }
+  held = Object.fromEntries(keptHeld);
   let lastChanged = -Infinity, pending = null;
 
   const choiceOf = (x, pos) => { const vs = decl.get(x.name).values; return vs[Math.min(vs.length - 1, Math.floor(unit(pos) * vs.length))]; };

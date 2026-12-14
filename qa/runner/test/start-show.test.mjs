@@ -1,0 +1,210 @@
+// tools/start-show.sh and the server's pin rules (docs/CELLULAR_VIZ_BRIEF_SETS.md stage 2; BEAT_SERVER task 7 items 1-3):
+// the show is served from a pin on the show's port, one pin at a time; guest mode serves the pages, the relay and the
+// session log; every answer is no-store; /api/pin says what is served; 8790 is a pin's only. No test takes 8790 or
+// touches ~/cv-shows: CV_SHOWS and HOME are temp folders, START_SHOW_PORT is a free port, START_SHOW_LSOF a file.
+//   node --test qa/runner/test/start-show.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import net from 'node:net';
+import http from 'node:http';
+import { spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import * as S from '../../conduct-serve.mjs';
+import * as L from '../../conduct-log.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const PinLine = createRequire(import.meta.url)('../../../experiments/pin-line.js');
+const PIN = { version: 1, name: 'party-dec', set: 'show', commit: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678', date: '2026-12-14', offsetProfile: 'projector', files: '0'.repeat(64) };
+
+/** a pin folder made from this checkout's files (the server, the pages, the tools): { T, shows, dir, env, done } */
+function fakePin(pin = PIN) {
+  const T = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'start-show-'))), shows = path.join(T, 'shows'), dir = path.join(shows, pin.name);
+  fs.mkdirSync(path.join(dir, 'qa', 'runner'), { recursive: true });
+  for (const f of fs.readdirSync(path.join(ROOT, 'qa')).filter(n => /\.(mjs|json)$/.test(n))) fs.copyFileSync(path.join(ROOT, 'qa', f), path.join(dir, 'qa', f));
+  fs.copyFileSync(path.join(ROOT, 'qa/runner/audio.mjs'), path.join(dir, 'qa/runner/audio.mjs'));
+  fs.cpSync(path.join(ROOT, 'experiments'), path.join(dir, 'experiments'), { recursive: true, filter: s => !s.includes(`${path.sep}trash`) });
+  fs.cpSync(path.join(ROOT, 'tools'), path.join(dir, 'tools'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'pin.json'), JSON.stringify(pin, null, 2));
+  const lsof = path.join(T, 'lsof.txt'); fs.writeFileSync(lsof, '');
+  const env = { ...process.env, CV_SHOWS: shows, HOME: path.join(T, 'home'), START_SHOW_LSOF: lsof };
+  delete env.CONDUCTOR_TRACKS; delete env.CONDUCTOR_SESSIONS; delete env.QA_HOME;
+  return { T, shows, dir, env, lsof, done: () => fs.rmSync(T, { recursive: true, force: true }) };
+}
+const freePort = () => new Promise(r => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
+const SCRIPT = path.join(ROOT, 'tools/start-show.sh');
+const runAsync = (args, env) => new Promise(resolve => {
+  const c = spawn('sh', args, { env, stdio: ['ignore', 'pipe', 'pipe'] }); let stdout = '', stderr = '';
+  c.stdout.on('data', d => { stdout += d; }); c.stderr.on('data', d => { stderr += d; });
+  const t = setTimeout(() => c.kill('SIGKILL'), 20000);
+  c.once('exit', status => { clearTimeout(t); resolve({ status, stdout, stderr }); });
+});
+
+test('pin line: the words from /api/pin, on the conductor and the monitor, read over the server', () => {
+  assert.equal(PinLine.text({ pinned: true, ...PIN }), 'party-dec, pinned 14 Dec, a1b2c3d');
+  assert.equal(PinLine.text({ pinned: false, commit: '0123456789abcdef', label: 'mac' }), 'not pinned, 0123456');
+  assert.equal(PinLine.text({ pinned: false, commit: null, label: 'box' }), 'not pinned, box');
+  assert.equal(PinLine.text({ error: 'x' }), '', 'not a pin answer: no line');
+  assert.equal(PinLine.text(null), '');
+  for (const page of ['clock-conductor.html', 'stage-monitor.html']) {
+    const src = fs.readFileSync(path.join(ROOT, 'experiments', page), 'utf8');
+    assert.match(src, /<script src="pin-line\.js"><\/script>/, page); assert.match(src, /PinLine\.show\(\$\('pin'\)\)/, page);
+    assert.doesNotMatch(src, /party-dec|, pinned \d{1,2} [A-Z][a-z]{2}, /, `${page}: nothing of a pin baked into the page`);
+  }
+});
+
+test('conduct-serve: checkPin and readPin take only what pin-set writes; pickPort keeps 8790 for a pin', () => {
+  assert.deepEqual(S.checkPin(PIN), []);
+  for (const [bad, why] of [[{ ...PIN, name: '../x' }, /name/], [{ ...PIN, version: 2 }, /version/], [{ ...PIN, commit: 'zz' }, /commit/], [{ ...PIN, date: '14 Dec' }, /date/], [{ ...PIN, offsetProfile: '<b>' }, /offsetProfile/], [[], /not an object/]])
+    assert.match(S.checkPin(bad).join('; '), why);
+  const T = fs.mkdtempSync(path.join(os.tmpdir(), 'read-pin-'));
+  try {
+    assert.deepEqual(S.readPin(T), { pin: null });
+    fs.writeFileSync(path.join(T, 'pin.json'), '{oops'); assert.match(S.readPin(T).error, /not JSON/);
+    fs.writeFileSync(path.join(T, 'pin.json'), JSON.stringify({ ...PIN, set: 'a b' })); assert.match(S.readPin(T).error, /^pin\.json: set/);
+    fs.writeFileSync(path.join(T, 'pin.json'), JSON.stringify(PIN)); assert.equal(S.readPin(T).pin.name, 'party-dec');
+  } finally { fs.rmSync(T, { recursive: true, force: true }); }
+  assert.deepEqual(S.pickPort(undefined, true), { port: 8790 });
+  assert.deepEqual(S.pickPort(undefined, false), { port: 8791 }, 'a working copy defaults to 8791');
+  assert.match(S.pickPort('8790', false).error, /8790 is the show's port, for a pin only/);
+  assert.deepEqual(S.pickPort('8790', true), { port: 8790 });
+  assert.deepEqual(S.pickPort('8795', false), { port: 8795 });
+  // the real script: a working copy (this checkout has no pin.json) is refused 8790 before it listens
+  const T2 = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-8790-'));
+  try {
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'qa/conduct-serve.mjs'), '--port', '8790', '--guest', '--sessions', T2], { encoding: 'utf8', timeout: 10000 });
+    assert.equal(r.status, 2); assert.match(r.stderr, /8790 is the show's port, for a pin only/);
+    const g = spawnSync(process.execPath, [path.join(ROOT, 'qa/conduct-serve.mjs'), '--guest', '--port', '0'], { encoding: 'utf8', timeout: 10000, env: { ...process.env, CONDUCTOR_SESSIONS: '' } });
+    assert.equal(g.status, 2); assert.match(g.stderr, /--guest needs --sessions/);
+    const l = spawnSync(process.execPath, [path.join(ROOT, 'qa/conduct-serve.mjs'), '--guest', '--sessions', T2, '--port', '0', '--label', 'host.lan'], { encoding: 'utf8', timeout: 10000 });
+    assert.equal(l.status, 2); assert.match(l.stderr, /never a host name/);
+  } finally { fs.rmSync(T2, { recursive: true, force: true }); }
+});
+
+test('conduct-serve: a pin whose pin.json is bad does not start', () => {
+  const p = fakePin();
+  try {
+    fs.writeFileSync(path.join(p.dir, 'pin.json'), JSON.stringify({ ...PIN, commit: 'nope' }));
+    const r = spawnSync(process.execPath, [path.join(p.dir, 'qa/conduct-serve.mjs'), '--guest', '--sessions', path.join(p.T, 's'), '--port', '0'], { encoding: 'utf8', timeout: 10000 });
+    assert.equal(r.status, 2); assert.match(r.stderr, /pin\.json: commit: a hex sha.*not started/);
+  } finally { p.done(); }
+});
+
+test('conduct-serve: every route of a pin answers Cache-Control: no-store; /api/pin and the --label in /api/relay', async () => {
+  const T = fs.mkdtempSync(path.join(os.tmpdir(), 'no-store-')), sessions = path.join(T, 'sessions');
+  const { server, relay } = S.makeServer({ tracksDir: null, sessionsDir: sessions, pin: { name: 'party-dec', set: 'show', commit: PIN.commit, date: PIN.date, offsetProfile: null }, label: 'mac' });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const pin = await (await fetch(`${base}/api/pin`)).json();
+    assert.deepEqual(pin, { pinned: true, name: 'party-dec', set: 'show', commit: PIN.commit, date: '2026-12-14', offsetProfile: null, label: 'mac' });
+    assert.equal((await (await fetch(`${base}/api/relay`)).json()).label, 'mac');
+    const id = 'conductor-20261214-200000';
+    const routes = [
+      ['GET', '/'], ['GET', '/experiments/clock-conductor.html'], ['HEAD', '/experiments/stage.html'], ['GET', '/experiments/stage-monitor.html'],
+      ['GET', '/experiments/stored.js'], ['GET', '/experiments/pin-line.js'], ['GET', '/experiments/set.json'], ['GET', '/experiments/host/map.js'],
+      ['GET', '/experiments/nope.html'], ['GET', '/qa/marks.mjs'], ['GET', '/qa/conduct-serve.mjs'],
+      ['GET', '/api/pin'], ['GET', '/api/relay'], ['GET', '/api/tracks'], ['GET', '/api/audition'], ['GET', '/api/nope'],
+      ['GET', '/audio/s/x'], ['GET', '/grid/0'], ['POST', `/log/${id}`, '{"bad":1}\n'], ['GET', `/log/${id}`], ['GET', `/rec/${id}`],
+      ['GET', '/api/audition/audition-20261214-200000'], ['GET', '/experiments/clock-conductor.html', null, { range: 'bytes=999999999-' }], ['GET', '//evil.example/x'], ['GET', '///'],
+    ];
+    for (const [method, p, body, headers] of routes) {
+      const r = await fetch(`${base}${p}`, { method, body: body || undefined, headers, redirect: 'manual' });
+      assert.equal(r.headers.get('cache-control'), 'no-store', `${method} ${p} (${r.status})`);
+    }
+    assert.deepEqual(await (await fetch(`${base}/api/tracks`)).json(), [], 'guest mode: no tracks');
+    assert.equal((await fetch(`${base}/experiments/clock-conductor.html`, { headers: { range: 'bytes=999999999-' } })).status, 416);
+    assert.equal((await fetch(`${base}/api/pin`)).status, 200, 'a request for //x no longer takes the server down');
+  } finally { relay.close(); await new Promise(r => server.close(r)); fs.rmSync(T, { recursive: true, force: true }); }
+  // without a pin: "not pinned" with the commit, or the label
+  const h = S.createHandler({ tracksDir: null, sessionsDir: os.tmpdir(), commit: '0123456', label: 'box' });
+  const srv = http.createServer(h); await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  try { assert.deepEqual(await (await fetch(`http://127.0.0.1:${srv.address().port}/api/pin`)).json(), { pinned: false, commit: '0123456', label: 'box' }); }
+  finally { await new Promise(r => srv.close(r)); }
+});
+
+test('start-show --dry-run: prints the pin, the server from the pin folder on 127.0.0.1 with --label mac, guest mode, sessions outside the pin', async () => {
+  const p = fakePin();
+  try {
+    const port = await freePort();
+    const r = spawnSync('sh', [SCRIPT, 'party-dec', '--dry-run'], { encoding: 'utf8', env: { ...p.env, START_SHOW_PORT: String(port) }, timeout: 20000 });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^show: party-dec, pinned 14 Dec, a1b2c3d /m);
+    assert.match(r.stdout, new RegExp(`> cd ${p.dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} && node ${p.dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/qa/conduct-serve\\.mjs --port ${port} --host 127\\.0\\.0\\.1 --label mac --sessions ${path.join(p.shows, 'sessions').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} --guest`));
+    assert.match(r.stdout, /start-chrome\.sh http:\/\/localhost:\d+\/ http:\/\/localhost:\d+\/experiments\/stage\.html/);
+    assert.match(r.stdout, /guest mode \(no tracks folder\)/); assert.match(r.stdout, /dry run: nothing started/);
+    assert.ok(!fs.existsSync(path.join(p.shows, 'sessions')), 'a dry run makes nothing');
+    const t = spawnSync('sh', [SCRIPT, 'party-dec', '--dry-run'], { encoding: 'utf8', env: { ...p.env, START_SHOW_PORT: String(port), CONDUCTOR_TRACKS: '/x/tracks', CONDUCTOR_SESSIONS: '/x/sessions' }, timeout: 20000 });
+    assert.match(t.stdout, /--sessions \/x\/sessions --dir \/x\/tracks/);
+    for (const [args, want] of [[['nope'], /no pin there/], [['../x'], /letters, digits and dashes/], [[], /usage/], [['party-dec', '--bogus'], /unknown option --bogus/]]) {
+      const b = spawnSync('sh', [SCRIPT, ...args], { encoding: 'utf8', env: p.env, timeout: 20000 });
+      assert.equal(b.status, 2, args.join(' ')); assert.match(b.stderr, want);
+    }
+  } finally { p.done(); }
+});
+
+test('start-show: port taken refuses and says what holds it (the tunnel, a pin, the box, a working copy, another program)', async () => {
+  const p = fakePin();
+  const serve = async answer => {
+    const srv = http.createServer((q, s) => { if (q.url === '/api/pin' && answer) { s.writeHead(200, { 'content-type': 'application/json' }); s.end(JSON.stringify(answer)); } else { s.writeHead(404); s.end(); } });
+    await new Promise(r => srv.listen(0, '127.0.0.1', r)); return srv;
+  };
+  try {
+    for (const [answer, want] of [
+      [{ pinned: true, ...PIN, name: 'party-nov' }, /pin party-nov holds \d+ \(party-nov, pinned 14 Dec, a1b2c3d\): stop it first/],
+      [{ pinned: false, commit: '0123456', label: 'box' }, /the box's conductor holds \d+ \(the tunnel\): close the tunnel/],
+      [{ pinned: false, commit: '0123456', label: null }, /a working copy's conductor \(not pinned, 0123456\) holds \d+: stop it; working copies use 8791 and up/],
+      [null, /another program holds \d+/],
+    ]) {
+      const srv = await serve(answer);
+      try {
+        // async: the fake server answers from this process, which a spawnSync would block
+        const r = await runAsync([SCRIPT, 'party-dec', '--no-chrome'], { ...p.env, START_SHOW_PORT: String(srv.address().port) });
+        assert.equal(r.status, 2, r.stdout); assert.match(r.stderr, want);
+      } finally { await new Promise(r => srv.close(r)); }
+    }
+    fs.writeFileSync(p.lsof, 'p123\ncssh\nf3\n');   // lsof -F: the tunnel's ssh listens on the port
+    const r = spawnSync('sh', [SCRIPT, 'party-dec', '--no-chrome'], { encoding: 'utf8', env: { ...p.env, START_SHOW_PORT: String(await freePort()) }, timeout: 20000 });
+    assert.equal(r.status, 2); assert.match(r.stderr, /the tunnel \(ssh\) holds \d+: close the tunnel, then start the show again/);
+  } finally { p.done(); }
+});
+
+test('start-show: guest mode from a pin serves the pages, the relay and the session log (task 7 item 2); Ctrl-C stops it', async () => {
+  const p = fakePin(), port = await freePort(), base = `http://127.0.0.1:${port}`;
+  const child = spawn('sh', [SCRIPT, 'party-dec', '--no-chrome'], { env: { ...p.env, START_SHOW_PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = ''; child.stdout.on('data', d => { out += d; }); child.stderr.on('data', d => { out += d; });
+  const exited = new Promise(r => child.once('exit', code => r(code)));
+  try {
+    for (let i = 0; i < 100 && !/show: serving/.test(out); i++) await new Promise(r => setTimeout(r, 100));
+    assert.match(out, /show: serving party-dec, pinned 14 Dec, a1b2c3d on http:\/\/localhost:\d+/, out);
+    assert.match(out, /guest, no tracks/);
+    const pin = await (await fetch(`${base}/api/pin`)).json();
+    assert.equal(pin.pinned, true); assert.equal(pin.label, 'mac');
+    for (const page of ['clock-conductor.html', 'stage.html', 'stage-monitor.html', 'setup-check.html', 'scene.html']) {
+      const r = await fetch(`${base}/experiments/${page}`);
+      assert.equal(r.status, 200, page); assert.equal(r.headers.get('cache-control'), 'no-store'); assert.match(r.headers.get('set-cookie') || '', /cvrelay=1/, `${page}: the relay cookie`);
+    }
+    assert.deepEqual(await (await fetch(`${base}/api/tracks`)).json(), []);
+    // the relay: a page's socket gets its hello
+    const hello = await new Promise((resolve, reject) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/relay?v=1`), t = setTimeout(() => reject(new Error('no hello')), 5000);
+      ws.onmessage = e => { const m = JSON.parse(e.data); if (m.type === 'hello') { clearTimeout(t); ws.close(); resolve(m); } };
+      ws.onerror = () => reject(new Error('socket failed'));
+    });
+    assert.equal(hello.ok, true);
+    // the session log: kept in the sessions folder outside the pin, read back
+    const id = 'conductor-20261214-210000';
+    const log = new L.ConductLog({ id, now: () => 1, post: async body => { const r = await fetch(`${base}/log/${id}`, { method: 'POST', body }); if (!r.ok) throw new Error(`HTTP ${r.status}`); } });
+    log.add('latency', { outputLatency: 0.02, baseLatency: 0.005, clockLatency: 0.025, visualOffsetMs: 0, analysisDelayMs: 12, sampleRate: 48000 });
+    log.add('fix', { id: 1, kind: 'flip', origin: 'key' });
+    assert.ok(await log.flush() >= 2);
+    assert.equal(await (await fetch(`${base}/log/${id}`)).text(), log.toJsonl());
+    assert.ok(fs.existsSync(path.join(p.shows, 'sessions', `${id}.jsonl`)), 'the log is in ~/cv-shows/sessions, beside the pins');
+    assert.ok(!fs.existsSync(path.join(p.dir, 'sessions')), 'nothing written into the pin');
+    child.kill('SIGINT');
+    assert.equal(await exited, 0, out);
+  } finally { if (child.exitCode === null) child.kill('SIGKILL'); p.done(); }
+});

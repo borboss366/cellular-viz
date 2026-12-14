@@ -248,7 +248,8 @@
     const paging = typeof o.onSceneButton === 'function', pageCcs = () => (paging ? PAGE_LED_CCS : []);
     let page = 'beat', sceneSent = {}, pageShowUntil = -1e9, bookedUntil = -1e9;
     const sceneHeld = new Set();
-    try { if (paging && storage && storage.getItem(PAGE_KEY) === 'scene') page = 'scene'; } catch (e) { /* storage blocked: the beat page */ }
+    // checked on load (stored.js, when the page loads it): anything but 'beat' or 'scene' is dropped with a line
+    try { if (paging && storage && (root.StoredLib ? root.StoredLib.read(storage, PAGE_KEY) : storage.getItem(PAGE_KEY)) === 'scene') page = 'scene'; } catch (e) { /* storage blocked: the beat page */ }
     const ledCcs = () => [...LOWER, ...UPPER, ...panicCcs(), ...pageCcs()];
     // relative knobs (see the header): only a page that takes the steps switches the rows
     const relative = typeof o.onStep === 'function', rings = relative ? ROWS : 1;

@@ -150,6 +150,7 @@
 <script src="panic.js"></script>
 <script src="clock.js"></script>
 <script src="audio-in.js"></script>
+<script src="stored.js"></script>
 <!-- the page's own script stays a classic script: its globals (project, F, st, settings, readTarget, obsU, obsN) are
      what qa/check-13.mjs hooks into. The module below loads the set helpers first, then runs it. -->
 <script type="text/plain" id="flowMain">
@@ -623,7 +624,8 @@ function splat(field, x, y, value, radius) {
 const BEAT_ONE = SET.beatTerms(1);   // every beat term's coefficient at g 1 (all 1)
 const st = { cur: clone(PRESETS.vortex), next: null, morphStart: 0, saved: [], simTime: 0, kickPulse: 0, curlBurst: 0, speedPulse: 0,
              wake: [], massRef: null, massLog: [], sourcesOn: true, lastMass: 0, steps: 0, idleBeat: -1, nudgeWake: true, tuneFrames: 0, iters: 40 };
-try { st.saved = JSON.parse(localStorage.getItem('flowlab.saved') || '[]'); } catch { st.saved = []; }
+// checked on load (stored.js): a saved look this Flow Lab cannot play is dropped with a line
+st.saved = (() => { try { return StoredLib.read(localStorage, 'flowlab.saved'); } catch { return []; } })();
 
 const lerp = (a, b, t) => a + (b - a) * t;
 function effective(bars) {   // the blended recipe for this frame

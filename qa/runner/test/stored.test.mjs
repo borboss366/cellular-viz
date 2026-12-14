@@ -1,0 +1,148 @@
+// Stored settings are checked on load (docs/CELLULAR_VIZ_BRIEF_SETS.md stage 2; the user's ruling 4, 14 Dec): every pin
+// on :8790 shares one origin's localStorage, so a value one pin stored can meet another pin's code. For every key a show
+// page reads back: a good value is kept, a bad one (wrong type, out of range, broken JSON, unknown) falls to the default
+// with one line, never a crash; an absent key is the default, quietly. A stored value only restores where something
+// starts: the controller's next message replaces it.
+//   node --test qa/runner/test/stored.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import * as C from '../../../experiments/conductor.mjs';
+import * as AU from '../../audition.mjs';
+import { resolveMap, createButtons } from '../../../experiments/host/map.js';
+import { createValues } from '../../../experiments/host/values.js';
+
+const require = createRequire(import.meta.url);
+const St = require('../../../experiments/stored.js');
+const AudioIn = require('../../../experiments/audio-in.js');
+const Clock = require('../../../experiments/clock.js');
+const EXP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../experiments');
+const src = f => fs.readFileSync(path.join(EXP, f), 'utf8');
+function store(obj = {}) { const m = new Map(Object.entries(obj)); return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k), m }; }
+/** read a key from a store holding text, collecting the lines */
+function readOf(key, text) { const lines = [], says = []; const v = St.read(text === undefined ? store() : store({ [key]: text }), key, { warn: l => lines.push(l), say: l => says.push(l) }); return { v, lines, says }; }
+
+test('stored: every localStorage key a show page reads is listed, and nothing reads one past the check', () => {
+  assert.deepEqual(Object.keys(St.KEYS).sort(), ['audition.stamp', 'audition.verdicts', 'cellular-viz.audioIn.device', 'cellular-viz.conductor.autoHold', 'cellular-viz.conductor.faders',
+    'cellular-viz.conductor.knobTurn', 'cellular-viz.lcxl3.page', 'conductor.profiles', 'flowlab.saved'].sort());
+  // the keys are the pages' own names for them
+  assert.ok(St.KEYS[C.AUTO_HOLD_KEY] && St.KEYS[C.KNOB_TURN_KEY] && St.KEYS[C.FADERS_KEY]);
+  assert.equal(St.OFFSET_MIN, C.OFFSET_MIN); assert.equal(St.OFFSET_MAX, C.OFFSET_MAX);
+  assert.equal(St.KNOB_TURN, C.KNOB_TURN); assert.equal(St.KNOB_TURN_MIN, C.KNOB_TURN_MIN); assert.equal(St.KNOB_TURN_MAX, C.KNOB_TURN_MAX);
+  // every page that reads localStorage goes through the check: no raw getItem left beside it
+  const conductor = src('clock-conductor.html');
+  assert.match(conductor, /<script src="stored\.js"><\/script>\s*<script src="pin-line\.js"><\/script>\s*<script src="midi-controller\.js">/);
+  assert.doesNotMatch(conductor, /getItem\(/, 'the conductor reads stored values only through StoredLib');
+  for (const [f, re] of [['audition.html', /StoredLib\.read\(storage, STORE/], ['13-flow-lab.html', /StoredLib\.read\(localStorage, 'flowlab\.saved'\)/], ['midi-controller.js', /root\.StoredLib\.read\(storage, PAGE_KEY\)/]]) assert.match(src(f), re, f);
+  assert.doesNotMatch(src('audition.html'), /getItem\(/); assert.doesNotMatch(src('13-flow-lab.html'), /localStorage\.getItem/);
+  const pages = fs.readdirSync(EXP).filter(f => /\.(html|js|mjs)$/.test(f));
+  for (const f of pages) {
+    const keys = [...src(f).matchAll(/(?:localStorage|pageStorage|storage)\.getItem\(\s*['"]([^'"]+)['"]/g)].map(m => m[1]);
+    for (const k of keys) assert.ok(St.KEYS[k], `${f} reads ${k} without the check`);
+  }
+});
+
+test('stored: a good value is kept; an absent key is the default with no line', () => {
+  const good = [
+    ['cellular-viz.conductor.autoHold', 'on', 'on'], ['cellular-viz.conductor.knobTurn', '128', 128],
+    ['cellular-viz.conductor.faders', JSON.stringify([0, 0.5, 1, null, 0.25, null, null, 0.75]), [0, 0.5, 1, null, 0.25, null, null, 0.75]],
+    ['conductor.profiles', JSON.stringify({ 'projector 1': { offsetMs: 40 }, home: { offsetMs: -20 } }), { 'projector 1': { offsetMs: 40 }, home: { offsetMs: -20 } }],
+    ['cellular-viz.lcxl3.page', 'scene', 'scene'], ['cellular-viz.audioIn.device', 'BlackHole', 'BlackHole'],
+    ['audition.verdicts', JSON.stringify({ '24-paint-pour.html': { verdict: 'keep', note: 'yes' } }), { '24-paint-pour.html': { verdict: 'keep', note: 'yes' } }],
+    ['audition.stamp', JSON.stringify('audition-20261214-200000'), 'audition-20261214-200000'],
+    ['flowlab.saved', JSON.stringify([{ name: 'a', params: { curl: 5 }, palette: ['#ff0000'], obstacles: [{ x: 0.2, y: 0.5, r: 0.07 }], forces: [] }]), [{ name: 'a', params: { curl: 5 }, palette: ['#ff0000'], obstacles: [{ x: 0.2, y: 0.5, r: 0.07 }], forces: [] }]],
+  ];
+  for (const [k, text, want] of good) { const r = readOf(k, text); assert.deepEqual(r.v, want, k); assert.deepEqual(r.lines, [], k); }
+  for (const k of Object.keys(St.KEYS)) { const r = readOf(k); assert.deepEqual(r.v, St.KEYS[k].fallback, k); assert.deepEqual(r.lines, [], `${k}: absent is quiet`); }
+  assert.throws(() => St.read(store(), 'unlisted.key'), /not a listed key/);
+  const blocked = { getItem: () => { throw new Error('SecurityError'); } };
+  assert.equal(St.read(blocked, 'cellular-viz.lcxl3.page'), 'beat', 'storage blocked: the default');
+});
+
+test('stored: a bad value falls to the default with one line in the console and the notice, never a crash', () => {
+  const bad = [
+    ['cellular-viz.conductor.autoHold', 'yes', 'off'], ['cellular-viz.conductor.autoHold', '', 'off'],
+    ['cellular-viz.conductor.knobTurn', '9999', 96], ['cellular-viz.conductor.knobTurn', '4', 96], ['cellular-viz.conductor.knobTurn', '12.5', 96], ['cellular-viz.conductor.knobTurn', 'NaN', 96],
+    ['cellular-viz.conductor.faders', '{oops', new Array(8).fill(null)], ['cellular-viz.conductor.faders', '[1,2]', new Array(8).fill(null)],
+    ['cellular-viz.conductor.faders', JSON.stringify([0.5, 2, -1, 'x', null, null, null, null]), [0.5, null, null, null, null, null, null, null]],
+    ['conductor.profiles', '[]', {}], ['conductor.profiles', 'null', {}],
+    ['conductor.profiles', JSON.stringify({ ok: { offsetMs: 10 }, '<img src=x onerror=alert(1)>': { offsetMs: 0 }, far: { offsetMs: 9000 }, nan: { offsetMs: 'x' } }), { ok: { offsetMs: 10 } }],
+    ['cellular-viz.lcxl3.page', 'mixer', 'beat'],
+    ['cellular-viz.audioIn.device', 'x'.repeat(201), null], ['cellular-viz.audioIn.device', '   ', null],
+    ['audition.verdicts', JSON.stringify({ '24-paint-pour.html': { verdict: 'yes' }, '../x.html': { verdict: 'keep' }, '23-shape-shifter.html': { verdict: 'drop' } }), { '23-shape-shifter.html': { verdict: 'drop' } }],
+    ['audition.stamp', JSON.stringify('today'), null], ['audition.stamp', 'not json', null],
+    ['flowlab.saved', JSON.stringify([{ name: 'ok', params: { a: 1 }, palette: [] }, { name: 'bad', params: { a: 'x' }, palette: [] }, 7, { name: 'bad2', params: {}, palette: ['red'] }]), [{ name: 'ok', params: { a: 1 }, palette: [] }]],
+    ['flowlab.saved', '{}', []],
+  ];
+  for (const [k, text, want] of bad) {
+    const r = readOf(k, text);
+    assert.deepEqual(r.v, want, `${k} = ${text}`);
+    assert.equal(r.lines.length, 1, `${k}: one line`); assert.match(r.lines[0], new RegExp(`^stored setting ${k.replace(/\./g, '\\.')} \\(.+\\): .+; dropped to the default$`));
+    assert.deepEqual(r.says, r.lines, 'the same line in the page notice');
+  }
+  // the profiles' names reach the page's HTML: only names the check allows
+  const p = readOf('conductor.profiles', JSON.stringify({ '<b>x</b>': { offsetMs: 1 } }));
+  assert.deepEqual(p.v, {}); assert.match(p.lines[0], /\(a bad name\)/);
+  assert.match(src('clock-conductor.html'), /if \(!\/\^\[\\w \.-\]\{1,40\}\$\/\.test\(n\)\) \{ say\('profile name/, 'a new profile name is checked before it is kept');
+  // the same rule as the import of a profiles file
+  assert.deepEqual(C.importProfiles(JSON.stringify({ version: 1, profiles: { ok: { offsetMs: 10 } } })), readOf('conductor.profiles', JSON.stringify({ ok: { offsetMs: 10 } })).v);
+  // and the same verdict rule as the audition file's check
+  const v = { '24-paint-pour.html': { verdict: 'keep', note: 'n' } };
+  assert.deepEqual(AU.checkVerdicts({ version: 1, stamp: 'audition-20261214-200000', verdicts: v }), []); assert.deepEqual(readOf('audition.verdicts', JSON.stringify(v)).v, v);
+});
+
+test('stored: audio-in.js (in every scene page, without stored.js) keeps the same rule for the device', async () => {
+  for (const [text, kept] of [['BlackHole', true], ['x'.repeat(201), false], ['   ', false], ['M-Track', true]]) {
+    const warns = [], st = store({ 'cellular-viz.audioIn.device': text });
+    const was = console.warn; console.warn = m => warns.push(String(m));
+    // the stored device is read when the input is made (create), before any device is asked for
+    try { AudioIn.create({ clock: Clock.create({ now: () => 0 }), source: 'clock', storage: st, device: null }); }
+    finally { console.warn = was; }
+    const mine = warns.filter(w => /stored setting cellular-viz\.audioIn\.device/.test(w));
+    assert.equal(mine.length, kept ? 0 : 1, `${JSON.stringify(text).slice(0, 20)}: ${mine}`);
+    assert.equal(St.read(store({ 'cellular-viz.audioIn.device': text }), 'cellular-viz.audioIn.device', { warn: () => {} }) !== null, kept, 'stored.js agrees');
+  }
+});
+
+test('stored: the scene host drops stored knob and switch values its scene does not take, with a line', () => {
+  const MOD = { CONTROLS: [
+    { name: 'beat', label: 'beat', kind: 'range', default: 0.5 },
+    { name: 'speed', label: 'speed', kind: 'range', default: 0.5 },
+    { name: 'colours', label: 'colours', kind: 'choice', values: ['cool', 'warm'], default: 'cool' },
+    { name: 'lights', label: 'lights', kind: 'switch', default: false, trigger: 'lights' },
+  ], MACROS: [{ name: 'speed', default: 0.5 }], TRIGGERS: [{ name: 'lights' }] };
+  const resolved = resolveMap({ search: '?map=knob6.speed_button1.lights_button2.colours', mod: MOD, slot: null, report: m => { throw new Error(m); } });
+  const warns = [], was = console.warn; console.warn = m => warns.push(String(m));
+  try {
+    const st = store({ k: JSON.stringify({ speed: 7, gone: 0.5 }) });
+    const v = createValues({ resolved, mod: MOD, clock: { fader: () => null }, Clock, params: {}, store: st, key: 'k', now: () => 0 });
+    assert.equal(v.of('speed'), null, 'a knob value out of 0..1 is dropped (no longer clamped to 1)');
+    assert.match(warns.join('\n'), /stored setting k \(knob values\): 2 value\(s\) this scene does not take; dropped to the default/);
+    // the controller replaces a restored value: a good one restored, then the knob turned from it
+    const st2 = store({ k: JSON.stringify({ speed: 0.7 }) });
+    const v2 = createValues({ resolved, mod: MOD, clock: { fader: () => null }, Clock, params: {}, store: st2, key: 'k', now: () => 0 });
+    assert.equal(v2.of('speed'), 0.7, 'restored');
+    v2.message({ type: 'step', v: 1, slot: 'A', control: 'knob6', steps: 6, delta: 0.1 });
+    assert.ok(Math.abs(v2.of('speed') - 0.8) < 1e-12, 'the controller moves it from there');
+    warns.length = 0;
+    const st3 = store({ b: JSON.stringify({ lights: 'yes', colours: 'neon' }) });
+    const btn = createButtons({ resolved, mod: MOD, ctl: { pressTrigger() {}, releaseTrigger() {} }, scene: null, store: st3, key: 'b', now: () => 0 });
+    assert.ok(btn, 'no crash on bad stored switches');
+    assert.equal(warns.filter(w => /stored setting b \((lights|colours)\)/.test(w)).length, 2, warns.join('\n'));
+    const st4 = store({ b: '5' });
+    assert.doesNotThrow(() => createButtons({ resolved, mod: MOD, ctl: { pressTrigger() {}, releaseTrigger() {} }, scene: null, store: st4, key: 'b', now: () => 0 }), 'a stored number, not an object: no crash');
+  } finally { console.warn = was; }
+});
+
+test('stored: the conductor restores its faders only until the controller moves one (the controller is the source of truth)', () => {
+  const page = src('clock-conductor.html');
+  const restore = page.indexOf('let faderPos = stored(C.FADERS_KEY)'), onFader = page.indexOf('function onFader(n, raw) {');
+  assert.ok(restore > 0 && onFader > restore);
+  const body = page.slice(onFader, page.indexOf('\n}', onFader));
+  assert.match(body, /faderPos\[n - 1\] = C\.faderLevel\(raw\);\s*publisher\.setFaders\(faderPos\);/, 'a controller fader replaces the stored position and is sent at once');
+  assert.match(page, /knobTurn = C\.knobTurnOf\(location\.search, String\(stored\(C\.KNOB_TURN_KEY\)\)\)/, 'the address still wins over the stored knob turn');
+  assert.equal(C.knobTurnOf('?knobTurn=64', '128'), 64);
+});

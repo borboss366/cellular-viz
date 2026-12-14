@@ -189,6 +189,7 @@ export function createButtons({ resolved, mod, adapter = {}, ctl, scene, params 
   const decl = new Map((mod.CONTROLS || []).map(c => [c.name, c])), trig = x => mod.TRIGGERS.findIndex(t => t.name === (decl.get(x.name).trigger || x.name)) + 1;
   let saved = {};
   try { saved = JSON.parse((store && store.getItem(key)) || '{}') || {}; } catch (e) { saved = {}; }
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) saved = {};
   const kept = x => x.kind === 'choice' || (x.kind === 'switch' && !decl.get(x.name).hold);
   function tell(x, v) {
     val[x.name] = v;
@@ -201,6 +202,7 @@ export function createButtons({ resolved, mod, adapter = {}, ctl, scene, params 
     const d = decl.get(x.name), own = params[x.name], ok = v => (x.kind === 'switch' ? typeof v === 'boolean' : d.values.includes(v));
     val[x.name] = start[x.name] = ok(own) ? own : d.default;   // what the scene starts with (Lenia's ?lights=1)
     if (kept(x) && ok(saved[x.name])) val[x.name] = saved[x.name];
+    else if (x.name in saved && saved[x.name] !== undefined) try { console.warn(`stored setting ${key} (${x.name}): ${JSON.stringify(saved[x.name])} is not a value this scene takes; dropped to the default`); } catch (e) { /* no console */ }
   }
   function press(n, down) {
     const x = list.find(y => y.control === 'button' + n);

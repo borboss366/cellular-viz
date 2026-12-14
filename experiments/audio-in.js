@@ -122,7 +122,13 @@
       if (urlDevice !== null && urlDevice !== undefined) {
         if (urlDevice === '' || urlDevice.toLowerCase() === 'default') { if (storage) storage.removeItem(DEVICE_KEY); }
         else { wantDevice = urlDevice; if (storage) storage.setItem(DEVICE_KEY, urlDevice); }
-      } else if (storage) wantDevice = storage.getItem(DEVICE_KEY) || null;
+      } else if (storage) {
+        // checked on load (the rule of stored.js, which scene pages do not load): a device name of 1 to 200 characters
+        const d = storage.getItem(DEVICE_KEY);
+        if (d !== null && d !== undefined && !(typeof d === 'string' && d.trim() && d.length <= 200)) {
+          try { root.console.warn(`stored setting ${DEVICE_KEY} (the audio input): not a device name (1 to 200 characters); dropped to the default`); } catch (e) { /* no console */ }
+        } else wantDevice = d || null;
+      }
     } catch (e) { wantDevice = urlDevice || null; }
     const CLEAN = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
     const ZERO = () => { const o = {}; for (const b of BANDS) o[b] = 0; return o; };

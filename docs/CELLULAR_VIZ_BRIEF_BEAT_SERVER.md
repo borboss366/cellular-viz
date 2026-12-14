@@ -127,6 +127,15 @@ then a ceiling, not a target.
 
 ## Task 7: the show runs from the Mac (owner, 23 Nov; the user's go)
 
+**Status, 14 Dec:** items 1-3 and 6 done in the sets brief's stage 2
+(`docs/CELLULAR_VIZ_BRIEF_SETS.md`): `tools/start-show.sh` serves a
+pin (not "the checkout on a release tag": a pin is a commit's files
+in `~/cv-shows/<pin>/`), guest mode is tested, `--label` is in
+`/api/relay`, `/api/pin` and the setup check, and the runbook (the
+start card in `docs/AGENT_CC_MAC.md`) has the local server as the
+main path. Items 4 (`copy-session.sh`) and 5 (the delay table) are
+still open.
+
 **Why.** With the relay on the box, every message for an OBS source
 goes from the Mac to the box and back over Wi-Fi and the tunnel. The
 beat is safe (clock messages carry their own time), but a Wi-Fi stall
