@@ -24,7 +24,10 @@ test('headless Chrome tools: each one is found, closes its Chrome on every exit 
     // spawns one itself: --headless on a command line it spawns, not through Playwright (review #535: by any variable)
     if (/--headless/.test(s) && /\bspawn\(/.test(s) && !viaPlaywright(s) && /\.m?js$/.test(f)) {
       assert.match(s, /process\.on\('exit'/, `${f}: an 'exit' handler closes the Chrome it spawned`);
-      for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) assert.ok(s.includes(`'${sig}'`), `${f}: ${sig} closes it too`);
+      // a handler for the signal, not a kill that sends it (review #535): process.on('SIGTERM', ...) or
+      // for (const sig of [..., 'SIGTERM', ...]) process.on(sig, ...)
+      const listed = [...s.matchAll(/for \(const (\w+) of \[([^\]]*)\]\) process\.on\(\1\b/g)].map(m => m[2]).join(' ');
+      for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) assert.ok(s.includes(`process.on('${sig}'`) || listed.includes(`'${sig}'`), `${f}: a ${sig} handler closes it too`);
     }
     if (f.endsWith('.mjs') || f.endsWith('.js')) assert.doesNotMatch(s, /\b8790\b/, `${f}: a headless page never opens the show's port`);
   }

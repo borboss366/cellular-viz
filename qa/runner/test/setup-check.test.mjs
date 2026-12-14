@@ -308,6 +308,10 @@ test('mac-check.sh: a headless Chrome is left out of the occlusion row; one with
   assert.equal(headless.fix, 'It is a tool\'s leftover, not your Chrome. Stop it: kill 700');
   assert.equal(macRows({ chromeTree: tree, conn8790: 'p501\np900\n' })['Headless Chrome on 8790'], undefined, 'the user\'s Chrome only: no row');
   assert.equal(macRows({})['Headless Chrome on 8790'], undefined);
+  // Chromium (Linux, a tool's): its helpers run the same binary with --type=; the walk goes past them (review #535)
+  const ctree = ['  600     1 /usr/lib/chromium/chromium --headless=new --user-data-dir=/tmp/x about:blank', '  601   600 /usr/lib/chromium/chromium --type=utility --utility-sub-type=network.mojom.NetworkService', ''].join('\n');
+  const chromium = macRows({ chromeTree: ctree, conn8790: 'p601\nf23\nf24\n' })['Headless Chrome on 8790'];
+  assert.equal(chromium && chromium.status, 'WARN', JSON.stringify(chromium)); assert.match(chromium.detail, /pid 600\b/);
 });
 
 // Saturday brief task 4: a line input for the guest DJ (a USB audio interface). Every device with input channels,

@@ -180,8 +180,9 @@ if ok tunnel nc -z -G 2 localhost 8790; then
     { pid = $1; par[pid] = $2; $1 = ""; $2 = ""; cmd[pid] = $0 }
     END {
       for (p in c) { q = p
-        for (k = 0; k < 12 && q > 1; k++) {
-          if (cmd[q] ~ /\/Google Chrome\.app\/Contents\/MacOS\/Google Chrome( |$)/ || cmd[q] ~ /\/(chromium|Chromium)( |$)/) { if (cmd[q] ~ / --headless/) h[q] = 1; break }
+        for (k = 0; k < 12 && q + 0 > 1; k++) {
+          # the main process; a helper runs the same chromium binary with --type= (review #535): walk on past it
+          if ((cmd[q] ~ /\/Google Chrome\.app\/Contents\/MacOS\/Google Chrome( |$)/ || cmd[q] ~ /\/(chromium|Chromium)( |$)/) && cmd[q] !~ / --type=/) { if (cmd[q] ~ / --headless/) h[q] = 1; break }
           q = par[q]
         }
       }
