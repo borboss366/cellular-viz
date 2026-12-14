@@ -81,6 +81,9 @@ export async function portHolder(port, env = process.env) {
 /** a part of an input's name, as the conductor's in= and beatd's --in take it (never an option, never a path) */
 export const INPUT_RE = /^[A-Za-z0-9][\w .()-]{0,39}$/;
 
+/** the input as one shell word, so the printed command runs when copied ("USB AUDIO", "Audio (2)"; review #535) */
+export const shQuote = v => (/^[\w.-]+$/.test(v) ? v : `'${v}'`);   // INPUT_RE has no quote in it
+
 /** the pages Chrome opens: the conductor (with the show's line-in query when the input is known) and the stage */
 export function showUrls(base, input = null) {
   const conductor = input ? `${base}/experiments/clock-conductor.html?clock=line&in=${encodeURIComponent(input)}&rec=0` : `${base}/`;
@@ -119,7 +122,9 @@ export async function main(argv, env = process.env) {
       return v;
     };
     const tracks = take('--dir', 'a tracks folder');   // a playlist (BEAT_SERVER task 7 item 1)
-    if (tracks !== null && (!fs.existsSync(tracks) || !fs.statSync(tracks).isDirectory())) throw new ShowError(`--dir ${tracks}: no such folder`);
+    // one check for every way a folder can fail (missing, a file, macOS privacy): existsSync would call a folder it may
+    // not see "missing" (review #535)
+    if (tracks !== null) { const why = tracksDirError(tracks); if (why) throw new ShowError(`--dir ${why}`); }
     const inArg = take('--in', 'a part of the input\'s name (like the one start-beatd.sh --in takes)');
     const input = inArg ?? (env.BEATD_IN || null);
     if (input !== null && !INPUT_RE.test(input)) throw new ShowError(`${inArg !== null ? '--in' : 'BEATD_IN'} ${input}: a part of the input's name (letters, digits, space . _ ( ) -)`);
@@ -142,7 +147,7 @@ export async function main(argv, env = process.env) {
     if (chrome) console.log(`> sh ${path.join(dir, 'tools', 'start-chrome.sh')} ${urls.join(' ')}`);
     console.log(`sessions → ${sessions}; ${guest ? 'guest mode (no tracks folder)' : `tracks from ${tracks ? '--dir' : 'CONDUCTOR_TRACKS'}`}`);
     console.log(input
-      ? `line input: ${input} (from ${inArg !== null ? '--in' : 'BEATD_IN'}); beatd on the same, from the show checkout (the one with beatd/.venv; the pin has none): sh tools/start-beatd.sh --in ${input}; check: ${base}/experiments/setup-check.html?in=${encodeURIComponent(input)}`
+      ? `line input: ${input} (from ${inArg !== null ? '--in' : 'BEATD_IN'}); beatd on the same, from the show checkout (the one with beatd/.venv; the pin has none): sh tools/start-beatd.sh --in ${shQuote(input)}; check: ${base}/experiments/setup-check.html?in=${encodeURIComponent(input)}`
       : 'no line input named (--in or BEATD_IN): the conductor opens without ?clock=line');
     if (dry) { console.log('dry run: nothing started'); return 0; }
     fs.mkdirSync(sessions, { recursive: true });

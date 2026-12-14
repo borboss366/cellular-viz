@@ -14,13 +14,15 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const files = dir => fs.readdirSync(path.join(ROOT, dir)).filter(f => /\.(mjs|js|sh)$/.test(f)).map(f => path.join(dir, f));
 const tools = [...files('tools'), ...files('qa'), ...files('qa/runner')]
   .map(f => ({ f, s: fs.readFileSync(path.join(ROOT, f), 'utf8') }))
-  .filter(({ s }) => /--headless/.test(s));
+  .filter(({ s }) => /--headless|chromium\.launch\(/.test(s));   // a Chrome of its own, or one through Playwright
+const viaPlaywright = s => /from 'playwright'/.test(s);
 
 test('headless Chrome tools: each one is found, closes its Chrome on every exit path, and never names port 8790', () => {
   const names = tools.map(t => t.f);
-  for (const f of ['tools/scene-stills.mjs', 'tools/frame-time.mjs']) assert.ok(names.includes(f), `${f} starts a headless Chrome`);
+  for (const f of ['tools/scene-stills.mjs', 'tools/frame-time.mjs', 'qa/run.mjs', 'qa/check-shared.mjs', 'qa/runner/exp-run.mjs']) assert.ok(names.includes(f), `${f} starts a headless Chrome`);
   for (const { f, s } of tools) {
-    if (/\bspawn\(\s*CHROME\b/.test(s)) {
+    // spawns one itself: --headless on a command line it spawns, not through Playwright (review #535: by any variable)
+    if (/--headless/.test(s) && /\bspawn\(/.test(s) && !viaPlaywright(s) && /\.m?js$/.test(f)) {
       assert.match(s, /process\.on\('exit'/, `${f}: an 'exit' handler closes the Chrome it spawned`);
       for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) assert.ok(s.includes(`'${sig}'`), `${f}: ${sig} closes it too`);
     }

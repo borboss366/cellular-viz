@@ -149,7 +149,7 @@ test('start-show --dry-run: prints the pin, the server from the pin folder on 12
     const tracks = path.join(p.T, 'tracks'); fs.mkdirSync(tracks);
     const d = spawnSync('sh', [SCRIPT, 'party-dec', '--dir', tracks, '--dry-run'], { encoding: 'utf8', env: { ...p.env, START_SHOW_PORT: String(port), CONDUCTOR_TRACKS: envTracks }, timeout: 20000 });
     assert.equal(d.status, 0, d.stderr); assert.ok(d.stdout.includes(`--dir ${tracks}`)); assert.match(d.stdout, /tracks from --dir/); assert.doesNotMatch(d.stdout, /--guest/);
-    for (const [args, want] of [[['--dir', '/no/such'], /--dir \/no\/such: no such folder/], [['--dir'], /--dir needs a tracks folder/], [['--dir', '--dry-run'], /--dir needs a tracks folder/]]) {
+    for (const [args, want] of [[['--dir', '/no/such'], /--dir cannot read \/no\/such: no such folder/], [['--dir', SCRIPT], /--dir cannot read .*start-show\.sh: not a folder/], [['--dir'], /--dir needs a tracks folder/], [['--dir', '--dry-run'], /--dir needs a tracks folder/]]) {
       const b = spawnSync('sh', [SCRIPT, 'party-dec', ...args], { encoding: 'utf8', env: p.env, timeout: 20000 });
       assert.equal(b.status, 2, args.join(' ')); assert.match(b.stderr, want);
     }
@@ -187,7 +187,10 @@ test('tracks folder the server cannot read: conduct-serve and start-show refuse 
         const p = fakePin();
         try {
           const r = spawnSync('sh', [SCRIPT, 'party-dec', '--dir', locked, '--dry-run'], { encoding: 'utf8', env: { ...p.env, START_SHOW_PORT: String(port) }, timeout: 20000 });
-          assert.equal(r.status, 2, r.stdout); assert.match(r.stderr, /^start-show: cannot read .*locked: Permission denied: /m);
+          assert.equal(r.status, 2, r.stdout); assert.match(r.stderr, /^start-show: --dir cannot read .*locked: Permission denied: /m);
+          // a folder inside one it may not read: the reason, not "no such folder" (review #535)
+          const r2 = spawnSync('sh', [SCRIPT, 'party-dec', '--dir', path.join(locked, 'music'), '--dry-run'], { encoding: 'utf8', env: { ...p.env, START_SHOW_PORT: String(port) }, timeout: 20000 });
+          assert.equal(r2.status, 2, r2.stdout); assert.match(r2.stderr, /^start-show: --dir cannot read .*locked\/music: Permission denied: .*Files and Folders/m);
         } finally { p.done(); }
       } finally { fs.chmodSync(locked, 0o700); }
     }
@@ -214,6 +217,7 @@ test('start-show: --in (or BEATD_IN) opens the conductor with ?clock=line&in=<in
     assert.equal(b.status, 0, b.stderr); assert.match(b.stdout, /clock-conductor\.html\?clock=line&in=CODEC&rec=0/); assert.match(b.stdout, /\(from BEATD_IN\)/);
     const c = run(['--in', 'USB AUDIO'], { ...env, BEATD_IN: 'other' });
     assert.match(c.stdout, /in=USB%20AUDIO&rec=0/, '--in wins over BEATD_IN, and the name is encoded');
+    assert.match(c.stdout, /sh tools\/start-beatd\.sh --in 'USB AUDIO'; check:/, 'the printed command quotes a name with a space (review #535)');
     const none = run([]);
     assert.match(none.stdout, new RegExp(`start-chrome\\.sh http://localhost:${port}/ http`)); assert.match(none.stdout, /no line input named/);
     for (const [args, e, want] of [[['--in'], env, /--in needs a part of the input's name/], [['--in', '--no-chrome'], env, /--in needs/], [['--in', 'a/b'], env, /--in a\/b: a part of the input's name/], [[], { ...env, BEATD_IN: 'x&clock=y' }, /BEATD_IN x&clock=y: a part/]]) {
