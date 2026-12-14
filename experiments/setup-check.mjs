@@ -62,14 +62,23 @@ export function classifyMidi({ inputs = [], outputs = [], error = null } = {}) {
   return [lc];
 }
 
-/** audio input labels (after getUserMedia, enumerateDevices) -> BlackHole present */
-export function classifyAudioInputs(labels = [], { permission = true, error = null } = {}) {
+/** audio input labels (after getUserMedia, enumerateDevices) -> the input the show listens to.
+ *  want (the page's ?in=, the conductor's in= and beatd's --in): a line-in show; the line names the input that matches
+ *  it the way the conductor matches (a case-insensitive part of the name). No want: the playlist's route, BlackHole,
+ *  and the line says so (14 Dec: "why it is blackhole when i connected through codec?"). */
+export function classifyAudioInputs(labels = [], { permission = true, error = null, want = null } = {}) {
   if (error || !permission) return row('Audio input', 'FAIL', `no microphone permission${error ? ': ' + error : ''}`, 'Allow the microphone for localhost in Chrome. Then push Run checks again');
   const named = labels.filter(Boolean);
   if (!named.length) return row('Audio input', 'WARN', 'no input names (no permission yet?)', 'Allow the microphone for localhost in Chrome. Then push Run checks again');
+  if (want) {
+    const hit = named.find(l => l.toLowerCase().includes(String(want).toLowerCase()));
+    return hit ? row('Audio input', 'PASS', `line input in=${want} is "${hit}" (the conductor's in= and beatd's --in must name the same)`)
+      : row('Audio input', 'FAIL', `line input in=${want} not found in ${named.length} inputs: ${named.join(' | ')}`, 'Connect the audio interface. Or open this page with ?in= set to a part of its name. Then push Run checks again');
+  }
   const bh = named.find(l => BLACKHOLE_RE.test(l));
-  return bh ? row('Audio input', 'PASS', `BlackHole is an input: "${bh}"`)
-    : row('Audio input', 'FAIL', `BlackHole not found in ${named.length} inputs`, 'Install BlackHole 2ch from existential.audio. Then restart Chrome');
+  const line = 'For a line-in show, open this page with ?in=<input> (the conductor\'s in=) to check that input';
+  return bh ? row('Audio input', 'PASS', `BlackHole is an input: "${bh}" (the playlist's route; this does not check a line input. ${line})`)
+    : row('Audio input', 'FAIL', `BlackHole not found in ${named.length} inputs (the playlist's route)`, `Install BlackHole 2ch from existential.audio. Then restart Chrome. ${line}`);
 }
 
 /** the messages heard on the clock channel in LISTEN_MS -> PASS when the conductor publishes (clock.js publish():

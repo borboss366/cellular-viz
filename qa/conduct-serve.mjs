@@ -96,6 +96,19 @@ export function listTracks(dir) {
   return out.map((t, idx) => ({ ...t, idx, grid: fs.existsSync(t.gridPath) }));
 }
 
+/** a tracks folder the server cannot list -> the reason, else null. macOS keeps Documents, Downloads and Desktop from a
+ *  terminal the user has not allowed: readdir fails with EPERM, and the old server started with 0 tracks and no word
+ *  (14 Dec, ~/Documents/music). Never 0 tracks in silence. */
+export function tracksDirError(dir, readdir = fs.readdirSync) {
+  try { readdir(dir); return null; } catch (e) {
+    const why = { EPERM: 'Operation not permitted', EACCES: 'Permission denied', ENOENT: 'no such folder', ENOTDIR: 'not a folder' }[e.code] || e.code || e.message;
+    const fix = e.code === 'EPERM' || e.code === 'EACCES'
+      ? ': macOS keeps Documents, Downloads and Desktop from programs not allowed in System Settings, Privacy & Security, Files and Folders (allow your terminal there), or copy the tracks to a folder outside those, like ~/cv-shows/tracks'
+      : '';
+    return `cannot read ${dir}: ${why}${fix}`;
+  }
+}
+
 function sendFile(req, res, file, type, extra = {}) {
   let st;
   try { st = fs.statSync(file); } catch { return send(res, 404, 'not found'); }
@@ -211,7 +224,7 @@ export function createHandler({ tracksDir, sessionsDir, repo = REPO, qaHome = pr
     try { url = new URL(`http://local${String(req.url || '/').startsWith('/') ? '' : '/'}${req.url || ''}`); } catch { return send(res, 400, 'bad request'); }
     const parts = url.pathname.split('/').filter(Boolean).map(p => { try { return decodeURIComponent(p); } catch { return '\u0000'; } });
     try {
-      if (req.method === 'GET' && !parts.length) { res.writeHead(302, { location: '/experiments/clock-conductor.html', 'cache-control': 'no-store' }); return res.end(); }
+      if ((req.method === 'GET' || req.method === 'HEAD') && !parts.length) { res.writeHead(302, { location: '/experiments/clock-conductor.html', 'cache-control': 'no-store' }); return res.end(); }
       if ((req.method === 'GET' || req.method === 'HEAD') && parts[0] === 'experiments' && parts.length === 2 && SAFE_FILE.test(parts[1])) {
         // with the relay here, a page is told so (clock.js / shared-link.js open the socket on this cookie; task 2)
         const extra = relay && parts[1].endsWith('.html') ? { 'set-cookie': `${RELAY_COOKIE}; Path=/; SameSite=Lax` } : {};
@@ -356,6 +369,8 @@ function main(argv) {
   const fail = m => { console.error(`conductor: ${m}`); process.exit(2); };
   const guest = args.includes('--guest');
   const tracksDir = guest ? null : audioDir(opt('--dir') || process.env.CONDUCTOR_TRACKS || undefined);
+  // a folder named by --dir or CONDUCTOR_TRACKS must be readable (the default one may be missing: no tracks yet)
+  if (tracksDir && (opt('--dir') || process.env.CONDUCTOR_TRACKS)) { const why = tracksDirError(tracksDir); if (why) fail(`${why}. Not started`); }
   const sessionsArg = opt('--sessions', process.env.CONDUCTOR_SESSIONS || (tracksDir ? path.join(path.dirname(tracksDir), 'sessions') : ''));
   if (!sessionsArg) fail('--guest needs --sessions <dir> (or CONDUCTOR_SESSIONS): the session logs stay outside the repo');
   const sessionsDir = path.resolve(sessionsArg);

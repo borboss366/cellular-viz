@@ -55,7 +55,9 @@ function cleanup() {
   for (const d of dirs) try { fs.rmSync(d, { recursive: true, force: true }); } catch {}
   server.closeAllConnections(); server.close();
 }
-process.on('SIGINT', () => { cleanup(); process.exit(130); });
+// every exit path closes the headless Chromes (14 Dec: one a tool left behind sat on the show's relay for days)
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { cleanup(); process.exit(130); });
+process.on('exit', () => { for (const k of kids) if (k.exitCode === null) try { k.kill('SIGKILL'); } catch {} });
 
 // one headless Chrome per page; returns a DevTools session on its page
 async function open(page) {

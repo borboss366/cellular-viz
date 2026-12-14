@@ -31,7 +31,7 @@ function fakePin(pin = PIN) {
   fs.writeFileSync(path.join(dir, 'pin.json'), JSON.stringify(pin, null, 2));
   const lsof = path.join(T, 'lsof.txt'); fs.writeFileSync(lsof, '');
   const env = { ...process.env, CV_SHOWS: shows, HOME: path.join(T, 'home'), START_SHOW_LSOF: lsof };
-  delete env.CONDUCTOR_TRACKS; delete env.CONDUCTOR_SESSIONS; delete env.QA_HOME;
+  delete env.CONDUCTOR_TRACKS; delete env.CONDUCTOR_SESSIONS; delete env.QA_HOME; delete env.BEATD_IN;
   return { T, shows, dir, env, lsof, done: () => fs.rmSync(T, { recursive: true, force: true }) };
 }
 const freePort = () => new Promise(r => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
@@ -104,7 +104,7 @@ test('conduct-serve: every route of a pin answers Cache-Control: no-store; /api/
     assert.equal((await (await fetch(`${base}/api/relay`)).json()).label, 'mac');
     const id = 'conductor-20261214-200000';
     const routes = [
-      ['GET', '/'], ['GET', '/experiments/clock-conductor.html'], ['HEAD', '/experiments/stage.html'], ['GET', '/experiments/stage-monitor.html'],
+      ['GET', '/'], ['HEAD', '/'], ['GET', '/experiments/clock-conductor.html'], ['HEAD', '/experiments/stage.html'], ['GET', '/experiments/stage-monitor.html'],
       ['GET', '/experiments/stored.js'], ['GET', '/experiments/pin-line.js'], ['GET', '/experiments/set.json'], ['GET', '/experiments/host/map.js'],
       ['GET', '/experiments/nope.html'], ['GET', '/qa/marks.mjs'], ['GET', '/qa/conduct-serve.mjs'],
       ['GET', '/api/pin'], ['GET', '/api/relay'], ['GET', '/api/tracks'], ['GET', '/api/audition'], ['GET', '/api/nope'],
@@ -118,6 +118,11 @@ test('conduct-serve: every route of a pin answers Cache-Control: no-store; /api/
     assert.deepEqual(await (await fetch(`${base}/api/tracks`)).json(), [], 'guest mode: no tracks');
     assert.equal((await fetch(`${base}/experiments/clock-conductor.html`, { headers: { range: 'bytes=999999999-' } })).status, 416);
     assert.equal((await fetch(`${base}/api/pin`)).status, 200, 'a request for //x no longer takes the server down');
+    // HEAD on / answers as GET does (14 Dec: it was 404, and `curl -sI /` passed on the 404's no-store)
+    for (const method of ['GET', 'HEAD']) {
+      const r = await fetch(`${base}/`, { method, redirect: 'manual' });
+      assert.equal(r.status, 302, method); assert.equal(r.headers.get('location'), '/experiments/clock-conductor.html', method);
+    }
   } finally { relay.close(); await new Promise(r => server.close(r)); fs.rmSync(T, { recursive: true, force: true }); }
   // without a pin: "not pinned" with the commit, or the label
   const h = S.createHandler({ tracksDir: null, sessionsDir: os.tmpdir(), commit: '0123456', label: 'box' });
@@ -137,11 +142,12 @@ test('start-show --dry-run: prints the pin, the server from the pin folder on 12
     assert.match(r.stdout, /start-chrome\.sh http:\/\/localhost:\d+\/ http:\/\/localhost:\d+\/experiments\/stage\.html/);
     assert.match(r.stdout, /guest mode \(no tracks folder\)/); assert.match(r.stdout, /dry run: nothing started/);
     assert.ok(!fs.existsSync(path.join(p.shows, 'sessions')), 'a dry run makes nothing');
-    const t = spawnSync('sh', [SCRIPT, 'party-dec', '--dry-run'], { encoding: 'utf8', env: { ...p.env, START_SHOW_PORT: String(port), CONDUCTOR_TRACKS: '/x/tracks', CONDUCTOR_SESSIONS: '/x/sessions' }, timeout: 20000 });
-    assert.match(t.stdout, /--sessions \/x\/sessions --dir \/x\/tracks/);
+    const envTracks = path.join(p.T, 'env-tracks'); fs.mkdirSync(envTracks);
+    const t = spawnSync('sh', [SCRIPT, 'party-dec', '--dry-run'], { encoding: 'utf8', env: { ...p.env, START_SHOW_PORT: String(port), CONDUCTOR_TRACKS: envTracks, CONDUCTOR_SESSIONS: '/x/sessions' }, timeout: 20000 });
+    assert.ok(t.stdout.includes(`--sessions /x/sessions --dir ${envTracks}`), t.stdout + t.stderr);
     // --dir: a playlist folder (BEAT_SERVER task 7 item 1), before CONDUCTOR_TRACKS
     const tracks = path.join(p.T, 'tracks'); fs.mkdirSync(tracks);
-    const d = spawnSync('sh', [SCRIPT, 'party-dec', '--dir', tracks, '--dry-run'], { encoding: 'utf8', env: { ...p.env, START_SHOW_PORT: String(port), CONDUCTOR_TRACKS: '/x/tracks' }, timeout: 20000 });
+    const d = spawnSync('sh', [SCRIPT, 'party-dec', '--dir', tracks, '--dry-run'], { encoding: 'utf8', env: { ...p.env, START_SHOW_PORT: String(port), CONDUCTOR_TRACKS: envTracks }, timeout: 20000 });
     assert.equal(d.status, 0, d.stderr); assert.ok(d.stdout.includes(`--dir ${tracks}`)); assert.match(d.stdout, /tracks from --dir/); assert.doesNotMatch(d.stdout, /--guest/);
     for (const [args, want] of [[['--dir', '/no/such'], /--dir \/no\/such: no such folder/], [['--dir'], /--dir needs a tracks folder/], [['--dir', '--dry-run'], /--dir needs a tracks folder/]]) {
       const b = spawnSync('sh', [SCRIPT, 'party-dec', ...args], { encoding: 'utf8', env: p.env, timeout: 20000 });
@@ -153,6 +159,69 @@ test('start-show --dry-run: prints the pin, the server from the pin folder on 12
       const b = spawnSync('sh', [SCRIPT, ...args], { encoding: 'utf8', env: p.env, timeout: 20000 });
       assert.equal(b.status, 2, args.join(' ')); assert.match(b.stderr, want);
     }
+  } finally { p.done(); }
+});
+
+// 14 Dec: ~/Documents/music, which macOS keeps from the terminal, started the show with 0 tracks and no word.
+test('tracks folder the server cannot read: conduct-serve and start-show refuse with the reason and the way out', async () => {
+  const eperm = S.tracksDirError('/Users/x/Documents/music', () => { throw Object.assign(new Error('x'), { code: 'EPERM' }); });
+  assert.match(eperm, /^cannot read \/Users\/x\/Documents\/music: Operation not permitted: /);
+  assert.match(eperm, /Files and Folders/); assert.match(eperm, /a folder outside those, like ~\/cv-shows\/tracks/);
+  assert.match(S.tracksDirError('/x', () => { throw Object.assign(new Error('x'), { code: 'EACCES' }); }), /^cannot read \/x: Permission denied: .*Files and Folders/);
+  assert.equal(S.tracksDirError('/no/such/folder'), 'cannot read /no/such/folder: no such folder');
+  assert.equal(S.tracksDirError(os.tmpdir()), null);
+  // conduct-serve itself: --dir or CONDUCTOR_TRACKS it cannot read does not start (never 0 tracks in silence)
+  const T = fs.mkdtempSync(path.join(os.tmpdir(), 'tracks-dir-')), port = await freePort();
+  try {
+    const env = { ...process.env }; delete env.CONDUCTOR_TRACKS; delete env.CONDUCTOR_SESSIONS;
+    const serve = (args, e = env) => spawnSync(process.execPath, [path.join(ROOT, 'qa/conduct-serve.mjs'), '--port', String(port), '--sessions', path.join(T, 's'), ...args], { encoding: 'utf8', env: e, timeout: 10000 });
+    const a = serve(['--dir', path.join(T, 'nope')]);
+    assert.equal(a.status, 2, a.stdout); assert.match(a.stderr, /^conductor: cannot read .*nope: no such folder\. Not started$/m);
+    const b = serve([], { ...env, CONDUCTOR_TRACKS: path.join(T, 'nope') });
+    assert.equal(b.status, 2, b.stdout); assert.match(b.stderr, /cannot read .*nope: no such folder/);
+    if (process.getuid && process.getuid() !== 0) {   // root reads a folder with no permissions (the box's container)
+      const locked = path.join(T, 'locked'); fs.mkdirSync(locked); fs.chmodSync(locked, 0);
+      try {
+        const c = serve(['--dir', locked]);
+        assert.equal(c.status, 2, c.stdout); assert.match(c.stderr, /cannot read .*locked: Permission denied: .*Files and Folders/);
+        const p = fakePin();
+        try {
+          const r = spawnSync('sh', [SCRIPT, 'party-dec', '--dir', locked, '--dry-run'], { encoding: 'utf8', env: { ...p.env, START_SHOW_PORT: String(port) }, timeout: 20000 });
+          assert.equal(r.status, 2, r.stdout); assert.match(r.stderr, /^start-show: cannot read .*locked: Permission denied: /m);
+        } finally { p.done(); }
+      } finally { fs.chmodSync(locked, 0o700); }
+    }
+    const p = fakePin();
+    try {
+      const r = spawnSync('sh', [SCRIPT, 'party-dec', '--dry-run'], { encoding: 'utf8', env: { ...p.env, START_SHOW_PORT: String(port), CONDUCTOR_TRACKS: path.join(T, 'nope') }, timeout: 20000 });
+      assert.equal(r.status, 2, r.stdout); assert.match(r.stderr, /^start-show: cannot read .*nope: no such folder$/m);
+    } finally { p.done(); }
+  } finally { fs.rmSync(T, { recursive: true, force: true }); }
+});
+
+// 14 Dec: the user plays line-in (the DJ controller into the audio interface), so the conductor must open with the show's
+// query. The input is the rig's: --in, else BEATD_IN (start-beatd.sh's), never pin.json.
+test('start-show: --in (or BEATD_IN) opens the conductor with ?clock=line&in=<input>&rec=0; without one it opens /', async () => {
+  const p = fakePin();
+  try {
+    const port = await freePort(), env = { ...p.env, START_SHOW_PORT: String(port) };
+    const run = (args, e = env) => spawnSync('sh', [SCRIPT, 'party-dec', ...args, '--dry-run'], { encoding: 'utf8', env: e, timeout: 20000 });
+    const a = run(['--in', 'CODEC']);
+    assert.equal(a.status, 0, a.stderr);
+    assert.match(a.stdout, new RegExp(`start-chrome\\.sh http://localhost:${port}/experiments/clock-conductor\\.html\\?clock=line&in=CODEC&rec=0 http://localhost:${port}/experiments/stage\\.html$`, 'm'));
+    assert.match(a.stdout, /^line input: CODEC \(from --in\); beatd on the same, from the show checkout .*sh tools\/start-beatd\.sh --in CODEC; check: .*setup-check\.html\?in=CODEC$/m);
+    const b = run([], { ...env, BEATD_IN: 'CODEC' });
+    assert.equal(b.status, 0, b.stderr); assert.match(b.stdout, /clock-conductor\.html\?clock=line&in=CODEC&rec=0/); assert.match(b.stdout, /\(from BEATD_IN\)/);
+    const c = run(['--in', 'USB AUDIO'], { ...env, BEATD_IN: 'other' });
+    assert.match(c.stdout, /in=USB%20AUDIO&rec=0/, '--in wins over BEATD_IN, and the name is encoded');
+    const none = run([]);
+    assert.match(none.stdout, new RegExp(`start-chrome\\.sh http://localhost:${port}/ http`)); assert.match(none.stdout, /no line input named/);
+    for (const [args, e, want] of [[['--in'], env, /--in needs a part of the input's name/], [['--in', '--no-chrome'], env, /--in needs/], [['--in', 'a/b'], env, /--in a\/b: a part of the input's name/], [[], { ...env, BEATD_IN: 'x&clock=y' }, /BEATD_IN x&clock=y: a part/]]) {
+      const r = run(args, e);
+      assert.equal(r.status, 2, args.join(' ')); assert.match(r.stderr, want);
+    }
+    const pinJson = fs.readFileSync(path.join(p.dir, 'pin.json'), 'utf8');
+    assert.doesNotMatch(pinJson, /CODEC|"in"/, 'the pin carries no input');
   } finally { p.done(); }
 });
 

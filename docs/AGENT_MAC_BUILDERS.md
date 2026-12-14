@@ -39,6 +39,14 @@ and contradictions between the repo and a brief.
   the room (the user, 7 Dec). Not the page's `?muted=1`: that silences
   the clock's drums for the scene too, so it sees no energy and
   behaves as in silence (Crab Walk's twerk never starts).
+  Its pages never open `localhost:8790` (the show's port; a working
+  copy is 8791 or higher), and the tool that starts it closes it on
+  every exit path (an `'exit'` handler and the signals, as in
+  `tools/scene-stills.mjs`; Playwright closes its own). A headless
+  Chrome left open on 8790 joins the show's relay as soon as a pin
+  takes the port (14 Dec: 40 connections, for days);
+  `tools/mac-check.sh` warns about one, and
+  `qa/runner/test/headless-tools.test.mjs` checks the tools.
 - Do not run with permission checks switched off.
 
 ## Head and workers
