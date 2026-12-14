@@ -141,9 +141,11 @@ and has not seen your reasoning; that is its use.
   - **To consider:** list them for the user in one line each. Do not
     act on them unless he says so. A reviewer's taste is not the
     brief, and a move is still not improved.
-  - One round. A second review only when the user asks.
-- **The loop, without the user in it.** You start the review, you
-  pick its findings up, you close it:
+  - Two rounds (the user, 14 Dec): the first review, your fixes,
+    then a second review of the fixed head. You fix only the first
+    round's findings; the second round's go to the user.
+- **The loop.** You start the reviews, you pick their findings up,
+  you close them:
   1. Open the pull request, then launch the reviewer (the line
      above). Go on with other work.
   2. `hc wait review-<pr>` in its own tool call; a timeout is a
@@ -159,11 +161,22 @@ and has not seen your reasoning; that is its use.
      put `runner-test` back, and `qa-ready` if the picture could
      have changed.
   6. `hc kill review-<pr>`, `hc rm review-<pr>`.
-- **It stops after one round.** You do not start a second review of
-  your own fixes, and a reviewer never starts a builder. A second
-  round happens only when the user asks for it on that pull
-  request. Two agents answering each other without him is the thing
-  this rule prevents.
+  7. **The second review**, when the first had must-fix findings and
+     you pushed fixes: launch the reviewer again on the new head
+     (`review-<pr>-2`). Tell it the first review is on the pull
+     request and which commits fix it. Ask it to give each first
+     must-fix a verdict (fixed, partly, not fixed) and to look at
+     the whole diff again, fixes included. No fixes pushed (the
+     first review found nothing to fix): no second review.
+  8. **Its findings are the user's to decide.** Do not fix anything
+     the second review finds, must-fix or not. List every finding
+     for the user, one line each, with your view of each (a real
+     fault, or not, and why), and wait. Fix only what he tells you
+     to, as new commits; then the box's runs again (step 5), and no
+     third review unless he asks.
+- **It stops after two rounds.** A reviewer never starts a builder,
+  and you never start a third review. Two agents answering each
+  other without him is the thing this rule prevents.
 - **If the reviewer cannot be started or never reports** (20 minutes
   without a comment), say so on the pull request in one line and
   carry on. A missing review never blocks a pull request; it is
