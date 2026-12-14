@@ -2,7 +2,7 @@
 # tools/start-show.sh: the show from the Mac, served from a pin on http://localhost:8790
 # (docs/CELLULAR_VIZ_BRIEF_SETS.md stage 2; docs/CELLULAR_VIZ_BRIEF_BEAT_SERVER.md task 7).
 #
-#   sh tools/start-show.sh <pin name> [--no-chrome] [--dry-run]
+#   sh tools/start-show.sh <pin name> [--dir <tracks folder>] [--no-chrome] [--dry-run]
 #
 # The work is in tools/start-show.mjs (its header says what it does); this checks Node first.
 set -eu

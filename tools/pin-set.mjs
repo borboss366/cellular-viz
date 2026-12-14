@@ -29,7 +29,8 @@ import { fileURLToPath } from 'node:url';
 
 export const SETS = { show: 'experiments/set.json' };
 export const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
-export const PROFILE_RE = /^[\w .-]{1,40}$/;
+export const PROFILE_RE = /^[\w][\w .-]{0,39}$/;   // never starts with "-": --profile never takes the next option
+export const SHA_RE = /^[0-9a-f]{40}$/;
 const HERE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 export class PinError extends Error {}
@@ -87,11 +88,13 @@ export function planPin({ repo = HERE, shows = showsDir(), set, name, commit = n
   const dir = path.join(shows, name), tag = `pin-${name}`;
   if (fs.existsSync(dir)) throw new PinError(`${dir} exists: a pin never updates; pin again under a new name`);
   if (!commit && git(repo, ['status', '--porcelain', '--untracked-files=no']).trim()) throw new PinError('this checkout has local changes: commit or stash them, or name a commit');
-  let sha;
-  try { sha = git(repo, ['rev-parse', '--verify', `${commit || 'HEAD'}^{commit}`]).trim(); } catch { throw new PinError(`commit ${commit}: not found`); }
+  // fetch first: a commit just merged (or origin/main itself) resolves only after it (review #532)
   if (fetch) {
     try { git(repo, ['fetch', '-q', 'origin', 'main']); } catch (e) { throw new PinError(`git fetch origin main failed (${String(e.stderr || e.message).trim()}): the commit is checked against origin/main`); }
   }
+  if (commit !== null && String(commit).startsWith('-')) throw new PinError(`commit ${commit}: not a commit`);
+  let sha;
+  try { sha = git(repo, ['rev-parse', '--verify', '--end-of-options', `${commit || 'HEAD'}^{commit}`]).trim(); } catch { throw new PinError(`commit ${commit}: not found`); }
   try { git(repo, ['merge-base', '--is-ancestor', sha, 'origin/main']); } catch { throw new PinError(`commit ${sha.slice(0, 7)} is not on origin/main's history: pin only what main holds`); }
   try { git(repo, ['cat-file', '-e', `${sha}:${SETS[set]}`]); } catch { throw new PinError(`commit ${sha.slice(0, 7)} has no ${SETS[set]}`); }
   let tagged = null;
@@ -139,7 +142,10 @@ export function verifyPin({ repo = HERE, shows = showsDir(), name }) {
   const dir = path.join(shows, name);
   let pin;
   try { pin = JSON.parse(fs.readFileSync(path.join(dir, 'pin.json'), 'utf8')); } catch { throw new PinError(`${dir}/pin.json: missing or not JSON`); }
-  if (!Object.hasOwn(SETS, pin.set)) throw new PinError(`pin.json: set ${pin.set} unknown`);
+  if (!pin || typeof pin !== 'object' || !Object.hasOwn(SETS, pin.set)) throw new PinError(`pin.json: set ${pin && pin.set} unknown`);
+  if (typeof pin.commit !== 'string' || !SHA_RE.test(pin.commit)) throw new PinError(`pin.json: commit ${JSON.stringify(pin.commit)} is not a full sha`);
+  if (typeof pin.files !== 'string' || !/^[0-9a-f]{64}$/.test(pin.files)) throw new PinError('pin.json: files is not a sha256');
+  try { git(repo, ['cat-file', '-e', `${pin.commit}^{commit}`]); } catch { throw new PinError(`commit ${pin.commit.slice(0, 7)} is not in this clone: git fetch origin, then verify again`); }
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pin-verify-'));
   try {
     unpack(repo, pin.commit, SETS[pin.set], tmp);
@@ -155,10 +161,11 @@ export function verifyPin({ repo = HERE, shows = showsDir(), name }) {
 
 function main(argv) {
   const args = argv.slice(2), flag = k => { const i = args.indexOf(k); if (i < 0) return false; args.splice(i, 1); return true; };
-  const value = k => { const i = args.indexOf(k); if (i < 0) return null; const v = args[i + 1]; args.splice(i, 2); return v === undefined ? '' : v; };
+  // an option's value is the next word, never another option (--profile --dry-run must not pin for real)
+  const value = k => { const i = args.indexOf(k); if (i < 0) return null; const v = args[i + 1]; if (v === undefined || v.startsWith('-')) throw new PinError(`${k} needs a value`); args.splice(i, 2); return v; };
   if (flag('-h') || flag('--help') || !args.length) { console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 22).map(l => l.replace(/^\/\/ ?/, '')).join('\n')); return 0; }
   try {
-    const verify = value('--verify');
+    const verify = args.includes('--verify') ? value('--verify') : null;
     if (verify !== null) {
       const r = verifyPin({ name: verify });
       if (r.ok) { console.log(`OK: pin ${r.pin.name} equals ${r.pin.commit.slice(0, 7)} byte for byte (${r.pin.files.slice(0, 12)})`); return 0; }

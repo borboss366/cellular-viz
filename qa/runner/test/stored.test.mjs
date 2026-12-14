@@ -21,6 +21,7 @@ const AudioIn = require('../../../experiments/audio-in.js');
 const Clock = require('../../../experiments/clock.js');
 const EXP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../experiments');
 const src = f => fs.readFileSync(path.join(EXP, f), 'utf8');
+const LOOK = { name: 'a', params: { curl: 5 }, palette: ['#ff0000'], forces: [{ type: 'wind', strength: 4 }], obstacles: [{ x: 0.2, y: 0.5, r: 0.07 }], sources: [] };
 function store(obj = {}) { const m = new Map(Object.entries(obj)); return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k), m }; }
 /** read a key from a store holding text, collecting the lines */
 function readOf(key, text) { const lines = [], says = []; const v = St.read(text === undefined ? store() : store({ [key]: text }), key, { warn: l => lines.push(l), say: l => says.push(l) }); return { v, lines, says }; }
@@ -38,10 +39,18 @@ test('stored: every localStorage key a show page reads is listed, and nothing re
   assert.doesNotMatch(conductor, /getItem\(/, 'the conductor reads stored values only through StoredLib');
   for (const [f, re] of [['audition.html', /StoredLib\.read\(storage, STORE/], ['13-flow-lab.html', /StoredLib\.read\(localStorage, 'flowlab\.saved'\)/], ['midi-controller.js', /root\.StoredLib\.read\(storage, PAGE_KEY\)/]]) assert.match(src(f), re, f);
   assert.doesNotMatch(src('audition.html'), /getItem\(/); assert.doesNotMatch(src('13-flow-lab.html'), /localStorage\.getItem/);
-  const pages = fs.readdirSync(EXP).filter(f => /\.(html|js|mjs)$/.test(f));
-  for (const f of pages) {
-    const keys = [...src(f).matchAll(/(?:localStorage|pageStorage|storage)\.getItem\(\s*['"]([^'"]+)['"]/g)].map(m => m[1]);
-    for (const k of keys) assert.ok(St.KEYS[k], `${f} reads ${k} without the check`);
+  // every getItem in the pages and the host (whatever the key: a name, a constant, a variable) is one of the known
+  // checked reads; a new one fails here until it is checked and listed (review #532)
+  const files = [...fs.readdirSync(EXP).filter(f => /\.(html|js|mjs)$/.test(f)), ...fs.readdirSync(path.join(EXP, 'host')).filter(f => /\.(js|mjs)$/.test(f)).map(f => `host/${f}`)];
+  const KNOWN = {
+    'midi-controller.js': ['root.StoredLib.read(storage, PAGE_KEY) : storage.getItem(PAGE_KEY)'],   // the same rule without stored.js: only 'scene' is taken
+    'audio-in.js': ['const d = storage.getItem(DEVICE_KEY);'],                                         // checked on the next line (the test below)
+    'host/values.js': ['heldText = store ? store.getItem(key) : null;'], 'host/map.js': ['savedText = store ? store.getItem(key) : null;'],
+  };
+  for (const f of files.filter(f => f !== 'stored.js')) {
+    const lines = src(f).split('\n').filter(l => /getItem\(/.test(l));
+    for (const l of lines) assert.ok((KNOWN[f] || []).some(k => l.includes(k)), `${f} reads stored text past the check: ${l.trim().slice(0, 120)}`);
+    assert.equal(lines.length, (KNOWN[f] || []).length, `${f}: every known checked read is still there`);
   }
 });
 
@@ -53,7 +62,7 @@ test('stored: a good value is kept; an absent key is the default with no line', 
     ['cellular-viz.lcxl3.page', 'scene', 'scene'], ['cellular-viz.audioIn.device', 'BlackHole', 'BlackHole'],
     ['audition.verdicts', JSON.stringify({ '24-paint-pour.html': { verdict: 'keep', note: 'yes' } }), { '24-paint-pour.html': { verdict: 'keep', note: 'yes' } }],
     ['audition.stamp', JSON.stringify('audition-20261214-200000'), 'audition-20261214-200000'],
-    ['flowlab.saved', JSON.stringify([{ name: 'a', params: { curl: 5 }, palette: ['#ff0000'], obstacles: [{ x: 0.2, y: 0.5, r: 0.07 }], forces: [] }]), [{ name: 'a', params: { curl: 5 }, palette: ['#ff0000'], obstacles: [{ x: 0.2, y: 0.5, r: 0.07 }], forces: [] }]],
+    ['flowlab.saved', JSON.stringify([LOOK]), [LOOK]],
   ];
   for (const [k, text, want] of good) { const r = readOf(k, text); assert.deepEqual(r.v, want, k); assert.deepEqual(r.lines, [], k); }
   for (const k of Object.keys(St.KEYS)) { const r = readOf(k); assert.deepEqual(r.v, St.KEYS[k].fallback, k); assert.deepEqual(r.lines, [], `${k}: absent is quiet`); }
@@ -74,7 +83,9 @@ test('stored: a bad value falls to the default with one line in the console and 
     ['cellular-viz.audioIn.device', 'x'.repeat(201), null], ['cellular-viz.audioIn.device', '   ', null],
     ['audition.verdicts', JSON.stringify({ '24-paint-pour.html': { verdict: 'yes' }, '../x.html': { verdict: 'keep' }, '23-shape-shifter.html': { verdict: 'drop' } }), { '23-shape-shifter.html': { verdict: 'drop' } }],
     ['audition.stamp', JSON.stringify('today'), null], ['audition.stamp', 'not json', null],
-    ['flowlab.saved', JSON.stringify([{ name: 'ok', params: { a: 1 }, palette: [] }, { name: 'bad', params: { a: 'x' }, palette: [] }, 7, { name: 'bad2', params: {}, palette: ['red'] }]), [{ name: 'ok', params: { a: 1 }, palette: [] }]],
+    // the review's case (#532): no palette colour and no forces/obstacles/sources lists made Flow Lab throw
+    ['flowlab.saved', JSON.stringify([LOOK, { name: 'ok', params: { a: 1 }, palette: [] }, { ...LOOK, palette: [] }, { ...LOOK, sources: undefined }, { ...LOOK, forces: [{}] },
+      { ...LOOK, params: { a: 'x' } }, 7, { ...LOOK, palette: ['red'] }]), [LOOK]],
     ['flowlab.saved', '{}', []],
   ];
   for (const [k, text, want] of bad) {
@@ -131,9 +142,19 @@ test('stored: the scene host drops stored knob and switch values its scene does 
     const st3 = store({ b: JSON.stringify({ lights: 'yes', colours: 'neon' }) });
     const btn = createButtons({ resolved, mod: MOD, ctl: { pressTrigger() {}, releaseTrigger() {} }, scene: null, store: st3, key: 'b', now: () => 0 });
     assert.ok(btn, 'no crash on bad stored switches');
-    assert.equal(warns.filter(w => /stored setting b \((lights|colours)\)/.test(w)).length, 2, warns.join('\n'));
-    const st4 = store({ b: '5' });
-    assert.doesNotThrow(() => createButtons({ resolved, mod: MOD, ctl: { pressTrigger() {}, releaseTrigger() {} }, scene: null, store: st4, key: 'b', now: () => 0 }), 'a stored number, not an object: no crash');
+    assert.equal(warns.filter(w => /stored setting b \(switches\): (lights|colours): /.test(w)).length, 2, warns.join('\n'));
+    // broken JSON, a number, a list, a name the scene does not have: each one line, no crash (review #532)
+    for (const [text, want] of [['{oops', /not an object of switch values/], ['5', /not an object of switch values/], ['[]', /not an object of switch values/], [JSON.stringify({ gone: true }), /1 name\(s\) this scene does not have/]]) {
+      warns.length = 0;
+      assert.doesNotThrow(() => createButtons({ resolved, mod: MOD, ctl: { pressTrigger() {}, releaseTrigger() {} }, scene: null, store: store({ b: text }), key: 'b', now: () => 0 }), text);
+      assert.equal(warns.length, 1, `${text}: ${warns}`); assert.match(warns[0], want);
+    }
+    for (const text of ['{oops', '5', '[]']) {
+      warns.length = 0;
+      const vv = createValues({ resolved, mod: MOD, clock: { fader: () => null }, Clock, params: {}, store: store({ k: text }), key: 'k', now: () => 0 });
+      assert.equal(vv.of('speed'), null, text);
+      assert.equal(warns.length, 1, `${text}: ${warns}`); assert.match(warns[0], /stored setting k \(knob values\): not an object of values; dropped to the default/);
+    }
   } finally { console.warn = was; }
 });
 

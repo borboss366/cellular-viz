@@ -139,6 +139,14 @@ test('start-show --dry-run: prints the pin, the server from the pin folder on 12
     assert.ok(!fs.existsSync(path.join(p.shows, 'sessions')), 'a dry run makes nothing');
     const t = spawnSync('sh', [SCRIPT, 'party-dec', '--dry-run'], { encoding: 'utf8', env: { ...p.env, START_SHOW_PORT: String(port), CONDUCTOR_TRACKS: '/x/tracks', CONDUCTOR_SESSIONS: '/x/sessions' }, timeout: 20000 });
     assert.match(t.stdout, /--sessions \/x\/sessions --dir \/x\/tracks/);
+    // --dir: a playlist folder (BEAT_SERVER task 7 item 1), before CONDUCTOR_TRACKS
+    const tracks = path.join(p.T, 'tracks'); fs.mkdirSync(tracks);
+    const d = spawnSync('sh', [SCRIPT, 'party-dec', '--dir', tracks, '--dry-run'], { encoding: 'utf8', env: { ...p.env, START_SHOW_PORT: String(port), CONDUCTOR_TRACKS: '/x/tracks' }, timeout: 20000 });
+    assert.equal(d.status, 0, d.stderr); assert.ok(d.stdout.includes(`--dir ${tracks}`)); assert.match(d.stdout, /tracks from --dir/); assert.doesNotMatch(d.stdout, /--guest/);
+    for (const [args, want] of [[['--dir', '/no/such'], /--dir \/no\/such: no such folder/], [['--dir'], /--dir needs a tracks folder/], [['--dir', '--dry-run'], /--dir needs a tracks folder/]]) {
+      const b = spawnSync('sh', [SCRIPT, 'party-dec', ...args], { encoding: 'utf8', env: p.env, timeout: 20000 });
+      assert.equal(b.status, 2, args.join(' ')); assert.match(b.stderr, want);
+    }
     for (const [args, want] of [[['nope'], /no pin there/], [['../x'], /letters, digits and dashes/], [[], /usage/], [['party-dec', '--bogus'], /unknown option --bogus/]]) {
       const b = spawnSync('sh', [SCRIPT, ...args], { encoding: 'utf8', env: p.env, timeout: 20000 });
       assert.equal(b.status, 2, args.join(' ')); assert.match(b.stderr, want);

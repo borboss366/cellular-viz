@@ -120,13 +120,44 @@ test('pin-set: a pin is unchanged byte for byte after main moves on and the clon
   } finally { s.done(); }
 });
 
+test('pin-set: a commit just merged on origin is found (fetch first); --profile never takes an option; --verify checks pin.json first', () => {
+  const s = setup();
+  try {
+    // another clone merges a commit; this clone has not pulled: pin it by its sha
+    const other = path.join(s.T, 'other'); git(s.T, 'clone', '-q', path.join(s.T, 'origin.git'), other);
+    const merged = commitMore(other, '<p>merged elsewhere</p>\n');
+    let r = s.run('show', 'fresh', merged, '--no-push');
+    assert.equal(r.status, 0, r.stderr); assert.equal(fs.readFileSync(path.join(s.shows, 'fresh', 'experiments/01-one.html'), 'utf8'), '<p>merged elsewhere</p>\n');
+    r = s.run('show', 'latest', 'origin/main', '--no-push');
+    assert.equal(r.status, 0, r.stderr); assert.equal(JSON.parse(fs.readFileSync(path.join(s.shows, 'latest', 'pin.json'), 'utf8')).commit, merged);
+    // the review's case: --profile followed by an option is refused, and nothing is pinned or pushed
+    for (const args of [['show', 'p1', '--profile', '--dry-run'], ['show', 'p2', '--profile'], ['show', 'p3', '--profile', '-x', '--no-push'], ['show', 'p4', '--output=/tmp/x', '--no-push']]) {
+      r = s.run(...args);
+      assert.equal(r.status, 2, args.join(' ')); assert.match(r.stderr, /pin-set: /);
+    }
+    assert.ok(!['p1', 'p2', 'p3', 'p4'].some(n => fs.existsSync(path.join(s.shows, n))));
+    assert.equal(git(s.T, 'ls-remote', '--tags', path.join(s.T, 'origin.git')).trim(), '', 'no tag pushed');
+    // --verify with a pin.json that is not one pin-set writes: refused before git sees it
+    const bad = path.join(s.shows, 'bad'); fs.mkdirSync(bad, { recursive: true });
+    for (const commit of ['nope', '--output=/tmp/x', 'a1b2c3d']) {
+      fs.writeFileSync(path.join(bad, 'pin.json'), JSON.stringify({ version: 1, name: 'bad', set: 'show', commit, files: '0'.repeat(64) }));
+      r = s.run('--verify', 'bad');
+      assert.equal(r.status, 2, commit); assert.match(r.stderr, /pin\.json: commit .* is not a full sha/);
+    }
+    r = s.run('--verify'); assert.equal(r.status, 2); assert.match(r.stderr, /--verify needs a value/);
+  } finally { s.done(); }
+});
+
 test('pin-set: tests and the docs keep away from the real ~/cv-shows (every test sets CV_SHOWS and HOME)', () => {
   const dir = path.join(ROOT, 'qa/runner/test');
   for (const f of fs.readdirSync(dir).filter(n => n.endsWith('.mjs'))) {
     const src = fs.readFileSync(path.join(dir, f), 'utf8');
-    if (!/['"](tools\/)?(pin-set|start-show)\.(sh|mjs)['"]/.test(src) || f === 'pin-set.test.mjs') continue;
-    assert.match(src, /CV_SHOWS/, `${f} runs the pin tools: it must set CV_SHOWS to a temp folder`);
+    // any test that names the tools as a file (a path, an import, a script to run) must point them at temp folders
+    if (!/(pin-set|start-show)\.(sh|mjs)['"`]/.test(src) || f === 'pin-set.test.mjs') continue;
+    assert.match(src, /CV_SHOWS: /, `${f} runs the pin tools: it must set CV_SHOWS to a temp folder`);
+    assert.match(src, /HOME: path\.join\(/, `${f} runs the pin tools: it must set HOME to a temp folder`);
   }
+  assert.ok(fs.readdirSync(dir).includes('start-show.test.mjs'), 'the guard sees the start-show tests');
   const src = fs.readFileSync(path.join(ROOT, 'tools/pin-set.mjs'), 'utf8');
   assert.match(src, /inWorkTree\(shows\)/, 'the work-tree guard is in the path that writes');
 });

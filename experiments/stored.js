@@ -79,10 +79,12 @@
       check: t => {
         const p = parse(t);
         if (!p || !Array.isArray(p.v)) return { value: [], dropped: 'not a list' };
+        // what 13-flow-lab.html reads from a look with no guard: forces, obstacles and sources as lists (every preset
+        // has all three), at least one palette colour (eff.palette[ci % length]), each obstacle's place and size
         const good = R => obj(R) && typeof R.name === 'string' && R.name.length <= 80 && obj(R.params) && Object.values(R.params).every(num)
-          && Array.isArray(R.palette) && R.palette.every(c => typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c))
-          && ['forces', 'obstacles', 'sources'].every(k => R[k] === undefined || (Array.isArray(R[k]) && R[k].every(obj)))
-          && (R.obstacles || []).every(o => num(o.x) && num(o.y) && num(o.r));
+          && Array.isArray(R.palette) && R.palette.length > 0 && R.palette.every(c => typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c))
+          && ['forces', 'obstacles', 'sources'].every(k => Array.isArray(R[k]) && R[k].every(obj))
+          && R.forces.every(f => typeof f.type === 'string') && R.obstacles.every(o => num(o.x) && num(o.y) && num(o.r));
         const v = p.v.filter(good).slice(-FLOW_SAVED_MAX), bad = p.v.length - p.v.filter(good).length;
         return bad ? { value: v, dropped: `${bad} saved look(s) this Flow Lab cannot play` } : { value: v };
       },

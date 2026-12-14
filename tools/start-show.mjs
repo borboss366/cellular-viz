@@ -2,14 +2,14 @@
 // tools/start-show.mjs (run as tools/start-show.sh): the show from the Mac, served from a pin
 // (docs/CELLULAR_VIZ_BRIEF_SETS.md stage 2; docs/CELLULAR_VIZ_BRIEF_BEAT_SERVER.md task 7, items 1 and 3).
 //
-//   sh tools/start-show.sh <name> [--no-chrome] [--dry-run]
+//   sh tools/start-show.sh <name> [--dir <tracks folder>] [--no-chrome] [--dry-run]
 //
 // 1. Reads ~/cv-shows/<name>/pin.json (CV_SHOWS= for another folder) and prints "party-dec, pinned 14 Dec, a1b2c3d".
 // 2. Port 8790 is the show's, one pin at a time (the user, 14 Dec). Taken: refuses and says what holds it (a pin by
 //    name; the tunnel: "close the tunnel"; another program).
 // 3. Runs THE PIN'S OWN qa/conduct-serve.mjs from the pin's folder on 127.0.0.1:8790 with --label mac. Sessions go to
-//    CONDUCTOR_SESSIONS, else ~/cv-shows/sessions/ (outside the pin); tracks from CONDUCTOR_TRACKS, else guest mode
-//    (no tracks folder). QA_HOME is not passed on.
+//    CONDUCTOR_SESSIONS, else ~/cv-shows/sessions/ (outside the pin); tracks (a playlist) from --dir, else
+//    CONDUCTOR_TRACKS, else guest mode (no tracks folder). QA_HOME is not passed on.
 // 4. When /api/pin answers, runs the pin's tools/start-chrome.sh with the conductor and the stage on
 //    http://localhost:8790 (--no-chrome: not). Then it stays in front: Ctrl-C stops the server.
 //
@@ -74,11 +74,12 @@ export async function portHolder(port, env = process.env) {
 }
 
 /** the server's command line */
-export function serverArgs({ dir, port, env = process.env, shows }) {
+export function serverArgs({ dir, port, env = process.env, shows, tracks = null }) {
   const sessions = path.resolve(env.CONDUCTOR_SESSIONS || path.join(shows, 'sessions'));
   const args = [path.join(dir, 'qa', 'conduct-serve.mjs'), '--port', String(port), '--host', '127.0.0.1', '--label', 'mac', '--sessions', sessions];
-  if (env.CONDUCTOR_TRACKS) args.push('--dir', path.resolve(env.CONDUCTOR_TRACKS)); else args.push('--guest');
-  return { args, sessions, guest: !env.CONDUCTOR_TRACKS };
+  const t = tracks || env.CONDUCTOR_TRACKS || null;
+  if (t) args.push('--dir', path.resolve(t)); else args.push('--guest');
+  return { args, sessions, guest: !t };
 }
 
 async function waitPin(port, name, ms = 10000) {
@@ -93,12 +94,21 @@ async function waitPin(port, name, ms = 10000) {
 export async function main(argv, env = process.env) {
   const args = argv.slice(2), has = k => args.includes(k);
   const dry = has('--dry-run'), chrome = !has('--no-chrome');
-  const bad = args.find(a => a.startsWith('-') && !['--dry-run', '--no-chrome'].includes(a));
-  const names = args.filter(a => !a.startsWith('-'));
   try {
-    if (has('-h') || has('--help')) { console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 17).map(l => l.replace(/^\/\/ ?/, '')).join('\n')); return 0; }
+    // --dir <tracks folder>: a playlist (BEAT_SERVER task 7 item 1); its value is never another option
+    let tracks = null;
+    const di = args.indexOf('--dir');
+    if (di >= 0) {
+      tracks = args[di + 1];
+      if (!tracks || tracks.startsWith('-')) throw new ShowError('--dir needs a tracks folder');
+      if (!fs.existsSync(tracks) || !fs.statSync(tracks).isDirectory()) throw new ShowError(`--dir ${tracks}: no such folder`);
+      args.splice(di, 2);
+    }
+    const bad = args.find(a => a.startsWith('-') && !['--dry-run', '--no-chrome', '-h', '--help'].includes(a));
+    const names = args.filter(a => !a.startsWith('-'));
+    if (has('-h') || has('--help')) { console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 18).map(l => l.replace(/^\/\/ ?/, '')).join('\n')); return 0; }
     if (bad) throw new ShowError(`unknown option ${bad}`);
-    if (names.length !== 1) throw new ShowError('usage: start-show.sh <pin name> [--no-chrome] [--dry-run]');
+    if (names.length !== 1) throw new ShowError('usage: start-show.sh <pin name> [--dir <tracks folder>] [--no-chrome] [--dry-run]');
     const major = +process.versions.node.split('.')[0];
     if (major < NODE_MAJOR) throw new ShowError(`Node ${NODE_MAJOR} or newer is needed (found ${process.version})`);
     const shows = showsDir(env), port = +(env.START_SHOW_PORT || SHOW_PORT);
@@ -106,11 +116,11 @@ export async function main(argv, env = process.env) {
     console.log(`show: ${pinText(pin)} (${dir})`);
     const held = await portHolder(port, env);
     if (held) throw new ShowError(held);
-    const { args: sargs, sessions, guest } = serverArgs({ dir, port, env, shows });
+    const { args: sargs, sessions, guest } = serverArgs({ dir, port, env, shows, tracks });
     const base = `http://localhost:${port}`, urls = [`${base}/`, `${base}/experiments/stage.html`];
     console.log(`> cd ${dir} && node ${sargs.join(' ')}`);
     if (chrome) console.log(`> sh ${path.join(dir, 'tools', 'start-chrome.sh')} ${urls.join(' ')}`);
-    console.log(`sessions → ${sessions}; ${guest ? 'guest mode (no tracks folder)' : 'tracks from CONDUCTOR_TRACKS'}`);
+    console.log(`sessions → ${sessions}; ${guest ? 'guest mode (no tracks folder)' : `tracks from ${tracks ? '--dir' : 'CONDUCTOR_TRACKS'}`}`);
     if (dry) { console.log('dry run: nothing started'); return 0; }
     fs.mkdirSync(sessions, { recursive: true });
     const childEnv = { ...env }; delete childEnv.QA_HOME; delete childEnv.CV_SHOWS;
