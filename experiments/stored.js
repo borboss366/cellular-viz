@@ -80,11 +80,15 @@
         const p = parse(t);
         if (!p || !Array.isArray(p.v)) return { value: [], dropped: 'not a list' };
         // what 13-flow-lab.html reads from a look with no guard: forces, obstacles and sources as lists (every preset
-        // has all three), at least one palette colour (eff.palette[ci % length]), each obstacle's place and size
+        // has all three), at least one palette colour (eff.palette[ci % length]), each obstacle's place and size, the
+        // music's kick / snare / downbeat actions (read on every hit), and each source's colour index, rate and place
+        // (a band, or x, y, r) (second review #532)
         const good = R => obj(R) && typeof R.name === 'string' && R.name.length <= 80 && obj(R.params) && Object.values(R.params).every(num)
           && Array.isArray(R.palette) && R.palette.length > 0 && R.palette.every(c => typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c))
           && ['forces', 'obstacles', 'sources'].every(k => Array.isArray(R[k]) && R[k].every(obj))
-          && R.forces.every(f => typeof f.type === 'string') && R.obstacles.every(o => num(o.x) && num(o.y) && num(o.r));
+          && R.forces.every(f => typeof f.type === 'string') && R.obstacles.every(o => num(o.x) && num(o.y) && num(o.r))
+          && obj(R.music) && ['kick', 'snare', 'downbeat'].every(k => typeof R.music[k] === 'string')
+          && R.sources.every(s => Number.isInteger(s.c) && s.c >= 0 && num(s.rate) && (s.band === 'top' || s.band === 'bottom' || (num(s.x) && num(s.y) && num(s.r))));
         const v = p.v.filter(good).slice(-FLOW_SAVED_MAX), bad = p.v.length - p.v.filter(good).length;
         return bad ? { value: v, dropped: `${bad} saved look(s) this Flow Lab cannot play` } : { value: v };
       },

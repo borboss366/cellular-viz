@@ -106,7 +106,7 @@ export async function main(argv, env = process.env) {
     }
     const bad = args.find(a => a.startsWith('-') && !['--dry-run', '--no-chrome', '-h', '--help'].includes(a));
     const names = args.filter(a => !a.startsWith('-'));
-    if (has('-h') || has('--help')) { console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 18).map(l => l.replace(/^\/\/ ?/, '')).join('\n')); return 0; }
+    if (has('-h') || has('--help')) { const head = []; for (const l of fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1)) { if (!l.startsWith('//')) break; head.push(l.replace(/^\/\/ ?/, '')); } console.log(head.join('\n')); return 0; }
     if (bad) throw new ShowError(`unknown option ${bad}`);
     if (names.length !== 1) throw new ShowError('usage: start-show.sh <pin name> [--dir <tracks folder>] [--no-chrome] [--dry-run]');
     const major = +process.versions.node.split('.')[0];

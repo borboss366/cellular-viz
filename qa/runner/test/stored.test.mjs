@@ -21,7 +21,8 @@ const AudioIn = require('../../../experiments/audio-in.js');
 const Clock = require('../../../experiments/clock.js');
 const EXP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../experiments');
 const src = f => fs.readFileSync(path.join(EXP, f), 'utf8');
-const LOOK = { name: 'a', params: { curl: 5 }, palette: ['#ff0000'], forces: [{ type: 'wind', strength: 4 }], obstacles: [{ x: 0.2, y: 0.5, r: 0.07 }], sources: [] };
+const LOOK = { name: 'a', params: { curl: 5 }, palette: ['#ff0000'], forces: [{ type: 'wind', strength: 4 }], obstacles: [{ x: 0.2, y: 0.5, r: 0.07 }],
+  sources: [{ x: 0.2, y: 0.5, r: 0.012, c: 0, rate: 3 }, { band: 'top', c: 1, rate: 1.5 }], music: { kick: 'pulse', snare: 'none', downbeat: 'none' } };
 function store(obj = {}) { const m = new Map(Object.entries(obj)); return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k), m }; }
 /** read a key from a store holding text, collecting the lines */
 function readOf(key, text) { const lines = [], says = []; const v = St.read(text === undefined ? store() : store({ [key]: text }), key, { warn: l => lines.push(l), say: l => says.push(l) }); return { v, lines, says }; }
@@ -85,7 +86,9 @@ test('stored: a bad value falls to the default with one line in the console and 
     ['audition.stamp', JSON.stringify('today'), null], ['audition.stamp', 'not json', null],
     // the review's case (#532): no palette colour and no forces/obstacles/sources lists made Flow Lab throw
     ['flowlab.saved', JSON.stringify([LOOK, { name: 'ok', params: { a: 1 }, palette: [] }, { ...LOOK, palette: [] }, { ...LOOK, sources: undefined }, { ...LOOK, forces: [{}] },
-      { ...LOOK, params: { a: 'x' } }, 7, { ...LOOK, palette: ['red'] }]), [LOOK]],
+      { ...LOOK, params: { a: 'x' } }, 7, { ...LOOK, palette: ['red'] },
+      // the second review's cases: no music (read on every kick), a source with no colour index, a band source with no rate
+      { ...LOOK, music: undefined }, { ...LOOK, music: { kick: 'pulse' } }, { ...LOOK, sources: [{ x: 0.2, y: 0.5, r: 0.01, rate: 3 }] }, { ...LOOK, sources: [{ band: 'top', c: 0 }] }]), [LOOK]],
     ['flowlab.saved', '{}', []],
   ];
   for (const [k, text, want] of bad) {
@@ -144,12 +147,17 @@ test('stored: the scene host drops stored knob and switch values its scene does 
     assert.ok(btn, 'no crash on bad stored switches');
     assert.equal(warns.filter(w => /stored setting b \(switches\): (lights|colours): /.test(w)).length, 2, warns.join('\n'));
     // broken JSON, a number, a list, a name the scene does not have: each one line, no crash (review #532)
-    for (const [text, want] of [['{oops', /not an object of switch values/], ['5', /not an object of switch values/], ['[]', /not an object of switch values/], [JSON.stringify({ gone: true }), /1 name\(s\) this scene does not have/]]) {
+    for (const [text, want] of [['{oops', /not an object of switch values/], ['5', /not an object of switch values/], ['[]', /not an object of switch values/], [JSON.stringify({ gone: true }), /1 name\(s\) this scene does not have/], ['', /not an object of switch values/]]) {
       warns.length = 0;
       assert.doesNotThrow(() => createButtons({ resolved, mod: MOD, ctl: { pressTrigger() {}, releaseTrigger() {} }, scene: null, store: store({ b: text }), key: 'b', now: () => 0 }), text);
       assert.equal(warns.length, 1, `${text}: ${warns}`); assert.match(warns[0], want);
     }
-    for (const text of ['{oops', '5', '[]']) {
+    // a dropped switch value is not saved back (second review #532): the store keeps only what the scene takes
+    warns.length = 0;
+    const st5 = store({ b: JSON.stringify({ lights: 'yes', colours: 'warm' }) });
+    createButtons({ resolved, mod: MOD, ctl: { pressTrigger() {}, releaseTrigger() {} }, scene: null, store: st5, key: 'b', now: () => 0 }).message({ type: 'button', slot: 'A', n: 2, down: true });
+    assert.equal(JSON.parse(st5.m.get('b')).lights, undefined, 'the bad lights value is gone from the store');
+    for (const text of ['{oops', '5', '[]', '']) {
       warns.length = 0;
       const vv = createValues({ resolved, mod: MOD, clock: { fader: () => null }, Clock, params: {}, store: store({ k: text }), key: 'k', now: () => 0 });
       assert.equal(vv.of('speed'), null, text);

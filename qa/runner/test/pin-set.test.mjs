@@ -25,7 +25,10 @@ function setup() {
   fs.writeFileSync(path.join(work, 'experiments/set.json'), '{"scenes":[{"name":"One","page":"01-one.html"}]}\n');
   fs.writeFileSync(path.join(work, 'experiments/01-one.html'), '<p>one, first</p>\n');
   git(work, 'add', '-A'); git(work, 'commit', '-q', '-m', 'one'); git(work, 'push', '-q', 'origin', 'main');
-  const shows = path.join(T, 'shows'), env = { ...process.env, CV_SHOWS: shows, HOME: path.join(T, 'home') };
+  // HOME is a temp folder, so git has no name or email from a config file; a container cannot guess one either (the
+  // box's first run of these tests failed on git tag -a), so the tests give the identity the tag is made with
+  const shows = path.join(T, 'shows'), env = { ...process.env, CV_SHOWS: shows, HOME: path.join(T, 'home'),
+    GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
   const run = (...a) => spawnSync('sh', [path.join(work, 'tools/pin-set.sh'), ...a], { cwd: work, encoding: 'utf8', env });
   return { T, work, shows, env, run, done: () => { unlock(shows); fs.rmSync(T, { recursive: true, force: true }); } };
 }
@@ -131,11 +134,14 @@ test('pin-set: a commit just merged on origin is found (fetch first); --profile 
     r = s.run('show', 'latest', 'origin/main', '--no-push');
     assert.equal(r.status, 0, r.stderr); assert.equal(JSON.parse(fs.readFileSync(path.join(s.shows, 'latest', 'pin.json'), 'utf8')).commit, merged);
     // the review's case: --profile followed by an option is refused, and nothing is pinned or pushed
-    for (const args of [['show', 'p1', '--profile', '--dry-run'], ['show', 'p2', '--profile'], ['show', 'p3', '--profile', '-x', '--no-push'], ['show', 'p4', '--output=/tmp/x', '--no-push']]) {
+    for (const args of [['show', 'p1', '--profile', '--dry-run'], ['show', 'p2', '--profile'], ['show', 'p3', '--profile', '-x', '--no-push'], ['show', 'p4', '--output=/tmp/x', '--no-push'],
+      ['show', 'p5', '--profile', '--no-push', merged]]) {   // the second review's case: the sha must not become the profile
       r = s.run(...args);
       assert.equal(r.status, 2, args.join(' ')); assert.match(r.stderr, /pin-set: /);
     }
-    assert.ok(!['p1', 'p2', 'p3', 'p4'].some(n => fs.existsSync(path.join(s.shows, n))));
+    assert.ok(!['p1', 'p2', 'p3', 'p4', 'p5'].some(n => fs.existsSync(path.join(s.shows, n))));
+    const help = s.run('--help');
+    assert.equal(help.status, 0); assert.match(help.stdout, /^tools\/pin-set\.mjs/); assert.doesNotMatch(help.stdout, /^import /m, 'help is the header only');
     assert.equal(git(s.T, 'ls-remote', '--tags', path.join(s.T, 'origin.git')).trim(), '', 'no tag pushed');
     // --verify with a pin.json that is not one pin-set writes: refused before git sees it
     const bad = path.join(s.shows, 'bad'); fs.mkdirSync(bad, { recursive: true });
@@ -145,6 +151,12 @@ test('pin-set: a commit just merged on origin is found (fetch first); --profile 
       assert.equal(r.status, 2, commit); assert.match(r.stderr, /pin\.json: commit .* is not a full sha/);
     }
     r = s.run('--verify'); assert.equal(r.status, 2); assert.match(r.stderr, /--verify needs a value/);
+    // no git identity (the box's container): the pin is made, and the words say how to tag it; no stack trace
+    const noId = { ...s.env, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'user.useConfigOnly', GIT_CONFIG_VALUE_0: 'true' };
+    for (const k of ['GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'EMAIL']) delete noId[k];
+    r = spawnSync('sh', [path.join(s.work, 'tools/pin-set.sh'), 'show', 'noid', '--no-push'], { cwd: s.work, encoding: 'utf8', env: noId });
+    assert.equal(r.status, 2, r.stderr); assert.match(r.stderr, /^pin-set: the pin is made, but the tag was not \(.+\): tag it with git tag -a pin-noid [0-9a-f]{7}, then git push origin pin-noid$/m);
+    assert.doesNotMatch(r.stderr, /at makePin/); assert.ok(fs.existsSync(path.join(s.shows, 'noid', 'pin.json')));
   } finally { s.done(); }
 });
 

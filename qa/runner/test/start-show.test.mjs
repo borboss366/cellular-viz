@@ -147,6 +147,8 @@ test('start-show --dry-run: prints the pin, the server from the pin folder on 12
       const b = spawnSync('sh', [SCRIPT, 'party-dec', ...args], { encoding: 'utf8', env: p.env, timeout: 20000 });
       assert.equal(b.status, 2, args.join(' ')); assert.match(b.stderr, want);
     }
+    const help = spawnSync('sh', [SCRIPT, '--help'], { encoding: 'utf8', env: p.env, timeout: 20000 });
+    assert.equal(help.status, 0); assert.match(help.stdout, /--dir <tracks folder>/); assert.doesNotMatch(help.stdout, /^import /m, 'help is the header only (second review #532)');
     for (const [args, want] of [[['nope'], /no pin there/], [['../x'], /letters, digits and dashes/], [[], /usage/], [['party-dec', '--bogus'], /unknown option --bogus/]]) {
       const b = spawnSync('sh', [SCRIPT, ...args], { encoding: 'utf8', env: p.env, timeout: 20000 });
       assert.equal(b.status, 2, args.join(' ')); assert.match(b.stderr, want);

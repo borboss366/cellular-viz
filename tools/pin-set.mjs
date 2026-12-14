@@ -122,7 +122,8 @@ export function makePin({ repo = HERE, shows = showsDir(), set, name, commit = n
     fs.renameSync(tmp, dir);
     setMode(dir, false);   // after the move: macOS refuses to move a read-only folder
     log(`made ${dir} (read-only; files ${pin.files.slice(0, 12)})`);
-    git(repo, ['tag', '-a', tag, '-m', `pin ${name}: set ${set}, ${date}`, sha]);
+    try { git(repo, ['tag', '-a', tag, '-m', `pin ${name}: set ${set}, ${date}`, sha]); }
+    catch (e) { throw new PinError(`the pin is made, but the tag was not (${String(e.stderr || e.message).trim().split('\n').pop()}): tag it with git tag -a ${tag} ${sha.slice(0, 7)}, then git push origin ${tag}`); }
     log(`tagged ${sha.slice(0, 7)} as ${tag}`);
     let pushed = false;
     if (push) {
@@ -163,7 +164,7 @@ function main(argv) {
   const args = argv.slice(2), flag = k => { const i = args.indexOf(k); if (i < 0) return false; args.splice(i, 1); return true; };
   // an option's value is the next word, never another option (--profile --dry-run must not pin for real)
   const value = k => { const i = args.indexOf(k); if (i < 0) return null; const v = args[i + 1]; if (v === undefined || v.startsWith('-')) throw new PinError(`${k} needs a value`); args.splice(i, 2); return v; };
-  if (flag('-h') || flag('--help') || !args.length) { console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 22).map(l => l.replace(/^\/\/ ?/, '')).join('\n')); return 0; }
+  if (flag('-h') || flag('--help') || !args.length) { const head = []; for (const l of fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1)) { if (!l.startsWith('//')) break; head.push(l.replace(/^\/\/ ?/, '')); } console.log(head.join('\n')); return 0; }
   try {
     const verify = args.includes('--verify') ? value('--verify') : null;
     if (verify !== null) {
@@ -172,7 +173,9 @@ function main(argv) {
       console.log(`FAIL: pin ${verify} differs from ${r.pin.commit.slice(0, 7)}:`); for (const p of r.problems.slice(0, 50)) console.log(`  ${p}`);
       return 1;
     }
-    const dryRun = flag('--dry-run'), push = !flag('--no-push'), profile = value('--profile');
+    // the options that take a value first: a plain flag after one (--profile --no-push) is then refused as its value,
+    // never taken away first so that the next word (a commit) became the profile (second review #532)
+    const profile = value('--profile'), dryRun = flag('--dry-run'), push = !flag('--no-push');
     if (profile === '') throw new PinError('--profile needs a name');
     const bad = args.find(a => a.startsWith('-'));
     if (bad) throw new PinError(`unknown option ${bad}`);

@@ -189,7 +189,7 @@ export function createButtons({ resolved, mod, adapter = {}, ctl, scene, params 
   const decl = new Map((mod.CONTROLS || []).map(c => [c.name, c])), trig = x => mod.TRIGGERS.findIndex(t => t.name === (decl.get(x.name).trigger || x.name)) + 1;
   const kept = x => x.kind === 'choice' || (x.kind === 'switch' && !decl.get(x.name).hold);
   // checked on load (sets stage 2): broken, not an object, or a name this scene lacks: dropped with a line
-  let savedText = null, saved = null; try { savedText = store ? store.getItem(key) : null; saved = JSON.parse(savedText || '{}'); } catch (e) { saved = null; }
+  let savedText = null, saved = null; try { savedText = store ? store.getItem(key) : null; saved = JSON.parse(savedText ?? '{}'); } catch (e) { saved = null; }
   const warnSaved = why => { try { console.warn(`stored setting ${key} (switches): ${why}; dropped to the default`); } catch (e) { /* no console */ } };
   if (!saved || typeof saved !== 'object' || Array.isArray(saved)) { if (savedText !== null) warnSaved('not an object of switch values'); saved = {}; }
   const gone = Object.keys(saved).filter(n => !list.some(x => x.name === n && kept(x))); if (gone.length) { warnSaved(`${gone.length} name(s) this scene does not have`); for (const n of gone) delete saved[n]; }
@@ -203,7 +203,7 @@ export function createButtons({ resolved, mod, adapter = {}, ctl, scene, params 
     if (x.kind === 'action') continue;
     const d = decl.get(x.name), own = params[x.name], ok = v => (x.kind === 'switch' ? typeof v === 'boolean' : d.values.includes(v));
     val[x.name] = start[x.name] = ok(own) ? own : d.default;   // what the scene starts with (Lenia's ?lights=1)
-    if (kept(x) && ok(saved[x.name])) val[x.name] = saved[x.name]; else if (x.name in saved) warnSaved(`${x.name}: ${JSON.stringify(saved[x.name])} is not a value this scene takes`);
+    if (kept(x) && ok(saved[x.name])) val[x.name] = saved[x.name]; else if (x.name in saved) { warnSaved(`${x.name}: ${JSON.stringify(saved[x.name])} is not a value this scene takes`); delete saved[x.name]; }
   }
   function press(n, down) {
     const x = list.find(y => y.control === 'button' + n);

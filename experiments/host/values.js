@@ -24,7 +24,7 @@ export function createValues({ resolved, mod, clock, Clock, params = {}, adapter
   const macros = (mod.MACROS || []).map(m => m.name);
   // only this scene's knob values from 0 to 1 come back (a map changed since, or another pin's value: dropped with a
   // line; stored settings are checked on load, sets stage 2)
-  let heldText = null, held = null; try { heldText = store ? store.getItem(key) : null; held = JSON.parse(heldText || '{}'); } catch (e) { held = null; }
+  let heldText = null, held = null; try { heldText = store ? store.getItem(key) : null; held = JSON.parse(heldText ?? '{}'); } catch (e) { held = null; }
   const warnHeld = why => { try { console.warn(`stored setting ${key} (knob values): ${why}; dropped to the default`); } catch (e) { /* no console */ } };
   if (!held || typeof held !== 'object' || Array.isArray(held)) { if (heldText !== null) warnHeld('not an object of values'); held = {}; }
   const keptHeld = Object.entries(held).filter(([n, v]) => byControl.has((on.find(x => x.name === n) || {}).control) && typeof v === 'number' && v >= 0 && v <= 1);
