@@ -45,7 +45,7 @@ mkdir -p "$STATE"
 stop_all
 rm -f "$SOCK"
 
-set -- --dir "$CONDUCTOR_TRACKS" --socket "$SOCK"
+set -- --dir "$CONDUCTOR_TRACKS" --socket "$SOCK" --label box   # the box: /api/pin says "not pinned, <commit>" (task 7 item 3)
 if [ -n "${CONDUCTOR_SESSIONS:-}" ]; then set -- "$@" --sessions "$CONDUCTOR_SESSIONS"; fi
 cd "$HOME_DIR"
 echo $$ > "$STATE/conductor.pid"          # exec keeps this pid for node

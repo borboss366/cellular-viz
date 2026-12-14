@@ -18,6 +18,7 @@ FAKE="${MAC_CHECK_FAKE:-}"
 ROOT="${MAC_CHECK_ROOT:-}"
 APPS="$ROOT/Applications"
 TUNNEL='ssh -L 8790:localhost:8790 puggie@192.168.8.164'
+START='sh tools/start-show.sh <pin>'
 PAGE="$BASE/experiments/setup-check.html"
 OPEN=1
 JSON=0
@@ -145,20 +146,32 @@ if [ "$nd" -ge 2 ]; then report PASS "Displays" "$nd displays: $reslist"
 elif [ "$nd" -eq 1 ]; then report WARN "Displays" "1 display: $reslist (no projector)" "Connect the projector or the second display"
 else report WARN "Displays" "no display found" "Connect the projector or the second display"; fi
 
-# ---- 6. The tunnel and the pages
+# ---- 6. The show server and the pages (sets brief stage 2: the show is served from a pin on the Mac; the tunnel to
+# the box's conductor is the fallback). /api/pin says what serves 8790.
 if ok tunnel nc -z -G 2 localhost 8790; then
-  report PASS "Tunnel" "port 8790 is open on localhost"
+  pin=$(if [ -n "$FAKE" ]; then out pin_json true; else curl -s --max-time 5 "$BASE/api/pin" 2>/dev/null; fi)
+  pin_name=$(printf '%s\n' "$pin" | sed -n 's/.*"name":"\([A-Za-z0-9-]*\)".*/\1/p')
+  pin_commit=$(printf '%s\n' "$pin" | sed -n 's/.*"commit":"\([0-9a-f]\{7\}\)[0-9a-f]*".*/\1/p')
+  if printf '%s\n' "$pin" | grep -q '"pinned":true'; then
+    report PASS "Show server" "pin $pin_name ($pin_commit) on port 8790"
+  elif printf '%s\n' "$pin" | grep -q '"label":"box"'; then
+    report WARN "Show server" "the box's conductor through the tunnel (the fallback), not a pin" "Close the tunnel. Then start the show from its pin: $START"
+  elif printf '%s\n' "$pin" | grep -q '"pinned":false'; then
+    report WARN "Show server" "a working copy on port 8790 (not pinned, ${pin_commit:-?})" "Stop it. Then start the show from its pin: $START"
+  else
+    report WARN "Show server" "port 8790 answers, but not with /api/pin (an older server)" "Start the show from its pin: $START"
+  fi
   set_json=$(if [ -n "$FAKE" ]; then out set_json true; else curl -s --max-time 5 "$BASE/experiments/set.json" 2>/dev/null; fi)
   scenes=$(printf '%s\n' "$set_json" | grep -o '"page"[[:space:]]*:[[:space:]]*"[^"]*"' | sed 's/.*"\([^"]*\)"$/\1/')
   bad=0; n=0
   for p in clock-conductor.html set.html set.json $scenes; do
     n=$((n + 1)); c=$(http "/experiments/$p")
-    if [ "$c" != 200 ]; then bad=$((bad + 1)); report FAIL "Page $p" "HTTP $c" "Start the server on the box. Then run this tool again"; fi
+    if [ "$c" != 200 ]; then bad=$((bad + 1)); report FAIL "Page $p" "HTTP $c" "Pin again from main (the pin lacks the page). Then run this tool again"; fi
   done
-  if [ -z "$scenes" ]; then report WARN "Scenes" "set.json lists no scene" "Check experiments/set.json on the box"; fi
+  if [ -z "$scenes" ]; then report WARN "Scenes" "set.json lists no scene" "Check experiments/set.json in the pin"; fi
   if [ "$bad" -eq 0 ]; then report PASS "Pages" "$n pages answer HTTP 200 (conductor, set, set.json, $(printf '%s\n' "$scenes" | grep -c .) scenes)"; fi
 else
-  report FAIL "Tunnel" "port 8790 is not open on localhost" "Open the tunnel: $TUNNEL"
+  report FAIL "Show server" "nothing serves port 8790 on localhost" "Start the show from its pin: $START (fallback: the tunnel, $TUNNEL)"
 fi
 
 # ---- the end: the count, then the browser check page

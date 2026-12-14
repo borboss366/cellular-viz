@@ -32,6 +32,7 @@ html, body { margin: 0; background: #0b0b0b; color: #bbb; font: 13px ui-monospac
 .tag { color: #fc3; }
 .pic.on .bar i { background: #e33; }
 #status { padding: 0 12px 10px; color: #777; white-space: pre-wrap; }
+#pin { padding: 0 12px 4px; color: #9a9; }
 /* the scene's mapped controls (controls brief, stage 1): control, name, a bar for the live value */
 .ctl { margin-top: 6px; }
 .ctl div { display: flex; align-items: center; gap: 8px; height: 16px; font-size: 12px; }
@@ -58,11 +59,14 @@ html, body { margin: 0; background: #0b0b0b; color: #bbb; font: 13px ui-monospac
   <div id="mixpic"><canvas id="mix" width="480" height="270"></canvas>
     <div class="cap"><span class="name">mix</span><span id="blend"></span></div></div>
 </div>
+<div id="pin" hidden></div>
 <div id="status"></div>
+<script src="pin-line.js"></script>
 <script src="stage-monitor.js"></script>
 <script>
 (function () {
   const M = MonitorLib, $ = id => document.getElementById(id);
+  PinLine.show($('pin'));   // what the server serves, from its /api/pin (pin-line.js), above the status
   const fixed = M.parseFps(window.location && window.location.search);
   const rate = M.createRate({ fixed });
   const mixPic = M.createPicture($('mix'));

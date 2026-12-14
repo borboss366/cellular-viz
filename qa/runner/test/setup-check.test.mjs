@@ -126,7 +126,9 @@ test('setup-check server line: PASS against conduct-serve\'s relay; FAIL with no
     fs.rmSync(root, { recursive: true, force: true });
   }
   const none = S.classifyServer({ statsError: 'HTTP 404' });
-  assert.equal(none.status, 'FAIL'); assert.match(none.detail, /does not answer \/api\/relay: HTTP 404/); assert.match(none.fix, /Start conduct-serve from main/);
+  assert.equal(none.status, 'FAIL'); assert.match(none.detail, /does not answer \/api\/relay: HTTP 404/); assert.match(none.fix, /Start the show from its pin \(sh tools\/start-show\.sh <pin>\)/);
+  assert.equal(S.classifyServer({ stats: { version: 1, label: 'mac', state: { clock: true } }, hello: { ok: true, clients: 2 } }).detail, 'relay v1 on the mac, 2 page(s) on the socket, clock heard', 'the --label (task 7 item 3)');
+  assert.equal(S.classifyServer({ stats: { version: 1, label: 'my.host.lan' }, hello: { ok: true, clients: 1 } }).detail, 'relay v1, 1 page(s) on the socket, clock not heard yet', 'a label that is not a short word is not shown');
   assert.equal(S.classifyServer({ stats: { version: 2 } }).status, 'FAIL', 'another relay version');
   assert.equal(S.classifyServer({ stats: { version: 1 }, helloError: 'no hello in 4 s' }).status, 'WARN');
   assert.equal(S.classifyServer({ stats: { version: 1 }, hello: { ok: false, error: 'version' } }).status, 'FAIL');
@@ -136,7 +138,7 @@ test('setup-check server line: PASS against conduct-serve\'s relay; FAIL with no
 });
 
 /** a fake Mac: canned command output and a fake /Applications, then the script with the given flags */
-function fakeMac({ pages404 = [], noBlackHole = false, wifiOn = false, obs = null, usb = 'USB:\n    Launch Control XL 3:\n      Product ID: 0x0001\n', chromePs = null, lineIn = 'USB Audio CODEC', mic = false } = {}) {
+function fakeMac({ pin = '{"pinned":true,"name":"party-dec","set":"show","commit":"a1b2c3d4e5f6","date":"2026-12-14","offsetProfile":null,"label":"mac"}', pages404 = [], noBlackHole = false, wifiOn = false, obs = null, usb = 'USB:\n    Launch Control XL 3:\n      Product ID: 0x0001\n', chromePs = null, lineIn = 'USB Audio CODEC', mic = false } = {}) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-check-')), cmd = path.join(d, 'cmd'), root = path.join(d, 'root');
   const mk = p => fs.mkdirSync(path.join(root, p), { recursive: true });
   fs.mkdirSync(cmd, { recursive: true });
@@ -156,7 +158,7 @@ function fakeMac({ pages404 = [], noBlackHole = false, wifiOn = false, obs = nul
   if (chromePs !== null) w('chrome_ps', chromePs);
   w('sp_displays', 'Graphics/Displays:\n    Apple M2:\n      Displays:\n        Color LCD:\n          Resolution: 3024 x 1964 Retina\n        Projector:\n          Resolution: 1920 x 1080 (1080p FHD - Full High Definition)\n');
   const set = fs.readFileSync(path.join(EXP, 'set.json'), 'utf8');
-  w('set_json', set);
+  w('set_json', set); w('pin_json', pin);
   w('http', S.setUrls(JSON.parse(set)).map(u => `${u} ${pages404.includes(u) ? 404 : 200}`).join('\n') + '\n');
   return { d, env: { ...process.env, MAC_CHECK_FAKE: cmd, MAC_CHECK_ROOT: root, MAC_CHECK_HOME: '/nohome' } };
 }
@@ -166,7 +168,7 @@ test('mac-check.sh: sh -n passes; with a fake Mac --json parses, every row has a
   assert.equal(n.status, 0, `sh -n: ${n.stderr}`);
   const src = fs.readFileSync(SCRIPT, 'utf8');
   assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(src), 'plain ASCII');
-  assert.match(src, /Open the tunnel: \$TUNNEL/); assert.match(src, /TUNNEL='ssh -L 8790:localhost:8790 puggie@192\.168\.8\.164'/);
+  assert.match(src, /\(fallback: the tunnel, \$TUNNEL\)/); assert.match(src, /TUNNEL='ssh -L 8790:localhost:8790 puggie@192\.168\.8\.164'/);
   const a = fakeMac();
   try {
     const r = spawnSync('sh', [SCRIPT, '--json', '--no-open'], { encoding: 'utf8', env: a.env });
@@ -175,7 +177,7 @@ test('mac-check.sh: sh -n passes; with a fake Mac --json parses, every row has a
     assert.equal(j.tool, 'mac-check');
     assert.ok(j.results.every(x => ['PASS', 'WARN', 'FAIL', 'INFO'].includes(x.status) && x.item && typeof x.detail === 'string'));
     const by = Object.fromEntries(j.results.map(x => [x.item, x]));
-    for (const k of ['macOS', 'Google Chrome', 'BlackHole 2ch', 'Multi-Output Device', 'Default output', 'Line input', 'LCXL3 on USB', 'Displays', 'Tunnel', 'Pages']) assert.equal(by[k] && by[k].status, 'PASS', `${k}: ${JSON.stringify(by[k])}`);
+    for (const k of ['macOS', 'Google Chrome', 'BlackHole 2ch', 'Multi-Output Device', 'Default output', 'Line input', 'LCXL3 on USB', 'Displays', 'Show server', 'Pages']) assert.equal(by[k] && by[k].status, 'PASS', `${k}: ${JSON.stringify(by[k])}`);
     // no Resolume, capture route (NDI, OBS, Syphon) or NDI network rows since 13 Dec, though the fake Mac has Resolume
     // and NDI Tools installed: the stage window is the only route
     assert.deepEqual(j.results.filter(x => /Resolume|Capture route|Scan Converter|OBS|NDI|Wi-Fi|Local Network/.test(x.item)).map(x => x.item), []);
@@ -196,13 +198,26 @@ test('mac-check.sh: sh -n passes; with a fake Mac --json parses, every row has a
   } finally { fs.rmSync(b.d, { recursive: true, force: true }); }
 });
 
-test('mac-check.sh: no tunnel is a FAIL with the ssh step; an unknown option exits 2', () => {
+test('mac-check.sh: the show server line says what serves 8790 (a pin, the box through the tunnel, a working copy)', () => {
+  const cases = [
+    ['{"pinned":false,"commit":"1234567890ab","label":"box"}', /^WARN Show server: the box's conductor through the tunnel \(the fallback\), not a pin\. Close the tunnel\. Then start the show from its pin: sh tools\/start-show\.sh <pin>$/m],
+    ['{"pinned":false,"commit":"1234567890ab","label":null}', /^WARN Show server: a working copy on port 8790 \(not pinned, 1234567\)\. Stop it\./m],
+    ['', /^WARN Show server: port 8790 answers, but not with \/api\/pin/m],
+  ];
+  for (const [pin, want] of cases) {
+    const m = fakeMac({ pin });
+    try { assert.match(spawnSync('sh', [SCRIPT, '--no-open'], { encoding: 'utf8', env: m.env }).stdout, want); }
+    finally { fs.rmSync(m.d, { recursive: true, force: true }); }
+  }
+});
+
+test('mac-check.sh: nothing on 8790 is a FAIL with the start-show step (the tunnel as the fallback); an unknown option exits 2', () => {
   const c = fakeMac({ wifiOn: true, obs: '30.2.3' });
   try {
     fs.rmSync(path.join(c.env.MAC_CHECK_FAKE, 'tunnel'));
     const r = spawnSync('sh', [SCRIPT, '--no-open'], { encoding: 'utf8', env: c.env });
     assert.equal(r.status, 1);
-    assert.match(r.stdout, /^FAIL Tunnel: port 8790 is not open on localhost\. Open the tunnel: ssh -L 8790:localhost:8790 puggie@192\.168\.8\.164$/m);
+    assert.match(r.stdout, /^FAIL Show server: nothing serves port 8790 on localhost\. Start the show from its pin: sh tools\/start-show\.sh <pin> \(fallback: the tunnel, ssh -L 8790:localhost:8790 puggie@192\.168\.8\.164\)$/m);
     assert.doesNotMatch(r.stdout, /Wi-Fi|OBS|NDI|Resolume/, 'an old OBS and Wi-Fi on: no rows (13 Dec)');
     assert.equal(spawnSync('sh', [SCRIPT, '--bogus'], { encoding: 'utf8', env: c.env }).status, 2);
   } finally { fs.rmSync(c.d, { recursive: true, force: true }); }

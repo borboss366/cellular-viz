@@ -1,13 +1,14 @@
 # Conductor page: how to use it
 
-The page is `experiments/clock-conductor.html` (#188). The box serves it at :8790. The setup steps are in
-`qa/runner/README.md`, section "Conductor page (:8790)". On the page, push "Help" or `?` for a short form of this guide.
+The page is `experiments/clock-conductor.html` (#188). Since 14 Dec the show serves it from a pin on the Mac at
+http://localhost:8790 (`sh tools/start-show.sh <pin>`; the start card in `docs/AGENT_CC_MAC.md`); the header names the
+pin. The box's server (below, and `qa/runner/README.md`, section "Conductor page (:8790)") is the fallback. On the page, push "Help" or `?` for a short form of this guide.
 
 ## Check the Mac first
-On the Mac, open the tunnel (step 3 below), then run `sh tools/mac-check.sh` in the repo folder. It checks Chrome, BlackHole 2ch, the Multi-Output Device, the LCXL3, the displays and the pages through the tunnel, gives one fix step per problem, and opens `experiments/setup-check.html` in Chrome (push "Run checks": WebGL2, MIDI ports, BlackHole input, the shared clock, the panic channel). `--no-open` skips the page, `--json` prints JSON.
+On the Mac, start the show from its pin (or, the fallback, open the tunnel: step 3 below), then run `sh tools/mac-check.sh` in the repo folder. It checks Chrome, BlackHole 2ch, the Multi-Output Device, the LCXL3, the displays, what serves 8790 ("Show server": a pin, or the box through the tunnel) and the pages, gives one fix step per problem, and opens `experiments/setup-check.html` in Chrome (push "Run checks": WebGL2, MIDI ports, BlackHole input, the shared clock, the panic channel). `--no-open` skips the page, `--json` prints JSON.
 The show runs on the stage window (`experiments/stage.html`), the only route since 13 Dec (Resolume, OBS and NDI are no longer used).
 
-## Before the sitting (on the box)
+## Before the sitting, the fallback (on the box)
 1. Start the server:
    `podman exec -d --env-file ~/.config/cellular-viz-runner.env cv-runner sh -c 'sh "$RUNNER_HOME/qa/runner/conductor.sh"'`
 2. On the laptop, open Chrome. Do not use Safari.

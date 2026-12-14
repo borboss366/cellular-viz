@@ -39,7 +39,7 @@ const row = (item, status, detail, fix = '') => ({ item, status, detail, fix: st
 export function classifySecure(secure, href = '') {
   return secure ? row('Secure context', 'PASS', 'the page is a secure context')
     : row('Secure context', 'FAIL', `the page is not a secure context (${href || 'unknown address'})`,
-      'Open the tunnel and use http://localhost:8790/experiments/setup-check.html');
+      'Start the show from its pin (sh tools/start-show.sh <pin>) and use http://localhost:8790/experiments/setup-check.html');
 }
 
 /** WebGL2 and the GPU renderer string; a software renderer is a WARN */
@@ -99,7 +99,7 @@ export function classifyServer({ stats = null, statsError = null, hello = null, 
   const item = 'Beat server';
   if (!stats || statsError) {
     return row(item, 'FAIL', `conduct-serve does not answer ${RELAY_STATS}${statsError ? ': ' + statsError : ''}`,
-      'Start conduct-serve from main. Open this page through it (http://localhost:8790/experiments/setup-check.html)');
+      'Start the show from its pin (sh tools/start-show.sh <pin>). Open this page through it (http://localhost:8790/experiments/setup-check.html)');
   }
   if (stats.version !== RELAY_VERSION) {
     return row(item, 'FAIL', `the relay speaks version ${stats.version}, this page version ${RELAY_VERSION}`, 'Update the clone to main. Restart conduct-serve. Reload this page');
@@ -107,7 +107,9 @@ export function classifyServer({ stats = null, statsError = null, hello = null, 
   if (!hello || helloError) return row(item, 'WARN', `the relay answers, but its socket does not open${helloError ? ': ' + helloError : ''}`, 'Reload this page. If it stays, restart conduct-serve');
   if (!hello.ok) return row(item, 'FAIL', `the relay refused the socket: ${hello.error || 'unknown'}`, 'Update the clone to main. Restart conduct-serve. Reload this page');
   const st = stats.state || {};
-  return row(item, 'PASS', `relay v${stats.version}, ${hello.clients} page(s) on the socket, clock ${st.clock ? 'heard' : 'not heard yet'}`);
+  // where the server runs, from its --label (task 7 item 3: mac, box; never a host name)
+  const where = typeof stats.label === 'string' && /^[a-z][a-z0-9-]{0,15}$/.test(stats.label) ? ` on the ${stats.label}` : '';
+  return row(item, 'PASS', `relay v${stats.version}${where}, ${hello.clients} page(s) on the socket, clock ${st.clock ? 'heard' : 'not heard yet'}`);
 }
 
 /** set.json -> the pages the server must serve: the conductor, the set page, set.json and each scene (in order, once) */

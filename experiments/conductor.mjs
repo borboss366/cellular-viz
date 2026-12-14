@@ -99,7 +99,7 @@ export function panicNext(current, mode) {
 // ---------- the clock-off banner and the band bars (9 Nov sitting: the LAN address is not a secure context) ----------
 /** the banner text when the clock cannot listen, else null (plain ASCII, #205). AudioWorklet exists only in a secure
  *  context (https or localhost), so on http://<LAN address> the tracker never starts (clock.js attachInput → 'error'). */
-export const CLOCK_OFF_TEXT = 'Clock is off: this address is not secure. Open http://localhost:8790/ through the ssh tunnel (see Help).';
+export const CLOCK_OFF_TEXT = 'Clock is off: this address is not secure. Open http://localhost:8790/ from the pin of the show (sh tools/start-show.sh <pin>; the ssh tunnel is the fallback, see Help).';
 export function clockWarning({ secure, status, error } = {}) {
   if (secure !== false && status !== 'error') return null;
   const why = error ? ` (${String(error).replace(/[^\x20-\x7e]/g, '?').slice(0, 160)})` : '';

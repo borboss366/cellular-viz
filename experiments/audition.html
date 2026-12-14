@@ -44,6 +44,7 @@ th{color:#8a96ad;font-weight:600;font-size:13px}tr.cur{background:#1b2436}tr.cur
   <thead><tr><th>#</th><th>scene</th><th>open</th><th>verdict</th><th>note</th><th>no-beat</th><th>beat match</th><th>1080p frame</th><th>GPU 1440p</th><th>controls</th></tr></thead>
   <tbody id="rows"></tbody>
 </table>
+<script src="stored.js"></script>
 <script type="module">
 import * as A from '../qa/audition.mjs';
 const $ = id => document.getElementById(id);
@@ -52,9 +53,9 @@ const STORE = 'audition.verdicts', STAMP_KEY = 'audition.stamp';
 let scenes = [], current = 0, win = null, defaults = A.SET_DEFAULTS, target = A.AUDITION_TARGET;
 let storage = null;
 try { storage = window.localStorage; } catch (e) { /* blocked: verdicts live until the page reloads */ }
-const load = (k, d) => { try { const v = storage && storage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
-let verdicts = load(STORE, {});
-let stamp = load(STAMP_KEY, null) || A.auditionStamp();
+// checked on load (stored.js): every page on :8790 shares this origin's localStorage
+let verdicts = StoredLib.read(storage, STORE, { say });
+let stamp = StoredLib.read(storage, STAMP_KEY, { say }) || A.auditionStamp();
 const keep = () => { try { if (storage) { storage.setItem(STORE, JSON.stringify(verdicts)); storage.setItem(STAMP_KEY, JSON.stringify(stamp)); } } catch (e) { /* not kept */ } };
 $('stamp').textContent = stamp;
 

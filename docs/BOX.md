@@ -26,7 +26,7 @@ container to go back to (below).
 | The QA runner | `cellular-viz-runner.service`, restarts itself | Watches pull requests. For one labelled `qa-ready` it runs the page checks from the pull request's `qa/experiments/<n>.json` on the GPU, posts the result as a comment, takes the label off. Merges a passing test-set scene by itself (`qa/runner/test-set.mjs`). |
 | The test run | `cellular-viz-test-pr.timer`, every 5 minutes | Takes the oldest pull request labelled `runner-test`, runs the node tests and the syntax check in a scratch clone, posts the result, takes the label off. |
 | The viewer | `cellular-viz-viewer.service`; port 8787 on the home network through `qa-viewer-proxy.socket` | Reports, builds and the swipe comparison of each run. |
-| The conductor's page server | by hand: `qa/runner/conductor.sh` in `cv-runner`, port 8790 through `cellular-viz-conductor.socket` and the tunnel | Serves the show's pages from the runner's clone. **Goes away** when the show is served from the Mac (`docs/CELLULAR_VIZ_BRIEF_SETS.md`, stage 2). |
+| The conductor's page server | by hand: `qa/runner/conductor.sh` in `cv-runner` (`--label box`), port 8790 through `cellular-viz-conductor.socket` and the tunnel | Serves the pages from the runner's clone. Since 14 Dec the show is served from a pin on the Mac (`tools/start-show.sh`, `docs/CELLULAR_VIZ_BRIEF_SETS.md` stage 2); this stays as the **fallback** and the development route, and is not removed yet. |
 
 The three cellular-viz units name the container only through
 `CONTAINER=` in `~/.config/cellular-viz-runner.env`. The ports reach

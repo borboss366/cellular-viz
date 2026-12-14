@@ -8,9 +8,37 @@ in the show checkout and leave the development checkout alone. Current session b
 `docs/MAC_SESSION_*_BRIEF.md`. Background: `docs/CELLULAR_VIZ_BRIEF_STAGE_WINDOW.md`,
 `docs/TEST_SET_RUNBOOK.md`, `qa/CONDUCTOR_GUIDE.md`, the notes of earlier sessions in `notes/`.
 
+## Start card (the show from a pin, since 14 Dec)
+
+The show is served from this Mac, from a **pin**: the repo's files
+at one commit in `~/cv-shows/<pin>/`, read-only, made by the user
+with `tools/pin-set.sh` (`docs/CELLULAR_VIZ_BRIEF_SETS.md`, "A
+pinned set"). The address stays `http://localhost:8790`.
+
+1. Which pin: `ls ~/cv-shows` (the user names it; each has
+   `pin.json`: set, commit, date, offset profile).
+2. Close the tunnel if it is open (it holds 8790 too).
+3. `sh ~/cv-shows/<pin>/tools/start-show.sh <pin>`: prints
+   "<pin>, pinned <day>, <commit>", serves the pin on 8790 (guest
+   mode unless `CONDUCTOR_TRACKS` is set; sessions in
+   `~/cv-shows/sessions/`), opens the conductor and the stage in
+   Chrome. Ctrl-C stops it. It refuses when 8790 is taken and says
+   what holds it.
+4. `sh tools/mac-check.sh`: "Show server" PASS names the pin. The
+   conductor's header and the stage monitor show the same pin line.
+5. A fix to take into the show: the user pins again under a new
+   name and plays it; the old pin stays as the way back.
+
+**Fallback**: the box's conductor through the tunnel,
+`ssh -L 8790:localhost:8790 puggie@192.168.8.164` (started on the
+box as in `qa/CONDUCTOR_GUIDE.md`). The tunnel is also the
+development route. A working copy (a builder's checkout) is never
+served on 8790: its own port is 8791 or higher, so its stored
+settings never mix with the show's.
+
 ## The setup you work with
-Conductor page in Chrome (through the tunnel
-`ssh -L 8790:localhost:8790 puggie@192.168.8.164`), and the stage
+Conductor page in Chrome (from the pin, start card above; the
+tunnel is the fallback), and the stage
 window (`stage.html`, its two slots on the shared clock) fullscreen
 on the projector: **the stage window is the only route** (the user,
 13 Dec: Resolume, OBS and NDI are no longer used; the old runbooks
@@ -25,8 +53,8 @@ page only. Start Chrome with `--disable-backgrounding-occluded-windows`.
   before you suggest a fix. Do not guess.
 - Ask before you install anything, change a system setting, or close
   Chrome, the conductor, a scene window or the tunnel.
-- Keep Wi-Fi on unless the Mac is on wired Ethernet (the tunnel needs
-  it).
+- The show from a pin needs no network: Wi-Fi may be off. Only the
+  fallback (the tunnel) needs it.
 
 ## The repo
 - Do not change code. If you find a bug in a page, write the cause,
