@@ -44,9 +44,19 @@ const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'stills-')), port = 9300 + Ma
 const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${prof}`, '--mute-audio',
   '--autoplay-policy=no-user-gesture-required', '--use-angle=' + (process.platform === 'darwin' ? 'metal' : 'swiftshader'), '--enable-unsafe-swiftshader',
   '--window-size=960,540', 'about:blank'], { stdio: 'ignore' });
+// every exit path closes it: a throw, a failed Chrome, Ctrl-C, a kill (14 Dec: a headless Chrome a tool left behind sat
+// on the show's relay for days). 'exit' runs on process.exit, an uncaught error and a rejected top-level await.
+// still running: no exit code and no signal yet (after a SIGTERM, signalCode is set and exitCode stays null). The temp
+// profile goes too, on an early or a signal exit (review #535).
+const stopChrome = () => {
+  if (chrome.exitCode === null && chrome.signalCode === null) try { chrome.kill('SIGKILL'); } catch { /* gone */ }
+  try { fs.rmSync(prof, { recursive: true, force: true }); } catch { /* Chrome still writing: the OS cleans tmp */ }
+};
+process.on('exit', stopChrome);
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => process.exit(130));
 let ver; for (let i = 0; i < 50 && !ver; i++) { try { ver = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); } catch { await sleep(200); } }
-if (!ver) { console.error('scene-stills: Chrome did not start'); chrome.kill(); process.exit(1); }
-const sock = new WebSocket(ver.webSocketDebuggerUrl); await new Promise(r => { sock.onopen = r; });
+if (!ver) { console.error('scene-stills: Chrome did not start'); process.exit(1); }
+const sock = new WebSocket(ver.webSocketDebuggerUrl); await new Promise((r, j) => { sock.onopen = r; sock.onerror = () => j(new Error('scene-stills: the DevTools socket did not open')); });
 let id = 0; const pend = new Map();
 const send = (method, params = {}, sessionId) => new Promise((r, j) => { const i = ++id; pend.set(i, { r, j }); sock.send(JSON.stringify({ id: i, method, params, ...(sessionId ? { sessionId } : {}) })); });
 sock.onmessage = e => { const m = JSON.parse(e.data); if (m.id && pend.has(m.id)) { const p = pend.get(m.id); pend.delete(m.id); m.error ? p.j(new Error(m.error.message)) : p.r(m.result); } };

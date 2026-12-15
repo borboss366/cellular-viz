@@ -8,7 +8,7 @@
 #
 # One line per check: PASS / WARN / FAIL (INFO is not counted), the item, and for WARN / FAIL one fix step.
 # The end: a count, and exit code 1 when a check FAILs. macOS built-ins only (sw_vers, sysctl, system_profiler,
-# defaults, ps, curl, nc, open); POSIX sh. Plain ASCII.
+# defaults, ps, lsof, curl, nc, open); POSIX sh. Plain ASCII.
 #
 # Tests (qa/runner/test/setup-check.test.mjs) run it on Linux with MAC_CHECK_FAKE=<folder>: each command's output is
 # read from a file in that folder, and the file system paths start at MAC_CHECK_ROOT.
@@ -97,7 +97,8 @@ fi
 # Chrome stops drawing a window that other windows cover fully (macOS occlusion; seen in the setup of 16 Nov): a
 # covered conductor or stage window would stall. The main process (not the helpers) must run with the flag.
 OCCL='--disable-backgrounding-occluded-windows'
-cmain=$(out chrome_ps ps -axww -o command= | grep -E '/Google Chrome\.app/Contents/MacOS/Google Chrome( |$)')
+# A headless Chrome (a tool's, not the user's window; the bug #487 fixed in start-chrome.sh, seen here 14 Dec) is left out.
+cmain=$(out chrome_ps ps -axww -o command= | grep -E '/Google Chrome\.app/Contents/MacOS/Google Chrome( |$)' | grep -v -e ' --headless')
 nmain=$(printf '%s\n' "$cmain" | grep -c .)
 nflag=$(printf '%s\n' "$cmain" | grep -c -e " $OCCL")
 if [ "$nmain" -eq 0 ]; then
@@ -170,12 +171,34 @@ if ok tunnel nc -z -G 2 localhost 8790; then
   done
   if [ -z "$scenes" ]; then report WARN "Scenes" "set.json lists no scene" "Check experiments/set.json in the pin"; fi
   if [ "$bad" -eq 0 ]; then report PASS "Pages" "$n pages answer HTTP 200 (conductor, set, set.json, $(printf '%s\n' "$scenes" | grep -c .) scenes)"; fi
+  # A headless Chrome a tool left open on 8790 (through the tunnel, days before) joins the show's relay as soon as a
+  # pin takes the port (14 Dec: 40 connections from one). Its pages hold connections to 8790; walk each client up to
+  # its Chrome main process and name the headless ones.
+  conns=$(out conn_8790 lsof -nP -iTCP:8790 -sTCP:ESTABLISHED -F p)
+  heads=$( { printf '%s\n' "$conns" | sed -n 's/^p//p' | sed 's/^/C /'; out chrome_tree ps -axww -o pid=,ppid=,command=; } | awk '
+    $1 == "C" { c[$2] = 1; next }
+    { pid = $1; par[pid] = $2; $1 = ""; $2 = ""; cmd[pid] = $0 }
+    END {
+      for (p in c) { q = p
+        for (k = 0; k < 12 && q + 0 > 1; k++) {
+          # the main process (Chrome, Chrome for Testing, Chromium, chrome-headless-shell: a tool may run any); a helper runs
+          # the same binary with --type= (review #535): walk on past it. chrome-headless-shell is headless without the flag
+          if ((cmd[q] ~ /\/Google Chrome( for Testing)?\.app\/Contents\/MacOS\/Google Chrome( for Testing)?( |$)/ || cmd[q] ~ /\/(chromium|Chromium|chrome-headless-shell)( |$)/) && cmd[q] !~ / --type=/) { if (cmd[q] ~ / --headless/ || cmd[q] ~ /\/chrome-headless-shell( |$)/) h[q] = 1; break }
+          q = par[q]
+        }
+      }
+      for (q in h) printf "%s ", q
+    }')
+  if [ -n "$heads" ]; then
+    heads=${heads% }
+    report WARN "Headless Chrome on 8790" "a headless Chrome (pid $heads) has pages on port 8790: they join the show's relay" "It is a tool's leftover, not your Chrome. Stop it: kill $heads"
+  fi
 else
   report FAIL "Show server" "nothing serves port 8790 on localhost" "Start the show from its pin: $START (fallback: the tunnel, $TUNNEL)"
 fi
 
 # ---- the end: the count, then the browser check page
-NEXT="In Chrome, push Run checks. Look at: WebGL2 and the GPU, the LCXL3 DAW ports, BlackHole as an audio input, the shared clock (open the conductor page and push Play first), the panic channel."
+NEXT="In Chrome, push Run checks. Look at: WebGL2 and the GPU, the LCXL3 DAW ports, the audio input (BlackHole; for a line-in show add ?in=<input> to the address to check that input), the shared clock (open the conductor page and push Play first), the panic channel."
 if [ "$JSON" -eq 1 ]; then
   printf '{"tool":"mac-check","version":1,"base":"%s","results":[%s],"summary":{"pass":%d,"warn":%d,"fail":%d},"browserCheck":"%s","next":"%s"}\n' \
     "$(esc "$BASE")" "$ROWS" "$NPASS" "$NWARN" "$NFAIL" "$(esc "$PAGE")" "$(esc "$NEXT")"

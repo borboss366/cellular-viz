@@ -2,16 +2,20 @@
 // tools/start-show.mjs (run as tools/start-show.sh): the show from the Mac, served from a pin
 // (docs/CELLULAR_VIZ_BRIEF_SETS.md stage 2; docs/CELLULAR_VIZ_BRIEF_BEAT_SERVER.md task 7, items 1 and 3).
 //
-//   sh tools/start-show.sh <name> [--dir <tracks folder>] [--no-chrome] [--dry-run]
+//   sh tools/start-show.sh <name> [--dir <tracks folder>] [--in <input>] [--no-chrome] [--dry-run]
 //
 // 1. Reads ~/cv-shows/<name>/pin.json (CV_SHOWS= for another folder) and prints "party-dec, pinned 14 Dec, a1b2c3d".
 // 2. Port 8790 is the show's, one pin at a time (the user, 14 Dec). Taken: refuses and says what holds it (a pin by
 //    name; the tunnel: "close the tunnel"; another program).
 // 3. Runs THE PIN'S OWN qa/conduct-serve.mjs from the pin's folder on 127.0.0.1:8790 with --label mac. Sessions go to
 //    CONDUCTOR_SESSIONS, else ~/cv-shows/sessions/ (outside the pin); tracks (a playlist) from --dir, else
-//    CONDUCTOR_TRACKS, else guest mode (no tracks folder). QA_HOME is not passed on.
+//    CONDUCTOR_TRACKS, else guest mode (no tracks folder). QA_HOME is not passed on. A tracks folder it cannot read
+//    (macOS keeps Documents, Downloads and Desktop from the terminal) refuses: never 0 tracks in silence.
 // 4. When /api/pin answers, runs the pin's tools/start-chrome.sh with the conductor and the stage on
 //    http://localhost:8790 (--no-chrome: not). Then it stays in front: Ctrl-C stops the server.
+//    The conductor opens with the show's query when the rig's line input is known: --in <input>, else BEATD_IN (the
+//    same input start-beatd.sh takes, so one setting serves both): clock-conductor.html?clock=line&in=<input>&rec=0.
+//    The input is the rig's, not the pin's: a pin plays on any rig, so pin.json never names a device. No input: /.
 //
 // Tests (qa/runner/test/start-show.test.mjs) set START_SHOW_PORT (a free port) and START_SHOW_LSOF (a file with
 // lsof -F output) so no test ever takes 8790 or asks the real lsof.
@@ -22,6 +26,7 @@ import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { showsDir, NAME_RE } from './pin-set.mjs';
+import { tracksDirError } from '../qa/conduct-serve.mjs';
 
 const PinLine = createRequire(import.meta.url)('../experiments/pin-line.js');
 
@@ -73,6 +78,18 @@ export async function portHolder(port, env = process.env) {
   return `another program${cmds.length ? ` (${cmds.join(', ')})` : ''} holds ${port}`;
 }
 
+/** a part of an input's name, as the conductor's in= and beatd's --in take it (never an option, never a path) */
+export const INPUT_RE = /^[A-Za-z0-9][\w .()-]{0,39}$/;
+
+/** the input as one shell word, so the printed command runs when copied ("USB AUDIO", "Audio (2)"; review #535) */
+export const shQuote = v => (/^[\w.-]+$/.test(v) ? v : `'${v}'`);   // INPUT_RE has no quote in it
+
+/** the pages Chrome opens: the conductor (with the show's line-in query when the input is known) and the stage */
+export function showUrls(base, input = null) {
+  const conductor = input ? `${base}/experiments/clock-conductor.html?clock=line&in=${encodeURIComponent(input)}&rec=0` : `${base}/`;
+  return [conductor, `${base}/experiments/stage.html`];
+}
+
 /** the server's command line */
 export function serverArgs({ dir, port, env = process.env, shows, tracks = null }) {
   const sessions = path.resolve(env.CONDUCTOR_SESSIONS || path.join(shows, 'sessions'));
@@ -95,20 +112,29 @@ export async function main(argv, env = process.env) {
   const args = argv.slice(2), has = k => args.includes(k);
   const dry = has('--dry-run'), chrome = !has('--no-chrome');
   try {
-    // --dir <tracks folder>: a playlist (BEAT_SERVER task 7 item 1); its value is never another option
-    let tracks = null;
-    const di = args.indexOf('--dir');
-    if (di >= 0) {
-      tracks = args[di + 1];
-      if (!tracks || tracks.startsWith('-')) throw new ShowError('--dir needs a tracks folder');
-      if (!fs.existsSync(tracks) || !fs.statSync(tracks).isDirectory()) throw new ShowError(`--dir ${tracks}: no such folder`);
-      args.splice(di, 2);
-    }
+    // --help first: a bad option or BEATD_IN never hides the help (review #535)
+    if (has('-h') || has('--help')) { const head = []; for (const l of fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1)) { if (!l.startsWith('//')) break; head.push(l.replace(/^\/\/ ?/, '')); } console.log(head.join('\n')); return 0; }
+    // options with a value (--dir <tracks folder>, --in <input>); a value is never another option, and each comes once
+    const take = (k, what) => {
+      const i = args.indexOf(k);
+      if (i < 0) return null;
+      if (args.indexOf(k, i + 1) >= 0) throw new ShowError(`${k} given twice`);
+      const v = args[i + 1];
+      if (!v || v.startsWith('-')) throw new ShowError(`${k} needs ${what}`);
+      args.splice(i, 2);
+      return v;
+    };
+    const tracks = take('--dir', 'a tracks folder');   // a playlist (BEAT_SERVER task 7 item 1)
+    // one check for every way a folder can fail (missing, a file, macOS privacy): existsSync would call a folder it may
+    // not see "missing" (review #535)
+    if (tracks !== null) { const why = tracksDirError(tracks); if (why) throw new ShowError(`--dir ${why}`); }
+    const inArg = take('--in', 'a part of the input\'s name (like the one start-beatd.sh --in takes)');
+    const input = inArg ?? (env.BEATD_IN || null);
+    if (input !== null && !INPUT_RE.test(input)) throw new ShowError(`${inArg !== null ? '--in' : 'BEATD_IN'} ${input}: a part of the input's name (letters, digits, space . _ ( ) -)`);
     const bad = args.find(a => a.startsWith('-') && !['--dry-run', '--no-chrome', '-h', '--help'].includes(a));
     const names = args.filter(a => !a.startsWith('-'));
-    if (has('-h') || has('--help')) { const head = []; for (const l of fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1)) { if (!l.startsWith('//')) break; head.push(l.replace(/^\/\/ ?/, '')); } console.log(head.join('\n')); return 0; }
     if (bad) throw new ShowError(`unknown option ${bad}`);
-    if (names.length !== 1) throw new ShowError('usage: start-show.sh <pin name> [--dir <tracks folder>] [--no-chrome] [--dry-run]');
+    if (names.length !== 1) throw new ShowError('usage: start-show.sh <pin name> [--dir <tracks folder>] [--in <input>] [--no-chrome] [--dry-run]');
     const major = +process.versions.node.split('.')[0];
     if (major < NODE_MAJOR) throw new ShowError(`Node ${NODE_MAJOR} or newer is needed (found ${process.version})`);
     const shows = showsDir(env), port = +(env.START_SHOW_PORT || SHOW_PORT);
@@ -117,10 +143,14 @@ export async function main(argv, env = process.env) {
     const held = await portHolder(port, env);
     if (held) throw new ShowError(held);
     const { args: sargs, sessions, guest } = serverArgs({ dir, port, env, shows, tracks });
-    const base = `http://localhost:${port}`, urls = [`${base}/`, `${base}/experiments/stage.html`];
+    if (!guest) { const why = tracksDirError(sargs[sargs.indexOf('--dir') + 1]); if (why) throw new ShowError(why); }
+    const base = `http://localhost:${port}`, urls = showUrls(base, input);
     console.log(`> cd ${dir} && node ${sargs.join(' ')}`);
     if (chrome) console.log(`> sh ${path.join(dir, 'tools', 'start-chrome.sh')} ${urls.join(' ')}`);
     console.log(`sessions → ${sessions}; ${guest ? 'guest mode (no tracks folder)' : `tracks from ${tracks ? '--dir' : 'CONDUCTOR_TRACKS'}`}`);
+    console.log(input
+      ? `line input: ${input} (from ${inArg !== null ? '--in' : 'BEATD_IN'}); beatd on the same, from the show checkout (the one with beatd/.venv; the pin has none): sh tools/start-beatd.sh --in ${shQuote(input)}; check: ${base}/experiments/setup-check.html?in=${encodeURIComponent(input)}`
+      : 'no line input named (--in or BEATD_IN): the conductor opens without ?clock=line');
     if (dry) { console.log('dry run: nothing started'); return 0; }
     fs.mkdirSync(sessions, { recursive: true });
     const childEnv = { ...env }; delete childEnv.QA_HOME; delete childEnv.CV_SHOWS;

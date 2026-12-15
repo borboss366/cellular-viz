@@ -77,7 +77,7 @@ async function audioIn() {
     for (const t of st.getTracks()) t.stop();
     const labels = devs.filter(d => d.kind === 'audioinput').map(d => d.label);
     $('ports').textContent += `\nAudio inputs: ${labels.join(' | ') || 'none'}`;
-    return S.classifyAudioInputs(labels);
+    return S.classifyAudioInputs(labels, { want: new URLSearchParams(location.search).get('in') || null });
   } catch (e) { return S.classifyAudioInputs([], { permission: false, error: String((e && e.name) || e) }); }
 }
 function clockAndPanic() {

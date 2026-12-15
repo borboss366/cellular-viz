@@ -18,15 +18,37 @@ pinned set"). The address stays `http://localhost:8790`.
 1. Which pin: `ls ~/cv-shows` (the user names it; each has
    `pin.json`: set, commit, date, offset profile).
 2. Close the tunnel if it is open (it holds 8790 too).
-3. `sh ~/cv-shows/<pin>/tools/start-show.sh <pin>`: prints
-   "<pin>, pinned <day>, <commit>", serves the pin on 8790 (guest
-   mode unless `CONDUCTOR_TRACKS` is set; sessions in
-   `~/cv-shows/sessions/`), opens the conductor and the stage in
-   Chrome. Ctrl-C stops it. It refuses when 8790 is taken and says
-   what holds it.
-4. `sh tools/mac-check.sh`: "Show server" PASS names the pin. The
+3. beatd, in its own terminal, **from the show checkout**
+   `~/WebstormProjects/cellular-viz` (the one with `beatd/.venv`; a
+   pin has none and is read-only, the development checkout
+   `~/cv-phone/cellular-viz` has none either):
+   `cd ~/WebstormProjects/cellular-viz && sh tools/start-beatd.sh --in <input>`.
+   `<input>` is a part of the line input's name (`CODEC` for the
+   M-Track here); without `--in` it lists the inputs and stops. Its
+   `beatd/` must be the pin's: `git -C ~/WebstormProjects/cellular-viz
+   diff --stat pin-<pin> -- beatd tools/start-beatd.sh` prints nothing
+   (the tag comes with `git -C ~/WebstormProjects/cellular-viz fetch
+   --tags`, while the network is on).
+4. `sh ~/cv-shows/<pin>/tools/start-show.sh <pin> --in <input>
+   [--dir <tracks folder>]`: prints "<pin>, pinned <day>, <commit>",
+   serves the pin on 8790 (guest mode unless `--dir` or
+   `CONDUCTOR_TRACKS`; sessions in `~/cv-shows/sessions/`), opens the
+   conductor with the show's query
+   (`clock-conductor.html?clock=line&in=<input>&rec=0`) and the stage
+   in Chrome. The input is the rig's, never the pin's: `--in`, else
+   `BEATD_IN` (the same one `start-beatd.sh` takes, so
+   `export BEATD_IN=<input>` serves both). Ctrl-C stops it. It refuses
+   when 8790 is taken and says what holds it, and when it cannot read
+   the tracks folder (macOS keeps Documents, Downloads and Desktop
+   from the terminal: allow it in System Settings, Privacy & Security,
+   Files and Folders, or copy the tracks to `~/cv-shows/tracks`).
+5. `sh tools/mac-check.sh`: "Show server" PASS names the pin; a
+   "Headless Chrome on 8790" WARN names a tool's leftover to stop. The
    conductor's header and the stage monitor show the same pin line.
-5. A fix to take into the show: the user pins again under a new
+   The setup page with the input,
+   `http://localhost:8790/experiments/setup-check.html?in=<input>`
+   (start-show prints it): "Audio input" names the line input.
+6. A fix to take into the show: the user pins again under a new
    name and plays it; the old pin stays as the way back.
 
 **Fallback**: the box's conductor through the tunnel,

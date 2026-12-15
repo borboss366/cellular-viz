@@ -29,6 +29,23 @@ test('setup-check: MIDI ports -> the LCXL3 DAW ports, PASS or FAIL with a fix st
   assert.equal(none.length, 1); assert.equal(none[0].status, 'FAIL'); assert.match(none[0].fix, /Allow MIDI with system exclusive/);
 });
 
+// 14 Dec: the line passed on BlackHole while the user played into the M-Track ("why it is blackhole when i connected
+// through codec?"). Without ?in= it says it checks the playlist's route only; with ?in= it names the input that matches.
+test('setup-check: "Audio input" says what it checks; with ?in= it names the line input the conductor matches', () => {
+  const labels = ['MacBook Pro Microphone', 'BlackHole 2ch (Virtual)', 'USB Audio CODEC'];
+  const plain = S.classifyAudioInputs(labels);
+  assert.equal(plain.status, 'PASS');
+  assert.match(plain.detail, /the playlist's route; this does not check a line input/);
+  assert.match(plain.detail, /\?in=<input>/);
+  const line = S.classifyAudioInputs(labels, { want: 'codec' });
+  assert.equal(line.status, 'PASS', JSON.stringify(line));
+  assert.equal(line.detail, 'line input in=codec is "USB Audio CODEC" (the conductor\'s in= and beatd\'s --in must name the same)');
+  const gone = S.classifyAudioInputs(['MacBook Pro Microphone', 'BlackHole 2ch (Virtual)'], { want: 'CODEC' });
+  assert.equal(gone.status, 'FAIL'); assert.match(gone.detail, /^line input in=CODEC not found in 2 inputs: MacBook Pro Microphone \| BlackHole 2ch/);
+  const html = fs.readFileSync(path.join(EXP, 'setup-check.html'), 'utf8');
+  assert.match(html, /classifyAudioInputs\(labels, \{ want: new URLSearchParams\(location\.search\)\.get\('in'\) \|\| null \}\)/, 'the page passes its ?in=');
+});
+
 test('setup-check: audio input labels -> BlackHole; WebGL2, secure context, clock and panic rows; the summary', () => {
   assert.equal(S.classifyAudioInputs(['MacBook Pro Microphone', 'BlackHole 2ch (Virtual)']).status, 'PASS');
   const missing = S.classifyAudioInputs(['MacBook Pro Microphone']);
@@ -138,7 +155,7 @@ test('setup-check server line: PASS against conduct-serve\'s relay; FAIL with no
 });
 
 /** a fake Mac: canned command output and a fake /Applications, then the script with the given flags */
-function fakeMac({ pin = '{"pinned":true,"name":"party-dec","set":"show","commit":"a1b2c3d4e5f6","date":"2026-12-14","offsetProfile":null,"label":"mac"}', pages404 = [], noBlackHole = false, wifiOn = false, obs = null, usb = 'USB:\n    Launch Control XL 3:\n      Product ID: 0x0001\n', chromePs = null, lineIn = 'USB Audio CODEC', mic = false } = {}) {
+function fakeMac({ pin = '{"pinned":true,"name":"party-dec","set":"show","commit":"a1b2c3d4e5f6","date":"2026-12-14","offsetProfile":null,"label":"mac"}', pages404 = [], noBlackHole = false, wifiOn = false, obs = null, usb = 'USB:\n    Launch Control XL 3:\n      Product ID: 0x0001\n', chromePs = null, chromeTree = null, conn8790 = null, lineIn = 'USB Audio CODEC', mic = false } = {}) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-check-')), cmd = path.join(d, 'cmd'), root = path.join(d, 'root');
   const mk = p => fs.mkdirSync(path.join(root, p), { recursive: true });
   fs.mkdirSync(cmd, { recursive: true });
@@ -156,6 +173,8 @@ function fakeMac({ pin = '{"pinned":true,"name":"party-dec","set":"show","commit
     '        Multi-Output Device:', '', '          Default Output Device: Yes', '          Output Channels: 2', '', '        MacBook Pro Speakers:', '', '          Output Channels: 2', ''].join('\n'));
   w('sp_usb', usb);
   if (chromePs !== null) w('chrome_ps', chromePs);
+  if (chromeTree !== null) w('chrome_tree', chromeTree);
+  if (conn8790 !== null) w('conn_8790', conn8790);
   w('sp_displays', 'Graphics/Displays:\n    Apple M2:\n      Displays:\n        Color LCD:\n          Resolution: 3024 x 1964 Retina\n        Projector:\n          Resolution: 1920 x 1080 (1080p FHD - Full High Definition)\n');
   const set = fs.readFileSync(path.join(EXP, 'set.json'), 'utf8');
   w('set_json', set); w('pin_json', pin);
@@ -268,6 +287,38 @@ test('mac-check.sh: Chrome occlusion is PASS with --disable-backgrounding-occlud
     const r = spawnSync('sh', [SCRIPT, '--no-open'], { encoding: 'utf8', env: m.env });
     assert.match(r.stdout, /^WARN Chrome occlusion: Chrome runs without --disable-backgrounding-occluded-windows: .*\. Quit Chrome\. Run: open -na "Google Chrome" --args --disable-backgrounding-occluded-windows$/m);
   } finally { fs.rmSync(m.d, { recursive: true, force: true }); }
+});
+
+// 14 Dec: a headless Chrome a tool left open (--headless=new, a temp profile) is not the user's Chrome: it must not turn
+// the occlusion row into a WARN (#487 did the same in start-chrome.sh). When its pages hold connections to 8790 (they
+// joined the show's relay), mac-check names it.
+test('mac-check.sh: a headless Chrome is left out of the occlusion row; one with pages on 8790 is a WARN naming its pid', () => {
+  const MAIN = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', FLAG = '--disable-backgrounding-occluded-windows';
+  const HEADLESS = `${MAIN} --headless=new --mute-audio --user-data-dir=/tmp/melt-stills-x about:blank`;
+  const UTIL = '/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper --type=utility --utility-sub-type=network.mojom.NetworkService';
+  const beside = macRows({ chromePs: [`${MAIN} ${FLAG}`, HEADLESS, ''].join('\n') })['Chrome occlusion'];
+  assert.equal(beside.status, 'PASS', JSON.stringify(beside));
+  const alone = macRows({ chromePs: [HEADLESS, ''].join('\n') })['Chrome occlusion'];
+  assert.equal(alone.status, 'INFO', 'only a headless Chrome: the user\'s Chrome is not running');
+  // the process tree: 500 the user's Chrome, 501 its network service; 700 the headless one, 701 its network service; 900 the server
+  const tree = [`  500     1 ${MAIN} ${FLAG}`, `  501   500 ${UTIL}`, `  700     1 ${HEADLESS}`, `  701   700 ${UTIL}`, '  900   400 node qa/conduct-serve.mjs --port 8790', ''].join('\n');
+  const headless = macRows({ chromeTree: tree, conn8790: 'p501\nf31\np701\nf40\nf41\np900\nf12\n' })['Headless Chrome on 8790'];   // real lsof -F p has f lines
+  assert.equal(headless.status, 'WARN', JSON.stringify(headless));
+  assert.match(headless.detail, /pid 700\b/);
+  assert.equal(headless.fix, 'It is a tool\'s leftover, not your Chrome. Stop it: kill 700');
+  assert.equal(macRows({ chromeTree: tree, conn8790: 'p501\np900\n' })['Headless Chrome on 8790'], undefined, 'the user\'s Chrome only: no row');
+  assert.equal(macRows({})['Headless Chrome on 8790'], undefined);
+  // Chromium (Linux, a tool's): its helpers run the same binary with --type=; the walk goes past them (review #535)
+  const ctree = ['  600     1 /usr/lib/chromium/chromium --headless=new --user-data-dir=/tmp/x about:blank', '  601   600 /usr/lib/chromium/chromium --type=utility --utility-sub-type=network.mojom.NetworkService', ''].join('\n');
+  const chromium = macRows({ chromeTree: ctree, conn8790: 'p601\nf23\nf24\n' })['Headless Chrome on 8790'];
+  assert.equal(chromium && chromium.status, 'WARN', JSON.stringify(chromium)); assert.match(chromium.detail, /pid 600\b/);
+  // Chrome for Testing and chrome-headless-shell, which a tool may start too (review #535)
+  const CFT = '/Users/x/.cache/chrome/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing';
+  const cft = macRows({ chromeTree: [`  610     1 ${CFT} --headless=new about:blank`, `  611   610 ${CFT} --type=renderer`, '  620     1 /tmp/chrome-headless-shell --headless about:blank', ''].join('\n'), conn8790: 'p611\np620\n' })['Headless Chrome on 8790'];
+  assert.equal(cft && cft.status, 'WARN', JSON.stringify(cft)); assert.match(cft.detail, /pid (610 620|620 610)\b/);
+  // chrome-headless-shell is headless without --headless (review #535, round 3)
+  const shell = macRows({ chromeTree: '  630     1 /tmp/chrome-headless-shell --remote-debugging-port=0 about:blank\n  631   630 /tmp/chrome-headless-shell --type=utility\n', conn8790: 'p631\nf9\n' })['Headless Chrome on 8790'];
+  assert.equal(shell && shell.status, 'WARN', JSON.stringify(shell)); assert.match(shell.detail, /pid 630\b/);
 });
 
 // Saturday brief task 4: a line input for the guest DJ (a USB audio interface). Every device with input channels,
