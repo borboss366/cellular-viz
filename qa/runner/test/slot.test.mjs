@@ -292,10 +292,11 @@ test('slot.html, the conductor and the controller wiring; plain ASCII (#205)', (
   assert.match(html, /<script src="set\.js"><\/script>\s*<script src="relay-lib\.js"><\/script>\s*<script src="levels\.js"><\/script>\s*<script src="shared-link\.js"><\/script>\s*<script src="slot\.js"><\/script>/);
   assert.match(html, /SharedLink\.create\(\{ measureConductor: false \}\)/, 'the relay socket too, when conduct-serve has it (beat server task 2)');
   // set.json unless ?set=test (the test set's audition, 29 Nov; test-set.test.mjs runs both)
-  assert.match(html, /const FILE = \/\[\?&\]set=test\(&\|\$\)\/\.test\(search \|\| ''\) \? 'test-set\.json' : 'set\.json';/);
-  assert.match(html, /fetch\(FILE, \{ cache: 'no-store' \}\)/);
+  assert.match(html, /const FILE = asked === 'test' \? 'test-set\.json' : 'set\.json';/);
+  assert.match(html, /getJson\(FILE, FILE\)/);
+  assert.match(html, /fetch\(u, \{ cache: 'no-store' \}\)/);
   assert.match(html, /new BroadcastChannel\('cellular-viz-clock'\)/);
-  assert.match(html, /SlotLib\.create\(\{ doc: document, win: window, set, slot: slotName, start: SlotLib\.startIndex\(slotName, search, set\.scenes\.length\)/);
+  assert.match(html, /SlotLib\.create\(\{ doc: document, win: window, set, setName: name, slot: slotName, start: SlotLib\.startIndex\(slotName, search, set\.scenes\.length\)/);
   assert.match(html, /<div id="cover" class="on"><\/div>/, 'black from the start');
   assert.match(html, /cursor: none/);
   const cond = fs.readFileSync(path.join(EX, 'clock-conductor.html'), 'utf8');
@@ -350,5 +351,5 @@ test('slot: no OBS route; every scene on the line input (audio=line, in=), as se
   assert.deepEqual(SET.defaults, { clock: 'shared', audio: 'line', in: 'BlackHole', capture: '1', beatKnob: '1' }, 'set.json unchanged');
   const html = fs.readFileSync(path.join(EX, 'slot.html'), 'utf8');
   assert.doesNotMatch(html, /obsOverrides|param\(search, 'obs'\)/, 'slot.html reads no ?obs');
-  assert.match(html, /inLabel, channel \}\)/);
+  assert.match(html, /inLabel, channel, onSet \}\)/);
 });

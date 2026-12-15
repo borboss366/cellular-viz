@@ -172,7 +172,15 @@ stage 2 here.
    8791+). Open: the user's session gate (Wi-Fi off, tunnel closed).
 3. **Sets by name**: the server's three calls, the slots loading a
    named set, "use it now". Sets are still written by hand, but one
-   can be saved, loaded and pinned.
+   can be saved, loaded and pinned. **Built 15 Dec**
+   (`experiments/sets.mjs`: the file and its checks, one way from an
+   entry to a scene's address for the show set and a named set; on
+   `qa/conduct-serve.mjs` `GET /api/sets`, `GET|PUT /api/sets/<name>`,
+   `POST /api/sets/<name>/use`; the sets folder `~/cv-shows/sets`;
+   `slot.html?set=<name>`; `tools/pin-set.sh <set> <pin>` for a
+   named set). The user's rulings: the scene on stage keeps playing
+   after "use it now" until the slot's next step; a fixed page in a
+   named set takes its knobs from the show set's line for it.
 4. **The page**: pick, order, save, pin. No mapping yet.
 5. **The mapping on the page**, with the picture of the controller.
 6. The made press table and the display.

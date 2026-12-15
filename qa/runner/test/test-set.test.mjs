@@ -197,8 +197,10 @@ test('set.html?set=test and slot.html?set=test read test-set.json (audition only
   assert.deepEqual(s.opened.map(o => o.url), ['slot.html?slot=A', 'slot.html?slot=B'], 'the show: unchanged');
   assert.equal((await page('set.html', '?in=X', { version: 1, scenes: [] })).el('status').textContent, 'set.json did not load', 'set.json still needs a scene');
   assert.deepEqual((await page('slot.html', '?slot=A&set=test', one)).fetched, ['test-set.json']);
-  assert.deepEqual((await page('slot.html', '?slot=A', one)).fetched, ['set.json']);
-  assert.deepEqual((await page('slot.html', '?slot=A&set=testx', one)).fetched, ['set.json'], 'only set=test exactly');
+  // sets by name (stage 3): with no ?set the slot asks the server for the set in use first; an answer without one
+  // (here: the same body, no inUse) is set.json as before (sets.test.mjs runs the server's answers)
+  assert.deepEqual((await page('slot.html', '?slot=A', one)).fetched, ['/api/sets', 'set.json']);
+  assert.deepEqual((await page('slot.html', '?slot=A&set=Test', one)).fetched, ['/api/sets', 'set.json'], 'only set=test exactly (or a set\'s name)');
   assert.match((await page('slot.html', '?slot=B&set=test', empty)).el('msg').textContent, /test-set\.json has problems/, 'an empty test set: the slot says so');
 });
 

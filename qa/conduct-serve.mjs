@@ -4,7 +4,7 @@
 // on the laptop or the box, and listens on 127.0.0.1 unless told otherwise.
 //
 //   node qa/conduct-serve.mjs [--dir <tracks dir> | --guest] [--sessions <dir>] [--port <n>] [--host 127.0.0.1] [--socket <path>]
-//     [--label mac|box]
+//     [--label mac|box] [--sets <dir>]
 //     (R9: the folders also come from CONDUCTOR_TRACKS / CONDUCTOR_SESSIONS, env only, never committed)
 //     [--qa-home <dir>]: where the box's check results are, for the audition page (default QA_HOME, else this clone)
 //     → http://127.0.0.1:8790/  (opens experiments/clock-conductor.html)
@@ -53,6 +53,24 @@
 //   GET  /api/pin                what this server serves: { pinned: true, name, set, commit, date, offsetProfile, label }
 //                                from the pin's pin.json (checked at start), else { pinned: false, commit, label } (the
 //                                commit of a git checkout, or null). The conductor and the monitor show it in one line.
+//   GET  /api/sets               sets by name (docs/CELLULAR_VIZ_BRIEF_SETS.md stage 3): { version: 1, inUse, pinned,
+//                                sets: [{ name, readOnly, scenes }] }: "show" (experiments/set.json, read-only) and the
+//                                user's sets, <sets>/<name>.json; under a pin, "show" and the pin's own set only (the
+//                                pin's set.json): a pinned show never reads the sets folder
+//   GET  /api/sets/<name>        that set's file as it is ("show": experiments/set.json)
+//   PUT  /api/sets/<name>        save one: checked whole against experiments/scenes.json (experiments/sets.mjs checkSet),
+//                                400 with every problem, else written to a temp file and renamed (never half-saved);
+//                                "show" and "test" are refused (403), and so is every save under a pin
+//   POST /api/sets/<name>/use    "use it now": the slots load that set without anything restarting. Checked first (404
+//                                no such set, 400 a bad one: nothing changes); then the relay sends { type: 'set', name }
+//                                to every page and keeps it for a page that joins later. A slot keeps the scene it is
+//                                playing until its next step (experiments/slot.js useSet). Starts as the pin's set under
+//                                a pin, else "show"; a restart forgets it
+//                                The sets folder: --sets <dir>, else CONDUCTOR_SETS, else "sets" beside the sessions
+//                                folder (start-show: ~/cv-shows/sets). Never inside a git work tree or this checkout:
+//                                then the four answer 503 and nothing is read or written there.
+//                                A name is lowercase letters, digits and dashes (experiments/sets.mjs SET_NAME); the
+//                                server reads and writes only <sets>/<name>.json, never through a link
 //   Every answer carries Cache-Control: no-store (a pin's pages must never come from another pin's cache).
 //   With the relay, every page (.html under /experiments/) comes with the cookie cvrelay=1: the shared clock opens the
 //   relay socket on it (experiments/shared-link.js), and pages served anywhere else (the QA viewer, GitHub Pages) do not.
@@ -69,6 +87,7 @@ import { checkRecord } from './conduct-score.mjs';
 import * as AU from './audition.mjs';
 import { wavHeader } from './conduct-rec.mjs';
 import { createRelay } from './beat-relay.mjs';
+import { MAX_BYTES as SET_MAX_BYTES, nameProblem, checkSet } from '../experiments/sets.mjs';
 
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const BROWSER_MODULES = ['marks.mjs', 'conduct-log.mjs', 'audition.mjs', 'conduct-rec.mjs'];
@@ -147,9 +166,41 @@ export function readPin(repo = REPO) {
   const e = checkPin(p);
   return e.length ? { error: `pin.json: ${e.join('; ')}` } : { pin: { name: p.name, set: p.set, commit: p.commit, date: p.date, offsetProfile: p.offsetProfile } };
 }
-/** the /api/pin answer */
-export function pinInfo({ pin = null, commit = null, label = null } = {}) {
-  return pin ? { pinned: true, ...pin, label } : { pinned: false, commit, label };
+/** the /api/pin answer; setInUse: the set the slots play now (sets by name, "use it now") */
+export function pinInfo({ pin = null, commit = null, label = null, setInUse = undefined } = {}) {
+  const inUse = setInUse === undefined ? {} : { setInUse };
+  return pin ? { pinned: true, ...pin, label, ...inUse } : { pinned: false, commit, label, ...inUse };
+}
+
+/** is dir (or its nearest existing parent) inside a git work tree? */
+function inGitTree(dir) {
+  let d = path.resolve(dir);
+  while (!fs.existsSync(d) && path.dirname(d) !== d) d = path.dirname(d);
+  try { return execFileSync('git', ['-C', d, 'rev-parse', '--is-inside-work-tree'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() === 'true'; } catch { return false; }
+}
+/** the sets folder: '' when the server may use it, else why not (a user's sets are his own data, never in a clone or a pin) */
+export function setsDirProblem(dir, repo = REPO) {
+  if (!dir) return 'no sets folder';
+  const d = path.resolve(dir), r = path.resolve(repo);
+  if (d === r || d.startsWith(r + path.sep)) return `the sets folder ${d} is inside ${r}: a user's sets live outside the code`;
+  if (inGitTree(d)) return `the sets folder ${d} is inside a git work tree: a user's sets are never committed`;
+  return '';
+}
+/** the sets folder by the rule: --sets, else CONDUCTOR_SETS, else "sets" beside the sessions folder */
+export const setsDirOf = ({ arg = null, env = process.env, sessionsDir }) => path.resolve(arg || env.CONDUCTOR_SETS || path.join(path.dirname(path.resolve(sessionsDir)), 'sets'));
+/** a set file's text, never through a link (lstat: a link named home.json is not read); null when there is none */
+export function readSetText(file) {
+  let st;
+  try { st = fs.lstatSync(file); } catch { return null; }
+  if (!st.isFile()) return null;
+  return fs.readFileSync(file, 'utf8');
+}
+/** write a set: a temp file in the same folder, then renamed over the name (a link there is replaced, never followed) */
+export function writeSetFile(dir, name, text) {
+  fs.mkdirSync(dir, { recursive: true });
+  const tmp = path.join(dir, `.${name}.${process.pid}.${Date.now()}.tmp`), file = path.join(dir, `${name}.json`);
+  try { fs.writeFileSync(tmp, text, { flag: 'wx' }); fs.renameSync(tmp, file); } catch (e) { try { fs.unlinkSync(tmp); } catch { /* gone */ } throw e; }
+  return file;
 }
 /** the port to listen on, or an error: 8790 is the show's, for a pin only */
 export function pickPort(asked, pinned) {
@@ -216,7 +267,28 @@ export function auditionScenes(repo = REPO, qaHome = repo) {
 }
 
 /** the request handler for a tracks folder and a sessions folder (node-tested without a socket of its own) */
-export function createHandler({ tracksDir, sessionsDir, repo = REPO, qaHome = process.env.QA_HOME || repo, relay = null, pin = null, commit = null, label = null }) {
+export function createHandler({ tracksDir, sessionsDir, repo = REPO, qaHome = process.env.QA_HOME || repo, relay = null, pin = null, commit = null, label = null, setsDir = null }) {
+  // sets by name: the set the slots play now ("use it now"); under a pin, the pin's set until told otherwise
+  let setInUse = pin ? pin.set : 'show';
+  const setsProblem = pin ? '' : setsDirProblem(setsDir, repo);
+  const catalogue = () => JSON.parse(fs.readFileSync(path.join(repo, 'experiments', 'scenes.json'), 'utf8'));
+  // where a set's file is: "show" is experiments/set.json; under a pin only the pin's own set (its set.json); else the
+  // sets folder. null: no such set here
+  const setFile = name => {
+    if (name === 'show') return path.join(repo, 'experiments', 'set.json');
+    if (pin) return name === pin.set ? path.join(repo, 'set.json') : null;
+    return setsProblem || nameProblem(name) ? null : path.join(setsDir, `${name}.json`);
+  };
+  const setNames = () => {
+    if (pin) return ['show', ...(pin.set !== 'show' ? [pin.set] : [])];
+    if (setsProblem) return ['show'];
+    let files = [];
+    try { files = fs.readdirSync(setsDir); } catch { files = []; }
+    return ['show', ...files.filter(f => f.endsWith('.json')).map(f => f.slice(0, -5)).filter(n => !nameProblem(n)).sort()];
+  };
+  const sceneCount = name => {
+    try { const f = setFile(name), t = f && readSetText(f), v = t && JSON.parse(t); return v && Array.isArray(v.scenes) ? v.scenes.length : null; } catch { return null; }
+  };
   return (req, res) => {
     // the path only, against a fixed origin: a request for "//x" parsed as a URL of its own (host x) and threw outside
     // the try below, which took the whole server down (found by the no-store test, 14 Dec)
@@ -236,7 +308,8 @@ export function createHandler({ tracksDir, sessionsDir, repo = REPO, qaHome = pr
       if (req.method === 'GET' && parts[0] === 'api' && parts[1] === 'relay' && parts.length === 2) {
         return relay ? json(res, 200, { ...relay.stats(), label }) : json(res, 404, { error: 'no relay' });
       }
-      if (req.method === 'GET' && parts[0] === 'api' && parts[1] === 'pin' && parts.length === 2) return json(res, 200, pinInfo({ pin, commit, label }));
+      if (req.method === 'GET' && parts[0] === 'api' && parts[1] === 'pin' && parts.length === 2) return json(res, 200, pinInfo({ pin, commit, label, setInUse }));
+      if (parts[0] === 'api' && parts[1] === 'sets') return sets(req, res, parts);
       if (req.method === 'GET' && parts[0] === 'api' && parts[1] === 'tracks' && parts.length === 2) {
         let rows = [];
         try { rows = JSON.parse(fs.readFileSync(path.join(repo, 'qa', 'corpus.json'), 'utf8')); } catch { /* no corpus: no mark names */ }
@@ -345,12 +418,69 @@ export function createHandler({ tracksDir, sessionsDir, repo = REPO, qaHome = pr
       return send(res, 500, String(e && e.message || e));
     }
   };
+
+  // sets by name: list, read, save, use it now (the header's routes)
+  function sets(req, res, parts) {
+    const get = req.method === 'GET' || req.method === 'HEAD';
+    if (parts.length === 2) {
+      if (!get) return json(res, 405, { error: 'GET only' });
+      return json(res, 200, { version: 1, inUse: setInUse, pinned: !!pin, ...(setsProblem ? { problem: setsProblem } : {}),
+        sets: setNames().map(name => ({ name, readOnly: name === 'show' || !!pin, scenes: sceneCount(name) })) });
+    }
+    const name = parts[2];
+    // the name first: nothing that is not a set's name reaches a path (../x, %2e%2e, a/b, home.json, a NUL byte)
+    if (name !== 'show' && nameProblem(name)) return json(res, 400, { error: nameProblem(name) });
+    if (parts.length === 3 && get) {
+      const f = setFile(name);
+      if (!f && setsProblem && name !== 'show') return json(res, 503, { error: setsProblem });
+      const text = f && readSetText(f);
+      return text === null || !f ? json(res, 404, { error: `no set ${name}` }) : send(res, 200, req.method === 'HEAD' ? '' : text, 'application/json');
+    }
+    if (parts.length === 3 && req.method === 'PUT') {
+      if (name === 'show') return json(res, 403, { error: 'show is experiments/set.json: it changes by pull request, never here' });
+      if (pin) return json(res, 403, { error: `this server serves the pin ${pin.name}: a pin never changes, so nothing is saved here (save in a working copy, then pin again)` });
+      if (setsProblem) return json(res, 503, { error: setsProblem });
+      const chunks = [];
+      let size = 0;
+      req.on('data', c => { size += c.length; if (size <= SET_MAX_BYTES) chunks.push(c); });
+      req.on('end', () => {
+        try {
+          if (size > SET_MAX_BYTES) return json(res, 413, { error: `a set is at most ${SET_MAX_BYTES} bytes` });
+          let file;
+          try { file = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return json(res, 400, { error: 'set', problems: ['not JSON'] }); }
+          const problems = checkSet(file, catalogue(), { name });
+          if (problems.length) return json(res, 400, { error: 'set', problems });
+          writeSetFile(setsDir, name, JSON.stringify(file, null, 1) + '\n');
+          return json(res, 200, { ok: true, name, scenes: file.scenes.length });
+        } catch (e) { return json(res, 500, { error: String(e && e.message || e) }); }
+      });
+      return undefined;
+    }
+    if (parts.length === 4 && parts[3] === 'use' && req.method === 'POST') {
+      req.resume();
+      if (!relay) return json(res, 503, { error: 'no relay: the slots hear "use it now" through it' });
+      const f = setFile(name);
+      if (!f && setsProblem && name !== 'show') return json(res, 503, { error: setsProblem });
+      const text = f && readSetText(f);
+      if (text === null || !f) return json(res, 404, { error: `no set ${name}` });
+      if (name !== 'show') {
+        let file;
+        try { file = JSON.parse(text); } catch { return json(res, 400, { error: 'set', problems: ['not JSON'] }); }
+        const problems = checkSet(file, catalogue(), { name });
+        if (problems.length) return json(res, 400, { error: 'set', problems });
+      }
+      setInUse = name;
+      relay.announce({ type: 'set', name });
+      return json(res, 200, { ok: true, inUse: name });
+    }
+    return json(res, 405, { error: 'sets: GET /api/sets[/<name>], PUT /api/sets/<name>, POST /api/sets/<name>/use' });
+  }
 }
 
 /** the server main() runs: the handler and the beat relay on one http server (same origin, same port) */
-export function makeServer({ tracksDir, sessionsDir, repo = REPO, qaHome = process.env.QA_HOME || repo, relayOpts = {}, pin = null, commit = null, label = null }) {
+export function makeServer({ tracksDir, sessionsDir, repo = REPO, qaHome = process.env.QA_HOME || repo, relayOpts = {}, pin = null, commit = null, label = null, setsDir = null }) {
   const relay = createRelay(relayOpts);
-  const server = http.createServer(createHandler({ tracksDir, sessionsDir, repo, qaHome, relay, pin, commit, label }));
+  const server = http.createServer(createHandler({ tracksDir, sessionsDir, repo, qaHome, relay, pin, commit, label, setsDir }));
   relay.attach(server);
   return { server, relay };
 }
@@ -383,7 +513,10 @@ function main(argv) {
   if (picked.error) fail(picked.error);
   const port = picked.port;
   const n = listTracks(tracksDir).length;
-  const { server, relay } = makeServer({ tracksDir, sessionsDir, qaHome, pin, commit: pin ? null : gitCommit(REPO), label });
+  const setsDir = setsDirOf({ arg: opt('--sets', null), sessionsDir });
+  const setsWhy = pin ? '' : setsDirProblem(setsDir);
+  if (setsWhy) console.error(`conductor: ${setsWhy}; the sets calls answer 503 (--sets <dir> or CONDUCTOR_SETS for another folder)`);
+  const { server, relay } = makeServer({ tracksDir, sessionsDir, qaHome, pin, commit: pin ? null : gitCommit(REPO), label, setsDir });
   if (sock) {
     listenSocket(server, sock).then(() => console.log(`conductor on ${sock} (${n} track(s); logs → ${sessionsDir}; relay at /relay)`),
       e => { console.error(`conductor: cannot listen on ${sock}: ${e.message}`); process.exit(1); });

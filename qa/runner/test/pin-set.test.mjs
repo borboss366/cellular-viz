@@ -14,13 +14,13 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const git = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
 const unlock = d => { if (!fs.existsSync(d)) return; for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) unlock(p); } fs.chmodSync(d, 0o755); };
 
-/** a temp repo (a copy of the pin tools, a set, a page) with an origin, and a shows folder: { T, work, shows, env, run } */
+/** a temp repo (a copy of the pin tools and the sets module they import, a set, a page) with an origin, and a shows folder: { T, work, shows, env, run } */
 function setup() {
   const T = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pin-set-'))), origin = path.join(T, 'origin.git'), work = path.join(T, 'work');
   git(T, 'init', '-q', '--bare', '-b', 'main', origin);
   git(T, 'clone', '-q', origin, work);
   git(work, 'checkout', '-q', '-b', 'main');
-  for (const f of ['tools/pin-set.mjs', 'tools/pin-set.sh']) { fs.mkdirSync(path.dirname(path.join(work, f)), { recursive: true }); fs.copyFileSync(path.join(ROOT, f), path.join(work, f)); }
+  for (const f of ['tools/pin-set.mjs', 'tools/pin-set.sh', 'experiments/sets.mjs', 'experiments/host/map.js']) { fs.mkdirSync(path.dirname(path.join(work, f)), { recursive: true }); fs.copyFileSync(path.join(ROOT, f), path.join(work, f)); }
   fs.mkdirSync(path.join(work, 'experiments'), { recursive: true });
   fs.writeFileSync(path.join(work, 'experiments/set.json'), '{"scenes":[{"name":"One","page":"01-one.html"}]}\n');
   fs.writeFileSync(path.join(work, 'experiments/01-one.html'), '<p>one, first</p>\n');
@@ -73,7 +73,9 @@ test('pin-set: refuses an existing name, a bad name, an unknown set, a dirty che
       r = s.run('show', bad, '--no-push');
       assert.equal(r.status, 2, `name ${JSON.stringify(bad)}`); assert.match(r.stderr, /pin-set: /);
     }
-    r = s.run('party', 'b', '--no-push'); assert.equal(r.status, 2); assert.match(r.stderr, /set party: unknown \(sets: show\)/);
+    // sets by name (stage 3): a set's name that is not saved, and a name no set can have
+    r = s.run('party', 'b', '--no-push'); assert.equal(r.status, 2); assert.match(r.stderr, /set party: no .*\/sets\/party\.json \(save it first/);
+    r = s.run('Party', 'b', '--no-push'); assert.equal(r.status, 2); assert.match(r.stderr, /set Party: "show", or one of your sets by its name/);
     fs.appendFileSync(path.join(s.work, 'experiments/01-one.html'), 'local\n');
     r = s.run('show', 'c', '--no-push'); assert.equal(r.status, 2); assert.match(r.stderr, /local changes/);
     git(s.work, 'checkout', '-q', '--', '.');
@@ -120,6 +122,48 @@ test('pin-set: a pin is unchanged byte for byte after main moves on and the clon
     fs.writeFileSync(path.join(dir, 'experiments/01-one.html'), '<p>one, firsT</p>\n');
     v = s.run('--verify', 'one');
     assert.equal(v.status, 1); assert.match(v.stdout, /^FAIL: pin one differs/); assert.match(v.stdout, /experiments\/01-one\.html: changed/);
+  } finally { s.done(); }
+});
+
+test('pin-set: a named set (sets by name, stage 3) from the sets folder, checked against the commit\'s catalogue, copied into the pin; --verify checks it by setSha256', () => {
+  const s = setup();
+  try {
+    // a catalogue at the commit, with the temp repo's one page as a fixed scene
+    fs.writeFileSync(path.join(s.work, 'experiments/scenes.json'), JSON.stringify({ version: 1, scenes: [{ id: '01-one', layout: 'fixed', page: '01-one.html', query: {}, options: [{ name: 'mode', values: ['a', 'b'], default: null }] }] }));
+    git(s.work, 'add', '-A'); git(s.work, 'commit', '-q', '-m', 'catalogue'); git(s.work, 'push', '-q', 'origin', 'main');
+    const sets = path.join(s.shows, 'sets'), home = JSON.stringify({ name: 'home', scenes: [{ s: '01-one', options: { mode: 'b' } }, { s: '01-one' }] }) + '\n';
+    fs.mkdirSync(sets, { recursive: true }); fs.writeFileSync(path.join(sets, 'home.json'), home);
+    let r = s.run('home', 'h1', '--no-push');
+    assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /pin h1: set home \(.*\/sets\/home\.json\)/);
+    const dir = path.join(s.shows, 'h1'), pin = JSON.parse(fs.readFileSync(path.join(dir, 'pin.json'), 'utf8'));
+    assert.equal(fs.readFileSync(path.join(dir, 'set.json'), 'utf8'), home, 'the set as it was in the sets folder');
+    assert.equal(pin.set, 'home'); assert.match(pin.setSha256, /^[0-9a-f]{64}$/);
+    // the sets folder changes later: the pin does not
+    fs.writeFileSync(path.join(sets, 'home.json'), JSON.stringify({ name: 'home', scenes: [{ s: '01-one' }] }));
+    assert.equal(fs.readFileSync(path.join(dir, 'set.json'), 'utf8'), home);
+    let v = s.run('--verify', 'h1');
+    assert.equal(v.status, 0, v.stdout + v.stderr); assert.match(v.stdout, /^OK: pin h1/);
+    // a second pin of the same commit and set equals the first
+    fs.writeFileSync(path.join(sets, 'home.json'), home);
+    assert.equal(s.run('home', 'h2', '--no-push').status, 0);
+    const p2 = JSON.parse(fs.readFileSync(path.join(s.shows, 'h2', 'pin.json'), 'utf8'));
+    assert.equal(p2.files, pin.files); assert.equal(p2.setSha256, pin.setSha256);
+    // its set.json changed in the pin: --verify fails and says so
+    fs.chmodSync(dir, 0o755); fs.chmodSync(path.join(dir, 'set.json'), 0o644);
+    fs.writeFileSync(path.join(dir, 'set.json'), home.replace('"b"', '"a"'));
+    v = s.run('--verify', 'h1');
+    assert.equal(v.status, 1); assert.match(v.stdout, /set\.json: sha256 differs from pin\.json's setSha256/);
+    // refused: a bad set (every problem), a link, a pin named like the folders beside the pins, CONDUCTOR_SETS honoured
+    fs.writeFileSync(path.join(sets, 'kids.json'), JSON.stringify({ name: 'kids', scenes: [{ s: 'nope' }, { s: '01-one', map: { knob1: 'x' } }] }));
+    r = s.run('kids', 'k1', '--no-push');
+    assert.equal(r.status, 2); assert.match(r.stderr, /set kids cannot be pinned at [0-9a-f]{7}:\n  scenes\[0\]\.s: "nope"[\s\S]*a fixed scene takes no map/);
+    assert.ok(!fs.existsSync(path.join(s.shows, 'k1')));
+    fs.symlinkSync(path.join(sets, 'home.json'), path.join(sets, 'friday.json'));
+    r = s.run('friday', 'f1', '--no-push'); assert.equal(r.status, 2); assert.match(r.stderr, /not a plain file/);
+    for (const n of ['sets', 'sessions']) { r = s.run('show', n, '--no-push'); assert.equal(r.status, 2); assert.match(r.stderr, /beside the pins is not a pin/); }
+    const elsewhere = path.join(s.T, 'my-sets'); fs.mkdirSync(elsewhere); fs.writeFileSync(path.join(elsewhere, 'kids.json'), JSON.stringify({ name: 'kids', scenes: [{ s: '01-one' }] }));
+    r = spawnSync('sh', [path.join(s.work, 'tools/pin-set.sh'), 'kids', 'k2', '--no-push'], { cwd: s.work, encoding: 'utf8', env: { ...s.env, CONDUCTOR_SETS: elsewhere } });
+    assert.equal(r.status, 0, r.stderr);
   } finally { s.done(); }
 });
 

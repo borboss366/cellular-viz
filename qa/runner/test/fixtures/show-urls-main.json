@@ -1,0 +1,303 @@
+{
+ "about": "Every slot URL of the show set, made by slot.js/set.js on main at 4a3b70c (before sets by name) from experiments/set.json with this sha256. qa/runner/test/sets.test.mjs: the default load gives the same, byte for byte, while set.json is unchanged.",
+ "commit": "4a3b70c",
+ "setJsonSha256": "503a562a8dc39796ca890fbf2432c7fa710eb8d1f829c700c0de917e1725041a",
+ "urls": {
+  "A": [
+   {
+    "scene": "Hodge Kaleidoscope",
+    "url": "scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&s=16-hodge-kaleidoscope&map=fader4.dive"
+   },
+   {
+    "scene": "Lenia Effects",
+    "url": "scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&s=06-lenia-effects&lights=1&map="
+   },
+   {
+    "scene": "Paint Pour",
+    "url": "24-paint-pour.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&beatFx=0&pulseKnob=2&pulse=1&tilt=0&tiltKnob=3&bleedKnob=4"
+   },
+   {
+    "scene": "Riemann Ribbon",
+    "url": "11-riemann-show.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&scene=ribbon"
+   },
+   {
+    "scene": "EQ Calibrate",
+    "url": "27-eq-calibrate.html?clock=shared&audio=line&in=BlackHole&capture=1&kick=1"
+   },
+   {
+    "scene": "Neon Lines",
+    "url": "scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&s=16-neon-lines&map=knob2.shapeRate"
+   },
+   {
+    "scene": "Aurora",
+    "url": "scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&s=28-aurora&map="
+   },
+   {
+    "scene": "Little Bang Tunnel",
+    "url": "scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&s=18-little-bang-2&map="
+   },
+   {
+    "scene": "Neon Tunnel",
+    "url": "scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&s=29-neon-tunnel&map="
+   },
+   {
+    "scene": "Lattice Gas",
+    "url": "scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&s=26-lattice-gas&map=knob1.splash_knob2.mix"
+   },
+   {
+    "scene": "Glyph Rain",
+    "url": "scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&s=30-glyph-rain&map="
+   },
+   {
+    "scene": "Crab Walk",
+    "url": "scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&s=32-crab-walk&map="
+   },
+   {
+    "scene": "Gauge Lattice",
+    "url": "scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&s=31-gauge-lattice&map="
+   },
+   {
+    "scene": "Flow Lab ink",
+    "url": "13-flow-lab.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&preset=ink&curlKnob=2&fadeKnob=3&windKnob=4"
+   },
+   {
+    "scene": "Flow Lab vortex",
+    "url": "13-flow-lab.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&preset=vortex&curlKnob=2&fadeKnob=3"
+   },
+   {
+    "scene": "Flow Lab kh",
+    "url": "13-flow-lab.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&preset=kh&curlKnob=2&fadeKnob=3"
+   },
+   {
+    "scene": "Octopus in Boots",
+    "url": "scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&s=34-octopus-boots&map="
+   },
+   {
+    "scene": "Sushi Factory",
+    "url": "scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&s=33-sushi-factory&map="
+   }
+  ],
+  "B": [
+   {
+    "scene": "Hodge Kaleidoscope",
+    "url": "scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=5&s=16-hodge-kaleidoscope&map=fader4.dive"
+   },
+   {
+    "scene": "Lenia Effects",
+    "url": "scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=5&s=06-lenia-effects&lights=1&map="
+   },
+   {
+    "scene": "Paint Pour",
+    "url": "24-paint-pour.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=5&beatFx=0&pulseKnob=6&pulse=1&tilt=0&tiltKnob=7&bleedKnob=8"
+   },
+   {
+    "scene": "Riemann Ribbon",
+    "url": "11-riemann-show.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=5&scene=ribbon"
+   },
+   {
+    "scene": "EQ Calibrate",
+    "url": "27-eq-calibrate.html?clock=shared&audio=line&in=BlackHole&capture=1&kick=1"
+   },
+   {
+    "scene": "Neon Lines",
+    "url": "scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=5&s=16-neon-lines&map=knob2.shapeRate"
+   },
+   {
+    "scene": "Aurora",
+    "url": "scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=5&s=28-aurora&map="
+   },
+   {
+    "scene": "Little Bang Tunnel",
+    "url": "scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=5&s=18-little-bang-2&map="
+   },
+   {
+    "scene": "Neon Tunnel",
+    "url": "scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=5&s=29-neon-tunnel&map="
+   },
+   {
+    "scene": "Lattice Gas",
+    "url": "scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=5&s=26-lattice-gas&map=knob1.splash_knob2.mix"
+   },
+   {
+    "scene": "Glyph Rain",
+    "url": "scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=5&s=30-glyph-rain&map="
+   },
+   {
+    "scene": "Crab Walk",
+    "url": "scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=5&s=32-crab-walk&map="
+   },
+   {
+    "scene": "Gauge Lattice",
+    "url": "scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=5&s=31-gauge-lattice&map="
+   },
+   {
+    "scene": "Flow Lab ink",
+    "url": "13-flow-lab.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=5&preset=ink&curlKnob=6&fadeKnob=7&windKnob=8"
+   },
+   {
+    "scene": "Flow Lab vortex",
+    "url": "13-flow-lab.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=5&preset=vortex&curlKnob=6&fadeKnob=7"
+   },
+   {
+    "scene": "Flow Lab kh",
+    "url": "13-flow-lab.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=5&preset=kh&curlKnob=6&fadeKnob=7"
+   },
+   {
+    "scene": "Octopus in Boots",
+    "url": "scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=5&s=34-octopus-boots&map="
+   },
+   {
+    "scene": "Sushi Factory",
+    "url": "scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=5&s=33-sushi-factory&map="
+   }
+  ],
+  "A in=USB AUDIO": [
+   {
+    "scene": "Hodge Kaleidoscope",
+    "url": "scene.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=1&s=16-hodge-kaleidoscope&map=fader4.dive"
+   },
+   {
+    "scene": "Lenia Effects",
+    "url": "scene.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=1&s=06-lenia-effects&lights=1&map="
+   },
+   {
+    "scene": "Paint Pour",
+    "url": "24-paint-pour.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=1&beatFx=0&pulseKnob=2&pulse=1&tilt=0&tiltKnob=3&bleedKnob=4"
+   },
+   {
+    "scene": "Riemann Ribbon",
+    "url": "11-riemann-show.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=1&scene=ribbon"
+   },
+   {
+    "scene": "EQ Calibrate",
+    "url": "27-eq-calibrate.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&kick=1"
+   },
+   {
+    "scene": "Neon Lines",
+    "url": "scene.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=1&s=16-neon-lines&map=knob2.shapeRate"
+   },
+   {
+    "scene": "Aurora",
+    "url": "scene.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=1&s=28-aurora&map="
+   },
+   {
+    "scene": "Little Bang Tunnel",
+    "url": "scene.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=1&s=18-little-bang-2&map="
+   },
+   {
+    "scene": "Neon Tunnel",
+    "url": "scene.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=1&s=29-neon-tunnel&map="
+   },
+   {
+    "scene": "Lattice Gas",
+    "url": "scene.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=1&s=26-lattice-gas&map=knob1.splash_knob2.mix"
+   },
+   {
+    "scene": "Glyph Rain",
+    "url": "scene.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=1&s=30-glyph-rain&map="
+   },
+   {
+    "scene": "Crab Walk",
+    "url": "scene.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=1&s=32-crab-walk&map="
+   },
+   {
+    "scene": "Gauge Lattice",
+    "url": "scene.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=1&s=31-gauge-lattice&map="
+   },
+   {
+    "scene": "Flow Lab ink",
+    "url": "13-flow-lab.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=1&preset=ink&curlKnob=2&fadeKnob=3&windKnob=4"
+   },
+   {
+    "scene": "Flow Lab vortex",
+    "url": "13-flow-lab.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=1&preset=vortex&curlKnob=2&fadeKnob=3"
+   },
+   {
+    "scene": "Flow Lab kh",
+    "url": "13-flow-lab.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=1&preset=kh&curlKnob=2&fadeKnob=3"
+   },
+   {
+    "scene": "Octopus in Boots",
+    "url": "scene.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=1&s=34-octopus-boots&map="
+   },
+   {
+    "scene": "Sushi Factory",
+    "url": "scene.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=1&s=33-sushi-factory&map="
+   }
+  ],
+  "B in=USB AUDIO": [
+   {
+    "scene": "Hodge Kaleidoscope",
+    "url": "scene.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=5&s=16-hodge-kaleidoscope&map=fader4.dive"
+   },
+   {
+    "scene": "Lenia Effects",
+    "url": "scene.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=5&s=06-lenia-effects&lights=1&map="
+   },
+   {
+    "scene": "Paint Pour",
+    "url": "24-paint-pour.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=5&beatFx=0&pulseKnob=6&pulse=1&tilt=0&tiltKnob=7&bleedKnob=8"
+   },
+   {
+    "scene": "Riemann Ribbon",
+    "url": "11-riemann-show.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=5&scene=ribbon"
+   },
+   {
+    "scene": "EQ Calibrate",
+    "url": "27-eq-calibrate.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&kick=1"
+   },
+   {
+    "scene": "Neon Lines",
+    "url": "scene.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=5&s=16-neon-lines&map=knob2.shapeRate"
+   },
+   {
+    "scene": "Aurora",
+    "url": "scene.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=5&s=28-aurora&map="
+   },
+   {
+    "scene": "Little Bang Tunnel",
+    "url": "scene.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=5&s=18-little-bang-2&map="
+   },
+   {
+    "scene": "Neon Tunnel",
+    "url": "scene.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=5&s=29-neon-tunnel&map="
+   },
+   {
+    "scene": "Lattice Gas",
+    "url": "scene.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=5&s=26-lattice-gas&map=knob1.splash_knob2.mix"
+   },
+   {
+    "scene": "Glyph Rain",
+    "url": "scene.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=5&s=30-glyph-rain&map="
+   },
+   {
+    "scene": "Crab Walk",
+    "url": "scene.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=5&s=32-crab-walk&map="
+   },
+   {
+    "scene": "Gauge Lattice",
+    "url": "scene.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=5&s=31-gauge-lattice&map="
+   },
+   {
+    "scene": "Flow Lab ink",
+    "url": "13-flow-lab.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=5&preset=ink&curlKnob=6&fadeKnob=7&windKnob=8"
+   },
+   {
+    "scene": "Flow Lab vortex",
+    "url": "13-flow-lab.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=5&preset=vortex&curlKnob=6&fadeKnob=7"
+   },
+   {
+    "scene": "Flow Lab kh",
+    "url": "13-flow-lab.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=5&preset=kh&curlKnob=6&fadeKnob=7"
+   },
+   {
+    "scene": "Octopus in Boots",
+    "url": "scene.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=5&s=34-octopus-boots&map="
+   },
+   {
+    "scene": "Sushi Factory",
+    "url": "scene.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=5&s=33-sushi-factory&map="
+   }
+  ]
+ }
+}

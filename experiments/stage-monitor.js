@@ -26,7 +26,7 @@
 //   MonitorLib.findStage(win) -> win.opener.__stage | null
 //   MonitorLib.slotOf(layer) -> the layer's SlotLib instance (slot.html's window.__slot) | null
 //   MonitorLib.findCanvas(layer) -> the scene's canvas (#c in the slot's scene iframe) | null
-//   MonitorLib.slotState(layer) -> { scene, loading, coverOn, panicMode } | null
+//   MonitorLib.slotState(layer) -> { scene, loading, coverOn, panicMode, set, index, n } | null
 //   MonitorLib.level(x) -> 0..1 (anything else 0); isLive(x) -> level > LIVE_MIN
 //   MonitorLib.label(slot, state, x) -> { slot, name, level, pct, live, tag }
 //   MonitorLib.sceneControls(layer) -> the scene's mapped controls (controls brief, stage 1): the scene host writes
@@ -76,7 +76,8 @@
   function slotState(layer) {
     try {
       const s = slotOf(layer), q = s && s.qa;
-      return q ? { scene: q.scene || null, loading: !!q.loading, coverOn: !!q.coverOn, panicMode: q.panicMode || 'off' } : null;
+      return q ? { scene: q.scene || null, loading: !!q.loading, coverOn: !!q.coverOn, panicMode: q.panicMode || 'off',
+        set: typeof q.set === 'string' ? q.set : 'show', index: Number.isInteger(q.index) ? q.index : null, n: Number.isInteger(q.n) ? q.n : null } : null;
     } catch (e) { return null; }
   }
   function sceneControls(layer) {
@@ -103,7 +104,10 @@
     let tag = '';
     if (state && state.panicMode === 'blackout') tag = 'BLACKOUT';
     else if (state && state.coverOn) tag = 'COVER';
-    return { slot, name: state ? (state.scene || '(loading)') : '(no slot)', level: v, pct: Math.round(v * 100), live: isLive(v), tag };
+    // sets by name (stage 3): a user's set is named with the place in it ("home 3/6: Crab Walk"; "-" while the scene on
+    // stage is not in the set the user said to use now); the show set as before, the scene's name alone
+    const named = state && state.set && state.set !== 'show' && state.scene ? `${state.set} ${state.index === null || state.index === undefined ? '-' : state.index + 1}/${state.n || '?'}: ` : '';
+    return { slot, name: state ? (state.scene ? named + state.scene : '(loading)') : '(no slot)', level: v, pct: Math.round(v * 100), live: isLive(v), tag };
   }
   const mixBlend = blend => (blend === 'over' ? 'over' : 'add');
   const due = (last, t, fps) => t - last >= 1000 / fps - 2;   // 2 ms early: a 60 Hz frame must not round 30 down to 20

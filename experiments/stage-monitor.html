@@ -66,7 +66,7 @@ html, body { margin: 0; background: #0b0b0b; color: #bbb; font: 13px ui-monospac
 <script>
 (function () {
   const M = MonitorLib, $ = id => document.getElementById(id);
-  PinLine.show($('pin'));   // what the server serves, from its /api/pin (pin-line.js), above the status
+  PinLine.watch($('pin'));   // what the server serves, from its /api/pin (pin-line.js), above the status, with the set in use
   const fixed = M.parseFps(window.location && window.location.search);
   const rate = M.createRate({ fixed });
   const mixPic = M.createPicture($('mix'));

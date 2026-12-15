@@ -493,7 +493,7 @@ function setAutoHold(on, origin = 'fix:key', restored = false) {
 function toggleAutoHold(origin = 'fix:key') { return setAutoHold(!clock.autoHold, origin); }
 // stored settings are checked on load (stored.js): every pin on :8790 shares this origin's localStorage
 const stored = key => StoredLib.read(pageStorage, key, { say: t => say(t) });
-PinLine.show($('pin'));   // what this server serves, from its /api/pin (pin-line.js): the pin's name, date and commit
+PinLine.watch($('pin'));   // what this server serves, from its /api/pin (pin-line.js): the pin's name, date and commit, and the set in use
 const autoHoldSaved = stored(C.AUTO_HOLD_KEY);
 if (C.autoHoldStored(autoHoldSaved)) setAutoHold(true, 'fix:key', true);   // logged as restored, not a press
 $('autoHold').onclick = () => toggleAutoHold();
