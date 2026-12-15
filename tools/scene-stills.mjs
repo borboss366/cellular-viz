@@ -46,7 +46,12 @@ const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${port}
   '--window-size=960,540', 'about:blank'], { stdio: 'ignore' });
 // every exit path closes it: a throw, a failed Chrome, Ctrl-C, a kill (14 Dec: a headless Chrome a tool left behind sat
 // on the show's relay for days). 'exit' runs on process.exit, an uncaught error and a rejected top-level await.
-const stopChrome = () => { if (chrome.exitCode === null) try { chrome.kill('SIGKILL'); } catch { /* gone */ } };
+// still running: no exit code and no signal yet (after a SIGTERM, signalCode is set and exitCode stays null). The temp
+// profile goes too, on an early or a signal exit (review #535).
+const stopChrome = () => {
+  if (chrome.exitCode === null && chrome.signalCode === null) try { chrome.kill('SIGKILL'); } catch { /* gone */ }
+  try { fs.rmSync(prof, { recursive: true, force: true }); } catch { /* Chrome still writing: the OS cleans tmp */ }
+};
 process.on('exit', stopChrome);
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => process.exit(130));
 let ver; for (let i = 0; i < 50 && !ver; i++) { try { ver = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); } catch { await sleep(200); } }

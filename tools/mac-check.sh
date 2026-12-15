@@ -8,7 +8,7 @@
 #
 # One line per check: PASS / WARN / FAIL (INFO is not counted), the item, and for WARN / FAIL one fix step.
 # The end: a count, and exit code 1 when a check FAILs. macOS built-ins only (sw_vers, sysctl, system_profiler,
-# defaults, ps, curl, nc, open); POSIX sh. Plain ASCII.
+# defaults, ps, lsof, curl, nc, open); POSIX sh. Plain ASCII.
 #
 # Tests (qa/runner/test/setup-check.test.mjs) run it on Linux with MAC_CHECK_FAKE=<folder>: each command's output is
 # read from a file in that folder, and the file system paths start at MAC_CHECK_ROOT.
@@ -181,8 +181,9 @@ if ok tunnel nc -z -G 2 localhost 8790; then
     END {
       for (p in c) { q = p
         for (k = 0; k < 12 && q + 0 > 1; k++) {
-          # the main process; a helper runs the same chromium binary with --type= (review #535): walk on past it
-          if ((cmd[q] ~ /\/Google Chrome\.app\/Contents\/MacOS\/Google Chrome( |$)/ || cmd[q] ~ /\/(chromium|Chromium)( |$)/) && cmd[q] !~ / --type=/) { if (cmd[q] ~ / --headless/) h[q] = 1; break }
+          # the main process (Chrome, Chrome for Testing, Chromium, chrome-headless-shell: a tool may run any); a helper runs
+          # the same binary with --type= (review #535): walk on past it
+          if ((cmd[q] ~ /\/Google Chrome( for Testing)?\.app\/Contents\/MacOS\/Google Chrome( for Testing)?( |$)/ || cmd[q] ~ /\/(chromium|Chromium|chrome-headless-shell)( |$)/) && cmd[q] !~ / --type=/) { if (cmd[q] ~ / --headless/) h[q] = 1; break }
           q = par[q]
         }
       }

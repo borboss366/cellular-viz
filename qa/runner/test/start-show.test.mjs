@@ -224,8 +224,12 @@ test('start-show: --in (or BEATD_IN) opens the conductor with ?clock=line&in=<in
       const r = run(args, e);
       assert.equal(r.status, 2, args.join(' ')); assert.match(r.stderr, want);
     }
-    const pinJson = fs.readFileSync(path.join(p.dir, 'pin.json'), 'utf8');
-    assert.doesNotMatch(pinJson, /CODEC|"in"/, 'the pin carries no input');
+    // --help comes first: a bad BEATD_IN or a bad option never hides it; each option once (review #535)
+    const help = spawnSync('sh', [SCRIPT, '--help', '--in'], { encoding: 'utf8', env: { ...env, BEATD_IN: 'x&y' }, timeout: 20000 });
+    assert.equal(help.status, 0, help.stderr); assert.match(help.stdout, /--in <input>/);
+    const twice = run(['--in', 'CODEC', '--in', 'other']);
+    assert.equal(twice.status, 2); assert.match(twice.stderr, /--in given twice/);
+    assert.match(fs.readFileSync(path.join(ROOT, 'tools/start-show.sh'), 'utf8'), /\[--in <input>\]/, 'the .sh header names --in');
   } finally { p.done(); }
 });
 

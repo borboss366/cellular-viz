@@ -112,10 +112,13 @@ export async function main(argv, env = process.env) {
   const args = argv.slice(2), has = k => args.includes(k);
   const dry = has('--dry-run'), chrome = !has('--no-chrome');
   try {
-    // options with a value (--dir <tracks folder>, --in <input>); a value is never another option
+    // --help first: a bad option or BEATD_IN never hides the help (review #535)
+    if (has('-h') || has('--help')) { const head = []; for (const l of fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1)) { if (!l.startsWith('//')) break; head.push(l.replace(/^\/\/ ?/, '')); } console.log(head.join('\n')); return 0; }
+    // options with a value (--dir <tracks folder>, --in <input>); a value is never another option, and each comes once
     const take = (k, what) => {
       const i = args.indexOf(k);
       if (i < 0) return null;
+      if (args.indexOf(k, i + 1) >= 0) throw new ShowError(`${k} given twice`);
       const v = args[i + 1];
       if (!v || v.startsWith('-')) throw new ShowError(`${k} needs ${what}`);
       args.splice(i, 2);
@@ -130,7 +133,6 @@ export async function main(argv, env = process.env) {
     if (input !== null && !INPUT_RE.test(input)) throw new ShowError(`${inArg !== null ? '--in' : 'BEATD_IN'} ${input}: a part of the input's name (letters, digits, space . _ ( ) -)`);
     const bad = args.find(a => a.startsWith('-') && !['--dry-run', '--no-chrome', '-h', '--help'].includes(a));
     const names = args.filter(a => !a.startsWith('-'));
-    if (has('-h') || has('--help')) { const head = []; for (const l of fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1)) { if (!l.startsWith('//')) break; head.push(l.replace(/^\/\/ ?/, '')); } console.log(head.join('\n')); return 0; }
     if (bad) throw new ShowError(`unknown option ${bad}`);
     if (names.length !== 1) throw new ShowError('usage: start-show.sh <pin name> [--dir <tracks folder>] [--in <input>] [--no-chrome] [--dry-run]');
     const major = +process.versions.node.split('.')[0];

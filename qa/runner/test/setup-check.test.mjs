@@ -302,7 +302,7 @@ test('mac-check.sh: a headless Chrome is left out of the occlusion row; one with
   assert.equal(alone.status, 'INFO', 'only a headless Chrome: the user\'s Chrome is not running');
   // the process tree: 500 the user's Chrome, 501 its network service; 700 the headless one, 701 its network service; 900 the server
   const tree = [`  500     1 ${MAIN} ${FLAG}`, `  501   500 ${UTIL}`, `  700     1 ${HEADLESS}`, `  701   700 ${UTIL}`, '  900   400 node qa/conduct-serve.mjs --port 8790', ''].join('\n');
-  const headless = macRows({ chromeTree: tree, conn8790: 'p501\np701\np900\n' })['Headless Chrome on 8790'];
+  const headless = macRows({ chromeTree: tree, conn8790: 'p501\nf31\np701\nf40\nf41\np900\nf12\n' })['Headless Chrome on 8790'];   // real lsof -F p has f lines
   assert.equal(headless.status, 'WARN', JSON.stringify(headless));
   assert.match(headless.detail, /pid 700\b/);
   assert.equal(headless.fix, 'It is a tool\'s leftover, not your Chrome. Stop it: kill 700');
@@ -312,6 +312,10 @@ test('mac-check.sh: a headless Chrome is left out of the occlusion row; one with
   const ctree = ['  600     1 /usr/lib/chromium/chromium --headless=new --user-data-dir=/tmp/x about:blank', '  601   600 /usr/lib/chromium/chromium --type=utility --utility-sub-type=network.mojom.NetworkService', ''].join('\n');
   const chromium = macRows({ chromeTree: ctree, conn8790: 'p601\nf23\nf24\n' })['Headless Chrome on 8790'];
   assert.equal(chromium && chromium.status, 'WARN', JSON.stringify(chromium)); assert.match(chromium.detail, /pid 600\b/);
+  // Chrome for Testing and chrome-headless-shell, which a tool may start too (review #535)
+  const CFT = '/Users/x/.cache/chrome/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing';
+  const cft = macRows({ chromeTree: [`  610     1 ${CFT} --headless=new about:blank`, `  611   610 ${CFT} --type=renderer`, '  620     1 /tmp/chrome-headless-shell --headless about:blank', ''].join('\n'), conn8790: 'p611\np620\n' })['Headless Chrome on 8790'];
+  assert.equal(cft && cft.status, 'WARN', JSON.stringify(cft)); assert.match(cft.detail, /pid (610 620|620 610)\b/);
 });
 
 // Saturday brief task 4: a line input for the guest DJ (a USB audio interface). Every device with input channels,
