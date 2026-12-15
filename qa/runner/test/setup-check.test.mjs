@@ -316,6 +316,9 @@ test('mac-check.sh: a headless Chrome is left out of the occlusion row; one with
   const CFT = '/Users/x/.cache/chrome/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing';
   const cft = macRows({ chromeTree: [`  610     1 ${CFT} --headless=new about:blank`, `  611   610 ${CFT} --type=renderer`, '  620     1 /tmp/chrome-headless-shell --headless about:blank', ''].join('\n'), conn8790: 'p611\np620\n' })['Headless Chrome on 8790'];
   assert.equal(cft && cft.status, 'WARN', JSON.stringify(cft)); assert.match(cft.detail, /pid (610 620|620 610)\b/);
+  // chrome-headless-shell is headless without --headless (review #535, round 3)
+  const shell = macRows({ chromeTree: '  630     1 /tmp/chrome-headless-shell --remote-debugging-port=0 about:blank\n  631   630 /tmp/chrome-headless-shell --type=utility\n', conn8790: 'p631\nf9\n' })['Headless Chrome on 8790'];
+  assert.equal(shell && shell.status, 'WARN', JSON.stringify(shell)); assert.match(shell.detail, /pid 630\b/);
 });
 
 // Saturday brief task 4: a line input for the guest DJ (a USB audio interface). Every device with input channels,
