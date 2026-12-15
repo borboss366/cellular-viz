@@ -9,7 +9,7 @@
 // Its other rows (beat match, clock booking, page errors, the drop and the plumbing rows) gate as before.
 import fs from 'node:fs';
 import path from 'node:path';
-import { knobEnd, KNOB_END } from './experiment.mjs';
+import { knobEnd, KNOB_END, PAGE_RE } from './experiment.mjs';
 
 export const SCRIPT = 'check-shared.mjs';
 export const HEADING = '## shared gates (qa/check-shared.mjs)';
@@ -108,15 +108,18 @@ export const isHosted = exp => !!exp && exp.page === 'scene';
 /**
  * Shared passes are expected on every experiment of a real scene: a numbered page, a hosted scene (page "scene"), or
  * any file that names shared passes itself. QA-only pages (clock-truth, levels-host, slot, sets) are not scenes. The
- * page is the file's own (exp.page, which defaults to its id), not the id: an id must look like a numbered page
- * ("00-sets-by-name") even when the page it loads is not one (#536's ninth row). `page` is the fallback for a file
- * without one.
+ * page is the file's own (pageOf: exp.page, which defaults to its id), not the id: an id must look like a numbered
+ * page ("00-sets-by-name") even when the page it loads is not one (#536's ninth row). experimentPage and noSharedWhy
+ * take the same page, so the three agree.
  */
+const NUMBERED = /^\d\d-[a-z0-9-]+$/;
+/** the page an experiment loads: the file's own, else the fallback the runner passes (its id, or 'pr-<n>') */
+export const pageOf = (exp, page) => (exp && typeof exp.page === 'string' ? exp.page : page);
 export function sharedExpected(exp, page) {
   if (!exp) return false;
   if (exp.shared) return true;
-  const p = typeof exp.page === 'string' ? exp.page : page;
-  return isHosted(exp) || (typeof p === 'string' && /^\d\d-[a-z0-9-]+$/.test(p));
+  const p = pageOf(exp, page);
+  return isHosted(exp) || (typeof p === 'string' && NUMBERED.test(p));
 }
 
 export const NO_SHARED = 'shared gates ran (light, flash, GPU, beat match)';
@@ -128,17 +131,19 @@ export function appendNoShared(dest, why, label = null) {
 }
 
 /**
- * Experiment builds (qa/experiments/<PR>.json) get the shared gates too, for the page the experiment names (its id,
- * like '16-neon-lines'), when that page is in the PR's experiments/ folder and the run wrote a check.md.
- * → the page id, or null (no page, the 'pr-<n>' placeholder, or no check.md to append to)
+ * Experiment builds (qa/experiments/<PR>.json) get the shared gates too, for the page the experiment loads (pageOf:
+ * its own page, like '16-neon-lines'), when that page is in the PR's experiments/ folder and the run wrote a check.md.
+ * A QA-only page (slot, clock-truth) gets them only when the file asks with "shared".
+ * → the page, or null (no page, the 'pr-<n>' placeholder, a QA-only page without "shared", or no check.md)
  */
 export function experimentPage({ page, tree, dest, exp = null }) {
   if (!fs.existsSync(path.join(dest, 'check.md'))) return null;
   // a hosted scene (#374): the page is the scene host, scene.html; the passes' queries carry s=<id>
   if (isHosted(exp)) return fs.existsSync(path.join(tree, 'experiments', 'scene.html')) ? 'scene' : null;
-  if (typeof page !== 'string' || !/^\d\d-[a-z0-9-]+$/.test(page)) return null;
-  if (!fs.existsSync(path.join(tree, 'experiments', `${page}.html`))) return null;
-  return page;
+  const p = pageOf(exp, page);
+  if (typeof p !== 'string' || !PAGE_RE.test(p) || !(NUMBERED.test(p) || (exp && exp.shared))) return null;
+  if (!fs.existsSync(path.join(tree, 'experiments', `${p}.html`))) return null;
+  return p;
 }
 
 /** why no shared pass will run when one is expected (null: they run, or none is expected) */
@@ -146,7 +151,7 @@ export function noSharedWhy({ exp, page, sharedPage, passes, enabled = true }) {
   if (!sharedExpected(exp, page)) return null;
   if (!enabled) return 'SHARED_CHECKS=0 on this runner: the shared gates are off';
   if (!sharedPage) return isHosted(exp) ? 'experiments/scene.html is not in the PR\'s tree: no page to load'
-    : `experiments/${page}.html is not in the PR's tree: no page to load`;
+    : `experiments/${pageOf(exp, page)}.html is not in the PR's tree: no page to load`;
   if (!passes.length) return 'no shared pass: shared.default is false and shared.variants names none';
   return null;
 }

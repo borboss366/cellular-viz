@@ -129,6 +129,27 @@ test('experimentPage: experiment builds get shared gates only for a real page wi
   assert.equal(experimentPage({ page: '16-neon-lines', tree, dest }), null);   // the run wrote no check.md
 });
 
+// #537 review: the three functions take the same page, the file's own, the way runner.mjs calls them (page = the id)
+test('the file\'s page decides in experimentPage and noSharedWhy too, as runner.mjs calls them', async () => {
+  const { experimentPage, noSharedWhy, sharedPasses: passesOf } = await import('../shared.mjs');
+  const { tree, dest } = setup();
+  for (const f of ['slot.html', '13-flow-lab.html', 'clock-truth.html']) fs.writeFileSync(path.join(tree, 'experiments', f), '<!doctype html>\n');
+  const run = raw => {   // runner.mjs: page = exp.id; sharedPage = experimentPage(...); passes; noSharedWhy(...)
+    const exp = validate(raw).exp, page = exp.id, sharedPage = experimentPage({ page, tree, dest, exp });
+    const passes = sharedPage ? passesOf(exp, toQuery) : [];
+    return { sharedPage, why: noSharedWhy({ exp, page, sharedPage, passes }) };
+  };
+  // 1. a QA-only page that asks for shared passes: they run on its own page
+  assert.deepEqual(run({ version: 1, id: '00-sets-by-name', page: 'slot', variants: [{ name: 'a', params: {} }], shared: { variants: ['a'] } }), { sharedPage: 'slot', why: null });
+  // 2. a QA-only page under a scene's id: no shared pass, and no failing row
+  assert.deepEqual(run({ version: 1, id: '13-flow-lab', page: 'clock-truth' }), { sharedPage: null, why: null });
+  // 3. a numbered page under another id: the passes run on that page; missing, the reason names it
+  assert.deepEqual(run({ version: 1, id: '00-custom-run', page: '13-flow-lab' }), { sharedPage: '13-flow-lab', why: null });
+  assert.deepEqual(run({ version: 1, id: '00-custom-run', page: '24-paint-pour' }), { sharedPage: null, why: 'experiments/24-paint-pour.html is not in the PR\'s tree: no page to load' });
+  // #536's file: slot under 00-sets-by-name, no shared field: nothing expected
+  assert.deepEqual(run({ version: 1, id: '00-sets-by-name', page: 'slot' }), { sharedPage: null, why: null });
+});
+
 // knob ends (the user's rule, scene skill, 1 Dec): a pass at a knob end gets its light, flash and GPU rows report-only
 test('a knob-end variant pass: light, flash and GPU rows become ℹ️ would fail / would pass; the other rows gate', async () => {
   const { tree, dest } = setup();
