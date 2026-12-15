@@ -181,7 +181,17 @@ stage 2 here.
    named set). The user's rulings: the scene on stage keeps playing
    after "use it now" until the slot's next step; a fixed page in a
    named set takes its knobs from the show set's line for it.
-4. **The page**: pick, order, save, pin. No mapping yet.
+4. **The page**: pick, order, save, pin. No mapping yet. **Built 15
+   Dec** (`experiments/sets.html` and `sets-page.mjs`, the "Sets" link
+   on the conductor and the monitor; the catalogue's stills served at
+   `experiments/stills/<id>.jpg`). The user's rulings: the preview is
+   the scene on the metronome, muted, with no audio input and no
+   relay, one at a time; "use it now" saves first, and a refused save
+   uses nothing; under a pin the page only shows (and "use it now"
+   stays, as the server allows); the pin is a command to copy, the
+   server runs no git from a click; options are picked only from a
+   fixed page's listed values (Flow Lab's preset); "kept seen" gives
+   the line for the show set's pull request.
 5. **The mapping on the page**, with the picture of the controller.
 6. The made press table and the display.
 
