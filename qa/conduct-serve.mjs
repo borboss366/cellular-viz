@@ -23,6 +23,7 @@
 //   GET  /experiments/<file>     the repo's pages and their shared code (.html .js .mjs .css .json)
 //   GET  /experiments/<dir>/<file>  the same, from the folders the pages import from (EXPERIMENT_DIRS: host/, the scene
 //                                host's modules; scene.html?s=<id> imports them, #374), one level only
+//   GET  /experiments/stills/<scene id>.jpg  the catalogue's stills, for the sets page's cards (STILL_FILE)
 //   GET  /qa/<file>.mjs          only the browser-safe modules the page imports (BROWSER_MODULES)
 //   GET  /api/tracks             [{ idx, label, id, kind: 'track' | 'mix', grid: bool, marks }]  (label: the file stem,
 //                                shown on this machine only; id: the corpus id from corpus-map.json, or the mix name;
@@ -97,8 +98,10 @@ export const SESSION_RE = /^conductor-\d{8}-\d{6}(-[a-z0-9]{1,8})?$/;
 export const MAX_POST = 4 << 20, MAX_LINE = 64 << 10;
 export const RELAY_COOKIE = 'cvrelay=1';
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
-  '.flac': 'audio/flac', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.ogg': 'audio/ogg', '.aif': 'audio/aiff', '.aiff': 'audio/aiff' };
+  '.jpg': 'image/jpeg', '.flac': 'audio/flac', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.ogg': 'audio/ogg', '.aif': 'audio/aiff', '.aiff': 'audio/aiff' };
 const SAFE_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.(html|js|mjs|css|json)$/;
+// the catalogue's stills (experiments/stills/<scene id>.jpg, tools/scene-stills.mjs), for the sets page's cards
+export const STILL_FILE = /^[a-z0-9][a-z0-9-]*\.jpg$/;
 // #428 (2 Dec): scene-host.js imports ./host/*.js, which this server did not serve (only /experiments/<file>), so every
 // hosted scene (scene.html?s=…) failed to load here: blank, never locked to the shared clock
 export const EXPERIMENT_DIRS = ['host'];
@@ -306,6 +309,8 @@ export function createHandler({ tracksDir, sessionsDir, repo = REPO, qaHome = pr
       }
       if ((req.method === 'GET' || req.method === 'HEAD') && parts[0] === 'experiments' && parts.length === 3 && EXPERIMENT_DIRS.includes(parts[1]) && SAFE_FILE.test(parts[2]))
         return sendFile(req, res, path.join(repo, 'experiments', parts[1], parts[2]));
+      if ((req.method === 'GET' || req.method === 'HEAD') && parts[0] === 'experiments' && parts.length === 3 && parts[1] === 'stills' && STILL_FILE.test(parts[2]))
+        return sendFile(req, res, path.join(repo, 'experiments', 'stills', parts[2]));
       if (req.method === 'GET' && parts[0] === 'qa' && parts.length === 2 && BROWSER_MODULES.includes(parts[1])) return sendFile(req, res, path.join(repo, 'qa', parts[1]));
       if (req.method === 'GET' && parts[0] === 'api' && parts[1] === 'relay' && parts.length === 2) {
         return relay ? json(res, 200, { ...relay.stats(), label }) : json(res, 404, { error: 'no relay' });

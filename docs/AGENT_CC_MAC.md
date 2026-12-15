@@ -55,6 +55,10 @@ pinned set"). The address stays `http://localhost:8790`.
    that set; the stage monitor and the pin line say "set home". It
    was copied into the pin when it was made, so a set saved since is
    not in it, and nothing is saved while a pin is served.
+8. The user's sets are made on `sets.html` (the "Sets" link on the
+   conductor and the monitor; since 15 Dec), in a working copy, not
+   during a show: pick, order, save, "use it now", and the
+   `tools/pin-set.sh` line to copy. Under a pin the page only shows.
 
 **Fallback**: the box's conductor through the tunnel,
 `ssh -L 8790:localhost:8790 puggie@192.168.8.164` (started on the

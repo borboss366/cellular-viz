@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sets</title>
+<!--
+  The sets page (docs/CELLULAR_VIZ_BRIEF_SETS.md, "The page: sets.html", stage 4): pick, order, save, pin. For
+  preparing, opened from the conductor and the monitor ("Sets"); not used during a show. No mapping here (stage 5).
+  Logic: sets-page.mjs (node's tests run it). The page writes no file: it asks the page server (qa/conduct-serve.mjs)
+  through GET /api/sets, GET|PUT /api/sets/<name>, POST /api/sets/<name>/use, and reads /api/pin for the pin line.
+  - Left: the catalogue (scenes.json) as cards: still, title, one line, "not seen". Search; "not seen" filter. A
+    missing still or line gives a plain card, never a broken image.
+  - A click on a card plays it in the preview: the metronome, muted, no audio input, no relay, the clean stage
+    (sets-page.mjs PREVIEW_RIG); one at a time, the old one torn down first. It never joins the show's relay or shared
+    clock and sends nothing to the stage.
+  - Right: the set being built, in order: drag, or Up / Down (the phone); x takes one out; the same scene may be in it
+    twice. An entry keeps the map and options it was loaded with; a fixed page's listed values (Flow Lab's preset)
+    can be picked, nothing else is edited here.
+  - Above: the set, its name, Save, Save as, Use it now (unsaved changes are saved first; a refused save uses
+    nothing), the pin command to copy (the page never pins: no git from a browser click). "*" marks unsaved changes.
+  - Under a pin the page is read-only and says so. With no page server (a static server, the box's QA): the cards and
+    the preview only.
+  ?preview=<scene id>: open that scene's preview on load. ?set=<name>: load that set (else the set in use).
+  __qa.sets = { cards, shown, plain, broken, preview: { url, frames, shown }, heard, server, pinned, readOnly, set,
+  entries, dirty } (heard: messages this page heard on the show's clock channel, cellular-viz-clock).
+  Plain ASCII only (#205).
+-->
+<style>
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: #111418; color: #dde; font: 14px/1.35 system-ui, -apple-system, Segoe UI, sans-serif; }
+button, input, select { font: inherit; color: inherit; background: #262c36; border: 1px solid #3b4352; border-radius: 6px; padding: 4px 9px; }
+button { cursor: pointer; } button:disabled { opacity: .4; cursor: default; }
+button.main { background: #2d4a6b; border-color: #44709f; }
+a { color: #8ab; }
+header { padding: 8px 12px; border-bottom: 1px solid #2a303a; display: flex; flex-direction: column; gap: 6px; }
+.row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+#dirty { color: #e8b04a; font-weight: 600; min-width: 1ch; }
+#pinRow { color: #9a9; font-size: 13px; }
+#pinCmd { font-family: ui-monospace, Menlo, monospace; width: 30ch; max-width: 100%; }
+#banner { background: #4a3a1e; color: #f3d9a6; padding: 6px 12px; }
+#tabs { display: none; }
+main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 520px); gap: 12px; padding: 12px; }
+#left .row { margin-bottom: 8px; }
+#search { flex: 1; min-width: 10em; }
+#cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.card { background: #1b2029; border: 1px solid #2c3340; border-radius: 8px; overflow: hidden; cursor: pointer; display: flex; flex-direction: column; }
+.card:hover, .card.on { border-color: #5b86b5; }
+.card .pic { aspect-ratio: 16 / 9; background: #0b0d10; display: flex; align-items: center; justify-content: center; color: #556; font-size: 12px; }
+.card .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.card .t { padding: 5px 7px 0; font-weight: 600; }
+.card .l { padding: 0 7px; color: #99a; font-size: 12px; flex: 1; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.card .l:empty { display: block; }
+.card .b { padding: 5px 7px 7px; display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
+.mark { font-size: 11px; background: #5a3e17; color: #f1c27d; border-radius: 4px; padding: 1px 5px; }
+#previewBox { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 8px; overflow: hidden; }
+#previewBox iframe.preview { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #000; }
+#previewBox .empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #556; }
+#previewCap { display: flex; justify-content: space-between; align-items: center; margin: 4px 0 10px; color: #99a; }
+#setList { list-style: none; margin: 0; padding: 0; }
+#setList li { display: flex; align-items: center; gap: 6px; padding: 5px 6px; border: 1px solid #2c3340; border-radius: 6px; margin-bottom: 4px; background: #1b2029; }
+#setList li.drag { opacity: .4; } #setList li.over { border-color: #5b86b5; }
+#setList .n { color: #778; width: 2ch; text-align: right; }
+#setList .h { cursor: grab; color: #667; user-select: none; }
+#setList .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#setList .x { font-size: 11px; color: #99a; }
+#setList select { max-width: 7.5em; }
+#setList .nm { min-width: 5em; }
+#msgs { margin: 0 12px 12px; padding: 8px 10px; background: #1b2029; border-radius: 6px; white-space: pre-wrap; font-family: ui-monospace, Menlo, monospace; font-size: 12px; min-height: 2.5em; }
+#msgs.bad { border-left: 3px solid #c55; } #msgs.good { border-left: 3px solid #5a5; }
+#kept { margin: 0 12px 12px; } #kept textarea { width: 100%; height: 7em; font-family: ui-monospace, Menlo, monospace; font-size: 12px; background: #0d1014; color: #dde; border: 1px solid #3b4352; border-radius: 6px; }
+@media (max-width: 900px) {
+  main { grid-template-columns: minmax(0, 1fr); padding: 8px; }
+  #tabs { display: flex; gap: 6px; padding: 8px 8px 0; }
+  #tabs button.on { background: #2d4a6b; }
+  body[data-tab="set"] #left { display: none; }
+  body[data-tab="scenes"] #setPart { display: none; }
+  #right { order: -1; }
+  #cards { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+  #setList button { padding: 8px 12px; }
+  #pinCmd { flex: 1 1 100%; }
+}
+</style>
+</head>
+<body data-tab="scenes">
+<header>
+  <div class="row">
+    <strong>sets</strong>
+    <label>set <select id="pick"></select></label>
+    <label>name <input id="name" size="14" spellcheck="false" autocomplete="off"></label>
+    <span id="dirty" title="unsaved changes"></span>
+    <button id="save" class="main">Save</button>
+    <input id="asName" size="12" placeholder="new name" spellcheck="false" autocomplete="off"><button id="saveAs">Save as</button>
+    <button id="use" title="the slots take this set at their next step; unsaved changes are saved first">Use it now</button>
+  </div>
+  <div class="row" id="pinRow">
+    <span>pin:</span><input id="pinCmd" readonly><button id="copyPin">Copy</button>
+    <span id="pinInfo"></span><span id="pinWarn"></span>
+  </div>
+</header>
+<div id="banner" hidden></div>
+<div id="tabs"><button id="tabScenes" class="on">Scenes</button><button id="tabSet">Set (0)</button></div>
+<main>
+  <section id="left">
+    <div class="row"><input id="search" type="search" placeholder="search scenes" spellcheck="false" autocomplete="off">
+      <label><input id="notSeen" type="checkbox"> not seen</label><span id="count"></span></div>
+    <div id="cards"></div>
+  </section>
+  <section id="right">
+    <div id="previewBox"><div class="empty">click a scene to see it here</div></div>
+    <div id="previewCap"><span id="previewName">no preview</span><button id="stop" disabled>Stop</button></div>
+    <div id="setPart">
+      <div class="row" style="justify-content: space-between"><strong id="setTitle">the set</strong></div>
+      <ol id="setList"></ol>
+    </div>
+  </section>
+</main>
+<div id="kept" hidden><div class="row" style="justify-content: space-between"><span>Kept seen: the line for the pull request (this page changes nothing)</span><button id="keptClose">Close</button></div><textarea id="keptText" readonly></textarea></div>
+<div id="msgs"></div>
+<script src="pin-line.js"></script>
+<script type="module">
+import * as P from './sets-page.mjs';
+const $ = id => document.getElementById(id);
+const qs = new URLSearchParams(location.search);
+const st = { catalogue: null, show: null, cards: [], server: false, pinned: false, pinName: null, inUse: null, sets: [],
+  model: null, preview: null, previewId: null, heard: 0, broken: 0, plain: 0 };
+
+// the show's clock channel: this page only listens (a count for QA); it never posts on it
+try { const ch = new BroadcastChannel('cellular-viz-clock'); ch.onmessage = () => { st.heard++; }; } catch (e) { /* none */ }
+
+function say(lines, kind = '') { const el = $('msgs'); el.textContent = [].concat(lines).join('\n'); el.className = kind; }
+const getJson = async u => { const r = await fetch(u, { cache: 'no-store' }); if (!r.ok) throw new Error(`${u}: ${r.status}`); return r.json(); };
+
+// ---------- cards ----------
+function drawCards() {
+  const list = P.filterCards(st.cards, { q: $('search').value, notSeen: $('notSeen').checked });
+  const box = $('cards'); box.textContent = '';
+  st.plain = 0;
+  for (const c of list) {
+    const el = document.createElement('div'); el.className = 'card' + (c.id === st.previewId ? ' on' : ''); el.dataset.id = c.id;
+    const pic = document.createElement('div'); pic.className = 'pic';
+    if (c.still) {
+      const img = document.createElement('img'); img.alt = ''; img.loading = 'lazy'; img.src = c.still;
+      img.onerror = () => { st.broken++; img.remove(); pic.textContent = c.title; };
+      pic.appendChild(img);
+    } else { pic.textContent = c.title; st.plain++; }
+    const t = document.createElement('div'); t.className = 't'; t.textContent = c.title;
+    const l = document.createElement('div'); l.className = 'l'; l.textContent = c.line || '';
+    const b = document.createElement('div'); b.className = 'b';
+    const add = document.createElement('button'); add.textContent = '+ add'; add.className = 'add';
+    add.disabled = !st.model || st.model.readOnly;
+    add.onclick = e => { e.stopPropagation(); if (st.model.add(c.id)) { drawSet(); say(`added ${c.title}`); } };
+    b.appendChild(add);
+    if (!c.seen) {
+      const m = document.createElement('span'); m.className = 'mark'; m.textContent = 'not seen'; b.appendChild(m);
+      const k = document.createElement('button'); k.textContent = 'kept'; k.title = 'looked at and kept: the line for the show set\'s pull request';
+      k.onclick = e => { e.stopPropagation(); $('keptText').value = P.keptSeenText(c); $('kept').hidden = false; $('keptText').select(); };
+      b.appendChild(k);
+    }
+    el.append(pic, t, l, b);
+    el.onclick = () => play(c);
+    box.appendChild(el);
+  }
+  $('count').textContent = `${list.length} of ${st.cards.length}`;
+}
+
+function play(c, options) {
+  st.previewId = c.id;
+  st.preview.show(P.previewUrl(c, options));
+  $('previewName').textContent = c.title;
+  $('stop').disabled = false;
+  const e = document.querySelector('#previewBox .empty'); if (e) e.remove();
+  for (const el of document.querySelectorAll('.card')) el.classList.toggle('on', el.dataset.id === c.id);
+}
+
+// ---------- the set ----------
+let dragFrom = null;
+function drawSet() {
+  const m = st.model, ol = $('setList'); ol.textContent = '';
+  const es = m.entries, ro = m.readOnly;
+  es.forEach((e, i) => {
+    const li = document.createElement('li'); li.dataset.i = i;
+    const n = document.createElement('span'); n.className = 'n'; n.textContent = i + 1;
+    const h = document.createElement('span'); h.className = 'h'; h.textContent = '::'; h.title = 'drag to move';
+    const nm = document.createElement('span'); nm.className = 'nm';
+    nm.textContent = e.card ? e.card.title : `${e.entry.s} (not in the catalogue)`;
+    if (e.card) { nm.style.cursor = 'pointer'; nm.onclick = () => play(e.card, e.entry.options); }
+    li.append(n, h, nm);
+    if (e.entry.map) { const x = document.createElement('span'); x.className = 'x'; x.textContent = 'map'; x.title = JSON.stringify(e.entry.map); li.appendChild(x); }
+    const choices = e.card ? e.card.choices : [];
+    for (const c of choices) {
+      const sel = document.createElement('select'); sel.disabled = ro;
+      const cur = e.entry.options && e.entry.options[c.name];
+      sel.append(new Option(`${c.name}: default`, ''));
+      for (const v of c.values) sel.append(new Option(v, v, false, cur === v));
+      sel.onchange = () => { m.setOption(i, c.name, sel.value || null); drawSet(); };
+      li.appendChild(sel);
+    }
+    const other = Object.entries(e.entry.options || {}).filter(([k]) => !choices.some(c => c.name === k));
+    if (other.length) { const x = document.createElement('span'); x.className = 'x'; x.textContent = other.map(([k, v]) => `${k}=${Array.isArray(v) ? v.join(',') : v}`).join(' '); li.appendChild(x); }
+    const up = document.createElement('button'); up.textContent = 'Up'; up.disabled = ro || i === 0; up.onclick = () => { m.move(i, i - 1); drawSet(); };
+    const dn = document.createElement('button'); dn.textContent = 'Down'; dn.disabled = ro || i === es.length - 1; dn.onclick = () => { m.move(i, i + 1); drawSet(); };
+    const rm = document.createElement('button'); rm.textContent = 'x'; rm.title = 'take it out'; rm.disabled = ro; rm.onclick = () => { m.remove(i); drawSet(); };
+    li.append(up, dn, rm);
+    if (!ro) {
+      li.draggable = true;
+      li.ondragstart = ev => { dragFrom = i; li.classList.add('drag'); try { ev.dataTransfer.setData('text/plain', String(i)); ev.dataTransfer.effectAllowed = 'move'; } catch (x) {} };
+      li.ondragend = () => { dragFrom = null; li.classList.remove('drag'); };
+      li.ondragover = ev => { ev.preventDefault(); li.classList.add('over'); };
+      li.ondragleave = () => li.classList.remove('over');
+      li.ondrop = ev => { ev.preventDefault(); li.classList.remove('over'); if (dragFrom !== null && m.move(dragFrom, i)) drawSet(); };
+    }
+    ol.appendChild(li);
+  });
+  $('setTitle').textContent = `the set${m.from ? `: ${m.from}` : ''} (${es.length})`;
+  $('tabSet').textContent = `Set (${es.length})`;
+  drawHead();
+}
+
+function drawHead() {
+  const m = st.model, ro = !m || m.readOnly, can = st.server && !st.pinned;
+  $('dirty').textContent = m && m.dirty ? '*' : '';
+  document.title = `${m && m.dirty ? '* ' : ''}sets${m && m.from ? `: ${m.from}` : ''}`;
+  $('name').disabled = ro || !can;
+  $('save').disabled = ro || !can || !m.dirty || m.name === 'show';
+  $('save').title = m && m.name === 'show' ? 'show is experiments/set.json: save it under another name (Save as)' : '';
+  $('saveAs').disabled = $('asName').disabled = ro || !can;
+  $('use').disabled = !st.server || !m || (!m.from && !m.dirty);
+  $('pinCmd').value = P.pinCommand(m && m.from && m.from !== 'show' ? m.from : '');
+  $('pinWarn').textContent = m && m.dirty ? 'save first: the pin takes the saved file' : '';
+  for (const b of document.querySelectorAll('.card .add')) b.disabled = ro;
+}
+
+async function loadSet(name) {
+  try {
+    if (name === 'show' || !st.server) { st.model.loadShow(st.show, { readOnly: st.pinned }); }
+    else {
+      const r = await fetch(`/api/sets/${encodeURIComponent(name)}`, { cache: 'no-store' });
+      if (!r.ok) { say(P.refusalLines(r.status, await r.json().catch(() => null)), 'bad'); return; }
+      st.model.load(await r.json(), { as: name, readOnly: st.pinned });
+    }
+    $('name').value = st.model.name; $('pick').value = st.model.from;
+    drawSet(); drawCards();
+  } catch (e) { say(`could not load ${name}: ${e.message}`, 'bad'); }
+}
+
+async function refreshSets() {
+  try {
+    const a = await getJson('/api/sets');
+    st.server = true; st.pinned = !!a.pinned; st.inUse = a.inUse; st.sets = a.sets || [];
+    if (a.problem) say(`the sets folder: ${a.problem}`, 'bad');
+  } catch (e) { st.server = false; st.sets = [{ name: 'show', readOnly: true }]; }
+  const pick = $('pick'), keep = pick.value; pick.textContent = '';
+  for (const s of st.sets) pick.append(new Option(`${s.name}${s.name === st.inUse ? ' (in use)' : ''}`, s.name));
+  if (keep && st.sets.some(s => s.name === keep)) pick.value = keep;
+}
+
+async function pinLine() {
+  try { const r = await getJson('/api/pin'); $('pinInfo').textContent = window.PinLine ? PinLine.text(r) : ''; st.pinName = r.pinned ? r.name : null; }
+  catch (e) { $('pinInfo').textContent = ''; }
+}
+
+// ---------- buttons ----------
+$('search').oninput = drawCards; $('notSeen').onchange = drawCards;
+$('stop').onclick = () => { st.preview.stop(); st.previewId = null; $('previewName').textContent = 'no preview'; $('stop').disabled = true; drawCards(); };
+$('name').oninput = () => { st.model.name = $('name').value.trim(); drawHead(); };
+// a pick with unsaved changes is refused once; the same pick again drops them (no browser dialog: they block)
+let dropFor = null;
+$('pick').onchange = () => {
+  const want = $('pick').value;
+  if (st.model.dirty && dropFor !== want) { dropFor = want; say(`unsaved changes in ${st.model.from || 'this set'}: save them, or pick ${want} again to drop them`, 'bad'); $('pick').value = st.model.from; return; }
+  dropFor = null; loadSet(want);
+};
+async function doSave(as) {
+  const r = await P.saveSet(st.model, as);
+  say(r.lines, r.ok ? 'good' : 'bad');
+  if (r.ok) { await refreshSets(); $('pick').value = st.model.from; $('name').value = st.model.name; $('asName').value = ''; }
+  drawSet();
+}
+$('save').onclick = () => doSave(st.model.name);
+$('saveAs').onclick = () => doSave($('asName').value.trim());
+$('use').onclick = async () => {
+  const r = await P.useSet(st.model);
+  say(r.lines, r.ok ? 'good' : 'bad');
+  await refreshSets(); if (st.model.from) $('pick').value = st.model.from; $('name').value = st.model.name; drawSet(); pinLine();
+};
+const copy = async el => { el.select(); try { await navigator.clipboard.writeText(el.value); say('copied'); } catch (e) { say('selected: copy it with Cmd+C'); } };
+$('copyPin').onclick = () => copy($('pinCmd'));
+$('keptClose').onclick = () => { $('kept').hidden = true; };
+$('tabScenes').onclick = () => { document.body.dataset.tab = 'scenes'; $('tabScenes').classList.add('on'); $('tabSet').classList.remove('on'); };
+$('tabSet').onclick = () => { document.body.dataset.tab = 'set'; $('tabSet').classList.add('on'); $('tabScenes').classList.remove('on'); };
+
+// ---------- QA ----------
+window.__qa = Object.assign(window.__qa || {}, {});
+Object.defineProperty(window.__qa, 'sets', { configurable: true, enumerable: true, get: () => ({
+  cards: st.cards.length, shown: document.querySelectorAll('.card').length, plain: st.plain, broken: st.broken,
+  preview: { url: st.preview ? st.preview.url : null, frames: document.querySelectorAll('#previewBox iframe').length, shown: st.preview ? st.preview.shown : 0 },
+  heard: st.heard, server: st.server, pinned: st.pinned, readOnly: !!(st.model && st.model.readOnly),
+  set: st.model ? st.model.from : null, entries: st.model ? st.model.entries.length : 0, dirty: !!(st.model && st.model.dirty) }) });
+
+// ---------- start ----------
+(async () => {
+  try {
+    [st.catalogue, st.show] = await Promise.all([getJson('scenes.json'), getJson('set.json')]);
+  } catch (e) { say(`could not read the catalogue: ${e.message}`, 'bad'); return; }
+  st.cards = P.cards(st.catalogue);
+  st.model = P.createModel(st.catalogue);
+  st.preview = P.createPreview($('previewBox'));
+  await refreshSets();
+  if (st.pinned) { $('banner').hidden = false; $('banner').textContent = 'This server serves a pin: a pin never changes, so this page only shows the set. Save and pin in a working copy.'; }
+  if (!st.server) say('no page server here: the scenes and the preview only. Saving needs the conductor\'s server (qa/conduct-serve.mjs or tools/start-show.sh).');
+  const asked = qs.get('set');
+  const first = asked && st.sets.some(s => s.name === asked) ? asked : (st.inUse && st.sets.some(s => s.name === st.inUse) ? st.inUse : 'show');
+  await loadSet(first);
+  pinLine();
+  const pv = qs.get('preview'), c = pv && st.cards.find(x => x.id === pv);
+  if (c) play(c);
+})();
+</script>
+</body>
+</html>

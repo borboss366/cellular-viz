@@ -33,6 +33,7 @@ html, body { margin: 0; background: #0b0b0b; color: #bbb; font: 13px ui-monospac
 .pic.on .bar i { background: #e33; }
 #status { padding: 0 12px 10px; color: #777; white-space: pre-wrap; }
 #pin { padding: 0 12px 4px; color: #9a9; }
+#links { padding: 0 12px 4px; } #links a { color: #8ab; }
 /* the scene's mapped controls (controls brief, stage 1): control, name, a bar for the live value */
 .ctl { margin-top: 6px; }
 .ctl div { display: flex; align-items: center; gap: 8px; height: 16px; font-size: 12px; }
@@ -60,6 +61,7 @@ html, body { margin: 0; background: #0b0b0b; color: #bbb; font: 13px ui-monospac
     <div class="cap"><span class="name">mix</span><span id="blend"></span></div></div>
 </div>
 <div id="pin" hidden></div>
+<div id="links"><a id="setsLink" href="sets.html" target="_blank" rel="noopener" title="Sets: pick, order, save (for preparing, not during a show)">sets</a></div>
 <div id="status"></div>
 <script src="pin-line.js"></script>
 <script src="stage-monitor.js"></script>
