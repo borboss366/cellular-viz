@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "id": "00-sets-by-name",
+  "page": "slot",
+  "note": "Sets by name (docs/CELLULAR_VIZ_BRIEF_SETS.md stage 3): with no ?set, slot.html first asks the page server which set is in use (/api/sets). The box serves the pages without the conductor, so that call finds no such server and the slot must take the old path: set.json, the show set, its first scene in A and its second in B, loaded once, with no error. The byte-for-byte proof of the show path is in qa/runner/test/sets.test.mjs; this run is the same path in the box's Chromium. No look changes: the scenes are set.json's, untouched.",
+  "params": {},
+  "resolutions": ["1080p"],
+  "warmup": 6,
+  "seconds": 6,
+  "variants": [
+    { "name": "slot-a", "params": { "slot": "A" } },
+    { "name": "slot-b", "params": { "slot": "B" } }
+  ],
+  "values": {
+    "slotError": "__qa.slot && __qa.slot.error ? String(__qa.slot.error) : ''",
+    "set": "__qa.slot ? String(__qa.slot.set) : ''",
+    "n": "__qa.slot ? __qa.slot.n : -1",
+    "index": "__qa.slot && __qa.slot.index !== null && __qa.slot.index !== undefined ? __qa.slot.index : -1",
+    "loads": "__qa.slot ? __qa.slot.loads : -1",
+    "frames": "__qa.slot && __qa.slot.frames !== null ? __qa.slot.frames : -1"
+  },
+  "gates": [
+    { "metric": "errors", "max": 0 },
+    { "metric": "value.slotError", "equals": "", "name": "the slot reports no error" },
+    { "metric": "value.set", "equals": "show", "name": "with no ?set and no conductor, the slot plays the show set" },
+    { "metric": "value.n", "equals": 18, "name": "all 18 scenes of set.json" },
+    { "metric": "value.index", "equals": 0, "variant": "slot-a", "name": "slot A starts on the show set's first scene" },
+    { "metric": "value.index", "equals": 1, "variant": "slot-b", "name": "slot B starts on the show set's second scene" },
+    { "metric": "value.loads", "equals": 1, "name": "the scene was loaded once" },
+    { "metric": "value.frames", "equals": 1, "name": "one scene frame in the slot" }
+  ],
+  "play": false,
+  "record": { "stills": 1 },
+  "debug": { "console": true }
+}
