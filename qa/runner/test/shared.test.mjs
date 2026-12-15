@@ -221,6 +221,14 @@ test('a hosted scene without s, or expected passes that cannot run: a failing ro
   assert.match(noSharedWhy({ exp: numbered, page: '16-neon-lines', sharedPage: '16-neon-lines', passes: [], enabled: false }), /SHARED_CHECKS=0/);
   const qaOnly = validate({ version: 1, id: '18-little-bang', page: 'clock-truth' }).exp;
   assert.equal(noSharedWhy({ exp: qaOnly, page: 'pr-12', sharedPage: null, passes: [] }), null, 'a QA-only page with no shared field expects none');
+  // #536: the runner passes the id as the page; a QA-only page under a numbered-looking id still expects none
+  assert.equal(sharedExpected(qaOnly, '18-little-bang'), false, 'the file\'s page decides, not its id');
+  assert.equal(noSharedWhy({ exp: qaOnly, page: '18-little-bang', sharedPage: null, passes: [] }), null);
+  const slotExp = validate({ version: 1, id: '00-sets-by-name', page: 'slot' }).exp;
+  assert.equal(noSharedWhy({ exp: slotExp, page: '00-sets-by-name', sharedPage: null, passes: [] }), null, 'slot.html is not a scene');
+  const slotShared = validate({ version: 1, id: '00-sets-by-name', page: 'slot', variants: [{ name: 'a', params: {} }], shared: { variants: ['a'] } }).exp;
+  assert.equal(sharedExpected(slotShared, '00-sets-by-name'), true, 'a file that names shared passes still expects them');
+  assert.equal(sharedExpected(numbered, '16-neon-lines'), true, 'a numbered page (its id) still expects them');
   const { dest } = setup();
   appendNoShared(dest, 'experiments/scene.html is not in the PR\'s tree: no page to load');
   appendNoShared(dest, 'no s=<scene id> in the params: scene.html has no scene to load', 'set');

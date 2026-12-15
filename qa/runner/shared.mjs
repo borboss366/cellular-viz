@@ -106,13 +106,17 @@ const NO_S = 'no s=<scene id> in the params: scene.html has no scene to load';
 export const isHosted = exp => !!exp && exp.page === 'scene';
 
 /**
- * Shared passes are expected on every experiment of a real scene: a numbered page (its id), a hosted scene (page
- * "scene"), or any file that names shared passes itself. QA-only pages (clock-truth, levels-host) are not scenes.
+ * Shared passes are expected on every experiment of a real scene: a numbered page, a hosted scene (page "scene"), or
+ * any file that names shared passes itself. QA-only pages (clock-truth, levels-host, slot, sets) are not scenes. The
+ * page is the file's own (exp.page, which defaults to its id), not the id: an id must look like a numbered page
+ * ("00-sets-by-name") even when the page it loads is not one (#536's ninth row). `page` is the fallback for a file
+ * without one.
  */
 export function sharedExpected(exp, page) {
   if (!exp) return false;
   if (exp.shared) return true;
-  return isHosted(exp) || (typeof page === 'string' && /^\d\d-[a-z0-9-]+$/.test(page));
+  const p = typeof exp.page === 'string' ? exp.page : page;
+  return isHosted(exp) || (typeof p === 'string' && /^\d\d-[a-z0-9-]+$/.test(p));
 }
 
 export const NO_SHARED = 'shared gates ran (light, flash, GPU, beat match)';
