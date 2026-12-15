@@ -129,6 +129,27 @@ test('experimentPage: experiment builds get shared gates only for a real page wi
   assert.equal(experimentPage({ page: '16-neon-lines', tree, dest }), null);   // the run wrote no check.md
 });
 
+// #537 review: the three functions take the same page, the file's own, the way runner.mjs calls them (page = the id)
+test('the file\'s page decides in experimentPage and noSharedWhy too, as runner.mjs calls them', async () => {
+  const { experimentPage, noSharedWhy, sharedPasses: passesOf } = await import('../shared.mjs');
+  const { tree, dest } = setup();
+  for (const f of ['slot.html', '13-flow-lab.html', 'clock-truth.html']) fs.writeFileSync(path.join(tree, 'experiments', f), '<!doctype html>\n');
+  const run = raw => {   // runner.mjs: page = exp.id; sharedPage = experimentPage(...); passes; noSharedWhy(...)
+    const exp = validate(raw).exp, page = exp.id, sharedPage = experimentPage({ page, tree, dest, exp });
+    const passes = sharedPage ? passesOf(exp, toQuery) : [];
+    return { sharedPage, why: noSharedWhy({ exp, page, sharedPage, passes }) };
+  };
+  // 1. a QA-only page that asks for shared passes: they run on its own page
+  assert.deepEqual(run({ version: 1, id: '00-sets-by-name', page: 'slot', variants: [{ name: 'a', params: {} }], shared: { variants: ['a'] } }), { sharedPage: 'slot', why: null });
+  // 2. a QA-only page under a scene's id: no shared pass, and no failing row
+  assert.deepEqual(run({ version: 1, id: '13-flow-lab', page: 'clock-truth' }), { sharedPage: null, why: null });
+  // 3. a numbered page under another id: the passes run on that page; missing, the reason names it
+  assert.deepEqual(run({ version: 1, id: '00-custom-run', page: '13-flow-lab' }), { sharedPage: '13-flow-lab', why: null });
+  assert.deepEqual(run({ version: 1, id: '00-custom-run', page: '24-paint-pour' }), { sharedPage: null, why: 'experiments/24-paint-pour.html is not in the PR\'s tree: no page to load' });
+  // #536's file: slot under 00-sets-by-name, no shared field: nothing expected
+  assert.deepEqual(run({ version: 1, id: '00-sets-by-name', page: 'slot' }), { sharedPage: null, why: null });
+});
+
 // knob ends (the user's rule, scene skill, 1 Dec): a pass at a knob end gets its light, flash and GPU rows report-only
 test('a knob-end variant pass: light, flash and GPU rows become ℹ️ would fail / would pass; the other rows gate', async () => {
   const { tree, dest } = setup();
@@ -221,6 +242,14 @@ test('a hosted scene without s, or expected passes that cannot run: a failing ro
   assert.match(noSharedWhy({ exp: numbered, page: '16-neon-lines', sharedPage: '16-neon-lines', passes: [], enabled: false }), /SHARED_CHECKS=0/);
   const qaOnly = validate({ version: 1, id: '18-little-bang', page: 'clock-truth' }).exp;
   assert.equal(noSharedWhy({ exp: qaOnly, page: 'pr-12', sharedPage: null, passes: [] }), null, 'a QA-only page with no shared field expects none');
+  // #536: the runner passes the id as the page; a QA-only page under a numbered-looking id still expects none
+  assert.equal(sharedExpected(qaOnly, '18-little-bang'), false, 'the file\'s page decides, not its id');
+  assert.equal(noSharedWhy({ exp: qaOnly, page: '18-little-bang', sharedPage: null, passes: [] }), null);
+  const slotExp = validate({ version: 1, id: '00-sets-by-name', page: 'slot' }).exp;
+  assert.equal(noSharedWhy({ exp: slotExp, page: '00-sets-by-name', sharedPage: null, passes: [] }), null, 'slot.html is not a scene');
+  const slotShared = validate({ version: 1, id: '00-sets-by-name', page: 'slot', variants: [{ name: 'a', params: {} }], shared: { variants: ['a'] } }).exp;
+  assert.equal(sharedExpected(slotShared, '00-sets-by-name'), true, 'a file that names shared passes still expects them');
+  assert.equal(sharedExpected(numbered, '16-neon-lines'), true, 'a numbered page (its id) still expects them');
   const { dest } = setup();
   appendNoShared(dest, 'experiments/scene.html is not in the PR\'s tree: no page to load');
   appendNoShared(dest, 'no s=<scene id> in the params: scene.html has no scene to load', 'set');
