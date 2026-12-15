@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "id": "00-sets-page",
+  "page": "sets",
+  "note": "Sets brief stage 4 (docs/CELLULAR_VIZ_BRIEF_SETS.md): the sets page, served the way the box serves pages (no conductor, so no /api/sets: the catalogue and the preview only, and the page says so). plain: every catalogue scene as a card, no broken still. preview: ?preview=06-lenia-effects opens one preview on load, on the preview rig (the metronome, muted, no audio input, no relay), and the page hears nothing on the show's clock channel. The page is not a scene: no flash or light gates here; the scenes it previews keep their own.",
+  "params": {},
+  "resolutions": ["1080p"],
+  "warmup": 6,
+  "seconds": 4,
+  "play": false,
+  "variants": [
+    { "name": "plain", "params": {} },
+    { "name": "preview", "params": { "preview": "06-lenia-effects" } }
+  ],
+  "values": {
+    "cards": "__qa.sets ? __qa.sets.cards : -1",
+    "shown": "__qa.sets ? __qa.sets.shown : -1",
+    "broken": "__qa.sets ? __qa.sets.broken : -1",
+    "server": "__qa.sets ? String(__qa.sets.server) : ''",
+    "noServerNote": "/no page server here/.test(document.getElementById('msgs').textContent) ? 1 : 0",
+    "frames": "__qa.sets ? __qa.sets.preview.frames : -1",
+    "rig": "__qa.sets && __qa.sets.preview.url ? ['clock=metronome', 'audio=clock', 'relay=0', 'muted=1', 'capture=1'].every(k => __qa.sets.preview.url.split('?')[1].split('&').includes(k)) ? 1 : 0 : -1",
+    "heard": "__qa.sets ? __qa.sets.heard : -1"
+  },
+  "gates": [
+    { "metric": "errors", "max": 0 },
+    { "metric": "value.cards", "equals": 21, "name": "every scene of scenes.json is a card (21)" },
+    { "metric": "value.shown", "equals": 21, "name": "all 21 shown with no filter" },
+    { "metric": "value.broken", "equals": 0, "name": "no broken still" },
+    { "metric": "value.server", "equals": "false", "name": "no page server on the box's static server" },
+    { "metric": "value.noServerNote", "equals": 1, "name": "the page says saving needs the conductor's server" },
+    { "metric": "value.frames", "equals": 0, "variant": "plain", "name": "no preview until a card is clicked" },
+    { "metric": "value.frames", "equals": 1, "variant": "preview", "name": "?preview opens exactly one preview" },
+    { "metric": "value.rig", "equals": 1, "variant": "preview", "name": "the preview is on the metronome, muted, no audio input, no relay" },
+    { "metric": "value.heard", "equals": 0, "name": "nothing heard on the show's clock channel" }
+  ],
+  "record": { "stills": 1 },
+  "debug": { "console": true }
+}
