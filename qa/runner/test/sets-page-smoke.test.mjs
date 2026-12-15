@@ -1,6 +1,7 @@
 // The sets page in Chromium (docs/CELLULAR_VIZ_BRIEF_SETS.md stage 4). Box only (Playwright from the runner settings'
 // QA_HOME, as slot-smoke.test.mjs; skipped anywhere else). The real page server (temp folders), sets.html, and a
 // second page standing in for the stage, listening on the show's clock channel. 40 clicks on the catalogue's cards:
+//   - each click waits for its preview's first canvas context; every preview drew, most with WebGL
 //   - one preview frame at the end, and at most one live WebGL context (every old one lost on purpose)
 //   - no "too many WebGL contexts" warning, no page error, no broken still
 //   - no WebSocket opened and no message posted on a BroadcastChannel by any preview; the stage page hears nothing
@@ -19,7 +20,7 @@ const atEnd = [];
 after(async () => { for (const f of atEnd.splice(0).reverse()) { try { await f(); } catch {} } });
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const CLICKS = 40;
+const CLICKS = 40, PREVIEW_WAIT_MS = 20e3;   // a preview's first canvas context, under SwiftShader
 
 function qaHome() {
   const files = [process.env.RUNNER_ENV, path.join(os.homedir(), '.config/cellular-viz-runner.env'), path.join(os.homedir(), '.cache/cellular-viz-runner/runner.env')].filter(Boolean);
@@ -38,10 +39,10 @@ function headlessShell(fullExe) {
   return null;
 }
 // in every frame: count WebGL contexts (kept, to ask isContextLost at the end), WebSockets and channel posts by previews
-const PROBE = `(() => { const top = window.top; const iso = top.__iso || (top.__iso = { made: 0, ws: 0, posts: 0, frames: 0, ctx: [] });
+const PROBE = `(() => { const top = window.top; const iso = top.__iso || (top.__iso = { made: 0, drew: 0, kinds: [], ws: 0, posts: 0, frames: 0, ctx: [] });
   if (window !== top) iso.frames++;
   const g = HTMLCanvasElement.prototype.getContext, seen = new WeakSet();
-  HTMLCanvasElement.prototype.getContext = function (t, o) { const c = g.call(this, t, o); if (c && /webgl/.test(String(t)) && !seen.has(c)) { seen.add(c); iso.made++; iso.ctx.push(c); } return c; };
+  HTMLCanvasElement.prototype.getContext = function (t, o) { const c = g.call(this, t, o); if (c && !seen.has(c)) { seen.add(c); if (window !== top && !window.__firstCtx) { window.__firstCtx = true; iso.drew++; iso.kinds.push(String(t)); } if (/webgl/.test(String(t))) { iso.made++; iso.ctx.push(c); } } return c; };
   const W = window.WebSocket; window.WebSocket = function (...a) { iso.ws++; return new W(...a); };
   const p = BroadcastChannel.prototype.postMessage; BroadcastChannel.prototype.postMessage = function (m) { if (window !== top) iso.posts++; return p.call(this, m); };
 })();`;
@@ -81,18 +82,27 @@ test('sets.html: 40 preview clicks, one frame and one live WebGL context at the 
   await page.waitForFunction(() => window.__qa && window.__qa.sets && window.__qa.sets.shown > 0 && window.__qa.sets.set, null, { timeout: 20e3 });
   const n = await page.evaluate(() => document.querySelectorAll('.card').length);
   const urls = [];
+  // each click waits for the thing it needs: that preview's first canvas context, WebGL or 2d (EQ Calibrate draws in
+  // 2d) (#538 review: no fixed sleeps, and a run where no preview ever drew cannot pass the context and isolation
+  // checks by having nothing to count)
+  const made = () => page.evaluate(() => (window.__iso ? window.__iso.drew : 0));
+  const slow = [];
   for (let k = 0; k < CLICKS && !t.signal.aborted; k++) {
+    const before = await made();
     await page.evaluate(i => document.querySelectorAll('.card')[i].click(), k % n);
     urls.push(await page.evaluate(() => window.__qa.sets.preview.url));
-    await page.waitForTimeout(k % 8 === 0 ? 1500 : 300);
+    try { await page.waitForFunction(m => window.__iso && window.__iso.drew > m, before, { timeout: PREVIEW_WAIT_MS }); }
+    catch (e) { slow.push(urls[urls.length - 1]); }
   }
-  await page.waitForTimeout(2000);
   const q = await page.evaluate(() => window.__qa.sets);
-  const iso = await page.evaluate(() => ({ made: window.__iso.made, ws: window.__iso.ws, posts: window.__iso.posts, frames: window.__iso.frames, live: window.__iso.ctx.filter(c => !c.isContextLost()).length }));
+  const iso = await page.evaluate(() => ({ made: window.__iso.made, drew: window.__iso.drew, webglPreviews: window.__iso.kinds.filter(k => /webgl/.test(k)).length, ws: window.__iso.ws, posts: window.__iso.posts, frames: window.__iso.frames, live: window.__iso.ctx.filter(c => !c.isContextLost()).length }));
   const heard = await stage.evaluate(() => window.__heard);
-  t.diagnostic(`corpus: report: sets page smoke ${JSON.stringify({ clicks: urls.length, cards: n, q, iso, heard, glWarnings: glWarnings.slice(0, 3), errors: errors.slice(0, 3) })}`);
+  t.diagnostic(`corpus: report: sets page smoke ${JSON.stringify({ clicks: urls.length, cards: n, q, iso, heard, slow, glWarnings: glWarnings.slice(0, 3), errors: errors.slice(0, 3) })}`);
   assert.deepEqual(errors, [], 'no page errors');
   assert.equal(urls.length, CLICKS);
+  assert.deepEqual(slow, [], `every preview made its canvas context within ${PREVIEW_WAIT_MS / 1000} s`);
+  assert.equal(iso.drew, CLICKS, 'one preview drew per click: the previews really ran');
+  assert.ok(iso.webglPreviews >= CLICKS / 2 && iso.made >= iso.webglPreviews, `the previews drew with WebGL (${iso.webglPreviews} of ${CLICKS} first contexts; ${iso.made} made in all)`);
   assert.equal(q.broken, 0, 'no broken still');
   assert.equal(q.preview.frames, 1, 'one preview frame');
   assert.ok(iso.live <= 1, `at most one live WebGL context after ${CLICKS} clicks: ${iso.live} of ${iso.made}`);
