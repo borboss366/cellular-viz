@@ -49,9 +49,14 @@ test('pin line: the words from /api/pin, on the conductor and the monitor, read 
   assert.equal(PinLine.text({ pinned: false, commit: null, label: 'box' }), 'not pinned, box');
   assert.equal(PinLine.text({ error: 'x' }), '', 'not a pin answer: no line');
   assert.equal(PinLine.text(null), '');
+  // sets by name (stage 3): the set in use, when it is not the show set
+  assert.equal(PinLine.text({ pinned: true, ...PIN, setInUse: 'home' }), 'party-dec, pinned 14 Dec, a1b2c3d, set home');
+  assert.equal(PinLine.text({ pinned: true, ...PIN, setInUse: 'show' }), 'party-dec, pinned 14 Dec, a1b2c3d');
+  assert.equal(PinLine.text({ pinned: false, commit: '0123456789abcdef', setInUse: 'friday' }), 'not pinned, 0123456, set friday');
+  assert.equal(PinLine.text({ pinned: false, commit: '0123456789abcdef', setInUse: '<b>x</b>' }), 'not pinned, 0123456', 'not a set name: left out');
   for (const page of ['clock-conductor.html', 'stage-monitor.html']) {
     const src = fs.readFileSync(path.join(ROOT, 'experiments', page), 'utf8');
-    assert.match(src, /<script src="pin-line\.js"><\/script>/, page); assert.match(src, /PinLine\.show\(\$\('pin'\)\)/, page);
+    assert.match(src, /<script src="pin-line\.js"><\/script>/, page); assert.match(src, /PinLine\.watch\(\$\('pin'\)\)/, page);
     assert.doesNotMatch(src, /party-dec|, pinned \d{1,2} [A-Z][a-z]{2}, /, `${page}: nothing of a pin baked into the page`);
   }
 });
@@ -100,7 +105,7 @@ test('conduct-serve: every route of a pin answers Cache-Control: no-store; /api/
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
     const pin = await (await fetch(`${base}/api/pin`)).json();
-    assert.deepEqual(pin, { pinned: true, name: 'party-dec', set: 'show', commit: PIN.commit, date: '2026-12-14', offsetProfile: null, label: 'mac' });
+    assert.deepEqual(pin, { pinned: true, name: 'party-dec', set: 'show', commit: PIN.commit, date: '2026-12-14', offsetProfile: null, label: 'mac', setInUse: 'show' });
     assert.equal((await (await fetch(`${base}/api/relay`)).json()).label, 'mac');
     const id = 'conductor-20261214-200000';
     const routes = [
@@ -109,7 +114,8 @@ test('conduct-serve: every route of a pin answers Cache-Control: no-store; /api/
       ['GET', '/experiments/nope.html'], ['GET', '/qa/marks.mjs'], ['GET', '/qa/conduct-serve.mjs'],
       ['GET', '/api/pin'], ['GET', '/api/relay'], ['GET', '/api/tracks'], ['GET', '/api/audition'], ['GET', '/api/nope'],
       ['GET', '/audio/s/x'], ['GET', '/grid/0'], ['POST', `/log/${id}`, '{"bad":1}\n'], ['GET', `/log/${id}`], ['GET', `/rec/${id}`],
-      ['GET', '/api/audition/audition-20261214-200000'], ['GET', '/experiments/clock-conductor.html', null, { range: 'bytes=999999999-' }], ['GET', '//evil.example/x'], ['GET', '///'],
+      ['GET', '/api/audition/audition-20261214-200000'], ['GET', '/api/sets'], ['GET', '/api/sets/show'], ['GET', '/api/sets/nope'], ['GET', '/api/sets/..%2Fx'],
+      ['PUT', '/api/sets/home', '{}'], ['POST', '/api/sets/show/use'], ['POST', '/api/sets/nope/use'], ['GET', '/experiments/clock-conductor.html', null, { range: 'bytes=999999999-' }], ['GET', '//evil.example/x'], ['GET', '///'],
     ];
     for (const [method, p, body, headers] of routes) {
       const r = await fetch(`${base}${p}`, { method, body: body || undefined, headers, redirect: 'manual' });
@@ -127,7 +133,7 @@ test('conduct-serve: every route of a pin answers Cache-Control: no-store; /api/
   // without a pin: "not pinned" with the commit, or the label
   const h = S.createHandler({ tracksDir: null, sessionsDir: os.tmpdir(), commit: '0123456', label: 'box' });
   const srv = http.createServer(h); await new Promise(r => srv.listen(0, '127.0.0.1', r));
-  try { assert.deepEqual(await (await fetch(`http://127.0.0.1:${srv.address().port}/api/pin`)).json(), { pinned: false, commit: '0123456', label: 'box' }); }
+  try { assert.deepEqual(await (await fetch(`http://127.0.0.1:${srv.address().port}/api/pin`)).json(), { pinned: false, commit: '0123456', label: 'box', setInUse: 'show' }); }
   finally { await new Promise(r => srv.close(r)); }
 });
 

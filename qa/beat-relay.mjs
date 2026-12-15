@@ -10,7 +10,9 @@
 //   - clock: the last { type: 'clock' }      - knobs: the last { type: 'knobs' }
 //   - panic: the last { type: 'panic' } unless its mode is 'clear' (a scene loaded during a blackout stays black)
 //   - controls: the last { type: 'controls' } of each slot (A, B)   - faders: the last { type: 'faders' } (controls, stage 3)
-// A client that joins gets { type: 'hello', v, ok: true, relay, t, clients } and then that state at once (knobs,
+//   - set: the last { type: 'set', name } the server itself announced (sets by name, stage 3: "use it now",
+//     POST /api/sets/<name>/use on conduct-serve); a page cannot send it, so no page can switch the slots' set
+// A client that joins gets { type: 'hello', v, ok: true, relay, t, clients } and then that state at once (set, knobs,
 // faders, controls A, controls B, panic, clock), each marked late: true. Jumps, slot steps, buttons and knob steps are
 // events and are not replayed.
 //
@@ -42,7 +44,8 @@
 //     server's memory. Every pingMs the relay pings; a page silent for 2 x pingMs is cut off.
 //   - Nothing is logged per message (R9: no names of people or tracks reach a log); stats() counts only.
 //
-//   createRelay({ now, slowBytes, pingMs, maxMsg }) -> { attach(httpServer), stats(), close(), clients }
+//   createRelay({ now, slowBytes, pingMs, maxMsg }) -> { attach(httpServer), announce(msg), stats(), close(), clients }
+//     announce: a message from the server itself (a SERVER_TYPES type the relay remembers: 'set') to every page
 //   connect(url, { timeoutMs }) -> Promise<RelayClient>: { send(msg), close(code), messages, wait(pred, ms), waitClosed(ms) }
 import crypto from 'node:crypto';
 import net from 'node:net';
@@ -54,7 +57,7 @@ export const MAX_MSG = 64 << 10;
 export const SLOW_BYTES = 1 << 20;
 export const PING_MS = 15000;
 export const LEVEL_BYTES = 64 << 10, DRAIN_POLL_MS = 10;
-export const SERVER_TYPES = ['hello', 'relay-error', 'time'];
+export const SERVER_TYPES = ['hello', 'relay-error', 'time', 'set'];
 export const RELAY_ASKS = ['resync', 'time-ask'];
 export const DROPPABLE = ['levels'];
 export const COMMAND_TYPES = ['panic', 'slot', 'jump', 'button', 'step'], ONCE_KEEP = 256;   // button: controls, stage 2; step: stage 3
@@ -200,7 +203,7 @@ export function checkMessage(m) {
 
 export function createRelay({ now = () => Date.now(), slowBytes = SLOW_BYTES, levelBytes = LEVEL_BYTES, pingMs = PING_MS, maxMsg = MAX_MSG } = {}) {
   const clients = new Set();
-  const state = { clock: null, knobs: null, faders: null, panic: null, controls: new Map() };
+  const state = { clock: null, knobs: null, faders: null, panic: null, controls: new Map(), set: null };
   const seqs = {}, seenIds = new Set(), idOrder = [];
   const counts = { joined: 0, left: 0, in: 0, out: 0, rejected: 0, slow: 0, silent: 0, versionRefused: 0, levelsDropped: 0, resyncs: 0, timeAsks: 0, duplicates: 0, binaryIn: 0 };
   // a command with an id is passed on once (a page that reconnects may send it again)
@@ -221,6 +224,7 @@ export function createRelay({ now = () => Date.now(), slowBytes = SLOW_BYTES, le
   }
   function snapshot() {
     const out = [];
+    if (state.set) out.push(state.set);
     if (state.knobs) out.push(state.knobs);
     if (state.faders) out.push(state.faders);
     for (const s of ['A', 'B']) if (state.controls.has(s)) out.push(state.controls.get(s));
@@ -346,9 +350,20 @@ export function createRelay({ now = () => Date.now(), slowBytes = SLOW_BYTES, le
     /** one message through the relay's own steps as if a page had sent it (node tests: the same checks, seq, ids and
      *  state, no socket): the text passed on to the other pages, or null; the relay's answers go to reply */
     pass(text, reply = () => {}) { return onMessage(ghost(reply), typeof text === 'string' ? text : JSON.stringify(text)); },
+    /** a message from the server itself to every page, remembered for a page that joins later: { type: 'set', name }
+     *  (the set in use); the text sent */
+    announce(msg) {
+      if (!msg || msg.type !== 'set') throw new Error('relay.announce: only the server\'s own { type: \'set\' }');
+      const m = { ...msg, v: RELAY_VERSION, rt: now() };
+      m.seq = seqs[m.type] = (seqs[m.type] || 0) + 1;
+      state.set = m;
+      const out = JSON.stringify(m);
+      for (const o of clients) deliver(o, out, m.type);
+      return out;
+    },
     stats() {
       return { version: RELAY_VERSION, clients: clients.size, ...counts,
-        state: { clock: !!state.clock, knobs: !!state.knobs, panic: state.panic ? state.panic.mode : null, controls: [...state.controls.keys()] } };
+        state: { clock: !!state.clock, knobs: !!state.knobs, panic: state.panic ? state.panic.mode : null, controls: [...state.controls.keys()], set: state.set ? state.set.name : null } };
     },
     close() {
       if (timer) { clearInterval(timer); timer = null; }

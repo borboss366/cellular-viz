@@ -50,6 +50,11 @@ pinned set"). The address stays `http://localhost:8790`.
    (start-show prints it): "Audio input" names the line input.
 6. A fix to take into the show: the user pins again under a new
    name and plays it; the old pin stays as the way back.
+7. A pin of one of the user's own sets (sets by name, since 15 Dec:
+   `pin.json` says `"set": "home"`, not `"show"`): the slots play
+   that set; the stage monitor and the pin line say "set home". It
+   was copied into the pin when it was made, so a set saved since is
+   not in it, and nothing is saved while a pin is served.
 
 **Fallback**: the box's conductor through the tunnel,
 `ssh -L 8790:localhost:8790 puggie@192.168.8.164` (started on the

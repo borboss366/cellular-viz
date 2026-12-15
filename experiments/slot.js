@@ -25,9 +25,20 @@
 //   SlotLib.step(i, dir, n), slotCommand(msg, slot) -> -1 | 1 | 0, keyDir(e) -> -1 | 1 | 0
 //   SlotLib.slotKnobs(set, scene, slot) -> { [param]: 'N' } (the *Knob params, slot B + 4); controls(set, scene, slot)
 //     -> [{ knob, name }] by knob
-//   SlotLib.create({ doc, win, set, slot, start, inLabel, over, channel, now, setTimeout, clearTimeout, setInterval, clearInterval })
+//   SlotLib.create({ doc, win, set, setName, slot, start, inLabel, over, channel, onSet, now, setTimeout, clearTimeout, setInterval, clearInterval })
 //     over: query keys on top of each scene's URL; null removes a key (the OBS route's ?obs=1 used it until 13 Dec)
-//     -> { show(i), step(dir), onMessage(msg), onKey(e), qa, stop() }
+//     setName: the set's name for the monitor and __qa ('show' when not given)
+//     onSet(name): called for the server's { type: 'set', name } ("use it now", sets by name stage 3), even for the
+//       set it has (saved anew); slot.html loads that set and calls useSet. The relay's late copy (a page that joins
+//       after the call) only when it names another set, and never in a slot with addressSet
+//     addressSet: true when the slot's address named its set (?set=<name> or ?set=test): kept on a reload
+//     -> { show(i), step(dir), useSet(set, name), onMessage(msg), onKey(e), qa, stop() }
+//   useSet(set, name): this slot steps through another set from now on, without reloading the scene it plays: the
+//     user, 15 Dec, "it keeps playing until the next step". When that scene (the same address) is in the new set, the
+//     slot's place becomes it (the nearest to its old place when it is there twice) and the steps go on from there;
+//     when it is not, the next step opens the slot's start scene of the new set (A the 1st, B the 2nd) and the
+//     previous step the one before that. The clock, the cover and panic are not touched.
+//   SlotLib.sameScene(urlA, urlB): the same page with the same query, in any key order
 // Include after set.js (SetLib). Node's tests require it with SetLib passed in.
 (function (root) {
   'use strict';
@@ -62,6 +73,12 @@
     return KEYS[e.key] || 0;
   }
   const PANIC = { blackout: 'blackout', calm: 'calm', clear: 'off' };
+  /** a scene's address with its query keys in order, so the same scene in two sets compares equal */
+  function sceneKey(u) {
+    const s = String(u || ''), i = s.indexOf('?');
+    return i < 0 ? s : s.slice(0, i) + '?' + s.slice(i + 1).split('&').filter(Boolean).sort().join('&');
+  }
+  const sameScene = (a, b) => sceneKey(a) === sceneKey(b);
 
   /** the scene's *Knob params (set.json's defaults, then the scene's query) as this slot's knob numbers */
   function slotKnobs(set, scene, slot) {
@@ -86,7 +103,10 @@
 
   function create(o) {
     const SetLib = o.SetLib || root.SetLib;
-    const doc = o.doc, set = o.set, slot = o.slot === 'B' ? 'B' : 'A', n = set.scenes.length;
+    const doc = o.doc, slot = o.slot === 'B' ? 'B' : 'A';
+    let set = o.set, n = set.scenes.length, setName = typeof o.setName === 'string' && o.setName ? o.setName : 'show';
+    // the scene on stage: its set, entry, name and address (it stays when useSet changes the set under it)
+    let cur = null, pending = false;
     const now = o.now || (() => (root.performance ? root.performance.now() : Date.now()));
     const setT = o.setTimeout || ((f, ms) => root.setTimeout(f, ms)), clearT = o.clearTimeout || (h => root.clearTimeout(h));
     const setI = o.setInterval || ((f, ms) => root.setInterval(f, ms)), clearI = o.clearInterval || (h => root.clearInterval(h));
@@ -94,8 +114,9 @@
     const stage = doc.getElementById('stage') || doc.body, cover = doc.getElementById('cover');
     let index = step(Number.isInteger(o.start) ? o.start : SLOT_NAMES.indexOf(slot), 0, n);
     let frame = null, token = 0, poll = null, deadline = null, loading = false, panicMode = 'off', loads = 0, lost = 0;
-    const switches = [];
-    const url = i => SetLib.buildUrl(set, set.scenes[i], Object.assign(slotKnobs(set, set.scenes[i], slot), o.inLabel ? { in: o.inLabel } : {}, o.over || {}));
+    const switches = [], sets = [];
+    const urlIn = (st, i) => SetLib.buildUrl(st, st.scenes[i], Object.assign(slotKnobs(st, st.scenes[i], slot), o.inLabel ? { in: o.inLabel } : {}, o.over || {}));
+    const url = i => urlIn(set, i);
     let controlsSent = 0;
     // a scene on the scene host says its knobs itself (host/map.js: its window's __controls, slot B's half in): its
     // set entry has a map, not *Knob params. Until it has started, the entry's *Knob params (the beat) stand in
@@ -112,7 +133,7 @@
         return c && Array.isArray(c.controls) ? c.controls.filter(x => x && Number.isInteger(x.fader)).map(x => ({ fader: x.fader, name: x.name, control: x.control, value: x.value })) : [];
       } catch (e) { return []; }
     }
-    const knobsNow = () => pageControls() || controls(set, set.scenes[index], slot);
+    const knobsNow = () => pageControls() || (cur ? controls(cur.set, cur.entry, slot) : controls(set, set.scenes[index], slot));
     // controls, stage 2: the scene's buttons (1-8, slot B's half in) and whether each is lit (a switch on), for the
     // conductor's lower-row lights on the scene page; none until the scene runs
     function pageButtons() {
@@ -124,7 +145,7 @@
     // the scene's knobs and buttons to the conductor (its controls line, the LEDs)
     function sendControls() {
       if (!o.channel || typeof o.channel.postMessage !== 'function') return null;
-      const sc = set.scenes[index], m = { type: 'controls', v: 1, slot, scene: sc.name || sc.page, controls: knobsNow(), buttons: pageButtons(), faders: pageFaders() };
+      const m = { type: 'controls', v: 1, slot, scene: cur ? cur.name : (set.scenes[index].name || set.scenes[index].page), controls: knobsNow(), buttons: pageButtons(), faders: pageFaders() };
       try { o.channel.postMessage(m); controlsSent++; } catch (e) { return null; }
       return m;
     }
@@ -175,8 +196,9 @@
       try { const s = w && w.__qa && w.__qa.sharedClock; return !!(s && s.state === 'locked'); } catch (e) { return false; }
     }
     function show(i) {
-      index = step(i, 0, n);
-      const my = ++token, sw = { i: index, name: set.scenes[index].name || set.scenes[index].page, url: url(index), t0: now(), loadAt: null, lockedAt: null, timeout: false };
+      index = step(i, 0, n); pending = false;
+      const my = ++token, sw = { i: index, set: setName, name: set.scenes[index].name || set.scenes[index].page, url: url(index), t0: now(), loadAt: null, lockedAt: null, timeout: false };
+      cur = { set, entry: set.scenes[index], name: sw.name, url: sw.url };
       switches.push(sw); if (switches.length > SWITCHES_KEPT) switches.shift();
       setCover(true); loading = true;   // black at once: no flash of the old or a half-drawn scene
       stopWaiting();
@@ -205,7 +227,25 @@
       sendControls();
       return sw;
     }
+    function useSet(next, name) {
+      if (!next || !Array.isArray(next.scenes) || !next.scenes.length) throw new Error('useSet: a set with scenes');
+      const at = cur ? cur.url : null, hits = [];
+      next.scenes.forEach((_, j) => { if (at && sameScene(urlIn(next, j), at)) hits.push(j); });
+      set = next; n = next.scenes.length; setName = typeof name === 'string' && name ? name : 'show';
+      if (hits.length) { index = hits.reduce((b, j) => (Math.abs(j - index) < Math.abs(b - index) ? j : b), hits[0]); pending = false; }
+      else { pending = true; index = step(SLOT_NAMES.indexOf(slot), 0, n); }
+      sets.push({ t: now(), set: setName, found: !pending, index: pending ? null : index });
+      if (sets.length > SWITCHES_KEPT) sets.shift();
+      return { set: setName, kept: !!cur, found: !pending, index: pending ? null : index };
+    }
     function onMessage(msg) {
+      // review #536: a fresh "use it now" always loads (the same name again: the set was saved anew); a late one (the
+      // relay's replay to a page that joins) only when this slot was not opened on a set by its address, and only
+      // when it names another set than this slot's
+      if (msg && msg.type === 'set' && typeof msg.name === 'string') {
+        if (typeof o.onSet === 'function' && (!msg.late || (!o.addressSet && msg.name !== setName))) o.onSet(msg.name);
+        return;
+      }
       const d = slotCommand(msg, slot);
       if (d) { api.step(d); return; }
       if (msg && msg.type === 'controls-ask') { sendControls(); return; }
@@ -216,13 +256,14 @@
       }
     }
     const api = {
-      show, onMessage, onKey,
-      step(dir) { return show(step(index, dir, n)); },
+      show, onMessage, onKey, useSet,
+      // from a scene the new set does not have: next is the slot's start scene, previous the one before it
+      step(dir) { return show(pending ? (dir > 0 ? index : step(index, -1, n)) : step(index, dir, n)); },
       get frame() { return frame; },
       get qa() {
-        return { slot, index, scene: set.scenes[index].name || set.scenes[index].page, url: url(index), n, loading, coverOn: coverOn(),
+        return { slot, set: setName, index: pending ? null : index, scene: cur ? cur.name : (set.scenes[index].name || set.scenes[index].page), url: cur ? cur.url : url(index), n, loading, coverOn: coverOn(),
           panicMode, loads, lost, controls: knobsNow(), controlsSent, frames: stage && stage.querySelectorAll ? stage.querySelectorAll('iframe').length : null,
-          switches: switches.map(s => ({ ...s })) };
+          switches: switches.map(s => ({ ...s })), sets: sets.map(s => ({ ...s })) };
       },
       stop() { stopWaiting(); token++; teardown(frame); frame = null; },
     };
@@ -231,7 +272,7 @@
     return api;
   }
 
-  const api = { SLOT_NAMES, READY_MS, KEYS, KNOB_OFFSET, SLOT_KNOBS, parseSlot, startIndex, step, slotCommand, keyDir, slotKnobs, controls, create };
+  const api = { SLOT_NAMES, READY_MS, KEYS, KNOB_OFFSET, SLOT_KNOBS, parseSlot, startIndex, step, slotCommand, keyDir, slotKnobs, controls, sameScene, create };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.SlotLib = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

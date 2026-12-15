@@ -14,7 +14,14 @@
   The OBS Browser Source route (?obs=1) was removed on 13 Dec: the stage window is the only route.
   ?set=test (29 Nov): the test set (test-set.json) instead of set.json, for the user to audition new scenes on the
   controller (set.html?set=test, "Open slots"). The show never uses it: docs/TEAMS.md "The test set".
-  __qa.slot = { slot, index, scene, url, n, loading, coverOn, panicMode, loads, lost, frames, switches }.
+  Sets by name (docs/CELLULAR_VIZ_BRIEF_SETS.md stage 3): ?set=<name> plays the user's set <name> from the page server
+  (/api/sets/<name>, checked against scenes.json and resolved by experiments/sets.mjs into set.json's form). With no
+  ?set the slot asks the server which set is in use (/api/sets): "show", or no such server (the box's QA, a static
+  server), is set.json exactly as before; a pin of a named set, or a set the user said to "use now", is that set.
+  "Use it now" ({ type: 'set', name } from the server through the relay) loads the named set and hands it to the slot
+  (SlotLib useSet): the scene on stage keeps playing until the next step. A set that cannot be loaded changes nothing
+  and says so in one line here.
+  __qa.slot = { slot, set, index, scene, url, n, loading, coverOn, panicMode, loads, lost, frames, switches, sets }.
   Plain ASCII only (#205).
 -->
 <style>
@@ -46,13 +53,28 @@ html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
   document.title = `slot ${slotName}`;
   const ascii = s => String(s).replace(/[^\x20-\x7e]/g, '?');
   // set.json, or with ?set=test the test set (audition only; an empty test set shows its error here)
-  const FILE = /[?&]set=test(&|$)/.test(search || '') ? 'test-set.json' : 'set.json';
-  fetch(FILE, { cache: 'no-store' }).then(r => {
-    if (!r.ok) throw new Error(`${FILE}: HTTP ${r.status}`);
-    return r.json();
-  }).then(set => {
+  // ?set=<name>: 'test', a user's set (lowercase letters, digits, dashes), else '' (none said)
+  const setArg = /[?&]set=([a-z0-9][a-z0-9-]{0,39})(&|#|$)/.exec(search || ''), asked = setArg ? setArg[1] : '';
+  const FILE = asked === 'test' ? 'test-set.json' : 'set.json';
+  const getJson = (u, what) => fetch(u, { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error(`${what}: HTTP ${r.status}`); return r.json(); });
+  // the show set as before: set.json (or test-set.json), checked by SetLib
+  const plain = () => getJson(FILE, FILE).then(set => ({ set, name: asked === 'test' ? 'test' : 'show' }));
+  // a named set: its file from the server, checked against the catalogue, in set.json's form (sets.mjs resolveSet)
+  function named(name) {
+    if (name === 'show') return getJson('set.json', 'set.json').then(set => ({ set, name }));
+    return Promise.all([getJson(`/api/sets/${encodeURIComponent(name)}`, `set ${name}`), getJson('scenes.json', 'scenes.json'), getJson('set.json', 'set.json'), import('./sets.mjs')])
+      .then(([file, catalogue, show, Sets]) => {
+        const p = Sets.checkSet(file, catalogue, { name });
+        if (p.length) throw new Error(`set ${name} has problems:\n` + p.join('\n'));
+        return { set: Sets.resolveSet(file, { catalogue, show }), name };
+      });
+  }
+  // no ?set: the set in use on this server; "show" or no such server is set.json as before
+  const inUse = () => fetch('/api/sets', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null)
+    .then(a => (a && typeof a.inUse === 'string' && a.inUse !== 'show' ? named(a.inUse) : plain()));
+  (asked && asked !== 'test' ? named(asked) : asked === 'test' ? plain() : inUse()).then(({ set, name }) => {
     const errs = SetLib.validate(set);
-    if (errs.length) throw new Error(`${FILE} has problems:\n` + errs.join('\n'));
+    if (errs.length) throw new Error(`${name === 'show' || name === 'test' ? FILE : 'set ' + name} has problems:\n` + errs.join('\n'));
     // the channel, and the relay socket when conduct-serve served this page (shared-link.js): the
     // slot commands and the controls asks may come by the socket too; a slot measures no offset (its scene does)
     let channel = null;
@@ -60,8 +82,21 @@ html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
       if (window.SharedLink) channel = SharedLink.create({ measureConductor: false });
       else if (typeof BroadcastChannel === 'function') channel = new BroadcastChannel('cellular-viz-clock');
     } catch (e) { channel = null; }
-    qa.slot = SlotLib.create({ doc: document, win: window, set, slot: slotName, start: SlotLib.startIndex(slotName, search, set.scenes.length),
-      inLabel, channel });
+    // "use it now": the server's { type: 'set', name }; the scene on stage keeps playing (SlotLib useSet)
+    // each call has its own number: only the newest one's result or error is shown (review #536, round 2)
+    let calls = 0;
+    const onSet = nm => {
+      const my = ++calls;
+      named(nm).then(({ set: next, name: got }) => {
+        if (my !== calls) return;   // a later "use it now" came first
+        const e = SetLib.validate(next);
+        if (e.length) throw new Error(`set ${got} has problems:\n` + e.join('\n'));
+        qa.slot.useSet(next, got);
+        $('msg').textContent = '';
+      }).catch(e => { if (my === calls) $('msg').textContent = `slot ${slotName}: set ${nm} not used: ${ascii((e && e.message) || e)}`; });
+    };
+    qa.slot = SlotLib.create({ doc: document, win: window, set, setName: name, slot: slotName, start: SlotLib.startIndex(slotName, search, set.scenes.length),
+      inLabel, channel, onSet, addressSet: !!asked });
     qa.slot.show(qa.slot.qa.index);
     window.__slot = qa.slot;
   }).catch(e => { qa.error = ascii((e && e.message) || e); $('msg').textContent = `slot ${slotName}: ${qa.error}`; });
