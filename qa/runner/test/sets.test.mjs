@@ -199,7 +199,7 @@ test('useSet: a scene the new set does not have keeps playing; next is the slot\
   }
 });
 
-test('useSet: a scene twice in the new set: the place nearest the old one; a set message for another set asks the page, the same set does nothing', () => {
+test('useSet: a scene twice in the new set: the place nearest the old one; the relay\'s late replay of the set it has does nothing, a fresh call for it loads it again', () => {
   const twice = resolveSet({ name: 'friday', scenes: [{ s: '28-aurora' }, { s: '32-crab-walk' }, { s: '29-neon-tunnel' }, { s: '30-glyph-rain' }, { s: '28-aurora' }] }, { catalogue: CAT, show: SHOW });
   const { s, asked, channel } = slot(SHOW, 'A');
   s.show(6);   // Aurora, place 6 of the show set
@@ -228,6 +228,23 @@ test('review #536: a slot opened on a set by its address (?set=home, ?set=test) 
   assert.deepEqual(asked, ['friday'], '"use it now" tells both slots');
   const html = fs.readFileSync(path.join(EX, 'slot.html'), 'utf8');
   assert.match(html, /inLabel, channel, onSet, addressSet: !!asked \}\)/);
+});
+
+test('review #536, round 2: overlapping "use it now" calls: only the newest one\'s result or error reaches the slot', async () => {
+  const gate = {};
+  const answers = { '/api/sets': { inUse: 'show' }, 'set.json': SHOW, 'scenes.json': CAT, '/api/sets/home': HOME };
+  const p = await slotPage('?slot=A', answers);
+  // kids loads slowly and fails; home, asked after it, loads at once
+  const realFetch = p.win.fetch;
+  p.win.fetch = u => (u === '/api/sets/kids' ? new Promise(r => { gate.kids = () => r({ ok: false, status: 404, json: async () => ({}) }); }) : realFetch(u));
+  p.win.__slot.onMessage({ type: 'set', v: 1, name: 'kids' });
+  p.win.__slot.onMessage({ type: 'set', v: 1, name: 'home' });
+  for (let i = 0; i < 40 && p.win.__slot.qa.set !== 'home'; i++) await new Promise(r => setTimeout(r, 5));
+  assert.equal(p.win.__slot.qa.set, 'home');
+  gate.kids();
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(p.msg.textContent, '', 'the older call\'s error is not shown over the newer set');
+  assert.equal(p.win.__slot.qa.set, 'home');
 });
 
 test('review #536: a map naming a control the slot does not have is refused on save, prototype names too', () => {

@@ -109,7 +109,8 @@ export function planPin({ repo = HERE, shows = showsDir(), sets = setsDir(proces
   const userSet = !Object.hasOwn(SETS, set || '');
   if (userSet && nameProblem(set)) throw new PinError(`set ${set}: "show", or one of your sets by its name (${nameProblem(set)})`);
   if (!NAME_RE.test(name || '')) throw new PinError(`name ${name}: letters, digits and dashes only (party-dec)`);
-  if (NOT_PIN_NAMES.includes(name)) throw new PinError(`name ${name}: the folder of that name beside the pins is not a pin (${NOT_PIN_NAMES.join(', ')})`);
+  if (NOT_PIN_NAMES.includes(String(name).toLowerCase()))   // macOS: Sets is the sets folder
+    throw new PinError(`name ${name}: the folder of that name beside the pins is not a pin (${NOT_PIN_NAMES.join(', ')})`);
   if (profile !== null && !PROFILE_RE.test(profile)) throw new PinError(`--profile ${profile}: a profile name (letters, digits, space . _ -)`);
   if (inWorkTree(shows)) throw new PinError(`${shows} is inside a git work tree: a pin lives outside every clone (CV_SHOWS)`);
   const dir = path.join(shows, name), tag = `pin-${name}`;

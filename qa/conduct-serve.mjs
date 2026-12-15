@@ -60,7 +60,8 @@
 //   GET  /api/sets/<name>        that set's file as it is ("show": experiments/set.json)
 //   PUT  /api/sets/<name>        save one: checked whole against experiments/scenes.json (experiments/sets.mjs checkSet),
 //                                400 with every problem, else written to a temp file and renamed (never half-saved);
-//                                "show" and "test" are refused (403), and so is every save under a pin
+//                                "show" is refused (403), and so is every save under a pin; "test" is not a set's
+//                                name (400)
 //   POST /api/sets/<name>/use    "use it now": the slots load that set without anything restarting. Checked first (404
 //                                no such set, 400 a bad one: nothing changes); then the relay sends { type: 'set', name }
 //                                to every page and keeps it for a page that joins later. A slot keeps the scene it is
@@ -68,7 +69,8 @@
 //                                a pin, else "show"; a restart forgets it
 //                                The sets folder: --sets <dir>, else CONDUCTOR_SETS, else "sets" beside the sessions
 //                                folder (start-show: ~/cv-shows/sets). Never inside a git work tree or this checkout:
-//                                then the four answer 503 and nothing is read or written there.
+//                                then the list holds "show" only (with the problem), "show" reads as before, and
+//                                every other set's read, save and use answers 503: nothing is read or written there.
 //                                A name is lowercase letters, digits and dashes (experiments/sets.mjs SET_NAME); the
 //                                server reads and writes only <sets>/<name>.json, never through a link
 //   Every answer carries Cache-Control: no-store (a pin's pages must never come from another pin's cache).

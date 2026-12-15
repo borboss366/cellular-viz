@@ -6,7 +6,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import * as S from '../../conduct-serve.mjs';
 import { connect, createRelay, checkMessage } from '../../beat-relay.mjs';
@@ -191,5 +190,4 @@ test('the real server: --sets, and a sets folder inside the repo is said at star
     for (let i = 0; i < 100 && !/sets calls answer 503/.test(err); i++) await new Promise(r => setTimeout(r, 50));
     assert.match(err, /the sets folder .* is inside .*the sets calls answer 503/);
   } finally { p.kill(); fs.rmSync(T, { recursive: true, force: true }); }
-  assert.ok(http);
 });

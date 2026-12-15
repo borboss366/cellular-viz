@@ -160,7 +160,7 @@ test('pin-set: a named set (sets by name, stage 3) from the sets folder, checked
     assert.ok(!fs.existsSync(path.join(s.shows, 'k1')));
     fs.symlinkSync(path.join(sets, 'home.json'), path.join(sets, 'friday.json'));
     r = s.run('friday', 'f1', '--no-push'); assert.equal(r.status, 2); assert.match(r.stderr, /not a plain file/);
-    for (const n of ['sets', 'sessions']) { r = s.run('show', n, '--no-push'); assert.equal(r.status, 2); assert.match(r.stderr, /beside the pins is not a pin/); }
+    for (const n of ['sets', 'sessions', 'Sets', 'SESSIONS']) { r = s.run('show', n, '--no-push'); assert.equal(r.status, 2); assert.match(r.stderr, /beside the pins is not a pin/); }
     const elsewhere = path.join(s.T, 'my-sets'); fs.mkdirSync(elsewhere); fs.writeFileSync(path.join(elsewhere, 'kids.json'), JSON.stringify({ name: 'kids', scenes: [{ s: '01-one' }] }));
     r = spawnSync('sh', [path.join(s.work, 'tools/pin-set.sh'), 'kids', 'k2', '--no-push'], { cwd: s.work, encoding: 'utf8', env: { ...s.env, CONDUCTOR_SETS: elsewhere } });
     assert.equal(r.status, 0, r.stderr);

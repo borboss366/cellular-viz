@@ -83,16 +83,17 @@ html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
       else if (typeof BroadcastChannel === 'function') channel = new BroadcastChannel('cellular-viz-clock');
     } catch (e) { channel = null; }
     // "use it now": the server's { type: 'set', name }; the scene on stage keeps playing (SlotLib useSet)
-    let want = null;
+    // each call has its own number: only the newest one's result or error is shown (review #536, round 2)
+    let calls = 0;
     const onSet = nm => {
-      want = nm;
+      const my = ++calls;
       named(nm).then(({ set: next, name: got }) => {
-        if (want !== got) return;   // a later "use it now" came first
+        if (my !== calls) return;   // a later "use it now" came first
         const e = SetLib.validate(next);
         if (e.length) throw new Error(`set ${got} has problems:\n` + e.join('\n'));
         qa.slot.useSet(next, got);
         $('msg').textContent = '';
-      }).catch(e => { $('msg').textContent = `slot ${slotName}: set ${nm} not used: ${ascii((e && e.message) || e)}`; });
+      }).catch(e => { if (my === calls) $('msg').textContent = `slot ${slotName}: set ${nm} not used: ${ascii((e && e.message) || e)}`; });
     };
     qa.slot = SlotLib.create({ doc: document, win: window, set, setName: name, slot: slotName, start: SlotLib.startIndex(slotName, search, set.scenes.length),
       inLabel, channel, onSet, addressSet: !!asked });
