@@ -28,8 +28,10 @@
 //   SlotLib.create({ doc, win, set, setName, slot, start, inLabel, over, channel, onSet, now, setTimeout, clearTimeout, setInterval, clearInterval })
 //     over: query keys on top of each scene's URL; null removes a key (the OBS route's ?obs=1 used it until 13 Dec)
 //     setName: the set's name for the monitor and __qa ('show' when not given)
-//     onSet(name): called for the server's { type: 'set', name } ("use it now", sets by name stage 3) when it names
-//       another set than this slot's; slot.html loads that set and calls useSet
+//     onSet(name): called for the server's { type: 'set', name } ("use it now", sets by name stage 3), even for the
+//       set it has (saved anew); slot.html loads that set and calls useSet. The relay's late copy (a page that joins
+//       after the call) only when it names another set, and never in a slot with addressSet
+//     addressSet: true when the slot's address named its set (?set=<name> or ?set=test): kept on a reload
 //     -> { show(i), step(dir), useSet(set, name), onMessage(msg), onKey(e), qa, stop() }
 //   useSet(set, name): this slot steps through another set from now on, without reloading the scene it plays: the
 //     user, 15 Dec, "it keeps playing until the next step". When that scene (the same address) is in the new set, the
@@ -237,7 +239,13 @@
       return { set: setName, kept: !!cur, found: !pending, index: pending ? null : index };
     }
     function onMessage(msg) {
-      if (msg && msg.type === 'set' && typeof msg.name === 'string') { if (msg.name !== setName && typeof o.onSet === 'function') o.onSet(msg.name); return; }
+      // review #536: a fresh "use it now" always loads (the same name again: the set was saved anew); a late one (the
+      // relay's replay to a page that joins) only when this slot was not opened on a set by its address, and only
+      // when it names another set than this slot's
+      if (msg && msg.type === 'set' && typeof msg.name === 'string') {
+        if (typeof o.onSet === 'function' && (!msg.late || (!o.addressSet && msg.name !== setName))) o.onSet(msg.name);
+        return;
+      }
       const d = slotCommand(msg, slot);
       if (d) { api.step(d); return; }
       if (msg && msg.type === 'controls-ask') { sendControls(); return; }

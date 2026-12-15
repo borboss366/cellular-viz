@@ -351,5 +351,5 @@ test('slot: no OBS route; every scene on the line input (audio=line, in=), as se
   assert.deepEqual(SET.defaults, { clock: 'shared', audio: 'line', in: 'BlackHole', capture: '1', beatKnob: '1' }, 'set.json unchanged');
   const html = fs.readFileSync(path.join(EX, 'slot.html'), 'utf8');
   assert.doesNotMatch(html, /obsOverrides|param\(search, 'obs'\)/, 'slot.html reads no ?obs');
-  assert.match(html, /inLabel, channel, onSet \}\)/);
+  assert.match(html, /inLabel, channel, onSet, addressSet: !!asked \}\)/);
 });

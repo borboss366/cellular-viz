@@ -205,14 +205,34 @@ test('useSet: a scene twice in the new set: the place nearest the old one; a set
   s.show(6);   // Aurora, place 6 of the show set
   s.useSet(twice, 'friday');
   assert.equal(s.qa.index, 4, 'the 5th, nearer 6 than the 1st');
-  channel.onmessage({ data: { type: 'set', v: 1, name: 'friday' } });
-  assert.deepEqual(asked, [], 'the set it has');
+  channel.onmessage({ data: { type: 'set', v: 1, name: 'friday', late: true } });
+  assert.deepEqual(asked, [], 'the relay\'s replay of the set it has: nothing');
   channel.onmessage({ data: { type: 'set', v: 1, name: 'kids', late: true } });
   assert.deepEqual(asked, ['kids'], 'slot.html loads it (and then calls useSet)');
+  // review #536: "use it now" on the set in use, after it was saved anew, loads it again
+  channel.onmessage({ data: { type: 'set', v: 1, name: 'friday' } });
+  assert.deepEqual(asked, ['kids', 'friday'], 'a fresh call for the same name: loaded again');
   assert.throws(() => s.useSet({ scenes: [] }, 'x'), /a set with scenes/);
   assert.equal(s.qa.set, 'friday', 'a bad set changes nothing');
   assert.equal(SlotLib.sameScene('a.html?x=1&y=2', 'a.html?y=2&x=1'), true);
   assert.equal(SlotLib.sameScene('a.html?x=1', 'a.html?x=2'), false);
+});
+
+test('review #536: a slot opened on a set by its address (?set=home, ?set=test) keeps it when the relay replays an older "use it now"; a fresh one still switches it', () => {
+  const asked = [];
+  const { doc } = fakeDoc(), channel = { onmessage: null, postMessage() {} };
+  SlotLib.create({ SetLib, doc, set: SHOW, setName: 'test', slot: 'A', channel, onSet: n => asked.push(n), addressSet: true, ...noTimers });
+  channel.onmessage({ data: { type: 'set', v: 1, name: 'friday', late: true } });
+  assert.deepEqual(asked, [], 'the late replay: the address wins');
+  channel.onmessage({ data: { type: 'set', v: 1, name: 'friday' } });
+  assert.deepEqual(asked, ['friday'], '"use it now" tells both slots');
+  const html = fs.readFileSync(path.join(EX, 'slot.html'), 'utf8');
+  assert.match(html, /inLabel, channel, onSet, addressSet: !!asked \}\)/);
+});
+
+test('review #536: a map naming a control the slot does not have is refused on save, prototype names too', () => {
+  for (const k of ['toString', 'constructor', '__proto__', 'hasOwnProperty', 'knob13', 'fader1', 'pad', 'button5'])
+    assert.match(checkSet(JSON.parse(`{"name":"home","scenes":[{"s":"16-hodge-kaleidoscope","map":{"${k}":"beat"}}]}`), CAT).join(), /is not a control of the slot/, k);
 });
 
 test('the monitor names the set in use and the place in it; the show set as before', () => {

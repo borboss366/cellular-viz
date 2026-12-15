@@ -95,7 +95,7 @@ html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
       }).catch(e => { $('msg').textContent = `slot ${slotName}: set ${nm} not used: ${ascii((e && e.message) || e)}`; });
     };
     qa.slot = SlotLib.create({ doc: document, win: window, set, setName: name, slot: slotName, start: SlotLib.startIndex(slotName, search, set.scenes.length),
-      inLabel, channel, onSet });
+      inLabel, channel, onSet, addressSet: !!asked });
     qa.slot.show(qa.slot.qa.index);
     window.__slot = qa.slot;
   }).catch(e => { qa.error = ascii((e && e.message) || e); $('msg').textContent = `slot ${slotName}: ${qa.error}`; });

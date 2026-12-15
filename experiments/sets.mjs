@@ -24,6 +24,8 @@
 //   A set's options and map are the starting layout, written into each scene's address and nowhere else: nothing here
 //   stores a value; the controller's next message wins, as on the show set.
 import { layoutOf, NAME, BUTTONS, VIRTUAL } from './host/map.js';
+// the controls a set's map may name: as experiments/set.js MAP_CONTROL (knob1-12, fader2-4, button1-4)
+const MAP_CONTROL = /^(?:knob(?:[1-9]|1[0-2])|fader[2-4]|button[1-4])$/;
 
 // a set entry's map ({ control: name | null }) against the scene's declared controls (the catalogue's): every line
 // host/map.js layoutOf would refuse when the page loads, as a problem in words, so a set is refused on save instead of
@@ -32,6 +34,8 @@ import { layoutOf, NAME, BUTTONS, VIRTUAL } from './host/map.js';
 export function checkMap(controls, map) {
   const problems = [], lines = [];
   for (const [control, name] of Object.entries(map || {})) {
+    // review #536: checked here, not by layoutOf's `in` (which takes "toString" from the prototype)
+    if (!MAP_CONTROL.test(control)) { problems.push(`map: ${control} is not a control of the slot (knob1-knob12, fader2-fader4, button1-button4; fader1 is the level; the pad comes in stage 4)`); continue; }
     if (name !== null && !(typeof name === 'string' && NAME.test(name))) { problems.push(`map.${control}: a control's name like "speed", or null for nothing`); continue; }
     lines.push([control, name]);
   }
