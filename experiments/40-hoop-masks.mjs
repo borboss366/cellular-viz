@@ -40,8 +40,9 @@ uniform vec4 uFront[${NM}];   // the repaint's front (mask units), -, -, -
 uniform vec4 uCord[${NM}];    // the cord's pivot above the frame
 uniform vec3 uFrom[${4 * NM}];   // per mask: left, right, hoop, accent (linear)
 uniform vec3 uTo[${4 * NM}];
-uniform vec4 uLife[${NM}];   // reveal 0..1, cord 0..1, -, -
-uniform vec4 uDrop[${NM}];   // a drop: x, y, radius (0: none), stretch
+uniform vec4 uLife[${NM}];   // reveal 0..1, cord 0..1, splash 0..1 (the splat spreading), 1 while it spreads
+uniform vec4 uFlow[${NM}];   // the paint's turn round the hue wheel, the ripple's phase, -, -
+uniform vec4 uDrop[${NM}];   // a drop coming towards the viewer: x, y, radius (0: none), 0 when it is a splat
 uniform vec3 uDropC[${NM}];  // its colour (linear)
 out vec4 o;
 
@@ -68,12 +69,29 @@ vec3 lit(vec3 base, vec3 n) {
   float dl = max(dot(n, normalize(L_LAMP)), 0.0), dm = max(dot(n, normalize(L_MOON)), 0.0);
   return base * (0.2 + uLamp * 0.85 * dl * vec3(1.0, 0.84, 0.64) + 0.32 * dm * vec3(0.62, 0.76, 1.0));
 }
+// the paints turn round the hue wheel at their lightness, in Oklab (Björn Ottosson's matrices)
+vec3 toOklab(vec3 c) {
+  vec3 l = mat3(0.4122214708, 0.2119034982, 0.0883024619, 0.5363325363, 0.6806995451, 0.2817188376, 0.0514459929, 0.1073969566, 0.6299787005) * c;
+  l = pow(max(l, 0.0), vec3(1.0 / 3.0));
+  return mat3(0.2104542553, 1.9779984951, 0.0259040371, 0.7936177850, -2.4285922050, 0.7827717662, -0.0040720468, 0.4505937099, -0.8086757660) * l;
+}
+vec3 fromOklab(vec3 c) {
+  vec3 l = mat3(1.0, 1.0, 1.0, 0.3963377774, -0.1055613458, -0.0894841775, 0.2158037573, -0.0638541728, -1.2914855480) * c;
+  return mat3(4.0767416621, -1.2684380046, -0.0041960863, -3.3077115913, 2.6097574011, -0.7034186147, 0.2309699292, -0.3413193965, 1.7076147010) * (l * l * l);
+}
+vec3 hueRot(vec3 c, float turns) {
+  vec3 k = toOklab(c);
+  float a = 6.2831853 * turns, ca = cos(a), sa = sin(a);
+  k.yz = vec2(ca * k.y - sa * k.z, sa * k.y + ca * k.z);
+  return clamp(fromOklab(k), 0.0, 1.0);
+}
 // a mask's paint at q: the new paint inside the front, the old outside, a thin wet edge on the front while it runs
 vec3 paint(int m, int slot, vec2 q) {
   float f = uFront[m].x, r = length(q);
   vec3 c = mix(uTo[m * 4 + slot], uFrom[m * 4 + slot], smoothstep(f - 0.025, f + 0.025, r));
   float wet = (1.0 - step(${(M.FRONT.MAX - 1e-3).toFixed(4)}, f)) * exp(-pow((r - f) / 0.022, 2.0));
-  return c * (1.0 + 0.3 * wet);
+  // the colours flow: the whole mask's turn, and bands rippling out from the middle of the face
+  return hueRot(c, uFlow[m].x + 0.07 * sin(9.0 * r - uFlow[m].y)) * (1.0 + 0.3 * wet);
 }
 // the face plate: an egg, narrower at the chin
 float sdFace(vec2 p) { p.x *= 1.0 + 0.22 * smoothstep(0.05, -0.37, p.y); return sdEll(p, vec2(0.27, 0.37)); }
@@ -234,21 +252,34 @@ void main() {
       vec3 c2 = drawMask(m, uv, px, col);
       vec2 q = rot(uv - P.xy, -P.z) / s;
       float th = atan(q.y, q.x);
-      float edge = Lf.x * ${(M.MASK_R + 0.06).toFixed(3)} * (1.0 + (1.0 - Lf.x) * (0.12 * sin(5.0 * th + 2.0) + 0.08 * sin(9.0 * th - 1.3 * uTime)));
+      // a splat's edge: lobes and spikes that settle as it spreads
+      float lobes = 0.12 * sin(5.0 * th + 2.0 + float(m)) + 0.08 * sin(9.0 * th - 1.3 * uTime) + Lf.w * 0.3 * pow(max(0.0, sin(7.0 * th + 1.7 * float(m))), 8.0);
+      float edge = Lf.x * ${(M.MASK_R + 0.06).toFixed(3)} * (1.0 + (1.0 - Lf.x) * lobes);
       col = mix(col, c2, cover(length(q) - edge, 0.02));
       // while it forms or draws back, a wet rim of the drop's paint runs round its edge
       float rim = (1.0 - step(0.999, Lf.x)) * exp(-pow((length(q) - edge) / 0.035, 2.0)) * smoothstep(0.0, 0.15, Lf.x);
       col = mix(col, lit(uDropC[m], vec3(0.0, 0.0, 1.0)), 0.85 * rim);
     }
+    // the splat throws droplets out from where the drop hit, in its colour; they fly, shrink and are gone
+    if (Lf.w > 0.5) {
+      for (int j = 0; j < 9; j++) {
+        float h = hash12(vec2(float(j), float(m) * 7.0 + 3.0)), a = float(j) * 0.698 + 0.5 * h;
+        vec2 c = P.xy + vec2(cos(a), sin(a)) * s * (0.3 + (0.75 + 0.45 * h) * sqrt(Lf.z));
+        float rr = s * mix(0.045, 0.02, h) * (1.0 - 0.85 * Lf.z);
+        col = mix(col, lit(uDropC[m], vec3(0.0, 0.0, 1.0)), cover(length(uv - c) - rr, px) * (1.0 - Lf.z * Lf.z));
+      }
+    }
     if (Dp.z > 0.0) {
-      // a drop: round below, drawn to a point above; stretched as it falls, flattened as it lands
-      vec2 p = uv - Dp.xy; p.y /= Dp.w; p.x *= sqrt(Dp.w);
-      float r0 = Dp.z, up = clamp(p.y / (2.0 * r0), 0.0, 1.0);
-      float d = length(vec2(p.x / max(1.0 - 0.9 * up, 0.08), p.y * (p.y > 0.0 ? 0.5 : 1.0))) - r0;
-      vec3 nn = normalize(vec3(p.x, p.y * 0.6, r0 * 0.9));
-      vec3 dc = lit(uDropC[m], nn);
-      dc += vec3(1.0, 0.95, 0.9) * 0.55 * exp(-dot(p - vec2(-0.35, 0.3) * r0, p - vec2(-0.35, 0.3) * r0) / (0.02 * r0 * r0));   // a glint
-      col = mix(col, dc, cover(d * min(1.0, 1.0 / Dp.w), px));
+      // a drop coming at the viewer: a lit sphere with a glint; on the glass (w 0) a flat splat that shrinks into the mask
+      vec2 p = uv - Dp.xy;
+      float r0 = Dp.z, d = length(p) - r0;
+      vec3 nn = normalize(vec3(p, sqrt(max(r0 * r0 - dot(p, p), 0.0)) + 1e-4));
+      vec3 dc = Dp.w > 0.5 ? lit(uDropC[m], nn) * 1.1 : lit(uDropC[m], vec3(0.0, 0.0, 1.0));
+      vec2 g = p - vec2(-0.35, 0.35) * r0;
+      dc += vec3(1.0, 0.95, 0.9) * 0.5 * Dp.w * exp(-dot(g, g) / (0.03 * r0 * r0));   // the glint
+      // a soft shadow where it will land, darker as it comes near
+      col *= 1.0 - 0.35 * Dp.w * smoothstep(0.0, 1.0, r0 / (${M.LIFE.DROP_R.toFixed(3)} * s)) * exp(-dot(p + vec2(0.04, -0.06) * s, p + vec2(0.04, -0.06) * s) / (4.0 * r0 * r0 + 1e-4));
+      col = mix(col, dc, cover(d, px));
     }
   }
   o = vec4(col, 1.0);
@@ -278,10 +309,10 @@ export function createScene() {
   let gl = null, W = 0, H = 0, progs = null, T = null, floatOk = false, scale = 0.5;
   const U = { pose: new Float32Array(4 * NM), style: new Float32Array(4 * NM), front: new Float32Array(4 * NM), cord: new Float32Array(4 * NM),
     from: new Float32Array(12 * NM), to: new Float32Array(12 * NM),
-    life: new Float32Array(4 * NM), drop: new Float32Array(4 * NM), dropC: new Float32Array(3 * NM) };
+    life: new Float32Array(4 * NM), drop: new Float32Array(4 * NM), dropC: new Float32Array(3 * NM), flow: new Float32Array(4 * NM) };
   const st = {
     seed: 1, masks: [], paint: [], spring: M.springCreate(), onset: M.onsetCreate(), prevBeats: null, lastT: null, act: 0, snow: [0, 0, 0],
-    lastRepaint: 0, kickN: 0, pending: 0, queue: [], section: 0, gen: [], style: [], phase: [], births: 0, deaths: 0,
+    lastRepaint: 0, kickN: 0, pending: 0, queue: [], section: 0, gen: [], style: [], phase: [], flow: [], births: 0, deaths: 0,
     triggerLog: [], triggerEnv: [0], frames: 0, metrics: {}, view: null,
     kicks: 0, kicksFromEnergy: 0, repaints: 0, kickRepaints: 0, idleRepaints: 0, triggerRepaints: 0, bobPeak: 0, swingPeak: 0, hueTurns: 0,
   };
@@ -337,7 +368,7 @@ export function createScene() {
     st.masks = M.masksOf(st.seed);
     const hue = M.sectionHue(0, 4, st.seed);
     st.paint = st.masks.map(mk => M.paintCreate(M.paletteOf(st.seed, mk.i, 0, hue)));
-    st.gen = st.masks.map(() => null); st.style = st.masks.map(mk => ({ ...mk, hue: 0 })); st.phase = st.masks.map(() => null);
+    st.gen = st.masks.map(() => null); st.style = st.masks.map(mk => ({ ...mk, hue: 0 })); st.phase = st.masks.map(() => null); st.flow = st.masks.map(() => M.flowCreate());
     st.spring = M.springCreate(); st.onset = M.onsetCreate();
     st.prevBeats = null; st.lastT = null; st.lastRepaint = null; st.kickN = 0; st.pending = 0; st.queue = []; st.section = 0;
   }
@@ -398,8 +429,8 @@ export function createScene() {
     const lifeB = Number.isFinite(ctl.qaLifeAt) ? ctl.qaLifeAt : b;
     const lives = st.masks.map(mk => M.lifeOf(lifeB, bpb, mk));
     lives.forEach((L, i) => {
-      if (L.g !== st.gen[i]) { st.gen[i] = L.g; st.style[i] = M.styleOf(st.seed, st.masks[i], L.g); st.paint[i] = M.paintCreate(M.dropPalette(st.style[i].hue)); }
-      if (L.phase !== st.phase[i]) { if (st.phase[i] !== null && L.phase === 'bloom') st.births++; if (st.phase[i] !== null && L.phase === 'drip') st.deaths++; st.phase[i] = L.phase; }
+      if (L.g !== st.gen[i]) { st.gen[i] = L.g; st.style[i] = M.styleOf(st.seed, st.masks[i], L.g); st.paint[i] = M.paintCreate(M.dropPalette(st.style[i].hue)); st.flow[i] = M.flowCreate(); }
+      if (L.phase !== st.phase[i]) { if (st.phase[i] !== null && L.phase === 'bloom') st.births++; if (st.phase[i] !== null && L.phase === 'away') st.deaths++; st.phase[i] = L.phase; }
     });
     // the repaints, of living masks only (not while one is still in its drop's colour): a kick on the paint knob's beat
     // repaints the mask whose bar it is, else the next living one (every living mask at the top); the button repaints
@@ -421,6 +452,9 @@ export function createScene() {
     if (st.queue.length) { st.queue = st.queue.filter(i => lives[i].live && !repaint(i, M.FRONT.TRIGGER_S, hue)); st.lastRepaint = tNow; }
     if (tNow - st.lastRepaint >= M.FRONT.IDLE_S && repaintOne(M.FRONT.IDLE_DUR_S)) { st.idleRepaints++; st.lastRepaint = tNow; }
     st.triggerEnv[0] *= Math.exp(-dt / 0.3);
+    // the colours flow all the time; the kick pushes them on
+    const fRate = M.flowRate(ctl.paint);
+    for (const F of st.flow) M.flowStep(F, dt, bpm / 60, bpb, fRate, amp);
     for (const P of st.paint) M.paintStep(P, dt);
     // ?qaFront= (0..1 of the way out): every mask held mid-repaint, for stills of the front and the box's variant
     if (Number.isFinite(ctl.qaFront)) {
@@ -435,9 +469,10 @@ export function createScene() {
       swingNow = Math.max(swingNow, Math.abs(angle));
       U.pose.set([p.x, p.y, p.angle, p.s], 4 * i);
       U.style.set([sty.spokes, sty.eyes, sty.mouth, flick * (i === 1 ? 1 : 1.2)], 4 * i);
-      U.life.set([L.reveal, L.cord, 0, 0], 4 * i);
+      U.life.set([L.reveal, L.cord, L.splash, L.phase === 'bloom' ? 1 : 0], 4 * i);
+      U.flow.set([st.flow[i].turns % 1, 2 * Math.PI * ((((b / 2) % 1) + 1) % 1), 0, 0], 4 * i);
       U.drop.set(L.drop ? [L.drop.x, L.drop.y, L.drop.r, L.drop.stretch] : [0, 0, 0, 1], 4 * i);
-      U.dropC.set(P.to[0], 3 * i);
+      U.dropC.set(M.hueTurn(P.to[0], st.flow[i].turns), 3 * i);
       U.front.set([P.front, 0, 0, 0], 4 * i);
       U.cord.set([p.pivot[0], p.pivot[1], 0, 0], 4 * i);
       for (let s = 0; s < 4; s++) { U.from.set(P.from[s], 12 * i + 3 * s); U.to.set(P.to[s], 12 * i + 3 * s); }
@@ -457,7 +492,7 @@ export function createScene() {
     gl.uniform3f(su.uSnow, st.snow[0], st.snow[1], st.snow[2]);
     gl.uniform4fv(su.uPose, U.pose); gl.uniform4fv(su.uStyle, U.style); gl.uniform4fv(su.uFront, U.front); gl.uniform4fv(su.uCord, U.cord);
     gl.uniform3fv(su.uFrom, U.from); gl.uniform3fv(su.uTo, U.to);
-    gl.uniform4fv(su.uLife, U.life); gl.uniform4fv(su.uDrop, U.drop); gl.uniform3fv(su.uDropC, U.dropC);
+    gl.uniform4fv(su.uLife, U.life); gl.uniform4fv(su.uFlow, U.flow); gl.uniform4fv(su.uDrop, U.drop); gl.uniform3fv(su.uDropC, U.dropC);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target.fbo : null); gl.viewport(0, 0, fw, fh);
     const fp = progs.final, fu = fp.u; gl.useProgram(fp.p);
@@ -473,7 +508,7 @@ export function createScene() {
     st.metrics = { act: st.act, w, kicks: st.kicks, kicksFromEnergy: st.kicksFromEnergy, repaints: st.repaints, kickRepaints: st.kickRepaints,
       idleRepaints: st.idleRepaints, triggerRepaints: st.triggerRepaints, fronts, bob, bobPeak: st.bobPeak, swingNow, swingPeak: st.swingPeak,
       swayAmp: amp0, every: rate.every, all: rate.all, hue, section: sec, hueTurns: st.hueTurns, masks: NM, active: who,
-      alive: lives.filter(L => L.reveal > 0).length, drops: lives.filter(L => L.drop).length, births: st.births, deaths: st.deaths, phases: lives.map(L => L.phase),
+      alive: lives.filter(L => L.reveal > 0).length, drops: lives.filter(L => L.drop).length, births: st.births, deaths: st.deaths, phases: lives.map(L => L.phase), flowRate: fRate, flowKick: Math.max(...st.flow.map(F => F.kv)),
       beat: { g: BT.g, kick: BT.kick, now: bob } };
   }
 
@@ -533,7 +568,7 @@ export const HOST = {
     get masks() {
       const m = S.metrics || {}, v = S.view || {};
       return { act: m.act, w: m.w, kicks: m.kicks, kicksFromEnergy: m.kicksFromEnergy, repaints: m.repaints, kickRepaints: m.kickRepaints,
-        idleRepaints: m.idleRepaints, triggerRepaints: m.triggerRepaints, fronts: m.fronts, alive: m.alive, drops: m.drops, births: m.births, deaths: m.deaths, phases: m.phases, bob: m.bob, bobPeak: m.bobPeak, swingPeak: m.swingPeak,
+        idleRepaints: m.idleRepaints, triggerRepaints: m.triggerRepaints, fronts: m.fronts, alive: m.alive, drops: m.drops, births: m.births, deaths: m.deaths, phases: m.phases, flowRate: m.flowRate, flowKick: m.flowKick, bob: m.bob, bobPeak: m.bobPeak, swingPeak: m.swingPeak,
         swayAmp: m.swayAmp, every: m.every, all: m.all, hue: m.hue, section: m.section, hueTurns: m.hueTurns, masks: m.masks, active: m.active, beats: v.beats,
         knobs: knobsOf(params, ['paint', 'sway']), controls: state.ctlNow };
     },

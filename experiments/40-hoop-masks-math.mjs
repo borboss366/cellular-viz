@@ -132,33 +132,36 @@ export const srgbToLinear = c => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.05
 
 // ---- a mask's life (the user, 17 Dec: "a blue color drop drops on the screen and turns into a mask that later changes
 // color and disappears ... does not have to be blue only"). Each mask place runs a 12-bar life, the three a third of
-// the way apart so one is always arriving while the others live: a drop of one colour falls in the last beat before
-// its bar and lands on the downbeat; over two beats it spreads into the mask, painted all in the drop's colour; it
-// keeps that colour for a while, then the kicks repaint it; after its tenth bar it draws back into a drop of its
-// last colour and drips off the bottom of the frame. A pure function of the beat, so a seek lands in the right place.
-export const LIFE = { BARS: 12, OFFSET_BARS: [0, 4, 8], FALL_BEATS: 1, BLOOM_BEATS: 2, HOLD_BEATS: 6, END_BARS: 10, SHRINK_BEATS: 2, DRIP_BEATS: 1.5,
-  TOP: 1.18, BOTTOM: -1.25, DROP_R: 0.13 };
+// the way apart so one is always arriving while the others live. A drop of one colour pours onto the screen (the user,
+// 17 Dec: "pour onto the screen rather than parallel to it"): it comes out of the distance towards the viewer over the
+// two beats before its bar, growing as it nears, and splats on the glass on the downbeat; over two beats the splat
+// spreads into the mask, all in the drop's colour; its colours flow from then on and the kicks repaint it; after its
+// tenth bar it draws back into a drop that goes away into the distance. A pure function of the beat, so a seek
+// lands in the right place.
+export const LIFE = { BARS: 12, OFFSET_BARS: [0, 4, 8], FALL_BEATS: 2, BLOOM_BEATS: 2, HOLD_BEATS: 4, END_BARS: 10, SHRINK_BEATS: 2, AWAY_BEATS: 1.5,
+  FAR: 0.12, ARC: 0.22, DROP_R: 0.22 };
 const easeOut = k => 1 - (1 - k) ** 3;
 export function lifeOf(beats, bpb, mask) {
   const B = Math.max(1, bpb), len = LIFE.BARS * B, x = beats - LIFE.OFFSET_BARS[mask.i % LIFE.OFFSET_BARS.length] * B;
   const g = Math.floor(x / len), u = x - g * len, land = B, end = LIFE.END_BARS * B, r0 = LIFE.DROP_R * mask.s;
-  const out = { g, u, phase: 'empty', reveal: 0, cord: 0, drop: null, live: false };
+  const out = { g, u, phase: 'empty', reveal: 0, cord: 0, drop: null, live: false, splash: 0 };
   if (u >= land - LIFE.FALL_BEATS && u < land) {
-    const k = (u - (land - LIFE.FALL_BEATS)) / LIFE.FALL_BEATS;   // falls, faster and longer as it goes
-    out.phase = 'fall'; out.drop = { x: mask.x, y: lerp(LIFE.TOP, mask.y, k * k), r: r0, stretch: 1 + 0.7 * k };
+    const k = (u - (land - LIFE.FALL_BEATS)) / LIFE.FALL_BEATS;   // comes towards the viewer: its size goes as 1 / distance
+    const z = lerp(1 / LIFE.FAR, 1, k);
+    out.phase = 'fall'; out.drop = { x: mask.x, y: mask.y + LIFE.ARC * mask.s * (1 - k * k), r: r0 / z, stretch: 1, k };
   } else if (u >= land && u < land + LIFE.BLOOM_BEATS) {
     const k = (u - land) / LIFE.BLOOM_BEATS;   // the drop flattens and spreads into the mask
-    out.phase = 'bloom'; out.reveal = easeOut(k); out.cord = k;
-    out.drop = { x: mask.x, y: mask.y, r: r0 * (1 - k), stretch: 1 - 0.45 * k };
+    out.phase = 'bloom'; out.reveal = easeOut(k); out.cord = k; out.splash = k;
+    out.drop = { x: mask.x, y: mask.y, r: r0 * (1 - k) * 1.3, stretch: 0, k };
   } else if (u >= land + LIFE.BLOOM_BEATS && u < end) {
     out.phase = u < land + LIFE.HOLD_BEATS ? 'hold' : 'live'; out.reveal = 1; out.cord = 1; out.live = out.phase === 'live';
   } else if (u >= end && u < end + LIFE.SHRINK_BEATS) {
     const k = (u - end) / LIFE.SHRINK_BEATS;   // the mask draws back into a drop
     out.phase = 'shrink'; out.reveal = 1 - k * k; out.cord = 1 - k;
-    out.drop = { x: mask.x, y: mask.y, r: r0 * k, stretch: 1 };
-  } else if (u >= end + LIFE.SHRINK_BEATS && u < end + LIFE.SHRINK_BEATS + LIFE.DRIP_BEATS) {
-    const k = (u - end - LIFE.SHRINK_BEATS) / LIFE.DRIP_BEATS;   // and drips off the bottom
-    out.phase = 'drip'; out.drop = { x: mask.x, y: lerp(mask.y, LIFE.BOTTOM, k * k), r: r0, stretch: 1 + 0.7 * k };
+    out.drop = { x: mask.x, y: mask.y, r: r0 * k, stretch: 1, k };
+  } else if (u >= end + LIFE.SHRINK_BEATS && u < end + LIFE.SHRINK_BEATS + LIFE.AWAY_BEATS) {
+    const k = (u - end - LIFE.SHRINK_BEATS) / LIFE.AWAY_BEATS;   // and goes away into the distance
+    out.phase = 'away'; out.drop = { x: mask.x, y: mask.y + LIFE.ARC * mask.s * k * k, r: r0 / lerp(1, 1 / LIFE.FAR, k * k), stretch: 1, k };
   }
   return out;
 }
@@ -169,3 +172,23 @@ export function styleOf(seed, mask, g) {
 }
 // the drop's paint: the whole mask in the drop's colour, the accent a pale clay tinted with it
 export const dropPalette = hue => [paintOf(hue), paintOf(hue), paintOf(hue), paintOf(hue, PAINT.ACCENT_L, PAINT.ACCENT_C)];
+
+// ---- the colours flow all the time (the user, 17 Dec: "the color needs to change all the time on the masks"): every
+// paint turns round the hue wheel at its lightness, a quarter of the wheel a bar at the default; the kick pushes the
+// turn on (a velocity that decays), and bands ripple out over each mask. A new life starts from its drop's colour.
+export const FLOW = { RATE: [0.08, 0.25, 0.6], KICK: 0.05, KICK_CAP: 0.09, DECAY_S: 0.45 };
+// the paint knob also sets the flow: turns a bar, slow … quick
+export const flowRate = k => { const x = Number.isFinite(k) ? clamp01(k) : 0.5; return x <= 0.5 ? lerp(FLOW.RATE[0], FLOW.RATE[1], 2 * x) : lerp(FLOW.RATE[1], FLOW.RATE[2], 2 * x - 1); };
+export const flowCreate = () => ({ turns: 0, kv: 0 });
+// one step: dt seconds at bps beats a second; kickAmp the kick's strength this frame (beat terms applied)
+export function flowStep(F, dt, bps, bpb, rate, kickAmp) {
+  const d = Math.max(0, dt);
+  F.kv = F.kv * Math.exp(-d / FLOW.DECAY_S) + (kickAmp > 0 ? Math.min(FLOW.KICK_CAP, FLOW.KICK * kickAmp) / FLOW.DECAY_S : 0);
+  F.turns = (F.turns + (rate * bps / Math.max(1, bpb) + F.kv) * d) % 4096;
+  return F;
+}
+// a colour turned round the hue wheel at its own lightness (the shader does the same per pixel)
+export function hueTurn(rgb, turns) {
+  const [L, a, b] = linearToOklab(rgb), c = Math.cos(2 * Math.PI * turns), s = Math.sin(2 * Math.PI * turns);
+  return oklabToLinear(L, c * a - s * b, s * a + c * b).map(v => clampN(v, 0, 1));
+}
