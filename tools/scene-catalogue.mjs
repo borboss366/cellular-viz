@@ -120,7 +120,7 @@ export async function catalogue() {
       id: s, layout: 'host', page: 'scene.html', query: { s },
       title: titleOf(names.get(s), adapter, s), line: lineOf(src),
       controls: controls ? controls.map(c => ({ name: c.name, label: c.label, kind: c.kind, ...(c.values ? { values: c.values } : {}),
-        ...(c.default !== undefined ? { default: c.default } : {}), on: placeOf(c.name) })) : null,
+        ...(c.default !== undefined ? { default: c.default } : {}), ...(c.amount === true ? { amount: true } : {}), on: placeOf(c.name) })) : null,
       options: optionsOf(adapter, mod),
       seen: showHosted.has(s), still: stillOf(s),
     });

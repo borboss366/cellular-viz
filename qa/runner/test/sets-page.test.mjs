@@ -91,8 +91,25 @@ test('read-only (a pin): nothing changes and nothing is dirty', () => {
   const m = P.createModel(CAT);
   m.load({ name: 'home', scenes: [{ s: '32-crab-walk' }, { s: '13-flow-lab' }] }, { readOnly: true });
   assert.equal(m.readOnly, true);
-  assert.deepEqual([m.add('32-crab-walk'), m.remove(0), m.move(0, 1), m.setOption(1, 'preset', 'ink'), m.clear()], [false, false, false, false, false]);
+  assert.deepEqual([m.add('32-crab-walk'), m.remove(0), m.move(0, 1), m.setOption(1, 'preset', 'ink'), m.clear(), m.setMap(0, { knob1: 'x' })], [false, false, false, false, false, false]);
   assert.equal(m.entries.length, 2); assert.equal(m.dirty, false);
+});
+
+test('setMap (stage 5): one entry only, a new object; the others as loaded; undefined takes the map away', () => {
+  const m = P.createModel(CAT);
+  const hodge = { s: '16-hodge-kaleidoscope', map: { fader4: 'dive' } }, crab = { s: '32-crab-walk' };
+  m.load({ name: 'home', scenes: [hodge, crab, { s: '32-crab-walk' }] }, { as: 'home' });
+  assert.ok(m.setMap(1, { knob12: 'crowd' }));
+  assert.deepEqual(m.entries[1].entry, { s: '32-crab-walk', map: { knob12: 'crowd' } });
+  assert.equal(crab.map, undefined, 'the loaded object is not changed');
+  assert.deepEqual(m.entries[2].entry, { s: '32-crab-walk' }, 'the same scene again keeps its own (no) map');
+  assert.equal(m.entries[0].entry, hodge, 'untouched: the very object loaded');
+  assert.equal(m.dirty, true);
+  assert.ok(m.setMap(0, undefined));
+  assert.deepEqual(m.entries[0].entry, { s: '16-hodge-kaleidoscope' }, 'back: no map key');
+  assert.equal(m.setMap(9, {}), false, 'no such entry');
+  assert.ok(P.cards(CAT).find(c => c.id === '16-hodge-kaleidoscope').controls.length > 0, 'a card carries its controls');
+  assert.equal(P.cards(CAT).find(c => c.id === '13-flow-lab').controls, null);
 });
 
 test('clear: every entry out at once, marked unsaved; a small set from the show set, then Save as', () => {
@@ -243,8 +260,12 @@ test('sets.html: ASCII only, the logic from sets-page.mjs, never posts on a chan
   assert.match(html, /readOnly: st\.pinned \|\| !st\.server/, 'no page server: the set is read-only, as the page says (#538 review)');
   assert.ok(!/loading\s*=\s*'lazy'/.test(html), 'stills load at once, so "loaded" can prove them (#538 review)');
   assert.match(html, /<button id="clear"/, 'a Clear button (#538 review)');
-  for (const f of ['experiments/sets-page.mjs']) assert.ok(!/[^\x00-\x7f]/.test(read(f)), `${f}: ASCII`);
-  assert.ok(!/\.postMessage\(|new WebSocket|localStorage/.test(read('experiments/sets-page.mjs')));
+  assert.match(html, /import \* as MAP from '\.\/sets-map\.mjs'/, 'stage 5: the mapping from sets-map.mjs (map.js layoutOf, sets.mjs checkMap)');
+  for (const id of ['entry', 'pic', 'ctls', 'entryBack', 'slotA', 'slotB', 'mapWarn']) assert.match(html, new RegExp(`id="${id}"`), `#${id}`);
+  assert.match(html, /fixed layout, cannot be remapped/);
+  assert.ok(!/\b(layoutOf|checkMap|takes)\(/.test(html), 'no rule of map.js written again on the page');
+  for (const f of ['experiments/sets-page.mjs', 'experiments/sets-map.mjs']) assert.ok(!/[^\x00-\x7f]/.test(read(f)), `${f}: ASCII`);
+  for (const f of ['experiments/sets-page.mjs', 'experiments/sets-map.mjs']) assert.ok(!/\.postMessage\(|new WebSocket|localStorage|fetch\(/.test(read(f).replace(/^\s*\/\/.*$/gm, '').replace(/f = globalThis\.fetch|await f\(/g, '')), `${f}: sends and stores nothing`);
   for (const f of ['experiments/clock-conductor.html', 'experiments/stage-monitor.html'])
     assert.match(read(f), /<a id="setsLink"[^>]* href="sets\.html" target="_blank" rel="noopener"/, `${f}: the Sets link`);
 });

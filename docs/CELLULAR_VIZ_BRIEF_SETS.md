@@ -195,6 +195,15 @@ stage 2 here.
    (17 Dec): a Clear button; with no page server the set is read-only
    too; the pin line names `show` as well.
 5. **The mapping on the page**, with the picture of the controller.
+   **Built 17 Dec** (`experiments/sets-map.mjs`: the picture and the
+   short lists from host/map.js `layoutOf` and sets.mjs `checkMap`,
+   nothing written again; the entry opens under its own row in the
+   set). The map keeps only the differences from the scene's own
+   layout; "back" removes it. The picture is the same for slot A and
+   slot B (the map names the slot's own places); an A | B switch shows
+   the device's column numbers. The catalogue now carries a control's
+   `amount` mark, without which the page and the server placed the
+   amount range on a knob where the scene host puts it on fader3.
 6. The made press table and the display.
 
 Each stage is its own pull request, with the independent review.

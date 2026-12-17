@@ -459,6 +459,7 @@
           "label": "density",
           "kind": "range",
           "default": 0.5,
+          "amount": true,
           "on": [
             "fader3"
           ]
@@ -934,6 +935,7 @@
           "label": "density",
           "kind": "range",
           "default": 0.5,
+          "amount": true,
           "on": [
             "fader3"
           ]
@@ -1108,6 +1110,7 @@
           "label": "crowd",
           "kind": "range",
           "default": 0.5,
+          "amount": true,
           "on": [
             "fader3"
           ]
@@ -1201,6 +1204,7 @@
           "label": "crowd",
           "kind": "range",
           "default": 0.6,
+          "amount": true,
           "on": [
             "fader3"
           ]

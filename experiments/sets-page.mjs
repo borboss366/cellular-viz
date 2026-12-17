@@ -10,7 +10,7 @@
 //   previewUrl(card, options)   the scene's address for the preview: its own query and options, then PREVIEW_RIG over
 //                               them (the metronome, no audio input, no relay, muted, the clean stage), so a preview
 //                               never joins the show's relay or shared clock and never sends anything to the stage
-//   createModel(catalogue)      the set being built: load, add, remove, move, clear, setOption, text, dirty
+//   createModel(catalogue)      the set being built: load, add, remove, move, clear, setOption, setMap, text, dirty
 //   saveSet / useSet            the server calls; useSet saves first when there are unsaved changes, and uses nothing
 //                               when the save is refused
 //   refusalLines(status, body)  a refusal in words, every reason as the server gave it
@@ -33,6 +33,8 @@ export function cards(catalogue) {
     layout: c.layout, page: c.page, query: c.query || {},
     // a fixed page's listed values (Flow Lab's preset): the one option the page lets you pick
     options: Array.isArray(c.options) ? c.options : [],
+    // stage 5: the declared controls a hosted scene's map places (null: none declared, a fixed layout)
+    controls: Array.isArray(c.controls) ? c.controls : null,
     choices: c.layout === 'fixed' ? (c.options || []).filter(o => Array.isArray(o.values) && o.values.length > 1).map(o => ({ name: o.name, values: o.values.slice() })) : [],
   }));
 }
@@ -99,6 +101,15 @@ export function createModel(catalogue) {
       if (value === null) delete options[opt]; else options[opt] = value;
       const next = { ...old };
       if (Object.keys(options).length) next.options = options; else delete next.options;
+      entries[i] = { key: entries[i].key, entry: next };
+      return true;
+    },
+    // stage 5: the entry's map as the page made it (sets-map.mjs place: differences only); undefined: no map, the
+    // scene's own layout. A new object for that entry only, the rest kept as loaded
+    setMap(i, map) {
+      if (readOnly || !entries[i]) return false;
+      const next = { ...entries[i].entry };
+      if (map === undefined) delete next.map; else next.map = map;
       entries[i] = { key: entries[i].key, entry: next };
       return true;
     },
