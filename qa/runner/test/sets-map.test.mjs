@@ -133,6 +133,34 @@ test('a hand-written clash and a place the slot does not own: marked on the pict
   assert.deepEqual(M.place(ctl, { knob2: 'dive', fader4: 'dive', fader1: 'glint' }, 'spin', 'knob9'), { knob2: 'dive', knob9: 'spin' });
 });
 
+test('#549 review: "not mapped" from wherever the control is now; a control with no place of its own leaves no hole', () => {
+  let n = 0;
+  for (const sc of HOSTED) for (const c of sc.controls) {
+    const free = M.choices(sc.controls, undefined, c.name).find(x => x.place === null);
+    for (const x of M.choices(sc.controls, undefined, c.name)) {
+      if (!x.place) continue;
+      const from = M.choices(sc.controls, x.map, c.name).find(y => y.place === null);
+      assert.equal(!!from, !!free, `${sc.id}: ${c.name} on ${x.place}: "not mapped" as from its own place`);
+      if (from && Object.values(x.map || {}).every(v => v === c.name)) { n++; assert.deepEqual(from.map, free.map, `${sc.id}: ${c.name} from ${x.place}: the same map as from its own place`); }
+    }
+  }
+  assert.ok(n > 50, `moved then unmapped: ${n}`);
+  const ctl = HODGE.controls;
+  assert.deepEqual(M.place(ctl, { button3: 'nextShape' }, 'nextShape', null), { button1: null }, 'moved off its place, then not mapped');
+  assert.deepEqual(M.place(ctl, { fader4: 'beat' }, 'beat', null), { fader2: null });
+  const psy = CAT.scenes.find(s => s.id === '39-psy-pulse').controls;
+  const lone = psy.find(c => c.on.length === 0 && (c.kind === 'action' || c.kind === 'switch' || c.kind === 'choice'));
+  assert.ok(lone, 'a control with no place of its own');
+  const on4 = M.place(psy, undefined, lone.name, 'button4');
+  assert.equal(M.place(psy, on4, lone.name, null), undefined, `${lone.name} back off button4: no map, no hole`);
+});
+
+test('#549 review: a problem goes to the key its line names, never to a place named in the reason\'s text', () => {
+  const v = M.view(HODGE.controls, { slider1: 'dive' });
+  assert.deepEqual(v.cells.flat().filter(c => c.problem).map(c => c.place), [], 'nothing on the picture is marked');
+  assert.deepEqual(v.outside.map(o => [o.place, !!o.problem]), [['slider1', true]], 'slider1 beside it, with its reason');
+});
+
 test('the same scene twice keeps two maps (the module never shares or changes a map it is given)', () => {
   const a = { fader4: 'dive' }, before = JSON.stringify(a);
   const b = M.place(HODGE.controls, a, 'glint', 'knob9');

@@ -29,8 +29,9 @@ import { checkMap } from './sets.mjs';
 export const LEVEL = 'fader1';
 export const PLACES = [...KNOBS, ...FADERS, ...BUTTONS];
 export const ROWS = [KNOBS.slice(0, 4), KNOBS.slice(4, 8), KNOBS.slice(8, 12), [LEVEL, ...FADERS], BUTTONS];
-const PLACE_IN = /\b(knob\d+|fader\d+|button\d+|pad)\b/;
-const QUOTED = /"([a-z][a-zA-Z0-9]*)"/;
+// checkMap's reasons start with the line they are about: 'map: <key> ...', 'map.<key>: ...', or 'map: "<name>" ...'
+// for a name on two places. Only that start is read (#549 review: a reason may list places, "knob1-knob12", in its text)
+const KEY_AT = /^map(?:: |\.)([^\s":]+)/, NAME_AT = /^map: "([^"]+)"/;
 
 export const remappable = card => !!card && card.layout === 'host' && Array.isArray(card.controls) && card.controls.length > 0;
 export const columns = slot => (slot === 'B' ? [5, 6, 7, 8] : [1, 2, 3, 4]);
@@ -46,8 +47,8 @@ export function view(controls, map) {
   const byName = new Map(controls.map(c => [c.name, c]));
   const at = new Map();   // place -> its first problem
   for (const p of problems) {
-    const m = PLACE_IN.exec(p), q = QUOTED.exec(p);
-    const where = m ? [m[1]] : q ? Object.keys(map || {}).filter(k => map[k] === q[1]) : [];
+    const k = KEY_AT.exec(p), q = NAME_AT.exec(p), keys = Object.keys(map || {});
+    const where = k && keys.includes(k[1]) ? [k[1]] : q ? keys.filter(x => map[x] === q[1]) : [];
     for (const w of where) if (!at.has(w)) at.set(w, p);
   }
   const cells = ROWS.map(row => row.map(place => {
@@ -60,13 +61,14 @@ export function view(controls, map) {
   return { layout: lay, own: base, cells, outside, problems };
 }
 
-// control n on place p (null: on none). The lines that named n go, p takes n; then every line that changes nothing
-// in the resulting layout is dropped, one at a time in the map's order
+// control n on place p (null: on none). The lines that named n go, p takes n; on none, the places n is left on once
+// its lines are gone (its own place, if it has one) are emptied (#549 review: not the places it was on before). Then
+// every line that changes nothing in the resulting layout is dropped, one at a time in the map's order
 export function place(controls, map, n, p) {
   const next = {};
   for (const [k, v] of Object.entries(map || {})) if (v !== n) next[k] = v;
   if (p) next[p] = n;
-  else for (const [k, v] of Object.entries(layout(controls, map))) if (v === n) next[k] = null;
+  else for (const [k, v] of Object.entries(layout(controls, next))) if (v === n) next[k] = null;
   const want = layout(controls, next);
   for (const k of Object.keys(next)) {
     const trial = { ...next }; delete trial[k];
