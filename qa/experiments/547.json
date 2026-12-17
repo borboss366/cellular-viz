@@ -2,7 +2,7 @@
   "version": 1,
   "id": "40-hoop-masks",
   "page": "scene",
-  "note": "40 Hoop Masks, on the scene host: scene.html?s=40-hoop-masks, knobs beat 1, paint 2, sway 3 (the box has no controller: the variants set them through ?paint= / ?sway=). Three carved masks in hoops with feathered sticks, hung on cords in a snowy night; each kick repaints the mask whose bar it is (a front of new paint at the same Oklab lightness spreads from the face's middle) and bobs the masks (a spring). front holds every mask mid-repaint (?qaFront=0.5) so a still shows the front. Stills: both ends of the beat, paint and sway knobs, no-beat (?qaConfidence=0). Shared passes: the defaults only (g1). The default pass is off because scene.html with no ?s= is not a scene.",
+  "note": "40 Hoop Masks, on the scene host: scene.html?s=40-hoop-masks, knobs beat 1, paint 2, sway 3 (the box has no controller: the variants set them through ?paint= / ?sway=). Three carved masks in hoops with feathered sticks, hung on cords in a snowy night; each kick repaints the mask whose bar it is (a front of new paint at the same Oklab lightness spreads from the face's middle) and bobs the masks (a spring). Each mask is born from a falling drop of one colour (any hue), spreads out of it, lives 10 bars and drips away again; the three places a third of a life apart. front holds the whole masks mid-repaint (?qaFront=0.3, the front across the face); drop / bloom / drip hold every life at beats 3.6 / 4.5 / 42.6 (?qaLifeAt=) for stills of a drop falling, a mask forming, one dripping away so a still shows the front. Stills: both ends of the beat, paint and sway knobs, no-beat (?qaConfidence=0). Shared passes: the defaults only (g1). The default pass is off because scene.html with no ?s= is not a scene.",
   "params": {
     "s": "40-hoop-masks",
     "capture": "1",
@@ -71,7 +71,25 @@
     {
       "name": "front",
       "params": {
-        "qaFront": 0.5
+        "qaFront": 0.3
+      }
+    },
+    {
+      "name": "drop",
+      "params": {
+        "qaLifeAt": 3.6
+      }
+    },
+    {
+      "name": "bloom",
+      "params": {
+        "qaLifeAt": 4.5
+      }
+    },
+    {
+      "name": "drip",
+      "params": {
+        "qaLifeAt": 42.6
       }
     }
   ],
@@ -97,7 +115,11 @@
     "masks": "__qa.masks && __qa.masks.masks !== undefined && __qa.masks.masks !== null ? __qa.masks.masks : -1",
     "all": "__qa.masks && __qa.masks.all ? 1 : 0",
     "bobCap": "__qa.comfort ? __qa.comfort.BOB_MAX : -1",
-    "capture": "__qa.capture && __qa.capture.on ? 1 : 0"
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
+    "alive": "__qa.masks && __qa.masks.alive !== undefined && __qa.masks.alive !== null ? __qa.masks.alive : -1",
+    "drops": "__qa.masks && __qa.masks.drops !== undefined && __qa.masks.drops !== null ? __qa.masks.drops : -1",
+    "births": "__qa.masks && __qa.masks.births !== undefined && __qa.masks.births !== null ? __qa.masks.births : -1",
+    "deaths": "__qa.masks && __qa.masks.deaths !== undefined && __qa.masks.deaths !== null ? __qa.masks.deaths : -1"
   },
   "gates": [
     {
@@ -131,7 +153,10 @@
         "paint1",
         "sway0",
         "sway1",
-        "front"
+        "front",
+        "drop",
+        "bloom",
+        "drip"
       ],
       "name": "no knob turned: g 1"
     },
@@ -195,7 +220,10 @@
         "nobeat",
         "sway0",
         "sway1",
-        "front"
+        "front",
+        "drop",
+        "bloom",
+        "drip"
       ],
       "name": "paint knob untouched: every beat"
     },
@@ -249,15 +277,33 @@
         "nobeat",
         "paint0",
         "paint1",
-        "front"
+        "front",
+        "drop",
+        "bloom",
+        "drip"
       ],
       "name": "sway knob untouched: 0.05 rad"
     },
     {
       "metric": "value.fronts",
-      "equals": 3,
       "variant": "front",
-      "name": "?qaFront=0.5: every mask held mid-repaint"
+      "name": "?qaFront=0.3: the whole masks held mid-repaint, the front across the face",
+      "min": 2
+    },
+    {
+      "metric": "value.drops",
+      "min": 1,
+      "variant": [
+        "drop",
+        "bloom",
+        "drip"
+      ],
+      "name": "?qaLifeAt: a drop falling, a mask forming from it, a mask dripping away"
+    },
+    {
+      "metric": "value.alive",
+      "min": 2,
+      "name": "at least two masks on the wall"
     }
   ],
   "testSet": {

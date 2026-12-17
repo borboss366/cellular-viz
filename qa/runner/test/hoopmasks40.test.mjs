@@ -75,6 +75,47 @@ test('40 paint knob and whose bar: every bar … every beat … all masks; left,
   assert.equal(M.activeMask(-3, 4), 0);
 });
 
+
+// ---------------------------------------------------------------- a mask's life
+test('40 life: a drop falls from above the frame onto the downbeat, spreads into the mask, lives, draws back and drips away', () => {
+  const mk = M.masksOf(1)[1], B = 4, off = M.LIFE.OFFSET_BARS[1] * B;
+  const at = u => M.lifeOf(off + u, B, mk);
+  const seen = [];
+  for (let u = 0; u < M.LIFE.BARS * B; u += 0.05) { const p = at(u).phase; if (seen[seen.length - 1] !== p) seen.push(p); }
+  assert.deepEqual(seen, ['empty', 'fall', 'bloom', 'hold', 'live', 'shrink', 'drip', 'empty']);
+  const f0 = at(B - 1 + 1e-6), f1 = at(B - 1e-6);
+  assert.ok(f0.drop.y > 1 && close(f1.drop.y, mk.y, 1e-3), `falls from ${f0.drop.y.toFixed(2)} to the mask's centre`);
+  assert.equal(at(B).phase, 'bloom', 'it lands on the downbeat');
+  let prev = -1;
+  for (let u = B; u < B + M.LIFE.BLOOM_BEATS; u += 0.05) { const L = at(u); assert.ok(L.reveal >= prev && L.drop); prev = L.reveal; }
+  assert.equal(at(B + M.LIFE.BLOOM_BEATS).reveal, 1);
+  assert.equal(at(B + M.LIFE.BLOOM_BEATS).live, false, 'it keeps its drop colour for a while');
+  assert.equal(at(B + M.LIFE.HOLD_BEATS).live, true);
+  const d = at(M.LIFE.END_BARS * B + M.LIFE.SHRINK_BEATS + M.LIFE.DRIP_BEATS - 1e-6);
+  assert.ok(d.phase === 'drip' && d.drop.y < -1, 'it drips off the bottom');
+  assert.equal(at(M.LIFE.BARS * B - 0.01).g + 1, M.lifeOf(off + M.LIFE.BARS * B + 0.01, B, mk).g, 'then a new life');
+});
+
+test('40 lives: at every moment at least two masks are whole and one can be repainted; the drops never touch a mask', () => {
+  const ms = M.masksOf(1);
+  for (let b = 0; b < 3 * M.LIFE.BARS * 4; b += 0.1) {
+    const L = ms.map(mk => M.lifeOf(b, 4, mk));
+    assert.ok(L.filter(x => x.reveal === 1).length >= 2, `beat ${b.toFixed(1)}: ${L.map(x => x.phase)}`);
+    assert.ok(L.some(x => x.live), `beat ${b.toFixed(1)}: none to repaint`);
+    L.forEach((x, i) => { if (x.phase === 'fall' || x.phase === 'drip') for (const o of ms) if (o.i !== i) assert.ok(Math.abs(x.drop.x - o.x) > 0.68 * o.s * 0.9 + x.drop.r, 'a drop falls clear of the other masks'); });
+  }
+});
+
+test('40 lives: each life its own mask and drop colour, any hue; the drop\'s paint is the mask\'s first paint', () => {
+  const mk = M.masksOf(3)[0], styles = Array.from({ length: 40 }, (_, g) => M.styleOf(3, mk, g));
+  assert.ok(new Set(styles.map(s_ => `${s_.spokes}${s_.eyes}${s_.mouth}`)).size >= 6, 'the masks differ from life to life');
+  const hues = styles.map(s_ => s_.hue);
+  for (const q of [0, 0.25, 0.5, 0.75]) assert.ok(hues.some(h => h >= q && h < q + 0.25), `a drop in each quarter of the wheel (${q})`);
+  assert.deepEqual(M.styleOf(3, mk, 5), M.styleOf(3, mk, 5));
+  const p = M.dropPalette(0.6);
+  assert.deepEqual(p[0], p[1]); assert.deepEqual(p[0], p[2]); assert.deepEqual(p[0], M.paintOf(0.6));
+});
+
 // ---------------------------------------------------------------- the kick
 test('40 bob: a kick drops the masks and flings the feathers within 0.15 s, they rebound and settle; capped; a long frame is safe', () => {
   const S_ = M.springCreate(); M.springKick(S_, 1);
@@ -171,6 +212,7 @@ test('40 scene: a repaint a kick on the bar\'s mask, a bob, no-beat, silence rep
   assert.equal(m.kickRepaints, 64, 'every kick repaints at the default');
   assert.ok(m.bobPeak > 0.1 && m.bobPeak <= M.BOUNCE.CAP, `bob ${m.bobPeak}`);
   assert.equal(m.hueTurns, 1, 'a new section at beat 64, a new hue');
+  assert.ok(m.births >= 3 && m.deaths >= 3, `masks born from drops and gone again: ${m.births} births, ${m.deaths} deaths`);
   // no-beat: the music's own kicks repaint
   const r0 = m.repaints;
   m = run(sc, 300, { t0: 40, beats0: 100, w: 0, kicks: false, energy: f => ({ kick: 0.9 * Math.exp(-(f % 30) / 9), level: 0.5, bands: {} }) });
@@ -196,7 +238,9 @@ test('40 scene: the paint knob\'s ends, the repaint button, g 0 repaints without
   assert.equal(m.every, 4); assert.equal(m.kickRepaints, 4, 'once a bar'); sc.dispose();
   sc = createScene(); sc.init(gl, { width: 960, height: 540 });
   m = run(sc, 8 * 30, { beats0: 0.5, ctl: { paint: 1 } });
-  assert.ok(m.all && m.repaints === 3 * m.kickRepaints && m.kickRepaints === 8, `all masks on every kick: ${m.repaints}`);
+  // every living mask on every kick (the left one is still being born, the middle one draws back at beat 8)
+  const living = [1, 2, 3, 4, 5, 6, 7, 8].reduce((n, b) => n + M.masksOf(1).filter(mk => M.lifeOf(b, 4, mk).live).length, 0);
+  assert.ok(m.all && m.kickRepaints === 8 && m.repaints === living, `every living mask on every kick: ${m.repaints} of ${living}`);
   assert.equal(sc.press(1), true); assert.equal(sc.press(2), false);
   m = run(sc, 40, { kicks: false, t0: 20, beats0: 50 });
   assert.equal(m.triggerRepaints, 1); assert.equal(sc.trigger('repaint'), true); sc.dispose();
@@ -207,7 +251,7 @@ test('40 scene: the paint knob\'s ends, the repaint button, g 0 repaints without
   m = run(sc, 8 * 30, { g: 3, beats0: 0.5 }); assert.equal(m.beat.kick, M.BEAT.KICK_CAP); assert.ok(m.bobPeak <= M.BOUNCE.CAP + 1e-12); sc.dispose();
   sc = createScene(); sc.init(gl, { width: 1920, height: 1080, seed: 3 });
   m = run(sc, 120, { ctl: { qaFront: 0.5 } });
-  assert.equal(m.fronts, 3, 'every mask held mid-repaint');
+  assert.ok(m.fronts >= 2, `every fully formed mask held mid-repaint: ${m.fronts}`);
   for (const [sway, a] of [[0, 0], [1, M.SWAY.TOP], [0.5, M.SWAY.MID]]) assert.equal(run(sc, 2, { ctl: { sway } }).swayAmp, a);
   assert.deepEqual(sc.qa.view.render, [960, 540], 'drawn at the render scale');
   sc.setRenderScale(1); run(sc, 1); assert.deepEqual(sc.qa.view.render, [1920, 1080]);
@@ -297,7 +341,7 @@ test('40 host: ?paint / ?sway aliases, ?beatGain, ?qaFront holds the fronts, no-
   for (let i = 0; i < 20; i++) a.win.tick();
   const q = a.win.__qa.masks;
   assert.equal(q.every, 1); assert.equal(q.all, true); assert.equal(q.swayAmp, 0); assert.equal(a.win.__qa.beat.g, 0);
-  assert.equal(q.fronts, 3);
+  assert.ok(q.fronts >= 2, `the fully formed masks held mid-repaint: ${q.fronts}`);
   a.host.dispose();
   const n = await boot('&qaConfidence=0');
   for (let i = 0; i < 3; i++) n.win.tick();

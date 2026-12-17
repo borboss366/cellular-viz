@@ -1,6 +1,7 @@
 // 40 · Hoop Masks: the scene as a #85 module (init / resize / frame / press / release / dispose / reset, qa), hosted
 // by scene-host.js with no page of its own: scene.html?s=40-hoop-masks. Its adapter is the HOST export at the end.
-// The look (.claude/skills/webgl-scene/SKILL.md, section 1):
+// The look (.claude/skills/webgl-scene/SKILL.md, section 1). Each mask is born from a falling drop of one colour and
+// goes back to one (the user, 17 Dec; the life in 40-hoop-masks-math.mjs, LIFE):
 //   reference  arctic dance masks of carved wood: a face plate set inside one or two wooden hoops, sticks out from the
 //              outer hoop with a feather on each, a split face painted one colour on each side. Hung on cords in a dark
 //              snowy night with faint aurora. Masks, not people: hollow eyes and mouth (the snow shows through them), the
@@ -39,6 +40,9 @@ uniform vec4 uFront[${NM}];   // the repaint's front (mask units), -, -, -
 uniform vec4 uCord[${NM}];    // the cord's pivot above the frame
 uniform vec3 uFrom[${4 * NM}];   // per mask: left, right, hoop, accent (linear)
 uniform vec3 uTo[${4 * NM}];
+uniform vec4 uLife[${NM}];   // reveal 0..1, cord 0..1, -, -
+uniform vec4 uDrop[${NM}];   // a drop: x, y, radius (0: none), stretch
+uniform vec3 uDropC[${NM}];  // its colour (linear)
 out vec4 o;
 
 const float PI = 3.14159265;
@@ -82,12 +86,114 @@ float sdMouth(vec2 p, float type) {
   return sdEll(p, vec2(0.08, 0.055));
 }
 
+// one mask, drawn over col (no cord: main draws it, faded in with the mask's life)
+vec3 drawMask(int m, vec2 uv, float px, vec3 col) {
+  vec4 P = uPose[m], St = uStyle[m];
+  float s = P.w;
+  vec2 q = rot(uv - P.xy, -P.z) / s;
+  float qp = px / s;
+  if (length(q) > ${(M.MASK_R + 0.04).toFixed(3)}) return col;
+  vec3 behind = col;
+  // a soft shade behind the hoops, so the mask stands off the snow
+  col *= 1.0 - 0.45 * smoothstep(0.1, -0.15, sdEll(q, vec2(0.66, 0.74)));
+
+  // sticks out from the outer hoop, a feather at the end of each; the feathers flick on the kick, in turn
+  float n = St.x, th = atan(q.y, q.x), sector = floor(th / (2.0 * PI) * n + 0.5);
+  for (int j = -1; j <= 1; j++) {
+    float idx = sector + float(j), a = idx * 2.0 * PI / n + PI / n * 0.5;
+    vec2 dir = vec2(cos(a), sin(a));
+    if (dir.y > 0.93) continue;   // none where the cord ties on
+    float len = 0.1 + 0.1 * hash12(vec2(mod(idx, n), St.x + float(m) * 3.0));
+    vec2 base = onEll(dir, vec2(0.6, 0.68)), end = base + dir * len;
+    float rd = sdSeg(q, base, end) - 0.007;
+    col = mix(col, lit(WOOD, vec3(0.0, 0.0, 1.0)), cover(rd, qp));
+    float alt = mod(idx, 2.0) * 2.0 - 1.0;
+    vec2 fd = rot(dir, St.w * 0.55 * alt + 0.12 * alt), fc = end + fd * 0.09;
+    vec2 fq = vec2(dot(q - fc, fd), dot(q - fc, vec2(-fd.y, fd.x)));
+    float wdt = 0.03 * (1.0 - 0.35 * smoothstep(-0.1, 0.1, fq.x));
+    float fe = sdEll(fq, vec2(0.105, wdt));
+    vec3 fcol = mix(BONE, SOOT, smoothstep(0.05, 0.065, fq.x));            // a dark tip
+    fcol *= 0.75 + 0.25 * smoothstep(-wdt, wdt, fq.y * alt);                // one vane in the lamp's light
+    fcol = mix(fcol, fcol * 0.55, cover(abs(fq.y) - 0.004, qp) * step(fq.x, 0.055));   // the quill
+    col = mix(col, lit(fcol, vec3(0.0, 0.0, 1.0)), cover(fe, qp));
+  }
+  // the outer hoop: bare wood, round in section
+  float e2 = sdEll(q, vec2(0.6, 0.68)), h2 = abs(e2) - 0.022;
+  vec2 n2 = normalize(q / vec2(0.36, 0.46) + 1e-5);
+  float a2 = clamp(e2 / 0.022, -1.0, 1.0);
+  col = mix(col, lit(WOOD, normalize(vec3(n2 * a2, sqrt(1.0 - a2 * a2) + 0.1))), cover(h2, qp));
+  // four struts from the face to the outer hoop
+  for (int j = 0; j < 4; j++) {
+    float a = (float(j) + 0.5) * PI * 0.5 + (j == 0 || j == 3 ? -0.12 : 0.12);
+    vec2 dir = vec2(cos(a), sin(a));
+    float sd = sdSeg(q, onEll(dir, vec2(0.25, 0.34)), onEll(dir, vec2(0.6, 0.68))) - 0.013;
+    col = mix(col, lit(WOOD * 0.8, vec3(0.0, 0.0, 1.0)), cover(sd, qp));
+  }
+  // the inner hoop: painted, bound to the struts with dark cord in eight places
+  float e1 = sdEll(q, vec2(0.46, 0.54)), h1 = abs(e1) - 0.03;
+  float a1 = clamp(e1 / 0.03, -1.0, 1.0);
+  vec3 hc = paint(m, 2, q);
+  hc = mix(hc, WOOD_DARK, step(fract(th / (2.0 * PI) * 8.0 + 0.0625), 0.05));
+  col = mix(col, lit(hc, normalize(vec3(n2 * a1, sqrt(1.0 - a1 * a1) + 0.1))), cover(h1, qp));
+
+  // the face plate: its edge first (the wood's thickness, offset down and right), then the painted front
+  col = mix(col, WOOD_DARK * (0.6 + 0.4 * uLamp), cover(sdFace(q - vec2(0.016, -0.022)), qp));
+  float fdist = sdFace(q);
+  if (fdist < qp) {
+    vec2 ee = q / vec2(0.27, 0.37);
+    float hh = sqrt(max(0.0, 1.0 - dot(ee, ee)));
+    vec3 nrm = normalize(vec3(ee.x * 0.55, ee.y * 0.55, hh + 0.2));
+    vec3 pc = q.x < 0.0 ? paint(m, 0, q) : paint(m, 1, q);
+    vec3 fc = lit(pc, nrm);
+    fc = mix(fc, SOOT, cover(abs(q.x) - 0.005, qp) * step(q.y, 0.3));   // the line between the halves
+    // the nose: a carved ridge, a shadow on its right
+    float ny = smoothstep(-0.11, -0.06, q.y) * smoothstep(0.1, 0.03, q.y);
+    fc *= 1.0 - 0.45 * ny * exp(-pow((q.x - 0.03) / 0.014, 2.0));
+    fc += pc * 0.25 * ny * exp(-pow((q.x + 0.012) / 0.01, 2.0)) * uLamp;
+    // a small glint high on the plate
+    fc += vec3(0.9, 0.8, 0.65) * 0.12 * uLamp * pow(max(0.0, dot(nrm, normalize(vec3(-0.3, 0.25, 1.0)))), 40.0);
+    // cheek stripes in the hoop's paint, two under each eye
+    for (int j = 0; j < 4; j++) {
+      float x = (j < 2 ? -1.0 : 1.0) * (j % 2 == 0 ? 0.105 : 0.145);
+      float sd = sdSeg(q, vec2(x, -0.025), vec2(x * 1.05, -0.115)) - 0.009;
+      fc = mix(fc, lit(paint(m, 2, q), nrm), cover(sd, qp));
+    }
+    // the forehead dots, in the accent
+    for (int j = -2; j <= 2; j++) {
+      vec2 c = vec2(float(j) * 0.055, 0.235 - 0.012 * float(j * j));
+      fc = mix(fc, lit(paint(m, 3, q), nrm), cover(length(q - c) - 0.017, qp));
+    }
+    // eye rings in the accent, then the eyes: holes cut through, the snow behind, the wood's inside on their top edge
+    for (int j = -1; j <= 1; j += 2) {
+      vec2 ep = q - vec2(float(j) * 0.11, 0.075);
+      ep = rot(ep, -float(j) * 0.18);
+      fc = mix(fc, lit(paint(m, 3, q), nrm), cover(sdEye(ep / 1.55, St.y) * 1.55 - 0.004, qp));
+      float hole = sdEye(ep, St.y);
+      fc = mix(fc, WOOD_DARK, cover(hole, qp));
+      fc = mix(fc, behind * 0.55, cover(max(hole, sdEye(ep + vec2(0.0, 0.011), St.y)), qp));
+    }
+    // the mouth: a hole too; the open one has wooden pegs top and bottom
+    vec2 mp = q - vec2(0.0, -0.2);
+    float mh = sdMouth(mp, St.z);
+    fc = mix(fc, WOOD_DARK, cover(mh, qp));
+    fc = mix(fc, behind * 0.55, cover(max(mh, sdMouth(mp + vec2(0.0, 0.012), St.z)), qp));
+    if (St.z > 0.5) for (int j = -2; j <= 2; j++) {
+      for (int v = -1; v <= 1; v += 2) {
+        float pd = sdBox(mp - vec2(float(j) * 0.028, float(v) * 0.042), vec2(0.0075, 0.016)) - 0.003;
+        fc = mix(fc, lit(BONE * 0.8, vec3(0.0, 0.0, 1.0)), cover(max(pd, mh), qp));
+      }
+    }
+    col = mix(col, fc, cover(fdist, qp));
+  }
+  return col;
+}
+
 void main() {
   vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y * 2.0 * uFit;   // ±1 high, ±16/9 wide (fitted)
   float px = 2.0 * uFit / uRes.y;
 
   // ---- the night: near black above, a deep blue at the snow line, faint aurora curtains high up
-  vec3 col = mix(vec3(0.0012, 0.0016, 0.0045), vec3(0.003, 0.009, 0.022), smoothstep(0.9, -0.9, uv.y));
+  vec3 col = vec3(0.003, 0.009, 0.022) * smoothstep(0.35, -0.9, uv.y);   // true black down to a third of the way, then the snow line's blue
   float sway = fbm(vec2(uv.x * 0.6, uTime * 0.015));
   float bands = pow(0.5 + 0.5 * sin(uv.x * 4.2 + sway * 5.0 + uTime * 0.04), 3.0);
   float curtain = smoothstep(0.1, 0.75, uv.y) * (0.4 + 0.6 * fbm(vec2(uv.x * 2.2 + sway, uv.y * 5.0 - uTime * 0.06)));
@@ -111,109 +217,38 @@ void main() {
     }
   }
 
-  // ---- the masks: the small ones first, the middle one in front
+  // ---- the masks, the small ones first, the middle one in front. Each is born from a drop and goes back to one:
+  // its reveal (0..1) grows from the centre with a wobbling, liquid edge; the drop is drawn over it
   for (int k = 0; k < ${NM}; k++) {
     int m = k == 0 ? 0 : (k == 1 ? 2 : 1);
-    vec4 P = uPose[m], St = uStyle[m];
+    vec4 P = uPose[m], Lf = uLife[m], Dp = uDrop[m];
     float s = P.w;
-    // the cord from the pivot above to the top of the outer hoop
-    vec2 top = P.xy + rot(vec2(0.0, ${M.HOOP_TOP.toFixed(3)} * s), P.z);
-    float cd = sdSeg(uv, uCord[m].xy, top) - max(0.005 * s / 0.82, 0.75 * px);
-    col = mix(col, vec3(0.1, 0.075, 0.05), cover(cd, px));
-    vec2 q = rot(uv - P.xy, -P.z) / s;
-    float qp = px / s;
-    if (length(q) > ${(M.MASK_R + 0.04).toFixed(3)}) continue;
-    vec3 behind = col;
-    // a soft shade behind the hoops, so the mask stands off the snow
-    col *= 1.0 - 0.45 * smoothstep(0.1, -0.15, sdEll(q, vec2(0.66, 0.74)));
-
-    // sticks out from the outer hoop, a feather at the end of each; the feathers flick on the kick, in turn
-    float n = St.x, th = atan(q.y, q.x), sector = floor(th / (2.0 * PI) * n + 0.5);
-    for (int j = -1; j <= 1; j++) {
-      float idx = sector + float(j), a = idx * 2.0 * PI / n + PI / n * 0.5;
-      vec2 dir = vec2(cos(a), sin(a));
-      if (dir.y > 0.93) continue;   // none where the cord ties on
-      float len = 0.1 + 0.1 * hash12(vec2(mod(idx, n), St.x + float(m) * 3.0));
-      vec2 base = onEll(dir, vec2(0.6, 0.68)), end = base + dir * len;
-      float rd = sdSeg(q, base, end) - 0.007;
-      col = mix(col, lit(WOOD, vec3(0.0, 0.0, 1.0)), cover(rd, qp));
-      float alt = mod(idx, 2.0) * 2.0 - 1.0;
-      vec2 fd = rot(dir, St.w * 0.55 * alt + 0.12 * alt), fc = end + fd * 0.09;
-      vec2 fq = vec2(dot(q - fc, fd), dot(q - fc, vec2(-fd.y, fd.x)));
-      float wdt = 0.03 * (1.0 - 0.35 * smoothstep(-0.1, 0.1, fq.x));
-      float fe = sdEll(fq, vec2(0.105, wdt));
-      vec3 fcol = mix(BONE, SOOT, smoothstep(0.05, 0.065, fq.x));            // a dark tip
-      fcol *= 0.75 + 0.25 * smoothstep(-wdt, wdt, fq.y * alt);                // one vane in the lamp's light
-      fcol = mix(fcol, fcol * 0.55, cover(abs(fq.y) - 0.004, qp) * step(fq.x, 0.055));   // the quill
-      col = mix(col, lit(fcol, vec3(0.0, 0.0, 1.0)), cover(fe, qp));
+    if (Lf.y > 0.0) {
+      vec2 top = P.xy + rot(vec2(0.0, ${M.HOOP_TOP.toFixed(3)} * s), P.z);
+      // the cord comes down from the pivot as the mask forms, and goes up again as it draws back
+      vec2 low = mix(uCord[m].xy, top, Lf.y);
+      float cd = sdSeg(uv, uCord[m].xy, low) - max(0.005 * s / 0.82, 0.75 * px);
+      col = mix(col, vec3(0.1, 0.075, 0.05), cover(cd, px));
     }
-    // the outer hoop: bare wood, round in section
-    float e2 = sdEll(q, vec2(0.6, 0.68)), h2 = abs(e2) - 0.022;
-    vec2 n2 = normalize(q / vec2(0.36, 0.46) + 1e-5);
-    float a2 = clamp(e2 / 0.022, -1.0, 1.0);
-    col = mix(col, lit(WOOD, normalize(vec3(n2 * a2, sqrt(1.0 - a2 * a2) + 0.1))), cover(h2, qp));
-    // four struts from the face to the outer hoop
-    for (int j = 0; j < 4; j++) {
-      float a = (float(j) + 0.5) * PI * 0.5 + (j == 0 || j == 3 ? -0.12 : 0.12);
-      vec2 dir = vec2(cos(a), sin(a));
-      float sd = sdSeg(q, onEll(dir, vec2(0.25, 0.34)), onEll(dir, vec2(0.6, 0.68))) - 0.013;
-      col = mix(col, lit(WOOD * 0.8, vec3(0.0, 0.0, 1.0)), cover(sd, qp));
+    if (Lf.x > 0.0) {
+      vec3 c2 = drawMask(m, uv, px, col);
+      vec2 q = rot(uv - P.xy, -P.z) / s;
+      float th = atan(q.y, q.x);
+      float edge = Lf.x * ${(M.MASK_R + 0.06).toFixed(3)} * (1.0 + (1.0 - Lf.x) * (0.12 * sin(5.0 * th + 2.0) + 0.08 * sin(9.0 * th - 1.3 * uTime)));
+      col = mix(col, c2, cover(length(q) - edge, 0.02));
+      // while it forms or draws back, a wet rim of the drop's paint runs round its edge
+      float rim = (1.0 - step(0.999, Lf.x)) * exp(-pow((length(q) - edge) / 0.035, 2.0)) * smoothstep(0.0, 0.15, Lf.x);
+      col = mix(col, lit(uDropC[m], vec3(0.0, 0.0, 1.0)), 0.85 * rim);
     }
-    // the inner hoop: painted, bound to the struts with dark cord in eight places
-    float e1 = sdEll(q, vec2(0.46, 0.54)), h1 = abs(e1) - 0.03;
-    float a1 = clamp(e1 / 0.03, -1.0, 1.0);
-    vec3 hc = paint(m, 2, q);
-    hc = mix(hc, WOOD_DARK, step(fract(th / (2.0 * PI) * 8.0 + 0.0625), 0.05));
-    col = mix(col, lit(hc, normalize(vec3(n2 * a1, sqrt(1.0 - a1 * a1) + 0.1))), cover(h1, qp));
-
-    // the face plate: its edge first (the wood's thickness, offset down and right), then the painted front
-    col = mix(col, WOOD_DARK * (0.6 + 0.4 * uLamp), cover(sdFace(q - vec2(0.016, -0.022)), qp));
-    float fdist = sdFace(q);
-    if (fdist < qp) {
-      vec2 ee = q / vec2(0.27, 0.37);
-      float hh = sqrt(max(0.0, 1.0 - dot(ee, ee)));
-      vec3 nrm = normalize(vec3(ee.x * 0.55, ee.y * 0.55, hh + 0.2));
-      vec3 pc = q.x < 0.0 ? paint(m, 0, q) : paint(m, 1, q);
-      vec3 fc = lit(pc, nrm);
-      fc = mix(fc, SOOT, cover(abs(q.x) - 0.005, qp) * step(q.y, 0.3));   // the line between the halves
-      // the nose: a carved ridge, a shadow on its right
-      float ny = smoothstep(-0.11, -0.06, q.y) * smoothstep(0.1, 0.03, q.y);
-      fc *= 1.0 - 0.45 * ny * exp(-pow((q.x - 0.03) / 0.014, 2.0));
-      fc += pc * 0.25 * ny * exp(-pow((q.x + 0.012) / 0.01, 2.0)) * uLamp;
-      // a small glint high on the plate
-      fc += vec3(0.9, 0.8, 0.65) * 0.12 * uLamp * pow(max(0.0, dot(nrm, normalize(vec3(-0.3, 0.25, 1.0)))), 40.0);
-      // cheek stripes in the hoop's paint, two under each eye
-      for (int j = 0; j < 4; j++) {
-        float x = (j < 2 ? -1.0 : 1.0) * (j % 2 == 0 ? 0.105 : 0.145);
-        float sd = sdSeg(q, vec2(x, -0.025), vec2(x * 1.05, -0.115)) - 0.009;
-        fc = mix(fc, lit(paint(m, 2, q), nrm), cover(sd, qp));
-      }
-      // the forehead dots, in the accent
-      for (int j = -2; j <= 2; j++) {
-        vec2 c = vec2(float(j) * 0.055, 0.235 - 0.012 * float(j * j));
-        fc = mix(fc, lit(paint(m, 3, q), nrm), cover(length(q - c) - 0.017, qp));
-      }
-      // eye rings in the accent, then the eyes: holes cut through, the snow behind, the wood's inside on their top edge
-      for (int j = -1; j <= 1; j += 2) {
-        vec2 ep = q - vec2(float(j) * 0.11, 0.075);
-        ep = rot(ep, -float(j) * 0.18);
-        fc = mix(fc, lit(paint(m, 3, q), nrm), cover(sdEye(ep / 1.55, St.y) * 1.55 - 0.004, qp));
-        float hole = sdEye(ep, St.y);
-        fc = mix(fc, WOOD_DARK, cover(hole, qp));
-        fc = mix(fc, behind * 0.55, cover(max(hole, sdEye(ep + vec2(0.0, 0.011), St.y)), qp));
-      }
-      // the mouth: a hole too; the open one has wooden pegs top and bottom
-      vec2 mp = q - vec2(0.0, -0.2);
-      float mh = sdMouth(mp, St.z);
-      fc = mix(fc, WOOD_DARK, cover(mh, qp));
-      fc = mix(fc, behind * 0.55, cover(max(mh, sdMouth(mp + vec2(0.0, 0.012), St.z)), qp));
-      if (St.z > 0.5) for (int j = -2; j <= 2; j++) {
-        for (int v = -1; v <= 1; v += 2) {
-          float pd = sdBox(mp - vec2(float(j) * 0.028, float(v) * 0.042), vec2(0.0075, 0.016)) - 0.003;
-          fc = mix(fc, lit(BONE * 0.8, vec3(0.0, 0.0, 1.0)), cover(max(pd, mh), qp));
-        }
-      }
-      col = mix(col, fc, cover(fdist, qp));
+    if (Dp.z > 0.0) {
+      // a drop: round below, drawn to a point above; stretched as it falls, flattened as it lands
+      vec2 p = uv - Dp.xy; p.y /= Dp.w; p.x *= sqrt(Dp.w);
+      float r0 = Dp.z, up = clamp(p.y / (2.0 * r0), 0.0, 1.0);
+      float d = length(vec2(p.x / max(1.0 - 0.9 * up, 0.08), p.y * (p.y > 0.0 ? 0.5 : 1.0))) - r0;
+      vec3 nn = normalize(vec3(p.x, p.y * 0.6, r0 * 0.9));
+      vec3 dc = lit(uDropC[m], nn);
+      dc += vec3(1.0, 0.95, 0.9) * 0.55 * exp(-dot(p - vec2(-0.35, 0.3) * r0, p - vec2(-0.35, 0.3) * r0) / (0.02 * r0 * r0));   // a glint
+      col = mix(col, dc, cover(d * min(1.0, 1.0 / Dp.w), px));
     }
   }
   o = vec4(col, 1.0);
@@ -242,10 +277,11 @@ const SNOW = { SPEED: [0.11, 0.075, 0.05], WRAP: 4096 };   // uv units a second,
 export function createScene() {
   let gl = null, W = 0, H = 0, progs = null, T = null, floatOk = false, scale = 0.5;
   const U = { pose: new Float32Array(4 * NM), style: new Float32Array(4 * NM), front: new Float32Array(4 * NM), cord: new Float32Array(4 * NM),
-    from: new Float32Array(12 * NM), to: new Float32Array(12 * NM) };
+    from: new Float32Array(12 * NM), to: new Float32Array(12 * NM),
+    life: new Float32Array(4 * NM), drop: new Float32Array(4 * NM), dropC: new Float32Array(3 * NM) };
   const st = {
     seed: 1, masks: [], paint: [], spring: M.springCreate(), onset: M.onsetCreate(), prevBeats: null, lastT: null, act: 0, snow: [0, 0, 0],
-    lastRepaint: 0, kickN: 0, pending: 0, queue: [], section: 0,
+    lastRepaint: 0, kickN: 0, pending: 0, queue: [], section: 0, gen: [], style: [], phase: [], births: 0, deaths: 0,
     triggerLog: [], triggerEnv: [0], frames: 0, metrics: {}, view: null,
     kicks: 0, kicksFromEnergy: 0, repaints: 0, kickRepaints: 0, idleRepaints: 0, triggerRepaints: 0, bobPeak: 0, swingPeak: 0, hueTurns: 0,
   };
@@ -301,6 +337,7 @@ export function createScene() {
     st.masks = M.masksOf(st.seed);
     const hue = M.sectionHue(0, 4, st.seed);
     st.paint = st.masks.map(mk => M.paintCreate(M.paletteOf(st.seed, mk.i, 0, hue)));
+    st.gen = st.masks.map(() => null); st.style = st.masks.map(mk => ({ ...mk, hue: 0 })); st.phase = st.masks.map(() => null);
     st.spring = M.springCreate(); st.onset = M.onsetCreate();
     st.prevBeats = null; st.lastT = null; st.lastRepaint = null; st.kickN = 0; st.pending = 0; st.queue = []; st.section = 0;
   }
@@ -356,37 +393,51 @@ export function createScene() {
     M.springStep(st.spring, dt);
     st.bobPeak = Math.max(st.bobPeak, st.spring.x);
 
-    // the repaints: a kick on the paint knob's beat repaints the mask whose bar it is (every mask at the top); the
-    // button repaints all; nothing for 8 s repaints the bar's mask slowly
-    const who = M.activeMask(b, bpb);
+    // each mask's life: a new life is a new mask (its sticks, eyes, mouth) painted all in its drop's colour
+    // ?qaLifeAt= (a beat): every life held where it is at that beat, for stills of a drop, a bloom, a drip
+    const lifeB = Number.isFinite(ctl.qaLifeAt) ? ctl.qaLifeAt : b;
+    const lives = st.masks.map(mk => M.lifeOf(lifeB, bpb, mk));
+    lives.forEach((L, i) => {
+      if (L.g !== st.gen[i]) { st.gen[i] = L.g; st.style[i] = M.styleOf(st.seed, st.masks[i], L.g); st.paint[i] = M.paintCreate(M.dropPalette(st.style[i].hue)); }
+      if (L.phase !== st.phase[i]) { if (st.phase[i] !== null && L.phase === 'bloom') st.births++; if (st.phase[i] !== null && L.phase === 'drip') st.deaths++; st.phase[i] = L.phase; }
+    });
+    // the repaints, of living masks only (not while one is still in its drop's colour): a kick on the paint knob's beat
+    // repaints the mask whose bar it is, else the next living one (every living mask at the top); the button repaints
+    // all; nothing for 8 s repaints one slowly
+    const who = M.activeMask(b, bpb), order = [who, (who + 1) % NM, (who + 2) % NM];
+    const repaintOne = (durS) => { for (const i of order) if (lives[i].live && repaint(i, durS, hue)) return true; return false; };
     if (nk > 0 || fromEnergy) {
       const k = nk > 0 ? Math.floor(b + 1e-6) : st.kickN;
       st.kickN++;
       if (((k % rate.every) + rate.every) % rate.every === 0) {
         let any = false;
-        for (const i of rate.all ? [0, 1, 2] : [who]) any = repaint(i, M.kickDur(bpm), hue) || any;
+        if (rate.all) { for (let i = 0; i < NM; i++) if (lives[i].live) any = repaint(i, M.kickDur(bpm), hue) || any; }
+        else any = repaintOne(M.kickDur(bpm));
         if (any) { st.kickRepaints++; st.lastRepaint = tNow; }
       }
     }
     // the button: every mask, each as soon as its own running front is done
     if (st.pending > 0) { st.pending = 0; st.queue = [0, 1, 2]; st.triggerRepaints++; st.triggerEnv[0] = 1; }
-    if (st.queue.length) { st.queue = st.queue.filter(i => !repaint(i, M.FRONT.TRIGGER_S, hue)); st.lastRepaint = tNow; }
-    if (tNow - st.lastRepaint >= M.FRONT.IDLE_S && repaint(who, M.FRONT.IDLE_DUR_S, hue)) { st.idleRepaints++; st.lastRepaint = tNow; }
+    if (st.queue.length) { st.queue = st.queue.filter(i => lives[i].live && !repaint(i, M.FRONT.TRIGGER_S, hue)); st.lastRepaint = tNow; }
+    if (tNow - st.lastRepaint >= M.FRONT.IDLE_S && repaintOne(M.FRONT.IDLE_DUR_S)) { st.idleRepaints++; st.lastRepaint = tNow; }
     st.triggerEnv[0] *= Math.exp(-dt / 0.3);
     for (const P of st.paint) M.paintStep(P, dt);
     // ?qaFront= (0..1 of the way out): every mask held mid-repaint, for stills of the front and the box's variant
     if (Number.isFinite(ctl.qaFront)) {
-      st.paint.forEach((P, i) => { if (P.n === 0) M.paintStart(P, M.paletteOf(st.seed, i, 1, hue), 1e9); P.front = Math.min(M.FRONT.MAX - 1e-3, M.FRONT.MAX * M.clamp01(ctl.qaFront)); });
+      st.paint.forEach((P, i) => { if (lives[i].reveal < 1) return; if (P.n === 0) M.paintStart(P, M.paletteOf(st.seed, i, 1, hue), 1e9); P.front = Math.min(M.FRONT.MAX - 1e-3, M.FRONT.MAX * M.clamp01(ctl.qaFront)); });
     }
 
     // poses: each mask swings on its cord; the kick's spring drops them a little and flings the feathers
     const bob = st.spring.x, flick = Math.max(0, st.spring.x);
     let swingNow = 0;
     for (let i = 0; i < NM; i++) {
-      const mk = st.masks[i], angle = M.swingOf(b, bpb, mk, amp0, st.act), p = M.poseOf(mk, angle, bob), P = st.paint[i];
+      const mk = st.masks[i], L = lives[i], sty = st.style[i], angle = M.swingOf(b, bpb, mk, amp0, st.act) * L.cord, p = M.poseOf(mk, angle, bob), P = st.paint[i];
       swingNow = Math.max(swingNow, Math.abs(angle));
       U.pose.set([p.x, p.y, p.angle, p.s], 4 * i);
-      U.style.set([mk.spokes, mk.eyes, mk.mouth, flick * (i === 1 ? 1 : 1.2)], 4 * i);
+      U.style.set([sty.spokes, sty.eyes, sty.mouth, flick * (i === 1 ? 1 : 1.2)], 4 * i);
+      U.life.set([L.reveal, L.cord, 0, 0], 4 * i);
+      U.drop.set(L.drop ? [L.drop.x, L.drop.y, L.drop.r, L.drop.stretch] : [0, 0, 0, 1], 4 * i);
+      U.dropC.set(P.to[0], 3 * i);
       U.front.set([P.front, 0, 0, 0], 4 * i);
       U.cord.set([p.pivot[0], p.pivot[1], 0, 0], 4 * i);
       for (let s = 0; s < 4; s++) { U.from.set(P.from[s], 12 * i + 3 * s); U.to.set(P.to[s], 12 * i + 3 * s); }
@@ -406,6 +457,7 @@ export function createScene() {
     gl.uniform3f(su.uSnow, st.snow[0], st.snow[1], st.snow[2]);
     gl.uniform4fv(su.uPose, U.pose); gl.uniform4fv(su.uStyle, U.style); gl.uniform4fv(su.uFront, U.front); gl.uniform4fv(su.uCord, U.cord);
     gl.uniform3fv(su.uFrom, U.from); gl.uniform3fv(su.uTo, U.to);
+    gl.uniform4fv(su.uLife, U.life); gl.uniform4fv(su.uDrop, U.drop); gl.uniform3fv(su.uDropC, U.dropC);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target.fbo : null); gl.viewport(0, 0, fw, fh);
     const fp = progs.final, fu = fp.u; gl.useProgram(fp.p);
@@ -421,6 +473,7 @@ export function createScene() {
     st.metrics = { act: st.act, w, kicks: st.kicks, kicksFromEnergy: st.kicksFromEnergy, repaints: st.repaints, kickRepaints: st.kickRepaints,
       idleRepaints: st.idleRepaints, triggerRepaints: st.triggerRepaints, fronts, bob, bobPeak: st.bobPeak, swingNow, swingPeak: st.swingPeak,
       swayAmp: amp0, every: rate.every, all: rate.all, hue, section: sec, hueTurns: st.hueTurns, masks: NM, active: who,
+      alive: lives.filter(L => L.reveal > 0).length, drops: lives.filter(L => L.drop).length, births: st.births, deaths: st.deaths, phases: lives.map(L => L.phase),
       beat: { g: BT.g, kick: BT.kick, now: bob } };
   }
 
@@ -469,17 +522,18 @@ export const HOST = {
   title: '40 · Hoop Masks', hudName: '40 hoop masks', surface: 'masks',
   theme: { text: '#ece4dc', h3: '#d9822b', label: '#cfc9bb', border: '#2a2018', button: '#0d0a08', on: '#2a1c10', onBorder: '#d9822b', link: '#7fc8e8' },
   drop: [16, 0], lanes: ['kick'], knobs: { paint: 2, sway: 3 }, macroAliases: ['paint', 'sway'], detail: [],
-  // ?qaFront= (0..1): every mask held mid-repaint, the front that far out, for stills and the box's variant
+  // ?qaFront= (0..1): every living mask held mid-repaint, the front that far out; ?qaLifeAt= (a beat): every mask's
+  // life held at that beat (a drop falling, a mask forming, one drawing back): for stills and the box's variants
   setup({ num }) {
-    const qf = num('qaFront', 0, 1);
-    return () => ({ qaFront: Number.isFinite(qf) ? qf : undefined });
+    const qf = num('qaFront', 0, 1), ql = num('qaLifeAt', 0, 1e6);
+    return () => ({ qaFront: Number.isFinite(qf) ? qf : undefined, qaLifeAt: Number.isFinite(ql) ? ql : undefined });
   },
   hud: (m, v) => ` · mask ${['left', 'middle', 'right'][v.active] || '-'} · repaints ${m.repaints} · every ${m.every}${m.all ? ' (all)' : ''} · beat ${m.w.toFixed(2)}`,
   qa: ({ S, params, state }) => ({
     get masks() {
       const m = S.metrics || {}, v = S.view || {};
       return { act: m.act, w: m.w, kicks: m.kicks, kicksFromEnergy: m.kicksFromEnergy, repaints: m.repaints, kickRepaints: m.kickRepaints,
-        idleRepaints: m.idleRepaints, triggerRepaints: m.triggerRepaints, fronts: m.fronts, bob: m.bob, bobPeak: m.bobPeak, swingPeak: m.swingPeak,
+        idleRepaints: m.idleRepaints, triggerRepaints: m.triggerRepaints, fronts: m.fronts, alive: m.alive, drops: m.drops, births: m.births, deaths: m.deaths, phases: m.phases, bob: m.bob, bobPeak: m.bobPeak, swingPeak: m.swingPeak,
         swayAmp: m.swayAmp, every: m.every, all: m.all, hue: m.hue, section: m.section, hueTurns: m.hueTurns, masks: m.masks, active: m.active, beats: v.beats,
         knobs: knobsOf(params, ['paint', 'sway']), controls: state.ctlNow };
     },

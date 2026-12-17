@@ -129,3 +129,43 @@ export function poseOf(mask, angle, bob) {
   return { x: mask.x + Math.sin(angle) * len, y: PIVOT_Y - Math.cos(angle) * len - drop, angle, s: mask.s, pivot: [mask.x, PIVOT_Y] };
 }
 export const srgbToLinear = c => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+
+// ---- a mask's life (the user, 17 Dec: "a blue color drop drops on the screen and turns into a mask that later changes
+// color and disappears ... does not have to be blue only"). Each mask place runs a 12-bar life, the three a third of
+// the way apart so one is always arriving while the others live: a drop of one colour falls in the last beat before
+// its bar and lands on the downbeat; over two beats it spreads into the mask, painted all in the drop's colour; it
+// keeps that colour for a while, then the kicks repaint it; after its tenth bar it draws back into a drop of its
+// last colour and drips off the bottom of the frame. A pure function of the beat, so a seek lands in the right place.
+export const LIFE = { BARS: 12, OFFSET_BARS: [0, 4, 8], FALL_BEATS: 1, BLOOM_BEATS: 2, HOLD_BEATS: 6, END_BARS: 10, SHRINK_BEATS: 2, DRIP_BEATS: 1.5,
+  TOP: 1.18, BOTTOM: -1.25, DROP_R: 0.13 };
+const easeOut = k => 1 - (1 - k) ** 3;
+export function lifeOf(beats, bpb, mask) {
+  const B = Math.max(1, bpb), len = LIFE.BARS * B, x = beats - LIFE.OFFSET_BARS[mask.i % LIFE.OFFSET_BARS.length] * B;
+  const g = Math.floor(x / len), u = x - g * len, land = B, end = LIFE.END_BARS * B, r0 = LIFE.DROP_R * mask.s;
+  const out = { g, u, phase: 'empty', reveal: 0, cord: 0, drop: null, live: false };
+  if (u >= land - LIFE.FALL_BEATS && u < land) {
+    const k = (u - (land - LIFE.FALL_BEATS)) / LIFE.FALL_BEATS;   // falls, faster and longer as it goes
+    out.phase = 'fall'; out.drop = { x: mask.x, y: lerp(LIFE.TOP, mask.y, k * k), r: r0, stretch: 1 + 0.7 * k };
+  } else if (u >= land && u < land + LIFE.BLOOM_BEATS) {
+    const k = (u - land) / LIFE.BLOOM_BEATS;   // the drop flattens and spreads into the mask
+    out.phase = 'bloom'; out.reveal = easeOut(k); out.cord = k;
+    out.drop = { x: mask.x, y: mask.y, r: r0 * (1 - k), stretch: 1 - 0.45 * k };
+  } else if (u >= land + LIFE.BLOOM_BEATS && u < end) {
+    out.phase = u < land + LIFE.HOLD_BEATS ? 'hold' : 'live'; out.reveal = 1; out.cord = 1; out.live = out.phase === 'live';
+  } else if (u >= end && u < end + LIFE.SHRINK_BEATS) {
+    const k = (u - end) / LIFE.SHRINK_BEATS;   // the mask draws back into a drop
+    out.phase = 'shrink'; out.reveal = 1 - k * k; out.cord = 1 - k;
+    out.drop = { x: mask.x, y: mask.y, r: r0 * k, stretch: 1 };
+  } else if (u >= end + LIFE.SHRINK_BEATS && u < end + LIFE.SHRINK_BEATS + LIFE.DRIP_BEATS) {
+    const k = (u - end - LIFE.SHRINK_BEATS) / LIFE.DRIP_BEATS;   // and drips off the bottom
+    out.phase = 'drip'; out.drop = { x: mask.x, y: lerp(mask.y, LIFE.BOTTOM, k * k), r: r0, stretch: 1 + 0.7 * k };
+  }
+  return out;
+}
+// each life its own mask (sticks, eyes, mouth) and its own drop colour
+export function styleOf(seed, mask, g) {
+  const u = k => unit(seed * 977 + mask.i, 104729 * (g + 1000) + k);
+  return { spokes: [10, 12, 14][Math.floor(u(2) * 3)], eyes: u(3) < 0.5 ? 0 : 1, mouth: u(4) < 0.5 ? 0 : 1, hue: u(5) };
+}
+// the drop's paint: the whole mask in the drop's colour, the accent a pale clay tinted with it
+export const dropPalette = hue => [paintOf(hue), paintOf(hue), paintOf(hue), paintOf(hue, PAINT.ACCENT_L, PAINT.ACCENT_C)];
