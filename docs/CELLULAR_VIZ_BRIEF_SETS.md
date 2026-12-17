@@ -191,7 +191,7 @@ stage 2 here.
    stays, as the server allows); the pin is a command to copy, the
    server runs no git from a click; options are picked only from a
    fixed page's listed values (Flow Lab's preset); "kept seen" gives
-   the line for the show set's pull request. After the user's test
+   the line for the show set's pull request. From #538's reviews
    (17 Dec): a Clear button; with no page server the set is read-only
    too; the pin line names `show` as well.
 5. **The mapping on the page**, with the picture of the controller.
