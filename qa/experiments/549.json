@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "id": "00-sets-mapping",
+  "page": "sets",
+  "note": "Sets brief stage 5 (docs/CELLULAR_VIZ_BRIEF_SETS.md): the mapping on the sets page, served the way the box serves pages (no conductor: the show set, read-only). plain: no entry open. neon: ?open=6 opens the show set's Neon Lines (its map: shapeRate on knob2): the picture of the slot's half (19 places and the level), every placed control's label written on its place, shapeRate on knob2, no problem, the menus shown but off (read-only). flow: ?open=14 opens Flow Lab, a fixed page: 'fixed layout, cannot be remapped', no menus. The page is not a scene: no flash or light gates; the scenes it previews keep their own.",
+  "params": {},
+  "resolutions": ["1080p"],
+  "warmup": 6,
+  "seconds": 4,
+  "play": false,
+  "variants": [
+    { "name": "plain", "params": {} },
+    { "name": "neon", "params": { "open": "6" } },
+    { "name": "flow", "params": { "open": "14" } }
+  ],
+  "values": {
+    "cards": "__qa.sets ? __qa.sets.cards : -1",
+    "readOnly": "__qa.sets ? String(__qa.sets.readOnly) : ''",
+    "heard": "__qa.sets ? __qa.sets.heard : -1",
+    "open": "__qa.sets && __qa.sets.entry ? 1 : 0",
+    "scene": "__qa.sets && __qa.sets.entry ? __qa.sets.entry.s : ''",
+    "fixed": "__qa.sets && __qa.sets.entry ? String(__qa.sets.entry.fixed) : ''",
+    "fixedNote": "/fixed layout, cannot be remapped/.test(document.getElementById('entryNote').textContent) ? 1 : 0",
+    "cells": "__qa.sets && __qa.sets.entry && !__qa.sets.entry.fixed ? __qa.sets.entry.cells : -1",
+    "labeledAll": "__qa.sets && __qa.sets.entry && !__qa.sets.entry.fixed ? (__qa.sets.entry.placed > 0 && __qa.sets.entry.labeled === __qa.sets.entry.placed ? 1 : 0) : -1",
+    "knob2": "__qa.sets && __qa.sets.entry && __qa.sets.entry.layout ? String(__qa.sets.entry.layout.knob2) : ''",
+    "problems": "__qa.sets ? __qa.sets.mapProblems : -1",
+    "menus": "__qa.sets && __qa.sets.entry ? __qa.sets.entry.menus : -1",
+    "menusOn": "__qa.sets && __qa.sets.entry ? __qa.sets.entry.menusOn : -1"
+  },
+  "gates": [
+    { "metric": "errors", "max": 0 },
+    { "metric": "value.cards", "equals": 21, "name": "every scene of scenes.json is a card (21)" },
+    { "metric": "value.readOnly", "equals": "true", "name": "no page server: read-only" },
+    { "metric": "value.heard", "equals": 0, "name": "nothing heard on the show's clock channel" },
+    { "metric": "value.problems", "equals": 0, "name": "no map in the show set has a problem" },
+    { "metric": "value.open", "equals": 0, "variant": "plain", "name": "no entry open until asked" },
+    { "metric": "value.scene", "equals": "16-neon-lines", "variant": "neon", "name": "?open=6 opens Neon Lines" },
+    { "metric": "value.cells", "equals": 19, "variant": "neon", "name": "the picture: knob1-12, fader2-4, button1-4 (and the level)" },
+    { "metric": "value.labeledAll", "equals": 1, "variant": "neon", "name": "every placed control's label is written on its place" },
+    { "metric": "value.knob2", "equals": "shapeRate", "variant": "neon", "name": "the show set's map: shapeRate on knob2" },
+    { "metric": "value.menus", "equals": 10, "variant": "neon", "name": "a menu per declared control (10)" },
+    { "metric": "value.menusOn", "equals": 0, "variant": "neon", "name": "read-only: every menu off" },
+    { "metric": "value.fixed", "equals": "true", "variant": "flow", "name": "Flow Lab is a fixed page" },
+    { "metric": "value.fixedNote", "equals": 1, "variant": "flow", "name": "it says: fixed layout, cannot be remapped" },
+    { "metric": "value.menus", "equals": 0, "variant": "flow", "name": "no lists for a fixed page" }
+  ],
+  "record": { "stills": 1 },
+  "debug": { "console": true }
+}

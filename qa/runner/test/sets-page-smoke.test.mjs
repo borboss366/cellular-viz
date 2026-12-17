@@ -4,7 +4,10 @@
 //   - each click waits for its preview's first canvas context; every preview drew, most with WebGL
 //   - one preview frame at the end, and at most one live WebGL context (every old one lost on purpose)
 //   - every still loaded before the clicks, none broken; no "too many WebGL contexts" warning, no page error
-//   - at phone width (390 px) the page has no sideways scroll, on the Scenes tab and on the Set tab
+//   - at phone width (390 px) the page has no sideways scroll, on the Scenes tab, the Set tab, and the Set tab with an
+//     entry open (stage 5: its controls and the picture)
+//   - stage 5: an entry opened, one control moved from its menu, Save as: the server's file has the map the page made;
+//     a hand-written clash loaded from the sets folder is marked on the picture and Save is off
 //   - no WebSocket opened and no message posted on a BroadcastChannel by any preview; the stage page hears nothing
 //   - every preview's address carries the preview rig (the metronome, muted, no audio input, no relay)
 import test, { after } from 'node:test';
@@ -101,13 +104,31 @@ test('sets.html: 40 preview clicks, one frame and one live WebGL context at the 
   const q = await page.evaluate(() => window.__qa.sets);
   const iso = await page.evaluate(() => ({ made: window.__iso.made, drew: window.__iso.drew, webglPreviews: window.__iso.kinds.filter(k => /webgl/.test(k)).length, ws: window.__iso.ws, posts: window.__iso.posts, frames: window.__iso.frames, live: window.__iso.ctx.filter(c => !c.isContextLost()).length }));
   const heard = await stage.evaluate(() => window.__heard);
+  // stage 5, at the laptop's width first: open Hodge (the show set has dive on fader4), dive onto knob3 from its menu, save as home
+  const hodge = await page.evaluate(() => [...document.querySelectorAll('#setList .nm')].findIndex(n => /Hodge/.test(n.textContent)));
+  await page.evaluate(i => document.querySelectorAll('#setList .nm')[i].click(), hodge);
+  await page.waitForFunction(() => window.__qa.sets.entry && window.__qa.sets.entry.menus > 0, null, { timeout: 10e3 });
+  await page.evaluate(() => { const s = document.querySelector('#ctls select[data-control=dive]'); s.value = 'knob3'; s.dispatchEvent(new Event('change')); });
+  const opened = await page.evaluate(() => window.__qa.sets.entry);
+  await page.evaluate(() => { document.getElementById('asName').value = 'home'; document.getElementById('saveAs').click(); });
+  await page.waitForFunction(() => window.__qa.sets.set === 'home' && !window.__qa.sets.dirty, null, { timeout: 10e3 });
+  const saved = JSON.parse(fs.readFileSync(path.join(root, 'sets', 'home.json'), 'utf8')).scenes[hodge];
   await page.setViewportSize({ width: 390, height: 800 });
   // both tabs: at this width each hides the other's part (#545 review: the Set tab, with Clear and the list, too)
   const width = () => page.evaluate(() => new Promise(r => requestAnimationFrame(() => r({ tab: document.body.dataset.tab, scroll: document.documentElement.scrollWidth, view: window.innerWidth }))));
   const wide = [await width()];
   await page.evaluate(() => document.getElementById('tabSet').click());
   wide.push(await width());
-  t.diagnostic(`corpus: report: sets page smoke ${JSON.stringify({ clicks: urls.length, cards: n, stills, q, iso, heard, wide, slow, glWarnings: glWarnings.slice(0, 3), errors: errors.slice(0, 3) })}`);
+  await page.evaluate(i => document.querySelectorAll('#setList .nm')[i].click(), hodge);   // home's Hodge, open in the Set tab
+  await page.waitForFunction(() => window.__qa.sets.entry && window.__qa.sets.entry.menus > 0, null, { timeout: 10e3 });
+  wide.push({ ...(await width()), tab: 'set+entry' });
+  // a hand-written clash in the sets folder (the page never writes one): marked on the picture, Save off
+  fs.writeFileSync(path.join(root, 'sets', 'clash.json'), JSON.stringify({ name: 'clash', scenes: [{ s: '16-hodge-kaleidoscope', map: { knob2: 'dive', fader4: 'dive' } }] }));
+  await page.goto(`${base}/sets.html?set=clash&open=1`, { timeout: 30e3 });
+  await page.waitForFunction(() => window.__qa && window.__qa.sets && window.__qa.sets.entry, null, { timeout: 20e3 });
+  const clash = await page.evaluate(() => ({ entry: window.__qa.sets.entry, mapProblems: window.__qa.sets.mapProblems, bad: [...document.querySelectorAll('#pic .cell.bad')].map(c => c.dataset.place),
+    save: document.getElementById('save').disabled, saveAs: document.getElementById('saveAs').disabled, use: document.getElementById('use').disabled }));
+  t.diagnostic(`corpus: report: sets page smoke ${JSON.stringify({ clicks: urls.length, cards: n, stills, q, iso, heard, wide, opened, saved, clash, slow, glWarnings: glWarnings.slice(0, 3), errors: errors.slice(0, 3) })}`);
   assert.deepEqual(errors, [], 'no page errors');
   assert.equal(urls.length, CLICKS);
   assert.deepEqual(slow, [], `every preview made its canvas context within ${PREVIEW_WAIT_MS / 1000} s`);
@@ -115,7 +136,13 @@ test('sets.html: 40 preview clicks, one frame and one live WebGL context at the 
   assert.ok(iso.webglPreviews >= CLICKS / 2 && iso.made >= iso.webglPreviews, `the previews drew with WebGL (${iso.webglPreviews} of ${CLICKS} first contexts; ${iso.made} made in all)`);
   assert.equal(stills.broken, 0, 'no broken still');
   assert.equal(stills.loaded, stills.want, `every still loaded (${stills.loaded} of ${stills.want})`);
-  assert.deepEqual(wide.map(w => w.tab), ['scenes', 'set'], 'both tabs measured');
+  assert.deepEqual(wide.map(w => w.tab), ['scenes', 'set', 'set+entry'], 'both tabs and the open entry measured');
+  assert.equal(opened.s, '16-hodge-kaleidoscope'); assert.equal(opened.layout.knob3, 'dive', 'the picture: dive on knob3'); assert.equal(opened.layout.fader4, null);
+  assert.equal(opened.labeled, opened.placed, 'every placed control\'s label written on its place');
+  assert.deepEqual(saved, { s: '16-hodge-kaleidoscope', map: { knob3: 'dive' } }, 'the server\'s file: the map as the page made it');
+  assert.deepEqual(clash.bad, ['knob2', 'fader4'], 'the clash on both its places');
+  assert.ok(clash.entry.problems >= 1 && clash.mapProblems === 1, 'one entry with a problem');
+  assert.deepEqual([clash.save, clash.saveAs, clash.use], [true, true, true], 'Save, Save as and Use it now are off while it stands');
   for (const w of wide) assert.ok(w.scroll <= w.view, `no sideways scroll at 390 px on the ${w.tab} tab (${w.scroll} > ${w.view})`);
   assert.equal(q.preview.frames, 1, 'one preview frame');
   assert.ok(iso.live <= 1, `at most one live WebGL context after ${CLICKS} clicks: ${iso.live} of ${iso.made}`);
