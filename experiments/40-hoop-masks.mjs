@@ -94,7 +94,7 @@ vec3 paint(int m, int slot, vec2 q) {
   return hueRot(c, uFlow[m].x + 0.07 * sin(9.0 * r - uFlow[m].y)) * (1.0 + 0.3 * wet);
 }
 // the face plate: an egg, narrower at the chin
-float sdFace(vec2 p) { p.x *= 1.0 + 0.22 * smoothstep(0.05, -0.37, p.y); return sdEll(p, vec2(0.27, 0.37)); }
+float sdFace(vec2 p) { p.x *= 1.0 + 0.22 * (1.0 - smoothstep(-0.37, 0.05, p.y)); return sdEll(p, vec2(0.27, 0.37)); }
 float sdEye(vec2 p, float type) {
   if (type < 0.5) { const float r = 0.1015, c = 0.0735; return max(length(p - vec2(0.0, -c)) - r, length(p - vec2(0.0, c)) - r); }   // an almond
   return max(sdEll(p, vec2(0.068, 0.042)), -sdEll(p - vec2(0.0, -0.028), vec2(0.085, 0.042)));   // a crescent, its horns down
@@ -113,7 +113,7 @@ vec3 drawMask(int m, vec2 uv, float px, vec3 col) {
   if (length(q) > ${(M.MASK_R + 0.04).toFixed(3)}) return col;
   vec3 behind = col;
   // a soft shade behind the hoops, so the mask stands off the snow
-  col *= 1.0 - 0.45 * smoothstep(0.1, -0.15, sdEll(q, vec2(0.66, 0.74)));
+  col *= 1.0 - 0.45 * (1.0 - smoothstep(-0.15, 0.1, sdEll(q, vec2(0.66, 0.74))));
 
   // sticks out from the outer hoop, a feather at the end of each; the feathers flick on the kick, in turn
   float n = St.x, th = atan(q.y, q.x), sector = floor(th / (2.0 * PI) * n + 0.5);
@@ -165,7 +165,7 @@ vec3 drawMask(int m, vec2 uv, float px, vec3 col) {
     vec3 fc = lit(pc, nrm);
     fc = mix(fc, SOOT, cover(abs(q.x) - 0.005, qp) * step(q.y, 0.3));   // the line between the halves
     // the nose: a carved ridge, a shadow on its right
-    float ny = smoothstep(-0.11, -0.06, q.y) * smoothstep(0.1, 0.03, q.y);
+    float ny = smoothstep(-0.11, -0.06, q.y) * (1.0 - smoothstep(0.03, 0.1, q.y));
     fc *= 1.0 - 0.45 * ny * exp(-pow((q.x - 0.03) / 0.014, 2.0));
     fc += pc * 0.25 * ny * exp(-pow((q.x + 0.012) / 0.01, 2.0)) * uLamp;
     // a small glint high on the plate
@@ -211,7 +211,7 @@ void main() {
   float px = 2.0 * uFit / uRes.y;
 
   // ---- the night: near black above, a deep blue at the snow line, faint aurora curtains high up
-  vec3 col = vec3(0.003, 0.009, 0.022) * smoothstep(0.35, -0.9, uv.y);   // true black down to a third of the way, then the snow line's blue
+  vec3 col = vec3(0.003, 0.009, 0.022) * (1.0 - smoothstep(-0.9, 0.35, uv.y));   // true black down to a third of the way, then the snow line's blue
   float sway = fbm(vec2(uv.x * 0.6, uTime * 0.015));
   float bands = pow(0.5 + 0.5 * sin(uv.x * 4.2 + sway * 5.0 + uTime * 0.04), 3.0);
   float curtain = smoothstep(0.1, 0.75, uv.y) * (0.4 + 0.6 * fbm(vec2(uv.x * 2.2 + sway, uv.y * 5.0 - uTime * 0.06)));
@@ -257,7 +257,7 @@ void main() {
       float edge = Lf.x * ${(M.MASK_R + 0.06).toFixed(3)} * (1.0 + (1.0 - Lf.x) * lobes);
       col = mix(col, c2, cover(length(q) - edge, 0.02));
       // while it forms or draws back, a wet rim of the drop's paint runs round its edge
-      float rim = (1.0 - step(0.999, Lf.x)) * exp(-pow((length(q) - edge) / 0.035, 2.0)) * smoothstep(0.0, 0.15, Lf.x);
+      float rim = smoothstep(0.0, 0.15, Lf.x) * (1.0 - smoothstep(0.85, 1.0, Lf.x)) * exp(-pow((length(q) - edge) / 0.035, 2.0));   // fades in and out, never snaps
       col = mix(col, lit(uDropC[m], vec3(0.0, 0.0, 1.0)), 0.85 * rim);
     }
     // the splat throws droplets out from where the drop hit, in its colour; they fly, shrink and are gone

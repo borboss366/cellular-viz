@@ -284,6 +284,8 @@ test('40 conventions: clock time, seeded, nothing downloaded, loud errors, #85 m
     assert.ok(!/fetch\(|XMLHttpRequest|url\(|\.png|\.jpg/.test(src), `${name}: nothing downloaded`);
   }
   assert.ok(!/sin\(\s*dot/.test(SCENE), 'no sin hash');
+  // GLSL ES 3.00 leaves smoothstep undefined when edge0 >= edge1 (review #547, round 2): every literal pair rises
+  for (const [, a, b] of SCENE.matchAll(/smoothstep\((-?[0-9.]+), (-?[0-9.]+),/g)) assert.ok(+a < +b, `smoothstep(${a}, ${b}, …) has its edges reversed`);
   assert.match(SCENE, /checkFramebufferStatus/); assert.match(SCENE, /getShaderInfoLog/); assert.match(SCENE, /EXT_color_buffer_float/);
   assert.deepEqual(MACROS.map(m => m.name), ['paint', 'sway', 'intensity']);
   assert.deepEqual(TRIGGERS.map(t => t.name), ['repaint']);
