@@ -61,6 +61,7 @@ test('40 repaint: the front runs out from the face in its time, the next waits f
   M.paintStep(P, 0.2); assert.ok(M.paintDone(P) && P.front === M.FRONT.MAX, 'done, and it stops at the hoops');
   assert.equal(M.paintStart(P, c, 0.3), true); assert.equal(P.from, b, 'from what it was'); assert.equal(P.n, 2);
   for (const bpm of [60, 120, 140, 180, 240]) assert.ok(M.kickDur(bpm) <= 0.7 * 60 / bpm + 1e-12 && M.kickDur(bpm) <= M.FRONT.KICK_S, `${bpm} bpm`);
+  assert.ok(M.kickDur(120) <= 0.05, 'abrupt on the beat (the user, 17 Dec): three frames at most');
   assert.equal(M.kickDur(undefined), M.FRONT.KICK_S);
   assert.ok(M.FRONT.MAX > 0.54 + 0.03, 'the front passes the inner hoop');
 });
@@ -76,39 +77,38 @@ test('40 paint knob and whose bar: once a bar … every other beat (the default,
 
 
 // ---------------------------------------------------------------- a mask's life
-test('40 life: a drop comes out of the distance and splats on the downbeat, spreads into the mask, lives, draws back and goes away', () => {
+test('40 life: on its downbeat a splash hits, the mask grows out of it as it soaks in, lives, bursts into a splash on its tenth bar', () => {
   const mk = M.masksOf(1)[1], B = 4, off = M.LIFE.OFFSET_BARS[1] * B;
   const at = u => M.lifeOf(off + u, B, mk);
   const seen = [];
   for (let u = 0; u < M.LIFE.BARS * B; u += 0.05) { const p = at(u).phase; if (seen[seen.length - 1] !== p) seen.push(p); }
-  assert.deepEqual(seen, ['empty', 'fall', 'bloom', 'hold', 'live', 'shrink', 'away', 'empty']);
-  const f0 = at(B - M.LIFE.FALL_BEATS + 1e-6), f1 = at(B - 1e-6), rHit = M.LIFE.DROP_R * mk.s;
-  assert.ok(f0.drop.r < 0.15 * rHit && close(f1.drop.r, rHit, 1e-3 * rHit), `it comes towards the viewer: ${f0.drop.r.toFixed(3)} … ${f1.drop.r.toFixed(3)}`);
-  for (let u = B - M.LIFE.FALL_BEATS; u < B - 0.01; u += 0.05) assert.ok(at(u + 0.05).drop.r >= at(u).drop.r, 'growing all the way');
-  assert.ok(close(f1.drop.y, mk.y, 1e-3), 'it lands on the mask\'s centre');
-  assert.equal(at(B).phase, 'bloom', 'it lands on the downbeat');
+  assert.deepEqual(seen, ['empty', 'splash', 'hold', 'live', 'burst', 'empty']);
+  assert.equal(at(B - 1e-6).phase, 'empty'); assert.equal(at(B).phase, 'splash', 'the splash hits on the downbeat');
+  const hit = at(B);
+  assert.ok(hit.splash.blob === 1 && hit.splash.mode === 1 && hit.splash.R > 0.5 * mk.s, 'all at once, a full blob (abrupt, on the beat)');
   let prev = -1;
-  for (let u = B; u < B + M.LIFE.BLOOM_BEATS; u += 0.05) { const L = at(u); assert.ok(L.reveal >= prev && L.drop); prev = L.reveal; }
+  for (let u = B; u < B + M.LIFE.BLOOM_BEATS; u += 0.05) { const L = at(u); assert.ok(L.reveal >= prev && L.splash); prev = L.reveal; }
+  assert.ok(at(B + M.LIFE.BLOOM_BEATS - 0.01).splash.blob < 0.01, 'the splash has soaked in');
   assert.equal(at(B + M.LIFE.BLOOM_BEATS).reveal, 1);
-  assert.equal(at(B + M.LIFE.BLOOM_BEATS).live, false, 'it keeps its drop colour for a while');
+  assert.equal(at(B + M.LIFE.BLOOM_BEATS).live, false, 'it keeps its splash colour for a while');
   assert.equal(at(B + M.LIFE.HOLD_BEATS).live, true);
-  assert.ok(at(B + 0.5).splash > 0 && at(B + 0.5).drop.stretch === 0, 'a splat, not a sphere, once it hits');
-  const d = at(M.LIFE.END_BARS * B + M.LIFE.SHRINK_BEATS + M.LIFE.AWAY_BEATS - 1e-6);
-  assert.ok(d.phase === 'away' && d.drop.r < 0.15 * rHit, 'it goes away into the distance');
+  const e = M.LIFE.END_BARS * B, b0 = at(e);
+  assert.ok(b0.phase === 'burst' && b0.splash.mode === 2 && b0.splash.blob === 1, 'it bursts on the downbeat');
+  assert.ok(at(e + 0.7).reveal === 0, 'the mask is gone in under a beat');
+  assert.equal(at(e + M.LIFE.BURST_BEATS).phase, 'empty');
   assert.equal(at(M.LIFE.BARS * B - 0.01).g + 1, M.lifeOf(off + M.LIFE.BARS * B + 0.01, B, mk).g, 'then a new life');
 });
 
-test('40 lives: at every moment at least two masks are whole and one can be repainted; the drops never touch a mask', () => {
+test('40 lives: at every moment at least two masks are whole and one can be repainted', () => {
   const ms = M.masksOf(1);
   for (let b = 0; b < 3 * M.LIFE.BARS * 4; b += 0.1) {
     const L = ms.map(mk => M.lifeOf(b, 4, mk));
     assert.ok(L.filter(x => x.reveal === 1).length >= 2, `beat ${b.toFixed(1)}: ${L.map(x => x.phase)}`);
     assert.ok(L.some(x => x.live), `beat ${b.toFixed(1)}: none to repaint`);
-    L.forEach((x, i) => { if (x.phase === 'fall' || x.phase === 'away') for (const o of ms) if (o.i !== i) assert.ok(Math.abs(x.drop.x - o.x) > 0.68 * o.s * 0.9 + x.drop.r, 'a drop falls clear of the other masks'); });
   }
 });
 
-test('40 lives: each life its own mask and drop colour, any hue; the drop\'s paint is the mask\'s first paint', () => {
+test('40 lives: each life its own mask and splash colour, any hue; the splash\'s paint is the mask\'s first paint', () => {
   const mk = M.masksOf(3)[0], styles = Array.from({ length: 40 }, (_, g) => M.styleOf(3, mk, g));
   assert.ok(new Set(styles.map(s_ => `${s_.spokes}${s_.eyes}${s_.mouth}`)).size >= 6, 'the masks differ from life to life');
   const hues = styles.map(s_ => s_.hue);
@@ -119,11 +119,11 @@ test('40 lives: each life its own mask and drop colour, any hue; the drop\'s pai
 });
 
 
-test('40 flow: the colours turn all the time at their lightness, a quarter of the wheel a bar by default; the kick pushes them on, capped', () => {
+test('40 flow: the colours turn all the time at their lightness, an eighth of the wheel a bar by default; the kick pushes them on, capped', () => {
   assert.deepEqual([0, 0.5, 1].map(M.flowRate), M.FLOW.RATE); assert.equal(M.flowRate(undefined), M.FLOW.RATE[1]);
   const F = M.flowCreate();
   for (let f = 0; f < 120; f++) M.flowStep(F, 1 / 60, 2, 4, M.flowRate(0.5), 0);
-  assert.ok(close(F.turns, 0.25, 1e-9), `one bar at 120 bpm: ${F.turns}`);
+  assert.ok(close(F.turns, M.FLOW.RATE[1], 1e-9), `one bar at 120 bpm: ${F.turns}`);
   const K = M.flowCreate(); M.flowStep(K, 1 / 60, 2, 4, 0.25, 1);
   let t = 0; for (let f = 0; f < 180; f++) M.flowStep(K, 1 / 60, 2, 4, 0, 0), t++;
   assert.ok(K.turns > 0.03 && K.turns < M.FLOW.KICK_CAP + 0.01, `a kick turns it on by ${K.turns.toFixed(3)}`);

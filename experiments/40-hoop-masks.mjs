@@ -1,7 +1,8 @@
 // 40 · Hoop Masks: the scene as a #85 module (init / resize / frame / press / release / dispose / reset, qa), hosted
 // by scene-host.js with no page of its own: scene.html?s=40-hoop-masks. Its adapter is the HOST export at the end.
-// The look (.claude/skills/webgl-scene/SKILL.md, section 1). Each mask is born from a falling drop of one colour and
-// goes back to one (the user, 17 Dec; the life in 40-hoop-masks-math.mjs, LIFE):
+// The look (.claude/skills/webgl-scene/SKILL.md, section 1). The user, 17 Dec, changed it as it went: each mask grows
+// out of a splash of one colour that hits on a downbeat and bursts into one at the end (LIFE in 40-hoop-masks-math.mjs);
+// its colours turn all the time and change abruptly every other beat (FLOW, paintEvery). The first look:
 //   reference  arctic dance masks of carved wood: a face plate set inside one or two wooden hoops, sticks out from the
 //              outer hoop with a feather on each, a split face painted one colour on each side. Hung on cords in a dark
 //              snowy night with faint aurora. Masks, not people: hollow eyes and mouth (the snow shows through them), the
@@ -40,10 +41,10 @@ uniform vec4 uFront[${NM}];   // the repaint's front (mask units), -, -, -
 uniform vec4 uCord[${NM}];    // the cord's pivot above the frame
 uniform vec3 uFrom[${4 * NM}];   // per mask: left, right, hoop, accent (linear)
 uniform vec3 uTo[${4 * NM}];
-uniform vec4 uLife[${NM}];   // reveal 0..1, cord 0..1, splash 0..1 (the splat spreading), 1 while it spreads
+uniform vec4 uLife[${NM}];   // reveal 0..1, cord 0..1, the splash's time 0..1, its kind (0 none, 1 arriving, 2 bursting)
 uniform vec4 uFlow[${NM}];   // the paint's turn round the hue wheel, the ripple's phase, -, -
-uniform vec4 uDrop[${NM}];   // a drop coming towards the viewer: x, y, radius (0: none), 0 when it is a splat
-uniform vec3 uDropC[${NM}];  // its colour (linear)
+uniform vec4 uDrop[${NM}];   // a splash: x, y, radius (0: none), the blob's opacity
+uniform vec3 uDropC[${NM}];  // the splash's colour (linear)
 out vec4 o;
 
 const float PI = 3.14159265;
@@ -102,6 +103,38 @@ float sdEye(vec2 p, float type) {
 float sdMouth(vec2 p, float type) {
   if (type < 0.5) return max(sdEll(p, vec2(0.13, 0.075)), -sdEll(p - vec2(0.0, -0.05), vec2(0.155, 0.07)));   // an arch, corners down
   return sdEll(p, vec2(0.08, 0.055));
+}
+
+// a splash of paint on the screen at Dp.xy, radius Dp.z: a blob with a spiked crown (its opacity Dp.w) and droplets
+// thrown out on streaks, slowing as they go, shrinking and gone by the end (k 0..1). Arriving (kind 1) the blob is the
+// mask's first paint and soaks in; bursting (kind 2) it is where the mask was and flies apart.
+vec3 splash(int m, vec2 uv, float px, vec3 col, vec4 Dp, float k, float kind) {
+  vec2 p = uv - Dp.xy;
+  float R = Dp.z, r = length(p), th = atan(p.y, p.x), sd = float(m) * 1.7 + floor(kind) * 0.9;
+  vec3 c0 = uDropC[m];
+  if (Dp.w > 0.001 && r < R * 1.9) {
+    float spikes = 0.55 * pow(max(0.0, sin(11.0 * th + sd)), 14.0) + 0.4 * pow(max(0.0, sin(17.0 * th + 2.3 * sd)), 22.0) + 0.3 * pow(max(0.0, sin(6.0 * th - sd)), 30.0);
+    float lump = 0.1 * sin(3.0 * th + sd) + 0.07 * sin(5.0 * th - 2.0 * sd);
+    float grow = kind < 1.5 ? 0.75 + 0.25 * smoothstep(0.0, 0.25, k) : 1.0 + 0.15 * k;
+    float d = (r - R * grow * (0.78 + lump + spikes)) * 0.6;
+    // wet paint: darker at the rim, a glossy streak of light across it
+    vec3 bc = lit(c0, vec3(0.0, 0.0, 1.0)) * (0.85 + 0.25 * smoothstep(R * 0.9, 0.0, r));
+    bc += vec3(1.0, 0.95, 0.9) * 0.18 * exp(-pow((dot(p, normalize(vec2(-0.6, 0.8))) - R * 0.3) / (R * 0.06), 2.0)) * smoothstep(R * 0.8, R * 0.2, r);
+    col = mix(col, bc, cover(d, px) * Dp.w);
+  }
+  float fly = 1.0 - (1.0 - k) * (1.0 - k);   // slowing as they go
+  for (int j = 0; j < 16; j++) {
+    float h = hash12(vec2(float(j) + 1.0, sd * 13.0 + 5.0)), h2 = hash12(vec2(float(j) * 3.1, sd + 9.0));
+    float a = float(j) * 0.3927 + 0.35 * (h - 0.5);
+    vec2 dir = vec2(cos(a), sin(a));
+    float dist = R * (0.55 + (0.7 + 1.2 * h2) * fly);
+    vec2 c = Dp.xy + dir * dist;
+    float rr = R * mix(0.035, 0.085, h) * (1.0 - 0.7 * k);
+    vec2 tail = c - dir * R * (0.35 + 0.4 * h) * (1.0 - k);   // a streak behind it, shortening as it slows
+    float dd = min(length(uv - c) - rr, sdSeg(uv, tail, c) - rr * 0.45);
+    col = mix(col, lit(c0, vec3(0.0, 0.0, 1.0)), cover(dd, px) * (1.0 - smoothstep(0.7, 1.0, k)));
+  }
+  return col;
 }
 
 // one mask, drawn over col (no cord: main draws it, faded in with the mask's life)
@@ -253,34 +286,14 @@ void main() {
       vec2 q = rot(uv - P.xy, -P.z) / s;
       float th = atan(q.y, q.x);
       // a splat's edge: lobes and spikes that settle as it spreads
-      float lobes = 0.12 * sin(5.0 * th + 2.0 + float(m)) + 0.08 * sin(9.0 * th - 1.3 * uTime) + Lf.w * 0.3 * pow(max(0.0, sin(7.0 * th + 1.7 * float(m))), 8.0);
+      float lobes = 0.12 * sin(5.0 * th + 2.0 + float(m)) + 0.08 * sin(9.0 * th - 1.3 * uTime) + step(0.5, Lf.w) * step(Lf.w, 1.5) * 0.3 * pow(max(0.0, sin(7.0 * th + 1.7 * float(m))), 8.0);
       float edge = Lf.x * ${(M.MASK_R + 0.06).toFixed(3)} * (1.0 + (1.0 - Lf.x) * lobes);
       col = mix(col, c2, cover(length(q) - edge, 0.02));
       // while it forms or draws back, a wet rim of the drop's paint runs round its edge
       float rim = smoothstep(0.0, 0.15, Lf.x) * (1.0 - smoothstep(0.85, 1.0, Lf.x)) * exp(-pow((length(q) - edge) / 0.035, 2.0));   // fades in and out, never snaps
       col = mix(col, lit(uDropC[m], vec3(0.0, 0.0, 1.0)), 0.85 * rim);
     }
-    // the splat throws droplets out from where the drop hit, in its colour; they fly, shrink and are gone
-    if (Lf.w > 0.5) {
-      for (int j = 0; j < 9; j++) {
-        float h = hash12(vec2(float(j), float(m) * 7.0 + 3.0)), a = float(j) * 0.698 + 0.5 * h;
-        vec2 c = P.xy + vec2(cos(a), sin(a)) * s * (0.3 + (0.75 + 0.45 * h) * sqrt(Lf.z));
-        float rr = s * mix(0.045, 0.02, h) * (1.0 - 0.85 * Lf.z);
-        col = mix(col, lit(uDropC[m], vec3(0.0, 0.0, 1.0)), cover(length(uv - c) - rr, px) * (1.0 - Lf.z * Lf.z));
-      }
-    }
-    if (Dp.z > 0.0) {
-      // a drop coming at the viewer: a lit sphere with a glint; on the glass (w 0) a flat splat that shrinks into the mask
-      vec2 p = uv - Dp.xy;
-      float r0 = Dp.z, d = length(p) - r0;
-      vec3 nn = normalize(vec3(p, sqrt(max(r0 * r0 - dot(p, p), 0.0)) + 1e-4));
-      vec3 dc = Dp.w > 0.5 ? lit(uDropC[m], nn) * 1.1 : lit(uDropC[m], vec3(0.0, 0.0, 1.0));
-      vec2 g = p - vec2(-0.35, 0.35) * r0;
-      dc += vec3(1.0, 0.95, 0.9) * 0.5 * Dp.w * exp(-dot(g, g) / (0.03 * r0 * r0));   // the glint
-      // a soft shadow where it will land, darker as it comes near
-      col *= 1.0 - 0.35 * Dp.w * smoothstep(0.0, 1.0, r0 / (${M.LIFE.DROP_R.toFixed(3)} * s)) * exp(-dot(p + vec2(0.04, -0.06) * s, p + vec2(0.04, -0.06) * s) / (4.0 * r0 * r0 + 1e-4));
-      col = mix(col, dc, cover(d, px));
-    }
+    if (Dp.z > 0.0) col = splash(m, uv, px, col, Dp, Lf.z, Lf.w);
   }
   o = vec4(col, 1.0);
 }`;
@@ -430,7 +443,7 @@ export function createScene() {
     const lives = st.masks.map(mk => M.lifeOf(lifeB, bpb, mk));
     lives.forEach((L, i) => {
       if (L.g !== st.gen[i]) { st.gen[i] = L.g; st.style[i] = M.styleOf(st.seed, st.masks[i], L.g); st.paint[i] = M.paintCreate(M.dropPalette(st.style[i].hue)); st.flow[i] = M.flowCreate(); }
-      if (L.phase !== st.phase[i]) { if (st.phase[i] !== null && L.phase === 'bloom') st.births++; if (st.phase[i] !== null && L.phase === 'away') st.deaths++; st.phase[i] = L.phase; }
+      if (L.phase !== st.phase[i]) { if (st.phase[i] !== null && L.phase === 'splash') st.births++; if (st.phase[i] !== null && L.phase === 'burst') st.deaths++; st.phase[i] = L.phase; }
     });
     // the repaints, of living masks only (not while one is still in its drop's colour): a kick on the paint knob's beat
     // repaints the mask whose bar it is, else the next living one (every living mask at the top); the button repaints
@@ -469,9 +482,9 @@ export function createScene() {
       swingNow = Math.max(swingNow, Math.abs(angle));
       U.pose.set([p.x, p.y, p.angle, p.s], 4 * i);
       U.style.set([sty.spokes, sty.eyes, sty.mouth, flick * (i === 1 ? 1 : 1.2)], 4 * i);
-      U.life.set([L.reveal, L.cord, L.splash, L.phase === 'bloom' ? 1 : 0], 4 * i);
+      U.life.set([L.reveal, L.cord, L.splash ? L.splash.k : 0, L.splash ? L.splash.mode : 0], 4 * i);
       U.flow.set([st.flow[i].turns % 1, 2 * Math.PI * ((((b / 2) % 1) + 1) % 1), 0, 0], 4 * i);
-      U.drop.set(L.drop ? [L.drop.x, L.drop.y, L.drop.r, L.drop.stretch] : [0, 0, 0, 1], 4 * i);
+      U.drop.set(L.splash ? [L.splash.x, L.splash.y - Math.max(0, bob) * M.BOB * mk.s, L.splash.R, L.splash.blob] : [0, 0, 0, 0], 4 * i);
       U.dropC.set(M.hueTurn(P.to[0], st.flow[i].turns), 3 * i);
       U.front.set([P.front, 0, 0, 0], 4 * i);
       U.cord.set([p.pivot[0], p.pivot[1], 0, 0], 4 * i);
@@ -508,7 +521,7 @@ export function createScene() {
     st.metrics = { act: st.act, w, kicks: st.kicks, kicksFromEnergy: st.kicksFromEnergy, repaints: st.repaints, kickRepaints: st.kickRepaints,
       idleRepaints: st.idleRepaints, triggerRepaints: st.triggerRepaints, fronts, bob, bobPeak: st.bobPeak, swingNow, swingPeak: st.swingPeak,
       swayAmp: amp0, every: rate.every, all: rate.all, hue, section: sec, hueTurns: st.hueTurns, masks: NM, active: who,
-      alive: lives.filter(L => L.reveal > 0).length, drops: lives.filter(L => L.drop).length, births: st.births, deaths: st.deaths, phases: lives.map(L => L.phase), flowRate: fRate, flowKick: Math.max(...st.flow.map(F => F.kv)),
+      alive: lives.filter(L => L.reveal > 0).length, drops: lives.filter(L => L.splash).length, births: st.births, deaths: st.deaths, phases: lives.map(L => L.phase), flowRate: fRate, flowKick: Math.max(...st.flow.map(F => F.kv)),
       beat: { g: BT.g, kick: BT.kick, now: bob } };
   }
 

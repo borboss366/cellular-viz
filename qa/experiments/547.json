@@ -2,7 +2,7 @@
   "version": 1,
   "id": "40-hoop-masks",
   "page": "scene",
-  "note": "40 Hoop Masks, on the scene host: scene.html?s=40-hoop-masks, knobs beat 1, paint 2, sway 3 (the box has no controller: the variants set them through ?paint= / ?sway=). Three carved masks in hoops with feathered sticks, hung on cords in a snowy night; each kick repaints the mask whose bar it is (a front of new paint at the same Oklab lightness spreads from the face's middle) and bobs the masks (a spring). Each mask is born from a drop of one colour (any hue) that comes out of the distance and splats on the screen, spreads out of the splat, lives 10 bars with its colours turning all the time (the paint knob sets how fast), and goes away into the distance again; the three places a third of a life apart. front holds the whole masks mid-repaint (?qaFront=0.3, the front across the face); drop / bloom / away hold every life at beats 3.6 / 4.5 / 42.6 (?qaLifeAt=) for stills of a drop falling, a mask forming, one going away so a still shows the front. Stills: both ends of the beat, paint and sway knobs, no-beat (?qaConfidence=0). Shared passes: the defaults only (g1). The default pass is off because scene.html with no ?s= is not a scene.",
+  "note": "40 Hoop Masks, on the scene host: scene.html?s=40-hoop-masks, knobs beat 1, paint 2, sway 3 (the box has no controller: the variants set them through ?paint= / ?sway=). Three carved masks in hoops with feathered sticks, hung on cords in a snowy night; each kick repaints the mask whose bar it is (a front of new paint at the same Oklab lightness spreads from the face's middle) and bobs the masks (a spring). Each mask is born from a splash of one colour (any hue) that hits the screen on a downbeat, grows out of it as it soaks in, lives 10 bars with its colours turning all the time and changing abruptly every other beat (the paint knob sets both), and bursts into a splash on the downbeat of its tenth bar; the three places a third of a life apart. front holds the whole masks mid-repaint (?qaFront=0.3, the front across the face); splash / bloom / burst hold every life at beats 4.05 / 5.2 / 40.15 (?qaLifeAt=) for stills of a splash hitting, a mask growing out of it, one bursting so a still shows the front. Stills: both ends of the beat, paint and sway knobs, no-beat (?qaConfidence=0). Shared passes: the defaults only (g1). The default pass is off because scene.html with no ?s= is not a scene.",
   "params": {
     "s": "40-hoop-masks",
     "capture": "1",
@@ -75,21 +75,21 @@
       }
     },
     {
-      "name": "drop",
+      "name": "splash",
       "params": {
-        "qaLifeAt": 3.6
+        "qaLifeAt": 4.05
       }
     },
     {
       "name": "bloom",
       "params": {
-        "qaLifeAt": 4.5
+        "qaLifeAt": 5.2
       }
     },
     {
-      "name": "away",
+      "name": "burst",
       "params": {
-        "qaLifeAt": 42.6
+        "qaLifeAt": 40.15
       }
     }
   ],
@@ -155,9 +155,9 @@
         "sway0",
         "sway1",
         "front",
-        "drop",
+        "splash",
         "bloom",
-        "away"
+        "burst"
       ],
       "name": "no knob turned: g 1"
     },
@@ -222,9 +222,9 @@
         "sway0",
         "sway1",
         "front",
-        "drop",
+        "splash",
         "bloom",
-        "away"
+        "burst"
       ],
       "name": "paint knob untouched: every other beat (the user, 17 Dec)"
     },
@@ -279,9 +279,9 @@
         "paint0",
         "paint1",
         "front",
-        "drop",
+        "splash",
         "bloom",
-        "away"
+        "burst"
       ],
       "name": "sway knob untouched: 0.05 rad"
     },
@@ -295,11 +295,11 @@
       "metric": "value.drops",
       "min": 1,
       "variant": [
-        "drop",
+        "splash",
         "bloom",
-        "away"
+        "burst"
       ],
-      "name": "?qaLifeAt: a drop coming at the viewer, a splat forming the mask, one going away"
+      "name": "?qaLifeAt: a splash hitting, a mask growing out of it, one bursting"
     },
     {
       "metric": "value.alive",
@@ -308,19 +308,19 @@
     },
     {
       "metric": "value.flowRate",
-      "equals": 0.08,
+      "equals": 0.04,
       "variant": "paint0",
-      "name": "paint knob at 0: the colours turn slowly (0.08 of the wheel a bar)"
+      "name": "paint knob at 0: the colours turn slowly (0.04 of the wheel a bar)"
     },
     {
       "metric": "value.flowRate",
-      "equals": 0.6,
+      "equals": 0.3,
       "variant": "paint1",
-      "name": "paint knob at 1: the colours turn quickly (0.6 of the wheel a bar)"
+      "name": "paint knob at 1: the colours turn quicker (0.3 of the wheel a bar)"
     },
     {
       "metric": "value.flowRate",
-      "equals": 0.25,
+      "equals": 0.12,
       "variant": [
         "g1",
         "g0",
@@ -329,7 +329,7 @@
         "sway0",
         "sway1"
       ],
-      "name": "paint knob untouched: a quarter of the wheel a bar"
+      "name": "paint knob untouched: an eighth of the wheel a bar"
     }
   ],
   "testSet": {
