@@ -63,7 +63,7 @@ test('41 pronk: straight up and down in its time, the top in the middle; only fr
   assert.equal(M.pronkStart(P, 0.6, 0.4), false, 'not again in the air');
   let landed = false, top = 0, fullPose = 0;
   for (let f = 0; f < 30 && !landed; f++) {
-    landed = M.pronkStep(P, 1 / 60, f / 60);
+    landed = M.pronkStep(P, 1 / 60);
     const p = M.pronkPose(P); top = Math.max(top, p.lift); fullPose = Math.max(fullPose, p.w);
   }
   assert.ok(landed && M.onGround(P), 'down again');
@@ -197,6 +197,8 @@ test('41 scene: the leap knob\'s ends, the herd button, g 0 no leaps, ?qaPronk h
   m = run(sc, 8 * 30, { g: 3, beats0: 0.5 }); assert.equal(m.beat.kick, M.BEAT.KICK_CAP); assert.ok(m.liftPeak <= M.PRONK.H_CAP + 1e-12); sc.dispose();
   sc = createScene(); sc.init(gl, { width: 1920, height: 1080, seed: 3 });
   m = run(sc, 30, { ctl: { qaPronk: 0.5, qaMood: 2 }, kicks: false });
+  assert.equal(m.mood, 2, '?qaMood holds the light, and the metrics say so (review #548)');
+  assert.equal(run(sc, 2, { beats0: 24, ctl: { qaMood: 1 } }).mood, 1, 'the box\'s dusk variant');
   assert.ok(m.liftPeak > 0.5, `?qaPronk: the herd held in the air (${m.liftPeak})`);
   for (const [wind, s] of [[0, 0], [1, M.WIND.SWAY[2]], [0.5, M.WIND.SWAY[1]]]) assert.equal(run(sc, 2, { ctl: { wind } }).sway, s);
   assert.deepEqual(sc.qa.view.render, [960, 540], 'drawn at the render scale');
@@ -290,6 +292,7 @@ test('41 host: ?leap / ?wind aliases, ?beatGain, ?qaPronk and ?qaMood, no-beat (
   const q = a.win.__qa.herd;
   assert.equal(q.plan, M.HERD_N); assert.equal(q.sway, 0); assert.equal(a.win.__qa.beat.g, 0);
   assert.ok(q.liftPeak > 0.5, `the herd held mid-leap: ${q.liftPeak}`);
+  assert.equal(q.mood, 2, '?qaMood=2: moonlight');
   a.host.dispose();
   const n = await boot('&qaConfidence=0');
   for (let i = 0; i < 3; i++) n.win.tick();

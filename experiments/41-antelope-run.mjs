@@ -32,15 +32,17 @@ const GROUND = 0.64;   // the hooves, below the body's middle (own units)
 // the wheat layers: cell width, how far each scrolls (× the near row's ground), and the wrap (a whole number of cells)
 const LAYERS = { FAR: { f: 0.35, wrap: 4096 }, MID: { dx: 0.034, f: 0.75 }, FRONT: { dx: 0.052, f: 1.35 }, NEAR: { dx: 0.11, f: 2.1 }, HILLS: { f: 0.06, wrap: 4096 } };
 const CELLS = 1024;
+const CHAFF = [{ dens: 9, f: 1.1, drift: 0.05 }, { dens: 15, f: 0.8, drift: 0.05 }];
 const SCENE_FS = `#version 300 es
 precision highp float;
 uniform vec2 uRes;
 uniform float uFit, uTime, uMood, uSway, uHighs;
 uniform vec4 uOff;            // far field, middle wheat, front wheat, hills: each layer's scroll (wrapped; it falls, so the ground goes by to the right)
 uniform float uOffNear;       // the near wheat's
+uniform vec2 uChaff;          // the two chaff layers' drift, each wrapped at 1024 of its cells
 uniform vec2 uGust;           // the bar's gust: x, strength
 uniform vec4 uA[${NA}];       // x, the body's middle y, scale, the stride's phase
-uniform vec4 uB[${NA}];       // the stride's swing 0..1, -, the pronk's pose 0..1, the horns' length
+uniform vec4 uB[${NA}];       // the stride's swing 0..1, (unused), the leap's pose 0..1, the horns' length
 uniform vec4 uDust[${NA}];    // a landing's puff: x, y, age 0..1 (1: none), scale
 out vec4 o;
 
@@ -116,7 +118,7 @@ float leg(vec2 p, vec2 hip, float a1, float a2, float l1, float l2, float r0, fl
   vec2 knee = hip + vec2(sin(a1), -cos(a1)) * l1, foot = knee + vec2(sin(a2), -cos(a2)) * l2;
   return min(sdCap(p, hip, knee, r0, r1), sdCap(p, knee, foot, r1, r1 * 0.8));
 }
-float antelope(vec2 p, float ph, float amp, float pw, float horn) {
+float antelope(vec2 p, float ph, float amp, float pw, float horn, float mw) {   // mw: the thinnest a part may be (a pixel, in its units)
   float T = TAU * ph, run = amp * (1.0 - pw);
   p.y -= 0.03 * run * sin(2.0 * T);          // the gallop's bob
   p = rot(p, -0.06 * run * sin(T + 0.6));     // and its rocking
@@ -136,7 +138,7 @@ float antelope(vec2 p, float ph, float amp, float pw, float horn) {
   vec2 crown = n1 + up * 0.035;
   d = min(d, sdCap(p, crown - hd * 0.02, crown - hd * 0.1 + up * 0.05, 0.02, 0.008));
   vec2 h0 = crown + hd * 0.02, h1 = h0 + (up * 0.16 - hd * 0.07) * horn, h2 = h1 + (up * 0.08 + hd * 0.045) * horn;
-  d = min(d, min(sdCap(p, h0, h1, 0.013, 0.009), sdCap(p, h1, h2, 0.009, 0.004)));
+  d = min(d, min(sdCap(p, h0, h1, max(mw, 0.013), max(mw, 0.009)), sdCap(p, h1, h2, max(mw, 0.009), max(mw, 0.004))));
   // the tail, up a little at the run
   d = min(d, sdCap(p, vec2(-0.41, 0.06 - arch * 0.17), vec2(-0.48 - 0.02 * run, -0.03 - arch * 0.17 + 0.03 * run), 0.022, 0.01));
   // the legs: a gallop (hind pair, then fore pair half a stride later, each pair a little apart), folded as they swing
@@ -165,7 +167,7 @@ vec3 herd(vec2 uv, float px, vec3 col, int lo, int hi) {
     vec2 p = (uv - A.xy) / A.z;
     p.x = -p.x;   // they run to the left (the user, 17 Dec)
     if (p.x < -0.75 || p.x > 0.85 || p.y < -0.8 || p.y > 0.7) continue;
-    float qp = px / A.z, d = antelope(p, A.w, B.x, B.z, B.w);
+    float qp = px / A.z, d = antelope(p, A.w, B.x, B.z, B.w, qp);
     float inside = cover(d, qp);
     if (inside <= 0.0) continue;
     float edge = inside * (1.0 - smoothstep(0.0, 1.6 * qp, -d));
@@ -193,7 +195,7 @@ vec3 wheat(vec2 uv, float px, vec3 col, float off, float dx, float top, float tv
       float sway = uSway * (sin(uTime * 1.4 + id * 0.73 + lid + fr) + 0.5 * sin(uTime * 2.3 + id * 1.9)) + uGust.y * exp(-pow((bx - uGust.x) / 0.35, 2.0)) + 0.025 * (h.x - 0.5);
       vec2 tip = vec2(bx + sway * 0.6, ty), mid = vec2(bx + sway * 0.2, ty - 0.25);
       vec2 base = vec2(bx, -1.3);
-      float ds = min(sdSeg(uv, base, mid), sdSeg(uv, mid, tip)) - max(0.0017, ssz * 0.045);
+      float ds = min(sdSeg(uv, base, mid), sdSeg(uv, mid, tip)) - max(px, ssz * 0.045);   // two pixels wide at least (skill, section 3)
       // the ear nods over (ripe), more in the wind: it hangs from the top of the stalk
       vec2 dir = normalize(tip - mid);
       vec2 ed = rot(dir, -(0.25 + 0.9 * h2.y + 3.0 * max(0.0, sway)));
@@ -203,7 +205,7 @@ vec3 wheat(vec2 uv, float px, vec3 col, float off, float dx, float top, float tv
       float de = sdEll(q, vec2(ssz * 0.6, ssz * 0.16 * grains * (1.0 - 0.3 * smoothstep(0.0, ssz * 0.6, q.x))));
       // the awns: whiskers from the ear, on along its line
       vec2 at = ec + ed * ssz * 0.45;
-      float da = min(sdSeg(uv, at, at + ed * ssz * 0.8), min(sdSeg(uv, at - ed * ssz * 0.5, at + rot(ed, 0.3) * ssz * 0.6), sdSeg(uv, at - ed * ssz * 0.5, at + rot(ed, -0.3) * ssz * 0.6))) - max(0.0015, ssz * 0.012);
+      float da = min(sdSeg(uv, at, at + ed * ssz * 0.8), min(sdSeg(uv, at - ed * ssz * 0.5, at + rot(ed, 0.3) * ssz * 0.6), sdSeg(uv, at - ed * ssz * 0.5, at + rot(ed, -0.3) * ssz * 0.6))) - max(px, ssz * 0.012);
       float cs = cover(ds, px), ce = cover(min(de, da), px);
       float glow = lit * behind(bx) * (0.55 + 0.45 * h2.x) * (1.0 - 0.3 * fr);
       col = mix(col, vec3(0.006, 0.0045, 0.002), max(cs, ce));
@@ -256,9 +258,9 @@ void main() {
   col = wheat(uv, px, col, uOffNear, ${LAYERS.NEAR.dx}, -0.76, 0.12, 0.075, 0.8, 3.0);
   // chaff in the air: specks drifting on the wind, glinting in the light; the highs bring more
   for (int l = 0; l < 2; l++) {
-    float fl = float(l), dens = mix(9.0, 15.0, fl);
-    vec2 g = vec2((uv.x + uOff.z * mix(1.1, 0.8, fl) - uTime * 0.05) * dens, (uv.y + 0.03 * sin(uTime * 0.9 + uv.x * 3.0 + fl)) * dens);
-    vec2 cell = floor(g), h = hash22(cell + fl * 41.0);
+    float fl = float(l), dens = l == 0 ? ${CHAFF[0].dens.toFixed(1)} : ${CHAFF[1].dens.toFixed(1)};
+    vec2 g = vec2((uv.x + (l == 0 ? uChaff.x : uChaff.y)) * dens, (uv.y + 0.03 * sin(uTime * 0.9 + uv.x * 3.0 + fl)) * dens);
+    vec2 cell = floor(g), h = hash22(vec2(mod(cell.x, 1024.0), cell.y) + fl * 41.0);
     if (h.x < 0.05 + 0.25 * uHighs) {
       float sd = length(fract(g) - (0.2 + 0.6 * h)) / dens - mix(0.0055, 0.004, fl);
       float tw = 0.5 + 0.5 * sin(uTime * (3.0 + 5.0 * h.y) + h.x * 40.0);
@@ -295,7 +297,7 @@ export function createScene() {
   const U = { a: new Float32Array(4 * NA), b: new Float32Array(4 * NA), dust: new Float32Array(4 * NA) };
   const st = {
     seed: 1, herd: [], gait: [], pronk: [], dust: [], order: [], next: 0, onset: M.onsetCreate(), prevBeats: null, lastT: null, act: 0,
-    scroll: { far: 0, mid: 0, front: 0, near: 0, hills: 0 }, kickN: 0, pending: 0,
+    scroll: { far: 0, mid: 0, front: 0, near: 0, hills: 0, chaff0: 0, chaff1: 0 }, kickN: 0, pending: 0,
     triggerLog: [], triggerEnv: [0], frames: 0, metrics: {}, view: null,
     kicks: 0, kicksFromEnergy: 0, leaps: 0, landings: 0, herdLeaps: 0, triggerLeaps: 0, liftPeak: 0, airPeak: 0, moodTurns: 0, section: 0,
   };
@@ -389,6 +391,7 @@ export function createScene() {
     const BT = M.beatTerms(ctl.beatGain);
     const bps = (Number.isFinite(bpm) && bpm > 0 ? bpm : 120) / 60;
     const sec = M.sectionOf(b, bpb), mood = M.moodOf(b, bpb);
+    const moodNow = Number.isFinite(ctl.qaMood) ? ctl.qaMood : mood;   // ?qaMood= holds it, the metrics too (review #548)
     if (sec !== st.section) { st.section = sec; st.moodTurns++; }
 
     // the kick: the clock's kicks this frame (else the beat crossing) when there is a beat; without one, the onsets
@@ -417,11 +420,13 @@ export function createScene() {
     const speed = M.scrollSpeed(bps, st.act);
     const sc = st.scroll, step = (k, L) => { sc[k] = (sc[k] - speed * L.f * dt) % wrapOf(L); };
     step('far', LAYERS.FAR); step('mid', LAYERS.MID); step('front', LAYERS.FRONT); step('near', LAYERS.NEAR); step('hills', LAYERS.HILLS);
+    // the chaff: with the front wheat and a drift on the wind, each layer wrapped at a whole 1024 of its cells
+    CHAFF.forEach((C, l) => { sc['chaff' + l] = (sc['chaff' + l] - (speed * LAYERS.FRONT.f * C.f + C.drift) * dt) % (CELLS / C.dens); });
     let air = 0;
     st.herd.forEach((a, i) => {
       M.gaitStep(st.gait[i], dt, bps, st.act);
       const x = a.x0 + M.driftOf(b, bpb, a);
-      if (M.pronkStep(st.pronk[i], dt, tNow)) { st.landings++; st.dust[i] = { x, y: a.ground + 0.04 * a.s, s: a.s, depth: a.depth, t0: tNow }; }
+      if (M.pronkStep(st.pronk[i], dt)) { st.landings++; st.dust[i] = { x, y: a.ground + 0.04 * a.s, s: a.s, depth: a.depth, t0: tNow }; }
       const D = st.dust[i];
       if (D) { D.x += speed * D.depth * dt; if (M.dustK(tNow, D.t0) >= 1) st.dust[i] = null; }
       // ?qaPronk= (0..1 of the way through a leap): the whole herd held there, for stills of the pronk
@@ -429,7 +434,7 @@ export function createScene() {
       st.liftPeak = Math.max(st.liftPeak, pp.lift);
       if (!M.onGround(st.pronk[i])) air++;
       U.a.set([x, a.ground + (GROUND + pp.lift) * a.s, a.s, st.gait[i].ph % 1], 4 * i);
-      U.b.set([st.gait[i].amp, pp.lift, pp.w, a.horns], 4 * i);
+      U.b.set([st.gait[i].amp, 0, pp.w, a.horns], 4 * i);
       U.dust.set(st.dust[i] ? [st.dust[i].x, st.dust[i].y, M.dustK(tNow, st.dust[i].t0), st.dust[i].s] : [0, 0, 1, 0], 4 * i);
     });
     st.airPeak = Math.max(st.airPeak, air);
@@ -443,7 +448,8 @@ export function createScene() {
     gl.uniform2f(su.uRes, T.scene.w, T.scene.h);
     gl.uniform1f(su.uFit, Math.max(1, (16 / 9) / (T.scene.w / T.scene.h)));
     gl.uniform1f(su.uTime, tNow % 600);
-    gl.uniform1f(su.uMood, Number.isFinite(ctl.qaMood) ? ctl.qaMood : mood);
+    gl.uniform1f(su.uMood, moodNow);
+    gl.uniform2f(su.uChaff, sc.chaff0, sc.chaff1);
     gl.uniform1f(su.uSway, sway); gl.uniform1f(su.uHighs, highs);
     gl.uniform4f(su.uOff, sc.far, sc.mid, sc.front, sc.hills); gl.uniform1f(su.uOffNear, sc.near);
     gl.uniform2f(su.uGust, M.gustX(b, bpb), gust);
@@ -461,7 +467,7 @@ export function createScene() {
     st.view = { bar: Math.floor(b / bpb), beats: b, herd: NA, air, xs: st.herd.map((a, i) => U.a[4 * i]), floatTargets: floatOk, render: [T.scene.w, T.scene.h], canvas: [fw, fh] };
     st.metrics = { act: st.act, w, kicks: st.kicks, kicksFromEnergy: st.kicksFromEnergy, leaps: st.leaps, landings: st.landings, herdLeaps: st.herdLeaps,
       triggerLeaps: st.triggerLeaps, air, airPeak: st.airPeak, liftPeak: st.liftPeak, speed, strideHz: M.GAIT.STRIDES_PER_BEAT * bps * M.lerp(M.GAIT.WALK, 1, st.act),
-      plan: M.leapPlan(ctl.leap, 1, bpb), sway, gust, bass, highs, mood, section: sec, moodTurns: st.moodTurns, herd: NA,
+      plan: M.leapPlan(ctl.leap, 1, bpb), sway, gust, bass, highs, mood: moodNow, section: sec, moodTurns: st.moodTurns, herd: NA,
       beat: { g: BT.g, kick: BT.kick, now: amp } };
   }
 

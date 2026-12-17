@@ -39,7 +39,7 @@ export const driftOf = (beats, bpb, a) => DRIFT.AMP * a.depth * Math.sin(2 * Mat
 // ---- the gallop: one stride a beat (so the herd runs faster when the song does), each antelope a little out of step.
 // The stride's phase is integrated, not read off the clock, so a slowing herd (silence) does not jump. The legs' swing
 // fades with the run (act): at 0 they barely walk.
-export const GAIT = { STRIDES_PER_BEAT: 1, WALK: 0.3, SWING: 1 };
+export const GAIT = { STRIDES_PER_BEAT: 1, WALK: 0.3 };
 export const gaitCreate = a => ({ ph: a.gaitOff, amp: 1 });
 export function gaitStep(G, dt, bps, act) {
   const run = lerp(GAIT.WALK, 1, clamp01(act)), d = Number.isFinite(dt) ? Math.max(0, dt) : 0, r = Number.isFinite(bps) ? Math.max(0, bps) : 2;
@@ -53,9 +53,9 @@ export const scrollSpeed = (bps, act) => SCROLL.PER_STRIDE * GAIT.STRIDES_PER_BE
 
 // ---- the pronk (the springbok's leap straight up, the legs tucked under it, the back a little arched): the kick's one big thing. A leap is
 // a parabola over its time; its height in the antelope's own units scales with the kick (beat terms applied).
-export const PRONK = { H: 0.6, H_CAP: 1, BEATS: 0.9, MAX_S: 0.5, LAND_DUST_S: 0.9 };
+export const PRONK = { H: 0.6, H_CAP: 1, BEATS: 0.9, MAX_S: 0.5 };
 export const pronkDur = bpm => Math.min(PRONK.MAX_S, PRONK.BEATS * 60 / (Number.isFinite(bpm) && bpm > 0 ? bpm : 120));
-export const pronkCreate = () => ({ t: -1, dur: 1, h: 0, n: 0, landedAt: -1e9 });
+export const pronkCreate = () => ({ t: -1, dur: 1, h: 0, n: 0 });
 // a leap starts only on the ground (a kick mid-air is spent on another antelope)
 export const onGround = P => P.t < 0;
 export function pronkStart(P, h, durS) {
@@ -64,10 +64,10 @@ export function pronkStart(P, h, durS) {
   return true;
 }
 // one step; returns true on the frame it lands
-export function pronkStep(P, dt, now) {
+export function pronkStep(P, dt) {
   if (P.t < 0) return false;
   P.t += Math.max(0, dt);
-  if (P.t >= P.dur) { P.t = -1; P.landedAt = now; return true; }
+  if (P.t >= P.dur) { P.t = -1; return true; }
   return false;
 }
 // the lift (own units) and the pose's weight (0 galloping … 1 the legs tucked), the pose held a little either side
@@ -129,4 +129,4 @@ export function moodOf(beats, bpb = 4) {
 // ---- dust: each landing throws up a puff at the hooves, lit by the low sun; it stays where it fell (the ground goes
 // by), spreads and fades. The highs add chaff glinting in the air.
 export const DUST = { S: 0.9, R: 0.55 };
-export const dustK = (now, landedAt) => clamp01((now - landedAt) / DUST.S);
+export const dustK = (now, t0) => clamp01((now - t0) / DUST.S);
