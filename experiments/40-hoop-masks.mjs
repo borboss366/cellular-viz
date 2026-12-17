@@ -2,34 +2,36 @@
 // by scene-host.js with no page of its own: scene.html?s=40-hoop-masks. Its adapter is the HOST export at the end.
 // The look (.claude/skills/webgl-scene/SKILL.md, section 1). The user, 17 Dec, changed it as it went: each mask grows
 // out of a splash of one colour that hits on a downbeat and bursts into one at the end (LIFE in 40-hoop-masks-math.mjs);
-// its colours turn all the time and change abruptly every other beat (FLOW, paintEvery). The first look:
+// its colours turn all the time and change abruptly every other beat (FLOW, paintEvery). No cords: they float (the user:
+// "otherwise it looks like christmas tree decorations"), and a few small masks come and go in new places behind them.
 //   reference  arctic dance masks of carved wood: a face plate set inside one or two wooden hoops, sticks out from the
-//              outer hoop with a feather on each, a split face painted one colour on each side. Hung on cords in a dark
+//              outer hoop with a feather on each, a split face painted one colour on each side, floating in a dark
 //              snowy night with faint aurora. Masks, not people: hollow eyes and mouth (the snow shows through them), the
-//              wood's edge shows the thickness of the plate, no neck, no body, a cord to tie on. Drawn from shapes, not
-//              from any one museum piece
-//   palette    night true black to #0b1a2e at the ground; paints at one Oklab lightness (0.64, chroma 0.13), any hue,
+//              wood's edge shows the thickness of the plate, no neck, no body. Drawn from shapes, not from any one
+//              museum piece
+//   palette    night true black to #0b1a2e at the ground; paints at one Oklab lightness (0.64, chroma 0.17), any hue,
 //              the halves across the wheel from each other; bare wood #7a5233; feathers bone white #cfc9bb with dark tips;
 //              accent: pale clay #ece4dc on the eye rings and the forehead dots. Aurora green #1f5a3a / violet #3a2a5c, faint
 //   light      a warm lamp low in front (an oil lamp's amber, from below) and a cool moonlight from the upper left; the
 //              painted faces are the brightest things, the hoops mid, the night dark with small snow flakes
-//   motion     within a beat: a new paint spreads from the face's middle out over the hoop (a travelling front), the
-//              feathers flick, the mask bobs on its cord; across a bar: the repaint moves from mask to mask (left,
-//              middle, right, middle) and each mask swings slowly on its cord (a pendulum over two bars); across a
-//              section (16 bars): the set's hues move on round the wheel by the golden angle
-//   kick       a repaint of the mask whose bar it is (a front of new colour at the same lightness: a colour change, not
-//              a flash) and a bob with a feather flick (a spring: a velocity, so it settles). No beat: the music's own
-//              kicks do the same; silence: the masks swing gently, the snow falls, and a slow repaint every 8 s
+//   motion     within a beat: the colours snap (and the mask pops), the feathers flick, the mask bobs; every bar: a
+//              splash lands and a mask grows out of it, another bursts; the masks tilt and drift slowly (over two
+//              bars); across a section (16 bars): the set's hues move on round the wheel by the golden angle
+//   kick       every other beat every living mask snaps to a new colour at the same lightness (a colour change, not a
+//              flash) with a pop of its size; every kick a bob with a feather flick (a spring: a velocity, so it
+//              settles). No beat: the music's own kicks do the same; silence: the masks drift, the snow falls, the
+//              colours flow, and a slow repaint every 8 s
 // Knobs: beat 1 (the host's: the bob and the flick), paint 2 (every living mask repaints once a bar … on every other
-// beat, the default (the user, 17 Dec) … on every beat; and the colours' flow, slow … quick), sway 3 (still … a wide swing). Button 1 "repaint": every mask repaints now.
-// Drawing: one 2D pass (the night, aurora, snow, the cords and the masks as distance fields) into a float target at
+// beat, the default … on every beat; and the colours' flow, slow … quick), sway 3 (still … a wide tilt and drift).
+// Button 1 "repaint": every mask repaints now.
+// Drawing: one 2D pass (the night, aurora, snow, the splashes and the masks as distance fields) into a float target at
 // the render scale, then the final pass (a soft clip, sRGB by hand, ±0.5/255 dither).
 import * as M from './40-hoop-masks-math.mjs';
 
 const VS_FULL = `#version 300 es
 void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
 
-const NM = M.LAYOUT.length;
+const NM = M.LAYOUT.length + M.SMALL.N;   // the three big masks, then the small ones
 const SCENE_FS = `#version 300 es
 precision highp float;
 uniform vec2 uRes;
@@ -38,10 +40,9 @@ uniform vec3 uSnow;           // each snow layer's fall, in its own cells
 uniform vec4 uPose[${NM}];    // x, y, angle, scale
 uniform vec4 uStyle[${NM}];   // spokes, eyes (0 almond, 1 crescent), mouth (0 arch, 1 open with pegs), feather flick
 uniform vec4 uFront[${NM}];   // the repaint's front (mask units), -, -, -
-uniform vec4 uCord[${NM}];    // the cord's pivot above the frame
 uniform vec3 uFrom[${4 * NM}];   // per mask: left, right, hoop, accent (linear)
 uniform vec3 uTo[${4 * NM}];
-uniform vec4 uLife[${NM}];   // reveal 0..1, cord 0..1, the splash's time 0..1, its kind (0 none, 1 arriving, 2 bursting)
+uniform vec4 uLife[${NM}];   // reveal 0..1, settled 0..1, the splash's time 0..1, its kind (0 none, 1 arriving, 2 bursting)
 uniform vec4 uFlow[${NM}];   // the paint's turn round the hue wheel, the ripple's phase, -, -
 uniform vec4 uDrop[${NM}];   // a splash: x, y, radius (0: none), the blob's opacity
 uniform vec3 uDropC[${NM}];  // the splash's colour (linear)
@@ -137,7 +138,7 @@ vec3 splash(int m, vec2 uv, float px, vec3 col, vec4 Dp, float k, float kind) {
   return col;
 }
 
-// one mask, drawn over col (no cord: main draws it, faded in with the mask's life)
+// one mask, drawn over col
 vec3 drawMask(int m, vec2 uv, float px, vec3 col) {
   vec4 P = uPose[m], St = uStyle[m];
   float s = P.w;
@@ -153,7 +154,6 @@ vec3 drawMask(int m, vec2 uv, float px, vec3 col) {
   for (int j = -1; j <= 1; j++) {
     float idx = sector + float(j), a = idx * 2.0 * PI / n + PI / n * 0.5;
     vec2 dir = vec2(cos(a), sin(a));
-    if (dir.y > 0.93) continue;   // none where the cord ties on
     float len = 0.1 + 0.1 * hash12(vec2(mod(idx, n), St.x + float(m) * 3.0));
     vec2 base = onEll(dir, vec2(0.6, 0.68)), end = base + dir * len;
     float rd = sdSeg(q, base, end) - 0.007;
@@ -268,19 +268,12 @@ void main() {
     }
   }
 
-  // ---- the masks, the small ones first, the middle one in front. Each is born from a drop and goes back to one:
-  // its reveal (0..1) grows from the centre with a wobbling, liquid edge; the drop is drawn over it
+  // ---- the masks: the small ones first (behind), then the big ones, the middle one in front. Each grows out of a
+  // splash and bursts into one: its reveal (0..1) grows from the centre with a wobbling, liquid edge
   for (int k = 0; k < ${NM}; k++) {
-    int m = k == 0 ? 0 : (k == 1 ? 2 : 1);
+    int m = k < ${M.SMALL.N} ? ${M.LAYOUT.length} + k : (k == ${M.SMALL.N} ? 0 : (k == ${M.SMALL.N + 1} ? 2 : 1));
     vec4 P = uPose[m], Lf = uLife[m], Dp = uDrop[m];
     float s = P.w;
-    if (Lf.y > 0.0) {
-      vec2 top = P.xy + rot(vec2(0.0, ${M.HOOP_TOP.toFixed(3)} * s), P.z);
-      // the cord comes down from the pivot as the mask forms, and goes up again as it draws back
-      vec2 low = mix(uCord[m].xy, top, Lf.y);
-      float cd = sdSeg(uv, uCord[m].xy, low) - max(0.005 * s / 0.82, 0.75 * px);
-      col = mix(col, vec3(0.1, 0.075, 0.05), cover(cd, px));
-    }
     if (Lf.x > 0.0) {
       vec3 c2 = drawMask(m, uv, px, col);
       vec2 q = rot(uv - P.xy, -P.z) / s;
@@ -320,7 +313,7 @@ const SNOW = { SPEED: [0.11, 0.075, 0.05], WRAP: 4096 };   // uv units a second,
 
 export function createScene() {
   let gl = null, W = 0, H = 0, progs = null, T = null, floatOk = false, scale = 0.5;
-  const U = { pose: new Float32Array(4 * NM), style: new Float32Array(4 * NM), front: new Float32Array(4 * NM), cord: new Float32Array(4 * NM),
+  const U = { pose: new Float32Array(4 * NM), style: new Float32Array(4 * NM), front: new Float32Array(4 * NM),
     from: new Float32Array(12 * NM), to: new Float32Array(12 * NM),
     life: new Float32Array(4 * NM), drop: new Float32Array(4 * NM), dropC: new Float32Array(3 * NM), flow: new Float32Array(4 * NM) };
   const st = {
@@ -448,7 +441,7 @@ export function createScene() {
     // the repaints, of living masks only (not while one is still in its drop's colour): a kick on the paint knob's beat
     // repaints the mask whose bar it is, else the next living one (every living mask at the top); the button repaints
     // all; nothing for 8 s repaints one slowly
-    const who = M.activeMask(b, bpb), order = [who, (who + 1) % NM, (who + 2) % NM];
+    const who = M.activeMask(b, bpb), order = [who, ...st.masks.map(mk => mk.i).filter(i => i !== who)];
     const repaintOne = (durS) => { for (const i of order) if (lives[i].live && repaint(i, durS, hue)) return true; return false; };
     if (nk > 0 || fromEnergy) {
       const k = nk > 0 ? Math.floor(b + 1e-6) : st.kickN;
@@ -461,7 +454,7 @@ export function createScene() {
       }
     }
     // the button: every mask, each as soon as its own running front is done
-    if (st.pending > 0) { st.pending = 0; st.queue = [0, 1, 2]; st.triggerRepaints++; st.triggerEnv[0] = 1; }
+    if (st.pending > 0) { st.pending = 0; st.queue = st.masks.map(mk => mk.i); st.triggerRepaints++; st.triggerEnv[0] = 1; }
     if (st.queue.length) { st.queue = st.queue.filter(i => lives[i].live && !repaint(i, M.FRONT.TRIGGER_S, hue)); st.lastRepaint = tNow; }
     if (tNow - st.lastRepaint >= M.FRONT.IDLE_S && repaintOne(M.FRONT.IDLE_DUR_S)) { st.idleRepaints++; st.lastRepaint = tNow; }
     st.triggerEnv[0] *= Math.exp(-dt / 0.3);
@@ -475,11 +468,11 @@ export function createScene() {
       st.paint.forEach((P, i) => { if (lives[i].reveal < 1) return; if (P.n === 0) M.paintStart(P, M.paletteOf(st.seed, i, 1, hue), 1e9); P.front = Math.min(M.FRONT.MAX - 1e-3, M.FRONT.MAX * M.clamp01(ctl.qaFront)); });
     }
 
-    // poses: each mask swings on its cord; the kick's spring drops them a little and flings the feathers
+    // poses: each mask floats, tilting and drifting with the sway; the kick's spring drops them a little and flings the feathers
     const bob = st.spring.x, flick = Math.max(0, st.spring.x);
     let swingNow = 0;
     for (let i = 0; i < NM; i++) {
-      const mk = st.masks[i], L = lives[i], sty = st.style[i], angle = M.swingOf(b, bpb, mk, amp0, st.act) * L.cord, p = M.poseOf(mk, angle, bob), P = st.paint[i];
+      const mk = st.masks[i], L = lives[i], sty = st.style[i], angle = M.swingOf(b, bpb, mk, amp0, st.act) * L.cord, p = M.poseOf({ ...mk, x: L.x, y: L.y }, angle, bob), P = st.paint[i];
       p.s *= M.popScale(st.pop[i]);
       swingNow = Math.max(swingNow, Math.abs(angle));
       U.pose.set([p.x, p.y, p.angle, p.s], 4 * i);
@@ -489,7 +482,6 @@ export function createScene() {
       U.drop.set(L.splash ? [L.splash.x, L.splash.y - Math.max(0, bob) * M.BOB * mk.s, L.splash.R, L.splash.blob] : [0, 0, 0, 0], 4 * i);
       U.dropC.set(M.hueTurn(P.to[0], st.flow[i].turns), 3 * i);
       U.front.set([P.front, 0, 0, 0], 4 * i);
-      U.cord.set([p.pivot[0], p.pivot[1], 0, 0], 4 * i);
       for (let s = 0; s < 4; s++) { U.from.set(P.from[s], 12 * i + 3 * s); U.to.set(P.to[s], 12 * i + 3 * s); }
     }
     st.swingPeak = Math.max(st.swingPeak, swingNow);
@@ -505,7 +497,7 @@ export function createScene() {
     gl.uniform1f(su.uTime, tNow % 1000);
     gl.uniform1f(su.uLamp, 0.75 + 0.25 * st.act);
     gl.uniform3f(su.uSnow, st.snow[0], st.snow[1], st.snow[2]);
-    gl.uniform4fv(su.uPose, U.pose); gl.uniform4fv(su.uStyle, U.style); gl.uniform4fv(su.uFront, U.front); gl.uniform4fv(su.uCord, U.cord);
+    gl.uniform4fv(su.uPose, U.pose); gl.uniform4fv(su.uStyle, U.style); gl.uniform4fv(su.uFront, U.front);
     gl.uniform3fv(su.uFrom, U.from); gl.uniform3fv(su.uTo, U.to);
     gl.uniform4fv(su.uLife, U.life); gl.uniform4fv(su.uFlow, U.flow); gl.uniform4fv(su.uDrop, U.drop); gl.uniform3fv(su.uDropC, U.dropC);
     gl.drawArrays(gl.TRIANGLES, 0, 3);

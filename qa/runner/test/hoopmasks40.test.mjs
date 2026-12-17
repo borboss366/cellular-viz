@@ -98,13 +98,13 @@ test('40 life: a splash on a downbeat, the mask grows out of it in a beat, lives
   assert.ok(at(e + 0.45).reveal === 0, 'the mask is gone in under half a beat');
   assert.equal(at(e + M.LIFE.BURST_BEATS).phase, 'empty');
   assert.equal(at(M.LIFE.BEATS - 0.01).g + 1, at(M.LIFE.BEATS + 0.01).g, 'then a new life');
-  // across the three places a splash lands on every downbeat: one a bar, two seconds at 120 bpm
-  const ms = M.masksOf(1);
+  // across the three big places a splash lands on every downbeat: one a bar, two seconds at 120 bpm
+  const ms = M.masksOf(1).filter(m => !m.small);
   for (let bar = 0; bar < 12; bar++) assert.equal(ms.filter(m => M.lifeOf(bar * 4 + 0.01, 4, m).phase === 'splash').length, 1, `bar ${bar}`);
 });
 
-test('40 lives: at every moment at least two masks are whole and one can be repainted', () => {
-  const ms = M.masksOf(1);
+test('40 lives: at every moment at least two big masks are whole and one can be repainted', () => {
+  const ms = M.masksOf(1).filter(m => !m.small);
   for (let b = 0; b < 3 * M.LIFE.BEATS; b += 0.1) {
     const L = ms.map(mk => M.lifeOf(b, 4, mk));
     assert.ok(L.filter(x => x.reveal === 1).length >= 2, `beat ${b.toFixed(1)}: ${L.map(x => x.phase)}`);
@@ -173,10 +173,10 @@ test('40 beat terms: g 1 as built, g 0 nothing, capped up to g 3; no-beat onsets
 });
 
 // ---------------------------------------------------------------- the masks
-test('40 masks: three, the middle one largest, seeded styles; every mask stays in the frame and off the others through the widest swing', () => {
+test('40 masks: three big, the middle one largest, seeded styles; every big mask stays in the frame and off the others through the widest sway', () => {
   for (let seed = 1; seed < 30; seed++) {
-    const ms = M.masksOf(seed);
-    assert.equal(ms.length, 3); assert.ok(ms[1].s > ms[0].s && ms[1].s > ms[2].s);
+    const all = M.masksOf(seed), ms = all.filter(m => !m.small);
+    assert.equal(all.length, 3 + M.SMALL.N); assert.equal(ms.length, 3); assert.ok(ms[1].s > ms[0].s && ms[1].s > ms[2].s);
     for (const mk of ms) assert.ok([10, 12, 14].includes(mk.spokes) && [0, 1].includes(mk.eyes) && [0, 1].includes(mk.mouth));
     for (const k of [0.5, 1]) for (let b = 0; b < 8; b += 0.1) for (const bob of [0, M.BOUNCE.CAP]) {
       const ps = ms.map(mk => M.poseOf(mk, M.swingOf(b, 4, mk, M.swayAmp(k), 1), bob));
@@ -193,6 +193,29 @@ test('40 masks: three, the middle one largest, seeded styles; every mask stays i
     }
   }
   assert.deepEqual(M.masksOf(7), M.masksOf(7));
+});
+
+test('40 small masks: a few, here and there, a new place each life; never on top of each other or over a big face; no cords', () => {
+  const all = M.masksOf(2), big = all.filter(m => !m.small), small = all.filter(m => m.small);
+  assert.equal(small.length, M.SMALL.N);
+  for (const m of small) assert.ok(m.s >= M.SMALL.S[0] && m.s <= M.SMALL.S[1] && m.s < big[0].s / 1.8, 'smaller');
+  for (const m of small) {
+    const places = new Set();
+    for (let g = 0; g < 30; g++) {
+      const p = M.placeOf(m, g); places.add(`${Math.round(p.x)},${Math.round(p.y * 2)}`);
+      assert.ok(Math.abs(p.x) + 0.68 * m.s < 16 / 9 && Math.abs(p.y) + 0.68 * m.s < 1.02, `small ${m.i} life ${g}: its hoop in the frame`);
+      for (const B_ of big) assert.ok(Math.hypot(p.x - B_.x, p.y - B_.y) > 0.37 * B_.s + 0.68 * m.s, `small ${m.i} life ${g}: over the face of big ${B_.i}`);
+      assert.deepEqual(M.lifeOf(m.off + g * M.LIFE.BEATS + 0.5, 4, m).x, p.x, 'its life is where its place is');
+    }
+    assert.ok(places.size >= 2, `small ${m.i} moves about: ${[...places]}`);
+  }
+  // two small masks never meet: their spots are their own, far enough apart with the nudge
+  for (let a = 0; a < M.SMALL.N; a++) for (let c = a + 1; c < M.SMALL.N; c++) for (const i of [0, 1, 2]) for (const j of [0, 1, 2]) {
+    const [p, q] = [M.SMALL.SPOTS[a + M.SMALL.N * i], M.SMALL.SPOTS[c + M.SMALL.N * j]];
+    assert.ok(Math.hypot(p[0] - q[0], p[1] - q[1]) - 2 * Math.SQRT2 * M.SMALL.NUDGE > 2 * 0.68 * M.SMALL.S[1] * 0.9, `spots ${a}/${i} and ${c}/${j} too close`);
+  }
+  assert.equal('pivot' in M.poseOf(big[0], 0.1, 0), false, 'no pivot, no cord');
+  assert.ok(!/uCord|the cord comes down/.test(SCENE), 'the shader draws no cords');
 });
 
 test('40 sway: the knob\'s ends (still … wide), one swing in two bars, half in silence, each mask out of step', () => {
@@ -241,7 +264,7 @@ test('40 scene: every other beat a repaint of every living mask (once a second a
   assert.ok(live.size > 0); assert.equal(sc.qa.renderScale, 0.5);
   let m = run(sc, 64 * 30 + 1, { beats0: 0.5 });
   assert.equal(calls.drawArrays, 2 * (64 * 30 + 1), 'the scene pass and the final pass');
-  assert.equal(m.kicks, 64); assert.equal(m.masks, 3);
+  assert.equal(m.kicks, 64); assert.equal(m.masks, 3 + M.SMALL.N);
   assert.equal(m.kickRepaints, 32, 'every other beat at the default: 32 in 64 beats, once a second at 120 bpm');
   assert.ok(m.bobPeak > 0.1 && m.bobPeak <= M.BOUNCE.CAP, `bob ${m.bobPeak}`);
   assert.ok(m.popPeak > 0.05, `the repaints pop the masks: ${m.popPeak}`);
@@ -360,7 +383,7 @@ test('40 host: scene.html?s=40-hoop-masks starts through bootHost with its own H
   assert.equal(doc.title, '40 · Hoop Masks'); assert.equal(doc.documentElement.style.props['--h3'], '#d9822b');
   for (const k of [...QA_COMMON, 'masks', 'comfort']) assert.ok(k in win.__qa, `__qa.${k}`);
   const q = win.__qa.masks;
-  assert.deepEqual(q.knobs, { beat: 1, paint: 2, sway: 3 }); assert.equal(q.masks, 3); assert.equal(q.every, 2); assert.equal(q.swayAmp, M.SWAY.MID);
+  assert.deepEqual(q.knobs, { beat: 1, paint: 2, sway: 3 }); assert.equal(q.masks, 3 + M.SMALL.N); assert.equal(q.every, 2); assert.equal(q.swayAmp, M.SWAY.MID);
   assert.ok(Number.isFinite(q.w) && Number.isFinite(q.act) && Number.isFinite(q.bob));
   assert.equal(win.__qa.beat.g, 1);
   assert.match(doc.els.get('hud').textContent, /^40 hoop masks · bar \d+\/16 · mask (left|middle|right) · repaints /);

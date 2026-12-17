@@ -105,14 +105,22 @@ export function energyOnset(O, kick, t) {
 // ---- the masks: three, hanging on cords from above the frame. The middle one large, two smaller at the sides; each
 // its own number of feathers, eyes and mouth (seeded), so they are a set, not copies.
 export const MASK_R = 1.08;   // the feather tips, the furthest anything reaches from a mask's centre (its units)
-export const HOOP_TOP = 0.68;   // where the cord ties on
-export const PIVOT_Y = 1.25;
 export const LAYOUT = [{ x: -1.2, y: 0.0, s: 0.5 }, { x: 0, y: 0.06, s: 0.82 }, { x: 1.2, y: 0.0, s: 0.5 }];
+// and a few small ones (the user, 17 Dec: "add a few smaller masks here and there in random places"), behind the big
+// ones, each life in a new place: small mask k picks among its own three spots in its own corner (so two small masks
+// never meet), with a seeded nudge. Their lives run between the big ones' (offsets in beats).
+export const SMALL = { N: 4, S: [0.2, 0.27], OFFSET_BEATS: [2, 6, 10, 7], NUDGE: 0.06,
+  // spot k + N * j: small mask k's j-th place. Each keeps to its own corner of the frame: top left, top right,
+  // bottom left, bottom right
+  SPOTS: [[-1.5, 0.7], [1.5, 0.7], [-1.5, -0.7], [1.5, -0.7], [-0.95, 0.72], [0.95, 0.72], [-0.95, -0.72], [0.95, -0.72],
+    [-0.62, 0.74], [0.62, 0.74], [-0.6, -0.74], [0.6, -0.74]] };
 export function masksOf(seed = 1) {
-  return LAYOUT.map((L, i) => {
-    const u = k => unit(seed, 50 * i + k);
+  const big = LAYOUT.map((L, i) => ({ ...L, i, small: false, off: [0, 4, 8][i] }));
+  const small = Array.from({ length: SMALL.N }, (_, k) => ({ x: SMALL.SPOTS[k][0], y: SMALL.SPOTS[k][1], s: lerp(SMALL.S[0], SMALL.S[1], unit(seed, 700 + k)), i: LAYOUT.length + k, small: true, off: SMALL.OFFSET_BEATS[k] }));
+  return [...big, ...small].map(mk => {
+    const i = mk.i, u = k => unit(seed, 50 * i + k);
     return {
-      i, ...L, phase: u(1) * 2 * Math.PI,
+      ...mk, seed, phase: u(1) * 2 * Math.PI,
       spokes: [10, 12, 14][Math.floor(u(2) * 3)],
       eyes: u(3) < 0.5 ? 0 : 1,    // 0 almond, 1 crescent
       mouth: i === 1 ? Math.floor(u(4) * 2) : (u(4) < 0.5 ? 0 : 1),   // 0 an arch, 1 an open oval with pegs
@@ -125,11 +133,12 @@ export const swayAmp = k => { const x = Number.isFinite(k) ? clamp01(k) : 0.5; r
 // each mask swings on its cord, a slow pendulum over two bars, each a little out of step with the others
 export const swingOf = (beats, bpb, mask, amp, act = 1) =>
   amp * lerp(SWAY.SILENT, 1, clamp01(act)) * Math.sin(2 * Math.PI * beats / (bpb * SWAY.PER_BARS) + mask.phase);
-// where a mask hangs: its cord from the pivot above the frame, turned by the swing; the bob drops it a little
+// where a mask floats (no cords: the user, 17 Dec, "otherwise it looks like christmas tree decorations"): the sway tilts
+// it and drifts it sideways; the bob drops it a little
 export const BOB = 0.05;
 export function poseOf(mask, angle, bob) {
-  const len = PIVOT_Y - mask.y, drop = Math.max(0, bob) * BOB * mask.s;
-  return { x: mask.x + Math.sin(angle) * len, y: PIVOT_Y - Math.cos(angle) * len - drop, angle, s: mask.s, pivot: [mask.x, PIVOT_Y] };
+  const drop = Math.max(0, bob) * BOB * mask.s;
+  return { x: mask.x + 0.6 * angle, y: mask.y - drop, angle, s: mask.s };
 }
 export const srgbToLinear = c => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 
@@ -144,21 +153,28 @@ export const srgbToLinear = c => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.05
 export const LIFE = { BEATS: 12, OFFSET_BEATS: [0, 4, 8], BLOOM_BEATS: 1, HOLD_BEATS: 2, END_BEATS: 10, BURST_BEATS: 1, SPLASH_R: 0.6 };
 const easeOut = k => 1 - (1 - k) ** 3;
 export function lifeOf(beats, bpb, mask) {
-  const B = Math.max(1, bpb) / 4, len = LIFE.BEATS * B, x = beats - LIFE.OFFSET_BEATS[mask.i % LIFE.OFFSET_BEATS.length] * B;
+  const B = Math.max(1, bpb) / 4, len = LIFE.BEATS * B, x = beats - (mask.off ?? LIFE.OFFSET_BEATS[mask.i % 3]) * B;
   const g = Math.floor(x / len), u = x - g * len, land = 0, end = LIFE.END_BEATS * B, R = LIFE.SPLASH_R * mask.s;
-  const out = { g, u, phase: 'empty', reveal: 0, cord: 0, splash: null, live: false };
+  const at = placeOf(mask, g), out = { g, u, x: at.x, y: at.y, phase: 'empty', reveal: 0, cord: 0, splash: null, live: false };
   if (u >= land && u < land + LIFE.BLOOM_BEATS * B) {
     const k = (u - land) / (LIFE.BLOOM_BEATS * B);   // the splash hits on the downbeat; the mask grows out of it as it soaks in
     out.phase = 'splash'; out.reveal = easeOut(Math.min(1, k * 1.25)); out.cord = k;
-    out.splash = { x: mask.x, y: mask.y, R, k, mode: 1, blob: 1 - smooth(0.15, 0.85, k) };
+    out.splash = { x: at.x, y: at.y, R, k, mode: 1, blob: 1 - smooth(0.15, 0.85, k) };
   } else if (u < end) {
     out.phase = u < LIFE.HOLD_BEATS * B ? 'hold' : 'live'; out.reveal = 1; out.cord = 1; out.live = out.phase === 'live';
   } else if (u < end + LIFE.BURST_BEATS * B) {
     const k = (u - end) / (LIFE.BURST_BEATS * B);   // on its beat it bursts: a flat splash where it was, flying apart
     out.phase = 'burst'; out.reveal = 1 - easeOut(Math.min(1, k * 2.5)); out.cord = 1 - Math.min(1, k * 2.5);
-    out.splash = { x: mask.x, y: mask.y, R, k, mode: 2, blob: 1 - smooth(0.0, 0.45, k) };
+    out.splash = { x: at.x, y: at.y, R, k, mode: 2, blob: 1 - smooth(0.0, 0.45, k) };
   }
   return out;
+}
+// where this life of a mask is: a big one keeps its place; a small one picks one of its spots, nudged (seeded per life)
+export function placeOf(mask, g) {
+  if (!mask.small) return { x: mask.x, y: mask.y };
+  const k = mask.i - LAYOUT.length, u = j => unit((mask.seed || 1) * 31 + k, 7907 * (g + 1000) + j);
+  const [x, y] = SMALL.SPOTS[k + SMALL.N * Math.floor(u(1) * 3)];
+  return { x: x + (u(2) - 0.5) * 2 * SMALL.NUDGE, y: y + (u(3) - 0.5) * 2 * SMALL.NUDGE };
 }
 export const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 // each life its own mask (sticks, eyes, mouth) and its own drop colour
