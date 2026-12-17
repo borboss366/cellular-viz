@@ -3,7 +3,7 @@
 // The look (.claude/skills/webgl-scene/SKILL.md, section 1). The user, 17 Dec: "a pack of antelopes is running through a
 // wheat field", option 1 of three: silhouettes against a huge low sun, the springbok's pronk on the kick.
 //   reference  springbok pronking across a wheat field at sunset, seen from the side in silhouette: a herd in two rows
-//              running to the right, chest-deep in the wheat, now and then one springing straight up on stiff legs
+//              running to the left, chest-deep in the wheat, now and then one springing straight up, its legs tucked under it
 //              with its back arched, against a huge low sun; parallax wheat in front, a far field and low hills behind
 //   palette    sky true black at the top, through a deep red #3a0d08 to an orange #e0702a at the horizon; the sun
 //              #ffb35c; the herd and the wheat stalks near black; accent: the gold #d9a441 of the backlit wheat ears and
@@ -12,7 +12,7 @@
 //   light      all of it from behind: the sun low on the horizon. Everything in front is a silhouette; what is bright
 //              is small: the disc, the glow round it, the rims of fur and wheat ears near it, the dust the hooves throw
 //   motion     within a beat: one gallop stride (the herd runs faster when the song does), a leap on the kick; across a
-//              bar: a gust rolls through the wheat, left to right; the herd drifts, its antelopes overtaking each other
+//              bar: a gust rolls through the wheat, right to left; the herd drifts, its antelopes overtaking each other
 //              over eight bars; across a section (16 bars): the light, sunset → dusk → moonlight
 //   kick       antelopes pronk: two on each kick (by turns), the whole herd on the downbeat of every fourth bar; each
 //              landing throws up a puff of lit dust. No beat: the music's own kicks do the same; silence: the herd
@@ -36,7 +36,8 @@ const SCENE_FS = `#version 300 es
 precision highp float;
 uniform vec2 uRes;
 uniform float uFit, uTime, uMood, uSway, uHighs;
-uniform vec4 uOff;            // far field, middle wheat, front wheat, hills: each layer's scroll (wrapped)
+uniform vec4 uOff;            // far field, middle wheat, front wheat, hills: each layer's scroll (wrapped; it falls, so the ground goes by to the right)
+uniform float uOffNear;       // the near wheat's
 uniform vec2 uGust;           // the bar's gust: x, strength
 uniform vec4 uA[${NA}];       // x, the body's middle y, scale, the stride's phase
 uniform vec4 uB[${NA}];       // the stride's swing 0..1, -, the pronk's pose 0..1, the horns' length
@@ -110,7 +111,7 @@ vec3 sky(vec2 uv, float horizon) {
 }
 
 // ---- one antelope in its own units (the body's middle at 0, facing +x, the hooves at y -${GROUND}): a springbok in
-// side view. ph the stride's phase (turns), amp the swing, pw the pronk's pose (stiff legs, back arched, head down)
+// side view. ph the stride's phase (turns), amp the swing, pw the leap's pose (legs tucked, back a little arched)
 float leg(vec2 p, vec2 hip, float a1, float a2, float l1, float l2, float r0, float r1) {
   vec2 knee = hip + vec2(sin(a1), -cos(a1)) * l1, foot = knee + vec2(sin(a2), -cos(a2)) * l2;
   return min(sdCap(p, hip, knee, r0, r1), sdCap(p, knee, foot, r1, r1 * 0.8));
@@ -119,13 +120,13 @@ float antelope(vec2 p, float ph, float amp, float pw, float horn) {
   float T = TAU * ph, run = amp * (1.0 - pw);
   p.y -= 0.03 * run * sin(2.0 * T);          // the gallop's bob
   p = rot(p, -0.06 * run * sin(T + 0.6));     // and its rocking
-  float arch = 0.4 * pw;
+  float arch = 0.18 * pw;
   vec2 pb = vec2(p.x, p.y + arch * p.x * p.x);   // the pronk arches the back: its ends drop
   float d = sdEll(pb - vec2(-0.02, 0.0), vec2(0.4, 0.13));
   d = smin(d, sdEll(pb - vec2(0.2, -0.025), vec2(0.19, 0.145)), 0.05);    // the deep chest
   d = smin(d, sdEll(pb - vec2(-0.25, 0.015), vec2(0.18, 0.14)), 0.05);   // the rump
   // the neck: up and forward running, low in the pronk; the head points down along it
-  float na = mix(0.85, 0.25, pw) + 0.07 * run * sin(T + 1.8);
+  float na = mix(0.85, 0.6, pw) + 0.07 * run * sin(T + 1.8);
   vec2 n0 = vec2(0.3, 0.03 - arch * 0.09), n1 = n0 + 0.29 * vec2(cos(na), sin(na));
   d = smin(d, sdCap(p, n0, n1, 0.08, 0.045), 0.04);
   float ha = na - 1.35;
@@ -143,10 +144,13 @@ float antelope(vec2 p, float ph, float amp, float pw, float horn) {
   for (int j = 0; j < 4; j++) {
     bool fore = j >= 2;
     float off = fore ? (j == 2 ? 0.5 : 0.6) : (j == 0 ? 0.0 : 0.1), lt = T + TAU * off;
-    float a1 = 0.62 * amp * sin(lt) + (fore ? 0.0 : -0.12), fold = 1.25 * amp * max(0.0, cos(lt));
-    float a2 = fore ? a1 - fold : a1 + 0.85 * fold + 0.12;
-    float st = fore ? 0.1 : -0.1;
-    a1 = mix(a1, st, pw); a2 = mix(a2, st, pw);
+    // the run: the knee (fore) bends back and the hock (hind) forward as the leg swings through, never quite straight
+    float sw = sin(lt), lift = max(0.0, cos(lt));
+    float a1 = fore ? 0.5 * amp * sw + 0.08 : 0.45 * amp * sw - 0.18;
+    float a2 = fore ? a1 - amp * (0.2 + 1.9 * lift * lift) : a1 + amp * (0.35 + 1.4 * lift);
+    // the leap: the legs tucked under, the forelegs folded at the knee, the hind ones at the hock; out again to land
+    float t1 = fore ? 0.95 : -0.6, t2 = fore ? -1.35 : 0.95;
+    a1 = mix(a1, t1, pw); a2 = mix(a2, t2, pw);
     vec2 hip = fore ? vec2(0.22, -0.06 - arch * 0.02) : vec2(-0.26, -0.05 - arch * 0.03);
     float dl = fore ? leg(p, hip, a1, a2, 0.29, 0.3, 0.055, 0.03) : leg(p, hip, a1, a2, 0.3, 0.31, 0.08, 0.03);
     d = j == 0 || j == 2 ? smin(d, dl, 0.04) : min(d, dl);   // the far-side legs stand apart
@@ -159,6 +163,7 @@ vec3 herd(vec2 uv, float px, vec3 col, int lo, int hi) {
   for (int i = lo; i < hi; i++) {
     vec4 A = uA[i], B = uB[i];
     vec2 p = (uv - A.xy) / A.z;
+    p.x = -p.x;   // they run to the left (the user, 17 Dec)
     if (p.x < -0.75 || p.x > 0.85 || p.y < -0.8 || p.y > 0.7) continue;
     float qp = px / A.z, d = antelope(p, A.w, B.x, B.z, B.w);
     float inside = cover(d, qp);
@@ -248,11 +253,11 @@ void main() {
   }
   // the front wheat, tall and close: over the near row's legs, down to the bottom of the frame
   col = wheat(uv, px, col, uOff.z, ${LAYERS.FRONT.dx}, -0.42, 0.08, 0.042, 1.0, 2.0);
-  col = wheat(uv, px, col, uOff.z * ${(LAYERS.NEAR.f / LAYERS.FRONT.f).toFixed(4)}, ${LAYERS.NEAR.dx}, -0.76, 0.12, 0.075, 0.8, 3.0);
+  col = wheat(uv, px, col, uOffNear, ${LAYERS.NEAR.dx}, -0.76, 0.12, 0.075, 0.8, 3.0);
   // chaff in the air: specks drifting on the wind, glinting in the light; the highs bring more
   for (int l = 0; l < 2; l++) {
     float fl = float(l), dens = mix(9.0, 15.0, fl);
-    vec2 g = vec2((uv.x + uOff.z * mix(1.1, 0.8, fl) + uTime * 0.05) * dens, (uv.y + 0.03 * sin(uTime * 0.9 + uv.x * 3.0 + fl)) * dens);
+    vec2 g = vec2((uv.x + uOff.z * mix(1.1, 0.8, fl) - uTime * 0.05) * dens, (uv.y + 0.03 * sin(uTime * 0.9 + uv.x * 3.0 + fl)) * dens);
     vec2 cell = floor(g), h = hash22(cell + fl * 41.0);
     if (h.x < 0.05 + 0.25 * uHighs) {
       float sd = length(fract(g) - (0.2 + 0.6 * h)) / dens - mix(0.0055, 0.004, fl);
@@ -290,7 +295,7 @@ export function createScene() {
   const U = { a: new Float32Array(4 * NA), b: new Float32Array(4 * NA), dust: new Float32Array(4 * NA) };
   const st = {
     seed: 1, herd: [], gait: [], pronk: [], dust: [], order: [], next: 0, onset: M.onsetCreate(), prevBeats: null, lastT: null, act: 0,
-    scroll: { far: 0, mid: 0, front: 0, hills: 0 }, kickN: 0, pending: 0,
+    scroll: { far: 0, mid: 0, front: 0, near: 0, hills: 0 }, kickN: 0, pending: 0,
     triggerLog: [], triggerEnv: [0], frames: 0, metrics: {}, view: null,
     kicks: 0, kicksFromEnergy: 0, leaps: 0, landings: 0, herdLeaps: 0, triggerLeaps: 0, liftPeak: 0, airPeak: 0, moodTurns: 0, section: 0,
   };
@@ -410,15 +415,15 @@ export function createScene() {
 
     // the run: strides, the ground going by, the leaps and their landings' dust
     const speed = M.scrollSpeed(bps, st.act);
-    const sc = st.scroll, step = (k, L) => { sc[k] = (sc[k] + speed * L.f * dt) % wrapOf(L); };
-    step('far', LAYERS.FAR); step('mid', LAYERS.MID); step('front', LAYERS.FRONT); step('hills', LAYERS.HILLS);
+    const sc = st.scroll, step = (k, L) => { sc[k] = (sc[k] - speed * L.f * dt) % wrapOf(L); };
+    step('far', LAYERS.FAR); step('mid', LAYERS.MID); step('front', LAYERS.FRONT); step('near', LAYERS.NEAR); step('hills', LAYERS.HILLS);
     let air = 0;
     st.herd.forEach((a, i) => {
       M.gaitStep(st.gait[i], dt, bps, st.act);
       const x = a.x0 + M.driftOf(b, bpb, a);
       if (M.pronkStep(st.pronk[i], dt, tNow)) { st.landings++; st.dust[i] = { x, y: a.ground + 0.04 * a.s, s: a.s, depth: a.depth, t0: tNow }; }
       const D = st.dust[i];
-      if (D) { D.x -= speed * D.depth * dt; if (M.dustK(tNow, D.t0) >= 1) st.dust[i] = null; }
+      if (D) { D.x += speed * D.depth * dt; if (M.dustK(tNow, D.t0) >= 1) st.dust[i] = null; }
       // ?qaPronk= (0..1 of the way through a leap): the whole herd held there, for stills of the pronk
       const pp = Number.isFinite(ctl.qaPronk) ? M.pronkPose({ t: M.clamp01(ctl.qaPronk) * 0.999, dur: 1, h: M.PRONK.H }) : M.pronkPose(st.pronk[i]);
       st.liftPeak = Math.max(st.liftPeak, pp.lift);
@@ -440,7 +445,7 @@ export function createScene() {
     gl.uniform1f(su.uTime, tNow % 600);
     gl.uniform1f(su.uMood, Number.isFinite(ctl.qaMood) ? ctl.qaMood : mood);
     gl.uniform1f(su.uSway, sway); gl.uniform1f(su.uHighs, highs);
-    gl.uniform4f(su.uOff, sc.far, sc.mid, sc.front, sc.hills);
+    gl.uniform4f(su.uOff, sc.far, sc.mid, sc.front, sc.hills); gl.uniform1f(su.uOffNear, sc.near);
     gl.uniform2f(su.uGust, M.gustX(b, bpb), gust);
     gl.uniform4fv(su.uA, U.a); gl.uniform4fv(su.uB, U.b); gl.uniform4fv(su.uDust, U.dust);
     gl.drawArrays(gl.TRIANGLES, 0, 3);

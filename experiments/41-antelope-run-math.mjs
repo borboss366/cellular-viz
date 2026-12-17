@@ -14,7 +14,7 @@ export const hash2 = (a, b) => {
 };
 export const unit = (a, b) => hash2(a, b) / 4294967296;
 
-// ---- the herd: two rows running to the right through the wheat, the far row smaller and higher. Each antelope keeps
+// ---- the herd: two rows running to the left through the wheat, the far row smaller and higher. Each antelope keeps
 // its own place in the herd and drifts slowly forward and back in it (over eight bars), so they overtake each other.
 export const ROWS = [
   { n: 4, s: 0.22, ground: -0.25, depth: 0.62 },   // far: behind the middle wheat
@@ -51,7 +51,7 @@ export function gaitStep(G, dt, bps, act) {
 export const SCROLL = { PER_STRIDE: 0.42 };
 export const scrollSpeed = (bps, act) => SCROLL.PER_STRIDE * GAIT.STRIDES_PER_BEAT * bps * lerp(GAIT.WALK, 1, clamp01(act));
 
-// ---- the pronk (springbok leap straight up on stiff legs, back arched, head down): the kick's one big thing. A leap is
+// ---- the pronk (the springbok's leap straight up, the legs tucked under it, the back a little arched): the kick's one big thing. A leap is
 // a parabola over its time; its height in the antelope's own units scales with the kick (beat terms applied).
 export const PRONK = { H: 0.6, H_CAP: 1, BEATS: 0.9, MAX_S: 0.5, LAND_DUST_S: 0.9 };
 export const pronkDur = bpm => Math.min(PRONK.MAX_S, PRONK.BEATS * 60 / (Number.isFinite(bpm) && bpm > 0 ? bpm : 120));
@@ -70,7 +70,7 @@ export function pronkStep(P, dt, now) {
   if (P.t >= P.dur) { P.t = -1; P.landedAt = now; return true; }
   return false;
 }
-// the lift (own units) and the pose's weight (0 galloping … 1 the stiff pronk), the pose held a little either side
+// the lift (own units) and the pose's weight (0 galloping … 1 the legs tucked), the pose held a little either side
 export function pronkPose(P) {
   if (P.t < 0) return { lift: 0, w: 0 };
   const k = P.t / P.dur;
@@ -108,13 +108,13 @@ export function energyOnset(O, kick, t) {
 }
 
 // ---- the wind in the wheat: the wind knob (0 still air … 1 a gale) sets the sway; a gust rolls across the field
-// left to right once a bar, stronger with the bass. The wheat's sway is the slow layer; the gust is the bar's.
+// right to left once a bar, stronger with the bass. The wheat's sway is the slow layer; the gust is the bar's.
 export const WIND = { SWAY: [0.0, 0.035, 0.09], GUST: [0, 0.06, 0.16], BASS: 0.6 };
 const knob3 = (k, [a, b, c]) => { const x = Number.isFinite(k) ? clamp01(k) : 0.5; return x <= 0.5 ? lerp(a, b, 2 * x) : lerp(b, c, 2 * x - 1); };
 export const windSway = k => knob3(k, WIND.SWAY);
 export const gustAmp = (k, bass = 0) => knob3(k, WIND.GUST) * (1 + WIND.BASS * clamp01(bass));
-// where the bar's gust is: from off the left edge on the downbeat to off the right edge by the bar's end
-export const gustX = (beats, bpb = 4) => { const B = Math.max(1, bpb), f = ((beats / B) % 1 + 1) % 1; return -2.4 + 4.8 * f; };
+// where the bar's gust is: from off the right edge on the downbeat to off the left edge by the bar's end (the way the herd runs)
+export const gustX = (beats, bpb = 4) => { const B = Math.max(1, bpb), f = ((beats / B) % 1 + 1) % 1; return 2.4 - 4.8 * f; };
 
 // ---- the light across a section: sunset, dusk, moonlight, each a section (16 bars), crossfading over the last bar
 export const SECTION = { BARS: 16, MOODS: 3, FADE_BARS: 1 };

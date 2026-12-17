@@ -67,7 +67,7 @@ test('41 pronk: straight up and down in its time, the top in the middle; only fr
     const p = M.pronkPose(P); top = Math.max(top, p.lift); fullPose = Math.max(fullPose, p.w);
   }
   assert.ok(landed && M.onGround(P), 'down again');
-  assert.ok(close(top, 0.6, 0.01), `the top: ${top}`); assert.equal(fullPose, 1, 'the stiff pose held through the middle');
+  assert.ok(close(top, 0.6, 0.01), `the top: ${top}`); assert.equal(fullPose, 1, 'the tucked pose held through the middle');
   const Q = M.pronkCreate(); M.pronkStart(Q, 9, 0.4);
   assert.equal(Q.h, M.PRONK.H_CAP, 'capped');
   for (const bpm of [60, 90, 120, 150, 180]) assert.ok(M.pronkDur(bpm) < 60 / bpm && M.pronkDur(bpm) <= M.PRONK.MAX_S, `${bpm} bpm: down before the next kick`);
@@ -98,12 +98,12 @@ test('41 beat terms: g 1 as built, g 0 nothing, capped up to g 3; no-beat onsets
   M.energyOnset(O, 0, 0.3); assert.equal(M.energyOnset(O, 0.9, 0.35), true);
 });
 
-test('41 wind: still … a gale, the default between; the bar\'s gust crosses the frame left to right; the bass pushes it', () => {
+test('41 wind: still … a gale, the default between; the bar\'s gust crosses the frame right to left, the way they run; the bass pushes it', () => {
   assert.equal(M.windSway(0), 0); assert.equal(M.windSway(0.5), M.WIND.SWAY[1]); assert.equal(M.windSway(1), M.WIND.SWAY[2]);
   assert.equal(M.gustAmp(0), 0); assert.ok(M.gustAmp(1) > M.gustAmp(0.5));
   assert.ok(M.gustAmp(0.5, 1) > M.gustAmp(0.5, 0)); assert.equal(M.gustAmp(0.5, 5), M.gustAmp(0.5, 1), 'the bass capped');
-  assert.ok(M.gustX(0, 4) < -16 / 9 && M.gustX(3.99, 4) > 16 / 9, 'off the left on the downbeat, off the right by the end');
-  assert.ok(M.gustX(1, 4) < M.gustX(2, 4));
+  assert.ok(M.gustX(0, 4) > 16 / 9 && M.gustX(3.99, 4) < -16 / 9, 'off the right on the downbeat, off the left by the end');
+  assert.ok(M.gustX(1, 4) > M.gustX(2, 4));
 });
 
 test('41 light: sunset, dusk, moonlight, a section each, crossfading over the last bar', () => {
