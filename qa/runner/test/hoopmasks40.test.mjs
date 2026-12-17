@@ -77,31 +77,35 @@ test('40 paint knob and whose bar: once a bar … every other beat (the default,
 
 
 // ---------------------------------------------------------------- a mask's life
-test('40 life: on its downbeat a splash hits, the mask grows out of it as it soaks in, lives, bursts into a splash on its tenth bar', () => {
-  const mk = M.masksOf(1)[1], B = 4, off = M.LIFE.OFFSET_BARS[1] * B;
-  const at = u => M.lifeOf(off + u, B, mk);
+test('40 life: a splash on a downbeat, the mask grows out of it in a beat, lives two bars, bursts in a beat; a splash every bar', () => {
+  const mk = M.masksOf(1)[1], off = M.LIFE.OFFSET_BEATS[1];
+  const at = u => M.lifeOf(off + u, 4, mk);
   const seen = [];
-  for (let u = 0; u < M.LIFE.BARS * B; u += 0.05) { const p = at(u).phase; if (seen[seen.length - 1] !== p) seen.push(p); }
-  assert.deepEqual(seen, ['empty', 'splash', 'hold', 'live', 'burst', 'empty']);
-  assert.equal(at(B - 1e-6).phase, 'empty'); assert.equal(at(B).phase, 'splash', 'the splash hits on the downbeat');
-  const hit = at(B);
-  assert.ok(hit.splash.blob === 1 && hit.splash.mode === 1 && hit.splash.R > 0.5 * mk.s, 'all at once, a full blob (abrupt, on the beat)');
+  for (let u = 0; u < M.LIFE.BEATS; u += 0.05) { const p = at(u).phase; if (seen[seen.length - 1] !== p) seen.push(p); }
+  assert.deepEqual(seen, ['splash', 'hold', 'live', 'burst', 'empty']);
+  assert.equal(at(-1e-6).phase, 'empty'); assert.equal(at(0).phase, 'splash', 'the splash hits on the downbeat');
+  assert.equal(off % 4, 0, 'on a downbeat');
+  const hit = at(0);
+  assert.ok(hit.splash.blob === 1 && hit.splash.mode === 1 && hit.splash.R > 0.5 * mk.s, 'all at once, a full blob');
   let prev = -1;
-  for (let u = B; u < B + M.LIFE.BLOOM_BEATS; u += 0.05) { const L = at(u); assert.ok(L.reveal >= prev && L.splash); prev = L.reveal; }
-  assert.ok(at(B + M.LIFE.BLOOM_BEATS - 0.01).splash.blob < 0.01, 'the splash has soaked in');
-  assert.equal(at(B + M.LIFE.BLOOM_BEATS).reveal, 1);
-  assert.equal(at(B + M.LIFE.BLOOM_BEATS).live, false, 'it keeps its splash colour for a while');
-  assert.equal(at(B + M.LIFE.HOLD_BEATS).live, true);
-  const e = M.LIFE.END_BARS * B, b0 = at(e);
-  assert.ok(b0.phase === 'burst' && b0.splash.mode === 2 && b0.splash.blob === 1, 'it bursts on the downbeat');
-  assert.ok(at(e + 0.7).reveal === 0, 'the mask is gone in under a beat');
+  for (let u = 0; u < M.LIFE.BLOOM_BEATS; u += 0.05) { const L = at(u); assert.ok(L.reveal >= prev && L.splash); prev = L.reveal; }
+  assert.ok(at(M.LIFE.BLOOM_BEATS - 0.01).splash.blob < 0.01, 'the splash has soaked in within a beat');
+  assert.equal(at(M.LIFE.BLOOM_BEATS).reveal, 1);
+  assert.equal(at(M.LIFE.BLOOM_BEATS).live, false, 'a beat in its splash colour');
+  assert.equal(at(M.LIFE.HOLD_BEATS).live, true);
+  const e = M.LIFE.END_BEATS, b0 = at(e);
+  assert.ok(b0.phase === 'burst' && b0.splash.mode === 2 && b0.splash.blob === 1, 'it bursts on its beat');
+  assert.ok(at(e + 0.45).reveal === 0, 'the mask is gone in under half a beat');
   assert.equal(at(e + M.LIFE.BURST_BEATS).phase, 'empty');
-  assert.equal(at(M.LIFE.BARS * B - 0.01).g + 1, M.lifeOf(off + M.LIFE.BARS * B + 0.01, B, mk).g, 'then a new life');
+  assert.equal(at(M.LIFE.BEATS - 0.01).g + 1, at(M.LIFE.BEATS + 0.01).g, 'then a new life');
+  // across the three places a splash lands on every downbeat: one a bar, two seconds at 120 bpm
+  const ms = M.masksOf(1);
+  for (let bar = 0; bar < 12; bar++) assert.equal(ms.filter(m => M.lifeOf(bar * 4 + 0.01, 4, m).phase === 'splash').length, 1, `bar ${bar}`);
 });
 
 test('40 lives: at every moment at least two masks are whole and one can be repainted', () => {
   const ms = M.masksOf(1);
-  for (let b = 0; b < 3 * M.LIFE.BARS * 4; b += 0.1) {
+  for (let b = 0; b < 3 * M.LIFE.BEATS; b += 0.1) {
     const L = ms.map(mk => M.lifeOf(b, 4, mk));
     assert.ok(L.filter(x => x.reveal === 1).length >= 2, `beat ${b.toFixed(1)}: ${L.map(x => x.phase)}`);
     assert.ok(L.some(x => x.live), `beat ${b.toFixed(1)}: none to repaint`);
@@ -133,6 +137,16 @@ test('40 flow: the colours turn all the time at their lightness, an eighth of th
     const c = M.paintOf(h), r = M.hueTurn(c, tr), [L] = M.linearToOklab(r);
     assert.ok(Math.abs(L - M.PAINT.L) < 0.03, `hue ${h.toFixed(1)} turned ${tr}: L ${L.toFixed(3)}`);
   }
+});
+
+
+test('40 pop: every repaint snaps the mask\'s size out and back (a spring), capped, settled within half a second', () => {
+  const S_ = M.springCreate(); S_.v += M.POP.IMPULSE;
+  let peak = 0, tPeak = 0;
+  for (let f = 1; f <= 60; f++) { M.popStep(S_, 1 / 60); if (S_.x > peak) { peak = S_.x; tPeak = f / 60; } }
+  assert.ok(peak > 0.06 && peak <= M.POP.CAP && tPeak < 0.08, `pop ${peak.toFixed(3)} at ${tPeak.toFixed(3)} s`);
+  assert.ok(Math.abs(S_.x) < 0.01, 'settled');
+  assert.ok(M.popScale({ x: M.POP.CAP }) <= 1.06 + 1e-12, 'at most 6 % larger');
 });
 
 // ---------------------------------------------------------------- the kick
@@ -230,6 +244,7 @@ test('40 scene: every other beat a repaint of every living mask (once a second a
   assert.equal(m.kicks, 64); assert.equal(m.masks, 3);
   assert.equal(m.kickRepaints, 32, 'every other beat at the default: 32 in 64 beats, once a second at 120 bpm');
   assert.ok(m.bobPeak > 0.1 && m.bobPeak <= M.BOUNCE.CAP, `bob ${m.bobPeak}`);
+  assert.ok(m.popPeak > 0.05, `the repaints pop the masks: ${m.popPeak}`);
   assert.equal(m.hueTurns, 1, 'a new section at beat 64, a new hue');
   assert.ok(m.births >= 3 && m.deaths >= 3, `masks born from drops and gone again: ${m.births} births, ${m.deaths} deaths`);
   // no-beat: the music's own kicks repaint
@@ -257,7 +272,7 @@ test('40 scene: the paint knob\'s ends, the repaint button, g 0 repaints without
   assert.equal(m.every, 4); assert.equal(m.kickRepaints, 4, 'once a bar'); sc.dispose();
   sc = createScene(); sc.init(gl, { width: 960, height: 540 });
   m = run(sc, 8 * 30, { beats0: 0.5, ctl: { paint: 1 } });
-  // every living mask on every kick (the left one is still being born, the middle one draws back at beat 8)
+  // every living mask on every kick
   const living = [1, 2, 3, 4, 5, 6, 7, 8].reduce((n, b) => n + M.masksOf(1).filter(mk => M.lifeOf(b, 4, mk).live).length, 0);
   assert.ok(m.all && m.kickRepaints === 8 && m.repaints === living, `every living mask on every kick: ${m.repaints} of ${living}`);
   assert.equal(sc.press(1), true); assert.equal(sc.press(2), false);

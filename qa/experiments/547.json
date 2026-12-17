@@ -2,7 +2,7 @@
   "version": 1,
   "id": "40-hoop-masks",
   "page": "scene",
-  "note": "40 Hoop Masks, on the scene host: scene.html?s=40-hoop-masks, knobs beat 1, paint 2, sway 3 (the box has no controller: the variants set them through ?paint= / ?sway=). Three carved masks in hoops with feathered sticks, hung on cords in a snowy night; each kick repaints the mask whose bar it is (a front of new paint at the same Oklab lightness spreads from the face's middle) and bobs the masks (a spring). Each mask is born from a splash of one colour (any hue) that hits the screen on a downbeat, grows out of it as it soaks in, lives 10 bars with its colours turning all the time and changing abruptly every other beat (the paint knob sets both), and bursts into a splash on the downbeat of its tenth bar; the three places a third of a life apart. front holds the whole masks mid-repaint (?qaFront=0.3, the front across the face); splash / bloom / burst hold every life at beats 4.05 / 5.2 / 40.15 (?qaLifeAt=) for stills of a splash hitting, a mask growing out of it, one bursting so a still shows the front. Stills: both ends of the beat, paint and sway knobs, no-beat (?qaConfidence=0). Shared passes: the defaults only (g1). The default pass is off because scene.html with no ?s= is not a scene.",
+  "note": "40 Hoop Masks, on the scene host: scene.html?s=40-hoop-masks, knobs beat 1, paint 2, sway 3 (the box has no controller: the variants set them through ?paint= / ?sway=). Three carved masks in hoops with feathered sticks, hung on cords in a snowy night; each kick repaints the mask whose bar it is (a front of new paint at the same Oklab lightness spreads from the face's middle) and bobs the masks (a spring). Each mask is born from a splash of one colour (any hue) that hits the screen on a downbeat, grows out of it as it soaks in, lives about two bars (a splash every bar) with its colours turning all the time and changing abruptly every other beat (the paint knob sets both), and bursts into a splash at the end; the three places a third of a life apart. front holds the whole masks mid-repaint (?qaFront=0.3, the front across the face); splash / bloom / burst hold every life at beats 0.15 / 0.6 / 10.15 (?qaLifeAt=) for stills of a splash hitting, a mask growing out of it, one bursting so a still shows the front. Stills: both ends of the beat, paint and sway knobs, no-beat (?qaConfidence=0). Shared passes: the defaults only (g1). The default pass is off because scene.html with no ?s= is not a scene.",
   "params": {
     "s": "40-hoop-masks",
     "capture": "1",
@@ -77,19 +77,19 @@
     {
       "name": "splash",
       "params": {
-        "qaLifeAt": 4.05
+        "qaLifeAt": 0.15
       }
     },
     {
       "name": "bloom",
       "params": {
-        "qaLifeAt": 5.2
+        "qaLifeAt": 0.6
       }
     },
     {
       "name": "burst",
       "params": {
-        "qaLifeAt": 40.15
+        "qaLifeAt": 10.15
       }
     }
   ],
@@ -120,7 +120,8 @@
     "drops": "__qa.masks && __qa.masks.drops !== undefined && __qa.masks.drops !== null ? __qa.masks.drops : -1",
     "births": "__qa.masks && __qa.masks.births !== undefined && __qa.masks.births !== null ? __qa.masks.births : -1",
     "deaths": "__qa.masks && __qa.masks.deaths !== undefined && __qa.masks.deaths !== null ? __qa.masks.deaths : -1",
-    "flowRate": "__qa.masks && __qa.masks.flowRate !== undefined && __qa.masks.flowRate !== null ? __qa.masks.flowRate : -1"
+    "flowRate": "__qa.masks && __qa.masks.flowRate !== undefined && __qa.masks.flowRate !== null ? __qa.masks.flowRate : -1",
+    "popPeak": "__qa.masks && __qa.masks.popPeak !== undefined && __qa.masks.popPeak !== null ? __qa.masks.popPeak : -1"
   },
   "gates": [
     {
@@ -330,6 +331,28 @@
         "sway1"
       ],
       "name": "paint knob untouched: an eighth of the wheel a bar"
+    },
+    {
+      "metric": "value.popPeak",
+      "min": 0.03,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "paint0",
+        "paint1"
+      ],
+      "name": "a repaint pops the mask's size"
+    },
+    {
+      "metric": "value.births",
+      "min": 2,
+      "variant": [
+        "g1",
+        "g3",
+        "paint1"
+      ],
+      "name": "masks splash in, one a bar"
     }
   ],
   "testSet": {

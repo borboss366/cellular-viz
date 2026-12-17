@@ -325,7 +325,7 @@ export function createScene() {
     life: new Float32Array(4 * NM), drop: new Float32Array(4 * NM), dropC: new Float32Array(3 * NM), flow: new Float32Array(4 * NM) };
   const st = {
     seed: 1, masks: [], paint: [], spring: M.springCreate(), onset: M.onsetCreate(), prevBeats: null, lastT: null, act: 0, snow: [0, 0, 0],
-    lastRepaint: 0, kickN: 0, pending: 0, queue: [], section: 0, gen: [], style: [], phase: [], flow: [], births: 0, deaths: 0,
+    lastRepaint: 0, kickN: 0, pending: 0, queue: [], section: 0, gen: [], style: [], phase: [], flow: [], pop: [], births: 0, deaths: 0, popPeak: 0,
     triggerLog: [], triggerEnv: [0], frames: 0, metrics: {}, view: null,
     kicks: 0, kicksFromEnergy: 0, repaints: 0, kickRepaints: 0, idleRepaints: 0, triggerRepaints: 0, bobPeak: 0, swingPeak: 0, hueTurns: 0,
   };
@@ -381,7 +381,7 @@ export function createScene() {
     st.masks = M.masksOf(st.seed);
     const hue = M.sectionHue(0, 4, st.seed);
     st.paint = st.masks.map(mk => M.paintCreate(M.paletteOf(st.seed, mk.i, 0, hue)));
-    st.gen = st.masks.map(() => null); st.style = st.masks.map(mk => ({ ...mk, hue: 0 })); st.phase = st.masks.map(() => null); st.flow = st.masks.map(() => M.flowCreate());
+    st.gen = st.masks.map(() => null); st.style = st.masks.map(mk => ({ ...mk, hue: 0 })); st.phase = st.masks.map(() => null); st.flow = st.masks.map(() => M.flowCreate()); st.pop = st.masks.map(() => M.springCreate());
     st.spring = M.springCreate(); st.onset = M.onsetCreate();
     st.prevBeats = null; st.lastT = null; st.lastRepaint = null; st.kickN = 0; st.pending = 0; st.queue = []; st.section = 0;
   }
@@ -389,7 +389,7 @@ export function createScene() {
   function repaint(i, durS, hue) {
     const P = st.paint[i];
     if (!M.paintStart(P, M.paletteOf(st.seed, i, P.n + 1, hue), durS)) return false;
-    st.repaints++;
+    st.repaints++; st.pop[i].v += M.POP.IMPULSE;
     return true;
   }
 
@@ -468,6 +468,7 @@ export function createScene() {
     // the colours flow all the time; the kick pushes them on
     const fRate = M.flowRate(ctl.paint);
     for (const F of st.flow) M.flowStep(F, dt, bpm / 60, bpb, fRate, amp);
+    for (const S of st.pop) { M.popStep(S, dt); st.popPeak = Math.max(st.popPeak, S.x); }
     for (const P of st.paint) M.paintStep(P, dt);
     // ?qaFront= (0..1 of the way out): every mask held mid-repaint, for stills of the front and the box's variant
     if (Number.isFinite(ctl.qaFront)) {
@@ -479,6 +480,7 @@ export function createScene() {
     let swingNow = 0;
     for (let i = 0; i < NM; i++) {
       const mk = st.masks[i], L = lives[i], sty = st.style[i], angle = M.swingOf(b, bpb, mk, amp0, st.act) * L.cord, p = M.poseOf(mk, angle, bob), P = st.paint[i];
+      p.s *= M.popScale(st.pop[i]);
       swingNow = Math.max(swingNow, Math.abs(angle));
       U.pose.set([p.x, p.y, p.angle, p.s], 4 * i);
       U.style.set([sty.spokes, sty.eyes, sty.mouth, flick * (i === 1 ? 1 : 1.2)], 4 * i);
@@ -521,7 +523,7 @@ export function createScene() {
     st.metrics = { act: st.act, w, kicks: st.kicks, kicksFromEnergy: st.kicksFromEnergy, repaints: st.repaints, kickRepaints: st.kickRepaints,
       idleRepaints: st.idleRepaints, triggerRepaints: st.triggerRepaints, fronts, bob, bobPeak: st.bobPeak, swingNow, swingPeak: st.swingPeak,
       swayAmp: amp0, every: rate.every, all: rate.all, hue, section: sec, hueTurns: st.hueTurns, masks: NM, active: who,
-      alive: lives.filter(L => L.reveal > 0).length, drops: lives.filter(L => L.splash).length, births: st.births, deaths: st.deaths, phases: lives.map(L => L.phase), flowRate: fRate, flowKick: Math.max(...st.flow.map(F => F.kv)),
+      alive: lives.filter(L => L.reveal > 0).length, drops: lives.filter(L => L.splash).length, births: st.births, deaths: st.deaths, phases: lives.map(L => L.phase), popPeak: st.popPeak, flowRate: fRate, flowKick: Math.max(...st.flow.map(F => F.kv)),
       beat: { g: BT.g, kick: BT.kick, now: bob } };
   }
 
@@ -581,7 +583,7 @@ export const HOST = {
     get masks() {
       const m = S.metrics || {}, v = S.view || {};
       return { act: m.act, w: m.w, kicks: m.kicks, kicksFromEnergy: m.kicksFromEnergy, repaints: m.repaints, kickRepaints: m.kickRepaints,
-        idleRepaints: m.idleRepaints, triggerRepaints: m.triggerRepaints, fronts: m.fronts, alive: m.alive, drops: m.drops, births: m.births, deaths: m.deaths, phases: m.phases, flowRate: m.flowRate, flowKick: m.flowKick, bob: m.bob, bobPeak: m.bobPeak, swingPeak: m.swingPeak,
+        idleRepaints: m.idleRepaints, triggerRepaints: m.triggerRepaints, fronts: m.fronts, alive: m.alive, drops: m.drops, births: m.births, deaths: m.deaths, phases: m.phases, flowRate: m.flowRate, flowKick: m.flowKick, popPeak: m.popPeak, bob: m.bob, bobPeak: m.bobPeak, swingPeak: m.swingPeak,
         swayAmp: m.swayAmp, every: m.every, all: m.all, hue: m.hue, section: m.section, hueTurns: m.hueTurns, masks: m.masks, active: m.active, beats: v.beats,
         knobs: knobsOf(params, ['paint', 'sway']), controls: state.ctlNow };
     },

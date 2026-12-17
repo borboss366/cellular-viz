@@ -26,7 +26,7 @@ export function linearToOklab([r, g, b]) {
 }
 // a hue (in turns) at the paint's lightness and chroma, as linear sRGB. The chroma steps down until the colour is in
 // the gamut (a clipped channel would change the lightness the step above keeps fixed).
-export const PAINT = { L: 0.64, C: 0.13, ACCENT_L: 0.9, ACCENT_C: 0.03 };
+export const PAINT = { L: 0.64, C: 0.17, ACCENT_L: 0.9, ACCENT_C: 0.03 };
 export function paintOf(hue, L = PAINT.L, C = PAINT.C) {
   for (let c = C; c >= 0; c -= 0.005) {
     const a = c * Math.cos(2 * Math.PI * hue), b = c * Math.sin(2 * Math.PI * hue), rgb = oklabToLinear(L, a, b);
@@ -40,7 +40,8 @@ export function paintOf(hue, L = PAINT.L, C = PAINT.C) {
 export const SLOTS = ['left', 'right', 'hoop', 'accent'];
 export function paletteOf(seed, mask, n, base) {
   const j = k => (unit(seed * 131 + mask, 7919 * n + k) - 0.5) * 0.18;
-  const h = fract(base + 0.13 * mask + 0.29 * n + j(1));
+  // each repaint jumps 0.42 of the wheel (the user: "make the color snap more visibly"), never back to the last colour
+  const h = fract(base + 0.13 * mask + 0.42 * n + j(1));
   return [paintOf(h), paintOf(h + 0.5 + j(2)), paintOf(h + 0.3 + j(3)), paintOf(h + j(4), PAINT.ACCENT_L, PAINT.ACCENT_C)];
 }
 // across a section (16 bars) the whole set's hue moves on by the golden angle, so no two sections look alike
@@ -138,20 +139,22 @@ export const srgbToLinear = c => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.05
 // crown and droplets flying out on streaks; over two beats the mask grows out of it, all in the splash's colour, as the
 // splash soaks in; its colours flow and the beat repaints it; on the downbeat of its tenth bar it bursts into a splash of
 // its colours that flies apart. A pure function of the beat, so a seek lands in the right place.
-export const LIFE = { BARS: 12, OFFSET_BARS: [0, 4, 8], BLOOM_BEATS: 2, HOLD_BEATS: 4, END_BARS: 10, BURST_BEATS: 1.5, SPLASH_R: 0.6 };
+// The user, 17 Dec, again: "still too slow ... speed up the masks appearing and disappearing": a life is three bars
+// (12 beats), the places a bar apart, so a splash lands on every downbeat and a mask lives about two bars.
+export const LIFE = { BEATS: 12, OFFSET_BEATS: [0, 4, 8], BLOOM_BEATS: 1, HOLD_BEATS: 2, END_BEATS: 10, BURST_BEATS: 1, SPLASH_R: 0.6 };
 const easeOut = k => 1 - (1 - k) ** 3;
 export function lifeOf(beats, bpb, mask) {
-  const B = Math.max(1, bpb), len = LIFE.BARS * B, x = beats - LIFE.OFFSET_BARS[mask.i % LIFE.OFFSET_BARS.length] * B;
-  const g = Math.floor(x / len), u = x - g * len, land = B, end = LIFE.END_BARS * B, R = LIFE.SPLASH_R * mask.s;
+  const B = Math.max(1, bpb) / 4, len = LIFE.BEATS * B, x = beats - LIFE.OFFSET_BEATS[mask.i % LIFE.OFFSET_BEATS.length] * B;
+  const g = Math.floor(x / len), u = x - g * len, land = 0, end = LIFE.END_BEATS * B, R = LIFE.SPLASH_R * mask.s;
   const out = { g, u, phase: 'empty', reveal: 0, cord: 0, splash: null, live: false };
-  if (u >= land && u < land + LIFE.BLOOM_BEATS) {
-    const k = (u - land) / LIFE.BLOOM_BEATS;   // the splash hits on the downbeat; the mask grows out of it as it soaks in
+  if (u >= land && u < land + LIFE.BLOOM_BEATS * B) {
+    const k = (u - land) / (LIFE.BLOOM_BEATS * B);   // the splash hits on the downbeat; the mask grows out of it as it soaks in
     out.phase = 'splash'; out.reveal = easeOut(Math.min(1, k * 1.25)); out.cord = k;
     out.splash = { x: mask.x, y: mask.y, R, k, mode: 1, blob: 1 - smooth(0.15, 0.85, k) };
-  } else if (u >= land + LIFE.BLOOM_BEATS && u < end) {
-    out.phase = u < land + LIFE.HOLD_BEATS ? 'hold' : 'live'; out.reveal = 1; out.cord = 1; out.live = out.phase === 'live';
-  } else if (u >= end && u < end + LIFE.BURST_BEATS) {
-    const k = (u - end) / LIFE.BURST_BEATS;   // on the downbeat it bursts: a flat splash where it was, flying apart
+  } else if (u < end) {
+    out.phase = u < LIFE.HOLD_BEATS * B ? 'hold' : 'live'; out.reveal = 1; out.cord = 1; out.live = out.phase === 'live';
+  } else if (u < end + LIFE.BURST_BEATS * B) {
+    const k = (u - end) / (LIFE.BURST_BEATS * B);   // on its beat it bursts: a flat splash where it was, flying apart
     out.phase = 'burst'; out.reveal = 1 - easeOut(Math.min(1, k * 2.5)); out.cord = 1 - Math.min(1, k * 2.5);
     out.splash = { x: mask.x, y: mask.y, R, k, mode: 2, blob: 1 - smooth(0.0, 0.45, k) };
   }
@@ -186,3 +189,14 @@ export function hueTurn(rgb, turns) {
   const [L, a, b] = linearToOklab(rgb), c = Math.cos(2 * Math.PI * turns), s = Math.sin(2 * Math.PI * turns);
   return oklabToLinear(L, c * a - s * b, s * a + c * b).map(v => clampN(v, 0, 1));
 }
+
+// ---- the pop: every repaint kicks the mask's size (a spring), so a colour change is also seen as a snap of the shape
+export const POP = { IMPULSE: 6, FREQ_HZ: 5, DAMP: 0.35, CAP: 0.12, SCALE: 0.5 };
+export function popStep(S, dt) {
+  const w = 2 * Math.PI * POP.FREQ_HZ, n = Math.max(1, Math.ceil(Math.max(0, dt) / (1 / 240))), h = Math.max(0, dt) / n;
+  for (let i = 0; i < n; i++) { S.v += (-w * w * S.x - 2 * POP.DAMP * w * S.v) * h; S.x += S.v * h; }
+  S.x = clampN(S.x, -POP.CAP, POP.CAP);
+  return S;
+}
+// the mask's scale factor from the pop: at most 1 + CAP * SCALE
+export const popScale = S => 1 + POP.SCALE * S.x;
