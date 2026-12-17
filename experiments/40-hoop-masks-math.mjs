@@ -103,22 +103,15 @@ export function energyOnset(O, kick, t) {
   return on;
 }
 
-// ---- the masks: three, hanging on cords from above the frame. The middle one large, two smaller at the sides; each
-// its own number of feathers, eyes and mouth (seeded), so they are a set, not copies.
+// ---- the masks: seven, each its own number of feathers, eyes and mouth (seeded), so they are a set, not copies. Every
+// life of every mask has its own size and place (the user, 17 Dec: "make the size appear at random, it does not have
+// to be one big mask in the center"): see placeLife. The lives run on their own offsets (beats), a splash every beat
+// or two somewhere.
 export const MASK_R = 1.08;   // the feather tips, the furthest anything reaches from a mask's centre (its units)
-export const LAYOUT = [{ x: -1.2, y: 0.0, s: 0.5 }, { x: 0, y: 0.06, s: 0.82 }, { x: 1.2, y: 0.0, s: 0.5 }];
-// and a few small ones (the user, 17 Dec: "add a few smaller masks here and there in random places"), behind the big
-// ones, each life in a new place: small mask k picks among its own three spots in its own corner (so two small masks
-// never meet), with a seeded nudge. Their lives run between the big ones' (offsets in beats).
-export const SMALL = { N: 4, S: [0.2, 0.27], OFFSET_BEATS: [2, 6, 10, 7], NUDGE: 0.06,
-  // spot k + N * j: small mask k's j-th place. Each keeps to its own corner of the frame: top left, top right,
-  // bottom left, bottom right
-  SPOTS: [[-1.5, 0.7], [1.5, 0.7], [-1.5, -0.7], [1.5, -0.7], [-0.95, 0.72], [0.95, 0.72], [-0.95, -0.72], [0.95, -0.72],
-    [-0.62, 0.74], [0.62, 0.74], [-0.6, -0.74], [0.6, -0.74]] };
+export const OFFSETS = [0, 4, 8, 2, 6, 10, 7];
 export function masksOf(seed = 1) {
-  const big = LAYOUT.map((L, i) => ({ ...L, i, small: false, off: [0, 4, 8][i] }));
-  const small = Array.from({ length: SMALL.N }, (_, k) => ({ x: SMALL.SPOTS[k][0], y: SMALL.SPOTS[k][1], s: lerp(SMALL.S[0], SMALL.S[1], unit(seed, 700 + k)), i: LAYOUT.length + k, small: true, off: SMALL.OFFSET_BEATS[k] }));
-  return [...big, ...small].map(mk => {
+  const first = Array.from({ length: OFFSETS.length }, (_, i) => ({ i, off: OFFSETS[i], x: 0, y: 0, s: 0.4 }));
+  return first.map(mk => {
     const i = mk.i, u = k => unit(seed, 50 * i + k);
     return {
       ...mk, seed, phase: u(1) * 2 * Math.PI,
@@ -152,7 +145,8 @@ export const SPIN = { BIG: 0.125, SMALL: 0.3, KICK: 0.45, DECAY_S: 0.55 };   // 
 export const spinCreate = () => ({ a: 0, v: 0 });
 export const spinDir = mask => (mask.i % 2 ? -1 : 1);
 export function spinStep(S, dt, mask, mul, kickAmp) {
-  const d = Math.max(0, dt), base = (mask.small ? SPIN.SMALL : SPIN.BIG) * mul * spinDir(mask);
+  // the smaller, the faster: SMALL at the smallest size, BIG at 0.8
+  const d = Math.max(0, dt), base = lerp(SPIN.SMALL, SPIN.BIG, clamp01(((mask.s ?? 0.8) - 0.2) / 0.6)) * mul * spinDir(mask);
   S.v = S.v * Math.exp(-d / SPIN.DECAY_S) + (kickAmp > 0 ? SPIN.KICK * Math.min(1.8, kickAmp) * mul * spinDir(mask) : 0);
   S.a = (S.a + 2 * Math.PI * (base + S.v) * d) % (2 * Math.PI * 64);
   return S;
@@ -168,12 +162,12 @@ export const srgbToLinear = c => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.05
 // its colours that flies apart. A pure function of the beat, so a seek lands in the right place.
 // The user, 17 Dec, again: "still too slow ... speed up the masks appearing and disappearing": a life is three bars
 // (12 beats), the places a bar apart, so a splash lands on every downbeat and a mask lives about two bars.
-export const LIFE = { BEATS: 12, OFFSET_BEATS: [0, 4, 8], BLOOM_BEATS: 1, HOLD_BEATS: 2, END_BEATS: 10, BURST_BEATS: 1, SPLASH_R: 0.6 };
+export const LIFE = { BEATS: 12, BLOOM_BEATS: 1, HOLD_BEATS: 2, END_BEATS: 10, BURST_BEATS: 1, SPLASH_R: 0.6 };
 const easeOut = k => 1 - (1 - k) ** 3;
 export function lifeOf(beats, bpb, mask) {
-  const B = Math.max(1, bpb) / 4, len = LIFE.BEATS * B, x = beats - (mask.off ?? LIFE.OFFSET_BEATS[mask.i % 3]) * B;
+  const B = Math.max(1, bpb) / 4, len = LIFE.BEATS * B, x = beats - (mask.off ?? 0) * B;
   const g = Math.floor(x / len), u = x - g * len, land = 0, end = LIFE.END_BEATS * B, R = LIFE.SPLASH_R * mask.s;
-  const at = placeOf(mask, g), out = { g, u, x: at.x, y: at.y, phase: 'empty', reveal: 0, cord: 0, splash: null, live: false };
+  const at = mask, out = { g, u, x: at.x, y: at.y, phase: 'empty', reveal: 0, cord: 0, splash: null, live: false };
   if (u >= land && u < land + LIFE.BLOOM_BEATS * B) {
     const k = (u - land) / (LIFE.BLOOM_BEATS * B);   // the splash hits on the downbeat; the mask grows out of it as it soaks in
     out.phase = 'splash'; out.reveal = easeOut(Math.min(1, k * 1.25)); out.cord = k;
@@ -187,12 +181,22 @@ export function lifeOf(beats, bpb, mask) {
   }
   return out;
 }
-// where this life of a mask is: a big one keeps its place; a small one picks one of its spots, nudged (seeded per life)
-export function placeOf(mask, g) {
-  if (!mask.small) return { x: mask.x, y: mask.y };
-  const k = mask.i - LAYOUT.length, u = j => unit((mask.seed || 1) * 31 + k, 7907 * (g + 1000) + j);
-  const [x, y] = SMALL.SPOTS[k + SMALL.N * Math.floor(u(1) * 3)];
-  return { x: x + (u(2) - 0.5) * 2 * SMALL.NUDGE, y: y + (u(3) - 0.5) * 2 * SMALL.NUDGE };
+// where a new life goes, and how big it is: a seeded draw of a size (more small ones than large) and a place, tried
+// until its hoop, with room for its bounce and drift, clears every mask already there (others: [{ x, y, s }]) and
+// stays in the frame; smaller and smaller if the frame is full. ok false: no room this time, the life stays empty.
+export const PLACE = { S: [0.16, 0.8], SKEW: 1.2, TRIES: 40, REACH: 0.82, MARGIN: 0.17 };
+export function placeLife(seed, i, g, others = []) {
+  let n = 0;
+  const u = () => unit((seed || 1) * 7919 + i * 131, 104729 * (g + 1000) + n++);
+  for (let shrink = 1; shrink > 0.25; shrink *= 0.8) {
+    for (let t = 0; t < PLACE.TRIES; t++) {
+      const s = Math.max(PLACE.S[0], (PLACE.S[0] + (PLACE.S[1] - PLACE.S[0]) * u() ** PLACE.SKEW) * shrink);
+      const xr = 16 / 9 - 0.68 * s - 0.1, yr = 1 - 0.68 * s - BOB * BOUNCE.CAP * s;
+      const x = (u() * 2 - 1) * xr, y = (u() * 2 - 1) * yr;
+      if (others.every(o => Math.hypot(x - o.x, y - o.y) > PLACE.REACH * (s + o.s) + PLACE.MARGIN)) return { x, y, s, ok: true };
+    }
+  }
+  return { x: 0, y: 0, s: PLACE.S[0], ok: false };
 }
 export const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 // each life its own mask (sticks, eyes, mouth) and its own drop colour
