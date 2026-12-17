@@ -65,10 +65,9 @@ test('40 repaint: the front runs out from the face in its time, the next waits f
   assert.ok(M.FRONT.MAX > 0.54 + 0.03, 'the front passes the inner hoop');
 });
 
-test('40 paint knob and whose bar: every bar … every beat … all masks; left, middle, right, middle', () => {
-  assert.deepEqual(M.paintEvery(0), { every: 4, all: false });
-  assert.deepEqual(M.paintEvery(0.3), { every: 2, all: false });
-  assert.deepEqual(M.paintEvery(0.5), { every: 1, all: false });
+test('40 paint knob and whose bar: once a bar … every other beat (the default, the user 17 Dec) … every beat; left, middle, right, middle', () => {
+  assert.deepEqual(M.paintEvery(0), { every: 4, all: true });
+  assert.deepEqual(M.paintEvery(0.5), { every: 2, all: true });
   assert.deepEqual(M.paintEvery(undefined), M.paintEvery(0.5));
   assert.deepEqual(M.paintEvery(1), { every: 1, all: true });
   assert.deepEqual([0, 4, 8, 12, 16, 19.9].map(b => M.activeMask(b, 4)), [0, 1, 2, 1, 0, 0]);
@@ -222,14 +221,14 @@ function run(sc, n, { t0 = 0, beats0 = 0, g = 1, w = 1, energy = () => ({ kick: 
   return sc.qa.metrics;
 }
 
-test('40 scene: a repaint a kick on the bar\'s mask, a bob, no-beat, silence repaints slowly, a seek is no kick; dispose frees every GL object', () => {
+test('40 scene: every other beat a repaint of every living mask (once a second at 120 bpm), a bob, no-beat, silence repaints slowly, a seek is no kick; dispose frees every GL object', () => {
   const { gl, live, calls } = fakeGL(), sc = createScene();
   sc.init(gl, { width: 960, height: 540, seed: 1 });
   assert.ok(live.size > 0); assert.equal(sc.qa.renderScale, 0.5);
   let m = run(sc, 64 * 30 + 1, { beats0: 0.5 });
   assert.equal(calls.drawArrays, 2 * (64 * 30 + 1), 'the scene pass and the final pass');
   assert.equal(m.kicks, 64); assert.equal(m.masks, 3);
-  assert.equal(m.kickRepaints, 64, 'every kick repaints at the default');
+  assert.equal(m.kickRepaints, 32, 'every other beat at the default: 32 in 64 beats, once a second at 120 bpm');
   assert.ok(m.bobPeak > 0.1 && m.bobPeak <= M.BOUNCE.CAP, `bob ${m.bobPeak}`);
   assert.equal(m.hueTurns, 1, 'a new section at beat 64, a new hue');
   assert.ok(m.births >= 3 && m.deaths >= 3, `masks born from drops and gone again: ${m.births} births, ${m.deaths} deaths`);
@@ -266,7 +265,7 @@ test('40 scene: the paint knob\'s ends, the repaint button, g 0 repaints without
   assert.equal(m.triggerRepaints, 1); assert.equal(sc.trigger('repaint'), true); sc.dispose();
   sc = createScene(); sc.init(gl, { width: 960, height: 540 });
   m = run(sc, 8 * 30, { g: 0, beats0: 0.5 });
-  assert.equal(m.bobPeak, 0); assert.equal(m.beat.g, 0); assert.equal(m.kickRepaints, 8, 'g 0 still repaints'); sc.dispose();
+  assert.equal(m.bobPeak, 0); assert.equal(m.beat.g, 0); assert.equal(m.kickRepaints, 4, 'g 0 still repaints, every other beat'); sc.dispose();
   sc = createScene(); sc.init(gl, { width: 960, height: 540 });
   m = run(sc, 8 * 30, { g: 3, beats0: 0.5 }); assert.equal(m.beat.kick, M.BEAT.KICK_CAP); assert.ok(m.bobPeak <= M.BOUNCE.CAP + 1e-12); sc.dispose();
   sc = createScene(); sc.init(gl, { width: 1920, height: 1080, seed: 3 });
@@ -346,7 +345,7 @@ test('40 host: scene.html?s=40-hoop-masks starts through bootHost with its own H
   assert.equal(doc.title, '40 · Hoop Masks'); assert.equal(doc.documentElement.style.props['--h3'], '#d9822b');
   for (const k of [...QA_COMMON, 'masks', 'comfort']) assert.ok(k in win.__qa, `__qa.${k}`);
   const q = win.__qa.masks;
-  assert.deepEqual(q.knobs, { beat: 1, paint: 2, sway: 3 }); assert.equal(q.masks, 3); assert.equal(q.every, 1); assert.equal(q.swayAmp, M.SWAY.MID);
+  assert.deepEqual(q.knobs, { beat: 1, paint: 2, sway: 3 }); assert.equal(q.masks, 3); assert.equal(q.every, 2); assert.equal(q.swayAmp, M.SWAY.MID);
   assert.ok(Number.isFinite(q.w) && Number.isFinite(q.act) && Number.isFinite(q.bob));
   assert.equal(win.__qa.beat.g, 1);
   assert.match(doc.els.get('hud').textContent, /^40 hoop masks · bar \d+\/16 · mask (left|middle|right) · repaints /);

@@ -182,7 +182,7 @@
     },
     {
       "metric": "value.kickRepaints",
-      "min": 6,
+      "min": 3,
       "variant": [
         "g1",
         "g0",
@@ -191,7 +191,7 @@
         "sway1",
         "paint1"
       ],
-      "name": "the kicks repaint the masks"
+      "name": "the kicks repaint the masks (every other beat at the default)"
     },
     {
       "metric": "value.kickRepaints",
@@ -206,14 +206,14 @@
       "name": "paint knob at 0: every 4 beats"
     },
     {
-      "metric": "value.all",
-      "equals": 1,
+      "metric": "value.every",
       "variant": "paint1",
-      "name": "paint knob at 1: every mask on every kick"
+      "name": "paint knob at 1: every beat",
+      "equals": 1
     },
     {
       "metric": "value.every",
-      "equals": 1,
+      "equals": 2,
       "variant": [
         "g1",
         "g0",
@@ -226,7 +226,7 @@
         "bloom",
         "away"
       ],
-      "name": "paint knob untouched: every beat"
+      "name": "paint knob untouched: every other beat (the user, 17 Dec)"
     },
     {
       "metric": "value.bobPeak",

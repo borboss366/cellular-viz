@@ -19,8 +19,8 @@
 //   kick       a repaint of the mask whose bar it is (a front of new colour at the same lightness: a colour change, not
 //              a flash) and a bob with a feather flick (a spring: a velocity, so it settles). No beat: the music's own
 //              kicks do the same; silence: the masks swing gently, the snow falls, and a slow repaint every 8 s
-// Knobs: beat 1 (the host's: the bob and the flick), paint 2 (a repaint every bar … every beat … every mask on every
-// kick), sway 3 (still … a wide swing). Button 1 "repaint": every mask repaints now.
+// Knobs: beat 1 (the host's: the bob and the flick), paint 2 (every living mask repaints once a bar … on every other
+// beat, the default (the user, 17 Dec) … on every beat; and the colours' flow, slow … quick), sway 3 (still … a wide swing). Button 1 "repaint": every mask repaints now.
 // Drawing: one 2D pass (the night, aurora, snow, the cords and the masks as distance fields) into a float target at
 // the render scale, then the final pass (a soft clip, sRGB by hand, ±0.5/255 dither).
 import * as M from './40-hoop-masks-math.mjs';
@@ -523,7 +523,7 @@ export function createScene() {
 
 // the #85 manifest: macros, triggers, detail inputs (the host reads the same lists)
 export const MACROS = [
-  { slot: 'macro1', name: 'paint', label: 'paint: every bar … every kick', default: 0.5, quantise: 'none' },
+  { slot: 'macro1', name: 'paint', label: 'paint: a bar … every other beat … every beat', default: 0.5, quantise: 'none' },
   { slot: 'macro2', name: 'sway', label: 'sway: still … swinging', default: 0.5, quantise: 'none' },
   { slot: 'macro3', name: 'intensity', label: 'intensity', default: 0.5, quantise: 'none' },
 ];

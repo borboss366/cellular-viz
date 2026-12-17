@@ -62,11 +62,12 @@ export function paintStep(P, dt) { if (!paintDone(P)) P.front = Math.min(FRONT.M
 // a kick's front: quick, but always done inside the beat (at 180 bpm too)
 export const kickDur = bpm => Math.min(FRONT.KICK_S, FRONT.BEAT_SHARE * 60 / (Number.isFinite(bpm) && bpm > 0 ? bpm : 120));
 
-// the paint knob (0..1, 0.5 the default): how often a kick repaints, in beats. Up to 0.8 only the mask whose bar it is
-// repaints; at the top every mask repaints on every kick.
+// the paint knob (0..1, 0.5 the default): how often the kicks repaint, in beats. The user, 17 Dec: "color should change
+// on every other count of a 120 bpm song": at the default every living mask repaints on every other beat (counts 1
+// and 3 of a bar); down, once a bar; up, on every beat. Counted in beats, so it follows the tempo.
 export function paintEvery(k) {
   const x = Number.isFinite(k) ? clamp01(k) : 0.5;
-  return x < 0.2 ? { every: 4, all: false } : x < 0.45 ? { every: 2, all: false } : x < 0.8 ? { every: 1, all: false } : { every: 1, all: true };
+  return { every: x < 0.25 ? 4 : x < 0.75 ? 2 : 1, all: true };
 }
 // whose bar it is: left, middle, right, middle (the masks are 0 left, 1 middle, 2 right)
 export const BAR_ORDER = [0, 1, 2, 1];
