@@ -39,6 +39,8 @@ uniform vec2 uRes;
 uniform float uFit, uTime, uMood, uSway, uHighs;
 uniform vec4 uOff;            // far field, middle wheat, front wheat, hills: each layer's scroll (wrapped; it falls, so the ground goes by to the right)
 uniform float uOffNear;       // the near wheat's
+uniform vec4 uTree;           // the baobab: x, its foot's y, scale (0: none), its number (the seed of its branches)
+uniform vec4 uBird[${M.FLOCK.MAX}];     // the flock: x, y, scale (0: none), the wing beat -1..1
 uniform vec2 uChaff;          // the two chaff layers' drift, each wrapped at 1024 of its cells
 uniform vec2 uGust;           // the bar's gust: x, strength
 uniform vec4 uA[${NA}];       // x, the body's middle y, scale, the stride's phase
@@ -110,6 +112,36 @@ vec3 sky(vec2 uv, float horizon) {
     col += wk * c;
   }
   return col;
+}
+
+// ---- a baobab in its own units (its foot at 0, about 1 high): a fat bottle of a trunk, a flared foot, and a crown
+// of crooked bare branches like roots in the air. mw: the thinnest a part may be (a pixel, in its units)
+float baobab(vec2 p, float id, float mw) {
+  float w = mix(0.19, 0.11, smoothstep(0.05, 0.62, p.y)) + 0.012 * sin(p.y * 23.0 + id);
+  float d = max(abs(p.x) - w, max(-p.y, p.y - 0.62));
+  d = smin(d, sdEll(p - vec2(0.0, 0.24), vec2(0.2, 0.26)), 0.05);
+  d = smin(d, sdEll(p - vec2(0.0, 0.0), vec2(0.27, 0.045)), 0.05);   // the foot's flare
+  for (int k = 0; k < 7; k++) {
+    float fk = float(k), h = hash12(vec2(fk + 1.0, id * 3.7 + 1.0)), h2 = hash12(vec2(fk + 9.0, id + 2.0));
+    float a = mix(0.3, 2.84, (fk + 0.6 * h) / 7.0);
+    vec2 dir = normalize(vec2(cos(a), 0.7 * sin(a) + 0.2));
+    vec2 b0 = vec2(0.08 * cos(a), 0.58), b1 = b0 + dir * (0.2 + 0.14 * h);
+    vec2 b2 = b1 + rot(dir, (h2 - 0.5) * 1.3) * (0.12 + 0.08 * h2), b3 = b1 + vec2(0.03 * (h - 0.5), 0.09 + 0.06 * h2);
+    d = smin(d, sdCap(p, b0, b1, max(mw, 0.05), max(mw, 0.027)), 0.03);
+    d = min(d, min(sdCap(p, b1, b2, max(mw, 0.027), max(mw, 0.011)), sdCap(p, b1, b3, max(mw, 0.016), max(mw, 0.007))));
+  }
+  return d;
+}
+// a bird in its own units (about 2 across the wings): a small body and two wings, each bent at the wrist; f the wing
+// beat, -1 down … 1 up
+float bird(vec2 p, float f, float mw) {
+  float d = sdEll(p, vec2(0.26, 0.085));
+  for (int k = -1; k <= 1; k += 2) {
+    float sd = float(k);
+    vec2 wr = vec2(sd * 0.45, 0.1 + 0.32 * f), tip = vec2(sd * 0.95, -0.08 + 0.7 * f);
+    d = min(d, min(sdCap(p, vec2(0.0, 0.02), wr, max(mw, 0.07), max(mw, 0.05)), sdCap(p, wr, tip, max(mw, 0.05), mw)));
+  }
+  return d;
 }
 
 // ---- one antelope in its own units (the body's middle at 0, facing +x, the hooves at y -${GROUND}): a springbok in
@@ -225,6 +257,14 @@ void main() {
   vec3 rc = rimC();
 
   vec3 col = sky(uv, HZ);
+  // the birds, crossing the sky
+  for (int i = 0; i < ${M.FLOCK.MAX}; i++) {
+    vec4 Bd = uBird[i];
+    if (Bd.z <= 0.0) continue;
+    vec2 p = (uv - Bd.xy) / Bd.z;
+    if (abs(p.x) > 1.2 || abs(p.y) > 1.0) continue;
+    col = mix(col, vec3(0.006, 0.004, 0.003), cover(bird(p, Bd.w, px / Bd.z), px / Bd.z));
+  }
   // low hills, far off, a little lighter than the field (the air between)
   float hill = HZ + 0.035 + 0.06 * fbm(vec2((uv.x + uOff.w) * 0.9, 3.0));
   vec3 skyLo = vec3(0.0); for (int k = 0; k < 3; k++) skyLo += moodW(k) * SKY_LO[k];
@@ -237,6 +277,15 @@ void main() {
     field += rc * 0.09 * behind(uv.x) * smoothstep(0.45, 0.8, rows) * (1.0 - dpt);
     field += rc * 0.012 * behind(uv.x) * (1.0 - smoothstep(0.0, 1.0, dpt));
     col = mix(col, field, cover(uv.y - HZ, px));
+  }
+  // the baobab, at the far edge of the field, the light's rim round it
+  if (uTree.z > 0.0) {
+    vec2 p = (uv - uTree.xy) / uTree.z;
+    if (abs(p.x) < 0.8 && p.y > -0.1 && p.y < 1.15) {
+      float qp = px / uTree.z, d = baobab(p, uTree.w, qp), inside = cover(d, qp);
+      col = mix(col, mix(vec3(0.006, 0.004, 0.003), skyLo * 0.18, 0.15), inside);
+      col += rc * 0.35 * behind(uTree.x) * inside * (1.0 - smoothstep(0.0, 1.6 * qp, -d));
+    }
   }
   // the far row, then the middle wheat over its legs
   col = herd(uv, px, col, 0, ${NFAR});
@@ -294,9 +343,9 @@ const wrapOf = L => (L.wrap ? L.wrap : L.dx * CELLS);
 
 export function createScene() {
   let gl = null, W = 0, H = 0, progs = null, T = null, floatOk = false, scale = 0.5;
-  const U = { a: new Float32Array(4 * NA), b: new Float32Array(4 * NA), dust: new Float32Array(4 * NA) };
+  const U = { tree: new Float32Array(4), bird: new Float32Array(4 * M.FLOCK.MAX), a: new Float32Array(4 * NA), b: new Float32Array(4 * NA), dust: new Float32Array(4 * NA) };
   const st = {
-    seed: 1, herd: [], gait: [], pronk: [], dust: [], order: [], next: 0, onset: M.onsetCreate(), prevBeats: null, lastT: null, act: 0,
+    seed: 1, scenery: null, herd: [], gait: [], pronk: [], dust: [], order: [], next: 0, onset: M.onsetCreate(), prevBeats: null, lastT: null, act: 0,
     scroll: { far: 0, mid: 0, front: 0, near: 0, hills: 0, chaff0: 0, chaff1: 0 }, kickN: 0, pending: 0,
     triggerLog: [], triggerEnv: [0], frames: 0, metrics: {}, view: null,
     kicks: 0, kicksFromEnergy: 0, leaps: 0, landings: 0, herdLeaps: 0, triggerLeaps: 0, liftPeak: 0, airPeak: 0, moodTurns: 0, section: 0,
@@ -352,7 +401,7 @@ export function createScene() {
   function reset() {
     st.herd = M.herdOf(st.seed);
     st.gait = st.herd.map(M.gaitCreate); st.pronk = st.herd.map(M.pronkCreate); st.dust = st.herd.map(() => null);
-    st.order = M.leapOrder(st.seed); st.next = 0; st.onset = M.onsetCreate();
+    st.order = M.leapOrder(st.seed); st.next = 0; st.scenery = M.sceneryCreate(st.seed); st.onset = M.onsetCreate();
     st.prevBeats = null; st.lastT = null; st.kickN = 0; st.pending = 0;
   }
   // n antelopes leap, the next on the ground in the herd's order (one airborne is passed over)
@@ -422,6 +471,10 @@ export function createScene() {
     step('far', LAYERS.FAR); step('mid', LAYERS.MID); step('front', LAYERS.FRONT); step('near', LAYERS.NEAR); step('hills', LAYERS.HILLS);
     // the chaff: with the front wheat and a drift on the wind, each layer wrapped at a whole 1024 of its cells
     CHAFF.forEach((C, l) => { sc['chaff' + l] = (sc['chaff' + l] - (speed * LAYERS.FRONT.f * C.f + C.drift) * dt) % (CELLS / C.dens); });
+    M.sceneryStep(st.scenery, dt, speed);
+    const tree = st.scenery.tree, birds = M.birdsOf(st.scenery.flock, b);
+    U.tree.set(tree ? [tree.x, M.TREE.BASE, tree.s, tree.id + 1] : [0, 0, 0, 0]);
+    U.bird.fill(0); birds.slice(0, M.FLOCK.MAX).forEach((d, k) => U.bird.set([d.x, d.y, d.s, d.flap], 4 * k));
     let air = 0;
     st.herd.forEach((a, i) => {
       M.gaitStep(st.gait[i], dt, bps, st.act);
@@ -450,6 +503,7 @@ export function createScene() {
     gl.uniform1f(su.uTime, tNow % 600);
     gl.uniform1f(su.uMood, moodNow);
     gl.uniform2f(su.uChaff, sc.chaff0, sc.chaff1);
+    gl.uniform4fv(su.uTree, U.tree); gl.uniform4fv(su.uBird, U.bird);
     gl.uniform1f(su.uSway, sway); gl.uniform1f(su.uHighs, highs);
     gl.uniform4f(su.uOff, sc.far, sc.mid, sc.front, sc.hills); gl.uniform1f(su.uOffNear, sc.near);
     gl.uniform2f(su.uGust, M.gustX(b, bpb), gust);
@@ -467,7 +521,7 @@ export function createScene() {
     st.view = { bar: Math.floor(b / bpb), beats: b, herd: NA, air, xs: st.herd.map((a, i) => U.a[4 * i]), floatTargets: floatOk, render: [T.scene.w, T.scene.h], canvas: [fw, fh] };
     st.metrics = { act: st.act, w, kicks: st.kicks, kicksFromEnergy: st.kicksFromEnergy, leaps: st.leaps, landings: st.landings, herdLeaps: st.herdLeaps,
       triggerLeaps: st.triggerLeaps, air, airPeak: st.airPeak, liftPeak: st.liftPeak, speed, strideHz: M.GAIT.STRIDES_PER_BEAT * bps * M.lerp(M.GAIT.WALK, 1, st.act),
-      plan: M.leapPlan(ctl.leap, 1, bpb), sway, gust, bass, highs, mood: moodNow, section: sec, moodTurns: st.moodTurns, herd: NA,
+      plan: M.leapPlan(ctl.leap, 1, bpb), sway, gust, bass, highs, mood: moodNow, section: sec, moodTurns: st.moodTurns, herd: NA, trees: st.scenery.trees, flocks: st.scenery.flocks, treeX: tree ? tree.x : null, birds: birds.length,
       beat: { g: BT.g, kick: BT.kick, now: amp } };
   }
 
@@ -528,7 +582,7 @@ export const HOST = {
       const m = S.metrics || {}, v = S.view || {};
       return { act: m.act, w: m.w, kicks: m.kicks, kicksFromEnergy: m.kicksFromEnergy, leaps: m.leaps, landings: m.landings, herdLeaps: m.herdLeaps,
         triggerLeaps: m.triggerLeaps, air: m.air, airPeak: m.airPeak, liftPeak: m.liftPeak, speed: m.speed, strideHz: m.strideHz, plan: m.plan,
-        sway: m.sway, gust: m.gust, mood: m.mood, section: m.section, moodTurns: m.moodTurns, herd: m.herd, beats: v.beats,
+        sway: m.sway, gust: m.gust, mood: m.mood, trees: m.trees, flocks: m.flocks, birds: m.birds, section: m.section, moodTurns: m.moodTurns, herd: m.herd, beats: v.beats,
         knobs: knobsOf(params, ['leap', 'wind']), controls: state.ctlNow };
     },
     comfort: { LIFT_MAX: M.PRONK.H_CAP, SWAY_MAX: M.WIND.SWAY[2] },

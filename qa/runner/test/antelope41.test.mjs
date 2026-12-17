@@ -113,6 +113,30 @@ test('41 light: sunset, dusk, moonlight, a section each, crossfading over the la
   assert.equal(M.sectionOf(63.9, 4), 0); assert.equal(M.sectionOf(64, 4), 1);
 });
 
+test('41 now and then: a baobab in the frame from the start, going by to the right and another after a wait; a flock crossing the sky the way the herd runs, each wing beat on the beat', () => {
+  const S_ = M.sceneryCreate(1);
+  assert.ok(S_.tree && Math.abs(S_.tree.x) < 16 / 9, 'a baobab from the first frame');
+  let x0 = S_.tree.x, gone = false, flockXs = [], maxBirds = 0;
+  for (let f = 0; f < 120 * 60; f++) {
+    M.sceneryStep(S_, 1 / 60, M.scrollSpeed(2, 1));
+    if (S_.tree && f === 30) assert.ok(S_.tree.x > x0, 'it goes by to the right, as the herd runs left');
+    if (!S_.tree) gone = true;
+    if (S_.flock) { flockXs.push(S_.flock.x); maxBirds = Math.max(maxBirds, M.birdsOf(S_.flock, f / 30).length); }
+  }
+  assert.ok(gone && S_.trees >= 4 && S_.trees <= 14, `baobabs in two minutes at 120 bpm: ${S_.trees}`);
+  assert.ok(S_.flocks >= 3 && S_.flocks <= 9, `flocks in two minutes: ${S_.flocks}`);
+  assert.ok(flockXs[1] < flockXs[0], 'the birds fly to the left');
+  assert.ok(maxBirds >= M.FLOCK.N[0] && maxBirds <= M.FLOCK.MAX);
+  const F = { x: 0, y: 0.4, s: 0.03, n: 5, id: 2 };
+  assert.ok(close(M.birdsOf(F, 3)[0].flap, M.birdsOf(F, 4)[0].flap, 1e-9), 'a wing beat a beat');
+  assert.ok(M.birdsOf(F, 3).every(d => d.x >= F.x - 0.02), 'the leader in front');
+  assert.deepEqual(M.birdsOf(null, 3), []);
+  const A = M.sceneryCreate(4), B = M.sceneryCreate(4);
+  for (let f = 0; f < 3000; f++) { M.sceneryStep(A, 1 / 60, 0.8); M.sceneryStep(B, 1 / 60, 0.8); }
+  assert.deepEqual(A, B, 'seeded');
+  M.sceneryStep(A, NaN, NaN); assert.ok(Number.isFinite(A.flockWait));
+});
+
 // ---------------------------------------------------------------- the scene module
 function fakeGL() {
   const live = new Set(), calls = {};

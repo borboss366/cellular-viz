@@ -2,7 +2,7 @@
   "version": 1,
   "id": "41-antelope-run",
   "page": "scene",
-  "note": "41 Antelope Run, on the scene host: scene.html?s=41-antelope-run, knobs beat 1, leap 2, wind 3 (the box has no controller: the variants set them through ?leap= / ?wind=). A herd of ten springbok in two rows galloping right through a wheat field (one stride a beat), in silhouette against a low sun, parallax wheat in front. Each kick sends two up in a pronk (by turns), the whole herd on every fourth downbeat; landings throw up lit dust; a gust rolls through the wheat each bar; the light moves sunset, dusk, moonlight a section each. leap holds the whole herd mid-pronk (?qaPronk=0.5); dusk and moon hold the light (?qaMood=1, 2). Stills: both ends of the beat, leap and wind knobs, no-beat (?qaConfidence=0). Shared passes: the defaults only (g1). The default pass is off because scene.html with no ?s= is not a scene.",
+  "note": "41 Antelope Run, on the scene host: scene.html?s=41-antelope-run, knobs beat 1, leap 2, wind 3 (the box has no controller: the variants set them through ?leap= / ?wind=). A herd of ten springbok in two rows galloping right through a wheat field (one stride a beat), in silhouette against a low sun, parallax wheat in front. Each kick sends two up in a pronk (by turns), the whole herd on every fourth downbeat; landings throw up lit dust; a gust rolls through the wheat each bar; the light moves sunset, dusk, moonlight a section each; a baobab now and then at the far edge of the field (one from the start), a flock of birds crossing the sky now and then (the first after 1 s). leap holds the whole herd mid-pronk (?qaPronk=0.5); dusk and moon hold the light (?qaMood=1, 2). Stills: both ends of the beat, leap and wind knobs, no-beat (?qaConfidence=0). Shared passes: the defaults only (g1). The default pass is off because scene.html with no ?s= is not a scene.",
   "params": {
     "s": "41-antelope-run",
     "capture": "1",
@@ -111,7 +111,9 @@
     "mood": "__qa.herd && __qa.herd.mood !== undefined && __qa.herd.mood !== null ? __qa.herd.mood : -1",
     "herd": "__qa.herd && __qa.herd.herd !== undefined && __qa.herd.herd !== null ? __qa.herd.herd : -1",
     "liftCap": "__qa.comfort ? __qa.comfort.LIFT_MAX : -1",
-    "capture": "__qa.capture && __qa.capture.on ? 1 : 0"
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
+    "trees": "__qa.herd && __qa.herd.trees !== undefined && __qa.herd.trees !== null ? __qa.herd.trees : -1",
+    "flocks": "__qa.herd && __qa.herd.flocks !== undefined && __qa.herd.flocks !== null ? __qa.herd.flocks : -1"
   },
   "gates": [
     {
@@ -308,6 +310,16 @@
       "equals": 1,
       "variant": "dusk",
       "name": "?qaMood=1: dusk"
+    },
+    {
+      "metric": "value.trees",
+      "min": 1,
+      "name": "a baobab on the field (the user, 17 Dec: \"an occasional baobab tree that they pass\")"
+    },
+    {
+      "metric": "value.flocks",
+      "min": 1,
+      "name": "a flock crosses the sky (the user, 17 Dec: \"some occasional birds\")"
     }
   ],
   "testSet": {

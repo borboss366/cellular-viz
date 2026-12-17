@@ -130,3 +130,37 @@ export function moodOf(beats, bpb = 4) {
 // by), spreads and fades. The highs add chaff glinting in the air.
 export const DUST = { S: 0.9, R: 0.55 };
 export const dustK = (now, t0) => clamp01((now - t0) / DUST.S);
+
+// ---- now and then (the user, 17 Dec: "an occasional baobab tree that they pass and also some occasional birds").
+// A baobab stands at the far edge of the field and goes by with the ground, left to right as the herd runs left; when
+// it has gone, the next comes after a seeded wait. One stands in the frame from the start. A flock of birds crosses the
+// sky the way the herd runs, in a loose V, each wing beat on the music's beat, the next flock after a longer wait.
+export const TREE = { F: 0.5, GAP_S: [5, 14], S: [0.45, 0.62], ENTER: -2.4, EXIT: 2.4, FIRST_X: 0.95, BASE: -0.215 };
+export const FLOCK = { V: 0.32, GAP_S: [10, 24], FIRST_S: 1, N: [4, 8], MAX: 8, Y: [0.25, 0.62], S: [0.034, 0.046], ENTER: 2.2, EXIT: -2.7, ROW: [0.075, 0.042] };
+const between = ([a, b], u) => a + (b - a) * u;
+export function sceneryCreate(seed = 1) {
+  const u = k => unit(seed * 4241 + 17, k);
+  return { seed, n: 0, tree: { x: TREE.FIRST_X, s: between(TREE.S, u(1)), id: 0 }, treeWait: 0, trees: 1, flock: null, flockWait: FLOCK.FIRST_S, flocks: 0 };
+}
+// one step: dt seconds, the ground's speed (uv a second at the near row's depth)
+export function sceneryStep(S, dt, speed) {
+  const d = Number.isFinite(dt) ? Math.max(0, dt) : 0, v = Number.isFinite(speed) ? Math.max(0, speed) : 0;
+  const u = () => unit(S.seed * 4241 + 17, 100 + S.n++);
+  if (S.tree) { S.tree.x += v * TREE.F * d; if (S.tree.x > TREE.EXIT) { S.tree = null; S.treeWait = between(TREE.GAP_S, u()); } }
+  else if ((S.treeWait -= d) <= 0) { S.tree = { x: TREE.ENTER, s: between(TREE.S, u()), id: S.trees }; S.trees++; }
+  if (S.flock) { S.flock.x -= FLOCK.V * d; if (S.flock.x < FLOCK.EXIT) { S.flock = null; S.flockWait = between(FLOCK.GAP_S, u()); } }
+  else if ((S.flockWait -= d) <= 0) {
+    S.flock = { x: FLOCK.ENTER, y: between(FLOCK.Y, u()), s: between(FLOCK.S, u()), n: Math.round(between(FLOCK.N, u())), id: S.flocks };
+    S.flocks++;
+  }
+  return S;
+}
+// the flock's birds: the leader in front (to the left), the others behind it in two arms of a V; each wing beat on the
+// beat, passed down the line; flap -1 … 1
+export function birdsOf(F, beats) {
+  if (!F) return [];
+  return Array.from({ length: F.n }, (_, k) => {
+    const r = Math.ceil(k / 2), side = k % 2 ? 1 : -1, j = unit(F.id * 97 + 5, k) - 0.5;
+    return { x: F.x + FLOCK.ROW[0] * r + 0.02 * j, y: F.y + side * FLOCK.ROW[1] * r + 0.012 * Math.sin(2 * Math.PI * beats / 4 + k), s: F.s * (0.9 + 0.2 * unit(F.id * 97 + 6, k)), flap: Math.sin(2 * Math.PI * (beats - 0.12 * k)) };
+  });
+}
