@@ -10,7 +10,7 @@
 //   previewUrl(card, options)   the scene's address for the preview: its own query and options, then PREVIEW_RIG over
 //                               them (the metronome, no audio input, no relay, muted, the clean stage), so a preview
 //                               never joins the show's relay or shared clock and never sends anything to the stage
-//   createModel(catalogue)      the set being built: load, add, remove, move, setOption, text, dirty
+//   createModel(catalogue)      the set being built: load, add, remove, move, clear, setOption, text, dirty
 //   saveSet / useSet            the server calls; useSet saves first when there are unsaved changes, and uses nothing
 //                               when the save is refused
 //   refusalLines(status, body)  a refusal in words, every reason as the server gave it
@@ -84,6 +84,8 @@ export function createModel(catalogue) {
     get dirty() { return !readOnly && (body() !== saved || (from !== null && name !== from)); },
     add(id) { if (readOnly || !byId.has(id)) return false; entries.push(wrap({ s: id })); return true; },
     remove(i) { if (readOnly || i < 0 || i >= entries.length) return false; entries.splice(i, 1); return true; },
+    // every entry out at once, to start small (from the show set: then Save as)
+    clear() { if (readOnly || !entries.length) return false; entries = []; return true; },
     move(i, j) {
       if (readOnly || i < 0 || i >= entries.length || j < 0 || j >= entries.length || i === j) return false;
       const [e] = entries.splice(i, 1); entries.splice(j, 0, e); return true;

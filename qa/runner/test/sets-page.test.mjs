@@ -91,8 +91,18 @@ test('read-only (a pin): nothing changes and nothing is dirty', () => {
   const m = P.createModel(CAT);
   m.load({ name: 'home', scenes: [{ s: '32-crab-walk' }, { s: '13-flow-lab' }] }, { readOnly: true });
   assert.equal(m.readOnly, true);
-  assert.deepEqual([m.add('32-crab-walk'), m.remove(0), m.move(0, 1), m.setOption(1, 'preset', 'ink')], [false, false, false, false]);
+  assert.deepEqual([m.add('32-crab-walk'), m.remove(0), m.move(0, 1), m.setOption(1, 'preset', 'ink'), m.clear()], [false, false, false, false, false]);
   assert.equal(m.entries.length, 2); assert.equal(m.dirty, false);
+});
+
+test('clear: every entry out at once, marked unsaved; a small set from the show set, then Save as', () => {
+  const m = P.createModel(CAT);
+  m.loadShow(SHOW);
+  assert.ok(m.clear());
+  assert.deepEqual([m.entries.length, m.dirty, m.from], [0, true, 'show']);
+  assert.equal(m.clear(), false, 'nothing left to clear');
+  assert.ok(m.add('32-crab-walk'));
+  assert.deepEqual(m.file('kids'), { name: 'kids', scenes: [{ s: '32-crab-walk' }] });
 });
 
 test('the show set as a start: every line becomes an entry, saved under a new name it passes the checks and gives the same addresses', () => {
@@ -182,6 +192,7 @@ test('refusalLines: the status and the reason as the server gave them', () => {
 
 test('pinCommand and keptSeenText: text to copy; the page runs nothing', () => {
   assert.equal(P.pinCommand('home', DAY), 'sh tools/pin-set.sh home home-dec15');
+  assert.equal(P.pinCommand('show', DAY), 'sh tools/pin-set.sh show show-dec15', 'pin-set.sh takes the show set by name');
   assert.equal(P.pinCommand('', DAY), 'sh tools/pin-set.sh <set> <pin-name>');
   assert.equal(P.pinCommand('Bad Name', DAY), 'sh tools/pin-set.sh <set> <pin-name>');
   const card = P.cards(CAT).find(c => !c.seen);
@@ -228,6 +239,10 @@ test('sets.html: ASCII only, the logic from sets-page.mjs, never posts on a chan
   assert.ok(!/\.postMessage\(/.test(html), 'the page only listens on the show\'s channel');
   assert.ok(!/\b(alert|confirm|prompt)\(/.test(html), 'no browser dialogs (they block)');
   assert.ok(!/localStorage|sessionStorage/.test(html), 'the page stores no values');
+  assert.match(html, /P\.pinCommand\(m && m\.from \? m\.from : ''\)/, 'the pin line names the show set too (#538 review)');
+  assert.match(html, /readOnly: st\.pinned \|\| !st\.server/, 'no page server: the set is read-only, as the page says (#538 review)');
+  assert.ok(!/loading\s*=\s*'lazy'/.test(html), 'stills load at once, so "loaded" can prove them (#538 review)');
+  assert.match(html, /<button id="clear"/, 'a Clear button (#538 review)');
   for (const f of ['experiments/sets-page.mjs']) assert.ok(!/[^\x00-\x7f]/.test(read(f)), `${f}: ASCII`);
   assert.ok(!/\.postMessage\(|new WebSocket|localStorage/.test(read('experiments/sets-page.mjs')));
   for (const f of ['experiments/clock-conductor.html', 'experiments/stage-monitor.html'])

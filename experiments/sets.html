@@ -14,16 +14,16 @@
   - A click on a card plays it in the preview: the metronome, muted, no audio input, no relay, the clean stage
     (sets-page.mjs PREVIEW_RIG); one at a time, the old one torn down first. It never joins the show's relay or shared
     clock and sends nothing to the stage.
-  - Right: the set being built, in order: drag, or Up / Down (the phone); x takes one out; the same scene may be in it
-    twice. An entry keeps the map and options it was loaded with; a fixed page's listed values (Flow Lab's preset)
+  - Right: the set being built, in order: drag, or Up / Down (the phone); x takes one out, Clear takes them all; the
+    same scene may be in it twice. An entry keeps the map and options it was loaded with; a fixed page's listed values (Flow Lab's preset)
     can be picked, nothing else is edited here.
   - Above: the set, its name, Save, Save as, Use it now (unsaved changes are saved first; a refused save uses
     nothing), the pin command to copy (the page never pins: no git from a browser click). "*" marks unsaved changes.
   - Under a pin the page is read-only and says so. With no page server (a static server, the box's QA): the cards and
-    the preview only.
+    the preview only, and the set is read-only too (nothing could be saved).
   ?preview=<scene id>: open that scene's preview on load. ?set=<name>: load that set (else the set in use).
-  __qa.sets = { cards, shown, plain, broken, preview: { url, frames, shown }, heard, server, pinned, readOnly, set,
-  entries, dirty } (heard: messages this page heard on the show's clock channel, cellular-viz-clock).
+  __qa.sets = { cards, shown, plain, broken, loaded, preview: { url, frames, shown }, heard, server, pinned, readOnly, set,
+  entries, dirty } (loaded: the shown cards' stills that loaded; heard: messages this page heard on the show's clock channel, cellular-viz-clock).
   Plain ASCII only (#205).
 -->
 <style>
@@ -111,7 +111,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 520px)
     <div id="previewBox"><div class="empty">click a scene to see it here</div></div>
     <div id="previewCap"><span id="previewName">no preview</span><button id="stop" disabled>Stop</button></div>
     <div id="setPart">
-      <div class="row" style="justify-content: space-between"><strong id="setTitle">the set</strong></div>
+      <div class="row" style="justify-content: space-between"><strong id="setTitle">the set</strong><button id="clear" title="take every scene out, to start small (then Save as)">Clear</button></div>
       <ol id="setList"></ol>
     </div>
   </section>
@@ -124,7 +124,7 @@ import * as P from './sets-page.mjs';
 const $ = id => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
 const st = { catalogue: null, show: null, cards: [], server: false, pinned: false, pinName: null, inUse: null, sets: [],
-  model: null, preview: null, previewId: null, heard: 0, broken: 0, plain: 0 };
+  model: null, preview: null, previewId: null, heard: 0, broken: 0, plain: 0, loaded: 0, gen: 0 };
 
 // the show's clock channel: this page only listens (a count for QA); it never posts on it
 try { const ch = new BroadcastChannel('cellular-viz-clock'); ch.onmessage = () => { st.heard++; }; } catch (e) { /* none */ }
@@ -136,13 +136,14 @@ const getJson = async u => { const r = await fetch(u, { cache: 'no-store' }); if
 function drawCards() {
   const list = P.filterCards(st.cards, { q: $('search').value, notSeen: $('notSeen').checked });
   const box = $('cards'); box.textContent = '';
-  st.plain = 0;
+  st.plain = 0; st.loaded = 0; st.broken = 0; const gen = ++st.gen;   // a still from an older draw counts nothing
   for (const c of list) {
     const el = document.createElement('div'); el.className = 'card' + (c.id === st.previewId ? ' on' : ''); el.dataset.id = c.id;
     const pic = document.createElement('div'); pic.className = 'pic';
     if (c.still) {
-      const img = document.createElement('img'); img.alt = ''; img.loading = 'lazy'; img.src = c.still;
-      img.onerror = () => { st.broken++; img.remove(); pic.textContent = c.title; };
+      const img = document.createElement('img'); img.alt = ''; img.src = c.still;   // not lazy: 21 small stills, and a count that proves they loaded
+      img.onload = () => { if (gen === st.gen) st.loaded++; };
+      img.onerror = () => { if (gen === st.gen) st.broken++; img.remove(); pic.textContent = c.title; };
       pic.appendChild(img);
     } else { pic.textContent = c.title; st.plain++; }
     const t = document.createElement('div'); t.className = 't'; t.textContent = c.title;
@@ -215,6 +216,7 @@ function drawSet() {
   });
   $('setTitle').textContent = `the set${m.from ? `: ${m.from}` : ''} (${es.length})`;
   $('tabSet').textContent = `Set (${es.length})`;
+  $('clear').disabled = ro || !es.length;
   drawHead();
 }
 
@@ -227,14 +229,14 @@ function drawHead() {
   $('save').title = m && m.name === 'show' ? 'show is experiments/set.json: save it under another name (Save as)' : '';
   $('saveAs').disabled = $('asName').disabled = ro || !can;
   $('use').disabled = !st.server || !m || (!m.from && !m.dirty);
-  $('pinCmd').value = P.pinCommand(m && m.from && m.from !== 'show' ? m.from : '');
+  $('pinCmd').value = P.pinCommand(m && m.from ? m.from : '');
   $('pinWarn').textContent = m && m.dirty ? 'save first: the pin takes the saved file' : '';
   for (const b of document.querySelectorAll('.card .add')) b.disabled = ro;
 }
 
 async function loadSet(name) {
   try {
-    if (name === 'show' || !st.server) { st.model.loadShow(st.show, { readOnly: st.pinned }); }
+    if (name === 'show' || !st.server) { st.model.loadShow(st.show, { readOnly: st.pinned || !st.server }); }
     else {
       const r = await fetch(`/api/sets/${encodeURIComponent(name)}`, { cache: 'no-store' });
       if (!r.ok) { say(P.refusalLines(r.status, await r.json().catch(() => null)), 'bad'); return; }
@@ -278,6 +280,7 @@ async function doSave(as) {
   if (r.ok) { await refreshSets(); $('pick').value = st.model.from; $('name').value = st.model.name; $('asName').value = ''; }
   drawSet();
 }
+$('clear').onclick = () => { if (st.model.clear()) { drawSet(); say(`cleared: add scenes, then ${st.model.from === 'show' ? 'Save as' : 'Save or Save as'}`); } };
 $('save').onclick = () => doSave(st.model.name);
 $('saveAs').onclick = () => doSave($('asName').value.trim());
 $('use').onclick = async () => {
@@ -294,7 +297,7 @@ $('tabSet').onclick = () => { document.body.dataset.tab = 'set'; $('tabSet').cla
 // ---------- QA ----------
 window.__qa = Object.assign(window.__qa || {}, {});
 Object.defineProperty(window.__qa, 'sets', { configurable: true, enumerable: true, get: () => ({
-  cards: st.cards.length, shown: document.querySelectorAll('.card').length, plain: st.plain, broken: st.broken,
+  cards: st.cards.length, shown: document.querySelectorAll('.card').length, plain: st.plain, broken: st.broken, loaded: st.loaded,
   preview: { url: st.preview ? st.preview.url : null, frames: document.querySelectorAll('#previewBox iframe').length, shown: st.preview ? st.preview.shown : 0 },
   heard: st.heard, server: st.server, pinned: st.pinned, readOnly: !!(st.model && st.model.readOnly),
   set: st.model ? st.model.from : null, entries: st.model ? st.model.entries.length : 0, dirty: !!(st.model && st.model.dirty) }) });

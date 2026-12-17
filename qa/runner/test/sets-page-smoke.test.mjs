@@ -3,7 +3,8 @@
 // second page standing in for the stage, listening on the show's clock channel. 40 clicks on the catalogue's cards:
 //   - each click waits for its preview's first canvas context; every preview drew, most with WebGL
 //   - one preview frame at the end, and at most one live WebGL context (every old one lost on purpose)
-//   - no "too many WebGL contexts" warning, no page error, no broken still
+//   - every still loaded before the clicks, none broken; no "too many WebGL contexts" warning, no page error
+//   - at phone width (390 px) the page has no sideways scroll
 //   - no WebSocket opened and no message posted on a BroadcastChannel by any preview; the stage page hears nothing
 //   - every preview's address carries the preview rig (the metronome, muted, no audio input, no relay)
 import test, { after } from 'node:test';
@@ -81,14 +82,17 @@ test('sets.html: 40 preview clicks, one frame and one live WebGL context at the 
   await page.goto(`${base}/sets.html`, { timeout: 30e3 });
   await page.waitForFunction(() => window.__qa && window.__qa.sets && window.__qa.sets.shown > 0 && window.__qa.sets.set, null, { timeout: 20e3 });
   const n = await page.evaluate(() => document.querySelectorAll('.card').length);
+  // every still loaded, not only none broken (#538 review: a still not loaded yet was never counted either way)
+  await page.waitForFunction(() => window.__qa.sets.loaded + window.__qa.sets.broken >= window.__qa.sets.shown - window.__qa.sets.plain, null, { timeout: 20e3 });
+  const stills = await page.evaluate(() => ({ loaded: window.__qa.sets.loaded, broken: window.__qa.sets.broken, want: window.__qa.sets.shown - window.__qa.sets.plain }));
   const urls = [];
   // each click waits for the thing it needs: that preview's first canvas context, WebGL or 2d (EQ Calibrate draws in
   // 2d) (#538 review: no fixed sleeps, and a run where no preview ever drew cannot pass the context and isolation
   // checks by having nothing to count)
-  const made = () => page.evaluate(() => (window.__iso ? window.__iso.drew : 0));
+  const drew = () => page.evaluate(() => (window.__iso ? window.__iso.drew : 0));
   const slow = [];
   for (let k = 0; k < CLICKS && !t.signal.aborted; k++) {
-    const before = await made();
+    const before = await drew();
     await page.evaluate(i => document.querySelectorAll('.card')[i].click(), k % n);
     urls.push(await page.evaluate(() => window.__qa.sets.preview.url));
     try { await page.waitForFunction(m => window.__iso && window.__iso.drew > m, before, { timeout: PREVIEW_WAIT_MS }); }
@@ -97,13 +101,17 @@ test('sets.html: 40 preview clicks, one frame and one live WebGL context at the 
   const q = await page.evaluate(() => window.__qa.sets);
   const iso = await page.evaluate(() => ({ made: window.__iso.made, drew: window.__iso.drew, webglPreviews: window.__iso.kinds.filter(k => /webgl/.test(k)).length, ws: window.__iso.ws, posts: window.__iso.posts, frames: window.__iso.frames, live: window.__iso.ctx.filter(c => !c.isContextLost()).length }));
   const heard = await stage.evaluate(() => window.__heard);
-  t.diagnostic(`corpus: report: sets page smoke ${JSON.stringify({ clicks: urls.length, cards: n, q, iso, heard, slow, glWarnings: glWarnings.slice(0, 3), errors: errors.slice(0, 3) })}`);
+  await page.setViewportSize({ width: 390, height: 800 });
+  const wide = await page.evaluate(() => new Promise(r => requestAnimationFrame(() => r({ scroll: document.documentElement.scrollWidth, view: window.innerWidth }))));
+  t.diagnostic(`corpus: report: sets page smoke ${JSON.stringify({ clicks: urls.length, cards: n, stills, q, iso, heard, wide, slow, glWarnings: glWarnings.slice(0, 3), errors: errors.slice(0, 3) })}`);
   assert.deepEqual(errors, [], 'no page errors');
   assert.equal(urls.length, CLICKS);
   assert.deepEqual(slow, [], `every preview made its canvas context within ${PREVIEW_WAIT_MS / 1000} s`);
   assert.equal(iso.drew, CLICKS, 'one preview drew per click: the previews really ran');
   assert.ok(iso.webglPreviews >= CLICKS / 2 && iso.made >= iso.webglPreviews, `the previews drew with WebGL (${iso.webglPreviews} of ${CLICKS} first contexts; ${iso.made} made in all)`);
-  assert.equal(q.broken, 0, 'no broken still');
+  assert.equal(stills.broken, 0, 'no broken still');
+  assert.equal(stills.loaded, stills.want, `every still loaded (${stills.loaded} of ${stills.want})`);
+  assert.ok(wide.scroll <= wide.view, `no sideways scroll at 390 px (${wide.scroll} > ${wide.view})`);
   assert.equal(q.preview.frames, 1, 'one preview frame');
   assert.ok(iso.live <= 1, `at most one live WebGL context after ${CLICKS} clicks: ${iso.live} of ${iso.made}`);
   assert.deepEqual(glWarnings, [], 'no WebGL context warnings');
