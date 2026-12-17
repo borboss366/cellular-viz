@@ -149,6 +149,33 @@ test('40 pop: every repaint snaps the mask\'s size out and back (a spring), capp
   assert.ok(M.popScale({ x: M.POP.CAP }) <= 1.06 + 1e-12, 'at most 6 % larger');
 });
 
+
+test('40 spin: every mask turns, in turn each way, the small ones faster; the kick throws it on and it settles; the sway knob scales it', () => {
+  const ms = M.masksOf(1), big = ms[0], small = ms.find(m => m.small);
+  assert.notEqual(M.spinDir(ms[0]), M.spinDir(ms[1]), 'neighbours turn opposite ways');
+  const turn = (mk, mul, sec, kick = 0) => { const S_ = M.spinCreate(); M.spinStep(S_, 1 / 60, mk, mul, kick); for (let f = 1; f < sec * 60; f++) M.spinStep(S_, 1 / 60, mk, mul, 0); return S_; };
+  const a = turn(big, 1, 8);
+  assert.ok(Math.abs(Math.abs(a.a) / (2 * Math.PI) - M.SPIN.BIG * 8) < 0.01, `a big mask turns ${(a.a / (2 * Math.PI)).toFixed(2)} in 8 s`);
+  assert.ok(Math.abs(turn(small, 1, 4).a) > Math.abs(turn(big, 1, 4).a) * 2, 'the small ones faster');
+  assert.equal(turn(big, 0, 4, 1).a, 0, 'sway 0: still, the kick too');
+  const k = turn(big, 1, 3, 1), n = turn(big, 1, 3, 0);
+  assert.ok(Math.abs(k.a) - Math.abs(n.a) > 2 * Math.PI * 0.15, `a kick throws it on by ${((Math.abs(k.a) - Math.abs(n.a)) / (2 * Math.PI)).toFixed(2)} of a turn`);
+  assert.ok(Math.abs(k.v) < 0.01, 'and the push dies away');
+  assert.deepEqual([0, 0.5, 1].map(M.spinMul), [0, 1, 2]);
+});
+
+test('40 bounce: way more bouncy: a kick drops and squashes the mask, it springs up and stretches, each mask its own rate', () => {
+  const S_ = M.springCreate(); M.springKick(S_, 1);
+  let hi = 0, lo = 0;
+  for (let f = 0; f < 120; f++) { M.springStep(S_, 1 / 60); hi = Math.max(hi, S_.x); lo = Math.min(lo, S_.x); }
+  assert.ok(hi > 0.25 && lo < -0.08, `down ${hi.toFixed(2)}, up ${lo.toFixed(2)}`);
+  const mk = M.masksOf(1)[1], down = M.poseOf(mk, 0, hi), up = M.poseOf(mk, 0, lo);
+  assert.ok(mk.y - down.y > 0.06 && up.y > mk.y + 0.02, `it travels: ${(mk.y - down.y).toFixed(3)} down, ${(up.y - mk.y).toFixed(3)} up`);
+  assert.ok(down.squash > 0.1 && up.squash < 0, 'squashed going down, stretched going up');
+  const hz = M.masksOf(1).map(M.bounceHz);
+  assert.ok(new Set(hz.map(h => h.toFixed(3))).size === hz.length && hz.every(h => Math.abs(h - M.BOUNCE.FREQ_HZ) <= M.BOUNCE.SPREAD_HZ), 'out of step');
+});
+
 // ---------------------------------------------------------------- the kick
 test('40 bob: a kick drops the masks and flings the feathers within 0.15 s, they rebound and settle; capped; a long frame is safe', () => {
   const S_ = M.springCreate(); M.springKick(S_, 1);
@@ -178,7 +205,7 @@ test('40 masks: three big, the middle one largest, seeded styles; every big mask
     const all = M.masksOf(seed), ms = all.filter(m => !m.small);
     assert.equal(all.length, 3 + M.SMALL.N); assert.equal(ms.length, 3); assert.ok(ms[1].s > ms[0].s && ms[1].s > ms[2].s);
     for (const mk of ms) assert.ok([10, 12, 14].includes(mk.spokes) && [0, 1].includes(mk.eyes) && [0, 1].includes(mk.mouth));
-    for (const k of [0.5, 1]) for (let b = 0; b < 8; b += 0.1) for (const bob of [0, M.BOUNCE.CAP]) {
+    for (const k of [0.5, 1]) for (let b = 0; b < 8; b += 0.1) for (const bob of [-M.BOUNCE.CAP, 0, M.BOUNCE.CAP]) {
       const ps = ms.map(mk => M.poseOf(mk, M.swingOf(b, 4, mk, M.swayAmp(k), 1), bob));
       for (const p of ps) {
         const R = M.MASK_R * p.s;
@@ -188,7 +215,7 @@ test('40 masks: three big, the middle one largest, seeded styles; every big mask
         assert.ok(p.y + 0.68 * p.s < 1, `seed ${seed}: the hoop's top in the frame (${(p.y + 0.68 * p.s).toFixed(2)})`);
         assert.ok(p.y - R > -1.02, `seed ${seed} beat ${b}: the lowest feather above the bottom edge`);
       }
-      const gap = (a, c) => Math.abs(a.x - c.x) - 0.6 * (a.s + c.s);   // side by side: the hoops' half widths
+      const gap = (a, c) => Math.abs(a.x - c.x) - 0.68 * (a.s + c.s);   // side by side, spun any way: the hoops' longer half axis
       assert.ok(gap(ps[0], ps[1]) > 0 && gap(ps[1], ps[2]) > 0, `seed ${seed} beat ${b}: two hoops overlap`);
     }
   }

@@ -77,10 +77,11 @@ export const activeMask = (beats, bpb = 4) => BAR_ORDER[((Math.floor(Math.max(0,
 
 // ---- the kick, the second thing it does: the masks bob on their cords and the feathers flick. A damped spring; the
 // kick pushes its velocity (inertia), never its place. x: 0 at rest, + the masks dropped and the feathers flung.
-export const BOUNCE = { IMPULSE: 4.6, FREQ_HZ: 2.6, DAMP: 0.38, CAP: 0.3 };
+// way more bouncy (the user, 17 Dec): a bigger push, a looser spring; each mask its own frequency so they wobble out of step
+export const BOUNCE = { IMPULSE: 7.5, FREQ_HZ: 2.6, DAMP: 0.26, CAP: 0.45, SPREAD_HZ: 0.6 };
 export const springCreate = () => ({ x: 0, v: 0 });
-export function springStep(S, dt) {
-  const w = 2 * Math.PI * BOUNCE.FREQ_HZ, n = Math.max(1, Math.ceil(Math.max(0, dt) / (1 / 240))), h = Math.max(0, dt) / n;
+export function springStep(S, dt, hz = BOUNCE.FREQ_HZ) {
+  const w = 2 * Math.PI * hz, n = Math.max(1, Math.ceil(Math.max(0, dt) / (1 / 240))), h = Math.max(0, dt) / n;
   for (let i = 0; i < n; i++) { S.v += (-w * w * S.x - 2 * BOUNCE.DAMP * w * S.v) * h; S.x += S.v * h; }
   S.x = clampN(S.x, -BOUNCE.CAP, BOUNCE.CAP);
   return S;
@@ -135,11 +136,28 @@ export const swingOf = (beats, bpb, mask, amp, act = 1) =>
   amp * lerp(SWAY.SILENT, 1, clamp01(act)) * Math.sin(2 * Math.PI * beats / (bpb * SWAY.PER_BARS) + mask.phase);
 // where a mask floats (no cords: the user, 17 Dec, "otherwise it looks like christmas tree decorations"): the sway tilts
 // it and drifts it sideways; the bob drops it a little
-export const BOB = 0.05;
-export function poseOf(mask, angle, bob) {
-  const drop = Math.max(0, bob) * BOB * mask.s;
-  return { x: mask.x + 0.6 * angle, y: mask.y - drop, angle, s: mask.s };
+// the bounce: + the mask is pushed down and squashed (wide and low), - it rebounds up and stretches (tall and thin)
+export const BOB = 0.3, SQUASH = 0.45;
+export function poseOf(mask, angle, bob, spin = 0) {
+  const b = clampN(bob, -BOUNCE.CAP, BOUNCE.CAP);
+  return { x: mask.x + 0.6 * angle, y: mask.y - b * BOB * mask.s, angle: angle + spin, s: mask.s, squash: b * SQUASH };
 }
+// each mask's own bounce frequency (seeded around BOUNCE.FREQ_HZ)
+export const bounceHz = mask => BOUNCE.FREQ_HZ + (unit(mask.seed || 1, 900 + mask.i) - 0.5) * 2 * BOUNCE.SPREAD_HZ;
+
+// ---- the spin (the user, 17 Dec: "spin around"): every mask turns, in turn one way and the other, the small ones
+// faster; the kick throws it on (an angular velocity that decays). The sway knob scales it: 0 still, 1 twice as fast.
+// Each life starts upright.
+export const SPIN = { BIG: 0.125, SMALL: 0.3, KICK: 0.45, DECAY_S: 0.55 };   // turns a second; the kick's push in turns a second
+export const spinCreate = () => ({ a: 0, v: 0 });
+export const spinDir = mask => (mask.i % 2 ? -1 : 1);
+export function spinStep(S, dt, mask, mul, kickAmp) {
+  const d = Math.max(0, dt), base = (mask.small ? SPIN.SMALL : SPIN.BIG) * mul * spinDir(mask);
+  S.v = S.v * Math.exp(-d / SPIN.DECAY_S) + (kickAmp > 0 ? SPIN.KICK * Math.min(1.8, kickAmp) * mul * spinDir(mask) : 0);
+  S.a = (S.a + 2 * Math.PI * (base + S.v) * d) % (2 * Math.PI * 64);
+  return S;
+}
+export const spinMul = k => 2 * (Number.isFinite(k) ? clamp01(k) : 0.5);
 export const srgbToLinear = c => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 
 // ---- a mask's life. The user, 17 Dec: a drop "turns into a mask that later changes color and disappears", then "make
