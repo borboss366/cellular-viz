@@ -1,0 +1,306 @@
+// 40 · Hoop Masks: the maths on experiments/40-hoop-masks-math.mjs (the paints at one lightness, the palettes, the
+// repaint's front, the paint knob, whose bar it is, the kick's spring, the beat terms and their caps, the masks in the
+// frame through the widest swing), the scene module against a stand-in WebGL2 context, and the scene host's contract
+// (bootHost with stand-ins, through the module's HOST).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import * as M from '../../../experiments/40-hoop-masks-math.mjs';
+import * as S from '../../../experiments/40-hoop-masks.mjs';
+import { createScene, MACROS, TRIGGERS, CONTROLS, DETAIL, HOST } from '../../../experiments/40-hoop-masks.mjs';
+import { bootHost, checkAdapter, ADAPTERS } from '../../../experiments/scene-host.js';
+import { checkControls } from '../../../experiments/host/map.js';
+
+const require = createRequire(import.meta.url);
+const RealClock = require('../../../experiments/clock.js');
+const RealAudioIn = require('../../../experiments/audio-in.js');
+const read = f => fs.readFileSync(new URL(`../../../experiments/${f}`, import.meta.url), 'utf8');
+const SCENE = read('40-hoop-masks.mjs'), MATH = read('40-hoop-masks-math.mjs');
+const close = (a, b, eps = 1e-9) => Math.abs(a - b) <= eps;
+const lum = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+// ---------------------------------------------------------------- paint
+test('40 paint: every hue at one Oklab lightness, in the gamut; a repaint changes the hue, not the light', () => {
+  const Ys = [];
+  for (let h = 0; h < 1; h += 1 / 64) {
+    const c = M.paintOf(h), [L, a, b] = M.linearToOklab(c);
+    assert.ok(c.every(v => v >= 0 && v <= 1), `hue ${h}: in the gamut`);
+    assert.ok(close(L, M.PAINT.L, 2e-3), `hue ${h}: L ${L}`);
+    assert.ok(Math.hypot(a, b) > 0.09, `hue ${h}: still a colour (chroma ${Math.hypot(a, b).toFixed(3)})`);
+    Ys.push(lum(c));
+  }
+  // relative luminance (what the light gates measure) moves little round the wheel
+  assert.ok(Math.max(...Ys) / Math.min(...Ys) < 1.6, `luminance ${Math.min(...Ys).toFixed(3)} … ${Math.max(...Ys).toFixed(3)}`);
+  const acc = M.linearToOklab(M.paintOf(0.3, M.PAINT.ACCENT_L, M.PAINT.ACCENT_C));
+  assert.ok(close(acc[0], M.PAINT.ACCENT_L, 2e-3), 'the accent is the pale clay');
+});
+
+test('40 palettes: four paints, the halves far apart on the wheel, seeded, a new one each repaint; the section moves the hue', () => {
+  const hueOf = c => { const [, a, b] = M.linearToOklab(c); return (Math.atan2(b, a) / (2 * Math.PI) + 1) % 1; };
+  for (let seed = 1; seed < 20; seed++) for (let mk = 0; mk < 3; mk++) for (let n = 0; n < 6; n++) {
+    const p = M.paletteOf(seed, mk, n, 0.2);
+    assert.equal(p.length, 4);
+    const d = Math.abs(hueOf(p[0]) - hueOf(p[1])), dd = Math.min(d, 1 - d);
+    assert.ok(dd > 0.3, `seed ${seed} mask ${mk} n ${n}: the halves only ${dd.toFixed(2)} apart`);
+    assert.notDeepEqual(p, M.paletteOf(seed, mk, n + 1, 0.2), 'a repaint is a new colour');
+  }
+  assert.deepEqual(M.paletteOf(4, 1, 3, 0.5), M.paletteOf(4, 1, 3, 0.5));
+  assert.equal(M.sectionOf(63.9, 4), 0); assert.equal(M.sectionOf(64, 4), 1);
+  assert.ok(close(M.sectionHue(64, 4, 1), (M.sectionHue(0, 4, 1) + M.SECTION.STEP) % 1, 1e-12));
+  assert.equal(M.sectionHue(10, 4, 1), M.sectionHue(50, 4, 1), 'one hue for the whole section');
+});
+
+test('40 repaint: the front runs out from the face in its time, the next waits for it; a kick front ends inside the beat', () => {
+  const a = M.paletteOf(1, 0, 0, 0), b = M.paletteOf(1, 0, 1, 0), c = M.paletteOf(1, 0, 2, 0);
+  const P = M.paintCreate(a);
+  assert.ok(M.paintDone(P) && P.from === P.to);
+  assert.equal(M.paintStart(P, b, 0.3), true); assert.equal(P.front, 0); assert.equal(P.from, a); assert.equal(P.to, b);
+  assert.equal(M.paintStart(P, c, 0.3), false, 'a repaint waits for the last one');
+  M.paintStep(P, 0.15); assert.ok(close(P.front, M.FRONT.MAX / 2, 1e-9));
+  M.paintStep(P, 0.2); assert.ok(M.paintDone(P) && P.front === M.FRONT.MAX, 'done, and it stops at the hoops');
+  assert.equal(M.paintStart(P, c, 0.3), true); assert.equal(P.from, b, 'from what it was'); assert.equal(P.n, 2);
+  for (const bpm of [60, 120, 140, 180, 240]) assert.ok(M.kickDur(bpm) <= 0.7 * 60 / bpm + 1e-12 && M.kickDur(bpm) <= M.FRONT.KICK_S, `${bpm} bpm`);
+  assert.equal(M.kickDur(undefined), M.FRONT.KICK_S);
+  assert.ok(M.FRONT.MAX > 0.54 + 0.03, 'the front passes the inner hoop');
+});
+
+test('40 paint knob and whose bar: every bar … every beat … all masks; left, middle, right, middle', () => {
+  assert.deepEqual(M.paintEvery(0), { every: 4, all: false });
+  assert.deepEqual(M.paintEvery(0.3), { every: 2, all: false });
+  assert.deepEqual(M.paintEvery(0.5), { every: 1, all: false });
+  assert.deepEqual(M.paintEvery(undefined), M.paintEvery(0.5));
+  assert.deepEqual(M.paintEvery(1), { every: 1, all: true });
+  assert.deepEqual([0, 4, 8, 12, 16, 19.9].map(b => M.activeMask(b, 4)), [0, 1, 2, 1, 0, 0]);
+  assert.equal(M.activeMask(-3, 4), 0);
+});
+
+// ---------------------------------------------------------------- the kick
+test('40 bob: a kick drops the masks and flings the feathers within 0.15 s, they rebound and settle; capped; a long frame is safe', () => {
+  const S_ = M.springCreate(); M.springKick(S_, 1);
+  let peak = 0, tPeak = 0, low = 0;
+  for (let f = 1; f <= 150; f++) { M.springStep(S_, 1 / 60); if (S_.x > peak) { peak = S_.x; tPeak = f / 60; } low = Math.min(low, S_.x); }
+  assert.ok(tPeak > 0.04 && tPeak < 0.15, `peaks at ${tPeak} s`);
+  assert.ok(peak > 0.1 && peak <= M.BOUNCE.CAP, `bob ${peak}`);
+  assert.ok(low < -0.02, `it rebounds (${-low})`);
+  assert.ok(Math.abs(S_.x) < 0.01, `settled after 2.5 s: ${S_.x}`);
+  const B = M.springCreate(); for (let i = 0; i < 20; i++) M.springKick(B, 3);
+  M.springStep(B, 0.1); assert.ok(Math.abs(B.x) <= M.BOUNCE.CAP && Number.isFinite(B.v));
+});
+
+test('40 beat terms: g 1 as built, g 0 nothing, capped up to g 3; no-beat onsets', () => {
+  assert.deepEqual(M.beatTerms(1), { g: 1, kick: M.BEAT.KICK });
+  assert.deepEqual(M.beatTerms(0), { g: 0, kick: 0 });
+  assert.equal(M.beatTerms(3).kick, M.BEAT.KICK_CAP); assert.deepEqual(M.beatTerms(99), M.beatTerms(3));
+  assert.deepEqual(M.beatTerms(undefined), M.beatTerms(1));
+  let on = 0; const O = M.onsetCreate();
+  for (let f = 0; f < 600; f++) if (M.energyOnset(O, 0.9 * Math.exp(-(f % 30) / 9), f / 60)) on++;
+  assert.equal(on, 20);
+});
+
+// ---------------------------------------------------------------- the masks
+test('40 masks: three, the middle one largest, seeded styles; every mask stays in the frame and off the others through the widest swing', () => {
+  for (let seed = 1; seed < 30; seed++) {
+    const ms = M.masksOf(seed);
+    assert.equal(ms.length, 3); assert.ok(ms[1].s > ms[0].s && ms[1].s > ms[2].s);
+    for (const mk of ms) assert.ok([10, 12, 14].includes(mk.spokes) && [0, 1].includes(mk.eyes) && [0, 1].includes(mk.mouth));
+    for (const k of [0.5, 1]) for (let b = 0; b < 8; b += 0.1) for (const bob of [0, M.BOUNCE.CAP]) {
+      const ps = ms.map(mk => M.poseOf(mk, M.swingOf(b, 4, mk, M.swayAmp(k), 1), bob));
+      for (const p of ps) {
+        const R = M.MASK_R * p.s;
+        // the feathers may brush the edge at the knob's top; the hoops never leave the frame
+        const reach = k === 0.5 ? R : 0.68 * p.s;
+        assert.ok(Math.abs(p.x) + reach * 0.92 < 16 / 9, `seed ${seed} sway ${k} beat ${b}: off the side (${p.x.toFixed(2)})`);
+        assert.ok(p.y + 0.68 * p.s < 1, `seed ${seed}: the hoop's top in the frame (${(p.y + 0.68 * p.s).toFixed(2)})`);
+        assert.ok(p.y - R > -1.02, `seed ${seed} beat ${b}: the lowest feather above the bottom edge`);
+      }
+      const gap = (a, c) => Math.abs(a.x - c.x) - 0.6 * (a.s + c.s);   // side by side: the hoops' half widths
+      assert.ok(gap(ps[0], ps[1]) > 0 && gap(ps[1], ps[2]) > 0, `seed ${seed} beat ${b}: two hoops overlap`);
+    }
+  }
+  assert.deepEqual(M.masksOf(7), M.masksOf(7));
+});
+
+test('40 sway: the knob\'s ends (still … wide), one swing in two bars, half in silence, each mask out of step', () => {
+  assert.equal(M.swayAmp(0), 0); assert.equal(M.swayAmp(0.5), M.SWAY.MID); assert.equal(M.swayAmp(1), M.SWAY.TOP); assert.equal(M.swayAmp(undefined), M.SWAY.MID);
+  const [a, b] = M.masksOf(1);
+  assert.ok(close(M.swingOf(1.3, 4, a, 0.1), M.swingOf(9.3, 4, a, 0.1), 1e-12), 'two bars a swing');
+  assert.ok(close(M.swingOf(1.3, 4, a, 0.1, 0), M.SWAY.SILENT * M.swingOf(1.3, 4, a, 0.1, 1), 1e-12));
+  assert.notEqual(M.swingOf(1.3, 4, a, 0.1), M.swingOf(1.3, 4, b, 0.1));
+  const p = M.poseOf(a, 0, 0); assert.ok(close(p.x, a.x) && close(p.y, a.y), 'at rest it hangs where the layout puts it');
+  assert.ok(M.poseOf(a, 0, 0.2).y < p.y, 'the bob drops it');
+});
+
+// ---------------------------------------------------------------- the scene module
+function fakeGL() {
+  const live = new Set(), calls = {};
+  const C = { COMPILE_STATUS: 1, LINK_STATUS: 2, ACTIVE_UNIFORMS: 3, FRAMEBUFFER_COMPLETE: 36053, TEXTURE0: 33984 };
+  const gl = new Proxy({}, {
+    get(_, k) {
+      if (typeof k !== 'string') return undefined;
+      if (k in C) return C[k];
+      if (/^[A-Z0-9_]+$/.test(k)) return k;
+      if (k.startsWith('create')) return () => { const o = { kind: k.slice(6) }; live.add(o); return o; };
+      if (k.startsWith('delete')) return o => { if (o) live.delete(o); };
+      if (k === 'getShaderParameter' || k === 'getProgramParameter') return (o, p) => (p === C.ACTIVE_UNIFORMS ? 0 : true);
+      if (k === 'checkFramebufferStatus') return () => C.FRAMEBUFFER_COMPLETE;
+      if (k === 'getExtension') return () => ({});
+      if (k === 'getShaderInfoLog' || k === 'getProgramInfoLog') return () => '';
+      return () => { calls[k] = (calls[k] || 0) + 1; };
+    },
+  });
+  return { gl, live, calls };
+}
+// n frames at 120 bpm, 60 fps; the clock's kick on every beat, as the host passes them
+function run(sc, n, { t0 = 0, beats0 = 0, g = 1, w = 1, energy = () => ({ kick: 0, level: 0, bands: {} }), ctl = {}, kicks = true } = {}) {
+  for (let f = 0; f < n; f++) {
+    const t = t0 + f / 60, beats = beats0 + f / 30, prev = beats0 + (f - 1) / 30;
+    const k = f > 0 && Math.floor(beats) > Math.floor(prev) ? [(beats - Math.floor(beats)) * 0.5] : [];
+    sc.frame({ t, beats, bpb: 4, bpm: 120, now: t * 1000, kicks: kicks ? k : [], beatWeight: w, energy: energy(f), controls: { beatGain: g, paint: 0.5, sway: 0.5, intensity: 1, ...ctl } });
+  }
+  return sc.qa.metrics;
+}
+
+test('40 scene: a repaint a kick on the bar\'s mask, a bob, no-beat, silence repaints slowly, a seek is no kick; dispose frees every GL object', () => {
+  const { gl, live, calls } = fakeGL(), sc = createScene();
+  sc.init(gl, { width: 960, height: 540, seed: 1 });
+  assert.ok(live.size > 0); assert.equal(sc.qa.renderScale, 0.5);
+  let m = run(sc, 64 * 30 + 1, { beats0: 0.5 });
+  assert.equal(calls.drawArrays, 2 * (64 * 30 + 1), 'the scene pass and the final pass');
+  assert.equal(m.kicks, 64); assert.equal(m.masks, 3);
+  assert.equal(m.kickRepaints, 64, 'every kick repaints at the default');
+  assert.ok(m.bobPeak > 0.1 && m.bobPeak <= M.BOUNCE.CAP, `bob ${m.bobPeak}`);
+  assert.equal(m.hueTurns, 1, 'a new section at beat 64, a new hue');
+  // no-beat: the music's own kicks repaint
+  const r0 = m.repaints;
+  m = run(sc, 300, { t0: 40, beats0: 100, w: 0, kicks: false, energy: f => ({ kick: 0.9 * Math.exp(-(f % 30) / 9), level: 0.5, bands: {} }) });
+  // (the seek into this run is no kick, and 8 s have passed, so a slow repaint holds that mask's paint for 1.6 s)
+  assert.ok(m.kicksFromEnergy >= 9 && m.repaints - r0 >= 7, `energy kicks ${m.kicksFromEnergy}, repaints ${m.repaints - r0}`);
+  // silence: one slow repaint every 8 s, the bob at rest
+  const i0 = m.idleRepaints;
+  m = run(sc, 60 * 30, { t0: 60, beats0: 120, w: 0, kicks: false });
+  assert.ok(m.idleRepaints - i0 >= 3 && m.idleRepaints - i0 <= 4, `silence: ${m.idleRepaints - i0} slow repaints in 30 s`);
+  assert.ok(Math.abs(m.bob) < 0.01 && m.act < 0.1);
+  // a clock jump (forceDrop): no bob from it
+  run(sc, 2, { t0: 100, beats0: 300, kicks: false }); m = run(sc, 2, { t0: 101, beats0: 4000 });
+  assert.ok(Math.abs(m.bob) < 0.01, 'a seek is not a kick');
+  sc.dispose();
+  assert.equal(live.size, 0, `left after dispose: ${[...live].map(o => o.kind).join(', ')}`);
+  sc.dispose();
+});
+
+test('40 scene: the paint knob\'s ends, the repaint button, g 0 repaints without a bob, ?qaFront holds a front, another size', () => {
+  const { gl } = fakeGL();
+  let sc = createScene(); sc.init(gl, { width: 960, height: 540 });
+  let m = run(sc, 16 * 30, { beats0: 0.5, ctl: { paint: 0 } });
+  assert.equal(m.every, 4); assert.equal(m.kickRepaints, 4, 'once a bar'); sc.dispose();
+  sc = createScene(); sc.init(gl, { width: 960, height: 540 });
+  m = run(sc, 8 * 30, { beats0: 0.5, ctl: { paint: 1 } });
+  assert.ok(m.all && m.repaints === 3 * m.kickRepaints && m.kickRepaints === 8, `all masks on every kick: ${m.repaints}`);
+  assert.equal(sc.press(1), true); assert.equal(sc.press(2), false);
+  m = run(sc, 40, { kicks: false, t0: 20, beats0: 50 });
+  assert.equal(m.triggerRepaints, 1); assert.equal(sc.trigger('repaint'), true); sc.dispose();
+  sc = createScene(); sc.init(gl, { width: 960, height: 540 });
+  m = run(sc, 8 * 30, { g: 0, beats0: 0.5 });
+  assert.equal(m.bobPeak, 0); assert.equal(m.beat.g, 0); assert.equal(m.kickRepaints, 8, 'g 0 still repaints'); sc.dispose();
+  sc = createScene(); sc.init(gl, { width: 960, height: 540 });
+  m = run(sc, 8 * 30, { g: 3, beats0: 0.5 }); assert.equal(m.beat.kick, M.BEAT.KICK_CAP); assert.ok(m.bobPeak <= M.BOUNCE.CAP + 1e-12); sc.dispose();
+  sc = createScene(); sc.init(gl, { width: 1920, height: 1080, seed: 3 });
+  m = run(sc, 120, { ctl: { qaFront: 0.5 } });
+  assert.equal(m.fronts, 3, 'every mask held mid-repaint');
+  for (const [sway, a] of [[0, 0], [1, M.SWAY.TOP], [0.5, M.SWAY.MID]]) assert.equal(run(sc, 2, { ctl: { sway } }).swayAmp, a);
+  assert.deepEqual(sc.qa.view.render, [960, 540], 'drawn at the render scale');
+  sc.setRenderScale(1); run(sc, 1); assert.deepEqual(sc.qa.view.render, [1920, 1080]);
+  sc.dispose();
+});
+
+test('40 conventions: clock time, seeded, nothing downloaded, loud errors, #85 manifest, CONTROLS, its own HOST', () => {
+  for (const [name, src] of [['scene', SCENE], ['maths', MATH]]) {
+    assert.ok(!/Math\.random\(/.test(src), `${name}: no Math.random`); assert.ok(!/Date\.now\(/.test(src), `${name}: no Date.now`);
+    assert.ok(!/fetch\(|XMLHttpRequest|url\(|\.png|\.jpg/.test(src), `${name}: nothing downloaded`);
+  }
+  assert.ok(!/sin\(\s*dot/.test(SCENE), 'no sin hash');
+  assert.match(SCENE, /checkFramebufferStatus/); assert.match(SCENE, /getShaderInfoLog/); assert.match(SCENE, /EXT_color_buffer_float/);
+  assert.deepEqual(MACROS.map(m => m.name), ['paint', 'sway', 'intensity']);
+  assert.deepEqual(TRIGGERS.map(t => t.name), ['repaint']);
+  assert.equal(checkControls(CONTROLS), null);
+  assert.deepEqual(CONTROLS.map(c => c.name), ['beat', 'paint', 'sway', 'intensity', 'repaint']);
+  assert.deepEqual(DETAIL.map(d => d.name), ['seed', 'renderScale']);
+  assert.equal(S.intensityOf(0.5), 1);
+  const sc = createScene();
+  for (const k of ['init', 'resize', 'frame', 'press', 'release', 'dispose', 'reset', 'setRenderScale']) assert.equal(typeof sc[k], 'function', k);
+  assert.equal(checkAdapter(HOST), null, 'HOST has an adapter\'s shape');
+  assert.ok(!('40-hoop-masks' in ADAPTERS));
+  assert.deepEqual(HOST.knobs, { paint: 2, sway: 3 }); assert.deepEqual(HOST.macroAliases, ['paint', 'sway']);
+  assert.deepEqual(HOST.drop, [16, 0]); assert.deepEqual(HOST.lanes, ['kick']);
+});
+
+// ---------------------------------------------------------------- the scene host's contract
+function fakeEl(id, all) {
+  const listeners = {};
+  const el = { id, tagName: 'DIV', children: [], textContent: '', value: '', className: '', style: {}, classList: { toggle() {}, contains() { return false; } },
+    appendChild(c) { el.children.push(c); return c; }, addEventListener(t, f) { (listeners[t] = listeners[t] || []).push(f); },
+    removeEventListener(t, f) { listeners[t] = (listeners[t] || []).filter(x => x !== f); }, click() { for (const f of [...(listeners.click || [])]) f({ target: el }); },
+    count: t => (listeners[t] || []).length };
+  if (all && id) all.set(id, el);
+  return el;
+}
+function fakeDoc(gl, client = [1920, 1080]) {
+  const els = new Map();
+  for (const id of ['wrap', 'hud', 'play', 'mute', 'full', 'macros', 'triggers', 'bpm', 'bpmOut']) fakeEl(id, els);
+  const canvas = fakeEl('c', els); canvas.clientWidth = client[0]; canvas.clientHeight = client[1]; canvas.width = 300; canvas.height = 150; canvas.getContext = () => gl;
+  const createElement = () => { const e = fakeEl('', null); let id = ''; Object.defineProperty(e, 'id', { get: () => id, set: v => { id = v; if (v) els.set(v, e); } }); return e; };
+  return { title: '', documentElement: { style: { props: {}, setProperty(k, v) { this.props[k] = v; } } }, getElementById: id => els.get(id) || null, createElement, els };
+}
+function fakeWin(search) {
+  let T = 1000, id = 0;
+  const rafs = new Map(), listeners = {}, calm = [];
+  return { performance: { now: () => T }, location: { search }, devicePixelRatio: 1, console: { error() {} },
+    requestAnimationFrame(f) { rafs.set(++id, f); return id; }, cancelAnimationFrame(i) { rafs.delete(i); },
+    addEventListener(t, f) { (listeners[t] = listeners[t] || []).push(f); }, removeEventListener(t, f) { listeners[t] = (listeners[t] || []).filter(x => x !== f); },
+    count: t => (listeners[t] || []).length, __panic: { calm: r => calm.push(r) }, __panicError() {},
+    __qaSectionDrop: (b, S_, d) => { const k = Math.floor(b / S_); return b - k * S_ < d ? k * S_ + d : (k + 1) * S_ + d; },
+    tick(dt = 1000 / 60) { T += dt; const fs_ = [...rafs.values()]; rafs.clear(); for (const f of fs_) f(T); }, get pending() { return rafs.size; }, get calm() { return calm; } };
+}
+const QA_COMMON = ['errors', 'setMacro', 'pressTrigger', 'releaseTrigger', 'triggers', 'clock', 'beats', 'bars', 'bpm', 'beat', 'fakeBeatGain',
+  'view', 'metrics', 'macros', 'triggerLog', 'triggerEnv', 'setRenderScale', 'frame', 'forceConfidence'];
+async function boot(search) {
+  const { gl, live, calls } = fakeGL();
+  const win = fakeWin(`?s=40-hoop-masks${search}`), doc = fakeDoc(gl);
+  const host = await bootHost({ window: win, document: doc, Clock: RealClock, AudioIn: RealAudioIn, importer: n => import(`../../../experiments/${n}.mjs`) });
+  return { win, doc, host, live, calls };
+}
+
+test('40 host: scene.html?s=40-hoop-masks starts through bootHost with its own HOST; __qa rows, knobs, HUD, drop, dispose', async () => {
+  const { win, doc, host, live, calls } = await boot('&seed=7');
+  assert.ok(!host.failed, String(host.errors)); assert.equal(host.scene, S.default);
+  for (let i = 0; i < 5; i++) win.tick();
+  assert.deepEqual(win.__qa.errors, []); assert.deepEqual(win.calm, []);
+  assert.ok(calls.drawArrays > 0, 'drew');
+  assert.equal(doc.title, '40 · Hoop Masks'); assert.equal(doc.documentElement.style.props['--h3'], '#d9822b');
+  for (const k of [...QA_COMMON, 'masks', 'comfort']) assert.ok(k in win.__qa, `__qa.${k}`);
+  const q = win.__qa.masks;
+  assert.deepEqual(q.knobs, { beat: 1, paint: 2, sway: 3 }); assert.equal(q.masks, 3); assert.equal(q.every, 1); assert.equal(q.swayAmp, M.SWAY.MID);
+  assert.ok(Number.isFinite(q.w) && Number.isFinite(q.act) && Number.isFinite(q.bob));
+  assert.equal(win.__qa.beat.g, 1);
+  assert.match(doc.els.get('hud').textContent, /^40 hoop masks · bar \d+\/16 · mask (left|middle|right) · repaints /);
+  assert.equal(win.__qaNextDrop(3), 16);
+  win.__qa.pressTrigger(1); win.tick();
+  assert.equal(win.__qa.masks.triggerRepaints, 1, 'the page\'s button 1 repaints every mask');
+  host.dispose();
+  assert.equal(win.pending, 0); assert.equal(win.count('keydown'), 0); assert.equal(live.size, 0, 'dispose freed every GL object');
+});
+
+test('40 host: ?paint / ?sway aliases, ?beatGain, ?qaFront holds the fronts, no-beat (?qaConfidence=0)', async () => {
+  const a = await boot('&paint=1&sway=0&beatGain=0&qaFront=0.5');
+  assert.deepEqual(a.host.params.macro, [1, 0, 0.5]);
+  for (let i = 0; i < 20; i++) a.win.tick();
+  const q = a.win.__qa.masks;
+  assert.equal(q.every, 1); assert.equal(q.all, true); assert.equal(q.swayAmp, 0); assert.equal(a.win.__qa.beat.g, 0);
+  assert.equal(q.fronts, 3);
+  a.host.dispose();
+  const n = await boot('&qaConfidence=0');
+  for (let i = 0; i < 3; i++) n.win.tick();
+  assert.ok(n.win.__qa.masks.w < 0.05, `no-beat: w ${n.win.__qa.masks.w}`); assert.deepEqual(n.win.__qa.errors, []);
+  n.host.dispose();
+});
