@@ -66,6 +66,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 520px)
 #setList .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #setList .x { font-size: 11px; color: #99a; }
 #setList select { max-width: 7.5em; }
+#setList .btns { display: flex; gap: 6px; margin-left: auto; }
 #setList .nm { min-width: 5em; }
 #msgs { margin: 0 12px 12px; padding: 8px 10px; background: #1b2029; border-radius: 6px; white-space: pre-wrap; font-family: ui-monospace, Menlo, monospace; font-size: 12px; min-height: 2.5em; }
 #msgs.bad { border-left: 3px solid #c55; } #msgs.good { border-left: 3px solid #5a5; }
@@ -79,6 +80,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 520px)
   #right { order: -1; }
   #cards { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
   #setList button { padding: 8px 12px; }
+  #setList li { flex-wrap: wrap; }   /* a row with an option (Flow Lab's preset) is wider than a phone: its buttons go under, together */
   #pinCmd { flex: 1 1 100%; }
 }
 </style>
@@ -203,7 +205,8 @@ function drawSet() {
     const up = document.createElement('button'); up.textContent = 'Up'; up.disabled = ro || i === 0; up.onclick = () => { m.move(i, i - 1); drawSet(); };
     const dn = document.createElement('button'); dn.textContent = 'Down'; dn.disabled = ro || i === es.length - 1; dn.onclick = () => { m.move(i, i + 1); drawSet(); };
     const rm = document.createElement('button'); rm.textContent = 'x'; rm.title = 'take it out'; rm.disabled = ro; rm.onclick = () => { m.remove(i); drawSet(); };
-    li.append(up, dn, rm);
+    const btns = document.createElement('span'); btns.className = 'btns'; btns.append(up, dn, rm);
+    li.appendChild(btns);
     if (!ro) {
       li.draggable = true;
       li.ondragstart = ev => { dragFrom = i; li.classList.add('drag'); try { ev.dataTransfer.setData('text/plain', String(i)); ev.dataTransfer.effectAllowed = 'move'; } catch (x) {} };
