@@ -4,7 +4,7 @@
 //   - each click waits for its preview's first canvas context; every preview drew, most with WebGL
 //   - one preview frame at the end, and at most one live WebGL context (every old one lost on purpose)
 //   - every still loaded before the clicks, none broken; no "too many WebGL contexts" warning, no page error
-//   - at phone width (390 px) the page has no sideways scroll
+//   - at phone width (390 px) the page has no sideways scroll, on the Scenes tab and on the Set tab
 //   - no WebSocket opened and no message posted on a BroadcastChannel by any preview; the stage page hears nothing
 //   - every preview's address carries the preview rig (the metronome, muted, no audio input, no relay)
 import test, { after } from 'node:test';
@@ -102,7 +102,11 @@ test('sets.html: 40 preview clicks, one frame and one live WebGL context at the 
   const iso = await page.evaluate(() => ({ made: window.__iso.made, drew: window.__iso.drew, webglPreviews: window.__iso.kinds.filter(k => /webgl/.test(k)).length, ws: window.__iso.ws, posts: window.__iso.posts, frames: window.__iso.frames, live: window.__iso.ctx.filter(c => !c.isContextLost()).length }));
   const heard = await stage.evaluate(() => window.__heard);
   await page.setViewportSize({ width: 390, height: 800 });
-  const wide = await page.evaluate(() => new Promise(r => requestAnimationFrame(() => r({ scroll: document.documentElement.scrollWidth, view: window.innerWidth }))));
+  // both tabs: at this width each hides the other's part (#545 review: the Set tab, with Clear and the list, too)
+  const width = () => page.evaluate(() => new Promise(r => requestAnimationFrame(() => r({ tab: document.body.dataset.tab, scroll: document.documentElement.scrollWidth, view: window.innerWidth }))));
+  const wide = [await width()];
+  await page.evaluate(() => document.getElementById('tabSet').click());
+  wide.push(await width());
   t.diagnostic(`corpus: report: sets page smoke ${JSON.stringify({ clicks: urls.length, cards: n, stills, q, iso, heard, wide, slow, glWarnings: glWarnings.slice(0, 3), errors: errors.slice(0, 3) })}`);
   assert.deepEqual(errors, [], 'no page errors');
   assert.equal(urls.length, CLICKS);
@@ -111,7 +115,8 @@ test('sets.html: 40 preview clicks, one frame and one live WebGL context at the 
   assert.ok(iso.webglPreviews >= CLICKS / 2 && iso.made >= iso.webglPreviews, `the previews drew with WebGL (${iso.webglPreviews} of ${CLICKS} first contexts; ${iso.made} made in all)`);
   assert.equal(stills.broken, 0, 'no broken still');
   assert.equal(stills.loaded, stills.want, `every still loaded (${stills.loaded} of ${stills.want})`);
-  assert.ok(wide.scroll <= wide.view, `no sideways scroll at 390 px (${wide.scroll} > ${wide.view})`);
+  assert.deepEqual(wide.map(w => w.tab), ['scenes', 'set'], 'both tabs measured');
+  for (const w of wide) assert.ok(w.scroll <= w.view, `no sideways scroll at 390 px on the ${w.tab} tab (${w.scroll} > ${w.view})`);
   assert.equal(q.preview.frames, 1, 'one preview frame');
   assert.ok(iso.live <= 1, `at most one live WebGL context after ${CLICKS} clicks: ${iso.live} of ${iso.made}`);
   assert.deepEqual(glWarnings, [], 'no WebGL context warnings');
