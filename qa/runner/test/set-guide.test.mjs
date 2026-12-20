@@ -170,7 +170,18 @@ test('conductor: the relay\'s late copy by its age: an older one dropped, a newe
   // nothing before it, or no time (an older slot): taken
   assert.equal(C.stale(undefined, old), false);
   assert.equal(C.stale(live, msg('Glyph Rain', 2, null, true)), false);
-  assert.equal(C.stale(live, msg('Glyph Rain', 2, 1000)), false, 'a live message is never dropped');
+  // #550 review 4: under the page server each message comes twice (the channel, then the relay's live copy), so a
+  // fast double press may bring the 1st press's copy after the 2nd's: any older message is dropped, not only a late one
+  const m2 = msg('Strawberry Cake', 2, 2010), m1copy = msg('Little Bang Tunnel', 1, 2000);
+  assert.equal(C.stale(m2, m1copy), true, 'the 1st press\'s copy after the 2nd: dropped');
+  assert.equal(C.sceneShow(m2, msg('Strawberry Cake', 2, 2010)), null, 'the 2nd press\'s copy: no second naming');
+  assert.equal(C.stale(m2, msg('Strawberry Cake', 2, 2010)), false, 'the same time: taken (a copy of the same message)');
+  assert.equal(C.stale(m2, C.controlsFrom({ type: 'controls', v: 1, slot: 'B', scene: 'kids', steps: 0, t: 1000, controls: [] })), false, 'the other slot: never');
+  // the Mac's clock set back (NTP): a message more than STALE_MS older is a clock jump, taken
+  const later = msg('Strawberry Cake', 2, 1e6);
+  assert.equal(C.stale(later, msg('Glyph Rain', 3, 1e6 - C.STALE_MS - 1)), false, 'older by more than STALE_MS: the clock jumped, taken');
+  assert.equal(C.stale(later, msg('Glyph Rain', 3, 1e6 - C.STALE_MS + 1)), true);
+  assert.equal(C.STALE_MS, 10000);
   for (const t of [-1, NaN, '5', null]) assert.equal(msg('x', 0, t).t, null, String(t));
 });
 
