@@ -2,7 +2,7 @@
   "version": 1,
   "id": "00-sets-sheet",
   "page": "sets",
-  "note": "Sets brief stage 6 (docs/CELLULAR_VIZ_BRIEF_SETS.md): the sheet to play from, served the way the box serves pages (no conductor: the show set, read-only). plain: the page as it was, no sheet. sheet: ?sheet=1 shows it in place of the page: one step and one jump-table row per scene of the show set (18), the 1st step on slot A with no press, the 3rd 'press 4 x2' on slot A, Neon Lines' controls with its map (shapeRate on knob2) on the device's row 1 knob 2; the show set's 6 fixed pages say so. The page is not a scene: no flash or light gates.",
+  "note": "Sets brief stage 6 (docs/CELLULAR_VIZ_BRIEF_SETS.md): the sheet to play from, served the way the box serves pages (no conductor: the show set, read-only). plain: the page as it was, no sheet. sheet: ?sheet=1 shows it in place of the page: one step and one jump-table row per scene of the show set (18), the 1st step on slot A with no press, the 3rd 'press 4 x2' on slot A, Neon Lines (the 6th scene, so on slot B) with its map, shapeRate on knob2, on the device's row 1 knob 6; the show set's 6 fixed pages say so. The page is not a scene: no flash or light gates.",
   "params": {},
   "resolutions": ["1080p"],
   "warmup": 6,
@@ -25,7 +25,7 @@
     "header": "getComputedStyle(document.querySelector('header')).display",
     "first": "__qa.sets && __qa.sets.sheet ? /^Slot A is on .*bring fader 1 up\\.$/.test(__qa.sets.sheet.steps[0]) ? 1 : 0 : -1",
     "third": "__qa.sets && __qa.sets.sheet ? /^Press 4 x2 \\(slot A\\) until the display says A 3\\/18, /.test(__qa.sets.sheet.steps[2]) ? 1 : 0 : -1",
-    "neonKnob2": "__qa.sets && __qa.sets.sheet ? ((__qa.sets.sheet.scenes.find(s => s.title === 'Neon Lines') || { lines: [] }).lines.find(l => l.device === 'row 1 knob 2' || l.device === 'row 1 knob 6') || { place: '' }).place : ''",
+    "neonKnob2": "__qa.sets && __qa.sets.sheet ? ((__qa.sets.sheet.scenes.find(s => s.title === 'Neon Lines') || { lines: [] }).lines.find(l => l.device === 'row 1 knob 6') || { place: '' }).place : ''",
     "fixedScenes": "__qa.sets && __qa.sets.sheet ? __qa.sets.sheet.scenes.filter(s => s.fixed).length : -1",
     "problems": "__qa.sets ? __qa.sets.mapProblems : -1"
   },
@@ -43,7 +43,9 @@
     { "metric": "value.stepsShown", "equals": 18, "variant": "sheet", "name": "every step on the sheet" },
     { "metric": "value.rowsShown", "equals": 18, "variant": "sheet", "name": "a jump-table row per scene" },
     { "metric": "value.first", "equals": 1, "variant": "sheet", "name": "the 1st step: slot A, no press, fader 1 up" },
-    { "metric": "value.third", "equals": 1, "variant": "sheet", "name": "the 3rd step: press 4 twice on slot A" }
+    { "metric": "value.third", "equals": 1, "variant": "sheet", "name": "the 3rd step: press 4 twice on slot A" },
+    { "metric": "value.neonKnob2", "equals": "knob2", "variant": "sheet", "name": "Neon Lines on slot B: its map's knob2 is the device's row 1 knob 6" },
+    { "metric": "value.fixedScenes", "equals": 6, "variant": "sheet", "name": "the show set's 6 fixed pages say so" }
   ],
   "record": { "stills": 1 },
   "debug": { "console": true }

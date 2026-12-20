@@ -538,6 +538,7 @@ const pushLeds = () => { if (!ledsOn) return; try { controller.setControls(slotC
 function onControls(msg) {
   const c = C.controlsFrom(msg);
   if (!c) return;
+  Object.assign(c, C.settle(slotControls[c.slot], c));   // the relay's late copy keeps the count this page has (#550 review 2)
   // sets stage 6: a slot on another scene names it on the display (and after the knobs line, without SysEx)
   const named = C.sceneShow(slotControls[c.slot], c);
   slotControls[c.slot] = c;

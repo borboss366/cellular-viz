@@ -256,6 +256,8 @@ export const CONTROLS_ASK = { type: 'controls-ask', v: 1 };
  *  controls (stage 3): [{ knob (column 1-8), row (1-3), name, control ('knob1'-'knob12', a hosted scene's), value }];
  *  faders: [{ fader (1-8), name, control, value }] (a hosted scene's values on its slot's faders 2-4) */
 const text16 = x => String(x).replace(/[^ -~]/g, '').slice(0, 16);
+/** a name as the controller's display shows it: plain ASCII, 16 characters (set-guide.mjs writes the sheet with it) */
+export const displayName = text16;
 const valueOf = v => (typeof v === 'number' && Number.isFinite(v)) || typeof v === 'boolean' ? v : typeof v === 'string' ? text16(v) : null;
 const controlOf = c => (typeof c === 'string' && /^(knob|fader)([1-9]|1[0-2])$/.test(c) ? c : null);
 export function controlsFrom(msg) {
@@ -274,14 +276,20 @@ export function controlsFrom(msg) {
     .sort((a, b) => a.fader - b.fader);
   const of = Number.isInteger(msg.of) && msg.of >= 1 ? msg.of : null, at = of && Number.isInteger(msg.at) && msg.at >= 1 && msg.at <= of ? msg.at : null;
   const steps = Number.isInteger(msg.steps) && msg.steps >= 0 ? msg.steps : null;
-  return { slot: msg.slot, scene: typeof msg.scene === 'string' ? msg.scene.replace(/[^ -~]/g, '') : '', at, of, steps, controls, buttons, faders };
+  return { slot: msg.slot, scene: typeof msg.scene === 'string' ? msg.scene.replace(/[^ -~]/g, '') : '', at, of, steps, controls, buttons, faders, ...(msg.late === true ? { late: true } : {}) };
 }
 /** sets stage 6, the display names the scene when a slot steps to it: [`A 3/5`, the scene's title] when the slot's
  *  count of steps went up since its last message (prev), else null. #550 review: a step only, by the slot's count, not
  *  by a change of place: a knob turn after "use it now" changes the place without a step, a slot window's reload starts
  *  its count again at 0, and a step in a set of one lands on the same place */
+/** #550 review 2: the relay's copy of a slot's last message (late: true, qa/beat-relay.mjs snapshot, for a page that
+ *  joins) may be older than what the slot said on the channel since (a reload): it keeps the count the page has, so it
+ *  is never a step and the next real step still shows */
+export function settle(prev, c) {
+  return c && c.late && prev && prev.slot === c.slot ? { ...c, steps: prev.steps } : c;
+}
 export function sceneShow(prev, c) {
-  if (!prev || !c || prev.slot !== c.slot || !c.scene || c.steps === null || prev.steps === null || !(c.steps > prev.steps)) return null;
+  if (!prev || !c || c.late || prev.slot !== c.slot || !c.scene || c.steps === null || prev.steps === null || !(c.steps > prev.steps)) return null;
   return [c.at ? `${c.slot} ${c.at}/${c.of}` : c.slot, text16(c.scene)];
 }
 

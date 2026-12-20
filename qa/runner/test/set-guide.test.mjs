@@ -89,7 +89,7 @@ test('set guide: a place as written on the device, slot A and slot B; the contro
   assert.equal(G.deviceName('knob12', 'B'), 'row 3 knob 8');
   assert.equal(G.deviceName('fader4', 'A'), 'fader 4');
   assert.equal(G.deviceName('fader4', 'B'), 'fader 8');
-  assert.equal(G.deviceName('button2', 'B'), 'button 6');
+  assert.equal(G.deviceName('button2', 'B'), 'lower button 6', '#550 review: the scene page\'s lower row, not the step buttons');
   const neon = CAT.scenes.find(s => s.id === '16-neon-lines');
   const own = G.controlLines(neon, undefined, 'A'), moved = G.controlLines(neon, { fader4: 'thick' }, 'B');
   assert.ok(own.length && own.every(l => !l.moved));
@@ -121,6 +121,7 @@ test('conductor: the display names the scene when a slot steps to it (sets stage
 
 test('conductor page: a controls message that steps a slot goes to the display, after the LEDs (source)', () => {
   const html = fs.readFileSync(path.join(ROOT, 'experiments/clock-conductor.html'), 'utf8');
+  assert.match(html, /const c = C\.controlsFrom\(msg\);\s*if \(!c\) return;\s*Object\.assign\(c, C\.settle\(slotControls\[c\.slot\], c\)\);/);
   assert.match(html, /const named = C\.sceneShow\(slotControls\[c\.slot\], c\);\s*slotControls\[c\.slot\] = c;\s*showControls\(\);\s*pushLeds\(\);\s*if \(named\) \{ touched = null; show\(named\);/);
 });
 
@@ -136,4 +137,26 @@ test('conductor: only a step names the scene (#550 review)', () => {
   assert.deepEqual(C.sceneShow(msg('home', 1, 1, 4), msg('home', 1, 1, 5)), ['A 1/1', 'home'], 'a set of one: a step is a step');
   assert.deepEqual(C.sceneShow(msg('Neon Lines', 1, 18, 2), msg('Neon Lines', 1, 5, 3)), ['A 1/5', 'Neon Lines'], 'after "use it now", a step onto the same title');
   assert.equal(C.sceneShow(msg('Neon Lines', 1, 18, null), msg('Glyph Rain', 2, 18, null)), null, 'an old slot (no count): nothing');
+});
+
+// #550 review 2: the sheet says what the display will show: the name the slot sends, cut as the display cuts it
+test('set guide: the step names the scene as the display shows it (16 characters, as the conductor cuts it)', () => {
+  const s = G.guide(['home', 'kids', 'Little Bang Tunnel']);
+  assert.match(G.stepText(s[2], 3), /until the display says A 3\/3, "Little Bang Tunn";/);
+  assert.equal(G.displayName('Little Bang Tunnel'), C.sceneShow(
+    C.controlsFrom({ type: 'controls', slot: 'A', scene: 'x', at: 1, of: 3, steps: 0, controls: [] }),
+    C.controlsFrom({ type: 'controls', slot: 'A', scene: 'Little Bang Tunnel', at: 3, of: 3, steps: 1, controls: [] }))[1]);
+});
+
+// #550 review 2: the relay's copy of a slot's last message (late: true, sent to a page that joins) is not a step, and
+// the slot's count stays the one the page had, so the next real step still shows
+test('conductor: the relay\'s late copy is not a step and leaves the count as it was', () => {
+  const msg = (scene, steps, late) => C.controlsFrom({ type: 'controls', v: 1, slot: 'A', scene, at: 1, of: 5, steps, controls: [], ...(late ? { late: true } : {}) });
+  const now = msg('Neon Lines', 0);   // the slot window reloaded: its answer on the channel
+  const late = C.settle(now, msg('Glyph Rain', 2, true));   // the relay's copy from before the reload
+  assert.equal(C.sceneShow(now, late), null, 'no flash of the old scene');
+  assert.equal(late.steps, 0, 'the count stays the page\'s');
+  assert.deepEqual(C.sceneShow(late, msg('Little Bang Tunnel', 1)), ['A 1/5', 'Little Bang Tunn'], 'the next real step shows');
+  assert.equal(C.settle(undefined, msg('Glyph Rain', 2, true)).steps, 2, 'nothing before it: taken as it is');
+  assert.equal(C.settle(now, msg('Glyph Rain', 3)).steps, 3, 'a live message: as it is');
 });

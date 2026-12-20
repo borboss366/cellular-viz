@@ -15,11 +15,15 @@
 //                                { button, n } | null, up (fader), down (fader) | null }]
 //   table(titles)                each scene's presses from each slot's start: [{ scene, title, A: press, B: press }]
 //   deviceName(place, slot)      a slot's place (knob1-12, fader1-4, button1-4) as written on the device
-//   stepText(step, count)        a step in words, for the sheet
+//   stepText(step, count)        a step in words, for the sheet; what the display will say as it says it (16 characters)
+//   displayName                  conductor.mjs's: a name as the display shows it
 //   pressText(press)             'press 4 x2' | 'no press'
 //   controlLines(card, map, slot) a scene's controls where the slot has them: [{ device, place, label, moved }], from
 //                                sets-map.mjs view (host/map.js layoutOf, as on the stage); null for a fixed scene
 import { remappable, view, LEVEL } from './sets-map.mjs';
+import { displayName } from './conductor.mjs';
+
+export { displayName };
 
 export const SLOTS = {
   A: { start: 0, back: 3, forward: 4, level: 1 },
@@ -66,7 +70,7 @@ export function deviceName(place, slot) {
   m = /^fader(\d+)$/.exec(place);
   if (m) return `fader ${+m[1] + off}`;
   m = /^button(\d+)$/.exec(place);
-  if (m) return `button ${+m[1] + off}`;
+  if (m) return `lower button ${+m[1] + off}`;   // the scene page's lower row (#550 review: not the step buttons, upper 3/4, 7/8)
   return place;
 }
 
@@ -75,7 +79,7 @@ export const pressText = p => (p ? `press ${p.button}${p.n > 1 ? ` x${p.n}` : ''
 export function stepText(s, count) {
   const where = `${s.slot} ${s.scene}/${count}`;
   if (!s.down) return `Slot ${s.slot} is on "${s.title}" (${where}): bring fader ${s.up} up.`;
-  return `${s.press ? `P${pressText(s.press).slice(1)} (slot ${s.slot}) until the display says ${where}, "${s.title}"` : `Slot ${s.slot} already waits on "${s.title}" (${where})`}; then fader ${s.up} up, fader ${s.down} down.`;
+  return `${s.press ? `P${pressText(s.press).slice(1)} (slot ${s.slot}) until the display says ${where}, "${displayName(s.title)}"` : `Slot ${s.slot} already waits on "${s.title}" (${where})`}; then fader ${s.up} up, fader ${s.down} down.`;
 }
 
 export function controlLines(card, map, slot) {
