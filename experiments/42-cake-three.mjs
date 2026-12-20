@@ -23,7 +23,7 @@
 // Drawing: a three.js scene (the pieces as lathe sectors of frosting with their cut faces in layers, rosettes and
 // strawberries riding on the piece they sit on, a plate, a table, crumbs; a key, a rim and a fill light, a soft
 // shadow map, a small generated environment for the gloss, bokeh sprites behind) rendered into a 4x multisampled
-// half-float target at the render scale (full by default), then one final pass to the canvas: vignette, the fade
+// half-float target at the render scale (?renderScale=, 0.25 to 1, default 1: full scale), then one final pass to the canvas: vignette, the fade
 // after a seek, tone mapping, sRGB, ±0.5/255 dither.
 // Colour: the working space is three's linear sRGB; the output colour space is SRGBColorSpace and the tone mapping is
 // ACESFilmicToneMapping (exposure = the intensity macro), both applied in the final pass only (three does neither
@@ -65,9 +65,9 @@ function shellGeometry(a0, a1) {
 function faceGeometries(a0, a1) {
   const crumb = { p: [], n: [], c: [] }, jam = { p: [], n: [] };
   const col = Object.fromEntries(Object.entries(HEX).map(([k, h]) => [k, new Color(h)]));
-  const quad = (g, a, nrm, r0, r1, y0, y1, ry0, ry1, c, flip) => {
+  const quad = (g, a, nrm, r0, y0, y1, ry0, ry1, c, flip) => {
     const ca = Math.cos(a), sa = Math.sin(a);
-    // corners: (r0,y0) (r1 at y0) (r1 at y1) (r0,y1); r1 follows the rounded edge (ry0, ry1). In this order a
+    // corners: (r0, y0) (ry0, y0) (ry1, y1) (r0, y1); the outer radius follows the rounded edge (ry0, ry1). In this order a
     // triangle faces (-sin a, 0, cos a): the a1 face; the a0 face is wound the other way
     const P = [[r0 * ca, y0, r0 * sa], [ry0 * ca, y0, ry0 * sa], [ry1 * ca, y1, ry1 * sa], [r0 * ca, y1, r0 * sa]];
     for (const i of flip ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3]) { g.p.push(...P[i]); g.n.push(...nrm); if (c) g.c.push(c.r, c.g, c.b); }
@@ -78,11 +78,11 @@ function faceGeometries(a0, a1) {
       const rows = Math.max(1, Math.ceil((y1 - y0) / 0.03));
       for (let i = 0; i < rows; i++) {
         const ya = y0 + (y1 - y0) * i / rows, yb = y0 + (y1 - y0) * (i + 1) / rows, ra = rOf(ya), rb = rOf(yb);
-        if (kind === 'frost') { quad(crumb, a, nrm, 0, 0, ya, yb, ra, rb, col.frost, flip); continue; }
+        if (kind === 'frost') { quad(crumb, a, nrm, 0, ya, yb, ra, rb, col.frost, flip); continue; }
         const inner = Math.min(ra, rb) - SKIN;
-        if (kind === 'jam') quad(jam, a, nrm, 0, 0, ya, yb, inner, inner, null, flip);
-        else quad(crumb, a, nrm, 0, 0, ya, yb, inner, inner, col[kind], flip);
-        quad(crumb, a, nrm, inner, inner, ya, yb, ra, rb, col.frost, flip);   // the frosting's skin round the outside
+        if (kind === 'jam') quad(jam, a, nrm, 0, ya, yb, inner, inner, null, flip);
+        else quad(crumb, a, nrm, 0, ya, yb, inner, inner, col[kind], flip);
+        quad(crumb, a, nrm, inner, ya, yb, ra, rb, col.frost, flip);   // the frosting's skin round the outside
       }
       y0 = y1;
     }
@@ -134,13 +134,13 @@ const FINAL_VS = `varying vec2 vUv;
 void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 const FINAL_FS = `uniform sampler2D tScene;
 uniform float uFade, uFrame;
-uniform vec2 uAspect;
 varying vec2 vUv;
 // Dave Hoskins' hash (no sin: the same on every GPU)
 float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 void main() {
   vec3 c = texture2D(tScene, vUv).rgb;
-  float d = length((vUv - 0.5) * uAspect);
+  // the vignette's fixed shape, the same at every size: the screen's corners at d = 1
+  float d = length(vUv - 0.5) * 1.42;
   c *= mix(1.0, 0.0, smoothstep(0.42, 1.0, d));   // the corners go to black
   gl_FragColor = vec4(c * uFade, 1.0);
   #include <tonemapping_fragment>
@@ -152,11 +152,10 @@ void main() {
 // four empty textures, its three scratch framebuffers and the shaders of programs that were compiled but never drawn
 // with (found by the node test's stand-in context). The create/delete methods are shadowed on this context instance
 // only while the scene lives (objects are made rarely, so it costs nothing per frame) and restored in release().
-const GL_KINDS = [['Texture', 'Texture'], ['Framebuffer', 'Framebuffer'], ['Renderbuffer', 'Renderbuffer'], ['Buffer', 'Buffer'], ['VertexArray', 'VertexArray'],
-  ['Shader', 'Shader'], ['Program', 'Program'], ['Query', 'Query'], ['Sampler', 'Sampler'], ['TransformFeedback', 'TransformFeedback']];
+const GL_KINDS = ['Texture', 'Framebuffer', 'Renderbuffer', 'Buffer', 'VertexArray', 'Shader', 'Program', 'Query', 'Sampler', 'TransformFeedback'];
 export function trackGL(gl) {
   const made = new Map(), own = [];
-  for (const [kind] of GL_KINDS) {
+  for (const kind of GL_KINDS) {
     const c = 'create' + kind, d = 'delete' + kind;
     if (typeof gl[c] !== 'function' || typeof gl[d] !== 'function') continue;
     const oc = gl[c], od = gl[d], hadC = Object.prototype.hasOwnProperty.call(gl, c), hadD = Object.prototype.hasOwnProperty.call(gl, d);
@@ -180,7 +179,7 @@ export function createScene() {
   const step = createStepper();
   const qa = { view: null, metrics: {}, triggerLog: [], triggerEnv: [0, 0] };
 
-  function build() {
+  function build(seed) {
     const scene = new Scene(), camera = new PerspectiveCamera(30, 16 / 9, 0.1, 60);
     const own = { geos: [], mats: [], texs: [] };
     const G = g => (own.geos.push(g), g), Mt = m => (own.mats.push(m), m);
@@ -230,14 +229,14 @@ export function createScene() {
     const hemi = new HemisphereLight(0xffffff, 0x000000, 0.25);
     for (const l of [key, rim, fill, hemi]) scene.add(l);
     for (const l of [key, rim, fill]) scene.add(l.target);
-    // bokeh: soft discs far behind on a ring, seeded; whichever are behind the cake from the camera show
+    // bokeh: soft discs far behind on a ring, from the seed (keys from 1000: clear of the crumbs' and the camera's); whichever are behind the cake from the camera show
     const bokehMap = bokehTexture(); own.texs.push(bokehMap);
     const bokeh = [];
     for (let i = 0; i < N_BOKEH; i++) {
       const s = new Sprite(Mt(new SpriteMaterial({ map: bokehMap, color: 0xffffff, transparent: true, blending: AdditiveBlending, depthWrite: false, fog: false })));
-      const a = (i / N_BOKEH) * 2 * Math.PI + (M.unit(7, i) - 0.5) * 0.5, r = 11 + 5 * M.unit(8, i);
-      s.position.set(r * Math.cos(a), -2.5 + 3.5 * M.unit(9, i), r * Math.sin(a)); const sz = 0.7 + 1.3 * M.unit(10, i); s.scale.set(sz, sz, 1);
-      s.userData = { c: i % 3, base: 0.18 + 0.35 * M.unit(12, i) };
+      const u = k => M.unit(seed, 1000 + 5 * i + k), a = (i / N_BOKEH) * 2 * Math.PI + (u(0) - 0.5) * 0.5, r = 11 + 5 * u(1);
+      s.position.set(r * Math.cos(a), -2.5 + 3.5 * u(2), r * Math.sin(a)); const sz = 0.7 + 1.3 * u(3); s.scale.set(sz, sz, 1);
+      s.userData = { c: i % 3, base: 0.18 + 0.35 * u(4) };
       scene.add(s); bokeh.push(s);
     }
     // a small generated room for the gloss: dark walls and three soft panels (warm above left, pink and blue low)
@@ -256,7 +255,7 @@ export function createScene() {
     scene.fog = new Fog(0x000000, 7.5, 13);
     // the final pass: a full-screen quad of its own scene
     const finalMat = Mt(new ShaderMaterial({ vertexShader: FINAL_VS, fragmentShader: FINAL_FS, depthTest: false, depthWrite: false,
-      uniforms: { tScene: { value: null }, uFade: { value: 0 }, uFrame: { value: 0 }, uAspect: { value: new Vector2(1.42, 1.42) } } }));
+      uniforms: { tScene: { value: null }, uFade: { value: 0 }, uFrame: { value: 0 } } }));
     const finalScene = new Scene(), finalCam = new OrthographicCamera(-1, 1, 1, -1, 0, 1), quad = new Mesh(G(new PlaneGeometry(2, 2)), finalMat);
     quad.frustumCulled = false; finalScene.add(quad);
     return { scene, camera, own, stages, frost, crumbs, key, rim, fill, hemi, bokeh, envRT, finalScene, finalCam, finalMat, shown: null };
@@ -267,7 +266,8 @@ export function createScene() {
   // (the final pass dithers); an incomplete 8-bit one is an error for the panic path, not a black frame
   function complete(t) {
     R3.setRenderTarget(t);
-    const p = R3.properties.get(t), ok = [p.__webglMultisampledFramebuffer, p.__webglFramebuffer].filter(Boolean).every(f => {
+    const p = R3.properties.get(t), fbs = [p.__webglMultisampledFramebuffer, p.__webglFramebuffer].filter(Boolean);
+    const ok = fbs.length > 0 && fbs.every(f => {   // none made is a failure too, not a pass
       gl.bindFramebuffer(gl.FRAMEBUFFER, f); return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
     });
     R3.setRenderTarget(null); R3.resetState();   // three's idea of the bound framebuffer is stale after the binds above
@@ -280,7 +280,7 @@ export function createScene() {
       target.texture.minFilter = LinearFilter; target.texture.magFilter = LinearFilter;
       if (complete(target)) return true;
       target.dispose(); target = null;
-      if (!floatOk) { failed = `42 cake three: the ${w}x${h} 8-bit render target is incomplete`; return false; }
+      if (!floatOk) { failed = `42 cake three: the ${w}x${h} 8-bit render target is incomplete or was not made`; return false; }
       floatOk = false;
     }
   }
@@ -293,11 +293,12 @@ export function createScene() {
     targetScale = scale;
     built.camera.aspect = w / h; built.camera.updateProjectionMatrix();
   }
-  // full scale by default; the host's renderScale (0.5 unless the page says) is not taken at init, see the header
+  // the render scale: init takes it (HOST.detail makes the host's default 1, and ?renderScale= wins), and the __qa row sets it
   function setRenderScale(s) { if (Number.isFinite(s)) { scale = Math.max(0.25, Math.min(1, s)); if (R3 && W && H_) { const w = W, h = H_; W = 0; resize(w, h); } } return scale; }
 
-  function init(g, { width, height, seed = 1 } = {}) {
+  function init(g, { width, height, seed = 1, renderScale = 1 } = {}) {
     if (R3) dispose();   // a second init without a dispose starts clean too
+    scale = Number.isFinite(+renderScale) ? Math.max(0.25, Math.min(1, +renderScale)) : 1;
     gl = g; ready = false; readyAt = null; failed = null; frames = 0; leftAtDispose = 0;
     const my = ++generation;
     tracked = trackGL(gl);
@@ -318,7 +319,7 @@ export function createScene() {
     R3.shadowMap.enabled = true; R3.shadowMap.type = PCFShadowMap;
     R3.debug.checkShaderErrors = true;
     R3.debug.onShaderError = (ctx, program, vs, fs) => { failed = '42 cake three shader: ' + (ctx.getProgramInfoLog(program) || '') + (ctx.getShaderInfoLog(vs) || '') + (ctx.getShaderInfoLog(fs) || ''); };
-    built = build();
+    built = build(Math.max(1, Math.round(+seed) || 1));
     resize(width, height);
     if (failed) throw new Error(failed);
     step.reset(seed);
@@ -425,7 +426,8 @@ export function createScene() {
     trigger(name) { const i = ['jump', 'crumbs'].indexOf(name); return i >= 0 ? press(i + 1) : false; },
     qa: { get view() { return qa.view; }, get metrics() { return qa.metrics; }, get triggerLog() { return qa.triggerLog; }, get triggerEnv() { return qa.triggerEnv; },
       get frames() { return frames; }, get renderScale() { return scale; }, get renderer() { return R3; },
-      get glLive() { return tracked ? tracked.live : 0; }, get compiled() { return ready; }, get leftAtDispose() { return leftAtDispose; } },
+      get glLive() { return tracked ? tracked.live : 0; }, get compiled() { return ready; },
+      get bokeh() { return built ? built.bokeh.map(b => b.position.toArray()) : null; }, get leftAtDispose() { return leftAtDispose; } },
   };
 }
 
@@ -459,7 +461,9 @@ const knobsOf = (params, names) => Object.fromEntries([['beat', params.beatKnob]
 export const HOST = {
   title: '42 · Cake Three', hudName: '42 cake three', surface: 'cake',
   theme: { text: '#fff6ee', h3: '#ff4d9e', label: '#e8d6dc', border: '#3a2032', button: '#14080f', on: '#3a1024', onBorder: '#ff4d9e', link: '#4fa0ff' },
-  drop: [M.BARS, 5], lanes: ['kick'], knobs: { orbit: 2, spread: 3, colour: 4 }, macroAliases: ['orbit', 'spread', 'colour'], detail: [],
+  drop: [M.BARS, 5], lanes: ['kick'], knobs: { orbit: 2, spread: 3, colour: 4 }, macroAliases: ['orbit', 'spread', 'colour'],
+  // full scale unless the address says (the host's own default is 0.5): [key, lo, hi, default, 'real'], as host/options.js reads it
+  detail: [['renderScale', 0.25, 1, 1, 'real']],
   hud: (m, v) => ` · ${m.n} pieces · open ${(m.open ?? 0).toFixed(2)} · ${v.palette} · beat ${(m.w ?? 0).toFixed(2)}`,
   qa: ({ S, params, state }) => ({
     get cake() {

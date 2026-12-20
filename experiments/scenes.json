@@ -1577,13 +1577,15 @@
       "controls": null,
       "options": [
         {
-          "name": "seed",
-          "type": "long",
+          "name": "renderScale",
+          "type": "real",
+          "min": 0.25,
+          "max": 1,
           "default": 1
         },
         {
-          "name": "renderScale",
-          "type": "float",
+          "name": "seed",
+          "type": "long",
           "default": 1
         }
       ],

@@ -32,7 +32,7 @@ const tick = () => new Promise(r => setTimeout(r, 15));
 // a stand-in WebGL2 context good enough for three's WebGLRenderer: it answers the parameters three asks for, has only
 // the float extensions, and counts every object made and deleted. Own properties win over the stand-in's methods, as
 // on a real context instance (the scene's tracker shadows create*/delete* there).
-function fakeGL(size = [960, 540], { fbStatus = () => 36053, attrsThrow = false, neverCompiles = false } = {}) {
+function fakeGL(size = [960, 540], { fbStatus = () => 36053, attrsThrow = false, neverCompiles = false, framebuffers = Infinity } = {}) {
   const live = new Set(), calls = {};
   const canvas = { width: size[0], height: size[1], style: {}, addEventListener() {}, removeEventListener() {} };
   const P = { VERSION: 'WebGL 2.0 (stand-in)', SHADING_LANGUAGE_VERSION: 'WebGL GLSL ES 3.00', MAX_TEXTURE_IMAGE_UNITS: 16, MAX_VERTEX_TEXTURE_IMAGE_UNITS: 16,
@@ -49,7 +49,10 @@ function fakeGL(size = [960, 540], { fbStatus = () => 36053, attrsThrow = false,
       if (k === 'drawingBufferWidth') return canvas.width;
       if (k === 'drawingBufferHeight') return canvas.height;
       if (/^[A-Z0-9_]+$/.test(k)) return (ids[k] ??= 20000 + n++);
-      if (k.startsWith('create')) return () => { const o = { kind: k.slice(6) }; live.add(o); return o; };
+      if (k.startsWith('create')) return () => {
+        if (k === 'createFramebuffer' && framebuffers-- <= 0) return null;   // a framebuffer that could not be made
+        const o = { kind: k.slice(6) }; live.add(o); return o;
+      };
       if (k.startsWith('delete')) return o => { if (o) live.delete(o); };
       if (k === 'getParameter') return p => { const name = Object.keys(ids).find(x => ids[x] === p); return name in P ? P[name] : 0; };
       if (k === 'getContextAttributes') return () => { if (attrsThrow) throw new Error('stand-in: no attributes'); return { alpha: false, antialias: false, depth: true, stencil: false, premultipliedAlpha: true }; };
@@ -229,6 +232,33 @@ test('42 compile in flight: a dispose, or a new init, makes the old compile\'s a
   sc.dispose(); clean(C.gl, C.live, 'the second context');
 });
 
+test('42 render target: no framebuffer made at all is a failure, not a pass', async () => {
+  // the renderer's own three scratch framebuffers are made; the targets' are not
+  const F = fakeGL([960, 540], { framebuffers: 3 }), sc = createScene();
+  await quiet(() => assert.throws(() => sc.init(F.gl, { width: 960, height: 540, seed: 1 }), /incomplete or was not made/));
+  clean(F.gl, F.live, 'after the failed init');
+});
+
+test('42 render scale: init takes it (full scale by default), each init starts from its own, the __qa row still sets it', async () => {
+  const F = fakeGL([1920, 1080]), sc = createScene();
+  await quiet(() => sc.init(F.gl, { width: 1920, height: 1080, seed: 1, renderScale: 0.5 }));
+  run(sc, 1); assert.deepEqual(sc.qa.view.render, [960, 540]); assert.equal(sc.qa.renderScale, 0.5);
+  await quiet(() => sc.init(F.gl, { width: 1920, height: 1080, seed: 1 }));
+  run(sc, 1); assert.deepEqual(sc.qa.view.render, [1920, 1080], 'a new init without renderScale is full scale again');
+  await quiet(() => sc.init(F.gl, { width: 1920, height: 1080, seed: 1, renderScale: 9 }));
+  assert.equal(sc.qa.renderScale, 1, 'clamped to 1');
+  sc.setRenderScale(0.25); run(sc, 1); assert.deepEqual(sc.qa.view.render, [480, 270]);
+  sc.dispose(); clean(F.gl, F.live, 'after the inits');
+});
+
+test('42 bokeh: their layout comes from the seed, the same for the same seed', async () => {
+  const at = async seed => { const F = fakeGL(), sc = createScene(); await quiet(() => sc.init(F.gl, { width: 960, height: 540, seed })); const b = sc.qa.bokeh; sc.dispose(); return b; };
+  const a1 = await at(1), b1 = await at(1), a2 = await at(2);
+  assert.ok(a1.length > 20); assert.deepEqual(a1, b1, 'seed 1 twice: the same');
+  assert.notDeepEqual(a1, a2, 'seed 2: another layout');
+  for (const p of [...a1, ...a2]) assert.ok(Math.hypot(p[0], p[2]) >= 11 && Math.hypot(p[0], p[2]) <= 16 && p[1] >= -2.5 && p[1] <= 1, 'on the ring, in the band above the table');
+});
+
 // ---------------------------------------------------------------- conventions
 test('42 conventions: clock time, seeded, three vendored and pinned, colour stated and set, the host owns loop and canvas', () => {
   for (const [name, src] of [['scene', SCENE], ['maths', MATH]]) {
@@ -262,7 +292,8 @@ test('42 conventions: clock time, seeded, three vendored and pinned, colour stat
   const sc = createScene();
   for (const k of ['init', 'resize', 'frame', 'press', 'release', 'dispose', 'reset', 'setRenderScale']) assert.equal(typeof sc[k], 'function', k);
   assert.equal(checkAdapter(HOST), null); assert.ok(!('42-cake-three' in ADAPTERS));
-  for (const k of ['knobs', 'macroAliases', 'drop', 'lanes', 'detail', 'theme', 'surface']) assert.deepEqual(HOST[k], S35.HOST[k], `HOST.${k} as 35's`);
+  for (const k of ['knobs', 'macroAliases', 'drop', 'lanes', 'theme', 'surface']) assert.deepEqual(HOST[k], S35.HOST[k], `HOST.${k} as 35's`);
+  assert.deepEqual(HOST.detail, [['renderScale', 0.25, 1, 1, 'real']], 'full scale unless the address says');
 });
 
 // ---------------------------------------------------------------- the scene host's contract
@@ -317,7 +348,7 @@ test('42 host: scene.html?s=42-cake-three starts through bootHost with its own H
   assert.equal(q.compiled, true); assert.equal(q.three, '187');
   assert.deepEqual(q.knobs, { beat: 1, orbit: 2, spread: 3, colour: 4 }); assert.equal(q.orbit, 1); assert.equal(q.spread, 1); assert.equal(q.palette, 'party');
   assert.ok(Number.isFinite(q.w) && Number.isFinite(q.act) && q.n === 2);
-  assert.deepEqual(q.render, [1920, 1080], 'full scale, whatever the host\'s renderScale default');
+  assert.deepEqual(q.render, [1920, 1080], 'full scale: HOST.detail makes the default 1');
   assert.deepEqual(Object.keys(q.controls), ['orbit', 'spread', 'colour', 'intensity', 'beatGain']);
   assert.match(doc.els.get('hud').textContent, /^42 cake three · bar \d+\/16 · 2 pieces/);
   assert.deepEqual(doc.els.get('triggers').children.map(b => b.textContent), ['Z jump', 'X crumbs']);
@@ -326,7 +357,7 @@ test('42 host: scene.html?s=42-cake-three starts through bootHost with its own H
   assert.equal(win.pending, 0); assert.equal(win.count('keydown'), 0); assert.equal(live.size, 0, 'dispose freed every GL object');
 });
 
-test('42 host: URL knobs and aliases, ?beatGain, ?startBar, no-beat (?qaConfidence=0)', async () => {
+test('42 host: URL knobs and aliases, ?beatGain, ?startBar, ?renderScale, no-beat (?qaConfidence=0)', async () => {
   const a = await boot('&orbit=1&spread=0&colour=1&beatGain=0&startBar=18');
   assert.deepEqual(a.host.params.macro, [1, 0, 1, 0.5]);
   for (let i = 0; i < 3; i++) a.win.tick();
@@ -334,6 +365,10 @@ test('42 host: URL knobs and aliases, ?beatGain, ?startBar, no-beat (?qaConfiden
   assert.equal(q.orbit, 2); assert.equal(q.spread, M.SPREAD_K.MIN); assert.equal(q.palette, 'candle'); assert.equal(q.n, 16);
   assert.equal(a.win.__qa.beat.g, 0);
   a.host.dispose();
+  const h = await boot('&renderScale=0.5');
+  for (let i = 0; i < 2; i++) h.win.tick();
+  assert.deepEqual(h.win.__qa.cake.render, [960, 540], '?renderScale=0.5 is honoured'); assert.equal(h.host.params.renderScale, 0.5);
+  h.host.dispose();
   const n = await boot('&qaConfidence=0');
   for (let i = 0; i < 3; i++) n.win.tick();
   assert.ok(n.win.__qa.cake.w < 0.05, `no-beat: w ${n.win.__qa.cake.w}`); assert.deepEqual(n.win.__qa.errors, []);
