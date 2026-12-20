@@ -162,27 +162,35 @@ test('conductor: an older message dropped by its window\'s order, a stored copy 
   assert.equal(C.stale(m2, msg('Strawberry Cake', 2, 'w1', 3, 2010)), false, 'the same message again: taken');
   assert.equal(C.sceneShow(m2, msg('Strawberry Cake', 2, 'w1', 3, 2010)), null, 'and not named twice');
   // the Mac's clock set back a few seconds: the same window's next messages go on, by their numbers
-  const back = msg('Psy Pulse', 3, 'w1', 4, 2010 - 5000);
-  assert.equal(C.stale(m2, back), false, 'the clock set back: a live step still taken');
-  assert.deepEqual(C.sceneShow(m2, back), ['A 1/5', 'Psy Pulse'], 'and named');
+  const later = msg('Strawberry Cake', 2, 'w1', 3, 20000), back = msg('Psy Pulse', 3, 'w1', 4, 15000);   // #550 review 6: real times
+  assert.equal(C.stale(later, back), false, 'the clock set back 5 s: a live step still taken');
+  assert.deepEqual(C.sceneShow(later, back), ['A 1/5', 'Psy Pulse'], 'and named');
   // the race: the slot window reloaded (w2, on the channel), then the relay's stored copy from w1, 30 s older
   const live = msg('Paint Pour', 0, 'w2', 1, 130000), old = msg('Glyph Rain', 2, 'w1', 7, 100000, true);
   assert.equal(C.stale(live, old), true, 'a stored copy from before the reload: dropped, however old');
   assert.deepEqual(C.sceneShow(live, msg('Little Bang Tunnel', 1, 'w2', 2, 131000)), ['A 1/5', 'Little Bang Tunn'], 'the next real step shows');
   // the page was away (relay only): the stored copy is the newer news, taken, not named; the next step is
-  const before = msg('Glyph Rain', 2, 'w1', 7, 100000), reloaded = msg('Neon Lines', 0, 'w2', 1, 130000, true);
+  const before = msg('Glyph Rain', 2, 'w1', 7, 100000), reloaded = msg('Neon Lines', 5, 'w2', 6, 130000, true);
   assert.equal(C.stale(before, reloaded), false);
   assert.equal(C.sceneShow(before, reloaded), null, 'a stored copy is never named');
-  assert.deepEqual(C.sceneShow(reloaded, msg('Little Bang Tunnel', 1, 'w2', 2, 131000)), ['A 1/5', 'Little Bang Tunn']);
-  const stepped = msg('Little Bang Tunnel', 1, 'w1', 8, 120000, true);
+  assert.deepEqual(C.sceneShow(reloaded, msg('Little Bang Tunnel', 6, 'w2', 7, 131000)), ['A 1/5', 'Little Bang Tunn']);
+  const stepped = msg('Little Bang Tunnel', 3, 'w1', 8, 120000, true);   // a step while away: a higher count, still not named
   assert.equal(C.stale(before, stepped), false, 'the same window, a higher number: taken');
-  assert.equal(C.sceneShow(stepped, msg('Little Bang Tunnel', 1, 'w1', 9, 121000)), null, 'a knob turn after it: nothing');
-  // a live message from another window is taken whatever its time (two windows for one slot, a reload)
-  assert.equal(C.stale(live, msg('Glyph Rain', 2, 'w1', 9, 100000)), false);
+  assert.equal(C.sceneShow(before, stepped), null, 'a stored copy is never named, even a step');
+  assert.equal(C.sceneShow(stepped, msg('Little Bang Tunnel', 3, 'w1', 9, 121000)), null, 'a knob turn after it: nothing');
+  // #550 review 6: steps are counted per window. A reload: the old window's delayed live copy, sent before what the page
+  // has, is dropped; the new window's first message is no step; its next step is named
+  const w1 = msg('Glyph Rain', 2, 'w1', 9, 100000), w2 = msg('Neon Lines', 0, 'w2', 1, 101000);
+  assert.equal(C.sceneShow(w1, w2), null, 'another window\'s first message: not a step');
+  assert.equal(C.stale(w2, msg('Glyph Rain', 2, 'w1', 9, 100000)), true, 'the old window\'s delayed copy: dropped');
+  assert.deepEqual(C.sceneShow(w2, msg('Little Bang Tunnel', 1, 'w2', 2, 102000)), ['A 1/5', 'Little Bang Tunn'], 'the next step of the new window');
+  // two windows for one slot (not how it is played): a knob turn in either names nothing
+  assert.equal(C.sceneShow(w2, msg('Glyph Rain', 4, 'w1', 10, 103000)), null, 'the other window\'s higher count: not a step here');
   // nothing before it, the other slot, an older slot with no window or time: taken
   assert.equal(C.stale(undefined, old), false);
   assert.equal(C.stale(m2, C.controlsFrom({ type: 'controls', v: 1, slot: 'B', scene: 'kids', steps: 0, w: 'w1', n: 1, t: 1, controls: [] })), false);
   assert.equal(C.stale(live, msg('Glyph Rain', 2, undefined, undefined, undefined, true)), false);
+  for (const t of [-1, NaN, '5', null]) assert.equal(msg('x', 0, 'w', 1, t).t, null, String(t));
   for (const [w, n] of [['', 1], ['x'.repeat(41), 1], [5, 1], ['w', 0], ['w', 1.5], ['w', '2']]) { const m = msg('x', 0, w, n, 1); assert.ok(m.w === null || m.n === null, `${w}/${n}`); }
   assert.equal(C.STALE_MS, undefined, 'no clock window any more');
 });

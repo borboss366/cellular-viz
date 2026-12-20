@@ -288,14 +288,17 @@ export function controlsFrom(msg) {
  *  press's copy after the 2nd's: within one slot window (w) a lower number (n) is older, no clock. The relay's stored
  *  copy of a slot's last message (late: true, qa/beat-relay.mjs snapshot, for a page that joins) from another window
  *  (before a reload) is older when it was sent (t, the Mac's clock) before what the page has, however long before.
- *  Anything else is taken: a live message from another window (a reload, two windows), a slot with no w, n or t */
+ *  A live message from another window (#550 review 6: the old window's delayed copy after a reload) is judged by its
+ *  time too. Anything else is taken: a newer window, a slot with no w, n or t */
 export function stale(prev, c) {
   if (!c || !prev || prev.slot !== c.slot) return false;
   if (c.w !== null && c.w === prev.w && c.n !== null && prev.n !== null) return c.n < prev.n;
-  return !!(c.late && c.t !== null && prev.t !== null && c.t < prev.t);
+  const otherWindow = c.w !== null && prev.w !== null && c.w !== prev.w;
+  return !!((c.late || otherWindow) && c.t !== null && prev.t !== null && c.t < prev.t);
 }
 export function sceneShow(prev, c) {
-  if (!prev || !c || c.late || prev.slot !== c.slot || !c.scene || c.steps === null || prev.steps === null || !(c.steps > prev.steps)) return null;
+  // the count is the window's (#550 review 6): another window's message is no step (a reload, two windows)
+  if (!prev || !c || c.late || prev.slot !== c.slot || prev.w !== c.w || !c.scene || c.steps === null || prev.steps === null || !(c.steps > prev.steps)) return null;
   return [c.at ? `${c.slot} ${c.at}/${c.of}` : c.slot, text16(c.scene)];
 }
 
