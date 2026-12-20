@@ -276,21 +276,23 @@ export function controlsFrom(msg) {
     .sort((a, b) => a.fader - b.fader);
   const of = Number.isInteger(msg.of) && msg.of >= 1 ? msg.of : null, at = of && Number.isInteger(msg.at) && msg.at >= 1 && msg.at <= of ? msg.at : null;
   const steps = Number.isInteger(msg.steps) && msg.steps >= 0 ? msg.steps : null, t = typeof msg.t === 'number' && Number.isFinite(msg.t) && msg.t >= 0 ? msg.t : null;
-  return { slot: msg.slot, scene: typeof msg.scene === 'string' ? msg.scene.replace(/[^ -~]/g, '') : '', at, of, steps, t, controls, buttons, faders, ...(msg.late === true ? { late: true } : {}) };
+  const w = typeof msg.w === 'string' && /^[ -~]{1,40}$/.test(msg.w) ? msg.w : null, n = Number.isInteger(msg.n) && msg.n >= 1 ? msg.n : null;
+  return { slot: msg.slot, scene: typeof msg.scene === 'string' ? msg.scene.replace(/[^ -~]/g, '') : '', at, of, steps, w, n, t, controls, buttons, faders, ...(msg.late === true ? { late: true } : {}) };
 }
 /** sets stage 6, the display names the scene when a slot steps to it: [`A 3/5`, the scene's title] when the slot's
  *  count of steps went up since its last message (prev), else null. #550 review: a step only, by the slot's count, not
  *  by a change of place: a knob turn after "use it now" changes the place without a step, a slot window's reload starts
  *  its count again at 0, and a step in a set of one lands on the same place */
-/** #550 reviews 2-4: a slot's message older than the one the page has is stale and dropped whole (scene, knobs, count).
- *  The relay's copy of its last message (late: true, qa/beat-relay.mjs snapshot, for a page that joins) may be older
- *  than what the slot said on the channel since (a reload); under the page server every message also comes twice
- *  (the channel, then the relay's live copy), so a fast double press may bring the 1st press's copy after the 2nd's.
- *  By the time the slot sent it (t, the Mac's clock): older, it is dropped; newer, the same time, or with no time (an
- *  older slot), taken. Older by more than STALE_MS is the clock set back (NTP), not a late copy: taken */
-export const STALE_MS = 10000;
+/** #550 reviews 2-5: a slot's message the page should not take, dropped whole (scene, knobs, count). Under the page
+ *  server every message comes twice (the channel, then the relay's live copy), so a fast double press may bring the 1st
+ *  press's copy after the 2nd's: within one slot window (w) a lower number (n) is older, no clock. The relay's stored
+ *  copy of a slot's last message (late: true, qa/beat-relay.mjs snapshot, for a page that joins) from another window
+ *  (before a reload) is older when it was sent (t, the Mac's clock) before what the page has, however long before.
+ *  Anything else is taken: a live message from another window (a reload, two windows), a slot with no w, n or t */
 export function stale(prev, c) {
-  return !!(c && prev && prev.slot === c.slot && c.t !== null && prev.t !== null && c.t < prev.t && prev.t - c.t <= STALE_MS);
+  if (!c || !prev || prev.slot !== c.slot) return false;
+  if (c.w !== null && c.w === prev.w && c.n !== null && prev.n !== null) return c.n < prev.n;
+  return !!(c.late && c.t !== null && prev.t !== null && c.t < prev.t);
 }
 export function sceneShow(prev, c) {
   if (!prev || !c || c.late || prev.slot !== c.slot || !c.scene || c.steps === null || prev.steps === null || !(c.steps > prev.steps)) return null;

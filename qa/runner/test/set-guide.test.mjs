@@ -149,40 +149,42 @@ test('set guide: the step names the scene as the display shows it (16 characters
     C.controlsFrom({ type: 'controls', slot: 'A', scene: 'Little Bang Tunnel', at: 3, of: 3, steps: 1, controls: [] }))[1]);
 });
 
-// #550 reviews 2 and 3: the relay's copy of a slot's last message (late: true, sent to a page that joins) is never a
-// step. Judged by the time the slot sent it (t, the Mac's clock, the same for every window): older than what the page
-// has, it is dropped whole (the scene, its knobs and its count); newer (the page was away), it is taken as it is
-test('conductor: the relay\'s late copy by its age: an older one dropped, a newer one taken, neither shown', () => {
-  const msg = (scene, steps, t, late) => C.controlsFrom({ type: 'controls', v: 1, slot: 'A', scene, at: 1, of: 5, steps, t, controls: [], ...(late ? { late: true } : {}) });
-  // the race: the slot window reloaded (its answer on the channel), then the relay's copy from before the reload
-  const live = msg('Paint Pour', 0, 2000), old = msg('Glyph Rain', 2, 1000, true);
-  assert.equal(C.stale(live, old), true, 'older than what the page has: dropped, scene and knobs too');
-  assert.deepEqual(C.sceneShow(live, msg('Little Bang Tunnel', 1, 3000)), ['A 1/5', 'Little Bang Tunn'], 'the next real step shows');
-  // the page was away (relay only), the slot reloaded meanwhile: the copy is newer, taken; the next step shows
-  const before = msg('Glyph Rain', 2, 1000), reloaded = msg('Neon Lines', 0, 2000, true);
+// #550 reviews 2-5: a slot's message the page should not take. The slot window names itself (w, on load) and numbers
+// its messages (n): a copy from the same window with a lower number is older (the relay's live copy of the 1st of two
+// fast presses after the 2nd), no clock. The relay's stored copy (late: true) from another window (before a reload) is
+// judged by the time it was sent (t, the Mac's clock): older than what the page has, dropped whole, however old.
+// Anything else is taken; a late copy is never named
+test('conductor: an older message dropped by its window\'s order, a stored copy from another window by its time', () => {
+  const msg = (scene, steps, w, n, t, late) => C.controlsFrom({ type: 'controls', v: 1, slot: 'A', scene, at: 1, of: 5, steps, w, n, t, controls: [], ...(late ? { late: true } : {}) });
+  // a fast double press: the 1st press's relay copy after the 2nd's channel copy
+  const m2 = msg('Strawberry Cake', 2, 'w1', 3, 2010), m1copy = msg('Little Bang Tunnel', 1, 'w1', 2, 2000);
+  assert.equal(C.stale(m2, m1copy), true, 'the same window, a lower number: dropped');
+  assert.equal(C.stale(m2, msg('Strawberry Cake', 2, 'w1', 3, 2010)), false, 'the same message again: taken');
+  assert.equal(C.sceneShow(m2, msg('Strawberry Cake', 2, 'w1', 3, 2010)), null, 'and not named twice');
+  // the Mac's clock set back a few seconds: the same window's next messages go on, by their numbers
+  const back = msg('Psy Pulse', 3, 'w1', 4, 2010 - 5000);
+  assert.equal(C.stale(m2, back), false, 'the clock set back: a live step still taken');
+  assert.deepEqual(C.sceneShow(m2, back), ['A 1/5', 'Psy Pulse'], 'and named');
+  // the race: the slot window reloaded (w2, on the channel), then the relay's stored copy from w1, 30 s older
+  const live = msg('Paint Pour', 0, 'w2', 1, 130000), old = msg('Glyph Rain', 2, 'w1', 7, 100000, true);
+  assert.equal(C.stale(live, old), true, 'a stored copy from before the reload: dropped, however old');
+  assert.deepEqual(C.sceneShow(live, msg('Little Bang Tunnel', 1, 'w2', 2, 131000)), ['A 1/5', 'Little Bang Tunn'], 'the next real step shows');
+  // the page was away (relay only): the stored copy is the newer news, taken, not named; the next step is
+  const before = msg('Glyph Rain', 2, 'w1', 7, 100000), reloaded = msg('Neon Lines', 0, 'w2', 1, 130000, true);
   assert.equal(C.stale(before, reloaded), false);
-  assert.equal(C.sceneShow(before, reloaded), null, 'a late copy never shows');
-  assert.deepEqual(C.sceneShow(reloaded, msg('Little Bang Tunnel', 1, 3000)), ['A 1/5', 'Little Bang Tunn'], 'the step after it shows');
-  // the page was away, the slot stepped meanwhile: taken; a knob turn after it shows nothing
-  const stepped = msg('Little Bang Tunnel', 1, 2000, true);
-  assert.equal(C.stale(msg('Neon Lines', 0, 1000), stepped), false);
-  assert.equal(C.sceneShow(stepped, msg('Little Bang Tunnel', 1, 2500)), null, 'a knob turn: the same count');
-  // nothing before it, or no time (an older slot): taken
+  assert.equal(C.sceneShow(before, reloaded), null, 'a stored copy is never named');
+  assert.deepEqual(C.sceneShow(reloaded, msg('Little Bang Tunnel', 1, 'w2', 2, 131000)), ['A 1/5', 'Little Bang Tunn']);
+  const stepped = msg('Little Bang Tunnel', 1, 'w1', 8, 120000, true);
+  assert.equal(C.stale(before, stepped), false, 'the same window, a higher number: taken');
+  assert.equal(C.sceneShow(stepped, msg('Little Bang Tunnel', 1, 'w1', 9, 121000)), null, 'a knob turn after it: nothing');
+  // a live message from another window is taken whatever its time (two windows for one slot, a reload)
+  assert.equal(C.stale(live, msg('Glyph Rain', 2, 'w1', 9, 100000)), false);
+  // nothing before it, the other slot, an older slot with no window or time: taken
   assert.equal(C.stale(undefined, old), false);
-  assert.equal(C.stale(live, msg('Glyph Rain', 2, null, true)), false);
-  // #550 review 4: under the page server each message comes twice (the channel, then the relay's live copy), so a
-  // fast double press may bring the 1st press's copy after the 2nd's: any older message is dropped, not only a late one
-  const m2 = msg('Strawberry Cake', 2, 2010), m1copy = msg('Little Bang Tunnel', 1, 2000);
-  assert.equal(C.stale(m2, m1copy), true, 'the 1st press\'s copy after the 2nd: dropped');
-  assert.equal(C.sceneShow(m2, msg('Strawberry Cake', 2, 2010)), null, 'the 2nd press\'s copy: no second naming');
-  assert.equal(C.stale(m2, msg('Strawberry Cake', 2, 2010)), false, 'the same time: taken (a copy of the same message)');
-  assert.equal(C.stale(m2, C.controlsFrom({ type: 'controls', v: 1, slot: 'B', scene: 'kids', steps: 0, t: 1000, controls: [] })), false, 'the other slot: never');
-  // the Mac's clock set back (NTP): a message more than STALE_MS older is a clock jump, taken
-  const later = msg('Strawberry Cake', 2, 1e6);
-  assert.equal(C.stale(later, msg('Glyph Rain', 3, 1e6 - C.STALE_MS - 1)), false, 'older by more than STALE_MS: the clock jumped, taken');
-  assert.equal(C.stale(later, msg('Glyph Rain', 3, 1e6 - C.STALE_MS + 1)), true);
-  assert.equal(C.STALE_MS, 10000);
-  for (const t of [-1, NaN, '5', null]) assert.equal(msg('x', 0, t).t, null, String(t));
+  assert.equal(C.stale(m2, C.controlsFrom({ type: 'controls', v: 1, slot: 'B', scene: 'kids', steps: 0, w: 'w1', n: 1, t: 1, controls: [] })), false);
+  assert.equal(C.stale(live, msg('Glyph Rain', 2, undefined, undefined, undefined, true)), false);
+  for (const [w, n] of [['', 1], ['x'.repeat(41), 1], [5, 1], ['w', 0], ['w', 1.5], ['w', '2']]) { const m = msg('x', 0, w, n, 1); assert.ok(m.w === null || m.n === null, `${w}/${n}`); }
+  assert.equal(C.STALE_MS, undefined, 'no clock window any more');
 });
 
 // #550 review 3: the sheet's names, as the slots will send them to the display (sets.html read them from here)
