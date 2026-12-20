@@ -1,0 +1,124 @@
+// The press table and the display (docs/CELLULAR_VIZ_BRIEF_SETS.md stage 6): experiments/set-guide.mjs, and the
+// conductor's scene name on the controller's display (conductor.mjs sceneShow). The presses are checked by playing
+// them: through slot.js's own step and start, with the buttons read from midi-controller.js's map, never a copy.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import * as G from '../../../experiments/set-guide.mjs';
+import * as C from '../../../experiments/conductor.mjs';
+
+const require = createRequire(import.meta.url);
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const CAT = JSON.parse(fs.readFileSync(path.join(ROOT, 'experiments/scenes.json'), 'utf8'));
+const SlotLib = require('../../../experiments/slot.js');
+const M = require('../../../experiments/midi-controller.js');
+// upper button b is CC 36 + b (upper 3 / 4 = CC 39 / 40: midi-controller.js's header)
+const ccOf = b => 36 + b;
+const titles = n => Array.from({ length: n }, (_, k) => `home ${k + 1}`);
+
+test('set guide: the slots and buttons are the controller\'s and slot.js\'s', () => {
+  for (const slot of ['A', 'B']) {
+    assert.deepEqual(M.MAP.SLOT_CCS[ccOf(G.SLOTS[slot].back)], [slot, -1], `${slot} back`);
+    assert.deepEqual(M.MAP.SLOT_CCS[ccOf(G.SLOTS[slot].forward)], [slot, 1], `${slot} forward`);
+    for (let n = 1; n <= 9; n++) assert.equal(G.startOf(slot, n), SlotLib.startIndex(slot, '', n), `${slot} starts, a set of ${n}`);
+  }
+  assert.deepEqual(C.slotLayout(M.MAP.SLOT_CCS), { A: { buttons: [3, 4], knobs: [1, 4] }, B: { buttons: [7, 8], knobs: [5, 8] } });
+});
+
+test('set guide: presses take the shorter way round, forward on a tie', () => {
+  assert.deepEqual(G.presses(5, 0, 0), { dir: 0, n: 0 });
+  assert.deepEqual(G.presses(5, 0, 2), { dir: 1, n: 2 });
+  assert.deepEqual(G.presses(5, 0, 3), { dir: -1, n: 2 }, 'back over the start');
+  assert.deepEqual(G.presses(4, 0, 2), { dir: 1, n: 2 }, 'a tie: forward');
+  assert.deepEqual(G.presses(3, 0, 2), { dir: -1, n: 1 });
+  assert.deepEqual(G.presses(1, 0, 0), { dir: 0, n: 0 });
+  assert.deepEqual(G.presses(0, 0, 0), { dir: 0, n: 0 });
+  assert.equal(G.pressText({ button: 4, n: 2 }), 'press 4 x2');
+  assert.equal(G.pressText({ button: 7, n: 1 }), 'press 7');
+  assert.equal(G.pressText(null), 'no press');
+});
+
+test('set guide: playing the steps on slot.js lands every scene, in order, on the slot the guide says', () => {
+  for (let n = 1; n <= 12; n++) {
+    const at = { A: SlotLib.startIndex('A', '', n), B: SlotLib.startIndex('B', '', n) };
+    const steps = G.guide(titles(n));
+    assert.equal(steps.length, n);
+    steps.forEach((s, k) => {
+      if (s.press) {
+        const [slot, dir] = M.MAP.SLOT_CCS[ccOf(s.press.button)];
+        assert.equal(slot, s.slot, 'the button is the slot\'s');
+        for (let i = 0; i < s.press.n; i++) at[slot] = SlotLib.step(at[slot], dir, n);
+      }
+      assert.equal(at[s.slot], k, `a set of ${n}, step ${k + 1}: slot ${s.slot} is on scene ${k + 1}`);
+      assert.equal(s.slot, k % 2 ? 'B' : 'A');
+      assert.equal(s.up, s.slot === 'A' ? 1 : 5);
+      assert.equal(s.down, k === 0 ? null : s.slot === 'A' ? 5 : 1);
+      if (s.press) assert.ok(s.press.n <= Math.floor(n / 2), 'never the long way round');
+    });
+  }
+});
+
+test('set guide: a set of five, step by step in words; one, two, three, and the same scene twice', () => {
+  const s = G.guide(titles(5));
+  assert.deepEqual(s.map(x => x.press), [null, null, { button: 4, n: 2 }, { button: 8, n: 2 }, { button: 4, n: 2 }]);
+  assert.equal(G.stepText(s[0], 5), 'Slot A is on "home 1" (A 1/5): bring fader 1 up.');
+  assert.equal(G.stepText(s[1], 5), 'Slot B already waits on "home 2" (B 2/5); then fader 5 up, fader 1 down.');
+  assert.equal(G.stepText(s[2], 5), 'Press 4 x2 (slot A) until the display says A 3/5, "home 3"; then fader 1 up, fader 5 down.');
+  assert.deepEqual(G.guide(['home']).map(x => [x.slot, x.press, x.down]), [['A', null, null]]);
+  assert.deepEqual(G.guide(['home', 'kids']).map(x => [x.slot, x.press]), [['A', null], ['B', null]]);
+  assert.deepEqual(G.guide(titles(3))[2].press, { button: 3, n: 1 }, 'three: A goes back one to the 3rd');
+  const twice = G.guide(['friday', 'kids', 'friday']);
+  assert.deepEqual(twice.map(x => [x.scene, x.title]), [[1, 'friday'], [2, 'kids'], [3, 'friday']], 'by place, not by name');
+});
+
+test('set guide: the jump table, from each slot\'s start', () => {
+  const t = G.table(titles(5));
+  assert.deepEqual(t.map(r => [r.scene, G.pressText(r.A), G.pressText(r.B)]), [
+    [1, 'no press', 'press 7'], [2, 'press 4', 'no press'], [3, 'press 4 x2', 'press 8'], [4, 'press 3 x2', 'press 8 x2'], [5, 'press 3', 'press 7 x2']]);
+  assert.deepEqual(G.table(['home']).map(r => [r.A, r.B]), [[null, null]], 'one scene: both slots are on it');
+  assert.deepEqual(G.table([]), []);
+  assert.deepEqual(G.guide([]), []);
+});
+
+test('set guide: a place as written on the device, slot A and slot B; the controls of a scene as the picture has them', () => {
+  assert.equal(G.deviceName('knob1', 'A'), 'row 1 knob 1');
+  assert.equal(G.deviceName('knob6', 'A'), 'row 2 knob 2');
+  assert.equal(G.deviceName('knob12', 'B'), 'row 3 knob 8');
+  assert.equal(G.deviceName('fader4', 'A'), 'fader 4');
+  assert.equal(G.deviceName('fader4', 'B'), 'fader 8');
+  assert.equal(G.deviceName('button2', 'B'), 'button 6');
+  const neon = CAT.scenes.find(s => s.id === '16-neon-lines');
+  const own = G.controlLines(neon, undefined, 'A'), moved = G.controlLines(neon, { fader4: 'thick' }, 'B');
+  assert.ok(own.length && own.every(l => !l.moved));
+  const thick = moved.find(l => l.place === 'fader4');
+  assert.equal(thick.device, 'fader 8');
+  assert.equal(thick.label, neon.controls.find(c => c.name === 'thick').label);
+  assert.ok(thick.moved);
+  assert.ok(!moved.some(l => l.place === 'fader1'), 'the level is the slot\'s, not the scene\'s');
+  const fixed = CAT.scenes.find(s => s.layout !== 'host');
+  if (fixed) assert.equal(G.controlLines(fixed, undefined, 'A'), null);
+});
+
+test('conductor: the display names the scene when a slot steps to it (sets stage 6)', () => {
+  const msg = (slot, scene, at, of, extra = {}) => C.controlsFrom({ type: 'controls', v: 1, slot, scene, at, of, controls: [], ...extra });
+  const a1 = msg('A', 'Neon Lines', 1, 5), a3 = msg('A', 'Strawberry Cake', 3, 5);
+  assert.deepEqual([a1.at, a1.of], [1, 5]);
+  assert.equal(C.sceneShow(undefined, a1), null, 'the first message (the conductor\'s ask on load): nothing');
+  assert.deepEqual(C.sceneShow(a1, a3), ['A 3/5', 'Strawberry Cake']);
+  assert.equal(C.sceneShow(a3, msg('A', 'Strawberry Cake', 3, 5)), null, 'a knob turn sends the same place again: nothing');
+  assert.deepEqual(C.sceneShow(msg('A', 'home', 1, 3), msg('A', 'home', 3, 3)), ['A 3/3', 'home'], 'the same scene twice: its other place');
+  assert.deepEqual(C.sceneShow(a1, msg('A', 'A scene with a very long title', 2, 5)), ['A 2/5', 'A scene with a ve'.slice(0, 16)]);
+  assert.deepEqual(C.sceneShow(a1, msg('A', 'Little Bang', null, 4)), ['A new set', 'Little Bang'], '"use it now": the place is not known yet');
+  assert.equal(C.sceneShow(a1, msg('B', 'kids', 2, 5)), null, 'another slot\'s message is not a step');
+  for (const [at, of] of [[0, 5], [6, 5], [1.5, 5], ['2', 5], [1, 0], [1, null]]) assert.equal(msg('A', 'x', at, of).at, null, `${at}/${of}`);
+  assert.equal(msg('A', 'x', 1, 'x').of, null);
+  for (const l of C.sceneShow(a1, msg('A', 'béat', 2, 5))) assert.ok(/^[\x20-\x7e]{1,16}$/.test(l), l);
+});
+
+test('conductor page: a controls message that steps a slot goes to the display, after the LEDs (source)', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'experiments/clock-conductor.html'), 'utf8');
+  assert.match(html, /const named = C\.sceneShow\(slotControls\[c\.slot\], c\);\s*slotControls\[c\.slot\] = c;\s*showControls\(\);\s*pushLeds\(\);\s*if \(named\) \{ touched = null; show\(named\);/);
+});

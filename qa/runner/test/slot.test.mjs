@@ -246,12 +246,12 @@ test('slot B\'s scene gets knobs 5-8 in its URL (slot A and "Open all scenes" as
   assert.equal(A.stage.children[0].src, SetLib.buildUrl(SET, SET.scenes[hodge]), 'slot A: the URL as set.html builds it');
   assert.match(A.stage.children[0].src, /[?&]beatKnob=1&s=16-hodge-kaleidoscope&map=fader4\.dive(&|$)/);
   // at the switch the entry's beat stands in; once the scene runs, its page's own knobs (host/map.js's __controls)
-  assert.deepEqual(A.posted, [{ type: 'controls', v: 1, slot: 'A', scene: 'Hodge Kaleidoscope', controls: [{ knob: 1, name: 'beat' }], buttons: [], faders: [] }]);
+  assert.deepEqual(A.posted, [{ type: 'controls', v: 1, slot: 'A', scene: 'Hodge Kaleidoscope', at: hodge + 1, of: SET.scenes.length, controls: [{ knob: 1, name: 'beat' }], buttons: [], faders: [] }]);
   // controls, stage 3: a hosted scene's knobs carry their row, control and value (the conductor's display); compared here by knob and name
   const slim = cs => cs.map(({ knob, name }) => ({ knob, name }));
   const page = knobs => ({ __controls: { v: 1, seq: 0, controls: knobs.map(([knob, name]) => ({ control: 'knob' + (((knob - 1) % 4) + 1), knob, name, value: null })) } });
   A.load('locked', page([[1, 'beat'], [2, 'dive'], [3, 'glint']]));
-  assert.deepEqual({ ...A.posted[1], controls: slim(A.posted[1].controls) }, { type: 'controls', v: 1, slot: 'A', scene: 'Hodge Kaleidoscope', controls: [{ knob: 1, name: 'beat' }, { knob: 2, name: 'dive' }, { knob: 3, name: 'glint' }], buttons: [], faders: [] });
+  assert.deepEqual({ ...A.posted[1], controls: slim(A.posted[1].controls) }, { type: 'controls', v: 1, slot: 'A', scene: 'Hodge Kaleidoscope', at: hodge + 1, of: SET.scenes.length, controls: [{ knob: 1, name: 'beat' }, { knob: 2, name: 'dive' }, { knob: 3, name: 'glint' }], buttons: [], faders: [] });
   assert.deepEqual(A.posted[1].controls[1], { knob: 2, row: 1, name: 'dive', control: 'knob2', value: null });
   const B = world({ slot: 'B', inLabel: 'USB Audio' });
   B.s.show(hodge);
@@ -352,4 +352,19 @@ test('slot: no OBS route; every scene on the line input (audio=line, in=), as se
   const html = fs.readFileSync(path.join(EX, 'slot.html'), 'utf8');
   assert.doesNotMatch(html, /obsOverrides|param\(search, 'obs'\)/, 'slot.html reads no ?obs');
   assert.match(html, /inLabel, channel, onSet, addressSet: !!asked \}\)/);
+});
+
+test('slot: the controls message says where the scene is in the set (sets stage 6, the display); after "use it now" not known until the next step', () => {
+  const A = world();
+  A.s.show(2);
+  const last = () => A.posted[A.posted.length - 1];
+  assert.deepEqual([last().at, last().of], [3, SET.scenes.length]);
+  A.s.step(-1);
+  assert.deepEqual([last().at, last().of], [2, SET.scenes.length]);
+  const other = { ...SET, scenes: SET.scenes.slice(5, 9) };   // the scene on stage is not in it
+  A.s.useSet(other, 'kids');
+  A.s.onMessage({ type: 'controls-ask', v: 1 });
+  assert.deepEqual([last().at, last().of], [null, 4], 'kept playing: its place in kids is not known');
+  A.s.step(1);
+  assert.deepEqual([last().at, last().of], [1, 4], 'the next step: slot A\'s start of the new set');
 });

@@ -204,7 +204,16 @@ stage 2 here.
    the device's column numbers. The catalogue now carries a control's
    `amount` mark, without which the page and the server placed the
    amount range on a knob where the scene host puts it on fader3.
-6. The made press table and the display.
+6. The made press table and the display. **Built 20 Dec**
+   (`experiments/set-guide.mjs`: the presses worked out from slot.js's
+   own steps; "Print" on the page shows the set as a sheet to play
+   from: the steps in its order, odd scenes on slot A and even on B,
+   the jump table from each slot's start, and each scene's controls as
+   written on the device; the slot says its place in the set, and the
+   conductor names the scene on the display, `A 3/5` and the title,
+   when a slot steps to it). The user's rulings: the sheet is a page
+   printed with Cmd+P, not a file; the conductor does not lead through
+   the steps (the display and the printout do).
 
 Each stage is its own pull request, with the independent review.
 
