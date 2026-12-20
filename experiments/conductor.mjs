@@ -275,18 +275,19 @@ export function controlsFrom(msg) {
     .map(f => ({ fader: f.fader, name: text16(f.name), control: controlOf(f.control), value: valueOf(f.value) }))
     .sort((a, b) => a.fader - b.fader);
   const of = Number.isInteger(msg.of) && msg.of >= 1 ? msg.of : null, at = of && Number.isInteger(msg.at) && msg.at >= 1 && msg.at <= of ? msg.at : null;
-  const steps = Number.isInteger(msg.steps) && msg.steps >= 0 ? msg.steps : null;
-  return { slot: msg.slot, scene: typeof msg.scene === 'string' ? msg.scene.replace(/[^ -~]/g, '') : '', at, of, steps, controls, buttons, faders, ...(msg.late === true ? { late: true } : {}) };
+  const steps = Number.isInteger(msg.steps) && msg.steps >= 0 ? msg.steps : null, t = typeof msg.t === 'number' && Number.isFinite(msg.t) && msg.t >= 0 ? msg.t : null;
+  return { slot: msg.slot, scene: typeof msg.scene === 'string' ? msg.scene.replace(/[^ -~]/g, '') : '', at, of, steps, t, controls, buttons, faders, ...(msg.late === true ? { late: true } : {}) };
 }
 /** sets stage 6, the display names the scene when a slot steps to it: [`A 3/5`, the scene's title] when the slot's
  *  count of steps went up since its last message (prev), else null. #550 review: a step only, by the slot's count, not
  *  by a change of place: a knob turn after "use it now" changes the place without a step, a slot window's reload starts
  *  its count again at 0, and a step in a set of one lands on the same place */
-/** #550 review 2: the relay's copy of a slot's last message (late: true, qa/beat-relay.mjs snapshot, for a page that
- *  joins) may be older than what the slot said on the channel since (a reload): it keeps the count the page has, so it
- *  is never a step and the next real step still shows */
-export function settle(prev, c) {
-  return c && c.late && prev && prev.slot === c.slot ? { ...c, steps: prev.steps } : c;
+/** #550 reviews 2 and 3: the relay's copy of a slot's last message (late: true, qa/beat-relay.mjs snapshot, for a page
+ *  that joins) may be older than what the slot said on the channel since (a reload), or newer (the page was away and
+ *  hears the slots through the relay only). By the time the slot sent it (t): older than what the page has, it is
+ *  stale and dropped whole, scene and knobs too; newer, or with no time, it is taken (and never named: sceneShow) */
+export function stale(prev, c) {
+  return !!(c && c.late && prev && prev.slot === c.slot && c.t !== null && prev.t !== null && c.t < prev.t);
 }
 export function sceneShow(prev, c) {
   if (!prev || !c || c.late || prev.slot !== c.slot || !c.scene || c.steps === null || prev.steps === null || !(c.steps > prev.steps)) return null;

@@ -20,7 +20,9 @@
 // on the channel: the scene's knobs, named after the param (beatKnob -> beat), for the conductor's line and LEDs.
 // Sets stage 6: the message also says where the scene is in the set, at (1-based; null after "use it now" until the
 // slot's next step, when its place in the new set is not known) of n, and steps: how many steps this window has taken
-// (a load or a reload is 0; #550 review: the conductor names the scene on a step only), for the controller's display.
+// (a load or a reload is 0; #550 review: the conductor names the scene on a step only), and t: when it was sent, on the
+// Mac's clock (Date.now, the same for every window: the conductor drops the relay's copy of an older message), for the
+// controller's display.
 // A hosted scene adds buttons: [{ button (1-8), name, kind, on }] (controls, stage 2), sent again on each press.
 // Controls, stage 3: a hosted scene's knobs carry their row (1-3), control (knob1-12) and value, and its faders come as
 // faders: [{ fader (1-8), name, control, value }]; sent again when a knob turns (the conductor's display).
@@ -110,6 +112,7 @@
     let set = o.set, n = set.scenes.length, setName = typeof o.setName === 'string' && o.setName ? o.setName : 'show';
     // the scene on stage: its set, entry, name and address (it stays when useSet changes the set under it)
     let cur = null, pending = false, steps = 0;
+    const wallNow = o.wallNow || (() => Date.now());
     const now = o.now || (() => (root.performance ? root.performance.now() : Date.now()));
     const setT = o.setTimeout || ((f, ms) => root.setTimeout(f, ms)), clearT = o.clearTimeout || (h => root.clearTimeout(h));
     const setI = o.setInterval || ((f, ms) => root.setInterval(f, ms)), clearI = o.clearInterval || (h => root.clearInterval(h));
@@ -148,7 +151,7 @@
     // the scene's knobs and buttons to the conductor (its controls line, the LEDs)
     function sendControls() {
       if (!o.channel || typeof o.channel.postMessage !== 'function') return null;
-      const m = { type: 'controls', v: 1, slot, scene: cur ? cur.name : (set.scenes[index].name || set.scenes[index].page), at: pending ? null : index + 1, of: n, steps, controls: knobsNow(), buttons: pageButtons(), faders: pageFaders() };
+      const m = { type: 'controls', v: 1, slot, scene: cur ? cur.name : (set.scenes[index].name || set.scenes[index].page), at: pending ? null : index + 1, of: n, steps, t: wallNow(), controls: knobsNow(), buttons: pageButtons(), faders: pageFaders() };
       try { o.channel.postMessage(m); controlsSent++; } catch (e) { return null; }
       return m;
     }

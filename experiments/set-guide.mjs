@@ -17,11 +17,15 @@
 //   deviceName(place, slot)      a slot's place (knob1-12, fader1-4, button1-4) as written on the device
 //   stepText(step, count)        a step in words, for the sheet; what the display will say as it says it (16 characters)
 //   displayName                  conductor.mjs's: a name as the display shows it
+//   slotNames(entries, { from, dirty, show, catalogue }) each entry ({ entry, card }) by the name its slot sends to the
+//                                display: the show set as it is, set.json's names; any other set as slot.html resolves
+//                                it (sets.mjs resolveSet); a scene not in the catalogue, its id
 //   pressText(press)             'press 4 x2' | 'no press'
 //   controlLines(card, map, slot) a scene's controls where the slot has them: [{ device, place, label, moved }], from
 //                                sets-map.mjs view (host/map.js layoutOf, as on the stage); null for a fixed scene
 import { remappable, view, LEVEL } from './sets-map.mjs';
 import { displayName } from './conductor.mjs';
+import { resolveSet } from './sets.mjs';
 
 export { displayName };
 
@@ -86,4 +90,11 @@ export function controlLines(card, map, slot) {
   if (!remappable(card)) return null;
   return view(card.controls, map).cells.flat().filter(c => c.name && c.place !== LEVEL)
     .map(c => ({ device: deviceName(c.place, slot), place: c.place, label: c.label || c.name, moved: c.moved }));
+}
+
+export function slotNames(entries, { from, dirty, show, catalogue }) {
+  if (from === 'show' && !dirty && show && Array.isArray(show.scenes) && show.scenes.length === entries.length) return show.scenes.map(x => x.name || x.page);
+  return entries.map(e => {
+    try { return resolveSet({ name: 'sheet', scenes: [e.entry] }, { catalogue, show }).scenes[0].name; } catch (err) { return e.card ? e.card.title : e.entry.s; }
+  });
 }

@@ -207,7 +207,6 @@ body[data-view="sheet"] > :not(#sheet):not(script) { display: none !important; }
 import * as P from './sets-page.mjs';
 import * as MAP from './sets-map.mjs';
 import * as G from './set-guide.mjs';
-import { resolveSet } from './sets.mjs';
 const $ = id => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
 const st = { catalogue: null, show: null, cards: [], server: false, pinned: false, pinName: null, inUse: null, sets: [],
@@ -423,15 +422,8 @@ async function pinLine() {
 }
 
 // ---------- stage 6: the sheet to play from ----------
-// each scene by the name its slot will send to the display (#550 review 2): the show set as it is, set.json's names;
-// any other set as the slots resolve it (sets.mjs resolveSet: the catalogue's title, a fixed page's show-set name)
-function slotNames(es) {
-  const m = st.model;
-  if (m.from === 'show' && !m.dirty && st.show && st.show.scenes.length === es.length) return st.show.scenes.map(x => x.name || x.page);
-  return es.map(e => { try { return resolveSet({ name: 'sheet', scenes: [e.entry] }, { catalogue: st.catalogue, show: st.show }).scenes[0].name; } catch (err) { return e.card ? e.card.title : e.entry.s; } });
-}
 function sheetData() {
-  const es = st.model ? st.model.entries : [], titles = slotNames(es), steps = G.guide(titles);
+  const es = st.model ? st.model.entries : [], titles = G.slotNames(es, { from: st.model.from, dirty: st.model.dirty, show: st.show, catalogue: st.catalogue }), steps = G.guide(titles);
   return { steps: steps.map(x => G.stepText(x, titles.length)), rows: G.table(titles),
     scenes: steps.map((x, k) => { const lines = G.controlLines(es[k].card, es[k].entry.map, x.slot); return { title: x.title, slot: x.slot, fixed: !lines, lines: lines || [] }; }) };
 }

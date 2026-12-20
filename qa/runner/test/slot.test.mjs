@@ -49,7 +49,7 @@ function world(o = {}) {
   const posted = [];
   const channel = { onmessage: null, postMessage: m => posted.push(m) };
   const s = SlotLib.create({ SetLib, doc, win, set: o.set || SET, slot: o.slot || 'A', start: o.start, inLabel: o.inLabel, over: o.over, channel,
-    now: () => t, setTimeout: (f, ms) => add(f, ms, false), clearTimeout: id => timers.delete(id),
+    now: () => t, wallNow: () => 1e12 + t, setTimeout: (f, ms) => add(f, ms, false), clearTimeout: id => timers.delete(id),
     setInterval: (f, ms) => add(f, ms, true), clearInterval: id => timers.delete(id) });
   // the scene in the current frame loads: a fake window whose shared clock is waiting (or locked)
   const load = (state = 'waiting', extra = {}) => {
@@ -246,12 +246,12 @@ test('slot B\'s scene gets knobs 5-8 in its URL (slot A and "Open all scenes" as
   assert.equal(A.stage.children[0].src, SetLib.buildUrl(SET, SET.scenes[hodge]), 'slot A: the URL as set.html builds it');
   assert.match(A.stage.children[0].src, /[?&]beatKnob=1&s=16-hodge-kaleidoscope&map=fader4\.dive(&|$)/);
   // at the switch the entry's beat stands in; once the scene runs, its page's own knobs (host/map.js's __controls)
-  assert.deepEqual(A.posted, [{ type: 'controls', v: 1, slot: 'A', scene: 'Hodge Kaleidoscope', at: hodge + 1, of: SET.scenes.length, steps: 0, controls: [{ knob: 1, name: 'beat' }], buttons: [], faders: [] }]);
+  assert.deepEqual(A.posted, [{ type: 'controls', v: 1, slot: 'A', scene: 'Hodge Kaleidoscope', at: hodge + 1, of: SET.scenes.length, steps: 0, t: 1e12, controls: [{ knob: 1, name: 'beat' }], buttons: [], faders: [] }]);
   // controls, stage 3: a hosted scene's knobs carry their row, control and value (the conductor's display); compared here by knob and name
   const slim = cs => cs.map(({ knob, name }) => ({ knob, name }));
   const page = knobs => ({ __controls: { v: 1, seq: 0, controls: knobs.map(([knob, name]) => ({ control: 'knob' + (((knob - 1) % 4) + 1), knob, name, value: null })) } });
   A.load('locked', page([[1, 'beat'], [2, 'dive'], [3, 'glint']]));
-  assert.deepEqual({ ...A.posted[1], controls: slim(A.posted[1].controls) }, { type: 'controls', v: 1, slot: 'A', scene: 'Hodge Kaleidoscope', at: hodge + 1, of: SET.scenes.length, steps: 0, controls: [{ knob: 1, name: 'beat' }, { knob: 2, name: 'dive' }, { knob: 3, name: 'glint' }], buttons: [], faders: [] });
+  assert.deepEqual({ ...A.posted[1], controls: slim(A.posted[1].controls) }, { type: 'controls', v: 1, slot: 'A', scene: 'Hodge Kaleidoscope', at: hodge + 1, of: SET.scenes.length, steps: 0, t: 1e12, controls: [{ knob: 1, name: 'beat' }, { knob: 2, name: 'dive' }, { knob: 3, name: 'glint' }], buttons: [], faders: [] });
   assert.deepEqual(A.posted[1].controls[1], { knob: 2, row: 1, name: 'dive', control: 'knob2', value: null });
   const B = world({ slot: 'B', inLabel: 'USB Audio' });
   B.s.show(hodge);

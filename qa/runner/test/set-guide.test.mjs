@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import * as G from '../../../experiments/set-guide.mjs';
 import * as C from '../../../experiments/conductor.mjs';
+import { resolveSet } from '../../../experiments/sets.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -121,7 +122,7 @@ test('conductor: the display names the scene when a slot steps to it (sets stage
 
 test('conductor page: a controls message that steps a slot goes to the display, after the LEDs (source)', () => {
   const html = fs.readFileSync(path.join(ROOT, 'experiments/clock-conductor.html'), 'utf8');
-  assert.match(html, /const c = C\.controlsFrom\(msg\);\s*if \(!c\) return;\s*Object\.assign\(c, C\.settle\(slotControls\[c\.slot\], c\)\);/);
+  assert.match(html, /const c = C\.controlsFrom\(msg\);\s*if \(!c\) return;\s*if \(C\.stale\(slotControls\[c\.slot\], c\)\) return;/);
   assert.match(html, /const named = C\.sceneShow\(slotControls\[c\.slot\], c\);\s*slotControls\[c\.slot\] = c;\s*showControls\(\);\s*pushLeds\(\);\s*if \(named\) \{ touched = null; show\(named\);/);
 });
 
@@ -148,15 +149,46 @@ test('set guide: the step names the scene as the display shows it (16 characters
     C.controlsFrom({ type: 'controls', slot: 'A', scene: 'Little Bang Tunnel', at: 3, of: 3, steps: 1, controls: [] }))[1]);
 });
 
-// #550 review 2: the relay's copy of a slot's last message (late: true, sent to a page that joins) is not a step, and
-// the slot's count stays the one the page had, so the next real step still shows
-test('conductor: the relay\'s late copy is not a step and leaves the count as it was', () => {
-  const msg = (scene, steps, late) => C.controlsFrom({ type: 'controls', v: 1, slot: 'A', scene, at: 1, of: 5, steps, controls: [], ...(late ? { late: true } : {}) });
-  const now = msg('Neon Lines', 0);   // the slot window reloaded: its answer on the channel
-  const late = C.settle(now, msg('Glyph Rain', 2, true));   // the relay's copy from before the reload
-  assert.equal(C.sceneShow(now, late), null, 'no flash of the old scene');
-  assert.equal(late.steps, 0, 'the count stays the page\'s');
-  assert.deepEqual(C.sceneShow(late, msg('Little Bang Tunnel', 1)), ['A 1/5', 'Little Bang Tunn'], 'the next real step shows');
-  assert.equal(C.settle(undefined, msg('Glyph Rain', 2, true)).steps, 2, 'nothing before it: taken as it is');
-  assert.equal(C.settle(now, msg('Glyph Rain', 3)).steps, 3, 'a live message: as it is');
+// #550 reviews 2 and 3: the relay's copy of a slot's last message (late: true, sent to a page that joins) is never a
+// step. Judged by the time the slot sent it (t, the Mac's clock, the same for every window): older than what the page
+// has, it is dropped whole (the scene, its knobs and its count); newer (the page was away), it is taken as it is
+test('conductor: the relay\'s late copy by its age: an older one dropped, a newer one taken, neither shown', () => {
+  const msg = (scene, steps, t, late) => C.controlsFrom({ type: 'controls', v: 1, slot: 'A', scene, at: 1, of: 5, steps, t, controls: [], ...(late ? { late: true } : {}) });
+  // the race: the slot window reloaded (its answer on the channel), then the relay's copy from before the reload
+  const live = msg('Paint Pour', 0, 2000), old = msg('Glyph Rain', 2, 1000, true);
+  assert.equal(C.stale(live, old), true, 'older than what the page has: dropped, scene and knobs too');
+  assert.deepEqual(C.sceneShow(live, msg('Little Bang Tunnel', 1, 3000)), ['A 1/5', 'Little Bang Tunn'], 'the next real step shows');
+  // the page was away (relay only), the slot reloaded meanwhile: the copy is newer, taken; the next step shows
+  const before = msg('Glyph Rain', 2, 1000), reloaded = msg('Neon Lines', 0, 2000, true);
+  assert.equal(C.stale(before, reloaded), false);
+  assert.equal(C.sceneShow(before, reloaded), null, 'a late copy never shows');
+  assert.deepEqual(C.sceneShow(reloaded, msg('Little Bang Tunnel', 1, 3000)), ['A 1/5', 'Little Bang Tunn'], 'the step after it shows');
+  // the page was away, the slot stepped meanwhile: taken; a knob turn after it shows nothing
+  const stepped = msg('Little Bang Tunnel', 1, 2000, true);
+  assert.equal(C.stale(msg('Neon Lines', 0, 1000), stepped), false);
+  assert.equal(C.sceneShow(stepped, msg('Little Bang Tunnel', 1, 2500)), null, 'a knob turn: the same count');
+  // nothing before it, or no time (an older slot): taken
+  assert.equal(C.stale(undefined, old), false);
+  assert.equal(C.stale(live, msg('Glyph Rain', 2, null, true)), false);
+  assert.equal(C.stale(live, msg('Glyph Rain', 2, 1000)), false, 'a live message is never dropped');
+  for (const t of [-1, NaN, '5', null]) assert.equal(msg('x', 0, t).t, null, String(t));
+});
+
+// #550 review 3: the sheet's names, as the slots will send them to the display (sets.html read them from here)
+test('set guide: the names on the sheet are the slots\' names, for every kind of set', () => {
+  const SHOW = JSON.parse(fs.readFileSync(path.join(ROOT, 'experiments/set.json'), 'utf8'));
+  const byId = new Map(CAT.scenes.map(s => [s.id, s]));
+  const entries = file => file.scenes.map(entry => ({ entry, card: byId.get(entry.s) || null }));
+  const ctx = (from, dirty) => ({ from, dirty, show: SHOW, catalogue: CAT });
+  // the show set as it is: set.json's own names, what slot.html steps through
+  const showEntries = SHOW.scenes.map((x, k) => ({ entry: { s: 'x' + k }, card: null }));
+  assert.deepEqual(G.slotNames(showEntries, ctx('show', false)), SHOW.scenes.map(x => x.name || x.page));
+  // a named set (and the show set once changed: it is saved as one): sets.mjs resolveSet, as slot.html does for ?set=
+  const home = { name: 'home', scenes: [{ s: '32-crab-walk' }, { s: '13-flow-lab', options: { preset: 'ink' } }, { s: '16-hodge-kaleidoscope', map: { fader4: 'dive' } }, { s: 'gone' }] };
+  const names = G.slotNames(entries(home), ctx('home', false));
+  const resolved = resolveSet({ name: 'home', scenes: home.scenes.slice(0, 3) }, { catalogue: CAT, show: SHOW }).scenes.map(x => x.name);
+  assert.deepEqual(names.slice(0, 3), resolved, 'the slots\' names');
+  assert.equal(names[1], 'Flow Lab ink', 'a fixed page: the show set\'s name for it');
+  assert.equal(names[3], 'gone', 'a scene not in the catalogue: its id');
+  assert.deepEqual(G.slotNames(showEntries.slice(0, 3), ctx('show', true)), ['x0', 'x1', 'x2'], 'the show set changed: resolved like any set');
 });
