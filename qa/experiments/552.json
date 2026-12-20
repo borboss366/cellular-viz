@@ -2,7 +2,7 @@
   "version": 1,
   "id": "42-cake-three",
   "page": "scene",
-  "note": "42 Cake Three (#551): 35's strawberry cake built again with three.js r187 (vendored), on the scene host: scene.html?s=42-cake-three, knobs beat 1, orbit 2, spread 3, colour 4 (the box has no controller: the variants set the macros through ?orbit= / ?spread= / ?colour=), the same 80-beat cycle as 35 (35's maths): whole cake (bars 0-3), cut in half (bar 4, the halves open at bar 5), quarters (bar 9), 8ths (bar 13), 16ths (bar 17), back together on bar 20 = bar 0. Rendered at full scale (renderScale=1; the scene takes no other at init). Stills: each stage (quarters startBar 9, 8ths startBar 13, 16ths startBar 17); both ends of each knob (g0/g3, orbit0/1, spread0/1, colour1); no-beat (?qaConfidence=0). For #551's table, two variants run the old ray-marched cake on the same box at 1920x1080: old35half (?s=35-strawberry-cake&renderScale=0.5, its default) and old35full (renderScale=1; 35 caps its raymarch at 720x405 pixels either way), so the box gives both columns' frame times; their own rows are reports only. Shared passes: the defaults only (g1). The default pass is off because scene.html with no ?s= is not a scene.",
+  "note": "42 Cake Three (#551): 35's strawberry cake built again with three.js r187 (vendored), on the scene host: scene.html?s=42-cake-three, knobs beat 1, orbit 2, spread 3, colour 4 (the box has no controller: the variants set the macros through ?orbit= / ?spread= / ?colour=), the same 80-beat cycle as 35 (35's maths): whole cake (bars 0-3), cut in half (bar 4, the halves open at bar 5), quarters (bar 9), 8ths (bar 13), 16ths (bar 17), back together on bar 20 = bar 0. Rendered at full scale (renderScale=1; the scene takes no other at init). Stills: each stage (quarters startBar 9, 8ths startBar 13, 16ths startBar 17); both ends of each knob (g0/g3, orbit0/1, spread0/1, colour1); no-beat (?qaConfidence=0). For #551's table, two variants run the old ray-marched cake on the same box at 1920x1080: old35half (?s=35-strawberry-cake&renderScale=0.5, its default) and old35full (renderScale=1; 35 caps its raymarch at 720x405 pixels either way), so the box gives both columns' frame times; their own rows are reports only. Each run lives about 24 s or more on the box (warm-up, the measured 8 s, the light measure, stills), 12+ bars at 120 bpm, so the stage gates are minimums from the start bar. Shared passes: the defaults only (g1). The default pass is off because scene.html with no ?s= is not a scene.",
   "params": {
     "s": "42-cake-three",
     "capture": "1",
@@ -267,11 +267,11 @@
       "metric": "value.chops",
       "min": 4,
       "variant": "g1",
-      "name": "the knife cuts it in half: 4 strokes on bars 4"
+      "name": "the cake cracks itself in half: 4 cracks on bar 4"
     },
     {
       "metric": "value.maxN",
-      "equals": 2,
+      "min": 2,
       "variant": [
         "g1",
         "g0",
@@ -280,27 +280,34 @@
         "orbit0",
         "orbit1"
       ],
-      "name": "bars 0-6: the whole cake, then halves"
+      "name": "from bar 0: the whole cake, cut in half at bar 4 (a run lasts 24 s or more, so later stages may follow)"
     },
     {
       "metric": "value.maxN",
-      "equals": 8,
+      "min": 4,
       "variant": [
         "quarters",
         "colour1"
       ],
-      "name": "from bar 9: quarters, then 8ths"
+      "name": "from bar 9: quarters (8ths and on may follow)"
+    },
+    {
+      "metric": "value.maxN",
+      "min": 8,
+      "variant": [
+        "eighths"
+      ],
+      "name": "from bar 13: 8ths"
     },
     {
       "metric": "value.maxN",
       "equals": 16,
       "variant": [
-        "eighths",
         "sixteenths",
         "spread0",
         "spread1"
       ],
-      "name": "from bar 13 / 17: 16ths"
+      "name": "from bar 17: 16ths"
     },
     {
       "metric": "value.kicks",
