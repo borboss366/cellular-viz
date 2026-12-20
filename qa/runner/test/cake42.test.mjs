@@ -32,7 +32,7 @@ const tick = () => new Promise(r => setTimeout(r, 15));
 // a stand-in WebGL2 context good enough for three's WebGLRenderer: it answers the parameters three asks for, has only
 // the float extensions, and counts every object made and deleted. Own properties win over the stand-in's methods, as
 // on a real context instance (the scene's tracker shadows create*/delete* there).
-function fakeGL(size = [960, 540]) {
+function fakeGL(size = [960, 540], { fbStatus = () => 36053, attrsThrow = false, neverCompiles = false } = {}) {
   const live = new Set(), calls = {};
   const canvas = { width: size[0], height: size[1], style: {}, addEventListener() {}, removeEventListener() {} };
   const P = { VERSION: 'WebGL 2.0 (stand-in)', SHADING_LANGUAGE_VERSION: 'WebGL GLSL ES 3.00', MAX_TEXTURE_IMAGE_UNITS: 16, MAX_VERTEX_TEXTURE_IMAGE_UNITS: 16,
@@ -40,7 +40,7 @@ function fakeGL(size = [960, 540]) {
     MAX_FRAGMENT_UNIFORM_VECTORS: 1024, MAX_SAMPLES: 4, MAX_COMBINED_TEXTURE_IMAGE_UNITS: 32, SCISSOR_BOX: [0, 0, ...size], VIEWPORT: [0, 0, ...size],
     MAX_3D_TEXTURE_SIZE: 2048, MAX_ARRAY_TEXTURE_LAYERS: 2048 };
   const ids = { FRAMEBUFFER_COMPLETE: 36053, COMPILE_STATUS: 35713, LINK_STATUS: 35714, ACTIVE_UNIFORMS: 35718, TEXTURE0: 33984 };
-  let n = 1;
+  let n = 1, fbCalls = 0;
   const gl = new Proxy({}, {
     get(T, k) {
       if (Object.prototype.hasOwnProperty.call(T, k)) return T[k];
@@ -52,12 +52,13 @@ function fakeGL(size = [960, 540]) {
       if (k.startsWith('create')) return () => { const o = { kind: k.slice(6) }; live.add(o); return o; };
       if (k.startsWith('delete')) return o => { if (o) live.delete(o); };
       if (k === 'getParameter') return p => { const name = Object.keys(ids).find(x => ids[x] === p); return name in P ? P[name] : 0; };
-      if (k === 'getContextAttributes') return () => ({ alpha: false, antialias: false, depth: true, stencil: false, premultipliedAlpha: true });
+      if (k === 'getContextAttributes') return () => { if (attrsThrow) throw new Error('stand-in: no attributes'); return { alpha: false, antialias: false, depth: true, stencil: false, premultipliedAlpha: true }; };
       if (k === 'getShaderPrecisionFormat') return () => ({ precision: 23, rangeMin: 127, rangeMax: 127 });
       if (k === 'getSupportedExtensions') return () => ['EXT_color_buffer_float'];
-      if (k === 'getExtension') return name => (['EXT_color_buffer_float', 'OES_texture_float_linear', 'EXT_color_buffer_half_float'].includes(name) ? {} : null);
-      if (k === 'getShaderParameter' || k === 'getProgramParameter') return (o, p) => (p === ids.ACTIVE_UNIFORMS || p === ids.ACTIVE_ATTRIBUTES ? 0 : true);
-      if (k === 'checkFramebufferStatus') return () => 36053;
+      if (k === 'getExtension') return name => (['EXT_color_buffer_float', 'OES_texture_float_linear', 'EXT_color_buffer_half_float'].includes(name) ? {}
+        : neverCompiles && name === 'KHR_parallel_shader_compile' ? { COMPLETION_STATUS_KHR: 37297 } : null);
+      if (k === 'getShaderParameter' || k === 'getProgramParameter') return (o, p) => (p === ids.ACTIVE_UNIFORMS || p === ids.ACTIVE_ATTRIBUTES ? 0 : p === 37297 ? !neverCompiles : true);
+      if (k === 'checkFramebufferStatus') return () => fbStatus(fbCalls++);
       if (k === 'getShaderInfoLog' || k === 'getProgramInfoLog') return () => '';
       if (k === 'getError') return () => 0;
       if (k === 'isContextLost') return () => false;
@@ -182,6 +183,50 @@ test('42 scene: another size, the knob ends reach the metrics, the colour knob t
   run(sc, 1, { ctl: { colour: 1 } }); assert.equal(sc.qa.view.palette, 'candle');
   sc.resize(1280, 720); run(sc, 1); assert.deepEqual(sc.qa.view.render, [1280, 720]);
   sc.dispose();
+});
+
+// ---------------------------------------------------------------- loud and clean when things go wrong (review #552)
+const clean = (gl, live, what) => {
+  assert.equal(live.size, 0, `${what}: left ${[...live].map(o => o.kind).join(', ')}`);
+  assert.ok(!Object.prototype.hasOwnProperty.call(gl, 'createTexture') && !Object.prototype.hasOwnProperty.call(gl, 'deleteProgram'), `${what}: the context's own methods are back`);
+};
+test('42 render target: an incomplete half-float target falls back to 8 bits; an incomplete 8-bit one fails init loudly and leaves the context clean', async () => {
+  // the first check (the half-float target) says incomplete, every later one complete
+  const a = fakeGL([960, 540], { fbStatus: i => (i === 0 ? 36054 : 36053) }), sa = createScene();
+  await quiet(async () => { sa.init(a.gl, { width: 960, height: 540, seed: 1 }); for (let i = 0; i < 40 && !sa.qa.compiled; i++) await tick(); });
+  run(sa, 2);
+  assert.equal(sa.qa.view.floatTargets, false, 'fell back to 8 bits'); assert.deepEqual(sa.qa.view.render, [960, 540]);
+  sa.dispose(); clean(a.gl, a.live, 'after the fallback');
+  // nothing complete: init throws (the host's panic path), and frees what three made
+  const b = fakeGL([960, 540], { fbStatus: () => 36054 }), sb = createScene();
+  await quiet(() => assert.throws(() => sb.init(b.gl, { width: 960, height: 540, seed: 1 }), /8-bit render target is incomplete/));
+  clean(b.gl, b.live, 'after the failed init');
+  run(sb, 1); sb.dispose();   // the host may still call these: nothing happens
+});
+
+test('42 init: an error after the tracker (three\'s constructor failing) puts the context back and frees what was made', async () => {
+  const F = fakeGL([960, 540], { attrsThrow: true }), sc = createScene();
+  await quiet(() => assert.throws(() => sc.init(F.gl, { width: 960, height: 540, seed: 1 }), /no attributes/));
+  clean(F.gl, F.live, 'after the throw');
+  // the same scene starts fine on a good context afterwards
+  const G = fakeGL();
+  await quiet(async () => { sc.init(G.gl, { width: 960, height: 540, seed: 1 }); for (let i = 0; i < 40 && !sc.qa.compiled; i++) await tick(); });
+  assert.equal(sc.qa.compiled, true); sc.dispose(); clean(G.gl, G.live, 'the good context');
+});
+
+test('42 compile in flight: a dispose, or a new init, makes the old compile\'s answer stale; it never marks a dead or newer scene ready', async () => {
+  // dispose while compiling
+  const A = fakeGL(), sc = createScene();
+  await quiet(async () => { sc.init(A.gl, { width: 960, height: 540, seed: 1 }); sc.dispose(); for (let i = 0; i < 10; i++) await tick(); });
+  assert.equal(sc.qa.compiled, false, 'a disposed scene stays not ready'); clean(A.gl, A.live, 'disposed in flight');
+  // init again while the first compile runs: the second context's programs never finish, so only the first's answer
+  // could set ready, and it must not
+  const B = fakeGL(), C = fakeGL([960, 540], { neverCompiles: true });
+  await quiet(async () => { sc.init(B.gl, { width: 960, height: 540, seed: 1 }); sc.init(C.gl, { width: 960, height: 540, seed: 1 }); for (let i = 0; i < 10; i++) await tick(); });
+  assert.equal(sc.qa.compiled, false, 'the first init\'s compile did not mark the second ready');
+  clean(B.gl, B.live, 'the first context, after the second init');
+  run(sc, 3); assert.equal(sc.qa.metrics.compiled, false, 'black until its own programs are ready');
+  sc.dispose(); clean(C.gl, C.live, 'the second context');
 });
 
 // ---------------------------------------------------------------- conventions

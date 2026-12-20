@@ -176,7 +176,7 @@ export function trackGL(gl) {
 }
 
 export function createScene() {
-  let gl = null, R3 = null, W = 0, H_ = 0, scale = 1, target = null, targetScale = 0, floatOk = false, ready = false, readyAt = null, built = null, frames = 0, failed = null, tracked = null, leftAtDispose = 0;
+  let gl = null, R3 = null, W = 0, H_ = 0, scale = 1, target = null, targetScale = 0, floatOk = false, ready = false, readyAt = null, built = null, frames = 0, failed = null, tracked = null, leftAtDispose = 0, generation = 0;
   const step = createStepper();
   const qa = { view: null, metrics: {}, triggerLog: [], triggerEnv: [0, 0] };
 
@@ -262,17 +262,34 @@ export function createScene() {
     return { scene, camera, own, stages, frost, crumbs, key, rim, fill, hemi, bokeh, envRT, finalScene, finalCam, finalMat, shown: null };
   }
 
+  // the scene's target, checked for completeness once three has made it (three never asks): both its framebuffers, the
+  // multisampled one it draws into and the one it resolves into. An incomplete half-float target falls back to 8 bits
+  // (the final pass dithers); an incomplete 8-bit one is an error for the panic path, not a black frame
+  function complete(t) {
+    R3.setRenderTarget(t);
+    const p = R3.properties.get(t), ok = [p.__webglMultisampledFramebuffer, p.__webglFramebuffer].filter(Boolean).every(f => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, f); return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    });
+    R3.setRenderTarget(null); R3.resetState();   // three's idea of the bound framebuffer is stale after the binds above
+    return ok;
+  }
   function makeTarget(w, h) {
     if (target) target.dispose();
-    target = new WebGLRenderTarget(w, h, { type: floatOk ? HalfFloatType : UnsignedByteType, samples: 4, depthBuffer: true, stencilBuffer: false });
-    target.texture.minFilter = LinearFilter; target.texture.magFilter = LinearFilter;
+    for (;;) {
+      target = new WebGLRenderTarget(w, h, { type: floatOk ? HalfFloatType : UnsignedByteType, samples: 4, depthBuffer: true, stencilBuffer: false });
+      target.texture.minFilter = LinearFilter; target.texture.magFilter = LinearFilter;
+      if (complete(target)) return true;
+      target.dispose(); target = null;
+      if (!floatOk) { failed = `42 cake three: the ${w}x${h} 8-bit render target is incomplete`; return false; }
+      floatOk = false;
+    }
   }
   function resize(w, h) {
-    if (!R3 || !(w > 0 && h > 0)) return;
+    if (!R3 || !(w > 0 && h > 0) || failed) return;
     if (target && W === w && H_ === h && targetScale === scale) return;
     W = w; H_ = h;
     R3.setSize(w, h, false);   // false: the host owns the canvas's style; the size is the canvas's own
-    makeTarget(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)));
+    if (!makeTarget(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)))) return;
     targetScale = scale;
     built.camera.aspect = w / h; built.camera.updateProjectionMatrix();
   }
@@ -280,8 +297,20 @@ export function createScene() {
   function setRenderScale(s) { if (Number.isFinite(s)) { scale = Math.max(0.25, Math.min(1, s)); if (R3 && W && H_) { const w = W, h = H_; W = 0; resize(w, h); } } return scale; }
 
   function init(g, { width, height, seed = 1 } = {}) {
+    if (R3) dispose();   // a second init without a dispose starts clean too
     gl = g; ready = false; readyAt = null; failed = null; frames = 0; leftAtDispose = 0;
+    const my = ++generation;
     tracked = trackGL(gl);
+    try {
+      start(width, height, seed, my);
+    } catch (e) {
+      // the host skips dispose when init throws: free what three made and give the context its own methods back
+      generation++;
+      try { teardown(); } catch (e2) { /* the first error is the one to report */ }
+      throw e;
+    }
+  }
+  function start(width, height, seed, my) {
     floatOk = !!gl.getExtension('EXT_color_buffer_float');
     R3 = new WebGLRenderer({ canvas: gl.canvas, context: gl, antialias: false, depth: true, stencil: false, alpha: false });
     R3.setPixelRatio(1);
@@ -291,11 +320,13 @@ export function createScene() {
     R3.debug.onShaderError = (ctx, program, vs, fs) => { failed = '42 cake three shader: ' + (ctx.getProgramInfoLog(program) || '') + (ctx.getShaderInfoLog(vs) || '') + (ctx.getShaderInfoLog(fs) || ''); };
     built = build();
     resize(width, height);
+    if (failed) throw new Error(failed);
     step.reset(seed);
     // compile every program before the first frame draws the cake (KHR_parallel_shader_compile when there is one), so the
     // page's thread does not stall on the first render; until then the frame is black and the clock runs on
-    const go = () => { ready = true; };
-    Promise.all([R3.compileAsync(built.scene, built.camera), R3.compileAsync(built.finalScene, built.finalCam)]).then(go, e => { failed = String(e && e.message || e); });
+    // the generation: a dispose or a new init while this compiles makes the answer stale, and a stale answer is dropped
+    Promise.all([R3.compileAsync(built.scene, built.camera), R3.compileAsync(built.finalScene, built.finalCam)])
+      .then(() => { if (my === generation && R3) ready = true; }, e => { if (my === generation && R3) failed = String(e && e.message || e); });
   }
   function reset() { step.reset(); }
 
@@ -317,8 +348,8 @@ export function createScene() {
   // frame's target (a slot's own framebuffer) is not taken: the host passes null and three draws to the canvas
   function frame({ t, beats, bpb = 4, bpm = 120, controls: ctl = {}, now = 0, kicks, beatWeight, energy }) {
     if (!R3) return;
-    if (failed) { const f = failed; failed = null; throw new Error(f); }   // loud: the host's panic path, not a black frame
     resize(W, H_);
+    if (failed || !target) { const f = failed || '42 cake three: no render target'; failed = null; throw new Error(f); }   // loud: the host's panic path, not a black frame
     const F = step.step({ t, beats, bpm, controls: ctl, now, kicks, beatWeight, energy });
     const tNow = Number.isFinite(t) ? t : now / 1000;
     const B = built;
@@ -367,7 +398,11 @@ export function createScene() {
   }
 
   function dispose() {
-    if (!R3) return;
+    if (!R3 && !tracked) return;
+    generation++;
+    teardown();
+  }
+  function teardown() {
     const B = built;
     if (B) {
       for (const g of B.own.geos) g.dispose();
@@ -379,7 +414,7 @@ export function createScene() {
     if (target) target.dispose();
     // three's caches and the GL state it set (blend, depth, bound program, framebuffer, ...) back to defaults, so the
     // host's context is as a raw-WebGL scene expects it
-    R3.setRenderTarget(null); R3.resetState(); R3.dispose();
+    if (R3) { R3.setRenderTarget(null); R3.resetState(); R3.dispose(); }
     leftAtDispose = tracked ? tracked.release() : 0; tracked = null;
     R3 = null; built = null; target = null; gl = null; W = H_ = 0; ready = false;
   }
@@ -390,7 +425,7 @@ export function createScene() {
     trigger(name) { const i = ['jump', 'crumbs'].indexOf(name); return i >= 0 ? press(i + 1) : false; },
     qa: { get view() { return qa.view; }, get metrics() { return qa.metrics; }, get triggerLog() { return qa.triggerLog; }, get triggerEnv() { return qa.triggerEnv; },
       get frames() { return frames; }, get renderScale() { return scale; }, get renderer() { return R3; },
-      get glLive() { return tracked ? tracked.live : 0; }, get leftAtDispose() { return leftAtDispose; } },
+      get glLive() { return tracked ? tracked.live : 0; }, get compiled() { return ready; }, get leftAtDispose() { return leftAtDispose; } },
   };
 }
 
