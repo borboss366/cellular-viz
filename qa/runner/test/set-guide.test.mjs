@@ -103,22 +103,37 @@ test('set guide: a place as written on the device, slot A and slot B; the contro
 });
 
 test('conductor: the display names the scene when a slot steps to it (sets stage 6)', () => {
-  const msg = (slot, scene, at, of, extra = {}) => C.controlsFrom({ type: 'controls', v: 1, slot, scene, at, of, controls: [], ...extra });
-  const a1 = msg('A', 'Neon Lines', 1, 5), a3 = msg('A', 'Strawberry Cake', 3, 5);
-  assert.deepEqual([a1.at, a1.of], [1, 5]);
+  const msg = (slot, scene, at, of, steps = 0) => C.controlsFrom({ type: 'controls', v: 1, slot, scene, at, of, steps, controls: [] });
+  const a1 = msg('A', 'Neon Lines', 1, 5, 0), a3 = msg('A', 'Strawberry Cake', 3, 5, 2);
+  assert.deepEqual([a1.at, a1.of, a1.steps], [1, 5, 0]);
   assert.equal(C.sceneShow(undefined, a1), null, 'the first message (the conductor\'s ask on load): nothing');
   assert.deepEqual(C.sceneShow(a1, a3), ['A 3/5', 'Strawberry Cake']);
-  assert.equal(C.sceneShow(a3, msg('A', 'Strawberry Cake', 3, 5)), null, 'a knob turn sends the same place again: nothing');
-  assert.deepEqual(C.sceneShow(msg('A', 'home', 1, 3), msg('A', 'home', 3, 3)), ['A 3/3', 'home'], 'the same scene twice: its other place');
-  assert.deepEqual(C.sceneShow(a1, msg('A', 'A scene with a very long title', 2, 5)), ['A 2/5', 'A scene with a ve'.slice(0, 16)]);
-  assert.deepEqual(C.sceneShow(a1, msg('A', 'Little Bang', null, 4)), ['A new set', 'Little Bang'], '"use it now": the place is not known yet');
-  assert.equal(C.sceneShow(a1, msg('B', 'kids', 2, 5)), null, 'another slot\'s message is not a step');
+  assert.equal(C.sceneShow(a3, msg('A', 'Strawberry Cake', 3, 5, 2)), null, 'a knob turn sends the same count again: nothing');
+  assert.deepEqual(C.sceneShow(msg('A', 'home', 1, 3, 0), msg('A', 'home', 3, 3, 1)), ['A 3/3', 'home'], 'the same scene twice: its other place');
+  assert.deepEqual(C.sceneShow(a1, msg('A', 'A scene with a very long title', 2, 5, 1)), ['A 2/5', 'A scene with a ve'.slice(0, 16)]);
+  assert.deepEqual(C.sceneShow(a1, msg('A', 'Little Bang', null, 4, 1)), ['A', 'Little Bang'], 'no place given: the slot alone');
+  assert.equal(C.sceneShow(a1, msg('B', 'kids', 2, 5, 1)), null, 'another slot\'s message is not a step');
   for (const [at, of] of [[0, 5], [6, 5], [1.5, 5], ['2', 5], [1, 0], [1, null]]) assert.equal(msg('A', 'x', at, of).at, null, `${at}/${of}`);
   assert.equal(msg('A', 'x', 1, 'x').of, null);
-  for (const l of C.sceneShow(a1, msg('A', 'béat', 2, 5))) assert.ok(/^[\x20-\x7e]{1,16}$/.test(l), l);
+  for (const st of [-1, 1.5, '2', null]) assert.equal(msg('A', 'x', 1, 5, st).steps, null, String(st));
+  for (const l of C.sceneShow(a1, msg('A', 'b\u00e9at', 2, 5, 1))) assert.ok(/^[\x20-\x7e]{1,16}$/.test(l), l);
 });
 
 test('conductor page: a controls message that steps a slot goes to the display, after the LEDs (source)', () => {
   const html = fs.readFileSync(path.join(ROOT, 'experiments/clock-conductor.html'), 'utf8');
   assert.match(html, /const named = C\.sceneShow\(slotControls\[c\.slot\], c\);\s*slotControls\[c\.slot\] = c;\s*showControls\(\);\s*pushLeds\(\);\s*if \(named\) \{ touched = null; show\(named\);/);
+});
+
+// #550 review: the display names the scene on a step only. The slot counts its steps (steps); a knob turn, "use it now"
+// and a slot window's reload change its place or its count without a step and show nothing; a step that lands on the
+// same title and place (a set of one; the same scene after "use it now") still shows
+test('conductor: only a step names the scene (#550 review)', () => {
+  const msg = (scene, at, of, steps) => C.controlsFrom({ type: 'controls', v: 1, slot: 'A', scene, at, of, steps, controls: [] });
+  assert.equal(C.sceneShow(msg('Neon Lines', 3, 18, 2), msg('Neon Lines', null, 5, 2)), null, '"use it now", then a knob turn: no step');
+  assert.equal(C.sceneShow(msg('Neon Lines', 3, 18, 2), msg('Neon Lines', 1, 5, 2)), null, '"use it now" found the scene: no step');
+  assert.equal(C.sceneShow(msg('Glyph Rain', 3, 18, 2), msg('Neon Lines', 1, 18, 0)), null, 'the slot window reloaded: its start scene, no step');
+  assert.deepEqual(C.sceneShow(msg('Neon Lines', 1, 18, 0), msg('Little Bang Tunnel', 2, 18, 1)), ['A 2/18', 'Little Bang Tunn'], 'the first step after a reload (16 characters)');
+  assert.deepEqual(C.sceneShow(msg('home', 1, 1, 4), msg('home', 1, 1, 5)), ['A 1/1', 'home'], 'a set of one: a step is a step');
+  assert.deepEqual(C.sceneShow(msg('Neon Lines', 1, 18, 2), msg('Neon Lines', 1, 5, 3)), ['A 1/5', 'Neon Lines'], 'after "use it now", a step onto the same title');
+  assert.equal(C.sceneShow(msg('Neon Lines', 1, 18, null), msg('Glyph Rain', 2, 18, null)), null, 'an old slot (no count): nothing');
 });

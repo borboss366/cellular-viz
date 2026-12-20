@@ -273,14 +273,16 @@ export function controlsFrom(msg) {
     .map(f => ({ fader: f.fader, name: text16(f.name), control: controlOf(f.control), value: valueOf(f.value) }))
     .sort((a, b) => a.fader - b.fader);
   const of = Number.isInteger(msg.of) && msg.of >= 1 ? msg.of : null, at = of && Number.isInteger(msg.at) && msg.at >= 1 && msg.at <= of ? msg.at : null;
-  return { slot: msg.slot, scene: typeof msg.scene === 'string' ? msg.scene.replace(/[^ -~]/g, '') : '', at, of, controls, buttons, faders };
+  const steps = Number.isInteger(msg.steps) && msg.steps >= 0 ? msg.steps : null;
+  return { slot: msg.slot, scene: typeof msg.scene === 'string' ? msg.scene.replace(/[^ -~]/g, '') : '', at, of, steps, controls, buttons, faders };
 }
-/** sets stage 6, the display names the scene when a slot steps to it: [`A 3/5`, the scene's title] when slot c is on
- *  another scene or place than it was (prev: its last message), else null. Nothing on the first message from a slot
- *  (the conductor's ask on load): only a change shows */
+/** sets stage 6, the display names the scene when a slot steps to it: [`A 3/5`, the scene's title] when the slot's
+ *  count of steps went up since its last message (prev), else null. #550 review: a step only, by the slot's count, not
+ *  by a change of place: a knob turn after "use it now" changes the place without a step, a slot window's reload starts
+ *  its count again at 0, and a step in a set of one lands on the same place */
 export function sceneShow(prev, c) {
-  if (!prev || !c || prev.slot !== c.slot || !c.scene || (prev.scene === c.scene && prev.at === c.at)) return null;
-  return [`${c.slot} ${c.at ? `${c.at}/${c.of}` : 'new set'}`, text16(c.scene)];
+  if (!prev || !c || prev.slot !== c.slot || !c.scene || c.steps === null || prev.steps === null || !(c.steps > prev.steps)) return null;
+  return [c.at ? `${c.slot} ${c.at}/${c.of}` : c.slot, text16(c.scene)];
 }
 
 // ---------- controls, stage 3: relative knobs, the faders as values, the device's display ----------

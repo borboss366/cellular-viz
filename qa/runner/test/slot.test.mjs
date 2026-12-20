@@ -246,12 +246,12 @@ test('slot B\'s scene gets knobs 5-8 in its URL (slot A and "Open all scenes" as
   assert.equal(A.stage.children[0].src, SetLib.buildUrl(SET, SET.scenes[hodge]), 'slot A: the URL as set.html builds it');
   assert.match(A.stage.children[0].src, /[?&]beatKnob=1&s=16-hodge-kaleidoscope&map=fader4\.dive(&|$)/);
   // at the switch the entry's beat stands in; once the scene runs, its page's own knobs (host/map.js's __controls)
-  assert.deepEqual(A.posted, [{ type: 'controls', v: 1, slot: 'A', scene: 'Hodge Kaleidoscope', at: hodge + 1, of: SET.scenes.length, controls: [{ knob: 1, name: 'beat' }], buttons: [], faders: [] }]);
+  assert.deepEqual(A.posted, [{ type: 'controls', v: 1, slot: 'A', scene: 'Hodge Kaleidoscope', at: hodge + 1, of: SET.scenes.length, steps: 0, controls: [{ knob: 1, name: 'beat' }], buttons: [], faders: [] }]);
   // controls, stage 3: a hosted scene's knobs carry their row, control and value (the conductor's display); compared here by knob and name
   const slim = cs => cs.map(({ knob, name }) => ({ knob, name }));
   const page = knobs => ({ __controls: { v: 1, seq: 0, controls: knobs.map(([knob, name]) => ({ control: 'knob' + (((knob - 1) % 4) + 1), knob, name, value: null })) } });
   A.load('locked', page([[1, 'beat'], [2, 'dive'], [3, 'glint']]));
-  assert.deepEqual({ ...A.posted[1], controls: slim(A.posted[1].controls) }, { type: 'controls', v: 1, slot: 'A', scene: 'Hodge Kaleidoscope', at: hodge + 1, of: SET.scenes.length, controls: [{ knob: 1, name: 'beat' }, { knob: 2, name: 'dive' }, { knob: 3, name: 'glint' }], buttons: [], faders: [] });
+  assert.deepEqual({ ...A.posted[1], controls: slim(A.posted[1].controls) }, { type: 'controls', v: 1, slot: 'A', scene: 'Hodge Kaleidoscope', at: hodge + 1, of: SET.scenes.length, steps: 0, controls: [{ knob: 1, name: 'beat' }, { knob: 2, name: 'dive' }, { knob: 3, name: 'glint' }], buttons: [], faders: [] });
   assert.deepEqual(A.posted[1].controls[1], { knob: 2, row: 1, name: 'dive', control: 'knob2', value: null });
   const B = world({ slot: 'B', inLabel: 'USB Audio' });
   B.s.show(hodge);
@@ -367,4 +367,7 @@ test('slot: the controls message says where the scene is in the set (sets stage 
   assert.deepEqual([last().at, last().of], [null, 4], 'kept playing: its place in kids is not known');
   A.s.step(1);
   assert.deepEqual([last().at, last().of], [1, 4], 'the next step: slot A\'s start of the new set');
+  // #550 review: the steps it took, so the conductor names a scene on a step only (not on show(): the window's load)
+  const steps = () => A.posted.filter(m => m.type === 'controls').map(m => m.steps);
+  assert.deepEqual(steps(), [0, 1, 1, 2]);
 });
