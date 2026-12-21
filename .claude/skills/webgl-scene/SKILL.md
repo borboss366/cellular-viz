@@ -40,8 +40,9 @@ came out of it:
   pattern.
 - **A field: raw WebGL2.** Fluids, cells, particles as a texture, a
   full-screen pattern, feedback: one or more full-screen passes, with
-  the shared parts (#544). `24-paint-pour.mjs` is the pattern, and
-  section 4 is its technique sheet.
+  the shared parts (#544). `16-hodge-kaleidoscope.mjs` is the pattern
+  (hosted, in the show set, a field with feedback), and section 4 is
+  its technique sheet.
 - In between (a 2D silhouette scene drawn with distance fields, say),
   raw WebGL stays fine; say in the PR which you chose and why.
 
@@ -61,6 +62,11 @@ whole list is the log on #552):
   `new WebGLRenderer({ canvas: gl.canvas, context: gl })`. The host owns
   the loop, the size and the clock: no `setAnimationLoop`,
   `setSize(w, h, false)`, no `Math.random` or wall-clock time.
+- After raw WebGL calls on the same context (your own binds, a
+  completeness check, anything not through three), call
+  `renderer.resetState()`, as 42 does in two places. three caches GL
+  state (the bound framebuffer, program, blend) and draws wrong without
+  it.
 - Colour on purpose: three tone-maps and encodes only when it draws to
   the canvas, never into a target. Render the scene linear into a
   half-float target and do your own final pass (its tone-mapping and
