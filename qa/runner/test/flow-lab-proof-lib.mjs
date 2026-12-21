@@ -21,7 +21,7 @@
 //     the canvas: without a sync each frame, the result there depends on how far the GPU had got. Node's stand-in has
 //     no such step (its record is the page's calls only).
 // window.__flowStep.advance() moves the clock one frame and fires the timers due; .frame() runs the frames requested
-// (and syncs, unless .sync is set false: the debug step's no-sync pair).
+// and, in Chrome, syncs the GPU.
 export const STEPPER = String.raw`(() => {
   const g = globalThis, T0 = 1000, EPOCH = 1765000000000, FPS_MS = 1000 / 60;
   let T = T0;
@@ -87,9 +87,8 @@ export const STEPPER = String.raw`(() => {
     };
   }
   g.__flowStep = {
-    sync: true,
     advance() { T += FPS_MS; runTimers(); },
-    frame() { const fs = [...rafs.values()]; rafs.clear(); for (const f of fs) f(T); if (this.sync && GL2) syncGPU(); },
+    frame() { const fs = [...rafs.values()]; rafs.clear(); for (const f of fs) f(T); if (GL2) syncGPU(); },
     get T() { return T; }, get pending() { return rafs.size; },
   };
 })();`;
