@@ -11,6 +11,8 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import * as SET from '../../../experiments/13-flow-lab-set.mjs';
+import * as RECIPES from '../../../experiments/13-flow-lab-recipes.mjs';
+import * as SHADERS from '../../../experiments/13-flow-lab-shaders.mjs';
 
 const require = createRequire(import.meta.url);
 const Clock = require('../../../experiments/clock.js');
@@ -113,7 +115,7 @@ function load(src, o = {}) {
     setTimeout: () => 0, clearTimeout() {},
     Clock: { create: () => clock, qaEvents: () => [], beatGain: Clock.beatGain },
     AudioIn: { create: () => audio, qa() {} },
-    FlowLabSet: SET, __qa: {}, __panic: { calm: r => calm.push(r) }, __panicError: () => panicErrors.push(now) };
+    FlowLabSet: SET, FlowLabRecipes: RECIPES, FlowLabShaders: SHADERS, __qa: {}, __panic: { calm: r => calm.push(r) }, __panicError: () => panicErrors.push(now) };
   ctx.window = ctx;
   const winListeners = new Set();
   ctx.addEventListener = (ev, f, opt) => { const L = { ev, f }; winListeners.add(L); if (opt && opt.signal) opt.signal.addEventListener('abort', () => winListeners.delete(L)); };
