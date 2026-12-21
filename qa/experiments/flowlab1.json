@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "id": "13-flow-lab",
+  "page": "13-flow-lab",
+  "note": "Flow Lab's split, stage 1 (docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_ENGINE.md): the fixture and the proof's tests only (qa/runner/test/frozen-flow-lab.test.mjs and its record, flow-lab-proof-smoke.test.mjs). No page changes: the three show-set recipes with their set entries' own knobs, on the metronome (the box has no line input), load and draw without errors. Frame rate reported, not gated.",
+  "params": { "capture": "1", "beatKnob": "1", "clock": "metronome", "audio": "clock" },
+  "resolutions": ["1080p"],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    { "name": "ink", "params": { "preset": "ink", "curlKnob": "2", "fadeKnob": "3", "windKnob": "4" } },
+    { "name": "vortex", "params": { "preset": "vortex", "curlKnob": "2", "fadeKnob": "3" } },
+    { "name": "kh", "params": { "preset": "kh", "curlKnob": "2", "fadeKnob": "3" } }
+  ],
+  "values": { "pageErrors": "__qa.errors ? __qa.errors.length : -1" },
+  "gates": [
+    { "metric": "errors", "max": 0 },
+    { "metric": "value.pageErrors", "equals": 0, "name": "the page reports no error (__qa.errors)" }
+  ],
+  "record": { "stills": 1 },
+  "debug": { "console": true }
+}
