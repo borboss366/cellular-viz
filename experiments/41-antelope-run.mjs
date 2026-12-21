@@ -77,7 +77,17 @@ float moodW(int k) {
   int ia = int(a), ib = (ia + 1) % 3;
   return (k == ia ? 1.0 - f : 0.0) + (k == ib ? f : 0.0);
 }
-vec3 rimC() { vec3 c = vec3(0.0); for (int k = 0; k < 3; k++) c += moodW(k) * RIM_C[k]; return c; }
+// the moods crossfade in Oklab (skill, section 4: mixing in RGB gives muddy middles); linear sRGB in and out
+vec3 cbrt3(vec3 v) { return sign(v) * pow(abs(v), vec3(1.0 / 3.0)); }
+vec3 toLab(vec3 c) {
+  vec3 lms = cbrt3(mat3(0.4122214708, 0.2119034982, 0.0883024619, 0.5363325363, 0.6806995451, 0.2817188376, 0.0514459929, 0.1073969566, 0.6299787005) * c);
+  return mat3(0.2104542553, 1.9779984951, 0.0259040371, 0.7936177850, -2.4285922050, 0.7827717662, -0.0040720468, 0.4505937099, -0.8086757660) * lms;
+}
+vec3 fromLab(vec3 L) {
+  vec3 lms = mat3(1.0, 1.0, 1.0, 0.3963377774, -0.1055613458, -0.0894841775, 0.2158037573, -0.0638541728, -1.2914855480) * L;
+  return max(mat3(4.0767416621, -1.2684380046, -0.0041960863, -3.3077115913, 2.6097574011, -0.7034186147, 0.2309699292, -0.3413193965, 1.7076147010) * (lms * lms * lms), 0.0);
+}
+vec3 rimC() { vec3 c = vec3(0.0); for (int k = 0; k < 3; k++) c += moodW(k) * toLab(RIM_C[k]); return fromLab(c); }
 // how bright the sky is behind x: what lights a rim there (near the disc, strong; elsewhere a little)
 float behind(float x) {
   float s = 0.0;
@@ -109,9 +119,9 @@ vec3 sky(vec2 uv, float horizon) {
       float tw = 0.6 + 0.4 * sin(uTime * (1.0 + 3.0 * hh.y) + hh.x * 50.0);
       c += vec3(0.55, 0.6, 0.7) * 0.22 * tw * STARS[k] * cover(sd, 0.004) * smoothstep(0.15, 0.5, h) * (1.0 - disc);
     }
-    col += wk * c;
+    col += wk * toLab(c);
   }
-  return col;
+  return fromLab(col);
 }
 
 // ---- a baobab in its own units (its foot at 0, about 1 high): a fat bottle of a trunk, a flared foot, and a crown
@@ -168,13 +178,13 @@ float antelope(vec2 p, float ph, float amp, float pw, float horn, float mw) {   
   d = smin(d, sdCap(p, n1 - hd * 0.02, n1 + hd * 0.16, 0.055, 0.026), 0.025);
   // the ears, back from the crown; the horns, a lyre: up and back, the tips forward
   vec2 crown = n1 + up * 0.035;
-  d = min(d, sdCap(p, crown - hd * 0.02, crown - hd * 0.1 + up * 0.05, 0.02, 0.008));
+  d = min(d, sdCap(p, crown - hd * 0.02, crown - hd * 0.1 + up * 0.05, max(mw, 0.02), max(mw, 0.008)));
   vec2 h0 = crown + hd * 0.02, h1 = h0 + (up * 0.16 - hd * 0.07) * horn, h2 = h1 + (up * 0.08 + hd * 0.045) * horn;
   d = min(d, min(sdCap(p, h0, h1, max(mw, 0.013), max(mw, 0.009)), sdCap(p, h1, h2, max(mw, 0.009), max(mw, 0.004))));
   // the tail, up a little at the run
-  d = min(d, sdCap(p, vec2(-0.41, 0.06 - arch * 0.17), vec2(-0.48 - 0.02 * run, -0.03 - arch * 0.17 + 0.03 * run), 0.022, 0.01));
+  d = min(d, sdCap(p, vec2(-0.41, 0.06 - arch * 0.17), vec2(-0.48 - 0.02 * run, -0.03 - arch * 0.17 + 0.03 * run), max(mw, 0.022), max(mw, 0.01)));
   // the legs: a gallop (hind pair, then fore pair half a stride later, each pair a little apart), folded as they swing
-  // forward; in the pronk all four straight down, a little splayed
+  // forward; in the pronk tucked under the body, reaching out again only to land
   for (int j = 0; j < 4; j++) {
     bool fore = j >= 2;
     float off = fore ? (j == 2 ? 0.5 : 0.6) : (j == 0 ? 0.0 : 0.1), lt = T + TAU * off;
@@ -223,14 +233,15 @@ vec3 wheat(vec2 uv, float px, vec3 col, float off, float dx, float top, float tv
       float bx = (cc + 0.1 + 0.8 * h.x) * dx - off;   // the stalk's foot, on screen
       float ty = top + tv * (h.y - 0.5) - fr * tv * 0.55;
       float ssz = sz * (0.8 + 0.4 * h2.x) * (1.0 - 0.12 * fr);
-      // the sway: a slow wave along the field, the bar's gust rolling through, a lean of its own
-      float sway = uSway * (sin(uTime * 1.4 + id * 0.73 + lid + fr) + 0.5 * sin(uTime * 2.3 + id * 1.9)) + uGust.y * exp(-pow((bx - uGust.x) / 0.35, 2.0)) + 0.025 * (h.x - 0.5);
+      // the sway: a slow wave along the field, the bar's gust rolling through (it bends the wheat to the left, the way it rolls), a lean of its own
+      float sway = uSway * (sin(uTime * 1.4 + id * 0.73 + lid + fr) + 0.5 * sin(uTime * 2.3 + id * 1.9)) - uGust.y * exp(-pow((bx - uGust.x) / 0.35, 2.0)) + 0.025 * (h.x - 0.5);
       vec2 tip = vec2(bx + sway * 0.6, ty), mid = vec2(bx + sway * 0.2, ty - 0.25);
       vec2 base = vec2(bx, -1.3);
       float ds = min(sdSeg(uv, base, mid), sdSeg(uv, mid, tip)) - max(px, ssz * 0.045);   // two pixels wide at least (skill, section 3)
-      // the ear nods over (ripe), more in the wind: it hangs from the top of the stalk
+      // the ear nods over (ripe), downwind, more in the wind: it hangs from the top of the stalk. The wind blows
+      // right to left, with the gust and the herd, so the ears hang to the left (sway < 0 is downwind)
       vec2 dir = normalize(tip - mid);
-      vec2 ed = rot(dir, -(0.25 + 0.9 * h2.y + 3.0 * max(0.0, sway)));
+      vec2 ed = rot(dir, 0.25 + 0.9 * h2.y + 3.0 * max(0.0, -sway));
       vec2 nr = vec2(-ed.y, ed.x), ec = tip + ed * ssz * 0.55, e = uv - ec;
       vec2 q = vec2(dot(e, ed), dot(e, nr));
       float grains = 1.0 + 0.25 * sin(q.x / ssz * 24.0 + h.x * 6.0);
@@ -267,7 +278,7 @@ void main() {
   }
   // low hills, far off, a little lighter than the field (the air between)
   float hill = HZ + 0.035 + 0.06 * fbm(vec2((uv.x + uOff.w) * 0.9, 3.0));
-  vec3 skyLo = vec3(0.0); for (int k = 0; k < 3; k++) skyLo += moodW(k) * SKY_LO[k];
+  vec3 skyLo = vec3(0.0); for (int k = 0; k < 3; k++) skyLo += moodW(k) * toLab(SKY_LO[k]); skyLo = fromLab(skyLo);
   col = mix(col, skyLo * 0.22, cover(uv.y - hill, px));
   // the far field: below the horizon, rows of wheat too far to see a stalk, gold where the light comes through
   if (uv.y < HZ) {
