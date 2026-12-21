@@ -1,6 +1,6 @@
 ---
 name: webgl-scene
-description: Build or restyle a cellular-viz scene (raw WebGL2, no library) so it looks good on a projector and follows the repo's scene conventions. Read before writing any shader or scene module.
+description: Build or restyle a cellular-viz scene (three.js for objects, a camera and lights; raw WebGL2 for fields) so it looks good on a projector and follows the repo's scene conventions. Read before writing any shader or scene module.
 ---
 
 # Writing a scene for cellular-viz
@@ -27,6 +27,63 @@ is the look.
    the scene looks like with no beat at all.
 
 If you cannot write these, ask. Do not start.
+
+## 1a. Which tool: three.js or raw WebGL (the user, 21 Dec, #551)
+
+The test in #551 built the strawberry cake twice, ray-marched (35) and
+with three.js (42), and the user kept the three.js one. The rule that
+came out of it:
+
+- **Objects, pieces, characters, a camera and lights: three.js.** A
+  scene of things in a room (a cake, animals, props) is built with
+  meshes, materials, lights and shadows. `42-cake-three.mjs` is the
+  pattern.
+- **A field: raw WebGL2.** Fluids, cells, particles as a texture, a
+  full-screen pattern, feedback: one or more full-screen passes, with
+  the shared parts (#544). `24-paint-pour.mjs` is the pattern, and
+  section 4 is its technique sheet.
+- In between (a 2D silhouette scene drawn with distance fields, say),
+  raw WebGL stays fine; say in the PR which you chose and why.
+
+**three.js, the house way** (each line a mistake made in #551; the
+whole list is the log on #552):
+
+- One pinned release, copied flat into `experiments/vendor/`
+  (`three.module.js`, `three.core.js`, `three.LICENSE`), its version in
+  the scene's header. Nothing fetched at show time. The stage's server
+  (`qa/conduct-serve.mjs`) serves only the folders in
+  `EXPERIMENT_DIRS`: a deeper path is a 404 on the stage while every
+  local server shows it working. Add-ons only if copied the same way.
+- Check every API against the vendored file, not memory: constants
+  survive their removal (`PCFSoftShadowMap` in r187 only warns), and a
+  render target is not an `Object3D` (no `userData`).
+- It renders into the host's context:
+  `new WebGLRenderer({ canvas: gl.canvas, context: gl })`. The host owns
+  the loop, the size and the clock: no `setAnimationLoop`,
+  `setSize(w, h, false)`, no `Math.random` or wall-clock time.
+- Colour on purpose: three tone-maps and encodes only when it draws to
+  the canvas, never into a target. Render the scene linear into a
+  half-float target and do your own final pass (its tone-mapping and
+  colour-space chunks, the vignette, the ±0.5/255 dither). State the
+  output colour space and tone mapping in the header.
+- three lights every object with every light (no light linking). A rim
+  light behind the subject glares on a glossy floor; split the draw by
+  camera layers, or give the floor a material with no specular.
+- Faces: wind them outward and draw them single-sided; `DoubleSide`
+  flips a back face's normal and lights it from inside.
+- `renderer.dispose()` does not free everything (its scratch
+  framebuffers and textures, shaders of programs never drawn with).
+  Track the context's `create*`/`delete*` while the scene lives and
+  free what is left in `dispose`; another scene must draw on the same
+  context after it. An `init` that throws frees what it made, since the
+  host skips `dispose` then. A `compileAsync` answer that arrives after
+  a dispose or a new init is dropped.
+- Check the render target's framebuffer completeness yourself (three
+  never does) and fail into the panic path.
+- Cost: the box's GPU gate is 7 ms at 1440p. Default to half render
+  scale through `HOST.detail` (`['renderScale', 0.25, 1, 0.5, 'real']`),
+  as 35 and 42 do; 42 at full scale with 4× MSAA and four passes was
+  11 ms, at half scale 3.2 ms.
 
 ## 2. House conventions (copy the wiring, do not invent it)
 
