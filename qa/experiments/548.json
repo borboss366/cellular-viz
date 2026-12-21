@@ -1,0 +1,334 @@
+{
+  "version": 1,
+  "id": "41-antelope-run",
+  "page": "scene",
+  "note": "41 Antelope Run, on the scene host: scene.html?s=41-antelope-run, knobs beat 1, leap 2, wind 3 (the box has no controller: the variants set them through ?leap= / ?wind=). A herd of ten springbok in two rows galloping right through a wheat field (one stride a beat), in silhouette against a low sun, parallax wheat in front. Each kick sends two up in a pronk (by turns), the whole herd on every fourth downbeat; landings throw up lit dust; a gust rolls through the wheat each bar; the light moves sunset, dusk, moonlight a section each; a baobab now and then at the far edge of the field (one from the start), a flock of birds crossing the sky now and then (the first after 1 s). leap holds the whole herd mid-pronk (?qaPronk=0.5); dusk and moon hold the light (?qaMood=1, 2). Stills: both ends of the beat, leap and wind knobs, no-beat (?qaConfidence=0). Shared passes: the defaults only (g1). The default pass is off because scene.html with no ?s= is not a scene.",
+  "params": {
+    "s": "41-antelope-run",
+    "capture": "1",
+    "labels": "0",
+    "seed": "1",
+    "beatKnob": "1",
+    "leapKnob": "2",
+    "windKnob": "3"
+  },
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "g1",
+      "params": {}
+    },
+    {
+      "name": "g0",
+      "params": {
+        "beatGain": 0
+      }
+    },
+    {
+      "name": "g3",
+      "params": {
+        "beatGain": 3
+      }
+    },
+    {
+      "name": "nobeat",
+      "params": {
+        "qaConfidence": 0
+      }
+    },
+    {
+      "name": "leap0",
+      "params": {
+        "leap": 0
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "leap1",
+      "params": {
+        "leap": 1
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "wind0",
+      "params": {
+        "wind": 0
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "wind1",
+      "params": {
+        "wind": 1
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "leap",
+      "params": {
+        "qaPronk": 0.5
+      }
+    },
+    {
+      "name": "dusk",
+      "params": {
+        "qaMood": 1
+      }
+    },
+    {
+      "name": "moon",
+      "params": {
+        "qaMood": 2
+      }
+    }
+  ],
+  "shared": {
+    "variants": [
+      "g1"
+    ],
+    "default": false
+  },
+  "values": {
+    "g": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
+    "w": "__qa.herd && __qa.herd.w !== undefined && __qa.herd.w !== null ? __qa.herd.w : -1",
+    "kicks": "__qa.herd && __qa.herd.kicks !== undefined && __qa.herd.kicks !== null ? __qa.herd.kicks : -1",
+    "kicksFromEnergy": "__qa.herd && __qa.herd.kicksFromEnergy !== undefined && __qa.herd.kicksFromEnergy !== null ? __qa.herd.kicksFromEnergy : -1",
+    "leaps": "__qa.herd && __qa.herd.leaps !== undefined && __qa.herd.leaps !== null ? __qa.herd.leaps : -1",
+    "landings": "__qa.herd && __qa.herd.landings !== undefined && __qa.herd.landings !== null ? __qa.herd.landings : -1",
+    "herdLeaps": "__qa.herd && __qa.herd.herdLeaps !== undefined && __qa.herd.herdLeaps !== null ? __qa.herd.herdLeaps : -1",
+    "airPeak": "__qa.herd && __qa.herd.airPeak !== undefined && __qa.herd.airPeak !== null ? __qa.herd.airPeak : -1",
+    "liftPeak": "__qa.herd && __qa.herd.liftPeak !== undefined && __qa.herd.liftPeak !== null ? __qa.herd.liftPeak : -1",
+    "speed": "__qa.herd && __qa.herd.speed !== undefined && __qa.herd.speed !== null ? __qa.herd.speed : -1",
+    "strideHz": "__qa.herd && __qa.herd.strideHz !== undefined && __qa.herd.strideHz !== null ? __qa.herd.strideHz : -1",
+    "plan": "__qa.herd && __qa.herd.plan !== undefined && __qa.herd.plan !== null ? __qa.herd.plan : -1",
+    "sway": "__qa.herd && __qa.herd.sway !== undefined && __qa.herd.sway !== null ? __qa.herd.sway : -1",
+    "gust": "__qa.herd && __qa.herd.gust !== undefined && __qa.herd.gust !== null ? __qa.herd.gust : -1",
+    "mood": "__qa.herd && __qa.herd.mood !== undefined && __qa.herd.mood !== null ? __qa.herd.mood : -1",
+    "herd": "__qa.herd && __qa.herd.herd !== undefined && __qa.herd.herd !== null ? __qa.herd.herd : -1",
+    "liftCap": "__qa.comfort ? __qa.comfort.LIFT_MAX : -1",
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
+    "trees": "__qa.herd && __qa.herd.trees !== undefined && __qa.herd.trees !== null ? __qa.herd.trees : -1",
+    "flocks": "__qa.herd && __qa.herd.flocks !== undefined && __qa.herd.flocks !== null ? __qa.herd.flocks : -1"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.capture",
+      "equals": 1,
+      "name": "capture=1: the capture layout is on"
+    },
+    {
+      "metric": "value.g",
+      "equals": 0,
+      "variant": "g0",
+      "name": "?beatGain=0: g 0"
+    },
+    {
+      "metric": "value.g",
+      "equals": 3,
+      "variant": "g3",
+      "name": "?beatGain=3: g 3 (the top of the beat knob)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "nobeat",
+        "leap0",
+        "leap1",
+        "wind0",
+        "wind1",
+        "leap",
+        "dusk",
+        "moon"
+      ],
+      "name": "no knob turned: g 1"
+    },
+    {
+      "metric": "value.herd",
+      "equals": 10,
+      "name": "ten antelopes, two rows"
+    },
+    {
+      "metric": "value.kicks",
+      "min": 8,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "leap0",
+        "leap1",
+        "wind0",
+        "wind1",
+        "leap",
+        "dusk",
+        "moon"
+      ],
+      "name": "the clock's kicks reach the scene"
+    },
+    {
+      "metric": "value.leaps",
+      "min": 8,
+      "variant": [
+        "g1",
+        "g3",
+        "wind0",
+        "wind1",
+        "dusk",
+        "moon"
+      ],
+      "name": "the kicks send antelopes up (two a kick at the default)"
+    },
+    {
+      "metric": "value.leaps",
+      "min": 1,
+      "variant": "leap0",
+      "name": "leap 0: one a bar"
+    },
+    {
+      "metric": "value.leaps",
+      "min": 40,
+      "variant": "leap1",
+      "name": "leap 1: the whole herd on every kick"
+    },
+    {
+      "metric": "value.leaps",
+      "equals": 0,
+      "variant": "g0",
+      "name": "g 0: no leaps"
+    },
+    {
+      "metric": "value.landings",
+      "min": 4,
+      "variant": [
+        "g1",
+        "g3",
+        "leap1"
+      ],
+      "name": "they land again (and throw up dust)"
+    },
+    {
+      "metric": "value.plan",
+      "equals": 0,
+      "variant": "leap0",
+      "name": "leap knob at 0: none off the downbeat"
+    },
+    {
+      "metric": "value.plan",
+      "equals": 10,
+      "variant": "leap1",
+      "name": "leap knob at 1: the whole herd"
+    },
+    {
+      "metric": "value.plan",
+      "equals": 2,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "wind0",
+        "wind1",
+        "leap",
+        "dusk",
+        "moon"
+      ],
+      "name": "leap knob untouched: two a kick"
+    },
+    {
+      "metric": "value.liftPeak",
+      "max": 1,
+      "variant": [
+        "g1",
+        "g3",
+        "leap1"
+      ],
+      "name": "a leap stays under its cap (LIFT_MAX 1 body height)"
+    },
+    {
+      "metric": "value.liftPeak",
+      "min": 0.3,
+      "variant": [
+        "g1",
+        "g3",
+        "leap1",
+        "leap"
+      ],
+      "name": "they leap (or ?qaPronk holds them up)"
+    },
+    {
+      "metric": "value.sway",
+      "equals": 0,
+      "variant": "wind0",
+      "name": "wind knob at 0: still air"
+    },
+    {
+      "metric": "value.sway",
+      "equals": 0.09,
+      "variant": "wind1",
+      "name": "wind knob at 1: a gale"
+    },
+    {
+      "metric": "value.sway",
+      "equals": 0.035,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "leap0",
+        "leap1",
+        "leap",
+        "dusk",
+        "moon"
+      ],
+      "name": "wind knob untouched: a sway of 0.035"
+    },
+    {
+      "metric": "value.strideHz",
+      "min": 1.9,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "leap0",
+        "leap1"
+      ],
+      "name": "a stride a beat at 120 bpm (the herd runs with the tempo)"
+    },
+    {
+      "metric": "value.mood",
+      "equals": 1,
+      "variant": "dusk",
+      "name": "?qaMood=1: dusk"
+    },
+    {
+      "metric": "value.trees",
+      "min": 1,
+      "name": "a baobab on the field (the user, 17 Dec: \"an occasional baobab tree that they pass\")"
+    },
+    {
+      "metric": "value.flocks",
+      "min": 1,
+      "name": "a flock crosses the sky (the user, 17 Dec: \"some occasional birds\")"
+    }
+  ],
+  "testSet": {
+    "name": "Antelope Run",
+    "page": "scene.html",
+    "query": {
+      "s": "41-antelope-run",
+      "leapKnob": "2",
+      "windKnob": "3"
+    }
+  }
+}
