@@ -6,7 +6,7 @@
 <title>sets</title>
 <!--
   The sets page (docs/CELLULAR_VIZ_BRIEF_SETS.md, "The page: sets.html", stage 4): pick, order, save, pin. For
-  preparing, opened from the conductor and the monitor ("Sets"); not used during a show. No mapping here (stage 5).
+  preparing, opened from the conductor and the monitor ("Sets"); not used during a show. The mapping: stage 5, below.
   Logic: sets-page.mjs (node's tests run it). The page writes no file: it asks the page server (qa/conduct-serve.mjs)
   through GET /api/sets, GET|PUT /api/sets/<name>, POST /api/sets/<name>/use, and reads /api/pin for the pin line.
   - Left: the catalogue (scenes.json) as cards: still, title, one line, "not seen". Search; "not seen" filter. A
@@ -27,11 +27,15 @@
     nothing), the pin command to copy (the page never pins: no git from a browser click). "*" marks unsaved changes.
   - Under a pin the page is read-only and says so. With no page server (a static server, the box's QA): the cards and
     the preview only, and the set is read-only too (nothing could be saved).
+  - Print (stage 6, set-guide.mjs): the set as a sheet to play from, in place of the page until Back: the steps to play
+    it in its order on the controller (odd scenes on slot A, even on B), the presses that reach each scene from either
+    slot's start, and each scene's controls as written on the device. Cmd+P prints it (black on white); the page
+    never opens the print dialog itself. It shows the set as it is on the page, saved or not, and under a pin too.
   ?preview=<scene id>: open that scene's preview on load. ?set=<name>: load that set (else the set in use).
-  ?open=<n>: open the set's n-th entry (1 = the first) on load.
+  ?open=<n>: open the set's n-th entry (1 = the first) on load. ?sheet=1: show the sheet on load.
   __qa.sets = { cards, shown, plain, broken, loaded, preview: { url, frames, shown }, heard, server, pinned, readOnly, set,
   entries, dirty, mapProblems, entry: null | { s, fixed, note, cells, placed, labeled, layout, problems, outside, menus,
-  menusOn, map } } (loaded: the shown cards' stills that loaded; heard: messages this page heard on the show's clock channel, cellular-viz-clock).
+  menusOn, map }, sheet: null | { steps, rows, scenes: [{ title, slot, fixed, lines }] } } (loaded: the shown cards' stills that loaded; heard: messages this page heard on the show's clock channel, cellular-viz-clock).
   Plain ASCII only (#205).
 -->
 <style>
@@ -106,6 +110,20 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 520px)
 #mapWarn { color: #f3a6a6; }
 #setList li.open { border-color: #5b86b5; background: #202838; }
 #setList .x.bad { color: #f3a6a6; }
+#sheet { padding: 12px 16px; max-width: 820px; }
+#sheet h1 { font-size: 20px; margin: 8px 0 2px; } #sheet h2 { font-size: 16px; margin: 16px 0 4px; }
+#sheet .hint, #sheetNote { color: #99a; margin: 2px 0 6px; }
+#sheetSteps li { margin: 3px 0; }
+#sheetTable { border-collapse: collapse; width: 100%; } #sheetTable th, #sheetTable td { border-bottom: 1px solid #2a303a; padding: 3px 6px; text-align: left; overflow-wrap: anywhere; }
+#sheetControls .sc { margin: 8px 0; break-inside: avoid; } #sheetControls .sc ul { margin: 2px 0; padding-left: 18px; columns: 2; }
+#sheetControls .k { color: #99a; }
+body[data-view="sheet"] > :not(#sheet):not(script) { display: none !important; }
+@media print {
+  html, body { background: #fff; color: #000; font-size: 12px; }
+  #sheet .hint, #sheetNote, #sheetControls .k { color: #333; }
+  #sheetTable th, #sheetTable td { border-color: #bbb; }
+  .noprint { display: none !important; }
+}
 @media (max-width: 900px) {
   main { grid-template-columns: minmax(0, 1fr); padding: 8px; }
   #tabs { display: flex; gap: 6px; padding: 8px 8px 0; }
@@ -117,6 +135,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 520px)
   #setList button { padding: 8px 12px; }
   #setList li { flex-wrap: wrap; }   /* a row with an option (Flow Lab's preset) is wider than a phone: its buttons go under, together */
   #pinCmd { flex: 1 1 100%; }
+  #sheetControls .sc ul { columns: 1; }
 }
 </style>
 </head>
@@ -130,6 +149,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 520px)
     <button id="save" class="main">Save</button>
     <input id="asName" size="12" placeholder="new name" spellcheck="false" autocomplete="off"><button id="saveAs">Save as</button>
     <button id="use" title="the slots take this set at their next step; unsaved changes are saved first">Use it now</button>
+    <button id="print" title="the set as a sheet to play from: the steps, the presses, the controls (Cmd+P prints it)">Print</button>
     <span id="mapWarn"></span>
   </div>
   <div class="row" id="pinRow">
@@ -166,12 +186,27 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 520px)
   </div>
   <div id="entryProblems"></div>
 </section>
+<section id="sheet" hidden>
+  <div class="row noprint" style="justify-content: space-between"><span>Cmd+P prints this sheet</span><button id="sheetBack">Back</button></div>
+  <h1 id="sheetTitle"></h1>
+  <div id="sheetNote"></div>
+  <h2>Play it in order</h2>
+  <p class="hint">Slot A: upper buttons 3 back, 4 forward, fader 1 its level. Slot B: 7 back, 8 forward, fader 5. The controller's display names the scene a slot steps to.</p>
+  <ol id="sheetSteps"></ol>
+  <h2>Jump to a scene</h2>
+  <p class="hint">The presses from where each slot starts (A on the 1st scene, B on the 2nd). From anywhere else: the display counts, keep pressing until it names the scene.</p>
+  <table id="sheetTable"><thead><tr><th>#</th><th>scene</th><th>slot A</th><th>slot B</th></tr></thead><tbody></tbody></table>
+  <h2>The controls</h2>
+  <p class="hint">Each scene on the slot it plays on in the steps above. The lower buttons are the scene page's (Page down).</p>
+  <div id="sheetControls"></div>
+</section>
 <div id="kept" hidden><div class="row" style="justify-content: space-between"><span>Kept seen: the line for the pull request (this page changes nothing)</span><button id="keptClose">Close</button></div><textarea id="keptText" readonly></textarea></div>
 <div id="msgs"></div>
 <script src="pin-line.js"></script>
 <script type="module">
 import * as P from './sets-page.mjs';
 import * as MAP from './sets-map.mjs';
+import * as G from './set-guide.mjs';
 const $ = id => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
 const st = { catalogue: null, show: null, cards: [], server: false, pinned: false, pinName: null, inUse: null, sets: [],
@@ -245,7 +280,7 @@ function drawSet() {
     nm.onclick = () => { openEntry(e.key); if (e.card) play(e.card, e.entry.options); };
     if (e.key === st.open) li.classList.add('open');
     li.append(n, h, nm);
-    if (e.entry.map) { const x = document.createElement('span'); x.className = 'x' + (entryProblems(e).length ? ' bad' : ''); x.textContent = 'map'; x.title = JSON.stringify(e.entry.map); li.appendChild(x); }
+    if (e.entry.map !== undefined) { const x = document.createElement('span'); x.className = 'x' + (entryProblems(e).length ? ' bad' : ''); x.textContent = 'map'; x.title = JSON.stringify(e.entry.map); li.appendChild(x); }
     const choices = e.card ? e.card.choices : [];
     for (const c of choices) {
       const sel = document.createElement('select'); sel.disabled = ro;
@@ -284,6 +319,8 @@ function drawSet() {
 // the problems with an entry's map, as the server would refuse them (sets.mjs checkMap, through sets-map.mjs view)
 function entryProblems(e) {
   if (!e || e.entry.map === undefined) return [];
+  // #549 review: a hand-written "map": null is refused by the server (sets.mjs checkSet), so Save is off here too
+  if (!e.entry.map || typeof e.entry.map !== 'object' || Array.isArray(e.entry.map)) return ['map: an object like { "knob2": "speed" }'];
   if (!MAP.remappable(e.card)) return ['a fixed scene takes no map (it is not on the scene host, or declares no controls)'];
   return MAP.view(e.card.controls, e.entry.map).problems;
 }
@@ -345,6 +382,7 @@ function drawHead() {
   $('save').title = m && m.name === 'show' ? 'show is experiments/set.json: save it under another name (Save as)' : '';
   $('saveAs').disabled = $('asName').disabled = ro || !can;
   $('use').disabled = !st.server || !m || (!m.from && !m.dirty);
+  $('print').disabled = !m || !m.entries.length;
   const bad = mapProblems();
   if (bad.length) { $('save').disabled = $('saveAs').disabled = $('use').disabled = true; }
   $('mapWarn').textContent = bad.length ? `Save is off: the map of ${bad.map(x => `${x.i + 1}. ${x.e.card ? x.e.card.title : x.e.entry.s}`).join(', ')} has a problem` : '';
@@ -383,6 +421,34 @@ async function pinLine() {
   catch (e) { $('pinInfo').textContent = ''; }
 }
 
+// ---------- stage 6: the sheet to play from ----------
+function sheetData() {
+  const es = st.model ? st.model.entries : [], titles = G.slotNames(es, { from: st.model.from, dirty: st.model.dirty, show: st.show, catalogue: st.catalogue }), steps = G.guide(titles);
+  return { steps: steps.map(x => G.stepText(x, titles.length)), rows: G.table(titles),
+    scenes: steps.map((x, k) => { const lines = G.controlLines(es[k].card, es[k].entry.map, x.slot); return { title: x.title, slot: x.slot, fixed: !lines, lines: lines || [] }; }) };
+}
+function drawSheet() {
+  const m = st.model, d = sheetData(), el = (tag, text, cls) => { const x = document.createElement(tag); if (text !== undefined) x.textContent = text; if (cls) x.className = cls; return x; };
+  $('sheetTitle').textContent = `${m.name || m.from || 'the set'}: ${d.steps.length} scene${d.steps.length === 1 ? '' : 's'}`;
+  $('sheetNote').textContent = [st.pinName ? `served from the pin ${st.pinName}` : '', m.dirty ? 'not saved yet: this is the set as it is on the page' : ''].filter(Boolean).join('. ');
+  $('sheetSteps').replaceChildren(...d.steps.map(t => el('li', t)));
+  $('sheetTable').tBodies[0].replaceChildren(...d.rows.map(r => {
+    const tr = el('tr'); for (const t of [r.scene, r.title, G.pressText(r.A), G.pressText(r.B)]) tr.append(el('td', String(t))); return tr;
+  }));
+  $('sheetControls').replaceChildren(...d.scenes.map((s, k) => {
+    const box = el('div', undefined, 'sc'); box.append(el('strong', `${k + 1}. ${s.title}`), el('span', ` on slot ${s.slot}`, 'k'));
+    if (s.fixed) box.append(el('div', 'fixed layout: the scene\'s own knobs', 'k'));
+    else if (!s.lines.length) box.append(el('div', 'no controls', 'k'));
+    else { const ul = el('ul'); for (const l of s.lines) ul.append(el('li', `${l.device}: ${l.label}${l.moved ? ' (moved)' : ''}`)); box.append(ul); }
+    return box;
+  }));
+}
+function showSheet(on) {
+  document.body.dataset.view = on ? 'sheet' : '';
+  $('sheet').hidden = !on;
+  if (on) { drawSheet(); window.scrollTo(0, 0); }
+}
+
 // ---------- buttons ----------
 $('search').oninput = drawCards; $('notSeen').onchange = drawCards;
 $('stop').onclick = () => { st.preview.stop(); st.previewId = null; $('previewName').textContent = 'no preview'; $('stop').disabled = true; drawCards(); };
@@ -410,6 +476,8 @@ $('use').onclick = async () => {
 };
 const copy = async el => { el.select(); try { await navigator.clipboard.writeText(el.value); say('copied'); } catch (e) { say('selected: copy it with Cmd+C'); } };
 $('copyPin').onclick = () => copy($('pinCmd'));
+$('print').onclick = () => showSheet(true);
+$('sheetBack').onclick = () => showSheet(false);
 $('keptClose').onclick = () => { $('kept').hidden = true; };
 $('entryClose').onclick = () => { st.open = null; drawSet(); };
 for (const s of ['A', 'B']) $('slot' + s).onclick = () => { st.slot = s; $('slotA').classList.toggle('on', s === 'A'); $('slotB').classList.toggle('on', s === 'B'); drawEntry(); };
@@ -423,7 +491,7 @@ Object.defineProperty(window.__qa, 'sets', { configurable: true, enumerable: tru
   preview: { url: st.preview ? st.preview.url : null, frames: document.querySelectorAll('#previewBox iframe').length, shown: st.preview ? st.preview.shown : 0 },
   heard: st.heard, server: st.server, pinned: st.pinned, readOnly: !!(st.model && st.model.readOnly),
   set: st.model ? st.model.from : null, entries: st.model ? st.model.entries.length : 0, dirty: !!(st.model && st.model.dirty),
-  mapProblems: mapProblems().length, entry: qaEntry() }) });
+  mapProblems: mapProblems().length, entry: qaEntry(), sheet: $('sheet').hidden ? null : sheetData() }) });
 // the open entry as drawn: labeled counts the picture's cells whose written label is the label layoutOf puts there
 function qaEntry() {
   const es = st.model ? st.model.entries : [], e = es.find(x => x.key === st.open);
@@ -454,7 +522,8 @@ function qaEntry() {
   await loadSet(first);
   const o = parseInt(qs.get('open'), 10), oe = st.model.entries[o - 1];
   if (oe) openEntry(oe.key);
-  pinLine();
+  await pinLine();
+  if (qs.get('sheet') === '1') showSheet(true);
   const pv = qs.get('preview'), c = pv && st.cards.find(x => x.id === pv);
   if (c) play(c);
 })();

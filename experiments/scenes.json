@@ -1566,6 +1566,76 @@
       "still": "stills/39-psy-pulse.jpg"
     },
     {
+      "id": "40-hoop-masks",
+      "layout": "host",
+      "page": "scene.html",
+      "query": {
+        "s": "40-hoop-masks"
+      },
+      "title": "Hoop Masks",
+      "line": "arctic dance masks of carved wood: a face plate set inside one or two wooden hoops, sticks out from the outer hoop with a feather on each, a split face painted…",
+      "controls": [
+        {
+          "name": "beat",
+          "label": "beat strength",
+          "kind": "range",
+          "default": 0.5,
+          "on": [
+            "fader2"
+          ]
+        },
+        {
+          "name": "paint",
+          "label": "paint",
+          "kind": "range",
+          "default": 0.5,
+          "on": [
+            "knob1"
+          ]
+        },
+        {
+          "name": "sway",
+          "label": "sway",
+          "kind": "range",
+          "default": 0.5,
+          "on": [
+            "knob2"
+          ]
+        },
+        {
+          "name": "intensity",
+          "label": "intensity",
+          "kind": "range",
+          "default": 0.5,
+          "on": [
+            "knob3"
+          ]
+        },
+        {
+          "name": "repaint",
+          "label": "repaint all",
+          "kind": "action",
+          "on": [
+            "button1"
+          ]
+        }
+      ],
+      "options": [
+        {
+          "name": "seed",
+          "type": "long",
+          "default": 1
+        },
+        {
+          "name": "renderScale",
+          "type": "float",
+          "default": 0.5
+        }
+      ],
+      "seen": false,
+      "still": "stills/40-hoop-masks.jpg"
+    },
+    {
       "id": "42-cake-three",
       "layout": "host",
       "page": "scene.html",
