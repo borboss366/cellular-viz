@@ -128,105 +128,35 @@ function chromeSetup(pw) {
   return { env, args: ['--use-angle=gl-egl', '--ignore-gpu-blocklist', '--enable-gpu-rasterization'], exe: headlessShell(pw.chromium.executablePath()), notes };
 }
 
-// ---------------------------------------------------------------- [DEBUG-fl58] the box's before != after (f4fd784)
-// A debug step, not part of the net: vortex rendered several times, the same files against themselves, each frame
-// 1..60 compared (the GL call stream as the page made it, the canvas, the velocity texture), printed as "# " lines.
-// It never fails the test. Runs (vortex, 60 frames; one page at a time, closed before the next, as the net does):
-//   browser 1: b1 before, b2 before, a1 after, a2 after (every frame read), b5 before (read at frame 60 only, as the net)
-//   browser 2 (fresh): b3 before
-// Hypotheses (report: ~/cv-phone/hc-tasks/flowlab1-report.md) and what tells them apart:
-//   1 GPU state left by the previous page: b1 != b2 but b1 == b3 (both a fresh browser's first page), calls equal
-//   2 the GPU/driver does not repeat: every pair differs, b1 != b3 too, calls equal
-//   3 a real-time path left in Chrome: the call streams differ (the first differing call is printed)
-//   4 a texture read before it is written: differs from frame 1 in vel, calls equal
-//   5 a read-back race: per-frame pairs equal but b5 != b1 at 60, or two reads of one frame differ
-const DEBUG_GL = String.raw`(() => {
-  const P = WebGL2RenderingContext.prototype, ids = new WeakMap();
-  let nid = 0;
-  const fnv = u8 => { let h = 0x811c9dc5; for (let i = 0; i < u8.length; i++) { h ^= u8[i]; h = Math.imul(h, 16777619); } return (h >>> 0).toString(16); };
-  const id = x => { if (!ids.has(x)) ids.set(x, (x.constructor && x.constructor.name || 'o') + '#' + (++nid)); return '@' + ids.get(x); };
-  const ser = x => {
-    if (x === null || x === undefined) return String(x);
-    const t = typeof x;
-    if (t === 'number') return Object.is(x, -0) ? '-0' : String(x);
-    if (t === 'boolean') return String(x);
-    if (t === 'string') return x.length > 48 ? 'str[' + x.length + ']#' + fnv(new TextEncoder().encode(x)) : JSON.stringify(x);   // shader sources by hash
-    if (ArrayBuffer.isView(x)) return x.constructor.name + '[' + x.length + ']#' + fnv(new Uint8Array(x.buffer, x.byteOffset, x.byteLength));
-    if (Array.isArray(x)) return '[' + x.map(ser).join(',') + ']';
-    return id(x);
-  };
-  const D = window.__dbg = { on: true, frames: [[]], mark() { this.frames.push([]); }, fnv };
-  for (const k of Object.getOwnPropertyNames(P)) {
-    const d = Object.getOwnPropertyDescriptor(P, k);
-    if (!d || typeof d.value !== 'function' || k === 'constructor') continue;
-    const f = d.value;
-    P[k] = function (...a) {
-      const r = f.apply(this, a);
-      if (D.on) D.frames[D.frames.length - 1].push(k + '(' + a.map(ser).join(',') + ')' + (r && typeof r === 'object' && !ArrayBuffer.isView(r) ? '=' + id(r) : ''));
-      return r;
-    };
-  }
-})();`;
-// in the page: one frame, then (every frame, or at the last) the canvas and F.vel.a read back, hashed; recording off
-const DBG_STEP = ({ to, every }) => {
-  const out = [];
-  for (let i = __dbg.frames.length; i <= to; i++) {
-    __dbg.mark(); __flowStep.advance(); __flowStep.frame();
-    if (!every && i < to) { out.push(null); continue; }
-    __dbg.on = false;
-    const g = gl, fb = g.getParameter(g.FRAMEBUFFER_BINDING), w = g.drawingBufferWidth, h = g.drawingBufferHeight;
-    const px = new Uint8Array(w * h * 4), px2 = new Uint8Array(w * h * 4);
-    g.bindFramebuffer(g.FRAMEBUFFER, null); g.readPixels(0, 0, w, h, g.RGBA, g.UNSIGNED_BYTE, px); g.readPixels(0, 0, w, h, g.RGBA, g.UNSIGNED_BYTE, px2);
-    const vel = readTarget(F.vel.a);
-    g.bindFramebuffer(g.FRAMEBUFFER, fb);
-    const c1 = __dbg.fnv(px), c2 = __dbg.fnv(px2);
-    out.push({ canvas: c1, reread: c1 === c2, vel: __dbg.fnv(new Uint8Array(vel.buffer)) });
-    __dbg.on = true;
-  }
-  return out;
+// ---------------------------------------------------------------- [DEBUG-fl58] the box's before != after
+// A debug step for one more box run, not part of the net, never failing the test. fd8189a showed the cause: without a
+// GPU sync after each frame the AMD result depends on timing (flow-lab-proof-lib.mjs STEPPER now syncs). This shows the
+// sync is what makes it repeat at the net's own size: vortex to frame 60 at 1920x1080, read only there as the net
+// reads; before x2 and after x2 with the sync, and a before pair without it; the canvas and velocity hashes per run.
+const DBG_RUN = ({ sync }) => {
+  __flowStep.sync = sync;
+  for (let i = 1; i <= 60; i++) { __flowStep.advance(); __flowStep.frame(); }
+  const g = gl, fb = g.getParameter(g.FRAMEBUFFER_BINDING), w = g.drawingBufferWidth, h = g.drawingBufferHeight, px = new Uint8Array(w * h * 4);
+  g.bindFramebuffer(g.FRAMEBUFFER, null); g.readPixels(0, 0, w, h, g.RGBA, g.UNSIGNED_BYTE, px);
+  const vel = new Uint8Array(readTarget(F.vel.a).buffer);
+  g.bindFramebuffer(g.FRAMEBUFFER, fb);
+  const fnv = u8 => { let x = 0x811c9dc5; for (let i = 0; i < u8.length; i++) { x ^= u8[i]; x = Math.imul(x, 16777619); } return (x >>> 0).toString(16); };
+  return { size: [w, h], canvas: fnv(px), vel: fnv(vel) };
 };
-async function dbgRun(browser, url, every) {
-  const context = await browser.newContext({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 1 });
-  try {
-    await context.addInitScript(STEPPER); await context.addInitScript(DEBUG_GL);
-    const page = await context.newPage(), errors = [];
-    page.on('pageerror', e => errors.push(String(e && e.message || e)));
-    await page.goto(url, { timeout: 30e3 });
-    const ext = await page.evaluate(() => ({ float: ['EXT_color_buffer_float', 'OES_texture_float_linear', 'EXT_float_blend', 'EXT_color_buffer_half_float'].filter(n => gl.getSupportedExtensions().includes(n)),
-      dpr: devicePixelRatio, size: [gl.drawingBufferWidth, gl.drawingBufferHeight] }));
-    const reads = await page.evaluate(DBG_STEP, { to: 60, every });
-    const calls = await page.evaluate(() => __dbg.frames.map(f => f.map(c => c.length > 240 ? c.slice(0, 240) + '…' : c)));
-    return { reads, calls, ext, errors };
-  } finally { await context.close().catch(() => {}); }
-}
-async function debugSelfCheck(pw, cs, base, say) {
-  const t0 = Date.now(), q = CASES.find(c => c.name === 'vortex').query;
-  const launch = () => pw.chromium.launch({ headless: true, env: cs.env, args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required', ...cs.args], ...(cs.exe ? { executablePath: cs.exe } : {}) });
-  const R = {}, b1 = await launch(), b2 = await launch();
-  try {
-    R.b1 = await dbgRun(b1, `${base('before')}/${PAGE}${q}`, true);
-    R.b2 = await dbgRun(b1, `${base('before')}/${PAGE}${q}`, true);
-    R.a1 = await dbgRun(b1, `${base('after')}/${PAGE}${q}`, true);
-    R.a2 = await dbgRun(b1, `${base('after')}/${PAGE}${q}`, true);
-    R.b5 = await dbgRun(b1, `${base('before')}/${PAGE}${q}`, false);
-    R.b3 = await dbgRun(b2, `${base('before')}/${PAGE}${q}`, true);
-  } finally { await b1.close().catch(() => {}); await b2.close().catch(() => {}); }
-  const D = m => say(`[DEBUG-fl58] ${m}`);
-  D(`vortex ${q}, 60 frames, 6 runs in ${((Date.now() - t0) / 1000).toFixed(1)} s; ext ${JSON.stringify(R.b1.ext)}; errors ${JSON.stringify(Object.fromEntries(Object.entries(R).map(([k, r]) => [k, r.errors.length])))}`);
-  for (const [k, r] of Object.entries(R)) D(`${k}: init calls ${r.calls[0].length}, calls per frame 1..5 ${r.calls.slice(1, 6).map(f => f.length).join('/')}, reread differs at ${r.reads.map((x, i) => (x && !x.reread ? i + 1 : 0)).filter(Boolean).join(',') || 'none'}`);
-  const firstDiff = (x, y, f) => { for (let i = 1; i <= 60; i++) { const a = f(x, i), b = f(y, i); if (a !== undefined && b !== undefined && a !== b) return i; } return 'none'; };
-  for (const [x, y] of [['b1', 'b2'], ['a1', 'a2'], ['b1', 'a1'], ['b1', 'b3'], ['b2', 'a2'], ['b1', 'b5']]) {
-    const X = R[x], Y = R[y];
-    const callAt = (r, i) => r.calls[i] ? r.calls[i].join('\n') : undefined, readAt = k => (r, i) => (r.reads[i - 1] ? r.reads[i - 1][k] : undefined);
-    const init = X.calls[0].join('\n') === Y.calls[0].join('\n');
-    const fc = firstDiff(X, Y, callAt), fv = firstDiff(X, Y, readAt('vel')), fcv = firstDiff(X, Y, readAt('canvas'));
-    D(`${x} vs ${y}: init calls ${init ? 'same' : 'DIFFER'}; first frame whose calls differ: ${fc}; vel differs: ${fv}; canvas differs: ${fcv}`);
-    const fi = !init ? 0 : fc;
-    if (fi !== 'none') {
-      const a = X.calls[fi], b = Y.calls[fi], j = a.findIndex((c, k) => c !== b[k]);
-      D(`${x} vs ${y}: frame ${fi} (${a.length} / ${b.length} calls), first differing call #${j}: ${x} ${JSON.stringify(a[j])} | ${y} ${JSON.stringify(b[j])}`);
-    }
+async function debugSelfCheck(browser, base, say) {
+  const q = CASES.find(c => c.name === 'vortex').query, D = m => say(`[DEBUG-fl58] ${m}`), R = {};
+  for (const [k, side, sync] of [['b1', 'before', true], ['b2', 'before', true], ['a1', 'after', true], ['a2', 'after', true], ['n1', 'before', false], ['n2', 'before', false]]) {
+    const t0 = Date.now(), context = await browser.newContext({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 1 });
+    try {
+      await context.addInitScript(STEPPER);
+      const page = await context.newPage();
+      await page.goto(`${base(side)}/${PAGE}${q}`, { timeout: 30e3 });
+      R[k] = await page.evaluate(DBG_RUN, { sync });
+    } finally { await context.close().catch(() => {}); }
+    D(`${k} (${side}, ${sync ? 'sync' : 'NO sync'}): ${R[k].size.join('x')} canvas ${R[k].canvas} vel ${R[k].vel}, ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   }
+  for (const [x, y] of [['b1', 'b2'], ['a1', 'a2'], ['b1', 'a1'], ['n1', 'n2'], ['b1', 'n1']])
+    D(`${x} vs ${y}: canvas ${R[x].canvas === R[y].canvas ? 'same' : 'DIFFERS'}, vel ${R[x].vel === R[y].vel ? 'same' : 'DIFFERS'}`);
 }
 
 // every step and every failure as a "# " line: the box's test-pr shows only those of a failing file
@@ -276,7 +206,7 @@ async function proof(t, t0) {
   } catch (e) { assert.fail(`headless Chrome did not start: ${String(e.message).split('\n').slice(0, 6).join(' | ')}`); }
   t.after(() => browser.close().catch(() => {})); atEnd.push(() => browser.close());
   say(`Chrome ${browser.version()} started at ${((Date.now() - t0) / 1000).toFixed(1)} s`);
-  try { await debugSelfCheck(pw, cs, base, say); } catch (e) { say(`[DEBUG-fl58] the debug step itself failed: ${String(e && e.message || e).split('\n').slice(0, 4).join(' | ')}`); }   // never the net's verdict
+  try { await debugSelfCheck(browser, base, say); } catch (e) { say(`[DEBUG-fl58] the debug step itself failed: ${String(e && e.message || e).split('\n').slice(0, 4).join(' | ')}`); }   // never the net's verdict
 
   const rows = [];
   for (const c of CASES) {

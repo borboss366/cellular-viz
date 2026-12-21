@@ -14,7 +14,14 @@
 //   - the GPU timer extension (EXT_disjoint_timer_query_webgl2) is not offered: with it, the page's adaptive solver
 //     follows measured GPU times (13-flow-lab-set.mjs GPU_BAND), which no two runs share. Without it the page takes its
 //     own no-timer path (min(pressure iterations, 40)), the same on every machine.
-// window.__flowStep.advance() moves the clock one frame and fires the timers due; .frame() runs the frames requested.
+//   - in Chrome, after every frame, the GPU is made to finish it: a 1x1 readPixels of the canvas (the cheapest call that
+//     waits for completion), outside the page's own calls, the bound framebuffer put back. The box's debug run of 21 Dec
+//     (fd8189a, AMD gfx1103 over ANGLE/GL): the call streams of six vortex renders were identical, every render read
+//     back each frame was equal to every other, but one read only at frame 60 differed from them in the velocity and
+//     the canvas: without a sync each frame, the result there depends on how far the GPU had got. Node's stand-in has
+//     no such step (its record is the page's calls only).
+// window.__flowStep.advance() moves the clock one frame and fires the timers due; .frame() runs the frames requested
+// (and syncs, unless .sync is set false: the debug step's no-sync pair).
 export const STEPPER = String.raw`(() => {
   const g = globalThis, T0 = 1000, EPOCH = 1765000000000, FPS_MS = 1000 / 60;
   let T = T0;
@@ -60,13 +67,29 @@ export const STEPPER = String.raw`(() => {
   }
   g.AudioContext = g.webkitAudioContext = AudioContext;
   const GL2 = g.WebGL2RenderingContext;
+  let ctxs = [];   // the page's WebGL2 contexts, for the sync after each frame
   if (GL2) {   // Chrome; node's stand-in answers the same itself
-    const getExtension = GL2.prototype.getExtension;
-    GL2.prototype.getExtension = function (name) { return name === 'EXT_disjoint_timer_query_webgl2' ? null : getExtension.call(this, name); };
+    const P = GL2.prototype, getExtension = P.getExtension, bind = P.bindFramebuffer, read = P.readPixels, getParameter = P.getParameter;
+    P.getExtension = function (name) { return name === 'EXT_disjoint_timer_query_webgl2' ? null : getExtension.call(this, name); };
+    const getContext = g.HTMLCanvasElement.prototype.getContext;
+    g.HTMLCanvasElement.prototype.getContext = function (kind, ...a) {
+      const c = getContext.call(this, kind, ...a);
+      if (c instanceof GL2 && !ctxs.includes(c)) ctxs.push(c);
+      return c;
+    };
+    // the originals, so a wrapped prototype (a debug recorder) never sees the sync
+    var syncGPU = () => {
+      for (const c of ctxs) {
+        if (c.isContextLost()) continue;
+        const fb = getParameter.call(c, c.FRAMEBUFFER_BINDING), px = new Uint8Array(4);
+        bind.call(c, c.FRAMEBUFFER, null); read.call(c, 0, 0, 1, 1, c.RGBA, c.UNSIGNED_BYTE, px); bind.call(c, c.FRAMEBUFFER, fb);
+      }
+    };
   }
   g.__flowStep = {
+    sync: true,
     advance() { T += FPS_MS; runTimers(); },
-    frame() { const fs = [...rafs.values()]; rafs.clear(); for (const f of fs) f(T); },
+    frame() { const fs = [...rafs.values()]; rafs.clear(); for (const f of fs) f(T); if (this.sync && GL2) syncGPU(); },
     get T() { return T; }, get pending() { return rafs.size; },
   };
 })();`;
