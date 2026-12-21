@@ -1706,6 +1706,33 @@
       "still": "stills/41-antelope-run.jpg"
     },
     {
+      "id": "42-cake-three",
+      "layout": "host",
+      "page": "scene.html",
+      "query": {
+        "s": "42-cake-three"
+      },
+      "title": "Cake Three",
+      "line": "a beige buttercream party cake on a dark plate, a bakery advert at night: frosting rosettes and four strawberries on top, two layers of strawberry jam and…",
+      "controls": null,
+      "options": [
+        {
+          "name": "renderScale",
+          "type": "real",
+          "min": 0.25,
+          "max": 1,
+          "default": 0.5
+        },
+        {
+          "name": "seed",
+          "type": "long",
+          "default": 1
+        }
+      ],
+      "seen": false,
+      "still": "stills/42-cake-three.jpg"
+    },
+    {
       "id": "11-riemann-show",
       "layout": "fixed",
       "page": "11-riemann-show.html",

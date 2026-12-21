@@ -135,7 +135,8 @@ test('titles: the show set\'s name, else HOST.title with no number at all ("27 N
 test('a prune (qa/test-set-prune.sh) leaves the catalogue true: the scene\'s module and still gone, the catalogue made again from that tree has neither', () => {
   const { dir, make } = treeCopy();
   try {
-    fs.rmSync(path.join(dir, 'experiments/35-strawberry-cake.mjs')); fs.rmSync(path.join(dir, 'experiments/35-strawberry-cake-math.mjs'));
+    // 35's maths stays: 42-cake-three imports it, and the prune keeps a module a later scene reuses (#551)
+    fs.rmSync(path.join(dir, 'experiments/35-strawberry-cake.mjs'));
     fs.rmSync(path.join(dir, 'experiments/stills/35-strawberry-cake.jpg'));
     const w = spawnSync(process.execPath, [path.join(dir, 'tools/scene-catalogue.mjs')], { encoding: 'utf8', cwd: dir });
     assert.equal(w.status, 0, w.stderr);

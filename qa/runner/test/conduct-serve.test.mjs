@@ -99,12 +99,21 @@ test('conduct-serve static: / → the page, experiments/ files, only the browser
       assert.equal((await fetch(`${base}${p}`)).status, 404, p);
     }
     // #428: the scene host's modules (scene.html?s=<id> imports ./host/*.js), one level, and nothing else below experiments/
-    assert.deepEqual(S.EXPERIMENT_DIRS, ['host']);
+    assert.deepEqual(S.EXPERIMENT_DIRS, ['host', 'vendor']);
     for (const f of fs.readdirSync(path.join(S.REPO, 'experiments', 'host')).filter(f => f.endsWith('.js'))) {
       const r = await fetch(`${base}/experiments/host/${f}`);
       assert.equal(r.status, 200, `host/${f}`); assert.match(r.headers.get('content-type'), /javascript/);
     }
     for (const p of ['/experiments/host/..%2F..%2Fqa%2Fcorpus.json', '/experiments/host/%2e%2e', '/experiments/qa/corpus.json', '/experiments/host/x/options.js', '/experiments/host/missing.js'])
+      assert.equal((await fetch(`${base}${p}`)).status, 404, p);
+    // #552: the vendored library (42-cake-three imports ./vendor/three.module.js, which imports ./three.core.js), one
+    // level only: nothing deeper, no way out, and not its licence (not a served type)
+    for (const f of ['three.module.js', 'three.core.js']) {
+      const r = await fetch(`${base}/experiments/vendor/${f}`);
+      assert.equal(r.status, 200, `vendor/${f}`); assert.match(r.headers.get('content-type'), /javascript/);
+    }
+    for (const p of ['/experiments/vendor/three/three.module.js', '/experiments/vendor/x/three.core.js', '/experiments/vendor/..%2Fhost%2Foptions.js',
+      '/experiments/vendor/%2e%2e', '/experiments/vendor/three.LICENSE', '/experiments/vendor/missing.js'])
       assert.equal((await fetch(`${base}${p}`)).status, 404, p);
   });
 });

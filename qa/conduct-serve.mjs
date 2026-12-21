@@ -22,7 +22,8 @@
 //   GET  /                       → /experiments/clock-conductor.html
 //   GET  /experiments/<file>     the repo's pages and their shared code (.html .js .mjs .css .json)
 //   GET  /experiments/<dir>/<file>  the same, from the folders the pages import from (EXPERIMENT_DIRS: host/, the scene
-//                                host's modules; scene.html?s=<id> imports them, #374), one level only
+//                                host's modules; scene.html?s=<id> imports them, #374; vendor/, a vendored library, #552),
+//                                one level only
 //   GET  /experiments/stills/<scene id>.jpg  the catalogue's stills, for the sets page's cards (STILL_FILE)
 //   GET  /qa/<file>.mjs          only the browser-safe modules the page imports (BROWSER_MODULES)
 //   GET  /api/tracks             [{ idx, label, id, kind: 'track' | 'mix', grid: bool, marks }]  (label: the file stem,
@@ -104,7 +105,9 @@ const SAFE_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.(html|js|mjs|css|json)$/;
 export const STILL_FILE = /^[a-z0-9][a-z0-9-]*\.jpg$/;
 // #428 (2 Dec): scene-host.js imports ./host/*.js, which this server did not serve (only /experiments/<file>), so every
 // hosted scene (scene.html?s=…) failed to load here: blank, never locked to the shared clock
-export const EXPERIMENT_DIRS = ['host'];
+// #552 (21 Dec): 42-cake-three imports ./vendor/three.module.js (three.js, vendored flat: three.module.js imports
+// ./three.core.js beside it), a 404 here, so the scene never started on the stage or the box
+export const EXPERIMENT_DIRS = ['host', 'vendor'];
 
 /** the playable list: source tracks (corpus ids from the map) then the built mixes in renders/ (id = mix name) */
 export function listTracks(dir) {
