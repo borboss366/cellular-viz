@@ -42,9 +42,19 @@ export const THREE_REVISION = '187';
 const R = 1, H = 0.9, ROUND = 0.07, SKIN = 0.045;
 const BASE_Y = M.BASE_Y, PLATE_R = M.PLATE_R;
 // the inside, bottom to top: [top y, kind]
-const LAYERS = [[0.24, 'sponge'], [0.29, 'cream'], [0.33, 'jam'], [0.55, 'sponge'], [0.6, 'cream'], [0.64, 'jam'], [0.84, 'sponge'], [H, 'frost']];
-const HEX = { frost: '#d9b88f', sponge: '#e8c98f', cream: '#f4e6cf', jam: '#c8102e', berry: '#d90a1f', plate: '#241b22', table: '#0e0612' };
-const N_BOKEH = 36;
+// two fillings, each a thick jam band between two of cream, as wide as 35's read at the capture size
+const LAYERS = [[0.2, 'sponge'], [0.235, 'cream'], [0.32, 'jam'], [0.355, 'cream'], [0.52, 'sponge'], [0.555, 'cream'], [0.64, 'jam'], [0.675, 'cream'], [0.84, 'sponge'], [H, 'frost']];
+const HEX = { frost: '#d9b88f', sponge: '#f2deb4', cream: '#fff4e4', jam: '#c8102e', berry: '#d90a1f', plate: '#3b2a35', table: '#3a1c40' };
+const N_BOKEH = 18;
+// the passes, each a camera layer (three has no light linking; a light lights what its layer shares with the camera):
+// the table (no rim), the bokeh (no depth test, over the table's far end), the plate (no rim: it glared), the cake
+const L = { CAKE: 0, TABLE: 1, BOKEH: 2, PLATE: 3 };
+// the room's colour as the clear colour and the fog: 35's #160a22, lifted so it still reads plum after ACES and the vignette
+const ROOM_K = 3;
+// the bokeh ride with the camera at this depth, across the frame's upper part (camera space, the frame's half-height
+// at this depth is about 5.4)
+const BOKEH_Z = 20, BOKEH_X = 12;
+const PASSES = [L.TABLE, L.BOKEH, L.PLATE, L.CAKE];
 
 // ---------------------------------------------------------------- geometry
 // the frosting's outline (radius, y), bottom to top: the side, a rounded top edge, the top
@@ -122,7 +132,7 @@ function bokehTexture() {
   const S = 64, d = new Uint8Array(S * S * 4);
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
     const r = Math.hypot(x + 0.5 - S / 2, y + 0.5 - S / 2) / (S / 2);
-    const disc = M.smooth(1, 0.72, r), edge = 0.7 + 0.3 * M.smooth(0.4, 0.8, r);
+    const disc = M.smooth(1, 0.5, r), edge = 0.75 + 0.25 * M.smooth(0.3, 0.75, r);
     const i = 4 * (y * S + x); d[i] = d[i + 1] = d[i + 2] = 255; d[i + 3] = Math.round(255 * disc * edge);
   }
   const t = new DataTexture(d, S, S, RGBAFormat, UnsignedByteType);
@@ -215,10 +225,12 @@ export function createScene() {
       stages[n] = { group, pieces };
     }
     // the plate and the table
-    const plate = new Mesh(G(new CylinderGeometry(PLATE_R, PLATE_R - 0.05, BASE_Y, 96)), Mt(new MeshPhysicalMaterial({ color: new Color(HEX.plate), roughness: 0.18, clearcoat: 0.8, clearcoatRoughness: 0.1 })));
-    plate.position.y = BASE_Y / 2; plate.receiveShadow = true; plate.castShadow = true; scene.add(plate);
-    const table = new Mesh(G(new CircleGeometry(9, 96)), Mt(new MeshLambertMaterial({ color: new Color(HEX.table) })));   // no specular: the rim light from behind made a wide pink glare on it
-    table.rotation.x = -Math.PI / 2; table.receiveShadow = true; scene.add(table);
+    const plate = new Mesh(G(new CylinderGeometry(PLATE_R, PLATE_R - 0.05, BASE_Y, 96)), Mt(new MeshPhysicalMaterial({ color: new Color(HEX.plate), roughness: 0.28, clearcoat: 0.8, clearcoatRoughness: 0.12 })));
+    plate.position.y = BASE_Y / 2; plate.receiveShadow = true; plate.castShadow = true; plate.layers.set(L.PLATE); scene.add(plate);
+    const table = new Mesh(G(new CircleGeometry(9, 96)), Mt(new MeshLambertMaterial({ color: new Color(HEX.table) })));   // no specular: a glossy table took the lights as a glare
+    // the table glows the room's colour (emissive, set each frame), so the floor of the frame reads plum, not black; the key
+    // light makes a pool round the plate
+    table.rotation.x = -Math.PI / 2; table.receiveShadow = true; table.layers.set(L.TABLE); scene.add(table);
     // crumbs: 35's seeded burst, as instances of one small sphere
     const crumbs = new InstancedMesh(G(new SphereGeometry(1, 10, 6)), Mt(new MeshStandardMaterial({ color: new Color(HEX.sponge), roughness: 0.9 })), M.N_CRUMBS);
     crumbs.castShadow = true; crumbs.frustumCulled = false; scene.add(crumbs);
@@ -228,16 +240,20 @@ export function createScene() {
     Object.assign(key.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3, near: 0.5, far: 20 }); key.shadow.camera.updateProjectionMatrix();
     const hemi = new HemisphereLight(0xffffff, 0x000000, 0.25);
     for (const l of [key, rim, fill, hemi]) scene.add(l);
+    for (const l of [key, fill, hemi]) { l.layers.enable(L.TABLE); l.layers.enable(L.PLATE); }   // the rim lights the cake only
     for (const l of [key, rim, fill]) scene.add(l.target);
-    // bokeh: soft discs far behind on a ring, from the seed (keys from 1000: clear of the crumbs' and the camera's); whichever are behind the cake from the camera show
+    // bokeh: soft discs behind the cake across the frame's upper part, from the seed (keys from 1000: clear of the crumbs'
+    // and the camera's). They ride with the camera (a group under it) and slide sideways as it turns, so they are always
+    // behind, never hidden by the table; drawn without a depth test in their own pass, before the plate and the cake
     const bokehMap = bokehTexture(); own.texs.push(bokehMap);
-    const bokeh = [];
+    const bokeh = [], bokehGroup = new Group();
+    scene.add(camera); camera.add(bokehGroup);
     for (let i = 0; i < N_BOKEH; i++) {
-      const s = new Sprite(Mt(new SpriteMaterial({ map: bokehMap, color: 0xffffff, transparent: true, blending: AdditiveBlending, depthWrite: false, fog: false })));
-      const u = k => M.unit(seed, 1000 + 5 * i + k), a = (i / N_BOKEH) * 2 * Math.PI + (u(0) - 0.5) * 0.5, r = 11 + 5 * u(1);
-      s.position.set(r * Math.cos(a), -2.5 + 3.5 * u(2), r * Math.sin(a)); const sz = 0.7 + 1.3 * u(3); s.scale.set(sz, sz, 1);
-      s.userData = { c: i % 3, base: 0.18 + 0.35 * u(4) };
-      scene.add(s); bokeh.push(s);
+      const s = new Sprite(Mt(new SpriteMaterial({ map: bokehMap, color: 0xffffff, transparent: true, blending: AdditiveBlending, depthWrite: false, depthTest: false, fog: false })));
+      const u = k => M.unit(seed, 1000 + 5 * i + k), sz = 1.6 + 2.4 * u(3);
+      s.userData = { c: i % 3, base: 0.04 + 0.07 * u(4), x: -BOKEH_X + 2 * BOKEH_X * ((i + u(0)) / N_BOKEH), y: -0.6 + 6 * u(2) ** 0.8, depth: 1 + 0.25 * (u(1) - 0.5) };
+      s.position.set(s.userData.x, s.userData.y, -BOKEH_Z * s.userData.depth); s.scale.set(sz, sz, 1);
+      s.layers.set(L.BOKEH); bokehGroup.add(s); bokeh.push(s);
     }
     // a small generated room for the gloss: dark walls and three soft panels (warm above left, pink and blue low)
     const pmrem = new PMREMGenerator(R3), env = new Scene();
@@ -250,15 +266,15 @@ export function createScene() {
     for (const m of [room, ...panels]) { m.geometry.dispose(); m.material.dispose(); }
     pmrem.dispose();
     scene.environment = envRT.texture; scene.environmentIntensity = 0.35;
-    scene.background = new Color(0, 0, 0);
-    // the table fades into the room with distance, so it has no edge and the bokeh show beyond it
+    scene.background = null;   // the room is the clear colour (the passes share one clear)
+    // the table fades into the room with distance, so it has no edge
     scene.fog = new Fog(0x000000, 7.5, 13);
     // the final pass: a full-screen quad of its own scene
     const finalMat = Mt(new ShaderMaterial({ vertexShader: FINAL_VS, fragmentShader: FINAL_FS, depthTest: false, depthWrite: false,
       uniforms: { tScene: { value: null }, uFade: { value: 0 }, uFrame: { value: 0 } } }));
     const finalScene = new Scene(), finalCam = new OrthographicCamera(-1, 1, 1, -1, 0, 1), quad = new Mesh(G(new PlaneGeometry(2, 2)), finalMat);
     quad.frustumCulled = false; finalScene.add(quad);
-    return { scene, camera, own, stages, frost, crumbs, key, rim, fill, hemi, bokeh, envRT, finalScene, finalCam, finalMat, shown: null };
+    return { scene, camera, own, stages, frost, crumbs, table, key, rim, fill, hemi, bokeh, envRT, finalScene, finalCam, finalMat, room: new Color(), shown: null };
   }
 
   // the scene's target, checked for completeness once three has made it (three never asks): both its framebuffers, the
@@ -317,6 +333,8 @@ export function createScene() {
     R3.setPixelRatio(1);
     R3.outputColorSpace = SRGBColorSpace; R3.toneMapping = ACESFilmicToneMapping; R3.toneMappingExposure = 1;
     R3.shadowMap.enabled = true; R3.shadowMap.type = PCFShadowMap;
+    // four passes into one target a frame: one clear, and the shadow map drawn once (needsUpdate in frame)
+    R3.autoClear = false; R3.shadowMap.autoUpdate = false;
     R3.debug.checkShaderErrors = true;
     R3.debug.onShaderError = (ctx, program, vs, fs) => { failed = '42 cake three shader: ' + (ctx.getProgramInfoLog(program) || '') + (ctx.getShaderInfoLog(vs) || '') + (ctx.getShaderInfoLog(fs) || ''); };
     built = build(Math.max(1, Math.round(+seed) || 1));
@@ -326,7 +344,11 @@ export function createScene() {
     // compile every program before the first frame draws the cake (KHR_parallel_shader_compile when there is one), so the
     // page's thread does not stall on the first render; until then the frame is black and the clock runs on
     // the generation: a dispose or a new init while this compiles makes the answer stale, and a stale answer is dropped
-    Promise.all([R3.compileAsync(built.scene, built.camera), R3.compileAsync(built.finalScene, built.finalCam)])
+    // each pass has its own set of lights, so its own programs: compile them pass by pass (compileAsync takes the lights
+    // the camera's layers see when it is called)
+    const compiling = PASSES.map(layer => { built.camera.layers.set(layer); return R3.compileAsync(built.scene, built.camera); });
+    built.camera.layers.set(L.CAKE);
+    Promise.all([...compiling, R3.compileAsync(built.finalScene, built.finalCam)])
       .then(() => { if (my === generation && R3) ready = true; }, e => { if (my === generation && R3) failed = String(e && e.message || e); });
   }
   function reset() { step.reset(); }
@@ -376,15 +398,23 @@ export function createScene() {
     B.rim.intensity = 2.2 * (1 + 2.2 * F.rim);
     B.frost.sheenColor.setRGB(pal.rim[0], pal.rim[1], pal.rim[2]);
     setLin(B.hemi.color, pal.room, 3);
-    setLin(B.scene.background, pal.room); setLin(B.scene.fog.color, pal.room);
-    for (const s of B.bokeh) setLin(s.material.color, pal.bokeh[s.userData.c], s.userData.base * (1 + F.bokeh * 1.6));
+    setLin(B.room, pal.room, ROOM_K); B.scene.fog.color.copy(B.room); B.table.material.emissive.copy(B.room);
+    for (const s of B.bokeh) {
+      setLin(s.material.color, pal.bokeh[s.userData.c], s.userData.base * (1 + F.bokeh * 1.6));
+      // they slide the other way as the camera turns (a parallax), wrapping round off the frame's sides
+      const x = s.userData.x - az * 5 * s.userData.depth;
+      s.position.x = ((((x + BOKEH_X) % (2 * BOKEH_X)) + 2 * BOKEH_X) % (2 * BOKEH_X)) - BOKEH_X;
+    }
     R3.toneMappingExposure = ctl.intensity ?? 1;
     // draw: the scene into the multisampled target, then the final pass to the canvas
     if (!ready) {
       R3.setRenderTarget(null); R3.setClearColor(0x000000, 1); R3.clear(true, true, false);
     } else {
       if (readyAt === null) readyAt = tNow;
-      R3.setRenderTarget(target); R3.render(B.scene, B.camera);
+      R3.setRenderTarget(target); R3.setClearColor(B.room, 1); R3.clear(true, true, false);
+      R3.shadowMap.needsUpdate = true;   // once a frame, in the first pass that has the key light
+      for (const layer of PASSES) { B.camera.layers.set(layer); R3.render(B.scene, B.camera); }
+      B.camera.layers.set(L.CAKE);
       R3.setRenderTarget(null);
       const fade = Math.min(F.fadeIn, M.fadeInOf(tNow - readyAt)) * (ctl.opacity ?? 1);
       const u = B.finalMat.uniforms;
@@ -427,7 +457,7 @@ export function createScene() {
     qa: { get view() { return qa.view; }, get metrics() { return qa.metrics; }, get triggerLog() { return qa.triggerLog; }, get triggerEnv() { return qa.triggerEnv; },
       get frames() { return frames; }, get renderScale() { return scale; }, get renderer() { return R3; },
       get glLive() { return tracked ? tracked.live : 0; }, get compiled() { return ready; },
-      get bokeh() { return built ? built.bokeh.map(b => b.position.toArray()) : null; }, get leftAtDispose() { return leftAtDispose; } },
+      get bokeh() { return built ? built.bokeh.map(b => [b.userData.x, b.userData.y, b.userData.depth, b.scale.x]) : null; }, get leftAtDispose() { return leftAtDispose; } },
   };
 }
 

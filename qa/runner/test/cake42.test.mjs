@@ -254,9 +254,10 @@ test('42 render scale: init takes it (full scale by default), each init starts f
 test('42 bokeh: their layout comes from the seed, the same for the same seed', async () => {
   const at = async seed => { const F = fakeGL(), sc = createScene(); await quiet(() => sc.init(F.gl, { width: 960, height: 540, seed })); const b = sc.qa.bokeh; sc.dispose(); return b; };
   const a1 = await at(1), b1 = await at(1), a2 = await at(2);
-  assert.ok(a1.length > 20); assert.deepEqual(a1, b1, 'seed 1 twice: the same');
+  assert.ok(a1.length >= 12); assert.deepEqual(a1, b1, 'seed 1 twice: the same');
   assert.notDeepEqual(a1, a2, 'seed 2: another layout');
-  for (const p of [...a1, ...a2]) assert.ok(Math.hypot(p[0], p[2]) >= 11 && Math.hypot(p[0], p[2]) <= 16 && p[1] >= -2.5 && p[1] <= 1, 'on the ring, in the band above the table');
+  // [x, y, depth, size] in camera space: across the frame's width, in its upper part, soft discs of a real size
+  for (const p of [...a1, ...a2]) assert.ok(Math.abs(p[0]) <= 12 && p[1] >= -0.6 && p[1] <= 5.4 && p[2] > 0.8 && p[2] < 1.2 && p[3] >= 1.6, `in the upper frame: ${p}`);
 });
 
 // ---------------------------------------------------------------- conventions
