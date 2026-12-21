@@ -1,13 +1,27 @@
-# cellular-viz — brief: Flow Lab's page split into an engine and its parts
+# cellular-viz — brief: Flow Lab's page split into an engine and its parts, then onto the host with its controls
 
-Owner, 2 Dec, on the user's word. Owner of the work: the Mac
-builders under herdr, **one worker, one stage after another** (it is
-one file). After the tag for 4 Dec; the show runs from the tag, so
-`main` may change.
+Owner, 2 Dec, on the user's word; **live since 21 Dec**: "let's focus
+on the fluid as it is one of the best scenes so far", and he wants
+knobs for it. Owner of the work: the Mac builders under herdr, **one
+worker, one stage after another** (it is one file). The show runs
+from a pin, so `main` may change.
 
-This comes **before** the spin brief
-(`docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_SPIN.md`), which changes the
-solver and should land in a file made for it.
+**Why the split comes first:** the controls built in December
+(faders, buttons, names on the display, the mapping on the sets
+page) exist only for scenes on the scene host, and a scene on the
+host is a module. Flow Lab is one page script of globals. So: the
+split (stages 1 to 4, written on 2 Dec, below), then the host
+(stage 5), then the controls (stage 6). The spin brief
+(`docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_SPIN.md`) comes after stage 4 and
+can run beside 5 and 6.
+
+**What changed since 2 Dec, to read into the text below:** there is
+no box team. `qa/check-13.mjs` and the page server's
+`EXPERIMENT_DIRS` are the builders' own files now
+(`docs/TEAMS.md`). Where this brief says "ask the box", read "say so
+in the pull request and change both sides in it". The rule that
+stages 1 to 4 change nothing a viewer or a test can see stands as
+written.
 
 ## Finding
 
@@ -101,7 +115,94 @@ recipes. A stage that cannot hold the proof is put back, not patched.
 - The page may stay a classic script that loads modules first, as it
   does now.
 
+## After the split: onto the host, and the controls (21 Dec)
+
+Stages 1 to 4 move code and prove nothing changed. These two change
+what the user can do, so their proof is different.
+
+### Stage 5: Flow Lab on the scene host
+
+- One hosted scene, `13-flow-lab`, with the recipe as a
+  `value:choice` (vortex, kh, ink first; plume, rocks and curl as
+  the engine has them). `scene.html?s=13-flow-lab&recipe=ink`.
+- The three show-set entries (Flow Lab ink, vortex, kh) point at it.
+  `13-flow-lab.html` is deleted in the same pull request, as the
+  ports of December did, with a frozen record per recipe made from
+  the old page first.
+- **The proof:** the same as the December ports
+  (`docs/CELLULAR_VIZ_BRIEF_SCENE_HOST.md`, "Stage 2: done"): the GL
+  call stream of the hosted scene equals the old page's per recipe,
+  compared from frame 2 where the order of set-up differs; `__qa`
+  differences are accepted only when the GL is identical, no check
+  reads the field, and the pull request lists them.
+- `qa/check-13.mjs` reads the page's globals today. It is rewritten
+  in this pull request to read what the hosted scene publishes; its
+  gates and thresholds do not change, and the pull request shows its
+  numbers before and after on the same commit.
+- The fixed-step hitch away from 120 BPM (notes of 10 Dec) is fixed
+  here or in its own pull request straight after, not hidden in the
+  port: it changes pictures, so it cannot share a proof with a move.
+
+### Stage 6: the controls
+
+Declared as `CONTROLS`, mapped in the set entries, as every hosted
+scene. The first layout, agreed with the user on 21 Dec; he changes
+it on the sets page after trying it.
+
+| Control | Name | What it does |
+|---|---|---|
+| Fader 2 | beat | beat strength (the slot's, as everywhere) |
+| Fader 3 | energy | how hard a beat splats, pushes or heats (the scene's "amount") |
+| Fader 4 | fade | how long dye lives (dissipation, with the recipe's mix fade) |
+| Knob 1 | swirl | curl |
+| Knob 2 | wind | wind strength; inflow speed for the recipes that have no wind |
+| Knob 3 | size | splat radius |
+| Knob 4 | colour | a turn through the recipe's palette |
+| Knob 5 (row 2) | thick | viscosity |
+| Knob 6 | exposure | the picture's level, inside the brightness gates at its middle |
+| Knob 7 | speed | the simulation's pace |
+| Button 1 | splat | one splat now (action) |
+| Button 2 | clear | the dye fades out fast, the flow stays (action) |
+| Button 3 | palette | the next palette (action) |
+| Button 4 | recipe | the next recipe, by the morph the page already has (action) |
+
+Rules:
+
+- Every range's **middle is today's look** for that recipe: with
+  nothing touched, each of the three set entries draws what it drew
+  before stage 6 (its frozen record still matches).
+- The ends are the user's to judge. An end may be wild; it may not
+  blow up the solver: at every end, alone and all together, for two
+  minutes, no NaN, `divergenceRMS` bounded, the frame time inside
+  the gate.
+- A control that means nothing for a recipe (wind for vortex) is
+  mapped to its nearest meaning or left out of that recipe's map,
+  never left dead on a lit knob.
+- `curlKnob`, `fadeKnob` and `windKnob` in old set files and pins
+  keep working through the host's map of old options, as the other
+  ported scenes' options do.
+- Names fit the controller's display.
+
+### Stage 7, with controls stage 4: stir
+
+A gesture on the fluid: start, move, end push the flow along the
+drag and drop dye at the start. It is the first user of the gesture
+kind (`docs/CELLULAR_VIZ_BRIEF_CONTROLS.md`, stage 4; issue #514) and
+is built with it, from the monitor window. Not before stage 6 is
+tried at the rig.
+
+### Checks for 5 to 7
+
+- The box's gates for the three recipes, unchanged thresholds.
+- A session at the rig after stage 6: each control on each recipe,
+  the helper's notes saying "does something I can see" or not.
+- The engine is importable by another scene: one test builds a
+  fluid from `createFluid` with a stand-in `gl` outside Flow Lab's
+  files (the shared parts, issue #544).
+
 ## Out of scope
 
-Moving Flow Lab onto the scene host (stage 2 of that brief, later);
-the spin work; splitting the recipes into pages of their own.
+For stages 1 to 4: moving onto the scene host and any new control
+(those are stages 5 and 6). For the whole brief: the spin work
+(its own brief); Paint Pour (a rework, later, the user's word); new
+recipes.
