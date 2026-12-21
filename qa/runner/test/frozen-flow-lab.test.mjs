@@ -207,18 +207,26 @@ const GLOBALS = ['window', 'self', 'document', 'location', 'navigator', 'localSt
   'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Clock', 'AudioIn', 'PanicLib', 'StoredLib', 'BroadcastChannel', 'AudioContext', 'Event', 'CustomEvent'];
 // a page-relative module path as this run's URL: the page's folder, ?old-N on the page's own files
 const moduleUrl = (f, n) => new URL(f, EXP).href + `?old-${n}`;
-const IMPORT = /^import\s+(?:[\s\S]*?\s+from\s+)?(['"])([^'"]+)\1\s*;?/;
-async function runModuleScript(code, ctx, n) {
+// one import statement: bare (import './a.mjs';) or with a clause before `from`, which never holds a string or a ;, so a
+// bare import is never read together with the next statement; the clause may run over several lines
+const IMPORT = /^import\s*(?:[^'";]*?\bfrom\s*)?(['"])([^'"]+)\1[ \t]*;?/;
+// a module script's leading import statements, each on its own ({ text, spec }), and the body after them
+function splitModuleScript(code) {
   const imports = [], lead = /^(?:\s+|\/\/[^\n]*)*/;   // blank lines and line comments before the next statement
-  let body = code, m;
-  while ((m = IMPORT.exec(body.replace(lead, '')))) {
-    const spec = m[2];
-    assert.ok(spec.startsWith('./'), `${PAGE}: a module script imports ${spec}: only the page's own ./ files are known here`);
-    imports.push(m[0].trim().replace(m[1] + spec + m[1], `'${moduleUrl(spec, n)}'`));
-    body = body.replace(lead, '').slice(m[0].length);
+  let body = code.replace(lead, ''), m;
+  while ((m = IMPORT.exec(body))) {
+    imports.push({ text: m[0].trim(), spec: m[2] });
+    body = body.slice(m[0].length).replace(lead, '');
   }
+  return { imports, body };
+}
+async function runModuleScript(code, ctx, n) {
+  const { imports, body } = splitModuleScript(code);
+  for (const { spec } of imports) assert.ok(spec.startsWith('./'), `${PAGE}: a module script imports ${spec}: only the page's own ./ files are known here`);
   assert.doesNotMatch(body, /^\s*import[\s{*'"]/m, `${PAGE}: every import of a module script comes first`);
-  const src = `${imports.join('\n')}\nexport default function run({ ${GLOBALS.join(', ')} }) {\n${body}\n}`;
+  // the specifier is the statement's last string: made absolute there
+  const abs = imports.map(({ text, spec }) => text.replace(new RegExp(`(['"])${spec.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\1(\\s*;?)$`), `'${moduleUrl(spec, n)}'$2`));
+  const src = `${abs.join('\n')}\nexport default function run({ ${GLOBALS.join(', ')} }) {\n${body}\n}`;
   const run = (await import('data:text/javascript,' + encodeURIComponent(src))).default;
   run(Object.fromEntries(GLOBALS.map(k => [k, ctx[k]])));
 }
@@ -322,6 +330,25 @@ async function runPage(query, { morph = null, shared = false, extraModule = null
   return out;
   } finally { restore(); }
 }
+
+// the module-script reader: each import statement on its own (a bare one before a named one, one over several lines)
+test('Flow Lab net (node): a module script\'s imports are read one statement at a time', () => {
+  const { imports, body } = splitModuleScript([
+    '',
+    "import './13-flow-lab-a.mjs';",
+    "import { x } from './13-flow-lab-b.mjs';",
+    '// a comment',
+    'import {',
+    '  y,',
+    '  z as w,',
+    "} from \"./13-flow-lab-c.mjs\";",
+    "import * as SET from './13-flow-lab-set.mjs';",
+    'window.FlowLabSet = SET;',
+  ].join('\n'));
+  assert.deepEqual(imports.map(i => i.spec), ['./13-flow-lab-a.mjs', './13-flow-lab-b.mjs', './13-flow-lab-c.mjs', './13-flow-lab-set.mjs']);
+  assert.deepEqual(imports.map(i => i.text.split('\n').length), [1, 1, 4, 1]);
+  assert.equal(body.trim(), 'window.FlowLabSet = SET;');
+});
 
 // ---------------------------------------------------------------- the cases
 const SetLib = require('../../../experiments/set.js');
