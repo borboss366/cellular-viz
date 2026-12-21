@@ -23,7 +23,7 @@
 // Drawing: a three.js scene (the pieces as lathe sectors of frosting with their cut faces in layers, rosettes and
 // strawberries riding on the piece they sit on, a plate, a table, crumbs; a key, a rim and a fill light, a soft
 // shadow map, a small generated environment for the gloss, bokeh sprites behind) rendered into a 4x multisampled
-// half-float target at the render scale (?renderScale=, 0.25 to 1, default 1: full scale), then one final pass to the canvas: vignette, the fade
+// half-float target at the render scale (?renderScale=, 0.25 to 1, default 0.5: half scale, as 35; ?renderScale=1 is full scale), then one final pass to the canvas: vignette, the fade
 // after a seek, tone mapping, sRGB, ±0.5/255 dither.
 // Colour: the working space is three's linear sRGB; the output colour space is SRGBColorSpace and the tone mapping is
 // ACESFilmicToneMapping (exposure = the intensity macro), both applied in the final pass only (three does neither
@@ -309,12 +309,12 @@ export function createScene() {
     targetScale = scale;
     built.camera.aspect = w / h; built.camera.updateProjectionMatrix();
   }
-  // the render scale: init takes it (HOST.detail makes the host's default 1, and ?renderScale= wins), and the __qa row sets it
+  // the render scale: init takes it (half by default, as the host's own default and HOST.detail say; ?renderScale= wins), and the __qa row sets it
   function setRenderScale(s) { if (Number.isFinite(s)) { scale = Math.max(0.25, Math.min(1, s)); if (R3 && W && H_) { const w = W, h = H_; W = 0; resize(w, h); } } return scale; }
 
-  function init(g, { width, height, seed = 1, renderScale = 1 } = {}) {
+  function init(g, { width, height, seed = 1, renderScale = 0.5 } = {}) {
     if (R3) dispose();   // a second init without a dispose starts clean too
-    scale = Number.isFinite(+renderScale) ? Math.max(0.25, Math.min(1, +renderScale)) : 1;
+    scale = Number.isFinite(+renderScale) ? Math.max(0.25, Math.min(1, +renderScale)) : 0.5;
     gl = g; ready = false; readyAt = null; failed = null; frames = 0; leftAtDispose = 0;
     const my = ++generation;
     tracked = trackGL(gl);
@@ -474,7 +474,7 @@ export const TRIGGERS = [
 ];
 export const DETAIL = [
   { name: 'seed', type: 'long', default: 1, min: 1, max: 1e6 },
-  { name: 'renderScale', type: 'float', default: 1, min: 0.25, max: 1 },
+  { name: 'renderScale', type: 'float', default: 0.5, min: 0.25, max: 1 },
 ];
 // macro 4 -> the exposure (0.6 … 1.4 ×; 1 at the default 0.5)
 export const intensityOf = m => 0.6 + 0.8 * M.clamp01(m);
@@ -492,8 +492,8 @@ export const HOST = {
   title: '42 · Cake Three', hudName: '42 cake three', surface: 'cake',
   theme: { text: '#fff6ee', h3: '#ff4d9e', label: '#e8d6dc', border: '#3a2032', button: '#14080f', on: '#3a1024', onBorder: '#ff4d9e', link: '#4fa0ff' },
   drop: [M.BARS, 5], lanes: ['kick'], knobs: { orbit: 2, spread: 3, colour: 4 }, macroAliases: ['orbit', 'spread', 'colour'],
-  // full scale unless the address says (the host's own default is 0.5): [key, lo, hi, default, 'real'], as host/options.js reads it
-  detail: [['renderScale', 0.25, 1, 1, 'real']],
+  // half scale unless the address says (as 35 and the host's own default; ?renderScale=1 is full): [key, lo, hi, default, 'real'], as host/options.js reads it
+  detail: [['renderScale', 0.25, 1, 0.5, 'real']],
   hud: (m, v) => ` · ${m.n} pieces · open ${(m.open ?? 0).toFixed(2)} · ${v.palette} · beat ${(m.w ?? 0).toFixed(2)}`,
   qa: ({ S, params, state }) => ({
     get cake() {

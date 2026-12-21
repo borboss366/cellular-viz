@@ -2,7 +2,7 @@
   "version": 1,
   "id": "42-cake-three",
   "page": "scene",
-  "note": "42 Cake Three (#551): 35's strawberry cake built again with three.js r187 (vendored), on the scene host: scene.html?s=42-cake-three, knobs beat 1, orbit 2, spread 3, colour 4 (the box has no controller: the variants set the macros through ?orbit= / ?spread= / ?colour=), the same 80-beat cycle as 35 (35's maths): whole cake (bars 0-3), cut in half (bar 4, the halves open at bar 5), quarters (bar 9), 8ths (bar 13), 16ths (bar 17), back together on bar 20 = bar 0. Rendered at full scale (renderScale=1; the scene takes no other at init). Stills: each stage (quarters startBar 9, 8ths startBar 13, 16ths startBar 17); both ends of each knob (g0/g3, orbit0/1, spread0/1, colour1); no-beat (?qaConfidence=0). For #551's table, two variants run the old ray-marched cake on the same box at 1920x1080: old35half (?s=35-strawberry-cake&renderScale=0.5, its default) and old35full (renderScale=1; 35 caps its raymarch at 720x405 pixels either way), so the box gives both columns' frame times; their own rows are reports only. Each run lives about 24 s or more on the box (warm-up, the measured 8 s, the light measure, stills), 12+ bars at 120 bpm, so the stage gates are minimums from the start bar. Shared passes: the defaults only (g1). The default pass is off because scene.html with no ?s= is not a scene.",
+  "note": "42 Cake Three (#551): 35's strawberry cake built again with three.js r187 (vendored), on the scene host: scene.html?s=42-cake-three, knobs beat 1, orbit 2, spread 3, colour 4 (the box has no controller: the variants set the macros through ?orbit= / ?spread= / ?colour=), the same 80-beat cycle as 35 (35's maths): whole cake (bars 0-3), cut in half (bar 4, the halves open at bar 5), quarters (bar 9), 8ths (bar 13), 16ths (bar 17), back together on bar 20 = bar 0. Rendered at the default half scale (renderScale 0.5, as 35; 960x540 at 1080p) in every gated variant; three42full (?renderScale=1) is report-only, for #551's table. Stills: each stage (quarters startBar 9, 8ths startBar 13, 16ths startBar 17); both ends of each knob (g0/g3, orbit0/1, spread0/1, colour1); no-beat (?qaConfidence=0). For #551's table, two variants run the old ray-marched cake on the same box at 1920x1080: old35half (?s=35-strawberry-cake&renderScale=0.5, its default) and old35full (renderScale=1; 35 caps its raymarch at 720x405 pixels either way), so the box gives both columns' frame times, beside three42full (the three.js cake at full scale, 1920x1080); their own rows are reports only. Each run lives about 24 s or more on the box (warm-up, the measured 8 s, the light measure, stills), 12+ bars at 120 bpm, so the stage gates are minimums from the start bar. Shared passes: the defaults only (g1). The default pass is off because scene.html with no ?s= is not a scene.",
   "params": {
     "s": "42-cake-three",
     "capture": "1",
@@ -11,8 +11,7 @@
     "beatKnob": "1",
     "orbitKnob": "2",
     "spreadKnob": "3",
-    "colourKnob": "4",
-    "renderScale": "1"
+    "colourKnob": "4"
   },
   "resolutions": [
     "1080p"
@@ -91,6 +90,12 @@
       "name": "sixteenths",
       "params": {
         "startBar": 17
+      }
+    },
+    {
+      "name": "three42full",
+      "params": {
+        "renderScale": "1"
       }
     },
     {
@@ -512,15 +517,33 @@
     },
     {
       "metric": "value.renderW",
-      "equals": 1920,
+      "equals": 960,
       "variant": "g1",
-      "name": "full render scale at 1080p (1920 wide)"
+      "name": "half render scale at 1080p (960 wide), the default as 35"
     },
     {
       "metric": "frameMs.p95",
       "max": 16.7,
       "variant": "g1",
-      "name": "three.js cake: p95 frame time at 1080p, full scale (for #551's table)",
+      "name": "three.js cake, renderScale 0.5 (the default): p95 frame time at 1080p (for #551's table)",
+      "report": true
+    },
+    {
+      "metric": "value.renderW",
+      "equals": 1920,
+      "variant": [
+        "three42full"
+      ],
+      "name": "three42full: ?renderScale=1 renders full scale (1920 wide)",
+      "report": true
+    },
+    {
+      "metric": "frameMs.p95",
+      "max": 16.7,
+      "variant": [
+        "three42full"
+      ],
+      "name": "three.js cake, renderScale 1 (full, 1920x1080): p95 frame time at 1080p (for #551's table)",
       "report": true
     },
     {
