@@ -224,8 +224,10 @@ Each stage is its own pull request, with the independent review.
 
 ## Checks
 
-- The catalogue equals what the script makes, and every entry of
-  every set in the repo names a scene in it.
+- The script that makes the catalogue runs clean on the tree (it is
+  not committed, #555): every scene on disk is listed, every listed
+  scene and still exists, and every entry of every set in the repo
+  names a scene in it.
 - A set file that names an unknown scene, an unknown control or a
   control of the wrong kind is refused on save, with the reason in
   words, and never half-saved.
