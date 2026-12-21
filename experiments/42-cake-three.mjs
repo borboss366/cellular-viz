@@ -2,8 +2,8 @@
 // (init / resize / frame / press / release / dispose / reset, qa), hosted by scene-host.js with no page of its own:
 // scene.html?s=42-cake-three. Its adapter is the HOST export at the end; knobs, triggers and controls are 35's, so the
 // two cakes are played the same way.
-// three.js r187 (npm three@0.187.0), vendored in experiments/vendor/three/ (three.module.js + three.core.js, MIT
-// LICENSE); no add-ons. The exception to the scene skill's "no library" is #551's, for this scene only.
+// three.js r187 (npm three@0.187.0), vendored flat in experiments/vendor/ (three.module.js + three.core.js, the MIT
+// licence as three.LICENSE): flat because the stage's server (qa/conduct-serve.mjs) serves one folder level only; no add-ons. The exception to the scene skill's "no library" is #551's, for this scene only.
 // The look is 35's (.claude/skills/webgl-scene/SKILL.md, section 1; from the user's cake video of 6-8 Dec):
 //   reference  a beige buttercream party cake on a dark plate, a bakery advert at night: frosting rosettes and four
 //              strawberries on top, two layers of strawberry jam and cream inside; with no knife it cracks itself to
@@ -35,7 +35,7 @@ import {
   DirectionalLight, HemisphereLight, Fog, PMREMGenerator, DataTexture, Color, Vector2, Matrix4, Quaternion, Vector3,
   ACESFilmicToneMapping, SRGBColorSpace, PCFShadowMap, HalfFloatType, UnsignedByteType, AdditiveBlending, DoubleSide, BackSide,
   RGBAFormat, LinearFilter, REVISION,
-} from './vendor/three/three.module.js';
+} from './vendor/three.module.js';
 import { M, createStepper, pieceSpan, ownerOf, placement, eyeOf } from './42-cake-three-math.mjs';
 
 export const THREE_REVISION = '187';

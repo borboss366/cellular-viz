@@ -271,13 +271,13 @@ test('42 conventions: clock time, seeded, three vendored and pinned, colour stat
   assert.match(SCENE, /new WebGLRenderer\(\{ canvas: gl\.canvas, context: gl/);
   // the imports: three from the vendored copy only
   const imports = [...SCENE.matchAll(/from '([^']+)'/g)].map(x => x[1]);
-  assert.deepEqual(imports.sort(), ['./42-cake-three-math.mjs', './vendor/three/three.module.js']);
-  const lib = read('vendor/three/three.module.js'), core = read('vendor/three/three.core.js');
+  assert.deepEqual(imports.sort(), ['./42-cake-three-math.mjs', './vendor/three.module.js']);
+  const lib = read('vendor/three.module.js'), core = read('vendor/three.core.js');
   assert.deepEqual([...new Set([...lib.matchAll(/from '([^']+)'/g)].map(x => x[1]))], ['./three.core.js'], 'three.module.js imports only its core');
   assert.ok(!/from '/.test(core), 'three.core.js imports nothing');
   assert.match(core, /const REVISION = '187';/); assert.equal(S.THREE_REVISION, '187');
   assert.match(SCENE.slice(0, 600), /three\.js r187 \(npm three@0\.187\.0\)/, 'the version in the header');
-  assert.match(read('vendor/three/LICENSE'), /The MIT License[\s\S]*three\.js authors/i);
+  assert.match(read('vendor/three.LICENSE'), /The MIT License[\s\S]*three\.js authors/i);
   // colour: stated in the header, set in the code
   const head = SCENE.slice(0, SCENE.indexOf('import {'));
   assert.match(head, /output colour space is SRGBColorSpace/); assert.match(head, /ACESFilmicToneMapping/);
