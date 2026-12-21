@@ -1636,6 +1636,76 @@
       "still": "stills/40-hoop-masks.jpg"
     },
     {
+      "id": "41-antelope-run",
+      "layout": "host",
+      "page": "scene.html",
+      "query": {
+        "s": "41-antelope-run"
+      },
+      "title": "Antelope Run",
+      "line": "springbok pronking across a wheat field at sunset, seen from the side in silhouette: a herd in two rows running to the left, chest-deep in the wheat, now and…",
+      "controls": [
+        {
+          "name": "beat",
+          "label": "beat strength",
+          "kind": "range",
+          "default": 0.5,
+          "on": [
+            "fader2"
+          ]
+        },
+        {
+          "name": "leap",
+          "label": "leap",
+          "kind": "range",
+          "default": 0.5,
+          "on": [
+            "knob1"
+          ]
+        },
+        {
+          "name": "wind",
+          "label": "wind",
+          "kind": "range",
+          "default": 0.5,
+          "on": [
+            "knob2"
+          ]
+        },
+        {
+          "name": "intensity",
+          "label": "intensity",
+          "kind": "range",
+          "default": 0.5,
+          "on": [
+            "knob3"
+          ]
+        },
+        {
+          "name": "herdLeap",
+          "label": "the herd leaps",
+          "kind": "action",
+          "on": [
+            "button1"
+          ]
+        }
+      ],
+      "options": [
+        {
+          "name": "seed",
+          "type": "long",
+          "default": 1
+        },
+        {
+          "name": "renderScale",
+          "type": "float",
+          "default": 0.5
+        }
+      ],
+      "seen": false,
+      "still": "stills/41-antelope-run.jpg"
+    },
+    {
       "id": "42-cake-three",
       "layout": "host",
       "page": "scene.html",
