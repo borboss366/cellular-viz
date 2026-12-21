@@ -32,7 +32,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
+import { buildCatalogue } from './catalogue-build.mjs';
 import { fileURLToPath } from 'node:url';
 import { nameProblem, checkSet } from '../experiments/sets.mjs';
 
@@ -76,28 +77,23 @@ export function hashTree(dir) {
   return h.digest('hex');
 }
 
-/** a failed node's reason: its error's own line (a stack's tail says only where), else its last line */
-function whyFailed(r) {
-  const lines = String(r.stderr || '').split('\n').map(l => l.trim()).filter(Boolean);
-  return lines.find(l => /^[A-Za-z]*Error\b.*?: /.test(l)) || lines.pop() || `exit ${r.status}`;
-}
 /** the catalogue of scenes in an unpacked tree: the file when the commit holds it (before #555), else made by the tree's
  *  own tools/scene-catalogue.mjs (in a node of its own: it imports every scene) and written there. A commit with
  *  neither (before the catalogue) gets none: it can only pin "show" */
-function buildCatalogue(dir) {
-  const file = path.join(dir, 'experiments', 'scenes.json'), script = path.join(dir, 'tools', 'scene-catalogue.mjs');
-  if (fs.existsSync(file) || !fs.existsSync(script)) return;
-  const r = spawnSync(process.execPath, [script, '--print'], { cwd: dir, encoding: 'utf8', maxBuffer: 64 << 20 });
-  if (r.status !== 0) throw new PinError(`the catalogue of scenes could not be made at this commit (tools/scene-catalogue.mjs: ${whyFailed(r)})`);
-  fs.writeFileSync(file, r.stdout);
+function makeCatalogueIn(dir) {
+  const file = path.join(dir, 'experiments', 'scenes.json');
+  if (fs.existsSync(file) || !fs.existsSync(path.join(dir, 'tools', 'scene-catalogue.mjs'))) return;
+  const c = buildCatalogue({ root: dir });
+  if (c.error) throw new PinError(`the catalogue of scenes could not be made at this commit: ${c.error}`);
+  fs.writeFileSync(file, c.text);
 }
-/** git archive <commit> unpacked into dir, its catalogue made (buildCatalogue), and the set as dir/set.json: setBytes (a
+/** git archive <commit> unpacked into dir, its catalogue made (makeCatalogueIn), and the set as dir/set.json: setBytes (a
  *  user's set), else setFile at that commit */
 function unpack(repo, sha, setFile, dir, setBytes = null) {
   fs.mkdirSync(dir, { recursive: true });
   const tar = execFileSync('git', ['-C', repo, 'archive', '--format=tar', sha], { maxBuffer: 1 << 30 });
   execFileSync('tar', ['-x', '-f', '-', '-C', dir], { input: tar });
-  buildCatalogue(dir);
+  makeCatalogueIn(dir);
   fs.writeFileSync(path.join(dir, 'set.json'), setBytes !== null ? setBytes : execFileSync('git', ['-C', repo, 'show', `${sha}:${setFile}`], { maxBuffer: 64 << 20 }));
 }
 /** a user's set from the sets folder, checked whole against the catalogue at the commit → its bytes */
@@ -121,7 +117,7 @@ function catalogueAt(repo, sha) {
   try {
     const tar = execFileSync('git', ['-C', repo, 'archive', '--format=tar', sha, 'experiments', 'tools'], { maxBuffer: 1 << 30 });
     execFileSync('tar', ['-x', '-f', '-', '-C', tmp], { input: tar });
-    buildCatalogue(tmp);
+    makeCatalogueIn(tmp);
     try { return JSON.parse(fs.readFileSync(path.join(tmp, 'experiments', 'scenes.json'), 'utf8')); } catch { throw new PinError(`commit ${sha.slice(0, 7)} has no catalogue of scenes (experiments/scenes.json, tools/scene-catalogue.mjs)`); }
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }

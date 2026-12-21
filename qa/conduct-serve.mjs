@@ -88,13 +88,14 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { sourceTracks, audioDir } from './runner/audio.mjs';
 import { loadMap } from './corpus.mjs';
 import { checkRecord } from './conduct-score.mjs';
 import * as AU from './audition.mjs';
 import { wavHeader } from './conduct-rec.mjs';
 import { createRelay } from './beat-relay.mjs';
+import { buildCatalogue } from '../tools/catalogue-build.mjs';
 import { MAX_BYTES as SET_MAX_BYTES, nameProblem, checkSet } from '../experiments/sets.mjs';
 
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -223,11 +224,6 @@ export function pickPort(asked, pinned) {
   return { port };
 }
 /** the short commit of a git checkout, or null (a pin has no .git) */
-/** a failed node's reason: its error's own line (a stack's tail says only where), else its last line */
-export function whyFailed(r) {
-  const lines = String(r.stderr || '').split('\n').map(l => l.trim()).filter(Boolean);
-  return (lines.find(l => /^[A-Za-z]*Error\b.*?: /.test(l)) || lines.pop() || (r.error && r.error.message) || `exit ${r.status}`);
-}
 /** the catalogue this server serves → { text } or { error }: a pin's own file (pin-set wrote it into the folder), else
  *  made now by the checkout's own tools/scene-catalogue.mjs in a node of its own (it imports every scene module) */
 export function loadCatalogue({ repo = REPO, pinned = false } = {}) {
@@ -235,11 +231,7 @@ export function loadCatalogue({ repo = REPO, pinned = false } = {}) {
   if (pinned) {
     try { const text = fs.readFileSync(file, 'utf8'); JSON.parse(text); return { text }; } catch (e) { return { error: `the pin has no readable experiments/scenes.json (${e.code || e.message})` }; }
   }
-  const script = path.join(repo, 'tools', 'scene-catalogue.mjs');
-  const r = spawnSync(process.execPath, [script, '--print'], { cwd: repo, encoding: 'utf8', maxBuffer: 64 << 20 });
-  if (r.status !== 0) return { error: `tools/scene-catalogue.mjs failed (${whyFailed(r)})` };
-  try { JSON.parse(r.stdout); } catch { return { error: 'tools/scene-catalogue.mjs printed no JSON' }; }
-  return { text: r.stdout };
+  return buildCatalogue({ root: repo });
 }
 
 export function gitCommit(repo = REPO) {

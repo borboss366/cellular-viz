@@ -20,7 +20,7 @@ function setup() {
   git(T, 'init', '-q', '--bare', '-b', 'main', origin);
   git(T, 'clone', '-q', origin, work);
   git(work, 'checkout', '-q', '-b', 'main');
-  for (const f of ['tools/pin-set.mjs', 'tools/pin-set.sh', 'experiments/sets.mjs', 'experiments/host/map.js']) { fs.mkdirSync(path.dirname(path.join(work, f)), { recursive: true }); fs.copyFileSync(path.join(ROOT, f), path.join(work, f)); }
+  for (const f of ['tools/pin-set.mjs', 'tools/pin-set.sh', 'tools/catalogue-build.mjs', 'experiments/sets.mjs', 'experiments/host/map.js']) { fs.mkdirSync(path.dirname(path.join(work, f)), { recursive: true }); fs.copyFileSync(path.join(ROOT, f), path.join(work, f)); }
   fs.mkdirSync(path.join(work, 'experiments'), { recursive: true });
   fs.writeFileSync(path.join(work, 'experiments/set.json'), '{"scenes":[{"name":"One","page":"01-one.html"}]}\n');
   fs.writeFileSync(path.join(work, 'experiments/01-one.html'), '<p>one, first</p>\n');
@@ -198,6 +198,12 @@ test('pin-set: a commit with no committed catalogue (#555): the commit\'s own to
     fs.writeFileSync(path.join(sets, 'kids.json'), JSON.stringify({ name: 'kids', scenes: [{ s: 'nope' }] }));
     r = s.run('kids', 'k1', '--no-push');
     assert.equal(r.status, 2); assert.match(r.stderr, /scenes\[0\]\.s: "nope"/);
+    // a script that prints no JSON: no pin (checked as the page server checks it)
+    fs.writeFileSync(path.join(s.work, 'tools/scene-catalogue.mjs'), "process.stdout.write('not json');\n");
+    git(s.work, 'commit', '-q', '-am', 'not json'); git(s.work, 'push', '-q', 'origin', 'main');
+    r = s.run('show', 'notjson', '--no-push');
+    assert.equal(r.status, 2); assert.match(r.stderr, /catalogue of scenes could not be made at this commit: tools\/scene-catalogue\.mjs printed no JSON/);
+    assert.ok(!fs.existsSync(path.join(s.shows, 'notjson')));
     // a script that fails: no pin, and the error says why
     fs.writeFileSync(path.join(s.work, 'tools/scene-catalogue.mjs'), "console.error('a scene threw'); process.exit(1);\n");
     git(s.work, 'commit', '-q', '-am', 'broken'); git(s.work, 'push', '-q', 'origin', 'main');
