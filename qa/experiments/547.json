@@ -1,0 +1,403 @@
+{
+  "version": 1,
+  "id": "40-hoop-masks",
+  "page": "scene",
+  "note": "40 Hoop Masks, on the scene host: scene.html?s=40-hoop-masks, knobs beat 1, paint 2, sway 3 (the box has no controller: the variants set them through ?paint= / ?sway=). Seven carved masks in hoops with feathered sticks, every life its own random size (small to large) and place, never overlapping, floating (no cords), bouncing (squash and stretch on each kick) and spinning, in a snowy night; each kick repaints the mask whose bar it is (a front of new paint at the same Oklab lightness spreads from the face's middle) and bobs the masks (a spring). Each mask is born from a splash of one colour (any hue) that hits the screen on a downbeat, grows out of it as it soaks in, lives about two bars (a splash every bar) with its colours turning all the time and changing abruptly every other beat (the paint knob sets both), and bursts into a splash at the end; the three places a third of a life apart. front holds the whole masks mid-repaint (?qaFront=0.3, the front across the face); splash / bloom / burst hold every life at beats 0.15 / 0.6 / 10.15 (?qaLifeAt=) for stills of a splash hitting, a mask growing out of it, one bursting so a still shows the front. Stills: both ends of the beat, paint and sway knobs, no-beat (?qaConfidence=0). Shared passes: the defaults only (g1). The default pass is off because scene.html with no ?s= is not a scene.",
+  "params": {
+    "s": "40-hoop-masks",
+    "capture": "1",
+    "labels": "0",
+    "seed": "1",
+    "beatKnob": "1",
+    "paintKnob": "2",
+    "swayKnob": "3"
+  },
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "g1",
+      "params": {}
+    },
+    {
+      "name": "g0",
+      "params": {
+        "beatGain": 0
+      }
+    },
+    {
+      "name": "g3",
+      "params": {
+        "beatGain": 3
+      }
+    },
+    {
+      "name": "nobeat",
+      "params": {
+        "qaConfidence": 0
+      }
+    },
+    {
+      "name": "paint0",
+      "params": {
+        "paint": 0
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "paint1",
+      "params": {
+        "paint": 1
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "sway0",
+      "params": {
+        "sway": 0
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "sway1",
+      "params": {
+        "sway": 1
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "front",
+      "params": {
+        "qaFront": 0.3
+      }
+    },
+    {
+      "name": "splash",
+      "params": {
+        "qaLifeAt": 0.15
+      }
+    },
+    {
+      "name": "bloom",
+      "params": {
+        "qaLifeAt": 0.6
+      }
+    },
+    {
+      "name": "burst",
+      "params": {
+        "qaLifeAt": 10.15
+      }
+    }
+  ],
+  "shared": {
+    "variants": [
+      "g1"
+    ],
+    "default": false
+  },
+  "values": {
+    "g": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
+    "w": "__qa.masks && __qa.masks.w !== undefined && __qa.masks.w !== null ? __qa.masks.w : -1",
+    "kicks": "__qa.masks && __qa.masks.kicks !== undefined && __qa.masks.kicks !== null ? __qa.masks.kicks : -1",
+    "kicksFromEnergy": "__qa.masks && __qa.masks.kicksFromEnergy !== undefined && __qa.masks.kicksFromEnergy !== null ? __qa.masks.kicksFromEnergy : -1",
+    "repaints": "__qa.masks && __qa.masks.repaints !== undefined && __qa.masks.repaints !== null ? __qa.masks.repaints : -1",
+    "kickRepaints": "__qa.masks && __qa.masks.kickRepaints !== undefined && __qa.masks.kickRepaints !== null ? __qa.masks.kickRepaints : -1",
+    "idleRepaints": "__qa.masks && __qa.masks.idleRepaints !== undefined && __qa.masks.idleRepaints !== null ? __qa.masks.idleRepaints : -1",
+    "fronts": "__qa.masks && __qa.masks.fronts !== undefined && __qa.masks.fronts !== null ? __qa.masks.fronts : -1",
+    "bobPeak": "__qa.masks && __qa.masks.bobPeak !== undefined && __qa.masks.bobPeak !== null ? __qa.masks.bobPeak : -1",
+    "swingPeak": "__qa.masks && __qa.masks.swingPeak !== undefined && __qa.masks.swingPeak !== null ? __qa.masks.swingPeak : -1",
+    "swayAmp": "__qa.masks && __qa.masks.swayAmp !== undefined && __qa.masks.swayAmp !== null ? __qa.masks.swayAmp : -1",
+    "every": "__qa.masks && __qa.masks.every !== undefined && __qa.masks.every !== null ? __qa.masks.every : -1",
+    "masks": "__qa.masks && __qa.masks.masks !== undefined && __qa.masks.masks !== null ? __qa.masks.masks : -1",
+    "all": "__qa.masks && __qa.masks.all ? 1 : 0",
+    "bobCap": "__qa.comfort ? __qa.comfort.BOB_MAX : -1",
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
+    "alive": "__qa.masks && __qa.masks.alive !== undefined && __qa.masks.alive !== null ? __qa.masks.alive : -1",
+    "drops": "__qa.masks && __qa.masks.drops !== undefined && __qa.masks.drops !== null ? __qa.masks.drops : -1",
+    "births": "__qa.masks && __qa.masks.births !== undefined && __qa.masks.births !== null ? __qa.masks.births : -1",
+    "deaths": "__qa.masks && __qa.masks.deaths !== undefined && __qa.masks.deaths !== null ? __qa.masks.deaths : -1",
+    "flowRate": "__qa.masks && __qa.masks.flowRate !== undefined && __qa.masks.flowRate !== null ? __qa.masks.flowRate : -1",
+    "popPeak": "__qa.masks && __qa.masks.popPeak !== undefined && __qa.masks.popPeak !== null ? __qa.masks.popPeak : -1",
+    "spinMul": "__qa.masks && __qa.masks.spinMul !== undefined && __qa.masks.spinMul !== null ? __qa.masks.spinMul : -1",
+    "spinPeak": "__qa.masks && __qa.masks.spinPeak !== undefined && __qa.masks.spinPeak !== null ? __qa.masks.spinPeak : -1",
+    "bobLow": "__qa.masks && __qa.masks.bobLow !== undefined && __qa.masks.bobLow !== null ? __qa.masks.bobLow : -1"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.capture",
+      "equals": 1,
+      "name": "capture=1: the capture layout is on"
+    },
+    {
+      "metric": "value.g",
+      "equals": 0,
+      "variant": "g0",
+      "name": "?beatGain=0: g 0"
+    },
+    {
+      "metric": "value.g",
+      "equals": 3,
+      "variant": "g3",
+      "name": "?beatGain=3: g 3 (the top of the beat knob)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "nobeat",
+        "paint0",
+        "paint1",
+        "sway0",
+        "sway1",
+        "front",
+        "splash",
+        "bloom",
+        "burst"
+      ],
+      "name": "no knob turned: g 1"
+    },
+    {
+      "metric": "value.masks",
+      "equals": 7,
+      "name": "seven masks, each life a random size and place"
+    },
+    {
+      "metric": "value.kicks",
+      "min": 8,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "paint0",
+        "paint1",
+        "sway0",
+        "sway1"
+      ],
+      "name": "the clock's kicks reach the scene"
+    },
+    {
+      "metric": "value.kickRepaints",
+      "min": 3,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "sway0",
+        "sway1",
+        "paint1"
+      ],
+      "name": "the kicks repaint the masks (every other beat at the default)"
+    },
+    {
+      "metric": "value.kickRepaints",
+      "min": 1,
+      "variant": "paint0",
+      "name": "paint 0: a repaint once a bar"
+    },
+    {
+      "metric": "value.every",
+      "equals": 4,
+      "variant": "paint0",
+      "name": "paint knob at 0: every 4 beats"
+    },
+    {
+      "metric": "value.every",
+      "variant": "paint1",
+      "name": "paint knob at 1: every beat",
+      "equals": 1
+    },
+    {
+      "metric": "value.every",
+      "equals": 2,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "sway0",
+        "sway1",
+        "front",
+        "splash",
+        "bloom",
+        "burst"
+      ],
+      "name": "paint knob untouched: every other beat (the user, 17 Dec)"
+    },
+    {
+      "metric": "value.bobPeak",
+      "min": 0.05,
+      "variant": [
+        "g1",
+        "g3",
+        "paint0",
+        "paint1",
+        "sway0",
+        "sway1"
+      ],
+      "name": "the masks bob on the kick"
+    },
+    {
+      "metric": "value.bobPeak",
+      "max": 0.45,
+      "variant": [
+        "g1",
+        "g3"
+      ],
+      "name": "the bounce stays under its cap (BOB_MAX 0.45)"
+    },
+    {
+      "metric": "value.bobPeak",
+      "equals": 0,
+      "variant": "g0",
+      "name": "g 0: no bob"
+    },
+    {
+      "metric": "value.swayAmp",
+      "equals": 0,
+      "variant": "sway0",
+      "name": "sway knob at 0: still"
+    },
+    {
+      "metric": "value.swayAmp",
+      "equals": 0.14,
+      "variant": "sway1",
+      "name": "sway knob at 1: 0.14 rad"
+    },
+    {
+      "metric": "value.swayAmp",
+      "equals": 0.05,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "paint0",
+        "paint1",
+        "front",
+        "splash",
+        "bloom",
+        "burst"
+      ],
+      "name": "sway knob untouched: 0.05 rad"
+    },
+    {
+      "metric": "value.fronts",
+      "variant": "front",
+      "name": "?qaFront=0.3: the whole masks held mid-repaint, the front across the face",
+      "min": 2
+    },
+    {
+      "metric": "value.drops",
+      "min": 1,
+      "variant": [
+        "splash",
+        "bloom",
+        "burst"
+      ],
+      "name": "?qaLifeAt: a splash hitting, a mask growing out of it, one bursting"
+    },
+    {
+      "metric": "value.alive",
+      "min": 2,
+      "name": "at least two masks on the wall"
+    },
+    {
+      "metric": "value.flowRate",
+      "equals": 0.04,
+      "variant": "paint0",
+      "name": "paint knob at 0: the colours turn slowly (0.04 of the wheel a bar)"
+    },
+    {
+      "metric": "value.flowRate",
+      "equals": 0.3,
+      "variant": "paint1",
+      "name": "paint knob at 1: the colours turn quicker (0.3 of the wheel a bar)"
+    },
+    {
+      "metric": "value.flowRate",
+      "equals": 0.12,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "sway0",
+        "sway1"
+      ],
+      "name": "paint knob untouched: an eighth of the wheel a bar"
+    },
+    {
+      "metric": "value.popPeak",
+      "min": 0.03,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "paint0",
+        "paint1"
+      ],
+      "name": "a repaint pops the mask's size"
+    },
+    {
+      "metric": "value.births",
+      "min": 2,
+      "variant": [
+        "g1",
+        "g3",
+        "paint1"
+      ],
+      "name": "masks splash in, one a bar"
+    },
+    {
+      "metric": "value.spinMul",
+      "equals": 0,
+      "variant": "sway0",
+      "name": "sway knob at 0: no spin"
+    },
+    {
+      "metric": "value.spinMul",
+      "equals": 2,
+      "variant": "sway1",
+      "name": "sway knob at 1: spinning twice as fast"
+    },
+    {
+      "metric": "value.spinPeak",
+      "min": 0.1,
+      "variant": [
+        "g1",
+        "g3",
+        "paint0",
+        "paint1",
+        "sway1"
+      ],
+      "name": "the kick throws the masks round"
+    },
+    {
+      "metric": "value.bobLow",
+      "max": -0.05,
+      "variant": [
+        "g1",
+        "g3"
+      ],
+      "name": "the masks spring back up after the kick (a bounce)"
+    }
+  ],
+  "testSet": {
+    "name": "Hoop Masks",
+    "page": "scene.html",
+    "query": {
+      "s": "40-hoop-masks",
+      "paintKnob": "2",
+      "swayKnob": "3"
+    }
+  }
+}
