@@ -129,34 +129,140 @@ function chromeSetup(pw) {
 }
 
 // ---------------------------------------------------------------- [DEBUG-fl58] the box's before != after
-// A debug step for one more box run, not part of the net, never failing the test. fd8189a showed the cause: without a
-// GPU sync after each frame the AMD result depends on timing (flow-lab-proof-lib.mjs STEPPER now syncs). This shows the
-// sync is what makes it repeat at the net's own size: vortex to frame 60 at 1920x1080, read only there as the net
-// reads; before x2 and after x2 with the sync, and a before pair without it; the canvas and velocity hashes per run.
-const DBG_RUN = ({ sync }) => {
-  __flowStep.sync = sync;
-  for (let i = 1; i <= 60; i++) { __flowStep.advance(); __flowStep.frame(); }
-  const g = gl, fb = g.getParameter(g.FRAMEBUFFER_BINDING), w = g.drawingBufferWidth, h = g.drawingBufferHeight, px = new Uint8Array(w * h * 4);
-  g.bindFramebuffer(g.FRAMEBUFFER, null); g.readPixels(0, 0, w, h, g.RGBA, g.UNSIGNED_BYTE, px);
-  const vel = new Uint8Array(readTarget(F.vel.a).buffer);
-  g.bindFramebuffer(g.FRAMEBUFFER, fb);
-  const fnv = u8 => { let x = 0x811c9dc5; for (let i = 0; i < u8.length; i++) { x ^= u8[i]; x = Math.imul(x, 16777619); } return (x >>> 0).toString(16); };
-  return { size: [w, h], canvas: fnv(px), vel: fnv(vel) };
-};
-async function debugSelfCheck(browser, base, say) {
-  const q = CASES.find(c => c.name === 'vortex').query, D = m => say(`[DEBUG-fl58] ${m}`), R = {};
-  for (const [k, side, sync] of [['b1', 'before', true], ['b2', 'before', true], ['a1', 'after', true], ['a2', 'after', true], ['n1', 'before', false], ['n2', 'before', false]]) {
-    const t0 = Date.now(), context = await browser.newContext({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 1 });
-    try {
-      await context.addInitScript(STEPPER);
-      const page = await context.newPage();
-      await page.goto(`${base(side)}/${PAGE}${q}`, { timeout: 30e3 });
-      R[k] = await page.evaluate(DBG_RUN, { sync });
-    } finally { await context.close().catch(() => {}); }
-    D(`${k} (${side}, ${sync ? 'sync' : 'NO sync'}): ${R[k].size.join('x')} canvas ${R[k].canvas} vel ${R[k].vel}, ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+// A debug step for box runs, not part of the net, never failing the test; "# [DEBUG-fl58]" lines.
+// bded5a4 on the box: with STEPPER's per-frame sync vortex, kh and plume repeat; ink still differs at frame 60. Ink is
+// the only recipe that splats into the dye (kick: splat, downbeat: 3 big splats), with mixFade's pass and the curl wind.
+// Hypotheses (report ~/cv-phone/hc-tasks/flowlab1-report.md) and what tells them apart here:
+//   1 a race inside a frame (a pass reads what the previous one still writes): the per-draw sync pairs are equal, the
+//     per-frame ones are not; the calls equal
+//   2 a pass samples the texture it renders to (a feedback loop; tile order decides): "feedback draws" > 0 at the first
+//     differing frame; the per-draw sync does not help
+//   3 a target read before it is written in an ink-only path: no sync helps; differs from that target's first use
+//   4 NaN in ink's passes: NaN in the velocity read-back
+//   5 a real-time path left: the call streams differ
+// Runs, ink 1920x1080 frames 1..60, every frame read back (calls, canvas, velocity, its NaN count): s1 s2 before and
+// t1 t2 after with the per-frame sync; d1 d2 before and e1 e2 after with a sync after every draw as well (a 1x1
+// readPixels of the canvas through the original methods, the bindings put back). Then every case of the net, before
+// against after, without stopping at a failure.
+const DEBUG_GL = String.raw`(() => {
+  const P = WebGL2RenderingContext.prototype, O = {}, ids = new WeakMap();
+  for (const k of Object.getOwnPropertyNames(P)) { const d = Object.getOwnPropertyDescriptor(P, k); if (d && typeof d.value === 'function') O[k] = d.value; }
+  let nid = 0;
+  const fnv = u8 => { let h = 0x811c9dc5; for (let i = 0; i < u8.length; i++) { h ^= u8[i]; h = Math.imul(h, 16777619); } return (h >>> 0).toString(16); };
+  const id = x => { if (!ids.has(x)) ids.set(x, (x.constructor && x.constructor.name || 'o') + '#' + (++nid)); return '@' + ids.get(x); };
+  const ser = x => {
+    if (x === null || x === undefined) return String(x);
+    const t = typeof x;
+    if (t === 'number') return Object.is(x, -0) ? '-0' : String(x);
+    if (t === 'boolean') return String(x);
+    if (t === 'string') return x.length > 48 ? 'str[' + x.length + ']#' + fnv(new TextEncoder().encode(x)) : JSON.stringify(x);
+    if (ArrayBuffer.isView(x)) return x.constructor.name + '[' + x.length + ']#' + fnv(new Uint8Array(x.buffer, x.byteOffset, x.byteLength));
+    if (Array.isArray(x)) return '[' + x.map(ser).join(',') + ']';
+    return id(x);
+  };
+  // the state a feedback check needs: textures per unit, each framebuffer's colour texture, each program's samplers
+  const S = { unit: 0, units: [], fb: null, att: new Map(), prog: null, locName: new WeakMap(), ints: new Map(), samplers: new Map() };
+  const D = window.__dbg = { on: true, frames: [[]], feedback: [], mark() { this.frames.push([]); }, fnv, drawSync: !!window.__dbgDrawSync };
+  const samplersOf = (gl, p) => {
+    if (!S.samplers.has(p)) {
+      const n = O.getProgramParameter.call(gl, p, gl.ACTIVE_UNIFORMS), out = [];
+      for (let i = 0; i < n; i++) { const u = O.getActiveUniform.call(gl, p, i); if (u.type === gl.SAMPLER_2D) out.push(u.name); }
+      S.samplers.set(p, out);
+    }
+    return S.samplers.get(p);
+  };
+  const track = (gl, k, a) => {
+    if (k === 'activeTexture') S.unit = a[0] - gl.TEXTURE0;
+    else if (k === 'bindTexture' && a[0] === gl.TEXTURE_2D) S.units[S.unit] = a[1];
+    else if (k === 'bindFramebuffer' && (a[0] === gl.FRAMEBUFFER || a[0] === gl.DRAW_FRAMEBUFFER)) S.fb = a[1];
+    else if (k === 'framebufferTexture2D' && a[1] === gl.COLOR_ATTACHMENT0) S.att.set(S.fb, a[3]);
+    else if (k === 'useProgram') S.prog = a[0];
+    else if (k === 'uniform1i' && a[0]) { const nm = S.locName.get(a[0]); if (nm) S.ints.set(nm, a[1]); }
+  };
+  const feedbackCheck = (gl, k) => {
+    const dst = S.fb && S.att.get(S.fb);
+    if (!dst || !S.prog) return;
+    for (const name of samplersOf(gl, S.prog)) {
+      const u = S.ints.get(id(S.prog) + ':' + name.replace('[0]', '')) || 0;
+      if (S.units[u] === dst) { D.feedback.push({ frame: D.frames.length - 1, call: D.frames[D.frames.length - 1].length, sampler: name, unit: u, tex: id(dst) }); return; }
+    }
+  };
+  const syncNow = gl => {
+    const fb = S.fb, px = new Uint8Array(4);
+    O.bindFramebuffer.call(gl, gl.FRAMEBUFFER, null); O.readPixels.call(gl, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); O.bindFramebuffer.call(gl, gl.FRAMEBUFFER, fb);
+  };
+  for (const k of Object.keys(O)) {
+    if (k === 'constructor') continue;
+    const f = O[k];
+    P[k] = function (...a) {
+      if (k === 'drawArrays' || k === 'drawElements') feedbackCheck(this, k);
+      const r = f.apply(this, a);
+      if (k === 'getUniformLocation' && r) S.locName.set(r, id(a[0]) + ':' + a[1]);
+      track(this, k, a);
+      if (D.on) D.frames[D.frames.length - 1].push(k + '(' + a.map(ser).join(',') + ')' + (r && typeof r === 'object' && !ArrayBuffer.isView(r) ? '=' + id(r) : ''));
+      if (D.drawSync && (k === 'drawArrays' || k === 'drawElements')) syncNow(this);
+      return r;
+    };
   }
-  for (const [x, y] of [['b1', 'b2'], ['a1', 'a2'], ['b1', 'a1'], ['n1', 'n2'], ['b1', 'n1']])
-    D(`${x} vs ${y}: canvas ${R[x].canvas === R[y].canvas ? 'same' : 'DIFFERS'}, vel ${R[x].vel === R[y].vel ? 'same' : 'DIFFERS'}`);
+})();`;
+// in the page: one frame at a time to frame `to`, each read back (canvas, velocity, its NaN count), recording off
+const DBG_STEP = ({ to }) => {
+  const out = [];
+  for (let i = __dbg.frames.length; i <= to; i++) {
+    __dbg.mark(); __flowStep.advance(); __flowStep.frame();
+    __dbg.on = false;
+    const g = gl, fb = g.getParameter(g.FRAMEBUFFER_BINDING), w = g.drawingBufferWidth, h = g.drawingBufferHeight, px = new Uint8Array(w * h * 4);
+    g.bindFramebuffer(g.FRAMEBUFFER, null); g.readPixels(0, 0, w, h, g.RGBA, g.UNSIGNED_BYTE, px);
+    const vel = readTarget(F.vel.a);
+    g.bindFramebuffer(g.FRAMEBUFFER, fb);
+    let nan = 0; for (let j = 0; j < vel.length; j++) if (vel[j] !== vel[j]) nan++;
+    out.push({ canvas: __dbg.fnv(px), vel: __dbg.fnv(new Uint8Array(vel.buffer)), nan, size: [w, h] });
+    __dbg.on = true;
+  }
+  return out;
+};
+async function dbgRun(browser, url, drawSync) {
+  const context = await browser.newContext({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 1 });
+  try {
+    await context.addInitScript(STEPPER);
+    if (drawSync) await context.addInitScript('window.__dbgDrawSync = true;');
+    await context.addInitScript(DEBUG_GL);
+    const page = await context.newPage(), errors = [];
+    page.on('pageerror', e => errors.push(String(e && e.message || e)));
+    await page.goto(url, { timeout: 30e3 });
+    const reads = await page.evaluate(DBG_STEP, { to: 60 });
+    const calls = await page.evaluate(() => __dbg.frames.map(f => f.map(c => (c.length > 240 ? c.slice(0, 240) + '…' : c))));
+    const feedback = await page.evaluate(() => __dbg.feedback);
+    return { reads, calls, feedback, errors };
+  } finally { await context.close().catch(() => {}); }
+}
+async function debugSelfCheck(browser, base, say) {
+  const D = m => say(`[DEBUG-fl58] ${m}`), c = CASES.find(x => x.name === 'ink'), R = {};
+  for (const [k, side, drawSync] of [['s1', 'before', false], ['s2', 'before', false], ['t1', 'after', false], ['t2', 'after', false], ['d1', 'before', true], ['d2', 'before', true], ['e1', 'after', true], ['e2', 'after', true]]) {
+    const t0 = Date.now();
+    try { R[k] = await dbgRun(browser, `${base(side)}/${PAGE}${c.query}`, drawSync); } catch (e) { D(`${k}: the run failed: ${String(e.message).split('\n')[0]}`); continue; }
+    const r = R[k], fb = r.feedback;
+    D(`${k} (ink, ${side}, ${drawSync ? 'sync after every draw' : 'sync per frame'}): ${r.reads[59].size.join('x')}, ${((Date.now() - t0) / 1000).toFixed(1)} s, errors ${r.errors.length}, calls per frame 1..4 ${r.calls.slice(1, 5).map(f => f.length).join('/')}, NaN in vel at frames ${r.reads.map((x, i) => (x.nan ? `${i + 1}:${x.nan}` : '')).filter(Boolean).slice(0, 6).join(' ') || 'none'}, feedback draws ${fb.length}${fb.length ? ' first ' + JSON.stringify(fb[0]) + ' frames ' + [...new Set(fb.map(x => x.frame))].slice(0, 10).join(',') : ''}`);
+  }
+  const first = (X, Y, f) => { for (let i = 1; i <= 60; i++) if (f(X, i) !== f(Y, i)) return i; return 'none'; };
+  for (const [x, y] of [['s1', 's2'], ['t1', 't2'], ['s1', 't1'], ['d1', 'd2'], ['e1', 'e2'], ['d1', 'e1'], ['s1', 'd1']]) {
+    const X = R[x], Y = R[y];
+    if (!X || !Y) continue;
+    const init = X.calls[0].join('\n') === Y.calls[0].join('\n');
+    const fc = first(X, Y, (r, i) => r.calls[i].join('\n')), fv = first(X, Y, (r, i) => r.reads[i - 1].vel), fcv = first(X, Y, (r, i) => r.reads[i - 1].canvas);
+    D(`${x} vs ${y}: init calls ${init ? 'same' : 'DIFFER'}; first frame whose calls differ ${fc}; vel differs ${fv}; canvas differs ${fcv}`);
+    const fi = !init ? 0 : fc;
+    if (fi !== 'none') { const a = X.calls[fi], b = Y.calls[fi], j = a.findIndex((v, k) => v !== b[k]); D(`${x} vs ${y}: frame ${fi}, call #${j}: ${JSON.stringify(a[j])} | ${JSON.stringify(b[j])}`); }
+  }
+  // the net's cases, before against after, none stopping the rest
+  for (const cc of CASES) {
+    const t0 = Date.now();
+    try {
+      const b = await runSide(browser, base('before'), cc, 'before'), a = await runSide(browser, base('after'), cc, 'after');
+      const diff = [...STILLS.filter(f => a.stills[f].sha !== b.stills[f].sha).map(f => `still ${f}`), ...(JSON.stringify(a.divergenceRMS) !== JSON.stringify(b.divergenceRMS) ? ['divergenceRMS'] : []), ...(a.dyeMass !== b.dyeMass ? ['dyeMass'] : [])];
+      D(`net ${cc.name}: ${diff.length ? 'DIFFERS: ' + diff.join(', ') : 'before = after'} (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+    } catch (e) { D(`net ${cc.name}: failed: ${String(e.message).split('\n')[0]}`); }
+  }
 }
 
 // every step and every failure as a "# " line: the box's test-pr shows only those of a failing file
