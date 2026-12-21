@@ -538,9 +538,13 @@ const pushLeds = () => { if (!ledsOn) return; try { controller.setControls(slotC
 function onControls(msg) {
   const c = C.controlsFrom(msg);
   if (!c) return;
+  if (C.stale(slotControls[c.slot], c)) return;   // the relay's copy of an older message (#550 reviews 2, 3)
+  // sets stage 6: a slot on another scene names it on the display (and after the knobs line, without SysEx)
+  const named = C.sceneShow(slotControls[c.slot], c);
   slotControls[c.slot] = c;
   showControls();
   pushLeds();
+  if (named) { touched = null; show(named); lastSlotText = ` . ${named[0]} ${c.scene}`; $('knobs').textContent = knobsText(controller ? controller.knobs : []) + lastSlotText; }
   if (touched && touched.slot === c.slot && performance.now() - touched.at < SHOW_MS) show(C.knobShow(touched.slot, touched.control, slotControls, touched.pos), true);
 }
 showControls();

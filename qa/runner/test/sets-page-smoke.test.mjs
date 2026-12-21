@@ -8,6 +8,8 @@
 //     entry open (stage 5: its controls and the picture)
 //   - stage 5: an entry opened, one control moved from its menu, Save as: the server's file has the map the page made;
 //     a hand-written clash loaded from the sets folder is marked on the picture and Save is off
+//   - stage 6: Print on home shows the sheet in place of the page (one step and one table row per scene), at 390 px
+//     too, and Back brings the page back; a hand-written "map": null is a problem and Save is off (#549 review)
 //   - no WebSocket opened and no message posted on a BroadcastChannel by any preview; the stage page hears nothing
 //   - every preview's address carries the preview rig (the metronome, muted, no audio input, no relay)
 import test, { after } from 'node:test';
@@ -122,13 +124,25 @@ test('sets.html: 40 preview clicks, one frame and one live WebGL context at the 
   await page.evaluate(i => document.querySelectorAll('#setList .nm')[i].click(), hodge);   // home's Hodge, open in the Set tab
   await page.waitForFunction(() => window.__qa.sets.entry && window.__qa.sets.entry.menus > 0, null, { timeout: 10e3 });
   wide.push({ ...(await width()), tab: 'set+entry' });
+  // stage 6: home's sheet, at this width
+  await page.evaluate(() => document.getElementById('print').click());
+  await page.waitForFunction(() => window.__qa.sets.sheet, null, { timeout: 10e3 });
+  wide.push({ ...(await width()), tab: 'sheet' });
+  const sheet = await page.evaluate(() => ({ ...window.__qa.sets.sheet, entries: window.__qa.sets.entries, header: getComputedStyle(document.querySelector('header')).display }));
+  await page.evaluate(() => document.getElementById('sheetBack').click());
+  const back = await page.evaluate(() => ({ sheet: window.__qa.sets.sheet, main: getComputedStyle(document.querySelector('main')).display }));
+  fs.writeFileSync(path.join(root, 'sets', 'nullmap.json'), JSON.stringify({ name: 'nullmap', scenes: [{ s: '16-neon-lines', map: null }] }));
+  await page.goto(`${base}/sets.html?set=nullmap`, { timeout: 30e3 });
+  await page.waitForFunction(() => window.__qa && window.__qa.sets && window.__qa.sets.set === 'nullmap', null, { timeout: 20e3 });
+  await page.evaluate(() => { const n = document.getElementById('name'); n.value = 'nullmap2'; n.dispatchEvent(new Event('input')); });
+  const nullmap = await page.evaluate(() => ({ mapProblems: window.__qa.sets.mapProblems, save: document.getElementById('save').disabled, saveAs: document.getElementById('saveAs').disabled }));
   // a hand-written clash in the sets folder (the page never writes one): marked on the picture, Save off
   fs.writeFileSync(path.join(root, 'sets', 'clash.json'), JSON.stringify({ name: 'clash', scenes: [{ s: '16-hodge-kaleidoscope', map: { knob2: 'dive', fader4: 'dive' } }] }));
   await page.goto(`${base}/sets.html?set=clash&open=1`, { timeout: 30e3 });
   await page.waitForFunction(() => window.__qa && window.__qa.sets && window.__qa.sets.entry, null, { timeout: 20e3 });
   const clash = await page.evaluate(() => ({ entry: window.__qa.sets.entry, mapProblems: window.__qa.sets.mapProblems, bad: [...document.querySelectorAll('#pic .cell.bad')].map(c => c.dataset.place),
     save: document.getElementById('save').disabled, saveAs: document.getElementById('saveAs').disabled, use: document.getElementById('use').disabled }));
-  t.diagnostic(`corpus: report: sets page smoke ${JSON.stringify({ clicks: urls.length, cards: n, stills, q, iso, heard, wide, opened, saved, clash, slow, glWarnings: glWarnings.slice(0, 3), errors: errors.slice(0, 3) })}`);
+  t.diagnostic(`corpus: report: sets page smoke ${JSON.stringify({ clicks: urls.length, cards: n, stills, q, iso, heard, wide, opened, saved, clash, sheet: { steps: sheet.steps.length, rows: sheet.rows.length }, back, nullmap, slow, glWarnings: glWarnings.slice(0, 3), errors: errors.slice(0, 3) })}`);
   assert.deepEqual(errors, [], 'no page errors');
   assert.equal(urls.length, CLICKS);
   assert.deepEqual(slow, [], `every preview made its canvas context within ${PREVIEW_WAIT_MS / 1000} s`);
@@ -136,7 +150,11 @@ test('sets.html: 40 preview clicks, one frame and one live WebGL context at the 
   assert.ok(iso.webglPreviews >= CLICKS / 2 && iso.made >= iso.webglPreviews, `the previews drew with WebGL (${iso.webglPreviews} of ${CLICKS} first contexts; ${iso.made} made in all)`);
   assert.equal(stills.broken, 0, 'no broken still');
   assert.equal(stills.loaded, stills.want, `every still loaded (${stills.loaded} of ${stills.want})`);
-  assert.deepEqual(wide.map(w => w.tab), ['scenes', 'set', 'set+entry'], 'both tabs and the open entry measured');
+  assert.deepEqual(wide.map(w => w.tab), ['scenes', 'set', 'set+entry', 'sheet'], 'both tabs, the open entry and the sheet measured');
+  assert.ok(sheet.entries > 1 && sheet.steps.length === sheet.entries && sheet.rows.length === sheet.entries, 'the sheet: a step and a row per scene');
+  assert.equal(sheet.header, 'none', 'the sheet in place of the page');
+  assert.deepEqual([back.sheet, back.main], [null, 'grid'], 'Back: the page again');
+  assert.deepEqual(nullmap, { mapProblems: 1, save: true, saveAs: true }, 'a "map": null is a problem: Save is off');
   assert.equal(opened.s, '16-hodge-kaleidoscope'); assert.equal(opened.layout.knob3, 'dive', 'the picture: dive on knob3'); assert.equal(opened.layout.fader4, null);
   assert.equal(opened.labeled, opened.placed, 'every placed control\'s label written on its place');
   assert.deepEqual(saved, { s: '16-hodge-kaleidoscope', map: { knob3: 'dive' } }, 'the server\'s file: the map as the page made it');

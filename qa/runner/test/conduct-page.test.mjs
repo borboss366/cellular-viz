@@ -510,7 +510,7 @@ test('conductor: the knobs per slot (20 Nov): controls messages from the slot wi
   assert.equal(C.controlsLine({}), 'A: - | B: -');
   const a = C.controlsFrom({ type: 'controls', v: 1, slot: 'A', scene: 'Hodge Kaleidoscope', controls: [{ knob: 3, name: 'glint' }, { knob: 1, name: 'beat' }, { knob: 2, name: 'dive' }] });
   const k = (knob, name) => ({ knob, row: 1, name, control: null, value: null });   // stage 3: a knob's row (1 when not given), its control and value
-  assert.deepEqual(a, { slot: 'A', scene: 'Hodge Kaleidoscope', controls: [k(1, 'beat'), k(2, 'dive'), k(3, 'glint')], buttons: [], faders: [] });
+  assert.deepEqual(a, { slot: 'A', scene: 'Hodge Kaleidoscope', at: null, of: null, steps: null, w: null, n: null, t: null, controls: [k(1, 'beat'), k(2, 'dive'), k(3, 'glint')], buttons: [], faders: [] });
   const b = C.controlsFrom({ type: 'controls', v: 1, slot: 'B', scene: 'Paint Pour', controls: [{ knob: 5, name: 'beat' }, { knob: 6, name: 'pulse' }, { knob: 9, name: 'bad' }, null, { knob: 7 }] });
   assert.deepEqual(b.controls, [k(5, 'beat'), k(6, 'pulse')], 'bad entries dropped');
   assert.equal(C.controlsLine({ A: a, B: b }), 'A: 1 beat . 2 dive . 3 glint | B: 5 beat . 6 pulse');
