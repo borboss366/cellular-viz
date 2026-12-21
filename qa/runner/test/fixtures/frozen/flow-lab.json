@@ -5,7 +5,7 @@
   "recordedAt": "22d267a864f7169acf668e6292b8cbe3fca52ccc",
   "cases": {
     "vortex": {
-      "calls": 853461,
+      "calls": 853411,
       "parts": {"qaKeys":"153cb74a77d41413","strouhal":"1aa4ee56aff605a5","divergenceRMS":"3248361158d487ae","divergenceCalls":"0abb77213c0e105a","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"5ab60a1c28f1bae2","randomCallers":"4542bfdb21385ca8"},
       "frames": [
         "1fca0bfdf0160502", "fb2ad729e35cd229", "0896d6bbe9c8a395", "8d25cd1da95469e5", "9e7bae827746f6b1", "87521507a176605d", "62337e90f4556678", "53e15cb103d8dbb1",
@@ -83,11 +83,11 @@
         "c2f9d85884177e58", "b228aa51c95bac0a", "c0a6005f2a6f2559", "e6d9d41abafc2100", "c216c5838ef3b46c", "170baa95d65f95d6", "86e7fc6ebee27919", "5356103bdfe29103",
         "b3ca1875ffd44abd", "1ab097b004d81de5", "29b7c14b0960f8e7", "0a8ccbb71e55620c", "bb0b50c78fbb0212", "a1d3239e1df47419", "129d17ba28882352", "872e7dc4303ac20d",
         "ea35d77e745d6775", "5c58ada97f893ba1", "78cd1d39a3a50f71", "65cfdd7f9e631575", "d0a8fa79e46bf949", "5b9cba9d7ab16df4", "127d4224524f24d1", "2a5a550174b040f3",
-        "ada086036d8296b6"
+        "e86da48ab4816fce"
       ]
     },
     "kh": {
-      "calls": 1032017,
+      "calls": 1031965,
       "parts": {"qaKeys":"153cb74a77d41413","strouhal":"1aa4ee56aff605a5","divergenceRMS":"2c6b8f25db7a663b","divergenceCalls":"43b8529cb480133c","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"5ab60a1c28f1bae2","randomCallers":"4542bfdb21385ca8"},
       "frames": [
         "1fca0bfdf0160502", "a5c06f0bb4b5b698", "2c44ced3c7f9f470", "7db434798f3a413b", "8356747e4fd8385d", "959308ea656d46f2", "c9a4d8f39545da4f", "7a4f3d7bab0df79e",
@@ -165,11 +165,11 @@
         "f05a1ab5226b4dbd", "fe974f8c94a6b39e", "a7d56524b292694c", "9888208760a7c629", "a5fa62ccf78dd9de", "bc03f1f8a25b2f7a", "a572210ccc16cb3a", "2707ef503c5845cc",
         "809cbd29ac1c341f", "c0566c02faaf45b7", "cb7fed12ea6d399b", "610a6fba80056ec4", "ad96f625aaa59d08", "2e9592247fd76c7a", "18dbd634b95a69ca", "5356b1cdbc17e5ff",
         "357aea1d24d47a5f", "14f17629b6d59347", "00fd01ae1d351910", "98d4a2b49a25a4c4", "46a9c71698dc1b3c", "8794273c147ea23b", "7e49828014da916d", "1a575a9a94d43c3d",
-        "b84f3e18eaf10f21"
+        "463b2f7206ca2a42"
       ]
     },
     "plume": {
-      "calls": 1038026,
+      "calls": 1037976,
       "parts": {"qaKeys":"153cb74a77d41413","strouhal":"1aa4ee56aff605a5","divergenceRMS":"2c6b8f25db7a663b","divergenceCalls":"43b8529cb480133c","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"5ab60a1c28f1bae2","randomCallers":"4542bfdb21385ca8"},
       "frames": [
         "1fca0bfdf0160502", "04afc0ead32f1988", "df382b5caa9305ab", "dff62de140a0af64", "455a8f540058b9a0", "b90367c082484f63", "5c0fb37700ae12a4", "6fe793d83cf6a7ff",
@@ -247,11 +247,11 @@
         "4b9a0c49b0860de3", "8eae66a5498777de", "d49abfd3be15672f", "a108349db97c01c8", "d5a6e0869ada93ad", "6c26f058647b448c", "9060b2061f01ef11", "49882e467b175a6e",
         "11e5c47768604fba", "441259011d8d2d16", "4a132ea14a43d966", "cee68c6fcfaca437", "249610621201f4de", "3a5429983d05ab9d", "7ad19999da00bce6", "9e81a394a724e14e",
         "ae312458de7264f2", "8c3a36d7179c9a11", "73198672d180503b", "50ff7f70c77ce157", "952935b66c453680", "caad5c19c1fe3d86", "e52dd92a8268f22f", "d73cdd660d6ff3bd",
-        "78d7440af4da85ec"
+        "a037b6a0d4ea00b8"
       ]
     },
     "ink": {
-      "calls": 1020801,
+      "calls": 1020749,
       "parts": {"qaKeys":"153cb74a77d41413","strouhal":"1aa4ee56aff605a5","divergenceRMS":"2c6b8f25db7a663b","divergenceCalls":"b35313af4e88b0ad","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"5ab60a1c28f1bae2","randomCallers":"4542bfdb21385ca8"},
       "frames": [
         "1fca0bfdf0160502", "a5c06f0bb4b5b698", "551ca291a9310e14", "47c88793a35d0ffd", "d3d3e85a24266aac", "61cdb8088036e7a5", "7bccecd4aee76c68", "9dc8b0653a97466b",
@@ -329,11 +329,11 @@
         "2240daa7852df53a", "33b59c5f5e99fba1", "a70d7664c4d44655", "59155749adb6b838", "554fbdfe5861a6df", "8fe99f69073f3e61", "53d75ae6a594b2a0", "f3f4cf6e809d38c0",
         "49445e23112a3226", "320e736b664ece4d", "c0c72aa61f53816a", "7b6a8dbe058a79af", "3d0f1660f2fcba5c", "38b5dc8e1fa5b0e7", "1e1ba66a26f30e53", "a701493346dc2c1f",
         "b193a2ceab8af2fb", "9cdaa7a048433f5f", "891fbace70ca93b9", "3b12d70cda9e2637", "6e81f7fe68ab5175", "15a574fa37157e99", "f185a2c56a966e2d", "9c55c710effca007",
-        "232e046169ecc0a5"
+        "06c72fdca86c1bd3"
       ]
     },
     "rocks": {
-      "calls": 1028842,
+      "calls": 1028792,
       "parts": {"qaKeys":"153cb74a77d41413","strouhal":"38e51944785e5ca9","divergenceRMS":"5e19330d5c0fdf26","divergenceCalls":"0abb77213c0e105a","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"5ab60a1c28f1bae2","randomCallers":"4542bfdb21385ca8"},
       "frames": [
         "1fca0bfdf0160502", "7abb44da79b7b17d", "2f857c7f88a85e9f", "a566bcac3eeaccd6", "a9bdfc8d066d25d6", "70929c0dd8b47907", "47952846027447d0", "4a9af3676a37960f",
@@ -411,11 +411,11 @@
         "b554b45d6ae78151", "d5befa6b51997cef", "75ffec7a4794474c", "de4f0ab0d010c0da", "2f1b9fb63d2c9f72", "125b980bc8ca151f", "8cebc5459aa11957", "a85a5aeaa6ad4c10",
         "86e0840800fbc8ec", "8119cece783cf40b", "56cf67ae6c7e20a7", "8a610dc5dc0a2bda", "2c2a24e20b18a29e", "d165244b5f6eb4e3", "c050c404ac5595c7", "a2b53e37bd327ad1",
         "6fed300f162d24cf", "0cb527b22947f462", "c32e966f922ca957", "37e4b762900734c4", "ea9785a82bafc0a9", "4aa4f918d63b09ad", "563f3f7fb36a40d4", "bc8c5d42af5380ea",
-        "d11c5bd205a837d8"
+        "4c6228a89dabc7d8"
       ]
     },
     "curl": {
-      "calls": 68844,
+      "calls": 68794,
       "parts": {"qaKeys":"153cb74a77d41413","strouhal":"1aa4ee56aff605a5","divergenceRMS":"6ebb5db1a00bda03","divergenceCalls":"b35313af4e88b0ad","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"5ab60a1c28f1bae2","randomCallers":"4542bfdb21385ca8"},
       "frames": [
         "1fca0bfdf0160502", "04afc0ead32f1988", "27f4ae6291683e66", "59233e8ad40c698f", "e2d3e679c706544e", "3a9109f181e49859", "caf99ca33c773cb7", "c6d0eb0c84baed7e",
@@ -493,11 +493,11 @@
         "d300980542fbeb6d", "02ffd301f3add17f", "85c2482a76e9fff5", "2da18ed0cbc4e747", "029c4db6f902950c", "61e4f45251281bb4", "72fbd427fe8d3fef", "1fa617dcbb8d8e3f",
         "7b6cfca6fd8b5175", "df68d0afdc982ee4", "b161f7270cf86cdf", "1106f9a47a6ba3d2", "917da7983f05c571", "9ba3a9aac3c1a8fb", "87aa1a29930e5f03", "fe9140c25803d5d5",
         "c56aadf9f2e52775", "cb14f9a9bfa9c068", "cfab0a050d1093d9", "3e323bcb2652bb7e", "8e79c0f3a8202bee", "9bfeebe76bdf197c", "ff79a1f55495d413", "8df39072df168b10",
-        "3118d386df83b487"
+        "3a3581cf93de5afd"
       ]
     },
     "morph ink->vortex": {
-      "calls": 1012310,
+      "calls": 1012258,
       "parts": {"qaKeys":"153cb74a77d41413","strouhal":"1aa4ee56aff605a5","divergenceRMS":"3248361158d487ae","divergenceCalls":"ecb7a7362fddf661","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"5ab60a1c28f1bae2","randomCallers":"4542bfdb21385ca8"},
       "frames": [
         "1fca0bfdf0160502", "a5c06f0bb4b5b698", "551ca291a9310e14", "47c88793a35d0ffd", "d3d3e85a24266aac", "61cdb8088036e7a5", "7bccecd4aee76c68", "9dc8b0653a97466b",
@@ -575,11 +575,11 @@
         "dfe4a5f80517194c", "25acfa992e6fc2f2", "b5f65764aef83362", "2b02e61eef49c49d", "b586129918876af7", "cc67530259ba4811", "f2e45f7e56b1d3f1", "30a8843e52227296",
         "67d1cfae1cd61c25", "2ca18e9aabd5ae08", "6f0e34583c69b6d1", "82e30161348fa1ba", "bdeaea9089c7aa87", "ba1c37f6feb7a5c7", "3972f96ce9694e7f", "d44b42bb6a4be569",
         "ea35d77e745d6775", "82371ddd0bb9a62a", "60942eeeb8d76fad", "5f518ea420f80a8f", "0bb399e0caeae8d8", "f907dbb85f9c4fdf", "9da9efa611d170ed", "35b0104bbb8f778a",
-        "3af478aa9caed7c5"
+        "bb7c2ea0ed8564f4"
       ]
     },
     "entry Flow Lab ink": {
-      "calls": 1020705,
+      "calls": 1020653,
       "parts": {"qaKeys":"153cb74a77d41413","strouhal":"1aa4ee56aff605a5","divergenceRMS":"2c6b8f25db7a663b","divergenceCalls":"43b8529cb480133c","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"38f6361900e37b98","randomCallers":"4542bfdb21385ca8"},
       "frames": [
         "1fca0bfdf0160502", "80d2939f241bd8bf", "845cefaa874b69cb", "0fa86806c8e256cc", "255ac2b056c1a37f", "35702e64bb88a481", "c24484af7e740497", "8d4ba4cef75e8d7c",
@@ -657,11 +657,11 @@
         "39aa299e30c5c354", "ef4a34a9b9eb2813", "6b9c965739c438cf", "0ffb65e72375704f", "70a8ff8140d1671c", "ba95685814c84501", "24379eccf483b828", "5bda4f27f86e2381",
         "4ad4c6b1d3502ca4", "9477599f8c9f74b5", "c7677e5406efa28d", "5ec9c83ad3c9d3b4", "fae27bfea4e6496e", "411c775ce90be010", "364f045d917d18d2", "76f2a8856761ebce",
         "321b510e523b623d", "bd5fb6df0cd97187", "f5f2181a72207ca2", "95589228594e6589", "57e7c78e01dd6ff2", "827a6e77414cef91", "451d921b0710c3f9", "43963c334939ebea",
-        "081df283b559be8b"
+        "28a0178c21c915d8"
       ]
     },
     "entry Flow Lab vortex": {
-      "calls": 853461,
+      "calls": 853411,
       "parts": {"qaKeys":"153cb74a77d41413","strouhal":"1aa4ee56aff605a5","divergenceRMS":"3248361158d487ae","divergenceCalls":"0abb77213c0e105a","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"5ab60a1c28f1bae2","randomCallers":"4542bfdb21385ca8"},
       "frames": [
         "1fca0bfdf0160502", "14d773d8522cc46f", "3e8aec1ca35675a3", "d47bbe1ad032f62a", "a15642265949ed3b", "af4578e5521939bb", "6abd1c2cc2ff8fed", "3cb6ad3cc9df8abb",
@@ -739,11 +739,11 @@
         "da263e8885712835", "19f774d86c2edb38", "1c8d3a8c1ca22c0f", "0ca27a70ec5967fa", "7a25b6eabf3e5375", "f76c26a5c4cb35f6", "6e8714abfaef70fe", "e0c0109eb34ab83e",
         "29605c563c831b5a", "b70ab61b94f97efd", "7f5a6e69a021408c", "24170d2bd9c06f65", "e48cb1b3a7002101", "3f3fdb86767def99", "dccae61f824836a2", "1b5238e406434f7f",
         "3541431e40482bc1", "b2a5cf829f1bce8e", "ebe95692b66fc409", "d7961da30b2248ae", "7ccb04d3fd98e5c6", "d9a7a53b63f60145", "c22fac2c1a358cc6", "943eeaf29e583861",
-        "1a478c82c5a31935"
+        "5dbcd7039f84728a"
       ]
     },
     "entry Flow Lab kh": {
-      "calls": 1031505,
+      "calls": 1031453,
       "parts": {"qaKeys":"153cb74a77d41413","strouhal":"1aa4ee56aff605a5","divergenceRMS":"2c6b8f25db7a663b","divergenceCalls":"43b8529cb480133c","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"5ab60a1c28f1bae2","randomCallers":"4542bfdb21385ca8"},
       "frames": [
         "1fca0bfdf0160502", "80d2939f241bd8bf", "314730bb5a7f1094", "11eb7a70d75745d7", "b775741bcdcc9eef", "5e65cf36152a2801", "6fb22a13473cb2a5", "98dfe9963a32a643",
@@ -821,7 +821,7 @@
         "7d5cf0132fbe1d58", "3eb2547fdc50aeeb", "21387b058e19e73d", "8b4f1d03c9895d3a", "328f61f6612451bc", "f49ecc146128cdad", "6fd1150ce224238a", "14ebfcfca610f3f6",
         "4ec76f65846ef561", "e352bf453cc6bcaa", "70e4a969b0cbe6b2", "0e481021bc31f74c", "c8d489c87f33253f", "08d1a1c036a552b3", "d950cc51f7847adb", "c15f87e787a2e93b",
         "4c8681a84fb7187c", "6690ba3562f966a4", "db1cd0ed88f1d5cb", "ecdf80d8f74b1a22", "a12a63221be6bd3d", "ab2440c2306c3e1f", "96d533cfeebe5891", "e0e7de819821785f",
-        "3b0accc3f4910dfe"
+        "3c6fc2495fe89b34"
       ]
     }
   }

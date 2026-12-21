@@ -6,8 +6,13 @@
 //
 // The page's own scripts run in node, in one vm context that is the page's window: the stepped time first
 // (flow-lab-proof-lib.mjs STEPPER, the same text the browser net injects), then the page's scripts in its order: the
-// inline __qa line, panic.js, clock.js, audio-in.js, stored.js (the real files), the module script (its one import,
-// 13-flow-lab-set.mjs, is the real module), which appends the flowMain text as a classic script, as in a browser.
+// inline __qa line, panic.js, clock.js, audio-in.js, stored.js (the real files), then the module scripts (deferred, as
+// in a browser: after every classic script, in their order), which append the flowMain text as a classic script.
+// A module script runs as a data: module whose ./ imports are made absolute (the page's own modules, read as they are:
+// 13-flow-lab-set.mjs today, the split's new files in stages 2 to 4) and whose body gets the page's globals as
+// arguments, as the December host proofs ran a page's module script; a <script type="module" src> is imported with the
+// page's globals on node's globalThis for the run. Each run imports its own copy of the page's modules (?old-N: ESM
+// caches by URL; frozen-lib.mjs takes the suffix out before hashing).
 // Against stand-ins: a recording WebGL2 (every call with its arguments: uniforms, uploads, read-backs), window,
 // document, a 960x540 canvas, localStorage. Then DOMContentLoaded (panic.js's ?capture=1 start: Play is pressed once,
 // by its setTimeout, on the first step) and 600 frames at 1000/60 ms on the metronome at 120 BPM, seed 7.
@@ -32,16 +37,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { frozen } from './frozen-lib.mjs';
 import { STEPPER, PAGE, FRAMES, MORPH_AT, CASES, ENTRIES } from './flow-lab-proof-lib.mjs';
-import * as SET from '../../../experiments/13-flow-lab-set.mjs';
 
 const require = createRequire(import.meta.url);
 const EXP = new URL('../../../experiments/', import.meta.url);
 const read = f => fs.readFileSync(new URL(f, EXP), 'utf8');
 const W = 960, H = 540;
 const F = frozen('flow-lab');
+const NODE_RANDOM = Math.random;
 
 // ---------------------------------------------------------------- the page, as written
 // its scripts in order (HTML comments out first: the header names <script> tags in prose), and its elements by id
@@ -50,9 +58,9 @@ function pageScripts() {
   const out = [];
   for (const m of HTML.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)) {
     const attrs = m[1], src = /\bsrc="([^"]+)"/.exec(attrs), type = /\btype="([^"]+)"/.exec(attrs), id = /\bid="([^"]+)"/.exec(attrs);
-    if (src) out.push({ kind: 'file', file: src[1] });
+    if (type && type[1] === 'module') out.push(src ? { kind: 'module-src', file: src[1] } : { kind: 'module', code: m[2] });
+    else if (src && !type) out.push({ kind: 'file', file: src[1] });
     else if (!type) out.push({ kind: 'inline', code: m[2] });
-    else if (type[1] === 'module') out.push({ kind: 'module', code: m[2] });
     else if (type[1] === 'text/plain' && id) out.push({ kind: 'text', id: id[1], code: m[2] });
     else assert.fail(`${PAGE}: a script this test does not know: <script${attrs}>`);
   }
@@ -193,9 +201,38 @@ function conductor(ch, ctx) {
 }
 const DEVICES = [{ kind: 'audioinput', deviceId: 'default', label: 'MacBook Pro Microphone', groupId: 'm' }, { kind: 'audioinput', deviceId: 'bh2', label: 'BlackHole 2ch', groupId: 'g' }];
 
+// ---------------------------------------------------------------- module scripts
+// the page's globals a module script sees (in a browser: the window's), handed to a data: module's body as arguments
+const GLOBALS = ['window', 'self', 'document', 'location', 'navigator', 'localStorage', 'performance', 'console', 'requestAnimationFrame', 'cancelAnimationFrame',
+  'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Clock', 'AudioIn', 'PanicLib', 'StoredLib', 'BroadcastChannel', 'AudioContext', 'Event', 'CustomEvent'];
+// a page-relative module path as this run's URL: the page's folder, ?old-N on the page's own files
+const moduleUrl = (f, n) => new URL(f, EXP).href + `?old-${n}`;
+const IMPORT = /^import\s+(?:[\s\S]*?\s+from\s+)?(['"])([^'"]+)\1\s*;?/;
+async function runModuleScript(code, ctx, n) {
+  const imports = [], lead = /^(?:\s+|\/\/[^\n]*)*/;   // blank lines and line comments before the next statement
+  let body = code, m;
+  while ((m = IMPORT.exec(body.replace(lead, '')))) {
+    const spec = m[2];
+    assert.ok(spec.startsWith('./'), `${PAGE}: a module script imports ${spec}: only the page's own ./ files are known here`);
+    imports.push(m[0].trim().replace(m[1] + spec + m[1], `'${moduleUrl(spec, n)}'`));
+    body = body.replace(lead, '').slice(m[0].length);
+  }
+  assert.doesNotMatch(body, /^\s*import[\s{*'"]/m, `${PAGE}: every import of a module script comes first`);
+  const src = `${imports.join('\n')}\nexport default function run({ ${GLOBALS.join(', ')} }) {\n${body}\n}`;
+  const run = (await import('data:text/javascript,' + encodeURIComponent(src))).default;
+  run(Object.fromEntries(GLOBALS.map(k => [k, ctx[k]])));
+}
+// <script type="module" src>: its code reads the page's globals as node's own for the run (put back by the caller)
+function pageGlobalsOnNode(ctx) {
+  const saved = GLOBALS.map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  for (const k of GLOBALS) Object.defineProperty(globalThis, k, { value: ctx[k], configurable: true, writable: true });
+  return () => { for (const [k, d] of saved) { if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; } };
+}
+
 // ---------------------------------------------------------------- one run
+let runN = 0;
 const flush = () => new Promise(r => setImmediate(r));
-async function runPage(query, { morph = null, shared = false } = {}) {
+async function runPage(query, { morph = null, shared = false, extraModule = null } = {}) {
   const rec = recordingGL(), randoms = [], consoleErrors = [];
   const ch = channels();
   const sandbox = {
@@ -224,7 +261,9 @@ async function runPage(query, { morph = null, shared = false } = {}) {
   // Math.random: logged with its caller; a fixed sequence (see the header)
   let seq = 0;
   sandbox.__random = () => {
-    const at = (new Error().stack.split('\n').slice(2).find(l => !/stand-in/.test(l)) || '').trim().replace(/^at /, '').replace(/\(.*experiments\//, '(').replace(/:\d+\)$/, ')');
+    // the caller as "fn (file:line)" or "file:line" (a module's top level), relative to experiments/, without ?old-N
+    const at = (new Error().stack.split('\n').slice(2).find(l => !/stand-in|node:internal|frozen-flow-lab\.test\.mjs/.test(l)) || '').trim().replace(/^at /, '')
+      .replace(/(\(?)[^(\s]*experiments\//, '$1').replace(/\?old-\d+/, '').replace(/:\d+(\)?)$/, '$1');
     if (!randoms.includes(at)) randoms.push(at);
     seq = (seq * 1103515245 + 12345) % 2147483648; return seq / 2147483648;
   };
@@ -235,16 +274,24 @@ async function runPage(query, { morph = null, shared = false } = {}) {
   const doc = fakeDocument(run);
   sandbox.document = doc;
 
-  // the page's scripts, in its order
+  // the page's scripts: the classic ones in order, then the module scripts in order (deferred, as in a browser)
+  const n = ++runN;
   for (const s of SCRIPTS) {
     if (s.kind === 'inline') run(s.code);
     else if (s.kind === 'file') runScript(read(s.file), `experiments/${s.file}`);
-    else if (s.kind === 'module') {
-      const lines = s.code.trim().split('\n'), imports = lines.filter(l => /^import\s/.test(l));
-      assert.deepEqual(imports, ["import * as SET from './13-flow-lab-set.mjs';"], `${PAGE}: the module script's one import`);
-      runScript(`(function (SET) {\n${lines.filter(l => !/^import\s/.test(l)).join('\n')}\n})`, `experiments/${PAGE} (module)`)(SET);
-    }
   }
+  // node's own Math.random too, for the run: the page's modules (13-flow-lab-set.mjs, the split's new files) run in
+  // node's realm, not the vm's, so a stray call there is logged and fails the run as one in the page's scripts would
+  const nodeRandom = Object.getOwnPropertyDescriptor(Math, 'random');
+  Object.defineProperty(Math, 'random', { ...nodeRandom, value: function random() { return sandbox.__random(); } });
+  const restoreGlobals = SCRIPTS.some(s => s.kind === 'module-src') ? pageGlobalsOnNode(ctx) : () => {};
+  const restore = () => { Object.defineProperty(Math, 'random', nodeRandom); restoreGlobals(); };
+  try {
+  for (const s of SCRIPTS) {
+    if (s.kind === 'module') await runModuleScript(s.code, ctx, n);
+    else if (s.kind === 'module-src') await import(moduleUrl(s.file, n));
+  }
+  if (extraModule) await import(extraModule);   // the red-check below: one more module, as a split would add
   await flush();
   doc.readyState = 'interactive';
   doc.dispatchEvent({ type: 'DOMContentLoaded' });
@@ -269,8 +316,11 @@ async function runPage(query, { morph = null, shared = false } = {}) {
   const [mass, massCalls] = rec.aside(() => qa.dyeMass());
   const parts = { qaKeys: Object.keys(qa).sort(), strouhal: qa.strouhal, divergenceRMS: div, divergenceCalls: divCalls, dyeMass: mass, dyeMassCalls: massCalls, randomCallers: randoms };
   const out = { frames: rec.frames, parts, qa, metronome, ctx, errors: [...qa.errors], consoleErrors, randoms };
-  qa.dispose();
+  // the slot's teardown (its timers, listeners and every GL object freed) is not frame 600's: its calls are kept apart
+  // and not recorded, so a split that frees in another order still matches every frame it drew
+  rec.aside(() => qa.dispose());
   return out;
+  } finally { restore(); }
 }
 
 // ---------------------------------------------------------------- the cases
@@ -314,6 +364,18 @@ test('Flow Lab net (node): a changed call fails (red-check)', { skip: F.recordin
   const f = r.frames[300], i = f.findIndex(x => x[0] === 'uniform1f');
   f[i] = [...f[i].slice(0, -1), f[i][f[i].length - 1] + 1e-3];
   assert.match(F.mismatch('ink', r.frames, r.parts), /frame 300 differs/);
+});
+
+// the net can fail: a module of the page that calls Math.random at its top level (node's realm, not the vm's) is caught
+test('Flow Lab net (node): a stray Math.random in a module is caught (red-check)', { skip: F.recording && 'recording' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-lab-random-')), file = path.join(dir, 'stray-random.mjs');
+  try {
+    fs.writeFileSync(file, 'export const r = Math.random();\n');
+    const c = CASES.find(x => x.name === 'curl'), r = await runPage(c.query, { ...c, extraModule: pathToFileURL(file).href });
+    assert.ok(r.randoms.some(at => /stray-random\.mjs:1$/.test(at)), `the stray call is logged: ${JSON.stringify(r.randoms)}`);
+    assert.notEqual(r.randoms.length, 1, 'so the case\'s own check (one caller, clock.js\'s noise) fails');
+    assert.equal(Math.random, NODE_RANDOM, 'node\'s Math.random is put back after the run');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('Flow Lab net (node): the record', () => {
