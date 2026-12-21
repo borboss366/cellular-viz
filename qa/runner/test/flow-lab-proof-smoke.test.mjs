@@ -75,7 +75,10 @@ const STEP_TO = ({ from, to, morph, morphAt, still }) => {
   return crypto.subtle.digest('SHA-256', px).then(d => ({ size: [w, h], lit, sha: [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('') }));
 };
 
-async function runSide(browser, base, c) {
+async function runSide(browser, base, c, side) {
+  try { return await runSide1(browser, base, c); } catch (e) { e.message = `${c.name}, ${side}: ${e.message}`; throw e; }
+}
+async function runSide1(browser, base, c) {
   const context = await browser.newContext({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 1 });
   try {
     await context.addInitScript(STEPPER);
@@ -96,8 +99,47 @@ async function runSide(browser, base, c) {
   } finally { await context.close().catch(() => {}); }
 }
 
+// the headless shell Playwright installs, as the box's other browser tests launch it (scene-capture-smoke.test.mjs)
+function headlessShell(fullExe) {
+  const roots = [process.env.PLAYWRIGHT_BROWSERS_PATH, path.dirname(path.dirname(path.dirname(fullExe || ''))), path.join(os.homedir(), '.cache', 'ms-playwright')].filter(Boolean);
+  for (const r of roots) {
+    let ds = [];
+    try { ds = fs.readdirSync(r).filter(d => d.startsWith('chromium_headless_shell-')).sort().reverse(); } catch { continue; }
+    for (const d of ds) { const p = path.join(r, d, 'chrome-headless-shell-linux64', 'chrome-headless-shell'); if (fs.existsSync(p)) return p; }
+  }
+  return null;
+}
+// Chrome on the GPU, set up as the runner's own GPU runs in the same container (qa/runner/exp-run.mjs): on Linux ANGLE
+// over EGL when the render node is there, the qa-libs paths only where they exist; on the Mac ANGLE over Metal
+// (headless Chrome's default there is SwiftShader, ~15x slower: the 14 runs would take ~17 min instead of ~1)
+const RENDER_NODE = '/dev/dri/renderD128';
+function chromeSetup(pw) {
+  if (process.platform !== 'linux') return { env: process.env, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'], exe: null, notes: [] };
+  const env = { ...process.env }, libRoot = path.join(os.homedir(), 'qa-libs/root'), notes = [];
+  const libs = [path.join(libRoot, 'usr/lib/x86_64-linux-gnu'), path.join(libRoot, 'lib/x86_64-linux-gnu')].filter(fs.existsSync);
+  if (libs.length) env.LD_LIBRARY_PATH = [...libs, env.LD_LIBRARY_PATH].filter(Boolean).join(':');
+  if (fs.existsSync(path.join(libRoot, 'usr/share/glvnd/egl_vendor.d'))) {
+    env.__EGL_VENDOR_LIBRARY_DIRS = path.join(libRoot, 'usr/share/glvnd/egl_vendor.d');
+    env.LIBGL_DRIVERS_PATH = path.join(libRoot, 'usr/lib/x86_64-linux-gnu/dri');
+  } else notes.push('no qa-libs EGL vendor folder: the system EGL');
+  const fontsConf = path.join(os.homedir(), 'qa-libs/fonts.conf');
+  if (!env.FONTCONFIG_FILE && fs.existsSync(fontsConf)) env.FONTCONFIG_FILE = fontsConf;
+  notes.push(`LD_LIBRARY_PATH from qa-libs: ${libs.length ? 'yes' : 'no'}`, `render node ${RENDER_NODE}: ${fs.existsSync(RENDER_NODE) ? 'yes' : 'NO'}`);
+  return { env, args: ['--use-angle=gl-egl', '--ignore-gpu-blocklist', '--enable-gpu-rasterization'], exe: headlessShell(pw.chromium.executablePath()), notes };
+}
+
+// every step and every failure as a "# " line: the box's test-pr shows only those of a failing file
+const say = msg => console.log(`# flow-lab-proof-smoke: ${msg}`);
+
 test(`Flow Lab net (browser): the stills at frames ${STILLS.join(', ')}, divergenceRMS() and dyeMass() at ${FRAMES}, before (${PINNED.slice(0, 7)}) and after, on this machine`, { timeout: LOCK_WAIT_MS + 1200e3 }, async t => {
   const t0 = Date.now();
+  try { await proof(t, t0); } catch (e) {
+    say(`FAILED after ${((Date.now() - t0) / 1000).toFixed(1)} s: ${String(e && e.message || e).split('\n').filter(Boolean).slice(0, 12).join(' | ')}`);
+    throw e;
+  }
+});
+
+async function proof(t, t0) {
   // before: the pinned commit, out of git (never a re-recording)
   assert.match(PINNED, /^[0-9a-f]{40}$/, 'the record names the full sha of the pinned commit');
   try { execFileSync('git', ['cat-file', '-e', `${PINNED}^{commit}`], { cwd: REPO, stdio: 'pipe' }); } catch {
@@ -109,11 +151,13 @@ test(`Flow Lab net (browser): the stills at frames ${STILLS.join(', ')}, diverge
   execFileSync('sh', ['-c', `git archive "${PINNED}" experiments | tar -x -C "${tmp}"`], { cwd: REPO, stdio: 'pipe' });
   const before = path.join(tmp, 'experiments'), afterDir = path.resolve(process.env.FLOW_LAB_AFTER || path.join(REPO, 'experiments'));
   assert.ok(fs.existsSync(path.join(before, PAGE)), `${PAGE} at ${PINNED.slice(0, 7)}`);
+  say(`before: ${PINNED.slice(0, 7)} from git archive; after: ${path.relative(REPO, afterDir) || afterDir}`);
 
   const home = qaHome();
   assert.ok(home, 'no runner settings (QA_HOME) here: Playwright cannot be found. On the Mac: RUNNER_ENV=<a file with QA_HOME=<a folder with qa/node_modules/playwright>>');
   let pw;
-  try { pw = createRequire(path.join(home, 'qa', 'x.cjs'))('playwright'); } catch (e) { assert.fail(`no Playwright under QA_HOME/qa: ${e.message}`); }
+  try { pw = createRequire(path.join(home, 'qa', 'x.cjs'))('playwright'); } catch (e) { assert.fail(`no Playwright under QA_HOME/qa (${home}/qa): ${e.message}`); }
+  say(`Playwright from ${home}/qa`);
   const release = await heavyLock('flow-lab-proof-smoke', { signal: t.signal });
   if (t.signal.aborted) { release(); return; }
   t.after(release);
@@ -122,22 +166,22 @@ test(`Flow Lab net (browser): the stills at frames ${STILLS.join(', ')}, diverge
   const closeSrv = () => new Promise(r => { if (srv.closeAllConnections) srv.closeAllConnections(); srv.close(() => r()); });
   t.after(closeSrv); atEnd.push(closeSrv);
   const base = side => `http://127.0.0.1:${srv.address().port}/${side}`;
-  // the GPU: on Linux (the box) ANGLE over EGL with the runner's Mesa (qa/check-13.mjs); on the Mac ANGLE over Metal
-  // (headless Chrome's default there is SwiftShader, ~15x slower: the 14 runs would take ~17 min instead of ~1)
-  const linux = process.platform === 'linux', R0 = path.join(os.homedir(), 'qa-libs/root');
-  const env = linux ? { ...process.env, LD_LIBRARY_PATH: [`${R0}/usr/lib/x86_64-linux-gnu`, `${R0}/lib/x86_64-linux-gnu`, process.env.LD_LIBRARY_PATH].filter(Boolean).join(':'),
-    FONTCONFIG_FILE: path.join(os.homedir(), 'qa-libs/fonts.conf'), __EGL_VENDOR_LIBRARY_DIRS: `${R0}/usr/share/glvnd/egl_vendor.d`, LIBGL_DRIVERS_PATH: `${R0}/usr/lib/x86_64-linux-gnu/dri` } : process.env;
+  const cs = chromeSetup(pw);
+  say(`Chrome: ${cs.exe || 'Playwright\'s default'}, ${cs.args.join(' ')}${cs.notes.length ? '; ' + cs.notes.join('; ') : ''}`);
+  assert.ok(process.platform !== 'linux' || fs.existsSync(RENDER_NODE), `no GPU render node (${RENDER_NODE}): this net needs the GPU (on SwiftShader it would take ~20 min or more)`);
   let browser;
   try {
-    browser = await pw.chromium.launch({ headless: true, env, args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required', ...(linux ? ['--use-angle=gl-egl'] : ['--use-angle=metal', '--enable-gpu']), '--ignore-gpu-blocklist'] });
-  } catch (e) { assert.fail(`headless Chrome did not start: ${String(e.message).split('\n')[0]}`); }
+    browser = await pw.chromium.launch({ headless: true, env: cs.env, args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required', ...cs.args], ...(cs.exe ? { executablePath: cs.exe } : {}) });
+  } catch (e) { assert.fail(`headless Chrome did not start: ${String(e.message).split('\n').slice(0, 6).join(' | ')}`); }
   t.after(() => browser.close().catch(() => {})); atEnd.push(() => browser.close());
+  say(`Chrome ${browser.version()} started at ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 
   const rows = [];
   for (const c of CASES) {
     const tc = Date.now();
-    const b = await runSide(browser, base('before'), c), a = await runSide(browser, base('after'), c);
+    const b = await runSide(browser, base('before'), c, 'before'), a = await runSide(browser, base('after'), c, 'after');
     const label = `${c.name} (${c.query})`;
+    say(`${c.name}: rendered in ${((Date.now() - tc) / 1000).toFixed(1)} s on ${b.renderer}`);
     for (const s of [b, a]) {
       assert.deepEqual(s.pageErrors, [], `${label}: no page errors`); assert.deepEqual(s.errors, [], `${label}: __qa.errors`);
       assert.equal(s.played, true, `${label}: Play pressed once, by panic.js`);
@@ -152,7 +196,7 @@ test(`Flow Lab net (browser): the stills at frames ${STILLS.join(', ')}, diverge
     assert.equal(a.dyeMass, b.dyeMass, `${label}: dyeMass() at frame ${FRAMES}`);
     assert.ok(b.dyeMass > 0, `${label}: dye in the read-back`);
     rows.push(`${c.name}: rms ${b.divergenceRMS.rms.toExponential(3)} mass ${b.dyeMass.toFixed(4)} ${((Date.now() - tc) / 1000).toFixed(1)} s`);
-    t.diagnostic(`${c.name}: ${JSON.stringify({ renderer: b.renderer, stills: Object.fromEntries(STILLS.map(f => [f, b.stills[f].sha.slice(0, 12)])), divergenceRMS: b.divergenceRMS.rms, dyeMass: b.dyeMass })}`);
+    say(`${c.name}: ${JSON.stringify({ renderer: b.renderer, stills: Object.fromEntries(STILLS.map(f => [f, b.stills[f].sha.slice(0, 12)])), divergenceRMS: b.divergenceRMS.rms, dyeMass: b.dyeMass })}`);
   }
-  console.log(`# flow-lab browser net: ${CASES.length} cases, before ${PINNED.slice(0, 7)} = after (${path.relative(REPO, afterDir) || afterDir}); ${rows.join('; ')}; ${((Date.now() - t0) / 1000).toFixed(1)} s in all`);
-});
+  say(`${CASES.length} cases, before ${PINNED.slice(0, 7)} = after (${path.relative(REPO, afterDir) || afterDir}); ${rows.join('; ')}; ${((Date.now() - t0) / 1000).toFixed(1)} s in all`);
+}
