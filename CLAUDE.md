@@ -33,7 +33,8 @@ moved onto the scene host and given its controls:
 repo's issues (labels `next`, `needs-user`, `rig-check`, `later`);
 an issue names its brief. Built and still the reference for how
 things work: the scene host, the controls and the sets
-(`docs/CELLULAR_VIZ_BRIEF_SCENE_HOST.md`, `…_CONTROLS.md`,
-`…_SETS.md`). Other briefs in `docs/` are history unless an issue or
+(`docs/CELLULAR_VIZ_BRIEF_SCENE_HOST.md`,
+`docs/CELLULAR_VIZ_BRIEF_CONTROLS.md`,
+`docs/CELLULAR_VIZ_BRIEF_SETS.md`). Other briefs in `docs/` are history unless an issue or
 the user names them.
 `experiments/clock-tracker.js` is closed to changes.
