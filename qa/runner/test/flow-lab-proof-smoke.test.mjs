@@ -20,6 +20,8 @@
 // box still, now and then, renders one commit two ways): each case renders the pinned commit twice; a case whose two
 // renders differ is not compared, says so in a "# ... this machine did not repeat itself" line and is a SKIP with that
 // reason, never a pass. The Mac repeats itself and is the strict gate: each stage's PR shows its Mac run.
+// It runs on every PR (the user, 21 Dec): ~5 min on the box, ~1 min on the Mac. The box's test-pr.sh has no selection by
+// changed files and none was built for this; it stays so until stage 5, when this test goes.
 // The GL calls, __qa's keys and strouhal do not depend on the GPU: the node net compares those with its record, on
 // every machine.
 //
