@@ -27,11 +27,13 @@ One team writes to this repo, from the Mac; `docs/TEAMS.md` has the
 rules and their reasons. Every pull request gets the box's QA run
 before the user merges it.
 
-Current work (11 Dec): what a scene can be told and which control
-tells it, `docs/CELLULAR_VIZ_BRIEF_CONTROLS.md`. The show set runs
-on the scene host (`docs/CELLULAR_VIZ_BRIEF_SCENE_HOST.md`, stage 2
-done). After the controls: sets the user builds himself,
-`docs/CELLULAR_VIZ_BRIEF_SETS.md`; it does not start until he says.
-Older briefs in `docs/` are history unless one of these or the user
-names them.
+Current work (21 Dec): the fluid. Flow Lab is split into an engine,
+moved onto the scene host and given its controls:
+`docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_ENGINE.md`. The open list is the
+repo's issues (labels `next`, `needs-user`, `rig-check`, `later`);
+an issue names its brief. Built and still the reference for how
+things work: the scene host, the controls and the sets
+(`docs/CELLULAR_VIZ_BRIEF_SCENE_HOST.md`, `…_CONTROLS.md`,
+`…_SETS.md`). Other briefs in `docs/` are history unless an issue or
+the user names them.
 `experiments/clock-tracker.js` is closed to changes.
