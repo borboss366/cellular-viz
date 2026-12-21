@@ -11,10 +11,10 @@ import { fileURLToPath } from 'node:url';
 import * as M from '../../../experiments/sets-map.mjs';
 import { checkSet, checkMap, resolveSet } from '../../../experiments/sets.mjs';
 import { resolveMap, KNOBS, FADERS, BUTTONS } from '../../../experiments/host/map.js';
+import { CAT } from './fixtures/catalogue.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
-const CAT = JSON.parse(read('experiments/scenes.json'));
 const SHOW = JSON.parse(read('experiments/set.json'));
 const SetLib = createRequire(import.meta.url)('../../../experiments/set.js');
 const HOSTED = CAT.scenes.filter(M.remappable);

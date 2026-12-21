@@ -10,10 +10,10 @@ import { fileURLToPath } from 'node:url';
 import * as G from '../../../experiments/set-guide.mjs';
 import * as C from '../../../experiments/conductor.mjs';
 import { resolveSet } from '../../../experiments/sets.mjs';
+import { CAT } from './fixtures/catalogue.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const CAT = JSON.parse(fs.readFileSync(path.join(ROOT, 'experiments/scenes.json'), 'utf8'));
 const SlotLib = require('../../../experiments/slot.js');
 const M = require('../../../experiments/midi-controller.js');
 // upper button b is CC 36 + b (upper 3 / 4 = CC 39 / 40: midi-controller.js's header)

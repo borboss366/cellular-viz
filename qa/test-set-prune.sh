@@ -64,17 +64,6 @@ BLOB=$(gh api "repos/$REPO/contents/experiments/test-set.json?ref=$B" --jq .sha 
 gh api -X PUT "repos/$REPO/contents/experiments/test-set.json" -f branch="$B" -f sha="$BLOB" \
   -f message="test set: remove the scenes not promoted in $DAYS days" -f content="$(base64 -w0 < "$NEW")" >/dev/null \
   || { echo "test-set-prune: could not write test-set.json on $B"; rm -f "$NEW"; exit 2; }
-# the catalogue made again from the pruned tree (sets brief, stage 1): the clone with the files gone and the new
-# test-set.json, then the clone's own tools/scene-catalogue.mjs; the clone is read and changed here, never pushed
-for f in $REMOVE; do rm -f "$f"; done
-cp "$NEW" experiments/test-set.json
-if [ -f tools/scene-catalogue.mjs ]; then
-  node tools/scene-catalogue.mjs >/dev/null || { echo "test-set-prune: the catalogue could not be made from the pruned tree"; rm -f "$NEW"; exit 2; }
-  BLOB=$(gh api "repos/$REPO/contents/experiments/scenes.json?ref=$B" --jq .sha 2>/dev/null)
-  gh api -X PUT "repos/$REPO/contents/experiments/scenes.json" -f branch="$B" -f sha="$BLOB" \
-    -f message="test set: the catalogue without the pruned scenes (tools/scene-catalogue.mjs)" -f content="$(base64 -w0 < experiments/scenes.json)" >/dev/null \
-    || { echo "test-set-prune: could not write scenes.json on $B"; rm -f "$NEW"; exit 2; }
-fi
 rm -f "$NEW"
 BODY=$(mktemp)
 {
@@ -82,7 +71,7 @@ BODY=$(mktemp)
   echo
   printf '%s\n' "$STALE" | awk -F '\t' '{ printf "- #%s %s (`%s`, added %s)\n", $1, $4, $2, $3 }'
   echo
-  echo "Removed: their entries in experiments/test-set.json, their stills and the files their pull requests added; experiments/scenes.json made again from the pruned tree:"
+  echo "Removed: their entries in experiments/test-set.json, their stills and the files their pull requests added (the catalogue of scenes is made from the tree, not committed):"
   printf '%s\n' "$REMOVE" | sed 's/^/- `/; s/$/`/'
   if [ -n "$KEEP" ]; then echo; echo "Kept (another file still names them):"; printf '%s\n' "$KEEP" | sed 's/^/- `/; s/\t/` (by `/; s/$/`)/'; fi
   echo

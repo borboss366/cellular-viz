@@ -337,6 +337,17 @@ async function unpack(ref, what, dir) {
   await must('tar', ['-xf', tar, '-C', dir]);
 }
 
+// the catalogue of scenes (experiments/scenes.json) in a tree the runner serves pages from: not in git since #555, so it
+// is made here, by that commit's own tools/scene-catalogue.mjs, before any page (sets.html, slot.html) can ask for it. A
+// commit that still holds the file keeps it; one before the catalogue has neither and gets none. A build that fails is
+// logged, not fatal: a page that needs the catalogue then fails its own gates and says so.
+async function makeCatalogue(ref, tree) {
+  if (fs.existsSync(path.join(tree, 'experiments', 'scenes.json'))) return;
+  try { await unpack(ref, 'tools/scene-catalogue.mjs', tree); } catch { return; }   // before the catalogue: no script
+  const r = await run('node', [path.join(tree, 'tools', 'scene-catalogue.mjs')], { cwd: tree, quiet: true, timeoutMs: 5 * 60e3 });
+  if (r.code !== 0) log(`catalogue at ${String(ref).slice(0, 7)}: not made (${r.err.trim().split('\n').filter(l => /Error\b.*?: /.test(l))[0] || r.err.trim().split('\n').pop()})`);
+}
+
 // the old side of a swipe: the page at swipe.vs ("base": where the PR left main). A page that isn't there yet (a new
 // page) has no old side: the swipe shows the new page only. → { args, error }
 async function oldSide(exp, job, tmp, page) {
@@ -358,6 +369,7 @@ async function oldSide(exp, job, tmp, page) {
     old = p.out.trim();
   }
   await unpack(old, 'experiments', path.join(tmp, 'old'));
+  await makeCatalogue(old, path.join(tmp, 'old'));
   if (!fs.existsSync(path.join(tmp, 'old', 'experiments', `${exp.page || page}.html`))) {
     log(`#${job.pr}: ${exp.page || page} is new at ${old.slice(0, 7)}; the swipe shows the new page only`);
     return { args: [] };
@@ -392,6 +404,7 @@ async function runSwipe(job) {
     const tree = path.join(tmp, 'tree');
     await unpack('refs/runner/checks', 'qa', tree);
     await unpack(job.sha, 'experiments', tree);
+    await makeCatalogue(job.sha, tree);
     fs.mkdirSync(path.join(tree, 'qa', 'runner'), { recursive: true });
     for (const f of EXP_FILES) fs.copyFileSync(path.join(here, f), path.join(tree, 'qa', 'runner', f));
     const nm = path.join(CFG.qaHome, 'qa', 'node_modules');
@@ -472,6 +485,7 @@ async function runExperiment(job, gate) {
     const tree = path.join(tmp, 'tree');
     await unpack('refs/runner/checks', 'qa', tree);
     await unpack(job.sha, 'experiments', tree);
+    await makeCatalogue(job.sha, tree);
     fs.mkdirSync(path.join(tree, 'qa', 'runner'), { recursive: true });
     for (const f of EXP_FILES) fs.copyFileSync(path.join(here, f), path.join(tree, 'qa', 'runner', f));
     const nm = path.join(CFG.qaHome, 'qa', 'node_modules');
@@ -552,6 +566,7 @@ async function runBuild(job, gate) {
     await must('git', ['-C', WORK, 'archive', '-o', path.join(tmp, 'pages.tar'), job.sha, 'experiments']);
     await must('tar', ['-xf', path.join(tmp, 'checks.tar'), '-C', tree]);
     await must('tar', ['-xf', path.join(tmp, 'pages.tar'), '-C', tree]);
+    await makeCatalogue(job.sha, tree);
     const check = checkFor(tree, job.page);
     const fallback = path.join(CFG.qaHome, 'qa', job.page, 'checks', `${stamp}-runner`);
     const nm = path.join(CFG.qaHome, 'qa', 'node_modules');

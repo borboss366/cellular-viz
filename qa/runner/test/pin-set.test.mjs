@@ -167,6 +167,46 @@ test('pin-set: a named set (sets by name, stage 3) from the sets folder, checked
   } finally { s.done(); }
 });
 
+test('pin-set: a commit with no committed catalogue (#555): the commit\'s own tools/scene-catalogue.mjs makes it into the pin, in the hash; a named set is checked against it; --verify makes it again', () => {
+  const s = setup();
+  try {
+    // a stand-in for the commit's catalogue script: it prints the temp repo's one page as a fixed scene, made from the
+    // tree it sits in (so a pin of another commit would print another list)
+    const script = "import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';\n" +
+      "const EXP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'experiments');\n" +
+      "const scenes = fs.readdirSync(EXP).filter(f => /^\\d\\d-.*\\.html$/.test(f)).sort().map(f => ({ id: f.slice(0, -5), layout: 'fixed', page: f, query: {}, options: [{ name: 'mode', values: ['a', 'b'], default: null }] }));\n" +
+      "if (process.argv[2] === '--print') process.stdout.write(JSON.stringify({ version: 1, scenes }, null, 2) + '\\n'); else process.exit(3);\n";
+    fs.writeFileSync(path.join(s.work, 'tools/scene-catalogue.mjs'), script);
+    git(s.work, 'add', '-A'); git(s.work, 'commit', '-q', '-m', 'catalogue script'); git(s.work, 'push', '-q', 'origin', 'main');
+    assert.throws(() => git(s.work, 'cat-file', '-e', 'HEAD:experiments/scenes.json'), 'the commit holds no catalogue');
+    let r = s.run('show', 'built', '--no-push');
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    const dir = path.join(s.shows, 'built'), cat = JSON.parse(fs.readFileSync(path.join(dir, 'experiments/scenes.json'), 'utf8'));
+    assert.deepEqual(cat.scenes.map(x => x.id), ['01-one'], 'the catalogue made from the pinned tree, a plain file in the pin');
+    let v = s.run('--verify', 'built');
+    assert.equal(v.status, 0, v.stdout + v.stderr);
+    // the catalogue is in the pin's hash like any file: changed, --verify names it
+    fs.chmodSync(dir, 0o755); fs.chmodSync(path.join(dir, 'experiments'), 0o755); fs.chmodSync(path.join(dir, 'experiments/scenes.json'), 0o644);
+    fs.writeFileSync(path.join(dir, 'experiments/scenes.json'), '{"version":1,"scenes":[]}\n');
+    v = s.run('--verify', 'built');
+    assert.equal(v.status, 1); assert.match(v.stdout, /experiments\/scenes\.json: changed/);
+    // a named set is checked against the catalogue made at that commit
+    const sets = path.join(s.shows, 'sets'); fs.mkdirSync(sets, { recursive: true });
+    fs.writeFileSync(path.join(sets, 'home.json'), JSON.stringify({ name: 'home', scenes: [{ s: '01-one', options: { mode: 'b' } }] }) + '\n');
+    r = s.run('home', 'h1', '--no-push');
+    assert.equal(r.status, 0, r.stderr);
+    fs.writeFileSync(path.join(sets, 'kids.json'), JSON.stringify({ name: 'kids', scenes: [{ s: 'nope' }] }));
+    r = s.run('kids', 'k1', '--no-push');
+    assert.equal(r.status, 2); assert.match(r.stderr, /scenes\[0\]\.s: "nope"/);
+    // a script that fails: no pin, and the error says why
+    fs.writeFileSync(path.join(s.work, 'tools/scene-catalogue.mjs'), "console.error('a scene threw'); process.exit(1);\n");
+    git(s.work, 'commit', '-q', '-am', 'broken'); git(s.work, 'push', '-q', 'origin', 'main');
+    r = s.run('show', 'broken', '--no-push');
+    assert.equal(r.status, 2); assert.match(r.stderr, /catalogue of scenes could not be made[\s\S]*a scene threw/);
+    assert.ok(!fs.existsSync(path.join(s.shows, 'broken')));
+  } finally { s.done(); }
+});
+
 test('pin-set: a commit just merged on origin is found (fetch first); --profile never takes an option; --verify checks pin.json first', () => {
   const s = setup();
   try {

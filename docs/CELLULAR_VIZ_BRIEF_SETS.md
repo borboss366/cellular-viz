@@ -36,14 +36,19 @@ for home stuff."
 
 Every scene that can be played is in one list, whatever set it is
 in: `experiments/scenes.json`, **made by a script, not by hand**,
-from the scene modules themselves. Per scene: its name for the
+from the scene modules themselves. **Made when it is needed, not
+committed** (#555, 21 Dec: a made file that every scene changed put
+every two scene pull requests in conflict): the page server makes it
+at start and serves it at that address, a pin holds it in its
+folder, the box's runner makes it in its checkout. Per scene: its name for the
 address (`s=…`), its title, one line of what it is, its declared
 controls, the options it takes with their defaults, and a small
 still.
 
-- A test keeps the file equal to what the script makes, so a new
-  scene cannot be merged without appearing in it. That closes the
-  hole of 9 Dec.
+- A test holds that the script runs clean on the tree: every scene
+  on disk is listed, every listed scene and still exists, every
+  scene is in a set or marked not seen. A new scene is in it the
+  moment its module is on disk. That closes the hole of 9 Dec.
 - The four scenes not on the host are listed too, marked "fixed
   layout": they can be picked and ordered, not remapped, until they
   are hosted.

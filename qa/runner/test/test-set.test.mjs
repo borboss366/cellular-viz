@@ -65,11 +65,13 @@ test('test set, scene host: scene.html with query.s merges by itself when the PR
   for (const s of ['../30-new', '30-New', '30_new', 'scene', '30-new.mjs', 'x/30-new']) no(HOSTED_PR, { ...ts, query: { s } }, /testSet\.query\.s: the scene module's name/);
   no(HOSTED_PR, ts, /testSet\.query\.s 30-new is in set\.json/, { version: 1, scenes: [{ page: 'scene.html', query: { s: '30-new' } }] });
   no(HOSTED_PR, ts, /testSet\.query\.s 30-new is in set\.json/, { version: 1, scenes: [{ page: '30-new.html' }] });
-  // the catalogue (sets brief, stage 1): scenes.json changed and the scene's own still added still merge by itself;
-  // a still of another scene, or scenes.json removed or renamed, does not
-  const withCat = [...HOSTED_PR, mod('experiments/scenes.json'), { status: 'added', path: 'experiments/stills/30-new.jpg' }];
-  assert.equal(run(withCat, { qaJson: HOSTED_QA }).ok, true, JSON.stringify(run(withCat, { qaJson: HOSTED_QA }).reasons));
+  // the catalogue (sets brief, stage 1; not in git since #555): the scene's own still added merges by itself; a still
+  // of another scene does not, nor a PR that adds, changes or removes scenes.json (it is made, never committed)
+  const withStill = [...HOSTED_PR, { status: 'added', path: 'experiments/stills/30-new.jpg' }];
+  assert.equal(run(withStill, { qaJson: HOSTED_QA }).ok, true, JSON.stringify(run(withStill, { qaJson: HOSTED_QA }).reasons));
   no([...HOSTED_PR, { status: 'added', path: 'experiments/stills/28-aurora.jpg' }], ts, /stills\/28-aurora\.jpg: a still of another scene/);
+  no([...HOSTED_PR, mod('experiments/scenes.json')], ts, /scenes\.json: modified/);
+  no([...HOSTED_PR, add('experiments/scenes.json')], ts, /scenes\.json: not a scene file/);
   no([...HOSTED_PR, { status: 'removed', path: 'experiments/scenes.json' }], ts, /scenes\.json: removed/);
   // the blocked list is the same: the host and its adapters are existing files
   no([...HOSTED_PR, mod('experiments/host/adapters.js')], ts, /host\/adapters\.js: modified/);
@@ -264,12 +266,11 @@ test('test-set-prune.sh: lists by default; --open makes one branch and one pull 
   assert.match(sh, /gh api -X POST "repos\/\$REPO\/pulls" -f title=/);
   assert.match(sh, /labels\[\]=runner-test/);
   assert.doesNotMatch(sh, /\/merge|git push/, 'it never merges, never pushes');
-  assert.match(sh, /DAYS=\$\{TEST_SET_DAYS:-7\}/);  // the catalogue (sets brief, stage 1): the pruned scenes' stills go, and scenes.json is made again from the pruned tree
+  assert.match(sh, /DAYS=\$\{TEST_SET_DAYS:-7\}/);  // the catalogue (sets brief, stage 1): the pruned scenes' stills go
   assert.match(sh, /node "\$HERE\/runner\/test-set\.mjs" stills "\$PWD" \$PAGES/, 'the stills of the pruned scenes');
-  assert.match(sh, /for f in \$REMOVE; do rm -f "\$f"; done\ncp "\$NEW" experiments\/test-set\.json/, 'the clone pruned first');
-  assert.match(sh, /node tools\/scene-catalogue\.mjs >\/dev\/null/, 'the clone\'s own catalogue script');
-  assert.match(sh, /gh api -X PUT "repos\/\$REPO\/contents\/experiments\/scenes\.json" -f branch="\$B"/, 'scenes.json on the prune\'s branch');
-  assert.ok(sh.indexOf('node tools/scene-catalogue.mjs') > sh.indexOf('for f in $REMOVE; do rm -f'), 'made after the files are gone');
+  // the catalogue is not in git since #555: the prune neither makes nor writes it (it is made from the pruned tree
+  // wherever it is served)
+  assert.doesNotMatch(sh, /scene-catalogue\.mjs|contents\/experiments\/scenes\.json/, 'the prune does not touch the catalogue');
 });
 
 test('test-set.mjs stills and unused: the pruned scenes\' stills are listed; the catalogue is not a user of a file', () => {

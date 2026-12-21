@@ -17,9 +17,8 @@
 //       qa/experiments/<PR>.json               its own QA file
 //       qa/runner/test/*.test.mjs              the scene's own tests
 //       experiments/stills/<s>.jpg             the scene's still for the catalogue (its own name only)
-//     with one file that may be MODIFIED: experiments/scenes.json, the catalogue (docs/CELLULAR_VIZ_BRIEF_SETS.md,
-//     stage 1). A new scene must appear in it; scene-catalogue.test.mjs (in the same test run) holds the file to what
-//     tools/scene-catalogue.mjs makes from the PR's own files, so it can only change by the scene this PR adds
+//     The catalogue of scenes (experiments/scenes.json) is not in git since #555: it is made where it is needed, so a
+//     scene PR never touches it, and a PR that adds or changes it is not a scene PR
 // So it never touches set.json, test-set.json, a file that exists (shared code, the conductor, the clock, slot/set,
 // beatd, the runner, the docs, another scene, a test): a change to an existing scene merges by hand.
 //
@@ -45,7 +44,7 @@ const require = createRequire(import.meta.url);
 export const DAYS = 7;
 const SCENE_FILE = /^experiments\/\d\d-[A-Za-z0-9._-]+\.(?:html|mjs|js|json)$/;
 const TEST_FILE = /^qa\/runner\/test\/[A-Za-z0-9._-]+\.test\.mjs$/;
-const CATALOGUE = 'experiments/scenes.json', STILL = /^experiments\/stills\/(\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*)\.jpg$/;
+const STILL = /^experiments\/stills\/(\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*)\.jpg$/;
 const NAMED = /experiments\/([A-Za-z0-9][A-Za-z0-9._-]*\.(?:html|mjs|js|json))/g;
 const SIBLING = /['"`](?:\.\/)?([A-Za-z0-9][A-Za-z0-9._-]*\.(?:html|mjs|js|json))['"`]/g;
 
@@ -80,7 +79,6 @@ export function classify({ pr, files, set, qaJson, validate }) {
   if (!files.length) reasons.push('no files');
   const sceneName = qaJson.testSet.page === HOST_PAGE ? qaJson.testSet.query && qaJson.testSet.query.s : String(qaJson.testSet.page || '').replace(/\.html$/, '');
   for (const { status, path: p } of files) {
-    if (p === CATALOGUE && status === 'modified') continue;   // the catalogue: held to the script's output by its test
     if (status !== 'added') { reasons.push(`${p}: ${status} (the test set takes new files only; a change merges by hand)`); continue; }
     const still = STILL.exec(p);
     if (still) { if (still[1] !== sceneName) reasons.push(`${p}: a still of another scene`); continue; }
@@ -228,7 +226,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       try { names = fs.readdirSync(path.join(root, dir)); } catch { /* none */ }
       for (const n of names) {
         const p = `${dir}/${n}`;
-        // the two lists are not users of a file: test-set.json, and the catalogue (made again from the pruned tree)
+        // the two lists are not users of a file: test-set.json, and a catalogue made in this clone (gitignored, #555)
         if (drop.has(p) || !/\.(?:html|mjs|js|json)$/.test(n) || p === 'experiments/test-set.json' || p === 'experiments/scenes.json') continue;
         try { others[p] = fs.readFileSync(path.join(root, p), 'utf8'); } catch { /* a folder */ }
       }

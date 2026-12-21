@@ -18,6 +18,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 import { loadComparisons, nextPair, ranking, savePick, undoPick, setups, comparePage, writeRankingToReport } from './compare.mjs';
 import { loadBuilds } from './builds.mjs';
 import { isExpRun, expRunBody, safePart, runLinkOf } from './exp-view.mjs';
@@ -411,6 +412,12 @@ const handler = (req, res) => {
     if (parts[0] === 'proposal' && parts.length === 3 && safe(parts[1]) && safe(parts[2])) return sendFile(req, res, path.join(PROP, parts[1], parts[2]));
     if (parts[0] === 'file' && parts.length >= 4 && safe(parts[1]) && safe(parts[2]) && parts.slice(3).every(safe)) {
       return sendFile(req, res, path.join(here, parts[1], 'runs', parts[2], ...parts.slice(3)));
+    }
+    if (parts[0] === 'experiments' && parts.length === 2 && parts[1] === 'scenes.json' && !fs.existsSync(path.join(repo, 'experiments', 'scenes.json'))) {
+      // the catalogue is not in git (#555): made now by the tree's own script, as the page server does
+      const r = spawnSync(process.execPath, [path.join(repo, 'tools', 'scene-catalogue.mjs'), '--print'], { cwd: repo, encoding: 'utf8', maxBuffer: 64 << 20 });
+      if (r.status !== 0) { res.writeHead(500, { 'content-type': 'text/plain' }); return res.end('the catalogue of scenes could not be made'); }
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(r.stdout);
     }
     if (parts[0] === 'experiments' && parts.length === 2 && safe(parts[1])) {
       return sendFile(req, res, path.join(repo, 'experiments', parts[1])); // "open live" link

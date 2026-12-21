@@ -286,6 +286,19 @@ A loaded ollama model holds the GPU; that is his to stop.
 - What only this Mac can show (a real audio device, timing against
   the interface, CPU beside the stage window) is measured here and
   written into the pull request with the script that produced it.
+- **A scene pull request holds only new files** (#555): the module,
+  its maths, its tests, its still, its experiment file. It never
+  edits a shared list, so two scene pull requests from the same main
+  both merge, in either order, with no "update branch":
+  - the catalogue of scenes (`experiments/scenes.json`) is not in
+    git; it is made where it is needed (`tools/scene-catalogue.mjs`:
+    the page server at start, a pin into its folder, the box's
+    runner into its checkout). Never commit it.
+  - a scene pull request never edits `experiments/test-set.json`.
+    The box adds the line itself when it merges a test-set scene.
+    When a scene merges by hand instead, the head adds its line
+    afterwards in a small pull request of its own (#518 is the same
+    gap).
 
 ## Steered from a phone (herdr-core)
 
