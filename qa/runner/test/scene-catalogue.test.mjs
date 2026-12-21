@@ -167,7 +167,20 @@ test('the box\'s runner makes the catalogue in every tree it serves pages from, 
   const unpacks = [...src.matchAll(/await unpack\((job\.sha|old), 'experiments', .+\);\n\s*await makeCatalogue\(\1, /g)];
   assert.equal(unpacks.length, 3, 'the experiment run, the swipe-only run and the old side of a swipe');
   assert.match(src, /'pages\.tar'\), '-C', tree\]\);\n\s*await makeCatalogue\(job\.sha, tree\);/, 'the page build');
-  assert.match(src, /unpack\(ref, 'tools\/scene-catalogue\.mjs', tree\)/, 'the commit\'s own script');
-  // the viewer's "open live" makes it too when the tree has none
-  assert.match(fs.readFileSync(path.join(ROOT, 'qa/serve.mjs'), 'utf8'), /scene-catalogue\.mjs'\), '--print'\]/);
+});
+
+test('the runner\'s catalogue script comes from the trusted checks ref, never the PR (guard rail 1); the header and README say what it imports', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'qa/runner/runner.mjs'), 'utf8');
+  assert.match(src, /const CATALOGUE_SCRIPT_REF = 'refs\/runner\/checks';/);
+  const body = src.slice(src.indexOf('async function makeCatalogue('), src.indexOf('\n}\n', src.indexOf('async function makeCatalogue(')));
+  const scripts = [...body.matchAll(/unpack\(([^,]+), 'tools\/scene-catalogue\.mjs', tree\)/g)].map(m => m[1]);
+  assert.deepEqual(scripts, ['CATALOGUE_SCRIPT_REF'], 'the one unpack of the script is from the checks ref');
+  assert.doesNotMatch(src, /unpack\((?:job\.sha|old|ref), 'tools/, 'nothing under tools/ from a PR commit');
+  assert.doesNotMatch(body, /unpack\(ref\b/, 'ref (the PR commit) is for the log only');
+  // said honestly: the script imports the PR's scene modules in Node, so it relies on guard rail 2
+  const head = src.slice(0, src.indexOf('import '));
+  assert.match(head, /imports the PR's experiments\/NN-\*\.mjs modules in\s*\/\/\s*Node/);
+  assert.match(head, /relies on\s*\/\/\s*guard rail 2 \(this repo's branches, RUNNER_AUTHORS only\)/);
+  const readme = fs.readFileSync(path.join(ROOT, 'qa/runner/README.md'), 'utf8');
+  assert.match(readme, /One exception:\*\* the catalogue of scenes \(#555\)[\s\S]{0,400}same trusted ref \(never the PR's\)[\s\S]{0,300}imports the PR's `experiments\/NN-\*\.mjs`\s+modules in Node/);
 });

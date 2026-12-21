@@ -287,7 +287,11 @@ that already has a build for that page).
 
 - **Check scripts never come from the PR.** A PR can change `qa/check-*.mjs`, so the runner takes `qa/` from
   `CHECKS_REF` (QA box's `qa/headless-runner` until #20 is merged, then `main`). Only the PR's pages run, inside
-  the browser sandbox.
+  the browser sandbox. **One exception:** the catalogue of scenes (#555). The runner makes `experiments/scenes.json`
+  in each tree before a page opens, with `tools/scene-catalogue.mjs` from the same trusted ref (never the PR's).
+  To read each scene's `HOST`, `CONTROLS` and `DETAIL`, that script imports the PR's `experiments/NN-*.mjs`
+  modules in Node, outside the browser sandbox. For that code the runner relies on the next rail, as `test-pr.sh`
+  does when it runs the PR's tests.
 - **No forks, allowed authors only** (`RUNNER_AUTHORS`).
 - **No token.** It reads GitHub anonymously and never pushes.
 - **Read-only API** on 127.0.0.1 or a Unix socket. Nobody can send it commands.

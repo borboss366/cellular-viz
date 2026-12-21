@@ -8,7 +8,11 @@
 // Guard rails (#57 thread, VIZ research + VIZ evangelist):
 //   1. The check scripts come from a trusted ref (CHECKS_REF: main, or QA box's branch until #20 is merged),
 //      never from the PR. Only the PR's experiments/ folder is taken from the PR commit; its pages run inside
-//      headless Chromium, the scripts that drive them do not come from the PR.
+//      headless Chromium, the scripts that drive them do not come from the PR. One exception, said plainly: the
+//      catalogue of scenes (#555, makeCatalogue). Its script, tools/scene-catalogue.mjs, comes from the trusted ref
+//      too, but to read each scene's HOST, CONTROLS and DETAIL it imports the PR's experiments/NN-*.mjs modules in
+//      Node, outside the browser sandbox. That code runs with the runner's rights, so for it the runner relies on
+//      guard rail 2 (this repo's branches, RUNNER_AUTHORS only), as qa/test-pr.sh does for the PR's tests.
 //   2. Only PRs whose head branch lives in this repo (no forks) and whose author is on RUNNER_AUTHORS.
 //   3. No GitHub token: it reads the public REST API anonymously (ETag polling, 304s are free) and fetches
 //      over https. It never pushes; QA box keeps doing the one push at ready-to-merge.
@@ -38,6 +42,7 @@ import { defaultSwipe, swipeOnlyRaw, takeRequests } from './swipe.mjs';
 import { dailyConfig, dailyDue, dayOf } from './daily.mjs';
 import { emit, buildEvent } from './events.mjs';
 import { postResult, VIEWER_DEFAULT } from './pr-comment.mjs';
+import { whyFailed } from '../../tools/catalogue-build.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -338,14 +343,21 @@ async function unpack(ref, what, dir) {
 }
 
 // the catalogue of scenes (experiments/scenes.json) in a tree the runner serves pages from: not in git since #555, so it
-// is made here, by that commit's own tools/scene-catalogue.mjs, before any page (sets.html, slot.html) can ask for it. A
-// commit that still holds the file keeps it; one before the catalogue has neither and gets none. A build that fails is
-// logged, not fatal: a page that needs the catalogue then fails its own gates and says so.
+// is made here before any page (sets.html, slot.html) can ask for it. The script is the trusted ref's (guard rail 1),
+// never the PR's; the scene modules it imports are the PR's (the exception guard rail 1 names). A commit that still
+// holds the file keeps it. A build that fails is logged, not fatal: a page that needs the catalogue then fails its own
+// gates and says so. ref: the commit whose experiments/ the tree holds, for the log only.
+const CATALOGUE_SCRIPT_REF = 'refs/runner/checks';
 async function makeCatalogue(ref, tree) {
-  if (fs.existsSync(path.join(tree, 'experiments', 'scenes.json'))) return;
-  try { await unpack(ref, 'tools/scene-catalogue.mjs', tree); } catch { return; }   // before the catalogue: no script
+  const file = path.join(tree, 'experiments', 'scenes.json');
+  if (fs.existsSync(file)) return;
+  try { await unpack(CATALOGUE_SCRIPT_REF, 'tools/scene-catalogue.mjs', tree); }
+  catch { log(`catalogue at ${String(ref).slice(0, 7)}: not made (${CATALOGUE_SCRIPT_REF} has no tools/scene-catalogue.mjs)`); return; }
+  // run as a script, it writes experiments/ beside its own folder: this tree's
   const r = await run('node', [path.join(tree, 'tools', 'scene-catalogue.mjs')], { cwd: tree, quiet: true, timeoutMs: 5 * 60e3 });
-  if (r.code !== 0) log(`catalogue at ${String(ref).slice(0, 7)}: not made (${r.err.trim().split('\n').filter(l => /Error\b.*?: /.test(l))[0] || r.err.trim().split('\n').pop()})`);
+  let why = r.code === 0 ? null : whyFailed({ status: r.code, stderr: r.err });
+  if (!why) { try { JSON.parse(fs.readFileSync(file, 'utf8')); } catch { why = 'it wrote no JSON'; } }
+  if (why) { fs.rmSync(file, { force: true }); log(`catalogue at ${String(ref).slice(0, 7)}: not made (${why})`); }
 }
 
 // the old side of a swipe: the page at swipe.vs ("base": where the PR left main). A page that isn't there yet (a new
