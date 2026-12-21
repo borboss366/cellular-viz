@@ -1,8 +1,9 @@
 // tools/scene-stills.mjs: a small still of each scene in the catalogue, experiments/stills/<id>.jpg, 320 px wide
 // (docs/CELLULAR_VIZ_BRIEF_SETS.md, "One catalogue of scenes": the page shows a card per scene). One frame of the
 // scene at its defaults, in headless Chrome over this checkout's own experiments/, with the clock on the metronome, no
-// audio device, ?capture=1 and seed 1, taken after a few seconds so it is past its first frames. At the end it writes
-// the catalogue again (tools/scene-catalogue.mjs), so the new stills are in scenes.json without a second step.
+// audio device, ?capture=1 and seed 1, taken after a few seconds so it is past its first frames. The scenes come from
+// the catalogue made now (tools/scene-catalogue.mjs, in a node of its own: it imports every scene); the catalogue is not
+// committed (#555), so nothing is written back: whoever serves it next makes it with the new stills in it.
 //
 //   node tools/scene-stills.mjs                 every scene with no still yet
 //   node tools/scene-stills.mjs --all           every scene again
@@ -14,7 +15,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import { spawn, spawnSync, execFileSync } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -25,7 +26,7 @@ const CHROME = opt('--chrome', process.platform === 'darwin' ? '/Applications/Go
 const named = args.filter((a, i) => !a.startsWith('--') && !['--secs', '--chrome'].includes(args[i - 1]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-const cat = JSON.parse(fs.readFileSync(path.join(EXP, 'scenes.json'), 'utf8'));
+const cat = JSON.parse(execFileSync(process.execPath, [path.join(ROOT, 'tools', 'scene-catalogue.mjs'), '--print'], { encoding: 'utf8', maxBuffer: 64 << 20 }));
 const todo = cat.scenes.filter(s => (named.length ? named.includes(s.id) : ALL || !fs.existsSync(path.join(STILLS, `${s.id}.jpg`))));
 if (!todo.length) { console.log('scene-stills: nothing to do'); process.exit(0); }
 fs.mkdirSync(STILLS, { recursive: true });
@@ -84,6 +85,4 @@ for (const sc of todo) {
 }
 sock.close(); chrome.kill(); srv.close();
 await sleep(300); fs.rmSync(prof, { recursive: true, force: true });
-// the catalogue names a still only when its file exists: write it again now that they do (review #509)
-const r = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'scene-catalogue.mjs')], { stdio: 'inherit' });
-process.exit(failed || r.status ? 1 : 0);
+process.exit(failed ? 1 : 0);

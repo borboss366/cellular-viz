@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { checkSet, resolveSet, nameProblem, checkMap, SET_NAME, RESERVED, MAX_SCENES } from '../../../experiments/sets.mjs';
+import { CAT } from './fixtures/catalogue.mjs';
 
 const require = createRequire(import.meta.url);
 const EX = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../experiments');
@@ -18,7 +19,6 @@ const SetLib = require(path.join(EX, 'set.js'));
 const SlotLib = require(path.join(EX, 'slot.js'));
 const MonitorLib = require(path.join(EX, 'stage-monitor.js'));
 const SHOW = JSON.parse(fs.readFileSync(path.join(EX, 'set.json'), 'utf8'));
-const CAT = JSON.parse(fs.readFileSync(path.join(EX, 'scenes.json'), 'utf8'));
 const FIX = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures/show-urls-main.json'), 'utf8'));
 const HOME = { name: 'home', scenes: [{ s: '32-crab-walk' }, { s: '16-hodge-kaleidoscope', map: { fader4: 'dive' } }, { s: '13-flow-lab', options: { preset: 'ink' } }, { s: '06-lenia-effects', options: { lights: '1' } }] };
 

@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import * as S from '../../conduct-serve.mjs';
 import * as L from '../../conduct-log.mjs';
+import { CATALOGUE_TEXT } from './fixtures/catalogue.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const PinLine = createRequire(import.meta.url)('../../../experiments/pin-line.js');
@@ -28,6 +29,7 @@ function fakePin(pin = PIN) {
   fs.copyFileSync(path.join(ROOT, 'qa/runner/audio.mjs'), path.join(dir, 'qa/runner/audio.mjs'));
   fs.cpSync(path.join(ROOT, 'experiments'), path.join(dir, 'experiments'), { recursive: true, filter: s => !s.includes(`${path.sep}trash`) });
   fs.cpSync(path.join(ROOT, 'tools'), path.join(dir, 'tools'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'experiments/scenes.json'), CATALOGUE_TEXT);   // as pin-set writes it (#555)
   fs.writeFileSync(path.join(dir, 'pin.json'), JSON.stringify(pin, null, 2));
   const lsof = path.join(T, 'lsof.txt'); fs.writeFileSync(lsof, '');
   const env = { ...process.env, CV_SHOWS: shows, HOME: path.join(T, 'home'), START_SHOW_LSOF: lsof };
@@ -87,6 +89,37 @@ test('conduct-serve: checkPin and readPin take only what pin-set writes; pickPor
     const l = spawnSync(process.execPath, [path.join(ROOT, 'qa/conduct-serve.mjs'), '--guest', '--sessions', T2, '--port', '0', '--label', 'host.lan'], { encoding: 'utf8', timeout: 10000 });
     assert.equal(l.status, 2); assert.match(l.stderr, /never a host name/);
   } finally { fs.rmSync(T2, { recursive: true, force: true }); }
+});
+
+test('conduct-serve and the catalogue (#555): a working copy makes it at start and serves it at the old address; a build that fails, or a pin without its file, does not start', async () => {
+  const p = fakePin();
+  try {
+    const sessions = path.join(p.T, 's');
+    // the pin without its catalogue: refused, loud
+    fs.rmSync(path.join(p.dir, 'experiments/scenes.json'));
+    let r = spawnSync(process.execPath, [path.join(p.dir, 'qa/conduct-serve.mjs'), '--guest', '--sessions', sessions, '--port', '0'], { encoding: 'utf8', timeout: 10000 });
+    assert.equal(r.status, 2); assert.match(r.stderr, /the catalogue of scenes: the pin has no readable experiments\/scenes\.json .*Not started/);
+    // the same folder as a working copy (no pin.json, no scenes.json): made at start, served from memory
+    fs.rmSync(path.join(p.dir, 'pin.json'));
+    const port = await freePort();
+    const child = spawn(process.execPath, [path.join(p.dir, 'qa/conduct-serve.mjs'), '--guest', '--sessions', sessions, '--port', String(port)], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = ''; child.stdout.on('data', d => { out += d; }); child.stderr.on('data', d => { out += d; });
+    try {
+      for (let i = 0; i < 100 && !/conductor on/.test(out); i++) await new Promise(res => setTimeout(res, 100));
+      assert.match(out, /conductor on http/, out);
+      const c = await fetch(`http://127.0.0.1:${port}/experiments/scenes.json`);
+      assert.equal(c.status, 200); assert.match(c.headers.get('content-type'), /application\/json/); assert.equal(c.headers.get('cache-control'), 'no-store');
+      assert.equal(await c.text(), CATALOGUE_TEXT, 'what the script makes, at the address the pages read');
+      assert.ok(!fs.existsSync(path.join(p.dir, 'experiments/scenes.json')), 'nothing written into the checkout');
+      assert.equal((await fetch(`http://127.0.0.1:${port}/experiments/scene.html`)).status, 200);
+    } finally { child.kill('SIGKILL'); }
+    // a scene that breaks the build: the server says why and does not start (never a stale or empty list)
+    fs.writeFileSync(path.join(p.dir, 'experiments/scenes.json'), CATALOGUE_TEXT);   // a stale file on disk is not used
+    const f = path.join(p.dir, 'experiments/39-psy-pulse.mjs');
+    fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/export const CONTROLS = \[/, "export const CONTROLS = [{ name: 'Bad Name', kind: 'range' },"));
+    r = spawnSync(process.execPath, [path.join(p.dir, 'qa/conduct-serve.mjs'), '--guest', '--sessions', sessions, '--port', '0'], { encoding: 'utf8', timeout: 10000 });
+    assert.equal(r.status, 2); assert.match(r.stderr, /the catalogue of scenes: tools\/scene-catalogue\.mjs failed \(.*39-psy-pulse\.mjs: CONTROLS: .*Not started/);
+  } finally { p.done(); }
 });
 
 test('conduct-serve: a pin whose pin.json is bad does not start', () => {
@@ -281,6 +314,9 @@ test('start-show: guest mode from a pin serves the pages, the relay and the sess
       assert.equal(r.status, 200, page); assert.equal(r.headers.get('cache-control'), 'no-store'); assert.match(r.headers.get('set-cookie') || '', /cvrelay=1/, `${page}: the relay cookie`);
     }
     assert.deepEqual(await (await fetch(`${base}/api/tracks`)).json(), []);
+    // the pin's own catalogue, the file in its folder (#555)
+    const cat = await fetch(`${base}/experiments/scenes.json`);
+    assert.equal(cat.status, 200); assert.equal(await cat.text(), CATALOGUE_TEXT);
     // the relay: a page's socket gets its hello
     const hello = await new Promise((resolve, reject) => {
       const ws = new WebSocket(`ws://127.0.0.1:${port}/relay?v=1`), t = setTimeout(() => reject(new Error('no hello')), 5000);

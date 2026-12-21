@@ -268,12 +268,11 @@ The box then merges the pull request by itself after its PASS and
 lists the scene in `experiments/test-set.json`, where the user
 auditions it (`docs/TEAMS.md`, "The test set"). For that to work the
 pull request may hold only the new scene's own files, its experiment
-file and its tests, plus its line in the catalogue of scenes: run
-`node tools/scene-catalogue.mjs` (it rewrites `experiments/scenes.json`;
-a test fails until you do), then `node tools/scene-stills.mjs <NN-name>`
-(its 320-pixel still in `experiments/stills/`; it writes the catalogue
-again with the still in it). The box's merge takes
-those two as well (`docs/CELLULAR_VIZ_BRIEF_SETS.md`, stage 1). Do not
-add the scene to `set.json`; promotion to
+file and its tests, plus its still: `node tools/scene-stills.mjs
+<NN-name>` (its 320-pixel still in `experiments/stills/`). The
+catalogue of scenes (`experiments/scenes.json`) is made from the
+modules where it is needed and is never committed (#555); a hosted
+scene is in it as soon as its module is on disk. Do not edit
+`set.json` or `test-set.json`; promotion to
 the show is the user's step. A change to a scene that is already in
 the show set never uses this; it waits for the user's merge.

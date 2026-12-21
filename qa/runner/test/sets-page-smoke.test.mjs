@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import * as S from '../../conduct-serve.mjs';
 import { PREVIEW_RIG } from '../../../experiments/sets-page.mjs';
 import { heavyLock, SMOKE_TIMEOUT_MS } from './fixtures/heavy-lock.mjs';
+import { CATALOGUE_TEXT } from './fixtures/catalogue.mjs';
 const atEnd = [];
 after(async () => { for (const f of atEnd.splice(0).reverse()) { try { await f(); } catch {} } });
 
@@ -64,7 +65,7 @@ test('sets.html: 40 preview clicks, one frame and one live WebGL context at the 
   t.after(release);
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sets-page-smoke-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const { server, relay } = S.makeServer({ tracksDir: null, sessionsDir: path.join(root, 'sessions'), setsDir: path.join(root, 'sets'), repo: REPO, pin: null, label: 'box' });
+  const { server, relay } = S.makeServer({ tracksDir: null, sessionsDir: path.join(root, 'sessions'), setsDir: path.join(root, 'sets'), repo: REPO, pin: null, label: 'box', catalogueText: CATALOGUE_TEXT });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const closeSrv = () => new Promise(r => { relay.close(); if (server.closeAllConnections) server.closeAllConnections(); server.close(() => r()); });
   t.after(closeSrv); atEnd.push(closeSrv);

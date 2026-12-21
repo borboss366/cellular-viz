@@ -25,6 +25,10 @@
 //                                host's modules; scene.html?s=<id> imports them, #374; vendor/, a vendored library, #552),
 //                                one level only
 //   GET  /experiments/stills/<scene id>.jpg  the catalogue's stills, for the sets page's cards (STILL_FILE)
+//   GET  /experiments/scenes.json  the catalogue of scenes (docs/CELLULAR_VIZ_BRIEF_SETS.md stage 1, #555): not in git;
+//                                a working copy's is made at start by its own tools/scene-catalogue.mjs (a build that
+//                                fails stops the server, never a stale or empty list); a pin's is the file in its folder
+//                                (tools/pin-set.mjs writes it). Held in memory, the same bytes for the set checks below
 //   GET  /qa/<file>.mjs          only the browser-safe modules the page imports (BROWSER_MODULES)
 //   GET  /api/tracks             [{ idx, label, id, kind: 'track' | 'mix', grid: bool, marks }]  (label: the file stem,
 //                                shown on this machine only; id: the corpus id from corpus-map.json, or the mix name;
@@ -60,7 +64,7 @@
 //                                user's sets, <sets>/<name>.json; under a pin, "show" and the pin's own set only (the
 //                                pin's set.json): a pinned show never reads the sets folder
 //   GET  /api/sets/<name>        that set's file as it is ("show": experiments/set.json)
-//   PUT  /api/sets/<name>        save one: checked whole against experiments/scenes.json (experiments/sets.mjs checkSet),
+//   PUT  /api/sets/<name>        save one: checked whole against the catalogue (experiments/sets.mjs checkSet),
 //                                400 with every problem, else written to a temp file and renamed (never half-saved);
 //                                "show" is refused (403), and so is every save under a pin; "test" is not a set's
 //                                name (400)
@@ -91,6 +95,7 @@ import { checkRecord } from './conduct-score.mjs';
 import * as AU from './audition.mjs';
 import { wavHeader } from './conduct-rec.mjs';
 import { createRelay } from './beat-relay.mjs';
+import { buildCatalogue } from '../tools/catalogue-build.mjs';
 import { MAX_BYTES as SET_MAX_BYTES, nameProblem, checkSet } from '../experiments/sets.mjs';
 
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -219,6 +224,16 @@ export function pickPort(asked, pinned) {
   return { port };
 }
 /** the short commit of a git checkout, or null (a pin has no .git) */
+/** the catalogue this server serves → { text } or { error }: a pin's own file (pin-set wrote it into the folder), else
+ *  made now by the checkout's own tools/scene-catalogue.mjs in a node of its own (it imports every scene module) */
+export function loadCatalogue({ repo = REPO, pinned = false } = {}) {
+  const file = path.join(repo, 'experiments', 'scenes.json');
+  if (pinned) {
+    try { const text = fs.readFileSync(file, 'utf8'); JSON.parse(text); return { text }; } catch (e) { return { error: `the pin has no readable experiments/scenes.json (${e.code || e.message})` }; }
+  }
+  return buildCatalogue({ root: repo });
+}
+
 export function gitCommit(repo = REPO) {
   if (!fs.existsSync(path.join(repo, '.git'))) return null;
   try { return execFileSync('git', ['-C', repo, 'rev-parse', '--short=7', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null; } catch { return null; }
@@ -275,11 +290,12 @@ export function auditionScenes(repo = REPO, qaHome = repo) {
 }
 
 /** the request handler for a tracks folder and a sessions folder (node-tested without a socket of its own) */
-export function createHandler({ tracksDir, sessionsDir, repo = REPO, qaHome = process.env.QA_HOME || repo, relay = null, pin = null, commit = null, label = null, setsDir = null }) {
+export function createHandler({ tracksDir, sessionsDir, repo = REPO, qaHome = process.env.QA_HOME || repo, relay = null, pin = null, commit = null, label = null, setsDir = null, catalogueText = null }) {
   // sets by name: the set the slots play now ("use it now"); under a pin, the pin's set until told otherwise
   let setInUse = pin ? pin.set : 'show';
   const setsProblem = pin ? '' : setsDirProblem(setsDir, repo);
-  const catalogue = () => JSON.parse(fs.readFileSync(path.join(repo, 'experiments', 'scenes.json'), 'utf8'));
+  // the catalogue main() loaded at start (loadCatalogue); a handler made without one (the tests) reads the file each time
+  const catalogue = () => JSON.parse(catalogueText !== null ? catalogueText : fs.readFileSync(path.join(repo, 'experiments', 'scenes.json'), 'utf8'));
   // where a set's file is: "show" is experiments/set.json; under a pin only the pin's own set (its set.json); else the
   // sets folder. null: no such set here
   const setFile = name => {
@@ -305,6 +321,8 @@ export function createHandler({ tracksDir, sessionsDir, repo = REPO, qaHome = pr
     const parts = url.pathname.split('/').filter(Boolean).map(p => { try { return decodeURIComponent(p); } catch { return '\u0000'; } });
     try {
       if ((req.method === 'GET' || req.method === 'HEAD') && !parts.length) { res.writeHead(302, { location: '/experiments/clock-conductor.html', 'cache-control': 'no-store' }); return res.end(); }
+      if ((req.method === 'GET' || req.method === 'HEAD') && catalogueText !== null && parts[0] === 'experiments' && parts.length === 2 && parts[1] === 'scenes.json')
+        return send(res, 200, req.method === 'HEAD' ? '' : catalogueText, 'application/json');
       if ((req.method === 'GET' || req.method === 'HEAD') && parts[0] === 'experiments' && parts.length === 2 && SAFE_FILE.test(parts[1])) {
         // with the relay here, a page is told so (clock.js / shared-link.js open the socket on this cookie; task 2)
         const extra = relay && parts[1].endsWith('.html') ? { 'set-cookie': `${RELAY_COOKIE}; Path=/; SameSite=Lax` } : {};
@@ -488,9 +506,9 @@ export function createHandler({ tracksDir, sessionsDir, repo = REPO, qaHome = pr
 }
 
 /** the server main() runs: the handler and the beat relay on one http server (same origin, same port) */
-export function makeServer({ tracksDir, sessionsDir, repo = REPO, qaHome = process.env.QA_HOME || repo, relayOpts = {}, pin = null, commit = null, label = null, setsDir = null }) {
+export function makeServer({ tracksDir, sessionsDir, repo = REPO, qaHome = process.env.QA_HOME || repo, relayOpts = {}, pin = null, commit = null, label = null, setsDir = null, catalogueText = null }) {
   const relay = createRelay(relayOpts);
-  const server = http.createServer(createHandler({ tracksDir, sessionsDir, repo, qaHome, relay, pin, commit, label, setsDir }));
+  const server = http.createServer(createHandler({ tracksDir, sessionsDir, repo, qaHome, relay, pin, commit, label, setsDir, catalogueText }));
   relay.attach(server);
   return { server, relay };
 }
@@ -526,7 +544,9 @@ function main(argv) {
   const setsDir = setsDirOf({ arg: opt('--sets', null), sessionsDir });
   const setsWhy = pin ? '' : setsDirProblem(setsDir);
   if (setsWhy) console.error(`conductor: ${setsWhy}; the sets calls answer 503 (--sets <dir> or CONDUCTOR_SETS for another folder)`);
-  const { server, relay } = makeServer({ tracksDir, sessionsDir, qaHome, pin, commit: pin ? null : gitCommit(REPO), label, setsDir });
+  const cat = loadCatalogue({ repo: REPO, pinned: !!pin });
+  if (cat.error) fail(`the catalogue of scenes: ${cat.error}. Not started`);
+  const { server, relay } = makeServer({ tracksDir, sessionsDir, qaHome, pin, commit: pin ? null : gitCommit(REPO), label, setsDir, catalogueText: cat.text });
   if (sock) {
     listenSocket(server, sock).then(() => console.log(`conductor on ${sock} (${n} track(s); logs → ${sessionsDir}; relay at /relay)`),
       e => { console.error(`conductor: cannot listen on ${sock}: ${e.message}`); process.exit(1); });

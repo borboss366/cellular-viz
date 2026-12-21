@@ -1,9 +1,11 @@
-// tools/scene-catalogue.mjs: experiments/scenes.json, the catalogue of every scene that can be played
+// tools/scene-catalogue.mjs: the catalogue of every scene that can be played, served as experiments/scenes.json
 // (docs/CELLULAR_VIZ_BRIEF_SETS.md, "One catalogue of scenes", stage 1). Made from the scene modules themselves, never by
-// hand; qa/runner/test/scene-catalogue.test.mjs fails when the file is not what this script makes.
+// hand, and never committed (#555: a made file every scene changed put every two scene pull requests in conflict); it
+// is made where it is needed: the page server at start (qa/conduct-serve.mjs), a pin into its folder
+// (tools/pin-set.mjs), the box's runner into its checkout, the tests in a node of their own
+// (qa/runner/test/fixtures/catalogue.mjs). qa/runner/test/scene-catalogue.test.mjs holds that it runs clean on the tree.
 //
-//   node tools/scene-catalogue.mjs            write experiments/scenes.json
-//   node tools/scene-catalogue.mjs --check    exit 1 (and say what differs) when the file is not what it would write
+//   node tools/scene-catalogue.mjs            write experiments/scenes.json (gitignored), for a plain static server
 //   node tools/scene-catalogue.mjs --print    the JSON on stdout, nothing written
 //
 // What is a scene, in this order:
@@ -152,7 +154,7 @@ export async function catalogue() {
   scenes.push(...[...fixed.values()].sort((a, b) => a.id.localeCompare(b.id)));
   return {
     version: 1,
-    about: 'Every scene that can be played (docs/CELLULAR_VIZ_BRIEF_SETS.md). Made by tools/scene-catalogue.mjs from the scene modules and the show set; do not edit by hand: run the script. layout "host": scene.html?s=<id>, its controls declared; "fixed": a page not on the host, picked and ordered, not remapped. seen: the show set plays it.',
+    about: 'Every scene that can be played (docs/CELLULAR_VIZ_BRIEF_SETS.md). Made by tools/scene-catalogue.mjs from the scene modules and the show set, never committed; do not edit by hand: run the script. layout "host": scene.html?s=<id>, its controls declared; "fixed": a page not on the host, picked and ordered, not remapped. seen: the show set plays it.',
     scenes,
   };
 }
@@ -163,14 +165,8 @@ const text = c => JSON.stringify(c, null, 2) + '\n';
 const isMain = () => { try { return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } };
 if (process.argv[1] && isMain()) {
   const arg = process.argv[2] || '';
+  if (arg && arg !== '--print') { console.error(`scene-catalogue: unknown option ${arg} (--print, or nothing to write the file)`); process.exit(2); }
   const made = text(await catalogue());
   if (arg === '--print') process.stdout.write(made);
-  else if (arg === '--check') {
-    let cur = ''; try { cur = fs.readFileSync(OUT, 'utf8'); } catch { /* missing */ }
-    if (cur === made) { console.log('scenes.json is what the script makes'); process.exit(0); }
-    const a = new Set((JSON.parse(cur || '{"scenes":[]}').scenes || []).map(x => x.id)), b = JSON.parse(made).scenes.map(x => x.id);
-    console.error(`scenes.json is not what tools/scene-catalogue.mjs makes. Missing: ${b.filter(x => !a.has(x)).join(', ') || '-'}; ` +
-      `not a scene any more: ${[...a].filter(x => !b.includes(x)).join(', ') || '-'}; otherwise an entry differs. Run: node tools/scene-catalogue.mjs`);
-    process.exit(1);
-  } else { fs.writeFileSync(OUT, made); console.log(`wrote ${path.relative(process.cwd(), OUT)}: ${JSON.parse(made).scenes.length} scenes`); }
+  else { fs.writeFileSync(OUT, made); console.log(`wrote ${path.relative(process.cwd(), OUT)}: ${JSON.parse(made).scenes.length} scenes`); }
 }

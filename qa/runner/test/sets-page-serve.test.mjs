@@ -13,9 +13,9 @@ import * as P from '../../../experiments/sets-page.mjs';
 import * as M from '../../../experiments/sets-map.mjs';
 import { resolveSet } from '../../../experiments/sets.mjs';
 import { createRequire } from 'node:module';
+import { CAT, CATALOGUE_TEXT } from './fixtures/catalogue.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const CAT = JSON.parse(fs.readFileSync(path.join(ROOT, 'experiments/scenes.json'), 'utf8'));
 // written by hand, on purpose odd: a map with its keys out of the usual order and a null, options on a fixed page
 const HAND = `{
   "name": "home",
@@ -31,7 +31,7 @@ const HAND = `{
 async function serve() {
   const T = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sets-page-serve-')));
   const sets = path.join(T, 'sets');
-  const { server, relay } = S.makeServer({ tracksDir: null, sessionsDir: path.join(T, 'sessions'), setsDir: sets, repo: ROOT, pin: null, label: 'mac' });
+  const { server, relay } = S.makeServer({ tracksDir: null, sessionsDir: path.join(T, 'sessions'), setsDir: sets, repo: ROOT, pin: null, label: 'mac', catalogueText: CATALOGUE_TEXT });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   const f = (u, init) => fetch(`${base}${u}`, init);   // the page's own calls, made relative to the server

@@ -18,6 +18,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildCatalogue } from '../tools/catalogue-build.mjs';
 import { loadComparisons, nextPair, ranking, savePick, undoPick, setups, comparePage, writeRankingToReport } from './compare.mjs';
 import { loadBuilds } from './builds.mjs';
 import { isExpRun, expRunBody, safePart, runLinkOf } from './exp-view.mjs';
@@ -35,6 +36,11 @@ const port = portArg > 0 ? +process.argv[portArg + 1] : 8787;
 const sockArg = process.argv.indexOf('--socket');
 const sock = sockArg > 0 ? process.argv[sockArg + 1] : null;
 const VERDICTS = ['keep', 'maybe', 'dull'];
+// the catalogue of scenes for "open live" (#555: not in git): made once, at start, by the tree's own script in a node of
+// its own, as the page server does; a viewer restart (update-runner) makes it again. A failed build is said at start
+// and on the route, and the viewer keeps serving everything else.
+const CATALOGUE = buildCatalogue({ root: repo });
+if (CATALOGUE.error) console.error(`QA viewer: the catalogue of scenes: ${CATALOGUE.error}; /experiments/scenes.json answers 500`);
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const safe = safePart;   // letters, digits, _ . @ - (exp-run's stills are named like default@1080p-1.png); never . or .. alone
@@ -411,6 +417,11 @@ const handler = (req, res) => {
     if (parts[0] === 'proposal' && parts.length === 3 && safe(parts[1]) && safe(parts[2])) return sendFile(req, res, path.join(PROP, parts[1], parts[2]));
     if (parts[0] === 'file' && parts.length >= 4 && safe(parts[1]) && safe(parts[2]) && parts.slice(3).every(safe)) {
       return sendFile(req, res, path.join(here, parts[1], 'runs', parts[2], ...parts.slice(3)));
+    }
+    if (parts[0] === 'experiments' && parts.length === 2 && parts[1] === 'scenes.json') {
+      // the catalogue made at start (CATALOGUE), never a file left in the tree
+      if (CATALOGUE.error) { res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }); return res.end(`the catalogue of scenes: ${CATALOGUE.error}`); }
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(CATALOGUE.text);
     }
     if (parts[0] === 'experiments' && parts.length === 2 && safe(parts[1])) {
       return sendFile(req, res, path.join(repo, 'experiments', parts[1])); // "open live" link

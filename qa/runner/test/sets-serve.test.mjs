@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as S from '../../conduct-serve.mjs';
 import { connect, createRelay, checkMessage } from '../../beat-relay.mjs';
+import { CATALOGUE_TEXT } from './fixtures/catalogue.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const HOME = { name: 'home', scenes: [{ s: '32-crab-walk' }, { s: '16-hodge-kaleidoscope', map: { fader4: 'dive' } }, { s: '13-flow-lab', options: { preset: 'ink' } }] };
@@ -17,7 +18,7 @@ const PIN = { name: 'party-dec', set: 'home', commit: 'a1b2c3d4e5f60718293a4b5c6
 async function serve(o = {}) {
   const T = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sets-serve-')));
   const sets = o.setsDir === undefined ? path.join(T, 'sets') : o.setsDir;
-  const { server, relay } = S.makeServer({ tracksDir: null, sessionsDir: path.join(T, 'sessions'), setsDir: sets, repo: o.repo || ROOT, pin: o.pin || null, label: 'mac' });
+  const { server, relay } = S.makeServer({ tracksDir: null, sessionsDir: path.join(T, 'sessions'), setsDir: sets, repo: o.repo || ROOT, pin: o.pin || null, label: 'mac', catalogueText: o.repo ? null : CATALOGUE_TEXT });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   const call = async (method, p, body) => {
@@ -157,7 +158,8 @@ test('under a pin: the pin\'s own set (its set.json), never the sets folder; sav
   const repo = path.join(T, 'pin');
   try {
     fs.mkdirSync(path.join(repo, 'experiments'), { recursive: true });
-    for (const f of ['set.json', 'scenes.json']) fs.copyFileSync(path.join(ROOT, 'experiments', f), path.join(repo, 'experiments', f));
+    fs.copyFileSync(path.join(ROOT, 'experiments/set.json'), path.join(repo, 'experiments/set.json'));
+    fs.writeFileSync(path.join(repo, 'experiments/scenes.json'), CATALOGUE_TEXT);   // a pin holds its catalogue (pin-set writes it)
     fs.writeFileSync(path.join(repo, 'set.json'), JSON.stringify(HOME));
     const sets = path.join(T, 'sets');
     fs.mkdirSync(sets); fs.writeFileSync(path.join(sets, 'home.json'), JSON.stringify({ name: 'home', scenes: [{ s: '33-sushi-factory' }] }));

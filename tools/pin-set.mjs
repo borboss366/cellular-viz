@@ -8,7 +8,7 @@
 //
 //   <set>     the set: "show" (experiments/set.json at the commit), or the name of one of the user's sets (sets by
 //             name, stage 3): <sets>/<name>.json, where <sets> is CONDUCTOR_SETS, else ~/cv-shows/sets (the page
-//             server's sets folder under tools/start-show.sh). It is checked whole against experiments/scenes.json at the
+//             server's sets folder under tools/start-show.sh). It is checked whole against the catalogue of scenes at the
 //             commit (experiments/sets.mjs) and copied into the pin, so a pinned show never reads the sets folder
 //   <name>    the pin's name: letters, digits, dashes (party-dec); a name that exists is refused
 //   <commit>  default HEAD of this checkout, which must then be clean; it must be on origin/main's history (fetched first)
@@ -16,11 +16,14 @@
 //   --no-push make the tag pin-<name> but do not push it (pushed by default, and said so before)
 //
 // It makes ~/cv-shows/<name>/ (CV_SHOWS= for another folder): `git archive <commit>` (no .git: it can never be pulled
-// or checked out), the set's file beside it as set.json (the show set at that commit, or the user's set as it was in the
-// sets folder), and pin.json { version, name, set, commit, date, offsetProfile, files, setSha256? } (files: sha256 over
-// every file's path and bytes; setSha256: a user's set's set.json, which git cannot give again); then the folder is
-// made read-only. --verify unpacks the commit again into a temp folder and compares the pin with it file by file (a
-// user's set: its set.json against setSha256): the brief's check "a pin is unchanged, byte for byte, after main has
+// or checked out), the catalogue of scenes as experiments/scenes.json (#555: not in git since; made by that commit's own
+// tools/scene-catalogue.mjs from that commit's files, so the pin is a plain folder its server reads; a commit that still
+// holds the file keeps its own), the set's file beside it as set.json (the show set at that commit, or the user's set
+// as it was in the sets folder), and pin.json { version, name, set, commit, date, offsetProfile, files, setSha256? }
+// (files: sha256 over every file's path and bytes, the catalogue among them; setSha256: a user's set's set.json, which
+// git cannot give again); then the folder is made read-only. --verify unpacks the commit again into a temp folder (its
+// catalogue made again the same way) and compares the pin with it file by file (a user's set: its set.json against
+// setSha256): the brief's check "a pin is unchanged, byte for byte, after main has
 // moved on". A pin is never named "sets" or "sessions" (the folders beside the pins).
 //
 // Safety: CV_SHOWS inside a git work tree is refused (a pin is never in a clone, so no pull or update reaches it).
@@ -30,6 +33,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { buildCatalogue } from './catalogue-build.mjs';
 import { fileURLToPath } from 'node:url';
 import { nameProblem, checkSet } from '../experiments/sets.mjs';
 
@@ -73,11 +77,23 @@ export function hashTree(dir) {
   return h.digest('hex');
 }
 
-/** git archive <commit> unpacked into dir, and the set as dir/set.json: setBytes (a user's set), else setFile at that commit */
+/** the catalogue of scenes in an unpacked tree: the file when the commit holds it (before #555), else made by the tree's
+ *  own tools/scene-catalogue.mjs (in a node of its own: it imports every scene) and written there. A commit with
+ *  neither (before the catalogue) gets none: it can only pin "show" */
+function makeCatalogueIn(dir) {
+  const file = path.join(dir, 'experiments', 'scenes.json');
+  if (fs.existsSync(file) || !fs.existsSync(path.join(dir, 'tools', 'scene-catalogue.mjs'))) return;
+  const c = buildCatalogue({ root: dir });
+  if (c.error) throw new PinError(`the catalogue of scenes could not be made at this commit: ${c.error}`);
+  fs.writeFileSync(file, c.text);
+}
+/** git archive <commit> unpacked into dir, its catalogue made (makeCatalogueIn), and the set as dir/set.json: setBytes (a
+ *  user's set), else setFile at that commit */
 function unpack(repo, sha, setFile, dir, setBytes = null) {
   fs.mkdirSync(dir, { recursive: true });
   const tar = execFileSync('git', ['-C', repo, 'archive', '--format=tar', sha], { maxBuffer: 1 << 30 });
   execFileSync('tar', ['-x', '-f', '-', '-C', dir], { input: tar });
+  makeCatalogueIn(dir);
   fs.writeFileSync(path.join(dir, 'set.json'), setBytes !== null ? setBytes : execFileSync('git', ['-C', repo, 'show', `${sha}:${setFile}`], { maxBuffer: 64 << 20 }));
 }
 /** a user's set from the sets folder, checked whole against the catalogue at the commit → its bytes */
@@ -88,12 +104,22 @@ function readUserSet(repo, sha, set, sets) {
   if (!st.isFile()) throw new PinError(`set ${set}: ${file} is not a plain file (a link is never followed)`);
   const bytes = fs.readFileSync(file);
   try { git(repo, ['cat-file', '-e', `${sha}:experiments/sets.mjs`]); } catch { throw new PinError(`commit ${sha.slice(0, 7)} has no sets by name (experiments/sets.mjs): it can only pin "show"`); }
-  let data, catalogue;
+  let data;
   try { data = JSON.parse(bytes.toString('utf8')); } catch { throw new PinError(`set ${set}: ${file} is not JSON`); }
-  try { catalogue = JSON.parse(git(repo, ['show', `${sha}:experiments/scenes.json`], { maxBuffer: 64 << 20 })); } catch { throw new PinError(`commit ${sha.slice(0, 7)} has no experiments/scenes.json`); }
+  const catalogue = catalogueAt(repo, sha);
   const problems = checkSet(data, catalogue, { name: set });
   if (problems.length) throw new PinError(`set ${set} cannot be pinned at ${sha.slice(0, 7)}:\n  ${problems.join('\n  ')}`);
   return bytes;
+}
+/** the catalogue at a commit, as the pin will hold it: the commit unpacked into a temp folder, its catalogue made there */
+function catalogueAt(repo, sha) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pin-catalogue-'));
+  try {
+    const tar = execFileSync('git', ['-C', repo, 'archive', '--format=tar', sha, 'experiments', 'tools'], { maxBuffer: 1 << 30 });
+    execFileSync('tar', ['-x', '-f', '-', '-C', tmp], { input: tar });
+    makeCatalogueIn(tmp);
+    try { return JSON.parse(fs.readFileSync(path.join(tmp, 'experiments', 'scenes.json'), 'utf8')); } catch { throw new PinError(`commit ${sha.slice(0, 7)} has no catalogue of scenes (experiments/scenes.json, tools/scene-catalogue.mjs)`); }
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 function setMode(dir, write) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {

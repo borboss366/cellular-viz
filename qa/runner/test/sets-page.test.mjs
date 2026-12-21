@@ -8,10 +8,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as P from '../../../experiments/sets-page.mjs';
 import { checkSet, resolveSet } from '../../../experiments/sets.mjs';
+import { CAT } from './fixtures/catalogue.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
-const CAT = JSON.parse(read('experiments/scenes.json'));
 const SHOW = JSON.parse(read('experiments/set.json'));
 const DAY = new Date(2026, 11, 15);
 

@@ -163,3 +163,6 @@ qa-audio/
 /out/
 __pycache__/
 *.pyc
+
+# The catalogue of scenes: made where it is needed (tools/scene-catalogue.mjs), never committed (#555)
+/experiments/scenes.json
