@@ -6,7 +6,7 @@
 <title>sets</title>
 <!--
   The sets page (docs/CELLULAR_VIZ_BRIEF_SETS.md, "The page: sets.html", stage 4): pick, order, save, pin. For
-  preparing, opened from the conductor and the monitor ("Sets"); not used during a show. No mapping here (stage 5).
+  preparing, opened from the conductor and the monitor ("Sets"); not used during a show. The mapping: stage 5, below.
   Logic: sets-page.mjs (node's tests run it). The page writes no file: it asks the page server (qa/conduct-serve.mjs)
   through GET /api/sets, GET|PUT /api/sets/<name>, POST /api/sets/<name>/use, and reads /api/pin for the pin line.
   - Left: the catalogue (scenes.json) as cards: still, title, one line, "not seen". Search; "not seen" filter. A
@@ -15,15 +15,27 @@
     (sets-page.mjs PREVIEW_RIG); one at a time, the old one torn down first. It never joins the show's relay or shared
     clock and sends nothing to the stage.
   - Right: the set being built, in order: drag, or Up / Down (the phone); x takes one out, Clear takes them all; the
-    same scene may be in it twice. An entry keeps the map and options it was loaded with; a fixed page's listed values (Flow Lab's preset)
-    can be picked, nothing else is edited here.
+    same scene may be in it twice. An entry keeps the map and options it was loaded with; a fixed page's listed values
+    (Flow Lab's preset) can be picked.
+  - Below (stage 5): one entry open at a time, under its row in the set (a click on its name): its controls from the catalogue, each with a short
+    list of places, and the picture of the slot's half of the controller with the labels written on it (sets-map.mjs:
+    host/map.js layoutOf places them, sets.mjs checkMap judges them, as the scene host and the server do). The map keeps
+    only the differences from the scene's own layout; "Back to the scene's own layout" takes it away. A clash or a place
+    the slot does not own (a hand-written file) is marked on the picture, and Save is off while it stands. A fixed
+    scene, or one with no controls, says so and shows no lists. The page maps places only: no value is kept or sent.
   - Above: the set, its name, Save, Save as, Use it now (unsaved changes are saved first; a refused save uses
     nothing), the pin command to copy (the page never pins: no git from a browser click). "*" marks unsaved changes.
   - Under a pin the page is read-only and says so. With no page server (a static server, the box's QA): the cards and
     the preview only, and the set is read-only too (nothing could be saved).
+  - Print (stage 6, set-guide.mjs): the set as a sheet to play from, in place of the page until Back: the steps to play
+    it in its order on the controller (odd scenes on slot A, even on B), the presses that reach each scene from either
+    slot's start, and each scene's controls as written on the device. Cmd+P prints it (black on white); the page
+    never opens the print dialog itself. It shows the set as it is on the page, saved or not, and under a pin too.
   ?preview=<scene id>: open that scene's preview on load. ?set=<name>: load that set (else the set in use).
+  ?open=<n>: open the set's n-th entry (1 = the first) on load. ?sheet=1: show the sheet on load.
   __qa.sets = { cards, shown, plain, broken, loaded, preview: { url, frames, shown }, heard, server, pinned, readOnly, set,
-  entries, dirty } (loaded: the shown cards' stills that loaded; heard: messages this page heard on the show's clock channel, cellular-viz-clock).
+  entries, dirty, mapProblems, entry: null | { s, fixed, note, cells, placed, labeled, layout, problems, outside, menus,
+  menusOn, map }, sheet: null | { steps, rows, scenes: [{ title, slot, fixed, lines }] } } (loaded: the shown cards' stills that loaded; heard: messages this page heard on the show's clock channel, cellular-viz-clock).
   Plain ASCII only (#205).
 -->
 <style>
@@ -66,10 +78,52 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 520px)
 #setList .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #setList .x { font-size: 11px; color: #99a; }
 #setList select { max-width: 7.5em; }
+#setList .btns { display: flex; gap: 6px; margin-left: auto; }
 #setList .nm { min-width: 5em; }
 #msgs { margin: 0 12px 12px; padding: 8px 10px; background: #1b2029; border-radius: 6px; white-space: pre-wrap; font-family: ui-monospace, Menlo, monospace; font-size: 12px; min-height: 2.5em; }
 #msgs.bad { border-left: 3px solid #c55; } #msgs.good { border-left: 3px solid #5a5; }
 #kept { margin: 0 12px 12px; } #kept textarea { width: 100%; height: 7em; font-family: ui-monospace, Menlo, monospace; font-size: 12px; background: #0d1014; color: #dde; border: 1px solid #3b4352; border-radius: 6px; }
+#setList li.entryHost { display: block; padding: 0; border: 0; background: none; }
+#entry { margin: 0 0 6px; padding: 10px; background: #161a21; border: 1px solid #2c3340; border-radius: 8px; }
+#entry button.on { background: #2d4a6b; border-color: #44709f; }
+#entryNote { color: #99a; margin: 4px 0; }
+#entry .eg { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 6px; }
+#pic { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+#pic .colh { text-align: center; color: #667; font-size: 11px; }
+#pic .cell { border: 1px solid #2c3340; border-radius: 6px; padding: 4px 5px; min-height: 44px; background: #1b2029; display: flex; flex-direction: column; justify-content: space-between; min-width: 0; }
+#pic .cell .lb { font-size: 12px; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+#pic .cell .pl { font-size: 10px; color: #778; }
+#pic .cell.empty .lb { color: #4a505c; }
+#pic .cell.level { background: #101317; border-style: dashed; }
+#pic .cell.fader { min-height: 58px; }
+#pic .cell.button { border-radius: 14px; }
+#pic .cell.moved { border-color: #5b86b5; }
+#pic .cell.bad { border-color: #d55; background: #3a1d1d; }
+#outside { margin-top: 6px; gap: 4px; }
+#outside .chip { background: #3a1d1d; border: 1px solid #d55; border-radius: 4px; padding: 1px 6px; font-size: 12px; }
+#ctls { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+#ctls .c { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+#ctls .c .lb { flex: 1; min-width: 8em; }
+#ctls .c .k { color: #778; font-size: 11px; display: block; }
+#ctls select { max-width: 14em; }
+#entryProblems { color: #f3a6a6; white-space: pre-wrap; font-family: ui-monospace, Menlo, monospace; font-size: 12px; margin-top: 6px; }
+#mapWarn { color: #f3a6a6; }
+#setList li.open { border-color: #5b86b5; background: #202838; }
+#setList .x.bad { color: #f3a6a6; }
+#sheet { padding: 12px 16px; max-width: 820px; }
+#sheet h1 { font-size: 20px; margin: 8px 0 2px; } #sheet h2 { font-size: 16px; margin: 16px 0 4px; }
+#sheet .hint, #sheetNote { color: #99a; margin: 2px 0 6px; }
+#sheetSteps li { margin: 3px 0; }
+#sheetTable { border-collapse: collapse; width: 100%; } #sheetTable th, #sheetTable td { border-bottom: 1px solid #2a303a; padding: 3px 6px; text-align: left; overflow-wrap: anywhere; }
+#sheetControls .sc { margin: 8px 0; break-inside: avoid; } #sheetControls .sc ul { margin: 2px 0; padding-left: 18px; columns: 2; }
+#sheetControls .k { color: #99a; }
+body[data-view="sheet"] > :not(#sheet):not(script) { display: none !important; }
+@media print {
+  html, body { background: #fff; color: #000; font-size: 12px; }
+  #sheet .hint, #sheetNote, #sheetControls .k { color: #333; }
+  #sheetTable th, #sheetTable td { border-color: #bbb; }
+  .noprint { display: none !important; }
+}
 @media (max-width: 900px) {
   main { grid-template-columns: minmax(0, 1fr); padding: 8px; }
   #tabs { display: flex; gap: 6px; padding: 8px 8px 0; }
@@ -79,7 +133,9 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 520px)
   #right { order: -1; }
   #cards { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
   #setList button { padding: 8px 12px; }
+  #setList li { flex-wrap: wrap; }   /* a row with an option (Flow Lab's preset) is wider than a phone: its buttons go under, together */
   #pinCmd { flex: 1 1 100%; }
+  #sheetControls .sc ul { columns: 1; }
 }
 </style>
 </head>
@@ -93,6 +149,8 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 520px)
     <button id="save" class="main">Save</button>
     <input id="asName" size="12" placeholder="new name" spellcheck="false" autocomplete="off"><button id="saveAs">Save as</button>
     <button id="use" title="the slots take this set at their next step; unsaved changes are saved first">Use it now</button>
+    <button id="print" title="the set as a sheet to play from: the steps, the presses, the controls (Cmd+P prints it)">Print</button>
+    <span id="mapWarn"></span>
   </div>
   <div class="row" id="pinRow">
     <span>pin:</span><input id="pinCmd" readonly><button id="copyPin">Copy</button>
@@ -116,15 +174,44 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 520px)
     </div>
   </section>
 </main>
+<section id="entry" hidden>
+  <div class="row" style="justify-content: space-between">
+    <strong id="entryTitle"></strong>
+    <span class="row"><span>picture as slot</span><button id="slotA" class="on">A</button><button id="slotB">B</button><button id="entryClose">Close</button></span>
+  </div>
+  <div id="entryNote"></div>
+  <div class="eg" id="entryBody">
+    <div><div id="pic"></div><div id="outside" class="row"></div></div>
+    <div><div id="ctls"></div><button id="entryBack">Back to the scene's own layout</button></div>
+  </div>
+  <div id="entryProblems"></div>
+</section>
+<section id="sheet" hidden>
+  <div class="row noprint" style="justify-content: space-between"><span>Cmd+P prints this sheet</span><button id="sheetBack">Back</button></div>
+  <h1 id="sheetTitle"></h1>
+  <div id="sheetNote"></div>
+  <h2>Play it in order</h2>
+  <p class="hint">Slot A: upper buttons 3 back, 4 forward, fader 1 its level. Slot B: 7 back, 8 forward, fader 5. The controller's display names the scene a slot steps to.</p>
+  <ol id="sheetSteps"></ol>
+  <h2>Jump to a scene</h2>
+  <p class="hint">The presses from where each slot starts (A on the 1st scene, B on the 2nd). From anywhere else: the display counts, keep pressing until it names the scene.</p>
+  <table id="sheetTable"><thead><tr><th>#</th><th>scene</th><th>slot A</th><th>slot B</th></tr></thead><tbody></tbody></table>
+  <h2>The controls</h2>
+  <p class="hint">Each scene on the slot it plays on in the steps above. The lower buttons are the scene page's (Page down).</p>
+  <div id="sheetControls"></div>
+</section>
 <div id="kept" hidden><div class="row" style="justify-content: space-between"><span>Kept seen: the line for the pull request (this page changes nothing)</span><button id="keptClose">Close</button></div><textarea id="keptText" readonly></textarea></div>
 <div id="msgs"></div>
 <script src="pin-line.js"></script>
 <script type="module">
 import * as P from './sets-page.mjs';
+import * as MAP from './sets-map.mjs';
+import * as G from './set-guide.mjs';
 const $ = id => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
 const st = { catalogue: null, show: null, cards: [], server: false, pinned: false, pinName: null, inUse: null, sets: [],
-  model: null, preview: null, previewId: null, heard: 0, broken: 0, plain: 0, loaded: 0, gen: 0 };
+  model: null, preview: null, previewId: null, heard: 0, broken: 0, plain: 0, loaded: 0, gen: 0,
+  open: null, slot: 'A' };   // open: the open entry's key (stage 5); slot: the picture's column numbers
 
 // the show's clock channel: this page only listens (a count for QA); it never posts on it
 try { const ch = new BroadcastChannel('cellular-viz-clock'); ch.onmessage = () => { st.heard++; }; } catch (e) { /* none */ }
@@ -177,8 +264,11 @@ function play(c, options) {
 
 // ---------- the set ----------
 let dragFrom = null;
+const ENTRY = document.getElementById('entry');   // moved under the open entry's row; kept here when none is open
 function drawSet() {
-  const m = st.model, ol = $('setList'); ol.textContent = '';
+  const m = st.model, ol = $('setList');
+  document.body.appendChild(ENTRY);
+  ol.textContent = '';
   const es = m.entries, ro = m.readOnly;
   es.forEach((e, i) => {
     const li = document.createElement('li'); li.dataset.i = i;
@@ -186,9 +276,11 @@ function drawSet() {
     const h = document.createElement('span'); h.className = 'h'; h.textContent = '::'; h.title = 'drag to move';
     const nm = document.createElement('span'); nm.className = 'nm';
     nm.textContent = e.card ? e.card.title : `${e.entry.s} (not in the catalogue)`;
-    if (e.card) { nm.style.cursor = 'pointer'; nm.onclick = () => play(e.card, e.entry.options); }
+    nm.style.cursor = 'pointer'; nm.title = 'open: its controls and the picture';
+    nm.onclick = () => { openEntry(e.key); if (e.card) play(e.card, e.entry.options); };
+    if (e.key === st.open) li.classList.add('open');
     li.append(n, h, nm);
-    if (e.entry.map) { const x = document.createElement('span'); x.className = 'x'; x.textContent = 'map'; x.title = JSON.stringify(e.entry.map); li.appendChild(x); }
+    if (e.entry.map !== undefined) { const x = document.createElement('span'); x.className = 'x' + (entryProblems(e).length ? ' bad' : ''); x.textContent = 'map'; x.title = JSON.stringify(e.entry.map); li.appendChild(x); }
     const choices = e.card ? e.card.choices : [];
     for (const c of choices) {
       const sel = document.createElement('select'); sel.disabled = ro;
@@ -203,7 +295,8 @@ function drawSet() {
     const up = document.createElement('button'); up.textContent = 'Up'; up.disabled = ro || i === 0; up.onclick = () => { m.move(i, i - 1); drawSet(); };
     const dn = document.createElement('button'); dn.textContent = 'Down'; dn.disabled = ro || i === es.length - 1; dn.onclick = () => { m.move(i, i + 1); drawSet(); };
     const rm = document.createElement('button'); rm.textContent = 'x'; rm.title = 'take it out'; rm.disabled = ro; rm.onclick = () => { m.remove(i); drawSet(); };
-    li.append(up, dn, rm);
+    const btns = document.createElement('span'); btns.className = 'btns'; btns.append(up, dn, rm);
+    li.appendChild(btns);
     if (!ro) {
       li.draggable = true;
       li.ondragstart = ev => { dragFrom = i; li.classList.add('drag'); try { ev.dataTransfer.setData('text/plain', String(i)); ev.dataTransfer.effectAllowed = 'move'; } catch (x) {} };
@@ -213,11 +306,71 @@ function drawSet() {
       li.ondrop = ev => { ev.preventDefault(); li.classList.remove('over'); if (dragFrom !== null && m.move(dragFrom, i)) drawSet(); };
     }
     ol.appendChild(li);
+    if (e.key === st.open) { const host = document.createElement('li'); host.className = 'entryHost'; host.appendChild(ENTRY); ol.appendChild(host); }
   });
   $('setTitle').textContent = `the set${m.from ? `: ${m.from}` : ''} (${es.length})`;
   $('tabSet').textContent = `Set (${es.length})`;
   $('clear').disabled = ro || !es.length;
   drawHead();
+  drawEntry();
+}
+
+// ---------- stage 5: the open entry, its controls and the picture ----------
+// the problems with an entry's map, as the server would refuse them (sets.mjs checkMap, through sets-map.mjs view)
+function entryProblems(e) {
+  if (!e || e.entry.map === undefined) return [];
+  // #549 review: a hand-written "map": null is refused by the server (sets.mjs checkSet), so Save is off here too
+  if (!e.entry.map || typeof e.entry.map !== 'object' || Array.isArray(e.entry.map)) return ['map: an object like { "knob2": "speed" }'];
+  if (!MAP.remappable(e.card)) return ['a fixed scene takes no map (it is not on the scene host, or declares no controls)'];
+  return MAP.view(e.card.controls, e.entry.map).problems;
+}
+const mapProblems = () => (st.model ? st.model.entries.map((e, i) => ({ i, e, p: entryProblems(e) })).filter(x => x.p.length) : []);
+function openEntry(key) { st.open = key; drawSet(); }
+function drawEntry() {
+  const m = st.model, box = ENTRY, es = m ? m.entries : [], i = es.findIndex(e => e.key === st.open);
+  if (i < 0) { st.open = null; box.hidden = true; return; }
+  box.hidden = false;
+  const e = es[i], card = e.card, ro = m.readOnly, can = MAP.remappable(card);
+  $('entryTitle').textContent = `${i + 1}. ${card ? card.title : e.entry.s}`;
+  $('entryBody').hidden = !can;
+  const probs = entryProblems(e);
+  $('entryProblems').textContent = probs.length ? ['Save is off until this is fixed:'].concat(probs).join('\n') : '';
+  if (!can) { $('entryNote').textContent = 'fixed layout, cannot be remapped' + (card && card.layout === 'host' ? ' (the scene declares no controls)' : ' (not on the scene host: its knobs are its own)'); return; }
+  $('entryNote').textContent = ro ? 'read-only here: the map and the picture are shown, nothing can be changed' : 'choose a place for a control; the picture shows the slot\'s half of the controller';
+  const ctls = card.controls, map = e.entry.map, v = MAP.view(ctls, map), byName = new Map(ctls.map(c => [c.name, c]));
+  // the picture: the device's column numbers on top (slot B's half is 4 columns over), then the slot's places
+  const pic = $('pic'); pic.textContent = '';
+  for (const n of MAP.columns(st.slot)) { const h = document.createElement('div'); h.className = 'colh'; h.textContent = `column ${n}`; pic.appendChild(h); }
+  for (const c of v.cells.flat()) {
+    const el = document.createElement('div'), kind = c.place.replace(/\d+$/, '');
+    el.className = `cell ${kind}${c.level ? ' level' : ''}${!c.level && !c.name ? ' empty' : ''}${c.moved ? ' moved' : ''}${c.problem ? ' bad' : ''}`;
+    el.dataset.place = c.place;
+    const lb = document.createElement('div'); lb.className = 'lb'; lb.textContent = c.level ? 'level' : c.label || '-';
+    const pl = document.createElement('div'); pl.className = 'pl'; pl.textContent = c.place;
+    el.title = c.problem || (c.level ? 'the slot\'s level on the stage: never mapped' : c.name ? `${c.name} (${c.kind})${c.moved ? ', moved by this map' : ''}` : 'nothing');
+    el.append(lb, pl); pic.appendChild(el);
+  }
+  const out = $('outside'); out.textContent = '';
+  for (const o of v.outside) { const x = document.createElement('span'); x.className = 'chip'; x.textContent = `not this slot's: ${o.place} -> ${o.name}`; x.title = o.problem || ''; out.appendChild(x); }
+  // the controls, each with its short list (sets-map.mjs choices: only what checkMap and layoutOf allow)
+  const box2 = $('ctls'); box2.textContent = '';
+  for (const c of ctls) {
+    const row = document.createElement('div'); row.className = 'c';
+    const lb = document.createElement('span'); lb.className = 'lb'; lb.textContent = c.label;
+    const k = document.createElement('span'); k.className = 'k'; k.textContent = `${c.name}, ${c.kind}`; lb.appendChild(k);
+    const sel = document.createElement('select'); sel.disabled = ro; sel.dataset.control = c.name;
+    const list = ro ? [] : MAP.choices(ctls, map, c.name), cur = MAP.whereIs(ctls, map, c.name);
+    if (!list.some(x => (x.place || '') === (cur || ''))) sel.append(new Option(cur || 'not mapped', cur || ''));
+    for (const x of list) {
+      const there = x.now && x.now !== c.name ? byName.get(x.now) : null;
+      sel.append(new Option(x.place ? `${x.place}${there ? ` (now: ${there.label})` : ''}` : 'not mapped', x.place || ''));
+    }
+    sel.value = cur || '';
+    sel.onchange = () => { const x = list.find(y => (y.place || '') === sel.value); if (x && m.setMap(i, x.map)) drawSet(); };
+    row.append(lb, sel); box2.appendChild(row);
+  }
+  $('entryBack').disabled = ro || map === undefined;
+  $('entryBack').onclick = () => { if (m.setMap(i, undefined)) drawSet(); };
 }
 
 function drawHead() {
@@ -229,6 +382,10 @@ function drawHead() {
   $('save').title = m && m.name === 'show' ? 'show is experiments/set.json: save it under another name (Save as)' : '';
   $('saveAs').disabled = $('asName').disabled = ro || !can;
   $('use').disabled = !st.server || !m || (!m.from && !m.dirty);
+  $('print').disabled = !m || !m.entries.length;
+  const bad = mapProblems();
+  if (bad.length) { $('save').disabled = $('saveAs').disabled = $('use').disabled = true; }
+  $('mapWarn').textContent = bad.length ? `Save is off: the map of ${bad.map(x => `${x.i + 1}. ${x.e.card ? x.e.card.title : x.e.entry.s}`).join(', ')} has a problem` : '';
   $('pinCmd').value = P.pinCommand(m && m.from ? m.from : '');
   $('pinWarn').textContent = m && m.dirty ? 'save first: the pin takes the saved file' : '';
   for (const b of document.querySelectorAll('.card .add')) b.disabled = ro;
@@ -243,6 +400,7 @@ async function loadSet(name) {
       st.model.load(await r.json(), { as: name, readOnly: st.pinned });
     }
     $('name').value = st.model.name; $('pick').value = st.model.from;
+    st.open = null;
     drawSet(); drawCards();
   } catch (e) { say(`could not load ${name}: ${e.message}`, 'bad'); }
 }
@@ -261,6 +419,34 @@ async function refreshSets() {
 async function pinLine() {
   try { const r = await getJson('/api/pin'); $('pinInfo').textContent = window.PinLine ? PinLine.text(r) : ''; st.pinName = r.pinned ? r.name : null; }
   catch (e) { $('pinInfo').textContent = ''; }
+}
+
+// ---------- stage 6: the sheet to play from ----------
+function sheetData() {
+  const es = st.model ? st.model.entries : [], titles = G.slotNames(es, { from: st.model.from, dirty: st.model.dirty, show: st.show, catalogue: st.catalogue }), steps = G.guide(titles);
+  return { steps: steps.map(x => G.stepText(x, titles.length)), rows: G.table(titles),
+    scenes: steps.map((x, k) => { const lines = G.controlLines(es[k].card, es[k].entry.map, x.slot); return { title: x.title, slot: x.slot, fixed: !lines, lines: lines || [] }; }) };
+}
+function drawSheet() {
+  const m = st.model, d = sheetData(), el = (tag, text, cls) => { const x = document.createElement(tag); if (text !== undefined) x.textContent = text; if (cls) x.className = cls; return x; };
+  $('sheetTitle').textContent = `${m.name || m.from || 'the set'}: ${d.steps.length} scene${d.steps.length === 1 ? '' : 's'}`;
+  $('sheetNote').textContent = [st.pinName ? `served from the pin ${st.pinName}` : '', m.dirty ? 'not saved yet: this is the set as it is on the page' : ''].filter(Boolean).join('. ');
+  $('sheetSteps').replaceChildren(...d.steps.map(t => el('li', t)));
+  $('sheetTable').tBodies[0].replaceChildren(...d.rows.map(r => {
+    const tr = el('tr'); for (const t of [r.scene, r.title, G.pressText(r.A), G.pressText(r.B)]) tr.append(el('td', String(t))); return tr;
+  }));
+  $('sheetControls').replaceChildren(...d.scenes.map((s, k) => {
+    const box = el('div', undefined, 'sc'); box.append(el('strong', `${k + 1}. ${s.title}`), el('span', ` on slot ${s.slot}`, 'k'));
+    if (s.fixed) box.append(el('div', 'fixed layout: the scene\'s own knobs', 'k'));
+    else if (!s.lines.length) box.append(el('div', 'no controls', 'k'));
+    else { const ul = el('ul'); for (const l of s.lines) ul.append(el('li', `${l.device}: ${l.label}${l.moved ? ' (moved)' : ''}`)); box.append(ul); }
+    return box;
+  }));
+}
+function showSheet(on) {
+  document.body.dataset.view = on ? 'sheet' : '';
+  $('sheet').hidden = !on;
+  if (on) { drawSheet(); window.scrollTo(0, 0); }
 }
 
 // ---------- buttons ----------
@@ -290,7 +476,11 @@ $('use').onclick = async () => {
 };
 const copy = async el => { el.select(); try { await navigator.clipboard.writeText(el.value); say('copied'); } catch (e) { say('selected: copy it with Cmd+C'); } };
 $('copyPin').onclick = () => copy($('pinCmd'));
+$('print').onclick = () => showSheet(true);
+$('sheetBack').onclick = () => showSheet(false);
 $('keptClose').onclick = () => { $('kept').hidden = true; };
+$('entryClose').onclick = () => { st.open = null; drawSet(); };
+for (const s of ['A', 'B']) $('slot' + s).onclick = () => { st.slot = s; $('slotA').classList.toggle('on', s === 'A'); $('slotB').classList.toggle('on', s === 'B'); drawEntry(); };
 $('tabScenes').onclick = () => { document.body.dataset.tab = 'scenes'; $('tabScenes').classList.add('on'); $('tabSet').classList.remove('on'); };
 $('tabSet').onclick = () => { document.body.dataset.tab = 'set'; $('tabSet').classList.add('on'); $('tabScenes').classList.remove('on'); };
 
@@ -300,7 +490,21 @@ Object.defineProperty(window.__qa, 'sets', { configurable: true, enumerable: tru
   cards: st.cards.length, shown: document.querySelectorAll('.card').length, plain: st.plain, broken: st.broken, loaded: st.loaded,
   preview: { url: st.preview ? st.preview.url : null, frames: document.querySelectorAll('#previewBox iframe').length, shown: st.preview ? st.preview.shown : 0 },
   heard: st.heard, server: st.server, pinned: st.pinned, readOnly: !!(st.model && st.model.readOnly),
-  set: st.model ? st.model.from : null, entries: st.model ? st.model.entries.length : 0, dirty: !!(st.model && st.model.dirty) }) });
+  set: st.model ? st.model.from : null, entries: st.model ? st.model.entries.length : 0, dirty: !!(st.model && st.model.dirty),
+  mapProblems: mapProblems().length, entry: qaEntry(), sheet: $('sheet').hidden ? null : sheetData() }) });
+// the open entry as drawn: labeled counts the picture's cells whose written label is the label layoutOf puts there
+function qaEntry() {
+  const es = st.model ? st.model.entries : [], e = es.find(x => x.key === st.open);
+  if (!e) return null;
+  const menus = document.querySelectorAll('#ctls select'), on = document.querySelectorAll('#ctls select:not([disabled])');
+  const base = { s: e.entry.s, fixed: !MAP.remappable(e.card), note: $('entryNote').textContent, map: e.entry.map === undefined ? null : e.entry.map };
+  if (base.fixed) return { ...base, menus: $('entryBody').hidden ? 0 : menus.length, menusOn: $('entryBody').hidden ? 0 : on.length };
+  const v = MAP.view(e.card.controls, e.entry.map), label = new Map(e.card.controls.map(c => [c.name, c.label]));
+  const cells = [...document.querySelectorAll('#pic .cell')].filter(el => el.dataset.place !== MAP.LEVEL);
+  const labeled = cells.filter(el => v.layout[el.dataset.place] && el.querySelector('.lb').textContent === label.get(v.layout[el.dataset.place])).length;
+  return { ...base, cells: cells.length, placed: cells.filter(el => v.layout[el.dataset.place]).length, labeled, layout: v.layout,
+    problems: v.problems.length, outside: v.outside.length, menus: menus.length, menusOn: on.length };
+}
 
 // ---------- start ----------
 (async () => {
@@ -316,7 +520,10 @@ Object.defineProperty(window.__qa, 'sets', { configurable: true, enumerable: tru
   const asked = qs.get('set');
   const first = asked && st.sets.some(s => s.name === asked) ? asked : (st.inUse && st.sets.some(s => s.name === st.inUse) ? st.inUse : 'show');
   await loadSet(first);
-  pinLine();
+  const o = parseInt(qs.get('open'), 10), oe = st.model.entries[o - 1];
+  if (oe) openEntry(oe.key);
+  await pinLine();
+  if (qs.get('sheet') === '1') showSheet(true);
   const pv = qs.get('preview'), c = pv && st.cards.find(x => x.id === pv);
   if (c) play(c);
 })();

@@ -256,6 +256,8 @@ export const CONTROLS_ASK = { type: 'controls-ask', v: 1 };
  *  controls (stage 3): [{ knob (column 1-8), row (1-3), name, control ('knob1'-'knob12', a hosted scene's), value }];
  *  faders: [{ fader (1-8), name, control, value }] (a hosted scene's values on its slot's faders 2-4) */
 const text16 = x => String(x).replace(/[^ -~]/g, '').slice(0, 16);
+/** a name as the controller's display shows it: plain ASCII, 16 characters (set-guide.mjs writes the sheet with it) */
+export const displayName = text16;
 const valueOf = v => (typeof v === 'number' && Number.isFinite(v)) || typeof v === 'boolean' ? v : typeof v === 'string' ? text16(v) : null;
 const controlOf = c => (typeof c === 'string' && /^(knob|fader)([1-9]|1[0-2])$/.test(c) ? c : null);
 export function controlsFrom(msg) {
@@ -272,7 +274,32 @@ export function controlsFrom(msg) {
     .filter(f => f && Number.isInteger(f.fader) && f.fader >= 1 && f.fader <= 8 && typeof f.name === 'string')
     .map(f => ({ fader: f.fader, name: text16(f.name), control: controlOf(f.control), value: valueOf(f.value) }))
     .sort((a, b) => a.fader - b.fader);
-  return { slot: msg.slot, scene: typeof msg.scene === 'string' ? msg.scene.replace(/[^ -~]/g, '') : '', controls, buttons, faders };
+  const of = Number.isInteger(msg.of) && msg.of >= 1 ? msg.of : null, at = of && Number.isInteger(msg.at) && msg.at >= 1 && msg.at <= of ? msg.at : null;
+  const steps = Number.isInteger(msg.steps) && msg.steps >= 0 ? msg.steps : null, t = typeof msg.t === 'number' && Number.isFinite(msg.t) && msg.t >= 0 ? msg.t : null;
+  const w = typeof msg.w === 'string' && /^[ -~]{1,40}$/.test(msg.w) ? msg.w : null, n = Number.isInteger(msg.n) && msg.n >= 1 ? msg.n : null;
+  return { slot: msg.slot, scene: typeof msg.scene === 'string' ? msg.scene.replace(/[^ -~]/g, '') : '', at, of, steps, w, n, t, controls, buttons, faders, ...(msg.late === true ? { late: true } : {}) };
+}
+/** sets stage 6, the display names the scene when a slot steps to it: [`A 3/5`, the scene's title] when the slot's
+ *  count of steps went up since its last message (prev), else null. #550 review: a step only, by the slot's count, not
+ *  by a change of place: a knob turn after "use it now" changes the place without a step, a slot window's reload starts
+ *  its count again at 0, and a step in a set of one lands on the same place */
+/** #550 reviews 2-5: a slot's message the page should not take, dropped whole (scene, knobs, count). Under the page
+ *  server every message comes twice (the channel, then the relay's live copy), so a fast double press may bring the 1st
+ *  press's copy after the 2nd's: within one slot window (w) a lower number (n) is older, no clock. The relay's stored
+ *  copy of a slot's last message (late: true, qa/beat-relay.mjs snapshot, for a page that joins) from another window
+ *  (before a reload) is older when it was sent (t, the Mac's clock) before what the page has, however long before.
+ *  A live message from another window (#550 review 6: the old window's delayed copy after a reload) is judged by its
+ *  time too. Anything else is taken: a newer window, a slot with no w, n or t */
+export function stale(prev, c) {
+  if (!c || !prev || prev.slot !== c.slot) return false;
+  if (c.w !== null && c.w === prev.w && c.n !== null && prev.n !== null) return c.n < prev.n;
+  const otherWindow = c.w !== null && prev.w !== null && c.w !== prev.w;
+  return !!((c.late || otherWindow) && c.t !== null && prev.t !== null && c.t < prev.t);
+}
+export function sceneShow(prev, c) {
+  // the count is the window's (#550 review 6): another window's message is no step (a reload, two windows)
+  if (!prev || !c || c.late || prev.slot !== c.slot || prev.w !== c.w || !c.scene || c.steps === null || prev.steps === null || !(c.steps > prev.steps)) return null;
+  return [c.at ? `${c.slot} ${c.at}/${c.of}` : c.slot, text16(c.scene)];
 }
 
 // ---------- controls, stage 3: relative knobs, the faders as values, the device's display ----------

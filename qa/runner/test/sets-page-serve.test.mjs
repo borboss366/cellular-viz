@@ -10,6 +10,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as S from '../../conduct-serve.mjs';
 import * as P from '../../../experiments/sets-page.mjs';
+import * as M from '../../../experiments/sets-map.mjs';
+import { resolveSet } from '../../../experiments/sets.mjs';
+import { createRequire } from 'node:module';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const CAT = JSON.parse(fs.readFileSync(path.join(ROOT, 'experiments/scenes.json'), 'utf8'));
@@ -54,6 +57,35 @@ test('load, reorder, save through the page\'s code: every map and option as writ
       for (const k of ['map', 'options']) assert.equal(JSON.stringify(byS(after, id)[k]), JSON.stringify(byS(before, id)[k]), `${id}: ${k} byte-equal`);
       assert.deepEqual(Object.keys(byS(after, id)), Object.keys(byS(before, id)), `${id}: its keys in their order`);
     }
+  } finally { await s.done(); }
+});
+
+test('stage 5: a map made on the page is saved as made, the same scene twice keeps two maps, the untouched stay byte-equal, "back" saves no map', async () => {
+  const s = await serve();
+  try {
+    await s.f('/api/sets/home', { method: 'PUT', body: HAND });
+    const before = JSON.parse(fs.readFileSync(path.join(s.sets, 'home.json'), 'utf8'));
+    const m = P.createModel(CAT);
+    m.load(await (await s.f('/api/sets/home')).json(), { as: 'home' });
+    assert.ok(m.add('32-crab-walk'), 'Crab Walk twice');
+    const crab = CAT.scenes.find(x => x.id === '32-crab-walk'), ctl = crab.controls;
+    const name = ctl.find(c => c.kind === 'range' && c.name !== 'beat').name;
+    const pick = M.choices(ctl, undefined, name).find(x => x.place === 'knob12');
+    assert.ok(pick, `${name} may go on knob12`);
+    assert.ok(m.setMap(4, pick.map), 'the second Crab Walk remapped');
+    assert.ok(m.setMap(1, undefined), 'Hodge back to its own layout');
+    const out = await P.saveSet(m, 'home', { fetch: s.f });
+    assert.equal(out.ok, true, out.lines.join(' '));
+    const after = JSON.parse(fs.readFileSync(path.join(s.sets, 'home.json'), 'utf8'));
+    assert.deepEqual(after.scenes[0], { s: '32-crab-walk' }, 'the first Crab Walk: no map');
+    assert.deepEqual(after.scenes[4], { s: '32-crab-walk', map: { knob12: name } }, 'the second: its own, one line');
+    assert.deepEqual(after.scenes[1], { s: '16-hodge-kaleidoscope' }, 'back: no map key at all');
+    for (const i of [2, 3]) assert.equal(JSON.stringify(after.scenes[i]), JSON.stringify(before.scenes[i]), `entry ${i}: byte-equal`);
+    // the slots build the address from the saved file: the map as the page made it
+    const SetLib = createRequire(import.meta.url)('../../../experiments/set.js');
+    const set = resolveSet(after, { catalogue: CAT, show: JSON.parse(fs.readFileSync(path.join(ROOT, 'experiments/set.json'), 'utf8')) });
+    assert.match(SetLib.buildUrl(set, set.scenes[4]), new RegExp(`[?&]map=knob12\\.${name}(&|$)`));
+    assert.match(SetLib.buildUrl(set, set.scenes[0]), /[?&]map=(&|$)/, 'the scene\'s own layout: an empty map');
   } finally { await s.done(); }
 });
 
