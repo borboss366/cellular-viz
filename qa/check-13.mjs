@@ -150,7 +150,7 @@ for (const [lock, bpm] of [[0, 90], [0, 120], [0, 150], [1, 90], [1, 120], [1, 1
 }
 {
   const page = await open('recipe=vortex');
-  await page.click('#t2').catch(e => errors.push('rand: ' + e.message));   // X 🎲 randomise await page.waitForTimeout(3000);
+  await page.click('#t2').catch(e => errors.push('rand: ' + e.message)); await page.waitForTimeout(3000);   // X 🎲 randomise
   const before = await page.evaluate(() => ({ preset: __qa.preset, sim: __qa.simTime }));
   await page.click('#t1').catch(e => errors.push('morph: ' + e.message));   // Z morph → next
   const during = await page.evaluate(async () => { await new Promise(r => setTimeout(r, 4000)); return { morphing: __qa.morphing, m: __qa.m }; });
