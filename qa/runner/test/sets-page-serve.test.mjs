@@ -95,8 +95,8 @@ test('a refused save changes nothing on disk and shows every reason; "use it now
     await s.f('/api/sets/home', { method: 'PUT', body: HAND });
     const bytes = fs.readFileSync(path.join(s.sets, 'home.json'));
     const m = P.createModel(CAT);
-    // a hand-written entry the server refuses (a map on a fixed page, a control that does not exist), loaded as is
-    m.load({ name: 'home', scenes: [{ s: '13-flow-lab', map: { knob1: 'curl' } }, { s: '16-hodge-kaleidoscope', map: { knob99: 'spin' } }] }, { as: 'home' });
+    // a hand-written entry the server refuses (a control's label, not its id; a control that does not exist), loaded as is
+    m.load({ name: 'home', scenes: [{ s: '13-flow-lab', map: { knob1: 'swirl' } }, { s: '16-hodge-kaleidoscope', map: { knob99: 'spin' } }] }, { as: 'home' });
     m.add('32-crab-walk');
     let r = await P.saveSet(m, 'home', { fetch: s.f });
     assert.equal(r.ok, false); assert.equal(r.status, 400);

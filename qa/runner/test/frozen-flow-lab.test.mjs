@@ -381,7 +381,7 @@ const oldQuery = (() => {
 const ALL = [...CASES, ...ENTRIES.map(name => ({ name: `entry ${name}`, query: entryQuery(name), shared: true })),
   { name: 'old entry Flow Lab ink', query: oldQuery, shared: true, same: 'entry Flow Lab ink' }];
 const CLOCK_NOISE = /^Object\.start \(clock\.js:\d+\)$/;   // the metronome's start(): its noise buffer
-const seen = {};
+const seen = {}, runs = {};
 
 // the hosted run against the old page's record of the same case: every frame from FROM_FRAME, the calls from there, the
 // parts but PAGE_ONLY_PARTS. Returns the first frame of the run that differs (for the red-check), or -1
@@ -417,9 +417,33 @@ for (const c of ALL) {
     const from = f => f.slice(FROM_FRAME).reduce((n, x) => n + x.length, 0);
     framesSame[c.name] = { calls: from(r.frames), frames: r.frames.length - FROM_FRAME, early: [0, 1].map(i => hash(r.frames[i]) === PAGE_REC.cases[name].frames[i]) };
     seen[c.name] = { calls: r.frames.reduce((n, f) => n + f.length, 0), randoms: r.randoms };
+    runs[c.name] = { frames: r.frames.map(hash), parts: Object.fromEntries(Object.entries(r.parts).map(([k, v]) => [k, hash(v)])) };
     F.check(c.name, r.frames, r.parts);
   });
 }
+
+// stage 6 (the controls): every range at exactly its middle is today's look, not only untouched. Each show-set entry
+// with all nine of its ranges set to 0.5 (?qaControls, QA's stand-in held values) draws its untouched run, call for call
+// from frame 0, and the old page's record from frame 2. The red-check: one range 1e-6 off its middle does not.
+const MIDDLE = ['energy', 'fade', 'curl', 'wind', 'size', 'colour', 'thick', 'exposure', 'speed'];
+const qaControls = (v, over = {}) => `&qaControls=${MIDDLE.map(n => `${n}:${over[n] ?? v}`).join(',')}`;
+for (const name of ENTRIES) {
+  test(`Flow Lab on the host (node): entry ${name} with every range at its middle (0.5) is the entry untouched`, { skip: F.recording && 'recording' }, async () => {
+    const c = ALL.find(x => x.name === `entry ${name}`), r = await runPage(c.query + qaControls(0.5), c);
+    assert.deepEqual(Object.values(r.qa.flow.values), MIDDLE.map(() => 0.5), 'every range held at 0.5');
+    const want = runs[c.name];
+    assert.ok(want, `"${c.name}" ran first`);
+    const got = r.frames.map(hash), at = got.findIndex((h, i) => h !== want.frames[i]);
+    assert.equal(at, -1, `"${name}" at the middle: frame ${at} differs from the entry untouched`);
+    for (const k of Object.keys(want.parts)) assert.equal(hash(r.parts[k]), want.parts[k], `"${name}" at the middle: ${k}`);
+    assert.equal(againstPage(c.name, r.frames, r.parts), -1, 'and the old page\'s record from frame 2');
+  });
+}
+test('Flow Lab on the host (node): a range 1e-6 off its middle is not today\'s look (red-check)', { skip: F.recording && 'recording' }, async () => {
+  const c = ALL.find(x => x.name === 'entry Flow Lab ink');
+  const r = await runPage(c.query + qaControls(0.5, { fade: 0.5 + 1e-6 }), c);
+  assert.match(F.mismatch(c.name, r.frames, r.parts), /differs/, 'fade at 0.5 + 1e-6');
+});
 
 // the net can fail: one GL call changed (one uniform's value in one frame) does not match the record
 test('Flow Lab on the host (node): a changed call fails (red-check)', { skip: F.recording && 'recording' }, async () => {

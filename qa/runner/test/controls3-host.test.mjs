@@ -99,8 +99,10 @@ test('controls 3, values: the page\'s knob reads answered by place (beat = 1), h
   H.v.install();
   const t = H.clock.knobs;
   assert.equal(t.held, true);
-  assert.deepEqual([...t], [0.75, null, null, null, null, null, null, null], 'the beat\'s fader; the conductor\'s 0.9s not seen');
-  assert.equal(H.clock.knob(1), 0.75); assert.equal(H.clock.knob(9), null);
+  // twelve places since Flow Lab's stage 6 (VIRTUAL 12, the user's ruling of 22 Dec: it has 10 ranges); a scene with
+  // fewer reads its own places as before, the rest are null
+  assert.deepEqual([...t], [0.75, null, null, null, null, null, null, null, null, null, null, null], 'the beat\'s fader; the conductor\'s 0.9s not seen');
+  assert.equal(H.clock.knob(1), 0.75); assert.equal(H.clock.knob(9), null); assert.equal(H.clock.knob(13), null);
   // every pick-up a hosted page uses: the value at once, though it was there on arrival
   assert.equal(pickup(pickupCreate(), 1, t), 0.75);
   assert.equal(knobOr(H.clock, pickupCreate(), 1, 0.1), 0.75);

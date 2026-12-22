@@ -4,6 +4,7 @@
 // recipe's fields; the engine never does. No window, no document, no clock, no audio: the page hands in its state
 // (`st`, `settings`), the fluid and the real frame time, and keeps every timing input. Read as window.FlowLabMusic.
 import { beatTerms } from './13-flow-lab-set.mjs';
+import { NONE } from './13-flow-lab-controls.mjs';
 
 export const ST = 0.2;   // Strouhal number of a cylinder wake (≈ 0.2 for Re ~ 300 … 2·10⁵)
 export const BEAT_ONE = beatTerms(1);   // every beat term's coefficient at g 1 (all 1)
@@ -26,6 +27,8 @@ export function strouhal(cur, simH, settings) {
 export function stepInput(eff, st, o) {
   const { settings, F, dt } = o;
   const { params, layers } = eff;
+  // the controls' factors (13-flow-lab-controls.mjs; st.C, NONE when nothing is touched: x * 1, x + 0, the same numbers)
+  const C = st.C || NONE;
   // gather forces and obstacles from every layer (weight w)
   let inflowU = 0, inflowW = 0, kh = 0, khU = 0, buoy = 0, wind = params.wind, curlEng = 0, openRight = 0, lock = [0, 0, 0, 0];
   const obs = [], heats = [];
@@ -33,14 +36,14 @@ export function stepInput(eff, st, o) {
     if (R.engine === 'curl') curlEng += w;
     for (const f of R.forces) {
       if (f.type === 'inflow') {
-        const U = f.U === 'strouhal' ? o.strouhal().U : f.U; inflowU += U * w; inflowW += w;
+        const U = f.U === 'strouhal' ? o.strouhal().U * C.kU : f.U; inflowU += U * w; inflowW += w;
         if (f.lock && R.obstacles[0] && settings.lock !== 0) {   // wake forcing one diameter behind the first obstacle
           const ob = R.obstacles[0], fr = settings.bpm / 120;
-          lock = [ob.x + 2 * ob.r * F.simH / F.simW * 1.2, ob.y, ob.r * 0.8, (settings.lock ?? f.lock) * U * 2 * Math.PI * settings.fNat * w];   // fNat per sim-second = the beat
+          lock = [ob.x + 2 * ob.r * F.simH / F.simW * 1.2, ob.y, ob.r * 0.8, (settings.lock ?? f.lock) * U * 2 * Math.PI * settings.fNat * C.kU * w];   // fNat (per sim-second) scales with the inflow (wind)   // fNat per sim-second = the beat
         }
       }
-      if (f.type === 'bands') { kh += w; khU += f.U * w; }
-      if (f.type === 'buoyancy') { buoy += f.sigma * w; heats.push({ ...f.heat, w, cool: f.cool }); }
+      if (f.type === 'bands') { kh += w; khU += f.U * C.khK * w; }
+      if (f.type === 'buoyancy') { buoy += f.sigma * w; heats.push({ ...f.heat, r: f.heat.r * C.srcR, w, cool: f.cool }); }
     }
     for (const ob of R.obstacles) obs.push({ x: ob.x, y: ob.y, r: ob.r, w, sides: ob.sides || 0, rot: ob.rot || 0, amp: ob.amp || 0, phase: ob.phase || 0 });
   }
@@ -58,16 +61,16 @@ export function stepInput(eff, st, o) {
     if (s.band) {   // a whole band of colour (Kelvin–Helmholtz layers)
       const y = s.band === 'top' ? 0.85 : 0.15;
       for (let k = 0; k < 6; k++) { srcS.push((k + 0.5) / 6, y, 0.012, 0); srcC.push(...c.map(v => v * amt * 0.6)); }
-    } else { srcS.push(s.x, s.y, s.r * s.r, 0); srcC.push(...c.map(v => v * amt)); }
+    } else { const r = s.r * C.srcR; srcS.push(s.x, s.y, r * r, 0); srcC.push(...c.map(v => v * amt)); }
   }
   const cool = heats.length ? heats.reduce((s, h) => s + h.cool * h.w, 0) : 1;
 
   const inp = { dt, time, obstacles: obs, walls, openRight, sources: { S: srcS, C: srcC },
     heats: st.sourcesOn ? heats.map(h => ({ x: h.x, y: h.y, amount: h.rate * h.w * dt * (1 + 4 * (st.kickPulse * T.pulse)), r2: h.r * h.r })) : [],
     forces: { wind: wind * (1 + st.speedPulse * T.speed), noiseScale: params.noiseScale, octaves: Math.round(params.octaves), seed: params.seed,
-      buoy, kh, khU, inflowW, U: inflowU, curlEng, curlSpeed: wind * (1 + 1.5 * (st.speedPulse * T.speed)), lock, lockS: Math.sin(Math.PI * st.beats) },
+      buoy, kh, khU, inflowW, U: inflowU, curlEng, curlSpeed: wind * (1 + 1.5 * (st.speedPulse * T.speed)), lock, lockS: Math.sin(Math.PI * st.beats * C.lockP) },
     velDissipation: params.velDissipation, curl: params.curl * (1 + 2 * (st.curlBurst * T.curl)), viscosity: params.viscosity,
-    omega: settings.omega, mixFade: params.mixFade, dissipation: params.dissipation, cool };
+    omega: settings.omega, mixFade: params.mixFade, dissipation: C.clear > 0 ? params.dissipation + C.clear : params.dissipation, cool };
   return { inp, walls, openRight, curlEng };
 }
 
@@ -78,7 +81,7 @@ export function stepInput(eff, st, o) {
 export function onHit(h, eff, amp, rnd, st, fluid) {
   if (!(amp > 0.02)) return;
   const { F, splat } = fluid;
-  const R = st.cur, pal = eff.palette, rr = eff.params.splatRadius * 0.002, T = st.T || BEAT_ONE;
+  const R = st.cur, pal = eff.palette, rr = eff.params.splatRadius * 0.002, T = st.T || BEAT_ONE, C = st.C || NONE;
   const act = h.lane === 'kick' ? (h.vel >= 1 && R.music.downbeat !== 'none' ? R.music.downbeat : R.music.kick) : h.lane === 'snare' ? R.music.snare : 'none';
   if (act === 'pulse') st.kickPulse = Math.max(st.kickPulse, amp);
   if (act === 'heat') st.kickPulse = Math.max(st.kickPulse, amp);
@@ -86,7 +89,7 @@ export function onHit(h, eff, amp, rnd, st, fluid) {
   if (act === 'curl') st.curlBurst = Math.max(st.curlBurst, amp);
   if (act === 'nudge') {   // a sine row of pushes along the interface
     const k = 3 + Math.floor(rnd() * 4), A = 60 * h.vel * amp * T.nudge;
-    for (let i = 0; i < 8; i++) { const x = (i + 0.5) / 8; splat(F.vel, x, 0.5, [0, A * Math.sin(2 * Math.PI * k * x + rnd()), 0], 0.0015); }
+    for (let i = 0; i < 8; i++) { const x = (i + 0.5) / 8; splat(F.vel, x, 0.5, [0, A * Math.sin(2 * Math.PI * k * x + rnd()), 0], 0.0015 * C.nudgeW); }
   }
   if (act === 'splat' || act === 'bigsplat') {
     const big = act === 'bigsplat', n = big ? 3 : 1;
@@ -94,7 +97,7 @@ export function onHit(h, eff, amp, rnd, st, fluid) {
       const x = 0.15 + 0.7 * rnd(), y = 0.15 + 0.7 * rnd(), a = 2 * Math.PI * rnd(), sp = (big ? 900 : 450) * h.vel * amp * T.splat;
       splat(F.vel, x, y, [Math.cos(a) * sp, Math.sin(a) * sp, 0], rr * (big ? 2 : 1));
       const c = pal[Math.floor(rnd() * pal.length)];
-      splat(F.dye, x, y, c.map(v => v * (big ? 2.2 : 1.2) * amp), rr * (big ? 2.5 : 1.2));
+      splat(F.dye, x, y, c.map(v => v * (big ? 2.2 : 1.2) * amp * C.E), rr * (big ? 2.5 : 1.2));
     }
   }
 }

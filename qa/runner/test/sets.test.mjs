@@ -102,12 +102,14 @@ test('resolveSet: the show set comes back as it is; a named set in set.json form
   assert.deepEqual(r.defaults, SHOW.defaults, 'the audio and clock defaults are the rig\'s');
   assert.deepEqual(r.window, SHOW.window);
   assert.deepEqual(r.scenes.map(s => s.name), ['Crab Walk', 'Hodge Kaleidoscope', 'Flow Lab ink', 'Lenia Effects']);
-  // Flow Lab on the host (its brief's stage 5) with no controls declared yet: the old option name (preset) written under
-  // its new one (recipe), and the show line's knobs, as a fixed page's
-  assert.deepEqual(r.scenes[2].query, { s: '13-flow-lab', recipe: 'ink', curlKnob: '2', fadeKnob: '3', windKnob: '4' }, 'Flow Lab ink: recipe, the show line\'s knobs');
+  // Flow Lab on the host with its controls (its brief's stage 6): the old option name (preset) written under its new one
+  // (recipe); the show line with the same recipe gives its name and its map (the entry has none), not knobs
+  assert.deepEqual([r.scenes[2].query, r.scenes[2].map], [{ s: '13-flow-lab', recipe: 'ink' }, { fader4: 'fade' }], 'Flow Lab ink: recipe, the show line\'s map');
   assert.deepEqual(resolveSet({ name: 'home', scenes: [{ s: '13-flow-lab', options: { recipe: 'vortex' } }] }, { catalogue: CAT, show: SHOW }).scenes[0],
-    { name: 'Flow Lab vortex', page: 'scene.html', query: { s: '13-flow-lab', recipe: 'vortex', curlKnob: '2', fadeKnob: '3' } }, 'the new name: the same');
-  assert.match(checkSet({ name: 'home', scenes: [{ s: '13-flow-lab', map: { knob2: 'curl' } }] }, CAT).join('\n'), /\(13-flow-lab\)\.map: the scene declares no controls to map/, 'no map before stage 6');
+    { name: 'Flow Lab vortex', page: 'scene.html', query: { s: '13-flow-lab', recipe: 'vortex' }, map: { fader4: 'fade' } }, 'the new name: the same');
+  assert.deepEqual(resolveSet({ name: 'home', scenes: [{ s: '13-flow-lab', options: { recipe: 'kh' }, map: { knob1: 'speed' } }] }, { catalogue: CAT, show: SHOW }).scenes[0].map, { knob1: 'speed' }, 'the entry\'s own map wins');
+  assert.deepEqual(checkSet({ name: 'home', scenes: [{ s: '13-flow-lab', map: { knob2: 'curl', fader4: 'speed' } }] }, CAT), [], 'a map is checked as any hosted scene\'s (the 10th range on a fader: VIRTUAL 12)');
+  assert.match(checkSet({ name: 'home', scenes: [{ s: '13-flow-lab', map: { knob2: 'swirl' } }] }, CAT).join('\n'), /declares no such control/, 'by the control\'s id (curl), not its label');
   // the old and the new name together (review #567): refused, whichever comes first, rather than one silently winning
   for (const options of [{ preset: 'ink', recipe: 'kh' }, { recipe: 'kh', preset: 'ink' }, { preset: 'ink', recipe: 'ink' }])
     assert.deepEqual(checkSet({ name: 'home', scenes: [{ s: '13-flow-lab', options }] }, CAT), ['scenes[0] (13-flow-lab).options.preset: the old name of recipe, which the entry also gives: keep one (recipe)'], JSON.stringify(options));
@@ -124,7 +126,7 @@ test('resolveSet: the show set comes back as it is; a named set in set.json form
   const eq = resolveSet({ name: 'home', scenes: [{ s: '27-eq-calibrate', options: { kick: '1' } }, { s: '13-flow-lab' }] }, { catalogue: CAT, show: SHOW });
   assert.equal(eq.scenes[0].query.beatKnob, null);
   assert.equal(urlsOf(eq, 'A')[0].url, showUrls.A.find(x => x.scene === 'EQ Calibrate').url);
-  assert.deepEqual(eq.scenes[1].query, { s: '13-flow-lab', curlKnob: '2', fadeKnob: '3', windKnob: '4' });
+  assert.deepEqual([eq.scenes[1].query, eq.scenes[1].map], [{ s: '13-flow-lab' }, undefined], 'Flow Lab with no recipe: no show line has none, the scene\'s own layout');
   assert.equal(eq.scenes[1].name, 'Flow Lab');
 });
 

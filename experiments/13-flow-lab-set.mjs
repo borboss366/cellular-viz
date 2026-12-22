@@ -49,24 +49,9 @@ export function onset(R, level, t) {
 }
 
 // ---------------------------------------------------------------- the knobs
-// Knob 1 is the beat gain. Up to three more, each an existing slider of the recipe over the range 🎲 already draws from
-// (RAND in the page, the lab's "safe ranges"), linear from the knob's bottom to its top. Until a knob moves (the
-// pick-up: a knob left where the last scene had it does nothing) the recipe's own value stays, so the scene is as today.
-// kh: vorticity and dye fade (no third: its bands, U and nudge are not sliders). ink: vorticity, dye fade and curl
-// wind. vortex: dye fade (the street's trail) and vorticity on a narrower range (1 to 12: the street keeps its rows).
-export const KNOB_DEFAULTS = { curlKnob: 2, fadeKnob: 3, windKnob: 4 };
-export const KNOBS = {
-  kh: [{ name: 'curlKnob', param: 'curl', lo: 1, hi: 25 }, { name: 'fadeKnob', param: 'dissipation', lo: 0.05, hi: 0.6 }],
-  ink: [{ name: 'curlKnob', param: 'curl', lo: 1, hi: 25 }, { name: 'fadeKnob', param: 'dissipation', lo: 0.05, hi: 0.6 }, { name: 'windKnob', param: 'wind', lo: 0, hi: 80 }],
-  vortex: [{ name: 'fadeKnob', param: 'dissipation', lo: 0.05, hi: 0.6 }, { name: 'curlKnob', param: 'curl', lo: 1, hi: 12 }],
-};
-// ?curlKnob=N etc. (1-8; the slot renumbers for slot B), else the default
-export function knobNumbers(get) {
-  const out = {};
-  for (const [k, d] of Object.entries(KNOB_DEFAULTS)) { const n = parseInt(get(k), 10); out[k] = n >= 1 && n <= 8 ? n : d; }
-  return out;
-}
-export const knobValue = (spec, v) => spec.lo + (spec.hi - spec.lo) * clamp01(v);
+// Since stage 6 (#526) the knobs are Flow Lab's declared CONTROLS (13-flow-lab-controls.mjs says what each does; the
+// old per-recipe table of curlKnob, fadeKnob and windKnob is gone: those options are now the controls curl, fade and
+// wind's own *Knob options). What stays here is the pick-up a controller's knob goes through on an old line (no ?map).
 // the pick-up (29 Neon Tunnel's, on clock.knob(n)): the first value seen is the knob as the last scene left it; the
 // knob takes over once it moves by more than PICK_EPS. null until then.
 export const PICK_EPS = 0.02;
@@ -79,25 +64,11 @@ export function pickup(p, n, v) {
   if (Math.abs(x - p.first[n]) > PICK_EPS) { p.live[n] = true; return x; }
   return null;
 }
-// the recipe's params with the moved knobs applied (a copy; the recipe itself is not changed). fake: QA's stand-in
-// knob values by knob name (0..1, or null), which win over the controller.
-export function applyKnobs(params, recipe, clock, picks, numbers, fake = {}) {
-  const specs = KNOBS[recipe] || [], out = { ...params }, state = [];
-  for (const s of specs) {
-    const n = numbers[s.name];
-    let raw = null; try { raw = clock && typeof clock.knob === 'function' ? clock.knob(n) : null; } catch (e) { raw = null; }
-    const f = fake[s.name], v = f !== null && f !== undefined && Number.isFinite(+f) ? clamp01(+f) : pickup(picks, n, raw);
-    if (v !== null) out[s.param] = knobValue(s, v);
-    state.push({ name: s.name, knob: n, param: s.param, lo: s.lo, hi: s.hi, recipe: params[s.param], value: out[s.param], live: v !== null });
-  }
-  return { params: out, knobs: state };
-}
-
 // ---------------------------------------------------------------- seeded hits
 // The hits' random numbers (kh's nudge wave, ink's splat places, angles and colours) were Math.random. Now each hit has
 // its own stream, from the recipe's seed, the lane and the hit's quarter-beat, so a still can be reproduced. The same
 // uniform numbers in [0, 1), so the same look.
-const LANE_ID = { kick: 1, snare: 2, hat: 3, ekick: 4, esnare: 5 };
+const LANE_ID = { kick: 1, snare: 2, hat: 3, ekick: 4, esnare: 5, button: 6 };   // button: the splat button (stage 6)
 export function rngAt(seed, lane, q) {
   let h = Math.imul((Math.round(+seed) || 0) ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul((LANE_ID[lane] || 7), 0xc2b2ae35) ^ Math.imul((Math.round(+q) || 0) + 0x27d4eb2f, 0x165667b1);
   return () => {   // mulberry32

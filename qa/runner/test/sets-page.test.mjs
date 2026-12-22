@@ -22,10 +22,12 @@ test('cards: one per catalogue scene; a missing still or line is null (a plain c
   assert.deepEqual([own.still, own.line, own.seen, own.title], [null, null, false, 'X']);
   assert.deepEqual(P.cards({ scenes: [{ id: '41-y', page: 'scene.html' }] })[0].title, '41-y', 'no title: the id');
   const flow = cs.find(c => c.id === '13-flow-lab');
-  // Flow Lab on the host with no controls declared yet (its stage 6 declares them): its recipe is picked as a fixed page's
+  // Flow Lab on the host: its recipe is picked as a fixed page's (since its stage 6 also a declared choice, which is why
+  // the option is offered on a scene with controls; Hodge's variant, not a control, is not)
   assert.deepEqual(flow.choices, [{ name: 'recipe', values: ['vortex', 'kh', 'ink', 'plume', 'rocks', 'curl'] }]);
   assert.deepEqual(cs.find(c => c.id === '24-paint-pour').choices, [], 'single listed values are not a choice');
   assert.deepEqual(cs.find(c => c.layout === 'host').choices, [], 'a hosted scene\'s typed options are not edited here');
+  assert.deepEqual(cs.find(c => c.id === '16-hodge-kaleidoscope').choices, [], 'Hodge\'s variant: an option, not a control');
 });
 
 test('filterCards: every word of the search in title, line or id; "not seen"', () => {
@@ -114,7 +116,8 @@ test('setMap (stage 5): one entry only, a new object; the others as loaded; unde
   assert.deepEqual(m.entries[0].entry, { s: '16-hodge-kaleidoscope' }, 'back: no map key');
   assert.equal(m.setMap(9, {}), false, 'no such entry');
   assert.ok(P.cards(CAT).find(c => c.id === '16-hodge-kaleidoscope').controls.length > 0, 'a card carries its controls');
-  assert.equal(P.cards(CAT).find(c => c.id === '13-flow-lab').controls, null);
+  assert.ok(P.cards(CAT).find(c => c.id === '13-flow-lab').controls.length > 0, 'Flow Lab too, since its stage 6');
+  assert.equal(P.cards(CAT).find(c => c.id === '35-strawberry-cake').controls, null, 'a scene with none declared: null');
 });
 
 test('clear: every entry out at once, marked unsaved; a small set from the show set, then Save as', () => {

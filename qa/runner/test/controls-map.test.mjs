@@ -42,12 +42,15 @@ const MAIN = [
   ['Gauge Lattice', { s: '31-gauge-lattice', gapKnob: '2', viewKnob: '3', colourKnob: '4' }],
   ['Octopus in Boots', { s: '34-octopus-boots', danceKnob: '2', bitsKnob: '3', outfitKnob: '4' }],
   ['Sushi Factory', { s: '33-sushi-factory', speedKnob: '2', crowdKnob: '3', colourKnob: '4' }],
+  // a5f48bd (Flow Lab's stage 5, on the host with no controls yet); mapped since its stage 6
+  ['Flow Lab ink', { s: '13-flow-lab', recipe: 'ink', curlKnob: '2', fadeKnob: '3', windKnob: '4' }],
+  ['Flow Lab vortex', { s: '13-flow-lab', recipe: 'vortex', curlKnob: '2', fadeKnob: '3' }],
+  ['Flow Lab kh', { s: '13-flow-lab', recipe: 'kh', curlKnob: '2', fadeKnob: '3' }],
 ];
 const MAIN_SET = { ...SET, scenes: MAIN.map(([name, query]) => ({ name, page: 'scene.html', query })) };
-// Flow Lab moved onto the host in its brief's stage 5 (docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_ENGINE.md) with no new control:
-// its CONTROLS come in stage 6, and until then its entries keep their *Knob params and no map, as a page not on the host
-// (set.js opens them so); the last test below holds that, and stage 6 takes the scene out of this list
-const NO_CONTROLS_YET = new Set(['13-flow-lab']);
+// Flow Lab moved onto the host in its brief's stage 5 with no control, and its entries kept their *Knob params and no
+// map until stage 6 declared its CONTROLS (docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_ENGINE.md): now every hosted entry is mapped
+const NO_CONTROLS_YET = new Set();
 const hosted = SET.scenes.filter(s => s.page === 'scene.html' && !NO_CONTROLS_YET.has(s.query.s));
 
 // Hodge's module reads window.Dive (16-dive.js, a classic script on its page): the stand-in, so node imports it
@@ -100,7 +103,11 @@ test('controls 1, the set walk: every hosted scene declares CONTROLS; every map 
     assert.deepEqual(ranges.filter(n => macros.includes(n)), macros, `${at}: the MACROS, in order`);
     for (const m of mod.MACROS) { const c = C.find(x => x.name === m.name); assert.equal(c.label, m.label); assert.ok(Math.abs(c.default - m.default) < 1e-6, `${at} ${m.name} default`); }
     assert.equal(others.length, mod.TRIGGERS.length, `${at}: one control per trigger`);
-    others.forEach((c, i) => { assert.equal(c.label, mod.TRIGGERS[i].label); assert.equal(c.trigger || c.name, mod.TRIGGERS[i].name); });
+    // each trigger pressed by exactly one control, under its name and label; in TRIGGERS' order unless the scene lays its
+    // buttons out otherwise (Flow Lab, stage 6: splat, clear, palette, then button 4 "recipe", which presses Z's morph)
+    assert.deepEqual(others.map(c => c.trigger || c.name).sort(), mod.TRIGGERS.map(t => t.name).sort(), `${at}: every trigger once`);
+    for (const c of others) if (!c.trigger) assert.equal(c.label, mod.TRIGGERS.find(t => t.name === c.name).label.replace(/^🎲 /, ''), `${at} ${c.name}: the trigger's label`);
+    if (e.query.s !== '13-flow-lab') others.forEach((c, i) => { assert.equal(c.label, mod.TRIGGERS[i].label); assert.equal(c.trigger || c.name, mod.TRIGGERS[i].name); });
     assert.ok(!Object.keys(e.query).some(k => /Knob$/.test(k)), `${at}: no *Knob params, the map says the knobs`);
     for (const [k, v] of Object.entries(e.map || {})) {
       assert.match(k, /^(knob([1-9]|1[0-2])|fader[2-4]|button[1-4])$/, at);
@@ -285,17 +292,13 @@ test('controls 1-3: the wiring is small: host/ grows by map.js and values.js (st
   for (const f of ['host/map.js', 'host/values.js', 'set.js', 'slot.js', 'stage-monitor.js', 'stage-monitor.html']) assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(read(f)), `${f} is plain ASCII`);
 });
 
-test('controls: a hosted scene with no CONTROLS yet (Flow Lab until its stage 6) keeps its *Knob params and gets no ?map', async () => {
-  const waiting = SET.scenes.filter(s => s.page === 'scene.html' && NO_CONTROLS_YET.has(s.query.s));
-  assert.equal(waiting.length, 3, 'the three Flow Lab entries');
-  for (const e of waiting) {
-    const mod = await import(`../../../experiments/${e.query.s}.mjs`);
-    assert.equal(mod.CONTROLS, undefined, `${e.name}: no CONTROLS (stage 6 declares them)`);
-    assert.equal(e.map, undefined, `${e.name}: no map`);
-    assert.ok(Object.keys(e.query).some(k => k !== 'beatKnob' && /Knob$/.test(k)), `${e.name}: its *Knob params`);
-    const q = new URLSearchParams(searchOf(SetLib.buildUrl(SET, e)));
-    assert.equal(q.has('map'), false, `${e.name}: opened with its *Knob params, no ?map`);
-    const r = resolveMap({ search: q.toString(), mod, adapter: mod.HOST, report: m => { throw new Error(m); } });
-    assert.equal(r.map, false, `${e.name}: the host reads the *Knob params as the page did`);
+test('controls: Flow Lab (stage 6) declares CONTROLS; its three entries have a map and no *Knob params', async () => {
+  const flow = SET.scenes.filter(s => s.page === 'scene.html' && s.query.s === '13-flow-lab');
+  assert.equal(flow.length, 3, 'the three Flow Lab entries');
+  for (const e of flow) {
+    assert.ok(Array.isArray(MODS['13-flow-lab'].CONTROLS), `${e.name}: CONTROLS`);
+    assert.deepEqual(e.map, { fader4: 'fade' }, `${e.name}: the map`);
+    assert.ok(!Object.keys(e.query).some(k => k !== 'beatKnob' && /Knob$/.test(k)), `${e.name}: no *Knob params`);
+    assert.equal(new URLSearchParams(searchOf(SetLib.buildUrl(SET, e))).get('map'), 'fader4.fade', `${e.name}: opened with ?map`);
   }
 });

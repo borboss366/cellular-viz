@@ -223,31 +223,14 @@ test('flowlab13 no-beat: the weight, the envelopes mixed, onsets on the music\'s
   const S = SET.onsetCreate(); assert.equal(SET.onset(S, 0.9, 0), true); SET.onset(S, 0.1, 0.05); assert.equal(SET.onset(S, 0.9, 0.1), false, 'not twice within 0.2 s');
 });
 
-test('flowlab13 knobs: per recipe, existing sliders over 🎲\'s ranges, defaults 2 3 4, the pick-up', () => {
-  assert.deepEqual(SET.knobNumbers(() => null), { curlKnob: 2, fadeKnob: 3, windKnob: 4 });
-  assert.deepEqual(SET.knobNumbers(k => ({ curlKnob: '6', fadeKnob: '9', windKnob: 'x' })[k]), { curlKnob: 6, fadeKnob: 3, windKnob: 4 }, 'slot B: 6; out of range: the default');
-  assert.deepEqual(Object.fromEntries(Object.entries(SET.KNOBS).map(([r, s]) => [r, s.map(k => `${k.name}:${k.param} ${k.lo}..${k.hi}`)])), {
-    kh: ['curlKnob:curl 1..25', 'fadeKnob:dissipation 0.05..0.6'],
-    ink: ['curlKnob:curl 1..25', 'fadeKnob:dissipation 0.05..0.6', 'windKnob:wind 0..80'],
-    vortex: ['fadeKnob:dissipation 0.05..0.6', 'curlKnob:curl 1..12'] });
-  // inside the page's own slider ranges and 🎲's (RAND); the recipe's own value inside each range
-  const RAND = { curl: [1, 25], dissipation: [0.05, 0.6], wind: [0, 80] };
-  const RECIPE = { kh: { curl: 10, dissipation: 0.05 }, ink: { curl: 18, dissipation: 0.12, wind: 40 }, vortex: { curl: 5, dissipation: 0.25 } };
-  for (const [r, specs] of Object.entries(SET.KNOBS)) for (const s of specs) {
-    assert.ok(s.lo >= RAND[s.param][0] && s.hi <= RAND[s.param][1], `${r} ${s.param} inside 🎲's range`);
-    assert.ok(RECIPE[r][s.param] >= s.lo && RECIPE[r][s.param] <= s.hi, `${r} ${s.param}: the recipe's value inside`);
-    assert.equal(SET.knobValue(s, 0), s.lo); assert.equal(SET.knobValue(s, 1), s.hi);
-  }
-  const knobs = Array(8).fill(null), clock = { knob: n => knobs[n - 1] }, p = SET.pickupCreate(), nums = SET.knobNumbers(() => null);
-  const base = { curl: 10, dissipation: 0.05, wind: 0 };
-  assert.deepEqual(SET.applyKnobs(base, 'kh', clock, p, nums).params, base, 'no knob known: the recipe');
-  knobs[1] = 0.7; assert.equal(SET.applyKnobs(base, 'kh', clock, p, nums).params.curl, 10, 'a knob left by the last scene: nothing');
-  knobs[1] = 0.71; assert.equal(SET.applyKnobs(base, 'kh', clock, p, nums).params.curl, 10, 'within the pick-up');
-  knobs[1] = 1; let k = SET.applyKnobs(base, 'kh', clock, p, nums); assert.equal(k.params.curl, 25); assert.equal(k.knobs[0].live, true);
-  knobs[1] = 0; assert.equal(SET.applyKnobs(base, 'kh', clock, p, nums).params.curl, 1, 'bottom');
-  assert.equal(base.curl, 10, 'the recipe itself is not changed');
-  assert.equal(SET.applyKnobs(base, 'kh', clock, SET.pickupCreate(), nums, { fadeKnob: 1 }).params.dissipation, 0.6, 'QA\'s stand-in knob');
-  assert.deepEqual(SET.applyKnobs(base, 'rocks', clock, p, nums).params, base, 'the other recipes: no knobs');
+test('flowlab13 knobs: the pick-up an old line\'s controller knob goes through (stage 6: the table of curlKnob, fadeKnob, windKnob is the controls\' own options now)', () => {
+  const p = SET.pickupCreate();
+  assert.equal(SET.pickup(p, 2, null), null, 'no knob known');
+  assert.equal(SET.pickup(p, 2, 0.7), null, 'a knob left by the last scene: nothing');
+  assert.equal(SET.pickup(p, 2, 0.71), null, 'within the pick-up');
+  assert.equal(SET.pickup(p, 2, 1), 1, 'moved: it takes over');
+  assert.equal(SET.pickup(p, 2, 0.7), 0.7, 'and stays live');
+  for (const k of ['KNOBS', 'applyKnobs', 'knobNumbers', 'KNOB_DEFAULTS', 'knobValue']) assert.equal(SET[k], undefined, `${k} is gone`);
 });
 
 test('flowlab13 seeded: each hit its own stream from seed, lane and quarter-beat; uniform; no Math.random', () => {
@@ -322,21 +305,32 @@ test('flowlab13 page: g 0 turns the beat terms off, g 3 doubles them at their ca
   P.qa.fakeBeatGain(null); P.frames(2); assert.equal(P.qa.beat.g, 3);
 });
 
-test('flowlab13 page: the knobs set their slider\'s value once moved, the recipe otherwise', async () => {
-  for (const [preset, specs] of Object.entries(SET.KNOBS)) {
-    const knobs = Array(8).fill(null), P = await load({ search: `?recipe=${preset}`, playing: true, knobs });
+// stage 6: an old line's knobs (no ?map: curlKnob, fadeKnob, windKnob as set.json had them) drive the controls curl
+// (swirl), fade and wind through the pick-up, on the new curves (the middle is the recipe's own value)
+test('flowlab13 page: an old line\'s knobs drive swirl, fade and wind once moved, the recipe otherwise', async () => {
+  const LINES = { kh: ['curl', 'fade'], ink: ['curl', 'fade', 'wind'], vortex: ['curl', 'fade'] };
+  const KNOB = { curl: 2, fade: 3, wind: 4 };
+  for (const [recipe, names] of Object.entries(LINES)) {
+    const knobs = Array(8).fill(null), P = await load({ search: `?recipe=${recipe}&${names.map(n => `${n}Knob=${KNOB[n]}`).join('&')}`, playing: true, knobs });
     P.frames(3);
-    const recipe = { ...P.qa.params };
-    assert.deepEqual(P.qa.knobs.map(k => [k.name, k.knob, k.param, k.live]), specs.map(s => [s.name, SET.KNOB_DEFAULTS[s.name], s.param, false]));
-    for (const s of specs) knobs[SET.KNOB_DEFAULTS[s.name] - 1] = 0.5;
-    P.frames(3); assert.deepEqual(P.qa.params, recipe, `${preset}: a knob as the last scene left it does nothing`);
+    const own = { ...P.qa.params }, R = RECIPES.PRESETS[recipe].params;
+    assert.deepEqual(P.qa.knobs.filter(k => k.knob).map(k => [k.name, k.knob, k.live]).sort(), names.map(n => [n, KNOB[n], false]).sort(), `${recipe}: the line's knobs`);
+    for (const n of names) knobs[KNOB[n] - 1] = 0.5;
+    P.frames(3); assert.deepEqual(P.qa.params, own, `${recipe}: a knob as the last scene left it does nothing`);
     for (const end of [1, 0]) {
-      for (const s of specs) knobs[SET.KNOB_DEFAULTS[s.name] - 1] = end;
+      for (const n of names) knobs[KNOB[n] - 1] = end;
       P.frames(3);
-      for (const s of specs) assert.equal(P.qa.params[s.param], end ? s.hi : s.lo, `${preset} ${s.name} at ${end}`);
+      const s = 2 * end - 1;
+      assert.equal(P.qa.params.curl, Math.min(40, R.curl * Math.pow(3, s)), `${recipe} swirl at ${end}`);
+      assert.equal(P.qa.params.dissipation, Math.min(2, R.dissipation * Math.pow(4, s)), `${recipe} fade at ${end}`);
+      assert.equal(P.qa.params.mixFade, Math.min(20, R.mixFade * Math.pow(4, s)), `${recipe} fade takes the mix fade along`);
+      if (names.includes('wind')) assert.equal(P.qa.params.wind, R.wind * 2 * end, `${recipe} wind at ${end}`);
     }
-    for (const k of ['viscosity', 'splatRadius', 'noiseScale', 'exposure', 'tone']) assert.equal(P.qa.params[k], recipe[k], `${preset}: ${k} untouched`);
+    for (const k of ['viscosity', 'splatRadius', 'noiseScale', 'exposure', 'tone']) assert.equal(P.qa.params[k], own[k], `${recipe}: ${k} untouched`);
   }
+  const V = await load({ search: '?recipe=vortex&curlKnob=2&fadeKnob=3', playing: true });
+  V.frames(1);
+  assert.equal(V.qa.knobs.find(k => k.name === 'wind').knob, null, 'an old vortex line puts nothing on knob 4');
   const B = await load({ search: '?recipe=ink&windKnob=8', playing: true, knobs: [null, null, null, null, null, null, null, 0.2] });
   B.frames(2); B.clock.knobs[7] = 0.75; B.frames(2);
   assert.equal(B.qa.params.wind, 60, 'slot B: ?windKnob=8');
@@ -586,4 +580,40 @@ test('flowlab13 page: ink and kh use the mix pass (made once, on its first step)
   assert.equal(programs(K), nk + 1, 'kh: the mix pass'); assert.equal(K.qa.params.mixFade, SET.MIX.KH);
   assert.equal(programs(K0), nk, 'kh ?mixFade=0: none');
   const n = A.qa.gl.live; A.pagehide(); assert.equal(A.G.live.size, 0, `the mix pass freed with the rest (${n} live before)`);
+});
+
+// stage 6: a set entry's map through the host (startHost, ?map=fader4.fade): the knobs' steps (relative knobs, the
+// host holds the values) reach the scene, the 9th and 10th ranges (exposure on knob6, speed on knob7) too (VIRTUAL 12,
+// the user's ruling of 22 Dec); the buttons press splat, clear, palette and the next recipe; the recipe choice morphs
+test('flowlab13 page: an entry\'s map: every range from its knob, the 9th and 10th too; the four buttons; the recipe choice', async () => {
+  const P = await load({ search: '?recipe=ink&map=fader4.fade', playing: true });
+  P.frames(2);
+  assert.deepEqual(Object.values(P.qa.flow.values).filter(v => v !== null), [], 'untouched: no value');
+  const step = (control, delta) => P.clock.onStep({ type: 'step', slot: 'A', control, steps: 1, delta });
+  const own = { ...P.qa.params };
+  for (const [control, name] of [['knob1', 'curl'], ['knob2', 'wind'], ['knob3', 'size'], ['knob4', 'colour'], ['knob5', 'thick'], ['knob6', 'exposure'], ['knob7', 'speed']]) {
+    assert.ok(step(control, 0.5), `${control} is held by the host`);
+    P.frames(1);
+    assert.equal(P.qa.flow.values[name], 1, `${control} -> ${name}: at its top`);
+  }
+  assert.equal(P.qa.params.curl, Math.min(40, own.curl * 3), 'swirl');
+  assert.equal(P.qa.params.wind, own.wind * 2, 'wind');
+  assert.equal(P.qa.params.exposure, own.exposure + 1, 'exposure, the 9th range');
+  assert.equal(P.qa.flow.factors.P, 2, 'speed, the 10th range');
+  assert.ok(P.win.__controls, 'the scene publishes its controls');
+  assert.deepEqual(P.win.__controls.problems, [], 'and no problem with them');
+  // the buttons (the controller's scene page): 1 splat, 2 clear, 3 palette, 4 the next recipe (Z's morph)
+  const press = n => { P.clock.onButton({ type: 'button', slot: 'A', n, down: true }); P.clock.onButton({ type: 'button', slot: 'A', n, down: false }); };
+  press(1); const withSplat = P.G.startLog(); P.frames(1);
+  assert.ok(withSplat.filter(c => c[0] === 'drawArrays').length > 0, 'a frame after the splat button');
+  press(2); assert.equal(P.qa.flow.st.clear, 1, 'clear: the dye fades fast');
+  P.frames(1); assert.ok(P.qa.flow.factors.clear > 0, 'and the step gets the extra fade');
+  press(3); assert.equal(P.qa.flow.palShift, 1, 'palette: the next one');
+  press(4); P.frames(1); assert.equal(P.qa.morphing, 'rocks', 'recipe: the next by the morph (Z\'s order: ink -> rocks)');
+  // the recipe choice (a map's knob): it morphs to the recipe it lands on
+  const C = await load({ search: '?recipe=ink&map=fader4.fade_knob8.recipe', playing: true });
+  C.frames(1);
+  C.clock.onStep({ type: 'step', slot: 'A', control: 'knob8', steps: 1, delta: 0.5 }); C.frames(1);
+  // (the knob starts from the declared default, vortex's sixth; half a turn up lands in the fourth: plume)
+  assert.equal(C.qa.morphing, 'plume', 'the knob half a turn up: plume');
 });

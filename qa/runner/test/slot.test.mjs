@@ -376,11 +376,11 @@ test('slot: the controls message says where the scene is in the set (sets stage 
 // Flow Lab on the scene host with no CONTROLS yet (its brief's stage 5; review #567): the hosted page publishes no
 // window.__controls, so the slot keeps the entry's *Knob params for the conductor once the scene runs (beat, curl,
 // fade, wind for ink), as for the old page; the monitor shows its "not on the scene host" line (no __controls)
-test('slot: Flow Lab on the host keeps its entry\'s knobs (beat, curl, fade, wind) once the scene runs, slot A and B', async () => {
+test('slot: Flow Lab on the host (stage 6, its controls): once the scene runs, the conductor gets its mapped knobs, slot A and B', async () => {
   const { startHost } = await import(path.join(EX, 'scene-host.js'));
   // the hosted scene as the slot opens it: startHost on the entry's own address, against small stand-ins
   let n = 0;
-  async function hostedWindow(src) {
+  async function hostedWindow(src, slot = null) {
     const mod = await import(path.join(EX, '13-flow-lab.mjs') + `?slot-${++n}`);
     const live = { id: 0 }, gl = new Proxy({}, { get: (_, k) => (typeof k !== 'string' ? undefined : /^[A-Z0-9_]+$/.test(k) ? k
       : k.startsWith('create') ? () => ({ id: ++live.id }) : k === 'getShaderParameter' ? () => true : k === 'getProgramParameter' ? (p, q) => (q === 'ACTIVE_UNIFORMS' ? 0 : true)
@@ -392,6 +392,7 @@ test('slot: Flow Lab on the host keeps its entry\'s knobs (beat, curl, fade, win
     const audio = { start() { return this; }, stop() {}, frameStart() {}, due: () => [], beatWeight: () => 1, bw: { w: 1 }, energy: { kick: 0, bands: {} }, read: () => ({ beatWeight: 1, energy: { kick: 0, bands: {} } }), forceConfidence() {} };
     const win = { location: { search: src.slice(src.indexOf('?')) }, performance: { now: () => 1000 }, devicePixelRatio: 1, console: { error() {} },
       requestAnimationFrame: () => 1, cancelAnimationFrame() {}, addEventListener() {}, __qa: {} };
+    if (slot) win.parent = { location: { search: `?slot=${slot}` } };   // the slot window the page plays in
     const Clock = { create: () => clock, qaEvents: () => [] }, AudioIn = { create: () => audio, qa() {} };
     win.Clock = Clock; win.AudioIn = AudioIn;
     const host = startHost({ window: win, document: doc, Clock, AudioIn, name: '13-flow-lab', mod, adapter: mod.HOST, search: win.location.search });
@@ -399,18 +400,20 @@ test('slot: Flow Lab on the host keeps its entry\'s knobs (beat, curl, fade, win
     return win;
   }
   const ink = SET.scenes.findIndex(e => e.name === 'Flow Lab ink');
-  for (const [slot, want] of [['A', [[1, 'beat'], [2, 'curl'], [3, 'fade'], [4, 'wind']]], ['B', [[5, 'beat'], [6, 'curl'], [7, 'fade'], [8, 'wind']]]]) {
+  // the entry's map ({ fader4: fade }): beat, energy and fade on faders 2-4; row 1 swirl, wind, size, colour; row 2
+  // thick, exposure, speed (the slot's columns: B's half)
+  const rows = off => [[1 + off, 'curl', 1], [2 + off, 'wind', 1], [3 + off, 'size', 1], [4 + off, 'colour', 1], [1 + off, 'thick', 2], [2 + off, 'exposure', 2], [3 + off, 'speed', 2]];
+  for (const [slot, want] of [['A', rows(0)], ['B', rows(4)]]) {
     const W = world({ slot, start: ink });
     W.s.show(ink);
     const src = W.stage.children[0].src;
-    assert.match(src, /^scene\.html\?.*[?&]s=13-flow-lab&recipe=ink&curlKnob=\d&fadeKnob=\d&windKnob=\d/, src);
-    const page = await hostedWindow(src);
-    assert.equal(page.__controls, undefined, 'no CONTROLS: no window.__controls');
-    const knobs = cs => cs.map(({ knob, name }) => [knob, name]);
-    assert.deepEqual(knobs(W.posted[0].controls), want, `${slot}: at the switch, the entry's knobs`);
+    assert.match(src, /^scene\.html\?.*[?&]s=13-flow-lab&recipe=ink&map=fader4\.fade/, src);
+    const page = await hostedWindow(src, slot);
+    assert.ok(page.__controls && Array.isArray(page.__controls.controls), 'CONTROLS: window.__controls');
+    assert.deepEqual(page.__controls.problems, [], 'no problem with the map');
+    const knobs = cs => cs.map(({ knob, name, row }) => [knob, name, row || 1]);
     W.load('locked', { __controls: page.__controls });
-    assert.ok(W.posted.length >= 1);
-    assert.deepEqual(knobs(W.s.qa.controls), want, `${slot}: once the scene runs, still the entry's knobs`);
+    assert.deepEqual(knobs(W.s.qa.controls), want, `${slot}: once the scene runs, its knobs`);
     W.send({ type: 'controls-ask', v: 1 });
     assert.deepEqual(knobs(W.posted.at(-1).controls), want, `${slot}: the conductor's ask gets them too`);
   }
