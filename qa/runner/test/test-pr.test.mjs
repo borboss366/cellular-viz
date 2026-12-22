@@ -139,10 +139,11 @@ test('test-pr: the comment names every skipped test with its reason (the first 3
   const sh = fs.readFileSync(SH, 'utf8');
   const make = sh.slice(sh.indexOf('  if [ $SKIP_FROM_RETRY = 1 ]; then SKIPLIST='), sh.indexOf('  while IFS='));
   const from = sh.indexOf('  if [ -n "$SKIPLIST" ]; then'), part = sh.slice(from, sh.indexOf('\n  fi\n', from) + 5);
-  assert.ok(make.includes('skips.mjs') && part.includes('echo "$SKIPLIST"'), 'the two pieces were found');
+  assert.ok(make.includes('skips.mjs') && part.includes(`printf '%s\\n' "$SKIPLIST"`), 'the two pieces were found');
   assert.ok(sh.indexOf('SKIPLIST=$(node "$HERE/runner/skips.mjs"') < sh.indexOf('rm -f "$OUT" "$SPANS" "$RETRIED"'), 'made before the TAP is removed');
   assert.ok(from > sh.indexOf('BODY=$(mktemp)') && from < sh.indexOf('gh pr comment'), 'and it is in the comment');
   assert.match(sh, /echo "\$f \$\(\( \$\(wc -l < "\$OUT"\) \+ 1 \)\)" >> "\$SPANS"; node --test --test-reporter=tap "\$f" >> "\$OUT"/, 'where each browser file starts');
+  assert.match(sh, /grep -E '\^ \*ok \[0-9\]\+ - \.\* # SKIP' "\$ROUT"/, 'a retry\'s skipped tests go to the journal whole too');
   assert.match(sh, /AGAIN_OK = 1 \]; then\s+FAIL=0\s+SKIP_FROM_RETRY=1/, 'the retry\'s skips only when the retry decided the PASS');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'test-pr-skips-'));
   const comment = (tap, pre = 'SKIP_FROM_RETRY=0') => {
@@ -157,7 +158,7 @@ test('test-pr: the comment names every skipped test with its reason (the first 3
     const tap = ['TAP version 13', 'ok 1 - ink', `ok 2 - kh # SKIP ${why}; stills 60/300/600: before 56b415/dcb783/4ff51f | after' 3a3f54/17cc23/4ea5c4; GPU at each start: busy 54%, VRAM 209 MB, GTT 75 MB`,
       'ok 3 - vortex', '# tests 3', '# pass 2', '# skipped 1', ''].join('\n');
     const c = comment(tap);
-    assert.match(c, /^- not judged: skipped by the test itself \(the case: its reason, the first 30\):\n```\nkh: this machine did not repeat itself/);
+    assert.match(c, /^- skipped by the test itself \(the case: its reason, the first 30\):\n```\nkh: this machine did not repeat itself/);
     assert.ok(c.includes(`kh: ${why}; stills 60/300/600`), 'the reason as the test wrote it');
     assert.match(c, /\.\.\.\n```\n$/, 'a long line cut with "..."');
     assert.doesNotMatch(c, /ink|vortex/, 'only the skipped');
@@ -165,7 +166,13 @@ test('test-pr: the comment names every skipped test with its reason (the first 3
     fs.writeFileSync(path.join(dir, 'spans'), 'qa/runner/test/a-smoke.test.mjs 1\n');
     fs.writeFileSync(path.join(dir, 'a.tap'), 'ok 1 - kh # SKIP the retry\'s reason\n');
     fs.writeFileSync(path.join(dir, 'retried'), `qa/runner/test/a-smoke.test.mjs\t${dir}/a.tap\n`);
-    assert.equal(comment(tap, 'SKIP_FROM_RETRY=1'), "- not judged: skipped by the test itself (the case: its reason, the first 30):\n```\nkh: the retry's reason\n```\n");
+    // and the heading says so: the list can differ from the first run's "skipped N"
+    assert.equal(comment(tap, 'SKIP_FROM_RETRY=1'), "- skipped by the test itself (the case: its reason, the first 30; a file retried alone lists its retry's skips, so this can differ from the skipped total above):\n```\nkh: the retry's reason\n```\n");
+    // a reason with backslashes reaches the comment as written (dash's echo would expand \c, \t), node's escaped
+    // newline folded to a space; an "ok ... # SKIP" quoted inside a failure's YAML block is not a skipped test
+    const odd = ['TAP version 13', 'ok 1 - kh # SKIP C:\\\\cache\\\\Users and \\\\c, line one\\\\nline two',
+      'not ok 2 - fails', '  ---', '  error: |-', '    quoted:', '        ok 9 - fake # SKIP not a test', '  ...', '# skipped 1', ''].join('\n');
+    assert.equal(comment(odd), "- skipped by the test itself (the case: its reason, the first 30):\n```\nkh: C:\\cache\\Users and \\c, line one line two\n```\n");
     // no skips: nothing at all
     assert.equal(comment('TAP version 13\nok 1 - ink\n# tests 1\n# skipped 0\n'), '');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }

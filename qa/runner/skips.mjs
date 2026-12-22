@@ -16,13 +16,18 @@ import { fileURLToPath } from 'node:url';
 
 export const MAX = 30, WIDTH = 300;
 
-// node's TAP writes a '#' in a name or reason as '\#' and a backslash as '\\'
-const unescape = s => s.replace(/\\(.)/g, (_, c) => c === 'n' ? ' ' : c);
+// node's TAP writes a '#' in a name or reason as '\#', a backslash as '\\', and a newline or tab as '\\n', '\\t' (a
+// real backslash before an n reads the same: both fold to a space, one line per case)
+const unescape = s => s.replace(/\\\\[ntr]/g, ' ').replace(/\\(.)/g, '$1');
 
-/** node --test TAP -> [{ name, reason }] of every skipped test, in the TAP's order */
+/** node --test TAP -> [{ name, reason }] of every skipped test, in the TAP's order; the YAML blocks ("---" to "...")
+ *  under a test are skipped: a failure's quoted output can hold an "ok N - x # SKIP" line that is not a test */
 export function skippedTests(tap) {
   const out = [];
+  let yaml = false;
   for (const line of String(tap).split('\n')) {
+    if (yaml) { if (/^\s*\.\.\.\s*$/.test(line)) yaml = false; continue; }
+    if (/^\s*---\s*$/.test(line)) { yaml = true; continue; }
     const m = /^\s*ok \d+ - (.*?) # SKIP(?:\s+(.*?))?\s*$/.exec(line);
     if (m) out.push({ name: unescape(m[1].trim()), reason: unescape(m[2] || '') });
   }

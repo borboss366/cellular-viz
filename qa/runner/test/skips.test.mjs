@@ -42,3 +42,13 @@ test('skips: a file whose retry decided the PASS counts with its retry\'s skips,
   assert.deepEqual(names(countedTap(tap, spans, retried)), ['unit:u', 'a1:retry a', 'b1:first b']);
   assert.deepEqual(names(countedTap(tap, [], retried)), ['unit:u', 'a1:first a', 'b1:first b'], 'no spans: nothing swapped');
 });
+
+test('skips: node\'s escaped newline and tab fold to a space; an "ok ... # SKIP" quoted in a YAML block is not a test', () => {
+  const tap = [
+    'ok 1 - a\\\\nb # SKIP line one\\\\nline two\\\\ttab',   // node --test's TAP for t.skip('line one\nline two\ttab') in test 'a\nb'
+    '  ---', '  duration_ms: 0.5', '  ...',
+    'not ok 2 - fails', '  ---', '  error: |-', '    quoted:', '        ok 9 - fake # SKIP not real', '  ...',
+    'ok 3 - after # SKIP still read',
+  ].join('\n');
+  assert.deepEqual(skippedTests(tap), [{ name: 'a b', reason: 'line one line two tab' }, { name: 'after', reason: 'still read' }]);
+});

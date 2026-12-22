@@ -218,6 +218,8 @@ else
       node --test --test-reporter=tap "$f" > "$ROUT" 2>&1
       RRC=$?
       grep -E '^ *# ' "$ROUT" | grep -vE '^ *# (Subtest:|tests |suites |pass |fail |cancelled |skipped |todo |duration_ms )' | sed 's/^ *//' | head -n 80
+      # its skipped tests whole, as the first run's above: the comment's list may cut them, the journal keeps them
+      grep -E '^ *ok [0-9]+ - .* # SKIP' "$ROUT" | sed 's/^ *//'
       if [ $RRC -eq 0 ]; then echo "   passed alone: $f"
       else echo "   failed again: $f"; grep -E '^ *not ok' "$ROUT" | sed 's/^ *//' | head -n 10; AGAIN_OK=0; AGAIN_FAILED="$AGAIN_FAILED $f"; fi
       printf '%s\t%s\n' "$f" "$ROUT" >> "$RETRIED"   # kept until the list of skipped tests is made below
@@ -328,9 +330,12 @@ BODY=$(mktemp)
   if [ -n "$SKIPPED" ]; then echo "- not run here (SKIP_TESTS, $SKIP_WHY):$SKIPPED"; fi
   if [ -n "$TS_LINE" ]; then echo "$TS_LINE"; fi
   if [ -n "$SKIPLIST" ]; then
-    echo "- not judged: skipped by the test itself (the case: its reason, the first 30):"
+    # (printf, not echo: dash's echo would expand a backslash in a reason)
+    if [ "$SKIP_FROM_RETRY" = 1 ]; then
+      echo "- skipped by the test itself (the case: its reason, the first 30; a file retried alone lists its retry's skips, so this can differ from the skipped total above):"
+    else echo "- skipped by the test itself (the case: its reason, the first 30):"; fi
     echo '```'
-    echo "$SKIPLIST"
+    printf '%s\n' "$SKIPLIST"
     echo '```'
   fi
   if [ -n "$FLAKY" ]; then
