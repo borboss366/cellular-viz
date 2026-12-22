@@ -96,6 +96,8 @@ test('rule 4, both modes: a run with no case compared fails; one compared is eno
     assert.equal(runVerdict(['ink'], 2, mode), null);
     assert.equal(runVerdict([], 2, mode), null);
   }
+  assert.throws(() => runVerdict(['ink'], 2, 'loose'), /runVerdict: mode loose/);
+  assert.throws(() => runVerdict(['ink'], 2), /runVerdict: mode undefined/);
 });
 
 test('the mode: Linux advisory, the Mac strict, FLOW_LAB_PROOF_MODE overrides, anything else throws', () => {

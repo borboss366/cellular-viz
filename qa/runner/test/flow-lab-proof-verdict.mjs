@@ -66,6 +66,7 @@ export function verdict(renders, stills, mode = 'strict') {
  * @param {string[]} unjudged  the cases not judged
  */
 export function runVerdict(unjudged, total, mode) {
+  if (!PROOF_MODES.includes(mode)) throw new Error(`runVerdict: mode ${mode}`);
   return unjudged.length < total ? null : `no case was compared (${mode}): not one judged (${unjudged.join(', ')})`;
 }
 
