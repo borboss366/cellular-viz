@@ -21,7 +21,7 @@ function nameTest(pattern) {
   return n => !n.includes('/') && n.length > head.length + tail.length && n.startsWith(head) && n.endsWith(tail);
 }
 
-/** files: [{ filename, status }]; checks: checks.json's map → the pages to build, in first-seen order */
+/** files: [{ filename, status, previous_filename? }]; checks: checks.json's map → the pages to build, in first-seen order */
 export function pagesTouched(files, checks = {}) {
   const owners = Object.entries(checks || {})
     .filter(([, c]) => c && Array.isArray(c.files))
@@ -31,9 +31,12 @@ export function pagesTouched(files, checks = {}) {
     const name = String((f && f.filename) || '');
     const m = name.match(PAGE_FILE_RE);
     if (m) { if (f.status !== REMOVED) out.add(m[1]); continue; }
-    if (!name.startsWith('experiments/')) continue;
-    const base = name.slice('experiments/'.length);
-    for (const o of owners) if (o.tests.some(t => t(base))) out.add(o.page);
+    // a renamed file counts by both names: renaming a listed file away changes the scene as removing it does
+    for (const n of [name, String((f && f.previous_filename) || '')]) {
+      if (!n.startsWith('experiments/')) continue;
+      const base = n.slice('experiments/'.length);
+      for (const o of owners) if (o.tests.some(t => t(base))) out.add(o.page);
+    }
   }
   return [...out];
 }
@@ -49,4 +52,12 @@ export function sharedTarget(experimentsDir, page) {
   if (has(`${page}.html`)) return { page, query: '' };
   if (has(`${page}.mjs`) && has('scene.html')) return { page: 'scene', query: `s=${page}` };
   return { page, query: '' };
+}
+
+/** the page's own check: its checks.json entry (map), else check-NN.mjs by the page number, in tree/qa → { script, args } | null */
+export function checkFor(tree, page, map = {}) {
+  const c = (map && map[page]) || { script: `check-${page.slice(0, 2)}.mjs`, args: [] };
+  if (!/^[\w.-]+\.mjs$/.test(c.script)) return null;
+  const p = path.join(tree, 'qa', c.script);
+  return fs.existsSync(p) ? { script: p, args: (c.args || []).map(String) } : null;
 }

@@ -43,7 +43,7 @@ import { dailyConfig, dailyDue, dayOf } from './daily.mjs';
 import { emit, buildEvent } from './events.mjs';
 import { postResult, VIEWER_DEFAULT } from './pr-comment.mjs';
 import { whyFailed } from '../../tools/catalogue-build.mjs';
-import { pagesTouched, sharedTarget } from './touched.mjs';
+import { pagesTouched, sharedTarget, checkFor } from './touched.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -279,13 +279,6 @@ async function settleLeft(n) {
 // ---------- one build ----------
 function readChecks() {   // qa/runner/checks.json, trusted, next to this file
   try { return JSON.parse(fs.readFileSync(path.join(here, 'checks.json'), 'utf8')) || {}; } catch { return {}; }
-}
-function checkFor(tree, page) {   // qa/runner/checks.json or check-NN.mjs by the page number
-  const map = readChecks();
-  const c = map[page] || { script: `check-${page.slice(0, 2)}.mjs`, args: [] };
-  if (!/^[\w.-]+\.mjs$/.test(c.script)) return null;
-  const p = path.join(tree, 'qa', c.script);
-  return fs.existsSync(p) ? { script: p, args: (c.args || []).map(String) } : null;
 }
 const reportPath = dir => path.relative(CFG.qaHome, path.join(dir, 'check.md'));   // e.g. qa/12-mass-gap/checks/2026-10-28-2051/check.md
 function failCheck(dir, rows, mark = '❌') {   // a check.md the builds log can read, for runs that never wrote one
@@ -581,7 +574,7 @@ async function runBuild(job, gate) {
     await must('tar', ['-xf', path.join(tmp, 'checks.tar'), '-C', tree]);
     await must('tar', ['-xf', path.join(tmp, 'pages.tar'), '-C', tree]);
     await makeCatalogue(job.sha, tree);
-    const check = checkFor(tree, job.page);
+    const check = checkFor(tree, job.page, readChecks());
     const fallback = path.join(CFG.qaHome, 'qa', job.page, 'checks', `${stamp}-runner`);
     const nm = path.join(CFG.qaHome, 'qa', 'node_modules');
     if (fs.existsSync(nm)) fs.symlinkSync(nm, path.join(tree, 'qa', 'node_modules'), 'dir');
