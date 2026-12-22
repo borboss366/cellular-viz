@@ -12,6 +12,17 @@
 //   3. before != before': NOT JUDGED.
 //   4. (the run) no case compared: FAILS (flow-lab-proof-smoke.test.mjs).
 // A case not judged is a SKIP with its reason, never a pass and never a flaky pass.
+//
+// Two modes (the user, 22 Dec, after #564's box run: plume, before = before' and after = after' but after != before,
+// FAILED by rule 1, then 4 equal renders in the retry, so "PASS (1 flaky)": the box can go odd twice in a row the same
+// way, so four renders do not stop a flaky pass there):
+//   strict   (the Mac): the four rules above, exactly; the Mac is the gate, any difference fails there.
+//   advisory (the box): every outcome that FAILS in strict mode because after != before is NOT JUDGED instead, a SKIP
+//            named with its hashes and the GPU state; never FAIL, never flaky. Rule 4 stays: if every case is not
+//            judged the run FAILS, so a change that alters every case is still seen on the box.
+// Which: process.platform === 'linux' is advisory (the box runs Linux, the Mac darwin); FLOW_LAB_PROOF_MODE=strict or
+// =advisory overrides it (a scratch run on the Mac forces advisory so). Never the GPU's name. The node net is strict on
+// both machines; this file does not touch it.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -22,10 +33,44 @@ export function differs(x, y, stills) {
     ...(x.dyeMass !== y.dyeMass ? ['dyeMass()'] : [])];
 }
 
+/** @typedef {'strict' | 'advisory'} ProofMode */
+export const PROOF_MODES = /** @type {const} */ (['strict', 'advisory']);
+
 /**
+ * The mode on this machine: FLOW_LAB_PROOF_MODE if set (strict | advisory, anything else throws), else advisory on
+ * Linux (the box) and strict elsewhere (the Mac).
+ * @returns {{ mode: ProofMode, by: string }}
+ */
+export function proofMode({ platform = process.platform, env = process.env } = {}) {
+  const forced = env.FLOW_LAB_PROOF_MODE;
+  if (forced !== undefined && forced !== '') {
+    if (!PROOF_MODES.includes(forced)) throw new Error(`FLOW_LAB_PROOF_MODE=${forced}: not one of ${PROOF_MODES.join(', ')}`);
+    return { mode: forced, by: `FLOW_LAB_PROOF_MODE=${forced}` };
+  }
+  return platform === 'linux' ? { mode: 'advisory', by: 'process.platform linux' } : { mode: 'strict', by: `process.platform ${platform}` };
+}
+
+/**
+ * @param {ProofMode} [mode]  'strict' (the default) or 'advisory': there a strict FAIL is not judged
  * @returns {{ verdict: 'equal' | 'fail' | 'not-judged', why: string }}
  */
-export function verdict({ b, a, b2, a2 }, stills) {
+export function verdict(renders, stills, mode = 'strict') {
+  if (!PROOF_MODES.includes(mode)) throw new Error(`verdict: mode ${mode}`);
+  const v = strictVerdict(renders, stills);
+  if (mode === 'advisory' && v.verdict === 'fail') return { verdict: 'not-judged', why: `${v.why}: advisory on this machine (a difference is not judged here; the Mac is the strict gate), not judged` };
+  return v;
+}
+
+/**
+ * Rule 4, the run, the same in both modes: no case compared FAILS. null when the run stands, else the reason.
+ * @param {string[]} unjudged  the cases not judged
+ */
+export function runVerdict(unjudged, total, mode) {
+  if (!PROOF_MODES.includes(mode)) throw new Error(`runVerdict: mode ${mode}`);
+  return unjudged.length < total ? null : `no case was compared (${mode}): not one judged (${unjudged.join(', ')})`;
+}
+
+function strictVerdict({ b, a, b2, a2 }, stills) {
   const bb = differs(b, b2, stills);
   if (bb.length) return { verdict: 'not-judged', why: `this machine did not repeat itself (before != before': ${bb.join(', ')}), not judged` };
   const aa = differs(a, a2, stills);

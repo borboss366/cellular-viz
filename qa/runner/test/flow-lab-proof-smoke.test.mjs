@@ -23,6 +23,10 @@
 // not judged says so in a "# ... not judged" line with the GPU's state at each render's start (gpu_busy, VRAM and GTT
 // in use) and is a SKIP with that reason, never a pass, never a flaky pass. The Mac repeats itself and is the strict
 // gate: each stage's PR shows its Mac run.
+// Mode (the user, 22 Dec, after #564's box run): strict on the Mac (any before/after difference FAILS), advisory on
+// the box (Linux): there any before/after difference is not judged, named with its hashes, never FAIL, never flaky;
+// still, a run with no case compared FAILS on both. process.platform decides, FLOW_LAB_PROOF_MODE=strict|advisory
+// overrides (proofMode() in flow-lab-proof-verdict.mjs); the run's first lines and its summary say which ran.
 // It runs on every PR (the user, 21 Dec): ~6.5 min on the box (four renders a case since #559), ~1.5 min on the Mac.
 // The box's test-pr.sh has no selection by changed files and none was built for this; it stays so until stage 5, when
 // this test goes.
@@ -42,7 +46,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { heavyLock, LOCK_WAIT_MS } from './fixtures/heavy-lock.mjs';
 import { STEPPER, PAGE, FRAMES, STILLS, MORPH_AT, CASES } from './flow-lab-proof-lib.mjs';
-import { verdict, skipReason, gpuState, fmtGpu, llamaSeen } from './flow-lab-proof-verdict.mjs';
+import { verdict, runVerdict, proofMode, skipReason, gpuState, fmtGpu, llamaSeen } from './flow-lab-proof-verdict.mjs';
 
 const atEnd = [];
 after(async () => { for (const f of atEnd.splice(0).reverse()) { try { await f(); } catch {} } });
@@ -144,13 +148,13 @@ const say = msg => console.log(`# flow-lab-proof-smoke: ${msg}`);
 
 test(`Flow Lab net (browser): the stills at frames ${STILLS.join(', ')}, divergenceRMS() and dyeMass() at ${FRAMES}, before (${PINNED.slice(0, 7)}) and after, on this machine`, { timeout: LOCK_WAIT_MS + 1200e3 }, async t => {
   const t0 = Date.now();
-  try { await proof(t, t0); } catch (e) {
+  try { await proof(t, t0, proofMode()); } catch (e) {
     say(`FAILED after ${((Date.now() - t0) / 1000).toFixed(1)} s: ${String(e && e.message || e).split('\n').filter(Boolean).slice(0, 12).join(' | ')}`);
     throw e;
   }
 });
 
-async function proof(t, t0) {
+async function proof(t, t0, { mode, by }) {
   // before: the pinned commit, out of git (never a re-recording)
   assert.match(PINNED, /^[0-9a-f]{40}$/, 'the record names the full sha of the pinned commit');
   try { execFileSync('git', ['cat-file', '-e', `${PINNED}^{commit}`], { cwd: REPO, stdio: 'pipe' }); } catch {
@@ -162,6 +166,7 @@ async function proof(t, t0) {
   execFileSync('sh', ['-c', `git archive "${PINNED}" experiments | tar -x -C "${tmp}"`], { cwd: REPO, stdio: 'pipe' });
   const before = path.join(tmp, 'experiments'), afterDir = path.resolve(process.env.FLOW_LAB_AFTER || path.join(REPO, 'experiments'));
   assert.ok(fs.existsSync(path.join(before, PAGE)), `${PAGE} at ${PINNED.slice(0, 7)}`);
+  say(`mode: ${mode} (${by})${mode === 'advisory' ? ': a before/after difference is not judged here, never FAIL; no case compared still FAILS' : ': any before/after difference FAILS'}`);
   say(`before: ${PINNED.slice(0, 7)} from git archive; after: ${path.relative(REPO, afterDir) || afterDir}`);
 
   const home = qaHome();
@@ -188,8 +193,8 @@ async function proof(t, t0) {
   say(`Chrome ${browser.version()} started at ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 
   // Per case, four renders, interleaved: before, after, before', after'; the verdict (flow-lab-proof-verdict.mjs)
-  // compares only where the machine repeated itself. A case not judged: a "# ... not judged" line and the case's
-  // subtest is SKIP with that reason (counted under "skipped", never under "pass"; the box's test-pr lists every
+  // compares only where the machine repeated itself (in advisory mode a difference is not judged either). A case not
+  // judged: a "# ... not judged" line and the case's subtest is SKIP with that reason (counted under "skipped", never under "pass"; the box's test-pr lists every
   // "# SKIP" line). A run in which no case was compared FAILS.
   const rows = [], unjudged = [];
   say(`${llamaSeen()}; GPU now: ${fmtGpu(gpuState())}`);
@@ -215,7 +220,7 @@ async function proof(t, t0) {
         assert.ok(STILLS.every(f => b.stills[f].lit > 1000), `${label}: the stills show something: ${STILLS.map(f => b.stills[f].lit)}`);
         assert.notEqual(b.stills[STILLS[0]].sha, b.stills[STILLS[2]].sha, `${label}: the picture moves`);
         assert.ok(b.dyeMass > 0, `${label}: dye in the read-back`);
-        const v = verdict({ b, a, b2, a2 }, STILLS);
+        const v = verdict({ b, a, b2, a2 }, STILLS, mode);
         const short = s => JSON.stringify({ stills: Object.fromEntries(STILLS.map(f => [f, s.stills[f].sha.slice(0, 12)])), divergenceRMS: s.divergenceRMS.rms, dyeMass: s.dyeMass });
         if (v.verdict !== 'equal') say(`${c.name}: the four renders: ${ORDER.map(([k, , name]) => `${name} ${short(r[k])}`).join('; ')}`);
         if (v.verdict === 'not-judged') {
@@ -233,6 +238,7 @@ async function proof(t, t0) {
       }
     });
   }
-  say(`${rows.length} of ${CASES.length} cases compared and equal, before ${PINNED.slice(0, 7)} = before' = after = after' (${path.relative(REPO, afterDir) || afterDir})${unjudged.length ? `; NOT JUDGED (this machine did not repeat itself): ${unjudged.join(', ')}` : ''}; ${rows.join('; ')}; ${((Date.now() - t0) / 1000).toFixed(1)} s in all`);
-  assert.ok(unjudged.length < CASES.length, `no case was compared: this machine did not repeat itself on any (${unjudged.join(', ')})`);
+  say(`mode ${mode}: ${rows.length} of ${CASES.length} cases compared and equal, before ${PINNED.slice(0, 7)} = before' = after = after' (${path.relative(REPO, afterDir) || afterDir})${unjudged.length ? `; NOT JUDGED: ${unjudged.join(', ')}` : ''}${rows.length ? `; ${rows.join('; ')}` : ''}; ${((Date.now() - t0) / 1000).toFixed(1)} s in all`);
+  const runFail = runVerdict(unjudged, CASES.length, mode);
+  if (runFail) assert.fail(runFail);
 }
