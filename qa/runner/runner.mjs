@@ -43,6 +43,7 @@ import { dailyConfig, dailyDue, dayOf } from './daily.mjs';
 import { emit, buildEvent } from './events.mjs';
 import { postResult, VIEWER_DEFAULT } from './pr-comment.mjs';
 import { whyFailed } from '../../tools/catalogue-build.mjs';
+import { pagesTouched, sharedTarget, checkFor } from './touched.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -83,7 +84,6 @@ const BUILDS_FILE = path.join(CFG.qaHome, 'qa', 'builds.json');
 const WORK = path.join(CFG.state, 'repo');
 const STATE_FILE = path.join(CFG.state, 'state.json');
 const LOG_FILE = path.join(CFG.state, 'runner.log');
-const PAGE_RE = /^experiments\/(\d\d-[a-z0-9-]+)\.html$/;
 const EXP_FILES = ['experiment.mjs', 'probes.mjs', 'gpu.mjs', 'exp-run.mjs', 'audio.mjs', 'audiocheck.mjs'];   // the measuring code: always this runner's own copy
 fs.mkdirSync(CFG.state, { recursive: true });
 
@@ -247,7 +247,7 @@ async function poll() {
       continue;
     }
     const files = await gh(`pulls/${n}/files?per_page=100`);
-    const pages = [...new Set(files.data.map(f => (f.filename.match(PAGE_RE) || [])[1]).filter(Boolean))];
+    const pages = pagesTouched(files.data, readChecks());   // a fixed page's .html, or a hosted scene's files (touched.mjs)
     const done = latestBuilds().filter(b => b.pr === n && sha.startsWith(String(b.commit || 'x')));
     for (const page of pages) if (!done.some(b => b.page === page)) enqueue({ pr: n, sha, page, branch: pr.head.ref, title: pr.title, at: new Date().toISOString() });
     state.seen[n] = key;
@@ -277,13 +277,8 @@ async function settleLeft(n) {
 }
 
 // ---------- one build ----------
-function checkFor(tree, page) {   // qa/runner/checks.json (trusted, next to this file) or check-NN.mjs by the page number
-  let map = {};
-  try { map = JSON.parse(fs.readFileSync(path.join(here, 'checks.json'), 'utf8')); } catch {}
-  const c = map[page] || { script: `check-${page.slice(0, 2)}.mjs`, args: [] };
-  if (!/^[\w.-]+\.mjs$/.test(c.script)) return null;
-  const p = path.join(tree, 'qa', c.script);
-  return fs.existsSync(p) ? { script: p, args: (c.args || []).map(String) } : null;
+function readChecks() {   // qa/runner/checks.json, trusted, next to this file
+  try { return JSON.parse(fs.readFileSync(path.join(here, 'checks.json'), 'utf8')) || {}; } catch { return {}; }
 }
 const reportPath = dir => path.relative(CFG.qaHome, path.join(dir, 'check.md'));   // e.g. qa/12-mass-gap/checks/2026-10-28-2051/check.md
 function failCheck(dir, rows, mark = '❌') {   // a check.md the builds log can read, for runs that never wrote one
@@ -579,7 +574,7 @@ async function runBuild(job, gate) {
     await must('tar', ['-xf', path.join(tmp, 'checks.tar'), '-C', tree]);
     await must('tar', ['-xf', path.join(tmp, 'pages.tar'), '-C', tree]);
     await makeCatalogue(job.sha, tree);
-    const check = checkFor(tree, job.page);
+    const check = checkFor(tree, job.page, readChecks());
     const fallback = path.join(CFG.qaHome, 'qa', job.page, 'checks', `${stamp}-runner`);
     const nm = path.join(CFG.qaHome, 'qa', 'node_modules');
     if (fs.existsSync(nm)) fs.symlinkSync(nm, path.join(tree, 'qa', 'node_modules'), 'dir');
@@ -593,7 +588,7 @@ async function runBuild(job, gate) {
       }
       await builds('set', '--id', id, '--status', 'running');
       const t0 = Date.now();
-      try { await runShared({ run, tree, page: job.page, dest: fallback, timeoutMs: CFG.sharedMin * 60e3, log }); }
+      try { await runShared({ run, tree, ...sharedTarget(path.join(tree, 'experiments'), job.page), dest: fallback, timeoutMs: CFG.sharedMin * 60e3, log }); }
       catch (e) { log(`shared gates for ${job.page} could not run: ${e.message}`); }
       log(`shared gates for ${job.page} (no own check) took ${((Date.now() - t0) / 60e3).toFixed(1)} min`);
       saveGate(fallback, gate);
@@ -617,7 +612,7 @@ async function runBuild(job, gate) {
     // the shared gates every page gets (#88), still inside this build's GPU lock; their rows join dest/check.md
     if (CFG.shared) {
       const t0 = Date.now();
-      try { await runShared({ run, tree, page: job.page, dest, timeoutMs: CFG.sharedMin * 60e3, log }); }
+      try { await runShared({ run, tree, ...sharedTarget(path.join(tree, 'experiments'), job.page), dest, timeoutMs: CFG.sharedMin * 60e3, log }); }
       catch (e) { log(`shared gates for ${job.page} could not run: ${e.message}`); }
       log(`shared gates for ${job.page} took ${((Date.now() - t0) / 60e3).toFixed(1)} min`);
     }
