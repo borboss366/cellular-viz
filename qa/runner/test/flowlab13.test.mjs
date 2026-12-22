@@ -13,6 +13,7 @@ import { createRequire } from 'node:module';
 import * as SET from '../../../experiments/13-flow-lab-set.mjs';
 import * as RECIPES from '../../../experiments/13-flow-lab-recipes.mjs';
 import * as SHADERS from '../../../experiments/13-flow-lab-shaders.mjs';
+import * as ENGINE from '../../../experiments/13-flow-lab-engine.mjs';
 
 const require = createRequire(import.meta.url);
 const Clock = require('../../../experiments/clock.js');
@@ -115,7 +116,7 @@ function load(src, o = {}) {
     setTimeout: () => 0, clearTimeout() {},
     Clock: { create: () => clock, qaEvents: () => [], beatGain: Clock.beatGain },
     AudioIn: { create: () => audio, qa() {} },
-    FlowLabSet: SET, FlowLabRecipes: RECIPES, FlowLabShaders: SHADERS, __qa: {}, __panic: { calm: r => calm.push(r) }, __panicError: () => panicErrors.push(now) };
+    FlowLabSet: SET, FlowLabRecipes: RECIPES, FlowLabShaders: SHADERS, FlowLabEngine: ENGINE, __qa: {}, __panic: { calm: r => calm.push(r) }, __panicError: () => panicErrors.push(now) };
   ctx.window = ctx;
   const winListeners = new Set();
   ctx.addEventListener = (ev, f, opt) => { const L = { ev, f }; winListeners.add(L); if (opt && opt.signal) opt.signal.addEventListener('abort', () => winListeners.delete(L)); };
@@ -334,7 +335,7 @@ test('flowlab13 page: seeded, capture holds its recipe, errors go to the panic p
   assert.match(PAGE, /<div id="wrap">\s*<canvas id="c"><\/canvas>\s*<div id="hud">/);
   assert.ok(PAGE.includes('<button id="play">'), 'panic.js presses #play in capture');
   assert.ok(MAIN.includes("getContext('webgl2', { antialias: false, alpha: false"));
-  for (const s of ["source: query.get('clock') || 'metronome'", "source: query.get('audio') || 'clock'", 'SET.beatGainOf(metronome, SS.beatKnob, SS.beatGain)', 'window.__panicError', 'checkFramebufferStatus', 'getShaderInfoLog', 'getProgramInfoLog']) assert.ok(MAIN.includes(s), s);
+  for (const s of ["source: query.get('clock') || 'metronome'", "source: query.get('audio') || 'clock'", 'SET.beatGainOf(metronome, SS.beatKnob, SS.beatGain)', 'window.__panicError', 'checkFramebufferStatus', 'getShaderInfoLog', 'getProgramInfoLog']) assert.ok(MAIN.includes(s) || read('13-flow-lab-engine.mjs').includes(s), s);
   // a shader that does not compile, a framebuffer that is not complete: __qa.errors and calm, not a black frame
   const S = load(MAIN, { search: '?preset=kh', gl: { badShader: true } });
   assert.ok(S.threw && /Shader error/.test(S.threw.message)); assert.ok(S.calm.length === 1 && /Shader error/.test(S.calm[0]), JSON.stringify(S.calm));
