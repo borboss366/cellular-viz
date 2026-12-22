@@ -152,7 +152,8 @@
 <script src="audio-in.js"></script>
 <script src="stored.js"></script>
 <!-- the page's own script stays a classic script: its globals (project, F, st, settings, readTarget, obsU, obsN) are
-     what qa/check-13.mjs hooks into. The module below loads the set helpers, the recipes and the shaders first, then runs it. -->
+     what qa/check-13.mjs hooks into (F, readTarget, obsU and obsN now point at the engine's). The module below loads the
+     set helpers, the recipes and the engine (which loads the shaders) first, then runs it. -->
 <script type="text/plain" id="flowMain">
 'use strict';
 const SET = window.FlowLabSet;   // 13-flow-lab-set.mjs
@@ -202,113 +203,14 @@ const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, preserv
 function fail(msg) { hud.textContent = msg; if (errors.length < 20) errors.push(msg); if (window.__panic) window.__panic.calm(msg.split('\n')[0]); throw new Error(msg); }
 if (!gl) fail('WebGL2 is not available in this browser.');
 const glT = SET.trackGL(gl);   // every GL object the page makes, for dispose()
-if (!gl.getExtension('EXT_color_buffer_float')) fail('This GPU cannot render to float textures.');
-gl.getExtension('OES_texture_float_linear');
-function compile(type, src) { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) fail('Shader error:\n' + gl.getShaderInfoLog(sh)); return sh; }
-// the shaders' text: 13-flow-lab-shaders.mjs
-const { FULL_VS, advectFS, PASSES } = window.FlowLabShaders;
-const vsShader = compile(gl.VERTEX_SHADER, FULL_VS);
-function program(fs) {
-  const p = gl.createProgram(); gl.attachShader(p, vsShader); gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) fail('Link error:\n' + gl.getProgramInfoLog(p));
-  const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
-  for (let i = 0; i < n; i++) { const nm = gl.getActiveUniform(p, i).name.replace('[0]', ''); u[nm] = gl.getUniformLocation(p, nm); }
-  return { p, u };
-}
-const P = {
-  mask: program(PASSES.mask),
-  sources: program(PASSES.sources),
-  splat: program(PASSES.splat),
-  advect: program(advectFS(false)),
-  forces: program(PASSES.forces),
-  curl: program(PASSES.curl),
-  vort: program(PASSES.vort),
-  diffuse: program(PASSES.diffuse),
-  divergence: program(PASSES.divergence),
-  pressure: program(PASSES.pressure),
-  gradient: program(PASSES.gradient),
-  display: program(PASSES.display),
-  clear: program(PASSES.clear),
-};
-const emptyVao = gl.createVertexArray();
-
-// 32-bit floats where they can be filtered: half floats flushed faint dye to zero and
-// rounded every step (part of the dye loss QA box measured).
-const F32 = !!gl.getExtension('OES_texture_float_linear');
-function target(w, h) {
-  const t = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D, t);
-  if (F32) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, null);
-  else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
-  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-  const fbo = gl.createFramebuffer();
-  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
-  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) fail(`Framebuffer incomplete (${w}×${h})`);
-  gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
-  return { t, fbo, w, h };
-}
-function maskTarget(w, h) {   // the baked obstacles: R8, nearest
-  const t = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D, t);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, null);
-  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-  const fbo = gl.createFramebuffer();
-  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
-  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) fail(`Framebuffer incomplete (${w}×${h})`);
-  gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
-  return { t, fbo, w, h };
-}
-const pair = (w, h) => { const p = { a: target(w, h), b: target(w, h), w, h }; p.swap = () => { [p.a, p.b] = [p.b, p.a]; }; return p; };
-const F = { simW: 0, simH: 0, dyeW: 0, dyeH: 0 };
-function allocate() {
-  const asp = canvas.width / Math.max(1, canvas.height);
-  const sh = Math.round(settings.res), sw = Math.max(16, Math.round(sh * asp));
-  const dh = Math.min(1080, Math.max(256, canvas.height)), dw = Math.max(16, Math.round(dh * asp));
-  if (F.simW === sw && F.simH === sh && F.dyeW === dw && F.dyeH === dh) return;
-  for (const k of ['vel', 'dye', 'temp', 'pres']) if (F[k]) for (const t of [F[k].a, F[k].b]) { gl.deleteTexture(t.t); gl.deleteFramebuffer(t.fbo); }
-  for (const k of ['div', 'curlT']) if (F[k]) { gl.deleteTexture(F[k].t); gl.deleteFramebuffer(F[k].fbo); }
-  if (F.mask) { gl.deleteTexture(F.mask.t); gl.deleteFramebuffer(F.mask.fbo); }
-  Object.assign(F, { simW: sw, simH: sh, dyeW: dw, dyeH: dh, vel: pair(sw, sh), temp: pair(sw, sh), pres: pair(sw, sh), dye: pair(dw, dh), div: target(sw, sh), curlT: target(sw, sh), mask: maskTarget(sw, sh) });
-  st.massRef = null;
-}
-
-// one full-screen pass into `dst` (a target) with `prog`; set() fills the uniforms
-let obsU = new Float32Array(40), obsS = new Float32Array(40), obsN = 0;
-// the obstacle's radius in direction a: the JS twin of obsR() in HEAD_A (solidAt, the QA split, the wake probe)
-function obsRad(i, a) {
-  const R = obsU[i * 4 + 2] * obsU[i * 4 + 3], [n, rot, amp, ph] = obsS.slice(i * 4, i * 4 + 4);
-  if (n > 1.5 && n < 2.5) {   // a rock, as in obsR()
-    const h = k => { const x = Math.sin(ph * 91.17 + k * 12.9898) * 43758.5453; return x - Math.floor(x); };
-    const N = 9, dA = 2 * Math.PI / N, b = (((a - rot) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI), k = Math.min(Math.floor(b / dA), N - 1), t = b - k * dA;
-    const r0 = 0.78 + 0.34 * h(k), r1 = 0.78 + 0.34 * h((k + 1) % N);
-    const rf = r0 * r1 * Math.sin(dA) / (r0 * Math.sin(t) + r1 * Math.sin(dA - t));
-    return R * rf * (1 + amp * (0.5 * Math.sin(13 * a + ph) + 0.3 * Math.sin(23 * a + 2 * ph) + 0.2 * Math.sin(37 * a + 3 * ph)));
-  }
-  if (n > 2.5) { const k = 2 * Math.PI / n, t = (((a - rot) % k) + k) % k - 0.5 * k; return R * (Math.cos(0.5 * k) / Math.cos(t) * 0.75 + Math.cos(0.5 * k) * 0.25); }
-  if (n > 0.5) return R * (1 + amp * (0.55 * Math.sin(2 * a + ph) + 0.3 * Math.sin(3 * a + 2 * ph) + 0.15 * Math.sin(5 * a + 3 * ph)));
-  return R;
-}
-function pass(prog, dst, set) {
-  gl.useProgram(prog.p);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, dst ? dst.fbo : null);
-  gl.viewport(0, 0, dst ? dst.w : canvas.width, dst ? dst.h : canvas.height);
-  const u = prog.u;
-  if (u.uTexel) gl.uniform2f(u.uTexel, 1 / F.simW, 1 / F.simH);
-  if (u.uAspect) gl.uniform1f(u.uAspect, F.simW / F.simH);
-  if (u.uObs) { gl.uniform4fv(u.uObs, obsU); gl.uniform1i(u.uObsN, obsN); if (u.uObsS) gl.uniform4fv(u.uObsS, obsS); }
-  if (u.uSolidT && F.mask) { gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, F.mask.t); gl.uniform1i(u.uSolidT, 7); }
-  let unit = 0;
-  const tex = (name, t) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t.t); gl.uniform1i(u[name], unit); unit++; };
-  set(u, tex);
-  gl.bindVertexArray(emptyVao);
-  gl.drawArrays(gl.TRIANGLES, 0, 3);
-}
-function splat(field, x, y, value, radius) {
-  pass(P.splat, field.b, (u, tex) => { tex('uTarget', field.a); gl.uniform2f(u.uPoint, x, y); gl.uniform3fv(u.uValue, value); gl.uniform1f(u.uRadius, radius); });
-  field.swap();
-}
+// the fluid (13-flow-lab-engine.mjs): the programs, the targets, the step, the projection, the read-backs
+const fluid = window.FlowLabEngine.createFluid(gl, { fail });
+const { P, pass, target } = fluid;
+const F = fluid.F;
+function allocate() { if (fluid.allocate(canvas.width, canvas.height, settings.res)) st.massRef = null; }
+// this step's obstacles, packed by the engine (qa/check-13.mjs reads them by these names)
+for (const k of ['obsU', 'obsN']) Object.defineProperty(window, k, { get: () => fluid[k], configurable: true });
+function splat(field, x, y, value, radius) { fluid.splat(field, x, y, value, radius); }
 
 // ---------- state: the current recipe, an optional morph, music hooks ----------
 const BEAT_ONE = SET.beatTerms(1);   // every beat term's coefficient at g 1 (all 1)
@@ -385,15 +287,12 @@ function step(dt, eff, L) {
       if (f.type === 'bands') { kh += w; khU += f.U * w; }
       if (f.type === 'buoyancy') { buoy += f.sigma * w; heats.push({ ...f.heat, w, cool: f.cool }); }
     }
-    for (const ob of R.obstacles) obs.push([ob.x, ob.y, ob.r, w, ob.sides || 0, ob.rot || 0, ob.amp || 0, ob.phase || 0]);
+    for (const ob of R.obstacles) obs.push({ x: ob.x, y: ob.y, r: ob.r, w, sides: ob.sides || 0, rot: ob.rot || 0, amp: ob.amp || 0, phase: ob.phase || 0 });
   }
   if (inflowW > 0) { inflowU /= inflowW; openRight = 1; }
   if (kh > 0) khU /= kh;
-  obsN = Math.min(10, obs.length); obsU = new Float32Array(40); obsS = new Float32Array(40);
-  obs.slice(0, 10).forEach((o, i) => { obsU.set(o.slice(0, 4), i * 4); obsS.set(o.slice(4, 8), i * 4); });
   const walls = inflowW > 0.5 ? [0, 0, 1, 1] : [1, 1, 1, 1];
   const time = st.simTime;
-  pass(P.mask, F.mask, () => {});   // the obstacles, once per step
 
   // sources (dye and heat), stronger on the kick when the recipe says so; all dye in one pass
   const T = st.T || BEAT_ONE, pulse = 1 + 2.5 * (st.kickPulse * T.pulse), srcS = [], srcC = [];
@@ -406,69 +305,21 @@ function step(dt, eff, L) {
       for (let k = 0; k < 6; k++) { srcS.push((k + 0.5) / 6, y, 0.012, 0); srcC.push(...c.map(v => v * amt * 0.6)); }
     } else { srcS.push(s.x, s.y, s.r * s.r, 0); srcC.push(...c.map(v => v * amt)); }
   }
-  const nSrc = Math.min(24, srcS.length / 4);
-  if (nSrc) {
-    const S4 = new Float32Array(96), C3 = new Float32Array(72); S4.set(srcS.slice(0, 96)); C3.set(srcC.slice(0, 72));
-    pass(P.sources, F.dye.b, (u, tex) => { tex('uTarget', F.dye.a); gl.uniform4fv(u.uS, S4); gl.uniform3fv(u.uC, C3); gl.uniform1i(u.uN, nSrc); });
-    F.dye.swap();
-  }
-  for (const h of heats) if (st.sourcesOn) splat(F.temp, h.x, h.y, [h.rate * h.w * dt * (1 + 4 * (st.kickPulse * T.pulse)), 0, 0], h.r * h.r);
-
-  // forces → advect velocity → vorticity confinement → diffusion → projection
-  pass(P.forces, F.vel.b, (u, tex) => {
-    tex('uVel', F.vel.a); tex('uTemp', F.temp.a);
-    gl.uniform1f(u.uDt, dt); gl.uniform1f(u.uWind, wind * (1 + st.speedPulse * T.speed)); gl.uniform1f(u.uNoiseScale, params.noiseScale);
-    gl.uniform1f(u.uOct, Math.round(params.octaves)); gl.uniform1f(u.uTime, time); gl.uniform1f(u.uSeed, params.seed);
-    gl.uniform1f(u.uBuoy, buoy); gl.uniform1f(u.uKH, kh); gl.uniform1f(u.uKHU, khU);
-    gl.uniform1f(u.uInflow, Math.min(1, inflowW)); gl.uniform1f(u.uU, inflowU);
-    gl.uniform1f(u.uCurlEng, Math.min(1, curlEng)); gl.uniform1f(u.uCurlSpeed, wind * (1 + 1.5 * (st.speedPulse * T.speed)));
-    gl.uniform4fv(u.uLock, lock); gl.uniform1f(u.uLockS, Math.sin(Math.PI * st.beats));   // sin 2π f t with f = BPM/120
-  });
-  F.vel.swap();
-  // engine B alone: the field is already exactly divergence-free and wall-tight, so it is not
-  // advected or projected (that only bent it away from the curl field)
-  const pureCurl = curlEng >= 0.999;
-  if (!pureCurl) {
-    pass(P.advect, F.vel.b, (u, tex) => { tex('uVel', F.vel.a); tex('uSrc', F.vel.a); gl.uniform1f(u.uDt, dt); gl.uniform1f(u.uDiss, params.velDissipation); gl.uniform1i(u.uIsVel, 1); gl.uniform4fv(u.uWalls, walls); });
-    F.vel.swap();
-  }
-  const curlK = pureCurl ? 0 : params.curl * (1 + 2 * (st.curlBurst * T.curl));
-  if (curlK > 0) {
-    pass(P.curl, F.curlT, (u, tex) => tex('uVel', F.vel.a));
-    pass(P.vort, F.vel.b, (u, tex) => { tex('uVel', F.vel.a); tex('uCurl', F.curlT); gl.uniform1f(u.uDt, dt); gl.uniform1f(u.uCurlK, curlK); });
-    F.vel.swap();
-  }
-  if (params.viscosity > 0) {
-    const alpha = params.viscosity * dt;   // ν in cells²/s
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, F.vel.a.fbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, F.div.fbo);
-    gl.blitFramebuffer(0, 0, F.simW, F.simH, 0, 0, F.simW, F.simH, gl.COLOR_BUFFER_BIT, gl.NEAREST);   // b = u before diffusion
-    for (let i = 0; i < 12; i++) { pass(P.diffuse, F.vel.b, (u, tex) => { tex('uX', F.vel.a); tex('uB', F.div); gl.uniform1f(u.uAlpha, alpha); }); F.vel.swap(); }
-  }
-  if (!pureCurl) project(st.iters = itersNow(params), walls, openRight); else st.iters = 0;
-  st.walls = walls; st.openRight = openRight;
-
-  // dye and temperature ride on the projected velocity
-  // the dye: with mixFade the pass whose fade grows on a grey mix (made the first time a recipe asks for it)
-  const mixK = params.mixFade > 0 ? params.mixFade : 0, ADV = mixK ? (P.advectMix || (P.advectMix = program(advectFS(true)))) : P.advect;
-  pass(ADV, F.dye.b, (u, tex) => { tex('uVel', F.vel.a); tex('uSrc', F.dye.a); gl.uniform1f(u.uDt, dt); gl.uniform1f(u.uDiss, params.dissipation); gl.uniform1i(u.uIsVel, 0); gl.uniform4fv(u.uWalls, walls); if (mixK) gl.uniform1f(u.uMixFade, mixK); });
-  F.dye.swap();
   const cool = heats.length ? heats.reduce((s, h) => s + h.cool * h.w, 0) : 1;
-  pass(P.advect, F.temp.b, (u, tex) => { tex('uVel', F.vel.a); tex('uSrc', F.temp.a); gl.uniform1f(u.uDt, dt); gl.uniform1f(u.uDiss, cool); gl.uniform1i(u.uIsVel, 0); gl.uniform4fv(u.uWalls, walls); });
-  F.temp.swap();
+  st.iters = curlEng >= 0.999 ? 0 : itersNow(params);
+
+  // the engine: mask, sources, heat, forces → advect velocity → vorticity confinement → diffusion → projection → dye and
+  // temperature; the projection through this page's global `project` (qa/check-13.mjs wraps it)
+  fluid.step({ dt, time, obstacles: obs, walls, openRight, sources: { S: srcS, C: srcC },
+    heats: st.sourcesOn ? heats.map(h => ({ x: h.x, y: h.y, amount: h.rate * h.w * dt * (1 + 4 * (st.kickPulse * T.pulse)), r2: h.r * h.r })) : [],
+    forces: { wind: wind * (1 + st.speedPulse * T.speed), noiseScale: params.noiseScale, octaves: Math.round(params.octaves), seed: params.seed,
+      buoy, kh, khU, inflowW, U: inflowU, curlEng, curlSpeed: wind * (1 + 1.5 * (st.speedPulse * T.speed)), lock, lockS: Math.sin(Math.PI * st.beats) },
+    velDissipation: params.velDissipation, curl: params.curl * (1 + 2 * (st.curlBurst * T.curl)), viscosity: params.viscosity, iters: st.iters,
+    omega: settings.omega, mixFade: params.mixFade, dissipation: params.dissipation, cool }, (i, w, o) => project(i, w, o));
+  st.walls = walls; st.openRight = openRight;
   st.simTime += dt; st.steps++;
 }
-function project(iters, walls, openRight) {
-  pass(P.divergence, F.div, (u, tex) => { tex('uVel', F.vel.a); gl.uniform4fv(u.uWalls, walls); });
-  // warm start from the full previous pressure (it was scaled by 0.8)
-  // red-black SOR: red cells from black neighbours, then black from the new red (ω ≈ 1.85);
-  // far faster than Jacobi at the same pass count (QA box: Jacobi left 10–42 %)
-  for (let i = 0; i < iters; i++) for (const parity of [0, 1]) {
-    pass(P.pressure, F.pres.b, (u, tex) => { tex('uP', F.pres.a); tex('uDiv', F.div); gl.uniform1f(u.uOpenRight, openRight); gl.uniform1f(u.uParity, parity); gl.uniform1f(u.uOmega, settings.omega); });
-    F.pres.swap();
-  }
-  pass(P.gradient, F.vel.b, (u, tex) => { tex('uP', F.pres.a); tex('uVel', F.vel.a); gl.uniform4fv(u.uWalls, walls); });
-  F.vel.swap();
-}
+function project(iters, walls, openRight) { fluid.project(iters, walls, openRight, settings.omega); }
 
 // ---------- music → flow ----------
 // amp: 1 for a hit on a confident clock (the beat weight w for the clock's hits, 1 - w for the music's own onsets in
@@ -497,12 +348,7 @@ function onHit(h, eff, amp = 1, rnd = SET.rngAt(eff.params.seed, h.lane, Math.ro
 }
 
 // ---------- QA read-backs ----------
-function readTarget(t) {
-  const out = new Float32Array(t.w * t.h * 4);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo);
-  gl.readPixels(0, 0, t.w, t.h, gl.RGBA, gl.FLOAT, out);
-  return out;
-}
+function readTarget(t) { return fluid.readTarget(t); }
 // the display pass: onto the canvas (dst null), or into a target (the long-run log's small copy of the frame)
 function drawDisplay(dst, eff, uKick, uHat) {
   pass(P.display, dst, (u, tex) => { tex('uDye', F.dye.a); gl.uniform1f(u.uKick, uKick); gl.uniform1f(u.uHat, uHat);
@@ -542,41 +388,9 @@ function qaLogFrame(now, eff, uKick, uHat) {
   QL.log.push(e); if (QL.log.length > SET.QALOG.MAX) QL.log.shift();
   QL.last = now; QL.frames = 0; QL.steps = st.steps; QL.dropped = st.dropped || 0;
 }
-function solidAt(x, y) {   // uv
-  for (let i = 0; i < obsN; i++) {
-    const [ox, oy, , w] = obsU.slice(i * 4, i * 4 + 4), dx = (x - ox) * F.simW / F.simH, dy = y - oy;
-    if (w > 0.02 && Math.hypot(dx, dy) < obsRad(i, Math.atan2(dy, dx))) return true;
-  }
-  return false;
-}
-function divergenceRMS() {
-  pass(P.divergence, F.div, (u, tex) => { tex('uVel', F.vel.a); gl.uniform4fv(u.uWalls, st.walls || [1, 1, 1, 1]); });
-  const d = readTarget(F.div), v = readTarget(F.vel.a);
-  // split as VIZ QA asked: next to an obstacle (within 4 cells), next to an open edge (inflow /
-  // outflow, within 4 cells), and the rest of the fluid
-  const acc = { all: [0, 0], far: [0, 0], obstacle: [0, 0], edge: [0, 0] };
-  let sp = 0, n = 0;
-  const open = st.walls && st.walls[0] < 0.5;
-  const near = (x, y, k) => { for (const [dx, dy] of [[k, 0], [-k, 0], [0, k], [0, -k], [k, k], [-k, -k], [k, -k], [-k, k]]) if (solidAt(x + dx / F.simW, y + dy / F.simH)) return true; return false; };
-  for (let j = 1; j < F.simH - 1; j++) for (let i = 1; i < F.simW - 1; i++) {
-    const x = (i + 0.5) / F.simW, y = (j + 0.5) / F.simH;
-    if (solidAt(x, y) || near(x, y, 1)) continue;
-    if (open && i >= F.simW - 2) continue;   // the outflow ghost column
-    const k = (j * F.simW + i) * 4, d2 = d[k] * d[k];
-    const cls = obsN && (near(x, y, 2) || near(x, y, 4)) ? 'obstacle' : open && (i < 5 || i > F.simW - 7) ? 'edge' : 'far';
-    acc.all[0] += d2; acc.all[1]++; acc[cls][0] += d2; acc[cls][1]++;
-    sp += Math.hypot(v[k], v[k + 1]); n++;
-  }
-  const mean = sp / Math.max(1, n), rms = Math.sqrt(acc.all[0] / Math.max(1, acc.all[1]));
-  const split = Object.fromEntries(Object.entries(acc).map(([k, [s, c]]) => [k, { cells: c, rel: c ? Math.sqrt(s / c) / Math.max(1e-9, mean) : null }]));
-  return { rms, meanSpeed: mean, rel: rms / Math.max(1e-9, mean), cells: n, iters: st.iters, split };
-}
-function dyeMass() { const d = readTarget(F.dye.a); let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] + d[i + 1] + d[i + 2]; return s / (F.dyeW * F.dyeH); }
-function probe(x, y) {
-  const px = new Float32Array(4), i = Math.min(F.simW - 1, Math.floor(x * F.simW)), j = Math.min(F.simH - 1, Math.floor(y * F.simH));
-  gl.bindFramebuffer(gl.FRAMEBUFFER, F.vel.a.fbo); gl.readPixels(i, j, 1, 1, gl.RGBA, gl.FLOAT, px);
-  return { u: px[0], v: px[1] };
-}
+function divergenceRMS() { return fluid.divergenceRMS(st.walls, st.iters); }
+function dyeMass() { return fluid.dyeMass(); }
+function probe(x, y) { return fluid.probe(x, y); }
 function sheddingHz(clock = 't') {   // zero crossings of the wake's sideways velocity over the last 10 s (real time; 'ts' = sim time)
   const tEnd = st.wake.length ? st.wake[st.wake.length - 1].t : 0, w = st.wake.filter(p => p.t > tEnd - 10);
   if (w.length < 20) return null;
@@ -785,8 +599,7 @@ function dispose() {
   if (gpuTimer.active) { try { gl.endQuery(timerExt.TIME_ELAPSED_EXT); } catch (e) {} }
   gpuTimer.q = []; gpuTimer.active = null;
   glT.disposeAll();
-  for (const k of Object.keys(F)) if (typeof F[k] === 'object') F[k] = null;
-  F.simW = F.simH = F.dyeW = F.dyeH = 0;
+  fluid.dispose();
   return glT.counts();
 }
 listen(window, 'pagehide', e => { if (!(e && e.persisted)) dispose(); });   // not when kept in the back-forward cache
@@ -832,10 +645,10 @@ raf = requestAnimationFrame(frame);
 <script type="module">
 import * as SET from './13-flow-lab-set.mjs';
 import * as RECIPES from './13-flow-lab-recipes.mjs';
-import * as SHADERS from './13-flow-lab-shaders.mjs';
+import * as ENGINE from './13-flow-lab-engine.mjs';
 window.FlowLabSet = SET;
 window.FlowLabRecipes = RECIPES;
-window.FlowLabShaders = SHADERS;
+window.FlowLabEngine = ENGINE;
 const main = document.createElement('script');
 main.textContent = document.getElementById('flowMain').textContent;
 document.body.appendChild(main);   // runs now, as a classic script, before DOMContentLoaded (panic.js's capture start)
