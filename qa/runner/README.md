@@ -144,6 +144,10 @@ The unit holds no logic, so a change to `test-pr.sh` arrives with `update-runner
   puts `$HOME/node-26/bin` first on the PATH, as the container sees `$HOME`. `TEST_PR_NODE_DIR` in the env file
   points elsewhere. Every comment has a `- node: v26.x (V8 14.x)` line; a `v22` there means the container did not
   find Node 26 and the tests ran on the old node.
+- A test that skips itself (`ok N - <case> # SKIP <reason>`: the browser net's "not judged" cases, #559) is named in
+  the comment with its reason, one line each, cut at 300 characters with `...`, the first 30 then `and N more`
+  (`qa/runner/skips.mjs`, from RUNNER_HOME like `flaky.mjs`). The skips listed are the first run's, except a browser
+  test file whose retry alone decided the PASS: its skips are the retry's. No skips: no list.
 - A run by hand while the timer runs one exits 2: they share `/tmp/test-pr`, so `test-pr.sh` takes a lock first.
 - One heavy thing at a time (docs/TEAMS.md "The gate must mean something", step 2): the test run holds the box's GPU
   lock (`GPU_LOCK`, the runner's builds and `qa/gpu-lock.sh` take the same one), so a page build and the browser

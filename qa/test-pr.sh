@@ -12,8 +12,9 @@
 # when the PR's head moved during the run (that commit is untested: the next run takes it). A failing browser test
 # (a *-smoke.test.mjs file) runs once more, alone: passing then gives PASS (n flaky: <test>), named and counted in
 # ~/.cache/cellular-viz-runner/flaky.tsv (3 retries in a week = a finding); failing twice is FAIL. Nothing is retried
-# silently (docs/TEAMS.md "The gate must mean something"). The only skips are the user's, in SKIP_TESTS below, and
-# every result comment names them with the reason. Nothing is posted for a PR
+# silently (docs/TEAMS.md "The gate must mean something"). The only skipped files are the user's, in SKIP_TESTS below,
+# and every result comment names them with the reason; a test that skips itself ("ok N - <case> # SKIP <reason>", the
+# browser net's "not judged" cases, #559) is named in the comment with its reason too. Nothing is posted for a PR
 # the guard refuses or a run that never started. TEST_PR_POST=0 prints the comment instead of posting it.
 # It never takes the PR from an argument. Like the runner (guard rail 2 in runner.mjs) it only runs a PR that is open,
 # whose head branch is in this repo (no forks) and whose author is on RUNNER_AUTHORS (runner.env, default borboss366),
@@ -139,6 +140,7 @@ cd "$DIR" || exit 2
 FAIL=0
 echo "== node --check qa/runner/*.mjs qa/*.mjs"
 CHECKED=0; SYNTAX_BAD=""; COUNTS=""; NOTOK=""; FLAKY=""; NFLAKY=0; FINDINGS=""; AGAIN_FAILED=""; RETRY=0
+SKIPLIST=""; SKIP_FROM_RETRY=0
 for f in qa/runner/*.mjs qa/*.mjs; do
   [ -f "$f" ] || continue
   CHECKED=$((CHECKED + 1))
@@ -167,10 +169,12 @@ else
   UNIT=""; SMOKE=""
   for f in $TESTS; do case "$f" in *-smoke.test.mjs) SMOKE="$SMOKE $f" ;; *) UNIT="$UNIT $f" ;; esac; done
   OUT=$(mktemp)
+  # where each browser test file's TAP starts in $OUT, and the retries' TAP files: for the list of skipped tests
+  SPANS=$(mktemp); RETRIED=$(mktemp)
   RC=0
   # the TAP tails (# tests, # pass, # fail …, one per node run) are summed below; failing tests are listed before them
   if [ -n "$UNIT" ]; then node --test --test-reporter=tap $UNIT > "$OUT" 2>&1 || RC=1; fi
-  for f in $SMOKE; do echo "-- browser test, alone: $f"; node --test --test-reporter=tap "$f" >> "$OUT" 2>&1 || RC=1; done
+  for f in $SMOKE; do echo "-- browser test, alone: $f"; echo "$f $(( $(wc -l < "$OUT") + 1 ))" >> "$SPANS"; node --test --test-reporter=tap "$f" >> "$OUT" 2>&1 || RC=1; done
   # failures, skipped tests with their reason ("ok N - name # SKIP why"), the real corpus's "corpus:" lines
   # (ids and numbers only, corpus.test.mjs checks that)
   grep -E '^not ok|# SKIP|^ *# corpus: ' "$OUT" | sed 's/^ *//'
@@ -216,10 +220,11 @@ else
       grep -E '^ *# ' "$ROUT" | grep -vE '^ *# (Subtest:|tests |suites |pass |fail |cancelled |skipped |todo |duration_ms )' | sed 's/^ *//' | head -n 80
       if [ $RRC -eq 0 ]; then echo "   passed alone: $f"
       else echo "   failed again: $f"; grep -E '^ *not ok' "$ROUT" | sed 's/^ *//' | head -n 10; AGAIN_OK=0; AGAIN_FAILED="$AGAIN_FAILED $f"; fi
-      rm -f "$ROUT"
+      printf '%s\t%s\n' "$f" "$ROUT" >> "$RETRIED"   # kept until the list of skipped tests is made below
     done
     if [ $RETRY = 1 ] && [ $AGAIN_OK = 1 ]; then
       FAIL=0
+      SKIP_FROM_RETRY=1
       NFLAKY=$(printf '%s\n' "$FAILING" | grep -c .)
       # joined with " | ": a test name can hold "; " (clock-shared-smoke's does), so ";" read as two tests (#356)
       FLAKY=$(printf '%s\n' "$FAILING" | cut -f2- | awk 'NF { if (n++) printf " | "; printf "%s", $0 }')
@@ -231,7 +236,12 @@ else
     fi
     rm -f "$FAILS"
   fi
-  rm -f "$OUT"
+  # the tests that skipped themselves, named in the comment with their reason (#559): from the first run, except a
+  # file whose retry decided the PASS: its skips are the retry's, the run the result stands on (as the flaky list)
+  if [ $SKIP_FROM_RETRY = 1 ]; then SKIPLIST=$(node "$HERE/runner/skips.mjs" list "$OUT" "$SPANS" "$RETRIED" 2>/dev/null)
+  else SKIPLIST=$(node "$HERE/runner/skips.mjs" list "$OUT" 2>/dev/null); fi
+  while IFS="$(printf '\t')" read -r _ t; do rm -f "$t"; done < "$RETRIED"
+  rm -f "$OUT" "$SPANS" "$RETRIED"
   gpu_unlock   # the retries above ran under the lock too; the test set's merge and the comment below need no GPU
   echo "GPU lock released"
 fi
@@ -317,6 +327,12 @@ BODY=$(mktemp)
   echo "- node: $NODE_LINE"
   if [ -n "$SKIPPED" ]; then echo "- not run here (SKIP_TESTS, $SKIP_WHY):$SKIPPED"; fi
   if [ -n "$TS_LINE" ]; then echo "$TS_LINE"; fi
+  if [ -n "$SKIPLIST" ]; then
+    echo "- not judged: skipped by the test itself (the case: its reason, the first 30):"
+    echo '```'
+    echo "$SKIPLIST"
+    echo '```'
+  fi
   if [ -n "$FLAKY" ]; then
     echo "- retried alone and passed (flaky, counted): $FLAKY"
     printf '%s\n' "$FINDINGS" | grep '^finding: ' | sed 's/^/- **/; s/$/**/'

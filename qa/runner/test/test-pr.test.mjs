@@ -132,3 +132,41 @@ test('test-pr: the honest retry (TEAMS.md step 4): browser tests only, each file
   assert.match(sh, /grep '\^finding: '/, 'a finding goes into the comment');
   assert.doesNotMatch(sh, /--test-skip-pattern|SKIP_SMOKE|\bskip\b.*smoke/i, 'no test is skipped');
 });
+
+// #559 ending b (the user, 22 Dec): the comment names the cases the browser net did not judge, case and reason, not
+// only "skipped N". The script's own lines run here in sh: the list made from a TAP file, then the comment's part.
+test('test-pr: the comment names every skipped test with its reason (the first 30); no skips, no list and no heading', () => {
+  const sh = fs.readFileSync(SH, 'utf8');
+  const make = sh.slice(sh.indexOf('  if [ $SKIP_FROM_RETRY = 1 ]; then SKIPLIST='), sh.indexOf('  while IFS='));
+  const from = sh.indexOf('  if [ -n "$SKIPLIST" ]; then'), part = sh.slice(from, sh.indexOf('\n  fi\n', from) + 5);
+  assert.ok(make.includes('skips.mjs') && part.includes('echo "$SKIPLIST"'), 'the two pieces were found');
+  assert.ok(sh.indexOf('SKIPLIST=$(node "$HERE/runner/skips.mjs"') < sh.indexOf('rm -f "$OUT" "$SPANS" "$RETRIED"'), 'made before the TAP is removed');
+  assert.ok(from > sh.indexOf('BODY=$(mktemp)') && from < sh.indexOf('gh pr comment'), 'and it is in the comment');
+  assert.match(sh, /echo "\$f \$\(\( \$\(wc -l < "\$OUT"\) \+ 1 \)\)" >> "\$SPANS"; node --test --test-reporter=tap "\$f" >> "\$OUT"/, 'where each browser file starts');
+  assert.match(sh, /AGAIN_OK = 1 \]; then\s+FAIL=0\s+SKIP_FROM_RETRY=1/, 'the retry\'s skips only when the retry decided the PASS');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'test-pr-skips-'));
+  const comment = (tap, pre = 'SKIP_FROM_RETRY=0') => {
+    const OUT = path.join(dir, 'out.tap');
+    fs.writeFileSync(OUT, tap);
+    const r = spawnSync('sh', ['-c', `HERE='${QA}'; OUT='${OUT}'; SPANS='${dir}/spans'; RETRIED='${dir}/retried'; SKIPLIST=""; ${pre}\n${make}\n{\n${part}\n}`], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout;
+  };
+  try {
+    const why = 'this machine did not repeat itself (after != after\': the still at frame 60, divergenceRMS(), dyeMass(); after\' is the odd render, the other equals before), not judged';
+    const tap = ['TAP version 13', 'ok 1 - ink', `ok 2 - kh # SKIP ${why}; stills 60/300/600: before 56b415/dcb783/4ff51f | after' 3a3f54/17cc23/4ea5c4; GPU at each start: busy 54%, VRAM 209 MB, GTT 75 MB`,
+      'ok 3 - vortex', '# tests 3', '# pass 2', '# skipped 1', ''].join('\n');
+    const c = comment(tap);
+    assert.match(c, /^- not judged: skipped by the test itself \(the case: its reason, the first 30\):\n```\nkh: this machine did not repeat itself/);
+    assert.ok(c.includes(`kh: ${why}; stills 60/300/600`), 'the reason as the test wrote it');
+    assert.match(c, /\.\.\.\n```\n$/, 'a long line cut with "..."');
+    assert.doesNotMatch(c, /ink|vortex/, 'only the skipped');
+    // the retry decided the PASS: the retried file's skips are the retry's
+    fs.writeFileSync(path.join(dir, 'spans'), 'qa/runner/test/a-smoke.test.mjs 1\n');
+    fs.writeFileSync(path.join(dir, 'a.tap'), 'ok 1 - kh # SKIP the retry\'s reason\n');
+    fs.writeFileSync(path.join(dir, 'retried'), `qa/runner/test/a-smoke.test.mjs\t${dir}/a.tap\n`);
+    assert.equal(comment(tap, 'SKIP_FROM_RETRY=1'), "- not judged: skipped by the test itself (the case: its reason, the first 30):\n```\nkh: the retry's reason\n```\n");
+    // no skips: nothing at all
+    assert.equal(comment('TAP version 13\nok 1 - ink\n# tests 1\n# skipped 0\n'), '');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
