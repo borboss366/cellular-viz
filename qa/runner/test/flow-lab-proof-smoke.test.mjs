@@ -226,7 +226,7 @@ async function proof(t, t0) {
         }
         assert.equal(v.verdict, 'equal', `${label}: ${v.why} (${PINNED.slice(0, 7)}'s stills byte for byte, ${b.stills[STILLS[0]].size.join('x')}; divergenceRMS() and dyeMass() at frame ${FRAMES})`);
         rows.push(`${c.name}: rms ${b.divergenceRMS.rms.toExponential(3)} mass ${b.dyeMass.toFixed(4)} ${((Date.now() - tc) / 1000).toFixed(1)} s`);
-        say(`${c.name}: before = before' = after = after' ${JSON.stringify({ stills: Object.fromEntries(STILLS.map(f => [f, b.stills[f].sha.slice(0, 12)])), divergenceRMS: b.divergenceRMS.rms, dyeMass: b.dyeMass })}`);
+        say(`${c.name}: before = before' = after = after' ${short(b)}`);
       } catch (e) {
         say(`${c.name}: FAILED: ${String(e && e.message || e).split('\n').filter(Boolean).slice(0, 12).join(' | ')}`);
         throw e;

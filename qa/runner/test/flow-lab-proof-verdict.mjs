@@ -46,7 +46,8 @@ function gpuDevice(root) {
   for (const c of cards) { const d = path.join(root, c, 'device'); if (fs.existsSync(path.join(d, 'gpu_busy_percent'))) return d; }
   return null;
 }
-const readNum = f => { try { const n = Number(fs.readFileSync(f, 'utf8').trim()); return Number.isFinite(n) ? n : null; } catch { return null; } };
+// an empty read is "unknown" (null, printed '?'), never 0: Number('') is 0
+const readNum = f => { try { const s = fs.readFileSync(f, 'utf8').trim(), n = s ? Number(s) : NaN; return Number.isFinite(n) ? n : null; } catch { return null; } };
 
 /** gpu_busy_percent and the GPU memory in use, or null where sysfs has no such GPU (the Mac). */
 export function gpuState(root = '/sys/class/drm') {

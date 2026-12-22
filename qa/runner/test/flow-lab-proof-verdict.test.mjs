@@ -48,6 +48,10 @@ test('the GPU state and llama-server, read from given folders', () => {
     assert.deepEqual(gpuState(path.join(t, 'drm')), { busy: 97, vramMB: 512, gttMB: 3000 });
     assert.equal(fmtGpu(gpuState(path.join(t, 'drm'))), 'busy 97%, VRAM 512 MB, GTT 3000 MB');
     assert.equal(gpuState(path.join(t, 'none')), null);
+    fs.writeFileSync(path.join(dev, 'gpu_busy_percent'), '');   // an empty read is unknown, not 0
+    fs.writeFileSync(path.join(dev, 'mem_info_vram_used'), '\n');
+    assert.deepEqual(gpuState(path.join(t, 'drm')), { busy: null, vramMB: null, gttMB: 3000 });
+    assert.equal(fmtGpu(gpuState(path.join(t, 'drm'))), 'busy ?%, VRAM ? MB, GTT 3000 MB');
     assert.equal(fmtGpu(null), 'no GPU state here');
 
     const proc = path.join(t, 'proc');
