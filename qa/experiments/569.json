@@ -1,0 +1,166 @@
+{
+  "version": 1,
+  "id": "13-flow-lab",
+  "page": "scene",
+  "note": "Flow Lab, stage 6 (docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_ENGINE.md): the controls. The three show-set entries with their map (fader4.fade), each at the middle (nothing touched: the frozen records hold it call for call, frozen-flow-lab.test.mjs), every range at its bottom (all0), at its top (all1) and the wild corner (swirl, energy, beat, wind, size, speed at the top; thick, fade at the bottom), held through ?qaControls, 120 s each on the metronome. Gated: no errors, a finite field, the frame time; divergence after the projection reported. The full ends run (every range alone and all together, six recipes, ~5 h) is qa/check-13-ends.mjs on the box by hand (the user's Q3).",
+  "params": {
+    "s": "13-flow-lab",
+    "capture": "1",
+    "beatKnob": "1",
+    "clock": "metronome",
+    "audio": "clock"
+  },
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 120,
+  "variants": [
+    {
+      "name": "ink",
+      "params": {
+        "recipe": "ink",
+        "map": "fader4.fade"
+      }
+    },
+    {
+      "name": "ink-all0",
+      "params": {
+        "recipe": "ink",
+        "map": "fader4.fade",
+        "qaControls": "energy:0,fade:0,curl:0,wind:0,size:0,colour:0,thick:0,exposure:0,speed:0",
+        "beatGain": "0"
+      }
+    },
+    {
+      "name": "ink-all1",
+      "params": {
+        "recipe": "ink",
+        "map": "fader4.fade",
+        "qaControls": "energy:1,fade:1,curl:1,wind:1,size:1,colour:1,thick:1,exposure:1,speed:1",
+        "beatGain": "3"
+      }
+    },
+    {
+      "name": "ink-wild",
+      "params": {
+        "recipe": "ink",
+        "map": "fader4.fade",
+        "qaControls": "curl:1,energy:1,wind:1,size:1,speed:1,thick:0,fade:0",
+        "beatGain": "3"
+      }
+    },
+    {
+      "name": "vortex",
+      "params": {
+        "recipe": "vortex",
+        "map": "fader4.fade"
+      }
+    },
+    {
+      "name": "vortex-all0",
+      "params": {
+        "recipe": "vortex",
+        "map": "fader4.fade",
+        "qaControls": "energy:0,fade:0,curl:0,wind:0,size:0,colour:0,thick:0,exposure:0,speed:0",
+        "beatGain": "0"
+      }
+    },
+    {
+      "name": "vortex-all1",
+      "params": {
+        "recipe": "vortex",
+        "map": "fader4.fade",
+        "qaControls": "energy:1,fade:1,curl:1,wind:1,size:1,colour:1,thick:1,exposure:1,speed:1",
+        "beatGain": "3"
+      }
+    },
+    {
+      "name": "vortex-wild",
+      "params": {
+        "recipe": "vortex",
+        "map": "fader4.fade",
+        "qaControls": "curl:1,energy:1,wind:1,size:1,speed:1,thick:0,fade:0",
+        "beatGain": "3"
+      }
+    },
+    {
+      "name": "kh",
+      "params": {
+        "recipe": "kh",
+        "map": "fader4.fade"
+      }
+    },
+    {
+      "name": "kh-all0",
+      "params": {
+        "recipe": "kh",
+        "map": "fader4.fade",
+        "qaControls": "energy:0,fade:0,curl:0,wind:0,size:0,colour:0,thick:0,exposure:0,speed:0",
+        "beatGain": "0"
+      }
+    },
+    {
+      "name": "kh-all1",
+      "params": {
+        "recipe": "kh",
+        "map": "fader4.fade",
+        "qaControls": "energy:1,fade:1,curl:1,wind:1,size:1,colour:1,thick:1,exposure:1,speed:1",
+        "beatGain": "3"
+      }
+    },
+    {
+      "name": "kh-wild",
+      "params": {
+        "recipe": "kh",
+        "map": "fader4.fade",
+        "qaControls": "curl:1,energy:1,wind:1,size:1,speed:1,thick:0,fade:0",
+        "beatGain": "3"
+      }
+    }
+  ],
+  "values": {
+    "pageErrors": "__qa.errors ? __qa.errors.length : -1",
+    "nonFinite": "(() => { const { F, readTarget } = __qa.flow; let n = 0; for (const t of [F.vel.a, F.dye.a, F.temp.a]) { const a = readTarget(t); for (let i = 0; i < a.length; i++) if (!Number.isFinite(a[i])) n++; } return n; })()",
+    "divRel": "__qa.divergenceRMS().rel"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.pageErrors",
+      "equals": 0,
+      "name": "the page reports no error (__qa.errors)"
+    },
+    {
+      "metric": "value.nonFinite",
+      "equals": 0,
+      "name": "velocity, dye and temperature all finite after 2 min"
+    },
+    {
+      "metric": "value.divRel",
+      "max": 0.5,
+      "report": true,
+      "name": "divergence left after the projection (rms / mean speed)"
+    },
+    {
+      "metric": "frameMs.p95",
+      "max": 16.8,
+      "name": "frame time p95 (check-13's 1080p gate)"
+    }
+  ],
+  "shared": {
+    "variants": [
+      "ink",
+      "kh"
+    ]
+  },
+  "record": {
+    "stills": 1
+  },
+  "debug": {
+    "console": true
+  }
+}
