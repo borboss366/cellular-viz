@@ -361,7 +361,8 @@ export function createStepper() {
   function camera(S, b, dB, dt, knob, t, w) {
     const k = 1 - Math.exp(-dt / 0.35);
     if (st.reach === null) { st.reach = S.reach; st.center = S.mid.slice(); st.az = 0.35 + 0.4 * (rnd(3) - 0.5); }
-    st.reach += (S.reach - st.reach) * k; st.center = lerp3(st.center, S.mid, k);
+    // a shape that grows pulls the camera back quickly, one that shrinks lets it drift in
+    st.reach += (S.reach - st.reach) * (S.reach > st.reach ? 1 - Math.exp(-dt / 0.1) : k); st.center = lerp3(st.center, S.mid, 1 - Math.exp(-dt / 0.15));
     const rate = orbitOf(knob) * 2 * Math.PI / 32;
     if (!st.dive) st.az += rate * dB;
     if (st.lastDive === null) st.lastDive = b;
