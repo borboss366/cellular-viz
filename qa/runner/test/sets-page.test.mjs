@@ -22,7 +22,8 @@ test('cards: one per catalogue scene; a missing still or line is null (a plain c
   assert.deepEqual([own.still, own.line, own.seen, own.title], [null, null, false, 'X']);
   assert.deepEqual(P.cards({ scenes: [{ id: '41-y', page: 'scene.html' }] })[0].title, '41-y', 'no title: the id');
   const flow = cs.find(c => c.id === '13-flow-lab');
-  assert.deepEqual(flow.choices, [{ name: 'preset', values: ['ink', 'kh', 'vortex'] }]);
+  // Flow Lab on the host with no controls declared yet (its stage 6 declares them): its recipe is picked as a fixed page's
+  assert.deepEqual(flow.choices, [{ name: 'recipe', values: ['vortex', 'kh', 'ink', 'plume', 'rocks', 'curl'] }]);
   assert.deepEqual(cs.find(c => c.id === '24-paint-pour').choices, [], 'single listed values are not a choice');
   assert.deepEqual(cs.find(c => c.layout === 'host').choices, [], 'a hosted scene\'s typed options are not edited here');
 });
@@ -48,8 +49,8 @@ test('previewUrl: every catalogue scene on the metronome, muted, no audio input,
     for (const [k, v] of Object.entries(c.query)) if (!(k in P.PREVIEW_RIG)) assert.equal(p.get(k), String(v), `${c.id}: its own ${k}`);
   }
   const flow = P.cards(CAT).find(c => c.id === '13-flow-lab');
-  const p = new URLSearchParams(P.previewUrl(flow, { preset: 'ink', clock: 'shared', relay: '1', in: 'BlackHole' }).split('?')[1]);
-  assert.deepEqual([p.get('preset'), p.get('clock'), p.get('relay'), p.has('in')], ['ink', 'metronome', '0', false], 'an entry\'s options never undo the rig');
+  const p = new URLSearchParams(P.previewUrl(flow, { recipe: 'ink', clock: 'shared', relay: '1', in: 'BlackHole' }).split('?')[1]);
+  assert.deepEqual([p.get('recipe'), p.get('clock'), p.get('relay'), p.has('in')], ['ink', 'metronome', '0', false], 'an entry\'s options never undo the rig');
 });
 
 test('the model: add (twice), remove, move, dirty; the loaded entry objects are kept as they are', () => {
@@ -76,22 +77,26 @@ test('the model: add (twice), remove, move, dirty; the loaded entry objects are 
 test('setOption: a fixed page\'s listed value only, on that entry only; null back to the default', () => {
   const m = P.createModel(CAT);
   const hodge = { s: '16-hodge-kaleidoscope', map: { fader4: 'dive' } };
-  m.load({ name: 'home', scenes: [{ s: '13-flow-lab', options: { preset: 'ink' } }, hodge] });
-  assert.equal(m.setOption(0, 'preset', 'nope'), false);
+  m.load({ name: 'home', scenes: [{ s: '13-flow-lab', options: { recipe: 'ink' } }, hodge] });
+  assert.equal(m.setOption(0, 'recipe', 'nope'), false);
   assert.equal(m.setOption(0, 'other', 'ink'), false);
-  assert.equal(m.setOption(1, 'preset', 'ink'), false, 'a hosted scene: nothing to pick');
-  assert.ok(m.setOption(0, 'preset', 'vortex'));
-  assert.deepEqual(m.entries[0].entry, { s: '13-flow-lab', options: { preset: 'vortex' } });
+  assert.equal(m.setOption(1, 'variant', 'k3'), false, 'a scene with declared controls: nothing to pick');
+  assert.ok(m.setOption(0, 'recipe', 'vortex'));
+  assert.deepEqual(m.entries[0].entry, { s: '13-flow-lab', options: { recipe: 'vortex' } });
   assert.equal(m.entries[1].entry, hodge, 'the other entry untouched');
-  assert.ok(m.setOption(0, 'preset', null));
+  assert.ok(m.setOption(0, 'recipe', null));
   assert.deepEqual(m.entries[0].entry, { s: '13-flow-lab' });
+  // an entry saved with the old name (Flow Lab's preset, before stage 5): a pick writes the new name, the old one goes
+  m.load({ name: 'home', scenes: [{ s: '13-flow-lab', options: { preset: 'ink' } }] });
+  assert.ok(m.setOption(0, 'recipe', 'kh'));
+  assert.deepEqual(m.entries[0].entry, { s: '13-flow-lab', options: { recipe: 'kh' } });
 });
 
 test('read-only (a pin): nothing changes and nothing is dirty', () => {
   const m = P.createModel(CAT);
   m.load({ name: 'home', scenes: [{ s: '32-crab-walk' }, { s: '13-flow-lab' }] }, { readOnly: true });
   assert.equal(m.readOnly, true);
-  assert.deepEqual([m.add('32-crab-walk'), m.remove(0), m.move(0, 1), m.setOption(1, 'preset', 'ink'), m.clear(), m.setMap(0, { knob1: 'x' })], [false, false, false, false, false, false]);
+  assert.deepEqual([m.add('32-crab-walk'), m.remove(0), m.move(0, 1), m.setOption(1, 'recipe', 'ink'), m.clear(), m.setMap(0, { knob1: 'x' })], [false, false, false, false, false, false]);
   assert.equal(m.entries.length, 2); assert.equal(m.dirty, false);
 });
 

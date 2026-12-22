@@ -2,8 +2,8 @@
 // experiments/13-flow-lab-engine.mjs against a stand-in WebGL2, with no page. Three things: allocate and dispose leave
 // no GL object behind; a step with no forces keeps a still fluid still; the mask has a solid where an obstacle is given.
 //
-// The stand-in cannot run the shaders, so "still" is checked on the wiring, not on the shaders' arithmetic (the browser
-// net, flow-lab-proof-smoke.test.mjs, has the real pixels): each texture is either zero or written. A target starts
+// The stand-in cannot run the shaders, so "still" is checked on the wiring, not on the shaders' arithmetic (the real
+// pixels and divergence are qa/check-13.mjs's, on the box's GPU): each texture is either zero or written. A target starts
 // zero (texImage2D with no data, then clear); a pass writes its target as written when a field it samples is written
 // (the mask, uSolidT, is geometry, not a field) or when the pass adds something of its own (a splat's value, a source's
 // colour, a force); otherwise zero. A blit copies the state; a read-back gives 0 for zero and 1 for written.

@@ -31,11 +31,13 @@ export function cards(catalogue) {
     id: c.id, title: c.title || c.id, line: typeof c.line === 'string' && c.line ? c.line : null,
     still: typeof c.still === 'string' && c.still ? c.still : null, seen: c.seen === true,
     layout: c.layout, page: c.page, query: c.query || {},
-    // a fixed page's listed values (Flow Lab's preset): the one option the page lets you pick
+    // a fixed page's listed values: the one option the page lets you pick; the same for a hosted scene that declares no
+    // controls yet (Flow Lab's recipe, until its stage 6)
     options: Array.isArray(c.options) ? c.options : [],
     // stage 5: the declared controls a hosted scene's map places (null: none declared, a fixed layout)
     controls: Array.isArray(c.controls) ? c.controls : null,
-    choices: c.layout === 'fixed' ? (c.options || []).filter(o => Array.isArray(o.values) && o.values.length > 1).map(o => ({ name: o.name, values: o.values.slice() })) : [],
+    choices: c.layout === 'fixed' || !Array.isArray(c.controls) ? (c.options || []).filter(o => Array.isArray(o.values) && o.values.length > 1).map(o => ({ name: o.name, values: o.values.slice() })) : [],
+    oldOptions: c.oldOptions && typeof c.oldOptions === 'object' ? { ...c.oldOptions } : {},
   }));
 }
 
@@ -92,12 +94,14 @@ export function createModel(catalogue) {
       if (readOnly || i < 0 || i >= entries.length || j < 0 || j >= entries.length || i === j) return false;
       const [e] = entries.splice(i, 1); entries.splice(j, 0, e); return true;
     },
-    // a fixed page's listed value (or null for its default); a new object for that entry only, the rest kept as loaded
+    // a listed value (or null for its default) of a scene with choices; a new object for that entry only, the rest kept as loaded
     setOption(i, opt, value) {
       if (readOnly || !entries[i]) return false;
       const card = byId.get(entries[i].entry.s), c = card && card.choices.find(x => x.name === opt);
       if (!c || (value !== null && !c.values.includes(value))) return false;
       const old = entries[i].entry, options = { ...(old.options || {}) };
+      // an old name of this option (an entry saved before the scene renamed it: Flow Lab's preset) goes with the pick
+      for (const [was, now] of Object.entries(card.oldOptions || {})) if (now === opt) delete options[was];
       if (value === null) delete options[opt]; else options[opt] = value;
       const next = { ...old };
       if (Object.keys(options).length) next.options = options; else delete next.options;

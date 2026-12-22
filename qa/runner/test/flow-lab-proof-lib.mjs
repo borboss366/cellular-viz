@@ -1,9 +1,11 @@
-// The two nets of Flow Lab's split (docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_ENGINE.md, "The proof, zero tolerance"; stage 1):
-// what frozen-flow-lab.test.mjs (node, a recording stand-in WebGL2) and flow-lab-proof-smoke.test.mjs (headless
-// Chrome, the GPU) share, so both drive the page the same way: the cases, and the stepped time.
+// Flow Lab's node net (docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_ENGINE.md, "The proof, zero tolerance"; stage 1; on the scene
+// host since stage 5): what frozen-flow-lab.test.mjs drives the hosted scene with: the cases, and the stepped time.
+// Until stage 5 a browser net (flow-lab-proof-smoke.test.mjs, headless Chrome on the GPU) shared these; it retired with
+// the old page (the user, 22 Dec: the frozen records replace it), and STEPPER's Chrome branch below is kept as it was,
+// so the node net's time is stepped by the same text that made the old page's record.
 //
-// STEPPER is one source text, run as the first script of the page in both nets (node: in the page's vm context;
-// Chrome: Playwright's addInitScript), so the two nets step time, timers and frames by the same code:
+// STEPPER is one source text, run as the first script of the page (node: in the page's vm context), so time, timers
+// and frames are stepped by the same code:
 //   - performance.now() and AudioContext.currentTime are a clock that moves only when the test steps it, 1000/60 ms a
 //     frame from T0; Date.now() and performance.timeOrigin follow it from a fixed epoch;
 //   - setTimeout / setInterval fire when a step passes their time (panic.js's Play press under ?capture=1 is a

@@ -1,7 +1,7 @@
 {
- "about": "Every slot URL of the show set, made by slot.js/set.js on main at 4a3b70c (before sets by name) from experiments/set.json with this sha256. qa/runner/test/sets.test.mjs: the default load gives the same, byte for byte, while set.json is unchanged.",
+ "about": "Every slot URL of the show set, made by slot.js/set.js on main at 4a3b70c (before sets by name) from experiments/set.json with this sha256. qa/runner/test/sets.test.mjs: the default load gives the same, byte for byte, while set.json is unchanged. Flow Lab's three entries since its stage 5 (docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_ENGINE.md): scene.html?…&s=13-flow-lab&recipe=<name> in place of 13-flow-lab.html?…&preset=<name>, every other byte as made at 4a3b70c; setJsonSha256 is set.json's after that change.",
  "commit": "4a3b70c",
- "setJsonSha256": "503a562a8dc39796ca890fbf2432c7fa710eb8d1f829c700c0de917e1725041a",
+ "setJsonSha256": "4290fcf9c59d3a16dda7067be69423a72e2c1d25a17d3c03d797b46aa31f6ed8",
  "urls": {
   "A": [
    {
@@ -58,15 +58,15 @@
    },
    {
     "scene": "Flow Lab ink",
-    "url": "13-flow-lab.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&preset=ink&curlKnob=2&fadeKnob=3&windKnob=4"
+    "url": "scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&s=13-flow-lab&recipe=ink&curlKnob=2&fadeKnob=3&windKnob=4"
    },
    {
     "scene": "Flow Lab vortex",
-    "url": "13-flow-lab.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&preset=vortex&curlKnob=2&fadeKnob=3"
+    "url": "scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&s=13-flow-lab&recipe=vortex&curlKnob=2&fadeKnob=3"
    },
    {
     "scene": "Flow Lab kh",
-    "url": "13-flow-lab.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&preset=kh&curlKnob=2&fadeKnob=3"
+    "url": "scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=1&s=13-flow-lab&recipe=kh&curlKnob=2&fadeKnob=3"
    },
    {
     "scene": "Octopus in Boots",
@@ -132,15 +132,15 @@
    },
    {
     "scene": "Flow Lab ink",
-    "url": "13-flow-lab.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=5&preset=ink&curlKnob=6&fadeKnob=7&windKnob=8"
+    "url": "scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=5&s=13-flow-lab&recipe=ink&curlKnob=6&fadeKnob=7&windKnob=8"
    },
    {
     "scene": "Flow Lab vortex",
-    "url": "13-flow-lab.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=5&preset=vortex&curlKnob=6&fadeKnob=7"
+    "url": "scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=5&s=13-flow-lab&recipe=vortex&curlKnob=6&fadeKnob=7"
    },
    {
     "scene": "Flow Lab kh",
-    "url": "13-flow-lab.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=5&preset=kh&curlKnob=6&fadeKnob=7"
+    "url": "scene.html?clock=shared&audio=line&in=BlackHole&capture=1&beatKnob=5&s=13-flow-lab&recipe=kh&curlKnob=6&fadeKnob=7"
    },
    {
     "scene": "Octopus in Boots",
@@ -206,15 +206,15 @@
    },
    {
     "scene": "Flow Lab ink",
-    "url": "13-flow-lab.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=1&preset=ink&curlKnob=2&fadeKnob=3&windKnob=4"
+    "url": "scene.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=1&s=13-flow-lab&recipe=ink&curlKnob=2&fadeKnob=3&windKnob=4"
    },
    {
     "scene": "Flow Lab vortex",
-    "url": "13-flow-lab.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=1&preset=vortex&curlKnob=2&fadeKnob=3"
+    "url": "scene.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=1&s=13-flow-lab&recipe=vortex&curlKnob=2&fadeKnob=3"
    },
    {
     "scene": "Flow Lab kh",
-    "url": "13-flow-lab.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=1&preset=kh&curlKnob=2&fadeKnob=3"
+    "url": "scene.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=1&s=13-flow-lab&recipe=kh&curlKnob=2&fadeKnob=3"
    },
    {
     "scene": "Octopus in Boots",
@@ -280,15 +280,15 @@
    },
    {
     "scene": "Flow Lab ink",
-    "url": "13-flow-lab.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=5&preset=ink&curlKnob=6&fadeKnob=7&windKnob=8"
+    "url": "scene.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=5&s=13-flow-lab&recipe=ink&curlKnob=6&fadeKnob=7&windKnob=8"
    },
    {
     "scene": "Flow Lab vortex",
-    "url": "13-flow-lab.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=5&preset=vortex&curlKnob=6&fadeKnob=7"
+    "url": "scene.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=5&s=13-flow-lab&recipe=vortex&curlKnob=6&fadeKnob=7"
    },
    {
     "scene": "Flow Lab kh",
-    "url": "13-flow-lab.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=5&preset=kh&curlKnob=6&fadeKnob=7"
+    "url": "scene.html?clock=shared&audio=line&in=USB%20AUDIO&capture=1&beatKnob=5&s=13-flow-lab&recipe=kh&curlKnob=6&fadeKnob=7"
    },
    {
     "scene": "Octopus in Boots",

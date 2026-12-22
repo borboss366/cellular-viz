@@ -61,7 +61,7 @@ test('sets routes: a bad set is refused whole with every problem, never half-sav
   try {
     await s.call('PUT', '/api/sets/home', HOME);
     const before = fs.readFileSync(path.join(s.sets, 'home.json'), 'utf8');
-    let r = await s.call('PUT', '/api/sets/home', { name: 'home', scenes: [{ s: 'nope' }, { s: '13-flow-lab', map: { knob1: 'x' } }] });
+    let r = await s.call('PUT', '/api/sets/home', { name: 'home', scenes: [{ s: 'nope' }, { s: '11-riemann-show', map: { knob1: 'x' } }] });
     assert.equal(r.status, 400); assert.equal(r.json.problems.length, 2); assert.match(r.json.problems.join('\n'), /"nope" is not a scene[\s\S]*a fixed scene takes no map/);
     r = await s.call('PUT', '/api/sets/home', '{not json');
     assert.equal(r.status, 400); assert.deepEqual(r.json.problems, ['not JSON']);

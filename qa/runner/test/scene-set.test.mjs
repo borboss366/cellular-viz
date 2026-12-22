@@ -192,7 +192,9 @@ test('set.json is valid and its URLs are right: each scene with ?clock=shared&au
   // scene 8 (27 Nov): 18 Little Bang 2 (#326) as "Little Bang Tunnel"; on the scene host since 8 Dec
   // (scene.html?s=18-little-bang-2, stage 2; frozen-bang2.test.mjs holds this entry's own query)
   assert.deepEqual(set.scenes.map(s => s.page), ['scene.html', 'scene.html', '24-paint-pour.html', '11-riemann-show.html', '27-eq-calibrate.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html',
-    'scene.html', '13-flow-lab.html', '13-flow-lab.html', '13-flow-lab.html', 'scene.html', 'scene.html']);
+    'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html']);
+  // scenes 14-16: 13 Flow Lab ink, vortex and kh, on the scene host since its brief's stage 5 (scene.html?s=13-flow-lab
+  // with ?recipe=; frozen-flow-lab.test.mjs holds the three entries' own queries against the old page's record)
   // scene 9 (27 Nov): 29 Neon Tunnel part 1 (#330), added before its audition on the user's word; speed 2, turn 3, colour 4; part 3 (29 Nov): change 4, colour moved to a button
   // on the scene host since 8 Dec (scene.html?s=29-neon-tunnel, stage 2; frozen-neon.test.mjs holds this entry's own query)
   // scene 10 (1 Dec): 26 Lattice Gas, promoted from the test set by the user after its promotion run passed with the
@@ -217,7 +219,7 @@ test('set.json is valid and its URLs are right: each scene with ?clock=shared&au
   const extra = ['&beatKnob=1&s=16-hodge-kaleidoscope&map=fader4.dive', '&beatKnob=1&s=06-lenia-effects&lights=1&map=', '&beatKnob=1&beatFx=0&pulseKnob=2&pulse=1&tilt=0&tiltKnob=3&bleedKnob=4', '&beatKnob=1&scene=ribbon', '&kick=1', '&beatKnob=1&s=16-neon-lines&map=knob2.shapeRate', '&beatKnob=1&s=28-aurora&map=', '&beatKnob=1&s=18-little-bang-2&map=', '&beatKnob=1&s=29-neon-tunnel&map=',
     '&beatKnob=1&s=26-lattice-gas&map=knob1.splash_knob2.mix', '&beatKnob=1&s=30-glyph-rain&map=',
     '&beatKnob=1&s=32-crab-walk&map=', '&beatKnob=1&s=31-gauge-lattice&map=',
-    '&beatKnob=1&preset=ink&curlKnob=2&fadeKnob=3&windKnob=4', '&beatKnob=1&preset=vortex&curlKnob=2&fadeKnob=3', '&beatKnob=1&preset=kh&curlKnob=2&fadeKnob=3',
+    '&beatKnob=1&s=13-flow-lab&recipe=ink&curlKnob=2&fadeKnob=3&windKnob=4', '&beatKnob=1&s=13-flow-lab&recipe=vortex&curlKnob=2&fadeKnob=3', '&beatKnob=1&s=13-flow-lab&recipe=kh&curlKnob=2&fadeKnob=3',
     '&beatKnob=1&s=34-octopus-boots&map=',
     '&beatKnob=1&s=33-sushi-factory&map='];
   const urls = set.scenes.map(s => SetLib.buildUrl(set, s));
@@ -279,9 +281,16 @@ test('set.js windowFeatures: an even diagonal of the available screen at the con
 
 test('set.js: per-scene query overrides and removes defaults, encodes values; bad pages and bad sets are refused', () => {
   const set = { version: 1, defaults: { clock: 'shared', audio: 'line', in: 'BlackHole', capture: '1' }, scenes: [] };
-  assert.equal(SetLib.buildUrl(set, { page: '13-flow-lab.html', query: { in: 'Scarlett 2i2', audio: null, bpm: 128 } }),
-    '13-flow-lab.html?clock=shared&in=Scarlett%202i2&capture=1&bpm=128');
-  assert.equal(SetLib.buildUrl({ version: 1 }, { page: '13-flow-lab.html' }), '13-flow-lab.html');
+  assert.equal(SetLib.buildUrl(set, { page: '24-paint-pour.html', query: { in: 'Scarlett 2i2', audio: null, bpm: 128 } }),
+    '24-paint-pour.html?clock=shared&in=Scarlett%202i2&capture=1&bpm=128');
+  assert.equal(SetLib.buildUrl({ version: 1 }, { page: '24-paint-pour.html' }), '24-paint-pour.html');
+  // a page that moved onto the scene host (SetLib.MOVED): an old line opens the hosted scene, its query as it is (the
+  // scene reads its old options itself: Flow Lab's ?preset=, frozen-flow-lab.test.mjs's old entry)
+  assert.equal(SetLib.buildUrl(set, { page: '13-flow-lab.html', query: { preset: 'ink', curlKnob: '2', fadeKnob: '3', windKnob: '4' } }),
+    'scene.html?clock=shared&audio=line&in=BlackHole&capture=1&s=13-flow-lab&preset=ink&curlKnob=2&fadeKnob=3&windKnob=4');
+  // with no *Knob params it is a hosted entry and gets the empty ?map= (the scene's own layout), which a scene without
+  // CONTROLS ignores (host/map.js resolveMap): it reads the page's knob defaults, 2 3 4
+  assert.equal(SetLib.buildUrl({ version: 1 }, { page: '13-flow-lab.html' }), 'scene.html?s=13-flow-lab&map=');
   for (const page of ['../secret.html', 'https://x.example/a.html', 'sub/a.html', 'a.js', '']) assert.throws(() => SetLib.buildUrl(set, { page }), /not a page/);
   assert.deepEqual(SetLib.validate({ version: 1, scenes: [{ page: '13-flow-lab.html' }] }), []);
   const bad = SetLib.validate({ version: 2, defaults: { 'bad key': 1, x: {} }, window: { width: 10 }, scenes: [{ page: '../x.html', query: [] }, null] });

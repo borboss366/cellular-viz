@@ -38,8 +38,10 @@ test('stored: every localStorage key a show page reads is listed, and nothing re
   const conductor = src('clock-conductor.html');
   assert.match(conductor, /<script src="stored\.js"><\/script>\s*<script src="pin-line\.js"><\/script>\s*<script src="midi-controller\.js">/);
   assert.doesNotMatch(conductor, /getItem\(/, 'the conductor reads stored values only through StoredLib');
-  for (const [f, re] of [['audition.html', /StoredLib\.read\(storage, STORE/], ['13-flow-lab.html', /StoredLib\.read\(localStorage, 'flowlab\.saved'\)/], ['midi-controller.js', /root\.StoredLib\.read\(storage, PAGE_KEY\)/]]) assert.match(src(f), re, f);
-  assert.doesNotMatch(src('audition.html'), /getItem\(/); assert.doesNotMatch(src('13-flow-lab.html'), /localStorage\.getItem/);
+  // (13-flow-lab.html read flowlab.saved through the check until Flow Lab moved onto the scene host, stage 5 of its
+  // brief: the hosted scene has no saved looks; the key's check stays listed for what old storage holds)
+  for (const [f, re] of [['audition.html', /StoredLib\.read\(storage, STORE/], ['midi-controller.js', /root\.StoredLib\.read\(storage, PAGE_KEY\)/]]) assert.match(src(f), re, f);
+  assert.doesNotMatch(src('audition.html'), /getItem\(/); assert.doesNotMatch(src('13-flow-lab.mjs'), /localStorage|flowlab\.saved/);
   // every getItem in the pages and the host (whatever the key: a name, a constant, a variable) is one of the known
   // checked reads; a new one fails here until it is checked and listed (review #532)
   const files = [...fs.readdirSync(EXP).filter(f => /\.(html|js|mjs)$/.test(f)), ...fs.readdirSync(path.join(EXP, 'host')).filter(f => /\.(js|mjs)$/.test(f)).map(f => `host/${f}`)];

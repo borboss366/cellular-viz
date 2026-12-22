@@ -143,6 +143,19 @@ what the user can do, so their proof is different.
   here or in its own pull request straight after, not hidden in the
   port: it changes pictures, so it cannot share a proof with a move.
 
+**Stage 5: built (22 Dec, the pull request "Flow Lab, stage 5: on the
+scene host").** `experiments/13-flow-lab.mjs` with its own HOST;
+`13-flow-lab.html` deleted; `frozen-flow-lab.test.mjs` holds the hosted
+scene to the old page's record (`fixtures/frozen/flow-lab.json`) in
+every case, and to its own (`flow-lab-host.json`); the browser pixel
+net retired. The user's rulings of 22 Dec: Morph and 🎲 are the host's
+two triggers (Z, X); the recipe buttons, sliders, Save and Copy are
+gone as UI (their values stay address options); `recipe=` takes a
+name only; drag to stir stays; the recipe is the host's detail
+choice; old options (`preset=`, the three knobs) are read in the
+scene's HOST, `set.js` (MOVED) and `sets.mjs` (the catalogue's
+`oldOptions`). No CONTROLS until stage 6. The hitch is still open.
+
 ### Stage 6: the controls
 
 Declared as `CONTROLS`, mapped in the set entries, as every hosted

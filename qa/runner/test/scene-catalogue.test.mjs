@@ -90,11 +90,16 @@ test('scene-stills takes its scenes from the catalogue made now, and writes no c
   assert.doesNotMatch(src, /readFileSync\([^)]*scenes\.json/, 'never the file on disk');
 });
 
-test('nothing in trash/ is in the catalogue; the four pages not on the host are "fixed"', () => {
+test('nothing in trash/ is in the catalogue; the three pages not on the host are "fixed"', () => {
   const trashed = fs.readdirSync(path.join(ROOT, 'trash'), { recursive: true }).filter(f => /\.(mjs|html)$/.test(f)).map(f => path.basename(f).replace(/\.(mjs|html)$/, ''));
   assert.ok(trashed.length > 0);
   for (const t of trashed) assert.ok(!ids.has(t), `${t} is in trash/`);
-  assert.deepEqual(CAT.scenes.filter(s => s.layout === 'fixed').map(s => s.id).sort(), ['11-riemann-show', '13-flow-lab', '24-paint-pour', '27-eq-calibrate']);
+  assert.deepEqual(CAT.scenes.filter(s => s.layout === 'fixed').map(s => s.id).sort(), ['11-riemann-show', '24-paint-pour', '27-eq-calibrate']);
+  // Flow Lab, on the host since its brief's stage 5: one scene for three show lines (its adapter's title), the recipe as
+  // a listed option, its old option name, no controls until stage 6
+  const flow = CAT.scenes.find(s => s.id === '13-flow-lab');
+  assert.deepEqual([flow.layout, flow.page, flow.query, flow.title, flow.controls, flow.seen, flow.oldOptions], ['host', 'scene.html', { s: '13-flow-lab' }, 'Flow Lab', null, true, { preset: 'recipe' }]);
+  assert.deepEqual(flow.options, [{ name: 'recipe', type: 'text', values: ['vortex', 'kh', 'ink', 'plume', 'rocks', 'curl'], default: 'vortex' }]);
 });
 
 // a copy of the tree the script reads (experiments/ and tools/), in a temp folder, for what the box does on main
