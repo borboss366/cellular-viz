@@ -15,7 +15,7 @@
 //   size   a recipe whose beat drops no splat: kh's nudge width; vortex, plume and curl's source (and heat) radius
 //   swirl  the pure curl engine (curl): the noise scale
 //   thick  the pure curl engine: the noise octaves
-import { RANGES, PRESETS } from './13-flow-lab-recipes.mjs';
+import { RANGES, PRESETS, hex } from './13-flow-lab-recipes.mjs';
 
 // the factors the music file and the scene read (st.C); NONE changes nothing (x * 1, x + 0)
 export const NONE = Object.freeze({ E: 1, kU: 1, khK: 1, srcR: 1, nudgeW: 1, P: 1, lockP: 1, clear: 0 });
@@ -41,7 +41,6 @@ export function hueTurn(c, a) {
   const m = [cs + k, k - r3, k + r3, k + r3, cs + k, k - r3, k - r3, k + r3, cs + k];
   return [0, 1, 2].map(i => Math.max(0, Math.min(1, m[3 * i] * c[0] + m[3 * i + 1] * c[1] + m[3 * i + 2] * c[2])));
 }
-const hexRGB = h => { const n = parseInt(h.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; };
 
 // this frame's blend (eff: { params, palette, ... }) with the controls' values ({ name: 0..1 | null }) on it.
 // R: the current recipe (what it has decides the meanings); palShift: the palette button's presses.
@@ -51,7 +50,9 @@ export function apply(eff, R, values = {}, palShift = 0) {
   const sh = shapeOf(R), p = { ...eff.params }, C = { ...NONE };
   const v = n => unit(values[n]), S = n => 2 * v(n) - 1;
   if (v('energy') !== null) C.E = Math.pow(3, S('energy'));
-  if (v('fade') !== null) { const f = Math.pow(4, S('fade')); p.dissipation = clampTo('dissipation', p.dissipation * f); p.mixFade = clampTo('mixFade', p.mixFade * f); }
+  // fade: the dye's dissipation only. The mix pass fades a grey mix at uDiss * (1 + uMixFade * w) (advectFS), so the
+  // grey mix's fade already moves with it, the ratio to a clean colour's kept (review #569: scaling mixFade too squared it)
+  if (v('fade') !== null) p.dissipation = clampTo('dissipation', p.dissipation * Math.pow(4, S('fade')));
   if (v('curl') !== null) {
     if (sh.pureCurl) p.noiseScale = clampTo('noiseScale', p.noiseScale * Math.pow(2, S('curl')));
     else p.curl = clampTo('curl', p.curl * Math.pow(3, S('curl')));
@@ -80,7 +81,7 @@ export function apply(eff, R, values = {}, palShift = 0) {
   // the palette: the palette button's recipe's colours, then the colour knob's turn (new dye only)
   let palette = eff.palette;
   const k = ((palShift % PALETTE_ORDER.length) + PALETTE_ORDER.length) % PALETTE_ORDER.length;
-  if (k) { const own = Math.max(0, PALETTE_ORDER.indexOf(R && R.name)); palette = PRESETS[PALETTE_ORDER[(own + k) % PALETTE_ORDER.length]].palette.map(hexRGB); }
+  if (k) { const own = Math.max(0, PALETTE_ORDER.indexOf(R && R.name)); palette = PRESETS[PALETTE_ORDER[(own + k) % PALETTE_ORDER.length]].palette.map(hex); }
   if (v('colour') !== null && S('colour') !== 0) { const a = Math.PI * S('colour'); palette = palette.map(c => hueTurn(c, a)); }
   return { params: p, palette, C };
 }

@@ -103,10 +103,11 @@ test('resolveSet: the show set comes back as it is; a named set in set.json form
   assert.deepEqual(r.window, SHOW.window);
   assert.deepEqual(r.scenes.map(s => s.name), ['Crab Walk', 'Hodge Kaleidoscope', 'Flow Lab ink', 'Lenia Effects']);
   // Flow Lab on the host with its controls (its brief's stage 6): the old option name (preset) written under its new one
-  // (recipe); the show line with the same recipe gives its name and its map (the entry has none), not knobs
-  assert.deepEqual([r.scenes[2].query, r.scenes[2].map], [{ s: '13-flow-lab', recipe: 'ink' }, { fader4: 'fade' }], 'Flow Lab ink: recipe, the show line\'s map');
+  // (recipe); the show line with the same recipe gives its name, never its map (review #569: no map is the scene's own
+  // layout, as the sets page shows it), and no knobs
+  assert.deepEqual([r.scenes[2].query, r.scenes[2].map], [{ s: '13-flow-lab', recipe: 'ink' }, undefined], 'Flow Lab ink: recipe, no map of the show line\'s');
   assert.deepEqual(resolveSet({ name: 'home', scenes: [{ s: '13-flow-lab', options: { recipe: 'vortex' } }] }, { catalogue: CAT, show: SHOW }).scenes[0],
-    { name: 'Flow Lab vortex', page: 'scene.html', query: { s: '13-flow-lab', recipe: 'vortex' }, map: { fader4: 'fade' } }, 'the new name: the same');
+    { name: 'Flow Lab vortex', page: 'scene.html', query: { s: '13-flow-lab', recipe: 'vortex' } }, 'the new name: the same');
   assert.deepEqual(resolveSet({ name: 'home', scenes: [{ s: '13-flow-lab', options: { recipe: 'kh' }, map: { knob1: 'speed' } }] }, { catalogue: CAT, show: SHOW }).scenes[0].map, { knob1: 'speed' }, 'the entry\'s own map wins');
   assert.deepEqual(checkSet({ name: 'home', scenes: [{ s: '13-flow-lab', map: { knob2: 'curl', fader4: 'speed' } }] }, CAT), [], 'a map is checked as any hosted scene\'s (the 10th range on a fader: VIRTUAL 12)');
   assert.match(checkSet({ name: 'home', scenes: [{ s: '13-flow-lab', map: { knob2: 'swirl' } }] }, CAT).join('\n'), /declares no such control/, 'by the control\'s id (curl), not its label');
@@ -118,7 +119,8 @@ test('resolveSet: the show set comes back as it is; a named set in set.json form
   for (const sl of ['A', 'B']) {
     const at = name => showUrls[sl].find(x => x.scene === name).url;
     assert.equal(homeUrls[sl][1].url, at('Hodge Kaleidoscope'), `${sl}: Hodge with its map`);
-    assert.equal(homeUrls[sl][2].url, at('Flow Lab ink'), `${sl}: Flow Lab ink`);
+    // Flow Lab ink with no map: the scene's own layout (?map= empty), not the show line's fader4.fade
+    assert.equal(homeUrls[sl][2].url, at('Flow Lab ink').replace('map=fader4.fade', 'map='), `${sl}: Flow Lab ink, its own layout`);
     assert.equal(homeUrls[sl][3].url, at('Lenia Effects'), `${sl}: Lenia Effects`);
     assert.equal(homeUrls[sl][0].url, at('Crab Walk'), `${sl}: Crab Walk`);
   }
@@ -277,5 +279,37 @@ test('sets: no examples or tests name people, tracks or artists: the sets are ho
   for (const f of [path.join(EX, 'sets.mjs'), fileURLToPath(import.meta.url)]) {
     const names = [...fs.readFileSync(f, 'utf8').matchAll(/name: '([a-z0-9-]+)'/g)].map(m => m[1]);
     for (const n of names) assert.ok(['home', 'friday', 'kids', 'x', 'party-dec'].includes(n), `${path.basename(f)}: set name ${n}`);
+  }
+});
+
+// review #569: what the sets page shows for an entry is what the stage plays, for Flow Lab as for Hodge. No map (or a
+// map taken back to the scene's own layout on the sets page) is the scene's own layout on both; the show's map, given
+// on the entry, is that map on both
+test('a hosted entry\'s map on the stage is the sets page\'s picture: none is the scene\'s own layout (Flow Lab, Hodge)', async () => {
+  const { resolveMap } = await import(pathToFileURL(path.join(EX, 'host/map.js')).href);
+  const M = await import(pathToFileURL(path.join(EX, 'sets-map.mjs')).href);
+  const SetLib = require(path.join(EX, 'set.js'));
+  const cases = [['13-flow-lab', { recipe: 'ink' }, { fader4: 'fade' }, 'fade'], ['16-hodge-kaleidoscope', undefined, { fader4: 'dive' }, 'dive']];
+  for (const [s, options, showMap, name] of cases) {
+    const card = CAT.scenes.find(c => c.id === s);
+    for (const map of [undefined, showMap]) {
+      const entry = { s, ...(options ? { options } : {}), ...(map ? { map } : {}) };
+      assert.deepEqual(checkSet({ name: 'home', scenes: [entry] }, CAT), []);
+      const line = resolveSet({ name: 'home', scenes: [entry] }, { catalogue: CAT, show: SHOW }).scenes[0];
+      assert.deepEqual(line.map, map, `${s}: the entry's own map, or none`);
+      const url = SetLib.buildUrl(resolveSet({ name: 'home', scenes: [entry] }, { catalogue: CAT, show: SHOW }), line);
+      const stage = resolveMap({ search: url.slice(url.indexOf('?')), mod: { CONTROLS: card.controls }, report: m => { throw new Error(m); } }).layout;
+      const page = M.layout(card.controls, map);
+      assert.deepEqual(stage, page, `${s} ${map ? 'with the show\'s map' : 'with no map'}: the stage lays out what the sets page shows`);
+      assert.equal(M.whereIs(card.controls, map, name), map ? 'fader4' : M.whereIs(card.controls, undefined, name), `${s}: ${name}`);
+    }
+    // the sets page taking the map away (setMap(i, undefined)): the entry has no map, the stage its own layout
+    const P = await import(pathToFileURL(path.join(EX, 'sets-page.mjs')).href);
+    const m = P.createModel(CAT);
+    m.load({ name: 'home', scenes: [{ s, ...(options ? { options } : {}), map: showMap }] });
+    assert.ok(m.setMap(0, undefined));
+    const back = resolveSet(m.file('home'), { catalogue: CAT, show: SHOW }).scenes[0];
+    assert.equal(back.map, undefined, `${s}: back to the scene's own layout`);
+    assert.match(SetLib.buildUrl({ version: 1 }, back), /[?&]map=(&|$)/, `${s}: ?map= empty, the scene's own layout on the stage`);
   }
 });

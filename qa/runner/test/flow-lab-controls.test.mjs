@@ -86,6 +86,9 @@ function observe(recipe, values) {
   return { A, inp, splats, exposure: eff.params.exposure, simRate };
 }
 const ser = o => JSON.stringify(o, (k, v) => (ArrayBuffer.isView(v) ? Array.from(v) : v));
+// only what reaches the engine and the display (review #569): not the raw apply() output, where a param nothing reads
+// or a factor nothing uses would show a change that never reaches the picture
+const reached = o => ser({ inp: o.inp, splats: o.splats, exposure: o.exposure, simRate: o.simRate });
 
 test('flow-lab controls: untouched and at the middle, every recipe gets today\'s numbers exactly', () => {
   for (const r of RECIPE_NAMES) {
@@ -96,9 +99,9 @@ test('flow-lab controls: untouched and at the middle, every recipe gets today\'s
     assert.deepEqual(today.A.params, eff.params, `${r}: untouched, the recipe's params`);
     assert.deepEqual(mid.A.params, eff.params, `${r}: at the middle, the recipe's params (bit for bit)`);
     assert.deepEqual(mid.A.palette, eff.palette, `${r}: at the middle, the recipe's palette`);
-    assert.equal(ser(mid), ser(today), `${r}: what reaches the engine at the middle is what reaches it untouched`);
+    assert.equal(reached(mid), reached(today), `${r}: what reaches the engine at the middle is what reaches it untouched`);
     // one range off its middle shows (the red side of the same comparison)
-    assert.notEqual(ser(observe(r, { fade: 0.5 + 1e-6 })), ser(today), `${r}: fade 1e-6 off the middle shows`);
+    assert.notEqual(reached(observe(r, { fade: 0.5 + 1e-6 })), reached(today), `${r}: fade 1e-6 off the middle shows`);
   }
 });
 
@@ -120,8 +123,8 @@ test('flow-lab controls: every end, alone and all together, is finite and inside
 // control is dead on any recipe (button 4 takes every entry through all six)
 test('flow-lab controls: no dead control: each range\'s each end changes what reaches the engine or the display, on every recipe', () => {
   for (const r of RECIPE_NAMES) {
-    const today = ser(observe(r, {}));
-    for (const n of OWN) for (const v of [0, 1]) assert.notEqual(ser(observe(r, { [n]: v })), today, `${r}: ${n} at ${v} does something`);
+    const today = reached(observe(r, {}));
+    for (const n of OWN) for (const v of [0, 1]) assert.notEqual(reached(observe(r, { [n]: v })), today, `${r}: ${n} at ${v} reaches the engine or the display`);
   }
 });
 
@@ -151,6 +154,15 @@ test('flow-lab controls: the nearest meanings, as ruled', () => {
   const eff = RECIPES.effective({ cur: RECIPES.clone(RECIPES.PRESETS.kh), next: null }, SETTINGS, 0);
   assert.deepEqual(CTL.apply(eff, RECIPES.PRESETS.kh, {}, 1).palette, RECIPES.PRESETS.ink.palette.map(RECIPES.hex), 'kh, palette pressed once: ink\'s');
   assert.deepEqual(CTL.apply(eff, RECIPES.PRESETS.kh, {}, 6).palette, eff.palette, 'six presses: its own again');
+  // fade keeps the grey mix's fade in step with a clean colour's (advectFS: k = uDiss * (1 + uMixFade * w)): only the
+  // dissipation moves, so grey / clean = 1 + mixFade at every fade (review #569)
+  for (const r of ['ink', 'kh']) for (const v of [0, 0.25, 1]) {
+    const o = observe(r, { fade: v }), base = observe(r, {}), w = 1;
+    const grey = x => x.inp.dissipation * (1 + x.inp.mixFade * w), clean = x => x.inp.dissipation;
+    assert.equal(o.inp.mixFade, base.inp.mixFade, `${r} fade ${v}: the mix fade's number`);
+    assert.ok(Math.abs(grey(o) / clean(o) - grey(base) / clean(base)) < 1e-12, `${r} fade ${v}: grey / clean the same`);
+    assert.ok(Math.abs(grey(o) / grey(base) - clean(o) / clean(base)) < 1e-12, `${r} fade ${v}: the grey mix's fade moves as the dye's`);
+  }
   // the QA hook's text
   assert.deepEqual(CTL.parseQaControls('curl:1,thick:0,beat:1,nope:1,speed:2'), { curl: 1, thick: 0, speed: 1 });
 });

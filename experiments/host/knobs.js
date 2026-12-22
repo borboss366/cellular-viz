@@ -1,6 +1,8 @@
 // The knob pick-up and the beat gain, as the three new-style scenes' maths modules have them (28-aurora-math.mjs,
 // 29-neon-tunnel-math.mjs, 18-little-bang-2-math.mjs: the same code in each, G_MAX 3 in each). Taken over here so a
 // hosted scene's page does not need its maths module for them; the scenes' own copies stay for their tests.
+// the places a page reads: the host's table under ?map holds up to VIRTUAL (12); the controller's own list 8
+import { VIRTUAL } from './map.js';
 const clamp01 = x => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0);
 const clampN = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 export const G_MAX = 3;
@@ -21,12 +23,12 @@ export const PICK_EPS = 0.02;
 export const pickupCreate = () => ({ snap: null, live: {} });
 export function pickup(p, n, knobs) {
   const k = Math.round(+n);
-  if (!p || !(k >= 1 && k <= 8) || !Array.isArray(knobs)) return null;
+  if (!p || !(k >= 1 && k <= VIRTUAL) || !Array.isArray(knobs)) return null;
   const val = x => (x !== null && x !== undefined && Number.isFinite(+x) ? clamp01(+x) : null);
   if (knobs.held === true) return val(knobs[k - 1]);
   if (p.snap === null) {
     if (!knobs.some(x => val(x) !== null)) return null;
-    p.snap = Array.from({ length: 8 }, (_, i) => val(knobs[i]));
+    p.snap = Array.from({ length: VIRTUAL }, (_, i) => val(knobs[i]));
   }
   const v = val(knobs[k - 1]);
   if (p.live[k]) return v;
@@ -35,10 +37,10 @@ export function pickup(p, n, knobs) {
   if (v0 === null || Math.abs(v - v0) > PICK_EPS) { p.live[k] = true; return v; }
   return null;
 }
-// knob n (1..8) from the clock's knob list through pick-up p, else the fallback (the page's slider / ?macro)
+// knob n (1..VIRTUAL) from the clock's knob list through pick-up p, else the fallback (the page's slider / ?macro)
 export function knobOr(clock, p, n, fallback) {
   const k = Math.round(+n);
-  if (k >= 1 && k <= 8 && clock) {
+  if (k >= 1 && k <= VIRTUAL && clock) {
     let all = null;
     try { all = Array.isArray(clock.knobs) ? clock.knobs : null; } catch (e) { all = null; }
     const v = all ? pickup(p, k, all) : null;

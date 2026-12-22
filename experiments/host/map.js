@@ -114,7 +114,7 @@ export function resolveMap({ search, mod, adapter = {}, slot = null, report = ()
     layout = layoutOf(controls, lines, say);
     const placed = new Set(Object.entries(layout).filter(([k, n]) => n && !BUTTONS.includes(k)).map(([, n]) => n));
     // the map wins: every declared range's *Knob option names its place, when a knob or a fader holds it (0: on none,
-    // for a name the page would default); past the 8th range a scene's ranges cannot be read through *Knob options
+    // for a name the page would default); past the VIRTUAL-th (12th) range a scene's ranges cannot be read through them
     for (const c of controls) {
       if (c.kind !== 'range') continue;
       const key = c.name + 'Knob', v = virt.get(c.name);

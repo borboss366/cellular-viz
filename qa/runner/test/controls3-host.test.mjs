@@ -130,3 +130,24 @@ test('controls 3, values: a turned knob tells the slot window at most every CHAN
   assert.equal(n, 2, 'then one for them all');
   v.dispose();
 });
+
+// review #569, the user's word: the host's own knob helpers read the places the host's table holds (VIRTUAL, 12 since
+// Flow Lab's stage 6), not only 8; the controller's own list of 8 reads as before, and past it nothing
+test('controls 3, VIRTUAL 12: knobParam, the pick-up and knobOr read places 9 to 12 of the host\'s table; the controller\'s 8 as before', async () => {
+  const { VIRTUAL } = await import('../../../experiments/host/map.js');
+  const { queryReaders } = await import('../../../experiments/host/options.js');
+  const K = await import('../../../experiments/host/knobs.js');
+  assert.equal(VIRTUAL, 12);
+  const { knobParam } = queryReaders('?map=fader4.fade&exposureKnob=9&speedKnob=10&lastKnob=12&overKnob=13&offKnob=0');
+  assert.deepEqual(['exposureKnob', 'speedKnob', 'lastKnob', 'overKnob', 'offKnob'].map(k => knobParam(k, 2)), [9, 10, 12, 2, 0], 'under ?map: up to 12; 13 the default; 0 none');
+  assert.equal(queryReaders('?exposureKnob=9').knobParam('exposureKnob', 2), 2, 'no ?map: the controller\'s knobs, 1-8, as before');
+  const held = Object.assign([null, null, null, null, null, null, null, null, 0.9, 0.1, null, 0.4], { held: true });
+  assert.deepEqual([9, 10, 11, 12, 13].map(n => K.pickup(K.pickupCreate(), n, held)), [0.9, 0.1, null, 0.4, null], 'the held table: at once, 9-12');
+  assert.equal(K.knobOr({ knobs: held }, K.pickupCreate(), 10, 0.7), 0.1, 'knobOr: the 10th place');
+  assert.equal(K.knobOr({ knobs: held }, K.pickupCreate(), 11, 0.7), 0.7, 'untouched: the fallback');
+  // the controller's own 8 (no ?map): the pick-up as before, and a 9th knob is none
+  const ctl = [0.5, null, null, null, null, null, null, null], p = K.pickupCreate();
+  assert.equal(K.pickup(p, 1, ctl), null, 'left by the last scene');
+  ctl[0] = 0.9; assert.equal(K.pickup(p, 1, ctl), 0.9, 'moved');
+  assert.equal(K.pickup(p, 9, ctl), null, 'the controller has 8');
+});

@@ -8,7 +8,9 @@
 //   <range> 0|1   each of the 10 ranges alone at its bottom and its top (beat through ?beatGain 0 / 3: the fader's ends)
 //   all 0, all 1  every range at once at its bottom, at its top
 //   wild          swirl, energy, beat, wind, size, speed at the top, thick and fade at the bottom, splat pressed every 2 s
-// The values are held through ?qaControls= (13-flow-lab.mjs: QA's stand-in for the host's held values).
+// Every case opens as the set entries do, with their ?map=fader4.fade (the host holds the values: the rig's path); the
+// values are held through ?qaControls= (13-flow-lab.mjs: QA's stand-in for the host's held values, which wins over them).
+// Each case is bounded against its own recipe's middle case, measured first in the same run.
 // Samples at 1/4, 2/4, 3/4 and 4/4 of the run read all of the velocity, dye and temperature back and call
 // __qa.divergenceRMS(). A case passes when
 //   finite     every value of vel, dye and temp is finite at every sample
@@ -37,6 +39,7 @@ const ONLY = arg('only', null);
 const GATE = { DIV_X: 3, DIV_FLOOR: 0.05, SPEED_X: 10, GROW_X: 2, P95_MS: 16.8, OVER20_PCT: 0.6, SKIP_AFTER_SAMPLE: 3 };
 // the ranges besides beat (13-flow-lab-controls.mjs RANGE_NAMES); beat is the host's, its ends through ?beatGain
 const OWN = ['energy', 'fade', 'curl', 'wind', 'size', 'colour', 'thick', 'exposure', 'speed'];
+const MAP = 'fader4.fade';   // the show set's entries' map (experiments/set.json)
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css' };
 const fileOf = u => { const rel = decodeURIComponent(new URL(u, 'http://x').pathname).replace(/^\/+/, ''), p = path.resolve(expDir, rel); return p.startsWith(expDir + path.sep) && fs.existsSync(p) && fs.statSync(p).isFile() ? p : null; };
@@ -45,7 +48,7 @@ await new Promise(r => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}/scene.html`;
 const R0 = path.join(os.homedir(), 'qa-libs/root');
 const browser = await chromium.launch({ env: { ...process.env, LD_LIBRARY_PATH: `${R0}/usr/lib/x86_64-linux-gnu:${R0}/lib/x86_64-linux-gnu`, FONTCONFIG_FILE: path.join(os.homedir(), 'qa-libs/fonts.conf'),
-  __EGL_VENDOR_LIBRARY_DIRS: `${R0}/usr/share/glvnd/egl_vendor.d`, LIBGL_DRIVERS_PATH: `${R0}/usr/lib/x86_64-linux-gnu/dri` }, args: ['--autoplay-policy=no-user-gesture-required', '--use-angle=gl-egl', '--ignore-gpu-blocklist'] });
+  __EGL_VENDOR_LIBRARY_DIRS: `${R0}/usr/share/glvnd/egl_vendor.d`, LIBGL_DRIVERS_PATH: `${R0}/usr/lib/x86_64-linux-gnu/dri` }, args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio', '--use-angle=gl-egl', '--ignore-gpu-blocklist'] });   // muted: docs/AGENT_MAC_BUILDERS.md, a Chrome we start
 const FULL = '#wrap{width:100vw !important;height:100vh !important;aspect-ratio:auto !important;margin:0 !important}';
 
 // the cases of one recipe: [name, query, splat every 2 s]
@@ -65,7 +68,8 @@ async function runCase(recipe, query, splats) {
   const errors = [];
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
   page.on('pageerror', e => errors.push(e.message));
-  await page.goto(`${base}?s=13-flow-lab&recipe=${recipe}&clock=metronome&audio=clock${query ? '&' + query : ''}`);
+  // as the set entries open it: their map (the host holds the values, host/values.js: the rig's path), on the metronome
+  await page.goto(`${base}?s=13-flow-lab&recipe=${recipe}&map=${MAP}&clock=metronome&audio=clock${query ? '&' + query : ''}`);
   await page.addStyleTag({ content: FULL }); await page.waitForTimeout(800);
   await page.click('#play').catch(e => errors.push('play: ' + e.message));
   await page.waitForTimeout(2000);
@@ -97,7 +101,8 @@ async function runCase(recipe, query, splats) {
     for (let i = 1; i < t.length; i++) if (!cut.has(i)) dt.push(t[i] - t[i - 1]);
     dt.sort((a, b) => a - b);
     return { frames: dt.length, p95: +dt[Math.floor(dt.length * 0.95)].toFixed(1), over20Pct: +(100 * dt.filter(x => x > 20).length / Math.max(1, dt.length)).toFixed(2),
-      samples, caught: __qa.errors.slice(0, 3), iters: __qa.iters, gpuMs: __qa.gpuMs && +__qa.gpuMs.toFixed(1), values: __qa.flow.values, factors: __qa.flow.factors };
+      samples, caught: __qa.errors.slice(0, 3), iters: __qa.iters, gpuMs: __qa.gpuMs && +__qa.gpuMs.toFixed(1), values: __qa.flow.values, factors: __qa.flow.factors,
+      mapped: !!(window.__controls && window.__controls.problems && !window.__controls.problems.length && window.__controls.controls.some(c => c.name === 'fade' && c.control === 'fader4')) };
   }, { seconds: SECONDS, splats, skip: GATE.SKIP_AFTER_SAMPLE });
   await page.close();
   return { ...r, errors };
@@ -113,6 +118,7 @@ function judge(r, mid) {
   if (!(last.meanSpeed <= Math.max(GATE.GROW_X * half.meanSpeed, mid.speedMax))) why.push(`speed growing ${half.meanSpeed.toFixed(1)} -> ${last.meanSpeed.toFixed(1)}`);
   if (!(r.p95 <= GATE.P95_MS)) why.push(`p95 ${r.p95} ms`);
   if (!(r.over20Pct <= GATE.OVER20_PCT)) why.push(`${r.over20Pct} % over 20 ms`);
+  if (!r.mapped) why.push('the entries\' map did not resolve (fade not on fader4, or problems)');
   if (r.errors.length || r.caught.length) why.push(`errors: ${[...r.errors, ...r.caught].join('; ').slice(0, 200)}`);
   return why;
 }

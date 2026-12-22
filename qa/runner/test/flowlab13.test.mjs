@@ -323,7 +323,7 @@ test('flowlab13 page: an old line\'s knobs drive swirl, fade and wind once moved
       const s = 2 * end - 1;
       assert.equal(P.qa.params.curl, Math.min(40, R.curl * Math.pow(3, s)), `${recipe} swirl at ${end}`);
       assert.equal(P.qa.params.dissipation, Math.min(2, R.dissipation * Math.pow(4, s)), `${recipe} fade at ${end}`);
-      assert.equal(P.qa.params.mixFade, Math.min(20, R.mixFade * Math.pow(4, s)), `${recipe} fade takes the mix fade along`);
+      assert.equal(P.qa.params.mixFade, R.mixFade, `${recipe} fade: the mix fade's own number stays (the pass multiplies it by the dissipation)`);
       if (names.includes('wind')) assert.equal(P.qa.params.wind, R.wind * 2 * end, `${recipe} wind at ${end}`);
     }
     for (const k of ['viscosity', 'splatRadius', 'noiseScale', 'exposure', 'tone']) assert.equal(P.qa.params[k], own[k], `${recipe}: ${k} untouched`);

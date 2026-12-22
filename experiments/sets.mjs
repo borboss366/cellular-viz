@@ -41,7 +41,7 @@ export function checkMap(controls, map) {
     lines.push([control, name]);
   }
   const layout = layoutOf(controls, lines, m => problems.push(m.replace(/; (?:ignored|the first line holds|the first holds)$/, '')));
-  // a range past the 8th cannot be read through the page's *Knob options (host/map.js resolveMap says so on the stage)
+  // a range past the VIRTUAL-th (12th) cannot be read through the page's *Knob options (host/map.js resolveMap says so)
   const ranges = controls.filter(c => c.kind === 'range').map(c => c.name);
   for (const [control, n] of Object.entries(layout)) {
     if (n && !BUTTONS.includes(control) && lines.some(([c, x]) => c === control && x === n) && ranges.indexOf(n) + 1 > VIRTUAL)
@@ -152,12 +152,11 @@ export function resolveSet(file, { catalogue, show }) {
       if (same && typeof same.name === 'string') return { name: same.name, page: sc.page, query };   // the name the user knows ("Flow Lab ink")
     }
     // a hosted scene the show set has more than once (Flow Lab ink, vortex, kh: one scene, three lines): the show line
-    // with the same options gives its name, so the sheet and the slot say which one, and its map when the entry has
-    // none, so the entry is the show's address (as its knobs were before the scene declared controls)
+    // with the same options gives its name, so the sheet and the slot say which one. Not its map: an entry's map is its
+    // own (none: the scene's own layout, as the sets page shows it and as for every hosted scene; review #569)
     const lines2 = lines.filter(l => l && l.page === sc.page && l.query && l.query.s === sc.id);
     const named = lines2.length > 1 ? lines2.find(l => sameQuery(Object.fromEntries(Object.entries(l.query).filter(([k, v]) => !/Knob$/.test(k) && v !== null && k !== 's')), opts)) : null;
-    const map = e.map !== undefined ? e.map : named && obj(named.map) ? named.map : undefined;
-    return { name: named && typeof named.name === 'string' ? named.name : sc.title || sc.id, page: sc.page, query, ...(map !== undefined ? { map } : {}) };
+    return { name: named && typeof named.name === 'string' ? named.name : sc.title || sc.id, page: sc.page, query, ...(e.map !== undefined ? { map: e.map } : {}) };
   });
   return { version: 1, name: file.name, defaults: (show && show.defaults) || {}, ...(show && show.window ? { window: show.window } : {}), scenes };
 }

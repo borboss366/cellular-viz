@@ -3,12 +3,16 @@
 // The returned params object is the live settings object: the clock reads bpm, bpb, muted and the drum patterns from
 // it at every step, so it is handed to Clock.create as it is and changed in place.
 
+import { VIRTUAL } from './map.js';
+
 export function queryReaders(search) {
   const query = new URLSearchParams(search || '');
   const q = k => query.get(k);
   const num = (k, lo, hi) => { const v = parseFloat(q(k)); return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : null; };
-  // ?nameKnob=0: no knob (host/map.js writes it for a name its map takes off the knobs); else 1..8, or the default
-  const knobParam = (k, d) => { if (q(k) === '0') return 0; const n = parseInt(q(k), 10); return n >= 1 && n <= 8 ? n : d; };
+  // ?nameKnob=0: no knob (host/map.js writes it for a name its map takes off the knobs); else a place in the host's
+  // table under ?map (1..VIRTUAL, 12), on an address with no ?map the controller's knob (1-8), or the default
+  const cap = query.has('map') ? VIRTUAL : 8;
+  const knobParam = (k, d) => { if (q(k) === '0') return 0; const n = parseInt(q(k), 10); return n >= 1 && n <= cap ? n : d; };
   return { q, num, knobParam };
 }
 
