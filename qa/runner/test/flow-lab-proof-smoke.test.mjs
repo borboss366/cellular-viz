@@ -16,12 +16,16 @@
 // Per case (every recipe and the morph ink -> vortex, 600 frames): the canvas read back (readPixels, RGBA8, the whole
 // 1920x1080 drawing buffer, in the same task as the frame that drew it) at frames 60, 300 and 600 is the same byte for
 // byte, and divergenceRMS() and dyeMass() at frame 600 are exactly equal (the user's rule, 21 Dec: no tolerance).
-// The machine checks itself first (the user, 21 Dec, after the box's runs of ee59a27: with the per-frame GPU sync the
-// box still, now and then, renders one commit two ways): each case renders the pinned commit twice; a case whose two
-// renders differ is not compared, says so in a "# ... this machine did not repeat itself" line and is a SKIP with that
-// reason, never a pass. The Mac repeats itself and is the strict gate: each stage's PR shows its Mac run.
-// It runs on every PR (the user, 21 Dec): ~5 min on the box, ~1 min on the Mac. The box's test-pr.sh has no selection by
-// changed files and none was built for this; it stays so until stage 5, when this test goes.
+// The machine checks itself (the user, 21 Dec, after the box's runs of ee59a27: with the per-frame GPU sync the box
+// still, now and then, renders one commit two ways; #559: on the GPU side, with and without llama-server on the same
+// GPU, the mechanism not proven): each case renders four times, interleaved, before, after, before', after', and is
+// judged only where the machine repeated itself (flow-lab-proof-verdict.mjs has the rules and their unit test). A case
+// not judged says so in a "# ... not judged" line with the GPU's state at each render's start (gpu_busy, VRAM and GTT
+// in use) and is a SKIP with that reason, never a pass, never a flaky pass. The Mac repeats itself and is the strict
+// gate: each stage's PR shows its Mac run.
+// It runs on every PR (the user, 21 Dec): ~6.5 min on the box (four renders a case since #559), ~1.5 min on the Mac.
+// The box's test-pr.sh has no selection by changed files and none was built for this; it stays so until stage 5, when
+// this test goes.
 // The GL calls, __qa's keys and strouhal do not depend on the GPU: the node net compares those with its record, on
 // every machine.
 //
@@ -38,6 +42,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { heavyLock, LOCK_WAIT_MS } from './fixtures/heavy-lock.mjs';
 import { STEPPER, PAGE, FRAMES, STILLS, MORPH_AT, CASES } from './flow-lab-proof-lib.mjs';
+import { verdict, gpuState, fmtGpu, llamaSeen } from './flow-lab-proof-verdict.mjs';
 
 const atEnd = [];
 after(async () => { for (const f of atEnd.splice(0).reverse()) { try { await f(); } catch {} } });
@@ -182,23 +187,25 @@ async function proof(t, t0) {
   t.after(() => browser.close().catch(() => {})); atEnd.push(() => browser.close());
   say(`Chrome ${browser.version()} started at ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 
-  // Per case, the machine checks itself first (the user, 21 Dec): the pinned commit renders twice, before and before'.
-  // If those two differ in anything compared (a still, divergenceRMS(), dyeMass()), this machine did not repeat
-  // itself on that case: a "# ... did not repeat itself" line, and the case's subtest is SKIP with that reason (counted
-  // under "skipped", never under "pass"; the box's test-pr lists every "# SKIP" line). Otherwise before against after,
-  // byte for byte: any difference FAILS. A run in which no case repeated compared nothing, and FAILS.
-  const rows = [], unrepeated = [];
-  const differs = (x, y) => [...STILLS.filter(f => x.stills[f].sha !== y.stills[f].sha).map(f => `the still at frame ${f}`),
-    ...(JSON.stringify(x.divergenceRMS) !== JSON.stringify(y.divergenceRMS) ? ['divergenceRMS()'] : []), ...(x.dyeMass !== y.dyeMass ? ['dyeMass()'] : [])];
+  // Per case, four renders, interleaved: before, after, before', after'; the verdict (flow-lab-proof-verdict.mjs)
+  // compares only where the machine repeated itself. A case not judged: a "# ... not judged" line and the case's
+  // subtest is SKIP with that reason (counted under "skipped", never under "pass"; the box's test-pr lists every
+  // "# SKIP" line). A run in which no case was compared FAILS.
+  const rows = [], unjudged = [];
+  say(`${llamaSeen()}; GPU now: ${fmtGpu(gpuState())}`);
+  const ORDER = [['b', 'before', 'before'], ['a', 'after', 'after'], ['b2', 'before', "before'"], ['a2', 'after', "after'"]];
   for (const c of CASES) {
     await t.test(c.name, async st => {
       const tc = Date.now();
       try {
-        const b = await runSide(browser, base('before'), c, 'before'), b2 = await runSide(browser, base('before'), c, "before'");
-        const a = await runSide(browser, base('after'), c, 'after');
+        const r = {}, gpu = {};
+        for (const [k, side, name] of ORDER) { gpu[k] = fmtGpu(gpuState()); r[k] = await runSide(browser, base(side), c, name); }
+        const { b, a, b2, a2 } = r;
         const label = `${c.name} (${c.query})`;
-        say(`${c.name}: rendered 3 times in ${((Date.now() - tc) / 1000).toFixed(1)} s on ${b.renderer}`);
-        for (const s of [b, b2, a]) {
+        // the GPU at each render's start (sysfs; none on the Mac)
+        const gpuLine = ORDER.some(([k]) => gpu[k] !== fmtGpu(null)) ? `the GPU at each start: ${ORDER.map(([k, , name]) => `${name}: ${gpu[k]}`).join('; ')}` : fmtGpu(null);
+        say(`${c.name}: rendered 4 times in ${((Date.now() - tc) / 1000).toFixed(1)} s on ${b.renderer}; ${gpuLine}`);
+        for (const s of [b, a, b2, a2]) {
           assert.deepEqual(s.pageErrors, [], `${label}: no page errors`); assert.deepEqual(s.errors, [], `${label}: __qa.errors`);
           assert.equal(s.played, true, `${label}: Play pressed once, by panic.js`);
           assert.deepEqual(s.canvas, [1920, 1080], `${label}: ?capture=1's canvas`);
@@ -208,25 +215,24 @@ async function proof(t, t0) {
         assert.ok(STILLS.every(f => b.stills[f].lit > 1000), `${label}: the stills show something: ${STILLS.map(f => b.stills[f].lit)}`);
         assert.notEqual(b.stills[STILLS[0]].sha, b.stills[STILLS[2]].sha, `${label}: the picture moves`);
         assert.ok(b.dyeMass > 0, `${label}: dye in the read-back`);
-        const self = differs(b, b2);
-        if (self.length) {
-          const why = `this machine did not repeat itself (before != before': ${self.join(', ')}), not compared`;
-          say(`${c.name}: ${why}`);
-          unrepeated.push(c.name);
-          st.skip(why);
+        const v = verdict({ b, a, b2, a2 }, STILLS);
+        const short = s => JSON.stringify({ stills: Object.fromEntries(STILLS.map(f => [f, s.stills[f].sha.slice(0, 12)])), divergenceRMS: s.divergenceRMS.rms, dyeMass: s.dyeMass });
+        if (v.verdict !== 'equal') say(`${c.name}: the four renders: ${ORDER.map(([k, , name]) => `${name} ${short(r[k])}`).join('; ')}`);
+        if (v.verdict === 'not-judged') {
+          say(`${c.name}: ${v.why}; ${llamaSeen()}; ${gpuLine}`);
+          unjudged.push(c.name);
+          st.skip(v.why);
           return;
         }
-        for (const f of STILLS) assert.equal(a.stills[f].sha, b.stills[f].sha, `${label}: the still at frame ${f} differs from ${PINNED.slice(0, 7)}'s (byte for byte, ${b.stills[f].size.join('x')})`);
-        assert.deepEqual(a.divergenceRMS, b.divergenceRMS, `${label}: divergenceRMS() at frame ${FRAMES}`);
-        assert.equal(a.dyeMass, b.dyeMass, `${label}: dyeMass() at frame ${FRAMES}`);
+        assert.equal(v.verdict, 'equal', `${label}: ${v.why} (${PINNED.slice(0, 7)}'s stills byte for byte, ${b.stills[STILLS[0]].size.join('x')}; divergenceRMS() and dyeMass() at frame ${FRAMES})`);
         rows.push(`${c.name}: rms ${b.divergenceRMS.rms.toExponential(3)} mass ${b.dyeMass.toFixed(4)} ${((Date.now() - tc) / 1000).toFixed(1)} s`);
-        say(`${c.name}: before = before' = after ${JSON.stringify({ stills: Object.fromEntries(STILLS.map(f => [f, b.stills[f].sha.slice(0, 12)])), divergenceRMS: b.divergenceRMS.rms, dyeMass: b.dyeMass })}`);
+        say(`${c.name}: before = before' = after = after' ${JSON.stringify({ stills: Object.fromEntries(STILLS.map(f => [f, b.stills[f].sha.slice(0, 12)])), divergenceRMS: b.divergenceRMS.rms, dyeMass: b.dyeMass })}`);
       } catch (e) {
         say(`${c.name}: FAILED: ${String(e && e.message || e).split('\n').filter(Boolean).slice(0, 12).join(' | ')}`);
         throw e;
       }
     });
   }
-  say(`${rows.length} of ${CASES.length} cases compared and equal, before ${PINNED.slice(0, 7)} = before' = after (${path.relative(REPO, afterDir) || afterDir})${unrepeated.length ? `; not compared (this machine did not repeat itself): ${unrepeated.join(', ')}` : ''}; ${rows.join('; ')}; ${((Date.now() - t0) / 1000).toFixed(1)} s in all`);
-  assert.ok(unrepeated.length < CASES.length, `no case repeated itself on this machine (${unrepeated.join(', ')}): nothing was compared`);
+  say(`${rows.length} of ${CASES.length} cases compared and equal, before ${PINNED.slice(0, 7)} = before' = after = after' (${path.relative(REPO, afterDir) || afterDir})${unjudged.length ? `; NOT JUDGED (this machine did not repeat itself): ${unjudged.join(', ')}` : ''}; ${rows.join('; ')}; ${((Date.now() - t0) / 1000).toFixed(1)} s in all`);
+  assert.ok(unjudged.length < CASES.length, `no case was compared: this machine did not repeat itself on any (${unjudged.join(', ')})`);
 }
