@@ -274,3 +274,20 @@ test('sets.html: ASCII only, the logic from sets-page.mjs, never posts on a chan
   for (const f of ['experiments/clock-conductor.html', 'experiments/stage-monitor.html'])
     assert.match(read(f), /<a id="setsLink"[^>]* href="sets\.html" target="_blank" rel="noopener"/, `${f}: the Sets link`);
 });
+
+// review #567: a named entry saved with Flow Lab's old option name (preset, before its stage 5) shows its recipe in the
+// row's dropdown, not "default", and no stray preset= tag beside it
+test('choiceValue / otherOptions: an old option name shows as the choice it became; the rest are the tag', () => {
+  const flow = P.cards(CAT).find(c => c.id === '13-flow-lab');
+  assert.deepEqual(flow.oldOptions, { preset: 'recipe' });
+  assert.equal(P.choiceValue(flow, { preset: 'ink' }, 'recipe'), 'ink', 'the old name');
+  assert.equal(P.choiceValue(flow, { recipe: 'kh' }, 'recipe'), 'kh', 'the new name');
+  assert.equal(P.choiceValue(flow, {}, 'recipe'), undefined, 'none: the default');
+  assert.equal(P.choiceValue(flow, undefined, 'recipe'), undefined);
+  assert.deepEqual(P.otherOptions(flow, { preset: 'ink', srcGain: '2' }), [['srcGain', '2']], 'preset is the dropdown, not a tag');
+  const riemann = P.cards(CAT).find(c => c.id === '11-riemann-show');
+  assert.deepEqual(P.otherOptions(riemann, { scene: 'ribbon' }), [['scene', 'ribbon']], 'a single listed value stays a tag');
+  // sets.html draws the row from these two
+  const html = read('experiments/sets.html');
+  assert.match(html, /P\.choiceValue\(e\.card, e\.entry\.options, c\.name\)/); assert.match(html, /P\.otherOptions\(e\.card, e\.entry\.options\)/);
+});

@@ -45,7 +45,7 @@ const ST = MUSIC.ST;   // Strouhal number of a cylinder wake (≈ 0.2 for Re ~ 3
 
 export function createScene() {
   // ---------- the page's state (its globals) ----------
-  const errors = [], events = [];
+  const events = [];   // (errors: the host's, __qa.errors)
   // Strouhal lock by similarity: the vortex recipe always runs the same flow (inflow Uref cells per
   // sim-second, fixed sim step dtSim), and the sim clock runs at (BPM/120)/fNat sim-seconds per real
   // second, so its natural shedding fNat (per sim-second) lands at BPM/120 Hz and St stays the same
@@ -396,7 +396,7 @@ export function createScene() {
   }
 
   return {
-    init, resize, frame, dispose, configure, qaRows, stir, settings,
+    init, resize, frame, dispose, configure, qaRows, stir, settings, signal: listening.signal,
     // the host's triggers: 1 morph -> next, 2 🎲 (the page's two buttons)
     press(i) { if (i === 1) { morphNext(); return true; } if (i === 2) { randomise(); return true; } return false; },
     // the page's sync log (perfHeard / perfDrawn, check-13's sync row) and then the clock's hits, as the page's events
@@ -444,7 +444,7 @@ export const HOST = {
     const init = S.init;
     S.init = (gl, o) => { init(gl, o); Object.defineProperty(win.__qa, 'events', { get: () => scene.events(win.Clock, page.clock), configurable: true, enumerable: true }); };
     // a slot throws the scene away: on pagehide (not when kept in the back-forward cache) it frees everything, as the page
-    if (typeof win.addEventListener === 'function') win.addEventListener('pagehide', e => { if (!(e && e.persisted)) scene.dispose(); });
+    if (typeof win.addEventListener === 'function') win.addEventListener('pagehide', e => { if (!(e && e.persisted)) scene.dispose(); }, { signal: scene.signal });
     return null;
   },
   beforeFrame(input, { clock, audio, state }) { page.clock = clock; return { now: input.now, clock, audio, clockStart: state.clockStart }; },

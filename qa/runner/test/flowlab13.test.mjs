@@ -404,6 +404,7 @@ test('flowlab13 page: ten loads in a slot, each disposed on pagehide: no GL obje
     P.pagehide();
     assert.equal(P.G.live.size, 0, `${preset} #${i + 1}: left after dispose: ${[...P.G.live].map(o => o.kind).join(', ')}`);
     assert.equal(P.wrapListeners(), 0, 'the scene\'s listeners removed'); assert.equal(P.clock.stopCalls, 1); assert.equal(P.audio.stopped, 1);
+    assert.equal(P.winListeners, 2, 'the scene\'s pagehide listener removed with the rest (the host\'s keydown and pagehide stay)');
     assert.equal(P.qa.disposed, true); assert.equal(P.qa.gl.live, 0);
     const c = P.qa.gl; for (const k of Object.keys(c.made)) assert.equal(c.made[k], c.freed[k], `${k}: made ${c.made[k]}, freed ${c.freed[k]}`);
     made.push(c.made.Texture);
@@ -411,7 +412,7 @@ test('flowlab13 page: ten loads in a slot, each disposed on pagehide: no GL obje
     assert.equal(P.qa.errors.length, 0, P.qa.errors.join('; '));
     // the slot's frame goes with the page; the host's own dispose (the same as the December scenes') stops the rest
     P.host.dispose();
-    assert.equal(P.raf, 0, 'the frame loop stopped'); assert.equal(P.D.listeners.size, 0, 'every listener removed'); assert.equal(P.winListeners, 2, 'the two pagehide listeners: the host\'s and the scene\'s');
+    assert.equal(P.raf, 0, 'the frame loop stopped'); assert.equal(P.D.listeners.size, 0, 'every listener removed'); assert.equal(P.winListeners, 1, 'the host\'s pagehide listener (it releases held buttons)');
     assert.equal(P.G.live.size, 0, 'nothing made again');
   }
   assert.ok(made.every(n => n === made[0]), `the same objects each load: ${made}`);

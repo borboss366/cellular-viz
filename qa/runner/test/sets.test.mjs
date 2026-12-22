@@ -108,6 +108,9 @@ test('resolveSet: the show set comes back as it is; a named set in set.json form
   assert.deepEqual(resolveSet({ name: 'home', scenes: [{ s: '13-flow-lab', options: { recipe: 'vortex' } }] }, { catalogue: CAT, show: SHOW }).scenes[0],
     { name: 'Flow Lab vortex', page: 'scene.html', query: { s: '13-flow-lab', recipe: 'vortex', curlKnob: '2', fadeKnob: '3' } }, 'the new name: the same');
   assert.match(checkSet({ name: 'home', scenes: [{ s: '13-flow-lab', map: { knob2: 'curl' } }] }, CAT).join('\n'), /\(13-flow-lab\)\.map: the scene declares no controls to map/, 'no map before stage 6');
+  // the old and the new name together (review #567): refused, whichever comes first, rather than one silently winning
+  for (const options of [{ preset: 'ink', recipe: 'kh' }, { recipe: 'kh', preset: 'ink' }, { preset: 'ink', recipe: 'ink' }])
+    assert.deepEqual(checkSet({ name: 'home', scenes: [{ s: '13-flow-lab', options }] }, CAT), ['scenes[0] (13-flow-lab).options.preset: the old name of recipe, which the entry also gives: keep one (recipe)'], JSON.stringify(options));
   // the same entry in the show set and in a named set: the same address, in both slots
   const showUrls = { A: urlsOf(SHOW, 'A'), B: urlsOf(SHOW, 'B') }, homeUrls = { A: urlsOf(r, 'A'), B: urlsOf(r, 'B') };
   for (const sl of ['A', 'B']) {

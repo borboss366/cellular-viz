@@ -108,8 +108,10 @@ export function checkSet(file, catalogue, { name = null } = {}) {
       if (!obj(e.options)) errs.push(`${at2}.options: an object like { "lights": "1" }`);
       else for (const [k0, v] of Object.entries(e.options)) {
         // an old option name the scene still takes (its HOST.oldOptions, in the catalogue: Flow Lab's preset -> recipe)
-        // is checked as the option it became
+        // is checked as the option it became; the old and the new name together say the option twice (review #567: one
+        // would silently win in resolveSet)
         const k = newName(sc, k0), o = (sc.options || []).find(x => x.name === k);
+        if (k !== k0 && Object.prototype.hasOwnProperty.call(e.options, k)) { errs.push(`${at2}.options.${k0}: the old name of ${k}, which the entry also gives: keep one (${k})`); continue; }
         if (RIG_KEYS.includes(k) || /Knob$/.test(k)) errs.push(`${at2}.options.${k0}: not a scene's option (the rig's, or a knob's number, which is the slot's)`);
         else if (!o) errs.push(`${at2}.options.${k0}: not an option of this scene (it lists ${(sc.options || []).map(x => x.name).join(', ') || 'none'})`);
         else { const why = valueProblem(o, v); if (why) errs.push(`${at2}.options.${k0}: ${JSON.stringify(v)} is not ${why}`); }

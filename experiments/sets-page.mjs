@@ -10,6 +10,8 @@
 //   previewUrl(card, options)   the scene's address for the preview: its own query and options, then PREVIEW_RIG over
 //                               them (the metronome, no audio input, no relay, muted, the clean stage), so a preview
 //                               never joins the show's relay or shared clock and never sends anything to the stage
+//   choiceValue(card, options, name) / otherOptions(card, options)   what an entry's row shows: a choice's value (its
+//                               old name too: Flow Lab's preset), and the options left for the tag
 //   createModel(catalogue)      the set being built: load, add, remove, move, clear, setOption, setMap, text, dirty
 //   saveSet / useSet            the server calls; useSet saves first when there are unsaved changes, and uses nothing
 //                               when the save is refused
@@ -39,6 +41,20 @@ export function cards(catalogue) {
     choices: c.layout === 'fixed' || !Array.isArray(c.controls) ? (c.options || []).filter(o => Array.isArray(o.values) && o.values.length > 1).map(o => ({ name: o.name, values: o.values.slice() })) : [],
     oldOptions: c.oldOptions && typeof c.oldOptions === 'object' ? { ...c.oldOptions } : {},
   }));
+}
+
+// an entry's value for one of its card's choices: under the choice's own name, else under an old name the scene still
+// reads (Flow Lab's preset, now recipe: an entry saved before stage 5 shows its recipe, not "default"); undefined: none
+export function choiceValue(card, options, name) {
+  const o = options || {};
+  if (Object.prototype.hasOwnProperty.call(o, name)) return o[name];
+  for (const [was, now] of Object.entries((card && card.oldOptions) || {})) if (now === name && Object.prototype.hasOwnProperty.call(o, was)) return o[was];
+  return undefined;
+}
+// an entry's options its card does not show as a choice (shown as a tag), old names of a choice left out
+export function otherOptions(card, options) {
+  const shown = new Set(((card && card.choices) || []).map(c => c.name)), old = (card && card.oldOptions) || {};
+  return Object.entries(options || {}).filter(([k]) => !shown.has(k) && !shown.has(old[k]));
 }
 
 export function filterCards(list, { q = '', notSeen = false } = {}) {
