@@ -275,10 +275,18 @@ Tests (no browser, no network): `node --test qa/runner/test/*.test.mjs` (Node 22
 1. Every `RUNNER_POLL` seconds it lists the open PRs (ETag, so an unchanged list costs nothing).
 2. For a PR with a new head commit, from an allowed author and a branch in this repo, it reads which
    `experiments/NN-*.html` the PR touches and queues one build per page. A newer commit replaces a queued older one.
+   A page the PR deletes starts no build. A hosted scene (one module on the scene host, `scene.html?s=NN-name`) counts
+   as touched when one of the files its `qa/runner/checks.json` entry lists under `files` changes, under
+   `experiments/` (one `*` for one or more characters): `"13-flow-lab": { …, "files": ["13-flow-lab.mjs",
+   "13-flow-lab-*.mjs"] }`. The list is in checks.json, not taken from the catalogue, because the poll decides from
+   the PR's file list alone; the catalogue is made by importing the PR's modules in a fetched tree. A hosted scene
+   with no entry there (Hodge, Aurora, …) gets no page build; its experiment file checks it at qa-ready
+   (`qa/runner/touched.mjs`).
 3. One build at a time:
    - fetch `refs/pull/N/head` and `CHECKS_REF` into its own clone
    - take `experiments/` from the PR commit and `qa/` from `CHECKS_REF`
-   - run the page's check (`qa/runner/checks.json`, else `check-NN.mjs` by page number)
+   - run the page's check (`qa/runner/checks.json`, else `check-NN.mjs` by page number); a hosted scene's check
+     opens `scene.html?s=NN-name` itself, and the shared gates open it there when the tree has no `NN-name.html`
    - copy the result folder into QA box's tree and finish the build with `builds.mjs`:
      - failed → waiting on dev
      - all gates passed → waiting on QA box for the swipe run, then ready
