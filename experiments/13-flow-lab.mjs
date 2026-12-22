@@ -5,8 +5,8 @@
 // experiments/13-flow-lab.html has it and its header); fixtures/frozen/flow-lab.json is its record, and
 // qa/runner/test/frozen-flow-lab.test.mjs holds this scene to it call for call from frame 2.
 //
-//   reference  GPU stable fluids (Stam 1999; GPU Gems ch. 38) and curl noise (Bridson 2007), six recipes: vortex (a
-//              Karman street locked to the beat by the Strouhal number), kh, plume, ink, rocks, curl
+//   reference  GPU stable fluids (Stam 1999, GPU Gems chapter 38) and curl noise (Bridson 2007), six recipes: vortex
+//              (a Karman street locked to the beat by the Strouhal number), kh, plume, ink, rocks, curl
 //
 // The parts, each its own file: the recipes (13-flow-lab-recipes.mjs), the shaders (13-flow-lab-shaders.mjs), the
 // solver (13-flow-lab-engine.mjs), what a beat does (13-flow-lab-music.mjs), the set scene's helpers and the GL tracker
@@ -61,14 +61,15 @@ export function createScene() {
   const st = { cur: clone(PRESETS.vortex), next: null, morphStart: 0, saved: [], simTime: 0, kickPulse: 0, curlBurst: 0, speedPulse: 0,
                wake: [], massRef: null, massLog: [], sourcesOn: true, lastMass: 0, steps: 0, idleBeat: -1, nudgeWake: true, tuneFrames: 0, iters: 40 };
   let frames = 0, fps = 0, lastFpsTime = 0, lastHud = 0, lastNow = 0, curBars = 0, lastMassCheck = 0, hudText = 'loading…';
-  let disposed = false;
+  let disposed = false, win = null;
   const listening = new AbortController();
-  // errors are loud: init's throw goes to the host's error path (__qa.errors, the HUD, panic.js's calm)
-  function fail(msg) { throw new Error(msg); }
+  // errors are loud: the panic path (calm, with the page's reason) and a throw the host's error path takes (__qa.errors,
+  // the HUD), not a black frame
+  function fail(msg) { if (win && win.__panic) win.__panic.calm(msg.split('\n')[0]); throw new Error(msg); }
 
   // ---------- the URL options (the page's tail, :576-581), read by HOST.setup before init ----------
-  function configure(q, now) {
-    now0 = now;
+  function configure(q, now, w) {
+    now0 = now; win = w;
     lastFpsTime = now();
     SS = { beatKnob: (() => { const n = parseInt(q('beatKnob'), 10); return n >= 1 && n <= 8 ? n : 1; })(),
       beatGain: qNum(q, 'beatGain', 0, SET.BEAT.G_MAX), knobs: SET.knobNumbers(k => q(k)), picks: SET.pickupCreate(),
@@ -212,7 +213,7 @@ export function createScene() {
     if (morph) { st.next = clone(R); st.morphStart = curBars; }
     else { st.cur = clone(R); st.next = null; st.wake = []; st.massRef = null; st.nudgeWake = true; }
   }
-  function randomise() {   // 🎲 within safe ranges; keeps the recipe's forces, jitters its rocks (Math.random: this button only)
+  function randomise() {   // 🎲 within safe ranges; keeps the recipe's forces, jitters its rocks (a trigger only)
     const R = clone(st.next || st.cur), r = (a, b) => a + (b - a) * Math.random();
     for (const [k, [a, b]] of Object.entries(RAND)) R.params[k] = +r(a, b).toFixed(2);
     R.params.seed = Math.floor(r(1, 999));
@@ -434,7 +435,7 @@ export const HOST = {
   setup({ q, now, win, doc, params, scene: S }) {
     // no musical drop (no sections): no drop hook, __qa.noDrop (the page's)
     delete win.__qaNextDrop; win.__qa = win.__qa || {}; delete win.__qa.forceDrop;
-    scene.configure(q, now);
+    scene.configure(q, now, win);
     for (const k of CLOCK_KEYS) Object.defineProperty(params, k, { get: () => scene.settings[k], set: v => { scene.settings[k] = v; }, enumerable: true, configurable: true });
     scene.setQa(win.__qa);
     scene.stir(doc && typeof doc.getElementById === 'function' ? doc.getElementById('wrap') : null);

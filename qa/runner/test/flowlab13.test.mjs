@@ -1,8 +1,10 @@
-// 13 · Flow Lab as set scenes (the user, 29 Nov: kh, ink and vortex in the test set): the helpers in
+// 13 · Flow Lab as set scenes (the user, 29 Nov: kh, ink and vortex in the set): the helpers in
 // experiments/13-flow-lab-set.mjs (the beat gain, the no-beat mix, the knobs, the seeded hits, the GL tracker), and the
-// page's own script run in node against stand-ins (DOM, WebGL2, clock, audio-in): g 1 replays the page as it was
-// before (d871b3d) call for call, g 0 and 3, the knobs, no-beat mode, no Math.random, capture, errors into the panic
-// path, and ten loads in a slot each freeing every GL object, its frame loop and its listeners.
+// scene itself on the scene host (scene.html?s=13-flow-lab, since stage 5 of docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_ENGINE.md;
+// before that the page 13-flow-lab.html ran here), started by scene-host.js's startHost in node against stand-ins (DOM,
+// WebGL2, clock, audio-in): g 1 replays the page as it was before the set-scene change (d871b3d) call for call, g 0 and
+// 3, the knobs, no-beat mode, no Math.random, capture, errors into the panic path, and ten loads in a slot each freeing
+// every GL object and its listeners. Call for call against the page it replaced: frozen-flow-lab.test.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -15,13 +17,13 @@ import * as RECIPES from '../../../experiments/13-flow-lab-recipes.mjs';
 import * as SHADERS from '../../../experiments/13-flow-lab-shaders.mjs';
 import * as ENGINE from '../../../experiments/13-flow-lab-engine.mjs';
 import * as MUSIC from '../../../experiments/13-flow-lab-music.mjs';
+import { startHost } from '../../../experiments/scene-host.js';
 
 const require = createRequire(import.meta.url);
 const Clock = require('../../../experiments/clock.js');
 const read = f => fs.readFileSync(new URL(`../../../experiments/${f}`, import.meta.url), 'utf8');
-const PAGE = read('13-flow-lab.html'), HELP = read('13-flow-lab-set.mjs');
-const MAIN = /<script type="text\/plain" id="flowMain">([\s\S]*?)<\/script>/.exec(PAGE)[1];
-const BEFORE_REF = 'd871b3d';   // main before this change: the page as it was
+const HOST_PAGE = read('scene.html'), HELP = read('13-flow-lab-set.mjs'), SCENE_SRC = read('13-flow-lab.mjs');
+const BEFORE_REF = 'd871b3d';   // main before the set-scene change: the page as it was (the old page, run in a vm below)
 const before = (() => {
   const r = spawnSync('git', ['show', `${BEFORE_REF}:experiments/13-flow-lab.html`], { cwd: new URL('../../../', import.meta.url), encoding: 'utf8' });
   const m = r.status === 0 ? /<script>\n'use strict';([\s\S]*?)<\/script>/.exec(r.stdout) : null;
@@ -105,8 +107,9 @@ function fakeAudio(o, frameNo) {
     read() { const f = frameNo(); return { kick: 0.5 + 0.5 * Math.sin(f * 0.37), snare: 0, hat: 0.25 + 0.25 * Math.cos(f * 0.91), beatWeight: typeof o.wF === 'function' ? o.wF(f) : this.bw.w, energy: this.energyF(f) }; } };
   return a;
 }
-// one page load: the script in its own context; frames(n) runs n animation frames at 60 fps and returns a hash a frame
-function load(src, o = {}) {
+// one load of the old page (BEFORE_REF's script) in its own context; frames(n) runs n animation frames at 60 fps and
+// returns a hash a frame
+function loadPage(src, o = {}) {
   const G = fakeGL(o.gl), D = fakeDOM(G.gl), clock = fakeClock(o), calm = [], panicErrors = [];
   let now = 1000, raf = [], rafId = 0, frameNo = 0;
   const audio = fakeAudio(o, () => frameNo);
@@ -145,6 +148,46 @@ function load(src, o = {}) {
   const pagehide = () => { for (const L of [...winListeners]) if (L.ev === 'pagehide') L.f({}); };
   return { ctx, G, D, clock, audio, calm, panicErrors, threw, frames, pagehide, get raf() { return raf.length; }, get winListeners() { return winListeners.size; },
     qa: ctx.__qa, run: code => vm.runInContext(code, ctx) };
+}
+// one load of the hosted scene: startHost with the stand-ins, the scene module imported afresh (one instance per load);
+// frames(n) runs n animation frames at 60 fps and returns a hash a frame. The same shape as loadPage.
+let loads = 0;
+async function load(o = {}) {
+  const mod = await import(new URL('../../../experiments/13-flow-lab.mjs', import.meta.url).href + `?load-${++loads}`);
+  const G = fakeGL(o.gl), D = fakeDOM(G.gl), clock = fakeClock(o), calm = [], panicErrors = [];
+  let now = 1000, raf = [], rafId = 0, frameNo = 0;
+  const audio = fakeAudio(o, () => frameNo);
+  const winListeners = new Set();
+  const win = { console: { log() {}, warn() {}, error() {} }, location: { search: '?s=13-flow-lab' + (o.search || '').replace(/^\?/, '&') },
+    performance: { now: () => now }, devicePixelRatio: 1,
+    requestAnimationFrame: f => { raf.push({ id: ++rafId, f }); return rafId; }, cancelAnimationFrame: id => { raf = raf.filter(r => r.id !== id); },
+    __qa: {}, __panic: { calm: r => calm.push(r) }, __panicError: () => panicErrors.push(now),
+    addEventListener: (ev, f, opt) => { const L = { ev, f }; winListeners.add(L); if (opt && opt.signal) opt.signal.addEventListener('abort', () => winListeners.delete(L)); },
+    removeEventListener: (ev, f) => { for (const L of winListeners) if (L.ev === ev && L.f === f) winListeners.delete(L); } };
+  const Clocks = { create: () => clock, qaEvents: () => [], beatGain: Clock.beatGain }, Audios = { create: () => audio, qa() {} };
+  win.Clock = Clocks; win.AudioIn = Audios;
+  const host = startHost({ window: win, document: D.document, Clock: Clocks, AudioIn: Audios, name: '13-flow-lab', mod, adapter: mod.HOST, search: win.location.search });
+  const threw = host.errors.length ? new Error(host.errors[0]) : null;
+  G.cut();
+  const random = Math.random;
+  const frames = n => {
+    const out = [];
+    if (o.poisonRandom) Math.random = () => { throw new Error('Math.random in what draws or moves'); };
+    try {
+      for (let i = 0; i < n; i++) {
+        now += 1000 / 60; frameNo++;
+        if (clock.ctx) { clock.ctx.currentTime = (now - 1000) / 1000; clock.book(clock.ctx.currentTime); }
+        const due = raf; raf = [];
+        for (const r of due) r.f(now);
+        out.push(G.cut());
+      }
+    } finally { Math.random = random; }
+    return out;
+  };
+  const pagehide = () => { for (const L of [...winListeners]) if (L.ev === 'pagehide') L.f({}); };
+  const wrapListeners = () => [...D.listeners].filter(L => L.e === D.el('wrap')).length;
+  return { host, mod, win, G, D, clock, audio, calm, panicErrors, threw, frames, pagehide, wrapListeners, get raf() { return raf.length; }, get winListeners() { return winListeners.size; },
+    qa: win.__qa };
 }
 const uniform = (log, name) => log.filter(c => c[0] === 'uniform1f' && c[1] === undefined).map(c => c[2]);   // stand-in locations are undefined
 
@@ -217,8 +260,8 @@ test('flowlab13 seeded: each hit its own stream from seed, lane and quarter-beat
   for (let q = 0; q < 2000; q++) { const r = SET.rngAt(1, 'kick', q); for (let i = 0; i < 6; i++) { const x = r(); s += x; n++; lo = Math.min(lo, x); hi = Math.max(hi, x); } }
   assert.ok(Math.abs(s / n - 0.5) < 0.01 && lo >= 0 && hi < 1 && lo < 0.001 && hi > 0.999, `uniform in [0, 1): mean ${s / n}`);
   assert.ok(!/Math\.random\(|Date\.now\(/.test(HELP), 'the helpers');
-  // in the page only 🎲's handler (a button, hidden in capture) still uses Math.random
-  const uses = MAIN.split('\n').filter(l => /Math\.random/.test(l));
+  // in the scene only 🎲's handler (a trigger, never pressed by itself in capture) still uses Math.random
+  const uses = SCENE_SRC.split('\n').filter(l => /Math\.random/.test(l) && !/^\s*\/\//.test(l));
   assert.ok(uses.length === 2 && uses.every(l => /R\.palette|r = \(a, b\)/.test(l)), uses.join('\n'));
 });
 
@@ -233,13 +276,13 @@ test('flowlab13 trackGL: counts what was made and freed; disposeAll frees the re
 });
 
 // ---------------------------------------------------------------- the page itself
-test('flowlab13 page at g 1: kh, ink and vortex exactly as before, call for call (before Play and playing)', t => {
+test('flowlab13 page at g 1: kh, ink and vortex exactly as before, call for call (before Play and playing)', async t => {
   if (!before) { t.skip(`git show ${BEFORE_REF} not available in this checkout`); return; }
   const energy = f => ({ kick: 0.9 * Math.exp(-(f % 23) / 5), bands: { mid: 0.6 * Math.exp(-(f % 17) / 4), air: 0.3 } });   // ignored at w 1
   for (const preset of ['kh', 'ink', 'vortex']) for (const playing of [false, true]) {
     // the audition fixes (1 Dec) are the changes since: with ?srcGain=1 vortex and ?mixFade=0 ink are as before, call for call
     const o = { search: `?preset=${preset}${preset === 'vortex' ? '&srcGain=1' : '&mixFade=0'}`, playing, energy };   // kh, ink: ?mixFade=0
-    const A = load(before, { ...o, matchRandom: true }), B = load(MAIN, o);
+    const A = loadPage(before, { ...o, matchRandom: true }), B = await load(o);
     assert.equal(A.threw, null); assert.equal(B.threw, null);
     const a = A.frames(240), b = B.frames(240);
     const first = a.findIndex((h, i) => h !== b[i]);
@@ -249,16 +292,16 @@ test('flowlab13 page at g 1: kh, ink and vortex exactly as before, call for call
   }
 });
 
-test('flowlab13 page: g 0 turns the beat terms off, g 3 doubles them at their caps', () => {
-  const kickU = (preset, g) => {
-    const P = load(MAIN, { search: `?preset=${preset}&beatGain=${g}`, playing: true });
+test('flowlab13 page: g 0 turns the beat terms off, g 3 doubles them at their caps', async () => {
+  const kickU = async (preset, g) => {
+    const P = await load({ search: `?recipe=${preset}&beatGain=${g}`, playing: true });
     P.frames(30); const log = P.G.startLog(); P.frames(120);
     return { P, log };
   };
   // the display's kick: uKick is set right after uDye's sampler, then uHat (the display pass's first two uniform1f)
   const display = log => { const out = []; for (let i = 0; i < log.length - 2; i++) if (log[i][0] === 'uniform1i' && log[i + 1][0] === 'uniform1f' && log[i + 2][0] === 'uniform1f' && log[i + 3] && log[i + 3][0] === 'uniform1f' && log[i + 4] && log[i + 4][0] === 'uniform1f' && log[i + 5] && log[i + 5][0] === 'bindVertexArray' && log[i - 1] && log[i - 1][0] === 'bindTexture') out.push([log[i + 1][2], log[i + 2][2]]); return out; };
   for (const preset of ['kh', 'ink', 'vortex']) {
-    const z = kickU(preset, 0), one = kickU(preset, 1), top = kickU(preset, 3);
+    const z = await kickU(preset, 0), one = await kickU(preset, 1), top = await kickU(preset, 3);
     assert.equal(z.P.qa.beat.g, 0); assert.equal(top.P.qa.beat.g, 3);
     const dz = display(z.log), d1 = display(one.log), d3 = display(top.log);
     assert.ok(d1.length >= 100 && dz.length === d1.length && d3.length === d1.length, `${preset}: display passes ${dz.length} ${d1.length}`);
@@ -268,20 +311,20 @@ test('flowlab13 page: g 0 turns the beat terms off, g 3 doubles them at their ca
   }
   // kh's nudge: the velocity splats' values (uValue) are 0 at g 0 and twice g 1's at g 3
   const nudges = log => log.filter(c => c[0] === 'uniform3fv' && Array.isArray(c[2]) && c[2].length === 3 && c[2][0] === 0 && c[2][2] === 0).map(c => c[2][1]);
-  const n0 = nudges(kickU('kh', 0).log), n1 = nudges(kickU('kh', 1).log), n3 = nudges(kickU('kh', 3).log);
+  const n0 = nudges((await kickU('kh', 0)).log), n1 = nudges((await kickU('kh', 1)).log), n3 = nudges((await kickU('kh', 3)).log);
   assert.ok(n1.length >= 16 && n1.some(v => Math.abs(v) > 1), `kh g 1: nudges ${n1.length}`);
   assert.ok(n0.length === n1.length && n0.every(v => v === 0), 'kh g 0: no nudge');
   n3.forEach((v, i) => assert.ok(Math.abs(v - 2 * n1[i]) < 1e-9, 'kh g 3: the nudge ×2 (cap)'));
   // __qa.fakeBeatGain overrides the knob, null gives it back
-  const P = load(MAIN, { search: '?preset=ink', playing: true, knobs: [1, null, null, null, null, null, null, null] });
+  const P = await load({ search: '?recipe=ink', playing: true, knobs: [1, null, null, null, null, null, null, null] });
   P.frames(2); assert.equal(P.qa.beat.g, 3, 'the knob at the top: g 3');
   P.qa.fakeBeatGain(0); P.frames(2); assert.equal(P.qa.beat.g, 0); assert.equal(P.qa.beat.fake, 0);
   P.qa.fakeBeatGain(null); P.frames(2); assert.equal(P.qa.beat.g, 3);
 });
 
-test('flowlab13 page: the knobs set their slider\'s value once moved, the recipe otherwise', () => {
+test('flowlab13 page: the knobs set their slider\'s value once moved, the recipe otherwise', async () => {
   for (const [preset, specs] of Object.entries(SET.KNOBS)) {
-    const knobs = Array(8).fill(null), P = load(MAIN, { search: `?preset=${preset}`, playing: true, knobs });
+    const knobs = Array(8).fill(null), P = await load({ search: `?recipe=${preset}`, playing: true, knobs });
     P.frames(3);
     const recipe = { ...P.qa.params };
     assert.deepEqual(P.qa.knobs.map(k => [k.name, k.knob, k.param, k.live]), specs.map(s => [s.name, SET.KNOB_DEFAULTS[s.name], s.param, false]));
@@ -294,15 +337,15 @@ test('flowlab13 page: the knobs set their slider\'s value once moved, the recipe
     }
     for (const k of ['viscosity', 'splatRadius', 'noiseScale', 'exposure', 'tone']) assert.equal(P.qa.params[k], recipe[k], `${preset}: ${k} untouched`);
   }
-  const B = load(MAIN, { search: '?preset=ink&windKnob=8', playing: true, knobs: [null, null, null, null, null, null, null, 0.2] });
+  const B = await load({ search: '?recipe=ink&windKnob=8', playing: true, knobs: [null, null, null, null, null, null, null, 0.2] });
   B.frames(2); B.clock.knobs[7] = 0.75; B.frames(2);
   assert.equal(B.qa.params.wind, 60, 'slot B: ?windKnob=8');
 });
 
-test('flowlab13 page: no-beat mode, the clock\'s hits fade with the weight and the music\'s onsets take over', () => {
+test('flowlab13 page: no-beat mode, the clock\'s hits fade with the weight and the music\'s onsets take over', async () => {
   const energy = f => ({ kick: 0.9 * Math.exp(-(f % 30) / 6), bands: { mid: 0, air: 0.4 } });
   // w 0: no splat from the clock's hits on ink, the energy's kicks splat instead; the display follows energy.kick
-  const P = load(MAIN, { search: '?preset=ink&qaConfidence=0', playing: true, w: 0, energy });
+  const P = await load({ search: '?recipe=ink&qaConfidence=0', playing: true, w: 0, energy });
   assert.equal(P.audio.bw.forced, 0, '?qaConfidence=0 reaches audio-in');
   P.frames(10); const log = P.G.startLog(); P.frames(300);
   assert.equal(P.qa.beat.w, 0);
@@ -310,58 +353,66 @@ test('flowlab13 page: no-beat mode, the clock\'s hits fade with the weight and t
   const splats = log.filter(c => c[0] === 'uniform3fv' && Array.isArray(c[2]) && c[2].length === 3 && c[2][2] === 0 && (c[2][0] !== 0 || c[2][1] !== 0));
   assert.ok(splats.length >= 9 && splats.length <= 11, `ink's pushes come from the music's kicks only: ${splats.length}`);
   // w 1 with the same energy: none from the energy
-  const Q = load(MAIN, { search: '?preset=ink', playing: true, w: 1, energy }); Q.frames(310);
+  const Q = await load({ search: '?recipe=ink', playing: true, w: 1, energy }); Q.frames(310);
   assert.equal(Q.qa.beat.fromEnergy, 0, 'a confident clock ignores the energy');
   // w halfway: the display's kick is the mix
-  const H = load(MAIN, { search: '?preset=vortex', playing: true, w: 0.5, energy }); H.frames(5);
+  const H = await load({ search: '?recipe=vortex', playing: true, w: 0.5, energy }); H.frames(5);
   const b = H.qa.beat; assert.ok(b.w === 0.5 && b.kick > 0, JSON.stringify(b));
 });
 
-test('flowlab13 page: seeded, capture holds its recipe, errors go to the panic path', () => {
+test('flowlab13 page: seeded, capture holds its recipe, errors go to the panic path', async () => {
   // two loads of each recipe, Math.random poisoned in the page: the same frames
   for (const preset of ['kh', 'ink', 'vortex']) {
-    const a = load(MAIN, { search: `?preset=${preset}`, playing: true, poisonRandom: true }), b = load(MAIN, { search: `?preset=${preset}`, playing: true, poisonRandom: true });
+    const a = await load({ search: `?recipe=${preset}`, playing: true, poisonRandom: true }), b = await load({ search: `?recipe=${preset}`, playing: true, poisonRandom: true });
     assert.equal(a.threw, null);
     assert.deepEqual(a.frames(200), b.frames(200), `${preset}: reproducible`);
     assert.equal(a.qa.errors.length, 0, `${preset}: no Math.random in what draws or moves: ${a.qa.errors.join('; ')}`);
   }
   // capture: the recipe stays put for a minute of frames (no morph, no 🎲, no switch)
-  const C = load(MAIN, { search: '?preset=kh&capture=1&clock=shared&audio=line&in=BlackHole&beatKnob=1', playing: true });
+  const C = await load({ search: '?recipe=kh&capture=1&clock=shared&audio=line&in=BlackHole&beatKnob=1', playing: true });
   C.frames(10); const p0 = JSON.stringify(C.qa.recipe); C.frames(3600);
   assert.equal(C.qa.preset, 'kh'); assert.equal(C.qa.morphing, null); assert.equal(JSON.stringify(C.qa.recipe), p0);
   assert.equal(C.qa.errors.length, 0, C.qa.errors.join('; '));
-  // panic.js before the scene (capture, Play by itself), the stage holds the canvas and the HUD (hidden in capture)
-  const order = ['<script src="panic.js"></script>', '<script src="clock.js"></script>', '<script src="audio-in.js"></script>', '<script type="text/plain" id="flowMain">', "import * as SET from './13-flow-lab-set.mjs';"].map(s => PAGE.indexOf(s));
+  // scene.html: panic.js before the clock, audio-in and the host (capture, Play by itself), the stage holds the canvas and
+  // the HUD (hidden in capture); the host's set-up as the page's was
+  const order = ['<script src="panic.js"></script>', '<script src="clock.js"></script>', '<script src="audio-in.js"></script>', "import { bootHost } from './scene-host.js';"].map(x => HOST_PAGE.indexOf(x));
   assert.ok(order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])), `script order ${order}`);
-  assert.match(PAGE, /<div id="wrap">\s*<canvas id="c"><\/canvas>\s*<div id="hud">/);
-  assert.ok(PAGE.includes('<button id="play">'), 'panic.js presses #play in capture');
-  assert.ok(MAIN.includes("getContext('webgl2', { antialias: false, alpha: false"));
-  for (const s of ["source: query.get('clock') || 'metronome'", "source: query.get('audio') || 'clock'", 'SET.beatGainOf(metronome, SS.beatKnob, SS.beatGain)', 'window.__panicError', 'checkFramebufferStatus', 'getShaderInfoLog', 'getProgramInfoLog']) assert.ok(MAIN.includes(s) || read('13-flow-lab-engine.mjs').includes(s), s);
+  assert.match(HOST_PAGE, /<div id="wrap">\s*<canvas id="c"><\/canvas>\s*<div id="hud">/);
+  assert.ok(HOST_PAGE.includes('<button id="play">'), 'panic.js presses #play in capture');
+  const HOST_SRC = read('scene-host.js') + read('host/loop.js');
+  assert.ok(HOST_SRC.includes("getContext('webgl2', { antialias: false, alpha: false"));
+  for (const x of ["source: q('clock') || 'metronome'", "source: q('audio') || 'clock'", '__panicError']) assert.ok(HOST_SRC.includes(x), x);
+  for (const x of ['SET.beatGainOf(metronome, SS.beatKnob, SS.beatGain)', 'checkFramebufferStatus', 'getShaderInfoLog', 'getProgramInfoLog']) assert.ok(SCENE_SRC.includes(x) || read('13-flow-lab-engine.mjs').includes(x), x);
   // a shader that does not compile, a framebuffer that is not complete: __qa.errors and calm, not a black frame
-  const S = load(MAIN, { search: '?preset=kh', gl: { badShader: true } });
-  assert.ok(S.threw && /Shader error/.test(S.threw.message)); assert.ok(S.calm.length === 1 && /Shader error/.test(S.calm[0]), JSON.stringify(S.calm));
-  const F = load(MAIN, { search: '?preset=kh', gl: { badFbo: true } });
+  const S = await load({ search: '?recipe=kh', gl: { badShader: true } });
+  assert.ok(S.threw && /Shader error/.test(S.threw.message), String(S.threw));
+  assert.ok(/Shader error/.test(S.calm[0]) && S.calm.includes('init error'), JSON.stringify(S.calm));
+  const F = await load({ search: '?recipe=kh', gl: { badFbo: true } });
   F.frames(3);
   assert.ok(F.calm.some(r => /Framebuffer incomplete/.test(r)), JSON.stringify(F.calm)); assert.ok(F.panicErrors.length >= 3, 'frame errors reported');
 });
 
-test('flowlab13 page: ten loads in a slot, each disposed on pagehide: no GL object, frame, listener or clock left', () => {
+test('flowlab13 page: ten loads in a slot, each disposed on pagehide: no GL object, frame, listener or clock left', async () => {
   const made = [];
   for (let i = 0; i < 10; i++) {
     const preset = ['kh', 'ink', 'vortex'][i % 3];
-    const P = load(MAIN, { search: `?preset=${preset}&clock=shared&capture=1`, playing: true });
+    const P = await load({ search: `?recipe=${preset}&clock=shared&capture=1`, playing: true });
     const h = P.frames(60);
     assert.ok(h.length === 60 && P.qa.steps > 0, `${preset}: running`);
-    assert.ok(P.G.live.size > 10 && P.D.listeners.size > 5 && P.raf === 1 && P.winListeners === 1);
+    // the scene's own listeners (drag to stir, on the stage) and its pagehide; the host's (its buttons, keys, pagehide)
+    assert.ok(P.G.live.size > 10 && P.wrapListeners() === 3 && P.D.listeners.size > 5 && P.raf === 1 && P.winListeners === 3);
     P.pagehide();
     assert.equal(P.G.live.size, 0, `${preset} #${i + 1}: left after dispose: ${[...P.G.live].map(o => o.kind).join(', ')}`);
-    assert.equal(P.raf, 0, 'the frame loop stopped'); assert.equal(P.D.listeners.size, 0, 'the listeners removed'); assert.equal(P.winListeners, 0);
-    assert.equal(P.D.el('play').onclick, null); assert.equal(P.clock.stopCalls, 1); assert.equal(P.audio.stopped, 1);
+    assert.equal(P.wrapListeners(), 0, 'the scene\'s listeners removed'); assert.equal(P.clock.stopCalls, 1); assert.equal(P.audio.stopped, 1);
     assert.equal(P.qa.disposed, true); assert.equal(P.qa.gl.live, 0);
     const c = P.qa.gl; for (const k of Object.keys(c.made)) assert.equal(c.made[k], c.freed[k], `${k}: made ${c.made[k]}, freed ${c.freed[k]}`);
     made.push(c.made.Texture);
     const draws = P.G.calls.drawArrays; P.frames(5); assert.equal(P.G.calls.drawArrays, draws, 'nothing runs after'); P.qa.dispose();
     assert.equal(P.qa.errors.length, 0, P.qa.errors.join('; '));
+    // the slot's frame goes with the page; the host's own dispose (the same as the December scenes') stops the rest
+    P.host.dispose();
+    assert.equal(P.raf, 0, 'the frame loop stopped'); assert.equal(P.D.listeners.size, 0, 'every listener removed'); assert.equal(P.winListeners, 2, 'the two pagehide listeners: the host\'s and the scene\'s');
+    assert.equal(P.G.live.size, 0, 'nothing made again');
   }
   assert.ok(made.every(n => n === made[0]), `the same objects each load: ${made}`);
 });
@@ -394,19 +445,19 @@ test('flowlab13 GPU band and __qa.perf\'s log: the numbers, the tuner\'s steps, 
   assert.equal(JSON.stringify(SET.perfLog('m', 'x').perf), '[{"module":"m","method":"x","gpuMs":[]}]');
 });
 
-test('flowlab13 page: noDrop and perf at load, every frame timed whole, values appended, the band held', () => {
+test('flowlab13 page: noDrop and perf at load, every frame timed whole, values appended, the band held', async () => {
   for (const preset of ['kh', 'ink', 'vortex']) {
-    const P = load(MAIN, { search: `?preset=${preset}` });   // before any frame or Play
+    const P = await load({ search: `?recipe=${preset}` });   // before any frame or Play
     assert.equal(P.qa.noDrop, true); assert.equal(P.qa.soloOnly, undefined, 'gated like any scene');
     assert.ok(Array.isArray(P.qa.perf) && P.qa.perf.length === 1 && Array.isArray(P.qa.perf[0].gpuMs) && P.qa.perf[0].gpuMs.length === 0);
     assert.deepEqual([P.qa.perf[0].module, P.qa.perf[0].method], ['13-flow-lab', 'timer-elapsed (page)']);
   }
   // no timer: nothing timed, the iterations as before (min(slider, 40))
-  const N = load(MAIN, { search: '?preset=kh', playing: true }); N.frames(60);
+  const N = await load({ search: '?recipe=kh', playing: true }); N.frames(60);
   assert.equal(N.qa.perf[0].gpuMs.length, 0); assert.equal(N.qa.iters, 40);
   // a timer at 10 ms a frame (over the band), every 7th frame disjoint
   let ms = () => 10, n = 0;
-  const T = load(MAIN, { search: '?preset=kh', playing: true, gl: { timer: { ms: () => ms(), disjoint: () => ++n % 7 === 0 } } });
+  const T = await load({ search: '?recipe=kh', playing: true, gl: { timer: { ms: () => ms(), disjoint: () => ++n % 7 === 0 } } });
   const g = T.qa.perf[0].gpuMs, log = T.G.startLog();
   T.frames(120);
   assert.equal(T.qa.perf[0].gpuMs, g, 'the same array');
@@ -423,20 +474,20 @@ test('flowlab13 page: noDrop and perf at load, every frame timed whole, values a
   assert.equal(T.qa.iters, 32, 'under the band: up to the ceiling, not past it');
   ms = () => 5.8; const it = T.qa.iters; T.frames(200); assert.equal(T.qa.iters, it, 'inside the band: held');
   // ?adaptive=0: exactly the slider, as before
-  const A = load(MAIN, { search: '?preset=kh&adaptive=0', playing: true, gl: { timer: { ms: () => 3 } } }); A.frames(100); assert.equal(A.qa.iters, 120);
+  const A = await load({ search: '?recipe=kh&adaptive=0', playing: true, gl: { timer: { ms: () => 3 } } }); A.frames(100); assert.equal(A.qa.iters, 120);
 });
 
-test('flowlab13 page: kh, ink and vortex recipes unchanged (the look is not part of the gate plumbing, brief FLOW_LAB_KH)', t => {
+test('flowlab13 page: kh, ink and vortex recipes unchanged (the look is not part of the gate plumbing, brief FLOW_LAB_KH)', async t => {
   if (!before) { t.skip(`git show ${BEFORE_REF} not available in this checkout`); return; }
   const plain = o => JSON.parse(JSON.stringify(o));   // out of the page's own realm, for deepStrictEqual
-  const read = (src, p, o = {}) => { const P = load(src, { search: `?preset=${p}`, ...o }); P.frames(2); return plain({ params: P.qa.params, recipe: P.qa.recipe }); };
+  const of = P => { P.frames(2); return plain({ params: P.qa.params, recipe: P.qa.recipe }); };
   // the user's audition fixes (1 Dec) add two params, on purpose: srcGain (vortex 10, the rest 1) and mixFade (ink 5,
   // the rest 0). Everything else
   // in the recipes is as before.
   const AUDITION = { srcGain: { kh: 1, ink: 1, vortex: SET.VORTEX.SRC_GAIN }, mixFade: { kh: SET.MIX.KH, ink: SET.MIX.INK, vortex: 0 } };
   const strip = o => { const c = { ...o }; for (const k of Object.keys(AUDITION)) delete c[k]; return c; };
   for (const p of ['kh', 'ink', 'vortex']) {
-    const now = read(MAIN, p), old = read(before, p, { matchRandom: true });
+    const now = of(await load({ search: `?recipe=${p}` })), old = of(loadPage(before, { search: `?preset=${p}`, matchRandom: true }));
     for (const [k, v] of Object.entries(AUDITION)) { assert.equal(now.params[k], v[p], `${p}: ${k}`); assert.equal(now.recipe.params[k], v[p], `${p}: ${k} in the recipe`); }
     assert.deepEqual(strip(now.params), old.params, `${p}: params as before`);
     assert.deepEqual({ ...now.recipe, params: strip(now.recipe.params) }, old.recipe, `${p}: the whole recipe as before`);
@@ -465,9 +516,9 @@ test('flowlab13 qaLog helpers: frame, dye and velocity stats, the series summed 
   assert.equal(SET.seriesLine([{ t: 1, lum: 0.1234 }, { t: 2 }]), '0.123 -');
 });
 
-test('flowlab13 page: ?qaLog=N notes the run every N s; without it nothing is made or read', () => {
+test('flowlab13 page: ?qaLog=N notes the run every N s; without it nothing is made or read', async () => {
   for (const preset of ['vortex', 'ink']) {
-    const P = load(MAIN, { search: `?preset=${preset}&qaLog=1`, playing: true }), log = P.G.startLog();
+    const P = await load({ search: `?recipe=${preset}&qaLog=1`, playing: true }), log = P.G.startLog();
     P.frames(200);   // 3.3 s at 60 fps: the first frame starts the clock, then one entry a second
     const L = P.qa.qaLog;
     assert.equal(L.length, 3, `${preset}: ${L.length} entries`);
@@ -478,18 +529,18 @@ test('flowlab13 page: ?qaLog=N notes the run every N s; without it nothing is ma
     assert.ok(P.qa.qaLogStats('lum') !== undefined); assert.equal(P.qa.qaLogLine('lum').split(' ').length, 3);
     const n = P.qa.gl.live; P.pagehide(); assert.equal(P.G.live.size, 0, `disposed with the log's targets (${n} live before)`);
   }
-  const N = load(MAIN, { search: '?preset=vortex', playing: true }), log = N.G.startLog();
+  const N = await load({ search: '?recipe=vortex', playing: true }), log = N.G.startLog();
   N.frames(200);
   assert.equal(N.qa.qaLog.length, 0); assert.equal(log.filter(c => c[0] === 'readPixels').length, 0, 'no read without ?qaLog');
   assert.equal(N.qa.qaLogStats('lum'), null);
 });
 
-test('flowlab13 page: ?srcGain=k scales the steady sources\' dye by k; 1 (the default) is the page as before', () => {
+test('flowlab13 page: ?srcGain=k scales the steady sources\' dye by k; 1 (the default) is the page as before', async () => {
   const srcCalls = P => { const log = P.G.startLog(); P.frames(30); return log.filter(c => c[0] === 'uniform3fv' && Array.isArray(c[2]) && c[2].length === 72).map(c => c[2]); };
-  const A = load(MAIN, { search: '?preset=vortex&srcGain=1', playing: true }), B = load(MAIN, { search: '?preset=vortex&srcGain=2', playing: true });
-  const D = load(MAIN, { search: '?preset=vortex', playing: true }); D.frames(1);
+  const A = await load({ search: '?recipe=vortex&srcGain=1', playing: true }), B = await load({ search: '?recipe=vortex&srcGain=2', playing: true });
+  const D = await load({ search: '?recipe=vortex', playing: true }); D.frames(1);
   assert.equal(D.qa.params.srcGain, SET.VORTEX.SRC_GAIN, 'vortex\'s own gain'); assert.equal(SET.VORTEX.SRC_GAIN, 10);
-  for (const p of ['kh', 'ink']) { const P = load(MAIN, { search: `?preset=${p}`, playing: true }); P.frames(1); assert.equal(P.qa.params.srcGain, 1, `${p}: sources as before`); }
+  for (const p of ['kh', 'ink']) { const P = await load({ search: `?recipe=${p}`, playing: true }); P.frames(1); assert.equal(P.qa.params.srcGain, 1, `${p}: sources as before`); }
   const a = srcCalls(A), b = srcCalls(B);   // __qa.params is filled by the first frame
   assert.equal(A.qa.params.srcGain, 1); assert.equal(B.qa.params.srcGain, 2);
   assert.ok(a.length > 10 && a.length === b.length, `${a.length} source passes`);
@@ -517,9 +568,9 @@ test('flowlab13 ink: a grey mix fades 1 + mixFade times as fast, a clean colour 
   assert.equal(SET.mixFadeRate(0.12, 5, fresh), 0.12);
 });
 
-test('flowlab13 page: ink and kh use the mix pass (made once, on its first step); vortex never makes it', () => {
+test('flowlab13 page: ink and kh use the mix pass (made once, on its first step); vortex never makes it', async () => {
   const programs = P => P.G.calls.createProgram || 0;
-  const A = load(MAIN, { search: '?preset=ink', playing: true }), B = load(MAIN, { search: '?preset=ink&mixFade=0', playing: true });
+  const A = await load({ search: '?recipe=ink', playing: true }), B = await load({ search: '?recipe=ink&mixFade=0', playing: true });
   const p0 = programs(A);
   assert.equal(p0, programs(B), 'the same programs at load');
   A.frames(60); B.frames(60);
@@ -527,9 +578,9 @@ test('flowlab13 page: ink and kh use the mix pass (made once, on its first step)
   assert.equal(A.qa.params.mixFade, SET.MIX.INK); assert.equal(B.qa.params.mixFade, 0);
   const log = A.G.startLog(); A.frames(30);
   assert.ok(log.some(c => c[0] === 'uniform1f' && c[2] === SET.MIX.INK), 'uMixFade set on the dye pass');
-  const V = load(MAIN, { search: '?preset=vortex', playing: true }), nv = programs(V);
+  const V = await load({ search: '?recipe=vortex', playing: true }), nv = programs(V);
   V.frames(60); assert.equal(programs(V), nv, 'vortex: no mix pass'); assert.equal(V.qa.params.mixFade, 0);
-  const K = load(MAIN, { search: '?preset=kh', playing: true }), nk = programs(K), K0 = load(MAIN, { search: '?preset=kh&mixFade=0', playing: true });
+  const K = await load({ search: '?recipe=kh', playing: true }), nk = programs(K), K0 = await load({ search: '?recipe=kh&mixFade=0', playing: true });
   K.frames(60); K0.frames(60);
   assert.equal(programs(K), nk + 1, 'kh: the mix pass'); assert.equal(K.qa.params.mixFade, SET.MIX.KH);
   assert.equal(programs(K0), nk, 'kh ?mixFade=0: none');

@@ -8,7 +8,8 @@
 //   StoredLib.read(storage, key, { warn, say }) -> the value, or the key's default; an absent key is the default, quietly
 //   StoredLib.KEYS[key] = { what, check(text) -> { value } | { value, dropped: 'why' } , fallback }
 //
-// Pages that load this file: clock-conductor.html (and midi-controller.js through it), audition.html, 13-flow-lab.html.
+// Pages that load this file: clock-conductor.html (and midi-controller.js through it), audition.html (13-flow-lab.html did
+// until Flow Lab moved onto the scene host; its saved looks are no longer read, the key's check stays for old storage).
 // audio-in.js and the scene host's sessionStorage (host/values.js, host/map.js) run in every scene page, which does
 // not load this file: they keep their own check of the same rule, and qa/runner/test/stored.test.mjs holds the two
 // to the same answers.
@@ -79,7 +80,7 @@
       check: t => {
         const p = parse(t);
         if (!p || !Array.isArray(p.v)) return { value: [], dropped: 'not a list' };
-        // what 13-flow-lab.html reads from a look with no guard: forces, obstacles and sources as lists (every preset
+        // what 13-flow-lab.html read from a look with no guard: forces, obstacles and sources as lists (every preset
         // has all three), at least one palette colour (eff.palette[ci % length]), each obstacle's place and size, the
         // music's kick / snare / downbeat actions (read on every hit), and each source's colour index, rate and place
         // (a band, or x, y, r) (second review #532)

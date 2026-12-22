@@ -369,11 +369,13 @@ const entryQuery = name => {
   const url = SetLib.buildUrl(SETJSON, e);
   return url.slice(url.indexOf('?'));
 };
-const OLD_ENTRY = SETJSON.scenes.find(s => s.name === 'Flow Lab ink');
-// the old entry's address: the old page's options on the host (?preset=, the knobs), read through the scene's map of old
-// options; set.js opens an old set line that names 13-flow-lab.html the same way (scene-set.test.mjs)
+// the old entry, as set.json had it before the port (an old set file, an old copy of set.json): set.js opens the page
+// that moved as the hosted scene with its query as it is (SetLib.MOVED), and the scene reads ?preset= as the recipe
+// (13-flow-lab.mjs OLD_OPTIONS) and the knobs as the page did
+const OLD_ENTRY = { name: 'Flow Lab ink', page: '13-flow-lab.html', query: { preset: 'ink', curlKnob: '2', fadeKnob: '3', windKnob: '4' } };
 const oldQuery = (() => {
-  const url = SetLib.buildUrl(SETJSON, { ...OLD_ENTRY, query: { s: SCENE, preset: 'ink', curlKnob: '2', fadeKnob: '3', windKnob: '4' } });
+  const url = SetLib.buildUrl(SETJSON, OLD_ENTRY);
+  assert.ok(url.startsWith(`${PAGE}?`), `the old line opens ${PAGE}: ${url}`);
   return url.slice(url.indexOf('?'));
 })();
 const ALL = [...CASES, ...ENTRIES.map(name => ({ name: `entry ${name}`, query: entryQuery(name), shared: true })),

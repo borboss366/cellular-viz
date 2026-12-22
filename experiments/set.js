@@ -14,6 +14,9 @@
 //                            buildUrl adds it to every entry on the scene host (scene.html), empty when the entry has
 //                            no map (the scene's own layout); other pages, and a hosted entry that still names its
 //                            own *Knob params and no map (the test set's), keep their *Knob params
+//   MOVED                    pages that moved onto the scene host: { 'old-page.html': 'NN-name' }. buildUrl opens an entry
+//                            that still names one (an old set file, an old copy of set.json) as scene.html?s=NN-name with
+//                            its query as it is: the scene reads its old options itself (13-flow-lab.mjs OLD_OPTIONS)
 //   queryIn(search)          -> the ?in= value of a location.search ('' when there is none)
 //   windowFeatures(set, i, n, screen) -> the window.open features: a popup whose CONTENT is window.width x height
 //                            (Chrome's width/height set the content, not the outer window). With n (the scene count)
@@ -35,6 +38,9 @@
   // a hosted entry gets ?map=, but one that still names its own *Knob params (the test set's scenes, which declare no
   // CONTROLS yet) is opened as before
   const mapped = sc => sc.page === HOST_PAGE && (sc.map !== undefined || !Object.keys(sc.query || {}).some(k => k !== 'beatKnob' && /Knob$/.test(k)));
+  // pages that moved onto the scene host (see the header); the old page file is gone
+  const MOVED = { '13-flow-lab.html': '13-flow-lab' };
+  const moved = sc => (sc && Object.prototype.hasOwnProperty.call(MOVED, sc.page) ? Object.assign({}, sc, { page: HOST_PAGE, query: Object.assign({ s: MOVED[sc.page] }, sc.query || {}) }) : sc);
   const mapOption = map => Object.entries(map || {}).map(([k, v]) => `${k}.${v === null ? '-' : v}`).join('_');
 
   function validate(set, opts) {
@@ -59,7 +65,7 @@
     if (!Array.isArray(set.scenes) || (!set.scenes.length && !allowEmpty)) errs.push('scenes: a list with at least one scene');
     else set.scenes.forEach((s, i) => {
       if (!s || typeof s !== 'object') { errs.push(`scenes[${i}]: must be an object`); return; }
-      if (typeof s.page !== 'string' || !PAGE.test(s.page)) errs.push(`scenes[${i}].page: a page in this folder, like 13-flow-lab.html (is ${JSON.stringify(s.page)})`);
+      if (typeof s.page !== 'string' || !PAGE.test(s.page)) errs.push(`scenes[${i}].page: a page in this folder, like scene.html (is ${JSON.stringify(s.page)})`);
       if (s.name !== undefined && typeof s.name !== 'string') errs.push(`scenes[${i}].name: must be text`);
       checkQuery(s.query, `scenes[${i}].query`);
       if (s.map !== undefined) {
@@ -76,6 +82,7 @@
   }
 
   function buildUrl(set, scene, over) {
+    scene = moved(scene);
     if (!scene || typeof scene.page !== 'string' || !PAGE.test(scene.page)) throw new Error(`not a page in this folder: ${scene && scene.page}`);
     const q = Object.assign({}, (set && set.defaults) || {}, scene.query || {}, mapped(scene) ? { map: mapOption(scene.map) } : {}, over || {});
     const parts = [];
@@ -111,7 +118,7 @@
     try { return decodeURIComponent(m[1].replace(/\+/g, ' ')).trim(); } catch (e) { return ''; }
   }
 
-  const api = { validate, buildUrl, mapOption, windowFeatures, windowName, queryIn, PAGE, SLOTS, slotUrl, slotWindowName };
+  const api = { validate, buildUrl, mapOption, MOVED, moved, windowFeatures, windowName, queryIn, PAGE, SLOTS, slotUrl, slotWindowName };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.SetLib = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
