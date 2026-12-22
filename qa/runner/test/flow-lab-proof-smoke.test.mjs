@@ -42,7 +42,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { heavyLock, LOCK_WAIT_MS } from './fixtures/heavy-lock.mjs';
 import { STEPPER, PAGE, FRAMES, STILLS, MORPH_AT, CASES } from './flow-lab-proof-lib.mjs';
-import { verdict, gpuState, fmtGpu, llamaSeen } from './flow-lab-proof-verdict.mjs';
+import { verdict, skipReason, gpuState, fmtGpu, llamaSeen } from './flow-lab-proof-verdict.mjs';
 
 const atEnd = [];
 after(async () => { for (const f of atEnd.splice(0).reverse()) { try { await f(); } catch {} } });
@@ -221,7 +221,7 @@ async function proof(t, t0) {
         if (v.verdict === 'not-judged') {
           say(`${c.name}: ${v.why}; ${llamaSeen()}; ${gpuLine}`);
           unjudged.push(c.name);
-          st.skip(v.why);
+          st.skip(skipReason(v.why, ORDER.map(([k, , name]) => [name, r[k]]), ORDER.map(([k, , name]) => [name, gpu[k]]), STILLS));
           return;
         }
         assert.equal(v.verdict, 'equal', `${label}: ${v.why} (${PINNED.slice(0, 7)}'s stills byte for byte, ${b.stills[STILLS[0]].size.join('x')}; divergenceRMS() and dyeMass() at frame ${FRAMES})`);

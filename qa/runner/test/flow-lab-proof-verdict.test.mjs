@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { verdict, gpuState, llamaSeen, fmtGpu } from './flow-lab-proof-verdict.mjs';
+import { verdict, skipReason, gpuState, llamaSeen, fmtGpu } from './flow-lab-proof-verdict.mjs';
 
 const STILLS = [60, 300, 600];
 // a render's outcome: X = the normal one, Y = another (a different still at 60 and other numbers)
@@ -30,6 +30,16 @@ test('before repeats, both afters differ from it and from each other: fails', ()
 
 test("before does not repeat: not judged, whatever after did", () => {
   for (const s of ['XXYX', 'XYYY', 'YXXX', 'XYYX']) assert.equal(v(s), 'not-judged', s);
+});
+
+test("the skip reason carries each render's stills and the GPU at each start, on one line", () => {
+  const S = (a, b, c) => ({ stills: { 60: { sha: a + '0000' }, 300: { sha: b + '0000' }, 600: { sha: c + '0000' } } });
+  const renders = [['before', S('aaaaaa', 'bbbbbb', 'cccccc')], ['after', S('dddddd', 'bbbbbb', 'cccccc')]];
+  const why = 'this machine did not repeat itself (after != after\': the still at frame 60),\nnot judged';
+  assert.equal(skipReason(why, renders, [['before', 'busy 0%, VRAM 70 MB, GTT 14 MB'], ['after', 'busy 3%, VRAM 70 MB, GTT 14 MB']], STILLS),
+    "this machine did not repeat itself (after != after': the still at frame 60), not judged; stills 60/300/600: before aaaaaa/bbbbbb/cccccc | after dddddd/bbbbbb/cccccc; GPU at each start: before busy 0%, VRAM 70 MB, GTT 14 MB | after busy 3%, VRAM 70 MB, GTT 14 MB");
+  // the same state at every start (the Mac: none) is said once
+  assert.match(skipReason('x', renders, [['before', 'no GPU state here'], ['after', 'no GPU state here']], STILLS), /; GPU at each start: no GPU state here$/);
 });
 
 test('a difference only in a number counts', () => {

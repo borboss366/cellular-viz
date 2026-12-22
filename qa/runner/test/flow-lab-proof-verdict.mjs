@@ -39,6 +39,18 @@ export function verdict({ b, a, b2, a2 }, stills) {
   return { verdict: 'fail', why: `after differs from before, which repeated, in both renders (after != after' too: ${aa.join(', ')}): before ${differs(a, b, stills).join(', ')}` };
 }
 
+/**
+ * A not-judged case's SKIP reason, one line: test-pr keeps only the "# SKIP" line of a passing run (qa/test-pr.sh), so
+ * the diagnostics ride on it: each render's stills (6 hex each, at the given frames) and the GPU at each render's start.
+ * @param {[string, {stills: object}][]} renders  [name, render] in render order
+ * @param {[string, string][]} gpus  [name, fmtGpu(...)] in render order
+ */
+export function skipReason(why, renders, gpus, stills) {
+  const hashes = renders.map(([n, r]) => `${n} ${stills.map(f => r.stills[f].sha.slice(0, 6)).join('/')}`).join(' | ');
+  const g = new Set(gpus.map(([, s]) => s)).size === 1 ? gpus[0][1] : gpus.map(([n, s]) => `${n} ${s}`).join(' | ');
+  return `${why}; stills ${stills.join('/')}: ${hashes}; GPU at each start: ${g}`.replace(/\s+/g, ' ');
+}
+
 // ---- the GPU's state at a render's start, read only (sysfs; on the box inside cv-runner, where test-pr runs it) ----
 function gpuDevice(root) {
   let cards = [];
