@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "id": "13-flow-lab",
+  "page": "13-flow-lab",
+  "note": "Flow Lab's split, stage 2 (docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_ENGINE.md): the recipes and the shaders' text move out of 13-flow-lab.html into 13-flow-lab-recipes.mjs and 13-flow-lab-shaders.mjs, data only; nothing a viewer sees changes (the proof: frozen-flow-lab and flow-lab-proof-smoke, untouched). The three show-set recipes with their set entries' own knobs, on the metronome (the box has no line input), load and draw without errors: the new modules load on the box's server. Frame rate reported, not gated.",
+  "params": {
+    "capture": "1",
+    "beatKnob": "1",
+    "clock": "metronome",
+    "audio": "clock"
+  },
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "ink",
+      "params": {
+        "preset": "ink",
+        "curlKnob": "2",
+        "fadeKnob": "3",
+        "windKnob": "4"
+      }
+    },
+    {
+      "name": "vortex",
+      "params": {
+        "preset": "vortex",
+        "curlKnob": "2",
+        "fadeKnob": "3"
+      }
+    },
+    {
+      "name": "kh",
+      "params": {
+        "preset": "kh",
+        "curlKnob": "2",
+        "fadeKnob": "3"
+      }
+    }
+  ],
+  "values": {
+    "pageErrors": "__qa.errors ? __qa.errors.length : -1"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.pageErrors",
+      "equals": 0,
+      "name": "the page reports no error (__qa.errors)"
+    }
+  ],
+  "record": {
+    "stills": 1
+  },
+  "debug": {
+    "console": true
+  }
+}
