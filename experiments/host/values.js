@@ -48,7 +48,9 @@ export function createValues({ resolved, mod, clock, Clock, params = {}, adapter
     const i = macros.indexOf(x.name);
     if (i >= 0 && params.macro && Number.isFinite(params.macro[i])) return unit(params.macro[i]);
     const d = decl.get(x.name);
-    if (x.kind === 'choice') { const k = d.values.indexOf(d.default); return (k + 0.5) / d.values.length; }
+    // a choice: the scene's own value when its params name one (Flow Lab's ?recipe=ink), else the declared default,
+    // as createButtons starts a choice on a button (map.js)
+    if (x.kind === 'choice') { const k = d.values.indexOf(d.values.includes(params[x.name]) ? params[x.name] : d.default); return (k + 0.5) / d.values.length; }
     return unit(d.default) ?? 0.5;
   }
   function tellChoice(x) {

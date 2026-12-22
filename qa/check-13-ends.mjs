@@ -1,18 +1,25 @@
 // Flow Lab's controls at their ends (#526 stage 6, docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_ENGINE.md, "Stage 6": "at every
 // end, alone and all together, for two minutes, no NaN, divergenceRMS bounded, the frame time inside the gate").
-//   node qa/check-13-ends.mjs [--experiments dir] [--seconds 120] [--recipes vortex,kh,...] [--only <case words>]
+//   node qa/check-13-ends.mjs [--experiments dir] [--seconds 120] [--recipes vortex,kh,...] [--only <case words>] [--out dir]
 // Needs a real GPU (the box): headless Chrome on the Mac falls back to software GL. The launch line is check-13's.
 //
 // Per recipe (vortex, kh, ink, plume, rocks, curl), 24 cases, each `seconds` long at 1920x1080 on the metronome:
-//   middle        nothing touched: the reference this recipe's bounds are measured against
+//   middle        nothing touched: judged on its own fixed bounds first, then the reference for the recipe's other cases
 //   <range> 0|1   each of the 10 ranges alone at its bottom and its top (beat through ?beatGain 0 / 3: the fader's ends)
 //   all 0, all 1  every range at once at its bottom, at its top
 //   wild          swirl, energy, beat, wind, size, speed at the top, thick and fade at the bottom, splat pressed every 2 s
 // Every case opens as the set entries do, with their ?map=fader4.fade (the host holds the values: the rig's path); the
 // values are held through ?qaControls= (13-flow-lab.mjs: QA's stand-in for the host's held values, which wins over them).
-// Each case is bounded against its own recipe's middle case, measured first in the same run.
 // Samples at 1/4, 2/4, 3/4 and 4/4 of the run read all of the velocity, dye and temperature back and call
-// __qa.divergenceRMS(). A case passes when
+// __qa.divergenceRMS(). The middle case cannot bound itself (review #569), so it passes on fixed bounds alone:
+//   finite     every value of vel, dye and temp is finite at every sample
+//   ceiling    rel <= 0.5 (qa/experiments/569.json's divRel gate) and meanSpeed <= 1000 sim cells a second (today's
+//              recipes run at about 30..130; 1000 is some 17 cells a frame at 60 fps, a runaway) at every sample
+//   growing    the last sample's rel <= 2 x the half-way sample's (or 0.05, if more), its meanSpeed <= 2 x the half-way's
+//              (half-way: 60 s of a 120 s run)
+//   frames, errors, map  as below
+// Every other case is bounded by its own recipe's middle case, measured first in the same run, and only when that middle
+// passed; when it failed, the case is judged on the middle's fixed bounds and fails with "no passed middle". It passes when
 //   finite     every value of vel, dye and temp is finite at every sample
 //   div        divergenceRMS().rel (rms divergence after the projection / mean speed) <= 3 x the middle case's largest
 //              (at least 0.05), at every sample
@@ -36,7 +43,7 @@ const expDir = path.resolve(arg('experiments', path.join(here, '..', 'experiment
 const SECONDS = Math.max(8, parseFloat(arg('seconds', '120')) || 120);
 const RECIPES = arg('recipes', 'vortex,kh,ink,plume,rocks,curl').split(',').filter(Boolean);
 const ONLY = arg('only', null);
-const GATE = { DIV_X: 3, DIV_FLOOR: 0.05, SPEED_X: 10, GROW_X: 2, P95_MS: 16.8, OVER20_PCT: 0.6, SKIP_AFTER_SAMPLE: 3 };
+const GATE = { DIV_X: 3, DIV_FLOOR: 0.05, SPEED_X: 10, GROW_X: 2, P95_MS: 16.8, OVER20_PCT: 0.6, SKIP_AFTER_SAMPLE: 3, MID_REL_MAX: 0.5, MID_SPEED_MAX: 1000 };
 // the ranges besides beat (13-flow-lab-controls.mjs RANGE_NAMES); beat is the host's, its ends through ?beatGain
 const OWN = ['energy', 'fade', 'curl', 'wind', 'size', 'colour', 'thick', 'exposure', 'speed'];
 const MAP = 'fader4.fade';   // the show set's entries' map (experiments/set.json)
@@ -108,23 +115,39 @@ async function runCase(recipe, query, splats) {
   return { ...r, errors };
 }
 
-function judge(r, mid) {
-  const relB = Math.max(GATE.DIV_FLOOR, GATE.DIV_X * mid.relMax), spB = GATE.SPEED_X * mid.speedMax, s = r.samples, half = s[1], last = s[s.length - 1];
+// what every case is held to, middle or not: finite, the frame gate, the map, no errors
+function common(r) {
   const why = [];
-  if (!s.every(x => x.finite)) why.push('not finite');
-  if (!s.every(x => x.rel <= relB)) why.push(`rel ${Math.max(...s.map(x => x.rel)).toFixed(3)} > ${relB.toFixed(3)}`);
-  if (!s.every(x => x.meanSpeed <= spB)) why.push(`speed ${Math.max(...s.map(x => x.meanSpeed)).toFixed(1)} > ${spB.toFixed(1)}`);
-  if (!(last.rel <= Math.max(GATE.GROW_X * half.rel, mid.relMax, GATE.DIV_FLOOR))) why.push(`rel growing ${half.rel.toFixed(3)} -> ${last.rel.toFixed(3)}`);
-  if (!(last.meanSpeed <= Math.max(GATE.GROW_X * half.meanSpeed, mid.speedMax))) why.push(`speed growing ${half.meanSpeed.toFixed(1)} -> ${last.meanSpeed.toFixed(1)}`);
+  if (!r.samples.every(x => x.finite)) why.push('not finite');
   if (!(r.p95 <= GATE.P95_MS)) why.push(`p95 ${r.p95} ms`);
   if (!(r.over20Pct <= GATE.OVER20_PCT)) why.push(`${r.over20Pct} % over 20 ms`);
   if (!r.mapped) why.push('the entries\' map did not resolve (fade not on fader4, or problems)');
   if (r.errors.length || r.caught.length) why.push(`errors: ${[...r.errors, ...r.caught].join('; ').slice(0, 200)}`);
   return why;
 }
+// the bounds: rel and speed ceilings at every sample, and the growth from the half-way sample to the last
+function bounded(r, relB, spB, growRel, growSp) {
+  const s = r.samples, half = s[1], last = s[s.length - 1], why = [];
+  if (!s.every(x => x.rel <= relB)) why.push(`rel ${Math.max(...s.map(x => x.rel)).toFixed(3)} > ${relB.toFixed(3)}`);
+  if (!s.every(x => x.meanSpeed <= spB)) why.push(`speed ${Math.max(...s.map(x => x.meanSpeed)).toFixed(1)} > ${spB.toFixed(1)}`);
+  if (!(last.rel <= growRel(half))) why.push(`rel growing ${half.rel.toFixed(3)} -> ${last.rel.toFixed(3)}`);
+  if (!(last.meanSpeed <= growSp(half))) why.push(`speed growing ${half.meanSpeed.toFixed(1)} -> ${last.meanSpeed.toFixed(1)}`);
+  return why;
+}
+// the middle: fixed bounds only, nothing measured from itself
+function judgeMiddle(r) {
+  return [...common(r), ...bounded(r, GATE.MID_REL_MAX, GATE.MID_SPEED_MAX,
+    h => Math.max(GATE.GROW_X * h.rel, GATE.DIV_FLOOR), h => GATE.GROW_X * h.meanSpeed)];
+}
+// any other case: by its recipe's middle when that passed (mid: its maxima), else the middle's fixed bounds and a fail
+function judge(r, mid) {
+  if (!mid) return [...judgeMiddle(r), 'no passed middle to bound by'];
+  return [...common(r), ...bounded(r, Math.max(GATE.DIV_FLOOR, GATE.DIV_X * mid.relMax), GATE.SPEED_X * mid.speedMax,
+    h => Math.max(GATE.GROW_X * h.rel, mid.relMax, GATE.DIV_FLOOR), h => Math.max(GATE.GROW_X * h.meanSpeed, mid.speedMax))];
+}
 
 const stamp = new Date().toISOString().slice(0, 16).replace('T', '-').replace(':', '');
-const dir = path.join(here, '13-flow-lab', 'ends', stamp);
+const dir = arg('out', null) ? path.resolve(arg('out')) : path.join(here, '13-flow-lab', 'ends', stamp);
 fs.mkdirSync(dir, { recursive: true });
 const out = { about: 'qa/check-13-ends.mjs', seconds: SECONDS, gate: GATE, started: new Date().toISOString(), recipes: {} };
 function write() {
@@ -134,7 +157,7 @@ function write() {
     rows.push(`| ${recipe} | ${name} | ${c.pass ? '✅' : '❌'} | ${Math.max(...c.samples.map(x => x.rel)).toFixed(3)} | ${Math.max(...c.samples.map(x => x.meanSpeed)).toFixed(1)} | ${c.samples.every(x => x.finite) ? 'yes' : 'NO'} | ${c.p95} / ${c.over20Pct} % | ${c.iters} | ${c.gpuMs ?? '–'} | ${c.why.join('; ') || ''} |`);
   const n = rows.length, bad = rows.filter(r => r.includes('❌')).length;
   fs.writeFileSync(path.join(dir, 'ends.md'), `# 13 Flow Lab: the controls' ends · ${stamp}\n\n${SECONDS} s a case at 1920×1080; ${n} cases, ${n - bad} pass, ${bad} fail.\n` +
-    `Bounds: rel ≤ ${GATE.DIV_X} × the recipe's middle max (≥ ${GATE.DIV_FLOOR}), mean speed ≤ ${GATE.SPEED_X} × the middle max, not growing (last ≤ ${GATE.GROW_X} × half-way), p95 ≤ ${GATE.P95_MS} ms, ≤ ${GATE.OVER20_PCT} % over 20 ms.\n\n` +
+    `Middle: rel ≤ ${GATE.MID_REL_MAX}, mean speed ≤ ${GATE.MID_SPEED_MAX}, not growing (last ≤ ${GATE.GROW_X} × half-way). Others, once their middle passed: rel ≤ ${GATE.DIV_X} × the recipe's middle max (≥ ${GATE.DIV_FLOOR}), mean speed ≤ ${GATE.SPEED_X} × the middle max, not growing (last ≤ ${GATE.GROW_X} × half-way), p95 ≤ ${GATE.P95_MS} ms, ≤ ${GATE.OVER20_PCT} % over 20 ms.\n\n` +
     `| recipe | case | pass | rel max | mean speed max | finite | p95 ms / over 20 | SOR iters | GPU ms | why |\n|---|---|---|---|---|---|---|---|---|---|\n${rows.join('\n')}\n`);
 }
 
@@ -144,8 +167,9 @@ for (const recipe of RECIPES) {
   for (const [name, query, splats] of casesOf()) {
     if (ONLY && name !== 'middle' && !`${recipe} ${name}`.includes(ONLY)) continue;
     const r = await runCase(recipe, query, splats);
-    if (name === 'middle') R.middle = { relMax: Math.max(...r.samples.map(x => x.rel)), speedMax: Math.max(...r.samples.map(x => x.meanSpeed)) };
-    const why = judge(r, R.middle);
+    const why = name === 'middle' ? judgeMiddle(r) : judge(r, R.middle);
+    // the reference for the recipe's other cases, only once the middle passed its own fixed bounds
+    if (name === 'middle' && !why.length) R.middle = { relMax: Math.max(...r.samples.map(x => x.rel)), speedMax: Math.max(...r.samples.map(x => x.meanSpeed)) };
     R.cases[name] = { query, ...r, why, pass: !why.length };
     if (why.length) failed++;
     console.log(`${recipe} ${name}: ${why.length ? 'FAIL ' + why.join('; ') : 'pass'} (p95 ${r.p95} ms, rel max ${Math.max(...r.samples.map(x => x.rel)).toFixed(3)})`);

@@ -51,6 +51,24 @@ test('controls 3, values: a knob steps up from where the scene has it, clamps at
     assert.equal(H.v.message(bad), false, JSON.stringify(bad));
 });
 
+test('controls 3, values: a choice on a knob starts at the scene\'s own value (its params), as a button\'s choice does (review #569)', () => {
+  // ?colours=neon: one third down is warm, not the end below cool the declared default would give
+  const H = hostValues({ params: { macro: [0.4], colours: 'neon' } });
+  H.step('knob6', -1 / 3);
+  assert.equal(H.v.shown('colours'), 'warm', 'one value down from neon');
+  assert.deepEqual(H.told, [['colours', 'warm']]);
+  const U = hostValues({ params: { macro: [0.4], colours: 'neon' } });
+  U.step('knob6', 1 / 64);
+  assert.equal(U.v.shown('colours'), 'neon', 'a small turn up stays on neon');
+  assert.deepEqual(U.told, [], 'and tells nothing');
+  // a value the choice does not list, or none: the declared default (cool)
+  for (const params of [{ colours: 'pink' }, {}]) {
+    const D = hostValues({ params });
+    D.step('knob6', 1 / 3);
+    assert.equal(D.v.shown('colours'), 'warm', `from cool (${JSON.stringify(params)})`);
+  }
+});
+
 test('controls 3, values: a choice on a knob lands on a listed value at every position, and the scene is told when it changes', () => {
   const H = hostValues();
   assert.equal(H.v.shown('colours'), null);

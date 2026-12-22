@@ -614,6 +614,7 @@ test('flowlab13 page: an entry\'s map: every range from its knob, the 9th and 10
   const C = await load({ search: '?recipe=ink&map=fader4.fade_knob8.recipe', playing: true });
   C.frames(1);
   C.clock.onStep({ type: 'step', slot: 'A', control: 'knob8', steps: 1, delta: 0.5 }); C.frames(1);
-  // (the knob starts from the declared default, vortex's sixth; half a turn up lands in the fourth: plume)
-  assert.equal(C.qa.morphing, 'plume', 'the knob half a turn up: plume');
+  // (the knob starts from the scene's own recipe, ?recipe=ink, the third of six (host/values.js start(), review #569);
+  // half a turn up lands in the sixth: curl. From the declared default, vortex, it would have been plume)
+  assert.equal(C.qa.morphing, 'curl', 'the knob half a turn up from ink: curl');
 });
