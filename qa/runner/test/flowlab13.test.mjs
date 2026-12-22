@@ -14,6 +14,7 @@ import * as SET from '../../../experiments/13-flow-lab-set.mjs';
 import * as RECIPES from '../../../experiments/13-flow-lab-recipes.mjs';
 import * as SHADERS from '../../../experiments/13-flow-lab-shaders.mjs';
 import * as ENGINE from '../../../experiments/13-flow-lab-engine.mjs';
+import * as MUSIC from '../../../experiments/13-flow-lab-music.mjs';
 
 const require = createRequire(import.meta.url);
 const Clock = require('../../../experiments/clock.js');
@@ -116,7 +117,7 @@ function load(src, o = {}) {
     setTimeout: () => 0, clearTimeout() {},
     Clock: { create: () => clock, qaEvents: () => [], beatGain: Clock.beatGain },
     AudioIn: { create: () => audio, qa() {} },
-    FlowLabSet: SET, FlowLabRecipes: RECIPES, FlowLabShaders: SHADERS, FlowLabEngine: ENGINE, __qa: {}, __panic: { calm: r => calm.push(r) }, __panicError: () => panicErrors.push(now) };
+    FlowLabSet: SET, FlowLabRecipes: RECIPES, FlowLabShaders: SHADERS, FlowLabEngine: ENGINE, FlowLabMusic: MUSIC, __qa: {}, __panic: { calm: r => calm.push(r) }, __panicError: () => panicErrors.push(now) };
   ctx.window = ctx;
   const winListeners = new Set();
   ctx.addEventListener = (ev, f, opt) => { const L = { ev, f }; winListeners.add(L); if (opt && opt.signal) opt.signal.addEventListener('abort', () => winListeners.delete(L)); };

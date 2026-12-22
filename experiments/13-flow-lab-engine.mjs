@@ -6,12 +6,17 @@
 // timer), and reads this as window.FlowLabEngine. The GL calls are the page's, in the page's order.
 import { FULL_VS, advectFS, PASSES } from './13-flow-lab-shaders.mjs';
 
+// engine B alone (all the weight on the curl engine): its field is already divergence-free, so the step neither
+// advects nor projects it, and the page reports 0 iterations
+export const isPureCurl = curlEng => curlEng >= 0.999;
+
 // opts.fail(msg): reports a shader, link or framebuffer failure and throws (the page's: __qa.errors and calm)
 export function createFluid(gl, opts = {}) {
   const fail = opts.fail || (msg => { throw new Error(msg); });
   if (!gl.getExtension('EXT_color_buffer_float')) fail('This GPU cannot render to float textures.');
   gl.getExtension('OES_texture_float_linear');
-  function compile(type, src) { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) fail('Shader error:\n' + gl.getShaderInfoLog(sh)); return sh; }
+  const shaders = [];   // every shader made, for dispose()
+  function compile(type, src) { const sh = gl.createShader(type); shaders.push(sh); gl.shaderSource(sh, src); gl.compileShader(sh); if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) fail('Shader error:\n' + gl.getShaderInfoLog(sh)); return sh; }
   const vsShader = compile(gl.VERTEX_SHADER, FULL_VS);
   function program(fs) {
     const p = gl.createProgram(); gl.attachShader(p, vsShader); gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
@@ -69,6 +74,11 @@ export function createFluid(gl, opts = {}) {
   const F = { simW: 0, simH: 0, dyeW: 0, dyeH: 0 };
   // the canvas's size as allocate() last saw it: the display pass (dst null) draws at it
   let canvasW = 0, canvasH = 0;
+  function freeTargets() {
+    for (const k of ['vel', 'dye', 'temp', 'pres']) if (F[k]) for (const t of [F[k].a, F[k].b]) { gl.deleteTexture(t.t); gl.deleteFramebuffer(t.fbo); }
+    for (const k of ['div', 'curlT']) if (F[k]) { gl.deleteTexture(F[k].t); gl.deleteFramebuffer(F[k].fbo); }
+    if (F.mask) { gl.deleteTexture(F.mask.t); gl.deleteFramebuffer(F.mask.fbo); }
+  }
   // true when the targets were made anew (the page then forgets its dye mass reference)
   function allocate(width, height, res) {
     canvasW = width; canvasH = height;
@@ -76,9 +86,7 @@ export function createFluid(gl, opts = {}) {
     const sh = Math.round(res), sw = Math.max(16, Math.round(sh * asp));
     const dh = Math.min(1080, Math.max(256, height)), dw = Math.max(16, Math.round(dh * asp));
     if (F.simW === sw && F.simH === sh && F.dyeW === dw && F.dyeH === dh) return false;
-    for (const k of ['vel', 'dye', 'temp', 'pres']) if (F[k]) for (const t of [F[k].a, F[k].b]) { gl.deleteTexture(t.t); gl.deleteFramebuffer(t.fbo); }
-    for (const k of ['div', 'curlT']) if (F[k]) { gl.deleteTexture(F[k].t); gl.deleteFramebuffer(F[k].fbo); }
-    if (F.mask) { gl.deleteTexture(F.mask.t); gl.deleteFramebuffer(F.mask.fbo); }
+    freeTargets();
     Object.assign(F, { simW: sw, simH: sh, dyeW: dw, dyeH: dh, vel: pair(sw, sh), temp: pair(sw, sh), pres: pair(sw, sh), dye: pair(dw, dh), div: target(sw, sh), curlT: target(sw, sh), mask: maskTarget(sw, sh) });
     return true;
   }
@@ -154,7 +162,7 @@ export function createFluid(gl, opts = {}) {
     F.vel.swap();
     // engine B alone: the field is already exactly divergence-free and wall-tight, so it is not
     // advected or projected (that only bent it away from the curl field)
-    const pureCurl = f.curlEng >= 0.999;
+    const pureCurl = isPureCurl(f.curlEng);
     if (!pureCurl) {
       pass(P.advect, F.vel.b, (u, tex) => { tex('uVel', F.vel.a); tex('uSrc', F.vel.a); gl.uniform1f(u.uDt, dt); gl.uniform1f(u.uDiss, inp.velDissipation); gl.uniform1i(u.uIsVel, 1); gl.uniform4fv(u.uWalls, walls); });
       F.vel.swap();
@@ -238,14 +246,22 @@ export function createFluid(gl, opts = {}) {
     return { u: px[0], v: px[1] };
   }
 
-  // drops the targets; the GL objects themselves are freed by the page's trackGL (13-flow-lab-set.mjs), in its order
+  // frees every GL object the engine made and owns (the targets, the programs, the shaders, the vertex array) and drops
+  // the targets; once. A target handed out by target() is its caller's.
+  let disposed = false;
   function dispose() {
+    if (disposed) return;
+    disposed = true;
+    freeTargets();
+    for (const k of Object.keys(P)) gl.deleteProgram(P[k].p);
+    for (const sh of shaders) gl.deleteShader(sh);
+    gl.deleteVertexArray(emptyVao);
     for (const k of Object.keys(F)) if (typeof F[k] === 'object') F[k] = null;
     F.simW = F.simH = F.dyeW = F.dyeH = 0;
   }
 
   return {
-    F, P, get obsU() { return obsU; }, get obsS() { return obsS; }, get obsN() { return obsN; },
+    F, P, get obsU() { return obsU; }, get obsN() { return obsN; },
     allocate, target, pass, splat, step, project, readTarget, solidAt, divergenceRMS, dyeMass, probe, dispose,
   };
 }
