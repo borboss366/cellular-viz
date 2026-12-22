@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { verdict, skipReason, gpuState, llamaSeen, fmtGpu } from './flow-lab-proof-verdict.mjs';
+import { verdict, runVerdict, proofMode, skipReason, gpuState, llamaSeen, fmtGpu } from './flow-lab-proof-verdict.mjs';
 
 const STILLS = [60, 300, 600];
 // a render's outcome: X = the normal one, Y = another (a different still at 60 and other numbers)
@@ -45,6 +45,66 @@ test("the skip reason carries each render's stills and the GPU at each start, on
 test('a difference only in a number counts', () => {
   const b = R('X'), a = { ...R('X'), dyeMass: 0.5000001 };
   assert.equal(verdict({ b, a, b2: R('X'), a2: { ...a } }, STILLS).verdict, 'fail');
+});
+
+// advisory (the box): every strict FAIL is not judged, every other outcome as in strict
+const va = s => verdict({ b: R(s[0]), a: R(s[1]), b2: R(s[2]), a2: R(s[3]) }, STILLS, 'advisory');
+const Z = { ...R('Y'), dyeMass: 0.7 };
+
+test('strict is the default and the rules are the same when it is named', () => {
+  for (const s of ['XXXX', 'XYXY', 'XYXX', 'XXXY', 'XXYX', 'XYYY', 'YXXX', 'XYYX'])
+    assert.deepEqual(verdict({ b: R(s[0]), a: R(s[1]), b2: R(s[2]), a2: R(s[3]) }, STILLS, 'strict'), verdict({ b: R(s[0]), a: R(s[1]), b2: R(s[2]), a2: R(s[3]) }, STILLS), s);
+  assert.equal(verdict({ b: R('X'), a: R('Y'), b2: R('X'), a2: Z }, STILLS, 'strict').verdict, 'fail');
+  assert.throws(() => verdict({ b: R('X'), a: R('X'), b2: R('X'), a2: R('X') }, STILLS, 'loose'), /mode loose/);
+});
+
+test('advisory, rule 1: equal stays equal; after != before (both repeated) is not judged, with why', () => {
+  assert.deepEqual(va('XXXX'), { verdict: 'equal', why: "before = before' = after = after'" });
+  const d = va('XYXY');
+  assert.equal(d.verdict, 'not-judged');
+  assert.match(d.why, /^after differs from before \(both repeated\): the still at frame 60, divergenceRMS\(\), dyeMass\(\): advisory on this machine .*not judged$/);
+  const n = verdict({ b: R('X'), a: { ...R('X'), dyeMass: 0.5000001 }, b2: R('X'), a2: { ...R('X'), dyeMass: 0.5000001 } }, STILLS, 'advisory');
+  assert.equal(n.verdict, 'not-judged');
+});
+
+test('advisory, rule 2: an odd after is not judged as in strict; both afters off is not judged (strict fails it)', () => {
+  assert.deepEqual(va('XYXX'), verdict({ b: R('X'), a: R('Y'), b2: R('X'), a2: R('X') }, STILLS));
+  assert.deepEqual(va('XXXY'), verdict({ b: R('X'), a: R('X'), b2: R('X'), a2: R('Y') }, STILLS));
+  const d = verdict({ b: R('X'), a: R('Y'), b2: R('X'), a2: Z }, STILLS, 'advisory');
+  assert.equal(d.verdict, 'not-judged');
+  assert.match(d.why, /in both renders.*advisory on this machine/);
+});
+
+test('advisory, rule 3: before not repeating is not judged, the same reason as strict', () => {
+  for (const s of ['XXYX', 'XYYY', 'YXXX', 'XYYX']) assert.deepEqual(va(s), verdict({ b: R(s[0]), a: R(s[1]), b2: R(s[2]), a2: R(s[3]) }, STILLS), s);
+});
+
+test('advisory never returns fail for a case: every pattern of up to three outcomes', () => {
+  const O = { X: R('X'), Y: R('Y'), Z };
+  let fails = 0;
+  for (const p of ['X', 'Y', 'Z']) for (const q of ['X', 'Y', 'Z']) for (const r of ['X', 'Y', 'Z']) for (const s of ['X', 'Y', 'Z']) {
+    const ren = { b: O[p], a: O[q], b2: O[r], a2: O[s] };
+    assert.notEqual(verdict(ren, STILLS, 'advisory').verdict, 'fail', p + q + r + s);
+    if (verdict(ren, STILLS).verdict === 'fail') fails++;
+  }
+  assert.ok(fails > 0, 'strict fails some of the same patterns');
+});
+
+test('rule 4, both modes: a run with no case compared fails; one compared is enough', () => {
+  for (const mode of ['strict', 'advisory']) {
+    assert.match(runVerdict(['ink', 'plume'], 2, mode), new RegExp(`^no case was compared \\(${mode}\\): not one judged \\(ink, plume\\)$`));
+    assert.equal(runVerdict(['ink'], 2, mode), null);
+    assert.equal(runVerdict([], 2, mode), null);
+  }
+});
+
+test('the mode: Linux advisory, the Mac strict, FLOW_LAB_PROOF_MODE overrides, anything else throws', () => {
+  assert.deepEqual(proofMode({ platform: 'linux', env: {} }), { mode: 'advisory', by: 'process.platform linux' });
+  assert.deepEqual(proofMode({ platform: 'darwin', env: {} }), { mode: 'strict', by: 'process.platform darwin' });
+  assert.deepEqual(proofMode({ platform: 'darwin', env: { FLOW_LAB_PROOF_MODE: 'advisory' } }), { mode: 'advisory', by: 'FLOW_LAB_PROOF_MODE=advisory' });
+  assert.deepEqual(proofMode({ platform: 'linux', env: { FLOW_LAB_PROOF_MODE: 'strict' } }), { mode: 'strict', by: 'FLOW_LAB_PROOF_MODE=strict' });
+  assert.equal(proofMode({ platform: 'linux', env: { FLOW_LAB_PROOF_MODE: '' } }).mode, 'advisory');
+  assert.throws(() => proofMode({ platform: 'darwin', env: { FLOW_LAB_PROOF_MODE: 'Advisory' } }), /not one of strict, advisory/);
 });
 
 test('the GPU state and llama-server, read from given folders', () => {
