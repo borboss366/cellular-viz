@@ -37,6 +37,10 @@ node tools/lights/cololight-test.mjs --host <ip> latency         # page on http:
   in the count, so the light's real lag is at least that number.
 - rate, beat and latency read the light's state first. They put it back when they end or on Ctrl+C. A second
   Ctrl+C leaves at once.
+  - A Ctrl+C before the first test packet leaves the light untouched.
+  - A light that reported brightness 0 while on goes back on at 1, the lowest the on command takes.
+  - A light that did not answer is left steady warm at 100.
+- Each step, and the beat run, lasts its whole time: the last pulse is held to the end of its period.
 
 ## Safety: the flash cap
 

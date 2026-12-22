@@ -25,6 +25,11 @@ export const RATE_PAIR = [[170, 170, 170], WARM];
 export const RATE_HZ = [2, 5, 10, 20, 30];
 export const BEAT_HIGH = 100, BEAT_LOW = 25, BEAT_PULSE_MS = 150;
 export const LATENCY_PORTS = [8792, 8793, 0]; // 8790 is the show's; only these, on 127.0.0.1
+/** the latency page's port: 8792, 8793 or 0 only (8790 is the show's) */
+export function checkLatencyPort(port) {
+  if (!LATENCY_PORTS.includes(port)) throw new UsageError(`--port ${port}: the latency page takes 8792, 8793 or 0 (8790 is the show's)`);
+  return port;
+}
 export const WARNING = 'WARNING: this flashes the light. Stop now if anyone in the room is sensitive to flashing light (Ctrl+C stops it).';
 
 export class UsageError extends Error { constructor(m) { super(m); this.name = 'UsageError'; } }
@@ -116,9 +121,9 @@ export const PAGE = `<!doctype html>
 `;
 
 /** serves the latency page on 127.0.0.1 and, every periodMs, sends packet k and pushes the flip in the same tick.
- *  { light (opened), port, periodMs, log } → Promise<{ port, url, stop(), done, clients() }> */
+ *  { light (opened), port, periodMs, log } → Promise<{ port, url, stop(), done, clients(), packets() }> */
 export async function startLatencyServer({ light, port = 8792, periodMs = 1000, log = () => {} }) {
-  if (!LATENCY_PORTS.includes(port)) throw new UsageError(`--port ${port}: the latency page takes 8792, 8793 or 0 (8790 is the show's)`);
+  checkLatencyPort(port);
   planLatency({ periodMs });
   await light.open(); // so each light.colour below sends synchronously
   const clients = new Set();
@@ -133,9 +138,11 @@ export async function startLatencyServer({ light, port = 8792, periodMs = 1000, 
   });
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', () => { server.off('error', reject); resolve(); }); });
   const bound = server.address().port, t0 = performance.now();
+  let packets = 0;
   const sched = schedule({ period: periodMs, onEvent: ({ k }) => {
     const white = k % 2 === 0;
     const sent = light.colour(...latencyColour(k)); // the datagram is with the OS when this returns
+    packets++;
     const msg = `event: flip\ndata: ${JSON.stringify({ k, white })}\n\n`;
     for (const c of clients) c.write(msg);
     log(`packet ${k}: light ${white ? 'white' : 'red'}, square ${white ? 'white' : 'black'}, t=${(performance.now() - t0).toFixed(1)} ms, ${clients.size} page(s)`);
@@ -148,7 +155,7 @@ export async function startLatencyServer({ light, port = 8792, periodMs = 1000, 
     server.close(() => resolve());
     server.closeAllConnections?.();
   });
-  return { port: bound, url: `http://127.0.0.1:${bound}/`, stop, done: sched.done, clients: () => clients.size };
+  return { port: bound, url: `http://127.0.0.1:${bound}/`, stop, done: sched.done, clients: () => clients.size, packets: () => packets };
 }
 
 const hex = b => b.toString('hex').replace(/(..)/g, '$1 ').trim();
@@ -165,11 +172,15 @@ async function capture(light, say) {
     say(`no state reply (${e.message}); at the end the light is left steady warm at 100`); return null;
   }
 }
-async function restore(light, before, say) {
+/** puts the light back after a test; nothing at all when the test sent no packet (stopped before its first) */
+export async function restore(light, before, say, touched = true) {
+  if (!touched) { say('no test packet was sent: the light is left as it was'); return; }
   if (before?.colour) {
     await light.colour(...before.colour);
-    if (before.on) await light.on(before.brightness); else await light.off(100);
-    say(`restored: colour ${before.colour.join(',')}, ${before.on ? `on at ${before.brightness}` : 'off'}`);
+    // a light can report on at brightness 0, which the on command refuses: it goes back on at 1, the nearest it takes
+    const b = before.on ? Math.max(1, before.brightness) : null;
+    if (before.on) await light.on(b); else await light.off(100);
+    say(`restored: colour ${before.colour.join(',')}, ${before.on ? `on at ${b}${b !== before.brightness ? ` (it reported ${before.brightness})` : ''}` : 'off'}`);
   } else {
     await light.colour(...WARM); await light.on(100);
     say('restored: steady warm at 100');
@@ -196,48 +207,49 @@ export async function run(p, { light, say = console.log, onStop = () => {} }) {
       const steps = planRate({ hz, seconds: p.opts['step-seconds'] ? num(p.opts['step-seconds'], '--step-seconds') : 5 });
       say(WARNING);
       say(`The two colours (${RATE_PAIR[0].join(',')} dim white ↔ ${RATE_PAIR[1].join(',')} warm amber) are matched in brightness by maths, not measured on this light: if the ${steps[0].hz} Hz step reads as a flash, press Ctrl+C.`);
-      let current = null, stopped = false;
+      let current = null, stopped = false, touched = false;
       onStop(() => { stopped = true; current?.stop(); });
       const before = await capture(light, say);
       try {
         for (const [i, s] of steps.entries()) {
           if (stopped) break;
           say(`step ${i + 1}/${steps.length}: ${s.hz} Hz (${s.hz} colour changes a second) for ${s.seconds} s, ${s.sends} sends`);
-          current = schedule({ period: s.periodMs, count: s.sends, onEvent: ({ k }) => send(`${s.hz} Hz #${k}`, light.colour(...RATE_PAIR[k % 2])) });
+          current = schedule({ period: s.periodMs, count: s.sends, onEvent: ({ k }) => { touched = true; return send(`${s.hz} Hz #${k}`, light.colour(...RATE_PAIR[k % 2])); } });
           const st = await current.done;
           say(`  ${s.hz} Hz done: ${st.sent} sent, ${st.skipped} skipped, ${lateLine(st.late)}`);
         }
-      } finally { await restore(light, before, say); }
+      } finally { await restore(light, before, say, touched); }
       return;
     }
     case 'beat': {
       const bpm = p.opts.bpm ? num(p.opts.bpm, '--bpm') : 120, seconds = p.opts.seconds ? num(p.opts.seconds, '--seconds') : 20;
       const plan = planBeat({ bpm, seconds });
       say(WARNING);
-      let sched = null, stopped = false;
+      let sched = null, stopped = false, touched = false;
       onStop(() => { stopped = true; sched?.stop(); });
       const before = await capture(light, say);
-      if (stopped) { await restore(light, before, say); return; }
+      if (stopped) { await restore(light, before, say, false); return; }
       say(`beat: ${bpm} BPM for ${seconds} s (${plan.beats} beats), brightness ${BEAT_HIGH} on the beat, ${BEAT_LOW} after ${plan.offsets[1].toFixed(0)} ms`);
       sched = schedule({ period: plan.periodMs, offsets: plan.offsets, count: plan.beats, onEvent: ({ k, i }) => {
+        touched = true;
         if (i === 0 && k % 4 === 0) say(`  beat ${k + 1}/${plan.beats}`);
         return send(`beat ${k} ${i ? 'low' : 'high'}`, light.on(i ? BEAT_LOW : BEAT_HIGH));
       } });
-      try { const st = await sched.done; say(`beat done: ${st.sent} sent, ${st.skipped} skipped, ${lateLine(st.late)}`); } finally { await restore(light, before, say); }
+      try { const st = await sched.done; say(`beat done: ${st.sent} sent, ${st.skipped} skipped, ${lateLine(st.late)}`); } finally { await restore(light, before, say, touched); }
       return;
     }
     case 'latency': {
       const port = p.opts.port === undefined ? 8792 : int(p.opts.port, '--port');
-      if (!LATENCY_PORTS.includes(port)) throw new UsageError(`--port ${port}: the latency page takes 8792, 8793 or 0 (8790 is the show's)`);
+      checkLatencyPort(port);
       say(WARNING);
       let srv = null, stopped = false;
       onStop(() => { stopped = true; srv?.stop(); });
       const before = await capture(light, say);
-      if (stopped) { await restore(light, before, say); return; }
+      if (stopped) { await restore(light, before, say, false); return; }
       srv = await startLatencyServer({ light, port, log: say });
       say(`latency page: ${srv.url} (open it full screen beside the light; Ctrl+C ends)`);
       say('one packet a second: light white ↔ deep red, square white ↔ black; film both in slow motion and count frames from the square changing to the light changing');
-      try { await srv.done; } finally { await srv.stop(); await restore(light, before, say); }
+      try { await srv.done; } finally { await srv.stop(); await restore(light, before, say, srv.packets() > 0); }
       return;
     }
     default: throw new UsageError(`unknown command ${p.command}`);

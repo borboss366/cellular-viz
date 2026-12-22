@@ -177,6 +177,8 @@ export function flashRisk(a, b) {
 /** throws FlashCapError when a and b are a full flash and it repeats more than 3 times a second.
  *  flashHz = changes into the darker state per second (one dark/bright cycle each). */
 export function assertFlashRate(a, b, flashHz) {
+  // a NaN would pass every comparison below, so a rate that is not a plain number is refused outright
+  if (typeof flashHz !== 'number' || !Number.isFinite(flashHz) || flashHz < 0) throw new RangeError(`flash rate must be a finite number of Hz >= 0, got ${flashHz}`);
   if (flashRisk(a, b) && flashHz > FLASH_CAP_HZ) {
     const ratio = Math.min(luminance(a), luminance(b)) / Math.max(luminance(a), luminance(b));
     throw new FlashCapError(`refused: a full flash (luminance ratio ${ratio.toFixed(2)}, under ${FLASH_RATIO}) at ${+flashHz.toFixed(2)} Hz, above the ${FLASH_CAP_HZ} Hz cap`, { a, b, flashHz });
@@ -185,7 +187,9 @@ export function assertFlashRate(a, b, flashHz) {
 }
 
 // ---- A drift-free schedule: event i of period k is due at t0 + k·period + offsets[i]. Each event arms one timer for
-// (due - now); one that is late is sent once and counted, later ones never bunch up to catch up.
+// (due - now); one that is late is sent once and counted, later ones never bunch up to catch up. A finite schedule
+// lasts its whole count of periods: after the last event it waits to t0 + count·period and for that event's send to
+// settle, so a step of 5 s really lasts 5 s, a last pulse is held, and a failing last send rejects done.
 
 /** { period ms, offsets ms within a period (default [0]), count of periods (Infinity = until stop), onEvent({k, i, due, late}),
  *    now = performance.now, setTimer = setTimeout, clearTimer = clearTimeout }
@@ -195,12 +199,17 @@ export function schedule({ period, offsets = [0], count = Infinity, onEvent, now
   const per = offsets.length, total = count * per, t0 = now();
   const due = n => t0 + Math.floor(n / per) * period + offsets[n % per];
   const stats = { sent: 0, skipped: 0, late: [] };
-  let n = 0, timer = null, stopped = false, finish, fail;
+  let n = 0, timer = null, stopped = false, last = null, finish, fail;
   const done = new Promise((res, rej) => { finish = res; fail = rej; });
   const end = () => { if (timer !== null) clearTimer(timer); timer = null; finish(stats); };
   const abort = e => { stopped = true; if (timer !== null) clearTimer(timer); timer = null; fail(e); };
   const arm = () => {
-    if (stopped || n >= total) return end();
+    if (stopped) return end();
+    if (n >= total) {
+      const sent = last;
+      timer = setTimer(() => { timer = null; sent.then(() => { if (!stopped) end(); }, abort); }, Math.max(0, t0 + count * period - now()));
+      return;
+    }
     timer = setTimer(fire, Math.max(0, due(n) - now()));
   };
   const fire = () => {
@@ -211,10 +220,12 @@ export function schedule({ period, offsets = [0], count = Infinity, onEvent, now
     const late = t - due(n);
     stats.late.push(late); stats.sent++;
     // a send that throws or rejects (a socket error) ends the schedule with that error
-    try { Promise.resolve(onEvent({ k: Math.floor(n / per), i: n % per, due: due(n), late })).catch(abort); } catch (e) { return abort(e); }
+    try { last = Promise.resolve(onEvent({ k: Math.floor(n / per), i: n % per, due: due(n), late })); } catch (e) { return abort(e); }
+    last.catch(abort);
     n++;
     arm();
   };
+  if (total === 0) { end(); return { done, stop: () => {} }; }
   arm();
   return { done, stop: () => { stopped = true; end(); } };
 }
