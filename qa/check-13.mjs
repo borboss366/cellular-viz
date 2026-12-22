@@ -1,4 +1,9 @@
 // Physics + speed check for 13 Flow Lab.   node qa/check-13.mjs [--experiments dir]
+// Since stage 5 of the Flow Lab brief (docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_ENGINE.md) Flow Lab is a hosted scene,
+// scene.html?s=13-flow-lab&recipe=<name>: what this check hooked as the old page's globals (F, readTarget, obsU, obsN,
+// st, settings, and a wrap of window.project) the scene publishes as __qa.flow (13-flow-lab.mjs's header), the wrap as
+// __qa.flow.aroundProject, a step-time observer around the projection; 🎲 and Morph are the host's trigger buttons
+// (#t2 X 🎲, #t1 Z morph). The gates, their thresholds and what feeds them are as before.
 // Recomputed here from read-back fields, not taken from the page's own divergenceRMS / massLog / sheddingHz:
 //  1. Incompressible: my own discrete divergence ½(R−L+T−B) of the velocity texture, same walls and
 //     solids, right before and right after the page's projection (project() is wrapped). Pass: the
@@ -23,9 +28,11 @@ const expDir = path.resolve(arg('experiments', path.join(here, '..', 'experiment
 // each file with its own type: since the set-scene change (29 Nov) the page loads 13-flow-lab-set.mjs as a module, and a
 // browser runs a module only when it comes as JavaScript (every file was text/html here, so the page never ran)
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css' };
-const server = http.createServer((q, res) => { const p = path.join(expDir, path.basename(new URL(q.url, 'http://x').pathname)); if (!fs.existsSync(p)) { res.writeHead(404); return res.end(); } res.writeHead(200, { 'content-type': TYPES[path.extname(p).toLowerCase()] || 'application/octet-stream' }); fs.createReadStream(p).pipe(res); });
+// scene.html loads the host's files from host/: a path under experiments/ (no '..', no absolute path), else 404
+const fileOf = u => { const rel = decodeURIComponent(new URL(u, 'http://x').pathname).replace(/^\/+/, ''), p = path.resolve(expDir, rel); return p.startsWith(expDir + path.sep) && fs.existsSync(p) && fs.statSync(p).isFile() ? p : null; };
+const server = http.createServer((q, res) => { const p = fileOf(q.url); if (!p) { res.writeHead(404); return res.end(); } res.writeHead(200, { 'content-type': TYPES[path.extname(p).toLowerCase()] || 'application/octet-stream' }); fs.createReadStream(p).pipe(res); });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
-const base = `http://127.0.0.1:${server.address().port}/13-flow-lab.html`;
+const base = `http://127.0.0.1:${server.address().port}/scene.html`;
 const R0 = path.join(os.homedir(), 'qa-libs/root');
 const browser = await chromium.launch({ env: { ...process.env, LD_LIBRARY_PATH: `${R0}/usr/lib/x86_64-linux-gnu:${R0}/lib/x86_64-linux-gnu`, FONTCONFIG_FILE: path.join(os.homedir(), 'qa-libs/fonts.conf'),
   __EGL_VENDOR_LIBRARY_DIRS: `${R0}/usr/share/glvnd/egl_vendor.d`, LIBGL_DRIVERS_PATH: `${R0}/usr/lib/x86_64-linux-gnu/dri` }, args: ['--autoplay-policy=no-user-gesture-required', '--use-angle=gl-egl', '--ignore-gpu-blocklist'] });
@@ -34,7 +41,7 @@ const errors = [];
 async function open(q, size = [1920, 1080], play = true) {
   const page = await browser.newPage({ viewport: { width: size[0], height: size[1] }, deviceScaleFactor: 1 });
   page.on('pageerror', e => errors.push(e.message));
-  await page.goto(`${base}?${q}`); await page.addStyleTag({ content: FULL }); await page.waitForTimeout(800);
+  await page.goto(`${base}?s=13-flow-lab&${q}`); await page.addStyleTag({ content: FULL }); await page.waitForTimeout(800);
   if (play) await page.click('#play').catch(() => {});
   return page;
 }
@@ -42,6 +49,7 @@ const res = {};
 
 // ---- 1. divergence before / after projection ----
 const MYDIV = `window.__myDiv = function (walls) {   // MAC grid; d6e50dc+: open right = ghost column (p = 0), its left face is the outflow face
+  const { F, readTarget, obsU, obsN } = __qa.flow;
   const W = F.simW, H = F.simH, v = readTarget(F.vel.a), asp = W / H, sol = new Uint8Array(W * H), open = walls[1] < 0.5;
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const x = (i + 0.5) / W, y = (j + 0.5) / H;
     for (let k = 0; k < obsN; k++) { const ox = obsU[k*4], oy = obsU[k*4+1], r = obsU[k*4+2], w = obsU[k*4+3]; if (w > 0.02 && Math.hypot((x - ox) * asp, y - oy) < r * w) { sol[j*W+i] = 1; break; } } }
@@ -65,16 +73,16 @@ res.div = {};
 for (const pre of ['vortex', 'kh', 'plume', 'ink', 'rocks', 'curl']) {
   res.div[pre] = {};
   for (const [mode, q] of [['auto', ''], ['40', '&adaptive=0&pressureIters=40'], ['120', '&adaptive=0&pressureIters=120']]) {
-    const page = await open(`preset=${pre}&conserve=0&lock=0${q}`);
+    const page = await open(`recipe=${pre}&conserve=0&lock=0${q}`);
     await page.addScriptTag({ content: MYDIV });
     res.div[pre][mode] = await page.evaluate(async () => {
-      const orig = project, samples = []; window.__take = 0;
-      window.project = function (it, walls, openR) { const take = window.__take > 0; const a = take ? __myDiv(walls) : null; orig(it, walls, openR);
+      const samples = []; window.__take = 0;
+      __qa.flow.aroundProject = function (it, walls, openR, run) { const take = window.__take > 0; const a = take ? __myDiv(walls) : null; run();
         if (take) { window.__take--; const b = __myDiv(walls), pg = __qa.divergenceRMS(); const r = k => a[k] && b[k] && a[k].rms > 0 ? b[k].rms / a[k].rms : null;
           samples.push({ it, pre: a.rel, post: b.rel, ratio: r('all'), far: r('far'), obstacle: r('obstacle'), edge: r('edge'), page: pg.rel, pageSplit: pg.split }); } };
       await new Promise(r => setTimeout(r, 6000));
       for (let k = 0; k < 8; k++) { window.__take = 1; await new Promise(r => setTimeout(r, 500)); }
-      window.project = orig;
+      __qa.flow.aroundProject = null;
       const med = a => { a = a.filter(x => x != null); if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
       const mx = a => { a = a.filter(x => x != null); return a.length ? Math.max(...a) : null; };
       return { n: samples.length, iters: med(samples.map(s => s.it)), pre: med(samples.map(s => s.pre)), post: med(samples.map(s => s.post)), page: med(samples.map(s => s.page)),
@@ -87,8 +95,9 @@ for (const pre of ['vortex', 'kh', 'plume', 'ink', 'rocks', 'curl']) {
 // ---- 2. dye mass in a closed box ----
 res.mass = {};
 for (const [pre, conserve] of [['plume', 0], ['kh', 0], ['ink', 0], ['curl', 0], ['plume', 1]]) {
-  const page = await open(`preset=${pre}&dissipation=0&conserve=${conserve}`);
+  const page = await open(`recipe=${pre}&dissipation=0&conserve=${conserve}`);
   res.mass[`${pre}${conserve ? '+conserve' : ''}`] = await page.evaluate(async () => {
+    const { F, st, readTarget } = __qa.flow;
     await new Promise(r => setTimeout(r, 4000)); __qa.sourcesOff(); st.cur.music = { kick: 'none', snare: 'none', downbeat: 'none' };   // no dye splats on hits: pure transport
     const sum = () => { const d = readTarget(F.dye.a); let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] + d[i + 1] + d[i + 2]; return s / (F.dyeW * F.dyeH); };
     await new Promise(r => setTimeout(r, 1200));
@@ -102,6 +111,7 @@ for (const [pre, conserve] of [['plume', 0], ['kh', 0], ['ink', 0], ['curl', 0],
 }
 // ---- 3. vortex shedding vs BPM (ddb3d49+: fixed flow on a tempo-scaled sim clock; fNat from __qa.calibrate()) ----
 const SHED = async () => {
+  const { F, st, settings } = __qa.flow;
   const c = st.cur.obstacles[0], d = 2 * c.r * F.simH / F.simW, s = [];
   const tReal0 = performance.now(), tSim0 = __qa.simTime;
   await new Promise(done => { const f = () => { s.push({ t: performance.now() / 1000, ts: __qa.simTime, v: __qa.probe(c.x + 3 * d, c.y).v }); if (performance.now() - tReal0 < 60000) requestAnimationFrame(f); else done(); }; requestAnimationFrame(f); });
@@ -116,21 +126,21 @@ const SHED = async () => {
     simPerReal: +((__qa.simTime - tSim0) / ((performance.now() - tReal0) / 1000)).toFixed(3) };
 };
 {
-  const page = await open('preset=vortex&probe=1&bpm=120&conserve=0&lock=0');
-  res.calibrate = await page.evaluate(async () => { const before = settings.fNat; await new Promise(r => setTimeout(r, 22000)); return { before, ...__qa.calibrate() }; });
+  const page = await open('recipe=vortex&probe=1&bpm=120&conserve=0&lock=0');
+  res.calibrate = await page.evaluate(async () => { const before = __qa.flow.settings.fNat; await new Promise(r => setTimeout(r, 22000)); return { before, ...__qa.calibrate() }; });
   await page.close();
 }
 const fNat = null;   // f73683a+: judge the shipped default; calibrate() only reported
 res.shed = {}; res.shedLock = {};
 for (const [lock, bpm] of [[0, 90], [0, 120], [0, 150], [1, 90], [1, 120], [1, 150]]) {
-  const page = await open(`preset=vortex&probe=1&bpm=${bpm}&conserve=0${lock ? '' : '&lock=0'}${fNat ? '&fNat=' + fNat : ''}`);
+  const page = await open(`recipe=vortex&probe=1&bpm=${bpm}&conserve=0${lock ? '' : '&lock=0'}${fNat ? '&fNat=' + fNat : ''}`);
   await page.waitForTimeout(12000);
   (lock ? res.shedLock : res.shed)[bpm] = await page.evaluate(`(${SHED.toString()})()`);
   await page.close();
 }
 // ---- 4. sync, 🎲 + morph ----
 {
-  const page = await open('preset=ink');
+  const page = await open('recipe=ink');
   res.sync = await page.evaluate(async () => { const seen = new Map(); const t0 = performance.now();
     while (performance.now() - t0 < 30000) { for (const e of __qa.events || []) seen.set(`${e.type}|${e.tBeat}`, e); await new Promise(r => setTimeout(r, 250)); }
     const by = {}; for (const e of seen.values()) if (Number.isFinite(e.perfDrawn) && Number.isFinite(e.perfHeard)) (by[e.type] ??= []).push(e.perfDrawn - e.perfHeard);
@@ -139,13 +149,13 @@ for (const [lock, bpm] of [[0, 90], [0, 120], [0, 150], [1, 90], [1, 120], [1, 1
   await page.close();
 }
 {
-  const page = await open('preset=vortex');
-  await page.click('#rand').catch(e => errors.push('rand: ' + e.message)); await page.waitForTimeout(3000);
+  const page = await open('recipe=vortex');
+  await page.click('#t2').catch(e => errors.push('rand: ' + e.message)); await page.waitForTimeout(3000);   // X 🎲 randomise
   const before = await page.evaluate(() => ({ preset: __qa.preset, sim: __qa.simTime }));
-  await page.click('#morph').catch(e => errors.push('morph: ' + e.message));
+  await page.click('#t1').catch(e => errors.push('morph: ' + e.message));   // Z morph → next
   const during = await page.evaluate(async () => { await new Promise(r => setTimeout(r, 4000)); return { morphing: __qa.morphing, m: __qa.m }; });
   await page.waitForTimeout(16000);
-  const after = await page.evaluate(() => ({ preset: __qa.preset, morphing: __qa.morphing, sim: __qa.simTime, caught: __qa.errors.length, nan: (() => { const d = readTarget(F.dye.a), v = readTarget(F.vel.a); return [...d.slice(0, 40000), ...v.slice(0, 40000)].some(x => !Number.isFinite(x)); })() }));
+  const after = await page.evaluate(() => ({ preset: __qa.preset, morphing: __qa.morphing, sim: __qa.simTime, caught: __qa.errors.length, nan: (() => { const { F, readTarget } = __qa.flow, d = readTarget(F.dye.a), v = readTarget(F.vel.a); return [...d.slice(0, 40000), ...v.slice(0, 40000)].some(x => !Number.isFinite(x)); })() }));
   res.morph = { before, during, after };
   await page.close();
 }
@@ -155,7 +165,7 @@ res.speed = {};
 for (const pre of ['vortex', 'kh', 'plume', 'ink', 'rocks', 'curl']) {
   res.speed[pre] = {};
   for (const [sk, size] of Object.entries(sizes)) {
-    const page = await open(`preset=${pre}`, size); await page.waitForTimeout(1500);
+    const page = await open(`recipe=${pre}`, size); await page.waitForTimeout(1500);
     res.speed[pre][sk] = await page.evaluate(async () => { const t = []; let on = true; const s0 = __qa.simTime; const f = n => { t.push(n); if (on) requestAnimationFrame(f); }; requestAnimationFrame(f);
       await new Promise(r => setTimeout(r, 8000)); on = false; const dt = t.slice(1).map((x, i) => x - t[i]).sort((a, b) => a - b);
       return { fps: +((t.length - 1) / ((t.at(-1) - t[0]) / 1000)).toFixed(1), p95: +dt[Math.floor(dt.length * 0.95)].toFixed(1), over20: dt.filter(x => x > 20).length,

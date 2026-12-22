@@ -44,7 +44,11 @@ const MAIN = [
   ['Sushi Factory', { s: '33-sushi-factory', speedKnob: '2', crowdKnob: '3', colourKnob: '4' }],
 ];
 const MAIN_SET = { ...SET, scenes: MAIN.map(([name, query]) => ({ name, page: 'scene.html', query })) };
-const hosted = SET.scenes.filter(s => s.page === 'scene.html');
+// Flow Lab moved onto the host in its brief's stage 5 (docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_ENGINE.md) with no new control:
+// its CONTROLS come in stage 6, and until then its entries keep their *Knob params and no map, as a page not on the host
+// (set.js opens them so); the last test below holds that, and stage 6 takes the scene out of this list
+const NO_CONTROLS_YET = new Set(['13-flow-lab']);
+const hosted = SET.scenes.filter(s => s.page === 'scene.html' && !NO_CONTROLS_YET.has(s.query.s));
 
 // Hodge's module reads window.Dive (16-dive.js, a classic script on its page): the stand-in, so node imports it
 globalThis.Dive = require('../../../experiments/16-dive.js');
@@ -279,4 +283,19 @@ test('controls 1-3: the wiring is small: host/ grows by map.js and values.js (st
   assert.match(mon, /controlsOf\(p, s \? M\.sceneControls\(s\.layers\[L\]\) : null\)/, 'read in the labels\' pass (4 a second), not per frame');
   assert.match(mon, /if \(seq === p\.ctlSeq\) return;/, 'redrawn only on a new message');
   for (const f of ['host/map.js', 'host/values.js', 'set.js', 'slot.js', 'stage-monitor.js', 'stage-monitor.html']) assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(read(f)), `${f} is plain ASCII`);
+});
+
+test('controls: a hosted scene with no CONTROLS yet (Flow Lab until its stage 6) keeps its *Knob params and gets no ?map', async () => {
+  const waiting = SET.scenes.filter(s => s.page === 'scene.html' && NO_CONTROLS_YET.has(s.query.s));
+  assert.equal(waiting.length, 3, 'the three Flow Lab entries');
+  for (const e of waiting) {
+    const mod = await import(`../../../experiments/${e.query.s}.mjs`);
+    assert.equal(mod.CONTROLS, undefined, `${e.name}: no CONTROLS (stage 6 declares them)`);
+    assert.equal(e.map, undefined, `${e.name}: no map`);
+    assert.ok(Object.keys(e.query).some(k => k !== 'beatKnob' && /Knob$/.test(k)), `${e.name}: its *Knob params`);
+    const q = new URLSearchParams(searchOf(SetLib.buildUrl(SET, e)));
+    assert.equal(q.has('map'), false, `${e.name}: opened with its *Knob params, no ?map`);
+    const r = resolveMap({ search: q.toString(), mod, adapter: mod.HOST, report: m => { throw new Error(m); } });
+    assert.equal(r.map, false, `${e.name}: the host reads the *Knob params as the page did`);
+  }
 });

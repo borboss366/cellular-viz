@@ -10,6 +10,8 @@
 //   previewUrl(card, options)   the scene's address for the preview: its own query and options, then PREVIEW_RIG over
 //                               them (the metronome, no audio input, no relay, muted, the clean stage), so a preview
 //                               never joins the show's relay or shared clock and never sends anything to the stage
+//   choiceValue(card, options, name) / otherOptions(card, options)   what an entry's row shows: a choice's value (its
+//                               old name too: Flow Lab's preset), and the options left for the tag
 //   createModel(catalogue)      the set being built: load, add, remove, move, clear, setOption, setMap, text, dirty
 //   saveSet / useSet            the server calls; useSet saves first when there are unsaved changes, and uses nothing
 //                               when the save is refused
@@ -31,12 +33,28 @@ export function cards(catalogue) {
     id: c.id, title: c.title || c.id, line: typeof c.line === 'string' && c.line ? c.line : null,
     still: typeof c.still === 'string' && c.still ? c.still : null, seen: c.seen === true,
     layout: c.layout, page: c.page, query: c.query || {},
-    // a fixed page's listed values (Flow Lab's preset): the one option the page lets you pick
+    // a fixed page's listed values: the one option the page lets you pick; the same for a hosted scene that declares no
+    // controls yet (Flow Lab's recipe, until its stage 6)
     options: Array.isArray(c.options) ? c.options : [],
     // stage 5: the declared controls a hosted scene's map places (null: none declared, a fixed layout)
     controls: Array.isArray(c.controls) ? c.controls : null,
-    choices: c.layout === 'fixed' ? (c.options || []).filter(o => Array.isArray(o.values) && o.values.length > 1).map(o => ({ name: o.name, values: o.values.slice() })) : [],
+    choices: c.layout === 'fixed' || !Array.isArray(c.controls) ? (c.options || []).filter(o => Array.isArray(o.values) && o.values.length > 1).map(o => ({ name: o.name, values: o.values.slice() })) : [],
+    oldOptions: c.oldOptions && typeof c.oldOptions === 'object' ? { ...c.oldOptions } : {},
   }));
+}
+
+// an entry's value for one of its card's choices: under the choice's own name, else under an old name the scene still
+// reads (Flow Lab's preset, now recipe: an entry saved before stage 5 shows its recipe, not "default"); undefined: none
+export function choiceValue(card, options, name) {
+  const o = options || {};
+  if (Object.prototype.hasOwnProperty.call(o, name)) return o[name];
+  for (const [was, now] of Object.entries((card && card.oldOptions) || {})) if (now === name && Object.prototype.hasOwnProperty.call(o, was)) return o[was];
+  return undefined;
+}
+// an entry's options its card does not show as a choice (shown as a tag), old names of a choice left out
+export function otherOptions(card, options) {
+  const shown = new Set(((card && card.choices) || []).map(c => c.name)), old = (card && card.oldOptions) || {};
+  return Object.entries(options || {}).filter(([k]) => !shown.has(k) && !shown.has(old[k]));
 }
 
 export function filterCards(list, { q = '', notSeen = false } = {}) {
@@ -92,12 +110,14 @@ export function createModel(catalogue) {
       if (readOnly || i < 0 || i >= entries.length || j < 0 || j >= entries.length || i === j) return false;
       const [e] = entries.splice(i, 1); entries.splice(j, 0, e); return true;
     },
-    // a fixed page's listed value (or null for its default); a new object for that entry only, the rest kept as loaded
+    // a listed value (or null for its default) of a scene with choices; a new object for that entry only, the rest kept as loaded
     setOption(i, opt, value) {
       if (readOnly || !entries[i]) return false;
       const card = byId.get(entries[i].entry.s), c = card && card.choices.find(x => x.name === opt);
       if (!c || (value !== null && !c.values.includes(value))) return false;
       const old = entries[i].entry, options = { ...(old.options || {}) };
+      // an old name of this option (an entry saved before the scene renamed it: Flow Lab's preset) goes with the pick
+      for (const [was, now] of Object.entries(card.oldOptions || {})) if (now === opt) delete options[was];
       if (value === null) delete options[opt]; else options[opt] = value;
       const next = { ...old };
       if (Object.keys(options).length) next.options = options; else delete next.options;

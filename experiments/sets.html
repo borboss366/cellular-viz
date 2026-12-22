@@ -284,13 +284,13 @@ function drawSet() {
     const choices = e.card ? e.card.choices : [];
     for (const c of choices) {
       const sel = document.createElement('select'); sel.disabled = ro;
-      const cur = e.entry.options && e.entry.options[c.name];
+      const cur = e.card ? P.choiceValue(e.card, e.entry.options, c.name) : undefined;
       sel.append(new Option(`${c.name}: default`, ''));
       for (const v of c.values) sel.append(new Option(v, v, false, cur === v));
       sel.onchange = () => { m.setOption(i, c.name, sel.value || null); drawSet(); };
       li.appendChild(sel);
     }
-    const other = Object.entries(e.entry.options || {}).filter(([k]) => !choices.some(c => c.name === k));
+    const other = e.card ? P.otherOptions(e.card, e.entry.options) : Object.entries(e.entry.options || {});
     if (other.length) { const x = document.createElement('span'); x.className = 'x'; x.textContent = other.map(([k, v]) => `${k}=${Array.isArray(v) ? v.join(',') : v}`).join(' '); li.appendChild(x); }
     const up = document.createElement('button'); up.textContent = 'Up'; up.disabled = ro || i === 0; up.onclick = () => { m.move(i, i - 1); drawSet(); };
     const dn = document.createElement('button'); dn.textContent = 'Down'; dn.disabled = ro || i === es.length - 1; dn.onclick = () => { m.move(i, i + 1); drawSet(); };

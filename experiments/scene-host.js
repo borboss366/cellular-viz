@@ -86,7 +86,9 @@ export function startHost({ window: win, document: doc, canvas = null, gl = null
   const buttons = createButtons({ resolved: mapped, mod, adapter, ctl: controls, scene, params, slot, store, key: `cellular-viz.switches.${slot || '-'}.${name}`, now,
     changed: tellSlot });
   clock.onButton = m => buttons.message(m);
-  const pub = createPublisher({ win, resolved: mapped, name, slot, buttons: buttons.view, values });
+  // a scene that declares no CONTROLS yet (Flow Lab until its stage 6) publishes no window.__controls: the slot then
+  // keeps its entry's *Knob params for the conductor and the monitor shows its "not on the scene host" line, as for a page
+  const pub = mod.CONTROLS === undefined ? { tick() {}, now() {} } : createPublisher({ win, resolved: mapped, name, slot, buttons: buttons.view, values });
   const loop = createLoop({ win, canvas, hud, mod, adapter, params, clock, audio, state, controls: t => { const c = controls.controls(t); pub.tick(t, c, clock); return c; }, errors, now });
   const qa = fillQa({ win, name, mod, adapter, params, clock, audio, AudioIn, state, ctl: controls, loop, errors, now });
 

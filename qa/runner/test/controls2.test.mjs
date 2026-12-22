@@ -31,7 +31,10 @@ const Lib = require('../../../experiments/relay-lib.js');
 const read = f => fs.readFileSync(new URL(f, import.meta.url), 'utf8');
 const SET = JSON.parse(read('../../../experiments/set.json'));
 const MAIN_RUN = JSON.parse(read('./fixtures/controls2/beat-page-main.json'));
-const hosted = SET.scenes.filter(s => s.page === 'scene.html');
+// Flow Lab is on the host with no CONTROLS until its brief's stage 6 (docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_ENGINE.md): it has
+// no map and no controller buttons yet (its two triggers are the stage page's); controls-map.test.mjs holds its entries
+const NO_CONTROLS_YET = new Set(['13-flow-lab']);
+const hosted = SET.scenes.filter(s => s.page === 'scene.html' && !NO_CONTROLS_YET.has(s.query.s));
 globalThis.Dive = require('../../../experiments/16-dive.js');   // Hodge's module reads window.Dive (16-dive.js)
 const MODS = {};
 for (const e of hosted) MODS[e.query.s] = await import(`../../../experiments/${e.query.s}.mjs`);

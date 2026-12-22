@@ -6,11 +6,12 @@
 //
 //   a set file   { "name": "home", "scenes": [ { "s": "32-crab-walk" },
 //                    { "s": "16-hodge-kaleidoscope", "map": { "fader4": "dive" } },
-//                    { "s": "13-flow-lab", "options": { "preset": "ink" } } ] }
+//                    { "s": "13-flow-lab", "options": { "recipe": "ink" } } ] }
 //   s        an id in experiments/scenes.json (the catalogue), hosted or fixed; the same scene may be there twice
 //   map      a hosted scene only: control -> one of its declared controls (or null), as host/map.js lays it out
 //   options  only the options the catalogue lists for that scene, each value of the option's type (a fixed scene: one
-//            of the values the catalogue lists)
+//            of the values the catalogue lists); an old name the scene still takes (the catalogue's oldOptions: Flow Lab's
+//            preset, now recipe) is checked and written under its new name
 //   Nothing else: the audio and clock defaults are the rig's (the show set's defaults), not the set's.
 //
 //   SET_NAME, RESERVED       a set's name: lowercase letters, digits, dashes (macOS file names ignore case, so "Home"
@@ -105,11 +106,15 @@ export function checkSet(file, catalogue, { name = null } = {}) {
     const at2 = `${at} (${e.s})`;
     if (e.options !== undefined) {
       if (!obj(e.options)) errs.push(`${at2}.options: an object like { "lights": "1" }`);
-      else for (const [k, v] of Object.entries(e.options)) {
-        const o = (sc.options || []).find(x => x.name === k);
-        if (RIG_KEYS.includes(k) || /Knob$/.test(k)) errs.push(`${at2}.options.${k}: not a scene's option (the rig's, or a knob's number, which is the slot's)`);
-        else if (!o) errs.push(`${at2}.options.${k}: not an option of this scene (it lists ${(sc.options || []).map(x => x.name).join(', ') || 'none'})`);
-        else { const why = valueProblem(o, v); if (why) errs.push(`${at2}.options.${k}: ${JSON.stringify(v)} is not ${why}`); }
+      else for (const [k0, v] of Object.entries(e.options)) {
+        // an old option name the scene still takes (its HOST.oldOptions, in the catalogue: Flow Lab's preset -> recipe)
+        // is checked as the option it became; the old and the new name together say the option twice (review #567: one
+        // would silently win in resolveSet)
+        const k = newName(sc, k0), o = (sc.options || []).find(x => x.name === k);
+        if (k !== k0 && Object.prototype.hasOwnProperty.call(e.options, k)) { errs.push(`${at2}.options.${k0}: the old name of ${k}, which the entry also gives: keep one (${k})`); continue; }
+        if (RIG_KEYS.includes(k) || /Knob$/.test(k)) errs.push(`${at2}.options.${k0}: not a scene's option (the rig's, or a knob's number, which is the slot's)`);
+        else if (!o) errs.push(`${at2}.options.${k0}: not an option of this scene (it lists ${(sc.options || []).map(x => x.name).join(', ') || 'none'})`);
+        else { const why = valueProblem(o, v); if (why) errs.push(`${at2}.options.${k0}: ${JSON.stringify(v)} is not ${why}`); }
       }
     }
     if (e.map !== undefined) {
@@ -122,6 +127,8 @@ export function checkSet(file, catalogue, { name = null } = {}) {
   return errs;
 }
 
+// an option's name as the scene takes it now: an old name its catalogue entry lists in oldOptions, else as it is
+const newName = (sc, k) => (sc && obj(sc.oldOptions) && typeof sc.oldOptions[k] === 'string' && Object.prototype.hasOwnProperty.call(sc.oldOptions, k) ? sc.oldOptions[k] : k);
 const sameQuery = (a, b) => { const ka = Object.keys(a), kb = Object.keys(b); return ka.length === kb.length && ka.every(k => k in b && String(a[k]) === String(b[k])); };
 const knobsOnly = q => Object.fromEntries(Object.entries(q || {}).filter(([k]) => /Knob$/.test(k)));   // null kept: EQ Calibrate's beatKnob: null
 const optionText = v => (Array.isArray(v) ? v.join(',') : v);
@@ -132,13 +139,14 @@ export function resolveSet(file, { catalogue, show }) {
   const byId = new Map(((catalogue && catalogue.scenes) || []).map(s => [s.id, s]));
   const lines = (show && show.scenes) || [];
   const scenes = file.scenes.map(e => {
-    const sc = byId.get(e.s), opts = Object.fromEntries(Object.entries(e.options || {}).map(([k, v]) => [k, optionText(v)]));
+    const sc = byId.get(e.s), opts = Object.fromEntries(Object.entries(e.options || {}).map(([k, v]) => [newName(sc, k), optionText(v)]));
     const query = { ...(sc.query || {}), ...opts };
     // a fixed page's knob numbers are the show set's for that page (they are not options; the catalogue leaves them
-    // out): the line with the same options, else the page's first line (Flow Lab ink: curl 2, fade 3, wind 4)
-    if (sc.layout !== 'host') {
-      const own = lines.filter(l => l && l.page === sc.page);
-      const same = own.find(l => sameQuery(Object.fromEntries(Object.entries(l.query || {}).filter(([k, v]) => !/Knob$/.test(k) && v !== null)), opts));
+    // out): the line with the same options, else the page's first line. The same for a hosted scene that declares no
+    // controls yet (Flow Lab until its stage 6): its show lines by s (Flow Lab ink: curl 2, fade 3, wind 4)
+    if (sc.layout !== 'host' || !Array.isArray(sc.controls)) {
+      const own = lines.filter(l => l && (sc.layout !== 'host' ? l.page === sc.page : l.page === sc.page && l.query && l.query.s === sc.id));
+      const same = own.find(l => sameQuery(Object.fromEntries(Object.entries(l.query || {}).filter(([k, v]) => !/Knob$/.test(k) && v !== null && !(sc.layout === 'host' && k === 's'))), opts));
       const line = same || own[0];
       Object.assign(query, line ? knobsOnly(line.query) : {});
       if (same && typeof same.name === 'string') return { name: same.name, page: sc.page, query };   // the name the user knows ("Flow Lab ink")
