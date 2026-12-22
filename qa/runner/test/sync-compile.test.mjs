@@ -20,6 +20,11 @@ test('jobEnv: adds radeonsi_sync_compile=true, keeps the rest of the env, and a 
   assert.equal(e.radeonsi_sync_compile, 'true');
   assert.equal(e.PATH, '/x'); assert.equal(e.QA_HOME, '/q');
   assert.equal(jobEnv({ radeonsi_sync_compile: 'false' }).radeonsi_sync_compile, 'false', 'an A/B run can switch it off');
+  // empty or undefined gets the default, as test-pr.sh's ${radeonsi_sync_compile:-true}
+  assert.equal(jobEnv({ radeonsi_sync_compile: '' }).radeonsi_sync_compile, 'true');
+  assert.equal(jobEnv({ radeonsi_sync_compile: undefined }).radeonsi_sync_compile, 'true');
+  const base = { radeonsi_sync_compile: '' }; jobEnv(base);
+  assert.equal(base.radeonsi_sync_compile, '', 'the base is not changed');
   assert.equal(jobEnv().PATH, process.env.PATH, 'the default base is process.env');
 });
 
@@ -52,27 +57,79 @@ test('test-pr.sh exports radeonsi_sync_compile=true (a value already set wins) b
   assert.equal(run('radeonsi_sync_compile=false; ').stdout, 'false');
 });
 
+// The options object of each chromium.launch({...}) in src, read in full (balanced braces; quotes and template
+// literals skipped as text, their ${} balance), and every env in it, at any depth (also inside a conditional spread):
+// the value's text, or 'shorthand'. A launch with no env gets process.env from Playwright.
+function launches(src) {
+  const out = [];
+  for (const m of src.matchAll(/chromium\.launch\(\s*\{/g)) {
+    const start = m.index + m[0].length - 1;
+    // stack: '{' an object or block, '$' a template's ${...}, '`' inside a template's text
+    const stack = [];
+    let i = start, q = null;
+    for (; i < src.length; i++) {
+      const c = src[i], top = stack[stack.length - 1];
+      if (q) { if (c === '\\') i++; else if (c === q) q = null; continue; }
+      if (top === '`') {
+        if (c === '\\') i++;
+        else if (c === '`') stack.pop();
+        else if (c === '$' && src[i + 1] === '{') { stack.push('$'); i++; }
+        continue;
+      }
+      if (c === "'" || c === '"') q = c;
+      else if (c === '`') stack.push('`');
+      else if (c === '{') stack.push('{');
+      else if (c === '}') { stack.pop(); if (!stack.length) break; }
+    }
+    assert.equal(stack.length, 0, `an unbalanced launch at ${m.index}`);
+    const opts = src.slice(start, i + 1), envs = [];
+    for (const e of opts.matchAll(/(?<![.\w$])env\b\s*/g)) {
+      const rest = opts.slice(e.index + e[0].length);
+      if (rest[0] === ',' || rest[0] === '}') { envs.push('shorthand'); continue; }
+      if (rest[0] !== ':') continue;   // the word in some other place, not a key
+      const v = rest.slice(1).trimStart();
+      envs.push(v.startsWith('{') ? v : (v.match(/^[\w.$]+/) || [v.slice(0, 40)])[0]);
+    }
+    out.push({ opts, envs });
+  }
+  return out;
+}
+// an env inherits when it is process.env, an object literal that spreads process.env first, or a variable of the file
+// that starts as { ...process.env }
+function envInherits(src, value) {
+  if (value === 'process.env') return true;
+  if (value.startsWith('{')) return /^\{\s*\.\.\.process\.env\b/.test(value);
+  const name = value === 'shorthand' ? 'env' : value;
+  return new RegExp(`\\b${name.replace(/[.$]/g, '\\$&')}\\s*=\\s*\{\\s*\\.\\.\\.process\\.env\\b`).test(src);
+}
+
+test('the launch reader: options in full past a conditional spread, and an env after it is checked', () => {
+  const ok = "const env = { ...process.env, A: 1 }; await chromium.launch({ args: [...(gpu ? ['--x'] : [])], ...(SHELL ? { executablePath: SHELL } : {}), env });";
+  const bad = "await chromium.launch({ args: ['a'], ...(SHELL ? { executablePath: `${R}/x` } : {}), env: { A: '}' } });";
+  const nested = "await chromium.launch({ ...(gpu ? { env: { LIBGL: 1 } } : {}), args: [] });";
+  const [o] = launches(ok), [b] = launches(bad), [n] = launches(nested);
+  assert.ok(o.opts.endsWith('env }'), 'read past the first })');
+  assert.deepEqual(o.envs, ['shorthand']); assert.ok(envInherits(ok, 'shorthand'));
+  assert.equal(b.envs.length, 1); assert.equal(envInherits(bad, b.envs[0]), false, 'an env after a conditional spread that drops process.env fails');
+  assert.equal(envInherits(nested, n.envs[0]), false, 'an env inside a conditional spread is checked too');
+  assert.deepEqual(launches("chromium.launch({ headless: true })")[0].envs, [], 'no env: Playwright passes process.env');
+});
+
 test('every Chrome launch under qa/ takes the env it was started with (so both places reach it)', () => {
   const files = [];
   const walk = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) {
     const p = path.join(d, e.name);
     if (e.isDirectory()) { if (!['node_modules', 'history'].includes(e.name) && !e.name.startsWith('.')) walk(p); }
-    else if (p.endsWith('.mjs')) files.push(p);
+    else if (p.endsWith('.mjs') && p !== fileURLToPath(import.meta.url)) files.push(p);
   } };
   walk(QA);
-  let launches = 0;
+  let n = 0;
   for (const f of files) {
     const src = fs.readFileSync(f, 'utf8');
-    for (const m of src.matchAll(/chromium\.launch\(\{([^]*?)\}\)/g)) {
-      launches++;
-      const opts = m[1];
-      const envOpt = opts.match(/\benv(?:\s*:\s*([^,}\s]+))?/);
-      if (!envOpt) continue;   // no env: Playwright passes process.env
-      const name = envOpt[1] || 'env';
-      if (name.startsWith('{')) { assert.match(opts, /env:\s*\{\s*\.\.\.process\.env\b/, `${path.relative(QA, f)}: an env literal spreads process.env`); continue; }
-      if (name === 'process.env' || name === 'cs.env') continue;
-      assert.match(src, new RegExp(`\\b${name.replace('.', '\\.')}\\s*=\\s*\\{\\s*\\.\\.\\.process\\.env\\b`), `${path.relative(QA, f)}: ${name} starts from process.env`);
+    for (const { envs } of launches(src)) {
+      n++;
+      for (const v of envs) assert.ok(envInherits(src, v), `${path.relative(QA, f)}: a launch's env does not start from process.env: ${v.slice(0, 80)}`);
     }
   }
-  assert.ok(launches > 20, `the launches were found (${launches})`);
+  assert.ok(n > 20, `the launches were found (${n})`);
 });

@@ -40,9 +40,14 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 // Mesa's driconf option radeonsi_sync_compile, read from the env by the driver inside Chrome's GPU process, compiles
 // synchronously: #562's 20 runs of Flow Lab's browser net gave 35 cases not judged in 10 runs without it, 0 in 10 with
 // it (one outcome per case across all 10 Chromes), at no measurable cost. Only Mesa reads the variable: on the Mac
-// (Metal) and on SwiftShader it is inert. A value already in the env wins, so an A/B run can still switch it off.
+// (Metal) and on SwiftShader it is inert. A non-empty value already in the env wins, so an A/B run can still switch it
+// off; an empty or missing one gets the default, as test-pr.sh's ${radeonsi_sync_compile:-true} and num() above do.
 export const SYNC_COMPILE = Object.freeze({ radeonsi_sync_compile: 'true' });
-export const jobEnv = (base = process.env) => ({ ...SYNC_COMPILE, ...base });
+export function jobEnv(base = process.env) {
+  const e = { ...base };
+  for (const [k, v] of Object.entries(SYNC_COMPILE)) if (e[k] === undefined || e[k] === '') e[k] = v;
+  return e;
+}
 
 export function readGpuBusy(file = GPU.file) {
   try { const v = parseFloat(fs.readFileSync(file, 'utf8')); return Number.isFinite(v) ? v : null; } catch { return null; }
