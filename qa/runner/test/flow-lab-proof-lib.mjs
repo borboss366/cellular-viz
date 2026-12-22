@@ -93,20 +93,23 @@ export const STEPPER = String.raw`(() => {
   };
 })();`;
 
-export const PAGE = '13-flow-lab.html';
+export const PAGE = 'scene.html', SCENE = '13-flow-lab';
 export const FRAMES = 600;
-export const STILLS = [60, 300, 600];   // the browser net's stills (frame n: after the n-th frame)
 export const MORPH_AT = 60;             // the morph's case: Morph starts before this frame
 export const RECIPES = ['vortex', 'kh', 'plume', 'ink', 'rocks', 'curl'];
+// the frame the hosted scene is compared from (the scene host brief's ruling, "Stage 2: done": where the old page set
+// up in another order, the proof compares from frame 2; frames 0 (init) and 1 are the hosted scene's own record's)
+export const FROM_FRAME = 2;
 
-// The cases. query: the page's query; morph: a call made before frame MORPH_AT, through the page's own morph
-// (applyPreset(R, true), what the Morph button calls; the button itself only goes to the next recipe in order, and the
-// brief's case is ink -> vortex). morphBars=4: the morph ends at frame MORPH_AT + 480, inside the 600 frames, so the
-// case covers the blend and the arrival. entry: the case is a show-set entry, its query read from set.json itself
-// (the node net runs those; the browser net the recipes and the morph).
-const BASE = '?capture=1&seed=7';
+// The cases, each named as its case in the old page's record (fixtures/frozen/flow-lab.json). query: the hosted scene's
+// query; morph: a call made before frame MORPH_AT, the morph to a named recipe (__qa.flow.morphTo: what the old page's
+// applyPreset(R, true) did; the Morph trigger itself only goes to the next recipe in order, and the brief's case is
+// ink -> vortex). morphBars=4: the morph ends at frame MORPH_AT + 480, inside the 600 frames, so the case covers the
+// blend and the arrival. The show-set entries' queries are read from set.json itself (the test adds them); old: an
+// old address (the old page's options, ?preset= and the knobs) checked against the case it must equal.
+const BASE = `?s=${SCENE}&capture=1&seed=7`;
 export const CASES = [
-  ...RECIPES.map(r => ({ name: r, query: `${BASE}&preset=${r}` })),
-  { name: 'morph ink->vortex', query: `${BASE}&preset=ink&morphBars=4`, morph: 'applyPreset(PRESETS.vortex, true)' },
+  ...RECIPES.map(r => ({ name: r, query: `${BASE}&recipe=${r}` })),
+  { name: 'morph ink->vortex', query: `${BASE}&recipe=ink&morphBars=4`, morph: "__qa.flow.morphTo('vortex')" },
 ];
 export const ENTRIES = ['Flow Lab ink', 'Flow Lab vortex', 'Flow Lab kh'];

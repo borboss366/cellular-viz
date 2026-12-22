@@ -1,38 +1,38 @@
-// The node net of Flow Lab's split (docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_ENGINE.md, "The proof, zero tolerance", stage 1):
-// experiments/13-flow-lab.html as it was at the commit its record names, call for call. Stages 2 to 4 move the page's
-// code into modules and change nothing a viewer or a test can see; each stage only runs this test (and the browser
-// net, flow-lab-proof-smoke.test.mjs) and must pass it untouched. It lives until stage 5, when Flow Lab moves onto
-// the scene host and the port's own frozen records replace it.
+// Flow Lab on the scene host (docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_ENGINE.md, stage 5): scene.html?s=13-flow-lab, call for
+// call against the old page. 13-flow-lab.html was deleted when Flow Lab moved onto the host; its record is
+// fixtures/frozen/flow-lab.json, made from the page at the commit it names (stage 1 of the split) and held by this
+// test, against the page itself, through stages 2 to 4 unedited. Per case, the hosted scene must give:
+//   - from frame 2 on (flow-lab-proof-lib.mjs FROM_FRAME; the scene host brief's ruling for a port whose page set up in
+//     another order), every frame's GL calls with their arguments the same as the page's record, hash for hash, and
+//     the same number of calls from there;
+//   - the same parts as the page's record: __qa.strouhal at frame 600, divergenceRMS() and dyeMass() with the GL calls
+//     they make, and who called Math.random. Not the sorted __qa keys: the host adds rows and the scene adds
+//     __qa.flow (PAGE_ONLY_PARTS; the pull request lists them);
+//   - and all of its own run (frames 0 and 1 too, its __qa keys) the same as fixtures/frozen/flow-lab-host.json, the
+//     hosted scene's own record, made when the comparison above first passed, so a later change to the host's set-up
+//     is caught as the December records catch it.
+// The cases: every recipe, the morph ink -> vortex, the three show-set entries with their queries from set.json, and
+// the old entry's address (?preset= and the knobs, the old page's options: the host's map of old options), which must
+// equal the "entry Flow Lab ink" case.
 //
-// The page's own scripts run in node, in one vm context that is the page's window: the stepped time first
-// (flow-lab-proof-lib.mjs STEPPER, the same text the browser net injects), then the page's scripts in its order: the
-// inline __qa line, panic.js, clock.js, audio-in.js, stored.js (the real files), then the module scripts (deferred, as
-// in a browser: after every classic script, in their order), which append the flowMain text as a classic script.
-// A module script runs as a data: module whose ./ imports are made absolute (the page's own modules, read as they are:
-// 13-flow-lab-set.mjs today, the split's new files in stages 2 to 4) and whose body gets the page's globals as
-// arguments, as the December host proofs ran a page's module script; a <script type="module" src> is imported with the
-// page's globals on node's globalThis for the run. Each run imports its own copy of the page's modules (?old-N: ESM
-// caches by URL; frozen-lib.mjs takes the suffix out before hashing).
-// Against stand-ins: a recording WebGL2 (every call with its arguments: uniforms, uploads, read-backs), window,
-// document, a 960x540 canvas, localStorage. Then DOMContentLoaded (panic.js's ?capture=1 start: Play is pressed once,
-// by its setTimeout, on the first step) and 600 frames at 1000/60 ms on the metronome at 120 BPM, seed 7.
+// The run is the old net's, with scene.html in place of the page: its scripts in their order in one vm context that is
+// the page's window (the stepped time first: flow-lab-proof-lib.mjs STEPPER; then scene.html's inline script,
+// panic.js, clock.js, audio-in.js; then its module script, which boots the host), against stand-ins: a recording
+// WebGL2 (every call with its arguments), window, document, a 960x540 canvas. The module script runs as a data: module
+// whose ./ imports are made absolute, and the host imports the scene through an importer that gives each run its own
+// copy of 13-flow-lab.mjs (?host-N; frozen-lib.mjs takes the suffix out). Then DOMContentLoaded (panic.js's ?capture=1
+// start: Play is pressed once, on the first step) and 600 frames at 1000/60 ms on the metronome at 120 BPM, seed 7.
+// The show-set entries on the shared clock from a stand-in conductor and the line input from a stand-in BlackHole.
 //
-// Cases: every recipe (vortex, kh, plume, ink, rocks, curl), one morph (ink -> vortex through the page's own morph,
-// started before frame 60, morphBars 4), and the three show-set entries with their exact queries from set.json (on the
-// shared clock from a stand-in conductor, the line input from a stand-in BlackHole, as the December host proofs had
-// them). Recorded per case (frozen-lib.mjs: hashed at float32): the GL calls of the init and of each frame, the number
-// of calls, and the parts: the sorted keys of window.__qa, __qa.strouhal at frame 600, divergenceRMS() and dyeMass()
-// at frame 600 as the stand-in returns them (its read-backs are zeros: their real values are the browser net's), with
-// the GL calls those two make, and who called Math.random.
-//
-// Math.random: the page draws its hits' numbers from the recipe's seed (13-flow-lab-set.mjs rngAt); 🎲 alone uses
-// Math.random, a button no case presses. clock.js fills its click's noise buffer with Math.random once, when Play
+// Math.random: the scene draws its hits' numbers from the recipe's seed (13-flow-lab-set.mjs rngAt); 🎲 alone uses
+// Math.random, a trigger no case presses. clock.js fills its click's noise buffer with Math.random once, when Play
 // starts the metronome (heard, never drawn). The test logs every call with its caller, asserts that this is the only
 // caller, and records the list; the values it hands out are a fixed sequence so a call can never make a run differ.
 //
-// Regenerate (a decision that the page's GL changed on purpose; never in stages 1 to 4):
-//   FROZEN_RECORD=flow-lab node --test qa/runner/test/frozen-flow-lab.test.mjs
-// FROZEN_DUMP=<dir> writes each case's frames as JSON lines, to diff two machines' runs (frozen-lib.mjs).
+// Regenerate the hosted scene's own record (a decision that the host's or the scene's GL changed on purpose; the
+// page's record is never regenerated: the page is gone):
+//   FROZEN_RECORD=flow-lab-host node --test qa/runner/test/frozen-flow-lab.test.mjs
+// FROZEN_DUMP=<dir> writes each case's frames as JSON lines (frozen-lib.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -41,14 +41,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
-import { frozen } from './frozen-lib.mjs';
-import { STEPPER, PAGE, FRAMES, MORPH_AT, CASES, ENTRIES } from './flow-lab-proof-lib.mjs';
+import { frozen, hash } from './frozen-lib.mjs';
+import { STEPPER, PAGE, SCENE, FRAMES, MORPH_AT, CASES, ENTRIES, FROM_FRAME } from './flow-lab-proof-lib.mjs';
 
 const require = createRequire(import.meta.url);
 const EXP = new URL('../../../experiments/', import.meta.url);
 const read = f => fs.readFileSync(new URL(f, EXP), 'utf8');
 const W = 960, H = 540;
-const F = frozen('flow-lab');
+const F = frozen('flow-lab-host');
+// the old page's record: read here, compared from FROM_FRAME, never written
+const PAGE_REC = JSON.parse(fs.readFileSync(new URL('fixtures/frozen/flow-lab.json', import.meta.url), 'utf8'));
+const PAGE_ONLY_PARTS = ['qaKeys'];
 const NODE_RANDOM = Math.random;
 
 // ---------------------------------------------------------------- the page, as written
@@ -120,7 +123,7 @@ function recordingGL() {
 // ---------------------------------------------------------------- document, elements, canvas
 function fakeDocument(run) {
   const byId = new Map(), listeners = {};
-  const doc = { readyState: 'loading', currentScript: null, fullscreenElement: null, title: '13 · Flow Lab' };
+  const doc = { readyState: 'loading', currentScript: null, fullscreenElement: null, title: 'scene' };
   const el = (tag, id = '') => {
     const ls = {};
     const e = {
@@ -204,9 +207,9 @@ const DEVICES = [{ kind: 'audioinput', deviceId: 'default', label: 'MacBook Pro 
 // ---------------------------------------------------------------- module scripts
 // the page's globals a module script sees (in a browser: the window's), handed to a data: module's body as arguments
 const GLOBALS = ['window', 'self', 'document', 'location', 'navigator', 'localStorage', 'performance', 'console', 'requestAnimationFrame', 'cancelAnimationFrame',
-  'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Clock', 'AudioIn', 'PanicLib', 'StoredLib', 'BroadcastChannel', 'AudioContext', 'Event', 'CustomEvent'];
+  'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Clock', 'AudioIn', 'PanicLib', 'StoredLib', 'BroadcastChannel', 'AudioContext', 'Event', 'CustomEvent', 'importer'];
 // a page-relative module path as this run's URL: the page's folder, ?old-N on the page's own files
-const moduleUrl = (f, n) => new URL(f, EXP).href + `?old-${n}`;
+const moduleUrl = (f, n) => new URL(f, EXP).href + `?host-${n}`;
 // one import statement: bare (import './a.mjs';) or with a clause before `from`, which never holds a string or a ;, so a
 // bare import is never read together with the next statement; the clause may run over several lines
 const IMPORT = /^import\s*(?:[^'";]*?\bfrom\s*)?(['"])([^'"]+)\1[ \t]*;?/;
@@ -226,7 +229,10 @@ async function runModuleScript(code, ctx, n) {
   assert.doesNotMatch(body, /^\s*import[\s{*'"]/m, `${PAGE}: every import of a module script comes first`);
   // the specifier is the statement's last string: made absolute there
   const abs = imports.map(({ text, spec }) => text.replace(new RegExp(`(['"])${spec.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\1(\\s*;?)$`), `'${moduleUrl(spec, n)}'$2`));
-  const src = `${abs.join('\n')}\nexport default function run({ ${GLOBALS.join(', ')} }) {\n${body}\n}`;
+  // scene.html's own call, with this run's importer (the host's default import would share one scene across runs)
+  assert.equal(body.split('bootHost({ window, document })').length, 2, `${PAGE}: its module script calls bootHost({ window, document })`);
+  const call = body.replace('bootHost({ window, document })', 'bootHost({ window, document, importer })');
+  const src = `${abs.join('\n')}\nexport default function run({ ${GLOBALS.join(', ')} }) {\n${call}\n}`;
   const run = (await import('data:text/javascript,' + encodeURIComponent(src))).default;
   run(Object.fromEntries(GLOBALS.map(k => [k, ctx[k]])));
 }
@@ -271,7 +277,7 @@ async function runPage(query, { morph = null, shared = false, extraModule = null
   sandbox.__random = () => {
     // the caller as "fn (file:line)" or "file:line" (a module's top level), relative to experiments/, without ?old-N
     const at = (new Error().stack.split('\n').slice(2).find(l => !/stand-in|node:internal|frozen-flow-lab\.test\.mjs/.test(l)) || '').trim().replace(/^at /, '')
-      .replace(/(\(?)[^(\s]*experiments\//, '$1').replace(/\?old-\d+/, '').replace(/:\d+(\)?)$/, '$1');
+      .replace(/(\(?)[^(\s]*experiments\//, '$1').replace(/\?host-\d+/, '').replace(/:\d+(\)?)$/, '$1');
     if (!randoms.includes(at)) randoms.push(at);
     seq = (seq * 1103515245 + 12345) % 2147483648; return seq / 2147483648;
   };
@@ -284,6 +290,7 @@ async function runPage(query, { morph = null, shared = false, extraModule = null
 
   // the page's scripts: the classic ones in order, then the module scripts in order (deferred, as in a browser)
   const n = ++runN;
+  sandbox.importer = name => import(moduleUrl(`${name}.mjs`, n));
   for (const s of SCRIPTS) {
     if (s.kind === 'inline') run(s.code);
     else if (s.kind === 'file') runScript(read(s.file), `experiments/${s.file}`);
@@ -300,6 +307,8 @@ async function runPage(query, { morph = null, shared = false, extraModule = null
     else if (s.kind === 'module-src') await import(moduleUrl(s.file, n));
   }
   if (extraModule) await import(extraModule);   // the red-check below: one more module, as a split would add
+  // the host imports its scene (a promise) and starts its frame loop: before DOMContentLoaded, as on the old page
+  for (let i = 0; i < 200 && !ctx.__flowStep.pending; i++) await flush();
   await flush();
   doc.readyState = 'interactive';
   doc.dispatchEvent({ type: 'DOMContentLoaded' });
@@ -318,7 +327,7 @@ async function runPage(query, { morph = null, shared = false, extraModule = null
   }
   const qa = ctx.__qa;
   assert.equal(ctx.__capture.played, true, 'Play was pressed once, by panic.js');
-  const metronome = run('metronome');
+  const metronome = qa.clock;   // the host's clock
   assert.ok(metronome.playing, 'the clock plays');
   const [div, divCalls] = rec.aside(() => qa.divergenceRMS());
   const [mass, massCalls] = rec.aside(() => qa.dyeMass());
@@ -332,7 +341,7 @@ async function runPage(query, { morph = null, shared = false, extraModule = null
 }
 
 // the module-script reader: each import statement on its own (a bare one before a named one, one over several lines)
-test('Flow Lab net (node): a module script\'s imports are read one statement at a time', () => {
+test('Flow Lab on the host (node): a module script\'s imports are read one statement at a time', () => {
   const { imports, body } = splitModuleScript([
     '',
     "import './13-flow-lab-a.mjs';",
@@ -360,12 +369,33 @@ const entryQuery = name => {
   const url = SetLib.buildUrl(SETJSON, e);
   return url.slice(url.indexOf('?'));
 };
-const ALL = [...CASES, ...ENTRIES.map(name => ({ name: `entry ${name}`, query: entryQuery(name), shared: true }))];
+const OLD_ENTRY = SETJSON.scenes.find(s => s.name === 'Flow Lab ink');
+// the old entry's address: the old page's options on the host (?preset=, the knobs), read through the scene's map of old
+// options; set.js opens an old set line that names 13-flow-lab.html the same way (scene-set.test.mjs)
+const oldQuery = (() => {
+  const url = SetLib.buildUrl(SETJSON, { ...OLD_ENTRY, query: { s: SCENE, preset: 'ink', curlKnob: '2', fadeKnob: '3', windKnob: '4' } });
+  return url.slice(url.indexOf('?'));
+})();
+const ALL = [...CASES, ...ENTRIES.map(name => ({ name: `entry ${name}`, query: entryQuery(name), shared: true })),
+  { name: 'old entry Flow Lab ink', query: oldQuery, shared: true, same: 'entry Flow Lab ink' }];
 const CLOCK_NOISE = /^Object\.start \(clock\.js:\d+\)$/;   // the metronome's start(): its noise buffer
 const seen = {};
 
+// the hosted run against the old page's record of the same case: every frame from FROM_FRAME, the calls from there, the
+// parts but PAGE_ONLY_PARTS. Returns the first frame of the run that differs (for the red-check), or -1
+function againstPage(name, frames, parts) {
+  const w = PAGE_REC.cases[name];
+  assert.ok(w, `the old page's record has the case "${name}"`);
+  assert.equal(frames.length, w.frames.length, `"${name}": as many frames as the page's record`);
+  const got = frames.map(hash);
+  for (let i = FROM_FRAME; i < got.length; i++) if (got[i] !== w.frames[i]) return i;
+  for (const k of Object.keys(w.parts)) if (!PAGE_ONLY_PARTS.includes(k)) assert.equal(hash(parts[k]), w.parts[k], `"${name}": ${k} differs from the old page's record`);
+  return -1;
+}
+const framesSame = {};
+
 for (const c of ALL) {
-  test(`Flow Lab net (node): ${c.name}, ${c.query}, ${FRAMES} frames, call for call against the record`, async () => {
+  test(`Flow Lab on the host (node): ${c.name}, ${c.query}, ${FRAMES} frames, call for call against the old page from frame ${FROM_FRAME}`, async () => {
     const r = await runPage(c.query, c);
     assert.deepEqual(r.errors, [], 'no errors in __qa.errors');
     assert.deepEqual(r.consoleErrors, [], 'nothing on console.error');
@@ -375,26 +405,31 @@ for (const c of ALL) {
     assert.ok(r.frames.slice(1).every(f => f.some(x => x[0] === 'drawArrays')), 'every frame drew');
     assert.equal(r.frames.length, FRAMES + 1);
     if (c.morph) { assert.equal(r.qa.preset, 'vortex', 'the morph arrived'); assert.equal(r.qa.morphing, null); }
-    else if (!c.shared) assert.equal(r.qa.preset, /preset=(\w+)/.exec(c.query)[1]);
+    else assert.equal(r.qa.preset, /(?:recipe|preset)=(\w+)/.exec(c.query)[1], 'the recipe');
     if (c.shared) {
       assert.equal(r.metronome.source, 'shared', 'the shared clock'); assert.equal(r.metronome.sharedState.state, 'locked', 'locked to the conductor');
       assert.equal(r.qa.audioIn.source, 'line', 'the line input'); assert.equal(r.qa.audioIn.device.label, 'BlackHole 2ch', '?in=BlackHole picked');
     }
+    const name = c.same || c.name, at = againstPage(name, r.frames, r.parts);
+    assert.equal(at, -1, `"${c.name}": frame ${at} differs from the old page's record of "${name}" (from frame ${FROM_FRAME}, recorded at ${PAGE_REC.recordedAt.slice(0, 7)})`);
+    const from = f => f.slice(FROM_FRAME).reduce((n, x) => n + x.length, 0);
+    framesSame[c.name] = { calls: from(r.frames), frames: r.frames.length - FROM_FRAME, early: [0, 1].map(i => hash(r.frames[i]) === PAGE_REC.cases[name].frames[i]) };
     seen[c.name] = { calls: r.frames.reduce((n, f) => n + f.length, 0), randoms: r.randoms };
     F.check(c.name, r.frames, r.parts);
   });
 }
 
 // the net can fail: one GL call changed (one uniform's value in one frame) does not match the record
-test('Flow Lab net (node): a changed call fails (red-check)', { skip: F.recording && 'recording' }, async () => {
+test('Flow Lab on the host (node): a changed call fails (red-check)', { skip: F.recording && 'recording' }, async () => {
   const c = CASES.find(x => x.name === 'ink'), r = await runPage(c.query, c);
   const f = r.frames[300], i = f.findIndex(x => x[0] === 'uniform1f');
   f[i] = [...f[i].slice(0, -1), f[i][f[i].length - 1] + 1e-3];
   assert.match(F.mismatch('ink', r.frames, r.parts), /frame 300 differs/);
+  assert.equal(againstPage('ink', r.frames, r.parts), 300, "and the old page's record says frame 300");
 });
 
 // the net can fail: a module of the page that calls Math.random at its top level (node's realm, not the vm's) is caught
-test('Flow Lab net (node): a stray Math.random in a module is caught (red-check)', { skip: F.recording && 'recording' }, async () => {
+test('Flow Lab on the host (node): a stray Math.random in a module is caught (red-check)', { skip: F.recording && 'recording' }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-lab-random-')), file = path.join(dir, 'stray-random.mjs');
   try {
     fs.writeFileSync(file, 'export const r = Math.random();\n');
@@ -405,7 +440,9 @@ test('Flow Lab net (node): a stray Math.random in a module is caught (red-check)
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('Flow Lab net (node): the record', () => {
-  F.finish(`experiments/${PAGE} in node against a recording stand-in WebGL2 (frozen-flow-lab.test.mjs): every recipe, a morph and the three show-set entries, ${FRAMES} frames each`);
+test('Flow Lab on the host (node): the records', () => {
+  F.finish(`experiments/${PAGE}?s=${SCENE} in node against a recording stand-in WebGL2 (frozen-flow-lab.test.mjs): every recipe, a morph, the three show-set entries and the old entry's address, ${FRAMES} frames each`);
+  const all = Object.values(framesSame);
+  console.log(`# against the old page's record (${PAGE_REC.recordedAt.slice(0, 7)}): ${all.length} cases, frames ${FROM_FRAME}-${FRAMES} identical, ${all.reduce((n, x) => n + x.calls, 0)} GL calls; frames 0 / 1 identical too: ${JSON.stringify(Object.fromEntries(Object.entries(framesSame).map(([k, v]) => [k, v.early])))}`);
   console.log(`# Math.random callers: ${JSON.stringify([...new Set(Object.values(seen).flatMap(s => s.randoms))])}`);
 });
