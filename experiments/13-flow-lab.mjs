@@ -56,9 +56,9 @@ export function createScene() {
   // ---------- the page's state (its globals) ----------
   const events = [];   // (errors: the host's, __qa.errors)
   // Strouhal lock by similarity: the vortex recipe always runs the same flow (inflow Uref cells per
-  // sim-second, fixed sim step dtSim), and the sim clock runs at (BPM/120)/fNat sim-seconds per real
-  // second, so its natural shedding fNat (per sim-second) lands at BPM/120 Hz and St stays the same
-  // at every tempo. fNat is calibrated with __qa.calibrate() (?probe=1&lock=0). lock: wake forcing
+  // sim-second), and the sim clock runs at (BPM/120)/fNat sim-seconds per real second, so its natural
+  // shedding fNat (per sim-second) lands at BPM/120 Hz and St stays the same at every tempo. Its steps
+  // are sized to the frame (stepPlan, #523), about 0.6 to 1.2 x dtSim from 90 to 174 BPM. fNat is calibrated with __qa.calibrate() (?probe=1&lock=0). lock: wake forcing
   // as a fraction of U (undefined = the recipe's, 0 = off, to see the natural shedding).
   const settings = { bpm: 120, bpb: 4, muted: false, res: 256, morphBars: 8, probe: false, conserve: true,
                      Uref: 219, fNat: 1.2081, dtSim: 1 / 60, maxSteps: 2, omega: 1.85, lock: undefined, adaptive: true,
@@ -296,7 +296,7 @@ export function createScene() {
   function draw(now) {
     gpuTimer.begin();   // the whole frame: the targets, the hits' splats, the steps, the display (gpuTimer.end() below)
     allocate();
-    const dt = Math.min(1 / 30, Math.max(1 / 240, (now - (lastNow || now - 16)) / 1000)); lastNow = now;
+    const timed = lastNow > 0, dt = Math.min(1 / 30, Math.max(1 / 240, (now - (lastNow || now - 16)) / 1000)); lastNow = now;
     const L = Object.assign(metronome.read(), audio.read());   // bars and bpm from the clock, kick/snare/hat from audio-in
     // (audio.due(lanes): the host's loop calls it each frame, before this, and logs the hits in __qa.beatLog)
     const beats = Math.max(0, metronome.playing && L.beats >= 0 ? L.beats : (now - clockStart) / 1000 * settings.bpm / 60);
@@ -338,15 +338,17 @@ export function createScene() {
       for (const ob of st.cur.obstacles) splat(F.vel, ob.x + 1.5 * ob.r * F.simH / F.simW, ob.y + 0.3 * ob.r, [0, 60, 0], ob.r * ob.r * 0.5);
     }
     for (; st.splatQ > 0; st.splatQ--) buttonSplat(eff);   // the splat button's presses since the last frame
-    // fixed sim steps on a sim clock that runs at simRate(), so every tempo replays the same flow
-    // at most maxSteps a frame, and leftover time is dropped rather than caught up later
-    // (QA box: catching up at 1/120 s steps spiralled kh down to 7.5 fps)
-    st.simAcc = (st.simAcc || 0) + dt * simRate();
-    let n = 0;
-    // (speed: each step's dt is P times dtSim, the same number of steps: no more GPU work at any end)
-    while (st.simAcc >= settings.dtSim && n < settings.maxSteps) { step(settings.dtSim * st.C.P, eff, L); st.simAcc -= settings.dtSim; n++; }
-    if (st.simAcc >= settings.dtSim) { st.dropped = (st.dropped || 0) + st.simAcc; st.simAcc = 0; }
-    st.stepsLast = n;
+    // the sim clock runs at simRate(): this frame owes it dt x simRate(), paid in steps sized to the frame
+    // (13-flow-lab-set.mjs stepPlan; whole fixed steps froze or doubled frames away from 120 BPM, #523): one step a
+    // frame at 60 Hz, dtSim exactly at 120 BPM. At most maxSteps a frame, the rest dropped rather than caught up later
+    // (QA box: catching up at 1/120 s steps spiralled kh down to 7.5 fps). Speed: each step is P times as long, up to
+    // 2 x dtSim, then the frame takes a second step. The first frame has no time of its own (its dt is a guess of
+    // 16 ms) and owes nothing: no step, as the fixed steps took none there.
+    const plan = SET.stepPlan(st.simAcc || 0, timed ? dt * simRate() : 0, settings.dtSim, st.C.P, settings.maxSteps);
+    for (let i = 0; i < plan.n; i++) step(plan.h * st.C.P, eff, L);
+    st.simAcc = plan.acc;
+    if (plan.dropped > 0) st.dropped = (st.dropped || 0) + plan.dropped;
+    st.stepsLast = plan.n;
     MUSIC.decay(st, dt);
     if (st.clear > 0) { st.clear *= Math.exp(-dt / CTL.CLEAR.TAU); if (st.clear <= CTL.CLEAR.OFF) st.clear = 0; }
 

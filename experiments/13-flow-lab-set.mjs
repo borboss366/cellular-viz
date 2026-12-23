@@ -118,6 +118,27 @@ export function tuneStep(iters, ms, B = GPU_BAND) {
   return iters;
 }
 
+// ---------------------------------------------------------------- the steps of a frame (the hitch, #523)
+// The sim clock owes each frame its time x its rate (BPM/120; vortex / fNat). Whole fixed steps of dtSim made the frames
+// beat against the steps: at 60 Hz a frame froze (0 steps) or jumped (2) 60 x |rate - round(rate)| times a second,
+// vortex 10 a second at 120 BPM. So a frame pays what it owes in n = round(owed / dtSim) equal steps of h:
+//   - h within SNAP of dtSim is dtSim exactly, so 120 BPM at 60 Hz runs the numbers it always ran, to the bit;
+//   - h x P (the speed control) never passes MAX_H x dtSim, today's largest step (P 2) and the range the ends run
+//     covers: the frame takes another step instead, up to maxSteps, and past those the rest is dropped as before;
+//   - under half a step (a 120 Hz display) is carried to the next frame.
+// Returns { n, h, acc (carried), dropped } in sim-seconds; the scene steps n times by h x P.
+export const STEPS = { SNAP: 1e-9, MAX_H: 2 };
+export function stepPlan(acc, owed, dtSim, P, maxSteps, S = STEPS) {
+  const a = acc + owed, hMax = S.MAX_H * dtSim / P, over = h => h > hMax * (1 + S.SNAP);
+  let n = Math.min(maxSteps, Math.round(a / dtSim));
+  if (n < 1) return { n: 0, h: 0, acc: a, dropped: 0 };
+  while (n < maxSteps && over(a / n)) n++;
+  const capped = over(a / n);
+  let h = capped ? hMax : a / n;
+  if (Math.abs(h - dtSim) <= S.SNAP * dtSim) h = dtSim;
+  return { n, h, acc: 0, dropped: capped ? a - n * h : 0 };
+}
+
 // ---------------------------------------------------------------- __qa.perf (#366 hand-over)
 // [{ module, method, gpuMs }]: gpuMs gets one number per timed frame, append only. The box notes gpuMs.length when it
 // starts measuring and reads gpuMs.slice(thatLength) 60 s later, so a value, once at index i, must stay at index i.

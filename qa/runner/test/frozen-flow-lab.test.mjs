@@ -246,7 +246,7 @@ function pageGlobalsOnNode(ctx) {
 // ---------------------------------------------------------------- one run
 let runN = 0;
 const flush = () => new Promise(r => setImmediate(r));
-async function runPage(query, { morph = null, shared = false, extraModule = null } = {}) {
+async function runPage(query, { morph = null, shared = false, extraModule = null, frames = FRAMES, frameMs = null, trace = null } = {}) {
   const rec = recordingGL(), randoms = [], consoleErrors = [];
   const ch = channels();
   const sandbox = {
@@ -317,13 +317,14 @@ async function runPage(query, { morph = null, shared = false, extraModule = null
   assert.ok(ctx.__capture && ctx.__capture.on, '?capture=1: panic.js\'s capture is on');
 
   const feed = shared ? conductor(ch, ctx) : null;
-  for (let i = 1; i <= FRAMES; i++) {
+  for (let i = 1; i <= frames; i++) {
     if (morph && i === MORPH_AT) run(morph);
     rec.mark();
-    ctx.__flowStep.advance();
+    ctx.__flowStep.advance(frameMs ? frameMs(i) : undefined);
     if (feed) feed();
     ctx.__flowStep.frame();
     await flush();
+    if (trace) { trace(ctx.__qa, i); rec.frames.length = 0; }   // the hitch test: its own rows, not the GL record
   }
   const qa = ctx.__qa;
   assert.equal(ctx.__capture.played, true, 'Play was pressed once, by panic.js');
@@ -395,9 +396,15 @@ function againstPage(name, frames, parts) {
   return -1;
 }
 const framesSame = {};
+// The cases on vortex's sim clock (BPM/120/fNat, not 1): since the hitch's fix (#523, the user's ruling of 23 Dec) their
+// steps are sized to the frame, 0.83 x dtSim at 120 BPM where the old page took whole ones, so they left the old page's
+// record. They are held to the hosted scene's own record alone, and must differ from the page's (the red-check that the
+// fix reached them); the morph to vortex draws the page's frames until it lands (MORPH_AT + 4 bars of 120 frames).
+const LEFT_PAGE = { 'vortex': FROM_FRAME, 'entry Flow Lab vortex': FROM_FRAME, 'morph ink->vortex': MORPH_AT + 4 * 120 };
+const leftPage = {};
 
 for (const c of ALL) {
-  test(`Flow Lab on the host (node): ${c.name}, ${c.query}, ${FRAMES} frames, call for call against the old page from frame ${FROM_FRAME}`, async () => {
+  test(`Flow Lab on the host (node): ${c.name}, ${c.query}, ${FRAMES} frames, ${c.name in LEFT_PAGE ? `its own record; off the old page's from frame ${LEFT_PAGE[c.name]} (#523)` : `call for call against the old page from frame ${FROM_FRAME}`}`, async () => {
     const r = await runPage(c.query, c);
     assert.deepEqual(r.errors, [], 'no errors in __qa.errors');
     assert.deepEqual(r.consoleErrors, [], 'nothing on console.error');
@@ -413,9 +420,14 @@ for (const c of ALL) {
       assert.equal(r.qa.audioIn.source, 'line', 'the line input'); assert.equal(r.qa.audioIn.device.label, 'BlackHole 2ch', '?in=BlackHole picked');
     }
     const name = c.same || c.name, at = againstPage(name, r.frames, r.parts);
-    assert.equal(at, -1, `"${c.name}": frame ${at} differs from the old page's record of "${name}" (from frame ${FROM_FRAME}, recorded at ${PAGE_REC.recordedAt.slice(0, 7)})`);
-    const from = f => f.slice(FROM_FRAME).reduce((n, x) => n + x.length, 0);
-    framesSame[c.name] = { calls: from(r.frames), frames: r.frames.length - FROM_FRAME, early: [0, 1].map(i => hash(r.frames[i]) === PAGE_REC.cases[name].frames[i]) };
+    if (c.name in LEFT_PAGE) {
+      assert.ok(at >= LEFT_PAGE[c.name], `"${c.name}": differs from the old page's record from frame ${LEFT_PAGE[c.name]} on, not before (frame ${at})`);
+      leftPage[c.name] = at;
+    } else {
+      assert.equal(at, -1, `"${c.name}": frame ${at} differs from the old page's record of "${name}" (from frame ${FROM_FRAME}, recorded at ${PAGE_REC.recordedAt.slice(0, 7)})`);
+      const from = f => f.slice(FROM_FRAME).reduce((n, x) => n + x.length, 0);
+      framesSame[c.name] = { calls: from(r.frames), frames: r.frames.length - FROM_FRAME, early: [0, 1].map(i => hash(r.frames[i]) === PAGE_REC.cases[name].frames[i]) };
+    }
     seen[c.name] = { calls: r.frames.reduce((n, f) => n + f.length, 0), randoms: r.randoms };
     runs[c.name] = { frames: r.frames.map(hash), parts: Object.fromEntries(Object.entries(r.parts).map(([k, v]) => [k, hash(v)])) };
     F.check(c.name, r.frames, r.parts);
@@ -436,7 +448,7 @@ for (const name of ENTRIES) {
     const got = r.frames.map(hash), at = got.findIndex((h, i) => h !== want.frames[i]);
     assert.equal(at, -1, `"${name}" at the middle: frame ${at} differs from the entry untouched`);
     for (const k of Object.keys(want.parts)) assert.equal(hash(r.parts[k]), want.parts[k], `"${name}" at the middle: ${k}`);
-    assert.equal(againstPage(c.name, r.frames, r.parts), -1, 'and the old page\'s record from frame 2');
+    if (!(c.name in LEFT_PAGE)) assert.equal(againstPage(c.name, r.frames, r.parts), -1, 'and the old page\'s record from frame 2');
   });
 }
 test('Flow Lab on the host (node): a range 1e-6 off its middle is not today\'s look (red-check)', { skip: F.recording && 'recording' }, async () => {
@@ -466,9 +478,53 @@ test('Flow Lab on the host (node): a stray Math.random in a module is caught (re
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+// ---------------------------------------------------------------- the hitch (#523)
+// The sim must move forward by each frame's time x its clock's rate, on every frame, at every tempo. Before the fix
+// (#523, the stage 5 line of docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_ENGINE.md) it took whole steps of dtSim on a clock at
+// rate BPM/120 (vortex: / fNat), so at 60 Hz a frame froze (0 steps) or jumped (2) 60 x |rate - round(rate)| times a
+// second: vortex 10 a second at 120 BPM, ink 2 at 124, every frame at 174. The cases: the vortex (Strouhal) clock and
+// a plain one, the tempos of an evening at 60 Hz; uneven frames (a wobble and a missed vsync); speed at its top, where
+// no step may pass 2 x dtSim (13-flow-lab-set.mjs STEPS.MAX_H) and the frame takes two.
+const HITCH = { BPMS: [100, 120, 124, 128, 140, 174], FRAMES: 150, WARM: 30, TOL: 1e-9 };
+const clockRate = fl => (fl.st.cur.forces.some(f => f.U === 'strouhal') ? 1 / fl.settings.fNat / fl.st.C.kU : 1) * fl.settings.bpm / 120;
+async function hitchRows(recipe, bpm, { frameMs = null, extra = '' } = {}) {
+  const rows = [];
+  let last = null;
+  await runPage(`?s=${SCENE}&capture=1&seed=7&recipe=${recipe}&bpm=${bpm}${extra}`, { frames: HITCH.FRAMES, frameMs,
+    trace: (qa, i) => {
+      const T = qa.flow.settings, ms = frameMs ? frameMs(i) : 1000 / 60, dt = Math.min(1 / 30, Math.max(1 / 240, ms / 1000));
+      if (last !== null && i > HITCH.WARM) rows.push({ i, steps: qa.stepsLast, advance: qa.simTime - last, want: dt * clockRate(qa.flow) * qa.flow.st.C.P, dtSim: T.dtSim, P: qa.flow.st.C.P });
+      last = qa.simTime;
+    } });
+  assert.ok(rows.length > 100, `${recipe} ${bpm}: the frames ran`);
+  return rows;
+}
+const off = r => Math.abs(r.advance / r.want - 1);
+function assertSmooth(rows, what, steps) {
+  const bad = rows.filter(r => off(r) > HITCH.TOL);
+  assert.equal(bad.length, 0, `${what}: ${bad.length} of ${rows.length} frames move the sim by other than their time x the rate (first: frame ${bad[0] && bad[0].i}, ${bad[0] && bad[0].steps} steps, ${bad[0] && (bad[0].advance / bad[0].want).toFixed(3)} x)`);
+  if (steps) assert.deepEqual([...new Set(rows.map(r => r.steps))], [steps], `${what}: ${steps} step(s) every frame`);
+}
+for (const recipe of ['vortex', 'ink']) {
+  test(`Flow Lab on the host (node): the hitch, ${recipe} at ${HITCH.BPMS.join(', ')} BPM, 60 Hz: one step every frame, each frame moves the sim by its time x the rate`, async () => {
+    for (const bpm of HITCH.BPMS) assertSmooth(await hitchRows(recipe, bpm), `${recipe} ${bpm} BPM`, 1);
+  });
+}
+test('Flow Lab on the host (node): the hitch, uneven frames (a wobble of +-2 ms, a missed vsync every 47 frames), kh at 128 BPM', async () => {
+  const ms = i => (i % 47 === 0 ? 2000 / 60 : 1000 / 60 + 2 * Math.sin(i * 2.4));
+  assertSmooth(await hitchRows('kh', 128, { frameMs: ms }), 'kh 128 BPM, uneven');
+});
+test('Flow Lab on the host (node): the hitch, speed at its top at 140 BPM: two steps a frame, none past 2 x dtSim', async () => {
+  const rows = await hitchRows('ink', 140, { extra: '&qaControls=speed:1' });
+  assert.ok(rows.every(r => r.P === 2), 'speed at its top: P = 2');
+  assertSmooth(rows, 'ink 140 BPM, speed 1', 2);
+  for (const r of rows) assert.ok(r.advance / r.steps <= 2 * r.dtSim * (1 + HITCH.TOL), `frame ${r.i}: a step of ${(r.advance / r.steps / r.dtSim).toFixed(3)} x dtSim`);
+});
+
 test('Flow Lab on the host (node): the records', () => {
   F.finish(`experiments/${PAGE}?s=${SCENE} in node against a recording stand-in WebGL2 (frozen-flow-lab.test.mjs): every recipe, a morph, the three show-set entries and the old entry's address, ${FRAMES} frames each`);
   const all = Object.values(framesSame);
   console.log(`# against the old page's record (${PAGE_REC.recordedAt.slice(0, 7)}): ${all.length} cases, frames ${FROM_FRAME}-${FRAMES} identical, ${all.reduce((n, x) => n + x.calls, 0)} GL calls; frames 0 / 1 identical too: ${JSON.stringify(Object.fromEntries(Object.entries(framesSame).map(([k, v]) => [k, v.early])))}`);
+  console.log(`# left the old page's record (the hitch, #523), first frame that differs: ${JSON.stringify(leftPage)}`);
   console.log(`# Math.random callers: ${JSON.stringify([...new Set(Object.values(seen).flatMap(s => s.randoms))])}`);
 });
