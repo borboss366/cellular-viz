@@ -55,7 +55,8 @@ test('43 camera: flies through holes, never inside the shape, never a sudden tur
     assert.ok(out[i].cam.clear > 0.05, `clear of the skin at ${out[i].b}`);
     const a = out[i].cam.look, b = out[i - 1].cam.look; worst = Math.max(worst, Math.acos(Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])) * 180 / Math.PI * 60);
   }
-  assert.ok(worst < 360, `${worst.toFixed(0)} degrees a second`);
+  // the look never turns faster than TURN_MAX (90 deg/s; it was up to 321 after a hole, #574's rise gate)
+  assert.ok(worst <= M.TURN_MAX * 180 / Math.PI + 0.5, `${worst.toFixed(1)} degrees a second`); assert.ok(worst > 60, 'the fly-through still turns');
   const after = play(20, {}, { s, from: 5000 }).out; assert.ok(after.every(f => [...f.cam.eye, ...f.cam.look, f.S.reach].every(Number.isFinite)));
 });
 test('43 no beat: the music\'s own kicks move it; silence is still', () => {
@@ -219,4 +220,15 @@ test('43 the small things: no intensity or opacity the host never sends, a HUD b
 test('43 programs: all made before the first picture; none is made later, in any frame (a stall on a real GPU)', async () => {
   const F = fakeGL(), sc = S.createScene(); await start(sc, F.gl); const n = F.calls.linkProgram;
   assert.ok(n > 5); draw(sc, 600); assert.equal(F.calls.linkProgram, n); sc.dispose(); clean(F, 'after dispose');
+});
+
+test('43 fly-through for the rise gate: roomy holes only, never during a texture dissolve, the look turns at most TURN_MAX (#574 qa)', () => {
+  const s = M.createStepper(); s.reset(1); let F, was = -1, starts = 0, minClear = 9;
+  for (let i = 0; i < 600 * 30; i++) { const b = i / 30; F = s.step({ t: b / 2, beats: b, controls: { beatGain: 1, camera: 1 } });
+    if (F.cam.dive >= 0 && was < 0) { starts++; assert.ok(F.skin[0] === F.skin[1] || F.skin[2] >= 1, `a dive starts during a dissolve at ${b}`); }
+    if (F.cam.dive >= 0) minClear = Math.min(minClear, F.cam.clear); was = F.cam.dive; }
+  assert.ok(starts >= 4, `${starts} dives`);
+  // a hole with 0.25 of room keeps the camera 0.2 from the skin (with 0.15 it came within 0.07 and the wall swept the lens)
+  assert.ok(minClear >= 0.2, `closest pass ${minClear.toFixed(3)}`);
+  assert.equal(M.HOLE_ROOM, 0.25); assert.equal(Math.round(M.TURN_MAX * 180 / Math.PI), 90); assert.equal(M.SKIN_BEATS, 4);  // the dissolve takes 4 beats (was 2)
 });

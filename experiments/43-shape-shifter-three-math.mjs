@@ -173,6 +173,9 @@ export const shineOf = k => 1.6 - 1.2 * clamp01(k);                // times the 
 export const orbitOf = k => 0.15 + 1.7 * clamp01(k) ** 1.5;        // times one turn in 8 bars
 export const diveGapOf = k => (k < 0.12 ? Infinity : lerp(72, 20, clamp01(k)));   // beats between fly-throughs of its own
 export const DIVE_BEATS = 12;
+export const HOLE_ROOM = 0.25;                                     // the room a hole must leave round the camera to be dived through (was 0.15: a tight hole's wall swept past the lens, #574's rise gate)
+export const SKIN_BEATS = 4;                                       // beats a texture takes to dissolve into the next (was 2: its seam and new albedo swept a window faster than the box's rise gate, #574)
+export const TURN_MAX = 90 * Math.PI / 180;                     // rad/s: the fastest the camera's look turns (#574's rise gate)
 export const MORPH_MAX = 6;                                        // beats: a slow pace holds the shape, it does not crawl
 
 // palettes, sRGB hex: a (light body), b (second), c (accent, the metal and the glow), room, rim, fill
@@ -340,7 +343,7 @@ export function createStepper() {
     st.prevB = b;
     const A = 0.055 * Math.min(2, gain);
     return {
-      S, cam: camS, skin: [st.skin0, st.skin, clamp01((b - st.skinAt) / 2)], flare: st.flare, act: st.act, beats: b, t: tNow,
+      S, cam: camS, skin: [st.skin0, st.skin, clamp01((b - st.skinAt) / SKIN_BEATS)], flare: st.flare, act: st.act, beats: b, t: tNow,
       rings: st.rings, wave: [A * (0.25 + 0.75 * st.act), 0.5 + 0.5 * Math.sin(2 * Math.PI * b / 8)],
       metrics: { shape: st.K0.name.trim(), next: st.K1 ? st.K1.name.trim() : null, q, genus: S.genus, pace: P, maxHoles: maxG, hold: st.hold, skin: SKINS[st.skin], morphs: st.morphs, skins: st.skins,
         dives: st.dives, diving: !!st.dive, kicks: st.kicks, kicksFromEnergy: st.kicksFromEnergy, sq: st.sq, act: st.act, w, eyeSdf: camS.clear, beat: { g: gain, now: st.flare } },
@@ -369,9 +372,10 @@ export function createStepper() {
     if (st.lastDive === null) st.lastDive = b;
     let eye = orbitPos(st.az, b), tan = null, wt = 0, aim = st.center;
     // a hole wide enough, the shape at rest, the camera roughly in front of it
-    if (!st.dive && !st.K1 && b - st.landedAt >= 0.5 && (st.diveAsk || (!st.hold && b - st.lastDive > diveGapOf(knob)))) {
+    // and not while a texture dissolves: flying in close, its glowing seam swept the frame faster than the box's rise gate (#574)
+    if (!st.dive && !st.K1 && b - st.landedAt >= 0.5 && b - st.skinAt >= SKIN_BEATS && (st.diveAsk || (!st.hold && b - st.lastDive > diveGapOf(knob)))) {
       const from = norm3(sub3(eye, st.center));
-      const open = S.slots.filter(s => s.closed && s.R - s.Rk - s.r > 0.15).map(s => ({ s, room: s.R - s.Rk - s.r, f: Math.abs(dot3(s.n, from)) })).filter(x => x.f > (st.diveAsk ? 0.3 : 0.72)).sort((x, y) => y.room - x.room);
+      const open = S.slots.filter(s => s.closed && s.R - s.Rk - s.r > HOLE_ROOM).map(s => ({ s, room: s.R - s.Rk - s.r, f: Math.abs(dot3(s.n, from)) })).filter(x => x.f > (st.diveAsk ? 0.3 : 0.72)).sort((x, y) => y.room - x.room);
       if (open.length) {
         const s = open[0].s, sg = dot3(s.n, from) > 0 ? -1 : 1, out = mul3(s.n, sg), az1 = Math.atan2(out[0], out[2]) + 0.75;
         st.dive = { j: s.slot, sg, b0: b, p0: eye, v0: mul3(sub3(orbitPos(st.az + rate * 0.01, b + 0.01), eye), 100), az1 };
@@ -393,7 +397,11 @@ export function createStepper() {
     let d = sdf(S, ...eye);
     for (let i = 0; i < 6 && d < 0.07; i++) { const e = 0.01, g = norm3([sdf(S, eye[0] + e, eye[1], eye[2]) - d, sdf(S, eye[0], eye[1] + e, eye[2]) - d, sdf(S, eye[0], eye[1], eye[2] + e) - d]); eye = add3(eye, mul3(g, 0.075 - d)); d = sdf(S, ...eye); }
     let f = norm3(sub3(aim, eye)); if (tan) f = turn(f, tan, wt);
-    st.look = st.look === null ? f : turn(st.look, f, 1 - Math.exp(-dt / 0.1));
+    // the look follows its aim, but never turns faster than TURN_MAX: after a hole it swung back at up to 280 deg/s, and
+    // the bright piece swept into a dark window faster than the box's rise gate allows (> 0.25 in 100 ms, #574)
+    if (st.look === null) st.look = f;
+    else { const k = 1 - Math.exp(-dt / 0.1), th = Math.acos(Math.max(-1, Math.min(1, dot3(st.look, f)))), cap = TURN_MAX * dt;
+      st.look = turn(st.look, f, th * k > cap ? cap / th : k); }
     return { eye, look: st.look, roll: 0.05 * noise1(b * 0.11 + 2), fov: 38 + 16 * wt, clear: d, dive: st.dive ? (b - st.dive.b0) / DIVE_BEATS : -1 };
   }
 
