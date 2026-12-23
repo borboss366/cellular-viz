@@ -226,6 +226,7 @@ void main() {
 }`,
   gradient: HEAD + `
 uniform sampler2D uP, uVel; uniform vec4 uWalls;
+const float BACKFLOW_MAX = 308.0;
 void main() {
   float pc = texture(uP, vUv).x;
   vec2 l = vUv - vec2(uTexel.x, 0.0), b = vUv - vec2(0.0, uTexel.y);
@@ -234,6 +235,11 @@ void main() {
   vec2 v = texture(uVel, vUv).xy - vec2(pc - pL, pc - pB);
   if (solid(vUv) > 0.5 || (!edgeL && solid(l) > 0.5) || (edgeL && uWalls.x > 0.5)) v.x = 0.0;   // shut faces
   if (solid(vUv) > 0.5 || (!edgeB && solid(b) > 0.5) || (edgeB && uWalls.z > 0.5)) v.y = 0.0;
+  // open outflow: what flows back in through the last two columns' faces is limited to BACKFLOW_MAX cells/s (the
+  // user's ruling, 23 Dec, #569's ends). The p = 0 ghost column takes fluid from outside without limit, and rocks' big
+  // eddies at curl 1 or wild came back in as gusts (backflow up to 5344). Vortex never passes 133; rocks' middle passes
+  // 308 on ~1.4 % of steps (worst 501), its look change; a limit above the middle's (2000) did not stop the gusts.
+  if (uWalls.y < 0.5 && vUv.x + 2.0 * uTexel.x > 1.0) v.x = max(v.x, -BACKFLOW_MAX);
   o = vec4(v, 0.0, 1.0);
 }`,
   display: HEAD_A + `

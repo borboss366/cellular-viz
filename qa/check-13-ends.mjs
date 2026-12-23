@@ -1,7 +1,11 @@
 // Flow Lab's controls at their ends (#526 stage 6, docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_ENGINE.md, "Stage 6": "at every
 // end, alone and all together, for two minutes, no NaN, divergenceRMS bounded, the frame time inside the gate").
-//   node qa/check-13-ends.mjs [--experiments dir] [--seconds 120] [--recipes vortex,kh,...] [--only <case words>] [--out dir]
-// Needs a real GPU (the box): headless Chrome on the Mac falls back to software GL. The launch line is check-13's.
+//   node qa/check-13-ends.mjs [--experiments dir] [--seconds 120] [--recipes vortex,kh,...] [--only <case words>,...] [--mac] [--out dir]
+// Needs a real GPU: the sim's clock is real time with at most 2 steps a frame, so software GL simulates less and
+// misses a runaway. The box: the default launch line (check-13's, ANGLE on gl-egl). A Mac: --mac, ANGLE on Metal (its
+// gl-egl falls back to SwiftShader) and Chrome's fake audio output (a headless Mac's audio clock stands still at 0, so
+// the metronome never reaches a hit and the beat weight stays 0: no hit would act). --only: a case runs when
+// "<recipe> <case>" contains any of the comma-separated words (the middle always runs: it bounds the rest).
 //
 // Per recipe (vortex, kh, ink, plume, rocks, curl), 24 cases, each `seconds` long at 1920x1080 on the metronome:
 //   middle        nothing touched: judged on its own fixed bounds first, then the reference for the recipe's other cases
@@ -42,7 +46,8 @@ const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ?
 const expDir = path.resolve(arg('experiments', path.join(here, '..', 'experiments')));
 const SECONDS = Math.max(8, parseFloat(arg('seconds', '120')) || 120);
 const RECIPES = arg('recipes', 'vortex,kh,ink,plume,rocks,curl').split(',').filter(Boolean);
-const ONLY = arg('only', null);
+const ONLY = arg('only', null) ? arg('only').split(',').filter(Boolean) : null;
+const MAC = process.argv.includes('--mac');
 const GATE = { DIV_X: 3, DIV_FLOOR: 0.05, SPEED_X: 10, GROW_X: 2, P95_MS: 16.8, OVER20_PCT: 0.6, SKIP_AFTER_SAMPLE: 3, MID_REL_MAX: 0.5, MID_SPEED_MAX: 1000 };
 // the ranges besides beat (13-flow-lab-controls.mjs RANGE_NAMES); beat is the host's, its ends through ?beatGain
 const OWN = ['energy', 'fade', 'curl', 'wind', 'size', 'colour', 'thick', 'exposure', 'speed'];
@@ -55,7 +60,7 @@ await new Promise(r => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}/scene.html`;
 const R0 = path.join(os.homedir(), 'qa-libs/root');
 const browser = await chromium.launch({ env: { ...process.env, LD_LIBRARY_PATH: `${R0}/usr/lib/x86_64-linux-gnu:${R0}/lib/x86_64-linux-gnu`, FONTCONFIG_FILE: path.join(os.homedir(), 'qa-libs/fonts.conf'),
-  __EGL_VENDOR_LIBRARY_DIRS: `${R0}/usr/share/glvnd/egl_vendor.d`, LIBGL_DRIVERS_PATH: `${R0}/usr/lib/x86_64-linux-gnu/dri` }, args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio', '--use-angle=gl-egl', '--ignore-gpu-blocklist'] });   // muted: docs/AGENT_MAC_BUILDERS.md, a Chrome we start
+  __EGL_VENDOR_LIBRARY_DIRS: `${R0}/usr/share/glvnd/egl_vendor.d`, LIBGL_DRIVERS_PATH: `${R0}/usr/lib/x86_64-linux-gnu/dri` }, args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio', ...(MAC ? ['--use-angle=metal', '--disable-audio-output'] : ['--use-angle=gl-egl']), '--ignore-gpu-blocklist'] });   // muted: docs/AGENT_MAC_BUILDERS.md, a Chrome we start
 const FULL = '#wrap{width:100vw !important;height:100vh !important;aspect-ratio:auto !important;margin:0 !important}';
 
 // the cases of one recipe: [name, query, splat every 2 s]
@@ -165,7 +170,7 @@ let failed = 0;
 for (const recipe of RECIPES) {
   const R = out.recipes[recipe] = { middle: null, cases: {} };
   for (const [name, query, splats] of casesOf()) {
-    if (ONLY && name !== 'middle' && !`${recipe} ${name}`.includes(ONLY)) continue;
+    if (ONLY && name !== 'middle' && !ONLY.some(w => `${recipe} ${name}`.includes(w))) continue;
     const r = await runCase(recipe, query, splats);
     const why = name === 'middle' ? judgeMiddle(r) : judge(r, R.middle);
     // the reference for the recipe's other cases, only once the middle passed its own fixed bounds

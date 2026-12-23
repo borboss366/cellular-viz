@@ -10,6 +10,21 @@ import { FULL_VS, advectFS, PASSES } from './13-flow-lab-shaders.mjs';
 // advects nor projects it, and the page reports 0 iterations
 export const isPureCurl = curlEng => curlEng >= 0.999;
 
+// The vorticity confinement's gain per step (curl * dt) has a ceiling, CONFINE_MAX. Confinement feeds on the vorticity
+// it makes, and this grid's damping holds it only so far: past the ceiling a snare's curl burst blew the field up in
+// 0.2 s (#569's ends: kh at all 1 asked 13 per step, mean speed 300 -> 40000). Splitting the step does not help (the
+// growth is per sim-second, and the speed control stretches the burst's sim-seconds), so the gain is held per step.
+// Every recipe's middle reaches at most 0.7 (plume at a snare) and every control's end alone at most 2.0 (plume's curl
+// at its top at a snare), so they keep their own gain to the bit; only combinations past it are held at it.
+export const CONFINE_MAX = 2;
+export const confineGain = (curlK, dt) => (curlK * dt > CONFINE_MAX * (1 + 1e-9) ? CONFINE_MAX / dt : curlK);
+// On a step the ceiling holds, and for the CONFINE_HOLD steps after it, the projection gets at least CONFINE_ITERS
+// iterations (the user's rulings 2 and 2b, 23 Dec). The held gain leaves more divergence than the adaptive count
+// (16) clears, and so does the burst's tail just under the ceiling (kh wild: rel 0.09 easing to 0.05 until the next
+// snare at 16; a spike to 0.059 at each snare's onset at 32; at most 0.039 at 48). The middle and every control's end
+// alone never reach the ceiling, so they keep the page's count.
+export const CONFINE_ITERS = 48, CONFINE_HOLD = 30;
+
 // opts.fail(msg): reports a shader, link or framebuffer failure and throws (the page's: __qa.errors and calm)
 export function createFluid(gl, opts = {}) {
   const fail = opts.fail || (msg => { throw new Error(msg); });
@@ -133,6 +148,7 @@ export function createFluid(gl, opts = {}) {
   // r2 }], forces { wind, noiseScale, octaves, seed, buoy, kh, khU, inflowW, U, curlEng, curlSpeed, lock [4], lockS },
   // velDissipation, curl, viscosity, iters, omega, mixFade, dissipation, cool.
   // proj(iters, walls, openRight): the projection to run (the page passes its global `project`, which QA may wrap)
+  let sinceHeld = Infinity;   // steps since the confinement's ceiling last held
   function step(inp, proj = (i, w, o) => project(i, w, o, inp.omega)) {
     const { dt, time, walls, openRight } = inp, f = inp.forces, obs = inp.obstacles;
     obsN = Math.min(10, obs.length); obsU = new Float32Array(40); obsS = new Float32Array(40);
@@ -167,7 +183,7 @@ export function createFluid(gl, opts = {}) {
       pass(P.advect, F.vel.b, (u, tex) => { tex('uVel', F.vel.a); tex('uSrc', F.vel.a); gl.uniform1f(u.uDt, dt); gl.uniform1f(u.uDiss, inp.velDissipation); gl.uniform1i(u.uIsVel, 1); gl.uniform4fv(u.uWalls, walls); });
       F.vel.swap();
     }
-    const curlK = pureCurl ? 0 : inp.curl;
+    const curlK = pureCurl ? 0 : confineGain(inp.curl, dt), held = curlK > 0 && curlK !== inp.curl;
     if (curlK > 0) {
       pass(P.curl, F.curlT, (u, tex) => tex('uVel', F.vel.a));
       pass(P.vort, F.vel.b, (u, tex) => { tex('uVel', F.vel.a); tex('uCurl', F.curlT); gl.uniform1f(u.uDt, dt); gl.uniform1f(u.uCurlK, curlK); });
@@ -179,7 +195,8 @@ export function createFluid(gl, opts = {}) {
       gl.blitFramebuffer(0, 0, F.simW, F.simH, 0, 0, F.simW, F.simH, gl.COLOR_BUFFER_BIT, gl.NEAREST);   // b = u before diffusion
       for (let i = 0; i < 12; i++) { pass(P.diffuse, F.vel.b, (u, tex) => { tex('uX', F.vel.a); tex('uB', F.div); gl.uniform1f(u.uAlpha, alpha); }); F.vel.swap(); }
     }
-    if (!pureCurl) proj(inp.iters, walls, openRight);
+    if (held) sinceHeld = 0; else if (sinceHeld <= CONFINE_HOLD) sinceHeld++;
+    if (!pureCurl) proj(sinceHeld <= CONFINE_HOLD ? Math.max(inp.iters, CONFINE_ITERS) : inp.iters, walls, openRight);
 
     // dye and temperature ride on the projected velocity
     // the dye: with mixFade the pass whose fade grows on a grey mix (made the first time a recipe asks for it)
