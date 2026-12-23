@@ -406,7 +406,7 @@ export function trackGL(gl) {
 }
 
 export function createScene() {
-  let gl = null, R3 = null, W = 0, H_ = 0, scale = 0.5, target = null, glow = [], targetScale = 0, floatOk = false, ready = false, readyAt = null, B = null, frames = 0, failed = null, tracked = null, leftAtDispose = 0, generation = 0;
+  let gl = null, R3 = null, W = 0, H_ = 0, scale = 0.5, target = null, glow = [], targetScale = 0, floatOk = false, tilesFloat = false, ready = false, readyAt = null, B = null, frames = 0, failed = null, tracked = null, leftAtDispose = 0, generation = 0;
   const step = M.createStepper();
   const qa = { view: null, metrics: {}, triggerLog: [], triggerEnv: [0, 0, 0, 0] };
 
@@ -422,15 +422,17 @@ export function createScene() {
       const mat = keep(new ShaderMaterial({ vertexShader: QUAD_VS, fragmentShader: fs, uniforms, depthTest: false, depthWrite: false })), s = new Scene(), q = new Mesh(quadGeo, mat);
       q.frustumCulled = false; s.add(q); return { scene: s, mat, u: uniforms };
     };
-    // the textures, once
-    const makeTiles = () => {
-      const t = new WebGLArrayRenderTarget(TILE, TILE, M.SKINS.length, { type: floatOk ? HalfFloatType : UnsignedByteType, format: RGBAFormat, depthBuffer: false, generateMipmaps: false });
+    // the textures, once, in the type the scene's targets settled on (start() makes them first). An incomplete half-float
+    // array falls back to 8 bits on its own, leaving the targets as they are; 8 bits failing too is loud
+    const makeTiles = type => {
+      const t = new WebGLArrayRenderTarget(TILE, TILE, M.SKINS.length, { type, format: RGBAFormat, depthBuffer: false, generateMipmaps: false });
       Object.assign(t.texture, { wrapS: RepeatWrapping, wrapT: RepeatWrapping, magFilter: LinearFilter, minFilter: LinearMipmapLinearFilter, generateMipmaps: true, colorSpace: NoColorSpace, anisotropy: Math.min(8, R3.capabilities.getMaxAnisotropy()) });
       return t;
     };
-    let tiles = keep(makeTiles()), tilesOk = complete(tiles);
-    if (!tilesOk && floatOk) { floatOk = false; tiles = keep(makeTiles()); tilesOk = complete(tiles); }
+    let tiles = keep(makeTiles(floatOk ? HalfFloatType : UnsignedByteType)), tilesOk = complete(tiles);
+    if (!tilesOk && tiles.texture.type === HalfFloatType) { tiles.dispose(); tiles = keep(makeTiles(UnsignedByteType)); tilesOk = complete(tiles); }
     if (!tilesOk) throw new Error(`43 shape shifter three: the ${TILE}x${TILE} 8-bit texture target is incomplete or was not made`);
+    tilesFloat = tiles.texture.type === HalfFloatType;
     const tilePass = pass(TILE_FS.replaceAll('PI', '3.14159265'), { uKind: { value: 0 }, uSeed: { value: seed % 97 } });
     for (let i = 0; i < M.SKINS.length; i++) { tilePass.u.uKind.value = i; R3.setRenderTarget(tiles, i); R3.render(tilePass.scene, cam2); }
     R3.setRenderTarget(null);
@@ -537,7 +539,7 @@ export function createScene() {
     R3.setSize(w, h, false);
     if (!makeTargets(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)))) return;
     targetScale = scale;
-    B.camera.aspect = w / h;
+    if (B) B.camera.aspect = w / h;
   }
   function setRenderScale(s) { if (Number.isFinite(s)) { scale = Math.max(0.25, Math.min(1, s)); if (R3 && W && H_) resize(W, H_); } return scale; }
 
@@ -557,10 +559,12 @@ export function createScene() {
     R3.shadowMap.enabled = true; R3.shadowMap.type = PCFShadowMap;
     R3.debug.checkShaderErrors = true;
     R3.debug.onShaderError = (ctx, program, vs, fs) => { failed = '43 shape shifter three shader: ' + (ctx.getProgramInfoLog(program) || '') + (ctx.getShaderInfoLog(vs) || '') + (ctx.getShaderInfoLog(fs) || ''); };
-    B = build(seed);
-    R3.toneMapping = ACESFilmicToneMapping;   // the final pass only: three does not tone-map into a target
+    // the targets first: whether they are half-float is settled before the texture array is made in that type
     resize(width, height);
     if (failed) throw new Error(failed);
+    B = build(seed);
+    if (W && H_) B.camera.aspect = W / H_;
+    R3.toneMapping = ACESFilmicToneMapping;   // the final pass only: three does not tone-map into a target
     step.reset(seed);
     // compile before the first frame draws; the frame is black until then and the clock runs on. A late answer is dropped
     const jobs = [[B.scene, B.camera], ...[B.down, B.up, B.fin].map(p => [p.scene, B.cam2])].map(([s, c]) => R3.compileAsync(s, c));
@@ -619,7 +623,7 @@ export function createScene() {
     }
     frames++;
     qa.metrics = { ...F.metrics, compiled: ready };
-    qa.view = { ...qa.view, palette: pal.name, cam: F.cam, floatTargets: floatOk, render: [target.width, target.height], canvas: [W, H_], three: REVISION };
+    qa.view = { ...qa.view, palette: pal.name, cam: F.cam, floatTargets: floatOk, floatTiles: tilesFloat, render: [target.width, target.height], canvas: [W, H_], three: REVISION };
   }
 
   function dispose() { if (!R3 && !tracked) return; generation++; teardown(); }

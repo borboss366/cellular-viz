@@ -82,9 +82,25 @@ test('43 declarations: the host takes them; everything fits on the slot; seeded,
 // ---------------------------------------------------------------- three.js in node, against the stand-in
 // 42's stand-in WebGL2 context (cake42.test.mjs), good enough for three's WebGLRenderer: it answers the parameters three asks for, has only
 // the float extensions, and counts every object made and deleted. Own properties win over the stand-in's methods, as
-// on a real context instance (the scene's tracker shadows create*/delete* there).
-function fakeGL(size = [960, 540], { fbStatus = () => 36053, neverCompiles = false } = {}) {
-  const live = new Set(), calls = {};
+// on a real context instance (the scene's tracker shadows create*/delete* there). With incomplete({ format, w, h, kind:
+// '2d' | 'array' | 'rb' }), a framebuffer's status comes from what is attached to it (made: every allocation, in order),
+// so a check can fail by format or kind whatever order the scene checks in; without it, fbStatus by call number.
+function fakeGL(size = [960, 540], { fbStatus = () => 36053, neverCompiles = false, incomplete = null } = {}) {
+  const live = new Set(), calls = {}, made = [];
+  let unit = 0, fb = null, rb = null;
+  const bound = new Map(), fmt = new Map(), att = new Map();
+  const C = k => (ids[k] ??= 20000 + n++);
+  const store = (o, f) => { if (o) { fmt.set(o, f); made.push(f); } };
+  const kindOf = t => (t === C('TEXTURE_2D_ARRAY') || t === C('TEXTURE_3D') ? 'array' : '2d');
+  const tex = (t, l, f, w, h) => { if (l === 0) store(bound.get(`${unit}:${t}`), { format: f, w, h, kind: kindOf(t) }); };
+  const attach = (a, o) => { if (!fb) return; if (!att.has(fb)) att.set(fb, new Map()); att.get(fb).set(a, o); };
+  const track = {
+    activeTexture: u => { unit = u; }, bindTexture: (t, o) => { bound.set(`${unit}:${t}`, o); }, bindRenderbuffer: (t, o) => { rb = o; },
+    texImage2D: tex, texImage3D: tex, texStorage2D: (t, l, f, w, h) => tex(t, 0, f, w, h), texStorage3D: (t, l, f, w, h) => tex(t, 0, f, w, h),
+    renderbufferStorage: (t, f, w, h) => store(rb, { format: f, w, h, kind: 'rb' }), renderbufferStorageMultisample: (t, s, f, w, h) => store(rb, { format: f, w, h, kind: 'rb' }),
+    framebufferTexture2D: (t, a, tt, o) => attach(a, o), framebufferTextureLayer: (t, a, o) => attach(a, o), framebufferRenderbuffer: (t, a, rt, o) => attach(a, o),
+  };
+  const status = () => { const m = fb && att.get(fb); if (!m || !m.size) return 36055; return [...m.values()].some(o => fmt.has(o) && incomplete(fmt.get(o))) ? 36054 : 36053; };
   const canvas = { width: size[0], height: size[1], style: {}, addEventListener() {}, removeEventListener() {} };
   const P = { VERSION: 'WebGL 2.0 (stand-in)', SHADING_LANGUAGE_VERSION: 'WebGL GLSL ES 3.00', MAX_TEXTURE_IMAGE_UNITS: 16, MAX_VERTEX_TEXTURE_IMAGE_UNITS: 16,
     MAX_TEXTURE_SIZE: 8192, MAX_CUBE_MAP_TEXTURE_SIZE: 8192, MAX_VERTEX_ATTRIBS: 16, MAX_VERTEX_UNIFORM_VECTORS: 1024, MAX_VARYING_VECTORS: 30,
@@ -99,7 +115,8 @@ function fakeGL(size = [960, 540], { fbStatus = () => 36053, neverCompiles = fal
       if (k === 'canvas') return canvas;
       if (k === 'drawingBufferWidth') return canvas.width;
       if (k === 'drawingBufferHeight') return canvas.height;
-      if (/^[A-Z0-9_]+$/.test(k)) return (ids[k] ??= 20000 + n++);
+      if (/^[A-Z0-9_]+$/.test(k)) return C(k);
+      if (k in track) return track[k];
       if (k.startsWith('create')) return () => {
         const o = { kind: k.slice(6) }; live.add(o); return o;
       };
@@ -111,16 +128,16 @@ function fakeGL(size = [960, 540], { fbStatus = () => 36053, neverCompiles = fal
       if (k === 'getExtension') return name => (['EXT_color_buffer_float', 'OES_texture_float_linear', 'EXT_color_buffer_half_float'].includes(name) ? {}
         : neverCompiles && name === 'KHR_parallel_shader_compile' ? { COMPLETION_STATUS_KHR: 37297 } : null);
       if (k === 'getShaderParameter' || k === 'getProgramParameter') return (o, p) => (p === ids.ACTIVE_UNIFORMS || p === ids.ACTIVE_ATTRIBUTES ? 0 : p === 37297 ? !neverCompiles : true);
-      if (k === 'checkFramebufferStatus') return () => fbStatus(fbCalls++);
+      if (k === 'checkFramebufferStatus') return () => (incomplete ? status() : fbStatus(fbCalls++));
       if (k === 'getShaderInfoLog' || k === 'getProgramInfoLog') return () => '';
       if (k === 'getError') return () => 0;
       if (k === 'isContextLost') return () => false;
       if (k === 'getActiveUniform' || k === 'getActiveAttrib') return () => null;
-      if (k === 'bindFramebuffer') return (_, f) => { if (f !== null && !live.has(f)) throw new TypeError('bindFramebuffer: not a framebuffer of this context'); };
+      if (k === 'bindFramebuffer') return (_, f) => { if (f !== null && !live.has(f)) throw new TypeError('bindFramebuffer: not a framebuffer of this context'); fb = f; };
       return () => { calls[k] = (calls[k] || 0) + 1; };
     },
   });
-  return { gl, live, calls, canvas };
+  return { gl, live, calls, canvas, made, F16: C('RGBA16F') };
 }
 // three prints one line in node (no KHR_parallel_shader_compile on the stand-in); keep the test output quiet
 const quiet = async f => { const w = console.warn, l = console.log; console.warn = () => {}; console.log = () => {}; try { return await f(); } finally { console.warn = w; console.log = l; } };
@@ -150,12 +167,15 @@ test('43 render targets: the tiles, the picture and the glow are each checked; h
   let fell = 0;
   for (let bad = 0; bad < n; bad++) {
     const F = fakeGL([960, 540], { fbStatus: i => (i === bad ? 36054 : 36053) }), sc = S.createScene();
-    await start(sc, F.gl); draw(sc, 2); if (!sc.qa.view.floatTargets) fell++;
+    await start(sc, F.gl); draw(sc, 2); if (!sc.qa.view.floatTargets || !sc.qa.view.floatTiles) fell++;
     assert.deepEqual(sc.qa.view.render, [480, 270]); sc.dispose(); clean(F, `check ${bad} failed`);
   }
   assert.equal(fell, 8, 'the tiles, the picture\'s two framebuffers and the five glow levels fall back to 8 bits; the reflections are left out instead');
-  // from any check on, nothing is complete: init throws and leaves the context clean
-  for (let from = 0; from < n; from++) {
+  // from any check on, nothing is complete: init throws and leaves the context clean. The first 8 checks are the picture's
+  // two framebuffers, the five glow levels and the tiles (the targets come first); the reflections' come last, and they
+  // failing only drops the reflections (counted above)
+  assert.ok(n > 8, `${n} checks`);
+  for (let from = 0; from < 8; from++) {
     const F = fakeGL([960, 540], { fbStatus: i => (i >= from ? 36054 : 36053) }), sc = S.createScene();
     await quiet(() => assert.throws(() => sc.init(F.gl, opts), /8-bit .* incomplete/, `from check ${from}`)); clean(F, `nothing complete from ${from}`);
   }
@@ -164,4 +184,18 @@ test('43 compile in flight: a dispose makes the answer stale', async () => {
   const F = fakeGL(), sc = S.createScene();
   await quiet(async () => { sc.init(F.gl, opts); sc.dispose(); for (let i = 0; i < 10; i++) await tick(); });
   assert.equal(sc.qa.compiled, false); clean(F, 'disposed in flight');
+});
+test('43 render targets: the targets settle half-float or 8 bits first, then the texture array is made in that type; the array falls back by itself', async () => {
+  // no half-float colour target works on this GPU: the targets fall back, and the array is made 8-bit from the start
+  const a = fakeGL([960, 540], { incomplete: f => f.format === a.F16 && f.kind !== 'rb' }), sa = S.createScene(); await start(sa, a.gl); draw(sa, 1);
+  assert.equal(sa.qa.view.floatTargets, false); assert.equal(sa.qa.view.floatTiles, false);
+  assert.ok(!a.made.some(f => f.kind === 'array' && f.format === a.F16), 'no half-float texture array made before the targets decided');
+  sa.dispose(); clean(a, 'after the fallback');
+  // only the half-float texture array is incomplete: it falls back to 8 bits, the targets stay half-float
+  const b = fakeGL([960, 540], { incomplete: f => f.format === b.F16 && f.kind === 'array' }), sb = S.createScene(); await start(sb, b.gl); draw(sb, 1);
+  assert.equal(sb.qa.view.floatTargets, true, 'the targets keep half-float'); assert.equal(sb.qa.view.floatTiles, false, 'the array fell back');
+  sb.dispose(); clean(b, 'after the array fallback');
+  // no texture array at all: init throws, the context is clean
+  const c = fakeGL([960, 540], { incomplete: f => f.kind === 'array' }), sc = S.createScene();
+  await quiet(() => assert.throws(() => sc.init(c.gl, opts), /8-bit texture target is incomplete/)); clean(c, 'after the failed array');
 });
