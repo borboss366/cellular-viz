@@ -506,7 +506,9 @@ export function createScene() {
     const down = pass(DOWN_FS, { tIn: { value: null }, uPx: { value: new Vector2() }, uFirst: { value: 0 } });
     const up = pass(UP_FS, { tIn: { value: null }, uPx: { value: new Vector2() } }); up.mat.blending = AdditiveBlending; up.mat.transparent = true;
     const fin = pass(FINAL_FS, { tScene: { value: null }, tGlow: { value: null }, uFade: { value: 0 }, uFrame: { value: 0 } });
-    return { own, U, scene, camera, cam2, key, rim, fill, hemi, roomU, dustU, down, up, fin, H: new Float32Array(60) };
+    // the shadow's program, which three makes only when it first draws the shadow map: the same mesh with it as its material
+    const shadowWarm = new Scene(); shadowWarm.add(new Mesh(skin.geometry, depthMat));
+    return { own, U, scene, shadowWarm, camera, cam2, key, rim, fill, hemi, roomU, dustU, down, up, fin, H: new Float32Array(60) };
   }
   const vec4s = n => Array.from({ length: n }, () => new Vector4());
 
@@ -571,7 +573,11 @@ export function createScene() {
     R3.toneMapping = ACESFilmicToneMapping;   // the final pass only: three does not tone-map into a target
     step.reset(seed);
     // compile before the first frame draws; the frame is black until then and the clock runs on. A late answer is dropped
-    const jobs = [[B.scene, B.camera], ...[B.down, B.up, B.fin].map(p => [p.scene, B.cam2])].map(([s, c]) => R3.compileAsync(s, c));
+    // a program is made for where it draws (three puts the tone mapping and the output colour space in it only for the
+    // canvas), so each is compiled with its own target set; else the first frame compiles them all again and stalls
+    const jobs = [[B.scene, B.camera, target], [B.down.scene, B.cam2, glow[0]], [B.up.scene, B.cam2, glow[0]], [B.fin.scene, B.cam2, null], [B.shadowWarm, B.camera, target, B.scene]]
+      .map(([sc, c, to, lights = null]) => { R3.setRenderTarget(to); return R3.compileAsync(sc, c, lights); });
+    R3.setRenderTarget(null);
     Promise.all(jobs).then(() => { if (my === generation && R3) ready = true; }, e => { if (my === generation && R3) failed = String(e && e.message || e); });
   }
   function reset() { step.reset(undefined, { keep: true }); }

@@ -216,3 +216,7 @@ test('43 the small things: no intensity or opacity the host never sends, a HUD b
   draw(sc, 1); assert.match(S.HOST.hud(sc.qa.metrics, sc.qa.view), /sphere .* porcelain/);
   sc.dispose();
 });
+test('43 programs: all made before the first picture; none is made later, in any frame (a stall on a real GPU)', async () => {
+  const F = fakeGL(), sc = S.createScene(); await start(sc, F.gl); const n = F.calls.linkProgram;
+  assert.ok(n > 5); draw(sc, 600); assert.equal(F.calls.linkProgram, n); sc.dispose(); clean(F, 'after dispose');
+});
