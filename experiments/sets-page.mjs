@@ -34,11 +34,13 @@ export function cards(catalogue) {
     still: typeof c.still === 'string' && c.still ? c.still : null, seen: c.seen === true,
     layout: c.layout, page: c.page, query: c.query || {},
     // a fixed page's listed values: the one option the page lets you pick; the same for a hosted scene that declares no
-    // controls yet (Flow Lab's recipe, until its stage 6)
+    // controls, and for an option a hosted scene also declares as a choice (Flow Lab's recipe: the address says where
+    // the entry starts, the control changes it on the stage)
     options: Array.isArray(c.options) ? c.options : [],
     // stage 5: the declared controls a hosted scene's map places (null: none declared, a fixed layout)
     controls: Array.isArray(c.controls) ? c.controls : null,
-    choices: c.layout === 'fixed' || !Array.isArray(c.controls) ? (c.options || []).filter(o => Array.isArray(o.values) && o.values.length > 1).map(o => ({ name: o.name, values: o.values.slice() })) : [],
+    choices: (c.options || []).filter(o => Array.isArray(o.values) && o.values.length > 1
+      && (c.layout === 'fixed' || !Array.isArray(c.controls) || c.controls.some(x => x && x.name === o.name && x.kind === 'choice'))).map(o => ({ name: o.name, values: o.values.slice() })),
     oldOptions: c.oldOptions && typeof c.oldOptions === 'object' ? { ...c.oldOptions } : {},
   }));
 }

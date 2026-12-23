@@ -31,10 +31,11 @@ const Lib = require('../../../experiments/relay-lib.js');
 const read = f => fs.readFileSync(new URL(f, import.meta.url), 'utf8');
 const SET = JSON.parse(read('../../../experiments/set.json'));
 const MAIN_RUN = JSON.parse(read('./fixtures/controls2/beat-page-main.json'));
-// Flow Lab is on the host with no CONTROLS until its brief's stage 6 (docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_ENGINE.md): it has
-// no map and no controller buttons yet (its two triggers are the stage page's); controls-map.test.mjs holds its entries
-const NO_CONTROLS_YET = new Set(['13-flow-lab']);
-const hosted = SET.scenes.filter(s => s.page === 'scene.html' && !NO_CONTROLS_YET.has(s.query.s));
+// every hosted entry, Flow Lab's three too since its brief's stage 6 (docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_ENGINE.md)
+const hosted = SET.scenes.filter(s => s.page === 'scene.html');
+// an action a scene declares for the monitor and its key only, on no controller button by its layout (Flow Lab's 🎲, X:
+// the four buttons are splat, clear, palette and recipe, the brief's table)
+const OFF_BUTTON = { '13-flow-lab': ['randomise'] };
 globalThis.Dive = require('../../../experiments/16-dive.js');   // Hodge's module reads window.Dive (16-dive.js)
 const MODS = {};
 for (const e of hosted) MODS[e.query.s] = await import(`../../../experiments/${e.query.s}.mjs`);
@@ -357,12 +358,13 @@ const LAYOUT = {
   '31-gauge-lattice': ['front', 'pair'],
   '34-octopus-boots': ['bit', 'nextOutfit'],
   '33-sushi-factory': ['order', 'menu'],
+  '13-flow-lab': ['splat', 'clear', 'palette', 'nextRecipe'],
 };
 const entrySearch = (entry, slot) => new URL(SetLib.buildUrl(SET, entry, slot ? SlotLib.slotKnobs(SET, entry, slot) : undefined), 'http://x/').search;
 
 test('controls 2, the set walk: every map names only what its scene declares, of a kind its control takes; each scene\'s buttons', () => {
   assert.deepEqual(SetLib.validate(SET), []);
-  assert.deepEqual(Object.keys(LAYOUT).sort(), hosted.map(e => e.query.s).sort(), 'every hosted scene is in the table');
+  assert.deepEqual(Object.keys(LAYOUT).sort(), [...new Set(hosted.map(e => e.query.s))].sort(), 'every hosted scene is in the table');
   for (const e of hosted) {
     const s = e.query.s, C2 = MODS[s].CONTROLS;
     for (const [k, v] of Object.entries(e.map || {})) {
@@ -386,6 +388,7 @@ test('controls 2, the set walk: every hosted scene\'s actions are reachable from
       const b = createButtons({ resolved: r, mod, adapter: {}, ctl, scene: {}, slot, now: () => 0 });
       for (const c of mod.CONTROLS.filter(x => x.kind === 'action')) {
         const x = r.list.find(y => y.name === c.name);
+        if ((OFF_BUTTON[s] || []).includes(c.name)) { assert.ok(x && !x.button, `${e.name}: ${c.name} on no button, as its layout says`); continue; }
         assert.ok(x && x.button, `${e.name} slot ${slot}: action ${c.name} is on a button`);
         assert.equal(x.button, Number(x.control.slice(6)) + (slot === 'B' ? 4 : 0));
         // the conductor's message for that device button, as the controller's scene page sends it

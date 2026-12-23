@@ -41,7 +41,7 @@ export function checkMap(controls, map) {
     lines.push([control, name]);
   }
   const layout = layoutOf(controls, lines, m => problems.push(m.replace(/; (?:ignored|the first line holds|the first holds)$/, '')));
-  // a range past the 8th cannot be read through the page's *Knob options (host/map.js resolveMap says so on the stage)
+  // a range past the VIRTUAL-th (12th) cannot be read through the page's *Knob options (host/map.js resolveMap says so)
   const ranges = controls.filter(c => c.kind === 'range').map(c => c.name);
   for (const [control, n] of Object.entries(layout)) {
     if (n && !BUTTONS.includes(control) && lines.some(([c, x]) => c === control && x === n) && ranges.indexOf(n) + 1 > VIRTUAL)
@@ -143,7 +143,7 @@ export function resolveSet(file, { catalogue, show }) {
     const query = { ...(sc.query || {}), ...opts };
     // a fixed page's knob numbers are the show set's for that page (they are not options; the catalogue leaves them
     // out): the line with the same options, else the page's first line. The same for a hosted scene that declares no
-    // controls yet (Flow Lab until its stage 6): its show lines by s (Flow Lab ink: curl 2, fade 3, wind 4)
+    // controls (Flow Lab did until its stage 6): its show lines by s
     if (sc.layout !== 'host' || !Array.isArray(sc.controls)) {
       const own = lines.filter(l => l && (sc.layout !== 'host' ? l.page === sc.page : l.page === sc.page && l.query && l.query.s === sc.id));
       const same = own.find(l => sameQuery(Object.fromEntries(Object.entries(l.query || {}).filter(([k, v]) => !/Knob$/.test(k) && v !== null && !(sc.layout === 'host' && k === 's'))), opts));
@@ -151,7 +151,12 @@ export function resolveSet(file, { catalogue, show }) {
       Object.assign(query, line ? knobsOnly(line.query) : {});
       if (same && typeof same.name === 'string') return { name: same.name, page: sc.page, query };   // the name the user knows ("Flow Lab ink")
     }
-    return { name: sc.title || sc.id, page: sc.page, query, ...(e.map !== undefined ? { map: e.map } : {}) };
+    // a hosted scene the show set has more than once (Flow Lab ink, vortex, kh: one scene, three lines): the show line
+    // with the same options gives its name, so the sheet and the slot say which one. Not its map: an entry's map is its
+    // own (none: the scene's own layout, as the sets page shows it and as for every hosted scene; review #569)
+    const lines2 = lines.filter(l => l && l.page === sc.page && l.query && l.query.s === sc.id);
+    const named = lines2.length > 1 ? lines2.find(l => sameQuery(Object.fromEntries(Object.entries(l.query).filter(([k, v]) => !/Knob$/.test(k) && v !== null && k !== 's')), opts)) : null;
+    return { name: named && typeof named.name === 'string' ? named.name : sc.title || sc.id, page: sc.page, query, ...(e.map !== undefined ? { map: e.map } : {}) };
   });
   return { version: 1, name: file.name, defaults: (show && show.defaults) || {}, ...(show && show.window ? { window: show.window } : {}), scenes };
 }

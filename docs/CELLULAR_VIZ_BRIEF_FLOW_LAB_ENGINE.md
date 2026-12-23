@@ -196,6 +196,29 @@ Rules:
   ported scenes' options do.
 - Names fit the controller's display.
 
+**Stage 6: built (22 Dec, the pull request "Flow Lab, stage 6: the controls").** `CONTROLS` in
+`experiments/13-flow-lab.mjs`, what each does per recipe in `experiments/13-flow-lab-controls.mjs`. The three
+entries' map is `{ "fader4": "fade" }`, and the scene's own layout gives the rest of the table. Untouched, a
+value is null and nothing changes; at its middle each range is the recipe's own number, exactly. The frozen
+records hold unchanged (`frozen-flow-lab.test.mjs`, with the entries' maps and with every range held at 0.5).
+The user's rulings of 22 Dec:
+- **Q1:** a nearest meaning for every recipe, never left out. Button 4 takes any entry through all six
+  recipes.
+  - vortex: wind is the inflow's strength, with the shedding kept on the beat; speed is ½, 1 or 2 sheddings a
+    beat.
+  - size: the source radius for vortex, plume and curl.
+  - kh: wind is the shear, size the nudge's width.
+  - curl: swirl is the noise scale, thick the octaves.
+- **Q2:** fade up means it fades faster. Thick down is slipperier, thick up is syrupy. Speed is the step's dt.
+  Colour is a hue turn of ±180°.
+- **Q3:** the full ends run, `qa/check-13-ends.mjs`, about 5 h on the box, by hand.
+- **Q4:** energy and beat as designed, judged at the rig.
+- **Q5:** `?recipe=` stays the address option, and the recipe is also a declared choice.
+
+A host change on the user's word: a page reads up to 12 ranges by place (`host/map.js` VIRTUAL, the table in
+`host/values.js`), because Flow Lab has 10. `curlKnob`, `fadeKnob` and `windKnob` are the controls `curl`,
+`fade` and `wind`'s own options.
+
 ### Stage 7, with controls stage 4: stir
 
 A gesture on the fluid: start, move, end push the flow along the

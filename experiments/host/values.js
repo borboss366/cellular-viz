@@ -14,6 +14,7 @@
 // pick-ups (host/knobs.js and the two pages' own) let such a value through at once: the host has no stale knob to hide.
 //   createValues({ resolved, mod, clock, Clock, params, adapter, scene, slot, store, key, now, changed }) ->
 //     { message(m), of(name), shown(name), table(), install(), touched }
+import { VIRTUAL } from './map.js';
 export const CHANGED_MS = 100;   // the slot window hears of a turned knob at most this often (its display text)
 const unit = x => (typeof x === 'number' && Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : null);
 
@@ -47,7 +48,9 @@ export function createValues({ resolved, mod, clock, Clock, params = {}, adapter
     const i = macros.indexOf(x.name);
     if (i >= 0 && params.macro && Number.isFinite(params.macro[i])) return unit(params.macro[i]);
     const d = decl.get(x.name);
-    if (x.kind === 'choice') { const k = d.values.indexOf(d.default); return (k + 0.5) / d.values.length; }
+    // a choice: the scene's own value when its params name one (Flow Lab's ?recipe=ink), else the declared default,
+    // as createButtons starts a choice on a button (map.js)
+    if (x.kind === 'choice') { const k = d.values.indexOf(d.values.includes(params[x.name]) ? params[x.name] : d.default); return (k + 0.5) / d.values.length; }
     return unit(d.default) ?? 0.5;
   }
   function tellChoice(x) {
@@ -73,8 +76,8 @@ export function createValues({ resolved, mod, clock, Clock, params = {}, adapter
   }
   // the scene's ranges by their place (beat = 1), for the page's *Knob options: the values above, held: true
   function table() {
-    const t = new Array(8).fill(null);
-    for (const x of on) if (x.kind === 'range' && x.virt >= 1 && x.virt <= 8) t[x.virt - 1] = of(x.name);
+    const t = new Array(VIRTUAL).fill(null);
+    for (const x of on) if (x.kind === 'range' && x.virt >= 1 && x.virt <= VIRTUAL) t[x.virt - 1] = of(x.name);
     t.held = true;
     return t;
   }
@@ -82,8 +85,8 @@ export function createValues({ resolved, mod, clock, Clock, params = {}, adapter
   // there for the scenes not on the host)
   function install() {
     Object.defineProperty(clock, 'knobs', { get: table, configurable: true, enumerable: true });
-    clock.knob = n => (Number.isInteger(n) && n >= 1 && n <= 8 ? table()[n - 1] : null);
-    clock.beatGain = n => Clock.beatGain(Number.isInteger(n) && n >= 1 && n <= 8 ? table()[n - 1] : null);
+    clock.knob = n => (Number.isInteger(n) && n >= 1 && n <= VIRTUAL ? table()[n - 1] : null);
+    clock.beatGain = n => Clock.beatGain(Number.isInteger(n) && n >= 1 && n <= VIRTUAL ? table()[n - 1] : null);
     clock.onStep = m => message(m);
     return api;
   }

@@ -19,7 +19,7 @@
 // the scene's ranges (beat = 1), which host/values.js answers for, not the controller's knob numbers.
 export const KINDS = ['range', 'choice', 'switch', 'action'];
 export const KNOBS = Array.from({ length: 12 }, (_, i) => 'knob' + (i + 1)), FADERS = ['fader2', 'fader3', 'fader4'];
-export const STAGE1 = KNOBS.slice(0, 4), BUTTONS = ['button1', 'button2', 'button3', 'button4'], VIRTUAL = 8;
+export const STAGE1 = KNOBS.slice(0, 4), BUTTONS = ['button1', 'button2', 'button3', 'button4'], VIRTUAL = 12;   // the host's table under ?map (values.js), not the device's 8 knobs: Flow Lab has 10 ranges (the user, 22 Dec)
 const ON_BUTTON = ['action', 'switch', 'choice'];
 const takes = (ctl, kind) => (BUTTONS.includes(ctl) ? ON_BUTTON.includes(kind) : KNOBS.includes(ctl) ? kind === 'range' || kind === 'choice' : kind === 'range');
 export const NAME = /^[a-z][a-zA-Z0-9]*$/;
@@ -114,7 +114,7 @@ export function resolveMap({ search, mod, adapter = {}, slot = null, report = ()
     layout = layoutOf(controls, lines, say);
     const placed = new Set(Object.entries(layout).filter(([k, n]) => n && !BUTTONS.includes(k)).map(([, n]) => n));
     // the map wins: every declared range's *Knob option names its place, when a knob or a fader holds it (0: on none,
-    // for a name the page would default); past the 8th range a scene's ranges cannot be read through *Knob options
+    // for a name the page would default); past the VIRTUAL-th (12th) range a scene's ranges cannot be read through them
     for (const c of controls) {
       if (c.kind !== 'range') continue;
       const key = c.name + 'Knob', v = virt.get(c.name);

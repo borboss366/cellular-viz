@@ -51,6 +51,24 @@ test('controls 3, values: a knob steps up from where the scene has it, clamps at
     assert.equal(H.v.message(bad), false, JSON.stringify(bad));
 });
 
+test('controls 3, values: a choice on a knob starts at the scene\'s own value (its params), as a button\'s choice does (review #569)', () => {
+  // ?colours=neon: one third down is warm, not the end below cool the declared default would give
+  const H = hostValues({ params: { macro: [0.4], colours: 'neon' } });
+  H.step('knob6', -1 / 3);
+  assert.equal(H.v.shown('colours'), 'warm', 'one value down from neon');
+  assert.deepEqual(H.told, [['colours', 'warm']]);
+  const U = hostValues({ params: { macro: [0.4], colours: 'neon' } });
+  U.step('knob6', 1 / 64);
+  assert.equal(U.v.shown('colours'), 'neon', 'a small turn up stays on neon');
+  assert.deepEqual(U.told, [], 'and tells nothing');
+  // a value the choice does not list, or none: the declared default (cool)
+  for (const params of [{ colours: 'pink' }, {}]) {
+    const D = hostValues({ params });
+    D.step('knob6', 1 / 3);
+    assert.equal(D.v.shown('colours'), 'warm', `from cool (${JSON.stringify(params)})`);
+  }
+});
+
 test('controls 3, values: a choice on a knob lands on a listed value at every position, and the scene is told when it changes', () => {
   const H = hostValues();
   assert.equal(H.v.shown('colours'), null);
@@ -99,8 +117,10 @@ test('controls 3, values: the page\'s knob reads answered by place (beat = 1), h
   H.v.install();
   const t = H.clock.knobs;
   assert.equal(t.held, true);
-  assert.deepEqual([...t], [0.75, null, null, null, null, null, null, null], 'the beat\'s fader; the conductor\'s 0.9s not seen');
-  assert.equal(H.clock.knob(1), 0.75); assert.equal(H.clock.knob(9), null);
+  // twelve places since Flow Lab's stage 6 (VIRTUAL 12, the user's ruling of 22 Dec: it has 10 ranges); a scene with
+  // fewer reads its own places as before, the rest are null
+  assert.deepEqual([...t], [0.75, null, null, null, null, null, null, null, null, null, null, null], 'the beat\'s fader; the conductor\'s 0.9s not seen');
+  assert.equal(H.clock.knob(1), 0.75); assert.equal(H.clock.knob(9), null); assert.equal(H.clock.knob(13), null);
   // every pick-up a hosted page uses: the value at once, though it was there on arrival
   assert.equal(pickup(pickupCreate(), 1, t), 0.75);
   assert.equal(knobOr(H.clock, pickupCreate(), 1, 0.1), 0.75);
@@ -127,4 +147,25 @@ test('controls 3, values: a turned knob tells the slot window at most every CHAN
   await new Promise(r => setTimeout(r, CHANGED_MS + 20)); t = CHANGED_MS + 20;
   assert.equal(n, 2, 'then one for them all');
   v.dispose();
+});
+
+// review #569, the user's word: the host's own knob helpers read the places the host's table holds (VIRTUAL, 12 since
+// Flow Lab's stage 6), not only 8; the controller's own list of 8 reads as before, and past it nothing
+test('controls 3, VIRTUAL 12: knobParam, the pick-up and knobOr read places 9 to 12 of the host\'s table; the controller\'s 8 as before', async () => {
+  const { VIRTUAL } = await import('../../../experiments/host/map.js');
+  const { queryReaders } = await import('../../../experiments/host/options.js');
+  const K = await import('../../../experiments/host/knobs.js');
+  assert.equal(VIRTUAL, 12);
+  const { knobParam } = queryReaders('?map=fader4.fade&exposureKnob=9&speedKnob=10&lastKnob=12&overKnob=13&offKnob=0');
+  assert.deepEqual(['exposureKnob', 'speedKnob', 'lastKnob', 'overKnob', 'offKnob'].map(k => knobParam(k, 2)), [9, 10, 12, 2, 0], 'under ?map: up to 12; 13 the default; 0 none');
+  assert.equal(queryReaders('?exposureKnob=9').knobParam('exposureKnob', 2), 2, 'no ?map: the controller\'s knobs, 1-8, as before');
+  const held = Object.assign([null, null, null, null, null, null, null, null, 0.9, 0.1, null, 0.4], { held: true });
+  assert.deepEqual([9, 10, 11, 12, 13].map(n => K.pickup(K.pickupCreate(), n, held)), [0.9, 0.1, null, 0.4, null], 'the held table: at once, 9-12');
+  assert.equal(K.knobOr({ knobs: held }, K.pickupCreate(), 10, 0.7), 0.1, 'knobOr: the 10th place');
+  assert.equal(K.knobOr({ knobs: held }, K.pickupCreate(), 11, 0.7), 0.7, 'untouched: the fallback');
+  // the controller's own 8 (no ?map): the pick-up as before, and a 9th knob is none
+  const ctl = [0.5, null, null, null, null, null, null, null], p = K.pickupCreate();
+  assert.equal(K.pickup(p, 1, ctl), null, 'left by the last scene');
+  ctl[0] = 0.9; assert.equal(K.pickup(p, 1, ctl), 0.9, 'moved');
+  assert.equal(K.pickup(p, 9, ctl), null, 'the controller has 8');
 });

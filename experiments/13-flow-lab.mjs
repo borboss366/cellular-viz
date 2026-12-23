@@ -21,11 +21,16 @@
 //     is still an address option (?curl=, ?dissipation=, ?viscosity=, ?pressureIters=, ?splatRadius=, ?wind=,
 //     ?noiseScale=, ?morphBars= ...), and the knobs (?curlKnob, ?fadeKnob, ?windKnob) work as before. Drag to stir is
 //     the page's own pointer listener on the stage, as before.
-//   - No CONTROLS yet (stage 6): the set entries keep their *Knob params and the knobs reach the scene as they reached
-//     the page (clock.knobs through the page's own pick-up, 13-flow-lab-set.mjs applyKnobs).
+//   - The controls (stage 6, the user's rulings of 22 Dec): CONTROLS below, what each does per recipe in
+//     13-flow-lab-controls.mjs. A range's value comes from clock.knob(n), n its ?<name>Knob: under the set's ?map the
+//     host's held value at the range's place (host/values.js, beat = 1, up to 12), on an old line (no ?map: curlKnob,
+//     fadeKnob, windKnob) the controller's knob through the page's own pick-up. Untouched, a value is null and nothing
+//     changes; its middle is the recipe's own value. Buttons 1-3 press triggers 3-5 (splat, clear, palette), button 4
+//     Z's morph; the recipe is also a declared choice (HOST.set morphs to it). ?qaControls=name:v,... and
+//     __qa.flow.fakeControl(name, v) are QA's stand-ins for held values.
 //
 // QA (check-13.mjs reads these): __qa keeps the page's rows (divergenceRMS, dyeMass, probe, strouhal, sheddingHz,
-// calibrate, sourcesOff, massLog, wake, events, beat, knobs, perf, noDrop, gl, dispose, qaLog ...). What check-13 hooked
+// calibrate, sourcesOff, massLog, wake, events, beat, knobs (the controls' values), perf, noDrop, gl, dispose, qaLog ...). What check-13 hooked
 // as the page's globals is __qa.flow: F, readTarget, obsU, obsN, st, settings, and aroundProject, a step-time observer
 // of the pressure projection (null: the projection runs as it is; a function (iters, walls, openRight, run): it runs
 // the projection by calling run()). morphTo(name) is the morph to a named recipe (what the page's applyPreset(R, true)
@@ -34,12 +39,16 @@ import * as SET from './13-flow-lab-set.mjs';
 import * as RECIPES from './13-flow-lab-recipes.mjs';
 import * as ENGINE from './13-flow-lab-engine.mjs';
 import * as MUSIC from './13-flow-lab-music.mjs';
+import * as CTL from './13-flow-lab-controls.mjs';
 
 const { BASE, PRESETS, RANGES, RAND, clone, toHex } = RECIPES;
 // the recipe's choices: the three show-set recipes first (the brief), then the others as the engine has them
 export const RECIPE_NAMES = ['vortex', 'kh', 'ink', 'plume', 'rocks', 'curl'];
 // the page's old option names, read under their new names (the host's map of old options)
 export const OLD_OPTIONS = { preset: 'recipe' };
+// the knobs an address with no ?map and no *Knob option puts swirl and fade on (the page's KNOB_DEFAULTS: curlKnob 2,
+// fadeKnob 3; windKnob had no meaning for vortex and kh, so it has no default: an old vortex line lights no knob 4)
+const KNOB_DEFAULTS = { curl: 2, fade: 3 };
 const BEAT_LANES = ['kick', 'snare', 'hat'];   // every hit reaches onHit and the event log; kick and hat also drive the display pass
 const ST = MUSIC.ST;   // Strouhal number of a cylinder wake (≈ 0.2 for Re ~ 300 … 2·10⁵)
 
@@ -59,6 +68,7 @@ export function createScene() {
   let width = 1, height = 1, metronome = null, audio = null, clockStart = 0;
   let aroundProject = null;
   const st = { cur: clone(PRESETS.vortex), next: null, morphStart: 0, saved: [], simTime: 0, kickPulse: 0, curlBurst: 0, speedPulse: 0,
+               C: CTL.NONE, palShift: 0, clear: 0, splatQ: 0, splats: 0,
                wake: [], massRef: null, massLog: [], sourcesOn: true, lastMass: 0, steps: 0, idleBeat: -1, nudgeWake: true, tuneFrames: 0, iters: 40 };
   let frames = 0, fps = 0, lastFpsTime = 0, lastHud = 0, lastNow = 0, curBars = 0, lastMassCheck = 0, hudText = 'loading…';
   let disposed = false, win = null;
@@ -71,9 +81,12 @@ export function createScene() {
   function configure(q, now, w) {
     now0 = now; win = w;
     lastFpsTime = now();
-    SS = { beatKnob: (() => { const n = parseInt(q('beatKnob'), 10); return n >= 1 && n <= 8 ? n : 1; })(),
-      beatGain: qNum(q, 'beatGain', 0, SET.BEAT.G_MAX), knobs: SET.knobNumbers(k => q(k)), picks: SET.pickupCreate(),
-      fakeG: null, fakeKnobs: {}, eKick: SET.onsetCreate(), eSnare: SET.onsetCreate(), fromEnergy: 0, beat: null, knobState: [] };
+    // the controls (stage 6): each range's *Knob number, as host/map.js writes it under ?map (its place among the ranges,
+    // beat = 1) or as an old line gives it (the controller's knob, 1-8); ?qaControls= QA's stand-in values
+    const knobOf = name => { const raw = q(name + 'Knob'), n = raw === null ? KNOB_DEFAULTS[name] : parseInt(raw, 10); return Number.isInteger(n) && n >= 1 && n <= 12 ? n : null; };
+    SS = { beatKnob: (() => { const n = parseInt(q('beatKnob'), 10); return n >= 1 && n <= 12 ? n : 1; })(),
+      beatGain: qNum(q, 'beatGain', 0, SET.BEAT.G_MAX), knobs: Object.fromEntries(CTL.RANGE_NAMES.filter(n => n !== 'beat').map(n => [n, knobOf(n)])), picks: SET.pickupCreate(),
+      fakeG: null, fakeKnobs: CTL.parseQaControls(q('qaControls')), eKick: SET.onsetCreate(), eSnare: SET.onsetCreate(), fromEnergy: 0, beat: null, knobState: [], values: {} };
     QL = { every: SET.qaLogEvery(q('qaLog')), t0: null, last: 0, frames: 0, steps: 0, dropped: 0, log: [], frame: null, dye: null };
     const pick = q('recipe') !== null ? q('recipe') : q('preset');
     if (pick && PRESETS[pick]) st.cur = clone(PRESETS[pick]);
@@ -121,7 +134,8 @@ export function createScene() {
   function effective(bars) { return RECIPES.effective(st, settings, bars); }   // the blended recipe for this frame
   // the shedding rate f = St·U/d with f = BPM/120, by Strouhal similarity (13-flow-lab-music.mjs)
   function strouhal() { return MUSIC.strouhal(st.cur, F.simH, settings); }
-  const simRate = () => (st.cur.forces.some(f => f.U === 'strouhal') ? 1 / settings.fNat : 1) * settings.bpm / 120;
+  // (wind on a Strouhal inflow: the flow k times as strong runs its sim clock 1/k as fast, so it still sheds on the beat)
+  const simRate = () => (st.cur.forces.some(f => f.U === 'strouhal') ? 1 / settings.fNat / st.C.kU : 1) * settings.bpm / 120;
 
   function itersNow(params) {
     const cap = Math.max(4, Math.round(params.pressureIters));
@@ -226,6 +240,27 @@ export function createScene() {
     const keys = Object.keys(PRESETS), i = keys.indexOf(st.cur.name);
     applyPreset(PRESETS[keys[(i + 1 + keys.length) % keys.length]], true);
   }
+  // this frame's blend with the controls' values on it (the last frame's values)
+  function controlled(eff) { const A = CTL.apply(eff, st.cur, SS.values, st.palShift); eff.params = A.params; eff.palette = A.palette; eff.C = A.C; return eff; }
+  // the controls' values: each range from its knob (the host's held value under ?map, else the controller's through the
+  // pick-up), QA's stand-in first
+  function readControls() {
+    const out = {}, state = [];
+    for (const [name, n] of Object.entries(SS.knobs)) {
+      const v = CTL.readValue(metronome, n, SS.picks, SET.pickup, SS.fakeKnobs[name]);
+      out[name] = v; state.push({ name, knob: n, value: v, live: v !== null });
+    }
+    SS.values = out; SS.knobState = state;
+    return out;
+  }
+  // splat (button 1): one big splat now, at a seeded place; push by energy, radius by size, colour from the palette
+  function buttonSplat(eff) {
+    const rnd = SET.rngAt(eff.params.seed, 'button', ++st.splats), rr = eff.params.splatRadius * 0.002, E = st.C.E;
+    const x = 0.15 + 0.7 * rnd(), y = 0.15 + 0.7 * rnd(), a = 2 * Math.PI * rnd(), sp = 900 * E;
+    splat(F.vel, x, y, [Math.cos(a) * sp, Math.sin(a) * sp, 0], rr * 2);
+    const c = eff.palette[Math.floor(rnd() * eff.palette.length)];
+    splat(F.dye, x, y, c.map(v => v * 2.2), rr * 2.5);
+  }
   // drag to stir: velocity and dye along the stroke (the page's own listener on the stage)
   function stir(wrap) {
     if (!wrap || typeof wrap.addEventListener !== 'function') return;
@@ -237,7 +272,7 @@ export function createScene() {
     listen('pointermove', e => {
       if (!drag || !F || !F.simW) return;
       const w = wrap.clientWidth, h = wrap.clientHeight, dx = e.offsetX - drag.x, dy = e.offsetY - drag.y;
-      const x = e.offsetX / w, y = 1 - e.offsetY / h, eff = effective(curBars);
+      const x = e.offsetX / w, y = 1 - e.offsetY / h, eff = controlled(effective(curBars));
       splat(F.vel, x, y, [dx / w * F.simW * 40, -dy / h * F.simH * 40, 0], eff.params.splatRadius * 0.001);
       const c = eff.palette[Math.floor(now0() / 700) % eff.palette.length];
       splat(F.dye, x, y, c.map(v => v * 0.8), eff.params.splatRadius * 0.0012);
@@ -267,11 +302,14 @@ export function createScene() {
     const beats = Math.max(0, metronome.playing && L.beats >= 0 ? L.beats : (now - clockStart) / 1000 * settings.bpm / 60);
     curBars = beats / settings.bpb; st.beats = beats;
     const eff = effective(curBars);
-    // the set scene: the moved knobs onto this frame's params (a copy), the gain's terms, the beat weight
-    const K = SET.applyKnobs(eff.params, st.cur.name, metronome, SS.picks, SS.knobs, SS.fakeKnobs);
-    eff.params = K.params; SS.knobState = K.knobs;
+    // the controls (stage 6, 13-flow-lab-controls.mjs) onto this frame's params and palette (copies), and the music's
+    // factors; untouched, every value is null and nothing changes. Then the gain's terms (energy on the pushes), the
+    // beat weight
+    readControls(); controlled(eff);
+    st.C = st.clear > CTL.CLEAR.OFF ? { ...eff.C, clear: CTL.CLEAR.DISS * st.clear } : eff.C;
     const g = SS.fakeG !== null ? SS.fakeG : SET.beatGainOf(metronome, SS.beatKnob, SS.beatGain);
     st.T = SET.beatTerms(g);
+    if (st.C.E !== 1) for (const k of ['pulse', 'nudge', 'curl', 'splat', 'speed']) st.T[k] *= st.C.E;   // energy: the hits' pushes, not the display
     const w = SET.weightOf(Number.isFinite(L.beatWeight) ? L.beatWeight : audio.beatWeight(), metronome.playing, audio.bw ? audio.bw.forced : null);
     const energy = L.energy || audio.energy || { kick: 0, bands: {} };
     if (metronome.playing) {   // hits, on the frame they are heard (at the beat weight's share)
@@ -299,15 +337,18 @@ export function createScene() {
       st.nudgeWake = false;
       for (const ob of st.cur.obstacles) splat(F.vel, ob.x + 1.5 * ob.r * F.simH / F.simW, ob.y + 0.3 * ob.r, [0, 60, 0], ob.r * ob.r * 0.5);
     }
+    for (; st.splatQ > 0; st.splatQ--) buttonSplat(eff);   // the splat button's presses since the last frame
     // fixed sim steps on a sim clock that runs at simRate(), so every tempo replays the same flow
     // at most maxSteps a frame, and leftover time is dropped rather than caught up later
     // (QA box: catching up at 1/120 s steps spiralled kh down to 7.5 fps)
     st.simAcc = (st.simAcc || 0) + dt * simRate();
     let n = 0;
-    while (st.simAcc >= settings.dtSim && n < settings.maxSteps) { step(settings.dtSim, eff, L); st.simAcc -= settings.dtSim; n++; }
+    // (speed: each step's dt is P times dtSim, the same number of steps: no more GPU work at any end)
+    while (st.simAcc >= settings.dtSim && n < settings.maxSteps) { step(settings.dtSim * st.C.P, eff, L); st.simAcc -= settings.dtSim; n++; }
     if (st.simAcc >= settings.dtSim) { st.dropped = (st.dropped || 0) + st.simAcc; st.simAcc = 0; }
     st.stepsLast = n;
     MUSIC.decay(st, dt);
+    if (st.clear > 0) { st.clear *= Math.exp(-dt / CTL.CLEAR.TAU); if (st.clear <= CTL.CLEAR.OFF) st.clear = 0; }
 
     if (settings.probe && st.cur.forces.some(f => f.U === 'strouhal')) {   // wake probe: 3 diameters behind the cylinder
       const c = st.cur.obstacles[0], d = 2 * c.r * F.simH / F.simW;
@@ -381,7 +422,8 @@ export function createScene() {
       get beat() { return { ...(SS.beat || {}), knob: SS.beatKnob, fixed: SS.beatGain, fake: SS.fakeG }; },
       fakeBeatGain: g => { SS.fakeG = g === null || g === undefined || !Number.isFinite(+g) ? null : Math.max(0, Math.min(SET.BEAT.G_MAX, +g)); return SS.fakeG; },
       get knobs() { return SS.knobState.map(k => ({ ...k })); },
-      fakeKnob: (name, v) => { SS.fakeKnobs[name] = v === null || v === undefined || !Number.isFinite(+v) ? null : Math.max(0, Math.min(1, +v)); return SS.fakeKnobs[name]; },
+      // a stand-in value by control name (0..1; null: the controller again); an old knob name (curlKnob) names its control
+      fakeKnob: (name, v) => { const k = String(name).replace(/Knob$/, ''); SS.fakeKnobs[k] = v === null || v === undefined || !Number.isFinite(+v) ? null : Math.max(0, Math.min(1, +v)); return SS.fakeKnobs[k]; },
       get gl() { return glT ? glT.counts() : null; }, dispose, get disposed() { return disposed; },
       // the long-run log (?qaLog=N): every entry, a key summed up (13-flow-lab-set.mjs seriesStats), a key as one line
       get qaLog() { return QL.log.map(e => ({ ...e })); }, qaLogStats: (k = 'lum') => SET.seriesStats(QL.log, k), qaLogLine: (k = 'lum') => SET.seriesLine(QL.log, k),
@@ -391,14 +433,22 @@ export function createScene() {
         get st() { return st; }, get settings() { return settings; },
         get aroundProject() { return aroundProject; }, set aroundProject(f) { aroundProject = typeof f === 'function' ? f : null; },
         morphTo(name) { if (!PRESETS[name]) return false; applyPreset(PRESETS[name], true); return true; }, morphNext, randomise,
+        // the controls (stage 6): this frame's values and factors, a stand-in value, the buttons as pressed
+        get values() { return { ...SS.values }; }, get factors() { return { ...st.C }; }, get palShift() { return st.palShift; },
+        fakeControl: (name, v) => { SS.fakeKnobs[name] = v === null || v === undefined || !Number.isFinite(+v) ? null : Math.max(0, Math.min(1, +v)); return SS.fakeKnobs[name]; },
       },
     };
   }
 
   return {
     init, resize, frame, dispose, configure, qaRows, stir, settings, signal: listening.signal,
-    // the host's triggers: 1 morph -> next, 2 🎲 (the page's two buttons)
-    press(i) { if (i === 1) { morphNext(); return true; } if (i === 2) { randomise(); return true; } return false; },
+    // the host's triggers: 1 morph -> next, 2 🎲 (the page's two buttons); stage 6: 3 splat, 4 clear, 5 palette
+    press(i) {
+      if (i === 1) { morphNext(); return true; } if (i === 2) { randomise(); return true; }
+      if (i === 3) { st.splatQ++; return true; } if (i === 4) { st.clear = 1; return true; } if (i === 5) { st.palShift++; return true; }
+      return false;
+    },
+    morphTo: name => (PRESETS[name] ? (applyPreset(PRESETS[name], true), true) : false),
     // the page's sync log (perfHeard / perfDrawn, check-13's sync row) and then the clock's hits, as the page's events
     events: (Clock, clock) => [...events, ...(Clock && clock ? Clock.qaEvents(clock) : [])],
     setQa(o) { qaOut = o; },
@@ -408,9 +458,41 @@ export function createScene() {
 }
 
 export const MACROS = [];
+const tap = { mode: 'tap', timing: 'now', repeats: 'restart', attackMs: 0, decayMs: 0 };
 export const TRIGGERS = [
-  { slot: 'trigger1', name: 'morph', label: 'morph → next', key: 'Z', mode: 'tap', timing: 'now', repeats: 'restart', attackMs: 0, decayMs: 0 },
-  { slot: 'trigger2', name: 'randomise', label: '🎲 randomise', key: 'X', mode: 'tap', timing: 'now', repeats: 'restart', attackMs: 0, decayMs: 0 },
+  { slot: 'trigger1', name: 'morph', label: 'morph → next', key: 'Z', ...tap },
+  { slot: 'trigger2', name: 'randomise', label: '🎲 randomise', key: 'X', ...tap },
+  // stage 6: the controller's buttons 1-3 (and keys on the desk)
+  { slot: 'trigger3', name: 'splat', label: 'splat', key: 'C', ...tap },
+  { slot: 'trigger4', name: 'clear', label: 'clear', key: 'V', ...tap },
+  { slot: 'trigger5', name: 'palette', label: 'palette', key: 'N', ...tap },
+];
+// controls (stage 6, docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_ENGINE.md "Stage 6"; host/map.js reads it): what Flow Lab can be
+// told, as data; 13-flow-lab-controls.mjs says what each does per recipe. The order is the scene's own layout: beat on
+// fader2, energy (the amount) on fader3, the other ranges on knob1-12 in order, the first four actions on button1-4.
+// fader4 is only a map's to give: the set entries map it to fade, and the knobs close the gap (swirl on knob1 ...
+// speed on knob7). Ids curl, fade and wind keep the old options curlKnob, fadeKnob and windKnob as their own. Labels
+// fit the controller's display ("A exposure 0.62" in its 16 characters).
+export const CONTROLS = [
+  { name: 'beat', label: 'beat', kind: 'range', default: 0.5 },
+  { name: 'energy', label: 'energy', kind: 'range', default: 0.5, amount: true },
+  { name: 'fade', label: 'fade', kind: 'range', default: 0.5 },
+  { name: 'curl', label: 'swirl', kind: 'range', default: 0.5 },
+  { name: 'wind', label: 'wind', kind: 'range', default: 0.5 },
+  { name: 'size', label: 'size', kind: 'range', default: 0.5 },
+  { name: 'colour', label: 'colour', kind: 'range', default: 0.5 },
+  { name: 'thick', label: 'thick', kind: 'range', default: 0.5 },
+  { name: 'exposure', label: 'exposure', kind: 'range', default: 0.5 },
+  { name: 'speed', label: 'speed', kind: 'range', default: 0.5 },
+  { name: 'splat', label: 'splat', kind: 'action' },
+  { name: 'clear', label: 'clear', kind: 'action' },
+  { name: 'palette', label: 'palette', kind: 'action' },
+  // button 4: the next recipe by the morph, Z's own trigger (so the host keeps no second copy of the recipe)
+  { name: 'nextRecipe', label: 'recipe', kind: 'action', trigger: 'morph' },
+  { name: 'randomise', label: 'randomise', kind: 'action' },
+  // the recipe as a choice: on no control unless a map puts it there (a knob's travel in six parts, or each press the
+  // next); it morphs to the recipe it lands on. ?recipe= stays the address option the entry starts with.
+  { name: 'recipe', label: 'recipes', kind: 'choice', values: RECIPE_NAMES, default: 'vortex' },
 ];
 const scene = createScene();
 // the page's ISF-style inputs (window.__modules), the recipe under its new name
@@ -428,7 +510,7 @@ const CLOCK_KEYS = ['bpm', 'bpb', 'muted', 'kick', 'snare', 'hat'];
 export const HOST = {
   title: '13 · Flow Lab', hudName: '13 flow lab', surface: 'fluid',
   theme: { text: '#e8eef5', h3: '#9fb0c3', label: '#9fb0c3', border: '#2a3647', button: '#121a26', on: '#24496b', onBorder: '#4f86b8', link: '#7fb4e6' },
-  drop: [16, 0], lanes: BEAT_LANES, knobs: {}, macroAliases: [],
+  drop: [16, 0], lanes: BEAT_LANES, knobs: KNOB_DEFAULTS, macroAliases: [],
   ownEnergy: true,   // the scene steps audio-in's energy itself (audio.read(), once a frame, as the page): the host does not
   detail: [['recipe', 'vortex', RECIPE_NAMES]],
   oldOptions: OLD_OPTIONS,
@@ -447,6 +529,8 @@ export const HOST = {
     if (typeof win.addEventListener === 'function') win.addEventListener('pagehide', e => { if (!(e && e.persisted)) scene.dispose(); }, { signal: scene.signal });
     return null;
   },
+  // the recipe choice (a map's knob or button): a morph to the recipe it lands on
+  set(name, v) { if (name !== 'recipe') return false; scene.morphTo(v); return true; },
   beforeFrame(input, { clock, audio, state }) { page.clock = clock; return { now: input.now, clock, audio, clockStart: state.clockStart }; },
   hud: () => '',
   hudLine: () => scene.hudText,

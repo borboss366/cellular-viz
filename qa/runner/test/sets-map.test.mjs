@@ -41,7 +41,8 @@ test('the picture is the slot\'s half, from host/map.js\'s own lists: 3 rows of 
   assert.deepEqual(M.ROWS.map(r => r.length), [4, 4, 4, 4, 4]);
   assert.deepEqual([M.columns('A'), M.columns('B')], [[1, 2, 3, 4], [5, 6, 7, 8]]);
   assert.ok(HOSTED.length >= 12, `hosted scenes with controls: ${HOSTED.length}`);
-  for (const id of ['35-strawberry-cake', '11-riemann-show', '13-flow-lab']) assert.equal(M.remappable(CAT.scenes.find(s => s.id === id)), false, `${id}: fixed layout`);
+  for (const id of ['35-strawberry-cake', '11-riemann-show']) assert.equal(M.remappable(CAT.scenes.find(s => s.id === id)), false, `${id}: fixed layout`);
+  assert.equal(M.remappable(CAT.scenes.find(s => s.id === '13-flow-lab')), true, 'Flow Lab: remappable since its stage 6');
 });
 
 test('the scene\'s own layout on the picture is the catalogue\'s "on" for every control', () => {
