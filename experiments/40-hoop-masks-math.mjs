@@ -139,19 +139,21 @@ export function poseOf(mask, angle, bob, spin = 0) {
 export const bounceHz = mask => BOUNCE.FREQ_HZ + (unit(mask.seed || 1, 900 + mask.i) - 0.5) * 2 * BOUNCE.SPREAD_HZ;
 
 // ---- the spin (the user, 17 Dec: "spin around"): every mask turns, in turn one way and the other, the small ones
-// faster; the kick throws it on (an angular velocity that decays). The sway knob scales it: 0 still, 1 twice as fast.
-// Each life starts upright.
-export const SPIN = { BIG: 0.125, SMALL: 0.3, KICK: 0.45, DECAY_S: 0.55 };   // turns a second; the kick's push in turns a second
+// faster; the kick throws it on (an angular velocity that decays). Each life starts upright. Its own knob since 23 Dec
+// (the user: "let them turn slower (let's put the turn speed on the knob)"): the speeds below are a third of 17 Dec's,
+// the knob's default (0.5) is them, its top (1) three times them, the 17 Dec speed, and 0 no turn at all.
+export const SPIN = { BIG: 0.125 / 3, SMALL: 0.1, KICK: 0.15, DECAY_S: 0.55, TOP: 3 };   // turns a second; the kick's push in turns a second
 export const spinCreate = () => ({ a: 0, v: 0 });
 export const spinDir = mask => (mask.i % 2 ? -1 : 1);
 export function spinStep(S, dt, mask, mul, kickAmp) {
-  // the smaller, the faster: SMALL at the smallest size, BIG at 0.8
-  const d = Math.max(0, dt), base = lerp(SPIN.SMALL, SPIN.BIG, clamp01(((mask.s ?? 0.8) - 0.2) / 0.6)) * mul * spinDir(mask);
+  // the smaller, the faster: SMALL at the smallest size placeLife draws, BIG at the largest (mask.s: the life's size)
+  const d = Math.max(0, dt), base = lerp(SPIN.SMALL, SPIN.BIG, clamp01(((mask.s ?? PLACE.S[1]) - PLACE.S[0]) / (PLACE.S[1] - PLACE.S[0]))) * mul * spinDir(mask);
   S.v = S.v * Math.exp(-d / SPIN.DECAY_S) + (kickAmp > 0 ? SPIN.KICK * Math.min(1.8, kickAmp) * mul * spinDir(mask) : 0);
   S.a = (S.a + 2 * Math.PI * (base + S.v) * d) % (2 * Math.PI * 64);
   return S;
 }
-export const spinMul = k => 2 * (Number.isFinite(k) ? clamp01(k) : 0.5);
+// the spin knob: 0 none, 0.5 1 (a third of 17 Dec's speed), 1 SPIN.TOP (17 Dec's)
+export const spinMul = k => { const x = Number.isFinite(k) ? clamp01(k) : 0.5; return x <= 0.5 ? 2 * x : 1 + (SPIN.TOP - 1) * 2 * (x - 0.5); };
 export const srgbToLinear = c => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 
 // ---- a mask's life. The user, 17 Dec: a drop "turns into a mask that later changes color and disappears", then "make
@@ -182,16 +184,18 @@ export function lifeOf(beats, bpb, mask) {
   return out;
 }
 // where a new life goes, and how big it is: a seeded draw of a size (more small ones than large) and a place, tried
-// until its hoop, with room for its bounce and drift, clears every mask already there (others: [{ x, y, s }]) and
-// stays in the frame; smaller and smaller if the frame is full. ok false: no room this time, the life stays empty.
-export const PLACE = { S: [0.16, 0.8], SKEW: 1.2, TRIES: 40, REACH: 0.82, MARGIN: 0.17 };
+// until it clears every mask already there (others: [{ x, y, s }], where they are now) with its whole reach in the
+// frame (driftBox); smaller and smaller if the frame is full. ok false: no room this time, the life stays empty.
+// The largest size is 0.6 since 23 Dec (was 0.8): a larger mask's reach, stretched on the rebound, is taller than the
+// frame, and the drift keeps every feather inside it.
+export const PLACE = { S: [0.16, 0.6], SKEW: 1.2, TRIES: 40, REACH: 0.82, MARGIN: 0.17 };
 export function placeLife(seed, i, g, others = []) {
   let n = 0;
   const u = () => unit((seed || 1) * 7919 + i * 131, 104729 * (g + 1000) + n++);
   for (let shrink = 1; shrink > 0.25; shrink *= 0.8) {
     for (let t = 0; t < PLACE.TRIES; t++) {
       const s = Math.max(PLACE.S[0], (PLACE.S[0] + (PLACE.S[1] - PLACE.S[0]) * u() ** PLACE.SKEW) * shrink);
-      const xr = 16 / 9 - 0.68 * s - 0.1, yr = 1 - 0.68 * s - BOB * BOUNCE.CAP * s;
+      const { X: xr, Y: yr } = driftBox(s);
       const x = (u() * 2 - 1) * xr, y = (u() * 2 - 1) * yr;
       if (others.every(o => Math.hypot(x - o.x, y - o.y) > PLACE.REACH * (s + o.s) + PLACE.MARGIN)) return { x, y, s, ok: true };
     }
@@ -238,3 +242,42 @@ export function popStep(S, dt) {
 }
 // the mask's scale factor from the pop: at most 1 + CAP * SCALE
 export const popScale = S => 1 + POP.SCALE * S.x;
+
+// ---- the drift (the user, 23 Dec: "let them drift around the screen bouncing off the borders"): each life moves from
+// where placeLife put it at its own slow velocity (seeded per life: any direction, the small ones quicker), and bounces
+// off the frame's borders, a reflection. Not tied to the beat. Its speed is its own control, drift (the user, 23 Dec:
+// "also let's add drift speed to knob too"): 0 the masks hold where they land, 0.5 the speeds below, 1 three times them;
+// the sway knob is the swing only. The masks pass over each other (drawn largest first), they do not collide.
+// A mask's reach: the feather tips (MASK_R) at the pop's largest size, stretched or squashed by the bounce at its cap,
+// plus the bob's travel (up and down) and the swing's sideways drift (sideways). Its centre stays inside driftBox, so
+// its reach stays inside the frame, at every bob, pop and swing.
+export const DRIFT = { V: [0.36, 0.16], BIG_S: 0.6, JITTER: 0.35, TOP: 3 };   // units a second: the smallest … the largest; ± a share
+// the drift control: 0 none, 0.5 1, 1 DRIFT.TOP
+export const driftMul = k => { const x = Number.isFinite(k) ? clamp01(k) : 0.5; return x <= 0.5 ? 2 * x : 1 + (DRIFT.TOP - 1) * 2 * (x - 0.5); };
+export const POP_MAX = 1 + POP.SCALE * POP.CAP;
+export const reachOf = s => ({
+  x: MASK_R * s * POP_MAX * (1 + SQUASH * BOUNCE.CAP) + 0.6 * SWAY.TOP,
+  y: MASK_R * s * POP_MAX * (1 + SQUASH * BOUNCE.CAP) + BOB * BOUNCE.CAP * s,
+});
+export const FRAME = { X: 16 / 9, Y: 1 };
+export const driftBox = s => { const r = reachOf(s); return { X: Math.max(0, FRAME.X - r.x), Y: Math.max(0, FRAME.Y - r.y) }; };
+// a life's velocity, from the seed, the mask and the life
+export function driftOf(seed, i, g, s) {
+  const u = k => unit((seed || 1) * 6151 + i * 97, 104729 * (g + 1000) + k);
+  const a = 2 * Math.PI * u(1), v = lerp(DRIFT.V[0], DRIFT.V[1], clamp01((s - PLACE.S[0]) / (DRIFT.BIG_S - PLACE.S[0]))) * (1 + DRIFT.JITTER * (2 * u(2) - 1));
+  return { vx: v * Math.cos(a), vy: v * Math.sin(a) };
+}
+// a coordinate that moves at v from x0 between -L and L, reflected at each end: a pure function of the time, so it is
+// the same at any frame rate and a still (or a seek) lands where the run would be
+export function fold(x0, v, t, L) {
+  if (!(L > 0)) return 0;
+  const p = ((clampN(x0, -L, L) + L + v * t) % (4 * L) + 4 * L) % (4 * L);
+  return p <= 2 * L ? p - L : 3 * L - p;
+}
+// where a life is after t seconds of drift at the default speed (place: placeLife's { x, y, s }; vel: driftOf). The
+// scene counts t as the seconds since the life began times the drift control, so a turn of it changes the speed and
+// never jumps the place
+export function driftAt(place, vel, t) {
+  const B = driftBox(place.s);
+  return { x: fold(place.x, vel.vx, t, B.X), y: fold(place.y, vel.vy, t, B.Y) };
+}

@@ -10,7 +10,7 @@ import * as M from '../../../experiments/40-hoop-masks-math.mjs';
 import * as S from '../../../experiments/40-hoop-masks.mjs';
 import { createScene, MACROS, TRIGGERS, CONTROLS, DETAIL, HOST } from '../../../experiments/40-hoop-masks.mjs';
 import { bootHost, checkAdapter, ADAPTERS } from '../../../experiments/scene-host.js';
-import { checkControls } from '../../../experiments/host/map.js';
+import { checkControls, resolveMap } from '../../../experiments/host/map.js';
 
 const require = createRequire(import.meta.url);
 const RealClock = require('../../../experiments/clock.js');
@@ -151,18 +151,70 @@ test('40 pop: every repaint snaps the mask\'s size out and back (a spring), capp
 });
 
 
-test('40 spin: every mask turns, in turn each way, the small ones faster; the kick throws it on and it settles; the sway knob scales it', () => {
+test('40 spin: every mask turns, in turn each way, the small ones faster; the kick throws it on and it settles; its own knob', () => {
   const ms = M.masksOf(1), big = { ...ms[0], s: 0.8 }, small = { ...ms[2], s: 0.2 };
   assert.notEqual(M.spinDir(ms[0]), M.spinDir(ms[1]), 'neighbours turn opposite ways');
-  const turn = (mk, mul, sec, kick = 0) => { const S_ = M.spinCreate(); M.spinStep(S_, 1 / 60, mk, mul, kick); for (let f = 1; f < sec * 60; f++) M.spinStep(S_, 1 / 60, mk, mul, 0); return S_; };
-  const a = turn(big, 1, 8);
-  assert.ok(Math.abs(Math.abs(a.a) / (2 * Math.PI) - M.SPIN.BIG * 8) < 0.01, `a big mask turns ${(a.a / (2 * Math.PI)).toFixed(2)} in 8 s`);
+  const turn = (mk, mul, sec, kick = 0, dt = 1 / 60) => { const S_ = M.spinCreate(); M.spinStep(S_, dt, mk, mul, kick); for (let f = 1; f < sec / dt; f++) M.spinStep(S_, dt, mk, mul, 0); return S_; };
+  const top = M.spinMul(1), a = turn(big, top, 8);
+  // the knob's top is 17 Dec's speed (0.125 turns a second for a big mask), the default a third of it
+  assert.ok(Math.abs(Math.abs(a.a) / (2 * Math.PI) - 0.125 * 8) < 0.01, `at the top a big mask turns ${(a.a / (2 * Math.PI)).toFixed(2)} in 8 s, as on 17 Dec`);
+  const d = turn(big, M.spinMul(0.5), 8);
+  assert.ok(Math.abs(Math.abs(d.a) / Math.abs(a.a) - 1 / 3) < 0.01, `the default a third as fast: ${(d.a / (2 * Math.PI)).toFixed(3)} turns in 8 s`);
   assert.ok(Math.abs(turn(small, 1, 4).a) > Math.abs(turn(big, 1, 4).a) * 2, 'the small ones faster');
-  assert.equal(turn(big, 0, 4, 1).a, 0, 'sway 0: still, the kick too');
-  const k = turn(big, 1, 3, 1), n = turn(big, 1, 3, 0);
-  assert.ok(Math.abs(k.a) - Math.abs(n.a) > 2 * Math.PI * 0.15, `a kick throws it on by ${((Math.abs(k.a) - Math.abs(n.a)) / (2 * Math.PI)).toFixed(2)} of a turn`);
+  assert.equal(turn(big, M.spinMul(0), 4, 1).a, 0, 'spin 0: no turn at all, the kick neither');
+  const k = turn(big, top, 3, 1), n = turn(big, top, 3, 0);
+  assert.ok(Math.abs(k.a) - Math.abs(n.a) > 2 * Math.PI * 0.15, `at the top a kick throws it on by ${((Math.abs(k.a) - Math.abs(n.a)) / (2 * Math.PI)).toFixed(2)} of a turn, as on 17 Dec`);
+  const kd = turn(big, 1, 3, 1), nd = turn(big, 1, 3, 0), push = (Math.abs(kd.a) - Math.abs(nd.a)) / (Math.abs(k.a) - Math.abs(n.a));
+  assert.ok(Math.abs(push - 1 / 3) < 0.01, `at the default the kick's push a third too: ${push.toFixed(3)}`);
   assert.ok(Math.abs(k.v) < 0.01, 'and the push dies away');
-  assert.deepEqual([0, 0.5, 1].map(M.spinMul), [0, 1, 2]);
+  assert.ok(Math.abs(turn(big, 1, 4, 1, 1 / 30).a - turn(big, 1, 4, 1, 1 / 120).a) < 0.03, 'the same at 30 and 120 fps');
+  assert.deepEqual([0, 0.25, 0.5, 0.75, 1, undefined].map(M.spinMul), [0, 0.5, 1, 2, 3, 1]);
+});
+
+test('40 drift: each life its own slow velocity, any way; the masks cross a good share of the frame in a few seconds', () => {
+  const vs = [];
+  for (let g = 0; g < 200; g++) { const s = 0.16 + 0.44 * ((g * 37) % 100) / 100, v = M.driftOf(1, g % 7, g, s); vs.push({ s, sp: Math.hypot(v.vx, v.vy), a: Math.atan2(v.vy, v.vx) }); }
+  assert.ok(vs.every(v => v.sp >= 0.1 && v.sp <= 0.5), `speeds ${Math.min(...vs.map(v => v.sp)).toFixed(2)} … ${Math.max(...vs.map(v => v.sp)).toFixed(2)} units a second`);
+  const q = [0, 1, 2, 3].map(k => vs.filter(v => Math.floor(((v.a / (2 * Math.PI)) + 1) % 1 * 4) === k).length);
+  assert.ok(q.every(n => n > 25), `every way: ${q.join(' ')}`);
+  const sm = vs.filter(v => v.s < 0.25), lg = vs.filter(v => v.s > 0.5), mean = a => a.reduce((x, v) => x + v.sp, 0) / a.length;
+  assert.ok(mean(sm) > mean(lg) * 1.5, 'the small ones quicker');
+  assert.deepEqual(M.driftOf(3, 2, 9, 0.3), M.driftOf(3, 2, 9, 0.3), 'seeded');
+  assert.notDeepEqual(M.driftOf(3, 2, 9, 0.3), M.driftOf(3, 2, 10, 0.3), 'a new life, a new way');
+  // a mask moves: in its two-bar life at 120 bpm (4 s) a typical one travels a fair share of the frame's height
+  const pl = { x: 0, y: 0, s: 0.3 }, v = M.driftOf(1, 0, 0, 0.3), p = M.driftAt(pl, v, 4);
+  assert.ok(Math.hypot(p.x, p.y) > 0.5, `moved ${Math.hypot(p.x, p.y).toFixed(2)} in 4 s`);
+  const p0 = M.driftAt({ x: 0.4, y: -0.2, s: 0.3 }, v, 0);
+  assert.ok(close(p0.x, 0.4, 1e-12) && close(p0.y, -0.2, 1e-12), 'it starts where placeLife put it');
+});
+
+test('40 drift: the bounce keeps every mask\'s whole reach (feathers, pop, stretch, bob, swing) in the frame, over a long run at any frame rate', () => {
+  // the worst the pose can do to a mask's extent, from poseOf and the shader's squash
+  const extent = (c, s, bob, ang, pop) => {
+    const p = M.poseOf({ x: c.x, y: c.y, s }, ang, bob), r = M.MASK_R * s * pop;
+    return { x0: p.x - r * (1 + p.squash), x1: p.x + r * (1 + p.squash), y0: p.y - r * (1 - p.squash), y1: p.y + r * (1 - p.squash) };
+  };
+  for (const dt of [1 / 30, 1 / 60, 1 / 144, 0.1]) {
+    for (let g = 0; g < 60; g++) {
+      const pl = M.placeLife(2, g % 7, g, []), v = M.driftOf(2, g % 7, g, pl.s);
+      for (let t = 0; t < 60; t += dt) {
+        const c = M.driftAt(pl, v, t);
+        for (const bob of [-M.BOUNCE.CAP, 0, M.BOUNCE.CAP]) for (const ang of [-M.SWAY.TOP, M.SWAY.TOP]) {
+          const e = extent(c, pl.s, bob, ang, M.POP_MAX);
+          assert.ok(e.x0 >= -16 / 9 - 1e-9 && e.x1 <= 16 / 9 + 1e-9 && e.y0 >= -1 - 1e-9 && e.y1 <= 1 + 1e-9, `life ${g} at ${t.toFixed(2)} s (dt ${dt.toFixed(3)}): out of the frame ${JSON.stringify(e)}`);
+        }
+      }
+    }
+  }
+  // it reflects: the velocity flips at the border and the mask comes back (no sticking at a wall)
+  const pl = { x: 0, y: 0, s: 0.3 }, B = M.driftBox(0.3), v = { vx: 0.3, vy: 0 };
+  const tHit = B.X / 0.3;
+  assert.ok(Math.abs(M.driftAt(pl, v, tHit).x - B.X) < 1e-9, 'reaches the border');
+  assert.ok(Math.abs(M.driftAt(pl, v, tHit + 1).x - (B.X - 0.3)) < 1e-9, 'and comes back at the same speed');
+  assert.ok(Math.abs(M.driftAt(pl, v, tHit + 4 * B.X / 0.3).x - B.X) < 1e-9, 'back and forth, the same path every crossing');
+  assert.ok(Math.abs(M.driftAt(pl, { vx: -0.3, vy: 0 }, tHit).x + B.X) < 1e-9, 'the other border too');
+  // every size placeLife draws has room to move both ways
+  for (const s of [M.PLACE.S[0], 0.3, M.PLACE.S[1]]) { const b = M.driftBox(s); assert.ok(b.X > 0.5 && b.Y > 0.05, `size ${s}: room ${b.X.toFixed(2)} × ${b.Y.toFixed(2)}`); }
 });
 
 test('40 bounce: way more bouncy: a kick drops and squashes the mask, it springs up and stretches, each mask its own rate', () => {
@@ -211,15 +263,16 @@ test('40 masks: seven, seeded styles, each on its own beat; no cords', () => {
   assert.ok(!/uCord|the cord comes down/.test(SCENE), 'the shader draws no cords');
 });
 
-test('40 places: every life its own size, from small to large, and its own place anywhere, its hoop in the frame and clear of the others', () => {
+test('40 places: every life its own size, from small to large, and its own place anywhere, its reach in the frame and clear of the others', () => {
   const sizes = [], xs = [];
   for (let g = 0; g < 300; g++) {
     const p = M.placeLife(3, g % 7, g, []);
     assert.ok(p.ok && p.s >= M.PLACE.S[0] && p.s <= M.PLACE.S[1]);
-    assert.ok(Math.abs(p.x) + 0.68 * p.s < 16 / 9 && Math.abs(p.y) + 0.68 * p.s + M.BOB * M.BOUNCE.CAP * p.s <= 1 + 1e-9, `life ${g}: its hoop in the frame`);
+    const r = M.reachOf(p.s);
+    assert.ok(Math.abs(p.x) + r.x <= 16 / 9 + 1e-9 && Math.abs(p.y) + r.y <= 1 + 1e-9, `life ${g}: its whole reach in the frame`);
     sizes.push(p.s); xs.push(p.x);
   }
-  assert.ok(sizes.filter(x => x < 0.3).length > 60 && sizes.filter(x => x > 0.6).length > 15, 'small ones and large ones, more small');
+  assert.ok(sizes.filter(x => x < 0.3).length > 60 && sizes.filter(x => x > 0.45).length > 15, 'small ones and large ones, more small');
   assert.ok(xs.filter(x => x < -0.8).length > 30 && xs.filter(x => x > 0.8).length > 30 && xs.filter(x => Math.abs(x) < 0.4).length > 30, 'anywhere across the frame');
   // clear of the masks already there
   const others = [{ x: -1, y: 0.2, s: 0.7 }, { x: 0.9, y: -0.3, s: 0.6 }, { x: 0.1, y: 0.6, s: 0.3 }];
@@ -277,15 +330,27 @@ test('40 scene: every other beat a repaint of every living mask (once a second a
   const { gl, live, calls } = fakeGL(), sc = createScene();
   sc.init(gl, { width: 960, height: 540, seed: 1 });
   assert.ok(live.size > 0); assert.equal(sc.qa.renderScale, 0.5);
-  // every frame: the masks on the wall never overlap, and over the run the sizes vary (no fixed big one in the middle)
-  const seenS = new Set();
-  let m = run(sc, 64 * 30 + 1, { beats0: 0.5, each: () => {
-    const on = sc.qa.view.places.filter(p => p.on);
-    for (let a = 0; a < on.length; a++) for (let c = a + 1; c < on.length; c++)
-      assert.ok(Math.hypot(on[a].x - on[c].x, on[a].y - on[c].y) > 0.68 * (on[a].s + on[c].s), `two masks overlap at beat ${sc.qa.view.beats.toFixed(2)}`);
-    on.forEach(p => seenS.add(p.s.toFixed(2)));
+  // every frame: a new life lands clear of the masks where they are now (they may drift over each other later), every
+  // mask's reach is in the frame, the masks move; over the run the sizes vary (no fixed big one in the middle)
+  const seenS = new Set(), lastG = [], lastXY = [];
+  let moved = 0, placed = 0;
+  let m = run(sc, 64 * 30 + 1, { beats0: 0.5, each: f => {
+    const ps = sc.qa.view.places;
+    ps.forEach((p, i) => {
+      if (p.g !== lastG[i]) {
+        lastG[i] = p.g; placed++;
+        // (the first frame lands mid-life, already drifted: only the lives that start in the run)
+        if (f > 0 && p.on) for (const [j, o] of ps.entries()) if (j !== i && o.on) assert.ok(Math.hypot(p.x0 - o.x, p.y0 - o.y) > 0.68 * (p.s + o.s), `a new life lands on a mask at beat ${sc.qa.view.beats.toFixed(2)}`);
+      } else if (p.on && lastXY[i]) moved = Math.max(moved, Math.hypot(p.x - lastXY[i][0], p.y - lastXY[i][1]) * 60);
+      const r = M.reachOf(p.s);
+      assert.ok(Math.abs(p.x) + r.x <= 16 / 9 + 1e-9 && Math.abs(p.y) + r.y <= 1 + 1e-9, `mask ${i} out of the frame at beat ${sc.qa.view.beats.toFixed(2)}`);
+      lastXY[i] = [p.x, p.y];
+      if (p.on) seenS.add(p.s.toFixed(2));
+    });
   } });
-  assert.ok(seenS.size > 12 && Math.min(...[...seenS].map(Number)) < 0.3 && Math.max(...[...seenS].map(Number)) > 0.5, `sizes: ${[...seenS].join(' ')}`);
+  assert.ok(placed > 20, `lives placed: ${placed}`);
+  assert.ok(moved > 0.1 && moved < 0.6, `the masks drift: up to ${moved.toFixed(2)} units a second`);
+  assert.ok(seenS.size > 12 && Math.min(...[...seenS].map(Number)) < 0.3 && Math.max(...[...seenS].map(Number)) > 0.45, `sizes: ${[...seenS].join(' ')}`);
   assert.equal(calls.drawArrays, 2 * (64 * 30 + 1), 'the scene pass and the final pass');
   assert.equal(m.kicks, 64); assert.equal(m.masks, M.OFFSETS.length);
   assert.equal(m.kickRepaints, 32, 'every other beat at the default: 32 in 64 beats, once a second at 120 bpm');
@@ -311,6 +376,105 @@ test('40 scene: every other beat a repaint of every living mask (once a second a
   sc.dispose();
 });
 
+test('40 scene: the drift is the same at 30 and 120 fps, and ?qaLifeAt holds every mask still where it is (a still reproduces)', () => {
+  const { gl } = fakeGL();
+  const at = (fps, secs, ctl = {}, seed = 4, bpm = 120) => {
+    const sc = createScene(); sc.init(gl, { width: 960, height: 540, seed });
+    for (let f = 0; f <= secs * fps; f++) { const t = f / fps; sc.frame({ t, beats: 0.5 + bpm / 60 * t, bpb: 4, bpm, now: t * 1000, kicks: [], beatWeight: 1, energy: { kick: 0, level: 0, bands: {} }, controls: { paint: 0.5, sway: 0.5, spin: 0.5, ...ctl } }); }
+    const v = sc.qa.view.places.map(p => [p.x, p.y, p.s]); sc.dispose(); return v;
+  };
+  // (review #576: the new lives' places once depended on the frame rate; every seed, two tempos, past several births)
+  for (let seed = 1; seed <= 20; seed++) for (const [fa, fb, bpm, secs] of [[30, 120, 120, 12], [60, 144, 128, 14]]) {
+    const a = at(fa, secs, {}, seed, bpm), b = at(fb, secs, {}, seed, bpm);
+    a.forEach((p, i) => assert.ok(Math.hypot(p[0] - b[i][0], p[1] - b[i][1]) < 1e-6 && Math.abs(p[2] - b[i][2]) < 1e-12, `seed ${seed}, ${bpm} bpm, mask ${i}: ${p} at ${fa} fps, ${b[i]} at ${fb}`));
+  }
+  const h1 = at(60, 1, { qaLifeAt: 6 }), h2 = at(60, 5, { qaLifeAt: 6 });
+  assert.deepEqual(h1, h2, 'held: the same picture after 1 s and after 5 s');
+  // a seek inside a life (review #576): the drift lands where a run from the start of that life would be
+  const seek = (beatsA, beatsB) => {
+    const sc = createScene(); sc.init(gl, { width: 960, height: 540, seed: 4 });
+    const fr = (t, beats) => sc.frame({ t, beats, bpb: 4, bpm: 120, now: t * 1000, kicks: [], beatWeight: 1, energy: { kick: 0, level: 0, bands: {} }, controls: {} });
+    fr(0, beatsA); fr(1 / 60, beatsA + 1 / 30); fr(2 / 60, beatsB);
+    const v = sc.qa.view.places.map(p => [p.x, p.y]); sc.dispose(); return v;
+  };
+  // mask 0's life runs from beat 12 to 24: a jump from 13 to 19 and a straight start at 19 agree for it
+  const j = seek(13, 19), d = seek(19 - 1 / 15, 19);
+  assert.ok(Math.hypot(j[0][0] - d[0][0], j[0][1] - d[0][1]) < 1e-6, `after a 6-beat seek mask 0 is at ${j[0]}, from a fresh start ${d[0]}`);
+  // a jump of several lives (forceDrop, beat 3 to 64; review #576 round 2): every mask as from a fresh start there, not
+  // placed against the masks of before the jump
+  for (let seed = 1; seed <= 10; seed++) {
+    const go = pairs => {
+      const sc = createScene(); sc.init(gl, { width: 960, height: 540, seed });
+      pairs.forEach(([t, beats]) => sc.frame({ t, beats, bpb: 4, bpm: 120, now: t * 1000, kicks: [], beatWeight: 1, energy: { kick: 0, level: 0, bands: {} }, controls: {} }));
+      const v = sc.qa.view.places.map(p => [p.x, p.y, p.s]); sc.dispose(); return v;
+    };
+    const jumped = go([[0, 3], [1 / 60, 3 + 1 / 30], [2 / 60, 64]]), fresh = go([[2 / 60, 64]]);
+    jumped.forEach((p, i) => assert.ok(Math.hypot(p[0] - fresh[i][0], p[1] - fresh[i][1]) < 1e-6 && p[2] === fresh[i][2], `seed ${seed} mask ${i}: ${p} after the jump, ${fresh[i]} fresh`));
+  }
+});
+
+test('40 scene: every mask turns by its life\'s own size, the small ones faster (the user, 24 Dec)', () => {
+  const { gl } = fakeGL(), sc = createScene(); sc.init(gl, { width: 960, height: 540, seed: 1 });
+  const rates = new Map();
+  let prev = null;
+  // no kicks: only the base turn; per frame, each living mask's turn against its size
+  run(sc, 40 * 30, { beats0: 0.5, kicks: false, w: 1, each: () => {
+    const ps = sc.qa.view.places;
+    if (prev) ps.forEach((p, i) => {
+      if (!p.on || p.g !== prev[i].g || p.turn === 0 || prev[i].turn === 0) return;
+      const d = Math.abs(p.turn - prev[i].turn) * 60 / (2 * Math.PI);
+      if (d > 0 && d < 1) rates.set(p.s.toFixed(3), d);
+    });
+    prev = ps.map(p => ({ ...p }));
+  } });
+  const pts = [...rates].map(([s, r]) => [+s, r]).sort((a, b) => a[0] - b[0]);
+  assert.ok(pts.length > 8, `sizes seen turning: ${pts.length}`);
+  for (const [s, r] of pts) {
+    const want = M.SPIN.SMALL + (M.SPIN.BIG - M.SPIN.SMALL) * Math.min(1, Math.max(0, (s - M.PLACE.S[0]) / (M.PLACE.S[1] - M.PLACE.S[0])));
+    assert.ok(Math.abs(r - want) < 1e-3, `size ${s}: ${r.toFixed(4)} turns a second, want ${want.toFixed(4)}`);
+  }
+  assert.ok(pts[0][1] > pts[pts.length - 1][1] * 1.5, `the smallest (${pts[0][0]}) turns quicker than the largest (${pts[pts.length - 1][0]})`);
+  sc.dispose();
+});
+
+test('40 scene: the drift control: 0 the masks hold where they land, the top three times the default, in the frame; sway is the swing only', () => {
+  const { gl } = fakeGL();
+  const speeds = (ctl, secs = 30) => {
+    const sc = createScene(); sc.init(gl, { width: 960, height: 540, seed: 2 });
+    const last = [], lastG = []; let top = 0, held = true, sum = 0, n = 0;
+    run(sc, secs * 60, { beats0: 0.5, ctl, each: f => sc.qa.view.places.forEach((p, i) => {
+      const r = M.reachOf(p.s);
+      assert.ok(Math.abs(p.x) + r.x <= 16 / 9 + 1e-9 && Math.abs(p.y) + r.y <= 1 + 1e-9, `${JSON.stringify(ctl)}: mask ${i} out of the frame`);
+      if (f > 0 && p.g === lastG[i] && p.on) { const v = Math.hypot(p.x - last[i][0], p.y - last[i][1]) * 60; top = Math.max(top, v); sum += v; n++; }
+      if (f > 0 && p.g !== lastG[i] && p.on && (Math.abs(p.x - p.x0) > 1e-12 || Math.abs(p.y - p.y0) > 1e-12)) held = false;
+      last[i] = [p.x, p.y]; lastG[i] = p.g;
+    }) });
+    sc.dispose(); return { top, mean: sum / n, held };
+  };
+  const still = speeds({ drift: 0 }), mid = speeds({}), quick = speeds({ drift: 1 }), noSway = speeds({ sway: 0 });
+  assert.equal(still.top, 0, 'drift 0: no mask moves across the frame');
+  assert.ok(still.held, 'drift 0: every life stays where placeLife put it');
+  assert.ok(mid.mean > 0.05, `the default drifts: ${mid.mean.toFixed(3)} units a second on average`);
+  // the bounces turn some frames' motion, not their speed, so the ratio of the means is the control's
+  assert.ok(Math.abs(quick.mean / mid.mean - M.DRIFT.TOP) < 0.3, `the top ${(quick.mean / mid.mean).toFixed(2)} times the default`);
+  assert.ok(quick.top < 1.6, `and still not a rush: at most ${quick.top.toFixed(2)} units a second`);
+  assert.ok(Math.abs(noSway.mean - mid.mean) < 1e-9, 'sway 0 leaves the drift as it is');
+  assert.deepEqual([0, 0.25, 0.5, 0.75, 1, undefined].map(M.driftMul), [0, 0.5, 1, 2, 3, 1]);
+});
+
+test('40 drift control: the map\'s own layout puts it on knob5, row 2; the old *Knob route has no pot for it', () => {
+  const r = resolveMap({ search: '?s=40-hoop-masks&map=', mod: S, adapter: HOST });
+  assert.deepEqual(r.problems, []);
+  assert.equal(r.layout.knob1, 'paint'); assert.equal(r.layout.knob2, 'sway'); assert.equal(r.layout.knob3, 'spin'); assert.equal(r.layout.knob4, 'intensity');
+  assert.equal(r.layout.knob5, 'drift');
+  const d = r.list.find(c => c.name === 'drift');
+  assert.equal(d.control, 'knob5'); assert.equal(d.row, 2);
+  const old = resolveMap({ search: '?s=40-hoop-masks', mod: S, adapter: HOST });
+  assert.equal(old.list.find(c => c.name === 'drift').knob, null, 'no *Knob default: its row of pots is the two slots\' four each');
+  assert.equal(old.list.find(c => c.name === 'spin').knob, 4);
+  assert.ok(!('drift' in HOST.knobs));
+});
+
 test('40 scene: the paint knob\'s ends, the repaint button, g 0 repaints without a bob, ?qaFront holds a front, another size', () => {
   const { gl } = fakeGL();
   let sc = createScene(); sc.init(gl, { width: 960, height: 540 });
@@ -333,6 +497,8 @@ test('40 scene: the paint knob\'s ends, the repaint button, g 0 repaints without
   m = run(sc, 120, { ctl: { qaFront: 0.5 } });
   assert.ok(m.fronts >= 2, `every fully formed mask held mid-repaint: ${m.fronts}`);
   for (const [sway, a] of [[0, 0], [1, M.SWAY.TOP], [0.5, M.SWAY.MID]]) assert.equal(run(sc, 2, { ctl: { sway } }).swayAmp, a);
+  for (const [spin, mul] of [[0, 0], [1, M.SPIN.TOP], [0.5, 1]]) assert.equal(run(sc, 2, { ctl: { spin } }).spinMul, mul);
+  for (const [drift, mul] of [[0, 0], [1, M.DRIFT.TOP], [0.5, 1]]) assert.equal(run(sc, 2, { ctl: { drift } }).driftMul, mul);
   assert.deepEqual(sc.qa.view.render, [960, 540], 'drawn at the render scale');
   sc.setRenderScale(1); run(sc, 1); assert.deepEqual(sc.qa.view.render, [1920, 1080]);
   sc.dispose();
@@ -347,17 +513,17 @@ test('40 conventions: clock time, seeded, nothing downloaded, loud errors, #85 m
   // GLSL ES 3.00 leaves smoothstep undefined when edge0 >= edge1 (review #547, round 2): every literal pair rises
   for (const [, a, b] of SCENE.matchAll(/smoothstep\((-?[0-9.]+), (-?[0-9.]+),/g)) assert.ok(+a < +b, `smoothstep(${a}, ${b}, …) has its edges reversed`);
   assert.match(SCENE, /checkFramebufferStatus/); assert.match(SCENE, /getShaderInfoLog/); assert.match(SCENE, /EXT_color_buffer_float/);
-  assert.deepEqual(MACROS.map(m => m.name), ['paint', 'sway', 'intensity']);
+  assert.deepEqual(MACROS.map(m => m.name), ['paint', 'sway', 'spin', 'drift', 'intensity']);
   assert.deepEqual(TRIGGERS.map(t => t.name), ['repaint']);
   assert.equal(checkControls(CONTROLS), null);
-  assert.deepEqual(CONTROLS.map(c => c.name), ['beat', 'paint', 'sway', 'intensity', 'repaint']);
+  assert.deepEqual(CONTROLS.map(c => c.name), ['beat', 'paint', 'sway', 'spin', 'intensity', 'drift', 'repaint']);
   assert.deepEqual(DETAIL.map(d => d.name), ['seed', 'renderScale']);
   assert.equal(S.intensityOf(0.5), 1);
   const sc = createScene();
   for (const k of ['init', 'resize', 'frame', 'press', 'release', 'dispose', 'reset', 'setRenderScale']) assert.equal(typeof sc[k], 'function', k);
   assert.equal(checkAdapter(HOST), null, 'HOST has an adapter\'s shape');
   assert.ok(!('40-hoop-masks' in ADAPTERS));
-  assert.deepEqual(HOST.knobs, { paint: 2, sway: 3 }); assert.deepEqual(HOST.macroAliases, ['paint', 'sway']);
+  assert.deepEqual(HOST.knobs, { paint: 2, sway: 3, spin: 4 }); assert.deepEqual(HOST.macroAliases, ['paint', 'sway', 'spin', 'drift']);
   assert.deepEqual(HOST.drop, [16, 0]); assert.deepEqual(HOST.lanes, ['kick']);
 });
 
@@ -406,7 +572,7 @@ test('40 host: scene.html?s=40-hoop-masks starts through bootHost with its own H
   assert.equal(doc.title, '40 · Hoop Masks'); assert.equal(doc.documentElement.style.props['--h3'], '#d9822b');
   for (const k of [...QA_COMMON, 'masks', 'comfort']) assert.ok(k in win.__qa, `__qa.${k}`);
   const q = win.__qa.masks;
-  assert.deepEqual(q.knobs, { beat: 1, paint: 2, sway: 3 }); assert.equal(q.masks, M.OFFSETS.length); assert.equal(q.every, 2); assert.equal(q.swayAmp, M.SWAY.MID);
+  assert.deepEqual(q.knobs, { beat: 1, paint: 2, sway: 3, spin: 4 }); assert.equal(q.masks, M.OFFSETS.length); assert.equal(q.every, 2); assert.equal(q.swayAmp, M.SWAY.MID);
   assert.ok(Number.isFinite(q.w) && Number.isFinite(q.act) && Number.isFinite(q.bob));
   assert.equal(win.__qa.beat.g, 1);
   assert.match(doc.els.get('hud').textContent, /^40 hoop masks · bar \d+\/16 · mask (left|middle|right) · repaints /);
@@ -417,12 +583,12 @@ test('40 host: scene.html?s=40-hoop-masks starts through bootHost with its own H
   assert.equal(win.pending, 0); assert.equal(win.count('keydown'), 0); assert.equal(live.size, 0, 'dispose freed every GL object');
 });
 
-test('40 host: ?paint / ?sway aliases, ?beatGain, ?qaFront holds the fronts, no-beat (?qaConfidence=0)', async () => {
-  const a = await boot('&paint=1&sway=0&beatGain=0&qaFront=0.5');
-  assert.deepEqual(a.host.params.macro, [1, 0, 0.5]);
+test('40 host: ?paint / ?sway / ?spin aliases, ?beatGain, ?qaFront holds the fronts, no-beat (?qaConfidence=0)', async () => {
+  const a = await boot('&paint=1&sway=0&spin=0&drift=1&beatGain=0&qaFront=0.5');
+  assert.deepEqual(a.host.params.macro, [1, 0, 0, 1, 0.5]);
   for (let i = 0; i < 20; i++) a.win.tick();
   const q = a.win.__qa.masks;
-  assert.equal(q.every, 1); assert.equal(q.all, true); assert.equal(q.swayAmp, 0); assert.equal(a.win.__qa.beat.g, 0);
+  assert.equal(q.every, 1); assert.equal(q.all, true); assert.equal(q.swayAmp, 0); assert.equal(q.spinMul, 0); assert.equal(q.driftMul, M.DRIFT.TOP); assert.equal(a.win.__qa.beat.g, 0);
   assert.ok(q.fronts >= 2, `the fully formed masks held mid-repaint: ${q.fronts}`);
   a.host.dispose();
   const n = await boot('&qaConfidence=0');
