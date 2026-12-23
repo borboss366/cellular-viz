@@ -412,7 +412,7 @@ export function trackGL(gl) {
 export function createScene() {
   let gl = null, R3 = null, W = 0, H_ = 0, scale = 0.5, target = null, glow = [], targetScale = 0, floatOk = false, tilesFloat = false, ready = false, readyAt = null, B = null, frames = 0, failed = null, tracked = null, leftAtDispose = 0, generation = 0;
   const step = M.createStepper();
-  const qa = { view: null, metrics: {}, triggerLog: [], triggerEnv: TRIGGERS.map(() => 0) };
+  const qa = { load: null, view: null, metrics: {}, triggerLog: [], triggerEnv: TRIGGERS.map(() => 0) };
 
   function build(seed) {
     const own = [], keep = x => (own.push(x), x);
@@ -555,7 +555,10 @@ export function createScene() {
     gl = g; ready = false; readyAt = null; failed = null; frames = 0; leftAtDispose = 0;
     const my = ++generation;
     tracked = trackGL(gl);
-    try { start(width, height, Math.max(1, Math.round(+seed) || 1), my); }
+    // where the time goes at a start, for the box (real ms, nothing in the picture reads it): init, until the programs
+    // are ready, the first picture's own call, and from its start to the next frame's
+    const t0 = performance.now(); qa.load = { parallel: gl.getExtension('KHR_parallel_shader_compile') ? 1 : 0, init: -1, compile: -1, first: -1, next: -1, t0 };
+    try { start(width, height, Math.max(1, Math.round(+seed) || 1), my); qa.load.init = performance.now() - t0; }
     catch (e) { generation++; try { teardown(); } catch (e2) { /* the first error is the one to report */ } throw e; }
   }
   function start(width, height, seed, my) {
@@ -578,7 +581,7 @@ export function createScene() {
     const jobs = [[B.scene, B.camera, target], [B.down.scene, B.cam2, glow[0]], [B.up.scene, B.cam2, glow[0]], [B.fin.scene, B.cam2, null], [B.shadowWarm, B.camera, target, B.scene]]
       .map(([sc, c, to, lights = null]) => { R3.setRenderTarget(to); return R3.compileAsync(sc, c, lights); });
     R3.setRenderTarget(null);
-    Promise.all(jobs).then(() => { if (my === generation && R3) ready = true; }, e => { if (my === generation && R3) failed = String(e && e.message || e); });
+    Promise.all(jobs).then(() => { if (my === generation && R3) { ready = true; qa.load.compile = performance.now() - qa.load.t0; } }, e => { if (my === generation && R3) failed = String(e && e.message || e); });
   }
   function reset() { step.reset(undefined, { keep: true }); }
   function press(slot, holdMs = 0, now = performance.now()) {
@@ -621,7 +624,8 @@ export function createScene() {
     B.rim.intensity = 4 * (1 + 0.8 * F.flare);
     if (!ready) { R3.setRenderTarget(null); R3.setClearColor(0x000000, 1); R3.clear(true, true, false); }
     else {
-      if (readyAt === null) readyAt = F.t;
+      const L = qa.load, now0 = readyAt === null || L.next < 0 ? performance.now() : 0;
+      if (readyAt === null) { readyAt = F.t; L.t1 = now0; } else if (L.next < 0) L.next = now0 - L.t1;
       R3.setRenderTarget(target); R3.setClearColor(0x000000, 1); R3.clear(true, true, false); R3.render(B.scene, C);
       const calls = R3.info.render.calls, tris = R3.info.render.triangles;
       // the glow: down five times, then back up, each added to the next
@@ -630,6 +634,7 @@ export function createScene() {
       for (let i = glow.length - 1; i > 0; i--) { B.up.u.tIn.value = glow[i].texture; B.up.u.uPx.value.set(1 / glow[i].width, 1 / glow[i].height); run(B.up, glow[i - 1]); }
       const u = B.fin.u; u.tScene.value = target.texture; u.tGlow.value = glow[0].texture; u.uFade.value = Math.min(1, Math.max(0, (F.t - readyAt) / 0.5)) ** 2; u.uFrame.value = frames % 1024;
       R3.toneMappingExposure = 1.05; run(B.fin, null);
+      if (L.first < 0) L.first = performance.now() - now0;
       qa.view = { ...qa.view, calls, triangles: tris };
     }
     frames++;
@@ -651,7 +656,7 @@ export function createScene() {
     init, resize, frame, dispose, press, release, reset, setRenderScale,
     setHold: v => step.setHold(v), setSkin: i => step.setSkin(i), setShape: n => step.setShape(n),
     trigger(name) { const i = TRIGGERS.findIndex(x => x.name === name); return i >= 0 ? press(i + 1) : false; },
-    qa: { get view() { return qa.view; }, get metrics() { return qa.metrics; }, get triggerLog() { return qa.triggerLog; }, get triggerEnv() { return qa.triggerEnv; },
+    qa: { get load() { return qa.load; }, get view() { return qa.view; }, get metrics() { return qa.metrics; }, get triggerLog() { return qa.triggerLog; }, get triggerEnv() { return qa.triggerEnv; },
       get frames() { return frames; }, get renderScale() { return scale; }, get renderer() { return R3; }, get glLive() { return tracked ? tracked.live : 0; }, get compiled() { return ready; }, get leftAtDispose() { return leftAtDispose; } },
   };
 }
@@ -698,7 +703,7 @@ export const HOST = {
   // before the first frame there are no metrics or view yet: an empty middle, not 'undefined'
   hud: (m, v) => (!m || !v || m.shape === undefined ? '' : ` · ${m.shape}${m.next ? ' → ' + m.next : ''} · ${m.genus} hole${m.genus === 1 ? '' : 's'} · ${m.skin} · every ${m.pace} beats${m.hold ? ' · held' : ''} · ${v.palette}`),
   qa: ({ S, params, state }) => ({
-    get shifter() { const m = S.metrics || {}, v = S.view || {}; return { ...m, render: v.render, palette: v.palette, three: v.three, calls: v.calls, triangles: v.triangles, controls: state.ctlNow,
+    get shifter() { const m = S.metrics || {}, v = S.view || {}; return { ...m, render: v.render, palette: v.palette, three: v.three, calls: v.calls, triangles: v.triangles, load: S.load, controls: state.ctlNow,
       knobs: { beat: params.beatKnob, pace: params.paceKnob, relief: params.reliefKnob, colour: params.colourKnob } }; },
   }),
 };

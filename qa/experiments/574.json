@@ -138,7 +138,12 @@
     "three": "__qa.shifter && __qa.shifter.three ? __qa.shifter.three : ''",
     "compiled": "__qa.shifter && __qa.shifter.compiled ? 1 : 0",
     "renderW": "__qa.shifter && __qa.shifter.render ? __qa.shifter.render[0] : -1",
-    "triangles": "__qa.shifter && __qa.shifter.triangles !== undefined && __qa.shifter.triangles !== null ? __qa.shifter.triangles : -1"
+    "triangles": "__qa.shifter && __qa.shifter.triangles !== undefined && __qa.shifter.triangles !== null ? __qa.shifter.triangles : -1",
+    "loadParallel": "__qa.shifter && __qa.shifter.load ? Math.round(__qa.shifter.load.parallel) : -1",
+    "loadInit": "__qa.shifter && __qa.shifter.load ? Math.round(__qa.shifter.load.init) : -1",
+    "loadCompile": "__qa.shifter && __qa.shifter.load ? Math.round(__qa.shifter.load.compile) : -1",
+    "loadFirst": "__qa.shifter && __qa.shifter.load ? Math.round(__qa.shifter.load.first) : -1",
+    "loadNext": "__qa.shifter && __qa.shifter.load ? Math.round(__qa.shifter.load.next) : -1"
   },
   "gates": [
     {
@@ -481,6 +486,41 @@
       "report": true,
       "variant": "g1",
       "name": "p95 frame time at 1080p"
+    },
+    {
+      "metric": "value.loadParallel",
+      "variant": "g1",
+      "report": true,
+      "name": "start-up measure for the long frame gap: KHR_parallel_shader_compile is there",
+      "max": -2
+    },
+    {
+      "metric": "value.loadInit",
+      "variant": "g1",
+      "report": true,
+      "name": "start-up measure for the long frame gap: ms in init",
+      "max": -2
+    },
+    {
+      "metric": "value.loadCompile",
+      "variant": "g1",
+      "report": true,
+      "name": "start-up measure for the long frame gap: ms from init to the programs ready",
+      "max": -2
+    },
+    {
+      "metric": "value.loadFirst",
+      "variant": "g1",
+      "report": true,
+      "name": "start-up measure for the long frame gap: ms in the first picture's own call",
+      "max": -2
+    },
+    {
+      "metric": "value.loadNext",
+      "variant": "g1",
+      "report": true,
+      "name": "start-up measure for the long frame gap: ms from the first picture to the next frame",
+      "max": -2
     }
   ],
   "shared": {
