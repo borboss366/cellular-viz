@@ -146,8 +146,8 @@ export const SPIN = { BIG: 0.125 / 3, SMALL: 0.1, KICK: 0.15, DECAY_S: 0.55, TOP
 export const spinCreate = () => ({ a: 0, v: 0 });
 export const spinDir = mask => (mask.i % 2 ? -1 : 1);
 export function spinStep(S, dt, mask, mul, kickAmp) {
-  // the smaller, the faster: SMALL at the smallest size, BIG at 0.8
-  const d = Math.max(0, dt), base = lerp(SPIN.SMALL, SPIN.BIG, clamp01(((mask.s ?? 0.8) - 0.2) / 0.6)) * mul * spinDir(mask);
+  // the smaller, the faster: SMALL at the smallest size placeLife draws, BIG at the largest (mask.s: the life's size)
+  const d = Math.max(0, dt), base = lerp(SPIN.SMALL, SPIN.BIG, clamp01(((mask.s ?? PLACE.S[1]) - PLACE.S[0]) / (PLACE.S[1] - PLACE.S[0]))) * mul * spinDir(mask);
   S.v = S.v * Math.exp(-d / SPIN.DECAY_S) + (kickAmp > 0 ? SPIN.KICK * Math.min(1.8, kickAmp) * mul * spinDir(mask) : 0);
   S.a = (S.a + 2 * Math.PI * (base + S.v) * d) % (2 * Math.PI * 64);
   return S;

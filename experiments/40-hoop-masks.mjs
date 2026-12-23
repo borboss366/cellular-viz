@@ -460,7 +460,9 @@ export function createScene() {
       const L0 = L0s[i], g = L0.g;
       if (g === st.place[i].g) return;
       const back = L0.u * spb * dMul, born = lifeB - L0.u;
-      const others = st.masks.filter((o, j) => j !== i && st.place[j].ok && st.place[j].g !== undefined && M.lifeOf(born, bpb, { ...o, ...st.place[j] }).phase !== 'empty')
+      // (only the others placed for the life they are in now: after a jump of several lives, one not yet placed this
+      // frame still holds its life from before the jump, and is no mask on the wall)
+      const others = st.masks.filter((o, j) => j !== i && st.place[j].ok && st.place[j].g === L0s[j].g && M.lifeOf(born, bpb, { ...o, ...st.place[j] }).phase !== 'empty')
         .map(o => ({ ...posAt(o.i, st.place[o.i].tau - back), s: st.place[o.i].s }));
       const pl = M.placeLife(st.seed, i, g, others);
       st.place[i] = { ...pl, g, vel: M.driftOf(st.seed, i, g, pl.s), u: L0.u, tau: L0.u * spb * dMul };
@@ -507,7 +509,8 @@ export function createScene() {
 
     // poses: each mask floats, tilting and drifting with the sway; the kick's spring drops them a little and flings the feathers
     const bob = st.spring.x, sMul = M.spinMul(ctl.spin);
-    st.spin.forEach((S, i) => M.spinStep(S, dt, st.masks[i], sMul, amp));
+    // each by its life's own size (the user, 24 Dec: the small ones turn faster)
+    st.spin.forEach((S, i) => M.spinStep(S, dt, { ...st.masks[i], s: st.place[i].s }, sMul, amp));
     let swingNow = 0;
     // drawn largest first, so a small mask's feathers and splash come over a large one's
     const drawOrder = st.masks.map(mk => mk.i).sort((a, c) => st.place[c].s - st.place[a].s || a - c);
@@ -552,7 +555,7 @@ export function createScene() {
     gl.bindTexture(gl.TEXTURE_2D, null); gl.useProgram(null);
     st.frames++;
     const fronts = st.paint.filter(P => !M.paintDone(P)).length;
-    st.view = { bar: Math.floor(b / bpb), beats: b, masks: NM, active: who, fronts, places: st.place.map((p, i) => ({ x: st.pos[i].x, y: st.pos[i].y, x0: p.x, y0: p.y, s: p.s, g: p.g, on: lives[i].reveal > 0 || !!lives[i].splash })), floatTargets: floatOk, render: [T.scene.w, T.scene.h], canvas: [fw, fh] };
+    st.view = { bar: Math.floor(b / bpb), beats: b, masks: NM, active: who, fronts, places: st.place.map((p, i) => ({ x: st.pos[i].x, y: st.pos[i].y, x0: p.x, y0: p.y, s: p.s, g: p.g, turn: st.spin[i].a, on: lives[i].reveal > 0 || !!lives[i].splash })), floatTargets: floatOk, render: [T.scene.w, T.scene.h], canvas: [fw, fh] };
     st.metrics = { act: st.act, w, kicks: st.kicks, kicksFromEnergy: st.kicksFromEnergy, repaints: st.repaints, kickRepaints: st.kickRepaints,
       idleRepaints: st.idleRepaints, triggerRepaints: st.triggerRepaints, fronts, bob, bobPeak: st.bobPeak, bobLow: st.bobLow, spinPeak: st.spinPeak, spinMul: sMul, driftMul: dMul, swingNow, swingPeak: st.swingPeak,
       swayAmp: amp0, every: rate.every, all: rate.all, hue, section: sec, hueTurns: st.hueTurns, masks: NM, active: who,

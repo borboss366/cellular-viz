@@ -400,6 +400,41 @@ test('40 scene: the drift is the same at 30 and 120 fps, and ?qaLifeAt holds eve
   // mask 0's life runs from beat 12 to 24: a jump from 13 to 19 and a straight start at 19 agree for it
   const j = seek(13, 19), d = seek(19 - 1 / 15, 19);
   assert.ok(Math.hypot(j[0][0] - d[0][0], j[0][1] - d[0][1]) < 1e-6, `after a 6-beat seek mask 0 is at ${j[0]}, from a fresh start ${d[0]}`);
+  // a jump of several lives (forceDrop, beat 3 to 64; review #576 round 2): every mask as from a fresh start there, not
+  // placed against the masks of before the jump
+  for (let seed = 1; seed <= 10; seed++) {
+    const go = pairs => {
+      const sc = createScene(); sc.init(gl, { width: 960, height: 540, seed });
+      pairs.forEach(([t, beats]) => sc.frame({ t, beats, bpb: 4, bpm: 120, now: t * 1000, kicks: [], beatWeight: 1, energy: { kick: 0, level: 0, bands: {} }, controls: {} }));
+      const v = sc.qa.view.places.map(p => [p.x, p.y, p.s]); sc.dispose(); return v;
+    };
+    const jumped = go([[0, 3], [1 / 60, 3 + 1 / 30], [2 / 60, 64]]), fresh = go([[2 / 60, 64]]);
+    jumped.forEach((p, i) => assert.ok(Math.hypot(p[0] - fresh[i][0], p[1] - fresh[i][1]) < 1e-6 && p[2] === fresh[i][2], `seed ${seed} mask ${i}: ${p} after the jump, ${fresh[i]} fresh`));
+  }
+});
+
+test('40 scene: every mask turns by its life\'s own size, the small ones faster (the user, 24 Dec)', () => {
+  const { gl } = fakeGL(), sc = createScene(); sc.init(gl, { width: 960, height: 540, seed: 1 });
+  const rates = new Map();
+  let prev = null;
+  // no kicks: only the base turn; per frame, each living mask's turn against its size
+  run(sc, 40 * 30, { beats0: 0.5, kicks: false, w: 1, each: () => {
+    const ps = sc.qa.view.places;
+    if (prev) ps.forEach((p, i) => {
+      if (!p.on || p.g !== prev[i].g || p.turn === 0 || prev[i].turn === 0) return;
+      const d = Math.abs(p.turn - prev[i].turn) * 60 / (2 * Math.PI);
+      if (d > 0 && d < 1) rates.set(p.s.toFixed(3), d);
+    });
+    prev = ps.map(p => ({ ...p }));
+  } });
+  const pts = [...rates].map(([s, r]) => [+s, r]).sort((a, b) => a[0] - b[0]);
+  assert.ok(pts.length > 8, `sizes seen turning: ${pts.length}`);
+  for (const [s, r] of pts) {
+    const want = M.SPIN.SMALL + (M.SPIN.BIG - M.SPIN.SMALL) * Math.min(1, Math.max(0, (s - M.PLACE.S[0]) / (M.PLACE.S[1] - M.PLACE.S[0])));
+    assert.ok(Math.abs(r - want) < 1e-3, `size ${s}: ${r.toFixed(4)} turns a second, want ${want.toFixed(4)}`);
+  }
+  assert.ok(pts[0][1] > pts[pts.length - 1][1] * 1.5, `the smallest (${pts[0][0]}) turns quicker than the largest (${pts[pts.length - 1][0]})`);
+  sc.dispose();
 });
 
 test('40 scene: the drift control: 0 the masks hold where they land, the top three times the default, in the frame; sway is the swing only', () => {
