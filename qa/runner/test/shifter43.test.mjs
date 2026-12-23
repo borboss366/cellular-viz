@@ -85,7 +85,7 @@ test('43 declarations: the host takes them; everything fits on the slot; seeded,
 // on a real context instance (the scene's tracker shadows create*/delete* there). With incomplete({ format, w, h, kind:
 // '2d' | 'array' | 'rb' }), a framebuffer's status comes from what is attached to it (made: every allocation, in order),
 // so a check can fail by format or kind whatever order the scene checks in; without it, fbStatus by call number.
-function fakeGL(size = [960, 540], { fbStatus = () => 36053, neverCompiles = false, incomplete = null } = {}) {
+function fakeGL(size = [960, 540], { fbStatus = () => 36053, neverCompiles = false, incomplete = null, linkFails = false } = {}) {
   const live = new Set(), calls = {}, made = [];
   let unit = 0, fb = null, rb = null;
   const bound = new Map(), fmt = new Map(), att = new Map();
@@ -127,7 +127,7 @@ function fakeGL(size = [960, 540], { fbStatus = () => 36053, neverCompiles = fal
       if (k === 'getSupportedExtensions') return () => ['EXT_color_buffer_float'];
       if (k === 'getExtension') return name => (['EXT_color_buffer_float', 'OES_texture_float_linear', 'EXT_color_buffer_half_float'].includes(name) ? {}
         : neverCompiles && name === 'KHR_parallel_shader_compile' ? { COMPLETION_STATUS_KHR: 37297 } : null);
-      if (k === 'getShaderParameter' || k === 'getProgramParameter') return (o, p) => (p === ids.ACTIVE_UNIFORMS || p === ids.ACTIVE_ATTRIBUTES ? 0 : p === 37297 ? !neverCompiles : true);
+      if (k === 'getShaderParameter' || k === 'getProgramParameter') return (o, p) => (p === ids.ACTIVE_UNIFORMS || p === ids.ACTIVE_ATTRIBUTES ? 0 : p === 37297 ? !neverCompiles : linkFails && p === ids.LINK_STATUS ? false : true);
       if (k === 'checkFramebufferStatus') return () => (incomplete ? status() : fbStatus(fbCalls++));
       if (k === 'getShaderInfoLog' || k === 'getProgramInfoLog') return () => '';
       if (k === 'getError') return () => 0;
@@ -198,4 +198,21 @@ test('43 render targets: the targets settle half-float or 8 bits first, then the
   // no texture array at all: init throws, the context is clean
   const c = fakeGL([960, 540], { incomplete: f => f.kind === 'array' }), sc = S.createScene();
   await quiet(() => assert.throws(() => sc.init(c.gl, opts), /8-bit texture target is incomplete/)); clean(c, 'after the failed array');
+});
+test('43 a program that does not link: every frame throws until a new init, so panic.js sees errors in a row', async () => {
+  const F = fakeGL([960, 540], { linkFails: true }), sc = S.createScene();
+  await quiet(async () => { sc.init(F.gl, opts); for (let i = 0; i < 10; i++) await tick(); });
+  for (let i = 0; i < 3; i++) assert.throws(() => draw(sc, 1), /shader/, `frame ${i + 1} throws`);
+  sc.dispose(); clean(F, 'after the failed link');
+  const G = fakeGL(), again = S.createScene(); await start(again, G.gl); assert.doesNotThrow(() => draw(again, 2), 'a new init on a good context draws'); again.dispose();
+});
+test('43 the small things: no intensity or opacity the host never sends, a HUD before frame 1, one trigger envelope per trigger', async () => {
+  assert.equal(S.intensityOf, undefined); assert.ok(!S.MACROS.some(m => m.name === 'intensity'));
+  const src = fs.readFileSync(new URL('../../../experiments/43-shape-shifter-three.mjs', import.meta.url), 'utf8');
+  assert.ok(!/ctl\.(intensity|opacity)/.test(src), 'reads neither ctl.intensity nor ctl.opacity');
+  assert.equal(S.HOST.hud({}, null), ''); assert.equal(S.HOST.hud(undefined, undefined), '');
+  const F = fakeGL(), sc = S.createScene(); await start(sc, F.gl);
+  assert.equal(sc.qa.triggerEnv.length, S.TRIGGERS.length);
+  draw(sc, 1); assert.match(S.HOST.hud(sc.qa.metrics, sc.qa.view), /sphere .* porcelain/);
+  sc.dispose();
 });

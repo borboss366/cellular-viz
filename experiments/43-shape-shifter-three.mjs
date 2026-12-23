@@ -26,7 +26,7 @@ import {
   BufferGeometry, Float32BufferAttribute, PlaneGeometry, BoxGeometry, SphereGeometry,
   MeshPhysicalMaterial, MeshDepthMaterial, MeshBasicMaterial, ShaderMaterial, DirectionalLight, HemisphereLight, PMREMGenerator,
   Color, Vector2, Vector3, Vector4, ACESFilmicToneMapping, NoToneMapping, SRGBColorSpace, NoColorSpace, PCFShadowMap, RGBADepthPacking, HalfFloatType,
-  UnsignedByteType, AdditiveBlending, DoubleSide, BackSide, RGBAFormat, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, REVISION,
+  UnsignedByteType, AdditiveBlending, FrontSide, DoubleSide, BackSide, RGBAFormat, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, REVISION,
 } from './vendor/three.module.js';
 import * as M from './43-shape-shifter-three-math.mjs';
 
@@ -187,10 +187,14 @@ vec3 placeVertex(out float bad) {
 // the mesh: every part a grid over (u, v)
 export function skinGeometry() {
   const aP = [], idx = [];
+  // every part wound outward (counter-clockwise seen from outside), so the skin draws single-sided (FrontSide). The
+  // order (a, b, a+1) gives dv x du: outward for the ballDir parts (body 0, cap 3, knob 5); inward, so flipped, for the
+  // handles' tubes (2: du x dv is outward, n = u x v for every handle), the capsules (4 spout, 6 bar: their basis is
+  // mirrored) and the cup's inside (1: a ray out of the hollow, so it faces into the wall). Checked in stills (#574)
   const grid = (nu, nv, part, i) => {
-    const o = aP.length / 4;
+    const o = aP.length / 4, flip = part === 1 || part === 2 || part === 4 || part === 6;
     for (let y = 0; y <= nv; y++) for (let x = 0; x <= nu; x++) aP.push(x / nu, y / nv, part, i);
-    for (let y = 0; y < nv; y++) for (let x = 0; x < nu; x++) { const a = o + y * (nu + 1) + x, b = a + nu + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
+    for (let y = 0; y < nv; y++) for (let x = 0; x < nu; x++) { const a = o + y * (nu + 1) + x, b = a + nu + 1; if (flip) idx.push(a, a + 1, b, a + 1, b + 1, b); else idx.push(a, b, a + 1, a + 1, b, b + 1); }
   };
   grid(180, 130, 0, 0); grid(120, 72, 1, 0);
   for (let i = 0; i < 3; i++) grid(i === 0 ? 360 : 200, 22, 2, i);
@@ -372,7 +376,7 @@ varying vec2 vUv;
 ${NOISE}
 void main() {
   vec3 c = texture2D(tScene, vUv).rgb + texture2D(tGlow, vUv).rgb * 0.26;
-  c *= mix(1.0, 0.12, smoothstep(0.5, 1.05, length(vUv - 0.5) * 1.42));
+  c *= mix(1.0, 0.0, smoothstep(0.5, 1.0, length(vUv - 0.5) * 1.42));   // the corners (d = 1) go to true black, as 42's
   gl_FragColor = vec4(c * uFade, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -408,7 +412,7 @@ export function trackGL(gl) {
 export function createScene() {
   let gl = null, R3 = null, W = 0, H_ = 0, scale = 0.5, target = null, glow = [], targetScale = 0, floatOk = false, tilesFloat = false, ready = false, readyAt = null, B = null, frames = 0, failed = null, tracked = null, leftAtDispose = 0, generation = 0;
   const step = M.createStepper();
-  const qa = { view: null, metrics: {}, triggerLog: [], triggerEnv: [0, 0, 0, 0] };
+  const qa = { view: null, metrics: {}, triggerLog: [], triggerEnv: TRIGGERS.map(() => 0) };
 
   function build(seed) {
     const own = [], keep = x => (own.push(x), x);
@@ -439,7 +443,7 @@ export function createScene() {
     U.tSkin.value = tiles.texture;
 
     const scene = new Scene(), camera = new PerspectiveCamera(38, 16 / 9, 0.02, 40);
-    const mat = keep(new MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08, side: DoubleSide }));
+    const mat = keep(new MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08, side: FrontSide, shadowSide: FrontSide }));   // the skin is wound outward: one side, lit from outside
     mat.onBeforeCompile = s => {
       Object.assign(s.uniforms, U);
       s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${SDF}\n${VERT}`)
@@ -463,7 +467,7 @@ export function createScene() {
         .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n  material.clearcoat *= sk.coat;')
         .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= aoF; reflectedLight.indirectSpecular *= mix(aoF, 1.0, 0.25); reflectedLight.directDiffuse *= mix(1.0, aoF, 0.5); clearcoatSpecularIndirect *= mix(aoF, 1.0, 0.25);');
     };
-    const depthMat = keep(new MeshDepthMaterial({ depthPacking: RGBADepthPacking, side: DoubleSide }));
+    const depthMat = keep(new MeshDepthMaterial({ depthPacking: RGBADepthPacking, side: FrontSide }));   // three draws it with mat.shadowSide
     depthMat.onBeforeCompile = s => {
       Object.assign(s.uniforms, U);
       s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${SDF}\n${VERT}`).replace('#include <begin_vertex>', 'vec3 transformed = placeVertex(vBad); vP = transformed;');
@@ -584,7 +588,8 @@ export function createScene() {
   const _f = new Vector3(), _r = new Vector3(), _u = new Vector3();
   function frame({ t, beats, controls: ctl = {}, now = 0, kicks, beatWeight, energy }) {
     if (!R3) return;
-    if (failed || !target) { const f = failed || '43 shape shifter three: no render target'; failed = null; throw new Error(f); }
+    // kept, not cleared: every frame throws until a new init, so panic.js sees the errors in a row and calms the slot
+    if (failed || !target) throw new Error(failed || '43 shape shifter three: no render target');
     const F = step.step({ t, beats, controls: ctl, now, kicks, beatWeight, energy }), S = F.S, U = B.U, tm = F.t % 3600;
     const val = (n, d) => (Number.isFinite(ctl[n]) ? ctl[n] : d);
     // the shape
@@ -617,8 +622,8 @@ export function createScene() {
       let src = target;
       glow.forEach((g, i) => { B.down.u.tIn.value = src.texture; B.down.u.uPx.value.set(0.5 / src.width, 0.5 / src.height); B.down.u.uFirst.value = i ? 0 : 1; run(B.down, g); src = g; });
       for (let i = glow.length - 1; i > 0; i--) { B.up.u.tIn.value = glow[i].texture; B.up.u.uPx.value.set(1 / glow[i].width, 1 / glow[i].height); run(B.up, glow[i - 1]); }
-      const u = B.fin.u; u.tScene.value = target.texture; u.tGlow.value = glow[0].texture; u.uFade.value = Math.min(1, Math.max(0, (F.t - readyAt) / 0.5)) ** 2 * (ctl.opacity ?? 1); u.uFrame.value = frames % 1024;
-      R3.toneMappingExposure = 1.05 * (ctl.intensity ?? 1); run(B.fin, null);
+      const u = B.fin.u; u.tScene.value = target.texture; u.tGlow.value = glow[0].texture; u.uFade.value = Math.min(1, Math.max(0, (F.t - readyAt) / 0.5)) ** 2; u.uFrame.value = frames % 1024;
+      R3.toneMappingExposure = 1.05; run(B.fin, null);
       qa.view = { ...qa.view, calls, triangles: tris };
     }
     frames++;
@@ -671,7 +676,6 @@ export const DETAIL = [
   { name: 'seed', type: 'long', default: 1, min: 1, max: 1e6 },
   { name: 'renderScale', type: 'float', default: 0.5, min: 0.25, max: 1 },
 ];
-export const intensityOf = m => 0.6 + 0.8 * Math.max(0, Math.min(1, m));
 const scene = createScene();
 export default {
   ...scene,
@@ -685,7 +689,8 @@ export const HOST = {
   drop: [16, 0], lanes: ['kick'], knobs: { pace: 2, relief: 3, colour: 4 }, macroAliases: MACROS.map(m => m.name),
   detail: [['renderScale', 0.25, 1, 0.5, 'real']],
   set(name, on, s) { if (name !== 'hold') return false; s.setHold(on); return true; },
-  hud: (m, v) => ` · ${m.shape}${m.next ? ' → ' + m.next : ''} · ${m.genus} hole${m.genus === 1 ? '' : 's'} · ${m.skin} · every ${m.pace} beats${m.hold ? ' · held' : ''} · ${v.palette}`,
+  // before the first frame there are no metrics or view yet: an empty middle, not 'undefined'
+  hud: (m, v) => (!m || !v || m.shape === undefined ? '' : ` · ${m.shape}${m.next ? ' → ' + m.next : ''} · ${m.genus} hole${m.genus === 1 ? '' : 's'} · ${m.skin} · every ${m.pace} beats${m.hold ? ' · held' : ''} · ${v.palette}`),
   qa: ({ S, params, state }) => ({
     get shifter() { const m = S.metrics || {}, v = S.view || {}; return { ...m, render: v.render, palette: v.palette, three: v.three, calls: v.calls, triangles: v.triangles, controls: state.ctlNow,
       knobs: { beat: params.beatKnob, pace: params.paceKnob, relief: params.reliefKnob, colour: params.colourKnob } }; },
