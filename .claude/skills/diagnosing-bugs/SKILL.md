@@ -143,7 +143,7 @@ Required before declaring done:
 
 ## In this repo (cellular-viz)
 
-Adopted on 7 Dec on the user's word. Use it for anything broken, slow, or "sluggish", on either team. The fix of the
+Adopted on 7 Dec on the user's word. Use it for anything broken, slow, or "sluggish". The fix of the
 stage monitor's cost (#448) is the house example: one part switched off at a time, the GPU thread's busy time as the
 signal, a table before and after.
 
@@ -166,7 +166,7 @@ first get as far as you can without him, and bring one script, not a conversatio
 
 **House rules that still bind while you debug:**
 
-- Stay in your team's files (`docs/TEAMS.md`). If the cause is in the other team's file, the finding goes to them
+- Stay in the files your task names. If the cause is in a file another session is working on, the finding goes to it
   with your loop; you do not patch it.
 - A fix never dims or slows a scene to make a number pass (the scene skill).
 - Logs, recordings and captures stay outside the repo. No track, artist or people's names in anything committed.

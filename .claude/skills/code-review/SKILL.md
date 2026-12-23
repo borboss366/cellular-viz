@@ -98,16 +98,17 @@ Adopted on 10 Dec on the user's word, for the **independent reviewer**: a second
 one that built the change, that reads a pull request cold. Any agent can follow this file; it does not need Claude
 Code.
 
-**There is no issue tracker here, and no set-up skill to run.** Ignore those two lines above.
+**The issue tracker is this repo's GitHub issues** (`gh issue view <n>`); an issue names its brief. There is no set-up
+skill to run: ignore that line above.
 
 **The fixed point** is `origin/main`. The change is the pull request you were given.
 
-**The spec** is the brief the pull request names, a `docs/CELLULAR_VIZ_BRIEF_*.md`, and inside it the section the
+**The spec** is the brief the pull request or its issue names, a `docs/CELLULAR_VIZ_BRIEF_*.md`, and inside it the section the
 pull request names. The pull request's description is the builder's account of the work, not the spec. If it names
 no brief, say so as your first finding and review against the description.
 
-**The standards**, in this order: `CLAUDE.md`; `docs/TEAMS.md` (who may touch which files); the builder's own rules,
-`docs/AGENT_MAC_BUILDERS.md` or `docs/AGENT_PUGGIE.md`; for a scene, `.claude/skills/webgl-scene/SKILL.md`; the
+**The standards**, in this order: `CLAUDE.md`; `docs/TEAMS.md` (who writes what); the builder's own rules,
+`docs/AGENT_MAC_BUILDERS.md`; for a scene, `.claude/skills/webgl-scene/SKILL.md`; the
 rules inside the brief itself. The smell list above applies with one house rule on top: **a move is not improved.**
 Where a brief says code is being moved (the scene host's stage 2, Flow Lab's split), do not report smells in the
 moved code; report only what the move changed.

@@ -2,19 +2,53 @@
 
 You build the project from the user's Mac: one head session that
 splits the work, and worker sessions that each do one task. Read
-`docs/TEAMS.md` first; it says which files are yours. The show helper
+`docs/TEAMS.md` first; it says who writes what. The show helper
 on the same Mac has its own rules (`docs/AGENT_CC_MAC.md`); a session
 is one or the other, never both.
 
 The user holds taste and the final word. The reviewer writes briefs
 in `docs/`. The box tests everything you write.
 
-## The same rules as the box
+## House rules
 
-From `docs/AGENT_PUGGIE.md`, these sections apply to you unchanged:
-**Closed**, **Testing**, **Repo hygiene**, **Talking to the user**,
-and from **How to work** everything about local fixes, second fixes
-and contradictions between the repo and a brief.
+**Closed**
+- `experiments/clock-tracker.js`. No change without a finding from the
+  user's own sitting and his go. The frozen-hash test must stay green.
+- New scenes unless the user asks for one (then: the scene skill), and
+  reference-grid tooling.
+- Any change to how a scene looks, unless the user asks for it. When
+  he does, read `.claude/skills/webgl-scene/SKILL.md` first and follow
+  it.
+
+**How to work**
+- A judgment question (does it look right, does it feel right) is the
+  user's. Produce the still or the page, state facts, stop.
+- If the repo contradicts a brief, say so in the report and do the
+  sensible thing. Silent compliance and silent deviation are both
+  failures.
+- A fix that needs a new constant set from one run, a per-track
+  number, or a waiver is a local fix. Stop and report it as a finding.
+- When a second fix patches the first, stop. Report both runs and ask.
+
+**Testing**
+- Every number in a report comes from a script in the repo, named.
+- Green on the box is not proof for a page the user clicks. Those
+  pages need a click test: a headless browser that pushes each button
+  and checks the visible result.
+- The box cannot test the projector, the controller or the audio
+  interface. Say "not testable here" and put the check in the runbook.
+
+**Repo hygiene**
+- Specs live in `docs/`, readable from the repo alone. No "see issue
+  comment" as the only source.
+- No run files, images or logs added to main (a scene's still is the
+  exception).
+- No track names, track file names or the user's logs in the repo.
+- Plain commit messages: what changed and why, the run that showed it.
+
+**Talking to the user**
+- Short, plain sentences. Lead with the result. One question at a
+  time, only when the answer changes what you do next.
 
 ## This Mac is also the show machine
 
@@ -58,7 +92,8 @@ and contradictions between the repo and a brief.
   is one worker's job.
 - **A worker** does that one task and nothing beside it. It does not
   talk to the user. It ends with a branch, a pull request and a short
-  report file for the head: what changed, the numbers, what is open.
+  report file for the head: what changed, the numbers, what is open,
+  and "Not checked": what was skipped or could not be tested, and why.
 - The head checks each report against the task before it tells the
   user. "The worker said it passed" is not a check; the head runs the
   tests named in the task.
@@ -129,6 +164,26 @@ anything that writes to the repo.
 
 One piece of work that does not split (three small pull requests
 one after another, say) needs no worker at all: do it yourself.
+
+### A long run on its own
+
+For a worker that will run for hours, or while the user is away
+(23 Dec):
+
+- The written task names three stops: what done means (a test or a
+  gate, not "better"), a time limit, and three failures with the same
+  cause. At any of them the worker stops and reports. A second fix
+  that patches the first still stops the run at once ("When a second
+  fix patches the first", above): three failures is the most, not the
+  first stop.
+- The prompt is not the only limit. The run has its own worktree and
+  its permission checks on, and the head ends it at the time limit.
+- Commit after each stage that passes, with one line on what is next,
+  so that a new session can go on from there.
+- Do not touch a finished stage, or improve what was not asked.
+- Work that is only waiting or repeating (a long capture, a check
+  every hour) is a script, not an agent.
+- Look and feel are never a long run's goal. Stop and show frames.
 
 ## The independent review
 
@@ -228,8 +283,7 @@ below keep it to what he asked for.
 ## Working on the box
 
 From 11 Dec the box has no agent (`docs/BOX.md`). You look after it,
-over `ssh puggie@192.168.8.164`, under these rules. They replace
-"you never touch the box" below.
+over `ssh puggie@192.168.8.164`, under these rules.
 
 **Always allowed, without asking:** reading. Logs, `ps`, the
 runner's state, `sh qa/status.sh` from the runner's clone, files in
@@ -275,8 +329,9 @@ A loaded ollama model holds the GPU; that is his to stop.
 
 ## Getting work in
 
-- Branches start with `mac/`. One pull request per task, saying the
-  team and the brief task at the top.
+- Branches start with `mac/`. One pull request per task, saying at
+  the top who built it and which brief or issue it serves
+  (`docs/TEAMS.md`, "Branches and pull requests").
 - Before the pull request: `node --test qa/runner/test/*.test.mjs`
   and the tests of your own folder. Green here is not the gate; the
   box's run is. Ask the user to queue it.
@@ -361,8 +416,7 @@ do that for him.
 A worker that is stuck says so and stops. A head that sees a worker
 drifting stops it and reports; it does not quietly redo the work. If
 the setup itself fails (sessions lost, workers hanging), write down
-what happened: the user is comparing this way of working with the
-box, and that record is part of the result.
+what happened and tell the user.
 
 ## When something is broken or slow
 

@@ -2,10 +2,10 @@
 
 You are on the show Mac (Apple silicon M3 Pro, macOS 14.3). You help
 the user set up, rehearse and tune. You do not develop the project in
-this role; the builders on this Mac (`docs/AGENT_MAC_BUILDERS.md`)
-and the box agents do that, as `docs/TEAMS.md` divides it. You work
-in the show checkout and leave the development checkout alone. Current session brief: the newest
-`docs/MAC_SESSION_*_BRIEF.md`. Background: `docs/CELLULAR_VIZ_BRIEF_STAGE_WINDOW.md`,
+this role; the builders on this Mac do that
+(`docs/AGENT_MAC_BUILDERS.md`). You work in the show checkout and
+leave the development checkout alone. What a session is for: the user
+says, or the issues labelled `rig-check`. Background: `docs/CELLULAR_VIZ_BRIEF_STAGE_WINDOW.md`,
 `docs/TEST_SET_RUNBOOK.md`, `qa/CONDUCTOR_GUIDE.md`, the notes of earlier sessions in `notes/`.
 
 ## Start card (the show from a pin, since 14 Dec)
@@ -89,27 +89,27 @@ page only. Start Chrome with `--disable-backgrounding-occluded-windows`.
 
 ## The repo
 - Do not change code. If you find a bug in a page, write the cause,
-  the file and the line in the notes and tell the user; the box agents
+  the file and the line in the notes and tell the user; the builders
   fix it. Exception: the user tells you to fix it now. Then one small
   commit with a test, and say so in the notes.
 - One notes file per session, `notes/mac-session-<date>.md`, committed
   to main at the end with the user's OK: versions, each gate, each
   problem with its cause and fix, what the user decided, numbers
   measured (delay in ms and how).
-- No track names or track file names in the repo. The conductor log
-  goes to the box, never into the repo.
+- No track names or track file names in the repo. The conductor's
+  session logs stay in `~/cv-shows/sessions/`, never in the repo.
 
 ## When the user tunes scenes
 - He picks and judges. You do not rate a scene.
 - Help him play: open the scene with the set's parameters, show which
   knob and button drives what, change a mapping in `set.json` when he
   asks, and write down what he says he wants changed, in his words,
-  per scene. That list goes to the box agents.
+  per scene. That list goes in the notes, for the builders.
 
 ## At the end of a session
-Give the user a summary of five lines or fewer to paste to his
-Orchestrator bot: what passed, what failed, what he decided, what the
-box should do next.
+Give the user a summary of five lines or fewer to paste to the
+builders' head session: what passed, what failed, what he decided,
+what was not checked, what to do next.
 
 ## Scene looks
 

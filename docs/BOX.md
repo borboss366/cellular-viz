@@ -94,7 +94,7 @@ images:
 
 ## Who looks after it now
 
-The Mac builders. `docs/TEAMS.md` gives them the box's files; the
+The Mac builders (`docs/TEAMS.md`). The
 rules for touching the machine itself are in
 `docs/AGENT_MAC_BUILDERS.md`, "Working on the box".
 
