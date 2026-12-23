@@ -127,15 +127,17 @@ the newest scene.
 
 ## 3. Where it is shown (this changes what looks good)
 
-- The window is captured at **960×540** and scaled up. Detail finer
-  than two pixels turns to shimmer. Lines and points need real width.
+- The stage window fills the projector (1920×1080); nothing captures
+  it since 13 Dec. Many scenes draw at half render scale, so at
+  **960×540**, and are scaled up. Detail finer
+  than two of those pixels turns to shimmer. Lines and points need real width.
 - **Dark, never empty.** A scene must hold the wall by itself: most
   of the frame carries something, even if faint and slow. Large
   areas of plain black read as "empty" (the guest DJ, 22 Nov). Keep
   the darkest parts truly black and free of grey haze, so a second
   scene can still be faded over it; the user crossfades two slots
   more often than he stacks them.
-- Eight bits per channel through capture: dark gradients band. Dither
+- Eight bits per channel on the canvas: dark gradients band. Dither
   the final colour (noise of ±0.5/255).
 - Two scenes run at once in the stage window, on one GPU. Halve
   the resolution of expensive passes first.
@@ -231,12 +233,15 @@ Add to this list only what a viewer actually said, with the date.
 
 ## 5. The look loop (do this before asking for review)
 
-1. Ask the box for a strip with the fixed strip script (`qa/strip.mjs`,
-   trial brief, task 0; not built yet on 26 Nov): one contact sheet at 960×540 with 8 frames across one bar
-   with the clock locked, 4 frames in no-beat mode, and 1 frame at
-   each end of every knob. You cannot run arbitrary scripts on the
-   box; this one is the way. If the strip script is not there, say so
-   in the PR and stop the loop. Do not pretend to have looked.
+1. Make a strip: one contact sheet at 960×540 a frame, with 8 frames
+   across one bar with the clock locked, 4 frames in no-beat mode, and
+   1 frame at each end of every knob. There is no tool for it yet
+   (`qa/strip.mjs`, planned in November, was never built): take the
+   frames in your own muted headless Chrome over this checkout, as
+   `tools/scene-stills.mjs` does, and put the sheet in `out/`. If you
+   have no browser, say so in the PR and stop the loop. Do not pretend
+   to have looked. Stills do not show motion: say so, and leave the
+   beat to the clock's checks and the user.
 2. **Look at the images yourself** and answer in writing:
    - Is there one place the eye goes?
    - Are there true blacks and only a few highlights, or grey mush?

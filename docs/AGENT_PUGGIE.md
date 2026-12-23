@@ -1,6 +1,7 @@
 > **Retired on 11 Dec.** The user stopped using the box's agents; the
 > box is a test machine with no agent (`docs/BOX.md`, `docs/TEAMS.md`).
-> This page is kept for history. If you are an agent on the box and
+> This page is kept for history; the rules still in force moved to
+> `docs/AGENT_MAC_BUILDERS.md` on 23 Dec. If you are an agent on the box and
 > read this: your one remaining task is the hand-over at the end of
 > `docs/BOX.md`. Start nothing else.
 

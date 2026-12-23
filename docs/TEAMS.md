@@ -1,93 +1,40 @@
-# One team and a test machine (was: two teams, one repo)
+# One team and a test machine
 
-## From 11 Dec
+One team writes to this repo: Claude Code sessions on the Mac under
+herdr-core, steered from the desk and from the phones. The owner
+(reviewer) writes briefs; the user holds taste and merges. The box is
+a test machine with no agent (`docs/BOX.md`).
 
-**The user stopped using Puggie's agents.** There is one team now:
-Claude Code sessions on the Mac under herdr-core, steered from the
-desk and from the phones, with the owner (reviewer) writing briefs.
-The box stays as a test machine with no agent: `docs/BOX.md`.
-
-What that changes on this page:
-
-- **Every file the table below gives to "Box" is the builders'.**
-  One team, so the rule "do not change the other team's file" has
-  nothing left to guard. What replaces it: a change under
-  `qa/runner/`, to a `qa/check-*.mjs` or to a box script is proven
-  by the box's own run on that pull request, and reaches the box
-  only by `update-runner` after the merge
-  (`docs/AGENT_MAC_BUILDERS.md`, "Working on the box").
-- **The gate does not change.** Every pull request still gets the
-  box's run before the user merges it, and nobody merges their own
-  work.
-- **The test set's merge-by-itself still happens**; it is the
-  runner's script, not an agent.
-- Tasks listed below under the box's name are nobody's until the
-  owner or the user names them again. None is picked up unasked.
-- Where this page says "ask the Orchestrator" or "hand over to the
-  box", read "do it under the rules for working on the box, or ask
-  the user".
-
-The rest of this page is kept as written on 27 Nov, for the reasons
-behind the rules.
-
----
-
-# Two teams, one repo (27 Nov)
-
-Owner, 27 Nov. The user is moving the main coding to Claude Code on
-his Mac (several sessions run side by side under herdr) and keeping
-Puggie's agents on the box for testing and non-critical work. This
-page says who owns what, so the two teams do not write over each
-other. It applies from the day this file is merged.
+Until 11 Dec there were two teams, and this page said which files
+belonged to which. That page, with its reasons, is
+`docs/done/TEAMS_TWO_TEAMS.md`. Where a rule below says "Box" or "the
+other team", it is the builders' job now.
 
 ## The one rule that makes it safe
 
 **Every pull request gets the box's QA run before it is merged,
-whoever wrote it.** The box is the gate for both teams. Nobody merges
-their own work; the user merges.
+whoever wrote it.** Nobody merges their own work; the user merges.
+The one exception is the test set, below: the runner's script merges
+a passing new scene, never an agent.
 
-## Who owns what
+## Who writes what
 
-| Area | Owner |
+| Area | Who |
 |---|---|
-| `beatd/` (the beat sources service and its plug-ins) | Mac builders |
-| `experiments/clock.js`, `shared-link.js`, the conductor page, the controller code | Mac builders |
-| Scenes, the scene kit, `experiments/slot.*`, `set.json` | Mac builders |
-| `qa/conduct-serve.mjs`, `qa/beat-relay.mjs` | Mac builders |
-| The QA runner, its checks and scripts (`qa/runner/`, `qa/check-*.mjs`, `qa/strip.mjs`, `qa/bakeoff*`) | Box |
-| Scorers and reference tools (`qa/conduct-score.mjs`, `qa/ref-beats*`) | Box |
-| The box's services (its runner, its conduct-serve, the private data folder) | Box |
-| `tools/` start and check scripts | whoever the brief names |
-| `docs/` briefs | the owner (reviewer) |
-| Runbooks and guides in `docs/` | the team that built the thing described |
-| `notes/` session notes | the show helper on the Mac |
+| Code, scenes, the runner and its checks | the builders |
+| Runbooks and guides in `docs/` | the builders, for what they built |
+| Briefs in `docs/` | the owner (reviewer) |
+| Session notes in `notes/` | the show helper on the Mac |
 | `experiments/clock-tracker.js` | nobody; closed |
 
-- A file has one owner. To change a file you do not own, ask its
-  owner through the user, or hand over a finding. A test for your own
-  change may live under `qa/runner/test/`; that is not a change to
-  the runner.
-- **A task already started stays with the team that started it,**
-  whatever the table says. Nothing is taken over half-done.
-- Each brief names the owner of each task. A task with no owner named
-  is not started; ask.
-
-## Open work, by owner (27 Nov)
-
-| Work | Owner |
-|---|---|
-| Beat sources, task 1: the comparison on recordings (#322) | Box |
-| Beat sources, task 2: `beatd` skeleton and tracker plug-ins | Mac builders |
-| Beat sources, task 3: the `ext` source and the conductor rows | Mac builders |
-| Beat sources, task 4: scorer | Box |
-| Beat sources, task 4: delay per source, CPU on the Mac | Mac session |
-| Beat server, task 7: the show runs from the Mac | the team that has started it; else Mac builders |
-| The beat and level row (check-pulse as a gate) | Box |
-| The strip script for the look loop | Box |
-| Automatic calibration | Mac builders, tests on the box |
-| Filling the empty scenes, a backdrop layer | Mac builders, with the scene skill |
-| Owner's brief: scene kit | Mac builders |
-| Owner's brief: click tests, run files off main, truth in docs | Box |
+- Two sessions never work on the same file at the same time. Look at
+  the open pull requests first.
+- A change under `qa/runner/`, to a `qa/check-*.mjs` or to a box
+  script is proven by the box's own run on that pull request. It
+  reaches the box only by `update-runner` after the merge
+  (`docs/AGENT_MAC_BUILDERS.md`, "Working on the box").
+- Old briefs give tasks to "the box" or to an agent by name. None of
+  those is picked up unasked; the open list is the repo's issues.
 
 ## The test set: the one case that merges by itself (29 Nov)
 
@@ -118,13 +65,12 @@ is merged by the box after its PASS, and listed in
 
 ## Branches and pull requests
 
-- Mac builders' branches start with `mac/`. The box keeps its names.
-- A PR says at the top which team wrote it and which brief task it
-  serves.
-- Either team asks for the box's test by putting the label on its own
-  pull request (`runner-test`, or `qa-ready` with an experiment
-  file). That is the only way the Mac team touches the box. Nobody
-  removes another team's label.
+- Branches start with `mac/`; a cloud session's start with `claude/`.
+- A pull request says at the top who built it and which brief or
+  issue it serves.
+- The box's test is asked for with a label on the pull request:
+  `runner-test`, or `qa-ready` with an experiment file. Nobody takes
+  a label off another session's pull request.
 
 ## Testing: who proves what (added 28 Nov)
 
@@ -209,18 +155,3 @@ no merge**, for both teams and for the user.
 one tracker's silence gate drops most beats on it (28 Nov, the aubio
 pin). The shared click track gets a low noise floor, the same for
 every tracker. No tracker's settings are changed to suit a signal.
-
-## What does not change for the box
-
-Its agents, its runner, its services and its rules
-(`docs/AGENT_PUGGIE.md`) stay as they are. It loses no access. It
-gains pull requests it did not write, to test like any other.
-
-## The first step, and when to widen
-
-The Mac builders start with one job: the `beatd` skeleton and its
-plug-ins (a new folder, nothing shared). After it, the user compares
-the two ways of working on three points: did it stay up, how long did
-it take, how much of his attention did it need. The table above is
-the plan if that goes well; if it does not, work goes back to the box
-task by task.
