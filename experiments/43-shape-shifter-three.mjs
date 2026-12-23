@@ -43,6 +43,7 @@ uniform float uRingK[4];
 uniform vec2 uWave;        // depth of the ripples, breath
 uniform vec4 uSq;          // squash: 1/sx, 1/sy, 1/sz, min scale
 uniform vec3 uCenter;
+uniform int uZero;         // 0: a loop that starts at it is not unrolled, so the field is compiled once in it, not once a tap (the start-up stall)
 const float THICK = ${M.THICK.toFixed(2)}, SPR = ${M.SPR.toFixed(2)};
 #ifndef PI
 #define PI 3.14159265359
@@ -115,9 +116,12 @@ float sdf(vec3 p0) {
 }
 // value and gradient from four taps
 vec4 field(vec3 p, float e) {
-  const vec2 k = vec2(1.0, -1.0);
-  float a = sdf(p + k.xyy * e), b = sdf(p + k.yyx * e), c = sdf(p + k.yxy * e), d = sdf(p + k.xxx * e);
-  return vec4((k.xyy * a + k.yyx * b + k.yxy * c + k.xxx * d) / (4.0 * e), 0.25 * (a + b + c + d));
+  vec4 g = vec4(0.0);
+  for (int i = uZero; i < 4; i++) {
+    vec3 k = i == 0 ? vec3(1.0, -1.0, -1.0) : i == 1 ? vec3(-1.0, -1.0, 1.0) : i == 2 ? vec3(-1.0, 1.0, -1.0) : vec3(1.0);
+    float a = sdf(p + k * e); g += vec4(k * a, a);
+  }
+  return g * vec4(vec3(1.0 / (4.0 * e)), 0.25);
 }`;
 const VERT = `
 attribute vec4 aP;   // u, v (0..1), part, handle
@@ -210,7 +214,7 @@ export function skinGeometry() {
 const QUAD_VS = `varying vec2 vUv;
 void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 // out: height, its slope along u and v (half = flat), mask
-const TILE_FS = `uniform int uKind;
+const TILE_FS = `uniform int uKind, uZero;
 uniform float uSeed;
 varying vec2 vUv;
 // Dave Hoskins' hashes (no sin: the same on every GPU), on a lattice that wraps
@@ -267,8 +271,11 @@ vec2 tile(vec2 x) {   // height, mask
 }
 void main() {
   float e = 1.0 / ${TILE}.0;
-  vec2 c = tile(vUv);
-  float hx = tile(vUv + vec2(e, 0.0)).x - tile(vUv - vec2(e, 0.0)).x, hy = tile(vUv + vec2(0.0, e)).x - tile(vUv - vec2(0.0, e)).x;
+  vec2 c = vec2(0.0); float hx = 0.0, hy = 0.0;
+  for (int i = uZero; i < 5; i++) {   // the middle, then its four neighbours for the slope
+    vec2 o = i == 1 ? vec2(e, 0.0) : i == 2 ? vec2(-e, 0.0) : i == 3 ? vec2(0.0, e) : i == 4 ? vec2(0.0, -e) : vec2(0.0), h = tile(vUv + o);
+    if (i == 0) c = h; else if (i < 3) hx += i == 1 ? h.x : -h.x; else hy += i == 3 ? h.x : -h.x;
+  }
   gl_FragColor = vec4(c.x, 0.5 + vec2(hx, hy) / (2.0 * e) / 48.0, c.y);
 }`;
 
@@ -320,10 +327,11 @@ Skin skinOf(int id, vec3 p, vec3 n, vec3 v) {
 }
 Skin skinAt(vec3 p, vec3 n, vec3 v) {
   int a = int(uSkinMix.x + 0.5), b = int(uSkinMix.y + 0.5);
-  if (a == b || uSkinMix.z >= 1.0) return skinOf(b, p, n, v);
+  bool still = a == b || uSkinMix.z >= 1.0;
   // one texture eats into the other from below, along a wavy front that glows a little
   float edge = p.y * 0.55 + 0.10 * sin(p.x * 7.0 + p.z * 5.0) + 0.07 * sin(p.z * 11.0 - p.x * 6.0), front = mix(-1.05, 1.05, uSkinMix.z), k = smoothstep(-0.03, 0.03, front - edge);
-  Skin s; if (k < 0.5) s = skinOf(a, p, n, v); else s = skinOf(b, p, n, v);
+  Skin s = skinOf(!still && k < 0.5 ? a : b, p, n, v);
+  if (still) return s;
   s.emi += uColC * exp(-abs(front - edge) * 45.0) * 1.6;
   return s;
 }`;
@@ -418,7 +426,7 @@ export function createScene() {
     const own = [], keep = x => (own.push(x), x);
     const U = {   // shared by the material and its shadow
       uB: { value: new Float32Array(15) }, uHc: { value: vec4s(3) }, uHu: { value: vec4s(3) }, uHv: { value: vec4s(3) }, uHn: { value: vec4s(3) }, uHx: { value: vec4s(3) },
-      uRing: { value: vec4s(4) }, uRingK: { value: new Float32Array(4) }, uWave: { value: new Vector2() }, uSq: { value: new Vector4(1, 1, 1, 1) }, uCenter: { value: new Vector3() },
+      uRing: { value: vec4s(4) }, uRingK: { value: new Float32Array(4) }, uWave: { value: new Vector2() }, uSq: { value: new Vector4(1, 1, 1, 1) }, uCenter: { value: new Vector3() }, uZero: { value: 0 },
       tSkin: { value: null }, uColA: { value: new Color() }, uColB: { value: new Color() }, uColC: { value: new Color() }, uSkinMix: { value: new Vector3() }, uLook: { value: new Vector4(1, 1.3, 1, 0) },
     };
     const quadGeo = keep(new PlaneGeometry(2, 2)), cam2 = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -437,7 +445,7 @@ export function createScene() {
     if (!tilesOk && tiles.texture.type === HalfFloatType) { tiles.dispose(); tiles = keep(makeTiles(UnsignedByteType)); tilesOk = complete(tiles); }
     if (!tilesOk) throw new Error(`43 shape shifter three: the ${TILE}x${TILE} 8-bit texture target is incomplete or was not made`);
     tilesFloat = tiles.texture.type === HalfFloatType;
-    const tilePass = pass(TILE_FS.replaceAll('PI', '3.14159265'), { uKind: { value: 0 }, uSeed: { value: seed % 97 } });
+    const tilePass = pass(TILE_FS.replaceAll('PI', '3.14159265'), { uKind: { value: 0 }, uZero: { value: 0 }, uSeed: { value: seed % 97 } });
     for (let i = 0; i < M.SKINS.length; i++) { tilePass.u.uKind.value = i; R3.setRenderTarget(tiles, i); R3.render(tilePass.scene, cam2); }
     R3.setRenderTarget(null);
     U.tSkin.value = tiles.texture;
@@ -457,7 +465,9 @@ export function createScene() {
   if (dot(nF, vF) < -0.12) discard;   // the back of a wall: the skin is closed, its front is somewhere else
   pF = uCenter + (pF - uCenter) * uSq.xyz;   // the texture is squashed with the shape
   Skin sk = skinAt(pF, nF, vF);
-  float aoF = clamp(0.25 + 0.75 * min(sdf(vP + nF * 0.06) / 0.06, sdf(vP + nF * 0.17) / 0.17), 0.12, 1.0) * sk.cav;`)
+  float aoF = 1e3;
+  for (int i = uZero; i < 2; i++) { float h = i == 0 ? 0.06 : 0.17; aoF = min(aoF, sdf(vP + nF * h) / h); }
+  aoF = clamp(0.25 + 0.75 * aoF, 0.12, 1.0) * sk.cav;`)
         .replace('#include <map_fragment>', 'diffuseColor.rgb = sk.alb;')
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = sk.rough;')
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = sk.metal;')
