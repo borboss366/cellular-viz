@@ -30,6 +30,9 @@ set -u
 # before; the comment's "- node:" line says which one ran.
 NODE_DIR=${TEST_PR_NODE_DIR:-$HOME/node-26}
 export PATH="$NODE_DIR/bin:$PATH"
+# The box's radeonsi compiles shaders synchronously for every Chrome the tests launch (#562; why: qa/runner/gpu.mjs,
+# SYNC_COMPILE): they all take the env of this script. A value already set wins (an A/B run). Only Mesa reads it.
+export radeonsi_sync_compile=${radeonsi_sync_compile:-true}
 NODE_LINE=$(node -e 'const v = process.versions.v8.split("."); console.log(process.version + " (V8 " + v[0] + "." + v[1] + ")")' 2>/dev/null)
 NODE_LINE=${NODE_LINE:-no node on the PATH}
 REPO=borboss366/cellular-viz

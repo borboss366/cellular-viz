@@ -14,6 +14,8 @@
 //   GPU_DRI, GPU_PROC  where the render nodes and processes are (default /dev/dri, /proc; tests point them at stubs)
 //   GPU_HOLDER_ALLOW process names that may hold a render node at any time (the desktop's compositor), comma list
 //   GPU_TAIL_SECS    seconds a finished job's processes get to let go of the render node before being killed (default 5)
+// Every job the runner spawns gets SYNC_COMPILE in its env (jobEnv, #562), and so does every Chrome it launches (they
+// all take { ...process.env }): see SYNC_COMPILE below.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -31,6 +33,21 @@ export const GPU = {
   tailSecs: Math.max(0, num('GPU_TAIL_SECS', 5)),
 };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// The box's driver (Mesa 22.3.6 radeonsi, AMD 780M, in cv-runner) compiles optimised shader variants on a background
+// thread and draws with a first, unoptimised variant until the optimised one is ready; which frames got which depends on
+// timing, and a simulation that feeds its own output back keeps the difference: one commit rendered two ways (#559).
+// Mesa's driconf option radeonsi_sync_compile, read from the env by the driver inside Chrome's GPU process, compiles
+// synchronously: #562's 20 runs of Flow Lab's browser net gave 35 cases not judged in 10 runs without it, 0 in 10 with
+// it (one outcome per case across all 10 Chromes), at no measurable cost. Only Mesa reads the variable: on the Mac
+// (Metal) and on SwiftShader it is inert. A non-empty value already in the env wins, so an A/B run can still switch it
+// off; an empty or missing one gets the default, as test-pr.sh's ${radeonsi_sync_compile:-true} and num() above do.
+export const SYNC_COMPILE = Object.freeze({ radeonsi_sync_compile: 'true' });
+export function jobEnv(base = process.env) {
+  const e = { ...base };
+  for (const [k, v] of Object.entries(SYNC_COMPILE)) if (e[k] === undefined || e[k] === '') e[k] = v;
+  return e;
+}
 
 export function readGpuBusy(file = GPU.file) {
   try { const v = parseFloat(fs.readFileSync(file, 'utf8')); return Number.isFinite(v) ? v : null; } catch { return null; }

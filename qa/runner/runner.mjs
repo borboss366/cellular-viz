@@ -28,7 +28,7 @@ import os from 'node:os';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { gpuGate, unlock as gpuUnlock, GPU, renderHolders, watchForeign, closeTail } from './gpu.mjs';
+import { gpuGate, unlock as gpuUnlock, GPU, renderHolders, watchForeign, closeTail, jobEnv } from './gpu.mjs';
 import { putJob, superseded, settleWaitMs } from './queue.mjs';
 import { loadFile, query as toQuery, readSets } from './experiment.mjs';
 import { historyEntry, commitPaths, reportFiles, buildDirs, messageFor } from './post.mjs';
@@ -109,7 +109,7 @@ let child = null;
 let trace = null;   // the commands of the running build, for its qa/history .sh
 function run(cmd, args, { cwd, timeoutMs = 10 * 60e3, quiet = false } = {}) {
   return new Promise(resolve => {
-    const p = spawn(cmd, args, { cwd, env: process.env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(cmd, args, { cwd, env: jobEnv(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });   // + radeonsi_sync_compile (#562, gpu.mjs)
     if (!quiet) child = p;
     if (trace) trace.push([cmd, args]);
     let out = '', err = '';
