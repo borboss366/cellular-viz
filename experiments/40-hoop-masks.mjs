@@ -442,19 +442,30 @@ export function createScene() {
     // each mask's life: a new life is a new mask (its sticks, eyes, mouth) painted all in its drop's colour
     // ?qaLifeAt= (a beat): every life held where it is at that beat, for stills of a drop, a bloom, a drip
     const lifeB = Number.isFinite(ctl.qaLifeAt) ? ctl.qaLifeAt : b;
-    // a new life gets its size and place first, clear of every mask on the wall now (M.placeLife)
-    // then it drifts from there (M.driftAt): its drift clock (tau) runs at the drift control's speed, from the seconds
-    // the life has had when it is placed; under ?qaLifeAt it is the life's own beat at this tempo, so a still is the
-    // same however long it is held
+    // a new life gets its size and place first, clear of every mask on the wall at its birth beat (M.placeLife), then it
+    // drifts from there (M.driftAt). Its drift clock (tau) moves with the life's own beat (the beats it has had, at this
+    // tempo, times the drift control): so a turn of the control changes the speed and never jumps the place, a seek in
+    // the life moves it by the seek, a still under ?qaLifeAt holds, and every frame rate gives the same clock
     const spb = 60 / (bpm > 0 ? bpm : 120), dMul = M.driftMul(ctl.drift);
-    const posOf = i => (st.place[i].vel ? M.driftAt(st.place[i], st.place[i].vel, st.place[i].tau) : { x: st.place[i].x, y: st.place[i].y });
+    const posAt = (i, tau) => (st.place[i].vel ? M.driftAt(st.place[i], st.place[i].vel, tau) : { x: st.place[i].x, y: st.place[i].y });
+    const L0s = st.masks.map(mk => M.lifeOf(lifeB, bpb, mk));
+    // first every life that goes on: its clock moves on
     st.masks.forEach((mk, i) => {
-      const L0 = M.lifeOf(lifeB, bpb, mk), g = L0.g;
-      if (g === st.place[i].g) { st.place[i].tau = Number.isFinite(ctl.qaLifeAt) ? L0.u * spb * dMul : st.place[i].tau + dt * dMul; return; }
-      const others = st.masks.filter((o, j) => j !== i && st.place[j].ok && st.place[j].g !== undefined && M.lifeOf(lifeB, bpb, { ...o, ...st.place[j] }).phase !== 'empty').map(o => ({ ...posOf(o.i), s: st.place[o.i].s }));
-      const pl = M.placeLife(st.seed, i, g, others);
-      st.place[i] = { ...pl, g, vel: M.driftOf(st.seed, i, g, pl.s), tau: L0.u * spb * dMul };
+      const P = st.place[i], u = L0s[i].u;
+      if (L0s[i].g === P.g) { P.tau += (u - P.u) * spb * dMul; P.u = u; }
     });
+    // then the new lives, each clear of the others where they were on its birth beat (not this frame's: that would
+    // depend on the frame rate)
+    st.masks.forEach((mk, i) => {
+      const L0 = L0s[i], g = L0.g;
+      if (g === st.place[i].g) return;
+      const back = L0.u * spb * dMul, born = lifeB - L0.u;
+      const others = st.masks.filter((o, j) => j !== i && st.place[j].ok && st.place[j].g !== undefined && M.lifeOf(born, bpb, { ...o, ...st.place[j] }).phase !== 'empty')
+        .map(o => ({ ...posAt(o.i, st.place[o.i].tau - back), s: st.place[o.i].s }));
+      const pl = M.placeLife(st.seed, i, g, others);
+      st.place[i] = { ...pl, g, vel: M.driftOf(st.seed, i, g, pl.s), u: L0.u, tau: L0.u * spb * dMul };
+    });
+    const posOf = i => posAt(i, st.place[i].tau);
     st.pos = st.masks.map((mk, i) => posOf(i));
     const lives = st.masks.map((mk, i) => {
       const L = M.lifeOf(lifeB, bpb, { ...mk, ...st.place[i], ...st.pos[i] });

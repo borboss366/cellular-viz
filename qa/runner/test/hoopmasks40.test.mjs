@@ -378,15 +378,28 @@ test('40 scene: every other beat a repaint of every living mask (once a second a
 
 test('40 scene: the drift is the same at 30 and 120 fps, and ?qaLifeAt holds every mask still where it is (a still reproduces)', () => {
   const { gl } = fakeGL();
-  const at = (fps, secs, ctl = {}) => {
-    const sc = createScene(); sc.init(gl, { width: 960, height: 540, seed: 4 });
-    for (let f = 0; f <= secs * fps; f++) { const t = f / fps; sc.frame({ t, beats: 0.5 + 2 * t, bpb: 4, bpm: 120, now: t * 1000, kicks: [], beatWeight: 1, energy: { kick: 0, level: 0, bands: {} }, controls: { paint: 0.5, sway: 0.5, spin: 0.5, ...ctl } }); }
-    const v = sc.qa.view.places.map(p => [p.x, p.y]); sc.dispose(); return v;
+  const at = (fps, secs, ctl = {}, seed = 4, bpm = 120) => {
+    const sc = createScene(); sc.init(gl, { width: 960, height: 540, seed });
+    for (let f = 0; f <= secs * fps; f++) { const t = f / fps; sc.frame({ t, beats: 0.5 + bpm / 60 * t, bpb: 4, bpm, now: t * 1000, kicks: [], beatWeight: 1, energy: { kick: 0, level: 0, bands: {} }, controls: { paint: 0.5, sway: 0.5, spin: 0.5, ...ctl } }); }
+    const v = sc.qa.view.places.map(p => [p.x, p.y, p.s]); sc.dispose(); return v;
   };
-  const a = at(30, 7), b = at(120, 7);
-  a.forEach((p, i) => assert.ok(Math.hypot(p[0] - b[i][0], p[1] - b[i][1]) < 1e-6, `mask ${i}: ${p} at 30 fps, ${b[i]} at 120`));
+  // (review #576: the new lives' places once depended on the frame rate; every seed, two tempos, past several births)
+  for (let seed = 1; seed <= 20; seed++) for (const [fa, fb, bpm, secs] of [[30, 120, 120, 12], [60, 144, 128, 14]]) {
+    const a = at(fa, secs, {}, seed, bpm), b = at(fb, secs, {}, seed, bpm);
+    a.forEach((p, i) => assert.ok(Math.hypot(p[0] - b[i][0], p[1] - b[i][1]) < 1e-6 && Math.abs(p[2] - b[i][2]) < 1e-12, `seed ${seed}, ${bpm} bpm, mask ${i}: ${p} at ${fa} fps, ${b[i]} at ${fb}`));
+  }
   const h1 = at(60, 1, { qaLifeAt: 6 }), h2 = at(60, 5, { qaLifeAt: 6 });
   assert.deepEqual(h1, h2, 'held: the same picture after 1 s and after 5 s');
+  // a seek inside a life (review #576): the drift lands where a run from the start of that life would be
+  const seek = (beatsA, beatsB) => {
+    const sc = createScene(); sc.init(gl, { width: 960, height: 540, seed: 4 });
+    const fr = (t, beats) => sc.frame({ t, beats, bpb: 4, bpm: 120, now: t * 1000, kicks: [], beatWeight: 1, energy: { kick: 0, level: 0, bands: {} }, controls: {} });
+    fr(0, beatsA); fr(1 / 60, beatsA + 1 / 30); fr(2 / 60, beatsB);
+    const v = sc.qa.view.places.map(p => [p.x, p.y]); sc.dispose(); return v;
+  };
+  // mask 0's life runs from beat 12 to 24: a jump from 13 to 19 and a straight start at 19 agree for it
+  const j = seek(13, 19), d = seek(19 - 1 / 15, 19);
+  assert.ok(Math.hypot(j[0][0] - d[0][0], j[0][1] - d[0][1]) < 1e-6, `after a 6-beat seek mask 0 is at ${j[0]}, from a fresh start ${d[0]}`);
 });
 
 test('40 scene: the drift control: 0 the masks hold where they land, the top three times the default, in the frame; sway is the swing only', () => {
