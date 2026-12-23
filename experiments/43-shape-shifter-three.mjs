@@ -423,8 +423,14 @@ export function createScene() {
       q.frustumCulled = false; s.add(q); return { scene: s, mat, u: uniforms };
     };
     // the textures, once
-    const tiles = keep(new WebGLArrayRenderTarget(TILE, TILE, M.SKINS.length, { type: floatOk ? HalfFloatType : UnsignedByteType, format: RGBAFormat, depthBuffer: false, generateMipmaps: false }));
-    Object.assign(tiles.texture, { wrapS: RepeatWrapping, wrapT: RepeatWrapping, magFilter: LinearFilter, minFilter: LinearMipmapLinearFilter, generateMipmaps: true, colorSpace: NoColorSpace, anisotropy: Math.min(8, R3.capabilities.getMaxAnisotropy()) });
+    const makeTiles = () => {
+      const t = new WebGLArrayRenderTarget(TILE, TILE, M.SKINS.length, { type: floatOk ? HalfFloatType : UnsignedByteType, format: RGBAFormat, depthBuffer: false, generateMipmaps: false });
+      Object.assign(t.texture, { wrapS: RepeatWrapping, wrapT: RepeatWrapping, magFilter: LinearFilter, minFilter: LinearMipmapLinearFilter, generateMipmaps: true, colorSpace: NoColorSpace, anisotropy: Math.min(8, R3.capabilities.getMaxAnisotropy()) });
+      return t;
+    };
+    let tiles = keep(makeTiles()), tilesOk = complete(tiles);
+    if (!tilesOk && floatOk) { floatOk = false; tiles = keep(makeTiles()); tilesOk = complete(tiles); }
+    if (!tilesOk) throw new Error(`43 shape shifter three: the ${TILE}x${TILE} 8-bit texture target is incomplete or was not made`);
     const tilePass = pass(TILE_FS.replaceAll('PI', '3.14159265'), { uKind: { value: 0 }, uSeed: { value: seed % 97 } });
     for (let i = 0; i < M.SKINS.length; i++) { tilePass.u.uKind.value = i; R3.setRenderTarget(tiles, i); R3.render(tilePass.scene, cam2); }
     R3.setRenderTarget(null);
@@ -488,7 +494,8 @@ export function createScene() {
       put(new PlaneGeometry(w, h), new MeshBasicMaterial({ color: new Color(...c), side: DoubleSide }), p);
     const envRT = keep(pm.fromScene(env, 0.02));
     for (const o of tmp) { o.geometry.dispose(); o.material.dispose(); }
-    pm.dispose(); scene.environment = envRT.texture; scene.environmentIntensity = 0.55;
+    pm.dispose(); if (complete(envRT)) scene.environment = envRT.texture;   // always half-float in three: a GPU without it draws with no reflections
+    scene.environmentIntensity = 0.55;
 
     const down = pass(DOWN_FS, { tIn: { value: null }, uPx: { value: new Vector2() }, uFirst: { value: 0 } });
     const up = pass(UP_FS, { tIn: { value: null }, uPx: { value: new Vector2() } }); up.mat.blending = AdditiveBlending; up.mat.transparent = true;
@@ -497,11 +504,11 @@ export function createScene() {
   }
   const vec4s = n => Array.from({ length: n }, () => new Vector4());
 
-  // completeness is checked here, three never asks: a half-float target that fails falls back to 8 bits, an 8-bit one is
-  // an error for the panic path, not a black frame
+  // completeness is checked here, three never asks, for every target the scene makes (the texture tiles, the picture, the
+  // glow): a half-float one that fails falls back to 8 bits, an 8-bit one is an error for the panic path, not a black frame
   function complete(t) {
     R3.setRenderTarget(t);
-    const p = R3.properties.get(t), fbs = [p.__webglMultisampledFramebuffer, p.__webglFramebuffer].filter(Boolean);
+    const p = R3.properties.get(t), fbs = [p.__webglMultisampledFramebuffer, p.__webglFramebuffer].flat(2).filter(Boolean);   // three keeps one per mip level for some
     const ok = fbs.length > 0 && fbs.every(f => { gl.bindFramebuffer(gl.FRAMEBUFFER, f); return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE; });
     R3.setRenderTarget(null); R3.resetState();
     return ok;
@@ -512,12 +519,14 @@ export function createScene() {
     for (;;) {
       const type = floatOk ? HalfFloatType : UnsignedByteType;
       target = new WebGLRenderTarget(w, h, { type, samples: 4, depthBuffer: true, stencilBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter });
-      if (complete(target)) {
+      let ok = complete(target);
+      if (ok) {
         for (let i = 1, gw = w, gh = h; i <= 5; i++) { gw = Math.max(2, gw >> 1); gh = Math.max(2, gh >> 1); glow.push(new WebGLRenderTarget(gw, gh, { type, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter })); }
-        return true;
+        ok = glow.every(complete);
       }
+      if (ok) return true;
       dropTargets();
-      if (!floatOk) { failed = `43 shape shifter three: the ${w}x${h} 8-bit render target is incomplete`; return false; }
+      if (!floatOk) { failed = `43 shape shifter three: an 8-bit render target of ${w}x${h} or its glow is incomplete or was not made`; return false; }
       floatOk = false;
     }
   }
@@ -557,7 +566,7 @@ export function createScene() {
     const jobs = [[B.scene, B.camera], ...[B.down, B.up, B.fin].map(p => [p.scene, B.cam2])].map(([s, c]) => R3.compileAsync(s, c));
     Promise.all(jobs).then(() => { if (my === generation && R3) ready = true; }, e => { if (my === generation && R3) failed = String(e && e.message || e); });
   }
-  function reset() { step.reset(); }
+  function reset() { step.reset(undefined, { keep: true }); }
   function press(slot, holdMs = 0, now = performance.now()) {
     const e = { t: now, slot: `trigger${slot}`, holdMs, firedAt: null, quantisedTo: now, fired: null };
     qa.triggerLog.push(e); if (qa.triggerLog.length > 256) qa.triggerLog.shift();
@@ -645,7 +654,6 @@ export const TRIGGERS = [
   { slot: 'trigger1', name: 'shape', label: 'next shape', key: 'Z', mode: 'tap', timing: 'now', repeats: 'restart', attackMs: 0, decayMs: 0 },
   { slot: 'trigger2', name: 'texture', label: 'next texture', key: 'X', mode: 'tap', timing: 'now', repeats: 'restart', attackMs: 0, decayMs: 0 },
   { slot: 'trigger3', name: 'through', label: 'fly through', key: 'C', mode: 'tap', timing: 'now', repeats: 'restart', attackMs: 0, decayMs: 0 },
-  { slot: 'trigger4', name: 'hold', label: 'hold shape', key: 'V', mode: 'tap', timing: 'now', repeats: 'restart', attackMs: 0, decayMs: 0 },
 ];
 export const CONTROLS = [
   { name: 'beat', label: 'beat strength', kind: 'range', default: 0.5 },

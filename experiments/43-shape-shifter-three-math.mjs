@@ -250,8 +250,10 @@ export function createStepper() {
   let st;
   const byName = Object.fromEntries(SHAPES.map(s => [s.name, s]));
   const rnd = k => hash(st.seed * 7919 + k * 104729);
-  function reset(seed = st ? st.seed : 1) {
-    const hold = st ? st.hold : false, skin = st ? st.skin : 0;
+  // an init starts clean; the Play button starts the show again and keeps what the performer has set (the hold switch is the
+  // host's, which does not tell it again, and the texture)
+  function reset(seed = st ? st.seed : 1, { keep = false } = {}) {
+    const hold = keep && st.hold, skin = keep ? st.skin : 0;
     st = { seed: Math.max(1, Math.round(+seed) || 1), n: 0, K0: byName.sphere, K1: null, m0: 0, m1: 0, landedAt: -1e9, recent: ['sphere'], hold, want: 0, wantHole: false,
       skin, skin0: skin, skinAt: -1e9, skinAuto: null, pops: 0, morphs: 0, skins: 0, dives: 0, kicks: 0, kicksFromEnergy: 0,
       sq: 0, vsq: 0, rings: [], flare: 0, ePrev: 0, eAt: -1e9, prevB: null, lastT: null, az: null, reach: null, center: null, dive: null, diveAsk: false, lastDive: null, look: null, act: 0, pending: [] };
@@ -277,8 +279,8 @@ export function createStepper() {
   function startMorph(b, land, maxG) { st.K1 = choose(maxG); st.m0 = b; st.m1 = land; st.morphs++; }
   const setSkin = (i, b) => { if (i === st.skin) return; st.skin0 = st.skin; st.skin = i; st.skinAt = b; st.skinAuto = b; st.skins++; };
 
-  // slot 1 next shape, 2 next texture, 3 fly through a hole, 4 hold / let go
-  function press(slot, e) { if (!(slot >= 1 && slot <= 4)) return false; st.pending.push({ slot, e }); return true; }
+  // slot 1 next shape, 2 next texture, 3 fly through a hole. Hold is a switch: setHold, told on or off, never a press
+  function press(slot, e) { if (!(slot >= 1 && slot <= 3)) return false; st.pending.push({ slot, e }); return true; }
 
   function step({ t, beats, controls: ctl = {}, now = 0, kicks, beatWeight, energy }) {
     const tNow = Number.isFinite(t) ? t : now / 1000, b = Number.isFinite(beats) ? Math.max(0, beats) : 0;
@@ -295,8 +297,7 @@ export function createStepper() {
     for (const { slot, e } of st.pending.splice(0)) {
       if (slot === 1) st.want++;
       else if (slot === 2) setSkin((st.skin + 1) % SKINS.length, b);
-      else if (slot === 3) { st.diveAsk = true; if (!st.K0.genus && !(st.K1 && st.K1.genus)) { st.wantHole = true; st.want++; } }
-      else st.hold = !st.hold;
+      else { st.diveAsk = true; if (!st.K0.genus && !(st.K1 && st.K1.genus)) { st.wantHole = true; st.want++; } }
       if (e) { e.fired = true; e.firedAt = now; }
     }
 
@@ -316,8 +317,8 @@ export function createStepper() {
     for (const r of st.rings) r.age += dB;
     st.flare *= Math.exp(-dt * 6);
 
-    // --- the sequencer
-    if (st.K1 && b >= st.m1) { st.K0 = st.K1; st.K1 = null; st.landedAt = st.m1; st.vsq -= 1.1 * Math.min(1.6, 0.35 + gain * 0.65); st.pops++; if (st.K0.genus) st.wantHole = false; }
+    // --- the sequencer (a landing pushes the jelly as hard as the music is there: none in silence)
+    if (st.K1 && b >= st.m1) { st.K0 = st.K1; st.K1 = null; st.landedAt = st.m1; st.vsq -= 1.1 * Math.min(1.6, 0.35 + gain * 0.65) * Math.max(w, st.act); st.pops++; if (st.K0.genus) st.wantHole = false; }
     if (!st.K1) {
       if (st.want > 0 && !st.dive) { st.want = 0; startMorph(b, Math.ceil(b + 1.2), maxG); }
       else if (!st.hold && !st.dive && !(st.diveAsk && st.K0.genus > 0)) {

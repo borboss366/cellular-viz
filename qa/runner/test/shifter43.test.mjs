@@ -1,13 +1,15 @@
 // 43 · Shape Shifter Three: what node can check. The sequencer (lands on beats, at most one hole more or fewer, the knobs
 // and buttons), the camera (never inside the shape, never a sudden turn), and the module's declarations for the host.
+// three.js itself runs against a stand-in context (no pixels): every render target checked, dispose frees everything.
 // What it draws compiles only in a browser: the box's run and the user's eye.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as M from '../../../experiments/43-shape-shifter-three-math.mjs';
 import * as S from '../../../experiments/43-shape-shifter-three.mjs';
+import * as S35 from '../../../experiments/35-strawberry-cake.mjs';
 import { checkAdapter } from '../../../experiments/scene-host.js';
-import { checkControls, suggested } from '../../../experiments/host/map.js';
+import { checkControls, suggested, createButtons } from '../../../experiments/host/map.js';
 
 const byName = Object.fromEntries(M.SHAPES.map(s => [s.name.trim(), s]));
 function play(beats, ctl = {}, { seed = 1, at = () => {}, from = 0, s = M.createStepper() } = {}) {
@@ -34,7 +36,16 @@ test('43 knobs and buttons: most holes, hold, next shape, next texture', () => {
   const held = play(100, {}, { at: s => s.setHold(true) }); assert.equal(landings(held.out).length, 0);
   held.s.press(1); const next = play(4, {}, { s: held.s, from: 100 }); assert.equal(landings(next.out).length, 1, 'next shape works while held');
   const skin = next.out.at(-1).metrics.skin; held.s.press(2); assert.notEqual(play(1, {}, { s: held.s, from: 104 }).out.at(-1).metrics.skin, skin);
-  assert.equal(held.s.press(5), false);
+  for (const n of [4, 5]) assert.equal(held.s.press(n), false, 'hold is a switch, not a press');
+  held.s.reset(1, { keep: true }); assert.equal(held.s.hold, true, 'the Play button keeps the switch');
+  held.s.reset(1); assert.equal(held.s.hold, false, 'an init starts clean'); assert.equal(play(1, {}, { s: held.s }).out.at(-1).metrics.skin, 'kintsugi');
+});
+test('43 hold switch: the host tells it on or off and its light stays right', () => {
+  const told = [], scene = { setHold: v => told.push(v), press: () => assert.fail('never a press') };
+  const list = [{ name: 'hold', label: 'hold shape', kind: 'switch', control: 'button4', button: 4 }];
+  const B = createButtons({ resolved: { list }, mod: S, adapter: S.HOST, ctl: { pressTrigger: () => assert.fail('never a trigger'), releaseTrigger() {} }, scene });
+  for (const on of [true, false, true]) { B.message({ type: 'button', slot: 'A', n: 4, down: true }); B.message({ type: 'button', slot: 'A', n: 4, down: false }); assert.equal(B.view()[0].value, on); }
+  assert.deepEqual(told, [true, false, true]); assert.ok(!S.TRIGGERS.some(t => t.name === 'hold'));
 });
 test('43 camera: flies through holes, never inside the shape, never a sudden turn; a seek starts clean', () => {
   const { s, out } = play(600, { camera: 1 });
@@ -51,8 +62,13 @@ test('43 no beat: the music\'s own kicks move it; silence is still', () => {
   const s = M.createStepper(); let m;
   for (let i = 0; i < 600; i++) m = s.step({ t: i / 60, beats: i / 30, kicks: [], beatWeight: 0, energy: { kick: i % 30 < 4 ? 0.9 : 0, level: 0.5 } }).metrics;
   assert.ok(m.kicksFromEnergy >= 15, `${m.kicksFromEnergy}`);
-  const q = M.createStepper(); for (let i = 0; i < 120; i++) m = q.step({ t: i / 60, beats: i / 30, kicks: [], beatWeight: 0, energy: { kick: 0, level: 0 } }).metrics;
-  assert.equal(m.kicks, 0); assert.equal(m.sq, 0);
+  // silence: 40 beats, five shapes; they still change on the clock, but nothing kicks and no landing wobbles
+  const q = M.createStepper(); let worst = 0;
+  for (let i = 0; i < 1200; i++) { m = q.step({ t: i / 60, beats: i / 30, kicks: [], beatWeight: 0, energy: { kick: 0, level: 0 } }).metrics; worst = Math.max(worst, Math.abs(m.sq)); }
+  assert.equal(m.kicks, 0); assert.ok(m.morphs >= 4, `${m.morphs} morphs`); assert.equal(worst, 0);
+  const l = M.createStepper(); worst = 0;
+  for (let i = 0; i < 260; i++) worst = Math.max(worst, Math.abs(l.step({ t: i / 60, beats: i / 30, kicks: [], beatWeight: 1 }).metrics.sq));
+  assert.ok(worst > 0.02, `with the beat a landing does push (${worst})`);
 });
 test('43 declarations: the host takes them; everything fits on the slot; seeded, nothing fetched', () => {
   assert.equal(checkAdapter(S.HOST), null); assert.equal(checkControls(S.CONTROLS), null);
@@ -61,4 +77,91 @@ test('43 declarations: the host takes them; everything fits on the slot; seeded,
     const src = fs.readFileSync(new URL(`../../../experiments/${f}`, import.meta.url), 'utf8');
     assert.ok(!/Math\.random\(|Date\.now\(|fetch\(|https?:\/\/|setAnimationLoop|requestAnimationFrame/.test(src), f);
   }
+});
+
+// ---------------------------------------------------------------- three.js in node, against the stand-in
+// 42's stand-in WebGL2 context (cake42.test.mjs), good enough for three's WebGLRenderer: it answers the parameters three asks for, has only
+// the float extensions, and counts every object made and deleted. Own properties win over the stand-in's methods, as
+// on a real context instance (the scene's tracker shadows create*/delete* there).
+function fakeGL(size = [960, 540], { fbStatus = () => 36053, neverCompiles = false } = {}) {
+  const live = new Set(), calls = {};
+  const canvas = { width: size[0], height: size[1], style: {}, addEventListener() {}, removeEventListener() {} };
+  const P = { VERSION: 'WebGL 2.0 (stand-in)', SHADING_LANGUAGE_VERSION: 'WebGL GLSL ES 3.00', MAX_TEXTURE_IMAGE_UNITS: 16, MAX_VERTEX_TEXTURE_IMAGE_UNITS: 16,
+    MAX_TEXTURE_SIZE: 8192, MAX_CUBE_MAP_TEXTURE_SIZE: 8192, MAX_VERTEX_ATTRIBS: 16, MAX_VERTEX_UNIFORM_VECTORS: 1024, MAX_VARYING_VECTORS: 30,
+    MAX_FRAGMENT_UNIFORM_VECTORS: 1024, MAX_SAMPLES: 4, MAX_COMBINED_TEXTURE_IMAGE_UNITS: 32, SCISSOR_BOX: [0, 0, ...size], VIEWPORT: [0, 0, ...size],
+    MAX_3D_TEXTURE_SIZE: 2048, MAX_ARRAY_TEXTURE_LAYERS: 2048 };
+  const ids = { FRAMEBUFFER_COMPLETE: 36053, COMPILE_STATUS: 35713, LINK_STATUS: 35714, ACTIVE_UNIFORMS: 35718, TEXTURE0: 33984 };
+  let n = 1, fbCalls = 0;
+  const gl = new Proxy({}, {
+    get(T, k) {
+      if (Object.prototype.hasOwnProperty.call(T, k)) return T[k];
+      if (typeof k !== 'string') return undefined;
+      if (k === 'canvas') return canvas;
+      if (k === 'drawingBufferWidth') return canvas.width;
+      if (k === 'drawingBufferHeight') return canvas.height;
+      if (/^[A-Z0-9_]+$/.test(k)) return (ids[k] ??= 20000 + n++);
+      if (k.startsWith('create')) return () => {
+        const o = { kind: k.slice(6) }; live.add(o); return o;
+      };
+      if (k.startsWith('delete')) return o => { if (o) live.delete(o); };
+      if (k === 'getParameter') return p => { const name = Object.keys(ids).find(x => ids[x] === p); return name in P ? P[name] : 0; };
+      if (k === 'getContextAttributes') return () => ({ alpha: false, antialias: false, depth: true, stencil: false, premultipliedAlpha: true });
+      if (k === 'getShaderPrecisionFormat') return () => ({ precision: 23, rangeMin: 127, rangeMax: 127 });
+      if (k === 'getSupportedExtensions') return () => ['EXT_color_buffer_float'];
+      if (k === 'getExtension') return name => (['EXT_color_buffer_float', 'OES_texture_float_linear', 'EXT_color_buffer_half_float'].includes(name) ? {}
+        : neverCompiles && name === 'KHR_parallel_shader_compile' ? { COMPLETION_STATUS_KHR: 37297 } : null);
+      if (k === 'getShaderParameter' || k === 'getProgramParameter') return (o, p) => (p === ids.ACTIVE_UNIFORMS || p === ids.ACTIVE_ATTRIBUTES ? 0 : p === 37297 ? !neverCompiles : true);
+      if (k === 'checkFramebufferStatus') return () => fbStatus(fbCalls++);
+      if (k === 'getShaderInfoLog' || k === 'getProgramInfoLog') return () => '';
+      if (k === 'getError') return () => 0;
+      if (k === 'isContextLost') return () => false;
+      if (k === 'getActiveUniform' || k === 'getActiveAttrib') return () => null;
+      if (k === 'bindFramebuffer') return (_, f) => { if (f !== null && !live.has(f)) throw new TypeError('bindFramebuffer: not a framebuffer of this context'); };
+      return () => { calls[k] = (calls[k] || 0) + 1; };
+    },
+  });
+  return { gl, live, calls, canvas };
+}
+// three prints one line in node (no KHR_parallel_shader_compile on the stand-in); keep the test output quiet
+const quiet = async f => { const w = console.warn, l = console.log; console.warn = () => {}; console.log = () => {}; try { return await f(); } finally { console.warn = w; console.log = l; } };
+const tick = () => new Promise(r => setTimeout(r, 15));
+const opts = { width: 960, height: 540, seed: 1 };
+const draw = (sc, n, t0 = 0) => { for (let i = 0; i < n; i++) sc.frame({ t: t0 + i / 60, beats: t0 * 2 + i / 30, now: 0, controls: { beatGain: 1 } }); return sc.qa.metrics; };
+const start = (sc, gl) => quiet(async () => { sc.init(gl, opts); for (let i = 0; i < 40 && !sc.qa.compiled; i++) await tick(); });
+const clean = (F, what) => {
+  assert.equal(F.live.size, 0, `${what}: left ${[...F.live].map(o => o.kind).join(', ')}`);
+  assert.ok(!Object.prototype.hasOwnProperty.call(F.gl, 'createTexture'), `${what}: the context's own methods are back`);
+};
+test('43 scene: runs on the given context, a new init starts clean, dispose frees every GL object, a raw scene runs after it', async () => {
+  const F = fakeGL(), sc = S.createScene(); await start(sc, F.gl);
+  assert.ok(sc.qa.compiled); assert.deepEqual(sc.qa.view?.render ?? (draw(sc, 1), sc.qa.view.render), [480, 270], 'half scale by default');
+  const d0 = F.calls.drawElements; draw(sc, 600); assert.ok(F.calls.drawElements > d0 + 600); assert.equal(sc.qa.view.floatTargets, true);
+  sc.setHold(true); sc.press(2); let m = draw(sc, 2, 11); assert.equal(m.hold, true); assert.equal(m.skin, 'knit');
+  sc.reset(); m = draw(sc, 2, 12); assert.equal(m.hold, true, 'Play keeps the hold'); assert.equal(m.skin, 'knit');
+  sc.dispose(); clean(F, 'after dispose');
+  await start(sc, F.gl); m = draw(sc, 2); assert.equal(m.hold, false); assert.equal(m.skin, 'kintsugi'); assert.equal(m.shape, 'sphere');
+  sc.dispose(); sc.dispose(); clean(F, 'the second time');
+  const b = S35.createScene(); b.init(F.gl, opts); b.dispose(); assert.equal(F.live.size, 0);
+});
+test('43 render targets: the tiles, the picture and the glow are each checked; half-float falls back to 8 bits, 8 bits failing is loud and clean', async () => {
+  // how many checks a good init makes, then each of them failing once
+  let n = 0; const G = fakeGL([960, 540], { fbStatus: i => { n = i + 1; return 36053; } }), g = S.createScene(); await start(g, G.gl); g.dispose();
+  assert.ok(n >= 8, `${n} checks`);
+  let fell = 0;
+  for (let bad = 0; bad < n; bad++) {
+    const F = fakeGL([960, 540], { fbStatus: i => (i === bad ? 36054 : 36053) }), sc = S.createScene();
+    await start(sc, F.gl); draw(sc, 2); if (!sc.qa.view.floatTargets) fell++;
+    assert.deepEqual(sc.qa.view.render, [480, 270]); sc.dispose(); clean(F, `check ${bad} failed`);
+  }
+  assert.equal(fell, 8, 'the tiles, the picture\'s two framebuffers and the five glow levels fall back to 8 bits; the reflections are left out instead');
+  // from any check on, nothing is complete: init throws and leaves the context clean
+  for (let from = 0; from < n; from++) {
+    const F = fakeGL([960, 540], { fbStatus: i => (i >= from ? 36054 : 36053) }), sc = S.createScene();
+    await quiet(() => assert.throws(() => sc.init(F.gl, opts), /8-bit .* incomplete/, `from check ${from}`)); clean(F, `nothing complete from ${from}`);
+  }
+});
+test('43 compile in flight: a dispose makes the answer stale', async () => {
+  const F = fakeGL(), sc = S.createScene();
+  await quiet(async () => { sc.init(F.gl, opts); sc.dispose(); for (let i = 0; i < 10; i++) await tick(); });
+  assert.equal(sc.qa.compiled, false); clean(F, 'disposed in flight');
 });

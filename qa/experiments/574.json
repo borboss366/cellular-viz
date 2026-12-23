@@ -1,0 +1,508 @@
+{
+  "version": 1,
+  "id": "43-shape-shifter-three",
+  "page": "scene",
+  "note": "43 Shape Shifter Three: 25's morphing shapes built again with three.js r187 (vendored), with six generated textures, on the scene host: scene.html?s=43-shape-shifter-three. The box has no controller: the variants set the knobs through ?pace= / ?relief= / ?colour= / ?grain= / ?shine= / ?camera= / ?holes=, both ends of each (the end that is the default is g1: colour 0, holes 1). Half render scale by default (960x540 at 1080p). The shared passes run on g1 (every knob at its default); the default pass is off because g1 is the same setting with the capture layout. Knob ends are reported, not gated. No testSet entry yet: the user has not said that this prototype may merge by itself.",
+  "params": {
+    "s": "43-shape-shifter-three",
+    "capture": "1",
+    "labels": "0",
+    "seed": "1",
+    "beatKnob": "1",
+    "paceKnob": "2",
+    "reliefKnob": "3",
+    "colourKnob": "4"
+  },
+  "knobs": [
+    "pace",
+    "relief",
+    "colour",
+    "grain",
+    "shine",
+    "camera",
+    "holes"
+  ],
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "g1",
+      "params": {}
+    },
+    {
+      "name": "g0",
+      "params": {
+        "beatGain": 0
+      }
+    },
+    {
+      "name": "g3",
+      "params": {
+        "beatGain": 3
+      }
+    },
+    {
+      "name": "nobeat",
+      "params": {
+        "qaConfidence": 0
+      }
+    },
+    {
+      "name": "pace0",
+      "params": {
+        "pace": 0
+      }
+    },
+    {
+      "name": "pace1",
+      "params": {
+        "pace": 1
+      }
+    },
+    {
+      "name": "relief0",
+      "params": {
+        "relief": 0
+      }
+    },
+    {
+      "name": "relief1",
+      "params": {
+        "relief": 1
+      }
+    },
+    {
+      "name": "colour1",
+      "params": {
+        "colour": 1
+      }
+    },
+    {
+      "name": "grain0",
+      "params": {
+        "grain": 0
+      }
+    },
+    {
+      "name": "grain1",
+      "params": {
+        "grain": 1
+      }
+    },
+    {
+      "name": "shine0",
+      "params": {
+        "shine": 0
+      }
+    },
+    {
+      "name": "shine1",
+      "params": {
+        "shine": 1
+      }
+    },
+    {
+      "name": "camera0",
+      "params": {
+        "camera": 0
+      }
+    },
+    {
+      "name": "camera1",
+      "params": {
+        "camera": 1
+      }
+    },
+    {
+      "name": "holes0",
+      "params": {
+        "holes": 0
+      }
+    }
+  ],
+  "values": {
+    "g": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
+    "w": "__qa.shifter && __qa.shifter.w !== undefined && __qa.shifter.w !== null ? __qa.shifter.w : -1",
+    "kicks": "__qa.shifter && __qa.shifter.kicks !== undefined && __qa.shifter.kicks !== null ? __qa.shifter.kicks : -1",
+    "morphs": "__qa.shifter && __qa.shifter.morphs !== undefined && __qa.shifter.morphs !== null ? __qa.shifter.morphs : -1",
+    "genus": "__qa.shifter && __qa.shifter.genus !== undefined && __qa.shifter.genus !== null ? __qa.shifter.genus : -1",
+    "pace": "__qa.shifter && __qa.shifter.pace !== undefined && __qa.shifter.pace !== null ? __qa.shifter.pace : -1",
+    "maxHoles": "__qa.shifter && __qa.shifter.maxHoles !== undefined && __qa.shifter.maxHoles !== null ? __qa.shifter.maxHoles : -1",
+    "fromEnergy": "__qa.shifter && __qa.shifter.kicksFromEnergy !== undefined && __qa.shifter.kicksFromEnergy !== null ? __qa.shifter.kicksFromEnergy : -1",
+    "sq": "__qa.shifter && Number.isFinite(__qa.shifter.sq) ? Math.abs(__qa.shifter.sq) : -1",
+    "palette": "__qa.shifter && __qa.shifter.palette || ''",
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
+    "three": "__qa.shifter && __qa.shifter.three ? __qa.shifter.three : ''",
+    "compiled": "__qa.shifter && __qa.shifter.compiled ? 1 : 0",
+    "renderW": "__qa.shifter && __qa.shifter.render ? __qa.shifter.render[0] : -1",
+    "triangles": "__qa.shifter && __qa.shifter.triangles !== undefined && __qa.shifter.triangles !== null ? __qa.shifter.triangles : -1"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.capture",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "pace0",
+        "pace1",
+        "relief0",
+        "relief1",
+        "colour1",
+        "grain0",
+        "grain1",
+        "shine0",
+        "shine1",
+        "camera0",
+        "camera1",
+        "holes0"
+      ],
+      "name": "capture=1: the capture layout is on"
+    },
+    {
+      "metric": "value.compiled",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "pace0",
+        "pace1",
+        "relief0",
+        "relief1",
+        "colour1",
+        "grain0",
+        "grain1",
+        "shine0",
+        "shine1",
+        "camera0",
+        "camera1",
+        "holes0"
+      ],
+      "name": "three's programs compiled and the shape drawn"
+    },
+    {
+      "metric": "value.three",
+      "equals": "187",
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "pace0",
+        "pace1",
+        "relief0",
+        "relief1",
+        "colour1",
+        "grain0",
+        "grain1",
+        "shine0",
+        "shine1",
+        "camera0",
+        "camera1",
+        "holes0"
+      ],
+      "name": "three.js r187, the vendored copy"
+    },
+    {
+      "metric": "value.g",
+      "equals": 0,
+      "variant": "g0",
+      "name": "?beatGain=0: g 0"
+    },
+    {
+      "metric": "value.g",
+      "equals": 3,
+      "variant": "g3",
+      "name": "?beatGain=3: g 3 (the top of the beat knob)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "nobeat",
+        "pace0",
+        "pace1",
+        "relief0",
+        "relief1",
+        "colour1",
+        "grain0",
+        "grain1",
+        "shine0",
+        "shine1",
+        "camera0",
+        "camera1",
+        "holes0"
+      ],
+      "name": "no beat knob turned: g 1"
+    },
+    {
+      "metric": "value.w",
+      "min": 0.95,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "pace0",
+        "pace1",
+        "relief0",
+        "relief1",
+        "colour1",
+        "grain0",
+        "grain1",
+        "shine0",
+        "shine1",
+        "camera0",
+        "camera1",
+        "holes0"
+      ],
+      "name": "the metronome: the beat path (weight 1)"
+    },
+    {
+      "metric": "value.w",
+      "max": 0.05,
+      "variant": "nobeat",
+      "name": "?qaConfidence=0: no-beat mode (beat weight 0)"
+    },
+    {
+      "metric": "value.kicks",
+      "min": 8,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "pace0",
+        "pace1",
+        "relief0",
+        "relief1",
+        "colour1",
+        "grain0",
+        "grain1",
+        "shine0",
+        "shine1",
+        "camera0",
+        "camera1",
+        "holes0"
+      ],
+      "name": "the clock's kicks arrive"
+    },
+    {
+      "metric": "value.fromEnergy",
+      "min": 1,
+      "report": true,
+      "variant": "nobeat",
+      "name": "no-beat: the music's own kicks move the shape"
+    },
+    {
+      "metric": "value.sq",
+      "max": 0.16,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "pace0",
+        "pace1",
+        "relief0",
+        "relief1",
+        "colour1",
+        "grain0",
+        "grain1",
+        "shine0",
+        "shine1",
+        "camera0",
+        "camera1",
+        "holes0"
+      ],
+      "name": "the jelly never squashed more than its cap"
+    },
+    {
+      "metric": "value.pace",
+      "equals": 8,
+      "variant": "g1",
+      "name": "g1: a shape every 8 beats"
+    },
+    {
+      "metric": "value.pace",
+      "equals": 32,
+      "variant": "pace0",
+      "name": "pace0: a shape every 32 beats"
+    },
+    {
+      "metric": "value.pace",
+      "equals": 2,
+      "variant": "pace1",
+      "name": "pace1: a shape every 2 beats"
+    },
+    {
+      "metric": "value.morphs",
+      "min": 1,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "pace1",
+        "relief0",
+        "relief1",
+        "colour1",
+        "grain0",
+        "grain1",
+        "shine0",
+        "shine1",
+        "camera0",
+        "camera1",
+        "holes0"
+      ],
+      "name": "the shapes change by themselves"
+    },
+    {
+      "metric": "value.maxHoles",
+      "equals": 0,
+      "variant": "holes0",
+      "name": "most holes 0: none allowed"
+    },
+    {
+      "metric": "value.genus",
+      "equals": 0,
+      "variant": "holes0",
+      "name": "most holes 0: a shape without one"
+    },
+    {
+      "metric": "value.palette",
+      "equals": "porcelain",
+      "variant": "g1",
+      "name": "colour untouched (0): porcelain"
+    },
+    {
+      "metric": "value.palette",
+      "equals": "violet",
+      "variant": "colour1",
+      "name": "colour 1: violet"
+    },
+    {
+      "metric": "value.renderW",
+      "equals": 960,
+      "variant": "g1",
+      "name": "half render scale at 1080p (960 wide)"
+    },
+    {
+      "metric": "clip",
+      "max": 1,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "pace0",
+        "pace1",
+        "relief0",
+        "relief1",
+        "colour1",
+        "grain0",
+        "grain1",
+        "shine0",
+        "shine1",
+        "camera0",
+        "camera1",
+        "holes0"
+      ],
+      "name": "at most 1 % clipped pixels"
+    },
+    {
+      "metric": "lum.mean",
+      "max": 25,
+      "report": true,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "pace0",
+        "pace1",
+        "relief0",
+        "relief1",
+        "colour1",
+        "grain0",
+        "grain1",
+        "shine0",
+        "shine1",
+        "camera0",
+        "camera1",
+        "holes0"
+      ],
+      "name": "dark (mean luminance, % of white)"
+    },
+    {
+      "metric": "lum.max",
+      "max": 25,
+      "report": true,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "pace0",
+        "pace1",
+        "relief0",
+        "relief1",
+        "colour1",
+        "grain0",
+        "grain1",
+        "shine0",
+        "shine1",
+        "camera0",
+        "camera1",
+        "holes0"
+      ],
+      "name": "no frame brightens as a whole (brightest sampled frame, % of white)"
+    },
+    {
+      "metric": "fps.p05",
+      "min": 55,
+      "report": true,
+      "variant": "g1",
+      "name": "holds 60 fps alone at 1080p"
+    },
+    {
+      "metric": "frameMs.p95",
+      "max": 16.7,
+      "report": true,
+      "variant": "g1",
+      "name": "p95 frame time at 1080p"
+    }
+  ],
+  "shared": {
+    "variants": [
+      "g1"
+    ],
+    "default": false
+  },
+  "record": {
+    "stills": 1
+  },
+  "debug": {
+    "console": true,
+    "screenshotAtFrame": [
+      360,
+      375,
+      390,
+      405,
+      420,
+      435,
+      450,
+      465
+    ]
+  }
+}
