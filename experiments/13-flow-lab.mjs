@@ -342,9 +342,9 @@ export function createScene() {
     // (13-flow-lab-set.mjs stepPlan; whole fixed steps froze or doubled frames away from 120 BPM, #523): one step a
     // frame at 60 Hz, dtSim exactly at 120 BPM. At most maxSteps a frame, the rest dropped rather than caught up later
     // (QA box: catching up at 1/120 s steps spiralled kh down to 7.5 fps). Speed: each step is P times as long, up to
-    // 2 x dtSim, then the frame takes a second step. The first frame has no time of its own (its dt is a guess of
-    // 16 ms) and owes nothing: no step, as the fixed steps took none there.
-    const plan = SET.stepPlan(st.simAcc || 0, timed ? dt * simRate() : 0, settings.dtSim, st.C.P, settings.maxSteps);
+    // 2 x dtSim; a little more is carried, more than that takes a second step. The first frame has no time of its own
+    // (its dt is a guess of 16 ms) and owes nothing: no step, as the fixed steps took none there.
+    const plan = SET.stepPlan(st.simAcc || 0, timed ? dt * simRate() : 0, settings.dtSim, st.C.P, settings.maxSteps, dt >= SET.STEPS.FULL_DT);
     for (let i = 0; i < plan.n; i++) step(plan.h * st.C.P, eff, L);
     st.simAcc = plan.acc;
     if (plan.dropped > 0) st.dropped = (st.dropped || 0) + plan.dropped;

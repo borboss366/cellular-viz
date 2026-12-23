@@ -624,7 +624,7 @@ test('flowlab13 page: an entry\'s map: every range from its knob, the 9th and 10
 });
 
 // the hitch (#523): each frame's steps are sized to its time (13-flow-lab-set.mjs stepPlan)
-test('flowlab13 stepPlan: one step of the frame\'s owed time, the fixed step to the bit, none past 2 x dtSim, small frames carried', () => {
+test('flowlab13 stepPlan: one step of the frame\'s owed time, the fixed step to the bit, none past 2 x dtSim, a full frame always steps, a small excess carried', () => {
   const D = 1 / 60, P = SET.stepPlan;
   // 60 Hz at 120 BPM: exactly dtSim (a frame time a hair off it snaps), nothing carried
   for (const owed of [1 / 60, 0.016666666666666742, 1 / 60 * (1 - 1e-12)]) assert.deepEqual(P(0, owed, D, 1, 2), { n: 1, h: D, acc: 0, dropped: 0 });
@@ -637,7 +637,20 @@ test('flowlab13 stepPlan: one step of the frame\'s owed time, the fixed step to 
   { const p = P(0, 1.167 * D, D, 2, 2); assert.equal(p.n, 2); assert.ok(p.h * 2 <= 2 * D); }
   // more than maxSteps steps of 2 x dtSim owed: the rest is dropped, as before
   { const p = P(0, 6 * D, D, 1, 2); assert.equal(p.n, 2); assert.ok(Math.abs(p.h - 2 * D) < 1e-15); assert.ok(Math.abs(p.dropped - 2 * D) < 1e-15); assert.equal(p.acc, 0); }
-  // under half a step (a 120 Hz display at 100 BPM): carried to the next frame, which steps it
+  // under half a step on a short frame (a 120 Hz display at 100 BPM): carried to the next frame, which steps it
   { const p = P(0, 0.4 * D, D, 1, 2); assert.deepEqual(p, { n: 0, h: 0, acc: 0.4 * D, dropped: 0 });
     const q = P(p.acc, 0.4 * D, D, 1, 2); assert.equal(q.n, 1); assert.ok(Math.abs(q.h - 0.8 * D) < 1e-15); assert.equal(q.acc, 0); }
+  // a full frame (60 Hz) steps whatever it owes, however small (vortex at wind 1: 0.49 at 100 BPM, 0.15 at 30), and a
+  // frame that owes nothing (the first) takes no step
+  for (const r of [0.49, 0.293, 0.146]) { const p = P(0, r * D, D, 1, 2, true); assert.equal(p.n, 1); assert.ok(Math.abs(p.h - r * D) < 1e-15); assert.equal(p.acc, 0); }
+  assert.deepEqual(P(0, 0, D, 1, 2, true), { n: 0, h: 0, acc: 0, dropped: 0 });
+  assert.ok(1 / 60 >= SET.STEPS.FULL_DT && 1 / 59.94 >= SET.STEPS.FULL_DT && 1 / 120 < SET.STEPS.FULL_DT, 'full: 60 Hz and slower; 120 Hz is short');
+  // speed at its top: a frame a hair over the largest step (Chrome's 16.8 ms at 120 BPM) takes one largest step and
+  // carries the hair; a shorter frame pays it
+  { const p = P(0, 16.8 / 1000, D, 2, 2, true); assert.equal(p.n, 1); assert.equal(p.h, D); assert.ok(Math.abs(p.acc - (16.8 / 1000 - D)) < 1e-15); assert.equal(p.dropped, 0);
+    const q = P(p.acc, 16.5 / 1000, D, 2, 2, true); assert.equal(q.n, 1); assert.ok(Math.abs(q.h - (p.acc + 16.5 / 1000)) < 1e-15); assert.equal(q.acc, 0); }
+  // owing more than the slack over it: a second step (as at 174 BPM with speed at its top)
+  { const k = 1 + SET.STEPS.SLACK + 0.01, p = P(0, k * D, D, 2, 2, true); assert.equal(p.n, 2); assert.ok(Math.abs(p.h - k * D / 2) < 1e-15); assert.equal(p.acc, 0); }
+  // within the slack at maxSteps: carried, not dropped; past it: dropped as before
+  { const p = P(0, 2 * 2 * D * (1 + SET.STEPS.SLACK / 2), D, 1, 2, true); assert.equal(p.n, 2); assert.equal(p.h, 2 * D); assert.ok(p.acc > 0); assert.equal(p.dropped, 0); }
 });

@@ -236,6 +236,32 @@ test('Flow Lab on the host (node): the hitch, speed at its top at 140 BPM: two s
   for (const r of rows) assert.ok(r.advance / r.steps <= 2 * r.dtSim * (1 + HITCH.TOL), `frame ${r.i}: a step of ${(r.advance / r.steps / r.dtSim).toFixed(3)} x dtSim`);
 });
 
+// a frame at 60 Hz that owes under half a step still takes one (review of #578, MF1): vortex's clock at wind 1 (kU √2)
+// runs at 0.49 at 100 BPM, and at 0.41 at 60 BPM untouched; 30 BPM is the clock's lowest tempo
+test('Flow Lab on the host (node): the hitch, vortex at low rates (wind 1 at 60-100 BPM; untouched at 30-72 BPM), 60 Hz: one step every frame', async () => {
+  for (const bpm of [60, 72, 80, 100]) assertSmooth(await hitchRows('vortex', bpm, { extra: '&qaControls=wind:1' }), `vortex wind 1 ${bpm} BPM`, 1);
+  for (const bpm of [30, 60, 72]) assertSmooth(await hitchRows('vortex', bpm), `vortex ${bpm} BPM`, 1);
+});
+// speed at its top on real frame times (review of #578, MF3): Chrome's rAF intervals are 16.6-16.8 ms, and a frame a
+// hair over 1000/60 owes a hair over the largest step (2 x dtSim with P). It takes one step of the largest and carries
+// the excess (STEPS.SLACK), so no frame doubles the GPU's work for it; no time is dropped, the carry stays small
+for (const sched of ['wobble', 'replay']) {
+  test(`Flow Lab on the host (node): the hitch, speed at its top at 120 BPM on Chrome's frame times (${sched}): one step every frame, nothing lost`, async () => {
+    for (const recipe of ['ink', 'kh']) {
+      const rows = await hitchRows(recipe, 120, { sched, extra: '&qaControls=speed:1' }), what = `${recipe} 120 BPM speed 1 ${sched}`;
+      assert.ok(rows.every(r => r.P === 2), `${what}: P = 2`);
+      assert.deepEqual([...new Set(rows.map(r => r.steps))], [1], `${what}: one step every frame (${rows.filter(r => r.steps === 2).length} frames took 2)`);
+      assert.equal(rows.reduce((n, r) => n + r.dropped, 0), 0, `${what}: nothing dropped`);
+      const carry = Math.max(...rows.map(r => r.carry / r.dtSim));
+      assert.ok(carry < 0.05, `${what}: the carry stays under 0.05 x dtSim (${carry.toFixed(4)})`);
+      for (const r of rows) assert.ok(r.advance / r.steps <= 2 * r.dtSim * (1 + HITCH.TOL), `${what}, frame ${r.i}: a step of ${(r.advance / r.steps / r.dtSim).toFixed(4)} x dtSim`);
+      // what was owed is stepped or still carried: over the run, the advance + the last carry = the owed time
+      const owed = rows.reduce((n, r) => n + r.want, 0) + rows[0].carryBefore * rows[0].P, got = rows.reduce((n, r) => n + r.advance, 0) + rows.at(-1).carry * rows[0].P;
+      assert.ok(Math.abs(got / owed - 1) < 1e-9, `${what}: ${got} sim-s stepped and carried of ${owed} owed`);
+    }
+  });
+}
+
 test('Flow Lab on the host (node): the records', () => {
   F.finish(`experiments/${PAGE}?s=${SCENE} in node against a recording stand-in WebGL2 (frozen-flow-lab.test.mjs): every recipe, a morph, the three show-set entries and the old entry's address, ${FRAMES} frames each`);
   const all = Object.values(framesSame);

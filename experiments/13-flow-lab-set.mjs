@@ -119,24 +119,30 @@ export function tuneStep(iters, ms, B = GPU_BAND) {
 }
 
 // ---------------------------------------------------------------- the steps of a frame (the hitch, #523)
-// The sim clock owes each frame its time x its rate (BPM/120; vortex / fNat). Whole fixed steps of dtSim made the frames
-// beat against the steps: at 60 Hz a frame froze (0 steps) or jumped (2) 60 x |rate - round(rate)| times a second,
-// vortex 10 a second at 120 BPM. So a frame pays what it owes in n = round(owed / dtSim) equal steps of h:
-//   - h within SNAP of dtSim is dtSim exactly, so 120 BPM at 60 Hz runs the numbers it always ran, to the bit;
+// The sim clock owes each frame its time x its rate (BPM/120; vortex / fNat / wind's kU). Whole fixed steps of dtSim
+// made the frames beat against the steps: at 60 Hz a frame froze (0 steps) or jumped (2) 60 x |rate - round(rate)|
+// times a second, vortex 10 a second at 120 BPM. So a frame pays what it owes in n = round(owed / dtSim) equal steps:
+//   - a full frame (60 Hz or slower: `full`, dt >= FULL_DT) that owes anything takes at least one step, however small
+//     (vortex at wind 1 and 100 BPM owes 0.49 of one; #578's review). A short frame (a 120 Hz display) carries what is
+//     under half a step to the next frame;
+//   - a step within SNAP of dtSim is dtSim exactly, so 120 BPM at exactly 1000/60 ms runs the numbers it always ran;
 //   - h x P (the speed control) never passes MAX_H x dtSim, today's largest step (P 2) and the range the ends run
-//     covers: the frame takes another step instead, up to maxSteps, and past those the rest is dropped as before;
-//   - under half a step (a 120 Hz display) is carried to the next frame.
+//     covers. Owing more than that by over SLACK, the frame takes another step, up to maxSteps; by less, it takes the
+//     largest steps and carries the excess: at P 2 a real frame (Chrome's rAF: 16.6-16.8 ms) a hair over 1000/60 would
+//     otherwise take two steps, twice the GPU's work on half the frames (#578's review). Past maxSteps the rest is
+//     dropped, as before.
 // Returns { n, h, acc (carried), dropped } in sim-seconds; the scene steps n times by h x P.
-export const STEPS = { SNAP: 1e-9, MAX_H: 2 };
-export function stepPlan(acc, owed, dtSim, P, maxSteps, S = STEPS) {
-  const a = acc + owed, hMax = S.MAX_H * dtSim / P, over = h => h > hMax * (1 + S.SNAP);
+export const STEPS = { SNAP: 1e-9, MAX_H: 2, SLACK: 0.02, FULL_DT: 1 / 90 };
+export function stepPlan(acc, owed, dtSim, P, maxSteps, full = false, S = STEPS) {
+  const a = acc + owed, hMax = S.MAX_H * dtSim / P;
+  const past = h => h > hMax * (1 + S.SNAP), farPast = h => h > hMax * (1 + S.SLACK);
   let n = Math.min(maxSteps, Math.round(a / dtSim));
+  if (full && a > 0) n = Math.max(n, 1);
   if (n < 1) return { n: 0, h: 0, acc: a, dropped: 0 };
-  while (n < maxSteps && over(a / n)) n++;
-  const capped = over(a / n);
-  let h = capped ? hMax : a / n;
-  if (Math.abs(h - dtSim) <= S.SNAP * dtSim) h = dtSim;
-  return { n, h, acc: 0, dropped: capped ? a - n * h : 0 };
+  while (n < maxSteps && farPast(a / n)) n++;
+  if (!past(a / n)) return { n, h: Math.abs(a / n - dtSim) <= S.SNAP * dtSim ? dtSim : a / n, acc: 0, dropped: 0 };
+  // the largest steps: the excess carried when within the slack, dropped past maxSteps' worth
+  return farPast(a / n) ? { n, h: hMax, acc: 0, dropped: a - n * hMax } : { n, h: hMax, acc: a - n * hMax, dropped: 0 };
 }
 
 // ---------------------------------------------------------------- __qa.perf (#366 hand-over)
