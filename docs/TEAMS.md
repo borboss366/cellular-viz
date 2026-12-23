@@ -1,7 +1,8 @@
 # One team and a test machine
 
 One team writes to this repo: Claude Code sessions on the Mac under
-herdr-core, steered from the desk and from the phones. The owner
+herdr-core, steered from the desk and from the phones, and the cloud
+sessions the user starts (branches `claude/`). The owner
 (reviewer) writes briefs; the user holds taste and merges. The box is
 a test machine with no agent (`docs/BOX.md`).
 
@@ -27,6 +28,8 @@ a passing new scene, never an agent.
 | Session notes in `notes/` | the show helper on the Mac |
 | `experiments/clock-tracker.js` | nobody; closed |
 
+- A file has one owner, as in the table. To change a file you do not
+  own, ask its owner through the user, or hand over a finding.
 - Two sessions never work on the same file at the same time. Look at
   the open pull requests first.
 - A change under `qa/runner/`, to a `qa/check-*.mjs` or to a box

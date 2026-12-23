@@ -172,7 +172,10 @@ For a worker that will run for hours, or while the user is away
 
 - The written task names three stops: what done means (a test or a
   gate, not "better"), a time limit, and three failures with the same
-  cause. At any of them the worker stops and reports.
+  cause. At any of them the worker stops and reports. A second fix
+  that patches the first still stops the run at once ("When a second
+  fix patches the first", above): three failures is the most, not the
+  first stop.
 - The prompt is not the only limit. The run has its own worktree and
   its permission checks on, and the head ends it at the time limit.
 - Commit after each stage that passes, with one line on what is next,
@@ -326,8 +329,9 @@ A loaded ollama model holds the GPU; that is his to stop.
 
 ## Getting work in
 
-- Branches start with `mac/`. One pull request per task, saying the
-  team and the brief task at the top.
+- Branches start with `mac/`. One pull request per task, saying at
+  the top who built it and which brief or issue it serves
+  (`docs/TEAMS.md`, "Branches and pull requests").
 - Before the pull request: `node --test qa/runner/test/*.test.mjs`
   and the tests of your own folder. Green here is not the gate; the
   box's run is. Ask the user to queue it.
