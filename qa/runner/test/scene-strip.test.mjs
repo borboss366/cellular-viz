@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { parseArgs, rangesOf, stripPlan, framesTo, missed, notOnStrip } from '../../../tools/scene-strip-frames.mjs';
+import { parseArgs, rangesOf, stripPlan, framesTo, missed, notOnStrip, shiftPage } from '../../../tools/scene-strip-frames.mjs';
 import { createRequire } from 'node:module';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -44,6 +44,13 @@ test('the frames: 8 across the bar every half beat, 4 no-beat one bar apart afte
   assert.equal(missed(16.000000000000057, 16), false);
   assert.equal(missed(16 + 1 / 60, 16), false);   // half a frame
   assert.equal(missed(16 + 1 / 30, 16), true);    // a whole frame
+  // a page that settled after bar 2's downbeat moves on by whole bars, labels and the no-beat force with it
+  const late = shiftPage(stripPlan({}, { bar: 2 }).pages[0], 1);
+  assert.equal(late.forceAt, 12);
+  assert.deepEqual(late.frames.slice(0, 2).map(f => [f.label, f.beat]), [['bar 3 · 0/8', 8], ['bar 3 · 1/8', 8.5]]);
+  assert.deepEqual(late.frames.filter(f => f.row === 'nobeat').map(f => [f.label, f.beat]), [['no beat 1', 17], ['no beat 2', 21], ['no beat 3', 25], ['no beat 4', 29]]);
+  const end = shiftPage(stripPlan(cake).pages[3], 2);
+  assert.deepEqual([end.forceAt, end.frames[0].beat, end.frames[0].label], [null, 24, 'orbit = 0']);
 });
 
 test('Hodge (CONTROLS, 7 ranges): beat through ?beatGain, the other six through the host knob path, 26 frames', () => {

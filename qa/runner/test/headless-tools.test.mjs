@@ -18,6 +18,12 @@ const tools = [...files('tools'), ...files('qa'), ...files('qa/runner')]
 const viaPlaywright = s => /from 'playwright'/.test(s);
 // tools/headless-lib.mjs starts the Chrome for the tools that import it (scene-stills, scene-strip): the exit and
 // signal handlers are the lib's, checked below as any spawner's, and installed by its launchChrome
+// muted=1 or muted: '1' (also "1", `1`, 1) as an option a page is given
+const MUTED = /\bmuted\s*[=:]\s*['"`]?1\b/;
+const codeOf = s => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
+// the one headless tool that asks for ?muted=1 today, on purpose: Riemann's canyon with the metronome not playing and
+// time frozen (its header). Found 24 Dec (#581's review); the user decides whether it moves to --mute-audio.
+const MUTED_KNOWN = { 'qa/canyon-closeup.mjs': 'frozen time, the metronome not playing' };
 function viaLib(s) { return /import \{[^}]*\blaunchChrome\b[^}]*\} from '\.\/headless-lib\.mjs'/.test(s); }
 
 test('headless Chrome tools: each one is found, closes its Chrome on every exit path, and never names port 8790', () => {
@@ -35,9 +41,16 @@ test('headless Chrome tools: each one is found, closes its Chrome on every exit 
     if (viaLib(s)) assert.match(s, /\blaunchChrome\(/, `${f}: its Chrome comes from the lib's launchChrome, which installs the handlers`);
     if (f.endsWith('.mjs') || f.endsWith('.js')) assert.doesNotMatch(s, /\b8790\b/, `${f}: a headless page never opens the show's port`);
   }
-  // muted with Chrome's own --mute-audio, never the page's ?muted=1 (it silences the scene's clicks, not Chrome;
-  // docs/AGENT_MAC_BUILDERS.md): the lib's launch line has the flag, and neither it nor a tool on it asks for muted=1
+  // muted with Chrome's own --mute-audio, never the page's ?muted=1 (it silences the clock's drums for the scene too, so
+  // it sees no energy; docs/AGENT_MAC_BUILDERS.md). Every tool found above: no muted=1 / muted: '1' in its code, in any
+  // quote style or none (comments aside: a // that starts a line or follows a space, so a URL's // is kept). The lib's
+  // launch line has the flag.
   const lib = tools.find(t => t.f === 'tools/headless-lib.mjs');
   assert.match(lib.s, /'--mute-audio'/);
-  for (const { f, s } of tools.filter(t => t === lib || viaLib(t.s))) assert.doesNotMatch(s.replace(/\/\/.*$/gm, ''), /muted[=:]\s*'?1/, `${f}: no ?muted=1 (comments aside)`);
+  for (const { f, s } of tools) {
+    if (MUTED_KNOWN[f]) continue;
+    assert.doesNotMatch(codeOf(s), MUTED, `${f}: no ?muted=1`);
+  }
+  // the one known exception is still there and still the reason (once fixed, take it out of MUTED_KNOWN)
+  for (const f of Object.keys(MUTED_KNOWN)) assert.match(codeOf(tools.find(t => t.f === f).s), MUTED, `${f} no longer asks for muted=1: drop it from MUTED_KNOWN`);
 });

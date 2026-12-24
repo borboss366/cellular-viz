@@ -85,6 +85,10 @@ export function stripPlan(decl, { bar = WARMUP_BARS + 1 } = {}) {
   return { pages, cells };
 }
 
+// a page's frames whole bars later, with the labels' bar numbers (a page that settled after bar N's downbeat)
+export const shiftPage = (pg, bars) => ({ ...pg, forceAt: pg.forceAt === null ? null : pg.forceAt + BPB * bars,
+  frames: pg.frames.map(f => ({ ...f, beat: f.beat + BPB * bars, label: f.label.replace(/^bar (\d+)/, (_, b) => `bar ${+b + bars}`) })) });
+
 // stepped frames from the beat the page is at to a target beat; null when the target is already behind
 export function framesTo(beats, target, perBeat = FRAMES_PER_BEAT) {
   const n = Math.round((target - beats) * perBeat);

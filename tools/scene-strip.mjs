@@ -1,33 +1,40 @@
 #!/usr/bin/env node
-// tools/scene-strip.mjs: a strip of frames of one hosted scene, so a builder can look at its own scene
-// (.claude/skills/webgl-scene/SKILL.md, section 5; ~/cv-phone/hc-tasks/strip-plan.md, OKed 24 Dec).
+// tools/scene-strip.mjs: a strip of frames of one hosted scene, so a builder can look at its own scene before review
+// (.claude/skills/webgl-scene/SKILL.md, section 5, "The look loop"; PR #581). Its plan, OKed by the user 24 Dec: one
+// sheet of 960x540 frames (a bar with the clock locked, no-beat mode, every declared range at both ends), taken by beat
+// position on a stepped clock in the tool's own muted headless Chrome; a picture to look at, not a gate; no box change.
 //
 //   node tools/scene-strip.mjs <NN-name> [--bar N] [--port 0|8791..] [--chrome <path>]
 //
 // One contact sheet, out/strips/<NN-name>.png (and a quarter-size <NN-name>-quarter.jpg, the thumbnail), each frame
 // 960x540 and labelled; the frames alone in out/strips/<NN-name>/. out/ is never committed. The frames:
-//   locked    8 across bar N (default 5, after 4 bars of warm-up), every half beat, the metronome clock, confidence
-//             not forced (beat weight 1)
+//   locked    8 across bar N (default 5), every half beat, the metronome clock, confidence not forced (beat weight 1)
 //   no beat   __qa.forceConfidence(0) at the next downbeat (as qa/nobeat.mjs), one bar and 0.5 s to fade, then 4
 //             frames one bar apart at the same place in the bar (beat weight 0)
 //   ends      every range the scene declares at 0 and at 1, one page load each, at the first bar frame's beat
 //             (how each is set: tools/scene-strip-frames.mjs)
 // Time is stepped, not slept: the page runs on the STEPPER of qa/runner/test/flow-lab-proof-lib.mjs (performance.now,
 // timers, rAF and the AudioContext move 1/60 s a step, the GPU finishes each frame), so a frame is on its beat to the
-// frame (120 bpm: 30 frames a beat), and every label shows the beats the page itself reported. Seed 1. The first bar
-// of the warm-up is stepped at the wall clock's pace, so work a page does in real time (a shader compile) lands in it.
-// Each page: scene.html?s=<name>&clock=metronome&audio=clock&capture=1&seed=1&bpm=120, in this tool's own muted
+// frame (120 bpm: 30 frames a beat), and every label shows the beats the page itself reported. Seed 1.
+// Warm-up, per page: stepped until the canvas is lit (its brightest pixel above the black rule's 8), with a short wait
+// on the wall clock between stretches only while it is still black (work a page does in real time, like Cake Three's
+// shader compile, lands then; a scene lit at once waits for nothing), at most READY_TIMEOUT_MS; then stepped on until
+// its mean luma stops rising (a scene that fades in after its compile, as the cake does over 1.5 s). Bar N's frames
+// come after that; when bar N's downbeat is already behind, the page's frames move on by whole bars and a line says so
+// (the labels carry the bar and beats they were taken at).
+// Each page: scene.html?s=<name>&clock=metronome&audio=clock&capture=1&seed=1&bpm=120 in a 960x540 window (under
+// ?capture=1 panic.js hides the HUD and the panel and fits the 1920x1080 stage at scale 0.5, at 0,0), in this tool's own muted
 // headless Chrome over this checkout's experiments/ (tools/headless-lib.mjs: never the show's port, never ?muted=1, closed on
 // every exit path).
 // Exit 0 when every frame was taken; 1 on a page error (an uncaught exception, __qa.errors, panic's calm fallback, a
-// lost WebGL context), a black frame (its brightest pixel's luma <= 8 of 255), a range that did not take its end, a
+// lost WebGL context), a black frame (its brightest pixel's luma <= 8 of 255; also a page never lit), a range that did not take its end, a
 // frame off its beat or a beat weight not 1 (locked) / 0 (no beat); 2 on bad arguments. A range the host cannot set
 // (past its 12th, not a macro) gets a grey cell and a line; that is not a failure. A picture to look at, not a gate.
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { ROOT, EXP, DEFAULT_CHROME, serveExperiments, launchChrome } from './headless-lib.mjs';
-import { parseArgs, stripPlan, rangesOf, notOnStrip, framesTo, missed, beatLabel, USAGE, BPM, FRAMES_PER_BEAT } from './scene-strip-frames.mjs';
+import { parseArgs, stripPlan, rangesOf, notOnStrip, framesTo, missed, beatLabel, shiftPage, USAGE, BPM, FRAMES_PER_BEAT } from './scene-strip-frames.mjs';
 import { STEPPER } from '../qa/runner/test/flow-lab-proof-lib.mjs';
 
 let opts;
@@ -35,11 +42,10 @@ try { opts = parseArgs(process.argv.slice(2)); } catch (e) { console.error(`scen
 const NAME = opts.scene;
 if (!fs.existsSync(path.join(EXP, `${NAME}.mjs`))) { console.error(`scene-strip: no experiments/${NAME}.mjs (the tool takes scenes on the scene host)\n${USAGE}`); process.exit(2); }
 
-const W = 960, H = 540;
-// the page's own layout gives the canvas 960x540 at this width (landscape: #wrap is min(62vw, 100vh * 16/9) wide)
-const VIEW = { width: Math.ceil(W / 0.62), height: H };
+const W = 960, H = 540, VIEW = { width: W, height: H };
 const BLACK_MAX_LUMA = 8;
-const REAL_PACE_FRAMES = FRAMES_PER_BEAT * 4;   // one bar
+const READY_TIMEOUT_MS = 10000, READY_STRETCH = 6, READY_WAIT_MS = 50;   // until lit: 6 frames, then 50 ms while still black
+const SETTLE_STRETCH = 15, SETTLE_MAX_FRAMES = 600, SETTLE_RISE = 1.02;  // then until the mean luma rises < 2 % in 15 frames
 const OUT = path.join(ROOT, 'out', 'strips'), FRAMES_DIR = path.join(OUT, NAME);
 // the stepped clock first, then a count of lost WebGL contexts (the event does not bubble; a capture listener sees it)
 const INIT = `${STEPPER}\nwindow.addEventListener('webglcontextlost', () => { window.__stripLost = (window.__stripLost || 0) + 1; }, true);`;
@@ -63,13 +69,25 @@ chrome.on(m => {
 fs.rmSync(FRAMES_DIR, { recursive: true, force: true });
 fs.mkdirSync(FRAMES_DIR, { recursive: true });
 
-const STEP = n => `(() => { for (let i = 0; i < ${n}; i++) { __flowStep.advance(); __flowStep.frame(); }
-  const b = __qa.beatWeight; return { beats: __qa.beats, w: b ? b.w : null, playing: !!(__qa.clock && __qa.clock.playing) }; })()`;
+// n stepped frames in one task; lum: the scene canvas's brightest and mean luma (Rec. 601, 0..255), read in the same
+// task as the last frame, while its drawing buffer still holds it (preserveDrawingBuffer is false)
+const STEP = (n, lum = false) => `(() => { for (let i = 0; i < ${n}; i++) { __flowStep.advance(); __flowStep.frame(); }
+  const b = __qa.beatWeight, out = { beats: __qa.beats, w: b ? b.w : null, playing: !!(__qa.clock && __qa.clock.playing) };
+  if (${lum}) {
+    const c = document.getElementById('c'), t = window.__stripLuma || (window.__stripLuma = document.createElement('canvas'));
+    if (t.width !== c.width || t.height !== c.height) { t.width = c.width; t.height = c.height; }
+    const g = t.getContext('2d', { willReadFrequently: true }); g.clearRect(0, 0, t.width, t.height); g.drawImage(c, 0, 0);
+    const d = g.getImageData(0, 0, t.width, t.height).data; let max = 0, sum = 0;
+    for (let i = 0; i < d.length; i += 4) { const y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; sum += y; if (y > max) max = y; }
+    out.lum = { max, mean: sum / (d.length / 4) };
+  }
+  return out; })()`;
 const DECL = `(() => { const m = window.__sceneModule && window.__sceneModule.mod; if (!m) return null;
   return { CONTROLS: Array.isArray(m.CONTROLS) ? m.CONTROLS : null, MACROS: (m.MACROS || []).map(x => ({ name: x.name, label: x.label })) }; })()`;
 const HEALTH = `(() => ({ errors: [].concat((window.__qa && __qa.errors) || []).map(String), calm: !!(window.__panic && __panic.mode === 'calm'), lost: window.__stripLost || 0 }))()`;
 
-let shotN = 0;
+let shotN = 0, canvasSize = null;
+const ready = [];   // per page: { page, litMs (real), litAt, settledAt (beats), shift (bars) }
 // one page of the plan: loads it, sets its range, steps to each frame's beat, takes it; -> { frames: [...], decl }
 async function runPage(pg) {
   const q = new URLSearchParams({ s: NAME, clock: 'metronome', audio: 'clock', capture: '1', seed: '1', bpm: String(BPM), ...pg.query });
@@ -88,25 +106,44 @@ async function runPage(pg) {
       fail(`${where}: the scene did not start: ${JSON.stringify(await page.evaluate(HEALTH).catch(() => null))}${thrown.length ? ` · thrown: ${thrown.join(' | ').slice(0, 600)}` : ''}`);
       return { frames: out, decl: null };
     }
-    const rect = await page.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '#hud { visibility: hidden !important; }'; document.head.appendChild(s);
-      const r = document.getElementById('wrap').getBoundingClientRect(), c = document.getElementById('c'); return { x: r.x, y: r.y, w: r.width, h: r.height, cw: c.width, ch: c.height }; })()`);
-    if (Math.round(rect.w) !== W || Math.round(rect.h) !== H) fail(`${where}: the scene's frame is ${rect.w}x${rect.h}, not ${W}x${H}`);
+    const clip = { x: 0, y: 0, width: W, height: H, scale: 1 };
     const decl = await page.evaluate(DECL);
     if (pg.step) {
       const took = await page.evaluate(`__qa.clock.onStep(${JSON.stringify({ type: 'step', slot: 'A', control: pg.step.control, delta: pg.step.delta })})`);
       if (took !== true) fail(`${where}: the host did not take the knob step`);
     }
     let st = await page.evaluate(STEP(1)), forced = pg.forceAt === null;
-    // the first bar at the wall clock's pace, a tenth of a second a stretch: what a page does in real time beside its
-    // frames (Cake Three's shader compile, compileAsync, black until it lands, then a 1.5 s fade in) lands as it would
-    // live, not at the end of a 480-frame stretch (24 Dec: every end frame of the cake was still fading in). The beats
-    // stay the stepped clock's.
+    // ready: lit. Stretches of stepped frames; the wall clock waits only while the canvas is still black
     const real0 = Date.now();
-    for (let n = 0; n < REAL_PACE_FRAMES; n += 6) {
-      st = await page.evaluate(STEP(6));
-      const ahead = (n + 6) * 1000 / 60 - (Date.now() - real0);
-      if (ahead > 0) await sleep(ahead);
+    for (st = await page.evaluate(STEP(READY_STRETCH, true)); st.lum.max <= BLACK_MAX_LUMA; st = await page.evaluate(STEP(READY_STRETCH, true))) {
+      if (Date.now() - real0 > READY_TIMEOUT_MS) {
+        fail(`black frame: ${where}: the scene drew nothing lit in ${READY_TIMEOUT_MS / 1000} s of real time (brightest luma ${st.lum.max.toFixed(1)} at beats ${beatLabel(st.beats)})`);
+        return { frames: out, decl: null };
+      }
+      await sleep(READY_WAIT_MS);
     }
+    const litMs = Date.now() - real0, litAt = st.beats;
+    // settled: the mean luma has stopped rising (a fade in after the compile); stepped only
+    for (let n = 0, prev = st.lum.mean; n < SETTLE_MAX_FRAMES; n += SETTLE_STRETCH) {
+      st = await page.evaluate(STEP(SETTLE_STRETCH, true));
+      if (st.lum.mean <= prev * SETTLE_RISE + 0.5) break;
+      prev = st.lum.mean;
+    }
+    const settledAt = st.beats;
+    // bar N's frames, or the first whole bar after the page settled
+    const first = Math.min(...pg.frames.map(f => f.beat));
+    const shift = settledAt > first ? Math.ceil((settledAt - first) / 4 + 1e-9) : 0;
+    if (shift) {
+      pg = shiftPage(pg, shift);
+      console.log(`  ${pg.name}: settled at beat ${beatLabel(settledAt)}, after its first frame's beat ${first}: its frames ${shift} bar(s) on`);
+    }
+    ready.push({ page: pg.name, litMs, litAt, settledAt, shift });
+    // panic.js's capture layout, once the page has drawn on it: the 1920x1080 stage at scale 0.5 from 0,0 fills the
+    // window exactly (no half-pixel offset); the canvas size it draws at goes in the sheet's header
+    const cap = await page.evaluate(`window.__capture && window.__capture.state ? window.__capture.state() : null`);
+    const lay = cap && cap.layout;
+    if (!lay || lay.scale !== W / 1920 || lay.left !== 0 || lay.top !== 0) fail(`${where}: the capture layout is ${JSON.stringify(lay)}, not the stage at scale ${W / 1920} from 0,0`);
+    canvasSize = cap && cap.canvas;
     const goTo = async target => {
       for (let i = 0; i < 4; i++) {
         const n = framesTo(st.beats, target);
@@ -131,7 +168,7 @@ async function runPage(pg) {
         const v = await page.evaluate(`(() => { const x = ((window.__controls || {}).controls || []).find(c => c.name === ${JSON.stringify(pg.step.name)}); return x ? x.value : undefined; })()`);
         if (v !== pg.step.end) fail(`${where}: ${pg.step.name} reads ${JSON.stringify(v)} on the host, not ${pg.step.end}`);
       }
-      const { data } = await chrome.send('Page.captureScreenshot', { format: 'png', clip: { x: rect.x, y: rect.y, width: rect.w, height: rect.h, scale: 1 } }, page.sessionId);
+      const { data } = await chrome.send('Page.captureScreenshot', { format: 'png', clip }, page.sessionId);
       const file = path.join(FRAMES_DIR, `${String(++shotN).padStart(2, '0')}-${f.label.replace(/[^\w-]+/g, '-').replace(/-+$/, '')}.png`);
       fs.writeFileSync(file, Buffer.from(data, 'base64'));
       out.push({ ...f, label, file, data });
@@ -141,8 +178,8 @@ async function runPage(pg) {
     if (errs.length) fail(`${where}: page error: ${errs.map(e => e.split('\n')[0]).join(' | ').slice(0, 600)}`);
     if (h.calm) fail(`${where}: panic's calm fallback took over`);
     if (h.lost) fail(`${where}: ${h.lost} WebGL context(s) lost`);
-    console.log(`${pg.name}: ${out.length} frame(s), ${((Date.now() - started) / 1000).toFixed(1)} s`);
-    return { frames: out, decl };
+    console.log(`${pg.name}: ${out.length} frame(s), ${((Date.now() - started) / 1000).toFixed(1)} s (lit after ${(litMs / 1000).toFixed(2)} s real at beat ${beatLabel(litAt)}, settled at beat ${beatLabel(settledAt)})`);
+    return { frames: out, decl, shift };
   } finally { await page.close(); }
 }
 
@@ -203,7 +240,9 @@ if (!main.decl) {
 }
 const decl = main.decl;
 const d = { CONTROLS: decl.CONTROLS === null ? undefined : decl.CONTROLS, MACROS: decl.MACROS };
-const plan = stripPlan(d, { bar: opts.bar }), ranges = rangesOf(d);
+// the ends at the bar the first page's frames were taken at (bar N, or later when that page settled after it)
+const BAR = opts.bar + (main.shift || 0);
+const plan = stripPlan(d, { bar: BAR }), ranges = rangesOf(d);
 const ends = [];
 for (const pg of plan.pages.slice(1)) ends.push(...(await runPage(pg)).frames);
 for (const c of plan.cells) console.log(`scene-strip: ${c.label}`);
@@ -211,14 +250,14 @@ for (const c of plan.cells) console.log(`scene-strip: ${c.label}`);
 // the ends in the scene's own order of ranges, 0 then 1, the cells no page could take in their places
 const endCells = ranges.flatMap(r => [0, 1].map(e => ends.find(f => f.range === r.name && f.end === e) || plan.cells.find(c => c.range === r.name && c.end === e)).filter(Boolean));
 const groups = [
-  { title: `locked: bar ${opts.bar}, every half beat (the metronome clock, confidence not forced)`, cells: main.frames.filter(f => f.row === 'locked') },
+  { title: `locked: bar ${BAR}${BAR !== opts.bar ? ` (bar ${opts.bar} asked: the scene had not settled by then)` : ''}, every half beat (the metronome clock, confidence not forced)`, cells: main.frames.filter(f => f.row === 'locked') },
   { title: 'no beat: __qa.forceConfidence(0) at the next downbeat, 5 beats to fade, then one bar apart', cells: main.frames.filter(f => f.row === 'nobeat') },
-  { title: `ends: each range at 0 and at 1, one page each, at beat ${4 * (opts.bar - 1)}`, cells: endCells },
+  { title: `ends: each range at 0 and at 1, one page each, at beat ${4 * (BAR - 1)}${ready.some(r => r.shift && r.page !== first.name) ? ' (later on the pages that settled after it: see their beats)' : ''}`, cells: endCells },
 ];
 const off = notOnStrip(d);
 const header = [
   `${NAME} · scene strip`,
-  `${git()} · seed 1 · ${BPM} bpm · stepped clock, ${FRAMES_PER_BEAT} frames a beat · ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`,
+  `${git()} · seed 1 · ${BPM} bpm · stepped clock, ${FRAMES_PER_BEAT} frames a beat · canvas ${canvasSize ? canvasSize.join('x') : '?'} shown at ${W}x${H} · ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`,
   `ranges: ${ranges.map(r => `${r.name} (${r.how === 'beatGain' ? '?beatGain 0 / 3' : r.how === 'knob' ? 'knob step' : r.how === 'macro' ? `?macro${r.macro}` : 'no way'})`).join(', ')}`,
   `not on the strip: ${[...off, 'DETAIL options'].join(', ')} · stills show no motion`,
 ];
