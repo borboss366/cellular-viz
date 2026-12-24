@@ -471,8 +471,9 @@ export const CONTROLS = [
   { name: 'speed', label: 'flight', kind: 'range', default: 0.5 },
   { name: 'ringHeight', label: 'ring height', kind: 'range', default: 0.5 },
   { name: 'colourTurn', label: 'colour turn', kind: 'range', default: 0.5 },
+  { name: 'intensity', label: 'intensity', kind: 'range', default: 0.5 },   // the fourth range: knob4 (row 1), as on 40
+  // the fifth range: the map's knob5 (row 2), as 40's drift (camera height was on knob4 until 25 Dec)
   { name: 'camHeight', label: 'camera height', kind: 'range', default: 0.5 },
-  { name: 'intensity', label: 'intensity', kind: 'range', default: 0.5 },
   { name: 'bigRing', label: 'big ring', kind: 'action' },
   { name: 'hold', label: 'hold the flight', kind: 'switch', default: false, hold: true },   // a hold (mode 'hold'): on while the button is down
 ];

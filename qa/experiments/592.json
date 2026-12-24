@@ -157,6 +157,14 @@
         "qaWhite": 1,
         "beatGain": 3
       }
+    },
+    {
+      "name": "whiteIntensity1",
+      "params": {
+        "qaWhite": 1,
+        "intensity": 1
+      },
+      "knobEnd": true
     }
   ],
   "values": {
@@ -210,7 +218,8 @@
         "qadebugG3",
         "white",
         "whiteNobeat",
-        "whiteG3"
+        "whiteG3",
+        "whiteIntensity1"
       ],
       "name": "capture=1: the capture layout is on"
     },
@@ -237,7 +246,8 @@
         "qadebugG3",
         "white",
         "whiteNobeat",
-        "whiteG3"
+        "whiteG3",
+        "whiteIntensity1"
       ],
       "name": "the zeros up to t = 170 (the terrain is baked that far)"
     },
@@ -275,7 +285,8 @@
         "qadebug",
         "qadebugNobeat",
         "white",
-        "whiteNobeat"
+        "whiteNobeat",
+        "whiteIntensity1"
       ],
       "name": "no beat knob turned: g 1"
     },
@@ -299,7 +310,8 @@
         "qadebug",
         "qadebugG3",
         "white",
-        "whiteG3"
+        "whiteG3",
+        "whiteIntensity1"
       ],
       "name": "the metronome: the beat path (weight 1)"
     },
@@ -334,7 +346,8 @@
         "qadebugG3",
         "white",
         "whiteNobeat",
-        "whiteG3"
+        "whiteG3",
+        "whiteIntensity1"
       ],
       "name": "a zero under the camera on every downbeat (8 s at 120 bpm: 4 bars)"
     },
@@ -372,7 +385,8 @@
         "qadebugG3",
         "white",
         "whiteNobeat",
-        "whiteG3"
+        "whiteG3",
+        "whiteIntensity1"
       ],
       "name": "flight untouched: one zero a bar"
     },
@@ -427,7 +441,10 @@
     {
       "metric": "value.exposure",
       "equals": 1.4,
-      "variant": "intensity1",
+      "variant": [
+        "intensity1",
+        "whiteIntensity1"
+      ],
       "name": "intensity 1: exposure 1.4 (brighter)"
     },
     {
@@ -511,12 +528,22 @@
       "name": "g 3 (the beat knob's top, the user's call): white share of the finished frame, worst frame"
     },
     {
+      "metric": "value.white",
+      "max": 0.5,
+      "report": true,
+      "variant": [
+        "whiteIntensity1"
+      ],
+      "name": "intensity 1 (the knob's top, the user's call): white share of the finished frame, worst frame"
+    },
+    {
       "metric": "value.whiteFps",
       "min": 50,
       "variant": [
         "white",
         "whiteNobeat",
-        "whiteG3"
+        "whiteG3",
+        "whiteIntensity1"
       ],
       "name": "the white pass keeps 50 fps or more (it reads every frame it runs, so single kick frames are caught)"
     },

@@ -312,7 +312,7 @@ test('45 conventions: clock time, seeded, nothing downloaded, loud errors, no la
   assert.ok(MACROS.every(m => m.default === 0.5), 'the middle of every range is the old page');
   assert.deepEqual(TRIGGERS.map(t => t.name), ['bigRing', 'hold']); assert.equal(TRIGGERS[1].mode, 'hold');
   assert.equal(checkControls(CONTROLS), null);
-  assert.deepEqual(CONTROLS.map(c => c.name), ['beat', 'speed', 'ringHeight', 'colourTurn', 'camHeight', 'intensity', 'bigRing', 'hold']);
+  assert.deepEqual(CONTROLS.map(c => c.name), ['beat', 'speed', 'ringHeight', 'colourTurn', 'intensity', 'camHeight', 'bigRing', 'hold']);
   assert.equal(CONTROLS.at(-1).kind, 'switch'); assert.equal(CONTROLS.at(-1).hold, true);
   assert.deepEqual(DETAIL.map(d => d.name), ['seed', 'renderScale']);
   assert.equal(checkAdapter(HOST), null, 'HOST has an adapter\'s shape');
@@ -380,6 +380,9 @@ test('45 host: scene.html?s=45-zeta-canyon starts through bootHost with its own 
 test('45 intensity (as 40\'s): 0.5 changes nothing (exposure exactly 1, the final pass multiplies by it before the roll-off); 0 dimmer, 1 brighter', async () => {
   assert.equal(S.intensityOf(0.5), 1); assert.equal(S.intensityOf(0), 0.6); assert.equal(S.intensityOf(1), 1.4); assert.equal(S.intensityOf(7), 1.4);
   assert.match(SCENE, /texture\(uScene, uv\)\.rgb, 0\.0\) \* uExposure;/, 'the exposure before the roll-off');
+  // on knob4 (row 1) in the scene's own layout, as on 40; camera height on knob5 (row 2)
+  const ranges = CONTROLS.filter(c => c.kind === 'range' && c.name !== 'beat').map(c => c.name);
+  assert.equal(ranges.indexOf('intensity') + 1, 4, 'intensity on knob4'); assert.equal(ranges.indexOf('camHeight') + 1, 5, 'camera height on knob5');
   // a scene with no intensity in its controls draws with 1, as before
   { const { gl } = fakeGL(), sc = createScene(); sc.init(gl, { width: 960, height: 540 }); run(sc, 2); assert.equal(sc.qa.metrics.exposure, 1);
     run(sc, 1, { ctl: { intensity: S.intensityOf(0.5) } }); assert.equal(sc.qa.metrics.exposure, 1); sc.dispose(); }
