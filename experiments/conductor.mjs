@@ -432,3 +432,22 @@ export function mixLine(state) {
   const l = state.levels;
   return `mix (faders 1 / 5): A ${pct(l.a)} . B ${pct(l.b)}`;
 }
+// ---------- open the stage from this server (#584) ----------
+// Outside the show (a working copy or the box: a PR can't be pinned, so its rig demo never runs on 8790) the stage was
+// typed by hand. The conductor's Stage button opens it from the same origin: a RELATIVE url, so any port opens its own
+// stage. start-show (tools/start-show.mjs showUrls) opens the stage with no query; the stage passes every key but its
+// own on to both slots, and the slots give in= to every scene. So the only thing the conductor carries is its own in=
+// (the rig's input): never clock / rec / click / knobTurn (conductor keys) and no scene keys (the set's scenes as they
+// are). A popup window, not a tab: a tab in the conductor's window would hide the conductor. The window name makes a
+// second press reuse the same window, never a second stage on the channel.
+// Shown only when /api/pin answers pinned: false (t10, 24 Dec): the show runs from a pin and start-show opens its stage,
+// so on a pin (or a server with no /api/pin) the page is as it was and no second stage can be opened from it.
+export const STAGE_WINDOW = { name: 'cv-stage', features: 'popup,width=1280,height=720' };
+/** the conductor's query -> the stage's url, relative to experiments/: 'stage.html' or 'stage.html?in=<label>' */
+export function stageUrl(search) {
+  let label = '';
+  try { label = (new URLSearchParams(search || '').get('in') || '').trim(); } catch (e) { label = ''; }
+  return label ? `stage.html?in=${encodeURIComponent(label)}` : 'stage.html';
+}
+/** an /api/pin answer -> true when the Stage button shows (a working copy or the box, never a pin) */
+export const stageButtonShown = info => !!info && typeof info === 'object' && info.pinned === false;

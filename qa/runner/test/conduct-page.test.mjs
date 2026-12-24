@@ -540,3 +540,35 @@ test('conductor: the knobs per slot (20 Nov): controls messages from the slot wi
   assert.match(html, /\$\('controls'\)\.textContent = 'slot knobs: ' \+ C\.controlsLine\(slotControls, slotLayout\)/);
   assert.match(html, /controlsChannel\.postMessage\(C\.CONTROLS_ASK\)/, 'asks the slot windows once on load');
 });
+
+test('conductor: the Stage button (#584): a relative stage.html with only the page\'s in=; shown only when /api/pin says not pinned', () => {
+  const StageLib = require('../../../experiments/stage.js');
+  assert.equal(C.stageUrl(''), 'stage.html');
+  assert.equal(C.stageUrl(undefined), 'stage.html');
+  assert.equal(C.stageUrl('?clock=line&rec=0'), 'stage.html');
+  assert.equal(C.stageUrl('?in='), 'stage.html');
+  assert.equal(C.stageUrl('?clock=line&in=BlackHole&rec=0'), 'stage.html?in=BlackHole');
+  // the conductor's own keys and scene keys never go along: the set's scenes as they are
+  assert.equal(C.stageUrl('?in=X&click=1&knobTurn=fine&sceneA=15&set=test'), 'stage.html?in=X');
+  for (const label of ['USB AUDIO', 'Audio (2)', 'a&b=c', 'x+y']) {
+    const url = C.stageUrl(`?in=${encodeURIComponent(label)}&rec=0`);
+    assert.match(url, /^stage\.html(\?|$)/, 'relative: no scheme, host or port');
+    const q = StageLib.parseQuery(url.slice('stage.html'.length));
+    assert.deepEqual(q.pass, [['in', label]], `${label}: the stage passes the same in= to its slots`);
+    assert.deepEqual(q.scene, { A: null, B: null });
+  }
+  // resolved against any port it stays on that port
+  for (const port of [8791, 8797, 8790]) {
+    const u = new URL(C.stageUrl('?in=BlackHole'), `http://localhost:${port}/experiments/clock-conductor.html?in=BlackHole`);
+    assert.equal(u.href, `http://localhost:${port}/experiments/stage.html?in=BlackHole`);
+  }
+  assert.equal(C.stageButtonShown({ pinned: false, commit: 'a1b2c3d' }), true);
+  assert.equal(C.stageButtonShown({ pinned: false, label: 'box' }), true);
+  assert.equal(C.stageButtonShown({ pinned: true, name: 'party-dec' }), false);
+  for (const x of [null, undefined, {}, 'pinned', { pinned: 'false' }]) assert.equal(C.stageButtonShown(x), false);
+  assert.deepEqual(C.STAGE_WINDOW, { name: 'cv-stage', features: 'popup,width=1280,height=720' });
+  const html = fs.readFileSync(path.join(REPO, 'experiments', 'clock-conductor.html'), 'utf8');
+  assert.match(html, /<button id="stageOpen" type="button" hidden /, 'hidden until /api/pin says not pinned');
+  assert.match(html, /window\.open\(C\.stageUrl\(location\.search\), C\.STAGE_WINDOW\.name, C\.STAGE_WINDOW\.features\)/);
+  assert.match(html, /\$\('stageOpen'\)\.hidden = !C\.stageButtonShown\(info\)/);
+});
