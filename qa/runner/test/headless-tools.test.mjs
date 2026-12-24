@@ -14,7 +14,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const files = dir => fs.readdirSync(path.join(ROOT, dir)).filter(f => /\.(mjs|js|sh)$/.test(f)).map(f => path.join(dir, f));
 // a scene's own headless check lives beside it (experiments/NN-name-check.mjs), so a scene PR holds only new files
 // and can still join the test set (#555, qa/runner/test-set.mjs); no scene is named here
-const sceneChecks = () => files('experiments').filter(f => /^experiments\/\d\d-[\w-]+-check\.mjs$/.test(f));
+const SCENE_CHECK = /^experiments\/\d\d-[\w-]+-check\.mjs$/;
+const sceneChecks = () => files('experiments').filter(f => SCENE_CHECK.test(f));
 const tools = [...files('tools'), ...files('qa'), ...files('qa/runner'), ...sceneChecks()]
   .map(f => ({ f, s: fs.readFileSync(path.join(ROOT, f), 'utf8') }))
   .filter(({ s }) => /--headless|chromium\.launch\(/.test(s) || viaLib(s));   // a Chrome of its own, through Playwright, or through tools/headless-lib.mjs
@@ -56,4 +57,15 @@ test('headless Chrome tools: each one is found, closes its Chrome on every exit 
   }
   // the one known exception is still there and still the reason (once fixed, take it out of MUTED_KNOWN)
   for (const f of Object.keys(MUTED_KNOWN)) assert.match(codeOf(tools.find(t => t.f === f).s), MUTED, `${f} no longer asks for muted=1: drop it from MUTED_KNOWN`);
+});
+
+// nothing on main matches the two scene-check patterns yet (#596's review), so they are checked on samples here
+test('headless Chrome tools: the scene-check patterns find what they should', () => {
+  for (const f of ['experiments/46-traveller-video-check.mjs', 'experiments/12-a-check.mjs']) assert.ok(SCENE_CHECK.test(f), f);
+  for (const f of ['experiments/46-traveller-video.mjs', 'experiments/46-traveller-video-math.mjs', 'experiments/check.mjs',
+    'experiments/vendor/46-x-check.mjs', 'experiments/46-x-check.js', 'tools/46-x-check.mjs']) assert.ok(!SCENE_CHECK.test(f), f);
+  assert.ok(viaLib("import { launchChrome, x } from '../tools/headless-lib.mjs';"), 'a scene check through ../tools/');
+  assert.ok(viaLib("import { launchChrome } from './headless-lib.mjs';"), 'a tool beside the lib');
+  assert.ok(!viaLib("import { launchChrome } from '../headless-lib.mjs';"), 'no other path');
+  assert.ok(!viaLib("import { other } from '../tools/headless-lib.mjs';"), 'not without launchChrome');
 });
