@@ -243,6 +243,8 @@ void main() {
   o = vec4(v, 0.0, 1.0);
 }`,
   display: HEAD_A + `
+// uHat is set and unused since 25 Dec (it lit the whole frame); left declared so the page's GL calls stay the old page's,
+// call for call (frozen-flow-lab.test.mjs): a driver drops an unused uniform, and the page then sets a null location
 uniform sampler2D uDye; uniform float uKick, uHat, uExposure, uTone;
 void main() {
   vec3 c = texture(uDye, vUv).rgb * exp2(uExposure);
@@ -250,8 +252,10 @@ void main() {
   float gx = dot(texture(uDye, vUv + vec2(e.x, 0)).rgb - texture(uDye, vUv - vec2(e.x, 0)).rgb, vec3(0.33));
   float gy = dot(texture(uDye, vUv + vec2(0, e.y)).rgb - texture(uDye, vUv - vec2(0, e.y)).rgb, vec3(0.33));
   c += vec3(0.25) * clamp(gx - gy, 0.0, 1.0);                     // a soft sheen on the folds
-  // the same soft curve; tone 1 caps its white point at 0.97, so the brighter (exposed) dye never clips
-  c = (1.0 - 0.03 * uTone) * (vec3(1.0) - exp(-c * (1.4 + 0.4 * uKick)));
+  // the same soft curve; tone 1 caps its white point at 0.97, so the brighter (exposed) dye never clips. No kick in
+  // it (the user, 25 Dec: "the whole frame brightness bump is disturbing"): its gain was 1.4 + 0.4·kick, so every
+  // kick lifted the whole frame; it stays at 1.4, its value between kicks. The kick lights only the rims below.
+  c = (1.0 - 0.03 * uTone) * (vec3(1.0) - exp(-c * 1.4));
   if (solid(vUv) > 0.5) {
     float rim = 0.0, t = 1.0; int hit = -1; vec2 dd = vec2(1.0, 0.0);
     for (int i = 0; i < 10; i++) {
@@ -274,7 +278,7 @@ void main() {
     } else c = vec3(0.05, 0.06, 0.08) + vec3(0.5, 0.7, 1.0) * rim * (0.4 + 0.6 * uKick);
   }
   float vig = smoothstep(1.2, 0.35, length(vUv - 0.5) * 1.4);
-  o = vec4(c * (0.75 + 0.25 * vig) + uHat * 0.01, 1.0);
+  o = vec4(c * (0.75 + 0.25 * vig), 1.0);   // no hat lift: it was whole-frame too (25 Dec)
 }`,
   clear: HEAD + `
 uniform sampler2D uSrc; uniform float uK;

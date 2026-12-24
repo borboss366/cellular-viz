@@ -331,6 +331,7 @@ export function createScene() {
     const tS = now / 1000, eb = energy.bands || {};
     if (SET.onset(SS.eKick, energy.kick, tS) && 1 - w > 0.02) { SS.fromEnergy++; onHit({ lane: 'kick', vel: 0.7 }, eff, 1 - w, SET.rngAt(eff.params.seed, 'ekick', Math.round(beats * 4))); }
     if (SET.onset(SS.eSnare, eb.mid, tS) && 1 - w > 0.02) { SS.fromEnergy++; onHit({ lane: 'snare', vel: 0.7 }, eff, 1 - w, SET.rngAt(eff.params.seed, 'esnare', Math.round(beats * 4))); }
+    // uHat: the display sets it and no longer draws it (25 Dec); __qa.beat reports it
     const uKick = st.T.kick * SET.envMix(w, L.kick, energy.kick), uHat = st.T.hat * SET.envMix(w, L.hat, eb.air);
     SS.beat = { g: st.T.g, w, kick: uKick, hat: uHat, kickPulse: st.kickPulse, curlBurst: st.curlBurst, terms: { ...st.T }, fromEnergy: SS.fromEnergy };
     if (st.nudgeWake) {   // break the symmetry once so the street starts shedding
