@@ -13,7 +13,7 @@ const C_GPU = new Float32Array(M.borweinCoeffs(M.NB_GPU));
 const LZ_W = 256, LZ_H = 2880, LZ_S0 = -1.5, LZ_S1 = 2.5;
 const BUMP_W = 512, BUMP_H = 1024;
 const f1 = x => x.toFixed(2);
-export const LIGHT = { BROAD_K: 0.75, CREST_K: 2.4, HALO_CORE: 4.0, GROUND: 1.06, RING_IN: 0.5, BAR_IN: 0.5, NEAR0: 3.0, NEAR1: 14.0, FILL: 0.33 };
+export const LIGHT = { BROAD_K: 0.75, CREST_K: 2.4, HALO_CORE: 4.0, GROUND: 1.06, RING_IN: 0.5, BAR_IN: 0.5, NEAR0: 3.0, NEAR1: 14.0, FILL: 0.33, LIFT_NEAR0: 2.0, LIFT_NEAR1: 9.0 };
 
 const VS = `#version 300 es
 out vec2 vUv;
@@ -121,15 +121,18 @@ const float BROAD = 0.55, BROAD_MAX = 1.2;   // the share of the old broad ring 
 // crests take the kick, the pits' halo core the kick and the downbeat, and GROUND keeps ordinary frames at the level they had
 const float BROAD_K = ${LIGHT.BROAD_K.toFixed(3)}, CREST_K = ${LIGHT.CREST_K.toFixed(3)}, HALO_CORE = ${LIGHT.HALO_CORE.toFixed(3)}, GROUND = ${LIGHT.GROUND.toFixed(3)};
 const float NEAR0 = ${LIGHT.NEAR0.toFixed(2)}, NEAR1 = ${LIGHT.NEAR1.toFixed(2)}, FILL = ${LIGHT.FILL.toFixed(3)};
+const float LIFT_NEAR0 = ${LIGHT.LIFT_NEAR0.toFixed(2)}, LIFT_NEAR1 = ${LIGHT.LIFT_NEAR1.toFixed(2)};
 ${RIPPLE_GLSL}
 float hash2(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 vec3 lzAt(vec2 xz) {   // (log|ζ|, cos arg, sin arg)
   vec2 uv = vec2((xz.x / SX + 0.5 - ${f1(LZ_S0)}) / ${f1(LZ_S1 - LZ_S0)}, xz.y / ${M.T_BAKE.toFixed(1)});
   return texture(uLZ, uv).rgb;
 }
-// the rings lift the ground on the beat at full weight, from NEAR1 out; in front of the camera the lift comes in over
-// NEAR0..NEAR1 (the box's rise row: ground a few metres away rising on the kick filled a 10-degree window, 0.34 in 100 ms)
-float liftNear(vec2 xz) { return smoothstep(NEAR0, NEAR1, length(xz - uEye.xz)); }
+// the rings lift the ground on the beat at full weight, from LIFT_NEAR1 out (ground distance from the eye); in front of
+// the camera the lift comes in over LIFT_NEAR0..LIFT_NEAR1 (the box's rise row: ground a few metres away rising on the
+// kick filled a 10-degree window, 0.34 in 100 ms). The pit under the camera (~5 out) keeps about 0.4 of its lift.
+// Not the glow's near zone: that one is along the ray (NEAR0..NEAR1 of the ray's distance b).
+float liftNear(vec2 xz) { return smoothstep(LIFT_NEAR0, LIFT_NEAR1, length(xz - uEye.xz)); }
 float baseH(vec2 xz) { return clamp(lzAt(xz).x, -6.0, 3.0) * 0.7 * (1.0 + 0.12 * uKick); }
 float H(vec2 xz) {
   vec3 r = ripple(xz, false);
@@ -349,7 +352,7 @@ export function createScene() {
     const sway = DR.sway;
     const eye = [sway + 0.04 * kick * M.shakeOf(b, st.seed, 0), camY + 0.25 * kick + M.VEIL.RISE * fl.veil, fl.tc - 5];
     const at = [0, -1.2, fl.tc + 4];
-    const fwd = norm3(sub3(at, eye)), roll = DR.roll * (0.3 + kick);
+    const fwd = norm3(sub3(at, eye)), roll = DR.roll * (M.ROLL.BASE + kick);
     const right = norm3(cross3([Math.sin(roll), Math.cos(roll), 0], fwd)), up = cross3(fwd, right);
     const near = ZEROS.filter(z => z > fl.tc - 8).slice(0, 8); while (near.length < 8) near.push(-1000);
     const box = [-20, fl.tc - 8, 40, 72];
@@ -386,7 +389,7 @@ export function createScene() {
     st.frames++;
     if (st.load.first === null) st.load.first = performance.now() - tFrame;
     st.view = { beats: b, bars, tc: fl.tc, k: fl.k, u: fl.u, veil: fl.veil, rate: fl.rate, moving: fl.moving, flight: fb, eye, render: [T.scene.w, T.scene.h], canvas: [fw, fh], floatTargets: floatOk };
-    st.metrics = { w, g, kick, snare, hat, flash, jumps: st.flight.jumps, events: st.flight.events, loops: st.flight.loops, held: st.held, bigRings: st.bigRings,
+    st.metrics = { w, g, kick, snare, hat, flash, jumps: st.flight.jumps, stalls: st.flight.stalls, events: st.flight.events, loops: st.flight.loops, held: st.held, bigRings: st.bigRings,
       lift, pad, camY, rate: fl.rate, big, beat: { g, kick } };
   }
 

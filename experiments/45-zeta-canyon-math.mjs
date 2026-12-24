@@ -80,10 +80,19 @@ export function easeOf(speed, u) {
   const a = clamp01((Number.isFinite(speed) ? speed : 0.5) / 0.5);
   return lerp(smoother(u), u, a);
 }
-export function flightCreate() { return { k: 0, prevBars: null, rate: 1, moving: true, held: false, sinceWrap: 1, lastArrival: -1e9, fb: 0, fbErr: 0, jumps: 0, events: 0, loops: 0 }; }
+export function flightCreate() { return { k: 0, prevBars: null, rate: 1, moving: true, held: false, sinceWrap: 1, lastArrival: -1e9, fb: 0, fbErr: 0, stalls: 0, jumps: 0, events: 0, loops: 0 }; }
 // the next zero event after bars b at rate r (bars)
 const nextEvent = (b, r) => (r === 2 ? Math.floor(b * 2 + 1e-9) / 2 + 0.5 : Math.floor(b + 1e-9) + 1);
 export const FB_CATCH = 0.5;
+// A forward step within a bar is play, but one longer than any frame of normal play (a stall, a tab coming back) would
+// swing the roll in one frame: the roll's largest normal step is its steepest slope (ROLL.AMP · π · (ROLL.BASE + the
+// kick's cap)) over the longest normal frame step, the clock's top tempo (300 bpm) at 30 fps; a step past it is a
+// stall: the drift treats it as a jump (it stands still, then catches up), the flight still counts the zeros it crossed.
+export const ROLL = { AMP: 0.08, BASE: 0.3 };
+export const NORMAL_STEP_BARS = 300 / 60 / 4 / 30;
+export const rollSlope = () => ROLL.AMP * Math.PI * (ROLL.BASE + BEAT.KICK_CAP);
+export const rollFrameCap = () => rollSlope() * NORMAL_STEP_BARS;
+let STALL_BARS = NORMAL_STEP_BARS;   // = rollFrameCap() / rollSlope(), the step at which the roll's change reaches its cap
 const wrap4 = x => (((x % 4) + 6) % 4) - 2;   // into [-2, 2): the shorter way round the 4-bar circle
 export function flightStep(f, bars, zeros, { speed = 0.5, held = false } = {}) {
   const n = Math.min(LOOP_ZEROS, zeros.length - 1);
@@ -92,8 +101,8 @@ export function flightStep(f, bars, zeros, { speed = 0.5, held = false } = {}) {
   else {
     const d = bars - f.prevBars;
     if (d >= 0 && d <= 1) {
-      const corr = Math.max(-FB_CATCH * d, Math.min(FB_CATCH * d, f.fbErr));
-      f.fb += d + corr; f.fbErr -= corr;
+      if (d > STALL_BARS) { f.stalls++; f.fbErr = wrap4(f.fbErr + d); }   // a stall: the zeros it crossed still arrive (no step back), the drift stands still and catches up
+      else { const corr = Math.max(-FB_CATCH * d, Math.min(FB_CATCH * d, f.fbErr)); f.fb += d + corr; f.fbErr -= corr; }
       for (let e = nextEvent(f.prevBars, f.rate); e <= bars + 1e-9; e = nextEvent(e, f.rate)) {
         f.events++;
         if (f.moving) { f.k++; f.lastArrival = e; f.sinceWrap = f.k % n === 0 ? 0 : f.sinceWrap + 1; if (f.k % n === 0) f.loops++; }
@@ -143,7 +152,7 @@ export const colourTurn = v => 0.25 * 2 * (Number.isFinite(v) ? clamp01(v) : 0.5
 // camera height: 2.4 (low, between the ridges; 1.6 put the camera into the ridge: strip, 24 Dec) … 3.2 … 6.4 (from above)
 export const camHeight = v => { const x = Number.isFinite(v) ? clamp01(v) : 0.5; return x < 0.5 ? lerp(2.4, 3.2, x * 2) : lerp(3.2, 6.4, x * 2 - 1); };
 // the drift on the flight's own bars: the sway, the roll (× (0.3 + kick) in the scene) and the hue turn, the old page's
-export const driftOf = (fb, colourTurnV) => ({ sway: 0.5 * Math.sin(fb * 0.4), roll: 0.08 * Math.sin(fb * Math.PI),
+export const driftOf = (fb, colourTurnV) => ({ sway: 0.5 * Math.sin(fb * 0.4), roll: ROLL.AMP * Math.sin(fb * Math.PI),
   pad: (0.5 - 0.5 * Math.cos(fb / 4 * Math.PI * 2)) * colourTurn(colourTurnV) });
 // the pits' flash after a zero's arrival: up over FLASH_IN_S (it started at full: with the kick, the frame's window mean
 // rose by more than 0.25 in 100 ms on the downbeat, the box's light row), down over FLASH_S; 0 before it (never a negative time)
@@ -152,3 +161,5 @@ export function zeroFlash(sinceArrivalBars, bpb, bpm) {
   const sec = sinceArrivalBars * bpb * 60 / (bpm > 0 ? bpm : 120);
   return Math.min(1, sec / FLIGHT.FLASH_IN_S) * Math.max(0, 1 - sec / FLIGHT.FLASH_S);
 }
+STALL_BARS = rollFrameCap() / rollSlope();
+export const stallBars = () => STALL_BARS;

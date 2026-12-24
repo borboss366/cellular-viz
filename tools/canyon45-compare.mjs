@@ -64,9 +64,9 @@ const PAGES = {
     ready: `!!(window.__flowStep && window.__qa && window.__qa.clock && document.readyState === 'complete')`, start: `0`,
     beats: `__qa.beats`, errors: `__qa.errors.length` },
 };
-async function open(name, q = '') {
+async function open(name, q = '', size = [960, 540]) {
   const P = PAGES[name], url = typeof P.url === 'function' ? P.url(q) : P.url;
-  const page = await chrome.openPage({ url, init: P.init, domains: ['Runtime'] });
+  const page = await chrome.openPage({ url, init: P.init, domains: ['Runtime'], width: size[0], height: size[1] });
   let up = false;
   for (let i = 0; i < 150 && !up; i++) { up = await page.evaluate(P.ready).catch(() => false); if (!up) await sleep(100); }
   if (!up) throw new Error(`${name}: the page did not start`);
@@ -171,28 +171,33 @@ if (mode === 'new') {
   }
   const q = await page.evaluate(`(() => ({ debug: __qa.canyon.debug, white: __qa.canyon.white, load: __qa.canyon.load, errors: __qa.errors.length }))()`);
   report.new = { frames: whites.length, readAt: [960, 540], whiteWorst: +Math.max(...whites).toFixed(4), over1pct: whites.filter(w => w > 0.01).length,
-    holesShownWorst: q.debug.worst.up, holesShownAt: q.debug.worst.upAt ?? null, whiteFinalWorstPct: q.white.worst, whiteFrames: q.white.frames, whiteFramesRun: q.white.framesRun, debug: q.debug, load: q.load };
+    holesShownWorst: q.debug.worst.up, holesShownAt: q.debug.worst.upAt ?? null, whiteFinalWorstPct: q.white.worst, whiteFrames: q.white.frames, whiteFps: q.white.fps, debug: q.debug, load: q.load };
   if (q.errors) failed = true;
   await page.close();
 }
 
-// the box's comfort rows (qa/check-shared.mjs), measured the same way on the stepped clock: relative luminance L in
-// linear light, box-averaged 3x3 (960x540 -> 320x180), a window 10 degrees wide at fov 40 (80x60, 4:3) at a stride of a
-// quarter window; per frame the brightest window mean (gate 0.80) and the largest rise of a window mean over the
-// trailing 100 ms (6 frames; gate 0.25), with the scene's terms at that frame so the cause can be read off.
+// the box's comfort rows (qa/check-shared.mjs), at its settings: a 2560x1440 window at dpr 1, the scene's canvas read
+// at its own size, box-averaged in linear light (relative luminance L) to 640x360, a window 10 degrees wide at fov 40
+// (160x120, 4:3) at a stride of a quarter window; per frame the brightest window mean (gate 0.80) and the largest rise
+// of a window mean over the trailing 100 ms (6 frames at 60 fps; gate 0.25), with the scene's terms at that frame
 if (mode === 'light') {
-  const secs = +opt('--seconds', 24), q = opt('--query', ''), page = await open('new', q ? '&' + q : '');
+  const secs = +opt('--seconds', 24), q = opt('--query', ''), page = await open('new', q ? '&' + q : '', [2560, 1440]);
   await page.evaluate(`(() => {
     const lut = new Float32Array(256); for (let i = 0; i < 256; i++) { const c = i / 255; lut[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
-    const GW = 320, GH = 180, WW = 80, WH = 60, SX = 20, SY = 15, NX = (GW - WW) / SX + 1, NY = (GH - WH) / SY + 1;
-    const hist = []; const t = document.createElement('canvas'); t.width = 960; t.height = 540; const g = t.getContext('2d', { willReadFrequently: true });
+    const GW = 640, GH = 360, WW = 160, WH = 120, SX = 40, SY = 30, NX = (GW - WW) / SX + 1, NY = (GH - WH) / SY + 1;
+    const hist = []; const t = document.createElement('canvas'); const g = t.getContext('2d', { willReadFrequently: true });
     window.__light = () => {
       __flowStep.advance(); __flowStep.frame();
-      g.drawImage(document.getElementById('c'), 0, 0, 960, 540); const d = g.getImageData(0, 0, 960, 540).data;
-      const L = new Float32Array(GW * GH); let sum = 0, luma = 0;
-      for (let y = 0; y < 540; y++) for (let x = 0; x < 960; x++) { const i = (y * 960 + x) * 4;
-        const l = 0.2126 * lut[d[i]] + 0.7152 * lut[d[i + 1]] + 0.0722 * lut[d[i + 2]]; L[((y / 3) | 0) * GW + ((x / 3) | 0)] += l / 9; sum += l;
-        luma += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; }
+      const c = document.getElementById('c'), CW = c.width, CH = c.height;
+      if (t.width !== CW || t.height !== CH) { t.width = CW; t.height = CH; }
+      g.drawImage(c, 0, 0); const d = g.getImageData(0, 0, CW, CH).data;
+      const L = new Float32Array(GW * GH), n = new Float32Array(GW * GH); let sum = 0, luma = 0;
+      const cx = new Int32Array(CW); for (let x = 0; x < CW; x++) cx[x] = Math.min(GW - 1, (x * GW / CW) | 0);
+      for (let y = 0; y < CH; y++) { const row = Math.min(GH - 1, (y * GH / CH) | 0) * GW;
+        for (let x = 0; x < CW; x++) { const i = (y * CW + x) * 4;
+          const l = 0.2126 * lut[d[i]] + 0.7152 * lut[d[i + 1]] + 0.0722 * lut[d[i + 2]]; const k = row + cx[x]; L[k] += l; n[k]++; sum += l;
+          luma += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; } }
+      for (let k = 0; k < L.length; k++) L[k] /= n[k] || 1;
       const I = new Float64Array((GW + 1) * (GH + 1));
       for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) I[(y + 1) * (GW + 1) + x + 1] = L[y * GW + x] + I[y * (GW + 1) + x + 1] + I[(y + 1) * (GW + 1) + x] - I[y * (GW + 1) + x];
       const M = new Float32Array(NX * NY); let win = 0, winAt = 0;
@@ -201,9 +206,9 @@ if (mode === 'light') {
       let rise = 0, riseAt = 0;
       for (const H of hist) for (let k = 0; k < M.length; k++) { const r = M[k] - H[k]; if (r > rise) { rise = r; riseAt = k; } }
       hist.push(M); if (hist.length > 6) hist.shift();
-      const c = __qa.canyon, xy = k => [(k % NX) * SX * 8, ((k / NX) | 0) * SY * 8];   // at 2560x1440, as the box reports it
-      return { beats: +c.beats.toFixed(3), mean: +(sum / (960 * 540)).toFixed(3), luma: +(100 * luma / (960 * 540 * 255)).toFixed(2), win: +win.toFixed(3), winAt: xy(winAt), rise: +rise.toFixed(3), riseAt: xy(riseAt),
-        kick: +c.kick.toFixed(2), snare: +c.snare.toFixed(2), flash: +c.flash.toFixed(2), veil: +c.veil.toFixed(2), k: c.k };
+      const C = __qa.canyon, xy = k => [(k % NX) * SX * 4, ((k / NX) | 0) * SY * 4];   // at 2560x1440, as the box reports it
+      return { beats: +C.beats.toFixed(3), mean: +(sum / (CW * CH)).toFixed(3), luma: +(100 * luma / (CW * CH * 255)).toFixed(2), win: +win.toFixed(3), winAt: xy(winAt), rise: +rise.toFixed(3), riseAt: xy(riseAt),
+        kick: +C.kick.toFixed(2), snare: +C.snare.toFixed(2), flash: +C.flash.toFixed(2), veil: +C.veil.toFixed(2), k: C.k, canvas: CW + 'x' + CH };
     };
   })()`);
   const from = +opt('--from', 0);   // beats: step there unmeasured first (the window history starts there)

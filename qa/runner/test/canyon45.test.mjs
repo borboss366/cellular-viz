@@ -125,6 +125,22 @@ test('45 flight: a clock jump (+470 bars, −3 bars, to mid-bar) keeps the zero 
       for (let i = 0; i < 4 * 120; i++) { b += per; const r = M.flightStep(j, b, ZEROS); const step = r.flight - pf, db = b - pb;
         assert.ok(step >= db * (1 - M.FB_CATCH) - 1e-12 && step <= db * (1 + M.FB_CATCH) + 1e-12, 'catching up gently'); pf = r.flight; pb = b; }
       const off = (((j.fb - b) % 4) + 4) % 4; assert.ok(Math.min(off, 4 - off) < 1e-9, `on the bars again: ${off}`); }
+    // a stall of 1.5 s at 120 bpm (0.75 bar in one frame) is past the roll's per-frame cap: the drift stands still on
+    // that frame (the roll moves less than its cap), it is counted as a stall (not a jump), the zero it crosses still
+    // arrives (the camera never steps back a gap), and the drift is on the bars again within 4 bars
+    { assert.ok(Math.abs(M.stallBars() - M.rollFrameCap() / M.rollSlope()) < 1e-15); assert.ok(M.stallBars() < 0.75);
+      const st = M.flightCreate(), per = 120 / 60 / 4 / 60; let b = 0;
+      for (; b < 5.6; b += per) M.flightStep(st, b, ZEROS);
+      const r0 = M.flightStep(st, st.prevBars, ZEROS), k0 = st.k, jumps0 = st.jumps;
+      b = st.prevBars + 0.75; const r1 = M.flightStep(st, b, ZEROS);
+      const roll = fb => M.ROLL.AMP * Math.sin(fb * Math.PI) * (M.ROLL.BASE + M.BEAT.KICK_CAP);
+      assert.ok(Math.abs(roll(r1.flight) - roll(r0.flight)) <= M.rollFrameCap() + 1e-12, `the roll moved ${Math.abs(roll(r1.flight) - roll(r0.flight))}`);
+      assert.equal(st.stalls, 1); assert.equal(st.jumps, jumps0, 'a stall is not a jump');
+      assert.equal(st.k, k0 + 1, 'the downbeat it crossed brought its zero'); assert.ok(r1.tc > r0.tc && r1.tc - r0.tc <= MAX_GAP, 'forward, never back');
+      for (let i = 0; i < 4 * 120; i++) { b += per; M.flightStep(st, b, ZEROS); }
+      const off = (((st.fb - b) % 4) + 4) % 4; assert.ok(Math.min(off, 4 - off) < 1e-9, `on the bars again: ${off}`);
+      // a normal frame at the clock's top tempo (300 bpm) and 30 fps is still play
+      const n = M.flightCreate(); M.flightStep(n, 3, ZEROS); M.flightStep(n, 3 + M.NORMAL_STEP_BARS, ZEROS); assert.equal(n.stalls, 0); }
     // just after an arrival, a jump back keeps the flash where it was (not 17.5)
     const h = M.flightCreate(); fly(h, { barsN: 4.01 }); const a = M.flightStep(h, h.prevBars, ZEROS), b = M.flightStep(h, h.prevBars - 3, ZEROS);
     assert.equal(M.zeroFlash(b.sinceArrival, 4, 120), M.zeroFlash(a.sinceArrival, 4, 120));
@@ -260,7 +276,7 @@ test('45 scene: three passes a frame; a zero on each downbeat; the button\'s big
   sc.qa.debugOn(true); run(sc, 3, { beats0: 41 });
   const D = sc.qa.debug; assert.equal(D.frames, 3); assert.equal(D.worst.up, 0);
   sc.qa.whiteOn(true); run(sc, 4, { beats0: 42 });
-  const Wt = sc.qa.white; assert.equal(Wt.frames, 4); assert.equal(Wt.framesRun, 4, 'every frame sampled'); assert.equal(Wt.worst, 0); assert.equal(Wt.last, 0);
+  const Wt = sc.qa.white; assert.equal(Wt.frames, 4); assert.equal(Wt.worst, 0); assert.equal(Wt.last, 0);
   assert.match(SCENE, /if \(D\.last\.holesWhy\.up > D\.worst\.up\)/, 'the holes that show keep their own worst frame');
   sc.dispose();
   assert.equal(live.size, 0, `left after dispose: ${[...live].map(o => o.kind).join(', ')}`);
@@ -285,7 +301,10 @@ test('45 conventions: clock time, seeded, nothing downloaded, loud errors, no la
   for (const [, a, b] of SCENE.matchAll(/smoothstep\((-?[0-9.]+), (-?[0-9.]+),/g)) assert.ok(+a < +b, `smoothstep(${a}, ${b}, …) has its edges reversed`);
   assert.ok(!/fillText|getContext\('2d'\)/.test(SCENE), 'no number labels, no 2D overlay');
   // the rings' grow-in eases the glow only: the lift (the bump bake and the exact heights) lands on the beat (the brief's keep)
-  assert.match(SCENE, /if \(shade\) \{ w1 \*= smoothstep/); assert.match(SCENE, /ripple\(uBox\.xy \+ vUv \* uBox\.zw, false\)/); assert.match(SCENE, /vec3 r = ripple\(xz, false\);/);
+  assert.match(SCENE, /if \(shade\) \{ w1 \*= smoothstep/);
+  // the lift's near fade: ground distance from the eye, over LIFT_NEAR0..LIFT_NEAR1 (2..9: the pit under the camera, ~5 out, keeps ~0.4), in both height functions
+  assert.equal(S.LIGHT.LIFT_NEAR0, 2); assert.equal(S.LIGHT.LIFT_NEAR1, 9);
+  assert.equal((SCENE.match(/\* liftNear\(/g) || []).length, 2); assert.match(SCENE, /smoothstep\(LIFT_NEAR0, LIFT_NEAR1, length\(xz - uEye\.xz\)\)/); assert.match(SCENE, /ripple\(uBox\.xy \+ vUv \* uBox\.zw, false\)/); assert.match(SCENE, /vec3 r = ripple\(xz, false\);/);
   assert.match(SCENE, /cos\(lz\.y\), sin\(lz\.y\)/, 'the phase is baked as cos and sin (no seam on the critical line)');
   assert.equal(M.T_BAKE, 170); assert.equal(M.NB_GPU, 160);
   assert.match(SCENE, /checkFramebufferStatus/); assert.match(SCENE, /getShaderInfoLog/); assert.match(SCENE, /EXT_color_buffer_float/);

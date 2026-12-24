@@ -2,7 +2,7 @@
   "version": 1,
   "id": "45-zeta-canyon",
   "page": "scene",
-  "note": "45 Zeta Canyon, on the scene host: scene.html?s=45-zeta-canyon, knobs beat 1, flight 2, ring height 3, colour turn 4 (camera height is the fourth range: ?camHeight=). The canyon of 11-riemann-show.html (the old page is not touched): a drone down the valley of log|zeta|, a zero under the camera on every downbeat, rings rolling out of the pits on the beat. The box has no controller: the variants set the ranges through ?speed= / ?ringHeight= / ?colourTurn= / ?camHeight=, both ends of each. qadebug (?qaDebug=1) runs the scene's qa pass every frame (a second canyon draw read back: slow, so its frame time is not the scene's): the holes the old page's march left (the black streaks), counted where they would show. The white hills: value.white, the share of the finished frame (after the final pass) with all three channels >= 245, the worst frame of the run, read back on every frame by its own pass (?qaWhite=1: white, whiteNobeat, whiteG3), which reports the frames it sampled against the frames run and their rate, so single kick frames are caught. The runner's clip metric counts any channel >= 254, which a saturated crest in its own hue reaches without being white: reported only. Half render scale by default (960x540 at 1080p). The box's light rows (10-degree window mean, its rise in 100 ms) are the shared gates; tools/canyon45-compare.mjs light measures them the same way on the Mac. Shared passes: the defaults only (g1); the default pass is off because scene.html with no ?s= is not a scene. No testSet entry: the user sees the strip first.",
+  "note": "45 Zeta Canyon, on the scene host: scene.html?s=45-zeta-canyon, knobs beat 1, flight 2, ring height 3, colour turn 4 (camera height is the fourth range: ?camHeight=). The canyon of 11-riemann-show.html (the old page is not touched): a drone down the valley of log|zeta|, a zero under the camera on every downbeat, rings rolling out of the pits on the beat. The box has no controller: the variants set the ranges through ?speed= / ?ringHeight= / ?colourTurn= / ?camHeight=, both ends of each. qadebug (?qaDebug=1) runs the scene's qa pass every frame (a second canyon draw read back: slow, so its frame time is not the scene's): the holes the old page's march left (the black streaks), counted where they would show. The white hills: value.white, the share of the finished frame (after the final pass) with all three channels >= 245, the worst frame of the run, read back on every frame by its own pass (?qaWhite=1: white, whiteNobeat, whiteG3), which reads every frame it runs; its rate (whiteFps, gated at 50) is the check that single kick frames are caught. The runner's clip metric counts any channel >= 254, which a saturated crest in its own hue reaches without being white: reported only. Half render scale by default (960x540 at 1080p). The box's light rows (10-degree window mean, its rise in 100 ms) are the shared gates; tools/canyon45-compare.mjs light measures them the same way on the Mac. Shared passes: the defaults only (g1); the default pass is off because scene.html with no ?s= is not a scene. No testSet entry: the user sees the strip first.",
   "params": {
     "s": "45-zeta-canyon",
     "capture": "1",
@@ -472,28 +472,7 @@
         "whiteNobeat",
         "whiteG3"
       ],
-      "name": "the white pass samples every frame at 50 fps or more (single kick frames caught)"
-    },
-    {
-      "metric": "value.whiteFrames",
-      "min": 300,
-      "variant": [
-        "white",
-        "whiteNobeat",
-        "whiteG3"
-      ],
-      "name": "frames the white pass sampled (it samples every frame run: framesRun beside it)"
-    },
-    {
-      "metric": "value.framesRun",
-      "min": 300,
-      "report": true,
-      "variant": [
-        "white",
-        "whiteNobeat",
-        "whiteG3"
-      ],
-      "name": "frames run since the white pass started"
+      "name": "the white pass keeps 50 fps or more (it reads every frame it runs, so single kick frames are caught)"
     },
     {
       "metric": "clip",
