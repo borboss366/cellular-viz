@@ -1,6 +1,7 @@
 // scene.html's "▶ Play starts the clock" line (#583, experiments/scene-play-hint.js): shown while the clock is stopped,
-// gone once it runs, never under ?capture=1 nor on a page whose scene failed; and scene.html carries it hidden from the
-// start, wired after bootHost without a top-level await.
+// gone once it runs, never under ?capture=1 nor on a page whose scene does not run (bootHost's fail path, no WebGL2, an
+// init that throws); and scene.html carries it hidden from the start, wired after bootHost without a top-level await.
+// The same in a real browser, clicks and all: tools/play-hint-check.mjs (run on the Mac, not here).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -11,7 +12,7 @@ test('the rule: only outside capture, on a running scene, while the clock is sto
   assert.equal(playHintShown({ playing: true }), false);
   assert.equal(playHintShown({ capture: true }), false);
   assert.equal(playHintShown({ capture: true, playing: true }), false);
-  assert.equal(playHintShown({ failed: true }), false);
+  assert.equal(playHintShown({ running: false }), false);
 });
 
 function fakeButton(clock) {
@@ -23,7 +24,7 @@ function fakeButton(clock) {
 
 test('wired: shows while stopped, goes on Play, back on Stop', () => {
   const clock = { playing: false }, hint = { hidden: true }, play = fakeButton(clock);
-  wirePlayHint({ win: {}, host: { clock }, hint, play });
+  wirePlayHint({ win: {}, host: { clock, state: { ready: true } }, hint, play });
   assert.equal(hint.hidden, false);
   play.click(); assert.equal(clock.playing, true); assert.equal(hint.hidden, true);
   play.click(); assert.equal(clock.playing, false); assert.equal(hint.hidden, false);
@@ -31,19 +32,26 @@ test('wired: shows while stopped, goes on Play, back on Stop', () => {
 
 test('wired under ?capture=1: never shown, and no listener on Play', () => {
   const clock = { playing: false }, hint = { hidden: true }, play = fakeButton(clock);
-  wirePlayHint({ win: { __capture: { on: true } }, host: { clock }, hint, play });
+  wirePlayHint({ win: { __capture: { on: true } }, host: { clock, state: { ready: true } }, hint, play });
   assert.equal(hint.hidden, true);
   assert.equal(play.fns.length, 1);
   play.click(); play.click(); assert.equal(hint.hidden, true);
 });
 
-test('wired on a failed scene (bootHost\'s fail path, no clock) or an already running clock: hidden', () => {
+test('wired on a scene that does not run: bootHost\'s fail path, no WebGL2 or an init that throws (state.ready false): hidden, Play or not', () => {
   const hint = { hidden: true };
   wirePlayHint({ win: {}, host: { failed: true, errors: ['x'], dispose() {} }, hint, play: null });
   assert.equal(hint.hidden, true);
-  wirePlayHint({ win: {}, host: { clock: { playing: true } }, hint, play: null });
+  // startHost's calm path: the host comes back with its clock and state.ready false; Play still works the clock
+  const clock = { playing: false }, play = fakeButton(clock);
+  wirePlayHint({ win: {}, host: { clock, state: { ready: false }, errors: ['no WebGL2'] }, hint, play });
+  assert.equal(hint.hidden, true);
+  play.click(); play.click(); assert.equal(clock.playing, false); assert.equal(hint.hidden, true);
+  wirePlayHint({ win: {}, host: { clock: { playing: true }, state: { ready: true } }, hint, play: null });
   assert.equal(hint.hidden, true);
   assert.doesNotThrow(() => wirePlayHint({ win: {}, host: undefined, hint: null, play: null }));
+  assert.doesNotThrow(() => wirePlayHint({ win: {}, host: undefined, hint, play: null }));
+  assert.equal(hint.hidden, true);
 });
 
 test('scene.html: the line starts hidden, outside the stage, and is wired after bootHost without a top-level await', () => {
