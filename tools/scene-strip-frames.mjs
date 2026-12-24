@@ -89,6 +89,32 @@ export function stripPlan(decl, { bar = WARMUP_BARS + 1 } = {}) {
 export const shiftPage = (pg, bars) => ({ ...pg, forceAt: pg.forceAt === null ? null : pg.forceAt + BPB * bars,
   frames: pg.frames.map(f => ({ ...f, beat: f.beat + BPB * bars, label: f.label.replace(/^bar (\d+)/, (_, b) => `bar ${+b + bars}`) })) });
 
+// whole bars a page's frames move on when it settled after its first frame's beat: none when it settled on or before
+// it (within missed()'s half frame: float noise is not late), else the bars to the first downbeat at or after it (an
+// exact bar boundary is that bar, not the next)
+export function barsToShift(settledAt, first, perBeat = FRAMES_PER_BEAT) {
+  if (!(settledAt > first) || !missed(settledAt, first, perBeat)) return 0;
+  return Math.ceil((settledAt - first) / BPB - 1e-9);
+}
+
+// the ready wait's decision after a stretch of frames. While the canvas is still black, a page that failed stops the
+// wait at once, with its own error (an uncaught exception, __qa.errors, panic's calm fallback, a lost WebGL context),
+// not 10 s later as a black frame. Once lit, the page goes on; its errors are reported at the page's end as before.
+//   { lum: { max }, health: { errors: [text], calm, lost }, thrown: [text], waitedMs, timeoutMs, blackMax }
+//   -> { state: 'lit' | 'error' | 'timeout' | 'wait', reason }
+export function readyCheck({ lum, health = {}, thrown = [], waitedMs = 0, timeoutMs = 10000, blackMax = 8 }) {
+  if (lum && lum.max > blackMax) return { state: 'lit', reason: null };
+  const why = [];
+  const errs = [...thrown, ...(health.errors || [])].map(e => String(e).split('\n')[0]);
+  const seen = new Map(); for (const e of errs) seen.set(e, (seen.get(e) || 0) + 1);   // the same error each frame: once, counted
+  if (errs.length) why.push(`page error: ${[...seen].map(([e, n]) => (n > 1 ? `${e} (x${n})` : e)).join(' | ').slice(0, 600)}`);
+  if (health.calm) why.push("panic's calm fallback took over");
+  if (health.lost) why.push(`${health.lost} WebGL context(s) lost`);
+  if (why.length) return { state: 'error', reason: `${why.join('; ')} (while the canvas was still black)` };
+  if (waitedMs > timeoutMs) return { state: 'timeout', reason: `the scene drew nothing lit in ${timeoutMs / 1000} s of real time (brightest luma ${lum ? lum.max.toFixed(1) : '-'})` };
+  return { state: 'wait', reason: null };
+}
+
 // stepped frames from the beat the page is at to a target beat; null when the target is already behind
 export function framesTo(beats, target, perBeat = FRAMES_PER_BEAT) {
   const n = Math.round((target - beats) * perBeat);

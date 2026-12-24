@@ -34,7 +34,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { ROOT, EXP, DEFAULT_CHROME, serveExperiments, launchChrome } from './headless-lib.mjs';
-import { parseArgs, stripPlan, rangesOf, notOnStrip, framesTo, missed, beatLabel, shiftPage, USAGE, BPM, FRAMES_PER_BEAT } from './scene-strip-frames.mjs';
+import { parseArgs, stripPlan, rangesOf, notOnStrip, framesTo, missed, beatLabel, shiftPage, barsToShift, readyCheck, USAGE, BPM, FRAMES_PER_BEAT } from './scene-strip-frames.mjs';
 import { STEPPER } from '../qa/runner/test/flow-lab-proof-lib.mjs';
 
 let opts;
@@ -63,14 +63,15 @@ chrome.on(m => {
     const d = m.params.exceptionDetails;
     (pageErrors.get(m.sessionId) || pageErrors.set(m.sessionId, []).get(m.sessionId)).push((d.exception && d.exception.description) || d.text);
   } else if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') {
-    console.log(`  console: ${m.params.args.map(a => a.value ?? a.description ?? '').join(' ').slice(0, 300)}`);
+    console.log(`  console: ${m.params.args.map(a => String(a.value ?? a.description ?? '').split('\n')[0]).join(' ').slice(0, 300)}`);
   }
 });
 fs.rmSync(FRAMES_DIR, { recursive: true, force: true });
 fs.mkdirSync(FRAMES_DIR, { recursive: true });
 
+const HEALTH = `(() => ({ errors: [].concat((window.__qa && __qa.errors) || []).map(String), calm: !!(window.__panic && __panic.mode === 'calm'), lost: window.__stripLost || 0 }))()`;
 // n stepped frames in one task; lum: the scene canvas's brightest and mean luma (Rec. 601, 0..255), read in the same
-// task as the last frame, while its drawing buffer still holds it (preserveDrawingBuffer is false)
+// task as the last frame, while its drawing buffer still holds it (preserveDrawingBuffer is false), and HEALTH with it
 const STEP = (n, lum = false) => `(() => { for (let i = 0; i < ${n}; i++) { __flowStep.advance(); __flowStep.frame(); }
   const b = __qa.beatWeight, out = { beats: __qa.beats, w: b ? b.w : null, playing: !!(__qa.clock && __qa.clock.playing) };
   if (${lum}) {
@@ -80,11 +81,11 @@ const STEP = (n, lum = false) => `(() => { for (let i = 0; i < ${n}; i++) { __fl
     const d = g.getImageData(0, 0, t.width, t.height).data; let max = 0, sum = 0;
     for (let i = 0; i < d.length; i += 4) { const y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; sum += y; if (y > max) max = y; }
     out.lum = { max, mean: sum / (d.length / 4) };
+    out.health = ${HEALTH};
   }
   return out; })()`;
 const DECL = `(() => { const m = window.__sceneModule && window.__sceneModule.mod; if (!m) return null;
   return { CONTROLS: Array.isArray(m.CONTROLS) ? m.CONTROLS : null, MACROS: (m.MACROS || []).map(x => ({ name: x.name, label: x.label })) }; })()`;
-const HEALTH = `(() => ({ errors: [].concat((window.__qa && __qa.errors) || []).map(String), calm: !!(window.__panic && __panic.mode === 'calm'), lost: window.__stripLost || 0 }))()`;
 
 let shotN = 0, canvasSize = null;
 const ready = [];   // per page: { page, litMs (real), litAt, settledAt (beats), shift (bars) }
@@ -115,9 +116,12 @@ async function runPage(pg) {
     let st = await page.evaluate(STEP(1)), forced = pg.forceAt === null;
     // ready: lit. Stretches of stepped frames; the wall clock waits only while the canvas is still black
     const real0 = Date.now();
-    for (st = await page.evaluate(STEP(READY_STRETCH, true)); st.lum.max <= BLACK_MAX_LUMA; st = await page.evaluate(STEP(READY_STRETCH, true))) {
-      if (Date.now() - real0 > READY_TIMEOUT_MS) {
-        fail(`black frame: ${where}: the scene drew nothing lit in ${READY_TIMEOUT_MS / 1000} s of real time (brightest luma ${st.lum.max.toFixed(1)} at beats ${beatLabel(st.beats)})`);
+    for (;;) {
+      st = await page.evaluate(STEP(READY_STRETCH, true));
+      const r = readyCheck({ lum: st.lum, health: st.health, thrown: pageErrors.get(page.sessionId) || [], waitedMs: Date.now() - real0, timeoutMs: READY_TIMEOUT_MS, blackMax: BLACK_MAX_LUMA });
+      if (r.state === 'lit') break;
+      if (r.state !== 'wait') {
+        fail(`${r.state === 'timeout' ? 'black frame' : 'page error'}: ${where}: ${r.reason}, at beats ${beatLabel(st.beats)}`);
         return { frames: out, decl: null };
       }
       await sleep(READY_WAIT_MS);
@@ -132,7 +136,7 @@ async function runPage(pg) {
     const settledAt = st.beats;
     // bar N's frames, or the first whole bar after the page settled
     const first = Math.min(...pg.frames.map(f => f.beat));
-    const shift = settledAt > first ? Math.ceil((settledAt - first) / 4 + 1e-9) : 0;
+    const shift = barsToShift(settledAt, first);
     if (shift) {
       pg = shiftPage(pg, shift);
       console.log(`  ${pg.name}: settled at beat ${beatLabel(settledAt)}, after its first frame's beat ${first}: its frames ${shift} bar(s) on`);

@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { parseArgs, rangesOf, stripPlan, framesTo, missed, notOnStrip, shiftPage } from '../../../tools/scene-strip-frames.mjs';
+import { parseArgs, rangesOf, stripPlan, framesTo, missed, notOnStrip, shiftPage, barsToShift, readyCheck } from '../../../tools/scene-strip-frames.mjs';
 import { createRequire } from 'node:module';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -51,6 +51,37 @@ test('the frames: 8 across the bar every half beat, 4 no-beat one bar apart afte
   assert.deepEqual(late.frames.filter(f => f.row === 'nobeat').map(f => [f.label, f.beat]), [['no beat 1', 17], ['no beat 2', 21], ['no beat 3', 25], ['no beat 4', 29]]);
   const end = shiftPage(stripPlan(cake).pages[3], 2);
   assert.deepEqual([end.forceAt, end.frames[0].beat, end.frames[0].label], [null, 24, 'orbit = 0']);
+});
+
+test('the bar shift: none on or within half a frame of the first beat; an exact bar boundary is that bar; a part-bar rounds up', () => {
+  assert.equal(barsToShift(3.6, 16), 0);                 // settled long before
+  assert.equal(barsToShift(16, 16), 0);                  // on it
+  assert.equal(barsToShift(16 + 1e-12, 16), 0);          // float noise past it
+  assert.equal(barsToShift(16 + 1 / 60, 16), 0);         // half a frame: within missed()'s tolerance
+  assert.equal(barsToShift(16 + 1 / 30, 16), 1);         // a whole frame late: the next bar
+  assert.equal(barsToShift(20, 16), 1);                  // exactly one bar late: bar + 1, not bar + 2
+  assert.equal(barsToShift(20 + 1e-12, 16), 1);          // and float noise past that boundary
+  assert.equal(barsToShift(24, 16), 2);
+  assert.equal(barsToShift(17.3, 16), 1);                // a real part-bar
+  assert.equal(barsToShift(21.3, 16), 2);
+});
+
+test('the ready wait: lit goes on; a page that failed while black stops at once with its own error; else wait, then time out', () => {
+  const black = { max: 0 }, ok = { errors: [], calm: false, lost: 0 };
+  assert.equal(readyCheck({ lum: { max: 200 }, health: { errors: ['x'], calm: true, lost: 1 } }).state, 'lit');   // lit: errors are the page end's
+  assert.deepEqual(readyCheck({ lum: black, health: ok, waitedMs: 500 }), { state: 'wait', reason: null });
+  assert.equal(readyCheck({ lum: { max: 8 }, health: ok }).state, 'wait');   // 8 is still black
+  const thrown = readyCheck({ lum: black, health: ok, thrown: ['TypeError: boom\n    at frame (x.mjs:1)'], waitedMs: 50 });
+  assert.equal(thrown.state, 'error');
+  assert.equal(thrown.reason, 'page error: TypeError: boom (while the canvas was still black)');
+  assert.match(readyCheck({ lum: black, health: { ...ok, errors: ['Error: init failed'] } }).reason, /page error: Error: init failed/);
+  assert.equal(readyCheck({ lum: black, health: { ...ok, errors: ['Error: a\n at f', 'Error: a\n at g', 'Error: b'] } }).reason, 'page error: Error: a (x2) | Error: b (while the canvas was still black)');
+  assert.match(readyCheck({ lum: black, health: { ...ok, calm: true } }).reason, /calm fallback/);
+  assert.match(readyCheck({ lum: black, health: { ...ok, lost: 1 } }).reason, /1 WebGL context\(s\) lost/);
+  // an error wins over the timeout: the real reason, not "black"
+  assert.equal(readyCheck({ lum: black, health: { ...ok, calm: true }, waitedMs: 20000 }).state, 'error');
+  const late = readyCheck({ lum: { max: 3.25 }, health: ok, waitedMs: 10001 });
+  assert.deepEqual(late, { state: 'timeout', reason: 'the scene drew nothing lit in 10 s of real time (brightest luma 3.3)' });
 });
 
 test('Hodge (CONTROLS, 7 ranges): beat through ?beatGain, the other six through the host knob path, 26 frames', () => {
