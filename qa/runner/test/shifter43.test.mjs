@@ -45,7 +45,7 @@ test('43 hold switch: the host tells it on or off and its light stays right', ()
   const list = [{ name: 'hold', label: 'hold shape', kind: 'switch', control: 'button4', button: 4 }];
   const B = createButtons({ resolved: { list }, mod: S, adapter: S.HOST, ctl: { pressTrigger: () => assert.fail('never a trigger'), releaseTrigger() {} }, scene });
   for (const on of [true, false, true]) { B.message({ type: 'button', slot: 'A', n: 4, down: true }); B.message({ type: 'button', slot: 'A', n: 4, down: false }); assert.equal(B.view()[0].value, on); }
-  assert.deepEqual(told, [true, false, true]); assert.ok(!S.TRIGGERS.some(t => t.name === 'hold'));
+  assert.deepEqual(told, [true, false, true]); assert.equal(S.TRIGGERS.find(t => t.name === 'hold').key, 'V', 'its key is back (#575): the host flips it');
 });
 test('43 camera: flies through holes, never inside the shape, never a sudden turn; a seek starts clean', () => {
   const { s, out } = play(600, { camera: 1 });
