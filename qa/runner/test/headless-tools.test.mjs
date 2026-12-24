@@ -61,9 +61,9 @@ test('headless Chrome tools: each one is found, closes its Chrome on every exit 
 
 // nothing on main matches the two scene-check patterns yet (#596's review), so they are checked on samples here
 test('headless Chrome tools: the scene-check patterns find what they should', () => {
-  for (const f of ['experiments/46-traveller-video-check.mjs', 'experiments/12-a-check.mjs']) assert.ok(SCENE_CHECK.test(f), f);
-  for (const f of ['experiments/46-traveller-video.mjs', 'experiments/46-traveller-video-math.mjs', 'experiments/check.mjs',
-    'experiments/vendor/46-x-check.mjs', 'experiments/46-x-check.js', 'tools/46-x-check.mjs']) assert.ok(!SCENE_CHECK.test(f), f);
+  for (const f of ['experiments/99-sample-check.mjs', 'experiments/12-a-check.mjs']) assert.ok(SCENE_CHECK.test(f), f);
+  for (const f of ['experiments/99-sample.mjs', 'experiments/99-sample-math.mjs', 'experiments/check.mjs',
+    'experiments/vendor/99-x-check.mjs', 'experiments/99-x-check.js', 'tools/99-x-check.mjs']) assert.ok(!SCENE_CHECK.test(f), f);
   assert.ok(viaLib("import { launchChrome, x } from '../tools/headless-lib.mjs';"), 'a scene check through ../tools/');
   assert.ok(viaLib("import { launchChrome } from './headless-lib.mjs';"), 'a tool beside the lib');
   assert.ok(!viaLib("import { launchChrome } from '../headless-lib.mjs';"), 'no other path');
