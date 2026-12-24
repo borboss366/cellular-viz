@@ -684,6 +684,8 @@ export const TRIGGERS = [
   { slot: 'trigger1', name: 'shape', label: 'next shape', key: 'Z', mode: 'tap', timing: 'now', repeats: 'restart', attackMs: 0, decayMs: 0 },
   { slot: 'trigger2', name: 'texture', label: 'next texture', key: 'X', mode: 'tap', timing: 'now', repeats: 'restart', attackMs: 0, decayMs: 0 },
   { slot: 'trigger3', name: 'through', label: 'fly through', key: 'C', mode: 'tap', timing: 'now', repeats: 'restart', attackMs: 0, decayMs: 0 },
+  // the hold switch's key and page button: the host flips its switch and tells the scene through set (#575), never a press
+  { slot: 'trigger4', name: 'hold', label: 'hold shape', key: 'V', mode: 'tap', timing: 'now', repeats: 'restart', attackMs: 0, decayMs: 0 },
 ];
 export const CONTROLS = [
   { name: 'beat', label: 'beat strength', kind: 'range', default: 0.5 },

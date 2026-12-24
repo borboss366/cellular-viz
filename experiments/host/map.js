@@ -188,18 +188,19 @@ export function createButtons({ resolved, mod, adapter = {}, ctl, scene, params 
   const list = resolved.list.filter(x => x.button), held = new Map(), val = {}, start = {}, lit = {};
   const decl = new Map((mod.CONTROLS || []).map(c => [c.name, c])), trig = x => mod.TRIGGERS.findIndex(t => t.name === (decl.get(x.name).trigger || x.name)) + 1;
   const kept = x => x.kind === 'choice' || (x.kind === 'switch' && !decl.get(x.name).hold);
+  const all = [...list, ...resolved.list.filter(x => x.kind === 'switch' && !x.button && !decl.get(x.name).hold)];   // #575: a switch off the buttons too (resolveMap's checked list)
   // checked on load (sets stage 2): broken, not an object, or a name this scene lacks: dropped with a line
   let savedText = null, saved = null; try { savedText = store ? store.getItem(key) : null; saved = JSON.parse(savedText ?? '{}'); } catch (e) { saved = null; }
   const warnSaved = why => { try { console.warn(`stored setting ${key} (switches): ${why}; dropped to the default`); } catch (e) { /* no console */ } };
   if (!saved || typeof saved !== 'object' || Array.isArray(saved)) { if (savedText !== null) warnSaved('not an object of switch values'); saved = {}; }
-  const gone = Object.keys(saved).filter(n => !list.some(x => x.name === n && kept(x))); if (gone.length) { warnSaved(`${gone.length} name(s) this scene does not have`); for (const n of gone) delete saved[n]; }
+  const gone = Object.keys(saved).filter(n => !all.some(x => x.name === n && kept(x))); if (gone.length) { warnSaved(`${gone.length} name(s) this scene does not have`); for (const n of gone) delete saved[n]; }
   function tell(x, v) {
     val[x.name] = v;
     if (kept(x)) { saved[x.name] = v; try { if (store) store.setItem(key, JSON.stringify(saved)); } catch (e) { /* not kept */ } }
     if (adapter.set && adapter.set(x.name, v, scene)) return;
     if (x.kind === 'switch' && trig(x)) { if (v) ctl.pressTrigger(trig(x), 0, 'controller'); else ctl.releaseTrigger(trig(x), 'controller'); }
   }
-  for (const x of list) {
+  for (const x of all) {
     if (x.kind === 'action') continue;
     const d = decl.get(x.name), own = params[x.name], ok = v => (x.kind === 'switch' ? typeof v === 'boolean' : d.values.includes(v));
     val[x.name] = start[x.name] = ok(own) ? own : d.default;   // what the scene starts with (Lenia's ?lights=1)
@@ -216,9 +217,11 @@ export function createButtons({ resolved, mod, adapter = {}, ctl, scene, params 
     changed();
     return true;
   }
+  // #575: a key, page button or __qa press of a non-hold switch's trigger flips the host's value as a button does, never scene.press (its release too)
+  if (ctl && typeof ctl.route === 'function') ctl.route(({ type, i }) => { const x = i > 0 && all.find(y => y.kind === 'switch' && kept(y) && trig(y) === i); if (x && type === 'press') { tell(x, !val[x.name]); changed(); } return !!x; });
   return {
     // the switches and choices the scene does not have yet (kept from before a reload): once, after its init
-    restore() { for (const x of list) if (kept(x) && val[x.name] !== start[x.name]) tell(x, val[x.name]); },
+    restore() { for (const x of all) if (kept(x) && val[x.name] !== start[x.name]) tell(x, val[x.name]); },
     message(m) { return !!m && m.type === 'button' && m.slot === (slot || 'A') && Number.isInteger(m.n) && press(m.n, !!m.down); },
     releaseAll() { for (const n of [...held.keys()]) press(n, false); },
     // the monitor's marks and the controller's lights: an action is lit while held and for BLINK_MS after its press
