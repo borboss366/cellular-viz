@@ -232,7 +232,7 @@ uniform float uKick, uSnare, uHat, uPad, uBeatPhase, uBarPhase;
 uniform float uTime;
 uniform float uBloom;        // bloom strength, already pumped by the kick
 uniform float uBloomBase;    // the same with no kick pump (fxBloom): the backbeat hold's "no pump" colour
-uniform float uBackbeat;     // the backbeat hold's switch w (06-beat.js backbeatStep): 0 = today's
+uniform float uBackbeat;     // the backbeat hold's switch (06-beat.js backbeatStep): 1 on, 0 off (today's)
 uniform float uEmboss, uSheen, uLight;   // uLight: light angle, radians
 uniform float uPalId, uPalPhase;
 uniform float uZoom, uDecay; // trails
@@ -325,7 +325,7 @@ void main() {
   col = col * (1.0 + 0.5 * uSnare) + palette(0.8) * glow * 0.7 * uSnare;
   // a snare on a pumped bloom (the backbeat): the two add no more light than the larger alone (06-beat.js)
   if (uBackbeat > 0.0 && uSnare > 0.0 && uBloom > uBloomBase)
-    col = backbeatHold(noPump, pumpOnly, noPump * (1.0 + 0.5 * uSnare) + palette(0.8) * glow * 0.7 * uSnare, col, uBackbeat);
+    col = backbeatHold(noPump, pumpOnly, noPump * (1.0 + 0.5 * uSnare) + palette(0.8) * glow * 0.7 * uSnare, col);
 
   // pad: slow hue drift, up to ±0.8 rad over the LFO
   col = hueRotate(col, (uPad - 0.5) * 1.6);
@@ -800,10 +800,13 @@ export function createScene() {
     metronome = clock; audio = audioIn;
     const L = lanes.read();   // the only place the visuals learn about the music (blended by the beat weight L.w)
     const due = audio.due(BEAT_LANES);   // the hits this frame reached, logged in __qa.beatLog
-    const bbW = LeniaBeat.backbeatStep(backbeat, due);   // the backbeat hold: 1 from a kick + snare, 0 from a lone hit (06-beat.js)
     const dt = lastNow ? Math.min(0.1, Math.max(0, (now - lastNow) / 1000)) : 0; lastNow = now;
     const barS = audio.bw && audio.bw.barS > 0 ? audio.bw.barS : params.bpb * 60 / params.bpm;
     const beatSide = L.w >= 0.5;   // no-beat mode: below ½ the blobs and cuts keep at most one per bar / per 2 s
+    // the backbeat hold (06-beat.js): on from a kick + snare, off from a lone hit, off in no-beat mode or with the clock
+    // stopped; the hits from the source the lanes follow (the clock's, or audio-in's onsets with a live input)
+    const bbHits = LeniaBeat.backbeatHits(backbeat, audio.source, () => audio.events, due);
+    const bbW = LeniaBeat.backbeatStep(backbeat, bbHits, beatSide && metronome.playing);
     // the beat gain (06-beat.js): g into the lanes' terms at their point of use (g = 1: today's, bit for bit)
     const BT = LeniaBeat.beatTerms(qaBeatG !== null ? qaBeatG : LeniaBeat.beatGainOf(metronome, params.beatKnob || 1, params.beatGain), L.kick, L.snare, L.hat);
 
@@ -1025,7 +1028,8 @@ export const HOST = {
   // the page's frame input: its rAF time, the clock, and audio-in as the scene calls it: read() first, then due(),
   // which hands back the hits the host just took (host/loop.js calls audio.due(lanes) before this)
   beforeFrame(input, { hits, audio, clock }) {
-    return { now: input.now, clock, audio: { read: () => audio.read(), due: () => hits, get bw() { return audio.bw; }, get energy() { return audio.energy; } } };
+    return { now: input.now, clock, audio: { read: () => audio.read(), due: () => hits, get bw() { return audio.bw; }, get energy() { return audio.energy; },
+      get source() { return audio.source; }, get events() { return audio.events; } } };   // source, events: the backbeat hold's hits (06-beat.js)
   },
   // controls, stage 2: the beat lights switch, set outright (the host keeps on / off; the L key and the page's button go through it too, #575)
   set(name, on, S) { if (name !== 'lights') return false; S.qa.setLights(on); return true; },
