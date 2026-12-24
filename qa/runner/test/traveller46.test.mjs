@@ -143,14 +143,14 @@ test('46 cities: the knob reaches its value within two bars (4/4 and 3/4), up an
   }
 });
 
-test('46 never empty: 64 bars, a traveller every frame, every city lit once a lap, a new map each section, the web there', () => {
+test('46 never empty: 64 bars, a traveller every frame, every city lit once a lap, a new map each section, the graph there', () => {
   const st = stepper(3); let maps = 0, lit = 0;
   for (let f = 0; f < 30 * 4 * 64; f++) {
     const F = drive(st, 1, { b0: f / 30, t0: f / 60 });
     assert.ok(F.n >= 12 && F.tour.length === F.n && Number.isFinite(F.traveller.f) && F.traveller.k < F.n);
     if (F.metrics.maps !== maps) maps = F.metrics.maps;
     if (f === 30 * 4 * 5 + 29) lit = [...F.lit.subarray(0, F.n)].filter(x => F.b - x <= 4).length;
-    assert.ok(F.web.length >= F.n, 'the web');
+    assert.ok(F.graph.length >= 0.5 * F.n, 'the graph around the route');
   }
   assert.equal(maps, 4, 'a map at the start and at bars 16, 32 and 48');
   assert.equal(lit, 34, 'every city passed in the last bar');
@@ -165,6 +165,26 @@ test('46 new map: on the next beat, the old one fading over that beat; a clock j
   F = drive(st, 1, { b0: 40, t0: 5 }); assert.equal(F.clear, true, 'a jump forward clears'); assert.equal(F.stepsT + F.stepsF, 0, 'no steps to catch up after a jump'); assert.equal(F.metrics.maps, 2);
   F = drive(st, 1, { b0: 40.05, t0: 5.02 }); assert.equal(F.clear, false);
   F = drive(st, 1, { b0: 10, t0: 5.04 }); assert.equal(F.clear, true, 'a jump back clears');
+});
+
+test('46 graph edges: 0 the route alone, the middle one a city, 1 two; none on the route; seeded; an edge keeps its place', () => {
+  assert.deepEqual([M.edgesOf(0), M.edgesOf(0.5), M.edgesOf(1)], [0, 1, 2]);
+  const key = ([a, b]) => a * 1000 + b, onRoute = F => new Set(F.tour.map((c, k) => { const d = F.tour[(k + 1) % F.n]; return Math.min(c, d) * 1000 + Math.max(c, d); }));
+  for (const [v, lo, hi] of [[0, 0, 0], [0.5, 0.55, 1], [1, 1.2, 2]]) {
+    const st = stepper(5), F = drive(st, 30, { ctl: { edges: v } }), on = onRoute(F);
+    assert.ok(F.graph.length >= lo * F.n && F.graph.length <= hi * F.n, `edges ${v}: ${F.graph.length} for ${F.n} cities`);
+    assert.ok(F.graph.every(e => e[0] < e[1] && e[1] < F.n && !on.has(key(e))), `edges ${v}: live cities, none on the route`);
+    assert.equal(new Set(F.graph.map(key)).size, F.graph.length, 'each edge once');
+    assert.equal(F.metrics.graph, F.graph.length);
+  }
+  const a = drive(stepper(5), 30, { ctl: { edges: 0.5 } }), b = drive(stepper(5), 30, { ctl: { edges: 0.5 } }), c = drive(stepper(6), 30, { ctl: { edges: 0.5 } });
+  assert.deepEqual(a.graph, b.graph, 'the same seed, the same graph'); assert.notDeepEqual(a.graph, c.graph, 'another seed, another graph');
+  // turning the knob up adds at the end of the pool: the edges at 0.5 are all still there at 1
+  const st = stepper(5); drive(st, 30); const { pool, tour } = st.state, lo = M.graphEdges(pool, tour, 1).map(key), hi = new Set(M.graphEdges(pool, tour, 2).map(key));
+  assert.ok(lo.every(k => hi.has(k)), 'the 0.5 edges stay at 1');
+  // the city count growing by one keeps most edges where they were (the pool is ranked per edge, not reshuffled)
+  const pts = M.createStepper(5).state.all, p1 = new Set(M.graphPool(pts, 40, 5).slice(0, 40).map(key)), p2 = M.graphPool(pts, 41, 5).slice(0, 41).map(key);
+  assert.ok(p2.filter(k => p1.has(k)).length >= 34, 'one city more: most edges stay');
 });
 
 test('46 seeded: the same seed gives the same route and numbers; another seed another map', () => {
@@ -336,7 +356,7 @@ test('46 conventions: clock time, seeded, three vendored, colour stated, the hos
   const SHADERS = SCENE.slice(SCENE.indexOf('// ---------------------------------------------------------------- shaders'), SCENE.indexOf('export const MACROS'));
   assert.ok(SHADERS.length > 2000, 'the shader section was found');
   assert.doesNotMatch(SHADERS, /\btext\b|counter|✔/i, 'the shaders draw no text');
-  assert.deepEqual(MACROS.map(m => m.name), ['cities', 'streak', 'bend', 'depth', 'colour', 'camera']);
+  assert.deepEqual(MACROS.map(m => m.name), ['cities', 'streak', 'bend', 'depth', 'colour', 'camera', 'edges']);
   assert.ok(MACROS.every(m => m.default === 0.5), 'the middle of every range is the normal look');
   assert.deepEqual(TRIGGERS.map(t => t.name), ['tangle', 'map', 'effect', 'hold']);
   assert.deepEqual(CONTROLS.filter(c => c.kind !== 'range').map(c => [c.name, c.kind]), [['tangle', 'action'], ['map', 'action'], ['effect', 'action'], ['hold', 'switch']]);

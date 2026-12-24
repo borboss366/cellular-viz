@@ -9,7 +9,7 @@
 //   palette    true black #000000; the route flows cyan #20e0ff -> violet #8a4dff -> magenta #ff2bd6 in tour order;
 //              accent amber-cream #ffd080 on the city just lit and the traveller's hot core
 //   light      all emitted, no lamps: brightest the traveller and the city it just passed, then the thick line cores,
-//              their glow, a faint web of each city's nearest edges (about 8 %), the gaps true black
+//              their glow, the graph's other edges (thinner, about a third as bright, the route's hues), the gaps true black
 //   motion     within a beat: the kick pulses the line and the cities; a route swap (one 2-opt move) draws its new
 //              edges in over a quarter beat. Across a bar: the traveller's lap, lighting each city; the camera drifts.
 //              Across a 16-bar section: a new map at bar 0 untangling on the beat, then streaks -> scan lines ->
@@ -17,7 +17,7 @@
 //   kick       widens and brightens the line, swells the cities; in feedback it pushes the tunnel's turn and zoom (a
 //              velocity, never brightness). No beat: streaks lead, the music's own kicks pulse, no cut, the
 //              traveller still runs on the clock
-// Drawing: the route, the web, the old map's fade, the cities and the traveller are three.js meshes (ribbons and glow
+// Drawing: the route, the graph, the old map's fade, the cities and the traveller are three.js meshes (ribbons and glow
 // quads sized in pixels of the target, additive, no depth) under a drifting perspective camera, rendered linear into a
 // half-float target at the render scale. Passes at the render scale: a small bloom (quarter size, a 9-tap blur each
 // way: finite, so the gaps stay black), the trails (the cities alone, zoomed toward the camera and fading), the
@@ -34,10 +34,10 @@ import * as M from './46-traveller-video-math.mjs';
 
 export { M };
 export const THREE_REVISION = '187';
-const MAXC = 200, MAXWEB = MAXC * M.WEB_K;
+const MAXC = 200, MAXGRAPH = MAXC * M.GRAPH_K;
 // sizes in pixels of a 540-line target (half scale at 1080p), scaled to the target's height
-export const SIZE = { LINE: 7, WEB: 4, CITY: 16, CITY_KICK: 5, CITY_LIT: 8, TRAVELLER: 20, SCAN_SP: 6 };
-export const GAIN = { WEB: 0.08, BLOOM: 0.35, SEG: 2.2 };
+export const SIZE = { LINE: 7, GRAPH: 4.5, CITY: 16, CITY_KICK: 5, CITY_LIT: 8, TRAVELLER: 20, SCAN_SP: 6 };
+export const GAIN = { GRAPH: 0.42, BLOOM: 0.35, SEG: 2.2 };
 export const QA_FX = ['auto', 'none', 'streaks', 'scan', 'feedback'];
 
 // ---------------------------------------------------------------- shaders
@@ -211,13 +211,13 @@ export function createScene() {
     const ribbonMat = gain => new ShaderMaterial({ vertexShader: RIBBON_VS, fragmentShader: RIBBON_FS, side: DoubleSide,   // unlit: a quad's winding follows its edge on screen
       blending: AdditiveBlending, depthTest: false, depthWrite: false, transparent: true, toneMapped: false,
       uniforms: { uRes: { value: [480, 270] }, uWidth: { value: 7 }, uKick: { value: 0 }, uGain: { value: gain } } });
-    const webG = quads(MAXWEB, RIBBON_ATTRS), fadeG = quads(MAXC, RIBBON_ATTRS), routeG = quads(MAXC, RIBBON_ATTRS), discG = quads(MAXC + 1, DISC_ATTRS), segG = quads(1, RIBBON_ATTRS);
-    const webM = ribbonMat(GAIN.WEB), fadeM = ribbonMat(0), routeM = ribbonMat(1), segM = ribbonMat(GAIN.SEG);
+    const graphG = quads(MAXGRAPH, RIBBON_ATTRS), fadeG = quads(MAXC, RIBBON_ATTRS), routeG = quads(MAXC, RIBBON_ATTRS), discG = quads(MAXC + 1, DISC_ATTRS), segG = quads(1, RIBBON_ATTRS);
+    const graphM = ribbonMat(GAIN.GRAPH), fadeM = ribbonMat(0), routeM = ribbonMat(1), segM = ribbonMat(GAIN.SEG);
     const discM = new ShaderMaterial({ vertexShader: DISC_VS, fragmentShader: DISC_FS, blending: AdditiveBlending, depthTest: false, depthWrite: false, transparent: true, toneMapped: false,
       uniforms: { uRes: { value: [480, 270] } } });
-    const web = new Mesh(webG, webM), fade = new Mesh(fadeG, fadeM), route = new Mesh(routeG, routeM), discs = new Mesh(discG, discM), seg = new Mesh(segG, segM);
+    const graph = new Mesh(graphG, graphM), fade = new Mesh(fadeG, fadeM), route = new Mesh(routeG, routeM), discs = new Mesh(discG, discM), seg = new Mesh(segG, segM);
     seg.visible = false;   // the traveller's path since the last trail step: drawn into the trails' source only (a continuous long exposure)
-    for (const [m, o] of [[web, 0], [fade, 1], [route, 2], [discs, 3], [seg, 4]]) { m.frustumCulled = false; m.renderOrder = o; scene.add(m); }
+    for (const [m, o] of [[graph, 0], [fade, 1], [route, 2], [discs, 3], [seg, 4]]) { m.frustumCulled = false; m.renderOrder = o; scene.add(m); }
     const pass = (fs, uniforms) => new ShaderMaterial({ vertexShader: QUAD_VS, fragmentShader: fs, depthTest: false, depthWrite: false, blending: NoBlending, toneMapped: false, uniforms });
     const tex = () => ({ value: null });
     const down = pass(DOWN_FS, { tS: tex(), uPx: { value: [0, 0] } }), blur = pass(BLUR_FS, { tS: tex(), uDir: { value: [0, 0] } });
@@ -228,8 +228,8 @@ export function createScene() {
     const probe = pass(PROBE_FS, { tS: tex() });
     const quadScene = new Scene(), quadCam = new OrthographicCamera(-1, 1, 1, -1, 0, 1), quadGeo = new PlaneGeometry(2, 2), quad = new Mesh(quadGeo, fin);
     quad.frustumCulled = false; quadScene.add(quad);
-    return { scene, camera, web, fade, route, discs, seg, segG, segM, webG, fadeG, routeG, discG, webM, fadeM, routeM, discM, down, blur, streak, feed, comp, fin, probe,
-      quadScene, quadCam, quadGeo, quad, geos: [webG, fadeG, routeG, discG, segG, quadGeo], mats: [webM, fadeM, routeM, discM, segM, down, blur, streak, feed, comp, fin, probe] };
+    return { scene, camera, graph, fade, route, discs, seg, segG, segM, graphG, fadeG, routeG, discG, graphM, fadeM, routeM, discM, down, blur, streak, feed, comp, fin, probe,
+      quadScene, quadCam, quadGeo, quad, geos: [graphG, fadeG, routeG, discG, segG, quadGeo], mats: [graphM, fadeM, routeM, discM, segM, down, blur, streak, feed, comp, fin, probe] };
   }
 
   // a target's framebuffer checked once three has made it (three never checks)
@@ -306,7 +306,9 @@ export function createScene() {
     const edges = [];
     for (let k = 0; k < n; k++) { const i = tour[k], j = tour[(k + 1) % n]; edges.push([P[i], P[j], hueAt(k), fresh.has(ekey(i, j)) ? fresh.get(ekey(i, j)) : 1]); }
     fillRibbon(B.routeG, edges);
-    fillRibbon(B.webG, F.web.map(([i, j]) => [P[i], P[j], F.hue0 + 0.2, 1]));
+    // each extra edge in the hue the route has at its first city, so the graph reads as the route's own neon, dimmer
+    const at = new Int32Array(n); for (let k = 0; k < n; k++) at[tour[k]] = k;
+    fillRibbon(B.graphG, F.graph.map(([i, j]) => [P[i], P[j], hueAt(at[i]), 1]));
     if (F.fade) {
       const fd = F.fade, fe = [];
       for (let k = 0; k < fd.n; k++) fe.push([fd.world[fd.tour[k]], fd.world[fd.tour[(k + 1) % fd.n]], hueAt(k), 1]);
@@ -342,8 +344,8 @@ export function createScene() {
     B.camera.position.set(d * Math.sin(F.cam.yaw) * Math.cos(F.cam.pitch), d * Math.sin(F.cam.pitch), d * Math.cos(F.cam.yaw) * Math.cos(F.cam.pitch));
     B.camera.lookAt(0, 0, 0);
     fill(F);
-    for (const m of [B.webM, B.fadeM, B.routeM, B.discM]) m.uniforms.uRes.value = res;
-    B.routeM.uniforms.uWidth.value = B.fadeM.uniforms.uWidth.value = SIZE.LINE * px; B.webM.uniforms.uWidth.value = SIZE.WEB * px;
+    for (const m of [B.graphM, B.fadeM, B.routeM, B.discM]) m.uniforms.uRes.value = res;
+    B.routeM.uniforms.uWidth.value = B.fadeM.uniforms.uWidth.value = SIZE.LINE * px; B.graphM.uniforms.uWidth.value = SIZE.GRAPH * px;
     B.routeM.uniforms.uKick.value = F.kick;
     // the picture
     clearTo(tg.S); R3.render(B.scene, B.camera);
@@ -360,9 +362,9 @@ export function createScene() {
         // the traveller's path since the last step, unless it jumped (a new lap, a new map, a clock jump)
         const near = travPrev && Math.hypot(travAt[0] - travPrev[0], travAt[1] - travPrev[1]) < 0.6 && !F.clear;
         fillRibbon(B.segG, near ? [[travPrev, travAt, 0.11, 1]] : []); B.segM.uniforms.uRes.value = res; B.segM.uniforms.uWidth.value = 0.5 * SIZE.TRAVELLER * px;
-        B.web.visible = B.fade.visible = B.route.visible = false; B.seg.visible = true;
+        B.graph.visible = B.fade.visible = B.route.visible = false; B.seg.visible = true;
         clearTo(tg.D); R3.render(B.scene, B.camera);
-        B.web.visible = B.fade.visible = B.route.visible = true; B.seg.visible = false; travPrev = travAt;
+        B.graph.visible = B.fade.visible = B.route.visible = true; B.seg.visible = false; travPrev = travAt;
       }
       const u = B.streak.uniforms;
       for (let s = 0; s < F.stepsT; s++) {
@@ -436,6 +438,8 @@ export const MACROS = [
   { slot: 'macro4', name: 'depth', label: 'tunnel depth', default: 0.5, quantise: 'none' },
   { slot: 'macro5', name: 'colour', label: 'colour turn', default: 0.5, quantise: 'none' },
   { slot: 'macro6', name: 'camera', label: 'camera', default: 0.5, quantise: 'none' },
+  // the graph's extra edges: 0 the route alone, the middle one a city, 1 two a city
+  { slot: 'macro7', name: 'edges', label: 'graph edges', default: 0.5, quantise: 'none' },
 ];
 export const TRIGGERS = [
   { slot: 'trigger1', name: 'tangle', label: 'tangle now', key: 'Z', mode: 'tap', timing: 'now', repeats: 'restart', attackMs: 0, decayMs: 0 },

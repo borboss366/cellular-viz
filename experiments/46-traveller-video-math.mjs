@@ -28,6 +28,7 @@ export const bendOf = v => 2 * clamp01(v);                                      
 export const depthOf = v => 0.55 + 0.4 * clamp01(v);                                    // feedback gain a step: 0.55 .. 0.75 .. 0.95
 export const turnOf = v => { const x = clamp01(v); return (x <= 0.5 ? 24 * x : 12 + 36 * (x - 0.5)) * Math.PI / 180; };   // hue a copy: 0 .. 12° .. 30°
 export const cameraOf = v => 2 * clamp01(v);                                            // drift: 0 still .. 1 .. 2
+export const edgesOf = v => 2 * clamp01(v);                                             // the graph's extra edges a city: 0 route only .. 1 .. 2
 export const CAM = { YAW: 9 * Math.PI / 180, PITCH: 6 * Math.PI / 180, DOLLY: 0.25 };   // the drift at camera 0.5
 
 // ---------------------------------------------------------------- fixed steps of the clock's time
@@ -51,13 +52,13 @@ export const feedStep = (kick, turnV, dir) => ({ zoom: FEED.ZOOM - FEED.ZOOM_KIC
 
 // ---------------------------------------------------------------- the world
 // the unit square onto a 16:9 plane that fills the frame, each city at a seeded depth (the camera's drift shows it)
-export const PLANE = [3.3, 1.75], DEPTH = 0.7, WEB_K = 3;
+export const PLANE = [3.3, 1.75], DEPTH = 0.7, GRAPH_K = 6;
 export function worldOf(p, i, seed) {
   const r = T.rng((seed * 7919 + i * 104729) >>> 0);
   return [(p[0] - 0.5) * PLANE[0], (0.5 - p[1]) * PLANE[1], (r() - 0.5) * DEPTH];
 }
-// the faint web: each city's WEB_K nearest among the first n, as edges i < j, each once
-export function webEdges(pts, n, k = WEB_K) {
+// the graph's pool: each city's GRAPH_K nearest among the first n, as edges i < j, each once
+export function nearEdges(pts, n, k = GRAPH_K) {
   const set = new Set(), out = [];
   for (let i = 0; i < n; i++) {
     const near = [];
@@ -73,6 +74,18 @@ export function untanglePlan(pts, tour) {
   for (let k = 0; k < 4000; k++) { const m = T.best2opt(pts, t); if (!m) break; T.apply2opt(t, m.i, m.j); moves.push([m.i, m.j]); }
   return moves;
 }
+// the graph around the route: the pool ranked by a seeded hash of each edge, so an edge keeps its place when the
+// city count changes or the knob turns (edges come and go at the end of the list, the rest stay put); graphEdges
+// takes its first edgesOf(v) x n, less those the route is using now (they are the route's, drawn bright)
+export function graphPool(pts, n, seed) {
+  const rank = ([a, b]) => T.rng(((seed * 48271) ^ (a * 69621 + b * 40503 + 11)) >>> 0)();
+  return nearEdges(pts, n).map(e => [rank(e), e]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+}
+export function graphEdges(pool, tour, perCity) {
+  const n = tour.length, on = new Set();
+  for (let k = 0; k < n; k++) { const a = tour[k], b = tour[(k + 1) % n]; on.add(Math.min(a, b) * 1000 + Math.max(a, b)); }
+  return pool.slice(0, Math.round(perCity * n)).filter(([a, b]) => !on.has(a * 1000 + b));
+}
 export const crossings = (pts, tour) => T.countCrossings(pts, tour);
 
 // ---------------------------------------------------------------- the stepper
@@ -83,7 +96,7 @@ export function createStepper(seed0 = 1) {
   function reset(seed, { keep = false } = {}) {
     const was = keep && st ? { seed: st.seed, hold: st.hold, pending: st.pending.slice() } : null;
     if (seed === undefined || seed === null) seed = was ? was.seed : seed0;
-    st = { seed: Math.max(1, Math.round(+seed) || 1), map: 0, all: [], world: [], n: 0, tour: [], web: [], webN: -1, target: 0, perBeat: 1,
+    st = { seed: Math.max(1, Math.round(+seed) || 1), map: 0, all: [], world: [], n: 0, tour: [], pool: [], poolKey: '', target: 0, perBeat: 1,
       lastBeat: null, lastBar: null, prevB: null, lastT: null, kick: 0, kicks: 0, kicksFromEnergy: 0, ePrev: 0, eAt: -1e9,
       plan: null, solved: false, fresh: [], lit: new Float64Array(200).fill(-1e9), trav: null, fade: null,
       override: null, hold: false, heldLead: 0, wt: [1, 0, 0], turnV: 0, dir: 1, accT: null, accF: null, clear: true, pending: [],
@@ -102,7 +115,7 @@ export function createStepper(seed0 = 1) {
     st.all = T.makeCities(200, seed, 0.05);
     st.world = st.all.map((p, i) => worldOf(p, i, seed));
     st.n = n; st.tour = T.nearestNeighbour(st.all.slice(0, n));   // a light tangle: it comes undone on the beat in the verse
-    st.solved = false; st.fresh = []; st.lit.fill(-1e9); st.webN = -1; st.trav = null;
+    st.solved = false; st.fresh = []; st.lit.fill(-1e9); st.poolKey = ''; st.trav = null;
   }
   function tangle(beat) {   // a seeded random route through the same cities, then its untangling played over one bar
     finishPlan();
@@ -188,7 +201,6 @@ export function createStepper(seed0 = 1) {
     playPlan(b, B);
     st.fresh = st.fresh.filter(f => b - f.beat < 0.25 && f.a < st.n && f.b < st.n);
     if (st.fade && b - st.fade.beat >= 1) st.fade = null;
-    if (st.webN !== st.n) { st.web = webEdges(st.all, st.n); st.webN = st.n; }
 
     // the kick: the clock's hits, or with no beat the music's own onsets
     // the host passes each hit's age (s since it sounded): the envelopes start at the hit, not at the frame that saw
@@ -230,9 +242,10 @@ export function createStepper(seed0 = 1) {
     let stepsT, stepsF; [stepsT, st.accT] = stepsDue(st.accT, mt, TRAIL_HZ); [stepsF, st.accF] = stepsDue(st.accF, mt, FEED_HZ);
     if (st.clear) stepsT = stepsF = 0;   // a jump restarts the grid where it lands, with no steps to catch up
     const clear = st.clear; st.clear = false;
-    const camA = cameraOf(val('camera', 0.5)), bend = bendOf(val('bend', 0.5));
+    if (st.poolKey !== `${st.map}:${st.n}`) { st.pool = graphPool(st.all, st.n, st.seed + 13 * (st.map - 1)); st.poolKey = `${st.map}:${st.n}`; }
+    const camA = cameraOf(val('camera', 0.5)), bend = bendOf(val('bend', 0.5)), graph = graphEdges(st.pool, st.tour, edgesOf(val('edges', 0.5)));
     return {
-      b, bars, bar, dt, w, gain, n, tour, world: P, web: st.web, fade: st.fade, fresh: st.fresh, lit: st.lit, kick: st.kick,
+      b, bars, bar, dt, w, gain, n, tour, world: P, graph, fade: st.fade, fresh: st.fresh, lit: st.lit, kick: st.kick,
       traveller: { k: ki, f }, wt, lead, build: buildOf(bars), stepsT, stepsF, clear, map: st.map,
       streakTau: streakOf(val('streak', 0.5)), bend: bend * (0.35 + 0.65 * (lead === 1 && known && !st.override ? buildOf(bars) : 1)),
       fbGain: depthOf(val('depth', 0.5)), feed: feedStep(st.kick, st.turnV, st.dir), hueStep: turnOf(val('colour', 0.5)),
@@ -240,7 +253,7 @@ export function createStepper(seed0 = 1) {
       hue0: 0.55 + 0.06 * Math.sin(bars * 0.2), flow: b * 0.04,
       metrics: { n, target: st.target, solved: st.solved, untangling: !!st.plan, moves: st.moves, tangles: st.tangles, maps: st.maps, kicks: st.kicks,
         kicksFromEnergy: st.kicksFromEnergy, lead: EFFECTS[lead], wt, hold: st.hold, override: st.override ? EFFECTS[st.override.lead] : null, jumps: st.jumps,
-        web: st.web.length, known, kick: st.kick, beat: { g: gain } },   // beat: read by the host as __qa.beat
+        graph: graph.length, known, kick: st.kick, beat: { g: gain } },   // beat: read by the host as __qa.beat
     };
   }
   reset(seed0);

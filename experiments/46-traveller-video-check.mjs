@@ -3,10 +3,11 @@
 // over this checkout's experiments/ (tools/headless-lib.mjs: never the show's port, never ?muted=1, closed on every exit
 // path), on the stepped clock of qa/runner/test/flow-lab-proof-lib.mjs (STEPPER), 120 bpm, seed 1, 960x540 under
 // ?capture=1. The plan OKed by the user 24 Dec, "Take care". Each check prints its numbers; exit 1 when one fails.
-//   feedback   ?qaFx=feedback, hold on (one map, no cut), 2,000 frames at 60 fps and at 120 fps, three ways: the camera
-//              still, at its default drift, and at depth 1 with the drift. Once a bar, at the same place in it, and at
-//              frames 500 and 2,000, __qa.traveller.probe() reads the route's and the feedback's targets (values / 4
-//              in 8 bits). The feedback is never below the route (its mean >= 0.99x the route's), never builds up (its
+//   feedback   ?qaFx=feedback, hold on (one map, no cut), 2,000 frames at 60 fps and at 120 fps, four ways: the camera
+//              still, at its default drift, at depth 1 with the drift, and at edges 1 with the drift (the most graph
+//              lines). Once a bar, at the same place in it, and at frames 500 and 2,000, __qa.traveller.probe() reads
+//              the route's and the feedback's targets (values / 4 in 8 bits; the route's target holds the graph's dim
+//              edges too). The feedback is never below the route (its mean >= 0.99x the route's), never builds up (its
 //              brightest <= the route's x 1.5), and settles: from frame 500 on, the drawn canvas's mean luma stays in
 //              a band of 0.8x .. 1.25x its value at frame 500, widened by the drift's own swing where the camera moves
 //              (measured on the same page with no effect: see the code)
@@ -17,7 +18,7 @@
 //   black      the share of the canvas at luma <= 8 of 255 (Rec. 709, the strip's black rule), for the four stills
 //              (none / auto at bars 6, 11, 14, one beat in), and a PNG of each in out/traveller46/
 //   ends       the knobs the strip cannot show (they act only when their effect leads): bend under ?qaFx=scan, depth
-//              and colour under ?qaFx=feedback, each at 0 and 1, bar 6 one beat in; a PNG of each in out/traveller46/
+//              and colour under ?qaFx=feedback, and the graph's edges with no effect (?qaFx=none), each at 0 and 1, bar 6 one beat in; a PNG of each in out/traveller46/
 //   buttons    the page's buttons clicked (no ?capture): Z tangle now, X new map, C next effect, V hold; each one's
 //              result read back from __qa.traveller
 //
@@ -66,7 +67,7 @@ async function stepTo(page, beat, ms, extra) {
 
 try {
   if (ONLY.includes('feedback')) {
-    console.log('feedback: 2,000 frames, ?qaFx=feedback; the camera still, at its default drift, and at depth 1 with the drift');
+    console.log('feedback: 2,000 frames, ?qaFx=feedback; the camera still, at its default drift, at depth 1 and at edges 1 with the drift');
     // one page, 2,000 frames, hold on (under ?capture=1, which presses Play by itself: the hold must survive Play's
     // reset, #593 review 1); a probe each bar, plus frame 500 and frame 2,000 exactly, at either rate
     const run = async (fps, query) => {
@@ -91,7 +92,7 @@ try {
       // still the plain factors are 1 and the band is 0.8x .. 1.25x frame 500, as before.
       const plain = await run(fps, { qaFx: 'none' }), p500 = plain.find(r => r.f === 500).canvas.mean, [plo, phi] = span(plain);
       console.log(`  ${fps} fps, no effect, default drift: canvas ${plo.toFixed(2)}..${phi.toFixed(2)} from frame 500 (frame 500: ${p500.toFixed(2)}): the drift swings it ${(plo / p500).toFixed(2)}x..${(phi / p500).toFixed(2)}x`);
-      for (const [name, query, drift] of [['camera still', { camera: '0' }, false], ['default drift', {}, true], ['depth 1, default drift', { depth: '1' }, true]]) {
+      for (const [name, query, drift] of [['camera still', { camera: '0' }, false], ['default drift', {}, true], ['depth 1, default drift', { depth: '1' }, true], ['edges 1, default drift', { edges: '1' }, true]]) {
         const rows = await run(fps, { qaFx: 'feedback', ...query }), at500 = rows.find(r => r.f === 500).canvas.mean, [lo, hi] = span(rows);
         const floor = 0.8 * at500 * (drift ? plo / p500 : 1), ceil = 1.25 * at500 * (drift ? phi / p500 : 1);
         const under = rows.filter(r => r.probe.feedback.mean < r.probe.route.mean * 0.99), over = rows.filter(r => r.probe.feedback.max > r.probe.route.max * 1.5 + 4 / 255);
@@ -141,8 +142,8 @@ try {
     }
   }
   if (ONLY.includes('ends')) {
-    console.log('ends: bend (scan), depth and colour (feedback) at 0 and 1');
-    for (const [knob, fx] of [['bend', 'scan'], ['depth', 'feedback'], ['colour', 'feedback']]) for (const v of ['0', '1']) {
+    console.log('ends: bend (scan), depth and colour (feedback), edges (no effect) at 0 and 1');
+    for (const [knob, fx] of [['bend', 'scan'], ['depth', 'feedback'], ['colour', 'feedback'], ['edges', 'none']]) for (const v of ['0', '1']) {
       const page = await open({ qaFx: fx, [knob]: v }), r = await stepTo(page, 6 * 4 + 1, 1000 / 60, READ(false));
       const { data } = await chrome.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: 960, height: 540, scale: 1 } }, page.sessionId);
       fs.writeFileSync(path.join(OUT, `end-${knob}-${v}.png`), Buffer.from(data, 'base64'));
