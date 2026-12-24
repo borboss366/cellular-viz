@@ -62,7 +62,9 @@ function fakeMidi() {
 let server = null, browser = null, tmp = null;
 async function cleanup() {
   if (browser) { const b = browser; browser = null; try { await b.close(); } catch (e) { /* gone */ } }
-  if (server) { const s = server; server = null; if (s.exitCode === null) { s.kill('SIGTERM'); await Promise.race([new Promise(r => s.once('exit', r)), sleep(3000)]); if (s.exitCode === null) s.kill('SIGKILL'); } }
+  // still running: no exit code and no signal yet (after a SIGTERM signalCode is set and exitCode stays null; review 2)
+  const running = s => s.exitCode === null && s.signalCode === null;
+  if (server) { const s = server; server = null; if (running(s)) { s.kill('SIGTERM'); await Promise.race([new Promise(r => s.once('exit', r)), sleep(3000)]); if (running(s)) s.kill('SIGKILL'); } }
   if (tmp) { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* left */ } tmp = null; }
 }
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { cleanup().finally(() => process.exit(130)); });
@@ -75,7 +77,7 @@ async function main() {
   const checks = [], out = { port: o.port };
   const check = (name, ok, got) => { checks.push({ name, ok: !!ok, got }); console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${JSON.stringify(got)}`); };
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'conduct-stage-check-'));
-  server = spawn(process.execPath, [path.join(REPO, 'qa', 'conduct-serve.mjs'), '--guest', '--sessions', path.join(tmp, 'sessions'), '--port', String(o.port), '--host', '127.0.0.1'], { cwd: REPO, stdio: ['ignore', 'ignore', 'pipe'] });
+  server = spawn(process.execPath, [path.join(REPO, 'qa', 'conduct-serve.mjs'), '--guest', '--sessions', path.join(tmp, 'sessions'), '--port', String(o.port), '--host', '127.0.0.1'], { cwd: REPO, stdio: 'ignore' });   // never a pipe nobody reads (a full one stalls the server; review 2)
   let pin = null;
   for (const t0 = Date.now(); Date.now() - t0 < 10000 && !pin;) { try { const r = await fetch(`${base}/api/pin`); if (r.ok) pin = await r.json(); } catch (e) { await sleep(200); } }
   if (!pin) throw new Error(`the server did not answer /api/pin on ${o.port}`);
@@ -127,7 +129,8 @@ async function main() {
     const text = await page.evaluate(() => document.getElementById('stageOpen').textContent);
     check('other: a stage by hand: the first press only warns', text === 'a stage is open: press again' && ctx.pages().length === pages, { text, pages: ctx.pages().length });
     const [own] = await Promise.all([ctx.waitForEvent('page', { timeout: 5000 }), page.click('#stageOpen')]);
-    await own.waitForLoadState('load');
+    // the page event fires on the blank window openStage names; the stage comes with its location.replace (review 2)
+    await own.waitForFunction(() => window.__qa && window.__qa.stage && window.__qa.stage.asks >= 1, null, { timeout: 10000 });
     const text2 = await page.evaluate(() => document.getElementById('stageOpen').textContent);
     check('other: a press within 3 s opens its own stage', own.url().endsWith('/experiments/stage.html?in=Fake%20In') && text2 === 'Stage', { url: own.url(), text: text2 });
     await ctx.close();
