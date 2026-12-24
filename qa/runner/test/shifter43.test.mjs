@@ -232,3 +232,38 @@ test('43 fly-through for the rise gate: roomy holes only, never during a texture
   assert.ok(minClear >= 0.2, `closest pass ${minClear.toFixed(3)}`);
   assert.equal(M.HOLE_ROOM, 0.25); assert.equal(Math.round(M.TURN_MAX * 180 / Math.PI), 90); assert.equal(M.SKIN_BEATS, 4);  // the dissolve takes 4 beats (was 2)
 });
+
+// The user, 25 Dec: "the shape suddenly jumps left or right", on a track with dense, syncopated percussion. The clock
+// jumps there (the tracker's or the shared clock's phase fixes of a quarter beat or more); the camera took a jump as play
+// and a backward one as a seek that snapped the look and the morph. The clock below jumps the way those fixes do
+function onScreen(F) {   // the shape's middle in the frame, in frame widths, through the camera the scene builds
+  const n = a => { const l = Math.hypot(...a) || 1; return a.map(x => x / l); }, x = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], d3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const f = F.cam.look, r0 = n(x(f, [0, 1, 0])), u0 = x(r0, f), up = u0.map((v, i) => v * Math.cos(F.cam.roll) + r0[i] * Math.sin(F.cam.roll)), r = n(x(f, up));
+  const d = F.S.mid.map((v, i) => v - F.cam.eye[i]), z = d3(d, f), k = Math.tan(F.cam.fov * Math.PI / 360);
+  return { x: d3(d, r) / z / k / (16 / 9) / 2, y: d3(d, up) / z / k / 2, z };
+}
+test('43 clock jumps: the shape stays where it is on screen, the eye and the morph go on smoothly (the user, 25 Dec)', () => {
+  const JUMPS = [[20, 0.3], [24, -0.3], [28, 0.5], [32, -0.5], [36, 1], [40, 2], [44, -1], [48, 40], [52, -60]];
+  for (const hz of [60, 120]) for (const camera of [0.5, 1]) for (const seed of [1, 2, 3]) {
+    const s = M.createStepper(); s.reset(seed);
+    let b = 0, prev = null, worstScreen = 0, worstEye = 0, worstQ = 0, ev = JUMPS.slice();
+    for (let i = 0; i < 60 * hz; i++) {
+      const t = i / hz; while (ev.length && ev[0][0] <= t) b += ev.shift()[1];
+      const bpm = t > 56 ? 240 : 120; b += bpm / 60 / hz;   // and an octave flip at 56 s
+      const F = s.step({ t, beats: b, controls: { beatGain: 1, camera }, kicks: [], beatWeight: 1 }), p = onScreen(F);
+      if (prev) {
+        const inF = q => q.z > 0.3 && Math.abs(q.x) < 0.6 && Math.abs(q.y) < 0.6;
+        if (inF(p) && inF(prev.p) && F.cam.dive < 0 && prev.F.cam.dive < 0) worstScreen = Math.max(worstScreen, Math.hypot(p.x - prev.p.x, p.y - prev.p.y));
+        if (t <= 56) worstEye = Math.max(worstEye, Math.hypot(...F.cam.eye.map((v, k) => v - prev.F.cam.eye[k])));   // at 240 bpm it goes round faster, as it should
+        if (F.metrics.next && F.metrics.next === prev.F.metrics.next) worstQ = Math.max(worstQ, Math.abs(F.metrics.q - prev.F.metrics.q));
+      }
+      prev = { p, F };
+    }
+    const at = `${hz} Hz, camera ${camera}, seed ${seed}`;
+    // a steady clock: at most 0.5 % of the frame a frame at 60 Hz; before the fix a jump moved it 5 to 34 %
+    assert.ok(worstScreen < 0.04, `${at}: the shape moved ${(worstScreen * 100).toFixed(1)} % of the frame in one frame`);
+    assert.ok(worstEye < 0.1 * 60 / hz, `${at}: the eye stepped ${worstEye.toFixed(3)} in one frame (a steady clock: 0.09 at 60 Hz)`);
+    assert.ok(worstQ < 0.03 * 60 / hz, `${at}: the morph stepped ${worstQ.toFixed(3)} in one frame`);
+    assert.equal(prev.F.metrics.jumps, JUMPS.length, `${at}: every jump seen, nothing else taken for one`);
+  }
+});

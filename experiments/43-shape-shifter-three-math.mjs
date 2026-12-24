@@ -177,6 +177,9 @@ export const HOLE_ROOM = 0.25;                                     // the room a
 export const SKIN_BEATS = 4;                                       // beats a texture takes to dissolve into the next (was 2: its seam and new albedo swept a window faster than the box's rise gate, #574)
 export const TURN_MAX = 90 * Math.PI / 180;                     // rad/s: the fastest the camera's look turns (#574's rise gate)
 export const MORPH_MAX = 6;                                        // beats: a slow pace holds the shape, it does not crawl
+// the clock jumps when a frame's beats go back, or on faster than JUMP_RATE beats a second (450 bpm) and JUMP_MIN beats;
+// the camera's clock follows the tempo over TEMPO_EASE seconds
+export const JUMP_MIN = 0.12, JUMP_RATE = 7.5, TEMPO_EASE = 1.5;
 
 // palettes, sRGB hex: a (light body), b (second), c (accent, the metal and the glow), room, rim, fill
 export const PALETTES = [
@@ -259,7 +262,7 @@ export function createStepper() {
     const hold = keep && st.hold, skin = keep ? st.skin : 0;
     st = { seed: Math.max(1, Math.round(+seed) || 1), n: 0, K0: byName.sphere, K1: null, m0: 0, m1: 0, landedAt: -1e9, recent: ['sphere'], hold, want: 0, wantHole: false,
       skin, skin0: skin, skinAt: -1e9, skinAuto: null, pops: 0, morphs: 0, skins: 0, dives: 0, kicks: 0, kicksFromEnergy: 0,
-      sq: 0, vsq: 0, rings: [], flare: 0, ePrev: 0, eAt: -1e9, prevB: null, lastT: null, az: null, reach: null, center: null, dive: null, diveAsk: false, lastDive: null, look: null, act: 0, pending: [] };
+      sq: 0, vsq: 0, rings: [], flare: 0, ePrev: 0, eAt: -1e9, prevB: null, lastT: null, cb: null, bps: null, jumps: 0, az: null, reach: null, center: null, dive: null, diveAsk: false, lastDive: null, look: null, act: 0, pending: [] };
   }
   reset(1);
 
@@ -289,9 +292,24 @@ export function createStepper() {
     const tNow = Number.isFinite(t) ? t : now / 1000, b = Number.isFinite(beats) ? Math.max(0, beats) : 0;
     const dt = st.lastT === null ? 1 / 60 : Math.min(0.1, Math.max(0, tNow - st.lastT)); st.lastT = tNow;
     let dB = st.prevB === null ? 0 : b - st.prevB;
-    if (st.prevB !== null && !(dB >= 0 && dB <= 4)) {   // a seek: the clocks start again from here, the shape stays
-      if (st.K1) { st.K0 = st.K1; st.K1 = null; }
-      st.landedAt = b - 8; st.skinAt = -1e9; st.skinAuto = b; st.lastDive = b; st.rings = []; st.dive = null; st.look = null; dB = 0;
+    // A jump of the clock (a phase fix of the beat tracker or the shared clock, a seek, a restart) is not play: the user saw
+    // the shape jump left or right on a track with dense, syncopated percussion. The camera ran on the beats, so a jump of
+    // a quarter beat or more moved the eye in one frame; a backward one also snapped the look and the morph. Now the
+    // camera runs on its own clock (cb, at the tempo smoothed over seconds, so an octave flip eases in too), and every
+    // mark kept in beats moves with the jump, so what was half done stays half done
+    const jump = st.prevB !== null && (dB < 0 || dB > Math.max(JUMP_MIN, dt * JUMP_RATE));
+    if (st.prevB !== null && !jump && dt > 0) { const r = dB / dt; st.bps = st.bps === null ? r : st.bps + (r - st.bps) * (1 - Math.exp(-dt / TEMPO_EASE)); }
+    const dC = st.cb === null ? 0 : jump ? dt * (st.bps ?? 2) : dt * (st.bps ?? dB / Math.max(dt, 1e-6));
+    st.cb = st.cb === null ? b : st.cb + dC;
+    if (jump) {
+      const sh = dB - dC; st.jumps++;
+      for (const k of ['landedAt', 'skinAt', 'skinAuto', 'lastDive']) if (Number.isFinite(st[k])) st[k] += sh;
+      if (st.K1) {   // the morph goes on from where it was, and still lands on a whole beat
+        const q0 = clamp01((st.prevB - st.m0) / Math.max(0.1, st.m1 - st.m0));
+        if (q0 >= 0.999) { st.m1 = b; st.m0 = b - 1; }   // as good as landed: it lands now
+        else { let m1 = st.m1 + Math.round(sh); if (m1 - b < 0.5) m1 = Math.ceil(b + 0.5); st.m1 = m1; st.m0 = (b - q0 * m1) / (1 - q0); }
+      }
+      dB = dC;
     }
     const w = Number.isFinite(beatWeight) ? clamp01(beatWeight) : 1, E = energy || { kick: 0, level: 0 };
     const gain = Math.max(0, Math.min(3, Number.isFinite(ctl.beatGain) ? ctl.beatGain : 1));
@@ -317,7 +335,7 @@ export function createStepper() {
       st.rings.unshift({ d: [Math.cos(th) * r * 0.7, z * 0.7, Math.sin(th) * r * 0.7], age: 0, k: amp }); st.rings.length = Math.min(4, st.rings.length);
       st.vsq += 1.05 * Math.min(1.8, gain) * amp; st.flare = Math.max(st.flare, Math.min(1.6, gain) * amp);
     }
-    for (const r of st.rings) r.age += dB;
+    for (const r of st.rings) r.age += dC;
     st.flare *= Math.exp(-dt * 6);
 
     // --- the sequencer (a landing pushes the jelly as hard as the music is there: none in silence)
@@ -339,14 +357,14 @@ export function createStepper() {
     st.sq = Math.max(-0.16, Math.min(0.16, st.sq));
 
     const S = shapeAt(st.K0, st.K1 || st.K0, q, st.sq);
-    const camS = camera(S, b, dB, dt, cam, tNow, w);
+    const camS = camera(S, b, st.cb, dC, dt, cam, tNow, w);
     st.prevB = b;
     const A = 0.055 * Math.min(2, gain);
     return {
       S, cam: camS, skin: [st.skin0, st.skin, clamp01((b - st.skinAt) / SKIN_BEATS)], flare: st.flare, act: st.act, beats: b, t: tNow,
       rings: st.rings, wave: [A * (0.25 + 0.75 * st.act), 0.5 + 0.5 * Math.sin(2 * Math.PI * b / 8)],
       metrics: { shape: st.K0.name.trim(), next: st.K1 ? st.K1.name.trim() : null, q, genus: S.genus, pace: P, maxHoles: maxG, hold: st.hold, skin: SKINS[st.skin], morphs: st.morphs, skins: st.skins,
-        dives: st.dives, diving: !!st.dive, kicks: st.kicks, kicksFromEnergy: st.kicksFromEnergy, sq: st.sq, act: st.act, w, eyeSdf: camS.clear, beat: { g: gain, now: st.flare } },
+        dives: st.dives, diving: !!st.dive, jumps: st.jumps, kicks: st.kicks, kicksFromEnergy: st.kicksFromEnergy, sq: st.sq, act: st.act, w, eyeSdf: camS.clear, beat: { g: gain, now: st.flare } },
     };
   }
 
@@ -362,15 +380,15 @@ export function createStepper() {
   }
   const herm = (p0, m0, p1, m1, u) => { const a = u * u, c = a * u, h = [2 * c - 3 * a + 1, c - 2 * a + u, -2 * c + 3 * a, c - a]; return [0, 1, 2].map(i => h[0] * p0[i] + h[1] * m0[i] + h[2] * p1[i] + h[3] * m1[i]); };
   const turn = (a, c, k) => { const th = Math.acos(Math.max(-1, Math.min(1, dot3(a, c)))); if (th < 1e-3 || k <= 0) return a; const s = Math.sin(th); return s < 1e-3 ? (k < 0.5 ? a : c) : norm3(add3(mul3(a, Math.sin((1 - k) * th) / s), mul3(c, Math.sin(k * th) / s))); };
-  function camera(S, b, dB, dt, knob, t, w) {
+  function camera(S, b, cb, dC, dt, knob, t, w) {
     const k = 1 - Math.exp(-dt / 0.35);
     if (st.reach === null) { st.reach = S.reach; st.center = S.mid.slice(); st.az = 0.35 + 0.4 * (rnd(3) - 0.5); }
     // a shape that grows pulls the camera back quickly, one that shrinks lets it drift in
     st.reach += (S.reach - st.reach) * (S.reach > st.reach ? 1 - Math.exp(-dt / 0.1) : k); st.center = lerp3(st.center, S.mid, 1 - Math.exp(-dt / 0.15));
     const rate = orbitOf(knob) * 2 * Math.PI / 32;
-    if (!st.dive) st.az += rate * dB;
+    if (!st.dive) st.az += rate * dC;
     if (st.lastDive === null) st.lastDive = b;
-    let eye = orbitPos(st.az, b), tan = null, wt = 0, aim = st.center;
+    let eye = orbitPos(st.az, cb), tan = null, wt = 0, aim = st.center;
     // a hole wide enough, the shape at rest, the camera roughly in front of it
     // and not while a texture dissolves: flying in close, its glowing seam swept the frame faster than the box's rise gate (#574)
     if (!st.dive && !st.K1 && b - st.landedAt >= 0.5 && b - st.skinAt >= SKIN_BEATS && (st.diveAsk || (!st.hold && b - st.lastDive > diveGapOf(knob)))) {
@@ -378,13 +396,13 @@ export function createStepper() {
       const open = S.slots.filter(s => s.closed && s.R - s.Rk - s.r > HOLE_ROOM).map(s => ({ s, room: s.R - s.Rk - s.r, f: Math.abs(dot3(s.n, from)) })).filter(x => x.f > (st.diveAsk ? 0.3 : 0.72)).sort((x, y) => y.room - x.room);
       if (open.length) {
         const s = open[0].s, sg = dot3(s.n, from) > 0 ? -1 : 1, out = mul3(s.n, sg), az1 = Math.atan2(out[0], out[2]) + 0.75;
-        st.dive = { j: s.slot, sg, b0: b, p0: eye, v0: mul3(sub3(orbitPos(st.az + rate * 0.01, b + 0.01), eye), 100), az1 };
+        st.dive = { j: s.slot, sg, b0: cb, p0: eye, v0: mul3(sub3(orbitPos(st.az + rate * 0.01, cb + 0.01), eye), 100), az1 };
         st.diveAsk = false; st.dives++;
       }
     }
     if (st.dive) {
-      const D = st.dive, u = (b - D.b0) / DIVE_BEATS;
-      if (u >= 1) { st.dive = null; st.lastDive = b; st.az = D.az1; eye = orbitPos(st.az, b); }
+      const D = st.dive, u = (cb - D.b0) / DIVE_BEATS;
+      if (u >= 1) { st.dive = null; st.lastDive = b; st.az = D.az1; eye = orbitPos(st.az, cb); }
       else {
         const s = S.slots[D.j], half = DIVE_BEATS / 2, n = mul3(s.n, D.sg), p2 = orbitPos(D.az1, D.b0 + DIVE_BEATS), v2 = mul3(sub3(orbitPos(D.az1 + rate * 0.01, D.b0 + DIVE_BEATS + 0.01), p2), 100);
         const at = x => (x < 0.5 ? herm(D.p0, mul3(D.v0, half), s.c, mul3(n, 1.5), x * 2) : herm(s.c, mul3(n, 1.5), p2, mul3(v2, half), x * 2 - 1));
@@ -402,7 +420,7 @@ export function createStepper() {
     if (st.look === null) st.look = f;
     else { const k = 1 - Math.exp(-dt / 0.1), th = Math.acos(Math.max(-1, Math.min(1, dot3(st.look, f)))), cap = TURN_MAX * dt;
       st.look = turn(st.look, f, th * k > cap ? cap / th : k); }
-    return { eye, look: st.look, roll: 0.05 * noise1(b * 0.11 + 2), fov: 38 + 16 * wt, clear: d, dive: st.dive ? (b - st.dive.b0) / DIVE_BEATS : -1 };
+    return { eye, look: st.look, roll: 0.05 * noise1(cb * 0.11 + 2), fov: 38 + 16 * wt, clear: d, dive: st.dive ? (cb - st.dive.b0) / DIVE_BEATS : -1 };
   }
 
   return { reset, press, step, setHold(v) { st.hold = !!v; }, setSkin(i) { if (i >= 0 && i < SKINS.length) setSkin(i, st.prevB || 0); },
