@@ -241,9 +241,12 @@ Add to this list only what a viewer actually said, with the date.
     size, a speed or a colour, or lights **one thing** (an object, an
     edge, a spot) while the rest of the frame stays where it was.
   - The test: over one bar, the frame's mean brightness with the
-    beat on is the same curve as with the beat off, within a few
-    percent of white. In the strip, cover the subject with a thumb:
-    what is left must not tell you where the kicks are.
+    beat on is the same curve as with the beat off, within 0.03 of
+    white on every frame. In the strip, cover the subject with a
+    thumb: what is left must not tell you where the kicks are.
+  - In a field (Lenia, Flow Lab, a canyon), where the whole frame is
+    the subject, the hit stays local: a region, an edge, a band or a
+    ring lights or moves, while the frame's mean stays on its curve.
   - The beat-strength control turns up how much things move and how
     strongly the one thing lights, never the screen.
   - A whole-screen flash is allowed only as a declared action the
