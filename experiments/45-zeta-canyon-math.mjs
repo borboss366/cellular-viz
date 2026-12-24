@@ -1,0 +1,133 @@
+// 45 · Zeta Canyon, the maths (no GL): ζ on the critical line in double precision, its zeros, the flight that puts a zero on
+// every downbeat, and the bounded ring glow. ROUGH BUILD for the plan's stills (stage 1, not committed).
+// The CPU zeta is 11-riemann-show.html's (Borwein's η with 160 terms, θ from a complex log Γ), copied, not imported: that
+// page is closed to changes.
+export const clamp01 = x => Math.max(0, Math.min(1, x));
+export const lerp = (a, b, u) => a + (b - a) * u;
+
+// the terrain is baked for 0 ≤ t ≤ T_BAKE: the camera sees ~66 ahead of the last zero it flies to (t ≈ 101.3)
+export const T_BAKE = 170, DT = 0.02, NB_CPU = 160, NB_GPU = 160;
+export const LOOP_ZEROS = 30;
+const LN2 = Math.log(2), SQRT2 = Math.SQRT2;
+
+export function borweinCoeffs(n) {   // c_k = (d_k − d_n)/d_n
+  const d = new Float64Array(n + 1);
+  let term = 1 / n, sum = term;
+  d[0] = n * sum;
+  for (let i = 1; i <= n; i++) { term *= 4 * (n + i - 1) * (n - i + 1) / ((2 * i) * (2 * i - 1)); sum += term; d[i] = n * sum; }
+  const c = new Float64Array(n);
+  for (let k = 0; k < n; k++) c[k] = (d[k] - d[n]) / d[n];
+  return c;
+}
+const C_CPU = borweinCoeffs(NB_CPU), W_CPU = new Float64Array(NB_CPU), L_CPU = new Float64Array(NB_CPU);
+for (let k = 0; k < NB_CPU; k++) { L_CPU[k] = Math.log(k + 1); W_CPU[k] = (k % 2 ? -1 : 1) * C_CPU[k] * Math.exp(-0.5 * L_CPU[k]); }
+export function zetaHalf(t) {
+  let er = 0, ei = 0;
+  for (let k = 0; k < NB_CPU; k++) { const a = t * L_CPU[k]; er += W_CPU[k] * Math.cos(a); ei -= W_CPU[k] * Math.sin(a); }
+  er = -er; ei = -ei;
+  const dr = 1 - SQRT2 * Math.cos(t * LN2), di = SQRT2 * Math.sin(t * LN2), q = dr * dr + di * di;
+  return [(er * dr + ei * di) / q, (ei * dr - er * di) / q];
+}
+const LG = [0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313,
+  -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7];
+function lnGammaIm(zr, zi) {
+  zr -= 1;
+  let xr = LG[0], xi = 0;
+  for (let k = 1; k < 9; k++) { const dr = zr + k, q = dr * dr + zi * zi; xr += LG[k] * dr / q; xi -= LG[k] * zi / q; }
+  const tr = zr + 7.5, ti = zi, ltr = 0.5 * Math.log(tr * tr + ti * ti), lti = Math.atan2(ti, tr), ar = zr + 0.5, ai = zi;
+  return ar * lti + ai * ltr - ti + Math.atan2(xi, xr);
+}
+export const theta = t => lnGammaIm(1.25, t / 2) - Math.atan2(t / 2, 0.25) - t / 2 * Math.log(Math.PI);
+export const hardyZ = t => { const z = zetaHalf(t), th = theta(t); return Math.cos(th) * z[0] - Math.sin(th) * z[1]; };
+
+// the zeros 10 < t ≤ T_BAKE, by a sign change of Z on a DT grid, then bisection
+export function findZeros(tMax = T_BAKE) {
+  const n = Math.round(tMax / DT), out = [];
+  let prev = hardyZ(10);
+  for (let i = Math.round(10 / DT) + 1; i <= n; i++) {
+    const f = hardyZ(i * DT);
+    if (Math.sign(f) !== Math.sign(prev)) {
+      let lo = (i - 1) * DT, hi = i * DT, flo = prev;
+      for (let k = 0; k < 50; k++) { const m = (lo + hi) / 2, fm = hardyZ(m); if (Math.sign(fm) === Math.sign(flo)) { lo = m; flo = fm; } else hi = m; }
+      out.push((lo + hi) / 2);
+    }
+    prev = f;
+  }
+  return out;
+}
+
+// The flight. The scene keeps its own zero count k. In normal play it steps by one at each zero event the clock crosses:
+// every downbeat, and at flight's top end every half bar too (beat 3 in 4/4). The place between two events comes from
+// the clock, so a zero is under the camera exactly on its event. A clock jump (a slot switch, a seek: more than one bar,
+// or backwards) keeps k and takes only the new place, so the camera never jumps along the valley by more than one gap.
+// Hold: the segment under way still arrives at its zero, then the camera stays there (k does not step) until a segment
+// starts after the release. After LOOP_ZEROS zeros the flight starts again from the first; the veil (fog closing to the
+// sky and the camera rising) covers the last half of the segment before the restart and the first half after it.
+// The flight knob: 0 … 0.5 glide (the camera eases into each zero and rests there) … linear (the old page);
+// 0.5 … 0.75 linear, one zero a bar; 0.75 … 1 two zeros a bar. A change of rate waits for the next downbeat.
+export const VEIL = { SEG: 0.5, RISE: 2.5 };
+export const FLIGHT = { TWO_AT: 0.75, FLASH_S: 0.333 };
+export const rateOf = speed => (Number.isFinite(speed) && speed >= FLIGHT.TWO_AT ? 2 : 1);
+const smoother = u => u * u * u * (u * (6 * u - 15) + 10);
+export function easeOf(speed, u) {
+  const a = clamp01((Number.isFinite(speed) ? speed : 0.5) / 0.5);
+  return lerp(smoother(u), u, a);
+}
+export function flightCreate() { return { k: 0, prevBars: null, rate: 1, moving: true, held: false, sinceWrap: 1, lastArrival: -1e9, jumps: 0, events: 0, loops: 0 }; }
+// the next zero event after bars b at rate r (bars)
+const nextEvent = (b, r) => (r === 2 ? Math.floor(b * 2 + 1e-9) / 2 + 0.5 : Math.floor(b + 1e-9) + 1);
+export function flightStep(f, bars, zeros, { speed = 0.5, held = false } = {}) {
+  const n = Math.min(LOOP_ZEROS, zeros.length - 1);
+  f.held = !!held;
+  if (f.prevBars === null) { f.rate = rateOf(speed); f.k = Math.floor(bars * f.rate + 1e-9); }   // start where the clock is, as the old page did
+  else {
+    const d = bars - f.prevBars;
+    if (d >= 0 && d <= 1) {
+      for (let e = nextEvent(f.prevBars, f.rate); e <= bars + 1e-9; e = nextEvent(e, f.rate)) {
+        f.events++;
+        if (f.moving) { f.k++; f.lastArrival = e; f.sinceWrap = f.k % n === 0 ? 0 : f.sinceWrap + 1; if (f.k % n === 0) f.loops++; }
+        else f.sinceWrap++;
+        f.moving = !f.held;
+        if (Math.abs(e - Math.round(e)) < 1e-9) f.rate = rateOf(speed);   // a new rate on a downbeat only
+      }
+    } else f.jumps++;
+  }
+  f.prevBars = bars;
+  const r = f.rate, segStart = r === 2 ? Math.floor(bars * 2 + 1e-9) / 2 : Math.floor(bars + 1e-9);
+  const u = clamp01((bars - segStart) * r), i = ((f.k % n) + n) % n;
+  const tc = f.moving ? zeros[i] + easeOf(speed, u) * (zeros[i + 1] - zeros[i]) : zeros[i];
+  const toEnd = f.moving && i === n - 1 ? 1 - u : Infinity, fromStart = i === 0 && f.sinceWrap === 0 ? u : Infinity;
+  const e = Math.min(toEnd, fromStart) / VEIL.SEG;
+  const veil = e < 1 ? 0.5 + 0.5 * Math.cos(Math.PI * e) : 0;
+  return { tc, k: i, u, veil, rate: r, moving: f.moving, flight: f.k + u, sinceArrival: bars - f.lastArrival };
+}
+
+// The ring glow, bounded: today's glow is the ring sum rp (up to ~5 where crests of several pits meet) × (0.55 + 1.4·kick)
+// × 1.45, unbounded; the hills went white. Here rp is squashed to at most RING.MAX first (soft: rp = 1 is still ~0.85), so
+// a crest is never more than one ring's light, and the final pass rolls the brightest channel off keeping the hue.
+export const RING = { MAX: 1.6 };
+export const ringBounded = rp => (rp <= 1 ? rp : 1 + (RING.MAX - 1) * (1 - Math.exp(-(rp - 1) / (RING.MAX - 1))));
+
+// seeded camera shake on clock time: a smooth value noise of beats, no Math.random
+const hash1 = n => { let x = Math.imul(n | 0, 0x27d4eb2d) ^ 0x9e3779b9; x ^= x >>> 15; x = Math.imul(x, 0x85ebca6b); x ^= x >>> 13; return (x >>> 0) / 4294967296; };
+export function shakeOf(beats, seed, lane) {
+  const x = beats * 8, i = Math.floor(x), f = x - i, s = f * f * (3 - 2 * f);
+  return lerp(hash1(i * 7 + seed * 131 + lane * 17), hash1((i + 1) * 7 + seed * 131 + lane * 17), s) - 0.5;
+}
+
+// beat strength (the host's beat value, clock.beatGain): only into the beat terms, each with its own cap; g 1 is the old page
+export const BEAT = { G_MAX: 3, KICK_CAP: 2, SNARE_CAP: 2, HAT_CAP: 1 };
+export function beatLanes(g, w, lead, energyKick) {
+  const gg = Number.isFinite(g) ? Math.max(0, Math.min(BEAT.G_MAX, g)) : 1, ww = Number.isFinite(w) ? clamp01(w) : 1, L = lead || {};
+  const v = x => (Number.isFinite(x) ? Math.max(0, x) : 0);
+  return { g: gg,
+    kick: Math.min(BEAT.KICK_CAP, gg * (ww * v(L.kick) + (1 - ww) * clamp01(v(energyKick)))),
+    snare: Math.min(BEAT.SNARE_CAP, gg * ww * v(L.snare)),
+    hat: Math.min(BEAT.HAT_CAP, Math.min(1, gg) * ww * v(L.hat)) };
+}
+// the ranges (0..1, 0.5 = the old page)
+export const ringLift = v => 0.32 * 2 * (Number.isFinite(v) ? clamp01(v) : 0.5);
+export const colourTurn = v => 0.25 * 2 * (Number.isFinite(v) ? clamp01(v) : 0.5);   // of the hue circle every 4 bars
+// camera height: 2.4 (low, between the ridges; 1.6 put the camera into the ridge: strip, 24 Dec) … 3.2 … 6.4 (from above)
+export const camHeight = v => { const x = Number.isFinite(v) ? clamp01(v) : 0.5; return x < 0.5 ? lerp(2.4, 3.2, x * 2) : lerp(3.2, 6.4, x * 2 - 1); };
+export const zeroFlash = (sinceArrivalBars, bpb, bpm) => Math.max(0, 1 - sinceArrivalBars * bpb * 60 / (bpm > 0 ? bpm : 120) / FLIGHT.FLASH_S);
