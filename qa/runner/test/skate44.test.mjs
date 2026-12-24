@@ -20,6 +20,31 @@ function play(b1, { hz = 60, b0 = 0, s = M.createStepper(), ctl = {}, at = () =>
 }
 const dist = (a, b) => Math.hypot(...M.sub3(a, b));
 
+test('44 rail tube: every face turns outward, the closing seam included, and the arc length never runs backwards across a face', () => {
+  for (const [p, q] of M.KNOTS) {
+    const rail = M.buildRail(p, q), g = S.railGeometry(rail);
+    const P = g.attributes.position.array, A = g.attributes.aS.array, I = g.index.array, faces = I.length / 3;
+    const V = i => [P[3 * i], P[3 * i + 1], P[3 * i + 2]];
+    let outward = 0, worstJump = 0, seamOut = 0, seamFaces = 0;
+    const ringOf = i => Math.floor(i / (g.attributes.position.count / (rail.N + 1)));
+    for (let f = 0; f < faces; f++) {
+      const a = I[3 * f], b = I[3 * f + 1], c = I[3 * f + 2], va = V(a), vb = V(b), vc = V(c);
+      const n = M.cross3(M.sub3(vb, va), M.sub3(vc, va)), mid = M.mul3(M.add3(M.add3(va, vb), vc), 1 / 3);
+      // outward: away from the rail's centre line at the face's own ring
+      const ctr = rail.pts[ringOf(a) % rail.N], out = M.dot3(n, M.sub3(mid, ctr)) > 0;
+      if (out) outward++;
+      if (ringOf(a) === rail.N - 1) { seamFaces++; if (out) seamOut++; }
+      worstJump = Math.max(worstJump, Math.abs(A[a] - A[c]), Math.abs(A[b] - A[c]), Math.abs(A[a] - A[b]));
+    }
+    assert.equal(outward, faces, `(${p},${q}): ${faces - outward} of ${faces} faces turn inward`);
+    assert.ok(seamFaces > 0 && seamOut === seamFaces, `(${p},${q}): the closing band, ${seamOut} of ${seamFaces} outward`);
+    assert.ok(worstJump < 3 * rail.len / rail.N, `(${p},${q}): the arc length jumps ${worstJump.toFixed(2)} across a face`);
+    // the closing ring meets the first: the same points, so no gap and no twist
+    const R = g.attributes.position.count / (rail.N + 1);
+    for (let j = 0; j < R; j++) assert.ok(dist(V(j), V(rail.N * R + j)) < 1e-4, `(${p},${q}): the seam is open at ${j}`);
+  }
+});
+
 test('44 knots: each lies on the torus, closes, winds p round z and q round the tube; the rail keeps arc length', () => {
   for (const [p, q] of M.KNOTS) {
     const c = M.knotChecks(p, q);
@@ -89,11 +114,21 @@ test('44 clock jump: forward or back, the rider and the camera are placed at onc
   }
 });
 
-test('44 time, not frames: 60 and 120 Hz give the same ride (19 stepped the camera lag, the trail and the flash per frame)', () => {
-  for (const b1 of [4 * 5.3, 4 * 10.1, 4 * 16.4, 4 * 30]) {
-    const a = play(b1, { hz: 60 }).last, b = play(b1, { hz: 120 }).last;
-    assert.ok(dist(a.rider.pos, b.rider.pos) < 1e-9); for (const i of [0, 50, 200, 255]) assert.ok(dist(a.trail[i].p, b.trail[i].p) < 1e-9, 'the trail is pure in the beats');
-    assert.ok(dist(a.cam.eye, b.cam.eye) < 0.02, `camera ${dist(a.cam.eye, b.cam.eye)} apart at bar ${b1 / 4}`);
+test('44 time, not frames: 60 and 120 Hz give the same ride, every frame of bars 0 to 49 at each camera (19 stepped the camera lag, the trail and the flash per frame)', () => {
+  for (const camera of [0, 0.5, 1]) {
+    const a = play(4 * 49, { hz: 60, ctl: { camera } }).out, b = play(4 * 49, { hz: 120, ctl: { camera } }).out;
+    let worst = 0, at = 0;
+    for (let i = 0; i < a.length; i++) {   // 120 Hz frame 2i is at the same beat as 60 Hz frame i
+      const x = a[i], y = b[2 * i];
+      assert.equal(x.b, y.b);
+      assert.ok(dist(x.rider.pos, y.rider.pos) < 1e-9, `camera ${camera}: rider apart at bar ${x.bars}`);
+      for (const j of [0, 50, 200, 255]) assert.ok(dist(x.trail[j].p, y.trail[j].p) < 1e-9, 'the trail is pure in the beats');
+      // judged as it shows on screen: the gap against the eye's distance from the rider (the far camera is 5 to 6 away
+      // in a trick, where 0.05 is half a degree), and never more than 0.02 near
+      const d = dist(x.cam.eye, y.cam.eye) / Math.max(1, dist(x.cam.eye, x.rider.pos)); if (d > worst) { worst = d; at = x.bars; }
+      assert.ok(M.dot3(x.cam.look, y.cam.look) > Math.cos(3 * Math.PI / 180), `camera ${camera}: looks apart at bar ${x.bars}`);
+    }
+    assert.ok(worst < 0.02, `camera ${camera}: eyes ${worst.toFixed(4)} apart (per unit from the rider) at bar ${at.toFixed(2)}`);
   }
 });
 

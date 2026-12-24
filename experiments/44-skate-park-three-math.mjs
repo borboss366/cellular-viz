@@ -80,22 +80,38 @@ export function outOfTube(P, m = 0.3) {
   const rho = Math.hypot(P[0], P[1]) || 1e-9, c = [P[0] / rho * R, P[1] / rho * R, 0], d = sub3(P, c), l = Math.hypot(...d);
   return l >= r + m ? P : add3(c, mul3(l > 1e-9 ? mul3(d, 1 / l) : [0, 0, 1], r + m));
 }
+// an eye in the glass brought out toward the rider along the line between them, to the first point 0.3 clear of it
+// (pushed out sideways instead, a far eye that crossed the tube's core flipped to the other side: 2 units in a frame);
+// the sideways push only if no such point lies on the line
+export function pullOut(P, pos, m = 0.3) {
+  const need = r + m - TUBE_R; if (torusSdf(P) >= need) return P;
+  const d = sub3(pos, P), L = Math.hypot(...d), u = mul3(d, 1 / (L || 1));
+  for (let t = 0, i = 0; i < 200 && t < L; i++) { const q = add3(P, mul3(u, t)), sd = torusSdf(q); if (sd >= need) return q; t += Math.max(0.005, need - sd); }
+  return outOfTube(P, m);
+}
 // a point kept at least m from every part of the rail (in a trick the camera flies past other loops of the knot;
 // a rail closer than that fills the lens with a wide bright tube)
 export function awayFromRail(P, rail, m = 0.5) {
   let best = Infinity, bi = 0;
   for (let i = 0; i < rail.N; i += 4) { const q = rail.pts[i], d = (q[0] - P[0]) ** 2 + (q[1] - P[1]) ** 2 + (q[2] - P[2]) ** 2; if (d < best) { best = d; bi = i; } }
   for (let i = bi - 4; i <= bi + 4; i++) { const q = rail.pts[(i + rail.N) % rail.N], d = (q[0] - P[0]) ** 2 + (q[1] - P[1]) ** 2 + (q[2] - P[2]) ** 2; if (d < best) { best = d; bi = (i + rail.N) % rail.N; } }
-  const q = rail.pts[bi], d = sub3(P, q), l = Math.sqrt(best);
-  return l >= m ? P : add3(q, mul3(l > 1e-6 ? mul3(d, 1 / l) : rail.up[bi], m));
+  // the nearest point on the segments either side of the nearest sample, not the sample itself: pushed off a sample,
+  // the eye stepped from sample to sample (0.02 at a time) and 60 and 120 Hz saw different steps
+  let q = rail.pts[bi], l = Math.sqrt(best), up = rail.up[bi];
+  for (const j of [(bi + rail.N - 1) % rail.N, (bi + 1) % rail.N]) {
+    const a0 = rail.pts[bi], ab = sub3(rail.pts[j], a0), t = Math.max(0, Math.min(1, dot3(sub3(P, a0), ab) / (dot3(ab, ab) || 1)));
+    const c = add3(a0, mul3(ab, t)), dc = Math.hypot(...sub3(P, c)); if (dc < l) { l = dc; q = c; }
+  }
+  const d = sub3(P, q);
+  return l >= m ? P : add3(q, mul3(l > 1e-6 ? mul3(d, 1 / l) : up, m));
 }
 // the solid tube's distance (the drawn torus is a little thinner than r, under the rail) and the test whether a straight
 // line from a to b passes through it: the camera's view of the rider, and the lens streaks of hidden beads
 export const TUBE_R = r - 0.12;
 export const torusSdf = q => Math.hypot(Math.hypot(q[0], q[1]) - R, q[2]) - TUBE_R;
-export function blocked(a, b, end = 0.18) {
+export function blocked(a, b, end = 0.18, clear = 0.005) {
   const d = sub3(b, a), L = Math.hypot(...d), u = mul3(d, 1 / (L || 1));
-  for (let t = 0.05, i = 0; i < 48 && t < L - end; i++) { const sd = torusSdf(add3(a, mul3(u, t))); if (sd < 0.005) return true; t += Math.max(0.02, sd); }
+  for (let t = 0.05, i = 0; i < 48 && t < L - end; i++) { const sd = torusSdf(add3(a, mul3(u, t))) - clear + 0.005; if (sd < 0.005) return true; t += Math.max(0.02, sd); }
   return false;
 }
 // the beads: BEADS points evenly in the knot's parameter, with their arc length (the kick's packets light them)
@@ -147,6 +163,7 @@ export const fovOf = z => FOV - (FOV - DOLLY_FOV) * z;
 // how far the camera falls back so the rider keeps its size as the view narrows
 export const dollyScale = z => Math.tan(FOV * Math.PI / 360) / Math.tan(fovOf(z) * Math.PI / 360);
 const ease = u => u * u * (3 - 2 * u);
+export const LIFT_W = 0.5, LIFT_GRID = 16;   // the lift's reach in beats, and its grid (moments a beat)
 export const TURN_MAX = 90 * Math.PI / 180;   // rad/s: the fastest the camera's look turns (43's rule for the box's rise gate)
 const turn = (a, c, k) => { const th = Math.acos(Math.max(-1, Math.min(1, dot3(a, c)))); if (th < 1e-4 || k <= 0) return a; const s = Math.sin(th); return s < 1e-4 ? (k < 0.5 ? a : c) : norm3(add3(mul3(a, Math.sin((1 - k) * th) / s), mul3(c, Math.sin(k * th) / s))); };
 
@@ -158,7 +175,7 @@ export function createStepper() {
   function reset(seed = st ? st.seed : 1, { keep = false } = {}) {
     const hold = keep && st.hold, last = keep ? st.log[st.log.length - 1] : { off: 0, held: null };
     st = { seed: Math.max(1, Math.round(+seed) || 1), prevB: null, lastT: null, hold, log: [{ bar: -Infinity, off: last.off, held: last.held }],
-      skip: -1, asks: [], packets: [], cam: null, look: null, lift: null, kicks: 0, kicksFromEnergy: 0, ePrev: 0, eAt: -1e9, act: 0, pending: [] };
+      skip: -1, asks: [], packets: [], cam: null, look: null, kicks: 0, kicksFromEnergy: 0, ePrev: 0, eAt: -1e9, act: 0, pending: [] };
   }
   reset(1);
   const rails = new Map();
@@ -207,6 +224,45 @@ export function createStepper() {
     return { pos, up, T: base.T, s, rail, knot: kn, air, roll, lift: air * (tk ? 1.6 : 1), transfer: tr ? tr.u : -1, from: tr ? tr.from : -1, trick: tk ? tk.u : -1, hang, bw };
   }
 
+  // the camera's aim at a beat, a pure function of it: the eye it wants (low, close behind, a little to one side; in
+  // the air behind and above the rider; dollied in a trick), kept out of the glass and off the rail, and the lifted
+  // eyes at(k) that swing it up on the rider's side. Never closer to the rider than minD (in a fast transfer hop at the
+  // knob's close end the lens came 0.2 from it). The clamps act here, before the lag, so nothing done after the lag is
+  // kept: applied to the lagged eye and kept, they fed back and 60 and 120 Hz drifted apart by up to 1.8 units
+  function aimAt(bb, glide, camD, camH, R0 = riderAt(bb, glide)) {
+    const { pos, up, air } = R0, s = R0.s, rail = R0.rail;
+    // in a transfer the camera's line glides from the old rail to the new one (a jump to the new rail swung it round)
+    const onRails = d => { const n = sampleRail(rail, s + d); if (R0.transfer < 0) return n; const o = sampleRail(railOf(R0.from), s + d), e = ease(R0.transfer);
+      return { p: lerp3(o.p, n.p, e), up: norm3(lerp3(o.up, n.up, e)), T: norm3(lerp3(o.T, n.T, e)) }; };
+    const back = onRails(-camD), ahead = onRails(3.0);
+    const side = norm3(cross3(R0.T, [0, 0, 1]));
+    let eyeT = add3(add3(back.p, mul3(back.up, camH + 0.5 * air)), mul3(side, 0.3 * camD));
+    if (air > 0) eyeT = lerp3(eyeT, add3(sub3(pos, mul3(R0.T, camD)), mul3(up, camH + 0.3)), air);
+    const zoom = R0.trick >= 0 ? dollyOf(R0.hang) : 0;
+    eyeT = add3(pos, mul3(sub3(eyeT, pos), dollyScale(zoom)));
+    const minD = 0.3 + 0.4 * camD, d = sub3(eyeT, pos), L = Math.hypot(...d);
+    if (L < minD) eyeT = add3(pos, mul3(L > 1e-6 ? mul3(d, 1 / L) : mul3(R0.T, -1), minD));
+    // how much of the arm the glass takes: an eye in the glass is brought toward the rider (pullOut)
+    const raw = eyeT, Lr = Math.hypot(...sub3(raw, pos)), short = Lr > 1e-6 ? clamp01(1 - Math.hypot(...sub3(pullOut(raw, pos), pos)) / Lr) : 0;
+    // the eye for a given shortening of the arm, and the lifted eyes at(k) that swing it up on the rider's side
+    const build = sh => {
+      const e0 = awayFromRail(add3(pos, mul3(sub3(raw, pos), 1 - sh)), rail);
+      const d1 = sub3(e0, pos), L1 = Math.hypot(...d1), dir = mul3(d1, 1 / (L1 || 1));
+      return { pos, at: k => k > 0 ? pullOut(add3(pos, mul3(norm3(add3(dir, mul3(up, k))), L1)), pos) : e0 };
+    };
+    const atT = lerp3(lerp3(add3(ahead.p, mul3(ahead.up, 0.1)), pos, 0.3), pos, sstep(0, 0.3, air));   // in the air it looks at the rider
+    const camUp = norm3(lerp3([0, 0, 1], up, 0.25));   // the horizon stays near level; the rider leans, the camera hardly rolls
+    return { pos, up, zoom, short, build, atT, camUp };
+  }
+  // the least lift (to 0.01) at which the rider is in view, with 0.15 to spare: the lagged eye trails its target by up
+  // to about 0.2, and with no room to spare a line that only grazed the glass was hidden behind it
+  function needOf0(A) {
+    const hid = k => blocked(A.at(k), A.pos, 0.3, 0.15);
+    if (!hid(0)) return 0;
+    let lo = 0, hi = 0.25; while (hi < 3 && hid(hi)) { lo = hi; hi += 0.25; }
+    while (hi - lo > 0.01) { const m = (lo + hi) / 2; if (hid(m)) lo = m; else hi = m; }
+    return hi;
+  }
   function step({ t, beats, controls: ctl = {}, now = 0, kicks, beatWeight, energy, bpm = 120 }) {
     const tNow = Number.isFinite(t) ? t : now / 1000, b = Number.isFinite(beats) ? Math.max(0, beats) : 0;
     const dt = st.lastT === null ? 1 / 60 : Math.min(0.1, Math.max(0, tNow - st.lastT)); st.lastT = tNow;
@@ -224,7 +280,7 @@ export function createStepper() {
         st.log = [{ bar: -Infinity, off: last.off, held: last.held }];
         st.asks = st.asks.filter(a => a <= bars && bars < a + TRICK_BARS);
       }
-      st.packets = []; st.cam = null; st.look = null; st.lift = null;
+      st.packets = []; st.cam = null; st.look = null;
       st.skip = -1; const tr = transferAt(bars); if (tr) st.skip = tr.bar0;
     }
     // the hold switch: on keeps the knot it is on; off lets the sections go on from it
@@ -276,35 +332,42 @@ export function createStepper() {
 
     // --- the camera: low, close behind and a little to one side; smoothed in time (the same at 60 and 120 Hz); placed at
     // once after a seek. In a trick it follows the rider up, rolls with it, and dollies (the view narrows as it falls back)
-    const { pos, up, air } = R0, s = R0.s;
-    // in a transfer the camera's line glides from the old rail to the new one (a jump to the new rail swung it round)
-    const onRails = d => { const n = sampleRail(rail, s + d); if (R0.transfer < 0) return n; const o = sampleRail(railOf(R0.from), s + d), e = ease(R0.transfer);
-      return { p: lerp3(o.p, n.p, e), up: norm3(lerp3(o.up, n.up, e)), T: norm3(lerp3(o.T, n.T, e)) }; };
-    const back = onRails(-camD), ahead = onRails(3.0);
-    const side = norm3(cross3(R0.T, [0, 0, 1]));
-    let eyeT = add3(add3(back.p, mul3(back.up, camH + 0.5 * air)), mul3(side, 0.3 * camD));
-    if (air > 0) eyeT = lerp3(eyeT, add3(sub3(pos, mul3(R0.T, camD)), mul3(up, camH + 0.3)), air);
-    const zoom = R0.trick >= 0 ? dollyOf(R0.hang) : 0;
-    eyeT = add3(pos, mul3(sub3(eyeT, pos), dollyScale(zoom)));
-    const atT = lerp3(lerp3(add3(ahead.p, mul3(ahead.up, 0.1)), pos, 0.3), pos, sstep(0, 0.3, air));   // in the air it looks at the rider
-    const camUp = norm3(lerp3([0, 0, 1], up, 0.25));   // the horizon stays near level; the rider leans, the camera hardly rolls
-    if (!st.cam) st.cam = { eye: eyeT, at: atT, up: camUp };
-    else {
-      const ke = 1 - Math.exp(-dt / 0.13), ka = 1 - Math.exp(-dt / 0.11), ku = 1 - Math.exp(-dt / 0.33);
-      st.cam = { eye: lerp3(st.cam.eye, eyeT, ke), at: lerp3(st.cam.at, atT, ka), up: norm3(lerp3(st.cam.up, camUp, ku)) };
+    const A = aimAt(b, glide, camD, camH, R0), { pos, up, zoom, atT, camUp } = A;
+    // how far the glass shortens the arm and how far the camera swings up to see past it: pure functions of the beats,
+    // the most any moment within LIFT_W beats needs, fading linearly with the distance in beats, from a fixed grid of
+    // moments (the same at any frame rate). Taken frame by frame, both started and stopped in jumps of 2 to 4 units
+    // (the far eye passing behind a section of the tube), which 60 and 120 Hz caught at different moments; this way the
+    // camera starts moving before the glass would block it and settles after
+    const sig = `${glide},${camD},${JSON.stringify(st.log)},${st.asks.join()}`;
+    if (st.needSig !== sig) { st.needSig = sig; st.need = new Map(); }
+    const gridOf = j => {
+      if (!st.need.has(j)) {
+        const bb = j / LIFT_GRID; let v = { short: 0, need: 0 };
+        if (bb >= 0) { const G = aimAt(bb, glide, camD, camH); v = { short: G.short, need: needOf0(G.build(G.short)) }; }
+        if (st.need.size > 4096) st.need.clear();
+        st.need.set(j, v);
+      }
+      return st.need.get(j);
+    };
+    let short = 0, lift = 0;
+    for (let j = Math.ceil((b - LIFT_W) * LIFT_GRID); j <= Math.floor((b + LIFT_W) * LIFT_GRID); j++) {
+      const v = gridOf(j), wgt = 1 - Math.abs(b - j / LIFT_GRID) / LIFT_W;
+      short = Math.max(short, v.short * wgt); lift = Math.max(lift, v.need * wgt);
     }
-    { // never closer to the rider than this: in a fast transfer hop at the knob's close end it passed 0.2 from the lens
-      const d = sub3(st.cam.eye, pos), L = Math.hypot(...d), minD = 0.3 + 0.4 * camD;
-      if (L < minD) st.cam.eye = add3(pos, mul3(L > 1e-6 ? mul3(d, 1 / L) : mul3(R0.T, -1), minD));
-    }
-    st.cam.eye = awayFromRail(outOfTube(st.cam.eye), rail);
-    // the rider in view: a camera whose line to the rider passes through the glass rises on the rider's side until it sees
-    // it. How far is found each frame and followed smoothly (switched on and off frame by frame, it shook the view)
-    { const d = sub3(st.cam.eye, pos), L = Math.hypot(...d), dir = mul3(d, 1 / (L || 1)), at = k => outOfTube(add3(pos, mul3(norm3(add3(dir, mul3(up, k))), L)));
-      let need = 0; while (need < 3 && blocked(at(need), pos, 0.3)) need += 0.1;
-      st.lift = st.lift === null ? need : st.lift + (need - st.lift) * (1 - Math.exp(-dt / (need > st.lift ? 0.2 : 0.6)));
-      if (st.lift > 1e-3) st.cam.eye = at(st.lift); }
-    const f = norm3(sub3(st.cam.at, st.cam.eye));
+    const eyeT = A.build(short).at(lift);
+    // the lag, exact for a target that moves in a straight line between frames (x' = (y - x)/τ solved over dt): plain
+    // lerp toward this frame's target lagged a fast target by a frame's worth, so 60 and 120 Hz parted in a trick
+    const follow = (x, y0, y1, tau) => { const e = Math.exp(-dt / tau), g = dt > 0 ? tau / dt * (1 - e) : 1;
+      return add3(add3(y1, mul3(sub3(x, y0), e)), mul3(sub3(y1, y0), -g)); };
+    if (!st.cam) st.cam = { eye: eyeT, at: atT, up: camUp, eyeT, atT, upT: camUp };
+    else st.cam = { eye: follow(st.cam.eye, st.cam.eyeT, eyeT, 0.13), at: follow(st.cam.at, st.cam.atT, atT, 0.11),
+      up: norm3(follow(st.cam.up, st.cam.upT, camUp, 0.33)), eyeT, atT, upT: camUp };
+    // the lag can cut a corner toward the rider or into the glass: the eye drawn is pushed back out, as a copy that is
+    // never kept, so it cannot feed back into the lag
+    let eye = st.cam.eye;
+    { const minD = 0.3 + 0.4 * camD, d = sub3(eye, pos), L = Math.hypot(...d); if (L < minD && L > 1e-6) eye = add3(pos, mul3(d, minD / L)); }
+    eye = outOfTube(eye);
+    const f = norm3(sub3(st.cam.at, eye));
     if (!st.look) st.look = f;
     else { const th = Math.acos(Math.max(-1, Math.min(1, dot3(st.look, f)))), cap = TURN_MAX * dt; st.look = th > cap ? turn(st.look, f, cap / th) : f; }
     let cu = norm3(sub3(st.cam.up, mul3(st.look, dot3(st.cam.up, st.look))));
@@ -316,13 +379,13 @@ export function createStepper() {
     for (let i = 0; i < TRAIL_N; i++) { const bb = b - TRAIL_BEATS * i / (TRAIL_N - 1), x = bb < 0 ? R0 : riderAt(bb, glide); trail.push({ p: x.pos, lift: x.lift }); }
     st.prevB = b;
     return {
-      t: tNow, beats: b, bars, knot: R0.knot, rail, rider: R0, cam: { eye: st.cam.eye, look: st.look, up: cu, fov: fovOf(zoom), zoom }, packets, trail, act: st.act, w, gain,
+      t: tNow, beats: b, bars, knot: R0.knot, rail, rider: R0, cam: { eye, look: st.look, up: cu, fov: fovOf(zoom), zoom }, packets, trail, act: st.act, w, gain,
       metrics: { knot: KNOTS[R0.knot].join(','), section: k, sb: bars - k * SECTION, trick: R0.trick >= 0, transfer: R0.transfer >= 0, hang: R0.hang, zoom, hold: st.hold,
         kicks: st.kicks, kicksFromEnergy: st.kicksFromEnergy, w, act: st.act, beat: { g: gain } },
     };
   }
 
-  return { get log() { return st.log; }, reset, press, step, railOf, riderAt, knotAt, transferAt, setHold(v) { st.hold = !!v; }, get seed() { return st.seed; }, get hold() { return st.hold; }, get asks() { return st.asks.slice(); } };
+  return { get log() { return st.log; }, get st() { return st; }, reset, press, step, railOf, riderAt, knotAt, transferAt, setHold(v) { st.hold = !!v; }, get seed() { return st.seed; }, get hold() { return st.hold; }, get asks() { return st.asks.slice(); } };
 }
 
 // the city below (19's, from 17): the points of y^2 = x^3 - 25x mod p, a new good prime each bar

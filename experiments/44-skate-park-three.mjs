@@ -1,7 +1,7 @@
 // 44 · Skate Park Three: 19's torus track built again with three.js on the scene host (scene.html?s=44-skate-park-three).
 // A #85 module (init / resize / frame / press / release / dispose / reset, qa); its adapter is the HOST export at the end.
-// three.js r187 (npm three@0.187.0), vendored flat in experiments/vendor/ (see 42-cake-three.mjs). The plan and the
-// user's OK: ~/cv-phone/hc-tasks/skate44-plan.md (24 Dec); brief: the torus track only, free ride and morph come later,
+// three.js r187 (npm three@0.187.0), vendored flat in experiments/vendor/ (see 42-cake-three.mjs). Built for #591, on
+// the user's brief and plan of 24 Dec: the torus track only; a free ride and a morph between tracks may come later,
 // so a track is one object (TRACKS: its rail, its surroundings, its colours) and a new one is an entry beside it.
 // The look:
 //   reference  a night ride on a lit coaster rail that winds round a dark glass doughnut, high over a city at night,
@@ -165,19 +165,29 @@ export function trackGL(gl) {
   };
 }
 
-// the tube of one knot's rail, rings carried along it, with the arc length per vertex; wound outward, one-sided
+// the tube of one knot's rail, rings carried along it, with the arc length per vertex; wound outward, one-sided.
+// The closing seam: a ring frame carried once round a knot comes back turned by some angle (the loop's twist), so that
+// twist is spread evenly along the loop and the frame closes on itself (taken all at the last step, the closing band
+// was twisted and some of its faces turned inward); and the first ring is repeated at the end with the full length,
+// so the arc length never runs backwards from len to 0 across the seam
 export function railGeometry(rail) {
-  const n = rail.N, pos = new Float32Array(n * RING * 3), nor = new Float32Array(n * RING * 3), sa = new Float32Array(n * RING), idx = new Uint32Array(n * RING * 6);
-  let N1 = M.norm3(M.cross3(rail.T[0], [0, 0, 1])), v = 0, k = 0;
-  for (let i = 0; i < n; i++) {
-    const T = rail.T[i]; N1 = M.norm3(M.sub3(N1, M.mul3(T, M.dot3(N1, T)))); const N2 = M.cross3(T, N1);
+  const n = rail.N, rings = n + 1;
+  const frames = [];
+  let N1 = M.norm3(M.cross3(rail.T[0], [0, 0, 1]));
+  for (let i = 0; i <= n; i++) { const T = rail.T[i % n]; N1 = M.norm3(M.sub3(N1, M.mul3(T, M.dot3(N1, T)))); frames.push(N1); }
+  const T0 = rail.T[0], F0 = frames[0], Fn = frames[n], twist = Math.atan2(M.dot3(M.cross3(F0, Fn), T0), M.dot3(F0, Fn));
+  const pos = new Float32Array(rings * RING * 3), nor = new Float32Array(rings * RING * 3), sa = new Float32Array(rings * RING), idx = new Uint32Array(n * RING * 6);
+  let v = 0, k = 0;
+  for (let i = 0; i < rings; i++) {
+    const ii = i % n, T = rail.T[ii], f = frames[i], c = -twist * i / n;   // turn the carried frame back by its share
+    const A = M.norm3(M.add3(M.mul3(f, Math.cos(c)), M.mul3(M.cross3(T, f), Math.sin(c)))), B = M.cross3(T, A);
     for (let j = 0; j < RING; j++) {
-      const a = j / RING * 2 * Math.PI, d = M.add3(M.mul3(N1, Math.cos(a)), M.mul3(N2, Math.sin(a)));
-      pos.set(M.add3(rail.pts[i], M.mul3(d, RAIL_RADIUS)), v * 3); nor.set(d, v * 3); sa[v] = rail.cum[i]; v++;
+      const a = j / RING * 2 * Math.PI, d = M.add3(M.mul3(A, Math.cos(a)), M.mul3(B, Math.sin(a)));
+      pos.set(M.add3(rail.pts[ii], M.mul3(d, RAIL_RADIUS)), v * 3); nor.set(d, v * 3); sa[v] = i === n ? rail.len : rail.cum[ii]; v++;
     }
   }
   for (let i = 0; i < n; i++) for (let j = 0; j < RING; j++) {
-    const i2 = (i + 1) % n, a = i * RING + j, b = i * RING + (j + 1) % RING, c = i2 * RING + j, d = i2 * RING + (j + 1) % RING;
+    const a = i * RING + j, b = i * RING + (j + 1) % RING, c = (i + 1) * RING + j, d = (i + 1) * RING + (j + 1) % RING;
     idx.set([a, b, c, b, d, c], k); k += 6;
   }
   const g = new BufferGeometry();
