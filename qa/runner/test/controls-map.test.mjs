@@ -281,7 +281,7 @@ test('controls 3, the monitor\'s message: window.__controls at most every 250 ms
 test('controls 1-3: the wiring is small: host/ grows by map.js and values.js (stage 3, over the brief\'s one file: said in the PR), scene-host.js and the monitor read it as stated', () => {
   const read = f => fs.readFileSync(new URL(`../../../experiments/${f}`, import.meta.url), 'utf8');
   const lines = read('host/map.js').split('\n').length, vlines = read('host/values.js').split('\n').length;
-  assert.ok(lines <= 230, `host/map.js: ${lines} lines`);
+  assert.ok(lines <= 233, `host/map.js: ${lines} lines`);   // 230, and #575's switch route (3 lines)
   assert.ok(vlines <= 100, `host/values.js: ${vlines} lines`);
   const host = read('scene-host.js');
   assert.match(host, /readOptions\(mapped\.search,/, 'the page reads the resolved options');

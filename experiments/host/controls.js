@@ -11,6 +11,9 @@
 // i, via 'button', e } (pointerdown; pointerup, pointercancel, pointerleave) and { type: 'keyup', key, e }; it returns
 // true when it handled one, and the host then does nothing more with it. Only a scene with the seam gets the release
 // listeners; one without it runs exactly as before.
+// The route (#575): route(fn) is set once by createButtons (host/map.js); fn({ type: 'press' | 'release', i }) returns
+// true when the host takes trigger i itself (a declared switch: the host flips its value). Asked after the seam and
+// never for via 'controller', which is the host's own press, so a switch told through its trigger cannot loop.
 import { knobOr, beatGainOf, pickupCreate } from './knobs.js';
 
 export function createControls({ win, doc, mod, adapter, params, clock, state, now, extraControls = null, values = null }) {
@@ -41,6 +44,8 @@ export function createControls({ win, doc, mod, adapter, params, clock, state, n
 
   let seam = null;
   const handled = ev => !!(seam && typeof seam.event === 'function' && seam.event(ev));
+  let routeFn = null;
+  const routed = (type, i, via) => via !== 'controller' && !!(routeFn && routeFn({ type, i }));
   const applyMacro = (i, v) => { params.macro[i - 1] = Math.max(0, Math.min(1, +v)); sync(); return params.macro[i - 1]; };
   function setMacro(i, v, via = 'qa') {
     if (!(i >= 1 && i <= MACROS.length)) return null;
@@ -49,8 +54,8 @@ export function createControls({ win, doc, mod, adapter, params, clock, state, n
   }
   const press = (i, holdMs = 0) => scene.press(i, holdMs, now());
   const release = i => (typeof scene.release === 'function' ? scene.release(i, now()) : false);
-  const pressTrigger = (i, holdMs = 0, via = 'qa', e) => (handled({ type: 'press', i, holdMs, via, e }) ? true : press(i, holdMs));
-  const releaseTrigger = (i, via = 'qa', e) => (handled({ type: 'release', i, via, e }) ? true : release(i));
+  const pressTrigger = (i, holdMs = 0, via = 'qa', e) => (handled({ type: 'press', i, holdMs, via, e }) || routed('press', i, via) ? true : press(i, holdMs));
+  const releaseTrigger = (i, via = 'qa', e) => (handled({ type: 'release', i, via, e }) || routed('release', i, via) ? true : release(i));
   function sync() {
     for (let i = 1; i <= MACROS.length; i++) {
       const s = $('m' + i), o = $('m' + i + 'Out');
@@ -120,5 +125,6 @@ export function createControls({ win, doc, mod, adapter, params, clock, state, n
     seam = adapter.controls({ clock, params, scene, now, knob, press, release, setMacro: applyMacro, sync }) || null;
   }
   build(); wire();
-  return { setMacro, pressTrigger, releaseTrigger, sync, controls, dispose() { while (offs.length) offs.pop()(); } };
+  const route = fn => { routeFn = typeof fn === 'function' ? fn : null; };
+  return { setMacro, pressTrigger, releaseTrigger, route, sync, controls, dispose() { while (offs.length) offs.pop()(); } };
 }
