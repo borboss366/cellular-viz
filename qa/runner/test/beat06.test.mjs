@@ -144,7 +144,18 @@ test('06 backbeat hold: its hits come from the source the lanes follow (the cloc
   const st = B.backbeatNew(); assert.equal(B.backbeatStep(st, [{ lane: 'kick' }, { lane: 'snare' }], true), 1, 'is held');
   ev.push({ lane: 'kick', time: 2.0 }); assert.equal(frame(), 'kick');
   ev.push({ lane: 'snare', time: 2.02 }); assert.equal(frame(), 'snare', 'heard a reading apart: two lone hits (same frame only, #588)');
-  for (const src of ['mic', 'file:x.wav']) assert.deepEqual(B.backbeatHits(B.backbeatNew(), src, () => [{ lane: 'hat', time: 1 }], due).map(h => h.lane), ['hat'], `${src} is live`);
+  for (const src of ['mic', 'file:x.wav']) assert.deepEqual(B.backbeatHits(B.backbeatNew(), src, () => [{ lane: 'kick', time: 1 }], due).map(h => h.lane), ['kick'], `${src} is live`);
+  // the audio clock's time can stand still across two frames (review #590): a hat heard in one frame and a kick + snare
+  // with the same time stamp in the next; the hat must not hide them (each lane keeps its own last onset; hats left out)
+  const h2 = B.backbeatNew(), ev2 = [], sw = B.backbeatNew();
+  const step2 = () => { const hits = B.backbeatHits(h2, 'line', () => ev2, due); B.backbeatStep(sw, hits, true); return hits.map(h => h.lane).join('+'); };
+  ev2.push({ lane: 'hat', time: 3.0 }); assert.equal(step2(), '', 'frame N: a hat only (not the switch\'s business)');
+  ev2.push({ lane: 'kick', time: 3.0 }, { lane: 'snare', time: 3.0 }); assert.equal(step2(), 'kick+snare', 'frame N+1, same time stamp: the backbeat is found');
+  assert.equal(sw.w, 1, 'and held');
+  ev2.push({ lane: 'kick', time: 3.5 }); assert.equal(step2(), 'kick', 'the next lone kick'); assert.equal(sw.w, 0);
+  // and a kick heard in frame N, a snare with the same time in frame N+1: two lone hits (one reading apart), not masked
+  ev2.push({ lane: 'kick', time: 4.0 }); assert.equal(step2(), 'kick');
+  ev2.push({ lane: 'snare', time: 4.0 }); assert.equal(step2(), 'snare', 'the snare is not hidden by the kick\'s time');
 });
 
 test('06 backbeat hold: the shader runs the rule 06-beat.js states (source check)', () => {

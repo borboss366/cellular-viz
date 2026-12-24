@@ -105,7 +105,7 @@
   // frame, 0 from a kick or a snare alone, and 0 whenever beatOn is false: in no-beat mode the lanes follow the
   // music's energy, not the clock's hits, so nothing is held there (review #590: no beat = today, bit for bit). After
   // no-beat mode a new kick + snare frame is needed. The shader's own guard (uSnare > 0, a pump) does the rest.
-  function backbeatNew() { return { w: 0, seen: -Infinity }; }
+  function backbeatNew() { return { w: 0, seen: { kick: -Infinity, snare: -Infinity } }; }
   function backbeatStep(s, hits, beatOn) {
     if (!beatOn) return (s.w = 0);
     const lanes = (hits || []).map(h => h && h.lane), k = lanes.includes('kick'), sn = lanes.includes('snare');
@@ -114,13 +114,16 @@
   }
   // this frame's hits for the switch, from the source the lanes come from: source = audio-in's source ('clock', 'shared',
   // 'mic', 'line', 'file:…'); events() = audio-in's onsets (its lanes' hits, each { lane, time }); due = the clock's hits
-  // this frame. Live (mic, line, file): the onsets newer than the last frame's, so a kick and a snare heard in one
-  // reading land together. Otherwise the lanes are the clock's (the 'clock' and 'shared' sources): its hits.
+  // this frame. Live (mic, line, file): each lane's kick and snare onsets newer than that lane's last one seen, so a
+  // kick and a snare heard in one reading land together. Per lane, not one time for all (review #590): onsets carry
+  // the audio clock's time, which can stand still across two frames, so an onset of one lane (a hat) must not hide
+  // another lane's with the same time; within a lane, audio-in keeps onsets at least its min gap apart. Hats are not
+  // the switch's business and are left out. Otherwise the lanes are the clock's (the 'clock' and 'shared' sources).
   const LIVE = /^(mic|line|file:)/;
   function backbeatHits(s, source, events, due) {
     if (!LIVE.test(String(source || ''))) return due || [];
-    const fresh = (events() || []).filter(h => h && h.time > s.seen);
-    for (const h of fresh) s.seen = Math.max(s.seen, h.time);
+    const fresh = (events() || []).filter(h => h && (h.lane === 'kick' || h.lane === 'snare') && h.time > s.seen[h.lane]);
+    for (const h of fresh) s.seen[h.lane] = Math.max(s.seen[h.lane], h.time);
     return fresh;
   }
   const BACKBEAT_GLSL = `
