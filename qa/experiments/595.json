@@ -1,0 +1,648 @@
+{
+  "version": 1,
+  "id": "47-tiger-leaves",
+  "page": "scene",
+  "note": "47 Tiger in the Leaves (the brief of 24 Dec): night jungle leaves in six layers, eyes in the gaps, a striped flank in the verse, and on the drop (the music's own, or every 32nd bar, the first at least 8 bars in) a tiger walks across, stops on its fourth bar, looks at the room and walks on. On the scene host: scene.html?s=47-tiger-leaves, knobs beat 1, density 2, wind 3, rain 4; eyes and tiger are ranges without a knob (macros through ?eyes= / ?tiger=). Buttons: Z tiger now, X eyes open, C part (the box cannot press: the variant cross uses ?qaTigerNow=1, a crossing at load, and look the held state ?qaPhase=look). Rendered at the default half scale (960x540 at 1080p) in every gated variant; full (?renderScale=1) is report-only. A run is about 12 bars at 120 bpm from bar 0, so no grid crossing happens in the plain variants; the drop gates are in cross. Stills: g1, both ends of the beat knob, each knob end, no beat, the crossing, the held look. No testSet yet: the user adds it after the review.",
+  "params": {
+    "s": "47-tiger-leaves",
+    "capture": "1",
+    "labels": "0",
+    "seed": "1",
+    "beatKnob": "1",
+    "densityKnob": "2",
+    "windKnob": "3",
+    "rainKnob": "4"
+  },
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "g1",
+      "params": {}
+    },
+    {
+      "name": "g0",
+      "params": {
+        "beatGain": 0
+      }
+    },
+    {
+      "name": "g3",
+      "params": {
+        "beatGain": 3
+      }
+    },
+    {
+      "name": "nobeat",
+      "params": {
+        "qaConfidence": 0
+      }
+    },
+    {
+      "name": "density0",
+      "params": {
+        "density": 0
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "density1",
+      "params": {
+        "density": 1
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "wind0",
+      "params": {
+        "wind": 0
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "wind1",
+      "params": {
+        "wind": 1
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "rain0",
+      "params": {
+        "rain": 0
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "rain1",
+      "params": {
+        "rain": 1
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "eyes0",
+      "params": {
+        "eyes": 0
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "eyes1",
+      "params": {
+        "eyes": 1
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "tiger0",
+      "params": {
+        "tiger": 0
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "tiger1",
+      "params": {
+        "tiger": 1
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "cross",
+      "params": {
+        "qaTigerNow": "1"
+      }
+    },
+    {
+      "name": "look",
+      "params": {
+        "qaPhase": "look"
+      }
+    },
+    {
+      "name": "full",
+      "params": {
+        "renderScale": "1"
+      }
+    }
+  ],
+  "shared": {
+    "variants": [
+      "g1"
+    ],
+    "default": false
+  },
+  "values": {
+    "g": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
+    "w": "__qa.tiger && __qa.tiger.w !== undefined && __qa.tiger.w !== null ? __qa.tiger.w : -1",
+    "kicks": "__qa.tiger && __qa.tiger.kicks !== undefined && __qa.tiger.kicks !== null ? __qa.tiger.kicks : -1",
+    "kicksFromEnergy": "__qa.tiger && __qa.tiger.kicksFromEnergy !== undefined && __qa.tiger.kicksFromEnergy !== null ? __qa.tiger.kicksFromEnergy : -1",
+    "pushes": "__qa.tiger && __qa.tiger.pushes !== undefined && __qa.tiger.pushes !== null ? __qa.tiger.pushes : -1",
+    "pushPeak": "__qa.tiger && __qa.tiger.pushPeak !== undefined && __qa.tiger.pushPeak !== null ? __qa.tiger.pushPeak : -1",
+    "hats": "__qa.tiger && __qa.tiger.hats !== undefined && __qa.tiger.hats !== null ? __qa.tiger.hats : -1",
+    "drips": "__qa.tiger && __qa.tiger.drips !== undefined && __qa.tiger.drips !== null ? __qa.tiger.drips : -1",
+    "slip": "__qa.tiger && __qa.tiger.slip !== undefined && __qa.tiger.slip !== null ? __qa.tiger.slip : -1",
+    "crossStarts": "__qa.tiger && __qa.tiger.crossStarts !== undefined && __qa.tiger.crossStarts !== null ? __qa.tiger.crossStarts : -1",
+    "crossings": "__qa.tiger && __qa.tiger.crossings !== undefined && __qa.tiger.crossings !== null ? __qa.tiger.crossings : -1",
+    "turnPeak": "__qa.tiger && __qa.tiger.turnPeak !== undefined && __qa.tiger.turnPeak !== null ? __qa.tiger.turnPeak : -1",
+    "passes": "__qa.tiger && __qa.tiger.passes !== undefined && __qa.tiger.passes !== null ? __qa.tiger.passes : -1",
+    "verseSeen": "__qa.tiger && __qa.tiger.verseSeen !== undefined && __qa.tiger.verseSeen !== null ? __qa.tiger.verseSeen : -1",
+    "eyePairs": "__qa.tiger && __qa.tiger.eyePairs !== undefined && __qa.tiger.eyePairs !== null ? __qa.tiger.eyePairs : -1",
+    "leaves": "__qa.tiger && __qa.tiger.leaves !== undefined && __qa.tiger.leaves !== null ? __qa.tiger.leaves : -1",
+    "sway": "__qa.tiger && __qa.tiger.sway !== undefined && __qa.tiger.sway !== null ? __qa.tiger.sway : -1",
+    "rain": "__qa.tiger && __qa.tiger.rain !== undefined && __qa.tiger.rain !== null ? __qa.tiger.rain : -1",
+    "part": "__qa.tiger && __qa.tiger.part !== undefined && __qa.tiger.part !== null ? __qa.tiger.part : -1",
+    "jumps": "__qa.tiger && __qa.tiger.jumps !== undefined && __qa.tiger.jumps !== null ? __qa.tiger.jumps : -1",
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
+    "three": "__qa.tiger && __qa.tiger.three ? __qa.tiger.three : ''",
+    "compiled": "__qa.tiger && __qa.tiger.compiled ? 1 : 0",
+    "renderW": "__qa.tiger && __qa.tiger.render ? __qa.tiger.render[0] : -1"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.capture",
+      "equals": 1,
+      "name": "capture=1: the capture layout is on",
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "density0",
+        "density1",
+        "wind0",
+        "wind1",
+        "rain0",
+        "rain1",
+        "eyes0",
+        "eyes1",
+        "tiger0",
+        "tiger1",
+        "cross",
+        "look"
+      ]
+    },
+    {
+      "metric": "value.compiled",
+      "equals": 1,
+      "name": "three's programs compiled (compileAsync) and the scene drawn",
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "density0",
+        "density1",
+        "wind0",
+        "wind1",
+        "rain0",
+        "rain1",
+        "eyes0",
+        "eyes1",
+        "tiger0",
+        "tiger1",
+        "cross",
+        "look"
+      ]
+    },
+    {
+      "metric": "value.three",
+      "equals": "187",
+      "name": "three.js r187, the vendored copy",
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "density0",
+        "density1",
+        "wind0",
+        "wind1",
+        "rain0",
+        "rain1",
+        "eyes0",
+        "eyes1",
+        "tiger0",
+        "tiger1",
+        "cross",
+        "look"
+      ]
+    },
+    {
+      "metric": "value.renderW",
+      "equals": 960,
+      "name": "half render scale at 1080p (960 wide)",
+      "variant": "g1"
+    },
+    {
+      "metric": "value.g",
+      "equals": 0,
+      "name": "?beatGain=0: g 0",
+      "variant": "g0"
+    },
+    {
+      "metric": "value.g",
+      "equals": 3,
+      "name": "?beatGain=3: g 3 (the top of the beat knob)",
+      "variant": "g3"
+    },
+    {
+      "metric": "value.g",
+      "equals": 1,
+      "name": "no beat knob turned: g 1",
+      "variant": [
+        "g1",
+        "nobeat",
+        "density0",
+        "density1",
+        "wind0",
+        "wind1",
+        "rain0",
+        "rain1",
+        "eyes0",
+        "eyes1",
+        "tiger0",
+        "tiger1",
+        "cross",
+        "look"
+      ]
+    },
+    {
+      "metric": "value.w",
+      "min": 0.95,
+      "name": "the metronome: the beat path (weight 1)",
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "density0",
+        "density1",
+        "wind0",
+        "wind1",
+        "rain0",
+        "rain1",
+        "eyes0",
+        "eyes1",
+        "tiger0",
+        "tiger1",
+        "cross"
+      ]
+    },
+    {
+      "metric": "value.w",
+      "max": 0.05,
+      "name": "?qaConfidence=0: no-beat mode (beat weight 0)",
+      "variant": "nobeat"
+    },
+    {
+      "metric": "value.kicks",
+      "min": 8,
+      "name": "the clock's kicks arrive",
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "density0",
+        "density1",
+        "wind0",
+        "wind1",
+        "rain0",
+        "rain1",
+        "eyes0",
+        "eyes1",
+        "tiger0",
+        "tiger1",
+        "cross"
+      ]
+    },
+    {
+      "metric": "value.pushPeak",
+      "min": 0.02,
+      "name": "g 1: each kick pushes the leaves (peak spring angle, radians)",
+      "variant": [
+        "g1",
+        "g3"
+      ]
+    },
+    {
+      "metric": "value.pushPeak",
+      "max": 0,
+      "name": "g 0: no push at all",
+      "variant": "g0"
+    },
+    {
+      "metric": "value.pushPeak",
+      "max": 0.5,
+      "name": "the push stays under the spring's cap (0.5 rad) even at g 3",
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "density0",
+        "density1",
+        "wind0",
+        "wind1",
+        "rain0",
+        "rain1",
+        "eyes0",
+        "eyes1",
+        "tiger0",
+        "tiger1",
+        "cross",
+        "look"
+      ]
+    },
+    {
+      "metric": "value.kicksFromEnergy",
+      "min": 1,
+      "report": true,
+      "name": "no beat: the music's own kicks push the leaves",
+      "variant": "nobeat"
+    },
+    {
+      "metric": "value.hats",
+      "min": 8,
+      "report": true,
+      "name": "the hats arrive (the hat lane)",
+      "variant": [
+        "g1"
+      ]
+    },
+    {
+      "metric": "value.drips",
+      "min": 4,
+      "report": true,
+      "name": "a drop falls from a leaf tip on the hats",
+      "variant": [
+        "g1"
+      ]
+    },
+    {
+      "metric": "value.crossStarts",
+      "min": 1,
+      "name": "?qaTigerNow=1: the tiger starts across at load",
+      "variant": "cross"
+    },
+    {
+      "metric": "value.crossings",
+      "min": 1,
+      "name": "it walks across and out of the picture within the run",
+      "variant": "cross"
+    },
+    {
+      "metric": "value.turnPeak",
+      "min": 0.99,
+      "name": "on its fourth bar it stops and turns its head to the room",
+      "variant": "cross"
+    },
+    {
+      "metric": "value.slip",
+      "max": 0.001,
+      "name": "no paw slides on the ground (largest move of a planted paw in a frame, world units)",
+      "variant": [
+        "cross",
+        "g1",
+        "g3"
+      ]
+    },
+    {
+      "metric": "value.slip",
+      "max": 0.001,
+      "name": "no paw slides with no beat either",
+      "variant": "nobeat"
+    },
+    {
+      "metric": "value.crossStarts",
+      "max": 0,
+      "report": true,
+      "name": "no crossing in the first 8 bars without a drop or a press (a run is about 12 bars from bar 0)",
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "density0",
+        "density1"
+      ]
+    },
+    {
+      "metric": "value.sway",
+      "equals": 0,
+      "name": "wind 0: the leaves hold still",
+      "variant": "wind0"
+    },
+    {
+      "metric": "value.sway",
+      "min": 0.1,
+      "name": "wind 1: the widest sway",
+      "variant": "wind1"
+    },
+    {
+      "metric": "value.rain",
+      "equals": 0,
+      "name": "rain 0: no rain",
+      "variant": "rain0"
+    },
+    {
+      "metric": "value.rain",
+      "min": 1,
+      "name": "rain 1: heavy rain (some streaks shown at the gusts' tops)",
+      "variant": "rain1"
+    },
+    {
+      "metric": "value.eyePairs",
+      "equals": 0,
+      "name": "eyes 0: no eyes",
+      "variant": "eyes0"
+    },
+    {
+      "metric": "value.eyePairs",
+      "min": 4,
+      "name": "eyes untouched: a pair a bar in the gaps",
+      "variant": "g1"
+    },
+    {
+      "metric": "value.eyePairs",
+      "min": 8,
+      "name": "eyes 1: more eyes",
+      "variant": "eyes1"
+    },
+    {
+      "metric": "value.verseSeen",
+      "equals": 0,
+      "name": "tiger 0: no flank passes in the verse (frames with a flank in the picture)",
+      "variant": "tiger0"
+    },
+    {
+      "metric": "value.verseSeen",
+      "min": 60,
+      "name": "tiger 1: a striped flank passes inside the picture (frames with a flank in the picture)",
+      "variant": "tiger1"
+    },
+    {
+      "metric": "value.leaves",
+      "max": 110,
+      "name": "density 0: fewer leaves",
+      "variant": "density0"
+    },
+    {
+      "metric": "value.leaves",
+      "min": 200,
+      "name": "density 1: more leaves",
+      "variant": "density1"
+    },
+    {
+      "metric": "value.part",
+      "equals": 1,
+      "name": "the held look: the front leaves parted",
+      "variant": "look"
+    },
+    {
+      "metric": "value.jumps",
+      "max": 1,
+      "report": true,
+      "name": "the clock never jumps in a run (a jump starts the scene again)",
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "density0",
+        "density1",
+        "wind0",
+        "wind1",
+        "rain0",
+        "rain1",
+        "eyes0",
+        "eyes1",
+        "tiger0",
+        "tiger1",
+        "cross",
+        "look"
+      ]
+    },
+    {
+      "metric": "clip",
+      "max": 1,
+      "name": "at most 1 % clipped pixels",
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "density0",
+        "density1",
+        "wind0",
+        "wind1",
+        "rain0",
+        "rain1",
+        "eyes0",
+        "eyes1",
+        "tiger0",
+        "tiger1",
+        "cross",
+        "look"
+      ]
+    },
+    {
+      "metric": "lum.mean",
+      "max": 25,
+      "report": true,
+      "name": "dark (mean luminance, % of white)",
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "density0",
+        "density1",
+        "wind0",
+        "wind1",
+        "rain0",
+        "rain1",
+        "eyes0",
+        "eyes1",
+        "tiger0",
+        "tiger1",
+        "cross",
+        "look"
+      ]
+    },
+    {
+      "metric": "lum.max",
+      "max": 30,
+      "report": true,
+      "name": "no frame brightens as a whole: no flash (brightest sampled frame, % of white)",
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "density0",
+        "density1",
+        "wind0",
+        "wind1",
+        "rain0",
+        "rain1",
+        "eyes0",
+        "eyes1",
+        "tiger0",
+        "tiger1",
+        "cross",
+        "look"
+      ]
+    },
+    {
+      "metric": "fps.p05",
+      "min": 55,
+      "report": true,
+      "name": "holds 60 fps alone at 1080p",
+      "variant": "g1"
+    },
+    {
+      "metric": "frameMs.p95",
+      "max": 16.7,
+      "report": true,
+      "name": "renderScale 0.5 (the default): p95 frame time at 1080p",
+      "variant": "g1"
+    },
+    {
+      "metric": "value.renderW",
+      "equals": 1920,
+      "report": true,
+      "name": "full: ?renderScale=1 renders full scale (1920 wide)",
+      "variant": "full"
+    },
+    {
+      "metric": "frameMs.p95",
+      "max": 16.7,
+      "report": true,
+      "name": "renderScale 1: p95 frame time at 1080p",
+      "variant": "full"
+    }
+  ],
+  "record": {
+    "stills": 1
+  },
+  "debug": {
+    "console": true,
+    "screenshotAtFrame": [
+      360,
+      375,
+      390,
+      405,
+      420,
+      435,
+      450,
+      465
+    ]
+  }
+}
