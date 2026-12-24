@@ -2,7 +2,7 @@
   "version": 1,
   "id": "47-tiger-leaves",
   "page": "scene",
-  "note": "47 Tiger in the Leaves (the brief of 24 Dec): night jungle leaves in six layers, eyes in the gaps, a striped flank in the verse, and on the drop (the music's own, or every 32nd bar, the first at least 8 bars in) a tiger walks across, stops on its fourth bar, looks at the room and walks on. On the scene host: scene.html?s=47-tiger-leaves, knobs beat 1, density 2, wind 3, rain 4; eyes and tiger are ranges without a knob (macros through ?eyes= / ?tiger=). Buttons: Z tiger now, X eyes open, C part (the box cannot press: the variant cross uses ?qaTigerNow=1, a crossing at load, and look the held state ?qaPhase=look). Rendered at the default half scale (960x540 at 1080p) in every gated variant; full (?renderScale=1) is report-only. A run is about 12 bars at 120 bpm from bar 0, so no grid crossing happens in the plain variants; the drop gates are in cross. Stills: g1, both ends of the beat knob, each knob end, no beat, the crossing, the held look. No testSet yet: the user adds it after the review.",
+  "note": "47 Tiger in the Leaves (the brief of 24 Dec): night jungle leaves in six layers, eyes in the gaps, a striped flank in the verse, and on the drop (the music's own, or every 32nd bar, the first at least 8 bars in) a tiger walks across, stops on its fourth bar, looks at the room and walks on. On the scene host: scene.html?s=47-tiger-leaves, knobs beat 1, density 2, wind 3, rain 4; eyes and tiger are ranges without a knob (macros through ?eyes= / ?tiger=). Buttons: Z tiger now, X eyes open, C part (the box cannot press: the variant cross uses ?qaTigerNow=1, a crossing at load, and look the held state ?qaPhase=look). Rendered at the default half scale (960x540 at 1080p) in every gated variant; full (?renderScale=1) is report-only. A run is about 14 bars at 120 bpm from bar 0 (warm-up 4 s, 12 s measured, the light measure and stills after), so no grid crossing happens in the plain variants; the drop gates are in cross, whose crossing (in a beat after load, out about 18.5 s later) has about 5 s to spare. Stills: g1, both ends of the beat knob, each knob end, no beat, the crossing, the held look. No testSet yet: the user adds it after the review.",
   "params": {
     "s": "47-tiger-leaves",
     "capture": "1",
@@ -17,7 +17,7 @@
     "1080p"
   ],
   "warmup": 4,
-  "seconds": 8,
+  "seconds": 12,
   "variants": [
     {
       "name": "g1",

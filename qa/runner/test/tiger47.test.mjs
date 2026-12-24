@@ -124,15 +124,18 @@ test('47 walk: one paw lands each beat, a stride is four beats; the ground speed
   assert.equal(downs, 16, 'a touch-down a beat');
   assert.ok(Math.abs(G.x - G.ph * M.GAIT.STRIDE) < 1e-9 && G.ph > 4 && G.ph < 4.01, 'four strides, STRIDE each');
 });
-test('47 IK: the joint is its bones\' lengths from hip and paw, bent behind; out of reach, the leg is straight', () => {
+test('47 IK: the joint is its bones\' lengths from hip and paw; the hind joint (the hock) points behind, the fore joint (the wrist) ahead', () => {
   for (const L of M.LEGS) for (let k = 0; k < 64; k++) {
     const P = M.poseOf(k / 64).legs.find(x => x.name === L.name);
     const a = Math.hypot(P.knee[0] - P.hip[0], P.knee[1] - P.hip[1]), b = Math.hypot(P.paw[0] - P.knee[0], P.paw[1] - P.knee[1]), d = Math.hypot(P.paw[0] - P.hip[0], P.paw[1] - P.hip[1]);
     assert.ok(Math.abs(a - L.a) < 1e-6, `${L.name} upper ${a}`);
     if (d < L.a + L.b - 1e-3) assert.ok(Math.abs(b - L.b) < 1e-6, `${L.name} lower ${b}`);
-    // bent behind: the joint lies to the -x side of the hip-paw line (cross product sign)
-    const cr = (P.paw[0] - P.hip[0]) * (P.knee[1] - P.hip[1]) - (P.paw[1] - P.hip[1]) * (P.knee[0] - P.hip[0]);
-    assert.ok(cr * L.bend <= 1e-9 || d >= L.a + L.b - 1e-3, `${L.name} at ${k}/64 bends the wrong way`);
+    // which way it bends, said in x (the tiger faces +x): a bent hind leg's joint lies behind the middle of its hip
+    // and paw, a bent foreleg's ahead of it (a cat's foreleg folds back at the wrist in the swing)
+    if (d < L.a + L.b - 1e-3) {
+      const side = P.knee[0] - (P.hip[0] + P.paw[0]) / 2, fore = L.name.startsWith('fore');
+      assert.ok(fore ? side > 0 : side < 0, `${L.name} at ${k}/64: joint ${side.toFixed(3)} ${fore ? 'ahead' : 'behind'} expected`);
+    }
   }
   // the wrist's flick: only in the swing, flat again before the paw lands
   assert.equal(M.pawAngle(0, true), 0); assert.ok(M.pawAngle(0.3, true) < -1.5); assert.ok(Math.abs(M.pawAngle(0.9, true)) < 1e-9);
@@ -151,6 +154,9 @@ test('47 crossing: it stops on its fourth bar, turns to the room over a beat, wa
     const hw = M.halfW(M.TIGER_Z.DROP), head = x + 1.2 * M.CROSS.SCALE;
     assert.ok(Math.abs(head) < hw / 3, `${bpm} bpm: its head stopped at x ${head.toFixed(2)} (middle third: ±${(hw / 3).toFixed(2)})`);
   }
+  // the stop is on the fourth bar in the clock's own bars: in 3/4 at beat 9, in 7/8 at beat 21
+  assert.equal(M.crossOf(10.2, 3).go, 0); assert.equal(M.crossOf(10.2, 3).turn, 1); assert.equal(M.crossOf(10.2, 4).go, 1);
+  assert.equal(M.crossOf(21.5, 7).go, 0); assert.equal(M.crossOf(18, 7).go, 1);
   // it enters from beyond the left edge and leaves beyond the right
   assert.ok(M.CROSS.X0 + 1.85 * M.CROSS.SCALE < -M.halfW(M.TIGER_Z.DROP) + 0.05, 'its nose starts at or past the left edge');
   assert.ok(M.CROSS.EXIT - 1.7 * M.CROSS.SCALE > M.halfW(M.TIGER_Z.DROP) - 1, 'it is gone by EXIT');
@@ -179,6 +185,24 @@ test('47 sections: the tiger crosses on every 32nd bar whatever the music does (
   const S_ = M.sectionCreate(), got = [];
   for (let f = 0; f < 60 * 140; f++) { const bar = 30 + f / 120; if (M.sectionStep(S_, 1 / 60, bar, 0.4, 0.4)) got.push(Math.floor(bar)); }
   assert.deepEqual(got, [64, 96]);
+});
+test('47 sections: a clock jump onto a 32nd bar (#88\'s forceDrop, HOST.drop [32, 0]) crosses there at once', () => {
+  for (const at of [32, 64, 96]) {
+    const S_ = M.sectionCreate({ landed: true }); let got = null;
+    for (let f = 0; f < 60 * 4 && got === null; f++) { const bar = at + f / 120; if (M.sectionStep(S_, 1 / 60, bar, 0.4, 0.4)) got = [bar, S_.why]; }
+    assert.ok(got && got[0] - at < 0.05 && got[1] === 'bars', `landed on ${at}: ${JSON.stringify(got)}`);
+  }
+  // landed off the grid: the next grid line, as usual (no crossing on landing)
+  const S_ = M.sectionCreate({ landed: true }), got = [];
+  for (let f = 0; f < 60 * 60; f++) { const bar = 40 + f / 120; if (M.sectionStep(S_, 1 / 60, bar, 0.4, 0.4)) got.push(Math.floor(bar)); }
+  assert.deepEqual(got, [64]);
+});
+test('47 sections: an energy drop late in a 32-bar span does not skip the next 32nd bar', () => {
+  // a jump at bar 24 (after a build from 16), the music staying loud: the energy drop there, and bar 32 still crosses
+  const lv = bar => (bar < 16 ? 0.15 : bar < 24 ? 0.15 + 0.35 * (bar - 16) / 8 : 0.95);
+  const d = sections(70, lv);
+  assert.equal(d[0][1], 'energy'); assert.ok(d[0][0] > 23 && d[0][0] < 26, JSON.stringify(d));
+  assert.deepEqual(d.filter(x => x[1] === 'bars').map(x => Math.floor(x[0])), [32, 64], JSON.stringify(d));
 });
 test('47 sections: a quiet verse, a build, then a jump: the build rises and the drop comes at the jump', () => {
   const lv = bar => (bar < 16 ? 0.15 : bar < 24 ? 0.15 + 0.35 * (bar - 16) / 8 : 0.95);
@@ -276,6 +300,40 @@ test('47 scene: no beat (the music\'s own kicks push), the knob ends reach the m
   sc.reset(); m = run(sc, 60 * 60, { ctl: { tiger: 0, eyes: 0 } }); assert.equal(m.passes, 0); assert.equal(m.eyePairs, 0);
   // a clock jump: everything starts again
   const j0 = m.jumps; m = run(sc, 3, { t0: 90, beats0: 400 }); assert.equal(m.jumps, j0 + 1); assert.equal(m.crossStarts, 0);
+  sc.dispose();
+});
+test('47 scene: the eyes button opens six pairs for 4 beats even at eyes 0, and no open pair snaps shut when it is pressed', async () => {
+  const { sc } = await started();
+  sc.reset(); let m = run(sc, 60 * 4, { ctl: { eyes: 0 } }); assert.equal(m.eyePairs, 0, 'eyes 0: none');
+  sc.press(2, 0, 2); m = run(sc, 60, { ctl: { eyes: 0 } });
+  assert.equal(m.triggerEyes, 1); assert.equal(m.eyePairs, M.EYES.MAX); assert.ok(m.eyesNow > 0.99, `open: ${m.eyesNow}`);
+  m = run(sc, 60 * 3, { ctl: { eyes: 0 } }); assert.ok(m.eyesNow < 0.01, `closed again after 4 beats and the close: ${m.eyesNow}`);
+  // at the top of the eyes knob, pressed while pairs are open: every frame's open values change by less than a step
+  sc.reset(); run(sc, 60 * 2 + 10, { ctl: { eyes: 1 } });
+  const at = () => new Map(sc.qa.view.eyeIds.map((id, j) => [id, sc.qa.view.open[j]]));
+  const before = at();
+  sc.press(2, 0, 2); run(sc, 1, { ctl: { eyes: 1 } });
+  const after = at();
+  assert.ok([...before.values()].some(o => o > 0.5), 'some pairs were open');
+  // a pair still open keeps its card and its time; a closed one may make room
+  for (const [id, o] of before) if (o > 0) assert.ok(after.has(id) && Math.abs(after.get(id) - o) < 0.2, `pair ${id}: ${o} -> ${after.get(id)}`);
+  sc.dispose();
+});
+test('47 scene: a drop during a verse pass: the flank (nearer) hurries out first, then the crossing walks; never both in the picture', async () => {
+  const { sc } = await started();
+  let m = run(sc, 60 * 12, { ctl: { tiger: 1 } });   // the first flank comes in after 2 bars at tiger 1
+  let tries = 0; while (sc.qa.metrics.verseX === null && tries++ < 600) run(sc, 1, { ctl: { tiger: 1 } });
+  assert.notEqual(sc.qa.metrics.verseX, null, 'a flank is passing');
+  sc.press(1, 0, 1);
+  let both = 0, waited = 0, crossed = false;
+  for (let f = 0; f < 60 * 30; f++) {
+    m = run(sc, 1, { ctl: { tiger: 1 } });
+    const vIn = m.verseX !== null && Math.abs(m.verseX) < M.halfW(M.TIGER_Z.VERSE) + 2 * M.CROSS.SCALE, hIn = m.heroX !== null;
+    if (vIn && hIn) both++;
+    if (!hIn && !crossed) waited++; if (hIn) crossed = true;
+  }
+  assert.equal(both, 0, 'never both'); assert.ok(crossed, 'it crossed'); assert.ok(waited < 60 * 3, `waited ${waited} frames for the flank`);
+  assert.equal(m.crossings, 1); assert.ok(m.slip < 1e-6);
   sc.dispose();
 });
 const clean = (gl, live, what) => {

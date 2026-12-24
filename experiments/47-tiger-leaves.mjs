@@ -44,7 +44,7 @@ const v3 = a => `vec3(${a.map(x => x.toFixed(5)).join(',')})`;
 // ---------------------------------------------------------------- the leaves
 const LEAF_VS = `
 attribute vec4 aLeaf;   // kind, tone, russet, light
-attribute vec4 aDyn;    // bend, up, seed, tremble
+attribute vec4 aDyn;    // bend, up, seed (spare), tremble
 attribute vec2 aSize;   // half width, length
 uniform float uTime;
 varying vec2 vQ; varying vec4 vLeaf; varying vec4 vDyn; varying vec2 vSize;
@@ -61,9 +61,8 @@ void main() {
 const LEAF_FS = `
 varying vec2 vQ; varying vec4 vLeaf; varying vec4 vDyn; varying vec2 vSize;
 const float PI = 3.14159265;
-float hash11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
 // signed distance (world units, < 0 inside) of the leaf's outline, and its half-width profile w (0..1 of the card) at u
-float leafD(int kind, vec2 q, float hw, float L, float seed, out float wq) {
+float leafD(int kind, vec2 q, float hw, float L, out float wq) {
   float s = q.x, u = q.y, as = abs(s), d;
   wq = 1.0;
   if (kind == 1) {   // fan palm: a stalk, then a fan of stiff fingers split towards their ends
@@ -89,7 +88,7 @@ float leafD(int kind, vec2 q, float hw, float L, float seed, out float wq) {
   wq = w;
   d = (as - w) * hw;
   d = max(d, max(-u * L, (u - 1.0) * L));
-  if (kind == 2) {   // monstera: slits from the edge, holes by the midrib
+  if (kind == 2) {   // monstera: slits from the edge
     float k = fract(u * 6.0 + as * 0.9);
     if (as > 0.38 * w && u > 0.2) d = max(d, -(abs(k - 0.5) * L / 6.0 - 0.03 * L / 6.0 * 4.0));
   } else if (kind == 4) {   // fern: leaflets with gaps between
@@ -101,7 +100,7 @@ float leafD(int kind, vec2 q, float hw, float L, float seed, out float wq) {
 void main() {
   int kind = int(vLeaf.x + 0.5);
   float hw = vSize.x, L = vSize.y, wq;
-  float d = leafD(kind, vQ, hw, L, vDyn.z, wq);
+  float d = leafD(kind, vQ, hw, L, wq);
   float px = max(fwidth(d), 1e-5);
   float a = clamp(0.5 - d / px, 0.0, 1.0);
   if (a <= 0.0) discard;
@@ -145,7 +144,7 @@ const TIGER_FS = `
 uniform vec2 uJ[12];        // the legs: hip, joint, paw for hind near, fore near, hind far, fore far
 uniform vec4 uPose;         // roll (near blade), bob, nod, tail swing
 uniform vec4 uPawA;         // each paw's angle (the wrist's flick)
-uniform float uTurn, uSil, uPx;
+uniform float uTurn, uSil;
 varying vec2 vP;
 float sdEll(vec2 p, vec2 r) { float k = length(p / r); return (k - 1.0) * min(r.x, r.y); }
 float sdCap(vec2 p, vec2 a, vec2 b, float ra, float rb) { vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * h) - mix(ra, rb, h); }
@@ -209,7 +208,6 @@ void main() {
   if (tsx > 0.01) { vec2 q = (p - hc) / 1.35; q.x /= tsx; hd = headSide(q) * tsx * 1.35; }
   if (tfx > 0.01) { vec2 q = (p - hc - vec2(0.05, 0.03)) / 1.35; q.x /= tfx; hd = min(hd, headFront(q) * tfx * 1.35); }
   body = smin(body, hd, 0.05);
-  // the tail: thick, hanging low behind and turning up at its end, swinging with the walk
   float sw = uPose.w;
   // the tail: thick, hanging low in an arc, the end turned up; it swings with the walk
   vec2 T0 = vec2(-0.88, 1.06), T1 = vec2(-1.2, 0.92 - 0.04 * sw), T2 = vec2(-1.42 - 0.04 * sw, 0.66), T3 = vec2(-1.54 - 0.08 * sw, 0.4), T4 = vec2(-1.53 - 0.11 * sw, 0.24), T5 = vec2(-1.44 - 0.13 * sw, 0.17);
@@ -380,7 +378,7 @@ export function createScene() {
     const leaves = M.layoutOf(seed), N = leaves.length;
     const card = cardGeometry(); geos.push(card);
     const leafMat = new ShaderMaterial({ vertexShader: LEAF_VS, fragmentShader: LEAF_FS, uniforms: { uTime: { value: 0 } }, alphaToCoverage: true, transparent: false });
-    leafMat.extensions = { derivatives: true }; mats.push(leafMat);
+    mats.push(leafMat);
     const im = new InstancedMesh(card, leafMat, N); im.frustumCulled = false; im.instanceMatrix.setUsage(DynamicDrawUsage);
     const aLeaf = new Float32Array(4 * N), aDyn = new Float32Array(4 * N), aSize = new Float32Array(2 * N);
     leaves.forEach((l, i) => {
@@ -393,7 +391,7 @@ export function createScene() {
     const tgeo = new PlaneGeometry(TB.x1 - TB.x0, TB.y1 - TB.y0); tgeo.translate((TB.x0 + TB.x1) / 2, (TB.y0 + TB.y1) / 2, 0); geos.push(tgeo);
     const tigerMat = () => {
       const m = new ShaderMaterial({ vertexShader: TIGER_VS, fragmentShader: TIGER_FS, alphaToCoverage: true,
-        uniforms: { uJ: { value: Array.from({ length: 12 }, () => new Vector2()) }, uPose: { value: [0, 0, 0, 0] }, uPawA: { value: [0, 0, 0, 0] }, uTurn: { value: 0 }, uSil: { value: 0 }, uPx: { value: 0 } } });
+        uniforms: { uJ: { value: Array.from({ length: 12 }, () => new Vector2()) }, uPose: { value: [0, 0, 0, 0] }, uPawA: { value: [0, 0, 0, 0] }, uTurn: { value: 0 }, uSil: { value: 0 } } });
       mats.push(m); return m;
     };
     const hero = new Mesh(tgeo, tigerMat()), verse = new Mesh(tgeo, tigerMat());
@@ -401,9 +399,9 @@ export function createScene() {
     scene.add(hero, verse);
     // eyes
     const egeo = new PlaneGeometry(1.6, 0.5); geos.push(egeo);
-    const aOpen = new Float32Array(M.EYES.MAX); const attrOpen = new InstancedBufferAttribute(aOpen, 1); attrOpen.setUsage(DynamicDrawUsage); egeo.setAttribute('aOpen', attrOpen);
+    const aOpen = new Float32Array(M.EYES.SLOTS); const attrOpen = new InstancedBufferAttribute(aOpen, 1); attrOpen.setUsage(DynamicDrawUsage); egeo.setAttribute('aOpen', attrOpen);
     const eyeMat = new ShaderMaterial({ vertexShader: EYE_VS, fragmentShader: EYE_FS, alphaToCoverage: true }); mats.push(eyeMat);
-    const eyes = new InstancedMesh(egeo, eyeMat, M.EYES.MAX); eyes.frustumCulled = false; eyes.instanceMatrix.setUsage(DynamicDrawUsage); scene.add(eyes);
+    const eyes = new InstancedMesh(egeo, eyeMat, M.EYES.SLOTS); eyes.frustumCulled = false; eyes.instanceMatrix.setUsage(DynamicDrawUsage); scene.add(eyes);
     // drips
     const dgeo = new PlaneGeometry(1, 1.6); geos.push(dgeo);
     const aDrip = new Float32Array(M.DRIP.MAX), attrDrip = new InstancedBufferAttribute(aDrip, 1); attrDrip.setUsage(DynamicDrawUsage); dgeo.setAttribute('aOn', attrDrip);
@@ -451,7 +449,7 @@ export function createScene() {
     const n = B ? B.leaves.length : 0, jumps = st ? st.jumps : 0, pend = st ? st.pend : [];   // a press survives a reset
     st = { seed, springs: B ? B.leaves.map(M.springCreate) : [], vis: new Float32Array(n), angle: new Float32Array(n), first: true,
       sec: M.sectionCreate(), onset: M.onsetCreate(), prevBeats: null, lastT: null, kickN: 0, kicks: 0, kicksFromEnergy: 0, pushes: 0, pushPeak: 0, lastPlace: null,
-      hats: 0, hatEnv: 0, drips: [], dripN: 0, dripCount: 0, part: 0, close: 0, partHold: null, eyesAll: null,
+      hats: 0, hatEnv: 0, drips: [], dripN: 0, dripCount: 0, part: 0, close: 0, partHold: null,
       cross: null, crossStarts: 0, crossings: 0, triggerCrossings: 0, triggerEyes: 0, triggerParts: 0, turnPeak: 0, slip: 0,
       verse: null, nextPass: null, passes: 0, verseSeen: 0, qaCrossed: false, bStart: null, eyes: [], eyeN: 0, eyePairs: 0, eyesPeak: 0, lastBar: null, heldEyes: null, pend, calls: 0, jumps };
   }
@@ -523,7 +521,7 @@ export function createScene() {
       e.cover = cover(e.x - 0.5 * e.s, e.y, z) + cover(e.x + 0.5 * e.s, e.y, z);
       if (!best || e.cover < best.cover) best = e;
     }
-    st.eyeN++;
+    best.id = st.eyeN++;
     return best;
   }
 
@@ -536,7 +534,7 @@ export function createScene() {
     const b = Number.isFinite(beats) ? beats : 0;
     const dB = st.prevBeats === null ? 0 : b - st.prevBeats;
     const jumped = st.prevBeats !== null && !(dB >= 0 && dB <= 4);
-    if (jumped) { reset(st.seed); st.lastT = tNow; st.jumps++; }   // a clock jump (a seek, a slot switch): a clean start
+    if (jumped) { reset(st.seed); st.sec = M.sectionCreate({ landed: true }); st.lastT = tNow; st.jumps++; }   // a clock jump (a seek, a slot switch): a clean start
     const w = Number.isFinite(beatWeight) ? M.clamp01(beatWeight) : 1;
     const E = energy || { kick: 0, level: 0, bands: {} }, bands = E.bands || {};
     const level = Number.isFinite(E.level) ? E.level : 0, bass = M.clamp01(((bands.sub || 0) + (bands.kick || 0)) / 2);
@@ -545,14 +543,28 @@ export function createScene() {
     const leaves = B.leaves;
 
     // the sections; the drop (or the button) starts a crossing
-    const startCross = why => { if (st.cross) return false; st.cross = { b0: b, gait: M.gaitCreate(0), why, prev: null }; st.crossStarts++; return true; };
+    // a flank in the verse is nearer than the crossing (TIGER_Z.VERSE): it hurries out of the picture first, and the
+    // crossing's own beats start when it has gone, so the crossing tiger never walks behind it
+    const startCross = why => {
+      if (st.cross) return false;
+      st.cross = { b0: b, gait: M.gaitCreate(0), why, prev: null, wait: !!st.verse }; st.crossStarts++;
+      if (st.verse) st.verse.hurry = true;
+      return true;
+    };
     if (!phase && M.sectionStep(st.sec, dt, bar, level, bass)) startCross(st.sec.why);
     // ?qaTigerNow=1: a crossing a beat after load (after the clock's first jump, which starts the scene again), for the box
     if (st.bStart === null) st.bStart = b;
     if (Q.tigerNow && !st.qaCrossed && b - st.bStart >= 1) { st.qaCrossed = true; startCross('qa'); }
     for (const s of st.pend) {
       if (s === 1) { if (startCross('button')) st.triggerCrossings++; qa.triggerEnv[0] = 1; }
-      if (s === 2) { st.eyesAll = b; qa.triggerEnv[1] = 1; st.triggerEyes++; }
+      // all eyes open: EYES.MAX fresh pairs, each open for 4 beats, whatever the eyes knob says; the pairs already open
+      // keep their own time (so none snaps shut), only closed ones make room
+      if (s === 2) {
+        st.eyes = st.eyes.filter(e => b - e.b0 < e.hold + 2 * M.EYES.OPEN_BEATS);
+        for (let j = 0; j < M.EYES.MAX; j++) { const e = spawnEye(b); e.b0 = b + 0.12 * j; e.hold = 4; st.eyes.push(e); st.eyePairs++; }
+        while (st.eyes.length > M.EYES.SLOTS) st.eyes.shift();
+        qa.triggerEnv[1] = 1; st.triggerEyes++;
+      }
       if (s === 3) { st.partHold = b; qa.triggerEnv[2] = 1; st.triggerParts++; }
     }
     st.pend.length = 0;
@@ -575,7 +587,7 @@ export function createScene() {
     // the hats: a quick tremble of some leaves' tips, and a drip from one tip
     const nh = Array.isArray(hats) ? hats.length : 0;
     if (nh > 0 && !jumped) {
-      st.hats += nh; st.hatEnv = Math.min(1, 0.6 + 0.4 * w);
+      st.hats += nh; st.hatEnv = Math.min(1, 0.6 + 0.4 * w) * Math.min(1, BT.g);   // the beat knob at 0: no tremble either
       const cand = leaves.filter((l, i) => M.DRIP.LAYERS.includes(l.layer) && st.vis[i] > 0.5);
       if (cand.length) {
         const l = cand[Math.floor(M.unit(st.seed * 523 + 9, st.dripN++) * cand.length) % cand.length], a = st.angle[l.i];
@@ -588,8 +600,9 @@ export function createScene() {
 
     // the crossing: walked by its own stride (its paws planted); the leaves in front part for it
     let heroX = null, heroTurn = 0, heroGo = 1, heroPh = 0;
-    if (st.cross) {
-      const C = st.cross, k = b - C.b0, cr = M.crossOf(k);
+    if (st.cross && st.cross.wait && !st.verse) { st.cross.wait = false; st.cross.b0 = b; }
+    if (st.cross && !st.cross.wait) {
+      const C = st.cross, k = b - C.b0, cr = M.crossOf(k, bpb);
       M.gaitStep(C.gait, dt, bps, cr.go);
       heroX = M.CROSS.X0 + C.gait.x * M.CROSS.SCALE; heroTurn = cr.turn; heroGo = cr.go; heroPh = C.gait.ph;
       st.turnPeak = Math.max(st.turnPeak, cr.turn);
@@ -600,11 +613,12 @@ export function createScene() {
     if (st.nextPass === null) st.nextPass = bar + Math.max(2, M.passGapBars(ctl.tiger) / 2);   // the first flank half a gap in
     if (!st.verse && !st.cross && bar >= st.nextPass) st.verse = { gait: M.gaitCreate(0.3), dir: st.passes % 2 ? -1 : 1 };
     if (st.verse) {
-      const V = st.verse; M.gaitStep(V.gait, dt, bps, 0.8);
+      const V = st.verse; M.gaitStep(V.gait, dt, bps * (V.hurry ? M.CROSS.HURRY : 1), V.hurry ? 1 : 0.8);
       const hw = M.halfW(M.TIGER_Z.VERSE) + 3;
       verseX = V.dir * (-hw + V.gait.x * M.CROSS.SCALE); versePh = V.gait.ph; verseDir = V.dir;
       if (Math.abs(verseX) < M.halfW(M.TIGER_Z.VERSE)) st.verseSeen++;
-      if (V.gait.x * M.CROSS.SCALE > 2 * hw) { st.verse = null; st.passes++; st.nextPass = bar + M.passGapBars(ctl.tiger); verseX = null; }
+      const gone = V.dir * verseX > M.halfW(M.TIGER_Z.VERSE) + 2 * M.CROSS.SCALE;   // its tail past the far edge
+      if (V.gait.x * M.CROSS.SCALE > 2 * hw || (V.hurry && gone)) { st.verse = null; st.passes++; st.nextPass = bar + M.passGapBars(ctl.tiger); verseX = null; }
     }
 
     // qa: held states for the stills (tools/tiger-frames.mjs)
@@ -616,7 +630,7 @@ export function createScene() {
     if (phase === 'stride') { verseX = null; heroX = 0; heroPh = (Q.k || 0) / 8; heroGo = 1; heroTurn = 0; sil = true; }
 
     // the leaves part while the tiger crosses (and on the button), close in on the build
-    const partOn = heroX !== null || (st.partHold !== null && b - st.partHold < 8);
+    const partOn = !Q.closed && (heroX !== null || (st.partHold !== null && b - st.partHold < 8));
     st.part += ((partOn ? 1 : 0) - st.part) * (1 - Math.exp(-dt / (partOn ? 0.35 : 1.2)));
     if (phase === 'drop' || phase === 'look') st.part = 1;
     if (phase === 'jungle' || phase === 'verse') st.part = 0;
@@ -648,15 +662,16 @@ export function createScene() {
     st.first = false;
     st.pushPeak = Math.max(st.pushPeak, pushPeak);
     B.im.instanceMatrix.needsUpdate = true; B.attrDyn.needsUpdate = true;
-    B.im.visible = phase !== 'stride';
+    B.im.visible = phase !== 'stride' && !Q.noLeaves;
 
     // the eyes: on each bar's downbeat, pairs open in the emptiest of a few seeded places behind the front leaves
     const barI = Math.floor(bar);
     if (st.lastBar !== barI && !phase) {
       st.lastBar = barI;
       const n = Math.min(M.EYES.MAX, M.eyesPerBar(ctl.eyes, st.close));
+      st.eyes = st.eyes.filter(e => b - e.b0 < e.hold + 2 * M.EYES.OPEN_BEATS);   // closed pairs go first
       for (let j = 0; j < n; j++) { st.eyes.push(spawnEye(b)); st.eyePairs++; }
-      while (st.eyes.length > M.EYES.MAX) st.eyes.shift();
+      while (st.eyes.length > M.EYES.SLOTS) st.eyes.shift();
     }
     if (phase === 'verse') { if (!st.heldEyes) { st.eyeN = 0; st.heldEyes = [spawnEye(b), spawnEye(b)]; } st.eyes = st.heldEyes; }
     else if (phase) st.eyes = [];
@@ -671,12 +686,12 @@ export function createScene() {
         st.cross.prev = now;
       }
     }
-    if (verseX !== null) placeTiger(B.verse, verseX, M.CROSS.VERSE_GROUND, M.TIGER_Z.VERSE, M.CROSS.SCALE, versePh, 0.8, 0, verseDir, false);
+    if (verseX !== null) placeTiger(B.verse, verseX, M.CROSS.VERSE_GROUND, M.TIGER_Z.VERSE, M.CROSS.SCALE, versePh, st.verse && st.verse.hurry ? 1 : 0.8, 0, verseDir, false);
     // the eyes' cards
     const open = B.attrOpen.array; open.fill(0);
     let eyesNow = 0;
     st.eyes.forEach((e, j) => {
-      const o = st.eyesAll !== null && b - st.eyesAll < 6 ? M.eyeOpen(b, st.eyesAll, 4) : M.eyeOpen(b, e.b0, e.hold);
+      const o = M.eyeOpen(b, e.b0, e.hold);
       open[j] = phase === 'verse' ? 1 : o; eyesNow = Math.max(eyesNow, open[j]);
       _p.set(e.x, e.y, e.z); _q.identity(); _s.set(e.s, e.s, 1); B.eyes.setMatrixAt(j, _m.compose(_p, _q, _s));
     });
@@ -720,7 +735,7 @@ export function createScene() {
       passes: st.passes, verseSeen: st.verseSeen, nextPass: st.nextPass, eyePairs: st.eyePairs, eyesPeak: st.eyesPeak, eyesNow, leaves: shown, sway, gust, rain, jumps: st.jumps,
       compiled: ready, heroX, verseX, place: st.lastPlace, beat: { g: BT.g, kick: BT.kick, now: amp } };
     qa.view = { bar: barI, beats: b, leaves: shown, instances: leaves.length, render: target ? [target.width, target.height] : [0, 0], canvas: [W, H_], three: REVISION,
-      calls: st.calls, floatTargets: floatOk };
+      calls: st.calls, floatTargets: floatOk, eyeCount: st.eyes.length, open: Array.from(open), eyeIds: st.eyes.map(e => e.id) };
   }
 
   function dispose() { if (!R3 && !tracked) return; generation++; teardown(); }
@@ -775,10 +790,12 @@ export const HOST = {
   drop: [32, 0], lanes: ['kick', 'hat'], knobs: { density: 2, wind: 3, rain: 4 }, macroAliases: MACROS.map(m => m.name),
   detail: [['renderScale', 0.25, 1, 0.5, 'real']],
   // ?qaPhase=jungle|verse|drop|look|stride (+ ?qaX=, ?qaK=0..7): held states for tools/tiger-frames.mjs;
-  // ?qaTigerNow=1: a crossing starts at load (the box cannot press the button)
+  // ?qaTigerNow=1: a crossing starts at load (the box cannot press the button); ?qaClosed=1: the leaves never part,
+  // ?qaLeaves=0: no leaves drawn (the click check's tiger alone, experiments/47-tiger-leaves-check.mjs)
   setup({ q, num }) {
     const ph = q('qaPhase'), x = num('qaX', -8, 8), k = num('qaK', 0, 7), now = q('qaTigerNow') === '1';
-    return () => ({ qa: { phase: ph || null, x: Number.isFinite(x) ? x : undefined, k: Number.isFinite(k) ? k : 0, tigerNow: now } });
+    const closed = q('qaClosed') === '1', noLeaves = q('qaLeaves') === '0';
+    return () => ({ qa: { phase: ph || null, x: Number.isFinite(x) ? x : undefined, k: Number.isFinite(k) ? k : 0, tigerNow: now, closed, noLeaves } });
   },
   hud: (m, v) => ` · drops ${m.drops} · part ${(m.part ?? 0).toFixed(2)} · beat ${(m.w ?? 0).toFixed(2)}`,
   qa: ({ S, params, state }) => ({

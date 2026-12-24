@@ -1,0 +1,200 @@
+#!/usr/bin/env node
+// experiments/47-tiger-leaves-check.mjs: 47 Tiger in the Leaves' own headless check, beside the scene (so its pull
+// request holds only new scene files). Held frames for its look loop, the numbers said about them, and two click
+// checks that the box's test runs too. Each page is the scene host's in this tool's own muted headless Chrome over this
+// checkout's experiments/ (tools/headless-lib.mjs: never the show's port, never ?muted=1, closed on every exit path),
+// under ?capture=1, the metronome clock, seed 1, the state held with the scene's ?qaPhase=.
+//
+//   node experiments/47-tiger-leaves-check.mjs [--out <dir>] [--port 0|8791..] [--only <prefix>]   stills + stride sheet
+//   node experiments/47-tiger-leaves-check.mjs --gpu [--port …]                                      GPU time a frame
+//   node experiments/47-tiger-leaves-check.mjs --values <qa/experiments/N.json> [--seconds 24] [--port …]   value gates
+//   node experiments/47-tiger-leaves-check.mjs --click [--port …]                                    the click checks
+//
+// Out (default out/tiger47/, never committed): still-1-jungle, still-2-verse, still-3-drop, still-4-look (.png) and
+// stride-sheet.png (8 poses of one stride, 1/8 apart, the tiger alone, black on grey, its far legs dark grey so the
+// stride's two halves differ). For each still it prints the share of pixels at luma <= 8 and <= 20 of 255 (black),
+// and the share in the tiger's orange (r > 150, 70 < g < 170, b < 90). Needs ffmpeg (the sheet, the counts).
+// --gpu: EXT_disjoint_timer_query_webgl2 round each requestAnimationFrame callback (the scene's whole frame), the last
+// 120 frames' p50 and p95 in ms, for 47 at its default, held on the drop, at density 1, and 42 Cake Three as the
+// reference whose box number is known (scene skill, section 1a); canvas 1920x1080, render scale 0.5 (the default).
+// --values: each variant of the experiment file on this Mac (metronome clock, 1920x1080 page, the file's own params),
+// its value rows read after --seconds, and each value.* gate said pass or FAIL: a check before the box, not the box.
+// --click: clickChecks below, the same code qa/runner/test/tiger47-click.test.mjs runs on the box through Playwright.
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { ROOT, DEFAULT_CHROME, serveExperiments, launchChrome } from '../tools/headless-lib.mjs';
+
+const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
+const OUT = path.resolve(opt('--out', path.join(ROOT, 'out', 'tiger47'))), ONLY = opt('--only', null), GPU = args.includes('--gpu'), VALUES = opt('--values', null), SECS = Number(opt('--seconds', '24')), CLICK = args.includes('--click');
+const PORT = +opt('--port', 0) || 0;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const BASEQ = 'clock=metronome&audio=clock&capture=1&seed=1&bpm=120';
+
+// luma and orange shares of a PNG, from ffmpeg's raw RGB
+function shares(png) {
+  const b = execFileSync('ffmpeg', ['-v', 'error', '-i', png, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 64 << 20 });
+  let k8 = 0, k20 = 0, or = 0; const n = b.length / 3;
+  for (let i = 0; i < b.length; i += 3) {
+    const r = b[i], g = b[i + 1], bl = b[i + 2], y = 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+    if (y <= 8) k8++; if (y <= 20) k20++;
+    if (r > 150 && g > 70 && g < 170 && bl < 90) or++;
+  }
+  return { black8: 100 * k8 / n, black20: 100 * k20 / n, orange: 100 * or / n };
+}
+
+// ---- the click checks: a page is { goto(url), key(k), evaluate(expr), wait(ms) }, a Playwright page or a DevTools one.
+// The pixels are read inside the page (the canvas the host draws on, right after the scene's frame), every 4th pixel
+// each way, each one a letter: o the tiger's orange, t any other warm colour (orange mixed with something), and the
+// rest by luma (. under 12, : under 40, - under 80, + above), so a leaf moving over a darker one changes letters too.
+const SAMPLE = `new Promise(res => requestAnimationFrame(() => {
+  const c = document.getElementById('c'), g = c.getContext('webgl2'), w = g.drawingBufferWidth, h = g.drawingBufferHeight;
+  const fb = g.getParameter(g.FRAMEBUFFER_BINDING); g.bindFramebuffer(g.FRAMEBUFFER, null);
+  const px = new Uint8Array(w * h * 4); g.readPixels(0, 0, w, h, g.RGBA, g.UNSIGNED_BYTE, px); g.bindFramebuffer(g.FRAMEBUFFER, fb);
+  let s = '', amber = 0;
+  for (let y = 0; y < h; y += 4) for (let x = 0; x < w; x += 4) {
+    const i = 4 * (y * w + x), r = px[i], gg = px[i + 1], b = px[i + 2];
+    const l = 0.2126 * r + 0.7152 * gg + 0.0722 * b;
+    s += r > 150 && gg > 70 && gg < 170 && b < 90 ? 'o' : r > gg + 25 && r > 90 && b < 0.6 * r ? 't' : l < 12 ? '.' : l < 40 ? ':' : l < 80 ? '-' : '+';
+    if (r > 200 && gg > 150 && gg < 215 && b < 110) amber++;
+  }
+  res({ s, amber, n: s.length, part: window.__qa.tiger.part, q: window.__qa.tiger });
+}))`;
+const share = (s, ch) => [...s].filter(c => c === ch).length / s.length;
+// what the checks found: { name, ok, line } each; the caller prints or asserts them
+export async function clickChecks(page, base) {
+  const out = [], say = (name, ok, line) => out.push({ name, ok, line });
+  // a page is ready when three's programs have compiled (software WebGL on the box takes seconds), then 3 s more
+  const open = async url => {
+    await page.goto(url);
+    for (let i = 0; i < 120 && !(await page.evaluate('!!(window.__qa && window.__qa.tiger && window.__qa.tiger.compiled)')); i++) await page.wait(500);
+    await page.wait(3000);
+  };
+  const BASE = `${base}/scene.html?s=47-tiger-leaves&clock=metronome&audio=clock&capture=1&seed=1&bpm=120`;
+  // 1. hidden by layer order: the crossing held on the drop, the tiger alone (?qaLeaves=0) and among the leaves held
+  // closed (?qaClosed=1); no wind, no beat, no rain, no eyes. Where the tiger alone is orange, the leaves' frame is the
+  // same orange (the tiger in a gap) or no warm colour at all (a front leaf over it): never a mix, which a see-through
+  // tiger or leaf would make. Some of it hidden, some of it seen.
+  const held = '&qaPhase=drop&wind=0&beatGain=0&rain=0&eyes=0';
+  await open(`${BASE}${held}&qaLeaves=0`);
+  const A = await page.evaluate(SAMPLE);
+  await open(`${BASE}${held}&qaClosed=1`);
+  const B = await page.evaluate(SAMPLE);
+  let tiger = 0, seen = 0, hidden = 0, mixed = 0;
+  for (let i = 0; i < A.s.length; i++) if (A.s[i] === 'o') { tiger++; if (B.s[i] === 'o') seen++; else if (B.s[i] === 't') mixed++; else hidden++; }
+  say('the tiger alone is drawn', tiger > 0.01 * A.n, `tiger alone: ${(100 * tiger / A.n).toFixed(1)} % of the frame orange`);
+  say('leaves in front hide part of it', hidden > 0.1 * tiger && seen > 0.1 * tiger,
+    `among the leaves: ${(100 * seen / tiger).toFixed(1)} % of it seen, ${(100 * hidden / tiger).toFixed(1)} % hidden`);
+  say('no see-through mix', mixed < 0.06 * tiger, `mixed (warm but not its orange, edges included): ${(100 * mixed / tiger).toFixed(1)} %`);
+  say('no orange where the tiger is not', [...B.s].filter((c, i) => c === 'o' && A.s[i] !== 'o').length < 0.02 * tiger, 'orange only on the tiger');
+  // 2. each button's visible result, pressed on the keyboard on the live page (no flank, eyes, rain, wind or push)
+  await open(`${BASE}&tiger=0&eyes=0&rain=0&wind=0&beatGain=0`);
+  const e0 = await page.evaluate(SAMPLE);
+  await page.key('x'); await page.wait(900);
+  const e1 = await page.evaluate(SAMPLE);
+  say('X opens eyes', e0.amber === 0 && e1.amber > 20 && e1.q.triggerEyes === 1, `X: amber pixels ${e0.amber} -> ${e1.amber}`);
+  // the share of samples whose letter changes over 1.5 s, with no press (no wind, no push; the leaves still close in
+  // slowly as the metronome's level builds) and then with C pressed: parting moves a fifth of the frame more at least
+  const diff = (a, b) => { let n = 0; for (let i = 0; i < a.s.length; i++) if (a.s[i] !== b.s[i]) n++; return n / a.s.length; };
+  await page.wait(3000);
+  const k0 = await page.evaluate(SAMPLE); await page.wait(1500);
+  const c0 = await page.evaluate(SAMPLE);
+  await page.key('c'); await page.wait(1500);
+  const c1 = await page.evaluate(SAMPLE);
+  const still = diff(k0, c0), moved = diff(c0, c1);
+  say('C parts the leaves', c1.part > 0.9 && c1.q.triggerParts === 1 && moved > still + 0.2,
+    `C: part ${c0.part.toFixed(2)} -> ${c1.part.toFixed(2)}; ${(100 * moved).toFixed(1)} % of the frame changed (${(100 * still).toFixed(1)} % with no press)`);
+  await page.wait(5000);
+  const z0 = await page.evaluate(SAMPLE);
+  await page.key('z');
+  let zMax = 0; for (let k = 0; k < 8; k++) { await page.wait(1000); const z = await page.evaluate(SAMPLE); zMax = Math.max(zMax, share(z.s, 'o')); }
+  say('Z sends the tiger across', share(z0.s, 'o') === 0 && zMax > 0.01, `Z: orange ${(100 * share(z0.s, 'o')).toFixed(1)} % -> up to ${(100 * zMax).toFixed(1)} %`);
+  return out;
+}
+
+async function main() {
+const srv = await serveExperiments({ port: PORT });
+const chrome = await launchChrome({ path: opt('--chrome', DEFAULT_CHROME), prefix: 'tiger-frames-', name: 'tiger-frames' });
+const errs = [];
+chrome.on(m => {
+  if (m.method === 'Runtime.exceptionThrown') errs.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
+  if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errs.push(m.params.args.map(a => a.value || a.description).join(' '));
+});
+let code = 0;
+try {
+  if (CLICK) {
+    const page = await chrome.openPage({ url: 'about:blank', width: 1280, height: 720, domains: ['Runtime'] });
+    const P = { goto: url => chrome.send('Page.navigate', { url }, page.sessionId), wait: sleep, evaluate: page.evaluate,
+      key: async k => { for (const type of ['keyDown', 'keyUp']) await chrome.send('Input.dispatchKeyEvent', { type, key: k, code: 'Key' + k.toUpperCase(), text: type === 'keyDown' ? k : undefined }, page.sessionId); } };
+    const res = await clickChecks(P, srv.base);
+    for (const r of res) console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.name}: ${r.line}`);
+    if (res.some(r => !r.ok)) code = 1;
+    await page.close();
+  } else if (VALUES) {
+    const X = JSON.parse(fs.readFileSync(path.resolve(VALUES), 'utf8')), rows = Object.entries(X.values);
+    const inV = (g, n) => !g.variant || (Array.isArray(g.variant) ? g.variant.includes(n) : g.variant === n);
+    let fails = 0;
+    for (const v of X.variants) {
+      const q = new URLSearchParams({ ...X.params, ...v.params, clock: 'metronome', audio: 'clock', bpm: '120' });
+      const page = await chrome.openPage({ url: `${srv.base}/scene.html?${q}`, width: 1920, height: 1080, domains: ['Runtime'] });
+      await sleep(SECS * 1000);
+      const got = await page.evaluate(`(() => { const __qa = window.__qa || {}; const o = {}; ${rows.map(([k, e]) => `try { o[${JSON.stringify(k)}] = (${e}); } catch (e) { o[${JSON.stringify(k)}] = 'error'; }`).join(' ')} return o; })()`);
+      await page.close();
+      const out = [];
+      for (const g of X.gates.filter(g => g.metric.startsWith('value.') && inV(g, v.name))) {
+        const k = g.metric.slice(6), x = got[k];
+        const ok = ('equals' in g ? x === g.equals : true) && ('min' in g ? x >= g.min : true) && ('max' in g ? x <= g.max : true);
+        if (!ok) { out.push(`  ${g.report ? 'report' : 'FAIL'} ${k} = ${x}: ${g.name}`); if (!g.report) fails++; }
+      }
+      console.log(`${v.name}: ${rows.map(([k]) => `${k} ${typeof got[k] === 'number' ? +got[k].toFixed(4) : got[k]}`).join(', ')}`);
+      for (const l of out) console.log(l);
+    }
+    console.log(fails ? `${fails} value gate(s) failed` : 'every value gate passed');
+    if (fails) code = 1;
+  } else if (GPU) {
+    const INIT = `(() => { const gp = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k, o) { const g = gp.call(this, k, o);
+      if (k === 'webgl2' && g && !window.__tq) { const ext = g.getExtension('EXT_disjoint_timer_query_webgl2'); window.__tq = { ext, ms: [] };
+        const raf = window.requestAnimationFrame.bind(window), pend = [];
+        window.requestAnimationFrame = cb => raf(t => { if (!ext) return cb(t);
+          for (const p of pend.slice()) if (g.getQueryParameter(p, g.QUERY_RESULT_AVAILABLE)) { if (!g.getParameter(ext.GPU_DISJOINT_EXT)) window.__tq.ms.push(g.getQueryParameter(p, g.QUERY_RESULT) / 1e6); g.deleteQuery(p); pend.splice(pend.indexOf(p), 1); }
+          const q = g.createQuery(); g.beginQuery(ext.TIME_ELAPSED_EXT, q); try { cb(t); } finally { g.endQuery(ext.TIME_ELAPSED_EXT); pend.push(q); } }); }
+      return g; }; })();`;
+    for (const [label, q] of [['47 default', 's=47-tiger-leaves'], ['47 held drop', 's=47-tiger-leaves&qaPhase=drop'], ['47 density 1', 's=47-tiger-leaves&density=1'], ['42 cake (reference)', 's=42-cake-three']]) {
+      const page = await chrome.openPage({ url: `${srv.base}/scene.html?${q}&${BASEQ}`, width: 1920, height: 1080, init: INIT, domains: ['Runtime'] });
+      await sleep(7000);
+      const r = await page.evaluate(`(() => { const t = window.__tq; if (!t || !t.ext) return null; const m = t.ms.slice(-120).sort((a, b) => a - b);
+        const c = document.querySelector('canvas'); return { n: m.length, p50: m[m.length >> 1], p95: m[Math.floor(m.length * 0.95)], canvas: [c.width, c.height] }; })()`);
+      if (!r) { console.log(`${label}: no timer query on this GPU`); code = 1; }
+      else console.log(`${label}: p50 ${r.p50.toFixed(2)} ms, p95 ${r.p95.toFixed(2)} ms (${r.n} frames, canvas ${r.canvas.join('x')})`);
+      await page.close();
+    }
+  } else {
+    fs.mkdirSync(OUT, { recursive: true });
+    const shots = [['still-1-jungle', 'jungle'], ['still-2-verse', 'verse'], ['still-3-drop', 'drop'], ['still-4-look', 'look'],
+      ...Array.from({ length: 8 }, (_, k) => [`stride-${k}`, 'stride', `&qaK=${k}`])].filter(s => !ONLY || s[0].startsWith(ONLY));
+    const tmp = fs.mkdtempSync(path.join(chrome.prof, 'f-'));
+    for (const [name, ph, extra = ''] of shots) {
+      const page = await chrome.openPage({ url: `${srv.base}/scene.html?s=47-tiger-leaves&${BASEQ}&qaPhase=${ph}${extra}`, domains: ['Runtime'] });
+      await sleep(4500);
+      const { data } = await chrome.send('Page.captureScreenshot', { format: 'png' }, page.sessionId);
+      const file = path.join(name.startsWith('stride') ? tmp : OUT, `${name}.png`);
+      fs.writeFileSync(file, Buffer.from(data, 'base64'));
+      await page.close();
+      if (!name.startsWith('stride')) {
+        const s = shares(file);
+        console.log(`${name}: black ${s.black8.toFixed(1)} % (luma <= 8), ${s.black20.toFixed(1)} % (<= 20); orange ${s.orange.toFixed(1)} %`);
+      }
+    }
+    if (!ONLY || ONLY.startsWith('stride')) {
+      const ins = [], f = [];
+      for (let k = 0; k < 8; k++) { ins.push('-i', path.join(tmp, `stride-${k}.png`)); f.push(`[${k}]crop=560:300:200:230[c${k}]`); }
+      execFileSync('ffmpeg', ['-v', 'error', '-y', ...ins, '-filter_complex', `${f.join(';')};[c0][c1][c2][c3]hstack=4[r0];[c4][c5][c6][c7]hstack=4[r1];[r0][r1]vstack`, path.join(OUT, 'stride-sheet.png')]);
+      console.log(`stride-sheet: ${path.join(OUT, 'stride-sheet.png')}`);
+    }
+  }
+} finally { await chrome.close(); srv.close(); }
+if (errs.length) { console.error('page errors:\n' + [...new Set(errs)].slice(0, 10).join('\n')); code = 1; }
+process.exit(code);
+}
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

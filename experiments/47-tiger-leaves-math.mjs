@@ -2,7 +2,6 @@
 // World units are the three.js scene's: the camera at z = 10 looks at the origin, y up. A tiger's own units: 1 is its
 // scale; it faces +x, its paws on y = 0, its body about 2.3 long and its shoulder about 1 high. Time is in beats unless
 // a name says s.
-// Stage 1 (the plan's rough build): enough to take true frames; the tests and the tuning come after the OK.
 
 export const clamp01 = x => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0);
 export const clampN = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
@@ -19,8 +18,8 @@ const between = ([a, b], u) => a + (b - a) * u;
 // a knob's three points: 0, the middle (the normal look), 1
 export const knob3 = (k, [a, b, c]) => { const x = Number.isFinite(k) ? clamp01(k) : 0.5; return x <= 0.5 ? lerp(a, b, 2 * x) : lerp(b, c, 2 * x - 1); };
 
-// ---- the camera and the depth layers. Front to back; the tiger walks between L2 and L3 on the drop, between L3 and
-// L4 in the verse. hh: the frame's half-height at that depth (fov 35, the camera at z 10).
+// ---- the camera and the depth layers. Front to back; the tiger walks between L2 and L3 on the drop, and between L1
+// and L2 in the verse (in front of L2, so its striped flank shows in L2's gaps; the crossing waits for it to leave). hh: the frame's half-height at that depth (fov 35, the camera at z 10).
 export const CAM = { Z: 10, FOV: 35 };
 export const halfH = z => (CAM.Z - z) * Math.tan((CAM.FOV / 2) * Math.PI / 180);
 export const halfW = z => halfH(z) * 16 / 9;
@@ -38,7 +37,7 @@ export const LAYERS = [
   { z: -2.5, n: 42, len: [0.28, 0.42], light: 0.26, place: 'all', kinds: [0, 1, 2, 4, 5, 3], part: 0 },
   { z: -5.0, n: 48, len: [0.26, 0.4], light: 0.12, place: 'all', kinds: [0, 1, 2, 4, 5, 3], part: 0 },
 ];
-export const TIGER_Z = { DROP: 1.6, VERSE: 3.6, DEEP: -4.0 };
+export const TIGER_Z = { DROP: 1.6, VERSE: 3.6 };
 // the density knob: 0.6 … 1 … 1.5 × each layer's count (the front two layers at most 1.15 ×, so the frame never closes)
 export const densityOf = k => knob3(k, [0.6, 1, 1.5]);
 export const DENSITY_MAX = 1.5, FRONT_MAX = 1.15;
@@ -123,6 +122,8 @@ export const gustX = (beats, bpb = 4) => { const B = Math.max(1, bpb), f = ((bea
 // cycle), so a paw on the ground stays where it was put.
 export const GAIT = { BEATS_PER_STRIDE: 4, STRIDE: 1.5, DUTY: 0.68, LIFT: 0.16, OFFSETS: [0.0, 0.25, 0.5, 0.75] };
 // the legs: hind near, fore near, hind far, fore far; [hip x, hip y, upper, lower, the joint behind (+1) or before]
+// The hind joint is the hock and points behind; the fore joint is the wrist and points ahead, as a cat's foreleg folds
+// back at the wrist in the swing.
 // the wrist's flick: in the swing the paw folds back (toes down and behind), most early in the swing, flat again
 // before it lands. Radians, the paw's angle from flat (-: turned down at the toes' end, behind)
 export const FLICK = { FORE: 1.9, HIND: 0.7, END: 0.74 };
@@ -179,7 +180,9 @@ export function poseOf(ph, go = 1) {
 // build, or a big jump on its own. Whatever the music does, the tiger crosses in full once every 32 bars at least.
 export const SECTION = { FAST_S: 1.5, MED_S: 4, SLOW_S: 12, BUILD_ON: 1.12, BUILD_BARS: 2, DROP_JUMP: 1.4, DROP_SUDDEN: 1.3, SETTLE_BARS: 4,
   MAX_BARS: 32, COOL_BARS: 12, FIRST_BARS: 8 };
-export const sectionCreate = () => ({ fast: null, med: 0, slow: 0, build: 0, buildStart: null, lastDrop: -1e9, start: null, drops: 0, why: null, lastGrid: null });
+// landed: the scene came in by a clock jump (a seek, a slot switch, #88's forceDrop to the next 32nd bar), not from the
+// start of its slot: a jump that lands on a grid line crosses there, with no FIRST_BARS wait
+export const sectionCreate = ({ landed = false } = {}) => ({ fast: null, med: 0, slow: 0, build: 0, buildStart: null, lastDrop: -1e9, start: null, drops: 0, why: null, lastGrid: null, landed });
 // one step: dt s, the bar (a float), the level and the bass (0..1). Returns true on the frame a drop starts. The
 // envelopes start at the first level heard (a scene coming in mid-song is not a drop); a drop from the energy needs
 // the fast envelope to jump over the medium one (sudden, not a ramp) and over the slow one, after a build or by a lot,
@@ -196,23 +199,26 @@ export function sectionStep(S, dt, bar, level, bass) {
   S.build += ((bb >= SECTION.BUILD_BARS ? 1 : 0) - S.build) * (1 - Math.exp(-d / 2));
   const since = bar - S.lastDrop;
   const jump = S.fast > S.med * SECTION.DROP_SUDDEN + 0.03 && S.fast > S.slow * SECTION.DROP_JUMP + 0.02;
-  // the 32-bar grid: each multiple of 32 once, the first at least FIRST_BARS after the scene came in (so it opens on the
-  // jungle), skipped when a crossing began in the last 16 bars
+  // the 32-bar grid: every multiple of 32, whatever the music did before it (the brief: the tiger still crosses in full
+  // every 32 bars), the first at least FIRST_BARS after the scene came in from its slot's start (so it opens on the
+  // jungle), or at once when a clock jump landed the scene on the grid line
   const grid = Math.floor(bar / SECTION.MAX_BARS), onGrid = grid !== S.lastGrid && bar - grid * SECTION.MAX_BARS < 1;
   if (onGrid) S.lastGrid = grid;
+  const settled = bar - S.start >= SECTION.FIRST_BARS || (S.landed && S.start - grid * SECTION.MAX_BARS < 1);
   let why = null;
   if (since >= SECTION.COOL_BARS && bar - S.start >= SECTION.SETTLE_BARS && jump && (S.build > 0.5 || S.fast > S.slow * 1.8 + 0.05)) why = 'energy';
-  else if (onGrid && bar - S.start >= SECTION.FIRST_BARS && since >= SECTION.MAX_BARS / 2) why = 'bars';
+  else if (onGrid && settled) why = 'bars';
   if (why) { S.lastDrop = bar; S.drops++; S.why = why; S.build = 0; S.buildStart = null; return true; }
   return false;
 }
 
 // ---- the crossing on the drop: in from the left, in full; on its fourth bar it stops, turns its head to the room, and
 // walks on. Everything here is measured in strides walked, not beats, so the stop falls where the walk has taken it.
-export const CROSS = { X0: -7.5, STOP_BAR: 3, HOLD_BEATS: 4, TURN_BEATS: 1, EXIT: 6.2, SCALE: 1.35, GROUND: -2.25, VERSE_GROUND: -2.75 };
+// HURRY: how many times faster a verse flank walks out when a crossing starts (its paws still planted)
+export const CROSS = { X0: -7.5, STOP_BAR: 3, HOLD_BEATS: 4, TURN_BEATS: 1, EXIT: 6.2, SCALE: 1.35, HURRY: 4, GROUND: -2.25, VERSE_GROUND: -2.75 };
 // the drop's walk: go and the head's turn (0 profile … 1 facing the room) at beat k of the crossing
-export function crossOf(k) {
-  const B = 4, s = CROSS.STOP_BAR * B, h = CROSS.HOLD_BEATS, t = CROSS.TURN_BEATS;
+export function crossOf(k, bpb = 4) {
+  const B = Number.isFinite(bpb) && bpb >= 1 ? bpb : 4, s = CROSS.STOP_BAR * B, h = CROSS.HOLD_BEATS, t = CROSS.TURN_BEATS;
   if (!(k >= 0)) return { go: 1, turn: 0 };
   const go = k < s - 1 ? 1 : k < s ? 1 - smooth(s - 1, s, k) : k < s + h ? 0 : smooth(s + h, s + h + 1, k);
   const turn = smooth(s, s + t, k) * (1 - smooth(s + h - t, s + h, k));
@@ -221,7 +227,9 @@ export function crossOf(k) {
 
 // ---- eyes in the gaps: on each bar's gust one or two pairs open, look, blink once, close. Open over at least a quarter
 // of a beat (the brief), never a snap. More on the build, all of them on the button.
-export const EYES = { MAX: 6, OPEN_BEATS: 0.5, HOLD_BEATS: [1.5, 3], BLINK_BEATS: 0.25, PER_BAR: [0, 1, 3] };
+// MAX: the pairs the button opens; SLOTS: the cards drawn (the bars' pairs live at most 6 beats, 3 a bar, so 6 + 6
+// fit, and no open pair is ever dropped to make room)
+export const EYES = { MAX: 6, SLOTS: 12, OPEN_BEATS: 0.5, HOLD_BEATS: [1.5, 3], BLINK_BEATS: 0.25, PER_BAR: [0, 1, 3] };
 export const eyesPerBar = (k, build = 0) => Math.round(knob3(k, EYES.PER_BAR) + 2 * clamp01(build) * (Number.isFinite(k) ? clamp01(k * 2) : 1));
 // how open a pair is at beat b, opened at b0 for hold beats: rises over OPEN_BEATS, one blink in the middle
 export function eyeOpen(b, b0, hold) {
