@@ -12,17 +12,14 @@
 //
 // Needs ffmpeg for the scale and the JPEG. A scene is a picture, not a check: nothing here is a gate.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import http from 'node:http';
-import { spawn, execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
+import { ROOT, EXP, DEFAULT_CHROME, serveExperiments, launchChrome } from './headless-lib.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const EXP = path.join(ROOT, 'experiments'), STILLS = path.join(EXP, 'stills');
+const STILLS = path.join(EXP, 'stills');
 const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
 const SECS = +opt('--secs', 6) || 6, ALL = args.includes('--all');
-const CHROME = opt('--chrome', process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'chromium');
+const CHROME = opt('--chrome', DEFAULT_CHROME);
 const named = args.filter((a, i) => !a.startsWith('--') && !['--secs', '--chrome'].includes(args[i - 1]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -31,36 +28,11 @@ const todo = cat.scenes.filter(s => (named.length ? named.includes(s.id) : ALL |
 if (!todo.length) { console.log('scene-stills: nothing to do'); process.exit(0); }
 fs.mkdirSync(STILLS, { recursive: true });
 
-// a plain static server over experiments/ (127.0.0.1 only)
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.wasm': 'application/wasm' };
-const srv = http.createServer((req, res) => {
-  const p = path.normalize(path.join(EXP, decodeURIComponent(new URL(req.url, 'http://x').pathname)));
-  if (!p.startsWith(EXP + path.sep) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); res.end(); return; }
-  res.writeHead(200, { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream' }); fs.createReadStream(p).pipe(res);
-});
-await new Promise(r => srv.listen(0, '127.0.0.1', r));
-const base = `http://127.0.0.1:${srv.address().port}`;
-
-const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'stills-')), port = 9300 + Math.floor(Math.random() * 500);
-const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${prof}`, '--mute-audio',
-  '--autoplay-policy=no-user-gesture-required', '--use-angle=' + (process.platform === 'darwin' ? 'metal' : 'swiftshader'), '--enable-unsafe-swiftshader',
-  '--window-size=960,540', 'about:blank'], { stdio: 'ignore' });
-// every exit path closes it: a throw, a failed Chrome, Ctrl-C, a kill (14 Dec: a headless Chrome a tool left behind sat
-// on the show's relay for days). 'exit' runs on process.exit, an uncaught error and a rejected top-level await.
-// still running: no exit code and no signal yet (after a SIGTERM, signalCode is set and exitCode stays null). The temp
-// profile goes too, on an early or a signal exit (review #535).
-const stopChrome = () => {
-  if (chrome.exitCode === null && chrome.signalCode === null) try { chrome.kill('SIGKILL'); } catch { /* gone */ }
-  try { fs.rmSync(prof, { recursive: true, force: true }); } catch { /* Chrome still writing: the OS cleans tmp */ }
-};
-process.on('exit', stopChrome);
-for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => process.exit(130));
-let ver; for (let i = 0; i < 50 && !ver; i++) { try { ver = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); } catch { await sleep(200); } }
-if (!ver) { console.error('scene-stills: Chrome did not start'); process.exit(1); }
-const sock = new WebSocket(ver.webSocketDebuggerUrl); await new Promise((r, j) => { sock.onopen = r; sock.onerror = () => j(new Error('scene-stills: the DevTools socket did not open')); });
-let id = 0; const pend = new Map();
-const send = (method, params = {}, sessionId) => new Promise((r, j) => { const i = ++id; pend.set(i, { r, j }); sock.send(JSON.stringify({ id: i, method, params, ...(sessionId ? { sessionId } : {}) })); });
-sock.onmessage = e => { const m = JSON.parse(e.data); if (m.id && pend.has(m.id)) { const p = pend.get(m.id); pend.delete(m.id); m.error ? p.j(new Error(m.error.message)) : p.r(m.result); } };
+// the server over experiments/ and the headless Chrome, closed on every exit path: tools/headless-lib.mjs
+const srv = await serveExperiments();
+const base = srv.base;
+const chrome = await launchChrome({ path: CHROME, prefix: 'stills-', name: 'scene-stills' });
+const prof = chrome.prof;
 
 let failed = 0;
 for (const sc of todo) {
@@ -68,21 +40,17 @@ for (const sc of todo) {
   const q = new URLSearchParams({ clock: 'metronome', audio: 'clock', capture: '1', seed: '1', ...sc.query });
   for (const o of sc.options || []) if (o.values && o.values.length && o.default === null && sc.layout === 'fixed') q.set(o.name, o.values[0]);
   const url = `${base}/${sc.page}?${q}`;
-  const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
-  const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+  let page = null;
   try {
-    await send('Emulation.setDeviceMetricsOverride', { width: 960, height: 540, deviceScaleFactor: 1, mobile: false }, sessionId);
-    await send('Page.enable', {}, sessionId);
-    await send('Page.navigate', { url }, sessionId);
+    page = await chrome.openPage({ url });
     await sleep(SECS * 1000);
-    const { data } = await send('Page.captureScreenshot', { format: 'png' }, sessionId);
+    const { data } = await chrome.send('Page.captureScreenshot', { format: 'png' }, page.sessionId);
     const png = path.join(prof, `${sc.id}.png`), jpg = path.join(STILLS, `${sc.id}.jpg`);
     fs.writeFileSync(png, Buffer.from(data, 'base64'));
     execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', png, '-vf', 'scale=320:-2:flags=lanczos', '-q:v', '4', jpg]);
     console.log(`${sc.id}: ${path.relative(ROOT, jpg)} (${Math.round(fs.statSync(jpg).size / 1024)} KB)`);
   } catch (e) { failed++; console.error(`${sc.id}: no still (${e.message})`); }
-  await send('Target.closeTarget', { targetId }).catch(() => {});
+  if (page) await page.close();
 }
-sock.close(); chrome.kill(); srv.close();
-await sleep(300); fs.rmSync(prof, { recursive: true, force: true });
+await chrome.close(); srv.close();
 process.exit(failed ? 1 : 0);

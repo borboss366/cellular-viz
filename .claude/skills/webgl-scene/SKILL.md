@@ -233,15 +233,19 @@ Add to this list only what a viewer actually said, with the date.
 
 ## 5. The look loop (do this before asking for review)
 
-1. Make a strip: one contact sheet at 960×540 a frame, with 8 frames
-   across one bar with the clock locked, 4 frames in no-beat mode, and
-   1 frame at each end of every knob. There is no tool for it yet
-   (`qa/strip.mjs`, planned in November, was never built): take the
-   frames in your own muted headless Chrome over this checkout, as
-   `tools/scene-stills.mjs` does, and put the sheet in `out/`. If you
-   have no browser, say so in the PR and stop the loop. Do not pretend
-   to have looked. Stills do not show motion: say so, and leave the
-   beat to the clock's checks and the user.
+1. Make a strip: `node tools/scene-strip.mjs <NN-name>`. One contact
+   sheet at 960×540 a frame, `out/strips/<NN-name>.png` (and a
+   quarter-size `-quarter.jpg`, the thumbnail): 8 frames across one bar
+   with the clock locked, 4 frames in no-beat mode, and 1 frame at each
+   end of every range the scene declares. Its own muted headless Chrome
+   over this checkout, stepped time (each frame is on its beat), seed 1,
+   under a minute a scene on the Mac. It exits non-zero on a page error
+   or a black frame: fix that first. It takes scenes on the scene host
+   only; for a page of its own, take the same frames in your own muted
+   headless Chrome, as `tools/scene-stills.mjs` does, and put the sheet
+   in `out/`. If you have no browser, say so in the PR and stop the
+   loop. Do not pretend to have looked. Stills do not show motion: say
+   so, and leave the beat to the clock's checks and the user.
 2. **Look at the images yourself** and answer in writing:
    - Is there one place the eye goes?
    - Are there true blacks and only a few highlights, or grey mush?
