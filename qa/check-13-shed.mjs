@@ -18,3 +18,14 @@ export const SHED = async () => {
     Ureal: +S.Ureal.toFixed(1), stReal: fz && +(fz * dc / S.Ureal).toFixed(4), stSim: fzs && +(fzs * dc / S.U).toFixed(4), amp: +amp.toFixed(2), fNat: settings.fNat,
     simPerReal: +((__qa.simTime - tSim0) / ((performance.now() - tReal0) / 1000)).toFixed(3) };
 };
+
+// check-13's natural row (gate 3, lock off), built here so a node test reaches its text without Chrome. res: check-13's
+// results (calibrate, shed at the forced 40 iterations, shedAuto at the adaptive count); passed: the gate's verdict.
+// calibrate() runs on the adaptive count (its own page, before the forced runs) and is labelled so (third review of #578).
+export function naturalRow(res, passed) {
+  const c = res.calibrate, it = c?.iters == null ? '?' : c.iters;
+  return `| natural St steady ±10 % across 90/120/150 BPM (?lock=0, real clock, forced 40 iterations: the adaptive count puts the wake in a faster mode near step 0.8-0.9, #578) | ${passed ? '✅' : '❌'} | ` +
+    `calibrate() (adaptive, ${it} iterations, reported only): fNat ${c?.before} → ${c?.fNat} · ` +
+    `${Object.entries(res.shed).map(([b, s]) => `${b} BPM: ${s.zeroCross} Hz real (Fourier ${s.fourier}), St ${s.stReal} (sim ${s.stSim}), amp ${s.amp}`).join(' · ')}` +
+    ` · adaptive, reported only: ${Object.entries(res.shedAuto).map(([b, s]) => `${b} BPM: St ${s.stReal}, ${s.iters} it`).join(' · ')} |`;
+}

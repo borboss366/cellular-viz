@@ -24,16 +24,27 @@ import { STEPPER } from '../qa/runner/test/flow-lab-proof-lib.mjs';
 import { SHED } from '../qa/check-13-shed.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
-const list = (k, d) => arg(k, d).split(',').filter(Boolean);
-const opt = { bpms: list('bpms', '90,120,150,174').map(Number), iters: list('iters', '40').map(Number), locks: list('locks', 'on,off'),
-  speeds: list('speeds', '-').map(Number), winds: list('winds', '-').map(Number), warm: +arg('warm', '12'), port: +arg('port', '0'),
+const USAGE = 'usage: node tools/flow-lab-shed.mjs [--bpms 90,120] [--iters 20,40] [--locks on,off] [--speeds 0.17,0.5,0.83] [--winds 0,1] [--warm 12] [--port 0|8791+] [--experiments dir] [--extra q] [--json]';
+// a bad argument stops here, before Playwright loads or a port opens: exit 2 with a line naming it (third review of #578)
+const fail = why => { console.error(`flow-lab-shed: ${why}`); console.error(USAGE); process.exit(2); };
+const arg = (k, d) => { const i = process.argv.indexOf('--' + k); if (i < 0) return d; const v = process.argv[i + 1]; if (v === undefined || v.startsWith('--')) fail(`--${k} needs a value`); return v; };
+const NUM = /^[+-]?(\d+\.?\d*|\.\d+)$/;
+const num = (k, v) => { if (!NUM.test(v)) fail(`--${k}: '${v}' is not a number`); return Number(v); };
+// a list of numbers, each checked; ok(x) the range it must lie in, said by `range`
+const nums = (k, d, ok = () => true, range = '') => {
+  const raw = arg(k, d); if (raw === null) return [NaN];   // not given: the control stays untouched
+  const xs = raw.split(',').map(v => num(k, v.trim()));
+  for (const x of xs) if (!ok(x)) fail(`--${k}: ${x} is out of range${range ? ' (' + range + ')' : ''}`);
+  return xs;
+};
+const opt = { bpms: nums('bpms', '90,120,150,174', x => x > 0, 'over 0'), iters: nums('iters', '40', x => Number.isInteger(x) && x >= 1, 'a whole number from 1'),
+  locks: arg('locks', 'on,off').split(','), speeds: nums('speeds', null, x => x >= 0 && x <= 1, '0..1'), winds: nums('winds', null, x => x >= 0 && x <= 1, '0..1'),
+  warm: num('warm', arg('warm', '12')), port: num('port', arg('port', '0')),
   exp: path.resolve(arg('experiments', path.join(here, '..', 'experiments'))), extra: arg('extra', ''), json: process.argv.includes('--json') };
-const bad = [...opt.bpms, ...opt.iters].some(x => !Number.isFinite(x)) || [...opt.speeds, ...opt.winds].some(x => !Number.isNaN(x) && !(x >= 0 && x <= 1)) || opt.locks.some(l => !/^(on|off)$/.test(l));
-if (bad || !(opt.port === 0 || opt.port >= 8791) || !fs.existsSync(path.join(opt.exp, 'scene.html'))) {
-  console.error('usage: node tools/flow-lab-shed.mjs [--bpms 90,120] [--iters 20,40] [--locks on,off] [--speeds 0.17,0.5,0.83] [--winds 0,1] [--warm 12] [--port 0|8791+] [--experiments dir] [--extra q] [--json]');
-  process.exit(2);
-}
+for (const l of opt.locks) if (!/^(on|off)$/.test(l)) fail(`--locks: '${l}' is not on or off`);
+if (!(opt.warm >= 0)) fail(`--warm: ${opt.warm} is under 0`);
+if (!(opt.port === 0 || (Number.isInteger(opt.port) && opt.port >= 8791 && opt.port <= 65535))) fail(`--port: ${opt.port} is not 0 or 8791 and up (a working copy's ports)`);
+if (!fs.existsSync(path.join(opt.exp, 'scene.html'))) fail(`--experiments: no scene.html in ${opt.exp}`);
 const { chromium } = await import(process.env.PLAYWRIGHT || 'playwright');
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css' };
