@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// tools/traveller46-check.mjs: what node cannot check about 46 Traveller Video, in this tool's own muted headless Chrome
+// experiments/46-traveller-video-check.mjs: what node cannot check about 46 Traveller Video, in this tool's own muted headless Chrome
 // over this checkout's experiments/ (tools/headless-lib.mjs: never the show's port, never ?muted=1, closed on every exit
 // path), on the stepped clock of qa/runner/test/flow-lab-proof-lib.mjs (STEPPER), 120 bpm, seed 1, 960x540 under
 // ?capture=1. The plan OKed by the user 24 Dec, "Take care". Each check prints its numbers; exit 1 when one fails.
-//   feedback   ?qaFx=feedback (no ?capture: the hold switch), hold on (one map, no cut: the picture changes only by the camera and the kick), 2,000
-//              frames at 60 fps and at 120 fps: once a bar, at the same place in it, __qa.traveller.probe() reads the
+//   feedback   ?qaFx=feedback, camera still, hold on (one map, no cut: the picture changes only by the kick), 2,000
+//              frames at 60 fps and at 120 fps: once a bar, at the same place in it, and at frames 500 and 2,000, __qa.traveller.probe() reads the
 //              route's and the feedback's targets (values / 4 in 8 bits). The feedback is never below the route (its
 //              mean >= 0.99x the route's), never builds up (its brightest <= the route's x 1.5), and settles: from the
 //              fifth bar on, the drawn canvas's mean luma stays within 0.8x .. 1.25x its value at the fifth bar
@@ -19,10 +19,10 @@
 //   buttons    the page's buttons clicked (no ?capture): Z tangle now, X new map, C next effect, V hold; each one's
 //              result read back from __qa.traveller
 //
-//   node tools/traveller46-check.mjs [--port 0|8791..] [--only feedback,rate,jump,black,ends,buttons] [--chrome <path>]
+//   node experiments/46-traveller-video-check.mjs [--port 0|8791..] [--only feedback,rate,jump,black,ends,buttons] [--chrome <path>]
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT, DEFAULT_CHROME, serveExperiments, launchChrome, checkPort } from './headless-lib.mjs';
+import { ROOT, DEFAULT_CHROME, serveExperiments, launchChrome, checkPort } from '../tools/headless-lib.mjs';
 import { STEPPER } from '../qa/runner/test/flow-lab-proof-lib.mjs';
 
 const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
@@ -66,23 +66,29 @@ try {
   if (ONLY.includes('feedback')) {
     console.log('feedback: 2,000 frames, ?qaFx=feedback');
     for (const fps of [60, 120]) {
-      // no ?capture here: under it __qa.pressTrigger(4) does not reach the hold switch (seen 24 Dec; the PR says so)
-      const page = await open({ qaFx: 'feedback' }, { capture: false }), ms = 1000 / fps, rows = [], bar = 2 * fps;   // frames a bar at 120 bpm
+      // under ?capture=1, which presses Play by itself: the hold switch must survive Play's reset (#593 review 1)
+      // camera still (?camera=0): its slow drift alone moves the canvas mean about 20 % over 33 s (seen 25 Dec at 60 fps:
+      // 23.5 -> 18.6 with it, 21.7 -> 20.0 without), which would hide what this measures, the feedback
+      const page = await open({ qaFx: 'feedback', camera: '0' }), ms = 1000 / fps, rows = [], bar = 2 * fps;   // frames a bar at 120 bpm
       await page.evaluate(`__qa.pressTrigger(4)`);   // the hold switch, through the host (under ?capture=1 there are no buttons)
-      for (let f = bar; f <= 2000; f += bar) {
-        const r = await page.evaluate(STEP(bar, ms, `{ probe: __qa.traveller.probe(), canvas: ${READ(false)}, hold: __qa.traveller.hold }`));
+      // a probe each bar, plus frame 500 and frame 2,000 exactly: 2,000 frames at either rate
+      const at = [...new Set([...Array.from({ length: Math.floor(2000 / bar) }, (_, i) => (i + 1) * bar), 500, 2000])].sort((a, b) => a - b);
+      for (let i = 0, done = 0; i < at.length; done = at[i++]) {
+        const f = at[i], r = await page.evaluate(STEP(f - done, ms, `{ probe: __qa.traveller.probe(), canvas: ${READ(false)}, hold: __qa.traveller.hold }`));
         if (!r.x.hold) fail(`${fps} fps: hold did not take`);
         if (r.errors.length) fail(`${fps} fps: page errors ${r.errors.join(' | ')}`);
         rows.push({ f, ...r.x });
       }
       await page.close();
-      const at500 = rows[4].canvas.mean, means = rows.map(r => r.canvas.mean);
+      const at500 = rows.find(r => r.f === 500).canvas.mean, later = rows.filter(r => r.f >= 500).map(r => r.canvas.mean);
+      if (rows[rows.length - 1].f !== 2000) fail(`${fps} fps: stopped at frame ${rows[rows.length - 1].f}`);
       const under = rows.filter(r => r.probe.feedback.mean < r.probe.route.mean * 0.99), over = rows.filter(r => r.probe.feedback.max > r.probe.route.max * 1.5 + 4 / 255);
-      const lo = Math.min(...means.slice(4)), hi = Math.max(...means.slice(4));
-      console.log(`  ${fps} fps: canvas mean luma ${lo.toFixed(2)}..${hi.toFixed(2)} (fifth bar: ${at500.toFixed(2)}, ${rows.length} bars); feedback mean / route mean ${Math.min(...rows.map(r => r.probe.feedback.mean / r.probe.route.mean)).toFixed(2)}..${Math.max(...rows.map(r => r.probe.feedback.mean / r.probe.route.mean)).toFixed(2)}; brightest feedback / route ${Math.max(...rows.map(r => r.probe.feedback.max / r.probe.route.max)).toFixed(2)}`);
+      const lo = Math.min(...later), hi = Math.max(...later);
+      console.log(`  ${fps} fps, frame:mean luma ${rows.map(r => `${r.f}:${r.canvas.mean.toFixed(1)}`).join(' ')}`);
+      console.log(`  ${fps} fps: canvas mean luma ${lo.toFixed(2)}..${hi.toFixed(2)} from frame 500 to 2,000 (frame 500: ${at500.toFixed(2)}; ${rows.length} probes, last at frame ${rows[rows.length - 1].f}); feedback mean / route mean ${Math.min(...rows.map(r => r.probe.feedback.mean / r.probe.route.mean)).toFixed(2)}..${Math.max(...rows.map(r => r.probe.feedback.mean / r.probe.route.mean)).toFixed(2)}; brightest feedback / route ${Math.max(...rows.map(r => r.probe.feedback.max / r.probe.route.max)).toFixed(2)}`);
       ok(!under.length, `${fps} fps: never below the route (${under.length} of ${rows.length} probes under)`);
       ok(!over.length, `${fps} fps: never builds up (${over.length} of ${rows.length} probes over 1.5x the route's brightest)`);
-      ok(lo >= 0.8 * at500 && hi <= 1.25 * at500, `${fps} fps: the canvas holds between 0.8x and 1.25x the fifth bar's mean luma`);
+      ok(lo >= 0.8 * at500 && hi <= 1.25 * at500, `${fps} fps: the canvas holds between 0.8x and 1.25x frame 500's mean luma`);
     }
   }
   if (ONLY.includes('rate')) {
@@ -138,10 +144,10 @@ try {
     const T = `__qa.traveller`, read = async () => (await page.evaluate(STEP(0, 1000 / 60, `(() => { const t = ${T}; return { tangles: t.tangles, untangling: t.untangling, maps: t.maps, override: t.override, hold: t.hold, lead: t.lead }; })()`))).x;
     const click = id => page.evaluate(`(() => { const b = document.getElementById('${id}'); if (!b) return false; b.click(); return b.textContent; })()`);
     await stepTo(page, 9, 1000 / 60);
-    let m0 = await read(), label = await click('t1'), m = (await page.evaluate(STEP(2, 1000 / 60, `${T}.tangles`)));
+    let m0 = await read(), label = await click('t1'), m;
+    await page.evaluate(STEP(2, 1000 / 60));
     const m1 = await read();
     ok(label && m1.tangles === m0.tangles + 1 && m1.untangling, `${label}: a cut now (tangles ${m0.tangles} -> ${m1.tangles}, untangling ${m1.untangling})`);
-    void m;
     m0 = await read(); label = await click('t2'); await stepTo(page, 15, 1000 / 60); m = await read();
     ok(label && m.maps === m0.maps + 1, `${label}: a new map on the next beat (maps ${m0.maps} -> ${m.maps})`);
     m0 = await read(); label = await click('t3'); await page.evaluate(STEP(2, 1000 / 60)); m = await read();

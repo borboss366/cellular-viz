@@ -125,13 +125,15 @@ void main() {
   vec3 c = pic(vUv);
   if (uW.y > 0.0) {
     float px = vUv.x * uRes.x, py = vUv.y * uRes.y, lift = 3.0 * uSp * uBend, wave = uSp * uBend;
-    float k0 = floor((py - lift - wave) / uSp), best = 0.0; vec3 lc = vec3(0.0);
-    for (int i = 0; i < 14; i++) {
+    // l reaches 1.5, so a line can lift by 1.5 x lift: start low enough to find it (at bend 1, the top, 9 + 2 + 2 lines)
+    float k0 = floor((py - 1.5 * lift - wave) / uSp), best = 0.0; vec3 lc = vec3(0.0);
+    for (int i = 0; i < 16; i++) {
       float k = k0 + float(i), yk = k * uSp;
       if (yk > py + wave + uSp) break;
       vec3 sc = pic(vec2(vUv.x, (yk + 0.5) / uRes.y));
       float l = min(1.5, dot(sc, vec3(0.2126, 0.7152, 0.0722)));
-      float y = yk + lift * l + wave * sin(px * 0.011 + uTime * 0.9 + k * 0.21);
+      // the wave's length in picture heights (2.97 a height: 0.011 a pixel at the 270-line stills), the same at any size
+      float y = yk + lift * l + wave * sin(vUv.x * uRes.x / uRes.y * 2.97 + uTime * 0.9 + k * 0.21);
       float dd = (py - y) / (0.22 * uSp), a = exp(-dd * dd);
       if (a * l > best) { best = a * l; lc = sc * 1.8 * a; }
     }
@@ -288,7 +290,7 @@ export function createScene() {
       throw e;
     }
   }
-  function reset() { step.reset(); }
+  function reset() { step.reset(undefined, { keep: true }); }   // Play: the seed, the hold switch and pending presses stay
   const PRESS = { 1: 'tangle', 2: 'map', 3: 'effect' };
   function press(slot, holdMs = 0, now = performance.now()) {
     const ok = PRESS[slot] ? step.press(PRESS[slot]) : false;
@@ -329,7 +331,8 @@ export function createScene() {
   function frame({ t, beats, bpb = 4, bpm = 120, controls: ctl = {}, now = 0, kicks, beatWeight, energy }) {
     if (!R3) return;
     resize(W, H_);
-    if (failed || !tg) { const f = failed || '46 traveller video: no render target'; failed = null; throw new Error(f); }   // loud: the host's panic path
+    // loud, and on every frame while it lasts: panic's calm fallback wants several errors in a second
+    if (failed || !tg) throw new Error(failed || '46 traveller video: no render target');
     const F = step.step({ t, beats, bpb, bpm, controls: ctl, now, kicks, beatWeight, energy });
     let wt = F.wt;
     if (qaFx !== 'auto') { wt = [0, 0, 0]; const i = M.EFFECTS.indexOf(qaFx); if (i >= 0) wt[i] = 1; }   // QA only: one effect, or none
@@ -349,7 +352,8 @@ export function createScene() {
     B.blur.uniforms.tS.value = tg.B0.texture; B.blur.uniforms.uDir.value = [1 / tg.B0.width, 0]; blit(B.blur, tg.B1);
     B.blur.uniforms.tS.value = tg.B1.texture; B.blur.uniforms.uDir.value = [0, 1 / tg.B0.height]; blit(B.blur, tg.B0);
     // a clock jump, a new init or a new size: the old frames go
-    if (F.clear || tg.fresh) { for (const x of [...tg.H, ...tg.F]) clearTo(x); tg.fresh = false; qa.clears++; }
+    // (and the traveller's last place: its next trail segment must not run from before a jump)
+    if (F.clear || tg.fresh) { for (const x of [...tg.H, ...tg.F]) clearTo(x); tg.fresh = false; qa.clears++; travPrev = null; }
     // the trails, stepped on the music's time (math: stepsDue); with no weight the history is cleared, so it comes back clean
     if (wt[0] > 0) {
       if (F.stepsT) {
@@ -415,7 +419,7 @@ export function createScene() {
   return {
     id: '46-traveller-video', title: '46 · Traveller Video',
     init, resize, frame, dispose, press, release, reset, setRenderScale,
-    setHold: v => step.press(v ? 'hold-on' : 'hold-off'),
+    setHold: v => step.setHold(v),
     trigger(name) { const i = ['tangle', 'map', 'effect'].indexOf(name); return i >= 0 ? press(i + 1) : false; },
     qa: { get view() { return qa.view; }, get F() { return qa.F; }, get metrics() { return qa.metrics; }, get triggerLog() { return qa.triggerLog; },
       get frames() { return frames; }, get renderScale() { return scale; }, get glLive() { return tracked ? tracked.live : 0; }, get leftAtDispose() { return leftAtDispose; },
@@ -442,7 +446,8 @@ export const TRIGGERS = [
 ];
 export const CONTROLS = [
   { name: 'beat', label: 'beat strength', kind: 'range', default: 0.5 },
-  ...MACROS.map(m => ({ name: m.name, label: m.label, kind: 'range', default: m.default })),
+  // cities is the scene's amount (fader 3: how much there is on screen)
+  ...MACROS.map(m => ({ name: m.name, label: m.label, kind: 'range', default: m.default, ...(m.name === 'cities' ? { amount: true } : {}) })),
   { name: 'tangle', label: 'tangle now', kind: 'action' },
   { name: 'map', label: 'new map', kind: 'action' },
   { name: 'effect', label: 'next effect', kind: 'action' },

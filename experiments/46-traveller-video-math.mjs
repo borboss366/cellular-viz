@@ -78,7 +78,11 @@ export const crossings = (pts, tour) => T.countCrossings(pts, tour);
 // ---------------------------------------------------------------- the stepper
 export function createStepper(seed0 = 1) {
   let st;
-  function reset(seed = seed0) {
+  // keep: Play's reset (the host calls it, and ?capture=1 presses Play by itself) keeps the seed, the hold switch and
+  // the presses not yet applied; only init starts from nothing
+  function reset(seed, { keep = false } = {}) {
+    const was = keep && st ? { seed: st.seed, hold: st.hold, pending: st.pending.slice() } : null;
+    if (seed === undefined || seed === null) seed = was ? was.seed : seed0;
     st = { seed: Math.max(1, Math.round(+seed) || 1), map: 0, all: [], world: [], n: 0, tour: [], web: [], webN: -1, target: 0, perBeat: 1,
       lastBeat: null, lastBar: null, prevB: null, lastT: null, kick: 0, kicks: 0, kicksFromEnergy: 0, ePrev: 0, eAt: -1e9,
       plan: null, solved: false, fresh: [], lit: new Float64Array(200).fill(-1e9), trav: null, fade: null,
@@ -86,7 +90,9 @@ export function createStepper(seed0 = 1) {
       tangles: 0, moves: 0, maps: 0, mapAsked: false, jumps: 0, lastLead: 0 };
     newMap(0, citiesOf(0.5));
     st.fade = null;
+    if (was) { st.hold = was.hold; st.pending = was.pending; }
   }
+  function setHold(on) { st.hold = !!on; }   // the host's hold switch (HOST.set): at once, not queued
   const pts = () => st.all.slice(0, st.n);
   function newMap(beat, n) {
     if (st.n) st.fade = { world: st.world, tour: st.tour.slice(), n: st.n, beat };
@@ -132,7 +138,7 @@ export function createStepper(seed0 = 1) {
     let dB = st.prevB === null ? 0 : b - st.prevB;
     if (st.prevB !== null && !(dB >= 0 && dB <= 4)) {   // a clock jump: the old frames go; the map stays, a cut finishes
       st.clear = true; st.jumps++; st.lastBeat = Math.floor(b); st.lastBar = Math.floor(b / B); st.fresh = []; st.lit.fill(-1e9); st.fade = null; st.trav = null;
-      finishPlan(); if (st.override) st.override.until = null; dB = 0;
+      finishPlan(); dB = 0;
     }
     st.prevB = b;
     const val = (k, d) => (Number.isFinite(ctl[k]) ? clamp01(ctl[k]) : d);
@@ -146,7 +152,7 @@ export function createStepper(seed0 = 1) {
     for (const p of st.pending.splice(0)) {
       if (p === 'tangle') tangle(b);
       else if (p === 'map') st.mapAsked = true;
-      else if (p === 'effect') st.override = { lead: ((st.override ? st.override.lead : st.hold ? st.heldLead : secLead) + 1) % 3, until: null };
+      else if (p === 'effect') st.override = { lead: ((st.override ? st.override.lead : st.hold ? st.heldLead : secLead) + 1) % 3 };
       else st.hold = p === 'hold-on';
     }
 
@@ -234,9 +240,9 @@ export function createStepper(seed0 = 1) {
       hue0: 0.55 + 0.06 * Math.sin(bars * 0.2), flow: b * 0.04,
       metrics: { n, target: st.target, solved: st.solved, untangling: !!st.plan, moves: st.moves, tangles: st.tangles, maps: st.maps, kicks: st.kicks,
         kicksFromEnergy: st.kicksFromEnergy, lead: EFFECTS[lead], wt, hold: st.hold, override: st.override ? EFFECTS[st.override.lead] : null, jumps: st.jumps,
-        web: st.web.length, known, kick: st.kick },
+        web: st.web.length, known, kick: st.kick, beat: { g: gain } },   // beat: read by the host as __qa.beat
     };
   }
   reset(seed0);
-  return { step, press, reset, get state() { return st; } };
+  return { step, press, reset, setHold, get state() { return st; } };
 }

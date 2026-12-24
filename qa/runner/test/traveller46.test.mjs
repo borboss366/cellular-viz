@@ -6,7 +6,7 @@
 //   - 15-tsp-core.js reused unchanged (the side-effect import gives its api; page 15's files are not in this branch's diff)
 //   - three.js r187 on a stand-in WebGL2 context (no pixels): init, frames, resizes, dispose freeing every GL object
 //   - the conventions and the #85 manifest, HOST through checkAdapter
-// What node cannot check: what is drawn. tools/traveller46-check.mjs does that in a muted headless Chrome (the feedback
+// What node cannot check: what is drawn. experiments/46-traveller-video-check.mjs does that in a muted headless Chrome (the feedback
 // over 2,000 frames, 60 against 120 fps, a jump clearing, the black share, the buttons).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -24,7 +24,7 @@ const SCENE = read('46-traveller-video.mjs'), MATH = read('46-traveller-video-ma
 
 // a stand-in WebGL2 context good enough for three's WebGLRenderer (copied from cake42.test.mjs): it answers the
 // parameters three asks for, has only the float extensions, and counts every object made and deleted
-function fakeGL(size = [960, 540], { fbStatus = () => 36053, attrsThrow = false, neverCompiles = false, framebuffers = Infinity } = {}) {
+function fakeGL(size = [960, 540], { fbStatus = () => 36053, attrsThrow = false, neverCompiles = false, framebuffers = Infinity, linkFails = () => false } = {}) {
   const live = new Set(), calls = {};
   const canvas = { width: size[0], height: size[1], style: {}, addEventListener() {}, removeEventListener() {} };
   const P = { VERSION: 'WebGL 2.0 (stand-in)', SHADING_LANGUAGE_VERSION: 'WebGL GLSL ES 3.00', MAX_TEXTURE_IMAGE_UNITS: 16, MAX_VERTEX_TEXTURE_IMAGE_UNITS: 16,
@@ -52,7 +52,7 @@ function fakeGL(size = [960, 540], { fbStatus = () => 36053, attrsThrow = false,
       if (k === 'getSupportedExtensions') return () => ['EXT_color_buffer_float'];
       if (k === 'getExtension') return name => (['EXT_color_buffer_float', 'OES_texture_float_linear', 'EXT_color_buffer_half_float'].includes(name) ? {}
         : neverCompiles && name === 'KHR_parallel_shader_compile' ? { COMPLETION_STATUS_KHR: 37297 } : null);
-      if (k === 'getShaderParameter' || k === 'getProgramParameter') return (o, p) => (p === ids.ACTIVE_UNIFORMS || p === ids.ACTIVE_ATTRIBUTES ? 0 : p === 37297 ? !neverCompiles : true);
+      if (k === 'getShaderParameter' || k === 'getProgramParameter') return (o, p) => (p === ids.ACTIVE_UNIFORMS || p === ids.ACTIVE_ATTRIBUTES ? 0 : p === 37297 ? !neverCompiles : k === 'getProgramParameter' && p === 35714 && linkFails() ? false : true);   // 35714: LINK_STATUS
       if (k === 'checkFramebufferStatus') return () => fbStatus(fbCalls++);
       if (k === 'getShaderInfoLog' || k === 'getProgramInfoLog') return () => '';
       if (k === 'getError') return () => 0;
@@ -287,6 +287,31 @@ test('46 scene: three r187 runs on the given context; frames, resizes, a new siz
   const bad = fakeGL([960, 540], { fbStatus: () => 0 }), s2 = createScene();
   await assert.rejects(async () => quiet(() => s2.init(bad.gl, { width: 960, height: 540 })), /render targets are incomplete/);
   assert.equal(bad.live.size, 0, 'a failed init frees what it made');
+  // a shader that fails to link (three reports it through onShaderError while the targets stay) throws on every frame,
+  // not once, so the host's panic path sees several errors a second and calms the stage
+  const late = fakeGL([960, 540], { linkFails: () => true }), s3 = createScene();
+  await quiet(() => s3.init(late.gl, { width: 960, height: 540 }));
+  await quiet(() => { try { s3.frame({ t: 10, beats: 20, controls: {} }); } catch (e) { /* the first frame may throw already */ } });
+  for (let i = 1; i <= 3; i++) await quiet(() => assert.throws(() => s3.frame({ t: 10 + i / 60, beats: 20 + i / 30, controls: {} }), /shader/, `frame ${i} throws`));
+  s3.dispose();
+});
+
+test('46 Play keeps the seed, the hold switch and pending presses (?capture=1 presses Play by itself); metrics.beat carries g', async () => {
+  const st = stepper(7);
+  st.setHold(true); assert.equal(st.state.hold, true, 'the switch takes at once');
+  st.press('map');
+  st.reset(undefined, { keep: true });
+  assert.equal(st.state.seed, 7); assert.equal(st.state.hold, true); assert.deepEqual(st.state.pending, ['map']);
+  st.reset(); assert.equal(st.state.seed, 7, 'a plain reset keeps the seed it was made with'); assert.equal(st.state.hold, false);
+  for (const g of [0, 1, 3]) assert.equal(drive(stepper(1), 4, { ctl: { beatGain: g } }).metrics.beat.g, g, `metrics.beat.g ${g}`);
+  // on the scene: init's seed survives the host's reset, and the hold switch too
+  const { gl } = fakeGL(), sc = createScene();
+  await quiet(() => sc.init(gl, { width: 960, height: 540, seed: 9 }));
+  sc.setHold(true); sc.reset(); await quiet(() => drive(sc, 2));
+  assert.equal(sc.qa.metrics.hold, true, 'hold kept across reset');
+  const a = sc.qa.F.world.slice(0, 3); sc.dispose();
+  const s2 = createScene(); await quiet(() => s2.init(gl, { width: 960, height: 540, seed: 9 })); await quiet(() => drive(s2, 2));
+  assert.deepEqual(a, s2.qa.F.world.slice(0, 3), 'the seed 9 map after reset'); s2.dispose();
 });
 
 // ---------------------------------------------------------------- conventions and the manifest
@@ -306,12 +331,19 @@ test('46 conventions: clock time, seeded, three vendored, colour stated, the hos
   assert.match(head, /ACES fit/); assert.match(head, /sRGB encoding by\s*\n?\/\/ hand/);
   assert.equal((SCENE.match(/toneMapped: false/g) || []).length, 3, 'three tone-maps nothing (ribbons, discs, passes)');
   assert.match(SCENE, /\/ 255\.0/, 'dithered'); assert.match(SCENE, /onShaderError/); assert.match(SCENE, /EXT_color_buffer_float/);
-  assert.ok(!/text|counter|✔/i.test(SCENE.slice(SCENE.indexOf('// ---------------------------------------------------------------- shaders'), SCENE.indexOf('export const MACROS'))) || true);
+  // no text in the picture: no canvas text anywhere, and the shaders draw no words, counters or ticks (\b keeps texture2D out)
+  assert.doesNotMatch(SCENE, /fillText|strokeText|CanvasTexture|\bfont\b/, 'no canvas text');
+  const SHADERS = SCENE.slice(SCENE.indexOf('// ---------------------------------------------------------------- shaders'), SCENE.indexOf('export const MACROS'));
+  assert.ok(SHADERS.length > 2000, 'the shader section was found');
+  assert.doesNotMatch(SHADERS, /\btext\b|counter|✔/i, 'the shaders draw no text');
   assert.deepEqual(MACROS.map(m => m.name), ['cities', 'streak', 'bend', 'depth', 'colour', 'camera']);
   assert.ok(MACROS.every(m => m.default === 0.5), 'the middle of every range is the normal look');
   assert.deepEqual(TRIGGERS.map(t => t.name), ['tangle', 'map', 'effect', 'hold']);
   assert.deepEqual(CONTROLS.filter(c => c.kind !== 'range').map(c => [c.name, c.kind]), [['tangle', 'action'], ['map', 'action'], ['effect', 'action'], ['hold', 'switch']]);
   assert.deepEqual(DETAIL.map(d => d.name), ['seed', 'renderScale']);
+  assert.deepEqual(CONTROLS.filter(c => c.amount).map(c => c.name), ['cities'], 'cities is the amount (fader 3)');
+  assert.match(SCENE, /floor\(\(py - 1\.5 \* lift - wave\) \/ uSp\)/, 'the scan lines search as far as l\'s 1.5 lifts them');
+  assert.match(SCENE, /sin\(vUv\.x \* uRes\.x \/ uRes\.y \* 2\.97/, 'the wave length in picture heights');
   assert.equal(checkAdapter(HOST), null); assert.ok(!('46-traveller-video' in ADAPTERS));
   assert.deepEqual(HOST.drop, [16, 12]); assert.deepEqual(HOST.knobs, { cities: 2, streak: 3, bend: 4 });
   assert.deepEqual(HOST.detail[0], ['renderScale', 0.25, 1, 0.5, 'real'], 'half scale unless the address says');
