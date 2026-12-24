@@ -2,7 +2,7 @@
   "version": 1,
   "id": "45-zeta-canyon",
   "page": "scene",
-  "note": "45 Zeta Canyon, on the scene host: scene.html?s=45-zeta-canyon, knobs beat 1, flight 2, ring height 3, colour turn 4 (camera height is the fourth range: ?camHeight=). The canyon of 11-riemann-show.html (the old page is not touched): a drone down the valley of log|zeta|, a zero under the camera on every downbeat, rings rolling out of the pits on the beat. The box has no controller: the variants set the ranges through ?speed= / ?ringHeight= / ?colourTurn= / ?camHeight=, both ends of each. qadebug (?qaDebug=1) runs the scene's qa pass every frame (a second canyon draw read back: slow, so its frame time is not the scene's): the holes the old page's march left (the black streaks), counted where they would show. The white hills are the clip gate. Half render scale by default (960x540 at 1080p). Shared passes: the defaults only (g1); the default pass is off because scene.html with no ?s= is not a scene. No testSet entry: the user sees the strip first.",
+  "note": "45 Zeta Canyon, on the scene host: scene.html?s=45-zeta-canyon, knobs beat 1, flight 2, ring height 3, colour turn 4 (camera height is the fourth range: ?camHeight=). The canyon of 11-riemann-show.html (the old page is not touched): a drone down the valley of log|zeta|, a zero under the camera on every downbeat, rings rolling out of the pits on the beat. The box has no controller: the variants set the ranges through ?speed= / ?ringHeight= / ?colourTurn= / ?camHeight=, both ends of each. qadebug (?qaDebug=1) runs the scene's qa pass every frame (a second canyon draw read back: slow, so its frame time is not the scene's): the holes the old page's march left (the black streaks), counted where they would show. The white hills: value.white, the share of the finished frame (after the final pass) with all three channels >= 245, the worst frame of the run, read back by the qa pass (qadebug, qadebugNobeat, qadebugG3). The runner's clip metric counts any channel >= 254, which a saturated crest in its own hue reaches without being white: reported only. Half render scale by default (960x540 at 1080p). The box's light rows (10-degree window mean, its rise in 100 ms) are the shared gates; tools/canyon45-compare.mjs light measures them the same way on the Mac. Shared passes: the defaults only (g1); the default pass is off because scene.html with no ?s= is not a scene. No testSet entry: the user sees the strip first.",
   "params": {
     "s": "45-zeta-canyon",
     "capture": "1",
@@ -108,6 +108,20 @@
       "params": {
         "qaDebug": 1
       }
+    },
+    {
+      "name": "qadebugNobeat",
+      "params": {
+        "qaDebug": 1,
+        "qaConfidence": 0
+      }
+    },
+    {
+      "name": "qadebugG3",
+      "params": {
+        "qaDebug": 1,
+        "beatGain": 3
+      }
     }
   ],
   "values": {
@@ -121,11 +135,13 @@
     "jumps": "__qa.canyon && Number.isFinite(__qa.canyon.jumps) ? __qa.canyon.jumps : -1",
     "zeros": "__qa.canyon && Number.isFinite(__qa.canyon.zeros) ? __qa.canyon.zeros : -1",
     "renderW": "__qa.canyon && __qa.canyon.render ? __qa.canyon.render[0] : -1",
-    "holesShown": "__qa.canyon && __qa.canyon.debug && __qa.canyon.debug.worst && __qa.canyon.debug.worst.holesWhy ? __qa.canyon.debug.worst.holesWhy.up : (__qa.canyon && __qa.canyon.debug && __qa.canyon.debug.worst ? 0 : -1)",
+    "holesShown": "__qa.canyon && __qa.canyon.debug && __qa.canyon.debug.worst ? __qa.canyon.debug.worst.up : -1",
     "holesFar": "__qa.canyon && __qa.canyon.debug && __qa.canyon.debug.worst && __qa.canyon.debug.worst.holesWhy ? __qa.canyon.debug.worst.holesWhy.far : -1",
     "ranOut": "__qa.canyon && __qa.canyon.debug && __qa.canyon.debug.worst ? __qa.canyon.debug.worst.ranOut : -1",
     "debugFrames": "__qa.canyon && __qa.canyon.debug ? __qa.canyon.debug.frames : -1",
-    "capture": "__qa.capture && __qa.capture.on ? 1 : 0"
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
+    "white": "__qa.canyon && __qa.canyon.debug && __qa.canyon.debug.worst ? __qa.canyon.debug.worst.white : -1",
+    "whiteAt": "__qa.canyon && __qa.canyon.debug && __qa.canyon.debug.worst && __qa.canyon.debug.worst.whiteAt !== undefined ? __qa.canyon.debug.worst.whiteAt : -1"
   },
   "gates": [
     {
@@ -148,7 +164,9 @@
         "colourTurn1",
         "camHeight0",
         "camHeight1",
-        "qadebug"
+        "qadebug",
+        "qadebugNobeat",
+        "qadebugG3"
       ],
       "name": "capture=1: the capture layout is on"
     },
@@ -168,7 +186,9 @@
         "colourTurn1",
         "camHeight0",
         "camHeight1",
-        "qadebug"
+        "qadebug",
+        "qadebugNobeat",
+        "qadebugG3"
       ],
       "name": "the zeros up to t = 170 (the terrain is baked that far)"
     },
@@ -181,7 +201,10 @@
     {
       "metric": "value.g",
       "equals": 3,
-      "variant": "g3",
+      "variant": [
+        "g3",
+        "qadebugG3"
+      ],
       "name": "?beatGain=3: g 3 (the top of the beat knob)"
     },
     {
@@ -198,7 +221,8 @@
         "colourTurn1",
         "camHeight0",
         "camHeight1",
-        "qadebug"
+        "qadebug",
+        "qadebugNobeat"
       ],
       "name": "no beat knob turned: g 1"
     },
@@ -217,14 +241,18 @@
         "colourTurn1",
         "camHeight0",
         "camHeight1",
-        "qadebug"
+        "qadebug",
+        "qadebugG3"
       ],
       "name": "the metronome: the beat path (weight 1)"
     },
     {
       "metric": "value.w",
       "max": 0.05,
-      "variant": "nobeat",
+      "variant": [
+        "nobeat",
+        "qadebugNobeat"
+      ],
       "name": "?qaConfidence=0: no-beat mode (beat weight 0)"
     },
     {
@@ -242,7 +270,9 @@
         "colourTurn1",
         "camHeight0",
         "camHeight1",
-        "qadebug"
+        "qadebug",
+        "qadebugNobeat",
+        "qadebugG3"
       ],
       "name": "a zero under the camera on every downbeat (8 s at 120 bpm: 4 bars)"
     },
@@ -273,7 +303,9 @@
         "colourTurn1",
         "camHeight0",
         "camHeight1",
-        "qadebug"
+        "qadebug",
+        "qadebugNobeat",
+        "qadebugG3"
       ],
       "name": "flight untouched: one zero a bar"
     },
@@ -336,32 +368,67 @@
     {
       "metric": "value.debugFrames",
       "min": 60,
-      "variant": "qadebug",
+      "variant": [
+        "qadebug",
+        "qadebugNobeat",
+        "qadebugG3"
+      ],
       "name": "the qa pass ran"
     },
     {
       "metric": "value.holesShown",
       "equals": 0,
-      "variant": "qadebug",
-      "name": "no black streaks: no hole in the ground that shows (the old page: up to 4156 a frame)"
+      "variant": [
+        "qadebug",
+        "qadebugNobeat",
+        "qadebugG3"
+      ],
+      "name": "no black streaks: no hole in the ground that shows, its own worst frame (the old page: up to 4156 a frame)"
+    },
+    {
+      "metric": "value.white",
+      "max": 0.5,
+      "variant": [
+        "qadebug",
+        "qadebugNobeat"
+      ],
+      "name": "no white hills: at most 0.5 % of the finished frame white (all channels >= 245), worst frame (old page: 30.5 %)"
+    },
+    {
+      "metric": "value.white",
+      "max": 0.5,
+      "report": true,
+      "variant": [
+        "qadebugG3"
+      ],
+      "name": "g 3 (the beat knob's top, the user's call): white share of the finished frame, worst frame"
     },
     {
       "metric": "value.holesFar",
       "max": 100000,
       "report": true,
-      "variant": "qadebug",
+      "variant": [
+        "qadebug",
+        "qadebugNobeat",
+        "qadebugG3"
+      ],
       "name": "holes past the far end (the ground there has faded to the sky colour)"
     },
     {
       "metric": "value.ranOut",
-      "max": 1000000,
+      "max": 1000,
       "report": true,
-      "variant": "qadebug",
-      "name": "rays out of steps, taken as ground (worst frame)"
+      "variant": [
+        "qadebug",
+        "qadebugNobeat",
+        "qadebugG3"
+      ],
+      "name": "rays still out of steps after the refine, taken as ground (worst frame; 5432 before the refine)"
     },
     {
       "metric": "clip",
-      "max": 1,
+      "max": 100,
+      "report": true,
       "variant": [
         "g1",
         "g0",
@@ -376,11 +443,11 @@
         "camHeight0",
         "camHeight1"
       ],
-      "name": "no white hills: at most 1 % clipped pixels (the old page: 30 % at its whitest)"
+      "name": "pixels with any channel >= 254 (saturated crests in their own hue count; not white), reported"
     },
     {
       "metric": "lum.mean",
-      "max": 25,
+      "max": 100,
       "report": true,
       "variant": [
         "g1",
@@ -400,7 +467,7 @@
     },
     {
       "metric": "lum.max",
-      "max": 25,
+      "max": 100,
       "report": true,
       "variant": [
         "g1",

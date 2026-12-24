@@ -1,8 +1,10 @@
 // 45 · Zeta Canyon: the maths on experiments/45-zeta-canyon-math.mjs (the zeros, the flight that puts a zero on every
 // zero event, a clock jump, the loop's veil, hold, the bounded ring, the beat terms, the ranges' middles), the scene
 // module against a stand-in WebGL2 context (dispose frees everything, an init that throws frees what it made), and the
-// scene host's contract (bootHost with stand-ins, through the module's HOST). What needs a real GPU (the white share,
-// the holes, the cost, the load time) is measured by tools/canyon45-compare.mjs and the box's run.
+// scene host's contract (bootHost with stand-ins, through the module's HOST). What needs a real GPU is in
+// tools/canyon45-compare.mjs: the white share and the holes (new, old, stills), the light rows (light), the cost and
+// the one-second load rule (cost), dispose, another scene after it, dirty state before it, an init that throws and the
+// host's panic path (chrome); and in the box's run.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -44,18 +46,25 @@ function fly(f, { bpm = 120, bars0 = 0, barsN = 64, speed = 0.5, held = () => fa
 }
 test('45 flight: a zero exactly under the camera on every downbeat (90, 120, 174 bpm), at flight 0 and 0.5; at flight 1 on every half bar too', () => {
   for (const bpm of [90, 120, 174]) for (const speed of [0, 0.5, 0.7, 1]) {
-    const f = M.flightCreate(), rate = M.rateOf(speed);
-    let hits = 0;
+    const f = M.flightCreate(), rate = M.rateOf(speed), perFrame = bpm / 60 / 4 / 60;
+    let hits = 0, prevEv = null, last = 0;
     fly(f, { bpm, speed, barsN: 64, each: (i, bars, r) => {
-      // the frames that land on an event (a whole bar, or a half bar at rate 2)
-      const ev = bars * rate, onEvent = Math.abs(ev - Math.round(ev)) < 1e-7 && i > 0;
-      if (!onEvent) return;
-      const want = ZEROS[((Math.round(ev) % M.LOOP_ZEROS) + M.LOOP_ZEROS) % M.LOOP_ZEROS];
-      assert.ok(Math.abs(r.tc - want) < 1e-9, `${bpm} bpm, flight ${speed}, bars ${bars.toFixed(4)}: tc ${r.tc} not zero ${want}`);
-      hits++;
+      // every event (a whole bar, or a half bar at rate 2): on the first frame at or after it, the camera is over its zero,
+      // exactly when the frame lands on it and within the motion of the part of a frame past it otherwise (at 174 bpm
+      // frames seldom land on a bar to 1e-7; each event is checked all the same)
+      const ev = Math.floor(bars * rate + 1e-9);
+      if (prevEv !== null && ev > prevEv) {
+        const want = ZEROS[ev % M.LOOP_ZEROS], next = ZEROS[ev % M.LOOP_ZEROS + 1], past = (bars * rate - ev) / rate;
+        const tol = past < 1e-9 ? 1e-9 : (next - want) * M.easeOf(speed, Math.min(1, past * rate)) + 1e-9;
+        assert.ok(Math.abs(r.tc - want) <= tol, `${bpm} bpm, flight ${speed}, event ${ev} at bars ${bars.toFixed(5)}: tc ${r.tc}, zero ${want}`);
+        assert.ok(past < perFrame + 1e-9, 'the first frame after the event');
+        hits++;
+      }
+      prevEv = ev; last = bars;
     } });
-    assert.ok(hits >= (bpm === 120 ? 64 * rate : 1), `${bpm} bpm, flight ${speed}: ${hits} zero events checked`);
-    assert.equal(f.rate, rate);
+    const all = Math.floor(last * rate + 1e-9);   // the events up to the last frame (at 174 bpm it falls just short of bar 64)
+    assert.ok(all >= 64 * rate - 1); assert.equal(hits, all, `${bpm} bpm, flight ${speed}: every one of the ${all} zero events checked`);
+    assert.equal(f.events, all); assert.equal(f.rate, rate);
   }
   assert.equal(M.rateOf(0.5), 1); assert.equal(M.rateOf(M.FLIGHT.TWO_AT), 2); assert.equal(M.rateOf(NaN), 1);
   // glide: rests on the zero (no motion at the ends), linear at 0.5
@@ -88,6 +97,29 @@ test('45 flight: a clock jump (+470 bars, −3 bars, to mid-bar) keeps the zero 
     assert.ok(Math.abs(r.tc - before) <= MAX_GAP + 1e-9, `${name}: moved ${Math.abs(r.tc - before).toFixed(3)} (a gap is at most ${MAX_GAP.toFixed(3)})`);
   }
   assert.equal(f.jumps, 3);
+  // the drift (sway, roll, hue) on the flight's own bars, and the pits' flash, across each jump: never more than a frame's
+  // normal step (the review: fb snapped by Δu, and a −3 bar jump made the flash 17.5)
+  {
+    const g = M.flightCreate(); fly(g, { barsN: 6.02 });
+    const per = 120 / 60 / 4 / 60;
+    let normal = 0, prevD = null, prevF = null;
+    for (let i = 1; i <= 240; i++) {
+      const r = M.flightStep(g, 6.02 + i * per, ZEROS), d = M.driftOf(r.flight, 1), fl = M.zeroFlash(r.sinceArrival, 4, 120);
+      if (prevD) normal = Math.max(normal, Math.abs(d.sway - prevD.sway), Math.abs(d.roll - prevD.roll), Math.abs(d.pad - prevD.pad));
+      prevD = d; prevF = fl;
+    }
+    let flashStep = 0; { let a = null; const h = M.flightCreate(); fly(h, { barsN: 8, each: (i, b, r) => { const x = M.zeroFlash(r.sinceArrival, 4, 120); if (a !== null) flashStep = Math.max(flashStep, Math.abs(x - a)); a = x; } }); }
+    for (const to of [g.prevBars + 470.3, g.prevBars - 3, g.prevBars + 8.2, g.prevBars - 0.4]) {
+      const before = M.flightStep(g, g.prevBars, ZEROS), d0 = M.driftOf(before.flight, 1), f0 = M.zeroFlash(before.sinceArrival, 4, 120);
+      const r = M.flightStep(g, to, ZEROS), d1 = M.driftOf(r.flight, 1), f1 = M.zeroFlash(r.sinceArrival, 4, 120);
+      for (const k of ['sway', 'roll', 'pad']) assert.ok(Math.abs(d1[k] - d0[k]) <= normal + 1e-12, `jump to ${to.toFixed(2)}: ${k} moved ${Math.abs(d1[k] - d0[k])} (a frame's normal step ${normal})`);
+      assert.ok(f1 >= 0 && f1 <= 1, `jump to ${to.toFixed(2)}: flash ${f1}`);
+      assert.ok(Math.abs(f1 - f0) <= flashStep + 1e-12, `jump to ${to.toFixed(2)}: flash ${f0} → ${f1}`);
+    }
+    // just after an arrival, a jump back keeps the flash where it was (not 17.5)
+    const h = M.flightCreate(); fly(h, { barsN: 4.01 }); const a = M.flightStep(h, h.prevBars, ZEROS), b = M.flightStep(h, h.prevBars - 3, ZEROS);
+    assert.equal(M.zeroFlash(b.sinceArrival, 4, 120), M.zeroFlash(a.sinceArrival, 4, 120));
+  }
   // play on after the jump: a zero on the next downbeat, the count one more
   const r = fly(f, { bars0: 480.6, barsN: 0.4 + 1e-9 });
   assert.equal(f.k, k0 + 1); assert.ok(Math.abs(r.tc - ZEROS[(k0 + 1) % M.LOOP_ZEROS]) < 1e-9);
@@ -119,6 +151,9 @@ test('45 hold: the segment under way arrives at its zero and the camera stays th
   assert.ok(Math.abs(at(9)[1] - ZEROS[6]) < 1e-9, 'and the next zero is on the next downbeat');
   let prev = null;
   for (const [, tc] of track) { if (prev !== null) assert.ok(Math.abs(tc - prev) < 0.2, 'never a jump'); prev = tc; }
+  // the drift goes on while held: the flight's own bars move with the clock, never snapping back at a downbeat
+  const g = M.flightCreate(); let pb = null, pf = null;
+  fly(g, { barsN: 10, held, each: (i, bars, r) => { if (pf !== null) assert.ok(Math.abs((r.flight - pf) - (bars - pb)) < 1e-9, `bars ${bars.toFixed(3)}: fb ${pf} → ${r.flight}`); pb = bars; pf = r.flight; } });
 });
 
 // ---------------------------------------------------------------- the light and the beat
@@ -140,7 +175,11 @@ test('45 beat terms: g 1 the old page, g 0 nothing, capped up to g 3; no-beat fr
   assert.equal(M.beatLanes(undefined, undefined, null, undefined).kick, 0);
   assert.equal(M.ringLift(0.5), 0.32); assert.equal(M.colourTurn(0.5), 0.25); assert.equal(M.camHeight(0.5), 3.2);
   assert.equal(M.ringLift(0), 0); assert.equal(M.colourTurn(0), 0); assert.equal(M.camHeight(0), 2.4); assert.equal(M.camHeight(1), 6.4);
-  assert.equal(M.zeroFlash(0, 4, 120), 1); assert.equal(M.zeroFlash(1, 4, 120), 0);
+  // the flash: 0 at the arrival, up over FLASH_IN_S, down by FLASH_S; 0 for a negative time
+  const bar = s => s / 2;   // seconds to bars at 120 bpm, 4/4
+  assert.equal(M.zeroFlash(0, 4, 120), 0); assert.equal(M.zeroFlash(1, 4, 120), 0); assert.equal(M.zeroFlash(-2.75, 4, 120), 0);
+  assert.ok(Math.abs(M.zeroFlash(bar(M.FLIGHT.FLASH_IN_S), 4, 120) - (1 - M.FLIGHT.FLASH_IN_S / M.FLIGHT.FLASH_S)) < 1e-12);
+  assert.ok(M.zeroFlash(bar(0.04), 4, 120) > 0.4 && M.zeroFlash(bar(0.2), 4, 120) < M.zeroFlash(bar(0.1), 4, 120));
   assert.equal(M.shakeOf(3.3, 1, 0), M.shakeOf(3.3, 1, 0)); assert.notEqual(M.shakeOf(3.3, 1, 0), M.shakeOf(3.3, 2, 0));
   for (let b = 0; b < 8; b += 0.01) assert.ok(Math.abs(M.shakeOf(b, 1, 0)) <= 0.5);
 });
@@ -162,6 +201,7 @@ function fakeGL({ failShader = null, failFramebuffer = false } = {}) {
       if (k === 'checkFramebufferStatus') return () => (failFramebuffer ? 0 : C.FRAMEBUFFER_COMPLETE);
       if (k === 'getExtension') return () => ({});
       if (k === 'getShaderInfoLog' || k === 'getProgramInfoLog') return () => 'stand-in error';
+      if (k === 'disable') return cap => { calls.disable = (calls.disable || 0) + 1; (calls.disabled || (calls.disabled = {}))[cap] = (calls.disabled[cap] || 0) + 1; };
       return () => { calls[k] = (calls[k] || 0) + 1; };
     },
   });
@@ -181,12 +221,23 @@ test('45 scene: three passes a frame; a zero on each downbeat; the button\'s big
   assert.ok(live.size > 0); assert.equal(sc.qa.renderScale, 0.5);
   const bake = calls.drawArrays;
   assert.equal(bake, 1, 'the terrain is baked once, at init');
+  // clean state before the bake and every frame (another scene may have left depth, blend, scissor, culling or a VAO)
+  for (const cap of ['DEPTH_TEST', 'BLEND', 'SCISSOR_TEST', 'CULL_FACE', 'STENCIL_TEST']) assert.equal(calls.disabled[cap], 1, `init disables ${cap}`);
+  assert.equal(calls.bindVertexArray, 1, 'init binds no VAO');
   run(sc, 8 * 120 + 1);
   assert.equal(calls.drawArrays - bake, 3 * (8 * 120 + 1), 'the rings, the canyon, the final pass');
+  for (const cap of ['DEPTH_TEST', 'BLEND', 'SCISSOR_TEST', 'CULL_FACE']) assert.equal(calls.disabled[cap], 1 + 8 * 120 + 1, `every frame disables ${cap}`);
+  assert.equal(calls.bindVertexArray, 1 + 8 * 120 + 1);
+  assert.equal(sc.qa.view.floatTargets, true, 'the HUD reads float targets');
+  assert.deepEqual(sc.qa.metrics.beat, { g: 1, kick: sc.qa.metrics.kick }, 'metrics.beat, which the host\'s __qa.beat reads');
   assert.deepEqual(sc.qa.view.render, [960, 540]);
   assert.ok(Math.abs(sc.qa.view.tc - ZEROS[8]) < 1e-9, 'bar 8: zero 8');
   assert.equal(sc.qa.metrics.events, 8);
   assert.equal(sc.press(1), true); run(sc, 2, { beats0: 33 }); assert.equal(sc.qa.metrics.bigRings, 1);
+  // the big ring ages by t: 1.5 s is 45 frames at 30 fps (it was 90 frames, 1/60 a frame)
+  { sc.frame({ t: 100 - 1 / 30, beats: 33.05, bpb: 4, bpm: 120, beatWeight: 1, controls: { beatGain: 1 } }); sc.press(1); let big = [];
+    for (let f = 0; f < 50; f++) { sc.frame({ t: 100 + f / 30, beats: 33.1 + f / 15, bpb: 4, bpm: 120, beatWeight: 1, controls: { beatGain: 1 } }); big.push(sc.qa.metrics.big); }
+    assert.equal(big[0], 1); assert.ok(Math.abs(big[22] - (1 - 22 / 30 / 1.5)) < 1e-9, `half way: ${big[22]}`); assert.equal(big[45], 0); }
   assert.equal(sc.trigger('bigRing'), true);
   assert.equal(sc.press(2), true); assert.equal(sc.qa.metrics.held, false, 'held from the next frame');
   run(sc, 1, { beats0: 33.2 }); assert.equal(sc.qa.metrics.held, true);
@@ -196,6 +247,10 @@ test('45 scene: three passes a frame; a zero on each downbeat; the button\'s big
   sc.setRenderScale(1); run(sc, 1, { beats0: 34 }); assert.deepEqual(sc.qa.view.render, [1920, 1080]);
   sc.resize(2560, 1440); run(sc, 1, { beats0: 34.1 }); assert.deepEqual(sc.qa.view.render, [2560, 1440]);
   const m = run(sc, 30, { beats0: 40, ctl: { beatGain: 0 } }); assert.equal(m.kick, 0); assert.equal(m.g, 0);
+  // the qa pass: its own worst frame for the holes that show, and the white share of the finished frame
+  sc.qa.debugOn(true); run(sc, 3, { beats0: 41 });
+  const D = sc.qa.debug; assert.equal(D.frames, 3); assert.equal(D.worst.up, 0); assert.equal(D.worst.white, 0); assert.equal(D.last.white, 0);
+  assert.match(SCENE, /if \(D\.last\.holesWhy\.up > D\.worst\.up\)/, 'the holes that show keep their own worst frame');
   sc.dispose();
   assert.equal(live.size, 0, `left after dispose: ${[...live].map(o => o.kind).join(', ')}`);
   sc.dispose();

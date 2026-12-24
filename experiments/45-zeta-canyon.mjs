@@ -1,9 +1,11 @@
 // 45 · Zeta Canyon: the canyon of 11-riemann-show.html as a scene on the scene host: scene.html?s=45-zeta-canyon.
-// ROUGH BUILD for the stage-1 plan's stills (not committed, not reviewed). The look is the old canyon's; what differs:
-// the ring glow is bounded and the final pass rolls the brightest channel off keeping the hue (the white hills), the march
-// cannot run out of steps over flat ground (the black streaks), no number labels, the shake is seeded on clock time, the
-// flight keeps its own zero count (no jump on a clock jump) and a veil covers the restart, the phase is baked as cos/sin
-// (no rainbow seam on the critical line), the terrain is baked to t = 170 (the view reached past the old bake's edge).
+// The look is the old canyon's; what differs: the ring glow is bounded and the final pass rolls the brightest channel off
+// keeping the hue (the white hills); the march cannot run out of steps over flat ground (the black streaks); no number
+// labels; the shake is seeded on clock time; the flight keeps its own zero count (no jump on a clock jump) and a veil
+// covers the restart; the phase is baked as cos/sin (no rainbow seam on the critical line); the terrain is baked to
+// t = 170 (the view reached past the old bake's edge); no frame-wide downbeat flash, and the kick's light is on the ring
+// crests and the pits, not a gain on the whole frame (the box's light rows: the old pump doubled the frame's mean L in
+// 50 ms on every kick).
 import * as M from './45-zeta-canyon-math.mjs';
 
 const ZEROS = M.findZeros(M.T_BAKE);
@@ -11,6 +13,7 @@ const C_GPU = new Float32Array(M.borweinCoeffs(M.NB_GPU));
 const LZ_W = 256, LZ_H = 2880, LZ_S0 = -1.5, LZ_S1 = 2.5;
 const BUMP_W = 512, BUMP_H = 1024;
 const f1 = x => x.toFixed(2);
+export const LIGHT = { BROAD_K: 0.75, CREST_K: 2.4, HALO_CORE: 4.0, GROUND: 1.06, RING_IN: 0.5, BAR_IN: 0.5, NEAR0: 3.0, NEAR1: 14.0, FILL: 0.33 };
 
 const VS = `#version 300 es
 out vec2 vUv;
@@ -73,7 +76,9 @@ vec3 ripple(vec2 xz, bool crest) {   // crest: also the crests' sum (z), only wh
     dmin = min(dmin, d);
     if (d > 18.0) continue;
     float a1 = (d - 1.2 - beat * 6.0) * 2.2, a2 = (d - 1.2 - (beat + 1.0) * 6.0) * 2.2, a3 = (d - 1.2 - bar * 16.0) * 1.4;
-    float w1 = (1.0 - 0.6 * beat), w2 = 0.4 * (1.0 - beat), w3 = 1.6 * (1.0 - bar);
+    // a ring grows in as it leaves the pit (the box's light rows: born at full height, the beat's and the bar's rings
+    // raised a bright mound under the camera in two frames on every downbeat)
+    float w1 = (1.0 - 0.6 * beat) * smoothstep(0.0, ${LIGHT.RING_IN.toFixed(3)}, beat), w2 = 0.4 * (1.0 - beat), w3 = 1.6 * (1.0 - bar) * smoothstep(0.0, ${LIGHT.BAR_IN.toFixed(3)}, bar);
     s += exp(-a1 * a1) * w1 + exp(-a2 * a2) * w2 + exp(-a3 * a3) * w3;
     if (crest) { a1 *= 2.6; a2 *= 2.6; a3 *= 2.6; c += exp(-a1 * a1) * w1 + exp(-a2 * a2) * w2 + exp(-a3 * a3) * w3; }   // the same rings, their crests only
   }
@@ -108,6 +113,10 @@ in vec2 vUv;
 out vec4 o;
 const float SX = 4.0, PI = 3.14159265, BUMP_MAX = 1.8;
 const float BROAD = 0.55, BROAD_MAX = 1.2;   // the share of the old broad ring light kept under the crests (look loop round 2: the ordinary frames' light)
+// the kick off the whole frame (the box's light rows): the broad light is steady at its level over an average beat, the
+// crests take the kick, the pits' halo core the kick and the downbeat, and GROUND keeps ordinary frames at the level they had
+const float BROAD_K = ${LIGHT.BROAD_K.toFixed(3)}, CREST_K = ${LIGHT.CREST_K.toFixed(3)}, HALO_CORE = ${LIGHT.HALO_CORE.toFixed(3)}, GROUND = ${LIGHT.GROUND.toFixed(3)};
+const float NEAR0 = ${LIGHT.NEAR0.toFixed(2)}, NEAR1 = ${LIGHT.NEAR1.toFixed(2)}, FILL = ${LIGHT.FILL.toFixed(3)};
 ${RIPPLE_GLSL}
 float hash2(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 vec3 lzAt(vec2 xz) {   // (log|ζ|, cos arg, sin arg)
@@ -147,6 +156,18 @@ void main() {
     d += max(0.02 + 0.006 * d, (p.y - h) * 0.45);
     if (d > 70.0) break;
   }
+  // a grazing ray out of steps goes on in coarse steps until it is under the ground, and the bisection below refines
+  // it (it was shaded where it stopped, in mid-air); only one still under way after these is taken as ground
+  if (hitD < 0.0 && d <= 70.0 && rd.y < 0.0) {
+    for (int i = 0; i < 32; i++) {
+      p = uEye + rd * d;
+      float h = Hmarch(p);
+      if (p.y < h) { hitD = d; break; }
+      prevD = d;
+      d += max(0.1 + 0.015 * d, (p.y - h) * 0.9);
+      if (d > 70.0) break;
+    }
+  }
   bool ranOut = hitD < 0.0 && d <= 70.0;
   if (ranOut && rd.y < 0.0) { hitD = d; prevD = d; }
   vec3 col = sky;
@@ -157,7 +178,6 @@ void main() {
     vec2 e = vec2(0.04, 0.0);
     vec3 n = normalize(vec3(H(p.xz - e.xy) - H(p.xz + e.xy), 2.0 * e.x, H(p.xz - e.yx) - H(p.xz + e.yx)));
     vec3 rr = ripple(p.xz, true);
-    float rp = rr.x;
     vec3 lz = lzAt(p.xz);
     float ph = atan(lz.z, lz.y) / (2.0 * PI);
     float band = fract(lz.x / 0.6931);
@@ -167,17 +187,25 @@ void main() {
     float pit = smoothstep(-5.5, -2.0, lz.x);
     pit = 1.0 - pit;   // 1 deep in a pit (log|ζ| below −5.5), 0 above −2
     col += vec3(1.0, 0.75, 0.45) * pit * (1.2 + 2.5 * uKick + 3.0 * uFlash);
-    // the pits' warm halo on the ground round them (they are narrow, and from the drone mostly hidden)
-    float halo = exp(-rr.y * rr.y * 0.9);
-    col += vec3(1.0, 0.62, 0.26) * halo * (0.45 + 0.8 * uKick + 1.2 * uFlash);
+    // the pits' warm halo on the ground round them (they are narrow, and from the drone mostly hidden); the kick and the
+    // downbeat light only its core, close to the pit: the broad halo under a zero that is under the camera filled the
+    // lower frame on each downbeat (the box's 10-degree window, 0.88)
+    float halo = exp(-rr.y * rr.y * 0.9), core = exp(-rr.y * rr.y * HALO_CORE);
+    col += vec3(1.0, 0.62, 0.26) * (0.45 * halo + core * (0.8 * uKick + 1.2 * uFlash));
     // the ring crests: the glow follows the crests (narrow), bounded: up to one ring as it was, squashed above toward
     // RING.MAX (the old sum reached ~5 where the crests of several pits met, and the ridge went white)
     float crest = rr.z <= 1.0 ? rr.z : 1.0 + (uRingMax - 1.0) * (1.0 - exp(-(rr.z - 1.0) / (uRingMax - 1.0)));
     float broad = rr.x <= 1.0 ? rr.x : 1.0 + (BROAD_MAX - 1.0) * (1.0 - exp(-(rr.x - 1.0) / (BROAD_MAX - 1.0)));   // round 3: the bar's ring under the camera lit the whole near ground
-    col += hsv(ph + uPad + 0.08, 0.6, 1.0) * (BROAD * broad + crest) * (0.55 + 1.4 * uKick);   // the rings' light on the slopes, and their crests
-    col += vec3(0.7, 0.8, 1.0) * uSnare * smoothstep(0.92, 1.0, sin(p.z * 1.3 - uBeats * 6.2832)) * 0.8;
+    // the lines of light (the rings, the snare's bands) come in over the first metres from the eye: a line a few metres
+    // away is a band across the lower frame, and a ring passing there lit a whole 10-degree window within 100 ms
+    float near = smoothstep(NEAR0, NEAR1, b);
+    // the rings' light on the slopes (steady) and their crests (the kick's light): the old page multiplied both by
+    // (0.55 + 1.4 kick) and then the whole ground by (1 + 0.45 kick), a pump on the frame
+    col += hsv(ph + uPad + 0.08, 0.6, 1.0) * (BROAD * broad * BROAD_K + crest * (0.55 + CREST_K * uKick)) * near
+         + hsv(ph + uPad + 0.08, 0.6, 1.0) * FILL * (1.0 - near);   // near the eye, the rings' light as a steady fill at its usual level
+    col += vec3(0.7, 0.8, 1.0) * uSnare * smoothstep(0.92, 1.0, sin(p.z * 1.3 - uBeats * 6.2832)) * 0.8 * near;
     col += vec3(1.0) * uHat * step(0.985, hash2(floor(p.xz * 14.0) + floor(uBeats * 4.0))) * 0.9;
-    col *= 1.0 + 0.45 * uKick;
+    col *= GROUND;
     col = mix(sky, col, exp(-b * 0.035) * (1.0 - smoothstep(58.0, 70.0, b)));   // all sky at the far end, so the end of the view never shows
   }
   col = mix(col, sky, uVeil);
@@ -215,7 +243,7 @@ const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], 
 export function createScene() {
   let gl = null, W = 0, H = 0, progs = null, T = null, lz = null, bump = null, floatOk = false, scale = 0.5;
   const made = { tex: [], fbo: [] };
-  const st = { seed: 1, flight: M.flightCreate(), frames: 0, big: { age: 9 }, pending: 0, held: false, bigRings: 0, view: null, metrics: {}, load: {}, triggerLog: [], debug: null };
+  const st = { seed: 1, flight: M.flightCreate(), frames: 0, big: { age: 9 }, lastT: null, pending: 0, held: false, bigRings: 0, view: null, metrics: {}, load: {}, triggerLog: [], debug: null };
 
   function compile(fs, name) {
     const p = gl.createProgram();
@@ -230,9 +258,9 @@ export function createScene() {
     for (let i = 0; i < nu; i++) { const info = gl.getActiveUniform(p, i); u[info.name.replace(/\[0\]$/, '')] = gl.getUniformLocation(p, info.name); }
     return { p, u };
   }
-  function target(w, h, half = true) {
+  function target(w, h) {   // half float (init has made sure the context can render to it)
     const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); made.tex.push(t);
-    gl.texImage2D(gl.TEXTURE_2D, 0, half && floatOk ? gl.RGBA16F : gl.RGBA8, w, h, 0, gl.RGBA, half && floatOk ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
     const f = gl.createFramebuffer(); made.fbo.push(f); gl.bindFramebuffer(gl.FRAMEBUFFER, f);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
@@ -249,13 +277,18 @@ export function createScene() {
     W = w; H = h;
     T = { scene: target(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale))), scale };
   }
+  // clean state for every pass (scene skill section 2: another scene draws on the same context before and after this one)
+  function cleanState() {
+    gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.STENCIL_TEST);
+    gl.colorMask(true, true, true, true); gl.bindVertexArray(null);
+  }
   function freeAll() {
     if (!gl) return;
     for (const t of made.tex) gl.deleteTexture(t);
     for (const f of made.fbo) gl.deleteFramebuffer(f);
     for (const p of Object.values(progs || {})) gl.deleteProgram(p.p);
     made.tex = []; made.fbo = []; progs = null; T = null; lz = null; bump = null;
-    if (st.debug) st.debug.t = null;
+    if (st.debug) { st.debug.t = null; st.debug.px = null; }
   }
   function init(g, { width, height, seed = 1, renderScale = 0.5 }) {
     const tInit = performance.now();
@@ -268,6 +301,7 @@ export function createScene() {
       // the terrain, once: log ζ over σ ∈ [−1.5, 2.5], t ∈ [0, T_BAKE]
       const t0 = performance.now(); st.load = { compile: t0 - tInit };
       lz = target(LZ_W, LZ_H);
+      cleanState();
       gl.bindFramebuffer(gl.FRAMEBUFFER, lz.f); gl.viewport(0, 0, LZ_W, LZ_H);
       gl.useProgram(progs.bake.p); gl.uniform1fv(progs.bake.u.uC, C_GPU);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -281,7 +315,7 @@ export function createScene() {
     reset();
   }
   function dispose() { freeAll(); gl = null; W = H = 0; }
-  function reset() { st.flight = M.flightCreate(); st.big = { age: 9 }; st.pending = 0; }
+  function reset() { st.flight = M.flightCreate(); st.big = { age: 9 }; st.lastT = null; st.pending = 0; }
   const setHold = on => { st.held = !!on; return st.held; };
   function press(slot, holdMs = 0, now = performance.now()) {
     st.triggerLog.push({ t: now, slot: `trigger${slot}` }); if (st.triggerLog.length > 256) st.triggerLog.shift();
@@ -302,21 +336,23 @@ export function createScene() {
     const fl = M.flightStep(st.flight, bars, ZEROS, { speed: ctl.speed, held: st.held || !!ctl.hold });
     const fb = fl.flight;   // the flight's own bars: continuous through a clock jump
     const flash = M.zeroFlash(fl.sinceArrival, bpb, bpm);
-    const pad = (0.5 - 0.5 * Math.cos(fb / 4 * Math.PI * 2)) * M.colourTurn(ctl.colourTurn);
+    const DR = M.driftOf(fb, ctl.colourTurn), pad = DR.pad;
     const camY = M.camHeight(ctl.camHeight);
-    const sway = 0.5 * Math.sin(fb * 0.4);
+    const sway = DR.sway;
     const eye = [sway + 0.04 * kick * M.shakeOf(b, st.seed, 0), camY + 0.25 * kick + M.VEIL.RISE * fl.veil, fl.tc - 5];
     const at = [0, -1.2, fl.tc + 4];
-    const fwd = norm3(sub3(at, eye)), roll = 0.08 * Math.sin(fb * Math.PI) * (0.3 + kick);
+    const fwd = norm3(sub3(at, eye)), roll = DR.roll * (0.3 + kick);
     const right = norm3(cross3([Math.sin(roll), Math.cos(roll), 0], fwd)), up = cross3(fwd, right);
     const near = ZEROS.filter(z => z > fl.tc - 8).slice(0, 8); while (near.length < 8) near.push(-1000);
     const box = [-20, fl.tc - 8, 40, 72];
     if (st.pending > 0) { st.pending = 0; st.big.age = 0; st.bigRings++; }
     const bigAge = st.big.age, big = bigAge < 1.5 ? 1 - bigAge / 1.5 : 0;
-    st.big.age += 1 / 60;
+    // the big ring ages by the frame's own time (t, seconds), not a frame count: 1.5 s at any frame rate (a jump of t, 0.1 s at most)
+    st.big.age += Number.isFinite(t) && st.lastT !== null ? Math.max(0, Math.min(0.1, t - st.lastT)) : 1 / 60;
+    st.lastT = Number.isFinite(t) ? t : null;
     const lift = M.ringLift(ctl.ringHeight);
 
-    gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST);
+    cleanState();
     // the rings, once a frame, into a world-space texture the march reads (the old page's bake: without it the frame rate halved)
     const bp = progs.bump; gl.bindFramebuffer(gl.FRAMEBUFFER, bump.f); gl.viewport(0, 0, BUMP_W, BUMP_H); gl.useProgram(bp.p);
     gl.uniform1f(bp.u.uKick, kick); gl.uniform1f(bp.u.uBeats, b); gl.uniform1fv(bp.u.uZ, near); gl.uniform4fv(bp.u.uBox, box);
@@ -337,12 +373,13 @@ export function createScene() {
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, T.scene.t); gl.uniform1i(fp.u.uScene, 0);
     gl.uniform2f(fp.u.uRes, fw, fh); gl.uniform1f(fp.u.uFrame, st.frames % 1024); gl.uniform1f(fp.u.uOpacity, ctl.opacity ?? 1);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (st.debug) whitePass(st.debug, fw, fh, b);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, null); gl.useProgram(null);
     st.frames++;
     if (st.load.first === null) st.load.first = performance.now() - tFrame;
-    st.view = { beats: b, bars, tc: fl.tc, k: fl.k, u: fl.u, veil: fl.veil, rate: fl.rate, moving: fl.moving, flight: fb, eye, render: [T.scene.w, T.scene.h], canvas: [fw, fh] };
+    st.view = { beats: b, bars, tc: fl.tc, k: fl.k, u: fl.u, veil: fl.veil, rate: fl.rate, moving: fl.moving, flight: fb, eye, render: [T.scene.w, T.scene.h], canvas: [fw, fh], floatTargets: floatOk };
     st.metrics = { w, g, kick, snare, hat, flash, jumps: st.flight.jumps, events: st.flight.events, loops: st.flight.loops, held: st.held, bigRings: st.bigRings,
-      lift, pad, camY, rate: fl.rate };
+      lift, pad, camY, rate: fl.rate, big, beat: { g, kick } };
   }
 
   // the qa pass (?qaDebug=1, the checks; never at the show's defaults): the canyon drawn again into a float target of
@@ -372,7 +409,20 @@ export function createScene() {
     }
     D.last = { frame: st.frames, beats: +beatsNow.toFixed(3), holes, holesWhy: { up: why[2], far: why[3] }, ranOut, clip2, over1, hits, maxC: +maxC.toFixed(3) };
     for (const k of ['holes', 'clip2', 'ranOut']) if (D.last[k] > D.worst[k]) { D.worst[k] = D.last[k]; D.worst[k + 'At'] = D.last.beats; if (k === 'holes') D.worst.holesWhy = D.last.holesWhy; }
+    // the holes that show (the ray ran out going up, under ground in the same column), their own worst frame: a frame
+    // with some under a far-only peak of the total is not hidden by it
+    if (D.last.holesWhy.up > D.worst.up) { D.worst.up = D.last.holesWhy.up; D.worst.upAt = D.last.beats; }
     D.frames++;
+  }
+  // white, as the gate means it: pixels of the finished frame (after the final pass) with all three channels >= 245, % of the frame
+  function whitePass(D, w, h, beatsNow) {
+    const f = D.px && D.px.length === w * h * 4 ? D.px : (D.px = new Uint8Array(w * h * 4));
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, f);
+    let n = 0;
+    for (let i = 0; i < f.length; i += 4) if (f[i] >= 245 && f[i + 1] >= 245 && f[i + 2] >= 245) n++;
+    const pct = 100 * n / (w * h);
+    if (D.last) D.last.white = +pct.toFixed(4);
+    if (pct > D.worst.white) { D.worst.white = +pct.toFixed(4); D.worst.whiteAt = +beatsNow.toFixed(3); }
   }
 
   return {
@@ -382,7 +432,7 @@ export function createScene() {
     trigger(name) { return name === 'bigRing' ? press(1) : false; },
     qa: { get view() { return st.view; }, get metrics() { return st.metrics; }, get frames() { return st.frames; }, get renderScale() { return scale; },
       get load() { return st.load; }, get debug() { return st.debug ? { last: st.debug.last, worst: st.debug.worst, frames: st.debug.frames } : null; },
-      debugOn(on = true) { if (on && !st.debug) st.debug = { t: null, buf: null, last: null, worst: { holes: 0, clip2: 0, ranOut: 0 }, frames: 0 }; if (!on && st.debug) { free(st.debug.t); st.debug = null; } return !!st.debug; },
+      debugOn(on = true) { if (on && !st.debug) st.debug = { t: null, buf: null, last: null, worst: { holes: 0, clip2: 0, ranOut: 0, up: 0, white: 0 }, frames: 0 }; if (!on && st.debug) { free(st.debug.t); st.debug = null; } return !!st.debug; },
       get zeros() { return ZEROS; }, get triggerLog() { return st.triggerLog; } },
   };
 }
