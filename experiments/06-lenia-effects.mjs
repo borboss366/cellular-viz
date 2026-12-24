@@ -231,6 +231,8 @@ uniform vec3 uPal[5];
 uniform float uKick, uSnare, uHat, uPad, uBeatPhase, uBarPhase;
 uniform float uTime;
 uniform float uBloom;        // bloom strength, already pumped by the kick
+uniform float uBloomBase;    // the same with no kick pump (fxBloom): the backbeat hold's "no pump" colour
+uniform float uBackbeat;     // the backbeat hold's switch w (06-beat.js backbeatStep): 0 = today's
 uniform float uEmboss, uSheen, uLight;   // uLight: light angle, radians
 uniform float uPalId, uPalPhase;
 uniform float uZoom, uDecay; // trails
@@ -285,6 +287,7 @@ vec3 cosPal(float t) {
   return (a + b * cos(6.2831853 * (c * t + d + uPalPhase))) * smoothstep(0.0, 0.2, t);
 }
 vec3 baseColour(float t) { return uPalId < 0.5 ? palette(t) : cosPal(t); }
+// @BACKBEAT_GLSL
 
 void main() {
   vec2 tc = vUv * vec2(textureSize(uState, 0));
@@ -307,15 +310,22 @@ void main() {
   }
 
   // 1 bloom: U (v.b) is A blurred by the ring kernel, so it doubles as a glow.
+  vec3 noPump = col + baseColour(0.85) * smoothstep(0.03, 0.35, v.b) * uBloomBase * 0.6;
   col += baseColour(0.85) * smoothstep(0.03, 0.35, v.b) * uBloom * 0.6;
 
   // hat: fast sparkle on the mass, new noise every frame
   float n = hash(floor(tc * 2.0) + fract(uTime) * 100.0);
-  col *= 1.0 + uHat * 0.6 * (n - 0.5) * smoothstep(0.05, 0.4, t);
+  float sparkle = 1.0 + uHat * 0.6 * (n - 0.5) * smoothstep(0.05, 0.4, t);
+  col *= sparkle;
+  noPump *= sparkle;
 
   // snare: brightness flash plus a glow from U (a ring-blurred copy of A, a free bloom)
   float glow = smoothstep(0.02, 0.3, v.b);
+  vec3 pumpOnly = col;
   col = col * (1.0 + 0.5 * uSnare) + palette(0.8) * glow * 0.7 * uSnare;
+  // a snare on a pumped bloom (the backbeat): the two add no more light than the larger alone (06-beat.js)
+  if (uBackbeat > 0.0 && uSnare > 0.0 && uBloom > uBloomBase)
+    col = backbeatHold(noPump, pumpOnly, noPump * (1.0 + 0.5 * uSnare) + palette(0.8) * glow * 0.7 * uSnare, col, uBackbeat);
 
   // pad: slow hue drift, up to ±0.8 rad over the LFO
   col = hueRotate(col, (uPad - 0.5) * 1.6);
@@ -443,7 +453,8 @@ export function createScene() {
     return { p, u };
   }
 
-  let simProg, drawProg, copyProg, warpProg, statsProg;
+  let simProg, drawProg, copyProg, warpProg, statsProg, sentBloomBase = null, sentBackbeat = 0;
+  let backbeat = null;   // the backbeat hold's switch (06-beat.js), made at init
   let targets = null, precisionLabel = '', statsTarget = null, kernelTex = null;
   function makeTargets(internalFormat) {
     const list = [];
@@ -738,7 +749,11 @@ export function createScene() {
     }
 
     simProg = program(SIM);
-    drawProg = program(DRAW);
+    // the backbeat hold's GLSL from 06-beat.js, put in here: LeniaBeat is a global only once the page runs, not at import
+    drawProg = program(DRAW.replace('// @BACKBEAT_GLSL\n', LeniaBeat.BACKBEAT_GLSL + '\n'));
+    gl.useProgram(drawProg.p);   // the backbeat hold's base, sent here and again only when it changes (a look, a slider)
+    sentBloomBase = params.fxBloom; gl.uniform1f(drawProg.u.uBloomBase, sentBloomBase);
+    sentBackbeat = 0; gl.uniform1f(drawProg.u.uBackbeat, 0); backbeat = LeniaBeat.backbeatNew();
     copyProg = program(COPY);
     warpProg = program(WARP);
     statsProg = program(STATS);
@@ -784,7 +799,8 @@ export function createScene() {
   function frame({ now, clock, audio: audioIn }) {
     metronome = clock; audio = audioIn;
     const L = lanes.read();   // the only place the visuals learn about the music (blended by the beat weight L.w)
-    audio.due(BEAT_LANES);   // the hits this frame reached, logged in __qa.beatLog
+    const due = audio.due(BEAT_LANES);   // the hits this frame reached, logged in __qa.beatLog
+    const bbW = LeniaBeat.backbeatStep(backbeat, due);   // the backbeat hold: 1 from a kick + snare, 0 from a lone hit (06-beat.js)
     const dt = lastNow ? Math.min(0.1, Math.max(0, (now - lastNow) / 1000)) : 0; lastNow = now;
     const barS = audio.bw && audio.bw.barS > 0 ? audio.bw.barS : params.bpb * 60 / params.bpm;
     const beatSide = L.w >= 0.5;   // no-beat mode: below ½ the blobs and cuts keep at most one per bar / per 2 s
@@ -846,6 +862,8 @@ export function createScene() {
     gl.bindTexture(gl.TEXTURE_2D, targets[cur].tex);
     gl.uniform1i(drawProg.u.uState, 0);
     gl.uniform1f(drawProg.u.uBloom, bloomEff);
+    if (params.fxBloom !== sentBloomBase) { sentBloomBase = params.fxBloom; gl.uniform1f(drawProg.u.uBloomBase, sentBloomBase); }
+    if (bbW !== sentBackbeat) { sentBackbeat = bbW; gl.uniform1f(drawProg.u.uBackbeat, bbW); }
     gl.uniform1f(drawProg.u.uEmboss, params.fxEmboss);
     gl.uniform1f(drawProg.u.uSheen, params.fxSheen);
     gl.uniform1f(drawProg.u.uLight, lightAngle);
