@@ -124,7 +124,7 @@ button.reject{background:#c0182b !important;color:#fff}
 <div id="helpPanel" hidden>
   <h2>Open the page</h2>
   <ul><li>The show runs from a pin on this Mac: sh tools/start-show.sh &lt;pin&gt; serves http://localhost:8790/ (the pin's name and commit are in the header).</li>
-    <li>A working copy or the box (not a pin): the Stage button opens this server's stage in its own window, with this page's in=. Drag it to the projector and press F there. On a pin start-show opens the stage, and there is no button.</li>
+    <li>A working copy or the box (not a pin): the Stage button opens this server's stage in its own window, with this page's in=. Drag it to the projector and press F there. A second push only brings it to the front. When another stage is already open, the first push says so on the button and a second push within 3 s opens one anyway. On a pin start-show opens the stage, and there is no button.</li>
     <li>Fallback: the box's conductor through the tunnel, ssh -L 8790:localhost:8790 puggie@192.168.8.164 (close it before starting a pin). http://192.168.8.164:8790/ plays audio only: the clock needs localhost.</li></ul>
   <h2>Play a track</h2>
   <ol><li>In the Playlist box, click a track name.</li><li>Click "Load to NEXT".</li><li>Wait until the deck shows the track name (not "loading").</li>
@@ -579,7 +579,10 @@ function onStep(row, column, steps) {
   touched = { ...k, at: performance.now(), pos: row === 1 && controller ? controller.knobs[column - 1] : null };
   show(C.knobShow(k.slot, k.control, slotControls, touched.pos));
 }
+// the Stage button (#584): a stage this page did not open is known by its mix-ask (conductor.mjs stageButton)
+const stageBtn = C.stageButton();
 function onChannel(msg) {
+  stageBtn.heard(msg);
   const answer = mix.answer(msg);
   if (answer && controlsChannel) { try { controlsChannel.postMessage(answer); } catch (e) { /* closed */ } return; }
   onControls(msg);
@@ -831,7 +834,20 @@ for (const b of document.querySelectorAll('[data-panic]')) b.onclick = () => pan
 $('help').onclick = toggleHelp;
 // the Stage button (#584, conductor.mjs stageUrl): this server's stage, with this page's in=; only off a pin
 fetch('/api/pin', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(info => { $('stageOpen').hidden = !C.stageButtonShown(info); }).catch(() => {});
-$('stageOpen').onclick = () => { try { const w = window.open(C.stageUrl(location.search), C.STAGE_WINDOW.name, C.STAGE_WINDOW.features); if (w) w.focus(); } catch (e) { /* blocked */ } };
+// a second press focuses the stage, never loads it again (review 1 of #587); a stage heard but not ours: warn first
+let stageWarnT = null;
+$('stageOpen').onclick = () => {
+  const btn = $('stageOpen');
+  clearTimeout(stageWarnT);
+  if (stageBtn.press(performance.now()) === 'warn') {
+    btn.textContent = C.STAGE_WARN_TEXT;
+    stageWarnT = setTimeout(() => { btn.textContent = C.STAGE_TEXT; }, C.STAGE_WARN_MS);
+    return;
+  }
+  btn.textContent = C.STAGE_TEXT;
+  stageBtn.win = C.openStage(window, location.search, stageBtn.win);
+  if (!stageBtn.win) say(C.STAGE_BLOCKED_TEXT);
+};
 addEventListener('keydown', e => {
   const a = C.pageKey(e);
   if (!a) return;

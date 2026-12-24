@@ -569,6 +569,60 @@ test('conductor: the Stage button (#584): a relative stage.html with only the pa
   assert.deepEqual(C.STAGE_WINDOW, { name: 'cv-stage', features: 'popup,width=1280,height=720' });
   const html = fs.readFileSync(path.join(REPO, 'experiments', 'clock-conductor.html'), 'utf8');
   assert.match(html, /<button id="stageOpen" type="button" hidden /, 'hidden until /api/pin says not pinned');
-  assert.match(html, /window\.open\(C\.stageUrl\(location\.search\), C\.STAGE_WINDOW\.name, C\.STAGE_WINDOW\.features\)/);
+  assert.match(html, /stageBtn\.win = C\.openStage\(window, location\.search, stageBtn\.win\)/);
+  assert.match(html, /if \(!stageBtn\.win\) say\(C\.STAGE_BLOCKED_TEXT\)/, 'a blocked popup says so');
+  assert.match(html, /function onChannel\(msg\) \{\n  stageBtn\.heard\(msg\);/, 'every channel message, before the mix answer returns');
   assert.match(html, /\$\('stageOpen'\)\.hidden = !C\.stageButtonShown\(info\)/);
+});
+
+test('conductor: a second Stage press never loads the stage again (review 1 of #587): focus the open one; a cv-stage window that is a page is only focused', () => {
+  // a fake browser: named windows, each with a location; open('', name) returns the existing one as it is
+  function browser({ block = false } = {}) {
+    const named = new Map(), calls = [];
+    const make = () => { const w = { closed: false, focused: 0, loads: [], focus() { this.focused++; } };
+      w.location = { href: 'about:blank', replace(u) { w.loads.push(u); this.href = u; } }; return w; };
+    return { named, calls, open(url, name, features) { calls.push([url, name, features]); if (block) return null;
+      let w = named.get(name); if (!w || w.closed) { w = make(); named.set(name, w); }
+      if (url) w.location.replace(url); return w; } };
+  }
+  const b = browser();
+  const w1 = C.openStage(b, '?clock=line&in=BlackHole&rec=0', null);
+  assert.deepEqual(b.calls, [['', 'cv-stage', C.STAGE_WINDOW.features]], 'the url never goes to window.open');
+  assert.deepEqual(w1.loads, ['stage.html?in=BlackHole'], 'a new, blank window gets the stage once');
+  const w2 = C.openStage(b, '?clock=line&in=BlackHole&rec=0', w1);
+  assert.equal(w2, w1); assert.equal(b.calls.length, 1, 'the open window: no window.open at all');
+  assert.deepEqual(w1.loads, ['stage.html?in=BlackHole'], 'not loaded again'); assert.equal(w1.focused, 2);
+  // the conductor reloaded (handle lost): the named window is a page already; found by name and focused, not loaded
+  const w3 = C.openStage(b, '?in=BlackHole', null);
+  assert.equal(w3, w1); assert.deepEqual(w1.loads, ['stage.html?in=BlackHole']); assert.equal(w1.focused, 3);
+  // closed: a new one, loaded once
+  w1.closed = true;
+  const w4 = C.openStage(b, '', w1);
+  assert.notEqual(w4, w1); assert.deepEqual(w4.loads, ['stage.html']);
+  // a blocked popup: null, nothing thrown
+  assert.equal(C.openStage(browser({ block: true }), '?in=X', null), null);
+  assert.equal(C.openStage({ open() { throw new Error('no'); } }, '?in=X', null), null);
+});
+
+test('conductor: a stage it did not open (its mix-ask heard) makes the first Stage press a 3 s warning (#587 review 1)', () => {
+  for (const t of [C.STAGE_TEXT, C.STAGE_WARN_TEXT, C.STAGE_BLOCKED_TEXT]) assert.match(t, /^[ -~]+$/, 'plain ASCII (#205)');
+  const b = C.stageButton();
+  assert.equal(b.press(0), 'open', 'no stage heard: opens at once');
+  const own = { closed: false };
+  b.win = own;
+  b.heard(C.MIX_ASK);
+  assert.equal(b.otherHeard, false, 'the ask of the stage this page opened is not another stage');
+  assert.equal(b.press(10), 'open', 'its own open stage: focus, no warning');
+  own.closed = true;
+  b.heard({ type: 'mix', v: 1, a: 1, b: 0 }); b.heard(null); b.heard(C.CONTROLS_ASK);
+  assert.equal(b.otherHeard, false, 'only a mix-ask counts');
+  b.heard(C.MIX_ASK);
+  assert.equal(b.otherHeard, true);
+  assert.equal(b.press(1000), 'warn', 'first press: the warning');
+  assert.equal(b.press(1000 + C.STAGE_WARN_MS - 1), 'open', 'again within 3 s: opens');
+  assert.equal(b.press(9000), 'warn', 'later: warns again');
+  assert.equal(b.press(9000 + C.STAGE_WARN_MS), 'warn', 'after the 3 s: warns again, not opens');
+  b.win = { closed: false };
+  assert.equal(b.press(20000), 'open', 'once a stage of its own is open, a press only focuses it');
+  assert.equal(C.STAGE_WARN_MS, 3000);
 });
