@@ -2,7 +2,7 @@
   "version": 1,
   "id": "45-zeta-canyon",
   "page": "scene",
-  "note": "45 Zeta Canyon, on the scene host: scene.html?s=45-zeta-canyon, knobs beat 1, flight 2, ring height 3, colour turn 4 (camera height is the fourth range: ?camHeight=). The canyon of 11-riemann-show.html (the old page is not touched): a drone down the valley of log|zeta|, a zero under the camera on every downbeat, rings rolling out of the pits on the beat. The box has no controller: the variants set the ranges through ?speed= / ?ringHeight= / ?colourTurn= / ?camHeight=, both ends of each. qadebug (?qaDebug=1) runs the scene's qa pass every frame (a second canyon draw read back: slow, so its frame time is not the scene's): the holes the old page's march left (the black streaks), counted where they would show. The white hills: value.white, the share of the finished frame (after the final pass) with all three channels >= 245, the worst frame of the run, read back on every frame by its own pass (?qaWhite=1: white, whiteNobeat, whiteG3), which reads every frame it runs; its rate (whiteFps, gated at 50) is the check that single kick frames are caught. The runner's clip metric counts any channel >= 254, which a saturated crest in its own hue reaches without being white: reported only. Half render scale by default (960x540 at 1080p). The box's light rows (10-degree window mean, its rise in 100 ms) are the shared gates; tools/canyon45-compare.mjs light measures them the same way on the Mac. Shared passes: the defaults only (g1); the default pass is off because scene.html with no ?s= is not a scene. No testSet entry: the user sees the strip first.",
+  "note": "45 Zeta Canyon, on the scene host: scene.html?s=45-zeta-canyon, knobs beat 1, flight 2, ring height 3, colour turn 4 (camera height is the fourth range: ?camHeight=; intensity the fifth, ?intensity=, as on 40: the final pass's exposure 0.6 … 1 at the middle, the picture as it was … 1.4). The canyon of 11-riemann-show.html (the old page is not touched): a drone down the valley of log|zeta|, a zero under the camera on every downbeat, rings rolling out of the pits on the beat. The box has no controller: the variants set the ranges through ?speed= / ?ringHeight= / ?colourTurn= / ?camHeight=, both ends of each. qadebug (?qaDebug=1) runs the scene's qa pass every frame (a second canyon draw read back: slow, so its frame time is not the scene's): the holes the old page's march left (the black streaks), counted where they would show. The white hills: value.white, the share of the finished frame (after the final pass) with all three channels >= 245, the worst frame of the run, read back on every frame by its own pass (?qaWhite=1: white, whiteNobeat, whiteG3), which reads every frame it runs; its rate (whiteFps, gated at 50) is the check that single kick frames are caught. The runner's clip metric counts any channel >= 254, which a saturated crest in its own hue reaches without being white: reported only. Half render scale by default (960x540 at 1080p). The box's light rows (10-degree window mean, its rise in 100 ms) are the shared gates; tools/canyon45-compare.mjs light measures them the same way on the Mac. Shared passes: the defaults only (g1); the default pass is off because scene.html with no ?s= is not a scene. No testSet entry: the user sees the strip first.",
   "params": {
     "s": "45-zeta-canyon",
     "capture": "1",
@@ -17,7 +17,8 @@
     "speed",
     "ringHeight",
     "colourTurn",
-    "camHeight"
+    "camHeight",
+    "intensity"
   ],
   "resolutions": [
     "1080p"
@@ -104,6 +105,20 @@
       "knobEnd": true
     },
     {
+      "name": "intensity0",
+      "params": {
+        "intensity": 0
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "intensity1",
+      "params": {
+        "intensity": 1
+      },
+      "knobEnd": true
+    },
+    {
       "name": "qadebug",
       "params": {
         "qaDebug": 1
@@ -164,7 +179,8 @@
     "whiteAt": "__qa.canyon && __qa.canyon.white && __qa.canyon.white.worstAt !== null ? __qa.canyon.white.worstAt : -1",
     "whiteFrames": "__qa.canyon && __qa.canyon.white ? __qa.canyon.white.frames : -1",
     "framesRun": "__qa.canyon && __qa.canyon.white ? __qa.canyon.white.framesRun : -1",
-    "whiteFps": "__qa.canyon && __qa.canyon.white && __qa.canyon.white.fps !== null ? __qa.canyon.white.fps : -1"
+    "whiteFps": "__qa.canyon && __qa.canyon.white && __qa.canyon.white.fps !== null ? __qa.canyon.white.fps : -1",
+    "exposure": "__qa.canyon && Number.isFinite(__qa.canyon.exposure) ? __qa.canyon.exposure : -1"
   },
   "gates": [
     {
@@ -187,6 +203,8 @@
         "colourTurn1",
         "camHeight0",
         "camHeight1",
+        "intensity0",
+        "intensity1",
         "qadebug",
         "qadebugNobeat",
         "qadebugG3",
@@ -212,6 +230,8 @@
         "colourTurn1",
         "camHeight0",
         "camHeight1",
+        "intensity0",
+        "intensity1",
         "qadebug",
         "qadebugNobeat",
         "qadebugG3",
@@ -250,6 +270,8 @@
         "colourTurn1",
         "camHeight0",
         "camHeight1",
+        "intensity0",
+        "intensity1",
         "qadebug",
         "qadebugNobeat",
         "white",
@@ -272,6 +294,8 @@
         "colourTurn1",
         "camHeight0",
         "camHeight1",
+        "intensity0",
+        "intensity1",
         "qadebug",
         "qadebugG3",
         "white",
@@ -303,6 +327,8 @@
         "colourTurn1",
         "camHeight0",
         "camHeight1",
+        "intensity0",
+        "intensity1",
         "qadebug",
         "qadebugNobeat",
         "qadebugG3",
@@ -339,6 +365,8 @@
         "colourTurn1",
         "camHeight0",
         "camHeight1",
+        "intensity0",
+        "intensity1",
         "qadebug",
         "qadebugNobeat",
         "qadebugG3",
@@ -383,6 +411,24 @@
       "equals": 3.2,
       "variant": "g1",
       "name": "camera height untouched: the old page's 3.2"
+    },
+    {
+      "metric": "value.exposure",
+      "equals": 1,
+      "variant": "g1",
+      "name": "intensity untouched: exposure exactly 1 (the picture as it was)"
+    },
+    {
+      "metric": "value.exposure",
+      "equals": 0.6,
+      "variant": "intensity0",
+      "name": "intensity 0: exposure 0.6 (dimmer)"
+    },
+    {
+      "metric": "value.exposure",
+      "equals": 1.4,
+      "variant": "intensity1",
+      "name": "intensity 1: exposure 1.4 (brighter)"
     },
     {
       "metric": "value.kick",
@@ -490,7 +536,9 @@
         "colourTurn0",
         "colourTurn1",
         "camHeight0",
-        "camHeight1"
+        "camHeight1",
+        "intensity0",
+        "intensity1"
       ],
       "name": "pixels with any channel >= 254 (saturated crests in their own hue count; not white), reported"
     },
@@ -510,7 +558,9 @@
         "colourTurn0",
         "colourTurn1",
         "camHeight0",
-        "camHeight1"
+        "camHeight1",
+        "intensity0",
+        "intensity1"
       ],
       "name": "mean luminance (% of white), reported"
     },
@@ -530,7 +580,9 @@
         "colourTurn0",
         "colourTurn1",
         "camHeight0",
-        "camHeight1"
+        "camHeight1",
+        "intensity0",
+        "intensity1"
       ],
       "name": "brightest sampled frame (% of white), reported"
     },

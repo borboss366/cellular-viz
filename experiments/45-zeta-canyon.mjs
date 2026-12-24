@@ -231,13 +231,13 @@ const FINAL_FS = `#version 300 es
 precision highp float;
 uniform sampler2D uScene;
 uniform vec2 uRes;
-uniform float uFrame, uOpacity;
+uniform float uFrame, uOpacity, uExposure;
 out vec4 o;
 float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 const float KNEE = 0.92;
 void main() {
   vec2 uv = gl_FragCoord.xy / uRes;
-  vec3 c = max(texture(uScene, uv).rgb, 0.0);
+  vec3 c = max(texture(uScene, uv).rgb, 0.0) * uExposure;   // the intensity range (1 at its middle: the picture as it was)
   float m = max(c.r, max(c.g, c.b));
   if (m > KNEE) c *= (KNEE + (1.0 - KNEE) * (1.0 - exp(-(m - KNEE) / (1.0 - KNEE)))) / m;
   float vig = 1.0 - smoothstep(0.35, 1.25, length(uv - 0.5) * 1.6);   // the old composite's vignette (its smoothstep had its edges reversed)
@@ -383,6 +383,8 @@ export function createScene() {
     const fp = progs.final; gl.useProgram(fp.p);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, T.scene.t); gl.uniform1i(fp.u.uScene, 0);
     gl.uniform2f(fp.u.uRes, fw, fh); gl.uniform1f(fp.u.uFrame, st.frames % 1024); gl.uniform1f(fp.u.uOpacity, ctl.opacity ?? 1);
+    const exposure = Number.isFinite(ctl.intensity) ? ctl.intensity : 1;
+    gl.uniform1f(fp.u.uExposure, exposure);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (st.white) whitePass(st.white, fw, fh, b);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, null); gl.useProgram(null);
@@ -390,7 +392,7 @@ export function createScene() {
     if (st.load.first === null) st.load.first = performance.now() - tFrame;
     st.view = { beats: b, bars, tc: fl.tc, k: fl.k, u: fl.u, veil: fl.veil, rate: fl.rate, moving: fl.moving, flight: fb, eye, render: [T.scene.w, T.scene.h], canvas: [fw, fh], floatTargets: floatOk };
     st.metrics = { w, g, kick, snare, hat, flash, jumps: st.flight.jumps, stalls: st.flight.stalls, events: st.flight.events, loops: st.flight.loops, held: st.held, bigRings: st.bigRings,
-      lift, pad, camY, rate: fl.rate, big, beat: { g, kick } };
+      lift, pad, camY, rate: fl.rate, big, exposure, beat: { g, kick } };
   }
 
   // the qa pass (?qaDebug=1, the checks; never at the show's defaults): the canyon drawn again into a float target of
@@ -458,6 +460,7 @@ export const MACROS = [
   { slot: 'macro2', name: 'ringHeight', label: 'ring height', default: 0.5, quantise: 'none' },
   { slot: 'macro3', name: 'colourTurn', label: 'colour turn', default: 0.5, quantise: 'none' },
   { slot: 'macro4', name: 'camHeight', label: 'camera height', default: 0.5, quantise: 'none' },
+  { slot: 'macro5', name: 'intensity', label: 'intensity', default: 0.5, quantise: 'none' },   // as 40's: the final pass's exposure
 ];
 export const TRIGGERS = [
   { slot: 'trigger1', name: 'bigRing', label: 'big ring', key: 'Z', mode: 'tap', timing: 'now', repeats: 'restart', attackMs: 0, decayMs: 0 },
@@ -469,9 +472,13 @@ export const CONTROLS = [
   { name: 'ringHeight', label: 'ring height', kind: 'range', default: 0.5 },
   { name: 'colourTurn', label: 'colour turn', kind: 'range', default: 0.5 },
   { name: 'camHeight', label: 'camera height', kind: 'range', default: 0.5 },
+  { name: 'intensity', label: 'intensity', kind: 'range', default: 0.5 },
   { name: 'bigRing', label: 'big ring', kind: 'action' },
   { name: 'hold', label: 'hold the flight', kind: 'switch', default: false, hold: true },   // a hold (mode 'hold'): on while the button is down
 ];
+// intensity (the user, 25 Dec: "as on the hoop masks"): the host passes intensityOf(macro) as controls.intensity, the
+// final pass's exposure before its roll-off: 0.6 (dimmer) … 1 at the middle, exactly (the picture as it was) … 1.4
+export const intensityOf = m => 0.6 + 0.8 * M.clamp01(m);
 export const DETAIL = [
   { name: 'seed', type: 'long', default: 1, min: 1, max: 1e6 },
   { name: 'renderScale', type: 'float', default: 0.5, min: 0.25, max: 1 },
@@ -487,7 +494,7 @@ export default {
 export const HOST = {
   title: '45 · Zeta Canyon', hudName: '45 zeta canyon', surface: 'field',
   theme: { text: '#e8eef5', h3: '#ffbf73', label: '#9fb0c3', border: '#1a1430', button: '#08060f', on: '#20163a', onBorder: '#ffbf73', link: '#8fc8ff' },
-  drop: [16, 0], lanes: ['kick', 'snare', 'hat'], knobs: { speed: 2, ringHeight: 3, colourTurn: 4 }, macroAliases: ['speed', 'ringHeight', 'colourTurn', 'camHeight'], detail: [],
+  drop: [16, 0], lanes: ['kick', 'snare', 'hat'], knobs: { speed: 2, ringHeight: 3, colourTurn: 4 }, macroAliases: ['speed', 'ringHeight', 'colourTurn', 'camHeight', 'intensity'], detail: [],
   // the drums 40 ms ahead of the heard clock (the old page's canyonLead: its march was the heaviest pass)
   beforeFrame(input, { clock }) {
     const r = clock && clock.playing ? clock.read(0.040) : null;
