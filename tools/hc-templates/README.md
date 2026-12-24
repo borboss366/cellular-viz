@@ -28,6 +28,16 @@ and the task names the job (describe a reference, or draw style
 frames), the folder under `out/` for the results, and the address
 to report to.
 
+`carbon.md` builds one three.js scene on Gemini 4 Carbon, and only
+when the user names Carbon in his prompt (24 Dec; the rules are in
+`docs/AGENT_MAC_BUILDERS.md`, "Head and workers"). It is installed the
+same way, with `command: REPLACE-ME`; the installed command is the
+reviewer's line with only the model changed to Carbon's. It commits on
+its branch and does not push: the head checks the work and opens the
+pull request. A head starts it with
+
+    hc run --bg --name <scene> --cwd <its worktree> carbon "<task>"
+
 A reference for job A is a folder of frames. They come from
 `tools/fetch-reference.sh <link> <scene>` (the user's decision of
 11 Dec: a tool fetches, so he does not have to), or from files the

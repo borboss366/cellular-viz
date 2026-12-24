@@ -102,6 +102,14 @@ in `docs/`. The box tests everything you write.
   them race.
 - State lives in the repo and the pull requests, not in a session. A
   new session must be able to continue from them alone.
+- **Carbon** (the `carbon` template, Gemini 4 Carbon) builds only when
+  the user names it in that prompt ("use carbon"). Otherwise workers
+  are Claude, and the head never picks or suggests a switch by itself.
+  If Carbon cannot start or hits its quota, stop and tell the user; do
+  not build it with Claude instead. The head checks the work and opens
+  the pull request, which says "Built by Gemini 4 Carbon". Its
+  independent review is done by a Claude worker with the code-review
+  skill, not the Gemini reviewer.
 
 ### A worker is a terminal the user can see
 
