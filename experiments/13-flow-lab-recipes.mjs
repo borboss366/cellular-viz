@@ -12,7 +12,10 @@ import * as SET from './13-flow-lab-set.mjs';
 export const BASE = { viscosity: 0, curl: 6, dissipation: 0.15, velDissipation: 0.02, pressureIters: 120, splatRadius: 0.35, noiseScale: 2.5, octaves: 3, wind: 0, seed: 1, exposure: 0, tone: 0, srcGain: 1, mixFade: 0 };
 export const PRESETS = {
   vortex: { name: 'vortex', engine: 'fluid',
-    forces: [{ type: 'inflow', U: 'strouhal', lock: 0.15 }], obstacles: [{ x: 0.2, y: 0.5, r: 0.07 }],
+    // lock 0.6, was 0.15 (the user, 24 Dec, #578): with steps sized to the frame the step changes with tempo, and at the
+    // box's adaptive 20-25 solver iterations the natural wake jumps to a faster mode near h 0.8-0.9 (120 BPM's step is
+    // 0.83); 0.15 cannot pull it back onto the beat, 0.6 holds it within 1.4 % at 20-40 iterations, 90-174 BPM
+    forces: [{ type: 'inflow', U: 'strouhal', lock: 0.6 }], obstacles: [{ x: 0.2, y: 0.5, r: 0.07 }],
     sources: [{ x: 0.2, y: 0.5 + 0.075, r: 0.012, c: 0, rate: 3 }, { x: 0.2, y: 0.5 - 0.075, r: 0.012, c: 1, rate: 3 },
               { x: 0.02, y: 0.3, r: 0.006, c: 2, rate: 1.2 }, { x: 0.02, y: 0.7, r: 0.006, c: 2, rate: 1.2 }],
     // the user's audition (1 Dec): the base flow was near-black (the sources' dye swept out in ~2 s); srcGain puts

@@ -13,6 +13,8 @@
 //  3. Swirl rate: vortex recipe, ?probe=1, at 90 / 120 / 150 BPM. My own sideways-velocity samples
 //     3 diameters behind the post, frequency by zero crossings and by a direct Fourier scan.
 //     Expected f = BPM/120 Hz (one vortex per beat, St = 0.2). Pass: within 10 %.
+//     The natural row (lock off) runs at a forced 40 solver iterations, the adaptive count's beside it (#578); the
+//     measure itself is qa/check-13-shed.mjs, which tools/flow-lab-shed.mjs runs on the Mac's stepped clock.
 //  4. Sync from __qa.events (≤ 40 ms), 🎲 + morph smoke test, fps (vsync p95, frames > 20 ms) for all
 //     six recipes at 1080p, 1440p, 4K, page alive (simTime moves), errors.
 import { chromium } from 'playwright';
@@ -21,6 +23,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { SHED } from './check-13-shed.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
@@ -110,32 +113,22 @@ for (const [pre, conserve] of [['plume', 0], ['kh', 0], ['ink', 0], ['curl', 0],
   await page.close();
 }
 // ---- 3. vortex shedding vs BPM (ddb3d49+: fixed flow on a tempo-scaled sim clock; fNat from __qa.calibrate()) ----
-const SHED = async () => {
-  const { F, st, settings } = __qa.flow;
-  const c = st.cur.obstacles[0], d = 2 * c.r * F.simH / F.simW, s = [];
-  const tReal0 = performance.now(), tSim0 = __qa.simTime;
-  await new Promise(done => { const f = () => { s.push({ t: performance.now() / 1000, ts: __qa.simTime, v: __qa.probe(c.x + 3 * d, c.y).v }); if (performance.now() - tReal0 < 60000) requestAnimationFrame(f); else done(); }; requestAnimationFrame(f); });
-  const mean = s.reduce((a, p) => a + p.v, 0) / s.length;
-  const zc = key => { const ups = []; for (let i = 1; i < s.length; i++) if (s[i - 1].v < mean && s[i].v >= mean) ups.push(s[i - 1][key] + (mean - s[i - 1].v) / (s[i].v - s[i - 1].v) * (s[i][key] - s[i - 1][key])); return ups.length > 2 ? (ups.length - 1) / (ups.at(-1) - ups[0]) : null; };
-  const fz = zc('t'), fzs = zc('ts');
-  let best = 0, fft = null;
-  for (let f = 0.2; f <= 4; f += 0.005) { let re = 0, im = 0; for (let i = 1; i < s.length; i++) { const w = s[i].t - s[i - 1].t, a = 2 * Math.PI * f * s[i].t; re += (s[i].v - mean) * Math.cos(a) * w; im += (s[i].v - mean) * Math.sin(a) * w; } const p = re * re + im * im; if (p > best) { best = p; fft = f; } }
-  const amp = Math.sqrt(s.reduce((a, p) => a + (p.v - mean) ** 2, 0) / s.length), S = __qa.strouhal, dc = S.d;
-  return { expected: settings.bpm / 120, zeroCross: fz && +fz.toFixed(3), simHz: fzs && +fzs.toFixed(3), fourier: +fft.toFixed(3), page: __qa.sheddingHz() && +__qa.sheddingHz().toFixed(3),
-    Ureal: +S.Ureal.toFixed(1), stReal: fz && +(fz * dc / S.Ureal).toFixed(4), stSim: fzs && +(fzs * dc / S.U).toFixed(4), amp: +amp.toFixed(2), fNat: settings.fNat,
-    simPerReal: +((__qa.simTime - tSim0) / ((performance.now() - tReal0) / 1000)).toFixed(3) };
-};
 {
   const page = await open('recipe=vortex&probe=1&bpm=120&conserve=0&lock=0');
   res.calibrate = await page.evaluate(async () => { const before = __qa.flow.settings.fNat; await new Promise(r => setTimeout(r, 22000)); return { before, ...__qa.calibrate() }; });
   await page.close();
 }
 const fNat = null;   // f73683a+: judge the shipped default; calibrate() only reported
-res.shed = {}; res.shedLock = {};
-for (const [lock, bpm] of [[0, 90], [0, 120], [0, 150], [1, 90], [1, 120], [1, 150]]) {
-  const page = await open(`recipe=vortex&probe=1&bpm=${bpm}&conserve=0${lock ? '' : '&lock=0'}${fNat ? '&fNat=' + fNat : ''}`);
+// the natural row (lock off) is judged at a forced 40 solver iterations (the user, 24 Dec, #578): with steps sized to
+// the frame the step changes with tempo, and at the box's adaptive 20-25 iterations the natural wake jumps to a faster
+// mode near h 0.8-0.9 (hitch4); at 40 its shedding barely moves with the step. The adaptive count's numbers are reported
+// beside it. The art mode (lock on) is judged as shipped, adaptive.
+const FORCED = '&adaptive=0&pressureIters=40';
+res.shed = {}; res.shedAuto = {}; res.shedLock = {};
+for (const [key, bpm] of [['shed', 90], ['shed', 120], ['shed', 150], ['shedAuto', 90], ['shedAuto', 120], ['shedAuto', 150], ['shedLock', 90], ['shedLock', 120], ['shedLock', 150]]) {
+  const page = await open(`recipe=vortex&probe=1&bpm=${bpm}&conserve=0${key === 'shedLock' ? '' : '&lock=0'}${key === 'shed' ? FORCED : ''}${fNat ? '&fNat=' + fNat : ''}`);
   await page.waitForTimeout(12000);
-  (lock ? res.shedLock : res.shed)[bpm] = await page.evaluate(`(${SHED.toString()})()`);
+  res[key][bpm] = { ...await page.evaluate(`(${SHED.toString()})()`), iters: await page.evaluate(() => __qa.iters) };
   await page.close();
 }
 // ---- 4. sync, 🎲 + morph ----
@@ -194,7 +187,7 @@ const ok = v => v ? '✅' : '❌', pct = x => (x * 100).toFixed(2) + ' %';
 fs.writeFileSync(path.join(dir, 'check.md'), `# 13 Flow Lab check · ${stamp}\n\n| check | result | detail |\n|---|---|---|\n` +
   `| divergence left, as shipped (adaptive) — reported only | ℹ️ | ${['kh', 'plume', 'ink', 'curl'].map(k => { const o = res.div[k]; return `${k}: ${pct(o.auto.ratio)} (worst ${pct(o.auto.worstRatio)}, ${o.auto.iters} it) · fixed 40 ${pct(o['40'].ratio)} · 120 ${pct(o['120'].ratio)}`; }).join(' · ')} |\n` +
   `| divergence left, vortex/rocks — split far / near obstacle / near open edge (reported only) | ℹ️ | ${['vortex', 'rocks'].map(k => { const o = res.div[k]; return `${k}: all ${pct(o.auto.ratio)} (worst ${pct(o.auto.worstRatio)}, ${o.auto.iters} it): far ${pct(o.auto.far)}, obstacle ${pct(o.auto.obstacle)}, edge ${o.auto.edge == null ? '–' : pct(o.auto.edge)} · fixed 120: far ${pct(o['120'].far)}, obstacle ${pct(o['120'].obstacle)}, edge ${o['120'].edge == null ? '–' : pct(o['120'].edge)}`; }).join(' · ')} |\n` +  `| dye kept in a closed box, raw (?conserve=0, sources and hit splats off), |drift| ≤ 5 % per 10 s — vortex/rocks are open (dye exits by design) | ${ok(pass.dyeKept)} | ${Object.entries(res.mass).map(([k, m]) => `${k}: ${pct(m.drift)} in ${m.secs.toFixed(0)} s (${pct(m.per10s)}/10 s, page log ${m.pageDrift === null ? '–' : pct(m.pageDrift)})`).join(' · ')} |\n` +
-  `| natural St steady ±10 % across 90/120/150 BPM (?lock=0, real clock) | ${ok(pass.shedding)} | calibrate(): fNat ${res.calibrate?.before} → ${res.calibrate?.fNat} · ${Object.entries(res.shed).map(([b, s]) => `${b} BPM: ${s.zeroCross} Hz real (Fourier ${s.fourier}), St ${s.stReal} (sim ${s.stSim}), amp ${s.amp}`).join(' · ')} |\n` +
+  `| natural St steady ±10 % across 90/120/150 BPM (?lock=0, real clock, forced 40 iterations: the adaptive count puts the wake in a faster mode near step 0.8-0.9, #578) | ${ok(pass.shedding)} | calibrate(): fNat ${res.calibrate?.before} → ${res.calibrate?.fNat} · ${Object.entries(res.shed).map(([b, s]) => `${b} BPM: ${s.zeroCross} Hz real (Fourier ${s.fourier}), St ${s.stReal} (sim ${s.stSim}), amp ${s.amp}`).join(' · ')} · adaptive, reported only: ${Object.entries(res.shedAuto).map(([b, s]) => `${b} BPM: St ${s.stReal}, ${s.iters} it`).join(' · ')} |\n` +
   `| art mode (lock on): swirl on the beat, BPM/120 ±5 % | ${ok(pass.lockOnBeat)} | ${Object.entries(res.shedLock).map(([b, s]) => `${b} BPM: want ${s.expected.toFixed(3)}, got ${s.zeroCross} (Fourier ${s.fourier}), wake amp ${s.amp}`).join(' · ')} |\n` +
   `| sync from __qa.events (≤ 40 ms) | ${ok(pass.sync)} | ${Object.entries(res.sync).map(([k, v]) => `${k} ${v.median} ms (n ${v.n})`).join(' · ')} |\n` +
   `| 🎲 then morph finishes, no NaN | ${ok(pass.morph)} | ${res.morph.before.preset} → ${res.morph.during.morphing} (${(res.morph.during.m * 100).toFixed(0)} % at 4 s) → ${res.morph.after.preset} |\n` +

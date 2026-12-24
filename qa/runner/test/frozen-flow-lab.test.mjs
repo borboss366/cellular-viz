@@ -113,8 +113,10 @@ const framesSame = {};
 // The cases on vortex's sim clock (BPM/120/fNat, not 1): since the hitch's fix (#523, the user's ruling of 23 Dec) their
 // steps are sized to the frame, 0.83 x dtSim at 120 BPM where the old page took whole ones, so they left the old page's
 // record. They are held to the hosted scene's own record alone, and must differ from the page's (the red-check that the
-// fix reached them); the morph to vortex draws the page's frames until it lands (MORPH_AT + 4 bars of 120 frames).
-const LEFT_PAGE = { 'vortex': FROM_FRAME, 'entry Flow Lab vortex': FROM_FRAME, 'morph ink->vortex': MORPH_AT + 4 * 120 };
+// fix reached them). The morph to vortex blends vortex's forces in from the morph's start (MORPH_AT), its wake lock
+// with them: since vortex's lock went from 0.15 to 0.6 (the user, 24 Dec, #578) the morph leaves the page's record
+// there, where with the old lock it drew the page's frames until it landed (MORPH_AT + 4 bars of 120 frames).
+const LEFT_PAGE = { 'vortex': FROM_FRAME, 'entry Flow Lab vortex': FROM_FRAME, 'morph ink->vortex': MORPH_AT };
 const leftPage = {};
 
 for (const c of ALL) {

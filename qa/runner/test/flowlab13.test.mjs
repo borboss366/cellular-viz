@@ -489,7 +489,13 @@ test('flowlab13 page: kh, ink and vortex recipes unchanged (the look is not part
     const now = of(await load({ search: `?recipe=${p}` })), old = of(loadPage(before, { search: `?preset=${p}`, matchRandom: true }));
     for (const [k, v] of Object.entries(AUDITION)) { assert.equal(now.params[k], v[p], `${p}: ${k}`); assert.equal(now.recipe.params[k], v[p], `${p}: ${k} in the recipe`); }
     assert.deepEqual(strip(now.params), old.params, `${p}: params as before`);
-    assert.deepEqual({ ...now.recipe, params: strip(now.recipe.params) }, old.recipe, `${p}: the whole recipe as before`);
+    // vortex's wake lock 0.15 -> 0.6, on purpose (the user, 24 Dec, #578: steps sized to the frame need the stronger lock)
+    let forces = now.recipe.forces;
+    if (p === 'vortex') {
+      assert.equal(old.recipe.forces[0].lock, 0.15, 'vortex: the old page locks at 0.15'); assert.equal(forces[0].lock, 0.6, 'vortex: the lock 0.6');
+      forces = forces.map((f, i) => (i === 0 ? { ...f, lock: old.recipe.forces[0].lock } : f));
+    }
+    assert.deepEqual({ ...now.recipe, forces, params: strip(now.recipe.params) }, old.recipe, `${p}: the whole recipe as before`);
   }
 });
 
