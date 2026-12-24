@@ -1,0 +1,448 @@
+{
+  "version": 1,
+  "id": "45-zeta-canyon",
+  "page": "scene",
+  "note": "45 Zeta Canyon, on the scene host: scene.html?s=45-zeta-canyon, knobs beat 1, flight 2, ring height 3, colour turn 4 (camera height is the fourth range: ?camHeight=). The canyon of 11-riemann-show.html (the old page is not touched): a drone down the valley of log|zeta|, a zero under the camera on every downbeat, rings rolling out of the pits on the beat. The box has no controller: the variants set the ranges through ?speed= / ?ringHeight= / ?colourTurn= / ?camHeight=, both ends of each. qadebug (?qaDebug=1) runs the scene's qa pass every frame (a second canyon draw read back: slow, so its frame time is not the scene's): the holes the old page's march left (the black streaks), counted where they would show. The white hills are the clip gate. Half render scale by default (960x540 at 1080p). Shared passes: the defaults only (g1); the default pass is off because scene.html with no ?s= is not a scene. No testSet entry: the user sees the strip first.",
+  "params": {
+    "s": "45-zeta-canyon",
+    "capture": "1",
+    "labels": "0",
+    "seed": "1",
+    "beatKnob": "1",
+    "speedKnob": "2",
+    "ringHeightKnob": "3",
+    "colourTurnKnob": "4"
+  },
+  "knobs": [
+    "speed",
+    "ringHeight",
+    "colourTurn",
+    "camHeight"
+  ],
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "g1",
+      "params": {}
+    },
+    {
+      "name": "g0",
+      "params": {
+        "beatGain": 0
+      }
+    },
+    {
+      "name": "g3",
+      "params": {
+        "beatGain": 3
+      }
+    },
+    {
+      "name": "nobeat",
+      "params": {
+        "qaConfidence": 0
+      }
+    },
+    {
+      "name": "speed0",
+      "params": {
+        "speed": 0
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "speed1",
+      "params": {
+        "speed": 1
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "ringHeight0",
+      "params": {
+        "ringHeight": 0
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "ringHeight1",
+      "params": {
+        "ringHeight": 1
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "colourTurn0",
+      "params": {
+        "colourTurn": 0
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "colourTurn1",
+      "params": {
+        "colourTurn": 1
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "camHeight0",
+      "params": {
+        "camHeight": 0
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "camHeight1",
+      "params": {
+        "camHeight": 1
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "qadebug",
+      "params": {
+        "qaDebug": 1
+      }
+    }
+  ],
+  "values": {
+    "g": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
+    "w": "__qa.canyon && Number.isFinite(__qa.canyon.w) ? __qa.canyon.w : -1",
+    "events": "__qa.canyon && Number.isFinite(__qa.canyon.events) ? __qa.canyon.events : -1",
+    "rate": "__qa.canyon && Number.isFinite(__qa.canyon.rate) ? __qa.canyon.rate : -1",
+    "lift": "__qa.canyon && Number.isFinite(__qa.canyon.lift) ? __qa.canyon.lift : -1",
+    "camY": "__qa.canyon && Number.isFinite(__qa.canyon.camY) ? __qa.canyon.camY : -1",
+    "kick": "__qa.canyon && Number.isFinite(__qa.canyon.kick) ? __qa.canyon.kick : -1",
+    "jumps": "__qa.canyon && Number.isFinite(__qa.canyon.jumps) ? __qa.canyon.jumps : -1",
+    "zeros": "__qa.canyon && Number.isFinite(__qa.canyon.zeros) ? __qa.canyon.zeros : -1",
+    "renderW": "__qa.canyon && __qa.canyon.render ? __qa.canyon.render[0] : -1",
+    "holesShown": "__qa.canyon && __qa.canyon.debug && __qa.canyon.debug.worst && __qa.canyon.debug.worst.holesWhy ? __qa.canyon.debug.worst.holesWhy.up : (__qa.canyon && __qa.canyon.debug && __qa.canyon.debug.worst ? 0 : -1)",
+    "holesFar": "__qa.canyon && __qa.canyon.debug && __qa.canyon.debug.worst && __qa.canyon.debug.worst.holesWhy ? __qa.canyon.debug.worst.holesWhy.far : -1",
+    "ranOut": "__qa.canyon && __qa.canyon.debug && __qa.canyon.debug.worst ? __qa.canyon.debug.worst.ranOut : -1",
+    "debugFrames": "__qa.canyon && __qa.canyon.debug ? __qa.canyon.debug.frames : -1",
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.capture",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "speed0",
+        "speed1",
+        "ringHeight0",
+        "ringHeight1",
+        "colourTurn0",
+        "colourTurn1",
+        "camHeight0",
+        "camHeight1",
+        "qadebug"
+      ],
+      "name": "capture=1: the capture layout is on"
+    },
+    {
+      "metric": "value.zeros",
+      "equals": 64,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "speed0",
+        "speed1",
+        "ringHeight0",
+        "ringHeight1",
+        "colourTurn0",
+        "colourTurn1",
+        "camHeight0",
+        "camHeight1",
+        "qadebug"
+      ],
+      "name": "the zeros up to t = 170 (the terrain is baked that far)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 0,
+      "variant": "g0",
+      "name": "?beatGain=0: g 0"
+    },
+    {
+      "metric": "value.g",
+      "equals": 3,
+      "variant": "g3",
+      "name": "?beatGain=3: g 3 (the top of the beat knob)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "nobeat",
+        "speed0",
+        "speed1",
+        "ringHeight0",
+        "ringHeight1",
+        "colourTurn0",
+        "colourTurn1",
+        "camHeight0",
+        "camHeight1",
+        "qadebug"
+      ],
+      "name": "no beat knob turned: g 1"
+    },
+    {
+      "metric": "value.w",
+      "min": 0.95,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "speed0",
+        "speed1",
+        "ringHeight0",
+        "ringHeight1",
+        "colourTurn0",
+        "colourTurn1",
+        "camHeight0",
+        "camHeight1",
+        "qadebug"
+      ],
+      "name": "the metronome: the beat path (weight 1)"
+    },
+    {
+      "metric": "value.w",
+      "max": 0.05,
+      "variant": "nobeat",
+      "name": "?qaConfidence=0: no-beat mode (beat weight 0)"
+    },
+    {
+      "metric": "value.events",
+      "min": 3,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "speed0",
+        "ringHeight0",
+        "ringHeight1",
+        "colourTurn0",
+        "colourTurn1",
+        "camHeight0",
+        "camHeight1",
+        "qadebug"
+      ],
+      "name": "a zero under the camera on every downbeat (8 s at 120 bpm: 4 bars)"
+    },
+    {
+      "metric": "value.events",
+      "min": 7,
+      "variant": "speed1",
+      "name": "flight 1: a zero on every half bar too"
+    },
+    {
+      "metric": "value.rate",
+      "equals": 2,
+      "variant": "speed1",
+      "name": "flight 1: two zeros a bar"
+    },
+    {
+      "metric": "value.rate",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "speed0",
+        "ringHeight0",
+        "ringHeight1",
+        "colourTurn0",
+        "colourTurn1",
+        "camHeight0",
+        "camHeight1",
+        "qadebug"
+      ],
+      "name": "flight untouched: one zero a bar"
+    },
+    {
+      "metric": "value.lift",
+      "equals": 0,
+      "variant": "ringHeight0",
+      "name": "ring height 0: the rings lift nothing"
+    },
+    {
+      "metric": "value.lift",
+      "equals": 0.64,
+      "variant": "ringHeight1",
+      "name": "ring height 1: lift 0.64"
+    },
+    {
+      "metric": "value.lift",
+      "equals": 0.32,
+      "variant": "g1",
+      "name": "ring height untouched: the old page's lift 0.32"
+    },
+    {
+      "metric": "value.camY",
+      "equals": 2.4,
+      "variant": "camHeight0",
+      "name": "camera height 0: 2.4"
+    },
+    {
+      "metric": "value.camY",
+      "equals": 6.4,
+      "variant": "camHeight1",
+      "name": "camera height 1: 6.4"
+    },
+    {
+      "metric": "value.camY",
+      "equals": 3.2,
+      "variant": "g1",
+      "name": "camera height untouched: the old page's 3.2"
+    },
+    {
+      "metric": "value.kick",
+      "equals": 0,
+      "variant": "g0",
+      "name": "g 0: no kick reaches the picture"
+    },
+    {
+      "metric": "value.jumps",
+      "equals": 0,
+      "variant": [
+        "g1"
+      ],
+      "name": "no clock jump in plain play"
+    },
+    {
+      "metric": "value.renderW",
+      "equals": 960,
+      "variant": "g1",
+      "name": "half render scale at 1080p (960 wide)"
+    },
+    {
+      "metric": "value.debugFrames",
+      "min": 60,
+      "variant": "qadebug",
+      "name": "the qa pass ran"
+    },
+    {
+      "metric": "value.holesShown",
+      "equals": 0,
+      "variant": "qadebug",
+      "name": "no black streaks: no hole in the ground that shows (the old page: up to 4156 a frame)"
+    },
+    {
+      "metric": "value.holesFar",
+      "max": 100000,
+      "report": true,
+      "variant": "qadebug",
+      "name": "holes past the far end (the ground there has faded to the sky colour)"
+    },
+    {
+      "metric": "value.ranOut",
+      "max": 1000000,
+      "report": true,
+      "variant": "qadebug",
+      "name": "rays out of steps, taken as ground (worst frame)"
+    },
+    {
+      "metric": "clip",
+      "max": 1,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "speed0",
+        "speed1",
+        "ringHeight0",
+        "ringHeight1",
+        "colourTurn0",
+        "colourTurn1",
+        "camHeight0",
+        "camHeight1"
+      ],
+      "name": "no white hills: at most 1 % clipped pixels (the old page: 30 % at its whitest)"
+    },
+    {
+      "metric": "lum.mean",
+      "max": 25,
+      "report": true,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "speed0",
+        "speed1",
+        "ringHeight0",
+        "ringHeight1",
+        "colourTurn0",
+        "colourTurn1",
+        "camHeight0",
+        "camHeight1"
+      ],
+      "name": "mean luminance (% of white), reported"
+    },
+    {
+      "metric": "lum.max",
+      "max": 25,
+      "report": true,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "speed0",
+        "speed1",
+        "ringHeight0",
+        "ringHeight1",
+        "colourTurn0",
+        "colourTurn1",
+        "camHeight0",
+        "camHeight1"
+      ],
+      "name": "brightest sampled frame (% of white), reported"
+    },
+    {
+      "metric": "fps.p05",
+      "min": 55,
+      "report": true,
+      "variant": "g1",
+      "name": "holds 60 fps alone at 1080p"
+    },
+    {
+      "metric": "frameMs.p95",
+      "max": 16.7,
+      "report": true,
+      "variant": "g1",
+      "name": "p95 frame time at 1080p"
+    }
+  ],
+  "shared": {
+    "variants": [
+      "g1"
+    ],
+    "default": false
+  },
+  "record": {
+    "stills": 1
+  },
+  "debug": {
+    "console": true
+  }
+}
