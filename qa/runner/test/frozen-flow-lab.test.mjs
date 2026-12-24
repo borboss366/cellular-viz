@@ -44,6 +44,7 @@ import { createRequire } from 'node:module';
 import { frozen, hash } from './frozen-lib.mjs';
 import { PAGE, SCENE, FRAMES, MORPH_AT, CASES, ENTRIES, FROM_FRAME } from './flow-lab-proof-lib.mjs';
 import { runPage, splitModuleScript, SCHEDULES } from './flow-lab-run-lib.mjs';   // the run itself (moved there for tools/flow-lab-steps.mjs)
+import * as SET from '../../../experiments/13-flow-lab-set.mjs';   // simRate, for the hitch tests
 
 const require = createRequire(import.meta.url);
 const EXP = new URL('../../../experiments/', import.meta.url);
@@ -199,7 +200,7 @@ test('Flow Lab on the host (node): a stray Math.random in a module is caught (re
 // a plain one, the tempos of an evening at 60 Hz; uneven frames (a wobble and a missed vsync); speed at its top, where
 // no step may pass 2 x dtSim (13-flow-lab-set.mjs STEPS.MAX_H) and the frame takes two.
 const HITCH = { BPMS: [100, 120, 124, 128, 140, 174], FRAMES: 150, WARM: 30, TOL: 1e-9 };
-const clockRate = fl => (fl.st.cur.forces.some(f => f.U === 'strouhal') ? 1 / fl.settings.fNat / fl.st.C.kU : 1) * fl.settings.bpm / 120;
+const clockRate = fl => SET.simRate(fl.settings.bpm, fl.settings.fNat, fl.st.C.kU, fl.st.cur.forces.some(f => f.U === 'strouhal'));
 async function hitchRows(recipe, bpm, { sched = null, frameMs: given = null, extra = '' } = {}) {
   const rows = [], ms = sched ? SCHEDULES[sched]() : given, times = [];
   const frameMs = ms && (i => (times[i] ??= ms(i)));   // a schedule is a sequence: one time per frame, read twice

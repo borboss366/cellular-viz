@@ -12,10 +12,14 @@
 // what each is).
 // The first 60 frames are left out (Play, the clock starting).
 //
-// Per row: the step counts, frames with 2 steps, hitches (a frame whose advance is off what it owed by 25 % or more,
-// a frozen or doubled frame: ±1) per second, the worst such error, sim time dropped, the largest carry (sim time owed
-// but not yet stepped, in steps of dtSim), and each step's size h x P in dtSim (min .. max).
+// Per row, as tools/flow-lab-steps-summary.mjs sums it (frame-time.mjs --steps sums Chrome's frames the same way): the
+// step counts, frames with 2 steps, hitches (a frame whose advance is off what it owed by 25 % or more, a frozen or
+// doubled frame: ±1) per second, the worst such error, sim time dropped, the largest carry (sim time owed but not yet
+// stepped, in steps of dtSim), and each step's size h x P in dtSim (min .. max). The sim clock's rate is the scene's
+// own, 13-flow-lab-set.mjs simRate.
 import { runPage, SCHEDULES as SCHED } from '../qa/runner/test/flow-lab-run-lib.mjs';
+import { summarise, frameDt } from './flow-lab-steps-summary.mjs';
+import { simRate } from '../experiments/13-flow-lab-set.mjs';
 import fs from 'node:fs';
 
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
@@ -26,7 +30,7 @@ const SCHEDS = list('scheds', '60,wobble,drop,59.94');
 for (const k of SCHEDS) if (!SCHED[k]) { console.error(`no schedule "${k}": ${Object.keys(SCHED).join(', ')}`); process.exit(2); }
 const FRAMES = +arg('frames', '600');
 const WIND = arg('wind', null), SPEED = arg('speed', null);
-const WARM = 60, HITCH = 0.25;
+const WARM = 60;
 
 const controls = [WIND !== null && `wind:${WIND}`, SPEED !== null && `speed:${SPEED}`].filter(Boolean).join(',');
 async function run(recipe, bpm, sched) {
@@ -37,25 +41,13 @@ async function run(recipe, bpm, sched) {
     frames: FRAMES, frameMs,
     trace: (qa, i) => {
       const fl = qa.flow, st = fl.st, T = fl.settings;
-      const rate = (st.cur.forces.some(f => f.U === 'strouhal') ? 1 / T.fNat / st.C.kU : 1) * T.bpm / 120;
-      const dt = Math.min(1 / 30, Math.max(1 / 240, frameMs(i) / 1000));
-      if (last !== null && i > WARM) rows.push({ steps: qa.stepsLast, adv: qa.simTime - last.sim, want: dt * rate * st.C.P, dropped: (qa.droppedSimTime || 0) - last.dropped, carry: (st.simAcc || 0) / T.dtSim, dtSim: T.dtSim, P: st.C.P, rate });
+      const rate = simRate(T.bpm, T.fNat, st.C.kU, st.cur.forces.some(f => f.U === 'strouhal'));
+      if (last !== null && i > WARM) rows.push({ steps: qa.stepsLast, adv: qa.simTime - last.sim, owed: frameDt(frameMs(i)) * rate * st.C.P, dropped: (qa.droppedSimTime || 0) - last.dropped, carry: (st.simAcc || 0) / T.dtSim, dtSim: T.dtSim, P: st.C.P, rate });
       last = { sim: qa.simTime, dropped: qa.droppedSimTime || 0 };
     },
   });
   if (r.errors.length || r.consoleErrors.length) throw new Error(`${recipe} ${bpm} ${sched}: ${JSON.stringify([...r.errors, ...r.consoleErrors])}`);
-  const steps = {}, hs = [];
-  let hitches = 0, worst = 0, dropped = 0, carry = 0;
-  for (const x of rows) {
-    steps[x.steps] = (steps[x.steps] || 0) + 1;
-    const e = Math.abs(x.adv / x.want - 1);
-    if (e >= HITCH) hitches++;
-    worst = Math.max(worst, e); dropped += x.dropped; carry = Math.max(carry, x.carry);
-    if (x.steps) hs.push(x.adv / x.steps / x.dtSim);
-  }
-  const s = rows.length / 60;
-  return { recipe, bpm, sched, wind: WIND, speed: SPEED, rate: rows[0].rate, P: rows[0].P, frames: rows.length, steps, two: steps[2] || 0,
-    hitchPerS: hitches / s, worst, droppedS: dropped, carryMax: carry, hMin: Math.min(...hs), hMax: Math.max(...hs) };
+  return { recipe, bpm, sched, wind: WIND, speed: SPEED, rate: rows[0].rate, P: rows[0].P, ...summarise(rows) };
 }
 
 const out = [];

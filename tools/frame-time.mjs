@@ -22,6 +22,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { intervalsOf, stepsLine } from './flow-lab-steps-summary.mjs';
 
 const CHROME = process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'experiments');
@@ -98,25 +99,17 @@ async function open(page) {
 const MEASURE = s => `new Promise(res => { const iv = []; let last = 0; const end = performance.now() + ${s * 1000};
   const step = t => { if (last) iv.push(t - last); last = t; if (t < end) requestAnimationFrame(step); else res(iv); };
   requestAnimationFrame(step); })`;
-// --steps: per rAF [t, steps, simTime, dropped, owed per second (rate x P), dtSim, P], Flow Lab's __qa (null elsewhere)
-const STEPS = s => `new Promise(res => { const out = []; const end = performance.now() + ${s * 1000};
+// --steps: per rAF [t, steps, simTime, dropped, owed per second (rate x P), dtSim, carry] from Flow Lab's __qa.flow, or
+// [t, null, ...] on a frame without it (any other page, or one before the scene is up): the intervals come from every
+// rAF either way (flow-lab-steps-summary.mjs). The rate is the scene's own simRate: the page imports
+// 13-flow-lab-set.mjs from the folder this script serves.
+const STEPS = s => `import('./13-flow-lab-set.mjs').catch(() => null).then(SET => new Promise(res => { const out = []; const end = performance.now() + ${s * 1000};
   const step = t => { const q = window.__qa, fl = q && q.flow;
-    if (fl) { const st = fl.st, T = fl.settings, rate = (st.cur.forces.some(f => f.U === 'strouhal') ? 1 / T.fNat / st.C.kU : 1) * T.bpm / 120;
-      out.push([t, q.stepsLast, q.simTime, q.droppedSimTime || 0, rate * st.C.P, T.dtSim, st.C.P]); }
-    if (t < end) requestAnimationFrame(step); else res(out.length ? out : null); };
-  requestAnimationFrame(step); })`;
-function stepsLine(rows) {
-  if (!rows || rows.length < 2) return '  steps: no Flow Lab __qa.flow on this page';
-  const n = {}, hs = []; let hitch = 0, worst = 0, two = 0;
-  for (let k = 1; k < rows.length; k++) {
-    const [t, s, sim, , owedPerS, dtSim] = rows[k], dt = Math.min(1 / 30, Math.max(1 / 240, (t - rows[k - 1][0]) / 1000));
-    const e = Math.abs((sim - rows[k - 1][2]) / (dt * owedPerS) - 1);
-    n[s] = (n[s] || 0) + 1; if (s === 2) two++; if (e >= 0.25) hitch++; worst = Math.max(worst, e);
-    if (s) hs.push((sim - rows[k - 1][2]) / s / dtSim);
-  }
-  const f = rows.length - 1;
-  return `  steps ${JSON.stringify(n)} · 2-step ${two} of ${f} · hitch ${(hitch / (f / 60)).toFixed(2)}/s · worst ${worst.toFixed(2)} · dropped ${(rows.at(-1)[3] - rows[0][3]).toFixed(3)} s · h x P ${Math.min(...hs).toFixed(4)} .. ${Math.max(...hs).toFixed(4)} x dtSim`;
-}
+    if (fl && SET) { const st = fl.st, T = fl.settings, rate = SET.simRate(T.bpm, T.fNat, st.C.kU, st.cur.forces.some(f => f.U === 'strouhal'));
+      out.push([t, q.stepsLast, q.simTime, q.droppedSimTime || 0, rate * st.C.P, T.dtSim, (st.simAcc || 0) / T.dtSim]); }
+    else out.push([t, null, null, null, null, null, null]);
+    if (t < end) requestAnimationFrame(step); else res(out); };
+  requestAnimationFrame(step); }))`;
 const INFO = `(() => { const c = [...document.querySelectorAll('canvas')].sort((a, b) => b.width * b.height - a.width * a.height)[0];
   const g = document.createElement('canvas').getContext('webgl2'), x = g && g.getExtension('WEBGL_debug_renderer_info');
   return { renderer: x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : (g ? g.getParameter(g.RENDERER) : 'no webgl2'),
@@ -130,17 +123,18 @@ try {
   const runs = await Promise.all(open_.map(async s => {
     const info = await s.evalJs(INFO);
     if (!opt.steps) return { s, info, iv: await s.evalJs(MEASURE(opt.seconds)) };
-    const rows = await s.evalJs(STEPS(opt.seconds));   // one rAF loop: the intervals from its own times
-    return { s, info, rows, iv: (rows || []).slice(1).map((r, k) => r[0] - rows[k][0]) };
+    const samples = await s.evalJs(STEPS(opt.seconds));   // one rAF loop: the intervals from its own times
+    return { s, info, samples, iv: intervalsOf(samples) };
   }));
   console.log(`frame-time: ${new Date().toISOString()} · ${os.cpus()[0].model} · ${opt.size} dpr ${opt.dpr} · warm-up ${opt.warmup} s, measured ${opt.seconds} s · ${pages.length === 1 ? 'alone' : 'B beside A, each its own headless Chrome'}`);
   let bad = false;
-  runs.forEach(({ s, info, iv, rows }, i) => {
+  runs.forEach(({ s, info, iv, samples }, i) => {
     const a = [...iv].sort((x, y) => x - y), over = iv.filter(v => v > 17.5).length, sum = iv.reduce((x, y) => x + y, 0);
     console.log(`${i ? 'A' : 'B'} ${s.page}`);
     console.log(`  renderer ${info.renderer} · canvas ${info.canvas} · dpr ${info.dpr} · __qa.errors ${info.errors}`);
-    console.log(`  rAF interval p50 ${pct(a, 0.5).toFixed(2)} · p95 ${pct(a, 0.95).toFixed(2)} · p99 ${pct(a, 0.99).toFixed(2)} ms · ${over} of ${iv.length} > 17.5 ms (${(100 * over / iv.length).toFixed(1)} %) · ${(1000 * iv.length / sum).toFixed(1)} fps`);
-    if (opt.steps) console.log(stepsLine(rows));
+    if (!iv.length) console.log('  rAF interval: no frames in the window');
+    else console.log(`  rAF interval p50 ${pct(a, 0.5).toFixed(2)} · p95 ${pct(a, 0.95).toFixed(2)} · p99 ${pct(a, 0.99).toFixed(2)} ms · ${over} of ${iv.length} > 17.5 ms (${(100 * over / iv.length).toFixed(1)} %) · ${(1000 * iv.length / sum).toFixed(1)} fps`);
+    if (opt.steps) console.log(stepsLine(samples));
     if (/swiftshader|software|llvmpipe/i.test(info.renderer)) bad = true;
   });
   if (bad) { console.error('refused: a software renderer; these numbers do not measure the GPU'); process.exitCode = 3; }

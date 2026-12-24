@@ -118,6 +118,12 @@ export function tuneStep(iters, ms, B = GPU_BAND) {
   return iters;
 }
 
+// ---------------------------------------------------------------- the sim clock's rate
+// sim-seconds per real second. The plain recipes run at BPM/120; a Strouhal inflow (vortex) at BPM/120/fNat, so its
+// natural shedding fNat (per sim-second) lands on the beat, and at 1/kU of that with wind's inflow kU times as strong,
+// so it still sheds on the beat. The scene's clock (13-flow-lab.mjs) and the hitch's measures use this one.
+export const simRate = (bpm, fNat, kU, strouhal) => (strouhal ? 1 / fNat / kU : 1) * bpm / 120;
+
 // ---------------------------------------------------------------- the steps of a frame (the hitch, #523)
 // The sim clock owes each frame its time x its rate (BPM/120; vortex / fNat / wind's kU). Whole fixed steps of dtSim
 // made the frames beat against the steps: at 60 Hz a frame froze (0 steps) or jumped (2) 60 x |rate - round(rate)|

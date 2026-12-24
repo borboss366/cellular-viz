@@ -135,7 +135,7 @@ export function createScene() {
   // the shedding rate f = St·U/d with f = BPM/120, by Strouhal similarity (13-flow-lab-music.mjs)
   function strouhal() { return MUSIC.strouhal(st.cur, F.simH, settings); }
   // (wind on a Strouhal inflow: the flow k times as strong runs its sim clock 1/k as fast, so it still sheds on the beat)
-  const simRate = () => (st.cur.forces.some(f => f.U === 'strouhal') ? 1 / settings.fNat / st.C.kU : 1) * settings.bpm / 120;
+  const simRate = () => SET.simRate(settings.bpm, settings.fNat, st.C.kU, st.cur.forces.some(f => f.U === 'strouhal'));
 
   function itersNow(params) {
     const cap = Math.max(4, Math.round(params.pressureIters));
