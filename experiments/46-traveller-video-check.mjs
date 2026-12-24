@@ -3,11 +3,13 @@
 // over this checkout's experiments/ (tools/headless-lib.mjs: never the show's port, never ?muted=1, closed on every exit
 // path), on the stepped clock of qa/runner/test/flow-lab-proof-lib.mjs (STEPPER), 120 bpm, seed 1, 960x540 under
 // ?capture=1. The plan OKed by the user 24 Dec, "Take care". Each check prints its numbers; exit 1 when one fails.
-//   feedback   ?qaFx=feedback, camera still, hold on (one map, no cut: the picture changes only by the kick), 2,000
-//              frames at 60 fps and at 120 fps: once a bar, at the same place in it, and at frames 500 and 2,000, __qa.traveller.probe() reads the
-//              route's and the feedback's targets (values / 4 in 8 bits). The feedback is never below the route (its
-//              mean >= 0.99x the route's), never builds up (its brightest <= the route's x 1.5), and settles: from the
-//              fifth bar on, the drawn canvas's mean luma stays within 0.8x .. 1.25x its value at the fifth bar
+//   feedback   ?qaFx=feedback, hold on (one map, no cut), 2,000 frames at 60 fps and at 120 fps, three ways: the camera
+//              still, at its default drift, and at depth 1 with the drift. Once a bar, at the same place in it, and at
+//              frames 500 and 2,000, __qa.traveller.probe() reads the route's and the feedback's targets (values / 4
+//              in 8 bits). The feedback is never below the route (its mean >= 0.99x the route's), never builds up (its
+//              brightest <= the route's x 1.5), and settles: from frame 500 on, the drawn canvas's mean luma stays in
+//              a band of 0.8x .. 1.25x its value at frame 500, widened by the drift's own swing where the camera moves
+//              (measured on the same page with no effect: see the code)
 //   rate       the same 8.25 s of clock (beat 16.5: between kicks) at 60 and at 120 fps, ?qaFx=streaks and ?qaFx=feedback: the canvases' mean luma
 //              within 5 % and the mean of their difference (240x135, luma) under 3 of 255
 //   jump       ?qaFx=feedback: a clock jump of 8 bars (__qaShift) clears the tunnel: the next frame's feedback target
@@ -64,14 +66,12 @@ async function stepTo(page, beat, ms, extra) {
 
 try {
   if (ONLY.includes('feedback')) {
-    console.log('feedback: 2,000 frames, ?qaFx=feedback');
-    for (const fps of [60, 120]) {
-      // under ?capture=1, which presses Play by itself: the hold switch must survive Play's reset (#593 review 1)
-      // camera still (?camera=0): its slow drift alone moves the canvas mean about 20 % over 33 s (seen 25 Dec at 60 fps:
-      // 23.5 -> 18.6 with it, 21.7 -> 20.0 without), which would hide what this measures, the feedback
-      const page = await open({ qaFx: 'feedback', camera: '0' }), ms = 1000 / fps, rows = [], bar = 2 * fps;   // frames a bar at 120 bpm
+    console.log('feedback: 2,000 frames, ?qaFx=feedback; the camera still, at its default drift, and at depth 1 with the drift');
+    // one page, 2,000 frames, hold on (under ?capture=1, which presses Play by itself: the hold must survive Play's
+    // reset, #593 review 1); a probe each bar, plus frame 500 and frame 2,000 exactly, at either rate
+    const run = async (fps, query) => {
+      const page = await open(query), ms = 1000 / fps, rows = [], bar = 2 * fps;   // frames a bar at 120 bpm
       await page.evaluate(`__qa.pressTrigger(4)`);   // the hold switch, through the host (under ?capture=1 there are no buttons)
-      // a probe each bar, plus frame 500 and frame 2,000 exactly: 2,000 frames at either rate
       const at = [...new Set([...Array.from({ length: Math.floor(2000 / bar) }, (_, i) => (i + 1) * bar), 500, 2000])].sort((a, b) => a - b);
       for (let i = 0, done = 0; i < at.length; done = at[i++]) {
         const f = at[i], r = await page.evaluate(STEP(f - done, ms, `{ probe: __qa.traveller.probe(), canvas: ${READ(false)}, hold: __qa.traveller.hold }`));
@@ -80,15 +80,28 @@ try {
         rows.push({ f, ...r.x });
       }
       await page.close();
-      const at500 = rows.find(r => r.f === 500).canvas.mean, later = rows.filter(r => r.f >= 500).map(r => r.canvas.mean);
       if (rows[rows.length - 1].f !== 2000) fail(`${fps} fps: stopped at frame ${rows[rows.length - 1].f}`);
-      const under = rows.filter(r => r.probe.feedback.mean < r.probe.route.mean * 0.99), over = rows.filter(r => r.probe.feedback.max > r.probe.route.max * 1.5 + 4 / 255);
-      const lo = Math.min(...later), hi = Math.max(...later);
-      console.log(`  ${fps} fps, frame:mean luma ${rows.map(r => `${r.f}:${r.canvas.mean.toFixed(1)}`).join(' ')}`);
-      console.log(`  ${fps} fps: canvas mean luma ${lo.toFixed(2)}..${hi.toFixed(2)} from frame 500 to 2,000 (frame 500: ${at500.toFixed(2)}; ${rows.length} probes, last at frame ${rows[rows.length - 1].f}); feedback mean / route mean ${Math.min(...rows.map(r => r.probe.feedback.mean / r.probe.route.mean)).toFixed(2)}..${Math.max(...rows.map(r => r.probe.feedback.mean / r.probe.route.mean)).toFixed(2)}; brightest feedback / route ${Math.max(...rows.map(r => r.probe.feedback.max / r.probe.route.max)).toFixed(2)}`);
-      ok(!under.length, `${fps} fps: never below the route (${under.length} of ${rows.length} probes under)`);
-      ok(!over.length, `${fps} fps: never builds up (${over.length} of ${rows.length} probes over 1.5x the route's brightest)`);
-      ok(lo >= 0.8 * at500 && hi <= 1.25 * at500, `${fps} fps: the canvas holds between 0.8x and 1.25x frame 500's mean luma`);
+      return rows;
+    };
+    const span = rows => { const v = rows.filter(r => r.f >= 500).map(r => r.canvas.mean); return [Math.min(...v), Math.max(...v)]; };
+    for (const fps of [60, 120]) {
+      // the drift's own swing: the same page with no effect (?qaFx=none), the same seed, clock and camera. It sets the
+      // band for the drift cases: floor = 0.8 x frame 500's canvas x (the plain route's lowest from frame 500 on / its
+      // frame-500 value), ceiling = 1.25 x frame 500's canvas x (its highest / its frame-500 value). With the camera
+      // still the plain factors are 1 and the band is 0.8x .. 1.25x frame 500, as before.
+      const plain = await run(fps, { qaFx: 'none' }), p500 = plain.find(r => r.f === 500).canvas.mean, [plo, phi] = span(plain);
+      console.log(`  ${fps} fps, no effect, default drift: canvas ${plo.toFixed(2)}..${phi.toFixed(2)} from frame 500 (frame 500: ${p500.toFixed(2)}): the drift swings it ${(plo / p500).toFixed(2)}x..${(phi / p500).toFixed(2)}x`);
+      for (const [name, query, drift] of [['camera still', { camera: '0' }, false], ['default drift', {}, true], ['depth 1, default drift', { depth: '1' }, true]]) {
+        const rows = await run(fps, { qaFx: 'feedback', ...query }), at500 = rows.find(r => r.f === 500).canvas.mean, [lo, hi] = span(rows);
+        const floor = 0.8 * at500 * (drift ? plo / p500 : 1), ceil = 1.25 * at500 * (drift ? phi / p500 : 1);
+        const under = rows.filter(r => r.probe.feedback.mean < r.probe.route.mean * 0.99), over = rows.filter(r => r.probe.feedback.max > r.probe.route.max * 1.5 + 4 / 255);
+        const ratio = rows.map(r => r.probe.feedback.mean / r.probe.route.mean);
+        console.log(`  ${fps} fps, ${name}, frame:mean luma ${rows.map(r => `${r.f}:${r.canvas.mean.toFixed(1)}`).join(' ')}`);
+        console.log(`  ${fps} fps, ${name}: canvas ${lo.toFixed(2)}..${hi.toFixed(2)} from frame 500 to 2,000 (frame 500: ${at500.toFixed(2)}; band ${floor.toFixed(2)}..${ceil.toFixed(2)}); feedback mean / route mean ${Math.min(...ratio).toFixed(2)}..${Math.max(...ratio).toFixed(2)}; brightest feedback / route ${Math.max(...rows.map(r => r.probe.feedback.max / r.probe.route.max)).toFixed(2)}`);
+        ok(!under.length, `${fps} fps, ${name}: never below the route (${under.length} of ${rows.length} probes under)`);
+        ok(!over.length, `${fps} fps, ${name}: never builds up (${over.length} of ${rows.length} probes over 1.5x the route's brightest)`);
+        ok(lo >= floor && hi <= ceil, `${fps} fps, ${name}: the canvas holds within the band`);
+      }
     }
   }
   if (ONLY.includes('rate')) {

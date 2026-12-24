@@ -87,7 +87,7 @@ export function createStepper(seed0 = 1) {
       lastBeat: null, lastBar: null, prevB: null, lastT: null, kick: 0, kicks: 0, kicksFromEnergy: 0, ePrev: 0, eAt: -1e9,
       plan: null, solved: false, fresh: [], lit: new Float64Array(200).fill(-1e9), trav: null, fade: null,
       override: null, hold: false, heldLead: 0, wt: [1, 0, 0], turnV: 0, dir: 1, accT: null, accF: null, clear: true, pending: [],
-      tangles: 0, moves: 0, maps: 0, mapAsked: false, jumps: 0, lastLead: 0 };
+      tangles: 0, moves: 0, maps: 0, mapAsked: false, jumps: 0 };
     newMap(0, citiesOf(0.5));
     st.fade = null;
     if (was) { st.hold = was.hold; st.pending = was.pending; }
@@ -207,7 +207,7 @@ export function createStepper(seed0 = 1) {
 
     // the leading effect: 'next effect' until the section line, else hold's, else the section's (streaks with no beat)
     const lead = st.override ? st.override.lead : st.hold ? st.heldLead : secLead;
-    st.heldLead = lead; st.lastLead = lead;
+    st.heldLead = lead;
     // one bar to cross-fade, timed in beats (linear: the weights always sum to 1)
     const r = dB / B;
     for (let i = 0; i < 3; i++) { const tgt = i === lead ? 1 : 0; st.wt[i] = st.wt[i] < tgt ? Math.min(tgt, st.wt[i] + r) : Math.max(tgt, st.wt[i] - r); }

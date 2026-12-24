@@ -12,7 +12,9 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const files = dir => fs.readdirSync(path.join(ROOT, dir)).filter(f => /\.(mjs|js|sh)$/.test(f)).map(f => path.join(dir, f));
-const tools = [...files('tools'), ...files('qa'), ...files('qa/runner')]
+// and a scene's own browser check in experiments/ (NN-name-check.mjs: a file the test set takes; #593 review 2)
+const checks = fs.readdirSync(path.join(ROOT, 'experiments')).filter(f => /^\d\d-[a-z0-9-]+-check\.mjs$/.test(f)).map(f => path.join('experiments', f));
+const tools = [...files('tools'), ...files('qa'), ...files('qa/runner'), ...checks]
   .map(f => ({ f, s: fs.readFileSync(path.join(ROOT, f), 'utf8') }))
   .filter(({ s }) => /--headless|chromium\.launch\(/.test(s) || viaLib(s));   // a Chrome of its own, through Playwright, or through tools/headless-lib.mjs
 const viaPlaywright = s => /from 'playwright'/.test(s);
@@ -24,11 +26,11 @@ const codeOf = s => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm
 // the one headless tool that asks for ?muted=1 today, on purpose: Riemann's canyon with the metronome not playing and
 // time frozen (its header). Found 24 Dec (#581's review); the user decides whether it moves to --mute-audio.
 const MUTED_KNOWN = { 'qa/canyon-closeup.mjs': 'frozen time, the metronome not playing' };
-function viaLib(s) { return /import \{[^}]*\blaunchChrome\b[^}]*\} from '\.\/headless-lib\.mjs'/.test(s); }
+function viaLib(s) { return /import \{[^}]*\blaunchChrome\b[^}]*\} from '(?:\.\/|\.\.\/tools\/)headless-lib\.mjs'/.test(s); }
 
 test('headless Chrome tools: each one is found, closes its Chrome on every exit path, and never names port 8790', () => {
   const names = tools.map(t => t.f);
-  for (const f of ['tools/headless-lib.mjs', 'tools/scene-stills.mjs', 'tools/scene-strip.mjs', 'tools/frame-time.mjs', 'qa/run.mjs', 'qa/check-shared.mjs', 'qa/runner/exp-run.mjs']) assert.ok(names.includes(f), `${f} starts a headless Chrome`);
+  for (const f of ['tools/headless-lib.mjs', 'tools/scene-stills.mjs', 'tools/scene-strip.mjs', 'tools/frame-time.mjs', 'qa/run.mjs', 'qa/check-shared.mjs', 'qa/runner/exp-run.mjs', 'experiments/46-traveller-video-check.mjs']) assert.ok(names.includes(f), `${f} starts a headless Chrome`);
   for (const { f, s } of tools) {
     // spawns one itself: --headless on a command line it spawns, not through Playwright (review #535: by any variable)
     if (/--headless/.test(s) && /\bspawn\(/.test(s) && !viaPlaywright(s) && /\.m?js$/.test(f)) {

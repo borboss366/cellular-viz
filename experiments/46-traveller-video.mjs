@@ -124,7 +124,7 @@ vec3 pic(vec2 uv) {
 void main() {
   vec3 c = pic(vUv);
   if (uW.y > 0.0) {
-    float px = vUv.x * uRes.x, py = vUv.y * uRes.y, lift = 3.0 * uSp * uBend, wave = uSp * uBend;
+    float py = vUv.y * uRes.y, lift = 3.0 * uSp * uBend, wave = uSp * uBend;
     // l reaches 1.5, so a line can lift by 1.5 x lift: start low enough to find it (at bend 1, the top, 9 + 2 + 2 lines)
     float k0 = floor((py - 1.5 * lift - wave) / uSp), best = 0.0; vec3 lc = vec3(0.0);
     for (int i = 0; i < 16; i++) {
