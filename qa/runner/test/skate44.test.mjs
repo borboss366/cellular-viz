@@ -1,0 +1,335 @@
+// 44 · Skate Park Three: what node can check. The knot maths, the schedule worked out from the current section (19's
+// trickSchedule looped from bar 0), the film effects that are maths (slow motion at the trick's peak, the dolly zoom),
+// a clock jump, 60 against 120 Hz, the camera's limits, the buttons, the module's declarations for the host, and
+// three.js against a stand-in context (no pixels): every render target checked, dispose frees everything, an init that
+// throws leaves the context clean. What it draws compiles only in a browser: the strip, the box's run and the user's eye.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import * as M from '../../../experiments/44-skate-park-three-math.mjs';
+import * as S from '../../../experiments/44-skate-park-three.mjs';
+import * as S35 from '../../../experiments/35-strawberry-cake.mjs';
+import { checkAdapter } from '../../../experiments/scene-host.js';
+import { checkControls, suggested } from '../../../experiments/host/map.js';
+
+// a stepper run at hz frames a second from beat b0 to beat b1 (120 bpm: 2 beats a second); at(s, b) before each frame
+function play(b1, { hz = 60, b0 = 0, s = M.createStepper(), ctl = {}, at = () => {}, kicks = () => [] } = {}) {
+  const out = [], n = Math.round((b1 - b0) / 2 * hz);
+  for (let i = 0; i <= n; i++) { const b = b0 + i * 2 / hz; at(s, b); out.push({ b, ...s.step({ t: b / 2, beats: b, controls: { beatGain: 1, ...ctl }, kicks: kicks(b, i) }) }); }
+  return { s, out, last: out[out.length - 1] };
+}
+const dist = (a, b) => Math.hypot(...M.sub3(a, b));
+
+test('44 rail tube: every face turns outward, the closing seam included, and the arc length never runs backwards across a face', () => {
+  for (const [p, q] of M.KNOTS) {
+    const rail = M.buildRail(p, q), g = S.railGeometry(rail);
+    const P = g.attributes.position.array, A = g.attributes.aS.array, I = g.index.array, faces = I.length / 3;
+    const V = i => [P[3 * i], P[3 * i + 1], P[3 * i + 2]];
+    let outward = 0, worstJump = 0, seamOut = 0, seamFaces = 0;
+    const ringOf = i => Math.floor(i / (g.attributes.position.count / (rail.N + 1)));
+    for (let f = 0; f < faces; f++) {
+      const a = I[3 * f], b = I[3 * f + 1], c = I[3 * f + 2], va = V(a), vb = V(b), vc = V(c);
+      const n = M.cross3(M.sub3(vb, va), M.sub3(vc, va)), mid = M.mul3(M.add3(M.add3(va, vb), vc), 1 / 3);
+      // outward: away from the rail's centre line at the face's own ring
+      const ctr = rail.pts[ringOf(a) % rail.N], out = M.dot3(n, M.sub3(mid, ctr)) > 0;
+      if (out) outward++;
+      if (ringOf(a) === rail.N - 1) { seamFaces++; if (out) seamOut++; }
+      worstJump = Math.max(worstJump, Math.abs(A[a] - A[c]), Math.abs(A[b] - A[c]), Math.abs(A[a] - A[b]));
+    }
+    assert.equal(outward, faces, `(${p},${q}): ${faces - outward} of ${faces} faces turn inward`);
+    assert.ok(seamFaces > 0 && seamOut === seamFaces, `(${p},${q}): the closing band, ${seamOut} of ${seamFaces} outward`);
+    assert.ok(worstJump < 3 * rail.len / rail.N, `(${p},${q}): the arc length jumps ${worstJump.toFixed(2)} across a face`);
+    // the closing ring meets the first: the same points, so no gap and no twist
+    const R = g.attributes.position.count / (rail.N + 1);
+    for (let j = 0; j < R; j++) assert.ok(dist(V(j), V(rail.N * R + j)) < 1e-4, `(${p},${q}): the seam is open at ${j}`);
+  }
+});
+
+test('44 knots: each lies on the torus, closes, winds p round z and q round the tube; the rail keeps arc length', () => {
+  for (const [p, q] of M.KNOTS) {
+    const c = M.knotChecks(p, q);
+    assert.ok(c.torusError < 1e-9, `(${p},${q}) off the torus by ${c.torusError}`); assert.ok(c.closure < 1e-9);
+    assert.ok(Math.abs(c.p - p) < 1e-6 && Math.abs(c.q - q) < 1e-6, `(${p},${q}) winds ${c.p}, ${c.q}`);
+    const rail = M.buildRail(p, q), ds = rail.len / 500;
+    for (let i = 0; i < 500; i++) { const a = M.sampleRail(rail, i * ds).p, b = M.sampleRail(rail, (i + 1) * ds).p; assert.ok(Math.abs(dist(a, b) - ds) < ds * 0.02, 'arc length'); }
+    // the rider's up always points out of the tube (19's pointed into it under the torus, and the camera went inside)
+    for (let i = 0; i < rail.N; i += 7) assert.ok(M.dot3(rail.up[i], rail.out[i]) > 0.05, `(${p},${q}) up into the tube at ${i}`);
+    // the knot parameter, unwrapped, runs on across turns of the knot
+    assert.ok(Math.abs(M.railParam(rail, rail.len * 2.5) - 2 * Math.PI * 2.5) < 0.05);
+    const beads = M.beadsOf(rail); assert.equal(beads.length, M.BEADS);
+  }
+});
+
+test('44 schedule: one 8-bar trick at bar 6 of each section, worked out from the section; bar 10 000 costs what bar 0 does', () => {
+  for (let k = 0; k < 4; k++) {
+    for (let sb = 0; sb < 16; sb += 0.25) { const t = M.trickAt(k * 16 + sb); assert.equal(!!t, sb >= 6 && sb < 14, `section ${k} bar ${sb}`); if (t) assert.equal(t.bar0, k * 16 + 6); }
+  }
+  assert.deepEqual(M.trickAt(160006 + 4), { bar0: 160006, u: 0.5 });
+  // a stepper started at bar 10 000 is where one stepped there would be (the rider and the trail are pure in the beats)
+  const far = 4 * 10000 + 18.4, a = play(far, { b0: far - 8 }).last, b = M.createStepper().step({ t: far / 2, beats: far, controls: { beatGain: 1 } });
+  assert.ok(dist(a.rider.pos, b.rider.pos) < 1e-9); assert.ok(dist(a.trail[100].p, b.trail[100].p) < 1e-9); assert.equal(a.knot, b.knot);
+  // the knots in turn, a low 1-bar transfer at each section start
+  const { out } = play(4 * 49, { hz: 30 });
+  const at = bar => out.find(f => Math.abs(f.bars - bar) < 1e-6);
+  assert.deepEqual([at(5).knot, at(21).knot, at(37).knot, at(53 - 4).knot], [0, 1, 2, 0]);
+  for (const bar of [16.5, 32.5, 48.5]) assert.ok(at(bar).metrics.transfer, `transfer at ${bar}`);
+  for (const bar of [0.5, 17.5, 33.5]) assert.ok(!at(bar).metrics.transfer, `no transfer at ${bar}`);
+});
+
+test('44 slow motion at the trick\'s peak (effect 4): rider and camera only; the clock never slows and the landing stays on its bar', () => {
+  assert.equal(M.slowmo(0), 0); assert.ok(Math.abs(M.slowmo(1) - 1) < 1e-12);
+  assert.ok(Math.abs(M.slowmoRate(0) - 1) < 1e-12 && Math.abs(M.slowmoRate(1) - 1) < 1e-12, 'no jolt going in or out');
+  assert.ok(Math.abs(M.slowmoRate(0.5) - (1 - M.SLOWMO)) < 1e-12, 'slowest at the peak');
+  for (let u = 0; u <= 1; u += 0.01) { assert.ok(M.slowmoRate(u) > 0, 'never backwards'); const h = 1e-6; assert.ok(Math.abs((M.slowmo(u + h) - M.slowmo(u - h)) / (2 * h) - M.slowmoRate(u)) < 1e-5); }
+  const { out } = play(4 * 16, { hz: 60 });
+  for (const f of out) assert.ok(Math.abs(f.beats - f.b) < 1e-12, 'the beats the scene reports are the clock\'s');
+  // the landing: at bar 14 the rider is on the rail where the glide puts it, as if there had been no trick
+  const land = out.find(f => Math.abs(f.bars - 14) < 1e-6), rail = M.buildRail(...M.KNOTS[land.knot]), on = M.sampleRail(rail, land.beats * M.glideOf(0.5));
+  assert.ok(dist(land.rider.pos, M.add3(on.p, M.mul3(on.up, 0.1))) < 1e-6, 'lands on its bar, on the rail');
+  assert.equal(land.metrics.trick, false);
+  // in the hang the rider's own clock runs at 0.35 of the beats at the peak
+  const peak = out.find(f => Math.abs(f.bars - 10) < 1e-6), next = out[out.indexOf(peak) + 1];
+  assert.ok(Math.abs((next.rider.bw - peak.rider.bw) / (next.beats - peak.beats) - (1 - M.SLOWMO)) < 0.01);
+  // the hang arcs over the glass: never inside the tube (19's straight line cut through it)
+  for (const f of out) if (f.metrics.trick) assert.ok(M.torusSdf(f.rider.pos) > 0.15, `rider in the glass at ${f.bars}`);
+});
+
+test('44 dolly zoom through the trick (effect 3): the view narrows to 30 degrees at the peak and the camera falls back, the rider kept in view', () => {
+  assert.equal(M.fovOf(M.dollyOf(0)), M.FOV); assert.ok(Math.abs(M.fovOf(M.dollyOf(0.5)) - M.DOLLY_FOV) < 1e-9);
+  const { out } = play(4 * 15, { hz: 60 });
+  const peak = out.find(f => Math.abs(f.bars - 10) < 1e-6), before = out.find(f => Math.abs(f.bars - 5.5) < 1e-6);
+  assert.ok(Math.abs(peak.cam.fov - M.DOLLY_FOV) < 0.5, `fov ${peak.cam.fov} at the peak`);
+  const size = f => 1 / (dist(f.cam.eye, f.rider.pos) * Math.tan(f.cam.fov * Math.PI / 360));   // the rider's size on screen
+  const r = size(peak) / size(before); assert.ok(r > 0.6 && r < 1.7, `the rider's size changes ${r.toFixed(2)}x`);
+  for (const f of out) if (f.metrics.trick) assert.ok(!M.blocked(f.cam.eye, f.rider.pos, 0.3), `the glass hides the rider at ${f.bars}`);
+});
+
+test('44 clock jump: forward or back, the rider and the camera are placed at once; no transfer, no swing, no old light', () => {
+  // at camera 1 too, and back into a transfer the stepper has just ridden through (review 2: the camera's grid of
+  // moments kept values worked out with that transfer, and the eye landed up to 0.49 off)
+  for (const camera of [0.5, 1]) for (const [from, to] of [[20, 16.25], [20, 40.5], [20, 3.1], [16.6, 16.25], [32.7, 32.2]]) {
+    const ctl = { beatGain: 1, camera }, s = M.createStepper(); play(4 * from, { s, hz: 30, ctl, kicks: (b, i) => (i % 15 === 0 ? [0] : []) });
+    const f = s.step({ t: 1000, beats: 4 * to, controls: ctl }), fresh = M.createStepper().step({ t: 0, beats: 4 * to, controls: ctl });
+    const at = `camera ${camera}, bar ${from} to ${to}`;
+    assert.equal(f.metrics.transfer, false, `no transfer after the jump: ${at}`);
+    assert.ok(dist(f.cam.eye, fresh.cam.eye) < 1e-9, `the camera placed, as at a first frame: ${at}, ${dist(f.cam.eye, fresh.cam.eye).toFixed(3)} off`); assert.equal(f.packets.length, 0);
+    assert.ok(dist(f.rider.pos, fresh.rider.pos) < 1e-9);
+  }
+});
+
+test('44 time, not frames: 60 and 120 Hz give the same ride, every frame of bars 0 to 49 at each camera (19 stepped the camera lag, the trail and the flash per frame)', () => {
+  for (const camera of [0, 0.5, 1]) {
+    const a = play(4 * 49, { hz: 60, ctl: { camera } }).out, b = play(4 * 49, { hz: 120, ctl: { camera } }).out;
+    let worst = 0, at = 0;
+    for (let i = 0; i < a.length; i++) {   // 120 Hz frame 2i is at the same beat as 60 Hz frame i
+      const x = a[i], y = b[2 * i];
+      assert.equal(x.b, y.b);
+      assert.ok(dist(x.rider.pos, y.rider.pos) < 1e-9, `camera ${camera}: rider apart at bar ${x.bars}`);
+      for (const j of [0, 50, 200, 255]) assert.ok(dist(x.trail[j].p, y.trail[j].p) < 1e-9, 'the trail is pure in the beats');
+      // judged as it shows on screen: the gap against the eye's distance from the rider (at the worst frame of camera 1
+      // the eye is 2.70 from the rider, where its 0.048 is about one degree), and never more than 0.02 near
+      const d = dist(x.cam.eye, y.cam.eye) / Math.max(1, dist(x.cam.eye, x.rider.pos)); if (d > worst) { worst = d; at = x.bars; }
+      assert.ok(M.dot3(x.cam.look, y.cam.look) > Math.cos(3 * Math.PI / 180), `camera ${camera}: looks apart at bar ${x.bars}`);
+    }
+    assert.ok(worst < 0.02, `camera ${camera}: eyes ${worst.toFixed(4)} apart (per unit from the rider) at bar ${at.toFixed(2)}`);
+  }
+});
+
+test('44 camera: never inside the glass, never against the rail, a level horizon outside tricks, the look turns at most TURN_MAX', () => {
+  // the eye's distance from a rail's centre line, over its segments
+  const railDist = (P, rail) => { let best = Infinity; for (let i = 0; i < rail.N; i++) { const a = rail.pts[i], ab = M.sub3(rail.pts[(i + 1) % rail.N], a);
+    const t = Math.max(0, Math.min(1, M.dot3(M.sub3(P, a), ab) / (M.dot3(ab, ab) || 1))); best = Math.min(best, dist(P, M.add3(a, M.mul3(ab, t)))); } return best; };
+  for (const camera of [0, 0.5, 1]) {
+    const { s, out } = play(4 * 64, { hz: 30, ctl: { camera } });
+    let prev = null;
+    for (const f of out) {
+      assert.ok(M.torusSdf(f.cam.eye) > 0.25, `camera ${camera}: in the glass at ${f.bars}`);
+      // every frame, at least 0.5 from every rail drawn (review 3: 0.30 after the lift and the limits)
+      for (const rl of f.rider.transfer >= 0 ? [f.rail, s.railOf(f.rider.from)] : [f.rail]) {
+        const rd = railDist(f.cam.eye, rl); assert.ok(rd > 0.5 - 2e-3, `camera ${camera}: ${rd.toFixed(3)} from a rail at bar ${f.bars.toFixed(3)}`);
+      }
+      assert.ok(dist(f.cam.eye, f.rider.pos) > 0.3 + 0.4 * M.camDistOf(camera) - 0.05 || f.metrics.trick, `camera ${camera}: ${dist(f.cam.eye, f.rider.pos).toFixed(2)} from the rider at ${f.bars}`);
+      if (!f.metrics.trick && Math.abs(f.cam.look[2]) < 0.8) {   // roll: the camera's up against world up seen along the look (pitch is not roll; looking steeply down there is no horizon to keep level)
+        const zp = M.norm3(M.sub3([0, 0, 1], M.mul3(f.cam.look, f.cam.look[2])));
+        assert.ok(M.dot3(f.cam.up, zp) > Math.cos(35 * Math.PI / 180), `camera ${camera}: rolled at ${f.bars}`);
+      }
+      if (prev) { const th = Math.acos(Math.min(1, M.dot3(prev, f.cam.look))); assert.ok(th <= M.TURN_MAX / 30 * 1.001, `camera ${camera}: turned ${th} in a frame at ${f.bars}`); }
+      prev = f.cam.look;
+    }
+    // no shake: the look's change hardly changes from frame to frame (a jerk now and then at a take-off or a transfer)
+    let jerks = 0, hidden = 0;
+    for (let i = 2; i < out.length; i++) {
+      const d1 = M.sub3(out[i].cam.look, out[i - 1].cam.look), d0 = M.sub3(out[i - 1].cam.look, out[i - 2].cam.look);
+      if (Math.hypot(...M.sub3(d1, d0)) > 0.01) jerks++;
+      if (M.blocked(out[i].cam.eye, out[i].rider.pos, 0.3)) hidden++;
+    }
+    assert.ok(jerks < out.length * 0.02, `camera ${camera}: ${jerks} jerks in ${out.length} frames`);
+    assert.ok(hidden < out.length * 0.01, `camera ${camera}: the glass hides the rider in ${hidden} frames`);
+  }
+});
+
+test('44 buttons: trick now, next knot, the hold switch; the past keeps its rail', () => {
+  // trick now at bar 2.5: a trick from bar 3 to 11, and the section's own at bar 6 stands down
+  const s = M.createStepper(); play(10, { s, hz: 30 }); s.press(1);
+  let { out } = play(4 * 12, { s, hz: 30, b0: 10 });
+  const t = out.filter(f => f.metrics.trick); assert.ok(Math.abs(t[0].bars - 3) < 0.01 && Math.abs(t[t.length - 1].bars - 11) < 0.05, `trick ${t[0].bars}..${t[t.length - 1].bars}`);
+  // trick now at bar 12.5: 13 to 21 holds the knot across the section start, then moves on with its transfer at the landing
+  play(50, { s, hz: 30, b0: 4 * 12 }); s.press(1);
+  ({ out } = play(4 * 23, { s, hz: 30, b0: 50 }));
+  const at = bar => out.find(f => Math.abs(f.bars - bar) < 0.01);
+  assert.equal(at(18).knot, 0, 'the knot waits for the landing'); assert.ok(at(21.5).metrics.transfer, 'then the transfer'); assert.equal(at(22).knot, 1);
+  // next knot: at the next bar, with its transfer; the trail behind it stays on the rail it was ridden on
+  const n = M.createStepper(), first = play(4 * 3.6, { s: n, hz: 30 }).last;
+  const trailBefore = first.trail.map(x => x.p);
+  n.press(2); ({ out } = play(4 * 5, { s: n, hz: 30, b0: 4 * 3.6 }));
+  const c = out.find(f => Math.abs(f.bars - 4.5) < 0.01); assert.equal(c.knot, 1); assert.ok(c.metrics.transfer);
+  const after = n.riderAt(first.beats - M.TRAIL_BEATS * 64 / (M.TRAIL_N - 1), M.glideOf(0.5)).pos; assert.ok(dist(after, trailBefore[64]) < 1e-9, 'the past did not move');
+  // hold: the knot stays across section starts, next knot still works, release goes on from there
+  const h = M.createStepper(); h.setHold(true); ({ out } = play(4 * 40, { s: h, hz: 15 }));
+  assert.ok(out.every(f => f.knot === 0), 'held'); assert.ok(out.every(f => !f.metrics.transfer));
+  h.press(2); ({ out } = play(4 * 47, { s: h, hz: 15, b0: 4 * 40 }));   // bar 40 is in section 2's trick (38 to 46): the change waits for the landing
+  assert.equal(out.find(f => Math.abs(f.bars - 45) < 0.1).knot, 0); assert.equal(out[out.length - 1].knot, 1, 'next knot while held'); assert.equal(out[out.length - 1].metrics.hold, true);
+  assert.equal(h.press(3), false, 'hold is a switch, not a press'); assert.equal(h.press(4), false);
+  h.reset(1, { keep: true }); assert.equal(h.hold, true, 'the Play button keeps the switch');
+});
+
+test('44 the kick: two lights along the rail (a comet and a wave round the knot); no beat: the music\'s own kicks; silence: none', () => {
+  const k = play(4 * 3, { hz: 30, kicks: (b, i) => (i % 15 === 0 && i ? [0] : []) }).last;
+  assert.ok(k.packets.some(p => p.width === M.COMET_W) && k.packets.some(p => p.width === M.WAVE_W)); assert.ok(k.metrics.kicks > 10);
+  // the wave goes round the whole knot in WAVE_BEATS
+  const s = M.createStepper(); s.step({ t: 0, beats: 0.5, controls: { beatGain: 1 } });
+  const f0 = s.step({ t: 0.01, beats: 0.52, controls: { beatGain: 1 }, kicks: [0] }), w0 = f0.packets.find(p => p.width === M.WAVE_W);
+  const f1 = s.step({ t: 0.5, beats: 1.52, controls: { beatGain: 1 } }), w1 = f1.packets.find(p => p.width === M.WAVE_W);
+  assert.ok(Math.abs((w1.s - w0.s) - f1.rail.len / M.WAVE_BEATS) < 1e-6);
+  const g0 = play(4 * 3, { hz: 30, ctl: { beatGain: 0 }, kicks: (b, i) => (i % 15 === 0 ? [0] : []) }).last; assert.ok(g0.packets.every(p => p.amp === 0), 'beat strength 0: no light');
+  // no beat: energy kicks send the light; silence sends nothing and the ride goes on
+  const nb = M.createStepper(); let last;
+  for (let i = 0; i < 600; i++) { const b = i / 30; last = nb.step({ t: b / 2, beats: b, controls: { beatGain: 1 }, beatWeight: 0, energy: { kick: i % 30 < 3 ? 0.9 : 0.05, level: 0.5 } }); }
+  assert.ok(last.metrics.kicksFromEnergy >= 5, `${last.metrics.kicksFromEnergy} energy kicks`);
+  const quiet = M.createStepper(); for (let i = 0; i < 600; i++) { const b = i / 30; last = quiet.step({ t: b / 2, beats: b, controls: { beatGain: 1 }, beatWeight: 0, energy: { kick: 0, level: 0 } }); }
+  assert.equal(last.metrics.kicks, 0); assert.ok(last.rider.s > 9);
+});
+
+test('44 the kick\'s lights build slower but reach their old peaks (review 3: nothing dimmed by the slower builds)', () => {
+  const peak = f => { let m = 0, at = 0; for (let a = 0; a <= 4; a += 1e-3) if (f(a) > m) { m = f(a); at = a; } return { m, at }; };
+  const old = peak(M.oldEnvs.comet), comet = peak(M.cometEnv), kick = peak(M.kickEnv);
+  assert.ok(Math.abs(comet.m - old.m) < 1e-3 && Math.abs(kick.m - old.m) < 1e-3, `peaks ${comet.m}, ${kick.m} against ${old.m}`);
+  assert.ok(comet.at > old.at && kick.at > comet.at, 'later, not lower');
+  // the comet the stepper sends reaches the old height
+  const s = M.createStepper(); let top = 0;
+  for (let i = 0; i <= 60; i++) { const b = 4 + i / 30, f = s.step({ t: b / 2, beats: b, controls: { beatGain: 1 }, kicks: i === 0 ? [0] : [] }); for (const p of f.packets) if (p.width === M.COMET_W) top = Math.max(top, p.amp / p.base); }
+  assert.ok(Math.abs(top - old.m) < 0.01, `the comet's top ${top}`);
+});
+
+test('44 declarations: the host takes them; everything fits; seeded, nothing fetched; one copy of each heavy shader function', () => {
+  assert.equal(checkAdapter(S.HOST), null); assert.equal(checkControls(S.CONTROLS), null);
+  const L = suggested(S.CONTROLS); assert.ok(Object.values(L).includes('beat')); assert.ok(Object.values(L).includes('hold'));
+  for (const [k, n] of Object.entries(S.HOST.knobs)) assert.ok(S.MACROS.some(m => m.name === k), `knob ${n}: ${k}`);
+  for (const f of ['44-skate-park-three.mjs', '44-skate-park-three-math.mjs']) {
+    const src = fs.readFileSync(new URL(`../../../experiments/${f}`, import.meta.url), 'utf8');
+    assert.ok(!/Math\.random\(|Date\.now\(|fetch\(|https?:\/\/|setAnimationLoop|requestAnimationFrame/.test(src), f);
+  }
+  const src = fs.readFileSync(new URL('../../../experiments/44-skate-park-three.mjs', import.meta.url), 'utf8');
+  assert.match(src, /from '\.\/vendor\/three\.module\.js'/); assert.equal(S.THREE_REVISION, '187');
+  for (const fn of ['vec3 railLight(', 'float pxLine(', 'float hash12(']) assert.equal(src.split(fn).length - 1, 1, `${fn} defined once`);
+  assert.equal(S.HOST.hud({}), ''); assert.equal(S.HOST.hud(undefined), '');
+  // the track is one object; the colour knob's middle is the house palette, its ends the other two
+  assert.equal(M.paletteAt(0.5).name, 'amber'); assert.equal(M.paletteAt(0).name, 'ice'); assert.equal(M.paletteAt(1).name, 'magenta');
+  assert.equal(M.glideOf(0.5), 0.5); assert.ok(Math.abs(M.camDistOf(0.5) - 1.1) < 1e-12);
+});
+
+// ---------------------------------------------------------------- three.js in node, against the stand-in
+// 43's stand-in WebGL2 context (shifter43.test.mjs, from cake42.test.mjs), with 42's attrsThrow: it answers what three
+// asks for, has only the float extensions, and counts every object made and deleted. #554's kit would share it.
+function fakeGL(size = [960, 540], { fbStatus = () => 36053, linkFails = false, attrsThrow = false } = {}) {
+  const live = new Set(), calls = {};
+  let fb = null;
+  const C = k => (ids[k] ??= 20000 + n++);
+  const canvas = { width: size[0], height: size[1], style: {}, addEventListener() {}, removeEventListener() {} };
+  const P = { VERSION: 'WebGL 2.0 (stand-in)', SHADING_LANGUAGE_VERSION: 'WebGL GLSL ES 3.00', MAX_TEXTURE_IMAGE_UNITS: 16, MAX_VERTEX_TEXTURE_IMAGE_UNITS: 16,
+    MAX_TEXTURE_SIZE: 8192, MAX_CUBE_MAP_TEXTURE_SIZE: 8192, MAX_VERTEX_ATTRIBS: 16, MAX_VERTEX_UNIFORM_VECTORS: 1024, MAX_VARYING_VECTORS: 30,
+    MAX_FRAGMENT_UNIFORM_VECTORS: 1024, MAX_SAMPLES: 4, MAX_COMBINED_TEXTURE_IMAGE_UNITS: 32, SCISSOR_BOX: [0, 0, ...size], VIEWPORT: [0, 0, ...size],
+    MAX_3D_TEXTURE_SIZE: 2048, MAX_ARRAY_TEXTURE_LAYERS: 2048 };
+  const ids = { FRAMEBUFFER_COMPLETE: 36053, COMPILE_STATUS: 35713, LINK_STATUS: 35714, ACTIVE_UNIFORMS: 35718, TEXTURE0: 33984 };
+  let n = 1, fbCalls = 0;
+  const gl = new Proxy({}, {
+    get(T, k) {
+      if (Object.prototype.hasOwnProperty.call(T, k)) return T[k];
+      if (typeof k !== 'string') return undefined;
+      if (k === 'canvas') return canvas;
+      if (k === 'drawingBufferWidth') return canvas.width;
+      if (k === 'drawingBufferHeight') return canvas.height;
+      if (/^[A-Z0-9_]+$/.test(k)) return C(k);
+      if (k.startsWith('create')) return () => { const o = { kind: k.slice(6) }; live.add(o); return o; };
+      if (k.startsWith('delete')) return o => { if (o) live.delete(o); };
+      if (k === 'getParameter') return p => { const name = Object.keys(ids).find(x => ids[x] === p); return name in P ? P[name] : 0; };
+      if (k === 'getContextAttributes') return () => { if (attrsThrow) throw new Error('no attributes'); return { alpha: false, antialias: false, depth: true, stencil: false, premultipliedAlpha: true }; };
+      if (k === 'getShaderPrecisionFormat') return () => ({ precision: 23, rangeMin: 127, rangeMax: 127 });
+      if (k === 'getSupportedExtensions') return () => ['EXT_color_buffer_float'];
+      if (k === 'getExtension') return name => (['EXT_color_buffer_float', 'OES_texture_float_linear', 'EXT_color_buffer_half_float'].includes(name) ? {} : null);
+      if (k === 'getShaderParameter' || k === 'getProgramParameter') return (o, p) => (p === ids.ACTIVE_UNIFORMS || p === ids.ACTIVE_ATTRIBUTES ? 0 : linkFails && p === ids.LINK_STATUS ? false : true);
+      if (k === 'checkFramebufferStatus') return () => fbStatus(fbCalls++);
+      if (k === 'getShaderInfoLog' || k === 'getProgramInfoLog') return () => '';
+      if (k === 'getError') return () => 0;
+      if (k === 'isContextLost') return () => false;
+      if (k === 'getActiveUniform' || k === 'getActiveAttrib') return () => null;
+      if (k === 'bindFramebuffer') return (_, f) => { if (f !== null && !live.has(f)) throw new TypeError('bindFramebuffer: not a framebuffer of this context'); fb = f; };
+      return () => { calls[k] = (calls[k] || 0) + 1; };
+    },
+  });
+  return { gl, live, calls, canvas };
+}
+const quiet = async f => { const w = console.warn, l = console.log; console.warn = () => {}; console.log = () => {}; try { return await f(); } finally { console.warn = w; console.log = l; } };
+const tick = () => new Promise(r => setTimeout(r, 15));
+const opts = { width: 960, height: 540, seed: 1 };
+const draw = (sc, n, b0 = 0, step = 1 / 30, ctl = {}) => { for (let i = 0; i < n; i++) { const b = b0 + i * step; sc.frame({ t: b / 2, beats: b, now: 0, controls: { beatGain: 1, ...ctl }, kicks: i % 30 === 0 ? [0] : [] }); } return sc.qa.metrics; };
+const start = (sc, gl) => quiet(async () => { sc.init(gl, opts); for (let i = 0; i < 40 && !sc.qa.compiled; i++) await tick(); });
+const clean = (F, what) => {
+  assert.equal(F.live.size, 0, `${what}: left ${[...F.live].map(o => o.kind).join(', ')}`);
+  assert.ok(!Object.prototype.hasOwnProperty.call(F.gl, 'createTexture'), `${what}: the context's own methods are back`);
+};
+
+test('44 scene: runs on the given context through every knot and a trick, a new init starts clean, dispose frees every GL object, a raw scene runs after it', async () => {
+  const F = fakeGL(), sc = S.createScene(); await start(sc, F.gl);
+  assert.ok(sc.qa.compiled); draw(sc, 1); assert.deepEqual(sc.qa.view.render, [480, 270], 'half scale by default');
+  const links = F.calls.linkProgram, d0 = F.calls.drawElements;
+  const knots = new Set(); for (let b = 0; b < 4 * 40; b += 4) { const m = draw(sc, 8, b, 0.25); knots.add(m.knot); }
+  assert.deepEqual([...knots].sort(), ['2,3', '3,5', '5,8']); assert.ok(F.calls.drawElements > d0 + 300);
+  assert.equal(F.calls.linkProgram, links, 'no program made after the first picture, not at a knot change (a stall on a real GPU)');
+  assert.equal(sc.qa.view.floatTargets, true); assert.equal(sc.qa.view.three, '187');
+  for (const k of [0, 1]) for (const name of ['glide', 'camera', 'surface', 'colour']) draw(sc, 2, 200, 1 / 30, { [name]: k });
+  sc.setHold(true); sc.press(1); let m = draw(sc, 2, 300); assert.equal(m.hold, true);
+  sc.reset(); m = draw(sc, 2, 310); assert.equal(m.hold, true, 'Play keeps the hold');
+  sc.dispose(); clean(F, 'after dispose');
+  await start(sc, F.gl); m = draw(sc, 2); assert.equal(m.hold, false); assert.equal(m.knot, '2,3');
+  sc.dispose(); sc.dispose(); clean(F, 'the second time');
+  const b = S35.createScene(); b.init(F.gl, opts); b.dispose(); assert.equal(F.live.size, 0);
+});
+test('44 render targets: each checked; half-float falls back to 8 bits; 8 bits failing makes init throw and leaves the context clean', async () => {
+  let n = 0; const G = fakeGL([960, 540], { fbStatus: i => { n = i + 1; return 36053; } }), g = S.createScene(); await start(g, G.gl); g.dispose();
+  assert.ok(n >= 6, `${n} checks`);
+  for (let bad = 0; bad < 6; bad++) {
+    const F = fakeGL([960, 540], { fbStatus: i => (i === bad ? 36054 : 36053) }), sc = S.createScene();
+    await start(sc, F.gl); draw(sc, 2); assert.equal(sc.qa.view.floatTargets, false, `check ${bad} failing falls back`);
+    sc.dispose(); clean(F, `check ${bad} failed`);
+  }
+  for (let from = 0; from < 6; from++) {
+    const F = fakeGL([960, 540], { fbStatus: i => (i >= from ? 36054 : 36053) }), sc = S.createScene();
+    await quiet(() => assert.throws(() => sc.init(F.gl, opts), /8-bit .* incomplete/, `from check ${from}`)); clean(F, `nothing complete from ${from}`);
+    draw(sc, 1); sc.dispose();   // the host may still call these: nothing happens
+  }
+});
+test('44 init that throws: three\'s constructor failing puts the context back; the same scene starts on a good context after', async () => {
+  const F = fakeGL([960, 540], { attrsThrow: true }), sc = S.createScene();
+  await quiet(() => assert.throws(() => sc.init(F.gl, opts), /no attributes/)); clean(F, 'after the throw');
+  const G = fakeGL(); await start(sc, G.gl); assert.equal(sc.qa.compiled, true); sc.dispose(); clean(G, 'the good context');
+});
+test('44 compile in flight: a dispose makes the answer stale; a program that does not link makes every frame throw', async () => {
+  const F = fakeGL(), sc = S.createScene();
+  await quiet(async () => { sc.init(F.gl, opts); sc.dispose(); for (let i = 0; i < 10; i++) await tick(); });
+  assert.equal(sc.qa.compiled, false); clean(F, 'disposed in flight');
+  const L = fakeGL([960, 540], { linkFails: true }), bad = S.createScene();
+  await quiet(async () => { bad.init(L.gl, opts); for (let i = 0; i < 10; i++) await tick(); });
+  for (let i = 0; i < 3; i++) assert.throws(() => draw(bad, 1), /shader/, `frame ${i + 1} throws`);
+  bad.dispose(); clean(L, 'after the failed link');
+});
