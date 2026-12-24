@@ -76,7 +76,8 @@ export function untanglePlan(pts, tour) {
 }
 // the graph around the route: the pool ranked by a seeded hash of each edge, so an edge keeps its place when the
 // city count changes or the knob turns (edges come and go at the end of the list, the rest stay put); graphEdges
-// takes its first edgesOf(v) x n, less those the route is using now (they are the route's, drawn bright)
+// skips those the route is using now (they are the route's, drawn bright) and takes the next edgesOf(v) x n, so the
+// count is what the knob says
 export function graphPool(pts, n, seed) {
   const rank = ([a, b]) => T.rng(((seed * 48271) ^ (a * 69621 + b * 40503 + 11)) >>> 0)();
   return nearEdges(pts, n).map(e => [rank(e), e]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
@@ -84,8 +85,13 @@ export function graphPool(pts, n, seed) {
 export function graphEdges(pool, tour, perCity) {
   const n = tour.length, on = new Set();
   for (let k = 0; k < n; k++) { const a = tour[k], b = tour[(k + 1) % n]; on.add(Math.min(a, b) * 1000 + Math.max(a, b)); }
-  return pool.slice(0, Math.round(perCity * n)).filter(([a, b]) => !on.has(a * 1000 + b));
+  const want = Math.round(perCity * n), out = [];
+  for (const e of pool) { if (out.length >= want) break; if (!on.has(e[0] * 1000 + e[1])) out.push(e); }
+  return out;
 }
+// each graph edge fades in and out over GRAPH_FADE beats (the route's swaps draw in over the same quarter beat): an
+// edge that joins the route, leaves it, comes with the knob or a city, or belongs to the map that just went, never pops
+export const GRAPH_FADE = 0.25;
 export const crossings = (pts, tour) => T.countCrossings(pts, tour);
 
 // ---------------------------------------------------------------- the stepper
@@ -96,7 +102,7 @@ export function createStepper(seed0 = 1) {
   function reset(seed, { keep = false } = {}) {
     const was = keep && st ? { seed: st.seed, hold: st.hold, pending: st.pending.slice() } : null;
     if (seed === undefined || seed === null) seed = was ? was.seed : seed0;
-    st = { seed: Math.max(1, Math.round(+seed) || 1), map: 0, all: [], world: [], n: 0, tour: [], pool: [], poolKey: '', target: 0, perBeat: 1,
+    st = { seed: Math.max(1, Math.round(+seed) || 1), map: 0, all: [], world: [], n: 0, tour: [], pool: [], poolKey: '', gv: new Map(), target: 0, perBeat: 1,
       lastBeat: null, lastBar: null, prevB: null, lastT: null, kick: 0, kicks: 0, kicksFromEnergy: 0, ePrev: 0, eAt: -1e9,
       plan: null, solved: false, fresh: [], lit: new Float64Array(200).fill(-1e9), trav: null, fade: null,
       override: null, hold: false, heldLead: 0, wt: [1, 0, 0], turnV: 0, dir: 1, accT: null, accF: null, clear: true, pending: [],
@@ -244,8 +250,20 @@ export function createStepper(seed0 = 1) {
     const clear = st.clear; st.clear = false;
     if (st.poolKey !== `${st.map}:${st.n}`) { st.pool = graphPool(st.all, st.n, st.seed + 13 * (st.map - 1)); st.poolKey = `${st.map}:${st.n}`; }
     const camA = cameraOf(val('camera', 0.5)), bend = bendOf(val('bend', 0.5)), graph = graphEdges(st.pool, st.tour, edgesOf(val('edges', 0.5)));
+    // the drawn graph: every edge with its fade (v 0..1) and its place in the tour (u, for the route's hue at its
+    // first city), keyed by map so the old map's edges fade out where they were while the new map's fade in
+    const step01 = clear ? 1 : dB / GRAPH_FADE, place = new Int32Array(n), wanted = new Set();
+    for (let k = 0; k < n; k++) place[tour[k]] = k;
+    for (const [a, c] of graph) {
+      const key = st.map * 1e6 + a * 1000 + c; wanted.add(key);
+      let e = st.gv.get(key);
+      if (!e) { e = { a, b: c, p: P[a], q: P[c], v: 0, u: 0 }; st.gv.set(key, e); }
+      e.u = place[a] / n; e.v = Math.min(1, e.v + step01);
+    }
+    for (const [key, e] of st.gv) if (!wanted.has(key)) { e.v -= step01; if (e.v <= 0) st.gv.delete(key); }
+    const graphDrawn = [...st.gv.values()];
     return {
-      b, bars, bar, dt, w, gain, n, tour, world: P, graph, fade: st.fade, fresh: st.fresh, lit: st.lit, kick: st.kick,
+      b, bars, bar, dt, w, gain, n, tour, world: P, graph, graphDrawn, fade: st.fade, fresh: st.fresh, lit: st.lit, kick: st.kick,
       traveller: { k: ki, f }, wt, lead, build: buildOf(bars), stepsT, stepsF, clear, map: st.map,
       streakTau: streakOf(val('streak', 0.5)), bend: bend * (0.35 + 0.65 * (lead === 1 && known && !st.override ? buildOf(bars) : 1)),
       fbGain: depthOf(val('depth', 0.5)), feed: feedStep(st.kick, st.turnV, st.dir), hueStep: turnOf(val('colour', 0.5)),

@@ -170,9 +170,9 @@ test('46 new map: on the next beat, the old one fading over that beat; a clock j
 test('46 graph edges: 0 the route alone, the middle one a city, 1 two; none on the route; seeded; an edge keeps its place', () => {
   assert.deepEqual([M.edgesOf(0), M.edgesOf(0.5), M.edgesOf(1)], [0, 1, 2]);
   const key = ([a, b]) => a * 1000 + b, onRoute = F => new Set(F.tour.map((c, k) => { const d = F.tour[(k + 1) % F.n]; return Math.min(c, d) * 1000 + Math.max(c, d); }));
-  for (const [v, lo, hi] of [[0, 0, 0], [0.5, 0.55, 1], [1, 1.2, 2]]) {
+  for (const [v, per] of [[0, 0], [0.5, 1], [1, 2]]) {
     const st = stepper(5), F = drive(st, 30, { ctl: { edges: v } }), on = onRoute(F);
-    assert.ok(F.graph.length >= lo * F.n && F.graph.length <= hi * F.n, `edges ${v}: ${F.graph.length} for ${F.n} cities`);
+    assert.equal(F.graph.length, Math.round(per * F.n), `edges ${v}: ${per} a city, counted after the route's own are left out`);
     assert.ok(F.graph.every(e => e[0] < e[1] && e[1] < F.n && !on.has(key(e))), `edges ${v}: live cities, none on the route`);
     assert.equal(new Set(F.graph.map(key)).size, F.graph.length, 'each edge once');
     assert.equal(F.metrics.graph, F.graph.length);
@@ -185,6 +185,30 @@ test('46 graph edges: 0 the route alone, the middle one a city, 1 two; none on t
   // the city count growing by one keeps most edges where they were (the pool is ranked per edge, not reshuffled)
   const pts = M.createStepper(5).state.all, p1 = new Set(M.graphPool(pts, 40, 5).slice(0, 40).map(key)), p2 = M.graphPool(pts, 41, 5).slice(0, 41).map(key);
   assert.ok(p2.filter(k => p1.has(k)).length >= 34, 'one city more: most edges stay');
+});
+
+test('46 graph fades: every edge in and out over a quarter beat, never a pop; 16 bars of swaps, a tangle, a new map, knob and city changes', () => {
+  // one-frame changes: an edge's fade may move at most a quarter beat's share a frame (at 60 fps and 120 bpm, 2/60 of
+  // a beat: 0.133); a new edge starts at 0 and a going one leaves from 0
+  for (const fps of [60, 120]) {
+    const st = stepper(7), per = (2 / fps) / M.GRAPH_FADE + 1e-9; let prev = new Map(), pops = 0, fades = 0, frames = 0;
+    for (let f = 0; f < fps * 2 * 4 * 18; f++) {
+      const beats = 0.5 + f * 2 / fps, bar = beats / 4;
+      const ctl = { edges: bar < 6 ? 0.5 : bar < 9 ? 1 : 0.2, cities: bar < 3 ? 0.5 : 0.7 };   // knob and city count both move
+      const F = drive(st, 1, { fps, b0: beats, t0: beats / 2, ctl }), now = new Map();
+      for (const e of F.graphDrawn) now.set(e, e.v);
+      if (f > 0) {
+        for (const [e, v] of now) { const was = prev.has(e) ? prev.get(e) : 0; if (Math.abs(v - was) > per) pops++; if (v < 1) fades++; }
+        for (const [e, v] of prev) if (!now.has(e) && v > per) pops++;
+      }
+      prev = now; frames++;
+    }
+    assert.equal(pops, 0, `${fps} fps: no edge changes by more than a quarter beat's share in one frame`);
+    assert.ok(fades > 100 && st.state.tangles >= 1 && st.state.maps >= 2, `${fps} fps: the fades ran (${fades} fading edge-frames, a tangle, a new map)`);
+  }
+  // a clock jump cuts: the graph is whole on the next frame
+  const st = stepper(7); drive(st, 120); const F = drive(st, 1, { b0: 200, t0: 100 });
+  assert.ok(F.graphDrawn.filter(e => e.v === 1).length === F.graph.length, 'a jump: the graph whole at once');
 });
 
 test('46 seeded: the same seed gives the same route and numbers; another seed another map', () => {

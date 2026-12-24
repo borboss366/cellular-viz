@@ -9,7 +9,7 @@
 //   palette    true black #000000; the route flows cyan #20e0ff -> violet #8a4dff -> magenta #ff2bd6 in tour order;
 //              accent amber-cream #ffd080 on the city just lit and the traveller's hot core
 //   light      all emitted, no lamps: brightest the traveller and the city it just passed, then the thick line cores,
-//              their glow, the graph's other edges (thinner, about a third as bright, the route's hues), the gaps true black
+//              their glow, the graph's other edges (narrower, 0.3 of the route's gain and no kick, the route's hues), the gaps true black
 //   motion     within a beat: the kick pulses the line and the cities; a route swap (one 2-opt move) draws its new
 //              edges in over a quarter beat. Across a bar: the traveller's lap, lighting each city; the camera drifts.
 //              Across a 16-bar section: a new map at bar 0 untangling on the beat, then streaks -> scan lines ->
@@ -37,15 +37,15 @@ export const THREE_REVISION = '187';
 const MAXC = 200, MAXGRAPH = MAXC * M.GRAPH_K;
 // sizes in pixels of a 540-line target (half scale at 1080p), scaled to the target's height
 export const SIZE = { LINE: 7, GRAPH: 4.5, CITY: 16, CITY_KICK: 5, CITY_LIT: 8, TRAVELLER: 20, SCAN_SP: 6 };
-export const GAIN = { GRAPH: 0.42, BLOOM: 0.35, SEG: 2.2 };
+export const GAIN = { GRAPH: 0.3, BLOOM: 0.35, SEG: 2.2 };
 export const QA_FX = ['auto', 'none', 'streaks', 'scan', 'feedback'];
 
 // ---------------------------------------------------------------- shaders
 const HSV = `vec3 hsv(float h, float s, float v) { vec3 k = clamp(abs(fract(h + vec3(0.0, 2.0, 1.0) / 3.0) * 6.0 - 3.0) - 1.0, 0.0, 1.0); return v * mix(vec3(1.0), k, s); }`;
 // a ribbon: each edge a quad, its two ends projected and widened across in pixels of the target
-const RIBBON_VS = `attribute vec3 aA; attribute vec3 aB; attribute vec4 aS;   // along, side, hue, grow
+const RIBBON_VS = `attribute vec3 aA; attribute vec3 aB; attribute vec4 aS; attribute float aF;   // along, side, hue, grow; fade
 uniform vec2 uRes; uniform float uWidth, uKick;
-varying float vSide, vHue;
+varying float vSide, vHue, vFade;
 void main() {
   vec4 a = projectionMatrix * modelViewMatrix * vec4(aA, 1.0), b = projectionMatrix * modelViewMatrix * vec4(mix(aA, aB, aS.w), 1.0);
   vec2 sa = a.xy / a.w * uRes, sb = b.xy / b.w * uRes, d = sb - sa;
@@ -54,14 +54,14 @@ void main() {
   float wpx = uWidth * (1.0 + 0.7 * uKick);
   vec4 p = mix(a, b, aS.x);
   p.xy += (n * aS.y * wpx + d * (aS.x * 2.0 - 1.0) * wpx * 0.5) / uRes * p.w;
-  vSide = aS.y; vHue = aS.z;
+  vSide = aS.y; vHue = aS.z; vFade = aF;
   gl_Position = p;
 }`;
-const RIBBON_FS = `uniform float uKick, uGain; varying float vSide, vHue;
+const RIBBON_FS = `uniform float uKick, uGain; varying float vSide, vHue, vFade;
 ${HSV}
 void main() {
   float x = abs(vSide), core = exp(-x * x * 14.0), glow = exp(-x * x * 4.0);
-  gl_FragColor = vec4(hsv(vHue, 0.9, 1.0) * (0.9 * core * (1.0 + 0.8 * uKick) + 0.22 * glow) * uGain, 1.0);
+  gl_FragColor = vec4(hsv(vHue, 0.9, 1.0) * (0.9 * core * (1.0 + 0.8 * uKick) + 0.22 * glow) * uGain * vFade, 1.0);
 }`;
 // a glow disc: the cities and the traveller
 const DISC_VS = `attribute vec3 aC; attribute vec4 aD; attribute vec2 aE;   // corner x, corner y, half-size px, hue; brightness, amber (lit)
@@ -187,17 +187,17 @@ function quads(count, attrs) {
   g.setDrawRange(0, 0);
   return g;
 }
-const RIBBON_ATTRS = [['aA', 3], ['aB', 3], ['aS', 4]], DISC_ATTRS = [['aC', 3], ['aD', 4], ['aE', 2]];
+const RIBBON_ATTRS = [['aA', 3], ['aB', 3], ['aS', 4], ['aF', 1]], DISC_ATTRS = [['aC', 3], ['aD', 4], ['aE', 2]];
 const ekey = (a, b) => Math.min(a, b) * 1000 + Math.max(a, b);
 const CORNER = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
-// edges [[p, q, hue, grow]] (p, q world points) into a ribbon geometry
+// edges [[p, q, hue, grow, fade = 1]] (p, q world points) into a ribbon geometry
 function fillRibbon(g, edges) {
-  const A = g.attributes, aA = A.aA.array, aB = A.aB.array, aS = A.aS.array, pos = A.position.array;
-  edges.forEach(([p, q, hue, grow], e) => {
-    for (let c = 0; c < 4; c++) { const v = 4 * e + c; aA.set(p, 3 * v); aB.set(q, 3 * v); pos.set(p, 3 * v); aS[4 * v] = c >> 1; aS[4 * v + 1] = c & 1 ? 1 : -1; aS[4 * v + 2] = hue; aS[4 * v + 3] = grow; }
+  const A = g.attributes, aA = A.aA.array, aB = A.aB.array, aS = A.aS.array, aF = A.aF.array, pos = A.position.array;
+  edges.forEach(([p, q, hue, grow, fade = 1], e) => {
+    for (let c = 0; c < 4; c++) { const v = 4 * e + c; aA.set(p, 3 * v); aB.set(q, 3 * v); pos.set(p, 3 * v); aS[4 * v] = c >> 1; aS[4 * v + 1] = c & 1 ? 1 : -1; aS[4 * v + 2] = hue; aS[4 * v + 3] = grow; aF[v] = fade; }
   });
   g.setDrawRange(0, 6 * edges.length);
-  for (const k of ['aA', 'aB', 'aS', 'position']) A[k].needsUpdate = true;
+  for (const k of ['aA', 'aB', 'aS', 'aF', 'position']) A[k].needsUpdate = true;
 }
 
 export function createScene() {
@@ -306,9 +306,9 @@ export function createScene() {
     const edges = [];
     for (let k = 0; k < n; k++) { const i = tour[k], j = tour[(k + 1) % n]; edges.push([P[i], P[j], hueAt(k), fresh.has(ekey(i, j)) ? fresh.get(ekey(i, j)) : 1]); }
     fillRibbon(B.routeG, edges);
-    // each extra edge in the hue the route has at its first city, so the graph reads as the route's own neon, dimmer
-    const at = new Int32Array(n); for (let k = 0; k < n; k++) at[tour[k]] = k;
-    fillRibbon(B.graphG, F.graph.map(([i, j]) => [P[i], P[j], hueAt(at[i]), 1]));
+    // each extra edge in the hue the route has at its first city, so the graph reads as the route's own neon, at a
+    // lower gain, narrower and with no kick; each fading in and out over a quarter beat (the stepper's v)
+    fillRibbon(B.graphG, F.graphDrawn.slice(0, MAXGRAPH).map(e => [e.p, e.q, F.hue0 + 0.38 * ((e.u + F.flow) % 1), 1, e.v]));
     if (F.fade) {
       const fd = F.fade, fe = [];
       for (let k = 0; k < fd.n; k++) fe.push([fd.world[fd.tour[k]], fd.world[fd.tour[(k + 1) % fd.n]], hueAt(k), 1]);
@@ -438,7 +438,7 @@ export const MACROS = [
   { slot: 'macro4', name: 'depth', label: 'tunnel depth', default: 0.5, quantise: 'none' },
   { slot: 'macro5', name: 'colour', label: 'colour turn', default: 0.5, quantise: 'none' },
   { slot: 'macro6', name: 'camera', label: 'camera', default: 0.5, quantise: 'none' },
-  // the graph's extra edges: 0 the route alone, the middle one a city, 1 two a city
+  // the graph's extra edges, counted after the route's own are left out: 0 the route alone, the middle one a city, 1 two
   { slot: 'macro7', name: 'edges', label: 'graph edges', default: 0.5, quantise: 'none' },
 ];
 export const TRIGGERS = [
