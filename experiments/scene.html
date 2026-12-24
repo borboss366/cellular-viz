@@ -42,6 +42,8 @@
   button { flex: 1 1 18%; padding: 9px 6px; border: 1px solid var(--border); border-radius: 8px;
     background: var(--button); color: inherit; font: inherit; }
   button.on { background: var(--on); border-color: var(--on-border); }
+  #playHint { margin: 0 0 6px; color: var(--h3); }
+  #playHint[hidden] { display: none; }
   a { color: var(--link); }
   @media (orientation: landscape) {
     body { flex-direction: row; }
@@ -61,6 +63,7 @@
     <button id="mute">Mute clicks</button>
     <button id="full">Fullscreen</button>
   </div>
+  <p id="playHint" hidden>The clock is stopped: ▶ Play starts it.</p>
   <h3>Macros</h3>
   <div id="macros"></div>
   <h3>Triggers</h3>
@@ -88,7 +91,10 @@
 <script src="audio-in.js"></script>
 <script type="module">
 import { bootHost } from './scene-host.js';
-bootHost({ window, document });
+import { wirePlayHint } from './scene-play-hint.js';
+// the "▶ Play starts the clock" line (#583): shown only while the clock is stopped, never under ?capture=1. A .then, not
+// a top-level await, so the module script's timing is the one it had before
+bootHost({ window, document }).then(host => wirePlayHint({ win: window, host, hint: document.getElementById('playHint'), play: document.getElementById('play') }));
 </script>
 </body>
 </html>
