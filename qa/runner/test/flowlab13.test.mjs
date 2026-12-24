@@ -259,7 +259,10 @@ test('flowlab13 trackGL: counts what was made and freed; disposeAll frees the re
 });
 
 // ---------------------------------------------------------------- the page itself
-test('flowlab13 page at g 1: kh, ink and vortex exactly as before, call for call (before Play and playing)', async t => {
+// vortex left this comparison with the hitch's fix (#523, the user's ruling of 23 Dec): its sim clock runs at
+// BPM/120/fNat, and its steps are sized to the frame (0.83 x dtSim at 120 BPM) where the old page took whole ones. It
+// must differ (the fix reached it); its record is frozen-flow-lab.test.mjs's host record.
+test('flowlab13 page at g 1: kh and ink exactly as before, call for call (before Play and playing); vortex not (#523)', async t => {
   if (!before) { t.skip(`git show ${BEFORE_REF} not available in this checkout`); return; }
   const energy = f => ({ kick: 0.9 * Math.exp(-(f % 23) / 5), bands: { mid: 0.6 * Math.exp(-(f % 17) / 4), air: 0.3 } });   // ignored at w 1
   for (const preset of ['kh', 'ink', 'vortex']) for (const playing of [false, true]) {
@@ -269,7 +272,8 @@ test('flowlab13 page at g 1: kh, ink and vortex exactly as before, call for call
     assert.equal(A.threw, null); assert.equal(B.threw, null);
     const a = A.frames(240), b = B.frames(240);
     const first = a.findIndex((h, i) => h !== b[i]);
-    assert.equal(first, -1, `${preset}${playing ? ' playing' : ''}: the GL calls differ from frame ${first}`);
+    if (preset === 'vortex') assert.notEqual(first, -1, `vortex${playing ? ' playing' : ''}: the steps sized to the frame changed its calls`);
+    else assert.equal(first, -1, `${preset}${playing ? ' playing' : ''}: the GL calls differ from frame ${first}`);
     assert.equal(B.qa.beat.g, 1); assert.equal(B.qa.beat.w, 1); assert.equal(B.qa.preset, preset);
     assert.ok(B.clock.hits.length === 0 || B.clock.hits.every(h => h.logged || h.time > B.clock.ctx.currentTime), 'every hit heard');
   }
@@ -485,7 +489,13 @@ test('flowlab13 page: kh, ink and vortex recipes unchanged (the look is not part
     const now = of(await load({ search: `?recipe=${p}` })), old = of(loadPage(before, { search: `?preset=${p}`, matchRandom: true }));
     for (const [k, v] of Object.entries(AUDITION)) { assert.equal(now.params[k], v[p], `${p}: ${k}`); assert.equal(now.recipe.params[k], v[p], `${p}: ${k} in the recipe`); }
     assert.deepEqual(strip(now.params), old.params, `${p}: params as before`);
-    assert.deepEqual({ ...now.recipe, params: strip(now.recipe.params) }, old.recipe, `${p}: the whole recipe as before`);
+    // vortex's wake lock 0.15 -> 0.6, on purpose (the user, 24 Dec, #578: steps sized to the frame need the stronger lock)
+    let forces = now.recipe.forces;
+    if (p === 'vortex') {
+      assert.equal(old.recipe.forces[0].lock, 0.15, 'vortex: the old page locks at 0.15'); assert.equal(forces[0].lock, 0.6, 'vortex: the lock 0.6');
+      forces = forces.map((f, i) => (i === 0 ? { ...f, lock: old.recipe.forces[0].lock } : f));
+    }
+    assert.deepEqual({ ...now.recipe, forces, params: strip(now.recipe.params) }, old.recipe, `${p}: the whole recipe as before`);
   }
 });
 
@@ -617,4 +627,36 @@ test('flowlab13 page: an entry\'s map: every range from its knob, the 9th and 10
   // (the knob starts from the scene's own recipe, ?recipe=ink, the third of six (host/values.js start(), review #569);
   // half a turn up lands in the sixth: curl. From the declared default, vortex, it would have been plume)
   assert.equal(C.qa.morphing, 'curl', 'the knob half a turn up from ink: curl');
+});
+
+// the hitch (#523): each frame's steps are sized to its time (13-flow-lab-set.mjs stepPlan)
+test('flowlab13 stepPlan: one step of the frame\'s owed time, the fixed step to the bit, none past 2 x dtSim, a full frame always steps, a small excess carried', () => {
+  const D = 1 / 60, P = SET.stepPlan;
+  // 60 Hz at 120 BPM: exactly dtSim (a frame time a hair off it snaps), nothing carried
+  for (const owed of [1 / 60, 0.016666666666666742, 1 / 60 * (1 - 1e-12)]) assert.deepEqual(P(0, owed, D, 1, 2), { n: 1, h: D, acc: 0, dropped: 0 });
+  // any tempo of an evening: one step of the owed time (vortex at 100: 0.69 x dtSim; 174 BPM: 1.45 x)
+  for (const r of [0.69, 0.828, 1.033, 1.167, 1.45]) { const p = P(0, r * D, D, 1, 2); assert.equal(p.n, 1); assert.ok(Math.abs(p.h - r * D) < 1e-15); assert.equal(p.acc, 0); }
+  // a missed vsync at 140 BPM: two steps of 1.167 x dtSim, nothing dropped
+  { const p = P(0, 2 * 1.167 * D, D, 1, 2); assert.equal(p.n, 2); assert.ok(Math.abs(p.h - 1.167 * D) < 1e-15); assert.equal(p.dropped, 0); }
+  // speed at its top (P = 2): at 120 BPM one step of 2 x dtSim (as today); past it two steps
+  assert.deepEqual(P(0, D, D, 2, 2), { n: 1, h: D, acc: 0, dropped: 0 });
+  { const p = P(0, 1.167 * D, D, 2, 2); assert.equal(p.n, 2); assert.ok(p.h * 2 <= 2 * D); }
+  // more than maxSteps steps of 2 x dtSim owed: the rest is dropped, as before
+  { const p = P(0, 6 * D, D, 1, 2); assert.equal(p.n, 2); assert.ok(Math.abs(p.h - 2 * D) < 1e-15); assert.ok(Math.abs(p.dropped - 2 * D) < 1e-15); assert.equal(p.acc, 0); }
+  // under half a step on a short frame (a 120 Hz display at 100 BPM): carried to the next frame, which steps it
+  { const p = P(0, 0.4 * D, D, 1, 2); assert.deepEqual(p, { n: 0, h: 0, acc: 0.4 * D, dropped: 0 });
+    const q = P(p.acc, 0.4 * D, D, 1, 2); assert.equal(q.n, 1); assert.ok(Math.abs(q.h - 0.8 * D) < 1e-15); assert.equal(q.acc, 0); }
+  // a full frame (60 Hz) steps whatever it owes, however small (vortex at wind 1: 0.49 at 100 BPM, 0.15 at 30), and a
+  // frame that owes nothing (the first) takes no step
+  for (const r of [0.49, 0.293, 0.146]) { const p = P(0, r * D, D, 1, 2, true); assert.equal(p.n, 1); assert.ok(Math.abs(p.h - r * D) < 1e-15); assert.equal(p.acc, 0); }
+  assert.deepEqual(P(0, 0, D, 1, 2, true), { n: 0, h: 0, acc: 0, dropped: 0 });
+  assert.ok(1 / 60 >= SET.STEPS.FULL_DT && 1 / 59.94 >= SET.STEPS.FULL_DT && 1 / 120 < SET.STEPS.FULL_DT, 'full: 60 Hz and slower; 120 Hz is short');
+  // speed at its top: a frame a hair over the largest step (Chrome's 16.8 ms at 120 BPM) takes one largest step and
+  // carries the hair; a shorter frame pays it
+  { const p = P(0, 16.8 / 1000, D, 2, 2, true); assert.equal(p.n, 1); assert.equal(p.h, D); assert.ok(Math.abs(p.acc - (16.8 / 1000 - D)) < 1e-15); assert.equal(p.dropped, 0);
+    const q = P(p.acc, 16.5 / 1000, D, 2, 2, true); assert.equal(q.n, 1); assert.ok(Math.abs(q.h - (p.acc + 16.5 / 1000)) < 1e-15); assert.equal(q.acc, 0); }
+  // owing more than the slack over it: a second step (as at 174 BPM with speed at its top)
+  { const k = 1 + SET.STEPS.SLACK + 0.01, p = P(0, k * D, D, 2, 2, true); assert.equal(p.n, 2); assert.ok(Math.abs(p.h - k * D / 2) < 1e-15); assert.equal(p.acc, 0); }
+  // within the slack at maxSteps: carried, not dropped; past it: dropped as before
+  { const p = P(0, 2 * 2 * D * (1 + SET.STEPS.SLACK / 2), D, 1, 2, true); assert.equal(p.n, 2); assert.equal(p.h, 2 * D); assert.ok(p.acc > 0); assert.equal(p.dropped, 0); }
 });

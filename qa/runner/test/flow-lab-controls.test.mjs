@@ -82,7 +82,7 @@ function observe(recipe, values) {
   const { inp } = MUSIC.stepInput(eff, st, { settings: SETTINGS, F, dt: (1 / 60) * A.C.P, bars: 0, strouhal: () => MUSIC.strouhal(R, F.simH, SETTINGS) });
   const splats = [], fluid = { F, splat: (...a) => splats.push(a) };
   for (const h of [{ lane: 'kick', vel: 1 }, { lane: 'kick', vel: 0.7 }, { lane: 'snare', vel: 0.7 }]) MUSIC.onHit(h, eff, 1, SET.rngAt(1, h.lane, 4), st, fluid);
-  const simRate = R.forces.some(f => f.U === 'strouhal') ? 1 / SETTINGS.fNat / A.C.kU : 1;
+  const simRate = SET.simRate(SETTINGS.bpm, SETTINGS.fNat, A.C.kU, R.forces.some(f => f.U === 'strouhal'));
   return { A, inp, splats, exposure: eff.params.exposure, simRate };
 }
 const ser = o => JSON.stringify(o, (k, v) => (ArrayBuffer.isView(v) ? Array.from(v) : v));

@@ -3,13 +3,17 @@
 // time alone and as slot B with Paint Pour in slot A, at the capture size"). The box cannot measure the pair (its pair
 // gate waits for the #85 host), so this runs here.
 //
-//   node tools/frame-time.mjs [--seconds 30] [--warmup 10] [--size 960x540] [--dpr 1] B-PAGE?QUERY [A-PAGE?QUERY]
+//   node tools/frame-time.mjs [--seconds 30] [--warmup 10] [--size 960x540] [--dpr 1] [--port 0|8791+] [--steps] B-PAGE?QUERY [A-PAGE?QUERY]
 //
 // Each page gets its own headless Chrome (its own process and temp profile, like two slot windows), never the user's
 // Chrome, its windows or its profile. Pages are served from experiments/ by a server on 127.0.0.1 that this script
 // starts and stops. With one page it measures B alone; with two it measures B while A runs beside it, and A too.
 // The pages must not open an audio device: pass ?audio=clock and ?clock=metronome (the script refuses audio=line|mic).
 // Out: per page the renderer, the canvas size, and the rAF interval p50/p95/p99, the share over 17.5 ms and the fps.
+// --steps (Flow Lab, the hitch #523): also the sim's steps per frame, read from __qa.stepsLast / __qa.simTime in each
+// rAF: the step counts, frames with 2 steps, hitches (a frame whose advance is 25 % or more off its time x the sim
+// clock's rate x P) per second, the worst error, sim time dropped, each step's h x P in dtSim (min .. max).
+// tools/flow-lab-steps.mjs is the same measure in node. --port: the server's port, 0 (any free one) or 8791 and up (a working copy's ports, docs/AGENT_MAC_BUILDERS.md).
 // It refuses a software renderer (SwiftShader), whose numbers say nothing about the GPU. Do not run it while OBS or
 // Resolume run, or beside heavy work: the numbers would be theirs.
 import { spawn } from 'node:child_process';
@@ -18,20 +22,22 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { intervalsOf, stepsLine } from './flow-lab-steps-summary.mjs';
 
 const CHROME = process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'experiments');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json',
   '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.wav': 'audio/wav', '.mp3': 'audio/mpeg' };
 
-const args = process.argv.slice(2), opt = { seconds: 30, warmup: 10, size: '960x540', dpr: 1 }, pages = [];
+const args = process.argv.slice(2), opt = { seconds: 30, warmup: 10, size: '960x540', dpr: 1, port: 0, steps: false }, pages = [];
 for (let i = 0; i < args.length; i++) {
-  const m = /^--(seconds|warmup|size|dpr)$/.exec(args[i]);
-  if (m) opt[m[1]] = m[1] === 'size' ? args[++i] : Number(args[++i]);
+  const m = /^--(seconds|warmup|size|dpr|port)$/.exec(args[i]);
+  if (args[i] === '--steps') opt.steps = true;
+  else if (m) opt[m[1]] = m[1] === 'size' ? args[++i] : Number(args[++i]);
   else pages.push(args[i]);
 }
 const [W, H] = opt.size.split('x').map(Number);
-if (!pages.length || pages.length > 2 || !(W > 0 && H > 0)) { console.error('usage: node tools/frame-time.mjs [--seconds N] [--warmup N] [--size WxH] [--dpr N] B-PAGE?QUERY [A-PAGE?QUERY]'); process.exit(2); }
+if (!pages.length || pages.length > 2 || !(W > 0 && H > 0) || !(opt.port === 0 || opt.port >= 8791)) { console.error('usage: node tools/frame-time.mjs [--seconds N] [--warmup N] [--size WxH] [--dpr N] [--port 0|8791+] [--steps] B-PAGE?QUERY [A-PAGE?QUERY]'); process.exit(2); }
 for (const p of pages) {
   const q = new URLSearchParams(p.split('?')[1] || '');
   if (/^(line|mic)$/.test(q.get('audio') || '') || !q.get('audio')) { console.error(`${p}: pass audio=clock (no audio device is opened here)`); process.exit(2); }
@@ -45,7 +51,7 @@ const server = http.createServer((req, res) => {
   res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' });
   fs.createReadStream(file).pipe(res);
 });
-await new Promise(r => server.listen(0, '127.0.0.1', r));
+await new Promise(r => server.listen(opt.port, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}/`;
 
 const kids = [], dirs = [], socks = [];
@@ -93,6 +99,17 @@ async function open(page) {
 const MEASURE = s => `new Promise(res => { const iv = []; let last = 0; const end = performance.now() + ${s * 1000};
   const step = t => { if (last) iv.push(t - last); last = t; if (t < end) requestAnimationFrame(step); else res(iv); };
   requestAnimationFrame(step); })`;
+// --steps: per rAF [t, steps, simTime, dropped, owed per second (rate x P), dtSim, carry] from Flow Lab's __qa.flow, or
+// [t, null, ...] on a frame without it (any other page, or one before the scene is up): the intervals come from every
+// rAF either way (flow-lab-steps-summary.mjs). The rate is the scene's own simRate: the page imports
+// 13-flow-lab-set.mjs from the folder this script serves.
+const STEPS = s => `import('./13-flow-lab-set.mjs').catch(() => null).then(SET => new Promise(res => { const out = []; const end = performance.now() + ${s * 1000};
+  const step = t => { const q = window.__qa, fl = q && q.flow;
+    if (fl && SET) { const st = fl.st, T = fl.settings, rate = SET.simRate(T.bpm, T.fNat, st.C.kU, st.cur.forces.some(f => f.U === 'strouhal'));
+      out.push([t, q.stepsLast, q.simTime, q.droppedSimTime || 0, rate * st.C.P, T.dtSim, (st.simAcc || 0) / T.dtSim]); }
+    else out.push([t, null, null, null, null, null, null]);
+    if (t < end) requestAnimationFrame(step); else res(out); };
+  requestAnimationFrame(step); }))`;
 const INFO = `(() => { const c = [...document.querySelectorAll('canvas')].sort((a, b) => b.width * b.height - a.width * a.height)[0];
   const g = document.createElement('canvas').getContext('webgl2'), x = g && g.getExtension('WEBGL_debug_renderer_info');
   return { renderer: x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : (g ? g.getParameter(g.RENDERER) : 'no webgl2'),
@@ -103,14 +120,21 @@ const pct = (a, p) => a[Math.min(a.length - 1, Math.floor(p * a.length))];
 try {
   const open_ = await Promise.all(pages.map(open));
   await new Promise(r => setTimeout(r, opt.warmup * 1000));
-  const runs = await Promise.all(open_.map(async s => ({ s, info: await s.evalJs(INFO), iv: await s.evalJs(MEASURE(opt.seconds)) })));
+  const runs = await Promise.all(open_.map(async s => {
+    const info = await s.evalJs(INFO);
+    if (!opt.steps) return { s, info, iv: await s.evalJs(MEASURE(opt.seconds)) };
+    const samples = await s.evalJs(STEPS(opt.seconds));   // one rAF loop: the intervals from its own times
+    return { s, info, samples, iv: intervalsOf(samples) };
+  }));
   console.log(`frame-time: ${new Date().toISOString()} · ${os.cpus()[0].model} · ${opt.size} dpr ${opt.dpr} · warm-up ${opt.warmup} s, measured ${opt.seconds} s · ${pages.length === 1 ? 'alone' : 'B beside A, each its own headless Chrome'}`);
   let bad = false;
-  runs.forEach(({ s, info, iv }, i) => {
+  runs.forEach(({ s, info, iv, samples }, i) => {
     const a = [...iv].sort((x, y) => x - y), over = iv.filter(v => v > 17.5).length, sum = iv.reduce((x, y) => x + y, 0);
     console.log(`${i ? 'A' : 'B'} ${s.page}`);
     console.log(`  renderer ${info.renderer} · canvas ${info.canvas} · dpr ${info.dpr} · __qa.errors ${info.errors}`);
-    console.log(`  rAF interval p50 ${pct(a, 0.5).toFixed(2)} · p95 ${pct(a, 0.95).toFixed(2)} · p99 ${pct(a, 0.99).toFixed(2)} ms · ${over} of ${iv.length} > 17.5 ms (${(100 * over / iv.length).toFixed(1)} %) · ${(1000 * iv.length / sum).toFixed(1)} fps`);
+    if (!iv.length) console.log('  rAF interval: no frames in the window');
+    else console.log(`  rAF interval p50 ${pct(a, 0.5).toFixed(2)} · p95 ${pct(a, 0.95).toFixed(2)} · p99 ${pct(a, 0.99).toFixed(2)} ms · ${over} of ${iv.length} > 17.5 ms (${(100 * over / iv.length).toFixed(1)} %) · ${(1000 * iv.length / sum).toFixed(1)} fps`);
+    if (opt.steps) console.log(stepsLine(samples));
     if (/swiftshader|software|llvmpipe/i.test(info.renderer)) bad = true;
   });
   if (bad) { console.error('refused: a software renderer; these numbers do not measure the GPU'); process.exitCode = 3; }
