@@ -118,7 +118,7 @@ void main() {
     sk += s.z * (exp(-abs(d.y) / 0.0022) * exp(-abs(d.x) / 0.10) + 0.25 * exp(-abs(d.y) / 0.006) * exp(-abs(d.x) / 0.28));
   }
   c += uStreakCol * min(sk, 3.0);
-  c *= mix(1.0, 0.35, smoothstep(0.55, 1.05, length(vUv - 0.5) * 1.42));
+  c *= mix(1.0, 0.0, smoothstep(0.5, 1.0, length(vUv - 0.5) * 1.42));   // the corners (d = 1) go to true black, as 43's
   gl_FragColor = vec4(c * uFade, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -127,18 +127,23 @@ void main() {
 // the rail's light: its own colour, brighter round the rider, softer next to the camera (it passes under the lens), and
 // the kick's packets running ahead as comets with a tail (one copy, shared by the three rails' material)
 const RAIL_CHUNK = `
-uniform vec3 uRailCol, uRailCore; uniform float uRiderS, uLen;
-uniform vec4 uPk[${M.PACKETS}];   // s, age, amp, width
+uniform vec3 uRailCol, uRailCore; uniform float uRiderS, uLen, uFade;
+uniform vec4 uPk[${M.PACKETS}];   // s, lead (the wave's leading edge, 0 for a comet), amp, the way it has come
 varying float vS;
 float ringD(float a, float b) { float d = a - b; return d - uLen * floor(d / uLen + 0.5); }
 vec3 railLight(float camDist) {
   float dr = ringD(vS, uRiderS), near = dr > 0.0 ? exp(-dr * 0.5) : exp(dr * 2.0);   // ahead of the rider, not back toward the lens
   float pk = 0.0;
   for (int i = 0; i < ${M.PACKETS}; i++) { vec4 p = uPk[i]; if (p.z <= 0.0) continue; float d = ringD(vS, p.x);
-    pk += p.z * (d > 0.0 ? exp(-d * d / p.w) : exp(d / (0.4 + 4.0 * p.w)) * (0.55 + 0.45 * exp(-d * d / p.w))); }
-  float lens = mix(0.15, 1.0, smoothstep(0.8, 3.0, camDist));
-  return (uRailCol * (0.3 + 0.45 * near) * lens + uRailCore * pk * 2.6);
-}`;
+    // ahead of it a front (the wave's spans its lead); behind it a tail only over the rail it has passed (a tail on
+    // rail it had not reached lit a stretch by the lens at once on the kick: the box's rise row, #591)
+    float w = p.y > 0.0 ? ${M.WAVE_W.toFixed(2)} : ${M.COMET_W.toFixed(2)};
+    pk += p.z * (d > 0.0 ? exp(-d * d / max(w, 0.5 * p.y * p.y)) : exp(d / (0.4 + 4.0 * w)) * (0.55 + 0.45 * exp(-d * d / w)) * smoothstep(-p.w - 0.3, -p.w + 0.1, d)); }
+  return uRailCol * (0.3 + 0.45 * near) + uRailCore * pk * 2.6;
+}
+// near the lens a rail fades with its distance, all of its light (glow, the kick's light, the lights and reflections on
+// it): a loop sweeping past the lens filled a 10-degree window with light (the box's comfort rows, #591)
+float railLens(float camDist) { return mix(0.15, 1.0, smoothstep(0.8, 3.0, camDist)); }`;
 const TORUS_CHUNK = `varying vec2 vTUv; uniform vec3 uLattice; uniform float uSurf, uKickL; uniform vec3 uRiderP;
 ${LINE}`;
 
@@ -222,15 +227,19 @@ const TRACKS = {
       const torus = new Mesh(keep(new TorusGeometry(M.R, M.TUBE_R, 96, 320)), torusMat);
       scene.add(torus);
 
-      // the rails, one per knot, made once (all compiled at init); only the current one is drawn
+      // the rails, one per knot, made once (all compiled at init); the current one is drawn, and in a transfer the one it
+      // leaves too, the two crossfading
       const RU = { uRailCol: { value: new Color() }, uRailCore: { value: new Color() } };
       const rails = M.KNOTS.map((_, i) => {
-        const rail = step.railOf(i), u = { ...RU, uRiderS: { value: 0 }, uLen: { value: rail.len }, uPk: { value: Array.from({ length: M.PACKETS }, () => new Vector4()) } };
-        const mat = keep(new MeshStandardMaterial({ color: 0x141414, roughness: 0.55, metalness: 0.1, envMapIntensity: 0.15 }));
+        const rail = step.railOf(i), u = { ...RU, uFade: { value: 1 }, uRiderS: { value: 0 }, uLen: { value: rail.len }, uPk: { value: Array.from({ length: M.PACKETS }, () => new Vector4()) } };
+        // blended, so a rail fades in and out over a transfer (switched on in one frame, the incoming knot's nearest loop
+        // filled a corner of the frame at once: the box's rise row, #591)
+        const mat = keep(new MeshStandardMaterial({ color: 0x141414, roughness: 0.55, metalness: 0.1, envMapIntensity: 0.15, transparent: true }));
         mat.onBeforeCompile = s => {
           Object.assign(s.uniforms, u);
           s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aS; varying float vS;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvS = aS;');
-          s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${RAIL_CHUNK}`).replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = railLight(length(vViewPosition));');
+          s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${RAIL_CHUNK}`).replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = railLight(length(vViewPosition));')
+            .replace('#include <opaque_fragment>', 'outgoingLight *= railLens(length(vViewPosition)) * uFade; diffuseColor.a = uFade;\n#include <opaque_fragment>');
         };
         mat.customProgramCacheKey = () => 'skate44-rail';   // one program for the three rails
         const mesh = new Mesh(keep(railGeometry(rail)), mat); mesh.frustumCulled = false; scene.add(mesh);
@@ -260,15 +269,18 @@ const TRACKS = {
           TU.uKickL.value = F.packets.reduce((a, p) => a + p.amp * Math.exp(-p.age * 2), 0); TU.uRiderP.value.set(...F.rider.pos);
           lin(RU.uRailCol.value, pal.rail); lin(RU.uRailCore.value, pal.core);
           rails.forEach((R, i) => {
-            const on = i === F.knot; R.mesh.visible = on;
+            // over a transfer the new rail fades in in its first half and the old one out in its second
+            const tu = F.rider.transfer, from = tu >= 0 ? F.rider.from : -1, on = i === F.knot;
+            const fade = on ? (tu >= 0 ? M.sstep(0, 0.5, tu) : 1) : i === from ? 1 - M.sstep(0.5, 1, tu) : 0;
+            R.mesh.visible = fade > 0.002; R.u.uFade.value = fade;
             R.u.uRiderS.value = ((F.rider.s % R.rail.len) + R.rail.len) % R.rail.len;
-            for (let j = 0; j < M.PACKETS; j++) { const p = F.packets[j]; R.u.uPk.value[j].set(p ? ((p.s % R.rail.len) + R.rail.len) % R.rail.len : 0, p ? p.age : 0, on && p ? p.amp : 0, p ? p.width : 1); }
+            for (let j = 0; j < M.PACKETS; j++) { const p = F.packets[j]; R.u.uPk.value[j].set(p ? ((p.s % R.rail.len) + R.rail.len) % R.rail.len : 0, p ? p.lead : 0, on && p ? p.amp : 0, p ? p.travel : 0); }
           });
           const cur = rails[F.knot], len = cur.rail.len, lit = [];
           cur.beads.forEach((bd, i) => {
             let l = 0;
-            for (const p of F.packets) { let d = bd.s - p.s; d -= len * Math.round(d / len); l += p.amp * Math.exp(-d * d / Math.max(0.35, p.width)); }
-            const near = M.sstep(1.5, 4.0, Math.hypot(...M.sub3(bd.p, F.cam.eye)));
+            for (const p of F.packets) { let d = bd.s - p.s; d -= len * Math.round(d / len); l += p.amp * Math.exp(-d * d / Math.max(0.35, p.width, d > 0 ? 0.5 * p.lead * p.lead : 0)) * (d < -p.travel - 0.3 ? 0 : 1); }
+            const near = M.sstep(1.5, 4.0, Math.hypot(...M.sub3(bd.p, F.cam.eye))) * cur.u.uFade.value;   // and in with their rail
             _d.position.set(...bd.p); _d.scale.setScalar((1 + 0.5 * Math.min(1.5, l)) * near); _d.updateMatrix(); beads.setMatrixAt(i, _d.matrix);
             const kb = (0.5 + 3 * l) * near; _c.setRGB(pal.core[0] * kb, pal.core[1] * kb, pal.core[2] * kb); beads.setColorAt(i, _c);
             lit.push({ p: bd.p, l: l * near });
@@ -455,7 +467,11 @@ export function createScene() {
     B.riderLight.position.set(...M.add3(rp, M.mul3(F.rider.up, 0.25))); lin(B.riderLight.color, pal.core);
     lin(B.boardMat.emissive, pal.rail);
     const p0 = F.packets.find(p => p.width <= M.COMET_W);   // the newest comet's light on the glass, small and close to the rail
-    if (p0) { const q = M.sampleRail(T.rail, p0.s); B.kickLight.position.set(...M.add3(q.p, M.mul3(q.out, 0.18))); lin(B.kickLight.color, pal.rail); B.kickLight.intensity = 2.5 * p0.amp; } else B.kickLight.intensity = 0;
+    // it builds over half a beat as the comet runs ahead, and is weaker near the lens: switched on at full strength at
+    // the rider, its spot on the glass lifted a 10-degree window by 0.27 in two frames on every kick (the box's rise
+    // row, #591)
+    if (p0) { const q = M.sampleRail(T.rail, p0.s), at = M.add3(q.p, M.mul3(q.out, 0.18)); B.kickLight.position.set(...at); lin(B.kickLight.color, pal.rail);
+      B.kickLight.intensity = 2.5 * p0.amp * M.sstep(0.05, 0.5, p0.age) * (0.15 + 0.85 * M.sstep(0.8, 3.0, Math.hypot(...M.sub3(at, F.cam.eye)))); } else B.kickLight.intensity = 0;
     // the trail: a ribbon facing the camera, thinning behind and fading where it passes the lens
     const g = B.trailGeo, tp = g.attributes.position.array, tn = g.attributes.aNear.array, TN = M.TRAIL_N;
     for (let i = 0; i < TN; i++) {

@@ -105,11 +105,14 @@ test('44 dolly zoom through the trick (effect 3): the view narrows to 30 degrees
 });
 
 test('44 clock jump: forward or back, the rider and the camera are placed at once; no transfer, no swing, no old light', () => {
-  for (const to of [4 * 16.25, 4 * 40.5, 4 * 3.1]) {
-    const s = M.createStepper(); play(4 * 20, { s, hz: 30, kicks: (b, i) => (i % 15 === 0 ? [0] : []) });
-    const f = s.step({ t: 1000, beats: to, controls: { beatGain: 1 } }), fresh = M.createStepper().step({ t: 0, beats: to, controls: { beatGain: 1 } });
-    assert.equal(f.metrics.transfer, false, `no transfer after the jump to bar ${to / 4}`);
-    assert.ok(dist(f.cam.eye, fresh.cam.eye) < 1e-9, 'the camera placed, as at a first frame'); assert.equal(f.packets.length, 0);
+  // at camera 1 too, and back into a transfer the stepper has just ridden through (review 2: the camera's grid of
+  // moments kept values worked out with that transfer, and the eye landed up to 0.49 off)
+  for (const camera of [0.5, 1]) for (const [from, to] of [[20, 16.25], [20, 40.5], [20, 3.1], [16.6, 16.25], [32.7, 32.2]]) {
+    const ctl = { beatGain: 1, camera }, s = M.createStepper(); play(4 * from, { s, hz: 30, ctl, kicks: (b, i) => (i % 15 === 0 ? [0] : []) });
+    const f = s.step({ t: 1000, beats: 4 * to, controls: ctl }), fresh = M.createStepper().step({ t: 0, beats: 4 * to, controls: ctl });
+    const at = `camera ${camera}, bar ${from} to ${to}`;
+    assert.equal(f.metrics.transfer, false, `no transfer after the jump: ${at}`);
+    assert.ok(dist(f.cam.eye, fresh.cam.eye) < 1e-9, `the camera placed, as at a first frame: ${at}, ${dist(f.cam.eye, fresh.cam.eye).toFixed(3)} off`); assert.equal(f.packets.length, 0);
     assert.ok(dist(f.rider.pos, fresh.rider.pos) < 1e-9);
   }
 });
@@ -123,8 +126,8 @@ test('44 time, not frames: 60 and 120 Hz give the same ride, every frame of bars
       assert.equal(x.b, y.b);
       assert.ok(dist(x.rider.pos, y.rider.pos) < 1e-9, `camera ${camera}: rider apart at bar ${x.bars}`);
       for (const j of [0, 50, 200, 255]) assert.ok(dist(x.trail[j].p, y.trail[j].p) < 1e-9, 'the trail is pure in the beats');
-      // judged as it shows on screen: the gap against the eye's distance from the rider (the far camera is 5 to 6 away
-      // in a trick, where 0.05 is half a degree), and never more than 0.02 near
+      // judged as it shows on screen: the gap against the eye's distance from the rider (at the worst frame of camera 1
+      // the eye is 2.70 from the rider, where its 0.048 is about one degree), and never more than 0.02 near
       const d = dist(x.cam.eye, y.cam.eye) / Math.max(1, dist(x.cam.eye, x.rider.pos)); if (d > worst) { worst = d; at = x.bars; }
       assert.ok(M.dot3(x.cam.look, y.cam.look) > Math.cos(3 * Math.PI / 180), `camera ${camera}: looks apart at bar ${x.bars}`);
     }

@@ -11,6 +11,11 @@ export const TRAIL_BEATS = 16, TRAIL_N = 256;   // the long exposure: 4 bars of 
 // each kick sends two lights along the rail: a comet from the rider (PACKET_SPEED units a beat, narrow) and a wide wave that
 // goes once round the whole knot in WAVE_BEATS, lighting the far beads in turn (readable in one bar's stills)
 export const PACKETS = 8, PACKET_SPEED = 3, PACKET_LIFE = 2.5, WAVE_BEATS = 2, COMET_W = 0.08, WAVE_W = 1.2;
+// the wave's leading edge, in beats of its own travel: each point of the rail brightens over this long as it arrives
+// (a front a unit wide crossing 2.5 units a frame lit a loop by the lens in one frame: the box's rise row, #591)
+export const WAVE_LEAD = 0.3;
+// the comet's build, in beats: a light that came on in 0.08 of a beat lit a stretch of rail near the lens in two frames
+export const COMET_RISE = 0.2;
 
 const clamp01 = x => Math.max(0, Math.min(1, x));
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -160,6 +165,14 @@ export const slowmoRate = (u, a = SLOWMO) => 1 + a * (Math.sin(2 * Math.PI * u) 
 export const dollyOf = u => Math.sin(Math.PI * clamp01(u)) ** 2;
 export const FOV = 62, DOLLY_FOV = 30;
 export const fovOf = z => FOV - (FOV - DOLLY_FOV) * z;
+// the camera's least distance from the rider: 0.3 + 0.4 x the camera's distance (in a fast transfer hop at the knob's
+// close end the lens came 0.2 from the rider), and further as the dolly narrows the view, so the rider never looks
+// larger than at the normal angle (it flew up to the lens at 30 degrees and its lit board filled a 10-degree window:
+// the box's rise row, #591)
+const tanHalf = deg => Math.tan(deg * Math.PI / 360);
+// In the air further still, by 0.3 + 0.5 x the camera's distance at full height: the glass shortened the arm and held
+// the camera at the least distance through the trick, the rider's board 40 % of the view's width as it swung past
+export const minDistOf = (camD, zoom, air = 0) => (0.3 + 0.4 * camD + air * (0.3 + 0.5 * camD)) * tanHalf(FOV) / tanHalf(fovOf(zoom));
 // how far the camera falls back so the rider keeps its size as the view narrows
 export const dollyScale = z => Math.tan(FOV * Math.PI / 360) / Math.tan(fovOf(z) * Math.PI / 360);
 const ease = u => u * u * (3 - 2 * u);
@@ -240,13 +253,15 @@ export function createStepper() {
     if (air > 0) eyeT = lerp3(eyeT, add3(sub3(pos, mul3(R0.T, camD)), mul3(up, camH + 0.3)), air);
     const zoom = R0.trick >= 0 ? dollyOf(R0.hang) : 0;
     eyeT = add3(pos, mul3(sub3(eyeT, pos), dollyScale(zoom)));
-    const minD = 0.3 + 0.4 * camD, d = sub3(eyeT, pos), L = Math.hypot(...d);
+    const minD = minDistOf(camD, zoom, air), d = sub3(eyeT, pos), L = Math.hypot(...d);
     if (L < minD) eyeT = add3(pos, mul3(L > 1e-6 ? mul3(d, 1 / L) : mul3(R0.T, -1), minD));
     // how much of the arm the glass takes: an eye in the glass is brought toward the rider (pullOut)
     const raw = eyeT, Lr = Math.hypot(...sub3(raw, pos)), short = Lr > 1e-6 ? clamp01(1 - Math.hypot(...sub3(pullOut(raw, pos), pos)) / Lr) : 0;
     // the eye for a given shortening of the arm, and the lifted eyes at(k) that swing it up on the rider's side
     const build = sh => {
-      const e0 = awayFromRail(add3(pos, mul3(sub3(raw, pos), 1 - sh)), rail);
+      // clear of every rail drawn: in a transfer the one it leaves too (a loop of it passed 0.3 from the lens, #591)
+      let e0 = awayFromRail(add3(pos, mul3(sub3(raw, pos), 1 - sh)), rail);
+      if (R0.transfer >= 0) e0 = awayFromRail(awayFromRail(e0, railOf(R0.from)), rail);
       const d1 = sub3(e0, pos), L1 = Math.hypot(...d1), dir = mul3(d1, 1 / (L1 || 1));
       return { pos, at: k => k > 0 ? pullOut(add3(pos, mul3(norm3(add3(dir, mul3(up, k))), L1)), pos) : e0 };
     };
@@ -280,7 +295,7 @@ export function createStepper() {
         st.log = [{ bar: -Infinity, off: last.off, held: last.held }];
         st.asks = st.asks.filter(a => a <= bars && bars < a + TRICK_BARS);
       }
-      st.packets = []; st.cam = null; st.look = null;
+      st.packets = []; st.cam = null; st.look = null; st.needSig = null;
       st.skip = -1; const tr = transferAt(bars); if (tr) st.skip = tr.bar0;
     }
     // the hold switch: on keeps the knot it is on; off lets the sections go on from it
@@ -328,7 +343,7 @@ export function createStepper() {
       st.packets.length = Math.min(PACKETS, st.packets.length);
     }
     st.packets = st.packets.filter(p => b - p.b0 < p.life && p.knot === R0.knot);
-    const packets = st.packets.map(p => { const age = Math.max(0, b - p.b0); return { s: p.s0 + age * p.speed, age, width: p.width, amp: p.amp * (p.width > COMET_W ? sstep(0, 0.1, age) * (1 - sstep(0.75, 1, age / p.life)) : Math.exp(-age / 1.1) * sstep(0, 0.08, age)) }; });
+    const packets = st.packets.map(p => { const age = Math.max(0, b - p.b0); return { s: p.s0 + age * p.speed, age, width: p.width, lead: p.width > COMET_W ? p.speed * WAVE_LEAD : 0, travel: age * p.speed, amp: p.amp * (p.width > COMET_W ? sstep(0, WAVE_LEAD, age) * (1 - sstep(0.75, 1, age / p.life)) : Math.exp(-age / 1.1) * sstep(0, COMET_RISE, age)) }; });
 
     // --- the camera: low, close behind and a little to one side; smoothed in time (the same at 60 and 120 Hz); placed at
     // once after a seek. In a trick it follows the rider up, rolls with it, and dollies (the view narrows as it falls back)
@@ -338,7 +353,8 @@ export function createStepper() {
     // moments (the same at any frame rate). Taken frame by frame, both started and stopped in jumps of 2 to 4 units
     // (the far eye passing behind a section of the tube), which 60 and 120 Hz caught at different moments; this way the
     // camera starts moving before the glass would block it and settles after
-    const sig = `${glide},${camD},${JSON.stringify(st.log)},${st.asks.join()}`;
+    // everything the grid's values depend on: the ride (controls, knot log, asked tricks) and the transfer a seek skips
+    const sig = `${glide},${camD},${JSON.stringify(st.log)},${st.asks.join()},${st.skip}`;
     if (st.needSig !== sig) { st.needSig = sig; st.need = new Map(); }
     const gridOf = j => {
       if (!st.need.has(j)) {
@@ -365,7 +381,7 @@ export function createStepper() {
     // the lag can cut a corner toward the rider or into the glass: the eye drawn is pushed back out, as a copy that is
     // never kept, so it cannot feed back into the lag
     let eye = st.cam.eye;
-    { const minD = 0.3 + 0.4 * camD, d = sub3(eye, pos), L = Math.hypot(...d); if (L < minD && L > 1e-6) eye = add3(pos, mul3(d, minD / L)); }
+    { const minD = minDistOf(camD, zoom, R0.air), d = sub3(eye, pos), L = Math.hypot(...d); if (L < minD && L > 1e-6) eye = add3(pos, mul3(d, minD / L)); }
     eye = outOfTube(eye);
     const f = norm3(sub3(st.cam.at, eye));
     if (!st.look) st.look = f;
@@ -385,7 +401,7 @@ export function createStepper() {
     };
   }
 
-  return { get log() { return st.log; }, get st() { return st; }, reset, press, step, railOf, riderAt, knotAt, transferAt, setHold(v) { st.hold = !!v; }, get seed() { return st.seed; }, get hold() { return st.hold; }, get asks() { return st.asks.slice(); } };
+  return { get log() { return st.log; }, reset, press, step, railOf, riderAt, knotAt, transferAt, setHold(v) { st.hold = !!v; }, get seed() { return st.seed; }, get hold() { return st.hold; }, get asks() { return st.asks.slice(); } };
 }
 
 // the city below (19's, from 17): the points of y^2 = x^3 - 25x mod p, a new good prime each bar
