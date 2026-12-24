@@ -9,7 +9,7 @@ through **BlackHole 2ch**, not the M-Track. The look on the wall is still to be 
 ## The steps
 | Step | Result |
 |---|---|
-| 0 Setup | PASS. `origin/pr-578` = 776b43a, `origin/main` = b66f5f2. Nothing on 8790, no tunnel. 8792 was held by a leftover `python3 -m http.server 8792 --bind 192.168.8.161` (started 21 Dec, cwd `~/cv-phone2/wt-cake-three`, a builder's worktree served to the LAN); stopped on the user's word. `conduct-serve.mjs --guest --sessions ~/cv-demo/sessions`: #578 on 8791, main on 8792, each "conductor on http://127.0.0.1:879x/ (not pinned; guest, no tracks; …)"; `scene.html` 200 on both. Neither printed a scene-catalogue line (no error either) |
+| 0 Setup | PASS. `origin/pr-578` = 776b43a, `origin/main` = b66f5f2. Nothing on 8790, no tunnel. 8792 was held by a leftover `python3 -m http.server 8792` bound to the LAN address (started 21 Dec, cwd `~/cv-phone2/wt-cake-three`, a builder's worktree served to the LAN); stopped on the user's word. `conduct-serve.mjs --guest --sessions ~/cv-demo/sessions`: #578 on 8791, main on 8792, each "conductor on http://127.0.0.1:879x/ (not pinned; guest, no tracks; …)"; `scene.html` 200 on both. Neither printed a scene-catalogue line (no error either) |
 | 1 Vortex, metronome, 120 BPM | A (#578): "looks smooth and good". Stutter: "hard to tell but the first one looks smoother". A on the beat (one pair a beat): yes |
 | 1 Vortex, 100 BPM | A: "looks fine". B (main): "seems fine. maybe a little really not noticable with the eye" |
 | 1 Vortex, 140 BPM | A: fine. B: "yes small stutters" |
