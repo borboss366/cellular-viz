@@ -115,7 +115,7 @@ export async function clickChecks(page, base) {
 
 async function main() {
 const srv = await serveExperiments({ port: PORT });
-const chrome = await launchChrome({ path: opt('--chrome', DEFAULT_CHROME), prefix: 'tiger-frames-', name: 'tiger-frames' });
+const chrome = await launchChrome({ path: opt('--chrome', DEFAULT_CHROME), prefix: 'tiger47-check-', name: '47-tiger-leaves-check' });
 const errs = [];
 chrome.on(m => {
   if (m.method === 'Runtime.exceptionThrown') errs.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);

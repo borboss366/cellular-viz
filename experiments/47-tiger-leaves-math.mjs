@@ -204,7 +204,7 @@ export function sectionStep(S, dt, bar, level, bass) {
   // jungle), or at once when a clock jump landed the scene on the grid line
   const grid = Math.floor(bar / SECTION.MAX_BARS), onGrid = grid !== S.lastGrid && bar - grid * SECTION.MAX_BARS < 1;
   if (onGrid) S.lastGrid = grid;
-  const settled = bar - S.start >= SECTION.FIRST_BARS || (S.landed && S.start - grid * SECTION.MAX_BARS < 1);
+  const settled = bar - S.start >= SECTION.FIRST_BARS || (S.landed && Math.abs(S.start - grid * SECTION.MAX_BARS) < 1);   // landed within a bar of it
   let why = null;
   if (since >= SECTION.COOL_BARS && bar - S.start >= SECTION.SETTLE_BARS && jump && (S.build > 0.5 || S.fast > S.slow * 1.8 + 0.05)) why = 'energy';
   else if (onGrid && settled) why = 'bars';
@@ -227,9 +227,11 @@ export function crossOf(k, bpb = 4) {
 
 // ---- eyes in the gaps: on each bar's gust one or two pairs open, look, blink once, close. Open over at least a quarter
 // of a beat (the brief), never a snap. More on the build, all of them on the button.
-// MAX: the pairs the button opens; SLOTS: the cards drawn (the bars' pairs live at most 6 beats, 3 a bar, so 6 + 6
-// fit, and no open pair is ever dropped to make room)
-export const EYES = { MAX: 6, SLOTS: 12, OPEN_BEATS: 0.5, HOLD_BEATS: [1.5, 3], BLINK_BEATS: 0.25, PER_BAR: [0, 1, 3] };
+// MAX: the pairs a bar opens at most, and the pairs the button opens; SLOTS: the cards drawn. A pair lives at most
+// 2 + 3 + 1 = 6 beats (its start within two beats, its hold, its open and close), so the bars' pairs fill at most
+// 2 bars x 6 = 12 cards, and one press 6 more; a second press while those are open takes what is left, and new pairs
+// wait for a free card rather than drop an open one (admitEyes)
+export const EYES = { MAX: 6, SLOTS: 24, OPEN_BEATS: 0.5, HOLD_BEATS: [1.5, 3], BLINK_BEATS: 0.25, PER_BAR: [0, 1, 3] };
 export const eyesPerBar = (k, build = 0) => Math.round(knob3(k, EYES.PER_BAR) + 2 * clamp01(build) * (Number.isFinite(k) ? clamp01(k * 2) : 1));
 // how open a pair is at beat b, opened at b0 for hold beats: rises over OPEN_BEATS, one blink in the middle
 export function eyeOpen(b, b0, hold) {

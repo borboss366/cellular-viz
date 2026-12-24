@@ -7,7 +7,7 @@
 //     failed init and a stale compile leaving the context clean
 //   - the conventions (clock time, seeded, three vendored, nothing fetched), CONTROLS, and the scene host's contract
 // What node cannot check: what three draws (the shaders compile only in a browser), and so how much of the tiger a leaf
-// hides on the screen; that is the box's run and tools/tiger-frames.mjs.
+// hides on the screen; that is the box's run, experiments/47-tiger-leaves-check.mjs and tiger47-click.test.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -192,6 +192,10 @@ test('47 sections: a clock jump onto a 32nd bar (#88\'s forceDrop, HOST.drop [32
     for (let f = 0; f < 60 * 4 && got === null; f++) { const bar = at + f / 120; if (M.sectionStep(S_, 1 / 60, bar, 0.4, 0.4)) got = [bar, S_.why]; }
     assert.ok(got && got[0] - at < 0.05 && got[1] === 'bars', `landed on ${at}: ${JSON.stringify(got)}`);
   }
+  // landed two bars before a grid line (bar 30): not on it, so the 8-bar wait holds and bar 32 is skipped
+  { const S_ = M.sectionCreate({ landed: true }), got = [];
+    for (let f = 0; f < 60 * 80; f++) { const bar = 30 + f / 120; if (M.sectionStep(S_, 1 / 60, bar, 0.4, 0.4)) got.push(Math.floor(bar)); }
+    assert.deepEqual(got, [64], 'landed at bar 30'); }
   // landed off the grid: the next grid line, as usual (no crossing on landing)
   const S_ = M.sectionCreate({ landed: true }), got = [];
   for (let f = 0; f < 60 * 60; f++) { const bar = 40 + f / 120; if (M.sectionStep(S_, 1 / 60, bar, 0.4, 0.4)) got.push(Math.floor(bar)); }
@@ -319,6 +323,40 @@ test('47 scene: the eyes button opens six pairs for 4 beats even at eyes 0, and 
   for (const [id, o] of before) if (o > 0) assert.ok(after.has(id) && Math.abs(after.get(id) - o) < 0.2, `pair ${id}: ${o} -> ${after.get(id)}`);
   sc.dispose();
 });
+test('47 scene: no open pair of eyes ever vanishes: X pressed 2 and 3 times close together, at the default, at eyes 1 and on the build', async () => {
+  const { sc } = await started();
+  for (const [eyes, presses, gap] of [[0.5, 2, 60], [0.5, 3, 30], [1, 2, 60], [1, 3, 30]]) {
+    sc.reset(); run(sc, 60 * 3, { ctl: { eyes } });
+    let prev = new Map(), lost = [], made = 0;
+    for (let f = 0; f < 60 * 12; f++) {
+      if (f % gap === 0 && f / gap < presses) { sc.press(2, 0, 2); made++; }
+      // a loud build from the second second: more pairs a bar
+      run(sc, 1, { ctl: { eyes }, energy: () => ({ kick: 0, level: f > 60 ? 0.9 : 0.2, bands: { sub: 0.8, kick: 0.8 } }) });
+      const now = new Map(sc.qa.view.eyeIds.map((id, j) => [id, sc.qa.view.open[j]]));
+      for (const [id, o] of prev) if (o > 0.001 && !now.has(id)) lost.push(`${id} at ${o.toFixed(2)}`);
+      prev = now;
+    }
+    assert.deepEqual(lost, [], `eyes ${eyes}, ${presses} presses ${gap} frames apart: open pairs dropped`);
+    assert.equal(sc.qa.metrics.triggerEyes, made);
+    assert.ok(sc.qa.view.eyeCount <= M.EYES.SLOTS);
+  }
+  sc.dispose();
+});
+test('47 scene: a crossing started mid-beat (Z) walks from the next beat: paws land on the beats, the stop on its bar\'s beat', async () => {
+  const { sc } = await started();
+  for (const bpm of [90, 120, 174]) {
+    sc.reset(); run(sc, 30, { bpm, ctl: { tiger: 0 } });
+    while (Math.abs(sc._b - Math.round(sc._b)) < 0.3) run(sc, 1, { bpm, ctl: { tiger: 0 } });   // the press lands between beats
+    assert.ok(Math.abs(sc._b - Math.round(sc._b)) > 0.2, `pressed mid-beat (${sc._b.toFixed(2)})`);
+    sc.press(1, 0, 1);
+    const m = run(sc, 60 * 40, { bpm, ctl: { tiger: 0 } });
+    assert.equal(m.crossings, 1, `${bpm} bpm: crossed`);
+    const frame = bpm / 3600;   // a frame in beats: the most a landing seen on a frame can be off
+    assert.ok(m.landOff <= frame + 1e-9, `${bpm} bpm: a paw landed ${m.landOff.toFixed(3)} beat off a beat`);
+    assert.ok(m.stopOff <= frame + 1e-9, `${bpm} bpm: the stop ${m.stopOff.toFixed(3)} beat off a beat`);
+  }
+  sc.dispose();
+});
 test('47 scene: a drop during a verse pass: the flank (nearer) hurries out first, then the crossing walks; never both in the picture', async () => {
   const { sc } = await started();
   let m = run(sc, 60 * 12, { ctl: { tiger: 1 } });   // the first flank comes in after 2 bars at tiger 1
@@ -334,6 +372,7 @@ test('47 scene: a drop during a verse pass: the flank (nearer) hurries out first
   }
   assert.equal(both, 0, 'never both'); assert.ok(crossed, 'it crossed'); assert.ok(waited < 60 * 3, `waited ${waited} frames for the flank`);
   assert.equal(m.crossings, 1); assert.ok(m.slip < 1e-6);
+  assert.ok(m.landOff <= 120 / 3600 + 1e-9 && m.stopOff <= 120 / 3600 + 1e-9, `after the wait, still on the beats: ${m.landOff} ${m.stopOff}`);
   sc.dispose();
 });
 const clean = (gl, live, what) => {

@@ -450,7 +450,7 @@ export function createScene() {
     st = { seed, springs: B ? B.leaves.map(M.springCreate) : [], vis: new Float32Array(n), angle: new Float32Array(n), first: true,
       sec: M.sectionCreate(), onset: M.onsetCreate(), prevBeats: null, lastT: null, kickN: 0, kicks: 0, kicksFromEnergy: 0, pushes: 0, pushPeak: 0, lastPlace: null,
       hats: 0, hatEnv: 0, drips: [], dripN: 0, dripCount: 0, part: 0, close: 0, partHold: null,
-      cross: null, crossStarts: 0, crossings: 0, triggerCrossings: 0, triggerEyes: 0, triggerParts: 0, turnPeak: 0, slip: 0,
+      cross: null, crossStarts: 0, crossings: 0, triggerCrossings: 0, triggerEyes: 0, triggerParts: 0, turnPeak: 0, slip: 0, landOff: 0, stopOff: 0,
       verse: null, nextPass: null, passes: 0, verseSeen: 0, qaCrossed: false, bStart: null, eyes: [], eyeN: 0, eyePairs: 0, eyesPeak: 0, lastBar: null, heldEyes: null, pend, calls: 0, jumps };
   }
   function init(g, { width, height, seed = 1, renderScale = 0.5 } = {}) {
@@ -525,6 +525,17 @@ export function createScene() {
     return best;
   }
 
+  // new pairs of eyes into the free cards: the closed pairs make room, an open or closing pair is never dropped (it
+  // would vanish in a frame); when every card is taken, the new pairs wait for the next bar or press. set(e) tunes one
+  // new pair (e.k: its place among them)
+  function admitEyes(b, n, set = null) {
+    st.eyes = st.eyes.filter(e => b - e.b0 < e.hold + 2 * M.EYES.OPEN_BEATS);
+    for (let k = 0; k < n && st.eyes.length < M.EYES.SLOTS; k++) {
+      const e = spawnEye(b); e.k = k; if (set) set(e);
+      st.eyes.push(e); st.eyePairs++;
+    }
+  }
+
   function frame({ t, beats, bpb = 4, bpm = 120, controls: ctl = {}, now = 0, kicks, hats, beatWeight, energy }) {
     if (!R3) return;
     resize(W, H_);
@@ -547,7 +558,7 @@ export function createScene() {
     // crossing's own beats start when it has gone, so the crossing tiger never walks behind it
     const startCross = why => {
       if (st.cross) return false;
-      st.cross = { b0: b, gait: M.gaitCreate(0), why, prev: null, wait: !!st.verse }; st.crossStarts++;
+      st.cross = { b0: Math.ceil(b - 1e-6), gait: M.gaitCreate(0), why, prev: null, wait: !!st.verse }; st.crossStarts++;
       if (st.verse) st.verse.hurry = true;
       return true;
     };
@@ -560,9 +571,7 @@ export function createScene() {
       // all eyes open: EYES.MAX fresh pairs, each open for 4 beats, whatever the eyes knob says; the pairs already open
       // keep their own time (so none snaps shut), only closed ones make room
       if (s === 2) {
-        st.eyes = st.eyes.filter(e => b - e.b0 < e.hold + 2 * M.EYES.OPEN_BEATS);
-        for (let j = 0; j < M.EYES.MAX; j++) { const e = spawnEye(b); e.b0 = b + 0.12 * j; e.hold = 4; st.eyes.push(e); st.eyePairs++; }
-        while (st.eyes.length > M.EYES.SLOTS) st.eyes.shift();
+        admitEyes(b, M.EYES.MAX, e => { e.b0 = b + 0.12 * e.k; e.hold = 4; });
         qa.triggerEnv[1] = 1; st.triggerEyes++;
       }
       if (s === 3) { st.partHold = b; qa.triggerEnv[2] = 1; st.triggerParts++; }
@@ -600,10 +609,14 @@ export function createScene() {
 
     // the crossing: walked by its own stride (its paws planted); the leaves in front part for it
     let heroX = null, heroTurn = 0, heroGo = 1, heroPh = 0;
-    if (st.cross && st.cross.wait && !st.verse) { st.cross.wait = false; st.cross.b0 = b; }
-    if (st.cross && !st.cross.wait) {
+    // whatever started it (a drop, Z, the end of a flank's wait), the walk starts on the next beat: one stride is four
+    // beats and a paw lands at each quarter of it, so the paws land on the beats and the stop falls on its bar's beat
+    if (st.cross && st.cross.wait && !st.verse) { st.cross.wait = false; st.cross.b0 = Math.ceil(b - 1e-6); }
+    if (st.cross && !st.cross.wait && b >= st.cross.b0) {
       const C = st.cross, k = b - C.b0, cr = M.crossOf(k, bpb);
-      M.gaitStep(C.gait, dt, bps, cr.go);
+      if (!C.started) { C.started = true; C.gait.ph = k / M.GAIT.BEATS_PER_STRIDE; C.gait.x = M.GAIT.STRIDE * C.gait.ph; }   // the part of a beat since it began
+      else M.gaitStep(C.gait, dt, bps, cr.go);
+      if (cr.go === 0 && C.stopAt === undefined) { C.stopAt = b; st.stopOff = Math.max(st.stopOff, Math.abs(b - Math.round(b))); }
       heroX = M.CROSS.X0 + C.gait.x * M.CROSS.SCALE; heroTurn = cr.turn; heroGo = cr.go; heroPh = C.gait.ph;
       st.turnPeak = Math.max(st.turnPeak, cr.turn);
       if (heroX > M.CROSS.EXIT + 2) { st.cross = null; st.crossings++; heroX = null; }
@@ -621,7 +634,7 @@ export function createScene() {
       if (V.gait.x * M.CROSS.SCALE > 2 * hw || (V.hurry && gone)) { st.verse = null; st.passes++; st.nextPass = bar + M.passGapBars(ctl.tiger); verseX = null; }
     }
 
-    // qa: held states for the stills (tools/tiger-frames.mjs)
+    // qa: held states for the stills (experiments/47-tiger-leaves-check.mjs)
     let sil = false;
     if (phase === 'jungle') { heroX = null; verseX = null; }
     if (phase === 'verse') { heroX = null; verseX = Number.isFinite(Q.x) ? Q.x : -0.4; versePh = 0.3; verseDir = 1; }
@@ -669,9 +682,7 @@ export function createScene() {
     if (st.lastBar !== barI && !phase) {
       st.lastBar = barI;
       const n = Math.min(M.EYES.MAX, M.eyesPerBar(ctl.eyes, st.close));
-      st.eyes = st.eyes.filter(e => b - e.b0 < e.hold + 2 * M.EYES.OPEN_BEATS);   // closed pairs go first
-      for (let j = 0; j < n; j++) { st.eyes.push(spawnEye(b)); st.eyePairs++; }
-      while (st.eyes.length > M.EYES.SLOTS) st.eyes.shift();
+      admitEyes(b, n);
     }
     if (phase === 'verse') { if (!st.heldEyes) { st.eyeN = 0; st.heldEyes = [spawnEye(b), spawnEye(b)]; } st.eyes = st.heldEyes; }
     else if (phase) st.eyes = [];
@@ -682,6 +693,8 @@ export function createScene() {
       const P = placeTiger(B.hero, heroX, M.CROSS.GROUND, M.TIGER_Z.DROP, M.CROSS.SCALE, heroPh, heroGo, heroTurn, 1, sil);
       if (st.cross && !phase) {
         const now = P.legs.map(L => (L.down ? heroX + M.CROSS.SCALE * L.paw[0] : null));
+        // a paw landing at full walk: how far from a beat (in beats)
+        if (st.cross.prev && heroGo === 1) now.forEach((x, k) => { if (x !== null && st.cross.prev[k] === null) st.landOff = Math.max(st.landOff, Math.abs(b - Math.round(b))); });
         if (st.cross.prev) now.forEach((x, k) => { if (x !== null && st.cross.prev[k] !== null) st.slip = Math.max(st.slip, Math.abs(x - st.cross.prev[k])); });
         st.cross.prev = now;
       }
@@ -731,7 +744,7 @@ export function createScene() {
     frames++;
     qa.metrics = { w, kicks: st.kicks, kicksFromEnergy: st.kicksFromEnergy, pushes: st.pushes, pushPeak: st.pushPeak, hats: st.hats, drips: st.dripCount,
       part: st.part, close: st.close, build: st.sec.build, drops: st.sec.drops, dropWhy: st.sec.why, crossStarts: st.crossStarts, crossings: st.crossings,
-      triggerCrossings: st.triggerCrossings, triggerEyes: st.triggerEyes, triggerParts: st.triggerParts, turnPeak: st.turnPeak, slip: st.slip,
+      triggerCrossings: st.triggerCrossings, triggerEyes: st.triggerEyes, triggerParts: st.triggerParts, turnPeak: st.turnPeak, slip: st.slip, landOff: st.landOff, stopOff: st.stopOff,
       passes: st.passes, verseSeen: st.verseSeen, nextPass: st.nextPass, eyePairs: st.eyePairs, eyesPeak: st.eyesPeak, eyesNow, leaves: shown, sway, gust, rain, jumps: st.jumps,
       compiled: ready, heroX, verseX, place: st.lastPlace, beat: { g: BT.g, kick: BT.kick, now: amp } };
     qa.view = { bar: barI, beats: b, leaves: shown, instances: leaves.length, render: target ? [target.width, target.height] : [0, 0], canvas: [W, H_], three: REVISION,
@@ -789,7 +802,7 @@ export const HOST = {
   theme: { text: '#e8f0e0', h3: '#e8862a', label: '#9cc7a4', border: '#14301f', button: '#08140d', on: '#2a1608', onBorder: '#e8862a', link: '#ffc23d' },
   drop: [32, 0], lanes: ['kick', 'hat'], knobs: { density: 2, wind: 3, rain: 4 }, macroAliases: MACROS.map(m => m.name),
   detail: [['renderScale', 0.25, 1, 0.5, 'real']],
-  // ?qaPhase=jungle|verse|drop|look|stride (+ ?qaX=, ?qaK=0..7): held states for tools/tiger-frames.mjs;
+  // ?qaPhase=jungle|verse|drop|look|stride (+ ?qaX=, ?qaK=0..7): held states for experiments/47-tiger-leaves-check.mjs;
   // ?qaTigerNow=1: a crossing starts at load (the box cannot press the button); ?qaClosed=1: the leaves never part,
   // ?qaLeaves=0: no leaves drawn (the click check's tiger alone, experiments/47-tiger-leaves-check.mjs)
   setup({ q, num }) {
