@@ -213,7 +213,9 @@ export function sectionStep(S, dt, bar, level, bass) {
 }
 
 // ---- the crossing on the drop: in from the left, in full; on its fourth bar it stops, turns its head to the room, and
-// walks on. Everything here is measured in strides walked, not beats, so the stop falls where the walk has taken it.
+// walks on. crossOf takes k, the beats since the crossing began; the scene starts every crossing on a clock beat, so
+// the stop (STOP_BAR bars of the clock's beats in) falls on a clock beat too. Where the tiger is comes from the
+// strides it has walked (its gait), not from k.
 // HURRY: how many times faster a verse flank walks out when a crossing starts (its paws still planted)
 export const CROSS = { X0: -7.5, STOP_BAR: 3, HOLD_BEATS: 4, TURN_BEATS: 1, EXIT: 6.2, SCALE: 1.35, HURRY: 4, GROUND: -2.25, VERSE_GROUND: -2.75 };
 // the drop's walk: go and the head's turn (0 profile … 1 facing the room) at beat k of the crossing
