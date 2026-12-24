@@ -106,11 +106,18 @@ async function main(argv) {
     const q = new URLSearchParams({ s: a.scene, clock: 'metronome', audio: 'clock', capture: '1', seed: '1', bpm: '120', limiter: 'off', ...Object.fromEntries(new URLSearchParams(a.query)) });
     const page0 = await chrome.openPage({ url: `${srv.base}/scene.html?${q}`, width: 960, height: 540, init: STEPPER, domains: ['Runtime'] });
     // every call to the page under a time limit: a page that stops answering ends the run with a message, not a hang
-    const page = { ...page0, evaluate: (expr, ms = 20000) => Promise.race([page0.evaluate(expr), sleep(ms).then(() => { throw new Error(`the page did not answer in ${ms / 1000} s: ${expr.slice(0, 60)}`); })]) };
+    const page = { ...page0, evaluate: (expr, ms = 20000) => { let timer;
+      const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error(`the page did not answer in ${ms / 1000} s: ${expr.slice(0, 60)}`)), ms); });
+      return Promise.race([page0.evaluate(expr), late]).finally(() => clearTimeout(timer)); } };   // each limit cleared, so none holds the exit
     let up = false;
     for (let i = 0; i < 150 && !up; i++) { up = await page.evaluate(`!!(window.__flowStep && window.__qa && window.__qa.clock && document.readyState === 'complete')`).catch(() => false); if (!up) await sleep(100); }
     if (!up) { console.error('light-probe: the page did not start'); return 2; }
-    for (let i = 0; i < 40; i++) { await page.evaluate(STEP(3)); await sleep(30); }   // its compile lands on the wall clock
+    // warm-up: its compile lands on the wall clock, so one stepped frame at a time with a wait between, until the canvas
+    // is lit five checks in a row (at most 10 s): a few frames, so bar 0 is still ahead (40 x 3 frames had used bar 0)
+    const LIT = `(() => { ${STEP(1)}; const c = document.getElementById('c'), t = document.createElement('canvas'); t.width = 64; t.height = 36;
+      const g = t.getContext('2d', { willReadFrequently: true }); g.drawImage(c, 0, 0, 64, 36); const d = g.getImageData(0, 0, 64, 36).data; let m = 0;
+      for (let i = 0; i < d.length; i += 4) m = Math.max(m, 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]); return m > 8; })()`;
+    for (let i = 0, lit = 0, t0 = Date.now(); lit < 5 && Date.now() - t0 < 10000; i++) { lit = (await page.evaluate(LIT)) ? lit + 1 : 0; if (lit < 5) await sleep(50); }
     const shotDir = path.join(ROOT, 'out', 'light-probe'); if (a.shots) fs.mkdirSync(shotDir, { recursive: true });
     const frames = [], dropsAt = [];
     let beats = await page.evaluate(STEP(1)), di = 0;
@@ -134,8 +141,11 @@ async function main(argv) {
       }
     }
     await page.close();
+    if (!frames.length) { console.error(`light-probe: no frame measured in bars ${a.from} to ${a.to} (the page was at bar ${(beats / 4).toFixed(3)} after its warm-up)`); return 2; }
     const c = comfort(frames), fmt = r => r ? `${(r.beats / 4).toFixed(3)} ${JSON.stringify(r.state)}` : '-';
-    console.log(`light-probe ${a.scene}${a.query ? ` (${a.query})` : ''}: bars ${a.from} to ${a.to}, ${frames.length} frames${dropsAt.length ? `, forceDrop at beats ${dropsAt.map(b => b.toFixed(2)).join(', ')}` : ''}`);
+    // the bars actually measured: the first frame may come after --from when the warm-up ran past it
+    const first = frames[0].beats / 4, late = first > a.from + 1 / 60 ? ` (asked from ${a.from}: the first frame measured is at bar ${first.toFixed(3)})` : '';
+    console.log(`light-probe ${a.scene}${a.query ? ` (${a.query})` : ''}: bars ${first.toFixed(3)} to ${(frames.at(-1).beats / 4).toFixed(3)}${late}, ${frames.length} frames${dropsAt.length ? `, forceDrop at beats ${dropsAt.map(b => b.toFixed(2)).join(', ')}` : ''}`);
     console.log(`  frame mean L    max ${c.worst.mean.mean.toFixed(3)} (limit ${LIMITS.mean}) at bar ${fmt(c.worst.mean)} · over: ${c.over.mean}`);
     console.log(`  window mean L   max ${c.worst.win.win.toFixed(3)} (limit ${LIMITS.win}) at bar ${fmt(c.worst.win)}, window ${corner(c.worst.win.winW)} · over: ${c.over.win}`);
     console.log(`  rise in 100 ms  max ${c.worst.rise.rise.toFixed(3)} (limit ${LIMITS.rise}) at bar ${fmt(c.worst.rise)}, window ${corner(c.worst.rise.riseW)} · over: ${c.over.rise}`);

@@ -20,6 +20,18 @@ export const COMET_RISE = 0.2;
 const clamp01 = x => Math.max(0, Math.min(1, x));
 const lerp = (a, b, k) => a + (b - a) * k;
 export const sstep = (a, b, x) => { const u = clamp01((x - a) / (b - a)); return u * u * (3 - 2 * u); };
+// The comet's and the kick light's envelopes over the comet's age in beats. The slower builds would lower their peaks
+// (the comet's by 9 %, the kick light's by 30 %: review 3), so each is scaled to reach its old peak exactly: they rise
+// slower, as high as before
+const peakOf = f => { let m = 0; for (let a = 0; a <= 4; a += 1e-3) m = Math.max(m, f(a)); return m; };
+const cometOld = a => Math.exp(-a / 1.1) * sstep(0, 0.08, a), cometSlow = a => Math.exp(-a / 1.1) * sstep(0, COMET_RISE, a);
+const kickSlow = a => cometSlow(a) * sstep(0.05, 0.5, a);
+export const COMET_PEAK = peakOf(cometOld);   // 0.913, the old comet's height
+const COMET_K = COMET_PEAK / peakOf(cometSlow), KICK_K = COMET_PEAK / peakOf(kickSlow);
+export const cometEnv = a => COMET_K * cometSlow(a);
+// the kick light's, the same old peak (2.5 x amp x COMET_PEAK), building over half a beat
+export const kickEnv = a => KICK_K * kickSlow(a);
+export const oldEnvs = { comet: cometOld, kick: cometOld };   // for the test: the peaks before
 const sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const add3 = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const mul3 = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
@@ -109,6 +121,13 @@ export function awayFromRail(P, rail, m = 0.5) {
   }
   const d = sub3(P, q);
   return l >= m ? P : add3(q, mul3(l > 1e-6 ? mul3(d, 1 / l) : up, m));
+}
+// a point out of the glass (brought toward the rider at pos, as pullOut) and at least m from every rail given (the rails
+// drawn: the current one, and in a transfer the one it leaves), in turns, since each push can undo the other; the rail's
+// push comes last
+export function clearOf(P, pos, rails, m = 0.5) {
+  for (let i = 0; i < 3; i++) { P = pullOut(P, pos); for (const rl of rails) P = awayFromRail(P, rl, m); }
+  return P;
 }
 // the solid tube's distance (the drawn torus is a little thinner than r, under the rail) and the test whether a straight
 // line from a to b passes through it: the camera's view of the rider, and the lens streaks of hidden beads
@@ -244,6 +263,7 @@ export function createStepper() {
   // kept: applied to the lagged eye and kept, they fed back and 60 and 120 Hz drifted apart by up to 1.8 units
   function aimAt(bb, glide, camD, camH, R0 = riderAt(bb, glide)) {
     const { pos, up, air } = R0, s = R0.s, rail = R0.rail;
+    const drawn = R0.transfer >= 0 ? [rail, railOf(R0.from)] : [rail];   // the rails on screen: the camera keeps clear of all
     // in a transfer the camera's line glides from the old rail to the new one (a jump to the new rail swung it round)
     const onRails = d => { const n = sampleRail(rail, s + d); if (R0.transfer < 0) return n; const o = sampleRail(railOf(R0.from), s + d), e = ease(R0.transfer);
       return { p: lerp3(o.p, n.p, e), up: norm3(lerp3(o.up, n.up, e)), T: norm3(lerp3(o.T, n.T, e)) }; };
@@ -260,10 +280,9 @@ export function createStepper() {
     // the eye for a given shortening of the arm, and the lifted eyes at(k) that swing it up on the rider's side
     const build = sh => {
       // clear of every rail drawn: in a transfer the one it leaves too (a loop of it passed 0.3 from the lens, #591)
-      let e0 = awayFromRail(add3(pos, mul3(sub3(raw, pos), 1 - sh)), rail);
-      if (R0.transfer >= 0) e0 = awayFromRail(awayFromRail(e0, railOf(R0.from)), rail);
+      let e0 = clearOf(add3(pos, mul3(sub3(raw, pos), 1 - sh)), pos, drawn);
       const d1 = sub3(e0, pos), L1 = Math.hypot(...d1), dir = mul3(d1, 1 / (L1 || 1));
-      return { pos, at: k => k > 0 ? pullOut(add3(pos, mul3(norm3(add3(dir, mul3(up, k))), L1)), pos) : e0 };
+      return { pos, at: k => k > 0 ? clearOf(add3(pos, mul3(norm3(add3(dir, mul3(up, k))), L1)), pos, drawn) : e0 };
     };
     const atT = lerp3(lerp3(add3(ahead.p, mul3(ahead.up, 0.1)), pos, 0.3), pos, sstep(0, 0.3, air));   // in the air it looks at the rider
     const camUp = norm3(lerp3([0, 0, 1], up, 0.25));   // the horizon stays near level; the rider leans, the camera hardly rolls
@@ -343,7 +362,7 @@ export function createStepper() {
       st.packets.length = Math.min(PACKETS, st.packets.length);
     }
     st.packets = st.packets.filter(p => b - p.b0 < p.life && p.knot === R0.knot);
-    const packets = st.packets.map(p => { const age = Math.max(0, b - p.b0); return { s: p.s0 + age * p.speed, age, width: p.width, lead: p.width > COMET_W ? p.speed * WAVE_LEAD : 0, travel: age * p.speed, amp: p.amp * (p.width > COMET_W ? sstep(0, WAVE_LEAD, age) * (1 - sstep(0.75, 1, age / p.life)) : Math.exp(-age / 1.1) * sstep(0, COMET_RISE, age)) }; });
+    const packets = st.packets.map(p => { const age = Math.max(0, b - p.b0); return { s: p.s0 + age * p.speed, age, width: p.width, lead: p.width > COMET_W ? p.speed * WAVE_LEAD : 0, travel: age * p.speed, amp: p.amp * (p.width > COMET_W ? sstep(0, WAVE_LEAD, age) * (1 - sstep(0.75, 1, age / p.life)) : cometEnv(age)), base: p.amp }; });
 
     // --- the camera: low, close behind and a little to one side; smoothed in time (the same at 60 and 120 Hz); placed at
     // once after a seek. In a trick it follows the rider up, rolls with it, and dollies (the view narrows as it falls back)
@@ -382,7 +401,9 @@ export function createStepper() {
     // never kept, so it cannot feed back into the lag
     let eye = st.cam.eye;
     { const minD = minDistOf(camD, zoom, R0.air), d = sub3(eye, pos), L = Math.hypot(...d); if (L < minD && L > 1e-6) eye = add3(pos, mul3(d, minD / L)); }
-    eye = outOfTube(eye);
+    // last, clear of the glass and of every rail drawn (review 3: after the lift and the limits the eye came 0.30 from a
+    // rail), never kept
+    eye = clearOf(eye, pos, R0.transfer >= 0 ? [rail, railOf(R0.from)] : [rail]);
     const f = norm3(sub3(st.cam.at, eye));
     if (!st.look) st.look = f;
     else { const th = Math.acos(Math.max(-1, Math.min(1, dot3(st.look, f)))), cap = TURN_MAX * dt; st.look = th > cap ? turn(st.look, f, cap / th) : f; }

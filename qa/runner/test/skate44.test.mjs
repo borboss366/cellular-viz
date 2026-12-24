@@ -136,11 +136,18 @@ test('44 time, not frames: 60 and 120 Hz give the same ride, every frame of bars
 });
 
 test('44 camera: never inside the glass, never against the rail, a level horizon outside tricks, the look turns at most TURN_MAX', () => {
+  // the eye's distance from a rail's centre line, over its segments
+  const railDist = (P, rail) => { let best = Infinity; for (let i = 0; i < rail.N; i++) { const a = rail.pts[i], ab = M.sub3(rail.pts[(i + 1) % rail.N], a);
+    const t = Math.max(0, Math.min(1, M.dot3(M.sub3(P, a), ab) / (M.dot3(ab, ab) || 1))); best = Math.min(best, dist(P, M.add3(a, M.mul3(ab, t)))); } return best; };
   for (const camera of [0, 0.5, 1]) {
-    const { out } = play(4 * 49, { hz: 30, ctl: { camera } });
+    const { s, out } = play(4 * 64, { hz: 30, ctl: { camera } });
     let prev = null;
     for (const f of out) {
       assert.ok(M.torusSdf(f.cam.eye) > 0.25, `camera ${camera}: in the glass at ${f.bars}`);
+      // every frame, at least 0.5 from every rail drawn (review 3: 0.30 after the lift and the limits)
+      for (const rl of f.rider.transfer >= 0 ? [f.rail, s.railOf(f.rider.from)] : [f.rail]) {
+        const rd = railDist(f.cam.eye, rl); assert.ok(rd > 0.5 - 2e-3, `camera ${camera}: ${rd.toFixed(3)} from a rail at bar ${f.bars.toFixed(3)}`);
+      }
       assert.ok(dist(f.cam.eye, f.rider.pos) > 0.3 + 0.4 * M.camDistOf(camera) - 0.05 || f.metrics.trick, `camera ${camera}: ${dist(f.cam.eye, f.rider.pos).toFixed(2)} from the rider at ${f.bars}`);
       if (!f.metrics.trick && Math.abs(f.cam.look[2]) < 0.8) {   // roll: the camera's up against world up seen along the look (pitch is not roll; looking steeply down there is no horizon to keep level)
         const zp = M.norm3(M.sub3([0, 0, 1], M.mul3(f.cam.look, f.cam.look[2])));
@@ -201,6 +208,17 @@ test('44 the kick: two lights along the rail (a comet and a wave round the knot)
   assert.ok(last.metrics.kicksFromEnergy >= 5, `${last.metrics.kicksFromEnergy} energy kicks`);
   const quiet = M.createStepper(); for (let i = 0; i < 600; i++) { const b = i / 30; last = quiet.step({ t: b / 2, beats: b, controls: { beatGain: 1 }, beatWeight: 0, energy: { kick: 0, level: 0 } }); }
   assert.equal(last.metrics.kicks, 0); assert.ok(last.rider.s > 9);
+});
+
+test('44 the kick\'s lights build slower but reach their old peaks (review 3: nothing dimmed by the slower builds)', () => {
+  const peak = f => { let m = 0, at = 0; for (let a = 0; a <= 4; a += 1e-3) if (f(a) > m) { m = f(a); at = a; } return { m, at }; };
+  const old = peak(M.oldEnvs.comet), comet = peak(M.cometEnv), kick = peak(M.kickEnv);
+  assert.ok(Math.abs(comet.m - old.m) < 1e-3 && Math.abs(kick.m - old.m) < 1e-3, `peaks ${comet.m}, ${kick.m} against ${old.m}`);
+  assert.ok(comet.at > old.at && kick.at > comet.at, 'later, not lower');
+  // the comet the stepper sends reaches the old height
+  const s = M.createStepper(); let top = 0;
+  for (let i = 0; i <= 60; i++) { const b = 4 + i / 30, f = s.step({ t: b / 2, beats: b, controls: { beatGain: 1 }, kicks: i === 0 ? [0] : [] }); for (const p of f.packets) if (p.width === M.COMET_W) top = Math.max(top, p.amp / p.base); }
+  assert.ok(Math.abs(top - old.m) < 0.01, `the comet's top ${top}`);
 });
 
 test('44 declarations: the host takes them; everything fits; seeded, nothing fetched; one copy of each heavy shader function', () => {
