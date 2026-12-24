@@ -161,7 +161,7 @@ if (mode === 'old') {
 }
 
 if (mode === 'new') {
-  const secs = +opt('--seconds', 24), page = await open('new', '&qaDebug=1');
+  const secs = +opt('--seconds', 24), page = await open('new', '&qaDebug=1&qaWhite=1');
   const whites = [];
   for (let k = 0; k < secs * 60; k++) {
     whites.push(await page.evaluate(`(() => { __flowStep.advance(); __flowStep.frame();
@@ -169,9 +169,9 @@ if (mode === 'new') {
       const g = t.getContext('2d', { willReadFrequently: true }); g.drawImage(c, 0, 0, 960, 540); const d = g.getImageData(0, 0, 960, 540).data; let n = 0;
       for (let i = 0; i < d.length; i += 4) if (Math.min(d[i], d[i + 1], d[i + 2]) >= 245) n++; return n / (960 * 540); })()`));
   }
-  const q = await page.evaluate(`(() => ({ debug: __qa.canyon.debug, load: __qa.canyon.load, errors: __qa.errors.length }))()`);
+  const q = await page.evaluate(`(() => ({ debug: __qa.canyon.debug, white: __qa.canyon.white, load: __qa.canyon.load, errors: __qa.errors.length }))()`);
   report.new = { frames: whites.length, readAt: [960, 540], whiteWorst: +Math.max(...whites).toFixed(4), over1pct: whites.filter(w => w > 0.01).length,
-    holesShownWorst: q.debug.worst.up, holesShownAt: q.debug.worst.upAt ?? null, whiteFinalWorstPct: q.debug.worst.white, debug: q.debug, load: q.load };
+    holesShownWorst: q.debug.worst.up, holesShownAt: q.debug.worst.upAt ?? null, whiteFinalWorstPct: q.white.worst, whiteFrames: q.white.frames, whiteFramesRun: q.white.framesRun, debug: q.debug, load: q.load };
   if (q.errors) failed = true;
   await page.close();
 }
@@ -189,9 +189,10 @@ if (mode === 'light') {
     window.__light = () => {
       __flowStep.advance(); __flowStep.frame();
       g.drawImage(document.getElementById('c'), 0, 0, 960, 540); const d = g.getImageData(0, 0, 960, 540).data;
-      const L = new Float32Array(GW * GH); let sum = 0;
+      const L = new Float32Array(GW * GH); let sum = 0, luma = 0;
       for (let y = 0; y < 540; y++) for (let x = 0; x < 960; x++) { const i = (y * 960 + x) * 4;
-        const l = 0.2126 * lut[d[i]] + 0.7152 * lut[d[i + 1]] + 0.0722 * lut[d[i + 2]]; L[((y / 3) | 0) * GW + ((x / 3) | 0)] += l / 9; sum += l; }
+        const l = 0.2126 * lut[d[i]] + 0.7152 * lut[d[i + 1]] + 0.0722 * lut[d[i + 2]]; L[((y / 3) | 0) * GW + ((x / 3) | 0)] += l / 9; sum += l;
+        luma += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; }
       const I = new Float64Array((GW + 1) * (GH + 1));
       for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) I[(y + 1) * (GW + 1) + x + 1] = L[y * GW + x] + I[y * (GW + 1) + x + 1] + I[(y + 1) * (GW + 1) + x] - I[y * (GW + 1) + x];
       const M = new Float32Array(NX * NY); let win = 0, winAt = 0;
@@ -201,7 +202,7 @@ if (mode === 'light') {
       for (const H of hist) for (let k = 0; k < M.length; k++) { const r = M[k] - H[k]; if (r > rise) { rise = r; riseAt = k; } }
       hist.push(M); if (hist.length > 6) hist.shift();
       const c = __qa.canyon, xy = k => [(k % NX) * SX * 8, ((k / NX) | 0) * SY * 8];   // at 2560x1440, as the box reports it
-      return { beats: +c.beats.toFixed(3), mean: +(sum / (960 * 540)).toFixed(3), win: +win.toFixed(3), winAt: xy(winAt), rise: +rise.toFixed(3), riseAt: xy(riseAt),
+      return { beats: +c.beats.toFixed(3), mean: +(sum / (960 * 540)).toFixed(3), luma: +(100 * luma / (960 * 540 * 255)).toFixed(2), win: +win.toFixed(3), winAt: xy(winAt), rise: +rise.toFixed(3), riseAt: xy(riseAt),
         kick: +c.kick.toFixed(2), snare: +c.snare.toFixed(2), flash: +c.flash.toFixed(2), veil: +c.veil.toFixed(2), k: c.k };
     };
   })()`);
@@ -210,7 +211,12 @@ if (mode === 'light') {
   const rows = [];
   for (let k = 0; k < secs * 60; k++) rows.push(await page.evaluate('__light()'));
   const top = (key, n = 8) => [...rows].sort((a, b) => b[key] - a[key]).slice(0, n);
-  report.light = { query: q, from, frames: rows.length, winFail: rows.filter(r => r.win > 0.8).length, riseFail: rows.filter(r => r.rise > 0.25).length,
+  // brightness over the run: mean luma (% of white, Rec. 709 weights on the sRGB values, as the runner's lum.mean) and
+  // mean linear L, over every frame, the kick frames (the scene's kick >= 0.3) and the frames off the kick (< 0.1)
+  const avg = (a, k) => a.length ? +(a.reduce((s, r) => s + r[k], 0) / a.length).toFixed(3) : null;
+  const kickF = rows.filter(r => r.kick >= 0.3), offF = rows.filter(r => r.kick < 0.1);
+  const bright = { lumaAll: avg(rows, 'luma'), lumaKick: avg(kickF, 'luma'), lumaOff: avg(offF, 'luma'), meanLAll: avg(rows, 'mean'), meanLKick: avg(kickF, 'mean'), meanLOff: avg(offF, 'mean'), kickFrames: kickF.length, offFrames: offF.length };
+  report.light = { query: q, from, bright, frames: rows.length, winFail: rows.filter(r => r.win > 0.8).length, riseFail: rows.filter(r => r.rise > 0.25).length,
     meanMax: Math.max(...rows.map(r => r.mean)), winTop: top('win'), riseTop: top('rise') };
   if (opt('--rows')) fs.writeFileSync(opt('--rows'), JSON.stringify(rows));
   const e = await page.evaluate('__qa.errors.length'); if (e) failed = true;

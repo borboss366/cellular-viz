@@ -116,6 +116,15 @@ test('45 flight: a clock jump (+470 bars, −3 bars, to mid-bar) keeps the zero 
       assert.ok(f1 >= 0 && f1 <= 1, `jump to ${to.toFixed(2)}: flash ${f1}`);
       assert.ok(Math.abs(f1 - f0) <= flashStep + 1e-12, `jump to ${to.toFixed(2)}: flash ${f0} → ${f1}`);
     }
+    // after a mid-bar jump the flight's bars catch up with the clock's (mod 4) within 4 bars, at most FB_CATCH faster or
+    // slower than normal, so the 4-bar hue turn is back on the downbeats
+    { const j = M.flightCreate(), per = 120 / 60 / 4 / 60; let b = 0;
+      for (; b < 5.3; b += per) M.flightStep(j, b, ZEROS);
+      const d = b + 8.2 - j.prevBars; b += 8.2; M.flightStep(j, b, ZEROS); assert.ok(Math.abs(j.fbErr - (d - 8)) < 1e-9, `off by ${j.fbErr}, the jump ${d}`);
+      let pf = j.fb, pb = b;
+      for (let i = 0; i < 4 * 120; i++) { b += per; const r = M.flightStep(j, b, ZEROS); const step = r.flight - pf, db = b - pb;
+        assert.ok(step >= db * (1 - M.FB_CATCH) - 1e-12 && step <= db * (1 + M.FB_CATCH) + 1e-12, 'catching up gently'); pf = r.flight; pb = b; }
+      const off = (((j.fb - b) % 4) + 4) % 4; assert.ok(Math.min(off, 4 - off) < 1e-9, `on the bars again: ${off}`); }
     // just after an arrival, a jump back keeps the flash where it was (not 17.5)
     const h = M.flightCreate(); fly(h, { barsN: 4.01 }); const a = M.flightStep(h, h.prevBars, ZEROS), b = M.flightStep(h, h.prevBars - 3, ZEROS);
     assert.equal(M.zeroFlash(b.sinceArrival, 4, 120), M.zeroFlash(a.sinceArrival, 4, 120));
@@ -249,7 +258,9 @@ test('45 scene: three passes a frame; a zero on each downbeat; the button\'s big
   const m = run(sc, 30, { beats0: 40, ctl: { beatGain: 0 } }); assert.equal(m.kick, 0); assert.equal(m.g, 0);
   // the qa pass: its own worst frame for the holes that show, and the white share of the finished frame
   sc.qa.debugOn(true); run(sc, 3, { beats0: 41 });
-  const D = sc.qa.debug; assert.equal(D.frames, 3); assert.equal(D.worst.up, 0); assert.equal(D.worst.white, 0); assert.equal(D.last.white, 0);
+  const D = sc.qa.debug; assert.equal(D.frames, 3); assert.equal(D.worst.up, 0);
+  sc.qa.whiteOn(true); run(sc, 4, { beats0: 42 });
+  const Wt = sc.qa.white; assert.equal(Wt.frames, 4); assert.equal(Wt.framesRun, 4, 'every frame sampled'); assert.equal(Wt.worst, 0); assert.equal(Wt.last, 0);
   assert.match(SCENE, /if \(D\.last\.holesWhy\.up > D\.worst\.up\)/, 'the holes that show keep their own worst frame');
   sc.dispose();
   assert.equal(live.size, 0, `left after dispose: ${[...live].map(o => o.kind).join(', ')}`);
@@ -273,6 +284,8 @@ test('45 conventions: clock time, seeded, nothing downloaded, loud errors, no la
   assert.ok(!/sin\(\s*dot/.test(SCENE), 'no sin hash');
   for (const [, a, b] of SCENE.matchAll(/smoothstep\((-?[0-9.]+), (-?[0-9.]+),/g)) assert.ok(+a < +b, `smoothstep(${a}, ${b}, …) has its edges reversed`);
   assert.ok(!/fillText|getContext\('2d'\)/.test(SCENE), 'no number labels, no 2D overlay');
+  // the rings' grow-in eases the glow only: the lift (the bump bake and the exact heights) lands on the beat (the brief's keep)
+  assert.match(SCENE, /if \(shade\) \{ w1 \*= smoothstep/); assert.match(SCENE, /ripple\(uBox\.xy \+ vUv \* uBox\.zw, false\)/); assert.match(SCENE, /vec3 r = ripple\(xz, false\);/);
   assert.match(SCENE, /cos\(lz\.y\), sin\(lz\.y\)/, 'the phase is baked as cos and sin (no seam on the critical line)');
   assert.equal(M.T_BAKE, 170); assert.equal(M.NB_GPU, 160);
   assert.match(SCENE, /checkFramebufferStatus/); assert.match(SCENE, /getShaderInfoLog/); assert.match(SCENE, /EXT_color_buffer_float/);

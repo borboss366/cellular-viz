@@ -2,7 +2,7 @@
   "version": 1,
   "id": "45-zeta-canyon",
   "page": "scene",
-  "note": "45 Zeta Canyon, on the scene host: scene.html?s=45-zeta-canyon, knobs beat 1, flight 2, ring height 3, colour turn 4 (camera height is the fourth range: ?camHeight=). The canyon of 11-riemann-show.html (the old page is not touched): a drone down the valley of log|zeta|, a zero under the camera on every downbeat, rings rolling out of the pits on the beat. The box has no controller: the variants set the ranges through ?speed= / ?ringHeight= / ?colourTurn= / ?camHeight=, both ends of each. qadebug (?qaDebug=1) runs the scene's qa pass every frame (a second canyon draw read back: slow, so its frame time is not the scene's): the holes the old page's march left (the black streaks), counted where they would show. The white hills: value.white, the share of the finished frame (after the final pass) with all three channels >= 245, the worst frame of the run, read back by the qa pass (qadebug, qadebugNobeat, qadebugG3). The runner's clip metric counts any channel >= 254, which a saturated crest in its own hue reaches without being white: reported only. Half render scale by default (960x540 at 1080p). The box's light rows (10-degree window mean, its rise in 100 ms) are the shared gates; tools/canyon45-compare.mjs light measures them the same way on the Mac. Shared passes: the defaults only (g1); the default pass is off because scene.html with no ?s= is not a scene. No testSet entry: the user sees the strip first.",
+  "note": "45 Zeta Canyon, on the scene host: scene.html?s=45-zeta-canyon, knobs beat 1, flight 2, ring height 3, colour turn 4 (camera height is the fourth range: ?camHeight=). The canyon of 11-riemann-show.html (the old page is not touched): a drone down the valley of log|zeta|, a zero under the camera on every downbeat, rings rolling out of the pits on the beat. The box has no controller: the variants set the ranges through ?speed= / ?ringHeight= / ?colourTurn= / ?camHeight=, both ends of each. qadebug (?qaDebug=1) runs the scene's qa pass every frame (a second canyon draw read back: slow, so its frame time is not the scene's): the holes the old page's march left (the black streaks), counted where they would show. The white hills: value.white, the share of the finished frame (after the final pass) with all three channels >= 245, the worst frame of the run, read back on every frame by its own pass (?qaWhite=1: white, whiteNobeat, whiteG3), which reports the frames it sampled against the frames run and their rate, so single kick frames are caught. The runner's clip metric counts any channel >= 254, which a saturated crest in its own hue reaches without being white: reported only. Half render scale by default (960x540 at 1080p). The box's light rows (10-degree window mean, its rise in 100 ms) are the shared gates; tools/canyon45-compare.mjs light measures them the same way on the Mac. Shared passes: the defaults only (g1); the default pass is off because scene.html with no ?s= is not a scene. No testSet entry: the user sees the strip first.",
   "params": {
     "s": "45-zeta-canyon",
     "capture": "1",
@@ -122,6 +122,26 @@
         "qaDebug": 1,
         "beatGain": 3
       }
+    },
+    {
+      "name": "white",
+      "params": {
+        "qaWhite": 1
+      }
+    },
+    {
+      "name": "whiteNobeat",
+      "params": {
+        "qaWhite": 1,
+        "qaConfidence": 0
+      }
+    },
+    {
+      "name": "whiteG3",
+      "params": {
+        "qaWhite": 1,
+        "beatGain": 3
+      }
     }
   ],
   "values": {
@@ -140,8 +160,11 @@
     "ranOut": "__qa.canyon && __qa.canyon.debug && __qa.canyon.debug.worst ? __qa.canyon.debug.worst.ranOut : -1",
     "debugFrames": "__qa.canyon && __qa.canyon.debug ? __qa.canyon.debug.frames : -1",
     "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
-    "white": "__qa.canyon && __qa.canyon.debug && __qa.canyon.debug.worst ? __qa.canyon.debug.worst.white : -1",
-    "whiteAt": "__qa.canyon && __qa.canyon.debug && __qa.canyon.debug.worst && __qa.canyon.debug.worst.whiteAt !== undefined ? __qa.canyon.debug.worst.whiteAt : -1"
+    "white": "__qa.canyon && __qa.canyon.white ? __qa.canyon.white.worst : -1",
+    "whiteAt": "__qa.canyon && __qa.canyon.white && __qa.canyon.white.worstAt !== null ? __qa.canyon.white.worstAt : -1",
+    "whiteFrames": "__qa.canyon && __qa.canyon.white ? __qa.canyon.white.frames : -1",
+    "framesRun": "__qa.canyon && __qa.canyon.white ? __qa.canyon.white.framesRun : -1",
+    "whiteFps": "__qa.canyon && __qa.canyon.white && __qa.canyon.white.fps !== null ? __qa.canyon.white.fps : -1"
   },
   "gates": [
     {
@@ -166,7 +189,10 @@
         "camHeight1",
         "qadebug",
         "qadebugNobeat",
-        "qadebugG3"
+        "qadebugG3",
+        "white",
+        "whiteNobeat",
+        "whiteG3"
       ],
       "name": "capture=1: the capture layout is on"
     },
@@ -188,7 +214,10 @@
         "camHeight1",
         "qadebug",
         "qadebugNobeat",
-        "qadebugG3"
+        "qadebugG3",
+        "white",
+        "whiteNobeat",
+        "whiteG3"
       ],
       "name": "the zeros up to t = 170 (the terrain is baked that far)"
     },
@@ -222,7 +251,9 @@
         "camHeight0",
         "camHeight1",
         "qadebug",
-        "qadebugNobeat"
+        "qadebugNobeat",
+        "white",
+        "whiteNobeat"
       ],
       "name": "no beat knob turned: g 1"
     },
@@ -242,7 +273,9 @@
         "camHeight0",
         "camHeight1",
         "qadebug",
-        "qadebugG3"
+        "qadebugG3",
+        "white",
+        "whiteG3"
       ],
       "name": "the metronome: the beat path (weight 1)"
     },
@@ -272,7 +305,10 @@
         "camHeight1",
         "qadebug",
         "qadebugNobeat",
-        "qadebugG3"
+        "qadebugG3",
+        "white",
+        "whiteNobeat",
+        "whiteG3"
       ],
       "name": "a zero under the camera on every downbeat (8 s at 120 bpm: 4 bars)"
     },
@@ -305,7 +341,10 @@
         "camHeight1",
         "qadebug",
         "qadebugNobeat",
-        "qadebugG3"
+        "qadebugG3",
+        "white",
+        "whiteNobeat",
+        "whiteG3"
       ],
       "name": "flight untouched: one zero a bar"
     },
@@ -386,24 +425,6 @@
       "name": "no black streaks: no hole in the ground that shows, its own worst frame (the old page: up to 4156 a frame)"
     },
     {
-      "metric": "value.white",
-      "max": 0.5,
-      "variant": [
-        "qadebug",
-        "qadebugNobeat"
-      ],
-      "name": "no white hills: at most 0.5 % of the finished frame white (all channels >= 245), worst frame (old page: 30.5 %)"
-    },
-    {
-      "metric": "value.white",
-      "max": 0.5,
-      "report": true,
-      "variant": [
-        "qadebugG3"
-      ],
-      "name": "g 3 (the beat knob's top, the user's call): white share of the finished frame, worst frame"
-    },
-    {
       "metric": "value.holesFar",
       "max": 100000,
       "report": true,
@@ -424,6 +445,55 @@
         "qadebugG3"
       ],
       "name": "rays still out of steps after the refine, taken as ground (worst frame; 5432 before the refine)"
+    },
+    {
+      "metric": "value.white",
+      "max": 0.5,
+      "variant": [
+        "white",
+        "whiteNobeat"
+      ],
+      "name": "no white hills: at most 0.5 % of the finished frame white (all channels >= 245), worst frame (old page: 30.5 %)"
+    },
+    {
+      "metric": "value.white",
+      "max": 0.5,
+      "report": true,
+      "variant": [
+        "whiteG3"
+      ],
+      "name": "g 3 (the beat knob's top, the user's call): white share of the finished frame, worst frame"
+    },
+    {
+      "metric": "value.whiteFps",
+      "min": 50,
+      "variant": [
+        "white",
+        "whiteNobeat",
+        "whiteG3"
+      ],
+      "name": "the white pass samples every frame at 50 fps or more (single kick frames caught)"
+    },
+    {
+      "metric": "value.whiteFrames",
+      "min": 300,
+      "variant": [
+        "white",
+        "whiteNobeat",
+        "whiteG3"
+      ],
+      "name": "frames the white pass sampled (it samples every frame run: framesRun beside it)"
+    },
+    {
+      "metric": "value.framesRun",
+      "min": 300,
+      "report": true,
+      "variant": [
+        "white",
+        "whiteNobeat",
+        "whiteG3"
+      ],
+      "name": "frames run since the white pass started"
     },
     {
       "metric": "clip",
@@ -447,7 +517,7 @@
     },
     {
       "metric": "lum.mean",
-      "max": 100,
+      "max": 25,
       "report": true,
       "variant": [
         "g1",
@@ -467,7 +537,7 @@
     },
     {
       "metric": "lum.max",
-      "max": 100,
+      "max": 25,
       "report": true,
       "variant": [
         "g1",

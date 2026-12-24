@@ -63,6 +63,10 @@ export function findZeros(tMax = T_BAKE) {
 // The flight's own bars (fb) move with the clock in play and stand still across a jump, so the sway, the roll and the
 // hue that run on them never jump either; the last arrival moves with a jump too, so the pits' flash neither flares nor
 // cuts off (fix 5: a slot switch has no jump and no swing). While held, fb goes on with the clock (the drift goes on).
+// After a jump fb is off the clock's bars (mod 4, the hue turn's period), so the 4-bar hue turn would sit off the
+// downbeats: in the play after it fb catches up at most half its normal speed faster or slower (FB_CATCH), and is back
+// on the bars within 4 bars. fb moves one per bar at every flight (9966a53's k + u moved two per bar at two zeros a bar:
+// the hue turned every 2 bars there; here it turns every 4, as the look's section line says).
 // Hold: the segment under way still arrives at its zero, then the camera stays there (k does not step) until a segment
 // starts after the release. After LOOP_ZEROS zeros the flight starts again from the first; the veil (fog closing to the
 // sky and the camera rising) covers the last half of the segment before the restart and the first half after it.
@@ -76,9 +80,11 @@ export function easeOf(speed, u) {
   const a = clamp01((Number.isFinite(speed) ? speed : 0.5) / 0.5);
   return lerp(smoother(u), u, a);
 }
-export function flightCreate() { return { k: 0, prevBars: null, rate: 1, moving: true, held: false, sinceWrap: 1, lastArrival: -1e9, fb: 0, jumps: 0, events: 0, loops: 0 }; }
+export function flightCreate() { return { k: 0, prevBars: null, rate: 1, moving: true, held: false, sinceWrap: 1, lastArrival: -1e9, fb: 0, fbErr: 0, jumps: 0, events: 0, loops: 0 }; }
 // the next zero event after bars b at rate r (bars)
 const nextEvent = (b, r) => (r === 2 ? Math.floor(b * 2 + 1e-9) / 2 + 0.5 : Math.floor(b + 1e-9) + 1);
+export const FB_CATCH = 0.5;
+const wrap4 = x => (((x % 4) + 6) % 4) - 2;   // into [-2, 2): the shorter way round the 4-bar circle
 export function flightStep(f, bars, zeros, { speed = 0.5, held = false } = {}) {
   const n = Math.min(LOOP_ZEROS, zeros.length - 1);
   f.held = !!held;
@@ -86,7 +92,8 @@ export function flightStep(f, bars, zeros, { speed = 0.5, held = false } = {}) {
   else {
     const d = bars - f.prevBars;
     if (d >= 0 && d <= 1) {
-      f.fb += d;
+      const corr = Math.max(-FB_CATCH * d, Math.min(FB_CATCH * d, f.fbErr));
+      f.fb += d + corr; f.fbErr -= corr;
       for (let e = nextEvent(f.prevBars, f.rate); e <= bars + 1e-9; e = nextEvent(e, f.rate)) {
         f.events++;
         if (f.moving) { f.k++; f.lastArrival = e; f.sinceWrap = f.k % n === 0 ? 0 : f.sinceWrap + 1; if (f.k % n === 0) f.loops++; }
@@ -94,7 +101,7 @@ export function flightStep(f, bars, zeros, { speed = 0.5, held = false } = {}) {
         f.moving = !f.held;
         if (Math.abs(e - Math.round(e)) < 1e-9) f.rate = rateOf(speed);   // a new rate on a downbeat only
       }
-    } else { f.jumps++; f.lastArrival += d; }   // the time since the last zero carries over; fb stands still
+    } else { f.jumps++; f.lastArrival += d; f.fbErr = wrap4(f.fbErr + d); }   // the time since the last zero carries over; fb stands still and catches up
   }
   f.prevBars = bars;
   const r = f.rate, segStart = r === 2 ? Math.floor(bars * 2 + 1e-9) / 2 : Math.floor(bars + 1e-9);

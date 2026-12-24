@@ -69,22 +69,26 @@ void main() {
 }`;
 
 const RIPPLE_GLSL = `
-vec3 ripple(vec2 xz, bool crest) {   // crest: also the crests' sum (z), only where a pixel is shaded
+// shade false: the lift (the bump bake and the exact heights), at full weight from the beat; shade true: the glow at a
+// shaded pixel, the rings growing in and their crests' sum (z)
+vec3 ripple(vec2 xz, bool shade) {
   float beat = fract(uBeats), bar = fract(uBeats / 4.0), s = 0.0, c = 0.0, dmin = 1e3;
   for (int k = 0; k < 8; k++) {
     float d = length(vec2(xz.x, xz.y - uZ[k]));
     dmin = min(dmin, d);
     if (d > 18.0) continue;
     float a1 = (d - 1.2 - beat * 6.0) * 2.2, a2 = (d - 1.2 - (beat + 1.0) * 6.0) * 2.2, a3 = (d - 1.2 - bar * 16.0) * 1.4;
-    // a ring grows in as it leaves the pit (the box's light rows: born at full height, the beat's and the bar's rings
-    // raised a bright mound under the camera in two frames on every downbeat)
-    float w1 = (1.0 - 0.6 * beat) * smoothstep(0.0, ${LIGHT.RING_IN.toFixed(3)}, beat), w2 = 0.4 * (1.0 - beat), w3 = 1.6 * (1.0 - bar) * smoothstep(0.0, ${LIGHT.BAR_IN.toFixed(3)}, bar);
+    float w1 = 1.0 - 0.6 * beat, w2 = 0.4 * (1.0 - beat), w3 = 1.6 * (1.0 - bar);
+    // the glow of a ring grows in as it leaves the pit (the box's light rows: lit at full strength from its first frame,
+    // the beat's and the bar's rings lit a bright mound under the camera in two frames on every downbeat); the lift lands
+    // on the beat (the brief's keep), so only the light is eased
+    if (shade) { w1 *= smoothstep(0.0, ${LIGHT.RING_IN.toFixed(3)}, beat); w3 *= smoothstep(0.0, ${LIGHT.BAR_IN.toFixed(3)}, bar); }
     s += exp(-a1 * a1) * w1 + exp(-a2 * a2) * w2 + exp(-a3 * a3) * w3;
-    if (crest) { a1 *= 2.6; a2 *= 2.6; a3 *= 2.6; c += exp(-a1 * a1) * w1 + exp(-a2 * a2) * w2 + exp(-a3 * a3) * w3; }   // the same rings, their crests only
+    if (shade) { a1 *= 2.6; a2 *= 2.6; a3 *= 2.6; c += exp(-a1 * a1) * w1 + exp(-a2 * a2) * w2 + exp(-a3 * a3) * w3; }   // the same rings, their crests only
   }
   float ab = (dmin - 1.2 - uBigAge * 14.0) * 1.2;
   s += uBig * exp(-ab * ab) * 2.0;   // the button's big ring, from the nearest pit
-  if (crest) { ab *= 2.6; c += uBig * exp(-ab * ab) * 2.0; }
+  if (shade) { ab *= 2.6; c += uBig * exp(-ab * ab) * 2.0; }
   return vec3(s, dmin, c);
 }`;
 
@@ -123,11 +127,14 @@ vec3 lzAt(vec2 xz) {   // (log|ζ|, cos arg, sin arg)
   vec2 uv = vec2((xz.x / SX + 0.5 - ${f1(LZ_S0)}) / ${f1(LZ_S1 - LZ_S0)}, xz.y / ${M.T_BAKE.toFixed(1)});
   return texture(uLZ, uv).rgb;
 }
+// the rings lift the ground on the beat at full weight, from NEAR1 out; in front of the camera the lift comes in over
+// NEAR0..NEAR1 (the box's rise row: ground a few metres away rising on the kick filled a 10-degree window, 0.34 in 100 ms)
+float liftNear(vec2 xz) { return smoothstep(NEAR0, NEAR1, length(xz - uEye.xz)); }
 float baseH(vec2 xz) { return clamp(lzAt(xz).x, -6.0, 3.0) * 0.7 * (1.0 + 0.12 * uKick); }
 float H(vec2 xz) {
   vec3 r = ripple(xz, false);
   float goose = uHat * 0.06 * sin(xz.x * 9.0) * sin(xz.y * 9.0 + uBeats * 3.0);
-  return baseH(xz) + min(BUMP_MAX, uLift * r.x * (0.6 + uKick) + goose) * smoothstep(0.0, 1.2, r.y);
+  return baseH(xz) + min(BUMP_MAX, uLift * r.x * (0.6 + uKick) + goose) * smoothstep(0.0, 1.2, r.y) * liftNear(xz);
 }
 float Hmarch(vec3 p) {
   float b = baseH(p.xz);
@@ -136,7 +143,7 @@ float Hmarch(vec3 p) {
   if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return b;
   vec3 t = texture(uBump, uv).rgb;
   float goose = uHat * 0.06 * sin(p.x * 9.0) * sin(p.z * 9.0 + uBeats * 3.0);
-  return b + min(BUMP_MAX, t.r + goose) * t.g;
+  return b + min(BUMP_MAX, t.r + goose) * t.g * liftNear(p.xz);
 }
 vec3 hsv(float h, float s, float v) { vec3 k = clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0); return v * mix(vec3(1.0), k, s); }
 void main() {
@@ -206,7 +213,7 @@ void main() {
     col += vec3(0.7, 0.8, 1.0) * uSnare * smoothstep(0.92, 1.0, sin(p.z * 1.3 - uBeats * 6.2832)) * 0.8 * near;
     col += vec3(1.0) * uHat * step(0.985, hash2(floor(p.xz * 14.0) + floor(uBeats * 4.0))) * 0.9;
     col *= GROUND;
-    col = mix(sky, col, exp(-b * 0.035) * (1.0 - smoothstep(58.0, 70.0, b)));   // all sky at the far end, so the end of the view never shows
+    col = mix(sky, col, exp(-b * 0.028) * (1.0 - smoothstep(58.0, 70.0, b)));   // all sky at the far end, so the end of the view never shows
   }
   col = mix(col, sky, uVeil);
   // why the march stopped: 0 it hit, 1 it ran out going down (taken as ground), 2 it ran out going up (sky), 3 past the far end (sky)
@@ -243,7 +250,7 @@ const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], 
 export function createScene() {
   let gl = null, W = 0, H = 0, progs = null, T = null, lz = null, bump = null, floatOk = false, scale = 0.5;
   const made = { tex: [], fbo: [] };
-  const st = { seed: 1, flight: M.flightCreate(), frames: 0, big: { age: 9 }, lastT: null, pending: 0, held: false, bigRings: 0, view: null, metrics: {}, load: {}, triggerLog: [], debug: null };
+  const st = { seed: 1, flight: M.flightCreate(), frames: 0, big: { age: 9 }, lastT: null, pending: 0, held: false, bigRings: 0, view: null, metrics: {}, load: {}, triggerLog: [], debug: null, white: null };
 
   function compile(fs, name) {
     const p = gl.createProgram();
@@ -288,7 +295,8 @@ export function createScene() {
     for (const f of made.fbo) gl.deleteFramebuffer(f);
     for (const p of Object.values(progs || {})) gl.deleteProgram(p.p);
     made.tex = []; made.fbo = []; progs = null; T = null; lz = null; bump = null;
-    if (st.debug) { st.debug.t = null; st.debug.px = null; }
+    if (st.debug) st.debug.t = null;
+    if (st.white) st.white.px = null;
   }
   function init(g, { width, height, seed = 1, renderScale = 0.5 }) {
     const tInit = performance.now();
@@ -373,7 +381,7 @@ export function createScene() {
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, T.scene.t); gl.uniform1i(fp.u.uScene, 0);
     gl.uniform2f(fp.u.uRes, fw, fh); gl.uniform1f(fp.u.uFrame, st.frames % 1024); gl.uniform1f(fp.u.uOpacity, ctl.opacity ?? 1);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    if (st.debug) whitePass(st.debug, fw, fh, b);
+    if (st.white) whitePass(st.white, fw, fh, b);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, null); gl.useProgram(null);
     st.frames++;
     if (st.load.first === null) st.load.first = performance.now() - tFrame;
@@ -414,15 +422,18 @@ export function createScene() {
     if (D.last.holesWhy.up > D.worst.up) { D.worst.up = D.last.holesWhy.up; D.worst.upAt = D.last.beats; }
     D.frames++;
   }
-  // white, as the gate means it: pixels of the finished frame (after the final pass) with all three channels >= 245, % of the frame
-  function whitePass(D, w, h, beatsNow) {
-    const f = D.px && D.px.length === w * h * 4 ? D.px : (D.px = new Uint8Array(w * h * 4));
+  // ?qaWhite=1, its own pass (not the qa pass's extra canyon draw, so the frame rate stays near the show's and single
+  // kick frames are sampled): white as the gate means it, pixels of the finished frame (after the final pass) with all
+  // three channels >= 245, % of the frame, every frame; frames sampled and the rate they came at, for the gate
+  function whitePass(Wt, w, h, beatsNow) {
+    const f = Wt.px && Wt.px.length === w * h * 4 ? Wt.px : (Wt.px = new Uint8Array(w * h * 4)), u = new Uint32Array(f.buffer);
     gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, f);
     let n = 0;
-    for (let i = 0; i < f.length; i += 4) if (f[i] >= 245 && f[i + 1] >= 245 && f[i + 2] >= 245) n++;
-    const pct = 100 * n / (w * h);
-    if (D.last) D.last.white = +pct.toFixed(4);
-    if (pct > D.worst.white) { D.worst.white = +pct.toFixed(4); D.worst.whiteAt = +beatsNow.toFixed(3); }
+    for (let i = 0; i < u.length; i++) { const v = u[i]; if ((v & 255) >= 245 && ((v >>> 8) & 255) >= 245 && ((v >>> 16) & 255) >= 245) n++; }
+    const pct = 100 * n / (w * h), now = performance.now();
+    if (Wt.t0 === null) Wt.t0 = now;
+    Wt.frames++; Wt.last = +pct.toFixed(4); Wt.secs = (now - Wt.t0) / 1000;
+    if (pct > Wt.worst) { Wt.worst = +pct.toFixed(4); Wt.worstAt = +beatsNow.toFixed(3); }
   }
 
   return {
@@ -432,7 +443,9 @@ export function createScene() {
     trigger(name) { return name === 'bigRing' ? press(1) : false; },
     qa: { get view() { return st.view; }, get metrics() { return st.metrics; }, get frames() { return st.frames; }, get renderScale() { return scale; },
       get load() { return st.load; }, get debug() { return st.debug ? { last: st.debug.last, worst: st.debug.worst, frames: st.debug.frames } : null; },
-      debugOn(on = true) { if (on && !st.debug) st.debug = { t: null, buf: null, last: null, worst: { holes: 0, clip2: 0, ranOut: 0, up: 0, white: 0 }, frames: 0 }; if (!on && st.debug) { free(st.debug.t); st.debug = null; } return !!st.debug; },
+      debugOn(on = true) { if (on && !st.debug) st.debug = { t: null, buf: null, last: null, worst: { holes: 0, clip2: 0, ranOut: 0, up: 0 }, frames: 0 }; if (!on && st.debug) { free(st.debug.t); st.debug = null; } return !!st.debug; },
+      get white() { const Wt = st.white; return Wt ? { worst: Wt.worst, worstAt: Wt.worstAt, last: Wt.last, frames: Wt.frames, framesRun: st.frames - Wt.from, fps: Wt.secs > 0 ? +((Wt.frames - 1) / Wt.secs).toFixed(1) : null } : null; },
+      whiteOn(on = true) { if (on && !st.white) st.white = { px: null, frames: 0, from: st.frames, t0: null, secs: 0, worst: 0, worstAt: null, last: null }; if (!on) st.white = null; return !!st.white; },
       get zeros() { return ZEROS; }, get triggerLog() { return st.triggerLog; } },
   };
 }
@@ -478,8 +491,10 @@ export const HOST = {
     return { ...input, lead: r ? { kick: r.kick, snare: r.snare, hat: r.hat } : null };
   },
   // ?qaDebug=1: the qa pass every frame (holes, rays out of steps, clipping before the final pass), for the checks only
+  // ?qaWhite=1: the white share of every finished frame, for the white gate
   setup({ num, scene: sc }) {
     if (num('qaDebug', 0, 1) === 1 && sc && sc.qa) sc.qa.debugOn(true);
+    if (num('qaWhite', 0, 1) === 1 && sc && sc.qa) sc.qa.whiteOn(true);
     return () => ({});
   },
   // button 2 "hold" is a hold on the page too (as 39's freeze): held while the pointer is down, the X key's keyup releases it
@@ -500,7 +515,7 @@ export const HOST = {
   qa: ({ S, params, state }) => ({
     get canyon() {
       const m = S.metrics || {}, v = S.view || {};
-      return { ...m, k: v.k, tc: v.tc, veil: v.veil, moving: v.moving, beats: v.beats, render: v.render, load: S.load, debug: S.debug, zeros: S.zeros.length,
+      return { ...m, k: v.k, tc: v.tc, veil: v.veil, moving: v.moving, beats: v.beats, render: v.render, load: S.load, debug: S.debug, white: S.white, frames: S.frames, zeros: S.zeros.length,
         knobs: { beat: params.beatKnob, speed: params.speedKnob, ringHeight: params.ringHeightKnob, colourTurn: params.colourTurnKnob }, controls: state.ctlNow };
     },
   }),
