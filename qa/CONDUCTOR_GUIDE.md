@@ -23,7 +23,11 @@ The show runs on the stage window (`experiments/stage.html`), the only route sin
 
 ## The parts of the page
 - Header: the input ("line:page" or "line"), the track badge ("no track", "scored" or "UNSCORED (no grid)"), the
-  session, the log state, "Start audio", "Download log", "Help".
+  session, the log state, "Start audio", "Download log", "Help", and on a working copy or the box (not a pin) "Stage":
+  it opens this server's stage (`stage.html`, with the page's `in=`) in its own window; a second push only brings
+  that window to the front, it never loads the stage again. Drag it to the projector and press F there. When the page
+  has heard another stage (one opened by hand), the first push only shows "a stage is open: press again" for 3 s; a
+  second push within that time opens one anyway. A blocked pop-up is named in the page's message line. On a pin start-show opens the stage, so the page has no "Stage".
 - Clock (left): "output" tempo, "tracker alone (shadow)" tempo, the state, the confidence bar, the lamps (beat, kick,
   bar 1), the phase wheel and its hint line, the 8 band bars, the fix buttons, "last fix".
 - Playlist (right): the track list, "Load to NEXT", "Play / pause", "Crossfade N", the fade time, the two decks.

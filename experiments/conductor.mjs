@@ -432,3 +432,61 @@ export function mixLine(state) {
   const l = state.levels;
   return `mix (faders 1 / 5): A ${pct(l.a)} . B ${pct(l.b)}`;
 }
+// ---------- open the stage from this server (#584) ----------
+// Outside the show (a working copy or the box: a PR can't be pinned, so its rig demo never runs on 8790) the stage was
+// typed by hand. The conductor's Stage button opens it from the same origin: a RELATIVE url, so any port opens its own
+// stage. start-show (tools/start-show.mjs showUrls) opens the stage with no query; the stage passes every key but its
+// own on to both slots, and the slots give in= to every scene. So the only thing the conductor carries is its own in=
+// (the rig's input): never clock / rec / click / knobTurn (conductor keys) and no scene keys (the set's scenes as they
+// are). A popup window, not a tab: a tab in the conductor's window would hide the conductor. The window name makes a
+// second press reuse the same window, never a second stage on the channel.
+// Shown only when /api/pin answers pinned: false (t10, 24 Dec): the show runs from a pin and start-show opens its stage,
+// so on a pin (or a server with no /api/pin) the page is as it was and no second stage can be opened from it.
+export const STAGE_WINDOW = { name: 'cv-stage', features: 'popup,width=1280,height=720' };
+/** the conductor's query -> the stage's url, relative to experiments/: 'stage.html' or 'stage.html?in=<label>' */
+export function stageUrl(search) {
+  let label = '';
+  try { label = (new URLSearchParams(search || '').get('in') || '').trim(); } catch (e) { label = ''; }
+  return label ? `stage.html?in=${encodeURIComponent(label)}` : 'stage.html';
+}
+/** the Stage press: focus the stage this page opened while it is open; else find the cv-stage window by name with an
+ *  EMPTY url (window.open with a url navigates a named window that exists: the stage would reload, its slots go back
+ *  to the set's start scenes and the projector leaves fullscreen; review 1 of #587) and give the stage url only to a
+ *  new, blank one. A cv-stage window that is already a page (this conductor was reloaded) is focused, never loaded
+ *  again. -> the window, or null (a blocked popup) */
+export function openStage(win, search, prev = null) {
+  const focus = w => { try { w.focus(); } catch (e) { /* not ours to focus */ } return w; };
+  if (prev && !prev.closed) return focus(prev);
+  let w = null;
+  try { w = win.open('', STAGE_WINDOW.name, STAGE_WINDOW.features); } catch (e) { w = null; }
+  if (!w) return null;
+  let blank = true;
+  try { blank = !w.location || w.location.href === 'about:blank'; } catch (e) { blank = false; }   // another origin: leave it
+  if (blank) { try { w.location.replace(stageUrl(search)); } catch (e) { return null; } }
+  return focus(w);
+}
+// A stage the conductor did not open (opened by hand, or by another conductor tab): the conductor hears its mix-ask
+// on load. Then the first press only warns on the button for STAGE_WARN_MS (no dialog: a dialog stops the page), and
+// a press within that time opens it (#587 review 1, the user's word). A stage that loaded before this conductor sends
+// no ask it hears: that one is not caught.
+export const STAGE_TEXT = 'Stage', STAGE_WARN_TEXT = 'a stage is open: press again', STAGE_WARN_MS = 3000;
+export const STAGE_BLOCKED_TEXT = 'the browser blocked the stage window: let this site open pop-ups';
+/** the Stage button's state: win (the stage this page opened), heard(msg) on every channel message, press(t) ->
+ *  'open' (open or focus it) | 'warn' (show STAGE_WARN_TEXT until t + STAGE_WARN_MS) */
+export function stageButton() {
+  let other = false, armedUntil = -Infinity;
+  const b = {
+    win: null,
+    get ownOpen() { return !!(b.win && !b.win.closed); },
+    get otherHeard() { return other; },
+    heard(msg) { if (isMixAsk(msg) && !b.ownOpen) other = true; },
+    press(t) {
+      if (b.ownOpen || !other || t < armedUntil) { armedUntil = -Infinity; return 'open'; }
+      armedUntil = t + STAGE_WARN_MS;
+      return 'warn';
+    },
+  };
+  return b;
+}
+/** an /api/pin answer -> true when the Stage button shows (a working copy or the box, never a pin) */
+export const stageButtonShown = info => !!info && typeof info === 'object' && info.pinned === false;
