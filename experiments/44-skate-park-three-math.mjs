@@ -200,6 +200,41 @@ export const TURN_MAX = 90 * Math.PI / 180;   // rad/s: the fastest the camera's
 const turn = (a, c, k) => { const th = Math.acos(Math.max(-1, Math.min(1, dot3(a, c)))); if (th < 1e-4 || k <= 0) return a; const s = Math.sin(th); return s < 1e-4 ? (k < 0.5 ? a : c) : norm3(add3(mul3(a, Math.sin((1 - k) * th) / s), mul3(c, Math.sin(k * th) / s))); };
 
 // ---------------------------------------------------------------- the stepper: one per scene, fed each frame
+// the rider: a honey badger astride a rocket (the user, 25 Dec). The rocket's axis runs AXIS_H above the rider's point,
+// its nose tilted up by TILT; the flame leaves its nozzle TAIL behind the axis's centre, and the trail starts there.
+// The roll of a trick and the bank into a curve turn the rocket about its own axis, so the nozzle stays put
+// RIDER_SCALE: the badger and rocket drawn larger than their build sizes, so the badger reads from across a room
+export const RIDER_SCALE = 1.3;
+export const ROCKET = { AXIS_H: 0.065, TILT: 8 * Math.PI / 180, TAIL: 0.225, LEN: 0.40, RADIUS: 0.055 };
+export const BANK_MAX = 22 * Math.PI / 180, BANK_GAIN = 0.35;
+// the rider's axes from its point, up and tangent: f forward along the rocket (tilted), u up off it, x to its side
+export function riderAxes(R0) {
+  const T = R0.T, u0 = norm3(sub3(R0.up, mul3(T, dot3(R0.up, T)))), c = Math.cos(ROCKET.TILT), sn = Math.sin(ROCKET.TILT);
+  const f = norm3(add3(mul3(T, c), mul3(u0, sn))), u = norm3(sub3(mul3(u0, c), mul3(T, sn)));
+  return { f, u, x: cross3(u, f), u0, T };
+}
+export function nozzleOf(R0) {
+  const a = riderAxes(R0), centre = add3(R0.pos, mul3(a.u0, ROCKET.AXIS_H * RIDER_SCALE));
+  return add3(centre, mul3(a.f, -ROCKET.TAIL * RIDER_SCALE));
+}
+// the bank into a bend of the rail: the rail's turn rate to the rider's side, over a stretch of d each way
+export function bankOf(rail, s, d = 0.4) {
+  const a = sampleRail(rail, s - d), b = sampleRail(rail, s + d), m = sampleRail(rail, s);
+  const side = norm3(cross3(m.up, m.T)), k = dot3(sub3(b.T, a.T), side) / (2 * d);
+  return Math.max(-BANK_MAX, Math.min(BANK_MAX, -k * BANK_GAIN));
+}
+// the flame: its length and glow over time, a pure function of the newest kick light's age (in beats, so the no-beat
+// path's own kicks swell it too), the hats' ages (s) and t; the same at 60 and 120 Hz. A kick stretches it with a fast
+// attack and a slow release, a hat makes it tremble, and a slow seeded flutter keeps it alive in silence
+export const FLAME = { KICK_LEN: 0.45, KICK_GLOW: 0.3, HAT_LEN: 0.12, HAT_GLOW: 0.08, FLUTTER: 0.07 };
+const vnoise1 = (x, seed) => { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return lerp(unit(seed, i), unit(seed, i + 1), u) * 2 - 1; };
+export function flameOf({ kickAge = Infinity, hats = [], t = 0, gain = 1, seed = 1 }) {
+  const k = Number.isFinite(kickAge) && kickAge >= 0 ? (1 - Math.exp(-kickAge / 0.04)) * Math.exp(-kickAge / 0.6) : 0;
+  const h = Math.min(1, hats.reduce((a, age) => a + (age >= 0 ? Math.exp(-age / 0.06) : 0), 0));
+  const fl = 0.6 * vnoise1(t * 9, seed * 31 + 5) + 0.4 * vnoise1(t * 23, seed * 31 + 6);
+  const g = Math.min(gain, 2);
+  return { len: 1 + g * (FLAME.KICK_LEN * k + FLAME.HAT_LEN * h) + FLAME.FLUTTER * fl, glow: 1 + g * (FLAME.KICK_GLOW * k + FLAME.HAT_GLOW * h) + 0.5 * FLAME.FLUTTER * fl, kick: k, hat: h };
+}
 export function createStepper() {
   let st;
   // the knot log: from each entry's bar on, section k shows knot (k + off), or the held knot. 'next knot', the hold switch
@@ -413,7 +448,7 @@ export function createStepper() {
     // --- the trail (effect 1, the long exposure): the rider's own path over the last TRAIL_BEATS, worked out from the
     // beats, never kept frame by frame
     const trail = [];
-    for (let i = 0; i < TRAIL_N; i++) { const bb = b - TRAIL_BEATS * i / (TRAIL_N - 1), x = bb < 0 ? R0 : riderAt(bb, glide); trail.push({ p: x.pos, lift: x.lift }); }
+    for (let i = 0; i < TRAIL_N; i++) { const bb = b - TRAIL_BEATS * i / (TRAIL_N - 1), x = bb < 0 ? R0 : riderAt(bb, glide); trail.push({ p: nozzleOf(x), lift: x.lift }); }
     st.prevB = b;
     return {
       t: tNow, beats: b, bars, knot: R0.knot, rail, rider: R0, cam: { eye, look: st.look, up: cu, fov: fovOf(zoom), zoom }, packets, trail, act: st.act, w, gain,

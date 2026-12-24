@@ -21,7 +21,7 @@
 // Colour: linear sRGB inside, output SRGBColorSpace with ACESFilmicToneMapping, in the final pass only, then ±0.5/255 dither.
 import {
   WebGLRenderer, WebGLRenderTarget, Scene, PerspectiveCamera, OrthographicCamera, Mesh, Points, InstancedMesh, Object3D,
-  BufferGeometry, BufferAttribute, Float32BufferAttribute, PlaneGeometry, SphereGeometry, TorusGeometry, BoxGeometry, CapsuleGeometry,
+  BufferGeometry, BufferAttribute, Float32BufferAttribute, PlaneGeometry, SphereGeometry, TorusGeometry, BoxGeometry, CapsuleGeometry, LatheGeometry, ExtrudeGeometry, Shape, CircleGeometry, CylinderGeometry, ConeGeometry, Matrix4,
   MeshPhysicalMaterial, MeshStandardMaterial, MeshBasicMaterial, ShaderMaterial, DirectionalLight, HemisphereLight, PointLight,
   PMREMGenerator, Color, Vector2, Vector3, Vector4, ACESFilmicToneMapping, NoToneMapping, SRGBColorSpace, HalfFloatType, UnsignedByteType,
   AdditiveBlending, FrontSide, BackSide, DoubleSide, LinearFilter, REVISION, DataTexture, RedFormat, NearestFilter,
@@ -312,6 +312,78 @@ const TRACKS = {
   },
 };
 
+// the flame: a lathe teardrop drawn additive, bright along its axis and soft at its edges, fading to its tip
+const FLAME_VS = `varying float vV; varying vec3 vN, vP;
+void main() { vV = uv.y; vec4 q = modelViewMatrix * vec4(position, 1.0); vP = q.xyz; vN = normalMatrix * normal; gl_Position = projectionMatrix * q; }`;
+const FLAME_FS = `uniform vec3 uCore, uEdge; varying float vV; varying vec3 vN, vP;
+void main() { float f = abs(dot(normalize(vN), normalize(-vP))), a = smoothstep(0.0, 0.25, vV);   // vV: 0 at the tip, 1 at the nozzle
+  vec3 c = mix(uEdge, uCore, f * f * a) * pow(f, 1.4) * a; gl_FragColor = vec4(c, 1.0); }`;
+// The badger and its rocket, in the rider's own axes (+z along the rail, +y up off it), under three nodes: rider (placed
+// and turned along the rail each frame), tilt (the rocket's nose up), roll (about the rocket's axis: the trick's roll, the
+// bank). Our own drawing of a cartoon rocket: a rounded hull and nose cone turned on a lathe, three swept fins, a porthole
+// each side, a nozzle and a two-layer flame. The badger: low and broad, short legs gripping the hull, a short tail, a
+// black body under the white-grey band that runs from its crown down its back
+export function riderParts(keep) {
+  const A = M.ROCKET;
+  const rider = new Object3D(), tilt = new Object3D(), roll = new Object3D(); rider.scale.setScalar(M.RIDER_SCALE);
+  tilt.position.y = A.AXIS_H; tilt.rotation.x = -A.TILT; rider.add(tilt); tilt.add(roll);
+  const hullMat = keep(new MeshStandardMaterial({ color: 0xd8d2c8, roughness: 0.32, metalness: 0.35, emissive: new Color(0.05, 0.05, 0.055) }));
+  const accentMat = keep(new MeshStandardMaterial({ color: 0x1a0a06, roughness: 0.4, metalness: 0.2, emissive: new Color(1, 0.5, 0.2), emissiveIntensity: 0.9 }));
+  const metalMat = keep(new MeshStandardMaterial({ color: 0x2a2a30, roughness: 0.35, metalness: 0.8 }));
+  const portMat = keep(new MeshStandardMaterial({ color: 0x05060a, roughness: 0.1, metalness: 0.0, emissive: new Color(0.6, 0.7, 1), emissiveIntensity: 0.8 }));
+  const furMat = keep(new MeshStandardMaterial({ color: 0x0c0b0b, roughness: 0.55, metalness: 0.0 }));
+  const bandMat = keep(new MeshStandardMaterial({ color: 0xd6d2c8, roughness: 0.75, metalness: 0.0, emissive: new Color(0.12, 0.12, 0.115) }));
+  const add = (parent, geo, mat, p = [0, 0, 0], sc = null, rot = null) => { const m = new Mesh(keep(geo), mat); m.position.set(...p); if (sc) m.scale.set(...sc); if (rot) m.rotation.set(...rot); parent.add(m); return m; };
+  const along = g => g.rotateX(Math.PI / 2);   // a lathe's y axis onto the rocket's +z
+  const L = A.LEN / 2, Rh = A.RADIUS;
+  // the hull: tail to the shoulder of the nose (points by rising y, so the faces wind outward), then the nose cone
+  const hullPts = [[0.034, -L], [0.044, -L + 0.012], [0.051, -L + 0.05], [Rh, -0.06], [Rh, 0.03], [0.051, 0.075], [0.046, 0.1]].map(([x, y]) => new Vector2(x, y));
+  add(roll, along(new LatheGeometry(hullPts, 20)), hullMat);
+  const nosePts = [[0.046, 0.1], [0.04, 0.125], [0.03, 0.15], [0.018, 0.175], [0.006, 0.193], [0.0, L]].map(([x, y]) => new Vector2(x, y));
+  add(roll, along(new LatheGeometry(nosePts, 20)), accentMat);
+  // a band round the hull's waist and the nozzle
+  add(roll, along(new CylinderGeometry(Rh + 0.003, Rh + 0.003, 0.018, 20, 1, true)), accentMat, [0, 0, -0.035]);
+  add(roll, along(new CylinderGeometry(0.03, 0.038, 0.035, 16)), metalMat, [0, 0, -L - 0.012]);
+  // three fins, swept back, at the sides and below (the badger sits on top)
+  const fin = new Shape(); fin.moveTo(-L + 0.1, 0.0); fin.lineTo(-L + 0.02, 0.0); fin.quadraticCurveTo(-L - 0.03, 0.04, -L - 0.035, 0.075); fin.lineTo(-L + 0.0, 0.065); fin.quadraticCurveTo(-L + 0.05, 0.03, -L + 0.1, 0.0);
+  for (const ang of [Math.PI * 0.12, Math.PI * 0.88, Math.PI * 1.5]) {
+    const g = new ExtrudeGeometry(fin, { depth: 0.01, bevelEnabled: false, curveSegments: 6 }); g.translate(0, 0, -0.005);
+    const r = new Vector3(Math.cos(ang), Math.sin(ang), 0), z = new Vector3(0, 0, 1), c = new Vector3().crossVectors(z, r);
+    g.applyMatrix4(new Matrix4().makeBasis(z, r, c)); g.translate(r.x * (Rh - 0.012), r.y * (Rh - 0.012), 0);
+    add(roll, g, accentMat);
+  }
+  // a porthole each side: a dark rim and a lit glass
+  for (const sx of [1, -1]) {
+    add(roll, new TorusGeometry(0.019, 0.005, 6, 16), metalMat, [sx * (Rh - 0.001), 0.004, 0.055], null, [0, sx * Math.PI / 2, 0]);
+    add(roll, new CircleGeometry(0.017, 16), portMat, [sx * (Rh + 0.0005), 0.004, 0.055], null, [0, sx * Math.PI / 2, 0]);
+  }
+  // the flame: an outer glow in the rail's colour and a white core, both leaving the nozzle backward
+  const flamePts = [[0.0, -0.2], [0.008, -0.16], [0.018, -0.11], [0.028, -0.06], [0.034, -0.025], [0.031, -0.005], [0.024, 0.0]].map(([x, y]) => new Vector2(x, y));
+  const coreP = [[0.0, -0.11], [0.008, -0.07], [0.015, -0.03], [0.016, -0.008], [0.012, 0.0]].map(([x, y]) => new Vector2(x, y));
+  const flameU = { uCore: { value: new Color() }, uEdge: { value: new Color() } }, coreU = { uCore: { value: new Color() }, uEdge: { value: new Color() } };
+  const fMat = u => keep(new ShaderMaterial({ vertexShader: FLAME_VS, fragmentShader: FLAME_FS, uniforms: u, transparent: true, blending: AdditiveBlending, depthWrite: false }));
+  const flame = add(roll, along(new LatheGeometry(flamePts, 16)), fMat(flameU), [0, 0, -L - 0.028]);
+  const flameCore = add(roll, along(new LatheGeometry(coreP, 12)), fMat(coreU), [0, 0, -L - 0.028]);
+  flame.renderOrder = flameCore.renderOrder = 2;
+  // the badger, astride the hull just ahead of its middle
+  const badger = new Object3D(), seatY = Rh + 0.03; badger.position.set(0, seatY, 0.01); roll.add(badger);
+  const S = (rx, ry, rz) => [rx, ry, rz], ball = (w = 18, h = 12) => new SphereGeometry(1, w, h);
+  add(badger, ball(), furMat, [0, 0.0, 0.0], S(0.058, 0.038, 0.108));                       // the body, low and broad
+  add(badger, ball(), bandMat, [0, 0.012, -0.006], S(0.049, 0.031, 0.109));                  // the band down its back
+  add(badger, ball(14, 10), furMat, [0, 0.016, 0.114], S(0.037, 0.026, 0.05));               // the head, wedge-shaped with the snout
+  add(badger, ball(14, 10), bandMat, [0, 0.026, 0.1], S(0.033, 0.02, 0.062));             // the crown, joining the band
+  add(badger, ball(12, 8), furMat, [0, 0.006, 0.156], S(0.018, 0.014, 0.04));              // the snout
+  add(badger, ball(8, 6), furMat, [0, 0.007, 0.194], S(0.007, 0.006, 0.006));               // the nose
+  for (const sx of [1, -1]) {
+    add(badger, ball(8, 6), furMat, [sx * 0.032, 0.034, 0.096], S(0.007, 0.006, 0.005));     // the small ears
+    add(badger, new CapsuleGeometry(0.014, 0.035, 3, 8), furMat, [sx * 0.05, -0.035, 0.07], null, [0.5, 0, sx * 0.55]);   // front legs gripping the hull
+    add(badger, new CapsuleGeometry(0.015, 0.035, 3, 8), furMat, [sx * 0.052, -0.035, -0.06], null, [-0.4, 0, sx * 0.55]); // hind legs
+  }
+  add(badger, new ConeGeometry(0.016, 0.06, 10), furMat, [0, 0.012, -0.12], null, [-Math.PI / 2 - 0.35, 0, 0]);   // the short tail
+  // the old board's material stays the trail's tint source in the frame code (boardMat); riderMat is the hull's
+  return { rider, tilt, roll, badger, seatY, flame, flameCore, flameU, coreU, accentMat, portMat, riderMat: hullMat, boardMat: accentMat };
+}
+
 export function createScene() {
   let gl = null, R3 = null, W = 0, H_ = 0, scale = 0.5, target = null, glow = [], targetScale = 0, floatOk = false, ready = false, readyAt = null, B = null, frames = 0, failed = null, tracked = null, leftAtDispose = 0, generation = 0;
   const step = M.createStepper();
@@ -327,12 +399,9 @@ export function createScene() {
     const scene = new Scene(), camera = new PerspectiveCamera(M.FOV, 16 / 9, 0.03, 300);
     const track = TRACKS.torus.build({ scene, keep, step });
 
-    // the rider: a board and a small glowing figure, with its light on the glass
-    const riderMat = keep(new MeshStandardMaterial({ color: 0x111111, emissive: new Color(1, 1, 1), emissiveIntensity: 1.1, roughness: 0.4 }));
-    const boardMat = keep(new MeshStandardMaterial({ color: 0x0a0a0a, emissive: new Color(1, 0.6, 0.3), emissiveIntensity: 1.2, roughness: 0.5 }));
-    const rider = new Object3D();
-    rider.add(new Mesh(keep(new BoxGeometry(0.11, 0.025, 0.34)), boardMat));
-    const body = new Mesh(keep(new CapsuleGeometry(0.035, 0.1, 4, 10)), riderMat); body.position.y = 0.1; rider.add(body);
+    // the rider: a honey badger astride a rocket, the flame the trail's source (riderParts: below)
+    const RP = riderParts(keep);
+    const { rider, riderMat, boardMat } = RP;
     scene.add(rider);
     const riderLight = new PointLight(0xffffff, 0.25, 6, 1.6); scene.add(riderLight);
     const kickLight = new PointLight(0xffffff, 0, 3, 2); scene.add(kickLight);
@@ -379,7 +448,7 @@ export function createScene() {
     const up = pass(UP_FS, { tIn: { value: null }, uPx: { value: new Vector2() } }); up.mat.blending = AdditiveBlending; up.mat.transparent = true;
     const fin = pass(FINAL_FS, { tScene: { value: null }, tGlow: { value: null }, uFade: { value: 0 }, uFrame: { value: 0 }, uAspect: { value: 16 / 9 },
       uStreak: { value: Array.from({ length: STREAKS }, () => new Vector4()) }, uStreakCol: { value: new Color() } });
-    return { own, scene, camera, cam2, track, rider, riderLight, kickLight, riderMat, boardMat, trailGeo, trailU, skyU, starU, key, hemi, down, up, fin };
+    return { own, scene, camera, cam2, track, rider, RP, riderLight, kickLight, riderMat, boardMat, trailGeo, trailU, skyU, starU, key, hemi, down, up, fin };
   }
 
   // 43's, as it is (#554's kit): completeness checked here, three never asks
@@ -461,19 +530,31 @@ export function createScene() {
   const lin = (c, rgb, k = 1) => c.setRGB(rgb[0] * k, rgb[1] * k, rgb[2] * k);
   const run = (p, to) => { R3.setRenderTarget(to); R3.render(p.scene, B.cam2); };
   const _v = new Vector3();
-  function frame({ t, beats, bpm = 120, controls: ctl = {}, now = 0, kicks, beatWeight, energy }) {
+  function frame({ t, beats, bpm = 120, controls: ctl = {}, now = 0, kicks, hats, beatWeight, energy }) {
     if (!R3) return;
     // kept, not cleared: every frame throws until a new init, so panic.js sees the errors in a row and calms the slot
     if (failed || !target) throw new Error(failed || '44 skate park three: no render target');
     const F = step.step({ t, beats, bpm, controls: ctl, now, kicks, beatWeight, energy });
+    F.hats = Array.isArray(hats) ? hats : [];
     const val = (n, d) => (Number.isFinite(ctl[n]) ? ctl[n] : d);
     const pal = M.paletteAt(val('colour', 0.5)), surf = M.surfaceOf(val('surface', 0.5)), tm = F.t % 3600;
     const eye = F.cam.eye;
     const T = B.track.update(F, pal, surf);
-    // the rider
-    const rp = F.rider.pos; B.rider.position.set(...rp);
+    // the rider: placed on its point facing along the rail; the rocket tilted nose up, rolled (a trick's roll, the bank
+    // into a bend) about its own axis, the badger crouched in the air; the flame stretched by the kick and the hats
+    const rp = F.rider.pos, RP = B.RP; B.rider.position.set(...rp);
     _v.set(...F.rider.up); B.rider.up.copy(_v); B.rider.lookAt(rp[0] + F.rider.T[0], rp[1] + F.rider.T[1], rp[2] + F.rider.T[2]);
-    B.riderLight.position.set(...M.add3(rp, M.mul3(F.rider.up, 0.25))); lin(B.riderLight.color, pal.core);
+    const bank = M.bankOf(F.rider.rail, F.rider.s) * (1 - F.rider.air);
+    RP.roll.rotation.z = (F.rider.roll || 0) + bank;
+    RP.badger.position.y = RP.seatY - 0.012 * F.rider.air; RP.badger.scale.set(1, 1 - 0.1 * F.rider.air, 1 + 0.04 * F.rider.air);
+    RP.badger.rotation.x = 0.12 + 0.1 * F.rider.air;   // leaning into the ride, flatter in the air
+    const pk = F.packets.find(p => p.width <= M.COMET_W), fl = M.flameOf({ kickAge: pk ? pk.age : Infinity, hats: F.hats || [], t: F.t, gain: F.gain });
+    RP.flame.scale.set(1 + 0.15 * (fl.len - 1), 1 + 0.15 * (fl.len - 1), fl.len); RP.flameCore.scale.set(1, 1, 0.9 + 0.6 * (fl.len - 1));
+    lin(RP.flameU.uCore.value, M.lerp3(pal.core, [1, 1, 1], 0.4), 7 * fl.glow); lin(RP.flameU.uEdge.value, pal.rail, 2.2 * fl.glow);
+    lin(RP.coreU.uCore.value, [1, 1, 1], 9 * fl.glow); lin(RP.coreU.uEdge.value, pal.core, 4 * fl.glow);
+    lin(RP.accentMat.emissive, pal.rail); lin(RP.portMat.emissive, M.lerp3(pal.core, pal.lattice, 0.5));
+    const nz = M.nozzleOf(F.rider), ax = M.riderAxes(F.rider);
+    B.riderLight.position.set(...M.add3(nz, M.add3(M.mul3(ax.f, -0.12), M.mul3(ax.u0, 0.05)))); lin(B.riderLight.color, M.lerp3(pal.core, pal.rail, 0.4)); B.riderLight.intensity = 0.3 * fl.glow;
     lin(B.boardMat.emissive, pal.rail);
     const p0 = F.packets.find(p => p.width <= M.COMET_W);   // the newest comet's light on the glass, small and close to the rail
     // it builds over half a beat as the comet runs ahead, to its old peak, and is weaker near the lens: switched on at
@@ -498,6 +579,11 @@ export function createScene() {
     // the camera: the dolly zoom narrows the view while the stepper has moved it back
     const C = B.camera, lk = F.cam.look; C.position.set(...eye); C.up.set(...F.cam.up); C.lookAt(eye[0] + lk[0], eye[1] + lk[1], eye[2] + lk[2]);
     C.fov = F.cam.fov * (C.aspect < 1 ? Math.min(2, 1 / C.aspect) : 1); C.updateProjectionMatrix(); C.updateMatrixWorld();
+    // ROUGH BUILD ONLY (stage 1 stills): a side view of the rider, on the side away from the glass
+    if (globalThis.__skate44View === 'side') {
+      const o = M.sampleRail(F.rider.rail, F.rider.s).out, sx = M.dot3(ax.x, o) >= 0 ? 1 : -1, e2 = M.add3(rp, M.add3(M.mul3(ax.x, 0.62 * sx), M.add3(M.mul3(ax.u0, 0.16), M.mul3(ax.T, 0.08))));
+      C.position.set(...e2); C.up.set(...ax.u0); C.lookAt(rp[0] + ax.u0[0] * 0.08, rp[1] + ax.u0[1] * 0.08, rp[2] + ax.u0[2] * 0.08); C.fov = 50; C.updateProjectionMatrix(); C.updateMatrixWorld();
+    }
     // the lens streaks: the brightest lit beads in view and not behind the glass
     const st = B.fin.u.uStreak.value, cand = T.lit.filter(x => x.l > 0.05).sort((a, b) => b.l - a.l), streaks = [];
     for (const x of cand) {
@@ -580,7 +666,7 @@ export default {
 export const HOST = {
   title: '44 · Skate Park Three', hudName: '44 skate park three', surface: 'park',
   theme: { text: '#f3ece6', h3: '#ff8a33', label: '#c9c2dc', border: '#2a2140', button: '#0d0a18', on: '#3a2410', onBorder: '#ff8a33', link: '#8c7cff' },
-  drop: [16, 12], lanes: ['kick'], knobs: { glide: 2, camera: 3, surface: 4 }, macroAliases: MACROS.map(m => m.name),
+  drop: [16, 12], lanes: ['kick', 'hat'], knobs: { glide: 2, camera: 3, surface: 4 }, macroAliases: MACROS.map(m => m.name),
   detail: [['renderScale', 0.25, 1, 0.5, 'real']],
   set(name, on, s) { if (name !== 'hold') return false; s.setHold(on); return true; },
   // before the first frame there are no metrics yet: an empty middle, not 'undefined'

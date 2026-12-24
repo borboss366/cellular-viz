@@ -183,7 +183,7 @@ test('44 buttons: trick now, next knot, the hold switch; the past keeps its rail
   const trailBefore = first.trail.map(x => x.p);
   n.press(2); ({ out } = play(4 * 5, { s: n, hz: 30, b0: 4 * 3.6 }));
   const c = out.find(f => Math.abs(f.bars - 4.5) < 0.01); assert.equal(c.knot, 1); assert.ok(c.metrics.transfer);
-  const after = n.riderAt(first.beats - M.TRAIL_BEATS * 64 / (M.TRAIL_N - 1), M.glideOf(0.5)).pos; assert.ok(dist(after, trailBefore[64]) < 1e-9, 'the past did not move');
+  const after = M.nozzleOf(n.riderAt(first.beats - M.TRAIL_BEATS * 64 / (M.TRAIL_N - 1), M.glideOf(0.5))); assert.ok(dist(after, trailBefore[64]) < 1e-9, 'the past did not move');
   // hold: the knot stays across section starts, next knot still works, release goes on from there
   const h = M.createStepper(); h.setHold(true); ({ out } = play(4 * 40, { s: h, hz: 15 }));
   assert.ok(out.every(f => f.knot === 0), 'held'); assert.ok(out.every(f => !f.metrics.transfer));
