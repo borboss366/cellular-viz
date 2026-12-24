@@ -57,13 +57,13 @@ const CONTROLS = [
   { name: 'freeze', label: 'freeze', kind: 'switch', default: false, hold: true },
   { name: 'glow', label: 'glow', kind: 'switch', default: false },
 ];
-async function boot({ search = '', store = memStore() } = {}) {
+async function boot({ search = '', store = memStore(), controls = CONTROLS, host = {} } = {}) {
   const log = { presses: [], releases: [], set: [] };
   const scene = { init() {}, resize() {}, frame() {}, dispose() {}, press(i) { log.presses.push(i); return true; }, release(i) { log.releases.push(i); return true; },
     qa: { metrics: {}, view: {}, triggerLog: [], triggerEnv: {} } };
   const HOST = { title: '97 · Switch', hudName: '97 switch', surface: 'field', theme: {}, drop: [16, 0], lanes: ['kick'], knobs: {}, macroAliases: [], detail: [],
-    hud: () => '', qa: () => ({}), set(name, v) { if (name !== 'lights') return false; log.set.push([name, v]); return true; } };
-  const mod = { default: scene, MACROS: [], TRIGGERS, CONTROLS, intensityOf: x => x, HOST };
+    hud: () => '', qa: () => ({}), set(name, v) { if (name !== 'lights') return false; log.set.push([name, v]); return true; }, ...host };
+  const mod = { default: scene, MACROS: [], TRIGGERS, CONTROLS: controls, intensityOf: x => x, HOST };
   const win = fakeWin(`?s=97-switch${search}`, store), doc = fakeDoc(), Clock = fakeClock();
   const h = await bootHost({ window: win, document: doc, Clock, AudioIn: fakeAudioIn(), importer: async () => mod });
   assert.ok(!h.failed, String(h.errors));
@@ -112,4 +112,37 @@ test('host switch route (#575): a switch the map leaves off the buttons is still
   // a reload gets it back
   const R = await boot({ search: '&map=button1.burst_button2.-_button3.-_button4.-', store: P.store });
   assert.deepEqual(R.log.set, [['lights', true]]);
+});
+
+test('host switch route (#575, review 1): trigger 0 is no trigger: a switch with none is not flipped, stored or swallowed by it', async () => {
+  // dim: a non-hold switch with no TRIGGERS entry (its trigger index is 0), on button4 by the scene's own layout
+  const P = await boot({ controls: [...CONTROLS.filter(c => c.name !== 'glow'), { name: 'dim', label: 'dim', kind: 'switch', default: false }] });
+  assert.equal(P.shown('dim'), false);
+  P.win.__qa.pressTrigger(0); P.win.__qa.releaseTrigger(0);
+  assert.equal(P.shown('dim'), false, 'not flipped');
+  assert.equal(P.store.getItem('cellular-viz.switches.-.97-switch'), null, 'not stored');
+  assert.deepEqual(P.log.presses, [0], 'the press goes on to the scene, as on main'); assert.deepEqual(P.log.releases, [0], 'and the release');
+});
+
+test('host switch route (#575, review 1): a CONTROLS that resolveMap rejects gives the host no switch to keep or route', async () => {
+  // beat not first: checkControls refuses the list, so lights is not a declared switch and its key is the scene's
+  const P = await boot({ controls: [...CONTROLS.slice(1), CONTROLS[0]] });
+  P.key('l'); P.win.__qa.pressTrigger(1);
+  assert.deepEqual(P.log.presses, [1, 1], 'the scene\'s press, as on main'); assert.deepEqual(P.log.set, []);
+  assert.equal(P.store.getItem('cellular-viz.switches.-.97-switch'), null, 'nothing stored');
+});
+
+test('host switch route (#575, review 1): a seam that takes the press comes before the route', async () => {
+  const seen = [];
+  const P = await boot({ host: { controls: () => ({ event: ev => { seen.push([ev.type, ev.i, ev.via]); return ev.type === 'press' || ev.type === 'release'; } }) } });
+  P.key('l'); P.win.__qa.pressTrigger(1); P.win.__qa.releaseTrigger(1);
+  assert.deepEqual(seen.filter(e => e[1] === 1 && (e[0] === 'press' || e[0] === 'release')), [['press', 1, 'key'], ['press', 1, 'qa'], ['release', 1, 'qa']]);
+  assert.deepEqual(P.log.set, [], 'the route never ran'); assert.equal(P.shown('lights'), false);
+  assert.deepEqual(P.log.presses, []); assert.deepEqual(P.log.releases, []);
+});
+
+test('host switch route (#575, review 1): releaseTrigger of an action and of a hold switch still reaches scene.release', async () => {
+  const P = await boot();
+  P.win.__qa.releaseTrigger(2); P.win.__qa.releaseTrigger(3);
+  assert.deepEqual(P.log.releases, [2, 3]); assert.deepEqual(P.log.set, []);
 });

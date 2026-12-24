@@ -188,7 +188,7 @@ export function createButtons({ resolved, mod, adapter = {}, ctl, scene, params 
   const list = resolved.list.filter(x => x.button), held = new Map(), val = {}, start = {}, lit = {};
   const decl = new Map((mod.CONTROLS || []).map(c => [c.name, c])), trig = x => mod.TRIGGERS.findIndex(t => t.name === (decl.get(x.name).trigger || x.name)) + 1;
   const kept = x => x.kind === 'choice' || (x.kind === 'switch' && !decl.get(x.name).hold);
-  const all = [...list, ...(mod.CONTROLS || []).filter(c => c.kind === 'switch' && !c.hold && !list.some(x => x.name === c.name))];   // #575: a switch off the buttons too
+  const all = [...list, ...resolved.list.filter(x => x.kind === 'switch' && !x.button && !decl.get(x.name).hold)];   // #575: a switch off the buttons too (resolveMap's checked list)
   // checked on load (sets stage 2): broken, not an object, or a name this scene lacks: dropped with a line
   let savedText = null, saved = null; try { savedText = store ? store.getItem(key) : null; saved = JSON.parse(savedText ?? '{}'); } catch (e) { saved = null; }
   const warnSaved = why => { try { console.warn(`stored setting ${key} (switches): ${why}; dropped to the default`); } catch (e) { /* no console */ } };
@@ -218,7 +218,7 @@ export function createButtons({ resolved, mod, adapter = {}, ctl, scene, params 
     return true;
   }
   // #575: a key, page button or __qa press of a non-hold switch's trigger flips the host's value as a button does, never scene.press (its release too)
-  if (ctl && typeof ctl.route === 'function') ctl.route(({ type, i }) => { const x = all.find(y => y.kind === 'switch' && kept(y) && trig(y) === i); if (x && type === 'press') { tell(x, !val[x.name]); changed(); } return !!x; });
+  if (ctl && typeof ctl.route === 'function') ctl.route(({ type, i }) => { const x = i > 0 && all.find(y => y.kind === 'switch' && kept(y) && trig(y) === i); if (x && type === 'press') { tell(x, !val[x.name]); changed(); } return !!x; });
   return {
     // the switches and choices the scene does not have yet (kept from before a reload): once, after its init
     restore() { for (const x of all) if (kept(x) && val[x.name] !== start[x.name]) tell(x, val[x.name]); },
