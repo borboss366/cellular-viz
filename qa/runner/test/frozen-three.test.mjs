@@ -1,7 +1,11 @@
 // Frozen records of the three.js scenes' GL calls (#554, docs/CELLULAR_VIZ_BRIEF_CATCH_UP.md, package C): 42 Cake Three,
 // 46 Traveller Video and 47 Tiger in the Leaves, run in node by three r187 against a recording stand-in WebGL2 context.
 // Every call three and the scene make on the context, with its arguments (the shaders' source text, every uniform and
-// buffer upload, every bind, clear and draw), hashed per frame by frozen-lib.mjs. Recorded on main before the scenes
+// buffer upload, the vertex attributes' layout, every bind, clear and draw), hashed per frame by frozen-lib.mjs. Three
+// uploads only the uniforms and sets up only the attributes the linked program reports, so the stand-in reports what
+// the program's two shaders declare in their live preprocessor branches (activeOf below): a superset of what a GPU's
+// compiler keeps, since it also lists a declared uniform the shader never reads; every one of them is uploaded with its
+// value, and so is in the record. Recorded on main before the scenes
 // moved onto experiments/host/three-kit.js (42 and 46 at 2c1960f; 47 at 5e39d86, after #600 compiled its scene for its
 // own target): the move must not change one call.
 //
@@ -20,6 +24,62 @@ import * as S47 from '../../../experiments/47-tiger-leaves.mjs';
 const tick = () => new Promise(r => setTimeout(r, 15));
 const quiet = async f => { const w = console.warn, l = console.log; console.warn = () => {}; console.log = () => {}; try { return await f(); } finally { console.warn = w; console.log = l; } };
 
+// ---------------------------------------------------------------- what a linked program reports as active
+// the shader text in its live #if branches (object-like #defines evaluated; comments out)
+function liveSource(src) {
+  const defs = new Map(), out = [], stack = [];
+  let on = true;
+  const ev = e => {
+    const x = e.replace(/defined\s*\(\s*(\w+)\s*\)|defined\s+(\w+)/g, (_, a, b) => (defs.has(a || b) ? '1' : '0'))
+      .replace(/[A-Za-z_]\w*/g, w => { const v = (defs.get(w) || '').trim(); return /^[-+.\d\s()]+$/.test(v) && v ? `(${v})` : '0'; });
+    return !!Function(`return (${x});`)();
+  };
+  for (const line of src.replace(/\/\*[\s\S]*?\*\//g, ' ').split('\n')) {
+    const l = line.replace(/\/\/.*$/, ''), m = /^\s*#\s*(\w+)\s*(.*)$/.exec(l);
+    if (!m) { if (on) out.push(l); continue; }
+    const [, d, rest] = m, top = stack[stack.length - 1];
+    if (d === 'if' || d === 'ifdef' || d === 'ifndef') {
+      const c = on && (d === 'if' ? ev(rest) : defs.has(rest.trim().split(/\s/)[0]) === (d === 'ifdef'));
+      stack.push({ parent: on, taken: c }); on = c;
+    } else if (d === 'elif') { const c = top.parent && !top.taken && ev(rest); on = c; top.taken ||= c; }
+    else if (d === 'else') { on = top.parent && !top.taken; top.taken = true; }
+    else if (d === 'endif') on = stack.pop().parent;
+    else if (on && d === 'define') { const dm = /^(\w+)(\(?)\s*(.*)$/.exec(rest); if (dm) defs.set(dm[1], dm[2] ? '' : dm[3]); }
+    else if (on && d === 'undef') defs.delete(rest.trim());
+  }
+  return { text: out.join('\n'), defs };
+}
+// GLSL types as getActiveUniform / getActiveAttrib give them (the WebGL2 numbers; three switches on these)
+const GL_TYPE = { float: 0x1406, vec2: 0x8B50, vec3: 0x8B51, vec4: 0x8B52, int: 0x1404, ivec2: 0x8B53, ivec3: 0x8B54, ivec4: 0x8B55,
+  uint: 0x1405, uvec2: 0x8DC6, uvec3: 0x8DC7, uvec4: 0x8DC8, bool: 0x8B56, bvec2: 0x8B57, bvec3: 0x8B58, bvec4: 0x8B59,
+  mat2: 0x8B5A, mat3: 0x8B5B, mat4: 0x8B5C, sampler2D: 0x8B5E, sampler3D: 0x8B5F, samplerCube: 0x8B60, sampler2DShadow: 0x8B62,
+  sampler2DArray: 0x8DC1, sampler2DArrayShadow: 0x8DC4, samplerCubeShadow: 0x8DC5, isampler2D: 0x8DCA, isampler3D: 0x8DCB,
+  isamplerCube: 0x8DCC, isampler2DArray: 0x8DCF, usampler2D: 0x8DD2, usampler3D: 0x8DD3, usamplerCube: 0x8DD4, usampler2DArray: 0x8DD7 };
+const PREC = '(?:(?:highp|mediump|lowp)\\s+)?';
+// { uniforms: [{ name, type, size }], attributes: [...] } of a program from its shaders' sources, in declaration order
+function activeOf(vs, fs) {
+  const uniforms = [], seen = new Set(), attributes = [];
+  for (const src of [vs, fs]) {
+    const { text, defs } = liveSource(src);
+    const num = e => Function(`return (${e.replace(/[A-Za-z_]\w*/g, w => defs.get(w) ?? '0')});`)();
+    const decl = d => { const m = /^\s*(\w+)\s*(?:\[([^\]]+)\])?\s*$/.exec(d); return m && { name: m[1], size: m[2] === undefined ? null : num(m[2]) }; };
+    const structs = {};
+    for (const m of text.matchAll(/struct\s+(\w+)\s*\{([^}]*)\}/g)) {
+      structs[m[1]] = [...m[2].matchAll(new RegExp(`${PREC}(\\w+)\\s+([^;]+);`, 'g'))].flatMap(f => f[2].split(',').map(decl).filter(Boolean).map(x => ({ ...x, type: f[1] })));
+    }
+    const add = (type, name, size) => {
+      if (structs[type]) {
+        for (let i = 0; i < (size ?? 1); i++) for (const f of structs[type]) add(f.type, `${name}${size === null ? '' : `[${i}]`}.${f.name}`, f.size);
+      } else if (GL_TYPE[type] && !seen.has(name)) { seen.add(name); uniforms.push({ name: size === null ? name : `${name}[0]`, type: GL_TYPE[type], size: size ?? 1 }); }
+    };
+    for (const m of text.matchAll(new RegExp(`\\buniform\\s+${PREC}(\\w+)\\s+([^;{]+);`, 'g'))) for (const d of m[2].split(',')) { const x = decl(d); if (x) add(m[1], x.name, x.size); }
+    if (src === vs) for (const m of text.matchAll(new RegExp(`^\\s*(?:in|attribute)\\s+${PREC}(\\w+)\\s+(\\w+)\\s*;`, 'gm'))) {
+      if (GL_TYPE[m[1]]) attributes.push({ name: m[2], type: GL_TYPE[m[1]], size: 1 });
+    }
+  }
+  return { uniforms, attributes };
+}
+
 // a recording stand-in WebGL2 context, as cake42.test.mjs's, that also writes down every call: GL objects by their kind
 // and a number in the order made, typed arrays as plain arrays (frozen-lib rounds the numbers to float32)
 function recGL(size, { fbStatus = () => 36053 } = {}) {
@@ -28,7 +88,14 @@ function recGL(size, { fbStatus = () => 36053 } = {}) {
     MAX_TEXTURE_SIZE: 8192, MAX_CUBE_MAP_TEXTURE_SIZE: 8192, MAX_VERTEX_ATTRIBS: 16, MAX_VERTEX_UNIFORM_VECTORS: 1024, MAX_VARYING_VECTORS: 30,
     MAX_FRAGMENT_UNIFORM_VECTORS: 1024, MAX_SAMPLES: 4, MAX_COMBINED_TEXTURE_IMAGE_UNITS: 32, SCISSOR_BOX: [0, 0, ...size], VIEWPORT: [0, 0, ...size],
     MAX_3D_TEXTURE_SIZE: 2048, MAX_ARRAY_TEXTURE_LAYERS: 2048 };
-  const ids = { FRAMEBUFFER_COMPLETE: 36053, COMPILE_STATUS: 35713, LINK_STATUS: 35714, ACTIVE_UNIFORMS: 35718, TEXTURE0: 33984 };
+  const ids = { FRAMEBUFFER_COMPLETE: 36053, COMPILE_STATUS: 35713, LINK_STATUS: 35714, ACTIVE_UNIFORMS: 35718, ACTIVE_ATTRIBUTES: 35721, TEXTURE0: 33984,
+    VERTEX_SHADER: 35633, FRAGMENT_SHADER: 35632, FLOAT_MAT2: GL_TYPE.mat2, FLOAT_MAT3: GL_TYPE.mat3, FLOAT_MAT4: GL_TYPE.mat4 };
+  // the shaders' sources and kinds, the programs' shaders, and what each linked program reports
+  const shaders = new Map(), attached = new Map(), active = new Map();
+  const activeFor = p => {
+    if (!active.has(p)) { const sh = attached.get(p) || [], src = kind => (sh.find(x => shaders.get(x)?.kind === kind) ? shaders.get(sh.find(x => shaders.get(x).kind === kind)).src : ''); active.set(p, activeOf(src(ids.VERTEX_SHADER), src(ids.FRAGMENT_SHADER))); }
+    return active.get(p);
+  };
   let n = 1, made = 0, fbCalls = 0, cur = [];
   const frames = [cur];
   const arg = a => (a && typeof a === 'object' ? ('__gl' in a ? a.__gl : ArrayBuffer.isView(a) ? Array.from(a) : Array.isArray(a) ? a.map(arg) : '[object]') : a);
@@ -43,18 +110,25 @@ function recGL(size, { fbStatus = () => 36053 } = {}) {
       if (k === 'drawingBufferHeight') return canvas.height;
       if (/^[A-Z0-9_]+$/.test(k)) return (ids[k] ??= 20000 + n++);
       return (fns[k] ??= (...a) => rec(k, a, () => {
-        if (k.startsWith('create')) return { __gl: `${k.slice(6)}#${++made}` };
+        if (k.startsWith('create')) { const o = { __gl: `${k.slice(6)}#${++made}` }; if (k === 'createShader') shaders.set(o, { kind: a[0], src: '' }); return o; }
+        if (k === 'shaderSource') { shaders.get(a[0]).src = a[1]; return undefined; }
+        if (k === 'attachShader') { attached.set(a[0], [...(attached.get(a[0]) || []), a[1]]); return undefined; }
+        if (k === 'getProgramParameter' && a[1] === ids.ACTIVE_UNIFORMS) return activeFor(a[0]).uniforms.length;
+        if (k === 'getProgramParameter' && a[1] === ids.ACTIVE_ATTRIBUTES) return activeFor(a[0]).attributes.length;
+        if (k === 'getActiveUniform') return activeFor(a[0]).uniforms[a[1]] || null;
+        if (k === 'getActiveAttrib') return activeFor(a[0]).attributes[a[1]] || null;
+        if (k === 'getUniformLocation') return { __gl: `Location(${a[0].__gl} ${a[1]})` };
+        if (k === 'getAttribLocation') { const i = activeFor(a[0]).attributes.findIndex(x => x.name === a[1]); return i; }
         if (k === 'getParameter') { const name = Object.keys(ids).find(x => ids[x] === a[0]); return name in P ? P[name] : 0; }
         if (k === 'getContextAttributes') return { alpha: false, antialias: false, depth: true, stencil: false, premultipliedAlpha: true };
         if (k === 'getShaderPrecisionFormat') return { precision: 23, rangeMin: 127, rangeMax: 127 };
         if (k === 'getSupportedExtensions') return ['EXT_color_buffer_float'];
         if (k === 'getExtension') return ['EXT_color_buffer_float', 'OES_texture_float_linear', 'EXT_color_buffer_half_float'].includes(a[0]) ? {} : null;
-        if (k === 'getShaderParameter' || k === 'getProgramParameter') return !(a[1] === ids.ACTIVE_UNIFORMS || a[1] === ids.ACTIVE_ATTRIBUTES);
+        if (k === 'getShaderParameter' || k === 'getProgramParameter') return true;
         if (k === 'checkFramebufferStatus') return fbStatus(fbCalls++);
         if (k === 'getShaderInfoLog' || k === 'getProgramInfoLog') return '';
         if (k === 'getError') return 0;
         if (k === 'isContextLost') return false;
-        if (k === 'getActiveUniform' || k === 'getActiveAttrib') return null;
         return undefined;
       }));
     },
