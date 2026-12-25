@@ -2,7 +2,7 @@
 // nobeat-smoke.test.mjs; skipped anywhere else). The scene's two click checks (its plan): the leaves hide the tiger by
 // their order in depth, never by a see-through mix, and each button (Z, X, C on the keyboard) has its visible result.
 // The checks themselves are clickChecks in experiments/47-tiger-leaves-check.mjs, which runs them on the Mac too
-// (--click); here they run on software WebGL at 1280x720.
+// (--click); here they run on software WebGL at 1280x720, on stepped time.
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -13,7 +13,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import * as S from '../../conduct-serve.mjs';
 import { heavyLock, SMOKE_TIMEOUT_MS } from './fixtures/heavy-lock.mjs';
-import { clickChecks } from '../../../experiments/47-tiger-leaves-check.mjs';
+import { clickChecks, CLICK_INIT } from '../../../experiments/47-tiger-leaves-check.mjs';
 // closed when the file ends, even if the test timed out first (#231: a timed-out test's late t.after never ran)
 const atEnd = [];
 after(async () => { for (const f of atEnd.splice(0).reverse()) { try { await f(); } catch {} } });
@@ -36,7 +36,9 @@ function headlessShell(fullExe) {
   return null;
 }
 
-test('47 in Chromium: leaves hide the tiger by depth (no see-through mix); Z, X and C each show their result (box only)', { timeout: SMOKE_TIMEOUT_MS }, async t => {
+// the lock's wait, then the run: 220 s of SMOKE_TIMEOUT_MS plus 180 s, for about 1750 stepped frames of software WebGL
+// (about 2.5 min on the box), with room left for a box still busy when the lock is given up after its 200 s
+test('47 in Chromium: leaves hide the tiger by depth (no see-through mix); Z, X and C each show their result (box only)', { timeout: SMOKE_TIMEOUT_MS + 180e3 }, async t => {
   const home = qaHome();
   if (!home) { t.skip('no runner settings here (not the box)'); return; }
   let pw;
@@ -58,6 +60,7 @@ test('47 in Chromium: leaves hide the tiger by depth (no see-through mix); Z, X 
   const browser = await pw.chromium.launch({ headless: true, env, args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'], ...(SHELL ? { executablePath: SHELL } : {}) });
   t.after(() => browser.close().catch(() => {})); atEnd.push(() => browser.close());
   const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+  await page.addInitScript(CLICK_INIT);   // stepped time: the checks move the page's clock (47-tiger-leaves-check.mjs)
   const errors = [];
   page.on('pageerror', e => errors.push(String(e && e.message || e)));
   const P = { goto: url => page.goto(url, { timeout: 30e3 }), key: k => page.keyboard.press(k), evaluate: e => page.evaluate(e), wait: ms => page.waitForTimeout(ms) };

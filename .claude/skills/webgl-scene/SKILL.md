@@ -228,8 +228,29 @@ Add to this list only what a viewer actually said, with the date.
 - Give things inertia: the kick pushes a velocity, not a position.
 - Not everything moves with the beat. One layer on the beat, one
   drifting, one changing per section.
-- The kick should be readable in a still strip of one bar, without
-  being a brightness pump on the whole frame.
+- The kick should be readable in a still strip of one bar.
+- **The beat never drives the brightness of the whole screen (the
+  user, 25 Dec, after a long session at the rig: "reacting with
+  brightness on the whole screen to the beat is a bad idea").** A
+  hit may not raise or lower the frame's overall level: no exposure
+  or gain on the kick, no bloom pumped over the whole picture, no
+  flash multiplied onto everything, no background that breathes with
+  the beat. This is a rule of the look, not a way to pass a gate: it
+  holds for a scene that passes every light row too.
+  - What a hit does instead: it moves something, changes a shape, a
+    size, a speed or a colour, or lights **one thing** (an object, an
+    edge, a spot) while the rest of the frame stays where it was.
+  - The test: over one bar, the frame's mean brightness with the
+    beat on is the same curve as with the beat off, within 0.03 of
+    white on every frame. In the strip, cover the subject with a
+    thumb: what is left must not tell you where the kicks are.
+  - In a field (Lenia, Flow Lab, a canyon), where the whole frame is
+    the subject, the hit stays local: a region, an edge, a band or a
+    ring lights or moves, while the frame's mean stays on its curve.
+  - The beat-strength control turns up how much things move and how
+    strongly the one thing lights, never the screen.
+  - A whole-screen flash is allowed only as a declared action the
+    user presses himself, never from the clock or the audio.
 
 ## 5. The look loop (do this before asking for review)
 
