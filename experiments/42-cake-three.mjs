@@ -34,7 +34,7 @@ import {
   MeshPhysicalMaterial, MeshStandardMaterial, MeshLambertMaterial, MeshBasicMaterial, SpriteMaterial,
   DirectionalLight, HemisphereLight, Fog, PMREMGenerator, DataTexture, Color, Vector2, Matrix4, Quaternion, Vector3,
   ACESFilmicToneMapping, SRGBColorSpace, PCFShadowMap, UnsignedByteType, AdditiveBlending, DoubleSide, BackSide,
-  RGBAFormat, LinearFilter, REVISION,
+  RGBAFormat, LinearFilter, NoColorSpace, REVISION,
 } from './vendor/three.module.js';
 import { trackGL, makeTargets, floatTargets, finalPass, compileGuard, HASH12, DITHER } from './host/three-kit.js';
 import { M, createStepper, pieceSpan, ownerOf, placement, eyeOf } from './42-cake-three-math.mjs';
@@ -128,6 +128,92 @@ function berryGeometry() {
   g.computeVertexNormals();
   return g;
 }
+// 42's own cake (the default), into scene: every stage's pieces, built once (only the current stage is shown), and the
+// plate. Its geometries and materials go through G and Mt, in the order they always had (the frozen record's dispose)
+function codeCake(scene, G, Mt, stages, { frost, inside, jamM, berryM }) {
+  const rosette = G(rosetteGeometry()), berry = G(berryGeometry());
+  for (const n of M.STAGES) {
+    const group = new Group(); group.visible = false; group.position.y = BASE_Y; scene.add(group);
+    const pieces = [];
+    for (let k = 0; k < n; k++) {
+      const [a0, a1] = pieceSpan(n, k), pg = new Group(); group.add(pg);
+      const shell = new Mesh(G(shellGeometry(a0, a1)), frost), faces = faceGeometries(a0, a1);
+      const crumb = new Mesh(G(faces.crumb), inside), jam = new Mesh(G(faces.jam), jamM);
+      for (const m of [shell, crumb, jam]) { m.castShadow = true; m.receiveShadow = true; pg.add(m); }
+      pieces.push(pg);
+    }
+    // 16 rosettes round the rim and 4 strawberries, each on the piece it sits on (the 16ths nest in every stage)
+    for (let j = 0; j < 16; j++) {
+      const a = pieceSpan(16, j).reduce((s, x) => s + x) / 2, m = new Mesh(rosette, frost);
+      m.position.set(0.86 * Math.cos(a), H - 0.005, 0.86 * Math.sin(a)); m.rotation.y = -a + 0.3 * j; m.castShadow = true;
+      pieces[ownerOf(j, n)].add(m);
+    }
+    for (let q = 0; q < 4; q++) {
+      const j = 4 * q + 1, a = pieceSpan(16, j).reduce((s, x) => s + x) / 2, m = new Mesh(berry, berryM);
+      m.position.set(0.5 * Math.cos(a), H, 0.5 * Math.sin(a)); m.rotation.set(0.12 * Math.sin(q * 2.1), q * 1.3, 0.15 * Math.cos(q * 1.7)); m.castShadow = true;
+      pieces[ownerOf(j, n)].add(m);
+    }
+    stages[n] = { group, pieces };
+  }
+  // the plate
+  const plate = new Mesh(G(new CylinderGeometry(PLATE_R, PLATE_R - 0.05, BASE_Y, 96)), Mt(new MeshPhysicalMaterial({ color: new Color(HEX.plate), roughness: 0.28, clearcoat: 0.8, clearcoatRoughness: 0.12 })));
+  plate.position.y = BASE_Y / 2; plate.receiveShadow = true; plate.castShadow = true; plate.layers.set(L.PLATE); scene.add(plate);
+}
+
+// ?cake=glb (#609): the Blender-made cake, experiments/assets/42/cake.glb (made by tools/blender/42-cake.py; cake.json
+// beside it), loaded by three's GLTFLoader, vendored flat at r187 beside three (vendor/GLTFLoader.js and the two utils
+// it imports, each one's import of the bare name three changed to ./three.module.js). Imported only on this path: the default
+// loads nothing more
+export const GLB_URL = new URL('./assets/42/cake.glb', import.meta.url).href;
+export async function loadCakeGlb(url = GLB_URL) {
+  const { GLTFLoader } = await import('./vendor/GLTFLoader.js');
+  return new GLTFLoader().loadAsync(url);
+}
+// the file's 16 wedges (wedge00..15, wedge j on 16th j, its rosette and strawberry its children) into every stage's
+// pieces as 42's ownerOf groups them, and its plate. The surfaces are 42's materials, matched by the file's material
+// names, each with the file's baked shading (one 1024 px texture of soft occlusion, linear) as its map
+const GLB_MATS = { seed: '#e8c050', leaf: '#3f7a2a' };
+function attachGlb(B, gltf) {
+  const root = gltf.scene, { G, Mt } = B;
+  let ao = null;
+  root.traverse(o => { if (o.isMesh && !ao && o.material.map) ao = o.material.map; });
+  if (ao) { ao.colorSpace = NoColorSpace; B.own.texs.push(ao); }
+  const { frost, jamM, berryM } = B.mats, map = m => { m.map = ao; m.needsUpdate = true; return m; };
+  const mats = {
+    frost: map(frost), jam: map(jamM), berry: map(berryM),
+    sponge: map(Mt(new MeshStandardMaterial({ color: new Color(HEX.sponge), roughness: 0.85 }))),
+    cream: map(Mt(new MeshStandardMaterial({ color: new Color(HEX.cream), roughness: 0.85 }))),
+    seed: map(Mt(new MeshStandardMaterial({ color: new Color(GLB_MATS.seed), roughness: 0.5 }))),
+    leaf: map(Mt(new MeshStandardMaterial({ color: new Color(GLB_MATS.leaf), roughness: 0.6, side: DoubleSide }))),
+    plate: Mt(new MeshPhysicalMaterial({ color: new Color(HEX.plate), roughness: 0.28, clearcoat: 0.8, clearcoatRoughness: 0.12 })),
+  };
+  const fileMats = new Set(), geos = new Set();
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    const m = mats[o.material.name];
+    if (!m) throw new Error(`42 cake glb: no material for "${o.material.name}"`);
+    fileMats.add(o.material); geos.add(o.geometry); o.material = m;
+    let deco = false;
+    for (let p = o; p; p = p.parent) if (/^(rosette|berry)/.test(p.name)) deco = true;
+    o.castShadow = true; o.receiveShadow = !deco;   // as 42's own: the decorations cast, the pieces cast and receive
+  });
+  for (const m of fileMats) if (!Object.values(mats).includes(m)) m.dispose();
+  for (const g of geos) G(g);
+  const wedges = Array.from({ length: 16 }, (_, j) => root.getObjectByName(`wedge${String(j).padStart(2, '0')}`));
+  const plate = root.getObjectByName('plate');
+  if (wedges.some(w => !w) || !plate) throw new Error('42 cake glb: the file has not 16 wedges and a plate');
+  for (const n of M.STAGES) {
+    const group = new Group(); group.visible = false; group.position.y = BASE_Y; B.scene.add(group);
+    const pieces = Array.from({ length: n }, () => { const pg = new Group(); group.add(pg); return pg; });
+    wedges.forEach((w, j) => pieces[ownerOf(j, n)].add(w.clone()));
+    B.stages[n] = { group, pieces };
+  }
+  plate.removeFromParent();
+  plate.traverse(o => o.layers.set(L.PLATE));
+  B.scene.add(plate);
+  B.shown = null;
+}
+
 // a soft disc with a slightly brighter edge, as an out-of-focus light looks (generated: nothing downloaded)
 function bokehTexture() {
   const S = 64, d = new Uint8Array(S * S * 4);
@@ -162,12 +248,13 @@ void main() {
 export { trackGL };
 
 export function createScene() {
+  let model = null;   // ?cake=glb: { kind, state, loadMs, readyMs, error }, for the gates (qa.metrics.model)
   let gl = null, R3 = null, W = 0, H_ = 0, scale = 1, target = null, targetScale = 0, floatOk = false, ready = false, readyAt = null, built = null, frames = 0, failed = null, tracked = null, leftAtDispose = 0;
   const guard = compileGuard();
   const step = createStepper();
   const qa = { view: null, metrics: {}, triggerLog: [], triggerEnv: [0, 0] };
 
-  function build(seed) {
+  function build(seed, glb = false) {
     const scene = new Scene(), camera = new PerspectiveCamera(30, 16 / 9, 0.1, 60);
     const own = { geos: [], mats: [], texs: [] };
     const G = g => (own.geos.push(g), g), Mt = m => (own.mats.push(m), m);
@@ -176,35 +263,10 @@ export function createScene() {
     const inside = Mt(new MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
     const jamM = Mt(new MeshPhysicalMaterial({ color: new Color(HEX.jam), roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.12 }));
     const berryM = Mt(new MeshPhysicalMaterial({ color: new Color(HEX.berry), roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.08 }));
-    const rosette = G(rosetteGeometry()), berry = G(berryGeometry());
-    // every stage's pieces, built once; only the current stage is shown
+    // ?cake=glb: the pieces and the plate come from the Blender-made file when it has loaded (attachGlb); else 42's own
     const stages = {};
-    for (const n of M.STAGES) {
-      const group = new Group(); group.visible = false; group.position.y = BASE_Y; scene.add(group);
-      const pieces = [];
-      for (let k = 0; k < n; k++) {
-        const [a0, a1] = pieceSpan(n, k), pg = new Group(); group.add(pg);
-        const shell = new Mesh(G(shellGeometry(a0, a1)), frost), faces = faceGeometries(a0, a1);
-        const crumb = new Mesh(G(faces.crumb), inside), jam = new Mesh(G(faces.jam), jamM);
-        for (const m of [shell, crumb, jam]) { m.castShadow = true; m.receiveShadow = true; pg.add(m); }
-        pieces.push(pg);
-      }
-      // 16 rosettes round the rim and 4 strawberries, each on the piece it sits on (the 16ths nest in every stage)
-      for (let j = 0; j < 16; j++) {
-        const a = pieceSpan(16, j).reduce((s, x) => s + x) / 2, m = new Mesh(rosette, frost);
-        m.position.set(0.86 * Math.cos(a), H - 0.005, 0.86 * Math.sin(a)); m.rotation.y = -a + 0.3 * j; m.castShadow = true;
-        pieces[ownerOf(j, n)].add(m);
-      }
-      for (let q = 0; q < 4; q++) {
-        const j = 4 * q + 1, a = pieceSpan(16, j).reduce((s, x) => s + x) / 2, m = new Mesh(berry, berryM);
-        m.position.set(0.5 * Math.cos(a), H, 0.5 * Math.sin(a)); m.rotation.set(0.12 * Math.sin(q * 2.1), q * 1.3, 0.15 * Math.cos(q * 1.7)); m.castShadow = true;
-        pieces[ownerOf(j, n)].add(m);
-      }
-      stages[n] = { group, pieces };
-    }
-    // the plate and the table
-    const plate = new Mesh(G(new CylinderGeometry(PLATE_R, PLATE_R - 0.05, BASE_Y, 96)), Mt(new MeshPhysicalMaterial({ color: new Color(HEX.plate), roughness: 0.28, clearcoat: 0.8, clearcoatRoughness: 0.12 })));
-    plate.position.y = BASE_Y / 2; plate.receiveShadow = true; plate.castShadow = true; plate.layers.set(L.PLATE); scene.add(plate);
+    if (!glb) codeCake(scene, G, Mt, stages, { frost, inside, jamM, berryM });
+
     const table = new Mesh(G(new CircleGeometry(9, 96)), Mt(new MeshLambertMaterial({ color: new Color(HEX.table) })));   // no specular: a glossy table took the lights as a glare
     // the table glows the room's colour (emissive, set each frame), so the floor of the frame reads plum, not black; the key
     // light makes a pool round the plate
@@ -250,7 +312,7 @@ export function createScene() {
     // the final pass: a full-screen quad of its own scene
     const fin = finalPass({ fragmentShader: FINAL_FS, uniforms: { tScene: { value: null }, uFade: { value: 0 }, uFrame: { value: 0 } } });
     const finalMat = Mt(fin.material), finalScene = fin.scene, finalCam = fin.camera; G(fin.geometry);
-    return { scene, camera, own, stages, frost, crumbs, table, key, rim, fill, hemi, bokeh, envRT, finalScene, finalCam, finalMat, room: new Color(), shown: null };
+    return { scene, camera, own, G, Mt, mats: { frost, inside, jamM, berryM }, stages, frost, crumbs, table, key, rim, fill, hemi, bokeh, envRT, finalScene, finalCam, finalMat, room: new Color(), shown: null };
   }
 
   // the scene's target, checked for completeness once three has made it (host/three-kit.js): an incomplete half-float
@@ -279,14 +341,14 @@ export function createScene() {
   // the render scale: init takes it (half by default, as the host's own default and HOST.detail say; ?renderScale= wins), and the __qa row sets it
   function setRenderScale(s) { if (Number.isFinite(s)) { scale = Math.max(0.25, Math.min(1, s)); if (R3 && W && H_) { const w = W, h = H_; W = 0; resize(w, h); } } return scale; }
 
-  function init(g, { width, height, seed = 1, renderScale = 0.5 } = {}) {
+  function init(g, { width, height, seed = 1, renderScale = 0.5, cake = 'code' } = {}) {
     if (R3) dispose();   // a second init without a dispose starts clean too
     scale = Number.isFinite(+renderScale) ? Math.max(0.25, Math.min(1, +renderScale)) : 0.5;
     gl = g; ready = false; readyAt = null; failed = null; frames = 0; leftAtDispose = 0;
     const my = guard.next();
     tracked = trackGL(gl);
     try {
-      start(width, height, seed, my);
+      start(width, height, seed, my, cake === 'glb');
     } catch (e) {
       // the host skips dispose when init throws: free what three made and give the context its own methods back
       guard.drop();
@@ -294,7 +356,7 @@ export function createScene() {
       throw e;
     }
   }
-  function start(width, height, seed, my) {
+  function start(width, height, seed, my, glb = false) {
     floatOk = floatTargets(gl);
     R3 = new WebGLRenderer({ canvas: gl.canvas, context: gl, antialias: false, depth: true, stencil: false, alpha: false });
     R3.setPixelRatio(1);
@@ -304,7 +366,7 @@ export function createScene() {
     R3.autoClear = false; R3.shadowMap.autoUpdate = false;
     R3.debug.checkShaderErrors = true;
     R3.debug.onShaderError = (ctx, program, vs, fs) => { failed = '42 cake three shader: ' + (ctx.getProgramInfoLog(program) || '') + (ctx.getShaderInfoLog(vs) || '') + (ctx.getShaderInfoLog(fs) || ''); };
-    built = build(Math.max(1, Math.round(+seed) || 1));
+    built = build(Math.max(1, Math.round(+seed) || 1), glb);
     resize(width, height);
     if (failed) throw new Error(failed);
     step.reset(seed);
@@ -313,9 +375,26 @@ export function createScene() {
     // the generation: a dispose or a new init while this compiles makes the answer stale, and a stale answer is dropped
     // each pass has its own set of lights, so its own programs: compile them pass by pass (compileAsync takes the lights
     // the camera's layers see when it is called)
-    const compiling = PASSES.map(layer => { built.camera.layers.set(layer); return R3.compileAsync(built.scene, built.camera); });
-    built.camera.layers.set(L.CAKE);
-    guard.settle(Promise.all([...compiling, R3.compileAsync(built.finalScene, built.finalCam)]), my, () => !!R3, () => { ready = true; }, e => { failed = e; });
+    const compileAll = () => {
+      const compiling = PASSES.map(layer => { built.camera.layers.set(layer); return R3.compileAsync(built.scene, built.camera); });
+      built.camera.layers.set(L.CAKE);
+      return Promise.all([...compiling, R3.compileAsync(built.finalScene, built.finalCam)]);
+    };
+    model = null;
+    if (!glb) { guard.settle(compileAll(), my, () => !!R3, () => { ready = true; }, e => { failed = e; }); return; }
+    // ?cake=glb: the pieces and the plate come from the file; until it has loaded and compiled the frame is black, as
+    // while 42's own cake compiles. A file that does not load: 42's own cake stands in, and model.state says so
+    const B = built, t0 = performance.now(), ms = () => Math.round(performance.now() - t0);
+    model = { kind: 'glb', state: 'loading', loadMs: null, readyMs: null, error: null };
+    const loaded = loadCakeGlb().then(gltf => {
+      if (built !== B) throw new Error('stale');
+      attachGlb(B, gltf); model.loadMs = ms(); model.state = 'compiling';
+    }, e => {
+      if (built !== B) throw new Error('stale');
+      model.error = String(e && e.message || e); model.loadMs = ms(); model.state = 'stand-in';
+      codeCake(B.scene, B.G, B.Mt, B.stages, B.mats);
+    }).then(compileAll);
+    guard.settle(loaded, my, () => !!R3 && built === B, () => { ready = true; model.readyMs = ms(); if (model.state === 'compiling') model.state = 'ready'; }, e => { failed = e; });
   }
   function reset() { step.reset(); }
 
@@ -343,11 +422,14 @@ export function createScene() {
     const tNow = Number.isFinite(t) ? t : now / 1000;
     const B = built;
     // the pieces of the current stage
-    if (B.shown !== F.S.n) { for (const n of M.STAGES) B.stages[n].group.visible = n === F.S.n; B.shown = F.S.n; }
-    const pcs = B.stages[F.S.n].pieces;
-    for (let k = 0; k < F.S.n; k++) {
-      const p = placement(F.S.n, k, F.S.pieces.subarray(4 * k, 4 * k + 4)), o = pcs[k];
-      o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.set(p.sx, p.sy, p.sz);
+    // (?cake=glb: no pieces until the file has loaded)
+    if (B.stages[F.S.n]) {
+      if (B.shown !== F.S.n) { for (const n of M.STAGES) B.stages[n].group.visible = n === F.S.n; B.shown = F.S.n; }
+      const pcs = B.stages[F.S.n].pieces;
+      for (let k = 0; k < F.S.n; k++) {
+        const p = placement(F.S.n, k, F.S.pieces.subarray(4 * k, 4 * k + 4)), o = pcs[k];
+        o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.set(p.sx, p.sy, p.sz);
+      }
     }
     // crumbs
     for (let i = 0; i < M.N_CRUMBS; i++) {
@@ -388,7 +470,7 @@ export function createScene() {
       R3.render(B.finalScene, B.finalCam);
     }
     frames++;
-    qa.metrics = { ...F.metrics, compiled: ready };
+    qa.metrics = model ? { ...F.metrics, compiled: ready, model: { ...model } } : { ...F.metrics, compiled: ready };
     qa.view = { bar: Math.floor(F.cb / bpb), cycleBeat: F.cb, n: F.S.n, open: F.S.open, palette: pal.name, cam: F.cam, floatTargets: floatOk,
       render: target ? [target.width, target.height] : [0, 0], canvas: [W, H_], three: REVISION,
       calls: R3.info.render.calls, triangles: R3.info.render.triangles };
@@ -459,7 +541,8 @@ export const HOST = {
   theme: { text: '#fff6ee', h3: '#ff4d9e', label: '#e8d6dc', border: '#3a2032', button: '#14080f', on: '#3a1024', onBorder: '#ff4d9e', link: '#4fa0ff' },
   drop: [M.BARS, 5], lanes: ['kick'], knobs: { orbit: 2, spread: 3, colour: 4 }, macroAliases: ['orbit', 'spread', 'colour'],
   // half scale unless the address says (as 35 and the host's own default; ?renderScale=1 is full): [key, lo, hi, default, 'real'], as host/options.js reads it
-  detail: [['renderScale', 0.25, 1, 0.5, 'real']],
+  // ?cake=glb: the Blender-made cake (tools/blender/42-cake.py, #609); default 'code', 42's own
+  detail: [['renderScale', 0.25, 1, 0.5, 'real'], ['cake', 'code', ['code', 'glb']]],
   hud: (m, v) => ` · ${m.n} pieces · open ${(m.open ?? 0).toFixed(2)} · ${v.palette} · beat ${(m.w ?? 0).toFixed(2)}`,
   qa: ({ S, params, state }) => ({
     get cake() {
@@ -467,7 +550,7 @@ export const HOST = {
       return { act: m.act, w: m.w, n: m.n, open: m.open, stages: m.stages, chops: m.chops, kicks: m.kicks, kicksFromEnergy: m.kicksFromEnergy, hopPeak: m.hopPeak,
         squashMin: m.squashMin, maxMove: m.maxMove, maxMoveAt: m.maxMoveAt, compiled: m.compiled, render: v.render, orbit: m.orbit, spread: m.spread, jumps: m.jumps,
         crumbs: m.crumbs, rim: m.rim, bokeh: m.bokeh, cycleBeat: v.cycleBeat, palette: v.palette, three: v.three, calls: v.calls,
-        knobs: knobsOf(params, ['orbit', 'spread', 'colour']), controls: state.ctlNow };
+        knobs: knobsOf(params, ['orbit', 'spread', 'colour']), controls: state.ctlNow, ...(m.model && { model: m.model }) };
     },
     comfort: { ...M.COMFORT },
   }),

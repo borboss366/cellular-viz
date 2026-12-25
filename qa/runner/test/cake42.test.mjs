@@ -273,6 +273,9 @@ test('42 conventions: clock time, seeded, three vendored and pinned, colour stat
   // the imports: three from the vendored copy only, and the house kit (#554), which imports nothing but three
   const imports = [...SCENE.matchAll(/from '([^']+)'/g)].map(x => x[1]);
   assert.deepEqual(imports.sort(), ['./42-cake-three-math.mjs', './host/three-kit.js', './vendor/three.module.js']);
+  // ?cake=glb (#609): the loader imported only on that path, from the vendored copy; the file from the repo, beside the scene
+  assert.deepEqual([...SCENE.matchAll(/import\('([^']+)'\)/g)].map(x => x[1]), ['./vendor/GLTFLoader.js']);
+  assert.match(SCENE, /new URL\('\.\/assets\/42\/cake\.glb', import\.meta\.url\)/);
   assert.deepEqual([...read('host/three-kit.js').matchAll(/from '([^']+)'/g)].map(x => x[1]), ['../vendor/three.module.js'], 'the kit imports only three');
   const lib = read('vendor/three.module.js'), core = read('vendor/three.core.js');
   assert.deepEqual([...new Set([...lib.matchAll(/from '([^']+)'/g)].map(x => x[1]))], ['./three.core.js'], 'three.module.js imports only its core');
@@ -295,7 +298,7 @@ test('42 conventions: clock time, seeded, three vendored and pinned, colour stat
   for (const k of ['init', 'resize', 'frame', 'press', 'release', 'dispose', 'reset', 'setRenderScale']) assert.equal(typeof sc[k], 'function', k);
   assert.equal(checkAdapter(HOST), null); assert.ok(!('42-cake-three' in ADAPTERS));
   for (const k of ['knobs', 'macroAliases', 'drop', 'lanes', 'theme', 'surface']) assert.deepEqual(HOST[k], S35.HOST[k], `HOST.${k} as 35's`);
-  assert.deepEqual(HOST.detail, [['renderScale', 0.25, 1, 0.5, 'real']], 'half scale unless the address says');
+  assert.deepEqual(HOST.detail, [['renderScale', 0.25, 1, 0.5, 'real'], ['cake', 'code', ['code', 'glb']]], 'half scale unless the address says; ?cake=glb the Blender-made cake (#609)');
 });
 
 // ---------------------------------------------------------------- the scene host's contract
