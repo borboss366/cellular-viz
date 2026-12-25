@@ -120,6 +120,7 @@ def make_materials(img):
         rgb = [srgb_to_lin(int(hx[i:i + 2], 16) / 255) for i in (1, 3, 5)]
         bsdf.inputs['Base Color'].default_value = (*rgb, 1.0)
         bsdf.inputs['Roughness'].default_value = ROUGH[name]
+        m.use_backface_culling = True   # every mesh is closed and wound outward: single-sided in the file too (no doubleSided)
         if name != 'plate':
             tex = nt.nodes.new('ShaderNodeTexImage')
             tex.image = img

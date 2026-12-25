@@ -194,8 +194,15 @@ export function freeCakeGlb(gltf) {
 // pieces as 42's ownerOf groups them, and its plate. The surfaces are 42's materials, matched by the file's material
 // names, each with the file's baked shading (one 1024 px texture of soft occlusion, linear) as its map
 const GLB_MATS = { seed: '#e8c050', leaf: '#3f7a2a' };
+const GLB_NAMES = ['frost', 'sponge', 'cream', 'jam', 'berry', 'seed', 'leaf', 'plate'];
 function attachGlb(B, gltf) {
   const root = gltf.scene, { G, Mt } = B;
+  // the whole file checked before anything is changed or made, so a file refused here is still whole for freeCakeGlb
+  // and 42's own materials are untouched
+  const wedges = Array.from({ length: 16 }, (_, j) => root.getObjectByName(`wedge${String(j).padStart(2, '0')}`));
+  const plate = root.getObjectByName('plate');
+  if (wedges.some(w => !w) || !plate) throw new Error('42 cake glb: the file has not 16 wedges and a plate');
+  root.traverse(o => { if (o.isMesh && !GLB_NAMES.includes(o.material.name)) throw new Error(`42 cake glb: no material for "${o.material.name}"`); });
   let ao = null;
   root.traverse(o => { if (o.isMesh && !ao && o.material.map) ao = o.material.map; });
   if (ao) { ao.colorSpace = NoColorSpace; B.own.texs.push(ao); }
@@ -213,7 +220,6 @@ function attachGlb(B, gltf) {
   root.traverse(o => {
     if (!o.isMesh) return;
     const m = mats[o.material.name];
-    if (!m) throw new Error(`42 cake glb: no material for "${o.material.name}"`);
     fileMats.add(o.material); geos.add(o.geometry); o.material = m;
     let deco = false;
     for (let p = o; p; p = p.parent) if (/^(rosette|berry)/.test(p.name)) deco = true;
@@ -224,9 +230,6 @@ function attachGlb(B, gltf) {
   for (const m of fileMats) for (const t of texturesOf(m)) { if (!B.own.texs.includes(t)) B.own.texs.push(t); if (t.image) B.own.bitmaps.add(t.image); }
   for (const m of fileMats) if (!Object.values(mats).includes(m)) m.dispose();
   for (const g of geos) G(g);
-  const wedges = Array.from({ length: 16 }, (_, j) => root.getObjectByName(`wedge${String(j).padStart(2, '0')}`));
-  const plate = root.getObjectByName('plate');
-  if (wedges.some(w => !w) || !plate) throw new Error('42 cake glb: the file has not 16 wedges and a plate');
   for (const n of M.STAGES) {
     const group = new Group(); group.visible = false; group.position.y = BASE_Y; B.scene.add(group);
     const pieces = Array.from({ length: n }, () => { const pg = new Group(); group.add(pg); return pg; });

@@ -76,6 +76,7 @@ test('42 cake glb: what #609 asks of the file: 16 closed wedges with their decor
     assert.deepEqual(mats, ['cream', 'frost', 'jam', 'sponge'], `${n.name}: frosting and the three layers`);
     assert.ok(!n.matrix && !n.translation && !n.rotation && !n.scale, `${n.name} sits in the cake's own frame`);
   }
+  assert.deepEqual(G.materials.filter(m => m.doubleSided).map(m => m.name), [], 'every material single-sided (the meshes are closed)');
   assert.ok(!G.extensionsUsed?.length, 'no extension the loader would need a decoder for');
   assert.ok((G.buffers || []).every(b => b.uri === undefined), 'everything inside the file');
 });

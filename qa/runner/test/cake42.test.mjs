@@ -446,3 +446,28 @@ test('42 ?cake=glb: disposed while the file loads: the late file is freed (bitma
     assert.deepEqual(unhandled, [], 'no unhandled rejection');
   } finally { process.off('unhandledRejection', onUn); }
 });
+
+test('42 ?cake=glb: a malformed file (no plate; a material 42 does not know) is refused before anything changes, freed whole, and the error is loud', async () => {
+  for (const [what, spoil, msg] of [
+    ['no plate', g => g.scene.getObjectByName('plate').removeFromParent(), /16 wedges and a plate/],
+    ['an unknown material', g => { g.scene.getObjectByName('wedge15').children[0].material.name = 'icing'; }, /no material for "icing"/],
+  ]) {
+    const F = fakeGL(), file = fakeFile(); spoil(file.gltf);
+    const fileMats = new Set(); file.gltf.scene.traverse(o => { if (o.isMesh) fileMats.add(o.material); });
+    const own = new Map([...fileMats].map(m => [m, 0])); for (const m of fileMats) m.addEventListener('dispose', () => own.set(m, own.get(m) + 1));
+    const holds = new Map(); file.gltf.scene.traverse(o => { if (o.isMesh) holds.set(o, o.material); });
+    const sc = createScene({ loadGlb: () => Promise.resolve(file.gltf) });
+    let thrown = null;
+    await quiet(async () => {
+      sc.init(F.gl, { width: 960, height: 540, seed: 1, cake: 'glb' });
+      for (let i = 0; i < 20 && !thrown; i++) { await tick(); try { run(sc, 1); } catch (e) { thrown = e; } }
+    });
+    assert.match(String(thrown && thrown.message), msg, `${what}: the frame throws, for the host's panic path`);
+    for (const [o, m] of holds) assert.equal(o.material, m, `${what}: no mesh of the refused file had its material swapped`);
+    for (const [m, n] of own) assert.equal(n, 1, `${what}: the file's material "${m.name}" freed once`);
+    assert.equal(file.closed.n, 1, `${what}: the refused file's bitmap closed`);
+    sc.dispose();
+    assert.equal(F.live.size, 0, `${what}: nothing left after dispose`);
+    assert.equal(file.closed.n, 1, `${what}: and not closed twice`);
+  }
+});
