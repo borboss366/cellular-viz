@@ -109,8 +109,9 @@ export async function clickChecks(page, base) {
   const z0 = await page.evaluate(SAMPLE);
   await page.key('z');
   let zMax = 0, zq = z0.q; const zTrail = []; for (let k = 0; k < 8; k++) { await page.wait(1000); const z = await page.evaluate(SAMPLE); zMax = Math.max(zMax, share(z.s, 'o')); zq = z.q; zTrail.push(`${zq.heroX === null ? '-' : zq.heroX.toFixed(1)}/${zq.verseX === null ? '-' : zq.verseX.toFixed(1)}`); }
-  // the press's count and the scene's clock jumps go in the line: a stall past the jump limit resets the scene and drops
-  // the crossing (#595 on the box), which the orange alone does not tell apart from a press that never came
+  // the box's failing Z (#595) is not explained yet: the orange alone does not tell a press that never started a crossing
+  // (refused while another runs, or undone by a clock jump's reset) from a crossing that walks off screen or draws no
+  // orange, so the line gives the press's count, the clock jumps and where the crossing and the flank are each second
   say('Z sends the tiger across', share(z0.s, 'o') === 0 && zMax > 0.01 && zq.triggerCrossings === z0.q.triggerCrossings + 1,
     `Z: orange ${(100 * share(z0.s, 'o')).toFixed(1)} % -> up to ${(100 * zMax).toFixed(1)} %; crossings by the button ${z0.q.triggerCrossings} -> ${zq.triggerCrossings}, clock jumps ${z0.q.jumps} -> ${zq.jumps}; crossing/flank x each second ${zTrail.join(' ')}; starts ${z0.q.crossStarts} -> ${zq.crossStarts}, flanks ${z0.q.passes} -> ${zq.passes}`);
   return out;
