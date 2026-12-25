@@ -9,9 +9,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { PRUNE_DAYS, pruneConfig, notDue, parseSummary, nightlyPrune, pruner, guardFor, statusLine } from '../prune.mjs';
+import { PRUNE_DAYS, pruneConfig, notDue, parseSummary, nightlyPrune, pruner, statusLine, nightMarker, lockOrFull } from '../prune.mjs';
+import { guardFor, blockedBy } from '../self-update.mjs';
 import { shutdown, stopChild } from '../stop-child.mjs';
-import { blockedBy } from '../self-update.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const at = iso => Date.parse(iso);
@@ -209,7 +209,7 @@ test('prune wiring: a stop in the middle of the delete keeps the night "started"
   assert.equal((await c.tick(at('2026-12-26T03:05:00Z'))).did, 'failed');
 });
 
-test('prune wiring: a save that fails (a full disk) marks nothing: no delete, the memo as it was, the next tick tries again', async t => {
+test('prune wiring: with no marker, a save that fails (a full disk) marks nothing: no delete, the memo as it was, the next tick tries again', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prune-state-')), file = path.join(dir, 'state.json');
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   let full = true;
@@ -234,6 +234,56 @@ test('prune wiring: a save that fails (a full disk) marks nothing: no delete, th
   const m = { day: '2026-12-26', did: 'pruned' };
   await assert.rejects(nightlyPrune({ cfg: pruneConfig({}), memo: m, now: at('2026-12-27T03:05:00Z'), guard: () => 'busy', lock: () => true, unlock() {}, prune: async () => OK, persist: () => { throw new Error('ENOSPC'); } }), /ENOSPC/);
   assert.deepEqual(m, { day: '2026-12-26', did: 'pruned' });
+});
+
+test('prune on a full disk: state.json cannot be saved, the marker holds the night, it prunes to free space, and never twice', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prune-full-')), file = path.join(dir, 'state.json'), markerFile = path.join(dir, 'prune-night');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const enospc = () => { const e = new Error('ENOSPC: no space left on device, write'); e.code = 'ENOSPC'; throw e; };
+  const make = (full, calls, logs) => {
+    const state = (() => { try { return { queue: [], ...JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch { return { queue: [] }; } })();
+    return { state, tick: pruner({
+      cfg: pruneConfig({}), state, status: {}, markerFile, log: l => logs.push(l),
+      save: () => (full() ? enospc() : fs.writeFileSync(file, JSON.stringify(state))),
+      guard: () => null, lock: () => { calls.push('lock'); return true; }, unlock: () => calls.push('unlock'),
+      prune: async days => { calls.push(`prune ${days}`); return OK; },
+    }) };
+  };
+  const calls = [], logs = [];
+  const a = make(() => true, calls, logs);   // the marker was made at start (an empty file, mtime 0: no night yet)
+  assert.equal(fs.statSync(markerFile).mtimeMs, 0);
+  assert.equal((await a.tick(at('2026-12-26T03:05:00Z'))).did, 'pruned', 'it prunes although nothing can be saved');
+  assert.deepEqual(calls, ['lock', 'prune 3', 'unlock']);
+  assert.match(logs.join('\n'), /could not save the state \(ENOSPC\); the marker holds tonight, pruning to free space/);
+  assert.equal(nightMarker(markerFile).day(), '2026-12-26', 'the marker\'s mtime holds the night');
+  assert.equal(fs.existsSync(file), false, 'state.json was never written');
+  // the same runner, later that night: not again (the memo in memory)
+  assert.equal((await a.tick(at('2026-12-26T03:30:00Z'))).did, 'not-due');
+  // a restarted runner, state.json still without the night: the marker stops it
+  const c2 = [];
+  const b = make(() => true, c2, []);
+  assert.equal((await b.tick(at('2026-12-26T03:40:00Z'))).did, 'not-due');
+  assert.deepEqual(c2, [], 'no second prune that night');
+  assert.equal((await b.tick(at('2026-12-27T03:05:00Z'))).did, 'pruned', 'the next night again');
+  // neither the save nor the marker can be written: no prune at all
+  const c3 = [];
+  const n = pruner({ cfg: pruneConfig({}), state: { queue: [] }, status: {}, markerFile: path.join(dir, 'no-such-dir', 'm'), save: enospc,
+    guard: () => null, lock: () => { c3.push('lock'); return true; }, unlock: () => c3.push('unlock'), prune: async () => { c3.push('prune'); return OK; } });
+  assert.equal((await n(at('2026-12-26T03:05:00Z'))).did, 'error');
+  assert.deepEqual(c3, ['lock', 'unlock']);
+});
+
+test('prune on a full disk: the GPU lock that cannot be written is not a reason to keep the disk full', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prune-lock-')), lockFile = path.join(dir, 'gpu.lock');
+  try {
+    const logs = [];
+    const l = lockOrFull(() => { fs.writeFileSync(lockFile, ''); const e = new Error('ENOSPC'); e.code = 'ENOSPC'; throw e; }, { lockFile, log: x => logs.push(x) });
+    assert.equal(l(), true);
+    assert.equal(fs.existsSync(lockFile), false, 'the empty lock file gpu.mjs left is taken away');
+    assert.match(logs[0], /disk is full and the GPU lock cannot be written; pruning without it/);
+    assert.equal(lockOrFull(() => false, { lockFile })(), false, 'a lock held by someone still blocks');
+    assert.throws(() => lockOrFull(() => { throw Object.assign(new Error('EACCES'), { code: 'EACCES' }); }, { lockFile })(), /EACCES/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('prune wiring: the guard reads the runner\'s live queue, running build and GPU gate', () => {
@@ -261,12 +311,15 @@ test('prune wiring: runner.mjs uses it, the delete is the runner\'s child, and s
   const src = fs.readFileSync(path.join(REPO, 'qa/runner/runner.mjs'), 'utf8');
   assert.match(src, /const pruneTick = pruner\(\{/);
   assert.match(src, /const runnerGuard = guardFor\(\{ state, status, gpuLock: GPU\.lock, testPrLock: CFG\.testPrLock \}\)/);
-  assert.match(src, /cfg: CFG\.prune[^\n]*\n  guard: runnerGuard,/, 'the prune uses the shared guard');
+  const pr = src.slice(src.indexOf('const pruneTick = pruner({'), src.indexOf('\n});', src.indexOf('const pruneTick = pruner({')));
+  assert.match(pr, /\n  guard: runnerGuard,/, 'the prune uses the shared guard');
   const su = src.slice(src.indexOf('async function maybeSelfUpdate('), src.indexOf('async function maybeSelfUpdate(') + 600);
   assert.match(su, /const guard = runnerGuard;/, 'the self-update uses the same guard');
   assert.doesNotMatch(src, /blockedBy\(/, 'no second copy of the guard in runner.mjs');
   assert.match(src, /stopping: \(\) => stopping/);
-  const call = src.match(/^ {2}prune: days => run\('sh', \[path\.join\(RUNNER_HOME, 'qa', 'prune-runs\.sh'\)[^\n]*$/m);
+  assert.match(src, /markerFile: path\.join\(CFG\.state, 'prune-night'\)/);
+  assert.match(src, /lock: lockOrFull\(\(\) => gpuTryLock\('runner prune'\), \{ lockFile: GPU\.lock, log \}\)/);
+  const call = src.match(/^ {2}prune: days => run\('env', \[\.\.\.\(fs\.existsSync\('\/dev\/shm'\) \? \['TMPDIR=\/dev\/shm'\] : \[\]\), 'sh', path\.join\(RUNNER_HOME, 'qa', 'prune-runs\.sh'\)[^\n]*$/m);
   assert.ok(call, 'the prune\'s run() call is where this test looks for it');
   assert.doesNotMatch(call[0], /quiet/, 'a quiet run is not the child stop() ends');
   assert.match(src, /await maybeSelfUpdate\(\);\n  await maybePrune\(\);/);
@@ -280,29 +333,49 @@ test('prune wiring: runner.mjs uses it, the delete is the runner\'s child, and s
 // stop-child.mjs with real processes: a detached group like run()'s, with a grandchild standing in for rm -rf
 const group = (script = 'sleep 30 & wait') => spawn('sh', ['-c', script], { detached: true, stdio: 'ignore' });
 const reap = (t, p) => t.after(() => { try { process.kill(-p.pid, 'SIGKILL'); } catch {} });   // a broken stop never leaves the group behind
-const groupLeft = pgid => spawnSync('pgrep', ['-g', String(pgid)], { encoding: 'utf8' }).stdout.trim();
+/** pgrep -g: the pids of the group, [] when it is empty; any other answer (no pgrep, an error) fails the test */
+function groupPids(pgid) {
+  const r = spawnSync('pgrep', ['-g', String(pgid)], { encoding: 'utf8' });
+  if (r.status === 1) return [];
+  assert.equal(r.status, 0, `pgrep -g ${pgid} failed: status ${r.status} ${r.error || r.stderr}`);
+  return r.stdout.trim().split('\n').filter(Boolean);
+}
+/** wait until the group has `n` processes (the leader and its grandchild started) */
+async function grown(p, n) {
+  for (let i = 0; i < 40; i++) { if (groupPids(p.pid).length >= n) return; await new Promise(r => setTimeout(r, 50)); }
+  assert.fail(`the group ${p.pid} never had ${n} processes`);
+}
 
-test('stop-child: shutdown() ends the child\'s whole group on SIGTERM and gives the GPU lock back only after it exited', async t => {
+test('stop-child: the whole group goes on SIGTERM, and the GPU lock is given back only once it is empty', async t => {
   const p = group(); reap(t, p);
-  await new Promise(r => setTimeout(r, 200));
+  await grown(p, 2);
+  assert.ok(groupPids(p.pid).length >= 2, 'pgrep sees the leader and the grandchild first');
   const order = [];
-  p.once('exit', () => order.push('exit'));
-  const how = await shutdown({ child: p, save: () => order.push('save'), unlock: () => order.push(p.exitCode !== null || p.signalCode !== null ? 'unlock (child gone)' : 'unlock (child alive)'), close: () => order.push('close'), termMs: 3000 });
-  assert.equal(how, 'term', 'it exited on the SIGTERM (without it, only the SIGKILL after the bound would end it)');
-  assert.deepEqual(order, ['exit', 'save', 'unlock (child gone)', 'close']);
-  await new Promise(r => setTimeout(r, 100));
-  assert.equal(groupLeft(p.pid), '', 'nothing of the group is left');
+  const how = await shutdown({ child: p, save: () => order.push('save'), unlock: () => order.push(`unlock, group: ${groupPids(p.pid).length}`), close: () => order.push('close'), termMs: 3000 });
+  assert.equal(how, 'term', 'it went on the SIGTERM (without it, only the SIGKILL after the bound would end it)');
+  assert.deepEqual(order, ['save', 'unlock, group: 0', 'close']);
 });
 
-test('stop-child: a child that ignores SIGTERM is killed after the bound, still before the unlock; no kill at all → stuck', async t => {
-  const p = group("trap '' TERM; while :; do sleep 0.1; done"); reap(t, p);
-  await new Promise(r => setTimeout(r, 200));
+test('stop-child: a grandchild that ignores SIGTERM outlives its leader: SIGKILL to the group after the bound, then the unlock', async t => {
+  const p = group(`sh -c "trap '' TERM; while :; do sleep 0.1; done" & wait`); reap(t, p);
+  await grown(p, 2);
   const order = [];
-  const how = await shutdown({ child: p, unlock: () => order.push(p.signalCode ? `unlock after ${p.signalCode}` : 'unlock (child alive)'), termMs: 300 });
+  const how = await shutdown({ child: p, unlock: () => order.push(`unlock, group: ${groupPids(p.pid).length}`), termMs: 500 });
+  assert.equal(p.exitCode !== null || p.signalCode !== null, true, 'the leader is gone');
+  assert.equal(how, 'kill', 'the leader went on SIGTERM, the grandchild only on SIGKILL');
+  assert.deepEqual(order, ['unlock, group: 0']);
+});
+
+test('stop-child: a leader that ignores SIGTERM is killed after the bound; no kill at all → stuck', async t => {
+  const p = group("trap '' TERM; while :; do sleep 0.1; done"); reap(t, p);
+  await grown(p, 1);
+  const order = [];
+  const how = await shutdown({ child: p, unlock: () => order.push(`unlock, group: ${groupPids(p.pid).length}`), termMs: 300 });
   assert.equal(how, 'kill');
-  assert.deepEqual(order, ['unlock after SIGKILL']);
+  assert.deepEqual(order, ['unlock, group: 0']);
   const q = group(); reap(t, q);
-  const r = await stopChild(q, { termMs: 200, killMs: 200, kill: () => {} });   // the kill removed: the child never exits
+  await grown(q, 2);
+  const r = await stopChild(q, { termMs: 200, killMs: 200, kill: () => {} });   // the kills removed
   assert.equal(r, 'stuck');
   assert.equal(await stopChild(null), 'none');
 });

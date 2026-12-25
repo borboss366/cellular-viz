@@ -30,7 +30,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { gpuGate, unlock as gpuUnlock, tryLock as gpuTryLock, GPU, renderHolders, watchForeign, closeTail, jobEnv, busyAfter, atGate } from './gpu.mjs';
 import { lookAndUpdate, guardFor } from './self-update.mjs';
-import { pruner, pruneConfig } from './prune.mjs';
+import { pruner, pruneConfig, lockOrFull } from './prune.mjs';
 import { shutdown } from './stop-child.mjs';
 import { putJob, superseded, settleWaitMs } from './queue.mjs';
 import { loadFile, query as toQuery, readSets } from './experiment.mjs';
@@ -827,10 +827,12 @@ async function maybeSelfUpdate() {
 // the user, 25 Dec: once a night, when idle, delete the run folders older than 3 days, each scene's newest kept (prune.mjs)
 const pruneTick = pruner({
   cfg: CFG.prune, state, status, save, log, stopping: () => stopping,
+  markerFile: path.join(CFG.state, 'prune-night'),   // the night in an mtime, for a full disk (prune.mjs)
   guard: runnerGuard,
-  lock: () => gpuTryLock('runner prune'), unlock: gpuUnlock,
-  // not quiet: the delete is the runner's child, so stop() kills it before it gives the GPU lock back
-  prune: days => run('sh', [path.join(RUNNER_HOME, 'qa', 'prune-runs.sh'), '--qa-home', CFG.qaHome, '--days', String(days), '--delete'], { timeoutMs: 20 * 60e3 }),
+  lock: lockOrFull(() => gpuTryLock('runner prune'), { lockFile: GPU.lock, log }), unlock: gpuUnlock,
+  // not quiet: the delete is the runner's child, so stop() ends it before it gives the GPU lock back. TMPDIR: its temp
+  // list goes to the container's tmpfs, so it still runs on a full disk
+  prune: days => run('env', [...(fs.existsSync('/dev/shm') ? ['TMPDIR=/dev/shm'] : []), 'sh', path.join(RUNNER_HOME, 'qa', 'prune-runs.sh'), '--qa-home', CFG.qaHome, '--days', String(days), '--delete'], { timeoutMs: 20 * 60e3 }),
 });
 async function maybePrune() {
   if (CFG.once || stopping) return;
