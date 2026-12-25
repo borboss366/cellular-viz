@@ -148,6 +148,9 @@ test('44 camera: never inside the glass, never against the rail, a level horizon
       for (const rl of f.rider.transfer >= 0 ? [f.rail, s.railOf(f.rider.from)] : [f.rail]) {
         const rd = railDist(f.cam.eye, rl); assert.ok(rd > 0.5 - 2e-3, `camera ${camera}: ${rd.toFixed(3)} from a rail at bar ${f.bars.toFixed(3)}`);
       }
+      // and clear of the rider's own length, the rocket and its flame at rest (RIDER_SCALE 1.3 made it longer than the arm)
+      { const g = M.riderSeg(f.rider), ab = M.sub3(g.b, g.a), t = Math.max(0, Math.min(1, M.dot3(M.sub3(f.cam.eye, g.a), ab) / M.dot3(ab, ab)));
+        const rd = dist(f.cam.eye, M.add3(g.a, M.mul3(ab, t))); assert.ok(rd > M.RIDER_CLEAR - 2e-3, `camera ${camera}: ${rd.toFixed(3)} from the rider's length at bar ${f.bars.toFixed(3)}`); }
       assert.ok(dist(f.cam.eye, f.rider.pos) > 0.3 + 0.4 * M.camDistOf(camera) - 0.05 || f.metrics.trick, `camera ${camera}: ${dist(f.cam.eye, f.rider.pos).toFixed(2)} from the rider at ${f.bars}`);
       if (!f.metrics.trick && Math.abs(f.cam.look[2]) < 0.8) {   // roll: the camera's up against world up seen along the look (pitch is not roll; looking steeply down there is no horizon to keep level)
         const zp = M.norm3(M.sub3([0, 0, 1], M.mul3(f.cam.look, f.cam.look[2])));
@@ -332,4 +335,87 @@ test('44 compile in flight: a dispose makes the answer stale; a program that doe
   await quiet(async () => { bad.init(L.gl, opts); for (let i = 0; i < 10; i++) await tick(); });
   for (let i = 0; i < 3; i++) assert.throws(() => draw(bad, 1), /shader/, `frame ${i + 1} throws`);
   bad.dispose(); clean(L, 'after the failed link');
+});
+
+// ---- the honey badger on a rocket (the user, 25 Dec): the rider's maths and its build
+const rotAbout = (v, k, a) => M.add3(M.add3(M.mul3(v, Math.cos(a)), M.mul3(M.cross3(k, v), Math.sin(a))), M.mul3(k, M.dot3(k, v) * (1 - Math.cos(a))));
+// a point of the hull: along the axis by x (build size), at angle ang round it from the rider's up (pi: straight down)
+function hullPoint(R, x, rad, ang, roll = 0) {
+  const a = M.riderAxes(R), S = M.RIDER_SCALE, c = M.add3(R.pos, M.mul3(a.u0, M.ROCKET.AXIS_H * S)), u = rotAbout(a.u, a.f, roll + ang);
+  return M.add3(c, M.add3(M.mul3(a.f, x * S), M.mul3(u, rad * S)));
+}
+const RAIL_RADIUS = 0.075;   // the scene's rail tube
+
+test('44 rider: the trail starts at the nozzle, on the rocket\'s axis TAIL behind its centre', () => {
+  const s = M.createStepper(); let F;
+  for (const b of [0, 6.3, 18, 40, 70]) F = s.step({ t: b / 2, beats: b, controls: { beatGain: 1 } });
+  const a = M.riderAxes(F.rider), nz = M.nozzleOf(F.rider), c = M.add3(F.rider.pos, M.mul3(a.u0, M.ROCKET.AXIS_H * M.RIDER_SCALE));
+  assert.ok(Math.abs(dist(nz, c) - M.ROCKET.TAIL * M.RIDER_SCALE) < 1e-9);
+  assert.ok(M.dot3(M.norm3(M.sub3(c, nz)), a.f) > 1 - 1e-9, 'behind, along the axis');
+  assert.ok(dist(F.trail[0].p, nz) < 1e-9, 'trail[0] is the nozzle');
+  assert.ok(Math.abs(M.dot3(a.f, a.u)) < 1e-9 && Math.abs(M.dot3(a.f, a.x)) < 1e-9, 'axes square');
+});
+
+test('44 rider: the hull clears the rail at every rail point, at any bank up to BANK_MAX', () => {
+  let worst = Infinity;
+  for (const [p, q] of M.KNOTS) {
+    const rail = M.buildRail(p, q);
+    for (let i = 0; i < rail.N; i += 32) {
+      const s = rail.cum[i], base = M.sampleRail(rail, s), R = { pos: M.add3(base.p, M.mul3(base.up, 0.1)), up: base.up, T: base.T };
+      for (const bank of [-M.BANK_MAX, 0, M.BANK_MAX]) for (const [rad, x] of M.ROCKET.HULL) for (let k = -2; k <= 2; k++) {
+        const P = hullPoint(R, x, rad, Math.PI + k * 0.4, bank);
+        let d = Infinity; for (let j = -40; j <= 40; j++) d = Math.min(d, dist(P, M.sampleRail(rail, s + j * 0.01).p));
+        worst = Math.min(worst, d - RAIL_RADIUS);
+      }
+    }
+  }
+  assert.ok(worst > 0.005, `the hull comes ${worst.toFixed(4)} from the rail's surface`);
+});
+
+test('44 rider: in every trick the hull and the flame stay out of the glass; the bank is bounded', () => {
+  const { out } = play(4 * 48, { hz: 15 });
+  let n = 0;
+  for (const f of out) {
+    const b = M.bankOf(f.rider.rail, f.rider.s); assert.ok(Number.isFinite(b) && Math.abs(b) <= M.BANK_MAX + 1e-12);
+    if (!f.metrics.trick) continue; n++;
+    for (const [rad, x] of [...M.ROCKET.HULL, [0, -M.FLAME_REST], [0, 0.2]]) for (let k = 0; k < 6; k++)
+      assert.ok(M.torusSdf(hullPoint(f.rider, x, rad, k * Math.PI / 3, f.rider.roll)) > 0, `rider in the glass at bar ${f.bars.toFixed(2)}`);
+  }
+  assert.ok(n > 50, 'trick frames seen');
+  const banks = out.map(f => M.bankOf(f.rider.rail, f.rider.s));
+  assert.ok(Math.max(...banks.map(Math.abs)) > 0.05, 'it banks somewhere');
+});
+
+test('44 rider: the trick\'s roll is one turn after the peak, so the badger\'s back faces the camera at hang 0.5', () => {
+  const { out } = play(4 * 14, { hz: 30, b0: 4 * 5 });
+  for (const f of out) {
+    if (!f.metrics.trick) { assert.equal(f.rider.roll, 0); continue; }
+    if (f.rider.hang <= M.ROLL_FROM) assert.equal(f.rider.roll, 0, `rolled before ROLL_FROM at ${f.bars}`);
+    if (f.rider.hang >= M.ROLL_TO) assert.ok(Math.abs(f.rider.roll - 2 * Math.PI) < 1e-9, `one whole turn by ROLL_TO at ${f.bars}`);
+  }
+  const peak = out.reduce((a, f) => (f.metrics.trick && Math.abs(f.rider.hang - 0.5) < Math.abs(a.rider.hang - 0.5) ? f : a), out.find(f => f.metrics.trick));
+  const a = M.riderAxes(peak.rider), up = rotAbout(a.u, a.f, peak.rider.roll);
+  assert.ok(M.dot3(M.norm3(M.sub3(peak.cam.eye, peak.rider.pos)), up) > 0.3, 'the camera looks down on the badger\'s back at the peak');
+});
+
+test('44 flame: kick and hats on top of a small flutter, scaled by the beat knob and capped; pure in its inputs', () => {
+  for (let t = 0; t < 20; t += 0.37) {
+    const q = M.flameOf({ t, gain: 0, kickAge: 0.1, hats: [0] });
+    assert.ok(Math.abs(q.len - 1) <= M.FLAME.FLUTTER + 1e-9, 'gain 0: the flutter only');
+    assert.deepEqual(M.flameOf({ t, kickAge: 0.3, hats: [0.02] }), M.flameOf({ t, kickAge: 0.3, hats: [0.02] }));
+  }
+  const k = a => M.flameOf({ kickAge: a, t: 0 }).kick;
+  assert.equal(k(Infinity), 0); assert.equal(k(0), 0);
+  assert.ok(k(0.15) > 0.6, 'up within a fifth of a beat'); assert.ok(k(3) < 0.01, 'down within three beats');
+  const top = M.flameOf({ kickAge: 0.17, hats: [0, 0, 0], t: 1, gain: 3 });
+  assert.ok(top.len <= 1 + 2 * (M.FLAME.KICK_LEN + M.FLAME.HAT_LEN) + M.FLAME.FLUTTER + 1e-9, 'the beat knob\'s top end is capped');
+});
+
+test('44 rider build: under 4 k triangles, a draw a material, everything it makes freed by dispose; the hats lane declared', () => {
+  const own = [], P = S.riderParts(x => (own.push(x), x));
+  let tris = 0, meshes = 0;
+  P.rider.traverse(o => { if (!o.isMesh) return; meshes++; const g = o.geometry; tris += (g.index ? g.index.count : g.attributes.position.count) / 3;
+    assert.ok(own.includes(g) && own.includes(o.material), 'every geometry and material kept for dispose'); });
+  assert.ok(tris < 4000, `${tris} triangles`); assert.ok(meshes <= 10, `${meshes} draws`);
+  assert.deepEqual(S.HOST.lanes, ['kick', 'hat']);
 });

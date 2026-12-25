@@ -125,9 +125,15 @@ export function awayFromRail(P, rail, m = 0.5) {
 // a point out of the glass (brought toward the rider at pos, as pullOut) and at least m from every rail given (the rails
 // drawn: the current one, and in a transfer the one it leaves), in turns, since each push can undo the other; the rail's
 // push comes last
-export function clearOf(P, pos, rails, m = 0.5) {
-  for (let i = 0; i < 3; i++) { P = pullOut(P, pos); for (const rl of rails) P = awayFromRail(P, rl, m); }
+export function clearOf(P, pos, rails, m = 0.5, seg = null) {
+  for (let i = 0; i < 3; i++) { P = pullOut(P, pos); if (seg) P = awayFromSeg(P, seg); for (const rl of rails) P = awayFromRail(P, rl, m); }
   return P;
+}
+// a point kept at least seg.m from the segment a-b (the rider's own length, #skate-badger: at RIDER_SCALE 1.3 the rocket and
+// its flame are longer than the camera's arm at the knob's close end), pushed straight away from it, or along seg.up
+export function awayFromSeg(P, seg) {
+  const ab = sub3(seg.b, seg.a), t = clamp01(dot3(sub3(P, seg.a), ab) / (dot3(ab, ab) || 1)), q = add3(seg.a, mul3(ab, t)), d = sub3(P, q), l = Math.hypot(...d);
+  return l >= seg.m ? P : add3(q, mul3(l > 1e-6 ? mul3(d, 1 / l) : seg.up, seg.m));
 }
 // the solid tube's distance (the drawn torus is a little thinner than r, under the rail) and the test whether a straight
 // line from a to b passes through it: the camera's view of the rider, and the lens streaks of hidden beads
@@ -205,7 +211,9 @@ const turn = (a, c, k) => { const th = Math.acos(Math.max(-1, Math.min(1, dot3(a
 // The roll of a trick and the bank into a curve turn the rocket about its own axis, so the nozzle stays put
 // RIDER_SCALE: the badger and rocket drawn larger than their build sizes, so the badger reads from across a room
 export const RIDER_SCALE = 1.3;
-export const ROCKET = { AXIS_H: 0.065, TILT: 8 * Math.PI / 180, TAIL: 0.225, LEN: 0.40, RADIUS: 0.055 };
+export const ROCKET = { AXIS_H: 0.065, TILT: 8 * Math.PI / 180, TAIL: 0.225, LEN: 0.40, RADIUS: 0.055,
+  // the hull's profile [radius, along the axis], tail to the nose's shoulder, at build size (the scene turns it on a lathe)
+  HULL: [[0.034, -0.2], [0.044, -0.188], [0.051, -0.15], [0.055, -0.06], [0.055, 0.03], [0.051, 0.075], [0.046, 0.1]] };
 export const BANK_MAX = 22 * Math.PI / 180, BANK_GAIN = 0.35;
 // the rider's axes from its point, up and tangent: f forward along the rocket (tilted), u up off it, x to its side
 export function riderAxes(R0) {
@@ -217,6 +225,15 @@ export function nozzleOf(R0) {
   const a = riderAxes(R0), centre = add3(R0.pos, mul3(a.u0, ROCKET.AXIS_H * RIDER_SCALE));
   return add3(centre, mul3(a.f, -ROCKET.TAIL * RIDER_SCALE));
 }
+// the length the camera keeps clear of: from the flame's tip at rest to the nose, along the rocket's axis, RIDER_CLEAR round it
+export const FLAME_REST = 0.43, NOSE = 0.2, RIDER_CLEAR = 0.35;
+export function riderSeg(R0) {
+  const a = riderAxes(R0), c = add3(R0.pos, mul3(a.u0, ROCKET.AXIS_H * RIDER_SCALE));
+  return { a: add3(c, mul3(a.f, -FLAME_REST * RIDER_SCALE)), b: add3(c, mul3(a.f, NOSE * RIDER_SCALE)), m: RIDER_CLEAR, up: a.u0 };
+}
+// the trick's roll: one turn about the rocket's axis over this part of the hang, after the peak, so that at the peak
+// (hang 0.5) the badger's back is toward the camera (the user, 25 Dec); the camera rolls by the same angle
+export const ROLL_FROM = 0.56, ROLL_TO = 0.8;
 // the bank into a bend of the rail: the rail's turn rate to the rider's side, over a stretch of d each way
 export function bankOf(rail, s, d = 0.4) {
   const a = sampleRail(rail, s - d), b = sampleRail(rail, s + d), m = sampleRail(rail, s);
@@ -286,7 +303,7 @@ export function createStepper() {
       const dFrom = sub3(fromP, onTorus(rail.p * t0, rail.q * t0, 0.1)), dTo = sub3(pos, onTorus(rail.p * t1, rail.q * t1, 0.1));
       pos = add3(P, lerp3(dFrom, dTo, e));
       up = norm3(add3(mul3([0, 0, 1], 0.8), norm3(sub3(P, O))));
-      roll = 2 * Math.PI * ease(clamp01((hang - 0.3) / 0.4));
+      roll = 2 * Math.PI * ease(clamp01((hang - ROLL_FROM) / (ROLL_TO - ROLL_FROM)));
     }
     return { pos, up, T: base.T, s, rail, knot: kn, air, roll, lift: air * (tk ? 1.6 : 1), transfer: tr ? tr.u : -1, from: tr ? tr.from : -1, trick: tk ? tk.u : -1, hang, bw };
   }
@@ -299,6 +316,7 @@ export function createStepper() {
   function aimAt(bb, glide, camD, camH, R0 = riderAt(bb, glide)) {
     const { pos, up, air } = R0, s = R0.s, rail = R0.rail;
     const drawn = R0.transfer >= 0 ? [rail, railOf(R0.from)] : [rail];   // the rails on screen: the camera keeps clear of all
+    const seg = riderSeg(R0);   // and of the rider's own length
     // in a transfer the camera's line glides from the old rail to the new one (a jump to the new rail swung it round)
     const onRails = d => { const n = sampleRail(rail, s + d); if (R0.transfer < 0) return n; const o = sampleRail(railOf(R0.from), s + d), e = ease(R0.transfer);
       return { p: lerp3(o.p, n.p, e), up: norm3(lerp3(o.up, n.up, e)), T: norm3(lerp3(o.T, n.T, e)) }; };
@@ -315,9 +333,9 @@ export function createStepper() {
     // the eye for a given shortening of the arm, and the lifted eyes at(k) that swing it up on the rider's side
     const build = sh => {
       // clear of every rail drawn: in a transfer the one it leaves too (a loop of it passed 0.3 from the lens, #591)
-      let e0 = clearOf(add3(pos, mul3(sub3(raw, pos), 1 - sh)), pos, drawn);
+      let e0 = clearOf(add3(pos, mul3(sub3(raw, pos), 1 - sh)), pos, drawn, 0.5, seg);
       const d1 = sub3(e0, pos), L1 = Math.hypot(...d1), dir = mul3(d1, 1 / (L1 || 1));
-      return { pos, at: k => k > 0 ? clearOf(add3(pos, mul3(norm3(add3(dir, mul3(up, k))), L1)), pos, drawn) : e0 };
+      return { pos, at: k => k > 0 ? clearOf(add3(pos, mul3(norm3(add3(dir, mul3(up, k))), L1)), pos, drawn, 0.5, seg) : e0 };
     };
     const atT = lerp3(lerp3(add3(ahead.p, mul3(ahead.up, 0.1)), pos, 0.3), pos, sstep(0, 0.3, air));   // in the air it looks at the rider
     const camUp = norm3(lerp3([0, 0, 1], up, 0.25));   // the horizon stays near level; the rider leans, the camera hardly rolls
@@ -436,9 +454,9 @@ export function createStepper() {
     // never kept, so it cannot feed back into the lag
     let eye = st.cam.eye;
     { const minD = minDistOf(camD, zoom, R0.air), d = sub3(eye, pos), L = Math.hypot(...d); if (L < minD && L > 1e-6) eye = add3(pos, mul3(d, minD / L)); }
-    // last, clear of the glass and of every rail drawn (review 3: after the lift and the limits the eye came 0.30 from a
-    // rail), never kept
-    eye = clearOf(eye, pos, R0.transfer >= 0 ? [rail, railOf(R0.from)] : [rail]);
+    // last, clear of the glass, of every rail drawn (review 3: after the lift and the limits the eye came 0.30 from a
+    // rail) and of the rider's length, never kept
+    eye = clearOf(eye, pos, R0.transfer >= 0 ? [rail, railOf(R0.from)] : [rail], 0.5, riderSeg(R0));
     const f = norm3(sub3(st.cam.at, eye));
     if (!st.look) st.look = f;
     else { const th = Math.acos(Math.max(-1, Math.min(1, dot3(st.look, f)))), cap = TURN_MAX * dt; st.look = th > cap ? turn(st.look, f, cap / th) : f; }

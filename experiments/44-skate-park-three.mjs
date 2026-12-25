@@ -312,11 +312,27 @@ const TRACKS = {
   },
 };
 
+// the meshes of one node that share a material, made one geometry (position and normal; their own placement baked in):
+// 26 rider meshes were 26 draws. Those in skip move on their own and stay as they are. three's BufferGeometryUtils is
+// not vendored, so this is the few lines it would be
+function merged(node, skip, keep) {
+  const by = new Map();
+  for (const m of node.children.slice()) if (m.isMesh && !skip.includes(m)) { if (!by.has(m.material)) by.set(m.material, []); by.get(m.material).push(m); }
+  for (const [mat, list] of by) {
+    if (list.length < 2) continue;
+    const parts = list.map(m => { m.updateMatrix(); const g = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(m.matrix); return g; });
+    const n = parts.reduce((a, g) => a + g.attributes.position.count, 0), P = new Float32Array(3 * n), N = new Float32Array(3 * n);
+    let o = 0; for (const g of parts) { P.set(g.attributes.position.array, 3 * o); N.set(g.attributes.normal.array, 3 * o); o += g.attributes.position.count; g.dispose(); }
+    const geo = keep(new BufferGeometry()); geo.setAttribute('position', new BufferAttribute(P, 3)); geo.setAttribute('normal', new BufferAttribute(N, 3));
+    for (const m of list) { node.remove(m); m.geometry.dispose(); }
+    node.add(new Mesh(geo, mat));
+  }
+}
 // the flame: a lathe teardrop drawn additive, bright along its axis and soft at its edges, fading to its tip
 const FLAME_VS = `varying float vV; varying vec3 vN, vP;
 void main() { vV = uv.y; vec4 q = modelViewMatrix * vec4(position, 1.0); vP = q.xyz; vN = normalMatrix * normal; gl_Position = projectionMatrix * q; }`;
 const FLAME_FS = `uniform vec3 uCore, uEdge; varying float vV; varying vec3 vN, vP;
-void main() { float f = abs(dot(normalize(vN), normalize(-vP))), a = smoothstep(0.0, 0.25, vV);   // vV: 0 at the tip, 1 at the nozzle
+void main() { float f = abs(dot(normalize(vN), normalize(-vP))), a = smoothstep(0.0, 0.25, vV) * smoothstep(0.12, 0.45, -vP.z);   // vV: 0 at the tip, 1 at the nozzle; softer where it passes the lens, as the rail and trail are
   vec3 c = mix(uEdge, uCore, f * f * a) * pow(f, 1.4) * a; gl_FragColor = vec4(c, 1.0); }`;
 // The badger and its rocket, in the rider's own axes (+z along the rail, +y up off it), under three nodes: rider (placed
 // and turned along the rail each frame), tilt (the rocket's nose up), roll (about the rocket's axis: the trick's roll, the
@@ -332,12 +348,12 @@ export function riderParts(keep) {
   const metalMat = keep(new MeshStandardMaterial({ color: 0x2a2a30, roughness: 0.35, metalness: 0.8 }));
   const portMat = keep(new MeshStandardMaterial({ color: 0x05060a, roughness: 0.1, metalness: 0.0, emissive: new Color(0.6, 0.7, 1), emissiveIntensity: 0.8 }));
   const furMat = keep(new MeshStandardMaterial({ color: 0x0c0b0b, roughness: 0.55, metalness: 0.0 }));
-  const bandMat = keep(new MeshStandardMaterial({ color: 0xd6d2c8, roughness: 0.75, metalness: 0.0, emissive: new Color(0.12, 0.12, 0.115) }));
+  const bandMat = keep(new MeshStandardMaterial({ color: 0xb4b0a6, roughness: 0.8, metalness: 0.0, emissive: new Color(0.07, 0.07, 0.066) }));
   const add = (parent, geo, mat, p = [0, 0, 0], sc = null, rot = null) => { const m = new Mesh(keep(geo), mat); m.position.set(...p); if (sc) m.scale.set(...sc); if (rot) m.rotation.set(...rot); parent.add(m); return m; };
   const along = g => g.rotateX(Math.PI / 2);   // a lathe's y axis onto the rocket's +z
   const L = A.LEN / 2, Rh = A.RADIUS;
   // the hull: tail to the shoulder of the nose (points by rising y, so the faces wind outward), then the nose cone
-  const hullPts = [[0.034, -L], [0.044, -L + 0.012], [0.051, -L + 0.05], [Rh, -0.06], [Rh, 0.03], [0.051, 0.075], [0.046, 0.1]].map(([x, y]) => new Vector2(x, y));
+  const hullPts = A.HULL.map(([x, y]) => new Vector2(x, y));
   add(roll, along(new LatheGeometry(hullPts, 20)), hullMat);
   const nosePts = [[0.046, 0.1], [0.04, 0.125], [0.03, 0.15], [0.018, 0.175], [0.006, 0.193], [0.0, L]].map(([x, y]) => new Vector2(x, y));
   add(roll, along(new LatheGeometry(nosePts, 20)), accentMat);
@@ -369,9 +385,9 @@ export function riderParts(keep) {
   const badger = new Object3D(), seatY = Rh + 0.03; badger.position.set(0, seatY, 0.01); roll.add(badger);
   const S = (rx, ry, rz) => [rx, ry, rz], ball = (w = 18, h = 12) => new SphereGeometry(1, w, h);
   add(badger, ball(), furMat, [0, 0.0, 0.0], S(0.058, 0.038, 0.108));                       // the body, low and broad
-  add(badger, ball(), bandMat, [0, 0.012, -0.006], S(0.049, 0.031, 0.109));                  // the band down its back
+  add(badger, ball(), bandMat, [0, 0.014, -0.006], S(0.041, 0.029, 0.109));                  // the band down its back
   add(badger, ball(14, 10), furMat, [0, 0.016, 0.114], S(0.037, 0.026, 0.05));               // the head, wedge-shaped with the snout
-  add(badger, ball(14, 10), bandMat, [0, 0.026, 0.1], S(0.033, 0.02, 0.062));             // the crown, joining the band
+  add(badger, ball(14, 10), bandMat, [0, 0.026, 0.1], S(0.03, 0.02, 0.062));             // the crown, joining the band
   add(badger, ball(12, 8), furMat, [0, 0.006, 0.156], S(0.018, 0.014, 0.04));              // the snout
   add(badger, ball(8, 6), furMat, [0, 0.007, 0.194], S(0.007, 0.006, 0.006));               // the nose
   for (const sx of [1, -1]) {
@@ -380,7 +396,7 @@ export function riderParts(keep) {
     add(badger, new CapsuleGeometry(0.015, 0.035, 3, 8), furMat, [sx * 0.052, -0.035, -0.06], null, [-0.4, 0, sx * 0.55]); // hind legs
   }
   add(badger, new ConeGeometry(0.016, 0.06, 10), furMat, [0, 0.012, -0.12], null, [-Math.PI / 2 - 0.35, 0, 0]);   // the short tail
-  // the old board's material stays the trail's tint source in the frame code (boardMat); riderMat is the hull's
+  merged(roll, [flame, flameCore, badger], keep); merged(badger, [], keep);   // one draw a material under each moving node
   return { rider, tilt, roll, badger, seatY, flame, flameCore, flameU, coreU, accentMat, portMat, riderMat: hullMat, boardMat: accentMat };
 }
 
@@ -579,11 +595,6 @@ export function createScene() {
     // the camera: the dolly zoom narrows the view while the stepper has moved it back
     const C = B.camera, lk = F.cam.look; C.position.set(...eye); C.up.set(...F.cam.up); C.lookAt(eye[0] + lk[0], eye[1] + lk[1], eye[2] + lk[2]);
     C.fov = F.cam.fov * (C.aspect < 1 ? Math.min(2, 1 / C.aspect) : 1); C.updateProjectionMatrix(); C.updateMatrixWorld();
-    // ROUGH BUILD ONLY (stage 1 stills): a side view of the rider, on the side away from the glass
-    if (globalThis.__skate44View === 'side') {
-      const o = M.sampleRail(F.rider.rail, F.rider.s).out, sx = M.dot3(ax.x, o) >= 0 ? 1 : -1, e2 = M.add3(rp, M.add3(M.mul3(ax.x, 0.62 * sx), M.add3(M.mul3(ax.u0, 0.16), M.mul3(ax.T, 0.08))));
-      C.position.set(...e2); C.up.set(...ax.u0); C.lookAt(rp[0] + ax.u0[0] * 0.08, rp[1] + ax.u0[1] * 0.08, rp[2] + ax.u0[2] * 0.08); C.fov = 50; C.updateProjectionMatrix(); C.updateMatrixWorld();
-    }
     // the lens streaks: the brightest lit beads in view and not behind the glass
     const st = B.fin.u.uStreak.value, cand = T.lit.filter(x => x.l > 0.05).sort((a, b) => b.l - a.l), streaks = [];
     for (const x of cand) {
@@ -610,7 +621,7 @@ export function createScene() {
       qa.view = { ...qa.view, calls, triangles: tris };
     }
     frames++;
-    qa.metrics = { ...F.metrics, streaks: streaks.length, compiled: ready };
+    qa.metrics = { ...F.metrics, streaks: streaks.length, compiled: ready, flame: Math.round(fl.len * 1000) / 1000 };
     qa.view = { ...qa.view, palette: pal.name, track: 'torus', cam: F.cam, floatTargets: floatOk, render: [target.width, target.height], canvas: [W, H_], three: REVISION };
   }
 
