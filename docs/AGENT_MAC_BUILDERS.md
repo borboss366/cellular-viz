@@ -84,7 +84,41 @@ in `docs/`. The box tests everything you write.
   `qa/runner/test/headless-tools.test.mjs` checks the tools.
 - Do not run with permission checks switched off.
 
-## Head and workers
+## Five habits (25 Dec)
+
+From `docs/CELLULAR_VIZ_BRIEF_CATCH_UP.md`: things that slipped while
+a lot was built fast.
+
+1. **What the user says at the rig is in the repo the same day.** A
+   session's comments go into `notes/mac-session-<date>.md`, one
+   line each with the scene, his words and its state, and into the
+   scene's page `docs/scenes/<id>.md`. A brief or a plan he OKed for
+   a scene is committed to that page, not kept in a task folder.
+   No track, artist or people's names.
+2. **A hold is a label.** When the owner or the user asks to see a
+   pull request before it merges (a review, a look at the rig), put
+   the label `hold` on it and say in its first line what it waits
+   for. Take the label off only when that happened.
+3. **The reviewer is on another model than the builder, and the
+   review says both in its first line** ("built by …, reviewed by
+   …"). Built with the `carbon` template: reviewed by Claude. Built
+   by Claude Code: reviewed by Gemini. If the other model cannot be
+   reached, say so in the pull request; do not review with the
+   builder's own.
+4. **A worker stops what it started.** Servers, tunnels and scratch
+   checkouts end with the task. The report's last lines list what is
+   still listening (`lsof -iTCP -sTCP:LISTEN`), or "nothing". A test
+   server binds to 127.0.0.1 unless the task is a preview for a
+   phone.
+5. **Ready to merge is a label too (the user, 25 Dec: "so I do not
+   need to ask you").** The builder who opened the pull request puts
+   `ready-to-merge` on it when all of these hold on its current head:
+   the review rounds are done and their findings answered; the box
+   passed (`test-pr`, and `qa-ready` when it has one) on that head;
+   no `hold`; no question to the user open. A push takes the label
+   off until the box has passed the new head. A failure that is
+   main's, not the pull request's, is named in a comment; the label
+   waits for main's fix and a green rerun.
 
 - **The head** reads the brief and `docs/TEAMS.md`, and splits the
   task into pieces that do not share files. Each worker gets a
