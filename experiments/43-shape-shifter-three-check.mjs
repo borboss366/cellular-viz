@@ -48,10 +48,12 @@ const f2 = x => x.toFixed(2);
 // (tools/headless-lib.mjs answers SIGINT/SIGTERM/SIGHUP with process.exit, which runs 'exit' handlers but no finally)
 const scratch = [];
 function cleanUp() {
-  for (const [kind, p] of scratch.splice(0).reverse()) try {
-    if (kind === 'worktree') execFileSync('git', ['-C', ROOT, 'worktree', 'remove', '--force', p], { stdio: 'ignore' });
-    fs.rmSync(p, { recursive: true, force: true });
-  } catch { /* already gone */ }
+  // each step on its own: a worktree that was never registered (a bad --ref, or a signal before it) makes the
+  // git step throw, and the folder must still go (#610)
+  for (const [kind, p] of scratch.splice(0).reverse()) {
+    if (kind === 'worktree') try { execFileSync('git', ['-C', ROOT, 'worktree', 'remove', '--force', p], { stdio: 'ignore' }); } catch { /* not registered */ }
+    try { fs.rmSync(p, { recursive: true, force: true }); } catch { /* already gone */ }
+  }
 }
 process.on('exit', cleanUp);
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => process.exit(130));
