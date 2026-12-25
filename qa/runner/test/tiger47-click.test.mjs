@@ -36,7 +36,9 @@ function headlessShell(fullExe) {
   return null;
 }
 
-test('47 in Chromium: leaves hide the tiger by depth (no see-through mix); Z, X and C each show their result (box only)', { timeout: SMOKE_TIMEOUT_MS }, async t => {
+// the lock's wait, then the run: 220 s of SMOKE_TIMEOUT_MS plus 180 s, for about 1750 stepped frames of software WebGL
+// (about 2.5 min on the box), with room left for a box still busy when the lock is given up after its 200 s
+test('47 in Chromium: leaves hide the tiger by depth (no see-through mix); Z, X and C each show their result (box only)', { timeout: SMOKE_TIMEOUT_MS + 180e3 }, async t => {
   const home = qaHome();
   if (!home) { t.skip('no runner settings here (not the box)'); return; }
   let pw;

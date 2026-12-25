@@ -96,8 +96,12 @@ export async function clickChecks(page, base) {
   // polling runs on the page's timers and frames, so they are stepped while the wall clock waits), then 3 s more
   const open = async url => {
     await page.goto(url); pages.push({ first: null, last: null });
-    for (let i = 0; i < 300 && !(await page.evaluate('!!(window.__flowStep && window.__qa && window.__qa.tiger)')); i++) await page.wait(100);
-    for (let i = 0; i < 600 && !(await page.evaluate('!!window.__qa.tiger.compiled')); i++) { await step(FRAME_MS * 2); await page.wait(100); }
+    const until = async (what, cond, tick) => {
+      for (let i = 0; i < what.tries; i++) { if (await page.evaluate(cond)) return; await tick(); }
+      throw new Error(`47 click check: ${url} did not load: ${what.name} after ${what.tries} tries`);
+    };
+    await until({ name: 'no __flowStep or __qa.tiger', tries: 300 }, '!!(window.__flowStep && window.__qa && window.__qa.tiger)', () => page.wait(100));
+    await until({ name: "three's programs not compiled", tries: 600 }, '!!window.__qa.tiger.compiled', async () => { await step(FRAME_MS * 2); await page.wait(100); });
     await step(3000);
   };
   const BASE = `${base}/scene.html?s=47-tiger-leaves&clock=metronome&audio=clock&capture=1&seed=1&bpm=120`;
@@ -143,11 +147,10 @@ export async function clickChecks(page, base) {
     await step(1000); const z = await sample();
     zMax = Math.max(zMax, share(z.s, 'o')); zq = z.q; zTrail.push(xy(zq));
   }
-  // the box's failing Z (#595) is not explained yet: the orange alone does not tell a press that never started a crossing
-  // (refused while another runs, or undone by a clock jump's reset) from a crossing that walks off screen or draws no
-  // orange. So the line gives the press's count, the clock jumps, where the crossing and the flank are (at the press,
-  // then each second), and the scene's presses and frames: a key that never reached the scene leaves the presses logged
-  // as they were, and frames that stopped leave the frame count as it was
+  // the box's failing Z (#595, #600): the test's own pixel read held the page more than 2 s, past the clock's jump
+  // limit, so the scene took each read as a seek and its reset undid the crossing. The checks now run on stepped time.
+  // The line keeps what tells such causes apart: the press's count, the clock jumps, where the crossing and the flank
+  // are (at the press, then each second), and the scene's presses logged and frames
   say('Z sends the tiger across', share(z0.s, 'o') === 0 && zMax > 0.01 && zq.triggerCrossings === z0.q.triggerCrossings + 1,
     `Z: orange ${(100 * share(z0.s, 'o')).toFixed(1)} % -> up to ${(100 * zMax).toFixed(1)} %; crossings by the button ${z0.q.triggerCrossings} -> ${zq.triggerCrossings}, clock jumps ${z0.q.jumps} -> ${zq.jumps}; crossing/flank x at the press, then each second ${zTrail.join(' ')}; starts ${z0.q.crossStarts} -> ${zq.crossStarts}, flanks ${z0.q.passes} -> ${zq.passes}; presses logged ${z0.q.logged} -> ${zq.logged}, frames ${z0.q.frames} -> ${zq.frames}`);
   // a clock jump resets the scene as if seeked: any check after one reads a scene that started again. On stepped time
