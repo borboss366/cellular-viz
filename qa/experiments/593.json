@@ -1,0 +1,605 @@
+{
+  "version": 1,
+  "id": "46-traveller-video",
+  "page": "scene",
+  "note": "46 Traveller Video: 15-traveller.html's route rebuilt with three.js r187 (vendored) on the scene host, with three analog video effects that lead in turn on a 16-bar grid (streaks bars 0-7, bent scan lines 8-11, feedback 12-15, a tangle at bar 12): scene.html?s=46-traveller-video. The graph's other edges (the user's 25 Dec ask) are drawn narrower than the route at 0.3 of its gain, with no kick, each fading in and out over a quarter beat; ?edges= 0 is the route alone, the middle one extra edge a city, 1 two. The runner reads the values once, at the end (after the warm-up, the 8 s run and its 8 s clip pass: some 24 s of clock, bar 12), so the verse's lead is read from the scene's record of the lead at each bar's middle; scan and feedback get their own variants by ?qaFx= (one effect at full weight, every frame), and drop runs the auto section from bar 11 (?startBar=11) so the tangle, the feedback and the next map at bar 16 fall in the window. The box has no controller: the variants set the knobs through ?cities= / ?streak= / ?bend= / ?depth= / ?colour= / ?camera= / ?edges=, both ends of each; bend acts only under scan, depth and colour only under feedback, so their ends run with that ?qaFx=. Half render scale by default (960x540 at 1080p). The shared passes run on g1; the default pass is off because g1 is the same setting with the capture layout. Knob ends are reported, not gated. No testSet entry: the user has not said that this prototype may merge by itself.",
+  "params": {
+    "s": "46-traveller-video",
+    "capture": "1",
+    "labels": "0",
+    "seed": "1",
+    "beatKnob": "1",
+    "citiesKnob": "2",
+    "streakKnob": "3",
+    "bendKnob": "4"
+  },
+  "knobs": [
+    "cities",
+    "streak",
+    "bend",
+    "depth",
+    "colour",
+    "camera",
+    "edges"
+  ],
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "g1",
+      "params": {}
+    },
+    {
+      "name": "g0",
+      "params": {
+        "beatGain": 0
+      }
+    },
+    {
+      "name": "g3",
+      "params": {
+        "beatGain": 3
+      }
+    },
+    {
+      "name": "nobeat",
+      "params": {
+        "qaConfidence": 0
+      }
+    },
+    {
+      "name": "scan",
+      "params": {
+        "qaFx": "scan"
+      }
+    },
+    {
+      "name": "feedback",
+      "params": {
+        "qaFx": "feedback"
+      }
+    },
+    {
+      "name": "drop",
+      "params": {
+        "startBar": 11
+      }
+    },
+    {
+      "name": "cities0",
+      "params": {
+        "cities": 0
+      }
+    },
+    {
+      "name": "cities1",
+      "params": {
+        "cities": 1
+      }
+    },
+    {
+      "name": "streak0",
+      "params": {
+        "streak": 0
+      }
+    },
+    {
+      "name": "streak1",
+      "params": {
+        "streak": 1
+      }
+    },
+    {
+      "name": "bend0",
+      "params": {
+        "bend": 0,
+        "qaFx": "scan"
+      }
+    },
+    {
+      "name": "bend1",
+      "params": {
+        "bend": 1,
+        "qaFx": "scan"
+      }
+    },
+    {
+      "name": "depth0",
+      "params": {
+        "depth": 0,
+        "qaFx": "feedback"
+      }
+    },
+    {
+      "name": "depth1",
+      "params": {
+        "depth": 1,
+        "qaFx": "feedback"
+      }
+    },
+    {
+      "name": "colour0",
+      "params": {
+        "colour": 0,
+        "qaFx": "feedback"
+      }
+    },
+    {
+      "name": "colour1",
+      "params": {
+        "colour": 1,
+        "qaFx": "feedback"
+      }
+    },
+    {
+      "name": "camera0",
+      "params": {
+        "camera": 0
+      }
+    },
+    {
+      "name": "camera1",
+      "params": {
+        "camera": 1
+      }
+    },
+    {
+      "name": "edges0",
+      "params": {
+        "edges": 0
+      }
+    },
+    {
+      "name": "edges1",
+      "params": {
+        "edges": 1
+      }
+    }
+  ],
+  "values": {
+    "g": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
+    "known": "__qa.traveller && __qa.traveller.known !== undefined ? (__qa.traveller.known ? 1 : 0) : -1",
+    "n": "__qa.traveller && __qa.traveller.n !== undefined ? __qa.traveller.n : -1",
+    "lead": "__qa.traveller && __qa.traveller.lead || ''",
+    "kicks": "__qa.traveller && __qa.traveller.kicks !== undefined ? __qa.traveller.kicks : -1",
+    "fromEnergy": "__qa.traveller && __qa.traveller.kicksFromEnergy !== undefined ? __qa.traveller.kicksFromEnergy : -1",
+    "tangles": "__qa.traveller && __qa.traveller.tangles !== undefined ? __qa.traveller.tangles : -1",
+    "maps": "__qa.traveller && __qa.traveller.maps !== undefined ? __qa.traveller.maps : -1",
+    "stepsF": "__qa.traveller && __qa.traveller.stepsF !== undefined ? __qa.traveller.stepsF : -1",
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
+    "three": "__qa.traveller && __qa.traveller.three ? __qa.traveller.three : ''",
+    "drawn": "__qa.traveller && __qa.traveller.calls > 0 ? 1 : 0",
+    "renderW": "__qa.traveller && __qa.traveller.render ? __qa.traveller.render[0] : -1",
+    "graph": "__qa.traveller && __qa.traveller.graph !== undefined ? __qa.traveller.graph : -1",
+    "verseLead": "__qa.traveller && Array.isArray(__qa.traveller.leadAt) ? [2, 3, 4, 5, 6].map(b => __qa.traveller.leadAt[b] || 'unseen').filter((v, i, a) => a.indexOf(v) === i).join(',') : ''"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.capture",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "scan",
+        "feedback",
+        "drop",
+        "cities0",
+        "cities1",
+        "streak0",
+        "streak1",
+        "bend0",
+        "bend1",
+        "depth0",
+        "depth1",
+        "colour0",
+        "colour1",
+        "camera0",
+        "camera1",
+        "edges0",
+        "edges1"
+      ],
+      "name": "capture=1: the capture layout is on"
+    },
+    {
+      "metric": "value.drawn",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "scan",
+        "feedback",
+        "drop",
+        "cities0",
+        "cities1",
+        "streak0",
+        "streak1",
+        "bend0",
+        "bend1",
+        "depth0",
+        "depth1",
+        "colour0",
+        "colour1",
+        "camera0",
+        "camera1",
+        "edges0",
+        "edges1"
+      ],
+      "name": "three drew the route (render calls > 0)"
+    },
+    {
+      "metric": "value.three",
+      "equals": "187",
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "scan",
+        "feedback",
+        "drop",
+        "cities0",
+        "cities1",
+        "streak0",
+        "streak1",
+        "bend0",
+        "bend1",
+        "depth0",
+        "depth1",
+        "colour0",
+        "colour1",
+        "camera0",
+        "camera1",
+        "edges0",
+        "edges1"
+      ],
+      "name": "three.js r187, the vendored copy"
+    },
+    {
+      "metric": "value.g",
+      "equals": 0,
+      "variant": [
+        "g0"
+      ],
+      "name": "?beatGain=0: g 0"
+    },
+    {
+      "metric": "value.g",
+      "equals": 3,
+      "variant": [
+        "g3"
+      ],
+      "name": "?beatGain=3: g 3 (the top of the beat knob)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 1,
+      "variant": [
+        "g1"
+      ],
+      "name": "no beat knob turned: g 1"
+    },
+    {
+      "metric": "value.known",
+      "equals": 1,
+      "variant": [
+        "g1"
+      ],
+      "name": "the metronome: the beat is known"
+    },
+    {
+      "metric": "value.known",
+      "equals": 0,
+      "variant": [
+        "nobeat"
+      ],
+      "name": "?qaConfidence=0: no-beat mode"
+    },
+    {
+      "metric": "value.kicks",
+      "min": 8,
+      "variant": [
+        "g1"
+      ],
+      "name": "the clock's kicks arrive"
+    },
+    {
+      "metric": "value.fromEnergy",
+      "min": 1,
+      "report": true,
+      "variant": [
+        "nobeat"
+      ],
+      "name": "no-beat: the music's own kicks pulse the route"
+    },
+    {
+      "metric": "value.n",
+      "equals": 34,
+      "variant": [
+        "g1"
+      ],
+      "name": "g1: 34 cities"
+    },
+    {
+      "metric": "value.n",
+      "equals": 12,
+      "variant": [
+        "cities0"
+      ],
+      "name": "cities0: 12 cities"
+    },
+    {
+      "metric": "value.n",
+      "equals": 96,
+      "variant": [
+        "cities1"
+      ],
+      "name": "cities1: 96 cities"
+    },
+    {
+      "metric": "value.graph",
+      "variant": [
+        "g1"
+      ],
+      "name": "g1: one extra edge a city (34), counted after the route's own are left out",
+      "equals": 34
+    },
+    {
+      "metric": "value.graph",
+      "equals": 0,
+      "variant": [
+        "edges0"
+      ],
+      "name": "edges0: the route alone"
+    },
+    {
+      "metric": "value.graph",
+      "variant": [
+        "edges1"
+      ],
+      "name": "edges1: two extra edges a city (68)",
+      "equals": 68
+    },
+    {
+      "metric": "value.verseLead",
+      "equals": "streaks",
+      "variant": [
+        "g1"
+      ],
+      "name": "g1: streaks led bars 2-6 (the scene's record of the lead at each bar's middle)"
+    },
+    {
+      "metric": "value.tangles",
+      "min": 1,
+      "variant": [
+        "drop"
+      ],
+      "name": "drop: the route cut to a tangle at bar 12"
+    },
+    {
+      "metric": "value.maps",
+      "min": 2,
+      "report": true,
+      "variant": [
+        "drop"
+      ],
+      "name": "drop: a new map at bar 16"
+    },
+    {
+      "metric": "value.stepsF",
+      "min": 1,
+      "variant": [
+        "feedback",
+        "depth0",
+        "depth1",
+        "colour0",
+        "colour1"
+      ],
+      "name": "the feedback ran"
+    },
+    {
+      "metric": "value.renderW",
+      "equals": 960,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "scan",
+        "feedback",
+        "drop",
+        "cities0",
+        "cities1",
+        "streak0",
+        "streak1",
+        "bend0",
+        "bend1",
+        "depth0",
+        "depth1",
+        "colour0",
+        "colour1",
+        "camera0",
+        "camera1",
+        "edges0",
+        "edges1"
+      ],
+      "name": "half render scale at 1080p (960 wide)"
+    },
+    {
+      "metric": "clip",
+      "max": 1,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "scan",
+        "feedback",
+        "drop",
+        "cities0",
+        "cities1",
+        "streak0",
+        "streak1",
+        "bend0",
+        "bend1",
+        "depth0",
+        "depth1",
+        "colour0",
+        "colour1",
+        "camera0",
+        "camera1",
+        "edges0",
+        "edges1"
+      ],
+      "name": "at most 1 % clipped pixels"
+    },
+    {
+      "metric": "lum.mean",
+      "max": 25,
+      "report": true,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "scan",
+        "feedback",
+        "drop",
+        "cities0",
+        "cities1",
+        "streak0",
+        "streak1",
+        "bend0",
+        "bend1",
+        "depth0",
+        "depth1",
+        "colour0",
+        "colour1",
+        "camera0",
+        "camera1",
+        "edges0",
+        "edges1"
+      ],
+      "name": "dark (mean luminance, % of white)"
+    },
+    {
+      "metric": "lum.max",
+      "max": 25,
+      "report": true,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "scan",
+        "feedback",
+        "drop",
+        "cities0",
+        "cities1",
+        "streak0",
+        "streak1",
+        "bend0",
+        "bend1",
+        "depth0",
+        "depth1",
+        "colour0",
+        "colour1",
+        "camera0",
+        "camera1",
+        "edges0",
+        "edges1"
+      ],
+      "name": "no frame brightens as a whole (brightest sampled frame, % of white)"
+    },
+    {
+      "metric": "fps.p05",
+      "min": 55,
+      "report": true,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "scan",
+        "feedback",
+        "drop",
+        "cities0",
+        "cities1",
+        "streak0",
+        "streak1",
+        "bend0",
+        "bend1",
+        "depth0",
+        "depth1",
+        "colour0",
+        "colour1",
+        "camera0",
+        "camera1",
+        "edges0",
+        "edges1"
+      ],
+      "name": "holds 60 fps alone at 1080p"
+    },
+    {
+      "metric": "frameMs.p95",
+      "max": 16.7,
+      "report": true,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "scan",
+        "feedback",
+        "drop",
+        "cities0",
+        "cities1",
+        "streak0",
+        "streak1",
+        "bend0",
+        "bend1",
+        "depth0",
+        "depth1",
+        "colour0",
+        "colour1",
+        "camera0",
+        "camera1",
+        "edges0",
+        "edges1"
+      ],
+      "name": "p95 frame time at 1080p"
+    }
+  ],
+  "shared": {
+    "variants": [
+      "g1"
+    ],
+    "default": false
+  },
+  "record": {
+    "stills": 1
+  },
+  "debug": {
+    "console": true,
+    "screenshotAtFrame": [
+      360,
+      375,
+      390,
+      405,
+      420,
+      435,
+      450,
+      465
+    ]
+  }
+}
