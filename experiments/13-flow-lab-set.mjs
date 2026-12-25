@@ -6,7 +6,8 @@
 // ---------------------------------------------------------------- the beat gain
 // g = clock.beatGain(?beatKnob) (1 untouched, 0 knob down, 3 top: clock.js BEAT_GAIN_MAX) or ?beatGain. It multiplies
 // only the recipe's beat terms, each with its own cap on the coefficient: the kick's dye pulse (sources ×(1 + 2.5·p),
-// heat ×(1 + 4·p)), the display's kick (the curve's gain 1.4 + 0.4·k and the rims) and hat glint, kh's interface nudge,
+// heat ×(1 + 4·p)), the display's kick (the obstacles' rims; since 25 Dec not the curve or a hat glint, which lifted
+// the whole frame: the hat term is still worked out and reported in __qa.beat, nothing draws it), kh's interface nudge,
 // the snare's vorticity burst, ink's splat push and curl's speed pulse. Not the dye a splat drops (the ink itself, as
 // Paint Pour keeps its drops), the sources' steady rate, or vortex's wake lock (the Strouhal phase, fluid maths).
 // At g 1 every term is today's number bit for bit (min(cap, 1) = 1, and x·1 = x).
