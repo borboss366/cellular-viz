@@ -1,0 +1,52 @@
+{
+  "about": "cake42 on three r187 in node, a recording stand-in context: frozen-three.test.mjs",
+  "hash": "the first 16 hex digits of the sha256 of the JSON of each frame's GL calls (index 0: init, before the first frame) and of each other part; every number rounded to float32, paths relative to the repo",
+  "regenerate": "FROZEN_RECORD=<short> node --test qa/runner/test/frozen-<short>.test.mjs, only when the picture changed on purpose",
+  "recordedAt": "2c1960f371ca8058ed1ccf77c4a055d9aeca0193",
+  "cases": {
+    "default": {
+      "calls": 21801,
+      "parts": {"compiled":"b5bea41b6c623f7c","press1":"b5bea41b6c623f7c","press2":"b5bea41b6c623f7c","scale":"6b86b273ff34fce1","view":"e0796da85b168f24","metrics":"b5d3c77e5b04df48","glLive":"4a8596a7790b5ca9","leftAtDispose":"44cb730c420480a0","glLiveAfter":"5feceb66ffc86f38"},
+      "frames": [
+        "1017c7958807ccf6", "eacbe28880c074b4", "803d1be3d85e9970", "803d1be3d85e9970", "803d1be3d85e9970", "a305dd651dd63e49", "a305dd651dd63e49", "a305dd651dd63e49",
+        "a305dd651dd63e49", "a305dd651dd63e49", "a305dd651dd63e49", "a305dd651dd63e49", "a305dd651dd63e49", "a305dd651dd63e49", "a305dd651dd63e49", "a305dd651dd63e49",
+        "a305dd651dd63e49", "a305dd651dd63e49", "a305dd651dd63e49", "a305dd651dd63e49", "a305dd651dd63e49", "a305dd651dd63e49", "a305dd651dd63e49", "a305dd651dd63e49",
+        "a305dd651dd63e49", "a305dd651dd63e49", "a305dd651dd63e49", "a305dd651dd63e49", "a305dd651dd63e49", "a305dd651dd63e49", "a305dd651dd63e49", "4f53cda18c2baa0c",
+        "803d1be3d85e9970", "803d1be3d85e9970", "803d1be3d85e9970", "a305dd651dd63e49", "a305dd651dd63e49", "a305dd651dd63e49", "a305dd651dd63e49", "a305dd651dd63e49",
+        "a305dd651dd63e49", "a305dd651dd63e49", "a305dd651dd63e49", "a305dd651dd63e49", "a305dd651dd63e49", "a305dd651dd63e49", "a305dd651dd63e49", "a305dd651dd63e49",
+        "a305dd651dd63e49", "a305dd651dd63e49", "a305dd651dd63e49", "a305dd651dd63e49", "4f53cda18c2baa0c", "a305dd651dd63e49", "bf6701ba24f6371f", "d58991b0d0cd0dfa",
+        "9ecc4374ae1f1781", "b96368ce33b6c25f", "7e4b749b425b94eb", "260ec49e8e85af53", "3fca4f919a6abc8e", "99da7060029ce54b", "c11b3e109b4b81d5", "ba042ec852138286",
+        "d7766cb543c10709", "bb0714e572b98b2d", "097159fa88370632", "0d74e50b2c41fb4f", "2c62f0e3303c7a93", "fbec9f4005d020f0", "fcad6939e6566fd7", "e0095fc65cb716c2",
+        "3b19c19189d5af12", "e12e569b43142fbe", "0705b36aaed0cd0a", "b90bd14d1d0547e6", "bdd135c42d5b0982", "a6edcd4aa4aec6e4", "3121cd05facf2dcb", "d76fe002adb9d4a5",
+        "a6a7af006bdc6a95", "3258ca5c51223b5d", "1c370f1f740b59ea", "1f3d58abb318921c", "78f1e09a2938c8ef", "999722dcf6943990", "a042c755f381f697", "9ac920f2c8b5b821",
+        "9c1a5eaaa9a4a359", "2b40fbdbdd491080", "d770662056d43873", "3fc093c6e8a978f3", "07712377322267a2", "a10d27e68209b7be", "51bea63742b55054", "dd92d166061e2083",
+        "9f07da7ee9ddd837", "b2d1c640830d000c", "cb724c1e672f596e", "1071fa03d05baa0f", "d21a50f36d95c715", "070bacd7f5132d5e", "311a5e308d923b0d", "eb19301ca1578778",
+        "411da9cdb85c6ddd", "06497250e155964c", "dd2abea3f5ae05f5", "a60ffb1d8c75bc75", "56e360fbb87c4f1f", "2647dd3b21459900", "98c8ccbd9a496117", "b1c1d6cc61ce86c6",
+        "2d6e6e26a1a50c9c", "0db28545bb7bfe93", "0726752be295d598", "a300704735117850", "1b1f615615ae1a32", "456fea9b58cc5bfe", "d774bf8f2454f1db", "48e0746d4fcd1aee",
+        "58f60dc37872a33b", "88af4970b534b45f", "ffb35f4d5aa04dfc", "47ceb3d1c34c6d80", "1ecee6559f432af7", "4293d9ee6874e675", "8893c8cbe02d9362", "3f43f386e1dae566",
+        "69c86e3aae657b3c", "fc1fdd7aa93511fc", "8349b40b02265875", "02dac30c90b2a520", "dafd60af6f5189e0", "267ac80ed52ee1c1", "de88fce0c7c01cba", "8c0447c66157f3e2",
+        "afd9d31879d4d8fe", "e4dec888db497b4c", "4b6f35baa2f10285", "d2ae4882dab9c289", "783a488dd78af335", "e711df6d4a150f23", "b1b06455f18097a7", "8559a12d52af94a3",
+        "ff05c866e5e002fd", "5090886ffba2ad8a", "6ae7730e19bc5d6a", "ff1cd7f441f4f839", "d36c741396337943", "12a8e9789dfdb5ab", "b2c2b718a356bee5", "17b670733bf7e33d",
+        "626f39f99632eb9b", "7ee1796450e10f80", "2346ebcfa788823c", "5aa3a8b1c6279ca7", "05882a84b35c33c1", "5a9c5509c3b8d19c", "d4205101b84c8dcd", "193bd1d16ed85285",
+        "688a10234e2841ea", "414a5ea7a34d50e2", "c14e427416f4b503", "17fefe5ac3102c95", "9a74f2822bdaa222", "9490ecf3159f4826"
+      ]
+    },
+    "fallback-8bit": {
+      "calls": 11878,
+      "parts": {"compiled":"b5bea41b6c623f7c","press1":"b5bea41b6c623f7c","press2":"b5bea41b6c623f7c","scale":"6b86b273ff34fce1","view":"224ad16aa75ef8ef","metrics":"dc877894714cf951","glLive":"4a8596a7790b5ca9","leftAtDispose":"44cb730c420480a0","glLiveAfter":"5feceb66ffc86f38"},
+      "frames": [
+        "6000437cbb8777a6", "b35d9655d915e62a", "0d9db5a48d487cfb", "0d9db5a48d487cfb", "0d9db5a48d487cfb", "bbadd2b361092a6d", "bbadd2b361092a6d", "bbadd2b361092a6d",
+        "bbadd2b361092a6d", "bbadd2b361092a6d", "bbadd2b361092a6d", "bbadd2b361092a6d", "bbadd2b361092a6d", "bbadd2b361092a6d", "bbadd2b361092a6d", "bbadd2b361092a6d",
+        "bbadd2b361092a6d", "bbadd2b361092a6d", "bbadd2b361092a6d", "bbadd2b361092a6d", "bbadd2b361092a6d", "bbadd2b361092a6d", "bbadd2b361092a6d", "bbadd2b361092a6d",
+        "bbadd2b361092a6d", "bbadd2b361092a6d", "bbadd2b361092a6d", "bbadd2b361092a6d", "bbadd2b361092a6d", "bbadd2b361092a6d", "bbadd2b361092a6d", "4f53cda18c2baa0c",
+        "0d9db5a48d487cfb", "0d9db5a48d487cfb", "0d9db5a48d487cfb", "bbadd2b361092a6d", "bbadd2b361092a6d", "bbadd2b361092a6d", "bbadd2b361092a6d", "bbadd2b361092a6d",
+        "bbadd2b361092a6d", "bbadd2b361092a6d", "bbadd2b361092a6d", "bbadd2b361092a6d", "bbadd2b361092a6d", "bbadd2b361092a6d", "bbadd2b361092a6d", "bbadd2b361092a6d",
+        "bbadd2b361092a6d", "bbadd2b361092a6d", "bbadd2b361092a6d", "bbadd2b361092a6d", "4f53cda18c2baa0c", "bbadd2b361092a6d", "a16c34fe9b163323", "ef1b8aeaa73e4488",
+        "be678895070b278f", "df8066e16f7304db", "74a50a62bc8fcb2f", "b7e69755904c3c3d", "f425904c31b1457b", "6bf1a18702017096", "3b6db580391500dc", "fa0d117f1cd27b40",
+        "08e7c10596c38e6c", "d41faaf33006868d", "eaf035af9f4ed762", "4c93d8a9593bfb2e", "ea2eab2e8e56f964", "bec05984e10c2228", "8bbfc1666fd8423a", "926639c7565907e0",
+        "f916b512c2d496ed", "f74ebbe3450c6048", "8f4c7b04c1051a76", "e3292c915e851be7", "2245d04471b4a2b0", "7df29606deb2f9df", "431c74586287ee97", "4d884fe15b5411f8",
+        "1c14686dbff11670", "8674a9c8a78c9b2b", "5d163d48c29af423", "c726082ce7802f02", "432911d131f0822b", "91467c25e962371e"
+      ]
+    }
+  }
+}
