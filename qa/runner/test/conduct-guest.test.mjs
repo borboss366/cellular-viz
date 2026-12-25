@@ -20,6 +20,7 @@ import { createRequire } from 'node:module';
 import * as S from '../../conduct-serve.mjs';
 import { parseLog } from '../../conduct-score.mjs';
 import { heavyLock, SMOKE_TIMEOUT_MS } from './fixtures/heavy-lock.mjs';
+import { notTheBox } from './fixtures/box-only.mjs';
 
 /** QA_HOME from the runner settings (the box), else null (as conduct-smoke) */
 function qaHome() {
@@ -71,6 +72,7 @@ function fakeInputs() {
 
 test('guest mode: ?clock=line&in=<label>, no playlist, no track: the matching input, the shared clock, every fix and hold, the log (box only)', { timeout: SMOKE_TIMEOUT_MS + 120e3 }, async t => {
   const home = qaHome();
+  { const why = notTheBox(); if (why) { t.skip(why); return; } }
   if (!home) { t.skip('no runner settings here (not the box)'); return; }
   let pw;
   try { pw = createRequire(path.join(home, 'qa', 'x.cjs'))('playwright'); } catch (e) { t.skip(`no Playwright under QA_HOME/qa: ${e.message}`); return; }

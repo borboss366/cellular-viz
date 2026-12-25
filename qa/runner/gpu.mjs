@@ -171,3 +171,13 @@ export async function closeTail({ baseline = new Set(), tailSecs = GPU.tailSecs,
   }
   return { tailMs: Date.now() - t0, killed, left: rest.map(h => `${h.pid} ${h.comm}`) };
 }
+
+/** After a build, its own processes gone (closeTail), before unlock(): is the GPU still busy? Samples GPU_IDLE_SECS
+ *  at GPU_SAMPLE_HZ; busy when more than half the readings are over GPU_IDLE_MAX. Nothing of this runner runs then, so
+ *  a busy GPU is another client's: on the box, ollama's model on the host, whose processes the container cannot see
+ *  (#144; 8, 9 and 12 Dec). No busy file (the Mac): never busy. → {busy, readings} */
+export async function busyAfter({ secs = GPU.idleSecs, hz = GPU.hz, idleMax = GPU.idleMax, read = () => readGpuBusy() } = {}) {
+  const n = Math.max(1, Math.ceil(secs * hz)), readings = [];
+  for (let i = 0; i < n; i++) { if (i) await sleep(1000 / hz); const b = read(); if (b === null) return { busy: false, readings: [] }; readings.push(b); }
+  return { busy: readings.filter(b => b > idleMax).length * 2 > readings.length, readings };
+}

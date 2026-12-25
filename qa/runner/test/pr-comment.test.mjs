@@ -110,7 +110,7 @@ test('postResult never throws, and skips daily runs and lines without a PR', asy
 
 test('the runner posts after each fresh qa-ready build, after its reports, and never for a daily run', () => {
   const src = fs.readFileSync(path.join(here, '..', 'runner.mjs'), 'utf8');
-  assert.match(src, /import \{ postResult, VIEWER_DEFAULT \} from '\.\/pr-comment\.mjs';/);
+  assert.match(src, /import \{ postResult, VIEWER_DEFAULT[^}]*\} from '\.\/pr-comment\.mjs';/);
   assert.match(src, /if \(fresh\) await afterBuild\(rec, gate, tr\);\n\s*if \(fresh\) await postQaResult\(rec, job\);/);
   assert.match(src, /if \(!CFG\.prComment \|\| job\.kind !== 'experiment' \|\| job\.daily \|\| !rec\.id\) return;/);
   // a contended run is discarded with `continue` before that point
@@ -131,7 +131,34 @@ test('flash notice: named on the first lines of the comment, with its share and 
     gates: [gate('errors ≤ 0', true), gate('[set] red flash: ≥ 4 flashes/s on ≤ 25 % of any 10° window', true)] };
   const body = commentFor(b, { md, now });
   const lines = body.split('\n');
-  assert.equal(lines[0], '**qa-ready: PASS** viz-423-3 on `0b75917`: 2/2 gates', 'the notice is no gate: still a PASS');
+  assert.equal(lines[0], '**qa-ready: PASS** viz-423-3 on `0b75917`: 2/2 gates, 0 report-only rows would fail', 'the notice is no gate: still a PASS');
   assert.equal(lines[2], `${NOTICE_LINE} 61.9 % of a window [set]. General flash is report-only (#427): the user looks at the scene; it does not join the test set by itself.`);
   assert.doesNotMatch(commentFor(b, { md: md.replace(/\| ⚠️ \| flash notice: [^|]*\|\n/, '| ✅ | 0 failing frames |\n'), now }), /Flash notice/, 'no notice, no line');
+});
+
+// catch-up #11 (25 Dec): the would-fail rows under their own heading for every scene, counted on the first line, also
+// when there are none; and #517: the runner commit that made the result
+test('would fail: counted on the first line and listed under their heading, "none" when none; all of a scene\'s rows', async () => {
+  const { WOULD_FAIL_HEADING, MAX_WOULD_FAIL } = await import('../pr-comment.mjs');
+  const pass = { ...failedBuild, status: 'ready', waitingOn: 'user', gates: failedBuild.gates.map(g => ({ ...g, ok: true })) };
+  const clean = '# x\n\n| gate | result | detail |\n|---|---|---|\n| p95 frame time at 1080p (report-only) | ℹ️ | would pass · g1@1080p 16.7 |\n';
+  let body = commentFor(pass, { md: clean, now });
+  assert.match(body.split('\n')[0], /: 4\/4 gates, 0 report-only rows would fail$/);
+  assert.ok(body.includes(`${WOULD_FAIL_HEADING}\n- none\n`));
+  // a three.js scene's eight rows (44 on the box, 24 Dec): every one listed, none cut to "and N more"
+  const rows = ['no frame brightens as a whole', 'p95 frame time at 1080p', 'triangles a frame', 'KHR_parallel_shader_compile', 'ms in init', 'ms to the programs ready', 'ms in the first picture', 'ms to the next frame'];
+  const md8 = clean + rows.map(r => `| ${r} (report-only) | ℹ️ | would fail · fails on g1@1080p · g1@1080p 1 |`).join('\n') + '\n';
+  body = commentFor(pass, { md: md8, now });
+  assert.match(body.split('\n')[0], /^\*\*qa-ready: PASS\*\* .*: 4\/4 gates, 8 report-only rows would fail$/);
+  for (const r of rows) assert.ok(body.includes(`- ${r} (report-only): fails on g1@1080p`), r);
+  assert.doesNotMatch(body, /and \d+ more/);
+  assert.ok(MAX_WOULD_FAIL >= 40);
+  assert.match(commentFor(pass, { md: md8.replace(/\| would fail · fails on g1@1080p · g1@1080p 1 \|/, '| would fail · x |'), now }).split('\n')[0], /8 report-only rows/);
+  // no check.md read: neither the count nor the heading (nothing was looked at, so nothing is claimed)
+  assert.doesNotMatch(commentFor(pass, { now }), /would fail|Report-only/);
+});
+
+test('the result names the runner commit that made it (#517)', () => {
+  assert.match(commentFor(failedBuild, { now, runner: '0123456789abcdef0123456789abcdef01234567' }), /qa\/runner on the box at runner `0123456`, 2026-11-29 20:49 UTC\./);
+  assert.match(commentFor(failedBuild, { now }), /qa\/runner on the box at runner `unknown`, /);
 });

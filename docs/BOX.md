@@ -59,13 +59,32 @@ runner's clone** on the box. That clone moves only when
 (`podman exec --env-file ~/.config/cellular-viz-runner.env cv-runner sh <RUNNER_HOME>/qa/update-runner.sh`):
 it pulls `main` and restarts the runner and the viewer.
 
+**Since #517's fix (25 Dec, the user's word) the runner runs it by
+itself** (`qa/runner/self-update.mjs`): when it is idle it fetches
+`main` every 10 minutes, and when `main` is ahead with a change under
+`qa/`, `experiments/` or `tools/`, it runs `update-runner.sh`. Never
+while a job is queued, running or waiting for the GPU, never during
+a test-pr run, never over someone's GPU lock; it holds the GPU lock
+itself while it updates. A failed update is logged and not tried again
+until the next commit on `main`. Every result comment names the
+runner commit that made it (`qa-ready`: its last line, "at runner
+`abc1234`"; `test-pr`: the "- runner:" line), and `qa/status.sh` shows
+the running commit and the last look at `main`.
+`RUNNER_SELF_UPDATE=0` in the env file switches it off. Running it by
+hand, as above, still works.
+
 Settings and private paths are in
 `~/.config/cellular-viz-runner.env` on the box, never in git.
 
 Other things on the box that are not ours to manage from the repo:
-WireGuard (the home VPN), ollama (it shares the one GPU: while a
-model is loaded, GPU runs wait and time-bound tests fail, as on
-8 Dec and 12 Dec).
+WireGuard (the home VPN), ollama (it shares the one GPU: a busy GPU is
+"GPU busy, will retry", never a FAIL, since 25 Dec (#144): the runner
+and test-pr wait for an idle GPU before they start, and a run that
+fails while the GPU is still busy afterwards, with its own browsers
+gone, is retried, not reported as a FAIL. The container cannot see
+the host's processes, so only `gpu_busy_percent` shows ollama. Before
+that, time-bound tests failed while a model was loaded, as on 8 and
+12 Dec).
 
 ### What still depends on Puggie
 
