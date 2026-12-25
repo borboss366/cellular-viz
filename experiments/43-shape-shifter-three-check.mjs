@@ -24,7 +24,8 @@
 //   worktree in the temp folder, removed after), so a change's own cost shows beside run-to-run noise. Two rounds.
 // --gpu: EXT_disjoint_timer_query_webgl2 round each requestAnimationFrame callback (the scene's whole frame), as
 //   47-tiger-leaves-check --gpu, in real time; the last 360 frames' p50, p95 and max after 14 s, and the drops at once.
-//   Droplets 0, 0.5, 1, twice, then 42 Cake Three as a reference. Render scale 0.5 (the default).
+//   Droplets 0, 0.5, 1, twice, then 42 Cake Three as a reference. ?capture=1&w=&h=&dpr=1 as qa/check-shared.mjs runs a
+//   host page, and #wrap made fullscreen with its style, so the canvas is the full --size (2560x1440 by default); render scale 0.5 (the default).
 // --light: 960x540 under ?capture=1 on the stepped clock (STEPPER, 1/60 s a step), 8 frames at beats 16 to 44 for
 //   droplets 0, 0.5 and 1: the share of pixels with any channel >= 254 (the worst frame), and the mean Rec. 709 luma of
 //   the 8-bit values as % of white (mean and brightest frame). The box's lum and clip rows count their own way; this
@@ -43,6 +44,18 @@ const PORT = checkPort(opt('--port', '8797')), CHROME = opt('--chrome', DEFAULT_
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const BASEQ = { s: '43-shape-shifter-three', clock: 'metronome', audio: 'clock', seed: '1', bpm: '120' };
 const f2 = x => x.toFixed(2);
+// scratch made by a run (a --ref worktree, temp folders) goes on every exit path: the end, an error, or a signal
+// (tools/headless-lib.mjs answers SIGINT/SIGTERM/SIGHUP with process.exit, which runs 'exit' handlers but no finally)
+const scratch = [];
+function cleanUp() {
+  for (const [kind, p] of scratch.splice(0).reverse()) try {
+    if (kind === 'worktree') execFileSync('git', ['-C', ROOT, 'worktree', 'remove', '--force', p], { stdio: 'ignore' });
+    fs.rmSync(p, { recursive: true, force: true });
+  } catch { /* already gone */ }
+}
+process.on('exit', cleanUp);
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => process.exit(130));
+const tempDir = prefix => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); scratch.push(['dir', d]); return d; };
 
 // a static server over one experiments/ folder (this checkout's, or a --ref worktree's)
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.wasm': 'application/wasm' };
@@ -71,11 +84,9 @@ function counts() {
 async function jumps() {
   const ref = opt('--ref', null), HZ = Number(opt('--hz', '60'));
   let mod = M;
-  if (ref) { const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shifter43-jumps-')), f = path.join(tmp, 'math.mjs');
-    fs.writeFileSync(f, execFileSync('git', ['-C', ROOT, 'show', `${ref}:experiments/43-shape-shifter-three-math.mjs`])); mod = await import(f); fs.rmSync(tmp, { recursive: true, force: true }); }
-  const n = a => { const l = Math.hypot(...a) || 1; return a.map(x => x / l); }, x = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], d3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  const onScreen = F => { const f = F.cam.look, r0 = n(x(f, [0, 1, 0])), u0 = x(r0, f), up = u0.map((v, i) => v * Math.cos(F.cam.roll) + r0[i] * Math.sin(F.cam.roll)), r = n(x(f, up));
-    const d = F.S.mid.map((v, i) => v - F.cam.eye[i]), z = d3(d, f), k = Math.tan(F.cam.fov * Math.PI / 360); return { x: d3(d, r) / z / k / (16 / 9) / 2, y: d3(d, up) / z / k / 2, z }; };
+  if (ref) { const f = path.join(tempDir('shifter43-jumps-'), 'math.mjs');
+    fs.writeFileSync(f, execFileSync('git', ['-C', ROOT, 'show', `${ref}:experiments/43-shape-shifter-three-math.mjs`])); mod = await import(f); cleanUp(); }
+  const onScreen = mod.onScreen || M.onScreen;   // an older math file has none: this checkout's, the same camera
   const CASES = { steady: [], tempo: [[20, { bpm: 128 }], [40, { bpm: 96 }]], octave: [[20, { bpm: 240 }], [40, { bpm: 120 }]], confDrop: [[20, { w: 0 }], [30, { w: 1 }], [40, { w: 0.3 }]],
     denseOnsets: [[10, { w: 0.2, dense: true }]], fwdQuarter: [[20, { jump: 0.3 }], [30, { jump: 0.3 }], [40, { jump: 0.3 }]], fwdHalf: [[20, { jump: 0.5 }], [30, { jump: 0.5 }]],
     fwdOne: [[20, { jump: 1 }], [30, { jump: 1 }]], fwdTwo: [[20, { jump: 2 }], [30, { jump: 2 }]], backQuarter: [[20, { jump: -0.3 }], [30, { jump: -0.3 }], [40, { jump: -0.3 }]], backHalf: [[20, { jump: -0.5 }], [30, { jump: -0.5 }]] };
@@ -114,7 +125,7 @@ async function main() {
   try {
     if (args.includes('--start')) {
       const ref = opt('--ref', null);
-      if (ref) { wt = fs.mkdtempSync(path.join(os.tmpdir(), 'shifter43-ref-')); execFileSync('git', ['-C', ROOT, 'worktree', 'add', '-q', '--detach', wt, ref]); }
+      if (ref) { wt = fs.mkdtempSync(path.join(os.tmpdir(), 'shifter43-ref-')); scratch.push(['worktree', wt]); execFileSync('git', ['-C', ROOT, 'worktree', 'add', '-q', '--detach', wt, ref]); }
       const trees = [['this checkout', EXP], ...(wt ? [[`ref ${ref}`, path.join(wt, 'experiments')]] : [])];
       for (let round = 1; round <= 2; round++) for (const [label, dir] of trees) {
         srv = await serve(dir, PORT);
@@ -139,8 +150,12 @@ async function main() {
         return g; }; })();`;
       srv = await serve(EXP, PORT);
       for (const k of ['0', '0.5', '1', '0', '0.5', '1', 'cake']) {
-        const q = new URLSearchParams(k === 'cake' ? { ...BASEQ, s: '42-cake-three' } : { ...BASEQ, drops: k });
+        const big = { capture: '1', w: String(W), h: String(H), dpr: '1' };   // as qa/check-shared.mjs runs a host page at 1440p
+        const q = new URLSearchParams(k === 'cake' ? { ...BASEQ, ...big, s: '42-cake-three' } : { ...BASEQ, ...big, drops: k });
         const page = await chrome.openPage({ url: `${srv.base}/scene.html?${q}`, width: W, height: H, init: INIT, domains: ['Runtime'] });
+        // #wrap fullscreen, as qa/check-shared.mjs does on the box (its FULL style), so the canvas is the whole viewport
+        for (let i = 0; i < 50; i++) { if (await page.evaluate(`document.readyState === 'complete'`).catch(() => false)) break; await sleep(100); }
+        await page.evaluate(`(() => { const st = document.createElement('style'); st.textContent = '#wrap{width:100vw !important;height:100vh !important;aspect-ratio:auto !important;margin:0 !important}'; document.head.appendChild(st); })()`);
         await sleep(14000);
         const r = await page.evaluate(`(() => { const t = window.__tq; if (!t || !t.ext) return null; const m = t.ms.slice(-360), lv = t.live.slice(-360), s = m.slice().sort((a, b) => a - b);
           const c = document.querySelector('canvas'); return { n: s.length, p50: s[s.length >> 1], p95: s[Math.floor(s.length * 0.95)], max: s.at(-1), live: lv.reduce((a, b) => a + b, 0) / lv.length, canvas: [c.width, c.height] }; })()`);
@@ -150,7 +165,7 @@ async function main() {
       }
     } else if (args.includes('--light')) {
       srv = await serve(EXP, PORT);
-      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shifter43-light-'));
+      const tmp = tempDir('shifter43-light-');
       for (const k of ['0', '0.5', '1']) {
         const q = new URLSearchParams({ ...BASEQ, capture: '1', drops: k });
         const page = await chrome.openPage({ url: `${srv.base}/scene.html?${q}`, width: 960, height: 540, init: STEPPER, domains: ['Runtime'] });
@@ -169,11 +184,10 @@ async function main() {
         console.log(`droplets ${k}: worst clipped ${worstClip.toFixed(3)} %, mean luminance ${f2(lumSum / n)} %, brightest frame ${f2(lumMax)} % (${n} frames, beats 16 to 44)`);
         await page.close();
       }
-      fs.rmSync(tmp, { recursive: true, force: true });
     } else { console.error('usage: --counts | --jumps [--ref <commit>] [--hz n] | --start [--ref <commit>] | --gpu [--size WxH] | --light   [--port n] [--chrome path]'); process.exitCode = 2; }
   } finally {
     if (srv) srv.close();
-    if (wt) execFileSync('git', ['-C', ROOT, 'worktree', 'remove', '--force', wt]);
+    cleanUp();
     console.log(errs.length ? `page errors: ${errs.slice(0, 5).join(' | ')}` : 'no page errors');
     if (errs.length) process.exitCode = 1;
     await chrome.close();
