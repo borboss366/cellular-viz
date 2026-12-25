@@ -1,5 +1,6 @@
 #!/bin/sh
-# Update the QA runner: pull its clone, then stop the running runner and the viewer; systemd starts both again.
+# Update the QA runner: pull its clone, then stop the viewer and the running runner; systemd starts both again.
+# The runner also runs it by itself when it is idle and main moved (qa/runner/self-update.mjs, #517).
 # Run it INSIDE the runner's container (cv-runner), where the runner and viewer run; on the host it refuses.
 # Nothing else. From the host, the same way every time:
 #   podman exec --env-file ~/.config/cellular-viz-runner.env cv-runner sh <RUNNER_HOME>/qa/update-runner.sh
@@ -25,18 +26,20 @@ STATE=${STATE:-$HOME/.cache/cellular-viz-runner}
 
 git -C "$HOME_DIR" pull -q --ff-only
 echo "runner code: $(git -C "$HOME_DIR" log -1 --format='%h %s')"
-PID=$(cat "$STATE/runner.pid" 2>/dev/null || true)
-if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
-  kill -TERM "$PID"
-  echo "stopped runner $PID; systemd starts the new code within 30 s"
-else
-  echo "no runner running (service off?); qa/run-next.sh uses the new code"
-fi
-# the viewer (cellular-viz-viewer service) runs this clone's qa/serve.mjs: restart it so it picks up the pulled code
+# the viewer (cellular-viz-viewer service) runs this clone's qa/serve.mjs: restart it so it picks up the pulled code.
+# The viewer first, the runner last: when the runner runs this script itself (qa/runner/self-update.mjs, #517), it
+# exits on the TERM, and nothing of this script is left to do after it
 VPID=$(cat "$STATE/viewer.pid" 2>/dev/null || true)
 if [ -n "$VPID" ] && kill -0 "$VPID" 2>/dev/null && tr '\0' ' ' < "/proc/$VPID/cmdline" 2>/dev/null | grep -q 'qa/serve\.mjs'; then
   kill -TERM "$VPID"
   echo "stopped viewer $VPID; systemd starts it again within 5 s"
 else
   echo "no viewer service running (not installed yet?)"
+fi
+PID=$(cat "$STATE/runner.pid" 2>/dev/null || true)
+if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
+  kill -TERM "$PID"
+  echo "stopped runner $PID; systemd starts the new code within 30 s"
+else
+  echo "no runner running (service off?); qa/run-next.sh uses the new code"
 fi

@@ -59,13 +59,32 @@ runner's clone** on the box. That clone moves only when
 (`podman exec --env-file ~/.config/cellular-viz-runner.env cv-runner sh <RUNNER_HOME>/qa/update-runner.sh`):
 it pulls `main` and restarts the runner and the viewer.
 
+**Since #517's fix (25 Dec, the user's word) the runner runs it by
+itself** (`qa/runner/self-update.mjs`): when it is idle it fetches
+`main` every 10 minutes, and when `main` is ahead with a change under
+`qa/`, `experiments/` or `tools/`, it runs `update-runner.sh`. Never
+while a job is queued, running or waiting for the GPU, never during
+a test-pr run, never over someone's GPU lock; it holds the GPU lock
+itself while it updates. A failed update is logged and not tried again
+until the next commit on `main`. Every result comment names the
+runner commit that made it (`qa-ready`: its last line, "at runner
+`abc1234`"; `test-pr`: the "- runner:" line), and `qa/status.sh` shows
+the running commit and the last look at `main`.
+`RUNNER_SELF_UPDATE=0` in the env file switches it off. Running it by
+hand, as above, still works.
+
 Settings and private paths are in
 `~/.config/cellular-viz-runner.env` on the box, never in git.
 
 Other things on the box that are not ours to manage from the repo:
-WireGuard (the home VPN), ollama (it shares the one GPU: while a
-model is loaded, GPU runs wait and time-bound tests fail, as on
-8 Dec and 12 Dec).
+WireGuard (the home VPN), ollama (it shares the one GPU: a busy GPU is
+"GPU busy, will retry", never a FAIL, since 25 Dec (#144): the runner
+and test-pr wait for an idle GPU before they start, and a run that
+fails while the GPU is still busy afterwards, with its own browsers
+gone, is retried, not reported as a FAIL. The container cannot see
+the host's processes, so only `gpu_busy_percent` shows ollama. Before
+that, time-bound tests failed while a model was loaded, as on 8 and
+12 Dec).
 
 ### What still depends on Puggie
 
@@ -99,9 +118,11 @@ rules for touching the machine itself are in
 `docs/AGENT_MAC_BUILDERS.md`, "Working on the box".
 
 In short: the runner's code changes by pull request like any other
-code; a merged change to it reaches the box only when someone runs
-`update-runner`; and the machine is operated with a short list of
-commands, never by editing files on it.
+code; a merged change to it reaches the box when the runner updates
+itself (once it is idle and `main` has moved under `qa/`, `experiments/`
+or `tools/`, "What runs there" above) or when someone runs
+`update-runner` by hand; and the machine is operated with a short list
+of commands, never by editing files on it.
 
 ## What only Puggie knows: the hand-over
 
@@ -120,7 +141,7 @@ No script or timer does these:
 | VIZ dev | Merged a PR on the user's "Merge", pinned to the head sha the box tested (`PUT pulls/N/merge` with `sha`), then read `main` | On the user's word | Nothing merges. The runner merges only passing test-set scenes (below). |
 | VIZ dev | Opened "vehicle" PRs to test branches the box team did not own | Now and then | Those branches are not tested. |
 | QA box | Read the build events (below) and told Orchestrator the results | Every build | Nobody is told. The result comment on the PR is still posted. |
-| QA box | Ran `qa/update-runner.sh` after a runner change was merged | After each runner merge | The box keeps running the old runner code (see "What runs there"). |
+| QA box | Ran `qa/update-runner.sh` after a runner change was merged | After each runner merge | Since 25 Dec the runner does it itself when idle ("What runs there"); by hand only once to bring that code to the box, or with `RUNNER_SELF_UPDATE=0`. |
 | QA box | Pushed the report commits in `QA_HOME` with its fixed push | After builds | The commits stay on the box, not pushed (below). |
 | QA box | Started `conductor.sh` before a listening session | Each session | No conductor page on :8790. |
 | Orchestrator | Gave out the jobs and relayed the user's "Merge" | All the time | Nothing. The Mac builders now do this. |

@@ -26,9 +26,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import http from 'node:http';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { gpuGate, unlock as gpuUnlock, GPU, renderHolders, watchForeign, closeTail, jobEnv } from './gpu.mjs';
+import { gpuGate, unlock as gpuUnlock, tryLock as gpuTryLock, GPU, renderHolders, watchForeign, closeTail, jobEnv, busyAfter, atGate } from './gpu.mjs';
+import { lookAndUpdate, blockedBy } from './self-update.mjs';
 import { putJob, superseded, settleWaitMs } from './queue.mjs';
 import { loadFile, query as toQuery, readSets } from './experiment.mjs';
 import { historyEntry, commitPaths, reportFiles, buildDirs, messageFor } from './post.mjs';
@@ -41,7 +42,7 @@ import { settled } from './settle.mjs';
 import { defaultSwipe, swipeOnlyRaw, takeRequests } from './swipe.mjs';
 import { dailyConfig, dailyDue, dayOf } from './daily.mjs';
 import { emit, buildEvent } from './events.mjs';
-import { postResult, VIEWER_DEFAULT } from './pr-comment.mjs';
+import { postResult, VIEWER_DEFAULT, verdictOf } from './pr-comment.mjs';
 import { whyFailed } from '../../tools/catalogue-build.mjs';
 import { pagesTouched, sharedTarget, checkFor } from './touched.mjs';
 
@@ -72,6 +73,9 @@ const CFG = {
   sharedMin: Math.max(1, +env('SHARED_TIMEOUT_MIN', '12') || 12),
   audioDir: audioDir(flag('audio-dir', '')),   // QA_AUDIO_DIR: the real tracks (#95 truth (b)); never in git or a run folder
   events: env('QA_EVENTS_DIR', ''),            // build events for QA box's folder trigger (events.mjs); unset = none
+  selfUpdate: env('RUNNER_SELF_UPDATE', '1') !== '0',   // update-runner by itself when idle and main moved (self-update.mjs, #517)
+  selfUpdateMin: Math.max(1, +env('RUNNER_SELF_UPDATE_MIN', '10') || 10),
+  testPrLock: env('TEST_PR_LOCK', '/tmp/test-pr.lock'),
   once: argv.includes('--once'),
 };
 // experiment files re-run once a UTC day on main (daily.mjs): qa/runner/daily.json, the DAILY_* env keys override it
@@ -86,6 +90,12 @@ const STATE_FILE = path.join(CFG.state, 'state.json');
 const LOG_FILE = path.join(CFG.state, 'runner.log');
 const EXP_FILES = ['experiment.mjs', 'probes.mjs', 'gpu.mjs', 'exp-run.mjs', 'audio.mjs', 'audiocheck.mjs'];   // the measuring code: always this runner's own copy
 fs.mkdirSync(CFG.state, { recursive: true });
+// the runner's own clone (RUNNER_HOME) and the commit this process runs: every result comment names it (#517), so a
+// result is read knowing which runner code made it
+const RUNNER_HOME = path.resolve(here, '..', '..');
+const gitHome = args => execFileSync('git', ['-C', RUNNER_HOME, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+let RUNNER_AT = null;
+try { RUNNER_AT = gitHome(['rev-parse', 'HEAD']); } catch {}
 
 // ---------- log ----------
 function log(...a) {
@@ -102,7 +112,7 @@ const tail = n => { try { return fs.readFileSync(LOG_FILE, 'utf8').trimEnd().spl
 let state = { seen: {}, etag: null, queue: [], recent: [], expDone: {} };
 try { state = { ...state, ...JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')) }; } catch {}
 const save = () => { const t = STATE_FILE + '.tmp'; fs.writeFileSync(t, JSON.stringify(state, null, 1)); fs.renameSync(t, STATE_FILE); };
-const status = { started: new Date().toISOString(), lastPoll: null, lastError: null, rate: null, running: null, waiting: null };   // waiting: the job at the GPU gate (#144)
+const status = { started: new Date().toISOString(), lastPoll: null, lastError: null, rate: null, running: null, waiting: null, runnerAt: RUNNER_AT, selfUpdate: null };   // waiting: the job at the GPU gate (#144)
 
 // ---------- processes (no shell; argument arrays only) ----------
 let child = null;
@@ -667,7 +677,7 @@ async function postQaResult(rec, job) {
   let md = null;
   try { if (b.report) md = fs.readFileSync(path.join(CFG.qaHome, b.report), 'utf8'); } catch {}
   const r = await postResult({
-    b, md, viewer: CFG.viewer, log,
+    b, md, viewer: CFG.viewer, log, runner: RUNNER_AT,
     existing: async (pr, since) => ((await gh(`issues/${pr}/comments?per_page=100&since=${encodeURIComponent(since)}`)).data || []).map(c => ({ body: c.body, url: c.html_url })),
     post: async (pr, body) => JSON.parse(await must('gh', ['api', '--method', 'POST', `repos/${CFG.repo}/issues/${pr}/comments`, '-f', `body=${body}`])).html_url || null,
     head: async pr => ((await gh(`pulls/${pr}`)).data.head || {}).sha || null,
@@ -717,10 +727,9 @@ async function work() {
         status.waiting = { pr: job.pr, page: job.page, sha: job.sha.slice(0, 7), since: status.waiting && status.waiting.pr === job.pr && status.waiting.page === job.page ? status.waiting.since : new Date().toISOString(),
         busy: w.busy ?? null, holders: (w.holders || []).map(h => `${h.pid} ${h.comm}`), lock: w.lock || null };
       };
-      try { gate = await gpuGate({ what: `runner #${job.pr} ${job.page}`, log, shouldStop: () => stopping || gone(), onWait }); }
+      try { gate = await atGate(status, () => gpuGate({ what: `runner #${job.pr} ${job.page}`, log, shouldStop: () => stopping || gone(), onWait })); }
       finally { clearInterval(pollTimer); if (polling) await polling; }
       status.gpu = gate;
-      if (gate.ok) status.waiting = null;
       if (!stopping && gone()) {
         if (gate.ok) gpuUnlock();
         log(`#${job.pr} ${job.page} @${job.sha.slice(0, 7)} left the queue while waiting for the GPU (newer commit or label); next job`);
@@ -731,7 +740,7 @@ async function work() {
       const before = (state.recent || [])[0];
       // #144: a foreign render-node holder during the run makes it invalid: stop it, discard it, requeue (at most 2 times)
       const baseline = new Set(renderHolders().map(h => h.pid));
-      let contended = null, tail = null;
+      let contended = null, tail = null, busy = null;
       const stopWatch = watchForeign({ onForeign: hs => {
         contended = hs.map(h => `${h.pid} ${h.comm}`).join(', ');
         log(`GPU contended during #${job.pr} ${job.page}: ${contended}; stopping the run, it will be discarded`);
@@ -744,6 +753,9 @@ async function work() {
         // #144: the GPU is free only when this job's processes have let go of the render node
         try { tail = await closeTail({ baseline, log }); } catch (e) { log(`GPU tail: ${e.message}`); }
         if (tail) log(`GPU tail of #${job.pr} ${job.page}: ${tail.tailMs} ms${tail.killed.length ? `, killed ${tail.killed.join(', ')}` : ''}`);
+        // #144: with this job's processes gone, a GPU still busy is someone else's (ollama's model on the host: the
+        // container cannot see host processes, so watchForeign misses it; only the busy reading shows it)
+        if (job.kind !== 'swipe') { try { busy = await busyAfter(); } catch (e) { log(`GPU after the run: ${e.message}`); } }
         gpuUnlock();
       }
       const tr = trace; trace = null;
@@ -755,13 +767,22 @@ async function work() {
       }
       const rec = (state.recent || [])[0];
       const fresh = rec && rec !== before;
+      // a run that did not pass while the GPU was busy with someone else's work is not a FAIL: it is "GPU busy, will
+      // retry", discarded and queued again like a contended one (#144). A run that passed stands.
+      if (!contended && fresh && busy && busy.busy && job.kind !== 'swipe') {
+        const b = rec.id && latestBuilds().find(x => x.id === rec.id);
+        if (!b || verdictOf(b) !== 'PASS') { contended = `GPU busy after the run (${busy.readings.join(', ')} %), not this job's`; job.busyRetry = true; }
+      }
       if (fresh && job.kind !== 'swipe') gpuRow(rec, gate, tail, job, contended);   // a swipe-only job leaves the build's check.md alone
       if (contended && fresh && job.kind !== 'swipe') {
         job.requeues = (job.requeues || 0) + 1; job.contended = contended;
-        const again = job.requeues <= 2;
+        // a busy GPU never drops the job: it is retried, after the third try 30 min later (the gate also waits for idle)
+        const busyRetry = !!job.busyRetry, again = busyRetry || job.requeues <= 2;
+        if (busyRetry) { delete job.busyRetry; if (job.requeues > 2) job.after = Date.now() + 30 * 60e3; }
         try { if (rec.id) await builds('set', '--id', rec.id, '--status', again ? 'discarded' : 'contended', '--waiting', 'qa-box'); }
         catch (e) { log(`could not mark ${rec.id}: ${e.message}`); }
-        log(again ? `#${job.pr} ${job.page}: run discarded (GPU contended: ${contended}); requeued ${job.requeues}/2`
+        log(busyRetry ? `#${job.pr} ${job.page}: run discarded (${contended}); GPU busy, will retry (requeue ${job.requeues}${job.after ? ', in 30 min' : ''})`
+          : again ? `#${job.pr} ${job.page}: run discarded (GPU contended: ${contended}); requeued ${job.requeues}/2`
           : `#${job.pr} ${job.page}: GPU contended on 3 runs in a row (${contended}); not requeued, retry by hand`);
         if (!again) state.queue = state.queue.filter(j => j !== job);
         event(buildEvent('discarded', rec.id && latestBuilds().find(x => x.id === rec.id), job, { contended, requeues: job.requeues, requeued: again }));
@@ -779,9 +800,30 @@ async function work() {
     }
   } finally { working = false; }
 }
+// #517: when idle, look at main every RUNNER_SELF_UPDATE_MIN minutes and run update-runner.sh if it moved under the
+// watched paths (self-update.mjs has the guard); update-runner.sh stops this process, systemd starts the new code
+const selfMemo = {};
+let lastLook = 0;
+async function maybeSelfUpdate() {
+  if (CFG.once || stopping || Date.now() - lastLook < CFG.selfUpdateMin * 60e3) return;
+  lastLook = Date.now();
+  const guard = () => blockedBy({ queue: state.queue, running: status.running, waiting: status.waiting, gpuLock: GPU.lock, testPrLock: CFG.testPrLock });
+  if (guard()) return;   // not even a fetch while anything runs
+  try {
+    const r = await lookAndUpdate({
+      git: args => must('git', ['-C', RUNNER_HOME, ...args], { timeoutMs: 2 * 60e3 }),
+      guard, lock: () => gpuTryLock('runner self-update'), unlock: gpuUnlock,
+      update: () => run('sh', [path.join(RUNNER_HOME, 'qa', 'update-runner.sh')], { quiet: true, timeoutMs: 5 * 60e3 }),
+      memo: selfMemo, enabled: CFG.selfUpdate, log,
+    });
+    status.selfUpdate = { at: new Date().toISOString(), did: r.did, runner: r.head.slice(0, 7), main: r.main.slice(0, 7), files: r.files.length, why: r.why || null };
+    if (r.did !== 'none') log(`self-update: ${r.did}${r.why ? `: ${r.why}` : ''}${r.out ? ` · ${r.out.split('\n').join(' · ')}` : ''}`);
+  } catch (e) { status.selfUpdate = { at: new Date().toISOString(), did: 'error', why: e.message }; log(`self-update: ${e.message}`); }
+}
 async function tick() {
   try { await poll(); status.lastError = null; } catch (e) { status.lastError = e.message; log(`poll: ${e.message}`); }
   await work();
+  await maybeSelfUpdate();
   if (CFG.once) { server && server.close(); return; }
   if (!stopping) setTimeout(tick, CFG.poll * 1000);
 }
@@ -849,7 +891,7 @@ if (!CFG.once) {
   catch (e) { log(`could not write runner.env: ${e.message}`); }
 }
 if (!fs.existsSync(BUILDS_CLI)) log(`warning: ${BUILDS_CLI} not found; set QA_HOME to QA box's working copy`);
-log(`runner up: ${CFG.repo}, checks from ${CFG.checksRef}, authors ${CFG.authors.join(',')}, label ${CFG.label}, every ${CFG.poll} s, state ${CFG.state}, GPU idle ≤ ${GPU.idleMax} % (${GPU.file})`);
+log(`runner up at ${RUNNER_AT ? RUNNER_AT.slice(0, 7) : 'an unknown commit'}: ${CFG.repo}, checks from ${CFG.checksRef}, authors ${CFG.authors.join(',')}, label ${CFG.label}, every ${CFG.poll} s, state ${CFG.state}, GPU idle ≤ ${GPU.idleMax} % (${GPU.file})`);
 { const a = scanTracks(CFG.audioDir); log(`tracks (QA_AUDIO_DIR ${CFG.audioDir}): ${a.present.length}/4 present${a.missing.length ? `, missing ${a.missing.join(', ')} (their gates are skipped)` : ''}`); }
 if (state.queue.length) log(`resuming ${state.queue.length} queued build(s)`);
 // builds finished before settleBuild existed (e.g. viz-155-4, viz-159-1 on 1 Nov) still say "running": settle them once

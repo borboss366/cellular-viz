@@ -285,16 +285,18 @@ test('flowlab13 page: g 0 turns the beat terms off, g 3 doubles them at their ca
     P.frames(30); const log = P.G.startLog(); P.frames(120);
     return { P, log };
   };
-  // the display's kick: uKick is set right after uDye's sampler, then uHat (the display pass's first two uniform1f)
+  // the display's kick: uKick is set right after uDye's sampler, then uHat (the display pass's first two uniform1f).
+  // Since 25 Dec the display draws the kick on the obstacles' rims only and draws no hat (uHat is set, unused); the
+  // shader text is held by flow-lab-display.test.mjs
   const display = log => { const out = []; for (let i = 0; i < log.length - 2; i++) if (log[i][0] === 'uniform1i' && log[i + 1][0] === 'uniform1f' && log[i + 2][0] === 'uniform1f' && log[i + 3] && log[i + 3][0] === 'uniform1f' && log[i + 4] && log[i + 4][0] === 'uniform1f' && log[i + 5] && log[i + 5][0] === 'bindVertexArray' && log[i - 1] && log[i - 1][0] === 'bindTexture') out.push([log[i + 1][2], log[i + 2][2]]); return out; };
   for (const preset of ['kh', 'ink', 'vortex']) {
     const z = await kickU(preset, 0), one = await kickU(preset, 1), top = await kickU(preset, 3);
     assert.equal(z.P.qa.beat.g, 0); assert.equal(top.P.qa.beat.g, 3);
     const dz = display(z.log), d1 = display(one.log), d3 = display(top.log);
     assert.ok(d1.length >= 100 && dz.length === d1.length && d3.length === d1.length, `${preset}: display passes ${dz.length} ${d1.length}`);
-    assert.ok(dz.every(([k, h]) => k === 0 && h === 0), `${preset} g 0: no kick or hat in the display`);
-    assert.ok(d1.some(([k]) => k > 0.5), `${preset} g 1: the kick shows`);
-    d3.forEach(([k, h], i) => { assert.ok(Math.abs(k - 2 * d1[i][0]) < 1e-12 && Math.abs(h - 3 * d1[i][1]) < 1e-12, `${preset} g 3: kick ×2 (cap), hat ×3`); });
+    assert.ok(dz.every(([k, h]) => k === 0 && h === 0), `${preset} g 0: uKick and uHat 0`);
+    assert.ok(d1.some(([k]) => k > 0.5), `${preset} g 1: uKick reaches the display`);
+    d3.forEach(([k, h], i) => { assert.ok(Math.abs(k - 2 * d1[i][0]) < 1e-12 && Math.abs(h - 3 * d1[i][1]) < 1e-12, `${preset} g 3: uKick ×2 (cap), uHat ×3`); });
   }
   // kh's nudge: the velocity splats' values (uValue) are 0 at g 0 and twice g 1's at g 3
   const nudges = log => log.filter(c => c[0] === 'uniform3fv' && Array.isArray(c[2]) && c[2].length === 3 && c[2][0] === 0 && c[2][2] === 0).map(c => c[2][1]);

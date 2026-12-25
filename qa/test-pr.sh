@@ -38,6 +38,9 @@ NODE_LINE=${NODE_LINE:-no node on the PATH}
 REPO=borboss366/cellular-viz
 DIR=/tmp/test-pr
 HERE=$(cd "$(dirname "$0")" && pwd)   # the runner's own qa/ (RUNNER_HOME): flaky.mjs comes from here, never from the PR
+# which runner code made the result (#517): this clone's commit, named in every comment
+RUNNER_AT=$(git -C "$HERE/.." log -1 --format=%h 2>/dev/null)
+RUNNER_AT=${RUNNER_AT:-unknown}
 PR_FILE=${TEST_PR_FILE:-$HOME/.cache/cellular-viz-runner/test-pr}
 # the honest retry's count, one line per retried test (qa/runner/flaky.mjs; 3 in a week = a finding)
 FLAKY_LOG=${TEST_PR_FLAKY_LOG:-$HOME/.cache/cellular-viz-runner/flaky.tsv}
@@ -140,7 +143,7 @@ git -C "$DIR" checkout -q -f --detach "$SHA" && git -C "$DIR" clean -q -fdx
 echo "at $(git -C "$DIR" log -1 --format='%h %s')"
 cd "$DIR" || exit 2
 
-FAIL=0
+FAIL=0; BUSY=0; BUSY_NOW=""
 echo "== node --check qa/runner/*.mjs qa/*.mjs"
 CHECKED=0; SYNTAX_BAD=""; COUNTS=""; NOTOK=""; FLAKY=""; NFLAKY=0; FINDINGS=""; AGAIN_FAILED=""; RETRY=0
 SKIPLIST=""; SKIP_FROM_RETRY=0
@@ -165,8 +168,13 @@ if [ -z "$TESTS" ]; then
 elif ! gpu_lock "$PR"; then
   echo "test-pr: the GPU lock stayed busy for $GPU_WAIT_MIN min (held by: $(cat "$GPU_LOCK_FILE" 2>/dev/null)); nothing posted, the label stays for the next run"
   exit 2
+elif ! node "$HERE/runner/gpu-idle.mjs" wait "$GPU_WAIT_MIN"; then
+  # #144: a busy GPU (ollama's model on the host, 8, 9 and 12 Dec) made the time-bound browser tests fail. With the lock
+  # held, wait for it to go idle first; still busy after TEST_PR_GPU_WAIT_MIN: nothing posted, the label stays
+  echo "test-pr: GPU busy, will retry: it stayed busy for $GPU_WAIT_MIN min with the lock held; nothing posted, the label stays"
+  exit 2
 else
-  echo "GPU lock held for the test run ($GPU_LOCK_FILE)"
+  echo "GPU lock held for the test run ($GPU_LOCK_FILE), GPU idle"
   # TEAMS.md step 2: the unit tests run as before (node runs the files side by side), then the browser tests
   # (*-smoke.test.mjs) one file at a time, so no two headless browsers share the CPU (SwiftShader)
   UNIT=""; SMOKE=""
@@ -247,12 +255,19 @@ else
   else SKIPLIST=$(node "$HERE/runner/skips.mjs" list "$OUT" 2>/dev/null); fi
   while IFS="$(printf '\t')" read -r _ t; do rm -f "$t"; done < "$RETRIED"
   rm -f "$OUT" "$SPANS" "$RETRIED"
+  # #144: a failed run on a GPU that is still busy now, with every browser of this run gone, failed beside someone
+  # else's work (the container cannot see the host's processes; only the busy reading shows them). That is "GPU busy,
+  # will retry", never a FAIL: the comment says so and the label stays for the next run, which waits for idle first.
+  if [ $FAIL -ne 0 ] && [ -z "$SYNTAX_BAD" ]; then
+    if BUSY_NOW=$(node "$HERE/runner/gpu-idle.mjs" now); then :; else [ $? = 3 ] && BUSY=1; fi
+    echo "after the run: $BUSY_NOW"
+  fi
   gpu_unlock   # the retries above ran under the lock too; the test set's merge and the comment below need no GPU
   echo "GPU lock released"
 fi
 
 if [ $FAIL -eq 0 ] && [ -n "$FLAKY" ]; then RESULT="PASS ($NFLAKY flaky: $FLAKY)"
-elif [ $FAIL -eq 0 ]; then RESULT=PASS; else RESULT=FAIL; fi
+elif [ $FAIL -eq 0 ]; then RESULT=PASS; elif [ $BUSY = 1 ]; then RESULT="GPU busy, will retry"; else RESULT=FAIL; fi
 echo "$RESULT: PR #$PR"
 
 # ---- the test set (the user, 29 Nov): a scene PR that passed merges by itself, its scene into test-set.json ----------
@@ -330,6 +345,8 @@ BODY=$(mktemp)
   echo "- tests: ${COUNTS:-no totals, see the box output}"
   echo "- syntax: $CHECKED files checked with node --check$SYNTAX_BAD"
   echo "- node: $NODE_LINE"
+  echo "- runner: \`$RUNNER_AT\` (the box's qa/test-pr.sh and its helpers)"
+  if [ $BUSY = 1 ]; then echo "- the GPU was busy after the run, with this run's browsers gone ($BUSY_NOW): another client's work, so the failures below are not judged"; fi
   if [ -n "$SKIPPED" ]; then echo "- not run here (SKIP_TESTS, $SKIP_WHY):$SKIPPED"; fi
   if [ -n "$TS_LINE" ]; then echo "$TS_LINE"; fi
   if [ -n "$SKIPLIST" ]; then
@@ -354,7 +371,8 @@ BODY=$(mktemp)
     echo '```'
   fi
   echo
-  echo "qa/test-pr.sh on the box, $(date -u '+%Y-%m-%d %H:%M') UTC. The label runner-test comes off with this comment."
+  if [ $BUSY = 1 ]; then echo "qa/test-pr.sh on the box, $(date -u '+%Y-%m-%d %H:%M') UTC. The label runner-test stays: the next run waits for an idle GPU and tests again."
+  else echo "qa/test-pr.sh on the box, $(date -u '+%Y-%m-%d %H:%M') UTC. The label runner-test comes off with this comment."; fi
   echo '<!-- pi -->'
 } > "$BODY"
 if [ "${TEST_PR_POST:-1}" = 0 ]; then
@@ -366,7 +384,9 @@ else
   # failed silently (#342, 28 Nov: the comment posted, the label stayed; 'pr edit' also queries the retired Projects
   # classic API)
   NOW=$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha 2>/dev/null)
-  if [ "$NOW" != "$SHA" ]; then
+  if [ $BUSY = 1 ]; then
+    echo "label runner-test kept: GPU busy, will retry"
+  elif [ "$NOW" != "$SHA" ]; then
     echo "label runner-test kept: the head moved during the run (now ${NOW:-unknown}); the next run tests it"
   elif ERR=$(gh api -X DELETE "repos/$REPO/issues/$PR/labels/runner-test" 2>&1 >/dev/null); then echo "label runner-test removed from PR #$PR"
   else echo "test-pr: could not remove the label from PR #$PR: $(echo "$ERR" | head -n 2 | cut -c1-200)"; fi

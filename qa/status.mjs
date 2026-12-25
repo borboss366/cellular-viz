@@ -58,6 +58,10 @@ else {
   else {
     out.push(`runner /api/status ${st.code}: pid ${s.pid}, up since ${ago(s.started)}, last poll ${ago(s.lastPoll)}${s.lastError ? `, last error: ${short(s.lastError, 80)}` : ''}`);
     if (s.rate) out.push(`  GitHub rate: ${s.rate.remaining} left, resets ${s.rate.reset}`);
+    // #517: the commit the running runner was started on, and its last look at main (self-update.mjs)
+    out.push(`  runner code: ${s.runnerAt ? String(s.runnerAt).slice(0, 7) : 'not reported (a runner from before #517)'}`);
+    if (s.selfUpdate) out.push(`  self-update ${ago(s.selfUpdate.at)}: ${s.selfUpdate.did}${s.selfUpdate.main ? ` (runner ${s.selfUpdate.runner}, main ${s.selfUpdate.main}, ${s.selfUpdate.files} watched files)` : ''}${s.selfUpdate.why ? `: ${short(s.selfUpdate.why, 90)}` : ''}`);
+    if (s.waiting) out.push(`  GPU busy, will retry: #${s.waiting.pr} ${s.waiting.page} waits since ${ago(s.waiting.since)} (busy ${s.waiting.busy ?? '?'} %${s.waiting.lock ? `, lock ${short(s.waiting.lock, 60)}` : ''})`);
     out.push(`  now: ${s.running ? `${job(s.running)}${s.running.id ? ` (${s.running.id})` : ''}, started ${ago(s.running.started)}` : 'idle'}`);
     const q = s.queue || [];
     out.push(`  queue (${q.length}): ${q.length ? q.slice(0, 6).map(job).join(', ') + (q.length > 6 ? ', …' : '') : '-'}`);

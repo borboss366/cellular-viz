@@ -13,6 +13,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import * as S from '../../conduct-serve.mjs';
 import { heavyLock, SMOKE_TIMEOUT_MS } from './fixtures/heavy-lock.mjs';
+import { notTheBox } from './fixtures/box-only.mjs';
 const atEnd = [];
 after(async () => { for (const f of atEnd.splice(0).reverse()) { try { await f(); } catch {} } });
 
@@ -35,6 +36,7 @@ function headlessShell(fullExe) {
 }
 
 test('27 EQ calibrate on the shared clock in Chromium: no errors, locked, flashes on the beat, capture hides the panel, bars follow fake bands (box only)', { timeout: SMOKE_TIMEOUT_MS }, async t => {
+  { const why = notTheBox(); if (why) { t.skip(why); return; } }
   const home = qaHome();
   if (!home) { t.skip('no runner settings here (not the box)'); return; }
   let pw;
