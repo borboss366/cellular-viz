@@ -48,10 +48,15 @@ function shares(png) {
 // The pixels are read inside the page (the canvas the host draws on, right after the scene's frame), every 4th pixel
 // each way, each one a letter: o the tiger's orange, t any other warm colour (orange mixed with something), and the
 // rest by luma (. under 12, : under 40, - under 80, + above), so a leaf moving over a darker one changes letters too.
+// ms: how long the read held the page. A read waits until software WebGL has drawn every frame queued before it (an
+// async read through a pixel buffer waits just as long when its bytes are taken), so on a slow GPU it can hold the page
+// past the scene's clock-jump limit (2 s at 120 bpm); the scene then resets as if seeked (#595, #600).
 const SAMPLE = `new Promise(res => requestAnimationFrame(() => {
+  const t0 = performance.now();
   const c = document.getElementById('c'), g = c.getContext('webgl2'), w = g.drawingBufferWidth, h = g.drawingBufferHeight;
   const fb = g.getParameter(g.FRAMEBUFFER_BINDING); g.bindFramebuffer(g.FRAMEBUFFER, null);
   const px = new Uint8Array(w * h * 4); g.readPixels(0, 0, w, h, g.RGBA, g.UNSIGNED_BYTE, px); g.bindFramebuffer(g.FRAMEBUFFER, fb);
+  const ms = performance.now() - t0;
   let s = '', amber = 0;
   for (let y = 0; y < h; y += 4) for (let x = 0; x < w; x += 4) {
     const i = 4 * (y * w + x), r = px[i], gg = px[i + 1], b = px[i + 2];
@@ -59,15 +64,24 @@ const SAMPLE = `new Promise(res => requestAnimationFrame(() => {
     s += r > 150 && gg > 70 && gg < 170 && b < 90 ? 'o' : r > gg + 25 && r > 90 && b < 0.6 * r ? 't' : l < 12 ? '.' : l < 40 ? ':' : l < 80 ? '-' : '+';
     if (r > 200 && gg > 150 && gg < 215 && b < 110) amber++;
   }
-  res({ s, amber, n: s.length, part: window.__qa.tiger.part, q: window.__qa.tiger });
+  res({ s, amber, n: s.length, part: window.__qa.tiger.part, q: window.__qa.tiger, ms });
 }))`;
 const share = (s, ch) => [...s].filter(c => c === ch).length / s.length;
 // what the checks found: { name, ok, line } each; the caller prints or asserts them
 export async function clickChecks(page, base) {
   const out = [], say = (name, ok, line) => out.push({ name, ok, line });
+  // every read goes through sample(): the clock jumps each page's scene counted from its first read to its last (a
+  // jump at load, before the first read, is the clock's own start), and the longest a read held the page
+  const pages = []; let slowest = 0;
+  const sample = async () => {
+    const r = await page.evaluate(SAMPLE), p = pages[pages.length - 1];
+    if (p.first === null) p.first = r.q.jumps;
+    p.last = r.q.jumps; slowest = Math.max(slowest, r.ms);
+    return r;
+  };
   // a page is ready when three's programs have compiled (software WebGL on the box takes seconds), then 3 s more
   const open = async url => {
-    await page.goto(url);
+    await page.goto(url); pages.push({ first: null, last: null });
     for (let i = 0; i < 120 && !(await page.evaluate('!!(window.__qa && window.__qa.tiger && window.__qa.tiger.compiled)')); i++) await page.wait(500);
     await page.wait(3000);
   };
@@ -78,9 +92,9 @@ export async function clickChecks(page, base) {
   // tiger or leaf would make. Some of it hidden, some of it seen.
   const held = '&qaPhase=drop&wind=0&beatGain=0&rain=0&eyes=0';
   await open(`${BASE}${held}&qaLeaves=0`);
-  const A = await page.evaluate(SAMPLE);
+  const A = await sample();
   await open(`${BASE}${held}&qaClosed=1`);
-  const B = await page.evaluate(SAMPLE);
+  const B = await sample();
   let tiger = 0, seen = 0, hidden = 0, mixed = 0;
   for (let i = 0; i < A.s.length; i++) if (A.s[i] === 'o') { tiger++; if (B.s[i] === 'o') seen++; else if (B.s[i] === 't') mixed++; else hidden++; }
   say('the tiger alone is drawn', tiger > 0.01 * A.n, `tiger alone: ${(100 * tiger / A.n).toFixed(1)} % of the frame orange`);
@@ -90,28 +104,28 @@ export async function clickChecks(page, base) {
   say('no orange where the tiger is not', [...B.s].filter((c, i) => c === 'o' && A.s[i] !== 'o').length < 0.02 * tiger, 'orange only on the tiger');
   // 2. each button's visible result, pressed on the keyboard on the live page (no flank, eyes, rain, wind or push)
   await open(`${BASE}&tiger=0&eyes=0&rain=0&wind=0&beatGain=0`);
-  const e0 = await page.evaluate(SAMPLE);
+  const e0 = await sample();
   await page.key('x'); await page.wait(900);
-  const e1 = await page.evaluate(SAMPLE);
+  const e1 = await sample();
   say('X opens eyes', e0.amber === 0 && e1.amber > 20 && e1.q.triggerEyes === 1, `X: amber pixels ${e0.amber} -> ${e1.amber}`);
   // the share of samples whose letter changes over 1.5 s, with no press (no wind, no push; the leaves still close in
   // slowly as the metronome's level builds) and then with C pressed: parting moves a fifth of the frame more at least
   const diff = (a, b) => { let n = 0; for (let i = 0; i < a.s.length; i++) if (a.s[i] !== b.s[i]) n++; return n / a.s.length; };
   await page.wait(3000);
-  const k0 = await page.evaluate(SAMPLE); await page.wait(1500);
-  const c0 = await page.evaluate(SAMPLE);
+  const k0 = await sample(); await page.wait(1500);
+  const c0 = await sample();
   await page.key('c'); await page.wait(1500);
-  const c1 = await page.evaluate(SAMPLE);
+  const c1 = await sample();
   const still = diff(k0, c0), moved = diff(c0, c1);
   say('C parts the leaves', c1.part > 0.9 && c1.q.triggerParts === 1 && moved > still + 0.2,
     `C: part ${c0.part.toFixed(2)} -> ${c1.part.toFixed(2)}; ${(100 * moved).toFixed(1)} % of the frame changed (${(100 * still).toFixed(1)} % with no press)`);
   await page.wait(5000);
-  const z0 = await page.evaluate(SAMPLE);
+  const z0 = await sample();
   await page.key('z');
   const xy = q => `${q.heroX === null ? '-' : q.heroX.toFixed(1)}/${q.verseX === null ? '-' : q.verseX.toFixed(1)}`;
   let zMax = 0, zq = z0.q; const zTrail = [xy(z0.q)];
   for (let k = 0; k < 8; k++) {
-    await page.wait(1000); const z = await page.evaluate(SAMPLE);
+    await page.wait(1000); const z = await sample();
     zMax = Math.max(zMax, share(z.s, 'o')); zq = z.q; zTrail.push(xy(zq));
   }
   // the box's failing Z (#595) is not explained yet: the orange alone does not tell a press that never started a crossing
@@ -121,6 +135,11 @@ export async function clickChecks(page, base) {
   // as they were, and frames that stopped leave the frame count as it was
   say('Z sends the tiger across', share(z0.s, 'o') === 0 && zMax > 0.01 && zq.triggerCrossings === z0.q.triggerCrossings + 1,
     `Z: orange ${(100 * share(z0.s, 'o')).toFixed(1)} % -> up to ${(100 * zMax).toFixed(1)} %; crossings by the button ${z0.q.triggerCrossings} -> ${zq.triggerCrossings}, clock jumps ${z0.q.jumps} -> ${zq.jumps}; crossing/flank x at the press, then each second ${zTrail.join(' ')}; starts ${z0.q.crossStarts} -> ${zq.crossStarts}, flanks ${z0.q.passes} -> ${zq.passes}; presses logged ${z0.q.logged} -> ${zq.logged}, frames ${z0.q.frames} -> ${zq.frames}`);
+  // a stall past the scene's jump limit (4 beats) resets it as if seeked: any check after it reads a scene that started
+  // again, so the run must see none
+  const jumps = pages.reduce((n, p) => n + (p.first === null ? 0 : p.last - p.first), 0);
+  say('no clock jump while the checks read the scene', jumps === 0,
+    `clock jumps while reading: ${pages.map(p => p.first === null ? '-' : p.last - p.first).join(', ')} (one count a page); the page held at most ${slowest.toFixed(0)} ms by a read`);
   return out;
 }
 
