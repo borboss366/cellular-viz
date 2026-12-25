@@ -354,7 +354,7 @@ test('48 conventions & experiment file: vendored three r187 only, seeded, CONTRO
   assert.ok(!('48-carousel-cake' in ADAPTERS));
   assert.deepEqual(HOST.detail, [['renderScale', 0.25, 1, 0.5, 'real']]);
 
-  const expUrl = new URL('../../experiments/carbon48.json', import.meta.url);
+  const expUrl = new URL('../../experiments/612.json', import.meta.url);
   const { errors, exp } = loadFile(expUrl);
   assert.deepEqual(errors, []);
   assert.equal(exp.id, '48-carousel-cake');
