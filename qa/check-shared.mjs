@@ -35,7 +35,8 @@
 //    __qa.scales {soloScale ≥ 0.75, blendScale ≥ 0.5} and blendScale < soloScale is "scaled": solo 12/14 ms + 0 rAF
 //    frames > 20 ms, then (with __qa.setRenderScale) a second 60 s window at blendScale gated at 7/9. soloOnly: 14/16.
 //    rAF interval p99 and frames > 17.5 ms are reported; the pair gate waits for the #85 host (two modules in one context).
-// C) Beat light (#598, report-only: an ℹ️ row, "would fail" over the limit; hosted scenes, scene.html?s=…): one bar of the
+// C) Beat light (#598, report-only: an ℹ️ row, "would fail" over the limit; hosted scenes, scene.html?s=…, and the own
+//    pages the set files name; any other page gets the row "not measured: …"): one bar of the
 //    frame's mean L with ?beatGain=1 against ?beatGain=0, seed 1, on the stepped metronome clock (STEPPER) at 960x540,
 //    every frame read back; the largest gap in units of white, limit 0.03 (the skill's rule, section 4). Arithmetic and
 //    page driver in qa/beat-light.mjs, shared with the Mac's tools/beat-light.mjs. --only beat runs it alone; --beatBars N
@@ -347,18 +348,22 @@ if (only !== 'perf' && only !== 'beat') {
   }
 }
 // ---------- C) beat light (#598), report-only ----------
-if (pageName === 'scene.html' && new URLSearchParams(query).get('s') && (!only || only === 'beat')) {
+const beatWhyNot = BeatLight.whyNotMeasured(expDir, pageName, query);
+if (beatWhyNot && (!only || only === 'beat')) res.beatLight = { error: beatWhyNot };
+if (!beatWhyNot && (!only || only === 'beat')) {
   const blErrors = [];
   const openBeat = async q => {
     const p = await browser.newPage({ viewport: { width: BeatLight.W, height: BeatLight.H }, deviceScaleFactor: 1 });
     p.on('pageerror', e => blErrors.push(e.message));
     await p.addInitScript({ content: STEPPER });
     // not to 'load': under the stepped clock the page's timers wait for a step, so measureBar waits for the document
-    await p.goto(`http://127.0.0.1:${server.address().port}/scene.html?${q}`, { waitUntil: 'commit' });
+    await p.goto(`http://127.0.0.1:${server.address().port}/${pageName}?${q}`, { waitUntil: 'commit' });
     // every call under a time limit (BeatLight.timed: 30 s); a wait on node's own timer: the page's timers belong to the stepped clock
     return { evaluate: BeatLight.timed(expr => p.evaluate(expr)), sleep: ms => new Promise(r => setTimeout(r, ms)), close: () => p.close() };
   };
   // its own budget, so a slow row never runs into the deadline above: report-only must never turn the check red
+  // (on the box, 25 Dec, #608: 13 Flow Lab kh, the slowest scene on the Mac, took 29 s with 1 bar and 39 s with 2, so
+  // about 100 s with 8; the passes before it take about 5 min of the 11, which leaves this row its whole 4 min)
   const budget = Math.max(0, Math.min(4 * 60e3, +arg('deadlineMin', 11) * 60e3 - (Date.now() - T_START) - 90e3));
   // out of time: the row says so, and the abort stops the measurement at its next step (the browser closes below)
   const stop = new AbortController();

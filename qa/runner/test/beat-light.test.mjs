@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import { compare, row, verdictOf, beatQuery, whereInBar, measureBar, LIMIT, FRAMES_PER_BEAT, LEAD_BEATS, NAME } from '../../beat-light.mjs';
 import { parseArgs, setEntries, extraScenes, table } from '../../../tools/beat-light.mjs';
 import { wouldFailRows } from '../pr-comment.mjs';
-import { beatLight, timed } from '../../beat-light.mjs';
+import { beatLight, timed, whyNotMeasured } from '../../beat-light.mjs';
+import { fileURLToPath } from 'node:url';
 
 const START = 16;
 // a load's frames from LEAD_BEATS before the bar to its end, L from f(beat in the bar)
@@ -16,7 +17,7 @@ const load = (f, start = START, bars = 1) => {
   return { start, frames };
 };
 // a clean control: the scene repeats, so the row stands on the one bar
-const rep = c => ({ ...c, noise: { gap: 0, gapY: 0, shape: 0 } });
+const rep = c => ({ ...c, noise: { gap: 0, gapY: 0, foldGap: 0, shape: 0 } });
 const flat = () => 0.2;
 // a flash on every beat: +a for the 6 frames from each beat
 const pump = a => b => 0.2 + ((b >= 0 && (b % 1) < 6 / FRAMES_PER_BEAT - 1e-9) ? a : 0);
@@ -98,25 +99,37 @@ test('beat light: the display-luma gap is measured beside L, and does not set th
   assert.match(row(rep(c)).detail, /display luma Y′ gap 0\.100 at beat 2\.00/);
 });
 
+// 8 bars; the noise: a different level in every bar of each load (a simulation's drift), the same in no two bars or
+// loads, and of mean 0 over the 8 bars (a whole turn of the sine), so the fold averages it away exactly
+const drift = (seed, b) => 0.1 * Math.sin(seed * 7.3 + Math.floor(b / 4) * 2 * Math.PI / 8);
+const noisy = (seed, beat, lift = 0) => load(b => 0.2 + drift(seed, b) + lift + (beat ? pump(0.05)(b % 4) - 0.2 : 0), START, 8);
+
 test('beat light: a scene that does not repeat is judged on the fold, the beat kept and the noise averaged away', () => {
-  // 8 bars; the noise: a different level in every bar of each load (a simulation's drift), the same in no two
-  const noisy = (seed, beat) => load(b => 0.2 + 0.1 * Math.sin(seed * 7.3 + Math.floor(b / 4) * 2.1) + (beat ? pump(0.05)(b % 4) - 0.2 : 0), START, 8);
   const c = compare(noisy(1, true), noisy(2, false));
   assert.equal(c.fold.bars, 8);
-  const pumpShape = 0.05 - 0.05 * 6 / 30;   // the pump less its own mean over the bar
-  const noNoise = compare(load(pump(0.05), START, 8), load(flat, START, 8));
-  assert.ok(Math.abs(noNoise.fold.shape - pumpShape) < 1e-12);
-  const v = verdictOf({ ...c, noise: { gap: 0.2, gapY: 0.2, shape: 0.004 } });
-  assert.equal(v.kind, 'folded'); assert.equal(v.noise, 0.004);
-  assert.ok(Math.abs(c.fold.shape - pumpShape) < 0.02, `the fold keeps the pump (${c.fold.shape})`);
-  const r = row({ ...c, noise: { gap: 0.2, gapY: 0.2, shape: 0.004 } });
-  assert.match(r.detail, /not repeatable load to load \(control's one-bar gap 0\.200\): folded over 8 bars/);
+  assert.ok(c.gap > LIMIT, `one bar is the noise (${c.gap})`);
+  assert.ok(Math.abs(c.fold.gap - 0.05) < 1e-9, `the fold keeps the pump (${c.fold.gap})`);
+  assert.ok(Math.abs(c.fold.shape - (0.05 - 0.05 * 6 / 30)) < 1e-9, 'the swing: the pump less its own mean over the bar');
+  const noise = { gap: 0.2, gapY: 0.2, foldGap: 0.004, shape: 0.004 };
+  const v = verdictOf({ ...c, noise });
+  assert.equal(v.kind, 'folded'); assert.equal(v.value, c.fold.gap); assert.equal(v.noise, 0.004); assert.equal(whereInBar(v.at), '1.00');
+  const r = row({ ...c, noise });
+  assert.match(r.detail, /not repeatable load to load \(control's one-bar gap 0\.200\): folded over 8 bars, gap 0\.050 at beat 1\.00 \(control's 0\.004\), its bar-locked swing 0\.040/);
   assert.equal(r.over, true);
   assert.match(row(c).detail, /^inconclusive: no control: folded/); assert.equal(row(c).over, null);
-  const loud = row({ ...c, noise: { gap: 0.2, gapY: 0.2, shape: 0.05 } });
+  const loud = row({ ...c, noise: { ...noise, foldGap: 0.05 } });
   assert.equal(loud.kind, 'inconclusive'); assert.equal(loud.over, null); assert.doesNotMatch(loud.detail, /would fail/);
-  // no beat at all, only the noise: the fold's shape is near zero, under the limit
-  assert.ok(compare(noisy(1, false), noisy(2, false)).fold.shape < LIMIT);
+  // a run saved before the control kept its folded gap: inconclusive, not judged on a number it never had
+  assert.equal(verdictOf({ ...c, noise: { gap: 0.2, gapY: 0.2, shape: 0.004 } }).kind, 'inconclusive');
+  // no beat at all, only the noise: the fold is flat
+  assert.ok(compare(noisy(1, false), noisy(2, false)).fold.gap < 1e-9);
+});
+
+test('beat light: an even lift of the whole frame on the beat shows in a scene that does not repeat', () => {
+  const c = compare(noisy(1, false, 0.04), noisy(2, false));
+  assert.ok(c.fold.shape < 1e-9, 'no swing: the lift is even');
+  const r = row({ ...c, noise: { gap: 0.2, gapY: 0.2, foldGap: 0.004, shape: 0.004 } });
+  assert.equal(r.kind, 'folded'); assert.ok(Math.abs(r.value - 0.04) < 1e-9); assert.equal(r.over, true);
 });
 
 // a stand-in page for measureBar: each STEP expression moves `frames` on by its n; beats(frames) is the page's clock;
@@ -177,4 +190,15 @@ test('beat light: a stop during the control load is a stopped run, not a missing
   const r = await beatLight(open, 's=99-test', { signal: stop.signal, bars: 1 });
   assert.equal(opened, 3);
   assert.match(r.error, /^stopped/);
+});
+
+test('beat light: the box measures the hosted scenes and the own pages the sets name, and says why for any other', () => {
+  const exp = fileURLToPath(new URL('../../../experiments', import.meta.url));
+  assert.equal(whyNotMeasured(exp, 'scene.html', 's=26-lattice-gas'), null);
+  for (const p of ['24-paint-pour.html', '11-riemann-show.html', '27-eq-calibrate.html']) assert.equal(whyNotMeasured(exp, p, ''), null, p);
+  assert.match(whyNotMeasured(exp, 'scene.html', ''), /without \?s=/);
+  assert.match(whyNotMeasured(exp, '01-gray-scott.html', ''), /^own page, in neither set/);
+  // the row it gives: not measured, report-only
+  const r = row({ error: whyNotMeasured(exp, '01-gray-scott.html', '') });
+  assert.equal(r.pass, null); assert.match(r.detail, /^not measured: own page, in neither set/);
 });

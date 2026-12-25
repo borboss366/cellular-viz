@@ -5,7 +5,7 @@
 // decides (#598): no run fails on it.
 //
 // One source for both users of the row, so the box and the Mac do the same arithmetic on the same frames:
-//   qa/check-shared.mjs   the row on the box, for every hosted scene (Playwright, the 780M)
+//   qa/check-shared.mjs   the row on the box, for every hosted scene and every own page in a set file (Playwright, the 780M)
 //   tools/beat-light.mjs  the Mac tool and the audit of both sets (its own muted headless Chrome, ANGLE on Metal)
 // Each opens the page itself and hands measureBar() an evaluate(expr) that runs an expression in the page. The page
 // runs on the stepped clock (STEPPER, qa/runner/test/flow-lab-proof-lib.mjs: performance.now, timers, rAF and the
@@ -16,15 +16,19 @@
 // hits. The host's metronome pattern (experiments/host/options.js) has a kick on every beat and the snare on beats 2
 // and 4, so "kick" is beats 1 and 3 (the kick alone) and "kick + snare" beats 2 and 4. And the beat-on curve's own
 // range over the bar: a scene that ignores ?beatGain shows no gap however much it pumps, but its range does not.
-// A scene that is not the same from load to load (06 Lenia Effects: two beat-on loads differ by 0.27 of white in one
-// bar; a simulation whose start lands with a compile on the wall clock) makes the one-bar gap its own noise. So each
-// run has a control, a second beat-on load: when it repeats (one-bar gap within NOISE_OK) the row stands on the one bar,
-// the rule's own test; when it does not, on the fold: BARS bars laid on one, each curve's own mean taken off, so what is
-// left is the light locked to the bar (verdictOf).
+// A scene that is not the same from load to load (06 Lenia Effects: two beat-on loads differed by 0.35 of white in one
+// bar in the audit's run of 25 Dec, #608; a simulation whose start lands with a compile on the wall clock) makes the
+// one-bar gap its own noise. So each run has a control, a second beat-on load: when it repeats (one-bar gap within
+// NOISE_OK) the row stands on the one bar, the rule's own test; when it does not, on the fold: BARS bars laid on one,
+// beat on against beat off, the level kept (a hit may not raise the frame's overall level either), judged against the
+// control's own folded gap (verdictOf). Beside it the fold's swing: each curve's own mean taken off, the light locked
+// to the bar.
 // Last, the same gap in display brightness (Y′: Rec. 601 luma of the sRGB values, 0..1), beside the rule's linear L:
 // in linear light a dark scene's whole-frame pump is a small number (06 Lenia Effects: L 0.013 to 0.04 on the snare,
 // under 0.03, while its display luma moves by about 0.1). The limit is on L; Y′ is shown for the user's decision.
 
+import fs from 'node:fs';
+import path from 'node:path';
 export const LIMIT = 0.03;
 export const BPM = 120, FRAMES_PER_BEAT = 30, BEATS_PER_BAR = 4;
 export const STEP_FRAMES = 6;          // 100 ms at 60 frames a second
@@ -75,6 +79,18 @@ const UP = `!!(window.__flowStep && document.readyState === 'complete' && window
 export const timed = (evaluate, ms = 30000) => expr => { let timer;
   const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error(`the page did not answer in ${ms / 1000} s`)), ms); });
   return Promise.race([evaluate(expr), late]).finally(() => clearTimeout(timer)); };
+/**
+ * Whether check-shared measures this page: a hosted scene (scene.html?s=…) or an own page that set.json or
+ * test-set.json names (24, 11 and 27 in the show set). -> null (measure it) or why not, printed as the row
+ * ("not measured: …"): no page is skipped without a word.
+ */
+export function whyNotMeasured(expDir, page, query) {
+  if (page === 'scene.html') return new URLSearchParams(query).get('s') ? null : 'scene.html without ?s=';
+  const inSets = ['set.json', 'test-set.json'].some(f => {
+    try { return JSON.parse(fs.readFileSync(path.join(expDir, f), 'utf8')).scenes.some(s => s.page === page); } catch { return false; }
+  });
+  return inSets ? null : 'own page, in neither set (the row measures the hosted scenes and the sets\' scenes)';
+}
 const beatsOf = st => (st.beats !== null ? st.beats : st.frames / FRAMES_PER_BEAT);
 
 /**
@@ -185,15 +201,17 @@ export const whereInBar = at => (at === null || at === undefined ? '–' : (1 + 
 
 /**
  * Which number the row stands on. Repeatable (the control, beat on twice, within NOISE_OK on the one bar): the
- * one-bar gap, the rule's own test. Not repeatable (or no control): the folded shape, with the control's own folded
- * shape beside it as its noise, when that is within NOISE_OK too; else inconclusive (the scene differs from load to load
- * more than the fold over BARS bars averages away: read its code). -> { kind: 'one bar' | 'folded' | 'inconclusive', value, at, noise }
+ * one-bar gap, the rule's own test. Not repeatable (or no control): the folded gap, which keeps the level (an even
+ * whole-frame lift on the beat stays in it), with the control's own folded gap beside it as its noise, when that is
+ * within NOISE_OK too; else inconclusive (the scene differs from load to load more than the fold over BARS bars
+ * averages away: read its code). -> { kind: 'one bar' | 'folded' | 'inconclusive', value, at, noise }
  */
 export function verdictOf(c) {
   const k = c.noise && !c.noise.error ? c.noise : null;
   if (k && k.gap <= NOISE_OK) return { kind: 'one bar', value: c.gap, at: c.at, noise: k.gap };
-  if (k && k.shape <= NOISE_OK) return { kind: 'folded', value: c.fold.shape, at: c.fold.shapeAt, noise: k.shape };
-  return { kind: 'inconclusive', value: c.fold.shape, at: c.fold.shapeAt, noise: k ? k.shape : null };
+  const kf = k && typeof k.foldGap === 'number' ? k.foldGap : null;   // a run saved before 25 Dec has none
+  if (kf !== null && kf <= NOISE_OK) return { kind: 'folded', value: c.fold.gap, at: c.fold.at, noise: kf };
+  return { kind: 'inconclusive', value: c.fold.gap, at: c.fold.at, noise: kf };
 }
 
 /** the row: { name, pass: null (report-only), detail, over } from compare()'s result, or an error text */
@@ -204,7 +222,7 @@ export function row(c) {
   const detail = `${over ? `would fail · over ${LIMIT} · ` : ''}`
     + (v.kind === 'one bar'
       ? `one bar: largest gap ${c.gap.toFixed(3)} at beat ${whereInBar(c.at)} (${c.sign > 0 ? 'on brighter' : c.sign < 0 ? 'on darker' : 'equal'}), repeatable (control ${k.gap.toFixed(3)})`
-      : `${v.kind === 'inconclusive' ? 'inconclusive: ' : ''}${k && !k.error ? `not repeatable load to load (control's one-bar gap ${k.gap.toFixed(3)})` : 'no control'}: folded over ${c.fold.bars} bars, the bar-locked swing gap ${c.fold.shape.toFixed(3)} at beat ${whereInBar(c.fold.shapeAt)}${v.noise !== null ? ` (control's ${v.noise.toFixed(3)})` : ''}; one bar ${c.gap.toFixed(3)}`)
+      : `${v.kind === 'inconclusive' ? 'inconclusive: ' : ''}${k && !k.error ? `not repeatable load to load (control's one-bar gap ${k.gap.toFixed(3)})` : 'no control'}: folded over ${c.fold.bars} bars, gap ${c.fold.gap.toFixed(3)} at beat ${whereInBar(c.fold.at)}${v.noise !== null ? ` (control's ${v.noise.toFixed(3)})` : ''}, its bar-locked swing ${c.fold.shape.toFixed(3)}; one bar ${c.gap.toFixed(3)}`)
     + ` · step in 100 ms, on minus off: kick ${signed3(c.kick)}, kick + snare ${signed3(c.kickSnare)}`
     + ` · display luma Y′ gap ${c.gapY.toFixed(3)} at beat ${whereInBar(c.atY)}`
     + ` · mean L on ${c.meanOn.toFixed(3)} / off ${c.meanOff.toFixed(3)}, beat-on range ${c.rangeOn.toFixed(3)}`;
@@ -233,7 +251,7 @@ export async function beatLight(open, query, { control = true, bars = BARS, sign
     const again = await one(1, on.start);
     if (again.error === STOPPED) return { error: STOPPED };   // stopped, like the other loads: not a missing control
     const k = again.error ? again : compare(on, again);
-    noise = k.error ? { error: k.error } : { gap: k.gap, gapY: k.gapY, shape: k.fold.shape };
+    noise = k.error ? { error: k.error } : { gap: k.gap, gapY: k.gapY, foldGap: k.fold.gap, shape: k.fold.shape };
   }
   return { ...c, noise, start: on.start, beatsFromPage: on.beatsFromPage, curves: { on: on.frames.map(f => [f.beats, f.L, f.Y]), off: off.frames.map(f => [f.beats, f.L, f.Y]) } };
 }

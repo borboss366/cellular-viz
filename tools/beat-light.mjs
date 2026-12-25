@@ -68,13 +68,13 @@ export function parseArgs(argv) {
 
 /** the audit's markdown table from the results ([{ label, set, result }]) */
 export function table(results) {
-  const lines = [`| scene | set | counts | gap (L) | at beat | control | one-bar gap | Y′ one-bar gap | folded swing gap (8 bars) | kick step | kick + snare step | mean L on / off | beat-on range |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|`];
+  const lines = [`| scene | set | counts | gap (L) | at beat | control | one-bar gap | Y′ one-bar gap | folded gap (8 bars) | folded swing gap (8 bars) | kick step | kick + snare step | mean L on / off | beat-on range |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|`];
   for (const x of results) {
     const r = x.result;
-    if (r.error) { lines.push(`| ${x.label} | ${x.set} | not measured: ${r.error} | | | | | | | | | | |`); continue; }
+    if (r.error) { lines.push(`| ${x.label} | ${x.set} | not measured: ${r.error} | | | | | | | | | | | |`); continue; }
     const v = verdictOf(r);
     lines.push(`| ${x.label} | ${x.set} | ${v.kind === 'one bar' ? 'one bar' : `${v.kind}, folded ${r.fold.bars} bars`} | ${v.value.toFixed(3)}${v.kind !== 'inconclusive' && v.value > LIMIT ? ' ⚠️' : ''} | ${whereInBar(v.at)} | ${v.noise === null ? '–' : v.noise.toFixed(3)}`
-      + ` | ${r.gap.toFixed(3)} | ${r.gapY.toFixed(3)} | ${r.fold.shape.toFixed(3)} at ${whereInBar(r.fold.shapeAt)} | ${signed3(r.kick)} | ${signed3(r.kickSnare)} | ${r.meanOn.toFixed(3)} / ${r.meanOff.toFixed(3)} | ${r.rangeOn.toFixed(3)} |`);
+      + ` | ${r.gap.toFixed(3)} | ${r.gapY.toFixed(3)} | ${r.fold.gap.toFixed(3)} at ${whereInBar(r.fold.at)} | ${r.fold.shape.toFixed(3)} at ${whereInBar(r.fold.shapeAt)} | ${signed3(r.kick)} | ${signed3(r.kickSnare)} | ${r.meanOn.toFixed(3)} / ${r.meanOff.toFixed(3)} | ${r.rangeOn.toFixed(3)} |`);
   }
   return lines.join('\n');
 }
