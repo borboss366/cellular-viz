@@ -25,9 +25,10 @@ import {
   WebGLRenderer, WebGLRenderTarget, WebGLArrayRenderTarget, Scene, PerspectiveCamera, OrthographicCamera, Mesh, Points,
   BufferGeometry, Float32BufferAttribute, PlaneGeometry, InstancedBufferGeometry, InstancedBufferAttribute, BoxGeometry, SphereGeometry,
   MeshPhysicalMaterial, MeshDepthMaterial, MeshBasicMaterial, ShaderMaterial, DirectionalLight, HemisphereLight, PMREMGenerator,
-  Color, Vector2, Vector3, Vector4, ACESFilmicToneMapping, NoToneMapping, SRGBColorSpace, NoColorSpace, PCFShadowMap, RGBADepthPacking, HalfFloatType,
-  UnsignedByteType, AdditiveBlending, FrontSide, DoubleSide, BackSide, RGBAFormat, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, DynamicDrawUsage, REVISION,
+  Color, Vector2, Vector3, Vector4, ACESFilmicToneMapping, NoToneMapping, SRGBColorSpace, NoColorSpace, PCFShadowMap, RGBADepthPacking,
+  AdditiveBlending, FrontSide, DoubleSide, BackSide, RGBAFormat, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, DynamicDrawUsage, REVISION,
 } from './vendor/three.module.js';
+import { trackGL, targetComplete, makeTargets as kitTargets, floatTargets, compileGuard, FINAL_VS, HASH12, DITHER } from './host/three-kit.js';
 import * as M from './43-shape-shifter-three-math.mjs';
 
 export { M };
@@ -211,8 +212,6 @@ export function skinGeometry() {
 }
 
 // ---------------------------------------------------------------- the textures: tiles that wrap, made on the GPU
-const QUAD_VS = `varying vec2 vUv;
-void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 // out: height, its slope along u and v (half = flat), mask
 const TILE_FS = `uniform int uKind, uZero;
 uniform float uSeed;
@@ -356,7 +355,6 @@ vec3 dropAt(vec3 v, float r) {
 const DROP_FRAG = SKIN_FRAG.replace('varying vec3 vP;\nvarying float vBad;\n', '');
 
 // ---------------------------------------------------------------- the room and the last pass
-const NOISE = `float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }`;
 const ROOM_VS = `varying vec3 vD;
 void main() { vD = position; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); gl_Position.z = gl_Position.w * 0.99999; }`;
 // the studio's far wall, all round: slow broad folds of light, brighter low behind the shape
@@ -400,45 +398,22 @@ void main() {
 const FINAL_FS = `uniform sampler2D tScene, tGlow;
 uniform float uFade, uFrame;
 varying vec2 vUv;
-${NOISE}
+${HASH12}
 void main() {
   vec3 c = texture2D(tScene, vUv).rgb + texture2D(tGlow, vUv).rgb * 0.26;
   c *= mix(1.0, 0.0, smoothstep(0.5, 1.0, length(vUv - 0.5) * 1.42));   // the corners (d = 1) go to true black, as 42's
   gl_FragColor = vec4(c * uFade, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
-  gl_FragColor.rgb = max(gl_FragColor.rgb + (hash12(gl_FragCoord.xy + fract(uFrame * 0.618) * 97.0) - 0.5) / 255.0, 0.0);
+  gl_FragColor.rgb = max(gl_FragColor.rgb + ${DITHER}, 0.0);
 }`;
 
-// Every GL object three makes on the host's context, so dispose can free them all: renderer.dispose() leaves WebGLState's
-// four empty textures, its three scratch framebuffers and the shaders of programs that were compiled but never drawn
-// with (found by the node test's stand-in context). The create/delete methods are shadowed on this context instance
-// only while the scene lives (objects are made rarely, so it costs nothing per frame) and restored in release().
-const GL_KINDS = ['Texture', 'Framebuffer', 'Renderbuffer', 'Buffer', 'VertexArray', 'Shader', 'Program', 'Query', 'Sampler', 'TransformFeedback'];
-export function trackGL(gl) {
-  const made = new Map(), own = [];
-  for (const kind of GL_KINDS) {
-    const c = 'create' + kind, d = 'delete' + kind;
-    if (typeof gl[c] !== 'function' || typeof gl[d] !== 'function') continue;
-    const oc = gl[c], od = gl[d], hadC = Object.prototype.hasOwnProperty.call(gl, c), hadD = Object.prototype.hasOwnProperty.call(gl, d);
-    gl[c] = function (...a) { const o = oc.apply(gl, a); if (o) made.set(o, od); return o; };
-    gl[d] = function (o) { made.delete(o); return od.call(gl, o); };
-    own.push([c, oc, hadC], [d, od, hadD]);
-  }
-  return {
-    get live() { return made.size; },
-    release() {
-      for (const [o, del] of made) del.call(gl, o);
-      const n = made.size; made.clear();
-      for (const [k, orig, had] of own) { if (had) gl[k] = orig; else delete gl[k]; }
-      return n;
-    },
-  };
-}
+// the GL tracker (frees what renderer.dispose() leaves on the context): host/three-kit.js
+export { trackGL };
 
 export function createScene() {
-  let gl = null, R3 = null, W = 0, H_ = 0, scale = 0.5, target = null, glow = [], targetScale = 0, floatOk = false, tilesFloat = false, ready = false, readyAt = null, B = null, frames = 0, failed = null, tracked = null, leftAtDispose = 0, generation = 0;
-  const step = M.createStepper();
+  let gl = null, R3 = null, W = 0, H_ = 0, scale = 0.5, target = null, glow = [], targetScale = 0, floatOk = false, tilesFloat = false, ready = false, readyAt = null, B = null, frames = 0, failed = null, tracked = null, leftAtDispose = 0;
+  const step = M.createStepper(), guard = compileGuard();
   const qa = { load: null, view: null, metrics: {}, triggerLog: [], triggerEnv: TRIGGERS.map(() => 0) };
 
   function build(seed) {
@@ -450,20 +425,20 @@ export function createScene() {
     };
     const quadGeo = keep(new PlaneGeometry(2, 2)), cam2 = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
     const pass = (fs, uniforms) => {
-      const mat = keep(new ShaderMaterial({ vertexShader: QUAD_VS, fragmentShader: fs, uniforms, depthTest: false, depthWrite: false })), s = new Scene(), q = new Mesh(quadGeo, mat);
+      const mat = keep(new ShaderMaterial({ vertexShader: FINAL_VS, fragmentShader: fs, uniforms, depthTest: false, depthWrite: false })), s = new Scene(), q = new Mesh(quadGeo, mat);
       q.frustumCulled = false; s.add(q); return { scene: s, mat, u: uniforms };
     };
     // the textures, once, in the type the scene's targets settled on (start() makes them first). An incomplete half-float
-    // array falls back to 8 bits on its own, leaving the targets as they are; 8 bits failing too is loud
+    // array falls back to 8 bits on its own (host/three-kit.js), leaving the targets as they are; 8 bits failing too is loud
     const makeTiles = type => {
       const t = new WebGLArrayRenderTarget(TILE, TILE, M.SKINS.length, { type, format: RGBAFormat, depthBuffer: false, generateMipmaps: false });
       Object.assign(t.texture, { wrapS: RepeatWrapping, wrapT: RepeatWrapping, magFilter: LinearFilter, minFilter: LinearMipmapLinearFilter, generateMipmaps: true, colorSpace: NoColorSpace, anisotropy: Math.min(8, R3.capabilities.getMaxAnisotropy()) });
       return t;
     };
-    let tiles = keep(makeTiles(floatOk ? HalfFloatType : UnsignedByteType)), tilesOk = complete(tiles);
-    if (!tilesOk && tiles.texture.type === HalfFloatType) { tiles.dispose(); tiles = keep(makeTiles(UnsignedByteType)); tilesOk = complete(tiles); }
-    if (!tilesOk) throw new Error(`43 shape shifter three: the ${TILE}x${TILE} 8-bit texture target is incomplete or was not made`);
-    tilesFloat = tiles.texture.type === HalfFloatType;
+    let tiles = null;
+    const tilesMade = kitTargets(R3, gl, floatOk, type => [tiles = keep(makeTiles(type))], () => tiles.dispose());
+    if (!tilesMade) throw new Error(`43 shape shifter three: the ${TILE}x${TILE} 8-bit texture target is incomplete or was not made`);
+    tilesFloat = tilesMade.float;
     const tilePass = pass(TILE_FS.replaceAll('PI', '3.14159265'), { uKind: { value: 0 }, uZero: { value: 0 }, uSeed: { value: seed % 97 } });
     for (let i = 0; i < M.SKINS.length; i++) { tilePass.u.uKind.value = i; R3.setRenderTarget(tiles, i); R3.render(tilePass.scene, cam2); }
     R3.setRenderTarget(null);
@@ -560,7 +535,7 @@ export function createScene() {
       put(new PlaneGeometry(w, h), new MeshBasicMaterial({ color: new Color(...c), side: DoubleSide }), p);
     const envRT = keep(pm.fromScene(env, 0.02));
     for (const o of tmp) { o.geometry.dispose(); o.material.dispose(); }
-    pm.dispose(); if (complete(envRT)) scene.environment = envRT.texture;   // always half-float in three: a GPU without it draws with no reflections
+    pm.dispose(); if (targetComplete(R3, gl, envRT)) scene.environment = envRT.texture;   // always half-float in three: a GPU without it draws with no reflections
     scene.environmentIntensity = 0.55;
 
     const down = pass(DOWN_FS, { tIn: { value: null }, uPx: { value: new Vector2() }, uFirst: { value: 0 } });
@@ -572,31 +547,20 @@ export function createScene() {
   }
   const vec4s = n => Array.from({ length: n }, () => new Vector4());
 
-  // completeness is checked here, three never asks, for every target the scene makes (the texture tiles, the picture, the
-  // glow): a half-float one that fails falls back to 8 bits, an 8-bit one is an error for the panic path, not a black frame
-  function complete(t) {
-    R3.setRenderTarget(t);
-    const p = R3.properties.get(t), fbs = [p.__webglMultisampledFramebuffer, p.__webglFramebuffer].flat(2).filter(Boolean);   // three keeps one per mip level for some
-    const ok = fbs.length > 0 && fbs.every(f => { gl.bindFramebuffer(gl.FRAMEBUFFER, f); return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE; });
-    R3.setRenderTarget(null); R3.resetState();
-    return ok;
-  }
   function dropTargets() { if (target) target.dispose(); target = null; for (const g of glow) g.dispose(); glow = []; }
+  // the picture and its glow, half float when the context can draw into it, else 8 bits (the final pass dithers), each
+  // checked for completeness, the picture first (host/three-kit.js); an incomplete 8-bit one is an error for the panic
+  // path, not a black frame
   function makeTargets(w, h) {
     dropTargets();
-    for (;;) {
-      const type = floatOk ? HalfFloatType : UnsignedByteType;
+    const made = kitTargets(R3, gl, floatOk, type => {
       target = new WebGLRenderTarget(w, h, { type, samples: 4, depthBuffer: true, stencilBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter });
-      let ok = complete(target);
-      if (ok) {
-        for (let i = 1, gw = w, gh = h; i <= 5; i++) { gw = Math.max(2, gw >> 1); gh = Math.max(2, gh >> 1); glow.push(new WebGLRenderTarget(gw, gh, { type, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter })); }
-        ok = glow.every(complete);
-      }
-      if (ok) return true;
-      dropTargets();
-      if (!floatOk) { failed = `43 shape shifter three: an 8-bit render target of ${w}x${h} or its glow is incomplete or was not made`; return false; }
-      floatOk = false;
-    }
+      for (let i = 1, gw = w, gh = h; i <= 5; i++) { gw = Math.max(2, gw >> 1); gh = Math.max(2, gh >> 1); glow.push(new WebGLRenderTarget(gw, gh, { type, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter })); }
+      return [target, ...glow];
+    }, dropTargets);
+    if (!made) { floatOk = false; failed = `43 shape shifter three: an 8-bit render target of ${w}x${h} or its glow is incomplete or was not made`; return false; }
+    floatOk = made.float;
+    return true;
   }
   function resize(w, h) {
     if (!R3 || !(w > 0 && h > 0) || failed) return;
@@ -613,16 +577,16 @@ export function createScene() {
     if (R3) dispose();
     scale = Number.isFinite(+renderScale) ? Math.max(0.25, Math.min(1, +renderScale)) : 0.5;
     gl = g; ready = false; readyAt = null; failed = null; frames = 0; leftAtDispose = 0;
-    const my = ++generation;
+    const my = guard.next();
     tracked = trackGL(gl);
     // where the time goes at a start, for the box (real ms, nothing in the picture reads it): init, until the programs
     // are ready, the first picture's own call, and from its start to the next frame's
     const t0 = performance.now(); qa.load = { parallel: gl.getExtension('KHR_parallel_shader_compile') ? 1 : 0, init: -1, compile: -1, first: -1, next: -1, t0 };
     try { start(width, height, Math.max(1, Math.round(+seed) || 1), my); qa.load.init = performance.now() - t0; }
-    catch (e) { generation++; try { teardown(); } catch (e2) { /* the first error is the one to report */ } throw e; }
+    catch (e) { guard.drop(); try { teardown(); } catch (e2) { /* the first error is the one to report */ } throw e; }
   }
   function start(width, height, seed, my) {
-    floatOk = !!gl.getExtension('EXT_color_buffer_float');
+    floatOk = floatTargets(gl);   // EXT_color_buffer_float
     R3 = new WebGLRenderer({ canvas: gl.canvas, context: gl, antialias: false, depth: true, stencil: false, alpha: false });
     R3.setPixelRatio(1); R3.outputColorSpace = SRGBColorSpace; R3.toneMapping = NoToneMapping; R3.autoClear = false;
     R3.shadowMap.enabled = true; R3.shadowMap.type = PCFShadowMap;
@@ -641,7 +605,7 @@ export function createScene() {
     const jobs = [[B.scene, B.camera, target], [B.down.scene, B.cam2, glow[0]], [B.up.scene, B.cam2, glow[0]], [B.fin.scene, B.cam2, null], [B.shadowWarm, B.camera, target, B.scene]]
       .map(([sc, c, to, lights = null]) => { R3.setRenderTarget(to); return R3.compileAsync(sc, c, lights); });
     R3.setRenderTarget(null);
-    Promise.all(jobs).then(() => { if (my === generation && R3) { ready = true; qa.load.compile = performance.now() - qa.load.t0; } }, e => { if (my === generation && R3) failed = String(e && e.message || e); });
+    guard.settle(Promise.all(jobs), my, () => !!R3, () => { ready = true; qa.load.compile = performance.now() - qa.load.t0; }, e => { failed = e; });
   }
   function reset() { step.reset(undefined, { keep: true }); }
   function press(slot, holdMs = 0, now = performance.now()) {
@@ -707,7 +671,7 @@ export function createScene() {
     qa.view = { ...qa.view, palette: pal.name, cam: F.cam, floatTargets: floatOk, floatTiles: tilesFloat, render: [target.width, target.height], canvas: [W, H_], three: REVISION };
   }
 
-  function dispose() { if (!R3 && !tracked) return; generation++; teardown(); }
+  function dispose() { if (!R3 && !tracked) return; guard.drop(); teardown(); }
   function teardown() {
     if (B) { for (const x of B.own) x.dispose(); for (const l of [B.key, B.rim, B.fill]) l.dispose(); }
     dropTargets();

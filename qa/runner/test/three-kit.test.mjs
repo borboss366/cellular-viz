@@ -121,13 +121,13 @@ test('kit compileGuard: an answer after a dispose, a new init or with the render
   assert.deepEqual(got.at(-1), ['ready', c]);
 });
 
-// #554's "closed when": the kit holds the only trackGL. 43 and 44 still carry their own copy until they move onto the
-// kit in a follow-up (other pull requests were changing them); when one moves, take it off this list.
-const STILL_COPIED = ['43-shape-shifter-three.mjs', '44-skate-park-three.mjs'];
+// #554's "closed when": the kit holds the only trackGL. 44 still carries its own copy until it moves onto the kit in a
+// follow-up (after #601); 43 moved in its own pull request. When 44 moves, take it off this list.
+const STILL_COPIED = ['44-skate-park-three.mjs'];
 // not a copy of the kit's: Flow Lab's own tracker for its raw WebGL2 passes (another API: counts, disposeAll), from
 // before three.js; it imports no three. Said in #554's pull request: the brief's "closed when" did not count it.
 const OTHER_TRACKERS = ['13-flow-lab-set.mjs'];
-test('kit: `function trackGL` is written only in the kit (and, until they move, 43 and 44); the skill points at the kit', () => {
+test('kit: `function trackGL` is written only in the kit (and, until it moves, 44); the skill points at the kit', () => {
   const EXP = new URL('../../../experiments/', import.meta.url);
   const files = [];
   const walk = (dir, rel) => {
@@ -140,7 +140,7 @@ test('kit: `function trackGL` is written only in the kit (and, until they move, 
   const has = files.filter(f => /function trackGL\b/.test(fs.readFileSync(new URL(f, EXP), 'utf8')));
   assert.deepEqual(has.sort(), ['host/three-kit.js', ...STILL_COPIED, ...OTHER_TRACKERS].sort());
   for (const f of OTHER_TRACKERS) assert.doesNotMatch(fs.readFileSync(new URL(f, EXP), 'utf8'), /three\.module\.js/, `${f}: raw WebGL, no three`);
-  for (const f of ['42-cake-three.mjs', '46-traveller-video.mjs', '47-tiger-leaves.mjs']) assert.match(fs.readFileSync(new URL(f, EXP), 'utf8'), /from '\.\/host\/three-kit\.js'/, `${f} uses the kit`);
+  for (const f of ['42-cake-three.mjs', '43-shape-shifter-three.mjs', '46-traveller-video.mjs', '47-tiger-leaves.mjs']) assert.match(fs.readFileSync(new URL(f, EXP), 'utf8'), /from '\.\/host\/three-kit\.js'/, `${f} uses the kit`);
   const skill = fs.readFileSync(new URL('../../../.claude/skills/webgl-scene/SKILL.md', import.meta.url), 'utf8');
   const s1a = skill.slice(skill.indexOf('## 1a.'), skill.indexOf('## 2.'));
   assert.match(s1a, /experiments\/host\/three-kit\.js/, 'section 1a points at the kit');
