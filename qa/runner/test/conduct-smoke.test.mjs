@@ -91,8 +91,8 @@ function bisectRepo(root) {
 }
 
 test('the conductor page in Chromium: plays, tracks, marks and logs schema v1 (box only)', { timeout: SMOKE_TIMEOUT_MS + 120e3 }, async t => {
-  const home = qaHome();
   { const why = notTheBox(); if (why) { t.skip(why); return; } }
+  const home = qaHome();
   if (!home) { t.skip('no runner settings here (not the box)'); return; }
   // everything verbose goes to a log file that stays on the box; test-pr's output gets compact lines only
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '').replace('T', '-');

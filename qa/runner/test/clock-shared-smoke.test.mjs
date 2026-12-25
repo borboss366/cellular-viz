@@ -62,8 +62,8 @@ function beatMatch(b) {
 }
 
 test('?clock=shared in Chromium: a scene follows the publisher page in the same browser, and the beat-match row holds (box only)', { timeout: SMOKE_TIMEOUT_MS }, async t => {
-  const home = qaHome();
   { const why = notTheBox(); if (why) { t.skip(why); return; } }
+  const home = qaHome();
   if (!home) { t.skip('no runner settings here (not the box)'); return; }
   let pw;
   try { pw = createRequire(path.join(home, 'qa', 'x.cjs'))('playwright'); } catch (e) { t.skip(`no Playwright under QA_HOME/qa: ${e.message}`); return; }

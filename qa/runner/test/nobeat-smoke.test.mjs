@@ -40,8 +40,8 @@ function headlessShell(fullExe) {
 const NB = await import('../../nobeat.mjs');
 
 test('no-beat QA row on 16b in Chromium: weight 0 / 1 / 0 by phase, no pop, no NaN, alive, three stills (box only)', { timeout: SMOKE_TIMEOUT_MS }, async t => {
-  const home = qaHome();
   { const why = notTheBox(); if (why) { t.skip(why); return; } }
+  const home = qaHome();
   if (!home) { t.skip('no runner settings here (not the box)'); return; }
   let pw;
   try { pw = createRequire(path.join(home, 'qa', 'x.cjs'))('playwright'); } catch (e) { t.skip(`no Playwright under QA_HOME/qa: ${e.message}`); return; }

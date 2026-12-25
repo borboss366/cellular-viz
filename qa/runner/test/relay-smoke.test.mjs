@@ -70,8 +70,8 @@ const nudgeCount = () => ((window.__qa && window.__qa.events) || []).filter(e =>
 const msgCount = () => (window.__qa && window.__qa.sharedClock ? window.__qa.sharedClock.msgs : 0);
 
 test('the shared clock through the relay in two browser processes: the socket-only scene locks, a jump lands once on both, panic reaches both (box only)', { timeout: SMOKE_TIMEOUT_MS }, async t => {
-  const home = qaHome();
   { const why = notTheBox(); if (why) { t.skip(why); return; } }
+  const home = qaHome();
   if (!home) { t.skip('no runner settings here (not the box)'); return; }
   let pw;
   try { pw = createRequire(path.join(home, 'qa', 'x.cjs'))('playwright'); } catch (e) { t.skip(`no Playwright under QA_HOME/qa: ${e.message}`); return; }

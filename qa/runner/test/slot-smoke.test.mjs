@@ -41,8 +41,8 @@ function headlessShell(fullExe) {
 }
 
 test('slot.html: 40 switches on the shared channel, each scene locked within 1 s of its load, no lost WebGL context (box only)', { timeout: SMOKE_TIMEOUT_MS }, async t => {
-  const home = qaHome();
   { const why = notTheBox(); if (why) { t.skip(why); return; } }
+  const home = qaHome();
   if (!home) { t.skip('no runner settings here (not the box)'); return; }
   let pw;
   try { pw = createRequire(path.join(home, 'qa', 'x.cjs'))('playwright'); } catch (e) { t.skip(`no Playwright under QA_HOME/qa: ${e.message}`); return; }
