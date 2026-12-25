@@ -28,7 +28,7 @@ rules and their reasons. Every pull request gets the box's QA run
 before the user merges it.
 
 First, until it is closed (25 Dec): the catch-up,
-`docs/CELLULAR_VIZ_BRIEF_CATCH_UP.md`; its four habits are in
+`docs/CELLULAR_VIZ_BRIEF_CATCH_UP.md`; its habits (five since 25 Dec) are in
 `docs/AGENT_MAC_BUILDERS.md`.
 
 Current work (21 Dec): the fluid. Flow Lab is split into an engine,
