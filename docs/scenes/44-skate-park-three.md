@@ -88,3 +88,4 @@ Merged in #591 (24 Dec). In progress: the rider becomes a honey badger on a rock
 - 25 Dec, Mac session (the Mac's display, local tracks): "this thing that flies is a bit weird - make it a honey badger flying on a rocket similar to the one in a phone's rocket emoji". State: in progress (worker skate-badger, plan OKed; PR not yet open).
 - 25 Dec, the honey badger (#601), from Mac videos of the trick and the glide: "both are good. approved". State: look approved; the PR waits for its review and the box.
 - 25 Dec: "make the honey badger with the rocket a bit bigger and make him do some actions, wave the paw to the camera, shake paws, jam a bit". State: in progress in #601.
+- 25 Dec, after the new videos: "he waves paws too fast. Make it 3 times slower". State: in progress in #601.
