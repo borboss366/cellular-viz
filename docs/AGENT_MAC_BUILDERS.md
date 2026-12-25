@@ -349,7 +349,9 @@ made.
 - `qa/update-runner.sh`, run the way its header says (inside the
   container, from the runner's clone), **after** a change to the
   runner's code or to a page the box serves is merged, and only when
-  no run is in progress (`qa/status.sh` shows the queue).
+  no run is in progress (`qa/status.sh` shows the queue). Since
+  25 Dec the runner does this itself when it is idle (#517,
+  `docs/BOX.md`); by hand only when it did not (its log says why).
 - Starting the conductor's page server with `qa/runner/conductor.sh`
   while the show is still served from the box.
 - One test file, once, in a scratch clone under `/tmp` that you
@@ -373,7 +375,9 @@ made.
 **A change to the runner's own code** (`qa/runner/`, `qa/check-*.mjs`,
 the box's scripts) is a pull request like any other, with two
 additions: say in it what the box will do differently, and after the
-merge say when `update-runner` was run and what `qa/status.sh` shows.
+merge say when `update-runner` ran (by itself since 25 Dec: the next
+result comment's runner commit, or `qa/status.sh`'s "runner code"
+line, shows it) and what `qa/status.sh` shows.
 Until then the box is still running the old code, and a result is
 read with that in mind.
 

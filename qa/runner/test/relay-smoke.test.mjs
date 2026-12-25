@@ -26,6 +26,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import * as S from '../../conduct-serve.mjs';
 import { heavyLock, SMOKE_TIMEOUT_MS } from './fixtures/heavy-lock.mjs';
+import { notTheBox } from './fixtures/box-only.mjs';
 // closed when the file ends, even if the test timed out first (#231)
 const atEnd = [];
 after(async () => { for (const f of atEnd.splice(0).reverse()) { try { await f(); } catch {} } });
@@ -69,6 +70,7 @@ const nudgeCount = () => ((window.__qa && window.__qa.events) || []).filter(e =>
 const msgCount = () => (window.__qa && window.__qa.sharedClock ? window.__qa.sharedClock.msgs : 0);
 
 test('the shared clock through the relay in two browser processes: the socket-only scene locks, a jump lands once on both, panic reaches both (box only)', { timeout: SMOKE_TIMEOUT_MS }, async t => {
+  { const why = notTheBox(); if (why) { t.skip(why); return; } }
   const home = qaHome();
   if (!home) { t.skip('no runner settings here (not the box)'); return; }
   let pw;

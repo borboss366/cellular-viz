@@ -7,7 +7,7 @@
 //   RUNNER_VIEWER_URL       the viewer's address in the links (default http://192.168.8.164:8787)
 export const VIEWER_DEFAULT = 'http://192.168.8.164:8787';
 export const MAX_FAILED = 20;        // failed gates listed; the rest are counted
-export const MAX_WOULD_FAIL = 10;    // report-only rows listed
+export const MAX_WOULD_FAIL = 40;    // report-only rows listed (all of a scene's, in practice: 44 had 8)
 export const MAX_VALUE = 300;        // characters of a gate's value
 export const marker = id => `<!-- qa-ready ${id} -->`;
 
@@ -55,10 +55,12 @@ export function linksFor(b, viewer) {
 export const verdictOf = b => (Array.isArray(b.gates) && b.gates.length && b.gates.every(g => g && g.ok) && b.status !== 'failed' ? 'PASS' : 'FAIL');
 
 /** the comment body for a finished build line (qa/builds.json); md: its check.md text; head: the PR's head sha now */
-export function commentFor(b, { viewer, md, head, now = new Date() } = {}) {
+export const WOULD_FAIL_HEADING = '**Report-only, would fail (not gated):**';
+export function commentFor(b, { viewer, md, head, now = new Date(), runner = null } = {}) {
   const gates = Array.isArray(b.gates) ? b.gates : [], ok = gates.filter(g => g && g.ok).length;
-  const failed = gates.filter(g => !g || !g.ok), verdict = verdictOf(b);
-  const L = [`**qa-ready: ${verdict}** ${b.id} on \`${b.commit}\`: ${ok}/${gates.length} gates`, ''];
+  const failed = gates.filter(g => !g || !g.ok), verdict = verdictOf(b), wf = wouldFailRows(md);
+  // the would-fail count on the first line, so a PASS with rows that would fail is not read as clean (catch-up #11)
+  const L = [`**qa-ready: ${verdict}** ${b.id} on \`${b.commit}\`: ${ok}/${gates.length} gates${typeof md === 'string' ? `, ${wf.length} report-only row${wf.length === 1 ? '' : 's'} would fail` : ''}`, ''];
   const notices = flashNotices(md);
   if (notices.length) {
     const label = n => { const v = n.name.match(/^\[([^\]]+)\] /); return v ? ` [${v[1]}]` : ''; };
@@ -73,17 +75,19 @@ export function commentFor(b, { viewer, md, head, now = new Date() } = {}) {
     if (failed.length > MAX_FAILED) L.push(`- and ${failed.length - MAX_FAILED} more (see the report)`);
     L.push('');
   }
-  const wf = wouldFailRows(md);
-  if (wf.length) {
-    L.push('**Report-only, would fail (not gated):**');
+  // under their own heading for every scene, also when there are none (catch-up #11): the reader sees they were read
+  if (typeof md === 'string') {
+    L.push(WOULD_FAIL_HEADING);
+    if (!wf.length) L.push('- none');
     for (const r of wf.slice(0, MAX_WOULD_FAIL)) L.push(`- ${cut(r.name, 200)}${r.value ? `: ${cut(r.value)}` : ''}`);
-    if (wf.length > MAX_WOULD_FAIL) L.push(`- and ${wf.length - MAX_WOULD_FAIL} more`);
+    if (wf.length > MAX_WOULD_FAIL) L.push(`- and ${wf.length - MAX_WOULD_FAIL} more (see the report)`);
     L.push('');
   }
   const links = linksFor(b, viewer);
   if (links.length) { L.push('**Box viewer (LAN):**'); for (const [k, u] of links) L.push(`- ${k}: ${u}`); L.push(''); }
   const when = now.toISOString().slice(0, 16).replace('T', ' ');
-  L.push(`qa/runner on the box, ${when} UTC. Status: ${b.status || '?'}${b.waitingOn ? `, waiting on ${b.waitingOn}` : ''}.`);
+  // which runner code made this result (#517): the runner's own commit, read when it started
+  L.push(`qa/runner on the box at runner \`${runner ? String(runner).slice(0, 7) : 'unknown'}\`, ${when} UTC. Status: ${b.status || '?'}${b.waitingOn ? `, waiting on ${b.waitingOn}` : ''}.`);
   L.push(marker(b.id), '<!-- pi -->', '');
   return L.join('\n');
 }
@@ -92,7 +96,7 @@ export function commentFor(b, { viewer, md, head, now = new Date() } = {}) {
  * Post a build's result on its PR once. existing(pr, since) → [{body, url}]; post(pr, body) → url; head(pr) → sha.
  * Never throws: a failure is logged and the build goes on as before. Returns {how: 'posted'|'found'|'skipped'|'error', url?}.
  */
-export async function postResult({ b, viewer, md, existing, post, head, log = () => {}, now = new Date() }) {
+export async function postResult({ b, viewer, md, existing, post, head, log = () => {}, now = new Date(), runner = null }) {
   if (!b || !b.id || !b.pr || b.kind === 'daily') return { how: 'skipped' };
   try {
     const since = b.started || new Date(now - 7 * 864e5).toISOString();
@@ -101,7 +105,7 @@ export async function postResult({ b, viewer, md, existing, post, head, log = ()
     if (found) return { how: 'found', url: found.url };
     let h = null;
     try { h = head ? await head(b.pr) : null; } catch (e) { log(`result comment for ${b.id}: head of #${b.pr} not read: ${e.message}`); }
-    const url = await post(b.pr, commentFor(b, { viewer, md, head: h, now }));
+    const url = await post(b.pr, commentFor(b, { viewer, md, head: h, now, runner }));
     return { how: 'posted', url };
   } catch (e) {
     log(`result comment for ${b.id} on #${b.pr} not posted: ${e.message}`);

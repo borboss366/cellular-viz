@@ -23,6 +23,7 @@ import * as S from '../../conduct-serve.mjs';
 import { PREVIEW_RIG } from '../../../experiments/sets-page.mjs';
 import { heavyLock, SMOKE_TIMEOUT_MS } from './fixtures/heavy-lock.mjs';
 import { CATALOGUE_TEXT } from './fixtures/catalogue.mjs';
+import { notTheBox } from './fixtures/box-only.mjs';
 const atEnd = [];
 after(async () => { for (const f of atEnd.splice(0).reverse()) { try { await f(); } catch {} } });
 
@@ -55,6 +56,7 @@ const PROBE = `(() => { const top = window.top; const iso = top.__iso || (top.__
 })();`;
 
 test('sets.html: 40 preview clicks, one frame and one live WebGL context at the end, nothing reaches the stage (box only)', { timeout: SMOKE_TIMEOUT_MS }, async t => {
+  { const why = notTheBox(); if (why) { t.skip(why); return; } }
   const home = qaHome();
   if (!home) { t.skip('no runner settings here (not the box)'); return; }
   let pw;
