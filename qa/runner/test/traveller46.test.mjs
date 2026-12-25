@@ -211,6 +211,22 @@ test('46 graph fades: every edge in and out over a quarter beat, never a pop; 16
   assert.ok(F.graphDrawn.filter(e => e.v === 1).length === F.graph.length, 'a jump: the graph whole at once');
 });
 
+test('46 the lead record: the lead at each bar\'s middle, kept whenever it is read (the box reads at bar 12); bars 2-6 streaks', () => {
+  // the box's g1 run: the clock from Play, its values read some 24 s later; the record must still say what led in the verse
+  for (const fps of [60, 120]) {
+    const st = stepper(1), F = drive(st, fps * 24, { fps, b0: 0, t0: 0 });
+    assert.ok(F.bars >= 11.9 && F.metrics.lead !== 'streaks', `${fps} fps: read at bar ${F.bars.toFixed(1)}, past the verse (lead now ${F.metrics.lead})`);
+    assert.deepEqual([2, 3, 4, 5, 6].map(b => F.metrics.leadAt[b]), Array(5).fill('streaks'), `${fps} fps: bars 2-6 led by streaks`);
+    assert.deepEqual([8, 9, 10, 11].map(b => F.metrics.leadAt[b]), Array(4).fill('scan'), `${fps} fps: bars 8-11 by scan`);
+  }
+  // the experiment file's expression over that record
+  const exp = JSON.parse(fs.readFileSync(new URL('../../experiments/593.json', import.meta.url), 'utf8'));
+  const st = stepper(1), F = drive(st, 60 * 24);
+  const verseLead = new Function('__qa', `return ${exp.values.verseLead}`)({ traveller: F.metrics });
+  assert.equal(verseLead, 'streaks');
+  assert.ok(exp.gates.some(g => g.metric === 'value.verseLead' && g.equals === 'streaks' && g.variant.includes('g1')), 'the gate reads the record');
+});
+
 test('46 seeded: the same seed gives the same route and numbers; another seed another map', () => {
   const a = drive(stepper(7), 30 * 4 * 14), b = drive(stepper(7), 30 * 4 * 14), c = drive(stepper(8), 30 * 4 * 14);
   assert.deepEqual(a.tour, b.tour); assert.deepEqual(a.metrics, b.metrics); assert.deepEqual(a.world, b.world);

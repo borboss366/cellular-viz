@@ -2,7 +2,7 @@
   "version": 1,
   "id": "46-traveller-video",
   "page": "scene",
-  "note": "46 Traveller Video: 15-traveller.html's route rebuilt with three.js r187 (vendored) on the scene host, with three analog video effects that lead in turn on a 16-bar grid (streaks bars 0-7, bent scan lines 8-11, feedback 12-15, a tangle at bar 12): scene.html?s=46-traveller-video. The graph's other edges (the user's 25 Dec ask) are drawn narrower than the route at 0.3 of its gain, with no kick, each fading in and out over a quarter beat; ?edges= 0 is the route alone, the middle one extra edge a city, 1 two. The default 8 s run sits in the streaks; scan and feedback get their own variants by ?qaFx= (one effect at full weight, every frame), and drop runs the auto section from bar 11 (?startBar=11) so the tangle, the feedback and the next map at bar 16 fall in the window. The box has no controller: the variants set the knobs through ?cities= / ?streak= / ?bend= / ?depth= / ?colour= / ?camera= / ?edges=, both ends of each; bend acts only under scan, depth and colour only under feedback, so their ends run with that ?qaFx=. Half render scale by default (960x540 at 1080p). The shared passes run on g1; the default pass is off because g1 is the same setting with the capture layout. Knob ends are reported, not gated. No testSet entry: the user has not said that this prototype may merge by itself.",
+  "note": "46 Traveller Video: 15-traveller.html's route rebuilt with three.js r187 (vendored) on the scene host, with three analog video effects that lead in turn on a 16-bar grid (streaks bars 0-7, bent scan lines 8-11, feedback 12-15, a tangle at bar 12): scene.html?s=46-traveller-video. The graph's other edges (the user's 25 Dec ask) are drawn narrower than the route at 0.3 of its gain, with no kick, each fading in and out over a quarter beat; ?edges= 0 is the route alone, the middle one extra edge a city, 1 two. The runner reads the values once, at the end (after the warm-up, the 8 s run and its 8 s clip pass: some 24 s of clock, bar 12), so the verse's lead is read from the scene's record of the lead at each bar's middle; scan and feedback get their own variants by ?qaFx= (one effect at full weight, every frame), and drop runs the auto section from bar 11 (?startBar=11) so the tangle, the feedback and the next map at bar 16 fall in the window. The box has no controller: the variants set the knobs through ?cities= / ?streak= / ?bend= / ?depth= / ?colour= / ?camera= / ?edges=, both ends of each; bend acts only under scan, depth and colour only under feedback, so their ends run with that ?qaFx=. Half render scale by default (960x540 at 1080p). The shared passes run on g1; the default pass is off because g1 is the same setting with the capture layout. Knob ends are reported, not gated. No testSet entry: the user has not said that this prototype may merge by itself.",
   "params": {
     "s": "46-traveller-video",
     "capture": "1",
@@ -173,7 +173,8 @@
     "three": "__qa.traveller && __qa.traveller.three ? __qa.traveller.three : ''",
     "drawn": "__qa.traveller && __qa.traveller.calls > 0 ? 1 : 0",
     "renderW": "__qa.traveller && __qa.traveller.render ? __qa.traveller.render[0] : -1",
-    "graph": "__qa.traveller && __qa.traveller.graph !== undefined ? __qa.traveller.graph : -1"
+    "graph": "__qa.traveller && __qa.traveller.graph !== undefined ? __qa.traveller.graph : -1",
+    "verseLead": "__qa.traveller && Array.isArray(__qa.traveller.leadAt) ? [2, 3, 4, 5, 6].map(b => __qa.traveller.leadAt[b] || 'unseen').filter((v, i, a) => a.indexOf(v) === i).join(',') : ''"
   },
   "gates": [
     {
@@ -370,12 +371,12 @@
       "equals": 68
     },
     {
-      "metric": "value.lead",
+      "metric": "value.verseLead",
       "equals": "streaks",
       "variant": [
         "g1"
       ],
-      "name": "g1's window (bars 2-6): streaks lead"
+      "name": "g1: streaks led bars 2-6 (the scene's record of the lead at each bar's middle)"
     },
     {
       "metric": "value.tangles",

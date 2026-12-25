@@ -106,7 +106,7 @@ export function createStepper(seed0 = 1) {
       lastBeat: null, lastBar: null, prevB: null, lastT: null, kick: 0, kicks: 0, kicksFromEnergy: 0, ePrev: 0, eAt: -1e9,
       plan: null, solved: false, fresh: [], lit: new Float64Array(200).fill(-1e9), trav: null, fade: null,
       override: null, hold: false, heldLead: 0, wt: [1, 0, 0], turnV: 0, dir: 1, accT: null, accF: null, clear: true, pending: [],
-      tangles: 0, moves: 0, maps: 0, mapAsked: false, jumps: 0 };
+      tangles: 0, moves: 0, maps: 0, mapAsked: false, jumps: 0, leadAt: [] };
     newMap(0, citiesOf(0.5));
     st.fade = null;
     if (was) { st.hold = was.hold; st.pending = was.pending; }
@@ -225,6 +225,9 @@ export function createStepper(seed0 = 1) {
 
     // the leading effect: 'next effect' until the section line, else hold's, else the section's (streaks with no beat)
     const lead = st.override ? st.override.lead : st.hold ? st.heldLead : secLead;
+    // the lead at the middle of each of the first 64 bars, for QA: the box reads its values once, at the end of a run
+    // (some 24 s of clock in), so a check of what led in the verse reads this record, not the lead at that moment
+    if (bar >= 0 && bar < 64 && bars - bar >= 0.5 && st.leadAt[bar] === undefined) st.leadAt[bar] = EFFECTS[lead];
     st.heldLead = lead;
     // one bar to cross-fade, timed in beats (linear: the weights always sum to 1)
     const r = dB / B;
@@ -270,7 +273,7 @@ export function createStepper(seed0 = 1) {
       cam: { yaw: camA * CAM.YAW * Math.sin(bars * 2 * Math.PI / 16), pitch: camA * CAM.PITCH * Math.sin(bars * 2 * Math.PI / 11 + 1), dolly: camA * CAM.DOLLY * Math.sin(bars * 2 * Math.PI / 23) },
       hue0: 0.55 + 0.06 * Math.sin(bars * 0.2), flow: b * 0.04,
       metrics: { n, target: st.target, solved: st.solved, untangling: !!st.plan, moves: st.moves, tangles: st.tangles, maps: st.maps, kicks: st.kicks,
-        kicksFromEnergy: st.kicksFromEnergy, lead: EFFECTS[lead], wt, hold: st.hold, override: st.override ? EFFECTS[st.override.lead] : null, jumps: st.jumps,
+        kicksFromEnergy: st.kicksFromEnergy, lead: EFFECTS[lead], wt, hold: st.hold, override: st.override ? EFFECTS[st.override.lead] : null, jumps: st.jumps, leadAt: st.leadAt,
         graph: graph.length, known, kick: st.kick, beat: { g: gain } },   // beat: read by the host as __qa.beat
     };
   }
