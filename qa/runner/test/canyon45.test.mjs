@@ -152,18 +152,40 @@ test('45 flight: a clock jump (+470 bars, −3 bars, to mid-bar) keeps the zero 
   const g = M.flightCreate(); assert.ok(Math.abs(M.flightStep(g, 9.5, ZEROS).tc - (ZEROS[9] + 0.5 * (ZEROS[10] - ZEROS[9]))) < 1e-12);
 });
 
-test('45 flight: the loop\'s restart is under the veil (1 at the restart, rising and falling over half a segment); the veil is 0 elsewhere', () => {
+test('45 flight: the loop\'s restart is under the veil (1 at the restart, rising and falling over a whole segment); the veil is 0 elsewhere', () => {
   const f = M.flightCreate(); let atRestart = null, maxElsewhere = 0, seen = [];
   fly(f, { barsN: 62, each: (i, bars, r) => {
     const inBar = bars - Math.floor(bars), k = Math.floor(bars + 1e-9) % M.LOOP_ZEROS;
     if (Math.abs(bars - 30) < 1e-9 || Math.abs(bars - 60) < 1e-9) atRestart = r.veil;
-    const near = (k === M.LOOP_ZEROS - 1 && inBar > 0.5) || (k === 0 && bars > 1 && inBar < 0.5);
+    const near = (k === M.LOOP_ZEROS - 1 && inBar > 0) || (k === 0 && bars > 1 && inBar < 1);
     if (!near) maxElsewhere = Math.max(maxElsewhere, r.veil);
-    if (Math.abs(bars - 29.75) < 1e-9 || Math.abs(bars - 30.25) < 1e-9) seen.push(r.veil);
+    if (Math.abs(bars - 29.5) < 1e-9 || Math.abs(bars - 30.5) < 1e-9) seen.push(r.veil);
   } });
   assert.equal(atRestart, 1); assert.equal(maxElsewhere, 0);
-  assert.ok(seen.every(v => Math.abs(v - 0.5) < 1e-9), `a quarter bar from the restart: ${seen}`);
+  assert.ok(seen.length === 2 && seen.every(v => Math.abs(v - 0.5) < 1e-9), `half a bar from the restart: ${seen}`);
   assert.equal(f.loops, 2);
+});
+
+test('45 kick alignment: on one clock the kick is on the beat (off 0: the picture as it was); after a drop-style jump of the picture\'s clock the ring births and the flash follow the kick', () => {
+  // the metronome's kick lane read LEAD_S ahead (the host's beforeFrame), at 60 fps; shift: the picture's beats ahead of the clock's
+  const lane = (audioBeats, bpm) => { const ph = audioBeats + M.KICK_ALIGN.LEAD_S * bpm / 60, x = ph - Math.floor(ph); return Math.exp(-(x * 60 / bpm) / 0.15); };
+  const run = (bpm, shift, frames = 600) => { const a = M.kickAlignCreate(); let off = null;
+    for (let i = 0; i < frames; i++) { const ab = i / 60 * bpm / 60 + 0.013; off = M.kickAlignStep(a, ab + shift, lane(ab, bpm), bpm); } return { off, onsets: a.onsets }; };
+  for (const bpm of [120, 174]) { const r = run(bpm, 0); assert.equal(r.off, 0, `${bpm} bpm, one clock: off ${r.off}`); assert.ok(r.onsets > 10); }
+  for (const o of [0.1, 0.2, 0.3, 0.4, 0.6, 0.7, 0.8, 0.9]) {
+    const want = o > 0.5 ? o - 1 : o, r = run(120, 53 + o);
+    assert.ok(Math.abs(r.off - want) <= 0.02, `offset ${o}: off ${r.off}, want ${want}`);
+  }
+  // the flash: off 0 changes nothing; the kick after the downbeat delays it; the kick before it starts it before the next arrival, continuous through the arrival
+  assert.equal(M.flashSince(0.3, 0, 4, true, 1), 0.3);
+  assert.ok(Math.abs(M.flashSince(0.1, 0.4, 4, true, 1) - 0) < 1e-12);
+  const before = M.flashSince(1 - 1e-6, -0.4, 4, true, 1), after = M.flashSince(0, -0.4, 4, true, 1);
+  assert.ok(Math.abs(before - after) < 1e-5 && Math.abs(after - 0.1) < 1e-12, `${before} → ${after}`);
+  assert.ok(Math.abs(M.flashSince(0.85, -0.4, 4, true, 1) - 0.95) < 1e-12, 'not yet a tenth of a bar before the next arrival: from the last one');
+  // the scene: ring beats and flash from the kick (fakeGL; the lane in lead.kick)
+  const { gl } = fakeGL(), sc = createScene(); sc.init(gl, { width: 960, height: 540 });
+  for (let i = 0; i < 240; i++) { const ab = i / 30; sc.frame({ t: i / 60, beats: ab + 0.3, bpb: 4, bpm: 120, controls: {}, lead: { kick: lane(ab, 120), snare: 0, hat: 0 } }); }
+  assert.ok(Math.abs(sc.qa.metrics.kickOff - 0.3) <= 0.02, `scene off ${sc.qa.metrics.kickOff}`); sc.dispose();
 });
 
 test('45 hold: the segment under way arrives at its zero and the camera stays there; after the release it flies on from the next event', () => {

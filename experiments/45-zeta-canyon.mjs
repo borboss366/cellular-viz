@@ -72,7 +72,7 @@ const RIPPLE_GLSL = `
 // shade false: the lift (the bump bake and the exact heights), at full weight from the beat; shade true: the glow at a
 // shaded pixel, the rings growing in and their crests' sum (z)
 vec3 ripple(vec2 xz, bool shade) {
-  float beat = fract(uBeats), bar = fract(uBeats / 4.0), s = 0.0, c = 0.0, dmin = 1e3;
+  float beat = fract(uRingBeats), bar = fract(uRingBeats / 4.0), s = 0.0, c = 0.0, dmin = 1e3;   // the beats from the kick nearest the beat (kickAlignStep)
   for (int k = 0; k < 8; k++) {
     float d = length(vec2(xz.x, xz.y - uZ[k]));
     dmin = min(dmin, d);
@@ -94,7 +94,7 @@ vec3 ripple(vec2 xz, bool shade) {
 
 const BUMP_FS = `#version 300 es
 precision highp float;
-uniform float uKick, uBeats, uLift, uBig, uBigAge;
+uniform float uKick, uBeats, uRingBeats, uLift, uBig, uBigAge;
 uniform float uZ[8];
 uniform vec4 uBox;
 in vec2 vUv;
@@ -110,7 +110,7 @@ precision highp float;
 uniform sampler2D uLZ, uBump;
 uniform vec4 uBox;
 uniform vec3 uEye, uFwd, uRight, uUp;
-uniform float uAspect, uKick, uPad, uFlash, uSnare, uHat, uBeats, uLift, uBig, uBigAge, uVeil, uRingMax;
+uniform float uAspect, uKick, uPad, uFlash, uSnare, uHat, uBeats, uRingBeats, uLift, uBig, uBigAge, uVeil, uRingMax;
 uniform float uZ[8];
 uniform int uDebug;   // 1: the qa pass (misses, colour before the final pass), never in a show frame
 in vec2 vUv;
@@ -167,8 +167,10 @@ void main() {
     if (d > 70.0) break;
   }
   // a grazing ray out of steps goes on in coarse steps until it is under the ground, and the bisection below refines
-  // it (it was shaded where it stopped, in mid-air); only one still under way after these is taken as ground
-  if (hitD < 0.0 && d <= 70.0 && rd.y < 0.0) {
+  // it (it was shaded where it stopped, in mid-air); only one still under way after these is taken as ground. Rays
+  // going up too (#592's box run, beat gain 3: a ray just above the horizon grazing the taller crests used its 200
+  // steps and showed the sky under ground, a hole); one still under way going up stays sky, as before
+  if (hitD < 0.0 && d <= 70.0) {
     for (int i = 0; i < 32; i++) {
       p = uEye + rd * d;
       float h = Hmarch(p);
@@ -253,7 +255,7 @@ const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], 
 export function createScene() {
   let gl = null, W = 0, H = 0, progs = null, T = null, lz = null, bump = null, floatOk = false, scale = 0.5;
   const made = { tex: [], fbo: [] };
-  const st = { seed: 1, flight: M.flightCreate(), frames: 0, big: { age: 9 }, lastT: null, pending: 0, held: false, bigRings: 0, view: null, metrics: {}, load: {}, triggerLog: [], debug: null, white: null };
+  const st = { seed: 1, flight: M.flightCreate(), align: M.kickAlignCreate(), frames: 0, big: { age: 9 }, lastT: null, pending: 0, held: false, bigRings: 0, view: null, metrics: {}, load: {}, triggerLog: [], debug: null, white: null };
 
   function compile(fs, name) {
     const p = gl.createProgram();
@@ -326,7 +328,7 @@ export function createScene() {
     reset();
   }
   function dispose() { freeAll(); gl = null; W = H = 0; }
-  function reset() { st.flight = M.flightCreate(); st.big = { age: 9 }; st.lastT = null; st.pending = 0; }
+  function reset() { st.flight = M.flightCreate(); st.align = M.kickAlignCreate(); st.big = { age: 9 }; st.lastT = null; st.pending = 0; }
   const setHold = on => { st.held = !!on; return st.held; };
   function press(slot, holdMs = 0, now = performance.now()) {
     st.triggerLog.push({ t: now, slot: `trigger${slot}` }); if (st.triggerLog.length > 256) st.triggerLog.shift();
@@ -346,7 +348,8 @@ export function createScene() {
     const BL = M.beatLanes(ctl.beatGain, w, lead, energy && energy.kick), g = BL.g, kick = BL.kick, snare = BL.snare, hat = BL.hat;
     const fl = M.flightStep(st.flight, bars, ZEROS, { speed: ctl.speed, held: st.held || !!ctl.hold });
     const fb = fl.flight;   // the flight's own bars: continuous through a clock jump
-    const flash = M.zeroFlash(fl.sinceArrival, bpb, bpm);
+    const off = M.kickAlignStep(st.align, b, lead && lead.kick, bpm), ringB = b - off;   // 0 on one clock: as it was
+    const flash = M.zeroFlash(M.flashSince(fl.sinceArrival, off, bpb, fl.moving, fl.rate), bpb, bpm);
     const DR = M.driftOf(fb, ctl.colourTurn), pad = DR.pad;
     const camY = M.camHeight(ctl.camHeight);
     const sway = DR.sway;
@@ -366,7 +369,7 @@ export function createScene() {
     cleanState();
     // the rings, once a frame, into a world-space texture the march reads (the old page's bake: without it the frame rate halved)
     const bp = progs.bump; gl.bindFramebuffer(gl.FRAMEBUFFER, bump.f); gl.viewport(0, 0, BUMP_W, BUMP_H); gl.useProgram(bp.p);
-    gl.uniform1f(bp.u.uKick, kick); gl.uniform1f(bp.u.uBeats, b); gl.uniform1fv(bp.u.uZ, near); gl.uniform4fv(bp.u.uBox, box);
+    gl.uniform1f(bp.u.uKick, kick); gl.uniform1f(bp.u.uBeats, b); gl.uniform1f(bp.u.uRingBeats, ringB); gl.uniform1fv(bp.u.uZ, near); gl.uniform4fv(bp.u.uBox, box);
     gl.uniform1f(bp.u.uLift, lift); gl.uniform1f(bp.u.uBig, big); gl.uniform1f(bp.u.uBigAge, bigAge);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     const cp = progs.canyon, cu = cp.u; gl.bindFramebuffer(gl.FRAMEBUFFER, T.scene.f); gl.viewport(0, 0, T.scene.w, T.scene.h); gl.useProgram(cp.p);
@@ -374,7 +377,7 @@ export function createScene() {
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, lz.t); gl.uniform1i(cu.uLZ, 0);
     gl.uniform4fv(cu.uBox, box); gl.uniform3fv(cu.uEye, eye); gl.uniform3fv(cu.uFwd, fwd); gl.uniform3fv(cu.uRight, right); gl.uniform3fv(cu.uUp, up);
     gl.uniform1f(cu.uAspect, T.scene.w / T.scene.h); gl.uniform1f(cu.uKick, kick); gl.uniform1f(cu.uPad, pad); gl.uniform1f(cu.uFlash, flash);
-    gl.uniform1f(cu.uSnare, snare); gl.uniform1f(cu.uHat, hat); gl.uniform1f(cu.uBeats, b); gl.uniform1fv(cu.uZ, near);
+    gl.uniform1f(cu.uSnare, snare); gl.uniform1f(cu.uHat, hat); gl.uniform1f(cu.uBeats, b); gl.uniform1f(cu.uRingBeats, ringB); gl.uniform1fv(cu.uZ, near);
     gl.uniform1f(cu.uLift, lift); gl.uniform1f(cu.uBig, big); gl.uniform1f(cu.uBigAge, bigAge); gl.uniform1f(cu.uVeil, fl.veil); gl.uniform1f(cu.uRingMax, M.RING.MAX);
     gl.uniform1i(cu.uDebug, 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -392,7 +395,7 @@ export function createScene() {
     if (st.load.first === null) st.load.first = performance.now() - tFrame;
     st.view = { beats: b, bars, tc: fl.tc, k: fl.k, u: fl.u, veil: fl.veil, rate: fl.rate, moving: fl.moving, flight: fb, eye, render: [T.scene.w, T.scene.h], canvas: [fw, fh], floatTargets: floatOk };
     st.metrics = { w, g, kick, snare, hat, flash, jumps: st.flight.jumps, stalls: st.flight.stalls, events: st.flight.events, loops: st.flight.loops, held: st.held, bigRings: st.bigRings,
-      lift, pad, camY, rate: fl.rate, big, exposure, beat: { g, kick } };
+      lift, pad, camY, rate: fl.rate, big, exposure, kickOff: +off.toFixed(4), kickOnsets: st.align.onsets, beat: { g, kick } };
   }
 
   // the qa pass (?qaDebug=1, the checks; never at the show's defaults): the canyon drawn again into a float target of

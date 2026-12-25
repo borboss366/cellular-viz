@@ -13,7 +13,7 @@
 //       drawn into a float target with the same uniforms): the ring sum where it is white and elsewhere, the colour
 //       before the 8-bit clamp, the clipped ground pixels with and without the ring-glow line, the holes (no ground,
 //       ground above in the same column) with 180 march steps and with 720
-//   node tools/canyon45-compare.mjs new [--seconds 24]
+//   node tools/canyon45-compare.mjs new [--seconds 24] [--query k=v]
 //       the scene with ?qaDebug=1: the worst frame's holes (and, on their own worst frame, the holes that show), rays
 //       out of steps, ground pixels at 1 in two or more channels before the final pass; the white share of every
 //       frame, read at 960x540 as the old page's is (the window's size; the old page's canvas is that size)
@@ -22,7 +22,7 @@
 //       import, init (compile, the terrain bake synced) cold and then warm, the first frame synced, and a frame at
 //       2560x1440 at render scale 0.5 and 1 (synced with a 1-px read), median of 120 after 30; this Mac's GPU, not the
 //       box's. Exit 1 when import + cold init + first frame pass the one-second rule (1000 ms)
-//   node tools/canyon45-compare.mjs light [--seconds 24] [--from beats] [--query k=v] [--rows file]
+//   node tools/canyon45-compare.mjs light [--seconds 24] [--from beats] [--shift bars] [--query k=v] [--rows file]
 //       the box's comfort rows (10-degree window mean, its rise in 100 ms), see the mode below
 //   node tools/canyon45-compare.mjs chrome
 //       the plan's checks that need a real GPU: dispose (every texture, framebuffer, program, shader the scene made is
@@ -161,7 +161,7 @@ if (mode === 'old') {
 }
 
 if (mode === 'new') {
-  const secs = +opt('--seconds', 24), page = await open('new', '&qaDebug=1&qaWhite=1');
+  const secs = +opt('--seconds', 24), nq = opt('--query', ''), page = await open('new', '&qaDebug=1&qaWhite=1' + (nq ? '&' + nq : ''));
   const whites = [];
   for (let k = 0; k < secs * 60; k++) {
     whites.push(await page.evaluate(`(() => { __flowStep.advance(); __flowStep.frame();
@@ -184,7 +184,7 @@ if (mode === 'light') {
   const secs = +opt('--seconds', 24), q = opt('--query', ''), page = await open('new', q ? '&' + q : '', [2560, 1440]);
   await page.evaluate(`(() => {
     const lut = new Float32Array(256); for (let i = 0; i < 256; i++) { const c = i / 255; lut[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
-    const GW = 640, GH = 360, WW = 160, WH = 120, SX = 40, SY = 30, NX = (GW - WW) / SX + 1, NY = (GH - WH) / SY + 1;
+    const GW = 640, GH = 360, WW = 160, WH = 120, SX = 40, SY = 40, NX = (GW - WW) / SX + 1, NY = (GH - WH) / SY + 1;
     const hist = []; const t = document.createElement('canvas'); const g = t.getContext('2d', { willReadFrequently: true });
     window.__light = () => {
       __flowStep.advance(); __flowStep.frame();
@@ -213,6 +213,9 @@ if (mode === 'light') {
   })()`);
   const from = +opt('--from', 0);   // beats: step there unmeasured first (the window history starts there)
   if (from > 0) await stepTo(page, PAGES.new, from);
+  // --shift bars: a jump of the visual clock as the box's __qa.forceDrop() makes (panic.js: __qaShift; the metronome,
+  // and so the kick lanes, stay where they were, so the downbeat and the kick are a fraction of a beat apart after it)
+  if (opt('--shift')) await page.evaluate(`window.__qaShift = (window.__qaShift || 0) + ${+opt('--shift')}`);
   const rows = [];
   for (let k = 0; k < secs * 60; k++) rows.push(await page.evaluate('__light()'));
   const top = (key, n = 8) => [...rows].sort((a, b) => b[key] - a[key]).slice(0, n);
@@ -221,7 +224,7 @@ if (mode === 'light') {
   const avg = (a, k) => a.length ? +(a.reduce((s, r) => s + r[k], 0) / a.length).toFixed(3) : null;
   const kickF = rows.filter(r => r.kick >= 0.3), offF = rows.filter(r => r.kick < 0.1);
   const bright = { lumaAll: avg(rows, 'luma'), lumaKick: avg(kickF, 'luma'), lumaOff: avg(offF, 'luma'), meanLAll: avg(rows, 'mean'), meanLKick: avg(kickF, 'mean'), meanLOff: avg(offF, 'mean'), kickFrames: kickF.length, offFrames: offF.length };
-  report.light = { query: q, from, bright, frames: rows.length, winFail: rows.filter(r => r.win > 0.8).length, riseFail: rows.filter(r => r.rise > 0.25).length,
+  report.light = { query: q, from, shift: +opt('--shift', 0), bright, frames: rows.length, winFail: rows.filter(r => r.win > 0.8).length, riseFail: rows.filter(r => r.rise > 0.25).length,
     meanMax: Math.max(...rows.map(r => r.mean)), winTop: top('win'), riseTop: top('rise') };
   if (opt('--rows')) fs.writeFileSync(opt('--rows'), JSON.stringify(rows));
   const e = await page.evaluate('__qa.errors.length'); if (e) failed = true;

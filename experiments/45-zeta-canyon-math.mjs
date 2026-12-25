@@ -69,10 +69,12 @@ export function findZeros(tMax = T_BAKE) {
 // the hue turned every 2 bars there; here it turns every 4, as the look's section line says).
 // Hold: the segment under way still arrives at its zero, then the camera stays there (k does not step) until a segment
 // starts after the release. After LOOP_ZEROS zeros the flight starts again from the first; the veil (fog closing to the
-// sky and the camera rising) covers the last half of the segment before the restart and the first half after it.
+// sky and the camera rising) covers the whole segment before the restart and the whole segment after it (#592's box
+// run: over half a segment its reopening brightened a 10-degree window ~0.09 in 100 ms, and a kick on that slope went
+// past the rise row's 0.25; over the whole segment the slope is half that, the same picture before and after it).
 // The flight knob: 0 … 0.5 glide (the camera eases into each zero and rests there) … linear (the old page);
 // 0.5 … 0.75 linear, one zero a bar; 0.75 … 1 two zeros a bar. A change of rate waits for the next downbeat.
-export const VEIL = { SEG: 0.5, RISE: 2.5 };
+export const VEIL = { SEG: 1, RISE: 2.5 };
 export const FLIGHT = { TWO_AT: 0.75, FLASH_S: 0.333, FLASH_IN_S: 0.08 };
 export const rateOf = speed => (Number.isFinite(speed) && speed >= FLIGHT.TWO_AT ? 2 : 1);
 const smoother = u => u * u * u * (u * (6 * u - 15) + 10);
@@ -160,6 +162,33 @@ export function zeroFlash(sinceArrivalBars, bpb, bpm) {
   if (!(sinceArrivalBars >= 0)) return 0;
   const sec = sinceArrivalBars * bpb * 60 / (bpm > 0 ? bpm : 120);
   return Math.min(1, sec / FLIGHT.FLASH_IN_S) * Math.max(0, 1 - sec / FLIGHT.FLASH_S);
+}
+// the kick's place against the beats (#592's box run, the user's word of 25 Dec: timing only, no dimming). The box's
+// drop hook moves the picture's clock to a bar line and leaves the metronome, and so the kick lane, where it was; after
+// it the kick fell a fraction of a beat off the downbeat, and its light stacked onto the downbeat flash or a ring growing
+// in within 100 ms (the rise row, up to 0.32). The ring births and the downbeat flash start from the kick nearest the
+// beat: each kick onset (the lane read LEAD_S ahead: up through ON from under OFF; the hit is the middle of the frame it
+// came up in, plus the lead) gives off, the beats from the nearest beat to the hit, held until the next onset. Within
+// DEAD of the beat (a show, one clock: the frame's own quantum) it is 0, and the picture is as it was.
+export const KICK_ALIGN = { ON: 0.5, OFF: 0.3, DEAD: 0.05, LEAD_S: 0.040 };
+export const kickAlignCreate = () => ({ prev: 0, prevB: null, off: 0, onsets: 0 });
+export function kickAlignStep(a, beats, leadKick, bpm) {
+  const v = Number.isFinite(leadKick) ? leadKick : 0, b = Number.isFinite(beats) ? beats : 0, step = a.prevB === null ? NaN : b - a.prevB;
+  if (v >= KICK_ALIGN.ON && a.prev < KICK_ALIGN.OFF && step > 0 && step < 0.5) {
+    const hit = b - 0.5 * step + KICK_ALIGN.LEAD_S * (bpm > 0 ? bpm : 120) / 60, d = hit - Math.round(hit);
+    a.off = Math.abs(d) <= KICK_ALIGN.DEAD ? 0 : d; a.onsets++;
+  }
+  a.prev = v; a.prevB = b;
+  return a.off;
+}
+// the flash's time from the kick nearest its arrival (bars): off > 0, the kick after the downbeat, it starts that much
+// later; off < 0, the kick before it, it starts that much before the next arrival (while the flight is under way)
+export function flashSince(sinceArrivalBars, offBeats, bpb, moving, rate) {
+  const o = (Number.isFinite(offBeats) ? offBeats : 0) / (bpb > 0 ? bpb : 4);
+  if (o === 0) return sinceArrivalBars;
+  const s = sinceArrivalBars - o;
+  if (o < 0 && moving) { const next = sinceArrivalBars - 1 / (rate > 0 ? rate : 1) - o; if (next >= 0) return next; }
+  return s;
 }
 STALL_BARS = rollFrameCap() / rollSlope();
 export const stallBars = () => STALL_BARS;
