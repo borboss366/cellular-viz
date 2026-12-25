@@ -119,8 +119,8 @@ test('resolveSet: the show set comes back as it is; a named set in set.json form
   for (const sl of ['A', 'B']) {
     const at = name => showUrls[sl].find(x => x.scene === name).url;
     assert.equal(homeUrls[sl][1].url, at('Hodge Kaleidoscope'), `${sl}: Hodge with its map`);
-    // Flow Lab ink with no map: the scene's own layout (?map= empty), not the show line's fader4.fade
-    assert.equal(homeUrls[sl][2].url, at('Flow Lab ink').replace('map=fader4.fade', 'map='), `${sl}: Flow Lab ink, its own layout`);
+    // Flow Lab ink with no map: the scene's own layout (?map= empty), which since #579 is the show line's too
+    assert.equal(homeUrls[sl][2].url, at('Flow Lab ink'), `${sl}: Flow Lab ink, the show's address and layout`);
     assert.equal(homeUrls[sl][3].url, at('Lenia Effects'), `${sl}: Lenia Effects`);
     assert.equal(homeUrls[sl][0].url, at('Crab Walk'), `${sl}: Crab Walk`);
   }

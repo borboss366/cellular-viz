@@ -14,7 +14,9 @@ import * as MUSIC from '../../../experiments/13-flow-lab-music.mjs';
 import * as SET from '../../../experiments/13-flow-lab-set.mjs';
 import { CONTROLS, TRIGGERS, HOST, RECIPE_NAMES } from '../../../experiments/13-flow-lab.mjs';
 import { checkControls, layoutOf, resolveMap, VIRTUAL } from '../../../experiments/host/map.js';
-import { checkMap } from '../../../experiments/sets.mjs';
+import { checkMap, resolveSet } from '../../../experiments/sets.mjs';
+import * as SetsMap from '../../../experiments/sets-map.mjs';
+import { CAT } from './fixtures/catalogue.mjs';
 
 const require = createRequire(import.meta.url);
 const SETJSON = JSON.parse(fs.readFileSync(new URL('../../../experiments/set.json', import.meta.url), 'utf8'));
@@ -35,22 +37,60 @@ test('flow-lab controls: the declaration passes the host\'s checks; names fit th
   assert.ok(RANGES.length > 8 && RANGES.length <= VIRTUAL, `${RANGES.length} ranges, the host reads ${VIRTUAL}`);
 });
 
-test('flow-lab controls: the set entries\' map lays out the brief\'s table', () => {
-  assert.deepEqual(ENTRIES.map(e => [e.name, e.query.recipe, JSON.stringify(e.map)]), [
-    ['Flow Lab ink', 'ink', '{"fader4":"fade"}'], ['Flow Lab vortex', 'vortex', '{"fader4":"fade"}'], ['Flow Lab kh', 'kh', '{"fader4":"fade"}']]);
-  for (const e of ENTRIES) {
-    assert.deepEqual(checkMap(CONTROLS, e.map), [], `${e.name}: the map stands`);
-    assert.ok(!Object.keys(e.query).some(k => /Knob$/.test(k) && k !== 'beatKnob'), `${e.name}: no old *Knob params`);
-  }
-  const problems = [], L = layoutOf(CONTROLS, [['fader4', 'fade']], m => problems.push(m));
+// the brief's table, written out by hand (#579): the show's layout at the rig, so neither path below can drift with the other
+const TABLE = { knob1: 'curl', knob2: 'wind', knob3: 'size', knob4: 'colour', knob5: 'thick', knob6: 'exposure', knob7: 'speed', knob8: null,
+  knob9: null, knob10: null, knob11: null, knob12: null, fader2: 'beat', fader3: 'energy', fader4: 'fade',
+  button1: 'splat', button2: 'clear', button3: 'palette', button4: 'nextRecipe' };
+
+test('flow-lab controls: the set entries carry no map (#579); the scene\'s own layout is the brief\'s table', () => {
+  assert.deepEqual(ENTRIES.map(e => [e.name, e.query.recipe, e.map]), [['Flow Lab ink', 'ink', undefined], ['Flow Lab vortex', 'vortex', undefined], ['Flow Lab kh', 'kh', undefined]]);
+  for (const e of ENTRIES) assert.ok(!Object.keys(e.query).some(k => /Knob$/.test(k) && k !== 'beatKnob'), `${e.name}: no old *Knob params`);
+  const problems = [], L = layoutOf(CONTROLS, [], m => problems.push(m));
   assert.deepEqual(problems, []);
-  assert.deepEqual({ fader2: L.fader2, fader3: L.fader3, fader4: L.fader4 }, { fader2: 'beat', fader3: 'energy', fader4: 'fade' });
-  assert.deepEqual(['knob1', 'knob2', 'knob3', 'knob4', 'knob5', 'knob6', 'knob7', 'knob8'].map(k => L[k]), ['curl', 'wind', 'size', 'colour', 'thick', 'exposure', 'speed', null]);
-  assert.deepEqual(['button1', 'button2', 'button3', 'button4'].map(k => L[k]), ['splat', 'clear', 'palette', 'nextRecipe']);
+  assert.deepEqual(L, TABLE);
+  // a show line copied by hand ({ fader4: fade }, as before #579) still stands and changes nothing
+  assert.deepEqual(checkMap(CONTROLS, { fader4: 'fade' }), []);
+  assert.deepEqual(layoutOf(CONTROLS, [['fader4', 'fade']], m => problems.push(m)), TABLE);
+  assert.deepEqual(problems, []);
   // the labels as the controller shows them (the brief's names)
   const label = n => CONTROLS.find(c => c.name === n).label;
   assert.deepEqual(['knob1', 'knob2', 'knob3', 'knob4', 'knob5', 'knob6', 'knob7', 'fader2', 'fader3', 'fader4', 'button1', 'button2', 'button3', 'button4'].map(k => label(L[k])),
     ['swirl', 'wind', 'size', 'colour', 'thick', 'exposure', 'speed', 'beat', 'energy', 'fade', 'splat', 'clear', 'palette', 'recipe']);
+});
+
+// #579's "done when": an entry added on the sets page and the show set's entry put every control in the same place
+test('flow-lab controls (#579): a sets-page entry and the show entry put every control in the same place, slot A and B', () => {
+  const card = CAT.scenes.find(c => c.id === '13-flow-lab');
+  assert.equal(card.controls.find(c => c.name === 'fade').fader4, true, 'the catalogue carries the mark (else the sets page draws the old layout)');
+  assert.deepEqual(card.controls.find(c => c.name === 'fade').on, ['fader4']);
+  assert.deepEqual(SetsMap.layout(card.controls, undefined), TABLE, 'the sets page\'s picture of a new entry');
+  // what the host makes of an address: every declared control with the place it is on, the device's numbers too
+  const placed = (url, slot) => {
+    const R = resolveMap({ search: url.slice(url.indexOf('?')), mod: { CONTROLS }, adapter: HOST, slot });
+    assert.deepEqual(R.problems, [], `${slot}: no problem`);
+    return { layout: R.layout, list: R.list.map(({ name, control, knob, row, fader, button }) => ({ name, control, knob, row, fader, button })) };
+  };
+  for (const e of ENTRIES) for (const slot of ['A', 'B']) {
+    // the sets page adds { s, options } and no map; the slots build it through sets.mjs resolveSet, as for any named set
+    const named = resolveSet({ name: 'home', scenes: [{ s: '13-flow-lab', options: { recipe: e.query.recipe } }] }, { catalogue: CAT, show: SETJSON });
+    assert.equal(named.scenes[0].map, undefined, 'a named entry gets no map');
+    const show = placed(SetLib.buildUrl(SETJSON, e), slot), page = placed(SetLib.buildUrl(named, named.scenes[0]), slot);
+    assert.deepEqual(page, show, `${e.name} ${slot}: the same place for every control`);
+    assert.deepEqual(show.layout, TABLE, `${e.name} ${slot}: the show's layout`);
+    const off = slot === 'B' ? 4 : 0, at = n => show.list.find(x => x.name === n);
+    assert.deepEqual([at('fade').fader, at('energy').fader, at('curl').knob, at('curl').row], [4 + off, 3 + off, 1 + off, 1]);
+  }
+});
+
+test('flow-lab controls (#579): fader4: true is refused on beat, on the amount, on a non-range and on two ranges', () => {
+  const base = () => CONTROLS.map(c => ({ ...c }));
+  const with4 = (...names) => base().map(c => (names.includes(c.name) ? { ...c, fader4: true } : c.name === 'fade' ? (({ fader4, ...r }) => r)(c) : c));
+  assert.equal(checkControls(with4('wind')), null, 'on any one other range');
+  for (const names of [['beat'], ['energy'], ['splat'], ['recipe'], ['wind', 'size']]) assert.match(checkControls(with4(...names)) || '', /fader4: true, on one range/, names.join(' + '));
+  assert.match(checkControls(base().map(c => (c.name === 'fade' ? { ...c, fader4: 1 } : c))) || '', /fader4: true/, 'only true');
+  // a map moves it off the fader as for any fader: fader4 is then empty, the knobs take it in order
+  const L = layoutOf(CONTROLS, [['knob1', 'fade']], () => {});
+  assert.deepEqual([L.knob1, L.knob2, L.fader4], ['fade', 'curl', null]);
 });
 
 test('flow-lab controls: the 9th and 10th ranges reach the page through the map (VIRTUAL 12, the user, 22 Dec)', () => {

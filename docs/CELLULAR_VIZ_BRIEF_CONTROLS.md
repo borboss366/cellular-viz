@@ -103,6 +103,9 @@ The set's entry maps controls to those names, replacing the
   in), so an entry needs a `map` only where the user wants it
   different. A new scene works on the controller with no entry
   edits.
+- The own layout leaves fader 4 empty, unless the scene marks one
+  range `fader4: true` (#579, 26 Dec: Flow Lab's fade), so the
+  layout lives in the scene and not in each entry's map.
 - The mapping is resolved in the scene's page by the host, which
   already knows its slot and its entry. The conductor goes on
   sending what the controller does; it does not learn about scenes.

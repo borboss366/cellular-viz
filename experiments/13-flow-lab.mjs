@@ -472,14 +472,14 @@ export const TRIGGERS = [
 ];
 // controls (stage 6, docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_ENGINE.md "Stage 6"; host/map.js reads it): what Flow Lab can be
 // told, as data; 13-flow-lab-controls.mjs says what each does per recipe. The order is the scene's own layout: beat on
-// fader2, energy (the amount) on fader3, the other ranges on knob1-12 in order, the first four actions on button1-4.
-// fader4 is only a map's to give: the set entries map it to fade, and the knobs close the gap (swirl on knob1 ...
-// speed on knob7). Ids curl, fade and wind keep the old options curlKnob, fadeKnob and windKnob as their own. Labels
+// fader2, energy (the amount) on fader3, fade (marked fader4, #579) on fader4, the other ranges on knob1-12 in order
+// (swirl on knob1 ... speed on knob7), the first four actions on button1-4. The layout is the scene's alone: an entry
+// from the show set and one added on the sets page put every control in the same place. Ids curl, fade and wind keep the old options curlKnob, fadeKnob and windKnob as their own. Labels
 // fit the controller's display ("A exposure 0.62" in its 16 characters).
 export const CONTROLS = [
   { name: 'beat', label: 'beat', kind: 'range', default: 0.5 },
   { name: 'energy', label: 'energy', kind: 'range', default: 0.5, amount: true },
-  { name: 'fade', label: 'fade', kind: 'range', default: 0.5 },
+  { name: 'fade', label: 'fade', kind: 'range', default: 0.5, fader4: true },
   { name: 'curl', label: 'swirl', kind: 'range', default: 0.5 },
   { name: 'wind', label: 'wind', kind: 'range', default: 0.5 },
   { name: 'size', label: 'size', kind: 'range', default: 0.5 },

@@ -12,7 +12,7 @@
 //   <range> 0|1   each of the 10 ranges alone at its bottom and its top (beat through ?beatGain 0 / 3: the fader's ends)
 //   all 0, all 1  every range at once at its bottom, at its top
 //   wild          swirl, energy, beat, wind, size, speed at the top, thick and fade at the bottom, splat pressed every 2 s
-// Every case opens as the set entries do, with their ?map=fader4.fade (the host holds the values: the rig's path); the
+// Every case opens as the set entries do, with their ?map= (empty since #579; the host holds the values: the rig's path); the
 // values are held through ?qaControls= (13-flow-lab.mjs: QA's stand-in for the host's held values, which wins over them).
 // Samples at 1/4, 2/4, 3/4 and 4/4 of the run read all of the velocity, dye and temperature back and call
 // __qa.divergenceRMS(). The middle case cannot bound itself (review #569), so it passes on fixed bounds alone:
@@ -51,7 +51,7 @@ const MAC = process.argv.includes('--mac');
 const GATE = { DIV_X: 3, DIV_FLOOR: 0.05, SPEED_X: 10, GROW_X: 2, P95_MS: 16.8, OVER20_PCT: 0.6, SKIP_AFTER_SAMPLE: 3, MID_REL_MAX: 0.5, MID_SPEED_MAX: 1000 };
 // the ranges besides beat (13-flow-lab-controls.mjs RANGE_NAMES); beat is the host's, its ends through ?beatGain
 const OWN = ['energy', 'fade', 'curl', 'wind', 'size', 'colour', 'thick', 'exposure', 'speed'];
-const MAP = 'fader4.fade';   // the show set's entries' map (experiments/set.json)
+const MAP = '';   // the show set's entries have no map since #579 (?map= empty: the scene's own layout, fade on fader4)
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css' };
 const fileOf = u => { const rel = decodeURIComponent(new URL(u, 'http://x').pathname).replace(/^\/+/, ''), p = path.resolve(expDir, rel); return p.startsWith(expDir + path.sep) && fs.existsSync(p) && fs.statSync(p).isFile() ? p : null; };

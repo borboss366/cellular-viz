@@ -42,6 +42,7 @@ export function checkControls(list) {
     if (c.kind === 'choice' && !(Array.isArray(c.values) && c.values.length > 1 && c.values.includes(c.default))) return `${at}: a choice lists its values, the default among them`;
     if (c.kind === 'switch' && typeof c.default !== 'boolean') return `${at}.default must be true or false for a switch`;
     if (c.amount !== undefined && !(c.amount === true && c.kind === 'range')) return `${at}.amount: true, on a range only`;
+    if (c.fader4 !== undefined && !(c.fader4 === true && c.kind === 'range' && c.name !== 'beat' && !c.amount && list.filter(x => x && x.fader4 !== undefined).length === 1)) return `${at}.fader4: true, on one range that is not beat or the amount (#579)`;
     if (c.hold !== undefined && !(c.hold === true && c.kind === 'switch' && c.default === false)) return `${at}.hold: true, on a switch that is off by default`;
     if (c.trigger !== undefined && !(NAME.test(c.trigger) && c.kind !== 'range' && c.kind !== 'choice')) return `${at}.trigger: the TRIGGERS name of an action or switch`;
   }
@@ -61,13 +62,12 @@ export function parseMap(text) {
 }
 
 // the scene's own layout: beat on fader2, its amount on fader3, its other ranges on knob1-12 in order, button1-4 its
-// first four actions and switches, in order; fader4 and choices only by the map
+// first four actions and switches, in order; fader4 the range marked fader4 (#579: Flow Lab's fade), else only by the map; choices only by the map
 export function suggested(controls) {
-  const of = kinds => controls.filter(c => kinds.includes(c.kind)).map(c => c.name), presses = of(['action', 'switch']);
-  const amount = (controls.find(c => c.kind === 'range' && c.amount === true && c.name !== 'beat') || {}).name || null;
-  const ranges = of(['range']).filter(n => n !== 'beat' && n !== amount);
+  const of = kinds => controls.filter(c => kinds.includes(c.kind)).map(c => c.name), presses = of(['action', 'switch']), on = f => (controls.find(c => c.kind === 'range' && c[f] === true && c.name !== 'beat') || {}).name || null;
+  const amount = on('amount'), f4 = on('fader4'), ranges = of(['range']).filter(n => n !== 'beat' && n !== amount && n !== f4);
   return Object.fromEntries([...KNOBS.map((k, i) => [k, ranges[i] || null]), ['fader2', controls.some(c => c.name === 'beat' && c.kind === 'range') ? 'beat' : null],
-    ['fader3', amount], ['fader4', null], ...BUTTONS.map((b, i) => [b, presses[i] || null])]);
+    ['fader3', amount], ['fader4', f4], ...BUTTONS.map((b, i) => [b, presses[i] || null])]);
 }
 
 // the scene's layout with the map's lines over it; a refused line is reported and changes nothing
