@@ -6,6 +6,7 @@
 // 120 bpm, seed 1.
 //
 //   node experiments/43-shape-shifter-three-check.mjs --counts                        the droplets a knob setting
+//   node experiments/43-shape-shifter-three-check.mjs --jumps [--ref <commit>] [--hz 60]   the shape's step on screen
 //   node experiments/43-shape-shifter-three-check.mjs --start [--ref <commit>]        the start, real time
 //   node experiments/43-shape-shifter-three-check.mjs --gpu [--size 2560x1440]        GPU time a frame, droplets 0 / 0.5 / 1
 //   node experiments/43-shape-shifter-three-check.mjs --light                         clipped pixels and luminance
@@ -13,6 +14,11 @@
 //
 // --counts: node only, the stepper alone. For droplets 0, 0.2, 0.5, 0.75 and 1: drops at once (mean after 5 s, most),
 //   drops made in 60 s, the largest radius, and the CPU time of a step, at 60 and at 120 Hz.
+// --jumps: node only, the stepper on a made-up clock (the loop that found the cause of the sudden jumps, 25 Dec): each
+//   frame the shape's middle through the camera the stepper returns, the worst move in one frame as % of the frame
+//   width, frames in a fly-through left out (the shape is off-frame there by design). Cases: a steady clock, tempo
+//   changes, an octave flip, confidence drops, dense energy onsets, and clock jumps of +0.3, +0.5, +1, +2, -0.3, -0.5
+//   beats; camera 0.5 and 1, seeds 1 to 3, 60 s. Red above 4 %. With --ref, that commit's math file instead.
 // --start: three fresh page loads each, __qa.shifter.load (ms in init, from init to the programs ready, the first
 //   picture's own call, from it to the next frame). With --ref, the same for that commit's experiments/ (a detached git
 //   worktree in the temp folder, removed after), so a change's own cost shows beside run-to-run noise. Two rounds.
@@ -62,8 +68,45 @@ function counts() {
   }
 }
 
+async function jumps() {
+  const ref = opt('--ref', null), HZ = Number(opt('--hz', '60'));
+  let mod = M;
+  if (ref) { const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shifter43-jumps-')), f = path.join(tmp, 'math.mjs');
+    fs.writeFileSync(f, execFileSync('git', ['-C', ROOT, 'show', `${ref}:experiments/43-shape-shifter-three-math.mjs`])); mod = await import(f); fs.rmSync(tmp, { recursive: true, force: true }); }
+  const n = a => { const l = Math.hypot(...a) || 1; return a.map(x => x / l); }, x = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], d3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const onScreen = F => { const f = F.cam.look, r0 = n(x(f, [0, 1, 0])), u0 = x(r0, f), up = u0.map((v, i) => v * Math.cos(F.cam.roll) + r0[i] * Math.sin(F.cam.roll)), r = n(x(f, up));
+    const d = F.S.mid.map((v, i) => v - F.cam.eye[i]), z = d3(d, f), k = Math.tan(F.cam.fov * Math.PI / 360); return { x: d3(d, r) / z / k / (16 / 9) / 2, y: d3(d, up) / z / k / 2, z }; };
+  const CASES = { steady: [], tempo: [[20, { bpm: 128 }], [40, { bpm: 96 }]], octave: [[20, { bpm: 240 }], [40, { bpm: 120 }]], confDrop: [[20, { w: 0 }], [30, { w: 1 }], [40, { w: 0.3 }]],
+    denseOnsets: [[10, { w: 0.2, dense: true }]], fwdQuarter: [[20, { jump: 0.3 }], [30, { jump: 0.3 }], [40, { jump: 0.3 }]], fwdHalf: [[20, { jump: 0.5 }], [30, { jump: 0.5 }]],
+    fwdOne: [[20, { jump: 1 }], [30, { jump: 1 }]], fwdTwo: [[20, { jump: 2 }], [30, { jump: 2 }]], backQuarter: [[20, { jump: -0.3 }], [30, { jump: -0.3 }], [40, { jump: -0.3 }]], backHalf: [[20, { jump: -0.5 }], [30, { jump: -0.5 }]] };
+  console.log(`math file: ${ref ? `${ref}'s` : 'this checkout\'s'}, ${HZ} Hz`);
+  let red = 0;
+  for (const [name, events] of Object.entries(CASES)) {
+    let lo = Infinity, hi = 0;
+    for (const camera of [0.5, 1]) for (const seed of [1, 2, 3]) {
+      const s = mod.createStepper(); s.reset(seed);
+      let b = 0, bpm = 120, w = 1, dense = false, prev = null, prevDive = -1, worst = 0; const ev = events.slice();
+      for (let i = 0; i < 60 * HZ; i++) {
+        const t = i / HZ;
+        while (ev.length && ev[0][0] <= t) { const e = ev.shift()[1]; if (e.bpm) bpm = e.bpm; if (e.w !== undefined) w = e.w; if (e.dense) dense = true; if (e.jump) b += e.jump; }
+        const pb = b; b += bpm / 60 / HZ;
+        const kicks = w > 0.5 && Math.floor(b) > Math.floor(pb) ? [Math.floor(b)] : [];
+        const kick = dense ? (Math.floor(b * 4) % 3 === 0 && (b * 4) % 1 < 0.35 ? 0.9 : 0.1) : 0;
+        const F = s.step({ t, beats: b, controls: { beatGain: 1, camera }, kicks, beatWeight: w, energy: { kick, level: dense ? 0.6 : 0.3 } }), p = onScreen(F);
+        const inF = q => q.z > 0.3 && Math.abs(q.x) < 0.6 && Math.abs(q.y) < 0.6;
+        if (prev && inF(p) && inF(prev) && F.cam.dive < 0 && prevDive < 0) worst = Math.max(worst, Math.hypot(p.x - prev.x, p.y - prev.y));
+        prev = p; prevDive = F.cam.dive;
+      }
+      lo = Math.min(lo, worst); hi = Math.max(hi, worst); if (worst > 0.04) red++;
+    }
+    console.log(`${hi > 0.04 ? 'RED  ' : 'green'} ${name}: worst move in one frame ${(lo * 100).toFixed(1)} to ${(hi * 100).toFixed(1)} % of the frame width (camera 0.5 and 1, seeds 1 to 3)`);
+  }
+  console.log(red ? `${red} of ${Object.keys(CASES).length * 6} runs red (over 4 %)` : 'all green');
+}
+
 async function main() {
   if (args.includes('--counts')) return counts();
+  if (args.includes('--jumps')) return jumps();
   const chrome = await launchChrome({ path: CHROME, prefix: 'shifter43-check-', name: '43-shape-shifter-three-check' });
   const errs = [];
   chrome.on(m => { if (m.method === 'Runtime.exceptionThrown') errs.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text); });
@@ -127,7 +170,7 @@ async function main() {
         await page.close();
       }
       fs.rmSync(tmp, { recursive: true, force: true });
-    } else { console.error('usage: --counts | --start [--ref <commit>] | --gpu [--size WxH] | --light   [--port n] [--chrome path]'); process.exitCode = 2; }
+    } else { console.error('usage: --counts | --jumps [--ref <commit>] [--hz n] | --start [--ref <commit>] | --gpu [--size WxH] | --light   [--port n] [--chrome path]'); process.exitCode = 2; }
   } finally {
     if (srv) srv.close();
     if (wt) execFileSync('git', ['-C', ROOT, 'worktree', 'remove', '--force', wt]);
