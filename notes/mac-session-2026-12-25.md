@@ -21,6 +21,7 @@ four new scenes (a script for the show helper). The projector was not used.
 | 9 | 13 Flow Lab (all recipes) | "the whole frame brightness bump is disturbing. Let's remove it and I'll think of other versions of how to react to the beats" | built in #599 (open, label hold: waits for his look on the wall) |
 | 10 | all scenes | "reacting with brightness on the whole screen to the beat is a bad idea" | the rule is in the scene skill (#597, merged); the measured row and the audit: #598 |
 | 11 | 13 Flow Lab | asked whether Flow Lab is in the set: yes, ink, vortex and kh in set.json | answered, nothing to build |
+| 12 | 44 Skate Park Three, 13 Flow Lab | (from Mac videos: the badger's trick and glide, and Flow Lab main against #599) "both are good. approved" | look approved for #601 and #599; both wait for the review (Gemini) and the box |
 
 ## Not checked in this session
 - The projector: everything was seen on the Mac's display.
