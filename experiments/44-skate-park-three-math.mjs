@@ -278,9 +278,9 @@ export function flameOf({ kickAge = Infinity, hats = [], t = 0, gain = 1, seed =
 // turned to the camera), or both paws shaken; none in a slot that a trick or a transfer touches (it grips the rocket).
 // More waves in no-beat calm (there, slot after slot); on a beat never two waves in a row. Between them its paws grip the rocket. On top, while the beat
 // is locked, it jams: a nod on each beat, a sway across the bar, now and then a fist pump on a downbeat
-// WAVE_RATE: the wave's swings a beat (2 until the user, 25 Dec: "he waves paws too fast. Make it 3 times slower"); the
-// wave lasts 6.5 beats, as long as its 2-bar slot allows, so it swings about 4 times, no longer 12
-export const ACT = { SLOT: 8, AT: 1, WAVE: 6.5, WAVE_RATE: 2 / 3, SHAKE: 3, IN: 0.6, OUT: 0.8, WAVE_P: 0.4, WAVE_CALM: 0.6, SHAKE_P: 0.35, SHAKE_CALM: 0.2, PUMP_P: 0.3 };
+// WAVE_RATE: the wave's back-and-forths a beat: one a bar (the user, 25 Dec; it was 2 a beat, then 2/3). The wave lasts
+// 6.5 beats (as before: longer, it reaches more tricks and fewer waves are left), so it goes back and forth about twice (1.6 times; two peaks, at 1 and 5 beats in)
+export const ACT = { SLOT: 8, AT: 1, WAVE: 6.5, WAVE_RATE: 1 / 4, SHAKE: 3, IN: 0.6, OUT: 0.8, WAVE_P: 0.4, WAVE_CALM: 0.6, SHAKE_P: 0.35, SHAKE_CALM: 0.2, PUMP_P: 0.3 };
 export const ACT_KINDS = ['none', 'wave', 'shake'];
 // the action a slot would get from its hash: r < waveP a wave, the next shakeP a shake; on a beat a wave is not repeated
 export function actionOf(slot, seed, calm) {
@@ -299,7 +299,7 @@ export function badgerPose({ b, act = null, w = 1, grip = 0, seed = 1 }) {
     const len = act.kind === 'wave' ? ACT.WAVE : ACT.SHAKE, ph = b - (act.slot * ACT.SLOT + ACT.AT);
     e = ph < 0 || ph > len ? 0 : ease(clamp01(ph / ACT.IN)) * (1 - ease(clamp01((ph - (len - ACT.OUT)) / ACT.OUT)));
     e *= free; kind = e > 0 ? act.kind : 'none';
-    if (act.kind === 'wave' && e > 0) {   // one paw up beside the head, waving side to side WAVE_RATE times a beat
+    if (act.kind === 'wave' && e > 0) {   // one paw up beside the head, back and forth WAVE_RATE times a beat (once a bar)
       const i = act.side > 0 ? 0 : 1, sx = act.side > 0 ? 1 : -1, wv = 0.38 * Math.sin(2 * Math.PI * ACT.WAVE_RATE * ph);
       arms[i] = [lerp(arms[i][0], -0.25, e), lerp(arms[i][1], sx * (Math.PI - 0.4 + wv), e)];
       look = e;

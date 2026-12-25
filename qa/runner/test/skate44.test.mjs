@@ -462,11 +462,11 @@ test('44 badger actions: seeded, one a 2-bar slot, on a beat never two waves in 
     if (f.pose.look > 0) assert.equal(f.badgerAct.kind, "wave", 'the head turns to the camera only to wave');
   }
   for (const k of ['wave', 'shake', 'pump', 'none']) assert.ok(seen.has(k), `no ${k} in 64 bars`);
-  // the wave a third of its first rate (the user, 25 Dec: "3 times slower"), inside its slot: its swing takes 1.5 beats
-  assert.ok(Math.abs(M.ACT.WAVE_RATE - 2 / 3) < 1e-12 && M.ACT.AT + M.ACT.WAVE <= M.ACT.SLOT, 'the wave: 2/3 of a swing a beat, ending inside its slot');
+  // the wave goes back and forth once a bar (the user, 25 Dec), inside its slot
+  assert.ok(Math.abs(M.ACT.WAVE_RATE - 1 / 4) < 1e-12 && M.ACT.AT + M.ACT.WAVE <= M.ACT.SLOT, 'the wave: one back-and-forth a bar, ending inside its slot');
   { const arm = ph => M.badgerPose({ b: 10 * M.ACT.SLOT + M.ACT.AT + ph, act: { kind: 'wave', slot: 10, side: 1 }, w: 0 }).arms[0][1];
-    let ups = 0, prev = 1; for (let ph = M.ACT.IN; ph < M.ACT.WAVE - M.ACT.OUT; ph += 0.01) { const d = Math.sign(arm(ph + 0.005) - arm(ph - 0.005)); if (prev > 0 && d <= 0) ups++; if (d) prev = d; }
-    assert.ok(ups >= 3 && ups <= 5, `${ups} swings in a wave`); }
+    let ups = 0, prev = 1; for (let ph = M.ACT.IN; ph < M.ACT.WAVE - M.ACT.OUT; ph += 0.01) { const d = Math.sign(arm(ph + 0.005) - arm(ph - 0.005)); if (prev > 0 && d < 0) ups++; if (d) prev = d; }
+    assert.equal(ups, 2, `${ups} back-and-forths in a wave`); }
   // no beat: no jam (no nod, no sway, no pump), only the actions
   for (let b = 0; b < 64; b += 0.1) { const p = M.badgerPose({ b, act: null, w: 0, grip: 0 }); assert.ok(p.nod === 0 && p.sway === 0 && p.pump === 0); }
   // the pose moves smoothly: no angle moves more than 0.4 rad in a 60 Hz frame (the fist pump is the fastest: up in 0.3 beat)
