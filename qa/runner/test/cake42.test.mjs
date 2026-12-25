@@ -270,9 +270,10 @@ test('42 conventions: clock time, seeded, three vendored and pinned, colour stat
   assert.ok(!/setAnimationLoop|requestAnimationFrame/.test(SCENE), 'the host owns the loop');
   assert.ok(!/\.style\b/.test(SCENE) && /R3\.setSize\(w, h, false\)/.test(SCENE), 'setSize leaves the canvas style alone');
   assert.match(SCENE, /new WebGLRenderer\(\{ canvas: gl\.canvas, context: gl/);
-  // the imports: three from the vendored copy only
+  // the imports: three from the vendored copy only, and the house kit (#554), which imports nothing but three
   const imports = [...SCENE.matchAll(/from '([^']+)'/g)].map(x => x[1]);
-  assert.deepEqual(imports.sort(), ['./42-cake-three-math.mjs', './vendor/three.module.js']);
+  assert.deepEqual(imports.sort(), ['./42-cake-three-math.mjs', './host/three-kit.js', './vendor/three.module.js']);
+  assert.deepEqual([...read('host/three-kit.js').matchAll(/from '([^']+)'/g)].map(x => x[1]), ['../vendor/three.module.js'], 'the kit imports only three');
   const lib = read('vendor/three.module.js'), core = read('vendor/three.core.js');
   assert.deepEqual([...new Set([...lib.matchAll(/from '([^']+)'/g)].map(x => x[1]))], ['./three.core.js'], 'three.module.js imports only its core');
   assert.ok(!/from '/.test(core), 'three.core.js imports nothing');
@@ -284,7 +285,7 @@ test('42 conventions: clock time, seeded, three vendored and pinned, colour stat
   assert.match(head, /output colour space is SRGBColorSpace/); assert.match(head, /ACESFilmicToneMapping/);
   assert.match(SCENE, /R3\.outputColorSpace = SRGBColorSpace; R3\.toneMapping = ACESFilmicToneMapping/);
   assert.match(SCENE, /#include <tonemapping_fragment>[\s\S]*#include <colorspace_fragment>/, 'the final pass tone maps and encodes');
-  assert.match(SCENE, /\/ 255\.0/, 'dithered');
+  assert.match(SCENE, /gl_FragColor\.rgb = max\(gl_FragColor\.rgb \+ \$\{DITHER\}, 0\.0\)/, 'dithered (the kit\'s ±0.5/255)');
   // loud errors, and the 35 manifest
   assert.match(SCENE, /onShaderError/); assert.match(SCENE, /EXT_color_buffer_float/);
   assert.deepEqual(MACROS, S35.MACROS); assert.deepEqual(TRIGGERS, S35.TRIGGERS);
