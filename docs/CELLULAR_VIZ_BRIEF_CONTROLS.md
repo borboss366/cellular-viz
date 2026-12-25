@@ -153,7 +153,8 @@ a better choice."
 - **A scene's amount** (density, crowd, how many) goes on the slot's
   third fader when the scene has one; the scene marks that value as
   its amount.
-- The fourth fader is the map's to give.
+- The fourth fader is the map's to give, unless the scene marks one
+  range for it (`fader4: true`, #579, 26 Dec: Flow Lab's fade).
 - Knob 1 of the slot's row is free again and becomes an ordinary
   value.
 - The four scenes not on the host keep beat strength on knob 1

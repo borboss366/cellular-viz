@@ -126,7 +126,7 @@ function common(r) {
   if (!r.samples.every(x => x.finite)) why.push('not finite');
   if (!(r.p95 <= GATE.P95_MS)) why.push(`p95 ${r.p95} ms`);
   if (!(r.over20Pct <= GATE.OVER20_PCT)) why.push(`${r.over20Pct} % over 20 ms`);
-  if (!r.mapped) why.push('the entries\' map did not resolve (fade not on fader4, or problems)');
+  if (!r.mapped) why.push('the scene\'s own layout did not resolve (fade not on fader4, or problems)');
   if (r.errors.length || r.caught.length) why.push(`errors: ${[...r.errors, ...r.caught].join('; ').slice(0, 200)}`);
   return why;
 }

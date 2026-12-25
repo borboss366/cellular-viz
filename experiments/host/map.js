@@ -3,7 +3,7 @@
 // the hardware: the layout is written into the *Knob options every hosted page already reads (the host's
 // ?speedKnob=2, Hodge's own ?diveKnob, Neon Lines' ?thickKnob), so the pick-up, slot B's half, the adapters and the
 // scenes' frame code get exactly the numbers they got before.
-//   CONTROLS   [{ name, label, kind: 'range' | 'choice' | 'switch' | 'action', default, values (a choice's), amount }]
+//   CONTROLS   [{ name, label, kind: 'range' | 'choice' | 'switch' | 'action', default, values (a choice's), amount, fader4 }]
 //              beat first; declaration order is the scene's own layout: knob1-4 take its first four ranges
 //   ?map=      the entry's map as one option, written by set.js: control.name pairs joined by _, '-' for nothing,
 //              e.g. map=knob2.dive_knob3.glint_knob4.-; empty: the scene's own layout. No ?map: the page reads its
@@ -14,7 +14,7 @@
 // take is reported once (console and __controls.problems) and ignored.
 // Stage 3 (relative knobs, the faders as values): a slot has knob1-12 (row 1 knob1-4, row 2 knob5-8, row 3 knob9-12,
 // its four columns of the device) and fader2-4 (its 2nd to 4th faders; the 1st is its level on the stage). The scene's
-// own layout: beat on fader2, the range marked amount on fader3, the other ranges on knob1-12 in declaration order.
+// own layout: beat on fader2, the ranges marked amount and fader4 (#579) on fader3 and fader4, the others on knob1-12.
 // With ?map the host holds the values (host/values.js): the page's *Knob options then name a range by its place among
 // the scene's ranges (beat = 1), which host/values.js answers for, not the controller's knob numbers.
 export const KINDS = ['range', 'choice', 'switch', 'action'];
