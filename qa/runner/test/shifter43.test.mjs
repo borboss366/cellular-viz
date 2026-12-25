@@ -267,3 +267,51 @@ test('43 clock jumps: the shape stays where it is on screen, the eye and the mor
     assert.equal(prev.F.metrics.jumps, JUMPS.length, `${at}: every jump seen, nothing else taken for one`);
   }
 });
+
+// ---------- the droplets (the user, 25 Dec): they swell on the undersides, neck off on the beat and fall ----------
+function drip(knob, { hz = 60, seed = 1, secs = 60, at = () => 0 } = {}) {
+  const s = M.createStepper(); s.reset(seed);
+  const frames = []; let b = 0;
+  for (let i = 0; i < secs * hz; i++) { const t = i / hz; b += 2 / hz + at(t, 1 / hz); frames.push({ t, b, ...s.step({ t, beats: b, controls: { beatGain: 1, drops: knob }, kicks: [], beatWeight: 1 }) }); }
+  return frames;
+}
+const liveMean = fr => { const x = fr.filter(f => f.t > 5); return x.reduce((a, f) => a + f.drops.length, 0) / x.length; };
+test('43 drops: the knob\'s ends (0 none, the middle about 2 a beat, the top a heavy drip with larger drops) and each keeps the texture where it left', () => {
+  assert.ok(drip(0).every(f => f.drops.length === 0 && f.metrics.dropsMade === 0), '0: never a drop');
+  const mid = drip(0.5), top = drip(1), made = fr => fr.at(-1).metrics.dropsMade;
+  assert.ok(made(mid) > 100 && made(mid) < 260, `0.5: ${made(mid)} drops in 120 beats`);
+  assert.ok(made(top) > 15 * made(mid), `1: ${made(top)} drops, ${made(mid)} at 0.5`);
+  assert.ok(top.every(f => f.drops.length <= M.DROPS_MAX) && liveMean(top) > 60, `1: ${liveMean(top).toFixed(0)} drops at once`);
+  const rMax = fr => fr.reduce((m, f) => f.drops.reduce((m2, d) => Math.max(m2, d.r), m), 0);
+  assert.ok(rMax(mid) <= 0.075 + 1e-9 && rMax(top) > 0.11, `the larger ones only above the middle: ${rMax(mid).toFixed(3)}, ${rMax(top).toFixed(3)}`);
+  for (const f of mid) for (const d of f.drops) {
+    assert.ok([...d.c, ...d.a, ...d.tex, d.r, d.stretch, d.fade, d.pinch].every(Number.isFinite));
+    // hanging: the skin's own texture where it hangs (-1); falling: the texture it left with, frozen
+    assert.ok(d.skin === -1 || (Number.isInteger(d.skin) && d.skin >= 0 && d.skin < M.SKINS.length), `skin ${d.skin}`);
+  }
+});
+test('43 drops: seeded; the same at 60 and 120 Hz; they let go on the beat', () => {
+  const key = fr => fr.filter((f, i) => i % 30 === 0).map(f => f.drops.map(d => d.id).join(',')).join(';');
+  assert.equal(key(drip(0.5, { seed: 4 })), key(drip(0.5, { seed: 4 }))); assert.notEqual(key(drip(0.5, { seed: 4 })), key(drip(0.5, { seed: 5 })));
+  for (const k of [0.2, 0.5, 1]) {
+    const a = drip(k), b = drip(k, { hz: 120 }), ma = a.at(-1).metrics.dropsMade, mb = b.at(-1).metrics.dropsMade;
+    // at the top the 160 cap is often full, so which frame a drop ends in decides a few births: within 5 %
+    assert.ok(Math.abs(ma - mb) <= Math.max(2, (k < 1 ? 0.03 : 0.05) * ma), `${k}: ${ma} drops at 60 Hz, ${mb} at 120`);
+    assert.ok(Math.abs(liveMean(a) - liveMean(b)) <= Math.max(0.3, 0.05 * liveMean(a)), `${k}: ${liveMean(a).toFixed(1)} at once at 60 Hz, ${liveMean(b).toFixed(1)} at 120`);
+  }
+  // at the middle a ripe drop waits for the beat: the frame where one starts to fall is just after a beat
+  const fr = drip(0.5), seen = new Set(); let on = 0, all = 0;
+  for (const f of fr) for (const d of f.drops) if (d.skin !== -1 && !seen.has(d.id)) { seen.add(d.id); all++; if (f.b % 1 < 0.1) on++; }
+  assert.ok(all > 80 && on / all > 0.7, `${on} of ${all} let go on a beat`);
+});
+test('43 drops: a seek clears them; a phase fix of the clock does not', () => {
+  const ids = f => new Set(f.drops.map(d => d.id));
+  for (const [jumpAt, by, cleared] of [[30, 0.3, false], [30, -0.4, false], [30, 1, false], [30, 40, true], [30, -50, true]]) {
+    const fr = drip(0.75, { secs: 32, at: (t, dt) => (t >= jumpAt && t < jumpAt + dt - 1e-9 ? by : 0) });
+    const i = fr.findIndex(f => f.t >= jumpAt), before = ids(fr[i - 1]), after = ids(fr[i]);
+    assert.ok(before.size > 5, `${before.size} drops before the jump`);
+    if (cleared) assert.equal(after.size, 0, `a jump of ${by} beats is a seek: none left`);
+    else assert.ok([...before].filter(id => after.has(id)).length >= before.size - 3, `a jump of ${by} beats: ${after.size} of ${before.size} still there`);
+    assert.ok(fr.slice(i).every(f => f.drops.every(d => [...d.c, d.r, d.fade].every(Number.isFinite))));
+  }
+});

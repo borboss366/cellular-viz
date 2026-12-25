@@ -251,18 +251,114 @@ export function packShape(st, body, H) {
     H.set([...s.c, s.R, ...s.u, s.r, ...s.v, s.a, ...s.n, s.p, s.w, s.Rk, 0, 0], o); });
 }
 
+// ---------- the droplets: they swell on the underside, neck off on a beat and fall (the user, 25 Dec) ----------
+export const DROPS_MAX = 160;
+// drops a beat: 0 none, 0.2 0.3, 0.5 2 (the normal look), 0.75 7.9, 1 20 (a heavy drip)
+export const dropRateOf = k => (k < 0.02 ? 0 : k <= 0.5 ? 8 * k * k : 2 + 18 * ((Math.min(k, 1) - 0.5) / 0.5) ** 1.6);
+// how heavy the drip is above the middle: 0 up to 0.5, 1 at the top. It makes drops swell faster, some of them larger,
+// lets ripe ones go on the eighths as well as the beat, and makes a place drip again after a drop leaves it
+export const dropHeavyOf = k => clamp01((k - 0.5) / 0.5);
+export const DROP_GROW = 1.5, DROP_NECK = 0.14, DROP_G = 3.2, DROP_FALL = 1.3, DROP_END = 0.22;   // beats; s; units/s²; units; s
+export const DROPS_SLOT = 6;   // the most drops born on one eighth of a beat
+const gradAt = (S, p, e = 0.004) => norm3([0, 1, 2].map(i => { const a = p.slice(), b = p.slice(); a[i] += e; b[i] -= e; return sdf(S, ...a) - sdf(S, ...b); }));
+// a place on an underside: a ray from below and aside, at a point anywhere in the shape's box
+export function dropSite(S, u1, u2, u3, u4) {
+  const th = 2 * Math.PI * u1, y = -0.3 - 0.7 * u2, r = Math.sqrt(1 - y * y), d = [Math.cos(th) * r, y, Math.sin(th) * r];
+  const aim = add3(S.mid, [(u3 - 0.5) * 1.4 * S.reach, (u4 - 0.3) * 1.2 * S.reach, (u3 * 7 % 1 - 0.5) * 1.4 * S.reach]);
+  let p = add3(aim, mul3(d, 2.5)), hit = false;
+  for (let i = 0; i < 48; i++) { const f = sdf(S, ...p); if (f < 0.002) { hit = true; break; } p = add3(p, mul3(d, -f * 0.9)); if (len3(sub3(p, S.mid)) > 3) break; }
+  if (!hit) return null;
+  const n = gradAt(S, p); if (n[1] > -0.25) return null;
+  return { p, n };
+}
+const texOf = (S, p) => [0, 1, 2].map(i => S.center[i] + (p[i] - S.center[i]) * S.sqInv[i]);
+// which texture is on the skin at p (the shader's skinAt, in JS), frozen when a drop lets go
+export function skinIdAt(skin, p) {
+  const [a, b, k] = skin; if (a === b || k >= 1) return b;
+  const edge = p[1] * 0.55 + 0.10 * Math.sin(p[0] * 7 + p[2] * 5) + 0.07 * Math.sin(p[2] * 11 - p[0] * 6), front = lerp(-1.05, 1.05, k);
+  return front - edge > 0 ? b : a;
+}
+export function createDrips() {
+  let st;
+  function reset(seed = 1) { st = { seed, list: [], n: 0, slot: null }; }
+  reset();
+  const rnd = k => hash(st.seed * 6151 + k * 92821);
+  const hang = (S, cb, p, n, r, u) => ({ id: st.n++, born: cb, r, p, n, tex: texOf(S, p), tRel: null, skin: -1, c: null, hitT: null, u });
+  // one frame. b the beats, cb the camera's smooth clock, t seconds; kicks: a kick in this frame (lets ripe ones go).
+  // Everything is decided on the eighths of the beat the frame crossed, so 60 and 120 Hz make the same drops.
+  function step({ S, b, prevB, cb, t, bps, jump, seek, knob, kicks, skin }) {
+    if (seek) { st.list = []; st.slot = null; }   // a seek (a new track, a restart) clears them; a phase fix does not
+    const rate = dropRateOf(knob), h = dropHeavyOf(knob), slot = Math.floor(b * 8);
+    if (st.slot === null || jump) st.slot = slot;
+    const slots = [];
+    for (let j = Math.max(st.slot + 1, slot - 7); j <= slot; j++) slots.push(j);
+    // births: so many a slot on average (more on the beat's half, more after a kick), the count seeded by the slot
+    for (const j of slots) {
+      const e = rate / 8 * (j % 2 === 0 ? 1.3 : 0.7) + (kicks && j === slot ? rate * 0.06 : 0);
+      const want = Math.min(DROPS_SLOT, Math.floor(e) + (rnd(j) < e % 1 ? 1 : 0));
+      for (let i = 0, born = 0; born < want && i < 3 * want && st.list.length < DROPS_MAX; i++) {
+        // the first drop of a slot keeps the seeds of the first build, so the middle of the knob looks as it did
+        const k = born ? (j * 37 + i) * 5 + 700001 : j * 5 + i, kr = born ? k : j;
+        const site = dropSite(S, rnd(k + 11), rnd(k + 29), rnd(k + 47), rnd(k + 83)); if (!site) continue;
+        const big = rnd(kr + 131) < 0.3 * h ? 1.5 + 0.6 * rnd(kr + 137) : 1;
+        st.list.push(hang(S, cb, site.p, site.n, (0.04 + 0.035 * rnd(kr + 71)) * big, rnd(kr + 151))); born++;
+      }
+    }
+    const beatNow = !jump && prevB !== null && Math.floor(b) > Math.floor(prevB);
+    const grow = DROP_GROW * (1 - 0.5 * h), out = [], again = [];
+    for (const d of st.list) {
+      const g = clamp01((cb - d.born) / grow);
+      if (d.tRel === null) {   // hanging: it follows the skin as the shape moves
+        for (let k = 0; k < 2; k++) { const f = sdf(S, ...d.p); d.n = gradAt(S, d.p); d.p = sub3(d.p, mul3(d.n, f)); }
+        d.tex = texOf(S, d.p);
+        const off = Math.abs(sdf(S, ...d.p)) > 0.03 || d.n[1] > -0.1;   // the skin moved out from under it: it lets go
+        // ripe: it lets go on a beat or a kick, and in a heavy drip on an eighth too; the time is put back on that eighth
+        const eighth = jump || h <= 0 ? undefined : slots.find(j => j % 8 !== 0 && hash(d.id * 7 + j * 13) < 0.5 * h);
+        if (off || (g >= 1 && (beatNow || kicks || eighth !== undefined))) {
+          d.tRel = off ? t : beatNow ? t - (b - Math.floor(b)) / Math.max(bps, 0.5) : kicks ? t : t - (b - eighth / 8) / Math.max(bps, 0.5);
+          d.skin = skinIdAt(skin, d.tex);
+          // in a heavy drip the place drips again
+          if (!off && d.u < 0.75 * h) again.push(hang(S, cb, d.p.slice(), d.n.slice(), d.r, hash(d.id * 3 + 17)));
+        }
+      }
+      const r = d.r * (0.15 + 0.85 * ease(g)), hd = norm3(add3(mul3(d.n, 0.45), [0, -1, 0]));
+      const c0 = add3(d.p, mul3(hd, r * (0.35 + 0.5 * g)));
+      let c = c0, neck = 1, stretch = 1 + 0.22 * g, fade = 1;
+      if (d.tRel !== null) {
+        if (!d.c) d.c = c0;
+        const tau = Math.max(0, t - d.tRel), fall = 0.5 * DROP_G * tau * tau, v = DROP_G * tau;
+        c = [d.c[0], d.c[1] - fall, d.c[2]];
+        neck = 1 - clamp01(tau / DROP_NECK);
+        stretch = 1 + 0.22 + Math.min(0.45, 0.06 * v) + 0.18 * Math.exp(-tau * 7) * Math.sin(tau * 38);
+        // it lands on the shape below and is taken back into it, or it falls out of the light
+        if (d.hitT === null && tau > DROP_NECK && sdf(S, ...c) < d.r * 0.4) d.hitT = t;
+        const tEnd = Math.sqrt(2 * DROP_FALL / DROP_G);
+        fade = d.hitT !== null ? 1 - clamp01((t - d.hitT) / 0.1) : 1 - clamp01((tau - tEnd) / DROP_END); if (fade <= 0) { d.dead = true; continue; }
+      }
+      out.push({ id: d.id, c, r, a: d.p, neck, tex: d.tex, skin: d.tRel === null ? -1 : d.skin, stretch, fade, pinch: d.tRel === null ? 0.45 : 0.45 * neck });
+    }
+    st.list = st.list.filter(d => !d.dead);
+    for (const d of again) if (st.list.length < DROPS_MAX) st.list.push(d);
+    st.slot = slot;
+    return out;
+  }
+  return { reset, step, get live() { return st.list.length; }, get made() { return st.n; } };
+}
+
 // ---------- the show: which shape, when; the skin; the jelly; the camera ----------
 export function createStepper() {
   let st;
+  const drips = createDrips();
   const byName = Object.fromEntries(SHAPES.map(s => [s.name, s]));
   const rnd = k => hash(st.seed * 7919 + k * 104729);
   // an init starts clean; the Play button starts the show again and keeps what the performer has set (the hold switch is the
   // host's, which does not tell it again, and the texture)
   function reset(seed = st ? st.seed : 1, { keep = false } = {}) {
     const hold = keep && st.hold, skin = keep ? st.skin : 0;
+    drips.reset(Math.max(1, Math.round(+seed) || 1));
     st = { seed: Math.max(1, Math.round(+seed) || 1), n: 0, K0: byName.sphere, K1: null, m0: 0, m1: 0, landedAt: -1e9, recent: ['sphere'], hold, want: 0, wantHole: false,
       skin, skin0: skin, skinAt: -1e9, skinAuto: null, pops: 0, morphs: 0, skins: 0, dives: 0, kicks: 0, kicksFromEnergy: 0,
-      sq: 0, vsq: 0, rings: [], flare: 0, ePrev: 0, eAt: -1e9, prevB: null, lastT: null, cb: null, bps: null, jumps: 0, az: null, reach: null, center: null, dive: null, diveAsk: false, lastDive: null, look: null, act: 0, pending: [] };
+      sq: 0, vsq: 0, rings: [], flare: 0, beatCross: false, ePrev: 0, eAt: -1e9, prevB: null, lastT: null, cb: null, bps: null, jumps: 0, az: null, reach: null, center: null, dive: null, diveAsk: false, lastDive: null, look: null, act: 0, pending: [] };
   }
   reset(1);
 
@@ -358,13 +454,15 @@ export function createStepper() {
 
     const S = shapeAt(st.K0, st.K1 || st.K0, q, st.sq);
     const camS = camera(S, b, st.cb, dC, dt, cam, tNow, w);
+    const seek = st.prevB !== null && !(b - st.prevB >= -0.5 && b - st.prevB <= 4);
+    const drops = drips.step({ S, b, prevB: st.prevB, cb: st.cb, t: tNow, bps: st.bps ?? 2, jump, seek, knob: val('drops', 0.5), kicks: nk, skin: [st.skin0, st.skin, clamp01((b - st.skinAt) / SKIN_BEATS)] });
     st.prevB = b;
     const A = 0.055 * Math.min(2, gain);
     return {
-      S, cam: camS, skin: [st.skin0, st.skin, clamp01((b - st.skinAt) / SKIN_BEATS)], flare: st.flare, act: st.act, beats: b, t: tNow,
+      S, cam: camS, drops, skin: [st.skin0, st.skin, clamp01((b - st.skinAt) / SKIN_BEATS)], flare: st.flare, act: st.act, beats: b, t: tNow,
       rings: st.rings, wave: [A * (0.25 + 0.75 * st.act), 0.5 + 0.5 * Math.sin(2 * Math.PI * b / 8)],
       metrics: { shape: st.K0.name.trim(), next: st.K1 ? st.K1.name.trim() : null, q, genus: S.genus, pace: P, maxHoles: maxG, hold: st.hold, skin: SKINS[st.skin], morphs: st.morphs, skins: st.skins,
-        dives: st.dives, diving: !!st.dive, jumps: st.jumps, kicks: st.kicks, kicksFromEnergy: st.kicksFromEnergy, sq: st.sq, act: st.act, w, eyeSdf: camS.clear, beat: { g: gain, now: st.flare } },
+        dives: st.dives, diving: !!st.dive, jumps: st.jumps, drops: drops.length, dropsMade: drips.made, kicks: st.kicks, kicksFromEnergy: st.kicksFromEnergy, sq: st.sq, act: st.act, w, eyeSdf: camS.clear, beat: { g: gain, now: st.flare } },
     };
   }
 
