@@ -84,7 +84,7 @@ in `docs/`. The box tests everything you write.
   `qa/runner/test/headless-tools.test.mjs` checks the tools.
 - Do not run with permission checks switched off.
 
-## Four habits (25 Dec)
+## Five habits (25 Dec)
 
 From `docs/CELLULAR_VIZ_BRIEF_CATCH_UP.md`: things that slipped while
 a lot was built fast.
@@ -110,8 +110,15 @@ a lot was built fast.
    still listening (`lsof -iTCP -sTCP:LISTEN`), or "nothing". A test
    server binds to 127.0.0.1 unless the task is a preview for a
    phone.
-
-## Head and workers
+5. **Ready to merge is a label too (the user, 25 Dec: "so I do not
+   need to ask you").** The builder who opened the pull request puts
+   `ready-to-merge` on it when all of these hold on its current head:
+   the review rounds are done and their findings answered; the box
+   passed (`test-pr`, and `qa-ready` when it has one) on that head;
+   no `hold`; no question to the user open. A push takes the label
+   off until the box has passed the new head. A failure that is
+   main's, not the pull request's, is named in a comment; the label
+   waits for main's fix and a green rerun.
 
 - **The head** reads the brief and `docs/TEAMS.md`, and splits the
   task into pieces that do not share files. Each worker gets a
