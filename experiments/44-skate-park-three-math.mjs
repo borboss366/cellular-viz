@@ -278,7 +278,9 @@ export function flameOf({ kickAge = Infinity, hats = [], t = 0, gain = 1, seed =
 // turned to the camera), or both paws shaken; none in a slot that a trick or a transfer touches (it grips the rocket).
 // More waves in no-beat calm (there, slot after slot); on a beat never two waves in a row. Between them its paws grip the rocket. On top, while the beat
 // is locked, it jams: a nod on each beat, a sway across the bar, now and then a fist pump on a downbeat
-export const ACT = { SLOT: 8, AT: 1, WAVE: 6, SHAKE: 3, IN: 0.6, OUT: 0.8, WAVE_P: 0.4, WAVE_CALM: 0.6, SHAKE_P: 0.35, SHAKE_CALM: 0.2, PUMP_P: 0.3 };
+// WAVE_RATE: the wave's swings a beat (2 until the user, 25 Dec: "he waves paws too fast. Make it 3 times slower"); the
+// wave lasts 6.5 beats, as long as its 2-bar slot allows, so it swings about 4 times, no longer 12
+export const ACT = { SLOT: 8, AT: 1, WAVE: 6.5, WAVE_RATE: 2 / 3, SHAKE: 3, IN: 0.6, OUT: 0.8, WAVE_P: 0.4, WAVE_CALM: 0.6, SHAKE_P: 0.35, SHAKE_CALM: 0.2, PUMP_P: 0.3 };
 export const ACT_KINDS = ['none', 'wave', 'shake'];
 // the action a slot would get from its hash: r < waveP a wave, the next shakeP a shake; on a beat a wave is not repeated
 export function actionOf(slot, seed, calm) {
@@ -297,8 +299,8 @@ export function badgerPose({ b, act = null, w = 1, grip = 0, seed = 1 }) {
     const len = act.kind === 'wave' ? ACT.WAVE : ACT.SHAKE, ph = b - (act.slot * ACT.SLOT + ACT.AT);
     e = ph < 0 || ph > len ? 0 : ease(clamp01(ph / ACT.IN)) * (1 - ease(clamp01((ph - (len - ACT.OUT)) / ACT.OUT)));
     e *= free; kind = e > 0 ? act.kind : 'none';
-    if (act.kind === 'wave' && e > 0) {   // one paw up beside the head, waving side to side twice a beat
-      const i = act.side > 0 ? 0 : 1, sx = act.side > 0 ? 1 : -1, wv = 0.38 * Math.sin(2 * Math.PI * 2 * ph);
+    if (act.kind === 'wave' && e > 0) {   // one paw up beside the head, waving side to side WAVE_RATE times a beat
+      const i = act.side > 0 ? 0 : 1, sx = act.side > 0 ? 1 : -1, wv = 0.38 * Math.sin(2 * Math.PI * ACT.WAVE_RATE * ph);
       arms[i] = [lerp(arms[i][0], -0.25, e), lerp(arms[i][1], sx * (Math.PI - 0.4 + wv), e)];
       look = e;
     } else if (act.kind === 'shake' && e > 0) {   // both paws held out ahead and shaken fast, out of step with each other
@@ -471,7 +473,8 @@ export function createStepper() {
     const slot = Math.floor(b / ACT.SLOT);
     if (!st.acts.has(slot)) {
       let kind = actionOf(slot, st.seed, w < 0.5);
-      for (let x = slot * ACT.SLOT; kind !== 'none' && x <= slot * ACT.SLOT + ACT.AT + ACT.WAVE + 0.5; x += 0.5) if (trickAt(x / 4, st.asks) || transferAt(x / 4)) kind = 'none';
+      const end = slot * ACT.SLOT + ACT.AT + (kind === 'wave' ? ACT.WAVE : ACT.SHAKE);   // the action's own time, inside its slot
+      for (let x = slot * ACT.SLOT; kind !== 'none' && x <= end + 1e-9; x = Math.min(x + 0.5, x < end ? end : x + 1)) if (trickAt(x / 4, st.asks) || transferAt(x / 4)) kind = 'none';
       st.acts.set(slot, { kind, slot, side: unit(st.seed * 19 + 1, slot) < 0.5 ? 1 : -1 });
       for (const key of st.acts.keys()) if (key < slot - 1) st.acts.delete(key);
     }
