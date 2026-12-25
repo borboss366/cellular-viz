@@ -90,7 +90,9 @@ function recGL(size, { fbStatus = () => 36053 } = {}) {
     MAX_FRAGMENT_UNIFORM_VECTORS: 1024, MAX_SAMPLES: 4, MAX_COMBINED_TEXTURE_IMAGE_UNITS: 32, SCISSOR_BOX: [0, 0, ...size], VIEWPORT: [0, 0, ...size],
     MAX_3D_TEXTURE_SIZE: 2048, MAX_ARRAY_TEXTURE_LAYERS: 2048 };
   const ids = { FRAMEBUFFER_COMPLETE: 36053, COMPILE_STATUS: 35713, LINK_STATUS: 35714, ACTIVE_UNIFORMS: 35718, ACTIVE_ATTRIBUTES: 35721, TEXTURE0: 33984,
-    VERTEX_SHADER: 35633, FRAGMENT_SHADER: 35632, FLOAT_MAT2: GL_TYPE.mat2, FLOAT_MAT3: GL_TYPE.mat3, FLOAT_MAT4: GL_TYPE.mat4 };
+    VERTEX_SHADER: 35633, FRAGMENT_SHADER: 35632, FLOAT_MAT2: GL_TYPE.mat2, FLOAT_MAT3: GL_TYPE.mat3, FLOAT_MAT4: GL_TYPE.mat4,
+    // three compares a uniform's type with these to sort the shadow samplers and pick their empty texture
+    SAMPLER_2D_SHADOW: GL_TYPE.sampler2DShadow, SAMPLER_CUBE_SHADOW: GL_TYPE.samplerCubeShadow, SAMPLER_2D_ARRAY_SHADOW: GL_TYPE.sampler2DArrayShadow };
   // the shaders' sources and kinds, the programs' shaders, and what each linked program reports
   const shaders = new Map(), attached = new Map(), active = new Map();
   const activeFor = p => {
