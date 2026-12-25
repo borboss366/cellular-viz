@@ -1,8 +1,9 @@
 // Frozen records of the three.js scenes' GL calls (#554, docs/CELLULAR_VIZ_BRIEF_CATCH_UP.md, package C): 42 Cake Three,
 // 46 Traveller Video and 47 Tiger in the Leaves, run in node by three r187 against a recording stand-in WebGL2 context.
 // Every call three and the scene make on the context, with its arguments (the shaders' source text, every uniform and
-// buffer upload, every bind, clear and draw), hashed per frame by frozen-lib.mjs. Recorded on main at 2c1960f, before
-// the scenes moved onto experiments/host/three-kit.js: the move must not change one call.
+// buffer upload, every bind, clear and draw), hashed per frame by frozen-lib.mjs. Recorded on main before the scenes
+// moved onto experiments/host/three-kit.js (42 and 46 at 2c1960f; 47 at 5e39d86, after #600 compiled its scene for its
+// own target): the move must not change one call.
 //
 // Cases per scene: the default run (init at 960x540, the compile, 150 frames with the triggers pressed, a resize, the
 // render scale to 1, dispose), and the 8-bit fallback (the first half-float framebuffer reported incomplete).

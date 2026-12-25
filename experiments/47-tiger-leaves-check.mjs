@@ -25,6 +25,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ROOT, DEFAULT_CHROME, serveExperiments, launchChrome } from '../tools/headless-lib.mjs';
+import { STEPPER } from '../qa/runner/test/flow-lab-proof-lib.mjs';
 
 const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
 const OUT = path.resolve(opt('--out', path.join(ROOT, 'out', 'tiger47'))), ONLY = opt('--only', null), GPU = args.includes('--gpu'), VALUES = opt('--values', null), SECS = Number(opt('--seconds', '24')), CLICK = args.includes('--click');
@@ -44,11 +45,22 @@ function shares(png) {
   return { black8: 100 * k8 / n, black20: 100 * k20 / n, orange: 100 * or / n };
 }
 
-// ---- the click checks: a page is { goto(url), key(k), evaluate(expr), wait(ms) }, a Playwright page or a DevTools one.
-// The pixels are read inside the page (the canvas the host draws on, right after the scene's frame), every 4th pixel
-// each way, each one a letter: o the tiger's orange, t any other warm colour (orange mixed with something), and the
-// rest by luma (. under 12, : under 40, - under 80, + above), so a leaf moving over a darker one changes letters too.
-const SAMPLE = `new Promise(res => requestAnimationFrame(() => {
+// ---- the click checks: a page is { goto(url), key(k), evaluate(expr), wait(ms) }, a Playwright page or a DevTools one,
+// with CLICK_INIT run as the first script of every document it loads.
+// The page runs on stepped time: CLICK_INIT is the STEPPER of qa/runner/test/flow-lab-proof-lib.mjs (the one
+// tools/scene-strip.mjs uses), so the page's clock, timers and frames move only when the checks step them, 1000/60 ms a
+// frame. A read of the canvas waits for Chrome's GPU queue, every frame queued before it: on the box's software WebGL
+// that held the page more than 2 s, which on the wall clock the scene took as a seek, and it reset (#595, #600). On
+// stepped time a read takes no time in the page, however long it takes on the machine. The wall clock is waited on
+// only while the page loads and its programs compile.
+export const CLICK_INIT = STEPPER;
+const FRAME_MS = 1000 / 60;
+// The pixels are read inside the page, in the same task as the frame just stepped (the drawing buffer still holds it),
+// every 4th pixel each way, each one a letter: o the tiger's orange, t any other warm colour (orange mixed with
+// something), and the rest by luma (. under 12, : under 40, - under 80, + above), so a leaf moving over a darker one
+// changes letters too. ms: how long the read took on the machine (not in the page).
+const SAMPLE = `(() => {
+  __flowStep.advance(); __flowStep.frame();
   const c = document.getElementById('c'), g = c.getContext('webgl2'), w = g.drawingBufferWidth, h = g.drawingBufferHeight;
   const fb = g.getParameter(g.FRAMEBUFFER_BINDING); g.bindFramebuffer(g.FRAMEBUFFER, null);
   const px = new Uint8Array(w * h * 4); g.readPixels(0, 0, w, h, g.RGBA, g.UNSIGNED_BYTE, px); g.bindFramebuffer(g.FRAMEBUFFER, fb);
@@ -59,17 +71,38 @@ const SAMPLE = `new Promise(res => requestAnimationFrame(() => {
     s += r > 150 && gg > 70 && gg < 170 && b < 90 ? 'o' : r > gg + 25 && r > 90 && b < 0.6 * r ? 't' : l < 12 ? '.' : l < 40 ? ':' : l < 80 ? '-' : '+';
     if (r > 200 && gg > 150 && gg < 215 && b < 110) amber++;
   }
-  res({ s, amber, n: s.length, part: window.__qa.tiger.part, q: window.__qa.tiger });
-}))`;
+  return { s, amber, n: s.length, part: window.__qa.tiger.part, q: window.__qa.tiger };
+})()`;
 const share = (s, ch) => [...s].filter(c => c === ch).length / s.length;
 // what the checks found: { name, ok, line } each; the caller prints or asserts them
 export async function clickChecks(page, base) {
   const out = [], say = (name, ok, line) => out.push({ name, ok, line });
-  // a page is ready when three's programs have compiled (software WebGL on the box takes seconds), then 3 s more
+  // time moves only here: ms of stepped frames, in stretches of a second (one evaluate each)
+  const step = async ms => {
+    for (let n = Math.round(ms / FRAME_MS); n > 0; n -= 60) await page.evaluate(`(() => { for (let i = 0; i < ${Math.min(60, n)}; i++) { __flowStep.advance(); __flowStep.frame(); } })()`);
+  };
+  // every read goes through sample() (it steps one frame first): the clock jumps each page's scene counted from its
+  // first read to its last (a jump at load, before the first read, is the clock's own start), and the slowest read on
+  // the machine; on stepped time no read can make a jump, so the run must count none
+  const pages = []; let slowest = 0;
+  const sample = async () => {
+    const t0 = Date.now(), r = await page.evaluate(SAMPLE), p = pages[pages.length - 1];
+    slowest = Math.max(slowest, Date.now() - t0);
+    if (p.first === null) p.first = r.q.jumps;
+    p.last = r.q.jumps;
+    return r;
+  };
+  // a page is ready when three's programs have compiled (software WebGL on the box takes seconds; the compile's own
+  // polling runs on the page's timers and frames, so they are stepped while the wall clock waits), then 3 s more
   const open = async url => {
-    await page.goto(url);
-    for (let i = 0; i < 120 && !(await page.evaluate('!!(window.__qa && window.__qa.tiger && window.__qa.tiger.compiled)')); i++) await page.wait(500);
-    await page.wait(3000);
+    await page.goto(url); pages.push({ first: null, last: null });
+    const until = async (what, cond, tick) => {
+      for (let i = 0; i < what.tries; i++) { if (await page.evaluate(cond)) return; await tick(); }
+      throw new Error(`47 click check: ${url} did not load: ${what.name} after ${what.tries} tries`);
+    };
+    await until({ name: 'no __flowStep or __qa.tiger', tries: 300 }, '!!(window.__flowStep && window.__qa && window.__qa.tiger)', () => page.wait(100));
+    await until({ name: "three's programs not compiled", tries: 600 }, '!!window.__qa.tiger.compiled', async () => { await step(FRAME_MS * 2); await page.wait(100); });
+    await step(3000);
   };
   const BASE = `${base}/scene.html?s=47-tiger-leaves&clock=metronome&audio=clock&capture=1&seed=1&bpm=120`;
   // 1. hidden by layer order: the crossing held on the drop, the tiger alone (?qaLeaves=0) and among the leaves held
@@ -78,9 +111,9 @@ export async function clickChecks(page, base) {
   // tiger or leaf would make. Some of it hidden, some of it seen.
   const held = '&qaPhase=drop&wind=0&beatGain=0&rain=0&eyes=0';
   await open(`${BASE}${held}&qaLeaves=0`);
-  const A = await page.evaluate(SAMPLE);
+  const A = await sample();
   await open(`${BASE}${held}&qaClosed=1`);
-  const B = await page.evaluate(SAMPLE);
+  const B = await sample();
   let tiger = 0, seen = 0, hidden = 0, mixed = 0;
   for (let i = 0; i < A.s.length; i++) if (A.s[i] === 'o') { tiger++; if (B.s[i] === 'o') seen++; else if (B.s[i] === 't') mixed++; else hidden++; }
   say('the tiger alone is drawn', tiger > 0.01 * A.n, `tiger alone: ${(100 * tiger / A.n).toFixed(1)} % of the frame orange`);
@@ -90,26 +123,41 @@ export async function clickChecks(page, base) {
   say('no orange where the tiger is not', [...B.s].filter((c, i) => c === 'o' && A.s[i] !== 'o').length < 0.02 * tiger, 'orange only on the tiger');
   // 2. each button's visible result, pressed on the keyboard on the live page (no flank, eyes, rain, wind or push)
   await open(`${BASE}&tiger=0&eyes=0&rain=0&wind=0&beatGain=0`);
-  const e0 = await page.evaluate(SAMPLE);
-  await page.key('x'); await page.wait(900);
-  const e1 = await page.evaluate(SAMPLE);
+  const e0 = await sample();
+  await page.key('x'); await step(900);
+  const e1 = await sample();
   say('X opens eyes', e0.amber === 0 && e1.amber > 20 && e1.q.triggerEyes === 1, `X: amber pixels ${e0.amber} -> ${e1.amber}`);
   // the share of samples whose letter changes over 1.5 s, with no press (no wind, no push; the leaves still close in
   // slowly as the metronome's level builds) and then with C pressed: parting moves a fifth of the frame more at least
   const diff = (a, b) => { let n = 0; for (let i = 0; i < a.s.length; i++) if (a.s[i] !== b.s[i]) n++; return n / a.s.length; };
-  await page.wait(3000);
-  const k0 = await page.evaluate(SAMPLE); await page.wait(1500);
-  const c0 = await page.evaluate(SAMPLE);
-  await page.key('c'); await page.wait(1500);
-  const c1 = await page.evaluate(SAMPLE);
+  await step(3000);
+  const k0 = await sample(); await step(1500);
+  const c0 = await sample();
+  await page.key('c'); await step(1500);
+  const c1 = await sample();
   const still = diff(k0, c0), moved = diff(c0, c1);
   say('C parts the leaves', c1.part > 0.9 && c1.q.triggerParts === 1 && moved > still + 0.2,
     `C: part ${c0.part.toFixed(2)} -> ${c1.part.toFixed(2)}; ${(100 * moved).toFixed(1)} % of the frame changed (${(100 * still).toFixed(1)} % with no press)`);
-  await page.wait(5000);
-  const z0 = await page.evaluate(SAMPLE);
+  await step(5000);
+  const z0 = await sample();
   await page.key('z');
-  let zMax = 0; for (let k = 0; k < 8; k++) { await page.wait(1000); const z = await page.evaluate(SAMPLE); zMax = Math.max(zMax, share(z.s, 'o')); }
-  say('Z sends the tiger across', share(z0.s, 'o') === 0 && zMax > 0.01, `Z: orange ${(100 * share(z0.s, 'o')).toFixed(1)} % -> up to ${(100 * zMax).toFixed(1)} %`);
+  const xy = q => `${q.heroX === null ? '-' : q.heroX.toFixed(1)}/${q.verseX === null ? '-' : q.verseX.toFixed(1)}`;
+  let zMax = 0, zq = z0.q; const zTrail = [xy(z0.q)];
+  for (let k = 0; k < 8; k++) {
+    await step(1000); const z = await sample();
+    zMax = Math.max(zMax, share(z.s, 'o')); zq = z.q; zTrail.push(xy(zq));
+  }
+  // the box's failing Z (#595, #600): the test's own pixel read held the page more than 2 s, past the clock's jump
+  // limit, so the scene took each read as a seek and its reset undid the crossing. The checks now run on stepped time.
+  // The line keeps what tells such causes apart: the press's count, the clock jumps, where the crossing and the flank
+  // are (at the press, then each second), and the scene's presses logged and frames
+  say('Z sends the tiger across', share(z0.s, 'o') === 0 && zMax > 0.01 && zq.triggerCrossings === z0.q.triggerCrossings + 1,
+    `Z: orange ${(100 * share(z0.s, 'o')).toFixed(1)} % -> up to ${(100 * zMax).toFixed(1)} %; crossings by the button ${z0.q.triggerCrossings} -> ${zq.triggerCrossings}, clock jumps ${z0.q.jumps} -> ${zq.jumps}; crossing/flank x at the press, then each second ${zTrail.join(' ')}; starts ${z0.q.crossStarts} -> ${zq.crossStarts}, flanks ${z0.q.passes} -> ${zq.passes}; presses logged ${z0.q.logged} -> ${zq.logged}, frames ${z0.q.frames} -> ${zq.frames}`);
+  // a clock jump resets the scene as if seeked: any check after one reads a scene that started again. On stepped time
+  // the checks' frames are 1000/60 ms apart, so there must be none
+  const jumps = pages.reduce((n, p) => n + (p.first === null ? 0 : p.last - p.first), 0);
+  say('no clock jump while the checks read the scene', jumps === 0,
+    `clock jumps while reading: ${pages.map(p => p.first === null ? '-' : p.last - p.first).join(', ')} (one count a page); the slowest read ${slowest.toFixed(0)} ms on the machine, none in the page`);
   return out;
 }
 
@@ -124,7 +172,7 @@ chrome.on(m => {
 let code = 0;
 try {
   if (CLICK) {
-    const page = await chrome.openPage({ url: 'about:blank', width: 1280, height: 720, domains: ['Runtime'] });
+    const page = await chrome.openPage({ url: 'about:blank', width: 1280, height: 720, init: CLICK_INIT, domains: ['Runtime'] });
     const P = { goto: url => chrome.send('Page.navigate', { url }, page.sessionId), wait: sleep, evaluate: page.evaluate,
       key: async k => { for (const type of ['keyDown', 'keyUp']) await chrome.send('Input.dispatchKeyEvent', { type, key: k, code: 'Key' + k.toUpperCase(), text: type === 'keyDown' ? k : undefined }, page.sessionId); } };
     const res = await clickChecks(P, srv.base);

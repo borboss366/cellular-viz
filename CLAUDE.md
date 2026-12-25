@@ -27,6 +27,10 @@ One team writes to this repo, from the Mac; `docs/TEAMS.md` has the
 rules and their reasons. Every pull request gets the box's QA run
 before the user merges it.
 
+First, until it is closed (25 Dec): the catch-up,
+`docs/CELLULAR_VIZ_BRIEF_CATCH_UP.md`; its habits (five since 25 Dec) are in
+`docs/AGENT_MAC_BUILDERS.md`.
+
 Current work (21 Dec): the fluid. Flow Lab is split into an engine,
 moved onto the scene host and given its controls:
 `docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_ENGINE.md`. The open list is the
