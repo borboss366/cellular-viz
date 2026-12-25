@@ -3,6 +3,7 @@
 // r187 in node: cake42, traveller46, tiger47) and call for call by frozen-three.test.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { trackGL, targetComplete, floatTargets, makeTargets, fullScreenQuad, finalPass, compileGuard, FINAL_VS, HASH12, DITHER } from '../../../experiments/host/three-kit.js';
 import { HalfFloatType, UnsignedByteType, ShaderMaterial } from '../../../experiments/vendor/three.module.js';
 
@@ -110,4 +111,30 @@ test('kit compileGuard: an answer after a dispose, a new init or with the render
   assert.deepEqual(got, [['failed', c, 'link']], 'only the current generation, alive, is heard; a failure gives its message');
   const p = answer(c); await p;
   assert.deepEqual(got.at(-1), ['ready', c]);
+});
+
+// #554's "closed when": the kit holds the only trackGL. 43 and 44 still carry their own copy until they move onto the
+// kit in a follow-up (other pull requests were changing them); when one moves, take it off this list.
+const STILL_COPIED = ['43-shape-shifter-three.mjs', '44-skate-park-three.mjs'];
+// not a copy of the kit's: Flow Lab's own tracker for its raw WebGL2 passes (another API: counts, disposeAll), from
+// before three.js; it imports no three. Said in #554's pull request: the brief's "closed when" did not count it.
+const OTHER_TRACKERS = ['13-flow-lab-set.mjs'];
+test('kit: `function trackGL` is written only in the kit (and, until they move, 43 and 44); the skill points at the kit', () => {
+  const EXP = new URL('../../../experiments/', import.meta.url);
+  const files = [];
+  const walk = (dir, rel) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (e.isDirectory()) { if (e.name !== 'vendor' && e.name !== 'node_modules') walk(new URL(`${e.name}/`, dir), `${rel}${e.name}/`); }
+      else if (/\.(m?js|html)$/.test(e.name)) files.push(`${rel}${e.name}`);
+    }
+  };
+  walk(EXP, '');
+  const has = files.filter(f => /function trackGL\b/.test(fs.readFileSync(new URL(f, EXP), 'utf8')));
+  assert.deepEqual(has.sort(), ['host/three-kit.js', ...STILL_COPIED, ...OTHER_TRACKERS].sort());
+  for (const f of OTHER_TRACKERS) assert.doesNotMatch(fs.readFileSync(new URL(f, EXP), 'utf8'), /three\.module\.js/, `${f}: raw WebGL, no three`);
+  for (const f of ['42-cake-three.mjs', '46-traveller-video.mjs', '47-tiger-leaves.mjs']) assert.match(fs.readFileSync(new URL(f, EXP), 'utf8'), /from '\.\/host\/three-kit\.js'/, `${f} uses the kit`);
+  const skill = fs.readFileSync(new URL('../../../.claude/skills/webgl-scene/SKILL.md', import.meta.url), 'utf8');
+  const s1a = skill.slice(skill.indexOf('## 1a.'), skill.indexOf('## 2.'));
+  assert.match(s1a, /experiments\/host\/three-kit\.js/, 'section 1a points at the kit');
+  assert.match(s1a, /renderer\.resetState\(\)/, 'and says to reset three\'s state after raw WebGL calls');
 });
