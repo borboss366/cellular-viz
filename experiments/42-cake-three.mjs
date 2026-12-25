@@ -29,13 +29,14 @@
 // ACESFilmicToneMapping (exposure = the intensity macro), both applied in the final pass only (three does neither
 // when it renders into a target). The canvas is opaque (the host's context: alpha false).
 import {
-  WebGLRenderer, WebGLRenderTarget, Scene, PerspectiveCamera, OrthographicCamera, Group, Mesh, InstancedMesh, Sprite,
+  WebGLRenderer, WebGLRenderTarget, Scene, PerspectiveCamera, Group, Mesh, InstancedMesh, Sprite,
   BufferGeometry, Float32BufferAttribute, LatheGeometry, SphereGeometry, CylinderGeometry, CircleGeometry, PlaneGeometry, BoxGeometry,
-  MeshPhysicalMaterial, MeshStandardMaterial, MeshLambertMaterial, MeshBasicMaterial, SpriteMaterial, ShaderMaterial,
+  MeshPhysicalMaterial, MeshStandardMaterial, MeshLambertMaterial, MeshBasicMaterial, SpriteMaterial,
   DirectionalLight, HemisphereLight, Fog, PMREMGenerator, DataTexture, Color, Vector2, Matrix4, Quaternion, Vector3,
-  ACESFilmicToneMapping, SRGBColorSpace, PCFShadowMap, HalfFloatType, UnsignedByteType, AdditiveBlending, DoubleSide, BackSide,
+  ACESFilmicToneMapping, SRGBColorSpace, PCFShadowMap, UnsignedByteType, AdditiveBlending, DoubleSide, BackSide,
   RGBAFormat, LinearFilter, REVISION,
 } from './vendor/three.module.js';
+import { trackGL, makeTargets, floatTargets, finalPass, compileGuard, HASH12, DITHER } from './host/three-kit.js';
 import { M, createStepper, pieceSpan, ownerOf, placement, eyeOf } from './42-cake-three-math.mjs';
 
 export const THREE_REVISION = '187';
@@ -140,13 +141,12 @@ function bokehTexture() {
   return t;
 }
 
-const FINAL_VS = `varying vec2 vUv;
-void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+// the final pass (its quad and vertex shader, the hash and the dither: host/three-kit.js)
 const FINAL_FS = `uniform sampler2D tScene;
 uniform float uFade, uFrame;
 varying vec2 vUv;
 // Dave Hoskins' hash (no sin: the same on every GPU)
-float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+${HASH12}
 void main() {
   vec3 c = texture2D(tScene, vUv).rgb;
   // the vignette's fixed shape, the same at every size: the screen's corners at d = 1
@@ -155,37 +155,15 @@ void main() {
   gl_FragColor = vec4(c * uFade, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
-  gl_FragColor.rgb = max(gl_FragColor.rgb + (hash12(gl_FragCoord.xy + fract(uFrame * 0.618) * 97.0) - 0.5) / 255.0, 0.0);
+  gl_FragColor.rgb = max(gl_FragColor.rgb + ${DITHER}, 0.0);
 }`;
 
-// Every GL object three makes on the host's context, so dispose can free them all: renderer.dispose() leaves WebGLState's
-// four empty textures, its three scratch framebuffers and the shaders of programs that were compiled but never drawn
-// with (found by the node test's stand-in context). The create/delete methods are shadowed on this context instance
-// only while the scene lives (objects are made rarely, so it costs nothing per frame) and restored in release().
-const GL_KINDS = ['Texture', 'Framebuffer', 'Renderbuffer', 'Buffer', 'VertexArray', 'Shader', 'Program', 'Query', 'Sampler', 'TransformFeedback'];
-export function trackGL(gl) {
-  const made = new Map(), own = [];
-  for (const kind of GL_KINDS) {
-    const c = 'create' + kind, d = 'delete' + kind;
-    if (typeof gl[c] !== 'function' || typeof gl[d] !== 'function') continue;
-    const oc = gl[c], od = gl[d], hadC = Object.prototype.hasOwnProperty.call(gl, c), hadD = Object.prototype.hasOwnProperty.call(gl, d);
-    gl[c] = function (...a) { const o = oc.apply(gl, a); if (o) made.set(o, od); return o; };
-    gl[d] = function (o) { made.delete(o); return od.call(gl, o); };
-    own.push([c, oc, hadC], [d, od, hadD]);
-  }
-  return {
-    get live() { return made.size; },
-    release() {
-      for (const [o, del] of made) del.call(gl, o);
-      const n = made.size; made.clear();
-      for (const [k, orig, had] of own) { if (had) gl[k] = orig; else delete gl[k]; }
-      return n;
-    },
-  };
-}
+// the GL tracker (frees what renderer.dispose() leaves on the context): host/three-kit.js
+export { trackGL };
 
 export function createScene() {
-  let gl = null, R3 = null, W = 0, H_ = 0, scale = 1, target = null, targetScale = 0, floatOk = false, ready = false, readyAt = null, built = null, frames = 0, failed = null, tracked = null, leftAtDispose = 0, generation = 0;
+  let gl = null, R3 = null, W = 0, H_ = 0, scale = 1, target = null, targetScale = 0, floatOk = false, ready = false, readyAt = null, built = null, frames = 0, failed = null, tracked = null, leftAtDispose = 0;
+  const guard = compileGuard();
   const step = createStepper();
   const qa = { view: null, metrics: {}, triggerLog: [], triggerEnv: [0, 0] };
 
@@ -270,35 +248,24 @@ export function createScene() {
     // the table fades into the room with distance, so it has no edge
     scene.fog = new Fog(0x000000, 7.5, 13);
     // the final pass: a full-screen quad of its own scene
-    const finalMat = Mt(new ShaderMaterial({ vertexShader: FINAL_VS, fragmentShader: FINAL_FS, depthTest: false, depthWrite: false,
-      uniforms: { tScene: { value: null }, uFade: { value: 0 }, uFrame: { value: 0 } } }));
-    const finalScene = new Scene(), finalCam = new OrthographicCamera(-1, 1, 1, -1, 0, 1), quad = new Mesh(G(new PlaneGeometry(2, 2)), finalMat);
-    quad.frustumCulled = false; finalScene.add(quad);
+    const fin = finalPass({ fragmentShader: FINAL_FS, uniforms: { tScene: { value: null }, uFade: { value: 0 }, uFrame: { value: 0 } } });
+    const finalMat = Mt(fin.material), finalScene = fin.scene, finalCam = fin.camera; G(fin.geometry);
     return { scene, camera, own, stages, frost, crumbs, table, key, rim, fill, hemi, bokeh, envRT, finalScene, finalCam, finalMat, room: new Color(), shown: null };
   }
 
-  // the scene's target, checked for completeness once three has made it (three never asks): both its framebuffers, the
-  // multisampled one it draws into and the one it resolves into. An incomplete half-float target falls back to 8 bits
-  // (the final pass dithers); an incomplete 8-bit one is an error for the panic path, not a black frame
-  function complete(t) {
-    R3.setRenderTarget(t);
-    const p = R3.properties.get(t), fbs = [p.__webglMultisampledFramebuffer, p.__webglFramebuffer].filter(Boolean);
-    const ok = fbs.length > 0 && fbs.every(f => {   // none made is a failure too, not a pass
-      gl.bindFramebuffer(gl.FRAMEBUFFER, f); return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-    });
-    R3.setRenderTarget(null); R3.resetState();   // three's idea of the bound framebuffer is stale after the binds above
-    return ok;
-  }
+  // the scene's target, checked for completeness once three has made it (host/three-kit.js): an incomplete half-float
+  // target falls back to 8 bits (the final pass dithers); an incomplete 8-bit one is an error for the panic path, not a
+  // black frame
   function makeTarget(w, h) {
     if (target) target.dispose();
-    for (;;) {
-      target = new WebGLRenderTarget(w, h, { type: floatOk ? HalfFloatType : UnsignedByteType, samples: 4, depthBuffer: true, stencilBuffer: false });
+    const made = makeTargets(R3, gl, floatOk, type => {
+      target = new WebGLRenderTarget(w, h, { type, samples: 4, depthBuffer: true, stencilBuffer: false });
       target.texture.minFilter = LinearFilter; target.texture.magFilter = LinearFilter;
-      if (complete(target)) return true;
-      target.dispose(); target = null;
-      if (!floatOk) { failed = `42 cake three: the ${w}x${h} 8-bit render target is incomplete or was not made`; return false; }
-      floatOk = false;
-    }
+      return [target];
+    }, () => { target.dispose(); target = null; });
+    if (!made) { floatOk = false; failed = `42 cake three: the ${w}x${h} 8-bit render target is incomplete or was not made`; return false; }
+    floatOk = made.float;
+    return true;
   }
   function resize(w, h) {
     if (!R3 || !(w > 0 && h > 0) || failed) return;
@@ -316,19 +283,19 @@ export function createScene() {
     if (R3) dispose();   // a second init without a dispose starts clean too
     scale = Number.isFinite(+renderScale) ? Math.max(0.25, Math.min(1, +renderScale)) : 0.5;
     gl = g; ready = false; readyAt = null; failed = null; frames = 0; leftAtDispose = 0;
-    const my = ++generation;
+    const my = guard.next();
     tracked = trackGL(gl);
     try {
       start(width, height, seed, my);
     } catch (e) {
       // the host skips dispose when init throws: free what three made and give the context its own methods back
-      generation++;
+      guard.drop();
       try { teardown(); } catch (e2) { /* the first error is the one to report */ }
       throw e;
     }
   }
   function start(width, height, seed, my) {
-    floatOk = !!gl.getExtension('EXT_color_buffer_float');
+    floatOk = floatTargets(gl);
     R3 = new WebGLRenderer({ canvas: gl.canvas, context: gl, antialias: false, depth: true, stencil: false, alpha: false });
     R3.setPixelRatio(1);
     R3.outputColorSpace = SRGBColorSpace; R3.toneMapping = ACESFilmicToneMapping; R3.toneMappingExposure = 1;
@@ -348,8 +315,7 @@ export function createScene() {
     // the camera's layers see when it is called)
     const compiling = PASSES.map(layer => { built.camera.layers.set(layer); return R3.compileAsync(built.scene, built.camera); });
     built.camera.layers.set(L.CAKE);
-    Promise.all([...compiling, R3.compileAsync(built.finalScene, built.finalCam)])
-      .then(() => { if (my === generation && R3) ready = true; }, e => { if (my === generation && R3) failed = String(e && e.message || e); });
+    guard.settle(Promise.all([...compiling, R3.compileAsync(built.finalScene, built.finalCam)]), my, () => !!R3, () => { ready = true; }, e => { failed = e; });
   }
   function reset() { step.reset(); }
 
@@ -430,7 +396,7 @@ export function createScene() {
 
   function dispose() {
     if (!R3 && !tracked) return;
-    generation++;
+    guard.drop();
     teardown();
   }
   function teardown() {

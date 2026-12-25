@@ -27,9 +27,10 @@
 // hand and the ±0.5/255 dither. Every ShaderMaterial has toneMapped false: three tone-maps and encodes nothing. The
 // canvas is opaque (the host's context: alpha false).
 import {
-  WebGLRenderer, WebGLRenderTarget, Scene, PerspectiveCamera, OrthographicCamera, Mesh, BufferGeometry, BufferAttribute,
-  PlaneGeometry, ShaderMaterial, DoubleSide, HalfFloatType, UnsignedByteType, AdditiveBlending, NoBlending, LinearFilter, RGBAFormat, REVISION,
+  WebGLRenderer, WebGLRenderTarget, Scene, PerspectiveCamera, Mesh, BufferGeometry, BufferAttribute,
+  ShaderMaterial, DoubleSide, UnsignedByteType, AdditiveBlending, NoBlending, LinearFilter, RGBAFormat, REVISION,
 } from './vendor/three.module.js';
+import { trackGL, makeTargets as kitTargets, floatTargets, fullScreenQuad, HASH12, DITHER } from './host/three-kit.js';
 import * as M from './46-traveller-video-math.mjs';
 
 export { M };
@@ -142,41 +143,20 @@ void main() {
   gl_FragColor = vec4(c, 1.0);
 }`;
 const FINAL_FS = `uniform sampler2D tC; uniform vec2 uPx; uniform float uFrame, uBleed; varying vec2 vUv;
-float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+${HASH12}
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 vec3 srgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
 void main() {
   vec2 o = vec2(uPx.x * uBleed, 0.0);   // the colour bleed: red a little right, blue a little left; it shows on edges only
   vec3 c = vec3(texture2D(tC, vUv + o).r, texture2D(tC, vUv).g, texture2D(tC, vUv - o).b);
   c = srgb(aces(c * 0.9));
-  gl_FragColor = vec4(max(c + (hash12(gl_FragCoord.xy + fract(uFrame * 0.618) * 97.0) - 0.5) / 255.0, 0.0), 1.0);
+  gl_FragColor = vec4(max(c + ${DITHER}, 0.0), 1.0);
 }`;
 // QA: a target's colour / 4 into 8 bits (the feedback is clamped at 4), for __qa.traveller.probe()
 const PROBE_FS = `uniform sampler2D tS; varying vec2 vUv; void main() { gl_FragColor = vec4(clamp(texture2D(tS, vUv).rgb / 4.0, 0.0, 1.0), 1.0); }`;
 
-// Every GL object three makes on the host's context, so dispose can free them all: renderer.dispose() leaves some
-// (copied from 42-cake-three.mjs, not imported: a scene's pull request holds only its own files)
-const GL_KINDS = ['Texture', 'Framebuffer', 'Renderbuffer', 'Buffer', 'VertexArray', 'Shader', 'Program', 'Query', 'Sampler', 'TransformFeedback'];
-export function trackGL(gl) {
-  const made = new Map(), own = [];
-  for (const kind of GL_KINDS) {
-    const c = 'create' + kind, d = 'delete' + kind;
-    if (typeof gl[c] !== 'function' || typeof gl[d] !== 'function') continue;
-    const oc = gl[c], od = gl[d], hadC = Object.prototype.hasOwnProperty.call(gl, c), hadD = Object.prototype.hasOwnProperty.call(gl, d);
-    gl[c] = function (...a) { const o = oc.apply(gl, a); if (o) made.set(o, od); return o; };
-    gl[d] = function (o) { made.delete(o); return od.call(gl, o); };
-    own.push([c, oc, hadC], [d, od, hadD]);
-  }
-  return {
-    get live() { return made.size; },
-    release() {
-      for (const [o, del] of made) del.call(gl, o);
-      const n = made.size; made.clear();
-      for (const [k, orig, had] of own) { if (had) gl[k] = orig; else delete gl[k]; }
-      return n;
-    },
-  };
-}
+// the GL tracker (frees what renderer.dispose() leaves on the context): host/three-kit.js
+export { trackGL };
 
 // count quads, each two triangles; the attributes filled per frame
 function quads(count, attrs) {
@@ -226,36 +206,26 @@ export function createScene() {
     const comp = pass(COMP_FS, { tS: tex(), tB: tex(), tH: tex(), tF: tex(), uW: { value: [1, 0, 0] }, uRes: { value: [480, 270] }, uBend: { value: 1 }, uTime: { value: 0 }, uBloom: { value: GAIN.BLOOM }, uSp: { value: SIZE.SCAN_SP } });
     const fin = pass(FINAL_FS, { tC: tex(), uPx: { value: [0, 0] }, uFrame: { value: 0 }, uBleed: { value: 1.2 } });
     const probe = pass(PROBE_FS, { tS: tex() });
-    const quadScene = new Scene(), quadCam = new OrthographicCamera(-1, 1, 1, -1, 0, 1), quadGeo = new PlaneGeometry(2, 2), quad = new Mesh(quadGeo, fin);
-    quad.frustumCulled = false; quadScene.add(quad);
+    const { scene: quadScene, camera: quadCam, geometry: quadGeo, quad } = fullScreenQuad(fin);   // every pass's quad (blit swaps its material)
     return { scene, camera, graph, fade, route, discs, seg, segG, segM, graphG, fadeG, routeG, discG, graphM, fadeM, routeM, discM, down, blur, streak, feed, comp, fin, probe,
       quadScene, quadCam, quadGeo, quad, geos: [graphG, fadeG, routeG, discG, segG, quadGeo], mats: [graphM, fadeM, routeM, discM, segM, down, blur, streak, feed, comp, fin, probe] };
   }
 
-  // a target's framebuffer checked once three has made it (three never checks)
-  function complete(t) {
-    R3.setRenderTarget(t);
-    const fb = R3.properties.get(t).__webglFramebuffer;
-    let ok = false;
-    if (fb) { gl.bindFramebuffer(gl.FRAMEBUFFER, fb); ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE; }
-    R3.setRenderTarget(null); R3.resetState();   // three's idea of the bound framebuffer is stale after the bind above
-    return ok;
-  }
   const allTargets = () => (tg ? [tg.S, tg.D, tg.B0, tg.B1, ...tg.H, ...tg.F, tg.C] : []);
   function freeTargets() { for (const t of allTargets()) t.dispose(); if (tg && tg.P) tg.P.dispose(); tg = null; }
-  // half float when the context can draw into it, else 8 bits (the final pass dithers); an incomplete 8-bit target
-  // is an error for the panic path, not a black frame
+  // half float when the context can draw into it, else 8 bits (the final pass dithers), each target checked for
+  // completeness (host/three-kit.js); an incomplete 8-bit target is an error for the panic path, not a black frame
   function makeTargets(w, h) {
     freeTargets();
-    for (;;) {
-      const mk = (x, y) => { const t = new WebGLRenderTarget(x, y, { type: floatOk ? HalfFloatType : UnsignedByteType, format: RGBAFormat, depthBuffer: false, stencilBuffer: false }); t.texture.minFilter = t.texture.magFilter = LinearFilter; return t; };
+    const made = kitTargets(R3, gl, floatOk, type => {
+      const mk = (x, y) => { const t = new WebGLRenderTarget(x, y, { type, format: RGBAFormat, depthBuffer: false, stencilBuffer: false }); t.texture.minFilter = t.texture.magFilter = LinearFilter; return t; };
       const qw = Math.max(1, Math.round(w / 4)), qh = Math.max(1, Math.round(h / 4));
       tg = { S: mk(w, h), D: mk(w, h), B0: mk(qw, qh), B1: mk(qw, qh), H: [mk(w, h), mk(w, h)], F: [mk(w, h), mk(w, h)], C: mk(w, h), w, h, fresh: true, P: null };
-      if (allTargets().every(complete)) return true;
-      freeTargets();
-      if (!floatOk) { failed = `46 traveller video: the ${w}x${h} 8-bit render targets are incomplete or were not made`; return false; }
-      floatOk = false;
-    }
+      return allTargets();
+    }, freeTargets);
+    if (!made) { floatOk = false; failed = `46 traveller video: the ${w}x${h} 8-bit render targets are incomplete or were not made`; return false; }
+    floatOk = made.float;
+    return true;
   }
   function resize(w, h) {
     if (!R3 || !(w > 0 && h > 0) || failed) return;
@@ -275,7 +245,7 @@ export function createScene() {
     gl = g; failed = null; frames = 0; leftAtDispose = 0; last = null; qa.clears = 0; qa.stepsT = 0; qa.stepsF = 0;
     tracked = trackGL(gl);
     try {
-      floatOk = !!gl.getExtension('EXT_color_buffer_float');
+      floatOk = floatTargets(gl);
       R3 = new WebGLRenderer({ canvas: gl.canvas, context: gl, antialias: false, depth: false, stencil: false, alpha: false });
       R3.setPixelRatio(1); R3.autoClear = false;
       R3.debug.checkShaderErrors = true;

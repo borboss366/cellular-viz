@@ -401,11 +401,11 @@ test('47 conventions: clock time, seeded, three vendored, nothing fetched, the h
   assert.ok(!/performance\.now/.test(MATH));
   assert.ok(!/setAnimationLoop|requestAnimationFrame/.test(SCENE)); assert.ok(!/\.style\b/.test(SCENE) && /R3\.setSize\(w, h, false\)/.test(SCENE));
   assert.match(SCENE, /new WebGLRenderer\(\{ canvas: gl\.canvas, context: gl/);
-  assert.deepEqual([...SCENE.matchAll(/from '([^']+)'/g)].map(x => x[1]).sort(), ['./47-tiger-leaves-math.mjs', './vendor/three.module.js']);
+  assert.deepEqual([...SCENE.matchAll(/from '([^']+)'/g)].map(x => x[1]).sort(), ['./47-tiger-leaves-math.mjs', './host/three-kit.js', './vendor/three.module.js']);   // the kit: #554
   assert.deepEqual([...MATH.matchAll(/from '([^']+)'/g)], [], 'the maths imports nothing (41\'s pieces are copied)');
   assert.equal(S.THREE_REVISION, '187'); assert.match(SCENE.slice(0, 1200), /three\.js r187/);
   assert.match(SCENE.slice(0, SCENE.indexOf('import {')), /output colour space/);
-  assert.match(SCENE, /\/ 255\.0/, 'dithered'); assert.match(SCENE, /onShaderError/);
+  assert.match(SCENE, /max\(c \+ \$\{DITHER\}, 0\.0\)/, 'dithered (the kit\'s ±0.5/255)'); assert.match(SCENE, /onShaderError/);
   // no names of people or works in the files (the brief's spirit is "a naive night-jungle painting")
   assert.match(SCENE, /a naive night-jungle painting/);
   assert.equal(checkControls(CONTROLS), null);
