@@ -30,7 +30,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { gpuGate, unlock as gpuUnlock, tryLock as gpuTryLock, GPU, renderHolders, watchForeign, closeTail, jobEnv, busyAfter, atGate } from './gpu.mjs';
 import { lookAndUpdate, blockedBy } from './self-update.mjs';
-import { nightlyPrune, pruneConfig } from './prune.mjs';
+import { pruner, pruneConfig, guardFor } from './prune.mjs';
 import { putJob, superseded, settleWaitMs } from './queue.mjs';
 import { loadFile, query as toQuery, readSets } from './experiment.mjs';
 import { historyEntry, commitPaths, reportFiles, buildDirs, messageFor } from './post.mjs';
@@ -823,25 +823,16 @@ async function maybeSelfUpdate() {
   } catch (e) { status.selfUpdate = { at: new Date().toISOString(), did: 'error', why: e.message }; log(`self-update: ${e.message}`); }
 }
 // the user, 25 Dec: once a night, when idle, delete the run folders older than 3 days, each scene's newest kept (prune.mjs)
+const pruneTick = pruner({
+  cfg: CFG.prune, state, status, save, log,
+  guard: guardFor({ state, status, gpuLock: GPU.lock, testPrLock: CFG.testPrLock }),
+  lock: () => gpuTryLock('runner prune'), unlock: gpuUnlock,
+  // not quiet: the delete is the runner's child, so stop() kills it before it gives the GPU lock back
+  prune: days => run('sh', [path.join(RUNNER_HOME, 'qa', 'prune-runs.sh'), '--qa-home', CFG.qaHome, '--days', String(days), '--delete'], { timeoutMs: 20 * 60e3 }),
+});
 async function maybePrune() {
   if (CFG.once || stopping) return;
-  const memo = state.prune || {};
-  try {
-    const r = await nightlyPrune({
-      cfg: CFG.prune, memo,
-      guard: () => blockedBy({ queue: state.queue, running: status.running, waiting: status.waiting, gpuLock: GPU.lock, testPrLock: CFG.testPrLock }),
-      lock: () => gpuTryLock('runner prune'), unlock: gpuUnlock,
-      prune: days => run('sh', [path.join(RUNNER_HOME, 'qa', 'prune-runs.sh'), '--qa-home', CFG.qaHome, '--days', String(days), '--delete'], { quiet: true, timeoutMs: 20 * 60e3 }),
-      log,
-    });
-    if (r.did === 'pruned' || r.did === 'failed') {
-      state.prune = { day: memo.day, at: new Date().toISOString(), did: r.did, runs: r.runs ?? null, mb: r.mb ?? null, why: r.why || null };
-      status.prune = state.prune; save();
-      log(r.did === 'pruned' ? `prune: deleted ${r.runs} run(s), ${r.mb} MB, older than ${CFG.prune.days} days; each scene's newest kept (${r.kept})` : `prune: failed: ${r.why}`);
-    } else if (r.did === 'blocked') {
-      status.prune = { ...(state.prune || {}), waiting: r.why, waitingAt: new Date().toISOString() };   // in the status, not the log: it may be every tick
-    } else status.prune = state.prune || null;
-  } catch (e) { log(`prune: ${e.message}`); }
+  await pruneTick();
 }
 async function tick() {
   try { await poll(); status.lastError = null; } catch (e) { status.lastError = e.message; log(`poll: ${e.message}`); }

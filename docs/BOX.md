@@ -109,8 +109,12 @@ images:
   GPU lock: the self-update's guard), it holds the GPU lock and runs
   `qa/prune-runs.sh --days 3 --delete` on `QA_HOME`: the runs older
   than 3 days go, each scene's newest stays however old. Not idle
-  then: it tries at each idle tick until 07:00, else the next night.
-  A failure is logged and waits for the next night. The runner's log
+  then: it tries at each idle tick until 07:00, else the next night,
+  and the log says so once ("prune: skipped tonight, busy until 07:00
+  UTC (<the last reason>)"). A failure is logged and waits for the
+  next night. The night is saved as done before the delete starts, so
+  a restart in the middle never prunes twice; the runner's stop kills
+  the delete before it gives the GPU lock back. The runner's log
   has one line per prune ("prune: deleted N run(s), M MB, …"), and
   `qa/status.sh` shows the last one ("prune: pruned 5h ago (N run(s),
   M MB)", and what it waits for). `RUNNER_PRUNE=0` in the env file

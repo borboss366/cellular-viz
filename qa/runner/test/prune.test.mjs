@@ -1,5 +1,6 @@
-// The runner's nightly prune (prune.mjs): the scheduling rule only (idle only, once a night in the quiet hours, the day
-// count 3), and one run of the real qa/prune-runs.sh through it on a made QA tree. prune-runs.sh's own checks are tested
+// The runner's nightly prune (prune.mjs): the scheduling rule (idle only, once a night in the quiet hours, the day
+// count 3, a night blocked throughout logged once), the runner's wiring (state.prune over a restart, a restart
+// mid-prune, the status line, the guard's input), and one run of the real qa/prune-runs.sh on a made QA tree. prune-runs.sh's own checks are tested
 // in cv-runner.test.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { PRUNE_DAYS, pruneConfig, notDue, parseSummary, nightlyPrune } from '../prune.mjs';
+import { PRUNE_DAYS, pruneConfig, notDue, parseSummary, nightlyPrune, pruner, guardFor, statusLine } from '../prune.mjs';
 import { blockedBy } from '../self-update.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -128,4 +129,105 @@ test('prune: through the real qa/prune-runs.sh on a made QA tree: 3 days, the ne
   assert.equal(fs.existsSync(edge), true, 'exactly 3 days: kept');
   assert.equal(fs.existsSync(newest), true);
   assert.equal(fs.existsSync(lone), true, 'a scene\'s only (newest) run stays however old');
+});
+
+test('prune: a night blocked throughout its window is logged once, after 07:00, with the last reason', async () => {
+  const logs = [];
+  const { d } = deps({ guards: ['2 jobs queued', 'a build is running (#7 experiment)'] });
+  d.log = l => logs.push(l);
+  assert.equal((await nightlyPrune({ ...d, now: at('2026-12-26T03:05:00Z') })).did, 'blocked');
+  assert.equal((await nightlyPrune({ ...d, now: at('2026-12-26T06:55:00Z') })).did, 'blocked');
+  assert.deepEqual(logs, [], 'blocked ticks are not logged');
+  assert.equal((await nightlyPrune({ ...d, now: at('2026-12-26T07:01:00Z') })).did, 'not-due');
+  assert.deepEqual(logs, ['prune: skipped tonight (2026-12-26), busy until 07:00 UTC (a build is running (#7 experiment))']);
+  await nightlyPrune({ ...d, now: at('2026-12-26T09:00:00Z') });
+  assert.equal(logs.length, 1, 'once');
+  // a runner that was down from the blocked night until the next window: the skipped line first, then the prune
+  const n = deps({ guards: ['2 jobs queued'] }); const l2 = []; n.d.log = l => l2.push(l);
+  await nightlyPrune({ ...n.d, now: at('2026-12-26T03:05:00Z') });
+  assert.equal((await nightlyPrune({ ...n.d, now: at('2026-12-27T03:05:00Z') })).did, 'pruned');
+  assert.match(l2[0], /skipped tonight \(2026-12-26\)/);
+});
+
+test('prune: the night is saved as done before the delete starts', async () => {
+  const { d } = deps(); let seen = null, saved = null;
+  d.persist = () => { saved = JSON.parse(JSON.stringify(d.memo)); };
+  d.prune = async () => { seen = saved; return OK; };
+  await nightlyPrune({ ...d, now: at('2026-12-26T03:05:00Z') });
+  assert.equal(seen.day, '2026-12-26');
+  assert.equal(seen.did, 'started');
+});
+
+// the runner's side: state.json written by save(), read back by a "restarted" runner
+function runnerLike(file, over = {}) {
+  const state = (() => { try { return { queue: [], ...JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch { return { queue: [] }; } })();
+  const status = { running: null, waiting: null, prune: state.prune || null };
+  const calls = [], logs = [];
+  const tick = pruner({
+    cfg: pruneConfig({}), state, status, log: l => logs.push(l),
+    save: () => fs.writeFileSync(file, JSON.stringify(state)),
+    guard: () => null, lock: () => { calls.push('lock'); return true; }, unlock: () => calls.push('unlock'),
+    prune: async days => { calls.push(`prune ${days}`); return OK; }, ...over,
+  });
+  return { state, status, calls, logs, tick };
+}
+
+test('prune wiring: state.prune is kept over a restart; a restarted runner does not prune again that night', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prune-state-')), file = path.join(dir, 'state.json');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const a = runnerLike(file);
+  assert.equal((await a.tick(at('2026-12-26T03:05:00Z'))).did, 'pruned');
+  assert.deepEqual(a.logs.slice(-1), ["prune: deleted 4 run(s), 12 MB, older than 3 days; each scene's newest kept (2)"]);
+  const kept = JSON.parse(fs.readFileSync(file, 'utf8')).prune;
+  assert.equal(kept.day, '2026-12-26'); assert.equal(kept.did, 'pruned'); assert.equal(kept.runs, 4); assert.equal(kept.mb, 12);
+  const b = runnerLike(file);
+  assert.equal(b.status.prune.did, 'pruned', 'the status shows the last prune at start');
+  assert.equal((await b.tick(at('2026-12-26T03:40:00Z'))).did, 'not-due');
+  assert.deepEqual(b.calls, []);
+  assert.equal((await b.tick(at('2026-12-27T03:05:00Z'))).did, 'pruned', 'the next night again');
+});
+
+test('prune wiring: a restart in the middle of the delete never prunes twice that night', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prune-state-')), file = path.join(dir, 'state.json');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let second = null;
+  // the delete is "interrupted": while it runs, a new runner starts from what is on disk
+  const a = runnerLike(file, { prune: async () => { second = runnerLike(file); return { code: null, out: '', err: 'killed' }; } });
+  await a.tick(at('2026-12-26T03:05:00Z'));
+  assert.equal(second.state.prune.did, 'started');
+  assert.equal((await second.tick(at('2026-12-26T03:07:00Z'))).did, 'not-due');
+  assert.deepEqual(second.calls, [], 'no second prune, no lock');
+  assert.match(statusLine(second.status.prune), /started .*not finished/);
+});
+
+test('prune wiring: the guard reads the runner\'s live queue, running build and GPU gate', () => {
+  const state = { queue: [] }, status = { running: null, waiting: null };
+  const g = guardFor({ state, status, gpuLock: path.join(os.tmpdir(), 'no-such-gpu.lock'), testPrLock: path.join(os.tmpdir(), 'no-such-test-pr.lock') });
+  assert.equal(g(), null);
+  state.queue = [{ pr: 1 }];                     // work() replaces the array: the guard must see the new one
+  assert.match(g(), /1 job queued/);
+  state.queue = []; status.running = { pr: 7, page: 'experiment' };
+  assert.match(g(), /build is running/);
+  status.running = null; status.waiting = { pr: 8, page: 'x' };
+  assert.match(g(), /GPU gate/);
+});
+
+test('prune wiring: the status line', () => {
+  const ago = () => '5h ago', short = s => s;
+  assert.equal(statusLine(undefined), '  prune: not reported (a runner from before the nightly prune)');
+  assert.equal(statusLine(null), '  prune: not yet');
+  assert.equal(statusLine({ did: 'pruned', at: 'x', runs: 41, mb: 6200, waiting: null }, { ago, short }), '  prune: pruned 5h ago (41 run(s), 6200 MB)');
+  assert.equal(statusLine({ did: 'failed', at: 'x', why: 'exit 3', waiting: '2 jobs queued' }, { ago, short }), '  prune: failed 5h ago: exit 3; waits: 2 jobs queued');
+  assert.equal(statusLine({ did: 'pruned', at: 'x', runs: 1, mb: 2, skipped: '2026-12-26' }, { ago, short }), '  prune: pruned 5h ago (1 run(s), 2 MB); night 2026-12-26 skipped (busy)');
+});
+
+test('prune wiring: runner.mjs uses it, the delete is the runner\'s child, and stop() kills that child before unlocking', () => {
+  const src = fs.readFileSync(path.join(REPO, 'qa/runner/runner.mjs'), 'utf8');
+  assert.match(src, /const pruneTick = pruner\(\{/);
+  assert.match(src, /guard: guardFor\(\{ state, status, gpuLock: GPU\.lock, testPrLock: CFG\.testPrLock \}\)/);
+  const call = src.slice(src.indexOf("'prune-runs.sh'"), src.indexOf('\n', src.indexOf("'prune-runs.sh'")));
+  assert.doesNotMatch(call, /quiet: true/, 'a quiet run is not the child stop() kills');
+  assert.match(src, /await maybeSelfUpdate\(\);\n  await maybePrune\(\);/);
+  const stop = src.slice(src.indexOf('function stop('), src.indexOf('function stop(') + 400);
+  assert.ok(stop.indexOf('process.kill(-child.pid') < stop.indexOf('gpuUnlock()'), 'the child dies before the GPU lock is given back');
 });
