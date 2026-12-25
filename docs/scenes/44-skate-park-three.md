@@ -90,3 +90,4 @@ Merged in #591 (24 Dec). In progress: the rider becomes a honey badger on a rock
 - 25 Dec: "make the honey badger with the rocket a bit bigger and make him do some actions, wave the paw to the camera, shake paws, jam a bit". State: in progress in #601.
 - 25 Dec, after the new videos: "he waves paws too fast. Make it 3 times slower". State: in progress in #601.
 - 25 Dec: "the frequency of waving (between two waves in one waving session) is too much": one full back-and-forth per bar (4 beats). State: in progress in #601.
+- 25 Dec, the newest wave (one back-and-forth per bar), from the Mac video: "this one is fine. Let's keep it". State: look approved; #601 waits for its review and the box.
