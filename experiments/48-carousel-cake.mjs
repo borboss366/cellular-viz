@@ -19,9 +19,10 @@
 //              beat's candle flame plucking tall; across a bar: a four-beat candle-chime relay and waltz-nod rotating
 //              round the four cardinal quadrants; across the 16-bar cycle: stacked carousel spin, telescopic vertical
 //              levitation unveiling layered inner cores and orbiting cherries, gimballed waltz, and golden spark finale
-//   kick       the damped escapement nod/bounce of the tiers, the beat's candle flame plucking upward with local golden
-//              sugar-embers, and a wet drip-edge rim glint. No beat: ratchet, nod and relay fade out; all candles burn
-//              evenly while the tiers glide in continuous counter-rotation and bob gently to raw bass onsets
+//   kick       each kick drives the damped escapement ratchet advance and quadrant waltz-nod of the tiers plus a wet
+//              drip-edge rim glint on the lit crown tier (while beat phase drives the accordion bounce and 4-beat
+//              crown candle relay). No beat: ratchet, nod and relay fade out; all candles burn evenly while the tiers
+//              glide in continuous counter-rotation and bob gently to raw bass onsets
 // Colour: the working space is three's linear sRGB; the output colour space is SRGBColorSpace and the tone mapping is
 // ACESFilmicToneMapping (exposure = the intensity macro, 1 at 0.5), both applied in the final pass only (three does
 // neither when it renders into a target), after a 4-stage soft-knee bloom chain, vignette and ±0.5/255 dither.
@@ -39,8 +40,8 @@ import * as M from './48-carousel-cake-math.mjs';
 export const THREE_REVISION = '187';
 export const intensityOf = M.intensityOf;
 
-const L = { CAKE: 0, ROOM: 1 };
-const PASSES = [L.ROOM, L.CAKE];
+const L = { CAKE: 0, ROOM: 1, DRIP: 2 };
+const PASSES = [L.ROOM, L.CAKE, L.DRIP];
 
 // ---------------------------------------------------------------- outward-wound single-sided geometries
 function pedestalGeometry() {
@@ -92,11 +93,13 @@ function flutedDrumGeometry(r, h, flutes = 24) {
 
 const clamp01 = M.clamp01;
 
-// Sculpted 3D liquid-gloss mirror-glaze cap & plump curtain drips, closed and wound strictly outward (FrontSide)
+// Sculpted 3D liquid-gloss mirror-glaze cap & plump curtain drips, closed and wound strictly outward (FrontSide).
+// Split cleanly at the shoulder rim (`iSplit = 9`) into `{ cap, drips }` with unified smooth normals so `L.DRIP` lights
+// exclusively the hanging curtain-drip edges of the lit candle's tier without pulsing its flat top cap or other tiers.
 function glazeDripGeometry(tierIdx, seed) {
   const T = M.TIERS[tierIdx], r = T.r, h = T.h;
-  const NA = 112, NU = 22;
-  const pos = [], idx = [];
+  const NA = 112, NU = 22, iSplit = 9;
+  const pos = [], capIdx = [], dripIdx = [], allIdx = [];
   for (let i = 0; i <= NU; i++) {
     const u = i / NU; // 0 = top center, 0.42 = shoulder start, 0.56 = outer wall top, 0.90 = drip tip, 1.0 = tucked inner lip
     for (let j = 0; j <= NA; j++) {
@@ -128,16 +131,27 @@ function glazeDripGeometry(tierIdx, seed) {
   }
   const stride = NA + 1;
   for (let i = 0; i < NU; i++) {
+    const dst = i < iSplit ? capIdx : dripIdx;
     for (let j = 0; j < NA; j++) {
       const a = i * stride + j, b = a + 1, c = a + stride + 1, d = a + stride;
-      idx.push(a, b, c, a, c, d);
+      dst.push(a, b, c, a, c, d);
+      allIdx.push(a, b, c, a, c, d);
     }
   }
-  const g = new BufferGeometry();
-  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
-  g.setIndex(new Uint16BufferAttribute(idx, 1));
-  g.computeVertexNormals();
-  return g;
+  const tmp = new BufferGeometry();
+  tmp.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  tmp.setIndex(new Uint16BufferAttribute(allIdx, 1));
+  tmp.computeVertexNormals();
+  const nrm = Array.from(tmp.attributes.normal.array);
+  tmp.dispose();
+  const makePart = indices => {
+    const g = new BufferGeometry();
+    g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new Float32BufferAttribute(nrm, 3));
+    g.setIndex(new Uint16BufferAttribute(indices, 1));
+    return g;
+  };
+  return { cap: makePart(capIdx), drips: makePart(dripIdx) };
 }
 
 // Piped mascarpone swirl shell
@@ -427,7 +441,7 @@ export function createScene() {
     scene.add(stand);
 
     // Three carousel tiers + ornaments
-    const tierGroups = [], candleObjs = new Array(M.N_CANDLES);
+    const tierGroups = [], glazeDripMeshes = [], candleObjs = new Array(M.N_CANDLES);
     const makeCandle = (isCrown, idx) => {
       const cg = new Group();
       const h = isCrown ? 0.27 : 0.21;
@@ -470,13 +484,17 @@ export function createScene() {
       const T = M.TIERS[i];
       const tg = new Group();
       const drum = new Mesh(keep(flutedDrumGeometry(T.r, T.h, 24 - i * 4)), creamMat);
-      const glaze = new Mesh(keep(glazeDripGeometry(i, seed)), glazeMat);
+      const glazeParts = glazeDripGeometry(i, seed);
+      const glazeCap = new Mesh(keep(glazeParts.cap), glazeMat);
+      const glazeDrip = new Mesh(keep(glazeParts.drips), glazeMat);
+      glazeDrip.layers.set(i === 2 ? L.DRIP : L.CAKE);
+      glazeDripMeshes.push(glazeDrip);
       // Continuous spun-gold & dark-cocoa piping trim around each tier's base bevel (no z-fighting against flutes)
       const trimCocoa = new Mesh(keep(new TorusGeometry(T.r * 1.012, 0.014, 12, 72)), glazeMat);
       trimCocoa.rotation.x = Math.PI / 2; trimCocoa.position.y = 0.022;
       const trimGold = new Mesh(keep(new TorusGeometry(T.r * 1.018, 0.0075, 10, 72)), goldMat);
       trimGold.rotation.x = Math.PI / 2; trimGold.position.y = 0.040;
-      for (const m of [drum, glaze, trimCocoa, trimGold]) { m.castShadow = true; m.receiveShadow = true; tg.add(m); }
+      for (const m of [drum, glazeCap, glazeDrip, trimCocoa, trimGold]) { m.castShadow = true; m.receiveShadow = true; tg.add(m); }
 
       if (i === 0) {
         // Bottom terrace (8 cream rosettes + 8 griotte cherries + 8 gold-leaf shards)
@@ -629,21 +647,26 @@ export function createScene() {
     scene.add(table);
     scene.fog = new Fog(0x000000, 9.2, 15.5);
 
-    // Lights: key (shadows), cool/warm rim (cake layer only!), fill, crown candle point light, hemisphere
+    // Lights: key (shadows), steady rim (cake + drip layers), kick dripRim (L.DRIP only!), fill, crown candle point light, hemisphere
     const key = new DirectionalLight(0xffffff, 2.35);
     key.castShadow = true; key.shadow.mapSize.set(1536, 1536);
     key.shadow.bias = -0.0005; key.shadow.normalBias = 0.022; key.shadow.radius = 4;
     Object.assign(key.shadow.camera, { left: -2.6, right: 2.6, top: 2.9, bottom: -1.8, near: 0.5, far: 16 });
+    key.shadow.camera.layers.enable(L.ROOM);
+    key.shadow.camera.layers.enable(L.DRIP);
     key.shadow.camera.updateProjectionMatrix();
 
-    const rim = new DirectionalLight(0xffffff, 2.4);   // enabled ONLY on L.CAKE (default layer 0)
+    const rim = new DirectionalLight(0xffffff, 2.4);       // steady nocturnal rim on L.CAKE + L.DRIP (never pulsed on the kick)
+    const dripRim = new DirectionalLight(0xffffff, 0);     // kick rim glint enabled ONLY on L.DRIP (lit candle tier's drip edges)
+    dripRim.layers.set(L.DRIP);
     const fill = new DirectionalLight(0xffffff, 0.48);
     const candlePt = new PointLight(0xffaa38, 1.4, 4.5, 1.6);
     const hemi = new HemisphereLight(0xffffff, 0x050304, 0.28);
 
-    for (const l of [key, rim, fill, candlePt, hemi]) scene.add(l);
+    for (const l of [key, rim, dripRim, fill, candlePt, hemi]) scene.add(l);
     for (const l of [key, fill, hemi]) l.layers.enable(L.ROOM);
-    for (const l of [key, rim, fill]) scene.add(l.target);
+    for (const l of [key, rim, fill, candlePt, hemi]) l.layers.enable(L.DRIP);
+    for (const l of [key, rim, dripRim, fill]) scene.add(l.target);
 
     // Generated studio reflection environment for the wet chocolate clearcoat, cherries and gold leaf
     const pmrem = new PMREMGenerator(R3), env = new Scene(), envTmp = [];
@@ -683,8 +706,8 @@ export function createScene() {
     return {
       own, scene, camera, cam2, down, up, fin,
       mats: { creamMat, glazeMat, cherryMat, cherryCoreMat, pistachioMat, goldMat, standMat, sparkMat, tableMat },
-      tierGroups, candleObjs, cores, satellites, sparks, alcoveU,
-      lights: { key, rim, fill, candlePt, hemi },
+      tierGroups, glazeDripMeshes, candleObjs, cores, satellites, sparks, alcoveU,
+      lights: { key, rim, dripRim, fill, candlePt, hemi },
     };
   }
 
@@ -854,15 +877,24 @@ export function createScene() {
     B.camera.position.set(eye[0], eye[1], eye[2]);
     B.camera.lookAt(0, ty, 0);
 
+    for (let i = 0; i < B.glazeDripMeshes.length; i++) {
+      B.glazeDripMeshes[i].layers.set(i === S.litTier ? L.DRIP : L.CAKE);
+    }
+
     const Lts = B.lights;
+    const litTier = S.litTier ?? 2;
+    const litDripY = S.tiers[litTier].y + M.TIERS[litTier].h * 0.65;
     aim(Lts.key, az - 0.82, 0.88, 9, ty * 0.85);
     aim(Lts.rim, az + Math.PI + 0.28, 0.28, 9, ty);
+    aim(Lts.dripRim, az + Math.PI + 0.28, 0.08, 9, litDripY);
     aim(Lts.fill, az + 1.30, 0.16, 9, ty * 0.8);
     setLin(Lts.key.color, pal.key);
     setLin(Lts.rim.color, pal.rim);
+    setLin(Lts.dripRim.color, pal.rim);
     setLin(Lts.fill.color, pal.fill);
     setLin(Lts.hemi.color, pal.alcove, 2.2);
-    Lts.rim.intensity = 2.40 * (1 + 0.36 * F.rim);
+    Lts.rim.intensity = 2.40;
+    Lts.dripRim.intensity = 2.20 * F.rim;
 
     const crownY = S.tiers[2].y + M.TIERS[2].h * S.tiers[2].sy + 0.34;
     Lts.candlePt.position.set(0, crownY, 0);
@@ -935,7 +967,7 @@ export function createScene() {
     if (B) {
       for (const x of B.own) x.dispose();
       B.sparks.dispose();
-      for (const l of [B.lights.key, B.lights.rim, B.lights.fill, B.lights.candlePt]) l.dispose();
+      for (const l of [B.lights.key, B.lights.rim, B.lights.dripRim, B.lights.fill, B.lights.candlePt]) l.dispose();
     }
     dropTargets();
     if (R3) { R3.setRenderTarget(null); R3.resetState(); R3.dispose(); }
@@ -1004,8 +1036,9 @@ export const HOST = {
       return {
         act: m.act, phase: m.phase, w: m.w, open: m.open, lift: m.lift, spin: m.spin,
         acts: m.acts, kicks: m.kicks, kicksFromEnergy: m.kicksFromEnergy,
-        chimes: m.chimes, sparks: m.sparks, beatSlot: m.beatSlot,
-        liftPeak: m.liftPeak, squashMin: m.squashMin, flamePeak: m.flamePeak,
+        chimes: m.chimes, sparks: m.sparks, beatSlot: m.beatSlot, litTier: m.litTier,
+        liftPeak: m.liftPeak, bouncePeak: m.bouncePeak, nodPeak: m.nodPeak,
+        squashMin: m.squashMin, flamePeak: m.flamePeak,
         maxMove: m.maxMove, maxMoveAt: m.maxMoveAt, rim: m.rim,
         compiled: m.compiled, render: v.render, cycleBeat: v.cycleBeat, palette: v.palette,
         three: v.three, calls: v.calls, triangles: v.triangles,

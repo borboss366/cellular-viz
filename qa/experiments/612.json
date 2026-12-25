@@ -121,6 +121,8 @@
     "kicks": "__qa.cake && __qa.cake.kicks !== undefined && __qa.cake.kicks !== null ? __qa.cake.kicks : -1",
     "fromEnergy": "__qa.cake && __qa.cake.kicksFromEnergy !== undefined && __qa.cake.kicksFromEnergy !== null ? __qa.cake.kicksFromEnergy : -1",
     "liftPeak": "__qa.cake && __qa.cake.liftPeak !== undefined && __qa.cake.liftPeak !== null ? __qa.cake.liftPeak : -1",
+    "bouncePeak": "__qa.cake && __qa.cake.bouncePeak !== undefined && __qa.cake.bouncePeak !== null ? __qa.cake.bouncePeak : -1",
+    "nodPeak": "__qa.cake && __qa.cake.nodPeak !== undefined && __qa.cake.nodPeak !== null ? __qa.cake.nodPeak : -1",
     "squashMin": "__qa.cake && __qa.cake.squashMin !== undefined && __qa.cake.squashMin !== null ? __qa.cake.squashMin : -1",
     "maxMove": "__qa.cake && __qa.cake.maxMove !== undefined && __qa.cake.maxMove !== null ? __qa.cake.maxMove : -1",
     "lift": "__qa.cake && __qa.cake.lift !== undefined && __qa.cake.lift !== null ? __qa.cake.lift : -1",
@@ -190,10 +192,34 @@
       "name": "no beat knob turned: g 1"
     },
     {
+      "metric": "value.bouncePeak",
+      "max": 0,
+      "variant": "g0",
+      "name": "g 0: nothing bounces on the beat"
+    },
+    {
+      "metric": "value.nodPeak",
+      "max": 0,
+      "variant": "g0",
+      "name": "g 0: kicks do not nod the tiers"
+    },
+    {
       "metric": "value.rim",
       "equals": 0,
       "variant": "g0",
-      "name": "g 0: the rim light does not pulse"
+      "name": "g 0: the drip-edge rim light does not pulse"
+    },
+    {
+      "metric": "value.bouncePeak",
+      "min": 0.05,
+      "variant": "g1",
+      "name": "g 1: the tiers bounce on the beat"
+    },
+    {
+      "metric": "value.nodPeak",
+      "min": 0.08,
+      "variant": "g1",
+      "name": "g 1: kicks nod the floating tiers"
     },
     {
       "metric": "value.liftPeak",
@@ -209,7 +235,13 @@
     },
     {
       "metric": "value.liftPeak",
-      "max": 1.64,
+      "min": 1.15,
+      "variant": "lift1",
+      "name": "lift 1: tiers levitate higher than the default cycle"
+    },
+    {
+      "metric": "value.liftPeak",
+      "max": 1.6,
       "name": "tier lift never exceeds comfort cap"
     },
     {
@@ -279,19 +311,19 @@
       "metric": "value.lift",
       "equals": 0,
       "variant": "lift0",
-      "name": "lift 0: stacked cake"
+      "name": "lift 0: openAt peak 0 (stacked cake)"
     },
     {
       "metric": "value.lift",
       "equals": 1,
       "variant": "g1",
-      "name": "lift untouched (0.5): normal cycling levitation"
+      "name": "lift untouched (0.5): openAt peak 1 (normal cycling levitation)"
     },
     {
       "metric": "value.lift",
-      "equals": 1.45,
+      "equals": 1.4,
       "variant": "lift1",
-      "name": "lift 1: high exploded patisserie orrery"
+      "name": "lift 1: openAt peak 1.4 (high exploded patisserie orrery)"
     },
     {
       "metric": "value.spin",

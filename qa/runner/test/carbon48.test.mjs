@@ -209,15 +209,17 @@ test('48 maths: seeded determinism, periodic drip hemline, clock jump fade-in, t
 });
 
 test('48 controls: 0.5 is the middle normal look, both ends (0 and 1) work and glide smoothly', () => {
-  // Middle (0.5) defaults
-  assert.equal(M.liftScaleOf(0.5), 1);
+  // Middle (0.5) defaults: liftRangeOf is openAt's single mapping
+  assert.deepEqual(M.liftRangeOf(0.5), { floor: 0, peak: 1 });
   assert.equal(M.spinRateOf(0.5), 1);
   assert.equal(M.paletteAt(0.5).name, 'midnight');
   assert.equal(intensityOf(0.5), 1);
 
   // Low (0) and High (1) ends
+  assert.deepEqual(M.liftRangeOf(0), { floor: 0, peak: 0 });
+  assert.deepEqual(M.liftRangeOf(1), { floor: M.LIFT_OPEN.FLOOR_HI, peak: M.LIFT_OPEN.MAX });
   assert.equal(M.openAt(20, 0), 0, 'lift 0 keeps all tiers stacked even during levitate act');
-  assert.ok(M.openAt(4, 1) > 0.8 && M.openAt(20, 1) > 1.25, 'lift 1 holds high exploded orrery');
+  assert.ok(M.openAt(4, 1) >= M.LIFT_OPEN.FLOOR_HI && M.openAt(26, 1) > 1.32, 'lift 1 holds high exploded orrery');
   assert.equal(M.spinRateOf(0), 0);
   assert.equal(M.spinRateOf(1), M.SPIN_K.MAX);
   assert.equal(M.paletteAt(0).name, 'moonlit');
@@ -314,6 +316,103 @@ test('48 spin integration (review 1 #612): turning spin or lift late in a set ch
   assert.equal(prevSnap.az, pausedBefore.az);
 });
 
+test('48 review 1 picks (#612): kick drives ratchet & nod (0 without kicks or at g0), motes fade at top/bottom wrap, lift1 & g0/g1 gates hold', () => {
+  // 1. Kick-driven ratchet & nod: without kicks (`kicks: []`), nodPeak === 0 and ratchetAngle === 0 even at g = 1, w = 1,
+  //    while beat-phase bounce still runs; with kicks, each kick impulses damped nod and advances ratchet with zero snap at age 0.
+  const noKicks = M.createStepper(); noKicks.reset(1);
+  let F0;
+  for (let f = 0; f < 120; f++) {
+    F0 = noKicks.step({ t: f / 60, beats: f / 30, bpm: 120, kicks: [], beatWeight: 1, controls: { beatGain: 1 } });
+    assert.equal(F0.ratchetAngle, 0, 'no kicks -> zero ratchet advance');
+    assert.equal(F0.nodX, 0); assert.equal(F0.nodZ, 0);
+  }
+  assert.equal(F0.metrics.nodPeak, 0);
+  assert.ok(F0.metrics.bouncePeak > 0.05, 'beat-phase bounce still runs at g = 1');
+
+  const withKicks = M.createStepper(); withKicks.reset(1);
+  withKicks.step({ t: 0, beats: 0, bpm: 120, kicks: [], beatWeight: 1, controls: { beatGain: 1, spin: 0 } });
+  const hitFrame = withKicks.step({ t: 0.5, beats: 1, bpm: 120, kicks: [0], beatWeight: 1, controls: { beatGain: 1, spin: 0 } });
+  assert.equal(hitFrame.ratchetAngle, 0, 'inertia: zero ratchet jump on hit frame');
+  assert.equal(hitFrame.nodX, 0, 'inertia: zero nod jump on hit frame');
+  let Fk;
+  for (let f = 1; f <= 30; f++) {
+    Fk = withKicks.step({ t: 0.5 + f / 60, beats: 1 + f / 30, bpm: 120, kicks: [], beatWeight: 1, controls: { beatGain: 1, spin: 0 } });
+  }
+  assert.ok(Fk.metrics.nodPeak > 0.08, `kick drove nodPeak ${Fk.metrics.nodPeak}`);
+  assert.ok(Fk.ratchetAngle > 0.08, `kick advanced ratchet tooth ${Fk.ratchetAngle}`);
+
+  // At g = 0 (even with kicks arriving every beat), both bouncePeak and nodPeak hold at 0
+  const g0St = M.createStepper(); g0St.reset(1);
+  let Fg0;
+  for (let f = 0; f <= 24 * 30; f++) {
+    const b = f / 30, k = f > 0 && Math.floor(b) > Math.floor((f - 1) / 30) ? [0] : [];
+    Fg0 = g0St.step({ t: f / 60, beats: b, bpm: 120, kicks: k, beatWeight: 1, controls: { beatGain: 0 } });
+  }
+  assert.equal(Fg0.metrics.bouncePeak, 0, 'g0 holds bouncePeak at 0');
+  assert.equal(Fg0.metrics.nodPeak, 0, 'g0 holds nodPeak at 0');
+  assert.equal(Fg0.metrics.rim, 0, 'g0 holds rim at 0');
+
+  // At lift = 1 over 24 beats, liftPeak exceeds 1.15 (higher than g1's max ~1.01) while staying under COMFORT.LIFT_MAX
+  const l1St = M.createStepper(); l1St.reset(1);
+  let Fl1;
+  for (let f = 0; f <= 24 * 30; f++) {
+    const b = f / 30, k = f > 0 && Math.floor(b) > Math.floor((f - 1) / 30) ? [0] : [];
+    Fl1 = l1St.step({ t: f / 60, beats: b, bpm: 120, kicks: k, beatWeight: 1, controls: { lift: 1 } });
+  }
+  assert.equal(Fl1.metrics.lift, M.LIFT_OPEN.MAX);
+  assert.ok(Fl1.metrics.liftPeak > 1.15 && Fl1.metrics.liftPeak <= M.COMFORT.LIFT_MAX, `lift1 liftPeak ${Fl1.metrics.liftPeak}`);
+
+  // 2. Ambient gold motes (first 40) fade smoothly to 0 before top/bottom wrap so no visible mote ever jumps vertically
+  const S0 = M.stateAt(0);
+  let prevSp = null;
+  for (let f = 0; f <= 160 * 15; f++) {
+    const b = f / 15;
+    const sp = M.sparksAt(1, b, S0, -1);
+    for (let i = 0; i < 40; i++) {
+      const y = sp[4 * i + 1], sz = sp[4 * i + 3];
+      if (y < M.MOTE_Y.BASE + 0.01 || y > M.MOTE_Y.BASE + M.MOTE_Y.SPAN - 0.01) {
+        assert.ok(sz < 1e-4, `mote ${i} near wrap edge y=${y.toFixed(3)} faded to ${sz}`);
+      }
+      if (prevSp && Math.abs(y - prevSp[4 * i + 1]) > 1.0) {
+        // Wrapped across top -> bottom between frames: size on both sides of the wrap is near zero
+        assert.ok(sz < 5e-4 && prevSp[4 * i + 3] < 5e-4, `mote ${i} wrapped invisibly (${prevSp[4 * i + 3]} -> ${sz})`);
+      }
+    }
+    prevSp = sp;
+  }
+
+  // 3. Steady whole-cake rim: Lts.rim is fixed at 2.40 while only L.DRIP's dripRim pulses with F.rim
+  assert.match(SCENE, /Lts\.rim\.intensity\s*=\s*2\.40\s*;/);
+  assert.match(SCENE, /Lts\.dripRim\.intensity\s*=\s*2\.20\s*\*\s*F\.rim\s*;/);
+
+  // 4. Lens clearance (#612 qa-ready t=80.43s fix): across 320 beats + forceDrops + spark bursts, no visible mote/spark
+  //    comes near the lens or exceeds 8 px radius on check-shared's 640x360 analysis buffer
+  const tanHalf = Math.tan((31 * Math.PI / 180) / 2);
+  for (const seed of [1, 2, 7]) {
+    const ls = M.createStepper(); ls.reset(seed);
+    let b = 0;
+    for (let f = 0; f < 110 * 60; f++) {
+      if (f === 37 * 60 || f === Math.round(68.5 * 60)) {
+        const k = Math.floor(b / 64);
+        b = b - k * 64 < 16 ? k * 64 + 16 : (k + 1) * 64 + 16;
+      } else {
+        b += 1 / 30;
+      }
+      if (f === 15 * 60 || f === 50 * 60) ls.press(2);
+      const F = ls.step({ t: f / 60, beats: b, bpm: 120, kicks: [], beatWeight: 1, controls: {} });
+      const eye = M.eyeOf(F.cam);
+      for (let i = 0; i < M.N_SPARKS; i++) {
+        const sr = F.sparks[4 * i + 3];
+        if (sr < 1e-4) continue;
+        const d = Math.hypot(F.sparks[4 * i] - eye[0], F.sparks[4 * i + 1] - eye[1], F.sparks[4 * i + 2] - eye[2]);
+        assert.ok(d > M.LENS_SAFE.NEAR, `seed=${seed} spark ${i} kept clear of lens (d=${d})`);
+        const rPx = (sr / (d * tanHalf)) * 180;
+        assert.ok(rPx <= 8, `seed=${seed} spark ${i} apparent radius ${rPx.toFixed(2)} px <= 8 px on 640x360`);
+      }
+    }
+  }
+});
+
 // ---------------------------------------------------------------- three.js lifecycle & error paths
 test('48 scene: three r187 runs full cycle, triggers, resize & renderScale; dispose frees every GL object; raw WebGL scene runs after', async () => {
   const { gl, live, calls, sc, canvas } = await started();
@@ -335,7 +434,7 @@ test('48 scene: three r187 runs full cycle, triggers, resize & renderScale; disp
   assert.equal(m.chimes, 1); assert.equal(m.sparks, 1);
 
   for (const [ctl, key, val] of [
-    [{ lift: 0 }, 'lift', 0], [{ lift: 0.5 }, 'lift', 1], [{ lift: 1 }, 'lift', M.LIFT_K.MAX],
+    [{ lift: 0 }, 'lift', 0], [{ lift: 0.5 }, 'lift', 1], [{ lift: 1 }, 'lift', M.LIFT_OPEN.MAX],
     [{ spin: 0 }, 'spin', 0], [{ spin: 0.5 }, 'spin', 1], [{ spin: 1 }, 'spin', M.SPIN_K.MAX],
   ]) {
     assert.equal(run(sc, 2, { t0: 90, beats0: 150, ctl })[key], val, JSON.stringify(ctl));
@@ -509,7 +608,7 @@ test('48 host: scene.html?s=48-carousel-cake boots cleanly, exposes __qa.cake & 
 
   const b = await boot('&lift=1&spin=0&colour=0&beatGain=0&renderScale=1&qaConfidence=0');
   for (let i = 0; i < 3; i++) b.win.tick();
-  assert.equal(b.win.__qa.cake.lift, M.LIFT_K.MAX);
+  assert.equal(b.win.__qa.cake.lift, M.LIFT_OPEN.MAX);
   assert.equal(b.win.__qa.cake.spin, 0);
   assert.equal(b.win.__qa.cake.palette, 'moonlit');
   assert.deepEqual(b.win.__qa.cake.render, [1920, 1080]);

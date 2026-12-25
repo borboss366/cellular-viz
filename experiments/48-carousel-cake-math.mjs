@@ -99,16 +99,18 @@ export function crownEnv(cb) {
 }
 
 // Controls: every range defaults to 0.5 (the normal look), and both 0 and 1 are distinct, balanced looks.
-export const LIFT_K = { MIN: 0, MID: 1, MAX: 1.45 };
-export function liftScaleOf(k = 0.5) {
+// `liftRangeOf` is the single mapping used by `openAt` for the drawing and reported on `metrics.lift` for the gates:
+//   lift 0 -> { floor: 0, peak: 0 } · lift 0.5 -> { floor: 0, peak: 1 } · lift 1 -> { floor: 0.82, peak: 1.4 }
+export const LIFT_OPEN = { MIN: 0, MID: 1, FLOOR_HI: 0.82, MAX: 1.4 };
+export function liftRangeOf(k = 0.5) {
   const x = clamp01(k ?? 0.5);
-  return x <= 0.5 ? lerp(LIFT_K.MIN, LIFT_K.MID, 2 * x) : lerp(LIFT_K.MID, LIFT_K.MAX, 2 * x - 1);
+  if (x <= 0.5) return { floor: 0, peak: lerp(LIFT_OPEN.MIN, LIFT_OPEN.MID, 2 * x) };
+  const hi = 2 * x - 1;
+  return { floor: LIFT_OPEN.FLOOR_HI * hi, peak: lerp(LIFT_OPEN.MID, LIFT_OPEN.MAX, hi) };
 }
 export function openAt(cb, liftKnob = 0.5) {
-  const x = clamp01(liftKnob ?? 0.5), cyc = cycleOpen(cb);
-  if (x <= 0.5) return cyc * (2 * x);   // 0 -> always stacked (0); 0.5 -> cycleOpen(cb)
-  const hi = 2 * x - 1;                 // 1 -> high exploded orrery even in early bars (0.82 + 0.58 * cyc)
-  return lerp(cyc, 0.82 + 0.58 * cyc, hi);
+  const { floor, peak } = liftRangeOf(liftKnob);
+  return lerp(floor, peak, cycleOpen(cb));
 }
 
 export const SPIN_K = { MIN: 0, MID: 1, MAX: 2.6 };
@@ -163,6 +165,14 @@ const KICK_PEAK = (() => {
 })();
 export const kickEnvOf = s => (s >= 0 && s < 3 ? (1 - Math.exp(-s / KICK_ENV.ATTACK_S)) * Math.exp(-s / KICK_ENV.RELEASE_S) / KICK_PEAK : 0);
 
+// Damped clockwork escapement tooth step driven by each kick: 0 and zero velocity at s = 0 (inertia, no snap),
+// slight escapement recoil overshoot, settling to 1.0 so each kick advances the tiers by one damped tooth.
+export function ratchetStepOf(s) {
+  if (!(s > 0)) return 0;
+  if (s >= 1.2) return 1;
+  return 1 - Math.exp(-s / 0.075) * (Math.cos(s * 16) + (1 / (0.075 * 16)) * Math.sin(s * 16));
+}
+
 // ---------------------------------------------------------------- camera
 // Framing adapts smoothly to `open` so both the turned bronze pedestal stem and the tallest crown flames stay inside 16:9.
 // `b` is absolute beats so the steady azimuth turn is continuous across every 64-beat section boundary (no cut at beat 64),
@@ -183,75 +193,70 @@ export function eyeOf([az, el, dist, ty]) {
 }
 
 // ---------------------------------------------------------------- pure frame state at beat b
-// Within-a-beat waves are C1-continuous across every beat & half-beat boundary so no piece ever teleports:
-//   - On the beat (u = 0): accordion dips (-bounce), squash widens, nearest quadrant q nods outward, candle q flares tall.
-//   - On the half-beat (u = 0.5): accordion crests (+bounce), nod passes smoothly through 0 (amp & slope 0), flame curls mid-way.
+// Beat-phase waves (accordion bounce, squash, 4-beat crown candle-flame relay) are C1-continuous across every beat,
+// while the music-box escapement `ratchetAngle` and quadrant `nodX, nodZ` are driven by actual kick impulses from the stepper.
 export function stateAt(b, {
   open = 0.5, spin = 1, spinBeats = spin * b, satBeats = smooth(0.12, 0.75, open) * spinBeats,
-  bounceAmp = BEAT.BOUNCE, squashAmp = BEAT.SQUASH, nodAmp = BEAT.NOD,
-  ratchetAmp = BEAT.RATCHET, flameAmp = BEAT.FLAME, energyBob = 0, chimeAge = -1, seed = 1,
+  bounceAmp = BEAT.BOUNCE, squashAmp = BEAT.SQUASH, nodX = 0, nodZ = 0, ratchetAngle = 0,
+  flameAmp = BEAT.FLAME, energyBob = 0, chimeAge = -1, seed = 1,
 } = {}) {
   const cb = cycleBeat(b);
   const u = ((b % 1) + 1) % 1;
-  // cos^2(pi * u): 1 at u = 0/1, 0 with zero derivative at u = 0.5 -> switching nearestBeat at u = 0.5 is C1 smooth!
-  const beatPulse = 0.5 * (1 + Math.cos(2 * Math.PI * u));
-  const nearestBeat = ((Math.round(b) % 4) + 4) % 4;
-  const nodAngle = nearestBeat * (Math.PI / 2) + 0.35;
-  const accordion = -Math.cos(2 * Math.PI * u);   // -1 on the beat (compression), +1 on the half-beat (float peak)
-  const ratchetStep = (ratchetAmp > 0 ? (ratchetAmp / BEAT.RATCHET) : 0) * 0.11 * Math.sin(2 * Math.PI * u);
 
   const waltz = waltzEnv(cb), crown = crownEnv(cb);
   const chimeWave = chimeAge >= 0 && chimeAge < 3.2 ? Math.exp(-chimeAge * 1.3) : 0;
 
-  // 3 tiers: [y, rotY, tiltX, tiltZ, sx, sy, sz, gapBelow]
+  // 3 tiers: [y, rotY, tiltX, tiltZ, sx, sy, sz, gapBelow, bounceY]
   const tiers = [];
   for (let i = 0; i < TIERS.length; i++) {
     const T = TIERS[i];
     const phaseLag = i * 0.32;
     const accI = -Math.cos(2 * Math.PI * u - phaseLag);
     const chimeLift = chimeWave * 0.16 * Math.max(0, Math.sin((chimeAge * 4.2) - i * 0.75));
-    const liftY = T.liftK * open + (0.4 + 0.35 * i) * (bounceAmp * accI + energyBob) + chimeLift;
-    const y = Math.max(STAND_Y * (i === 0 ? 1 : 1), STACK_Y[i] + liftY);
+    const bounceY = (0.4 + 0.35 * i) * (bounceAmp * accI + energyBob);
+    const liftY = T.liftK * open + bounceY + chimeLift;
+    const y = Math.max(STAND_Y, STACK_Y[i] + liftY);
     const sy = clampN(1 + squashAmp * (-Math.cos(2 * Math.PI * u - phaseLag * 0.5)) * (0.7 + 0.2 * i) - 0.5 * energyBob, 0.78, 1.24);
     const s = 1 / Math.sqrt(sy);
 
-    // Counter-rotation + music-box ratchet (`spinBeats` is integrated so turning spin changes angular speed, never angle)
+    // Counter-rotation (`spinBeats` integrated) + kick-driven music-box escapement ratchet advance
     const turns = T.dir * T.rate * (spinBeats / BEATS) * 2 * Math.PI;
     const seedPhase = unit(seed, 10 + i) * Math.PI * 2;
-    const rotY = seedPhase + turns + T.dir * ratchetStep * (0.8 + 0.3 * i);
+    const rotY = seedPhase + turns + T.dir * ratchetAngle * (0.8 + 0.3 * i);
 
-    // Quadrant beat-nod + Act-2 gimballed orrery waltz
-    const nodK = nodAmp * beatPulse * (0.45 + 0.32 * i);
+    // Kick-driven quadrant waltz-nod + Act-2 gimballed orrery waltz
+    const nodScale = 0.45 + 0.32 * i;
     const waltzA = (2 * Math.PI * cb / 8) + i * 2.1;
     const waltzTilt = waltz * 0.13 * (0.4 + 0.35 * i) * Math.min(1.2, 0.35 + open);
-    const tiltX = nodK * Math.cos(nodAngle) + waltzTilt * Math.cos(waltzA);
-    const tiltZ = nodK * Math.sin(nodAngle) + waltzTilt * Math.sin(waltzA);
+    const tiltX = nodX * nodScale + waltzTilt * Math.cos(waltzA);
+    const tiltZ = nodZ * nodScale + waltzTilt * Math.sin(waltzA);
     const prevTop = i === 0 ? STAND_Y : tiers[i - 1].y + TIERS[i - 1].h * tiers[i - 1].sy;
-    tiers.push({ y, rotY, tiltX, tiltZ, sx: s, sy, sz: s, gapBelow: Math.max(0, y - prevTop) });
+    tiers.push({ y, rotY, tiltX, tiltZ, sx: s, sy, sz: s, gapBelow: Math.max(0, y - prevTop), bounceY });
   }
 
-  // 8 candles: 0..3 cardinal on crown (tier 2), 4..7 intercardinal on middle terrace (tier 1)
-  // Smooth continuous relay around the 4 beats of a bar so each beat's candle flares on its beat and curls on the half-beat
+  // 8 candles: 0..3 cardinal on crown (tier 2) run the 4-beat bar relay; 4..7 intercardinal on middle terrace (tier 1) burn evenly
   const barPos = ((b % 4) + 4) % 4;   // 0..4
   const relayOn = BEAT.FLAME > 0 ? clamp01(flameAmp / BEAT.FLAME) : 0;
   const candles = [];
+  let litCandle = 0, bestRelay = -1;
   for (let c = 0; c < N_CANDLES; c++) {
     const slot = c % 4;
     const isCrown = c < 4;
-    // wrapped signed beat distance d in [-2, 2) from this candle's beat slot
+    // wrapped signed beat distance d in [-2, 2) from this crown candle's beat slot
     let d = barPos - slot;
     if (d < -2) d += 4;
     if (d >= 2) d -= 4;
     // Asymmetric smooth bell: sharp rise just before beat (d in -0.45..0), graceful glowing curl across d in 0..1.15
     const attack = d < 0 ? Math.exp(-((d / 0.24) ** 2)) : Math.exp(-d * 1.85) * (0.65 + 0.35 * Math.cos(Math.PI * Math.min(1, d)));
-    const rawRelay = Math.max(0, attack) * (isCrown ? 1 : 0.72);
+    const rawRelay = isCrown ? Math.max(0, attack) : 0;
+    if (isCrown && rawRelay > bestRelay) { bestRelay = rawRelay; litCandle = c; }
     const relay = rawRelay * relayOn;
     const chimeSweep = chimeWave * (0.5 + 0.5 * Math.cos(chimeAge * 7 - c * (Math.PI / 4)));
     const flicker = 0.08 * Math.sin(b * 3.7 + c * 1.9) + 0.05 * Math.cos(b * 5.3 + c * 2.7);
     const height = clampN(1 + flameAmp * rawRelay + 0.85 * crown + 1.1 * chimeSweep + Math.abs(energyBob) * 3.2 + flicker, 0.72, 3.4);
     const tierDir = isCrown ? TIERS[2].dir * TIERS[2].rate : TIERS[1].dir * TIERS[1].rate;
     const lean = clampN(-tierDir * spin * 0.21, -0.62, 0.62);
-    const baseGlow = lerp(0.74, 0.60, relayOn);
+    const baseGlow = isCrown ? lerp(0.74, 0.60, relayOn) : 0.74;
     candles.push({ height, glow: clampN(baseGlow + 0.85 * relay + 0.5 * crown + 0.6 * chimeSweep + 0.25 * flicker, 0.4, 2.5), lean, relay });
   }
 
@@ -268,24 +273,30 @@ export function stateAt(b, {
     satellites.push({ a: orbitA, r: rad, y, tilt: satLift * 0.25 * Math.sin(b * 1.5 + s) });
   }
 
-  return { cb, act: actAt(cb), open, waltz, crown, beatSlot: Math.floor(((b % 4) + 4) % 4), tiers, candles, satellites };
+  return { cb, act: actAt(cb), open, waltz, crown, beatSlot: Math.floor(((b % 4) + 4) % 4), litTier: 2, litCandle, tiers, candles, satellites };
 }
 
 // ---------------------------------------------------------------- sparks & drifting gold-leaf motes
-// First 40 are steady seeded patisserie-room motes (spread across both 16:9 wings so the room is dark, never empty);
+// First 40 are steady seeded patisserie-room motes (spread across both 16:9 wings so the room is dark, never empty),
+// kept inside r <= 3.80 (well clear of the camera orbit at r >= 5.15, with an explicit near-lens taper when `eye` is
+// given so no foreground mote ever balloons across a 10-deg window) and smoothly faded at the top/bottom vertical wrap;
 // last 16 are rising candle sparks from the active candles + celebratory bursts on trigger / crown finale.
-export function sparksAt(seed, b, S, sparkAge = -1) {
+export const MOTE_Y = { BASE: 0.12, SPAN: 3.5, FADE: 0.14 };
+export const LENS_SAFE = { NEAR: 2.2, FULL: 3.4 };
+export function sparksAt(seed, b, S, sparkAge = -1, eye = null) {
   const out = new Float32Array(N_SPARKS * 4);   // [x, y, z, size]
+  const lensOf = (x, y, z) => (eye ? smooth(LENS_SAFE.NEAR, LENS_SAFE.FULL, Math.hypot(x - eye[0], y - eye[1], z - eye[2])) : 1);
   const AMBIENT = 40;
   for (let i = 0; i < AMBIENT; i++) {
     const u0 = unit(seed, 300 + 5 * i), u1 = unit(seed, 301 + 5 * i), u2 = unit(seed, 302 + 5 * i), u3 = unit(seed, 303 + 5 * i);
-    const baseR = 1.65 + 3.4 * (u0 ** 0.8);
-    // Stratified azimuth around the room so neither 16:9 wing ever goes bare for any seed
+    const baseR = 1.55 + 2.25 * (u0 ** 0.8);
+    // Stratified azimuth around (0, 0) so neither 16:9 wing ever goes bare for any seed or camera azimuth
     const ang = ((i + u1) / AMBIENT) * Math.PI * 2 + b * (0.04 + 0.035 * u2) * (i % 2 ? 1 : -1);
-    const ySpan = 3.5;
-    const y = 0.12 + ((((u2 * ySpan + b * (0.045 + 0.035 * u3)) % ySpan) + ySpan) % ySpan);
-    const sz = (0.017 + 0.023 * (u3 ** 1.35)) * (0.72 + 0.28 * Math.sin(b * 1.4 + i * 2.1));
-    out.set([baseR * Math.cos(ang), y, baseR * Math.sin(ang) - 0.5, sz], i * 4);
+    const yPhase = ((((u2 + b * (0.045 + 0.035 * u3) / MOTE_Y.SPAN) % 1) + 1) % 1);
+    const x = baseR * Math.cos(ang), y = MOTE_Y.BASE + yPhase * MOTE_Y.SPAN, z = baseR * Math.sin(ang);
+    const wrapFade = smooth(0, MOTE_Y.FADE, yPhase) * (1 - smooth(1 - MOTE_Y.FADE, 1, yPhase));
+    const sz = (0.017 + 0.023 * (u3 ** 1.35)) * (0.72 + 0.28 * Math.sin(b * 1.4 + i * 2.1)) * wrapFade * lensOf(x, y, z);
+    out.set([x, y, z, sz], i * 4);
   }
   const crownTop = S.tiers[2].y + TIERS[2].h * S.tiers[2].sy + 0.30;
   const burstOn = sparkAge >= 0 && sparkAge < 4;
@@ -294,10 +305,11 @@ export function sparksAt(seed, b, S, sparkAge = -1) {
     const u0 = unit(seed, 600 + 4 * j), u1 = unit(seed, 601 + 4 * j), u2 = unit(seed, 602 + 4 * j);
     if (burstOn) {
       const a = j * 2.39996 + u0 * 6.283 + sparkAge * 1.1;
-      const r = 0.25 + (0.65 + 1.1 * u1) * sparkAge;
-      const y = crownTop - 0.2 + (0.9 + 0.8 * u2) * sparkAge - 0.28 * sparkAge * sparkAge;
-      const fade = 1 - smooth(2.6, 4.0, sparkAge);
-      out.set([r * Math.cos(a), Math.max(0.06, y), r * Math.sin(a), (0.022 + 0.02 * u0) * fade], idx * 4);
+      const r = 0.25 + (0.45 + 0.65 * u1) * sparkAge;
+      const y = Math.max(0.06, crownTop - 0.2 + (0.9 + 0.8 * u2) * sparkAge - 0.28 * sparkAge * sparkAge);
+      const x = r * Math.cos(a), z = r * Math.sin(a);
+      const fade = (1 - smooth(2.4, 4.0, sparkAge)) * lensOf(x, y, z);
+      out.set([x, y, z, (0.022 + 0.02 * u0) * fade], idx * 4);
     } else {
       // Continuous local candle-ember curl rising above whichever crown candle is active on this beat
       const life = (((b * 0.65 + j / (N_SPARKS - AMBIENT) + u0) % 1) + 1) % 1;
@@ -306,9 +318,9 @@ export function sparksAt(seed, b, S, sparkAge = -1) {
       const cGlow = S.candles[cIdx].relay + S.crown * 0.8;
       const curlR = 0.28 + 0.14 * life + 0.05 * Math.sin(life * 9 + j);
       const a = cAng + life * 1.6 * (u1 - 0.3);
-      const y = crownTop + life * (0.75 + 0.45 * u2);
-      const sz = (0.012 + 0.018 * u0) * Math.sin(Math.PI * life) * clampN(0.35 + 1.1 * cGlow, 0, 1.35);
-      out.set([curlR * Math.cos(a), y, curlR * Math.sin(a), sz], idx * 4);
+      const x = curlR * Math.cos(a), y = crownTop + life * (0.75 + 0.45 * u2), z = curlR * Math.sin(a);
+      const sz = (0.012 + 0.018 * u0) * Math.sin(Math.PI * life) * clampN(0.35 + 1.1 * cGlow, 0, 1.35) * lensOf(x, y, z);
+      out.set([x, y, z, sz], idx * 4);
     }
   }
   return out;
@@ -373,7 +385,7 @@ export function paletteAt(k = 0.5) {
 }
 
 export const COMFORT = {
-  LIFT_MAX: TIERS[2].liftK * LIFT_K.MAX + BEAT.BOUNCE_CAP + 0.16,
+  LIFT_MAX: TIERS[2].liftK * LIFT_OPEN.MAX + BEAT.BOUNCE_CAP * 1.1 + 0.16,
   SQUASH_MIN: 0.78,
   SPIN_MAX: SPIN_K.MAX,
   MAX_MOVE: 0.1,
@@ -382,20 +394,23 @@ export const COMFORT = {
 // ---------------------------------------------------------------- frame-to-frame stepper
 export function createStepper() {
   const st = {
-    seed: 1, azOffset: 0, kickEnv: 0, kickAt: null, eKickAt: null, eAmp: 0, onset: onsetCreate(),
+    seed: 1, azOffset: 0, kickEnv: 0, kickAt: null, kickList: [], lastKickSlot: -1, ratchetBase: 0,
+    eKickAt: null, eAmp: 0, onset: onsetCreate(),
     chimeAt: null, sparkAt: null, prevBeats: null, lastT: null, act: 0, fadeAt: null,
-    openS: null, spinS: null, spinBeats: null, satBeats: null, bounceS: null, nodS: null, flameS: null,
+    openS: null, spinS: null, spinBeats: null, satBeats: null, bounceS: null, nodS: null, ratchetS: null, flameS: null,
     kicks: 0, kicksFromEnergy: 0, chimes: 0, sparks: 0, acts: {},
-    liftPeak: 0, squashMin: 1, flamePeak: 0, maxMove: 0, maxMoveAt: null, prevY: null,
+    liftPeak: 0, bouncePeak: 0, nodPeak: 0, squashMin: 1, flamePeak: 0, maxMove: 0, maxMoveAt: null, prevY: null,
     pending: [],
   };
 
   function reset(seed = st.seed) {
     st.seed = Math.max(1, Math.round(+seed) || 1);
     st.azOffset = (unit(st.seed, 17) - 0.5) * 0.65;
-    st.kickEnv = 0; st.kickAt = null; st.eKickAt = null; st.eAmp = 0; st.onset = onsetCreate();
+    st.kickEnv = 0; st.kickAt = null; st.kickList = []; st.lastKickSlot = -1; st.ratchetBase = 0;
+    st.eKickAt = null; st.eAmp = 0; st.onset = onsetCreate();
     st.chimeAt = null; st.sparkAt = null; st.prevBeats = null; st.lastT = null; st.fadeAt = null;
-    st.openS = null; st.spinS = null; st.spinBeats = null; st.satBeats = null; st.bounceS = null; st.nodS = null; st.flameS = null;
+    st.openS = null; st.spinS = null; st.spinBeats = null; st.satBeats = null;
+    st.bounceS = null; st.nodS = null; st.ratchetS = null; st.flameS = null;
     st.prevY = null; st.pending = [];
   }
 
@@ -413,7 +428,7 @@ export function createStepper() {
     const b = Number.isFinite(beats) ? beats : 0, cb = cycleBeat(b);
     const dB = st.prevBeats === null ? 0 : b - st.prevBeats;
     const jumped = st.prevBeats !== null && !(dB >= 0 && dB <= 4);
-    if (jumped) { st.chimeAt = null; st.sparkAt = null; st.eKickAt = null; }
+    if (jumped) { st.chimeAt = null; st.sparkAt = null; st.eKickAt = null; st.kickList = []; st.lastKickSlot = -1; }
     if (jumped || st.fadeAt === null) st.fadeAt = tNow;
     const fadeIn = fadeInOf(tNow - st.fadeAt);
 
@@ -441,23 +456,50 @@ export function createStepper() {
     const fromEnergy = energyOnset(st.onset, E.kick, tNow) && w < 0.98;
     if (fromEnergy) { st.kicksFromEnergy++; st.eKickAt = b; st.eAmp = clamp01(E.kick); }
     const eAge = st.eKickAt === null ? -1 : b - st.eKickAt;
-    const energyBob = eAge >= 0 && eAge < 3 ? (1 - w) * st.eAmp * 0.065 * Math.exp(-eAge * 3.5) * Math.sin(eAge * 9) : 0;
+    const energyBob = eAge >= 0 && eAge < 3 ? (1 - w) * Math.min(1, BT.g) * st.eAmp * 0.065 * Math.exp(-eAge * 3.5) * Math.sin(eAge * 9) : 0;
     const eEnv = eAge >= 0 && eAge < 3 ? st.eAmp * Math.exp(-eAge * 4.5) : 0;
 
     // Glide knob & beat-weight transitions so flicking a knob never teleports a floating tier in one frame
     const openTarget = openAt(cb, ctl.lift ?? 0.5), spinTarget = spinRateOf(ctl.spin ?? 0.5);
-    const bounceT = BT.bounce * w, nodT = BT.nod * w, flameT = BT.flame * w;
+    const bounceT = BT.bounce * w, nodT = BT.nod * w, ratchetT = BT.ratchet * w, flameT = BT.flame * w;
     const glide = 1 - Math.exp(-dt / GLIDE_S);
     if (st.openS === null || jumped) {
       st.openS = openTarget; st.spinS = spinTarget;
-      st.bounceS = bounceT; st.nodS = nodT; st.flameS = flameT;
+      st.bounceS = bounceT; st.nodS = nodT; st.ratchetS = ratchetT; st.flameS = flameT;
     } else {
       st.openS += (openTarget - st.openS) * glide;
       st.spinS += (spinTarget - st.spinS) * glide;
       st.bounceS += (bounceT - st.bounceS) * glide;
       st.nodS += (nodT - st.nodS) * glide;
+      st.ratchetS += (ratchetT - st.ratchetS) * glide;
       st.flameS += (flameT - st.flameS) * glide;
     }
+
+    // Record actual kicks for the damped escapement ratchet advance and quadrant waltz-nod
+    if (nk > 0) {
+      const hits = Math.min(nk, 4);
+      for (let h = 0; h < hits; h++) {
+        let slot = ((Math.round(b) % 4) + 4) % 4;
+        if (slot === st.lastKickSlot && st.kickList.length > 0 && tNow - st.kickList[st.kickList.length - 1].t < 0.35) {
+          slot = (slot + 1) % 4;
+        }
+        st.lastKickSlot = slot;
+        st.kickList.push({ t: tNow, ang: slot * (Math.PI / 2) + 0.35, nod: st.nodS, ratchet: st.ratchetS * 0.75 });
+      }
+    }
+    while (st.kickList.length > 0 && tNow - st.kickList[0].t >= 2.0) {
+      st.ratchetBase += st.kickList.shift().ratchet;
+    }
+    let nodX = 0, nodZ = 0, ratchetAngle = st.ratchetBase;
+    for (const k of st.kickList) {
+      const age = tNow - k.t;
+      const e = kickEnvOf(age) * k.nod;
+      nodX += e * Math.cos(k.ang);
+      nodZ += e * Math.sin(k.ang);
+      ratchetAngle += ratchetStepOf(age) * k.ratchet;
+    }
+    const nodMag = Math.hypot(nodX, nodZ);
+    if (nodMag > BEAT.NOD_CAP) { const sc = BEAT.NOD_CAP / nodMag; nodX *= sc; nodZ *= sc; }
 
     const open = st.openS;
     const satLift = smooth(0.12, 0.75, open);
@@ -472,14 +514,15 @@ export function createStepper() {
     const sparkAge = st.sparkAt === null ? -1 : (b - st.sparkAt) * 60 / tempo;
     const S = stateAt(b, {
       open, spin: st.spinS, spinBeats: st.spinBeats, satBeats: st.satBeats,
-      bounceAmp: st.bounceS, squashAmp: BT.squash * w, nodAmp: st.nodS,
-      ratchetAmp: BT.ratchet * w, flameAmp: st.flameS,
-      energyBob, chimeAge, seed: st.seed,
+      bounceAmp: st.bounceS, squashAmp: BT.squash * w, nodX, nodZ, ratchetAngle,
+      flameAmp: st.flameS, energyBob, chimeAge, seed: st.seed,
     });
 
     st.acts[S.act] = (st.acts[S.act] || 0) + 1;
     const topLift = S.tiers[2].y - STACK_Y[2];
     st.liftPeak = Math.max(st.liftPeak, topLift);
+    st.bouncePeak = Math.max(st.bouncePeak, Math.abs(S.tiers[2].bounceY));
+    st.nodPeak = Math.max(st.nodPeak, (0.45 + 0.32 * 2) * Math.hypot(nodX, nodZ));
     for (const tr of S.tiers) st.squashMin = Math.min(st.squashMin, tr.sy);
     for (const cd of S.candles) st.flamePeak = Math.max(st.flamePeak, cd.height);
 
@@ -494,21 +537,23 @@ export function createStepper() {
 
     const cam = camAt(b, open, st.spinS, st.spinBeats);
     cam[0] += st.azOffset;
+    const eye = eyeOf(cam);
     const rim = BT.rim * (w * st.kickEnv + (1 - w) * eEnv);
     const pal = paletteAt(ctl.colour ?? 0.5);
-    const sparks = sparksAt(st.seed, b, S, sparkAge);
-    const liftVal = liftScaleOf(ctl.lift ?? 0.5);
+    const sparks = sparksAt(st.seed, b, S, sparkAge, eye);
+    const liftVal = liftRangeOf(ctl.lift ?? 0.5).peak;
     st.prevBeats = b;
 
     return {
-      cb, S, cam, rim, pal, fadeIn, sparks, sparkAge,
+      cb, S, cam, rim, ratchetAngle, nodX, nodZ, pal, fadeIn, sparks, sparkAge,
       metrics: {
         act: st.act, phase: S.act, w, open: S.open, lift: liftVal, spin: spinTarget,
         acts: { ...st.acts }, kicks: st.kicks, kicksFromEnergy: st.kicksFromEnergy,
-        chimes: st.chimes, sparks: st.sparks, beatSlot: S.beatSlot,
-        liftPeak: st.liftPeak, squashMin: st.squashMin, flamePeak: st.flamePeak,
+        chimes: st.chimes, sparks: st.sparks, beatSlot: S.beatSlot, litTier: S.litTier,
+        liftPeak: st.liftPeak, bouncePeak: st.bouncePeak, nodPeak: st.nodPeak,
+        squashMin: st.squashMin, flamePeak: st.flamePeak,
         maxMove: st.maxMove, maxMoveAt: st.maxMoveAt, rim,
-        beat: { g: BT.g, bounce: BT.bounce, nod: BT.nod, flame: BT.flame, rim: BT.rim, now: rim },
+        beat: { g: BT.g, bounce: BT.bounce, nod: BT.nod, ratchet: BT.ratchet, flame: BT.flame, rim: BT.rim, now: rim },
       },
     };
   }
