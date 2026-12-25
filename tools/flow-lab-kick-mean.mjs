@@ -9,7 +9,7 @@
 // sim state, frame for frame; only the display text differs.
 //
 //   node tools/flow-lab-kick-mean.mjs [--recipes vortex,ink,kh] [--kicks 20] [--warm 10] [--base origin/main]
-//        [--port 8792] [--out dir] [--still 10] [--json file] [--extra '&k=v'] [--plain N]
+//        [--port 8792] [--out dir] [--still 10] [--json file] [--extra '&k=v'] [--plain N] [--chrome path]
 //
 // Per recipe, after --warm seconds, over --kicks kicks (a kick: the frame where __qa.beat.kick rises; at 120 BPM one a
 // beat): the frame mean (the mean of R, G and B over the whole canvas, 0..255) at the frame just before each kick
@@ -29,7 +29,7 @@ import { ROOT, DEFAULT_CHROME, serveExperiments, launchChrome } from './headless
 import { STEPPER } from '../qa/runner/test/flow-lab-proof-lib.mjs';
 import { PASSES } from '../experiments/13-flow-lab-shaders.mjs';
 
-const USAGE = 'usage: node tools/flow-lab-kick-mean.mjs [--recipes vortex,ink,kh] [--kicks 20] [--warm 10] [--base origin/main] [--port 8792] [--out dir] [--still 10] [--json file]';
+const USAGE = 'usage: node tools/flow-lab-kick-mean.mjs [--recipes vortex,ink,kh] [--kicks 20] [--warm 10] [--base origin/main] [--port 8792] [--out dir] [--still 10] [--json file] [--extra \'&k=v\'] [--plain N] [--chrome path]';
 const fail = why => { console.error(`flow-lab-kick-mean: ${why}`); console.error(USAGE); process.exit(2); };
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); if (i < 0) return d; const v = process.argv[i + 1]; if (v === undefined || v.startsWith('--')) fail(`--${k} needs a value`); return v; };
 const int = (k, d, lo) => { const v = Number(arg(k, d)); if (!Number.isInteger(v) || v < lo) fail(`--${k}: a whole number from ${lo}`); return v; };
@@ -43,7 +43,7 @@ let OUT = OUT_ARG ? path.resolve(OUT_ARG) : null;
 const outDir = () => { if (!OUT) OUT = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-lab-kick-mean-')); fs.mkdirSync(OUT, { recursive: true }); return OUT; };
 const STILLS = STILL > 0 && !PLAIN;
 if (STILLS) { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); } catch { fail('--still needs ffmpeg on PATH (or --still 0)'); } }
-if (STILL > KICKS) fail(`--still ${STILL} is past --kicks ${KICKS}`);
+if (STILLS && STILL > KICKS) fail(`--still ${STILL} is past --kicks ${KICKS}`);   // a --plain run takes no still
 
 // --base's display text: its shaders module, written out with its one import made absolute
 let OLD;
