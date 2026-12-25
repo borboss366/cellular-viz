@@ -20,9 +20,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ROOT, EXP, DEFAULT_CHROME, serveExperiments, launchChrome } from './headless-lib.mjs';
+import { EXP, DEFAULT_CHROME, serveExperiments, launchChrome } from './headless-lib.mjs';
 import { STEPPER } from '../qa/runner/test/flow-lab-proof-lib.mjs';
-import { beatLight, row, verdictOf, whereInBar, LIMIT, W, H } from '../qa/beat-light.mjs';
+import { beatLight, row, verdictOf, whereInBar, signed3, timed, LIMIT, W, H } from '../qa/beat-light.mjs';
 
 const USAGE = 'usage: node tools/beat-light.mjs <NN-name>[?query] ... | --sets [--extra]  [--port 8798] [--out file.json] [--chrome path]';
 
@@ -68,14 +68,13 @@ export function parseArgs(argv) {
 
 /** the audit's markdown table from the results ([{ label, set, result }]) */
 export function table(results) {
-  const lines = [`| scene | set | counts | gap (L) | at beat | control | one-bar gap | Y′ one-bar gap | folded swing gap (8 bars) | kick step | kick + snare step | mean L on / off |\n|---|---|---|---|---|---|---|---|---|---|---|---|`];
-  const s3 = x => (x === null || x === undefined ? '–' : (x >= 0 ? '+' : '') + x.toFixed(3));
+  const lines = [`| scene | set | counts | gap (L) | at beat | control | one-bar gap | Y′ one-bar gap | folded swing gap (8 bars) | kick step | kick + snare step | mean L on / off | beat-on range |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|`];
   for (const x of results) {
     const r = x.result;
-    if (r.error) { lines.push(`| ${x.label} | ${x.set} | not measured: ${r.error} | | | | | | | | | |`); continue; }
-    const v = verdictOf(r), k = r.noise && !r.noise.error ? r.noise : null;
+    if (r.error) { lines.push(`| ${x.label} | ${x.set} | not measured: ${r.error} | | | | | | | | | | |`); continue; }
+    const v = verdictOf(r);
     lines.push(`| ${x.label} | ${x.set} | ${v.kind === 'one bar' ? 'one bar' : `${v.kind}, folded ${r.fold.bars} bars`} | ${v.value.toFixed(3)}${v.kind !== 'inconclusive' && v.value > LIMIT ? ' ⚠️' : ''} | ${whereInBar(v.at)} | ${v.noise === null ? '–' : v.noise.toFixed(3)}`
-      + ` | ${r.gap.toFixed(3)} | ${r.gapY.toFixed(3)} | ${r.fold.shape.toFixed(3)} at ${whereInBar(r.fold.shapeAt)} | ${s3(r.kick)} | ${s3(r.kickSnare)} | ${r.meanOn.toFixed(3)} / ${r.meanOff.toFixed(3)} |`);
+      + ` | ${r.gap.toFixed(3)} | ${r.gapY.toFixed(3)} | ${r.fold.shape.toFixed(3)} at ${whereInBar(r.fold.shapeAt)} | ${signed3(r.kick)} | ${signed3(r.kickSnare)} | ${r.meanOn.toFixed(3)} / ${r.meanOff.toFixed(3)} | ${r.rangeOn.toFixed(3)} |`);
   }
   return lines.join('\n');
 }
@@ -102,11 +101,7 @@ async function main(argv) {
       const t0 = Date.now();
       const open = async query => {
         const p = await chrome.openPage({ url: `${srv.base}/${e.page}?${query}`, width: W, height: H, init: STEPPER, domains: ['Runtime'] });
-        // every call under a time limit: a page that stops answering ends its scene with a message, not a hang
-        const evaluate = (expr, ms = 30000) => { let timer;
-          const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error(`the page did not answer in ${ms / 1000} s`)), ms); });
-          return Promise.race([p.evaluate(expr), late]).finally(() => clearTimeout(timer)); };
-        return { evaluate, sleep, close: () => p.close() };
+        return { evaluate: timed(expr => p.evaluate(expr)), sleep, close: () => p.close() };
       };
       let r; try { r = await beatLight(open, e.query); } catch (err) { r = { error: String(err && err.message || err).slice(0, 200) }; }
       const rw = row(r);

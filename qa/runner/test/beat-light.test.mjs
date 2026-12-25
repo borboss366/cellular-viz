@@ -3,8 +3,10 @@
 // page side is run by the tool on the Mac and by check-shared on the box.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compare, row, verdictOf, beatQuery, whereInBar, LIMIT, FRAMES_PER_BEAT, LEAD_BEATS, NAME } from '../../beat-light.mjs';
-import { parseArgs, setEntries, extraScenes } from '../../../tools/beat-light.mjs';
+import { compare, row, verdictOf, beatQuery, whereInBar, measureBar, LIMIT, FRAMES_PER_BEAT, LEAD_BEATS, NAME } from '../../beat-light.mjs';
+import { parseArgs, setEntries, extraScenes, table } from '../../../tools/beat-light.mjs';
+import { wouldFailRows } from '../pr-comment.mjs';
+import { beatLight, timed } from '../../beat-light.mjs';
 
 const START = 16;
 // a load's frames from LEAD_BEATS before the bar to its end, L from f(beat in the bar)
@@ -34,7 +36,7 @@ test('beat light: a flash on every beat is found, where it is and how big', () =
   assert.ok(Math.abs(c.kick - 0.05) < 1e-12 && Math.abs(c.kickSnare - 0.05) < 1e-12);
   const r = row(rep(c));
   assert.equal(r.over, true); assert.equal(r.pass, null, 'report-only: never a fail');
-  assert.match(r.detail, /^would fail: over 0\.03 · one bar: largest gap 0\.050 at beat 1\.00 \(on brighter\), repeatable/);
+  assert.match(r.detail, /^would fail · over 0\.03 · one bar: largest gap 0\.050 at beat 1\.00 \(on brighter\), repeatable/);
 });
 
 test('beat light: the snare beats alone, and a darker beat', () => {
@@ -115,4 +117,55 @@ test('beat light: a scene that does not repeat is judged on the fold, the beat k
   assert.equal(loud.kind, 'inconclusive'); assert.equal(loud.over, null); assert.doesNotMatch(loud.detail, /would fail/);
   // no beat at all, only the noise: the fold's shape is near zero, under the limit
   assert.ok(compare(noisy(1, false), noisy(2, false)).fold.shape < LIMIT);
+});
+
+// a stand-in page for measureBar: each STEP expression moves `frames` on by its n; beats(frames) is the page's clock;
+// the canvas is lit from the first step and steady, so the page has settled at its first settle check
+const fakePage = beats => { let frames = 0;
+  return async expr => { if (!expr.includes('__flowStep.advance')) return true;
+    frames += +/i < (\d+);/.exec(expr)[1];
+    return { beats: beats(frames), frames, w: 1, errors: [], calm: false, m: expr.includes('m: null') ? null : { L: 0.2, Y: 0.2, max: 100 } }; }; };
+const noSleep = async () => {};
+
+test('beat light: measureBar keeps the same frames however late the page settled', async () => {
+  for (const offset of [0, 1, 7, 13, 29]) {
+    const r = await measureBar(fakePage(f => (f + offset) / FRAMES_PER_BEAT), noSleep, { startBeat: 16, bars: 1 });
+    assert.equal(r.error, undefined, `offset ${offset}`);
+    assert.equal(r.start, 16);
+    assert.ok(Math.abs(r.frames[0].beats - (16 - LEAD_BEATS)) < 1e-9, `offset ${offset}: first frame at ${r.frames[0].beats}`);
+    assert.equal(r.frames.length, (4 + LEAD_BEATS) * FRAMES_PER_BEAT);
+  }
+  // a page already past the lead-in moves on a whole bar
+  const late = await measureBar(fakePage(f => 15.6 + f / FRAMES_PER_BEAT), noSleep, { startBeat: 16, bars: 1 });
+  assert.equal(late.start, 20); assert.ok(Math.abs(late.frames[0].beats - 19.5) < 1e-9);
+});
+
+test('beat light: measureBar ends with a reason when the beats stop', async () => {
+  const stuck = await measureBar(fakePage(() => 0), noSleep, { startBeat: 16, bars: 1 });
+  assert.match(stuck.error, /never reached the bar/);
+  // the beats stop inside the bars
+  const stops = await measureBar(fakePage(f => Math.min(f / FRAMES_PER_BEAT, 17)), noSleep, { startBeat: 16, bars: 1 });
+  assert.match(stops.error, /the bars never ended/);
+});
+
+test('beat light: a row over the limit reads as one "would fail" in the box comment, its range and steps shown', () => {
+  const r = row(rep(compare(load(pump(0.05)), load(flat))));
+  assert.equal(r.over, true);
+  const [w] = wouldFailRows(`| ${r.name} | ℹ️ | ${r.detail} |`);
+  assert.match(w.value, /^over 0\.03 · one bar/);
+  assert.match(r.detail, /beat-on range 0\.050/);
+  const t = table([{ label: '99-test', set: 'asked', result: rep(compare(load(pump(0.05)), load(flat))) }]);
+  const [head, , line] = t.split('\n');
+  assert.equal(head.split('|').length, line.split('|').length);
+  assert.match(head, /beat-on range/); assert.match(line, /\| 0\.050 \|$/);
+});
+
+test('beat light: an aborted run stops at its next step and opens no more pages', async () => {
+  const stop = new AbortController(); let opened = 0;
+  const open = async () => { opened++; const ev = fakePage(f => f / FRAMES_PER_BEAT);
+    return { evaluate: async e => { stop.abort(); return ev(e); }, sleep: noSleep, close: async () => {} }; };
+  const r = await beatLight(open, 's=99-test', { signal: stop.signal, bars: 1 });
+  assert.match(r.error, /stopped/); assert.equal(opened, 1);
+  // the shared time limit: a page that never answers fails the call with a message
+  await assert.rejects(timed(() => new Promise(() => {}), 20)('1'), /did not answer in 0\.02 s/);
 });

@@ -34,6 +34,7 @@ export const BARS = 8;                 // bars measured: the first is the rule's
 export const NOISE_OK = LIMIT / 3;     // the control's one-bar gap up to this: the scene repeats, the one bar counts
 export const W = 960, H = 540;         // the window; ?capture=1 fits the 1920x1080 stage at scale 0.5
 export const NAME = `beat light: the frame's mean L, beat on (beatGain 1) against off (0), every frame of a bar within ${LIMIT} of white (report-only, #598)`;
+const STOPPED = 'stopped: the run took the browser away';
 const READY_TIMEOUT_MS = 10000, READY_WAIT_MS = 50, SETTLE_MAX = 600, SETTLE_STRETCH = 15, SETTLE_RISE = 1.02;
 
 /** the page's query for one load: the pass's own query (s=, recipe, knobs) with the row's fixed clock over it */
@@ -69,17 +70,29 @@ const STEP = (n, read) => `(() => { for (let i = 0; i < ${n}; i++) { __flowStep.
   return { beats: typeof q.beats === 'number' ? q.beats : null, frames: window.__blFrames, w: b && typeof b.w === 'number' ? b.w : null,
     errors: [].concat(q.errors || []).map(String).slice(0, 3), calm: !!(window.__panic && __panic.mode === 'calm'), ${read ? `m: ${MEASURE}` : 'm: null'} }; })()`;
 const UP = `!!(window.__flowStep && document.readyState === 'complete' && window.__qa)`;
+/** an evaluate(expr) whose every call fails after ms (default 30 s): a page that stops answering ends the row with a
+ *  message, not a hang. Shared by check-shared and tools/beat-light.mjs. */
+export const timed = (evaluate, ms = 30000) => expr => { let timer;
+  const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error(`the page did not answer in ${ms / 1000} s`)), ms); });
+  return Promise.race([evaluate(expr), late]).finally(() => clearTimeout(timer)); };
 const beatsOf = st => (st.beats !== null ? st.beats : st.frames / FRAMES_PER_BEAT);
 
 /**
  * One load, measured: waits for the page, steps until the canvas is lit and its mean stops rising, then to the bar
  * starting at startBeat (moved on by whole bars when the page settled after it) and reads every frame from
  * LEAD_BEATS before it to the end of its bars-th bar. evaluate(expr) runs an expression in the page; sleep(ms) waits
- * on the wall clock. -> { start, bars, frames: [{ beats, L, Y, w }], beatsFromPage } or { error }
+ * on the wall clock; signal (an AbortSignal) stops it at its next step. -> { start, bars, frames: [{ beats, L, Y, w }], beatsFromPage } or { error }
  */
-export async function measureBar(evaluate, sleep, { startBeat = BEATS_PER_BAR * (DEFAULT_BAR - 1), bars = BARS } = {}) {
+export async function measureBar(page, sleep, opts = {}) {
+  try { return await measure(page, sleep, opts); } catch (e) { if (opts.signal && opts.signal.aborted) return { error: STOPPED }; throw e; }
+}
+async function measure(page, sleep, { startBeat = BEATS_PER_BAR * (DEFAULT_BAR - 1), bars = BARS, signal } = {}) {
+  const evaluate = expr => (signal && signal.aborted ? Promise.reject(new Error(STOPPED)) : page(expr));
   let up = false;
-  for (let i = 0; i < 150 && !up; i++) { up = await evaluate(UP).catch(() => false); if (!up) await sleep(100); }
+  for (let i = 0; i < 150 && !up; i++) {
+    if (signal && signal.aborted) return { error: STOPPED };
+    up = await evaluate(UP).catch(() => false); if (!up) await sleep(100);
+  }
   if (!up) return { error: 'the page did not start (no __qa or no stepped clock after 15 s)' };
   let st = await evaluate(STEP(1, true));
   // lit: the wall clock waits only while the canvas is still black (a compile that lands in real time)
@@ -95,22 +108,29 @@ export async function measureBar(evaluate, sleep, { startBeat = BEATS_PER_BAR * 
     if (!(st.m.L > prev * SETTLE_RISE + 1e-4)) break;
     prev = st.m.L;
   }
+  // the recording loop steps before it reads, so the fast-forward stops one frame before the first frame kept
+  // (start - LEAD_BEATS): two loads that settled on different frames then keep the same frames
+  const ONE = 1 / FRAMES_PER_BEAT, half = ONE / 2;
   let start = startBeat;
-  while (beatsOf(st) > start - LEAD_BEATS) start += BEATS_PER_BAR;
+  while (beatsOf(st) > start - LEAD_BEATS - ONE + 1e-6) start += BEATS_PER_BAR;
   // to the lead-in in steps of at most a beat, then every frame read
-  for (let i = 0; i < 1000 && beatsOf(st) < start - LEAD_BEATS - 1 / FRAMES_PER_BEAT; i++) {
-    const n = Math.max(1, Math.min(FRAMES_PER_BEAT, Math.floor((start - LEAD_BEATS - beatsOf(st)) * FRAMES_PER_BEAT)));
+  const before = start - LEAD_BEATS - ONE;
+  for (let i = 0; i < 1000 && beatsOf(st) < before - half; i++) {
+    const n = Math.max(1, Math.min(FRAMES_PER_BEAT, Math.round((before - beatsOf(st)) * FRAMES_PER_BEAT)));
     st = await evaluate(STEP(n, false));
   }
+  if (beatsOf(st) < before - half) return { error: `the beats never reached the bar (at beat ${beatsOf(st).toFixed(3)}, the bar's lead-in starts at ${start - LEAD_BEATS})` };
   const frames = [], end = start + bars * BEATS_PER_BAR;
-  while (beatsOf(st) < end - 1e-9) {
+  // bounded by steps, not frames kept: a page whose beats stop would keep none and never end
+  const maxSteps = Math.ceil((bars * BEATS_PER_BAR + LEAD_BEATS + 1) * FRAMES_PER_BEAT * 2);
+  for (let i = 0; i < maxSteps && beatsOf(st) < end - 1e-9; i++) {
     st = await evaluate(STEP(1, true));
     if (st.errors.length) return { error: `page error: ${st.errors.join(' | ').slice(0, 200)}` };
     if (st.calm) return { error: 'panic\'s calm fallback took over' };
     if (st.m.L === null) return { error: 'no canvas to read' };
     if (beatsOf(st) >= start - LEAD_BEATS - 1e-9 && beatsOf(st) < end - 1e-9) frames.push({ beats: beatsOf(st), L: st.m.L, Y: st.m.Y, w: st.w });
-    if (frames.length > (bars * BEATS_PER_BAR + 1) * FRAMES_PER_BEAT * 2) return { error: 'the bars never ended (the page\'s beats do not move)' };
   }
+  if (beatsOf(st) < end - 1e-9) return { error: `the bars never ended (the page's beats stopped at ${beatsOf(st).toFixed(3)}, the bars end at ${end})` };
   return { start, bars, frames, beatsFromPage: st.beats !== null };
 }
 
@@ -158,7 +178,8 @@ export function compare(on, off) {
     kick: hitStep([0, 2]), kickSnare: hitStep([1, 3]), frames: FPB };
 }
 
-const f3 = x => (x === null || x === undefined ? '–' : (x >= 0 ? '+' : '') + x.toFixed(3));
+/** a signed number to 3 places, '–' for none (the row's and the tool's table's steps) */
+export const signed3 = x => (x === null || x === undefined ? '–' : (x >= 0 ? '+' : '') + x.toFixed(3));
 /** where in the bar, as beat.fraction counted from 1 (1.00 = the downbeat) */
 export const whereInBar = at => (at === null || at === undefined ? '–' : (1 + at).toFixed(2));
 
@@ -180,13 +201,13 @@ export function row(c) {
   if (!c || c.error) return { name: NAME, pass: null, over: null, detail: `not measured: ${c ? c.error : 'no result'}` };
   const v = verdictOf(c), over = v.kind === 'inconclusive' ? null : v.value > LIMIT;
   const k = c.noise;
-  const detail = `${over ? `would fail: over ${LIMIT} · ` : ''}`
+  const detail = `${over ? `would fail · over ${LIMIT} · ` : ''}`
     + (v.kind === 'one bar'
       ? `one bar: largest gap ${c.gap.toFixed(3)} at beat ${whereInBar(c.at)} (${c.sign > 0 ? 'on brighter' : c.sign < 0 ? 'on darker' : 'equal'}), repeatable (control ${k.gap.toFixed(3)})`
       : `${v.kind === 'inconclusive' ? 'inconclusive: ' : ''}${k && !k.error ? `not repeatable load to load (control's one-bar gap ${k.gap.toFixed(3)})` : 'no control'}: folded over ${c.fold.bars} bars, the bar-locked swing gap ${c.fold.shape.toFixed(3)} at beat ${whereInBar(c.fold.shapeAt)}${v.noise !== null ? ` (control's ${v.noise.toFixed(3)})` : ''}; one bar ${c.gap.toFixed(3)}`)
-    + ` · step in 100 ms, on minus off: kick ${f3(c.kick)}, kick + snare ${f3(c.kickSnare)}`
+    + ` · step in 100 ms, on minus off: kick ${signed3(c.kick)}, kick + snare ${signed3(c.kickSnare)}`
     + ` · display luma Y′ gap ${c.gapY.toFixed(3)} at beat ${whereInBar(c.atY)}`
-    + ` · mean L on ${c.meanOn.toFixed(3)} / off ${c.meanOff.toFixed(3)}`;
+    + ` · mean L on ${c.meanOn.toFixed(3)} / off ${c.meanOff.toFixed(3)}, beat-on range ${c.rangeOn.toFixed(3)}`;
   return { name: NAME, pass: null, over, detail, kind: v.kind, value: v.value };
 }
 
@@ -195,10 +216,11 @@ export function row(c) {
  *  second beat-on load at the same bar, compared with the first. Its gap is the run's own noise (a scene whose state
  *  starts when a compile lands on the wall clock, a simulation that differs from load to load): a beat gap near it
  *  says nothing. */
-export async function beatLight(open, query, { control = true, bars = BARS } = {}) {
+export async function beatLight(open, query, { control = true, bars = BARS, signal } = {}) {
   const one = async (gain, startBeat) => {
+    if (signal && signal.aborted) return { error: STOPPED };
     const p = await open(beatQuery(query, gain));
-    try { return await measureBar(p.evaluate, p.sleep, startBeat === undefined ? { bars } : { startBeat, bars }); } finally { await p.close(); }
+    try { return await measureBar(p.evaluate, p.sleep, startBeat === undefined ? { bars, signal } : { startBeat, bars, signal }); } finally { await p.close().catch(() => {}); }
   };
   let on = await one(1);
   if (on.error) return { error: `beat on: ${on.error}` };

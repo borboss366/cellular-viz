@@ -355,17 +355,19 @@ if (pageName === 'scene.html' && new URLSearchParams(query).get('s') && (!only |
     await p.addInitScript({ content: STEPPER });
     // not to 'load': under the stepped clock the page's timers wait for a step, so measureBar waits for the document
     await p.goto(`http://127.0.0.1:${server.address().port}/scene.html?${q}`, { waitUntil: 'commit' });
-    // every call under a time limit: a page that stops answering ends the row with a message, not the whole check
-    const evaluate = expr => { let timer; const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error('the page did not answer in 30 s')), 30000); });
-      return Promise.race([p.evaluate(expr), late]).finally(() => clearTimeout(timer)); };
-    // a wait on node's own timer: the page's timers belong to the stepped clock
-    return { evaluate, sleep: ms => new Promise(r => setTimeout(r, ms)), close: () => p.close() };
+    // every call under a time limit (BeatLight.timed: 30 s); a wait on node's own timer: the page's timers belong to the stepped clock
+    return { evaluate: BeatLight.timed(expr => p.evaluate(expr)), sleep: ms => new Promise(r => setTimeout(r, ms)), close: () => p.close() };
   };
   // its own budget, so a slow row never runs into the deadline above: report-only must never turn the check red
   const budget = Math.max(0, Math.min(4 * 60e3, +arg('deadlineMin', 11) * 60e3 - (Date.now() - T_START) - 90e3));
-  let late; const lateP = new Promise(r => { late = setTimeout(() => r({ error: `out of time: the row's budget of ${(budget / 1000).toFixed(0)} s ran out` }), budget); });
-  res.beatLight = await Promise.race([BeatLight.beatLight(openBeat, query, { bars: BEAT_BARS }), lateP])
-    .catch(e => ({ error: String(e && e.message || e).slice(0, 200) })).finally(() => clearTimeout(late));
+  // out of time: the row says so, and the abort stops the measurement at its next step (the browser closes below)
+  const stop = new AbortController();
+  if (budget <= 0) res.beatLight = { error: 'out of time: no budget left for the row' };
+  else {
+    let late; const lateP = new Promise(r => { late = setTimeout(() => r({ error: `out of time: the row's budget of ${(budget / 1000).toFixed(0)} s ran out` }), budget); });
+    res.beatLight = await Promise.race([BeatLight.beatLight(openBeat, query, { bars: BEAT_BARS, signal: stop.signal }), lateP])
+      .catch(e => ({ error: String(e && e.message || e).slice(0, 200) })).finally(() => { clearTimeout(late); stop.abort(); });
+  }
   delete res.beatLight.curves;   // check.json keeps the numbers; the curves are the Mac tool's --out
   if (blErrors.length && !res.beatLight.error) res.beatLight.pageErrors = blErrors.slice(0, 3);
 }
