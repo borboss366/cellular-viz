@@ -16,7 +16,7 @@
 // ("between") and at the kick's own frame, before (--base's shader) and after (this checkout's), the rise (kick minus
 // between, averaged over the kicks, and its largest), and per frame class whether the two renders are equal byte for
 // byte (frames equal, pixels differing, the largest channel difference). --still N writes the Nth kick's frame, before
-// and after, as PNGs into --out (needs ffmpeg); images never go into the repo. --extra adds to the scene's query.
+// and after, as PNGs into --out (only then is ffmpeg needed); images never go into the repo. --extra adds to the scene's query.
 // --plain N: no kicks looked for; N frames after the warm-up, and whether before and after are equal byte for byte on
 // each (with --extra '&beatGain=0' the kick and hat terms are 0: the two displays must then be equal everywhere).
 // Nothing here is a gate.
@@ -36,7 +36,13 @@ const int = (k, d, lo) => { const v = Number(arg(k, d)); if (!Number.isInteger(v
 const RECIPES = arg('recipes', 'vortex,ink,kh').split(',').filter(Boolean);
 const KICKS = int('kicks', '20', 1), WARM = int('warm', '10', 0), STILL = int('still', '10', 0), PORT = int('port', '8792', 0);
 const BASE = arg('base', 'origin/main'), JSON_OUT = arg('json', null), EXTRA = arg('extra', ''), PLAIN = int('plain', '0', 0);
-const OUT = path.resolve(arg('out', fs.mkdtempSync(path.join(os.tmpdir(), 'flow-lab-kick-mean-'))));
+// the stills' folder: --out, else a temp folder made only when a still is written (a --plain run, or --still 0, makes
+// none and needs no ffmpeg)
+const OUT_ARG = arg('out', null);
+let OUT = OUT_ARG ? path.resolve(OUT_ARG) : null;
+const outDir = () => { if (!OUT) OUT = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-lab-kick-mean-')); fs.mkdirSync(OUT, { recursive: true }); return OUT; };
+const STILLS = STILL > 0 && !PLAIN;
+if (STILLS) { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); } catch { fail('--still needs ffmpeg on PATH (or --still 0)'); } }
 if (STILL > KICKS) fail(`--still ${STILL} is past --kicks ${KICKS}`);
 
 // --base's display text: its shaders module, written out with its one import made absolute
@@ -45,10 +51,11 @@ let OLD;
   let src;
   try { src = execFileSync('git', ['show', `${BASE}:experiments/13-flow-lab-shaders.mjs`], { cwd: ROOT, encoding: 'utf8' }); } catch { fail(`--base ${BASE}: no experiments/13-flow-lab-shaders.mjs there`); }
   const set = pathToFileURL(path.join(ROOT, 'experiments', '13-flow-lab-set.mjs')).href;
-  const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'flow-lab-base-')), 'shaders.mjs');
-  fs.writeFileSync(tmp, src.replace("from './13-flow-lab-set.mjs'", `from '${set}'`));
-  OLD = (await import(pathToFileURL(tmp).href)).PASSES.display;
-  fs.rmSync(path.dirname(tmp), { recursive: true, force: true });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-lab-base-')), tmp = path.join(dir, 'shaders.mjs');
+  try {
+    fs.writeFileSync(tmp, src.replace("from './13-flow-lab-set.mjs'", `from '${set}'`));
+    OLD = (await import(pathToFileURL(tmp).href)).PASSES.display;
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }   // the temp copy goes on every path
 }
 const NEW = PASSES.display;
 if (OLD === NEW) console.log(`flow-lab-kick-mean: the display at ${BASE} is this checkout's: before and after will be equal`);
@@ -172,7 +179,7 @@ try {
       rise: { before: avg(rise('before')), after: avg(rise('after')), beforeMax: Math.max(...rise('before')), afterMax: Math.max(...rise('after')) },
       allFrames: cls(frames), kicksAt: kicks.map(k => k.kick.f),
     };
-    if (STILL) {
+    if (STILLS) {
       const f = kicks[STILL - 1].kick.f;
       await page.close();
       const again = await chrome.openPage({ url: `${srv.base}/scene.html?s=13-flow-lab&capture=1&seed=7&recipe=${recipe}${EXTRA}`, width: 1920, height: 1080, init: STEPPER + '\n' + HOOK });
@@ -186,13 +193,14 @@ try {
       if (k.err) throw new Error(`${recipe} still: ${k.err}`);
       // the same frame as the first pass, or the run did not repeat
       if (Math.abs(k.fr.after - frames[f].after) > 1e-9 || Math.abs(k.fr.before - frames[f].before) > 1e-9) throw new Error(`${recipe} still: frame ${f} did not repeat (${k.fr.after} vs ${frames[f].after})`);
-      fs.mkdirSync(OUT, { recursive: true });
+      outDir();
       R.still = {};
       for (const side of ['before', 'after']) {
         const raw = path.join(OUT, `${recipe}-kick${STILL}-${side}.rgba`), png = path.join(OUT, `${recipe}-kick${STILL}-${side}.png`);
         fs.writeFileSync(raw, Buffer.from(k[side], 'base64'));
-        execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${R.size[0]}x${R.size[1]}`, '-i', raw, '-vf', 'vflip', png]);
-        fs.rmSync(raw); R.still[side] = png;
+        try { execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${R.size[0]}x${R.size[1]}`, '-i', raw, '-vf', 'vflip', png]); }
+        finally { fs.rmSync(raw, { force: true }); }
+        R.still[side] = png;
       }
       R.still.frame = f;
     } else await page.close();
