@@ -28,7 +28,7 @@ import os from 'node:os';
 import http from 'node:http';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { gpuGate, unlock as gpuUnlock, tryLock as gpuTryLock, GPU, renderHolders, watchForeign, closeTail, jobEnv, busyAfter } from './gpu.mjs';
+import { gpuGate, unlock as gpuUnlock, tryLock as gpuTryLock, GPU, renderHolders, watchForeign, closeTail, jobEnv, busyAfter, atGate } from './gpu.mjs';
 import { lookAndUpdate, blockedBy } from './self-update.mjs';
 import { putJob, superseded, settleWaitMs } from './queue.mjs';
 import { loadFile, query as toQuery, readSets } from './experiment.mjs';
@@ -727,10 +727,9 @@ async function work() {
         status.waiting = { pr: job.pr, page: job.page, sha: job.sha.slice(0, 7), since: status.waiting && status.waiting.pr === job.pr && status.waiting.page === job.page ? status.waiting.since : new Date().toISOString(),
         busy: w.busy ?? null, holders: (w.holders || []).map(h => `${h.pid} ${h.comm}`), lock: w.lock || null };
       };
-      try { gate = await gpuGate({ what: `runner #${job.pr} ${job.page}`, log, shouldStop: () => stopping || gone(), onWait }); }
+      try { gate = await atGate(status, () => gpuGate({ what: `runner #${job.pr} ${job.page}`, log, shouldStop: () => stopping || gone(), onWait })); }
       finally { clearInterval(pollTimer); if (polling) await polling; }
       status.gpu = gate;
-      if (gate.ok) status.waiting = null;
       if (!stopping && gone()) {
         if (gate.ok) gpuUnlock();
         log(`#${job.pr} ${job.page} @${job.sha.slice(0, 7)} left the queue while waiting for the GPU (newer commit or label); next job`);

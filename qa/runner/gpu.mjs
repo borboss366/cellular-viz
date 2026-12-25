@@ -143,6 +143,13 @@ export async function gpuGate({ what = '', log = () => {}, shouldStop = () => fa
   }
 }
 
+// status.waiting names the job at the GPU gate (qa/status.mjs, and the self-update guard). Every way out of the gate
+// clears it: the GPU came free, the job was superseded or its PR closed, the gate timed out, the gate threw. A job
+// still queued after a timeout sets it again at its next try; one left behind would block self-update for good (#517).
+export async function atGate(status, run) {
+  try { return await run(); } finally { status.waiting = null; }
+}
+
 /** During a build: check the render-node holders every second; onForeign(holders) once when a foreign one shows up.
  *  → stop() */
 export function watchForeign({ onForeign, everyMs = 1000, root = process.pid } = {}) {

@@ -79,3 +79,35 @@ test('test-pr.sh: waits for an idle GPU before the tests; a failure on a GPU sti
   assert.match(sh, /rm -f "\$BODY"\nexit \$FAIL\s*$/);
   assert.equal(spawnSync('sh', ['-n', path.join(QA, 'test-pr.sh')]).status, 0);
 });
+
+// Gemini review 1 of #605: status.waiting was cleared only when the gate opened, so a job superseded, closed or timed out
+// at the gate left it set on an empty queue: self-update blocked for good, and qa/status.sh said "GPU busy, will retry".
+test('atGate: status.waiting is cleared on every way out of the GPU gate (superseded, PR closed, timeout, throw, ok); self-update is then free', async t => {
+  const file = stub(t), lock = path.join(path.dirname(file), 'gpu.lock');
+  Object.assign(process.env, { GPU_BUSY_FILE: file, GPU_LOCK: lock, GPU_IDLE_SECS: '0.25', GPU_SAMPLE_HZ: '8', GPU_IDLE_MAX: '10', GPU_WAIT_MIN: '0.03', GPU_DRI: path.join(path.dirname(file), 'no-dri') });
+  const { gpuGate, atGate, unlock } = await import('../gpu.mjs?at-gate');   // a fresh instance that reads the env above
+  const { blockedBy } = await import('../self-update.mjs');
+  const job = { pr: 1, page: 'p' };
+  const through = async (busy, shouldStop) => {
+    fs.writeFileSync(file, `${busy}\n`);
+    const status = { waiting: null }, seen = [];
+    const gate = await atGate(status, () => gpuGate({ shouldStop, onWait: w => { status.waiting = { ...job, busy: w.busy }; seen.push(status.waiting); } }));
+    if (gate.ok) unlock();
+    return { gate, status, seen };
+  };
+  let n = 0;
+  for (const [how, busy, stop] of [['superseded', 90, () => ++n > 2], ['PR closed', 90, () => n++ > 4], ['timeout', 90, () => false], ['ok', 0, () => false]]) {
+    const { gate, status, seen } = await through(busy, stop);
+    if (how !== 'ok') assert.ok(seen.length, `${how}: the job did wait at the gate`);
+    assert.equal(gate.ok, how === 'ok', how);
+    if (how === 'timeout') assert.equal(gate.waiting, true);
+    assert.equal(status.waiting, null, `${how}: status.waiting left set`);
+    assert.equal(blockedBy({ queue: [], running: null, waiting: status.waiting }), null, `${how}: self-update still blocked`);
+  }
+  const status = { waiting: { ...job } };
+  await assert.rejects(atGate(status, async () => { throw new Error('gate broke'); }), /gate broke/);
+  assert.equal(status.waiting, null, 'throw: status.waiting left set');
+  assert.ok(!fs.existsSync(lock), 'the gate left its lock behind');
+  const src = fs.readFileSync(path.join(QA, 'runner', 'runner.mjs'), 'utf8');
+  assert.match(src, /gate = await atGate\(status, \(\) => gpuGate\(/, 'runner.mjs goes through atGate');
+});
