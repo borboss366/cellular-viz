@@ -23,10 +23,10 @@
 // Colour: linear sRGB inside, output SRGBColorSpace with ACESFilmicToneMapping, in the final pass only, then ±0.5/255 dither.
 import {
   WebGLRenderer, WebGLRenderTarget, WebGLArrayRenderTarget, Scene, PerspectiveCamera, OrthographicCamera, Mesh, Points,
-  BufferGeometry, Float32BufferAttribute, PlaneGeometry, BoxGeometry, SphereGeometry,
+  BufferGeometry, Float32BufferAttribute, PlaneGeometry, InstancedBufferGeometry, InstancedBufferAttribute, BoxGeometry, SphereGeometry,
   MeshPhysicalMaterial, MeshDepthMaterial, MeshBasicMaterial, ShaderMaterial, DirectionalLight, HemisphereLight, PMREMGenerator,
   Color, Vector2, Vector3, Vector4, ACESFilmicToneMapping, NoToneMapping, SRGBColorSpace, NoColorSpace, PCFShadowMap, RGBADepthPacking, HalfFloatType,
-  UnsignedByteType, AdditiveBlending, FrontSide, DoubleSide, BackSide, RGBAFormat, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, REVISION,
+  UnsignedByteType, AdditiveBlending, FrontSide, DoubleSide, BackSide, RGBAFormat, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, DynamicDrawUsage, REVISION,
 } from './vendor/three.module.js';
 import * as M from './43-shape-shifter-three-math.mjs';
 
@@ -336,6 +336,25 @@ Skin skinAt(vec3 p, vec3 n, vec3 v) {
   return s;
 }`;
 
+// ---------------------------------------------------------------- the droplets: their own light program, no distance field
+// a sphere drawn as a drop: stretched along its fall, its top half drawn up into a neck to where it hangs. The texture is
+// the shape's, sampled round the point it left the skin, so it reads as a piece of the shape; wetter (a full coat)
+const DROP_VS = `
+attribute vec4 iA, iB, iC, iD;   // centre, radius; anchor, neck (1 joined, 0 free); texture point, skin (-1 = the live one); stretch, fade, pinch
+varying vec3 vTexP, vNW, vWP;
+varying float vSkinId;
+vec3 dropAt(vec3 v, float r) {
+  vec3 c = iA.xyz; float s = iD.x;
+  vec3 w = c + r * vec3(v.x / sqrt(s), v.y * s, v.z / sqrt(s));
+  if (iB.w > 0.001 && v.y > 0.0) {
+    vec3 top = iB.xyz - c; float h = v.y, thin = 1.0 - iB.w * (1.0 - iD.z) * smoothstep(0.15, 0.9, h);
+    vec3 along = mix(vec3(0.0, r * s, 0.0), top, iB.w);
+    w = mix(w, c + along * h + r * vec3(v.x, 0.0, v.z) * thin / sqrt(s), iB.w);
+  }
+  return w;
+}`;
+const DROP_FRAG = SKIN_FRAG.replace('varying vec3 vP;\nvarying float vBad;\n', '');
+
 // ---------------------------------------------------------------- the room and the last pass
 const NOISE = `float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }`;
 const ROOM_VS = `varying vec3 vD;
@@ -487,6 +506,37 @@ export function createScene() {
     const skin = new Mesh(keep(skinGeometry()), mat);
     skin.frustumCulled = false; skin.castShadow = true; skin.receiveShadow = true; skin.customDepthMaterial = depthMat; scene.add(skin);
 
+    const dropGeo = keep(new InstancedBufferGeometry()), ball = new SphereGeometry(1, 22, 16);
+    dropGeo.index = ball.index; dropGeo.setAttribute('position', ball.getAttribute('position')); ball.dispose();
+    const dropAttr = ['iA', 'iB', 'iC', 'iD'].map(k => { const a = new InstancedBufferAttribute(new Float32Array(M.DROPS_MAX * 4), 4); a.setUsage(DynamicDrawUsage); dropGeo.setAttribute(k, a); return a; });
+    dropGeo.instanceCount = 0;
+    const dropMat = keep(new MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.05, side: FrontSide }));
+    dropMat.onBeforeCompile = s => {
+      Object.assign(s.uniforms, U);
+      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${DROP_VS}`)
+        .replace('#include <beginnormal_vertex>', `
+  float rD = iA.w * iD.y * smoothstep(0.2, 0.55, distance(cameraPosition, iA.xyz));   // never a big blob at the lens
+  vec3 dropP = dropAt(position, rD), t1 = normalize(cross(position, abs(position.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0))), t2 = cross(position, t1);
+  vec3 objectNormal = normalize(cross(dropAt(normalize(position + 0.02 * t1), rD) - dropP, dropAt(normalize(position + 0.02 * t2), rD) - dropP));
+  if (dot(objectNormal, dropP - iA.xyz) < 0.0) objectNormal = -objectNormal;
+  vNW = objectNormal; vWP = dropP; vSkinId = iC.w; vTexP = iC.xyz + (dropP - iA.xyz);`)
+        .replace('#include <begin_vertex>', 'vec3 transformed = dropP;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vTexP, vNW, vWP;\nvarying float vSkinId;\n${DROP_FRAG}`)
+        .replace('#include <clipping_planes_fragment>', `
+  vec3 nD = normalize(vNW), vD = normalize(cameraPosition - vWP);
+  Skin sk; if (vSkinId < -0.5) sk = skinAt(vTexP, nD, vD); else sk = skinOf(int(vSkinId + 0.5), vTexP, nD, vD);
+  sk.rough *= 0.55;`)
+        .replace('#include <map_fragment>', 'diffuseColor.rgb = sk.alb;')
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = sk.rough;')
+        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = sk.metal;')
+        .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(sk.nrm, 0.0)).xyz); nonPerturbedNormal = normalize((viewMatrix * vec4(nD, 0.0)).xyz);')
+        .replace('#include <clearcoat_normal_fragment_begin>', 'vec3 clearcoatNormal = nonPerturbedNormal;')
+        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = sk.emi;')
+        .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= sk.cav;');
+    };
+    const drops = new Mesh(dropGeo, dropMat);
+    drops.frustumCulled = false; drops.receiveShadow = true; scene.add(drops);
+
     const roomU = { uRoom: { value: new Color() }, uRim: { value: new Color() }, uFill: { value: new Color() }, uT: { value: 0 }, uFlare: { value: 0 } };
     const room = new Mesh(keep(new SphereGeometry(10, 48, 24)), keep(new ShaderMaterial({ vertexShader: ROOM_VS, fragmentShader: ROOM_FS, uniforms: roomU, side: BackSide, depthWrite: false })));
     room.frustumCulled = false; room.renderOrder = -1; scene.add(room);
@@ -518,7 +568,7 @@ export function createScene() {
     const fin = pass(FINAL_FS, { tScene: { value: null }, tGlow: { value: null }, uFade: { value: 0 }, uFrame: { value: 0 } });
     // the shadow's program, which three makes only when it first draws the shadow map: the same mesh with it as its material
     const shadowWarm = new Scene(); shadowWarm.add(new Mesh(skin.geometry, depthMat));
-    return { own, U, scene, shadowWarm, camera, cam2, key, rim, fill, hemi, roomU, dustU, down, up, fin, H: new Float32Array(60) };
+    return { own, U, dropGeo, dropAttr, scene, shadowWarm, camera, cam2, key, rim, fill, hemi, roomU, dustU, down, up, fin, H: new Float32Array(60) };
   }
   const vec4s = n => Array.from({ length: n }, () => new Vector4());
 
@@ -616,6 +666,11 @@ export function createScene() {
     for (let i = 0; i < 3; i++) [U.uHc, U.uHu, U.uHv, U.uHn, U.uHx].forEach((x, k) => x.value[i].fromArray(B.H, 20 * i + 4 * k));
     for (let i = 0; i < 4; i++) { const r = F.rings[i], on = r && r.age < 3; U.uRing.value[i].set(on ? r.d[0] + S.center[0] : 0, on ? r.d[1] + S.center[1] : 0, on ? r.d[2] + S.center[2] : 0, on ? r.age : -1); U.uRingK.value[i] = on ? r.k : 0; }
     U.uWave.value.set(...F.wave); U.uSq.value.set(...S.sqInv, S.sqMin); U.uCenter.value.set(...S.center);
+    // the droplets
+    { const D = F.drops, [A, Bt, Ct, Dt] = B.dropAttr.map(a => a.array), n = Math.min(D.length, M.DROPS_MAX);
+      for (let i = 0; i < n; i++) { const d = D[i], o = 4 * i;
+        A.set([...d.c, d.r], o); Bt.set([...d.a, d.neck], o); Ct.set([...d.tex, d.skin], o); Dt.set([d.stretch, d.fade, d.pinch, 0], o); }
+      B.dropGeo.instanceCount = n; if (n) for (const a of B.dropAttr) { a.clearUpdateRanges(); a.addUpdateRange(0, 4 * n); a.needsUpdate = true; } }
     // the skin and the colours
     const pal = M.paletteAt(val('colour', 0));
     lin(U.uColA.value, pal.a); lin(U.uColB.value, pal.b); lin(U.uColC.value, pal.c); U.uSkinMix.value.set(...F.skin);
@@ -679,6 +734,7 @@ export const MACROS = [
   { slot: 'macro5', name: 'shine', label: 'shine', default: 0.5, quantise: 'none' },
   { slot: 'macro6', name: 'camera', label: 'camera', default: 0.5, quantise: 'none' },
   { slot: 'macro7', name: 'holes', label: 'most holes', default: 1, quantise: 'none' },
+  { slot: 'macro8', name: 'drops', label: 'droplets', default: 0.5, quantise: 'none' },
 ];
 export const TRIGGERS = [
   { slot: 'trigger1', name: 'shape', label: 'next shape', key: 'Z', mode: 'tap', timing: 'now', repeats: 'restart', attackMs: 0, decayMs: 0 },

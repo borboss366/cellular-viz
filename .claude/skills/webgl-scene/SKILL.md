@@ -49,6 +49,18 @@ came out of it:
 **three.js, the house way** (each line a mistake made in #551; the
 whole list is the log on #552):
 
+- **Use the kit, `experiments/host/three-kit.js` (#554).** It holds
+  what every three.js scene needs and once had to copy: `trackGL` (the
+  tracker below), `makeTargets` with `targetComplete` and
+  `floatTargets` (the render targets, checked, half float or else 8
+  bits), `finalPass` / `fullScreenQuad` with `FINAL_VS`, `HASH12` and
+  `DITHER` (the final pass), and `compileGuard` (a late
+  `compileAsync` answer dropped). `42-cake-three.mjs` (one target, a
+  final pass), `46-traveller-video.mjs` (a chain of passes on one
+  quad) and `47-tiger-leaves.mjs` use it. Do not copy any of it into
+  a scene; a test fails when `function trackGL` is written anywhere
+  else (`qa/runner/test/three-kit.test.mjs`).
+
 - One pinned release, copied flat into `experiments/vendor/`
   (`three.module.js`, `three.core.js`, `three.LICENSE`), its version in
   the scene's header. Nothing fetched at show time. The stage's server
@@ -79,13 +91,15 @@ whole list is the log on #552):
   flips a back face's normal and lights it from inside.
 - `renderer.dispose()` does not free everything (its scratch
   framebuffers and textures, shaders of programs never drawn with).
-  Track the context's `create*`/`delete*` while the scene lives and
-  free what is left in `dispose`; another scene must draw on the same
-  context after it. An `init` that throws frees what it made, since the
-  host skips `dispose` then. A `compileAsync` answer that arrives after
-  a dispose or a new init is dropped.
-- Check the render target's framebuffer completeness yourself (three
-  never does) and fail into the panic path.
+  The kit's `trackGL(gl)` at `init`, its `release()` in `dispose`:
+  another scene must draw on the same context after it. An `init`
+  that throws frees what it made, since the host skips `dispose` then.
+  A `compileAsync` answer that arrives after a dispose or a new init
+  is dropped: the kit's `compileGuard` (`next` at init, `drop` at
+  dispose and on a failed init, `settle` on the answer).
+- three never checks a render target's framebuffer completeness: make
+  them with the kit's `makeTargets`, and fail into the panic path when
+  it gives null (even 8 bits incomplete).
 - Cost: the box's GPU gate is 7 ms at 1440p. Default to half render
   scale through `HOST.detail` (`['renderScale', 0.25, 1, 0.5, 'real']`),
   as 35 and 42 do; 42 at full scale with 4× MSAA and four passes was

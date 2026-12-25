@@ -232,3 +232,150 @@ test('43 fly-through for the rise gate: roomy holes only, never during a texture
   assert.ok(minClear >= 0.2, `closest pass ${minClear.toFixed(3)}`);
   assert.equal(M.HOLE_ROOM, 0.25); assert.equal(Math.round(M.TURN_MAX * 180 / Math.PI), 90); assert.equal(M.SKIN_BEATS, 4);  // the dissolve takes 4 beats (was 2)
 });
+
+// The user, 25 Dec: "the shape suddenly jumps left or right", on a track with dense, syncopated percussion. The clock
+// jumps there (the tracker's or the shared clock's phase fixes of a quarter beat or more); the camera took a jump as play
+// and a backward one as a seek that snapped the look and the morph. The clock below jumps the way those fixes do
+const onScreen = M.onScreen;
+test('43 clock jumps: the shape stays where it is on screen, the eye and the morph go on smoothly (the user, 25 Dec)', () => {
+  const JUMPS = [[20, 0.3], [24, -0.3], [28, 0.5], [32, -0.5], [36, 1], [40, 2], [44, -1], [48, 40], [52, -60]];
+  for (const hz of [60, 120]) for (const camera of [0.5, 1]) for (const seed of [1, 2, 3]) {
+    const s = M.createStepper(); s.reset(seed);
+    let b = 0, prev = null, worstScreen = 0, worstEye = 0, worstQ = 0, ev = JUMPS.slice();
+    for (let i = 0; i < 60 * hz; i++) {
+      const t = i / hz; while (ev.length && ev[0][0] <= t) b += ev.shift()[1];
+      const bpm = t > 56 ? 240 : 120; b += bpm / 60 / hz;   // and an octave flip at 56 s
+      const F = s.step({ t, beats: b, controls: { beatGain: 1, camera }, kicks: [], beatWeight: 1 }), p = onScreen(F);
+      if (prev) {
+        const inF = q => q.z > 0.3 && Math.abs(q.x) < 0.6 && Math.abs(q.y) < 0.6;
+        if (inF(p) && inF(prev.p) && F.cam.dive < 0 && prev.F.cam.dive < 0) worstScreen = Math.max(worstScreen, Math.hypot(p.x - prev.p.x, p.y - prev.p.y));
+        if (t <= 56) worstEye = Math.max(worstEye, Math.hypot(...F.cam.eye.map((v, k) => v - prev.F.cam.eye[k])));   // at 240 bpm it goes round faster, as it should
+        if (F.metrics.next && F.metrics.next === prev.F.metrics.next) worstQ = Math.max(worstQ, Math.abs(F.metrics.q - prev.F.metrics.q));
+      }
+      prev = { p, F };
+    }
+    const at = `${hz} Hz, camera ${camera}, seed ${seed}`;
+    // a steady clock: at most 0.5 % of the frame a frame at 60 Hz; before the fix a jump moved it 5 to 34 %
+    assert.ok(worstScreen < 0.04, `${at}: the shape moved ${(worstScreen * 100).toFixed(1)} % of the frame in one frame`);
+    assert.ok(worstEye < 0.1 * 60 / hz, `${at}: the eye stepped ${worstEye.toFixed(3)} in one frame (a steady clock: 0.09 at 60 Hz)`);
+    assert.ok(worstQ < 0.03 * 60 / hz, `${at}: the morph stepped ${worstQ.toFixed(3)} in one frame`);
+    assert.equal(prev.F.metrics.jumps, JUMPS.length, `${at}: every jump seen, nothing else taken for one`);
+  }
+});
+
+// ---------- the droplets (the user, 25 Dec): they swell on the undersides, neck off on the beat and fall ----------
+function drip(knob, { hz = 60, seed = 1, secs = 60, at = () => 0 } = {}) {
+  const s = M.createStepper(); s.reset(seed);
+  const frames = []; let b = 0;
+  for (let i = 0; i < secs * hz; i++) { const t = i / hz; b += 2 / hz + at(t, 1 / hz); frames.push({ t, b, ...s.step({ t, beats: b, controls: { beatGain: 1, drops: knob }, kicks: [], beatWeight: 1 }) }); }
+  return frames;
+}
+const liveMean = fr => { const x = fr.filter(f => f.t > 5); return x.reduce((a, f) => a + f.drops.length, 0) / x.length; };
+test('43 drops: the knob\'s ends (0 none, the middle about 2 a beat, the top a heavy drip with larger drops) and each keeps the texture where it left', () => {
+  assert.ok(drip(0).every(f => f.drops.length === 0 && f.metrics.dropsMade === 0), '0: never a drop');
+  const mid = drip(0.5), top = drip(1), made = fr => fr.at(-1).metrics.dropsMade;
+  assert.ok(made(mid) > 100 && made(mid) < 260, `0.5: ${made(mid)} drops in 120 beats`);
+  assert.ok(made(top) > 15 * made(mid), `1: ${made(top)} drops, ${made(mid)} at 0.5`);
+  assert.ok(top.every(f => f.drops.length <= M.DROPS_MAX) && liveMean(top) > 60, `1: ${liveMean(top).toFixed(0)} drops at once`);
+  const rMax = fr => fr.reduce((m, f) => f.drops.reduce((m2, d) => Math.max(m2, d.r), m), 0);
+  assert.ok(rMax(mid) <= 0.075 + 1e-9 && rMax(top) > 0.11, `the larger ones only above the middle: ${rMax(mid).toFixed(3)}, ${rMax(top).toFixed(3)}`);
+  for (const f of mid) for (const d of f.drops) {
+    assert.ok([...d.c, ...d.a, ...d.tex, d.r, d.stretch, d.fade, d.pinch].every(Number.isFinite));
+    // hanging: the skin's own texture where it hangs (-1); falling: the texture it left with, frozen
+    assert.ok(d.skin === -1 || (Number.isInteger(d.skin) && d.skin >= 0 && d.skin < M.SKINS.length), `skin ${d.skin}`);
+  }
+});
+test('43 drops: seeded; the same at 60 and 120 Hz; they let go on the beat', () => {
+  const key = fr => fr.filter((f, i) => i % 30 === 0).map(f => f.drops.map(d => d.id).join(',')).join(';');
+  assert.equal(key(drip(0.5, { seed: 4 })), key(drip(0.5, { seed: 4 }))); assert.notEqual(key(drip(0.5, { seed: 4 })), key(drip(0.5, { seed: 5 })));
+  for (const k of [0.2, 0.5, 1]) {
+    const a = drip(k), b = drip(k, { hz: 120 }), ma = a.at(-1).metrics.dropsMade, mb = b.at(-1).metrics.dropsMade;
+    // at the top the 160 cap is often full, so which frame a drop ends in decides a few births: within 5 %
+    assert.ok(Math.abs(ma - mb) <= Math.max(2, (k < 1 ? 0.03 : 0.05) * ma), `${k}: ${ma} drops at 60 Hz, ${mb} at 120`);
+    assert.ok(Math.abs(liveMean(a) - liveMean(b)) <= Math.max(0.3, 0.05 * liveMean(a)), `${k}: ${liveMean(a).toFixed(1)} at once at 60 Hz, ${liveMean(b).toFixed(1)} at 120`);
+  }
+  // at the middle a ripe drop waits for the beat: the frame where one starts to fall is just after a beat
+  const fr = drip(0.5), seen = new Set(); let on = 0, all = 0;
+  for (const f of fr) for (const d of f.drops) if (d.skin !== -1 && !seen.has(d.id)) { seen.add(d.id); all++; if (f.b % 1 < 0.1) on++; }
+  assert.ok(all > 80 && on / all > 0.7, `${on} of ${all} let go on a beat`);
+});
+test('43 drops: a seek clears them; a phase fix of the clock does not', () => {
+  const ids = f => new Set(f.drops.map(d => d.id));
+  for (const [jumpAt, by, cleared] of [[30, 0.3, false], [30, -0.4, false], [30, 1, false], [30, 40, true], [30, -50, true]]) {
+    const fr = drip(0.75, { secs: 32, at: (t, dt) => (t >= jumpAt && t < jumpAt + dt - 1e-9 ? by : 0) });
+    const i = fr.findIndex(f => f.t >= jumpAt), before = ids(fr[i - 1]), after = ids(fr[i]);
+    assert.ok(before.size > 5, `${before.size} drops before the jump`);
+    if (cleared) assert.equal(after.size, 0, `a jump of ${by} beats is a seek: none left`);
+    else assert.ok([...before].filter(id => after.has(id)).length >= before.size - 3, `a jump of ${by} beats: ${after.size} of ${before.size} still there`);
+    assert.ok(fr.slice(i).every(f => f.drops.every(d => [...d.c, d.r, d.fade].every(Number.isFinite))));
+  }
+});
+test('43 drops: a drop stops swelling when it lets go (an early one falls small), and a knob turn never resizes one (#602 review 1)', () => {
+  // the knob from 1 down to 0.5 at 20 s, back to 1 at 40 s: the swelling speed changes, the sizes they have do not
+  const s = M.createStepper(); s.reset(1);
+  const seen = new Map(); let early = 0, falls = 0, prev = new Map();
+  for (let i = 0; i < 60 * 60; i++) {
+    const t = i / 60, knob = t < 20 || t >= 40 ? 1 : 0.5;
+    const F = s.step({ t, beats: t * 2, controls: { beatGain: 1, drops: knob }, kicks: [], beatWeight: 1 }), now = new Map();
+    for (const d of F.drops) {
+      now.set(d.id, d.r);
+      if (d.skin !== -1) {   // falling: its size is the one it left with
+        if (!seen.has(d.id)) { seen.set(d.id, d.r); falls++; if (d.why === 'off') early++; }
+        assert.equal(d.r, seen.get(d.id), `drop ${d.id} changed size in mid-air at ${t.toFixed(2)} s`);
+      } else if (prev.has(d.id)) assert.ok(d.r >= prev.get(d.id) - 1e-12, `drop ${d.id} shrank while hanging at ${t.toFixed(2)} s`);
+    }
+    prev = now;
+  }
+  assert.ok(falls > 500 && early > 5, `${falls} fell, ${early} of them let go early`);
+});
+test('43 drops: the music lets them go: the clock\'s kicks between beats, and with no beat the music\'s own kicks (#602 review 1)', () => {
+  // the clock's kicks on the off-beats (beat + 0.5): ripe drops let go on them as well as on the beat
+  const run = (frame, n = 60 * 60) => { const s = M.createStepper(); s.reset(1); const why = {}, at = []; const seen = new Set();
+    for (let i = 0; i < n; i++) { const { F, kick } = frame(s, i); for (const d of F.drops) if (d.skin !== -1 && !seen.has(d.id)) { seen.add(d.id); why[d.why] = (why[d.why] || 0) + 1; if (d.why === 'kick') at.push(kick); } }
+    return { why, at }; };
+  const off = run((s, i) => { const t = i / 60, b = t * 2, kick = (i % 30) === 15; return { kick, F: s.step({ t, beats: b, controls: { beatGain: 1, drops: 0.5 }, kicks: kick ? [{ t }] : [], beatWeight: 1 }) }; });
+  assert.ok(off.why.kick > 20 && off.why.beat > 20, `off-beat kicks: ${JSON.stringify(off.why)}`);
+  assert.ok(off.at.every(Boolean), 'a kick release only on a frame with a kick');
+  // no beat (weight 0): the music's own kicks (energy) let them go; frames without one never do
+  let last = 0;
+  const nb = run((s, i) => { const t = i / 60, F = s.step({ t, beats: t * 2, controls: { beatGain: 1, drops: 0.5 }, kicks: [], beatWeight: 0, energy: { kick: i % 37 < 4 ? 0.9 : 0, level: 0.5 } });
+    const kick = F.metrics.kicksFromEnergy > last; last = F.metrics.kicksFromEnergy; return { kick, F }; });
+  assert.ok(nb.why.kick > 20, `no beat: ${JSON.stringify(nb.why)}`);
+  assert.ok(nb.at.every(Boolean), 'with no beat, a kick release only on a frame where the music kicked');
+});
+test('43 drops: every kick adds its births, also one off the eighths; a clock jump is never taken for a kick (#602 review 1)', () => {
+  // no beat, the music's own kicks at frames that cross no eighth of the beat: drops are born on those frames too
+  // (at the middle, where no place drips again, so a new drop on such a frame can only be the kick's; before the fix: 0)
+  const s = M.createStepper(); s.reset(1); let last = 0, offGrid = 0, ids = new Set(), prevB = 0;
+  for (let i = 0; i < 60 * 60; i++) {
+    const t = i / 60, b = t * 2, F = s.step({ t, beats: b, controls: { beatGain: 1, drops: 0.5 }, kicks: [], beatWeight: 0, energy: { kick: i % 37 < 4 ? 0.9 : 0, level: 0.5 } });
+    const kicked = F.metrics.kicksFromEnergy > last; last = F.metrics.kicksFromEnergy;
+    const fresh = F.drops.filter(d => !ids.has(d.id)); for (const d of F.drops) ids.add(d.id);
+    if (kicked && Math.floor(b * 8) === Math.floor(prevB * 8) && fresh.length) offGrid++;
+    prevB = b;
+  }
+  assert.ok(offGrid >= 3, `${offGrid} off-grid kicks made drops`);
+  // with no kicks given, a beat crossed by a jump is not a kick; one crossed by play is
+  const q = M.createStepper(); q.reset(1); let b = 0, k0 = 0, kJump = 0, bJump = 0, m;
+  for (let i = 0; i < 600; i++) {
+    const t = i / 60; b += 2 / 60 + (i === 300 ? 2.5 : 0); m = q.step({ t, beats: b, controls: { beatGain: 1 } }).metrics;
+    if (i === 299) k0 = m.kicks;
+    if (i === 300) { assert.equal(m.kicks, k0, 'the jump frame kicked'); kJump = m.kicks; bJump = b; }
+  }
+  // after the jump only play, 1/30 beat a frame: one kick for each whole beat crossed, no more, no fewer
+  const crossed = Math.floor(b) - Math.floor(bJump);
+  assert.ok(crossed >= 9, `${crossed} beats played`); assert.equal(m.kicks - kJump, crossed, 'play across a beat kicks once a beat');
+});
+test('43 drops: a seek frame never makes drops, whatever kicks it carries (#602 review 2)', () => {
+  // the clock's kick (beat weight 1), and with no beat the music's own kick, each on the frame of a seek; 20 seeks
+  // to different places (before the fix every one of them made a drop at droplets 1)
+  for (const w of [1, 0]) for (let a = 0; a < 20; a++) {
+    const s = M.createStepper(); s.reset(1 + a % 3); let F;
+    for (let i = 0; i < 300; i++) F = s.step({ t: i / 60, beats: i / 30, controls: { beatGain: 1, drops: 1 }, kicks: [], beatWeight: w, energy: { kick: 0, level: 0.5 } });
+    const e0 = F.metrics.kicksFromEnergy, k0 = F.metrics.kicks;
+    assert.ok(F.drops.length > 20, `${F.drops.length} drops before the seek`);
+    F = s.step({ t: 5, beats: 100 + a * 13.37, controls: { beatGain: 1, drops: 1 }, kicks: w ? [{ t: 5 }] : [], beatWeight: w, energy: { kick: 0.9, level: 0.5 } });
+    if (w) assert.equal(F.metrics.kicks, k0 + 1, 'the clock kicked on the seek frame'); else assert.equal(F.metrics.kicksFromEnergy, e0 + 1, 'the music kicked on the seek frame');
+    assert.equal(F.drops.length, 0, `beat weight ${w}, seek to ${100 + a * 13.37}: ${F.drops.length} drops on the seek frame`);
+  }
+});
