@@ -231,6 +231,7 @@ export async function beatLight(open, query, { control = true, bars = BARS, sign
   let noise = null;
   if (control && !c.error) {
     const again = await one(1, on.start);
+    if (again.error === STOPPED) return { error: STOPPED };   // stopped, like the other loads: not a missing control
     const k = again.error ? again : compare(on, again);
     noise = k.error ? { error: k.error } : { gap: k.gap, gapY: k.gapY, shape: k.fold.shape };
   }

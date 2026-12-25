@@ -169,3 +169,12 @@ test('beat light: an aborted run stops at its next step and opens no more pages'
   // the shared time limit: a page that never answers fails the call with a message
   await assert.rejects(timed(() => new Promise(() => {}), 20)('1'), /did not answer in 0\.02 s/);
 });
+
+test('beat light: a stop during the control load is a stopped run, not a missing control', async () => {
+  const stop = new AbortController(); let opened = 0;
+  const open = async () => { if (++opened === 3) stop.abort();
+    return { evaluate: fakePage(f => f / FRAMES_PER_BEAT), sleep: noSleep, close: async () => {} }; };
+  const r = await beatLight(open, 's=99-test', { signal: stop.signal, bars: 1 });
+  assert.equal(opened, 3);
+  assert.match(r.error, /^stopped/);
+});
