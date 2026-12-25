@@ -25,6 +25,10 @@
 // shadow map, a small generated environment for the gloss, bokeh sprites behind) rendered into a 4x multisampled
 // half-float target at the render scale (?renderScale=, 0.25 to 1, default 0.5: half scale, as 35; ?renderScale=1 is full scale), then one final pass to the canvas: vignette, the fade
 // after a seek, tone mapping, sRGB, ±0.5/255 dither.
+// ?cake=glb (#609, a test): the pieces, their decorations and the plate come from a file made in Blender
+// (experiments/assets/42/cake.glb, by tools/blender/42-cake.py; docs/scenes/42-cake-three.md), loaded by three's vendored
+// GLTFLoader; everything else (the lights, the camera, the room, the bokeh, the controls, the choreography, the final
+// pass) is the same code. Default: 42's own cake, built here, and no file loaded.
 // Colour: the working space is three's linear sRGB; the output colour space is SRGBColorSpace and the tone mapping is
 // ACESFilmicToneMapping (exposure = the intensity macro), both applied in the final pass only (three does neither
 // when it renders into a target). The canvas is opaque (the host's context: alpha false).

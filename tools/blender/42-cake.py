@@ -337,7 +337,7 @@ def berry_mesh(mi):
         for k in range(7):
             t = k / 6
             reach = 0.02 + 0.11 * t
-            yy = 0.012 + 0.03 * math.sin(math.pi * t * 0.8) - 0.03 * t * t
+            yy = 0.02 + 0.026 * math.sin(math.pi * t * 0.8) - 0.012 * t * t   # clear of the frosting's bumps
             half = 0.028 * math.sin(math.pi * min(1.0, t * 1.15 + 0.08)) * (1 - t) ** 0.3
             ctr = Vector((reach * math.cos(ph), yy, reach * math.sin(ph)))
             side = Vector((-math.sin(ph), 0, math.cos(ph)))
