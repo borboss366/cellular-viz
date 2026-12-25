@@ -383,14 +383,14 @@ test('46 conventions: clock time, seeded, three vendored, colour stated, the hos
   assert.ok(!/performance\.now/.test(MATH), 'the maths reads the clock it is given');
   assert.ok(!/setAnimationLoop|requestAnimationFrame/.test(SCENE)); assert.ok(!/\.style\b/.test(SCENE) && /R3\.setSize\(w, h, false\)/.test(SCENE));
   assert.match(SCENE, /new WebGLRenderer\(\{ canvas: gl\.canvas, context: gl/);
-  assert.deepEqual([...SCENE.matchAll(/from '([^']+)'/g)].map(x => x[1]).sort(), ['./46-traveller-video-math.mjs', './vendor/three.module.js']);
+  assert.deepEqual([...SCENE.matchAll(/from '([^']+)'/g)].map(x => x[1]).sort(), ['./46-traveller-video-math.mjs', './host/three-kit.js', './vendor/three.module.js']);   // the kit: #554
   assert.deepEqual([...MATH.matchAll(/from '([^']+)'/g)].map(x => x[1]), ['./15-tsp-core.js']);
   assert.match(SCENE.slice(0, 400), /three\.js r187 \(npm three@0\.187\.0\)/); assert.equal(S.THREE_REVISION, '187');
   const head = SCENE.slice(0, SCENE.indexOf('import {'));
   for (const w of ['reference', 'palette', 'light', 'motion', 'kick']) assert.match(head, new RegExp(`//   ${w} `), `the look: ${w}`);
   assert.match(head, /ACES fit/); assert.match(head, /sRGB encoding by\s*\n?\/\/ hand/);
   assert.equal((SCENE.match(/toneMapped: false/g) || []).length, 3, 'three tone-maps nothing (ribbons, discs, passes)');
-  assert.match(SCENE, /\/ 255\.0/, 'dithered'); assert.match(SCENE, /onShaderError/); assert.match(SCENE, /EXT_color_buffer_float/);
+  assert.match(SCENE, /max\(c \+ \$\{DITHER\}, 0\.0\)/, 'dithered (the kit\'s ±0.5/255)'); assert.match(SCENE, /onShaderError/); assert.match(SCENE, /EXT_color_buffer_float/);
   // no text in the picture: no canvas text anywhere, and the shaders draw no words, counters or ticks (\b keeps texture2D out)
   assert.doesNotMatch(SCENE, /fillText|strokeText|CanvasTexture|\bfont\b/, 'no canvas text');
   const SHADERS = SCENE.slice(SCENE.indexOf('// ---------------------------------------------------------------- shaders'), SCENE.indexOf('export const MACROS'));
