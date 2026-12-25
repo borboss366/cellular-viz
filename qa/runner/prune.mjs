@@ -11,8 +11,9 @@
 //   - blocked: tried again at the next idle tick inside the window; a night blocked throughout is logged once, after
 //     its window ("prune: skipped tonight, busy until 07:00 UTC (<the last reason>)"), and the next night prunes.
 //   - the night is marked done and saved BEFORE the delete starts: a restart or crash in the middle never prunes a
-//     second time that night (the next night takes what is left). The runner's stop() kills the delete with the rest of
-//     its child (the run is not quiet), before it gives the GPU lock back, so no delete goes on without the lock.
+//     second time that night (the next night takes what is left); a save that fails (a full disk) marks nothing. The
+//     delete is the runner's child (the run is not quiet): its stop() ends it and waits for it to exit before it gives
+//     the GPU lock back (stop-child.mjs), and a delete ended that way is not written down as a failure.
 //   - done or failed: not again until the next night (a failure is logged, never looped).
 // It lives in the runner's loop, not in a systemd timer, because only the runner knows its queue, its running build and
 // the job at its GPU gate; a timer would see the locks only. And it reaches the box with the self-update, no unit to
@@ -57,23 +58,33 @@ export const guardFor = ({ state, status, gpuLock, testPrLock }) =>
  *   guard() → null or a reason; lock() → true when the GPU lock was taken; unlock()
  *   prune(days) → {code, out, err}: qa/prune-runs.sh --qa-home <QA_HOME> --days <days> --delete
  *   memo: the night's record, kept by the caller across restarts (state.json): {day, blocked?: {day, why}, did, ...}
- *   persist(): saves the memo; called before the delete starts, and whenever the memo changes
- * → {did: 'off'|'not-due'|'blocked'|'pruned'|'failed', why?, runs?, mb?, kept?}
+ *   persist(): saves the memo; called before the delete starts, and whenever the memo changes. If it throws (a full
+ *     disk: ENOSPC, the very thing this prunes for), the memo is put back as it was and the error goes to the caller:
+ *     a night is never marked done, nor a delete started, on a save that did not happen.
+ *   stopping() → true when the runner is stopping: a delete it ended is not a result (the memo stays 'started')
+ * → {did: 'off'|'not-due'|'blocked'|'pruned'|'failed'|'stopped', why?, runs?, mb?, kept?}
  */
-export async function nightlyPrune({ now = Date.now(), cfg, memo, guard, lock, unlock, prune, persist = () => {}, log = () => {} }) {
+export async function nightlyPrune({ now = Date.now(), cfg, memo, guard, lock, unlock, prune, persist = () => {}, stopping = () => false, log = () => {} }) {
   if (!cfg.enabled) return { did: 'off', why: 'RUNNER_PRUNE=0' };
+  const change = mutate => {   // mutate the memo, save it, or put it back and throw
+    const was = JSON.parse(JSON.stringify(memo));
+    mutate(memo);
+    try { persist(); } catch (e) {
+      for (const k of Object.keys(memo)) delete memo[k];
+      Object.assign(memo, was);
+      throw e;
+    }
+  };
   const b = memo.blocked;
   if (b && b.day !== memo.day && windowOver(b.day, now, cfg.until)) {
+    change(m => { m.skipped = b.day; delete m.blocked; });
     log(`prune: skipped tonight (${b.day}), busy until ${pad(cfg.until)} UTC (${b.why})`);
-    Object.assign(memo, { skipped: b.day });
-    delete memo.blocked;
-    persist();
   }
   let why = notDue({ now, last: memo, hour: cfg.hour, until: cfg.until });
   if (why) return { did: 'not-due', why };
   const blocked = reason => {
     const day = dayOf(now);
-    if (!memo.blocked || memo.blocked.day !== day || memo.blocked.why !== reason) { memo.blocked = { day, why: reason }; persist(); }
+    if (!memo.blocked || memo.blocked.day !== day || memo.blocked.why !== reason) change(m => { m.blocked = { day, why: reason }; });
     return { did: 'blocked', why: reason };
   };
   why = guard();
@@ -84,12 +95,14 @@ export async function nightlyPrune({ now = Date.now(), cfg, memo, guard, lock, u
     why = guard();   // test-pr may have taken its lock between the first look and ours (our own GPU lock is not counted)
     if (why) return blocked(why);
     // the night is done from here on, even if this process stops in the middle (the next night takes what is left)
-    memo.day = dayOf(now); memo.did = 'started'; memo.at = new Date(now).toISOString(); memo.runs = memo.mb = memo.why = null;
-    delete memo.blocked; delete memo.skipped;   // a skipped night stays in the log; the status shows the newest news
-    persist();
+    change(m => {
+      Object.assign(m, { day: dayOf(now), did: 'started', at: new Date(now).toISOString(), runs: null, mb: null, why: null });
+      delete m.blocked; delete m.skipped;   // a skipped night stays in the log; the status shows the newest news
+    });
     log(`prune: the runner is idle; deleting run folders older than ${cfg.days} days (qa/prune-runs.sh)`);
     r = await prune(cfg.days);
   } finally { unlock(); }
+  if (stopping()) return { did: 'stopped', why: 'the runner stopped during the delete; the next night takes what is left' };
   const s = parseSummary(r.out);
   if (r.code !== 0 || !s) {
     return { did: 'failed', why: `prune-runs.sh exit ${r.code}: ${String(r.err || r.out).trim().split('\n').slice(-2).join(' / ')}` };
@@ -101,18 +114,19 @@ export async function nightlyPrune({ now = Date.now(), cfg, memo, guard, lock, u
  * The runner's side: state.prune is the memo (in state.json, so it survives a restart), status.prune what /api/status
  * shows. → tick(now): one look; it logs each prune and saves the state.
  */
-export function pruner({ cfg, state, status, save, guard, lock, unlock, prune, log = () => {} }) {
+export function pruner({ cfg, state, status, save, guard, lock, unlock, prune, stopping = () => false, log = () => {} }) {
   return async (now = Date.now()) => {
     if (!state.prune || typeof state.prune !== 'object') state.prune = {};
     const memo = state.prune;
     let r;
-    try { r = await nightlyPrune({ now, cfg, memo, guard, lock, unlock, prune, log, persist: save }); }
+    try { r = await nightlyPrune({ now, cfg, memo, guard, lock, unlock, prune, log, stopping, persist: save }); }
     catch (e) { log(`prune: ${e.message}`); r = { did: 'error', why: e.message }; }
     if (r.did === 'pruned' || r.did === 'failed') {
       Object.assign(memo, { did: r.did, at: new Date(now).toISOString(), runs: r.runs ?? null, mb: r.mb ?? null, why: r.why || null });
-      save();
+      try { save(); } catch (e) { log(`prune: could not save the result: ${e.message}`); }   // the night was saved before the delete
       log(r.did === 'pruned' ? `prune: deleted ${r.runs} run(s), ${r.mb} MB, older than ${cfg.days} days; each scene's newest kept (${r.kept})` : `prune: failed: ${r.why}`);
     }
+    if (r.did === 'stopped') log(`prune: ${r.why}`);   // state.json keeps 'started': the night is done, the delete was not
     status.prune = { ...memo, waiting: r.did === 'blocked' ? r.why : null };
     return r;
   };

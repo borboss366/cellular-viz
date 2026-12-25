@@ -31,6 +31,7 @@ import { fileURLToPath } from 'node:url';
 import { gpuGate, unlock as gpuUnlock, tryLock as gpuTryLock, GPU, renderHolders, watchForeign, closeTail, jobEnv, busyAfter, atGate } from './gpu.mjs';
 import { lookAndUpdate, blockedBy } from './self-update.mjs';
 import { pruner, pruneConfig, guardFor } from './prune.mjs';
+import { shutdown } from './stop-child.mjs';
 import { putJob, superseded, settleWaitMs } from './queue.mjs';
 import { loadFile, query as toQuery, readSets } from './experiment.mjs';
 import { historyEntry, commitPaths, reportFiles, buildDirs, messageFor } from './post.mjs';
@@ -824,7 +825,7 @@ async function maybeSelfUpdate() {
 }
 // the user, 25 Dec: once a night, when idle, delete the run folders older than 3 days, each scene's newest kept (prune.mjs)
 const pruneTick = pruner({
-  cfg: CFG.prune, state, status, save, log,
+  cfg: CFG.prune, state, status, save, log, stopping: () => stopping,
   guard: guardFor({ state, status, gpuLock: GPU.lock, testPrLock: CFG.testPrLock }),
   lock: () => gpuTryLock('runner prune'), unlock: gpuUnlock,
   // not quiet: the delete is the runner's child, so stop() kills it before it gives the GPU lock back
@@ -867,14 +868,12 @@ if (!CFG.once) {
     server.listen(port, host, () => log(`API on http://${host}:${port}`));
   }
 }
-function stop(sig) {
+// the child (a build, or the prune's delete) is stopped and gone before the GPU lock is given back (stop-child.mjs)
+async function stop(sig) {
   if (stopping) return;
   stopping = true;
   log(`${sig}: stopping`);
-  if (child) try { process.kill(-child.pid, 'SIGTERM'); } catch {}
-  save();
-  gpuUnlock();
-  if (server) server.close();
+  await shutdown({ child, save, unlock: gpuUnlock, close: () => server && server.close(), log });
   setTimeout(() => process.exit(0), 2000).unref();
 }
 process.on('SIGTERM', () => stop('SIGTERM'));

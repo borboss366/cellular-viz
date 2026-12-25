@@ -10,6 +10,7 @@ import path from 'node:path';
 import { spawnSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { PRUNE_DAYS, pruneConfig, notDue, parseSummary, nightlyPrune, pruner, guardFor, statusLine } from '../prune.mjs';
+import { shutdown, stopChild } from '../stop-child.mjs';
 import { blockedBy } from '../self-update.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -187,17 +188,52 @@ test('prune wiring: state.prune is kept over a restart; a restarted runner does 
   assert.equal((await b.tick(at('2026-12-27T03:05:00Z'))).did, 'pruned', 'the next night again');
 });
 
-test('prune wiring: a restart in the middle of the delete never prunes twice that night', async t => {
+test('prune wiring: a stop in the middle of the delete keeps the night "started" on disk; the restarted runner does not prune again', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prune-state-')), file = path.join(dir, 'state.json');
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  let second = null;
-  // the delete is "interrupted": while it runs, a new runner starts from what is on disk
-  const a = runnerLike(file, { prune: async () => { second = runnerLike(file); return { code: null, out: '', err: 'killed' }; } });
-  await a.tick(at('2026-12-26T03:05:00Z'));
-  assert.equal(second.state.prune.did, 'started');
-  assert.equal((await second.tick(at('2026-12-26T03:07:00Z'))).did, 'not-due');
-  assert.deepEqual(second.calls, [], 'no second prune, no lock');
-  assert.match(statusLine(second.status.prune), /started .*not finished/);
+  let stopping = false;
+  // stop() signals the delete's group: run() resolves with code null while the runner is stopping
+  const a = runnerLike(file, { stopping: () => stopping, prune: async () => { stopping = true; return { code: null, out: '', err: '' }; } });
+  const r = await a.tick(at('2026-12-26T03:05:00Z'));
+  assert.equal(r.did, 'stopped');
+  assert.ok(!a.logs.some(l => /failed/.test(l)), 'no spurious failure in the log');
+  const onDisk = JSON.parse(fs.readFileSync(file, 'utf8')).prune;   // read after the tick returned
+  assert.equal(onDisk.did, 'started');
+  assert.equal(onDisk.day, '2026-12-26');
+  const b = runnerLike(file);
+  assert.equal((await b.tick(at('2026-12-26T03:07:00Z'))).did, 'not-due');
+  assert.deepEqual(b.calls, [], 'no second prune, no lock');
+  assert.match(statusLine(b.status.prune), /started .*not finished/);
+  // a real failure while not stopping is still a failure
+  const c = runnerLike(path.join(dir, 'c.json'), { prune: async () => ({ code: 3, out: '', err: 'refused' }) });
+  assert.equal((await c.tick(at('2026-12-26T03:05:00Z'))).did, 'failed');
+});
+
+test('prune wiring: a save that fails (a full disk) marks nothing: no delete, the memo as it was, the next tick tries again', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prune-state-')), file = path.join(dir, 'state.json');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let full = true;
+  const a = runnerLike(file);
+  const real = fs.writeFileSync;
+  const tick = pruner({
+    cfg: pruneConfig({}), state: a.state, status: a.status, log: l => a.logs.push(l),
+    save: () => { if (full) { const e = new Error('ENOSPC: no space left on device, write'); e.code = 'ENOSPC'; throw e; } real(file, JSON.stringify(a.state)); },
+    guard: () => null, lock: () => { a.calls.push('lock'); return true; }, unlock: () => a.calls.push('unlock'),
+    prune: async days => { a.calls.push(`prune ${days}`); return OK; },
+  });
+  const r = await tick(at('2026-12-26T03:05:00Z'));
+  assert.equal(r.did, 'error');
+  assert.deepEqual(a.calls, ['lock', 'unlock'], 'the lock given back, no delete');
+  assert.deepEqual(a.state.prune, {}, 'the memo as it was: not marked done');
+  assert.equal(a.status.prune.did, undefined);
+  assert.match(a.logs.join('\n'), /prune: ENOSPC/);
+  full = false;
+  assert.equal((await tick(at('2026-12-26T03:07:00Z'))).did, 'pruned', 'the next tick, with room, prunes');
+  // the blocked note rolls back the same way
+  full = true;
+  const m = { day: '2026-12-26', did: 'pruned' };
+  await assert.rejects(nightlyPrune({ cfg: pruneConfig({}), memo: m, now: at('2026-12-27T03:05:00Z'), guard: () => 'busy', lock: () => true, unlock() {}, prune: async () => OK, persist: () => { throw new Error('ENOSPC'); } }), /ENOSPC/);
+  assert.deepEqual(m, { day: '2026-12-26', did: 'pruned' });
 });
 
 test('prune wiring: the guard reads the runner\'s live queue, running build and GPU gate', () => {
@@ -221,13 +257,48 @@ test('prune wiring: the status line', () => {
   assert.equal(statusLine({ did: 'pruned', at: 'x', runs: 1, mb: 2, skipped: '2026-12-26' }, { ago, short }), '  prune: pruned 5h ago (1 run(s), 2 MB); night 2026-12-26 skipped (busy)');
 });
 
-test('prune wiring: runner.mjs uses it, the delete is the runner\'s child, and stop() kills that child before unlocking', () => {
+test('prune wiring: runner.mjs uses it, the delete is the runner\'s child, and stop() goes through shutdown()', () => {
   const src = fs.readFileSync(path.join(REPO, 'qa/runner/runner.mjs'), 'utf8');
   assert.match(src, /const pruneTick = pruner\(\{/);
   assert.match(src, /guard: guardFor\(\{ state, status, gpuLock: GPU\.lock, testPrLock: CFG\.testPrLock \}\)/);
-  const call = src.slice(src.indexOf("'prune-runs.sh'"), src.indexOf('\n', src.indexOf("'prune-runs.sh'")));
-  assert.doesNotMatch(call, /quiet: true/, 'a quiet run is not the child stop() kills');
+  assert.match(src, /stopping: \(\) => stopping/);
+  const call = src.match(/^ {2}prune: days => run\('sh', \[path\.join\(RUNNER_HOME, 'qa', 'prune-runs\.sh'\)[^\n]*$/m);
+  assert.ok(call, 'the prune\'s run() call is where this test looks for it');
+  assert.doesNotMatch(call[0], /quiet/, 'a quiet run is not the child stop() ends');
   assert.match(src, /await maybeSelfUpdate\(\);\n  await maybePrune\(\);/);
-  const stop = src.slice(src.indexOf('function stop('), src.indexOf('function stop(') + 400);
-  assert.ok(stop.indexOf('process.kill(-child.pid') < stop.indexOf('gpuUnlock()'), 'the child dies before the GPU lock is given back');
+  const at0 = src.indexOf('async function stop(');
+  assert.ok(at0 >= 0, 'stop() is where this test looks for it');
+  const stop = src.slice(at0, src.indexOf('\n}', at0));
+  assert.match(stop, /await shutdown\(\{ child, save, unlock: gpuUnlock,/);
+  assert.doesNotMatch(stop, /gpuUnlock\(\)|process\.kill/, 'stop() unlocks only through shutdown(), after the child is gone');
+});
+
+// stop-child.mjs with real processes: a detached group like run()'s, with a grandchild standing in for rm -rf
+const group = (script = 'sleep 30 & wait') => spawn('sh', ['-c', script], { detached: true, stdio: 'ignore' });
+const reap = (t, p) => t.after(() => { try { process.kill(-p.pid, 'SIGKILL'); } catch {} });   // a broken stop never leaves the group behind
+const groupLeft = pgid => spawnSync('pgrep', ['-g', String(pgid)], { encoding: 'utf8' }).stdout.trim();
+
+test('stop-child: shutdown() ends the child\'s whole group on SIGTERM and gives the GPU lock back only after it exited', async t => {
+  const p = group(); reap(t, p);
+  await new Promise(r => setTimeout(r, 200));
+  const order = [];
+  p.once('exit', () => order.push('exit'));
+  const how = await shutdown({ child: p, save: () => order.push('save'), unlock: () => order.push(p.exitCode !== null || p.signalCode !== null ? 'unlock (child gone)' : 'unlock (child alive)'), close: () => order.push('close'), termMs: 3000 });
+  assert.equal(how, 'term', 'it exited on the SIGTERM (without it, only the SIGKILL after the bound would end it)');
+  assert.deepEqual(order, ['exit', 'save', 'unlock (child gone)', 'close']);
+  await new Promise(r => setTimeout(r, 100));
+  assert.equal(groupLeft(p.pid), '', 'nothing of the group is left');
+});
+
+test('stop-child: a child that ignores SIGTERM is killed after the bound, still before the unlock; no kill at all → stuck', async t => {
+  const p = group("trap '' TERM; while :; do sleep 0.1; done"); reap(t, p);
+  await new Promise(r => setTimeout(r, 200));
+  const order = [];
+  const how = await shutdown({ child: p, unlock: () => order.push(p.signalCode ? `unlock after ${p.signalCode}` : 'unlock (child alive)'), termMs: 300 });
+  assert.equal(how, 'kill');
+  assert.deepEqual(order, ['unlock after SIGKILL']);
+  const q = group(); reap(t, q);
+  const r = await stopChild(q, { termMs: 200, killMs: 200, kill: () => {} });   // the kill removed: the child never exits
+  assert.equal(r, 'stuck');
+  assert.equal(await stopChild(null), 'none');
 });
