@@ -409,7 +409,7 @@ export function riderParts(keep) {
   add(badger, new ConeGeometry(0.016, 0.06, 10), furMat, [0, 0.012, -0.12], null, [-Math.PI / 2 - 0.35, 0, 0]);   // the short tail
   merged(roll, [flame, flameCore, badger], keep); merged(badger, [head, ...arms], keep); merged(head, [], keep);
   for (const a of arms) merged(a, [], keep);   // one draw a material under each moving node
-  return { rider, tilt, roll, badger, head, arms, seatY, flame, flameCore, flameU, coreU, accentMat, portMat, riderMat: hullMat, boardMat: accentMat };
+  return { rider, tilt, roll, badger, head, arms, seatY, flame, flameCore, flameU, coreU, accentMat, portMat };
 }
 
 export function createScene() {
@@ -429,7 +429,7 @@ export function createScene() {
 
     // the rider: a honey badger astride a rocket, the flame the trail's source (riderParts: below)
     const RP = riderParts(keep);
-    const { rider, riderMat, boardMat } = RP;
+    const { rider } = RP;
     scene.add(rider);
     const riderLight = new PointLight(0xffffff, 0.25, 6, 1.6); scene.add(riderLight);
     const kickLight = new PointLight(0xffffff, 0, 3, 2); scene.add(kickLight);
@@ -476,7 +476,7 @@ export function createScene() {
     const up = pass(UP_FS, { tIn: { value: null }, uPx: { value: new Vector2() } }); up.mat.blending = AdditiveBlending; up.mat.transparent = true;
     const fin = pass(FINAL_FS, { tScene: { value: null }, tGlow: { value: null }, uFade: { value: 0 }, uFrame: { value: 0 }, uAspect: { value: 16 / 9 },
       uStreak: { value: Array.from({ length: STREAKS }, () => new Vector4()) }, uStreakCol: { value: new Color() } });
-    return { own, scene, camera, cam2, track, rider, RP, riderLight, kickLight, riderMat, boardMat, trailGeo, trailU, skyU, starU, key, hemi, down, up, fin };
+    return { own, scene, camera, cam2, track, rider, RP, riderLight, kickLight, seed, trailGeo, trailU, skyU, starU, key, hemi, down, up, fin };
   }
 
   // 43's, as it is (#554's kit): completeness checked here, three never asks
@@ -588,7 +588,7 @@ export function createScene() {
       pitch = Math.max(-0.3, Math.min(0.55, Math.atan2(_v.y, Math.hypot(_v.x, _v.z))));   // and up or down at the camera (review 1: this sat in the comment, so the head never tilted)
     }
     RP.head.rotation.set(P.nod - pitch * P.look, yaw * P.look, 0);
-    const pk = F.packets.find(p => p.width <= M.COMET_W), fl = M.flameOf({ kickAge: pk ? pk.age : Infinity, hats: F.hats || [], t: F.t, gain: F.gain });
+    const p0 = F.packets.find(p => p.width <= M.COMET_W), fl = M.flameOf({ kickAge: p0 ? p0.age : Infinity, hats: F.hats || [], t: F.t, gain: F.gain, seed: B.seed });
     const fs = M.FLAME_SCALE;   // the flame at the size it had at 1.3, the rocket grown round it
     RP.flame.scale.set(fs * (1 + 0.15 * (fl.len - 1)), fs * (1 + 0.15 * (fl.len - 1)), fs * fl.len); RP.flameCore.scale.set(fs, fs, fs * (0.9 + 0.6 * (fl.len - 1)));
     lin(RP.flameU.uCore.value, M.lerp3(pal.core, [1, 1, 1], 0.4), 7 * fl.glow); lin(RP.flameU.uEdge.value, pal.rail, 2.2 * fl.glow);
@@ -596,8 +596,7 @@ export function createScene() {
     lin(RP.accentMat.emissive, pal.rail); lin(RP.portMat.emissive, M.lerp3(pal.core, pal.lattice, 0.5));
     const nz = M.nozzleOf(F.rider), ax = M.riderAxes(F.rider);
     B.riderLight.position.set(...M.add3(nz, M.add3(M.mul3(ax.f, -0.12), M.mul3(ax.u0, 0.05)))); lin(B.riderLight.color, M.lerp3(pal.core, pal.rail, 0.4)); B.riderLight.intensity = 0.3 * fl.glow;
-    lin(B.boardMat.emissive, pal.rail);
-    const p0 = F.packets.find(p => p.width <= M.COMET_W);   // the newest comet's light on the glass, small and close to the rail
+    // the newest comet (p0)'s light on the glass, small and close to the rail
     // it builds over half a beat as the comet runs ahead, to its old peak, and is weaker near the lens: switched on at
     // full strength at the rider, its spot on the glass lifted a 10-degree window by 0.27 in two frames on every kick
     // (the box's rise row, #591)

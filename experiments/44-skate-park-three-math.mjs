@@ -203,18 +203,59 @@ export const dollyScale = z => Math.tan(FOV * Math.PI / 360) / Math.tan(fovOf(z)
 const ease = u => u * u * (3 - 2 * u);
 export const LIFT_W = 0.5, LIFT_GRID = 16;   // the lift's reach in beats, and its grid (moments a beat)
 export const TURN_MAX = 90 * Math.PI / 180;   // rad/s: the fastest the camera's look turns (43's rule for the box's rise gate)
-// rad/s: the fastest the camera's up turns about its look. Its up is the lagged reference projected off the look, which
-// changes sign when the look passes through the reference: at a take-off (bar 54.73 after the box's forceDrops) the
-// picture turned upside down in one frame and the flame swept into a 10-degree window, a rise of 0.31 (#601's box run)
-// UP_AHEAD: how far ahead (beats) the up looks for a dive's way out; UP_DEEP: |look.z| where a dive starts (in a
-// trick, from-to) and outside one (from UP_DEEP[1] to [2])
-export const UP_TURN_MAX = 120 * Math.PI / 180, UP_AHEAD = 6, UP_DEEP = [0.6, 0.8, 0.9];
+// The camera's up (#601): carried from frame to frame onto the new look by the smallest rotation (no twist about the
+// look, the same path at any frame rate), then turned about the look toward its reference, at most ROLL_MAX rad/s.
+// Nothing in it can jump: the up projected afresh off each look flipped 180 deg in one frame where the look passed
+// through the reference (bar 54.73 after the box's forceDrops: the picture upside down, a rise of 0.31)
+export const ROLL_MAX = 120 * Math.PI / 180;
+// PITCH_MAX: the steepest the camera looks up or down. As the look pans, the level up turns about it at the pan's rate
+// x tan(pitch): near straight down it swings without limit, and a capped up came out of the dive rolled (review 1:
+// upside down for 2 s). At 60 deg a full-speed pan asks 156 deg/s, over ROLL_MAX, so a fast steep pan can lag level
+// briefly; the tilt test bounds it.
+// The eye's elevation from the rider is held under it softly, from PITCH_MAX - PITCH_SOFT up
+export const PITCH_MAX = 60 * Math.PI / 180, PITCH_SOFT = 15 * Math.PI / 180;
+// AZ_STEEP: the fastest the eye's heading round the rider turns where its elevation is held (rad/s), and TURN_MAX where
+// it is level (below PITCH_MAX - PITCH_SOFT). Unheld, an eye passing under or over the rider swings its heading half round
+// in a few frames, which the look took through straight up or down. Capped at every elevation, so the heading never
+// outruns the look: free where level, a heading held back while steep caught up in a few frames when the view levelled,
+// the look ran at TURN_MAX and the flame swept across the frame (bar 54.9, a window's rise of 0.37)
+export const AZ_STEEP = 60 * Math.PI / 180, AZ_GRID = 240;
 // the share of the half view (vertical, the narrower) the nozzle is kept within
 export const FRAME_NOZZLE = 0.8;
-// the take-off's framing (review 1, the user's choice): the eye's elevation from the rider held under EYE_EL; from
-// EYE_LEAN[0] to [1] its heading leans behind the rider, by EYE_LEAN[2] of its distance. 0.5: at 0.45 bar 54's rise was
-// 0.251, at 0.55 the nozzle left the view in 3 frames
-export const EYE_EL = 62 * Math.PI / 180, EYE_LEAN = [60 * Math.PI / 180, 80 * Math.PI / 180, 0.5];
+// an elevation held softly under PITCH_MAX: unchanged to PITCH_MAX - PITCH_SOFT, then easing toward PITCH_MAX
+export function holdPitch(el) {
+  const a = Math.abs(el), k = PITCH_MAX - PITCH_SOFT;
+  return a <= k ? el : Math.sign(el) * (k + PITCH_SOFT * Math.tanh((a - k) / PITCH_SOFT));
+}
+// an offset d with its elevation held (holdPitch): its length and its heading kept
+export function holdOffset(d) {
+  const L = Math.hypot(...d); if (L < 1e-9) return d;
+  const el = Math.asin(Math.max(-1, Math.min(1, d[2] / L))), e2 = holdPitch(el);
+  if (e2 === el) return d;
+  const hl = Math.hypot(d[0], d[1]); if (hl < 1e-9) return d;
+  const c = Math.cos(e2) * L / hl;
+  return [d[0] * c, d[1] * c, Math.sin(e2) * L];
+}
+// a look turned toward f as a tripod head turns, in heading and pitch together (the pitch stays between the two),
+// at most cap radians: a great circle between two looks far apart in heading passes near straight up or down even
+// when both are level enough (#601: f under 55 deg, the drawn look at 76)
+export function panTilt(l, f, cap) {
+  const th = Math.acos(Math.max(-1, Math.min(1, dot3(l, f)))); if (th <= cap) return f;
+  const az0 = Math.atan2(l[1], l[0]), el0 = Math.asin(Math.max(-1, Math.min(1, l[2])));
+  let dAz = Math.atan2(f[1], f[0]) - az0; dAz -= 2 * Math.PI * Math.round(dAz / (2 * Math.PI));
+  const dEl = Math.asin(Math.max(-1, Math.min(1, f[2]))) - el0;
+  const at = k => { const a = az0 + k * dAz, e = el0 + k * dEl; return [Math.cos(e) * Math.cos(a), Math.cos(e) * Math.sin(a), Math.sin(e)]; };
+  let k = cap / th;
+  for (let i = 0; i < 4; i++) { const a = Math.acos(Math.max(-1, Math.min(1, dot3(l, at(k))))); if (a <= cap * (1 + 1e-9)) break; k *= cap / a; }
+  return at(k);
+}
+// u carried from look f0 onto look f1 by the smallest rotation taking f0 to f1 (no twist about the look)
+export function carry(u, f0, f1) {
+  const ax = cross3(f0, f1), s = Math.hypot(...ax), c = dot3(f0, f1);
+  if (s < 1e-12) return u;
+  const n = mul3(ax, 1 / s);
+  return add3(add3(mul3(u, c), mul3(cross3(n, u), s)), mul3(n, dot3(n, u) * (1 - c)));
+}
 // an aim point from eye moved, at its distance, so that the direction to p lies within half (radians) of the aim
 export function keepInView(eye, at, p, half) {
   const d = sub3(at, eye), L = Math.hypot(...d), dir = mul3(d, 1 / (L || 1)), dn = norm3(sub3(p, eye));
@@ -250,6 +291,38 @@ export function nozzleOf(R0) {
   const a = riderAxes(R0), centre = add3(R0.pos, mul3(a.u0, ROCKET.AXIS_H * RIDER_SCALE));
   return add3(centre, mul3(a.f, -ROCKET.TAIL * RIDER_SCALE));
 }
+// the flame's tip: the plume (0.2 long in the rider's units, from 0.028 behind the hull's tail) at its length after a
+// kick at beat gain 1 (FLAME_FRAME_LEN of its rest length), FLAME_SCALE and RIDER_SCALE applied, as the module draws it
+export const FLAME_PLUME = 0.2, FLAME_GAP = 0.028;
+export function flameTipOf(R0, len = FLAME_FRAME_LEN) {
+  const a = riderAxes(R0), centre = add3(R0.pos, mul3(a.u0, ROCKET.AXIS_H * RIDER_SCALE));
+  return add3(centre, mul3(a.f, -(ROCKET.LEN / 2 + FLAME_GAP + FLAME_PLUME * FLAME_SCALE * len) * RIDER_SCALE));
+}
+// the whole flame kept in view (#601, the user's word): the nozzle and the plume's tip both within half (radians) of
+// the aim, so the brightest thing stays off the frame's edges and corners (the plume's tip swept into a corner window
+// at bar 54.9, a rise of 0.39). Two passes: tipping toward one can push the other out
+export function keepFlame(eye, at, R0, half) {
+  const n = nozzleOf(R0), t = flameTipOf(R0);
+  for (let i = 0; i < 2; i++) at = keepInView(eye, keepInView(eye, at, t, half), n, half);
+  return at;
+}
+// the aim drawn at most ang (radians) off the rider as seen from the eye, turned toward it with its distance kept.
+// Plan 1 held the eye's pitch about the lagging aim, which trails 1.0-1.5 below the rider at a take-off: that carried
+// the eye under the rider, and the rider left the frame (bar 54.34, 21 frames). A pure cap on the drawn copy, so no lag
+// is kept that could let go at once
+export function capAim(eye, at, pos, ang) {
+  const a = sub3(at, eye), r = sub3(pos, eye), La = Math.hypot(...a), Lr = Math.hypot(...r);
+  if (La < 1e-9 || Lr < 1e-9) return at;
+  const ua = mul3(a, 1 / La), ur = mul3(r, 1 / Lr), th = Math.acos(Math.max(-1, Math.min(1, dot3(ua, ur))));
+  const soft = ang / 3, knee = ang - soft;   // eased in over the last third, so the look gets no kick where it engages
+  if (th <= knee) return at;
+  const t2 = knee + soft * Math.tanh((th - knee) / soft);
+  const k = Math.sin(th - t2) / Math.sin(th), j = Math.sin(t2) / Math.sin(th);   // slerp from the rider toward the aim
+  return add3(eye, mul3(add3(mul3(ur, k), mul3(ua, j)), La));
+}
+// AIM_ANG: the rider's centre at most this far from the middle of the view (half the view's height is about 20 deg at
+// the default zoom); the flame is then kept within FRAME_NOZZLE of the half view by keepFlame
+export const AIM_ANG = 12 * Math.PI / 180;
 // the length the camera keeps clear of: from the flame's tip at rest to the nose, along the rocket's axis, RIDER_CLEAR round it
 // RIDER_CLEAR grows with the rider (0.35 at 1.3: at 1.5 with 0.35 the take-off's flame swung into a corner of the view,
 // a window's rise of 0.33 at bar 6.64, light-probe)
@@ -271,6 +344,7 @@ export function bankOf(rail, s, d = 0.4) {
 // path's own kicks swell it too), the hats' ages (s) and t; the same at 60 and 120 Hz. A kick stretches it with a fast
 // attack and a slow release, a hat makes it tremble, and a slow seeded flutter keeps it alive in silence
 export const FLAME = { KICK_LEN: 0.45, KICK_GLOW: 0.3, HAT_LEN: 0.12, HAT_GLOW: 0.08, FLUTTER: 0.07 };
+export const FLAME_FRAME_LEN = 1 + FLAME.KICK_LEN;   // the plume's length the camera frames: a kick at beat gain 1
 const vnoise1 = (x, seed) => { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return lerp(unit(seed, i), unit(seed, i + 1), u) * 2 - 1; };
 export function flameOf({ kickAge = Infinity, hats = [], t = 0, gain = 1, seed = 1 }) {
   const k = Number.isFinite(kickAge) && kickAge >= 0 ? (1 - Math.exp(-kickAge / 0.04)) * Math.exp(-kickAge / 0.6) : 0;
@@ -404,17 +478,6 @@ export function createStepper() {
     const side = norm3(cross3(R0.T, [0, 0, 1]));
     let eyeT = add3(add3(back.p, mul3(back.up, camH + 0.5 * air)), mul3(side, 0.3 * camD));
     if (air > 0) eyeT = lerp3(eyeT, add3(sub3(pos, mul3(R0.T, camD)), mul3(up, camH + 0.3)), air);
-    // never over (or under) the rider: the eye's elevation from the rider is held under EYE_EL, and where it is high its
-    // heading leans to behind the rider (its path's heading), so it never swings over the top. On a steep take-off it
-    // went straight over the rider and the look passed within 8 deg of straight down: the picture's up then had to turn
-    // 180 deg (bar 54; review 1)
-    { const d = sub3(eyeT, pos), L = Math.hypot(...d), Th = Math.hypot(R0.T[0], R0.T[1]);
-      if (L > 1e-6 && Th > 1e-3) {
-        const el = Math.asin(Math.max(-1, Math.min(1, d[2] / L))), hi = sstep(EYE_LEAN[0], EYE_LEAN[1], Math.abs(el));
-        const hb = add3([d[0], d[1], 0], mul3([R0.T[0] / Th, R0.T[1] / Th, 0], -EYE_LEAN[2] * L * hi)), hl = Math.hypot(...hb);
-        if (hl > 1e-6) { const e2 = Math.sign(el) * Math.min(Math.abs(el), EYE_EL), c = Math.cos(e2) * L / hl;
-          eyeT = add3(pos, [hb[0] * c, hb[1] * c, Math.sin(e2) * L]); }
-      } }
     const zoom = R0.trick >= 0 ? dollyOf(R0.hang) : 0;
     eyeT = add3(pos, mul3(sub3(eyeT, pos), dollyScale(zoom)));
     const minD = minDistOf(camD, zoom, air), d = sub3(eyeT, pos), L = Math.hypot(...d);
@@ -426,10 +489,12 @@ export function createStepper() {
       // clear of every rail drawn: in a transfer the one it leaves too (a loop of it passed 0.3 from the lens, #591)
       let e0 = clearOf(add3(pos, mul3(sub3(raw, pos), 1 - sh)), pos, drawn, 0.5, seg);
       const d1 = sub3(e0, pos), L1 = Math.hypot(...d1), dir = mul3(d1, 1 / (L1 || 1));
-      return { pos, at: k => k > 0 ? clearOf(add3(pos, mul3(norm3(add3(dir, mul3(up, k))), L1)), pos, drawn, 0.5, seg) : e0 };
+      return { pos, at: k => k > 0 ? clearOf(add3(pos, holdOffset(mul3(norm3(add3(dir, mul3(up, k))), L1))), pos, drawn, 0.5, seg) : e0 };
     };
     const atT = lerp3(lerp3(add3(ahead.p, mul3(ahead.up, 0.1)), pos, 0.3), pos, sstep(0, 0.3, air));   // in the air it looks at the rider
-    const camUp = norm3(lerp3([0, 0, 1], up, 0.25));   // the horizon stays near level; the rider leans, the camera hardly rolls
+    // the horizon stays near level; the rider leans, the camera hardly rolls. The lerp never reaches zero length: world up
+    // weighs 0.75 against a unit up, so norm3 is safe
+    const camUp = norm3(lerp3([0, 0, 1], up, 0.25));
     return { pos, up, zoom, short, build, atT, camUp };
   }
   // the least lift (to 0.01) at which the rider is in view, with 0.15 to spare: the lagged eye trails its target by up
@@ -458,7 +523,7 @@ export function createStepper() {
         st.log = [{ bar: -Infinity, off: last.off, held: last.held }];
         st.asks = st.asks.filter(a => a <= bars && bars < a + TRICK_BARS);
       }
-      st.packets = []; st.cam = null; st.look = null; st.cu = null; st.needSig = null;
+      st.packets = []; st.cam = null; st.look = null; st.upC = null; st.eyeAz = null; st.needSig = null;
       st.skip = -1; const tr = transferAt(bars); if (tr) st.skip = tr.bar0;
     }
     // the hold switch: on keeps the knot it is on; off lets the sections go on from it
@@ -537,8 +602,8 @@ export function createStepper() {
     const gridOf = j => {
       if (!st.need.has(j)) {
         const bb = j / LIFT_GRID; let v = { short: 0, need: 0 };
-        if (bb >= 0) { const G = aimAt(bb, glide, camD, camH), B = G.build(G.short), need = needOf0(B);
-          v = { short: G.short, need, look: norm3(sub3(G.atT, B.at(need))), camUp: G.camUp }; }
+        if (bb >= 0) { const G = aimAt(bb, glide, camD, camH), need = needOf0(G.build(G.short));
+          v = { short: G.short, need }; }
         if (st.need.size > 4096) st.need.clear();
         st.need.set(j, v);
       }
@@ -549,11 +614,28 @@ export function createStepper() {
       const v = gridOf(j), wgt = 1 - Math.abs(b - j / LIFT_GRID) / LIFT_W;
       short = Math.max(short, v.short * wgt); lift = Math.max(lift, v.need * wgt);
     }
-    const eyeT = A.build(short).at(lift);
+    // the eye's offset from the rider, its elevation held (holdPitch) and its heading round the rider turning at most
+    // AZ_STEEP where held (TURN_MAX where level): time-based, kept in st.eyeAz
+    let eyeT = A.build(short).at(lift);
+    { const o = sub3(eyeT, pos), L = Math.hypot(...o), hl = Math.hypot(o[0], o[1]);
+      if (L > 1e-9 && hl > 1e-9) {
+        const el = Math.asin(Math.max(-1, Math.min(1, o[2] / L))), az = Math.atan2(o[1], o[0]), w = sstep(PITCH_MAX - PITCH_SOFT, PITCH_MAX, Math.abs(el));
+        let a = az;
+        // stepped on a fixed 240 Hz grid, the raw heading and the hold's weight carried linearly across the frame, so
+        // 60 and 120 Hz take the same steps (a clamp stepped per frame parted them by 6 deg)
+        if (st.eyeAz != null && !seek) {
+          const wrap = x => x - 2 * Math.PI * Math.round(x / (2 * Math.PI)), n = Math.max(1, Math.round(dt * AZ_GRID));
+          const z0 = st.eyeAz + wrap(st.eyeAzRaw - st.eyeAz), z1 = z0 + wrap(az - z0), w0 = st.eyeAzW;
+          a = st.eyeAz;
+          for (let i = 1; i <= n; i++) { const k = i / n, cap = lerp(TURN_MAX, AZ_STEEP, lerp(w0, w, k)) * (dt / n), d = wrap(lerp(z0, z1, k) - a); a += Math.max(-cap, Math.min(cap, d)); }
+        }
+        st.eyeAz = a; st.eyeAzRaw = az; st.eyeAzW = w; const e2 = holdPitch(el);
+        eyeT = add3(pos, [Math.cos(a) * Math.cos(e2) * L, Math.sin(a) * Math.cos(e2) * L, Math.sin(e2) * L]);
+      } }
     // the nozzle kept in view: the aim tips toward it, just enough, when it would lie more than FRAME_NOZZLE of the half
     // view from the centre (#601: the flame, the brightest thing, came in across the frame's lower edge at a take-off,
     // 16 px a frame, a window's rise of 0.33). On the targets, before the lag, so 60 and 120 Hz agree
-    const atT = keepInView(eyeT, A.atT, nozzleOf(R0), FRAME_NOZZLE * fovOf(zoom) * Math.PI / 360);
+    const atT = keepFlame(eyeT, A.atT, R0, FRAME_NOZZLE * fovOf(zoom) * Math.PI / 360);
     // the lag, exact for a target that moves in a straight line between frames (x' = (y - x)/τ solved over dt): plain
     // lerp toward this frame's target lagged a fast target by a frame's worth, so 60 and 120 Hz parted in a trick
     const follow = (x, y0, y1, tau) => { const e = Math.exp(-dt / tau), g = dt > 0 ? tau / dt * (1 - e) : 1;
@@ -565,49 +647,30 @@ export function createStepper() {
     // never kept, so it cannot feed back into the lag
     let eye = st.cam.eye;
     { const minD = minDistOf(camD, zoom, R0.air), d = sub3(eye, pos), L = Math.hypot(...d); if (L < minD && L > 1e-6) eye = add3(pos, mul3(d, minD / L)); }
-    // last, clear of the glass, of every rail drawn (review 3: after the lift and the limits the eye came 0.30 from a
-    // rail) and of the rider's length, never kept
-    eye = clearOf(eye, pos, R0.transfer >= 0 ? [rail, railOf(R0.from)] : [rail], 0.5, riderSeg(R0));
-    const f = norm3(sub3(st.cam.at, eye));
+    // its elevation about the rider held (the lag can steepen it past the targets' hold), then last, clear of the glass,
+    // of every rail drawn (review 3: after the lift and the limits the eye came 0.30 from a rail) and of the rider's
+    // length: the hard rules, never kept
+    eye = clearOf(add3(pos, holdOffset(sub3(eye, pos))), pos, R0.transfer >= 0 ? [rail, railOf(R0.from)] : [rail], 0.5, riderSeg(R0));
+    // the aim drawn: its lag capped (capAim) and the flame kept in view, as a copy (st.cam.at keeps its exact lag); the
+    // rider first: at the knob's close end (0.42 behind) the badger, the nozzle and the plume's tip don't all fit, and
+    // framing the tip took the badger out of the view
+    const half = FRAME_NOZZLE * fovOf(zoom) * Math.PI / 360;
+    const atD = capAim(eye, keepFlame(eye, capAim(eye, st.cam.at, pos, AIM_ANG), R0, half), pos, half);
+    // and the look's own pitch held (holdOffset on the direction): the clearance and the flame's framing come after the
+    // eye's hold, and at the knob's close end they steepened the look to 88 deg, the horizon turning over
+    const f = norm3(holdOffset(norm3(sub3(atD, eye))));
     if (!st.look) st.look = f;
-    else { const th = Math.acos(Math.max(-1, Math.min(1, dot3(st.look, f)))), cap = TURN_MAX * dt; st.look = th > cap ? turn(st.look, f, cap / th) : f; }
-    // the up: the reference projected off the look, reached by turning the last frame's up (carried onto the new look)
-    // about the look at most UP_TURN_MAX; where the reference lies along the look it has no direction and the up holds
-    // Looking steeply down or up (no horizon in view) the reference is instead the level up of the moment the dive
-    // ends: the first target look ahead (the grid above, a quarter beat apart, at most UP_AHEAD beats) with |look.z|
-    // under UP_DEEP[0], carried back onto this look. Where the look passes near straight down the level up swings
-    // ~180 deg in a few frames (bar 54's take-off), and the capped up came out of the dive upside down for 1.5 s
-    // (review 1); aimed at the way out it turns at UP_TURN_MAX through the dive and is level when the horizon is back.
-    // Deep from |look.z| 0.6 in a trick, from 0.8 outside one (there the horizon is kept level to 0.8). Only where a
-    // flip is ahead: the way out's up faces away from this look's level up (in a trick past 90 deg, outside one past
-    // ~115 deg: outside, camera 0's long near-vertical stretches pass the pole mildly, and an early turn there tilted
-    // the horizon at 0.8)
-    let refV = st.cam.up;
-    { const az = Math.abs(st.look[2]), w = R0.trick >= 0 ? sstep(UP_DEEP[0], UP_DEEP[1], az) : sstep(UP_DEEP[1], UP_DEEP[2], az);
-      let g = null;
-      if (w > 0) for (let j = Math.ceil(b * LIFT_GRID), q = 0; q <= UP_AHEAD * 4; j += LIFT_GRID / 4, q++) { const v = gridOf(j); if (!v.look) break; g = v; if (Math.abs(v.look[2]) < UP_DEEP[0]) break; }
-      if (g) {
-        const fF = g.look, uF = norm3(g.camUp);
-        const lv = sub3(uF, mul3(fF, dot3(uF, fF))), ll = Math.hypot(...lv), ax = cross3(fF, st.look), sa = Math.hypot(...ax), ca = dot3(fF, st.look);
-        if (ll > 1e-6 && ca > -0.99) { const n = sa > 1e-9 ? mul3(ax, 1 / sa) : [0, 0, 1], v = mul3(lv, 1 / ll);   // Rodrigues: fF onto the look
-          const carried = add3(add3(mul3(v, ca), mul3(cross3(n, v), sa)), mul3(n, dot3(n, v) * (1 - ca)));
-          const now = sub3(st.cam.up, mul3(st.look, dot3(st.cam.up, st.look))), nl = Math.hypot(...now);
-          const apart = nl > 1e-6 ? (R0.trick >= 0 ? 1 : sstep(-0.4, -0.7, dot3(mul3(now, 1 / nl), carried))) : 1;
-          refV = lerp3(st.cam.up, carried, w * apart); }
-      } }
-    const ref = sub3(refV, mul3(st.look, dot3(refV, st.look))), rl = Math.hypot(...ref);
-    let cu = rl > 1e-6 ? mul3(ref, 1 / rl) : null;
-    if (st.cu) {
-      const c0 = sub3(st.cu, mul3(st.look, dot3(st.cu, st.look))), cl = Math.hypot(...c0);
-      if (cl > 1e-6) {
-        const prev = mul3(c0, 1 / cl);
-        if (!cu) cu = prev;
-        else { const th = Math.acos(Math.max(-1, Math.min(1, dot3(prev, cu)))), cap = UP_TURN_MAX * dt;
-          if (th > cap) cu = norm3(spin(prev, st.look, (dot3(cross3(prev, cu), st.look) >= 0 ? 1 : -1) * cap)); }
-      }
-    }
+    else st.look = panTilt(st.look, f, TURN_MAX * dt);
+    // the up (ROLL_MAX): last frame's up carried onto this look, then turned about it toward the reference (the lagged
+    // camUp off the look), at most ROLL_MAX * dt. Where the reference lies along the look it has no direction, and the up
+    // is only carried
+    const refL = sub3(st.cam.up, mul3(st.look, dot3(st.cam.up, st.look))), rl = Math.hypot(...refL);
+    let cu = st.upC ? carry(st.upC, st.prevLook, st.look) : (rl > 1e-6 ? mul3(refL, 1 / rl) : null);
     if (!cu) cu = norm3(sub3([0, 0, 1], mul3(st.look, dot3([0, 0, 1], st.look))));
-    st.cu = cu;
+    cu = norm3(sub3(cu, mul3(st.look, dot3(cu, st.look))));
+    if (rl > 1e-6) { const r = mul3(refL, 1 / rl), th = Math.acos(Math.max(-1, Math.min(1, dot3(cu, r)))), cap = ROLL_MAX * dt;
+      cu = th > cap ? norm3(spin(cu, st.look, (dot3(cross3(cu, r), st.look) >= 0 ? 1 : -1) * cap)) : r; }
+    st.upC = cu; st.prevLook = st.look;
     if (R0.roll) cu = norm3(add3(mul3(cu, Math.cos(R0.roll)), mul3(cross3(st.look, cu), Math.sin(R0.roll))));
 
     // --- the trail (effect 1, the long exposure): the rider's own path over the last TRAIL_BEATS, worked out from the
