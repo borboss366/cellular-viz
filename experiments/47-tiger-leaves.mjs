@@ -470,7 +470,13 @@ export function createScene() {
       resize(width, height);
       if (failed) throw new Error(failed);
       reset(sd);
-      Promise.all([R3.compileAsync(B.scene, B.camera), R3.compileAsync(B.finalScene, B.finalCam)])
+      // each compiled with the target it draws into: three makes a program per target (the canvas's colour space and
+      // tone mapping go into it), so a scene compiled for the canvas is compiled again when it first draws to `target`.
+      // The hidden tigers first draw on a crossing; on software WebGL that late compile stalled the frame past the
+      // clock-jump limit, which reset the scene and dropped the crossing (the box's Z check, #595)
+      R3.setRenderTarget(target); const jobs = [R3.compileAsync(B.scene, B.camera)];
+      R3.setRenderTarget(null); jobs.push(R3.compileAsync(B.finalScene, B.finalCam));
+      Promise.all(jobs)
         .then(() => { if (my === generation && R3) ready = true; }, e => { if (my === generation && R3) failed = String(e && e.message || e); });
     } catch (e) {
       generation++;
