@@ -24,15 +24,16 @@ for played music:
 - A backward jump counted as a seek: the look snapped and the running morph landed at once.
 - The morph's progress stepped with the jump.
 
-Measured on the stepper with a made-up clock: a jump of ¼ to 2 beats moved the shape 4.6 to 33.5 % of the frame
-width in one frame; a steady clock moves it at most 0.5 %.
+Measured on the stepper with a made-up clock (`node experiments/43-shape-shifter-three-check.mjs --jumps --ref bdfbf54`):
+a jump of 0.3 to 2 beats moved the shape up to 33.5 % of the frame width in one frame; a steady clock moves it at
+most 0.5 %.
 
 **The fix:**
 - A jump is a frame whose beats go back, or go on by more than 0.12 beats and faster than 7.5 beats a second.
 - The camera runs on its own clock, at the tempo smoothed over 1.5 s.
 - On a jump, the marks kept in beats move with it, and the running morph keeps its progress and still lands on a
   whole beat.
-- After the fix every jump stays under 4 % (test "43 clock jumps").
+- After the fix every jump stays under 0.5 % (`--jumps`; test "43 clock jumps").
 
 **The droplets:**
 - **Form:** they form on the undersides at seeded places and swell while they hang, following the skin through the
