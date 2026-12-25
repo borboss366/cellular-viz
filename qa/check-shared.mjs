@@ -62,6 +62,7 @@ if (!pageName || !/^[\w.-]+\.html$/.test(pageName)) { console.error('usage: --pa
 const query = arg('query', '');
 const WARM = +arg('warm', 120), SECS = +arg('secs', 60), FWARM = +arg('flashWarm', 10), FSECS = +arg('flashSecs', 90), FOV = +arg('fov', 40);
 const only = arg('only', '');
+const T_START = Date.now();
 const BEAT_BARS = +arg('beatBars', BeatLight.BARS);   // the beat-light row's bars (a short run for a test of the wiring)
 // button mash: stages = each slot alone, then all together; the flash clip covers 1 s lead-in + stages + 2 s tail
 const PRESS = arg('press', '') ? String(arg('press')).split(',').map(s => +s.trim()).filter(n => Number.isInteger(n) && n >= 1 && n <= 4) : [];
@@ -360,7 +361,12 @@ if (pageName === 'scene.html' && new URLSearchParams(query).get('s') && (!only |
     // a wait on node's own timer: the page's timers belong to the stepped clock
     return { evaluate, sleep: ms => new Promise(r => setTimeout(r, ms)), close: () => p.close() };
   };
-  res.beatLight = await BeatLight.beatLight(openBeat, query, { bars: BEAT_BARS }).catch(e => ({ error: String(e && e.message || e).slice(0, 200) }));
+  // its own budget, so a slow row never runs into the deadline above: report-only must never turn the check red
+  const budget = Math.max(0, Math.min(4 * 60e3, +arg('deadlineMin', 11) * 60e3 - (Date.now() - T_START) - 90e3));
+  let late; const lateP = new Promise(r => { late = setTimeout(() => r({ error: `out of time: the row's budget of ${(budget / 1000).toFixed(0)} s ran out` }), budget); });
+  res.beatLight = await Promise.race([BeatLight.beatLight(openBeat, query, { bars: BEAT_BARS }), lateP])
+    .catch(e => ({ error: String(e && e.message || e).slice(0, 200) })).finally(() => clearTimeout(late));
+  delete res.beatLight.curves;   // check.json keeps the numbers; the curves are the Mac tool's --out
   if (blErrors.length && !res.beatLight.error) res.beatLight.pageErrors = blErrors.slice(0, 3);
 }
 await browser.close(); server.close();
