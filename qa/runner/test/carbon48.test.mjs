@@ -233,6 +233,87 @@ test('48 controls: 0.5 is the middle normal look, both ends (0 and 1) work and g
   assert.ok(F.S.open > 1.2, 'glided to high lift');
 });
 
+test('48 camera continuity (review 1 #612): camera azimuth and eye never cut across 16-bar (64-beat) boundaries', () => {
+  for (const boundary of [64, 128, 192]) {
+    const before = M.camAt(boundary - 1e-4, 0, 1), after = M.camAt(boundary + 1e-4, 0, 1);
+    assert.ok(Math.abs(after[0] - before[0]) < 1e-4, `camAt continuous across beat ${boundary}`);
+  }
+  assert.ok(close(M.camAt(64, 0, 1)[0] - M.camAt(0, 0, 1)[0], 0.45 * Math.PI * 2, 1e-12), 'steady azimuth advances 162 deg per 16 bars without wrapping');
+
+  for (const spinKnob of [0.5, 1]) {
+    const st = M.createStepper(); st.reset(1);
+    let prev = null;
+    for (let f = 0; f <= 200 * 30; f++) {
+      const F = st.step({ t: f / 60, beats: f / 30, bpm: 120, kicks: [], beatWeight: 1, controls: { spin: spinKnob } });
+      const eye = M.eyeOf(F.cam);
+      if (prev) {
+        const dAz = Math.abs(F.cam[0] - prev.az);
+        const dEye = Math.hypot(eye[0] - prev.eye[0], eye[1] - prev.eye[1], eye[2] - prev.eye[2]);
+        assert.ok(dAz < 0.01, `spin=${spinKnob} beat=${(f / 30).toFixed(2)}: camera dAz ${dAz}`);
+        assert.ok(dEye < 0.06, `spin=${spinKnob} beat=${(f / 30).toFixed(2)}: camera dEye ${dEye}`);
+      }
+      prev = { az: F.cam[0], eye };
+    }
+  }
+});
+
+test('48 spin integration (review 1 #612): turning spin or lift late in a set changes speed, never position, for tiers, satellites and camera', () => {
+  const st = M.createStepper(); st.reset(1);
+  let f = 0;
+  const advance = (frames, ctl, dB = 1 / 30) => {
+    let F, prev = prevSnap;
+    for (let k = 0; k < frames; k++, f++) {
+      bCur += dB;
+      F = st.step({ t: f / 60, beats: bCur, bpm: 120, kicks: [], beatWeight: 1, controls: { beatGain: 0, ...ctl } });
+      if (prev) {
+        for (let i = 0; i < M.TIERS.length; i++) {
+          const dRot = F.S.tiers[i].rotY - prev.tiers[i];
+          const maxStep = (M.TIERS[i].rate * M.SPIN_K.MAX * Math.max(dB, 0) / M.BEATS) * Math.PI * 2 + 1e-9;
+          assert.ok(Math.abs(dRot) <= maxStep, `beat=${bCur.toFixed(2)} tier ${i} jumped ${dRot} rad (max ${maxStep})`);
+          assert.ok(M.TIERS[i].dir * dRot >= -1e-12, `beat=${bCur.toFixed(2)} tier ${i} rewound backward (${dRot})`);
+        }
+        for (let s = 0; s < M.N_SATELLITES; s++) {
+          const dSat = Math.abs(F.S.satellites[s].a - prev.sats[s]);
+          const maxSat = ((M.TIERS[1].rate + 1) * M.SPIN_K.MAX * Math.max(dB, 0) / M.BEATS) * Math.PI * 2 + 1e-9;
+          assert.ok(dSat <= maxSat, `beat=${bCur.toFixed(2)} satellite ${s} jumped ${dSat} rad (max ${maxSat})`);
+        }
+        assert.ok(Math.abs(F.cam[0] - prev.az) < 0.01, `beat=${bCur.toFixed(2)} camera az jumped ${F.cam[0] - prev.az}`);
+      }
+      prev = prevSnap = { tiers: F.S.tiers.map(t => t.rotY), sats: F.S.satellites.map(s => s.a), az: F.cam[0] };
+    }
+    return F;
+  };
+
+  // Run out to beat 1000 (late in a set) with tiers lifted so satellites are actively orbiting
+  let bCur = 980, prevSnap = null;
+  advance(600, { lift: 1, spin: 0.5 });   // reaches beat 1000.0
+  assert.ok(close(bCur, 1000, 1e-6));
+
+  // Slam spin 0.5 -> 1 at beat 1000, then 1 -> 0, then 0 -> 1, and slam lift 0 -> 1: no whirl or rewind on any frame
+  advance(90, { lift: 1, spin: 1 });
+  const fast0 = prevSnap.tiers[2];
+  advance(30, { lift: 1, spin: 1 });      // 1 full beat at settled spin = 1
+  const fastPerBeat = prevSnap.tiers[2] - fast0;
+  const expectedFast = (M.TIERS[2].rate * M.SPIN_K.MAX / M.BEATS) * Math.PI * 2;
+  assert.ok(Math.abs(fastPerBeat - expectedFast) < 0.005, `settled spin=1 top-tier speed ${fastPerBeat} vs ${expectedFast}`);
+
+  advance(120, { lift: 1, spin: 0 });     // glides smoothly to a stop without rewinding
+  const stop0 = prevSnap.tiers[2];
+  advance(30, { lift: 1, spin: 0 });      // 1 full beat at settled spin = 0
+  assert.ok(Math.abs(prevSnap.tiers[2] - stop0) < 1e-3, 'settled spin=0 comes to rest');
+
+  advance(60, { lift: 0, spin: 0.5 });
+  advance(60, { lift: 1, spin: 1 });      // simultaneous lift + spin change late in a set
+
+  // Paused clock (dB = 0) at beat > 1000: turning spin 0 -> 1 changes angles by zero
+  advance(30, { lift: 1, spin: 0 }, 0);
+  const pausedBefore = { ...prevSnap, tiers: [...prevSnap.tiers], sats: [...prevSnap.sats] };
+  advance(10, { lift: 1, spin: 1 }, 0);
+  assert.deepEqual(prevSnap.tiers, pausedBefore.tiers);
+  assert.deepEqual(prevSnap.sats, pausedBefore.sats);
+  assert.equal(prevSnap.az, pausedBefore.az);
+});
+
 // ---------------------------------------------------------------- three.js lifecycle & error paths
 test('48 scene: three r187 runs full cycle, triggers, resize & renderScale; dispose frees every GL object; raw WebGL scene runs after', async () => {
   const { gl, live, calls, sc, canvas } = await started();

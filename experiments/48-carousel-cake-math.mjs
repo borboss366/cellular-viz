@@ -165,14 +165,17 @@ export const kickEnvOf = s => (s >= 0 && s < 3 ? (1 - Math.exp(-s / KICK_ENV.ATT
 
 // ---------------------------------------------------------------- camera
 // Framing adapts smoothly to `open` so both the turned bronze pedestal stem and the tallest crown flames stay inside 16:9.
-export function camAt(cb, open = 0, spin = 1) {
+// `b` is absolute beats so the steady azimuth turn is continuous across every 64-beat section boundary (no cut at beat 64),
+// and `spinBeats` is the integrated spin phase (∫ spin db) so turning the spin knob changes speed, never position.
+export function camAt(b, open = 0, spin = 1, spinBeats = spin * b) {
+  const cb = cycleBeat(b);
   const swayAz = 0.22 * Math.sin(2 * Math.PI * cb / BEATS) + 0.08 * Math.sin(4 * Math.PI * cb / BEATS);
   const waltz = waltzEnv(cb);
   const op = clampN(open, 0, 1.45);
   const el = 0.21 + 0.055 * Math.sin(2 * Math.PI * (cb - 8) / BEATS) + 0.04 * waltz - 0.025 * clamp01(op - 0.65);
   const dist = 5.45 + 1.18 * op - 0.12 * Math.cos(2 * Math.PI * cb / BEATS);
   const ty = 1.25 + 0.48 * op;
-  const steady = spin * 0.45 * (2 * Math.PI * cb / BEATS);
+  const steady = 0.45 * (2 * Math.PI * spinBeats / BEATS);
   return [swayAz + steady, el, dist, ty];
 }
 export function eyeOf([az, el, dist, ty]) {
@@ -184,7 +187,8 @@ export function eyeOf([az, el, dist, ty]) {
 //   - On the beat (u = 0): accordion dips (-bounce), squash widens, nearest quadrant q nods outward, candle q flares tall.
 //   - On the half-beat (u = 0.5): accordion crests (+bounce), nod passes smoothly through 0 (amp & slope 0), flame curls mid-way.
 export function stateAt(b, {
-  open = 0.5, spin = 1, bounceAmp = BEAT.BOUNCE, squashAmp = BEAT.SQUASH, nodAmp = BEAT.NOD,
+  open = 0.5, spin = 1, spinBeats = spin * b, satBeats = smooth(0.12, 0.75, open) * spinBeats,
+  bounceAmp = BEAT.BOUNCE, squashAmp = BEAT.SQUASH, nodAmp = BEAT.NOD,
   ratchetAmp = BEAT.RATCHET, flameAmp = BEAT.FLAME, energyBob = 0, chimeAge = -1, seed = 1,
 } = {}) {
   const cb = cycleBeat(b);
@@ -211,8 +215,8 @@ export function stateAt(b, {
     const sy = clampN(1 + squashAmp * (-Math.cos(2 * Math.PI * u - phaseLag * 0.5)) * (0.7 + 0.2 * i) - 0.5 * energyBob, 0.78, 1.24);
     const s = 1 / Math.sqrt(sy);
 
-    // Counter-rotation + music-box ratchet
-    const turns = spin * T.dir * T.rate * (b / BEATS) * 2 * Math.PI;
+    // Counter-rotation + music-box ratchet (`spinBeats` is integrated so turning spin changes angular speed, never angle)
+    const turns = T.dir * T.rate * (spinBeats / BEATS) * 2 * Math.PI;
     const seedPhase = unit(seed, 10 + i) * Math.PI * 2;
     const rotY = seedPhase + turns + T.dir * ratchetStep * (0.8 + 0.3 * i);
 
@@ -257,7 +261,7 @@ export function stateAt(b, {
   const satCentrifugal = satLift * 0.16 * clampN(spin - 0.3, 0, 2);
   for (let s = 0; s < N_SATELLITES; s++) {
     const baseA = s * (Math.PI / 2) + tiers[1].rotY;
-    const orbitA = baseA - satLift * spin * (b / BEATS) * Math.PI * 2;
+    const orbitA = baseA - (satBeats / BEATS) * Math.PI * 2;
     const rad = 0.58 + satLift * 0.34 + satCentrifugal;
     const bob = satLift * (0.09 + 0.07 * Math.sin(2 * Math.PI * (b / 2) + s * 1.57));
     const y = tiers[1].y + TIERS[1].h * tiers[1].sy + bob;
@@ -380,7 +384,7 @@ export function createStepper() {
   const st = {
     seed: 1, azOffset: 0, kickEnv: 0, kickAt: null, eKickAt: null, eAmp: 0, onset: onsetCreate(),
     chimeAt: null, sparkAt: null, prevBeats: null, lastT: null, act: 0, fadeAt: null,
-    openS: null, spinS: null, bounceS: null, nodS: null, flameS: null,
+    openS: null, spinS: null, spinBeats: null, satBeats: null, bounceS: null, nodS: null, flameS: null,
     kicks: 0, kicksFromEnergy: 0, chimes: 0, sparks: 0, acts: {},
     liftPeak: 0, squashMin: 1, flamePeak: 0, maxMove: 0, maxMoveAt: null, prevY: null,
     pending: [],
@@ -391,7 +395,7 @@ export function createStepper() {
     st.azOffset = (unit(st.seed, 17) - 0.5) * 0.65;
     st.kickEnv = 0; st.kickAt = null; st.eKickAt = null; st.eAmp = 0; st.onset = onsetCreate();
     st.chimeAt = null; st.sparkAt = null; st.prevBeats = null; st.lastT = null; st.fadeAt = null;
-    st.openS = null; st.spinS = null; st.bounceS = null; st.nodS = null; st.flameS = null;
+    st.openS = null; st.spinS = null; st.spinBeats = null; st.satBeats = null; st.bounceS = null; st.nodS = null; st.flameS = null;
     st.prevY = null; st.pending = [];
   }
 
@@ -456,10 +460,18 @@ export function createStepper() {
     }
 
     const open = st.openS;
+    const satLift = smooth(0.12, 0.75, open);
+    if (st.spinBeats === null) {
+      st.spinBeats = st.spinS * b;
+      st.satBeats = satLift * st.spinS * b;
+    } else if (!jumped) {
+      st.spinBeats += st.spinS * dB;
+      st.satBeats += satLift * st.spinS * dB;
+    }
     const chimeAge = st.chimeAt === null ? -1 : (b - st.chimeAt) * 60 / tempo;
     const sparkAge = st.sparkAt === null ? -1 : (b - st.sparkAt) * 60 / tempo;
     const S = stateAt(b, {
-      open, spin: st.spinS,
+      open, spin: st.spinS, spinBeats: st.spinBeats, satBeats: st.satBeats,
       bounceAmp: st.bounceS, squashAmp: BT.squash * w, nodAmp: st.nodS,
       ratchetAmp: BT.ratchet * w, flameAmp: st.flameS,
       energyBob, chimeAge, seed: st.seed,
@@ -480,7 +492,7 @@ export function createStepper() {
     }
     st.prevY = curY;
 
-    const cam = camAt(cb, open, st.spinS);
+    const cam = camAt(b, open, st.spinS, st.spinBeats);
     cam[0] += st.azOffset;
     const rim = BT.rim * (w * st.kickEnv + (1 - w) * eEnv);
     const pal = paletteAt(ctl.colour ?? 0.5);
