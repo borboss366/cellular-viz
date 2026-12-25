@@ -72,7 +72,7 @@ const RIPPLE_GLSL = `
 // shade false: the lift (the bump bake and the exact heights), at full weight from the beat; shade true: the glow at a
 // shaded pixel, the rings growing in and their crests' sum (z)
 vec3 ripple(vec2 xz, bool shade) {
-  float beat = fract(uRingBeats), bar = fract(uRingBeats / 4.0), s = 0.0, c = 0.0, dmin = 1e3;   // the beats from the kick nearest the beat (kickAlignStep)
+  float beat = fract(uRingBeats), bar = fract(uRingBeats / 4.0), s = 0.0, c = 0.0, dmin = 1e3;   // the beats from the kick at or after the beat (kickAlignStep)
   for (int k = 0; k < 8; k++) {
     float d = length(vec2(xz.x, xz.y - uZ[k]));
     dmin = min(dmin, d);

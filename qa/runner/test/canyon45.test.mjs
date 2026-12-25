@@ -173,7 +173,7 @@ test('45 kick alignment: on one clock the kick is on the beat (off 0: the pictur
     for (let i = 0; i < frames; i++) { const ab = i / 60 * bpm / 60 + 0.013; off = M.kickAlignStep(a, ab + shift, lane(ab, bpm), bpm); } return { off, onsets: a.onsets }; };
   for (const bpm of [120, 174]) { const r = run(bpm, 0); assert.equal(r.off, 0, `${bpm} bpm, one clock: off ${r.off}`); assert.ok(r.onsets > 10); }
   for (const o of [0.1, 0.2, 0.3, 0.4, 0.6, 0.7, 0.8, 0.9]) {
-    const want = o > 0.5 ? o - 1 : o, r = run(120, 53 + o);
+    const want = o, r = run(120, 53 + o);   // the kick at or after the beat: off in [0, 1)
     assert.ok(Math.abs(r.off - want) <= 0.02, `offset ${o}: off ${r.off}, want ${want}`);
   }
   // the flash: off 0 changes nothing; the kick after the downbeat delays it; the kick before it starts it before the next arrival, continuous through the arrival

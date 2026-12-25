@@ -166,22 +166,24 @@ export function zeroFlash(sinceArrivalBars, bpb, bpm) {
 // the kick's place against the beats (#592's box run, the user's word of 25 Dec: timing only, no dimming). The box's
 // drop hook moves the picture's clock to a bar line and leaves the metronome, and so the kick lane, where it was; after
 // it the kick fell a fraction of a beat off the downbeat, and its light stacked onto the downbeat flash or a ring growing
-// in within 100 ms (the rise row, up to 0.32). The ring births and the downbeat flash start from the kick nearest the
-// beat: each kick onset (the lane read LEAD_S ahead: up through ON from under OFF; the hit is the middle of the frame it
-// came up in, plus the lead) gives off, the beats from the nearest beat to the hit, held until the next onset. Within
-// DEAD of the beat (a show, one clock: the frame's own quantum) it is 0, and the picture is as it was.
+// in within 100 ms (the rise row, up to 0.32). The ring births and the downbeat flash start from the kick at or after
+// the beat (the user, 25 Dec; from the nearest kick, which can come before the beat, the rise still failed at 0.26).
+// Each kick onset (the lane read LEAD_S ahead: up through ON from under OFF; the hit is the middle of the frame it came
+// up in, plus the lead) gives off, the beats from the beat to the hit (0 … 1; a hit within DEAD before a beat is on it),
+// held until the next onset. Within DEAD of the beat (a show, one clock: the frame's own quantum) it is 0, and the
+// picture is as it was.
 export const KICK_ALIGN = { ON: 0.5, OFF: 0.3, DEAD: 0.05, LEAD_S: 0.040 };
 export const kickAlignCreate = () => ({ prev: 0, prevB: null, off: 0, onsets: 0 });
 export function kickAlignStep(a, beats, leadKick, bpm) {
   const v = Number.isFinite(leadKick) ? leadKick : 0, b = Number.isFinite(beats) ? beats : 0, step = a.prevB === null ? NaN : b - a.prevB;
   if (v >= KICK_ALIGN.ON && a.prev < KICK_ALIGN.OFF && step > 0 && step < 0.5) {
-    const hit = b - 0.5 * step + KICK_ALIGN.LEAD_S * (bpm > 0 ? bpm : 120) / 60, d = hit - Math.round(hit);
+    const hit = b - 0.5 * step + KICK_ALIGN.LEAD_S * (bpm > 0 ? bpm : 120) / 60, d0 = hit - Math.floor(hit), d = d0 > 1 - KICK_ALIGN.DEAD ? d0 - 1 : d0;
     a.off = Math.abs(d) <= KICK_ALIGN.DEAD ? 0 : d; a.onsets++;
   }
   a.prev = v; a.prevB = b;
   return a.off;
 }
-// the flash's time from the kick nearest its arrival (bars): off > 0, the kick after the downbeat, it starts that much
+// the flash's time from the kick at its arrival (bars): off > 0, the kick after the downbeat, it starts that much
 // later; off < 0, the kick before it, it starts that much before the next arrival (while the flight is under way)
 export function flashSince(sinceArrivalBars, offBeats, bpb, moving, rate) {
   const o = (Number.isFinite(offBeats) ? offBeats : 0) / (bpb > 0 ? bpb : 4);
