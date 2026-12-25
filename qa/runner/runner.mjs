@@ -30,6 +30,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { gpuGate, unlock as gpuUnlock, tryLock as gpuTryLock, GPU, renderHolders, watchForeign, closeTail, jobEnv, busyAfter, atGate } from './gpu.mjs';
 import { lookAndUpdate, blockedBy } from './self-update.mjs';
+import { nightlyPrune, pruneConfig } from './prune.mjs';
 import { putJob, superseded, settleWaitMs } from './queue.mjs';
 import { loadFile, query as toQuery, readSets } from './experiment.mjs';
 import { historyEntry, commitPaths, reportFiles, buildDirs, messageFor } from './post.mjs';
@@ -76,6 +77,7 @@ const CFG = {
   selfUpdate: env('RUNNER_SELF_UPDATE', '1') !== '0',   // update-runner by itself when idle and main moved (self-update.mjs, #517)
   selfUpdateMin: Math.max(1, +env('RUNNER_SELF_UPDATE_MIN', '10') || 10),
   testPrLock: env('TEST_PR_LOCK', '/tmp/test-pr.lock'),
+  prune: pruneConfig(process.env),   // the nightly prune of old run folders (prune.mjs; RUNNER_PRUNE, RUNNER_PRUNE_HOUR, RUNNER_PRUNE_UNTIL)
   once: argv.includes('--once'),
 };
 // experiment files re-run once a UTC day on main (daily.mjs): qa/runner/daily.json, the DAILY_* env keys override it
@@ -112,7 +114,7 @@ const tail = n => { try { return fs.readFileSync(LOG_FILE, 'utf8').trimEnd().spl
 let state = { seen: {}, etag: null, queue: [], recent: [], expDone: {} };
 try { state = { ...state, ...JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')) }; } catch {}
 const save = () => { const t = STATE_FILE + '.tmp'; fs.writeFileSync(t, JSON.stringify(state, null, 1)); fs.renameSync(t, STATE_FILE); };
-const status = { started: new Date().toISOString(), lastPoll: null, lastError: null, rate: null, running: null, waiting: null, runnerAt: RUNNER_AT, selfUpdate: null };   // waiting: the job at the GPU gate (#144)
+const status = { started: new Date().toISOString(), lastPoll: null, lastError: null, rate: null, running: null, waiting: null, runnerAt: RUNNER_AT, selfUpdate: null, prune: state.prune || null };   // waiting: the job at the GPU gate (#144)
 
 // ---------- processes (no shell; argument arrays only) ----------
 let child = null;
@@ -820,10 +822,32 @@ async function maybeSelfUpdate() {
     if (r.did !== 'none') log(`self-update: ${r.did}${r.why ? `: ${r.why}` : ''}${r.out ? ` · ${r.out.split('\n').join(' · ')}` : ''}`);
   } catch (e) { status.selfUpdate = { at: new Date().toISOString(), did: 'error', why: e.message }; log(`self-update: ${e.message}`); }
 }
+// the user, 25 Dec: once a night, when idle, delete the run folders older than 3 days, each scene's newest kept (prune.mjs)
+async function maybePrune() {
+  if (CFG.once || stopping) return;
+  const memo = state.prune || {};
+  try {
+    const r = await nightlyPrune({
+      cfg: CFG.prune, memo,
+      guard: () => blockedBy({ queue: state.queue, running: status.running, waiting: status.waiting, gpuLock: GPU.lock, testPrLock: CFG.testPrLock }),
+      lock: () => gpuTryLock('runner prune'), unlock: gpuUnlock,
+      prune: days => run('sh', [path.join(RUNNER_HOME, 'qa', 'prune-runs.sh'), '--qa-home', CFG.qaHome, '--days', String(days), '--delete'], { quiet: true, timeoutMs: 20 * 60e3 }),
+      log,
+    });
+    if (r.did === 'pruned' || r.did === 'failed') {
+      state.prune = { day: memo.day, at: new Date().toISOString(), did: r.did, runs: r.runs ?? null, mb: r.mb ?? null, why: r.why || null };
+      status.prune = state.prune; save();
+      log(r.did === 'pruned' ? `prune: deleted ${r.runs} run(s), ${r.mb} MB, older than ${CFG.prune.days} days; each scene's newest kept (${r.kept})` : `prune: failed: ${r.why}`);
+    } else if (r.did === 'blocked') {
+      status.prune = { ...(state.prune || {}), waiting: r.why, waitingAt: new Date().toISOString() };   // in the status, not the log: it may be every tick
+    } else status.prune = state.prune || null;
+  } catch (e) { log(`prune: ${e.message}`); }
+}
 async function tick() {
   try { await poll(); status.lastError = null; } catch (e) { status.lastError = e.message; log(`poll: ${e.message}`); }
   await work();
   await maybeSelfUpdate();
+  await maybePrune();
   if (CFG.once) { server && server.close(); return; }
   if (!stopping) setTimeout(tick, CFG.poll * 1000);
 }

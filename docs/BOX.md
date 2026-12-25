@@ -101,11 +101,28 @@ images:
 
 ### Housekeeping
 
-- Old run folders: `sh qa/prune-runs.sh` (from the runner's clone,
-  in the container, `QA_HOME` set) lists the runs older than 30 days,
-  keeping each scene's newest; `--delete` deletes them. It never
-  leaves the QA tree's run folders and refuses anything under
-  `qa-audio`.
+- Old run folders: **the runner prunes them itself every night**
+  (the user, 25 Dec, after the disk filled twice that day with 9 GB
+  of run folders; `qa/runner/prune.mjs`). Once a UTC night, between
+  03:00 and 07:00 UTC, and only when the runner is idle (nothing
+  queued, running or waiting at the GPU gate, no test-pr run, no
+  GPU lock: the self-update's guard), it holds the GPU lock and runs
+  `qa/prune-runs.sh --days 3 --delete` on `QA_HOME`: the runs older
+  than 3 days go, each scene's newest stays however old. Not idle
+  then: it tries at each idle tick until 07:00, else the next night.
+  A failure is logged and waits for the next night. The runner's log
+  has one line per prune ("prune: deleted N run(s), M MB, …"), and
+  `qa/status.sh` shows the last one ("prune: pruned 5h ago (N run(s),
+  M MB)", and what it waits for). `RUNNER_PRUNE=0` in the env file
+  switches it off; `RUNNER_PRUNE_HOUR` / `RUNNER_PRUNE_UNTIL` move
+  the hours; the 3 days are not a setting. It is in the runner's
+  loop, not a systemd timer, because only the runner knows its own
+  queue and the job at its GPU gate.
+- By hand, the same script: `sh qa/prune-runs.sh` (from the runner's
+  clone, in the container, `QA_HOME` set) lists the runs older than
+  30 days (`--days <n>` for another cut), keeping each scene's
+  newest; `--delete` deletes them. It never leaves the QA tree's run
+  folders and refuses anything under `qa-audio`.
 - The runner no longer commits its reports in `QA_HOME`
   (`RUNNER_COMMIT`, off by default since 13 Dec): nobody pushed them
   after the agents stopped. The report files are still written, and

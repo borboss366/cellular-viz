@@ -61,6 +61,9 @@ else {
     // #517: the commit the running runner was started on, and its last look at main (self-update.mjs)
     out.push(`  runner code: ${s.runnerAt ? String(s.runnerAt).slice(0, 7) : 'not reported (a runner from before #517)'}`);
     if (s.selfUpdate) out.push(`  self-update ${ago(s.selfUpdate.at)}: ${s.selfUpdate.did}${s.selfUpdate.main ? ` (runner ${s.selfUpdate.runner}, main ${s.selfUpdate.main}, ${s.selfUpdate.files} watched files)` : ''}${s.selfUpdate.why ? `: ${short(s.selfUpdate.why, 90)}` : ''}`);
+    // the nightly prune of old run folders (qa/runner/prune.mjs): the last night's result, and why it waits now
+    if (s.prune) out.push(`  prune: ${s.prune.did ? `${s.prune.did} ${ago(s.prune.at)}${s.prune.did === 'pruned' ? ` (${s.prune.runs} run(s), ${s.prune.mb} MB)` : ''}${s.prune.why ? `: ${short(s.prune.why, 80)}` : ''}` : 'not yet'}${s.prune.waiting ? `; waits: ${short(s.prune.waiting, 60)}` : ''}`);
+    else out.push(`  prune: ${'prune' in s ? 'not yet' : 'not reported (a runner from before the nightly prune)'}`);
     if (s.waiting) out.push(`  GPU busy, will retry: #${s.waiting.pr} ${s.waiting.page} waits since ${ago(s.waiting.since)} (busy ${s.waiting.busy ?? '?'} %${s.waiting.lock ? `, lock ${short(s.waiting.lock, 60)}` : ''})`);
     out.push(`  now: ${s.running ? `${job(s.running)}${s.running.id ? ` (${s.running.id})` : ''}, started ${ago(s.running.started)}` : 'idle'}`);
     const q = s.queue || [];
