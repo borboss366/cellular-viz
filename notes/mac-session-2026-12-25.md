@@ -22,6 +22,8 @@ four new scenes (a script for the show helper). The projector was not used.
 | 10 | all scenes | "reacting with brightness on the whole screen to the beat is a bad idea" | the rule is in the scene skill (#597, merged); the measured row and the audit: #598 |
 | 11 | 13 Flow Lab | asked whether Flow Lab is in the set: yes, ink, vortex and kh in set.json | answered, nothing to build |
 | 12 | 44 Skate Park Three, 13 Flow Lab | (from Mac videos: the badger's trick and glide, and Flow Lab main against #599) "both are good. approved" | look approved for #601 and #599; both wait for the review (Gemini) and the box |
+| 13 | 43 Shape Shifter Three | (from the strip of #602) "the droplets look good" | look approved for #602; it waits for the review (Gemini) and the box |
+| 14 | 44 Skate Park Three | "make the honey badger with the rocket a bit bigger and make him do some actions, wave the paw to the camera, shake paws, jam a bit" | in progress in #601 (hold until he sees the new videos) |
 
 ## Not checked in this session
 - The projector: everything was seen on the Mac's display.
