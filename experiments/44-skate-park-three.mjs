@@ -13,6 +13,9 @@
 //   motion     beat: a packet of light runs ahead along the rail and lights the beads it passes; bar: the city below
 //              takes a new prime; section (16 bars): a new knot (2,3) -> (3,5) -> (5,8) with a low 1-bar transfer, and an
 //              8-bar trick (lift, slow hang, a roll, land) at bar 6
+//   rider      a honey badger astride a rocket (#601), the flame the trail's source; it jams on a locked beat (a nod
+//              each beat, a sway across the bar, a fist pump on some downbeats), now and then waves a paw to the camera
+//              or shakes its paws (seeded, one action a 2-bar slot, more waves in no-beat calm), grips the rocket in the air
 //   kick       the light along the rail and the beads, which throw thin horizontal streaks; the lattice near the rider
 //              brightens a little. No frame-wide flash. No beat: the music's own kicks send the light; the rest runs on
 // Film effects (the user's picks, 24 Dec): 1 a long-exposure light trail (the last 4 bars of the rider's path), 2 lens
@@ -386,18 +389,27 @@ export function riderParts(keep) {
   const S = (rx, ry, rz) => [rx, ry, rz], ball = (w = 18, h = 12) => new SphereGeometry(1, w, h);
   add(badger, ball(), furMat, [0, 0.0, 0.0], S(0.058, 0.038, 0.108));                       // the body, low and broad
   add(badger, ball(), bandMat, [0, 0.014, -0.006], S(0.041, 0.029, 0.109));                  // the band down its back
-  add(badger, ball(14, 10), furMat, [0, 0.016, 0.114], S(0.037, 0.026, 0.05));               // the head, wedge-shaped with the snout
-  add(badger, ball(14, 10), bandMat, [0, 0.026, 0.1], S(0.03, 0.02, 0.062));             // the crown, joining the band
-  add(badger, ball(12, 8), furMat, [0, 0.006, 0.156], S(0.018, 0.014, 0.04));              // the snout
-  add(badger, ball(8, 6), furMat, [0, 0.007, 0.194], S(0.007, 0.006, 0.006));               // the nose
-  for (const sx of [1, -1]) {
-    add(badger, ball(8, 6), furMat, [sx * 0.032, 0.034, 0.096], S(0.007, 0.006, 0.005));     // the small ears
-    add(badger, new CapsuleGeometry(0.014, 0.035, 3, 8), furMat, [sx * 0.05, -0.035, 0.07], null, [0.5, 0, sx * 0.55]);   // front legs gripping the hull
-    add(badger, new CapsuleGeometry(0.015, 0.035, 3, 8), furMat, [sx * 0.052, -0.035, -0.06], null, [-0.4, 0, sx * 0.55]); // hind legs
-  }
+  // the head on a neck joint (it nods to the beat and turns to the camera to wave), its parts placed from the joint
+  const NECK = [0, 0.016, 0.075], head = new Object3D(); head.position.set(...NECK); head.rotation.order = 'YXZ'; badger.add(head);
+  const hp = (x, y, z) => [x - NECK[0], y - NECK[1], z - NECK[2]];
+  add(head, ball(14, 10), furMat, hp(0, 0.016, 0.114), S(0.037, 0.026, 0.05));               // the head, wedge-shaped with the snout
+  add(head, ball(14, 10), bandMat, hp(0, 0.026, 0.1), S(0.03, 0.02, 0.062));                 // the crown, joining the band
+  add(head, ball(12, 8), furMat, hp(0, 0.006, 0.156), S(0.018, 0.014, 0.04));                // the snout
+  add(head, ball(8, 6), furMat, hp(0, 0.007, 0.194), S(0.007, 0.006, 0.006));                // the nose
+  for (const sx of [1, -1]) add(head, ball(8, 6), furMat, hp(sx * 0.032, 0.034, 0.096), S(0.007, 0.006, 0.005));   // the small ears
+  // the forelegs on shoulder joints: a leg hanging along -y and a paw at its end; at rest (M.GRIP_ARM) they grip the
+  // hull where the legs of the first build were
+  const arms = [1, -1].map(sx => {
+    const arm = new Object3D(); arm.position.set(sx * 0.034, -0.011, 0.083); badger.add(arm);
+    add(arm, new CapsuleGeometry(0.014, 0.035, 3, 8), furMat, [0, -0.0315, 0]);
+    add(arm, ball(10, 8), bandMat, [0, -0.064, 0.004], S(0.016, 0.012, 0.019));               // the paw, grey like the band, so a wave reads against the dark sky
+    return arm;
+  });
+  for (const sx of [1, -1]) add(badger, new CapsuleGeometry(0.015, 0.035, 3, 8), furMat, [sx * 0.052, -0.035, -0.06], null, [-0.4, 0, sx * 0.55]); // hind legs
   add(badger, new ConeGeometry(0.016, 0.06, 10), furMat, [0, 0.012, -0.12], null, [-Math.PI / 2 - 0.35, 0, 0]);   // the short tail
-  merged(roll, [flame, flameCore, badger], keep); merged(badger, [], keep);   // one draw a material under each moving node
-  return { rider, tilt, roll, badger, seatY, flame, flameCore, flameU, coreU, accentMat, portMat, riderMat: hullMat, boardMat: accentMat };
+  merged(roll, [flame, flameCore, badger], keep); merged(badger, [head, ...arms], keep); merged(head, [], keep);
+  for (const a of arms) merged(a, [], keep);   // one draw a material under each moving node
+  return { rider, tilt, roll, badger, head, arms, seatY, flame, flameCore, flameU, coreU, accentMat, portMat, riderMat: hullMat, boardMat: accentMat };
 }
 
 export function createScene() {
@@ -562,10 +574,22 @@ export function createScene() {
     _v.set(...F.rider.up); B.rider.up.copy(_v); B.rider.lookAt(rp[0] + F.rider.T[0], rp[1] + F.rider.T[1], rp[2] + F.rider.T[2]);
     const bank = M.bankOf(F.rider.rail, F.rider.s) * (1 - F.rider.air);
     RP.roll.rotation.z = (F.rider.roll || 0) + bank;
-    RP.badger.position.y = RP.seatY - 0.012 * F.rider.air; RP.badger.scale.set(1, 1 - 0.1 * F.rider.air, 1 + 0.04 * F.rider.air);
-    RP.badger.rotation.x = 0.12 + 0.1 * F.rider.air;   // leaning into the ride, flatter in the air
+    // its pose (M.badgerPose: the jam, a wave, shaken paws, a fist pump; gripping the rocket in the air): a sway about
+    // the rocket's axis, a dip and a nod on the beat, the forelegs on their shoulders; to wave it turns its head to the
+    // camera, as far as a neck turns (over its shoulder when the camera is behind)
+    const P = F.pose;
+    RP.badger.position.y = RP.seatY - 0.012 * F.rider.air - P.bob; RP.badger.scale.set(1, 1 - 0.1 * F.rider.air, 1 + 0.04 * F.rider.air);
+    RP.badger.rotation.set(0.12 + 0.1 * F.rider.air, 0, P.sway);   // leaning into the ride, flatter in the air
+    for (let i = 0; i < 2; i++) RP.arms[i].rotation.set(P.arms[i][0], 0, P.arms[i][1]);
+    let yaw = 0, pitch = 0;
+    if (P.look > 0) {
+      B.rider.updateMatrixWorld(true); _v.set(...eye); RP.badger.worldToLocal(_v); _v.sub(RP.head.position);
+      yaw = (F.badgerAct && F.badgerAct.side < 0 ? -1 : 1) * Math.min(1.35, Math.abs(Math.atan2(_v.x, _v.z)));   // over the waving paw's shoulder: never a jump from one side to the other pitch = Math.max(-0.3, Math.min(0.55, Math.atan2(_v.y, Math.hypot(_v.x, _v.z))));
+    }
+    RP.head.rotation.set(P.nod - pitch * P.look, yaw * P.look, 0);
     const pk = F.packets.find(p => p.width <= M.COMET_W), fl = M.flameOf({ kickAge: pk ? pk.age : Infinity, hats: F.hats || [], t: F.t, gain: F.gain });
-    RP.flame.scale.set(1 + 0.15 * (fl.len - 1), 1 + 0.15 * (fl.len - 1), fl.len); RP.flameCore.scale.set(1, 1, 0.9 + 0.6 * (fl.len - 1));
+    const fs = M.FLAME_SCALE;   // the flame at the size it had at 1.3, the rocket grown round it
+    RP.flame.scale.set(fs * (1 + 0.15 * (fl.len - 1)), fs * (1 + 0.15 * (fl.len - 1)), fs * fl.len); RP.flameCore.scale.set(fs, fs, fs * (0.9 + 0.6 * (fl.len - 1)));
     lin(RP.flameU.uCore.value, M.lerp3(pal.core, [1, 1, 1], 0.4), 7 * fl.glow); lin(RP.flameU.uEdge.value, pal.rail, 2.2 * fl.glow);
     lin(RP.coreU.uCore.value, [1, 1, 1], 9 * fl.glow); lin(RP.coreU.uEdge.value, pal.core, 4 * fl.glow);
     lin(RP.accentMat.emissive, pal.rail); lin(RP.portMat.emissive, M.lerp3(pal.core, pal.lattice, 0.5));

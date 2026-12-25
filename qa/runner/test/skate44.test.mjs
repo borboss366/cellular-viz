@@ -411,11 +411,80 @@ test('44 flame: kick and hats on top of a small flutter, scaled by the beat knob
   assert.ok(top.len <= 1 + 2 * (M.FLAME.KICK_LEN + M.FLAME.HAT_LEN) + M.FLAME.FLUTTER + 1e-9, 'the beat knob\'s top end is capped');
 });
 
-test('44 rider build: under 4 k triangles, a draw a material, everything it makes freed by dispose; the hats lane declared', () => {
+test('44 rider build: under 4 k triangles, a draw a material under each moving node (14: the head and forelegs move on their own, the paws grey), everything it makes freed by dispose; the hats lane declared', () => {
   const own = [], P = S.riderParts(x => (own.push(x), x));
   let tris = 0, meshes = 0;
   P.rider.traverse(o => { if (!o.isMesh) return; meshes++; const g = o.geometry; tris += (g.index ? g.index.count : g.attributes.position.count) / 3;
     assert.ok(own.includes(g) && own.includes(o.material), 'every geometry and material kept for dispose'); });
-  assert.ok(tris < 4000, `${tris} triangles`); assert.ok(meshes <= 10, `${meshes} draws`);
+  assert.ok(tris < 4000, `${tris} triangles`); assert.ok(meshes <= 14, `${meshes} draws`);
   assert.deepEqual(S.HOST.lanes, ['kick', 'hat']);
+});
+
+test('44 camera: its up turns about the look at most UP_TURN_MAX in a frame, 64 bars at each camera, the box\'s forceDrop jumps included (#601: main flipped it in one frame at a take-off)', () => {
+  // the box's flash pass calls __qa.forceDrop() twice; panic.js moves the clock to the next drop (bar 12 of a section)
+  const DROPS = [74, 175], nextDrop = b => { const bars = b / 4, k = Math.floor(bars / M.SECTION), d = 12; return 4 * (bars - k * M.SECTION < d ? k * M.SECTION + d : (k + 1) * M.SECTION + d); };
+  const unroll = (up, look, roll) => { const c = Math.cos(-roll), s = Math.sin(-roll), x = M.cross3(look, up); return M.add3(M.mul3(up, c), M.mul3(x, s)); };
+  for (const camera of [0, 0.5, 1]) {
+    const s = M.createStepper(), dt = 1 / 60, cap = M.UP_TURN_MAX * dt;
+    let shift = 0, di = 0, prev = null, worst = 0, at = 0, frames = 0;
+    for (let i = 0; i <= 64 * 4 * 30; i++) {
+      const song = i / 30;
+      let jumped = false;
+      if (di < DROPS.length && song + shift >= DROPS[di]) { const b = song + shift; shift += nextDrop(b) - b; di++; jumped = true; }
+      const b = song + shift, F = s.step({ t: song / 2, beats: b, controls: { beatGain: 1, camera } });
+      const look = M.norm3(F.cam.look), up = unroll(F.cam.up, look, F.rider.roll || 0);
+      if (prev && !jumped) {
+        const c0 = M.sub3(prev, M.mul3(look, M.dot3(prev, look))), th = Math.acos(Math.max(-1, Math.min(1, M.dot3(M.norm3(c0), up))));
+        if (th > worst) { worst = th; at = b; }
+        frames++;
+      }
+      prev = up;
+    }
+    assert.equal(di, 2, 'both drops taken');
+    assert.ok(worst <= cap + 1e-6, `camera ${camera}: the up turned ${(worst * 180 / Math.PI).toFixed(2)} degrees in a frame at beat ${at.toFixed(2)} (cap ${(cap * 180 / Math.PI).toFixed(2)}), ${frames} frames`);
+  }
+});
+
+test('44 badger actions: seeded, one a 2-bar slot, on a beat never two waves in a row, more waves in calm, none touching a trick or a transfer; paws grip the rocket in the air', () => {
+  const count = (calm, seed) => { const c = { wave: 0, shake: 0, none: 0 }; let prev = 'none';
+    for (let k = 0; k < 2000; k++) { const a = M.actionOf(k, seed, calm); c[a]++; assert.ok(calm || !(a === 'wave' && prev === 'wave'), `seed ${seed}: two waves in a row at slot ${k}`); prev = a; } return c; };
+  const L = count(false, 1), C = count(true, 1);
+  assert.ok(L.wave > 350 && L.wave < 650, `locked: ${L.wave} waves in 2000 slots`); assert.ok(C.wave > L.wave * 1.4, `calm ${C.wave} waves, locked ${L.wave}`);
+  assert.deepEqual(count(false, 1), L, 'the same seed, the same actions'); assert.notDeepEqual(count(false, 2), L, 'another seed, other actions');
+  // through 64 bars in the stepper: the pose is pure in its inputs, an action never in the air, the arms at rest when gripping
+  const { out } = play(4 * 64, { hz: 30 });
+  const seen = new Set();
+  for (const f of out) {
+    seen.add(f.pose.kind);
+    assert.deepEqual(M.badgerPose({ b: f.b, act: f.badgerAct, w: 1, grip: Math.max(M.sstep(0, 0.2, f.rider.air), f.rider.transfer >= 0 ? M.sstep(0, 0.25, f.rider.transfer) * (1 - M.sstep(0.75, 1, f.rider.transfer)) : 0), seed: 1 }), f.pose);
+    if (f.rider.air > 0.2) { assert.equal(f.pose.kind, 'none', `an action in the air at bar ${(f.b / 4).toFixed(2)}`);
+      assert.deepEqual(f.pose.arms.map(a => a.map(x => +x.toFixed(9))), [[M.GRIP_ARM[0], M.GRIP_ARM[1]], [M.GRIP_ARM[0], -M.GRIP_ARM[1]]]); assert.equal(f.pose.nod, 0); }
+    if (f.pose.look > 0) assert.equal(f.badgerAct.kind, "wave", 'the head turns to the camera only to wave');
+  }
+  for (const k of ['wave', 'shake', 'pump', 'none']) assert.ok(seen.has(k), `no ${k} in 64 bars`);
+  // no beat: no jam (no nod, no sway, no pump), only the actions
+  for (let b = 0; b < 64; b += 0.1) { const p = M.badgerPose({ b, act: null, w: 0, grip: 0 }); assert.ok(p.nod === 0 && p.sway === 0 && p.pump === 0); }
+  // the pose moves smoothly: no angle moves more than 0.4 rad in a 60 Hz frame (the fist pump is the fastest: up in 0.3 beat)
+  const s = M.createStepper(); let prev = null, worst = 0;
+  for (let i = 0; i <= 64 * 4 * 30; i++) { const b = i / 30, F = s.step({ t: b / 2, beats: b, controls: { beatGain: 1 } });
+    const v = [...F.pose.arms.flat(), F.pose.nod, F.pose.sway, F.pose.look];
+    if (prev) worst = Math.max(worst, ...v.map((x, j) => Math.abs(x - prev[j]))); prev = v; }
+  assert.ok(worst < 0.4, `a pose angle jumped ${worst.toFixed(3)} in a frame`);
+});
+
+test('44 camera: the nozzle (the flame, the brightest thing) stays in view at the default camera, never crossing the frame\'s edge (#601: at a take-off it came in across the lower edge, a rise of 0.33)', () => {
+  const half = M.FRAME_NOZZLE * 30 * Math.PI / 180;
+  // keepInView: a point already inside is left alone; one outside is brought to the cone's edge, at the aim's distance
+  const eye = [0, 0, 0], at = [0, 0, 2];
+  assert.deepEqual(M.keepInView(eye, at, [0, 0.2, 1], half), at);
+  const a2 = M.keepInView(eye, at, [0, 1, 0.2], half), ang = Math.acos(M.dot3(M.norm3(a2), M.norm3([0, 1, 0.2])));
+  assert.ok(Math.abs(ang - half) < 1e-6 && Math.abs(Math.hypot(...a2) - 2) < 1e-9, `${ang} ${half}`);
+  const { out } = play(4 * 64, { hz: 30 });
+  let outside = 0;
+  for (const f of out) {
+    const lk = M.norm3(f.cam.look), rt = M.norm3(M.cross3(lk, f.cam.up)), up = M.cross3(rt, lk), th = Math.tan(f.cam.fov * Math.PI / 360), tw = th * 16 / 9;
+    const d = M.sub3(M.nozzleOf(f.rider), f.cam.eye), z = M.dot3(d, lk);
+    if (!(z > 0 && Math.abs(M.dot3(d, rt) / z) < tw && Math.abs(M.dot3(d, up) / z) < th)) outside++;
+  }
+  assert.equal(outside, 0, `the nozzle out of view in ${outside} of ${out.length} frames`);
 });

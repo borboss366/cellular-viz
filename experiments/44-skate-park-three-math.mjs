@@ -129,7 +129,7 @@ export function clearOf(P, pos, rails, m = 0.5, seg = null) {
   for (let i = 0; i < 3; i++) { P = pullOut(P, pos); if (seg) P = awayFromSeg(P, seg); for (const rl of rails) P = awayFromRail(P, rl, m); }
   return P;
 }
-// a point kept at least seg.m from the segment a-b (the rider's own length, #skate-badger: at RIDER_SCALE 1.3 the rocket and
+// a point kept at least seg.m from the segment a-b (the rider's own length, #skate-badger: at RIDER_SCALE 1.3 and up the rocket and
 // its flame are longer than the camera's arm at the knob's close end), pushed straight away from it, or along seg.up
 export function awayFromSeg(P, seg) {
   const ab = sub3(seg.b, seg.a), t = clamp01(dot3(sub3(P, seg.a), ab) / (dot3(ab, ab) || 1)), q = add3(seg.a, mul3(ab, t)), d = sub3(P, q), l = Math.hypot(...d);
@@ -203,6 +203,21 @@ export const dollyScale = z => Math.tan(FOV * Math.PI / 360) / Math.tan(fovOf(z)
 const ease = u => u * u * (3 - 2 * u);
 export const LIFT_W = 0.5, LIFT_GRID = 16;   // the lift's reach in beats, and its grid (moments a beat)
 export const TURN_MAX = 90 * Math.PI / 180;   // rad/s: the fastest the camera's look turns (43's rule for the box's rise gate)
+// rad/s: the fastest the camera's up turns about its look. Its up is the lagged reference projected off the look, which
+// changes sign when the look passes through the reference: at a take-off (bar 54.73 after the box's forceDrops) the
+// picture turned upside down in one frame and the flame swept into a 10-degree window, a rise of 0.31 (#601's box run)
+export const UP_TURN_MAX = 120 * Math.PI / 180;
+// the share of the half view (vertical, the narrower) the nozzle is kept within
+export const FRAME_NOZZLE = 0.8;
+// an aim point from eye moved, at its distance, so that the direction to p lies within half (radians) of the aim
+export function keepInView(eye, at, p, half) {
+  const d = sub3(at, eye), L = Math.hypot(...d), dir = mul3(d, 1 / (L || 1)), dn = norm3(sub3(p, eye));
+  const ang = Math.acos(Math.max(-1, Math.min(1, dot3(dir, dn))));
+  if (!(ang > half) || ang > Math.PI - 1e-3 || L < 1e-6) return at;
+  return add3(eye, mul3(turn(dir, dn, (ang - half) / ang), L));
+}
+// v turned by angle a about the unit axis k (v perpendicular to k)
+const spin = (v, k, a) => add3(mul3(v, Math.cos(a)), mul3(cross3(k, v), Math.sin(a)));
 const turn = (a, c, k) => { const th = Math.acos(Math.max(-1, Math.min(1, dot3(a, c)))); if (th < 1e-4 || k <= 0) return a; const s = Math.sin(th); return s < 1e-4 ? (k < 0.5 ? a : c) : norm3(add3(mul3(a, Math.sin((1 - k) * th) / s), mul3(c, Math.sin(k * th) / s))); };
 
 // ---------------------------------------------------------------- the stepper: one per scene, fed each frame
@@ -210,7 +225,10 @@ const turn = (a, c, k) => { const th = Math.acos(Math.max(-1, Math.min(1, dot3(a
 // its nose tilted up by TILT; the flame leaves its nozzle TAIL behind the axis's centre, and the trail starts there.
 // The roll of a trick and the bank into a curve turn the rocket about its own axis, so the nozzle stays put
 // RIDER_SCALE: the badger and rocket drawn larger than their build sizes, so the badger reads from across a room
-export const RIDER_SCALE = 1.3;
+export const RIDER_SCALE = 1.4;
+// the flame keeps the size it had at RIDER_SCALE 1.3 (the user saw it in the first videos) while the badger and rocket
+// grow: at 1.5 the flame's sweep in a transfer lifted a 10-degree window by 0.31 in 100 ms (light-probe), 0.245 at 1.3
+export const FLAME_SCALE = 1.3 / RIDER_SCALE;
 export const ROCKET = { AXIS_H: 0.065, TILT: 8 * Math.PI / 180, TAIL: 0.225, LEN: 0.40, RADIUS: 0.055,
   // the hull's profile [radius, along the axis], tail to the nose's shoulder, at build size (the scene turns it on a lathe)
   HULL: [[0.034, -0.2], [0.044, -0.188], [0.051, -0.15], [0.055, -0.06], [0.055, 0.03], [0.051, 0.075], [0.046, 0.1]] };
@@ -226,7 +244,9 @@ export function nozzleOf(R0) {
   return add3(centre, mul3(a.f, -ROCKET.TAIL * RIDER_SCALE));
 }
 // the length the camera keeps clear of: from the flame's tip at rest to the nose, along the rocket's axis, RIDER_CLEAR round it
-export const FLAME_REST = 0.43, NOSE = 0.2, RIDER_CLEAR = 0.35;
+// RIDER_CLEAR grows with the rider (0.35 at 1.3: at 1.5 with 0.35 the take-off's flame swung into a corner of the view,
+// a window's rise of 0.33 at bar 6.64, light-probe)
+export const FLAME_REST = 0.43, NOSE = 0.2, RIDER_CLEAR = 0.27 * RIDER_SCALE;
 export function riderSeg(R0) {
   const a = riderAxes(R0), c = add3(R0.pos, mul3(a.u0, ROCKET.AXIS_H * RIDER_SCALE));
   return { a: add3(c, mul3(a.f, -FLAME_REST * RIDER_SCALE)), b: add3(c, mul3(a.f, NOSE * RIDER_SCALE)), m: RIDER_CLEAR, up: a.u0 };
@@ -252,6 +272,53 @@ export function flameOf({ kickAge = Infinity, hats = [], t = 0, gain = 1, seed =
   const g = Math.min(gain, 2);
   return { len: 1 + g * (FLAME.KICK_LEN * k + FLAME.HAT_LEN * h) + FLAME.FLUTTER * fl, glow: 1 + g * (FLAME.KICK_GLOW * k + FLAME.HAT_GLOW * h) + 0.5 * FLAME.FLUTTER * fl, kick: k, hat: h };
 }
+// The badger's actions (the user, 25 Dec: "wave the paw to the camera, shake paws, jam a bit"): movement only, on the
+// beats and seeded. Every 2-bar slot gets at most one action, chosen once when the slot is first reached (with the beat
+// weight of that moment, so a change of weight never starts one half way): a wave of one paw to the camera (its head
+// turned to the camera), or both paws shaken; none in a slot that a trick or a transfer touches (it grips the rocket).
+// More waves in no-beat calm (there, slot after slot); on a beat never two waves in a row. Between them its paws grip the rocket. On top, while the beat
+// is locked, it jams: a nod on each beat, a sway across the bar, now and then a fist pump on a downbeat
+export const ACT = { SLOT: 8, AT: 1, WAVE: 6, SHAKE: 3, IN: 0.6, OUT: 0.8, WAVE_P: 0.4, WAVE_CALM: 0.6, SHAKE_P: 0.35, SHAKE_CALM: 0.2, PUMP_P: 0.3 };
+export const ACT_KINDS = ['none', 'wave', 'shake'];
+// the action a slot would get from its hash: r < waveP a wave, the next shakeP a shake; on a beat a wave is not repeated
+export function actionOf(slot, seed, calm) {
+  const pick = n => { const r = unit(seed * 13 + 3, n), wp = calm ? ACT.WAVE_CALM : ACT.WAVE_P, sp = calm ? ACT.SHAKE_CALM : ACT.SHAKE_P; return r < wp ? 'wave' : r < wp + sp ? 'shake' : 'none'; };
+  const k = pick(slot);
+  return !calm && k === 'wave' && pick(slot - 1) === 'wave' ? 'none' : k;
+}
+// the pose at beats b: act { kind, slot, side } (side 1: its left paw, -1: its right), w the beat weight, grip 0..1 (1
+// in the air or a transfer: both paws on the rocket, no jam). Angles in radians, in the badger's own axes (+z ahead,
+// +y up): each arm [x, z] about its shoulder; nod (+: nose down) and sway (about +z); look 0..1 (head to the camera)
+export const GRIP_ARM = [0.5, 0.55];
+export function badgerPose({ b, act = null, w = 1, grip = 0, seed = 1 }) {
+  const free = 1 - clamp01(grip), arms = [[GRIP_ARM[0], GRIP_ARM[1]], [GRIP_ARM[0], -GRIP_ARM[1]]];   // [left, right]
+  let look = 0, kind = 'none', e = 0;
+  if (act && act.kind !== 'none') {
+    const len = act.kind === 'wave' ? ACT.WAVE : ACT.SHAKE, ph = b - (act.slot * ACT.SLOT + ACT.AT);
+    e = ph < 0 || ph > len ? 0 : ease(clamp01(ph / ACT.IN)) * (1 - ease(clamp01((ph - (len - ACT.OUT)) / ACT.OUT)));
+    e *= free; kind = e > 0 ? act.kind : 'none';
+    if (act.kind === 'wave' && e > 0) {   // one paw up beside the head, waving side to side twice a beat
+      const i = act.side > 0 ? 0 : 1, sx = act.side > 0 ? 1 : -1, wv = 0.38 * Math.sin(2 * Math.PI * 2 * ph);
+      arms[i] = [lerp(arms[i][0], -0.25, e), lerp(arms[i][1], sx * (Math.PI - 0.4 + wv), e)];
+      look = e;
+    } else if (act.kind === 'shake' && e > 0) {   // both paws held out ahead and shaken fast, out of step with each other
+      for (const [i, sx] of [[0, 1], [1, -1]]) { const sh = 0.3 * Math.sin(2 * Math.PI * 4 * ph + (sx > 0 ? 0 : Math.PI));
+        arms[i] = [lerp(arms[i][0], -1.25 + sh, e), lerp(arms[i][1], sx * (0.35 + 0.5 * Math.abs(sh)), e)]; }
+    }
+  }
+  // the jam, locked beat only, weaker under an action: a nod on each beat (down fast, up over the beat), a sway across
+  // the bar, a fist pump on the downbeat of some bars (seeded) in a slot with no action
+  const jam = clamp01(w) * free, f = b - Math.floor(b), bar = Math.floor(b / 4), inBar = b - 4 * bar;
+  const nod = jam * (1 - 0.5 * e) * 0.16 * sstep(0, 0.08, f) * Math.exp(-f * 3.5);
+  const sway = jam * 0.09 * Math.sin(2 * Math.PI * b / 4);
+  let pump = 0;
+  if ((!act || act.kind === 'none') && unit(seed * 17 + 9, bar) < ACT.PUMP_P && inBar < 1.2) {   // only in a slot with no action
+    pump = jam * sstep(0, 0.3, inBar) * (1 - sstep(0.55, 1.2, inBar));
+    const i = bar % 2 ? 0 : 1, sx = i === 0 ? 1 : -1;
+    arms[i] = [lerp(arms[i][0], -0.15, pump), lerp(arms[i][1], sx * (Math.PI - 0.25), pump)];
+  }
+  return { arms, nod, sway, look, kind: pump > 0.01 && kind === 'none' ? 'pump' : kind, e, pump, bob: 0.004 * nod / 0.16 };
+}
 export function createStepper() {
   let st;
   // the knot log: from each entry's bar on, section k shows knot (k + off), or the held knot. 'next knot', the hold switch
@@ -259,7 +326,7 @@ export function createStepper() {
   function reset(seed = st ? st.seed : 1, { keep = false } = {}) {
     const hold = keep && st.hold, last = keep ? st.log[st.log.length - 1] : { off: 0, held: null };
     st = { seed: Math.max(1, Math.round(+seed) || 1), prevB: null, lastT: null, hold, log: [{ bar: -Infinity, off: last.off, held: last.held }],
-      skip: -1, asks: [], packets: [], cam: null, look: null, kicks: 0, kicksFromEnergy: 0, ePrev: 0, eAt: -1e9, act: 0, pending: [] };
+      skip: -1, asks: [], packets: [], cam: null, look: null, cu: null, acts: null, kicks: 0, kicksFromEnergy: 0, ePrev: 0, eAt: -1e9, act: 0, pending: [] };
   }
   reset(1);
   const rails = new Map();
@@ -367,7 +434,7 @@ export function createStepper() {
         st.log = [{ bar: -Infinity, off: last.off, held: last.held }];
         st.asks = st.asks.filter(a => a <= bars && bars < a + TRICK_BARS);
       }
-      st.packets = []; st.cam = null; st.look = null; st.needSig = null;
+      st.packets = []; st.cam = null; st.look = null; st.cu = null; st.needSig = null;
       st.skip = -1; const tr = transferAt(bars); if (tr) st.skip = tr.bar0;
     }
     // the hold switch: on keeps the knot it is on; off lets the sections go on from it
@@ -398,6 +465,19 @@ export function createStepper() {
     if (st.log.length > 8) st.log = [{ bar: -Infinity, off: st.log[st.log.length - 8].off, held: st.log[st.log.length - 8].held }, ...st.log.slice(-7)];
 
     const R0 = riderAt(b, glide), rail = R0.rail;
+    // the badger's action for this 2-bar slot, chosen once (a seek chooses again); none where a trick or a transfer
+    // touches its time
+    if (!st.acts || seek || st.prevB === null) st.acts = new Map();
+    const slot = Math.floor(b / ACT.SLOT);
+    if (!st.acts.has(slot)) {
+      let kind = actionOf(slot, st.seed, w < 0.5);
+      for (let x = slot * ACT.SLOT; kind !== 'none' && x <= slot * ACT.SLOT + ACT.AT + ACT.WAVE + 0.5; x += 0.5) if (trickAt(x / 4, st.asks) || transferAt(x / 4)) kind = 'none';
+      st.acts.set(slot, { kind, slot, side: unit(st.seed * 19 + 1, slot) < 0.5 ? 1 : -1 });
+      for (const key of st.acts.keys()) if (key < slot - 1) st.acts.delete(key);
+    }
+    const act = st.acts.get(slot), tu = R0.transfer;
+    const grip = Math.max(sstep(0, 0.2, R0.air), tu >= 0 ? sstep(0, 0.25, tu) * (1 - sstep(0.75, 1, tu)) : 0);
+    const pose = badgerPose({ b, act, w, grip, seed: st.seed });
 
     // --- the kicks: the clock's hits as beat positions; with no beat, the music's own kicks
     const bps = (bpm || 120) / 60;
@@ -419,7 +499,7 @@ export function createStepper() {
 
     // --- the camera: low, close behind and a little to one side; smoothed in time (the same at 60 and 120 Hz); placed at
     // once after a seek. In a trick it follows the rider up, rolls with it, and dollies (the view narrows as it falls back)
-    const A = aimAt(b, glide, camD, camH, R0), { pos, up, zoom, atT, camUp } = A;
+    const A = aimAt(b, glide, camD, camH, R0), { pos, up, zoom, camUp } = A;
     // how far the glass shortens the arm and how far the camera swings up to see past it: pure functions of the beats,
     // the most any moment within LIFT_W beats needs, fading linearly with the distance in beats, from a fixed grid of
     // moments (the same at any frame rate). Taken frame by frame, both started and stopped in jumps of 2 to 4 units
@@ -443,6 +523,10 @@ export function createStepper() {
       short = Math.max(short, v.short * wgt); lift = Math.max(lift, v.need * wgt);
     }
     const eyeT = A.build(short).at(lift);
+    // the nozzle kept in view: the aim tips toward it, just enough, when it would lie more than FRAME_NOZZLE of the half
+    // view from the centre (#601: the flame, the brightest thing, came in across the frame's lower edge at a take-off,
+    // 16 px a frame, a window's rise of 0.33). On the targets, before the lag, so 60 and 120 Hz agree
+    const atT = keepInView(eyeT, A.atT, nozzleOf(R0), FRAME_NOZZLE * fovOf(zoom) * Math.PI / 360);
     // the lag, exact for a target that moves in a straight line between frames (x' = (y - x)/τ solved over dt): plain
     // lerp toward this frame's target lagged a fast target by a frame's worth, so 60 and 120 Hz parted in a trick
     const follow = (x, y0, y1, tau) => { const e = Math.exp(-dt / tau), g = dt > 0 ? tau / dt * (1 - e) : 1;
@@ -460,7 +544,21 @@ export function createStepper() {
     const f = norm3(sub3(st.cam.at, eye));
     if (!st.look) st.look = f;
     else { const th = Math.acos(Math.max(-1, Math.min(1, dot3(st.look, f)))), cap = TURN_MAX * dt; st.look = th > cap ? turn(st.look, f, cap / th) : f; }
-    let cu = norm3(sub3(st.cam.up, mul3(st.look, dot3(st.cam.up, st.look))));
+    // the up: the reference projected off the look, reached by turning the last frame's up (carried onto the new look)
+    // about the look at most UP_TURN_MAX; where the reference lies along the look it has no direction and the up holds
+    const ref = sub3(st.cam.up, mul3(st.look, dot3(st.cam.up, st.look))), rl = Math.hypot(...ref);
+    let cu = rl > 1e-6 ? mul3(ref, 1 / rl) : null;
+    if (st.cu) {
+      const c0 = sub3(st.cu, mul3(st.look, dot3(st.cu, st.look))), cl = Math.hypot(...c0);
+      if (cl > 1e-6) {
+        const prev = mul3(c0, 1 / cl);
+        if (!cu) cu = prev;
+        else { const th = Math.acos(Math.max(-1, Math.min(1, dot3(prev, cu)))), cap = UP_TURN_MAX * dt;
+          if (th > cap) cu = norm3(spin(prev, st.look, (dot3(cross3(prev, cu), st.look) >= 0 ? 1 : -1) * cap)); }
+      }
+    }
+    if (!cu) cu = norm3(sub3([0, 0, 1], mul3(st.look, dot3([0, 0, 1], st.look))));
+    st.cu = cu;
     if (R0.roll) cu = norm3(add3(mul3(cu, Math.cos(R0.roll)), mul3(cross3(st.look, cu), Math.sin(R0.roll))));
 
     // --- the trail (effect 1, the long exposure): the rider's own path over the last TRAIL_BEATS, worked out from the
@@ -469,9 +567,9 @@ export function createStepper() {
     for (let i = 0; i < TRAIL_N; i++) { const bb = b - TRAIL_BEATS * i / (TRAIL_N - 1), x = bb < 0 ? R0 : riderAt(bb, glide); trail.push({ p: nozzleOf(x), lift: x.lift }); }
     st.prevB = b;
     return {
-      t: tNow, beats: b, bars, knot: R0.knot, rail, rider: R0, cam: { eye, look: st.look, up: cu, fov: fovOf(zoom), zoom }, packets, trail, act: st.act, w, gain,
+      t: tNow, beats: b, bars, knot: R0.knot, rail, rider: R0, cam: { eye, look: st.look, up: cu, fov: fovOf(zoom), zoom }, badgerAct: act, pose, packets, trail, act: st.act, w, gain,
       metrics: { knot: KNOTS[R0.knot].join(','), section: k, sb: bars - k * SECTION, trick: R0.trick >= 0, transfer: R0.transfer >= 0, hang: R0.hang, zoom, hold: st.hold,
-        kicks: st.kicks, kicksFromEnergy: st.kicksFromEnergy, w, act: st.act, beat: { g: gain } },
+        action: pose.kind, kicks: st.kicks, kicksFromEnergy: st.kicksFromEnergy, w, act: st.act, beat: { g: gain } },
     };
   }
 
