@@ -1,0 +1,435 @@
+{
+  "version": 1,
+  "id": "44-skate-park-three",
+  "page": "scene",
+  "note": "44 Skate Park Three, #601: the rider becomes a honey badger on a rocket (the user, 25 Dec); a change to a merged scene, so it merges by hand (no testSet). The trick's roll now comes after the peak (hang 0.56-0.8): look again at the light rows at the trick. The flame swells on the kick and trembles on the hats (lanes kick + hat). The box has no controller: the variants set the ranges through ?glide= / ?camera= / ?surface= / ?colour=, both ends of each (the middle, 0.5, is g1). Half render scale by default (960x540 at 1080p). The shared passes run on g1; the default pass is off because g1 is the same setting with the capture layout. Knob ends are reported, not gated. No testSet entry: the user sees the strip first.",
+  "params": {
+    "s": "44-skate-park-three",
+    "capture": "1",
+    "labels": "0",
+    "seed": "1",
+    "beatKnob": "1",
+    "glideKnob": "2",
+    "cameraKnob": "3",
+    "surfaceKnob": "4"
+  },
+  "knobs": [
+    "glide",
+    "camera",
+    "surface",
+    "colour"
+  ],
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "g1",
+      "params": {}
+    },
+    {
+      "name": "g0",
+      "params": {
+        "beatGain": 0
+      }
+    },
+    {
+      "name": "g3",
+      "params": {
+        "beatGain": 3
+      }
+    },
+    {
+      "name": "nobeat",
+      "params": {
+        "qaConfidence": 0
+      }
+    },
+    {
+      "name": "glide0",
+      "params": {
+        "glide": 0
+      }
+    },
+    {
+      "name": "glide1",
+      "params": {
+        "glide": 1
+      }
+    },
+    {
+      "name": "camera0",
+      "params": {
+        "camera": 0
+      }
+    },
+    {
+      "name": "camera1",
+      "params": {
+        "camera": 1
+      }
+    },
+    {
+      "name": "surface0",
+      "params": {
+        "surface": 0
+      }
+    },
+    {
+      "name": "surface1",
+      "params": {
+        "surface": 1
+      }
+    },
+    {
+      "name": "colour0",
+      "params": {
+        "colour": 0
+      }
+    },
+    {
+      "name": "colour1",
+      "params": {
+        "colour": 1
+      }
+    }
+  ],
+  "values": {
+    "g": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
+    "w": "__qa.skate && __qa.skate.w !== undefined && __qa.skate.w !== null ? __qa.skate.w : -1",
+    "kicks": "__qa.skate && __qa.skate.kicks !== undefined && __qa.skate.kicks !== null ? __qa.skate.kicks : -1",
+    "fromEnergy": "__qa.skate && __qa.skate.kicksFromEnergy !== undefined && __qa.skate.kicksFromEnergy !== null ? __qa.skate.kicksFromEnergy : -1",
+    "knot": "__qa.skate && __qa.skate.knot || ''",
+    "palette": "__qa.skate && __qa.skate.palette || ''",
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
+    "three": "__qa.skate && __qa.skate.three ? __qa.skate.three : ''",
+    "compiled": "__qa.skate && __qa.skate.compiled ? 1 : 0",
+    "renderW": "__qa.skate && __qa.skate.render ? __qa.skate.render[0] : -1",
+    "triangles": "__qa.skate && __qa.skate.triangles !== undefined && __qa.skate.triangles !== null ? __qa.skate.triangles : -1",
+    "calls": "__qa.skate && __qa.skate.calls !== undefined && __qa.skate.calls !== null ? __qa.skate.calls : -1",
+    "streaks": "__qa.skate && __qa.skate.streaks !== undefined && __qa.skate.streaks !== null ? __qa.skate.streaks : -1",
+    "loadParallel": "__qa.skate && __qa.skate.load ? Math.round(__qa.skate.load.parallel) : -1",
+    "loadInit": "__qa.skate && __qa.skate.load ? Math.round(__qa.skate.load.init) : -1",
+    "loadCompile": "__qa.skate && __qa.skate.load ? Math.round(__qa.skate.load.compile) : -1",
+    "loadFirst": "__qa.skate && __qa.skate.load ? Math.round(__qa.skate.load.first) : -1",
+    "loadNext": "__qa.skate && __qa.skate.load ? Math.round(__qa.skate.load.next) : -1",
+    "flame": "__qa.skate && __qa.skate.flame !== undefined && __qa.skate.flame !== null ? __qa.skate.flame : -1"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.capture",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "glide0",
+        "glide1",
+        "camera0",
+        "camera1",
+        "surface0",
+        "surface1",
+        "colour0",
+        "colour1"
+      ],
+      "name": "capture=1: the capture layout is on"
+    },
+    {
+      "metric": "value.compiled",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "glide0",
+        "glide1",
+        "camera0",
+        "camera1",
+        "surface0",
+        "surface1",
+        "colour0",
+        "colour1"
+      ],
+      "name": "three's programs compiled and the ride drawn"
+    },
+    {
+      "metric": "value.three",
+      "equals": "187",
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "glide0",
+        "glide1",
+        "camera0",
+        "camera1",
+        "surface0",
+        "surface1",
+        "colour0",
+        "colour1"
+      ],
+      "name": "three.js r187, the vendored copy"
+    },
+    {
+      "metric": "value.g",
+      "equals": 0,
+      "variant": "g0",
+      "name": "?beatGain=0: g 0"
+    },
+    {
+      "metric": "value.g",
+      "equals": 3,
+      "variant": "g3",
+      "name": "?beatGain=3: g 3 (the top of the beat knob)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "nobeat",
+        "glide0",
+        "glide1",
+        "camera0",
+        "camera1",
+        "surface0",
+        "surface1",
+        "colour0",
+        "colour1"
+      ],
+      "name": "no beat knob turned: g 1"
+    },
+    {
+      "metric": "value.w",
+      "min": 0.95,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "glide0",
+        "glide1",
+        "camera0",
+        "camera1",
+        "surface0",
+        "surface1",
+        "colour0",
+        "colour1"
+      ],
+      "name": "the metronome: the beat path (weight 1)"
+    },
+    {
+      "metric": "value.w",
+      "max": 0.05,
+      "variant": "nobeat",
+      "name": "?qaConfidence=0: no-beat mode (beat weight 0)"
+    },
+    {
+      "metric": "value.kicks",
+      "min": 8,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "glide0",
+        "glide1",
+        "camera0",
+        "camera1",
+        "surface0",
+        "surface1",
+        "colour0",
+        "colour1"
+      ],
+      "name": "the clock's kicks arrive and send the light along the rail"
+    },
+    {
+      "metric": "value.fromEnergy",
+      "min": 1,
+      "report": true,
+      "variant": "nobeat",
+      "name": "no-beat: the music's own kicks send the light"
+    },
+    {
+      "metric": "value.knot",
+      "equals": "2,3",
+      "variant": "g1",
+      "name": "the first section rides the (2,3) knot"
+    },
+    {
+      "metric": "value.palette",
+      "equals": "amber",
+      "variant": "g1",
+      "name": "colour untouched (0.5): amber"
+    },
+    {
+      "metric": "value.palette",
+      "equals": "ice",
+      "variant": "colour0",
+      "name": "colour 0: ice"
+    },
+    {
+      "metric": "value.palette",
+      "equals": "magenta",
+      "variant": "colour1",
+      "name": "colour 1: magenta"
+    },
+    {
+      "metric": "value.renderW",
+      "equals": 960,
+      "variant": "g1",
+      "name": "half render scale at 1080p (960 wide)"
+    },
+    {
+      "metric": "clip",
+      "max": 1,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "glide0",
+        "glide1",
+        "camera0",
+        "camera1",
+        "surface0",
+        "surface1",
+        "colour0",
+        "colour1"
+      ],
+      "name": "at most 1 % clipped pixels"
+    },
+    {
+      "metric": "lum.mean",
+      "max": 25,
+      "report": true,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "glide0",
+        "glide1",
+        "camera0",
+        "camera1",
+        "surface0",
+        "surface1",
+        "colour0",
+        "colour1"
+      ],
+      "name": "dark (mean luminance, % of white)"
+    },
+    {
+      "metric": "lum.max",
+      "max": 25,
+      "report": true,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "glide0",
+        "glide1",
+        "camera0",
+        "camera1",
+        "surface0",
+        "surface1",
+        "colour0",
+        "colour1"
+      ],
+      "name": "no frame brightens as a whole (brightest sampled frame, % of white)"
+    },
+    {
+      "metric": "fps.p05",
+      "min": 55,
+      "report": true,
+      "variant": "g1",
+      "name": "holds 60 fps alone at 1080p"
+    },
+    {
+      "metric": "frameMs.p95",
+      "max": 16.7,
+      "report": true,
+      "variant": "g1",
+      "name": "p95 frame time at 1080p"
+    },
+    {
+      "metric": "value.triangles",
+      "variant": "g1",
+      "report": true,
+      "name": "triangles a frame (the badger and rocket: about 122.5 k, was about 119 k)",
+      "max": -2
+    },
+    {
+      "metric": "value.loadParallel",
+      "variant": "g1",
+      "report": true,
+      "name": "start-up measure for the long frame gap: KHR_parallel_shader_compile is there",
+      "max": -2
+    },
+    {
+      "metric": "value.loadInit",
+      "variant": "g1",
+      "report": true,
+      "name": "start-up measure for the long frame gap: ms in init",
+      "max": -2
+    },
+    {
+      "metric": "value.loadCompile",
+      "variant": "g1",
+      "report": true,
+      "name": "start-up measure for the long frame gap: ms from init to the programs ready",
+      "max": -2
+    },
+    {
+      "metric": "value.loadFirst",
+      "variant": "g1",
+      "report": true,
+      "name": "start-up measure for the long frame gap: ms in the first picture's own call",
+      "max": -2
+    },
+    {
+      "metric": "value.loadNext",
+      "variant": "g1",
+      "report": true,
+      "name": "start-up measure for the long frame gap: ms from the first picture to the next frame",
+      "max": -2
+    },
+    {
+      "metric": "value.flame",
+      "variant": "g1",
+      "report": true,
+      "name": "the flame's length (1 at rest; kick and hats stretch it), for the record",
+      "max": -2
+    }
+  ],
+  "shared": {
+    "variants": [
+      "g1"
+    ],
+    "default": false
+  },
+  "record": {
+    "stills": 1
+  },
+  "debug": {
+    "console": true,
+    "screenshotAtFrame": [
+      360,
+      375,
+      390,
+      405,
+      420,
+      435,
+      450,
+      465
+    ]
+  }
+}
