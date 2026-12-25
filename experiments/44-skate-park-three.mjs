@@ -584,7 +584,8 @@ export function createScene() {
     let yaw = 0, pitch = 0;
     if (P.look > 0) {
       B.rider.updateMatrixWorld(true); _v.set(...eye); RP.badger.worldToLocal(_v); _v.sub(RP.head.position);
-      yaw = (F.badgerAct && F.badgerAct.side < 0 ? -1 : 1) * Math.min(1.35, Math.abs(Math.atan2(_v.x, _v.z)));   // over the waving paw's shoulder: never a jump from one side to the other pitch = Math.max(-0.3, Math.min(0.55, Math.atan2(_v.y, Math.hypot(_v.x, _v.z))));
+      yaw = (F.badgerAct && F.badgerAct.side < 0 ? -1 : 1) * Math.min(1.35, Math.abs(Math.atan2(_v.x, _v.z)));   // over the waving paw's shoulder: never a jump from one side to the other
+      pitch = Math.max(-0.3, Math.min(0.55, Math.atan2(_v.y, Math.hypot(_v.x, _v.z))));   // and up or down at the camera (review 1: this sat in the comment, so the head never tilted)
     }
     RP.head.rotation.set(P.nod - pitch * P.look, yaw * P.look, 0);
     const pk = F.packets.find(p => p.width <= M.COMET_W), fl = M.flameOf({ kickAge: pk ? pk.age : Infinity, hats: F.hats || [], t: F.t, gain: F.gain });

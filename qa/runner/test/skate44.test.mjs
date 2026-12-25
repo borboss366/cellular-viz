@@ -420,19 +420,23 @@ test('44 rider build: under 4 k triangles, a draw a material under each moving n
   assert.deepEqual(S.HOST.lanes, ['kick', 'hat']);
 });
 
-test('44 camera: its up turns about the look at most UP_TURN_MAX in a frame, 64 bars at each camera, the box\'s forceDrop jumps included (#601: main flipped it in one frame at a take-off)', () => {
+test('44 camera: its up turns about the look at most UP_TURN_MAX in a frame, and the horizon stays level (within 30 deg of world up wherever the look is within 53 deg of level), 64 bars at each camera, with and without the box\'s forceDrop jumps (#601: main flipped it in one frame at a take-off; review 1: the capped up came out of that dive upside down)', () => {
   // the box's flash pass calls __qa.forceDrop() twice; panic.js moves the clock to the next drop (bar 12 of a section)
   const DROPS = [74, 175], nextDrop = b => { const bars = b / 4, k = Math.floor(bars / M.SECTION), d = 12; return 4 * (bars - k * M.SECTION < d ? k * M.SECTION + d : (k + 1) * M.SECTION + d); };
   const unroll = (up, look, roll) => { const c = Math.cos(-roll), s = Math.sin(-roll), x = M.cross3(look, up); return M.add3(M.mul3(up, c), M.mul3(x, s)); };
-  for (const camera of [0, 0.5, 1]) {
+  for (const camera of [0, 0.5, 1]) for (const drops of [DROPS, []]) {
     const s = M.createStepper(), dt = 1 / 60, cap = M.UP_TURN_MAX * dt;
-    let shift = 0, di = 0, prev = null, worst = 0, at = 0, frames = 0;
+    let shift = 0, di = 0, prev = null, worst = 0, at = 0, frames = 0, tilt = 0, tiltAt = 0, seen = 0;
     for (let i = 0; i <= 64 * 4 * 30; i++) {
       const song = i / 30;
       let jumped = false;
-      if (di < DROPS.length && song + shift >= DROPS[di]) { const b = song + shift; shift += nextDrop(b) - b; di++; jumped = true; }
+      if (di < drops.length && song + shift >= drops[di]) { const b = song + shift; shift += nextDrop(b) - b; di++; jumped = true; }
       const b = song + shift, F = s.step({ t: song / 2, beats: b, controls: { beatGain: 1, camera } });
       const look = M.norm3(F.cam.look), up = unroll(F.cam.up, look, F.rider.roll || 0);
+      // the tilt against world up seen along the look, the rider's own roll taken out (the tricks included: the
+      // horizon test above skips them, and this dive is a take-off)
+      if (Math.abs(look[2]) < 0.6) { const zp = M.norm3(M.sub3([0, 0, 1], M.mul3(look, look[2]))), a = Math.acos(Math.max(-1, Math.min(1, M.dot3(up, zp))));
+        seen++; if (a > tilt) { tilt = a; tiltAt = b; } }
       if (prev && !jumped) {
         const c0 = M.sub3(prev, M.mul3(look, M.dot3(prev, look))), th = Math.acos(Math.max(-1, Math.min(1, M.dot3(M.norm3(c0), up))));
         if (th > worst) { worst = th; at = b; }
@@ -440,22 +444,38 @@ test('44 camera: its up turns about the look at most UP_TURN_MAX in a frame, 64 
       }
       prev = up;
     }
-    assert.equal(di, 2, 'both drops taken');
-    assert.ok(worst <= cap + 1e-6, `camera ${camera}: the up turned ${(worst * 180 / Math.PI).toFixed(2)} degrees in a frame at beat ${at.toFixed(2)} (cap ${(cap * 180 / Math.PI).toFixed(2)}), ${frames} frames`);
+    assert.equal(di, drops.length, 'the drops taken');
+    const tag = `camera ${camera}${drops.length ? '' : ', no drops'}`;
+    assert.ok(seen > 1000 && tilt <= 30 * Math.PI / 180, `${tag}: the horizon tilted ${(tilt * 180 / Math.PI).toFixed(1)} degrees at beat ${tiltAt.toFixed(2)}`);
+    assert.ok(worst <= cap + 1e-6, `${tag}: the up turned ${(worst * 180 / Math.PI).toFixed(2)} degrees in a frame at beat ${at.toFixed(2)} (cap ${(cap * 180 / Math.PI).toFixed(2)}), ${frames} frames`);
   }
 });
 
-test('44 badger actions: seeded, one a 2-bar slot, on a beat never two waves in a row, more waves in calm, none touching a trick or a transfer; paws grip the rocket in the air', () => {
+test('44 badger actions: seeded, one a 2-bar slot, never two waves in a row, more waves in calm, none touching a trick or a transfer; paws grip the rocket in the air', () => {
   const count = (calm, seed) => { const c = { wave: 0, shake: 0, none: 0 }; let prev = 'none';
-    for (let k = 0; k < 2000; k++) { const a = M.actionOf(k, seed, calm); c[a]++; assert.ok(calm || !(a === 'wave' && prev === 'wave'), `seed ${seed}: two waves in a row at slot ${k}`); prev = a; } return c; };
+    for (let k = 0; k < 2000; k++) { const a = M.actionOf(k, seed, calm, prev); assert.ok(M.ACT_KINDS.includes(a)); c[a]++; assert.ok(!(a === 'wave' && prev === 'wave'), `seed ${seed}${calm ? ', calm' : ''}: two waves in a row at slot ${k}`); prev = a; } return c; };
   const L = count(false, 1), C = count(true, 1);
-  assert.ok(L.wave > 350 && L.wave < 650, `locked: ${L.wave} waves in 2000 slots`); assert.ok(C.wave > L.wave * 1.4, `calm ${C.wave} waves, locked ${L.wave}`);
+  assert.ok(L.wave > 450 && L.wave < 700, `locked: ${L.wave} waves in 2000 slots`); assert.ok(C.wave > L.wave * 1.3, `calm ${C.wave} waves, locked ${L.wave}`);
+  // never two in a row where the calm changes between slots (review 1: the rule judged the slot before with this
+  // slot's calm), chained and with the slot before not known (after a seek)
+  for (const seed of [1, 2, 3]) { let prev = 'none';
+    for (let k = 1; k < 4000; k++) { const calm = M.hash(seed * 7919 + k) < 0.5, a = M.actionOf(k, seed, calm, prev), cold = M.actionOf(k, seed, calm);
+      for (const pc of [false, true]) { const before = M.actionOf(k - 1, seed, pc);
+        assert.ok(!(cold === 'wave' && before === 'wave'), `seed ${seed}: a wave at slot ${k} after a seek, after a wave (calm ${pc} then ${calm})`); }
+      assert.ok(!(a === 'wave' && prev === 'wave'), `seed ${seed}: two waves in a row at slot ${k} (calm ${calm})`); prev = a; } }
+  // and in the stepper, the beat weight switching between calm and locked from slot to slot
+  { const s = M.createStepper(), kinds = new Map(), calmAt = new Set();
+    for (let i = 0; i <= 64 * 4 * 30; i++) { const b = i / 30, slot = Math.floor(b / M.ACT.SLOT), beatWeight = M.hash(slot * 31 + 5) < 0.5 ? 0 : 1;
+      const F = s.step({ t: b / 2, beats: b, beatWeight, controls: { beatGain: 1 } }); if (F.badgerAct) kinds.set(F.badgerAct.slot, F.badgerAct.kind); if (!beatWeight) calmAt.add(slot); }
+    assert.ok(calmAt.size > 5 && calmAt.size < 27, `${calmAt.size} calm slots of 32`);
+    for (const [k, a] of kinds) assert.ok(!(a === 'wave' && kinds.get(k - 1) === 'wave'), `the stepper: two waves in a row at slot ${k}`);
+    assert.ok([...kinds.values()].includes('wave')); }
   assert.deepEqual(count(false, 1), L, 'the same seed, the same actions'); assert.notDeepEqual(count(false, 2), L, 'another seed, other actions');
   // through 64 bars in the stepper: the pose is pure in its inputs, an action never in the air, the arms at rest when gripping
   const { out } = play(4 * 64, { hz: 30 });
   const seen = new Set();
   for (const f of out) {
-    seen.add(f.pose.kind);
+    seen.add(f.pose.kind); assert.ok(M.POSE_KINDS.includes(f.pose.kind), f.pose.kind);
     assert.deepEqual(M.badgerPose({ b: f.b, act: f.badgerAct, w: 1, grip: Math.max(M.sstep(0, 0.2, f.rider.air), f.rider.transfer >= 0 ? M.sstep(0, 0.25, f.rider.transfer) * (1 - M.sstep(0.75, 1, f.rider.transfer)) : 0), seed: 1 }), f.pose);
     if (f.rider.air > 0.2) { assert.equal(f.pose.kind, 'none', `an action in the air at bar ${(f.b / 4).toFixed(2)}`);
       assert.deepEqual(f.pose.arms.map(a => a.map(x => +x.toFixed(9))), [[M.GRIP_ARM[0], M.GRIP_ARM[1]], [M.GRIP_ARM[0], -M.GRIP_ARM[1]]]); assert.equal(f.pose.nod, 0); }

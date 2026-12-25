@@ -206,9 +206,15 @@ export const TURN_MAX = 90 * Math.PI / 180;   // rad/s: the fastest the camera's
 // rad/s: the fastest the camera's up turns about its look. Its up is the lagged reference projected off the look, which
 // changes sign when the look passes through the reference: at a take-off (bar 54.73 after the box's forceDrops) the
 // picture turned upside down in one frame and the flame swept into a 10-degree window, a rise of 0.31 (#601's box run)
-export const UP_TURN_MAX = 120 * Math.PI / 180;
+// UP_AHEAD: how far ahead (beats) the up looks for a dive's way out; UP_DEEP: |look.z| where a dive starts (in a
+// trick, from-to) and outside one (from UP_DEEP[1] to [2])
+export const UP_TURN_MAX = 120 * Math.PI / 180, UP_AHEAD = 6, UP_DEEP = [0.6, 0.8, 0.9];
 // the share of the half view (vertical, the narrower) the nozzle is kept within
 export const FRAME_NOZZLE = 0.8;
+// the take-off's framing (review 1, the user's choice): the eye's elevation from the rider held under EYE_EL; from
+// EYE_LEAN[0] to [1] its heading leans behind the rider, by EYE_LEAN[2] of its distance. 0.5: at 0.45 bar 54's rise was
+// 0.251, at 0.55 the nozzle left the view in 3 frames
+export const EYE_EL = 62 * Math.PI / 180, EYE_LEAN = [60 * Math.PI / 180, 80 * Math.PI / 180, 0.5];
 // an aim point from eye moved, at its distance, so that the direction to p lies within half (radians) of the aim
 export function keepInView(eye, at, p, half) {
   const d = sub3(at, eye), L = Math.hypot(...d), dir = mul3(d, 1 / (L || 1)), dn = norm3(sub3(p, eye));
@@ -227,7 +233,8 @@ const turn = (a, c, k) => { const th = Math.acos(Math.max(-1, Math.min(1, dot3(a
 // RIDER_SCALE: the badger and rocket drawn larger than their build sizes, so the badger reads from across a room
 export const RIDER_SCALE = 1.4;
 // the flame keeps the size it had at RIDER_SCALE 1.3 (the user saw it in the first videos) while the badger and rocket
-// grow: at 1.5 the flame's sweep in a transfer lifted a 10-degree window by 0.31 in 100 ms (light-probe), 0.245 at 1.3
+// grow. The knot switch at bar 16.55, a 10-degree window's rise in 100 ms (light-probe, limit 0.25): 0.249 so; 0.271
+// with the flame grown with the rocket; 0.269 at 1.5 with the flame at its 1.3 size, 0.315 grown; 0.239 at 1.3
 export const FLAME_SCALE = 1.3 / RIDER_SCALE;
 export const ROCKET = { AXIS_H: 0.065, TILT: 8 * Math.PI / 180, TAIL: 0.225, LEN: 0.40, RADIUS: 0.055,
   // the hull's profile [radius, along the axis], tail to the nose's shoulder, at build size (the scene turns it on a lathe)
@@ -276,17 +283,21 @@ export function flameOf({ kickAge = Infinity, hats = [], t = 0, gain = 1, seed =
 // beats and seeded. Every 2-bar slot gets at most one action, chosen once when the slot is first reached (with the beat
 // weight of that moment, so a change of weight never starts one half way): a wave of one paw to the camera (its head
 // turned to the camera), or both paws shaken; none in a slot that a trick or a transfer touches (it grips the rocket).
-// More waves in no-beat calm (there, slot after slot); on a beat never two waves in a row. Between them its paws grip the rocket. On top, while the beat
+// More waves in no-beat calm; never two waves in a row, calm or not, whatever the calm was a slot before. Between them its paws grip the rocket. On top, while the beat
 // is locked, it jams: a nod on each beat, a sway across the bar, now and then a fist pump on a downbeat
 // WAVE_RATE: the wave's back-and-forths a beat: one a bar (the user, 25 Dec; it was 2 a beat, then 2/3). The wave lasts
 // 6.5 beats (as before: longer, it reaches more tricks and fewer waves are left), so it goes back and forth about twice (1.6 times; two peaks, at 1 and 5 beats in)
-export const ACT = { SLOT: 8, AT: 1, WAVE: 6.5, WAVE_RATE: 1 / 4, SHAKE: 3, IN: 0.6, OUT: 0.8, WAVE_P: 0.4, WAVE_CALM: 0.6, SHAKE_P: 0.35, SHAKE_CALM: 0.2, PUMP_P: 0.3 };
-export const ACT_KINDS = ['none', 'wave', 'shake'];
-// the action a slot would get from its hash: r < waveP a wave, the next shakeP a shake; on a beat a wave is not repeated
-export function actionOf(slot, seed, calm) {
+export const ACT = { SLOT: 8, AT: 1, WAVE: 6.5, WAVE_RATE: 1 / 4, SHAKE: 3, IN: 0.6, OUT: 0.8, WAVE_P: 0.4, WAVE_CALM: 0.75, SHAKE_P: 0.35, SHAKE_CALM: 0.2, PUMP_P: 0.3 };
+export const ACT_KINDS = ['none', 'wave', 'shake'];   // what actionOf gives a slot (the fist pump is the jam's, not a slot's)
+export const POSE_KINDS = [...ACT_KINDS, 'pump'];   // what badgerPose reports as pose.kind
+// the action a slot gets from its hash: r < waveP a wave, the next shakeP a shake; never a wave after a wave. prev: the
+// kind the slot before got (the stepper's), or, not known (after a seek), the one its hash would give, whatever its calm
+export function actionOf(slot, seed, calm, prev = null) {
   const pick = n => { const r = unit(seed * 13 + 3, n), wp = calm ? ACT.WAVE_CALM : ACT.WAVE_P, sp = calm ? ACT.SHAKE_CALM : ACT.SHAKE_P; return r < wp ? 'wave' : r < wp + sp ? 'shake' : 'none'; };
   const k = pick(slot);
-  return !calm && k === 'wave' && pick(slot - 1) === 'wave' ? 'none' : k;
+  if (k !== 'wave') return k;
+  const p = prev ?? (unit(seed * 13 + 3, slot - 1) < Math.max(ACT.WAVE_P, ACT.WAVE_CALM) ? 'wave' : 'none');
+  return p === 'wave' ? 'none' : k;
 }
 // the pose at beats b: act { kind, slot, side } (side 1: its left paw, -1: its right), w the beat weight, grip 0..1 (1
 // in the air or a transfer: both paws on the rocket, no jam). Angles in radians, in the badger's own axes (+z ahead,
@@ -393,6 +404,17 @@ export function createStepper() {
     const side = norm3(cross3(R0.T, [0, 0, 1]));
     let eyeT = add3(add3(back.p, mul3(back.up, camH + 0.5 * air)), mul3(side, 0.3 * camD));
     if (air > 0) eyeT = lerp3(eyeT, add3(sub3(pos, mul3(R0.T, camD)), mul3(up, camH + 0.3)), air);
+    // never over (or under) the rider: the eye's elevation from the rider is held under EYE_EL, and where it is high its
+    // heading leans to behind the rider (its path's heading), so it never swings over the top. On a steep take-off it
+    // went straight over the rider and the look passed within 8 deg of straight down: the picture's up then had to turn
+    // 180 deg (bar 54; review 1)
+    { const d = sub3(eyeT, pos), L = Math.hypot(...d), Th = Math.hypot(R0.T[0], R0.T[1]);
+      if (L > 1e-6 && Th > 1e-3) {
+        const el = Math.asin(Math.max(-1, Math.min(1, d[2] / L))), hi = sstep(EYE_LEAN[0], EYE_LEAN[1], Math.abs(el));
+        const hb = add3([d[0], d[1], 0], mul3([R0.T[0] / Th, R0.T[1] / Th, 0], -EYE_LEAN[2] * L * hi)), hl = Math.hypot(...hb);
+        if (hl > 1e-6) { const e2 = Math.sign(el) * Math.min(Math.abs(el), EYE_EL), c = Math.cos(e2) * L / hl;
+          eyeT = add3(pos, [hb[0] * c, hb[1] * c, Math.sin(e2) * L]); }
+      } }
     const zoom = R0.trick >= 0 ? dollyOf(R0.hang) : 0;
     eyeT = add3(pos, mul3(sub3(eyeT, pos), dollyScale(zoom)));
     const minD = minDistOf(camD, zoom, air), d = sub3(eyeT, pos), L = Math.hypot(...d);
@@ -472,7 +494,8 @@ export function createStepper() {
     if (!st.acts || seek || st.prevB === null) st.acts = new Map();
     const slot = Math.floor(b / ACT.SLOT);
     if (!st.acts.has(slot)) {
-      let kind = actionOf(slot, st.seed, w < 0.5);
+      const before = st.acts.get(slot - 1);
+      let kind = actionOf(slot, st.seed, w < 0.5, before ? before.kind : null);
       const end = slot * ACT.SLOT + ACT.AT + (kind === 'wave' ? ACT.WAVE : ACT.SHAKE);   // the action's own time, inside its slot
       for (let x = slot * ACT.SLOT; kind !== 'none' && x <= end + 1e-9; x = Math.min(x + 0.5, x < end ? end : x + 1)) if (trickAt(x / 4, st.asks) || transferAt(x / 4)) kind = 'none';
       st.acts.set(slot, { kind, slot, side: unit(st.seed * 19 + 1, slot) < 0.5 ? 1 : -1 });
@@ -514,7 +537,8 @@ export function createStepper() {
     const gridOf = j => {
       if (!st.need.has(j)) {
         const bb = j / LIFT_GRID; let v = { short: 0, need: 0 };
-        if (bb >= 0) { const G = aimAt(bb, glide, camD, camH); v = { short: G.short, need: needOf0(G.build(G.short)) }; }
+        if (bb >= 0) { const G = aimAt(bb, glide, camD, camH), B = G.build(G.short), need = needOf0(B);
+          v = { short: G.short, need, look: norm3(sub3(G.atT, B.at(need))), camUp: G.camUp }; }
         if (st.need.size > 4096) st.need.clear();
         st.need.set(j, v);
       }
@@ -549,7 +573,29 @@ export function createStepper() {
     else { const th = Math.acos(Math.max(-1, Math.min(1, dot3(st.look, f)))), cap = TURN_MAX * dt; st.look = th > cap ? turn(st.look, f, cap / th) : f; }
     // the up: the reference projected off the look, reached by turning the last frame's up (carried onto the new look)
     // about the look at most UP_TURN_MAX; where the reference lies along the look it has no direction and the up holds
-    const ref = sub3(st.cam.up, mul3(st.look, dot3(st.cam.up, st.look))), rl = Math.hypot(...ref);
+    // Looking steeply down or up (no horizon in view) the reference is instead the level up of the moment the dive
+    // ends: the first target look ahead (the grid above, a quarter beat apart, at most UP_AHEAD beats) with |look.z|
+    // under UP_DEEP[0], carried back onto this look. Where the look passes near straight down the level up swings
+    // ~180 deg in a few frames (bar 54's take-off), and the capped up came out of the dive upside down for 1.5 s
+    // (review 1); aimed at the way out it turns at UP_TURN_MAX through the dive and is level when the horizon is back.
+    // Deep from |look.z| 0.6 in a trick, from 0.8 outside one (there the horizon is kept level to 0.8). Only where a
+    // flip is ahead: the way out's up faces away from this look's level up (in a trick past 90 deg, outside one past
+    // ~115 deg: outside, camera 0's long near-vertical stretches pass the pole mildly, and an early turn there tilted
+    // the horizon at 0.8)
+    let refV = st.cam.up;
+    { const az = Math.abs(st.look[2]), w = R0.trick >= 0 ? sstep(UP_DEEP[0], UP_DEEP[1], az) : sstep(UP_DEEP[1], UP_DEEP[2], az);
+      let g = null;
+      if (w > 0) for (let j = Math.ceil(b * LIFT_GRID), q = 0; q <= UP_AHEAD * 4; j += LIFT_GRID / 4, q++) { const v = gridOf(j); if (!v.look) break; g = v; if (Math.abs(v.look[2]) < UP_DEEP[0]) break; }
+      if (g) {
+        const fF = g.look, uF = norm3(g.camUp);
+        const lv = sub3(uF, mul3(fF, dot3(uF, fF))), ll = Math.hypot(...lv), ax = cross3(fF, st.look), sa = Math.hypot(...ax), ca = dot3(fF, st.look);
+        if (ll > 1e-6 && ca > -0.99) { const n = sa > 1e-9 ? mul3(ax, 1 / sa) : [0, 0, 1], v = mul3(lv, 1 / ll);   // Rodrigues: fF onto the look
+          const carried = add3(add3(mul3(v, ca), mul3(cross3(n, v), sa)), mul3(n, dot3(n, v) * (1 - ca)));
+          const now = sub3(st.cam.up, mul3(st.look, dot3(st.cam.up, st.look))), nl = Math.hypot(...now);
+          const apart = nl > 1e-6 ? (R0.trick >= 0 ? 1 : sstep(-0.4, -0.7, dot3(mul3(now, 1 / nl), carried))) : 1;
+          refV = lerp3(st.cam.up, carried, w * apart); }
+      } }
+    const ref = sub3(refV, mul3(st.look, dot3(refV, st.look))), rl = Math.hypot(...ref);
     let cu = rl > 1e-6 ? mul3(ref, 1 / rl) : null;
     if (st.cu) {
       const c0 = sub3(st.cu, mul3(st.look, dot3(st.cu, st.look))), cl = Math.hypot(...c0);
