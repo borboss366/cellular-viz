@@ -472,8 +472,7 @@ export function createScene() {
       reset(sd);
       // each compiled with the target it draws into: three makes a program per target (the canvas's colour space and
       // tone mapping go into it), so a scene compiled for the canvas is compiled again when it first draws to `target`.
-      // The hidden tigers first draw on a crossing, so their programs were built on that frame, a stall on software
-      // WebGL. Not the cause of the box's failing Z check (#595, #600): the box probe saw a 167 ms frame and no jump
+      // The hidden tigers first draw on a crossing, so their programs were built on that frame, a stall on software WebGL
       R3.setRenderTarget(target); const jobs = [R3.compileAsync(B.scene, B.camera)];
       R3.setRenderTarget(null); jobs.push(R3.compileAsync(B.finalScene, B.finalCam));
       Promise.all(jobs)
@@ -818,8 +817,9 @@ export const HOST = {
   },
   hud: (m, v) => ` · drops ${m.drops} · part ${(m.part ?? 0).toFixed(2)} · beat ${(m.w ?? 0).toFixed(2)}`,
   qa: ({ S, params, state }) => ({
+    // logged: the trigger log's length, which stops growing at 256 (the log keeps its last 256 presses)
     get tiger() {
-      return { ...(S.metrics || {}), ...(S.view || {}), presses: (S.triggerLog || []).length, frames: S.frames, knobs: { beat: params.beatKnob, density: params.densityKnob, wind: params.windKnob, rain: params.rainKnob }, controls: state.ctlNow };
+      return { ...(S.metrics || {}), ...(S.view || {}), logged: (S.triggerLog || []).length, frames: S.frames, knobs: { beat: params.beatKnob, density: params.densityKnob, wind: params.windKnob, rain: params.rainKnob }, controls: state.ctlNow };
     },
   }),
 };

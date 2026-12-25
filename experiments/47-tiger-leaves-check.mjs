@@ -117,10 +117,10 @@ export async function clickChecks(page, base) {
   // the box's failing Z (#595) is not explained yet: the orange alone does not tell a press that never started a crossing
   // (refused while another runs, or undone by a clock jump's reset) from a crossing that walks off screen or draws no
   // orange. So the line gives the press's count, the clock jumps, where the crossing and the flank are (at the press,
-  // then each second), and the scene's presses and frames: a key that never reached the scene leaves the presses as
-  // they were, and frames that stopped leave the frame count as it was
+  // then each second), and the scene's presses and frames: a key that never reached the scene leaves the presses logged
+  // as they were, and frames that stopped leave the frame count as it was
   say('Z sends the tiger across', share(z0.s, 'o') === 0 && zMax > 0.01 && zq.triggerCrossings === z0.q.triggerCrossings + 1,
-    `Z: orange ${(100 * share(z0.s, 'o')).toFixed(1)} % -> up to ${(100 * zMax).toFixed(1)} %; crossings by the button ${z0.q.triggerCrossings} -> ${zq.triggerCrossings}, clock jumps ${z0.q.jumps} -> ${zq.jumps}; crossing/flank x at the press, then each second ${zTrail.join(' ')}; starts ${z0.q.crossStarts} -> ${zq.crossStarts}, flanks ${z0.q.passes} -> ${zq.passes}; presses ${z0.q.presses} -> ${zq.presses}, frames ${z0.q.frames} -> ${zq.frames}`);
+    `Z: orange ${(100 * share(z0.s, 'o')).toFixed(1)} % -> up to ${(100 * zMax).toFixed(1)} %; crossings by the button ${z0.q.triggerCrossings} -> ${zq.triggerCrossings}, clock jumps ${z0.q.jumps} -> ${zq.jumps}; crossing/flank x at the press, then each second ${zTrail.join(' ')}; starts ${z0.q.crossStarts} -> ${zq.crossStarts}, flanks ${z0.q.passes} -> ${zq.passes}; presses logged ${z0.q.logged} -> ${zq.logged}, frames ${z0.q.frames} -> ${zq.frames}`);
   return out;
 }
 
