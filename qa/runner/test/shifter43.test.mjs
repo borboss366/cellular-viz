@@ -315,3 +315,53 @@ test('43 drops: a seek clears them; a phase fix of the clock does not', () => {
     assert.ok(fr.slice(i).every(f => f.drops.every(d => [...d.c, d.r, d.fade].every(Number.isFinite))));
   }
 });
+test('43 drops: a drop stops swelling when it lets go (an early one falls small), and a knob turn never resizes one (#602 review 1)', () => {
+  // the knob from 1 down to 0.5 at 20 s, back to 1 at 40 s: the swelling speed changes, the sizes they have do not
+  const s = M.createStepper(); s.reset(1);
+  const seen = new Map(); let early = 0, falls = 0, prev = new Map();
+  for (let i = 0; i < 60 * 60; i++) {
+    const t = i / 60, knob = t < 20 || t >= 40 ? 1 : 0.5;
+    const F = s.step({ t, beats: t * 2, controls: { beatGain: 1, drops: knob }, kicks: [], beatWeight: 1 }), now = new Map();
+    for (const d of F.drops) {
+      now.set(d.id, d.r);
+      if (d.skin !== -1) {   // falling: its size is the one it left with
+        if (!seen.has(d.id)) { seen.set(d.id, d.r); falls++; if (d.why === 'off') early++; }
+        assert.equal(d.r, seen.get(d.id), `drop ${d.id} changed size in mid-air at ${t.toFixed(2)} s`);
+      } else if (prev.has(d.id)) assert.ok(d.r >= prev.get(d.id) - 1e-12, `drop ${d.id} shrank while hanging at ${t.toFixed(2)} s`);
+    }
+    prev = now;
+  }
+  assert.ok(falls > 500 && early > 5, `${falls} fell, ${early} of them let go early`);
+});
+test('43 drops: the music lets them go: the clock\'s kicks between beats, and with no beat the music\'s own kicks (#602 review 1)', () => {
+  // the clock's kicks on the off-beats (beat + 0.5): ripe drops let go on them as well as on the beat
+  const run = (frame, n = 60 * 60) => { const s = M.createStepper(); s.reset(1); const why = {}, at = []; const seen = new Set();
+    for (let i = 0; i < n; i++) { const { F, kick } = frame(s, i); for (const d of F.drops) if (d.skin !== -1 && !seen.has(d.id)) { seen.add(d.id); why[d.why] = (why[d.why] || 0) + 1; if (d.why === 'kick') at.push(kick); } }
+    return { why, at }; };
+  const off = run((s, i) => { const t = i / 60, b = t * 2, kick = (i % 30) === 15; return { kick, F: s.step({ t, beats: b, controls: { beatGain: 1, drops: 0.5 }, kicks: kick ? [{ t }] : [], beatWeight: 1 }) }; });
+  assert.ok(off.why.kick > 20 && off.why.beat > 20, `off-beat kicks: ${JSON.stringify(off.why)}`);
+  assert.ok(off.at.every(Boolean), 'a kick release only on a frame with a kick');
+  // no beat (weight 0): the music's own kicks (energy) let them go; frames without one never do
+  let last = 0;
+  const nb = run((s, i) => { const t = i / 60, F = s.step({ t, beats: t * 2, controls: { beatGain: 1, drops: 0.5 }, kicks: [], beatWeight: 0, energy: { kick: i % 37 < 4 ? 0.9 : 0, level: 0.5 } });
+    const kick = F.metrics.kicksFromEnergy > last; last = F.metrics.kicksFromEnergy; return { kick, F }; });
+  assert.ok(nb.why.kick > 20, `no beat: ${JSON.stringify(nb.why)}`);
+  assert.ok(nb.at.every(Boolean), 'with no beat, a kick release only on a frame where the music kicked');
+});
+test('43 drops: every kick adds its births, also one off the eighths; a clock jump is never taken for a kick (#602 review 1)', () => {
+  // no beat, the music's own kicks at frames that cross no eighth of the beat: drops are born on those frames too
+  // (at the middle, where no place drips again, so a new drop on such a frame can only be the kick's; before the fix: 0)
+  const s = M.createStepper(); s.reset(1); let last = 0, offGrid = 0, ids = new Set(), prevB = 0;
+  for (let i = 0; i < 60 * 60; i++) {
+    const t = i / 60, b = t * 2, F = s.step({ t, beats: b, controls: { beatGain: 1, drops: 0.5 }, kicks: [], beatWeight: 0, energy: { kick: i % 37 < 4 ? 0.9 : 0, level: 0.5 } });
+    const kicked = F.metrics.kicksFromEnergy > last; last = F.metrics.kicksFromEnergy;
+    const fresh = F.drops.filter(d => !ids.has(d.id)); for (const d of F.drops) ids.add(d.id);
+    if (kicked && Math.floor(b * 8) === Math.floor(prevB * 8) && fresh.length) offGrid++;
+    prevB = b;
+  }
+  assert.ok(offGrid >= 3, `${offGrid} off-grid kicks made drops`);
+  // with no kicks given, a beat crossed by a jump is not a kick; one crossed by play is
+  const q = M.createStepper(); q.reset(1); let b = 0, k0 = 0;
+  for (let i = 0; i < 600; i++) { const t = i / 60; b += 2 / 60 + (i === 300 ? 2.5 : 0); const m = q.step({ t, beats: b, controls: { beatGain: 1 } }).metrics; if (i === 299) k0 = m.kicks; if (i === 300) assert.equal(m.kicks, k0, 'the jump frame kicked'); }
+  assert.ok(q.step({ t: 10, beats: b + 1, controls: { beatGain: 1 } }).metrics.kicks > k0, 'play across a beat still kicks');
+});

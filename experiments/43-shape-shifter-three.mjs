@@ -26,7 +26,7 @@ import {
   BufferGeometry, Float32BufferAttribute, PlaneGeometry, InstancedBufferGeometry, InstancedBufferAttribute, BoxGeometry, SphereGeometry,
   MeshPhysicalMaterial, MeshDepthMaterial, MeshBasicMaterial, ShaderMaterial, DirectionalLight, HemisphereLight, PMREMGenerator,
   Color, Vector2, Vector3, Vector4, ACESFilmicToneMapping, NoToneMapping, SRGBColorSpace, NoColorSpace, PCFShadowMap, RGBADepthPacking, HalfFloatType,
-  UnsignedByteType, AdditiveBlending, FrontSide, DoubleSide, BackSide, RGBAFormat, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, REVISION,
+  UnsignedByteType, AdditiveBlending, FrontSide, DoubleSide, BackSide, RGBAFormat, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, DynamicDrawUsage, REVISION,
 } from './vendor/three.module.js';
 import * as M from './43-shape-shifter-three-math.mjs';
 
@@ -347,7 +347,7 @@ vec3 dropAt(vec3 v, float r) {
   vec3 c = iA.xyz; float s = iD.x;
   vec3 w = c + r * vec3(v.x / sqrt(s), v.y * s, v.z / sqrt(s));
   if (iB.w > 0.001 && v.y > 0.0) {
-    vec3 top = iB.xyz - c; float h = v.y, q = sqrt(max(1.0 - h * h, 0.0)), thin = 1.0 - iB.w * (1.0 - iD.z) * smoothstep(0.15, 0.9, h);
+    vec3 top = iB.xyz - c; float h = v.y, thin = 1.0 - iB.w * (1.0 - iD.z) * smoothstep(0.15, 0.9, h);
     vec3 along = mix(vec3(0.0, r * s, 0.0), top, iB.w);
     w = mix(w, c + along * h + r * vec3(v.x, 0.0, v.z) * thin / sqrt(s), iB.w);
   }
@@ -508,7 +508,7 @@ export function createScene() {
 
     const dropGeo = keep(new InstancedBufferGeometry()), ball = new SphereGeometry(1, 22, 16);
     dropGeo.index = ball.index; dropGeo.setAttribute('position', ball.getAttribute('position')); ball.dispose();
-    const dropAttr = ['iA', 'iB', 'iC', 'iD'].map(k => { const a = new InstancedBufferAttribute(new Float32Array(M.DROPS_MAX * 4), 4); a.setUsage(35048); dropGeo.setAttribute(k, a); return a; });   // DYNAMIC_DRAW
+    const dropAttr = ['iA', 'iB', 'iC', 'iD'].map(k => { const a = new InstancedBufferAttribute(new Float32Array(M.DROPS_MAX * 4), 4); a.setUsage(DynamicDrawUsage); dropGeo.setAttribute(k, a); return a; });
     dropGeo.instanceCount = 0;
     const dropMat = keep(new MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.05, side: FrontSide }));
     dropMat.onBeforeCompile = s => {
@@ -525,7 +525,7 @@ export function createScene() {
         .replace('#include <clipping_planes_fragment>', `
   vec3 nD = normalize(vNW), vD = normalize(cameraPosition - vWP);
   Skin sk; if (vSkinId < -0.5) sk = skinAt(vTexP, nD, vD); else sk = skinOf(int(vSkinId + 0.5), vTexP, nD, vD);
-  sk.rough *= 0.55; sk.coat = 1.0;`)
+  sk.rough *= 0.55;`)
         .replace('#include <map_fragment>', 'diffuseColor.rgb = sk.alb;')
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = sk.rough;')
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = sk.metal;')

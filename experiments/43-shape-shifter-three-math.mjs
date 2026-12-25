@@ -280,10 +280,10 @@ export function skinIdAt(skin, p) {
 }
 export function createDrips() {
   let st;
-  function reset(seed = 1) { st = { seed, list: [], n: 0, slot: null }; }
+  function reset(seed = 1) { st = { seed, list: [], n: 0, slot: null, kn: 0 }; }
   reset();
   const rnd = k => hash(st.seed * 6151 + k * 92821);
-  const hang = (S, cb, p, n, r, u) => ({ id: st.n++, born: cb, r, p, n, tex: texOf(S, p), tRel: null, skin: -1, c: null, hitT: null, u });
+  const hang = (S, cb, p, n, r, u) => ({ id: st.n++, g: 0, gAt: cb, r, p, n, tex: texOf(S, p), tRel: null, why: null, skin: -1, c: null, hitT: null, u });
   // one frame. b the beats, cb the camera's smooth clock, t seconds; kicks: a kick in this frame (lets ripe ones go).
   // Everything is decided on the eighths of the beat the frame crossed, so 60 and 120 Hz make the same drops.
   function step({ S, b, prevB, cb, t, bps, jump, seek, knob, kicks, skin }) {
@@ -304,10 +304,23 @@ export function createDrips() {
         st.list.push(hang(S, cb, site.p, site.n, (0.04 + 0.035 * rnd(kr + 71)) * big, rnd(kr + 151))); born++;
       }
     }
+    // a kick on a frame that crossed no eighth (an energy kick off the grid) still gets its extra births
+    if (kicks && !slots.length) {
+      st.kn++;
+      const e = rate * 0.06 * kicks, want = Math.min(DROPS_SLOT, Math.floor(e) + (rnd(st.kn * 3 + 900001) < e % 1 ? 1 : 0));
+      for (let i = 0, born = 0; born < want && i < 3 * want && st.list.length < DROPS_MAX; i++) {
+        const k = (st.kn * 7 + i) * 5 + 1300001, site = dropSite(S, rnd(k + 11), rnd(k + 29), rnd(k + 47), rnd(k + 83)); if (!site) continue;
+        const big = rnd(k + 131) < 0.3 * h ? 1.5 + 0.6 * rnd(k + 137) : 1;
+        st.list.push(hang(S, cb, site.p, site.n, (0.04 + 0.035 * rnd(k + 71)) * big, rnd(k + 151))); born++;
+      }
+    }
     const beatNow = !jump && prevB !== null && Math.floor(b) > Math.floor(prevB);
     const grow = DROP_GROW * (1 - 0.5 * h), out = [], again = [];
     for (const d of st.list) {
-      const g = clamp01((cb - d.born) / grow);
+      // it swells only while it hangs, at the knob's present speed (a knob turn changes the speed, never the size it
+      // has); once it lets go its size is frozen, so an early one falls small and never swells in mid-air
+      if (d.tRel === null) { d.g = clamp01(d.g + Math.max(0, cb - d.gAt) / grow); d.gAt = cb; }
+      const g = d.g;
       if (d.tRel === null) {   // hanging: it follows the skin as the shape moves
         for (let k = 0; k < 2; k++) { const f = sdf(S, ...d.p); d.n = gradAt(S, d.p); d.p = sub3(d.p, mul3(d.n, f)); }
         d.tex = texOf(S, d.p);
@@ -315,6 +328,7 @@ export function createDrips() {
         // ripe: it lets go on a beat or a kick, and in a heavy drip on an eighth too; the time is put back on that eighth
         const eighth = jump || h <= 0 ? undefined : slots.find(j => j % 8 !== 0 && hash(d.id * 7 + j * 13) < 0.5 * h);
         if (off || (g >= 1 && (beatNow || kicks || eighth !== undefined))) {
+          d.why = off ? 'off' : beatNow ? 'beat' : kicks ? 'kick' : 'eighth';
           d.tRel = off ? t : beatNow ? t - (b - Math.floor(b)) / Math.max(bps, 0.5) : kicks ? t : t - (b - eighth / 8) / Math.max(bps, 0.5);
           d.skin = skinIdAt(skin, d.tex);
           // in a heavy drip the place drips again
@@ -329,13 +343,13 @@ export function createDrips() {
         const tau = Math.max(0, t - d.tRel), fall = 0.5 * DROP_G * tau * tau, v = DROP_G * tau;
         c = [d.c[0], d.c[1] - fall, d.c[2]];
         neck = 1 - clamp01(tau / DROP_NECK);
-        stretch = 1 + 0.22 + Math.min(0.45, 0.06 * v) + 0.18 * Math.exp(-tau * 7) * Math.sin(tau * 38);
+        stretch = 1 + 0.22 * g + Math.min(0.45, 0.06 * v) + 0.18 * Math.exp(-tau * 7) * Math.sin(tau * 38);
         // it lands on the shape below and is taken back into it, or it falls out of the light
         if (d.hitT === null && tau > DROP_NECK && sdf(S, ...c) < d.r * 0.4) d.hitT = t;
         const tEnd = Math.sqrt(2 * DROP_FALL / DROP_G);
         fade = d.hitT !== null ? 1 - clamp01((t - d.hitT) / 0.1) : 1 - clamp01((tau - tEnd) / DROP_END); if (fade <= 0) { d.dead = true; continue; }
       }
-      out.push({ id: d.id, c, r, a: d.p, neck, tex: d.tex, skin: d.tRel === null ? -1 : d.skin, stretch, fade, pinch: d.tRel === null ? 0.45 : 0.45 * neck });
+      out.push({ id: d.id, why: d.why, c, r, a: d.p, neck, tex: d.tex, skin: d.tRel === null ? -1 : d.skin, stretch, fade, pinch: d.tRel === null ? 0.45 : 0.45 * neck });
     }
     st.list = st.list.filter(d => !d.dead);
     for (const d of again) if (st.list.length < DROPS_MAX) st.list.push(d);
@@ -358,7 +372,7 @@ export function createStepper() {
     drips.reset(Math.max(1, Math.round(+seed) || 1));
     st = { seed: Math.max(1, Math.round(+seed) || 1), n: 0, K0: byName.sphere, K1: null, m0: 0, m1: 0, landedAt: -1e9, recent: ['sphere'], hold, want: 0, wantHole: false,
       skin, skin0: skin, skinAt: -1e9, skinAuto: null, pops: 0, morphs: 0, skins: 0, dives: 0, kicks: 0, kicksFromEnergy: 0,
-      sq: 0, vsq: 0, rings: [], flare: 0, beatCross: false, ePrev: 0, eAt: -1e9, prevB: null, lastT: null, cb: null, bps: null, jumps: 0, az: null, reach: null, center: null, dive: null, diveAsk: false, lastDive: null, look: null, act: 0, pending: [] };
+      sq: 0, vsq: 0, rings: [], flare: 0, ePrev: 0, eAt: -1e9, prevB: null, lastT: null, cb: null, bps: null, jumps: 0, az: null, reach: null, center: null, dive: null, diveAsk: false, lastDive: null, look: null, act: 0, pending: [] };
   }
   reset(1);
 
@@ -419,7 +433,7 @@ export function createStepper() {
     }
 
     // --- the kicks: the clock's, or with no beat the music's own
-    let nk = Array.isArray(kicks) ? kicks.length : st.prevB !== null && Math.floor(b) > Math.floor(st.prevB) ? 1 : 0;
+    let nk = Array.isArray(kicks) ? kicks.length : st.prevB !== null && !jump && Math.floor(b) > Math.floor(st.prevB) ? 1 : 0;   // a jump across a beat is no kick
     let amp = w;
     const ek = Number.isFinite(E.kick) ? E.kick : 0;
     if (w < 0.6 && ek > 0.35 && ek > st.ePrev + 0.08 && tNow - st.eAt > 0.22) { nk = 1; amp = 1 - w; st.eAt = tNow; st.kicksFromEnergy++; }
