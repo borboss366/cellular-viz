@@ -1,0 +1,118 @@
+// The beat-light row (#598, qa/beat-light.mjs) and its Mac tool (tools/beat-light.mjs): the arithmetic on made-up
+// curves, the query each load gets, the row's words, and the tool's arguments and set lists. No browser here: the
+// page side is run by the tool on the Mac and by check-shared on the box.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { compare, row, verdictOf, beatQuery, whereInBar, LIMIT, FRAMES_PER_BEAT, LEAD_BEATS, NAME } from '../../beat-light.mjs';
+import { parseArgs, setEntries, extraScenes } from '../../../tools/beat-light.mjs';
+
+const START = 16;
+// a load's frames from LEAD_BEATS before the bar to its end, L from f(beat in the bar)
+const load = (f, start = START, bars = 1) => {
+  const frames = [];
+  for (let k = -LEAD_BEATS * FRAMES_PER_BEAT; k < 4 * bars * FRAMES_PER_BEAT; k++) frames.push({ beats: start + k / FRAMES_PER_BEAT, L: f(k / FRAMES_PER_BEAT), w: 1 });
+  return { start, frames };
+};
+// a clean control: the scene repeats, so the row stands on the one bar
+const rep = c => ({ ...c, noise: { gap: 0, gapY: 0, shape: 0 } });
+const flat = () => 0.2;
+// a flash on every beat: +a for the 6 frames from each beat
+const pump = a => b => 0.2 + ((b >= 0 && (b % 1) < 6 / FRAMES_PER_BEAT - 1e-9) ? a : 0);
+
+test('beat light: the same curve has no gap, no step, and passes', () => {
+  const c = compare(load(flat), load(flat));
+  assert.equal(c.gap, 0); assert.equal(c.kick, 0); assert.equal(c.kickSnare, 0); assert.equal(c.frames, 120);
+  const r = row(rep(c));
+  assert.equal(r.over, false); assert.equal(r.pass, null); assert.equal(r.name, NAME); assert.equal(r.kind, 'one bar');
+  assert.doesNotMatch(r.detail, /would fail/);
+});
+
+test('beat light: a flash on every beat is found, where it is and how big', () => {
+  const c = compare(load(pump(0.05)), load(flat));
+  assert.ok(Math.abs(c.gap - 0.05) < 1e-12);
+  assert.equal(c.at, 0); assert.equal(c.sign, 1);
+  assert.ok(Math.abs(c.kick - 0.05) < 1e-12 && Math.abs(c.kickSnare - 0.05) < 1e-12);
+  const r = row(rep(c));
+  assert.equal(r.over, true); assert.equal(r.pass, null, 'report-only: never a fail');
+  assert.match(r.detail, /^would fail: over 0\.03 · one bar: largest gap 0\.050 at beat 1\.00 \(on brighter\), repeatable/);
+});
+
+test('beat light: the snare beats alone, and a darker beat', () => {
+  const snare = b => 0.2 + ((Math.floor(b) === 1 || Math.floor(b) === 3) && (b % 1) < 0.1 ? 0.02 : 0);
+  const c = compare(load(snare), load(flat));
+  assert.ok(Math.abs(c.kick) < 1e-12); assert.ok(Math.abs(c.kickSnare - 0.02) < 1e-12);
+  assert.equal(whereInBar(c.at), '2.00');
+  assert.equal(row(rep(c)).over, false, `0.02 is within ${LIMIT}`);
+  const dark = compare(load(b => 0.2 - (b >= 2.5 && b < 2.6 ? 0.04 : 0)), load(flat));
+  assert.equal(dark.sign, -1); assert.equal(whereInBar(dark.at), '3.50');
+  assert.match(row(rep(dark)).detail, /on darker/);
+});
+
+test('beat light: the lead-in is not in the bar, and a breathing curve shows in the beat-on range', () => {
+  const c = compare(load(b => (b < 0 ? 0.9 : 0.2)), load(flat));
+  assert.equal(c.gap, 0, 'frames before the bar are only the steps\' "frame before"');
+  // ignores beatGain: the same pump in both loads, no gap, but its range shows
+  const same = compare(load(pump(0.1)), load(pump(0.1)));
+  assert.equal(same.gap, 0); assert.ok(Math.abs(same.rangeOn - 0.1) < 1e-12);
+});
+
+test('beat light: loads that do not line up are an error, said in the row', () => {
+  assert.match(compare(load(flat, 16), load(flat, 20)).error, /different bars/);
+  const off = load(flat); off.frames = off.frames.map(f => ({ ...f, beats: f.beats + 0.01 }));
+  assert.match(compare(load(flat), off).error, /frame 0 is at beat/);
+  const r = row({ error: 'beat on: the page did not start' });
+  assert.equal(r.pass, null); assert.match(r.detail, /^not measured: beat on: the page did not start/);
+});
+
+test('beat light: each load keeps the pass\'s scene and knobs, the clock and the gain fixed over them', () => {
+  const q = new URLSearchParams(beatQuery('s=13-flow-lab&recipe=ink&w=2560&h=1440&dpr=1&beatGain=3&seed=7', 0));
+  assert.equal(q.get('s'), '13-flow-lab'); assert.equal(q.get('recipe'), 'ink');
+  for (const k of ['w', 'h', 'dpr', 'muted']) assert.equal(q.get(k), null);
+  assert.deepEqual(['clock', 'audio', 'capture', 'seed', 'bpm', 'limiter', 'beatGain'].map(k => q.get(k)), ['metronome', 'clock', '1', '1', '120', 'off', '0']);
+  assert.equal(new URLSearchParams(beatQuery('s=39-psy-pulse', 1)).get('beatGain'), '1');
+});
+
+test('beat-light tool: arguments, and the scenes of both sets', () => {
+  const a = parseArgs(['16-neon-lines', '13-flow-lab?recipe=kh', '--port', '0']);
+  assert.equal(a.port, 0);
+  assert.deepEqual(a.scenes.map(s => s.query), ['s=16-neon-lines', 's=13-flow-lab&recipe=kh']);
+  assert.equal(parseArgs(['--sets']).port, 8798);
+  assert.throws(() => parseArgs([]), /name a scene/);
+  assert.throws(() => parseArgs(['--extra']), /goes with --sets/);
+  assert.throws(() => parseArgs(['neon']), /not a scene id/);
+  const e = setEntries();
+  assert.ok(e.some(x => x.set === 'set.json') && e.some(x => x.set === 'test-set.json'));
+  assert.ok(e.every(x => !/null/.test(x.query)), 'a null in a set query is dropped');
+  const x = extraScenes(e);
+  assert.ok(x.every(s => !e.some(y => new URLSearchParams(y.query).get('s') === s.label)), 'extras are in neither set');
+  assert.ok(x.every(s => !/-(math|check)$/.test(s.label)));
+});
+
+test('beat light: the display-luma gap is measured beside L, and does not set the row', () => {
+  const withY = (ld, f) => ({ ...ld, frames: ld.frames.map(x => ({ ...x, Y: f(x.beats - ld.start) })) });
+  const c = compare(withY(load(flat), b => (b >= 1 && b < 1.2 ? 0.3 : 0.2)), withY(load(flat), () => 0.2));
+  assert.ok(Math.abs(c.gapY - 0.1) < 1e-12); assert.equal(whereInBar(c.atY), '2.00');
+  assert.equal(c.gap, 0); assert.equal(row(rep(c)).over, false, 'the limit is on L');
+  assert.match(row(rep(c)).detail, /display luma Y′ gap 0\.100 at beat 2\.00/);
+});
+
+test('beat light: a scene that does not repeat is judged on the fold, the beat kept and the noise averaged away', () => {
+  // 8 bars; the noise: a different level in every bar of each load (a simulation's drift), the same in no two
+  const noisy = (seed, beat) => load(b => 0.2 + 0.1 * Math.sin(seed * 7.3 + Math.floor(b / 4) * 2.1) + (beat ? pump(0.05)(b % 4) - 0.2 : 0), START, 8);
+  const c = compare(noisy(1, true), noisy(2, false));
+  assert.equal(c.fold.bars, 8);
+  const pumpShape = 0.05 - 0.05 * 6 / 30;   // the pump less its own mean over the bar
+  const noNoise = compare(load(pump(0.05), START, 8), load(flat, START, 8));
+  assert.ok(Math.abs(noNoise.fold.shape - pumpShape) < 1e-12);
+  const v = verdictOf({ ...c, noise: { gap: 0.2, gapY: 0.2, shape: 0.004 } });
+  assert.equal(v.kind, 'folded'); assert.equal(v.noise, 0.004);
+  assert.ok(Math.abs(c.fold.shape - pumpShape) < 0.02, `the fold keeps the pump (${c.fold.shape})`);
+  const r = row({ ...c, noise: { gap: 0.2, gapY: 0.2, shape: 0.004 } });
+  assert.match(r.detail, /not repeatable load to load \(control's one-bar gap 0\.200\): folded over 8 bars/);
+  assert.equal(r.over, true);
+  assert.match(row(c).detail, /^inconclusive: no control: folded/); assert.equal(row(c).over, null);
+  const loud = row({ ...c, noise: { gap: 0.2, gapY: 0.2, shape: 0.05 } });
+  assert.equal(loud.kind, 'inconclusive'); assert.equal(loud.over, null); assert.doesNotMatch(loud.detail, /would fail/);
+  // no beat at all, only the noise: the fold's shape is near zero, under the limit
+  assert.ok(compare(noisy(1, false), noisy(2, false)).fold.shape < LIMIT);
+});

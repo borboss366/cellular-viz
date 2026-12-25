@@ -1,6 +1,6 @@
 // Shared gates for EVERY scene (#88): A) flash limit (WCAG 2.3.1 general + red flash) and the house comfort rule,
 // B) GPU budget per scene at 1440p.   node qa/check-shared.mjs --page 18-little-bang.html [--experiments dir]
-//   [--query ''] [--warm 120] [--secs 60] [--flashWarm 10] [--flashSecs 90] [--fov 40] [--out dir] [--only flash|perf]
+//   [--query ''] [--warm 120] [--secs 60] [--flashWarm 10] [--flashSecs 90] [--fov 40] [--out dir] [--only flash|perf|beat]
 //   [--press 1,2,3,4 --hz 8 --pressSecs 4]   button mash (#85): inside the flash pass, each listed trigger alone for
 //   pressSecs at hz presses/s through __qa.pressTrigger(i), then all of them together; no drops; the flash and comfort
 //   rows judge the mash, plus a row of presses sent / fires seen per slot (from __qa.triggerLog, performance.now() ms).
@@ -35,6 +35,11 @@
 //    __qa.scales {soloScale ≥ 0.75, blendScale ≥ 0.5} and blendScale < soloScale is "scaled": solo 12/14 ms + 0 rAF
 //    frames > 20 ms, then (with __qa.setRenderScale) a second 60 s window at blendScale gated at 7/9. soloOnly: 14/16.
 //    rAF interval p99 and frames > 17.5 ms are reported; the pair gate waits for the #85 host (two modules in one context).
+// C) Beat light (#598, report-only: an ℹ️ row, "would fail" over the limit; hosted scenes, scene.html?s=…): one bar of the
+//    frame's mean L with ?beatGain=1 against ?beatGain=0, seed 1, on the stepped metronome clock (STEPPER) at 960x540,
+//    every frame read back; the largest gap in units of white, limit 0.03 (the skill's rule, section 4). Arithmetic and
+//    page driver in qa/beat-light.mjs, shared with the Mac's tools/beat-light.mjs. --only beat runs it alone; --beatBars N
+//    measures N bars (default 8: the first is the rule's one bar, all 8 the fold for a scene that does not repeat).
 import { chromium } from 'playwright';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -46,6 +51,8 @@ import { LEGACY, DROP_ROW, gating, dropRow, gatingDetail, gpuUnmeasured, GENERAL
 import { WORKER } from './flash-worker.mjs';
 import { writeEvidence, evidenceDetail } from './flash-evidence.mjs';
 import * as FlashControls from './flash-controls.mjs';
+import * as BeatLight from './beat-light.mjs';
+import { STEPPER } from './runner/test/flow-lab-proof-lib.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
@@ -55,6 +62,7 @@ if (!pageName || !/^[\w.-]+\.html$/.test(pageName)) { console.error('usage: --pa
 const query = arg('query', '');
 const WARM = +arg('warm', 120), SECS = +arg('secs', 60), FWARM = +arg('flashWarm', 10), FSECS = +arg('flashSecs', 90), FOV = +arg('fov', 40);
 const only = arg('only', '');
+const BEAT_BARS = +arg('beatBars', BeatLight.BARS);   // the beat-light row's bars (a short run for a test of the wiring)
 // button mash: stages = each slot alone, then all together; the flash clip covers 1 s lead-in + stages + 2 s tail
 const PRESS = arg('press', '') ? String(arg('press')).split(',').map(s => +s.trim()).filter(n => Number.isInteger(n) && n >= 1 && n <= 4) : [];
 const HZ = +arg('hz', 8), PSECS = +arg('pressSecs', 4);   // not --secs: that is the GPU pass's measured window
@@ -222,7 +230,7 @@ res.renderer = await (async () => { const p = await browser.newPage(); const r =
 res.chromium = browser.version();
 
 // ---------- B) GPU budget ----------
-if (only !== 'flash') {
+if (only !== 'flash' && only !== 'beat') {
   const page = await open('');
   await page.waitForTimeout(WARM * 1000);
   // GPU shader clock during the measured windows (amdgpu pp_dpm_sclk, the line marked *), every 250 ms: the timer reads
@@ -298,7 +306,7 @@ if (only !== 'flash') {
 }
 
 // ---------- A) flash + comfort ----------
-if (only !== 'perf') {
+if (only !== 'perf' && only !== 'beat') {
   const page = await open('limiter=off');
   await page.addScriptTag({ content: `window.__qaShared.workerSrc = ${JSON.stringify(WORKER)};` + FLASH });
   await page.waitForTimeout(FWARM * 1000);
@@ -336,6 +344,24 @@ if (only !== 'perf') {
     try { res.evidence = await writeEvidence({ browser, raw: evRaw, out, fov: FOV, controls: FlashControls, log: s => console.error(s) }); }
     catch (e) { res.evidenceErr = String(e && e.message || e).slice(0, 200); }
   }
+}
+// ---------- C) beat light (#598), report-only ----------
+if (pageName === 'scene.html' && new URLSearchParams(query).get('s') && (!only || only === 'beat')) {
+  const blErrors = [];
+  const openBeat = async q => {
+    const p = await browser.newPage({ viewport: { width: BeatLight.W, height: BeatLight.H }, deviceScaleFactor: 1 });
+    p.on('pageerror', e => blErrors.push(e.message));
+    await p.addInitScript({ content: STEPPER });
+    // not to 'load': under the stepped clock the page's timers wait for a step, so measureBar waits for the document
+    await p.goto(`http://127.0.0.1:${server.address().port}/scene.html?${q}`, { waitUntil: 'commit' });
+    // every call under a time limit: a page that stops answering ends the row with a message, not the whole check
+    const evaluate = expr => { let timer; const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error('the page did not answer in 30 s')), 30000); });
+      return Promise.race([p.evaluate(expr), late]).finally(() => clearTimeout(timer)); };
+    // a wait on node's own timer: the page's timers belong to the stepped clock
+    return { evaluate, sleep: ms => new Promise(r => setTimeout(r, ms)), close: () => p.close() };
+  };
+  res.beatLight = await BeatLight.beatLight(openBeat, query, { bars: BEAT_BARS }).catch(e => ({ error: String(e && e.message || e).slice(0, 200) }));
+  if (blErrors.length && !res.beatLight.error) res.beatLight.pageErrors = blErrors.slice(0, 3);
 }
 await browser.close(); server.close();
 
@@ -461,6 +487,10 @@ if (res.flash) {
   rows.push(`| ${CLOCK_LATE} | ${r.pass === null ? 'ℹ️' : ok(r.pass)} | ${String(r.detail).replace(/[|\n]/g, ' ')} |`);
 }
 add('#88 gating for this page', null, gatingDetail(res.gating));
+if (res.beatLight) {
+  const b = BeatLight.row(res.beatLight);
+  add(b.name, null, b.detail + (res.beatLight.pageErrors ? ` · page errors in its loads: ${res.beatLight.pageErrors.join(' / ')}` : ''));
+}
 add('page errors', errors.length === 0, errors.length ? errors.slice(0, 3).join(' / ') : 'none');
 fs.writeFileSync(path.join(out, 'check.json'), JSON.stringify(res, null, 1));
 fs.writeFileSync(path.join(out, 'check.md'), `# Shared gates (#88) · ${pageName} · ${stamp}\n\n- ${res.renderer} · Chromium ${res.chromium}\n- 2560×1440, dpr 1, headless (rAF on Chromium's 60 Hz clock)` +
