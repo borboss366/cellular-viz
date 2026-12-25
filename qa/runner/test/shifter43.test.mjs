@@ -236,12 +236,7 @@ test('43 fly-through for the rise gate: roomy holes only, never during a texture
 // The user, 25 Dec: "the shape suddenly jumps left or right", on a track with dense, syncopated percussion. The clock
 // jumps there (the tracker's or the shared clock's phase fixes of a quarter beat or more); the camera took a jump as play
 // and a backward one as a seek that snapped the look and the morph. The clock below jumps the way those fixes do
-function onScreen(F) {   // the shape's middle in the frame, in frame widths, through the camera the scene builds
-  const n = a => { const l = Math.hypot(...a) || 1; return a.map(x => x / l); }, x = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], d3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  const f = F.cam.look, r0 = n(x(f, [0, 1, 0])), u0 = x(r0, f), up = u0.map((v, i) => v * Math.cos(F.cam.roll) + r0[i] * Math.sin(F.cam.roll)), r = n(x(f, up));
-  const d = F.S.mid.map((v, i) => v - F.cam.eye[i]), z = d3(d, f), k = Math.tan(F.cam.fov * Math.PI / 360);
-  return { x: d3(d, r) / z / k / (16 / 9) / 2, y: d3(d, up) / z / k / 2, z };
-}
+const onScreen = M.onScreen;
 test('43 clock jumps: the shape stays where it is on screen, the eye and the morph go on smoothly (the user, 25 Dec)', () => {
   const JUMPS = [[20, 0.3], [24, -0.3], [28, 0.5], [32, -0.5], [36, 1], [40, 2], [44, -1], [48, 40], [52, -60]];
   for (const hz of [60, 120]) for (const camera of [0.5, 1]) for (const seed of [1, 2, 3]) {
@@ -361,7 +356,26 @@ test('43 drops: every kick adds its births, also one off the eighths; a clock ju
   }
   assert.ok(offGrid >= 3, `${offGrid} off-grid kicks made drops`);
   // with no kicks given, a beat crossed by a jump is not a kick; one crossed by play is
-  const q = M.createStepper(); q.reset(1); let b = 0, k0 = 0;
-  for (let i = 0; i < 600; i++) { const t = i / 60; b += 2 / 60 + (i === 300 ? 2.5 : 0); const m = q.step({ t, beats: b, controls: { beatGain: 1 } }).metrics; if (i === 299) k0 = m.kicks; if (i === 300) assert.equal(m.kicks, k0, 'the jump frame kicked'); }
-  assert.ok(q.step({ t: 10, beats: b + 1, controls: { beatGain: 1 } }).metrics.kicks > k0, 'play across a beat still kicks');
+  const q = M.createStepper(); q.reset(1); let b = 0, k0 = 0, kJump = 0, bJump = 0, m;
+  for (let i = 0; i < 600; i++) {
+    const t = i / 60; b += 2 / 60 + (i === 300 ? 2.5 : 0); m = q.step({ t, beats: b, controls: { beatGain: 1 } }).metrics;
+    if (i === 299) k0 = m.kicks;
+    if (i === 300) { assert.equal(m.kicks, k0, 'the jump frame kicked'); kJump = m.kicks; bJump = b; }
+  }
+  // after the jump only play, 1/30 beat a frame: one kick for each whole beat crossed, no more, no fewer
+  const crossed = Math.floor(b) - Math.floor(bJump);
+  assert.ok(crossed >= 9, `${crossed} beats played`); assert.equal(m.kicks - kJump, crossed, 'play across a beat kicks once a beat');
+});
+test('43 drops: a seek frame never makes drops, whatever kicks it carries (#602 review 2)', () => {
+  // the clock's kick (beat weight 1), and with no beat the music's own kick, each on the frame of a seek; 20 seeks
+  // to different places (before the fix every one of them made a drop at droplets 1)
+  for (const w of [1, 0]) for (let a = 0; a < 20; a++) {
+    const s = M.createStepper(); s.reset(1 + a % 3); let F;
+    for (let i = 0; i < 300; i++) F = s.step({ t: i / 60, beats: i / 30, controls: { beatGain: 1, drops: 1 }, kicks: [], beatWeight: w, energy: { kick: 0, level: 0.5 } });
+    const e0 = F.metrics.kicksFromEnergy, k0 = F.metrics.kicks;
+    assert.ok(F.drops.length > 20, `${F.drops.length} drops before the seek`);
+    F = s.step({ t: 5, beats: 100 + a * 13.37, controls: { beatGain: 1, drops: 1 }, kicks: w ? [{ t: 5 }] : [], beatWeight: w, energy: { kick: 0.9, level: 0.5 } });
+    if (w) assert.equal(F.metrics.kicks, k0 + 1, 'the clock kicked on the seek frame'); else assert.equal(F.metrics.kicksFromEnergy, e0 + 1, 'the music kicked on the seek frame');
+    assert.equal(F.drops.length, 0, `beat weight ${w}, seek to ${100 + a * 13.37}: ${F.drops.length} drops on the seek frame`);
+  }
 });

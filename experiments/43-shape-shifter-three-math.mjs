@@ -292,28 +292,24 @@ export function createDrips() {
     if (st.slot === null || jump) st.slot = slot;
     const slots = [];
     for (let j = Math.max(st.slot + 1, slot - 7); j <= slot; j++) slots.push(j);
-    // births: so many a slot on average (more on the beat's half, more after a kick), the count seeded by the slot
-    for (const j of slots) {
-      const e = rate / 8 * (j % 2 === 0 ? 1.3 : 0.7) + (kicks && j === slot ? rate * 0.06 : 0);
-      const want = Math.min(DROPS_SLOT, Math.floor(e) + (rnd(j) < e % 1 ? 1 : 0));
+    // e drops on average: its whole part, and one more when the coin is under the rest; keyOf(i, born) gives the seeds
+    // of a try (k the place, kr the size)
+    const spawn = (e, coin, keyOf) => {
+      const want = Math.min(DROPS_SLOT, Math.floor(e) + (coin < e % 1 ? 1 : 0));
       for (let i = 0, born = 0; born < want && i < 3 * want && st.list.length < DROPS_MAX; i++) {
-        // the first drop of a slot keeps the seeds of the first build, so the middle of the knob looks as it did
-        const k = born ? (j * 37 + i) * 5 + 700001 : j * 5 + i, kr = born ? k : j;
-        const site = dropSite(S, rnd(k + 11), rnd(k + 29), rnd(k + 47), rnd(k + 83)); if (!site) continue;
+        const [k, kr] = keyOf(i, born), site = dropSite(S, rnd(k + 11), rnd(k + 29), rnd(k + 47), rnd(k + 83)); if (!site) continue;
         const big = rnd(kr + 131) < 0.3 * h ? 1.5 + 0.6 * rnd(kr + 137) : 1;
         st.list.push(hang(S, cb, site.p, site.n, (0.04 + 0.035 * rnd(kr + 71)) * big, rnd(kr + 151))); born++;
       }
-    }
-    // a kick on a frame that crossed no eighth (an energy kick off the grid) still gets its extra births
-    if (kicks && !slots.length) {
-      st.kn++;
-      const e = rate * 0.06 * kicks, want = Math.min(DROPS_SLOT, Math.floor(e) + (rnd(st.kn * 3 + 900001) < e % 1 ? 1 : 0));
-      for (let i = 0, born = 0; born < want && i < 3 * want && st.list.length < DROPS_MAX; i++) {
-        const k = (st.kn * 7 + i) * 5 + 1300001, site = dropSite(S, rnd(k + 11), rnd(k + 29), rnd(k + 47), rnd(k + 83)); if (!site) continue;
-        const big = rnd(k + 131) < 0.3 * h ? 1.5 + 0.6 * rnd(k + 137) : 1;
-        st.list.push(hang(S, cb, site.p, site.n, (0.04 + 0.035 * rnd(k + 71)) * big, rnd(k + 151))); born++;
-      }
-    }
+    };
+    const KICK = 0.06;   // extra drops a kick, as a share of the drops a beat
+    // births: so many a slot on average (more on the beat's half, more after a kick), the count seeded by the slot;
+    // the first drop of a slot keeps the seeds of the first build, so the middle of the knob looks as it did
+    for (const j of slots) spawn(rate / 8 * (j % 2 === 0 ? 1.3 : 0.7) + (j === slot ? rate * KICK * kicks : 0), rnd(j),
+      (i, born) => { const k = born ? (j * 37 + i) * 5 + 700001 : j * 5 + i; return [k, born ? k : j]; });
+    // a kick on a frame that crossed no eighth (an energy kick off the grid) still gets its extra births; never on a
+    // seek, which has just cleared them
+    if (kicks && !slots.length && !seek) { st.kn++; const kn = st.kn; spawn(rate * KICK * kicks, rnd(kn * 3 + 900001), i => { const k = (kn * 7 + i) * 5 + 1300001; return [k, k]; }); }
     const beatNow = !jump && prevB !== null && Math.floor(b) > Math.floor(prevB);
     const grow = DROP_GROW * (1 - 0.5 * h), out = [], again = [];
     for (const d of st.list) {
@@ -357,6 +353,14 @@ export function createDrips() {
     return out;
   }
   return { reset, step, get live() { return st.list.length; }, get made() { return st.n; } };
+}
+
+// where the shape's middle is in the frame, in frame widths (0 the middle), through the camera a step returns and as
+// the scene builds it (16:9); z its distance along the look. The jump checks (the test and the check script) use it.
+export function onScreen(F) {
+  const f = F.cam.look, r0 = norm3(cross3(f, [0, 1, 0])), u0 = cross3(r0, f), up = u0.map((v, i) => v * Math.cos(F.cam.roll) + r0[i] * Math.sin(F.cam.roll)), r = norm3(cross3(f, up));
+  const d = sub3(F.S.mid, F.cam.eye), z = dot3(d, f), k = Math.tan(F.cam.fov * Math.PI / 360);
+  return { x: dot3(d, r) / z / k / (16 / 9) / 2, y: dot3(d, up) / z / k / 2, z };
 }
 
 // ---------- the show: which shape, when; the skin; the jelly; the camera ----------
