@@ -16,9 +16,11 @@ const files = dir => fs.readdirSync(path.join(ROOT, dir)).filter(f => /\.(mjs|js
 // and can still join the test set (#555, qa/runner/test-set.mjs); no scene is named here
 const SCENE_CHECK = /^experiments\/\d\d-[\w-]+-check\.mjs$/;
 const sceneChecks = () => files('experiments').filter(f => SCENE_CHECK.test(f));
-const tools = [...files('tools'), ...files('qa'), ...files('qa/runner'), ...sceneChecks()]
+// and one level of folders under tools/ (a scene's factory and its tools, as tools/<folder>/; none named here)
+const toolDirs = () => fs.readdirSync(path.join(ROOT, 'tools'), { withFileTypes: true }).filter(d => d.isDirectory()).map(d => path.join('tools', d.name));
+const tools = [...files('tools'), ...toolDirs().flatMap(files), ...files('qa'), ...files('qa/runner'), ...sceneChecks()]
   .map(f => ({ f, s: fs.readFileSync(path.join(ROOT, f), 'utf8') }))
-  .filter(({ s }) => /--headless|chromium\.launch\(/.test(s) || viaLib(s));   // a Chrome of its own, through Playwright, or through tools/headless-lib.mjs
+  .filter(({ f, s }) => /--headless|chromium\.launch\(/.test(s) || viaLib(s, f));   // a Chrome of its own, through Playwright, or through tools/headless-lib.mjs
 const viaPlaywright = s => /from 'playwright'/.test(s);
 // tools/headless-lib.mjs starts the Chrome for the tools that import it (scene-stills, scene-strip): the exit and
 // signal handlers are the lib's, checked below as any spawner's, and installed by its launchChrome
@@ -28,11 +30,16 @@ const codeOf = s => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm
 // the one headless tool that asks for ?muted=1 today, on purpose: Riemann's canyon with the metronome not playing and
 // time frozen (its header). Found 24 Dec (#581's review); the user decides whether it moves to --mute-audio.
 const MUTED_KNOWN = { 'qa/canyon-closeup.mjs': 'frozen time, the metronome not playing' };
-function viaLib(s) { return /import \{[^}]*\blaunchChrome\b[^}]*\} from '(?:\.\/|\.\.\/tools\/)headless-lib\.mjs'/.test(s); }
+// imports launchChrome from tools/headless-lib.mjs, the path resolved from the file's own folder (f: repo-relative)
+function viaLib(s, f) {
+  return [...s.matchAll(/import \{([^}]*)\} from '([^']+)'/g)]
+    .some(m => /\blaunchChrome\b/.test(m[1]) && path.posix.normalize(path.posix.join(path.posix.dirname(f), m[2])) === 'tools/headless-lib.mjs');
+}
 
 test('headless Chrome tools: each one is found, closes its Chrome on every exit path, and never names port 8790', () => {
   const names = tools.map(t => t.f);
   for (const f of ['tools/headless-lib.mjs', 'tools/scene-stills.mjs', 'tools/scene-strip.mjs', 'tools/frame-time.mjs', 'qa/run.mjs', 'qa/check-shared.mjs', 'qa/runner/exp-run.mjs']) assert.ok(names.includes(f), `${f} starts a headless Chrome`);
+  assert.ok(toolDirs().length > 0 && names.some(n => /^tools\/[^/]+\/[^/]+$/.test(n)), 'tools in a folder under tools/ are found too');
   for (const { f, s } of tools) {
     // spawns one itself: --headless on a command line it spawns, not through Playwright (review #535: by any variable)
     if (/--headless/.test(s) && /\bspawn\(/.test(s) && !viaPlaywright(s) && /\.m?js$/.test(f)) {
@@ -42,7 +49,7 @@ test('headless Chrome tools: each one is found, closes its Chrome on every exit 
       const listed = [...s.matchAll(/for \(const (\w+) of \[([^\]]*)\]\) process\.on\(\1\b/g)].map(m => m[2]).join(' ');
       for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) assert.ok(s.includes(`process.on('${sig}'`) || listed.includes(`'${sig}'`), `${f}: a ${sig} handler closes it too`);
     }
-    if (viaLib(s)) assert.match(s, /\blaunchChrome\(/, `${f}: its Chrome comes from the lib's launchChrome, which installs the handlers`);
+    if (viaLib(s, f)) assert.match(s, /\blaunchChrome\(/, `${f}: its Chrome comes from the lib's launchChrome, which installs the handlers`);
     if (f.endsWith('.mjs') || f.endsWith('.js')) assert.doesNotMatch(s, /\b8790\b/, `${f}: a headless page never opens the show's port`);
   }
   // muted with Chrome's own --mute-audio, never the page's ?muted=1 (it silences the clock's drums for the scene too, so
@@ -64,8 +71,10 @@ test('headless Chrome tools: the scene-check patterns find what they should', ()
   for (const f of ['experiments/99-sample-check.mjs', 'experiments/12-a-check.mjs']) assert.ok(SCENE_CHECK.test(f), f);
   for (const f of ['experiments/99-sample.mjs', 'experiments/99-sample-math.mjs', 'experiments/check.mjs',
     'experiments/vendor/99-x-check.mjs', 'experiments/99-x-check.js', 'tools/99-x-check.mjs']) assert.ok(!SCENE_CHECK.test(f), f);
-  assert.ok(viaLib("import { launchChrome, x } from '../tools/headless-lib.mjs';"), 'a scene check through ../tools/');
-  assert.ok(viaLib("import { launchChrome } from './headless-lib.mjs';"), 'a tool beside the lib');
-  assert.ok(!viaLib("import { launchChrome } from '../headless-lib.mjs';"), 'no other path');
-  assert.ok(!viaLib("import { other } from '../tools/headless-lib.mjs';"), 'not without launchChrome');
+  assert.ok(viaLib("import { launchChrome, x } from '../tools/headless-lib.mjs';", 'experiments/99-x-check.mjs'), 'a scene check through ../tools/');
+  assert.ok(viaLib("import { launchChrome } from './headless-lib.mjs';", 'tools/x.mjs'), 'a tool beside the lib');
+  assert.ok(viaLib("import { launchChrome } from '../headless-lib.mjs';", 'tools/sub/x.mjs'), 'a tool in a folder under tools/');
+  assert.ok(!viaLib("import { launchChrome } from '../headless-lib.mjs';", 'tools/x.mjs'), 'no other path');
+  assert.ok(!viaLib("import { launchChrome } from '../headless-lib.mjs';", 'experiments/99-x-check.mjs'), 'no other path from a scene check');
+  assert.ok(!viaLib("import { other } from '../tools/headless-lib.mjs';", 'experiments/99-x-check.mjs'), 'not without launchChrome');
 });

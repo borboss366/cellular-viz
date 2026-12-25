@@ -80,14 +80,16 @@ test('42 cake glb: what #609 asks of the file: 16 closed wedges with their decor
   assert.ok((G.buffers || []).every(b => b.uri === undefined), 'everything inside the file');
 });
 
-test('42 cake glb: each wedge is closed (every edge of its triangles shared by exactly two)', () => {
+test('42 cake glb: every mesh is closed (every edge of its triangles shared by exactly two), so all draw single-sided', () => {
   // positions welded by value: the exporter splits a vertex where the normal or the uv changes
   const acc = i => { const a = G.accessors[i], v = G.bufferViews[a.bufferView], n = { SCALAR: 1, VEC2: 2, VEC3: 3 }[a.type];
     const off = (v.byteOffset || 0) + (a.byteOffset || 0), Ty = { 5126: Float32Array, 5123: Uint16Array, 5125: Uint32Array }[a.componentType];
     const stride = (v.byteStride || n * Ty.BYTES_PER_ELEMENT) / Ty.BYTES_PER_ELEMENT;
     const all = new Ty(bin.buffer.slice(bin.byteOffset + off, bin.byteOffset + off + (a.count - 1) * stride * Ty.BYTES_PER_ELEMENT + n * Ty.BYTES_PER_ELEMENT));
     return Array.from({ length: a.count }, (_, k) => Array.from(all.subarray(k * stride, k * stride + n))); };
-  for (const n of G.nodes.filter(n => /^wedge\d\d$/.test(n.name))) {
+  // the wedges, the rosette, the strawberry (its seeds and sepals each a closed solid), the plate
+  assert.equal(G.meshes.length, 19);
+  for (const n of G.nodes.filter((n, i) => n.mesh !== undefined && G.nodes.findIndex(x => x.mesh === n.mesh) === i)) {
     const ids = new Map(), edges = new Map();
     const id = p => { const k = p.map(x => Math.round(x * 1e5)).join(','); if (!ids.has(k)) ids.set(k, ids.size); return ids.get(k); };
     for (const p of G.meshes[n.mesh].primitives) {

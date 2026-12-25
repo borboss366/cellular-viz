@@ -21,13 +21,12 @@
 #
 # Frames: the geometry is written in three's frame (y up); V() turns it into Blender's (z up), and the glTF exporter's
 # +Y up turns it back, so a point (x, y, z) here is (x, y, z) in three.
-import bpy, bmesh, hashlib, json, math, os, struct, sys
+import bpy, bmesh, hashlib, json, math, os, struct, sys, tempfile
 from mathutils import Matrix, Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 OUT = os.path.join(REPO, 'experiments', 'assets', '42')
-TMP = os.environ.get('TMPDIR', '/tmp')
 
 R, H, ROUND, SKIN = 1.0, 0.9, 0.07, 0.045
 PHI0, W16 = -math.pi / 2, 2 * math.pi / 16
@@ -330,21 +329,38 @@ def berry_mesh(mi):
         vs = [bm.verts.new(V(*p)) for p in pts]
         for a, b, cc in [(0, 2, 4), (2, 1, 4), (1, 3, 4), (3, 0, 4), (2, 0, 5), (1, 2, 5), (3, 1, 5), (0, 3, 5)]:
             bm.faces.new([vs[a], vs[b], vs[cc]]).material_index = mi['seed']
-    # the leaf cap: six pointed sepals from the base, curling out and down onto the frosting, and a short stalk
+    # the leaf cap: six pointed sepals from the base, curling out and down onto the frosting. Each a closed thin solid
+    # (a top and an underside 0.004 apart, joined round the edge and meeting at the tip), so it is drawn single-sided
+    THICK = 0.004
     for s in range(6):
         ph = s * math.pi / 3 + 0.2
-        cols = []
-        for k in range(7):
+        side = Vector((-math.sin(ph), 0, math.cos(ph)))
+        top, bot = [], []
+        for k in range(6):
             t = k / 6
             reach = 0.02 + 0.11 * t
             yy = 0.02 + 0.026 * math.sin(math.pi * t * 0.8) - 0.012 * t * t   # clear of the frosting's bumps
-            half = 0.028 * math.sin(math.pi * min(1.0, t * 1.15 + 0.08)) * (1 - t) ** 0.3
+            half = 0.028 * math.sin(math.pi * (0.08 + 0.84 * t)) * (1 - t) ** 0.3   # above 0 up to the last row
             ctr = Vector((reach * math.cos(ph), yy, reach * math.sin(ph)))
-            side = Vector((-math.sin(ph), 0, math.cos(ph)))
-            cols.append([bm.verts.new(V(*(ctr + side * w + Vector((0, 0.003 * (1 - abs(w) / max(half, 1e-6)), 0))))) for w in (-half, 0.0, half)])
-        for k in range(6):
+            row = [ctr + side * w + Vector((0, 0.003 * (1 - abs(w) / half), 0)) for w in (-half, 0.0, half)]
+            top.append([bm.verts.new(V(*p)) for p in row])
+            bot.append([bm.verts.new(V(*(p - Vector((0, THICK, 0))))) for p in row])
+        t = 1.0
+        tip = bm.verts.new(V(*Vector(((0.02 + 0.11) * math.cos(ph), 0.02 + 0.026 * math.sin(math.pi * 0.8) - 0.012 - THICK / 2, (0.02 + 0.11) * math.sin(ph)))))
+        F = lambda vs: setattr(bm.faces.new(vs), 'material_index', mi['leaf'])
+        for k in range(5):
             for a in range(2):
-                bm.faces.new([cols[k][a], cols[k][a + 1], cols[k + 1][a + 1], cols[k + 1][a]]).material_index = mi['leaf']
+                F([top[k][a], top[k][a + 1], top[k + 1][a + 1], top[k + 1][a]])
+                F([bot[k][a], bot[k + 1][a], bot[k + 1][a + 1], bot[k][a + 1]])
+            F([top[k][0], top[k + 1][0], bot[k + 1][0], bot[k][0]])          # the two long edges
+            F([top[k][2], bot[k][2], bot[k + 1][2], top[k + 1][2]])
+        for a in range(2):                                                    # to the tip
+            F([top[5][a], top[5][a + 1], tip])
+            F([bot[5][a + 1], bot[5][a], tip])
+        F([top[5][0], tip, bot[5][0]])
+        F([top[5][2], bot[5][2], tip])
+        for a in range(2):                                                    # the base's end
+            F([top[0][a + 1], top[0][a], bot[0][a], bot[0][a + 1]])
     finish(bm, 50.0)
     return bm
 
@@ -520,7 +536,8 @@ def main():
         v = 0.45 + 0.55 * px[i]
         px[i] = px[i + 1] = px[i + 2] = v
     img.pixels = px
-    img.filepath_raw = os.path.join(TMP, 'cake-ao.png')
+    tmp = tempfile.TemporaryDirectory(prefix='42-cake-')   # the baked image's file, for the exporter; removed at the end
+    img.filepath_raw = os.path.join(tmp.name, 'cake-ao.png')
     img.file_format = 'PNG'
     img.save()
     link_bake(mats)
@@ -541,6 +558,7 @@ def main():
     with open(os.path.join(OUT, 'cake.json'), 'w') as f:
         json.dump(meta, f, indent=1, sort_keys=True)
         f.write('\n')
+    tmp.cleanup()
     print('CAKE', json.dumps({k: meta[k] for k in ('bytes', 'vertices', 'triangles', 'textures')}))
 
 

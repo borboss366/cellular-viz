@@ -3,7 +3,7 @@
 // scene.html?s=42-cake-three. Its adapter is the HOST export at the end; knobs, triggers and controls are 35's, so the
 // two cakes are played the same way.
 // three.js r187 (npm three@0.187.0), vendored flat in experiments/vendor/ (three.module.js + three.core.js, the MIT
-// licence as three.LICENSE): flat because the stage's server (qa/conduct-serve.mjs) serves one folder level only; no add-ons. The exception to the scene skill's "no library" is #551's, for this scene only.
+// licence as three.LICENSE): flat because the stage's server (qa/conduct-serve.mjs) serves one folder level only. One add-on, only on the ?cake=glb path: GLTFLoader with the two utils it imports (#609, below). The exception to the scene skill's "no library" is #551's, for this scene only.
 // The look is 35's (.claude/skills/webgl-scene/SKILL.md, section 1; from the user's cake video of 6-8 Dec):
 //   reference  a beige buttercream party cake on a dark plate, a bakery advert at night: frosting rosettes and four
 //              strawberries on top, two layers of strawberry jam and cream inside; with no knife it cracks itself to
@@ -37,7 +37,7 @@ import {
   BufferGeometry, Float32BufferAttribute, LatheGeometry, SphereGeometry, CylinderGeometry, CircleGeometry, PlaneGeometry, BoxGeometry,
   MeshPhysicalMaterial, MeshStandardMaterial, MeshLambertMaterial, MeshBasicMaterial, SpriteMaterial,
   DirectionalLight, HemisphereLight, Fog, PMREMGenerator, DataTexture, Color, Vector2, Matrix4, Quaternion, Vector3,
-  ACESFilmicToneMapping, SRGBColorSpace, PCFShadowMap, UnsignedByteType, AdditiveBlending, DoubleSide, BackSide,
+  ACESFilmicToneMapping, SRGBColorSpace, PCFShadowMap, UnsignedByteType, AdditiveBlending, DoubleSide, FrontSide, BackSide,
   RGBAFormat, LinearFilter, NoColorSpace, REVISION,
 } from './vendor/three.module.js';
 import { trackGL, makeTargets, floatTargets, finalPass, compileGuard, HASH12, DITHER } from './host/three-kit.js';
@@ -173,6 +173,23 @@ export async function loadCakeGlb(url = GLB_URL) {
   const { GLTFLoader } = await import('./vendor/GLTFLoader.js');
   return new GLTFLoader().loadAsync(url);
 }
+// every texture a material holds (map, normalMap, ...)
+const texturesOf = m => Object.values(m).filter(v => v && v.isTexture);
+// an ImageBitmap is freed only by close(); anything else with a close() is closed the same way
+const closeImage = img => { if (img && typeof img.close === 'function') { img.close(); return 1; } return 0; };
+// a loaded file never placed in the scene (a dispose or a new init while it loaded, or a file attachGlb refused): its
+// geometries, materials and textures disposed, its bitmaps closed. -> the number of bitmaps closed
+export function freeCakeGlb(gltf) {
+  const geos = new Set(), mats = new Set(), texs = new Set(), imgs = new Set();
+  gltf.scene.traverse(o => { if (!o.isMesh) return; geos.add(o.geometry); for (const m of [].concat(o.material)) mats.add(m); });
+  for (const m of mats) for (const t of texturesOf(m)) { texs.add(t); if (t.image) imgs.add(t.image); }
+  for (const g of geos) g.dispose();
+  for (const m of mats) m.dispose();
+  for (const t of texs) t.dispose();
+  let n = 0;
+  for (const i of imgs) n += closeImage(i);
+  return n;
+}
 // the file's 16 wedges (wedge00..15, wedge j on 16th j, its rosette and strawberry its children) into every stage's
 // pieces as 42's ownerOf groups them, and its plate. The surfaces are 42's materials, matched by the file's material
 // names, each with the file's baked shading (one 1024 px texture of soft occlusion, linear) as its map
@@ -184,11 +201,12 @@ function attachGlb(B, gltf) {
   if (ao) { ao.colorSpace = NoColorSpace; B.own.texs.push(ao); }
   const { frost, jamM, berryM } = B.mats, map = m => { m.map = ao; m.needsUpdate = true; return m; };
   const mats = {
-    frost: map(frost), jam: map(jamM), berry: map(berryM),
+    // the file's frosting is closed and wound outward: single-sided (42's own open lathe shells keep DoubleSide)
+    frost: map(Object.assign(frost, { side: FrontSide })), jam: map(jamM), berry: map(berryM),
     sponge: map(Mt(new MeshStandardMaterial({ color: new Color(HEX.sponge), roughness: 0.85 }))),
     cream: map(Mt(new MeshStandardMaterial({ color: new Color(HEX.cream), roughness: 0.85 }))),
     seed: map(Mt(new MeshStandardMaterial({ color: new Color(GLB_MATS.seed), roughness: 0.5 }))),
-    leaf: map(Mt(new MeshStandardMaterial({ color: new Color(GLB_MATS.leaf), roughness: 0.6, side: DoubleSide }))),
+    leaf: map(Mt(new MeshStandardMaterial({ color: new Color(GLB_MATS.leaf), roughness: 0.6 }))),   // the sepals are closed solids: single-sided
     plate: Mt(new MeshPhysicalMaterial({ color: new Color(HEX.plate), roughness: 0.28, clearcoat: 0.8, clearcoatRoughness: 0.12 })),
   };
   const fileMats = new Set(), geos = new Set();
@@ -201,6 +219,9 @@ function attachGlb(B, gltf) {
     for (let p = o; p; p = p.parent) if (/^(rosette|berry)/.test(p.name)) deco = true;
     o.castShadow = true; o.receiveShadow = !deco;   // as 42's own: the decorations cast, the pieces cast and receive
   });
+  // the file's textures (several entries may share one ImageBitmap): disposed and their bitmaps closed in teardown,
+  // since three's dispose does not close an ImageBitmap (GLTFLoader's own note)
+  for (const m of fileMats) for (const t of texturesOf(m)) { if (!B.own.texs.includes(t)) B.own.texs.push(t); if (t.image) B.own.bitmaps.add(t.image); }
   for (const m of fileMats) if (!Object.values(mats).includes(m)) m.dispose();
   for (const g of geos) G(g);
   const wedges = Array.from({ length: 16 }, (_, j) => root.getObjectByName(`wedge${String(j).padStart(2, '0')}`));
@@ -251,7 +272,8 @@ void main() {
 // the GL tracker (frees what renderer.dispose() leaves on the context): host/three-kit.js
 export { trackGL };
 
-export function createScene() {
+// loadGlb: how ?cake=glb gets its file (loadCakeGlb; a test passes its own)
+export function createScene({ loadGlb = loadCakeGlb } = {}) {
   let model = null;   // ?cake=glb: { kind, state, loadMs, readyMs, error }, for the gates (qa.metrics.model)
   let gl = null, R3 = null, W = 0, H_ = 0, scale = 1, target = null, targetScale = 0, floatOk = false, ready = false, readyAt = null, built = null, frames = 0, failed = null, tracked = null, leftAtDispose = 0;
   const guard = compileGuard();
@@ -260,7 +282,7 @@ export function createScene() {
 
   function build(seed, glb = false) {
     const scene = new Scene(), camera = new PerspectiveCamera(30, 16 / 9, 0.1, 60);
-    const own = { geos: [], mats: [], texs: [] };
+    const own = { geos: [], mats: [], texs: [], bitmaps: new Set() };
     const G = g => (own.geos.push(g), g), Mt = m => (own.mats.push(m), m);
     // materials: the buttercream soft with a sheen that catches the rim light; the jam and the berries glossy
     const frost = Mt(new MeshPhysicalMaterial({ color: new Color(HEX.frost), roughness: 0.62, sheen: 0.25, sheenRoughness: 0.5, sheenColor: new Color('#ff4d9e'), side: DoubleSide }));
@@ -390,9 +412,10 @@ export function createScene() {
     // while 42's own cake compiles. A file that does not load: 42's own cake stands in, and model.state says so
     const B = built, t0 = performance.now(), ms = () => Math.round(performance.now() - t0);
     model = { kind: 'glb', state: 'loading', loadMs: null, readyMs: null, error: null };
-    const loaded = loadCakeGlb().then(gltf => {
-      if (built !== B) throw new Error('stale');
-      attachGlb(B, gltf); model.loadMs = ms(); model.state = 'compiling';
+    const loaded = loadGlb().then(gltf => {
+      if (built !== B) { freeCakeGlb(gltf); throw new Error('stale'); }   // disposed while it loaded: nothing kept
+      try { attachGlb(B, gltf); } catch (e) { freeCakeGlb(gltf); throw e; }
+      model.loadMs = ms(); model.state = 'compiling';
     }, e => {
       if (built !== B) throw new Error('stale');
       model.error = String(e && e.message || e); model.loadMs = ms(); model.state = 'stand-in';
@@ -491,6 +514,7 @@ export function createScene() {
       for (const g of B.own.geos) g.dispose();
       for (const m of B.own.mats) m.dispose();
       for (const t of B.own.texs) t.dispose();
+      for (const i of B.own.bitmaps) closeImage(i);
       B.envRT.dispose(); B.crumbs.dispose();
       for (const l of [B.key, B.rim, B.fill]) l.dispose();   // the shadow map's target
     }

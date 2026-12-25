@@ -19,7 +19,8 @@
 // target's blur.
 // In the tool's own muted headless Chrome over this checkout's experiments/ (tools/headless-lib.mjs: never the show's
 // port, never ?muted=1, closed on every exit path). Needs ffmpeg with libx264 for the clips.
-// Exit 0 when every frame was taken; 1 on a page error, a black frame or a frame off its beat; 2 on bad arguments.
+// Exit 0 when every frame was taken; 1 on a page error, a black frame, a frame off its beat, or a Blender row whose
+// file is not drawn (__qa.cake.model.state not 'ready': 42's own cake standing in); 2 on bad arguments.
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -102,6 +103,12 @@ async function runCake(chrome, srv, cake, thrown, { full = false } = {}) {
     if (st.max <= BLACK_MAX_LUMA) { fail(`${cake.label}: black for ${READY_TIMEOUT_MS} ms`); return out; }
     for (let n = 0, prev = st.mean; n < 600; n += 15) { st = await page.evaluate(STEP(15)); if (st.mean <= prev * 1.02 + 0.5) break; prev = st.mean; }
     out.model = await page.evaluate(`(window.__qa.cake && window.__qa.cake.model) || null`);
+    // a Blender row that is not the file (42's own cake standing in, or still loading) would put the code-built cake in
+    // its place: a false comparison, so a failure with the reason, and no frames from it
+    if (cake.query.cake === 'glb' && !(out.model && out.model.state === 'ready')) {
+      fail(`${cake.label}: the file is not drawn (model ${JSON.stringify(out.model)}): the strip would show 42's own cake in its row`);
+      return out;
+    }
     const goTo = async target => {
       for (let i = 0; i < 4; i++) { const n = framesTo(st.beats, target); if (n === null) break; if (n === 0 && !missed(st.beats, target)) return; st = await page.evaluate(STEP(Math.max(1, n))); }
       if (missed(st.beats, target)) fail(`${cake.label}: at beats ${st.beats}, not on ${target}`);
@@ -128,6 +135,8 @@ async function runCake(chrome, srv, cake, thrown, { full = false } = {}) {
     if (errs.length) fail(`${cake.label}: page error: ${errs.join(' | ').slice(0, 400)}`);
     console.log(`${cake.label}${full ? ' (full scale)' : ''}: ${Object.keys(out.shots).length} stills${clips ? ', clip frames' : ''}${out.model ? ` · model ${JSON.stringify(out.model)}` : ''}`);
   } finally { await page.close(); }
+  if (clips && !fs.existsSync(clipDir)) return out;
+  if (clips && !fs.readdirSync(clipDir).length) { fs.rmSync(clipDir, { recursive: true, force: true }); return out; }   // no frames: no clip
   if (clips) {
     const mp4 = path.join(OUT, `${cake.id}.mp4`);
     execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-framerate', String(CLIP.fps), '-i', path.join(clipDir, '%04d.jpg'),

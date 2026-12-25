@@ -1,7 +1,7 @@
 {
  "animations": 0,
  "blender": "5.3.1",
- "bytes": 1474756,
+ "bytes": 1495476,
  "materials": [
   "berry",
   "cream",
@@ -69,10 +69,10 @@
   ]
  },
  "script": "tools/blender/42-cake.py",
- "scriptSha256": "a456d712c88fc7b85c21ec0003f024ed5ce91530888638565f775eac62deb739",
+ "scriptSha256": "7321aefd3974328fea8842bef73544d12e62e564bf0b42f553251e7dfd240e21",
  "textures": [
   {
-   "bytes": 47823,
+   "bytes": 57162,
    "mime": "image/jpeg",
    "size": [
     1024,
@@ -80,6 +80,6 @@
    ]
   }
  ],
- "triangles": 51838,
- "vertices": 35322
+ "triangles": 52150,
+ "vertices": 35619
 }
