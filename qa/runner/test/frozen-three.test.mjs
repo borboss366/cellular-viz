@@ -75,8 +75,9 @@ function activeOf(vs, fs) {
       } else if (GL_TYPE[type] && !seen.has(name)) { seen.add(name); uniforms.push({ name: size === null ? name : `${name}[0]`, type: GL_TYPE[type], size: size ?? 1 }); }
     };
     for (const m of text.matchAll(new RegExp(`\\buniform\\s+${PREC}(\\w+)\\s+([^;{]+);`, 'g'))) for (const d of m[2].split(',')) { const x = decl(d); if (x) add(m[1], x.name, x.size); }
-    if (src === vs) for (const m of text.matchAll(new RegExp(`^\\s*(?:in|attribute)\\s+${PREC}(\\w+)\\s+(\\w+)\\s*;`, 'gm'))) {
-      if (GL_TYPE[m[1]]) attributes.push({ name: m[2], type: GL_TYPE[m[1]], size: 1 });
+    // one declaration may name several attributes, as 43's droplets do (attribute vec4 iA, iB, iC, iD;): each one counts
+    if (src === vs) for (const m of text.matchAll(new RegExp(`^\\s*(?:in|attribute)\\s+${PREC}(\\w+)\\s+([^;]+);`, 'gm'))) {
+      if (GL_TYPE[m[1]]) for (const d of m[2].split(',')) { const x = decl(d); if (x) attributes.push({ name: x.name, type: GL_TYPE[m[1]], size: 1 }); }
     }
   }
   return { uniforms, attributes };
