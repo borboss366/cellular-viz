@@ -41,7 +41,9 @@ export const THREE_REVISION = '187';
 export const intensityOf = M.intensityOf;
 
 const L = { CAKE: 0, ROOM: 1, DRIP: 2 };
-const PASSES = [L.ROOM, L.CAKE, L.DRIP];
+// Draw opaque L.DRIP (crown curtain drips) BEFORE L.CAKE so L.CAKE's transparent additive candle halos (sorted last
+// within L.CAKE with depthWrite: false) blend cleanly over crown drips behind them instead of being overwritten.
+const PASSES = [L.ROOM, L.DRIP, L.CAKE];
 
 // ---------------------------------------------------------------- outward-wound single-sided geometries
 function pedestalGeometry() {
@@ -441,7 +443,7 @@ export function createScene() {
     scene.add(stand);
 
     // Three carousel tiers + ornaments
-    const tierGroups = [], glazeDripMeshes = [], candleObjs = new Array(M.N_CANDLES);
+    const tierGroups = [], candleObjs = new Array(M.N_CANDLES);
     const makeCandle = (isCrown, idx) => {
       const cg = new Group();
       const h = isCrown ? 0.27 : 0.21;
@@ -487,8 +489,8 @@ export function createScene() {
       const glazeParts = glazeDripGeometry(i, seed);
       const glazeCap = new Mesh(keep(glazeParts.cap), glazeMat);
       const glazeDrip = new Mesh(keep(glazeParts.drips), glazeMat);
-      glazeDrip.layers.set(i === 2 ? L.DRIP : L.CAKE);
-      glazeDripMeshes.push(glazeDrip);
+      // Set once in build: the 4-beat candle relay lives on CROWN_TIER (2), so its curtain drips sit on L.DRIP
+      if (i === M.CROWN_TIER) glazeDrip.layers.set(L.DRIP);
       // Continuous spun-gold & dark-cocoa piping trim around each tier's base bevel (no z-fighting against flutes)
       const trimCocoa = new Mesh(keep(new TorusGeometry(T.r * 1.012, 0.014, 12, 72)), glazeMat);
       trimCocoa.rotation.x = Math.PI / 2; trimCocoa.position.y = 0.022;
@@ -706,7 +708,7 @@ export function createScene() {
     return {
       own, scene, camera, cam2, down, up, fin,
       mats: { creamMat, glazeMat, cherryMat, cherryCoreMat, pistachioMat, goldMat, standMat, sparkMat, tableMat },
-      tierGroups, glazeDripMeshes, candleObjs, cores, satellites, sparks, alcoveU,
+      tierGroups, candleObjs, cores, satellites, sparks, alcoveU,
       lights: { key, rim, dripRim, fill, candlePt, hemi },
     };
   }
@@ -877,16 +879,11 @@ export function createScene() {
     B.camera.position.set(eye[0], eye[1], eye[2]);
     B.camera.lookAt(0, ty, 0);
 
-    for (let i = 0; i < B.glazeDripMeshes.length; i++) {
-      B.glazeDripMeshes[i].layers.set(i === S.litTier ? L.DRIP : L.CAKE);
-    }
-
     const Lts = B.lights;
-    const litTier = S.litTier ?? 2;
-    const litDripY = S.tiers[litTier].y + M.TIERS[litTier].h * 0.65;
+    const crownDripY = S.tiers[M.CROWN_TIER].y + M.TIERS[M.CROWN_TIER].h * 0.65;
     aim(Lts.key, az - 0.82, 0.88, 9, ty * 0.85);
     aim(Lts.rim, az + Math.PI + 0.28, 0.28, 9, ty);
-    aim(Lts.dripRim, az + Math.PI + 0.28, 0.08, 9, litDripY);
+    aim(Lts.dripRim, az + Math.PI + 0.28, 0.08, 9, crownDripY);
     aim(Lts.fill, az + 1.30, 0.16, 9, ty * 0.8);
     setLin(Lts.key.color, pal.key);
     setLin(Lts.rim.color, pal.rim);
@@ -1036,7 +1033,7 @@ export const HOST = {
       return {
         act: m.act, phase: m.phase, w: m.w, open: m.open, lift: m.lift, spin: m.spin,
         acts: m.acts, kicks: m.kicks, kicksFromEnergy: m.kicksFromEnergy,
-        chimes: m.chimes, sparks: m.sparks, beatSlot: m.beatSlot, litTier: m.litTier,
+        chimes: m.chimes, sparks: m.sparks, beatSlot: m.beatSlot,
         liftPeak: m.liftPeak, bouncePeak: m.bouncePeak, nodPeak: m.nodPeak,
         squashMin: m.squashMin, flamePeak: m.flamePeak,
         maxMove: m.maxMove, maxMoveAt: m.maxMoveAt, rim: m.rim,

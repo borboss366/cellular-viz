@@ -381,9 +381,12 @@ test('48 review 1 picks (#612): kick drives ratchet & nod (0 without kicks or at
     prevSp = sp;
   }
 
-  // 3. Steady whole-cake rim: Lts.rim is fixed at 2.40 while only L.DRIP's dripRim pulses with F.rim
+  // 3. Steady whole-cake rim & pass order (review 2 #612): Lts.rim is fixed at 2.40 while only L.DRIP's dripRim pulses,
+  //    and opaque L.DRIP draws before L.CAKE so transparent additive candle halos on L.CAKE never get painted over by drips
   assert.match(SCENE, /Lts\.rim\.intensity\s*=\s*2\.40\s*;/);
   assert.match(SCENE, /Lts\.dripRim\.intensity\s*=\s*2\.20\s*\*\s*F\.rim\s*;/);
+  assert.match(SCENE, /const PASSES\s*=\s*\[L\.ROOM,\s*L\.DRIP,\s*L\.CAKE\]\s*;/);
+  assert.equal(M.nodScaleOf(M.CROWN_TIER), 0.45 + 0.32 * M.CROWN_TIER);
 
   // 4. Lens clearance (#612 qa-ready t=80.43s fix): across 320 beats + forceDrops + spark bursts, no visible mote/spark
   //    comes near the lens or exceeds 8 px radius on check-shared's 640x360 analysis buffer

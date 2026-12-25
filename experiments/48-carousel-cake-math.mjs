@@ -48,9 +48,11 @@ export const STACK_Y = (() => {
   return out;
 })();
 
+export const CROWN_TIER = 2;    // crown tier whose 4 cardinal candles run the bar relay and whose drips catch the kick rim glint
 export const N_CANDLES = 8;     // 0..3 crown cardinals (beats 1..4), 4..7 middle-terrace intercardinals
 export const N_SATELLITES = 4;  // 4 cherry-on-macaron medallions on the middle terrace that lift into orbit
 export const N_SPARKS = 56;     // 40 ambient gold-leaf room motes across 16:9 + 16 rising candle/burst sparks
+export const nodScaleOf = i => 0.45 + 0.32 * i;
 
 // How far below the top shoulder (0..tier.h) the mirror-glaze curtain hangs at angle a around tier idx.
 // Strictly periodic in 2*pi and deterministic from seed.
@@ -225,7 +227,7 @@ export function stateAt(b, {
     const rotY = seedPhase + turns + T.dir * ratchetAngle * (0.8 + 0.3 * i);
 
     // Kick-driven quadrant waltz-nod + Act-2 gimballed orrery waltz
-    const nodScale = 0.45 + 0.32 * i;
+    const nodScale = nodScaleOf(i);
     const waltzA = (2 * Math.PI * cb / 8) + i * 2.1;
     const waltzTilt = waltz * 0.13 * (0.4 + 0.35 * i) * Math.min(1.2, 0.35 + open);
     const tiltX = nodX * nodScale + waltzTilt * Math.cos(waltzA);
@@ -273,7 +275,7 @@ export function stateAt(b, {
     satellites.push({ a: orbitA, r: rad, y, tilt: satLift * 0.25 * Math.sin(b * 1.5 + s) });
   }
 
-  return { cb, act: actAt(cb), open, waltz, crown, beatSlot: Math.floor(((b % 4) + 4) % 4), litTier: 2, litCandle, tiers, candles, satellites };
+  return { cb, act: actAt(cb), open, waltz, crown, beatSlot: Math.floor(((b % 4) + 4) % 4), litCandle, tiers, candles, satellites };
 }
 
 // ---------------------------------------------------------------- sparks & drifting gold-leaf motes
@@ -519,10 +521,10 @@ export function createStepper() {
     });
 
     st.acts[S.act] = (st.acts[S.act] || 0) + 1;
-    const topLift = S.tiers[2].y - STACK_Y[2];
+    const topLift = S.tiers[CROWN_TIER].y - STACK_Y[CROWN_TIER];
     st.liftPeak = Math.max(st.liftPeak, topLift);
-    st.bouncePeak = Math.max(st.bouncePeak, Math.abs(S.tiers[2].bounceY));
-    st.nodPeak = Math.max(st.nodPeak, (0.45 + 0.32 * 2) * Math.hypot(nodX, nodZ));
+    st.bouncePeak = Math.max(st.bouncePeak, Math.abs(S.tiers[CROWN_TIER].bounceY));
+    st.nodPeak = Math.max(st.nodPeak, nodScaleOf(CROWN_TIER) * Math.hypot(nodX, nodZ));
     for (const tr of S.tiers) st.squashMin = Math.min(st.squashMin, tr.sy);
     for (const cd of S.candles) st.flamePeak = Math.max(st.flamePeak, cd.height);
 
@@ -549,7 +551,7 @@ export function createStepper() {
       metrics: {
         act: st.act, phase: S.act, w, open: S.open, lift: liftVal, spin: spinTarget,
         acts: { ...st.acts }, kicks: st.kicks, kicksFromEnergy: st.kicksFromEnergy,
-        chimes: st.chimes, sparks: st.sparks, beatSlot: S.beatSlot, litTier: S.litTier,
+        chimes: st.chimes, sparks: st.sparks, beatSlot: S.beatSlot,
         liftPeak: st.liftPeak, bouncePeak: st.bouncePeak, nodPeak: st.nodPeak,
         squashMin: st.squashMin, flamePeak: st.flamePeak,
         maxMove: st.maxMove, maxMoveAt: st.maxMoveAt, rim,
