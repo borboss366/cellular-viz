@@ -82,7 +82,7 @@ function activeOf(vs, fs) {
 }
 
 // a recording stand-in WebGL2 context, as cake42.test.mjs's, that also writes down every call: GL objects by their kind
-// and a number in the order made, typed arrays as plain arrays (frozen-lib rounds the numbers to float32)
+// and a number in the order made, typed arrays as plain arrays, numbers under 1e-9 as 0 (frozen-lib rounds the rest to float32)
 function recGL(size, { fbStatus = () => 36053 } = {}) {
   const canvas = { width: size[0], height: size[1], style: {}, addEventListener() {}, removeEventListener() {} };
   const P = { VERSION: 'WebGL 2.0 (stand-in)', SHADING_LANGUAGE_VERSION: 'WebGL GLSL ES 3.00', MAX_TEXTURE_IMAGE_UNITS: 16, MAX_VERTEX_TEXTURE_IMAGE_UNITS: 16,
@@ -101,7 +101,11 @@ function recGL(size, { fbStatus = () => 36053 } = {}) {
   };
   let n = 1, made = 0, fbCalls = 0, cur = [];
   const frames = [cur];
-  const arg = a => (a && typeof a === 'object' ? ('__gl' in a ? a.__gl : ArrayBuffer.isView(a) ? Array.from(a) : Array.isArray(a) ? a.map(arg) : '[object]') : a);
+  // a number under 1e-9 in size is written as 0: three's matrices hold cancellation noise where the value is 0 (an
+  // element of directionalShadowMatrix is 9e-18 on arm64 and 5e-18 on x86_64, since V8's Math.sin, cos, pow give
+  // last-bit different answers on the two CPUs), noise that rounding to float32 keeps; GL sees no difference there
+  const num = x => (typeof x === 'number' && Math.abs(x) < 1e-9 ? 0 : x);
+  const arg = a => (a && typeof a === 'object' ? ('__gl' in a ? a.__gl : ArrayBuffer.isView(a) ? Array.from(a, num) : Array.isArray(a) ? a.map(arg) : '[object]') : num(a));
   const rec = (k, a, f) => { cur.push([k, ...a.map(arg)]); return f(); };
   const fns = {};
   const gl = new Proxy({}, {
