@@ -819,7 +819,7 @@ export const HOST = {
   hud: (m, v) => ` · drops ${m.drops} · part ${(m.part ?? 0).toFixed(2)} · beat ${(m.w ?? 0).toFixed(2)}`,
   qa: ({ S, params, state }) => ({
     get tiger() {
-      return { ...(S.metrics || {}), ...(S.view || {}), knobs: { beat: params.beatKnob, density: params.densityKnob, wind: params.windKnob, rain: params.rainKnob }, controls: state.ctlNow };
+      return { ...(S.metrics || {}), ...(S.view || {}), presses: (S.triggerLog || []).length, frames: S.frames, knobs: { beat: params.beatKnob, density: params.densityKnob, wind: params.windKnob, rain: params.rainKnob }, controls: state.ctlNow };
     },
   }),
 };
