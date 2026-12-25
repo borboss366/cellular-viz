@@ -55,6 +55,7 @@ const GL_TYPE = { float: 0x1406, vec2: 0x8B50, vec3: 0x8B51, vec4: 0x8B52, int: 
   mat2: 0x8B5A, mat3: 0x8B5B, mat4: 0x8B5C, sampler2D: 0x8B5E, sampler3D: 0x8B5F, samplerCube: 0x8B60, sampler2DShadow: 0x8B62,
   sampler2DArray: 0x8DC1, sampler2DArrayShadow: 0x8DC4, samplerCubeShadow: 0x8DC5, isampler2D: 0x8DCA, isampler3D: 0x8DCB,
   isamplerCube: 0x8DCC, isampler2DArray: 0x8DCF, usampler2D: 0x8DD2, usampler3D: 0x8DD3, usamplerCube: 0x8DD4, usampler2DArray: 0x8DD7 };
+const SLOTS = { [GL_TYPE.mat2]: 2, [GL_TYPE.mat3]: 3, [GL_TYPE.mat4]: 4 };   // vertex attribute slots a matrix takes
 const PREC = '(?:(?:highp|mediump|lowp)\\s+)?';
 // { uniforms: [{ name, type, size }], attributes: [...] } of a program from its shaders' sources, in declaration order
 function activeOf(vs, fs) {
@@ -118,7 +119,10 @@ function recGL(size, { fbStatus = () => 36053 } = {}) {
         if (k === 'getActiveUniform') return activeFor(a[0]).uniforms[a[1]] || null;
         if (k === 'getActiveAttrib') return activeFor(a[0]).attributes[a[1]] || null;
         if (k === 'getUniformLocation') return { __gl: `Location(${a[0].__gl} ${a[1]})` };
-        if (k === 'getAttribLocation') { const i = activeFor(a[0]).attributes.findIndex(x => x.name === a[1]); return i; }
+        if (k === 'getAttribLocation') {   // as GL places them: a matN takes N slots (instanceMatrix 4), the next one after it
+          const at = activeFor(a[0]).attributes, i = at.findIndex(x => x.name === a[1]);
+          return i < 0 ? -1 : at.slice(0, i).reduce((n, x) => n + (SLOTS[x.type] || 1), 0);
+        }
         if (k === 'getParameter') { const name = Object.keys(ids).find(x => ids[x] === a[0]); return name in P ? P[name] : 0; }
         if (k === 'getContextAttributes') return { alpha: false, antialias: false, depth: true, stencil: false, premultipliedAlpha: true };
         if (k === 'getShaderPrecisionFormat') return { precision: 23, rangeMin: 127, rangeMax: 127 };

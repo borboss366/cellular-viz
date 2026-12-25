@@ -5,10 +5,10 @@
   "recordedAt": "5e39d86ee088399ee27627a8c70d08ce047c545b",
   "cases": {
     "default": {
-      "calls": 9412,
+      "calls": 9408,
       "parts": {"compiled":"b5bea41b6c623f7c","press1":"b5bea41b6c623f7c","press2":"b5bea41b6c623f7c","press3":"b5bea41b6c623f7c","scale":"6b86b273ff34fce1","view":"b584f50ea01288d2","metrics":"0db20517b68c5e49","glLive":"0e17daca5f3e175f","leftAtDispose":"74234e98afe7498f","glLiveAfter":"5feceb66ffc86f38"},
       "frames": [
-        "33287c07d687dad5", "d28a65105c7c46b8", "e623b2542baa8438", "f99fe07d0f1b9da5", "95e8e898d0e39e15", "e2816bbdbc34d73c", "62c16889924a00fa", "8fe900dcdc81c463",
+        "33287c07d687dad5", "c8f71b16c62750fd", "e623b2542baa8438", "f99fe07d0f1b9da5", "95e8e898d0e39e15", "e2816bbdbc34d73c", "62c16889924a00fa", "8fe900dcdc81c463",
         "2c558685a866a4d6", "394bae3bdba5143c", "c2db41bf181b8d59", "6fa4b18a83c1370a", "4609b9a57e00ffab", "eb1ed4da45705d6b", "7ceed48788417d06", "522b260267edd755",
         "d50bba0fab2321f3", "14da49e7c9c9ea0c", "4103da22cbbc00f7", "ad999f389465e3d2", "6d1622128ed9ad92", "f697f546cfa311e8", "89996c82d0639361", "42423bf30b7940cf",
         "cff8b4eadec4083d", "cf136e4860a9f6c3", "28ffa9bd11a5a4ea", "cd49ca51fabc843d", "fb167213bf792b48", "87d10df403035f69", "c6973ce7a083196d", "4f53cda18c2baa0c",
@@ -19,7 +19,7 @@
         "3dff3c2d36de7e9c", "70a20a8a9669faf3", "5b0c9a714d168eac", "ff2b83d6506402cf", "e656dac2933d9e5a", "402150ad7feec81f", "611aa2154e3bdffe", "ca729f4805abac50",
         "2d7925f062afb800", "4f53cda18c2baa0c", "53b4f698fa400409", "57c9b4c165e09352", "11729dfebbf28e33", "0d87e84c4ff845d4", "22e0983119250d5b", "215e6ee9ea708930",
         "fde1109a656f8345", "b936391c9f5aaa64", "92448804a5ffd04c", "6c77cdf898b9f2be", "8d1650e1a07e3359", "67709624e30e19c5", "35b5144dcabebf8a", "46f379d63bdbfd88",
-        "fea5e87418f3ea86", "aa415f3230c45afa", "b5b51d3768814d98", "6e7afb860a6e2d9a", "f47ba8baeb47ea16", "cbcda30b96df7ded", "a12444599554b223", "8dbb98cd397ea4a5",
+        "fea5e87418f3ea86", "aa415f3230c45afa", "b5b51d3768814d98", "6e7afb860a6e2d9a", "f47ba8baeb47ea16", "cbcda30b96df7ded", "a12444599554b223", "ee269128eb244ebc",
         "a6d2ec7d6303c7a5", "2cd5d5f7527f7735", "07bd74be5b40e1ed", "625ea2a8148ba9de", "b4a1b0fce364434c", "a72410c660e7bae8", "3ee3deded1c067ac", "be2ff1d748993179",
         "61419976720fc649", "c49aa39a6bfa625a", "bec772f47c0449de", "d9457a0de9073562", "66e47d515c939f9b", "c52d03b093058fcb", "7ad092175b730828", "184b9e5932b0df4d",
         "05ed0895bcdd4fc2", "5a446b75281ba0bb", "7e2592568b97063c", "df59faf2fb7cf9b4", "10bab9bd18277c55", "861dcd8dcd9ce4b7", "0f88580d39485600", "5f78f558b5bbaf45",
@@ -27,15 +27,15 @@
         "5281f5c0855e153b", "6c58cea86d9b3443", "03e4d7bc8a3cad7c", "1e9586d8e20dee60", "cfe2ecec5499e139", "6cb82e43a431ef3e", "2c1c8212aa8bfa1b", "1d6af5315c89a4ab",
         "3f611c5ec6534696", "3f8ac9d1710cc153", "bab66a92466b3007", "9bd1df181c478547", "29bd536327e5836b", "411dec165a3b0b5f", "1f1edf4ebc83563a", "d2e28f6c40f12485",
         "f951e6d61fec3eea", "a79ddec2bf08507f", "441e175ae3839644", "df4cae71cc95f049", "89f4b93d6983dbc7", "ee255488fe8df5cc", "ad272264644b9252", "2f52c6f742301d6b",
-        "ca46f3930c2a825d", "5c9f6dcb116e57fc", "c176c2ab0adfbef8", "a17a7b1b59ac1207", "4e093a2f6163173c", "4d5ba1a8bca7e8f7", "4fd664a972fe48f4", "55dbaa89fc97d238",
+        "ca46f3930c2a825d", "5c9f6dcb116e57fc", "c176c2ab0adfbef8", "a17a7b1b59ac1207", "35f96699944aa27c", "4d5ba1a8bca7e8f7", "4fd664a972fe48f4", "55dbaa89fc97d238",
         "e1f7b3522afbdd54", "987ff93e95ea4d85", "3a3a857ced20acc0", "5001120cfeaa1f9b", "c5b89198c32a50a7", "d24714e46840d112", "23f9effd6a64e201"
       ]
     },
     "fallback-8bit": {
-      "calls": 6236,
+      "calls": 6234,
       "parts": {"compiled":"b5bea41b6c623f7c","press1":"b5bea41b6c623f7c","press2":"b5bea41b6c623f7c","press3":"b5bea41b6c623f7c","scale":"6b86b273ff34fce1","view":"2c3fca28faa7afdf","metrics":"90f57217e5cdc5ba","glLive":"0e17daca5f3e175f","leftAtDispose":"74234e98afe7498f","glLiveAfter":"5feceb66ffc86f38"},
       "frames": [
-        "1e2ee81ba1f46b11", "b620d3869c8abc43", "7482cf3a8ef92888", "1ecea16a87d39492", "78ed7b3d1dfc29eb", "7e632e479693a731", "e0bc4e95594d0bce", "8a81744a48bdb27e",
+        "1e2ee81ba1f46b11", "b9c2b6c6c0bdcf33", "7482cf3a8ef92888", "1ecea16a87d39492", "78ed7b3d1dfc29eb", "7e632e479693a731", "e0bc4e95594d0bce", "8a81744a48bdb27e",
         "c3dce6525689d1e5", "8cc750ac72327630", "2f2c0d0d1ebecd9c", "1fec9c309d4868d3", "e5f5b8f819ab10b7", "68d7a035a2376d1c", "c3609885188311c4", "c0c02f576c1f13b2",
         "ce50cf91231156ac", "106a2dd0cdc554aa", "17e7f1123761094c", "de34877eafb86ee4", "839cc3b0a5037a7e", "d62a61b71c91714c", "74770fdb2e3753b8", "8ad3857e75f8472b",
         "e1f1413d925282e3", "ab6beb1d37c5d7d7", "a46fb6924e67f2fa", "32bf27f686dc44e9", "905291d091d2ddc1", "1ec10ddb3be02121", "00d05c93b995e6ea", "4f53cda18c2baa0c",
@@ -47,7 +47,7 @@
         "e474f7c4278b417f", "4f53cda18c2baa0c", "f445cd8cdaf6ca97", "e0295b0b0ee69913", "a3b758a950af13d2", "57880bd319d7870e", "7ae135c8c27c2a04", "edc841abc24b8097",
         "759e6ddd7f3be3cd", "632c1b20449a316a", "d4a806b677c13fc9", "dbbf4ad2e79784e0", "27b8dc977180026e", "12fb9b79fb9890f7", "8c74cea39e3a1288", "88d24fd174884e16",
         "ddece9ab0230def1", "563ccfbbdeee3e0f", "b21a83f538446bdf", "1049a73740e44289", "d5e12a1962e0ea11", "065039f8838d0975", "95df5223e36f7898", "2718aaecc29fd159",
-        "4ff99df856bc25eb", "dc098132fa8f33f8", "7204baf80d725ba6", "e3f2f6fa7ffdc8d0", "9fc1f1018e176c1e", "3a1e7014e44dba91", "db208c297d179baf", "71fd108d525d3d42",
+        "77cf52dea009cd9e", "dc098132fa8f33f8", "7204baf80d725ba6", "e3f2f6fa7ffdc8d0", "9fc1f1018e176c1e", "3a1e7014e44dba91", "db208c297d179baf", "71fd108d525d3d42",
         "1ab2387660689404", "18ceab4caaf1fe16", "8be51ec5919fc8e1"
       ]
     }
