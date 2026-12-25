@@ -260,7 +260,11 @@ test('prune wiring: the status line', () => {
 test('prune wiring: runner.mjs uses it, the delete is the runner\'s child, and stop() goes through shutdown()', () => {
   const src = fs.readFileSync(path.join(REPO, 'qa/runner/runner.mjs'), 'utf8');
   assert.match(src, /const pruneTick = pruner\(\{/);
-  assert.match(src, /guard: guardFor\(\{ state, status, gpuLock: GPU\.lock, testPrLock: CFG\.testPrLock \}\)/);
+  assert.match(src, /const runnerGuard = guardFor\(\{ state, status, gpuLock: GPU\.lock, testPrLock: CFG\.testPrLock \}\)/);
+  assert.match(src, /cfg: CFG\.prune[^\n]*\n  guard: runnerGuard,/, 'the prune uses the shared guard');
+  const su = src.slice(src.indexOf('async function maybeSelfUpdate('), src.indexOf('async function maybeSelfUpdate(') + 600);
+  assert.match(su, /const guard = runnerGuard;/, 'the self-update uses the same guard');
+  assert.doesNotMatch(src, /blockedBy\(/, 'no second copy of the guard in runner.mjs');
   assert.match(src, /stopping: \(\) => stopping/);
   const call = src.match(/^ {2}prune: days => run\('sh', \[path\.join\(RUNNER_HOME, 'qa', 'prune-runs\.sh'\)[^\n]*$/m);
   assert.ok(call, 'the prune\'s run() call is where this test looks for it');
@@ -301,4 +305,18 @@ test('stop-child: a child that ignores SIGTERM is killed after the bound, still 
   const r = await stopChild(q, { termMs: 200, killMs: 200, kill: () => {} });   // the kill removed: the child never exits
   assert.equal(r, 'stuck');
   assert.equal(await stopChild(null), 'none');
+});
+
+test('prune wiring: /api/status shows the prune live while it deletes, and "stopped during it" after a restart', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prune-state-')), file = path.join(dir, 'state.json');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let during = null;
+  const a = runnerLike(file, { prune: async () => { during = { ...a.status.prune }; return OK; } });
+  await a.tick(at('2026-12-26T03:05:00Z'));
+  assert.equal(during.did, 'started');
+  assert.equal(during.deleting, true);
+  assert.equal(statusLine(during, { ago: () => '1m ago' }), '  prune: started 1m ago, still deleting');
+  assert.equal(a.status.prune.did, 'pruned');
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).prune.deleting, undefined, 'deleting is never saved');
+  assert.equal(statusLine({ did: 'started', at: 'x' }, { ago: () => '2h ago' }), '  prune: started 2h ago, not finished (the runner stopped during it)');
 });

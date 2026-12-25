@@ -29,8 +29,8 @@ import http from 'node:http';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { gpuGate, unlock as gpuUnlock, tryLock as gpuTryLock, GPU, renderHolders, watchForeign, closeTail, jobEnv, busyAfter, atGate } from './gpu.mjs';
-import { lookAndUpdate, blockedBy } from './self-update.mjs';
-import { pruner, pruneConfig, guardFor } from './prune.mjs';
+import { lookAndUpdate, guardFor } from './self-update.mjs';
+import { pruner, pruneConfig } from './prune.mjs';
 import { shutdown } from './stop-child.mjs';
 import { putJob, superseded, settleWaitMs } from './queue.mjs';
 import { loadFile, query as toQuery, readSets } from './experiment.mjs';
@@ -805,12 +805,13 @@ async function work() {
 }
 // #517: when idle, look at main every RUNNER_SELF_UPDATE_MIN minutes and run update-runner.sh if it moved under the
 // watched paths (self-update.mjs has the guard); update-runner.sh stops this process, systemd starts the new code
+const runnerGuard = guardFor({ state, status, gpuLock: GPU.lock, testPrLock: CFG.testPrLock });   // self-update and prune
 const selfMemo = {};
 let lastLook = 0;
 async function maybeSelfUpdate() {
   if (CFG.once || stopping || Date.now() - lastLook < CFG.selfUpdateMin * 60e3) return;
   lastLook = Date.now();
-  const guard = () => blockedBy({ queue: state.queue, running: status.running, waiting: status.waiting, gpuLock: GPU.lock, testPrLock: CFG.testPrLock });
+  const guard = runnerGuard;
   if (guard()) return;   // not even a fetch while anything runs
   try {
     const r = await lookAndUpdate({
@@ -826,7 +827,7 @@ async function maybeSelfUpdate() {
 // the user, 25 Dec: once a night, when idle, delete the run folders older than 3 days, each scene's newest kept (prune.mjs)
 const pruneTick = pruner({
   cfg: CFG.prune, state, status, save, log, stopping: () => stopping,
-  guard: guardFor({ state, status, gpuLock: GPU.lock, testPrLock: CFG.testPrLock }),
+  guard: runnerGuard,
   lock: () => gpuTryLock('runner prune'), unlock: gpuUnlock,
   // not quiet: the delete is the runner's child, so stop() kills it before it gives the GPU lock back
   prune: days => run('sh', [path.join(RUNNER_HOME, 'qa', 'prune-runs.sh'), '--qa-home', CFG.qaHome, '--days', String(days), '--delete'], { timeoutMs: 20 * 60e3 }),

@@ -4,12 +4,12 @@
 // The deleting is qa/prune-runs.sh's, unchanged, with its own safety checks (only <QA_HOME>/qa/<scene>/runs/<run>,
 // never a link, never under qa-audio; tested in cv-runner.test.mjs). This file only decides when it runs:
 //   - once a UTC night, in the quiet hours RUNNER_PRUNE_HOUR (default 3) up to RUNNER_PRUNE_UNTIL (default 7) UTC;
-//   - only when the runner is idle: the same guard as the self-update (self-update.mjs blockedBy: nothing queued,
+//   - only when the runner is idle: the same guard as the self-update (self-update.mjs guardFor: nothing queued,
 //     running or waiting at the GPU gate, no test-pr run, no GPU lock), and it holds the GPU lock itself while it
 //     deletes, so no build or qa/gpu-lock.sh job starts writing a run meanwhile. (A run being written is also today's
 //     and its scene's newest, which prune-runs.sh never takes.)
 //   - blocked: tried again at the next idle tick inside the window; a night blocked throughout is logged once, after
-//     its window ("prune: skipped tonight, busy until 07:00 UTC (<the last reason>)"), and the next night prunes.
+//     its window ("prune: skipped tonight (<day>), busy until 07:00 UTC (<the last reason>)"), and the next night prunes.
 //   - the night is marked done and saved BEFORE the delete starts: a restart or crash in the middle never prunes a
 //     second time that night (the next night takes what is left); a save that fails (a full disk) marks nothing. The
 //     delete is the runner's child (the run is not quiet): its stop() ends it and waits for it to exit before it gives
@@ -19,7 +19,7 @@
 // the job at its GPU gate; a timer would see the locks only. And it reaches the box with the self-update, no unit to
 // install.
 //   RUNNER_PRUNE=0   off
-import { blockedBy } from './self-update.mjs';
+import { guardFor } from './self-update.mjs';
 
 export const PRUNE_DAYS = 3;   // the user's word, 25 Dec; not a setting
 
@@ -49,9 +49,7 @@ export function parseSummary(out) {
   return m ? { runs: +m[1], mb: +m[2], kept: +m[3] } : null;
 }
 
-/** what the runner's guard is given: its queue, its running build and the job at its GPU gate, and the two locks */
-export const guardFor = ({ state, status, gpuLock, testPrLock }) =>
-  () => blockedBy({ queue: state.queue || [], running: status.running, waiting: status.waiting, gpuLock, testPrLock });
+export { guardFor };   // the runner's guard, shared with the self-update (self-update.mjs)
 
 /**
  * One look, and the prune when it is due and allowed. Every outside effect is passed in, as in self-update.mjs:
@@ -119,7 +117,10 @@ export function pruner({ cfg, state, status, save, guard, lock, unlock, prune, s
     if (!state.prune || typeof state.prune !== 'object') state.prune = {};
     const memo = state.prune;
     let r;
-    try { r = await nightlyPrune({ now, cfg, memo, guard, lock, unlock, prune, log, stopping, persist: save }); }
+    // every saved change shows in /api/status at once: 'started' with deleting set while the delete runs (not saved:
+    // a runner that starts from a 'started' state.json was stopped during it)
+    const persist = () => { save(); status.prune = { ...memo, waiting: null, deleting: memo.did === 'started' }; };
+    try { r = await nightlyPrune({ now, cfg, memo, guard, lock, unlock, prune, log, stopping, persist }); }
     catch (e) { log(`prune: ${e.message}`); r = { did: 'error', why: e.message }; }
     if (r.did === 'pruned' || r.did === 'failed') {
       Object.assign(memo, { did: r.did, at: new Date(now).toISOString(), runs: r.runs ?? null, mb: r.mb ?? null, why: r.why || null });
@@ -138,7 +139,7 @@ export function statusLine(p, { ago = t => t, short = s => s } = {}) {
   p = p || {};
   const last = !p.did ? 'not yet'
     : p.did === 'pruned' ? `pruned ${ago(p.at)} (${p.runs} run(s), ${p.mb} MB)`
-    : p.did === 'started' ? `started ${ago(p.at)}, not finished (still deleting, or the runner stopped during it)`
+    : p.did === 'started' ? (p.deleting ? `started ${ago(p.at)}, still deleting` : `started ${ago(p.at)}, not finished (the runner stopped during it)`)
     : `${p.did} ${ago(p.at)}${p.why ? `: ${short(p.why, 80)}` : ''}`;
   return `  prune: ${last}${p.skipped ? `; night ${p.skipped} skipped (busy)` : ''}${p.waiting ? `; waits: ${short(p.waiting, 60)}` : ''}`;
 }
