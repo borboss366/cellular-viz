@@ -390,7 +390,7 @@ test('46 conventions: clock time, seeded, three vendored, colour stated, the hos
   for (const w of ['reference', 'palette', 'light', 'motion', 'kick']) assert.match(head, new RegExp(`//   ${w} `), `the look: ${w}`);
   assert.match(head, /ACES fit/); assert.match(head, /sRGB encoding by\s*\n?\/\/ hand/);
   assert.equal((SCENE.match(/toneMapped: false/g) || []).length, 3, 'three tone-maps nothing (ribbons, discs, passes)');
-  assert.match(SCENE, /max\(c \+ \$\{DITHER\}, 0\.0\)/, 'dithered (the kit\'s ±0.5/255)'); assert.match(SCENE, /onShaderError/); assert.match(SCENE, /EXT_color_buffer_float/);
+  assert.match(SCENE, /max\(c \+ \$\{DITHER\}, 0\.0\)/, 'dithered (the kit\'s ±0.5/255)'); assert.match(SCENE, /onShaderError/); assert.match(SCENE, /floatOk = floatTargets\(gl\);/, 'half float when the kit finds EXT_color_buffer_float');
   // no text in the picture: no canvas text anywhere, and the shaders draw no words, counters or ticks (\b keeps texture2D out)
   assert.doesNotMatch(SCENE, /fillText|strokeText|CanvasTexture|\bfont\b/, 'no canvas text');
   const SHADERS = SCENE.slice(SCENE.indexOf('// ---------------------------------------------------------------- shaders'), SCENE.indexOf('export const MACROS'));

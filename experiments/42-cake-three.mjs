@@ -295,7 +295,7 @@ export function createScene() {
     }
   }
   function start(width, height, seed, my) {
-    floatOk = floatTargets(gl);   // EXT_color_buffer_float
+    floatOk = floatTargets(gl);
     R3 = new WebGLRenderer({ canvas: gl.canvas, context: gl, antialias: false, depth: true, stencil: false, alpha: false });
     R3.setPixelRatio(1);
     R3.outputColorSpace = SRGBColorSpace; R3.toneMapping = ACESFilmicToneMapping; R3.toneMappingExposure = 1;

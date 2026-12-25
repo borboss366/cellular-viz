@@ -59,6 +59,12 @@ test('kit targetComplete: both framebuffers checked, none made is a failure, thr
   assert.equal(targetComplete(S.renderer, S.gl, plain), true);
   assert.deepEqual(S.log.filter(x => x[0] === 'bind'), [['bind', 'fbP']]);
   assert.equal(targetComplete(S.renderer, S.gl, none), false);
+  // three's per-level and [face][level] lists (a mipmapped target, a cube PMREM's): every framebuffer bound and checked
+  const mips = { name: 'mips' }, cube = { name: 'cube' };
+  S.props.set(mips, { __webglFramebuffer: ['m0', 'm1', 'm2'] }); S.props.set(cube, { __webglFramebuffer: [['f0l0', 'f0l1'], ['f1l0', 'f1l1']] });
+  S.log.length = 0;
+  assert.equal(targetComplete(S.renderer, S.gl, mips), true); assert.equal(targetComplete(S.renderer, S.gl, cube), true);
+  assert.deepEqual(S.log.filter(x => x[0] === 'bind').map(x => x[1]), ['m0', 'm1', 'm2', 'f0l0', 'f0l1', 'f1l0', 'f1l1']);
   const bad = stubs(log => (log.filter(x => x[0] === 'bind').length === 1 ? 7 : 0));   // the resolve framebuffer is incomplete
   bad.props.set(ms, { __webglMultisampledFramebuffer: 'fbM', __webglFramebuffer: 'fb' });
   assert.equal(targetComplete(bad.renderer, bad.gl, ms), false);
@@ -81,6 +87,8 @@ test('kit makeTargets: half float when complete; 8 bits when not; null when 8 bi
   assert.deepEqual(run(true, [UnsignedByteType]), { r: { float: false }, types: [HalfFloatType, UnsignedByteType], freed: [['a1', 'b1']] });
   assert.deepEqual(run(true, []), { r: null, types: [HalfFloatType, UnsignedByteType], freed: [['a1', 'b1'], ['a2', 'b2']] });
   assert.deepEqual(run(false, [HalfFloatType, UnsignedByteType]), { r: { float: false }, types: [UnsignedByteType], freed: [] });
+  // make made nothing: a failure at either type, never a pass
+  { const S = stubs(() => 7), types = []; assert.equal(makeTargets(S.renderer, S.gl, true, type => (types.push(type), []), () => {}), null); assert.deepEqual(types, [HalfFloatType, UnsignedByteType]); }
   assert.equal(floatTargets({ getExtension: n => (n === 'EXT_color_buffer_float' ? {} : null) }), true);
   assert.equal(floatTargets({ getExtension: () => null }), false);
 });

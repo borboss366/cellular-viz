@@ -245,7 +245,7 @@ export function createScene() {
     gl = g; failed = null; frames = 0; leftAtDispose = 0; last = null; qa.clears = 0; qa.stepsT = 0; qa.stepsF = 0;
     tracked = trackGL(gl);
     try {
-      floatOk = floatTargets(gl);   // EXT_color_buffer_float
+      floatOk = floatTargets(gl);
       R3 = new WebGLRenderer({ canvas: gl.canvas, context: gl, antialias: false, depth: false, stencil: false, alpha: false });
       R3.setPixelRatio(1); R3.autoClear = false;
       R3.debug.checkShaderErrors = true;

@@ -433,7 +433,7 @@ export function createScene() {
     const my = guard.next();
     tracked = trackGL(gl);
     try {
-      floatOk = floatTargets(gl);   // EXT_color_buffer_float
+      floatOk = floatTargets(gl);
       R3 = new WebGLRenderer({ canvas: gl.canvas, context: gl, antialias: false, depth: true, stencil: false, alpha: false });
       R3.setPixelRatio(1); R3.autoClear = false;
       R3.debug.checkShaderErrors = true;

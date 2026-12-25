@@ -287,7 +287,7 @@ test('42 conventions: clock time, seeded, three vendored and pinned, colour stat
   assert.match(SCENE, /#include <tonemapping_fragment>[\s\S]*#include <colorspace_fragment>/, 'the final pass tone maps and encodes');
   assert.match(SCENE, /gl_FragColor\.rgb = max\(gl_FragColor\.rgb \+ \$\{DITHER\}, 0\.0\)/, 'dithered (the kit\'s ±0.5/255)');
   // loud errors, and the 35 manifest
-  assert.match(SCENE, /onShaderError/); assert.match(SCENE, /EXT_color_buffer_float/);
+  assert.match(SCENE, /onShaderError/); assert.match(SCENE, /floatOk = floatTargets\(gl\);/, 'half float when the kit finds EXT_color_buffer_float');
   assert.deepEqual(MACROS, S35.MACROS); assert.deepEqual(TRIGGERS, S35.TRIGGERS);
   assert.deepEqual(DETAIL.map(d => d.name), ['seed', 'renderScale']); assert.equal(DETAIL[1].default, 0.5, 'half scale, as 35');
   assert.equal(S.intensityOf(0.5), 1);

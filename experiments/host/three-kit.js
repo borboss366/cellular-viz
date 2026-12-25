@@ -37,11 +37,12 @@ export function trackGL(gl) {
   };
 }
 
-// a target checked for completeness once three has made it (three never asks): both its framebuffers, the multisampled
-// one it draws into and the one it resolves into (a target with no samples has the second only)
+// a target checked for completeness once three has made it (three never asks): every framebuffer it has, the
+// multisampled one it draws into and the one it resolves into (a target with no samples has the second only). three
+// keeps one per mip level for a mipmapped target and [face][level] for a cube one (a PMREM's), hence flat(2), as 43's
 export function targetComplete(renderer, gl, t) {
   renderer.setRenderTarget(t);
-  const p = renderer.properties.get(t), fbs = [p.__webglMultisampledFramebuffer, p.__webglFramebuffer].filter(Boolean);
+  const p = renderer.properties.get(t), fbs = [p.__webglMultisampledFramebuffer, p.__webglFramebuffer].flat(2).filter(Boolean);
   const ok = fbs.length > 0 && fbs.every(f => {   // none made is a failure too, not a pass
     gl.bindFramebuffer(gl.FRAMEBUFFER, f); return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
   });
@@ -54,12 +55,13 @@ export const floatTargets = gl => !!gl.getExtension('EXT_color_buffer_float');
 
 // a scene's targets, half float when `float` and every one is complete, else 8 bits (the final pass dithers).
 // make(type) makes them (three's HalfFloatType or UnsignedByteType) and returns the list to check, in order; free() frees
-// what the last make made. -> the type that held: { float }, or null when even the 8-bit ones are incomplete (the scene
-// then fails into the panic path, not a black frame).
+// what the last make made. -> the type that held: { float }, or null when even the 8-bit ones are incomplete, or when
+// make made none (an empty list is a failure, as a target with no framebuffer is: the scene then fails into the panic
+// path, not a black frame).
 export function makeTargets(renderer, gl, float, make, free) {
   for (;;) {
     const list = make(float ? HalfFloatType : UnsignedByteType);
-    if (list.every(t => targetComplete(renderer, gl, t))) return { float };
+    if (list.length > 0 && list.every(t => targetComplete(renderer, gl, t))) return { float };
     free();
     if (!float) return null;
     float = false;
