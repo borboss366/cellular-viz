@@ -7,3 +7,5 @@ strips/44-badger-s1r1-*: the same views after review 1 (a77d0185): the mantle wi
 strips/44-badger-s1r2-*: after review 2 (fd3b3f5a): bake margins no longer paint the rocket onto the fur; a small change.
 
 strips/44-badger-s1r3-*: after the user's look (18cc3a81): band in its own colour, flat head, crouched, tail back, pale hull.
+
+strips/44-badger-s1r3g-*: the fourth set with the faint glow (the user's answer).
