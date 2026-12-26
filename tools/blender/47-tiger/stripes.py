@@ -12,7 +12,7 @@
 #   thin out);
 #   the eyes amber with a round black pupil and a wet highlight (a clear coat), the nose dark.
 # The places on the head come from the object (tiger.py stores them as custom properties: the head's centre and its
-# forward axis, the cheeks, the ears' backs, the chin, the nose), read by the Attribute node's object mode.
+# forward axis, the cheeks, the ears' backs, the chin), read by the Attribute node's object mode.
 # The light: the tiger's colour is mostly its own painted colour (an emission), darkened in its folds by Cycles'
 # ambient occlusion, with the moon on top as a rim (the brief, section 8: a real night light turns orange to brown).
 # The lie of the fur is a bump from stretched noise. For stage 2 all of this is baked to maps; stage 1 renders it live.

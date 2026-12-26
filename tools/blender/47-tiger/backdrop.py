@@ -73,7 +73,9 @@ def scatter_tree(kinds_col):
     tlean = n.new('FunctionNodeRandomValue', data_type='FLOAT_VECTOR'); tlean.inputs['Min'].default_value = (-0.08, -0.08, 0); tlean.inputs['Max'].default_value = (0.08, 0.08, 0)
     tlean.inputs['Seed'].default_value = SEED + 27; te = n.new('FunctionNodeEulerToRotation'); n.L(tlean.outputs['Value'], te.inputs[0]); n.L(te.outputs[0], tinst.inputs['Rotation'])
     treal = n.new('GeometryNodeRealizeInstances'); n.L(tinst.outputs[0], treal.inputs[0])
-    tm = n.new('GeometryNodeSetMaterial'); tm.inputs['Material'].default_value = bpy.data.materials['bark_paint']   # forest.py's
+    # forest.py's bark with no glow of its own: far off, only the moon and the shafts light it (review 3)
+    from forest import dark_paint
+    tm = n.new('GeometryNodeSetMaterial'); tm.inputs['Material'].default_value = dark_paint('far_bark', (0.014, 0.016, 0.012, 1.0), glow=0.0)
     n.L(treal.outputs[0], tm.inputs['Geometry'])
     j = n.new('GeometryNodeJoinGeometry'); n.L(real.outputs[0], j.inputs[0]); n.L(tm.outputs[0], j.inputs[0])
     n.L(j.outputs[0], gout.inputs[0])
@@ -154,22 +156,23 @@ def run():
     bg = nt.nodes.new('ShaderNodeBackground'); bg.inputs['Color'].default_value = (0, 0, 0, 1); bg.inputs['Strength'].default_value = 0.0
     wo = nt.nodes.new('ShaderNodeOutputWorld'); nt.links.new(bg.outputs[0], wo.inputs[0])
     # the plants: their colour rides in the object colour (leaves.py's leaf_paint): mid tone, green, their own glow
-    # nearly off (0.13 before review 2: in the gaps of the near leaves it was the floor of the drop and the look,
+    # off (0.13 before review 2, 0.04 before review 3: in the gaps of the near leaves it was the floor of the drop and the look,
     # luma 3.7), so the moon's edges and the shafts light them
     me = bpy.data.meshes.new('far_plants'); plants = link(bpy.data.objects.new('far_plants', me), col)
     md = plants.modifiers.new('scatter', 'NODES'); md.node_group = scatter_tree(bpy.data.collections['leaf_kinds'])
-    plants.color = (0.35, 0.0, 0.04, 0.75)
+    plants.color = (0.35, 0.0, 0.0, 0.75)
     # the mist: a box over the far floor
     mist_me = bpy.data.meshes.new('far_mist'); mist = link(bpy.data.objects.new('far_mist', mist_me), col)
     import bmesh
     bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1.0); bm.to_mesh(mist_me); bm.free()
     mist.matrix_world = Matrix.Translation(Vector((0, 19, 0))) @ Matrix.Diagonal((70, 24, 20, 1))
     mist_me.materials.append(mist_paint())
-    # the moon: one cool sun from above for the plants' edges, and two shafts (spots) through the mist, three times
+    # the moon: one cool sun from above for the plants' edges (0.6 before review 3: their edges left the drop's gaps at
+    # luma 1), and two shafts (spots) through the mist, three times
     # brighter than before review 2, now that the mist is dark everywhere else
-    for name, kind, loc, energy, spot in (('far_moon', 'SUN', (0, 10, 30), 0.6, None),
-                                           ('shaft_a', 'SPOT', (-6, 16, 22), 120000, math.radians(9)),
-                                           ('shaft_b', 'SPOT', (7, 22, 24), 90000, math.radians(7))):
+    for name, kind, loc, energy, spot in (('far_moon', 'SUN', (0, 10, 30), 0.3, None),
+                                           ('shaft_a', 'SPOT', (-6, 16, 22), 240000, math.radians(9)),
+                                           ('shaft_b', 'SPOT', (4.4, 10, 24), 180000, math.radians(7))):
         d = bpy.data.lights.new(name, kind); d.color = PAL['moon'][:3]; d.energy = energy
         if spot: d.spot_size = spot; d.spot_blend = 0.4; d.shadow_soft_size = 0.5
         else: d.angle = math.radians(3)

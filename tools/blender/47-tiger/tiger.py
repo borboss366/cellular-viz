@@ -25,13 +25,12 @@ from mathutils import Vector, Matrix
 
 PART = {'fur': 0.0, 'eye': 1.0, 'nose': 2.0}
 MB_K = 0.575            # an element alone reaches its surface at 0.575 of its radius (stiffness 2, threshold 0.6)
-HEAD_SCALE = 1.35       # 47's head is drawn 1.35 times its own sketch; the head's numbers below are already scaled
-HEAD_BIG = 1.1          # and the Blender head a tenth bigger again (round 2: in the round it read small beside the body)
+HEAD_BIG = 1.1          # the Blender head a tenth bigger than 47's (whose 1.35 scale HEAD's numbers already carry) (round 2: in the round it read small beside the body)
 SIDE = 0.2              # the legs' side offset from the middle (tiger units)
 TUFT_R, TUFT_FLAT = (0.04, 0.022), 0.75   # a tuft's radius at its base and tip, and how flat it is (thickness / width)
 VOXEL = 0.011           # the remesh: about 1.5 px at 960x540 on the drop (140 px a unit x 1.35)
 
-# the head about its centre, in its own frame (f ahead, u up, s towards its right/near side), already at HEAD_SCALE.
+# the head about its centre, in its own frame (f ahead, u up, s towards its right/near side), already at 47's head scale (1.35).
 # Broad and square in front, a flat brow, the cheek ruff standing out either side, small round ears set wide.
 HEAD = [
     ('skull', (-0.05, 0.03, 0.0), (0.32, 0.27, 0.3)),
@@ -228,10 +227,7 @@ def tuft_nodes(to_head, pose):
     n.L(dist.outputs['Points'], inst.inputs['Points']); n.L(tr.outputs[0], inst.inputs['Instance'])
     n.L(align.outputs['Rotation'], inst.inputs['Rotation']); n.L(size.outputs['Value'], inst.inputs['Scale'])
     real = n.new('GeometryNodeRealizeInstances'); n.L(inst.outputs[0], real.inputs[0])
-    store = n.new('GeometryNodeStoreNamedAttribute', data_type='FLOAT', domain='POINT')
-    store.inputs['Name'].default_value = 'tuft'; store.inputs['Value'].default_value = 1.0
-    n.L(real.outputs[0], store.inputs['Geometry'])
-    join = n.new('GeometryNodeJoinGeometry'); n.L(store.outputs[0], join.inputs[0]); n.L(gin.outputs[0], join.inputs[0])
+    join = n.new('GeometryNodeJoinGeometry'); n.L(real.outputs[0], join.inputs[0]); n.L(gin.outputs[0], join.inputs[0])
     n.L(join.outputs[0], gout.inputs[0])
     return g
 
