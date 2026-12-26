@@ -173,16 +173,17 @@ vec4 falling(vec3 ro, vec3 rd, float soft) {
     // rounded ends while it starts and stops
     float yb = y - uStream.z, yt = uStream.w - y, end = min(uStream.z > 0.0 ? yb : 9.0, yt);
     R *= sqrt(clamp(end / 0.12, 0.0, 1.0));
-    float a = clamp((R - dist) / (soft * t) + 0.5, 0.0, 1.0) * step(0.0, t) * step(uStream.z - 0.001, y) * step(y, uStream.w) * step(0.0005, R);
+    float a = clamp((R - dist) / max(soft * t, 1e-5) + 0.5, 0.0, 1.0) * step(0.0, t) * step(uStream.z - 0.001, y) * step(y, uStream.w) * step(0.0005, R);
     if (a > 0.0) {
-      vec2 side = normalize(vec2(-rd.z, rd.x)); float s = clamp(dot(m, side) / max(R, 1e-4), -1.0, 1.0);
-      vec3 n = normalize(vec3(side * s - normalize(rd.xz) * sqrt(1.0 - s * s), 0.0).xzy + vec3(0.0, 0.10 + foot, 0.0));
+      // a ray straight down (rd.xz 0, the foot seen in a reflection) has no side: the guards keep it finite
+      vec2 dir = rd.xz * inversesqrt(max(l2, 1e-10)), side = vec2(-dir.y, dir.x); float s = clamp(dot(m, side) / max(R, 1e-4), -1.0, 1.0);
+      vec3 n = normalize(vec3(side * s - dir * sqrt(1.0 - s * s), 0.0).xzy + vec3(0.0, 0.10 + foot, 0.0));
       r = vec4(gloss(bandAt(y), n, rd), a);
     }
   }
   for (int i = 0; i < 2; i++) if (uDrop[i].w > 0.0) {
     vec3 q = ro - uDrop[i].xyz; q.y *= 0.72; vec3 d = rd; d.y *= 0.72;
-    float dd = dot(d, d), t = -dot(q, d) / dd; vec3 m = q + d * t; float dist = length(m), R = uDrop[i].w, a = clamp((R - dist) / (soft * t) + 0.5, 0.0, 1.0);
+    float dd = dot(d, d), t = -dot(q, d) / dd; vec3 m = q + d * t; float dist = length(m), R = uDrop[i].w, a = clamp((R - dist) / max(soft * t, 1e-5) + 0.5, 0.0, 1.0);
     if (a > 0.0 && t > 0.0) { vec3 n = normalize(m - normalize(d) * sqrt(max(R * R - dist * dist, 0.0)));
       vec3 c = gloss(uDropC[i], n, rd); r = vec4(mix(r.rgb, c, a), max(r.a, a)); }
   }
