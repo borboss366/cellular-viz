@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { statusLine } from './runner/prune.mjs';
 
 const DATA = '/home/puggie/pi-durable-worker/data';
 const env = (k, d) => process.env[k] || d;
@@ -61,6 +62,7 @@ else {
     // #517: the commit the running runner was started on, and its last look at main (self-update.mjs)
     out.push(`  runner code: ${s.runnerAt ? String(s.runnerAt).slice(0, 7) : 'not reported (a runner from before #517)'}`);
     if (s.selfUpdate) out.push(`  self-update ${ago(s.selfUpdate.at)}: ${s.selfUpdate.did}${s.selfUpdate.main ? ` (runner ${s.selfUpdate.runner}, main ${s.selfUpdate.main}, ${s.selfUpdate.files} watched files)` : ''}${s.selfUpdate.why ? `: ${short(s.selfUpdate.why, 90)}` : ''}`);
+    out.push(statusLine(s.prune, { ago, short }));   // the nightly prune of old run folders (qa/runner/prune.mjs)
     if (s.waiting) out.push(`  GPU busy, will retry: #${s.waiting.pr} ${s.waiting.page} waits since ${ago(s.waiting.since)} (busy ${s.waiting.busy ?? '?'} %${s.waiting.lock ? `, lock ${short(s.waiting.lock, 60)}` : ''})`);
     out.push(`  now: ${s.running ? `${job(s.running)}${s.running.id ? ` (${s.running.id})` : ''}, started ${ago(s.running.started)}` : 'idle'}`);
     const q = s.queue || [];

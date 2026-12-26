@@ -29,7 +29,9 @@ import http from 'node:http';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { gpuGate, unlock as gpuUnlock, tryLock as gpuTryLock, GPU, renderHolders, watchForeign, closeTail, jobEnv, busyAfter, atGate } from './gpu.mjs';
-import { lookAndUpdate, blockedBy } from './self-update.mjs';
+import { lookAndUpdate, guardFor } from './self-update.mjs';
+import { pruner, pruneConfig, lockOrFull } from './prune.mjs';
+import { shutdown } from './stop-child.mjs';
 import { putJob, superseded, settleWaitMs } from './queue.mjs';
 import { loadFile, query as toQuery, readSets } from './experiment.mjs';
 import { historyEntry, commitPaths, reportFiles, buildDirs, messageFor } from './post.mjs';
@@ -76,6 +78,7 @@ const CFG = {
   selfUpdate: env('RUNNER_SELF_UPDATE', '1') !== '0',   // update-runner by itself when idle and main moved (self-update.mjs, #517)
   selfUpdateMin: Math.max(1, +env('RUNNER_SELF_UPDATE_MIN', '10') || 10),
   testPrLock: env('TEST_PR_LOCK', '/tmp/test-pr.lock'),
+  prune: pruneConfig(process.env),   // the nightly prune of old run folders (prune.mjs; RUNNER_PRUNE, RUNNER_PRUNE_HOUR, RUNNER_PRUNE_UNTIL)
   once: argv.includes('--once'),
 };
 // experiment files re-run once a UTC day on main (daily.mjs): qa/runner/daily.json, the DAILY_* env keys override it
@@ -112,7 +115,7 @@ const tail = n => { try { return fs.readFileSync(LOG_FILE, 'utf8').trimEnd().spl
 let state = { seen: {}, etag: null, queue: [], recent: [], expDone: {} };
 try { state = { ...state, ...JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')) }; } catch {}
 const save = () => { const t = STATE_FILE + '.tmp'; fs.writeFileSync(t, JSON.stringify(state, null, 1)); fs.renameSync(t, STATE_FILE); };
-const status = { started: new Date().toISOString(), lastPoll: null, lastError: null, rate: null, running: null, waiting: null, runnerAt: RUNNER_AT, selfUpdate: null };   // waiting: the job at the GPU gate (#144)
+const status = { started: new Date().toISOString(), lastPoll: null, lastError: null, rate: null, running: null, waiting: null, runnerAt: RUNNER_AT, selfUpdate: null, prune: state.prune || null };   // waiting: the job at the GPU gate (#144)
 
 // ---------- processes (no shell; argument arrays only) ----------
 let child = null;
@@ -802,12 +805,13 @@ async function work() {
 }
 // #517: when idle, look at main every RUNNER_SELF_UPDATE_MIN minutes and run update-runner.sh if it moved under the
 // watched paths (self-update.mjs has the guard); update-runner.sh stops this process, systemd starts the new code
+const runnerGuard = guardFor({ state, status, gpuLock: GPU.lock, testPrLock: CFG.testPrLock });   // self-update and prune
 const selfMemo = {};
 let lastLook = 0;
 async function maybeSelfUpdate() {
   if (CFG.once || stopping || Date.now() - lastLook < CFG.selfUpdateMin * 60e3) return;
   lastLook = Date.now();
-  const guard = () => blockedBy({ queue: state.queue, running: status.running, waiting: status.waiting, gpuLock: GPU.lock, testPrLock: CFG.testPrLock });
+  const guard = runnerGuard;
   if (guard()) return;   // not even a fetch while anything runs
   try {
     const r = await lookAndUpdate({
@@ -820,10 +824,25 @@ async function maybeSelfUpdate() {
     if (r.did !== 'none') log(`self-update: ${r.did}${r.why ? `: ${r.why}` : ''}${r.out ? ` · ${r.out.split('\n').join(' · ')}` : ''}`);
   } catch (e) { status.selfUpdate = { at: new Date().toISOString(), did: 'error', why: e.message }; log(`self-update: ${e.message}`); }
 }
+// the user, 25 Dec: once a night, when idle, delete the run folders older than 3 days, each scene's newest kept (prune.mjs)
+const pruneTick = pruner({
+  cfg: CFG.prune, state, status, save, log, stopping: () => stopping,
+  markerFile: path.join(CFG.state, 'prune-night'),   // the night in an mtime, for a full disk (prune.mjs)
+  guard: runnerGuard,
+  lock: lockOrFull(() => gpuTryLock('runner prune'), { lockFile: GPU.lock, log }), unlock: gpuUnlock,
+  // not quiet: the delete is the runner's child, so stop() ends it before it gives the GPU lock back. TMPDIR: its temp
+  // list goes to the container's tmpfs, so it still runs on a full disk
+  prune: days => run('env', [...(fs.existsSync('/dev/shm') ? ['TMPDIR=/dev/shm'] : []), 'sh', path.join(RUNNER_HOME, 'qa', 'prune-runs.sh'), '--qa-home', CFG.qaHome, '--days', String(days), '--delete'], { timeoutMs: 20 * 60e3 }),
+});
+async function maybePrune() {
+  if (CFG.once || stopping) return;
+  await pruneTick();
+}
 async function tick() {
   try { await poll(); status.lastError = null; } catch (e) { status.lastError = e.message; log(`poll: ${e.message}`); }
   await work();
   await maybeSelfUpdate();
+  await maybePrune();
   if (CFG.once) { server && server.close(); return; }
   if (!stopping) setTimeout(tick, CFG.poll * 1000);
 }
@@ -852,14 +871,12 @@ if (!CFG.once) {
     server.listen(port, host, () => log(`API on http://${host}:${port}`));
   }
 }
-function stop(sig) {
+// the child (a build, or the prune's delete) is stopped and gone before the GPU lock is given back (stop-child.mjs)
+async function stop(sig) {
   if (stopping) return;
   stopping = true;
   log(`${sig}: stopping`);
-  if (child) try { process.kill(-child.pid, 'SIGTERM'); } catch {}
-  save();
-  gpuUnlock();
-  if (server) server.close();
+  await shutdown({ child, save, unlock: gpuUnlock, close: () => server && server.close(), log });
   setTimeout(() => process.exit(0), 2000).unref();
 }
 process.on('SIGTERM', () => stop('SIGTERM'));

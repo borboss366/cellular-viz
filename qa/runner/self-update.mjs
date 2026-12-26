@@ -57,6 +57,11 @@ export function blockedBy({ queue = [], running = null, waiting = null, gpuLock,
   return null;
 }
 
+/** the runner's guard over its live state (its queue, its running build, the job at its GPU gate) and the two locks;
+ *  shared by the self-update and the nightly prune (prune.mjs). state.queue is read at each call: work() replaces it. */
+export const guardFor = ({ state, status, gpuLock, testPrLock }) =>
+  () => blockedBy({ queue: state.queue || [], running: status.running, waiting: status.waiting, gpuLock, testPrLock });
+
 /**
  * One look at main, and the update when it is due and allowed. Every outside effect is passed in, so the test runs
  * it on temp clones and stubs:

@@ -137,7 +137,9 @@ test('runner.mjs: the self-update runs only from tick, after the queue is worked
   const src = fs.readFileSync(path.join(QA, 'runner', 'runner.mjs'), 'utf8');
   assert.match(src, /await work\(\);\n  await maybeSelfUpdate\(\);/);
   assert.match(src, /if \(CFG\.once \|\| stopping \|\| Date\.now\(\) - lastLook < CFG\.selfUpdateMin \* 60e3\) return;/);
-  assert.match(src, /blockedBy\(\{ queue: state\.queue, running: status\.running, waiting: status\.waiting, gpuLock: GPU\.lock, testPrLock: CFG\.testPrLock \}\)/);
+  // the guard is the shared one (guardFor, also the nightly prune's), over the runner's live state and both locks
+  assert.match(src, /const runnerGuard = guardFor\(\{ state, status, gpuLock: GPU\.lock, testPrLock: CFG\.testPrLock \}\)/);
+  assert.match(src, /const guard = runnerGuard;/);
   assert.match(src, /lock: \(\) => gpuTryLock\('runner self-update'\), unlock: gpuUnlock/);
   assert.match(src, /b, md, viewer: CFG\.viewer, log, runner: RUNNER_AT,/);
   assert.equal((src.match(/maybeSelfUpdate\(\)/g) || []).length, 2, 'defined once, called once');
