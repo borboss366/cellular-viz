@@ -47,7 +47,15 @@ the list. Out: `out/study-bench/mac/` (`table.md`, `results.json`, one folder pe
 the three stills). `--only 3,7` runs those numbers of the list; `--keys a/01,b/02` runs keys instead of the list.
 Not beside OBS, Resolume or other GPU work: the numbers would be theirs.
 
-The clone's own code is never run but `python3 -I tools/studies.py source <key>` (it reads files and prints).
+Nothing of the clone is run. `run.mjs` reads each study's fragment as files, the way `tools/studies.py source <key>`
+picks it at `fbd8580` (`<collection>/lib/<nn>_*.glsl` when it begins with `#version`, else the same name under
+`animated/`); for the 28 the text is byte for byte what `studies.py source` prints. A clone at another commit is
+read the same way, with a warning, and the results name its commit.
+
+A study whose WebGL context is lost on the way (a GPU reset on a heavy shader) gets a row with no numbers, "context
+lost" and the phase, since what a lost context reads back is black; the run then exits 4. A tab that crashes is that
+study's error and the list goes on. Uniforms are set by the type the study declares (`uLoop` is a float in
+liquids/15).
 
 ## On the box
 
@@ -57,12 +65,17 @@ Mac (the container's `/tmp` is its own, hence `podman cp`; detached, so a droppe
 
     scp tools/study-bench/box-run.sh puggie@<box>:/tmp/study-bench-run.sh
     ssh puggie@<box> 'podman cp /tmp/study-bench-run.sh cv-runner:/tmp/study-bench-run.sh && podman exec -d --env-file ~/.config/cellular-viz-runner.env cv-runner sh -c "sh /tmp/study-bench-run.sh mac/study-bench > /tmp/study-bench-box.log 2>&1"'
-    ssh puggie@<box> 'podman exec cv-runner tail -3 /tmp/study-bench-box.log'        # "packed ..." when done
+    ssh puggie@<box> 'podman exec cv-runner tail -3 /tmp/study-bench-box.log'        # "packed ..." when done, then the exit
 
 The script clones this branch and glsl-studies at `fbd8580` into the container's `/tmp`, runs the list with
 `--browser box` (the box's Chromium on ANGLE gl-egl, launched as `qa/check-shared.mjs` launches it, through
-Playwright from `QA_HOME`) under `qa/gpu-lock.sh`, prints the table into its log, packs `out/` into
-`/tmp/study-bench-box.tgz`, and removes both clones. About 32 min. Then bring the tarball to the Mac and clean up:
+Playwright from `QA_HOME`, with `radeonsi_sync_compile=true` as every pixel-measuring Chrome on the box, #562) under
+`qa/gpu-lock.sh`. With the lock held it first waits for the GPU itself to go idle, as `qa/test-pr.sh` does
+(`qa/runner/gpu-idle.mjs wait`, up to `STUDY_BENCH_GPU_WAIT_MIN`, default 30; the lock does not see ollama on the
+host), and reads it again after the run (`gpu-idle.mjs now`). It prints the table into its log, packs `out/` into
+`/tmp/study-bench-box.tgz` (with `gpu-before.txt` and `gpu-after.txt`), and removes both clones. About 32 min.
+Its last log line says the exit: 0 done; 2 the GPU stayed busy, nothing run; 3 busy again after the run, numbers
+possibly shared; 4 a study lost the WebGL context. Then bring the tarball to the Mac and clean up:
 
     ssh puggie@<box> 'podman cp cv-runner:/tmp/study-bench-box.tgz /tmp/ && podman exec cv-runner rm -f /tmp/study-bench-box.tgz /tmp/study-bench-run.sh /tmp/study-bench-box.log'
     scp puggie@<box>:/tmp/study-bench-box.tgz out/ && ssh puggie@<box> 'rm -f /tmp/study-bench-box.tgz /tmp/study-bench-run.sh'

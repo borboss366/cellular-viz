@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { quantile, brightness, meanAbsDiff, popTimes, popAt, repeatOf, summarise, STEP, POP_CONTROL } from '../../../tools/study-bench/bench-lib.mjs';
-import { readList, slug, table } from '../../../tools/study-bench/run.mjs';
+import os from 'node:os';
+import { readList, slug, table, readStudy, StudyError } from '../../../tools/study-bench/run.mjs';
 
 const DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../tools/study-bench');
 
@@ -65,4 +66,45 @@ test('study-bench: the list is the 28 left after the user\'s strikes (26 Dec), a
     assert.ok(!/\.(glsl|frag|jpe?g|png)$/.test(f), `${f}: no study files or stills in the repo`);
     assert.doesNotMatch(fs.readFileSync(path.join(DIR, f), 'utf8'), /fragColor\s*=|uniform\s+float\s+uOpen/, `${f}: no study shader text`);
   }
+});
+
+test('study-bench: a lost WebGL context gives a row with no numbers', () => {
+  const lost = { compiled: true, lost: 'stills', frame: { method: 'GPU timer', ms: [1, 2] }, samples: [{ meanL: 0, black: 100 }] };
+  assert.deepEqual(summarise(lost), { compiles: true, lost: 'stills' });
+  const t = table([{ s: { n: 14, key: 'vfx_realistic/04' }, r: lost }]);
+  assert.match(t, /\| 14 \| `vfx_realistic\/04` \| ✅ ⚠️ WebGL context lost \(stills\): no numbers \| – \| – \| – \| – \| – \|/);
+  assert.doesNotMatch(t, /100\.0/, 'the black readback after a loss is not reported');
+});
+
+test('study-bench: readStudy reads the live file as studies.py source does at fbd8580, as data', () => {
+  const C = fs.mkdtempSync(path.join(os.tmpdir(), 'study-bench-clone-'));
+  try {
+    const put = (f, text) => { fs.mkdirSync(path.dirname(path.join(C, f)), { recursive: true }); fs.writeFileSync(path.join(C, f), text); };
+    put('liquids/lib/00_common.glsl', 'float common;\n');
+    put('liquids/lib/02_wave.glsl', '#version 300 es\nstandalone\n');
+    put('fur/lib/03_tuft.glsl', 'float tuft();\n');                 // a module: the live file is under animated/
+    put('fur/animated/03_tuft.glsl', '#version 300 es\nhosted\n');
+    put('fur/lib/04_gone.glsl', 'float gone();\n');
+    put('fur/lib/05_empty.glsl', 'float empty();\n');
+    put('fur/animated/05_empty.glsl', ' \n');
+    assert.deepEqual(readStudy(C, 'liquids/02'), { src: '#version 300 es\nstandalone\n', from: 'liquids/lib/02_wave.glsl' });
+    assert.deepEqual(readStudy(C, 'fur/03'), { src: '#version 300 es\nhosted\n', from: 'fur/animated/03_tuft.glsl' });
+    assert.throws(() => readStudy(C, 'fur/04'), e => e instanceof StudyError && /animated\/04_gone\.glsl is missing/.test(e.message));
+    assert.throws(() => readStudy(C, 'fur/05'), e => e instanceof StudyError && /is empty/.test(e.message));
+    assert.throws(() => readStudy(C, 'liquids/09'), e => e instanceof StudyError && /0 files/.test(e.message));
+    assert.throws(() => readStudy(C, '../x/01'), e => e instanceof StudyError && /not a key/.test(e.message));
+    assert.throws(() => readStudy(C, 'liquids/00'), StudyError, 'the collection\'s 00_ file is not a study');
+  } finally { fs.rmSync(C, { recursive: true, force: true }); }
+});
+
+test('study-bench: the runner runs nothing of the clone, and the box run waits for an idle GPU with sync compile', () => {
+  const run = fs.readFileSync(path.join(DIR, 'run.mjs'), 'utf8');
+  assert.doesNotMatch(run, /python3|studies\.py'/, 'no clone script is run');
+  assert.deepEqual([...run.matchAll(/execFileSync\('(\w+)'/g)].map(m => m[1]), ['git']);
+  const sh = fs.readFileSync(path.join(DIR, 'box-run.sh'), 'utf8');
+  assert.match(sh, /export radeonsi_sync_compile="\$\{radeonsi_sync_compile:-true\}"/);
+  assert.match(sh, /gpu-idle\.mjs wait/);
+  assert.match(sh, /gpu-idle\.mjs now/);
+  assert.match(sh, /trap 'exit 143' TERM INT/);
+  assert.match(sh, /exit \$RC\s*$/);
 });

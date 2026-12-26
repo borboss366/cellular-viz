@@ -6,6 +6,8 @@
 //
 //   window.bench.run(src, { seconds = 60, timing: [1, 11], sampleFrom = 12, sampleEvery = 2 })
 //     -> { compiled, log, compileMs, uniforms, renderer, frame: { method, ms[] }, raf[], samples[], stills[], pops[], repeat }
+//     or, when the context is lost on the way, what it had and lost: '<phase>' (run, stills, pops, repeat); nothing
+//     read back after a loss is kept, since a lost context reads back zeros.
 // Frame time: EXT_disjoint_timer_query_webgl2 around the draw and the upscale (disjoint frames dropped) where the
 // context has it; otherwise the wall time from the draw to a 1-pixel readPixels after it ("sync", an upper bound).
 import { STAGE, RENDER_SCALE, STILL_TIMES, POP_BOUNDARIES, POP_CONTROL, STEP, REPEAT_AT, REPEAT_LAGS, popTimes, popAt, repeatOf, brightness, meanAbsDiff } from './bench-lib.mjs';
@@ -17,6 +19,9 @@ const canvas = document.getElementById('c');
 canvas.width = STAGE.width; canvas.height = STAGE.height;
 const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: false });
 const W = Math.round(STAGE.width * RENDER_SCALE), H = Math.round(STAGE.height * RENDER_SCALE);
+let lostEvent = false;
+canvas.addEventListener('webglcontextlost', e => { lostEvent = true; e.preventDefault(); });
+const isLost = () => lostEvent || !gl || gl.isContextLost();
 
 function renderer() {
   if (!gl) return null;
@@ -58,17 +63,28 @@ async function run(src, { seconds = 60, timing = [1, 11], sampleFrom = 12, sampl
   const prog = c.prog, U = {};
   out.uniforms = [];
   for (let i = 0, n = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS); i < n; i++) {
-    const u = gl.getActiveUniform(prog, i); out.uniforms.push(u.name); U[u.name] = gl.getUniformLocation(prog, u.name);
+    const u = gl.getActiveUniform(prog, i); out.uniforms.push(u.name); U[u.name] = { at: gl.getUniformLocation(prog, u.name), type: u.type };
   }
+  // set a uniform by the type the study declared (a float uLoop given uniform1i is GL_INVALID_OPERATION, and nothing
+  // set); a uniform of a type the bench does not set is left at GL's zero, and said so in out.unset
+  out.unset = [];
+  const set = (name, ...v) => {
+    const u = U[name]; if (!u) return;
+    const f = { [gl.FLOAT]: 'uniform1f', [gl.FLOAT_VEC2]: 'uniform2f', [gl.FLOAT_VEC3]: 'uniform3f', [gl.INT]: 'uniform1i', [gl.BOOL]: 'uniform1i', [gl.INT_VEC2]: 'uniform2i' }[u.type];
+    const n = { uniform1f: 1, uniform2f: 2, uniform3f: 3, uniform1i: 1, uniform2i: 2 }[f];
+    if (!f) { if (!out.unset.includes(name)) out.unset.push(name); return; }
+    const args = [...v, 1, 1, 1].slice(0, n);
+    gl[f](u.at, ...(f.endsWith('i') ? args.map(Math.round) : args));
+  };
   const { fb } = target();
   gl.useProgram(prog);
-  if (U.uResolution) gl.uniform2f(U.uResolution, W, H);
-  if (U.uLoop) gl.uniform1i(U.uLoop, 0);
+  set('uResolution', W, H);
+  set('uLoop', 0);
   const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
 
   const draw = t => {
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, fb); gl.viewport(0, 0, W, H);
-    if (U.uTime) gl.uniform1f(U.uTime, t);
+    set('uTime', t);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fb); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
     gl.blitFramebuffer(0, 0, W, H, 0, 0, STAGE.width, STAGE.height, gl.COLOR_BUFFER_BIT, gl.LINEAR);
@@ -103,12 +119,16 @@ async function run(src, { seconds = 60, timing = [1, 11], sampleFrom = 12, sampl
       else draw(t);
       if (tq) poll();
       if (t >= nextSample && t < seconds) { out.samples.push({ t: +t.toFixed(2), ...brightness(readCanvas(), 2) }); nextSample += sampleEvery; }
-      if (t >= seconds) { out.ranFor = t; out.lost = gl.isContextLost(); resolve(); return; }
+      if (isLost()) { out.ranFor = t; out.lost = 'run'; resolve(); return; }
+      if (t >= seconds) { out.ranFor = t; resolve(); return; }
       requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
   });
+  if (out.lost) return out;
   if (tq) { gl.finish(); poll(); for (const q of pending) gl.deleteQuery(q); }
+  // a phase's readbacks are kept only when the context is still there after it
+  const lostIn = phase => { if (!isLost()) return false; out.lost = phase; return true; };
 
   // ---- stills at exact times: the study is a pure function of uTime ----
   out.stills = STILL_TIMES.map(t => {
@@ -116,16 +136,19 @@ async function run(src, { seconds = 60, timing = [1, 11], sampleFrom = 12, sampl
     const b = brightness(readCanvas(), 1);
     return { t, ...b, jpeg: canvas.toDataURL('image/jpeg', 0.88) };
   });
+  if (lostIn('stills')) { delete out.stills; return out; }
   // ---- the pop at a boundary, and a control between two ----
   out.pops = [...POP_BOUNDARIES, POP_CONTROL].map(B => {
     const frames = popTimes(B).map(t => { draw(t); return readCanvas().slice(); });
     const diffs = frames.slice(1).map((f, i) => meanAbsDiff(frames[i], f, 2));
     return { B, diffs, ...popAt(diffs) };
   });
+  if (lostIn('pops')) { delete out.pops; return out; }
   // ---- does it run on, or repeat every 3 s? ----
   const at = t => { draw(t); return readCanvas().slice(); };
   const ref = at(REPEAT_AT);
   out.repeat = repeatOf(REPEAT_LAGS.map(lag => ({ lag, diff: meanAbsDiff(ref, at(REPEAT_AT + lag), 2) })), meanAbsDiff(ref, at(REPEAT_AT + STEP), 2));
+  if (lostIn('repeat')) { delete out.repeat; return out; }
   gl.deleteProgram(prog);
   return out;
 }

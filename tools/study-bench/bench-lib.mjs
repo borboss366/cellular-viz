@@ -71,9 +71,11 @@ export function repeatOf(lags, step) {
   return { lags, step, repeats: lags.every(l => l.diff < REPEAT_MAX_LEVELS) };
 }
 
-// one study's result, summarised in the table's terms
+// one study's result, summarised in the table's terms. A lost WebGL context (a GPU reset on a heavy study) leaves
+// black or stale readbacks behind it, so a result that lost it has no numbers at all, only the phase it was lost in.
 export function summarise(r) {
   if (!r.compiled) return { compiles: false };
+  if (r.lost) return { compiles: true, lost: r.lost };
   const pops = (r.pops || []).filter(p => p.B !== POP_CONTROL);
   return {
     compiles: true,

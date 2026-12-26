@@ -8,8 +8,9 @@
 //   node tools/study-bench/run.mjs --clone <glsl-studies clone> [--list tools/study-bench/list-616.txt | --keys a/01,b/02]
 //     [--out out/study-bench/<mac|box>] [--browser mac|box] [--seconds 60] [--port 0|8791+] [--only 3,7]
 //
-// The studies are data: nothing of them is in this repo, and the clone's own code is never run except its
-// `tools/studies.py source <key>`, with python3 -I (it only reads files and prints). Results and stills go under --out
+// The studies are data: nothing of them is in this repo, and none of the clone's code is run. readStudy() below reads
+// a study's fragment as `tools/studies.py source <key>` picks it at fbd8580 (stage 1 read that code), as files only, so
+// a clone at another commit cannot run anything of its own here. Results and stills go under --out
 // (out/ is not committed). --browser mac: Chrome on ANGLE Metal through tools/headless-lib.mjs; --browser box: the
 // box's Chromium on the 780M (ANGLE gl-egl, the same launch as qa/check-shared.mjs), through Playwright. The page is
 // served from this folder on 127.0.0.1 by a server this script starts and stops.
@@ -17,7 +18,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import { execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';   // git rev-parse only
 import { fileURLToPath } from 'node:url';
 import { launchChrome, checkPort, ROOT } from '../headless-lib.mjs';
 import { summarise, STILL_TIMES } from './bench-lib.mjs';
@@ -37,6 +38,30 @@ export function readList(text) {
   }
   return out;
 }
+export const KEY = /^[a-z_]+\/\d\d$/;
+
+// a study's runnable fragment, read from the clone as data. At fbd8580, `studies.py source <key>` prints the study's
+// live file: <collection>/lib/<nn>_<name>.glsl when it begins with #version (standalone), else the same name under
+// <collection>/animated/ (hosted). Throws a StudyError when the key is malformed or the files are not there or empty.
+export class StudyError extends Error {}
+export function readStudy(clone, key) {
+  if (!KEY.test(key)) throw new StudyError(`not a key: ${JSON.stringify(key)}`);
+  const [group, nn] = key.split('/');
+  const lib = path.join(clone, group, 'lib');
+  const names = fs.existsSync(lib) ? fs.readdirSync(lib).filter(f => f.startsWith(`${nn}_`) && /^\d\d_[a-z0-9_]+\.glsl$/.test(f)) : [];
+  if (names.length !== 1) throw new StudyError(`${key}: ${names.length} files ${group}/lib/${nn}_*.glsl, not 1`);
+  const own = fs.readFileSync(path.join(lib, names[0]), 'utf8');
+  let src = own, from = `${group}/lib/${names[0]}`;
+  if (!own.startsWith('#version')) {
+    from = `${group}/animated/${names[0]}`;
+    const live = path.join(clone, from);
+    if (!fs.existsSync(live)) throw new StudyError(`${key}: ${group}/lib/${names[0]} is a module and ${from} is missing`);
+    src = fs.readFileSync(live, 'utf8');
+  }
+  if (!src.trim()) throw new StudyError(`${key}: ${from} is empty`);
+  return { src, from };
+}
+
 export const slug = s => `${String(s.n).padStart(2, '0')}-${s.key.replace('/', '-')}`;
 
 const f1 = x => x == null ? '–' : x.toFixed(1), f2 = x => x == null ? '–' : x.toFixed(2);
@@ -45,6 +70,7 @@ export function table(rows, { base = '' } = {}) {
   const head = '| # | study | compiles | frame p50 / p95 ms | runs on past 3 s | mean L | black % | 1.2 s · 30 s · 60 s |\n|--:|:--|:--|--:|:--|--:|--:|:--|';
   return [head, ...rows.map(({ s, r }) => {
     const m = summarise(r);
+    if (m.lost) return `| ${s.n} | \`${s.key}\` | ✅ ⚠️ WebGL context lost (${m.lost}): no numbers | – | – | – | – | – |`;
     if (!m.compiles) return `| ${s.n} | \`${s.key}\` | ❌ ${String(r.log || r.error || '').split('\n')[0].replace(/[|]/g, '/').slice(0, 160)} | – | – | – | – | – |`;
     const ms = m.frameMs ? `${f2(m.frameMs.p50)} / ${f2(m.frameMs.p95)}${m.frameMs.method === 'GPU timer' ? '' : ' (sync)'}` : '–';
     const pop = [m.repeats === null ? '' : m.repeats ? 'repeats every 3 s' : 'runs on', m.pop === null ? '' : m.pop ? `pops at 3 s (×${f1(m.popRatio)})` : `no pop (×${f1(m.popRatio)})`].filter(Boolean).join(', ') || '–';
@@ -90,7 +116,7 @@ async function macDriver() {
       const page = await chrome.openPage({ url, width: 1920, height: 1080, domains: ['Runtime'] });
       sid = page.sessionId;
       for (let i = 0; i < 100 && !(await page.evaluate('!!window.bench').catch(() => false)); i++) await new Promise(r => setTimeout(r, 100));
-      return { errors, run: (src, opts) => page.evaluate(`window.bench.run(${JSON.stringify(src)}, ${JSON.stringify(opts)})`), close: () => page.close() };
+      return { errors, run: (src, opts) => page.evaluate(`window.bench.run(${JSON.stringify(src)}, ${JSON.stringify(opts)})`), close: () => Promise.resolve().then(() => page.close()).catch(() => {}) };
     },
     close: () => chrome.close(),
   };
@@ -106,7 +132,7 @@ async function boxDriver() {
       const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
       page.on('pageerror', e => errors.push(e.message));
       await page.goto(url); await page.waitForFunction(() => !!window.bench);
-      return { errors, run: (src, opts) => page.evaluate(([s, o]) => window.bench.run(s, o), [src, opts]), close: () => page.close() };
+      return { errors, run: (src, opts) => page.evaluate(([s, o]) => window.bench.run(s, o), [src, opts]), close: () => page.close().catch(() => {}) };
     },
     close: () => browser.close(),
   };
@@ -115,10 +141,11 @@ async function boxDriver() {
 async function main() {
   const o = parseArgs(process.argv.slice(2));
   let studies = o.keys ? o.keys.split(',').map((key, i) => ({ n: i + 1, key: key.trim() })) : readList(fs.readFileSync(o.list, 'utf8'));
+  for (const s of studies) if (!KEY.test(s.key)) throw new Error(`--keys: not "<collection>/<nn>": ${JSON.stringify(s.key)}`);
   if (o.only) { const keep = new Set(o.only.split(',').map(Number)); studies = studies.filter(s => keep.has(s.n)); }
   const clone = path.resolve(o.clone);
   const commit = execFileSync('git', ['-C', clone, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-  if (commit !== COMMIT) console.error(`study-bench: the clone is at ${commit}, not ${COMMIT} (the commit #616 listed); going on, the results say which`);
+  if (commit !== COMMIT) console.error(`study-bench: the clone is at ${commit}, not ${COMMIT} (the commit #616 listed); its files are read as they were at that commit, nothing of it is run; the results say which commit`);
   fs.mkdirSync(o.out, { recursive: true });
   const srv = await serve(o.port);
   const drv = o.browser === 'mac' ? await macDriver() : await boxDriver();
@@ -127,15 +154,16 @@ async function main() {
   try {
     for (const s of studies) {
       const t0 = Date.now();
-      let src, r;
-      try { src = execFileSync('python3', ['-I', path.join(clone, 'tools', 'studies.py'), 'source', s.key], { cwd: clone, encoding: 'utf8', maxBuffer: 1 << 24 }); }
-      catch (e) { r = { compiled: false, error: `studies.py source failed: ${String(e.stderr || e.message).trim().split('\n').pop()}` }; }
-      if (src) {
-        const page = await drv.open(srv.url);
-        try { r = await page.run(src, { seconds: o.seconds }); }
-        catch (e) { r = { compiled: false, error: `the page threw: ${String(e.message || e).split('\n')[0]}` }; }
-        if (page.errors.length) r.pageErrors = page.errors.slice(0, 3);
-        await page.close();
+      let study = null, r;
+      try { study = readStudy(clone, s.key); }
+      catch (e) { if (!(e instanceof StudyError)) throw e; r = { compiled: false, error: `the study's source: ${e.message}` }; }
+      if (study) {
+        // a tab that crashed or would not open is this study's error, and the list goes on
+        let page = null;
+        try { page = await drv.open(srv.url); r = { from: study.from, ...await page.run(study.src, { seconds: o.seconds }) }; }
+        catch (e) { r = { compiled: false, from: study.from, error: `the page ${page ? 'threw' : 'did not open'}: ${String(e.message || e).split('\n')[0]}` }; }
+        if (page?.errors.length) r.pageErrors = page.errors.slice(0, 3);
+        if (page) await page.close();
       }
       const dir = path.join(o.out, slug(s));
       fs.mkdirSync(dir, { recursive: true });
@@ -143,13 +171,16 @@ async function main() {
       fs.writeFileSync(path.join(dir, 'result.json'), JSON.stringify({ study: s, ...r }, null, 1));
       rows.push({ s, r });
       const m = summarise(r);
-      console.log(`${slug(s)}: ${m.compiles ? `frame ${f2(m.frameMs?.p50)}/${f2(m.frameMs?.p95)} ms (${m.frameMs?.method}), ${m.repeats ? 'repeats' : 'runs on'}, ${m.pop ? 'pops' : 'no pop'} ×${f1(m.popRatio)}, mean L ${f2(m.meanL)}, black ${f1(m.black)} %` : `does not compile: ${String(r.log || r.error).split('\n')[0]}`} [${((Date.now() - t0) / 1000).toFixed(0)} s]`);
+      console.log(`${slug(s)}: ${m.lost ? `WebGL context lost (${m.lost}), no numbers` : m.compiles ? `frame ${f2(m.frameMs?.p50)}/${f2(m.frameMs?.p95)} ms (${m.frameMs?.method}), ${m.repeats ? 'repeats' : 'runs on'}, ${m.pop ? 'pops' : 'no pop'} ×${f1(m.popRatio)}, mean L ${f2(m.meanL)}, black ${f1(m.black)} %` : `does not compile: ${String(r.log || r.error).split('\n')[0]}`} [${((Date.now() - t0) / 1000).toFixed(0)} s]`);
       // written after every study, so a stopped run keeps what it has
       fs.writeFileSync(path.join(o.out, 'results.json'), JSON.stringify({ meta, renderer: rows.find(x => x.r.renderer)?.r.renderer || null, results: rows.map(({ s, r }) => ({ study: s, summary: summarise(r) })) }, null, 1));
       fs.writeFileSync(path.join(o.out, 'table.md'), `${meta.browser}: ${rows.find(x => x.r.renderer)?.r.renderer || '?'}, glsl-studies ${commit.slice(0, 7)}\n\n${table(rows)}\n`);
     }
-  } finally { await drv.close(); srv.close(); }
-  console.log(`study-bench: ${rows.length} studies, ${path.join(o.out, 'table.md')}`);
+  } finally { await Promise.resolve().then(() => drv.close()).catch(() => {}); srv.close(); }
+  const lost = rows.filter(x => summarise(x.r).lost).length, failed = rows.filter(x => !summarise(x.r).compiles).length;
+  console.log(`study-bench: ${rows.length} studies (${failed} without a picture, ${lost} lost the context), ${path.join(o.out, 'table.md')}`);
+  // a lost context is a broken measurement, not a finding about the study: the run says so in its exit code
+  if (lost) process.exitCode = 4;
 }
 
 if (process.argv[1] && fs.realpathSync(path.resolve(process.argv[1])) === fs.realpathSync(fileURLToPath(import.meta.url))) {
