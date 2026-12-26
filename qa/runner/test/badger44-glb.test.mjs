@@ -51,6 +51,21 @@ function positions(p) {
   for (let i = 0; i < a.count; i++) { const o = off + i * stride; out.push([bin.readFloatLE(o), bin.readFloatLE(o + 4), bin.readFloatLE(o + 8)]); }
   return out;
 }
+// a morph target's deltas, dense or sparse: [[index, [dx, dy, dz]]] for the vertices it moves
+function morphDeltas(acc) {
+  const read = (view, off, n, comps, type) => {
+    const v = G.bufferViews[view], base = (v.byteOffset || 0) + (off || 0), out = [];
+    const size = { 5126: 4, 5125: 4, 5123: 2, 5121: 1 }[type], stride = v.byteStride || size * comps;
+    const get = { 5126: o => bin.readFloatLE(o), 5125: o => bin.readUInt32LE(o), 5123: o => bin.readUInt16LE(o), 5121: o => bin.readUInt8(o) }[type];
+    for (let i = 0; i < n; i++) { const r = []; for (let c = 0; c < comps; c++) r.push(get(base + i * stride + c * size)); out.push(r); }
+    return out;
+  };
+  const a = G.accessors[acc];
+  if (!a.sparse) return (a.bufferView === undefined ? [] : read(a.bufferView, a.byteOffset, a.count, 3, 5126).map((d, i) => [i, d])).filter(([, d]) => d.some(x => x !== 0));
+  const idx = read(a.sparse.indices.bufferView, a.sparse.indices.byteOffset, a.sparse.count, 1, a.sparse.indices.componentType).map(r => r[0]);
+  const val = read(a.sparse.values.bufferView, a.sparse.values.byteOffset, a.sparse.count, 3, 5126);
+  return idx.map((i, k) => [i, val[k]]);
+}
 const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a.toFixed(4)} against ${b.toFixed(4)} (within ${tol})`);
 
 test('44 badger glb: the json beside it says what the file is (size, counts, nodes, materials, textures, shape keys, bones, actions)', () => {
@@ -68,8 +83,8 @@ test('44 badger glb: the json beside it says what the file is (size, counts, nod
   assert.deepEqual((G.skins || []).flatMap(s => s.joints.map(j => G.nodes[j].name)).sort(), META.bones, 'the bones');
   assert.equal((G.animations || []).length, META.animations);
   assert.deepEqual(META.actions, {}, 'no actions before stage 2');
-  // made by the scripts as they are now, with the Blender their headers name
-  const files = fs.readdirSync(FACTORY).filter(f => f.endsWith('.py') && !['look.py'].includes(f));
+  // made by the scripts as they are now, with the Blender their headers name (look.py and measure.py only look at it)
+  const files = fs.readdirSync(FACTORY).filter(f => f.endsWith('.py') && !['look.py', 'measure.py'].includes(f));
   for (const f of files) {
     const rel = `tools/blender/44-badger/${f}`, src = fs.readFileSync(path.join(FACTORY, f));
     if (['rig.py', 'actions.py'].includes(f)) continue;   // stage 2
@@ -109,6 +124,14 @@ test('44 badger glb: what the brief asks of the file: one root under roll at bui
     assert.equal(new Set([img(pbr.baseColorTexture), img(pbr.metallicRoughnessTexture), img(m.normalTexture)]).size, 3, `${m.name}: three images`);
   }
   for (const k of ['blink', 'grin', 'ears_back']) assert.ok(META.shapeKeys.includes(k), `the shape key ${k} (shout comes with the jaw in stage 2)`);
+  // and each moves the face a little, in the head (review 1: a doubled hook pivot moved them 15-18 cm away)
+  const fur = primOf('badger', 'fur'), base = positions(fur), names = G.meshes[node('badger').mesh].extras.targetNames;
+  fur.targets.forEach((t, i) => {
+    const d = morphDeltas(t.POSITION), far = Math.max(...d.map(([, v]) => Math.hypot(...v)));
+    assert.ok(d.length > 0 && far > 0.001 && far <= 0.02, `${names[i]}: moves its vertices at most 2 cm (${far.toFixed(4)})`);
+    const fromHead = Math.max(...d.map(([j]) => Math.hypot(base[j][0], base[j][1] - M.HEAD_AT.UP, base[j][2] - M.HEAD_AT.AHEAD)));
+    assert.ok(fromHead < 0.065, `${names[i]}: only the head's vertices move (the farthest ${fromHead.toFixed(3)} from HEAD_AT)`);
+  });
   assert.equal((G.animations || []).length, 0, 'no movement in stage 1');
 });
 

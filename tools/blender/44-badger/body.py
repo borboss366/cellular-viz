@@ -9,8 +9,10 @@
 #   makes the left side from the right, and a voxel remesh and a smoothing make one closed surface with no seams
 #   (`badger_base`). (The skin modifier over a skeleton of edges was tried first: it left a crease round the hips
 #   where the hind legs branch, and the voxel remesh kept it; the log has it.)
-#   the detailed copy (`badger_detail`, kept in the .blend, never exported) gets a second subdivision and two
-#   displacements from Blender's procedural textures (the folds of the loose skin, the lie of the fur); the normal and
+#   the detailed copy (`badger_detail`, kept in the .blend, never exported) gets a second subdivision and three
+#   displacements from Blender's procedural textures (the folds of the loose skin, the lie of the fur, the toes:
+#   Voronoi cells pressed into the paws); the nose is its own blob and the claws are cones (below), not
+#   displacement; the normal and
 #   the shadow maps are baked from it onto the light copy (surfaces.py);
 #   the light copy (`badger`, what 44 draws) is the base decimated by Blender's collapse decimation, with:
 #     tufts of fur as real geometry where the outline needs them: the band's ragged edge, the cheeks, the ears, the
@@ -25,7 +27,7 @@
 # Each piece carries a `part` attribute (fur, eye, tooth, claw, nose) for surfaces.py's materials; it is not exported.
 import bpy, math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import V, HEAD_AT, ROCKET, SEED, log, fresh_collection, link, activate, apply_all, node_group, run_alone, tri_count
+from common import V, HEAD_AT, SEED, log, fresh_collection, link, activate, apply_all, node_group, run_alone, tri_count
 from mathutils import Vector, Matrix
 
 PART = {'fur': 0.0, 'eye': 1.0, 'tooth': 2.0, 'claw': 3.0}
@@ -154,6 +156,12 @@ def detail_copy(col, base):
     # the lie of the fur: fine noise stretched along the body (Blender's local y, from head to tail)
     fur = bpy.data.textures.new('badger_fur', 'DISTORTED_NOISE'); fur.noise_scale = 0.0025; fur.distortion = 1.5
     d2 = det.modifiers.new('fur', 'DISPLACE'); d2.texture = fur; d2.strength = 0.0007; d2.mid_level = 0.5; d2.texture_coords = 'LOCAL'
+    apply_all(det)
+    # the toes: Voronoi cells pressed into the paws and the feet (a vertex group by proximity, a displacement on it)
+    group_near(det, 'toes', [V(sx * p[0], p[1], p[2] + 0.004) for sx in (1, -1) for p in (JOINTS['paw'], JOINTS['foot'])], 0.007, 0.016)
+    toes = bpy.data.textures.new('badger_toes', 'VORONOI'); toes.noise_scale = 0.0045; toes.distance_metric = 'DISTANCE'
+    d3 = det.modifiers.new('toes', 'DISPLACE'); d3.texture = toes; d3.strength = -0.0018; d3.mid_level = 0.3
+    d3.texture_coords = 'LOCAL'; d3.vertex_group = 'toes'
     apply_all(det)
     det.hide_render = True; det.hide_viewport = True   # the bake's source only (surfaces.py shows it for the bake)
     return det
@@ -319,7 +327,7 @@ def face(col, base):
 def claws(col, base):
     parts = []
     for name in ('paw', 'foot'):
-        p = Vector(JOINTS[name]); toward = Vector((0, -0.25, 1.0)) if name == 'paw' else Vector((0, -0.1, 1.0))
+        p = Vector(JOINTS[name])
         for sx in (1, -1):
             for k in range(4):
                 q = V(sx * (p.x + 0.002), p.y - 0.004, p.z + 0.006) + Vector((sx * (k - 1.5) * 0.0042, 0, 0))
@@ -352,7 +360,9 @@ def hook_key(ob, key, group, pivot, matrix):
     md = ob.modifiers.new(key, 'HOOK'); md.object = emp; md.vertex_group = group; md.falloff_type = 'NONE'
     md.center = pivot
     md.matrix_inverse = emp.matrix_world.inverted()
-    emp.matrix_world = Matrix.Translation(pivot) @ matrix @ Matrix.Translation(-Vector(pivot))
+    # the hook's deform is emp_now @ matrix_inverse, and matrix_inverse already holds T(-pivot) (review 1: subtracting
+    # it again moved the keys 15-18 cm away)
+    emp.matrix_world = Matrix.Translation(pivot) @ matrix
     bpy.context.view_layer.update()
     activate(ob)
     bpy.ops.object.modifier_apply_as_shapekey(modifier=md.name, keep_modifier=False)
@@ -378,7 +388,7 @@ def shape_keys(ob):
 
 def run():
     col = fresh_collection('body')
-    for t in ('badger_folds', 'badger_fur'):
+    for t in ('badger_folds', 'badger_fur', 'badger_toes'):
         if bpy.data.textures.get(t): bpy.data.textures.remove(bpy.data.textures[t])
     base = base_mesh(col)
     detail_copy(col, base)

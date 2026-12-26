@@ -5,7 +5,8 @@
 # a lathe by Blender's screw modifier. 44's measures hold: the axis through the origin along the rider's +z, the hull
 # from -LEN/2 to the nose's tip at +LEN/2, its widest radius RADIUS, and the nozzle's mouth at -TAIL (nozzleOf: the
 # flame and the trail start there). What Blender adds:
-#   bevels that catch the light (the bevel modifier on the nozzle's rim, the fins' edges, the handles' ends);
+#   bevels that catch the light: the bevel modifier on the nozzle's rim; the fins' edges and the handles are curves
+#   with a round bevel (Blender's curve bevel, not the modifier), the handles' ends closed by flat caps;
 #   the fins, a 2D curve filled, extruded and bevelled by Blender's curve tools, then turned into mesh;
 #   a nozzle with a rolled rim, turned;
 #   portholes, a torus rim and a domed glass;
@@ -17,7 +18,7 @@
 # fins: 44 sets its colour to the rail's at run time), `metal` (the nozzle, the rims, the handles), `port` (the glass).
 import bpy, math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import V, ROCKET, SEED, log, fresh_collection, link, activate, apply_all, node_group, run_alone, tri_count
+from common import V, ROCKET, log, fresh_collection, link, activate, apply_all, node_group, run_alone, tri_count
 from mathutils import Vector, Matrix
 
 L, RH = ROCKET['LEN'] / 2, ROCKET['RADIUS']
@@ -119,7 +120,7 @@ def ports(col):
     return out
 
 
-def rivet_nodes(hull):
+def rivet_nodes():
     """rings of points round each seam, snapped onto the hull (proximity), a small sphere on each, realized"""
     g = node_group('rocket_rivets')
     g.interface.new_socket('Geometry', in_out='INPUT', socket_type='NodeSocketGeometry')
@@ -164,7 +165,7 @@ def run():
     sub = shell.modifiers.new('subdivision', 'SUBSURF'); sub.levels = sub.render_levels = 1
     apply_all(shell)
     # the rivets on the hull's panel seams
-    md = shell.modifiers.new('rivets', 'NODES'); md.node_group = rivet_nodes(shell)
+    md = shell.modifiers.new('rivets', 'NODES'); md.node_group = rivet_nodes()
     apply_all(shell)
     band = lathe(col, 'band', [(RH - 0.002, BAND[0] - BAND[1] / 2), (RH + 0.0025, BAND[0] - BAND[1] / 2 + 0.002),
                                (RH + 0.0032, BAND[0]), (RH + 0.0025, BAND[0] + BAND[1] / 2 - 0.002), (RH - 0.002, BAND[0] + BAND[1] / 2)], mat=1)

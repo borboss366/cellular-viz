@@ -6,7 +6,7 @@
 # Frames: the numbers here are in the rider's own frame as 44 draws it under the node `roll` (three's axes: +x the
 # rider's left side, +y up off the rocket's axis, +z ahead along the axis, the axis through the origin), at build size
 # (44 scales the root by RIDER_SCALE). V() turns them into Blender's (z up); the glTF exporter's +Y up turns them back.
-import bpy, math, os, sys
+import bpy, os, sys
 from mathutils import Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -21,8 +21,11 @@ SEED = 44
 ROCKET = {'AXIS_H': 0.065, 'TAIL': 0.225, 'LEN': 0.40, 'RADIUS': 0.055,
           'HULL': [(0.034, -0.2), (0.044, -0.188), (0.051, -0.15), (0.055, -0.06), (0.055, 0.03), (0.051, 0.075), (0.046, 0.1)]}
 HEAD_AT = {'UP': ROCKET['RADIUS'] + 0.046, 'AHEAD': 0.124}
-# the band's colour: no lighter than 44's band (#b4b0a6, made narrower and greyer in #601 because it glared)
-BAND_MAX = (0xb4 / 255, 0xb0 / 255, 0xa6 / 255)
+# the band's colour: no lighter than 44's band (#b4b0a6, made narrower and greyer in #601 because it glared), in
+# linear RGB as Blender's shaders mix colours (review 1: raw sRGB numbers baked out lighter, to #d9d8d4)
+def srgb_to_linear(c):
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+BAND_MAX = tuple(srgb_to_linear(v / 255) for v in (0xb4, 0xb0, 0xa6))
 
 
 def V(x, y, z):

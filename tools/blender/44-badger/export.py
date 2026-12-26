@@ -5,7 +5,7 @@
 # The file's root `badger_rider` goes under 44's node `roll`, at build size (44 scales it by RIDER_SCALE). Its
 # children: `rocket` (rigid, four materials), `badger` (one material `fur`, the shape keys as morph targets) and the
 # empty `head` (HEAD_AT; the head bone in stage 2). No animation yet (stage 2), no armature yet (stage 2).
-# Three textures, JPEG: colour, the packed occlusion/roughness/metal, the normal map; tangents are written so three
+# Three textures: colour and normal map as JPEG, the packed occlusion/roughness/metal as PNG (no chroma bleed); tangents are written so three
 # reads the normal map in the same space Blender baked it in. No compression add-on (Draco, KTX): each would need a
 # decoder vendored.
 # badger.json: the scripts' hashes, Blender's version, the file's size and counts, its nodes, materials, textures,
@@ -13,7 +13,7 @@
 # against the file. Blender's output is not promised byte-identical between versions: nothing hashes the .glb.
 import bpy, hashlib, json, os, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import HERE, REPO, ASSET, log, activate, run_alone
+from common import HERE, ASSET, log, run_alone
 
 PARTS = ['common.py', 'body.py', 'rocket.py', 'surfaces.py', 'export.py', 'build.py']
 
@@ -78,7 +78,7 @@ def run():
     bpy.context.view_layer.objects.active = root
     bpy.ops.export_scene.gltf(filepath=glb, export_format='GLB', use_selection=True, export_apply=False, export_yup=True,
                               export_animations=False, export_cameras=False, export_lights=False, export_extras=False,
-                              export_materials='EXPORT', export_image_format='JPEG', export_image_quality=88,
+                              export_materials='EXPORT', export_image_format='AUTO', export_image_quality=92,
                               export_vertex_color='NONE', export_texcoords=True, export_normals=True, export_tangents=True,
                               export_attributes=False, export_morph=True, export_morph_normal=False, export_morph_tangent=False,
                               export_skins=False)

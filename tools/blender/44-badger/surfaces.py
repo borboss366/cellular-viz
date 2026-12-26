@@ -13,7 +13,7 @@
 #   accent  a light neutral paint, chipped, scuffed on the nose: 44 multiplies it by the rail's colour at run time
 #   metal   dark steel, sooted inside the nozzle; port: dark glass
 # The light copies (`badger`, `rocket`) are unwrapped together into one UV map and baked:
-#   colour (Cycles' diffuse colour), roughness, metal (through the emission pass), the shadow map (ambient occlusion,
+#   colour and metal (each through the emission pass), roughness, the shadow map (ambient occlusion,
 #   badger and rocket together, so each darkens the other where they touch), and the normal map: the badger's from
 #   its detailed copy (selected to active: the folds, the fur's lie and strands), the rocket's from its own
 #   material's bump (the seams). Roughness, metal and the shadow are packed into one image as glTF wants them
@@ -23,11 +23,12 @@
 import bpy, math, os, sys
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import V, BAND_MAX, SEED, OUT_DIR, log, activate, node_group, run_alone
+from common import V, BAND_MAX, OUT_DIR, log, activate, node_group, run_alone
 import body
 
 TEX = 2048          # the colour map
-TEX_DATA = 1024     # the packed and the normal maps (the file's 4 MB: at 2048 all three came to 3.7 MB of JPEG)
+TEX_DATA = 1024     # the normal map (the file's 4 MB: at 2048 all three came to 3.7 MB of JPEG)
+TEX_ORM = 512       # the packed map, a PNG (no JPEG bleed between its channels): at 1024 it was 1.46 MB, the file 4.63 MB
 MATS = ['fur', 'hull', 'accent', 'metal', 'port']
 
 
@@ -80,6 +81,15 @@ class Nodes:
         n.inputs['To Min'].default_value = pa; n.inputs['To Max'].default_value = pb
         return n.outputs['Result']
 
+    def colour_ramp(self, fac, stops):
+        """a colour ramp (Blender's ValToRGB) used as a grey curve: stops [(position, value)], its value out"""
+        n = self.new('ShaderNodeValToRGB'); els = n.color_ramp.elements
+        while len(els) < len(stops): els.new(0.5)
+        for e, (p, v) in zip(els, stops): e.position = p; e.color = (v, v, v, 1)
+        self.put(n.inputs['Fac'], fac)
+        bw = self.new('ShaderNodeRGBToBW'); self.link(n.outputs['Color'], bw.inputs[0])
+        return bw.outputs[0]
+
     def near(self, pos, centre, radius, mirror=True):
         """1 at centre (and its mirror across x), 0 from radius out"""
         p = pos
@@ -103,9 +113,12 @@ def fresh_material(name):
 def principled(nb, colour, rough, metal, normal=None):
     p = nb.new('ShaderNodeBsdfPrincipled')
     nb.put(p.inputs['Base Color'], colour); nb.put(p.inputs['Roughness'], rough); nb.put(p.inputs['Metallic'], metal)
-    # the metal value rides out through the emission pass (Cycles has no metal bake); emission is never exported
+    # the colour and the metal both ride out through the emission pass, one bake each, switched by `bake_mode` (0 the
+    # colour, 1 the metal): Cycles' diffuse-colour bake multiplies the colour by (1 - metal), which baked the metal
+    # parts 4-6 times too dark (review 1), and Cycles has no metal bake. Emission is never exported.
     em = nb.new('ShaderNodeCombineColor'); nb.put(em.inputs[0], metal); nb.put(em.inputs[1], metal); nb.put(em.inputs[2], metal)
-    nb.link(em.outputs[0], p.inputs['Emission Color']); p.inputs['Emission Strength'].default_value = 1.0
+    mode = nb.new('ShaderNodeValue'); mode.name = 'bake_mode'; mode.outputs[0].default_value = 0.0
+    nb.link(nb.mix(colour, em.outputs[0], mode.outputs[0]), p.inputs['Emission Color']); p.inputs['Emission Strength'].default_value = 1.0
     if normal is not None: nb.link(normal, p.inputs['Normal'])
     out = nb.new('ShaderNodeOutputMaterial'); out.name = 'out'
     nb.link(p.outputs[0], out.inputs['Surface'])
@@ -135,10 +148,11 @@ def fur_source(mat, strands=False):
     wave = nb.new('ShaderNodeTexWave', wave_type='BANDS', bands_direction='X')
     nb.link(pos, wave.inputs['Vector']); wave.inputs['Scale'].default_value = 900.0; wave.inputs['Distortion'].default_value = 6.0
     wave.inputs['Detail'].default_value = 3.0; wave.inputs['Detail Scale'].default_value = 2.0
-    streak = nb.ramp(wave.outputs['Fac'], 0.1, 0.9)
+    streak = nb.colour_ramp(wave.outputs['Fac'], [(0.1, 0.0), (0.55, 0.55), (0.9, 1.0)])
     clump = nb.noise(pos, 260.0, 2.0)
     black = nb.mix((0.010, 0.0085, 0.008, 1), (0.026, 0.022, 0.019, 1), nb.math('MULTIPLY', streak, clump))
-    grey = nb.mix(tuple(c * 0.62 for c in BAND_MAX) + (1,), tuple(BAND_MAX) + (1,), nb.math('MULTIPLY', streak, nb.ramp(clump, 0.3, 0.7, 0.6, 1.0)))
+    # its lightest at 0.9 of the band (linear): JPEG's ringing lifted the brightest texels to #bab7b0 at 1.0
+    grey = nb.mix(tuple(c * 0.56 for c in BAND_MAX) + (1,), tuple(c * 0.9 for c in BAND_MAX) + (1,), nb.math('MULTIPLY', streak, nb.ramp(clump, 0.3, 0.7, 0.6, 1.0)))
     col = nb.mix(black, grey, band)
     # grey paws and feet, darker than the mantle
     paws = nb.math('MAXIMUM', nb.near(pos, V(*body.JOINTS['paw']), 0.018), nb.near(pos, V(*body.JOINTS['foot']), 0.017))
@@ -184,8 +198,10 @@ def hull_source(mat):
     nb = Nodes(mat); pos = coords(nb)
     sep = nb.new('ShaderNodeSeparateXYZ'); nb.link(pos, sep.inputs[0])
     wear = nb.ramp(nb.noise(pos, 70.0, 6.0, 0.65), 0.62, 0.70)           # paint worn through to the metal
-    chips = nb.ramp(nb.noise(pos, 340.0, 2.0), 0.70, 0.74)
-    bare = nb.math('MAXIMUM', wear, chips)
+    # paint flakes: Voronoi cells, the ones nearest their seed points chipped off where the noise has worn the paint
+    vor = nb.new('ShaderNodeTexVoronoi', feature='F1', distance='EUCLIDEAN'); nb.link(pos, vor.inputs['Vector']); vor.inputs['Scale'].default_value = 260.0
+    chips = nb.math('MULTIPLY', nb.ramp(vor.outputs['Distance'], 0.22, 0.12), nb.ramp(nb.noise(pos, 40.0, 3.0), 0.5, 0.6))
+    bare = nb.math('MAXIMUM', wear, chips, clamp=True)
     paint = nb.mix((0.62, 0.58, 0.52, 1), (0.70, 0.66, 0.60, 1), nb.noise(pos, 30.0))
     col = nb.mix(paint, (0.42, 0.42, 0.44, 1), bare)
     soot = nb.math('MULTIPLY', nb.ramp(sep.outputs['Y'], 0.120, 0.198), nb.ramp(nb.noise(pos, 45.0, 4.0), 0.3, 0.6, 0.55, 1.0))
@@ -250,9 +266,9 @@ def unwrap(objs):
     bpy.ops.object.mode_set(mode='OBJECT')
 
 
-def image(name, colour=True, fill=(0, 0, 0, 1)):
+def image(name, colour=True, fill=(0, 0, 0, 1), size=None):
     if bpy.data.images.get(name): bpy.data.images.remove(bpy.data.images[name])
-    size = TEX if colour else TEX_DATA
+    size = size or (TEX if colour else TEX_DATA)
     im = bpy.data.images.new(name, size, size, alpha=False, float_buffer=not colour)
     im.colorspace_settings.name = 'sRGB' if colour else 'Non-Color'
     im.generated_color = fill
@@ -319,15 +335,17 @@ def run():
         assert m.name in MATS, m.name
     unwrap([lo, rk])
     col, nrm = image('badger_col', True), image('badger_nrm', False, (0.5, 0.5, 1.0, 1))
-    rough, metal, ao = image('_rough', False), image('_metal', False), image('_ao', False, (1, 1, 1, 1))
+    rough, metal, ao = image('_rough', False, size=TEX_ORM), image('_metal', False, size=TEX_ORM), image('_ao', False, (1, 1, 1, 1), size=TEX_ORM)
     allm = list(mats.values())
     for o in (lo, rk, det): o.hide_render = False; o.hide_viewport = False
     det.hide_render = True
     log('baking colour, roughness, metal')
     sc.cycles.samples = 1
-    bake('DIFFUSE', [lo, rk], col, allm, pass_filter={'COLOR'})
+    def mode(v):
+        for m in allm: m.node_tree.nodes['bake_mode'].outputs[0].default_value = v
+    mode(0.0); bake('EMIT', [lo, rk], col, allm)
+    mode(1.0); bake('EMIT', [lo, rk], metal, allm)
     bake('ROUGHNESS', [lo, rk], rough, allm)
-    bake('EMIT', [lo, rk], metal, allm)
     log('baking the shadow map (occlusion)')
     sc.cycles.samples = 96
     sc.world.light_settings.distance = 0.03
@@ -342,14 +360,19 @@ def run():
                         max_ray_distance=0.006, normal_space='TANGENT')
     det.hide_render = True; det.hide_viewport = True
     # pack occlusion (softened: folds to about 0.4), roughness and metal into one image, glTF's order
-    orm = image('badger_orm', False)
+    # an 8-bit image, so its PNG is 8 bits a channel (a float image saved as a 16-bit PNG: 3.2 MB)
+    if bpy.data.images.get('badger_orm'): bpy.data.images.remove(bpy.data.images['badger_orm'])
+    orm = bpy.data.images.new('badger_orm', TEX_ORM, TEX_ORM, alpha=False, float_buffer=False); orm.colorspace_settings.name = 'Non-Color'
     a, r, m = pixels(ao), pixels(rough), pixels(metal)
     o = np.stack([0.4 + 0.6 * a[:, 0], r[:, 0], m[:, 0], np.ones(len(a), np.float32)], axis=1)
     orm.pixels.foreach_set(o.ravel())
     for im in (rough, metal, ao): bpy.data.images.remove(im)
     tex = os.path.join(OUT_DIR, 'tex'); os.makedirs(tex, exist_ok=True)
-    for im in (col, orm, nrm):
-        im.filepath_raw = os.path.join(tex, im.name + '.png'); im.file_format = 'PNG'; im.save(); im.pack()
+    # the colour and the normal map as JPEG; the packed map as PNG, since JPEG's colour subsampling bled its three
+    # independent channels into each other (review 1: metal 0 read 0.059); export.py keeps each image's format
+    for im, fmt, ext in ((col, 'JPEG', 'jpg'), (orm, 'PNG', 'png'), (nrm, 'JPEG', 'jpg')):
+        im.filepath_raw = os.path.join(tex, f'{im.name}.{ext}'); im.file_format = fmt
+        im.save(quality=92); im.pack()
     for m in allm: final_material(m, col, orm, nrm)
     bpy.data.materials.remove(det_mat)
     log('surfaces baked:', ', '.join(f'{im.name} {im.size[0]}px' for im in (col, orm, nrm)))
