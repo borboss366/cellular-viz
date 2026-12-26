@@ -1,5 +1,5 @@
 // Frozen records of the three.js scenes' GL calls (#554, docs/CELLULAR_VIZ_BRIEF_CATCH_UP.md, package C): 42 Cake Three,
-// 46 Traveller Video and 47 Tiger in the Leaves, run in node by three r187 against a recording stand-in WebGL2 context.
+// 43 Shape Shifter Three, 46 Traveller Video and 47 Tiger in the Leaves, run in node by three r187 against a recording stand-in WebGL2 context.
 // Every call three and the scene make on the context, with its arguments (the shaders' source text, every uniform and
 // buffer upload, the vertex attributes' layout, every bind, clear and draw), hashed per frame by frozen-lib.mjs. Three
 // uploads only the uniforms and sets up only the attributes the linked program reports, so the stand-in reports what
@@ -7,17 +7,18 @@
 // compiler keeps, since it also lists a declared uniform the shader never reads; every one of them is uploaded with its
 // value, and so is in the record. Recorded on main before the scenes
 // moved onto experiments/host/three-kit.js (42 and 46 at 2c1960f; 47 at 5e39d86, after #600 compiled its scene for its
-// own target): the move must not change one call.
+// own target; 43 at 8168130, after #602's droplets and jump fix): the move must not change one call.
 //
 // Cases per scene: the default run (init at 960x540, the compile, 150 frames with the triggers pressed, a resize, the
 // render scale to 1, dispose), and the 8-bit fallback (the first half-float framebuffer reported incomplete).
 // What the record cannot see: the pixels the GPU makes of these calls (the stills, compared in the pull request).
 //
 // Regenerating (a decision that the scene's GL calls changed on purpose; say so in the pull request):
-//   FROZEN_RECORD=cake42 node --test qa/runner/test/frozen-three.test.mjs      (likewise traveller46, tiger47)
+//   FROZEN_RECORD=cake42 node --test qa/runner/test/frozen-three.test.mjs      (likewise shifter43, traveller46, tiger47)
 import test from 'node:test';
 import { frozen } from './frozen-lib.mjs';
 import * as S42 from '../../../experiments/42-cake-three.mjs';
+import * as S43 from '../../../experiments/43-shape-shifter-three.mjs';
 import * as S46 from '../../../experiments/46-traveller-video.mjs';
 import * as S47 from '../../../experiments/47-tiger-leaves.mjs';
 
@@ -74,8 +75,9 @@ function activeOf(vs, fs) {
       } else if (GL_TYPE[type] && !seen.has(name)) { seen.add(name); uniforms.push({ name: size === null ? name : `${name}[0]`, type: GL_TYPE[type], size: size ?? 1 }); }
     };
     for (const m of text.matchAll(new RegExp(`\\buniform\\s+${PREC}(\\w+)\\s+([^;{]+);`, 'g'))) for (const d of m[2].split(',')) { const x = decl(d); if (x) add(m[1], x.name, x.size); }
-    if (src === vs) for (const m of text.matchAll(new RegExp(`^\\s*(?:in|attribute)\\s+${PREC}(\\w+)\\s+(\\w+)\\s*;`, 'gm'))) {
-      if (GL_TYPE[m[1]]) attributes.push({ name: m[2], type: GL_TYPE[m[1]], size: 1 });
+    // one declaration may name several attributes, as 43's droplets do (attribute vec4 iA, iB, iC, iD;): each one counts
+    if (src === vs) for (const m of text.matchAll(new RegExp(`^\\s*(?:in|attribute)\\s+${PREC}(\\w+)\\s+([^;]+);`, 'gm'))) {
+      if (GL_TYPE[m[1]]) for (const d of m[2].split(',')) { const x = decl(d); if (x) attributes.push({ name: x.name, type: GL_TYPE[m[1]], size: 1 }); }
     }
   }
   return { uniforms, attributes };
@@ -149,6 +151,7 @@ function recGL(size, { fbStatus = () => 36053 } = {}) {
 // the scenes, each with its frame's inputs and its triggers (beats at 120 bpm, 60 fps, a kick on every beat)
 const SCENES = [
   { short: 'cake42', mod: S42, ctl: { beatGain: 1, orbit: 0.5, spread: 0.5, colour: 0, intensity: 1 }, presses: [1, 2] },
+  { short: 'shifter43', mod: S43, ctl: { beatGain: 1, pace: 0.5, relief: 0.5, colour: 0, grain: 0.5, shine: 0.5, camera: 0.5, holes: 1, drops: 0.5 }, presses: [1, 2, 3] },
   { short: 'traveller46', mod: S46, ctl: { beatGain: 1 }, presses: [1, 2, 3] },
   { short: 'tiger47', mod: S47, ctl: { beatGain: 1, density: 0.5, wind: 0.5, rain: 0.5, eyes: 0.5, tiger: 0.5 }, presses: [1, 2, 3] },
 ];
