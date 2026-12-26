@@ -168,8 +168,9 @@ def run():
     mist.matrix_world = Matrix.Translation(Vector((0, 19, 0))) @ Matrix.Diagonal((70, 24, 20, 1))
     mist_me.materials.append(mist_paint())
     # the moon: one cool sun from above for the plants' edges (0.6 before review 3: their edges left the drop's gaps at
-    # luma 1), and two shafts (spots) through the mist, three times
-    # brighter than before review 2, now that the mist is dark everywhere else
+    # luma 1), and two shafts (spots) through the mist, six times as bright as before review 2, now that the mist is
+    # dark everywhere else; shaft_b stands in front of the far plants (it was hidden behind them at y 22, review 3) and
+    # falls where it did on screen
     for name, kind, loc, energy, spot in (('far_moon', 'SUN', (0, 10, 30), 0.3, None),
                                            ('shaft_a', 'SPOT', (-6, 16, 22), 240000, math.radians(9)),
                                            ('shaft_b', 'SPOT', (4.4, 10, 24), 180000, math.radians(7))):
