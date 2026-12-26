@@ -66,14 +66,14 @@
   "thigh.R"
  ],
  "byteParts": {
-  "animations": 244476,
-  "images": 1439900,
-  "json": 124624,
+  "animations": 244404,
+  "images": 1439315,
+  "json": 124240,
   "meshes": 1399248,
   "morphTargets": 19710,
   "skin": 237476
  },
- "bytes": 3465480,
+ "bytes": 3464432,
  "glow": {
   "materials": {
    "fur": {
@@ -153,12 +153,12 @@
   }
  },
  "scripts": {
-  "tools/blender/44-badger/actions.py": "3254a54f33d300874da88f1ec836ec6a7c162525abca6a9191f461244a6d72c1",
+  "tools/blender/44-badger/actions.py": "7e0b93a1f820f535be4be5f32beec38489aba28ec504af73aa9c143591f41ee9",
   "tools/blender/44-badger/body.py": "9f0e3fa16c6bb8d2bfd13c5e2422aae0442e97b6a6243722b4881c3662b3420e",
   "tools/blender/44-badger/build.py": "e5ac825d8c1f137c3f8a75687afa5b109849a31eb2bbe657fbeedf99d799e63f",
   "tools/blender/44-badger/common.py": "18efaad7b78a580d05bc5258c27763f325c8d3cd1eb266bfac4b49e71a3bb2c6",
   "tools/blender/44-badger/export.py": "b4aff0fba54d99f8465f9c7f2b94446e384f30a43dc0a80b958695dfdb42d45f",
-  "tools/blender/44-badger/rig.py": "475790c33c6181fda5412e052fca8b3b06bb3464708d94abae902a1488b5e3a8",
+  "tools/blender/44-badger/rig.py": "0858d884bdaa5adf5f29134fae273ae33ed547bc841fc486ab9802d209eb2676",
   "tools/blender/44-badger/rocket.py": "8bf2b3aa2b494063ee30cfd213f7b1fe0f0f5c2bbdb8b6c111b825445fa08779",
   "tools/blender/44-badger/surfaces.py": "7dcc0070ab4ff91d89f91366d1263d48cfa236720fb0f8be45c32ae211e0015a"
  },
@@ -170,7 +170,7 @@
  ],
  "textures": [
   {
-   "bytes": 704001,
+   "bytes": 699800,
    "mime": "image/jpeg",
    "size": [
     2048,
@@ -178,7 +178,7 @@
    ]
   },
   {
-   "bytes": 409949,
+   "bytes": 409971,
    "mime": "image/jpeg",
    "size": [
     1024,
@@ -186,7 +186,7 @@
    ]
   },
   {
-   "bytes": 325950,
+   "bytes": 329544,
    "mime": "image/png",
    "size": [
     512,

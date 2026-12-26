@@ -24,8 +24,11 @@ BONES = {
     'spine':     ((0.0, 0.062, -0.020), (0.0, 0.063, 0.020), 'hips'),
     'chest':     ((0.0, 0.063, 0.020), (0.0, 0.066, 0.056), 'spine'),
     'neck':      ((0.0, 0.066, 0.056), H, 'chest'),
-    'head':      (H, (0.0, H[1] + 0.004, H[2] + 0.036), 'neck'),
-    'jaw':       (body.JAW_HINGE, (0.0, 0.079, 0.170), 'head'),
+    # the head bone runs out to the nose and the jaw lies under it, short and low, so bone heat gives the snout and the
+    # upper teeth to the head and only the chin and the lower lip to the jaw (review 2: a jaw out past the head's tip
+    # took the nose, and opening it bent the snout)
+    'head':      (H, (0.0, 0.090, 0.182), 'neck'),
+    'jaw':       (body.JAW_HINGE, (0.0, 0.0735, 0.162), 'head'),
     'ear.L':     ((0.026, 0.106, 0.110), (0.028, 0.117, 0.108), 'head'),
     'tail1':     ((0.0, 0.068, -0.078), (0.0, 0.073, -0.100), 'hips'),
     'tail2':     ((0.0, 0.073, -0.100), (0.0, 0.078, -0.122), 'tail1'),
@@ -76,7 +79,8 @@ def all_controls():
 
 
 def armature():
-    if bpy.data.objects.get('badger_rig'): bpy.data.objects.remove(bpy.data.objects['badger_rig'])
+    if bpy.data.objects.get('badger_rig'):
+        old = bpy.data.objects['badger_rig'].data; bpy.data.objects.remove(bpy.data.objects['badger_rig']); bpy.data.armatures.remove(old)
     arm = bpy.data.armatures.new('badger_rig'); ob = bpy.data.objects.new('badger_rig', arm)
     bpy.context.scene.collection.objects.link(ob)
     activate(ob); bpy.ops.object.mode_set(mode='EDIT')
@@ -139,7 +143,7 @@ def weights(ob, rig):
     bpy.context.view_layer.objects.active = src   # from the active object to the selected one
     bpy.ops.object.data_transfer(data_type='VGROUP_WEIGHTS', vert_mapping='POLYINTERP_NEAREST',
                                  layers_select_src='ALL', layers_select_dst='NAME')
-    bpy.data.objects.remove(src)
+    heat = src.data; bpy.data.objects.remove(src); bpy.data.meshes.remove(heat)   # no orphan data left in the .blend
     # only the deforming bones' groups, before the limit and the normalising, so no other group takes one of the four
     deform = {b.name for b in rig.data.bones if b.use_deform}
     for n in [vg.name for vg in ob.vertex_groups if vg.name not in deform]: ob.vertex_groups.remove(ob.vertex_groups[n])

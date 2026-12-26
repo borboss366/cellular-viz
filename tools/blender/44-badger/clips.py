@@ -1,5 +1,5 @@
 # 44 · the badger's actions rendered by Blender for the user's look (#609 stage 2). Made with Blender 5.3.1:
-#   blender --background --factory-startup --python tools/blender/44-badger/clips.py [-- --only ride,grip]
+#   blender --background --factory-startup --python tools/blender/44-badger/clips.py [-- --only ride,grip [--stills]]
 # Opens out/44-badger.blend (build.py first), under look.py's light (the scene's: dark sky, amber rim, the nozzle's
 # lamp), with EEVEE (Cycles is too slow for 936 frames), into out/44-badger/clips/ (never committed):
 #   <action>/NNNN.png     every frame, 24 a beat (48 a second at 120 BPM), from the front left a little above
@@ -17,6 +17,7 @@ import look, actions
 CLIPS = os.path.join(OUT_DIR, 'clips')
 args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 ONLY = args[args.index('--only') + 1].split(',') if '--only' in args else list(actions.ACTIONS)
+STILLS = '--only' not in args or '--stills' in args   # with --only, the stills only when asked
 
 
 def play(rig, key, name):
@@ -47,9 +48,12 @@ def main():
         look.camera(sc, centre + Vector((d * math.sin(a), d * math.cos(a), 0.30)), centre, fov=30, w=640, h=400)
         out = os.path.join(CLIPS, name); os.makedirs(out, exist_ok=True)
         n = round(beats * actions.FPB)
-        for f in range(n if loop else n + 1):   # a loop's last frame is its first
+        frames = n if loop else n + 1   # a loop's last frame is its first
+        for f in range(frames):
             sc.frame_set(f); still(sc, os.path.join(out, f'{f:04d}.png'))
-        log(f'clips: {name} {n} frames')
+        log(f'clips: {name} {frames} frames')
+    if not STILLS:
+        log('clips in', os.path.relpath(CLIPS)); return
     # the stills in Cycles, as look.py's (the 60 px view is judged against the stage-1 look the user approved)
     sc.render.engine = 'CYCLES'
     # the shape keys, the face close up from the front left

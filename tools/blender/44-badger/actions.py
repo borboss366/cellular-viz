@@ -113,9 +113,13 @@ class Action:
             kind = slot.identifier[:2]
             bag = anim_utils.action_get_channelbag_for_slot(self.act, slot)
             for fc in bag.fcurves:
-                for kp in fc.keyframe_points:
+                # a key's interpolation in Blender shapes the segment leaving it; the keys here name the curve that
+                # arrives at them (POP: out past this pose and back), so each goes on the key before (review 2: on the
+                # key itself the overshoot fell on the way back to rest)
+                kps = sorted(fc.keyframe_points, key=lambda k: k.co.x)
+                for prev, kp in zip(kps, kps[1:]):
                     it = self.interp.get((kind, fc.data_path, fc.array_index, round(kp.co.x)))
-                    if it: kp.interpolation, kp.easing = it
+                    if it: prev.interpolation, prev.easing = it
                 if self.loop: fc.modifiers.new('CYCLES')
         # into an NLA track of its name on the rig and on the shape keys, so export.py writes one animation per name
         for idb, kind in ((self.rig, 'OB'), (self.key, 'KE')):
@@ -242,7 +246,8 @@ def hang(a):
     for s, ph in (('L', 0), ('R', 2)):
         x = 0.006 if s == 'L' else -0.006
         a.loc(f'ik_foot.{s}', [(((b + ph) % 4), (x, 0.036 + (0.010 if b % 2 else 0.0), -0.080 - (0.008 if b % 2 else 0.0))) for b in range(4)])
-    a.rot('jaw', [(0, (20, 0, 0)), (1, (24, 0, 0)), (2, (20, 0, 0)), (3, (24, 0, 0))])
+    # the chin carries about 0.6 of the jaw's turn (bone heat), so it opens 30-36 degrees for a mouth wide open
+    a.rot('jaw', [(0, (30, 0, 0)), (1, (36, 0, 0)), (2, (30, 0, 0)), (3, (36, 0, 0))])
     a.both_rot('ear.L', [(b / 2, (-60 if (b % 2) else -48, 0, 0)) for b in range(8)], lag=2)
     tail(a, lambda i, v: (-2, v * (1 + 0.6 * i), 0), [(0, 0), (1, 10), (2, 0), (3, -10)], lag=4)
     a.shape('ears_back', [(0, 1)])
