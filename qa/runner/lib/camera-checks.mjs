@@ -36,7 +36,7 @@ export const lookFasterThan = (frames, cap) => first(frames, (f, i) => { if (!i 
 export function apart(a, b) {
   const k = Math.round((b.length - 1) / Math.max(1, a.length - 1)); let look = 0, up = 0, at = a.length ? a[0].t : null, dt = 0;
   for (let i = 0; i < a.length; i++) { const x = a[i], y = b[k * i]; dt = Math.max(dt, Math.abs(x.t - y.t));
-    const l = angle(x.look, y.look), u = angle(x.up, y.up); if (l > look) { look = l; at = x.t; } if (u > up) up = u; }
+    const l = angle(x.look, y.look), u = angle(x.up, y.up); if (Number.isNaN(l) || l > look) { look = l; at = x.t; } if (Number.isNaN(u) || u > up) up = u; }   // a NaN is kept (nothing is > NaN): the rules fail on it
   return { look, up, at, dt };
 }
 

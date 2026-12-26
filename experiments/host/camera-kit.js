@@ -51,9 +51,6 @@ export const Y_UP = Object.freeze({ v: 1, h: Object.freeze([2, 0]) });
 // a vector from its two horizontal parts and its vertical one
 const vecOf = (A, x, y, z) => { const o = [0, 0, 0]; o[A.h[0]] = x; o[A.h[1]] = y; o[A.v] = z; return o; };
 export const upOf = A => vecOf(A, 0, 0, 1);
-// a direction's heading and pitch, and a unit direction from them
-export const headingOf = (d, A) => Math.atan2(d[A.h[1]], d[A.h[0]]);
-export const pitchOf = (d, A) => Math.asin(Math.max(-1, Math.min(1, d[A.v])));
 
 // ---------------------------------------------------------------- the limits, each a default a scene may replace
 // TURN_MAX: the fastest the look turns (rad/s). A fast turn sweeps a bright thing across the frame: the box's rise gate
@@ -95,7 +92,7 @@ export const CLOCK_JUMP_MIN = 0.12, CLOCK_JUMP_RATE = 7.5, TEMPO_EASE = 1.5;
 // play: the user saw 43's shape jump left or right on a track with dense percussion. The camera runs on these beats, at
 // the tempo smoothed over seconds, so through a jump it runs on as if none had happened.
 // prev: null on a first frame, else { b, cb, bps } (bps null until a frame of play); b the clock's beats, dt seconds.
-// -> { jump, dB, dC, cb, bps, shift }: dB the clock's beats this frame (dC on a jump: the camera never sees the jump),
+// -> { jump, dB, dC, cb, bps, b, shift } (pass it back as prev next frame): dB the clock's beats this frame (dC on a jump: the camera never sees the jump),
 // dC the camera's, shift what a scene adds to its marks kept in beats so what was half done stays half done
 export function cameraClock(prev, b, dt, { jumpMin = CLOCK_JUMP_MIN, jumpRate = CLOCK_JUMP_RATE, ease = TEMPO_EASE } = {}) {
   const prevB = prev ? prev.b : null;

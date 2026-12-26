@@ -58,7 +58,7 @@ test('camera kit clock (43, #602): play follows the clock; a jump runs on at the
     assert.equal(j.jump, true, `${dB}`); assert.ok(Math.abs(j.dC - dt * 2) < 1e-12, 'runs on at the tempo'); assert.equal(j.dB, j.dC, 'the camera never sees the jump');
     assert.ok(Math.abs(j.cb - (c.cb + dt * 2)) < 1e-12 && Math.abs(j.shift - (dB - dt * 2)) < 1e-12); assert.equal(j.bps, c.bps, 'a jump is no tempo');
   }
-  // a fast frame is play when under 450 bpm and JUMP_MIN; a frame's dB of 0.1 at 60 Hz is a jump
+  // a fast frame is play under max(CLOCK_JUMP_MIN, dt x CLOCK_JUMP_RATE), 0.125 beats at 60 Hz: 0.1 is play, 0.13 a jump
   assert.equal(K.cameraClock(c, c.b + 0.1, dt).jump, false); assert.equal(K.cameraClock(c, c.b + 0.13, dt).jump, true);
   // a tempo change eases in over TEMPO_EASE: after TEMPO_EASE at 4 beats a second, about 1 - 1/e of the way
   let d = c; for (let i = 1; i <= 90; i++) d = K.cameraClock(d, c.b + i * dt * 4, dt);
@@ -198,6 +198,9 @@ test('camera checks: each rule finds the first frame that breaks it and names it
   const fast = Array.from({ length: 119 }, (_, i) => lvl(i * 0.005, 0.1, i / 2)), r = CC.apart(frames, fast);
   assert.ok(r.look < 1e-7 && r.up < 1e-7 && r.dt === 0, `${r.look} ${r.up}`);   // acos near 1 resolves to about 1e-8
   const off = CC.apart(frames, fast.map((f, i) => (i === 40 ? lvl(0.3, 0.1, 20) : f))); assert.ok(Math.abs(off.look - ang(frames[20].look, dirOf(0.3, 0.1))) < 1e-12 && off.at === 20, `${off.look} at ${off.at}`);
+  // a NaN in either run is reported, not read as 0 apart, and stays the worst whatever follows (review 1 of #625)
+  const bad = CC.apart(frames, fast.map((f, i) => (i === 20 ? { ...f, look: [NaN, 0, 0], up: [NaN, 0, 0] } : f)));
+  assert.ok(Number.isNaN(bad.look) && Number.isNaN(bad.up) && bad.at === 10, `${bad.look} ${bad.up} at ${bad.at}`);
   // a point in view, at the view's edge, outside it, behind
   const cam = { eye: [0, 0, 0], look: [1, 0, 0], up: [0, 0, 1], fov: 60 }, t30 = Math.tan(deg(30));
   assert.equal(CC.viewPlace(cam, [1, 0, 0]), 0); assert.ok(Math.abs(CC.viewPlace(cam, [1, 0, t30]) - 1) < 1e-12);
