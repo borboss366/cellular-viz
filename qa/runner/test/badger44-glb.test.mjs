@@ -1,0 +1,142 @@
+// 44's Blender-made badger (#609, docs/CELLULAR_VIZ_BRIEF_BLENDER_BADGER.md stage 1): experiments/assets/44/badger.glb
+// against the json beside it (badger.json, written by tools/blender/44-badger/export.py), and against the brief's
+// measures from 44's maths module (read only): the head's place (HEAD_AT), the rocket's axis, length and nozzle
+// (ROCKET, nozzleOf), the budgets. Blender's output is not promised byte-identical between versions, so nothing here
+// hashes the .glb; the json's script hashes are checked against the scripts, so a script changed without making the
+// file again fails here.
+//   node --test qa/runner/test/badger44-glb.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import * as M from '../../../experiments/44-skate-park-three-math.mjs';
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const ASSET = path.join(REPO, 'experiments/assets/44');
+const GLB = fs.readFileSync(path.join(ASSET, 'badger.glb')), META = JSON.parse(fs.readFileSync(path.join(ASSET, 'badger.json'), 'utf8'));
+const FACTORY = path.join(REPO, 'tools/blender/44-badger');
+const MB = 1024 * 1024;
+
+function parseGlb(b) {
+  assert.equal(b.toString('latin1', 0, 4), 'glTF', 'a glb'); assert.equal(b.readUInt32LE(4), 2, 'glTF 2');
+  assert.equal(b.readUInt32LE(8), b.length, 'the header gives the file\'s length');
+  const jl = b.readUInt32LE(12); assert.equal(b.toString('latin1', 16, 20), 'JSON');
+  const json = JSON.parse(b.toString('utf8', 20, 20 + jl)), bl = b.readUInt32LE(20 + jl);
+  assert.equal(b.toString('latin1', 24 + jl, 28 + jl), 'BIN\0');
+  return { json, bin: b.subarray(28 + jl, 28 + jl + bl) };
+}
+function imageSize(b) {
+  if (b.readUInt32BE(0) === 0x89504e47) return [b.readUInt32BE(16), b.readUInt32BE(20)];
+  assert.equal(b.readUInt16BE(0), 0xffd8, 'a JPEG');
+  for (let i = 2; i < b.length;) {
+    if (b[i] !== 0xff) { i++; continue; }
+    const mk = b[i + 1];
+    if (mk >= 0xc0 && mk <= 0xc2) return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)];
+    i += 2 + b.readUInt16BE(i + 2);
+  }
+  return null;
+}
+const { json: G, bin } = parseGlb(GLB);
+const node = name => G.nodes.find(n => n.name === name);
+const prims = G.meshes.flatMap(m => m.primitives);
+const primOf = (mesh, mat) => G.meshes[node(mesh).mesh].primitives.find(p => G.materials[p.material].name === mat);
+const box = p => ({ min: G.accessors[p.attributes.POSITION].min, max: G.accessors[p.attributes.POSITION].max });
+/** a primitive's positions (float VEC3), as [x, y, z][] */
+function positions(p) {
+  const a = G.accessors[p.attributes.POSITION], v = G.bufferViews[a.bufferView];
+  assert.equal(a.componentType, 5126); assert.equal(a.type, 'VEC3');
+  const stride = v.byteStride || 12, off = (v.byteOffset || 0) + (a.byteOffset || 0), out = [];
+  for (let i = 0; i < a.count; i++) { const o = off + i * stride; out.push([bin.readFloatLE(o), bin.readFloatLE(o + 4), bin.readFloatLE(o + 8)]); }
+  return out;
+}
+const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a.toFixed(4)} against ${b.toFixed(4)} (within ${tol})`);
+
+test('44 badger glb: the json beside it says what the file is (size, counts, nodes, materials, textures, shape keys, bones, actions)', () => {
+  assert.equal(META.bytes, GLB.length, 'its size');
+  assert.equal(META.meshes, G.meshes.length);
+  assert.equal(META.vertices, prims.reduce((s, p) => s + G.accessors[p.attributes.POSITION].count, 0), 'the vertex count');
+  assert.equal(META.triangles, prims.reduce((s, p) => s + G.accessors[p.indices].count / 3, 0), 'the triangle count');
+  assert.ok(prims.every(p => (p.mode ?? 4) === 4 && p.attributes.NORMAL !== undefined), 'triangles with normals');
+  assert.deepEqual(META.materials, G.materials.map(m => m.name).sort());
+  const tree = i => Object.fromEntries((G.nodes[i].children || []).map(c => [G.nodes[c].name, tree(c)]));
+  assert.deepEqual(Object.fromEntries(G.scenes[G.scene ?? 0].nodes.map(i => [G.nodes[i].name, tree(i)])), META.nodes, 'the nodes');
+  const texs = G.images.map(im => { const v = G.bufferViews[im.bufferView], b = bin.subarray(v.byteOffset || 0, (v.byteOffset || 0) + v.byteLength); return { mime: im.mimeType, bytes: b.length, size: imageSize(b) }; });
+  assert.deepEqual(texs, META.textures, 'the textures');
+  assert.deepEqual([...new Set(G.meshes.flatMap(m => m.extras?.targetNames || []))].sort(), META.shapeKeys, 'the shape keys');
+  assert.deepEqual((G.skins || []).flatMap(s => s.joints.map(j => G.nodes[j].name)).sort(), META.bones, 'the bones');
+  assert.equal((G.animations || []).length, META.animations);
+  assert.deepEqual(META.actions, {}, 'no actions before stage 2');
+  // made by the scripts as they are now, with the Blender their headers name
+  const files = fs.readdirSync(FACTORY).filter(f => f.endsWith('.py') && !['look.py'].includes(f));
+  for (const f of files) {
+    const rel = `tools/blender/44-badger/${f}`, src = fs.readFileSync(path.join(FACTORY, f));
+    if (['rig.py', 'actions.py'].includes(f)) continue;   // stage 2
+    assert.equal(META.scripts[rel], crypto.createHash('sha256').update(src).digest('hex'), `${rel}: made by the script as it is now (run build.py again: its header says how)`);
+    assert.match(src.toString('utf8', 0, 500), new RegExp(`Made with Blender ${META.blender.replace(/\./g, '\\.')}`), `${rel}'s header names the Blender that made the file`);
+  }
+  assert.deepEqual(Object.keys(META.scripts).sort(), files.filter(f => !['rig.py', 'actions.py'].includes(f)).map(f => `tools/blender/44-badger/${f}`).sort(), 'every part of the factory is hashed');
+});
+
+test('44 badger glb: the budgets (4 MB, 30,000 triangles, three textures of 2048 px at most, 48 bones), no compression add-on', () => {
+  assert.ok(GLB.length < 4 * MB, `under 4 MB (${GLB.length} bytes)`);
+  assert.ok(META.triangles <= 30000, `at most 30,000 triangles (${META.triangles})`);
+  assert.ok(G.images.length <= 3, `at most three textures (${G.images.length} images)`);
+  for (const t of META.textures) assert.ok(t.size[0] <= 2048 && t.size[1] <= 2048, `2048 px at most (${t.size})`);
+  assert.ok(META.bones.length <= 48, 'at most 48 bones');
+  assert.ok(!G.extensionsUsed?.length && !G.extensionsRequired?.length, 'no extension the loader would need a decoder for');
+  assert.ok(G.images.every(im => im.bufferView !== undefined && !im.uri), 'every image inside the file, nothing fetched from outside');
+  assert.deepEqual(G.materials.filter(m => m.doubleSided).map(m => m.name), [], 'every material single-sided');
+});
+
+test('44 badger glb: what the brief asks of the file: one root under roll at build size, the rocket rigid, the materials accent and port, the maps, the shape keys', () => {
+  const top = G.scenes[G.scene ?? 0].nodes.map(i => G.nodes[i]);
+  assert.deepEqual(top.map(n => n.name), ['badger_rider'], 'one root, for 44\'s node roll');
+  const root = top[0];
+  assert.ok(!root.matrix && !root.translation && !root.rotation && !root.scale, 'the root at build size, on the rocket\'s axis (44 scales it by RIDER_SCALE)');
+  for (const n of ['rocket', 'badger']) {
+    const o = node(n); assert.ok(o.mesh !== undefined, `${n} is a mesh`); assert.ok(!o.translation && !o.rotation && !o.scale && !o.matrix, `${n} in the root's frame`);
+  }
+  assert.ok(node('rocket').skin === undefined, 'the rocket is one rigid node, not skinned');
+  assert.deepEqual(G.meshes[node('rocket').mesh].primitives.map(p => G.materials[p.material].name).sort(), ['accent', 'hull', 'metal', 'port'], 'the rocket\'s materials; accent and port for 44 to colour');
+  assert.deepEqual(G.meshes[node('badger').mesh].primitives.map(p => G.materials[p.material].name), ['fur']);
+  // every material reads the three maps: colour, packed occlusion/roughness/metal, normal
+  for (const m of G.materials) {
+    const pbr = m.pbrMetallicRoughness, img = t => G.textures[t.index].source;
+    assert.ok(pbr.baseColorTexture && pbr.metallicRoughnessTexture && m.normalTexture && m.occlusionTexture, `${m.name}: colour, roughness/metal, normal and the shadow map`);
+    assert.equal(img(m.occlusionTexture), img(pbr.metallicRoughnessTexture), `${m.name}: the shadow packed with roughness and metal`);
+    assert.equal(new Set([img(pbr.baseColorTexture), img(pbr.metallicRoughnessTexture), img(m.normalTexture)]).size, 3, `${m.name}: three images`);
+  }
+  for (const k of ['blink', 'grin', 'ears_back']) assert.ok(META.shapeKeys.includes(k), `the shape key ${k} (shout comes with the jaw in stage 2)`);
+  assert.equal((G.animations || []).length, 0, 'no movement in stage 1');
+});
+
+test('44 badger glb: the head at HEAD_AT, the rocket\'s axis, length and nozzle at ROCKET and nozzleOf (44\'s maths)', () => {
+  // the head: the empty `head` (the head bone in stage 2) within 0.01 of HEAD_AT, at build size
+  const h = node('head').translation;
+  assert.ok(h, 'the head has a place');
+  near(h[0], 0, 0.01, 'the head across'); near(h[1], M.HEAD_AT.UP, 0.01, 'the head up off the axis'); near(h[2], M.HEAD_AT.AHEAD, 0.01, 'the head ahead');
+  // and the mesh's head there, showing over the shoulders from behind: its top is above the back's
+  const pts = positions(primOf('badger', 'fur'));
+  const headTop = Math.max(...pts.filter(p => Math.abs(p[2] - M.HEAD_AT.AHEAD) < 0.02 && Math.abs(p[0]) < 0.02).map(p => p[1]));
+  const backTop = Math.max(...pts.filter(p => p[2] > -0.06 && p[2] < 0.06 && Math.abs(p[0]) < 0.02).map(p => p[1]));
+  assert.ok(headTop > h[1] && headTop - backTop > 0.01, `the head's top ${headTop.toFixed(3)} over the back's ${backTop.toFixed(3)}`);
+  // the rocket's axis: the hull turned about the root's z axis, its widest radius ROCKET.RADIUS (rivets 0.0013 on it)
+  const hull = box(primOf('rocket', 'hull'));
+  for (const i of [0, 1]) near((hull.min[i] + hull.max[i]) / 2, 0, 0.001, `the hull centred on the axis (${'xy'[i]})`);
+  near(hull.max[0], M.ROCKET.RADIUS, 0.003, 'the hull\'s radius');
+  // its length: the hull's tail at -LEN/2, the nose's tip (accent) at +LEN/2
+  const accent = box(primOf('rocket', 'accent'));
+  near(hull.min[2], -M.ROCKET.LEN / 2, 0.002, 'the hull\'s tail'); near(accent.max[2], M.ROCKET.LEN / 2, 0.002, 'the nose\'s tip');
+  near(accent.max[2] - hull.min[2], M.ROCKET.LEN, 0.003, 'the length');
+  // the nozzle's mouth: the metal's rear plane, at -TAIL; through 44's nodes (rider scaled, tilt up AXIS_H and nose up)
+  // it is where nozzleOf puts the flame and the trail's start
+  const metal = box(primOf('rocket', 'metal')), mouth = [0, 0, metal.min[2]];
+  near(mouth[2], -M.ROCKET.TAIL, 0.002, 'the nozzle\'s mouth along the axis');
+  const R0 = { pos: [0, 0, 0], T: [0, 0, 1], up: [0, 1, 0] };
+  const c = Math.cos(-M.ROCKET.TILT), s = Math.sin(-M.ROCKET.TILT);   // tilt.rotation.x = -TILT, then tilt.position.y = AXIS_H, then rider.scale
+  const world = [mouth[0], (mouth[1] * c - mouth[2] * s + M.ROCKET.AXIS_H) * M.RIDER_SCALE, (mouth[1] * s + mouth[2] * c) * M.RIDER_SCALE];
+  const want = M.nozzleOf(R0);
+  for (let i = 0; i < 3; i++) near(world[i], want[i], 0.003 * M.RIDER_SCALE, `nozzleOf (${'xyz'[i]})`);
+});

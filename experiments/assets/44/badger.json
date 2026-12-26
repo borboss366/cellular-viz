@@ -1,0 +1,63 @@
+{
+ "actions": {},
+ "animations": 0,
+ "blender": "5.3.1",
+ "bones": [],
+ "bytes": 3141908,
+ "materials": [
+  "accent",
+  "fur",
+  "hull",
+  "metal",
+  "port"
+ ],
+ "meshes": 2,
+ "nodes": {
+  "badger_rider": {
+   "badger": {},
+   "head": {},
+   "rocket": {}
+  }
+ },
+ "scripts": {
+  "tools/blender/44-badger/body.py": "11a92928e8aa51674c31d3ef9a602b4536973e577de903fc588645af5b0abb6f",
+  "tools/blender/44-badger/build.py": "ec70ed27acf5bd468e898cf6de82af9859c31a7d87e68e570ac1760ee3041a42",
+  "tools/blender/44-badger/common.py": "e2ebb618eba388d5bc1b0874ae57007324dd72e00e1910ecb39c3a8796a0b615",
+  "tools/blender/44-badger/export.py": "082e1ee94c8113a2b6ccdd27f445ac090a2d4870956b54124c45e9f8e929f52e",
+  "tools/blender/44-badger/rocket.py": "dd2512b503e00ebe52fd0575de0feb8be3ec850badf056cfa3c4ec134a89847d",
+  "tools/blender/44-badger/surfaces.py": "5352477957bd7c952383355758c4e652296d68d4f07674b541f0882b19a49b11"
+ },
+ "shapeKeys": [
+  "blink",
+  "ears_back",
+  "grin"
+ ],
+ "textures": [
+  {
+   "bytes": 467962,
+   "mime": "image/jpeg",
+   "size": [
+    1024,
+    1024
+   ]
+  },
+  {
+   "bytes": 256977,
+   "mime": "image/jpeg",
+   "size": [
+    1024,
+    1024
+   ]
+  },
+  {
+   "bytes": 959376,
+   "mime": "image/jpeg",
+   "size": [
+    2048,
+    2048
+   ]
+  }
+ ],
+ "triangles": 26901,
+ "vertices": 26429
+}
