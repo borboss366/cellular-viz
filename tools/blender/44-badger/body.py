@@ -386,8 +386,8 @@ def shape_keys(ob):
     ear = JOINTS['ear']
     group_near(ob, 'ears', [V(sx * ear[0], ear[1] + 0.004, ear[2]) for sx in (1, -1)], 0.004, 0.013)
     hook_key(ob, 'ears_back', 'ears', V(0, ear[1] - 0.006, ear[2]), Matrix.Rotation(math.radians(-55), 4, 'X'))
-    # shout: the lower jaw dropped 24 degrees about its hinge, the lower lip, chin and lower teeth with it (the jaw bone
-    # opens it the same way in the actions)
+    # shout: the lower jaw dropped 24 degrees about its hinge, the lower lip and the chin with it; the six teeth are the
+    # upper teeth and stay (the jaw bone opens it the same way in the actions)
     group_near(ob, 'chin', [V(0, 0.0765, z) for z in (0.148, 0.158, 0.168)] + [V(sx * 0.008, 0.0775, 0.160) for sx in (1, -1)], 0.004, 0.009)
     hook_key(ob, 'shout', 'chin', V(0, JAW_HINGE[1], JAW_HINGE[2]), Matrix.Rotation(math.radians(24), 4, 'X'))
 

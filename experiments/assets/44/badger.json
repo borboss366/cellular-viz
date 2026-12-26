@@ -154,7 +154,7 @@
  },
  "scripts": {
   "tools/blender/44-badger/actions.py": "7e0b93a1f820f535be4be5f32beec38489aba28ec504af73aa9c143591f41ee9",
-  "tools/blender/44-badger/body.py": "9f0e3fa16c6bb8d2bfd13c5e2422aae0442e97b6a6243722b4881c3662b3420e",
+  "tools/blender/44-badger/body.py": "ddda34257694b05b22c5b5a2f1dc63ddb7c5625e822f28e6ae9b823efc6b295c",
   "tools/blender/44-badger/build.py": "e5ac825d8c1f137c3f8a75687afa5b109849a31eb2bbe657fbeedf99d799e63f",
   "tools/blender/44-badger/common.py": "18efaad7b78a580d05bc5258c27763f325c8d3cd1eb266bfac4b49e71a3bb2c6",
   "tools/blender/44-badger/export.py": "b4aff0fba54d99f8465f9c7f2b94446e384f30a43dc0a80b958695dfdb42d45f",
