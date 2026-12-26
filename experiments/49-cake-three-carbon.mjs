@@ -813,7 +813,6 @@ export function createScene() {
     // with the beat or section crashes, per SKILL.md section 4, 25 Dec)
     const eEnv = st.eKickAt === null ? 0 : st.eAmp * Math.exp(-Math.max(0, b - st.eKickAt) * 5);
     const rim = BT.rim * (w * st.kickEnv + (1 - w) * eEnv);
-    const bokeh = 0;
     const sinceDrop = M.sinceDrop(cb, tempo), sinceCrumb = st.crumbAt === null ? -1 : (b - st.crumbAt) * 60 / tempo;
     const crumbT = [sinceDrop, sinceCrumb].filter(x => x > 0 && x < M.CRUMB_S).reduce((a, x) => Math.min(a, x), Infinity);
     const activeCrumbT = Number.isFinite(crumbT) ? crumbT : -1;
@@ -945,7 +944,7 @@ export function createScene() {
       hopPeak: st.hopPeak, squashMin: st.squashMin, maxMove: st.maxMove, maxMoveAt: st.maxMoveAt,
       compileFrames: st.compileFrames, compiled: ready, orbit, spread: spreadT,
       jumps: st.jumps, crumbs: st.crumbs, crumbT: activeCrumbT,
-      rim, bokeh, beat: { g: BT.g, hop: BT.hop, squash: BT.squash, rim: BT.rim, now: rim },
+      rim, beat: { g: BT.g, hop: BT.hop, squash: BT.squash, rim: BT.rim, now: rim },
     };
   }
 
@@ -1062,7 +1061,7 @@ export const HOST = {
         squashMin: m.squashMin, maxMove: m.maxMove, maxMoveAt: m.maxMoveAt,
         compileFrames: m.compileFrames, compiled: S.compiled, three: v.three, calls: v.calls,
         floatTargets: v.floatTargets, render: v.render, orbit: m.orbit, spread: m.spread,
-        jumps: m.jumps, crumbs: m.crumbs, rim: m.rim, bokeh: m.bokeh,
+        jumps: m.jumps, crumbs: m.crumbs, rim: m.rim,
         cycleBeat: v.cycleBeat, palette: v.palette,
         knobs: knobsOf(params, ['orbit', 'spread', 'colour']), controls: state.ctlNow,
       };

@@ -2,7 +2,7 @@
   "version": 1,
   "id": "49-cake-three-carbon",
   "page": "scene",
-  "note": "49 Cake Three (Carbon): issue #551's strawberry cake built with three.js r187 by Gemini 4 Carbon (the like-for-like comparison against 42). Hosted at scene.html?s=49-cake-three-carbon, knobs beat 1, orbit 2, spread 3, colour 4; choreography from 35-strawberry-cake-math.mjs (20-bar cycle: whole, halves at bar 5, quarters at bar 9, 8ths at bar 13, 16ths at bar 17, back whole at bar 20). Default renderScale is 0.5 (960x540 at 1080p); variant full (?renderScale=1) reports 1080p full-scale p95 frame time for #551's comparison table. No testSet opt-in: held for user comparison.",
+  "note": "49 Cake Three (Carbon): issue #551's strawberry cake built with three.js r187 by Gemini 4 Carbon (the like-for-like comparison against 42). Hosted at scene.html?s=49-cake-three-carbon, knobs beat 1, orbit 2, spread 3, colour 4; choreography from 35-strawberry-cake-math.mjs (20-bar cycle: whole, halves at bar 5, quarters at bar 9, 8ths at bar 13, 16ths at bar 17, back whole at bar 20). Default renderScale is 0.5 (960x540 at 1080p); variant full (?renderScale=1) reports 1080p full-scale p95 frame time for #551's comparison table.",
   "params": {
     "s": "49-cake-three-carbon",
     "capture": "1",
@@ -443,5 +443,15 @@
       450,
       465
     ]
+  },
+  "testSet": {
+    "name": "Strawberry Cake (Carbon)",
+    "page": "scene.html",
+    "query": {
+      "s": "49-cake-three-carbon",
+      "orbitKnob": "2",
+      "spreadKnob": "3",
+      "colourKnob": "4"
+    }
   }
 }

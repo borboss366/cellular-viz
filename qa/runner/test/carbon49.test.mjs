@@ -320,11 +320,10 @@ test('49 layers & shadow pass: rimLight isolated to layer 1, floor/room on layer
     'shadow map renders before reflection pass on the very first ready frame',
   );
 
-  // Subsequent frames also update the shadow map before the reflection pass, and bokeh never flares on crash beats
+  // Subsequent frames also update the shadow map before the reflection pass
   for (const cb of [0, 20, 36, 52, 68]) {
     F.drawTargets.length = 0;
-    const m = run(sc, 1, { t0: 2 + cb * 0.5, beats0: cb });
-    assert.equal(m.bokeh, 0, `no bokeh crash flare at beat ${cb}`);
+    run(sc, 1, { t0: 2 + cb * 0.5, beats0: cb });
     assert.equal(F.drawTargets[0], '1024x1024', `shadow map renders before reflTarget at beat ${cb}`);
     assert.equal(F.drawTargets[1], '240x135', `reflTarget renders second at beat ${cb}`);
   }
