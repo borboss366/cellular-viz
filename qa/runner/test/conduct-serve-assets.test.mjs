@@ -1,0 +1,129 @@
+// The stage's server serves a scene's model files (#609, docs/CELLULAR_VIZ_BRIEF_BLENDER_BADGER.md stage 0):
+// experiments/assets/<scene>/<file>.glb and .json, with the glTF content type, one folder deep and nothing else. Before
+// it, ?cake=glb on the stage (and in a pin) got a 404 for ./assets/42/cake.glb and 42's own cake stood in.
+//   1. the route on this checkout: the bytes, the type, and what it refuses
+//   2. a pin made by tools/pin-set.sh (a temp repo of this checkout's files, CV_SHOWS and HOME in a temp folder: no
+//      test reaches ~/cv-shows) carries the folder byte for byte, and the pin's own server serves it
+//   3. the proof in a browser: scene.html?s=42-cake-three&cake=glb in a headless Chrome of the test's own (muted,
+//      tools/headless-lib.mjs), from this checkout's server (port 8798) and from the pin's (port 8797), both on
+//      127.0.0.1: the scene reports model.state 'ready', the file drawn, not the stand-in. Skipped where there is no
+//      Chrome (the box's container has only Playwright's shell, which its smoke tests start themselves).
+//   node --test qa/runner/test/conduct-serve-assets.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import * as S from '../../conduct-serve.mjs';
+import { DEFAULT_CHROME, launchChrome } from '../../../tools/headless-lib.mjs';
+
+const REPO = S.REPO, GLB = path.join(REPO, 'experiments/assets/42/cake.glb');
+const PIN_PORT = 8797, DEV_PORT = 8798;
+const ENV_ID = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+const git = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...ENV_ID } });
+const unlock = d => { if (!fs.existsSync(d)) return; for (const e of fs.readdirSync(d, { withFileTypes: true })) if (e.isDirectory()) unlock(path.join(d, e.name)); fs.chmodSync(d, 0o755); };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function withHandler(opts, fn) {
+  const srv = http.createServer(S.createHandler(opts));
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  try { await fn(`http://127.0.0.1:${srv.address().port}`); } finally { srv.closeAllConnections(); await new Promise(r => srv.close(r)); }
+}
+
+/** a pin of this checkout's files (as they are now, the server's change among them) made by tools/pin-set.sh in a temp
+ *  repo with its own origin: { T, dir, done } */
+let pinMade = null;
+function makePin() {
+  if (pinMade) return pinMade;
+  const T = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pin-assets-'))), origin = path.join(T, 'origin.git'), work = path.join(T, 'work');
+  git(T, 'init', '-q', '--bare', '-b', 'main', origin);
+  git(T, 'clone', '-q', origin, work);
+  git(work, 'checkout', '-q', '-b', 'main');
+  // the pages, the tools, and the stage server with what it imports; the tests and the QA data are not a pin's concern
+  const files = git(REPO, 'ls-files', '--cached', '--others', '--exclude-standard', 'experiments', 'tools', 'qa/*.mjs', 'qa/*.json', 'qa/runner/*.mjs')
+    .split('\n').filter(f => f && fs.existsSync(path.join(REPO, f)));
+  for (const f of files) { fs.mkdirSync(path.dirname(path.join(work, f)), { recursive: true }); fs.copyFileSync(path.join(REPO, f), path.join(work, f)); }
+  git(work, 'add', '-A'); git(work, 'commit', '-q', '-m', 'pin source'); git(work, 'push', '-q', 'origin', 'main');
+  const shows = path.join(T, 'shows');
+  const r = spawnSync('sh', [path.join(work, 'tools/pin-set.sh'), 'show', 'assets-test'], { cwd: work, encoding: 'utf8',
+    env: { ...process.env, ...ENV_ID, CV_SHOWS: shows, HOME: path.join(T, 'home') } });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  pinMade = { T, dir: path.join(shows, 'assets-test'), done: () => { unlock(shows); fs.rmSync(T, { recursive: true, force: true }); } };
+  return pinMade;
+}
+test.after(() => { if (pinMade) pinMade.done(); });
+
+test('conduct-serve assets: experiments/assets/<scene>/ .glb (model/gltf-binary) and .json, byte for byte; nothing deeper, no way out, no other type', async () => {
+  assert.ok(fs.existsSync(GLB), 'the cake file is in the repo');
+  await withHandler({ tracksDir: null, sessionsDir: fs.mkdtempSync(path.join(os.tmpdir(), 'assets-s-')), repo: REPO }, async base => {
+    const r = await fetch(`${base}/experiments/assets/42/cake.glb`);
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('content-type'), 'model/gltf-binary');
+    assert.ok(Buffer.from(await r.arrayBuffer()).equals(fs.readFileSync(GLB)), 'the same bytes');
+    const head = await fetch(`${base}/experiments/assets/42/cake.glb`, { method: 'HEAD' });
+    assert.equal(head.status, 200); assert.equal(+head.headers.get('content-length'), fs.statSync(GLB).size);
+    const j = await fetch(`${base}/experiments/assets/42/cake.json`);
+    assert.equal(j.status, 200); assert.match(j.headers.get('content-type'), /application\/json/); await j.json();
+    for (const p of ['/experiments/assets/cake.glb', '/experiments/assets/42/x/cake.glb', '/experiments/assets/..%2Fvendor/three.core.js',
+      '/experiments/assets/42/%2e%2e', '/experiments/assets/42/..%2F..%2F..%2Fqa%2Fcorpus.json', '/experiments/assets/42/cake.py',
+      '/experiments/assets/42/missing.glb', '/experiments/assets/Big/cake.glb', '/experiments/cake.glb'])
+      assert.equal((await fetch(`${base}${p}`)).status, 404, p);
+  });
+});
+
+test('conduct-serve assets: a pin made by tools/pin-set.sh carries experiments/assets/ byte for byte, and its own server serves the file', async () => {
+  const pin = makePin();
+  const inPin = path.join(pin.dir, 'experiments/assets/42/cake.glb');
+  assert.ok(fs.existsSync(inPin), 'the pin has the folder');
+  assert.ok(fs.readFileSync(inPin).equals(fs.readFileSync(GLB)), 'the same bytes');
+  // the pin's own server module, as tools/start-show.sh runs it (its pin.json read, its catalogue from its folder)
+  const P = await import(path.join(pin.dir, 'qa/conduct-serve.mjs'));
+  const { pin: info, error } = P.readPin(pin.dir);
+  assert.equal(error, undefined); assert.equal(info.name, 'assets-test');
+  const cat = P.loadCatalogue({ repo: pin.dir, pinned: true });
+  assert.equal(cat.error, undefined);
+  await withHandler({ tracksDir: null, sessionsDir: path.join(pin.T, 'sessions'), repo: pin.dir, pin: info, catalogueText: cat.text }, async base => {
+    const r = await fetch(`${base}/experiments/assets/42/cake.glb`);
+    assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), 'model/gltf-binary');
+    assert.ok(Buffer.from(await r.arrayBuffer()).equals(fs.readFileSync(GLB)));
+  });
+});
+
+/** the stage server as tools/start-show.sh starts it (guest: no tracks), from a checkout or a pin, on 127.0.0.1:port */
+async function startServer(root, port, T) {
+  const sessions = fs.mkdtempSync(path.join(T, 'sessions-'));
+  const child = spawn(process.execPath, [path.join(root, 'qa/conduct-serve.mjs'), '--guest', '--sessions', sessions, '--sets', path.join(T, `sets-${port}`), '--host', '127.0.0.1', '--port', String(port)],
+    { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = '';
+  child.stdout.on('data', d => { out += d; }); child.stderr.on('data', d => { out += d; });
+  for (let i = 0; i < 100 && !/conductor on http/.test(out) && child.exitCode === null; i++) await sleep(100);
+  assert.match(out, /conductor on http/, `the server on ${port} did not start: ${out}`);
+  return { stop: () => new Promise(r => { if (child.exitCode !== null) return r(); child.once('exit', r); child.kill('SIGTERM'); }) };
+}
+
+const hasChrome = fs.existsSync(DEFAULT_CHROME);
+test('conduct-serve assets: ?cake=glb draws the file on the stage server and from a pin (headless Chrome)', { skip: !hasChrome && `no Chrome at ${DEFAULT_CHROME}` }, async () => {
+  const pin = makePin();
+  const servers = [await startServer(REPO, DEV_PORT, pin.T), await startServer(pin.dir, PIN_PORT, pin.T)];
+  const chrome = await launchChrome({ prefix: 'assets-test-', name: 'conduct-serve-assets' });
+  try {
+    for (const [label, port] of [['working copy', DEV_PORT], ['pin', PIN_PORT]]) {
+      const page = await chrome.openPage({ url: `http://127.0.0.1:${port}/experiments/scene.html?s=42-cake-three&cake=glb&clock=metronome&audio=clock` });
+      try {
+        let model = null;
+        for (let i = 0; i < 300; i++) {
+          model = await page.evaluate(`(window.__qa && window.__qa.cake && window.__qa.cake.model) || null`).catch(() => null);
+          if (model && (model.state === 'ready' || model.state === 'stand-in')) break;
+          await sleep(100);
+        }
+        assert.equal(model && model.state, 'ready', `${label}: the file is drawn, not the stand-in (${JSON.stringify(model)})`);
+        assert.equal(model.error, null, label);
+      } finally { await page.close(); }
+    }
+  } finally {
+    await chrome.close();
+    for (const s of servers) await s.stop();
+  }
+});
