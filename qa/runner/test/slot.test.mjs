@@ -400,14 +400,14 @@ test('slot: Flow Lab on the host (stage 6, its controls): once the scene runs, t
     return win;
   }
   const ink = SET.scenes.findIndex(e => e.name === 'Flow Lab ink');
-  // the entry's map ({ fader4: fade }): beat, energy and fade on faders 2-4; row 1 swirl, wind, size, colour; row 2
+  // the scene's own layout (no map since #579; fade marked fader4): beat, energy and fade on faders 2-4; row 1 swirl, wind, size, colour; row 2
   // thick, exposure, speed (the slot's columns: B's half)
   const rows = off => [[1 + off, 'curl', 1], [2 + off, 'wind', 1], [3 + off, 'size', 1], [4 + off, 'colour', 1], [1 + off, 'thick', 2], [2 + off, 'exposure', 2], [3 + off, 'speed', 2]];
   for (const [slot, want] of [['A', rows(0)], ['B', rows(4)]]) {
     const W = world({ slot, start: ink });
     W.s.show(ink);
     const src = W.stage.children[0].src;
-    assert.match(src, /^scene\.html\?.*[?&]s=13-flow-lab&recipe=ink&map=fader4\.fade/, src);
+    assert.match(src, /^scene\.html\?.*[?&]s=13-flow-lab&recipe=ink&map=(&|$)/, src);
     const page = await hostedWindow(src, slot);
     assert.ok(page.__controls && Array.isArray(page.__controls.controls), 'CONTROLS: window.__controls');
     assert.deepEqual(page.__controls.problems, [], 'no problem with the map');

@@ -125,7 +125,7 @@ export async function catalogue() {
       id: s, layout: 'host', page: 'scene.html', query: { s },
       title: titleOf(names.get(s), adapter, s), line: lineOf(src),
       controls: controls ? controls.map(c => ({ name: c.name, label: c.label, kind: c.kind, ...(c.values ? { values: c.values } : {}),
-        ...(c.default !== undefined ? { default: c.default } : {}), ...(c.amount === true ? { amount: true } : {}), on: placeOf(c.name) })) : null,
+        ...(c.default !== undefined ? { default: c.default } : {}), ...(c.amount === true ? { amount: true } : {}), ...(c.fader4 === true ? { fader4: true } : {}), on: placeOf(c.name) })) : null,
       options: optionsOf(adapter, mod),
       // old option names the scene still reads, as { old: new } (HOST.oldOptions: Flow Lab's preset -> recipe), so a
       // user's set saved with the old name is checked and written under the new one (experiments/sets.mjs)

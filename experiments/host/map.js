@@ -3,7 +3,7 @@
 // the hardware: the layout is written into the *Knob options every hosted page already reads (the host's
 // ?speedKnob=2, Hodge's own ?diveKnob, Neon Lines' ?thickKnob), so the pick-up, slot B's half, the adapters and the
 // scenes' frame code get exactly the numbers they got before.
-//   CONTROLS   [{ name, label, kind: 'range' | 'choice' | 'switch' | 'action', default, values (a choice's), amount }]
+//   CONTROLS   [{ name, label, kind: 'range' | 'choice' | 'switch' | 'action', default, values (a choice's), amount, fader4 }]
 //              beat first; declaration order is the scene's own layout: knob1-4 take its first four ranges
 //   ?map=      the entry's map as one option, written by set.js: control.name pairs joined by _, '-' for nothing,
 //              e.g. map=knob2.dive_knob3.glint_knob4.-; empty: the scene's own layout. No ?map: the page reads its
@@ -14,7 +14,7 @@
 // take is reported once (console and __controls.problems) and ignored.
 // Stage 3 (relative knobs, the faders as values): a slot has knob1-12 (row 1 knob1-4, row 2 knob5-8, row 3 knob9-12,
 // its four columns of the device) and fader2-4 (its 2nd to 4th faders; the 1st is its level on the stage). The scene's
-// own layout: beat on fader2, the range marked amount on fader3, the other ranges on knob1-12 in declaration order.
+// own layout: beat on fader2, the ranges marked amount and fader4 (#579) on fader3 and fader4, the others on knob1-12.
 // With ?map the host holds the values (host/values.js): the page's *Knob options then name a range by its place among
 // the scene's ranges (beat = 1), which host/values.js answers for, not the controller's knob numbers.
 export const KINDS = ['range', 'choice', 'switch', 'action'];
@@ -42,6 +42,7 @@ export function checkControls(list) {
     if (c.kind === 'choice' && !(Array.isArray(c.values) && c.values.length > 1 && c.values.includes(c.default))) return `${at}: a choice lists its values, the default among them`;
     if (c.kind === 'switch' && typeof c.default !== 'boolean') return `${at}.default must be true or false for a switch`;
     if (c.amount !== undefined && !(c.amount === true && c.kind === 'range')) return `${at}.amount: true, on a range only`;
+    if (c.fader4 !== undefined && !(c.fader4 === true && c.kind === 'range' && c.name !== 'beat' && !c.amount && list.filter(x => x && x.fader4 !== undefined).length === 1)) return `${at}.fader4: true, on one range that is not beat or the amount (#579)`;
     if (c.hold !== undefined && !(c.hold === true && c.kind === 'switch' && c.default === false)) return `${at}.hold: true, on a switch that is off by default`;
     if (c.trigger !== undefined && !(NAME.test(c.trigger) && c.kind !== 'range' && c.kind !== 'choice')) return `${at}.trigger: the TRIGGERS name of an action or switch`;
   }
@@ -61,13 +62,12 @@ export function parseMap(text) {
 }
 
 // the scene's own layout: beat on fader2, its amount on fader3, its other ranges on knob1-12 in order, button1-4 its
-// first four actions and switches, in order; fader4 and choices only by the map
+// first four actions and switches, in order; fader4 the range marked fader4 (#579: Flow Lab's fade), else only by the map; choices only by the map
 export function suggested(controls) {
-  const of = kinds => controls.filter(c => kinds.includes(c.kind)).map(c => c.name), presses = of(['action', 'switch']);
-  const amount = (controls.find(c => c.kind === 'range' && c.amount === true && c.name !== 'beat') || {}).name || null;
-  const ranges = of(['range']).filter(n => n !== 'beat' && n !== amount);
+  const of = kinds => controls.filter(c => kinds.includes(c.kind)).map(c => c.name), presses = of(['action', 'switch']), on = f => (controls.find(c => c.kind === 'range' && c[f] === true && c.name !== 'beat') || {}).name || null;
+  const amount = on('amount'), f4 = on('fader4'), ranges = of(['range']).filter(n => n !== 'beat' && n !== amount && n !== f4);
   return Object.fromEntries([...KNOBS.map((k, i) => [k, ranges[i] || null]), ['fader2', controls.some(c => c.name === 'beat' && c.kind === 'range') ? 'beat' : null],
-    ['fader3', amount], ['fader4', null], ...BUTTONS.map((b, i) => [b, presses[i] || null])]);
+    ['fader3', amount], ['fader4', f4], ...BUTTONS.map((b, i) => [b, presses[i] || null])]);
 }
 
 // the scene's layout with the map's lines over it; a refused line is reported and changes nothing

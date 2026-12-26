@@ -197,8 +197,9 @@ Rules:
 - Names fit the controller's display.
 
 **Stage 6: built (22 Dec, the pull request "Flow Lab, stage 6: the controls").** `CONTROLS` in
-`experiments/13-flow-lab.mjs`, what each does per recipe in `experiments/13-flow-lab-controls.mjs`. The three
-entries' map is `{ "fader4": "fade" }`, and the scene's own layout gives the rest of the table. Untouched, a
+`experiments/13-flow-lab.mjs`, what each does per recipe in `experiments/13-flow-lab-controls.mjs`. Since #579
+(26 Dec) the scene's own layout is the whole table: fade is marked `fader4: true`, and the three entries carry no
+map (before, each had `{ "fader4": "fade" }`, and a Flow Lab entry added on the sets page had fade on knob 1). Untouched, a
 value is null and nothing changes; at its middle each range is the recipe's own number, exactly. The frozen
 records hold unchanged (`frozen-flow-lab.test.mjs`, with the entries' maps and with every range held at 0.5).
 The user's rulings of 22 Dec:

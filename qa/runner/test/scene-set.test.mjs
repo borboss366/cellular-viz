@@ -195,7 +195,7 @@ test('set.json is valid and its URLs are right: each scene with ?clock=shared&au
     'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html']);
   // scenes 14-16: 13 Flow Lab ink, vortex and kh, on the scene host since its brief's stage 5 (scene.html?s=13-flow-lab
   // with ?recipe=; frozen-flow-lab.test.mjs holds the three entries' own queries against the old page's record); mapped
-  // since its stage 6 (its controls: fade on fader4, the rest the scene's own layout)
+  // since its stage 6 (its controls); since #579 with no map: fade on fader4 is the scene's own layout
   // scene 9 (27 Nov): 29 Neon Tunnel part 1 (#330), added before its audition on the user's word; speed 2, turn 3, colour 4; part 3 (29 Nov): change 4, colour moved to a button
   // on the scene host since 8 Dec (scene.html?s=29-neon-tunnel, stage 2; frozen-neon.test.mjs holds this entry's own query)
   // scene 10 (1 Dec): 26 Lattice Gas, promoted from the test set by the user after its promotion run passed with the
@@ -220,7 +220,7 @@ test('set.json is valid and its URLs are right: each scene with ?clock=shared&au
   const extra = ['&beatKnob=1&s=16-hodge-kaleidoscope&map=fader4.dive', '&beatKnob=1&s=06-lenia-effects&lights=1&map=', '&beatKnob=1&beatFx=0&pulseKnob=2&pulse=1&tilt=0&tiltKnob=3&bleedKnob=4', '&beatKnob=1&scene=ribbon', '&kick=1', '&beatKnob=1&s=16-neon-lines&map=knob2.shapeRate', '&beatKnob=1&s=28-aurora&map=', '&beatKnob=1&s=18-little-bang-2&map=', '&beatKnob=1&s=29-neon-tunnel&map=',
     '&beatKnob=1&s=26-lattice-gas&map=knob1.splash_knob2.mix', '&beatKnob=1&s=30-glyph-rain&map=',
     '&beatKnob=1&s=32-crab-walk&map=', '&beatKnob=1&s=31-gauge-lattice&map=',
-    '&beatKnob=1&s=13-flow-lab&recipe=ink&map=fader4.fade', '&beatKnob=1&s=13-flow-lab&recipe=vortex&map=fader4.fade', '&beatKnob=1&s=13-flow-lab&recipe=kh&map=fader4.fade',
+    '&beatKnob=1&s=13-flow-lab&recipe=ink&map=', '&beatKnob=1&s=13-flow-lab&recipe=vortex&map=', '&beatKnob=1&s=13-flow-lab&recipe=kh&map=',
     '&beatKnob=1&s=34-octopus-boots&map=',
     '&beatKnob=1&s=33-sushi-factory&map='];
   const urls = set.scenes.map(s => SetLib.buildUrl(set, s));

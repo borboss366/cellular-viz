@@ -292,13 +292,13 @@ test('controls 1-3: the wiring is small: host/ grows by map.js and values.js (st
   for (const f of ['host/map.js', 'host/values.js', 'set.js', 'slot.js', 'stage-monitor.js', 'stage-monitor.html']) assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(read(f)), `${f} is plain ASCII`);
 });
 
-test('controls: Flow Lab (stage 6) declares CONTROLS; its three entries have a map and no *Knob params', async () => {
+test('controls: Flow Lab (stage 6) declares CONTROLS; its three entries have no map (#579: the layout is the scene\'s) and no *Knob params', async () => {
   const flow = SET.scenes.filter(s => s.page === 'scene.html' && s.query.s === '13-flow-lab');
   assert.equal(flow.length, 3, 'the three Flow Lab entries');
   for (const e of flow) {
     assert.ok(Array.isArray(MODS['13-flow-lab'].CONTROLS), `${e.name}: CONTROLS`);
-    assert.deepEqual(e.map, { fader4: 'fade' }, `${e.name}: the map`);
+    assert.equal(e.map, undefined, `${e.name}: no map`);
     assert.ok(!Object.keys(e.query).some(k => k !== 'beatKnob' && /Knob$/.test(k)), `${e.name}: no *Knob params`);
-    assert.equal(new URLSearchParams(searchOf(SetLib.buildUrl(SET, e))).get('map'), 'fader4.fade', `${e.name}: opened with ?map`);
+    assert.equal(new URLSearchParams(searchOf(SetLib.buildUrl(SET, e))).get('map'), '', `${e.name}: opened with ?map=, the scene's own layout`);
   }
 });

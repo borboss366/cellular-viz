@@ -103,6 +103,9 @@ The set's entry maps controls to those names, replacing the
   in), so an entry needs a `map` only where the user wants it
   different. A new scene works on the controller with no entry
   edits.
+- The own layout leaves fader 4 empty, unless the scene marks one
+  range `fader4: true` (#579, 26 Dec: Flow Lab's fade), so the
+  layout lives in the scene and not in each entry's map.
 - The mapping is resolved in the scene's page by the host, which
   already knows its slot and its entry. The conductor goes on
   sending what the controller does; it does not learn about scenes.
@@ -150,7 +153,8 @@ a better choice."
 - **A scene's amount** (density, crowd, how many) goes on the slot's
   third fader when the scene has one; the scene marks that value as
   its amount.
-- The fourth fader is the map's to give.
+- The fourth fader is the map's to give, unless the scene marks one
+  range for it (`fader4: true`, #579, 26 Dec: Flow Lab's fade).
 - Knob 1 of the slot's row is free again and becomes an ordinary
   value.
 - The four scenes not on the host keep beat strength on knob 1
