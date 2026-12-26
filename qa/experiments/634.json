@@ -2,7 +2,7 @@
   "version": 1,
   "id": "50-paint-water",
   "page": "scene",
-  "note": "50 Paint Water: paint poured into a lit pool of water as a real fluid (raw WebGL2 on the scene host, a field): scene.html?s=50-paint-water. Variants: g1, g0, g3, nobeat (?qaConfidence=0) and both ends (0 and 1) of every range the scene declares: pour, fade, stir, light, camera, intensity; the box has no controller, so the knobs are set through ?pour= / ?fade= / ?stir= / ?light= / ?camera= / ?intensity=. The values are read once, at the end; the knob gates check that each end reached the scene (__qa.paintWater: the pour rate and paint lifetime the scene used, the controls it was handed). Render scale 0.75 by default (1440x810 at 1080p), paint grid 1536. The shared passes run on g1; the default pass is off because scene.html without ?s= is not a scene. Knob ends are reported, not gated, beyond reaching the scene. No testSet entry: the user has not said that this prototype may merge by itself.",
+  "note": "50 Paint Water: paint poured into a lit pool of water as a real fluid (raw WebGL2 on the scene host, a field): scene.html?s=50-paint-water. Variants: g1, g0, g3, nobeat (?qaConfidence=0) and both ends (0 and 1) of every range the scene declares: pour, fade, stir, light, camera, intensity; the box has no controller, so the knobs are set through ?pour= / ?fade= / ?stir= / ?light= / ?camera= / ?intensity=. The values are read once, at the end; the knob gates check that each end reached the scene, from the values the scene itself used (__qa.paintWater: pour rate, paint lifetime, stir speed, lamp, camera pitch; intensity is the exposure the host handed it). Render scale 0.75 by default (1440x810 at 1080p), paint grid 1536. The shared passes run on g1; the default pass is off because g1 is the same setting with the capture layout. Knob ends are reported, not gated, beyond reaching the scene. No testSet entry: the user has not said that this prototype may merge by itself.",
   "params": {
     "s": "50-paint-water",
     "capture": "1",
@@ -131,13 +131,15 @@
     "rate": "__qa.paintWater && __qa.paintWater.rate !== undefined && __qa.paintWater.rate !== null ? __qa.paintWater.rate : -1",
     "tau": "__qa.paintWater && __qa.paintWater.tau !== undefined && __qa.paintWater.tau !== null ? __qa.paintWater.tau : -1",
     "palette": "__qa.paintWater && __qa.paintWater.palette !== undefined && __qa.paintWater.palette !== null ? __qa.paintWater.palette : ''",
-    "stir": "__qa.paintWater && __qa.paintWater.controls && Number.isFinite(__qa.paintWater.controls.stir) ? __qa.paintWater.controls.stir : -1",
-    "light": "__qa.paintWater && __qa.paintWater.controls && Number.isFinite(__qa.paintWater.controls.light) ? __qa.paintWater.controls.light : -1",
-    "camera": "__qa.paintWater && __qa.paintWater.controls && Number.isFinite(__qa.paintWater.controls.camera) ? __qa.paintWater.controls.camera : -1",
     "intensity": "__qa.paintWater && __qa.paintWater.controls && Number.isFinite(__qa.paintWater.controls.intensity) ? __qa.paintWater.controls.intensity : -1",
     "floatTargets": "__qa.paintWater && __qa.paintWater.floatTargets ? 1 : 0",
     "renderW": "__qa.paintWater && __qa.paintWater.render ? __qa.paintWater.render[0] : -1",
-    "capture": "__qa.capture && __qa.capture.on ? 1 : 0"
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
+    "kicks": "__qa.paintWater && __qa.paintWater.kicks !== undefined && __qa.paintWater.kicks !== null ? __qa.paintWater.kicks : -1",
+    "fromEnergy": "__qa.paintWater && __qa.paintWater.kicksFromEnergy !== undefined && __qa.paintWater.kicksFromEnergy !== null ? __qa.paintWater.kicksFromEnergy : -1",
+    "stir": "__qa.paintWater && __qa.paintWater.stir !== undefined && __qa.paintWater.stir !== null ? __qa.paintWater.stir : -1",
+    "light": "__qa.paintWater && __qa.paintWater.light !== undefined && __qa.paintWater.light !== null ? __qa.paintWater.light : -1",
+    "pitch": "__qa.paintWater && __qa.paintWater.pitch !== undefined && __qa.paintWater.pitch !== null ? __qa.paintWater.pitch : -1"
   },
   "gates": [
     {
@@ -301,6 +303,23 @@
       "name": "paint drops land on their beats"
     },
     {
+      "metric": "value.kicks",
+      "min": 8,
+      "variant": [
+        "g1"
+      ],
+      "name": "the clock's kicks arrive"
+    },
+    {
+      "metric": "value.fromEnergy",
+      "min": 1,
+      "report": true,
+      "variant": [
+        "nobeat"
+      ],
+      "name": "no-beat: the music's own kicks strike the waves"
+    },
+    {
       "metric": "value.rate",
       "equals": 0.15,
       "variant": [
@@ -350,51 +369,84 @@
     },
     {
       "metric": "value.stir",
-      "equals": 0,
+      "min": 0.215,
+      "max": 0.225,
       "variant": [
-        "stir0"
+        "g1"
       ],
-      "name": "stir 0 reached the scene"
+      "name": "stir untouched (0.5): 0.22 a second"
     },
     {
       "metric": "value.stir",
-      "equals": 1,
+      "min": -0.005,
+      "max": 0.005,
+      "variant": [
+        "stir0"
+      ],
+      "name": "stir 0: no stirring (0)"
+    },
+    {
+      "metric": "value.stir",
+      "min": 0.435,
+      "max": 0.445,
       "variant": [
         "stir1"
       ],
-      "name": "stir 1 reached the scene"
+      "name": "stir 1: twice the stirring (0.44)"
     },
     {
       "metric": "value.light",
-      "equals": 0,
+      "min": 0.995,
+      "max": 1.005,
+      "variant": [
+        "g1"
+      ],
+      "name": "light untouched (0.5): lamp 1"
+    },
+    {
+      "metric": "value.light",
+      "min": 0.345,
+      "max": 0.355,
       "variant": [
         "light0"
       ],
-      "name": "light 0 reached the scene (lamp 0.35)"
+      "name": "light 0: lamp 0.35"
     },
     {
       "metric": "value.light",
-      "equals": 1,
+      "min": 1.645,
+      "max": 1.655,
       "variant": [
         "light1"
       ],
-      "name": "light 1 reached the scene (lamp 1.65)"
+      "name": "light 1: lamp 1.65"
     },
     {
-      "metric": "value.camera",
-      "equals": 0,
+      "metric": "value.pitch",
+      "min": 56.95,
+      "max": 57.05,
+      "variant": [
+        "g1"
+      ],
+      "name": "camera untouched (0.5): pitch 57°"
+    },
+    {
+      "metric": "value.pitch",
+      "min": 87.95,
+      "max": 88.05,
       "variant": [
         "camera0"
       ],
-      "name": "camera 0 (from above) reached the scene"
+      "name": "camera 0: from above (pitch 88°)"
     },
     {
-      "metric": "value.camera",
-      "equals": 1,
+      "metric": "value.pitch",
+      "min": 33.95,
+      "max": 34.05,
       "variant": [
         "camera1"
       ],
-      "name": "camera 1 (low) reached the scene"
+      "name": "camera 1: low (pitch 34°)"
     },
     {
       "metric": "value.intensity",

@@ -1,6 +1,6 @@
 // 50 · Paint Water: Paint Pour (24) made again as a real fluid, scene.html?s=50-paint-water. Paint is poured into a
 // pool of water under a lamp. Raw WebGL2, full-screen passes (a field: the skill's section 1a).
-//   velocity   a stable-fluids solver on a coarse grid: slow stirring (curl noise), a jet where the pour lands, the hand
+//   velocity   a stable-fluids solver on a coarse grid: slow stirring (curl noise), a jet where the pour lands
 //   paint      optical density × amount, and the amount: moved by the velocity, and pushed outward by each source with
 //              24's exact marbling step, so rings stay crisp and no area is lost; it thins with time
 //   sunk       what the paint loses sinks: a soft cloud under the surface that fades in its turn
@@ -277,7 +277,7 @@ const LAMP_DIR = (v => { const l = Math.hypot(...v); return v.map(x => x / l); }
 export function createScene() {
   let gl = null, W = 0, H = 0, progs = null, T = null, sim = null, scale = 0.75, detail = 1536;
   let texs = new Set(), fbos = new Set();
-  const fresh = () => ({ seed: 1, frames: 0, time: 0, lastT: null, acc: 0, beats: null, warmed: false, palette: 0, kicks: [], queue: [], hits: [], jet: 0, pending: 0, hand: null, view: {}, metrics: {}, triggerLog: [], drops: 0, splashes: 0, hold: false, rinse: 0 });
+  const fresh = () => ({ seed: 1, frames: 0, time: 0, lastT: null, acc: 0, beats: null, warmed: false, palette: 0, kicks: [], queue: [], hits: [], pending: 0, view: {}, metrics: {}, triggerLog: [], drops: 0, splashes: 0, rinse: 0, kickN: 0, energyN: 0 });
   let st = fresh();
 
   function compile(fs, name) {
@@ -302,7 +302,7 @@ export function createScene() {
     const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
     if (ok) { gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindTexture(gl.TEXTURE_2D, null);
-    if (!ok) throw new Error(`50 paint water: framebuffer ${w}x${h} incomplete`);
+    if (!ok) { free({ t, f }); throw new Error(`50 paint water: framebuffer ${w}x${h} incomplete`); }
     return { t, f, w, h };
   }
   const free = x => { if (x) { gl.deleteTexture(x.t); gl.deleteFramebuffer(x.f); texs.delete(x.t); fbos.delete(x.f); } };
@@ -336,10 +336,17 @@ export function createScene() {
   }
   function resize(w, h) {
     if (!gl || !(w > 0 && h > 0) || (T && W === w && H === h && T.scale === scale)) return;
+    // the new targets first; only when all are made do they replace the old ones. A target that fails frees what was
+    // made and throws, so the old size and targets stay, the next frame tries again, and the host's panic path sees it
+    const rw = Math.max(8, Math.round(w * scale)), rh = Math.max(8, Math.round(h * scale)), made = [];
+    const make = (...a) => { const x = target(...a); made.push(x); return x; };
+    let next;
+    try {
+      next = { scale, scene: make(rw, rh), down: [], up: [] };
+      for (let i = 1; i <= 5; i++) { const a = [Math.max(2, rw >> i), Math.max(2, rh >> i)]; next.down.push(make(...a)); if (i < 5) next.up.push(make(...a)); }
+    } catch (e) { made.forEach(free); throw e; }
     if (T) [T.scene, ...T.down, ...T.up].forEach(free);
-    W = w; H = h; const rw = Math.max(8, Math.round(w * scale)), rh = Math.max(8, Math.round(h * scale));
-    T = { scale, scene: target(rw, rh), down: [], up: [] };
-    for (let i = 1; i <= 5; i++) { const a = [Math.max(2, rw >> i), Math.max(2, rh >> i)]; T.down.push(target(...a)); if (i < 5) T.up.push(target(...a)); }
+    T = next; W = w; H = h;
   }
   function init(g, { width, height, seed = 1, renderScale = 0.75, paintSize = 1536 }) {
     gl = g; st = fresh(); st.seed = Math.max(1, Math.round(+seed) || 1); scale = M.clamp(+renderScale || 0.75, 0.25, 1); detail = M.clamp(Math.round(+paintSize) || 1536, 384, 2048);
@@ -356,10 +363,12 @@ export function createScene() {
   function clearSim() { for (const x of [sim.vel.a, sim.vel.b, sim.p.a, sim.p.b, sim.paint.a, sim.paint.b, sim.sunk.a, sim.sunk.b, sim.wave.a, sim.wave.b]) { gl.bindFramebuffer(gl.FRAMEBUFFER, x.f); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); } }
   function reset() { const keep = { seed: st.seed, palette: st.palette, triggerLog: st.triggerLog }; st = { ...fresh(), ...keep }; }
 
+  // the uniform arrays, made once and filled each step
+  const U = { J: new Float32Array(16), V: new Float32Array(8), S: new Float32Array(NS * 4), D: new Float32Array(NS * 3), A: new Float32Array(NS * 4), Z: new Float32Array(NS * 4) };
   const dens = i => M.DENSITIES[st.palette][i];
   const seedV = () => [M.rnd(st.seed, 1, 51) * 40, M.rnd(st.seed, 2, 52) * 40];
   function flow(dt, stir, jets) {
-    const J = new Float32Array(16), V = new Float32Array(8);
+    const { J, V } = U; J.fill(0); V.fill(0);
     jets.slice(0, 4).forEach((j, i) => { J.set([j.x, j.z, j.r, Math.min(1, j.k * dt)], i * 4); V.set([j.vx, j.vz], i * 2); });
     pass('vel', sim.vel.b, { uVel: sim.vel.a, uDt: dt, uStir: stir, uTime: st.time, uSeed: seedV(), uJet: J, uJetV: V }); sim.vel.swap();
     pass('div', sim.div, { uVel: sim.vel.a, uPx: px(sim.div) });
@@ -367,15 +376,15 @@ export function createScene() {
     pass('grad', sim.vel.b, { uP: sim.p.a, uVel: sim.vel.a, uPx: px(sim.div) }); sim.vel.swap();
   }
   function lay(dt, tau, sources) {
-    const S = new Float32Array(NS * 4), D = new Float32Array(NS * 3);
+    const { S, D } = U; S.fill(0); D.fill(0);
     sources.slice(0, NS).forEach((s, i) => { S.set([s.x, s.z, s.area, 1], i * 4); D.set(s.d, i * 3); });
     pass('paint', sim.paint.b, { uPaint: sim.paint.a, uVel: sim.vel.a, uPx: px(sim.paint.a), uDt: dt, uTau: tau, uTime: st.time, uSrc: S, uSrcD: D }); sim.paint.swap();
     pass('sunk', sim.sunk.b, { uSunk: sim.sunk.a, uPaint: sim.paint.a, uVel: sim.vel.a, uPx: px(sim.sunk.a), uDt: dt, uTau: tau }); sim.sunk.swap();
   }
   function waves(hits) {
-    const A = new Float32Array(NS * 4); hits.slice(0, NS).forEach((h, i) => A.set([h.x, h.z, h.r, h.h], i * 4));
+    const { A } = U; A.fill(0); hits.slice(0, NS).forEach((h, i) => A.set([h.x, h.z, h.r, h.h], i * 4));
     const dx = M.POOL.w / WAVE[0], c = 0.95, dt = STEP / 2, uK = (c * dt / dx) ** 2;
-    for (let i = 0; i < 2; i++) { pass('wave', sim.wave.b, { uW: sim.wave.a, uPx: px(sim.wave.a), uK, uDamp: Math.exp(-1.5 * dt), uHit: i ? new Float32Array(NS * 4) : A }); sim.wave.swap(); }
+    for (let i = 0; i < 2; i++) { pass('wave', sim.wave.b, { uW: sim.wave.a, uPx: px(sim.wave.a), uK, uDamp: Math.exp(-1.5 * dt), uHit: i ? U.Z : A }); sim.wave.swap(); }
   }
   // a pool that has been poured into already: a scene must look right in its first second
   function warm(stir) {
@@ -397,13 +406,6 @@ export function createScene() {
     if (slot === 3) { st.rinse = 1.6; return true; }
     return false;
   }
-  // the hand (a page with a pointer): u, v of the picture 0..1, down or not
-  function pointer(u, v, down) {
-    const w = down && st.cam ? M.toPool(st.cam, u, v, W / H) : null;
-    if (!w) { st.hand = null; return; }
-    if (st.hand) { st.hand.x = w[0]; st.hand.z = w[1]; } else { st.hand = { x: w[0], z: w[1], px: w[0], pz: w[1], n: (st.hands = (st.hands || 0) + 1) }; st.hits.push({ x: w[0], z: w[1], r: 0.07, h: 0.02 }); }
-  }
-
   function step(C, b, pour) {
     st.time += STEP; const src = [], jets = [], hits = st.hits.splice(0, NS);
     const env = M.kickEnv(st.kicks.map(t => st.time - t)), kick = Math.min(1.5, C.g * (C.w * env + (1 - C.w) * C.eKick));
@@ -417,11 +419,6 @@ export function createScene() {
     // released drops let their area out over a tenth of a second
     for (const q of st.queue) { const d = Math.min(q.left, Math.max(q.area * 0.16, q.left * 0.25)); q.left -= d; src.push({ x: q.x, z: q.z, area: d, d: q.d }); }
     st.queue = st.queue.filter(q => q.left > q.area * 0.01);
-    const h = st.hand;
-    if (h) { const vx = (h.x - h.px) / STEP, vz = (h.z - h.pz) / STEP, v = Math.hypot(vx, vz), k = v > 2.5 ? 2.5 / v : 1;
-      src.push({ x: h.x, z: h.z, area: 0.16 * STEP, d: dens((h.n + Math.floor(st.time * 0.8)) % 5) });
-      if (v > 0.02) jets.push({ x: h.x, z: h.z, r: 0.11, k: 14, vx: vx * k, vz: vz * k });
-      hits.push({ x: h.x, z: h.z, r: 0.05, h: 0.0012 * Math.sin(st.time * 29) + Math.min(0.003, v * 0.0016) }); h.px = h.x; h.pz = h.z; }
     flow(STEP, C.stir, jets);
     lay(STEP, st.rinse > 0 ? 0.45 : C.tau, src); st.rinse = Math.max(0, st.rinse - STEP);
     waves(hits);
@@ -442,8 +439,9 @@ export function createScene() {
       for (let k = Math.floor(last) + 1; k <= Math.floor(b); k++) { const d = M.dropAt(k, seed, bpb); if (d) { land(d.x, d.z, d.r, d.paint, 0.35 + 0.65 * C.g * C.w); st.drops++; } }
       const len = M.PHRASE_BARS * bpb; if (Math.floor(b / len) > Math.floor(last / len)) st.hits.push({ x: pour.x, z: pour.z, r: 0.10, h: 0.035 });
     }
-    for (const age of kicks) { st.kicks.push(st.time - age); strike(C.w); }
-    if (C.w < 0.5 && C.eKick > 0.5 && !st.eHigh) strike(1 - C.w); st.eHigh = C.eKick > 0.5 || (st.eHigh && C.eKick > 0.25);
+    for (const age of kicks) { st.kicks.push(st.time - age); st.kickN++; strike(C.w); }
+    // the music's own kicks take over as the beat's weight falls (it fades over a bar), each struck at 1 - weight
+    if (C.w < 0.98 && C.eKick > 0.5 && !st.eHigh) { st.energyN++; strike(1 - C.w); } st.eHigh = C.eKick > 0.5 || (st.eHigh && C.eKick > 0.25);
     function strike(w) { if (C.g * w > 0.01) st.hits.push({ x: pour.x, z: pour.z, r: 0.12, h: 0.021 * Math.min(2, C.g) * w }); }
     st.kicks = st.kicks.filter(k => st.time - k < 1.5).slice(-8);
     // splash: seven drops thrown round one place
@@ -453,7 +451,7 @@ export function createScene() {
     let n = 0; while (st.acc >= STEP * 0.999 && n < 3) { step(C, b, pour); st.acc -= STEP; n++; } if (n === 3) st.acc = 0;
     if (n || !st.frames) pass('surf', sim.surf, { uW: sim.wave.a, uPx: px(sim.surf), uTime: st.time });
 
-    const cam = st.cam = M.cameraAt(ctl.camera, b, fw / fh), rgb = i => M.hexLinear(M.PALETTES[st.palette].paints[i]);
+    const cam = M.cameraAt(ctl.camera, b, fw / fh), rgb = i => M.hexLinear(M.PALETTES[st.palette].paints[i]);
     // the stream's paints by height: what is at height y lands y / FALL seconds from now
     const bands = []; let prev = -1;
     for (let i = 0; i <= 64 && bands.length < 4; i++) { const y = i / 64 * 4, k = M.paintAt(b + y / M.FALL / sec, seed, bpb); if (k !== prev) { bands.push([...rgb(k), y]); prev = k; } }
@@ -469,13 +467,14 @@ export function createScene() {
     for (let i = 3; i >= 0; i--) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, null); }
     gl.useProgram(null); st.frames++;
     st.view = { beats: b, pour, palette: M.PALETTES[st.palette].name, render: [T.scene.w, T.scene.h], floatTargets: true };
-    st.metrics = { w: C.w, g: C.g, kick: st.kick || 0, tau: C.tau, rate: C.rate, steps: n, drops: st.drops, splashes: st.splashes, beat: { g: C.g, kick: st.kick || 0 } };
+    st.metrics = { w: C.w, g: C.g, kick: st.kick || 0, tau: C.tau, rate: C.rate, stir: C.stir, light: C.light, pitch: Math.round(M.cameraPitch(ctl.camera) * 180 / Math.PI * 100) / 100,
+      kicks: st.kickN, kicksFromEnergy: st.energyN, steps: n, drops: st.drops, splashes: st.splashes, beat: { g: C.g, kick: st.kick || 0 } };
   }
   function land(x, z, r, paint, k) { if (st.queue.length < 7) st.queue.push({ x, z, area: Math.PI * r * r, left: Math.PI * r * r, d: dens(paint) }); st.hits.push({ x, z, r: 0.05 + r * 0.35, h: (0.012 + r * 0.09) * k }); }
 
   return {
     id: '50-paint-water', title: '50 · Paint Water',
-    init, resize, frame, dispose, press, reset, pointer, release: () => true,
+    init, resize, frame, dispose, press, reset, release: () => true,
     setRenderScale(v) { if (Number.isFinite(v)) { scale = M.clamp(v, 0.25, 1); if (gl) resize(W, H); } return scale; },
     trigger(name) { const i = TRIGGERS.findIndex(x => x.name === name); return i >= 0 ? press(i + 1) : false; },
     qa: { get view() { return st.view; }, get metrics() { return st.metrics; }, get frames() { return st.frames; }, get renderScale() { return scale; }, get triggerLog() { return st.triggerLog; } },
@@ -486,13 +485,13 @@ const RANGES = [['pour', 'how much paint'], ['fade', 'paint lasts'], ['stir', 's
 export const MACROS = RANGES.map(([name, label], i) => ({ slot: `macro${i + 1}`, name, label, default: 0.5, quantise: 'none' }));
 export const TRIGGERS = [['splash', 'splash', 'Z'], ['palette', 'next paints', 'X'], ['rinse', 'rinse the water', 'C']].map(([name, label, key], i) => ({ slot: `trigger${i + 1}`, name, label, key, mode: 'tap', timing: 'now', repeats: 'restart', attackMs: 0, decayMs: 0 }));
 export const CONTROLS = [{ name: 'beat', label: 'beat strength', kind: 'range', default: 0.5 }, ...RANGES.map(([name, label]) => ({ name, label, kind: 'range', default: 0.5 })), ...TRIGGERS.map(t => ({ name: t.name, label: t.label, kind: 'action' }))];
-export const intensityOf = m => 0.6 + 0.8 * M.clamp01(m);
-export const DETAIL = [{ name: 'seed', type: 'long', default: 1, min: 1, max: 1e6 }, { name: 'renderScale', type: 'float', default: 0.75, min: 0.25, max: 1 }];
+export const intensityOf = m => 0.6 + 0.8 * (Number.isFinite(m) ? M.clamp01(m) : 0.5);
+export const DETAIL = [{ name: 'seed', type: 'long', default: 1, min: 1, max: 1e6 }, { name: 'renderScale', type: 'float', default: 0.75, min: 0.25, max: 1 }, { name: 'paintSize', type: 'long', default: 1536, min: 384, max: 2048 }];
 export default { ...createScene(), inputs: [...MACROS.map(m => ({ name: m.name, type: 'float', default: m.default, min: 0, max: 1, quantise: m.quantise })), ...DETAIL], pin: ['seed'], outputs: [], macros: MACROS, triggers: TRIGGERS, perf: { soloScale: 1, blendScale: 1 } };
 export const HOST = {
   title: '50 · Paint Water', hudName: '50 paint water', surface: 'pool',
   theme: { text: '#e9f4f4', h3: '#ffcf87', label: '#9fc0c4', border: '#12343a', button: '#071417', on: '#123a40', onBorder: '#ffcf87', link: '#6fdcec' },
   drop: [16, 0], lanes: ['kick'], knobs: { pour: 2, fade: 3, stir: 4 }, macroAliases: RANGES.map(r => r[0]), detail: [['renderScale', 0.25, 1, 0.75, 'real'], ['paintSize', 384, 2048, 1536]],
-  hud: (m, v) => ` · ${v.palette} · beat ${m.w.toFixed(2)} · kick ${m.kick.toFixed(2)}`,
+  hud: (m, v) => ` · ${(v && v.palette) || '…'} · beat ${(m && Number.isFinite(m.w) ? m.w : 1).toFixed(2)} · kick ${(m && Number.isFinite(m.kick) ? m.kick : 0).toFixed(2)}`,
   qa: ({ S, params, state }) => ({ get paintWater() { return { ...S.metrics, ...S.view, frames: S.frames, knobs: { beat: params.beatKnob, pour: params.pourKnob, fade: params.fadeKnob, stir: params.stirKnob }, controls: state.ctlNow }; } }),
 };

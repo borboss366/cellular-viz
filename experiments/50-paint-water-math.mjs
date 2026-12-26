@@ -3,7 +3,6 @@
 export const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 export const clamp01 = x => clamp(x, 0, 1);
 export const lerp = (a, b, t) => a + (b - a) * t;
-export const smooth = x => { const t = clamp01(x); return t * t * (3 - 2 * t); };
 const val = (v, d = 0.5) => (Number.isFinite(v) ? clamp01(v) : d);
 
 // the part of the pool that is simulated: x0, z0, width, depth
@@ -62,7 +61,8 @@ export function dropAt(k, seed, bpb = 4) {
   return { k, x: lerp(-1.5, 1.5, rnd(seed, k, 11)), z: lerp(-0.7, 1.2, rnd(seed, k, 12)), r: big ? 0.26 : lerp(0.06, 0.15, rnd(seed, k, 13)), paint: Math.floor(rnd(seed, k, 15) * 5) };
 }
 // the exact marbling of 24, one step at a time: a source that lays `area` at s moves the paint at p outward so that no
-// area is lost. This is its inverse (where the paint now at p was); null: p is inside the new paint
+// area is lost. This is its inverse (where the paint now at p was); null: p is inside the new paint. PAINT_FS in
+// 50-paint-water.mjs does the same step on the GPU, one source after another; this is its reference, tested in node
 export function sourceInverse(p, s, area) {
   const dx = p[0] - s[0], dy = p[1] - s[1], q = 1 - area / (Math.PI * (dx * dx + dy * dy));
   if (!(q > 0)) return null;
@@ -83,10 +83,4 @@ export function cameraAt(v, beats = 0, aspect = 16 / 9) {   // a picture taller 
   const fwd = n(at.map((x, i) => x - eye[i]));
   const right = n(X([0, Math.sin(e) > 0.999 ? 0 : 1, 1e-3], fwd)), up = X(fwd, right);
   return { eye, fwd, right, up, focal: 2.15, dist };
-}
-// a point of the picture (0..1, y down) to the pool, or null above the horizon
-export function toPool(cam, u, v, aspect) {
-  const qx = (u * 2 - 1) * aspect, qy = 1 - v * 2, d = [0, 1, 2].map(i => cam.fwd[i] * cam.focal + cam.right[i] * qx + cam.up[i] * qy);
-  if (d[1] > -1e-3) return null;
-  const t = -cam.eye[1] / d[1]; return [cam.eye[0] + d[0] * t, cam.eye[2] + d[2] * t];
 }
