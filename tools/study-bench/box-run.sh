@@ -41,13 +41,16 @@ sh qa/gpu-lock.sh study-bench sh -c '
   if node qa/runner/gpu-idle.mjs now > "$2/gpu-after.txt"; then :; else [ $? = 3 ] && [ $rc = 0 ] && rc=3; fi
   cat "$2/gpu-after.txt"
   exit $rc' study-bench "$WAIT" "$O" "$R" || RC=$?
-echo "$(date -u +%FT%TZ) end, exit $RC"
-case $RC in
-  2) echo "the GPU stayed busy for $WAIT min: nothing run" ;;
-  3) echo "the GPU was busy after the run: the numbers may be shared with that work (gpu-after.txt)" ;;
-  4) echo "a study lost the WebGL context: its row has no numbers" ;;
-esac
 cat "$O/table.md" 2>/dev/null || echo "no table written"
 tar -C "$T/out/study-bench" -czf /tmp/study-bench-box.tgz box
 echo "packed /tmp/study-bench-box.tgz"
+# the outcome last, so the log's last two lines say it (README.md: tail -3)
+case $RC in
+  0) echo "done" ;;
+  2) echo "the GPU stayed busy for $WAIT min: nothing run" ;;
+  3) echo "the GPU was busy after the run: the numbers may be shared with that work (gpu-after.txt)" ;;
+  4) echo "a study lost the WebGL context: its row has no numbers" ;;
+  *) echo "run.mjs failed" ;;
+esac
+echo "$(date -u +%FT%TZ) end, exit $RC"
 exit $RC

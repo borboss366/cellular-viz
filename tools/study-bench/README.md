@@ -65,7 +65,7 @@ Mac (the container's `/tmp` is its own, hence `podman cp`; detached, so a droppe
 
     scp tools/study-bench/box-run.sh puggie@<box>:/tmp/study-bench-run.sh
     ssh puggie@<box> 'podman cp /tmp/study-bench-run.sh cv-runner:/tmp/study-bench-run.sh && podman exec -d --env-file ~/.config/cellular-viz-runner.env cv-runner sh -c "sh /tmp/study-bench-run.sh mac/study-bench > /tmp/study-bench-box.log 2>&1"'
-    ssh puggie@<box> 'podman exec cv-runner tail -3 /tmp/study-bench-box.log'        # "packed ..." when done, then the exit
+    ssh puggie@<box> 'podman exec cv-runner tail -3 /tmp/study-bench-box.log'        # when done: "packed ...", the outcome, "end, exit N"
 
 The script clones this branch and glsl-studies at `fbd8580` into the container's `/tmp`, runs the list with
 `--browser box` (the box's Chromium on ANGLE gl-egl, launched as `qa/check-shared.mjs` launches it, through
@@ -74,7 +74,7 @@ Playwright from `QA_HOME`, with `radeonsi_sync_compile=true` as every pixel-meas
 (`qa/runner/gpu-idle.mjs wait`, up to `STUDY_BENCH_GPU_WAIT_MIN`, default 30; the lock does not see ollama on the
 host), and reads it again after the run (`gpu-idle.mjs now`). It prints the table into its log, packs `out/` into
 `/tmp/study-bench-box.tgz` (with `gpu-before.txt` and `gpu-after.txt`), and removes both clones. About 32 min.
-Its last log line says the exit: 0 done; 2 the GPU stayed busy, nothing run; 3 busy again after the run, numbers
+Its last three log lines are "packed …", the outcome and `end, exit N`: 0 done; 2 the GPU stayed busy, nothing run; 3 busy again after the run, numbers
 possibly shared; 4 a study lost the WebGL context. Then bring the tarball to the Mac and clean up:
 
     ssh puggie@<box> 'podman cp cv-runner:/tmp/study-bench-box.tgz /tmp/ && podman exec cv-runner rm -f /tmp/study-bench-box.tgz /tmp/study-bench-run.sh /tmp/study-bench-box.log'

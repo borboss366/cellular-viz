@@ -118,8 +118,13 @@ async function run(src, { seconds = 60, timing = [1, 11], sampleFrom = 12, sampl
       else if (timed) { const s = performance.now(); draw(t); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, one); out.frame.ms.push(performance.now() - s); }
       else draw(t);
       if (tq) poll();
-      if (t >= nextSample && t < seconds) { out.samples.push({ t: +t.toFixed(2), ...brightness(readCanvas(), 2) }); nextSample += sampleEvery; }
+      // checked before the sample's readback, so no zeroed frame from a lost context is kept
       if (isLost()) { out.ranFor = t; out.lost = 'run'; resolve(); return; }
+      if (t >= nextSample && t < seconds) {
+        const b = brightness(readCanvas(), 2);
+        if (isLost()) { out.ranFor = t; out.lost = 'run'; resolve(); return; }   // lost during the readback itself
+        out.samples.push({ t: +t.toFixed(2), ...b }); nextSample += sampleEvery;
+      }
       if (t >= seconds) { out.ranFor = t; resolve(); return; }
       requestAnimationFrame(frame);
     };

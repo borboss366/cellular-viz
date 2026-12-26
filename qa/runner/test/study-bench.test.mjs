@@ -107,4 +107,5 @@ test('study-bench: the runner runs nothing of the clone, and the box run waits f
   assert.match(sh, /gpu-idle\.mjs now/);
   assert.match(sh, /trap 'exit 143' TERM INT/);
   assert.match(sh, /exit \$RC\s*$/);
+  assert.ok(sh.indexOf('echo "packed') < sh.indexOf('end, exit $RC"'), 'the outcome is the log\'s last lines, after the table and "packed"');
 });

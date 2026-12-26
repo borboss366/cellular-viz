@@ -131,7 +131,9 @@ async function boxDriver() {
       const errors = [];
       const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
       page.on('pageerror', e => errors.push(e.message));
-      await page.goto(url); await page.waitForFunction(() => !!window.bench);
+      // a page that will not load is closed here, before the error goes up as the study's: no tab is left behind
+      try { await page.goto(url); await page.waitForFunction(() => !!window.bench); }
+      catch (e) { await page.close().catch(() => {}); throw e; }
       return { errors, run: (src, opts) => page.evaluate(([s, o]) => window.bench.run(s, o), [src, opts]), close: () => page.close().catch(() => {}) };
     },
     close: () => browser.close(),
