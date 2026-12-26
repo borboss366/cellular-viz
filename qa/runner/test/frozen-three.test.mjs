@@ -14,13 +14,14 @@
 // What the record cannot see: the pixels the GPU makes of these calls (the stills, compared in the pull request).
 //
 // Regenerating (a decision that the scene's GL calls changed on purpose; say so in the pull request):
-//   FROZEN_RECORD=cake42 node --test qa/runner/test/frozen-three.test.mjs      (likewise shifter43, traveller46, tiger47)
+//   FROZEN_RECORD=cake42 node --test qa/runner/test/frozen-three.test.mjs      (likewise shifter43, traveller46, tiger47, skate44)
 import test from 'node:test';
 import { frozen } from './frozen-lib.mjs';
 import * as S42 from '../../../experiments/42-cake-three.mjs';
 import * as S43 from '../../../experiments/43-shape-shifter-three.mjs';
 import * as S46 from '../../../experiments/46-traveller-video.mjs';
 import * as S47 from '../../../experiments/47-tiger-leaves.mjs';
+import * as S44 from '../../../experiments/44-skate-park-three.mjs';
 
 const tick = () => new Promise(r => setTimeout(r, 15));
 const quiet = async f => { const w = console.warn, l = console.log; console.warn = () => {}; console.log = () => {}; try { return await f(); } finally { console.warn = w; console.log = l; } };
@@ -154,6 +155,9 @@ const SCENES = [
   { short: 'shifter43', mod: S43, ctl: { beatGain: 1, pace: 0.5, relief: 0.5, colour: 0, grain: 0.5, shine: 0.5, camera: 0.5, holes: 1, drops: 0.5 }, presses: [1, 2, 3] },
   { short: 'traveller46', mod: S46, ctl: { beatGain: 1 }, presses: [1, 2, 3] },
   { short: 'tiger47', mod: S47, ctl: { beatGain: 1, density: 0.5, wind: 0.5, rain: 0.5, eyes: 0.5, tiger: 0.5 }, presses: [1, 2, 3] },
+  // 44 recorded on the camera kit (#625) with the badger's stage 2 merged in (12ea643), before ?rider=glb (#609 stage 3):
+  // the default rider, the code-built one, must not change one call
+  { short: 'skate44', mod: S44, ctl: { beat: 0.5, glide: 0.5, camera: 0.5, surface: 0.5, colour: 0.5 }, presses: [1, 2] },
 ];
 function frameAt(sc, f, ctl) {
   const t = f / 60, beats = f / 30, prev = (f - 1) / 30;

@@ -16,7 +16,7 @@ from common import V, ROCKET, OUT_DIR, BLEND, log
 RIDER_SCALE, TILT = 1.4, math.radians(8)
 RAILS = {'amber': (1.0, 0.5, 0.15), 'ice': (0.45, 0.75, 1.0), 'magenta': (1.0, 0.25, 0.7)}
 args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-RAIL = RAILS[args[args.index('--rail') + 1] if '--rail' in args else 'amber']
+RAIL = RAILS[args[args.index('--rail') + 1] if '--rail' in args else 'amber']   # clips.py imports this module
 LOOK = os.path.join(OUT_DIR, 'look')
 
 
@@ -86,4 +86,5 @@ def main():
     log('look renders in', os.path.relpath(LOOK))
 
 
-main()
+if __name__ == '__main__':
+    main()
