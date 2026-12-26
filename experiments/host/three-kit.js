@@ -8,6 +8,8 @@
 //                    8 bits is incomplete (the scene fails into the panic path, not a black frame)
 //   fullScreenQuad / finalPass, FINAL_VS, HASH12, DITHER   the final pass's quad and its shared GLSL
 //   compileGuard     a compileAsync answer that arrives after a dispose or a new init is dropped
+//   applyCamera      a camera's eye, look, up and field of view put onto three's PerspectiveCamera, the view widened
+//                    on a tall window (44's; the maths of the camera itself is camera-kit.js, #622)
 // three.js r187, vendored flat in experiments/vendor/ (the scene skill, section 1a).
 import { Scene, OrthographicCamera, Mesh, PlaneGeometry, ShaderMaterial, HalfFloatType, UnsignedByteType } from '../vendor/three.module.js';
 
@@ -99,4 +101,13 @@ export function compileGuard() {
       return promise.then(() => { if (my === generation && alive()) onReady(); }, e => { if (my === generation && alive()) onFail(String(e && e.message || e)); });
     },
   };
+}
+
+// A camera (camera-kit.js's eye, look, up, fov in degrees: the vertical view on a wide window) put onto three's
+// PerspectiveCamera C. On a tall window (aspect under 1) the vertical view widens by 1 / aspect, up to twice, so the
+// narrower width keeps what a wide window shows (44 did it; the others skipped the tall case). C.aspect is the scene's
+// to set on a resize
+export function applyCamera(C, { eye, look, up, fov }) {
+  C.position.set(...eye); C.up.set(...up); C.lookAt(eye[0] + look[0], eye[1] + look[1], eye[2] + look[2]);
+  C.fov = fov * (C.aspect < 1 ? Math.min(2, 1 / C.aspect) : 1); C.updateProjectionMatrix(); C.updateMatrixWorld();
 }

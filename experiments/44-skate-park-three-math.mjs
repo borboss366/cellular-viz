@@ -2,7 +2,14 @@
 // (a new knot each 16 bars, a low 1-bar transfer), the tricks (8 bars, worked out from the current section, never a
 // loop from bar 0), the rider and the camera (both follow time, not frames; a seek places them at once), the kick's
 // light packets along the rail, and the controls with both ends. World axes: z up, the torus round z (19's).
-// No Math.random and no wall clock: everything comes from the beats, the host's t and the seed.
+// No Math.random and no wall clock: everything comes from the beats, the host's t and the seed. The parts under the
+// camera's path (its limits, the up, the pitch hold, the eye round the rider, the aim's cap, the lag) are the camera
+// kit's, experiments/host/camera-kit.js (#622); the path, the dolly, the framing of the flame and the clearances are here.
+import {
+  clamp01, lerp, sub3, add3, mul3, dot3, cross3, norm3, lerp3, Z_UP,
+  TURN_MAX, ROLL_MAX, PITCH_MAX, PITCH_SOFT, AZ_STEEP, AZ_GRID, EL_MAX, JUMP_LOOK, JUMP_MIN,
+  holdPitch, holdOffset as holdOffsetOn, panTilt as panTiltOn, carry, followUp, holdEye, keepInView, capAim, follow, jumpLag,
+} from './host/camera-kit.js';
 
 export const R = 4, r = 1.6, BEADS = 24, SECTION = 16, TRANSFER_BARS = 1, TRICK_BARS = 8, TRICK_AT = 6;
 export const KNOTS = [[2, 3], [3, 5], [5, 8]];
@@ -17,8 +24,6 @@ export const WAVE_LEAD = 0.3;
 // the comet's build, in beats: a light that came on in 0.08 of a beat lit a stretch of rail near the lens in two frames
 export const COMET_RISE = 0.2;
 
-const clamp01 = x => Math.max(0, Math.min(1, x));
-const lerp = (a, b, k) => a + (b - a) * k;
 export const sstep = (a, b, x) => { const u = clamp01((x - a) / (b - a)); return u * u * (3 - 2 * u); };
 // The comet's and the kick light's envelopes over the comet's age in beats. The slower builds would lower their peaks
 // (the comet's by 9 %, the kick light's by 30 %: review 3), so each is scaled to reach its old peak exactly: they rise
@@ -32,14 +37,7 @@ export const cometEnv = a => COMET_K * cometSlow(a);
 // the kick light's, the same old peak (2.5 x amp x COMET_PEAK), building over half a beat
 export const kickEnv = a => KICK_K * kickSlow(a);
 export const oldEnvs = { comet: cometOld, kick: cometOld };   // for the test: the peaks before
-const sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const dist3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-const add3 = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-const mul3 = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
-const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const norm3 = a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
-const lerp3 = (a, b, k) => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
+// the vector helpers are the camera kit's (experiments/host/camera-kit.js), passed on for the module and the tests
 export { sub3, add3, mul3, dot3, cross3, norm3, lerp3, clamp01 };
 
 // a seeded hash, the same on every machine
@@ -203,78 +201,13 @@ export const minDistOf = (camD, zoom, air = 0) => (0.3 + 0.4 * camD + air * (0.3
 export const dollyScale = z => Math.tan(FOV * Math.PI / 360) / Math.tan(fovOf(z) * Math.PI / 360);
 const ease = u => u * u * (3 - 2 * u);
 export const LIFT_W = 0.5, LIFT_GRID = 16;   // the lift's reach in beats, and its grid (moments a beat)
-export const TURN_MAX = 90 * Math.PI / 180;   // rad/s: the fastest the camera's look turns (43's rule for the box's rise gate)
-// The camera's up (#601): carried from frame to frame onto the new look by the smallest rotation (no twist about the
-// look, the same path at any frame rate), then turned about the look toward its reference, at most ROLL_MAX rad/s.
-// Nothing in it can jump: the up projected afresh off each look flipped 180 deg in one frame where the look passed
-// through the reference (bar 54.73 after the box's forceDrops: the picture upside down, a rise of 0.31)
-export const ROLL_MAX = 120 * Math.PI / 180;
-// PITCH_MAX: the steepest the camera looks up or down. As the look pans, the level up turns about it at the pan's rate
-// x tan(pitch): near straight down it swings without limit, and a capped up came out of the dive rolled (review 1:
-// upside down for 2 s). At 60 deg a full-speed pan asks 156 deg/s, over ROLL_MAX, so a fast steep pan can lag level
-// briefly; the tilt test bounds it.
-// The eye's elevation from the rider is held under it softly, from PITCH_MAX - PITCH_SOFT up
-export const PITCH_MAX = 60 * Math.PI / 180, PITCH_SOFT = 15 * Math.PI / 180;
-// AZ_STEEP: the fastest the eye's heading round the rider turns where its elevation is held (rad/s), and TURN_MAX where
-// it is level (below PITCH_MAX - PITCH_SOFT). Unheld, an eye passing under or over the rider swings its heading half round
-// in a few frames, which the look took through straight up or down. Capped at every elevation, so the heading never
-// outruns the look: free where level, a heading held back while steep caught up in a few frames when the view levelled,
-// the look ran at TURN_MAX and the flame swept across the frame (bar 54.9, a window's rise of 0.37)
-export const AZ_STEEP = 60 * Math.PI / 180, AZ_GRID = 240;
-// EL_MAX: the fastest the eye's elevation round the rider changes (rad/s), on the same grid. At a take-off the eye
-// climbed from 15 to 49 deg over the rider in 0.3 s, the aim moved at 138 deg/s, past what the look can follow, and
-// the badger's head left the frame (bar 7.0, 43 frames at the default camera)
-export const EL_MAX = 60 * Math.PI / 180;
-// a frame whose eye target moves more than JUMP_LOOK is halved to look for a jump inside it; one still JUMP_MIN after
-// 14 halvings (a frame's motion is then 1/16384 of itself, under 0.001) is a jump
-export const JUMP_LOOK = 0.3, JUMP_MIN = 0.2;
+// The camera's limits and the parts under its path are the camera kit's (experiments/host/camera-kit.js, #622), lifted
+// out of this file with their reasons; passed on here under their names. World axes z up: Z_UP
+export { TURN_MAX, ROLL_MAX, PITCH_MAX, PITCH_SOFT, AZ_STEEP, AZ_GRID, EL_MAX, JUMP_LOOK, JUMP_MIN, holdPitch, carry, keepInView, capAim };
+export const holdOffset = d => holdOffsetOn(d, Z_UP);
+export const panTilt = (l, f, cap) => panTiltOn(l, f, cap, Z_UP);
 // the share of the half view (vertical, the narrower) the nozzle is kept within
 export const FRAME_NOZZLE = 0.8;
-// an elevation held softly under PITCH_MAX: unchanged to PITCH_MAX - PITCH_SOFT, then easing toward PITCH_MAX
-export function holdPitch(el) {
-  const a = Math.abs(el), k = PITCH_MAX - PITCH_SOFT;
-  return a <= k ? el : Math.sign(el) * (k + PITCH_SOFT * Math.tanh((a - k) / PITCH_SOFT));
-}
-// an offset d with its elevation held (holdPitch): its length and its heading kept
-export function holdOffset(d) {
-  const L = Math.hypot(...d); if (L < 1e-9) return d;
-  const el = Math.asin(Math.max(-1, Math.min(1, d[2] / L))), e2 = holdPitch(el);
-  if (e2 === el) return d;
-  const hl = Math.hypot(d[0], d[1]); if (hl < 1e-9) return d;
-  const c = Math.cos(e2) * L / hl;
-  return [d[0] * c, d[1] * c, Math.sin(e2) * L];
-}
-// a look turned toward f as a tripod head turns, in heading and pitch together (the pitch stays between the two),
-// at most cap radians: a great circle between two looks far apart in heading passes near straight up or down even
-// when both are level enough (#601: f under 55 deg, the drawn look at 76)
-export function panTilt(l, f, cap) {
-  const th = Math.acos(Math.max(-1, Math.min(1, dot3(l, f)))); if (th <= cap) return f;
-  const az0 = Math.atan2(l[1], l[0]), el0 = Math.asin(Math.max(-1, Math.min(1, l[2])));
-  let dAz = Math.atan2(f[1], f[0]) - az0; dAz -= 2 * Math.PI * Math.round(dAz / (2 * Math.PI));
-  const dEl = Math.asin(Math.max(-1, Math.min(1, f[2]))) - el0;
-  const at = k => { const a = az0 + k * dAz, e = el0 + k * dEl; return [Math.cos(e) * Math.cos(a), Math.cos(e) * Math.sin(a), Math.sin(e)]; };
-  let k = cap / th;
-  for (let i = 0; i < 4; i++) { const a = Math.acos(Math.max(-1, Math.min(1, dot3(l, at(k))))); if (a <= cap * (1 + 1e-9)) break; k *= cap / a; }
-  return at(k);
-}
-// u carried from look f0 onto look f1 by the smallest rotation taking f0 to f1 (no twist about the look)
-export function carry(u, f0, f1) {
-  const ax = cross3(f0, f1), s = Math.hypot(...ax), c = dot3(f0, f1);
-  if (s < 1e-12) return u;
-  const n = mul3(ax, 1 / s);
-  return add3(add3(mul3(u, c), mul3(cross3(n, u), s)), mul3(n, dot3(n, u) * (1 - c)));
-}
-// an aim point from eye moved, at its distance, so that the direction to p lies within half (radians) of the aim
-export function keepInView(eye, at, p, half) {
-  const d = sub3(at, eye), L = Math.hypot(...d), dir = mul3(d, 1 / (L || 1)), dn = norm3(sub3(p, eye));
-  const ang = Math.acos(Math.max(-1, Math.min(1, dot3(dir, dn))));
-  if (!(ang > half) || ang > Math.PI - 1e-3 || L < 1e-6) return at;
-  return add3(eye, mul3(turn(dir, dn, (ang - half) / ang), L));
-}
-// v turned by angle a about the unit axis k (v perpendicular to k)
-const spin = (v, k, a) => add3(mul3(v, Math.cos(a)), mul3(cross3(k, v), Math.sin(a)));
-const turn = (a, c, k) => { const th = Math.acos(Math.max(-1, Math.min(1, dot3(a, c)))); if (th < 1e-4 || k <= 0) return a; const s = Math.sin(th); return s < 1e-4 ? (k < 0.5 ? a : c) : norm3(add3(mul3(a, Math.sin((1 - k) * th) / s), mul3(c, Math.sin(k * th) / s))); };
-
 // ---------------------------------------------------------------- the stepper: one per scene, fed each frame
 // the rider: a honey badger astride a rocket (the user, 25 Dec). The rocket's axis runs AXIS_H above the rider's point,
 // its nose tilted up by TILT; the flame leaves its nozzle TAIL behind the axis's centre, and the trail starts there.
@@ -324,22 +257,6 @@ export function keepFlame(eye, at, R0, half) {
   const n = nozzleOf(R0), t = flameTipOf(R0), h = headOf(R0);
   for (let i = 0; i < 2; i++) at = keepInView(eye, keepInView(eye, keepInView(eye, at, t, half), h, half), n, half);
   return at;
-}
-// the aim drawn at most ang (radians) off the rider as seen from the eye, turned toward it with its distance kept.
-// Plan 1 held the eye's pitch about the lagging aim, which trails 1.0-1.5 below the rider at a take-off: that carried
-// the eye under the rider, and the rider left the frame (bar 54.34, 21 frames). A pure cap on the drawn copy, so no lag
-// is kept that could let go at once
-export function capAim(eye, at, pos, ang) {
-  const a = sub3(at, eye), r = sub3(pos, eye), La = Math.hypot(...a), Lr = Math.hypot(...r);
-  if (La < 1e-9 || Lr < 1e-9) return at;
-  const ua = mul3(a, 1 / La), ur = mul3(r, 1 / Lr), th = Math.acos(Math.max(-1, Math.min(1, dot3(ua, ur))));
-  const soft = ang / 3, knee = ang - soft;   // eased in over the last third, so the look gets no kick where it engages
-  if (th <= knee) return at;
-  // an aim straight away from the rider has no way round to it: it is put on the rider, as turn does past halfway
-  if (Math.sin(th) < 1e-4) return add3(eye, mul3(ur, La));
-  const t2 = knee + soft * Math.tanh((th - knee) / soft);
-  const k = Math.sin(th - t2) / Math.sin(th), j = Math.sin(t2) / Math.sin(th);   // slerp from the rider toward the aim
-  return add3(eye, mul3(add3(mul3(ur, k), mul3(ua, j)), La));
 }
 // AIM_ANG: the rider's centre at most this far from the middle of the view (half the view's height is about 20 deg at
 // the default zoom); the flame is then kept within FRAME_NOZZLE of the half view by keepFlame
@@ -544,7 +461,7 @@ export function createStepper() {
         st.log = [{ bar: -Infinity, off: last.off, held: last.held }];
         st.asks = st.asks.filter(a => a <= bars && bars < a + TRICK_BARS);
       }
-      st.packets = []; st.cam = null; st.look = null; st.upC = null; st.eyeAz = null; st.needSig = null;
+      st.packets = []; st.cam = null; st.look = null; st.upC = null; st.eyeHold = null; st.needSig = null;
       st.skip = -1; const tr = transferAt(bars); if (tr) st.skip = tr.bar0;
     }
     // the hold switch: on keeps the knot it is on; off lets the sections go on from it
@@ -640,53 +557,27 @@ export function createStepper() {
     const rawEye = (bb, G = aimAt(bb, glide, camD, camH)) => { const l = liftAt(bb); return G.build(l.short).at(l.lift); };
     const { short, lift } = liftAt(b);
     // the eye's offset from the rider, its elevation held (holdPitch) and its heading round the rider turning at most
-    // AZ_STEEP where held (TURN_MAX where level), its elevation changing at most EL_MAX: time-based, kept in st.eyeAz
-    // and st.eyeEl
+    // AZ_STEEP where held (TURN_MAX where level), its elevation changing at most EL_MAX, stepped on the AZ_GRID grid so
+    // 60 and 120 Hz take the same steps (the kit's holdEye): time-based, kept in st.eyeHold
     let eyeT = A.build(short).at(lift);
     const eyeR = eyeT;
-    { const o = sub3(eyeT, pos), L = Math.hypot(...o), hl = Math.hypot(o[0], o[1]);
-      if (L > 1e-9 && hl > 1e-9) {
-        const el = Math.asin(Math.max(-1, Math.min(1, o[2] / L))), az = Math.atan2(o[1], o[0]), w = sstep(PITCH_MAX - PITCH_SOFT, PITCH_MAX, Math.abs(el));
-        let a = az, e2 = holdPitch(el);
-        // stepped on a fixed 240 Hz grid, the raw heading and the hold's weight carried linearly across the frame, so
-        // 60 and 120 Hz take the same steps (a clamp stepped per frame parted them by 6 deg)
-        if (st.eyeAz != null && !seek) {
-          const wrap = x => x - 2 * Math.PI * Math.round(x / (2 * Math.PI)), n = Math.max(1, Math.round(dt * AZ_GRID));
-          const z0 = st.eyeAz + wrap(st.eyeAzRaw - st.eyeAz), z1 = z0 + wrap(az - z0), w0 = st.eyeAzW;
-          const y0 = st.eyeElRaw, y1 = e2, ce = EL_MAX * (dt / n); let e = st.eyeEl;
-          a = st.eyeAz;
-          for (let i = 1; i <= n; i++) { const k = i / n, cap = lerp(TURN_MAX, AZ_STEEP, lerp(w0, w, k)) * (dt / n), d = wrap(lerp(z0, z1, k) - a); a += Math.max(-cap, Math.min(cap, d));
-            e += Math.max(-ce, Math.min(ce, lerp(y0, y1, k) - e)); }
-          e2 = e;
-        }
-        st.eyeAz = a; st.eyeAzRaw = az; st.eyeAzW = w; st.eyeEl = e2; st.eyeElRaw = holdPitch(el);
-        eyeT = add3(pos, [Math.cos(a) * Math.cos(e2) * L, Math.sin(a) * Math.cos(e2) * L, Math.sin(e2) * L]);
-      } }
+    { const H = holdEye(seek ? null : st.eyeHold, sub3(eyeT, pos), dt, Z_UP);
+      if (H) { st.eyeHold = H.state; eyeT = add3(pos, H.o); } }
     // the nozzle kept in view: the aim tips toward it, just enough, when it would lie more than FRAME_NOZZLE of the half
     // view from the centre (#601: the flame, the brightest thing, came in across the frame's lower edge at a take-off,
     // 16 px a frame, a window's rise of 0.33). On the targets, before the lag, so 60 and 120 Hz agree
     const atT = keepFlame(eyeT, A.atT, R0, FRAME_NOZZLE * fovOf(zoom) * Math.PI / 360);
-    // the lag, exact for a target that moves in a straight line between frames (x' = (y - x)/τ solved over dt): plain
-    // lerp toward this frame's target lagged a fast target by a frame's worth, so 60 and 120 Hz parted in a trick
-    const follow = (x, y0, y1, tau, h = dt) => { const e = Math.exp(-h / tau), g = h > 0 ? tau / h * (1 - e) : 1;
-      return add3(add3(y1, mul3(sub3(x, y0), e)), mul3(sub3(y1, y0), -g)); };
-    // a jump in the eye's target inside a frame (the glass taking the arm, or giving it back: 3.8 units at camera 1,
-    // bar 25.09) is no straight line, and each rate smeared it over its own frame: the lags parted by 0.16, still 0.035
-    // a tenth of a bar on, and the clearance's cut of the drawn eye fell a frame apart (review 3). Its moment found by
-    // halving the frame on the pure target, the lag runs to it, the target jumps, and the lag runs on from there
-    let eyeL = null;
-    if (st.cam && st.cam.eyeR && st.prevB !== null && b > st.prevB && dist3(eyeR, st.cam.eyeR) > JUMP_LOOK) {
-      let lo = st.prevB, hi = b, rLo = st.cam.eyeR, rHi = eyeR;
-      for (let i = 0; i < 14; i++) { const m = (lo + hi) / 2, rm = rawEye(m); if (dist3(rm, rLo) > dist3(rHi, rm)) { hi = m; rHi = rm; } else { lo = m; rLo = rm; } }
-      if (dist3(rHi, rLo) > JUMP_MIN) {
-        const h0 = dt * ((lo + hi) / 2 - st.prevB) / (b - st.prevB);
-        const yA = add3(st.cam.eyeT, sub3(rLo, st.cam.eyeR)), yB = add3(eyeT, sub3(rHi, eyeR));
-        eyeL = follow(follow(st.cam.eye, st.cam.eyeT, yA, 0.13, h0), yB, eyeT, 0.13, dt - h0);
-      }
-    }
+    // the lag (the kit's follow), exact for a target that moves in a straight line between frames: plain lerp toward
+    // this frame's target lagged a fast target by a frame's worth, so 60 and 120 Hz parted in a trick. A jump in the
+    // eye's target inside a frame (the glass taking the arm, or giving it back: 3.8 units at camera 1, bar 25.09) is no
+    // straight line, and each rate smeared it over its own frame: the lags parted by 0.16, still 0.035 a tenth of a bar
+    // on, and the clearance's cut of the drawn eye fell a frame apart (review 3). The kit's jumpLag finds its moment on
+    // the pure target, the lag runs to it, the target jumps, and the lag runs on from there
+    const eyeL = st.cam && st.cam.eyeR && st.prevB !== null
+      ? jumpLag(st.cam.eye, { b: st.prevB, y: st.cam.eyeT, r: st.cam.eyeR }, { b, y: eyeT, r: eyeR }, dt, 0.13, rawEye) : null;
     if (!st.cam) st.cam = { eye: eyeT, at: atT, up: camUp, eyeT, atT, upT: camUp, eyeR };
-    else st.cam = { eye: eyeL || follow(st.cam.eye, st.cam.eyeT, eyeT, 0.13), at: follow(st.cam.at, st.cam.atT, atT, 0.11),
-      up: norm3(follow(st.cam.up, st.cam.upT, camUp, 0.33)), eyeT, atT, upT: camUp, eyeR };
+    else st.cam = { eye: eyeL || follow(st.cam.eye, st.cam.eyeT, eyeT, 0.13, dt), at: follow(st.cam.at, st.cam.atT, atT, 0.11, dt),
+      up: norm3(follow(st.cam.up, st.cam.upT, camUp, 0.33, dt)), eyeT, atT, upT: camUp, eyeR };
     // the lag can cut a corner toward the rider or into the glass: the eye drawn is pushed back out, as a copy that is
     // never kept, so it cannot feed back into the lag
     let eye = st.cam.eye;
@@ -705,15 +596,10 @@ export function createStepper() {
     const f = norm3(holdOffset(norm3(sub3(atD, eye))));
     if (!st.look) st.look = f;
     else st.look = panTilt(st.look, f, TURN_MAX * dt);
-    // the up (ROLL_MAX): last frame's up carried onto this look, then turned about it toward the reference (the lagged
-    // camUp off the look), at most ROLL_MAX * dt. Where the reference lies along the look it has no direction, and the up
-    // is only carried
-    const refL = sub3(st.cam.up, mul3(st.look, dot3(st.cam.up, st.look))), rl = Math.hypot(...refL);
-    let cu = st.upC ? carry(st.upC, st.prevLook, st.look) : (rl > 1e-6 ? mul3(refL, 1 / rl) : null);
-    if (!cu) cu = norm3(sub3([0, 0, 1], mul3(st.look, dot3([0, 0, 1], st.look))));
-    cu = norm3(sub3(cu, mul3(st.look, dot3(cu, st.look))));
-    if (rl > 1e-6) { const r = mul3(refL, 1 / rl), th = Math.acos(Math.max(-1, Math.min(1, dot3(cu, r)))), cap = ROLL_MAX * dt;
-      cu = th > cap ? norm3(spin(cu, st.look, (dot3(cross3(cu, r), st.look) >= 0 ? 1 : -1) * cap)) : r; }
+    // the up (ROLL_MAX, the kit's followUp): last frame's up carried onto this look, then turned about it toward the
+    // reference (the lagged camUp off the look), at most ROLL_MAX * dt. Where the reference lies along the look it has
+    // no direction, and the up is only carried
+    let cu = followUp(st.upC, st.prevLook, st.look, st.cam.up, ROLL_MAX * dt, Z_UP);
     st.upC = cu; st.prevLook = st.look;
     if (R0.roll) cu = norm3(add3(mul3(cu, Math.cos(R0.roll)), mul3(cross3(st.look, cu), Math.sin(R0.roll))));
 

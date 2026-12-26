@@ -11,6 +11,7 @@ import * as S from '../../../experiments/44-skate-park-three.mjs';
 import * as S35 from '../../../experiments/35-strawberry-cake.mjs';
 import { checkAdapter } from '../../../experiments/scene-host.js';
 import { checkControls, suggested } from '../../../experiments/host/map.js';
+import * as CC from '../lib/camera-checks.mjs';
 
 // a stepper run at hz frames a second from beat b0 to beat b1 (120 bpm: 2 beats a second); at(s, b) before each frame
 function play(b1, { hz = 60, b0 = 0, s = M.createStepper(), ctl = {}, at = () => {}, kicks = () => [] } = {}) {
@@ -143,7 +144,6 @@ test('44 camera: never inside the glass, never against the rail, a level horizon
     const t = Math.max(0, Math.min(1, M.dot3(M.sub3(P, a), ab) / (M.dot3(ab, ab) || 1))); best = Math.min(best, dist(P, M.add3(a, M.mul3(ab, t)))); } return best; };
   for (const camera of [0, 0.5, 1]) {
     const { s, out } = play(4 * 64, { hz: 30, ctl: { camera } });
-    let prev = null;
     for (const f of out) {
       assert.ok(M.torusSdf(f.cam.eye) > 0.25, `camera ${camera}: in the glass at ${f.bars}`);
       // every frame, at least 0.5 from every rail drawn (review 3: 0.30 after the lift and the limits)
@@ -154,20 +154,17 @@ test('44 camera: never inside the glass, never against the rail, a level horizon
       { const g = M.riderSeg(f.rider), ab = M.sub3(g.b, g.a), t = Math.max(0, Math.min(1, M.dot3(M.sub3(f.cam.eye, g.a), ab) / M.dot3(ab, ab)));
         const rd = dist(f.cam.eye, M.add3(g.a, M.mul3(ab, t))); assert.ok(rd > M.RIDER_CLEAR - 2e-3, `camera ${camera}: ${rd.toFixed(3)} from the rider's length at bar ${f.bars.toFixed(3)}`); }
       assert.ok(dist(f.cam.eye, f.rider.pos) > 0.3 + 0.4 * M.camDistOf(camera) - 0.05 || f.metrics.trick, `camera ${camera}: ${dist(f.cam.eye, f.rider.pos).toFixed(2)} from the rider at ${f.bars}`);
-      if (!f.metrics.trick && Math.abs(f.cam.look[2]) < 0.8) {   // roll: the camera's up against world up seen along the look (pitch is not roll; looking steeply down there is no horizon to keep level)
-        const zp = M.norm3(M.sub3([0, 0, 1], M.mul3(f.cam.look, f.cam.look[2])));
-        assert.ok(M.dot3(f.cam.up, zp) > Math.cos(35 * Math.PI / 180), `camera ${camera}: rolled at ${f.bars}`);
-      }
-      if (prev) { const th = Math.acos(Math.min(1, M.dot3(prev, f.cam.look))); assert.ok(th <= M.TURN_MAX / 30 * 1.001, `camera ${camera}: turned ${th} in a frame at ${f.bars}`); }
-      prev = f.cam.look;
     }
+    // the camera's own rules (qa/runner/lib/camera-checks.mjs), every frame
+    const cf = out.map(f => ({ t: f.bars, look: f.cam.look, up: f.cam.up, trick: f.metrics.trick }));
+    // roll: the camera's up against world up seen along the look (pitch is not roll; looking steeply down there is no horizon to keep level)
+    const rolled = CC.tiltedPast(cf, 35 * Math.PI / 180, undefined, f => !f.trick && Math.abs(f.look[2]) < 0.8);
+    assert.ok(!rolled, rolled && `camera ${camera}: rolled at ${rolled.t}`);
+    const turned = CC.lookFasterThan(cf, M.TURN_MAX / 30 * 1.001);
+    assert.ok(!turned, turned && `camera ${camera}: turned ${turned.value} in a frame at ${turned.t}`);
     // no shake: the look's change hardly changes from frame to frame (a jerk now and then at a take-off or a transfer)
-    let jerks = 0, hidden = 0;
-    for (let i = 2; i < out.length; i++) {
-      const d1 = M.sub3(out[i].cam.look, out[i - 1].cam.look), d0 = M.sub3(out[i - 1].cam.look, out[i - 2].cam.look);
-      if (Math.hypot(...M.sub3(d1, d0)) > 0.01) jerks++;
-      if (M.blocked(out[i].cam.eye, out[i].rider.pos, 0.3)) hidden++;
-    }
+    let hidden = 0; const jerks = CC.jerks(cf);
+    for (let i = 2; i < out.length; i++) if (M.blocked(out[i].cam.eye, out[i].rider.pos, 0.3)) hidden++;
     // (#601, measured: near 62, default 41, far 11 in 3841 frames; main 29 / 11 / 10: the default camera's bunch at the
     // transfers and the take-offs)
     assert.ok(jerks < out.length * 0.02, `camera ${camera}: ${jerks} jerks in ${out.length} frames`);
@@ -429,20 +426,18 @@ test('44 rider build: under 4 k triangles, a draw a material under each moving n
 const camRuns = () => { const runs = []; for (const camera of [0, 0.5, 1]) for (const glide of [0, 0.5, 1]) for (const drops of [[74, 175], []]) runs.push({ camera, glide, drops }); return runs; };
 const nextDrop44 = b => { const bars = b / 4, k = Math.floor(bars / M.SECTION), d = 12; return 4 * (bars - k * M.SECTION < d ? k * M.SECTION + d : (k + 1) * M.SECTION + d); };
 const unroll44 = (up, look, roll) => { const c = Math.cos(-roll), s = Math.sin(-roll), x = M.cross3(look, up); return M.add3(M.mul3(up, c), M.mul3(x, s)); };
-const ang44 = (a, b) => Math.acos(Math.max(-1, Math.min(1, M.dot3(a, b))));
 const frameRuns = new Map();
 function frameRun(run, hz = 60) {
   const key = JSON.stringify([run, hz]); if (!frameRuns.has(key)) frameRuns.set(key, frameRunOf(run, hz)); return frameRuns.get(key);
 }
-// a point's place in the drawn view: > 1 outside it (9 behind the camera)
-const inView44 = (F, p) => { const lk = M.norm3(F.cam.look), rt = M.norm3(M.cross3(lk, F.cam.up)), up = M.cross3(rt, lk), th = Math.tan(F.cam.fov * Math.PI / 360), tw = th * 16 / 9;
-  const d = M.sub3(p, F.cam.eye), z = M.dot3(d, lk); return z > 0 ? Math.max(Math.abs(M.dot3(d, rt) / z / tw), Math.abs(M.dot3(d, up) / z / th)) : 9; };
+// a point's place in the drawn view: > 1 outside it (9 behind the camera): camera-checks' viewPlace
+const inView44 = (F, p) => CC.viewPlace(F.cam, p);
 function frameRunOf({ camera, glide, drops }, hz) {
   const s = M.createStepper(), out = []; let shift = 0, di = 0;
   for (let i = 0; i <= 64 * 4 * hz / 2; i++) { const song = i / (hz / 2); let jumped = false;
     if (di < drops.length && song + shift >= drops[di]) { const b = song + shift; shift += nextDrop44(b) - b; di++; jumped = true; }
     const b = song + shift, F = s.step({ t: song / 2, beats: b, controls: { beatGain: 1, camera, glide } });
-    const look = M.norm3(F.cam.look); out.push({ b, jumped, look, up: unroll44(M.norm3(F.cam.up), look, F.rider.roll || 0), riderOut: inView44(F, F.rider.pos) > 1, nozzleOut: inView44(F, M.nozzleOf(F.rider)) > 1, headOut: inView44(F, M.headOf(F.rider)) > 1, tipOut: inView44(F, M.flameTipOf(F.rider)) > 1, restTipOut: inView44(F, M.flameTipOf(F.rider, 1)) > 1 }); }
+    const look = M.norm3(F.cam.look); out.push({ b, t: b, jumped, look, up: unroll44(M.norm3(F.cam.up), look, F.rider.roll || 0), riderOut: inView44(F, F.rider.pos) > 1, nozzleOut: inView44(F, M.nozzleOf(F.rider)) > 1, headOut: inView44(F, M.headOf(F.rider)) > 1, tipOut: inView44(F, M.flameTipOf(F.rider)) > 1, restTipOut: inView44(F, M.flameTipOf(F.rider, 1)) > 1 }); }
   return out;
 }
 
@@ -454,23 +449,23 @@ test('44 camera: never near straight up or down, a level horizon in every frame,
   // at the default camera and 176 at camera 0, review 1's fix 180
   const PITCH = M.PITCH_MAX, TILT = 40 * Math.PI / 180, dt = 1 / 60;
   for (const run of camRuns()) {
-    const tag = `camera ${run.camera}, glide ${run.glide}${run.drops.length ? '' : ', no drops'}`, out = frameRun(run);
-    for (let i = 0; i < out.length; i++) { const f = out[i], p = Math.asin(Math.min(1, Math.abs(f.look[2])));
-      assert.ok(p <= PITCH + 1e-9, `${tag}: the look ${(p * 180 / Math.PI).toFixed(1)} deg from level at beat ${f.b.toFixed(2)}`);
-      const zp = M.norm3(M.sub3([0, 0, 1], M.mul3(f.look, f.look[2]))), t = ang44(f.up, zp);
-      assert.ok(t <= TILT, `${tag}: the horizon tilted ${(t * 180 / Math.PI).toFixed(1)} deg at beat ${f.b.toFixed(2)}`);
-      if (i && !f.jumped) { const g = out[i - 1], c = M.norm3(M.carry(g.up, g.look, f.look));
-        assert.ok(ang44(c, f.up) <= M.ROLL_MAX * dt + 1e-6, `${tag}: the up turned ${(ang44(c, f.up) * 180 / Math.PI).toFixed(2)} deg in a frame at beat ${f.b.toFixed(2)}`);
-        assert.ok(ang44(g.look, f.look) <= M.TURN_MAX * dt * 1.001, `${tag}: the look turned ${(ang44(g.look, f.look) * 180 / Math.PI).toFixed(2)} deg in a frame at beat ${f.b.toFixed(2)}`); }
-    }
+    const tag = `camera ${run.camera}, glide ${run.glide}${run.drops.length ? '' : ', no drops'}`, out = frameRun(run), deg = x => x * 180 / Math.PI;
+    // every frame, through the camera's checks (qa/runner/lib/camera-checks.mjs); a frame the clock jumped into is no turn
+    const p = CC.steeperThan(out, PITCH + 1e-9);
+    assert.ok(!p, p && `${tag}: the look ${deg(p.value).toFixed(1)} deg from level at beat ${p.t.toFixed(2)}`);
+    const t = CC.tiltedPast(out, TILT);
+    assert.ok(!t, t && `${tag}: the horizon tilted ${deg(t.value).toFixed(1)} deg at beat ${t.t.toFixed(2)}`);
+    const u = CC.upFasterThan(out, M.ROLL_MAX * dt + 1e-6);
+    assert.ok(!u, u && `${tag}: the up turned ${deg(u.value).toFixed(2)} deg in a frame at beat ${u.t.toFixed(2)}`);
+    const l = CC.lookFasterThan(out, M.TURN_MAX * dt * 1.001);
+    assert.ok(!l, l && `${tag}: the look turned ${deg(l.value).toFixed(2)} deg in a frame at beat ${l.t.toFixed(2)}`);
   }
 });
 
 test('44 camera: 60 and 120 Hz give the same look and up, every frame of 64 bars at every camera and glide (the ends and the middle)', () => {
   for (const run of camRuns().filter(r => !r.drops.length)) {
-    const a = frameRun(run, 60), b = frameRun(run, 120); let wl = 0, wu = 0, at = 0;
-    for (let i = 0; i < a.length; i++) { const x = a[i], y = b[2 * i]; assert.ok(Math.abs(x.b - y.b) < 1e-9);
-      const l = ang44(x.look, y.look), u = ang44(x.up, y.up); if (l > wl) { wl = l; at = x.b; } if (u > wu) wu = u; }
+    const a = frameRun(run, 60), b = frameRun(run, 120), { look: wl, up: wu, at, dt } = CC.apart(a, b);
+    assert.ok(dt < 1e-9);
     assert.ok(wl < 3 * Math.PI / 180 && wu < 3 * Math.PI / 180, `camera ${run.camera}, glide ${run.glide}: looks ${(wl * 180 / Math.PI).toFixed(2)} deg, ups ${(wu * 180 / Math.PI).toFixed(2)} deg apart (worst look at beat ${at.toFixed(2)})`);
   }
 });
