@@ -335,7 +335,6 @@ void main() {
 }`;
 
 // ---------------------------------------------------------------- GL object tracker for leak-free dispose
-export { trackGL }; // the kit's tracker (#554), re-exported for carbon48.test.mjs
 
 // ---------------------------------------------------------------- scene factory
 export function createScene() {
