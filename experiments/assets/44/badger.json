@@ -1,9 +1,71 @@
 {
- "actions": {},
- "animations": 0,
+ "actions": {
+  "grip": {
+   "beats": 4,
+   "loop": true
+  },
+  "hang": {
+   "beats": 4,
+   "loop": true
+  },
+  "jam": {
+   "beats": 4,
+   "loop": true
+  },
+  "look_back": {
+   "beats": 2,
+   "loop": false
+  },
+  "pump": {
+   "beats": 1,
+   "loop": false
+  },
+  "ride": {
+   "beats": 8,
+   "loop": true
+  },
+  "shake": {
+   "beats": 3,
+   "loop": false
+  },
+  "wave_l": {
+   "beats": 6.5,
+   "loop": false
+  },
+  "wave_r": {
+   "beats": 6.5,
+   "loop": false
+  }
+ },
+ "animations": 9,
  "blender": "5.3.1",
- "bones": [],
- "bytes": 2878176,
+ "bones": [
+  "arm.L",
+  "arm.R",
+  "chest",
+  "ear.L",
+  "ear.R",
+  "foot.L",
+  "foot.R",
+  "forearm.L",
+  "forearm.R",
+  "head",
+  "hips",
+  "jaw",
+  "neck",
+  "paw.L",
+  "paw.R",
+  "shin.L",
+  "shin.R",
+  "spine",
+  "tail1",
+  "tail2",
+  "tail3",
+  "tail4",
+  "thigh.L",
+  "thigh.R"
+ ],
+ "bytes": 3472228,
  "glow": {
   "materials": {
    "fur": {
@@ -36,27 +98,71 @@
  "meshes": 2,
  "nodes": {
   "badger_rider": {
-   "badger": {},
-   "head": {},
+   "badger_rig": {
+    "badger": {},
+    "hips": {
+     "spine": {
+      "chest": {
+       "arm.L": {
+        "forearm.L": {
+         "paw.L": {}
+        }
+       },
+       "arm.R": {
+        "forearm.R": {
+         "paw.R": {}
+        }
+       },
+       "neck": {
+        "head": {
+         "ear.L": {},
+         "ear.R": {},
+         "jaw": {}
+        }
+       }
+      }
+     },
+     "tail1": {
+      "tail2": {
+       "tail3": {
+        "tail4": {}
+       }
+      }
+     },
+     "thigh.L": {
+      "shin.L": {
+       "foot.L": {}
+      }
+     },
+     "thigh.R": {
+      "shin.R": {
+       "foot.R": {}
+      }
+     }
+    }
+   },
    "rocket": {}
   }
  },
  "scripts": {
-  "tools/blender/44-badger/body.py": "4c01d92759688974ab02ea831e1152b65e1ad9f0f9fedbba303f14165ebaa61d",
-  "tools/blender/44-badger/build.py": "ec70ed27acf5bd468e898cf6de82af9859c31a7d87e68e570ac1760ee3041a42",
+  "tools/blender/44-badger/actions.py": "f7f4a781c6643941c304be4d0ba11edfaa4e189a9959ff63785988d8e6ab8bdc",
+  "tools/blender/44-badger/body.py": "9f0e3fa16c6bb8d2bfd13c5e2422aae0442e97b6a6243722b4881c3662b3420e",
+  "tools/blender/44-badger/build.py": "e5ac825d8c1f137c3f8a75687afa5b109849a31eb2bbe657fbeedf99d799e63f",
   "tools/blender/44-badger/common.py": "18efaad7b78a580d05bc5258c27763f325c8d3cd1eb266bfac4b49e71a3bb2c6",
-  "tools/blender/44-badger/export.py": "f8f53efb85ea16e25eafabe12e5b8c0d0a9f8a7d2686962add8e690a14dca0f4",
+  "tools/blender/44-badger/export.py": "13d319945c7856128984654536cf6db2e12597a781d26a46fc1c903d9138caf0",
+  "tools/blender/44-badger/rig.py": "174fc4f79f1a7fbbac815e249e988b69f0ce76384158c21acace43018f896c85",
   "tools/blender/44-badger/rocket.py": "8bf2b3aa2b494063ee30cfd213f7b1fe0f0f5c2bbdb8b6c111b825445fa08779",
   "tools/blender/44-badger/surfaces.py": "7dcc0070ab4ff91d89f91366d1263d48cfa236720fb0f8be45c32ae211e0015a"
  },
  "shapeKeys": [
   "blink",
   "ears_back",
-  "grin"
+  "grin",
+  "shout"
  ],
  "textures": [
   {
-   "bytes": 704833,
+   "bytes": 703082,
    "mime": "image/jpeg",
    "size": [
     2048,
@@ -64,7 +170,7 @@
    ]
   },
   {
-   "bytes": 416660,
+   "bytes": 413703,
    "mime": "image/jpeg",
    "size": [
     1024,
@@ -72,7 +178,7 @@
    ]
   },
   {
-   "bytes": 328834,
+   "bytes": 332232,
    "mime": "image/png",
    "size": [
     512,

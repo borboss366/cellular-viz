@@ -99,6 +99,19 @@ function indices(acc) {
   const size = { 5125: 4, 5123: 2, 5121: 1 }[a.componentType], get = { 5125: o => bin.readUInt32LE(o), 5123: o => bin.readUInt16LE(o), 5121: o => bin.readUInt8(o) }[a.componentType];
   return Array.from({ length: a.count }, (_, i) => get(off + i * size));
 }
+// a node's place at rest in the root's frame, through its parents' rest transforms
+function restPlace(name) {
+  const parent = new Map(); G.nodes.forEach((n, i) => (n.children || []).forEach(c => parent.set(c, i)));
+  const rot = (q, v) => { const [x, y, z, w] = q, [vx, vy, vz] = v, tx = 2 * (y * vz - z * vy), ty = 2 * (z * vx - x * vz), tz = 2 * (x * vy - y * vx);
+    return [vx + w * tx + (y * tz - z * ty), vy + w * ty + (z * tx - x * tz), vz + w * tz + (x * ty - y * tx)]; };
+  let i = G.nodes.findIndex(n => n.name === name), p = [0, 0, 0];
+  while (i !== undefined && G.nodes[i].name !== 'badger_rider') {
+    const n = G.nodes[i]; assert.ok(!n.matrix, `${n.name}: TRS, not a matrix`);
+    const s = n.scale || [1, 1, 1]; p = rot(n.rotation || [0, 0, 0, 1], p.map((v, k) => v * s[k])).map((v, k) => v + (n.translation || [0, 0, 0])[k]);
+    i = parent.get(i);
+  }
+  return p;
+}
 const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a.toFixed(4)} against ${b.toFixed(4)} (within ${tol})`);
 
 test('44 badger glb: the json beside it says what the file is (size, counts, nodes, materials, textures, shape keys, bones, actions)', () => {
@@ -115,16 +128,20 @@ test('44 badger glb: the json beside it says what the file is (size, counts, nod
   assert.deepEqual([...new Set(G.meshes.flatMap(m => m.extras?.targetNames || []))].sort(), META.shapeKeys, 'the shape keys');
   assert.deepEqual((G.skins || []).flatMap(s => s.joints.map(j => G.nodes[j].name)).sort(), META.bones, 'the bones');
   assert.equal((G.animations || []).length, META.animations);
-  assert.deepEqual(META.actions, {}, 'no actions before stage 2');
-  // made by the scripts as they are now, with the Blender their headers name (look.py and measure.py only look at it)
-  const files = fs.readdirSync(FACTORY).filter(f => f.endsWith('.py') && !['look.py', 'measure.py'].includes(f));
+  // each action in the json is an animation in the file, as long as its beats (24 frames a beat, written at 1 s a beat)
+  assert.deepEqual((G.animations || []).map(a => a.name).sort(), Object.keys(META.actions).sort(), 'one animation per action');
+  for (const a of G.animations || []) {
+    const end = Math.max(...a.samplers.map(sp => G.accessors[sp.input].max[0]));
+    near(end, META.actions[a.name].beats, 1e-3, `${a.name}: its length in beats`);
+  }
+  // made by the scripts as they are now, with the Blender their headers name (look.py, measure.py and clips.py only look at it)
+  const files = fs.readdirSync(FACTORY).filter(f => f.endsWith('.py') && !['look.py', 'measure.py', 'clips.py'].includes(f));
   for (const f of files) {
     const rel = `tools/blender/44-badger/${f}`, src = fs.readFileSync(path.join(FACTORY, f));
-    if (['rig.py', 'actions.py'].includes(f)) continue;   // stage 2
     assert.equal(META.scripts[rel], crypto.createHash('sha256').update(src).digest('hex'), `${rel}: made by the script as it is now (run build.py again: its header says how)`);
     assert.match(src.toString('utf8', 0, 500), new RegExp(`Made with Blender ${META.blender.replace(/\./g, '\\.')}`), `${rel}'s header names the Blender that made the file`);
   }
-  assert.deepEqual(Object.keys(META.scripts).sort(), files.filter(f => !['rig.py', 'actions.py'].includes(f)).map(f => `tools/blender/44-badger/${f}`).sort(), 'every part of the factory is hashed');
+  assert.deepEqual(Object.keys(META.scripts).sort(), files.map(f => `tools/blender/44-badger/${f}`).sort(), 'every part of the factory is hashed');
 });
 
 test('44 badger glb: the budgets (4 MB, 30,000 triangles, three textures of 2048 px at most, 48 bones), no compression add-on', () => {
@@ -157,7 +174,7 @@ test('44 badger glb: what the brief asks of the file: one root under roll at bui
     assert.equal(img(m.occlusionTexture), img(pbr.metallicRoughnessTexture), `${m.name}: the shadow packed with roughness and metal`);
     assert.equal(new Set([img(pbr.baseColorTexture), img(pbr.metallicRoughnessTexture), img(m.normalTexture)]).size, 3, `${m.name}: three images`);
   }
-  for (const k of ['blink', 'grin', 'ears_back']) assert.ok(META.shapeKeys.includes(k), `the shape key ${k} (shout comes with the jaw in stage 2)`);
+  assert.deepEqual(META.shapeKeys, ['blink', 'ears_back', 'grin', 'shout'], 'the brief\'s four shape keys');
   // and each moves the face a little, in the head (review 1: a doubled hook pivot moved them 15-18 cm away)
   // (over both primitives: blink moves the eyes, which are `parts`)
   const bprims = G.meshes[node('badger').mesh].primitives, names = G.meshes[node('badger').mesh].extras.targetNames;
@@ -169,7 +186,23 @@ test('44 badger glb: what the brief asks of the file: one root under roll at bui
     const fromHead = Math.max(...d.map(([b]) => Math.hypot(b[0], b[1] - M.HEAD_AT.UP, b[2] - M.HEAD_AT.AHEAD)));
     assert.ok(fromHead < 0.065, `${names[i]}: only the head's vertices move (the farthest ${fromHead.toFixed(3)} from HEAD_AT)`);
   });
-  assert.equal((G.animations || []).length, 0, 'no movement in stage 1');
+  // the skeleton: the brief's bones (spine, neck, head, jaw, two ears, a tail of four, four legs of three with paws), the
+  // badger skinned to them with at most four bones a vertex, the rocket not skinned
+  assert.deepEqual(META.bones, ['arm.L', 'arm.R', 'chest', 'ear.L', 'ear.R', 'foot.L', 'foot.R', 'forearm.L', 'forearm.R', 'head', 'hips', 'jaw',
+    'neck', 'paw.L', 'paw.R', 'shin.L', 'shin.R', 'spine', 'tail1', 'tail2', 'tail3', 'tail4', 'thigh.L', 'thigh.R'], 'the bones');
+  assert.ok(node('badger').skin !== undefined, 'the badger is skinned');
+  for (const p of G.meshes[node('badger').mesh].primitives) assert.ok(p.attributes.JOINTS_0 !== undefined && p.attributes.JOINTS_1 === undefined, 'four bones a vertex');
+  // a loop's last frame meets its first: every channel's last sample is its first
+  for (const a of G.animations) {
+    if (!META.actions[a.name].loop) continue;
+    for (const c of a.channels) {
+      const sp = a.samplers[c.sampler], o = G.accessors[sp.output], k = { VEC3: 3, VEC4: 4, SCALAR: 1 }[o.type];
+      const vals = floats(sp.output, k), n = G.accessors[sp.input].count, per = vals.length / n;
+      if (per !== 1) continue;   // the weights' outputs hold one value per target per key (checked below with their count)
+      const first = vals[0], last = vals[n - 1], sign = c.target.path === 'rotation' && first.reduce((s, v, i) => s + v * last[i], 0) < 0 ? -1 : 1;
+      assert.ok(first.every((v, i) => Math.abs(v - sign * last[i]) < 2e-3), `${a.name}: ${G.nodes[c.target.node].name} ${c.target.path} ends where it starts`);
+    }
+  }
   // nothing on the badger glows (the brief), but for the user's exception (26 Dec, "faint glow"): the hull at the code-built
   // rider's hull emissive (0.05, 0.05, 0.055), and `fur` through its own colour map with a factor that brings the band's
   // colour (0.95 of #b4b0a6, linear) to the code rider's band emissive (0.07, 0.07, 0.066); no other material glows
@@ -212,8 +245,8 @@ test('44 badger glb: the packed map at the fur\'s texels: not metal, not glossy 
 });
 
 test('44 badger glb: the head at HEAD_AT, the rocket\'s axis, length and nozzle at ROCKET and nozzleOf (44\'s maths)', () => {
-  // the head: the empty `head` (the head bone in stage 2) within 0.01 of HEAD_AT, at build size
-  const h = node('head').translation;
+  // the head: the head bone's joint at rest within 0.01 of HEAD_AT, at build size (its place through its parents)
+  const h = restPlace('head');
   assert.ok(h, 'the head has a place');
   near(h[0], 0, 0.01, 'the head across'); near(h[1], M.HEAD_AT.UP, 0.01, 'the head up off the axis'); near(h[2], M.HEAD_AT.AHEAD, 0.01, 'the head ahead');
   // and the mesh's head there, showing over the shoulders from behind: its top is above the back's

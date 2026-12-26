@@ -1,10 +1,13 @@
-# 44 · the export (#609 stage 1): experiments/assets/44/badger.glb and badger.json beside it.
+# 44 · the export (#609 stages 1 and 2): experiments/assets/44/badger.glb and badger.json beside it.
 # Made with Blender 5.3.1, headless:
 #   blender --background --factory-startup --python tools/blender/44-badger/export.py      (this part alone)
 #
 # The file's root `badger_rider` goes under 44's node `roll`, at build size (44 scales it by RIDER_SCALE). Its
-# children: `rocket` (rigid, four materials), `badger` (materials `fur` and `parts`, the eyes, teeth and claws; the shape keys as morph targets) and the
-# empty `head` (HEAD_AT; the head bone in stage 2). No animation yet (stage 2), no armature yet (stage 2).
+# children: `rocket` (rigid, four materials, not skinned) and the armature `badger_rig` (24 joints; the head bone's
+# joint is the head's place) with `badger` skinned to it (materials `fur` and `parts`, the eyes, teeth and claws; four
+# bones a vertex; the shape keys as morph targets). The controls (the seat, the IK targets and poles) are not written:
+# the actions are sampled every frame onto the deforming bones (the IK and the pin baked in), one glTF animation per
+# action, bones and morph weights together, 1 s a beat.
 # Three textures: colour and normal map as JPEG, the packed occlusion/roughness/metal as PNG (no chroma bleed); tangents are written so three
 # reads the normal map in the same space Blender baked it in. No compression add-on (Draco, KTX): each would need a
 # decoder vendored.
@@ -14,8 +17,9 @@
 import bpy, hashlib, json, os, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import HERE, ASSET, log, run_alone
+import actions
 
-PARTS = ['common.py', 'body.py', 'rocket.py', 'surfaces.py', 'export.py', 'build.py']
+PARTS = ['common.py', 'body.py', 'rocket.py', 'surfaces.py', 'rig.py', 'actions.py', 'export.py', 'build.py']
 
 
 def glb_stats(path):
@@ -80,9 +84,11 @@ def run():
         root = bpy.data.objects.new('badger_rider', None)
         bpy.context.scene.collection.objects.link(root)
     root.location = (0, 0, 0); root.rotation_euler = (0, 0, 0); root.scale = (1, 1, 1)
-    kids = [bpy.data.objects[n] for n in ('rocket', 'badger', 'head')]
-    for o in kids:
+    rig, ob = bpy.data.objects['badger_rig'], bpy.data.objects['badger']
+    for o in (bpy.data.objects['rocket'], rig):
         o.parent = root; o.matrix_parent_inverse.identity()
+    kids = [bpy.data.objects['rocket'], rig, ob]
+    actions.rest(rig, ob.data.shape_keys)
     bpy.context.view_layer.update()
     os.makedirs(ASSET, exist_ok=True)
     glb = os.path.join(ASSET, 'badger.glb')
@@ -91,15 +97,17 @@ def run():
         o.hide_viewport = False; o.hide_set(False); o.select_set(True)
     bpy.context.view_layer.objects.active = root
     bpy.ops.export_scene.gltf(filepath=glb, export_format='GLB', use_selection=True, export_apply=False, export_yup=True,
-                              export_animations=False, export_cameras=False, export_lights=False, export_extras=False,
+                              export_animations=True, export_animation_mode='NLA_TRACKS', export_force_sampling=True,
+                              export_frame_step=1, export_anim_slide_to_zero=True, export_optimize_animation_size=True,
+                              export_def_bones=True, export_morph_animation=True, export_cameras=False, export_lights=False, export_extras=False,
                               export_materials='EXPORT', export_image_format='AUTO', export_image_quality=92,
                               export_vertex_color='NONE', export_texcoords=True, export_normals=True, export_tangents=True,
                               export_attributes=False, export_morph=True, export_morph_normal=False, export_morph_tangent=False,
-                              export_skins=False)
+                              export_skins=True)
     st = glb_stats(glb)
     hashes = {p: hashlib.sha256(open(os.path.join(HERE, p), 'rb').read()).hexdigest() for p in PARTS}
     meta = {'scripts': {f'tools/blender/44-badger/{p}': h for p, h in hashes.items()}, 'blender': bpy.app.version_string,
-            **st, 'actions': {}}
+            **st, 'actions': {n: {'beats': b, 'loop': loop} for n, (b, loop, _) in actions.ACTIONS.items()}}
     with open(os.path.join(ASSET, 'badger.json'), 'w') as f:
         json.dump(meta, f, indent=1, sort_keys=True)
         f.write('\n')
