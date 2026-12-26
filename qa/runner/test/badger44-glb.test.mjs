@@ -128,6 +128,25 @@ test('44 badger glb: the json beside it says what the file is (size, counts, nod
   assert.deepEqual([...new Set(G.meshes.flatMap(m => m.extras?.targetNames || []))].sort(), META.shapeKeys, 'the shape keys');
   assert.deepEqual((G.skins || []).flatMap(s => s.joints.map(j => G.nodes[j].name)).sort(), META.bones, 'the bones');
   assert.equal((G.animations || []).length, META.animations);
+  // the brief's table of actions, their lengths (wave and shake from 44's ACT) and which loop
+  assert.deepEqual(META.actions, {
+    ride: { beats: 8, loop: true }, grip: { beats: 4, loop: true }, jam: { beats: 4, loop: true }, pump: { beats: 1, loop: false },
+    wave_l: { beats: M.ACT.WAVE, loop: false }, wave_r: { beats: M.ACT.WAVE, loop: false }, shake: { beats: M.ACT.SHAKE, loop: false },
+    hang: { beats: 4, loop: true }, look_back: { beats: 2, loop: false },
+  }, 'the brief\'s actions');
+  // where the bytes go, as export.py counts them (each buffer view once, in the first group it serves)
+  const accViews = i => { const a = G.accessors[i]; return [...(a.bufferView !== undefined ? [a.bufferView] : []), ...(a.sparse ? [a.sparse.indices.bufferView, a.sparse.values.bufferView] : [])]; };
+  const groups = {
+    images: G.images.map(im => im.bufferView),
+    animations: (G.animations || []).flatMap(an => an.samplers.flatMap(sp => [sp.input, sp.output].flatMap(accViews))),
+    skin: [...prims.flatMap(p => ['JOINTS_0', 'WEIGHTS_0'].filter(k => p.attributes[k] !== undefined).flatMap(k => accViews(p.attributes[k]))),
+      ...(G.skins || []).filter(sk => sk.inverseBindMatrices !== undefined).flatMap(sk => accViews(sk.inverseBindMatrices))],
+    morphTargets: prims.flatMap(p => (p.targets || []).flatMap(t => Object.values(t).flatMap(accViews))),
+    meshes: prims.flatMap(p => [...Object.values(p.attributes), p.indices].flatMap(accViews)),
+  };
+  const seen = new Set(), parts = { json: GLB.readUInt32LE(12) };
+  for (const [g, vs] of Object.entries(groups)) { const mine = new Set(vs.filter(v => !seen.has(v))); mine.forEach(v => seen.add(v)); parts[g] = [...mine].reduce((t, v) => t + G.bufferViews[v].byteLength, 0); }
+  assert.deepEqual(META.byteParts, parts, 'badger.json\'s byte parts are the file\'s');
   // each action in the json is an animation in the file, as long as its beats (24 frames a beat, written at 1 s a beat)
   assert.deepEqual((G.animations || []).map(a => a.name).sort(), Object.keys(META.actions).sort(), 'one animation per action');
   for (const a of G.animations || []) {
@@ -198,7 +217,12 @@ test('44 badger glb: what the brief asks of the file: one root under roll at bui
     for (const c of a.channels) {
       const sp = a.samplers[c.sampler], o = G.accessors[sp.output], k = { VEC3: 3, VEC4: 4, SCALAR: 1 }[o.type];
       const vals = floats(sp.output, k), n = G.accessors[sp.input].count, per = vals.length / n;
-      if (per !== 1) continue;   // the weights' outputs hold one value per target per key (checked below with their count)
+      if (per !== 1) {
+        // the morph weights: one value per target per key, the first key's values against the last's
+        const first = vals.slice(0, per).map(v => v[0]), last = vals.slice(vals.length - per).map(v => v[0]);
+        assert.ok(first.every((v, i) => Math.abs(v - last[i]) < 2e-3), `${a.name}: the shape keys end where they start`);
+        continue;
+      }
       const first = vals[0], last = vals[n - 1], sign = c.target.path === 'rotation' && first.reduce((s, v, i) => s + v * last[i], 0) < 0 ? -1 : 1;
       assert.ok(first.every((v, i) => Math.abs(v - sign * last[i]) < 2e-3), `${a.name}: ${G.nodes[c.target.node].name} ${c.target.path} ends where it starts`);
     }

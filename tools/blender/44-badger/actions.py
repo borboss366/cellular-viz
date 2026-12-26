@@ -50,8 +50,11 @@ class Action:
             if keys[-1][0] != self.beats: keys = keys + [(self.beats, keys[0][1], keys[0][2] if len(keys[0]) > 2 else EASE)]
         out = []
         for k in keys:
-            f = round(k[0] * FPB) + lag
-            if not self.loop: f = min(f, self.n)
+            t = round(k[0] * FPB)
+            # a loop's lagged keys run past its end and wrap (its curves repeat); in one that is not a loop the lag
+            # shrinks to nothing by the last frame (t + lag (1 - t / n)), so every key keeps its own frame and the
+            # chain still follows in turn (review 1: clamped to the last frame, the tail's hold and end keys fell on one)
+            f = t + lag if self.loop else round(t + lag * (1 - t / self.n))
             out.append((f, k[1], k[2] if len(k) > 2 else EASE))
         return out
 
@@ -175,7 +178,6 @@ def jam(a):
 def pump(a):
     # the right paw (the badger's right, -x) punched up past the head and back, a shout, the head up
     a.loc('ik_paw.R', [(0, ZERO3), (0.35, (0.006, 0.072, 0.012), POP), (1, ZERO3)])
-    a.rot('arm.R', [(0, ZERO3), (1, ZERO3)])
     a.rot('chest', [(0, ZERO3), (0.35, (-4, 0, -6), POP), (1, ZERO3)])
     a.rot('head', [(0, ZERO3), (0.35, (-14, 0, 0), POP), (1, ZERO3)])
     a.shape('shout', [(0, 0), (0.3, 0.8), (0.75, 0.8), (1, 0)])
@@ -204,7 +206,7 @@ def wave(side):
         a.rot('head', [(0, ZERO3), (IN, turn, POP), (WAVE - OUT, turn), (WAVE, ZERO3)])
         a.rot('chest', [(0, ZERO3), (IN, (0, s * 6, s * 5)), (WAVE - OUT, (0, s * 6, s * 5)), (WAVE, ZERO3)])
         a.both_rot('ear.L', [(0, ZERO3), (IN, (-10, 0, 0)), (WAVE - OUT, (-10, 0, 0)), (WAVE, ZERO3)], lag=3)
-        tail(a, lambda i, v: (2, v * (1 + 0.3 * i), 0), [(0, 0), (2, -s * 8), (4, s * 8), (WAVE, 0)], lag=4)
+        tail(a, lambda i, v: (2 * (v != 0), v * (1 + 0.3 * i), 0), [(0, 0), (2, -s * 8), (4, s * 8), (WAVE, 0)], lag=4)   # at rest at both ends
         a.shape('grin', [(0, 0), (IN, 0.7), (WAVE - OUT, 0.7), (WAVE, 0)])
     return make
 
@@ -229,7 +231,8 @@ def shake(a):
 def hang(a):
     # holding on by the forepaws: the body slid back and up off the seat, stretched out behind the paws, which stay on
     # the handles (the arms reach forward), the hind legs and the tail streaming back like a flag, the mouth open
-    a.loc('seat', [(0, (0, 0.022, -0.036)), (1, (0.003, 0.025, -0.038)), (2, (0, 0.022, -0.036)), (3, (-0.003, 0.025, -0.038))])
+    # as far back and up as the arms still reach the handles: within 3 mm (review 1: at 0.036 back they were 3 cm off)
+    a.loc('seat', [(0, (0, 0.008, -0.008)), (1, (0.002, 0.009, -0.009)), (2, (0, 0.008, -0.008)), (3, (-0.002, 0.009, -0.009))])
     a.rot('hips', [(0, (4, 0, 0)), (1, (3, 3, 3)), (2, (4, 0, 0)), (3, (3, -3, -3))])
     a.rot('spine', [(0, (4, 0, 0)), (1, (3, -2, -2)), (2, (4, 0, 0)), (3, (3, 2, 2))])
     a.rot('chest', [(0, (6, 0, 0)), (1, (6, 2, 0)), (2, (6, 0, 0)), (3, (6, -2, 0))])
@@ -253,7 +256,7 @@ def look_back(a):
     a.shape('grin', [(0, 0), (0.6, 1), (1.4, 1), (2, 0)])
     a.shape('blink', [(0, 0), (1.0, 0), (1.06, 1, LIN), (1.2, 0), (2, 0)])
     a.both_rot('ear.L', [(0, ZERO3), (0.6, (-15, 0, 0)), (1.4, (-15, 0, 0)), (2, ZERO3)], lag=4)
-    tail(a, lambda i, v: (4, v * (1 + 0.4 * i), 0), [(0, 0), (0.6, -14), (1.4, -14), (2, 0)], lag=4)
+    tail(a, lambda i, v: (4 * (v != 0), v * (1 + 0.4 * i), 0), [(0, 0), (0.6, -14), (1.4, -14), (2, 0)], lag=4)   # at rest at both ends
 
 
 # name: (beats, loop, maker)

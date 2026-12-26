@@ -139,13 +139,13 @@ def weights(ob, rig):
     bpy.context.view_layer.objects.active = src   # from the active object to the selected one
     bpy.ops.object.data_transfer(data_type='VGROUP_WEIGHTS', vert_mapping='POLYINTERP_NEAREST',
                                  layers_select_src='ALL', layers_select_dst='NAME')
+    bpy.data.objects.remove(src)
+    # only the deforming bones' groups, before the limit and the normalising, so no other group takes one of the four
+    deform = {b.name for b in rig.data.bones if b.use_deform}
+    for n in [vg.name for vg in ob.vertex_groups if vg.name not in deform]: ob.vertex_groups.remove(ob.vertex_groups[n])
     activate(ob)
     bpy.ops.object.vertex_group_limit_total(group_select_mode='ALL', limit=LIMIT)
     bpy.ops.object.vertex_group_normalize_all(group_select_mode='ALL', lock_active=False)
-    bpy.data.objects.remove(src)
-    deform = {b.name for b in rig.data.bones if b.use_deform}
-    stray = [vg.name for vg in ob.vertex_groups if vg.name not in deform]
-    for n in stray: ob.vertex_groups.remove(ob.vertex_groups[n])
     unweighted = sum(1 for v in ob.data.vertices if not v.groups)
     log(f'rig: weights on {len(ob.data.vertices)} vertices, {unweighted} without a bone, groups {len(ob.vertex_groups)}')
     return unweighted

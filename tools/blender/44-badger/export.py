@@ -40,12 +40,32 @@ def glb_stats(path):
         b = data[bin_off + bv.get('byteOffset', 0): bin_off + bv.get('byteOffset', 0) + bv['byteLength']]
         texs.append({'mime': im['mimeType'], 'bytes': len(b), 'size': image_size(b)})
     morphs = sorted({n for m in gj['meshes'] for n in m.get('extras', {}).get('targetNames', [])})
+    # where the bytes go (review 1: the PR's figures must come from a script): each buffer view counted once, in the
+    # first of these it serves: the images, the animations, the skin, the morph targets, the rest of the meshes; and
+    # the JSON chunk
+    def acc_views(i):
+        a = acc[i]; out = [a['bufferView']] if 'bufferView' in a else []
+        if 'sparse' in a: out += [a['sparse']['indices']['bufferView'], a['sparse']['values']['bufferView']]
+        return out
+    groups = {
+        'images': [im['bufferView'] for im in gj.get('images', [])],
+        'animations': [v for an in gj.get('animations', []) for sp in an['samplers'] for i in (sp['input'], sp['output']) for v in acc_views(i)],
+        'skin': [v for p in prims for k in ('JOINTS_0', 'WEIGHTS_0') if k in p['attributes'] for v in acc_views(p['attributes'][k])]
+                + [v for sk in gj.get('skins', []) if 'inverseBindMatrices' in sk for v in acc_views(sk['inverseBindMatrices'])],
+        'morphTargets': [v for p in prims for t in p.get('targets', []) for i in t.values() for v in acc_views(i)],
+        'meshes': [v for p in prims for i in list(p['attributes'].values()) + [p['indices']] for v in acc_views(i)],
+    }
+    seen, parts = set(), {'json': jlen}
+    for g, vs in groups.items():
+        mine = {v for v in vs if v not in seen}; seen |= mine
+        parts[g] = sum(gj['bufferViews'][v]['byteLength'] for v in mine)
     return {'bytes': len(data), 'vertices': sum(acc[p['attributes']['POSITION']]['count'] for p in prims),
             'triangles': sum(acc[p['indices']]['count'] // 3 for p in prims), 'meshes': len(gj['meshes']),
             'nodes': {nodes[i]['name']: tree(i) for i in gj['scenes'][gj.get('scene', 0)]['nodes']},
             'materials': sorted(m['name'] for m in gj.get('materials', [])), 'textures': texs,
             'shapeKeys': morphs, 'bones': sorted(nodes[j]['name'] for s in gj.get('skins', []) for j in s['joints']),
             'animations': len(gj.get('animations', [])),
+            'byteParts': parts,
             # the user's exception to "nothing on the badger glows" (26 Dec, "faint glow"): the band (through the
             # colour map, in `fur`) and the hull, as faint as the code-built rider's; nothing else
             'glow': {'why': "the user's exception (26 Dec): the band and the hull glow as faintly as the code-built rider's",
