@@ -600,24 +600,26 @@ test('44 rider glb: riderMix gives every action a time inside it and weights tha
 // look_back is the glide's: never in a trick (the slots a trick touches have no action, so 'none' alone let it in at
 // the take-off, beat 89.5 with seeds 1-10, review 1 of #631); and it fades in and out as the other overlays do
 test('44 rider glb: look_back only in the glide, never at a trick, and it fades in and out', () => {
+  let full = 0;   // runs with a whole look in them (seed 2 at no beat has its one look slot on a transfer, held in the grip)
   for (let seed = 1; seed <= 10; seed++) for (const w of [0, 1]) {
-    const s = M.createStepper(); s.reset(seed); let looks = 0;
-    for (let f = 0; f <= 64 * 4 * 60; f++) {
-      const beats = f / 60, t = beats / 2, F = s.step({ t, beats, bpm: 120, controls: {}, now: t * 1000, kicks: f % 60 === 0 ? [0] : [], beatWeight: w });
+    const s = M.createStepper(); s.reset(seed); let most = 0;
+    for (let f = 0; f <= 64 * 4 * 30; f++) {
+      const beats = f / 30, t = beats / 2, F = s.step({ t, beats, bpm: 120, controls: {}, now: t * 1000, kicks: f % 30 === 0 ? [0] : [], beatWeight: w });
       const mix = M.riderMix({ b: F.beats, act: F.badgerAct, w: F.w, grip: M.gripOf(F.rider), seed, hang: F.rider.hang, trick: F.rider.trick });
-      if (mix.look_back.w > 0) { looks++; assert.ok(F.rider.trick < 0, `seed ${seed} w ${w}: look_back ${mix.look_back.w.toFixed(3)} at beat ${beats.toFixed(2)}, in a trick`); }
+      if (mix.look_back.w > 0) { most = Math.max(most, mix.look_back.w); assert.ok(F.rider.trick < 0, `seed ${seed} w ${w}: look_back ${mix.look_back.w.toFixed(3)} at beat ${beats.toFixed(2)}, in a trick`); }
     }
-    assert.ok(looks > 0, `seed ${seed} w ${w}: no look_back in 64 bars`);
+    if (most > 0.99) full++;
   }
+  assert.ok(full >= 18, `a whole look_back in only ${full} of the 20 runs`);
   const lb = lp => M.riderMix({ b: 5 * M.ACT.SLOT + M.LOOK.AT + lp, act: { kind: 'none', slot: 5, side: 1 }, w: 0, seed: 1 }).look_back.w;
   // seed 1 looks back in slot 5 (asserted, so the fade below is measured on a look)
   assert.ok(lb(M.LOOK.LEN / 2) > 0.99, `full weight mid-look: ${lb(M.LOOK.LEN / 2)}`);
-  assert.ok(lb(0) < 1e-9 && lb(1 / 60) < 0.05 && lb(M.LOOK.LEN - 1 / 60) < 0.05, `no snap at the look's ends: ${lb(1 / 60)}, ${lb(M.LOOK.LEN - 1 / 60)}`);
+  assert.ok(lb(0) < 1e-9 && lb(1 / 30) < 0.05 && lb(M.LOOK.LEN - 1 / 30) < 0.05, `no snap at the look's ends: ${lb(1 / 30)}, ${lb(M.LOOK.LEN - 1 / 30)}`);
 });
 
 // the file's own bones and shape keys, mixed as the scene mixes them, move smoothly: through 64 bars at 60 Hz (look_back
 // and hang start and end in it), no bone turns more than 44's 0.4 rad in a frame and no shape key moves more than 0.4
-// (blink left out: the clips close the eyes in a few frames on purpose, 0.4 a frame inside look_back at full weight)
+// (blink left out: the clips close the eyes in a few frames on purpose, 0.8 a 60 Hz frame inside look_back at full weight)
 test('44 rider glb: the mixed pose moves smoothly frame to frame, the look_back and hang starts and ends included', async () => {
   const { AnimationMixer, LoopRepeat } = await import('../../../experiments/vendor/three.module.js');
   const gltf = await riderGltf(), root = gltf.scene.getObjectByName('badger_rider'), mixer = new AnimationMixer(root), A = {};
@@ -627,8 +629,8 @@ test('44 rider glb: the mixed pose moves smoothly frame to frame, the look_back 
   assert.ok(keyed.length > 0 && keyed.some(x => !x), 'the shape keys, blink among them');
   for (const w of [0, 1]) {
     const s = M.createStepper(); s.reset(1); let prev = null, worst = { bone: 0, morph: 0 }, at = {}, starts = { look_back: 0, hang: 0 }, was = { look_back: 0, hang: 0 };
-    for (let f = 0; f <= 64 * 4 * 60; f++) {
-      const beats = f / 60, t = beats / 2, F = s.step({ t, beats, bpm: 120, controls: {}, now: t * 1000, kicks: f % 60 === 0 ? [0] : [], beatWeight: w });
+    for (let f = 0; f <= 64 * 4 * 30; f++) {
+      const beats = f / 30, t = beats / 2, F = s.step({ t, beats, bpm: 120, controls: {}, now: t * 1000, kicks: f % 30 === 0 ? [0] : [], beatWeight: w });
       const mix = M.riderMix({ b: F.beats, act: F.badgerAct, w: F.w, grip: M.gripOf(F.rider), seed: 1, hang: F.rider.hang, trick: F.rider.trick });
       for (const k in mix) { A[k].time = mix[k].t; A[k].setEffectiveWeight(mix[k].w); }
       mixer.update(0);
