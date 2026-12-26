@@ -166,8 +166,22 @@ test('44 badger glb: what the brief asks of the file: one root under roll at bui
     assert.ok(fromHead < 0.065, `${names[i]}: only the head's vertices move (the farthest ${fromHead.toFixed(3)} from HEAD_AT)`);
   });
   assert.equal((G.animations || []).length, 0, 'no movement in stage 1');
-  // nothing on the badger glows (the brief): no emissive factor or map on any material
-  for (const m of G.materials) assert.ok(!m.emissiveTexture && !(m.emissiveFactor || [0, 0, 0]).some(v => v > 0), `${m.name}: no emission`);
+  // nothing on the badger glows (the brief), but for the user's exception (26 Dec, "faint glow"): the hull at the code-built
+  // rider's hull emissive (0.05, 0.05, 0.055), and `fur` through its own colour map with a factor that brings the band's
+  // colour (0.95 of #b4b0a6, linear) to the code rider's band emissive (0.07, 0.07, 0.066); no other material glows
+  const lin = c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4, BAND = [0xb4, 0xb0, 0xa6].map(v => lin(v / 255));
+  const GLOW = { hull: [0.05, 0.05, 0.055], fur: [0.07, 0.07, 0.066] };
+  for (const m of G.materials) {
+    const f = m.emissiveFactor || [0, 0, 0];
+    if (!GLOW[m.name]) { assert.ok(!m.emissiveTexture && !f.some(v => v > 0), `${m.name}: no emission`); continue; }
+    if (m.name === 'hull') { assert.ok(!m.emissiveTexture, 'hull: a constant glow'); f.forEach((v, i) => near(v, GLOW.hull[i], 1e-4, `hull glow (${'rgb'[i]})`)); }
+    else {
+      assert.equal(G.textures[m.emissiveTexture.index].source, G.textures[m.pbrMetallicRoughness.baseColorTexture.index].source, 'fur: the glow through its colour map (no fourth image)');
+      f.forEach((v, i) => near(v * 0.95 * BAND[i], GLOW.fur[i], 0.001, `the band's glow (${'rgb'[i]})`));
+    }
+    assert.ok(!m.extensions?.KHR_materials_emissive_strength, `${m.name}: no strength over 1`);
+  }
+  assert.deepEqual(Object.keys(META.glow.materials).sort(), ['fur', 'hull'], 'badger.json names the two glowing materials');
 });
 
 test('44 badger glb: the packed map at the fur\'s texels: not metal, not glossy (review 2: one object\'s bake margin painted the rocket\'s metal onto the fur)', () => {

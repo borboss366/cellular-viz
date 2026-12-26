@@ -41,7 +41,13 @@ def glb_stats(path):
             'nodes': {nodes[i]['name']: tree(i) for i in gj['scenes'][gj.get('scene', 0)]['nodes']},
             'materials': sorted(m['name'] for m in gj.get('materials', [])), 'textures': texs,
             'shapeKeys': morphs, 'bones': sorted(nodes[j]['name'] for s in gj.get('skins', []) for j in s['joints']),
-            'animations': len(gj.get('animations', []))}
+            'animations': len(gj.get('animations', [])),
+            # the user's exception to "nothing on the badger glows" (26 Dec, "faint glow"): the band (through the
+            # colour map, in `fur`) and the hull, as faint as the code-built rider's; nothing else
+            'glow': {'why': "the user's exception (26 Dec): the band and the hull glow as faintly as the code-built rider's",
+                     'materials': {m['name']: {'emissiveFactor': [round(v, 4) for v in m['emissiveFactor']],
+                                               'emissiveTexture': 'colour' if 'emissiveTexture' in m else None}
+                                   for m in gj.get('materials', []) if 'emissiveFactor' in m}}}
 
 
 def image_size(b):

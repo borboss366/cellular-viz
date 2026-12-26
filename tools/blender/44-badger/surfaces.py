@@ -326,7 +326,31 @@ def final_material(mat, col, orm, nrm):
     nb.link(t_col.outputs['Color'], p.inputs['Base Color']); nb.link(sep.outputs['Green'], p.inputs['Roughness'])
     nb.link(sep.outputs['Blue'], p.inputs['Metallic']); nb.link(nm.outputs['Normal'], p.inputs['Normal'])
     g = nb.new('ShaderNodeGroup'); g.node_tree = gltf_output_group(); nb.link(sep.outputs['Red'], g.inputs['Occlusion'])
+    glow(nb, p, mat.name, t_col)
     out = nb.new('ShaderNodeOutputMaterial'); nb.link(p.outputs[0], out.inputs['Surface'])
+
+
+# The user's exception (26 Dec, "faint glow") to the brief's "nothing on the badger glows": the band and the hull glow
+# as faintly as the code-built rider's (bandMat emissive 0.07, 0.07, 0.066; hullMat 0.05, 0.05, 0.055), so the band
+# reads cold grey at 60 px under 44's dim night and amber rim. Nothing else glows. The hull's is a constant; the band
+# is part of `fur`, so its glow is the colour map times a factor that brings the band's own colour (0.95 of BAND_MAX,
+# linear) to the code's 0.07: the black fur then glows under 0.002, the grey paws about 0.04 (the code's paws are
+# band material too), the teeth about 0.13 (a few pixels).
+HULL_GLOW = (0.05, 0.05, 0.055)
+BAND_GLOW = (0.07, 0.07, 0.066)
+FUR_GLOW_FACTOR = tuple(round(g / (0.95 * c), 4) for g, c in zip(BAND_GLOW, BAND_MAX))
+
+
+def glow(nb, p, name, t_col):
+    if name == 'hull':
+        nb.put(p.inputs['Emission Color'], HULL_GLOW + (1,)); p.inputs['Emission Strength'].default_value = 1.0
+    elif name == 'fur':
+        m = nb.new('ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); m.inputs['Factor'].default_value = 1.0
+        rgba = [i for i in m.inputs if i.type == 'RGBA']
+        nb.link(t_col.outputs['Color'], rgba[0]); rgba[1].default_value = FUR_GLOW_FACTOR + (1,)
+        nb.link([o for o in m.outputs if o.type == 'RGBA'][0], p.inputs['Emission Color']); p.inputs['Emission Strength'].default_value = 1.0
+    else:
+        p.inputs['Emission Strength'].default_value = 0.0
 
 
 def run():
