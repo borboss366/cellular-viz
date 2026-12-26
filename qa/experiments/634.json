@@ -1,0 +1,568 @@
+{
+  "version": 1,
+  "id": "50-paint-water",
+  "page": "scene",
+  "note": "50 Paint Water: paint poured into a lit pool of water as a real fluid (raw WebGL2 on the scene host, a field): scene.html?s=50-paint-water. Variants: g1, g0, g3, nobeat (?qaConfidence=0) and both ends (0 and 1) of every range the scene declares: pour, fade, stir, light, camera, intensity; the box has no controller, so the knobs are set through ?pour= / ?fade= / ?stir= / ?light= / ?camera= / ?intensity=. The values are read once, at the end; the knob gates check that each end reached the scene (__qa.paintWater: the pour rate and paint lifetime the scene used, the controls it was handed). Render scale 0.75 by default (1440x810 at 1080p), paint grid 1536. The shared passes run on g1; the default pass is off because scene.html without ?s= is not a scene. Knob ends are reported, not gated, beyond reaching the scene. No testSet entry: the user has not said that this prototype may merge by itself.",
+  "params": {
+    "s": "50-paint-water",
+    "capture": "1",
+    "labels": "0",
+    "seed": "1",
+    "beatKnob": "1",
+    "pourKnob": "2",
+    "fadeKnob": "3",
+    "stirKnob": "4"
+  },
+  "knobs": [
+    "pour",
+    "fade",
+    "stir",
+    "light",
+    "camera",
+    "intensity"
+  ],
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "g1",
+      "params": {}
+    },
+    {
+      "name": "g0",
+      "params": {
+        "beatGain": 0
+      }
+    },
+    {
+      "name": "g3",
+      "params": {
+        "beatGain": 3
+      }
+    },
+    {
+      "name": "nobeat",
+      "params": {
+        "qaConfidence": 0
+      }
+    },
+    {
+      "name": "pour0",
+      "params": {
+        "pour": 0
+      }
+    },
+    {
+      "name": "pour1",
+      "params": {
+        "pour": 1
+      }
+    },
+    {
+      "name": "fade0",
+      "params": {
+        "fade": 0
+      }
+    },
+    {
+      "name": "fade1",
+      "params": {
+        "fade": 1
+      }
+    },
+    {
+      "name": "stir0",
+      "params": {
+        "stir": 0
+      }
+    },
+    {
+      "name": "stir1",
+      "params": {
+        "stir": 1
+      }
+    },
+    {
+      "name": "light0",
+      "params": {
+        "light": 0
+      }
+    },
+    {
+      "name": "light1",
+      "params": {
+        "light": 1
+      }
+    },
+    {
+      "name": "camera0",
+      "params": {
+        "camera": 0
+      }
+    },
+    {
+      "name": "camera1",
+      "params": {
+        "camera": 1
+      }
+    },
+    {
+      "name": "intensity0",
+      "params": {
+        "intensity": 0
+      }
+    },
+    {
+      "name": "intensity1",
+      "params": {
+        "intensity": 1
+      }
+    }
+  ],
+  "values": {
+    "g": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
+    "w": "__qa.paintWater && __qa.paintWater.w !== undefined && __qa.paintWater.w !== null ? __qa.paintWater.w : -1",
+    "kick": "__qa.paintWater && __qa.paintWater.kick !== undefined && __qa.paintWater.kick !== null ? __qa.paintWater.kick : -1",
+    "drops": "__qa.paintWater && __qa.paintWater.drops !== undefined && __qa.paintWater.drops !== null ? __qa.paintWater.drops : -1",
+    "frames": "__qa.paintWater && __qa.paintWater.frames !== undefined && __qa.paintWater.frames !== null ? __qa.paintWater.frames : -1",
+    "rate": "__qa.paintWater && __qa.paintWater.rate !== undefined && __qa.paintWater.rate !== null ? __qa.paintWater.rate : -1",
+    "tau": "__qa.paintWater && __qa.paintWater.tau !== undefined && __qa.paintWater.tau !== null ? __qa.paintWater.tau : -1",
+    "palette": "__qa.paintWater && __qa.paintWater.palette !== undefined && __qa.paintWater.palette !== null ? __qa.paintWater.palette : ''",
+    "stir": "__qa.paintWater && __qa.paintWater.controls && Number.isFinite(__qa.paintWater.controls.stir) ? __qa.paintWater.controls.stir : -1",
+    "light": "__qa.paintWater && __qa.paintWater.controls && Number.isFinite(__qa.paintWater.controls.light) ? __qa.paintWater.controls.light : -1",
+    "camera": "__qa.paintWater && __qa.paintWater.controls && Number.isFinite(__qa.paintWater.controls.camera) ? __qa.paintWater.controls.camera : -1",
+    "intensity": "__qa.paintWater && __qa.paintWater.controls && Number.isFinite(__qa.paintWater.controls.intensity) ? __qa.paintWater.controls.intensity : -1",
+    "floatTargets": "__qa.paintWater && __qa.paintWater.floatTargets ? 1 : 0",
+    "renderW": "__qa.paintWater && __qa.paintWater.render ? __qa.paintWater.render[0] : -1",
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.capture",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "pour0",
+        "pour1",
+        "fade0",
+        "fade1",
+        "stir0",
+        "stir1",
+        "light0",
+        "light1",
+        "camera0",
+        "camera1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "capture=1: the capture layout is on"
+    },
+    {
+      "metric": "value.frames",
+      "min": 60,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "pour0",
+        "pour1",
+        "fade0",
+        "fade1",
+        "stir0",
+        "stir1",
+        "light0",
+        "light1",
+        "camera0",
+        "camera1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "the pool was drawn (frames counted by the scene)"
+    },
+    {
+      "metric": "value.floatTargets",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "pour0",
+        "pour1",
+        "fade0",
+        "fade1",
+        "stir0",
+        "stir1",
+        "light0",
+        "light1",
+        "camera0",
+        "camera1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "half-float targets"
+    },
+    {
+      "metric": "value.renderW",
+      "equals": 1440,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "pour0",
+        "pour1",
+        "fade0",
+        "fade1",
+        "stir0",
+        "stir1",
+        "light0",
+        "light1",
+        "camera0",
+        "camera1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "render scale 0.75 at 1080p (1440 wide)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 0,
+      "variant": [
+        "g0"
+      ],
+      "name": "?beatGain=0: g 0"
+    },
+    {
+      "metric": "value.g",
+      "equals": 3,
+      "variant": [
+        "g3"
+      ],
+      "name": "?beatGain=3: g 3 (the top of the beat knob)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "nobeat",
+        "pour0",
+        "pour1",
+        "fade0",
+        "fade1",
+        "stir0",
+        "stir1",
+        "light0",
+        "light1",
+        "camera0",
+        "camera1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "no beat knob turned: g 1"
+    },
+    {
+      "metric": "value.w",
+      "min": 0.95,
+      "variant": [
+        "g1"
+      ],
+      "name": "the metronome: the beat path (weight 1)"
+    },
+    {
+      "metric": "value.w",
+      "max": 0.05,
+      "variant": [
+        "nobeat"
+      ],
+      "name": "?qaConfidence=0: no-beat mode (beat weight 0)"
+    },
+    {
+      "metric": "value.drops",
+      "min": 1,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat"
+      ],
+      "name": "paint drops land on their beats"
+    },
+    {
+      "metric": "value.rate",
+      "equals": 0.15,
+      "variant": [
+        "g1"
+      ],
+      "name": "pour untouched (0.5): rate 0.15"
+    },
+    {
+      "metric": "value.rate",
+      "equals": 0.0375,
+      "variant": [
+        "pour0"
+      ],
+      "name": "pour 0: a quarter of the paint (rate 0.0375)"
+    },
+    {
+      "metric": "value.rate",
+      "equals": 0.6,
+      "variant": [
+        "pour1"
+      ],
+      "name": "pour 1: four times the paint (rate 0.6)"
+    },
+    {
+      "metric": "value.tau",
+      "equals": 20,
+      "variant": [
+        "g1"
+      ],
+      "name": "fade untouched (0.5): paint lasts 20 s"
+    },
+    {
+      "metric": "value.tau",
+      "equals": 2.5,
+      "variant": [
+        "fade0"
+      ],
+      "name": "fade 0: paint lasts 2.5 s"
+    },
+    {
+      "metric": "value.tau",
+      "equals": 160,
+      "variant": [
+        "fade1"
+      ],
+      "name": "fade 1: paint lasts 160 s"
+    },
+    {
+      "metric": "value.stir",
+      "equals": 0,
+      "variant": [
+        "stir0"
+      ],
+      "name": "stir 0 reached the scene"
+    },
+    {
+      "metric": "value.stir",
+      "equals": 1,
+      "variant": [
+        "stir1"
+      ],
+      "name": "stir 1 reached the scene"
+    },
+    {
+      "metric": "value.light",
+      "equals": 0,
+      "variant": [
+        "light0"
+      ],
+      "name": "light 0 reached the scene (lamp 0.35)"
+    },
+    {
+      "metric": "value.light",
+      "equals": 1,
+      "variant": [
+        "light1"
+      ],
+      "name": "light 1 reached the scene (lamp 1.65)"
+    },
+    {
+      "metric": "value.camera",
+      "equals": 0,
+      "variant": [
+        "camera0"
+      ],
+      "name": "camera 0 (from above) reached the scene"
+    },
+    {
+      "metric": "value.camera",
+      "equals": 1,
+      "variant": [
+        "camera1"
+      ],
+      "name": "camera 1 (low) reached the scene"
+    },
+    {
+      "metric": "value.intensity",
+      "min": 0.59,
+      "max": 0.61,
+      "variant": [
+        "intensity0"
+      ],
+      "name": "intensity 0: exposure 0.6"
+    },
+    {
+      "metric": "value.intensity",
+      "min": 0.99,
+      "max": 1.01,
+      "variant": [
+        "g1"
+      ],
+      "name": "intensity untouched (0.5): exposure 1"
+    },
+    {
+      "metric": "value.intensity",
+      "min": 1.39,
+      "max": 1.41,
+      "variant": [
+        "intensity1"
+      ],
+      "name": "intensity 1: exposure 1.4"
+    },
+    {
+      "metric": "clip",
+      "max": 1,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "pour0",
+        "pour1",
+        "fade0",
+        "fade1",
+        "stir0",
+        "stir1",
+        "light0",
+        "light1",
+        "camera0",
+        "camera1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "at most 1 % clipped pixels"
+    },
+    {
+      "metric": "lum.mean",
+      "max": 25,
+      "report": true,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "pour0",
+        "pour1",
+        "fade0",
+        "fade1",
+        "stir0",
+        "stir1",
+        "light0",
+        "light1",
+        "camera0",
+        "camera1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "dark (mean luminance, % of white)"
+    },
+    {
+      "metric": "lum.max",
+      "max": 25,
+      "report": true,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "pour0",
+        "pour1",
+        "fade0",
+        "fade1",
+        "stir0",
+        "stir1",
+        "light0",
+        "light1",
+        "camera0",
+        "camera1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "no frame brightens as a whole (brightest sampled frame, % of white)"
+    },
+    {
+      "metric": "fps.p05",
+      "min": 55,
+      "report": true,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "pour0",
+        "pour1",
+        "fade0",
+        "fade1",
+        "stir0",
+        "stir1",
+        "light0",
+        "light1",
+        "camera0",
+        "camera1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "holds 60 fps alone at 1080p"
+    },
+    {
+      "metric": "frameMs.p95",
+      "max": 16.7,
+      "report": true,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "pour0",
+        "pour1",
+        "fade0",
+        "fade1",
+        "stir0",
+        "stir1",
+        "light0",
+        "light1",
+        "camera0",
+        "camera1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "p95 frame time at 1080p"
+    }
+  ],
+  "shared": {
+    "variants": [
+      "g1"
+    ],
+    "default": false
+  },
+  "record": {
+    "stills": 1
+  },
+  "debug": {
+    "console": true,
+    "screenshotAtFrame": [
+      360,
+      375,
+      390,
+      405,
+      420,
+      435,
+      450,
+      465
+    ]
+  }
+}
