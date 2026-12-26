@@ -521,7 +521,7 @@ test('48 conventions & experiment file: vendored three r187 only, seeded, CONTRO
   assert.ok(!/DoubleSide/.test(SCENE), 'single-sided outward-wound geometries only');
   assert.ok(!/uPulse/.test(SCENE), 'alcove background never breathes with the beat');
   const imports = [...SCENE.matchAll(/from '([^']+)'/g)].map(x => x[1]).sort();
-  assert.deepEqual(imports, ['./48-carousel-cake-math.mjs', './vendor/three.module.js']);
+  assert.deepEqual(imports, ['./48-carousel-cake-math.mjs', './host/three-kit.js', './vendor/three.module.js']);
   assert.equal(S.THREE_REVISION, '187');
   const head = SCENE.slice(0, SCENE.indexOf('import {'));
   assert.match(head, /three\.js r187 \(npm three@0\.187\.0\)/);

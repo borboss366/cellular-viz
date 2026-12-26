@@ -1,0 +1,457 @@
+{
+  "version": 1,
+  "id": "49-cake-three-carbon",
+  "page": "scene",
+  "note": "49 Cake Three (Carbon): issue #551's strawberry cake built with three.js r187 by Gemini 4 Carbon (the like-for-like comparison against 42). Hosted at scene.html?s=49-cake-three-carbon, knobs beat 1, orbit 2, spread 3, colour 4; choreography from 35-strawberry-cake-math.mjs (20-bar cycle: whole, halves at bar 5, quarters at bar 9, 8ths at bar 13, 16ths at bar 17, back whole at bar 20). Default renderScale is 0.5 (960x540 at 1080p); variant full (?renderScale=1) reports 1080p full-scale p95 frame time for #551's comparison table.",
+  "params": {
+    "s": "49-cake-three-carbon",
+    "capture": "1",
+    "labels": "0",
+    "seed": "1",
+    "beatKnob": "1",
+    "orbitKnob": "2",
+    "spreadKnob": "3",
+    "colourKnob": "4"
+  },
+  "knobs": [
+    "orbit",
+    "spread",
+    "colour",
+    "intensity"
+  ],
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "g1",
+      "params": {}
+    },
+    {
+      "name": "g0",
+      "params": {
+        "beatGain": 0
+      }
+    },
+    {
+      "name": "g3",
+      "params": {
+        "beatGain": 3
+      }
+    },
+    {
+      "name": "nobeat",
+      "params": {
+        "qaConfidence": 0
+      }
+    },
+    {
+      "name": "orbit0",
+      "params": {
+        "orbit": 0
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "orbit1",
+      "params": {
+        "orbit": 1
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "spread0",
+      "params": {
+        "spread": 0,
+        "startBar": 17
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "spread1",
+      "params": {
+        "spread": 1,
+        "startBar": 17
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "colour1",
+      "params": {
+        "colour": 1,
+        "startBar": 9
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "quarters",
+      "params": {
+        "startBar": 9
+      }
+    },
+    {
+      "name": "eighths",
+      "params": {
+        "startBar": 13
+      }
+    },
+    {
+      "name": "sixteenths",
+      "params": {
+        "startBar": 17
+      }
+    },
+    {
+      "name": "full",
+      "params": {
+        "renderScale": 1
+      }
+    }
+  ],
+  "shared": {
+    "variants": [
+      "g1"
+    ],
+    "default": false
+  },
+  "values": {
+    "g": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
+    "w": "__qa.cake && __qa.cake.w !== undefined && __qa.cake.w !== null ? __qa.cake.w : -1",
+    "n": "__qa.cake && __qa.cake.n !== undefined && __qa.cake.n !== null ? __qa.cake.n : -1",
+    "maxN": "__qa.cake && __qa.cake.stages ? Math.max(...Object.keys(__qa.cake.stages).map(Number)) : -1",
+    "chops": "__qa.cake && __qa.cake.chops !== undefined && __qa.cake.chops !== null ? __qa.cake.chops : -1",
+    "kicks": "__qa.cake && __qa.cake.kicks !== undefined && __qa.cake.kicks !== null ? __qa.cake.kicks : -1",
+    "fromEnergy": "__qa.cake && __qa.cake.kicksFromEnergy !== undefined && __qa.cake.kicksFromEnergy !== null ? __qa.cake.kicksFromEnergy : -1",
+    "hopPeak": "__qa.cake && __qa.cake.hopPeak !== undefined && __qa.cake.hopPeak !== null ? __qa.cake.hopPeak : -1",
+    "squashMin": "__qa.cake && __qa.cake.squashMin !== undefined && __qa.cake.squashMin !== null ? __qa.cake.squashMin : -1",
+    "maxMove": "__qa.cake && __qa.cake.maxMove !== undefined && __qa.cake.maxMove !== null ? __qa.cake.maxMove : -1",
+    "orbit": "__qa.cake && __qa.cake.orbit !== undefined && __qa.cake.orbit !== null ? __qa.cake.orbit : -1",
+    "spread": "__qa.cake && __qa.cake.spread !== undefined && __qa.cake.spread !== null ? __qa.cake.spread : -1",
+    "rim": "__qa.cake && __qa.cake.rim !== undefined && __qa.cake.rim !== null ? __qa.cake.rim : -1",
+    "palette": "__qa.cake && __qa.cake.palette || ''",
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
+    "compiled": "__qa.cake && __qa.cake.compiled ? 1 : 0",
+    "three": "__qa.cake && __qa.cake.three || ''",
+    "renderW": "__qa.cake && __qa.cake.render ? __qa.cake.render[0] : -1",
+    "maxMoveAt": "__qa.cake && __qa.cake.maxMoveAt ? JSON.stringify(__qa.cake.maxMoveAt) : ''"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.capture",
+      "equals": 1,
+      "name": "capture=1: the capture layout is on"
+    },
+    {
+      "metric": "value.compiled",
+      "equals": 1,
+      "name": "three's programs compiled (compileAsync) and the scene drawn"
+    },
+    {
+      "metric": "value.three",
+      "equals": "187",
+      "name": "three.js r187, the vendored copy"
+    },
+    {
+      "metric": "value.renderW",
+      "equals": 960,
+      "variant": "g1",
+      "name": "half render scale at 1080p by default (960 wide)"
+    },
+    {
+      "metric": "value.renderW",
+      "equals": 1920,
+      "variant": "full",
+      "report": true,
+      "name": "full: ?renderScale=1 renders at 1920x1080"
+    },
+    {
+      "metric": "value.g",
+      "equals": 0,
+      "variant": "g0",
+      "name": "?beatGain=0: g 0"
+    },
+    {
+      "metric": "value.g",
+      "equals": 3,
+      "variant": "g3",
+      "name": "?beatGain=3: g 3 (the top of the beat knob)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "nobeat",
+        "orbit0",
+        "orbit1",
+        "spread0",
+        "spread1",
+        "colour1",
+        "quarters",
+        "eighths",
+        "sixteenths"
+      ],
+      "name": "no beat knob turned: g 1"
+    },
+    {
+      "metric": "value.hopPeak",
+      "max": 0,
+      "variant": "g0",
+      "name": "g 0: nothing hops"
+    },
+    {
+      "metric": "value.rim",
+      "equals": 0,
+      "variant": "g0",
+      "name": "g 0: the rim light does not pulse"
+    },
+    {
+      "metric": "value.hopPeak",
+      "min": 0.1,
+      "variant": "g1",
+      "name": "g 1: the cake hops on the beat"
+    },
+    {
+      "metric": "value.hopPeak",
+      "max": 0.786,
+      "name": "no hop over the cap (0.3 x 1.8 + the jump 0.24)"
+    },
+    {
+      "metric": "value.squashMin",
+      "min": 0.6,
+      "name": "the squash never below 0.6"
+    },
+    {
+      "metric": "value.maxMove",
+      "max": 0.1,
+      "name": "no piece moves more than 0.1 (a tenth of the cake's radius) in a frame"
+    },
+    {
+      "metric": "value.chops",
+      "min": 4,
+      "variant": "g1",
+      "name": "the cake cracks itself in half: 4 cracks on bar 4"
+    },
+    {
+      "metric": "value.maxN",
+      "min": 2,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "orbit0",
+        "orbit1"
+      ],
+      "name": "from bar 0: whole cake cut in half at bar 4"
+    },
+    {
+      "metric": "value.maxN",
+      "min": 4,
+      "variant": [
+        "quarters",
+        "colour1"
+      ],
+      "name": "from bar 9: quarters"
+    },
+    {
+      "metric": "value.maxN",
+      "min": 8,
+      "variant": [
+        "eighths"
+      ],
+      "name": "from bar 13: 8ths"
+    },
+    {
+      "metric": "value.maxN",
+      "equals": 16,
+      "variant": [
+        "sixteenths",
+        "spread0",
+        "spread1"
+      ],
+      "name": "from bar 17: 16ths"
+    },
+    {
+      "metric": "value.kicks",
+      "min": 8,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "orbit0",
+        "orbit1",
+        "spread0",
+        "spread1",
+        "colour1",
+        "quarters",
+        "eighths",
+        "sixteenths"
+      ],
+      "name": "the clock's kicks arrive"
+    },
+    {
+      "metric": "value.w",
+      "min": 0.95,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "orbit0",
+        "orbit1",
+        "spread0",
+        "spread1",
+        "colour1",
+        "quarters",
+        "eighths",
+        "sixteenths"
+      ],
+      "name": "the metronome: the beat path (weight 1)"
+    },
+    {
+      "metric": "value.w",
+      "max": 0.05,
+      "variant": "nobeat",
+      "name": "?qaConfidence=0: no-beat mode (beat weight 0)"
+    },
+    {
+      "metric": "value.fromEnergy",
+      "min": 1,
+      "variant": "nobeat",
+      "report": true,
+      "name": "no-beat: the music's own kicks wobble the cake"
+    },
+    {
+      "metric": "value.orbit",
+      "equals": 0,
+      "variant": "orbit0",
+      "name": "orbit knob 0: the camera holds (the sway only)"
+    },
+    {
+      "metric": "value.orbit",
+      "equals": 2,
+      "variant": "orbit1",
+      "name": "orbit knob 1: two turns a cycle"
+    },
+    {
+      "metric": "value.orbit",
+      "equals": 1,
+      "variant": "g1",
+      "name": "orbit untouched: one turn a cycle"
+    },
+    {
+      "metric": "value.spread",
+      "equals": 0.5,
+      "variant": "spread0",
+      "name": "spread knob 0: half the spread"
+    },
+    {
+      "metric": "value.spread",
+      "equals": 1.3,
+      "variant": "spread1",
+      "name": "spread knob 1: 1.3 x, still on the plate"
+    },
+    {
+      "metric": "value.spread",
+      "equals": 1,
+      "variant": "g1",
+      "name": "spread untouched: as built"
+    },
+    {
+      "metric": "value.palette",
+      "equals": "candle",
+      "variant": "colour1",
+      "name": "colour 1: candlelight"
+    },
+    {
+      "metric": "value.palette",
+      "equals": "party",
+      "variant": "g1",
+      "name": "colour untouched (0): party lights"
+    },
+    {
+      "metric": "clip",
+      "max": 1,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "orbit0",
+        "orbit1",
+        "spread0",
+        "spread1",
+        "colour1",
+        "quarters",
+        "eighths",
+        "sixteenths"
+      ],
+      "name": "at most 1 % clipped pixels"
+    },
+    {
+      "metric": "lum.mean",
+      "max": 25,
+      "report": true,
+      "name": "dark (mean luminance, % of white)"
+    },
+    {
+      "metric": "lum.max",
+      "max": 25,
+      "report": true,
+      "name": "no frame brightens as a whole (brightest sampled frame, % of white)"
+    },
+    {
+      "metric": "fps.p05",
+      "min": 55,
+      "variant": "g1",
+      "report": true,
+      "name": "holds 60 fps alone at 1080p (default half renderScale)"
+    },
+    {
+      "metric": "frameMs.p95",
+      "max": 16.7,
+      "variant": "g1",
+      "report": true,
+      "name": "renderScale 0.5 (default): p95 frame time at 1080p"
+    },
+    {
+      "metric": "frameMs.p95",
+      "max": 16.7,
+      "variant": "full",
+      "report": true,
+      "name": "renderScale 1 (full): p95 frame time at 1080p (#551 table)"
+    }
+  ],
+  "record": {
+    "stills": 1
+  },
+  "debug": {
+    "console": true,
+    "screenshotAtFrame": [
+      360,
+      375,
+      390,
+      405,
+      420,
+      435,
+      450,
+      465
+    ]
+  },
+  "testSet": {
+    "name": "Strawberry Cake (Carbon)",
+    "page": "scene.html",
+    "query": {
+      "s": "49-cake-three-carbon",
+      "orbitKnob": "2",
+      "spreadKnob": "3",
+      "colourKnob": "4"
+    }
+  }
+}
