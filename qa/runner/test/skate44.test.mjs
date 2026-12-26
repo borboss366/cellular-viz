@@ -126,8 +126,10 @@ test('44 time, not frames: 60 and 120 Hz give the same ride, every frame of bars
       assert.equal(x.b, y.b);
       assert.ok(dist(x.rider.pos, y.rider.pos) < 1e-9, `camera ${camera}: rider apart at bar ${x.bars}`);
       for (const j of [0, 50, 200, 255]) assert.ok(dist(x.trail[j].p, y.trail[j].p) < 1e-9, 'the trail is pure in the beats');
-      // judged as it shows on screen: the gap against the eye's distance from the rider (at the worst frame of camera 1
-      // the eye is 2.70 from the rider, where its 0.048 is about one degree), and never more than 0.02 near
+      // judged as it shows on screen: the gap against the eye's distance from the rider, never more than 0.02, every
+      // frame, the cuts included (at camera 1 the glass takes the arm and gives it back: the eye jumps 3.6-3.8 units at
+      // bars 25.09 and 25.20; a jump of the target inside a frame is placed at its moment, so both rates cut on the
+      // same frame. Review 3: smeared over each rate's own frame, the lags parted and the cut at 25.19 fell a frame apart)
       const d = dist(x.cam.eye, y.cam.eye) / Math.max(1, dist(x.cam.eye, x.rider.pos)); if (d > worst) { worst = d; at = x.bars; }
       assert.ok(M.dot3(x.cam.look, y.cam.look) > Math.cos(3 * Math.PI / 180), `camera ${camera}: looks apart at bar ${x.bars}`);
     }
@@ -148,6 +150,9 @@ test('44 camera: never inside the glass, never against the rail, a level horizon
       for (const rl of f.rider.transfer >= 0 ? [f.rail, s.railOf(f.rider.from)] : [f.rail]) {
         const rd = railDist(f.cam.eye, rl); assert.ok(rd > 0.5 - 2e-3, `camera ${camera}: ${rd.toFixed(3)} from a rail at bar ${f.bars.toFixed(3)}`);
       }
+      // and clear of the rider's own length, the rocket and its flame at rest (RIDER_SCALE 1.3 made it longer than the arm)
+      { const g = M.riderSeg(f.rider), ab = M.sub3(g.b, g.a), t = Math.max(0, Math.min(1, M.dot3(M.sub3(f.cam.eye, g.a), ab) / M.dot3(ab, ab)));
+        const rd = dist(f.cam.eye, M.add3(g.a, M.mul3(ab, t))); assert.ok(rd > M.RIDER_CLEAR - 2e-3, `camera ${camera}: ${rd.toFixed(3)} from the rider's length at bar ${f.bars.toFixed(3)}`); }
       assert.ok(dist(f.cam.eye, f.rider.pos) > 0.3 + 0.4 * M.camDistOf(camera) - 0.05 || f.metrics.trick, `camera ${camera}: ${dist(f.cam.eye, f.rider.pos).toFixed(2)} from the rider at ${f.bars}`);
       if (!f.metrics.trick && Math.abs(f.cam.look[2]) < 0.8) {   // roll: the camera's up against world up seen along the look (pitch is not roll; looking steeply down there is no horizon to keep level)
         const zp = M.norm3(M.sub3([0, 0, 1], M.mul3(f.cam.look, f.cam.look[2])));
@@ -163,6 +168,8 @@ test('44 camera: never inside the glass, never against the rail, a level horizon
       if (Math.hypot(...M.sub3(d1, d0)) > 0.01) jerks++;
       if (M.blocked(out[i].cam.eye, out[i].rider.pos, 0.3)) hidden++;
     }
+    // (#601, measured: near 62, default 41, far 11 in 3841 frames; main 29 / 11 / 10: the default camera's bunch at the
+    // transfers and the take-offs)
     assert.ok(jerks < out.length * 0.02, `camera ${camera}: ${jerks} jerks in ${out.length} frames`);
     assert.ok(hidden < out.length * 0.01, `camera ${camera}: the glass hides the rider in ${hidden} frames`);
   }
@@ -183,7 +190,7 @@ test('44 buttons: trick now, next knot, the hold switch; the past keeps its rail
   const trailBefore = first.trail.map(x => x.p);
   n.press(2); ({ out } = play(4 * 5, { s: n, hz: 30, b0: 4 * 3.6 }));
   const c = out.find(f => Math.abs(f.bars - 4.5) < 0.01); assert.equal(c.knot, 1); assert.ok(c.metrics.transfer);
-  const after = n.riderAt(first.beats - M.TRAIL_BEATS * 64 / (M.TRAIL_N - 1), M.glideOf(0.5)).pos; assert.ok(dist(after, trailBefore[64]) < 1e-9, 'the past did not move');
+  const after = M.nozzleOf(n.riderAt(first.beats - M.TRAIL_BEATS * 64 / (M.TRAIL_N - 1), M.glideOf(0.5))); assert.ok(dist(after, trailBefore[64]) < 1e-9, 'the past did not move');
   // hold: the knot stays across section starts, next knot still works, release goes on from there
   const h = M.createStepper(); h.setHold(true); ({ out } = play(4 * 40, { s: h, hz: 15 }));
   assert.ok(out.every(f => f.knot === 0), 'held'); assert.ok(out.every(f => !f.metrics.transfer));
@@ -332,4 +339,226 @@ test('44 compile in flight: a dispose makes the answer stale; a program that doe
   await quiet(async () => { bad.init(L.gl, opts); for (let i = 0; i < 10; i++) await tick(); });
   for (let i = 0; i < 3; i++) assert.throws(() => draw(bad, 1), /shader/, `frame ${i + 1} throws`);
   bad.dispose(); clean(L, 'after the failed link');
+});
+
+// ---- the honey badger on a rocket (the user, 25 Dec): the rider's maths and its build
+const rotAbout = (v, k, a) => M.add3(M.add3(M.mul3(v, Math.cos(a)), M.mul3(M.cross3(k, v), Math.sin(a))), M.mul3(k, M.dot3(k, v) * (1 - Math.cos(a))));
+// a point of the hull: along the axis by x (build size), at angle ang round it from the rider's up (pi: straight down)
+function hullPoint(R, x, rad, ang, roll = 0) {
+  const a = M.riderAxes(R), S = M.RIDER_SCALE, c = M.add3(R.pos, M.mul3(a.u0, M.ROCKET.AXIS_H * S)), u = rotAbout(a.u, a.f, roll + ang);
+  return M.add3(c, M.add3(M.mul3(a.f, x * S), M.mul3(u, rad * S)));
+}
+const RAIL_RADIUS = 0.075;   // the scene's rail tube
+
+test('44 rider: the trail starts at the nozzle, on the rocket\'s axis TAIL behind its centre', () => {
+  const s = M.createStepper(); let F;
+  for (const b of [0, 6.3, 18, 40, 70]) F = s.step({ t: b / 2, beats: b, controls: { beatGain: 1 } });
+  const a = M.riderAxes(F.rider), nz = M.nozzleOf(F.rider), c = M.add3(F.rider.pos, M.mul3(a.u0, M.ROCKET.AXIS_H * M.RIDER_SCALE));
+  assert.ok(Math.abs(dist(nz, c) - M.ROCKET.TAIL * M.RIDER_SCALE) < 1e-9);
+  assert.ok(M.dot3(M.norm3(M.sub3(c, nz)), a.f) > 1 - 1e-9, 'behind, along the axis');
+  assert.ok(dist(F.trail[0].p, nz) < 1e-9, 'trail[0] is the nozzle');
+  assert.ok(Math.abs(M.dot3(a.f, a.u)) < 1e-9 && Math.abs(M.dot3(a.f, a.x)) < 1e-9, 'axes square');
+});
+
+test('44 rider: the hull clears the rail at every rail point, at any bank up to BANK_MAX', () => {
+  let worst = Infinity;
+  for (const [p, q] of M.KNOTS) {
+    const rail = M.buildRail(p, q);
+    for (let i = 0; i < rail.N; i += 32) {
+      const s = rail.cum[i], base = M.sampleRail(rail, s), R = { pos: M.add3(base.p, M.mul3(base.up, 0.1)), up: base.up, T: base.T };
+      for (const bank of [-M.BANK_MAX, 0, M.BANK_MAX]) for (const [rad, x] of M.ROCKET.HULL) for (let k = -2; k <= 2; k++) {
+        const P = hullPoint(R, x, rad, Math.PI + k * 0.4, bank);
+        let d = Infinity; for (let j = -40; j <= 40; j++) d = Math.min(d, dist(P, M.sampleRail(rail, s + j * 0.01).p));
+        worst = Math.min(worst, d - RAIL_RADIUS);
+      }
+    }
+  }
+  assert.ok(worst > 0.005, `the hull comes ${worst.toFixed(4)} from the rail's surface`);
+});
+
+test('44 rider: in every trick the hull and the flame stay out of the glass; the bank is bounded', () => {
+  const { out } = play(4 * 48, { hz: 15 });
+  let n = 0;
+  for (const f of out) {
+    const b = M.bankOf(f.rider.rail, f.rider.s); assert.ok(Number.isFinite(b) && Math.abs(b) <= M.BANK_MAX + 1e-12);
+    if (!f.metrics.trick) continue; n++;
+    for (const [rad, x] of [...M.ROCKET.HULL, [0, -M.FLAME_REST], [0, 0.2]]) for (let k = 0; k < 6; k++)
+      assert.ok(M.torusSdf(hullPoint(f.rider, x, rad, k * Math.PI / 3, f.rider.roll)) > 0, `rider in the glass at bar ${f.bars.toFixed(2)}`);
+  }
+  assert.ok(n > 50, 'trick frames seen');
+  const banks = out.map(f => M.bankOf(f.rider.rail, f.rider.s));
+  assert.ok(Math.max(...banks.map(Math.abs)) > 0.05, 'it banks somewhere');
+});
+
+test('44 rider: the trick\'s roll is one turn after the peak, so the badger\'s back faces the camera at hang 0.5', () => {
+  const { out } = play(4 * 14, { hz: 30, b0: 4 * 5 });
+  for (const f of out) {
+    if (!f.metrics.trick) { assert.equal(f.rider.roll, 0); continue; }
+    if (f.rider.hang <= M.ROLL_FROM) assert.equal(f.rider.roll, 0, `rolled before ROLL_FROM at ${f.bars}`);
+    if (f.rider.hang >= M.ROLL_TO) assert.ok(Math.abs(f.rider.roll - 2 * Math.PI) < 1e-9, `one whole turn by ROLL_TO at ${f.bars}`);
+  }
+  const peak = out.reduce((a, f) => (f.metrics.trick && Math.abs(f.rider.hang - 0.5) < Math.abs(a.rider.hang - 0.5) ? f : a), out.find(f => f.metrics.trick));
+  const a = M.riderAxes(peak.rider), up = rotAbout(a.u, a.f, peak.rider.roll);
+  assert.ok(M.dot3(M.norm3(M.sub3(peak.cam.eye, peak.rider.pos)), up) > 0.3, 'the camera looks down on the badger\'s back at the peak');
+});
+
+test('44 flame: kick and hats on top of a small flutter, scaled by the beat knob and capped; pure in its inputs', () => {
+  for (let t = 0; t < 20; t += 0.37) {
+    const q = M.flameOf({ t, gain: 0, kickAge: 0.1, hats: [0] });
+    assert.ok(Math.abs(q.len - 1) <= M.FLAME.FLUTTER + 1e-9, 'gain 0: the flutter only');
+    assert.deepEqual(M.flameOf({ t, kickAge: 0.3, hats: [0.02] }), M.flameOf({ t, kickAge: 0.3, hats: [0.02] }));
+  }
+  const k = a => M.flameOf({ kickAge: a, t: 0 }).kick;
+  assert.equal(k(Infinity), 0); assert.equal(k(0), 0);
+  assert.ok(k(0.15) > 0.6, 'up within a fifth of a beat'); assert.ok(k(3) < 0.01, 'down within three beats');
+  const top = M.flameOf({ kickAge: 0.17, hats: [0, 0, 0], t: 1, gain: 3 });
+  assert.ok(top.len <= 1 + 2 * (M.FLAME.KICK_LEN + M.FLAME.HAT_LEN) + M.FLAME.FLUTTER + 1e-9, 'the beat knob\'s top end is capped');
+});
+
+test('44 rider build: under 4 k triangles, a draw a material under each moving node (14: the head and forelegs move on their own, the paws grey), everything it makes freed by dispose; the hats lane declared', () => {
+  const own = [], P = S.riderParts(x => (own.push(x), x));
+  let tris = 0, meshes = 0;
+  P.rider.traverse(o => { if (!o.isMesh) return; meshes++; const g = o.geometry; tris += (g.index ? g.index.count : g.attributes.position.count) / 3;
+    assert.ok(own.includes(g) && own.includes(o.material), 'every geometry and material kept for dispose'); });
+  assert.ok(tris < 4000, `${tris} triangles`); assert.ok(meshes <= 14, `${meshes} draws`);
+  assert.deepEqual(S.HOST.lanes, ['kick', 'hat']);
+});
+
+// the camera's frame, every frame, every view (no filter on the look), for the camera and glide knobs' ends and middles,
+// with and without the box's forceDrop jumps (panic.js moves the clock to the next drop, bar 12 of a section)
+const camRuns = () => { const runs = []; for (const camera of [0, 0.5, 1]) for (const glide of [0, 0.5, 1]) for (const drops of [[74, 175], []]) runs.push({ camera, glide, drops }); return runs; };
+const nextDrop44 = b => { const bars = b / 4, k = Math.floor(bars / M.SECTION), d = 12; return 4 * (bars - k * M.SECTION < d ? k * M.SECTION + d : (k + 1) * M.SECTION + d); };
+const unroll44 = (up, look, roll) => { const c = Math.cos(-roll), s = Math.sin(-roll), x = M.cross3(look, up); return M.add3(M.mul3(up, c), M.mul3(x, s)); };
+const ang44 = (a, b) => Math.acos(Math.max(-1, Math.min(1, M.dot3(a, b))));
+const frameRuns = new Map();
+function frameRun(run, hz = 60) {
+  const key = JSON.stringify([run, hz]); if (!frameRuns.has(key)) frameRuns.set(key, frameRunOf(run, hz)); return frameRuns.get(key);
+}
+// a point's place in the drawn view: > 1 outside it (9 behind the camera)
+const inView44 = (F, p) => { const lk = M.norm3(F.cam.look), rt = M.norm3(M.cross3(lk, F.cam.up)), up = M.cross3(rt, lk), th = Math.tan(F.cam.fov * Math.PI / 360), tw = th * 16 / 9;
+  const d = M.sub3(p, F.cam.eye), z = M.dot3(d, lk); return z > 0 ? Math.max(Math.abs(M.dot3(d, rt) / z / tw), Math.abs(M.dot3(d, up) / z / th)) : 9; };
+function frameRunOf({ camera, glide, drops }, hz) {
+  const s = M.createStepper(), out = []; let shift = 0, di = 0;
+  for (let i = 0; i <= 64 * 4 * hz / 2; i++) { const song = i / (hz / 2); let jumped = false;
+    if (di < drops.length && song + shift >= drops[di]) { const b = song + shift; shift += nextDrop44(b) - b; di++; jumped = true; }
+    const b = song + shift, F = s.step({ t: song / 2, beats: b, controls: { beatGain: 1, camera, glide } });
+    const look = M.norm3(F.cam.look); out.push({ b, jumped, look, up: unroll44(M.norm3(F.cam.up), look, F.rider.roll || 0), riderOut: inView44(F, F.rider.pos) > 1, nozzleOut: inView44(F, M.nozzleOf(F.rider)) > 1, headOut: inView44(F, M.headOf(F.rider)) > 1, tipOut: inView44(F, M.flameTipOf(F.rider)) > 1, restTipOut: inView44(F, M.flameTipOf(F.rider, 1)) > 1 }); }
+  return out;
+}
+
+test('44 camera: never near straight up or down, a level horizon in every frame, the up and the look turning at most ROLL_MAX and TURN_MAX, at every camera and glide end, with and without the forceDrops (#601: main and review 1\'s fix rolled up to 180 deg where the look passed near straight down)', () => {
+  // pitch: the look's own, held under PITCH_MAX (60) as the last step after the clearance and the framing, and the
+  // tripod turn keeps it between two looks under it (the eye's elevation round the rider may pass 60: the clearance
+  // comes after its hold, 87 at camera 0, glide 1; the look is what tips the horizon over). tilt: the up against the level up (world up off the look), the trick's own roll taken out; the
+  // reference leans a quarter toward the rider's up (the approved "the camera hardly rolls"), so not 0: main reaches 38
+  // at the default camera and 176 at camera 0, review 1's fix 180
+  const PITCH = M.PITCH_MAX, TILT = 40 * Math.PI / 180, dt = 1 / 60;
+  for (const run of camRuns()) {
+    const tag = `camera ${run.camera}, glide ${run.glide}${run.drops.length ? '' : ', no drops'}`, out = frameRun(run);
+    for (let i = 0; i < out.length; i++) { const f = out[i], p = Math.asin(Math.min(1, Math.abs(f.look[2])));
+      assert.ok(p <= PITCH + 1e-9, `${tag}: the look ${(p * 180 / Math.PI).toFixed(1)} deg from level at beat ${f.b.toFixed(2)}`);
+      const zp = M.norm3(M.sub3([0, 0, 1], M.mul3(f.look, f.look[2]))), t = ang44(f.up, zp);
+      assert.ok(t <= TILT, `${tag}: the horizon tilted ${(t * 180 / Math.PI).toFixed(1)} deg at beat ${f.b.toFixed(2)}`);
+      if (i && !f.jumped) { const g = out[i - 1], c = M.norm3(M.carry(g.up, g.look, f.look));
+        assert.ok(ang44(c, f.up) <= M.ROLL_MAX * dt + 1e-6, `${tag}: the up turned ${(ang44(c, f.up) * 180 / Math.PI).toFixed(2)} deg in a frame at beat ${f.b.toFixed(2)}`);
+        assert.ok(ang44(g.look, f.look) <= M.TURN_MAX * dt * 1.001, `${tag}: the look turned ${(ang44(g.look, f.look) * 180 / Math.PI).toFixed(2)} deg in a frame at beat ${f.b.toFixed(2)}`); }
+    }
+  }
+});
+
+test('44 camera: 60 and 120 Hz give the same look and up, every frame of 64 bars at every camera and glide (the ends and the middle)', () => {
+  for (const run of camRuns().filter(r => !r.drops.length)) {
+    const a = frameRun(run, 60), b = frameRun(run, 120); let wl = 0, wu = 0, at = 0;
+    for (let i = 0; i < a.length; i++) { const x = a[i], y = b[2 * i]; assert.ok(Math.abs(x.b - y.b) < 1e-9);
+      const l = ang44(x.look, y.look), u = ang44(x.up, y.up); if (l > wl) { wl = l; at = x.b; } if (u > wu) wu = u; }
+    assert.ok(wl < 3 * Math.PI / 180 && wu < 3 * Math.PI / 180, `camera ${run.camera}, glide ${run.glide}: looks ${(wl * 180 / Math.PI).toFixed(2)} deg, ups ${(wu * 180 / Math.PI).toFixed(2)} deg apart (worst look at beat ${at.toFixed(2)})`);
+  }
+});
+
+test('44 badger actions: seeded, one a 2-bar slot, never two waves in a row, more waves in calm, none touching a trick or a transfer; paws grip the rocket in the air', () => {
+  const count = (calm, seed) => { const c = { wave: 0, shake: 0, none: 0 }; let prev = 'none';
+    for (let k = 0; k < 2000; k++) { const a = M.actionOf(k, seed, calm, prev); assert.ok(M.ACT_KINDS.includes(a)); c[a]++; assert.ok(!(a === 'wave' && prev === 'wave'), `seed ${seed}${calm ? ', calm' : ''}: two waves in a row at slot ${k}`); prev = a; } return c; };
+  const L = count(false, 1), C = count(true, 1);
+  assert.ok(L.wave > 450 && L.wave < 700, `locked: ${L.wave} waves in 2000 slots`); assert.ok(C.wave > L.wave * 1.3, `calm ${C.wave} waves, locked ${L.wave}`);
+  // never two in a row where the calm changes between slots (review 1: the rule judged the slot before with this
+  // slot's calm), chained and with the slot before not known (after a seek)
+  for (const seed of [1, 2, 3]) { let prev = 'none';
+    for (let k = 1; k < 4000; k++) { const calm = M.hash(seed * 7919 + k) < 0.5, a = M.actionOf(k, seed, calm, prev), cold = M.actionOf(k, seed, calm);
+      for (const pc of [false, true]) { const before = M.actionOf(k - 1, seed, pc);
+        assert.ok(!(cold === 'wave' && before === 'wave'), `seed ${seed}: a wave at slot ${k} after a seek, after a wave (calm ${pc} then ${calm})`); }
+      assert.ok(!(a === 'wave' && prev === 'wave'), `seed ${seed}: two waves in a row at slot ${k} (calm ${calm})`); prev = a; } }
+  // and in the stepper, the beat weight switching between calm and locked from slot to slot
+  { const s = M.createStepper(), kinds = new Map(), calmAt = new Set();
+    for (let i = 0; i <= 64 * 4 * 30; i++) { const b = i / 30, slot = Math.floor(b / M.ACT.SLOT), beatWeight = M.hash(slot * 31 + 5) < 0.5 ? 0 : 1;
+      const F = s.step({ t: b / 2, beats: b, beatWeight, controls: { beatGain: 1 } }); if (F.badgerAct) kinds.set(F.badgerAct.slot, F.badgerAct.kind); if (!beatWeight) calmAt.add(slot); }
+    assert.ok(calmAt.size > 5 && calmAt.size < 27, `${calmAt.size} calm slots of 32`);
+    for (const [k, a] of kinds) assert.ok(!(a === 'wave' && kinds.get(k - 1) === 'wave'), `the stepper: two waves in a row at slot ${k}`);
+    assert.ok([...kinds.values()].includes('wave')); }
+  assert.deepEqual(count(false, 1), L, 'the same seed, the same actions'); assert.notDeepEqual(count(false, 2), L, 'another seed, other actions');
+  // through 64 bars in the stepper: the pose is pure in its inputs, an action never in the air, the arms at rest when gripping
+  const { out } = play(4 * 64, { hz: 30 });
+  const seen = new Set();
+  for (const f of out) {
+    seen.add(f.pose.kind); assert.ok(M.POSE_KINDS.includes(f.pose.kind), f.pose.kind);
+    assert.deepEqual(M.badgerPose({ b: f.b, act: f.badgerAct, w: 1, grip: Math.max(M.sstep(0, 0.2, f.rider.air), f.rider.transfer >= 0 ? M.sstep(0, 0.25, f.rider.transfer) * (1 - M.sstep(0.75, 1, f.rider.transfer)) : 0), seed: 1 }), f.pose);
+    if (f.rider.air > 0.2) { assert.equal(f.pose.kind, 'none', `an action in the air at bar ${(f.b / 4).toFixed(2)}`);
+      assert.deepEqual(f.pose.arms.map(a => a.map(x => +x.toFixed(9))), [[M.GRIP_ARM[0], M.GRIP_ARM[1]], [M.GRIP_ARM[0], -M.GRIP_ARM[1]]]); assert.equal(f.pose.nod, 0); }
+    if (f.pose.look > 0) assert.equal(f.badgerAct.kind, "wave", 'the head turns to the camera only to wave');
+  }
+  for (const k of ['wave', 'shake', 'pump', 'none']) assert.ok(seen.has(k), `no ${k} in 64 bars`);
+  // the wave goes back and forth once a bar (the user, 25 Dec), inside its slot
+  assert.ok(Math.abs(M.ACT.WAVE_RATE - 1 / 4) < 1e-12 && M.ACT.AT + M.ACT.WAVE <= M.ACT.SLOT, 'the wave: one back-and-forth a bar, ending inside its slot');
+  { const arm = ph => M.badgerPose({ b: 10 * M.ACT.SLOT + M.ACT.AT + ph, act: { kind: 'wave', slot: 10, side: 1 }, w: 0 }).arms[0][1];
+    let ups = 0, prev = 1; for (let ph = M.ACT.IN; ph < M.ACT.WAVE - M.ACT.OUT; ph += 0.01) { const d = Math.sign(arm(ph + 0.005) - arm(ph - 0.005)); if (prev > 0 && d < 0) ups++; if (d) prev = d; }
+    assert.equal(ups, 2, `${ups} back-and-forths in a wave`); }
+  // no beat: no jam (no nod, no sway, no pump), only the actions
+  for (let b = 0; b < 64; b += 0.1) { const p = M.badgerPose({ b, act: null, w: 0, grip: 0 }); assert.ok(p.nod === 0 && p.sway === 0 && p.pump === 0); }
+  // the pose moves smoothly: no angle moves more than 0.4 rad in a 60 Hz frame (the fist pump is the fastest: up in 0.3 beat)
+  const s = M.createStepper(); let prev = null, worst = 0;
+  for (let i = 0; i <= 64 * 4 * 30; i++) { const b = i / 30, F = s.step({ t: b / 2, beats: b, controls: { beatGain: 1 } });
+    const v = [...F.pose.arms.flat(), F.pose.nod, F.pose.sway, F.pose.look];
+    if (prev) worst = Math.max(worst, ...v.map((x, j) => Math.abs(x - prev[j]))); prev = v; }
+  assert.ok(worst < 0.4, `a pose angle jumped ${worst.toFixed(3)} in a frame`);
+});
+
+test('44 camera: the rider, its head and the nozzle (the flame, the brightest thing) stay in view: every frame at the default camera, the plume\'s tip at rest too and at a full kick no worse than before, and at the knob\'s ends no worse than the head before the rebuild (#601: at a take-off the nozzle came in across the lower edge, a rise of 0.33; plan 1 put the eye under the rider; the badger\'s head was cut at bar 38.3)', () => {
+  const half = M.FRAME_NOZZLE * 30 * Math.PI / 180;
+  // keepInView: a point already inside is left alone; one outside is brought to the cone's edge, at the aim's distance
+  const eye = [0, 0, 0], at = [0, 0, 2];
+  assert.deepEqual(M.keepInView(eye, at, [0, 0.2, 1], half), at);
+  const a2 = M.keepInView(eye, at, [0, 1, 0.2], half), ang = Math.acos(M.dot3(M.norm3(a2), M.norm3([0, 1, 0.2])));
+  assert.ok(Math.abs(ang - half) < 1e-6 && Math.abs(Math.hypot(...a2) - 2) < 1e-9, `${ang} ${half}`);
+  // capAim: an aim near the rider is left alone; one far off is brought within AIM_ANG of it, its distance kept
+  assert.deepEqual(M.capAim(eye, at, [0, 0.05, 3], M.AIM_ANG), at);
+  const c2 = M.capAim(eye, at, [0, 3, 0], M.AIM_ANG), ca = Math.acos(M.dot3(M.norm3(c2), [0, 1, 0]));
+  assert.ok(ca <= M.AIM_ANG + 1e-9 && Math.abs(Math.hypot(...c2) - 2) < 1e-9, `${ca}`);
+  // and one straight away from the rider (no way round: sin(th) is 0) is put on it, finite, its distance kept
+  const c3 = M.capAim(eye, at, [0, 0, -3], M.AIM_ANG);
+  assert.ok(c3.every(Number.isFinite) && dist(c3, [0, 0, -2]) < 1e-9, `${c3}`);
+  // frames out of view in 64 bars at 60 Hz, [the rider's centre, the nozzle, the head, the plume's tip at a full kick]:
+  // at most the count of the head before the rebuild (aacbd12, measured with the same code, headOf and flameTipOf),
+  // and the first three 0 at the default camera (aacbd12: the rider out 9 frames there, its head 43). Measured now:
+  // camera 0 glide 0 0/0/35/4962, glide 0.5 0/19/80/4512, glide 1 496/321/421/3464; camera 0.5 glide 0 0/0/0/33,
+  // glide 1 7/17/12/306; camera 1 glide 1 2/10/2/10; every other run 0 or nearly. The kick's tip is not 0 at the
+  // default camera: 38 frames (bars 32.16-32.17 and 38.28-38.57, up to 1.5 of the half view out; aacbd12 996), where
+  // the head and the tip span up to 71 deg and the view 61: the head wins, as the user asked. At rest the tip is in
+  const LIMIT = { '0,0': [0, 0, 367, 5262], '0,0,nodrop': [0, 0, 334, 5100], '0,0.5': [123, 190, 476, 4944], '0,0.5,nodrop': [165, 215, 456, 4732], '0,1': [643, 685, 1031, 3496], '0,1,nodrop': [640, 663, 1005, 3358],
+    '0.5,0': [0, 0, 0, 1118], '0.5,0,nodrop': [0, 0, 0, 891], '0.5,0.5': [0, 0, 0, 38], '0.5,0.5,nodrop': [0, 0, 0, 38], '0.5,1': [99, 296, 149, 875], '0.5,1,nodrop': [107, 296, 141, 805],
+    '1,0': [0, 0, 0, 0], '1,0,nodrop': [0, 0, 0, 0], '1,0.5': [0, 0, 0, 112], '1,0.5,nodrop': [12, 9, 16, 64], '1,1': [121, 120, 132, 120], '1,1,nodrop': [162, 157, 163, 159] };
+  for (const run of camRuns()) {
+    const k = `${run.camera},${run.glide}${run.drops.length ? '' : ',nodrop'}`, out = frameRun(run);
+    const got = [out.filter(f => f.riderOut).length, out.filter(f => f.nozzleOut).length, out.filter(f => f.headOut).length, out.filter(f => f.tipOut).length];
+    assert.ok(got.every((v, i) => v <= LIMIT[k][i]), `camera ${run.camera}, glide ${run.glide}${run.drops.length ? '' : ', no drops'}: out of view, the rider ${got[0]} frames, the nozzle ${got[1]}, the head ${got[2]}, the kick's tip ${got[3]} (at most ${LIMIT[k]})`);
+    if (run.camera === 0.5 && run.glide === 0.5) assert.equal(out.filter(f => f.restTipOut).length, 0, `the plume's tip at rest out of view at the default camera`);
+  }
+  // headOf is where the module draws the head (its centre, hp(0, 0.016, 0.114) on the neck joint): placed as the module
+  // places the rider (its nod, turn and crouch at rest),
+  // three's own transforms agree, the trick's roll and the bank included
+  const own = [], P = S.riderParts(x => (own.push(x), x)), st = M.createStepper(); let gap = 0;
+  for (let i = 0; i < 64 * 4 * 4; i++) { const b = i / 4, R = st.step({ t: b / 2, beats: b, controls: { beatGain: 1 } }).rider;
+    P.rider.position.set(...R.pos); P.rider.up.set(...R.up); P.rider.lookAt(R.pos[0] + R.T[0], R.pos[1] + R.T[1], R.pos[2] + R.T[2]);
+    P.roll.rotation.z = (R.roll || 0) + M.bankOf(R.rail, R.s) * (1 - R.air); P.rider.updateMatrixWorld(true);
+    const v = P.head.localToWorld(P.rider.position.clone().set(0, 0.016, 0.114).sub(P.head.position)); gap = Math.max(gap, dist([v.x, v.y, v.z], M.headOf(R))); }
+  for (const x of own) x.dispose && x.dispose();
+  assert.ok(gap < 1e-6, `headOf is ${gap} from the head drawn`);
 });
