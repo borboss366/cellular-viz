@@ -3,7 +3,7 @@
  "animations": 0,
  "blender": "5.3.1",
  "bones": [],
- "bytes": 3037668,
+ "bytes": 2866620,
  "materials": [
   "accent",
   "fur",
@@ -20,12 +20,12 @@
   }
  },
  "scripts": {
-  "tools/blender/44-badger/body.py": "849d137c7602f6c96ec1664fc41cbffdb2cb9bee170ea026151ea79897bc85f0",
+  "tools/blender/44-badger/body.py": "4c01d92759688974ab02ea831e1152b65e1ad9f0f9fedbba303f14165ebaa61d",
   "tools/blender/44-badger/build.py": "ec70ed27acf5bd468e898cf6de82af9859c31a7d87e68e570ac1760ee3041a42",
   "tools/blender/44-badger/common.py": "18efaad7b78a580d05bc5258c27763f325c8d3cd1eb266bfac4b49e71a3bb2c6",
   "tools/blender/44-badger/export.py": "a3f2aa507a89b6adae4bff1b8476b7a8877e6f24cd5aac5e307a2ae8f56b2c8d",
   "tools/blender/44-badger/rocket.py": "8bf2b3aa2b494063ee30cfd213f7b1fe0f0f5c2bbdb8b6c111b825445fa08779",
-  "tools/blender/44-badger/surfaces.py": "1f11fa886cc3e4f54e8d6cfc87c94ab5b5411a6347d5fc8a352389ad95044d74"
+  "tools/blender/44-badger/surfaces.py": "2573dbc75e22b74e70001b599d39235a18170f4a86a424892da774de35a9bd3b"
  },
  "shapeKeys": [
   "blink",
@@ -34,7 +34,7 @@
  ],
  "textures": [
   {
-   "bytes": 411845,
+   "bytes": 410090,
    "mime": "image/jpeg",
    "size": [
     1024,
@@ -42,7 +42,7 @@
    ]
   },
   {
-   "bytes": 324314,
+   "bytes": 328359,
    "mime": "image/png",
    "size": [
     512,
@@ -50,7 +50,7 @@
    ]
   },
   {
-   "bytes": 843894,
+   "bytes": 702641,
    "mime": "image/jpeg",
    "size": [
     2048,
@@ -58,6 +58,6 @@
    ]
   }
  ],
- "triangles": 26901,
- "vertices": 26429
+ "triangles": 26728,
+ "vertices": 25810
 }

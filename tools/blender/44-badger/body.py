@@ -37,25 +37,27 @@ LIGHT_TRIS = 10500   # the decimated body, before the tufts and the small parts 
 MB_K = 0.575
 # the blobs, in the rider's frame at build size: 'e' an ellipsoid (centre, half-sizes side/up/along), 'c' a capsule
 # (from, to, radius); right side and middle, the mirror modifier makes the left. The badger lies along the rocket's
-# top (the axis at y = 0, its radius 0.055), low and broad, its back below the head so the head shows over the
-# shoulders from behind; the forepaws reach down to the handles at the hull's sides, the hind feet grip lower; the tail
-# is raised, so it breaks the outline seen from behind.
-HEAD = (0.0, HEAD_AT['UP'], HEAD_AT['AHEAD'])
+# top (the axis at y = 0, its radius 0.055), crouched low and broad, its back below the head so the head shows over
+# the shoulders from behind; the forepaws reach down to the handles at the hull's sides, the hind feet grip lower; the
+# tail lies back along the rocket. The head is flat and wide with small ears (the user's look, 26 Dec): its centre,
+# and the `head` empty with it, 0.005 under HEAD_AT's UP and 0.002 ahead, within the measure's 0.01 (44's maths
+# unchanged).
+HEAD = (0.0, HEAD_AT['UP'] - 0.005, HEAD_AT['AHEAD'] + 0.002)
 BLOBS = {
-    'torso':   ('e', (0.0, 0.067, -0.016), (0.051, 0.032, 0.064)),
-    'chest':   ('e', (0.0, 0.069, 0.040), (0.040, 0.029, 0.040)),
-    'neck':    ('c', (0.0, 0.078, 0.062), (0.0, 0.092, 0.100), 0.022),
-    'head':    ('e', HEAD, (0.034, 0.028, 0.032)),
-    'snout':   ('c', (0.0, 0.097, 0.140), (0.0, 0.092, 0.168), 0.0135),
-    'nose':    ('e', (0.0, 0.092, 0.176), (0.0085, 0.0075, 0.007)),
-    'ear':     ('e', (0.027, 0.126, 0.112), (0.010, 0.010, 0.0045)),
-    'tail0':   ('c', (0.0, 0.082, -0.080), (0.0, 0.114, -0.106), 0.015),
-    'tail1':   ('c', (0.0, 0.114, -0.106), (0.0, 0.146, -0.118), 0.009),
-    'arm':     ('c', (0.032, 0.066, 0.058), (0.056, 0.050, 0.070), 0.016),
-    'forearm': ('c', (0.056, 0.050, 0.070), (0.064, 0.028, 0.092), 0.013),
+    'torso':   ('e', (0.0, 0.061, -0.018), (0.053, 0.026, 0.066)),
+    'chest':   ('e', (0.0, 0.063, 0.040), (0.042, 0.024, 0.040)),
+    'neck':    ('c', (0.0, 0.071, 0.062), (0.0, 0.088, 0.104), 0.020),
+    'head':    ('e', HEAD, (0.034, 0.021, 0.034)),
+    'snout':   ('c', (0.0, 0.093, 0.142), (0.0, 0.088, 0.169), 0.0125),
+    'nose':    ('e', (0.0, 0.088, 0.177), (0.008, 0.007, 0.0065)),
+    'ear':     ('e', (0.027, 0.111, 0.110), (0.0065, 0.0060, 0.0030)),
+    'tail0':   ('c', (0.0, 0.071, -0.082), (0.0, 0.080, -0.124), 0.013),
+    'tail1':   ('c', (0.0, 0.080, -0.124), (0.0, 0.086, -0.162), 0.008),
+    'arm':     ('c', (0.034, 0.058, 0.058), (0.057, 0.043, 0.072), 0.015),
+    'forearm': ('c', (0.057, 0.043, 0.072), (0.064, 0.026, 0.093), 0.012),
     'paw':     ('e', (0.067, 0.018, 0.103), (0.012, 0.008, 0.015)),
-    'thigh':   ('e', (0.036, 0.064, -0.050), (0.022, 0.024, 0.026)),
-    'shin':    ('c', (0.054, 0.050, -0.034), (0.066, 0.024, -0.056), 0.014),
+    'thigh':   ('e', (0.038, 0.056, -0.052), (0.022, 0.021, 0.026)),
+    'shin':    ('c', (0.054, 0.044, -0.036), (0.066, 0.022, -0.056), 0.013),
     'foot':    ('e', (0.068, 0.012, -0.042), (0.012, 0.008, 0.016)),
 }
 # the places the tufts, the claws and the shape keys are put from (the blobs' own points)
@@ -86,10 +88,10 @@ def metaballs(col):
     return ob
 
 
-EYE = (0.0185, 0.110, 0.146)          # the right eye's centre, before it is put on the surface
+EYE = (0.0185, 0.103, 0.148)          # the right eye's centre, before it is put on the surface
 EYE_R = 0.0052
-MOUTH = (0.0105, 0.084, 0.163)        # the right corner of the mouth
-CHEEK = (0.027, 0.094, 0.130)
+MOUTH = (0.0105, 0.080, 0.164)        # the right corner of the mouth
+CHEEK = (0.028, 0.089, 0.132)
 
 
 def sphere(col, name, centre, r, part, seg=16, rings=10):
@@ -270,8 +272,8 @@ def band_field_nodes(N, L, pos, nrm):
 
 
 BAND_NOISE_SCALE = 90.0
-BAND_UP, BAND_RAG, BAND_SOFT = 0.42, 0.55, 0.10
-BAND_SIDE = 0.040      # Blender |x|: the mantle stays on the back, off the legs and the lower flanks
+BAND_UP, BAND_RAG, BAND_SOFT = 0.40, 0.25, 0.06   # a broad, clean band (the user's look: it read as a bear)
+BAND_SIDE = 0.030      # Blender |x|: the mantle stays on the back, off the legs and the lower flanks
 BAND_FRONT = -0.150     # Blender y: the band stops ahead of the crown (rider frame z 0.150, behind the eyes)
 
 
@@ -316,10 +318,10 @@ def face(col, base):
         parts.append(sphere(col, f'eye_{"l" if sx > 0 else "r"}', c, EYE_R, 'eye'))
     # the teeth: two canines and four small incisors along the mouth's front, showing under the lip
     for sx in (1, -1):
-        b, n = on_surface(base, V(sx * 0.0085, 0.0835, 0.170), inset=0.0012)
+        b, n = on_surface(base, V(sx * 0.0085, 0.0795, 0.171), inset=0.0012)
         parts.append(cone(col, f'canine_{sx}', b, b + Vector((0, -0.0012, -0.0052)), 0.0019, 'tooth'))
         for k in (0.0022, 0.0055):
-            b, n = on_surface(base, V(sx * k, 0.0838, 0.1755), inset=0.0010)
+            b, n = on_surface(base, V(sx * k, 0.0798, 0.1765), inset=0.0010)
             parts.append(cone(col, f'incisor_{sx}_{k}', b, b + Vector((0, -0.0006, -0.0030)), 0.0011, 'tooth', verts=5))
     return parts
 

@@ -151,16 +151,19 @@ def fur_source(mat, strands=False):
     wave.inputs['Detail'].default_value = 3.0; wave.inputs['Detail Scale'].default_value = 2.0
     streak = nb.colour_ramp(wave.outputs['Fac'], [(0.1, 0.0), (0.55, 0.55), (0.9, 1.0)])
     clump = nb.noise(pos, 260.0, 2.0)
-    black = nb.mix((0.010, 0.0085, 0.008, 1), (0.026, 0.022, 0.019, 1), nb.math('MULTIPLY', streak, clump))
-    # its lightest at 0.9 of the band (linear): JPEG's ringing lifted the brightest texels to #bab7b0 at 1.0
-    grey = nb.mix(tuple(c * 0.56 for c in BAND_MAX) + (1,), tuple(c * 0.9 for c in BAND_MAX) + (1,), nb.math('MULTIPLY', streak, nb.ramp(clump, 0.3, 0.7, 0.6, 1.0)))
+    # as black as the code-built rider's fur (#0c0b0b), so the flanks frame the band at 60 px (lighter, they read brown
+    # under the amber rim)
+    black = nb.mix((0.0030, 0.0028, 0.0028, 1), (0.0075, 0.0068, 0.0066, 1), nb.math('MULTIPLY', streak, clump))
+    # the band's own colour, a cold light grey with only a little strand variation (the user's look, 26 Dec: the darker
+    # mantle read as a brown bear); between 0.93 and 0.97 of the band, as JPEG's ringing lifts the brightest texels
+    grey = nb.mix(tuple(c * 0.93 for c in BAND_MAX) + (1,), tuple(c * 0.97 for c in BAND_MAX) + (1,), nb.math('MULTIPLY', streak, nb.ramp(clump, 0.3, 0.7, 0.6, 1.0)))
     col = nb.mix(black, grey, band)
     # grey paws and feet, darker than the mantle
     paws = nb.math('MAXIMUM', nb.near(pos, V(*body.JOINTS['paw']), 0.018), nb.near(pos, V(*body.JOINTS['foot']), 0.017))
     col = nb.mix(col, tuple(c * 0.55 for c in BAND_MAX) + (1,), nb.math('MULTIPLY', paws, nb.ramp(streak, 0.0, 1.0, 0.75, 1.0)))
     rough = nb.mixf(0.82, 0.74, streak)
     # the wet nose
-    nose = nb.near(pos, V(0.0, 0.092, 0.181), 0.0105, mirror=False)
+    nose = nb.near(pos, V(0.0, 0.088, 0.182), 0.0100, mirror=False)
     col = nb.mix(col, (0.004, 0.004, 0.005, 1), nose); rough = nb.mixf(rough, 0.16, nose)
     # the parts: eye (near black, a highlight up and ahead, out to the side), tooth, claw
     is_eye = nb.ramp(part, 0.5, 0.6); is_tooth = nb.ramp(part, 1.5, 1.6); is_claw = nb.ramp(part, 2.5, 2.6)
@@ -198,17 +201,18 @@ def seams(nb, sep):
 def hull_source(mat):
     nb = Nodes(mat); pos = coords(nb)
     sep = nb.new('ShaderNodeSeparateXYZ'); nb.link(pos, sep.inputs[0])
-    wear = nb.ramp(nb.noise(pos, 70.0, 6.0, 0.65), 0.62, 0.70)           # paint worn through to the metal
+    # pale and plain at a distance (the user's look, 26 Dec): few worn patches, light seams, soot only at the nozzle
+    wear = nb.ramp(nb.noise(pos, 70.0, 6.0, 0.65), 0.72, 0.78)           # paint worn through to the metal
     # paint flakes: Voronoi cells, the ones nearest their seed points chipped off where the noise has worn the paint
     vor = nb.new('ShaderNodeTexVoronoi', feature='F1', distance='EUCLIDEAN'); nb.link(pos, vor.inputs['Vector']); vor.inputs['Scale'].default_value = 260.0
     chips = nb.math('MULTIPLY', nb.ramp(vor.outputs['Distance'], 0.22, 0.12), nb.ramp(nb.noise(pos, 40.0, 3.0), 0.5, 0.6))
     bare = nb.math('MAXIMUM', wear, chips, clamp=True)
-    paint = nb.mix((0.62, 0.58, 0.52, 1), (0.70, 0.66, 0.60, 1), nb.noise(pos, 30.0))
-    col = nb.mix(paint, (0.42, 0.42, 0.44, 1), bare)
-    soot = nb.math('MULTIPLY', nb.ramp(sep.outputs['Y'], 0.120, 0.198), nb.ramp(nb.noise(pos, 45.0, 4.0), 0.3, 0.6, 0.55, 1.0))
+    paint = nb.mix((0.80, 0.80, 0.78, 1), (0.84, 0.84, 0.82, 1), nb.noise(pos, 30.0))
+    col = nb.mix(paint, (0.58, 0.58, 0.60, 1), bare)
+    soot = nb.math('MULTIPLY', nb.ramp(sep.outputs['Y'], 0.160, 0.199), nb.ramp(nb.noise(pos, 45.0, 4.0), 0.3, 0.6, 0.55, 1.0))
     col = nb.mix(col, (0.035, 0.03, 0.028, 1), soot)
     sm = seams(nb, sep)
-    col = nb.mix(col, (0.18, 0.17, 0.16, 1), nb.math('MULTIPLY', sm, 0.8))
+    col = nb.mix(col, (0.45, 0.45, 0.44, 1), nb.math('MULTIPLY', sm, 0.5))
     rough = nb.mixf(nb.mixf(0.42, 0.34, bare), 0.75, soot)
     metal = nb.mixf(0.1, 0.75, bare)
     bump = nb.new('ShaderNodeBump'); bump.invert = True; bump.inputs['Strength'].default_value = 0.8; bump.inputs['Distance'].default_value = 0.0006
