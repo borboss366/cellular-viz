@@ -4,8 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { trackGL, targetComplete, floatTargets, makeTargets, fullScreenQuad, finalPass, compileGuard, FINAL_VS, HASH12, DITHER } from '../../../experiments/host/three-kit.js';
-import { HalfFloatType, UnsignedByteType, ShaderMaterial } from '../../../experiments/vendor/three.module.js';
+import { trackGL, targetComplete, floatTargets, makeTargets, fullScreenQuad, finalPass, compileGuard, applyCamera, FINAL_VS, HASH12, DITHER } from '../../../experiments/host/three-kit.js';
+import { HalfFloatType, UnsignedByteType, ShaderMaterial, PerspectiveCamera, Vector3 } from '../../../experiments/vendor/three.module.js';
 
 // a context whose create*/delete* live on its prototype, as a real WebGL2RenderingContext's do
 function protoGL() {
@@ -145,4 +145,16 @@ test('kit: `function trackGL` is written only in the kit (and, until it moves, 4
   const s1a = skill.slice(skill.indexOf('## 1a.'), skill.indexOf('## 2.'));
   assert.match(s1a, /experiments\/host\/three-kit\.js/, 'section 1a points at the kit');
   assert.match(s1a, /renderer\.resetState\(\)/, 'and says to reset three\'s state after raw WebGL calls');
+});
+
+test('kit applyCamera (#622): the eye, the look, the up and the field of view onto three\'s camera; a tall window widens the view, up to twice', () => {
+  const C = new PerspectiveCamera(50, 16 / 9, 0.01, 100), look = [0.6, 0.8, 0], up = [0, 0, 1];
+  applyCamera(C, { eye: [1, 2, 3], look, up, fov: 62 });
+  const d = C.getWorldDirection(new Vector3()), u = new Vector3(0, 1, 0).applyQuaternion(C.quaternion);
+  assert.deepEqual(C.position.toArray(), [1, 2, 3]); assert.ok(Math.hypot(d.x - 0.6, d.y - 0.8, d.z) < 1e-9, 'looks along the look');
+  assert.ok(Math.hypot(u.x, u.y, u.z - 1) < 1e-9, 'its up is the up'); assert.equal(C.fov, 62);
+  assert.ok(C.matrixWorld.elements.every(Number.isFinite) && Math.abs(C.projectionMatrix.elements[5] - 1 / Math.tan(31 * Math.PI / 180)) < 1e-9, 'the projection updated');
+  C.aspect = 0.5; applyCamera(C, { eye: [0, 0, 0], look, up, fov: 40 }); assert.equal(C.fov, 80);
+  C.aspect = 0.25; applyCamera(C, { eye: [0, 0, 0], look, up, fov: 40 }); assert.equal(C.fov, 80, 'twice at most');
+  C.aspect = 1; applyCamera(C, { eye: [0, 0, 0], look, up, fov: 40 }); assert.equal(C.fov, 40);
 });

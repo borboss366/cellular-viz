@@ -487,6 +487,6 @@ test('controls 2, the monitor: a blink for an action, on / off for a switch; the
 test('controls 2-3, the limits: host/ grows by host/map.js and host/values.js; clock.js by the button, step and faders messages', () => {
   const lines = read('../../../experiments/host/map.js').split('\n').length;
   assert.ok(lines <= 233, `host/map.js: ${lines} lines`);   // 230, and #575's switch route (3 lines)
-  assert.deepEqual(fs.readdirSync(new URL('../../../experiments/host/', import.meta.url)).sort(), ['adapters.js', 'controls.js', 'knobs.js', 'loop.js', 'map.js', 'options.js', 'qa.js', 'three-kit.js', 'values.js']);   // three-kit.js: #554
+  assert.deepEqual(fs.readdirSync(new URL('../../../experiments/host/', import.meta.url)).sort(), ['adapters.js', 'camera-kit.js', 'controls.js', 'knobs.js', 'loop.js', 'map.js', 'options.js', 'qa.js', 'three-kit.js', 'values.js']);   // three-kit.js: #554; camera-kit.js: #622
   assert.equal(read('../../../experiments/clock-tracker.js').length > 0, true);
 });
