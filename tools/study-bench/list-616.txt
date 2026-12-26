@@ -1,0 +1,31 @@
+# #616 stage 2: the 28 studies left after the user's strikes of 26 Dec (2 4 6 11 12 13 17 19 20 26 29 32 35 36 41 43 44).
+# Numbers and keys from stage 1's contact sheet. glsl-studies at fbd8580, MIT (c) 2026 Gokay Aydogan; each study's own
+# third-party credits are in the clone's credit.md. Only the keys are here, no shader text.
+1 liquids/02
+3 liquids/13
+5 liquids/15
+7 fluids/02
+8 fluids/03
+9 fluids/05
+10 fluids/06
+14 vfx_realistic/04
+15 vfx_animated/03
+16 astronomy/01
+18 growth/07
+21 fungi_marine/03
+22 collective/10
+23 microscopic/10
+24 coupled/01
+25 memory/01
+27 optics/06
+28 resonance/01
+30 resonance/03
+31 resonance/05
+33 resonance/10
+34 microscopic/02
+37 collective/04
+38 collective/11
+39 coupled/09
+40 food/05
+42 ceramics/01
+45 metals/04
