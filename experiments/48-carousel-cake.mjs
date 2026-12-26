@@ -334,8 +334,6 @@ void main() {
   gl_FragColor.rgb = max(gl_FragColor.rgb + (hash12(gl_FragCoord.xy + fract(uFrame * 0.618) * 97.0) - 0.5) / 255.0, 0.0);
 }`;
 
-// ---------------------------------------------------------------- GL object tracker for leak-free dispose
-
 // ---------------------------------------------------------------- scene factory
 export function createScene() {
   let gl = null, R3 = null, W = 0, H_ = 0, scale = 0.5, target = null, glow = [], targetScale = 0;
