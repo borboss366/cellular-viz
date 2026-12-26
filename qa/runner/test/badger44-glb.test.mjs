@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import * as M from '../../../experiments/44-skate-park-three-math.mjs';
 
@@ -66,6 +67,38 @@ function morphDeltas(acc) {
   const val = read(a.sparse.values.bufferView, a.sparse.values.byteOffset, a.sparse.count, 3, 5126);
   return idx.map((i, k) => [i, val[k]]);
 }
+// an 8-bit RGB(A) PNG decoded (the packed map): { w, h, ch, px }
+function decodePng(b) {
+  assert.equal(b.readUInt32BE(0), 0x89504e47, 'a PNG');
+  let i = 8, w, h, ch, idat = [];
+  while (i < b.length) {
+    const len = b.readUInt32BE(i), type = b.toString('latin1', i + 4, i + 8), d = b.subarray(i + 8, i + 8 + len);
+    if (type === 'IHDR') { w = d.readUInt32BE(0); h = d.readUInt32BE(4); assert.equal(d[8], 8, '8 bits a channel'); ch = { 2: 3, 6: 4 }[d[9]]; assert.ok(ch, 'RGB or RGBA'); }
+    if (type === 'IDAT') idat.push(d);
+    i += 12 + len;
+  }
+  const raw = zlib.inflateSync(Buffer.concat(idat)), row = w * ch, px = Buffer.alloc(row * h);
+  for (let y = 0; y < h; y++) {
+    const f = raw[y * (row + 1)], src = raw.subarray(y * (row + 1) + 1, (y + 1) * (row + 1)), o = y * row;
+    for (let x = 0; x < row; x++) {
+      const a = x >= ch ? px[o + x - ch] : 0, up = y ? px[o - row + x] : 0, c = x >= ch && y ? px[o - row + x - ch] : 0;
+      const p = a + up - c, pa = Math.abs(p - a), pb = Math.abs(p - up), pc = Math.abs(p - c);
+      px[o + x] = (src[x] + [0, a, up, (a + up) >> 1, pa <= pb && pa <= pc ? a : pb <= pc ? up : c][f]) & 255;
+    }
+  }
+  return { w, h, ch, px };
+}
+function floats(acc, comps) {
+  const a = G.accessors[acc], v = G.bufferViews[a.bufferView], stride = v.byteStride || 4 * comps, off = (v.byteOffset || 0) + (a.byteOffset || 0), out = [];
+  assert.equal(a.componentType, 5126);
+  for (let i = 0; i < a.count; i++) { const r = []; for (let c = 0; c < comps; c++) r.push(bin.readFloatLE(off + i * stride + c * 4)); out.push(r); }
+  return out;
+}
+function indices(acc) {
+  const a = G.accessors[acc], v = G.bufferViews[a.bufferView], off = (v.byteOffset || 0) + (a.byteOffset || 0);
+  const size = { 5125: 4, 5123: 2, 5121: 1 }[a.componentType], get = { 5125: o => bin.readUInt32LE(o), 5123: o => bin.readUInt16LE(o), 5121: o => bin.readUInt8(o) }[a.componentType];
+  return Array.from({ length: a.count }, (_, i) => get(off + i * size));
+}
 const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a.toFixed(4)} against ${b.toFixed(4)} (within ${tol})`);
 
 test('44 badger glb: the json beside it says what the file is (size, counts, nodes, materials, textures, shape keys, bones, actions)', () => {
@@ -73,7 +106,7 @@ test('44 badger glb: the json beside it says what the file is (size, counts, nod
   assert.equal(META.meshes, G.meshes.length);
   assert.equal(META.vertices, prims.reduce((s, p) => s + G.accessors[p.attributes.POSITION].count, 0), 'the vertex count');
   assert.equal(META.triangles, prims.reduce((s, p) => s + G.accessors[p.indices].count / 3, 0), 'the triangle count');
-  assert.ok(prims.every(p => (p.mode ?? 4) === 4 && p.attributes.NORMAL !== undefined), 'triangles with normals');
+  assert.ok(prims.every(p => (p.mode ?? 4) === 4 && p.attributes.NORMAL !== undefined && p.attributes.TANGENT !== undefined), 'triangles with normals and tangents');
   assert.deepEqual(META.materials, G.materials.map(m => m.name).sort());
   const tree = i => Object.fromEntries((G.nodes[i].children || []).map(c => [G.nodes[c].name, tree(c)]));
   assert.deepEqual(Object.fromEntries(G.scenes[G.scene ?? 0].nodes.map(i => [G.nodes[i].name, tree(i)])), META.nodes, 'the nodes');
@@ -133,6 +166,24 @@ test('44 badger glb: what the brief asks of the file: one root under roll at bui
     assert.ok(fromHead < 0.065, `${names[i]}: only the head's vertices move (the farthest ${fromHead.toFixed(3)} from HEAD_AT)`);
   });
   assert.equal((G.animations || []).length, 0, 'no movement in stage 1');
+  // nothing on the badger glows (the brief): no emissive factor or map on any material
+  for (const m of G.materials) assert.ok(!m.emissiveTexture && !(m.emissiveFactor || [0, 0, 0]).some(v => v > 0), `${m.name}: no emission`);
+});
+
+test('44 badger glb: the packed map at the fur\'s texels: not metal, not glossy (review 2: one object\'s bake margin painted the rocket\'s metal onto the fur)', () => {
+  const fur = G.materials.find(m => m.name === 'fur'), t = G.textures[fur.pbrMetallicRoughness.metallicRoughnessTexture.index];
+  const im = G.images[t.source], v = G.bufferViews[im.bufferView];
+  const { w, h, ch, px } = decodePng(bin.subarray(v.byteOffset || 0, (v.byteOffset || 0) + v.byteLength));
+  const prim = primOf('badger', 'fur'), uv = floats(prim.attributes.TEXCOORD_0, 2), ix = indices(prim.indices);
+  let metal = 0, glossy = 0, n = 0;
+  for (let k = 0; k < ix.length; k += 3) {
+    // each triangle's centre, the texel there (glTF's UV origin is the image's top left)
+    const u = (uv[ix[k]][0] + uv[ix[k + 1]][0] + uv[ix[k + 2]][0]) / 3, vv = (uv[ix[k]][1] + uv[ix[k + 1]][1] + uv[ix[k + 2]][1]) / 3;
+    const x = Math.min(w - 1, Math.max(0, Math.floor(u * w))), y = Math.min(h - 1, Math.max(0, Math.floor(vv * h))), o = (y * w + x) * ch;
+    n++; if (px[o + 2] > 0.1 * 255) metal++; if (px[o + 1] < 0.1 * 255) glossy++;
+  }
+  assert.ok(metal / n < 0.002, `fur triangles reading metal over 0.1: ${metal} of ${n}`);
+  assert.ok(glossy / n < 0.002, `fur triangles reading roughness under 0.1: ${glossy} of ${n}`);
 });
 
 test('44 badger glb: the head at HEAD_AT, the rocket\'s axis, length and nozzle at ROCKET and nozzleOf (44\'s maths)', () => {

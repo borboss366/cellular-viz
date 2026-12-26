@@ -28,6 +28,7 @@ import body
 
 TEX = 2048          # the colour map
 TEX_DATA = 1024     # the normal map (the file's 4 MB: at 2048 all three came to 3.7 MB of JPEG)
+PACK_MARGIN = 0.010  # the gap between UV islands (a share of the atlas): 5 px at 512, 20 px at 2048
 TEX_ORM = 512       # the packed map, a PNG (no JPEG bleed between its channels): at 1024 it was 1.46 MB, the file 4.63 MB
 MATS = ['fur', 'hull', 'accent', 'metal', 'port']
 
@@ -179,7 +180,7 @@ def fur_source(mat, strands=False):
     principled(nb, col, rough, 0.0, normal)
 
 
-def seams(nb, pos, sep):
+def seams(nb, sep):
     """1 on the hull's panel seams: rings at the rivets, four lines along the axis"""
     from rocket import SEAMS
     acc = None
@@ -206,7 +207,7 @@ def hull_source(mat):
     col = nb.mix(paint, (0.42, 0.42, 0.44, 1), bare)
     soot = nb.math('MULTIPLY', nb.ramp(sep.outputs['Y'], 0.120, 0.198), nb.ramp(nb.noise(pos, 45.0, 4.0), 0.3, 0.6, 0.55, 1.0))
     col = nb.mix(col, (0.035, 0.03, 0.028, 1), soot)
-    sm = seams(nb, pos, sep)
+    sm = seams(nb, sep)
     col = nb.mix(col, (0.18, 0.17, 0.16, 1), nb.math('MULTIPLY', sm, 0.8))
     rough = nb.mixf(nb.mixf(0.42, 0.34, bare), 0.75, soot)
     metal = nb.mixf(0.1, 0.75, bare)
@@ -262,7 +263,7 @@ def unwrap(objs):
     activate(objs[0])
     for o in objs[1:]: o.select_set(True)
     bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.select_all(action='SELECT')
-    bpy.ops.uv.pack_islands(margin=0.003, rotate=True)
+    bpy.ops.uv.pack_islands(margin=PACK_MARGIN, rotate=True)
     bpy.ops.object.mode_set(mode='OBJECT')
 
 
@@ -283,11 +284,17 @@ def target(mat, im):
     nt.nodes.active = n
 
 
+def bake_margin(im):
+    """the bake's margin in pixels: under half the gap pack_islands leaves at this image's size, so one object's margin
+    never paints over another's islands (review 2: 8 px at 512 put the rocket's metal on 10 % of the badger's texels)"""
+    return max(1, int(PACK_MARGIN * im.size[0] * 0.4))
+
+
 def bake(kind, objs, im, mats, **kw):
     for m in mats: target(m, im)
     activate(objs[0])
     for o in objs[1:]: o.select_set(True)
-    bpy.ops.object.bake(type=kind, margin=8, use_clear=False, **kw)
+    bpy.ops.object.bake(type=kind, margin=bake_margin(im), use_clear=False, **kw)
 
 
 def pixels(im):
@@ -321,7 +328,6 @@ def final_material(mat, col, orm, nrm):
 def run():
     sc = bpy.context.scene
     sc.render.engine = 'CYCLES'; sc.cycles.device = 'CPU'; sc.cycles.samples = 64
-    sc.render.bake.margin = 8
     if sc.world is None: sc.world = bpy.data.worlds.new('world')
     lo, rk, det = bpy.data.objects['badger'], bpy.data.objects['rocket'], bpy.data.objects['badger_detail']
     mats = {m: fresh_material(m) for m in MATS}
@@ -356,7 +362,7 @@ def run():
     det.hide_render = False
     target(mats['fur'], nrm)
     activate(lo); det.select_set(True); lo.select_set(True); bpy.context.view_layer.objects.active = lo
-    bpy.ops.object.bake(type='NORMAL', margin=8, use_clear=False, use_selected_to_active=True, cage_extrusion=0.0025,
+    bpy.ops.object.bake(type='NORMAL', margin=bake_margin(nrm), use_clear=False, use_selected_to_active=True, cage_extrusion=0.0025,
                         max_ray_distance=0.006, normal_space='TANGENT')
     det.hide_render = True; det.hide_viewport = True
     # pack occlusion (softened: folds to about 0.4), roughness and metal into one image, glTF's order
