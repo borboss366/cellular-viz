@@ -126,12 +126,11 @@ test('44 time, not frames: 60 and 120 Hz give the same ride, every frame of bars
       assert.equal(x.b, y.b);
       assert.ok(dist(x.rider.pos, y.rider.pos) < 1e-9, `camera ${camera}: rider apart at bar ${x.bars}`);
       for (const j of [0, 50, 200, 255]) assert.ok(dist(x.trail[j].p, y.trail[j].p) < 1e-9, 'the trail is pure in the beats');
-      // judged as it shows on screen: the gap against the eye's distance from the rider (at the worst frame of camera 1
-      // the eye is 2.70 from the rider, where its 0.048 is about one degree), and never more than 0.02 near
-      // a cut, the eye jumping in one frame (at camera 1, 5 in 64 bars, on main too: the lift's short arm switching),
-      // lands on the first frame after its moment, so the two rates take it a frame apart: those frames are not compared
-      const cut = i > 0 && (dist(x.cam.eye, a[i - 1].cam.eye) > 0.5 || dist(y.cam.eye, b[2 * i - 2].cam.eye) > 0.5);
-      const d = cut ? 0 : dist(x.cam.eye, y.cam.eye) / Math.max(1, dist(x.cam.eye, x.rider.pos)); if (d > worst) { worst = d; at = x.bars; }
+      // judged as it shows on screen: the gap against the eye's distance from the rider, never more than 0.02, every
+      // frame, the cuts included (at camera 1 the glass takes the arm and gives it back: the eye jumps 3.6-3.8 units at
+      // bars 25.09 and 25.20; a jump of the target inside a frame is placed at its moment, so both rates cut on the
+      // same frame. Review 3: smeared over each rate's own frame, the lags parted and the cut at 25.19 fell a frame apart)
+      const d = dist(x.cam.eye, y.cam.eye) / Math.max(1, dist(x.cam.eye, x.rider.pos)); if (d > worst) { worst = d; at = x.bars; }
       assert.ok(M.dot3(x.cam.look, y.cam.look) > Math.cos(3 * Math.PI / 180), `camera ${camera}: looks apart at bar ${x.bars}`);
     }
     assert.ok(worst < 0.02, `camera ${camera}: eyes ${worst.toFixed(4)} apart (per unit from the rider) at bar ${at.toFixed(2)}`);
@@ -443,20 +442,21 @@ function frameRunOf({ camera, glide, drops }, hz) {
   for (let i = 0; i <= 64 * 4 * hz / 2; i++) { const song = i / (hz / 2); let jumped = false;
     if (di < drops.length && song + shift >= drops[di]) { const b = song + shift; shift += nextDrop44(b) - b; di++; jumped = true; }
     const b = song + shift, F = s.step({ t: song / 2, beats: b, controls: { beatGain: 1, camera, glide } });
-    const look = M.norm3(F.cam.look); out.push({ b, jumped, look, up: unroll44(M.norm3(F.cam.up), look, F.rider.roll || 0), riderOut: inView44(F, F.rider.pos) > 1, nozzleOut: inView44(F, M.nozzleOf(F.rider)) > 1, headOut: inView44(F, M.headOf(F.rider)) > 1 }); }
+    const look = M.norm3(F.cam.look); out.push({ b, jumped, look, up: unroll44(M.norm3(F.cam.up), look, F.rider.roll || 0), riderOut: inView44(F, F.rider.pos) > 1, nozzleOut: inView44(F, M.nozzleOf(F.rider)) > 1, headOut: inView44(F, M.headOf(F.rider)) > 1, tipOut: inView44(F, M.flameTipOf(F.rider)) > 1, restTipOut: inView44(F, M.flameTipOf(F.rider, 1)) > 1 }); }
   return out;
 }
 
 test('44 camera: never near straight up or down, a level horizon in every frame, the up and the look turning at most ROLL_MAX and TURN_MAX, at every camera and glide end, with and without the forceDrops (#601: main and review 1\'s fix rolled up to 180 deg where the look passed near straight down)', () => {
-  // pitch: held under PITCH_MAX; a rail clearance, the last and hard rule, can lift the eye a few degrees past it (66 at
-  // camera 0, glide 1), so the test asks for 70: well clear of straight up or down. tilt: the up against the level up (world up off the look), the trick's own roll taken out; the
+  // pitch: the look's own, held under PITCH_MAX (60) as the last step after the clearance and the framing, and the
+  // tripod turn keeps it between two looks under it (the eye's elevation round the rider may pass 60: the clearance
+  // comes after its hold, 87 at camera 0, glide 1; the look is what tips the horizon over). tilt: the up against the level up (world up off the look), the trick's own roll taken out; the
   // reference leans a quarter toward the rider's up (the approved "the camera hardly rolls"), so not 0: main reaches 38
   // at the default camera and 176 at camera 0, review 1's fix 180
-  const PITCH = 70 * Math.PI / 180, TILT = 40 * Math.PI / 180, dt = 1 / 60;
+  const PITCH = M.PITCH_MAX, TILT = 40 * Math.PI / 180, dt = 1 / 60;
   for (const run of camRuns()) {
     const tag = `camera ${run.camera}, glide ${run.glide}${run.drops.length ? '' : ', no drops'}`, out = frameRun(run);
     for (let i = 0; i < out.length; i++) { const f = out[i], p = Math.asin(Math.min(1, Math.abs(f.look[2])));
-      assert.ok(p <= PITCH, `${tag}: the look ${(p * 180 / Math.PI).toFixed(1)} deg from level at beat ${f.b.toFixed(2)}`);
+      assert.ok(p <= PITCH + 1e-9, `${tag}: the look ${(p * 180 / Math.PI).toFixed(1)} deg from level at beat ${f.b.toFixed(2)}`);
       const zp = M.norm3(M.sub3([0, 0, 1], M.mul3(f.look, f.look[2]))), t = ang44(f.up, zp);
       assert.ok(t <= TILT, `${tag}: the horizon tilted ${(t * 180 / Math.PI).toFixed(1)} deg at beat ${f.b.toFixed(2)}`);
       if (i && !f.jumped) { const g = out[i - 1], c = M.norm3(M.carry(g.up, g.look, f.look));
@@ -466,8 +466,8 @@ test('44 camera: never near straight up or down, a level horizon in every frame,
   }
 });
 
-test('44 camera: 60 and 120 Hz give the same look and up, every frame of 64 bars at each camera, and at the glide ends', () => {
-  for (const run of camRuns().filter(r => !r.drops.length && (r.glide === 0.5 || r.camera === 0.5))) {
+test('44 camera: 60 and 120 Hz give the same look and up, every frame of 64 bars at every camera and glide (the ends and the middle)', () => {
+  for (const run of camRuns().filter(r => !r.drops.length)) {
     const a = frameRun(run, 60), b = frameRun(run, 120); let wl = 0, wu = 0, at = 0;
     for (let i = 0; i < a.length; i++) { const x = a[i], y = b[2 * i]; assert.ok(Math.abs(x.b - y.b) < 1e-9);
       const l = ang44(x.look, y.look), u = ang44(x.up, y.up); if (l > wl) { wl = l; at = x.b; } if (u > wu) wu = u; }
@@ -521,7 +521,7 @@ test('44 badger actions: seeded, one a 2-bar slot, never two waves in a row, mor
   assert.ok(worst < 0.4, `a pose angle jumped ${worst.toFixed(3)} in a frame`);
 });
 
-test('44 camera: the rider, its head and the nozzle (the flame, the brightest thing) stay in view: every frame at the default camera, and at the knob\'s ends no worse than the head before the rebuild (#601: at a take-off the nozzle came in across the lower edge, a rise of 0.33; plan 1 put the eye under the rider; the badger\'s head was cut at bar 38.3)', () => {
+test('44 camera: the rider, its head and the nozzle (the flame, the brightest thing) stay in view: every frame at the default camera, the plume\'s tip at rest too and at a full kick no worse than before, and at the knob\'s ends no worse than the head before the rebuild (#601: at a take-off the nozzle came in across the lower edge, a rise of 0.33; plan 1 put the eye under the rider; the badger\'s head was cut at bar 38.3)', () => {
   const half = M.FRAME_NOZZLE * 30 * Math.PI / 180;
   // keepInView: a point already inside is left alone; one outside is brought to the cone's edge, at the aim's distance
   const eye = [0, 0, 0], at = [0, 0, 2];
@@ -532,17 +532,24 @@ test('44 camera: the rider, its head and the nozzle (the flame, the brightest th
   assert.deepEqual(M.capAim(eye, at, [0, 0.05, 3], M.AIM_ANG), at);
   const c2 = M.capAim(eye, at, [0, 3, 0], M.AIM_ANG), ca = Math.acos(M.dot3(M.norm3(c2), [0, 1, 0]));
   assert.ok(ca <= M.AIM_ANG + 1e-9 && Math.abs(Math.hypot(...c2) - 2) < 1e-9, `${ca}`);
-  // frames out of view in 64 bars at 60 Hz, [the rider's centre, the nozzle, the head]: at most the count of the head
-  // before the rebuild (aacbd12, measured with the same code and headOf), and 0 at the default camera (aacbd12: the
-  // rider out 9 frames there, its head 43). Measured now: camera 0 glide 0 0/0/35, glide 0.5 0/19/80, glide 1
-  // 496/321/421; camera 0.5 glide 1 7/17/12; camera 1 glide 1 2/10/2; every other run 0 or nearly
-  const LIMIT = { '0,0': [0, 0, 367], '0,0,nodrop': [0, 0, 334], '0,0.5': [123, 190, 476], '0,0.5,nodrop': [165, 215, 456], '0,1': [643, 685, 1031], '0,1,nodrop': [640, 663, 1005],
-    '0.5,0': [0, 0, 0], '0.5,0,nodrop': [0, 0, 0], '0.5,0.5': [0, 0, 0], '0.5,0.5,nodrop': [0, 0, 0], '0.5,1': [99, 296, 149], '0.5,1,nodrop': [107, 296, 141],
-    '1,0': [0, 0, 0], '1,0,nodrop': [0, 0, 0], '1,0.5': [0, 0, 0], '1,0.5,nodrop': [12, 9, 16], '1,1': [121, 120, 132], '1,1,nodrop': [162, 157, 163] };
+  // and one straight away from the rider (no way round: sin(th) is 0) is put on it, finite, its distance kept
+  const c3 = M.capAim(eye, at, [0, 0, -3], M.AIM_ANG);
+  assert.ok(c3.every(Number.isFinite) && dist(c3, [0, 0, -2]) < 1e-9, `${c3}`);
+  // frames out of view in 64 bars at 60 Hz, [the rider's centre, the nozzle, the head, the plume's tip at a full kick]:
+  // at most the count of the head before the rebuild (aacbd12, measured with the same code, headOf and flameTipOf),
+  // and the first three 0 at the default camera (aacbd12: the rider out 9 frames there, its head 43). Measured now:
+  // camera 0 glide 0 0/0/35/4962, glide 0.5 0/19/80/4512, glide 1 496/321/421/3464; camera 0.5 glide 0 0/0/0/33,
+  // glide 1 7/17/12/306; camera 1 glide 1 2/10/2/10; every other run 0 or nearly. The kick's tip is not 0 at the
+  // default camera: 38 frames (bars 32.16-32.17 and 38.28-38.57, up to 1.5 of the half view out; aacbd12 996), where
+  // the head and the tip span up to 71 deg and the view 61: the head wins, as the user asked. At rest the tip is in
+  const LIMIT = { '0,0': [0, 0, 367, 5262], '0,0,nodrop': [0, 0, 334, 5100], '0,0.5': [123, 190, 476, 4944], '0,0.5,nodrop': [165, 215, 456, 4732], '0,1': [643, 685, 1031, 3496], '0,1,nodrop': [640, 663, 1005, 3358],
+    '0.5,0': [0, 0, 0, 1118], '0.5,0,nodrop': [0, 0, 0, 891], '0.5,0.5': [0, 0, 0, 38], '0.5,0.5,nodrop': [0, 0, 0, 38], '0.5,1': [99, 296, 149, 875], '0.5,1,nodrop': [107, 296, 141, 805],
+    '1,0': [0, 0, 0, 0], '1,0,nodrop': [0, 0, 0, 0], '1,0.5': [0, 0, 0, 112], '1,0.5,nodrop': [12, 9, 16, 64], '1,1': [121, 120, 132, 120], '1,1,nodrop': [162, 157, 163, 159] };
   for (const run of camRuns()) {
     const k = `${run.camera},${run.glide}${run.drops.length ? '' : ',nodrop'}`, out = frameRun(run);
-    const got = [out.filter(f => f.riderOut).length, out.filter(f => f.nozzleOut).length, out.filter(f => f.headOut).length];
-    assert.ok(got.every((v, i) => v <= LIMIT[k][i]), `camera ${run.camera}, glide ${run.glide}${run.drops.length ? '' : ', no drops'}: out of view, the rider ${got[0]} frames, the nozzle ${got[1]}, the head ${got[2]} (at most ${LIMIT[k]})`);
+    const got = [out.filter(f => f.riderOut).length, out.filter(f => f.nozzleOut).length, out.filter(f => f.headOut).length, out.filter(f => f.tipOut).length];
+    assert.ok(got.every((v, i) => v <= LIMIT[k][i]), `camera ${run.camera}, glide ${run.glide}${run.drops.length ? '' : ', no drops'}: out of view, the rider ${got[0]} frames, the nozzle ${got[1]}, the head ${got[2]}, the kick's tip ${got[3]} (at most ${LIMIT[k]})`);
+    if (run.camera === 0.5 && run.glide === 0.5) assert.equal(out.filter(f => f.restTipOut).length, 0, `the plume's tip at rest out of view at the default camera`);
   }
   // headOf is where the module draws the head (its centre, hp(0, 0.016, 0.114) on the neck joint): placed as the module
   // places the rider (its nod, turn and crouch at rest),

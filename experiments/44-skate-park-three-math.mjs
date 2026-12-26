@@ -33,6 +33,7 @@ export const cometEnv = a => COMET_K * cometSlow(a);
 export const kickEnv = a => KICK_K * kickSlow(a);
 export const oldEnvs = { comet: cometOld, kick: cometOld };   // for the test: the peaks before
 const sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const dist3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const add3 = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const mul3 = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
 const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -224,6 +225,9 @@ export const AZ_STEEP = 60 * Math.PI / 180, AZ_GRID = 240;
 // climbed from 15 to 49 deg over the rider in 0.3 s, the aim moved at 138 deg/s, past what the look can follow, and
 // the badger's head left the frame (bar 7.0, 43 frames at the default camera)
 export const EL_MAX = 60 * Math.PI / 180;
+// a frame whose eye target moves more than JUMP_LOOK is halved to look for a jump inside it; one still JUMP_MIN after
+// 14 halvings (a frame's motion is then 1/16384 of itself, under 0.001) is a jump
+export const JUMP_LOOK = 0.3, JUMP_MIN = 0.2;
 // the share of the half view (vertical, the narrower) the nozzle is kept within
 export const FRAME_NOZZLE = 0.8;
 // an elevation held softly under PITCH_MAX: unchanged to PITCH_MAX - PITCH_SOFT, then easing toward PITCH_MAX
@@ -305,11 +309,11 @@ export function flameTipOf(R0, len = FLAME_FRAME_LEN) {
 // the badger's head, as the module places it: astride the hull (its seat Rh + 0.03 over the axis, 0.01 ahead), the
 // head's centre 0.016 over the seat and 0.114 ahead in the badger's frame, in the rocket's frame tilted nose up and rolled about its axis (the trick's
 // roll and the bank into a bend); the nod and the turn to the camera left out (a few millimetres)
-export const HEAD_AT = [ROCKET.RADIUS + 0.046, 0.124];   // [up, ahead] from the axis, at build size
+export const HEAD_AT = { UP: ROCKET.RADIUS + 0.046, AHEAD: 0.124 };   // from the rocket's axis, at build size
 export function headOf(R0) {
   const a = riderAxes(R0), centre = add3(R0.pos, mul3(a.u0, ROCKET.AXIS_H * RIDER_SCALE));
   const phi = (R0.roll || 0) + bankOf(R0.rail, R0.s) * (1 - (R0.air || 0)), uR = sub3(mul3(a.u, Math.cos(phi)), mul3(a.x, Math.sin(phi)));
-  return add3(centre, mul3(add3(mul3(a.f, HEAD_AT[1]), mul3(uR, HEAD_AT[0])), RIDER_SCALE));
+  return add3(centre, mul3(add3(mul3(a.f, HEAD_AT.AHEAD), mul3(uR, HEAD_AT.UP)), RIDER_SCALE));
 }
 // the whole flame and the badger's head kept in view (#601, the user's word): the nozzle, the head and the plume's tip
 // within half (radians) of the aim, so the brightest thing stays off the frame's edges and corners (the plume's tip
@@ -331,6 +335,8 @@ export function capAim(eye, at, pos, ang) {
   const ua = mul3(a, 1 / La), ur = mul3(r, 1 / Lr), th = Math.acos(Math.max(-1, Math.min(1, dot3(ua, ur))));
   const soft = ang / 3, knee = ang - soft;   // eased in over the last third, so the look gets no kick where it engages
   if (th <= knee) return at;
+  // an aim straight away from the rider has no way round to it: it is put on the rider, as turn does past halfway
+  if (Math.sin(th) < 1e-4) return add3(eye, mul3(ur, La));
   const t2 = knee + soft * Math.tanh((th - knee) / soft);
   const k = Math.sin(th - t2) / Math.sin(th), j = Math.sin(t2) / Math.sin(th);   // slerp from the rider toward the aim
   return add3(eye, mul3(add3(mul3(ur, k), mul3(ua, j)), La));
@@ -428,7 +434,7 @@ export function createStepper() {
   function reset(seed = st ? st.seed : 1, { keep = false } = {}) {
     const hold = keep && st.hold, last = keep ? st.log[st.log.length - 1] : { off: 0, held: null };
     st = { seed: Math.max(1, Math.round(+seed) || 1), prevB: null, lastT: null, hold, log: [{ bar: -Infinity, off: last.off, held: last.held }],
-      skip: -1, asks: [], packets: [], cam: null, look: null, cu: null, acts: null, kicks: 0, kicksFromEnergy: 0, ePrev: 0, eAt: -1e9, act: 0, pending: [] };
+      skip: -1, asks: [], packets: [], cam: null, look: null, acts: null, kicks: 0, kicksFromEnergy: 0, ePrev: 0, eAt: -1e9, act: 0, pending: [] };
   }
   reset(1);
   const rails = new Map();
@@ -624,15 +630,20 @@ export function createStepper() {
       }
       return st.need.get(j);
     };
-    let short = 0, lift = 0;
-    for (let j = Math.ceil((b - LIFT_W) * LIFT_GRID); j <= Math.floor((b + LIFT_W) * LIFT_GRID); j++) {
-      const v = gridOf(j), wgt = 1 - Math.abs(b - j / LIFT_GRID) / LIFT_W;
-      short = Math.max(short, v.short * wgt); lift = Math.max(lift, v.need * wgt);
-    }
+    const liftAt = bb => { let short = 0, lift = 0;
+      for (let j = Math.ceil((bb - LIFT_W) * LIFT_GRID); j <= Math.floor((bb + LIFT_W) * LIFT_GRID); j++) {
+        const v = gridOf(j), wgt = 1 - Math.abs(bb - j / LIFT_GRID) / LIFT_W;
+        short = Math.max(short, v.short * wgt); lift = Math.max(lift, v.need * wgt);
+      }
+      return { short, lift }; };
+    // the eye it wants before its heading and elevation are held: a pure function of the beats
+    const rawEye = (bb, G = aimAt(bb, glide, camD, camH)) => { const l = liftAt(bb); return G.build(l.short).at(l.lift); };
+    const { short, lift } = liftAt(b);
     // the eye's offset from the rider, its elevation held (holdPitch) and its heading round the rider turning at most
     // AZ_STEEP where held (TURN_MAX where level), its elevation changing at most EL_MAX: time-based, kept in st.eyeAz
     // and st.eyeEl
     let eyeT = A.build(short).at(lift);
+    const eyeR = eyeT;
     { const o = sub3(eyeT, pos), L = Math.hypot(...o), hl = Math.hypot(o[0], o[1]);
       if (L > 1e-9 && hl > 1e-9) {
         const el = Math.asin(Math.max(-1, Math.min(1, o[2] / L))), az = Math.atan2(o[1], o[0]), w = sstep(PITCH_MAX - PITCH_SOFT, PITCH_MAX, Math.abs(el));
@@ -657,11 +668,25 @@ export function createStepper() {
     const atT = keepFlame(eyeT, A.atT, R0, FRAME_NOZZLE * fovOf(zoom) * Math.PI / 360);
     // the lag, exact for a target that moves in a straight line between frames (x' = (y - x)/τ solved over dt): plain
     // lerp toward this frame's target lagged a fast target by a frame's worth, so 60 and 120 Hz parted in a trick
-    const follow = (x, y0, y1, tau) => { const e = Math.exp(-dt / tau), g = dt > 0 ? tau / dt * (1 - e) : 1;
+    const follow = (x, y0, y1, tau, h = dt) => { const e = Math.exp(-h / tau), g = h > 0 ? tau / h * (1 - e) : 1;
       return add3(add3(y1, mul3(sub3(x, y0), e)), mul3(sub3(y1, y0), -g)); };
-    if (!st.cam) st.cam = { eye: eyeT, at: atT, up: camUp, eyeT, atT, upT: camUp };
-    else st.cam = { eye: follow(st.cam.eye, st.cam.eyeT, eyeT, 0.13), at: follow(st.cam.at, st.cam.atT, atT, 0.11),
-      up: norm3(follow(st.cam.up, st.cam.upT, camUp, 0.33)), eyeT, atT, upT: camUp };
+    // a jump in the eye's target inside a frame (the glass taking the arm, or giving it back: 3.8 units at camera 1,
+    // bar 25.09) is no straight line, and each rate smeared it over its own frame: the lags parted by 0.16, still 0.035
+    // a tenth of a bar on, and the clearance's cut of the drawn eye fell a frame apart (review 3). Its moment found by
+    // halving the frame on the pure target, the lag runs to it, the target jumps, and the lag runs on from there
+    let eyeL = null;
+    if (st.cam && st.cam.eyeR && st.prevB !== null && b > st.prevB && dist3(eyeR, st.cam.eyeR) > JUMP_LOOK) {
+      let lo = st.prevB, hi = b, rLo = st.cam.eyeR, rHi = eyeR;
+      for (let i = 0; i < 14; i++) { const m = (lo + hi) / 2, rm = rawEye(m); if (dist3(rm, rLo) > dist3(rHi, rm)) { hi = m; rHi = rm; } else { lo = m; rLo = rm; } }
+      if (dist3(rHi, rLo) > JUMP_MIN) {
+        const h0 = dt * ((lo + hi) / 2 - st.prevB) / (b - st.prevB);
+        const yA = add3(st.cam.eyeT, sub3(rLo, st.cam.eyeR)), yB = add3(eyeT, sub3(rHi, eyeR));
+        eyeL = follow(follow(st.cam.eye, st.cam.eyeT, yA, 0.13, h0), yB, eyeT, 0.13, dt - h0);
+      }
+    }
+    if (!st.cam) st.cam = { eye: eyeT, at: atT, up: camUp, eyeT, atT, upT: camUp, eyeR };
+    else st.cam = { eye: eyeL || follow(st.cam.eye, st.cam.eyeT, eyeT, 0.13), at: follow(st.cam.at, st.cam.atT, atT, 0.11),
+      up: norm3(follow(st.cam.up, st.cam.upT, camUp, 0.33)), eyeT, atT, upT: camUp, eyeR };
     // the lag can cut a corner toward the rider or into the glass: the eye drawn is pushed back out, as a copy that is
     // never kept, so it cannot feed back into the lag
     let eye = st.cam.eye;
