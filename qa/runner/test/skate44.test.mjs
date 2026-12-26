@@ -558,3 +558,101 @@ test('44 camera: the rider, its head and the nozzle (the flame, the brightest th
   for (const x of own) x.dispose && x.dispose();
   assert.ok(gap < 1e-6, `headOf is ${gap} from the head drawn`);
 });
+
+// ---- ?rider=glb (#609 stage 3): the Blender-made badger in the scene
+// riderMix: the file's actions, each one's time and weight, from the schedule. Over runs at the three beat weights the
+// stepper's own way (seeks included: a pure function of the beat), the weights add up to 1, each in 0..1 and each time
+// inside its action; never two overlays at once, each where the pose says (a wave by its paw, a shake, the pump); the
+// proposals where they are proposed (hang only in a trick's rise, look_back only on the rail in a slot with no action)
+test('44 rider glb: riderMix gives every action a time inside it and weights that add up to 1, each overlay where the pose has it', () => {
+  const OVER = ['wave_l', 'wave_r', 'shake', 'pump', 'look_back'];
+  let seen = new Set();
+  for (const w of [0, 0.5, 1]) {
+    const s = M.createStepper(); s.reset(1);
+    for (let f = 0; f <= 64 * 4 * 30; f += 3) {
+      const beats = f / 30, t = beats / 2, F = s.step({ t, beats, bpm: 120, controls: {}, now: t * 1000, kicks: f % 30 === 0 ? [0] : [], beatWeight: w });
+      const grip = M.gripOf(F.rider), mix = M.riderMix({ b: F.beats, act: F.badgerAct, w: F.w, grip, seed: 1, hang: F.rider.hang, trick: F.rider.trick });
+      assert.deepEqual(Object.keys(mix).sort(), Object.keys(M.RIDER_ACTIONS).sort());
+      let sum = 0;
+      for (const [k, v] of Object.entries(mix)) {
+        assert.ok(v.w >= 0 && v.w <= 1 + 1e-12, `${k} weight ${v.w}`); assert.ok(v.t >= 0 && v.t < M.RIDER_ACTIONS[k], `${k} at ${v.t} of ${M.RIDER_ACTIONS[k]}`);
+        sum += v.w; if (v.w > 0.01) seen.add(k);
+      }
+      assert.ok(Math.abs(sum - 1) < 1e-9, `beat ${beats}: the weights add up to ${sum}`);
+      const on = OVER.filter(k => mix[k].w > 0);
+      assert.ok(on.length <= 1, `beat ${beats}: ${on.join(' and ')} at once`);
+      const P = F.pose;
+      if (P.kind === 'wave') assert.deepEqual(on, [F.badgerAct.side > 0 ? 'wave_l' : 'wave_r'], 'the wave by its paw');
+      if (P.kind === 'shake') assert.deepEqual(on, ['shake']);
+      if (P.kind === 'pump') assert.deepEqual(on, ['pump']);
+      if (on[0] === 'look_back') assert.ok(F.badgerAct.kind === 'none' && grip < 1, 'the look back in a slot with no action, on the rail');
+      if (mix.hang.w > 0) assert.ok(F.rider.trick >= 0 && F.rider.hang < M.HANG_RISE[2], 'hang only in a trick\'s rise');
+      // a seek lands on the same mix: the stepper's pose there from a new stepper
+      if (f % 900 === 0 && f) {
+        const s2 = M.createStepper(); s2.reset(1); const G = s2.step({ t, beats, bpm: 120, controls: {}, now: t * 1000, kicks: [], beatWeight: w });
+        if (G.badgerAct.kind === F.badgerAct.kind) assert.deepEqual(M.riderMix({ b: G.beats, act: G.badgerAct, w: G.w, grip: M.gripOf(G.rider), seed: 1, hang: G.rider.hang, trick: G.rider.trick }), mix, `beat ${beats} after a seek`);
+      }
+    }
+  }
+  assert.deepEqual([...seen].sort(), Object.keys(M.RIDER_ACTIONS).sort(), 'every action is reached in 64 bars');
+});
+
+// the file as three's GLTFLoader gives it, in node: the real badger.glb with its images left out (node has none to
+// decode); everything else, the skin and the actions, as the browser gets it
+async function riderGltf() {
+  const { GLTFLoader } = await import('../../../experiments/vendor/GLTFLoader.js');
+  const b = fs.readFileSync(new URL('../../../experiments/assets/44/badger.glb', import.meta.url)), jl = b.readUInt32LE(12), J = JSON.parse(b.toString('utf8', 20, 20 + jl));
+  delete J.images; delete J.textures; delete J.samplers;
+  for (const m of J.materials) { const p = m.pbrMetallicRoughness || {}; delete p.baseColorTexture; delete p.metallicRoughnessTexture; delete m.normalTexture; delete m.occlusionTexture; delete m.emissiveTexture; }
+  let js = Buffer.from(JSON.stringify(J)); js = Buffer.concat([js, Buffer.alloc((4 - js.length % 4) % 4, 0x20)]);
+  const out = Buffer.concat([Buffer.alloc(20), js, b.subarray(20 + jl)]);
+  out.write('glTF', 0); out.writeUInt32LE(2, 4); out.writeUInt32LE(out.length, 8); out.writeUInt32LE(js.length, 12); out.write('JSON', 16);
+  return new Promise((r, j) => new GLTFLoader().parse(out.buffer.slice(out.byteOffset, out.byteOffset + out.length), '', r, j));
+}
+const startGlb = (sc, gl) => quiet(async () => { sc.init(gl, { ...opts, rider: 'glb' }); for (let i = 0; i < 80 && !sc.qa.compiled; i++) await tick(); });
+test('44 rider glb: the file in place of the code-built rider, the flame kept, the rail colour on its accent and port, its actions set from the schedule; dispose frees it', async () => {
+  const gltf = await riderGltf(), root = gltf.scene.getObjectByName('badger_rider'), F = fakeGL(), sc = S.createScene({ loadGlb: () => Promise.resolve(gltf) });
+  await startGlb(sc, F.gl);
+  assert.equal(sc.qa.compiled, true); assert.equal(sc.qa.model.state, 'ready', sc.qa.model.error);
+  const roll = root.parent;
+  assert.deepEqual(roll.children.map(o => o.name || (o.material && o.material.type)), ['ShaderMaterial', 'ShaderMaterial', 'badger_rider'], 'under roll: the two flames and the file, nothing code-built');
+  assert.equal(roll.parent.rotation.x, -M.ROCKET.TILT); assert.equal(roll.parent.parent.scale.x, M.RIDER_SCALE, 'at build size under 44\'s nodes');
+  let accent, port; root.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) { if (m.name === 'accent') accent = m; if (m.name === 'port') port = m; } });
+  for (const c of [0, 1]) {
+    draw(sc, 1, 20, 1 / 30, { colour: c }); const pal = M.paletteAt(c);
+    assert.deepEqual(accent.emissive.toArray(), pal.rail, `the accent takes the rail's colour at colour ${c}`);
+    assert.deepEqual(port.emissive.toArray(), M.lerp3(pal.core, pal.lattice, 0.5), `the port as the code-built one at colour ${c}`);
+  }
+  assert.equal(sc.qa.metrics.model.state, 'ready', 'in the metrics for the gates');
+  // the pose comes from the schedule: a wave of the right paw (beat 74, no beat) lifts paw.R off its place at rest, and
+  // the same beat reached again after a seek elsewhere gives the same pose
+  const paw = root.getObjectByName('pawR'),   // three's loader takes the dot out of a node's name
+    rest = paw.getWorldPosition(paw.position.clone().set(0, 0, 0)).clone();
+  const at = b => { sc.frame({ t: b / 2, beats: b, now: 0, controls: {}, kicks: [], beatWeight: 0 }); root.updateMatrixWorld(true); return paw.getWorldPosition(rest.clone()); };
+  let p; for (let b = 58; b <= 74; b += 1 / 30) p = at(b);
+  const local = q => roll.worldToLocal(q.clone());
+  assert.equal(sc.qa.metrics.action, 'wave');
+  const up = local(p).y - local(at(56)).y; assert.ok(up > 0.02, `the waving paw is ${up.toFixed(3)} higher than in the ride`);
+  for (let b = 58; b <= 74; b += 1 / 30) p = at(b);
+  const again = local(p); for (let b = 140; b <= 150; b += 1 / 30) at(b); for (let b = 58; b <= 74; b += 1 / 30) p = at(b);
+  assert.ok(local(p).distanceTo(again) < 1e-6, 'the same pose at the same beat, whatever came before');
+  sc.dispose(); clean(F, 'the file freed');
+});
+test('44 rider glb: the default loads no file; a file that does not load leaves the code-built rider; a dispose while it loads keeps nothing', async () => {
+  let asked = 0; const F = fakeGL(), sc = S.createScene({ loadGlb: () => { asked++; return riderGltf(); } });
+  await start(sc, F.gl); draw(sc, 2);
+  assert.equal(asked, 0, 'the default asks for no file'); assert.equal(sc.qa.model, null); assert.equal(sc.qa.metrics.model, undefined, 'and its metrics are as before');
+  sc.dispose(); clean(F, 'the default');
+  const G = fakeGL(), bad = S.createScene({ loadGlb: () => Promise.reject(new Error('fetch for "badger.glb" responded with 404: Not Found')) });
+  await startGlb(bad, G.gl); draw(bad, 2);
+  assert.equal(bad.qa.compiled, true); assert.equal(bad.qa.model.state, 'stand-in'); assert.match(bad.qa.model.error, /404/);
+  bad.dispose(); clean(G, 'the stand-in');
+  const odd = await riderGltf(); odd.animations = odd.animations.filter(a => a.name !== 'hang');
+  const H = fakeGL(), refused = S.createScene({ loadGlb: () => Promise.resolve(odd) });
+  await startGlb(refused, H.gl); assert.equal(refused.qa.model.state, 'stand-in'); assert.match(refused.qa.model.error, /no action hang/);
+  refused.dispose(); clean(H, 'a refused file');
+  let release; const late = new Promise(r => { release = r; }), file = await riderGltf();
+  const L = fakeGL(), gone = S.createScene({ loadGlb: () => late });
+  await quiet(async () => { gone.init(L.gl, { ...opts, rider: 'glb' }); gone.dispose(); release(file); for (let i = 0; i < 10; i++) await tick(); });
+  assert.equal(gone.qa.compiled, false); assert.equal(file.scene.getObjectByName('badger_rider').parent, file.scene, 'never attached'); clean(L, 'disposed while it loaded');
+});

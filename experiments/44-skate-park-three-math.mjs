@@ -344,6 +344,44 @@ export function badgerPose({ b, act = null, w = 1, grip = 0, seed = 1 }) {
   }
   return { arms, nod, sway, look, kind: pump > 0.01 && kind === 'none' ? 'pump' : kind, e, pump, bob: 0.004 * nod / 0.16 };
 }
+// how far the badger grips the rocket (0..1): in the air, and through the middle of a transfer
+export function gripOf(R0) {
+  const tu = R0.transfer;
+  return Math.max(sstep(0, 0.2, R0.air), tu >= 0 ? sstep(0, 0.25, tu) * (1 - sstep(0.75, 1, tu)) : 0);
+}
+// ?rider=glb (#609 stage 3): the Blender-made badger's actions (experiments/assets/44/badger.glb, each written at 1 s a
+// beat), each one's time in beats and its weight this frame, from the same schedule as the code-built pose: the scene
+// sets them every frame, so the mixer never runs on its own clock and a seek lands on the right pose. The weights add up
+// to 1 (three mixes in the rest pose for what is missing). The base: ride, or the jam on a locked beat, or the grip in the
+// air and a transfer; over it, as far as each one's envelope goes, a wave, a shake, the jam's fist pump, a look back.
+// Two places are a proposal for the user to judge (stage 2 left them to him): hang on the trick's rise (the first half of
+// its hang, inside the grip), and look_back in the glide (on the rail in a slot with no wave or shake, LOOK.P of them,
+// LOOK.AT beats into the slot, after any fist pump on its downbeat). The file's pump is the right paw only: the code
+// rider's pump changes paw each bar
+export const RIDER_ACTIONS = { ride: 8, grip: 4, jam: 4, pump: 1, wave_l: ACT.WAVE, wave_r: ACT.WAVE, shake: ACT.SHAKE, hang: 4, look_back: 2 };
+export const LOOK = { P: 0.5, AT: ACT.AT + 0.5, LEN: 2 };
+export const HANG_RISE = [0.12, 0.38, 0.5];   // hang's weight: in over the first 0.12 of the trick's hang, out from 0.38 to its peak at 0.5
+const wrap = (x, n) => ((x % n) + n) % n;
+export function riderMix({ b, act = null, w = 1, grip = 0, seed = 1, hang = -1, trick = -1 }) {
+  const P = badgerPose({ b, act, w, grip, seed }), free = 1 - clamp01(grip), slot = Math.floor(b / ACT.SLOT);
+  const out = {}; for (const k in RIDER_ACTIONS) out[k] = { t: 0, w: 0 };
+  // the overlays (never two at once: a wave or a shake owns its slot; the pump and the look come only in a slot without)
+  const ph = b - (slot * ACT.SLOT + ACT.AT), on = (k, t, wt) => { out[k].t = Math.min(Math.max(t, 0), RIDER_ACTIONS[k] - 1e-6); out[k].w = wt; };
+  if (P.kind === 'wave') on(act.side > 0 ? 'wave_l' : 'wave_r', ph, P.e);
+  else if (P.kind === 'shake') on('shake', ph, P.e);
+  else if (P.pump > 0) on('pump', b - 4 * Math.floor(b / 4), P.pump);
+  else if ((!act || act.kind === 'none') && unit(seed * 23 + 7, slot) < LOOK.P) {
+    const lp = b - (slot * ACT.SLOT + LOOK.AT);
+    if (lp >= 0 && lp < LOOK.LEN) on('look_back', lp, free);
+  }
+  const o = Math.min(1, out.wave_l.w + out.wave_r.w + out.shake.w + out.pump.w + out.look_back.w), base = 1 - o;
+  // the base: the grip (hang on the trick's rise), the jam on a locked beat, else the ride
+  const g = clamp01(grip), hw = trick >= 0 && hang >= 0 ? sstep(0, HANG_RISE[0], hang) * (1 - sstep(HANG_RISE[1], HANG_RISE[2], hang)) : 0;
+  const jam = clamp01(w) * free;
+  out.hang = { t: wrap(b, 4), w: base * g * hw }; out.grip = { t: wrap(b, 4), w: base * g * (1 - hw) };
+  out.jam = { t: wrap(b, 4), w: base * jam }; out.ride = { t: wrap(b, 8), w: base * (free - jam) };
+  return out;
+}
 export function createStepper() {
   let st;
   // the knot log: from each entry's bar on, section k shows knot (k + off), or the held knot. 'next knot', the hold switch
@@ -504,8 +542,8 @@ export function createStepper() {
       st.acts.set(slot, { kind, slot, side: unit(st.seed * 19 + 1, slot) < 0.5 ? 1 : -1 });
       for (const key of st.acts.keys()) if (key < slot - 1) st.acts.delete(key);
     }
-    const act = st.acts.get(slot), tu = R0.transfer;
-    const grip = Math.max(sstep(0, 0.2, R0.air), tu >= 0 ? sstep(0, 0.25, tu) * (1 - sstep(0.75, 1, tu)) : 0);
+    const act = st.acts.get(slot);
+    const grip = gripOf(R0);
     const pose = badgerPose({ b, act, w, grip, seed: st.seed });
 
     // --- the kicks: the clock's hits as beat positions; with no beat, the music's own kicks

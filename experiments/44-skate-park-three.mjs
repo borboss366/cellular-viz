@@ -22,12 +22,18 @@
 // streaks from the lit beads, 3 a dolly zoom through the trick, 4 slow motion at the trick's peak for the rider and the
 // camera only (the clock never slows; the landing stays on its bar). Its maths: 44-skate-park-three-math.mjs.
 // Colour: linear sRGB inside, output SRGBColorSpace with ACESFilmicToneMapping, in the final pass only, then ±0.5/255 dither.
+// ?rider=glb (#609 stage 3, a test): the badger and its rocket made in Blender (experiments/assets/44/badger.glb, by
+// tools/blender/44-badger/; docs/CELLULAR_VIZ_BRIEF_BLENDER_BADGER.md) in place of the code-built ones, loaded by three's
+// GLTFLoader (vendored for 42's ?cake=glb, imported only on this path). The default stays the code-built rider and
+// loads no file. The flame, the lamp, the trail, the camera and the schedule stay the scene's; the file's actions are
+// set from M.riderMix every frame (below, attachRider).
 import {
   WebGLRenderer, WebGLRenderTarget, Scene, PerspectiveCamera, OrthographicCamera, Mesh, Points, InstancedMesh, Object3D,
   BufferGeometry, BufferAttribute, Float32BufferAttribute, PlaneGeometry, SphereGeometry, TorusGeometry, BoxGeometry, CapsuleGeometry, LatheGeometry, ExtrudeGeometry, Shape, CircleGeometry, CylinderGeometry, ConeGeometry, Matrix4,
   MeshPhysicalMaterial, MeshStandardMaterial, MeshBasicMaterial, ShaderMaterial, DirectionalLight, HemisphereLight, PointLight,
   PMREMGenerator, Color, Vector2, Vector3, Vector4, ACESFilmicToneMapping, NoToneMapping, SRGBColorSpace, HalfFloatType, UnsignedByteType,
   AdditiveBlending, FrontSide, BackSide, DoubleSide, LinearFilter, REVISION, DataTexture, RedFormat, NearestFilter,
+  AnimationMixer, LoopRepeat,
 } from './vendor/three.module.js';
 import * as M from './44-skate-park-three-math.mjs';
 import { applyCamera } from './host/three-kit.js';
@@ -413,7 +419,54 @@ export function riderParts(keep) {
   return { rider, tilt, roll, badger, head, arms, seatY, flame, flameCore, flameU, coreU, accentMat, portMat };
 }
 
-export function createScene() {
+// ?rider=glb: the file, its root put under roll at build size in place of the code-built rocket and badger (the flame
+// stays); the rocket's accent and port take the rail's colour each frame as the code-built ones do (RP.accentMat and
+// RP.portMat become the file's); each action a three AnimationAction, its time and weight set from M.riderMix each frame
+// and the mixer updated by 0, so the clock is the scene's. Checked whole before anything changes, so a refused file
+// is still whole for freeRiderGlb and the code-built rider stays
+export const RIDER_GLB_URL = new URL('./assets/44/badger.glb', import.meta.url).href;
+export async function loadRiderGlb(url = RIDER_GLB_URL) {
+  const { GLTFLoader } = await import('./vendor/GLTFLoader.js');
+  return new GLTFLoader().loadAsync(url);
+}
+export function attachRider(RP, gltf) {
+  const root = gltf.scene.getObjectByName('badger_rider'), mats = new Map();
+  if (!root) throw new Error('44 rider glb: no node badger_rider');
+  let skinned = 0;
+  root.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) mats.set(m.name, m); if (o.isSkinnedMesh) skinned++; });
+  if (!mats.has('accent') || !mats.has('port')) throw new Error('44 rider glb: no material accent or port');
+  if (!skinned) throw new Error('44 rider glb: no skinned badger');
+  const clips = new Map(gltf.animations.map(c => [c.name, c]));
+  for (const [k, beats] of Object.entries(M.RIDER_ACTIONS)) {
+    const c = clips.get(k);
+    if (!c || Math.abs(c.duration - beats) > 1e-3) throw new Error(`44 rider glb: no action ${k} of ${beats} beats`);
+  }
+  for (const c of RP.roll.children.slice()) if (c !== RP.flame && c !== RP.flameCore) RP.roll.remove(c);
+  root.removeFromParent(); RP.roll.add(root);
+  root.traverse(o => { if (o.isSkinnedMesh) o.frustumCulled = false; });   // its bounds are the rest pose's; the rider is in view anyway
+  RP.accentMat = mats.get('accent'); RP.portMat = mats.get('port');
+  RP.accentMat.emissiveIntensity = 0.9; RP.portMat.emissiveIntensity = 0.8;   // as the code-built ones
+  const mixer = new AnimationMixer(root), actions = {};
+  for (const k of Object.keys(M.RIDER_ACTIONS)) { const a = mixer.clipAction(clips.get(k)); a.setLoop(LoopRepeat, Infinity); a.play(); a.setEffectiveWeight(0); actions[k] = a; }
+  return { root, mixer, actions };
+}
+// every texture a material holds; an ImageBitmap is freed only by close() (three's dispose does not)
+const texturesOf = m => Object.values(m).filter(v => v && v.isTexture);
+// the file's geometries, materials, textures and skeletons disposed and its bitmaps closed (under root: the attached
+// file, or a loaded file's scene never attached). -> the number of bitmaps closed
+export function freeRiderGlb(root) {
+  const geos = new Set(), mats = new Set(), texs = new Set(), imgs = new Set(), skels = new Set();
+  root.traverse(o => { if (!o.isMesh) return; geos.add(o.geometry); for (const m of [].concat(o.material)) mats.add(m); if (o.skeleton) skels.add(o.skeleton); });
+  for (const m of mats) for (const t of texturesOf(m)) { texs.add(t); if (t.image) imgs.add(t.image); }
+  for (const x of [...geos, ...mats, ...texs, ...skels]) x.dispose();
+  let n = 0;
+  for (const i of imgs) if (typeof i.close === 'function') { i.close(); n++; }
+  return n;
+}
+
+// loadGlb: how ?rider=glb gets its file (loadRiderGlb; a test passes its own)
+export function createScene({ loadGlb = loadRiderGlb } = {}) {
+  let model = null;   // ?rider=glb: { kind, state, loadMs, readyMs, error }, for the gates (qa.model, qa.metrics.model)
   let gl = null, R3 = null, W = 0, H_ = 0, scale = 0.5, target = null, glow = [], targetScale = 0, floatOk = false, ready = false, readyAt = null, B = null, frames = 0, failed = null, tracked = null, leftAtDispose = 0, generation = 0;
   const step = M.createStepper();
   const qa = { load: null, view: null, metrics: {}, triggerLog: [], triggerEnv: [0, 0, 0] };   // no trigger envelopes: the presses are events
@@ -516,7 +569,7 @@ export function createScene() {
   }
   function setRenderScale(s) { if (Number.isFinite(s)) { scale = Math.max(0.25, Math.min(1, s)); if (R3 && W && H_) resize(W, H_); } return scale; }
 
-  function init(g, { width, height, seed = 1, renderScale = 0.5 } = {}) {
+  function init(g, { width, height, seed = 1, renderScale = 0.5, rider = 'code' } = {}) {
     if (R3) dispose();
     scale = Number.isFinite(+renderScale) ? Math.max(0.25, Math.min(1, +renderScale)) : 0.5;
     gl = g; ready = false; readyAt = null; failed = null; frames = 0; leftAtDispose = 0;
@@ -524,10 +577,10 @@ export function createScene() {
     tracked = trackGL(gl);
     // where the time goes at a start, for the box (real ms; nothing in the picture reads it)
     const t0 = performance.now(); qa.load = { parallel: gl.getExtension('KHR_parallel_shader_compile') ? 1 : 0, init: -1, compile: -1, first: -1, next: -1, t0 };
-    try { start(width, height, Math.max(1, Math.round(+seed) || 1), my); qa.load.init = performance.now() - t0; }
+    try { start(width, height, Math.max(1, Math.round(+seed) || 1), my, rider === 'glb'); qa.load.init = performance.now() - t0; }
     catch (e) { generation++; try { teardown(); } catch (e2) { /* the first error is the one to report */ } throw e; }
   }
-  function start(width, height, seed, my) {
+  function start(width, height, seed, my, glb = false) {
     floatOk = !!gl.getExtension('EXT_color_buffer_float');
     R3 = new WebGLRenderer({ canvas: gl.canvas, context: gl, antialias: false, depth: true, stencil: false, alpha: false });
     R3.setPixelRatio(1); R3.outputColorSpace = SRGBColorSpace; R3.toneMapping = NoToneMapping; R3.autoClear = false;
@@ -542,10 +595,29 @@ export function createScene() {
     // every program before the first frame, each with its own target (three puts the tone mapping in it only for the
     // canvas); all three rails are visible for it, so a knot change never compiles. A late answer is dropped
     for (const r of B.track.rails) r.mesh.visible = true;
-    const jobs = [[B.scene, B.camera, target], [B.down.scene, B.cam2, glow[0]], [B.up.scene, B.cam2, glow[0]], [B.fin.scene, B.cam2, null]]
-      .map(([sc, c, to]) => { R3.setRenderTarget(to); return R3.compileAsync(sc, c); });
-    R3.setRenderTarget(null);
-    Promise.all(jobs).then(() => { if (my === generation && R3) { ready = true; qa.load.compile = performance.now() - qa.load.t0; } }, e => { if (my === generation && R3) failed = String(e && e.message || e); });
+    const compileAll = () => {
+      const jobs = [[B.scene, B.camera, target], [B.down.scene, B.cam2, glow[0]], [B.up.scene, B.cam2, glow[0]], [B.fin.scene, B.cam2, null]]
+        .map(([sc, c, to]) => { R3.setRenderTarget(to); return R3.compileAsync(sc, c); });
+      R3.setRenderTarget(null);
+      return Promise.all(jobs);
+    };
+    model = null;
+    if (!glb) { compileAll().then(() => { if (my === generation && R3) { ready = true; qa.load.compile = performance.now() - qa.load.t0; } }, e => { if (my === generation && R3) failed = String(e && e.message || e); }); return; }
+    // ?rider=glb: black until the file has loaded and everything has compiled, as while the default compiles. A file that
+    // does not load or is refused: the code-built rider stands in, and model.state says so
+    const mine = B, t0 = performance.now(), ms = () => Math.round(performance.now() - t0), stale = () => my !== generation || !R3 || B !== mine;
+    model = { kind: 'glb', state: 'loading', loadMs: null, readyMs: null, error: null };
+    loadGlb().then(gltf => {
+      if (stale()) { freeRiderGlb(gltf.scene); throw new Error('stale'); }
+      try { mine.glb = attachRider(mine.RP, gltf); } catch (e) { freeRiderGlb(gltf.scene); throw e; }
+      model.loadMs = ms(); model.state = 'compiling';
+    }).catch(e => {
+      if (stale()) throw e;
+      model.error = String(e && e.message || e); model.loadMs = ms(); model.state = 'stand-in';
+    }).then(() => compileAll()).then(() => {
+      if (stale()) return;
+      ready = true; qa.load.compile = performance.now() - qa.load.t0; model.readyMs = ms(); if (model.state === 'compiling') model.state = 'ready';
+    }, e => { if (!stale()) failed = String(e && e.message || e); });
   }
   function reset() { step.reset(undefined, { keep: true }); }
   function press(slot, holdMs = 0, now = performance.now()) {
@@ -579,6 +651,11 @@ export function createScene() {
     // the rocket's axis, a dip and a nod on the beat, the forelegs on their shoulders; to wave it turns its head to the
     // camera, as far as a neck turns (over its shoulder when the camera is behind)
     const P = F.pose;
+    if (B.glb) {   // ?rider=glb: the file's actions, each one's time and weight from the schedule (M.riderMix)
+      const mix = M.riderMix({ b: F.beats, act: F.badgerAct, w: F.w, grip: M.gripOf(F.rider), seed: B.seed, hang: F.rider.hang, trick: F.rider.trick });
+      for (const k in mix) { const a = B.glb.actions[k]; a.time = mix[k].t; a.setEffectiveWeight(mix[k].w); }
+      B.glb.mixer.update(0);
+    } else {
     RP.badger.position.y = RP.seatY - 0.012 * F.rider.air - P.bob; RP.badger.scale.set(1, 1 - 0.1 * F.rider.air, 1 + 0.04 * F.rider.air);
     RP.badger.rotation.set(0.12 + 0.1 * F.rider.air, 0, P.sway);   // leaning into the ride, flatter in the air
     for (let i = 0; i < 2; i++) RP.arms[i].rotation.set(P.arms[i][0], 0, P.arms[i][1]);
@@ -589,6 +666,7 @@ export function createScene() {
       pitch = Math.max(-0.3, Math.min(0.55, Math.atan2(_v.y, Math.hypot(_v.x, _v.z))));   // and up or down at the camera (review 1: this sat in the comment, so the head never tilted)
     }
     RP.head.rotation.set(P.nod - pitch * P.look, yaw * P.look, 0);
+    }
     const p0 = F.packets.find(p => p.width <= M.COMET_W), fl = M.flameOf({ kickAge: p0 ? p0.age : Infinity, hats: F.hats || [], t: F.t, gain: F.gain, seed: B.seed });
     const fs = M.FLAME_SCALE;   // the flame at the size it had at 1.3, the rocket grown round it
     RP.flame.scale.set(fs * (1 + 0.15 * (fl.len - 1)), fs * (1 + 0.15 * (fl.len - 1)), fs * fl.len); RP.flameCore.scale.set(fs, fs, fs * (0.9 + 0.6 * (fl.len - 1)));
@@ -646,12 +724,13 @@ export function createScene() {
       qa.view = { ...qa.view, calls, triangles: tris };
     }
     frames++;
-    qa.metrics = { ...F.metrics, streaks: streaks.length, compiled: ready, flame: Math.round(fl.len * 1000) / 1000 };
+    qa.metrics = { ...F.metrics, streaks: streaks.length, compiled: ready, flame: Math.round(fl.len * 1000) / 1000, ...(model ? { model } : {}) };
     qa.view = { ...qa.view, palette: pal.name, track: 'torus', cam: F.cam, floatTargets: floatOk, render: [target.width, target.height], canvas: [W, H_], three: REVISION };
   }
 
   function dispose() { if (!R3 && !tracked) return; generation++; teardown(); }
   function teardown() {
+    if (B && B.glb) { B.glb.mixer.stopAllAction(); B.glb.mixer.uncacheRoot(B.glb.root); freeRiderGlb(B.glb.root); B.glb = null; }
     if (B) { for (const x of B.own) x.dispose(); B.track.beads.dispose(); for (const l of [B.key, B.riderLight, B.kickLight]) l.dispose(); }
     dropTargets();
     if (R3) { R3.setRenderTarget(null); R3.resetState(); R3.dispose(); }
@@ -665,7 +744,7 @@ export function createScene() {
     setHold: v => step.setHold(v),
     trigger(name) { const i = TRIGGERS.findIndex(x => x.name === name); return i >= 0 ? press(i + 1) : false; },
     qa: { get load() { return qa.load; }, get view() { return qa.view; }, get metrics() { return qa.metrics; }, get triggerLog() { return qa.triggerLog; }, get triggerEnv() { return qa.triggerEnv; },
-      get frames() { return frames; }, get renderScale() { return scale; }, get renderer() { return R3; }, get glLive() { return tracked ? tracked.live : 0; }, get compiled() { return ready; }, get leftAtDispose() { return leftAtDispose; } },
+      get frames() { return frames; }, get renderScale() { return scale; }, get renderer() { return R3; }, get glLive() { return tracked ? tracked.live : 0; }, get compiled() { return ready; }, get leftAtDispose() { return leftAtDispose; }, get model() { return model; } },
   };
 }
 
@@ -703,7 +782,8 @@ export const HOST = {
   title: '44 · Skate Park Three', hudName: '44 skate park three', surface: 'park',
   theme: { text: '#f3ece6', h3: '#ff8a33', label: '#c9c2dc', border: '#2a2140', button: '#0d0a18', on: '#3a2410', onBorder: '#ff8a33', link: '#8c7cff' },
   drop: [16, 12], lanes: ['kick', 'hat'], knobs: { glide: 2, camera: 3, surface: 4 }, macroAliases: MACROS.map(m => m.name),
-  detail: [['renderScale', 0.25, 1, 0.5, 'real']],
+  // ?rider=glb: the Blender-made badger (#609 stage 3); default 'code', the code-built one
+  detail: [['renderScale', 0.25, 1, 0.5, 'real'], ['rider', 'code', ['code', 'glb']]],
   set(name, on, s) { if (name !== 'hold') return false; s.setHold(on); return true; },
   // before the first frame there are no metrics yet: an empty middle, not 'undefined'
   hud: (m) => (!m || m.knot === undefined ? '' : ` · (${m.knot}) knot · bar ${Math.floor(m.sb) + 1} of 16${m.trick ? ' · trick' : ''}${m.transfer ? ' · transfer' : ''}${m.hold ? ' · held' : ''}`),
