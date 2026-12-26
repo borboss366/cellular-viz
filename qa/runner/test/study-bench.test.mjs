@@ -74,6 +74,16 @@ test('study-bench: a lost WebGL context gives a row with no numbers', () => {
   const t = table([{ s: { n: 14, key: 'vfx_realistic/04' }, r: lost }]);
   assert.match(t, /\| 14 \| `vfx_realistic\/04` \| ✅ ⚠️ WebGL context lost \(stills\): no numbers \| – \| – \| – \| – \| – \|/);
   assert.doesNotMatch(t, /100\.0/, 'the black readback after a loss is not reported');
+  // lost while compiling: compiled is false, and it is still a lost context (exit 4), not a study that does not compile
+  const atCompile = { compiled: false, lost: 'compile', log: '' };
+  assert.deepEqual(summarise(atCompile), { compiles: false, lost: 'compile' });
+  const tc = table([{ s: { n: 21, key: 'fungi_marine/03' }, r: atCompile }]);
+  assert.match(tc, /\| 21 \| `fungi_marine\/03` \| ⚠️ WebGL context lost \(compile\): no numbers \|/);
+  assert.doesNotMatch(tc, /❌|✅/);
+  const js = fs.readFileSync(path.join(DIR, 'bench.js'), 'utf8');
+  const comp = js.slice(js.indexOf('function compile('), js.indexOf('function target('));
+  assert.ok(comp.indexOf('isLost()') > 0 && comp.indexOf('isLost()') < comp.indexOf('if (!linked)'), 'compile() asks isLost() before it takes a failed link as a compile error');
+  assert.match(js, /if \(c\.lost\) out\.lost = 'compile';/);
 });
 
 test('study-bench: readStudy reads the live file as studies.py source does at fbd8580, as data', () => {

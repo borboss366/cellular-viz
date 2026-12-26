@@ -6,7 +6,7 @@
 //
 //   window.bench.run(src, { seconds = 60, timing: [1, 11], sampleFrom = 12, sampleEvery = 2 })
 //     -> { compiled, log, compileMs, uniforms, renderer, frame: { method, ms[] }, raf[], samples[], stills[], pops[], repeat }
-//     or, when the context is lost on the way, what it had and lost: '<phase>' (run, stills, pops, repeat); nothing
+//     or, when the context is lost on the way, what it had and lost: '<phase>' (compile, run, stills, pops, repeat); nothing
 //     read back after a loss is kept, since a lost context reads back zeros.
 // Frame time: EXT_disjoint_timer_query_webgl2 around the draw and the upscale (disjoint frames dropped) where the
 // context has it; otherwise the wall time from the draw to a 1-pixel readPixels after it ("sync", an upper bound).
@@ -39,6 +39,9 @@ function compile(src) {
   const compileMs = performance.now() - t0;
   const log = [gl.getShaderInfoLog(fs), gl.getProgramInfoLog(prog)].map(s => (s || '').trim()).filter(Boolean).join('\n');
   gl.deleteShader(vs); gl.deleteShader(fs);
+  // a context lost while compiling (a GPU-process crash) answers LINK_STATUS and the logs with null: that is a lost
+  // context, not a study that does not compile
+  if (isLost()) return { ok: false, lost: true, log, compileMs };
   if (!linked) { gl.deleteProgram(prog); return { ok: false, log: log || 'link failed with no message', compileMs }; }
   return { ok: true, prog, log, compileMs };
 }
@@ -59,6 +62,7 @@ async function run(src, { seconds = 60, timing = [1, 11], sampleFrom = 12, sampl
   if (!gl) return { ...out, compiled: false, log: 'no WebGL2' };
   const c = compile(src);
   Object.assign(out, { compiled: c.ok, log: c.log, compileMs: c.compileMs });
+  if (c.lost) out.lost = 'compile';
   if (!c.ok) return out;
   const prog = c.prog, U = {};
   out.uniforms = [];

@@ -70,7 +70,7 @@ export function table(rows, { base = '' } = {}) {
   const head = '| # | study | compiles | frame p50 / p95 ms | runs on past 3 s | mean L | black % | 1.2 s · 30 s · 60 s |\n|--:|:--|:--|--:|:--|--:|--:|:--|';
   return [head, ...rows.map(({ s, r }) => {
     const m = summarise(r);
-    if (m.lost) return `| ${s.n} | \`${s.key}\` | ✅ ⚠️ WebGL context lost (${m.lost}): no numbers | – | – | – | – | – |`;
+    if (m.lost) return `| ${s.n} | \`${s.key}\` | ${m.compiles ? '✅ ' : ''}⚠️ WebGL context lost (${m.lost}): no numbers | – | – | – | – | – |`;
     if (!m.compiles) return `| ${s.n} | \`${s.key}\` | ❌ ${String(r.log || r.error || '').split('\n')[0].replace(/[|]/g, '/').slice(0, 160)} | – | – | – | – | – |`;
     const ms = m.frameMs ? `${f2(m.frameMs.p50)} / ${f2(m.frameMs.p95)}${m.frameMs.method === 'GPU timer' ? '' : ' (sync)'}` : '–';
     const pop = [m.repeats === null ? '' : m.repeats ? 'repeats every 3 s' : 'runs on', m.pop === null ? '' : m.pop ? `pops at 3 s (×${f1(m.popRatio)})` : `no pop (×${f1(m.popRatio)})`].filter(Boolean).join(', ') || '–';

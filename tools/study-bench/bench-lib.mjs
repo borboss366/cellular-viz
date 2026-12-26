@@ -74,8 +74,9 @@ export function repeatOf(lags, step) {
 // one study's result, summarised in the table's terms. A lost WebGL context (a GPU reset on a heavy study) leaves
 // black or stale readbacks behind it, so a result that lost it has no numbers at all, only the phase it was lost in.
 export function summarise(r) {
+  // lost first: a context lost while compiling leaves compiled false, and is still a lost context, not a ❌
+  if (r.lost) return { compiles: !!r.compiled, lost: r.lost };
   if (!r.compiled) return { compiles: false };
-  if (r.lost) return { compiles: true, lost: r.lost };
   const pops = (r.pops || []).filter(p => p.B !== POP_CONTROL);
   return {
     compiles: true,
