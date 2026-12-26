@@ -1,0 +1,412 @@
+{
+  "version": 1,
+  "id": "48-carousel-cake",
+  "page": "scene",
+  "note": "48 Carousel Cake (built by Gemini 4 Carbon): a three-tier dark chocolate mirror-glaze and griotte-cherry patisserie carousel cake on an antique-bronze pedestal stand, built with three.js r187 (vendored) on the scene host: scene.html?s=48-carousel-cake. Every control has 0.5 as its normal middle look (lift 0.5, spin 0.5, colour 0.5 = midnight, intensity 0.5 = 1.0x), and variants cover g1, g0, g3, nobeat (?qaConfidence=0), both ends (0 and 1) of lift, spin, colour and intensity, plus the waltz (startBar 8) and crown finale (startBar 12) sections of the 16-bar cycle. Half render scale by default (960x540 at 1080p). Shared passes run on g1; default pass off because scene.html without ?s= is not a scene. No testSet opt-in.",
+  "params": {
+    "s": "48-carousel-cake",
+    "capture": "1",
+    "labels": "0",
+    "seed": "1",
+    "beatKnob": "1",
+    "liftKnob": "2",
+    "spinKnob": "3",
+    "colourKnob": "4"
+  },
+  "knobs": [
+    "lift",
+    "spin",
+    "colour",
+    "intensity"
+  ],
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "g1",
+      "params": {}
+    },
+    {
+      "name": "g0",
+      "params": {
+        "beatGain": 0
+      }
+    },
+    {
+      "name": "g3",
+      "params": {
+        "beatGain": 3
+      }
+    },
+    {
+      "name": "nobeat",
+      "params": {
+        "qaConfidence": 0
+      }
+    },
+    {
+      "name": "lift0",
+      "params": {
+        "lift": 0,
+        "startBar": 4
+      }
+    },
+    {
+      "name": "lift1",
+      "params": {
+        "lift": 1
+      }
+    },
+    {
+      "name": "spin0",
+      "params": {
+        "spin": 0
+      }
+    },
+    {
+      "name": "spin1",
+      "params": {
+        "spin": 1
+      }
+    },
+    {
+      "name": "colour0",
+      "params": {
+        "colour": 0
+      }
+    },
+    {
+      "name": "colour1",
+      "params": {
+        "colour": 1
+      }
+    },
+    {
+      "name": "intensity0",
+      "params": {
+        "intensity": 0
+      }
+    },
+    {
+      "name": "intensity1",
+      "params": {
+        "intensity": 1
+      }
+    },
+    {
+      "name": "waltz",
+      "params": {
+        "startBar": 8
+      }
+    },
+    {
+      "name": "crown",
+      "params": {
+        "startBar": 12
+      }
+    }
+  ],
+  "shared": {
+    "variants": [
+      "g1"
+    ],
+    "default": false
+  },
+  "values": {
+    "g": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
+    "w": "__qa.cake && __qa.cake.w !== undefined && __qa.cake.w !== null ? __qa.cake.w : -1",
+    "kicks": "__qa.cake && __qa.cake.kicks !== undefined && __qa.cake.kicks !== null ? __qa.cake.kicks : -1",
+    "fromEnergy": "__qa.cake && __qa.cake.kicksFromEnergy !== undefined && __qa.cake.kicksFromEnergy !== null ? __qa.cake.kicksFromEnergy : -1",
+    "liftPeak": "__qa.cake && __qa.cake.liftPeak !== undefined && __qa.cake.liftPeak !== null ? __qa.cake.liftPeak : -1",
+    "bouncePeak": "__qa.cake && __qa.cake.bouncePeak !== undefined && __qa.cake.bouncePeak !== null ? __qa.cake.bouncePeak : -1",
+    "nodPeak": "__qa.cake && __qa.cake.nodPeak !== undefined && __qa.cake.nodPeak !== null ? __qa.cake.nodPeak : -1",
+    "squashMin": "__qa.cake && __qa.cake.squashMin !== undefined && __qa.cake.squashMin !== null ? __qa.cake.squashMin : -1",
+    "maxMove": "__qa.cake && __qa.cake.maxMove !== undefined && __qa.cake.maxMove !== null ? __qa.cake.maxMove : -1",
+    "lift": "__qa.cake && __qa.cake.lift !== undefined && __qa.cake.lift !== null ? __qa.cake.lift : -1",
+    "spin": "__qa.cake && __qa.cake.spin !== undefined && __qa.cake.spin !== null ? __qa.cake.spin : -1",
+    "rim": "__qa.cake && __qa.cake.rim !== undefined && __qa.cake.rim !== null ? __qa.cake.rim : -1",
+    "palette": "__qa.cake && __qa.cake.palette || ''",
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
+    "three": "__qa.cake && __qa.cake.three ? __qa.cake.three : ''",
+    "compiled": "__qa.cake && __qa.cake.compiled ? 1 : 0",
+    "renderW": "__qa.cake && __qa.cake.render ? __qa.cake.render[0] : -1"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.capture",
+      "equals": 1,
+      "name": "capture=1: the capture layout is on"
+    },
+    {
+      "metric": "value.compiled",
+      "equals": 1,
+      "name": "three's programs compiled (compileAsync) and the cake drawn"
+    },
+    {
+      "metric": "value.three",
+      "equals": "187",
+      "name": "three.js r187, the vendored copy"
+    },
+    {
+      "metric": "value.renderW",
+      "equals": 960,
+      "variant": "g1",
+      "name": "half render scale at 1080p (960 wide)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 0,
+      "variant": "g0",
+      "name": "?beatGain=0: g 0"
+    },
+    {
+      "metric": "value.g",
+      "equals": 3,
+      "variant": "g3",
+      "name": "?beatGain=3: g 3 (the top of the beat knob)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "nobeat",
+        "lift0",
+        "lift1",
+        "spin0",
+        "spin1",
+        "colour0",
+        "colour1",
+        "intensity0",
+        "intensity1",
+        "waltz",
+        "crown"
+      ],
+      "name": "no beat knob turned: g 1"
+    },
+    {
+      "metric": "value.bouncePeak",
+      "max": 0,
+      "variant": "g0",
+      "name": "g 0: nothing bounces on the beat"
+    },
+    {
+      "metric": "value.nodPeak",
+      "max": 0,
+      "variant": "g0",
+      "name": "g 0: kicks do not nod the tiers"
+    },
+    {
+      "metric": "value.rim",
+      "equals": 0,
+      "variant": "g0",
+      "name": "g 0: the drip-edge rim light does not pulse"
+    },
+    {
+      "metric": "value.bouncePeak",
+      "min": 0.05,
+      "variant": "g1",
+      "name": "g 1: the tiers bounce on the beat"
+    },
+    {
+      "metric": "value.nodPeak",
+      "min": 0.08,
+      "variant": "g1",
+      "name": "g 1: kicks nod the floating tiers"
+    },
+    {
+      "metric": "value.liftPeak",
+      "min": 0.4,
+      "variant": "g1",
+      "name": "g 1: the carousel tiers levitate open"
+    },
+    {
+      "metric": "value.liftPeak",
+      "max": 0.12,
+      "variant": "lift0",
+      "name": "lift 0 at g 1: tiers stay stacked (accordion bounce only)"
+    },
+    {
+      "metric": "value.liftPeak",
+      "min": 1.15,
+      "variant": "lift1",
+      "name": "lift 1: tiers levitate higher than the default cycle"
+    },
+    {
+      "metric": "value.liftPeak",
+      "max": 1.6,
+      "name": "tier lift never exceeds comfort cap"
+    },
+    {
+      "metric": "value.squashMin",
+      "min": 0.78,
+      "name": "tier squash never below 0.78"
+    },
+    {
+      "metric": "value.maxMove",
+      "max": 0.1,
+      "name": "no tier moves more than 0.1 units in a single frame"
+    },
+    {
+      "metric": "value.kicks",
+      "min": 8,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "lift0",
+        "lift1",
+        "spin0",
+        "spin1",
+        "colour0",
+        "colour1",
+        "intensity0",
+        "intensity1",
+        "waltz",
+        "crown"
+      ],
+      "name": "the clock's kicks arrive"
+    },
+    {
+      "metric": "value.w",
+      "min": 0.95,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "lift0",
+        "lift1",
+        "spin0",
+        "spin1",
+        "colour0",
+        "colour1",
+        "intensity0",
+        "intensity1",
+        "waltz",
+        "crown"
+      ],
+      "name": "the metronome: the beat path (weight 1)"
+    },
+    {
+      "metric": "value.w",
+      "max": 0.05,
+      "variant": "nobeat",
+      "name": "?qaConfidence=0: no-beat mode (beat weight 0)"
+    },
+    {
+      "metric": "value.fromEnergy",
+      "min": 1,
+      "variant": "nobeat",
+      "name": "no-beat: the music's own kicks move the cake",
+      "report": true
+    },
+    {
+      "metric": "value.lift",
+      "equals": 0,
+      "variant": "lift0",
+      "name": "lift 0: openAt peak 0 (stacked cake)"
+    },
+    {
+      "metric": "value.lift",
+      "equals": 1,
+      "variant": "g1",
+      "name": "lift untouched (0.5): openAt peak 1 (normal cycling levitation)"
+    },
+    {
+      "metric": "value.lift",
+      "equals": 1.4,
+      "variant": "lift1",
+      "name": "lift 1: openAt peak 1.4 (high exploded patisserie orrery)"
+    },
+    {
+      "metric": "value.spin",
+      "equals": 0,
+      "variant": "spin0",
+      "name": "spin 0: poised stillness"
+    },
+    {
+      "metric": "value.spin",
+      "equals": 1,
+      "variant": "g1",
+      "name": "spin untouched (0.5): music-box waltz"
+    },
+    {
+      "metric": "value.spin",
+      "equals": 2.6,
+      "variant": "spin1",
+      "name": "spin 1: whirling carousel"
+    },
+    {
+      "metric": "value.palette",
+      "equals": "moonlit",
+      "variant": "colour0",
+      "name": "colour 0: moonlit jade & silverberry"
+    },
+    {
+      "metric": "value.palette",
+      "equals": "midnight",
+      "variant": "g1",
+      "name": "colour untouched (0.5): midnight amber & teal"
+    },
+    {
+      "metric": "value.palette",
+      "equals": "ember",
+      "variant": "colour1",
+      "name": "colour 1: hearthside saffron & crimson ember"
+    },
+    {
+      "metric": "clip",
+      "max": 1,
+      "name": "at most 1 % clipped pixels"
+    },
+    {
+      "metric": "lum.mean",
+      "max": 25,
+      "name": "dark (mean luminance, % of white)",
+      "report": true
+    },
+    {
+      "metric": "lum.max",
+      "max": 25,
+      "name": "no frame brightens as a whole (brightest sampled frame, % of white)",
+      "report": true
+    },
+    {
+      "metric": "fps.p05",
+      "min": 55,
+      "variant": "g1",
+      "name": "holds 60 fps alone at 1080p",
+      "report": true
+    },
+    {
+      "metric": "frameMs.p95",
+      "max": 16.7,
+      "variant": "g1",
+      "name": "p95 frame time at 1080p",
+      "report": true
+    }
+  ],
+  "record": {
+    "stills": 1
+  },
+  "debug": {
+    "console": true,
+    "screenshotAtFrame": [
+      360,
+      375,
+      390,
+      405,
+      420,
+      435,
+      450,
+      465
+    ]
+  }
+}
