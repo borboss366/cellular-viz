@@ -1,0 +1,85 @@
+{
+ "animations": 0,
+ "blender": "5.3.1",
+ "bytes": 1495324,
+ "materials": [
+  "berry",
+  "cream",
+  "frost",
+  "jam",
+  "leaf",
+  "plate",
+  "seed",
+  "sponge"
+ ],
+ "meshes": 19,
+ "nodes": {
+  "plate": [],
+  "wedge00": [
+   "rosette00"
+  ],
+  "wedge01": [
+   "berry0",
+   "rosette01"
+  ],
+  "wedge02": [
+   "rosette02"
+  ],
+  "wedge03": [
+   "rosette03"
+  ],
+  "wedge04": [
+   "rosette04"
+  ],
+  "wedge05": [
+   "berry1",
+   "rosette05"
+  ],
+  "wedge06": [
+   "rosette06"
+  ],
+  "wedge07": [
+   "rosette07"
+  ],
+  "wedge08": [
+   "rosette08"
+  ],
+  "wedge09": [
+   "berry2",
+   "rosette09"
+  ],
+  "wedge10": [
+   "rosette10"
+  ],
+  "wedge11": [
+   "rosette11"
+  ],
+  "wedge12": [
+   "rosette12"
+  ],
+  "wedge13": [
+   "berry3",
+   "rosette13"
+  ],
+  "wedge14": [
+   "rosette14"
+  ],
+  "wedge15": [
+   "rosette15"
+  ]
+ },
+ "script": "tools/blender/42-cake.py",
+ "scriptSha256": "c8f627bbb3ac4bcfe74b3c9084bce7d2c1c3abd2a18b4e9e8f188dcf5a25644c",
+ "textures": [
+  {
+   "bytes": 57162,
+   "mime": "image/jpeg",
+   "size": [
+    1024,
+    1024
+   ]
+  }
+ ],
+ "triangles": 52150,
+ "vertices": 35619
+}

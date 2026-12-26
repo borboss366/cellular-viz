@@ -2,7 +2,7 @@
   "version": 1,
   "id": "42-cake-three",
   "page": "scene",
-  "note": "42 Cake Three (#551): 35's strawberry cake built again with three.js r187 (vendored), on the scene host: scene.html?s=42-cake-three, knobs beat 1, orbit 2, spread 3, colour 4 (the box has no controller: the variants set the macros through ?orbit= / ?spread= / ?colour=), the same 80-beat cycle as 35 (35's maths): whole cake (bars 0-3), cut in half (bar 4, the halves open at bar 5), quarters (bar 9), 8ths (bar 13), 16ths (bar 17), back together on bar 20 = bar 0. Rendered at the default half scale (renderScale 0.5, as 35; 960x540 at 1080p) in every gated variant; three42full (?renderScale=1) is report-only, for #551's table. Stills: each stage (quarters startBar 9, 8ths startBar 13, 16ths startBar 17); both ends of each knob (g0/g3, orbit0/1, spread0/1, colour1); no-beat (?qaConfidence=0). For #551's table, two variants run the old ray-marched cake on the same box at 1920x1080: old35half (?s=35-strawberry-cake&renderScale=0.5, its default) and old35full (renderScale=1; 35 caps its raymarch at 720x405 pixels either way), so the box gives both columns' frame times, beside three42full (the three.js cake at full scale, 1920x1080); their own rows are reports only. Each run lives about 24 s or more on the box (warm-up, the measured 8 s, the light measure, stills), 12+ bars at 120 bpm, so the stage gates are minimums from the start bar. Shared passes: the defaults only (g1). The default pass is off because scene.html with no ?s= is not a scene.",
+  "note": "42 Cake Three (#551): 35's strawberry cake built again with three.js r187 (vendored), on the scene host: scene.html?s=42-cake-three, knobs beat 1, orbit 2, spread 3, colour 4 (the box has no controller: the variants set the macros through ?orbit= / ?spread= / ?colour=), the same 80-beat cycle as 35 (35's maths): whole cake (bars 0-3), cut in half (bar 4, the halves open at bar 5), quarters (bar 9), 8ths (bar 13), 16ths (bar 17), back together on bar 20 = bar 0. Rendered at the default half scale (renderScale 0.5, as 35; 960x540 at 1080p) in every gated variant; three42full (?renderScale=1) is report-only, for #551's table. Stills: each stage (quarters startBar 9, 8ths startBar 13, 16ths startBar 17); both ends of each knob (g0/g3, orbit0/1, spread0/1, colour1); no-beat (?qaConfidence=0). For #551's table, two variants run the old ray-marched cake on the same box at 1920x1080: old35half (?s=35-strawberry-cake&renderScale=0.5, its default) and old35full (renderScale=1; 35 caps its raymarch at 720x405 pixels either way), so the box gives both columns' frame times, beside three42full (the three.js cake at full scale, 1920x1080); their own rows are reports only. Each run lives about 24 s or more on the box (warm-up, the measured 8 s, the light measure, stills), 12+ bars at 120 bpm, so the stage gates are minimums from the start bar. Shared passes: the defaults only (g1). The default pass is off because scene.html with no ?s= is not a scene. Since #609 (the cake made in Blender, ?cake=glb: experiments/assets/42/cake.glb from tools/blender/42-cake.py): glb (from bar 0) and glb16 (startBar 17) run the Blender-made cake; gated only that the file loaded (model ready, not 42's own cake standing in), that it compiled and drew, and that its pieces move as 42's (the same maths); its frame time and its load (init to drawn, ms) are reports, for #609's table. The default run loads no file (model none).",
   "params": {
     "s": "42-cake-three",
     "capture": "1",
@@ -111,6 +111,19 @@
         "s": "35-strawberry-cake",
         "renderScale": "1"
       }
+    },
+    {
+      "name": "glb",
+      "params": {
+        "cake": "glb"
+      }
+    },
+    {
+      "name": "glb16",
+      "params": {
+        "cake": "glb",
+        "startBar": 17
+      }
     }
   ],
   "shared": {
@@ -138,7 +151,9 @@
     "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
     "three": "__qa.cake && __qa.cake.three ? __qa.cake.three : ''",
     "compiled": "__qa.cake && __qa.cake.compiled ? 1 : 0",
-    "renderW": "__qa.cake && __qa.cake.render ? __qa.cake.render[0] : -1"
+    "renderW": "__qa.cake && __qa.cake.render ? __qa.cake.render[0] : -1",
+    "model": "__qa.cake && __qa.cake.model ? __qa.cake.model.state : 'none'",
+    "modelMs": "__qa.cake && __qa.cake.model && __qa.cake.model.readyMs !== null ? __qa.cake.model.readyMs : -1"
   },
   "gates": [
     {
@@ -562,6 +577,83 @@
         "old35full"
       ],
       "name": "old ray-marched cake, renderScale 1 (capped at 720x405): p95 frame time at 1080p (for #551's table)",
+      "report": true
+    },
+    {
+      "metric": "value.model",
+      "equals": "none",
+      "variant": "g1",
+      "name": "the default: 42's own cake, no file loaded"
+    },
+    {
+      "metric": "value.model",
+      "equals": "ready",
+      "variant": [
+        "glb",
+        "glb16"
+      ],
+      "name": "?cake=glb: the Blender-made file loaded and drawn (not 42's own cake standing in)"
+    },
+    {
+      "metric": "value.compiled",
+      "equals": 1,
+      "variant": [
+        "glb",
+        "glb16"
+      ],
+      "name": "?cake=glb: three's programs compiled and the cake drawn"
+    },
+    {
+      "metric": "value.capture",
+      "equals": 1,
+      "variant": [
+        "glb",
+        "glb16"
+      ],
+      "name": "capture=1: the capture layout is on"
+    },
+    {
+      "metric": "value.hopPeak",
+      "min": 0.1,
+      "variant": "glb",
+      "name": "?cake=glb: the cake hops on the beat (42's maths)"
+    },
+    {
+      "metric": "value.chops",
+      "min": 4,
+      "variant": "glb",
+      "name": "?cake=glb: the cake cracks itself in half: 4 cracks on bar 4"
+    },
+    {
+      "metric": "value.maxN",
+      "equals": 16,
+      "variant": "glb16",
+      "name": "?cake=glb from bar 17: 16ths"
+    },
+    {
+      "metric": "value.maxMove",
+      "max": 0.1,
+      "variant": [
+        "glb",
+        "glb16"
+      ],
+      "name": "?cake=glb: no piece moves more than 0.1 in a frame"
+    },
+    {
+      "metric": "value.modelMs",
+      "max": 1000,
+      "variant": [
+        "glb",
+        "glb16"
+      ],
+      "name": "?cake=glb: from 42's init to the file loaded and compiled, ms (the slot test's second; for #609's table)",
+      "report": true
+    },
+    {
+      "metric": "frameMs.p95",
+      "max": 16.7,
+      "variant": "glb",
+      "name": "Blender-made cake, renderScale 0.5: p95 frame time at 1080p (for #609's table)",
       "report": true
     }
   ],

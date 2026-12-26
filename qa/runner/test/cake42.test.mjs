@@ -273,6 +273,9 @@ test('42 conventions: clock time, seeded, three vendored and pinned, colour stat
   // the imports: three from the vendored copy only, and the house kit (#554), which imports nothing but three
   const imports = [...SCENE.matchAll(/from '([^']+)'/g)].map(x => x[1]);
   assert.deepEqual(imports.sort(), ['./42-cake-three-math.mjs', './host/three-kit.js', './vendor/three.module.js']);
+  // ?cake=glb (#609): the loader imported only on that path, from the vendored copy; the file from the repo, beside the scene
+  assert.deepEqual([...SCENE.matchAll(/import\('([^']+)'\)/g)].map(x => x[1]), ['./vendor/GLTFLoader.js']);
+  assert.match(SCENE, /new URL\('\.\/assets\/42\/cake\.glb', import\.meta\.url\)/);
   assert.deepEqual([...read('host/three-kit.js').matchAll(/from '([^']+)'/g)].map(x => x[1]), ['../vendor/three.module.js'], 'the kit imports only three');
   const lib = read('vendor/three.module.js'), core = read('vendor/three.core.js');
   assert.deepEqual([...new Set([...lib.matchAll(/from '([^']+)'/g)].map(x => x[1]))], ['./three.core.js'], 'three.module.js imports only its core');
@@ -295,7 +298,7 @@ test('42 conventions: clock time, seeded, three vendored and pinned, colour stat
   for (const k of ['init', 'resize', 'frame', 'press', 'release', 'dispose', 'reset', 'setRenderScale']) assert.equal(typeof sc[k], 'function', k);
   assert.equal(checkAdapter(HOST), null); assert.ok(!('42-cake-three' in ADAPTERS));
   for (const k of ['knobs', 'macroAliases', 'drop', 'lanes', 'theme', 'surface']) assert.deepEqual(HOST[k], S35.HOST[k], `HOST.${k} as 35's`);
-  assert.deepEqual(HOST.detail, [['renderScale', 0.25, 1, 0.5, 'real']], 'half scale unless the address says');
+  assert.deepEqual(HOST.detail, [['renderScale', 0.25, 1, 0.5, 'real'], ['cake', 'code', ['code', 'glb']]], 'half scale unless the address says; ?cake=glb the Blender-made cake (#609)');
 });
 
 // ---------------------------------------------------------------- the scene host's contract
@@ -375,4 +378,96 @@ test('42 host: URL knobs and aliases, ?beatGain, ?startBar, ?renderScale, no-bea
   for (let i = 0; i < 3; i++) n.win.tick();
   assert.ok(n.win.__qa.cake.w < 0.05, `no-beat: w ${n.win.__qa.cake.w}`); assert.deepEqual(n.win.__qa.errors, []);
   n.host.dispose();
+});
+
+// ---------------------------------------------------------------- ?cake=glb at run time (#609), against the stand-in
+// The file comes through createScene's loadGlb (the browser's GLTFLoader needs images, which node has not): a file
+// that does not load, a file that arrives after a dispose, and a small file of 16 wedges and a plate built here in
+// GLTFLoader's shape (named nodes, named materials, one texture whose image has a close(), as an ImageBitmap has).
+const T = await import('../../../experiments/vendor/three.module.js');
+function fakeFile() {
+  const closed = { n: 0 }, data = new Uint8Array(4 * 4 * 4).fill(255);
+  const tex = new T.DataTexture(data, 4, 4); tex.image.close = () => { closed.n++; }; tex.needsUpdate = true;
+  const mat = name => Object.assign(new T.MeshStandardMaterial({ map: tex }), { name });
+  const scene = new T.Group();
+  for (let j = 0; j < 16; j++) {
+    const w = new T.Group(); w.name = `wedge${String(j).padStart(2, '0')}`; scene.add(w);
+    for (const n of ['frost', 'sponge', 'cream', 'jam']) w.add(new T.Mesh(new T.BoxGeometry(0.1, 0.1, 0.1), mat(n)));
+    const r = new T.Mesh(new T.SphereGeometry(0.05, 6, 4), mat('frost')); r.name = `rosette${String(j).padStart(2, '0')}`; w.add(r);
+    if (j % 4 === 1) { const b = new T.Mesh(new T.SphereGeometry(0.1, 6, 4), mat('berry')); b.name = `berry${(j - 1) / 4}`; w.add(b); }
+  }
+  const plate = new T.Mesh(new T.CylinderGeometry(1.9, 1.85, 0.05, 12), mat('plate')); plate.name = 'plate'; scene.add(plate);
+  return { gltf: { scene }, closed };
+}
+const deferred = () => { let ok, no; const p = new Promise((a, b) => { ok = a; no = b; }); return { p, ok, no }; };
+async function untilCompiled(sc) { for (let i = 0; i < 60 && !run(sc, 1).compiled; i++) await tick(); return sc.qa.metrics; }
+
+test('42 ?cake=glb: the file placed, drawn through a cycle; dispose frees every GL object and closes its image bitmap', async () => {
+  const F = fakeGL(), file = fakeFile(), sc = createScene({ loadGlb: () => Promise.resolve(file.gltf) });
+  let m;
+  await quiet(async () => { sc.init(F.gl, { width: 960, height: 540, seed: 1, cake: 'glb' }); m = await untilCompiled(sc); });
+  assert.equal(m.model.state, 'ready', JSON.stringify(m.model)); assert.equal(m.model.error, null);
+  m = await quiet(() => run(sc, 80 * 30 + 1));
+  assert.deepEqual(Object.keys(m.stages).map(Number).sort((a, b) => a - b), [2, 4, 8, 16], 'the wedges move through every stage');
+  assert.ok(m.maxMove < 0.1);
+  assert.equal(file.closed.n, 0);
+  sc.dispose();
+  assert.equal(F.live.size, 0, `left after dispose: ${[...F.live].map(o => o.kind).join(', ')}`);
+  assert.equal(file.closed.n, 1, 'the file\'s image bitmap closed (three\'s dispose does not)');
+});
+
+test('42 ?cake=glb: a file that does not load: 42\'s own cake stands in, the model row says so, no error', async () => {
+  const F = fakeGL(), sc = createScene({ loadGlb: () => Promise.reject(new Error('fetch for "cake.glb" responded with 404: Not Found')) });
+  let m;
+  await quiet(async () => { sc.init(F.gl, { width: 960, height: 540, seed: 1, cake: 'glb' }); m = await untilCompiled(sc); });
+  assert.ok(m.compiled, 'the stand-in compiled and drew');
+  assert.equal(m.model.state, 'stand-in'); assert.match(m.model.error, /404/);
+  m = await quiet(() => run(sc, 20 * 30)); assert.ok(m.hopPeak > 0.1, 'the stand-in hops as 42 does');
+  sc.dispose();
+  assert.equal(F.live.size, 0);
+});
+
+test('42 ?cake=glb: disposed while the file loads: the late file is freed (bitmap closed), nothing left, no error; a new init starts clean', async () => {
+  const F = fakeGL(), file = fakeFile(), d = deferred(), loads = [d.p];
+  const sc = createScene({ loadGlb: () => loads.shift() });
+  const unhandled = []; const onUn = e => unhandled.push(e); process.on('unhandledRejection', onUn);
+  try {
+    await quiet(async () => { sc.init(F.gl, { width: 960, height: 540, seed: 1, cake: 'glb' }); run(sc, 3); });
+    assert.equal(sc.qa.metrics.model.state, 'loading');
+    sc.dispose();
+    assert.equal(F.live.size, 0, 'nothing left at dispose');
+    d.ok(file.gltf); for (let i = 0; i < 5; i++) await tick();
+    assert.equal(file.closed.n, 1, 'the file that arrived after the dispose: its bitmap closed');
+    assert.equal(F.live.size, 0, 'and nothing made on the context for it');
+    // a second init on the same context, the default cake: unaffected
+    await quiet(async () => { sc.init(F.gl, { width: 960, height: 540, seed: 1 }); await untilCompiled(sc); });
+    assert.ok(sc.qa.metrics.compiled); assert.equal(sc.qa.metrics.model, undefined, 'the default reports no model');
+    sc.dispose(); assert.equal(F.live.size, 0);
+    assert.deepEqual(unhandled, [], 'no unhandled rejection');
+  } finally { process.off('unhandledRejection', onUn); }
+});
+
+test('42 ?cake=glb: a malformed file (no plate; a material 42 does not know) is refused before anything changes, freed whole, and the error is loud', async () => {
+  for (const [what, spoil, msg] of [
+    ['no plate', g => g.scene.getObjectByName('plate').removeFromParent(), /16 wedges and a plate/],
+    ['an unknown material', g => { g.scene.getObjectByName('wedge15').children[0].material.name = 'icing'; }, /no material for "icing"/],
+  ]) {
+    const F = fakeGL(), file = fakeFile(); spoil(file.gltf);
+    const fileMats = new Set(); file.gltf.scene.traverse(o => { if (o.isMesh) fileMats.add(o.material); });
+    const own = new Map([...fileMats].map(m => [m, 0])); for (const m of fileMats) m.addEventListener('dispose', () => own.set(m, own.get(m) + 1));
+    const holds = new Map(); file.gltf.scene.traverse(o => { if (o.isMesh) holds.set(o, o.material); });
+    const sc = createScene({ loadGlb: () => Promise.resolve(file.gltf) });
+    let thrown = null;
+    await quiet(async () => {
+      sc.init(F.gl, { width: 960, height: 540, seed: 1, cake: 'glb' });
+      for (let i = 0; i < 20 && !thrown; i++) { await tick(); try { run(sc, 1); } catch (e) { thrown = e; } }
+    });
+    assert.match(String(thrown && thrown.message), msg, `${what}: the frame throws, for the host's panic path`);
+    for (const [o, m] of holds) assert.equal(o.material, m, `${what}: no mesh of the refused file had its material swapped`);
+    for (const [m, n] of own) assert.equal(n, 1, `${what}: the file's material "${m.name}" freed once`);
+    assert.equal(file.closed.n, 1, `${what}: the refused file's bitmap closed`);
+    sc.dispose();
+    assert.equal(F.live.size, 0, `${what}: nothing left after dispose`);
+    assert.equal(file.closed.n, 1, `${what}: and not closed twice`);
+  }
 });
