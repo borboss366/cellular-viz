@@ -57,9 +57,9 @@ class Nodes:
         self.put(n.inputs[0], a); self.put(n.inputs[1], b)
         return n.outputs[0]
 
-    def mix(self, a, b, fac):
+    def mix(self, a, b, fac, blend='MIX'):
         # the Mix node has a float, a vector and a colour socket under each name; ['A'] is the float one (log entry 5)
-        n = self.new('ShaderNodeMix', data_type='RGBA', blend_type='MIX')
+        n = self.new('ShaderNodeMix', data_type='RGBA', blend_type=blend)
         A, B = [s for s in n.inputs if s.type == 'RGBA']
         self.put(n.inputs['Factor'], fac); self.put(A, a); self.put(B, b)
         return next(s for s in n.outputs if s.type == 'RGBA')
@@ -335,7 +335,8 @@ def final_material(mat, col, orm, nrm):
 # reads cold grey at 60 px under 44's dim night and amber rim. Nothing else glows. The hull's is a constant; the band
 # is part of `fur`, so its glow is the colour map times a factor that brings the band's own colour (0.95 of BAND_MAX,
 # linear) to the code's 0.07: the black fur then glows under 0.002, the grey paws about 0.04 (the code's paws are
-# band material too), the teeth about 0.13 (a few pixels).
+# band material too). The eyes, the teeth and the claws are not `fur` in the file but `parts`, with the same maps and
+# no glow (extra review: through the colour map the eye highlights glowed 0.15 and the teeth 0.13).
 HULL_GLOW = (0.05, 0.05, 0.055)
 BAND_GLOW = (0.07, 0.07, 0.066)
 FUR_GLOW_FACTOR = tuple(round(g / (0.95 * c), 4) for g, c in zip(BAND_GLOW, BAND_MAX))
@@ -345,12 +346,23 @@ def glow(nb, p, name, t_col):
     if name == 'hull':
         nb.put(p.inputs['Emission Color'], HULL_GLOW + (1,)); p.inputs['Emission Strength'].default_value = 1.0
     elif name == 'fur':
-        m = nb.new('ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); m.inputs['Factor'].default_value = 1.0
-        rgba = [i for i in m.inputs if i.type == 'RGBA']
-        nb.link(t_col.outputs['Color'], rgba[0]); rgba[1].default_value = FUR_GLOW_FACTOR + (1,)
-        nb.link([o for o in m.outputs if o.type == 'RGBA'][0], p.inputs['Emission Color']); p.inputs['Emission Strength'].default_value = 1.0
+        nb.link(nb.mix(t_col.outputs['Color'], FUR_GLOW_FACTOR + (1,), 1.0, blend='MULTIPLY'), p.inputs['Emission Color'])
+        p.inputs['Emission Strength'].default_value = 1.0
     else:
         p.inputs['Emission Strength'].default_value = 0.0
+
+
+def parts_material(lo, col, orm, nrm):
+    """the eyes, the teeth and the claws (body.py's `part` attribute over 0) out of `fur` into `parts`: the same three
+    maps, so they look the same, but no glow (only the band and the hull glow, the user's exception)"""
+    m = fresh_material('parts'); final_material(m, col, orm, nrm)
+    if 'parts' not in [s.name for s in lo.data.materials if s]: lo.data.materials.append(m)
+    k = [s.name for s in lo.data.materials].index('parts')
+    part = lo.data.attributes['part'].data
+    n = 0
+    for poly in lo.data.polygons:
+        if all(part[v].value > 0.5 for v in poly.vertices): poly.material_index = k; n += 1
+    log(f'surfaces: {n} faces of eyes, teeth and claws in `parts`')
 
 
 def run():
@@ -408,6 +420,7 @@ def run():
         im.filepath_raw = os.path.join(tex, f'{im.name}.{ext}'); im.file_format = fmt
         im.save(quality=92); im.pack()
     for m in allm: final_material(m, col, orm, nrm)
+    parts_material(lo, col, orm, nrm)
     bpy.data.materials.remove(det_mat)
     log('surfaces baked:', ', '.join(f'{im.name} {im.size[0]}px' for im in (col, orm, nrm)))
 

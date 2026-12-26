@@ -148,7 +148,8 @@ test('44 badger glb: what the brief asks of the file: one root under roll at bui
   }
   assert.ok(node('rocket').skin === undefined, 'the rocket is one rigid node, not skinned');
   assert.deepEqual(G.meshes[node('rocket').mesh].primitives.map(p => G.materials[p.material].name).sort(), ['accent', 'hull', 'metal', 'port'], 'the rocket\'s materials; accent and port for 44 to colour');
-  assert.deepEqual(G.meshes[node('badger').mesh].primitives.map(p => G.materials[p.material].name), ['fur']);
+  // `fur`, and `parts` (the eyes, the teeth, the claws: the same maps, no glow)
+  assert.deepEqual(G.meshes[node('badger').mesh].primitives.map(p => G.materials[p.material].name).sort(), ['fur', 'parts']);
   // every material reads the three maps: colour, packed occlusion/roughness/metal, normal
   for (const m of G.materials) {
     const pbr = m.pbrMetallicRoughness, img = t => G.textures[t.index].source;
@@ -158,11 +159,14 @@ test('44 badger glb: what the brief asks of the file: one root under roll at bui
   }
   for (const k of ['blink', 'grin', 'ears_back']) assert.ok(META.shapeKeys.includes(k), `the shape key ${k} (shout comes with the jaw in stage 2)`);
   // and each moves the face a little, in the head (review 1: a doubled hook pivot moved them 15-18 cm away)
-  const fur = primOf('badger', 'fur'), base = positions(fur), names = G.meshes[node('badger').mesh].extras.targetNames;
-  fur.targets.forEach((t, i) => {
-    const d = morphDeltas(t.POSITION), far = Math.max(...d.map(([, v]) => Math.hypot(...v)));
+  // (over both primitives: blink moves the eyes, which are `parts`)
+  const bprims = G.meshes[node('badger').mesh].primitives, names = G.meshes[node('badger').mesh].extras.targetNames;
+  names.forEach((_, i) => {
+    const per = bprims.map(p => ({ base: positions(p), d: morphDeltas(p.targets[i].POSITION) }));
+    const d = per.flatMap(({ base, d }) => d.map(([j, v]) => [base[j], v]));
+    const far = Math.max(...d.map(([, v]) => Math.hypot(...v)));
     assert.ok(d.length > 0 && far > 0.001 && far <= 0.02, `${names[i]}: moves its vertices at most 2 cm (${far.toFixed(4)})`);
-    const fromHead = Math.max(...d.map(([j]) => Math.hypot(base[j][0], base[j][1] - M.HEAD_AT.UP, base[j][2] - M.HEAD_AT.AHEAD)));
+    const fromHead = Math.max(...d.map(([b]) => Math.hypot(b[0], b[1] - M.HEAD_AT.UP, b[2] - M.HEAD_AT.AHEAD)));
     assert.ok(fromHead < 0.065, `${names[i]}: only the head's vertices move (the farthest ${fromHead.toFixed(3)} from HEAD_AT)`);
   });
   assert.equal((G.animations || []).length, 0, 'no movement in stage 1');
@@ -176,11 +180,18 @@ test('44 badger glb: what the brief asks of the file: one root under roll at bui
     if (!GLOW[m.name]) { assert.ok(!m.emissiveTexture && !f.some(v => v > 0), `${m.name}: no emission`); continue; }
     if (m.name === 'hull') { assert.ok(!m.emissiveTexture, 'hull: a constant glow'); f.forEach((v, i) => near(v, GLOW.hull[i], 1e-4, `hull glow (${'rgb'[i]})`)); }
     else {
+      assert.ok(m.emissiveTexture, 'fur: the band\'s glow needs its colour map');
       assert.equal(G.textures[m.emissiveTexture.index].source, G.textures[m.pbrMetallicRoughness.baseColorTexture.index].source, 'fur: the glow through its colour map (no fourth image)');
       f.forEach((v, i) => near(v * 0.95 * BAND[i], GLOW.fur[i], 0.001, `the band's glow (${'rgb'[i]})`));
     }
     assert.ok(!m.extensions?.KHR_materials_emissive_strength, `${m.name}: no strength over 1`);
   }
+  // and badger.json says the same: the two materials, their factors, and which image each glows through
+  const src = t => G.textures[t.index].source;
+  assert.deepEqual(META.glow.materials, Object.fromEntries(G.materials.filter(m => (m.emissiveFactor || []).some(v => v > 0)).map(m => [m.name, {
+    emissiveFactor: m.emissiveFactor.map(v => Math.round(v * 1e4) / 1e4),
+    emissiveTexture: !m.emissiveTexture ? null : src(m.emissiveTexture) === src(m.pbrMetallicRoughness.baseColorTexture) ? 'colour' : `image ${src(m.emissiveTexture)}`,
+  }])), 'badger.json\'s glow is the file\'s');
   assert.deepEqual(Object.keys(META.glow.materials).sort(), ['fur', 'hull'], 'badger.json names the two glowing materials');
 });
 

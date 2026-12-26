@@ -3,7 +3,7 @@
 #   blender --background --factory-startup --python tools/blender/44-badger/export.py      (this part alone)
 #
 # The file's root `badger_rider` goes under 44's node `roll`, at build size (44 scales it by RIDER_SCALE). Its
-# children: `rocket` (rigid, four materials), `badger` (one material `fur`, the shape keys as morph targets) and the
+# children: `rocket` (rigid, four materials), `badger` (materials `fur` and `parts`, the eyes, teeth and claws; the shape keys as morph targets) and the
 # empty `head` (HEAD_AT; the head bone in stage 2). No animation yet (stage 2), no armature yet (stage 2).
 # Three textures: colour and normal map as JPEG, the packed occlusion/roughness/metal as PNG (no chroma bleed); tangents are written so three
 # reads the normal map in the same space Blender baked it in. No compression add-on (Draco, KTX): each would need a
@@ -46,8 +46,16 @@ def glb_stats(path):
             # colour map, in `fur`) and the hull, as faint as the code-built rider's; nothing else
             'glow': {'why': "the user's exception (26 Dec): the band and the hull glow as faintly as the code-built rider's",
                      'materials': {m['name']: {'emissiveFactor': [round(v, 4) for v in m['emissiveFactor']],
-                                               'emissiveTexture': 'colour' if 'emissiveTexture' in m else None}
-                                   for m in gj.get('materials', []) if 'emissiveFactor' in m}}}
+                                               'emissiveTexture': emissive_map(gj, m)}
+                                   for m in gj.get('materials', []) if any(v > 0 for v in m.get('emissiveFactor', []))}}}
+
+
+def emissive_map(gj, m):
+    """which image a material's glow goes through: 'colour' only when it is that material's own colour map"""
+    if 'emissiveTexture' not in m: return None
+    src = lambda t: gj['textures'][t['index']]['source']
+    base = m.get('pbrMetallicRoughness', {}).get('baseColorTexture')
+    return 'colour' if base and src(m['emissiveTexture']) == src(base) else f"image {src(m['emissiveTexture'])}"
 
 
 def image_size(b):

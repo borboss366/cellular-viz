@@ -3,7 +3,7 @@
  "animations": 0,
  "blender": "5.3.1",
  "bones": [],
- "bytes": 2872436,
+ "bytes": 2878176,
  "glow": {
   "materials": {
    "fur": {
@@ -30,6 +30,7 @@
   "fur",
   "hull",
   "metal",
+  "parts",
   "port"
  ],
  "meshes": 2,
@@ -44,9 +45,9 @@
   "tools/blender/44-badger/body.py": "4c01d92759688974ab02ea831e1152b65e1ad9f0f9fedbba303f14165ebaa61d",
   "tools/blender/44-badger/build.py": "ec70ed27acf5bd468e898cf6de82af9859c31a7d87e68e570ac1760ee3041a42",
   "tools/blender/44-badger/common.py": "18efaad7b78a580d05bc5258c27763f325c8d3cd1eb266bfac4b49e71a3bb2c6",
-  "tools/blender/44-badger/export.py": "d165ec2c413c51085a70c57a93777cf22441a9eaf8b84f5bd37333ab3e948de4",
+  "tools/blender/44-badger/export.py": "f8f53efb85ea16e25eafabe12e5b8c0d0a9f8a7d2686962add8e690a14dca0f4",
   "tools/blender/44-badger/rocket.py": "8bf2b3aa2b494063ee30cfd213f7b1fe0f0f5c2bbdb8b6c111b825445fa08779",
-  "tools/blender/44-badger/surfaces.py": "71528cb15bfe7c14e69dab9760e635d059edac2db06e5be9b16e5b34f95a36e3"
+  "tools/blender/44-badger/surfaces.py": "7dcc0070ab4ff91d89f91366d1263d48cfa236720fb0f8be45c32ae211e0015a"
  },
  "shapeKeys": [
   "blink",
@@ -55,7 +56,7 @@
  ],
  "textures": [
   {
-   "bytes": 704325,
+   "bytes": 704833,
    "mime": "image/jpeg",
    "size": [
     2048,
@@ -63,7 +64,7 @@
    ]
   },
   {
-   "bytes": 412604,
+   "bytes": 416660,
    "mime": "image/jpeg",
    "size": [
     1024,
@@ -71,7 +72,7 @@
    ]
   },
   {
-   "bytes": 329768,
+   "bytes": 328834,
    "mime": "image/png",
    "size": [
     512,
