@@ -20,10 +20,9 @@
 #     and swept back) and turned into mesh;
 #     the eyes, the teeth and the claws, Blender's primitives (a sphere, cones) put on the surface by its own
 #     closest-point query;
-#     three shape keys, each a hook modifier on a vertex group (the groups' weights by the vertex-weight-proximity
-#     modifier) applied as a shape key: `blink`, `grin`, `ears_back`. `shout` opens the mouth, so it comes with the jaw
-#     in stage 2 (rig.py).
-# An empty `head` marks the head's place for 44's camera (HEAD_AT); the head bone takes it in stage 2.
+#     four shape keys, each a hook modifier on a vertex group (the groups' weights by the vertex-weight-proximity
+#     modifier) applied as a shape key: `blink`, `grin`, `shout` (the lower jaw dropped), `ears_back`.
+# An empty `head` marks the head's place for 44's camera (HEAD_AT); rig.py's head bone takes it over.
 # Each piece carries a `part` attribute (fur, eye, tooth, claw, nose) for surfaces.py's materials; it is not exported.
 import bpy, math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -92,6 +91,7 @@ EYE = (0.0185, 0.103, 0.148)          # the right eye's centre, before it is put
 EYE_R = 0.0052
 MOUTH = (0.0105, 0.080, 0.164)        # the right corner of the mouth
 CHEEK = (0.028, 0.089, 0.132)
+JAW_HINGE = (0.0, 0.083, 0.134)   # where the lower jaw turns (rig.py's jaw bone starts here)
 
 
 def sphere(col, name, centre, r, part, seg=16, rings=10):
@@ -386,6 +386,10 @@ def shape_keys(ob):
     ear = JOINTS['ear']
     group_near(ob, 'ears', [V(sx * ear[0], ear[1] + 0.004, ear[2]) for sx in (1, -1)], 0.004, 0.013)
     hook_key(ob, 'ears_back', 'ears', V(0, ear[1] - 0.006, ear[2]), Matrix.Rotation(math.radians(-55), 4, 'X'))
+    # shout: the lower jaw dropped 24 degrees about its hinge, the lower lip and the chin with it; the six teeth are the
+    # upper teeth and stay (the jaw bone opens it the same way in the actions)
+    group_near(ob, 'chin', [V(0, 0.0765, z) for z in (0.148, 0.158, 0.168)] + [V(sx * 0.008, 0.0775, 0.160) for sx in (1, -1)], 0.004, 0.009)
+    hook_key(ob, 'shout', 'chin', V(0, JAW_HINGE[1], JAW_HINGE[2]), Matrix.Rotation(math.radians(24), 4, 'X'))
 
 
 def run():
