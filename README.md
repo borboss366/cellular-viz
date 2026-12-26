@@ -13,3 +13,5 @@ strips/44-badger-s1r3g-*: the fourth set with the faint glow (the user's answer)
 clips/*.mp4 and strips/44-badger-s2-*: stage 2 (0cd7eedb): each action at 120 BPM with a click (loops twice), the shape keys, ride and grip at 60 px.
 
 clips/r1/: stage 2 after review 1: the tail lag kept to the end in the short actions, hang holding on to the handles.
+
+clips/r2/: stage 2 after review 2: overshoot on arrival, the jaw opening the mouth (hang).
