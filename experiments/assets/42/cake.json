@@ -1,0 +1,166 @@
+{
+  "version": 1,
+  "script": "tools/blender/42-cake.py",
+  "scriptSha256": "6a884967d911673339954f413bf0d4a1fc44c3022f276dfb3df4aba37fb89cda",
+  "blenderVersion": "5.3.1",
+  "byteLength": 1352704,
+  "maxBytes": 2097152,
+  "vertexCount": 51986,
+  "uniqueMeshVertexCount": 30158,
+  "triangleCount": 80896,
+  "meshCount": 21,
+  "materialCount": 7,
+  "animationCount": 0,
+  "nodes": {
+    "plate": "plate",
+    "wedges": [
+      "wedge00",
+      "wedge01",
+      "wedge02",
+      "wedge03",
+      "wedge04",
+      "wedge05",
+      "wedge06",
+      "wedge07",
+      "wedge08",
+      "wedge09",
+      "wedge10",
+      "wedge11",
+      "wedge12",
+      "wedge13",
+      "wedge14",
+      "wedge15"
+    ],
+    "rosettes": [
+      "rosette00",
+      "rosette01",
+      "rosette02",
+      "rosette03",
+      "rosette04",
+      "rosette05",
+      "rosette06",
+      "rosette07",
+      "rosette08",
+      "rosette09",
+      "rosette10",
+      "rosette11",
+      "rosette12",
+      "rosette13",
+      "rosette14",
+      "rosette15"
+    ],
+    "berries": [
+      "berry0",
+      "berry1",
+      "berry2",
+      "berry3"
+    ],
+    "all": [
+      "berry0",
+      "berry1",
+      "berry2",
+      "berry3",
+      "plate",
+      "rosette00",
+      "rosette01",
+      "rosette02",
+      "rosette03",
+      "rosette04",
+      "rosette05",
+      "rosette06",
+      "rosette07",
+      "rosette08",
+      "rosette09",
+      "rosette10",
+      "rosette11",
+      "rosette12",
+      "rosette13",
+      "rosette14",
+      "rosette15",
+      "wedge00",
+      "wedge01",
+      "wedge02",
+      "wedge03",
+      "wedge04",
+      "wedge05",
+      "wedge06",
+      "wedge07",
+      "wedge08",
+      "wedge09",
+      "wedge10",
+      "wedge11",
+      "wedge12",
+      "wedge13",
+      "wedge14",
+      "wedge15"
+    ],
+    "children": {
+      "wedge00": [
+        "rosette00"
+      ],
+      "wedge01": [
+        "berry0",
+        "rosette01"
+      ],
+      "wedge02": [
+        "rosette02"
+      ],
+      "wedge03": [
+        "rosette03"
+      ],
+      "wedge04": [
+        "rosette04"
+      ],
+      "wedge05": [
+        "berry1",
+        "rosette05"
+      ],
+      "wedge06": [
+        "rosette06"
+      ],
+      "wedge07": [
+        "rosette07"
+      ],
+      "wedge08": [
+        "rosette08"
+      ],
+      "wedge09": [
+        "berry2",
+        "rosette09"
+      ],
+      "wedge10": [
+        "rosette10"
+      ],
+      "wedge11": [
+        "rosette11"
+      ],
+      "wedge12": [
+        "rosette12"
+      ],
+      "wedge13": [
+        "berry3",
+        "rosette13"
+      ],
+      "wedge14": [
+        "rosette14"
+      ],
+      "wedge15": [
+        "rosette15"
+      ]
+    }
+  },
+  "textures": [
+    {
+      "name": "CakeORM",
+      "mimeType": "image/jpeg",
+      "width": 1024,
+      "height": 1024
+    },
+    {
+      "name": "CakeBaseColor",
+      "mimeType": "image/jpeg",
+      "width": 1024,
+      "height": 1024
+    }
+  ]
+}

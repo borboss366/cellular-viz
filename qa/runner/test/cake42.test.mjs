@@ -270,9 +270,9 @@ test('42 conventions: clock time, seeded, three vendored and pinned, colour stat
   assert.ok(!/setAnimationLoop|requestAnimationFrame/.test(SCENE), 'the host owns the loop');
   assert.ok(!/\.style\b/.test(SCENE) && /R3\.setSize\(w, h, false\)/.test(SCENE), 'setSize leaves the canvas style alone');
   assert.match(SCENE, /new WebGLRenderer\(\{ canvas: gl\.canvas, context: gl/);
-  // the imports: three from the vendored copy only, and the house kit (#554), which imports nothing but three
+  // the imports: three and GLTFLoader from the vendored copy only, and the house kit (#554), which imports nothing but three
   const imports = [...SCENE.matchAll(/from '([^']+)'/g)].map(x => x[1]);
-  assert.deepEqual(imports.sort(), ['./42-cake-three-math.mjs', './host/three-kit.js', './vendor/three.module.js']);
+  assert.deepEqual(imports.sort(), ['./42-cake-three-math.mjs', './host/three-kit.js', './vendor/GLTFLoader.js', './vendor/three.module.js']);
   assert.deepEqual([...read('host/three-kit.js').matchAll(/from '([^']+)'/g)].map(x => x[1]), ['../vendor/three.module.js'], 'the kit imports only three');
   const lib = read('vendor/three.module.js'), core = read('vendor/three.core.js');
   assert.deepEqual([...new Set([...lib.matchAll(/from '([^']+)'/g)].map(x => x[1]))], ['./three.core.js'], 'three.module.js imports only its core');
@@ -289,13 +289,13 @@ test('42 conventions: clock time, seeded, three vendored and pinned, colour stat
   // loud errors, and the 35 manifest
   assert.match(SCENE, /onShaderError/); assert.match(SCENE, /floatOk = floatTargets\(gl\);/, 'half float when the kit finds EXT_color_buffer_float');
   assert.deepEqual(MACROS, S35.MACROS); assert.deepEqual(TRIGGERS, S35.TRIGGERS);
-  assert.deepEqual(DETAIL.map(d => d.name), ['seed', 'renderScale']); assert.equal(DETAIL[1].default, 0.5, 'half scale, as 35');
+  assert.deepEqual(DETAIL.map(d => d.name), ['seed', 'renderScale', 'cake']); assert.equal(DETAIL[1].default, 0.5, 'half scale, as 35'); assert.equal(DETAIL[2].default, 'code');
   assert.equal(S.intensityOf(0.5), 1);
   const sc = createScene();
   for (const k of ['init', 'resize', 'frame', 'press', 'release', 'dispose', 'reset', 'setRenderScale']) assert.equal(typeof sc[k], 'function', k);
   assert.equal(checkAdapter(HOST), null); assert.ok(!('42-cake-three' in ADAPTERS));
   for (const k of ['knobs', 'macroAliases', 'drop', 'lanes', 'theme', 'surface']) assert.deepEqual(HOST[k], S35.HOST[k], `HOST.${k} as 35's`);
-  assert.deepEqual(HOST.detail, [['renderScale', 0.25, 1, 0.5, 'real']], 'half scale unless the address says');
+  assert.deepEqual(HOST.detail, [['renderScale', 0.25, 1, 0.5, 'real'], ['cake', 'code', ['code', 'glb']]], 'half scale and code cake unless the address says');
 });
 
 // ---------------------------------------------------------------- the scene host's contract
