@@ -220,6 +220,10 @@ export const PITCH_MAX = 60 * Math.PI / 180, PITCH_SOFT = 15 * Math.PI / 180;
 // outruns the look: free where level, a heading held back while steep caught up in a few frames when the view levelled,
 // the look ran at TURN_MAX and the flame swept across the frame (bar 54.9, a window's rise of 0.37)
 export const AZ_STEEP = 60 * Math.PI / 180, AZ_GRID = 240;
+// EL_MAX: the fastest the eye's elevation round the rider changes (rad/s), on the same grid. At a take-off the eye
+// climbed from 15 to 49 deg over the rider in 0.3 s, the aim moved at 138 deg/s, past what the look can follow, and
+// the badger's head left the frame (bar 7.0, 43 frames at the default camera)
+export const EL_MAX = 60 * Math.PI / 180;
 // the share of the half view (vertical, the narrower) the nozzle is kept within
 export const FRAME_NOZZLE = 0.8;
 // an elevation held softly under PITCH_MAX: unchanged to PITCH_MAX - PITCH_SOFT, then easing toward PITCH_MAX
@@ -298,12 +302,23 @@ export function flameTipOf(R0, len = FLAME_FRAME_LEN) {
   const a = riderAxes(R0), centre = add3(R0.pos, mul3(a.u0, ROCKET.AXIS_H * RIDER_SCALE));
   return add3(centre, mul3(a.f, -(ROCKET.LEN / 2 + FLAME_GAP + FLAME_PLUME * FLAME_SCALE * len) * RIDER_SCALE));
 }
-// the whole flame kept in view (#601, the user's word): the nozzle and the plume's tip both within half (radians) of
-// the aim, so the brightest thing stays off the frame's edges and corners (the plume's tip swept into a corner window
-// at bar 54.9, a rise of 0.39). Two passes: tipping toward one can push the other out
+// the badger's head, as the module places it: astride the hull (its seat Rh + 0.03 over the axis, 0.01 ahead), the
+// head's centre 0.016 over the seat and 0.114 ahead in the badger's frame, in the rocket's frame tilted nose up and rolled about its axis (the trick's
+// roll and the bank into a bend); the nod and the turn to the camera left out (a few millimetres)
+export const HEAD_AT = [ROCKET.RADIUS + 0.046, 0.124];   // [up, ahead] from the axis, at build size
+export function headOf(R0) {
+  const a = riderAxes(R0), centre = add3(R0.pos, mul3(a.u0, ROCKET.AXIS_H * RIDER_SCALE));
+  const phi = (R0.roll || 0) + bankOf(R0.rail, R0.s) * (1 - (R0.air || 0)), uR = sub3(mul3(a.u, Math.cos(phi)), mul3(a.x, Math.sin(phi)));
+  return add3(centre, mul3(add3(mul3(a.f, HEAD_AT[1]), mul3(uR, HEAD_AT[0])), RIDER_SCALE));
+}
+// the whole flame and the badger's head kept in view (#601, the user's word): the nozzle, the head and the plume's tip
+// within half (radians) of the aim, so the brightest thing stays off the frame's edges and corners (the plume's tip
+// swept into a corner window at bar 54.9, a rise of 0.39) and the head is never cut (bar 38.3: pulled toward the tip,
+// the badger's head left the top edge). The nozzle and the head last, so they win where all three don't fit; two
+// passes, as tipping toward one can push another out
 export function keepFlame(eye, at, R0, half) {
-  const n = nozzleOf(R0), t = flameTipOf(R0);
-  for (let i = 0; i < 2; i++) at = keepInView(eye, keepInView(eye, at, t, half), n, half);
+  const n = nozzleOf(R0), t = flameTipOf(R0), h = headOf(R0);
+  for (let i = 0; i < 2; i++) at = keepInView(eye, keepInView(eye, keepInView(eye, at, t, half), h, half), n, half);
   return at;
 }
 // the aim drawn at most ang (radians) off the rider as seen from the eye, turned toward it with its distance kept.
@@ -615,21 +630,25 @@ export function createStepper() {
       short = Math.max(short, v.short * wgt); lift = Math.max(lift, v.need * wgt);
     }
     // the eye's offset from the rider, its elevation held (holdPitch) and its heading round the rider turning at most
-    // AZ_STEEP where held (TURN_MAX where level): time-based, kept in st.eyeAz
+    // AZ_STEEP where held (TURN_MAX where level), its elevation changing at most EL_MAX: time-based, kept in st.eyeAz
+    // and st.eyeEl
     let eyeT = A.build(short).at(lift);
     { const o = sub3(eyeT, pos), L = Math.hypot(...o), hl = Math.hypot(o[0], o[1]);
       if (L > 1e-9 && hl > 1e-9) {
         const el = Math.asin(Math.max(-1, Math.min(1, o[2] / L))), az = Math.atan2(o[1], o[0]), w = sstep(PITCH_MAX - PITCH_SOFT, PITCH_MAX, Math.abs(el));
-        let a = az;
+        let a = az, e2 = holdPitch(el);
         // stepped on a fixed 240 Hz grid, the raw heading and the hold's weight carried linearly across the frame, so
         // 60 and 120 Hz take the same steps (a clamp stepped per frame parted them by 6 deg)
         if (st.eyeAz != null && !seek) {
           const wrap = x => x - 2 * Math.PI * Math.round(x / (2 * Math.PI)), n = Math.max(1, Math.round(dt * AZ_GRID));
           const z0 = st.eyeAz + wrap(st.eyeAzRaw - st.eyeAz), z1 = z0 + wrap(az - z0), w0 = st.eyeAzW;
+          const y0 = st.eyeElRaw, y1 = e2, ce = EL_MAX * (dt / n); let e = st.eyeEl;
           a = st.eyeAz;
-          for (let i = 1; i <= n; i++) { const k = i / n, cap = lerp(TURN_MAX, AZ_STEEP, lerp(w0, w, k)) * (dt / n), d = wrap(lerp(z0, z1, k) - a); a += Math.max(-cap, Math.min(cap, d)); }
+          for (let i = 1; i <= n; i++) { const k = i / n, cap = lerp(TURN_MAX, AZ_STEEP, lerp(w0, w, k)) * (dt / n), d = wrap(lerp(z0, z1, k) - a); a += Math.max(-cap, Math.min(cap, d));
+            e += Math.max(-ce, Math.min(ce, lerp(y0, y1, k) - e)); }
+          e2 = e;
         }
-        st.eyeAz = a; st.eyeAzRaw = az; st.eyeAzW = w; const e2 = holdPitch(el);
+        st.eyeAz = a; st.eyeAzRaw = az; st.eyeAzW = w; st.eyeEl = e2; st.eyeElRaw = holdPitch(el);
         eyeT = add3(pos, [Math.cos(a) * Math.cos(e2) * L, Math.sin(a) * Math.cos(e2) * L, Math.sin(e2) * L]);
       } }
     // the nozzle kept in view: the aim tips toward it, just enough, when it would lie more than FRAME_NOZZLE of the half

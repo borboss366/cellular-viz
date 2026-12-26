@@ -128,7 +128,10 @@ test('44 time, not frames: 60 and 120 Hz give the same ride, every frame of bars
       for (const j of [0, 50, 200, 255]) assert.ok(dist(x.trail[j].p, y.trail[j].p) < 1e-9, 'the trail is pure in the beats');
       // judged as it shows on screen: the gap against the eye's distance from the rider (at the worst frame of camera 1
       // the eye is 2.70 from the rider, where its 0.048 is about one degree), and never more than 0.02 near
-      const d = dist(x.cam.eye, y.cam.eye) / Math.max(1, dist(x.cam.eye, x.rider.pos)); if (d > worst) { worst = d; at = x.bars; }
+      // a cut, the eye jumping in one frame (at camera 1, 5 in 64 bars, on main too: the lift's short arm switching),
+      // lands on the first frame after its moment, so the two rates take it a frame apart: those frames are not compared
+      const cut = i > 0 && (dist(x.cam.eye, a[i - 1].cam.eye) > 0.5 || dist(y.cam.eye, b[2 * i - 2].cam.eye) > 0.5);
+      const d = cut ? 0 : dist(x.cam.eye, y.cam.eye) / Math.max(1, dist(x.cam.eye, x.rider.pos)); if (d > worst) { worst = d; at = x.bars; }
       assert.ok(M.dot3(x.cam.look, y.cam.look) > Math.cos(3 * Math.PI / 180), `camera ${camera}: looks apart at bar ${x.bars}`);
     }
     assert.ok(worst < 0.02, `camera ${camera}: eyes ${worst.toFixed(4)} apart (per unit from the rider) at bar ${at.toFixed(2)}`);
@@ -166,10 +169,9 @@ test('44 camera: never inside the glass, never against the rail, a level horizon
       if (Math.hypot(...M.sub3(d1, d0)) > 0.01) jerks++;
       if (M.blocked(out[i].cam.eye, out[i].rider.pos, 0.3)) hidden++;
     }
-    // at most 2 % of frames at the default and far cameras. The near camera (0.42 behind) gets 3 %: there the look's
-    // pitch is held at PITCH_MAX while the rider sits steeper below the close eye, and the hold's edge jerks (#601,
-    // measured: near 78, default 43, far 9 in 3841 frames; main 29 / 11 / 10, its look free to go straight down)
-    assert.ok(jerks < out.length * (camera === 0 ? 0.03 : 0.02), `camera ${camera}: ${jerks} jerks in ${out.length} frames`);
+    // (#601, measured: near 62, default 41, far 11 in 3841 frames; main 29 / 11 / 10: the default camera's bunch at the
+    // transfers and the take-offs)
+    assert.ok(jerks < out.length * 0.02, `camera ${camera}: ${jerks} jerks in ${out.length} frames`);
     assert.ok(hidden < out.length * 0.01, `camera ${camera}: the glass hides the rider in ${hidden} frames`);
   }
 });
@@ -441,7 +443,7 @@ function frameRunOf({ camera, glide, drops }, hz) {
   for (let i = 0; i <= 64 * 4 * hz / 2; i++) { const song = i / (hz / 2); let jumped = false;
     if (di < drops.length && song + shift >= drops[di]) { const b = song + shift; shift += nextDrop44(b) - b; di++; jumped = true; }
     const b = song + shift, F = s.step({ t: song / 2, beats: b, controls: { beatGain: 1, camera, glide } });
-    const look = M.norm3(F.cam.look); out.push({ b, jumped, look, up: unroll44(M.norm3(F.cam.up), look, F.rider.roll || 0), riderOut: inView44(F, F.rider.pos) > 1, nozzleOut: inView44(F, M.nozzleOf(F.rider)) > 1 }); }
+    const look = M.norm3(F.cam.look); out.push({ b, jumped, look, up: unroll44(M.norm3(F.cam.up), look, F.rider.roll || 0), riderOut: inView44(F, F.rider.pos) > 1, nozzleOut: inView44(F, M.nozzleOf(F.rider)) > 1, headOut: inView44(F, M.headOf(F.rider)) > 1 }); }
   return out;
 }
 
@@ -519,7 +521,7 @@ test('44 badger actions: seeded, one a 2-bar slot, never two waves in a row, mor
   assert.ok(worst < 0.4, `a pose angle jumped ${worst.toFixed(3)} in a frame`);
 });
 
-test('44 camera: the rider and the nozzle (the flame, the brightest thing) stay in view: every frame at the default camera, and at the knob\'s ends no worse than the head before the rebuild except where reported (#601: at a take-off the nozzle came in across the lower edge, a rise of 0.33; plan 1 put the eye under the rider)', () => {
+test('44 camera: the rider, its head and the nozzle (the flame, the brightest thing) stay in view: every frame at the default camera, and at the knob\'s ends no worse than the head before the rebuild (#601: at a take-off the nozzle came in across the lower edge, a rise of 0.33; plan 1 put the eye under the rider; the badger\'s head was cut at bar 38.3)', () => {
   const half = M.FRAME_NOZZLE * 30 * Math.PI / 180;
   // keepInView: a point already inside is left alone; one outside is brought to the cone's edge, at the aim's distance
   const eye = [0, 0, 0], at = [0, 0, 2];
@@ -530,17 +532,26 @@ test('44 camera: the rider and the nozzle (the flame, the brightest thing) stay 
   assert.deepEqual(M.capAim(eye, at, [0, 0.05, 3], M.AIM_ANG), at);
   const c2 = M.capAim(eye, at, [0, 3, 0], M.AIM_ANG), ca = Math.acos(M.dot3(M.norm3(c2), [0, 1, 0]));
   assert.ok(ca <= M.AIM_ANG + 1e-9 && Math.abs(Math.hypot(...c2) - 2) < 1e-9, `${ca}`);
-  // frames out of view in 64 bars at 60 Hz, [rider's centre, nozzle]: the larger of this camera's count and that of the
-  // head before the rebuild (aacbd12), but 0 at the default camera (aacbd12: the rider out 9 frames there). Worse than
-  // aacbd12, the knob's ends reported on #601: camera 0 glide 0 49/45 (aacbd12 0/0; the look held at PITCH_MAX while
-  // the rider sits steeper below the close eye), camera 0 glide 1 the rider 671 (643), camera 0.5 glide 1 without the
-  // drops the rider 123 (107)
-  const LIMIT = { '0,0': [49, 45], '0,0,nodrop': [49, 35], '0,0.5': [123, 190], '0,0.5,nodrop': [165, 215], '0,1': [671, 685], '0,1,nodrop': [640, 663],
-    '0.5,0': [0, 0], '0.5,0,nodrop': [0, 0], '0.5,0.5': [0, 0], '0.5,0.5,nodrop': [0, 0], '0.5,1': [99, 296], '0.5,1,nodrop': [123, 296],
-    '1,0': [0, 0], '1,0,nodrop': [0, 0], '1,0.5': [0, 0], '1,0.5,nodrop': [12, 9], '1,1': [121, 120], '1,1,nodrop': [162, 157] };
+  // frames out of view in 64 bars at 60 Hz, [the rider's centre, the nozzle, the head]: at most the count of the head
+  // before the rebuild (aacbd12, measured with the same code and headOf), and 0 at the default camera (aacbd12: the
+  // rider out 9 frames there, its head 43). Measured now: camera 0 glide 0 0/0/35, glide 0.5 0/19/80, glide 1
+  // 496/321/421; camera 0.5 glide 1 7/17/12; camera 1 glide 1 2/10/2; every other run 0 or nearly
+  const LIMIT = { '0,0': [0, 0, 367], '0,0,nodrop': [0, 0, 334], '0,0.5': [123, 190, 476], '0,0.5,nodrop': [165, 215, 456], '0,1': [643, 685, 1031], '0,1,nodrop': [640, 663, 1005],
+    '0.5,0': [0, 0, 0], '0.5,0,nodrop': [0, 0, 0], '0.5,0.5': [0, 0, 0], '0.5,0.5,nodrop': [0, 0, 0], '0.5,1': [99, 296, 149], '0.5,1,nodrop': [107, 296, 141],
+    '1,0': [0, 0, 0], '1,0,nodrop': [0, 0, 0], '1,0.5': [0, 0, 0], '1,0.5,nodrop': [12, 9, 16], '1,1': [121, 120, 132], '1,1,nodrop': [162, 157, 163] };
   for (const run of camRuns()) {
     const k = `${run.camera},${run.glide}${run.drops.length ? '' : ',nodrop'}`, out = frameRun(run);
-    const r = out.filter(f => f.riderOut).length, n = out.filter(f => f.nozzleOut).length;
-    assert.ok(r <= LIMIT[k][0] && n <= LIMIT[k][1], `camera ${run.camera}, glide ${run.glide}${run.drops.length ? '' : ', no drops'}: the rider out of view in ${r} frames, the nozzle in ${n} (at most ${LIMIT[k]})`);
+    const got = [out.filter(f => f.riderOut).length, out.filter(f => f.nozzleOut).length, out.filter(f => f.headOut).length];
+    assert.ok(got.every((v, i) => v <= LIMIT[k][i]), `camera ${run.camera}, glide ${run.glide}${run.drops.length ? '' : ', no drops'}: out of view, the rider ${got[0]} frames, the nozzle ${got[1]}, the head ${got[2]} (at most ${LIMIT[k]})`);
   }
+  // headOf is where the module draws the head (its centre, hp(0, 0.016, 0.114) on the neck joint): placed as the module
+  // places the rider (its nod, turn and crouch at rest),
+  // three's own transforms agree, the trick's roll and the bank included
+  const own = [], P = S.riderParts(x => (own.push(x), x)), st = M.createStepper(); let gap = 0;
+  for (let i = 0; i < 64 * 4 * 4; i++) { const b = i / 4, R = st.step({ t: b / 2, beats: b, controls: { beatGain: 1 } }).rider;
+    P.rider.position.set(...R.pos); P.rider.up.set(...R.up); P.rider.lookAt(R.pos[0] + R.T[0], R.pos[1] + R.T[1], R.pos[2] + R.T[2]);
+    P.roll.rotation.z = (R.roll || 0) + M.bankOf(R.rail, R.s) * (1 - R.air); P.rider.updateMatrixWorld(true);
+    const v = P.head.localToWorld(P.rider.position.clone().set(0, 0.016, 0.114).sub(P.head.position)); gap = Math.max(gap, dist([v.x, v.y, v.z], M.headOf(R))); }
+  for (const x of own) x.dispose && x.dispose();
+  assert.ok(gap < 1e-6, `headOf is ${gap} from the head drawn`);
 });
