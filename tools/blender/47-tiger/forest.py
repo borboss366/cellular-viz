@@ -19,23 +19,21 @@ ROOT_HALF = 0.83   # a root's reach from its centre, at most: its line runs (-0.
 TRUNKS = [(-4.3, -1.2, 0.55), (3.7, -3.0, 0.7), (0.9, -4.4, 0.4)]     # three's x, z, radius at the foot
 
 
-def dark_paint(name, base, glow=0.0):
-    """near-black, its own colour mostly, the moon from above on top"""
+def dark_paint(name, base):
+    """near-black, lit only by the moon (and the shafts, far off): no glow of its own and no white sheen"""
     m = material(name); n = Nodes(m.node_tree)
     out = n.new('ShaderNodeOutputMaterial')
     tc = n.new('ShaderNodeTexCoord')
     noise = n.new('ShaderNodeTexNoise', noise_dimensions='3D'); noise.inputs['Scale'].default_value = 3.0
     n.L(tc.outputs['Object'], noise.inputs['Vector'])
     col = n.mix(noise.outputs['Fac'], tuple(c * 0.6 for c in base[:3]) + (1,), base)
-    # no glow of its own unless asked: at 0.6 the trunks were a sixth of the jungle's darkest tenth at luma 12 (review
-    # 1), at 0.3 still 28 % of it at 9.8, and at 0.1 a fifth of the drop's at 3.1 (review 3); the moon lights it
-    paint = n.new('ShaderNodeEmission'); n.L(col, paint.inputs['Color']); paint.inputs['Strength'].default_value = glow
+    # no glow of its own: at 0.6 the trunks were a sixth of the jungle's darkest tenth at luma 12 (review 1), at 0.3
+    # still 28 % of it at 9.8, and at 0.1 a fifth of the drop's at 3.1 (review 3)
     lit = n.new('ShaderNodeBsdfPrincipled'); n.L(col, lit.inputs['Base Color']); lit.inputs['Roughness'].default_value = 0.85
     # no white sheen: the specular kept bark and floor at luma 1 in the drop's darkest tenth, whatever their colour
     # (review 3)
     lit.inputs['Specular IOR Level'].default_value = 0.0
-    add = n.new('ShaderNodeAddShader'); n.L(paint.outputs[0], add.inputs[0]); n.L(lit.outputs[0], add.inputs[1])
-    n.L(add.outputs[0], out.inputs['Surface'])
+    n.L(lit.outputs[0], out.inputs['Surface'])
     return m
 
 

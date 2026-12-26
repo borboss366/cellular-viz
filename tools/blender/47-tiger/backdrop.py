@@ -73,9 +73,8 @@ def scatter_tree(kinds_col):
     tlean = n.new('FunctionNodeRandomValue', data_type='FLOAT_VECTOR'); tlean.inputs['Min'].default_value = (-0.08, -0.08, 0); tlean.inputs['Max'].default_value = (0.08, 0.08, 0)
     tlean.inputs['Seed'].default_value = SEED + 27; te = n.new('FunctionNodeEulerToRotation'); n.L(tlean.outputs['Value'], te.inputs[0]); n.L(te.outputs[0], tinst.inputs['Rotation'])
     treal = n.new('GeometryNodeRealizeInstances'); n.L(tinst.outputs[0], treal.inputs[0])
-    # forest.py's bark with no glow of its own: far off, only the moon and the shafts light it (review 3)
-    from forest import dark_paint
-    tm = n.new('GeometryNodeSetMaterial'); tm.inputs['Material'].default_value = dark_paint('far_bark', (0.014, 0.016, 0.012, 1.0), glow=0.0)
+    # forest.py's bark (no glow of its own: far off, only the moon and the shafts light it)
+    tm = n.new('GeometryNodeSetMaterial'); tm.inputs['Material'].default_value = bpy.data.materials['bark_paint']
     n.L(treal.outputs[0], tm.inputs['Geometry'])
     j = n.new('GeometryNodeJoinGeometry'); n.L(real.outputs[0], j.inputs[0]); n.L(tm.outputs[0], j.inputs[0])
     n.L(j.outputs[0], gout.inputs[0])
