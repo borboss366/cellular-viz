@@ -35,6 +35,7 @@ import {
   ACESFilmicToneMapping, NoToneMapping, SRGBColorSpace, PCFShadowMap, HalfFloatType, UnsignedByteType,
   AdditiveBlending, BackSide, FrontSide, LinearFilter, REVISION,
 } from './vendor/three.module.js';
+import { trackGL } from './host/three-kit.js';
 import * as M from './48-carousel-cake-math.mjs';
 
 export const THREE_REVISION = '187';
@@ -334,28 +335,7 @@ void main() {
 }`;
 
 // ---------------------------------------------------------------- GL object tracker for leak-free dispose
-const GL_KINDS = ['Texture', 'Framebuffer', 'Renderbuffer', 'Buffer', 'VertexArray', 'Shader', 'Program', 'Query', 'Sampler', 'TransformFeedback'];
-export function trackGL(gl) {
-  const made = new Map(), own = [];
-  for (const kind of GL_KINDS) {
-    const c = 'create' + kind, d = 'delete' + kind;
-    if (typeof gl[c] !== 'function' || typeof gl[d] !== 'function') continue;
-    const oc = gl[c], od = gl[d];
-    const hadC = Object.prototype.hasOwnProperty.call(gl, c), hadD = Object.prototype.hasOwnProperty.call(gl, d);
-    gl[c] = function (...a) { const o = oc.apply(gl, a); if (o) made.set(o, od); return o; };
-    gl[d] = function (o) { made.delete(o); return od.call(gl, o); };
-    own.push([c, oc, hadC], [d, od, hadD]);
-  }
-  return {
-    get live() { return made.size; },
-    release() {
-      for (const [o, del] of made) del.call(gl, o);
-      const n = made.size; made.clear();
-      for (const [k, orig, had] of own) { if (had) gl[k] = orig; else delete gl[k]; }
-      return n;
-    },
-  };
-}
+export { trackGL }; // the kit's tracker (#554), re-exported for carbon48.test.mjs
 
 // ---------------------------------------------------------------- scene factory
 export function createScene() {
