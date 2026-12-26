@@ -8,7 +8,7 @@
 //              the wedges hop apart (splitting the berries cleanly on 8ths and 16ths) before jumping back whole
 //   palette    a dark plum night room #160a22 falling to true black #000000 at the corners (background); warm beige
 //              buttercream #d9b88f, ruby strawberry jam #c8102e, crimson strawberries #d90a1f with golden seeds #ffd65a
-//              and green calyx #268c1f, golden sponge #f3e5c8; pink rim #ff4d9e, cool blue fill #4fa0ff, and soft pink,
+//              and green calyx #36a829, golden sponge #f3e5c8; pink rim #ff4d9e, cool blue fill #4fa0ff, and soft pink,
 //              blue and amber bokeh behind (the colour knob mixes in Oklab to candlelight: amber rim #ffa040, ember fill
 //              #b03a2e, dark ember room #1c0d06)
 //   light      a warm directional key (#fff1dc) from upper front-left casting soft 5-tap Vogel-PCF shadows across the
@@ -21,13 +21,14 @@
 //              16ths on sixteenths); across the 20-bar cycle: whole -> halves -> quarters -> 8ths -> 16ths -> whole, as
 //              the camera sways and orbits once round the plate
 //   kick       each kick drives the landing squash-and-hop and swells the cake's own rim-edge halo (layer 1 only: never
-//              pumping the room, bokeh, floor, or whole-screen brightness; bokeh flares gently only on each section's
-//              downbeat crash). No beat: hops fade out, audio energy kicks wobble the cake, cuts and orbit follow the clock
-// Drawing: one quarter-scale planar reflection pass (cake and room mirrored across y = 0.05, plate and table hidden),
-// then the 4x MSAA half-float target at the render scale (?renderScale=, default 0.5) in two camera-layer draws (layer 0:
-// room dome, matte dark table, glazed plate, metallic gold rim and Fresnel planar reflection coat, with key shadows;
-// layer 1: the active wedge stage, crumbs and jam drops with the rim light added), then the final pass (corner vignette,
-// ACES filmic tone mapping, linear-to-sRGB encoding, ±0.5/255 dither).
+//              pumping the room, bokeh, floor, or whole-screen brightness; background bokeh stays steady across hits and
+//              section drops). No beat: hops fade out, audio energy kicks wobble the cake, cuts and orbit follow the clock
+// Drawing: key shadow map rendered first each frame (casting layer-0 plate and layer-1 cake/crumbs), then one
+// quarter-scale planar reflection pass (cake, crumbs and room mirrored across y = 0.05 via camera layers 1 and 2, floor
+// excluded without toggling visibility), then the 4x MSAA half-float target at the render scale (?renderScale=, default
+// 0.5) in two camera-layer draws (layer 0: room dome, matte dark table, glazed plate, metallic gold rim and Fresnel
+// planar reflection coat, with key shadows; layer 1: the active wedge stage, crumbs and jam drops with the rim light
+// added), then the final pass (corner vignette, ACES filmic tone mapping, linear-to-sRGB encoding, ±0.5/255 dither).
 // Colour: working space is three's linear sRGB; WebGLRenderer uses NoToneMapping into the half-float render target;
 // tone mapping is ACES filmic in the final pass and output colour space is sRGB, encoded by hand in the final pass.
 import {
@@ -53,10 +54,10 @@ void main() {
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
 
-// Dark night bakery room dome with multi-scale out-of-focus bokeh discs (seeded, no sin hash, no per-beat pump)
+// Dark night bakery room dome with multi-scale out-of-focus bokeh discs (seeded, no sin hash, steady: never breathes with the beat)
 const ROOM_FS = `
 uniform vec3 uRoom, uBok0, uBok1, uBok2, uRimC;
-uniform float uSeed, uBokeh, uDrift;
+uniform float uSeed, uDrift;
 varying vec3 vDir;
 float hash31(vec3 p) {
   p = fract(p * 0.1031);
@@ -79,8 +80,7 @@ vec3 bokehLayer(float az, float el, float gridX, float salt, float maskY) {
   float disc = smoothstep(r, r - 0.075, d);
   float ring = disc * (0.72 + 0.42 * smoothstep(r * 0.35, r * 0.88, d));
   vec3 bc = h < 0.55 ? uBok0 : h < 0.78 ? uBok1 : uBok2;
-  float flare = 1.0 + uBokeh * step(0.62, h);
-  return bc * ring * (0.145 * flare) * maskY;
+  return bc * ring * 0.145 * maskY;
 }
 void main() {
   vec3 rd = normalize(vDir);
@@ -229,8 +229,9 @@ export function createScene() {
     const scene = new Scene();
     const camera = new PerspectiveCamera(G.fovOf(16 / 9), 16 / 9, 0.1, 60);
     const reflCam = new PerspectiveCamera(G.fovOf(16 / 9), 16 / 9, 0.1, 60);
-    reflCam.layers.enable(0);
-    reflCam.layers.enable(1);
+    // reflCam draws Layer 1 (cake & crumbs) + Layer 2 (room dome), omitting Layer-0 floor meshes without hiding them
+    reflCam.layers.set(1);
+    reflCam.layers.enable(2);
 
     // Procedural mipmapped DataTextures (no external downloads, no sub-pixel procedural noise shimmer)
     const cutT = G.makeCutTextures(seed, 256);
@@ -360,14 +361,15 @@ export function createScene() {
         uBok2: { value: new Vector3(1, 0.62, 0.25) },
         uRimC: { value: new Vector3(1, 0.07, 0.34) },
         uSeed: { value: (seed % 97) * 0.37 },
-        uBokeh: { value: 0 },
         uDrift: { value: 0 },
       },
     }));
     const roomDome = new Mesh(keepGeo(buildInwardDome(26, 20, 36)), roomMat);
     roomDome.renderOrder = -10;
     roomDome.frustumCulled = false;
+    // On Layer 0 (main pass) and Layer 2 (reflCam), never Layer 1
     roomDome.layers.set(0);
+    roomDome.layers.enable(2);
     scene.add(roomDome);
 
     const tableGeo = keepGeo(new CircleGeometry(4.2, 64));
@@ -503,10 +505,11 @@ export function createScene() {
     for (let i = 0; i < M.N_CRUMBS - 3; i++) crumbsMesh.setMatrixAt(i, zeroM);
     scene.add(jamDrops, crumbsMesh);
 
-    // Lights: key, fill and hemisphere light both layers (0 and 1); rim light is strictly on layer 1 (cake & crumbs only!)
+    // Lights: key, fill and hemisphere light layers 0, 1 and 2; rim light is strictly on layer 1 (cake & crumbs only!)
     const hemiLight = new HemisphereLight(0xffeede, 0x160a22, 0.55);
-    hemiLight.layers.enable(0);
+    hemiLight.layers.set(0);
     hemiLight.layers.enable(1);
+    hemiLight.layers.enable(2);
     scene.add(hemiLight);
 
     const keyLight = new DirectionalLight(0xfff1dc, 2.95);
@@ -523,16 +526,18 @@ export function createScene() {
     keyLight.shadow.normalBias = 0.055;
     keyLight.shadow.radius = 4.2;
     // r187 WebGLShadowMap uses shadow.camera.layers when non-default, so layer-1 cake casts shadows onto layer-0 plate
-    keyLight.shadow.camera.layers.enable(0);
+    keyLight.shadow.camera.layers.set(0);
     keyLight.shadow.camera.layers.enable(1);
-    keyLight.layers.enable(0);
+    keyLight.layers.set(0);
     keyLight.layers.enable(1);
+    keyLight.layers.enable(2);
     scene.add(keyLight, keyLight.target);
 
     const fillLight = new DirectionalLight(0x4fa0ff, 1.15);
     fillLight.position.set(-3.4, 1.25, -1.7);
-    fillLight.layers.enable(0);
+    fillLight.layers.set(0);
     fillLight.layers.enable(1);
+    fillLight.layers.enable(2);
     scene.add(fillLight, fillLight.target);
 
     const rimLight = new DirectionalLight(0xff4d9e, 1.65);
@@ -670,6 +675,7 @@ export function createScene() {
       R3.toneMapping = NoToneMapping;
       R3.shadowMap.enabled = true;
       R3.shadowMap.type = PCFShadowMap;
+      R3.shadowMap.autoUpdate = false;
       R3.debug.checkShaderErrors = true;
       R3.debug.onShaderError = (ctx, program, vs, fs) => {
         failed = '49 cake three carbon shader: ' + (ctx.getProgramInfoLog(program) || '') + (ctx.getShaderInfoLog(vs) || '') + (ctx.getShaderInfoLog(fs) || '');
@@ -803,11 +809,11 @@ export function createScene() {
       cam[0] += BT.shake * w * Math.exp(-tau * 10) * Math.sin(tau * 60);
     }
 
-    // Light & palette: rim swells ONLY on the layer-1 cake silhouette; bokeh flares ONLY on section downbeat crashes
-    // (25 Dec rule: the beat never drives whole-screen or background brightness)
+    // Light & palette: rim swells ONLY on the layer-1 cake silhouette; background bokeh stays steady (never breathes
+    // with the beat or section crashes, per SKILL.md section 4, 25 Dec)
     const eEnv = st.eKickAt === null ? 0 : st.eAmp * Math.exp(-Math.max(0, b - st.eKickAt) * 5);
     const rim = BT.rim * (w * st.kickEnv + (1 - w) * eEnv);
-    const bokeh = M.BEAT.CRASH * M.crashAt(cb) * Math.min(1, BT.g) * w;
+    const bokeh = 0;
     const sinceDrop = M.sinceDrop(cb, tempo), sinceCrumb = st.crumbAt === null ? -1 : (b - st.crumbAt) * 60 / tempo;
     const crumbT = [sinceDrop, sinceCrumb].filter(x => x > 0 && x < M.CRUMB_S).reduce((a, x) => Math.min(a, x), Infinity);
     const activeCrumbT = Number.isFinite(crumbT) ? crumbT : -1;
@@ -877,7 +883,6 @@ export function createScene() {
     ru.uBok1.value.set(pal.bokeh[1][0], pal.bokeh[1][1], pal.bokeh[1][2]);
     ru.uBok2.value.set(pal.bokeh[2][0], pal.bokeh[2][1], pal.bokeh[2][2]);
     ru.uRimC.value.set(pal.rim[0], pal.rim[1], pal.rim[2]);
-    ru.uBokeh.value = bokeh;
     ru.uDrift.value = (cb / M.BEATS) * Math.PI * 2;
 
     // ======================= draw
@@ -889,17 +894,17 @@ export function createScene() {
       st.fadeAt = tNow;   // start the 1.5 s fade-in when the compiled scene first draws
     } else {
       let calls = 0;
-      // 1. Quarter-scale planar reflection of the cake, crumbs and room across y = BASE_Y (plate & table hidden)
-      R3.shadowMap.autoUpdate = false;
-      for (const o of B.floorObjs) o.visible = false;
+      // 1. Update keyLight's shadow map FIRST (both layer-0 plate and layer-1 cake/crumbs are visible), then render the
+      // quarter-scale planar reflection (reflCam sees layers 1 & 2 only, so the reflection gets this frame's shadow map!)
+      R3.shadowMap.needsUpdate = true;
       R3.setRenderTarget(reflTarget);
       R3.setClearColor(0x000000, 1);
       R3.clear(true, true, false);
       R3.render(B.scene, B.reflCam);
       calls += R3.info.render.calls;
-      for (const o of B.floorObjs) o.visible = true;
 
-      // 2. Main 4x MSAA half-float target, split by camera layers so rimLight touches only the cake & crumbs
+      // 2. Main 4x MSAA half-float target, split by camera layers so rimLight touches only the cake & crumbs (reusing the
+      // shadow map just rendered above; WebGLShadowMap already reset needsUpdate to false)
       const rfu = B.reflMat.uniforms;
       rfu.tRefl.value = reflTarget.texture;
       rfu.uTargetRes.value.set(target.width, target.height);
@@ -908,13 +913,10 @@ export function createScene() {
       R3.setRenderTarget(target);
       R3.setClearColor(0x000000, 1);
       R3.clear(true, true, false);
-      R3.shadowMap.autoUpdate = true;
-      R3.shadowMap.needsUpdate = true;
       B.camera.layers.set(0);
       R3.render(B.scene, B.camera);
       calls += R3.info.render.calls;
 
-      R3.shadowMap.autoUpdate = false;
       B.camera.layers.set(1);
       R3.render(B.scene, B.camera);
       calls += R3.info.render.calls;
@@ -987,6 +989,30 @@ export function createScene() {
       get renderScale() { return scale; },
       get compiled() { return ready; },
       get glLive() { return tracked ? tracked.live : 0; },
+      get layers() {
+        if (!B) return null;
+        const stageMasks = {};
+        for (const n of M.STAGES) {
+          const masks = new Set();
+          B.stageGroups[n].group.traverse(o => masks.add(o.layers.mask));
+          stageMasks[n] = [...masks];
+        }
+        return {
+          rimLight: B.rimLight.layers.mask,
+          rimTarget: B.rimLight.target.layers.mask,
+          keyLight: B.keyLight.layers.mask,
+          keyShadowCamera: B.keyLight.shadow.camera.layers.mask,
+          fillLight: B.fillLight.layers.mask,
+          hemiLight: B.hemiLight.layers.mask,
+          reflCam: B.reflCam.layers.mask,
+          room: B.roomDome.layers.mask,
+          floor: B.floorObjs.map(o => o.layers.mask),
+          crumbs: B.crumbsMesh.layers.mask,
+          jamDrops: B.jamDrops.layers.mask,
+          stages: stageMasks,
+          hasShadowMap: !!(B.keyLight.shadow && B.keyLight.shadow.map),
+        };
+      },
     },
   };
 }

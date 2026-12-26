@@ -38,7 +38,8 @@ function fakeGL(size = [960, 540], { fbStatus = () => 36053, attrsThrow = false,
     MAX_3D_TEXTURE_SIZE: 2048, MAX_ARRAY_TEXTURE_LAYERS: 2048,
   };
   const ids = { FRAMEBUFFER_COMPLETE: 36053, COMPILE_STATUS: 35713, LINK_STATUS: 35714, ACTIVE_UNIFORMS: 35718, TEXTURE0: 33984 };
-  let n = 1, fbCalls = 0;
+  let n = 1, fbCalls = 0, vp = `${size[0]}x${size[1]}`;
+  const drawTargets = [];
   const gl = new Proxy({}, {
     get(T, k) {
       if (Object.prototype.hasOwnProperty.call(T, k)) return T[k];
@@ -49,6 +50,13 @@ function fakeGL(size = [960, 540], { fbStatus = () => 36053, attrsThrow = false,
       if (/^[A-Z0-9_]+$/.test(k)) return (ids[k] ??= 20000 + n++);
       if (k.startsWith('create')) return () => { const o = { kind: k.slice(6) }; live.add(o); return o; };
       if (k.startsWith('delete')) return o => { if (o) live.delete(o); };
+      if (k === 'viewport') return (_x, _y, w, h) => { vp = `${w}x${h}`; calls.viewport = (calls.viewport || 0) + 1; };
+      if (k === 'drawElements' || k === 'drawArrays' || k === 'drawElementsInstanced' || k === 'drawArraysInstanced') {
+        return () => {
+          calls[k] = (calls[k] || 0) + 1;
+          if (drawTargets[drawTargets.length - 1] !== vp) drawTargets.push(vp);
+        };
+      }
       if (k === 'getParameter') return p => { const name = Object.keys(ids).find(x => ids[x] === p); return name in P ? P[name] : 0; };
       if (k === 'getContextAttributes') return () => {
         if (attrsThrow) throw new Error('stand-in: no attributes');
@@ -71,7 +79,7 @@ function fakeGL(size = [960, 540], { fbStatus = () => 36053, attrsThrow = false,
       return () => { calls[k] = (calls[k] || 0) + 1; };
     },
   });
-  return { gl, live, calls, canvas };
+  return { gl, live, calls, canvas, drawTargets };
 }
 
 const quiet = async f => {
@@ -268,6 +276,63 @@ test('49 scene: three r187 on the host context; full 80-beat cycle, cuts, cracks
   assert.equal(live.size, 0);
 });
 
+test('49 layers & shadow pass: rimLight isolated to layer 1, floor/room on layer 0 and not 1, shadow camera on 0 & 1, shadow map rendered before reflection on first ready frame', async () => {
+  const F = fakeGL([960, 540]), sc = createScene();
+  await quiet(async () => {
+    sc.init(F.gl, { width: 960, height: 540, seed: 1 });
+    // Advance microtasks until compileAsync settles WITHOUT running a ready frame yet
+    for (let i = 0; i < 40 && !sc.qa.compiled; i++) await tick();
+  });
+  assert.equal(sc.qa.compiled, true);
+
+  const L0 = sc.qa.layers;
+  assert.equal(L0.hasShadowMap, false, 'no ready frame rendered yet');
+  // rimLight and its target are on layer 1 only (bitmask 2)
+  assert.equal(L0.rimLight, 1 << 1, 'rimLight on layer 1 only');
+  assert.equal(L0.rimTarget, 1 << 1, 'rimLight.target on layer 1 only');
+  // Plate, gold rim, table and reflection overlays are on layer 0 and never layer 1
+  assert.equal(L0.floor.length, 5);
+  for (const mask of L0.floor) {
+    assert.ok((mask & 1) === 1 && (mask & 2) === 0, `floor object mask ${mask} is on layer 0 and not layer 1`);
+  }
+  // Room dome is on layer 0 (and layer 2 for reflCam), never layer 1
+  assert.ok((L0.room & 1) === 1 && (L0.room & 2) === 0, `room mask ${L0.room} is on layer 0 and not layer 1`);
+  // Mirrored reflection camera sees layers 1 (cake/crumbs) and 2 (room), excluding layer-0 floor without toggling visible
+  assert.equal(L0.reflCam, (1 << 1) | (1 << 2), 'reflCam on layers 1 & 2 only');
+  // Key light shadow camera sees both layer 0 (plate) and layer 1 (cake/crumbs)
+  assert.equal(L0.keyShadowCamera & 3, 3, 'keyLight.shadow.camera on layers 0 and 1');
+  // Key, fill and hemisphere lights illuminate layers 0, 1 and 2
+  for (const k of ['keyLight', 'fillLight', 'hemiLight']) {
+    assert.equal(L0[k] & 7, 7, `${k} illuminates layers 0, 1 and 2`);
+  }
+  // Cake stages, crumbs and jam drops are strictly on layer 1
+  assert.equal(L0.crumbs, 1 << 1);
+  assert.equal(L0.jamDrops, 1 << 1);
+  for (const n of M.STAGES) assert.deepEqual(L0.stages[n], [1 << 1], `stage ${n} objects on layer 1 only`);
+
+  // First ready frame: shadow map (1024x1024) MUST render before reflTarget (240x135), then target (480x270), then canvas (960x540)
+  F.drawTargets.length = 0;
+  run(sc, 1, { t0: 0, beats0: 0 });
+  assert.equal(sc.qa.layers.hasShadowMap, true, 'shadow map populated on first ready frame');
+  assert.deepEqual(
+    F.drawTargets,
+    ['1024x1024', '240x135', '480x270', '960x540'],
+    'shadow map renders before reflection pass on the very first ready frame',
+  );
+
+  // Subsequent frames also update the shadow map before the reflection pass, and bokeh never flares on crash beats
+  for (const cb of [0, 20, 36, 52, 68]) {
+    F.drawTargets.length = 0;
+    const m = run(sc, 1, { t0: 2 + cb * 0.5, beats0: cb });
+    assert.equal(m.bokeh, 0, `no bokeh crash flare at beat ${cb}`);
+    assert.equal(F.drawTargets[0], '1024x1024', `shadow map renders before reflTarget at beat ${cb}`);
+    assert.equal(F.drawTargets[1], '240x135', `reflTarget renders second at beat ${cb}`);
+  }
+
+  sc.dispose();
+  assert.equal(F.live.size, 0);
+});
+
 test('49 scene: knob ends, renderScale 0.25..1, and smooth knob glides keep maxMove < 0.1', async () => {
   const { sc } = await started([1920, 1080], 3);
   for (const [ctl, k, v] of [
@@ -350,6 +415,8 @@ test('49 conventions: clock time, seeded, three vendored, three-kit used, no Dou
   assert.equal(S.THREE_REVISION, '187');
   assert.match(SCENE.slice(0, 2600), /three\.js r187/);
   assert.match(SCENE.slice(0, SCENE.indexOf('import {')), /output colour space/);
+  assert.match(SCENE.slice(0, SCENE.indexOf('import {')), /green calyx #36a829/);
+  assert.ok(!/uBokeh|crashAt/.test(SCENE), 'background bokeh never flares on beat or crash hits');
   assert.match(SCENE, /max\(c \+ \$\{DITHER\}, 0\.0\)/);
   assert.match(SCENE, /onShaderError/);
 
