@@ -648,8 +648,17 @@ test('44 rider glb: the mixed pose moves smoothly frame to frame, the look_back 
 });
 
 // the file as three's GLTFLoader gives it, in node: the real badger.glb with its images left out (node has none to
-// decode); everything else, the skin and the actions, as the browser gets it
+// decode); everything else, the skin and the actions, as the browser gets it. One stub texture stands in for the
+// images: its ImageBitmap (a stand-in with close()) on the fur's map, so the free is seen to dispose and close it
+const stubBitmap = () => ({ width: 1, height: 1, closed: 0, close() { this.closed++; } });
 async function riderGltf() {
+  const gltf = await parseRiderGltf(), { Texture } = await import('../../../experiments/vendor/three.module.js');
+  let fur = null; gltf.scene.traverse(o => { if (o.isMesh && !fur) for (const m of [].concat(o.material)) if (m.name !== 'accent' && m.name !== 'port') { fur = m; break; } });
+  const tex = new Texture(stubBitmap()); tex.disposed = 0; tex.addEventListener('dispose', () => tex.disposed++);
+  fur.map = tex; gltf.stub = tex;
+  return gltf;
+}
+async function parseRiderGltf() {
   const { GLTFLoader } = await import('../../../experiments/vendor/GLTFLoader.js');
   const b = fs.readFileSync(new URL('../../../experiments/assets/44/badger.glb', import.meta.url)), jl = b.readUInt32LE(12), J = JSON.parse(b.toString('utf8', 20, 20 + jl));
   delete J.images; delete J.textures; delete J.samplers;
@@ -686,7 +695,10 @@ test('44 rider glb: the file in place of the code-built rider, the flame kept, t
   for (let b = 58; b <= 74; b += 1 / 30) p = at(b);
   const again = local(p); for (let b = 140; b <= 150; b += 1 / 30) at(b); for (let b = 58; b <= 74; b += 1 / 30) p = at(b);
   assert.ok(local(p).distanceTo(again) < 1e-6, 'the same pose at the same beat, whatever came before');
+  // a seek straight there: one frame at beat 150, then the next frame at 74, with no run-in
+  at(150); assert.ok(local(at(74)).distanceTo(again) < 1e-6, 'a direct seek lands on the same pose as the stepped run');
   sc.dispose(); clean(F, 'the file freed');
+  assert.equal(gltf.stub.disposed, 1, 'the texture disposed'); assert.equal(gltf.stub.image.closed, 1, 'its ImageBitmap closed');
 });
 test('44 rider glb: the default loads no file; a file that does not load leaves the code-built rider; a dispose while it loads keeps nothing', async () => {
   let asked = 0; const F = fakeGL(), sc = S.createScene({ loadGlb: () => { asked++; return riderGltf(); } });
@@ -705,4 +717,5 @@ test('44 rider glb: the default loads no file; a file that does not load leaves 
   const L = fakeGL(), gone = S.createScene({ loadGlb: () => late });
   await quiet(async () => { gone.init(L.gl, { ...opts, rider: 'glb' }); gone.dispose(); release(file); for (let i = 0; i < 10; i++) await tick(); });
   assert.equal(gone.qa.compiled, false); assert.equal(file.scene.getObjectByName('badger_rider').parent, file.scene, 'never attached'); clean(L, 'disposed while it loaded');
+  assert.equal(file.stub.disposed, 1, 'the late file freed: its texture disposed'); assert.equal(file.stub.image.closed, 1, 'and its ImageBitmap closed');
 });
