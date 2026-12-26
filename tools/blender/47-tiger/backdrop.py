@@ -18,8 +18,8 @@ from mathutils import Vector, Matrix
 
 WIDE = 1.25            # the picture's field, a share of 47's (both ways)
 PIC_W, PIC_H = 2048, 1152
-BLACK_POINT = 0.016     # linear: about sRGB luma 32, the far picture's 90th percentile before review 1 (0.008 left the
-                        # drop's darkest tenth at 2.5 and 0.011 at 1.5, against today's 0)
+BLACK_POINT = 0.001     # linear: a true-black floor only, about 3 sRGB levels (review 2: 0.016 zeroed 84 % of the
+                        # picture and erased the mist and the shafts; the haze is cut where it starts instead)
 CARD_GAIN = 0.22       # the picture's brightness on the card
 CARD_Z = -6.0          # three's z of the card: behind 47's deepest layer (-5.0, its leaves to -5.04)
 PNG = os.path.join(OUT_DIR, 'backdrop.png')
@@ -99,8 +99,8 @@ def compositor(sc):
     tree = node_group('far_paint', 'CompositorNodeTree')
     tree.interface.new_socket('Image', in_out='OUTPUT', socket_type='NodeSocketColor')
     rl = tree.nodes.new('CompositorNodeRLayers'); rl.scene = sc
-    # a black point first: the mist lifts the whole picture (its darkest tenth was luma 12 before review 1), and the gaps
-    # must stay black (the brief's darkest-tenth rule)
+    # a true-black floor first (BLACK_POINT), a few levels only: the haze itself is cut at its sources (run's lights and
+    # the plants' glow), so the mist and the shafts stay
     cv = tree.nodes.new('CompositorNodeCurveRGB')
     cv.inputs['Black Level'].default_value = (BLACK_POINT, BLACK_POINT, BLACK_POINT, 1.0)
     kw = tree.nodes.new('CompositorNodeKuwahara')
@@ -153,24 +153,30 @@ def run():
     nt = world.node_tree; nt.nodes.clear()
     bg = nt.nodes.new('ShaderNodeBackground'); bg.inputs['Color'].default_value = (0, 0, 0, 1); bg.inputs['Strength'].default_value = 0.0
     wo = nt.nodes.new('ShaderNodeOutputWorld'); nt.links.new(bg.outputs[0], wo.inputs[0])
-    # the plants: their colour rides in the object colour (leaves.py's leaf_paint): mid tone, green, dim
+    # the plants: their colour rides in the object colour (leaves.py's leaf_paint): mid tone, green, their own glow
+    # nearly off (0.13 before review 2: in the gaps of the near leaves it was the floor of the drop and the look,
+    # luma 3.7), so the moon's edges and the shafts light them
     me = bpy.data.meshes.new('far_plants'); plants = link(bpy.data.objects.new('far_plants', me), col)
     md = plants.modifiers.new('scatter', 'NODES'); md.node_group = scatter_tree(bpy.data.collections['leaf_kinds'])
-    plants.color = (0.35, 0.0, 0.13, 0.75)
+    plants.color = (0.35, 0.0, 0.04, 0.75)
     # the mist: a box over the far floor
     mist_me = bpy.data.meshes.new('far_mist'); mist = link(bpy.data.objects.new('far_mist', mist_me), col)
     import bmesh
     bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1.0); bm.to_mesh(mist_me); bm.free()
     mist.matrix_world = Matrix.Translation(Vector((0, 19, 0))) @ Matrix.Diagonal((70, 24, 20, 1))
     mist_me.materials.append(mist_paint())
-    # the moon: one cool sun from above for the plants' edges, and two shafts (spots) through the mist
+    # the moon: one cool sun from above for the plants' edges, and two shafts (spots) through the mist, three times
+    # brighter than before review 2, now that the mist is dark everywhere else
     for name, kind, loc, energy, spot in (('far_moon', 'SUN', (0, 10, 30), 0.6, None),
-                                           ('shaft_a', 'SPOT', (-6, 16, 22), 40000, math.radians(9)),
-                                           ('shaft_b', 'SPOT', (7, 22, 24), 30000, math.radians(7))):
+                                           ('shaft_a', 'SPOT', (-6, 16, 22), 120000, math.radians(9)),
+                                           ('shaft_b', 'SPOT', (7, 22, 24), 90000, math.radians(7))):
         d = bpy.data.lights.new(name, kind); d.color = PAL['moon'][:3]; d.energy = energy
         if spot: d.spot_size = spot; d.spot_blend = 0.4; d.shadow_soft_size = 0.5
         else: d.angle = math.radians(3)
         o = link(bpy.data.objects.new(name, d), col); o.location = loc
+        # the sun lights the plants' edges only: lighting the whole mist box is what lifted every gap (review 2), so the
+        # mist glows only where a shaft crosses it
+        if not spot: o.visible_volume_scatter = False
         aim = Vector((loc[0] * 0.8, loc[1], -6)) if spot else Vector((0.15, 9.65, 29))
         o.rotation_euler = (aim - Vector(loc)).to_track_quat('-Z', 'Y').to_euler()
     cam = bpy.data.objects.new('far_cam', bpy.data.cameras.new('far_cam')); col.objects.link(cam)

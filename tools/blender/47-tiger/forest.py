@@ -14,6 +14,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import V, PAL, SEED, CROSS, TIGER_Z, halfH, halfW, log, fresh_collection, link, activate, apply_all, node_group, material, run_alone, tri_count, Nodes
 from mathutils import Vector
 
+ROOT_HALF = 0.83   # a root's reach from its centre, at most: its line runs (-0.8, 0, 0) to (0.8, 0.2, 0.05), 0.825 long each way
+
 TRUNKS = [(-4.3, -1.2, 0.55), (3.7, -3.0, 0.7), (0.9, -4.4, 0.4)]     # three's x, z, radius at the foot
 
 
@@ -130,22 +132,22 @@ def ground(col, mat):
     n.L(pts.outputs['Points'], inst.inputs['Points']); n.L(kinds.outputs[0], inst.inputs['Instance'])
     rot = n.new('FunctionNodeRandomValue', data_type='FLOAT_VECTOR')
     rot.inputs['Min'].default_value = (1.35, -0.2, 0.0); rot.inputs['Max'].default_value = (1.8, 0.2, 6.28); rot.inputs['Seed'].default_value = SEED + 6
-    eul = n.new('FunctionNodeEulerToRotation') if hasattr(bpy.types, 'FunctionNodeEulerToRotation') else None
-    if eul: n.L(rot.outputs['Value'], eul.inputs[0]); n.L(eul.outputs[0], inst.inputs['Rotation'])
-    else: n.L(rot.outputs['Value'], inst.inputs['Rotation'])
+    eul = n.new('FunctionNodeEulerToRotation'); n.L(rot.outputs['Value'], eul.inputs[0]); n.L(eul.outputs[0], inst.inputs['Rotation'])
     sc = n.new('FunctionNodeRandomValue', data_type='FLOAT'); sc.inputs['Min'].default_value = 0.25; sc.inputs['Max'].default_value = 0.5; sc.inputs['Seed'].default_value = SEED + 7
     n.L(sc.outputs['Value'], inst.inputs['Scale'])
     real = n.new('GeometryNodeRealizeInstances'); n.L(inst.outputs[0], real.inputs[0])
     # roots: curve lines across the strip, a bevel by curve to mesh
     rpts = n.new('GeometryNodeDistributePointsOnFaces', distribute_method='RANDOM')
-    rpts.inputs['Density'].default_value = 0.35; rpts.inputs['Seed'].default_value = SEED + 8; n.L(sp.outputs[0], rpts.inputs['Mesh']); n.L(behind, rpts.inputs['Selection'])
-    line = n.new('GeometryNodeCurvePrimitiveLine'); line.inputs['Start'].default_value = (-0.8, 0, 0); line.inputs['End'].default_value = (0.8, 0.2, 0.05)
+    # a root turns any way about its centre and reaches ROOT_HALF from it, so its centre keeps that much further back
+    # than the leaves' line, and both its ends stay behind the far paws too (review 2)
+    root_behind = n.op('GREATER_THAN', gy, 0.4 + ROOT_HALF)
+    rpts.inputs['Density'].default_value = 0.35; rpts.inputs['Seed'].default_value = SEED + 8; n.L(sp.outputs[0], rpts.inputs['Mesh']); n.L(root_behind, rpts.inputs['Selection'])
+    line = n.new('GeometryNodeCurvePrimitiveLine'); line.inputs['Start'].default_value = (-0.8, 0, 0); line.inputs['End'].default_value = (0.8, 0.2, 0.05)   # |end| <= ROOT_HALF
     rs = n.new('GeometryNodeResampleCurve'); rs.inputs['Count'].default_value = 8; n.L(line.outputs[0], rs.inputs['Curve'])
     rinst = n.new('GeometryNodeInstanceOnPoints'); n.L(rpts.outputs['Points'], rinst.inputs['Points']); n.L(rs.outputs[0], rinst.inputs['Instance'])
     rrot = n.new('FunctionNodeRandomValue', data_type='FLOAT_VECTOR'); rrot.inputs['Min'].default_value = (0, 0, 0); rrot.inputs['Max'].default_value = (0, 0, 6.28)
     rrot.inputs['Seed'].default_value = SEED + 9
-    if eul:
-        e2 = n.new('FunctionNodeEulerToRotation'); n.L(rrot.outputs['Value'], e2.inputs[0]); n.L(e2.outputs[0], rinst.inputs['Rotation'])
+    e2 = n.new('FunctionNodeEulerToRotation'); n.L(rrot.outputs['Value'], e2.inputs[0]); n.L(e2.outputs[0], rinst.inputs['Rotation'])
     rreal = n.new('GeometryNodeRealizeInstances'); n.L(rinst.outputs[0], rreal.inputs[0])
     prof = n.new('GeometryNodeCurvePrimitiveCircle', mode='RADIUS'); prof.inputs['Radius'].default_value = 0.05; prof.inputs['Resolution'].default_value = 6
     c2m = n.new('GeometryNodeCurveToMesh'); n.L(rreal.outputs[0], c2m.inputs['Curve']); n.L(prof.outputs['Curve'], c2m.inputs['Profile Curve'])

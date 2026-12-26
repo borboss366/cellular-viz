@@ -20,7 +20,7 @@
 import bpy, math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import V, PAL, KIND, ASPECT, SEED, layout_of, visible_at, log, fresh_collection, link, activate, node_group, material, run_alone, tri_count, Nodes
-from mathutils import Vector, Matrix
+from mathutils import Matrix
 
 VARIANTS = 2
 # the tip rolled over towards the room (radians over the last 0.38 of the length), so the dark underside shows (review

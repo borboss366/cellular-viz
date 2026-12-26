@@ -7,7 +7,10 @@
 // For every picture, Blender's and today's, it prints the share of black (luma <= 8 and <= 20 of 255), the share in
 // the tiger's orange (r > 150, 70 < g < 170, b < 90), the rule of experiments/47-tiger-leaves-check.mjs (copied: that
 // file stays closed to this task), and the mean luma of the frame's darkest tenth (the brief's "the blacks are not
-// lifted"). With --before, the same numbers for an earlier set of Blender stills.
+// lifted"). With --before, the same numbers for an earlier set of Blender stills. For each Blender still it also
+// splits the darkest tenth by part, from the marked copy (each pixel goes to the nearest mark colour; black is the
+// empty world), and it prints the backdrop picture's own share at luma <= 8 (out/47-tiger/backdrop.png, and the
+// --before set's backdrop.png beside it if there is one).
 // Sheets (never committed), out/47-tiger/sheets/: {jungle,drop,look}.png, 1920x1080: the Blender still top left, its
 // marked copy top right (look.py's marked-<phase>.png laid half over the still: blue the backdrop, this very picture;
 // green leaves, orange tiger, magenta watchers, yellow trunks, vines and ground, drawn live by three.js), today's
@@ -23,11 +26,16 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const OUT = path.join(ROOT, 'out', '47-tiger'), LOOK = path.join(OUT, 'look'), TODAY = path.join(OUT, 'today'), SHEETS = path.join(OUT, 'sheets');
 const args = process.argv.slice(2), bi = args.indexOf('--before'), BEFORE = bi >= 0 ? path.resolve(args[bi + 1]) : null;
 const PAIRS = [['jungle', 'still-2-verse'], ['drop', 'still-3-drop'], ['look', 'still-4-look']];
-const SWATCHES = ['0x0d40ff', '0x1ae626', '0xff5900', '0xff00cc', '0xffe61a'];
+// look.py's MARKS (linear, copied), and as Blender writes them (sRGB, the Standard view)
+const MARKS = { backdrop: [0.05, 0.25, 1.0], leaves: [0.1, 0.9, 0.15], tiger: [1.0, 0.35, 0.0], watchers: [1.0, 0.0, 0.8], forest: [1.0, 0.9, 0.1] };
+const srgb = v => Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055));
+const MARK_RGB = Object.fromEntries([...Object.entries(MARKS).map(([k, c]) => [k, c.map(srgb)]), ['world', [0, 0, 0]]]);
+const SWATCHES = Object.keys(MARKS).map(k => '0x' + MARK_RGB[k].map(v => v.toString(16).padStart(2, '0')).join(''));
 
+const rgb = png => execFileSync('ffmpeg', ['-v', 'error', '-i', png, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 64 << 20 });
 function measure(png) {
-  const b = execFileSync('ffmpeg', ['-v', 'error', '-i', png, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 64 << 20 });
-  const n = b.length / 3, hist = new Float64Array(256);
+  const b = rgb(png);
+  const n = b.length / 3;
   let k8 = 0, k20 = 0, or = 0, sum = 0;
   const lum = new Float32Array(n);
   for (let i = 0, j = 0; i < b.length; i += 3, j++) {
@@ -40,14 +48,32 @@ function measure(png) {
   for (let j = 0; j < tenth; j++) sum += lum[j];
   return { black8: 100 * k8 / n, black20: 100 * k20 / n, orange: 100 * or / n, dark10: sum / tenth };
 }
+// the darkest tenth split by part: each part's share of those pixels and their mean luma
+function darkParts(png, marked) {
+  const a = rgb(png), m = rgb(marked), n = a.length / 3, idx = new Uint32Array(n), lum = new Float32Array(n);
+  for (let j = 0; j < n; j++) { idx[j] = j; lum[j] = 0.2126 * a[3 * j] + 0.7152 * a[3 * j + 1] + 0.0722 * a[3 * j + 2]; }
+  idx.sort((x, y) => lum[x] - lum[y]);
+  const tenth = Math.floor(n / 10), count = {}, sum = {};
+  for (let q = 0; q < tenth; q++) {
+    const j = idx[q], r = m[3 * j], g = m[3 * j + 1], bl = m[3 * j + 2];
+    let best = null, bd = Infinity;
+    for (const [k, c] of Object.entries(MARK_RGB)) { const d = (r - c[0]) ** 2 + (g - c[1]) ** 2 + (bl - c[2]) ** 2; if (d < bd) { bd = d; best = k; } }
+    count[best] = (count[best] || 0) + 1; sum[best] = (sum[best] || 0) + lum[j];
+  }
+  return Object.keys(count).sort((x, y) => count[y] - count[x]).map(k => `${k} ${(100 * count[k] / tenth).toFixed(0)} % at ${(sum[k] / count[k]).toFixed(1)}`).join(', ');
+}
+const black8 = png => { const b = execFileSync('ffmpeg', ['-v', 'error', '-i', png, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { maxBuffer: 64 << 20 }); let k = 0; for (const v of b) if (v <= 8) k++; return (100 * k / b.length).toFixed(1); };
 const fmt = m => `black ${m.black8.toFixed(1)} % (<= 8), ${m.black20.toFixed(1)} % (<= 20); orange ${m.orange.toFixed(1)} %; darkest tenth ${m.dark10.toFixed(2)}`;
 
 fs.mkdirSync(SHEETS, { recursive: true });
+const bdBefore = BEFORE && path.join(path.dirname(BEFORE), path.basename(BEFORE).replace(/^look/, 'backdrop') + '.png');
+console.log(`backdrop.png: ${black8(path.join(OUT, 'backdrop.png'))} % at luma <= 8` + (bdBefore && fs.existsSync(bdBefore) ? ` (before, ${path.basename(bdBefore)}: ${black8(bdBefore)} %)` : ''));
 console.log(`today still-1-jungle (held jungle, the darkness rules' frame): ${fmt(measure(path.join(TODAY, 'still-1-jungle.png')))}`);
 for (const [ph, today] of PAIRS) {
   const a = path.join(LOOK, `${ph}.png`), b = path.join(TODAY, `${today}.png`), m = path.join(LOOK, `marked-${ph}.png`);
   if (BEFORE) console.log(`${ph}: Blender before ${fmt(measure(path.join(BEFORE, `${ph}.png`)))}`);
   console.log(`${ph}: Blender ${fmt(measure(a))}`);
+  console.log(`${ph}: Blender darkest tenth by part (marked-${ph}.png): ${darkParts(a, m)}`);
   console.log(`${ph}: today ${today} ${fmt(measure(b))}`);
   const sw = SWATCHES.map((c, k) => `drawbox=x=${120 + 150 * k}:y=220:w=100:h=100:color=${c}:t=fill`).join(',');
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', a, '-i', m, '-i', b, '-filter_complex',

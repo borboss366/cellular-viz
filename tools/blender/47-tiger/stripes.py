@@ -143,10 +143,9 @@ def coat():
 def run():
     m = coat()
     for name in ('tiger_drop', 'tiger_look'):
-        ob = bpy.data.objects.get(name)
-        if not ob: continue
+        ob = bpy.data.objects[name]   # tiger.py builds both: a missing one is an error
         h = ob['head']
-        # tiger.py's points: head centre, cheeks r/l, ears' backs r/l, chin (the nose's, 6, is not used)
+        # tiger.py's points: head centre, cheeks r/l, ears' backs r/l, chin
         for key, i in (('head_c', 0), ('cheek_r', 1), ('cheek_l', 2), ('ear_r', 3), ('ear_l', 4), ('chin', 5)):
             ob[key] = list(h[i])
         ob.data.materials.clear(); ob.data.materials.append(m)

@@ -263,7 +263,7 @@ def build(col, name, pose, turn):
     join(parts, body)
     for p in body.data.polygons: p.use_smooth = True
     # where 47's head is, and which way it looks, for stripes.py (the face's marks, the ear spots, the ruff's white)
-    body['head'] = [list(to_head(*c)) for c in [(0, 0, 0)] + CHEEKS + EAR_BACK + [CHIN, NOSE]]
+    body['head'] = [list(to_head(*c)) for c in [(0, 0, 0)] + CHEEKS + EAR_BACK + [CHIN]]
     body['head_fwd'] = list((to_head(1, 0, 0) - to_head(0, 0, 0)).normalized())
     log(f'{name}: {tri_count(body)} triangles, {len(body.data.vertices)} vertices')
     return body

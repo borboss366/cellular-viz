@@ -7,14 +7,14 @@
 #                                    open in the jungle
 #   marked-<phase>.png               the same view, each part flat in a colour: blue the backdrop (this very picture),
 #                                    green leaves, orange tiger, magenta watchers, yellow trunks/vines/ground (all
-#                                    three of those drawn live by three.js, less richly)
+#                                    four of those drawn live by three.js, less richly)
 #   sil-side.png, sil-front.png      the tiger alone in black on grey (47's stride sheet's grey, sRGB 0.5), the drop's
 #                                    pose, from its side and from its front, orthographic
 # Cycles on the GPU (Metal), fixed seed. Nothing here is saved into the .blend. It prints each render's time.
 import bpy, math, os, sys, time
 from mathutils import Vector, Matrix
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import V, T, CAM, CROSS, TIGER_Z, PHASES, PAL, OUT_DIR, BLEND, SEED, halfW, layout_of, log, cycles
+from common import V, CAM, CROSS, TIGER_Z, PHASES, PAL, OUT_DIR, BLEND, halfW, layout_of, log, cycles
 from leaves import leaf_matrix
 
 args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
@@ -77,11 +77,17 @@ def silhouettes(sc):
     vl = bpy.context.view_layer; old = vl.material_override; vl.material_override = black
     cam = camera(sc, 'sil_cam'); cam.data.type = 'ORTHO'
     sc.render.resolution_x, sc.render.resolution_y = W, H
-    cam.data.ortho_scale = 4.4
-    cam.location = T(-0.15, 0.85, 8); cam.rotation_euler = (math.radians(90), 0, 0)
+    # each view fitted to the tiger's own bounds, with a tenth's margin, so the whole tiger shows, paws included
+    # (review 2: the fixed front scale cut the paws off); ortho_scale spans the wider of the frame's two sides
+    bb = [Vector(c) for c in bpy.data.objects['tiger_drop'].bound_box]
+    lo = Vector(tuple(min(c[i] for c in bb) for i in range(3))); hi = Vector(tuple(max(c[i] for c in bb) for i in range(3)))
+    mid, size = (lo + hi) / 2, hi - lo
+    fit = lambda across, up: 1.1 * max(across, up * W / H)
+    cam.data.ortho_scale = fit(size.x, size.z)
+    cam.location = (mid.x, lo.y - 8, mid.z); cam.rotation_euler = (math.radians(90), 0, 0)
     shoot(sc, 'sil-side.png')
-    cam.data.ortho_scale = 2.6
-    cam.location = T(8, 0.85, 0); cam.rotation_euler = (math.radians(90), 0, math.radians(90))
+    cam.data.ortho_scale = fit(size.y, size.z)
+    cam.location = (hi.x + 8, mid.y, mid.z); cam.rotation_euler = (math.radians(90), 0, math.radians(90))
     shoot(sc, 'sil-front.png')
     vl.material_override = old
     cam.data.type = 'PERSP'
@@ -110,17 +116,14 @@ def place_phase(phase):
         side = 1 if ob['x'] < 0 else -1
         lf = dict(LEAVES[ob.name])
         ob.matrix_world = leaf_matrix(lf, extra_ang=side * part * 1.1 * lf['part'], extra_x=-side * part * lf['part'] * 0.45 * halfW(lf['z']))
-    tig = bpy.data.collections.get('tiger')
-    if tig:
-        for o in tig.objects:
-            o.hide_render = True
-        t = P['tiger']
-        if t:
-            o = bpy.data.objects[f'tiger_{phase}']
-            o.hide_render = False
-            o.matrix_world = Matrix.Translation(V(t['x'], CROSS['GROUND'], TIGER_Z['DROP'])) @ Matrix.Scale(CROSS['SCALE'], 4)
-    wat = bpy.data.collections.get('watchers')
-    if wat: wat.hide_render = phase != 'jungle'
+    for o in bpy.data.collections['tiger'].objects:
+        o.hide_render = True
+    t = P['tiger']
+    if t:   # the jungle has no tiger
+        o = bpy.data.objects[f'tiger_{phase}']
+        o.hide_render = False
+        o.matrix_world = Matrix.Translation(V(t['x'], CROSS['GROUND'], TIGER_Z['DROP'])) @ Matrix.Scale(CROSS['SCALE'], 4)
+    bpy.data.collections['watchers'].hide_render = phase != 'jungle'
 
 
 # the marked copy's colours (flat, no light): what stays this very picture, and what three.js draws live
@@ -138,8 +141,7 @@ def marked(sc, phase):
     picture and which three.js draws live. compare.mjs lays it half over the still."""
     swapped = {}
     for cname, rgb in MARKS.items():
-        col = bpy.data.collections.get(cname)
-        if not col: continue
+        col = bpy.data.collections[cname]   # every part is built by build.py: a missing one is an error
         m = bpy.data.materials.get('mark_' + cname) or bpy.data.materials.new('mark_' + cname)
         nt = m.node_tree; nt.nodes.clear()
         em = nt.nodes.new('ShaderNodeEmission'); em.inputs['Color'].default_value = rgb + (1,)
