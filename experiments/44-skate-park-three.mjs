@@ -614,10 +614,23 @@ export function createScene({ loadGlb = loadRiderGlb } = {}) {
     }).catch(e => {
       if (stale()) throw e;
       model.error = String(e && e.message || e); model.loadMs = ms(); model.state = 'stand-in';
-    }).then(() => compileAll()).then(() => {
+    }).then(() => compileAll()).then(() => warmRider(mine, stale)).then(() => {
       if (stale()) return;
       ready = true; qa.load.compile = performance.now() - qa.load.t0; model.readyMs = ms(); if (model.state === 'compiling') model.state = 'ready';
     }, e => { if (!stale()) failed = String(e && e.message || e); });
+  }
+  // ?rider=glb, after the compile and while the picture is still black: the file's textures uploaded one to a task, then
+  // one frame drawn out of sight (into the scene's target, which the next frame clears), so the skin's bone texture and
+  // the shape keys' morph texture are made then. Otherwise all of it lands on the first frame that shows the rider: a
+  // long task of 121 ms against the code rider's 50 (the Mac at 6x CPU), and on the box the clock's one late click at
+  // camera 0 (#631)
+  async function warmRider(mine, stale) {
+    if (!mine.glb) return;   // the stand-in: nothing of the file's to warm
+    const ts = new Set(), task = () => new Promise(r => setTimeout(r, 0));
+    mine.glb.root.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) for (const t of texturesOf(m)) ts.add(t); });
+    for (const t of ts) { await task(); if (stale()) return; R3.initTexture(t); }
+    await task(); if (stale()) return;
+    R3.setRenderTarget(target); R3.render(mine.scene, mine.camera); R3.setRenderTarget(null);
   }
   function reset() { step.reset(undefined, { keep: true }); }
   function press(slot, holdMs = 0, now = performance.now()) {

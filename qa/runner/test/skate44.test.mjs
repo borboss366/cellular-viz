@@ -702,6 +702,22 @@ test('44 rider glb: the file in place of the code-built rider, the flame kept, t
   sc.dispose(); clean(F, 'the file freed');
   assert.equal(gltf.stub.disposed, 1, 'the texture disposed'); assert.equal(gltf.stub.image.closed, 1, 'its ImageBitmap closed');
 });
+// the file is warmed before it shows (#631: on the box its first frame made its textures, the skin's bone texture and
+// the shape keys' morph texture, a 350 ms gap and the clock's one late click at camera 0): by the time the scene says
+// it is compiled, and before any frame, the file's texture is uploaded and the scene drawn once out of sight. (This fake
+// context reports no uniforms, so three binds no texture in its draws: the first frame's own cost is seen in Chrome,
+// the loop in #631; here, that the warm-up ran.)
+test('44 rider glb: warmed before it shows: its texture uploaded and the scene drawn once while the picture is black', async () => {
+  const gltf = await riderGltf(), root = gltf.scene.getObjectByName('badger_rider'); gltf.stub.needsUpdate = true;   // a texture with an image to upload
+  const F = fakeGL(), sc = S.createScene({ loadGlb: () => Promise.resolve(gltf) });
+  await startGlb(sc, F.gl);
+  assert.equal(sc.qa.model.state, 'ready');
+  assert.ok(sc.qa.renderer.properties.get(gltf.stub).__webglTexture, 'the file\'s texture uploaded before the first frame');
+  const skins = []; root.traverse(o => { if (o.isSkinnedMesh) skins.push(o); });
+  assert.ok(skins.length && skins.every(o => o.skeleton.boneTexture), 'each skin drawn once (its bone texture made) before the first frame');
+  assert.equal(sc.qa.frames, 0, 'and no frame shown yet');
+  sc.dispose(); clean(F, 'the file freed');
+});
 test('44 rider glb: the default loads no file; a file that does not load leaves the code-built rider; a dispose while it loads keeps nothing', async () => {
   let asked = 0; const F = fakeGL(), sc = S.createScene({ loadGlb: () => { asked++; return riderGltf(); } });
   await start(sc, F.gl); draw(sc, 2);
