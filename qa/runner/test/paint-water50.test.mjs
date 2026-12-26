@@ -41,7 +41,7 @@ test('every range is finite, and its middle is the default', () => {
 });
 // a WebGL2 stand-in that counts what is alive and fails a framebuffer on demand (review 1 of #634: resize on an error)
 function fakeGL() {
-  const C = { FRAMEBUFFER_COMPLETE: 36053, ACTIVE_UNIFORMS: 35718 }, dead = new Set(), live = new Set(); let fail = 0, n = 0;
+  const C = { FRAMEBUFFER_COMPLETE: 36053, ACTIVE_UNIFORMS: 35718 }, dead = new Set(), live = new Set(), buf = { w: 160, h: 90 }; let fail = 0, n = 0;
   const made = () => { const o = { id: ++n }; live.add(o); return o; };
   const kill = o => { if (o) { live.delete(o); dead.add(o); } };
   const use = o => { if (o && dead.has(o)) throw new Error('a freed object was bound'); };
@@ -50,8 +50,8 @@ function fakeGL() {
     bindTexture: (_, o) => use(o), bindFramebuffer: (_, o) => use(o), getExtension: () => ({}), getShaderParameter: () => true,
     getProgramParameter: (_, k) => (k === C.ACTIVE_UNIFORMS ? 0 : true), checkFramebufferStatus: () => (fail && --fail === 0 ? 0 : C.FRAMEBUFFER_COMPLETE),
   };
-  const gl = new Proxy({}, { get: (_, k) => (k in fns ? fns[k] : k in C ? C[k] : /^[A-Z0-9_]+$/.test(k) ? 1000 + k.length : () => {}) });
-  return { gl, live, failAt: k => { fail = k; } };
+  const gl = new Proxy({}, { get: (_, k) => (k === 'drawingBufferWidth' ? buf.w : k === 'drawingBufferHeight' ? buf.h : k in fns ? fns[k] : k in C ? C[k] : /^[A-Z0-9_]+$/.test(k) ? 1000 + k.length : () => {}) });
+  return { gl, live, buf, failAt: k => { fail = k; } };
 }
 test('resize: a framebuffer that fails keeps the old targets and throws; the next frame draws on live ones only', () => {
   const f = fakeGL(), sc = mod.createScene();
@@ -66,3 +66,15 @@ test('resize: a framebuffer that fails keeps the old targets and throws; the nex
   sc.dispose(); assert.equal(f.live.size, 0, 'dispose frees everything');
 });
 test('the HUD line can be drawn before the first frame', () => { assert.doesNotThrow(() => mod.HOST.hud({}, {})); assert.doesNotThrow(() => mod.HOST.hud(undefined, undefined)); });
+test('resize: after a failure every frame tries again and throws (the host reports it), until it works', () => {
+  // the host sets the canvas to its new size and calls resize() once; the scene must not stay on the old size quietly
+  const f = fakeGL(), sc = mod.createScene();
+  sc.init(f.gl, { width: 160, height: 90 });
+  sc.frame({ t: 0.1, beats: 0.2 }); assert.deepEqual(sc.qa.view.render, [120, 68]);
+  const before = f.live.size;
+  f.buf.w = 320; f.buf.h = 180; f.failAt(4);
+  assert.throws(() => sc.resize(320, 180), /incomplete/);
+  for (let i = 0; i < 3; i++) { f.failAt(2); assert.throws(() => sc.frame({ t: 0.2 + i / 60, beats: 0.4 }), /incomplete/, `frame ${i + 1} after the failure retries`); assert.equal(f.live.size, before); }
+  sc.frame({ t: 0.3, beats: 0.6 }); assert.deepEqual(sc.qa.view.render, [240, 135], 'the next frame that can, draws at the new size');
+  assert.equal(f.live.size, before); sc.dispose();
+});

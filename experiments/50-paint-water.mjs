@@ -1,5 +1,17 @@
 // 50 · Paint Water: Paint Pour (24) made again as a real fluid, scene.html?s=50-paint-water. Paint is poured into a
 // pool of water under a lamp. Raw WebGL2, full-screen passes (a field: the skill's section 1a).
+// The look (.claude/skills/webgl-scene/SKILL.md, section 1; the scene's page, docs/scenes/50-paint-water.md):
+//   reference  glossy acrylic poured into a tiled pool at night under one lamp: the paint marbles with the old
+//              paint, thins, sinks and fades
+//   palette    teal water (tile about #4DA2AD before light) as the ground; four paint sets of five, the first 24's:
+//              #C4121F, #4FD3E8, #F2D21F, #E8409A and cream #F6EFE2
+//   light      one warm lamp (glints, caustics on the floor, shadows of the paint and the stream) and a dim cool
+//              window in the reflections; the highlights are the glints
+//   motion     beat: the pour gushes and a ring of waves leaves it; bar: the paint changes, a thin ring of another
+//              at its end; four bars: the pour moves; eight bars: the order of the paints changes
+//   kick       moves paint and water, never the frame's brightness; with no beat the pour and the stirring go on,
+//              and the music's own kicks strike the waves
+// The passes:
 //   velocity   a stable-fluids solver on a coarse grid: slow stirring (curl noise), a jet where the pour lands
 //   paint      optical density × amount, and the amount: moved by the velocity, and pushed outward by each source with
 //              24's exact marbling step, so rings stay crisp and no area is lost; it thins with time
@@ -336,8 +348,11 @@ export function createScene() {
   }
   function resize(w, h) {
     if (!gl || !(w > 0 && h > 0) || (T && W === w && H === h && T.scale === scale)) return;
-    // the new targets first; only when all are made do they replace the old ones. A target that fails frees what was
-    // made and throws, so the old size and targets stay, the next frame tries again, and the host's panic path sees it
+    // the new targets first; only when all are made do they replace the old ones, and W, H become the size they were
+    // made for. A target that fails frees what was made and throws, so the old size and targets stay. frame() sizes
+    // from the drawing buffer, not from W, H: the host resizes the canvas once and calls resize() once, so after a
+    // failure each frame tries again and throws, and the host's loop reports it to panic.js (3 in a second: the calm
+    // fallback)
     const rw = Math.max(8, Math.round(w * scale)), rh = Math.max(8, Math.round(h * scale)), made = [];
     const make = (...a) => { const x = target(...a); made.push(x); return x; };
     let next;
@@ -427,7 +442,7 @@ export function createScene() {
 
   function frame({ target: tgt = null, t, beats, bpb = 4, bpm = 120, controls: ctl = {}, beatWeight, energy, kicks = [] }) {
     if (!gl) return;
-    const fw = tgt ? tgt.width : W, fh = tgt ? tgt.height : H; resize(fw, fh); cleanState();
+    const fw = tgt ? tgt.width : gl.drawingBufferWidth || W, fh = tgt ? tgt.height : gl.drawingBufferHeight || H; resize(fw, fh); cleanState();
     const b = Number.isFinite(beats) ? beats : 0, sec = 60 / bpm, seed = st.seed;
     const C = { g: M.clamp(Number.isFinite(ctl.beatGain) ? ctl.beatGain : 1, 0, M.BEAT.G_MAX), w: Number.isFinite(beatWeight) ? M.clamp01(beatWeight) : 1, eKick: M.clamp01((energy && energy.kick) || 0),
       rate: M.pourRate(ctl.pour), tau: M.fadeTau(ctl.fade), stir: M.stirSpeed(ctl.stir), light: M.lightOf(ctl.light), bpb };

@@ -482,7 +482,15 @@
         "g1",
         "g0",
         "g3",
-        "nobeat",
+        "nobeat"
+      ],
+      "name": "at most 1 % clipped pixels (the defaults)"
+    },
+    {
+      "metric": "clip",
+      "max": 1,
+      "report": true,
+      "variant": [
         "pour0",
         "pour1",
         "fade0",
@@ -496,7 +504,7 @@
         "intensity0",
         "intensity1"
       ],
-      "name": "at most 1 % clipped pixels"
+      "name": "at most 1 % clipped pixels (knob ends: reported, the VJ's call)"
     },
     {
       "metric": "lum.mean",
