@@ -5,8 +5,7 @@
 //   2. a pin made by tools/pin-set.sh (a temp repo of this checkout's files, CV_SHOWS and HOME in a temp folder: no
 //      test reaches ~/cv-shows) carries the folder byte for byte, and the pin's own server serves it
 //   3. the proof in a browser: scene.html?s=42-cake-three&cake=glb in a headless Chrome of the test's own (muted,
-//      tools/headless-lib.mjs), from this checkout's server (port 8798) and from the pin's (port 8797), both on
-//      127.0.0.1: the scene reports model.state 'ready', the file drawn, not the stand-in. Skipped where there is no
+//      tools/headless-lib.mjs), from this checkout's server and from the pin's, each on a free port of 127.0.0.1: the scene reports model.state 'ready', the file drawn, not the stand-in. Skipped where there is no
 //      Chrome (the box's container has only Playwright's shell, which its smoke tests start themselves).
 //   node --test qa/runner/test/conduct-serve-assets.test.mjs
 import test from 'node:test';
@@ -15,14 +14,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import net from 'node:net';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import * as S from '../../conduct-serve.mjs';
 import { DEFAULT_CHROME, launchChrome } from '../../../tools/headless-lib.mjs';
 
 const REPO = S.REPO, GLB = path.join(REPO, 'experiments/assets/42/cake.glb');
-// the ports the task gives test servers (8797, 8798: never the show's or the phones' preview ports); a busy port fails
-// the start with the server's own message (startServer), not a hang
-const PIN_PORT = 8797, DEV_PORT = 8798;
+// a free port on 127.0.0.1 (as start-show.test.mjs's), never the show's (8790) or the phones' preview port (8801)
+const NEVER = new Set([8790, 8801]);
+const freePort = () => new Promise(r => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
+async function testPort() { for (;;) { const p = await freePort(); if (!NEVER.has(p)) return p; } }
 const ENV_ID = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
 const git = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...ENV_ID } });
 const unlock = d => { if (!fs.existsSync(d)) return; for (const e of fs.readdirSync(d, { withFileTypes: true })) if (e.isDirectory()) unlock(path.join(d, e.name)); fs.chmodSync(d, 0o755); };
@@ -57,7 +58,7 @@ function makePin() {
   pinMade.ok = true;
   return pinMade;
 }
-test.after(() => { if (pinMade) pinMade.done(); });
+test.after(() => { if (pinMade) { pinMade.done(); pinMade = null; } });
 
 test('conduct-serve assets: experiments/assets/<scene>/ .glb (model/gltf-binary) and .json, byte for byte; nothing deeper, no way out, no other type', async t => {
   assert.ok(fs.existsSync(GLB), 'the cake file is in the repo');
@@ -102,7 +103,10 @@ test('conduct-serve assets: a pin made by tools/pin-set.sh carries experiments/a
  *  a Chrome that does not start: launchChrome exits the process) */
 const children = new Set();
 const killAll = () => { for (const c of children) if (c.exitCode === null && c.signalCode === null) try { c.kill('SIGKILL'); } catch { /* gone */ } };
-process.on('exit', killAll);
+// a signal exits through process.exit, so the 'exit' handler runs (as tools/headless-lib.mjs does); it also removes
+// the pin's temp repo, which test.after does not reach when launchChrome exits the process
+process.on('exit', () => { killAll(); if (pinMade) try { pinMade.done(); pinMade = null; } catch { /* already gone */ } });
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => process.exit(130));
 async function startServer(root, port, T) {
   const sessions = fs.mkdtempSync(path.join(T, 'sessions-'));
   const child = spawn(process.execPath, [path.join(root, 'qa/conduct-serve.mjs'), '--guest', '--sessions', sessions, '--sets', path.join(T, `sets-${port}`), '--host', '127.0.0.1', '--port', String(port)],
@@ -123,9 +127,13 @@ test('conduct-serve assets: ?cake=glb draws the file on the stage server and fro
   const servers = [];
   let chrome = null;
   try {
-    servers.push(await startServer(REPO, DEV_PORT, pin.T), await startServer(pin.dir, PIN_PORT, pin.T));
+    // one at a time, so a second start that fails still leaves the first in the list the finally stops
+    const devPort = await testPort();
+    servers.push(await startServer(REPO, devPort, pin.T));
+    const pinPort = await testPort();
+    servers.push(await startServer(pin.dir, pinPort, pin.T));
     chrome = await launchChrome({ prefix: 'assets-test-', name: 'conduct-serve-assets' });
-    for (const [label, port] of [['working copy', DEV_PORT], ['pin', PIN_PORT]]) {
+    for (const [label, port] of [['working copy', devPort], ['pin', pinPort]]) {
       const page = await chrome.openPage({ url: `http://127.0.0.1:${port}/experiments/scene.html?s=42-cake-three&cake=glb&clock=metronome&audio=clock` });
       try {
         let model = null;
@@ -139,7 +147,6 @@ test('conduct-serve assets: ?cake=glb draws the file on the stage server and fro
       } finally { await page.close(); }
     }
   } finally {
-    if (chrome) await chrome.close();
-    for (const s of servers) await s.stop();
+    try { if (chrome) await chrome.close(); } finally { for (const s of servers) await s.stop(); }
   }
 });
