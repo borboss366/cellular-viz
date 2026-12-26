@@ -248,14 +248,16 @@ and has not seen your reasoning; that is its use.
 - **What you do with its comment:**
   - **Must-fix:** fix it, or answer on the pull request why it is
     not a fault, with the rule or the brief's words. Never silence.
-  - **To consider:** list them for the user in one line each. Do not
-    act on them unless he says so. A reviewer's taste is not the
-    brief, and a move is still not improved.
+  - **To consider, in the first and second rounds:** do them too,
+    as you do the must-fix (the user, 26 Dec: "on the first and
+    second reviews automatically do everything suggested"). If one
+    would change how a scene looks, or contradicts the brief or a
+    ruling of the user's, don't do it: answer why on the pull
+    request and list it for him.
   - Three rounds (the user: two on 14 Dec, three since 24 Dec):
     review, your fixes, a second review, your fixes, a third
-    review. You fix the must-fix of the first and second rounds;
-    the third round's findings go to the user. "To consider" items
-    are the user's in every round.
+    review. You do everything the first and second rounds find;
+    the third round's findings go to the user.
 - **The loop.** You start the reviews, you pick their findings up,
   you close them:
   1. Open the pull request, then launch the reviewer (the line
@@ -264,26 +266,25 @@ and has not seen your reasoning; that is its use.
      check-in, wait again. When it reports, read its comment from
      the pull request itself (`gh pr view <n> --comments`), not from
      its one-line report.
-  3. Fix the must-fix findings as new commits on the same branch.
-     Run your tests. Push.
-  4. Answer on the pull request in one comment: each must-fix with
-     "fixed in <sha>" or why it is not a fault; each "to consider"
-     in one line, left for the user.
+  3. Fix the must-fix findings and do the "to consider" ones (the
+     exceptions above aside) as new commits on the same branch. Run
+     your tests. Push.
+  4. Answer on the pull request in one comment: each finding with
+     "fixed in <sha>" or "done in <sha>", or why it is not a fault
+     or was left for the user.
   5. The head moved, so the box's results are for the old commit:
      put `runner-test` back, and `qa-ready` if the picture could
      have changed.
   6. `hc kill review-<pr>`, `hc rm review-<pr>`.
-  7. **The second review**, when you pushed fixes after the first
-     (its must-fix, or "to consider" items the user told you to
-     do): launch the reviewer again on the new head
+  7. **The second review**, when you pushed fixes after the first: launch the reviewer again on the new head
      (`review-<pr>-2`). Tell it the first review is on the pull
      request and which commits answer it. Ask it to give each first
      must-fix a verdict (fixed, partly, not fixed) and to look at
      the whole diff again, fixes included. No fixes pushed: no
      second review.
-  8. **Its must-fix are yours again**, as steps 3 to 6: fix each
-     (or answer why it is not a fault), answer on the pull request,
-     the box's runs again. Its "to consider" go to the user.
+  8. **Its findings are yours again**, as steps 3 to 6: fix the
+     must-fix and do the "to consider" (or answer why not), answer
+     on the pull request, the box's runs again.
   9. **The third review**, when you pushed fixes after the second:
      launch the reviewer on the new head (`review-<pr>-3`), with the
      same ask (a verdict on each second-round must-fix, and the
