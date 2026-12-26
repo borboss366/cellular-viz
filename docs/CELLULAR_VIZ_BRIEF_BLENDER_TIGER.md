@@ -178,7 +178,10 @@ layer and shows in the gaps.
   reads as paint and not as a photograph.
 - **It stays dark.** Black gaps are part of the look: the share of
   pixels at luma 8 or below in the held jungle frame is not under
-  today's 6.6 %.
+  today's 6.6 %, and **the blacks are not lifted**: the mean luma of the
+  frame's darkest tenth is no higher than today's. Mist and moon shafts
+  tend to turn black into grey, and a second scene is faded over this
+  one.
 - At density 0, where today's frame opens to plain black, it is what
   fills the wall.
 
@@ -198,7 +201,8 @@ drop.
 
 Today they are pairs of flat almonds. Make **three small animals**, each
 a dark head that is almost lost in the black: an owl, a tree frog and a
-small wild cat. Real eyeballs behind real lids, and `blink` and
+small wild cat. Build one first; the other two only if the user can see
+the first one in the frame. Real eyeballs behind real lids, and `blink` and
 `look_l` / `look_r` as shape keys. The scene opens them with today's
 `eyeOpen`. Amber eyes, no orange fur.
 
@@ -223,7 +227,7 @@ All dim and small. Nothing here may brighten the frame.
 - **Live:** one cool moon from above with one shadow map, so leaf
   shadows slide over the tiger's back as it walks. If that costs too
   much, render the leaf shadows in Blender as one picture and let the
-  moon shine through it.
+  moon shine through it. The placeholder test before stage 2 decides.
 - **Leaves let a little moon through** when it is behind them.
 - **The tiger must not go dull.** A real night light turns orange into
   brown. The badger had the same trouble: its band read tan until it
@@ -248,10 +252,11 @@ All dim and small. Nothing here may brighten the frame.
   trunks, vines, ground, watchers), the backdrop, the sheets, and one
   `tiger.json` with hashes, counts, bones, keys and action lengths. A
   test checks the json against the files.
-- Binary files stay in git's history for good: commit an asset when a
-  stage goes to the user, not on every round.
+- Binary files stay in git's history for good. The files of stages 2 and
+  3 go on a side branch, as the stills do; main gets them once, with
+  stage 4.
 
-**Budgets.** First numbers, to be corrected by stage 2's measurements:
+**Budgets.** First numbers, to be corrected by the placeholder test:
 
 | | Limit |
 |---|---|
@@ -283,11 +288,25 @@ the jungle with eyes, the tiger on the drop, the tiger looking at the
 room. Under each, today's frame. Plus the tiger alone, black on grey,
 from the side and from the front. No export, no scene code, no
 movement. This stage settles the look while changing it is cheap. At
-most three rounds.
+most three rounds. Beside each still, a marked copy says which parts
+will be this very picture (the backdrop) and which three.js will draw
+live and less richly (tiger, leaves, light), so that the look the user
+approves is one the scene can reach.
 
-**Stage 2. The models.** The baked files, shown in three.js beside the
-Blender render: the tiger from eight sides, one of each leaf, a watcher,
-the full frame standing still. The first real numbers for the budgets.
+**Before stage 2, the placeholder test.** Plain shapes of the budget's
+size in 47: 300,000 triangles, a skinned mesh, leaves with their own
+shape-key mixes, one shadow map, the backdrop's texture. Run it on the
+box and read the **GPU time**, not the frame time: a p95 of 16.7 or
+16.8 ms is the 60 Hz tick (`docs/PROPOSAL_THREE_FRAME_GATE.md`). Correct
+the budgets from it, and drop the live shadow map here if it does not
+fit.
+
+**Stage 2. The models**, in three pull requests, each shown in three.js
+beside the Blender render and with its own numbers against the budget:
+- 2a: the tiger, from eight sides.
+- 2b: the leaves, one of each kind, with their shape keys from the cloth.
+- 2c: the backdrop, trunks, vines, ground and the first watcher; then
+  the full frame standing still.
 
 **Stage 3. The movement.** Clips from Blender at 120 bpm with a click:
 each tiger action, each leaf's shape keys driven by a kick and a gust,
@@ -325,6 +344,11 @@ worth using in the next scene.
   the default path stays bit-identical.
 - Seeded randomness only; a seek lands on the right pose; dispose frees
   everything, and a load still running at teardown is dropped.
+- Before the Blender scene is shown, every texture is uploaded (the bone
+  and shape-key ones too) and one hidden frame is drawn. Without it the
+  badger's first frame took about 350 ms and failed the box (#631).
+- Frozen records are kept per platform: the Mac and the box differ in
+  the last bit of some maths (#625).
 - A code pull request gets the independent review, as always.
 
 ## Done when
