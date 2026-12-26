@@ -15,3 +15,5 @@ clips/*.mp4 and strips/44-badger-s2-*: stage 2 (0cd7eedb): each action at 120 BP
 clips/r1/: stage 2 after review 1: the tail lag kept to the end in the short actions, hang holding on to the handles.
 
 clips/r2/: stage 2 after review 2: overshoot on arrival, the jaw opening the mouth (hang).
+
+scene/: stage 3 (0585fb38): 44 with the code-built rider above and ?rider=glb below, same beats and knobs (tools/rider-strip-44.mjs).
