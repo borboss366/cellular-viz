@@ -5,13 +5,16 @@
 #                                    z = 10 looking at the origin, a 35 degree field; the leaves where 47 puts them at
 #                                    the density knob's middle, parted on the drop and the look; the watchers' eyes
 #                                    open in the jungle
+#   marked-<phase>.png               the same view, each part flat in a colour: blue the backdrop (this very picture),
+#                                    green leaves, orange tiger, magenta watchers, yellow trunks/vines/ground (all
+#                                    three of those drawn live by three.js, less richly)
 #   sil-side.png, sil-front.png      the tiger alone in black on grey (47's stride sheet's grey, sRGB 0.5), the drop's
 #                                    pose, from its side and from its front, orthographic
 # Cycles on the GPU (Metal), fixed seed. Nothing here is saved into the .blend. It prints each render's time.
 import bpy, math, os, sys, time
 from mathutils import Vector, Matrix
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import V, T, CAM, CROSS, TIGER_Z, PHASES, PAL, OUT_DIR, BLEND, SEED, halfW, layout_of, log
+from common import V, T, CAM, CROSS, TIGER_Z, PHASES, PAL, OUT_DIR, BLEND, SEED, halfW, layout_of, log, cycles
 from leaves import leaf_matrix
 
 args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
@@ -21,16 +24,8 @@ W, H = 960, 540
 
 
 def engine(sc, samples=64):
-    sc.render.engine = 'CYCLES'
-    prefs = bpy.context.preferences.addons['cycles'].preferences
-    try:
-        prefs.compute_device_type = 'METAL'; prefs.get_devices()
-        for d in prefs.devices: d.use = True
-        sc.cycles.device = 'GPU'
-    except Exception:
-        sc.cycles.device = 'CPU'
-    sc.cycles.samples = samples; sc.cycles.use_denoising = True; sc.cycles.seed = SEED
-    sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = W, H, 100
+    cycles(sc, samples, W, H)
+    sc.render.dither_intensity = 0.0   # no noise added to the black (it lifted the darkest tenth)
     sc.render.film_transparent = False
 
 
@@ -98,7 +93,8 @@ def moon_and_night(sc):
     sc.view_settings.view_transform = 'Standard'; sc.view_settings.look = 'None'; sc.view_settings.exposure = 0.0
     w = bpy.data.worlds.get('night') or bpy.data.worlds.new('night'); sc.world = w
     nt = w.node_tree; nt.nodes.clear()
-    bg = nt.nodes.new('ShaderNodeBackground'); bg.inputs['Color'].default_value = (0.0006, 0.0012, 0.0010, 1); bg.inputs['Strength'].default_value = 1.0
+    # true black: a night colour here lifted every gap (review 1, the darkest tenth)
+    bg = nt.nodes.new('ShaderNodeBackground'); bg.inputs['Color'].default_value = (0, 0, 0, 1); bg.inputs['Strength'].default_value = 0.0
     out = nt.nodes.new('ShaderNodeOutputWorld'); nt.links.new(bg.outputs[0], out.inputs[0])
     sun = bpy.data.objects.get('moon')
     if not sun:
@@ -127,6 +123,38 @@ def place_phase(phase):
     if wat: wat.hide_render = phase != 'jungle'
 
 
+# the marked copy's colours (flat, no light): what stays this very picture, and what three.js draws live
+MARKS = {
+    'backdrop_card': (0.05, 0.25, 1.0),   # blue: the backdrop, this very picture (Cycles), shown as a texture
+    'leaves': (0.1, 0.9, 0.15),           # green: leaves, live in three.js (baked maps, shape keys, less light)
+    'tiger': (1.0, 0.35, 0.0),            # orange: the tiger, live (skinned, baked coat and shadow)
+    'watchers': (1.0, 0.0, 0.8),          # magenta: the watchers, live
+    'forest': (1.0, 0.9, 0.1),            # yellow: trunks, vines, ground, live
+}
+
+
+def marked(sc, phase):
+    """the same view with every part painted flat in its MARKS colour (EEVEE, no light): which parts are the backdrop
+    picture and which three.js draws live. compare.mjs lays it half over the still."""
+    swapped = {}
+    for cname, rgb in MARKS.items():
+        col = bpy.data.collections.get(cname)
+        if not col: continue
+        m = bpy.data.materials.get('mark_' + cname) or bpy.data.materials.new('mark_' + cname)
+        nt = m.node_tree; nt.nodes.clear()
+        em = nt.nodes.new('ShaderNodeEmission'); em.inputs['Color'].default_value = rgb + (1,)
+        mo = nt.nodes.new('ShaderNodeOutputMaterial'); nt.links.new(em.outputs[0], mo.inputs['Surface'])
+        for o in col.all_objects:
+            if o.data is None or not hasattr(o.data, 'materials') or o.data in swapped: continue
+            swapped[o.data] = list(o.data.materials)
+            for i in range(len(o.data.materials)): o.data.materials[i] = m
+    eng = sc.render.engine; sc.render.engine = 'BLENDER_EEVEE'
+    shoot(sc, f'marked-{phase}.png')
+    sc.render.engine = eng
+    for data, mats in swapped.items():
+        for i, mm in enumerate(mats): data.materials[i] = mm
+
+
 def stills(sc):
     only({'leaves', 'tiger', 'watchers', 'forest', 'backdrop_card'})
     engine(sc)
@@ -138,6 +166,7 @@ def stills(sc):
         if ONLY not in (None, ph): continue
         place_phase(ph)
         shoot(sc, f'{ph}.png')
+        marked(sc, ph)
 
 
 def main():

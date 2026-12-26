@@ -28,6 +28,7 @@ MB_K = 0.575            # an element alone reaches its surface at 0.575 of its r
 HEAD_SCALE = 1.35       # 47's head is drawn 1.35 times its own sketch; the head's numbers below are already scaled
 HEAD_BIG = 1.1          # and the Blender head a tenth bigger again (round 2: in the round it read small beside the body)
 SIDE = 0.2              # the legs' side offset from the middle (tiger units)
+TUFT_R, TUFT_FLAT = (0.04, 0.022), 0.75   # a tuft's radius at its base and tip, and how flat it is (thickness / width)
 VOXEL = 0.011           # the remesh: about 1.5 px at 960x540 on the drop (140 px a unit x 1.35)
 
 # the head about its centre, in its own frame (f ahead, u up, s towards its right/near side), already at HEAD_SCALE.
@@ -201,22 +202,27 @@ def tuft_nodes(to_head, pose):
     n.L(gin.outputs[0], dist.inputs['Mesh'])
     # in RANDOM mode the density itself is the field (Density Factor belongs to Poisson: the badger's log, entry 1)
     n.L(n.op('MULTIPLY', want, 420.0), dist.inputs['Density'])
-    # each cone along the surface's normal, swept back (-x, towards the tail) and down
-    sweep = n.vop('ADD', dist.outputs['Normal'], (-0.9, 0.0, -0.5))
+    # each tuft along the surface's normal, swept back and down: along the body (-x) on the body, along the head's own
+    # backward axis on the ruff and the chin, so the turned head's ruff does not sweep across its cheek (review 1)
+    head_back = to_head(-1, 0, 0) - to_head(0, 0, 0)
+    near_head = n.op('MAXIMUM', ruff, chin)
+    back = n.mix(near_head, (-0.9, 0.0, -0.5), tuple(0.9 * head_back.normalized() + Vector((0, 0, -0.5))), kind='VECTOR')
+    sweep = n.vop('ADD', dist.outputs['Normal'], back)
     rnd = n.new('FunctionNodeRandomValue', data_type='FLOAT_VECTOR')
     rnd.inputs['Min'].default_value = (-0.35, -0.35, -0.25); rnd.inputs['Max'].default_value = (0.35, 0.35, 0.25)
     rnd.inputs['Seed'].default_value = SEED + 1
     jit = n.vop('ADD', sweep, rnd.outputs['Value'])
     align = n.new('FunctionNodeAlignRotationToVector', axis='Z'); n.L(jit, align.inputs['Vector'])
     size = n.new('FunctionNodeRandomValue', data_type='FLOAT')
-    size.inputs['Min'].default_value = 0.75; size.inputs['Max'].default_value = 1.3; size.inputs['Seed'].default_value = SEED + 2
-    cone = n.new('GeometryNodeMeshCone', fill_type='NONE')
-    cone.inputs['Vertices'].default_value = 8; cone.inputs['Radius Top'].default_value = 0.0
-    # a flat tuft, 0.08 across and 0.03 thick at its base, 0.06 across after the smallest random scale: over the
-    # brief's 0.03 (4 px) whichever way it turns
-    cone.inputs['Radius Bottom'].default_value = 0.04; cone.inputs['Depth'].default_value = 0.1
+    size.inputs['Min'].default_value = 1.0; size.inputs['Max'].default_value = 1.35; size.inputs['Seed'].default_value = SEED + 2
+    cone = n.new('GeometryNodeMeshCone', fill_type='NGON')
+    # a blunt flattened tuft (tiger units), at the smallest random scale (1.0): 0.08 x 0.06 at its base and
+    # 0.044 x 0.033 at its tip, so it is 0.03 or more thick everywhere, the tip included (the brief's 4 px)
+    cone.inputs['Vertices'].default_value = 8
+    cone.inputs['Radius Bottom'].default_value = TUFT_R[0]; cone.inputs['Radius Top'].default_value = TUFT_R[1]
+    cone.inputs['Depth'].default_value = 0.1
     tr = n.new('GeometryNodeTransform'); tr.inputs['Translation'].default_value = (0, 0, 0.035)
-    tr.inputs['Scale'].default_value = (1.0, 0.4, 1.0)
+    tr.inputs['Scale'].default_value = (1.0, TUFT_FLAT, 1.0)
     n.L(cone.outputs['Mesh'], tr.inputs['Geometry'])
     inst = n.new('GeometryNodeInstanceOnPoints')
     n.L(dist.outputs['Points'], inst.inputs['Points']); n.L(tr.outputs[0], inst.inputs['Instance'])

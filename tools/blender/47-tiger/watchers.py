@@ -8,6 +8,8 @@
 # They stand where 47 opens its first three pairs of eyes (its spawnEye: the emptiest of twelve seeded places behind
 # the third layer, judged against the front three layers at the density knob's middle), each head sized so its eyes
 # are 47's pair apart. 47 picks the places at run time; the jungle still holds the first three.
+# A deviation, said in #633: the brief says to build one first and the other two only if the user can see the first in
+# the frame; all three are built for stage 1's still, so the user can judge them at once and drop any.
 # Left for stage 2: the `blink`, `look_l` and `look_r` shape keys.
 import bpy, math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

@@ -17,7 +17,7 @@ from mathutils import Vector
 TRUNKS = [(-4.3, -1.2, 0.55), (3.7, -3.0, 0.7), (0.9, -4.4, 0.4)]     # three's x, z, radius at the foot
 
 
-def dark_paint(name, base, moon=0.25, bump_scale=None):
+def dark_paint(name, base):
     """near-black, its own colour mostly, the moon from above on top"""
     m = material(name); n = Nodes(m.node_tree)
     out = n.new('ShaderNodeOutputMaterial')
@@ -25,7 +25,8 @@ def dark_paint(name, base, moon=0.25, bump_scale=None):
     noise = n.new('ShaderNodeTexNoise', noise_dimensions='3D'); noise.inputs['Scale'].default_value = 3.0
     n.L(tc.outputs['Object'], noise.inputs['Vector'])
     col = n.mix(noise.outputs['Fac'], tuple(c * 0.6 for c in base[:3]) + (1,), base)
-    paint = n.new('ShaderNodeEmission'); n.L(col, paint.inputs['Color']); paint.inputs['Strength'].default_value = 0.6
+    # its own glow kept low: at 0.6 the trunks were a sixth of the jungle's darkest tenth, at luma 12 (review 1)
+    paint = n.new('ShaderNodeEmission'); n.L(col, paint.inputs['Color']); paint.inputs['Strength'].default_value = 0.3
     lit = n.new('ShaderNodeBsdfPrincipled'); n.L(col, lit.inputs['Base Color']); lit.inputs['Roughness'].default_value = 0.85
     add = n.new('ShaderNodeAddShader'); n.L(paint.outputs[0], add.inputs[0]); n.L(lit.outputs[0], add.inputs[1])
     n.L(add.outputs[0], out.inputs['Surface'])
@@ -77,7 +78,9 @@ def trunk(col, k, x, z, r, rng, bark):
 
 def vines(col, rng, mat):
     out = []
-    for k, (z, sag) in enumerate([(0.6, 0.45), (-0.8, 0.35), (2.2, 0.55)]):
+    # all behind the tiger's path (its far side at 1.6 - 0.27 = 1.33; the vines swing 0.3 either way): review 1 found the
+    # third at 2.2, in front of it
+    for k, (z, sag) in enumerate([(0.6, 0.45), (-0.8, 0.35), (-2.2, 0.55)]):
         hh, hw = halfH(z), halfW(z)
         xa, xb = -hw * rng.uniform(0.9, 1.2), hw * rng.uniform(0.3, 1.1)
         ya = hh * 1.1
@@ -93,7 +96,7 @@ def vines(col, rng, mat):
     return out
 
 
-def ground(col, mat, leaf_mat):
+def ground(col, mat):
     """the forest floor under the tiger: a strip along its ground line, mossed, with fallen leaves and roots on it"""
     z0 = TIGER_Z['DROP']; y = CROSS['GROUND']
     me = bpy.data.meshes.new('ground'); ob = link(bpy.data.objects.new('ground', me), col)
@@ -101,18 +104,26 @@ def ground(col, mat, leaf_mat):
     g.interface.new_socket('Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
     n = Nodes(g); gout = n.new('NodeGroupOutput')
     grid = n.new('GeometryNodeMeshGrid')
-    grid.inputs['Size X'].default_value = 2 * halfW(z0) + 4; grid.inputs['Size Y'].default_value = 3.0
-    grid.inputs['Vertices X'].default_value = 300; grid.inputs['Vertices Y'].default_value = 60
+    grid.inputs['Size X'].default_value = 2 * halfW(z0) + 4; grid.inputs['Size Y'].default_value = 3.3
+    grid.inputs['Vertices X'].default_value = 300; grid.inputs['Vertices Y'].default_value = 66
+    # the strip from under the near paws (three's z 1.9) back to -1.4: its near edge never in front of the tiger (review
+    # 1); its local y is 1.6 - three's z
+    gtr = n.new('GeometryNodeTransform'); gtr.inputs['Translation'].default_value = (0, 1.35, 0)
+    n.L(grid.outputs['Mesh'], gtr.inputs['Geometry'])
     # moss: the strip's height from noise
     pos = n.new('GeometryNodeInputPosition').outputs[0]
     moss = n.new('ShaderNodeTexNoise', noise_dimensions='3D'); moss.inputs['Scale'].default_value = 2.5; moss.inputs['Detail'].default_value = 6.0
     n.L(pos, moss.inputs['Vector'])
-    sp = n.new('GeometryNodeSetPosition'); n.L(grid.outputs['Mesh'], sp.inputs['Geometry'])
-    n.L(n.combine(0.0, 0.0, n.op('MULTIPLY', n.op('SUBTRACT', moss.outputs['Fac'], 0.5), 0.25)), sp.inputs['Offset'])
+    sp = n.new('GeometryNodeSetPosition'); n.L(gtr.outputs[0], sp.inputs['Geometry'])
+    # moss only dips below the ground line, so nothing on the strip rises over a paw
+    n.L(n.combine(0.0, 0.0, n.op('MINIMUM', n.op('MULTIPLY', n.op('SUBTRACT', moss.outputs['Fac'], 0.5), 0.25), 0.0)), sp.inputs['Offset'])
+    # fallen leaves and roots only behind the far paws (three's z under 1.2), so none stands in front of the tiger
+    gy = n.xyz(n.new('GeometryNodeInputPosition').outputs[0])[1]
+    behind = n.op('GREATER_THAN', gy, 0.4)
     # fallen leaves: leaves.py's round and banana kinds, small, flat on the ground, turned at random
     pts = n.new('GeometryNodeDistributePointsOnFaces', distribute_method='RANDOM')
     pts.inputs['Density'].default_value = 0.8; pts.inputs['Seed'].default_value = SEED + 5
-    n.L(sp.outputs[0], pts.inputs['Mesh'])
+    n.L(sp.outputs[0], pts.inputs['Mesh']); n.L(behind, pts.inputs['Selection'])
     kinds = n.new('GeometryNodeCollectionInfo'); kinds.inputs['Separate Children'].default_value = True; kinds.inputs['Reset Children'].default_value = True
     kinds.inputs['Collection'].default_value = bpy.data.collections['leaf_kinds']
     inst = n.new('GeometryNodeInstanceOnPoints'); inst.inputs['Pick Instance'].default_value = True
@@ -127,7 +138,7 @@ def ground(col, mat, leaf_mat):
     real = n.new('GeometryNodeRealizeInstances'); n.L(inst.outputs[0], real.inputs[0])
     # roots: curve lines across the strip, a bevel by curve to mesh
     rpts = n.new('GeometryNodeDistributePointsOnFaces', distribute_method='RANDOM')
-    rpts.inputs['Density'].default_value = 0.35; rpts.inputs['Seed'].default_value = SEED + 8; n.L(sp.outputs[0], rpts.inputs['Mesh'])
+    rpts.inputs['Density'].default_value = 0.35; rpts.inputs['Seed'].default_value = SEED + 8; n.L(sp.outputs[0], rpts.inputs['Mesh']); n.L(behind, rpts.inputs['Selection'])
     line = n.new('GeometryNodeCurvePrimitiveLine'); line.inputs['Start'].default_value = (-0.8, 0, 0); line.inputs['End'].default_value = (0.8, 0.2, 0.05)
     rs = n.new('GeometryNodeResampleCurve'); rs.inputs['Count'].default_value = 8; n.L(line.outputs[0], rs.inputs['Curve'])
     rinst = n.new('GeometryNodeInstanceOnPoints'); n.L(rpts.outputs['Points'], rinst.inputs['Points']); n.L(rs.outputs[0], rinst.inputs['Instance'])
@@ -160,7 +171,7 @@ def run():
         ob = trunk(col, k, x, z, r, rng, bark)
         log(f'trunk {k}: {tri_count(ob)} triangles')
     vines(col, rng, vine)
-    gr = ground(col, floor, bpy.data.materials.get('leaf_paint'))
+    gr = ground(col, floor)
     log(f'ground: {tri_count(gr)} triangles; forest {len(col.objects)} objects')
 
 

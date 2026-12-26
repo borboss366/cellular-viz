@@ -146,8 +146,8 @@ def run():
         ob = bpy.data.objects.get(name)
         if not ob: continue
         h = ob['head']
-        # tiger.py's points: head centre, cheeks r/l, ears' backs r/l, chin, nose
-        for key, i in (('head_c', 0), ('cheek_r', 1), ('cheek_l', 2), ('ear_r', 3), ('ear_l', 4), ('chin', 5), ('nose', 6)):
+        # tiger.py's points: head centre, cheeks r/l, ears' backs r/l, chin (the nose's, 6, is not used)
+        for key, i in (('head_c', 0), ('cheek_r', 1), ('cheek_l', 2), ('ear_r', 3), ('ear_l', 4), ('chin', 5)):
             ob[key] = list(h[i])
         ob.data.materials.clear(); ob.data.materials.append(m)
     log('stripes: tiger_coat on the tigers')

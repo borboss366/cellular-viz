@@ -1,5 +1,5 @@
 # 47 · the far jungle, painted by Blender's renderer (#609 stage 1). Made with Blender 5.3.1, headless:
-#   blender --background --factory-startup --python tools/blender/47-tiger/backdrop.py   (this part alone; leaves.py first)
+#   blender --background --factory-startup --python tools/blender/47-tiger/backdrop.py   (this part alone; leaves.py and forest.py first: their leaf kinds and bark)
 #
 # 47's camera stands still, so what is far away can be a picture. A scene of its own, `backdrop`, holds the far
 # jungle: hundreds of plants (leaves.py's kinds, big and upright) and trunks scattered by geometry nodes from 8 to 30
@@ -12,11 +12,14 @@
 # Left for later: the second, nearer picture with holes (only if one looks flat).
 import bpy, math, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import V, PAL, SEED, CAM, OUT_DIR, halfH, halfW, log, fresh_collection, link, node_group, material, run_alone, Nodes
+from common import V, PAL, SEED, CAM, KIND, OUT_DIR, halfH, halfW, log, fresh_collection, link, node_group, material, run_alone, cycles, Nodes
+from leaves import VARIANTS
 from mathutils import Vector, Matrix
 
 WIDE = 1.25            # the picture's field, a share of 47's (both ways)
 PIC_W, PIC_H = 2048, 1152
+BLACK_POINT = 0.016     # linear: about sRGB luma 32, the far picture's 90th percentile before review 1 (0.008 left the
+                        # drop's darkest tenth at 2.5 and 0.011 at 1.5, against today's 0)
 CARD_GAIN = 0.22       # the picture's brightness on the card
 CARD_Z = -6.0          # three's z of the card: behind 47's deepest layer (-5.0, its leaves to -5.04)
 PNG = os.path.join(OUT_DIR, 'backdrop.png')
@@ -50,7 +53,7 @@ def scatter_tree(kinds_col):
     kinds.inputs['Collection'].default_value = kinds_col
     inst = n.new('GeometryNodeInstanceOnPoints'); inst.inputs['Pick Instance'].default_value = True
     n.L(sp.outputs[0], inst.inputs['Points']); n.L(kinds.outputs[0], inst.inputs['Instance'])
-    pick = n.new('FunctionNodeRandomValue', data_type='INT'); pick.inputs['Min'].default_value = 0; pick.inputs['Max'].default_value = 11
+    pick = n.new('FunctionNodeRandomValue', data_type='INT'); pick.inputs['Min'].default_value = 0; pick.inputs['Max'].default_value = len(KIND) * VARIANTS - 1
     pick.inputs['Seed'].default_value = SEED + 22; n.L(pick.outputs[0], inst.inputs['Instance Index'])
     rot = n.new('FunctionNodeRandomValue', data_type='FLOAT_VECTOR')
     rot.inputs['Min'].default_value = (-0.5, -1.3, -0.7); rot.inputs['Max'].default_value = (0.5, 1.3, 0.7); rot.inputs['Seed'].default_value = SEED + 23
@@ -70,7 +73,7 @@ def scatter_tree(kinds_col):
     tlean = n.new('FunctionNodeRandomValue', data_type='FLOAT_VECTOR'); tlean.inputs['Min'].default_value = (-0.08, -0.08, 0); tlean.inputs['Max'].default_value = (0.08, 0.08, 0)
     tlean.inputs['Seed'].default_value = SEED + 27; te = n.new('FunctionNodeEulerToRotation'); n.L(tlean.outputs['Value'], te.inputs[0]); n.L(te.outputs[0], tinst.inputs['Rotation'])
     treal = n.new('GeometryNodeRealizeInstances'); n.L(tinst.outputs[0], treal.inputs[0])
-    tm = n.new('GeometryNodeSetMaterial'); tm.inputs['Material'].default_value = bpy.data.materials.get('bark_paint')
+    tm = n.new('GeometryNodeSetMaterial'); tm.inputs['Material'].default_value = bpy.data.materials['bark_paint']   # forest.py's
     n.L(treal.outputs[0], tm.inputs['Geometry'])
     j = n.new('GeometryNodeJoinGeometry'); n.L(real.outputs[0], j.inputs[0]); n.L(tm.outputs[0], j.inputs[0])
     n.L(j.outputs[0], gout.inputs[0])
@@ -96,28 +99,23 @@ def compositor(sc):
     tree = node_group('far_paint', 'CompositorNodeTree')
     tree.interface.new_socket('Image', in_out='OUTPUT', socket_type='NodeSocketColor')
     rl = tree.nodes.new('CompositorNodeRLayers'); rl.scene = sc
+    # a black point first: the mist lifts the whole picture (its darkest tenth was luma 12 before review 1), and the gaps
+    # must stay black (the brief's darkest-tenth rule)
+    cv = tree.nodes.new('CompositorNodeCurveRGB')
+    cv.inputs['Black Level'].default_value = (BLACK_POINT, BLACK_POINT, BLACK_POINT, 1.0)
     kw = tree.nodes.new('CompositorNodeKuwahara')
     kw.inputs['Size'].default_value = 7
-    try: kw.inputs['Type'].default_value = 'Anisotropic'
-    except Exception: pass
+    kw.inputs['Type'].default_value = 'Anisotropic'
     out = tree.nodes.new('NodeGroupOutput')
-    tree.links.new(rl.outputs['Image'], kw.inputs['Image']); tree.links.new(kw.outputs[0], out.inputs[0])
+    tree.links.new(rl.outputs['Image'], cv.inputs['Image']); tree.links.new(cv.outputs[0], kw.inputs['Image']); tree.links.new(kw.outputs[0], out.inputs[0])
     sc.compositing_node_group = tree
     sc.render.use_compositing = True
 
 
 def render_far(sc):
-    sc.render.engine = 'CYCLES'
-    prefs = bpy.context.preferences.addons['cycles'].preferences
-    try:
-        prefs.compute_device_type = 'METAL'; prefs.get_devices()
-        for d in prefs.devices: d.use = True
-        sc.cycles.device = 'GPU'
-    except Exception:
-        sc.cycles.device = 'CPU'
-    sc.cycles.samples = 96; sc.cycles.use_denoising = True; sc.cycles.seed = SEED
+    cycles(sc, 96, PIC_W, PIC_H)
+    sc.render.dither_intensity = 0.0   # no noise added to the black
     sc.cycles.volume_step_rate = 4.0; sc.cycles.max_bounces = 8
-    sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = PIC_W, PIC_H, 100
     sc.view_settings.view_transform = 'Standard'; sc.view_settings.look = 'None'
     sc.render.image_settings.file_format = 'PNG'
     sc.render.filepath = PNG
@@ -149,12 +147,11 @@ def card(png):
 
 
 def run():
-    main = bpy.context.scene
     sc = far_scene()
     col = bpy.data.collections.new('far'); sc.collection.children.link(col)
     world = bpy.data.worlds.get('far_night') or bpy.data.worlds.new('far_night'); sc.world = world
     nt = world.node_tree; nt.nodes.clear()
-    bg = nt.nodes.new('ShaderNodeBackground'); bg.inputs['Color'].default_value = (0.0005, 0.001, 0.0009, 1)
+    bg = nt.nodes.new('ShaderNodeBackground'); bg.inputs['Color'].default_value = (0, 0, 0, 1); bg.inputs['Strength'].default_value = 0.0
     wo = nt.nodes.new('ShaderNodeOutputWorld'); nt.links.new(bg.outputs[0], wo.inputs[0])
     # the plants: their colour rides in the object colour (leaves.py's leaf_paint): mid tone, green, dim
     me = bpy.data.meshes.new('far_plants'); plants = link(bpy.data.objects.new('far_plants', me), col)

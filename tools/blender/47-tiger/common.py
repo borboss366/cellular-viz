@@ -240,6 +240,20 @@ def run_alone(fn):
     save_work()
 
 
+def cycles(sc, samples, w, h):
+    """Cycles on this Mac's GPU (Metal), denoised, the fixed seed; fails loudly when Metal is not there (the timings
+    in the pull request are for the GPU)"""
+    sc.render.engine = 'CYCLES'
+    prefs = bpy.context.preferences.addons['cycles'].preferences
+    prefs.compute_device_type = 'METAL'; prefs.get_devices()
+    gpus = [d for d in prefs.devices if d.type == 'METAL']
+    if not gpus: raise RuntimeError('no Metal device for Cycles')
+    for d in prefs.devices: d.use = d.type == 'METAL'
+    sc.cycles.device = 'GPU'
+    sc.cycles.samples = samples; sc.cycles.use_denoising = True; sc.cycles.seed = SEED
+    sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = w, h, 100
+
+
 def tri_count(obj):
     dg = bpy.context.evaluated_depsgraph_get()
     me = obj.evaluated_get(dg).to_mesh()

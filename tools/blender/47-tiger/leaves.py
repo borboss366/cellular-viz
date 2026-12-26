@@ -19,10 +19,14 @@
 # Left for later stages: the cloth simulation and its shape keys (stage 3), the baked maps (stage 2), the light copies.
 import bpy, math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import V, PAL, KIND, ASPECT, SEED, layout_of, visible_at, log, fresh_collection, link, node_group, material, run_alone, tri_count, Nodes
+from common import V, PAL, KIND, ASPECT, SEED, layout_of, visible_at, log, fresh_collection, link, activate, node_group, material, run_alone, tri_count, Nodes
 from mathutils import Vector, Matrix
 
 VARIANTS = 2
+# the tip rolled over towards the room (radians over the last 0.38 of the length), so the dark underside shows (review
+# 1): one variant of each broad leaf
+FOLD = {('banana', 1): 3.6, ('monstera', 1): 3.4, ('round', 1): 3.4}
+FOLD_FROM = 0.62
 # per kind and variant: cup (across), droop (back along its length), curl (the tip)
 SHAPE = {
     'banana':   [(0.10, 0.10, 0.06), (0.16, 0.05, 0.12)],
@@ -61,6 +65,7 @@ def leaf_tree(kind, v):
     """the geometry-nodes tree for one kind and variant: the outline as one closed curve (its notches part of it) and
     the holes as small closed curves, filled into a mesh (Fill Curve), subdivided, then cupped, drooped and curled"""
     cup, droop, curl = SHAPE[kind][v]
+    fold = FOLD.get((kind, v), 0.0)
     g = node_group(f'leaf_{kind}_{v}')
     g.interface.new_socket('Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
     n = Nodes(g)
@@ -160,8 +165,7 @@ def leaf_tree(kind, v):
             tr.inputs['Scale'].default_value = (0.7, 1.3, 1)
             n.L(c.outputs['Curve'], tr.inputs['Geometry']); n.L(tr.outputs[0], join.inputs[0])
     fill = n.new('GeometryNodeFillCurve'); n.L(join.outputs[0], fill.inputs['Curve'])
-    try: fill.inputs['Mode'].default_value = 'Triangles'
-    except Exception: pass
+    fill.inputs['Mode'].default_value = 'Triangles'
     sub = n.new('GeometryNodeSubdivideMesh'); sub.inputs['Level'].default_value = 1
     n.L(fill.outputs[0], sub.inputs['Mesh'])
     # back upright (x across, z along), the width profile kept for the material, then bent
@@ -175,13 +179,20 @@ def leaf_tree(kind, v):
     if kind == 'fan':
         # pleats: each finger folded along its middle, deeper out towards the tips; the fan bowed back
         th = n.op('ARCTAN2', qx, n.op('SUBTRACT', qy, 0.3))
-        r = n.op('DIVIDE', n.op('LENGTH' if False else 'SQRT', n.op('ADD', n.op('MULTIPLY', qx, qx), n.op('MULTIPLY', n.op('SUBTRACT', qy, 0.3), n.op('SUBTRACT', qy, 0.3)))), 0.7)
+        r = n.op('DIVIDE', n.op('SQRT', n.op('ADD', n.op('MULTIPLY', qx, qx), n.op('MULTIPLY', n.op('SUBTRACT', qy, 0.3), n.op('SUBTRACT', qy, 0.3)))), 0.7)
         f = n.op('ABSOLUTE', n.op('SUBTRACT', n.op('FRACT', n.op('MULTIPLY', n.op('DIVIDE', n.op('ADD', th, 1.25), 2.5), 11.0)), 0.5))
         Y = n.op('ADD', n.op('MULTIPLY', n.op('MULTIPLY', n.op('SUBTRACT', f, 0.25), 0.07), n.maprange(r, 0.15, 0.4)), n.op('MULTIPLY', n.op('MULTIPLY', r, r), droop))
     else:
         Y = n.op('ADD', n.op('MULTIPLY', n.op('MULTIPLY', qx, qx), cup / max(hw, 0.05) * 4),
                  n.op('ADD', n.op('MULTIPLY', n.op('MULTIPLY', qy, qy), droop), n.op('MULTIPLY', n.maprange(qy, 0.7, 1.0, 0.0, 1.0, interp='SMOOTHSTEP'), curl)))
-    bend = n.new('GeometryNodeSetPosition'); n.L(geo, bend.inputs['Geometry']); n.L(n.combine(qx, Y, qy), bend.inputs['Position'])
+    Zf = qy
+    if fold:
+        # rolled at constant curvature from FOLD_FROM to the tip: an arc of `fold` radians, curling towards -y (the room)
+        k = fold / (1 - FOLD_FROM)
+        d = n.op('MAXIMUM', n.op('SUBTRACT', qy, FOLD_FROM), 0.0)
+        Zf = n.op('ADD', n.op('MINIMUM', qy, FOLD_FROM), n.op('DIVIDE', n.op('SINE', n.op('MULTIPLY', d, k)), k))
+        Y = n.op('SUBTRACT', Y, n.op('DIVIDE', n.op('SUBTRACT', 1.0, n.op('COSINE', n.op('MULTIPLY', d, k))), k))
+    bend = n.new('GeometryNodeSetPosition'); n.L(geo, bend.inputs['Geometry']); n.L(n.combine(qx, Y, Zf), bend.inputs['Position'])
     shade = n.new('GeometryNodeSetShadeSmooth'); n.L(bend.outputs[0], shade.inputs['Geometry'])
     n.L(shade.outputs[0], gout.inputs[0])
     return g
@@ -191,9 +202,24 @@ def make_kind(col, kind, v):
     me = bpy.data.meshes.new(f'leaf_{kind}_{v}')
     ob = link(bpy.data.objects.new(f'leaf_{kind}_{v}', me), col)
     md = ob.modifiers.new('grow', 'NODES'); md.node_group = leaf_tree(kind, v)
+    activate(ob); bpy.ops.object.modifier_apply(modifier=md.name)
+    # the thickness, and which face is the blade's back: solidify weights its new shell into a vertex group; a shader
+    # cannot read vertex groups, so the weights become the `under` attribute (1 on the back face). Whether the shell is
+    # the back or the front is read from its normals on the blade's lower part (u < 0.6, never rolled): the front faces
+    # the leaf's -y. (Review 1: a normal or Backfacing alone cannot tell, solidify's faces both face outward and a
+    # rolled tip turns its back to the room.)
+    ob.vertex_groups.new(name='shell')
     so = ob.modifiers.new('thickness', 'SOLIDIFY'); so.thickness = THICK; so.offset = 0.0
-    from common import apply_all
-    apply_all(ob)
+    so.shell_vertex_group = 'shell'; so.use_rim = True
+    bpy.ops.object.modifier_apply(modifier=so.name)
+    me = ob.data; g = ob.vertex_groups['shell'].index
+    shell = [any(e.group == g and e.weight > 0.5 for e in vv.groups) for vv in me.vertices]
+    lu = [0.0] * len(me.vertices); me.attributes['lu'].data.foreach_get('value', lu)
+    ys = [vv.normal.y for vv, sh, u in zip(me.vertices, shell, lu) if sh and u < 0.6]
+    shell_is_back = sum(ys) / max(len(ys), 1) > 0
+    under = me.attributes.new('under', 'FLOAT', 'POINT')
+    under.data.foreach_set('value', [1.0 if sh == shell_is_back else 0.0 for sh in shell])
+    ob.vertex_groups.clear()
     ob['kind'] = KIND.index(kind)
     return ob
 
@@ -229,8 +255,9 @@ def leaf_paint():
     edge = n.op('MULTIPLY', n.op('GREATER_THAN', n.op('ABSOLUTE', ls), 0.86), n.op('MULTIPLY', facing, n.op('GREATER_THAN', lu, 0.12)))
     col = n.mix(n.op('MULTIPLY', edge, 0.8), col, tuple(c * 0.85 for c in PAL['moon'][:3]) + (1.0,))
     # the underside dark; then darker deeper in (47's layer light)
-    back = n.new('ShaderNodeNewGeometry').outputs['Backfacing']
-    col = n.mix(n.op('MULTIPLY', back, 0.6), col, (0, 0, 0, 1))
+    # the underside (make_kind marks it), three quarters darker
+    under = attr('under')
+    col = n.mix(n.op('MULTIPLY', under, 0.75), col, (0, 0, 0, 1))
     col = n.mix(light, (0, 0, 0, 1), col)
     paint = n.new('ShaderNodeEmission'); n.L(col, paint.inputs['Color']); paint.inputs['Strength'].default_value = 0.85
     lit = n.new('ShaderNodeBsdfPrincipled'); n.L(col, lit.inputs['Base Color']); lit.inputs['Roughness'].default_value = 0.55
@@ -242,7 +269,7 @@ def leaf_paint():
     return m
 
 
-def leaf_matrix(leaf, part=0.0, extra_ang=0.0, extra_x=0.0):
+def leaf_matrix(leaf, extra_ang=0.0, extra_x=0.0):
     """where 47 draws a leaf (its stem at x, y, z; turned by its angle in the frame) with a seeded turn about its own
     length and a tilt to or from the camera, so the blades are not all flat to the room"""
     a = leaf['ang'] + extra_ang
