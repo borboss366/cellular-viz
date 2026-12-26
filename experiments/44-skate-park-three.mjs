@@ -30,6 +30,7 @@ import {
   AdditiveBlending, FrontSide, BackSide, DoubleSide, LinearFilter, REVISION, DataTexture, RedFormat, NearestFilter,
 } from './vendor/three.module.js';
 import * as M from './44-skate-park-three-math.mjs';
+import { applyCamera } from './host/three-kit.js';
 
 export { M };
 export const THREE_REVISION = '187';
@@ -616,9 +617,9 @@ export function createScene() {
     lin(B.skyU.uLo.value, pal.skyLo); lin(B.skyU.uHi.value, pal.skyHi); lin(B.skyU.uAcc.value, pal.accent); B.skyU.uT.value = tm;
     lin(B.starU.uCol.value, pal.core); B.starU.uPx.value = target.height;
     lin(B.hemi.color, pal.lattice, 0.4); lin(B.hemi.groundColor, pal.cell, 0.15);
-    // the camera: the dolly zoom narrows the view while the stepper has moved it back
-    const C = B.camera, lk = F.cam.look; C.position.set(...eye); C.up.set(...F.cam.up); C.lookAt(eye[0] + lk[0], eye[1] + lk[1], eye[2] + lk[2]);
-    C.fov = F.cam.fov * (C.aspect < 1 ? Math.min(2, 1 / C.aspect) : 1); C.updateProjectionMatrix(); C.updateMatrixWorld();
+    // the camera: the dolly zoom narrows the view while the stepper has moved it back (the kit's applyCamera: the view
+    // widened on a tall window)
+    const C = B.camera; applyCamera(C, F.cam);
     // the lens streaks: the brightest lit beads in view and not behind the glass
     const st = B.fin.u.uStreak.value, cand = T.lit.filter(x => x.l > 0.05).sort((a, b) => b.l - a.l), streaks = [];
     for (const x of cand) {
