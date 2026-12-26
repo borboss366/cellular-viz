@@ -19,8 +19,9 @@ can see, never as sub-agents inside your own session. How:
 
 A pull request that changes code gets an independent review, by
 an agent on another model, started and answered by the builder that
-opened it; three rounds (review, fixes, review, fixes, review),
-and the third review's findings go to the user to decide: "The
+opened it; three rounds (review, fixes, review, fixes, review).
+The builder does everything the first two find, "to consider"
+included; the third review's findings go to the user to decide: "The
 independent review" in `docs/AGENT_MAC_BUILDERS.md`.
 
 One team writes to this repo, from the Mac; `docs/TEAMS.md` has the
