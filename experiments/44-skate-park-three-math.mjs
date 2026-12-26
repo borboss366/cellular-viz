@@ -370,9 +370,12 @@ export function riderMix({ b, act = null, w = 1, grip = 0, seed = 1, hang = -1, 
   if (P.kind === 'wave') on(act.side > 0 ? 'wave_l' : 'wave_r', ph, P.e);
   else if (P.kind === 'shake') on('shake', ph, P.e);
   else if (P.pump > 0) on('pump', b - 4 * Math.floor(b / 4), P.pump);
-  else if ((!act || act.kind === 'none') && unit(seed * 23 + 7, slot) < LOOK.P) {
+  else if ((!act || act.kind === 'none') && trick < 0 && unit(seed * 23 + 7, slot) < LOOK.P) {
+    // the glide's only: a slot a trick touches has no action too, so the trick is asked itself (a trick starts and
+    // ends on a bar line, outside the look's beats 1.5-3.5 of its bar, so this never cuts a look short); in and out as
+    // the wave and the shake
     const lp = b - (slot * ACT.SLOT + LOOK.AT);
-    if (lp >= 0 && lp < LOOK.LEN) on('look_back', lp, free);
+    if (lp >= 0 && lp < LOOK.LEN) on('look_back', lp, free * ease(clamp01(lp / ACT.IN)) * (1 - ease(clamp01((lp - (LOOK.LEN - ACT.OUT)) / ACT.OUT))));
   }
   const o = Math.min(1, out.wave_l.w + out.wave_r.w + out.shake.w + out.pump.w + out.look_back.w), base = 1 - o;
   // the base: the grip (hang on the trick's rise), the jam on a locked beat, else the ride
