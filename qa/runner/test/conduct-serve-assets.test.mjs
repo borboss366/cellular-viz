@@ -20,6 +20,8 @@ import * as S from '../../conduct-serve.mjs';
 import { DEFAULT_CHROME, launchChrome } from '../../../tools/headless-lib.mjs';
 
 const REPO = S.REPO, GLB = path.join(REPO, 'experiments/assets/42/cake.glb');
+// the ports the task gives test servers (8797, 8798: never the show's or the phones' preview ports); a busy port fails
+// the start with the server's own message (startServer), not a hang
 const PIN_PORT = 8797, DEV_PORT = 8798;
 const ENV_ID = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
 const git = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...ENV_ID } });
@@ -36,8 +38,11 @@ async function withHandler(opts, fn) {
  *  repo with its own origin: { T, dir, done } */
 let pinMade = null;
 function makePin() {
-  if (pinMade) return pinMade;
+  if (pinMade) { assert.ok(pinMade.ok, 'the pin was not made (an earlier test failed making it)'); return pinMade; }
   const T = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pin-assets-'))), origin = path.join(T, 'origin.git'), work = path.join(T, 'work');
+  const shows = path.join(T, 'shows');
+  // the clean-up is known before anything can fail, so test.after removes T whatever step throws
+  pinMade = { T, dir: path.join(shows, 'assets-test'), done: () => { unlock(shows); fs.rmSync(T, { recursive: true, force: true }); }, ok: false };
   git(T, 'init', '-q', '--bare', '-b', 'main', origin);
   git(T, 'clone', '-q', origin, work);
   git(work, 'checkout', '-q', '-b', 'main');
@@ -46,18 +51,19 @@ function makePin() {
     .split('\n').filter(f => f && fs.existsSync(path.join(REPO, f)));
   for (const f of files) { fs.mkdirSync(path.dirname(path.join(work, f)), { recursive: true }); fs.copyFileSync(path.join(REPO, f), path.join(work, f)); }
   git(work, 'add', '-A'); git(work, 'commit', '-q', '-m', 'pin source'); git(work, 'push', '-q', 'origin', 'main');
-  const shows = path.join(T, 'shows');
   const r = spawnSync('sh', [path.join(work, 'tools/pin-set.sh'), 'show', 'assets-test'], { cwd: work, encoding: 'utf8',
     env: { ...process.env, ...ENV_ID, CV_SHOWS: shows, HOME: path.join(T, 'home') } });
   assert.equal(r.status, 0, r.stderr + r.stdout);
-  pinMade = { T, dir: path.join(shows, 'assets-test'), done: () => { unlock(shows); fs.rmSync(T, { recursive: true, force: true }); } };
+  pinMade.ok = true;
   return pinMade;
 }
 test.after(() => { if (pinMade) pinMade.done(); });
 
-test('conduct-serve assets: experiments/assets/<scene>/ .glb (model/gltf-binary) and .json, byte for byte; nothing deeper, no way out, no other type', async () => {
+test('conduct-serve assets: experiments/assets/<scene>/ .glb (model/gltf-binary) and .json, byte for byte; nothing deeper, no way out, no other type', async t => {
   assert.ok(fs.existsSync(GLB), 'the cake file is in the repo');
-  await withHandler({ tracksDir: null, sessionsDir: fs.mkdtempSync(path.join(os.tmpdir(), 'assets-s-')), repo: REPO }, async base => {
+  const sessions = fs.mkdtempSync(path.join(os.tmpdir(), 'assets-s-'));
+  t.after(() => fs.rmSync(sessions, { recursive: true, force: true }));
+  await withHandler({ tracksDir: null, sessionsDir: sessions, repo: REPO }, async base => {
     const r = await fetch(`${base}/experiments/assets/42/cake.glb`);
     assert.equal(r.status, 200);
     assert.equal(r.headers.get('content-type'), 'model/gltf-binary');
@@ -91,24 +97,34 @@ test('conduct-serve assets: a pin made by tools/pin-set.sh carries experiments/a
   });
 });
 
-/** the stage server as tools/start-show.sh starts it (guest: no tracks), from a checkout or a pin, on 127.0.0.1:port */
+/** the stage server as tools/start-show.sh starts it (guest: no tracks), from a checkout or a pin, on 127.0.0.1:port.
+ *  Every child is killed on every exit path: stop(), the test's finally, and the process's 'exit' (a failed assert,
+ *  a Chrome that does not start: launchChrome exits the process) */
+const children = new Set();
+const killAll = () => { for (const c of children) if (c.exitCode === null && c.signalCode === null) try { c.kill('SIGKILL'); } catch { /* gone */ } };
+process.on('exit', killAll);
 async function startServer(root, port, T) {
   const sessions = fs.mkdtempSync(path.join(T, 'sessions-'));
   const child = spawn(process.execPath, [path.join(root, 'qa/conduct-serve.mjs'), '--guest', '--sessions', sessions, '--sets', path.join(T, `sets-${port}`), '--host', '127.0.0.1', '--port', String(port)],
     { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+  children.add(child);
+  const gone = () => child.exitCode !== null || child.signalCode !== null;
+  const stop = () => new Promise(r => { if (gone()) { children.delete(child); return r(); } child.once('exit', () => { children.delete(child); r(); }); child.kill('SIGTERM'); });
   let out = '';
   child.stdout.on('data', d => { out += d; }); child.stderr.on('data', d => { out += d; });
-  for (let i = 0; i < 100 && !/conductor on http/.test(out) && child.exitCode === null; i++) await sleep(100);
-  assert.match(out, /conductor on http/, `the server on ${port} did not start: ${out}`);
-  return { stop: () => new Promise(r => { if (child.exitCode !== null) return r(); child.once('exit', r); child.kill('SIGTERM'); }) };
+  for (let i = 0; i < 100 && !/conductor on http/.test(out) && !gone(); i++) await sleep(100);
+  if (!/conductor on http/.test(out)) { await stop(); assert.fail(`the server on ${port} did not start: ${out}`); }
+  return { stop };
 }
 
 const hasChrome = fs.existsSync(DEFAULT_CHROME);
 test('conduct-serve assets: ?cake=glb draws the file on the stage server and from a pin (headless Chrome)', { skip: !hasChrome && `no Chrome at ${DEFAULT_CHROME}` }, async () => {
   const pin = makePin();
-  const servers = [await startServer(REPO, DEV_PORT, pin.T), await startServer(pin.dir, PIN_PORT, pin.T)];
-  const chrome = await launchChrome({ prefix: 'assets-test-', name: 'conduct-serve-assets' });
+  const servers = [];
+  let chrome = null;
   try {
+    servers.push(await startServer(REPO, DEV_PORT, pin.T), await startServer(pin.dir, PIN_PORT, pin.T));
+    chrome = await launchChrome({ prefix: 'assets-test-', name: 'conduct-serve-assets' });
     for (const [label, port] of [['working copy', DEV_PORT], ['pin', PIN_PORT]]) {
       const page = await chrome.openPage({ url: `http://127.0.0.1:${port}/experiments/scene.html?s=42-cake-three&cake=glb&clock=metronome&audio=clock` });
       try {
@@ -123,7 +139,7 @@ test('conduct-serve assets: ?cake=glb draws the file on the stage server and fro
       } finally { await page.close(); }
     }
   } finally {
-    await chrome.close();
+    if (chrome) await chrome.close();
     for (const s of servers) await s.stop();
   }
 });
