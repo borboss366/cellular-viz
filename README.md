@@ -9,3 +9,5 @@ strips/44-badger-s1r2-*: after review 2 (fd3b3f5a): bake margins no longer paint
 strips/44-badger-s1r3-*: after the user's look (18cc3a81): band in its own colour, flat head, crouched, tail back, pale hull.
 
 strips/44-badger-s1r3g-*: the fourth set with the faint glow (the user's answer).
+
+clips/*.mp4 and strips/44-badger-s2-*: stage 2 (0cd7eedb): each action at 120 BPM with a click (loops twice), the shape keys, ride and grip at 60 px.
