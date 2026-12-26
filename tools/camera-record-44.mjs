@@ -5,7 +5,14 @@
 // The runs are frameRunOf's in qa/runner/test/skate44.test.mjs: the song's clock at 120 bpm, and at the song's beats
 // 74 and 175 the clock moved to the next drop (bar 12 of a section), as panic.js's forceDrop does on the box.
 //
-//   node tools/camera-record-44.mjs --write   records into qa/runner/test/fixtures/frozen/skate44-camera.json
+// One record a platform: V8's sin, cos, tan, exp, tanh, acos, asin, atan2, pow and log round differently on the Mac
+// (darwin-arm64) and the box (linux-x64), by an ulp or so (sqrt, hypot, + and * agree), and 44's camera carries that
+// from the first frames into differences up to 1.17 (hz120-camera0-glide1-nodrop, eye.z, frame 7121), so no tolerance
+// both passes and proves a move. Each record is of main's 44, made on its platform (#625):
+//   darwin-arm64  skate44-camera.json            the Mac, node v26.3.0, main c2a2377 (commit cd31294)
+//   linux-x64     skate44-camera-linux-x64.json  the box's cv-runner, node v26.15.0, cd31294 (main's 44)
+//
+//   node tools/camera-record-44.mjs --write   records this platform's file in qa/runner/test/fixtures/frozen/
 //   node tools/camera-record-44.mjs           compares against it; exit 1 on any run that differs
 //   node tools/camera-record-44.mjs --dump <dir>   also writes each run's numbers (<dir>/<run>.f64) to find a moved one
 import fs from 'node:fs';
@@ -15,7 +22,10 @@ import { fileURLToPath } from 'node:url';
 import * as M from '../experiments/44-skate-park-three-math.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const RECORD = path.join(ROOT, 'qa/runner/test/fixtures/frozen/skate44-camera.json');
+export const PLATFORM = `${process.platform}-${process.arch}`;
+const FILES = { 'darwin-arm64': 'skate44-camera.json', 'linux-x64': 'skate44-camera-linux-x64.json' };
+// this platform's record; on one with no record, the darwin file name with the platform in it (made by --write only)
+export const RECORD = path.join(ROOT, 'qa/runner/test/fixtures/frozen', FILES[PLATFORM] || `skate44-camera-${PLATFORM}.json`);
 export const BARS = 64, DROPS = [74, 175], NUMS = 10;   // eye 3, look 3, up 3, fov
 
 export const runsOf = () => { const runs = [];
@@ -40,7 +50,7 @@ function main(argv) {
   const write = argv.includes('--write'), di = argv.indexOf('--dump'), dump = di >= 0 ? argv[di + 1] : null;
   if (dump) fs.mkdirSync(dump, { recursive: true });
   const old = !write && fs.existsSync(RECORD) ? JSON.parse(fs.readFileSync(RECORD, 'utf8')) : null;
-  if (!write && !old) { console.error(`no record at ${RECORD}: run with --write`); return 2; }
+  if (!write && !old) { console.error(`no record for ${PLATFORM} at ${path.relative(ROOT, RECORD)}: one is made on main's 44 with --write`); return 2; }
   const runs = {}; let bad = 0;
   for (const r of runsOf()) { const t0 = Date.now(), a = runOf(r), name = nameOf(r), h = hashOf(a);
     runs[name] = { frames: a.length / NUMS, sha256: h, first: Array.from(a.subarray(0, NUMS)), last: Array.from(a.subarray(a.length - NUMS)) };
