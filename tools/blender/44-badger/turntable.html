@@ -1,0 +1,71 @@
+<!doctype html>
+<!-- 44 · the badger in three.js (#609 stage 1): the Blender-made file beside the code-built rider, under light after
+     44's, from the same cameras as tools/blender/44-badger/look.py. A tool page, not the scene: driven by
+     turntable.mjs (headless Chrome), never served on the stage.
+     ?model=glb|code  ?view=turn-0..7|behind|small  ?rail=amber|ice|magenta -->
+<meta charset="utf-8">
+<title>44 badger turntable</title>
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style>
+<script type="module">
+import * as T from '/experiments/vendor/three.module.js';
+import { GLTFLoader } from '/experiments/vendor/GLTFLoader.js';
+import * as M from '/experiments/44-skate-park-three-math.mjs';
+import { riderParts } from '/experiments/44-skate-park-three.mjs';
+
+const q = new URLSearchParams(location.search);
+const MODEL = q.get('model') || 'glb', VIEW = q.get('view') || 'turn-0';
+const RAILS = { amber: [1.0, 0.5, 0.15], ice: [0.45, 0.75, 1.0], magenta: [1.0, 0.25, 0.7] };
+const RAIL = new T.Color(...RAILS[q.get('rail') || 'amber']);
+const turn = VIEW.startsWith('turn-'), W = turn ? 640 : 960, H = turn ? 400 : 540;
+
+const R3 = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+R3.setPixelRatio(1); R3.setSize(W, H); R3.outputColorSpace = T.SRGBColorSpace;
+R3.toneMapping = T.ACESFilmicToneMapping; R3.toneMappingExposure = 1.1;   // 44's final pass
+document.body.appendChild(R3.domElement);
+const scene = new T.Scene(); scene.background = new T.Color(0.006, 0.007, 0.014);
+
+// 44's night for the reflections (its env scene, smaller): a dark sphere, a band of strips round the horizon, a glow below
+const env = new T.Scene(), pm = new T.PMREMGenerator(R3);
+const put = (geo, c, p) => { const o = new T.Mesh(geo, new T.MeshBasicMaterial({ color: new T.Color(...c), side: T.DoubleSide })); if (p) { o.position.set(...p); o.lookAt(0, 0, 0); } env.add(o); };
+put(new T.SphereGeometry(20, 24, 12), [0.015, 0.015, 0.025]);
+for (let i = 0; i < 10; i++) { const a = i / 10 * 2 * Math.PI + 0.3; put(new T.PlaneGeometry(7, 1.4 + 0.6 * (i % 3)), [0.55, 0.55, 0.7], [12 * Math.cos(a), 0.8 + 0.5 * (i % 2), 12 * Math.sin(a)]); }
+put(new T.PlaneGeometry(30, 30), [0.12, 0.16, 0.18], [0, -9, 0]);
+scene.environment = pm.fromScene(env, 0.03).texture; scene.environmentIntensity = 0.35;
+
+// the light after 44's (and look.py's): a dim white key, the sky's faint fill, a rim in the rail colour from behind and
+// above, the lamp behind the nozzle in the flame's colour
+const key = new T.DirectionalLight(0xffffff, 0.5); key.position.set(-3, 2, 8); scene.add(key);
+const hemi = new T.HemisphereLight(new T.Color(0.25, 0.28, 0.4), new T.Color(0.02, 0.02, 0.03), 0.25); scene.add(hemi);
+const rim = new T.DirectionalLight(RAIL, 1.6); rim.position.set(0, 0.9, -0.9); scene.add(rim);
+
+// 44's nodes: rider (scaled), tilt (up AXIS_H, nose up), roll; the file's root under roll at build size
+let rider, tilt, roll;
+if (MODEL === 'code') {
+  const RP = riderParts(x => x); ({ rider, tilt, roll } = RP);
+  RP.flame.visible = RP.flameCore.visible = false;   // the flame is drawn live in 44, not part of either rider
+  RP.accentMat.emissive.copy(RAIL); RP.portMat.emissive.set(0.5, 0.6, 0.8);   // as 44 sets them at run time
+} else {
+  rider = new T.Object3D(); tilt = new T.Object3D(); roll = new T.Object3D(); rider.scale.setScalar(M.RIDER_SCALE);
+  tilt.position.y = M.ROCKET.AXIS_H; tilt.rotation.x = -M.ROCKET.TILT; rider.add(tilt); tilt.add(roll);
+  const gltf = await new GLTFLoader().loadAsync(new URL('../../../experiments/assets/44/badger.glb', import.meta.url).href);
+  gltf.scene.traverse(o => { if (o.material && o.material.name === 'accent') o.material.color.copy(RAIL); });   // the rail colour, as 44 will set it
+  roll.add(gltf.scene);
+}
+scene.add(rider); rider.updateMatrixWorld(true);
+const lamp = new T.PointLight(new T.Color(1, 0.85, 0.6).lerp(RAIL, 0.6), 0.3, 6, 1.6);
+lamp.position.copy(roll.localToWorld(new T.Vector3(0, 0.05, -M.ROCKET.TAIL - 0.12 / M.RIDER_SCALE))); scene.add(lamp);
+
+// the cameras: look.py's, from Blender's axes (x, y, z) to three's (x, z, -y)
+const P = (x, y, z) => roll.localToWorld(new T.Vector3(x, y, z));
+let eye, at, fov = 62;
+if (turn) {
+  const k = +VIEW.slice(5), a = k * Math.PI / 4, d = 0.95, c = P(0, 0.04, 0);
+  eye = c.clone().add(new T.Vector3(d * Math.sin(a), 0.32, -d * Math.cos(a))); at = c; fov = 30;
+} else {
+  eye = new T.Vector3(0, 0.63, -1.1); at = P(0, 0.05, 0.03);
+  if (VIEW === 'small') eye = at.clone().add(eye.clone().sub(at).normalize().multiplyScalar(540 * 0.63 / (2 * Math.tan(31 * Math.PI / 180) * 60)));
+}
+const cam = new T.PerspectiveCamera(fov, W / H, 0.005, 50); cam.position.copy(eye); cam.lookAt(at);
+R3.compile(scene, cam); R3.render(scene, cam);
+window.__ready = true;
+</script>
