@@ -12,6 +12,7 @@ import * as S35 from '../../../experiments/35-strawberry-cake.mjs';
 import { checkAdapter } from '../../../experiments/scene-host.js';
 import { checkControls, suggested } from '../../../experiments/host/map.js';
 import * as CC from '../lib/camera-checks.mjs';
+import { Z_UP } from '../../../experiments/host/camera-kit.js';
 
 // a stepper run at hz frames a second from beat b0 to beat b1 (120 bpm: 2 beats a second); at(s, b) before each frame
 function play(b1, { hz = 60, b0 = 0, s = M.createStepper(), ctl = {}, at = () => {}, kicks = () => [] } = {}) {
@@ -158,7 +159,7 @@ test('44 camera: never inside the glass, never against the rail, a level horizon
     // the camera's own rules (qa/runner/lib/camera-checks.mjs), every frame
     const cf = out.map(f => ({ t: f.bars, look: f.cam.look, up: f.cam.up, trick: f.metrics.trick }));
     // roll: the camera's up against world up seen along the look (pitch is not roll; looking steeply down there is no horizon to keep level)
-    const rolled = CC.tiltedPast(cf, 35 * Math.PI / 180, undefined, f => !f.trick && Math.abs(f.look[2]) < 0.8);
+    const rolled = CC.tiltedPast(cf, 35 * Math.PI / 180, Z_UP, f => !f.trick && Math.abs(f.look[2]) < 0.8);
     assert.ok(!rolled, rolled && `camera ${camera}: rolled at ${rolled.t}`);
     const turned = CC.lookFasterThan(cf, M.TURN_MAX / 30 * 1.001);
     assert.ok(!turned, turned && `camera ${camera}: turned ${turned.value} in a frame at ${turned.t}`);
@@ -451,9 +452,9 @@ test('44 camera: never near straight up or down, a level horizon in every frame,
   for (const run of camRuns()) {
     const tag = `camera ${run.camera}, glide ${run.glide}${run.drops.length ? '' : ', no drops'}`, out = frameRun(run), deg = x => x * 180 / Math.PI;
     // every frame, through the camera's checks (qa/runner/lib/camera-checks.mjs); a frame the clock jumped into is no turn
-    const p = CC.steeperThan(out, PITCH + 1e-9);
+    const p = CC.steeperThan(out, PITCH + 1e-9, Z_UP);
     assert.ok(!p, p && `${tag}: the look ${deg(p.value).toFixed(1)} deg from level at beat ${p.t.toFixed(2)}`);
-    const t = CC.tiltedPast(out, TILT);
+    const t = CC.tiltedPast(out, TILT, Z_UP);
     assert.ok(!t, t && `${tag}: the horizon tilted ${deg(t.value).toFixed(1)} deg at beat ${t.t.toFixed(2)}`);
     const u = CC.upFasterThan(out, M.ROLL_MAX * dt + 1e-6);
     assert.ok(!u, u && `${tag}: the up turned ${deg(u.value).toFixed(2)} deg in a frame at beat ${u.t.toFixed(2)}`);

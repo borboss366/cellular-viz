@@ -46,7 +46,7 @@ test('camera kit axes: Z_UP and Y_UP; the y-up world gets the same answers, its 
   assert.ok(near(toY(K.followUp(u, l, f, [0.2, 0, 1], 0.05, K.Z_UP)), K.followUp(toY(u), toY(l), toY(f), toY([0.2, 0, 1]), 0.05, K.Y_UP)));
   const hz = K.holdEye(null, [2, 1, 3], 1 / 60, K.Z_UP), hy = K.holdEye(null, toY([2, 1, 3]), 1 / 60, K.Y_UP);
   assert.ok(near(toY(hz.o), hy.o)); assert.ok(near(toY(K.holdEye(hz.state, [-2, 1, 0.5], 1 / 60, K.Z_UP).o), K.holdEye(hy.state, toY([-2, 1, 0.5]), 1 / 60, K.Y_UP).o));
-  assert.ok(Math.abs(CC.tilt(l, u) - CC.tilt(toY(l), toY(u), K.Y_UP)) < 1e-12 && Math.abs(CC.pitch(l) - CC.pitch(toY(l), K.Y_UP)) < 1e-12);
+  assert.ok(Math.abs(CC.tilt(l, u, K.Z_UP) - CC.tilt(toY(l), toY(u), K.Y_UP)) < 1e-12 && Math.abs(CC.pitch(l, K.Z_UP) - CC.pitch(toY(l), K.Y_UP)) < 1e-12);
 });
 
 test('camera kit clock (43, #602): play follows the clock; a jump runs on at the tempo, its size handed back to shift the marks', () => {
@@ -182,14 +182,15 @@ test('camera kit shake: one hit, one shake that dies away; nothing before the hi
 test('camera checks: each rule finds the first frame that breaks it and names it; the clean case passes', () => {
   const lvl = (az, el = 0, t = 0) => ({ t, look: dirOf(az, el), up: K.norm3(K.sub3([0, 0, 1], K.mul3(dirOf(az, el), Math.sin(el)))) });
   const frames = Array.from({ length: 60 }, (_, i) => lvl(i * 0.01, 0.1, i));
-  assert.equal(CC.steeperThan(frames, deg(60)), null); assert.equal(CC.tiltedPast(frames, deg(1)), null);
+  assert.equal(CC.steeperThan(frames, deg(60), K.Z_UP), null); assert.equal(CC.tiltedPast(frames, deg(1), K.Z_UP), null);
+  assert.throws(() => CC.steeperThan(frames, deg(60)), TypeError, 'no axis: no default'); assert.throws(() => CC.tiltedPast(frames, deg(1)), TypeError);
   // a level up twists about a panning look by the pan x sin(pitch): 0.01 x sin 0.1 a frame
   assert.equal(CC.lookFasterThan(frames, 0.0101), null); assert.equal(CC.upFasterThan(frames, 0.0011), null); assert.equal(CC.upFasterThan(frames, 0.0009).i, 1);
   assert.equal(CC.jerks(frames), 0);
   const steep = frames.map((f, i) => (i === 33 ? lvl(0.33, deg(70), 33) : f));
-  const s = CC.steeperThan(steep, deg(60)); assert.equal(s.i, 33); assert.ok(Math.abs(s.value - deg(70)) < 1e-9);
+  const s = CC.steeperThan(steep, deg(60), K.Z_UP); assert.equal(s.i, 33); assert.ok(Math.abs(s.value - deg(70)) < 1e-9);
   const rolled = frames.map((f, i) => (i >= 20 ? { ...f, up: K.norm3(K.add3(f.up, K.mul3(K.cross3(f.look, f.up), 0.5))) } : f));
-  assert.equal(CC.tiltedPast(rolled, deg(10)).i, 20); assert.equal(CC.tiltedPast(rolled, deg(10), K.Z_UP, f => f.t > 40).i, 41, 'only the frames kept');
+  assert.equal(CC.tiltedPast(rolled, deg(10), K.Z_UP).i, 20); assert.equal(CC.tiltedPast(rolled, deg(10), K.Z_UP, f => f.t > 40).i, 41, 'only the frames kept');
   assert.equal(CC.upFasterThan(rolled, deg(5)).i, 20);
   assert.equal(CC.upFasterThan(rolled.map((f, i) => (i === 20 ? { ...f, jumped: true } : f)), deg(5)), null, 'a jump is not a turn');
   const snap = frames.map((f, i) => (i >= 10 ? lvl(i * 0.01 + 0.5, 0.1, i) : f));
@@ -198,6 +199,9 @@ test('camera checks: each rule finds the first frame that breaks it and names it
   const fast = Array.from({ length: 119 }, (_, i) => lvl(i * 0.005, 0.1, i / 2)), r = CC.apart(frames, fast);
   assert.ok(r.look < 1e-7 && r.up < 1e-7 && r.dt === 0, `${r.look} ${r.up}`);   // acos near 1 resolves to about 1e-8
   const off = CC.apart(frames, fast.map((f, i) => (i === 40 ? lvl(0.3, 0.1, 20) : f))); assert.ok(Math.abs(off.look - ang(frames[20].look, dirOf(0.3, 0.1))) < 1e-12 && off.at === 20, `${off.look} at ${off.at}`);
+  // a NaN is a jerk, and a point seen through a NaN view is out of it (review 2 of #625)
+  assert.equal(CC.jerks(frames.map((f, i) => (i === 30 ? { ...f, look: [NaN, 0, 0] } : f))), 3);
+  { const cam0 = { eye: [0, 0, 0], look: [1, 0, 0], up: [0, 0, 1], fov: NaN }; assert.equal(CC.outOfView([cam0, { ...cam0, up: [NaN, 0, 1], fov: 60 }], () => [1, 0, 0.1]), 2); }
   // a NaN in either run is reported, not read as 0 apart, and stays the worst whatever follows (review 1 of #625)
   const bad = CC.apart(frames, fast.map((f, i) => (i === 20 ? { ...f, look: [NaN, 0, 0], up: [NaN, 0, 0] } : f)));
   assert.ok(Number.isNaN(bad.look) && Number.isNaN(bad.up) && bad.at === 10, `${bad.look} ${bad.up} at ${bad.at}`);
