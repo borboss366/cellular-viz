@@ -12,7 +12,10 @@
   is copied on the GPU (WebGL texImage2D) into a small WebGL canvas here, from the scene window's own rAF (why, and
   why not captureStream: stage-monitor.js). Logic: stage-monitor.js (MonitorLib). ?fps=15|30 fixes the rate (default
   30, down to 15 when the stage misses frames). __qa.monitor = { stage, gl, fps, reason, stageFps, mixFrames,
-  A: { attached, swaps, frames, errors, name, level, live, tag }, B }. Plain ASCII only (#205).
+  A: { attached, swaps, frames, errors, name, level, live, tag, gesture, dragging, sent }, B }.
+  Gestures (controls brief, stage 4; #514): a press and drag on slot A's or B's picture goes to that scene as its
+  first declared gesture (window.__gestures, made by the scene host); "drag: <name>" under the picture and a crosshair
+  say which scene takes one. Plain ASCII only (#205).
 -->
 <style>
 html, body { margin: 0; background: #0b0b0b; color: #bbb; font: 13px ui-monospace, Menlo, monospace; }
@@ -44,6 +47,8 @@ html, body { margin: 0; background: #0b0b0b; color: #bbb; font: 13px ui-monospac
 #picB .ctl .bar i { background: #f93; }
 .ctl .mark { min-width: 34px; color: #888; }
 .ctl .mark.on { color: #6af; font-weight: bold; }
+.gst { font-size: 11px; color: #888; min-height: 14px; }   /* "drag: wind" under a picture whose scene takes a gesture */
+.pic canvas.drag { cursor: crosshair; touch-action: none; }
 #picB .ctl .mark.on { color: #f93; }
 </style>
 </head>
@@ -52,10 +57,12 @@ html, body { margin: 0; background: #0b0b0b; color: #bbb; font: 13px ui-monospac
   <div class="pic" id="picA"><canvas width="480" height="270"></canvas>
     <div class="cap"><span class="slot">A</span><span class="name"></span><span class="tag"></span></div>
     <div class="cap"><span class="bar"><i></i></span><span class="pct"></span><span class="live">LIVE</span></div>
+    <div class="gst"></div>
     <div class="ctl"></div></div>
   <div class="pic" id="picB"><canvas width="480" height="270"></canvas>
     <div class="cap"><span class="slot">B</span><span class="name"></span><span class="tag"></span></div>
     <div class="cap"><span class="bar"><i></i></span><span class="pct"></span><span class="live">LIVE</span></div>
+    <div class="gst"></div>
     <div class="ctl"></div></div>
   <div id="mixpic"><canvas id="mix" width="480" height="270"></canvas>
     <div class="cap"><span class="name">mix</span><span id="blend"></span></div></div>
@@ -76,8 +83,26 @@ html, body { margin: 0; background: #0b0b0b; color: #bbb; font: 13px ui-monospac
   for (const L of M.LAYERS) {
     const el = $('pic' + L), cv = el.querySelector('canvas');
     pics[L] = { el, cv, pic: M.createPicture(cv), name: el.querySelector('.name'), bar: el.querySelector('.bar i'), pct: el.querySelector('.pct'),
-      live: el.querySelector('.live'), tagEl: el.querySelector('.tag'), ctl: el.querySelector('.ctl'), ctlSeq: null, canvas: null, chain: 0, armedAt: -1e9, swaps: 0, frames: 0, errors: 0, lab: null, state: null };
+      live: el.querySelector('.live'), tagEl: el.querySelector('.tag'), ctl: el.querySelector('.ctl'), ctlSeq: null, canvas: null, chain: 0, armedAt: -1e9, swaps: 0, frames: 0, errors: 0, lab: null, state: null,
+      gst: el.querySelector('.gst'), drag: M.createDrag({ id: 'mouse' + L }), gestureName: null };
     if (pics[L].pic) pics[L].pic.clear();
+    wireDrag(pics[L]);
+  }
+  // gestures (controls brief, stage 4): a press on the picture is a gesture for the scene in that slot, sent to its
+  // window.__gestures (stage-monitor.js createDrag); the pointer is captured, so a drag off the picture holds at its
+  // edge; the mix picture takes none (it shows two scenes)
+  function wireDrag(p) {
+    const at = e => M.pointOn(p.cv.getBoundingClientRect(), e.clientX, e.clientY);
+    p.cv.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      const box = M.gestureInbox(p.canvas);
+      if (!box) return;
+      if (p.drag.down(box, at(e))) { try { p.cv.setPointerCapture(e.pointerId); } catch (x) {} e.preventDefault(); }
+    });
+    p.cv.addEventListener('pointermove', e => { if (p.drag.active) p.drag.move(at(e)); });
+    p.cv.addEventListener('pointerup', e => { if (p.drag.active) p.drag.up(at(e)); });
+    p.cv.addEventListener('pointercancel', () => p.drag.cancel());
+    p.cv.addEventListener('lostpointercapture', () => p.drag.cancel());
   }
   const gl = !!(mixPic && pics.A.pic && pics.B.pic);
   const qa = { stage: false, stageFps: null, mixFrames: 0 };
@@ -85,7 +110,8 @@ html, body { margin: 0; background: #0b0b0b; color: #bbb; font: 13px ui-monospac
   Object.defineProperty(window.__qa, 'monitor', { configurable: true, enumerable: true, get: () => ({
     stage: qa.stage, gl, fps: rate.fps, reason: rate.reason, stageFps: qa.stageFps, mixFrames: qa.mixFrames,
     A: snap(pics.A), B: snap(pics.B) }) });
-  const snap = p => ({ attached: !!p.canvas, swaps: p.swaps, frames: p.frames, errors: p.errors, name: p.lab && p.lab.name, level: p.lab && p.lab.level, live: !!(p.lab && p.lab.live), tag: p.lab ? p.lab.tag : '' });
+  const snap = p => ({ attached: !!p.canvas, swaps: p.swaps, frames: p.frames, errors: p.errors, name: p.lab && p.lab.name, level: p.lab && p.lab.level, live: !!(p.lab && p.lab.live), tag: p.lab ? p.lab.tag : '',
+    gesture: p.gestureName, dragging: p.drag.active, sent: p.drag.sent });
 
   // the copy, in the scene window's own rAF right after the scene has drawn (stage-monitor.js, the header); a new
   // chain ends the old one at its next frame
@@ -101,7 +127,7 @@ html, body { margin: 0; background: #0b0b0b; color: #bbb; font: 13px ui-monospac
     };
     try { w.requestAnimationFrame(cb); } catch (e) {}
   }
-  function detach(p) { p.chain++; p.canvas = null; }
+  function detach(p) { p.chain++; p.canvas = null; p.drag.cancel(); }
   // on a new canvas (a slot switch, a reloaded stage) at once; the same canvas is re-armed every REARM_MS
   function attach(p, c, t) {
     if (c === p.canvas && t - p.armedAt < M.REARM_MS) return;
@@ -154,6 +180,8 @@ html, body { margin: 0; background: #0b0b0b; color: #bbb; font: 13px ui-monospac
       p.name.textContent = lab.name; p.pct.textContent = lab.pct + '%'; p.bar.style.width = lab.pct + '%';
       p.live.classList.toggle('on', lab.live); p.el.classList.toggle('on', lab.live); p.tagEl.textContent = lab.tag;
       controlsOf(p, s ? M.sceneControls(s.layers[L]) : null);
+      const box = M.gestureInbox(p.canvas), g = box ? box.label || box.name : null;
+      if (g !== p.gestureName) { p.gestureName = g; p.gst.textContent = g ? 'drag: ' + g : ''; p.cv.classList.toggle('drag', !!g); }
     }
     $('blend').textContent = s ? (s.blend === 'over' ? 'over' : 'plus') : '';
     $('status').textContent = !gl ? 'no WebGL2 here: the pictures are off'
@@ -199,9 +227,11 @@ html, body { margin: 0; background: #0b0b0b; color: #bbb; font: 13px ui-monospac
     qa.mixFrames++;
   }
   // a hidden or minimised monitor copies nothing, so it costs the stage nothing; the next frame shown attaches again
+  // a held drag ends there too (detach ends it), and when this window loses focus
   const release = () => { for (const L of M.LAYERS) detach(pics[L]); };
   document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
   window.addEventListener('pagehide', release);
+  window.addEventListener('blur', () => { for (const L of M.LAYERS) pics[L].drag.cancel(); });
   requestAnimationFrame(frame);
 })();
 </script>

@@ -205,6 +205,31 @@ test('rate: ?fps= fixes it, whatever the stage does', () => {
   assert.equal(M.createRate({ fixed: 15 }).fps, 15);
 });
 
+test('gestures (#514): the point on a picture, clipped; the scene window\'s inbox; a drag sends start, moves, end to the inbox found at the press', () => {
+  const r = { left: 100, top: 50, width: 480, height: 270 };
+  assert.deepEqual(M.pointOn(r, 340, 185), { x: .5, y: .5 }); assert.deepEqual(M.pointOn(r, 0, 999), { x: 0, y: 1 }, 'off the picture: held at its edge');
+  assert.deepEqual(M.pointOn({ left: 0, top: 0, width: 0, height: 0 }, 5, 5), { x: 1, y: 1 }); assert.deepEqual(M.pointOn(null, NaN, 0), { x: 0, y: 0 });
+  // the inbox lives in the scene's window, beside its canvas
+  const inbox = () => { const got = []; let open = true; return { got, close() { open = false; }, names: ['wind'], name: 'wind', label: 'wind', event: ev => { if (!open) return false; got.push(`${ev.phase}:${ev.id}:${ev.x},${ev.y}`); return true; } }; };
+  const box = inbox(), win = { requestAnimationFrame() {}, __gestures: box }, cv = { ownerDocument: { defaultView: win } };
+  assert.equal(M.gestureInbox(cv), box); assert.equal(M.gestureInbox({ ownerDocument: { defaultView: { requestAnimationFrame() {} } } }), null, 'a scene with no gesture');
+  assert.equal(M.gestureInbox(null), null);
+  const d = M.createDrag({ id: 'mouseA' });
+  assert.equal(d.move({ x: .1, y: .1 }), false, 'no drag, nothing sent');
+  assert.equal(d.down(box, { x: .1, y: .2 }), true); d.move({ x: .2, y: .2 }); d.move({ x: .3, y: .2 }); d.up({ x: .4, y: .2 });
+  assert.deepEqual(box.got, ['start:mouseA:0.1,0.2', 'move:mouseA:0.2,0.2', 'move:mouseA:0.3,0.2', 'end:mouseA:0.4,0.2']); assert.equal(d.active, false);
+  // cancel (blur, a hidden window, a lost pointer) ends at the last point; twice is once
+  box.got.length = 0; d.down(box, { x: .5, y: .5 }); d.move({ x: .6, y: .5 }); assert.equal(d.cancel(), true); assert.equal(d.cancel(), false);
+  assert.deepEqual(box.got, ['start:mouseA:0.5,0.5', 'move:mouseA:0.6,0.5', 'end:mouseA:0.6,0.5']);
+  // the scene goes mid-drag (a slot switch): its host refuses, the drag stops sending, a new scene gets nothing
+  box.got.length = 0; d.down(box, { x: .5, y: .5 }); box.close(); assert.equal(d.move({ x: .7, y: .5 }), false); assert.equal(d.active, false);
+  const next = inbox(); d.move({ x: .8, y: .5 }); d.up({ x: .8, y: .5 }); assert.deepEqual(next.got, []);
+  // a press on a picture with no inbox starts nothing; a new press while held ends the old drag first
+  assert.equal(d.down(null, { x: .5, y: .5 }), false);
+  const b2 = inbox(); d.down(b2, { x: .1, y: .1 }); d.down(b2, { x: .9, y: .9 });
+  assert.deepEqual(b2.got, ['start:mouseA:0.1,0.1', 'end:mouseA:0.1,0.1', 'start:mouseA:0.9,0.9']);
+});
+
 test('stage-monitor.html: GPU copies in the scene window\'s rAF, no stream or video, the opener\'s __stage, the mix with the stage\'s blend, ASCII only', () => {
   const src = fs.readFileSync(path.join(EX, 'stage-monitor.html'), 'utf8');
   assert.match(src, /<script src="stage-monitor\.js"><\/script>/);
@@ -218,6 +243,12 @@ test('stage-monitor.html: GPU copies in the scene window\'s rAF, no stream or vi
   assert.match(src, /M\.findStage\(window\)/);
   assert.match(src, /M\.findCanvas\(s\.layers\[L\]\)/);
   assert.match(src, /w\.requestAnimationFrame\(tick\)/);   // the stage's own frames decide the rate
+  // gestures (#514): the pointer on slot A's and B's pictures (wireDrag runs for each layer), captured; blur and a lost
+  // pointer end the drag; the mix picture takes none
+  assert.match(src, /wireDrag\(pics\[L\]\)/); assert.match(src, /M\.gestureInbox\(p\.canvas\)/); assert.match(src, /setPointerCapture/);
+  for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture']) assert.match(src, new RegExp(`p\\.cv\\.addEventListener\\('${ev}'`), ev);
+  assert.match(src, /addEventListener\('blur', \(\) => \{ for \(const L of M\.LAYERS\) pics\[L\]\.drag\.cancel\(\); \}\)/);
+  assert.doesNotMatch(code, /\$\('mix'\)\.addEventListener|mixPic.*pointer/, 'the mix takes no gestures');
   assert.equal(/[^\x00-\x7f]/.test(src), false);
   assert.equal(/[^\x00-\x7f]/.test(fs.readFileSync(path.join(EX, 'stage-monitor.js'), 'utf8')), false);
 });

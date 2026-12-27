@@ -18,6 +18,7 @@ import { fillQa, failQa } from './host/qa.js';
 import { adapterFor, ADAPTERS, checkAdapter } from './host/adapters.js';
 import { resolveMap, createPublisher, slotOf, createButtons } from './host/map.js';
 import { createValues } from './host/values.js';
+import { createGestures } from './host/gestures.js';
 
 export { validSceneName, ADAPTERS, adapterFor, checkAdapter };
 
@@ -89,8 +90,15 @@ export function startHost({ window: win, document: doc, canvas = null, gl = null
   // a scene that declares no CONTROLS publishes no window.__controls (Flow Lab did not until its stage 6): the slot then
   // keeps its entry's *Knob params for the conductor and the monitor shows its "not on the scene host" line, as for a page
   const pub = mod.CONTROLS === undefined ? { tick() {}, now() {} } : createPublisher({ win, resolved: mapped, name, slot, buttons: buttons.view, values });
-  const loop = createLoop({ win, canvas, hud, mod, adapter, params, clock, audio, state, controls: t => { const c = controls.controls(t); pub.tick(t, c, clock); return c; }, errors, now });
+  // controls, stage 4: a scene that declares GESTURES gets an inbox; a source (the monitor's mouse) finds it in this
+  // window as window.__gestures, beside the canvas, and the loop hands its events over just before frame()
+  const gestures = createGestures({ mod, scene });
+  const loop = createLoop({ win, canvas, hud, mod, adapter, params, clock, audio, state, controls: t => { const c = controls.controls(t); pub.tick(t, c, clock); return c; }, gestures, errors, now });
   const qa = fillQa({ win, name, mod, adapter, params, clock, audio, AudioIn, state, ctl: controls, loop, errors, now });
+  if (gestures) {
+    win.__gestures = { names: gestures.names.map(g => g.name), name: gestures.name, label: gestures.names[0].label, event: ev => !disposed && state.ready && gestures.event(ev) };
+    Object.defineProperty(qa, 'gestures', { get: () => ({ ...gestures.view }), configurable: true, enumerable: true });
+  }
 
   if (!gl) { if (hud) hud.textContent = 'WebGL2 needed'; errors.push('no WebGL2'); calm(win, 'no WebGL2'); }
   else {
@@ -109,14 +117,16 @@ export function startHost({ window: win, document: doc, canvas = null, gl = null
     if (disposed) return;
     disposed = true;
     buttons.releaseAll(); clock.onButton = null; clock.onStep = null; if (values) values.dispose();
+    // every held stroke ends before the scene is freed (the brief: every start gets its end)
+    if (gestures) { if (state.ready) gestures.releaseAll(); if (win.__gestures && win.__gestures.name === gestures.name) win.__gestures = null; }
     loop.stop(); controls.dispose();
     if (state.ready) { state.ready = false; try { scene.dispose(); } catch (e) { errors.push(String(e && e.stack || e)); } }
     try { if (clock.playing) clock.stop(); } catch (e) {}
     try { if (typeof audio.stop === 'function') audio.stop(); } catch (e) {}
   }
   // a scene switched out (the slot loads about:blank) lets go of what its held buttons hold
-  if (typeof win.addEventListener === 'function') win.addEventListener('pagehide', () => buttons.releaseAll());
-  return { name, params, clock, audio, scene, loop, controls, buttons, state, errors, qa, dispose, get disposed() { return disposed; } };
+  if (typeof win.addEventListener === 'function') win.addEventListener('pagehide', () => { buttons.releaseAll(); if (gestures && state.ready) gestures.releaseAll(); });
+  return { name, params, clock, audio, scene, loop, controls, buttons, gestures, state, errors, qa, dispose, get disposed() { return disposed; } };
 }
 
 // the panic path before a scene runs: the message in __qa.errors, on the HUD and in panic.js's calm tag
