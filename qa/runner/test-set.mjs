@@ -111,7 +111,7 @@ export function namedFiles(text) {
 export const HOST_PAGE = 'scene.html';
 export const sceneKey = s => (s && s.page === HOST_PAGE && s.query && typeof s.query.s === 'string' ? `${HOST_PAGE}:s=${s.query.s}` : s && s.page);
 // the scene host's own name rule (experiments/host/options.js SCENE_NAME): NN-name, lower case, no path
-const HOST_NAME = /^\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const HOST_NAME = /^\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 // the sizes (docs/BLENDER_FILES.md, #638: "6 MB a file and 12 MB a scene"); MB read as 10^6 bytes, the stricter way
 export const SIZE = { FILE: 6e6, SCENE: 12e6 };

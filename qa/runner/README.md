@@ -219,6 +219,27 @@ PR that removes them: their entries and the files their PRs added, but a file th
 a later scene reuses) stays, and the PR says so. The PR gets runner-test; the user merges it. A promoted scene is not
 in test-set.json, so it is never listed. QA box runs it once the user approves it as a fixed script.
 
+### A scene merged by the head (the check)
+
+"When the head merges a scene itself" (docs/AGENT_MAC_BUILDERS.md, the user, 27 Dec) starts only when a script
+says yes: `node qa/runner/scene-merge-check.mjs <PR> [--sets <dir>] [--json]`, run from an up-to-date main checkout
+(it refuses unless it and `test-set.mjs` are the same blobs as origin/main's). It reads the PR through `gh api` GETs
+and git objects only, never checks it out or runs it, and writes nothing to GitHub. Yes, or no with every reason:
+
+- **files**: only the scene's own, tied to its number and name (`mergeOwnFile`): the box's list above, plus a wider
+  list for this check only, `tools/blender/NN-<part>.mjs` and `qa/runner/test/fixtures/<tag>NN-<part>.json`, flat.
+  A file on the wider list named (`git grep`, main's tree and the head's) by any file in `experiments/`, `qa/` or
+  `tools/` that is not the scene's own is a no. A change to the scene's own files is fine; removed or renamed is not.
+- **show**: `set.json` and `test-set.json` untouched, the scene in neither, and in no named set. The named sets'
+  folder comes from `--sets <dir>` or `CONDUCTOR_SETS`; neither, or a file there that does not read, is a no.
+- **box**: `test-pr` PASS (flaky counts) on the head commit, and `qa-ready` PASS on it without a flash notice.
+- **sizes**: `sizeCheck` above, on every file of the scene under `experiments/assets/` and `tools/blender/` in the head.
+- **hold**: no `hold` label; open, not a draft, merging cleanly.
+
+Anything that does not read is a no. It lists, unchecked, what the head confirms in the PR: the reviews, the user's
+OK of the look with stills, and a pack's licence note. Exit 0 yes, 1 no, 2 usage. On yes it prints the commit to
+merge pinned to. Tests: `qa/runner/test/scene-merge-check.test.mjs`.
+
 ### What the code enforces, what is procedure
 
 | rule (docs/TEAMS.md "The test set") | how |
