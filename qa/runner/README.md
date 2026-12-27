@@ -219,6 +219,44 @@ PR that removes them: their entries and the files their PRs added, but a file th
 a later scene reuses) stays, and the PR says so. The PR gets runner-test; the user merges it. A promoted scene is not
 in test-set.json, so it is never listed. QA box runs it once the user approves it as a fixed script.
 
+### A scene merged by the head (the check)
+
+"When the head merges a scene itself" (docs/AGENT_MAC_BUILDERS.md, the user, 27 Dec) starts only when a script
+says yes: `node qa/runner/scene-merge-check.mjs <PR> [--sets <dir>] [--json]`, run from an up-to-date main checkout
+(it refuses unless it and the runner modules it imports are the same blobs as origin/main's). It reads the PR through `gh api` GETs
+and git objects only, never checks it out or runs it, and writes nothing to GitHub. Yes, or no with every reason:
+
+- **files**: only the scene's own (`mergeOwnFile`): its modules `experiments/<id>[-<part>].*` (tied to its name), its
+  still, its QA file, its tests and the box's list above (tied to its number NN), plus a wider list for this check
+  only, `tools/blender/NN-<part>.mjs` and `qa/runner/test/fixtures/<tag>NN-<part>.json`, flat. A file on the wider list
+  named (`git grep -z`, main's tree and the head's, the check's own two files left out) by any file in `experiments/`,
+  `qa/` or `tools/` that is not the scene's own is a no. A change to the scene's own files is fine; removed or renamed
+  is not (a rename's old path is checked too), nor a symlink. A new scene's number is no other scene's on main
+  (`numberTaken`, the box's rule). GitHub's file count must equal the list read, and be under its limit of 3000.
+- **show**: `set.json` and `test-set.json` untouched, and no scene of the scene's number in either or in a named set.
+  The named sets' folder comes from `--sets <dir>` or `CONDUCTOR_SETS`, read only; neither, or the folder, a set, its
+  JSON or an entry without its scene not reading, is a no. Of a named set it prints yes or no and, on a no, the set's
+  name: never its content or the files (the user, 27 Dec; docs/AGENT_MAC_BUILDERS.md names this script as the one
+  exception that reads the show's sets).
+- **box**: the box's newest `test-pr` comment on the full head sha says PASS (flaky counts), and its newest `qa-ready`
+  comment on the head (its 7 characters, its `viz-<PR>-<k>` marker) says PASS with no flash notice in any form. A box
+  comment is by the repo's owner account, has the box's exact first line, and ends with `<!-- pi -->`. The box and the
+  sessions post under the same account, so the login only shuts out other accounts; the marker and the exact first
+  line are what a session's comment does not have. Stricter than `qaVerdict`, which the box's own merge keeps. The
+  QA file must make qa-ready open this scene: it must validate (`experiment.mjs`, main's copy), and on the scene host
+  `params.s`, every run `expand()` makes (variants, sweep) and every variant as it is (its shared pass and swipe, which
+  leave the sweep out) must be the scene; or its page is the scene's own and in the head.
+- **sizes**: `sizeCheck` above on the scene as it will be after the merge: the PR's own files at the head's sizes,
+  and every other file of its number under `experiments/assets/NN/` and `tools/blender/NN-*` at origin/main's (any
+  depth and type; a symlink there does not read). A file over 6 MB is a no even when this PR does not touch it.
+- **hold**: no `hold` label; open, into main, not a draft, merging cleanly; the PR read again at the end with the same
+  head, state, draft, base, labels and file count, and `pull/<PR>/head` fetched to the head. An entry of set.json or
+  test-set.json that names no scene is a no under show.
+
+Anything that does not read is a no. It lists, unchecked, what the head confirms in the PR: the reviews, the user's
+OK of the look with stills, and a pack's licence note. Exit 0 yes, 1 no, 2 usage. On yes it prints the commit to
+merge pinned to. Tests: `qa/runner/test/scene-merge-check.test.mjs`.
+
 ### What the code enforces, what is procedure
 
 | rule (docs/TEAMS.md "The test set") | how |
