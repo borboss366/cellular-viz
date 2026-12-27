@@ -1,7 +1,22 @@
 # 52 Falling Leaves (`52-falling-leaves`): the brief
 
-Owner, 27 Dec, on the user's word. **Status: live, not built in the repo yet.** This page is the brief first and the
-scene's page after (habit 1, `docs/AGENT_MAC_BUILDERS.md`). If 52 is taken when you start, use the next free number.
+Owner, 27 Dec, on the user's word. **Status (27 Dec): built in pull request #641 (open; the box's run passes all but
+the clipped-pixel limit, which is the user's to rule); the monitor's mouse in #654 (on hold).** This page is the brief
+first and the scene's page after (habit 1, `docs/AGENT_MAC_BUILDERS.md`).
+
+## See it
+
+- **The strip** (`node tools/scene-strip.mjs 52-falling-leaves`: a bar, no-beat, every range at both ends), on the
+  side branch `mac/falling-leaves-strip`, not on main: [half size](https://github.com/borboss366/cellular-viz/blob/mac/falling-leaves-strip/52/strip-half.jpg?raw=true),
+  [quarter size](https://github.com/borboss366/cellular-viz/blob/mac/falling-leaves-strip/52/strip-quarter.jpg?raw=true).
+- **Beside the prototype** (the plan's moments: falling, a kick, the two strokes, still air, the whirl):
+  [pairs.jpg](https://github.com/borboss366/cellular-viz/blob/mac/falling-leaves-strip/52/pairs.jpg?raw=true). **Where it clips** (the lit leaves, the same in the prototype):
+  [clip-pair.jpg](https://github.com/borboss366/cellular-viz/blob/mac/falling-leaves-strip/52/clip-pair.jpg?raw=true).
+- **Live**: `scene.html?s=52-falling-leaves&clock=metronome&audio=clock`, on the Mac's served clone (its own port, as
+  in "Showing work to someone at a phone", `docs/AGENT_MAC_BUILDERS.md`): the metronome clock and no audio device, so
+  it runs on a phone with no conductor. Drag on the picture in the monitor once #654 is in (`sets.html`, slot A or B).
+  Checked 27 Dec in headless Chrome: ready, no errors, about 970 leaves in the air after 6 s. The prototype's own
+  page, for comparison: the "Run it" line under "What exists".
 
 It replaces `docs/CELLULAR_VIZ_BRIEF_LIDAR_LEAVES.md` (November) wherever the two differ. Of
 `docs/CELLULAR_VIZ_BRIEF_BODIES_INPUT.md`, the message, the fake walkers with their faults and the lidar bridge stay
