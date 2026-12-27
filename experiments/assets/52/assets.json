@@ -1,0 +1,102 @@
+{
+ "scene": "52-falling-leaves",
+ "source": "all our own: leaf outlines, bark, forest and haze made by the scripts below; no outside model, photo or pack",
+ "blender": "5.3.1",
+ "baked": "by the prototype (branch claude/falling-leaves, 98fe89fa, prototype/52-falling-leaves/); the port commits those files unchanged (the approved look) and did not bake them again",
+ "scripts": {
+  "52-leaves.py": "52c677f08c00e2e82e2623745de11fd3fc8b3978e72703b41aedfea58e4f8d22",
+  "52-forest.py": "e5d06bea5208059ef27a841bd5bc5395c0ea415476601650435fe94aacbb3922",
+  "52-haze.py": "c664a045bc36343609dbe9016141d9c8dd7ec261e610ab1d45387ae68080b1ca"
+ },
+ "scriptsNote": "sha256 of the scripts as committed here (a header and an argument line added in the port); the bake does not depend on either",
+ "files": {
+  "leaves.json": {
+   "bytes": 61855,
+   "sha256": "9f9fc88b7fa9f6b779ff42dbb06882583fdc8c16a3a919703c92d6fb2332111f",
+   "by": "52-leaves.py",
+   "kinds": [
+    "birch",
+    "oak",
+    "maple",
+    "cherry",
+    "ginkgo"
+   ],
+   "lods": [
+    [
+     {
+      "vertices": 122,
+      "triangles": 145
+     },
+     {
+      "vertices": 70,
+      "triangles": 68
+     }
+    ],
+    [
+     {
+      "vertices": 136,
+      "triangles": 145
+     },
+     {
+      "vertices": 81,
+      "triangles": 79
+     }
+    ],
+    [
+     {
+      "vertices": 139,
+      "triangles": 161
+     },
+     {
+      "vertices": 75,
+      "triangles": 75
+     }
+    ],
+    [
+     {
+      "vertices": 104,
+      "triangles": 109
+     },
+     {
+      "vertices": 64,
+      "triangles": 62
+     }
+    ],
+    [
+     {
+      "vertices": 88,
+      "triangles": 111
+     },
+     {
+      "vertices": 48,
+      "triangles": 46
+     }
+    ]
+   ],
+   "layout": "per kind: lod[0] the finer, lod[1] the coarser; v: x y z, nx ny nz, u v (float, 8 a vertex); i: uint16 triangles"
+  },
+  "leaves.jpg": {
+   "bytes": 174886,
+   "sha256": "7e7fc123e45e465656710692bba550802bbb3f8b42ecc409a39ad39bbe4611a1",
+   "by": "52-leaves.py",
+   "size": [
+    2560,
+    512
+   ],
+   "channels": "r veins, g blotches, b distance from the edge; five kinds side by side"
+  },
+  "forest.jpg": {
+   "bytes": 301003,
+   "sha256": "1a423dc2111b2d803932e4a6c6c431c70f86cb6fd2273026d6d1d2ea8bda2c66",
+   "by": "52-forest.py then 52-haze.py (-1.17 0.52)",
+   "size": [
+    1920,
+    1080
+   ],
+   "camera": "CAM in experiments/52-falling-leaves-math.mjs",
+   "stored": "at half its light; the scene doubles it",
+   "samples": "not recorded by the prototype"
+  }
+ },
+ "bytes": 537744
+}

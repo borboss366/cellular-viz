@@ -1,0 +1,608 @@
+# 52 Falling Leaves (`52-falling-leaves`): the brief
+
+Owner, 27 Dec, on the user's word. **Status: live, not built in the repo yet.** This page is the brief first and the
+scene's page after (habit 1, `docs/AGENT_MAC_BUILDERS.md`). If 52 is taken when you start, use the next free number.
+
+It replaces `docs/CELLULAR_VIZ_BRIEF_LIDAR_LEAVES.md` (November) wherever the two differ. Of
+`docs/CELLULAR_VIZ_BRIEF_BODIES_INPUT.md`, the message, the fake walkers with their faults and the lidar bridge stay
+as written; how a scene receives them changes ("One input", below). Say so at the top of both files in your first PR.
+
+## The user's requests
+
+- 19 Nov: by default the leaves fall like autumn and pulse to the kicks and beats; movement acts like wind; it must
+  look natural, a gust must not push every leaf the same way. Leaves of different kinds and sizes, some more yellow,
+  some more green. Light that looks natural.
+- 27 Dec: "At first i want to build the falling leaves and then add the lidar, whose inputs will be converted to the
+  strokes in ine scene (similar to the mouse drag events)."
+- 27 Dec: "i want at first the scenes to react through clicks and drags of mouse in the monitor. Then attach the lidar
+  as input through adapter. Modular design"
+- 27 Dec, on the prototype: "now its awesome".
+
+## Three pull requests, in this order
+
+| PR | what | done when |
+|---|---|---|
+| **1. The scene** | the prototype on the scene host, with music, knobs and a `wind` gesture declared; until PR 2 only tests and a dev option send it | it looks like the prototype, gates pass, the user has seen the strip and seen it move |
+| **2. Clicks and drags in the monitor** | gestures, stage 4 of `docs/CELLULAR_VIZ_BRIEF_CONTROLS.md` (issue #514). This scene is the one scene that proves them | he drags on a slot's picture in the monitor and the leaves on the stage answer |
+| **3. The lidar's side, without the lidar** | the `bodies` message, the fake walkers, and one adapter that turns bodies into gestures | a fake walker crosses and the leaves swirl, with no change to the scene |
+
+The real lidar's bridge comes after these, when the user has started to use the device. He has not yet. **Start with a
+plan for PR 1 only**, and stop for his OK.
+
+## What exists
+
+A working prototype in `prototype/52-falling-leaves/` on the branch `claude/falling-leaves`. It is a page of its own,
+not on the scene host. Run it: `python3 -m http.server 8796 --bind 127.0.0.1 -d prototype/52-falling-leaves`.
+
+| file | what it is |
+|---|---|
+| `falling-leaves.js` | the scene: `createScene()` with init, resize, frame, stroke, click, gust, reset, dispose, qa. Raw WebGL2 |
+| `falling-leaves-math.js` | the camera, the knobs' curves, strokes to fluid segments. Runs in node |
+| `inputs.js` | two adapters, the mouse and a fake walker: the modular part, small enough to read first |
+| `leaves.json`, `leaves.jpg` | five leaf models at two levels of detail (62 KB); veins, blotches and edge distance in one atlas (175 KB) |
+| `forest.jpg` | the forest, 1920x1080 (301 KB) |
+| `52-leaves.py`, `52-forest.py`, `52-haze.py` | the Blender 5.3.1 scripts that made them, and the haze added after the render |
+| `index.html` | the test page: a made-up 32-bar song, a track player, sliders |
+
+**The look in the prototype is the reference. Port it, do not redesign it.** The folder `prototype/` does not go to main.
+
+## The look: five lines (the skill's section 1)
+
+1. **Reference.** An autumn forest at low sun. Leaves fall between the viewer and the light and glow when it comes
+   through them. It is lit and deep, where 47 Tiger in the Leaves is flat and painted.
+2. **Palette.** Each leaf keeps its own place on green, yellow, orange, red, brown (`ramp` in `LEAF_F`); ginkgo leans
+   yellow. Dark brown trunks, a warm gold glow at the upper left, cool grey-violet at the right.
+3. **Light.** One low sun behind the scene (`SUN`). Light through a leaf is most of the picture: veins stay dark
+   against it. Leaves on the ground are at 0.42 of it. Shafts from the sun, cut by whatever passes.
+4. **Motion.** Kick: a ring of air runs out from one place, a new place each kick. Breakdown: the air goes still and
+   the leaves hang. Drop: the pile lifts into one whirl, spills over at the top and rains down.
+5. **Kick and silence.** The kick moves air and turns leaves to the sun. No leaf grows, and the frame does not flash.
+   With no beat and no music the leaves still fall.
+
+## How it works
+
+- **The wind** is a 2D incompressible flow across the picture, 192 x 108 cells, 24 pressure steps. Closed at the ground,
+  open at the sides and the top. A push therefore comes back as a swirl on each side: this is why a gust does not
+  push every leaf one way. It lies in the picture's plane and not on the floor plan (the November idea), so a stroke
+  can lift leaves.
+- **A leaf is a thin plate.** Strong drag through its face, little along it, and the push acts ahead of its middle.
+  Flutter, glide and tumble come out of those forces. Nothing is animated by hand; do not replace it with sine waves.
+- **8192 leaves** in four RGBA32F textures (place and time lain; speed and life; turn; spin and glow), stepped in one
+  pass with four outputs. Nothing is read back. About 1000 are in the air at the middle settings and 4000 on the
+  ground; the rest are held back for the amount knob.
+- **The pile.** A leaf that lies still stops being simulated until a gust near the ground, a kick or the whirl takes
+  it up. Old ones sink into the litter and start again at the top.
+- **Picture.** Five instanced meshes, 4x MSAA, a real outline in the mesh (no alpha test). 36 leaves close to the camera
+  go to a third-size target and are blurred. Bloom at a sixth, shafts at a quarter of the size.
+- **The camera is the one Blender rendered the forest with** (`CAM` and `52-forest.py`). Change both or neither. The
+  picture always covers the window, cropping whichever side is too long.
+
+**Raw WebGL2, on purpose.** The skill asks for three.js where there are objects; here a fluid field and a GPU simulation
+do the work and the meshes are one instanced draw per kind. Do not port it to three.js. The solver is a
+small one of its own (seven short shaders, no dye); do not wait for Flow Lab's engine (#526), whose dye, obstacles and recipes this scene does not need.
+
+## One input: the modular part
+
+The user's word is a modular design. The rule is the one the controls brief already has: **a scene never reads a
+device.** It declares one gesture, `wind`, and gets runs of events. Everything else is an adapter:
+
+    the monitor's mouse ----------------+
+    fake walkers --> bodies --> adapter +--> the host's gesture --> scene
+    lidar bridge --> bodies --> adapter +
+
+- **The gesture** is the controls brief's: start, moves, end, each with `x, y` from 0 to 1, 0, 0 top left. It needs two
+  additions, both optional, so other scenes are not touched: an `id`, because two people are two strokes at once; and a
+  size `r` (1 a hand, 2 a person). "At most one move per frame" becomes one per frame and id.
+- **A click** is a start and an end at one point, as that brief says: a puff of air there. In the prototype: under
+  400 ms and under 1.2 % of the picture.
+- **Only movement makes wind.** A gesture that stands still does nothing, so a person who stands still does nothing.
+- **What a sensor gets wrong is the adapter's job, not the scene's.** In the prototype these limits sit in
+  `makeStrokes` (`STROKE`); move them into the bodies adapter:
+  - under 0.7 m/s across the picture is noise or standing still, and eases in up to twice that;
+  - over 14 m/s is two bodies swapped or a new one: end the gesture and start another, never one long push;
+  - a gap of over 0.35 s ends the gesture.
+- **A slow source still pushes smoothly.** The scene spreads each move over the time since the last one, so 10
+  readings a second do not come as 10 jerks. That stays in the scene.
+
+## The work of PR 1
+
+1. **The module.** `experiments/52-falling-leaves.mjs` and `52-falling-leaves-math.mjs` with `MACROS`, `TRIGGERS`,
+   `CONTROLS`, `DETAIL`, `HOST`, and `scene.html?s=52-falling-leaves`. The nearest pattern is 51 Liquid Face (#637):
+   raw WebGL2, files loaded by the module, programs linked in parallel, a failed load to the panic path.
+2. **The files** in `experiments/assets/52/`, with a small `.json` that states how they were made; the scripts in
+   `tools/blender/`. All our own: no outside model or photo.
+3. **`experiments/52-falling-leaves-math.mjs` keeps `falling-leaves-math.js`'s names** where it can, so that the two can be compared.
+4. **Flip the pictures when you decode them** (`createImageBitmap(..., { imageOrientation: 'flipY' })`).
+   `UNPACK_FLIP_Y_WEBGL` does nothing to an ImageBitmap; the forest came out upside down once.
+5. **Never `pow(x, 2.)` with an `x` that can be negative.** GLSL leaves it undefined. It gave NaN on the user's
+   machine: every leaf stood still at the top. The cloud's software renderer hid it. Use `sq()`. Two checks:
+   a node test that no shader of this scene calls `pow` with the exponent `2.`; and one run with `pow` replaced by a
+   version that returns NaN for a negative base, in which the leaves must fall. Then add one line on it to the skill,
+   `.claude/skills/webgl-scene/SKILL.md`.
+6. **A NaN must not hide.** The simulation puts a broken leaf back at the top, so a fault looks like a still picture.
+   Have the scene's check read the state a few times and fail if the leaves in the air do not move (their mean speed
+   is about 1 m/s at the middle settings).
+7. **The level.** The prototype reads `level` as 0 to 1 against the track's recent peak. The host's `energy.level` is
+   absolute. Use what 51 settled: `follow()` in its maths file, one curve for all music.
+8. **Breakdown and drop.** `frame` takes `hang` and `storm`, 0 to 1. The test page makes them from its made-up song, or
+   for a track from the bass going missing and coming back; that detector has never been tried on real music. 47 has
+   section logic with tests (`sectionStep`). Compare the two on real tracks and keep one. The whirl also has a button.
+9. **Clock jumps, resize, dispose** as in 51. After a jump: no whirl left over, no kick rings from before it.
+10. **Tests** in `qa/runner/test/falling-leaves52.test.mjs`: the strokes (standing noise makes no wind, a swap is
+    refused, a 10 Hz source gives an even push, every gesture ends); the camera against the numbers in
+    `52-forest.py`; init, dispose and init again leak nothing.
+11. **The experiment file, the strip and the still**, as for 51. Show in the strip: falling, a stroke through the
+    air, a stroke along the ground, a kick, the still air, the whirl at 2 s and at 6 s.
+
+## Knobs and buttons
+
+The middle of every range is the look as built.
+
+| range | what it does | hardware knob |
+|---|---|---|
+| beat | gain 0 to 2 on the kick's ring and on the whirl | 1 |
+| amount | share of the 8192 leaves in use: 0.16, 0.62, 1 | 2 |
+| wind | how hard a stroke pushes: 0.25, 1, 2.6 | 3 |
+| colour | the whole mix toward green or toward red | 4 |
+| breeze | the air's own movement: 0, 1, 2.6 | |
+| fall | gravity: 0.35, 1, 2.2 | |
+| size | 0.6, 1, 1.6 | |
+| light | the sun: 0.45, 1, 1.7 | |
+| intensity | exposure 0.6 to 1.4 | |
+
+Buttons: whirl; puff (a click at a seeded place).
+
+## Look at these first: they may change the design
+
+- **Frame time.** The user reports 120 fps for the page on his computer (27 Dec): alone, picture size not noted. Beside
+  a second scene it is not measured, and that is how it will be played. The costly parts are likely about 720,000 leaf triangles a
+  frame with 4x MSAA, then the 24 pressure steps, then the shafts' 32 samples a pixel. The page draws at 0.8 of full
+  size. Run `tools/frame-time.mjs` alone and beside a second scene before polishing anything. If it is too heavy, in this
+  order: the coarser model for all but the nearest leaves; not drawing leaves that are not in use (they are thrown away in the
+  vertex shader today, after the cost); `renderScale`; fewer leaves last.
+- **Brightness on the kick** (#598: the beat never drives whole-screen brightness). The ring turns leaves to the sun,
+  so a part of the picture brightens on each kick, and the whirl brightens a lot of it. Measure both early. If a row fails,
+  slow the turn (`tq += to_ * kw * 34.`) or narrow the ring. Do not dim the scene.
+
+## For the user to decide, on the strip
+
+1. How strong the kick is. The November wish was "pulse to the kicks and beats"; the prototype does it with air, not
+   by making leaves grow.
+2. Whether the scene may go into the test set by itself (no `testSet` until he says so).
+
+## Not in this brief
+
+- The lidar's bridge, its calibration, and where the device sits (across the room at chest height, or flat along the screen).
+- Any change to the clock, the tracker or the audio input. PR 2 and 3 change the host, the relay and the monitor
+  only as far as gestures and bodies need.
+- Other scenes taking gestures. After this one is kept.
+
+## Done means
+
+- PR 1: `scene.html?s=52-falling-leaves` looks like the prototype at the same settings, stills side by side; tests pass,
+  the box passes `test-pr` and `qa-ready`, the review rounds are answered; the user has seen the strip and seen it move.
+- PR 2: the controls brief's checks for gestures pass, and he has dragged and clicked in the monitor.
+- PR 3: with walkers off the frames are the same as without the adapter. One walker crossing: the leaves near the path go with it,
+  some leaves go against it, and it settles within a few seconds. Two walkers: two swirls.
+
+## What was checked in the prototype, and what was not
+
+In a software renderer at 960x540, in the stepped clock. A stroke across the middle at the air's top speed: leaves within 0.6 m of
+it went at 2.35 m/s along it, those 0.6 to 1.4 m away at 0.36, those further at 0.16; 11 %, 27 % and 29 % of
+them moved against it; after 4 s more they were back at 0.1. A stroke along the ground took up about 2650 of 4060 lying
+leaves. Standing still with 3 cm of noise at 10 Hz made no wind. The user has run it on his own computer, at 120 fps, and likes it.
+
+Not checked: frame time beside a second scene or on the box, real music, the projector, the controller, an hour-long run.
+
+# The plan for PR 1 (27 Dec; OKed by the user 27 Dec)
+
+Measured on the prototype before the port, on an M3 Pro, in its own muted headless Chrome. Tracks are named by letter only.
+
+### The results first
+
+1. **Frame time: no problem on this Mac.** The prototype runs at 60 fps at 1920x1080, alone and beside 16 Hodge, in the
+   normal fall and in the whirl. 1 frame of about 14,400 went over 17.5 ms. The GPU's own time is 3.6 ms a frame
+   (p50) at the page's scale of 0.8. **The box's GPU gate is still open:** its gate is 7 ms at 1440p, on a weaker GPU.
+2. **Beat light: the row fails, but there is no pulse.** With the beat on, the whole frame is 0.040 of white brighter
+   than with the beat off (the limit is 0.03). The brightness does not move with each kick: the step after a kick is
+   0.001, and the curve's range over a bar is 0.007. The cause is the kick turning leaves to the sun (34 in the
+   shader). Without that turn the gap is 0.008. **The whirl** raises the frame's mean by up to 0.134 of white, slowly
+   (at most 0.014 per 100 ms).
+3. **Breakdown and drop: neither 51's `follow()` on the level nor 47's `sectionStep` gets the drops right.** 51's
+   follow() fires its flood 3 to 15 s before the drop, and it missed 2 of 9 drops. 47's sectionStep found no drop at
+   all on any of the four tracks. **The same follow() run on the host's bass bands** (`(sub + kick) / 2`, the bass 47
+   already uses) found every breakdown and all 9 drops within about 1 s. A small rule on top (below) removed the
+   extra triggers. It found 9 of 9 drops on the four tracks. On two tracks held out from the tuning it found 3 of 3, plus one extra
+   whirl on a short bass return (section 1.4).
+4. **Blocker found: the stage's server does not serve pictures from `experiments/assets/`.** It serves only `.glb` and
+   `.json` there (`qa/conduct-serve.mjs`, `ASSET_FILE`). `forest.jpg` and `leaves.jpg` would 404 on the stage, and the
+   scene would panic. Every local server would still show it working. I propose a small PR for that before the scene
+   (section 2).
+
+### 1. The numbers, and what each changes
+
+Every number below came from a script, run on this Mac (Apple M3 Pro, Chrome headless, ANGLE on Metal, muted, own
+ports 8796 and 8797, the clock on the metronome). The scripts are scratch files kept until you OK this plan:
+`/private/tmp/claude-501/s/587290840669/scratchpad/fl/` (`ft.sh` calls `tools/frame-time.mjs`; `drive.mjs` steps the
+prototype's own `window.__still` mode; `record.mjs`, `replay.mjs`, `plan-rule.mjs` for the music). In PR 1 the
+numbers will be measured again on the port with the repo's own tools, and those are the ones that count.
+
+#### 1.1 Frame time
+
+`tools/frame-time.mjs --size 1920x1080` (10 s warm-up, 30 s measured, rAF interval). The prototype page was served
+from the scratch checkout through a symlink in `experiments/`, now removed. `?fixed=1` was added to the scratch copy
+only: it turns off the page's own step down in scale when fps drop, so the scale stayed at 0.8. Two runs each:
+
+| run | prototype p50 / p95 / p99 ms | over 17.5 ms | fps | 16 Hodge beside it |
+|---|---|---|---|---|
+| alone, normal fall | 16.70 / 16.70 / 16.80, twice | 0 of 1800, twice | 60.0 | – |
+| alone, whirl (pressed every 5 s) | 16.70 / 16.70–16.80 / 16.80 | 0 of 1800, 0 of 1801 | 60.0 | – |
+| beside 16 Hodge, normal fall | 16.70 / 16.70–16.80 / 16.80 | 1 of 1799, 0 of 1800 | 60.0 | 0 of 1801, 0 of 1800; 60 fps |
+| beside 16 Hodge, whirl | 16.70 / 16.70–16.80 / 16.80 | 0 of 1801, 0 of 1800 | 60.0 | 0 of 1800, twice; 60 fps |
+
+The rAF interval stops at vsync, so it cannot show how much room is left. The time of the GPU's work tells more:
+one `scene.frame()` plus a 1x1 readPixels, which waits until the GPU is done. 900 stepped frames at 1920x1080, the
+first 60 not counted:
+
+| | render | p50 ms | p95 ms | max ms |
+|---|---|---|---|---|
+| normal fall, scale 0.8 (the page's default) | 1536x864 | 3.6 | 4.4 | 7.0 |
+| normal fall, scale 1 | 1920x1080 | 4.4 | 5.6 | 8.8 |
+| normal fall, scale 0.5 | 960x540 | 2.5 | 3.0 | 4.6 |
+| whirl, scale 0.8 | 1536x864 | 3.7 | 4.7 | 6.9 |
+| whirl, scale 1 | 1920x1080 | 4.3 | 5.4 | 6.9 |
+| whirl, scale 0.5 | 960x540 | 2.7 | 3.0 | 4.0 |
+
+From scale 1 to 0.5, the time only falls from 4.4 to 2.5 ms. So the cost is mostly not pixels: it is the 728,655 leaf
+triangles drawn every frame, used or not (counted from `leaves.json` and the draw loop), and the simulation.
+
+**What it changes:** nothing on this Mac. I keep the page's scale, 0.8, as the default (`renderScale` in DETAIL).
+The box's 7 ms gate at 1440p is the real test, on its first `qa-ready`. If that fails, I follow the brief's order and
+report before each step:
+1. Draw only the leaves in use. Today a leaf is in use if `hash(id).x < share`, so the leaves in use are spread over
+   all 8192 ids, and the unused ones are thrown away in the vertex shader after their cost is paid. Give each leaf a
+   place in a table sorted by that hash, and only the first `share x 8192` are drawn. The picture does not change; the
+   stills must match.
+2. The coarse model for all but the nearest leaves (today 1 in 3 get the fine one).
+3. `renderScale` 0.5.
+4. Fewer leaves, last.
+
+#### 1.2 Brightness: the kick and the whirl (#598)
+
+The beat-light row's own arithmetic (`qa/beat-light.mjs`): the frame's mean L in linear light, read in the same task
+as the frame. 960x540, stepped time, 120 bpm, a kick on every beat (as the metronome gives), level 0.6. Bar 5,
+half a beat before it, and 8 bars for the fold. Beat on is the beat knob at its middle (gain 1); off is gain 0. The
+control is a second beat-on load.
+
+| | one-bar gap (L) | in display luma (Y′) | control | fold, 8 bars | step after a kick | range over the bar, beat on | mean, on / off |
+|---|---|---|---|---|---|---|---|
+| **the prototype** | **0.040** | 0.051 | 0.000003 | 0.042 | 0.0011 | 0.0071 | 0.172 / 0.133 |
+| no turn to the sun (34 → 0) | 0.008 | 0.009 | 0.000 | 0.008 | 0.0006 | 0.0088 | 0.140 / 0.133 |
+| turn at half (34 → 17) | 0.025 | 0.032 | 0.000 | 0.030 | 0.0005 | 0.0096 | 0.160 / 0.133 |
+| turn at a quarter (34 → 8.5) | 0.017 | 0.023 | 0.000 | 0.020 | 0.0007 | 0.0095 | 0.151 / 0.133 |
+| no lift from the ground by the kick | 0.040 | 0.051 | 0.000 | 0.042 | 0.0012 | 0.0076 | 0.173 / 0.133 |
+| no glow on the kick | 0.026 | 0.034 | 0.000 | 0.027 | 0.0001 | 0.0043 | 0.159 / 0.133 |
+
+The variants were changed in scratch copies only, to find the cause. The scene repeats exactly from load to load
+(control 0.000003), so the one-bar row stands.
+
+What it means: each kick turns some leaves' faces to the sun, and in this light a leaf facing the sun is brighter.
+The kicks come every beat, faster than the leaves turn back. So with the beat on, more leaves face the sun all the
+time, and the whole frame sits 0.04 higher. It is a level, not a pulse: no kick can be seen in the frame's mean. The
+glow on the kick adds about a third of the gap. Lifting leaves off the ground adds nothing.
+
+**The whirl**, from 16 beats of normal fall, against the same run with no whirl:
+
+| | peak rise of the mean (L) | when | in display luma | mean rise over its 8 s | fastest change |
+|---|---|---|---|---|---|
+| drop (`storm` 1 for 8 s, as the test page's bars 24 to 28) | 0.134 | 10.3 s after the drop began (2.3 s after the storm flag ended: the lifted leaves are still coming down) | 0.137 | 0.055 | 0.014 per 100 ms |
+| the whirl button (one press; it lasts 5.5 s) | 0.125 | 7.2 s after the press | 0.130 | – | – |
+
+**What it changes:**
+- The row is report-only (#598). The rule says the beat must not lift the whole frame. Your rule for this task says I
+  must not slow or dim anything to pass a gate. The brief offers "slow the turn" as a fix. These two disagree, so I
+  will **port the turn as it is (34)** and give you the numbers above. The choices are yours (section 9).
+- The whirl comes from the music's drop, not from the beat. It rises slowly (0.014 per 100 ms at most), so it should
+  pass the flash rows; `qa-ready` will say. The skill allows a whole-screen change only as a button the user presses.
+  The drop is neither a beat nor a button, so that is also yours to rule on (section 9).
+
+#### 1.3 The level, breakdown and drop on real tracks
+
+**How.** Four tracks from the music folder the other checks use, read in place and not copied. Each was played
+whole through the host (`scene.html?s=16-hodge-kaleidoscope&audio=file:…`, muted headless Chrome), and every frame's
+`__qa.energy` (level, sub, kick) and the clock's beats were recorded. Then each detector was run again in node on that
+recording. The prototype's own detector (`listen()` in its index.html) needs the raw spectrum, so it was run on the
+track's samples (ffmpeg at 48 kHz, its FFT of 2048, smoothing 0, bass bins 35 to 130 Hz).
+
+**The reference** (where the music's breakdown and drop really are) does not use any of the detectors. It is the
+40–150 Hz band of the track itself (ffmpeg), 1 s at a time. A breakdown is 8 s or more at least 12 dB under the
+track's 80th percentile. The drop is the second the bass comes back. I checked each against the 2 s timeline of that
+band.
+
+Times are seconds into the track. "g" is 47's 32-bar grid, which fires whatever the music does (on the metronome's
+bars here, not the track's). A flag that flickered at its threshold was merged across gaps under 1 s ("n pieces").
+
+| track | breakdown, drop (reference) | 51 follow() on the level: quiet / flood | 47 sectionStep | the prototype's detector: hang / whirl | follow() on the bass: quiet / flood |
+|---|---|---|---|---|---|
+| A, 524 s | 303–360, **361** | 295–336 (6 pieces) / **346** (15 s early) | none (only g) | 317–318 / none | 303–346 (20 pieces) / **361**, then 369, 376, 383 |
+| B, 318 s | 45–75, **75**; 151–165, **167**; 195–211, **212** | 46–60 (8 pieces), 151–166 / **71** (4 early), **178** (11 late); 212 missed | none (only g) | none / none | 45–75, 150–166, 195–212 / **75, 167, 212** |
+| C, 248 s | 46–76, **77**; 108–122, **124**; 156–199, **200** | 47–59 (14 pieces), 158–184 (22 pieces) / **74** (3 early), **186** (14 early); 124 missed | none (only g) | 52–60, 173–185 / **60** (17 early), **185** (15 early) | 46–77, 108–123, 156–200 / **77, 124, 200** |
+| D, 518 s | 157–187, **188**; 373–389, **390** | 158–172 (11 pieces), 361–389 / **173** (15 early), **390** | none (only g) | 162–172, 378–390 / **172** (16 early), **390** | 157–188 (8 pieces), 372–390 / **188, 390** |
+
+The host's level on music: p5 / p50 / p95 = 0.31 / 0.57 / 0.64 (A), 0.36 / 0.62 / 0.69 (B), 0.45 / 0.59 / 0.68 (C),
+0.01 / 0.55 / 0.64 (D).
+
+What it shows:
+- **The level is the wrong signal for the drop.** In a build the other instruments come back before the bass, so the
+  level rises and follow()'s flood fires 3 to 15 s early. Then the real drop is not a jump any more, and it is missed
+  twice. The quiet flag also flickers at its threshold of 0.12; it has no hysteresis.
+- **47's sectionStep** looks for a sudden jump of the level after a build. On these tracks the level rises over
+  seconds, so it never fires. Only its 32-bar grid does.
+- **The prototype's detector** finds nothing on two tracks. On the others its whirl comes about 16 s early: it fires
+  5 s after the bass goes thin, not when the bass comes back. It found one drop of the nine.
+- **follow() on the bass** (the host's `bands.sub` and `bands.kick`, the bass 47 already reads) finds every breakdown
+  as it starts and every drop within about 1 s. It has two faults: its quiet flickers at the threshold, and on A the
+  bass comes back in steps, so it fires three more times after the drop.
+
+**The rule I propose** (`plan-rule.mjs`), on 51's `follow()` code unchanged, with the bass as its input:
+- `hang` turns on after the bass's rel has been under 0.12 for 1 bar. It turns off when rel goes over 0.25.
+- No `hang` in silence (the level under follow's `SILENT`, 0.05). The brief says "with no music the leaves still
+  fall", and hang drops gravity to a tenth.
+- `storm` (the whirl) starts on follow()'s flood when there were at least 4 bars of hang in the last 16 bars, and at
+  most once every 16 bars. It lasts as the prototype's does (it eases in at 6/s and out at 1.1/s; the test page holds
+  it 4 bars).
+- Bars are counted on the host's clock.
+
+| track | hang | whirl | drops (reference) |
+|---|---|---|---|
+| A | 303–338, 363–369, 371–376 | **361** | 361 |
+| B | 45–75, 150–166, 195–212 | **75, 167, 212** | 75, 167, 212 |
+| C | 46–77, 108–123, 156–200 | **77, 124, 200** | 77, 124, 200 |
+| D | 157–177, 186–188, 345–351, 374–390 | **188, 390** | 188, 390 |
+
+That is 9 of 9 drops within 1 s and no extra whirl. The extra hangs are short (6 s at most), and they come where the
+bass really drops out for a moment (A after its drop, D at 345). **I chose the 0.25 and the "4 bars in the last 16"
+after looking at these four tracks**, so I tested the rule on two held-out tracks (section 1.4).
+
+**What it changes:** the scene reads one curve for all music: 51's `follow()` on the bass, with the rule above in the
+scene's maths, and the button for the whirl. I do not keep the prototype's detector or 47's sectionStep. The tests use
+a recorded fixture of the host's bands (metronome, and a made-up song like 51's), never a track.
+
+#### 1.4 Held-out tracks
+
+Two more tracks from the same folder, recorded and replayed the same way after the rule was fixed. Nothing was changed
+after seeing them.
+
+| track | breakdown, drop (reference) | the rule: hang | the rule: whirl | follow() on the level: flood | the prototype's detector |
+|---|---|---|---|---|---|
+| E, 336 s | 96–108, **109**; 264–288, **288** | 96–108, 264–288; short ones at 55–58, 116–120, 192–198, 204–210, 324–330, 337–340 | **109, 288**, and 211 | 109, 124, 198, 210, 282, 288, 321, 331 | none |
+| F, 243 s | 122–135, **136**; the outro fades out from 228 | 123–136, 228–238 (ends at silence) | **137** | 136 | none |
+
+3 of 3 drops within 1 s. The extra whirl on E at 211 comes after two 6 s bass cuts (192–198, 204–210), when the bass
+comes back: a real return of the bass, but a short break, not a breakdown. E also has six short hangs of 3 to 6 s,
+each where the bass really stops for a moment; the leaves would hang for those few seconds. If you find that too
+busy, the hang could wait 2 bars instead of 1; I would not change it before you have seen it move.
+
+### 2. The files and the order
+
+**A. A small PR first, with no scene in it** (it changes shared files, so it cannot go in the scene PR, #555):
+1. `qa/conduct-serve.mjs`: `ASSET_FILE` also takes `.jpg`, with a test beside #609's. Without this the scene cannot
+   load on the stage. The box's own server serves all of `experiments/`, so the box would never see the fault.
+2. `.claude/skills/webgl-scene/SKILL.md`: the one line the brief asks for, "never `pow(x, 2.)` with an x that can be
+   negative: undefined in GLSL, NaN on Apple's GPU; use `sq()`".
+3. One line at the top of `docs/CELLULAR_VIZ_BRIEF_LIDAR_LEAVES.md` and of `docs/CELLULAR_VIZ_BRIEF_BODIES_INPUT.md`
+   saying that 52's brief replaces them where they differ. The brief asks for these in "your first PR". They are
+   owner's briefs, so I would add only that line.
+
+**B. PR 1, the scene: new files only**, in this order, a commit for each step that works:
+1. `docs/scenes/52-falling-leaves.md`: the brief as it is, then the plan you OK, then "The scene as built" (habit 1).
+2. `tools/blender/52-leaves.py`, `52-forest.py`, `52-haze.py`: the prototype's scripts, each with a header (Blender
+   5.3.1; the haze needs numpy, OpenEXR and pillow; the commands). No outside model or photo.
+3. `experiments/assets/52/leaves.json` (62 KB), `leaves.jpg` (175 KB), `forest.jpg` (301 KB), and `assets.json`: how
+   each file was made, its size and its hash. The test checks that the files match it.
+4. `experiments/52-falling-leaves-math.mjs`: the prototype's maths file, its names kept (`CAM`, `camera`, `SUN`,
+   `knobs`, `STROKE`, `makeStrokes`, `rnd`), plus the gesture in, the section rule (`followBass`, `sectionsStep`), the
+   knob curves and the camera's crop.
+5. `experiments/52-falling-leaves.mjs`: the scene on the host. The prototype's shaders unchanged, apart from what
+   section 8 lists. 51's way of working: loading the files from the module, a black frame until they are ready,
+   programs linked in parallel, an answer after a dispose dropped, a failed load to the panic path, every GL object
+   recorded and freed, a failed init freeing what it made, resize by allocating then swapping. `MACROS`, `TRIGGERS`,
+   `CONTROLS`, `GESTURES`, `DETAIL`, `HOST`.
+6. `qa/runner/test/falling-leaves52.test.mjs`, and a fixture of the host's bands
+   (`qa/runner/test/fixtures/falling-leaves52-bands.json`: the metronome and a made-up song, recorded through the host).
+7. `qa/experiments/<PR>.json` (g1, g0, nobeat, both ends of every range; testSet since the user's word, 27 Dec), `experiments/stills/52-falling-leaves.jpg`,
+   and the strip.
+
+### 3. The controls, and what each end does
+
+The middle of every range is the prototype's look. Hardware knobs 1 to 4: beat, amount, push, colour.
+
+| range | 0 | 0.5 (as built) | 1 | knob |
+|---|---|---|---|---|
+| beat (beatGain) | no kick rings, no turn, no whirl from the music (the button still works) | gain 1 | gain 2 on the ring and the whirl | 1 |
+| amount (share of 8192) | 0.16: about 1,300 leaves | 0.62 | 1: all 8,192 | 2 |
+| push (label "wind strength"; the brief's `wind`, renamed, section 8) | x 0.25: a stroke barely moves the air, and the breeze moves the leaves less too, as in the prototype | x 1 | x 2.6 | 3 |
+| colour | the whole mix toward green (tint −1) | as built | toward red and brown (tint +1) | 4 |
+| breeze | 0: still air; only the leaves' own turbulence and the kicks | x 1 | x 2.6 | |
+| fall (gravity) | x 0.35: they float | x 1 | x 2.2: they drop | |
+| size | x 0.6 | x 1 | x 1.6 | |
+| light (the sun) | x 0.45: dusk | x 1 | x 1.7 | |
+| intensity (exposure) | 0.6 | 1 | 1.4 | |
+
+Buttons (`TRIGGERS`, actions): **whirl** (the prototype's `gust`: 5.5 s, lifts the pile) and **puff** (a click at a
+place chosen from the seed and the press count).
+
+DETAIL: `seed` (1), `renderScale` (0.8, the prototype page's), `windDemo` (false: the dev option below).
+
+### 4. The `wind` gesture: declared once, so PR 2 and PR 3 change nothing in the scene
+
+The host has no gestures yet (#514), and its `CONTROLS` check (`host/map.js`) accepts only range, choice, switch and
+action. PR 1 may not change the host. So the scene declares the gesture beside `CONTROLS`, as plain data, and takes
+events through one method:
+
+```js
+export const GESTURES = [{ name: 'wind', label: 'wind', ids: true, size: true }];   // data: readable without running the scene
+// on the scene object (the default export):
+gesture(name, ev)   // ev = { phase: 'start' | 'move' | 'end', x, y, id = 0, r = 1, t }
+                    // x, y 0..1 across the picture, 0, 0 top left; id: one stroke per id; r: 1 a hand, 2 a person;
+                    // t: the host's frame time in seconds. Returns false for a name it does not declare.
+```
+
+- That is the controls brief's gesture, with its two optional additions (`id` and `r`). A click is a start and an end
+  at one point: the scene makes a puff there if it lasted under 400 ms and moved under 1.2 % of the picture.
+- **What the scene keeps** (true for any source): only movement makes wind (slower than `STROKE.STILL`, nothing);
+  each move is spread over the time since the last one, so 10 readings a second push evenly; speed is capped at
+  `STROKE.MAX`; a start with no move or end for 0.7 s is dropped, as a guard (the host always sends the end).
+- **What moves to PR 3's bodies adapter**: the sensor's faults: noise under 0.7 m/s, a jump over 14 m/s (end the
+  gesture and start another), a gap over 0.35 s (end the gesture). In the prototype these are in `makeStrokes`
+  (`STROKE.JUMP`, `LOST` and the walker's `still`). The scene also keeps a jump guard, because a mouse that leaves
+  the picture and comes back jumps too.
+- **PR 2** reads `GESTURES` from the module (like `CONTROLS`), turns the monitor's mouse into those events (one move per
+  frame and id, an end for every start) and calls `scene.gesture()`. **PR 3** makes bodies into the same events. The
+  scene does not change in either.
+- **Until PR 2**, two things send gestures: the tests, through `gesture()` itself and `__qa`; and
+  `?windDemo=1`, a stroke through the air every 4 bars and one along the ground every 8, made by the scene's own
+  maths, so that you can see the wind move on the stage before PR 2.
+
+### 5. The tests (`qa/runner/test/falling-leaves52.test.mjs`)
+
+- **Strokes:** a gesture standing still with 3 cm of noise at 10 Hz makes no wind; a 10 Hz source gives as many
+  segments, and as long, as a 60 Hz one along the same path (an even push); a jump inside a gesture is refused; every
+  start ends (the guard drops it at 0.7 s); a click makes one puff; two ids make two strokes.
+- **The camera** against the numbers in `52-forest.py` (eye, target, lens, 16:9), and the crop for 4:3 and 21:9.
+- **No `pow(x, 2.)`** in any shader of this scene (the brief's item 5). Plus the run where `pow` is replaced in the
+  shaders' text by a version that gives NaN for a negative base: the leaves must still fall. That one needs a GPU, so
+  it is a headless check in the PR (named), and the node test checks the text.
+- **A NaN must not hide** (item 6): `HOST.qa` reads the leaves' state a few times, and the experiment file fails if
+  the mean speed of the leaves in the air is under 0.3 m/s (it is about 1 m/s at the middle settings).
+- **The section rule** on the fixture: the metronome gives no hang and no whirl; the made-up song gives hang in its
+  breakdown and one whirl at its drop; silence gives no hang; the whirl waits 16 bars before it can fire again.
+- **Clock jumps:** after a jump, no whirl left over and no kick ring from before it.
+- **Knobs:** every range's both ends reach the scene (the values the scene used, in `__qa`).
+- **Leaks:** init, dispose, init again: the same number of GL objects, and none left after dispose. Also after a failed
+  init and a failed load.
+- **The files** match `assets.json`.
+
+### 6. Stills and the strip
+
+The prototype's own frames (960x540, stepped, seed 1) were looked at beside the port's strip (not in the repo).
+has them on one page. Top row: falling; 8 frames after a kick; a stroke through the air (1 s, at the air's top speed);
+a stroke along the ground. Bottom row: still air (hang, 5 s); the whirl at 2 s; the whirl at 6 s; the frame of a kick.
+In PR 1 the port's strip shows the same moments, beside these, at the same settings.
+
+### 7. The look in five lines (the brief's, kept)
+
+Autumn forest at low sun, leaves lit from behind; each leaf on green to brown, a gold glow at upper left, cool
+violet-grey at right; one sun behind the scene, light through the leaf, veins dark, leaves on the ground at 0.42;
+kick: a ring of air from a new place each time, breakdown: still air and hanging leaves, drop: the pile whirls up;
+the kick moves air and turns leaves, nothing grows, no flash; with no music the leaves still fall.
+
+### 8. Where I disagree with the brief, or it with the repo
+
+1. **The pictures will not load on the stage** (above). The brief puts them in `experiments/assets/52/`, which the
+   stage serves only for `.glb` and `.json`. Fix: the small PR A. (The other way, wrapping the JPEGs in a `.json` as
+   base64, adds about 160 KB and is a trick.)
+2. **The brief's edits to shared files** (the skill's line, the two older briefs) cannot go in a scene PR (#555: new
+   files only). They go in PR A.
+3. **The breakdown and drop come from the bass, not the level.** Brief item 8 says to keep the prototype's detector
+   or 47's sectionStep. Neither works on real music (1.3). I propose 51's follow() on the bass bands, with the rule above.
+4. **Slowing the turn** (the brief's fix for the beat-light row) is forbidden by your rule for this task. I port it
+   as it is and leave the choice to you (section 9).
+5. **The range `wind` and the gesture `wind` would have the same name.** A set's `map` addresses both by name, so I
+   rename the range to `push` and label it "wind strength", as the prototype's slider is labelled. The gesture keeps
+   `wind`.
+6. **The gesture is declared in `GESTURES`, not `CONTROLS`**, because the host's check refuses a kind it does not know,
+   and PR 1 does not change the host. PR 2 can move it into `CONTROLS` with a `gesture` kind if it prefers. Then the
+   scene changes by one line of data, and its code not at all.
+7. **The sensor's limits** (brief: "move them into the bodies adapter"): the scene keeps the jump guard and the
+   still-gate as well, because the mouse needs them too. The adapter (PR 3) does the sensor's own work.
+8. **Two small changes to shaders, neither visible:** the final dither uses a `sin` hash (the skill says Hoskins'
+   hash, because `sin` differs between GPUs); and the noise `n3()` uses `sin`/`cos` as a smooth function, not as a
+   hash, so it stays. The stills must match to within the dither (1/255).
+9. **The picture is bright for this house.** Its mean is 0.17 of white in linear light, and it has no true black (the
+   forest fills the frame). The skill asks for true blacks so a second scene can be faded over it. The look is
+   approved, so I keep it. But the #88 light limiter and the light rows may notice it; `qa-ready` will say.
+10. The canvas in `tools/frame-time.mjs` was 1920x993 for the prototype page (the headless window's height), and
+    1920x1080 for the scene host (capture layout). On the port both are 1920x1080.
+
+### The user's answers (27 Dec)
+
+1. The kick's turn to the sun stays at 34; the beat-light row stays report-only, its numbers go in the pull request.
+2. The whirl stays, from the music's drop and from the button.
+3. The breakdown and drop rule: OK (51's `follow()` on the bass, with the rule above).
+4. PR A first, on its own, with no testSet (#640).
+5. The range is `push` ("wind strength").
+6. Test set: yes. The scene's files beyond `experiments/` (its assets, this page, its Blender scripts) go with it,
+   by the user's option a (#640 widens the runner's list).
+7. Added: the flight (wind, leaves, strokes, the gesture) is a module of its own, `experiments/52-leaf-flight.mjs`,
+   so that 53 Cyber Leaves imports it.
+
+### Not checked (step 1)
+
+- The box's GPU (its `qa-ready` measures it), the projector, the controller, a line input (`audio=line` uses the same
+  bands, not measured here), an hour-long run.
+- The detectors were run in node on recordings of the host, not live in the scene. The prototype's detector was run on
+  a copy of its arithmetic in node, not in its page.
+- The tracks' tempo: bars were counted on the metronome's 120 bpm, as the host's clock would count them without a tracker.
+- The other machine load: other sessions were running on this Mac (load average 4.4). All frame-time runs were still
+  at 60 fps.
+
+# The scene as built (PR 1, 27 Dec)
+
+## Files
+
+| file | what it is |
+|---|---|
+| `experiments/52-falling-leaves.mjs` | the scene on the host: the picture (the prototype's shaders), loading, the music, the buttons, the gesture, `__qa` |
+| `experiments/52-leaf-flight.mjs` | the flight, a module of its own: the wind, the leaves, the strokes, the gesture's events. 53 imports it |
+| `experiments/52-falling-leaves-math.mjs` | the camera, the knobs, the breakdown and the drop, where a kick or a puff lands, the dev option's stroke. No GL |
+| `experiments/assets/52/` | `leaves.json`, `leaves.jpg`, `forest.jpg` (the prototype's, unchanged; 0.54 MB in all) and `assets.json` describing them |
+| `tools/blender/52-leaves.py`, `52-forest.py`, `52-haze.py` | the scripts that made them, each with its command at the top |
+| `qa/runner/test/falling-leaves52.test.mjs` | the flight alone, the maths, the files, the scene's life (a WebGL2 stand-in) |
+| `qa/experiments/<PR>.json` | g1, g0, g3, nobeat and both ends of every range; the testSet entry |
+| `experiments/stills/52-falling-leaves.jpg` | the catalogue's still |
+
+The prototype (`prototype/52-falling-leaves/`) stays on its branch.
+
+## The flight's interface (for 53)
+
+52 uses the flight only through this; a test drives it alone.
+
+- `createFlight(gl, tune?)`: compiles (in parallel where the driver can), makes the state and the wind. It throws, having
+  freed what it made, when the device cannot. `tune` holds what a variant may set differently, `FLIGHT`'s numbers:
+  the wind's grid (`WX`, `WH`), the pressure steps, gravity, the kick's turn to the sun (`TURN`), how many leaves fly
+  close (`NEAR`), the kick ring's speed, width, decay and life. They are written into the shaders.
+- `.linked(par)`, then `.step({ dt, t, cam, sun, share, push, fall, breeze, level, hang, storm, lift, kicks, segs })`
+  once a frame. `.tex` (`A`, `B`, `C`, `D`, `wind`) holds what to draw from. `.reset()`. `.read()` reads the state back
+  (for tests and the motion check). `.live`. `.dispose()`.
+- `makeGestures()`: `.event(ev, cam)` takes the gesture's `{ phase, x, y, id, r, t }` and returns `{ puff }` for a
+  click; `.take(dt, now)` gives the segments for `step`.
+- `motionOf(read())`: the leaves in the air, their mean speed, and a NaN if there is one.
+- `COMMON`, `TW`, `TH`, `MAX`: the hash and turn helpers and the state's layout, for a scene's own leaf shader.
+
+## What the port changed, and why
+
+- **The final dither's hash** is Hoskins', not `fract(sin(...))` (the skill). It is a ±0.5/255 dither, not a visible change.
+- **The host's opacity** is multiplied in at the end, as in every hosted scene.
+- **The music** is the host's: 51's `follow()` on the level (how much the air moves) and on the bass (the breakdown
+  and the drop, by the rule in the plan, `SECTION`). The prototype's own detector found 1 drop of 9.
+- **A jump of the beat clock** (camera-kit's `cameraClock`) leaves no kick ring and no whirl from the music.
+- **No-beat mode:** the clock's kicks are weighted by the beat weight, and the audio's own low onsets give the rest.
+- **The beat gain** is capped at 2 (the brief); the host's knob reaches 3.
+- **Loading:** the module fetches the files and decodes the pictures flipped. The screen is black until the programs
+  have linked and the files are in. An answer that comes after a dispose is dropped. A failed load or link throws from
+  every frame (the panic path). Every GL object is recorded and freed. A resize makes the new targets first.
+- **The gesture** `wind` (`GESTURES`, `gesture(name, ev)`), as the plan declares it. Until the host has gestures
+  (#514, PR 2), the tests and `?windDemo=1` send it.
+
+## Measured on the port (this Mac, an M3 Pro; headless Chrome muted; metronome clock)
+
+- **Frame time**, `tools/frame-time.mjs --size 1920x1080`: 60.0 fps, p50 16.70 ms, p95 16.80 ms, alone and beside
+  16 Hodge, two runs each. In all, 1 frame of about 7,200 was over 17.5 ms.
+- **Beat light** (`tools/beat-light.mjs`, report-only): one-bar gap 0.042 (Y′ 0.054) at beat 3.67, control 0.000,
+  folded 0.050, kick step +0.001, mean L on / off 0.162 / 0.125, beat-on range 0.010. The prototype gave 0.040, so
+  the port is the same look. Most of the gap is the kick's turn to the sun (34), which the user kept on 27 Dec.
+- **The motion check** on the page after 8 s: 1205 to 1640 leaves flying at the defaults, g0, g3 and nobeat; 420 at
+  amount 0; mean speed about 1 m/s; no NaN on Apple's GPU.
+- **The strip** (`tools/scene-strip.mjs`): every range at both ends reaches the picture. The whirl and the puff are
+  not on the strip (buttons).
