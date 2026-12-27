@@ -313,7 +313,12 @@ test('48 spin integration (review 1 #612): turning spin or lift late in a set ch
   advance(10, { lift: 1, spin: 1 }, 0);
   assert.deepEqual(prevSnap.tiers, pausedBefore.tiers);
   assert.deepEqual(prevSnap.sats, pausedBefore.sats);
-  assert.equal(prevSnap.az, pausedBefore.az);
+  // the camera runs on its own beats (#622 stage 2: camera-kit's cameraClock), whose tempo follows the clock's over
+  // TEMPO_EASE: at a pause it coasts to rest (every frame's step under 0.01 rad, checked in advance) and then stays
+  advance(600, { lift: 1, spin: 1 }, 0);
+  const restAz = prevSnap.az;
+  advance(10, { lift: 1, spin: 1 }, 0);
+  assert.ok(Math.abs(prevSnap.az - restAz) < 1e-4, `the camera at rest 10 s into a pause (moved ${prevSnap.az - restAz} rad in 10 frames)`);
 });
 
 test('48 review 1 picks (#612): kick drives ratchet & nod (0 without kicks or at g0), motes fade at top/bottom wrap, lift1 & g0/g1 gates hold', () => {
@@ -528,7 +533,10 @@ test('48 conventions & experiment file: vendored three r187 only, seeded, CONTRO
   assert.match(head, /output colour space is SRGBColorSpace/);
   assert.match(head, /ACESFilmicToneMapping/);
   assert.match(SCENE, /#include <tonemapping_fragment>[\s\S]*#include <colorspace_fragment>/);
-  assert.match(SCENE, /\/ 255\.0/, 'dithered');
+  // dithered with the kit's DITHER (#636); 48's hash12 is its own: the kit's HASH12 is the same function on one line
+  assert.equal(SCENE.split('${DITHER}').length - 1, 1, 'dithered, with the kit\'s DITHER');
+  assert.match(SCENE, /\bDITHER\b[^}]*\} from '\.\/host\/three-kit\.js'/, 'DITHER from the kit');
+  assert.equal(SCENE.split('float hash12(').length - 1, 1, 'one hash12');
 
   assert.equal(checkControls(CONTROLS), null);
   for (const m of MACROS) assert.equal(m.default, 0.5, `${m.name} middle is 0.5`);

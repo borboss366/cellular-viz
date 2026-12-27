@@ -17,10 +17,24 @@
 //       qa/experiments/<PR>.json               its own QA file
 //       qa/runner/test/*.test.mjs              the scene's own tests
 //       experiments/stills/<s>.jpg             the scene's still for the catalogue (its own name only)
+//     and, since 27 Dec (the user's option a, docs/TEAMS.md "The test set"), with NN the scene's own number and
+//     NN-name its module's name:
+//       experiments/assets/NN/<file>.glb|json|jpg|webp   its models and pictures (one folder deep)
+//       docs/scenes/NN-name.md                         its brief and page
+//       tools/blender/NN-*.py                          the Blender scripts that made its files
+//       tools/blender/NN-<name>/<file>                 or a folder of them (44's, 47's), one level, text files only
+//     only when NN is no other scene's number on main: no experiments/NN-*.mjs|html, assets/NN/ or tools/blender/NN-*
+//     there, counting every file of main's, even one the PR adds too (numberTaken; asked for any of these three)
+//   - every file it adds is a plain file in git (mode 100644 or 100755): no symlink, no gitlink (a submodule)
+//   - its files in experiments/assets/ and tools/blender/ are within the sizes (docs/BLENDER_FILES.md, the user
+//     27 Dec): at most SIZE.FILE a file and SIZE.SCENE all together, read from the tested commit in git (ls-tree),
+//     never from an asset's .json; a size that cannot be read refuses. Over them, the user decides. The same check on
+//     a PR number, for a merge by the head: node qa/runner/test-set.mjs check-size <PR>; it counts toward the
+//     scene's SIZE.SCENE the files of its number already in the commit too (a follow-up PR to a scene on main)
 //     The catalogue of scenes (experiments/scenes.json) is not in git since #555: it is made where it is needed, so a
 //     scene PR never touches it, and a PR that adds or changes it is not a scene PR
 // So it never touches set.json, test-set.json, a file that exists (shared code, the conductor, the clock, slot/set,
-// beatd, the runner, the docs, another scene, a test): a change to an existing scene merges by hand.
+// beatd, the runner, other docs, another scene, a test): a change to an existing scene merges by hand.
 //
 //   node qa/runner/test-set.mjs check <pr> <files.tsv> <root> <set.json>
 //        files.tsv: "<status>\t<path>" per line (GitHub's pull files); root: the PR's checkout
@@ -39,12 +53,42 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { spawnSync } from 'node:child_process';
 
 const require = createRequire(import.meta.url);
 export const DAYS = 7;
-const SCENE_FILE = /^experiments\/\d\d-[A-Za-z0-9._-]+\.(?:html|mjs|js|json)$/;
-const TEST_FILE = /^qa\/runner\/test\/[A-Za-z0-9._-]+\.test\.mjs$/;
+// a name starts with a letter or digit (after NN-) and holds no '..' (review 2 of #640: in every list, not only the new one)
+const SCENE_FILE_RE = /^experiments\/\d\d-[A-Za-z0-9][A-Za-z0-9._-]*\.(?:html|mjs|js|json)$/, TEST_FILE_RE = /^qa\/runner\/test\/[A-Za-z0-9][A-Za-z0-9._-]*\.test\.mjs$/;
+const SCENE_FILE = { test: p => SCENE_FILE_RE.test(p) && !p.includes('..') }, TEST_FILE = { test: p => TEST_FILE_RE.test(p) && !p.includes('..') };
+/** a TSV of "status<TAB>path" lines (GitHub's PR files, as test-pr.sh and check-size write them) -> [{ status, path }] */
+export const parseFiles = text => String(text).split('\n').filter(Boolean).map(l => { const [status, ...p] = l.split('\t'); return { status, path: p.join('\t') }; });
+/** a plain file in git: a blob of mode 100644 or 100755 (not a symlink 120000, not a gitlink 160000) */
+export const PLAIN = new Set(['100644', '100755']);
 const STILL = /^experiments\/stills\/(\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*)\.jpg$/;
+// a scene's own files outside experiments/ (27 Dec, option a): NN its number, name its module's name (NN-name). A name
+// starts with a letter or digit and holds no '..' (review 1 of #640)
+const OWN_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const ownName = x => OWN_FILE.test(x) && !x.includes('..');
+export function sceneOwnFile(p, name) {
+  if (!HOST_NAME.test(String(name || ''))) return false;
+  const nn = name.slice(0, 2), parts = String(p).split('/');
+  if (parts.some(x => x === '' || x === '.' || x.includes('..'))) return false;
+  const rest = (x, re) => x.startsWith(`${nn}-`) && ownName(x.slice(3)) && re.test(x);
+  if (parts.length === 4 && parts[0] === 'experiments' && parts[1] === 'assets' && parts[2] === nn) return ownName(parts[3]) && /\.(?:glb|json|jpg|webp)$/.test(parts[3]);
+  if (parts.length === 3 && parts[0] === 'docs' && parts[1] === 'scenes') return parts[2] === `${name}.md`;
+  // a script, or a folder of them (44's, 47's); a node helper goes in the folder (the user, 27 Dec: not flat)
+  if (parts.length === 3 && parts[0] === 'tools' && parts[1] === 'blender') return rest(parts[2], /\.py$/);
+  if (parts.length === 4 && parts[0] === 'tools' && parts[1] === 'blender') return rest(parts[2], HOST_NAME) && ownName(parts[3]) && /\.(?:py|mjs|js|sh|html|json|md|txt)$/.test(parts[3]);
+  return false;
+}
+/** NN's place is taken on main: a scene of that number (experiments/NN-*.mjs|html), its assets or its Blender files.
+ *  mainFiles: main's paths (all of them count, even one the PR adds too: a stale branch re-adding them, review 2 of
+ *  #640). null mainFiles: unknown, so taken */
+export function numberTaken(nn, mainFiles) {
+  if (!Array.isArray(mainFiles)) return 'main\'s files did not read';
+  const hit = mainFiles.find(f => (new RegExp(`^experiments/${nn}-[^/]+\\.(?:mjs|html)$`).test(f) || f.startsWith(`experiments/assets/${nn}/`) || f.startsWith(`tools/blender/${nn}-`)));
+  return hit ? `${hit} is on main` : null;
+}
 const NAMED = /experiments\/([A-Za-z0-9][A-Za-z0-9._-]*\.(?:html|mjs|js|json))/g;
 const SIBLING = /['"`](?:\.\/)?([A-Za-z0-9][A-Za-z0-9._-]*\.(?:html|mjs|js|json))['"`]/g;
 
@@ -67,9 +111,69 @@ export function namedFiles(text) {
 export const HOST_PAGE = 'scene.html';
 export const sceneKey = s => (s && s.page === HOST_PAGE && s.query && typeof s.query.s === 'string' ? `${HOST_PAGE}:s=${s.query.s}` : s && s.page);
 // the scene host's own name rule (experiments/host/options.js SCENE_NAME): NN-name, lower case, no path
-const HOST_NAME = /^\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const HOST_NAME = /^\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-export function classify({ pr, files, set, qaJson, validate }) {
+// the sizes (docs/BLENDER_FILES.md, #638: "6 MB a file and 12 MB a scene"); MB read as 10^6 bytes, the stricter way
+export const SIZE = { FILE: 6e6, SCENE: 12e6 };
+const SIZED = p => p.startsWith('experiments/assets/') || p.startsWith('tools/blender/');
+// MB rounded up, so a file one byte over reads as over; the bytes beside it in a reason
+export const mb = n => (Math.ceil(n / 1e4) / 100).toFixed(2);
+/** the files a size counts for: every one the PR does not remove, under experiments/assets/ and tools/blender/ (review 2:
+ *  check-size also sizes a changed or renamed asset; classify refuses those anyway) */
+export const sizedFiles = files => files.filter(f => f && f.status !== 'removed' && SIZED(f.path)).map(f => f.path);
+/**
+ * The size check. files: [{ status, path }]; sizes: { path: bytes } (or a Map) from the commit in git.
+ * -> { ok, rows: [{ path, size }], total, reasons }; a size that is missing or not a whole number refuses
+ */
+export function sizeCheck(files, sizes, others = []) {
+  const get = p => (sizes instanceof Map ? sizes.get(p) : sizes && Object.prototype.hasOwnProperty.call(sizes, p) ? sizes[p] : undefined);
+  const rows = [], reasons = [];
+  let total = 0, unread = false;
+  for (const p of sizedFiles(files)) {
+    const n = get(p);
+    if (!Number.isSafeInteger(n) || n < 0) { rows.push({ path: p, size: null }); unread = true; reasons.push(`${p}: its size could not be read from git, so the user decides`); continue; }
+    rows.push({ path: p, size: n }); total += n;
+    if (n > SIZE.FILE) reasons.push(`${p}: ${mb(n)} MB (${n} bytes), over the ${mb(SIZE.FILE)} MB a file (docs/BLENDER_FILES.md): the user decides`);
+  }
+  // the scene's files the PR does not touch (already on main): they count toward the scene, not as the PR's files
+  for (const p of others) {
+    const n = get(p);
+    if (!Number.isSafeInteger(n) || n < 0) { rows.push({ path: p, size: null, kept: true }); unread = true; reasons.push(`${p}: its size could not be read from git, so the user decides`); continue; }
+    rows.push({ path: p, size: n, kept: true }); total += n;
+  }
+  if (!unread && total > SIZE.SCENE) reasons.push(`the scene's files in experiments/assets/ and tools/blender/: ${mb(total)} MB (${total} bytes) together, over the ${mb(SIZE.SCENE)} MB a scene (docs/BLENDER_FILES.md): the user decides`);
+  return { ok: !reasons.length, rows, total, reasons };
+}
+/** paths at rev, from git ls-tree -r -l --full-tree: path -> { mode, size } (size null for a gitlink). null when git
+ *  fails: the caller refuses (fail closed, review 2 of #640) */
+export function gitTree(root, rev, paths) {
+  const out = new Map();
+  if (!paths.length) return out;
+  const r = spawnSync('git', ['-C', root, 'ls-tree', '-r', '-l', '-z', '--full-tree', rev, '--', ...paths], { encoding: 'utf8', maxBuffer: 64 << 20 });
+  if (r.status !== 0 || typeof r.stdout !== 'string') return null;
+  for (const rec of r.stdout.split('\0')) {
+    const m = /^(\d+) (?:blob|commit) [0-9a-f]+ +(\d+|-)\t(.+)$/s.exec(rec);
+    if (m) out.set(m[3], { mode: m[1], size: m[2] === '-' ? null : Number(m[2]) });
+  }
+  return out;
+}
+/** the sizes of the plain files in a tree (a symlink or gitlink has none, so it is "not read" and refuses) */
+export function sizesOf(tree) {
+  const out = new Map();
+  for (const [p, e] of tree || []) if (PLAIN.has(e.mode)) out.set(p, e.size);
+  return out;
+}
+export const gitSizes = (root, rev, paths) => sizesOf(gitTree(root, rev, paths));
+// the numbers (NN) of the sized files a PR touches, and the other files of those numbers in a commit's tree (review 3
+// of #640: 3 MB added to a scene holding 10 MB on main is 13 MB, over the 12 MB a scene)
+const NUMBER = p => (/^experiments\/assets\/(\d\d)\//.exec(p) || /^tools\/blender\/(\d\d)-/.exec(p) || [])[1];
+export function sceneOthers(treePaths, files) {
+  const mine = new Set(files.map(f => f && f.path)), nns = new Set(sizedFiles(files).map(NUMBER).filter(Boolean));
+  return [...treePaths].filter(p => SIZED(p) && nns.has(NUMBER(p)) && !mine.has(p)).sort();
+}
+export const SCENE_DIRS = ['experiments/assets', 'tools/blender'];
+
+export function classify({ pr, files, set, qaJson, validate, sizes, mainFiles, modes }) {
   // the opt-in first: a pull request that does not ask for the test set gets one short line, not a list of its files
   if (!qaJson || !qaJson.testSet || typeof qaJson.testSet !== 'object') {
     return { ok: false, reasons: [`not a test-set PR (no "testSet" in qa/experiments/${pr}.json)`] };
@@ -82,8 +186,25 @@ export function classify({ pr, files, set, qaJson, validate }) {
     if (status !== 'added') { reasons.push(`${p}: ${status} (the test set takes new files only; a change merges by hand)`); continue; }
     const still = STILL.exec(p);
     if (still) { if (still[1] !== sceneName) reasons.push(`${p}: a still of another scene`); continue; }
-    if (!SCENE_FILE.test(p) && p !== own && !TEST_FILE.test(p)) reasons.push(`${p}: not a scene file`);
+    if (!SCENE_FILE.test(p) && p !== own && !TEST_FILE.test(p) && !sceneOwnFile(p, sceneName)) reasons.push(`${p}: not a scene file`);
   }
+  // every added file a plain blob at the tested commit (modes: path -> git mode); a symlink, a gitlink or a mode not
+  // read refuses (review 2 of #640: fail closed)
+  const modeOf = p => (modes instanceof Map ? modes.get(p) : modes && Object.prototype.hasOwnProperty.call(modes, p) ? modes[p] : undefined);
+  for (const { status, path: p } of files) {
+    if (status !== 'added') continue;
+    const m = modeOf(p);
+    if (!PLAIN.has(m)) reasons.push(`${p}: ${m === '120000' ? 'a symlink' : m === '160000' ? 'a gitlink (a submodule)' : m === undefined ? 'its mode could not be read from git' : `mode ${m}`} (the test set takes plain files only)`);
+  }
+  // assets, the page and Blender files under NN only when NN is this scene's alone (review 1 of #640: 44-fake into 44's
+  // folders; review 3: its docs/scenes/44-fake.md too)
+  const placed = files.filter(f => f.status === 'added' && sceneOwnFile(f.path, sceneName));
+  if (placed.length) {
+    const why = numberTaken(String(sceneName).slice(0, 2), mainFiles);
+    if (why) reasons.push(`${placed[0].path}: number ${String(sceneName).slice(0, 2)} belongs to another scene (${why}); its assets, page and Blender files merge by hand`);
+  }
+  // the sizes: from the tested commit (test-pr.sh's check reads them with gitSizes); none given refuses a sized file
+  for (const r of sizeCheck(files, sizes).reasons) reasons.push(r);
   const ts = qaJson.testSet;
   const entry = { name: ts.name, page: ts.page };
   if (ts.query !== undefined) entry.query = ts.query;
@@ -131,12 +252,20 @@ export function staleScenes(testSet, today, days = DAYS) {
 }
 
 /** which of paths are still named by another file (others: { path: text }, the files outside paths) */
-export function stillNamed(paths, others) {
-  return paths.map(p => {
-    const base = path.posix.basename(p);
-    const by = p.startsWith('experiments/') ? Object.keys(others).find(o => namedFiles(others[o]).has(base)) : undefined;
-    return by ? { path: p, keep: true, by } : { path: p, keep: false };
-  });
+export function stillNamed(paths, others, own = {}) {
+  // a scene's model or picture (experiments/assets/NN/...) is kept when another file names its path (53 loading 52's);
+  // and a file kept for that names what it loads in turn (own: the texts of paths), until nothing more is kept
+  const names = (text, p) => p.startsWith('experiments/assets/') ? String(text).includes(p.slice('experiments/'.length)) : p.startsWith('experiments/') && namedFiles(text).has(path.posix.basename(p));
+  const by = {};
+  for (let more = true; more;) {
+    more = false;
+    for (const p of paths) {
+      if (by[p]) continue;
+      const o = Object.keys(others).find(k => names(others[k], p)) || paths.find(k => k !== p && by[k] && own[k] !== undefined && names(own[k], p));
+      if (o) { by[p] = o; more = true; }
+    }
+  }
+  return paths.map(p => (by[p] ? { path: p, keep: true, by: by[p] } : { path: p, keep: false }));
 }
 
 /**
@@ -185,11 +314,50 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   };
   if (cmd === 'check') {
     const [pr, tsv, root, setFile] = a;
-    const files = fs.readFileSync(tsv, 'utf8').split('\n').filter(Boolean).map(l => { const [status, ...p] = l.split('\t'); return { status, path: p.join('\t') }; });
+    const files = parseFiles(fs.readFileSync(tsv, 'utf8'));
     const set = readJson(setFile);
     if (!set) { console.log('no\tmain\'s set.json did not read'); process.exit(0); }
-    const r = classify({ pr: Number(pr), files, set, qaJson: readJson(path.join(root, 'qa/experiments', `${pr}.json`)), validate: s => SetLib.validate(s) });
+    // the checkout is the tested commit (test-pr.sh: checkout --detach "$SHA"): sizes and symlinks come from its HEAD;
+    // main's files from origin/main, which test-pr.sh fetches just before
+    // one read of the tree: modes for every added file, sizes from the same (null when git failed: all refuse)
+    const tree = gitTree(root, 'HEAD', files.filter(f => f.status !== 'removed').map(f => f.path));
+    const sizes = sizesOf(tree), modes = new Map([...(tree || [])].map(([p, e]) => [p, e.mode]));
+    const ls = spawnSync('git', ['-C', root, 'ls-tree', '-r', '--name-only', '-z', 'origin/main', '--', 'experiments', 'tools/blender'], { encoding: 'utf8', maxBuffer: 64 << 20 });
+    const mainFiles = ls.status === 0 ? ls.stdout.split('\0').filter(Boolean) : null;
+    const r = classify({ pr: Number(pr), files, set, qaJson: readJson(path.join(root, 'qa/experiments', `${pr}.json`)), validate: s => SetLib.validate(s), sizes, mainFiles, modes });
     console.log(r.ok ? `yes\t${JSON.stringify(r.entry)}` : `no\t${r.reasons.slice(0, 5).join('; ')}${r.reasons.length > 5 ? `; and ${r.reasons.length - 5} more` : ''}`);
+  } else if (cmd === 'check-size') {
+    // node qa/runner/test-set.mjs check-size <PR>   (in a clone of the repo; gh signed in)
+    //   reads the PR's files and head commit from GitHub, fetches pull/<PR>/head, and the sizes from that commit;
+    //   prints each file, its size, the scene's total and PASS or the reasons. Exit 0 PASS, 1 refused, 2 not read.
+    //   --files <tsv> --rev <commit>: the same on a list (status<TAB>path a line) and a commit here, no GitHub
+    const opt = k => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : undefined; };
+    const pr = a[0], repo = process.env.TEST_SET_REPO || 'borboss366/cellular-viz', root = process.cwd();
+    let files, rev = opt('--rev');
+    const sh = (c, args) => spawnSync(c, args, { encoding: 'utf8', maxBuffer: 64 << 20 });
+    if (opt('--files')) {
+      try { files = parseFiles(fs.readFileSync(opt('--files'), 'utf8')); }
+      catch { console.log('check-size: the file list did not read'); process.exit(2); }
+    } else {
+      if (!/^\d+$/.test(String(pr || ''))) { console.error('usage: test-set.mjs check-size <PR> [--files <tsv> --rev <commit>]'); process.exit(2); }
+      const head = sh('gh', ['api', `repos/${repo}/pulls/${pr}`, '--jq', '.head.sha']), list = sh('gh', ['api', '--paginate', `repos/${repo}/pulls/${pr}/files?per_page=100`, '--jq', '.[] | [.status, .filename] | @tsv']);
+      if (head.status !== 0 || list.status !== 0 || !/^[0-9a-f]{40}$/.test(head.stdout.trim())) { console.log(`check-size #${pr}: the PR did not read from GitHub, so the user decides`); process.exit(2); }
+      rev = head.stdout.trim();
+      files = parseFiles(list.stdout);
+      if (sh('git', ['cat-file', '-e', `${rev}^{commit}`]).status !== 0 && sh('git', ['fetch', '-q', 'origin', `+pull/${pr}/head:refs/remotes/origin/pr/${pr}`]).status !== 0) {
+        console.log(`check-size #${pr}: pull/${pr}/head did not fetch, so the user decides`); process.exit(2);
+      }
+    }
+    if (!rev) { console.error('check-size: --files needs --rev'); process.exit(2); }
+    // one read of the commit's scene folders: the PR's files and the rest of its scene's (review 3 of #640)
+    const tree = gitTree(root, rev, [...new Set([...SCENE_DIRS, ...sizedFiles(files)])]);
+    const r = sizeCheck(files, sizesOf(tree), sceneOthers(tree ? tree.keys() : [], files));
+    console.log(`check-size${pr && /^\d+$/.test(pr) ? ` #${pr}` : ''} at ${rev.slice(0, 8)} (at most ${mb(SIZE.FILE)} MB a file, ${mb(SIZE.SCENE)} MB a scene):`);
+    for (const x of r.rows) console.log(`  ${x.size === null ? '      ?' : mb(x.size).padStart(7)} MB  ${x.path}${x.kept ? '  (the scene\'s, not in the PR)' : ''}`);
+    const kept = r.rows.filter(x => x.kept).length, n = r.rows.length;
+    console.log(`  ${mb(r.total).padStart(7)} MB  together (${n} file${n === 1 ? '' : 's'}${kept ? `, ${kept} of them already in the scene` : ''})`);
+    if (r.ok) console.log('PASS'); else { for (const x of r.reasons) console.log(`REFUSED: ${x}`); }
+    process.exit(r.ok ? 0 : 1);
   } else if (cmd === 'qa') {
     // node qa/runner/test-set.mjs qa <sha> <comments.json>  ->  "yes\t<why>" or "no\t<why>" (exit 0 both)
     // comments.json: one JSON object per line ({ body }), as gh api --paginate --jq '... | tojson' writes them
@@ -231,9 +399,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         try { others[p] = fs.readFileSync(path.join(root, p), 'utf8'); } catch { /* a folder */ }
       }
     }
-    for (const r of stillNamed(paths, others)) console.log(r.keep ? `keep\t${r.path}\t${r.by}` : `remove\t${r.path}`);
+    const own = {};
+    for (const p of paths) { try { own[p] = fs.readFileSync(path.join(root, p), 'utf8'); } catch { /* gone */ } }
+    for (const r of stillNamed(paths, others, own)) console.log(r.keep ? `keep\t${r.path}\t${r.by}` : `remove\t${r.path}`);
   } else {
-    console.error('usage: test-set.mjs check <pr> <files.tsv> <root> <set.json> | add <test-set.json> <entry> [<pr> <day>] | stale <test-set.json> <day> [<days>] | remove <test-set.json> <page>... | stills <root> <key>... | unused <root> <path>...');
+    console.error('usage: test-set.mjs check <pr> <files.tsv> <root> <set.json> | check-size <pr> [--files <tsv> --rev <commit>] | add <test-set.json> <entry> [<pr> <day>] | stale <test-set.json> <day> [<days>] | remove <test-set.json> <page>... | stills <root> <key>... | unused <root> <path>...');
     process.exit(2);
   }
 }

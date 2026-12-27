@@ -99,7 +99,7 @@ def coat():
     cream = n.op('MAXIMUM', n.op('MAXIMUM', belly, n.op('MULTIPLY', muzzle, in_head)), chin)
     ruff = n.op('MAXIMUM', near(obj('cheek_r'), 0.3), near(obj('cheek_l'), 0.3))
     ruff = n.op('MULTIPLY', step(ruff, 0.25, 0.04), n.maprange(hz, 0.02, -0.04))
-    # the spots over the eyes: up 0.07 (the user, 28 Dec: "let them move up") so the 1.5x eyes no longer reach them
+    # the spots over the eyes: up 0.07 (the user, 27 Dec: "let them move up") so the 1.5x eyes no longer reach them
     over_eye = n.op('MULTIPLY', n.op('MULTIPLY', n.maprange(hz, 0.19, 0.22), n.maprange(hz, 0.29, 0.26)), n.op('MULTIPLY', n.maprange(hf, 0.18, 0.24), n.maprange(hs, 0.08, 0.12)))
     white = n.op('MAXIMUM', ruff, n.op('MULTIPLY', over_eye, in_head))
     # the ears: black at the back, a white spot in the middle of each

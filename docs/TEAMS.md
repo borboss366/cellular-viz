@@ -13,10 +13,14 @@ other team", it is the builders' job now.
 
 ## The one rule that makes it safe
 
+(One kind of pull request skips the box's run: "A docs-only pull
+request", below. The user still merges it.)
+
 **Every pull request gets the box's QA run before it is merged,
 whoever wrote it.** Nobody merges their own work; the user merges.
-The one exception is the test set, below: the runner's script merges
-a passing new scene, never an agent.
+Two exceptions: the test set, below, where the runner's script merges
+a passing new scene; and a scene pull request that meets every point of
+"When the head merges a scene itself" in `docs/AGENT_MAC_BUILDERS.md`.
 
 ## Who writes what
 
@@ -41,14 +45,13 @@ a passing new scene, never an agent.
 
 ## The test set: the one case that merges by itself (29 Nov)
 
-Nobody merges their own work, with one exception the user asked for:
-a pull request that only adds a **new scene outside the show set**
+At the user's wish, a pull request that only adds a **new scene outside the show set**
 is merged by the box after its PASS, and listed in
 `experiments/test-set.json` (#358). The rules that keep it safe:
 
 - The box decides with its own copy of the classifier, never the
   pull request's. A pull request that touches the show set, a shared
-  file, the conductor, the clock, `beatd`, the runner or the docs is
+  file, the conductor, the clock, `beatd`, the runner or other docs is
   never merged this way.
 - FAIL never merges. `PASS (n flaky: ...)` does.
 - **The test set is not the show.** The show's slots read `set.json`.
@@ -65,6 +68,28 @@ is merged by the box after its PASS, and listed in
   request the user merges. The repo keeps what was kept.
 - A scene is still built from the skill, with its five lines of the
   look in the pull request. Volume does not replace that.
+
+**A scene's own files beyond `experiments/` (the user, 27 Dec, option a).**
+A test-set pull request may also add, under the scene's own number NN
+and name: its models and pictures in `experiments/assets/NN/` (`.glb`,
+`.json`, `.jpg`, `.webp`), its page `docs/scenes/NN-name.md`, and the
+Blender scripts that made its files, `tools/blender/NN-*.py` or a
+folder `tools/blender/NN-<name>/` (a node helper goes in the folder).
+Only when NN is no other
+scene's number on main (no scene, assets or Blender files of that
+number), and only plain files (no symlink, no submodule). New files only, as for the rest; any
+other doc or tool still merges by hand. The 7-day removal takes them
+with the scene, unless another scene loads an asset by its path (or
+loads a file that does).
+Within the sizes of `docs/BLENDER_FILES.md` (the user, 27 Dec): at
+most 6 MB a file and 12 MB a scene across its files in
+`experiments/assets/` and `tools/blender/`, read from the tested
+commit in git; a file over, a total over, or a size that cannot be read
+and the user decides. The same check for a merge by the head, on a PR
+number: `node qa/runner/test-set.mjs check-size <PR>` (prints each file,
+its size, the total, and PASS or the reason; exit code non-zero when it
+refuses). It counts the scene's files already on main toward the 12 MB
+too, so a later PR that adds to a scene is held to the scene's total.
 
 ## Branches and pull requests
 
@@ -83,11 +108,24 @@ Three layers. A pull request needs every layer that applies to it.
    before every pull request. They keep plain failures out of the
    box's queue. They are not a gate.
 2. **The box: the gate for everything.** The full run. Nothing merges
-   without it, from either team.
+   without it, from either team, except a docs-only pull request
+   (below).
 3. **The Mac: the gate for what only a Mac can show.** The tracker
    libraries, audio devices and `beatd` on macOS cannot be tested on
    the box. A pull request that touches `beatd/` or a tracker plug-in
    needs the Mac run as well as the box's.
+
+**A docs-only pull request** (the user, 27 Dec) changes only `.md`
+files. It skips the box: no `runner-test` label, and `ready-to-merge`
+does not wait for a run. The exception is one that changes, moves or
+deletes a page the box's tests read. That one gets the run:
+- `docs/BOX.md`, `docs/AGENT_MAC_BUILDERS.md`,
+  `docs/BEAT_RELAY_PROTOCOL.md`, `docs/BEAT_RELAY_DELAY.md`
+- `qa/CONDUCTOR_GUIDE.md`, `qa/CLOCK_CORPUS.md`,
+  `qa/runner/README.md`, `qa/experiments/README.md`
+- `.claude/skills/webgl-scene/SKILL.md`
+
+A pull request that makes a test read another `.md` file adds it here.
 
 **The Mac run** is one fixed script, `beatd/test-mac.sh` (Mac
 builders, to be written):

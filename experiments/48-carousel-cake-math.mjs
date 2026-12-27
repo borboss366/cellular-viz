@@ -13,6 +13,7 @@
 //   spin      0 poised cathedral stillness    · 0.5 music-box waltz    · 1 whirling carousel with trailing flames
 //   colour    0 moonlit jade & silverberry    · 0.5 midnight amber/teal · 1 hearthside saffron & crimson ember
 //   intensity 0 intimate low-key (0.65x)      · 0.5 normal (1.0x)      · 1 radiant showcase (1.35x)
+import { cameraClock, turnByBeats, orbitEye, Y_UP, PULL } from './host/camera-kit.js';
 
 export const clamp01 = x => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0);
 export const clampN = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
@@ -125,6 +126,10 @@ export const intensityOf = (m = 0.5) => 0.65 + 0.70 * clamp01(m ?? 0.5);
 
 // ---------------------------------------------------------------- beat terms, fade, comfort & no-beat energy
 export const GLIDE_S = 0.28;
+// the camera's vertical field of view (degrees) on a wide window
+export const FOV = 31;
+// the time constant (s) of the camera's ease onto the tiers' lift after a jump of the clock
+export const CAM_OPEN_EASE = 0.8;
 export const FADE_IN_S = 1.2;
 export const fadeInOf = s => clamp01(s / FADE_IN_S) ** (1 / 2.4);
 
@@ -179,6 +184,8 @@ export function ratchetStepOf(s) {
 // Framing adapts smoothly to `open` so both the turned bronze pedestal stem and the tallest crown flames stay inside 16:9.
 // `b` is absolute beats so the steady azimuth turn is continuous across every 64-beat section boundary (no cut at beat 64),
 // and `spinBeats` is the integrated spin phase (∫ spin db) so turning the spin knob changes speed, never position.
+// The stepper passes the camera's own beats (camera-kit's cameraClock, #622), never the beat clock's: a jump of the
+// clock then moves neither the sway nor the turn.
 export function camAt(b, open = 0, spin = 1, spinBeats = spin * b) {
   const cb = cycleBeat(b);
   const swayAz = 0.22 * Math.sin(2 * Math.PI * cb / BEATS) + 0.08 * Math.sin(4 * Math.PI * cb / BEATS);
@@ -190,9 +197,8 @@ export function camAt(b, open = 0, spin = 1, spinBeats = spin * b) {
   const steady = 0.45 * (2 * Math.PI * spinBeats / BEATS);
   return [swayAz + steady, el, dist, ty];
 }
-export function eyeOf([az, el, dist, ty]) {
-  return [dist * Math.cos(el) * Math.sin(az), ty + dist * Math.sin(el), dist * Math.cos(el) * Math.cos(az)];
-}
+// the eye round the cake's axis at height ty (camera-kit's orbitEye, y up: heading 0 looks from +z, turning toward +x)
+export const eyeOf = ([az, el, dist, ty]) => orbitEye([0, ty, 0], az, el, dist, Y_UP);
 
 // ---------------------------------------------------------------- pure frame state at beat b
 // Beat-phase waves (accordion bounce, squash, 4-beat crown candle-flame relay) are C1-continuous across every beat,
@@ -403,6 +409,7 @@ export function createStepper() {
     kicks: 0, kicksFromEnergy: 0, chimes: 0, sparks: 0, acts: {},
     liftPeak: 0, bouncePeak: 0, nodPeak: 0, squashMin: 1, flamePeak: 0, maxMove: 0, maxMoveAt: null, prevY: null,
     pending: [],
+    camClk: null, camSpin: null, camOwnOpen: null, camOpenR: 0, camOpenV: 0, camJumps: 0,
   };
 
   function reset(seed = st.seed) {
@@ -414,6 +421,7 @@ export function createStepper() {
     st.openS = null; st.spinS = null; st.spinBeats = null; st.satBeats = null;
     st.bounceS = null; st.nodS = null; st.ratchetS = null; st.flameS = null;
     st.prevY = null; st.pending = [];
+    st.camClk = null; st.camSpin = null; st.camOwnOpen = null; st.camOpenR = 0; st.camOpenV = 0;
   }
 
   // slot 1: 'chime' (flame & tier wave), slot 2: 'sparks' (gold spark burst)
@@ -537,7 +545,28 @@ export function createStepper() {
     }
     st.prevY = curY;
 
-    const cam = camAt(b, open, st.spinS, st.spinBeats);
+    // The camera (#622 stage 2): on its own beats (camera-kit's cameraClock), with its own turn advanced by them. The
+    // tiers, candles and kicks stay on the beat clock: their own jump rule (dB outside 0..4) let a phase fix of up to 4
+    // beats forward through, and the camera's turn and sway moved with it. The camera's beats are pulled back onto the
+    // clock's (PULL, 1 s; the user, #622, 27 Dec), its first tempo the host's once the clock moves: a jump is spread
+    // over seconds, the host's uneven first frames are made good, a clock paused from the start keeps it still, and on a
+    // steady clock they are the clock's beats exactly, so the path is today's.
+    // The lift it frames for is the tiers' (openAt with the same glide) taken at its own beats, plus what the tiers' open
+    // differs from that, followed critically damped over CAM_OPEN_EASE: after a jump the eye eases onto the tiers as they
+    // are, from rest. Once the camera's beats are the clock's and the two agree, it is the tiers' open itself
+    const clk = cameraClock(st.camClk, b, dt, { pull: PULL, tempo: tempo / 60 }); st.camClk = clk;
+    if (clk.jump) st.camJumps++;
+    st.camSpin = st.camSpin === null ? st.spinS * clk.cb : turnByBeats(st.camSpin, clk.dC, st.spinS, false);   // dC never jumps: nothing to hold
+    const ownTarget = openAt(cycleBeat(clk.cb), ctl.lift ?? 0.5);
+    st.camOwnOpen = st.camOwnOpen === null ? ownTarget : st.camOwnOpen + (ownTarget - st.camOwnOpen) * glide;
+    {   // the exact step of r'' = w^2 (x - r) - 2w r' for x held over the frame, so 60 and 120 Hz agree
+      const x = open - st.camOwnOpen, w0 = 1 / CAM_OPEN_EASE, e = Math.exp(-w0 * dt), r0 = st.camOpenR - x, v0 = st.camOpenV, c = v0 + w0 * r0;
+      st.camOpenR = x + (r0 + c * dt) * e; st.camOpenV = (v0 - w0 * c * dt) * e;
+    }
+    if (clk.cb === b && Math.abs(open - st.camOwnOpen) < 1e-9 && Math.abs(st.camOpenR) < 1e-9 && Math.abs(st.camOpenV) < 1e-9) {
+      st.camOwnOpen = open; st.camOpenR = st.camOpenV = 0;
+    }
+    const cam = camAt(clk.cb, st.camOwnOpen + st.camOpenR, st.spinS, st.camSpin);
     cam[0] += st.azOffset;
     const eye = eyeOf(cam);
     const rim = BT.rim * (w * st.kickEnv + (1 - w) * eEnv);
@@ -547,6 +576,8 @@ export function createStepper() {
     st.prevBeats = b;
 
     return {
+      // camera: its clock this frame (the beats it ran on, whether the clock jumped into it, the jumps so far)
+      camera: { beats: clk.cb, jump: clk.jump, jumps: st.camJumps },
       cb, S, cam, rim, ratchetAngle, nodX, nodZ, pal, fadeIn, sparks, sparkAge,
       metrics: {
         act: st.act, phase: S.act, w, open: S.open, lift: liftVal, spin: spinTarget,

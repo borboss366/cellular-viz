@@ -89,3 +89,7 @@ Merged in #591 (24 Dec). In progress: the rider becomes a honey badger on a rock
 - 25 Dec, the honey badger (#601), from Mac videos of the trick and the glide: "both are good. approved". State: look approved; the PR waits for its review and the box.
 - 25 Dec: "make the honey badger with the rocket a bit bigger and make him do some actions, wave the paw to the camera, shake paws, jam a bit". State: in progress in #601.
 - 25 Dec, after the new videos: "he waves paws too fast. Make it 3 times slower". State: in progress in #601.
+- 25 Dec: "the frequency of waving (between two waves in one waving session) is too much": one full back-and-forth per bar (4 beats). State: in progress in #601.
+- 25 Dec, the newest wave (one back-and-forth per bar), from the Mac video: "this one is fine. Let's keep it". State: look approved; #601 waits for its review and the box.
+- 26 Dec, #601's head in frame (round 5) and the 0.231 light at the default camera: accepted; #601 merged 26 Dec.
+- 26 Dec, the Blender badger (#609, #626 stage 1), from the third stills set: it reads as a brown bear; the band should be a cold light grey at the cap (#b4b0a6), crown to tail, the fur black; at 60 px the code-built rider reads better, so every change is judged on the 60 px view from behind first; head flatter, ears smaller; pose crouched low, gripping, tail back; the hull paler and plainer at a distance. One more stage 1 round before stage 2. State: in progress in #626.

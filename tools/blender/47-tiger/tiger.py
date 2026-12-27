@@ -44,7 +44,7 @@ HEAD = [
     ('ear_l', (-0.18, 0.36, -0.24), (0.07, 0.11, 0.11)),
 ]
 EYE = (0.27, 0.08, 0.15)     # the right eye's centre (head frame), before it is put on the surface
-EYE_R = 0.058 * 1.5   # the user, 28 Dec: "make the new tiger eyes bigger" (1.5x); the inset below and the iris and pupil
+EYE_R = 0.058 * 1.5   # the user, 27 Dec: "make the new tiger eyes bigger" (1.5x); the inset below and the iris and pupil
                       # (angles on the sphere, stripes.py) scale with it, so the lid, iris, pupil and highlight grow together
 NOSE = (0.57, -0.01, 0.0)
 CHEEKS = [(-0.18, -0.2, 0.36), (-0.18, -0.2, -0.36)]    # where the ruff's tufts grow (head frame)

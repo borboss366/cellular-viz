@@ -1,6 +1,6 @@
 # Resolume setup on the Mac (16-17 Nov)
 
-The MVP runbook (docs/MVP_RUNBOOK.md) run on the show Mac, guided by Claude Code per docs/RESOLUME_MAC_BRIEF.md.
+The MVP runbook (docs/done/MVP_RUNBOOK.md) run on the show Mac, guided by Claude Code per docs/done/RESOLUME_MAC_BRIEF.md.
 
 ## Summary
 - Gates: phase 0 PASS (2 FAILs deferred to the phases that fix them), 1 PASS, 2 PASS (flip judged by eye), 3 PASS,
@@ -12,7 +12,7 @@ The MVP runbook (docs/MVP_RUNBOOK.md) run on the show Mac, guided by Claude Code
 - Open: the Chrome occlusion pause (below), the mac-check LCXL3 name, the runbook's DistroAV filter name, the delay
   and the conductor log (not taken yet).
 
-Brief: docs/RESOLUME_MAC_BRIEF.md (main 88c277b). Runbook: docs/MVP_RUNBOOK.md.
+Brief: docs/done/RESOLUME_MAC_BRIEF.md (main 88c277b). Runbook: docs/done/MVP_RUNBOOK.md.
 
 ## Versions
 - Mac: Apple M3 Pro, macOS 14.3 (23D56)

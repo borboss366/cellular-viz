@@ -41,14 +41,22 @@ in `docs/`. The box tests everything you write.
 **Repo hygiene**
 - Specs live in `docs/`, readable from the repo alone. No "see issue
   comment" as the only source.
-- No run files, images or logs added to main (a scene's still is the
-  exception).
+- No run files, images or logs added to main. The exceptions: a
+  scene's still, and the files a scene loads at run time, in
+  `experiments/assets/<scene>/` and within the sizes in
+  `docs/BLENDER_FILES.md`. Anything else, or anything larger, needs
+  the user's word.
+- Blender scripts, bakes, `.blend` files and bought packs: where each
+  goes is in `docs/BLENDER_FILES.md`.
 - No track names, track file names or the user's logs in the repo.
 - Plain commit messages: what changed and why, the run that showed it.
 
 **Talking to the user**
 - Short, plain sentences. Lead with the result. One question at a
   time, only when the answer changes what you do next.
+- In a work stretch, questions do not go to him one by one: they are
+  collected on one decision page, and leftovers become issues
+  (`docs/WORK_STRETCH.md`; on trial for 47 and 52 since 27 Dec).
 
 ## This Mac is also the show machine
 
@@ -58,6 +66,12 @@ in `docs/`. The box tests everything you write.
   `pin-set.sh` or `start-show.sh` for real; their tests use temp
   folders (`CV_SHOWS`). Port 8790 is the show's: serve a working copy
   on 8791 or higher (`conduct-serve` refuses 8790 without a pin).
+  **One exception** (the user, 27 Dec): `qa/runner/scene-merge-check.mjs`
+  may read `~/cv-shows/sets`, read-only, given through `CONDUCTOR_SETS`,
+  to answer whether a scene is in a named set; it prints yes or no and,
+  on a no, the set's name. Nothing else reads that folder. Later
+  (option c): the stage's server writes a list of the scenes in the
+  named sets where builders may read it, and the script reads only that.
 - One git worktree per worker. Two workers never share a folder.
 - Do not build while the user is in a session with the show helper or
   playing a set. He says when; without his word, ask.
@@ -394,7 +408,8 @@ A loaded ollama model holds the GPU; that is his to stop.
 - Before the pull request: `node --test qa/runner/test/*.test.mjs`
   and the tests of your own folder. Green here is not the gate; the
   box's run is. Ask the user to queue it.
-- You never merge. You touch the box only as "Working on the box"
+- You never merge, except a scene pull request under "When the head
+  merges a scene itself" below. You touch the box only as "Working on the box"
   allows; never its services or its data
   folder.
 - What only this Mac can show (a real audio device, timing against
@@ -413,6 +428,41 @@ A loaded ollama model holds the GPU; that is his to stop.
     When a scene merges by hand instead, the head adds its line
     afterwards in a small pull request of its own (#518 is the same
     gap).
+
+## When the head merges a scene itself (the user, 27 Dec)
+
+The head may merge a scene's pull request without asking when **all**
+of these hold on its current head commit:
+
+1. **It is a scene pull request by its files.** It touches only the
+   scene's own: its modules in `experiments/`, its
+   `experiments/assets/<NN>/`, its page in `docs/scenes/`, its
+   `tools/blender/<NN>-*`, its still, its QA file and its tests. One
+   shared file and it goes to the user.
+2. **It changes nothing in the show.** No edit to `set.json` or a named
+   set, and no change to a scene that is already in a set.
+3. **The three reviews are done** ("The independent review" above), and
+   the user has decided any findings of the third. If a review is
+   missing, it goes to the user.
+4. **The box passed on that commit, with no flash notice.** A flash
+   notice counts as a hold: the user looks first.
+5. **There is no `hold`** and no question to the user open.
+6. **The user has seen the look.** He approved the prototype, and the
+   pull request shows stills of the scene beside it.
+7. **The baked files are within the sizes** in `docs/BLENDER_FILES.md`
+   (6 MB a file, 12 MB a scene). Anything made with a bought or
+   downloaded pack also has a note in its `.json` that names the pack
+   and what its licence allows.
+
+Everything else goes to the user: the runner, shared files, briefs and
+other docs, anything over the sizes, and any case in doubt.
+
+**It starts when a script checks it.** The head that wants to merge does
+not judge points 1, 2, 4 and 7 itself: a script does, on the pull
+request's number. Until that script is on main and the user has seen it
+work once, he merges by hand. The head then merges pinned to the commit
+the box tested (`PUT pulls/<N>/merge` with `sha`) and tells the user in
+one line what went in.
 
 ## Steered from a phone (herdr-core)
 

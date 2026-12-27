@@ -19,16 +19,16 @@ import * as S41 from '../../../experiments/41-antelope-run.mjs';
 import { bootHost, checkAdapter, ADAPTERS } from '../../../experiments/scene-host.js';
 import { checkControls } from '../../../experiments/host/map.js';
 import { loadTiger, freeTiger, countsOf, texturesOf } from '../../../experiments/47-tiger-leaves-glb.mjs';
+import { partsOf, makePlaceholder, PARTS } from '../../../experiments/47-tiger-placeholder.mjs';
 import { Scene, WebGLRenderer, PerspectiveCamera, MeshStandardMaterial, Texture, DataTexture } from '../../../experiments/vendor/three.module.js';
 import { trackGL, compileGuard } from '../../../experiments/host/three-kit.js';
 import { GLTFLoader } from '../../../experiments/vendor/GLTFLoader.js';
 import { BUDGET } from '../../../tools/blender/47-tiger/turntable.mjs';
-
 const require = createRequire(import.meta.url);
 const RealClock = require('../../../experiments/clock.js');
 const RealAudioIn = require('../../../experiments/audio-in.js');
 const read = f => fs.readFileSync(new URL(`../../../experiments/${f}`, import.meta.url), 'utf8');
-const SCENE = read('47-tiger-leaves.mjs'), MATH = read('47-tiger-leaves-math.mjs');
+const SCENE = read('47-tiger-leaves.mjs'), MATH = read('47-tiger-leaves-math.mjs'), PLACEHOLDER = read('47-tiger-placeholder.mjs');
 const tick = () => new Promise(r => setTimeout(r, 15));
 
 // a stand-in WebGL2 context good enough for three's WebGLRenderer (cake42.test.mjs's, copied): it answers the
@@ -399,14 +399,15 @@ test('47 failures: an incomplete target falls back to 8 bits or fails init clean
   assert.equal(sd.qa.compiled, false, 'a disposed scene stays not ready'); clean(d.gl, d.live, 'disposed in flight');
 });
 test('47 conventions: clock time, seeded, three vendored, nothing fetched, the host owns the loop; the manifest and CONTROLS', () => {
-  for (const [name, src] of [['scene', SCENE], ['maths', MATH]]) {
+  for (const [name, src] of [['scene', SCENE], ['maths', MATH], ['placeholder', PLACEHOLDER]]) {
     assert.ok(!/Math\.random\(/.test(src), `${name}: no Math.random`); assert.ok(!/Date\.now\(/.test(src), `${name}: no Date.now`);
     assert.ok(!/fetch\(|XMLHttpRequest|https?:\/\/|TextureLoader|\.png|\.jpg/.test(src), `${name}: nothing downloaded`);
   }
   assert.ok(!/performance\.now/.test(MATH));
   assert.ok(!/setAnimationLoop|requestAnimationFrame/.test(SCENE)); assert.ok(!/\.style\b/.test(SCENE) && /R3\.setSize\(w, h, false\)/.test(SCENE));
   assert.match(SCENE, /new WebGLRenderer\(\{ canvas: gl\.canvas, context: gl/);
-  assert.deepEqual([...SCENE.matchAll(/from '([^']+)'/g)].map(x => x[1]).sort(), ['./47-tiger-leaves-math.mjs', './host/three-kit.js', './vendor/three.module.js']);   // the kit: #554
+  assert.deepEqual([...SCENE.matchAll(/from '([^']+)'/g)].map(x => x[1]).sort(), ['./47-tiger-leaves-math.mjs', './47-tiger-placeholder.mjs', './host/three-kit.js', './vendor/three.module.js']);   // the kit: #554; the placeholder test (#609)
+  assert.deepEqual([...PLACEHOLDER.matchAll(/from '([^']+)'/g)].map(x => x[1]).sort(), ['./47-tiger-leaves-math.mjs', './host/three-kit.js', './vendor/three.module.js']);   // on the kit (#635): its compileGuard
   assert.deepEqual([...MATH.matchAll(/from '([^']+)'/g)], [], 'the maths imports nothing (41\'s pieces are copied)');
   assert.equal(S.THREE_REVISION, '187'); assert.match(SCENE.slice(0, 1200), /three\.js r187/);
   assert.match(SCENE.slice(0, SCENE.indexOf('import {')), /output colour space/);
@@ -476,6 +477,130 @@ test('47 host: scene.html?s=47-tiger-leaves starts through bootHost with its own
   assert.equal(h.win.__qa.tiger.part, 1); assert.ok(h.win.__qa.tiger.heroX !== null, 'the held look shows the tiger');
   assert.equal(h.win.__qa.tiger.sway, 0); assert.equal(h.win.__qa.beat.g, 0);
   h.host.dispose();
+});
+
+// the placeholder test (#609): the switch's parsing, and the parts at the budget's size (built in node: no GL call)
+test('47 placeholder: ?placeholder= parsing; 299,570 triangles in 12 draws; the shadow map only when asked, off again on dispose', () => {
+  assert.equal(partsOf(null), null); assert.equal(partsOf(''), null); assert.equal(partsOf('nope'), null);
+  assert.deepEqual(partsOf('all'), PARTS); assert.deepEqual(partsOf('skin,nope,shadow'), ['skin', 'shadow']);
+  const scene = new Scene(), renderer = { shadowMap: { enabled: false } };
+  const ph = makePlaceholder(partsOf('all'), { scene, renderer });
+  assert.equal(ph.counts.triangles, 0, 'nothing made until build() or warm()'); assert.equal(renderer.shadowMap.enabled, false);
+  ph.build();
+  assert.equal(60 * 1500 + 186 * 400 + 45056 + 90112 + 2, 299570, 'leaves front and deep, tiger, trunks, backdrop card');
+  assert.equal(ph.counts.triangles, 299570); assert.equal(ph.counts.draws, 12); assert.equal(renderer.shadowMap.enabled, true);
+  ph.update(1.5); ph.dispose();
+  assert.equal(renderer.shadowMap.enabled, false); assert.equal(scene.children.length, 0);
+  const noShadow = makePlaceholder(partsOf('leaves,skin,set,backdrop'), { scene, renderer }); noShadow.build();
+  assert.equal(noShadow.counts.triangles, 299570); assert.equal(renderer.shadowMap.enabled, false);
+  noShadow.dispose();
+});
+test('47 placeholder through the scene: ?placeholder=all warms, then draws at the budget, frees every GL object on dispose', async () => {
+  const { gl, live, sc } = await started();
+  run(sc, 2); assert.equal(sc.qa.view.placeholder, undefined, 'off: no placeholder key in the view');
+  const ctl = { qa: { placeholder: ['leaves', 'skin', 'set', 'shadow', 'backdrop'] } };
+  await quiet(async () => { for (let i = 0; i < 80 && !(sc.qa.view.placeholder && sc.qa.view.placeholder.ready); i++) { run(sc, 1, { ctl }); await tick(); } });
+  run(sc, 3, { ctl });
+  const v = sc.qa.view.placeholder;
+  assert.equal(v.ready, true, 'warmed');
+  assert.equal(v.triangles, 299570); assert.equal(v.draws, 12); assert.deepEqual(v.parts, ['leaves', 'skin', 'set', 'shadow', 'backdrop']);
+  assert.ok(sc.qa.view.calls > 12, `the parts drawn (${sc.qa.view.calls} calls)`);
+  await quiet(async () => { sc.dispose(); await tick(); });
+  clean(gl, live, 'after the placeholder');
+  assert.equal(sc.qa.glLive, 0);
+});
+test('47 placeholder, review 1 guarded: parts once and a new list; single-sided two-shell leaves; the seed moves the leaves', () => {
+  assert.deepEqual(partsOf('leaves,leaves,skin'), ['leaves', 'skin']); assert.notEqual(partsOf('all'), PARTS); assert.deepEqual(partsOf('all'), PARTS);
+  const leavesOf = seed => {
+    const scene = new Scene(), ph = makePlaceholder(['leaves'], { scene, renderer: { shadowMap: { enabled: false } }, seed }); ph.build();
+    const ims = scene.getObjectByName('placeholder').children.filter(o => o.isInstancedMesh);
+    return { ph, ims, m: Array.from(ims[0].instanceMatrix.array) };
+  };
+  const a = leavesOf(1), b = leavesOf(2);
+  assert.equal(a.ims.length, 2);
+  for (const im of a.ims) {
+    assert.equal(im.material.side, 0, 'FrontSide: single-sided (the skill, 1a)');
+    const nz = im.geometry.attributes.normal.array, half = nz.length / 2;
+    assert.ok(nz[2] === 1 && nz[half + 2] === -1, 'the front shell faces +z, the back -z');
+    assert.equal(im.geometry.morphAttributes.position.length, 4);
+  }
+  assert.notDeepEqual(a.m, b.m, 'seed 2 places the leaves elsewhere than seed 1');
+  assert.deepEqual(leavesOf(1).m, a.m, 'the same seed, the same places');
+  a.ph.dispose(); b.ph.dispose();
+});
+
+// #639's box run: built on its first drawn frame, the placeholder held the clock up 375 ms (a late click). Now it is
+// made in small tasks while the picture stays black. Its first shown frame must make no more GL work than 47's own
+// first shown frame does (47's final quad sends its buffers then): no compile, no texture storage, no mipmaps, and no
+// more buffer data or new GL objects than 47 alone. Snapshot before each frame, so the first shown one is the one
+// judged (review 4); with the warm's hidden frame taken out, this fails (the shadow map's programs and target)
+const HEAVY = ['compileShader', 'linkProgram', 'texStorage2D', 'texImage2D', 'texStorage3D', 'texImage3D', 'generateMipmap', 'renderbufferStorage', 'bufferData'];
+const drawsOf = calls => (calls.drawElements || 0) + (calls.drawArrays || 0) + (calls.drawElementsInstanced || 0) + (calls.drawArraysInstanced || 0);
+// the frames until the first shown one (the view says so after the frame), each frame's GL work beside it
+async function firstShown(sc, calls, live, ctl, shown) {
+  const snap = () => ({ ...Object.fromEntries(HEAVY.map(k => [k, calls[k] || 0])), live: live.size, draws: drawsOf(calls) });
+  const delta = (x, y) => Object.fromEntries(Object.keys(x).map(k => [k, y[k] - x[k]]));
+  let frames = 0, drawnWhileWaiting = 0, first = null;
+  await quiet(async () => {
+    for (let i = 0; i < 160 && !first; i++) {
+      const s0 = snap(); run(sc, 1, { ctl }); frames++;
+      const d = delta(s0, snap());
+      if (shown()) first = d; else drawnWhileWaiting += d.draws;   // ready flips between frames (a task), never inside one
+      await tick();
+    }
+  });
+  return { frames, drawnWhileWaiting, first };
+}
+test('47 placeholder, the load hitch (#639): warmed in tasks while black; its first shown frame makes no more GL work than 47 alone', async () => {
+  const base = await started();   // started() stops on the last black frame: the next one is 47's first shown frame
+  const b = await firstShown(base.sc, base.calls, base.live, {}, () => true);
+  await quiet(async () => { base.sc.dispose(); await tick(); });
+  const { gl, live, calls, sc } = await started();
+  const ctl = { qa: { placeholder: ['leaves', 'skin', 'set', 'shadow', 'backdrop'] } };
+  const r = await firstShown(sc, calls, live, ctl, () => !!(sc.qa.view.placeholder && sc.qa.view.placeholder.ready));
+  const v = sc.qa.view.placeholder;
+  assert.ok(r.first, `warmed within ${r.frames} frames`);
+  assert.equal(r.drawnWhileWaiting, 0, 'black while it warms: no frame draws anything (the hidden frame is drawn in a task, not a frame)');
+  assert.ok(r.first.draws >= 12 + b.first.draws, `the parts drawn on the first shown frame (${r.first.draws} draws, 47 alone ${b.first.draws})`);
+  for (const k of ['compileShader', 'linkProgram', 'texStorage2D', 'texImage2D', 'texStorage3D', 'texImage3D', 'generateMipmap', 'renderbufferStorage'])
+    assert.equal(r.first[k], 0, `the first shown frame: no ${k} (47 alone: ${b.first[k]})`);
+  // 47's own scene sends its buffers on its first drawn frame; with the placeholder that frame was the hidden one
+  assert.ok(r.first.bufferData <= b.first.bufferData, `buffer data on the first shown frame: ${r.first.bufferData}, 47 alone ${b.first.bufferData}`);
+  assert.ok(r.first.live <= b.first.live, `new GL objects on the first shown frame: ${r.first.live}, 47 alone ${b.first.live}`);
+  assert.deepEqual(v.warm.steps.slice(-6), ['compile', 'upload backdrop', 'upload morphs', 'upload morphs', 'upload bones', 'hidden frame'], 'the compile, the uploads, then the hidden frame, each its own task');
+  const h0 = Object.fromEntries(HEAVY.map(k => [k, calls[k] || 0])), l0 = live.size;
+  run(sc, 30, { ctl });
+  assert.deepEqual(Object.fromEntries(HEAVY.map(k => [k, (calls[k] || 0) - h0[k]])), Object.fromEntries(HEAVY.map(k => [k, 0])), 'and none on the 30 frames after');
+  assert.equal(live.size, l0);
+  await quiet(async () => { sc.dispose(); await tick(); });
+  clean(gl, live, 'after the placeholder');
+});
+// review 4: in r187 the bone and morph textures were not uploaded in their own tasks (a Skeleton has no isSkeleton; a
+// morph texture at version 0 is skipped by initTexture), so all three landed in the hidden frame. Each upload task
+// must allocate its texture's storage itself, and the hidden frame only the shadow map's
+test('47 placeholder, the warm in r187: the backdrop, each morph texture and the bone texture upload in their own tasks', async () => {
+  const F = fakeGL([960, 540]), tracked = trackGL(F.gl);
+  const R = new WebGLRenderer({ canvas: F.canvas, context: F.gl }), scene = new Scene(), cam = new PerspectiveCamera(40, 16 / 9, 0.1, 100);
+  const ph = makePlaceholder(PARTS, { scene, renderer: R });
+  const per = [], storage = () => (F.calls.texStorage2D || 0) + (F.calls.texImage2D || 0);
+  let last = storage(), name = null;
+  const task = next => { if (name !== null) per.push([name, storage() - last]); last = storage(); name = next; return new Promise(r => setTimeout(r, 0)); };
+  await quiet(() => ph.warm({ camera: cam, target: () => null, task }));
+  per.push([name, storage() - last]);
+  assert.equal(ph.ready, true);
+  const of = n => per.filter(([k]) => k === n).map(([, c]) => c);
+  assert.deepEqual(of('upload backdrop'), [1], 'the backdrop: its storage in its task');
+  assert.deepEqual(of('upload morphs'), [1, 1], 'each leaf mesh\'s morph texture in its task');
+  assert.deepEqual(of('upload bones'), [1], 'the bone texture in its task');
+  assert.ok(of('hidden frame')[0] <= 2, `the hidden frame: the shadow map's target at most, its two textures (${of('hidden frame')[0]})`);
+  ph.dispose(); R.dispose(); tracked.release();
+});
+test('47 placeholder, the load hitch: a dispose while it warms stops the warm; nothing is left', async () => {
+  const { gl, live, sc } = await started();
+  const ctl = { qa: { placeholder: ['leaves', 'skin', 'backdrop'] } };
+  await quiet(async () => { run(sc, 1, { ctl }); await tick(); await tick(); sc.dispose(); for (let i = 0; i < 30; i++) await tick(); });
+  clean(gl, live, 'disposed mid-warm');
+  assert.equal(sc.qa.glLive, 0);
 });
 
 // ---------------------------------------------------------------- stage 2a: the tiger's loader (#609)
@@ -602,5 +727,4 @@ test('47 tiger glb (2a): tiger.json within the budget, when the file is in this 
   for (const t of J.textures) assert.ok(Math.max(...t.size) <= BUDGET.texturePx, t.name);
   assert.deepEqual(J.materials, ['tiger']); assert.deepEqual(J.emissiveFactor, [0.78, 0.78, 0.78]);
   assert.ok(J.attributes.includes('TANGENT'), 'tangents written: the normal map read in the space it was baked in (review 1)');
-  assert.equal(J.doubleSided, false, 'single-sided (the webgl-scene skill, 1a; review 1)');
-});
+  assert.equal(J.doubleSided, false, 'single-sided (the webgl-scene skill, 1a; review 1)');});
