@@ -18,8 +18,9 @@ request", below. The user still merges it.)
 
 **Every pull request gets the box's QA run before it is merged,
 whoever wrote it.** Nobody merges their own work; the user merges.
-The one exception is the test set, below: the runner's script merges
-a passing new scene, never an agent.
+Two exceptions: the test set, below, where the runner's script merges
+a passing new scene; and a scene pull request that meets every point of
+"When the head merges a scene itself" in `docs/AGENT_MAC_BUILDERS.md`.
 
 ## Who writes what
 
@@ -44,8 +45,7 @@ a passing new scene, never an agent.
 
 ## The test set: the one case that merges by itself (29 Nov)
 
-Nobody merges their own work, with one exception the user asked for:
-a pull request that only adds a **new scene outside the show set**
+At the user's wish, a pull request that only adds a **new scene outside the show set**
 is merged by the box after its PASS, and listed in
 `experiments/test-set.json` (#358). The rules that keep it safe:
 
