@@ -23,21 +23,177 @@
  "blender": "5.3.1",
  "bones": 0,
  "byteParts": {
-  "images": 701339,
-  "json": 9016,
-  "meshes": 2397293
+  "images": 701348,
+  "json": 9524,
+  "meshes": 2441060
  },
- "bytes": 3107676,
+ "bytes": 3151960,
  "doubleSided": false,
- "emissiveFactor": [
-  0,
-  0,
-  0
+ "lids": {
+  "curve": [
+   {
+    "leastR": 1.12,
+    "open": 1.0,
+    "shut": 0.0
+   },
+   {
+    "leastR": 1.066,
+    "open": 0.989,
+    "shut": 0.1
+   },
+   {
+    "leastR": 1.038,
+    "open": 0.952,
+    "shut": 0.2
+   },
+   {
+    "leastR": 1.038,
+    "open": 0.889,
+    "shut": 0.3
+   },
+   {
+    "leastR": 1.066,
+    "open": 0.804,
+    "shut": 0.4
+   },
+   {
+    "leastR": 1.12,
+    "open": 0.707,
+    "shut": 0.5
+   },
+   {
+    "leastR": 1.066,
+    "open": 0.594,
+    "shut": 0.6
+   },
+   {
+    "leastR": 1.038,
+    "open": 0.458,
+    "shut": 0.7
+   },
+   {
+    "leastR": 1.038,
+    "open": 0.305,
+    "shut": 0.8
+   },
+   {
+    "leastR": 1.066,
+    "open": 0.149,
+    "shut": 0.9
+   },
+   {
+    "leastR": 1.12,
+    "open": 0.0,
+    "shut": 1.0
+   }
+  ],
+  "keys": [
+   "blink_half",
+   "blink"
+  ],
+  "rule": "jungle_model.lid_weights"
+ },
+ "materialDetail": [
+  {
+   "doubleSided": false,
+   "emissiveFactor": [
+    0,
+    0,
+    0
+   ],
+   "emissiveStrength": 1.0,
+   "name": "forest",
+   "normalMap": true
+  },
+  {
+   "doubleSided": false,
+   "emissiveFactor": [
+    1,
+    1,
+    1
+   ],
+   "emissiveStrength": 1.0,
+   "name": "watcher",
+   "normalMap": false
+  }
  ],
- "emissiveStrength": 1.0,
  "materials": [
   "forest",
   "watcher"
+ ],
+ "meshDetail": [
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TANGENT",
+    "TEXCOORD_0"
+   ],
+   "materials": [
+    "forest"
+   ],
+   "name": "jungle_ground"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TANGENT",
+    "TEXCOORD_0"
+   ],
+   "materials": [
+    "watcher"
+   ],
+   "name": "jungle_owl"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TANGENT",
+    "TEXCOORD_0"
+   ],
+   "materials": [
+    "forest"
+   ],
+   "name": "jungle_trunk_0"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TANGENT",
+    "TEXCOORD_0"
+   ],
+   "materials": [
+    "forest"
+   ],
+   "name": "jungle_trunk_1"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TANGENT",
+    "TEXCOORD_0"
+   ],
+   "materials": [
+    "forest"
+   ],
+   "name": "jungle_trunk_2"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TANGENT",
+    "TEXCOORD_0"
+   ],
+   "materials": [
+    "forest"
+   ],
+   "name": "jungle_vines"
+  }
  ],
  "meshes": 6,
  "nodeTriangles": {
@@ -59,14 +215,16 @@
  "scripts": {
   "tools/blender/47-tiger/backdrop.py": "7edc4aa295250342f6950e377bdaa51a275859f6fc327e22ab4d0430ec5bcf7c",
   "tools/blender/47-tiger/common.py": "7e1db93fcfaf6edf06234b033e097447236acb6bf487d28968a1808a53392005",
-  "tools/blender/47-tiger/export.py": "331f835f87cd8c92df3a370e1445050b4521edd7abf48da43548e31277305a70",
+  "tools/blender/47-tiger/export.py": "8543e197d66b52b044ad1929f82db27d906a0d14057650a392407dac3f526fdc",
   "tools/blender/47-tiger/forest.py": "42095b4b21c734f0455bcaee9fa8e63ce0c19989729aa65e3ce7cbcebe07fa6c",
-  "tools/blender/47-tiger/jungle_export.py": "141efa5825f81e576d3514086968464f8fd4bed1f9bacb7f73e57db42a61e3a3",
-  "tools/blender/47-tiger/jungle_model.py": "dff7d10124a14cd6c3413f3340198899dcfa703806bf71b875f99fa88181d717",
+  "tools/blender/47-tiger/jungle_export.py": "cfa85db38ec39baef5975cb29868c2b365faf0b048f95265585893596135052b",
+  "tools/blender/47-tiger/jungle_model.py": "c6e0959f6a02a4330bbb88d5bb0e63035eab82ea6d82aecc39dccf14652a3649",
+  "tools/blender/47-tiger/leaf_export.py": "703ae9171a65935fbba20ddea74031355ba106dbbc408056eb9f4ceeffcf614c",
   "tools/blender/47-tiger/watchers.py": "a9f92d1a3b7b63a5eaf7c33409152ed474b58dcce6925ada0480fafadcf69394"
  },
  "shapeKeys": [
   "blink",
+  "blink_half",
   "look_l",
   "look_r"
  ],
@@ -99,7 +257,7 @@
    ]
   },
   {
-   "bytes": 14703,
+   "bytes": 14712,
    "mime": "image/jpeg",
    "name": "owl_col",
    "size": [
