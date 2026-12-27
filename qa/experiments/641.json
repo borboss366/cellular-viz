@@ -1,0 +1,990 @@
+{
+  "version": 1,
+  "id": "52-falling-leaves",
+  "page": "scene",
+  "note": "Falling Leaves: autumn leaves fall in front of a forest at low sun and glow when the light comes through them; the air is a fluid that a kick, a stroke or the drop moves (raw WebGL2 on the scene host; the flight is its own module, 52-leaf-flight.mjs): scene.html?s=52-falling-leaves. Variants: g1, g0, g3, nobeat (?qaConfidence=0) and both ends (0 and 1) of every range the scene declares: amount, push, colour, breeze, fall, size, light, intensity; the box has no controller, so the knobs are set through ?amount= / ?push= / ... The values are read once, at the end, from what the scene itself used (__qa.fallingLeaves); the motion check (__qa.fallingLeavesMotion) reads the leaves back once: how many fly, their mean speed, no NaN. Render scale 0.8 by default (the prototype page's, 4x MSAA). The files (experiments/assets/52/, 0.54 MB) load first; ready and the black frames say when. The shared passes run on g1; the default pass is off because g1 is the same setting with the capture layout. Knob ends are reported, not gated, beyond reaching the scene. testSet: the user, 27 Dec.",
+  "params": {
+    "s": "52-falling-leaves",
+    "capture": "1",
+    "labels": "0",
+    "seed": "1",
+    "beatKnob": "1",
+    "amountKnob": "2",
+    "pushKnob": "3",
+    "colourKnob": "4"
+  },
+  "knobs": [
+    "amount",
+    "push",
+    "colour",
+    "breeze",
+    "fall",
+    "size",
+    "light",
+    "intensity"
+  ],
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "g1",
+      "params": {}
+    },
+    {
+      "name": "g0",
+      "params": {
+        "beatGain": 0
+      }
+    },
+    {
+      "name": "g3",
+      "params": {
+        "beatGain": 3
+      }
+    },
+    {
+      "name": "nobeat",
+      "params": {
+        "qaConfidence": 0
+      }
+    },
+    {
+      "name": "amount0",
+      "params": {
+        "amount": 0
+      }
+    },
+    {
+      "name": "amount1",
+      "params": {
+        "amount": 1
+      }
+    },
+    {
+      "name": "push0",
+      "params": {
+        "push": 0
+      }
+    },
+    {
+      "name": "push1",
+      "params": {
+        "push": 1
+      }
+    },
+    {
+      "name": "colour0",
+      "params": {
+        "colour": 0
+      }
+    },
+    {
+      "name": "colour1",
+      "params": {
+        "colour": 1
+      }
+    },
+    {
+      "name": "breeze0",
+      "params": {
+        "breeze": 0
+      }
+    },
+    {
+      "name": "breeze1",
+      "params": {
+        "breeze": 1
+      }
+    },
+    {
+      "name": "fall0",
+      "params": {
+        "fall": 0
+      }
+    },
+    {
+      "name": "fall1",
+      "params": {
+        "fall": 1
+      }
+    },
+    {
+      "name": "size0",
+      "params": {
+        "size": 0
+      }
+    },
+    {
+      "name": "size1",
+      "params": {
+        "size": 1
+      }
+    },
+    {
+      "name": "light0",
+      "params": {
+        "light": 0
+      }
+    },
+    {
+      "name": "light1",
+      "params": {
+        "light": 1
+      }
+    },
+    {
+      "name": "intensity0",
+      "params": {
+        "intensity": 0
+      }
+    },
+    {
+      "name": "intensity1",
+      "params": {
+        "intensity": 1
+      }
+    }
+  ],
+  "values": {
+    "g": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
+    "w": "__qa.fallingLeaves && __qa.fallingLeaves.w !== undefined && __qa.fallingLeaves.w !== null ? __qa.fallingLeaves.w : -1",
+    "frames": "__qa.fallingLeaves && __qa.fallingLeaves.frames !== undefined && __qa.fallingLeaves.frames !== null ? __qa.fallingLeaves.frames : -1",
+    "black": "__qa.fallingLeaves && __qa.fallingLeaves.black !== undefined && __qa.fallingLeaves.black !== null ? __qa.fallingLeaves.black : -1",
+    "beat": "__qa.fallingLeaves && __qa.fallingLeaves.beat !== undefined && __qa.fallingLeaves.beat !== null ? __qa.fallingLeaves.beat : -1",
+    "share": "__qa.fallingLeaves && __qa.fallingLeaves.share !== undefined && __qa.fallingLeaves.share !== null ? __qa.fallingLeaves.share : -1",
+    "wind": "__qa.fallingLeaves && __qa.fallingLeaves.wind !== undefined && __qa.fallingLeaves.wind !== null ? __qa.fallingLeaves.wind : -1",
+    "tint": "__qa.fallingLeaves && __qa.fallingLeaves.tint !== undefined && __qa.fallingLeaves.tint !== null ? __qa.fallingLeaves.tint : -1",
+    "size": "__qa.fallingLeaves && __qa.fallingLeaves.size !== undefined && __qa.fallingLeaves.size !== null ? __qa.fallingLeaves.size : -1",
+    "breeze": "__qa.fallingLeaves && __qa.fallingLeaves.breeze !== undefined && __qa.fallingLeaves.breeze !== null ? __qa.fallingLeaves.breeze : -1",
+    "fall": "__qa.fallingLeaves && __qa.fallingLeaves.fall !== undefined && __qa.fallingLeaves.fall !== null ? __qa.fallingLeaves.fall : -1",
+    "light": "__qa.fallingLeaves && __qa.fallingLeaves.light !== undefined && __qa.fallingLeaves.light !== null ? __qa.fallingLeaves.light : -1",
+    "level": "__qa.fallingLeaves && __qa.fallingLeaves.level !== undefined && __qa.fallingLeaves.level !== null ? __qa.fallingLeaves.level : -1",
+    "kicks": "__qa.fallingLeaves && __qa.fallingLeaves.kicks !== undefined && __qa.fallingLeaves.kicks !== null ? __qa.fallingLeaves.kicks : -1",
+    "storm": "__qa.fallingLeaves && __qa.fallingLeaves.storm !== undefined && __qa.fallingLeaves.storm !== null ? __qa.fallingLeaves.storm : -1",
+    "ready": "__qa.fallingLeaves && __qa.fallingLeaves.ready ? 1 : 0",
+    "intensity": "__qa.fallingLeaves && __qa.fallingLeaves.controls && Number.isFinite(__qa.fallingLeaves.controls.intensity) ? __qa.fallingLeaves.controls.intensity : -1",
+    "renderW": "__qa.fallingLeaves && __qa.fallingLeaves.render ? __qa.fallingLeaves.render[0] : -1",
+    "flying": "__qa.fallingLeavesMotion ? __qa.fallingLeavesMotion.flying : -1",
+    "speed": "__qa.fallingLeavesMotion && Number.isFinite(__qa.fallingLeavesMotion.speed) ? __qa.fallingLeavesMotion.speed : -1",
+    "nan": "__qa.fallingLeavesMotion ? (__qa.fallingLeavesMotion.nan ? 1 : 0) : -1",
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.capture",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "amount0",
+        "amount1",
+        "push0",
+        "push1",
+        "colour0",
+        "colour1",
+        "breeze0",
+        "breeze1",
+        "fall0",
+        "fall1",
+        "size0",
+        "size1",
+        "light0",
+        "light1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "capture=1: the capture layout is on"
+    },
+    {
+      "metric": "value.ready",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "amount0",
+        "amount1",
+        "push0",
+        "push1",
+        "colour0",
+        "colour1",
+        "breeze0",
+        "breeze1",
+        "fall0",
+        "fall1",
+        "size0",
+        "size1",
+        "light0",
+        "light1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "the leaves and the forest loaded (ready)"
+    },
+    {
+      "metric": "value.frames",
+      "min": 60,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "amount0",
+        "amount1",
+        "push0",
+        "push1",
+        "colour0",
+        "colour1",
+        "breeze0",
+        "breeze1",
+        "fall0",
+        "fall1",
+        "size0",
+        "size1",
+        "light0",
+        "light1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "the leaves were drawn (frames counted by the scene, black ones apart)"
+    },
+    {
+      "metric": "value.black",
+      "max": 90,
+      "report": true,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "amount0",
+        "amount1",
+        "push0",
+        "push1",
+        "colour0",
+        "colour1",
+        "breeze0",
+        "breeze1",
+        "fall0",
+        "fall1",
+        "size0",
+        "size1",
+        "light0",
+        "light1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "black while it loads: under 1.5 s of frames"
+    },
+    {
+      "metric": "value.renderW",
+      "equals": 1536,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "amount0",
+        "amount1",
+        "push0",
+        "push1",
+        "colour0",
+        "colour1",
+        "breeze0",
+        "breeze1",
+        "fall0",
+        "fall1",
+        "size0",
+        "size1",
+        "light0",
+        "light1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "render scale 0.8 at 1080p (1536 wide, the prototype page's)"
+    },
+    {
+      "metric": "value.nan",
+      "equals": 0,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "amount0",
+        "amount1",
+        "push0",
+        "push1",
+        "colour0",
+        "colour1",
+        "breeze0",
+        "breeze1",
+        "fall0",
+        "fall1",
+        "size0",
+        "size1",
+        "light0",
+        "light1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "no leaf's speed is NaN (the motion check reads the flight back)"
+    },
+    {
+      "metric": "value.flying",
+      "min": 200,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "amount1",
+        "push0",
+        "push1",
+        "colour0",
+        "colour1",
+        "breeze0",
+        "breeze1",
+        "fall0",
+        "fall1",
+        "size0",
+        "size1",
+        "light0",
+        "light1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "leaves in the air (the motion check: over 200 flying)"
+    },
+    {
+      "metric": "value.flying",
+      "min": 40,
+      "variant": [
+        "amount0"
+      ],
+      "name": "amount 0: still some leaves in the air"
+    },
+    {
+      "metric": "value.speed",
+      "min": 0.05,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "amount0",
+        "amount1",
+        "push0",
+        "push1",
+        "colour0",
+        "colour1",
+        "breeze0",
+        "breeze1",
+        "fall0",
+        "fall1",
+        "size0",
+        "size1",
+        "light0",
+        "light1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "and they move (mean speed over 0.05 m/s)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 0,
+      "variant": [
+        "g0"
+      ],
+      "name": "?beatGain=0: g 0"
+    },
+    {
+      "metric": "value.g",
+      "equals": 3,
+      "variant": [
+        "g3"
+      ],
+      "name": "?beatGain=3: g 3 (the top of the beat knob)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "nobeat",
+        "amount0",
+        "amount1",
+        "push0",
+        "push1",
+        "colour0",
+        "colour1",
+        "breeze0",
+        "breeze1",
+        "fall0",
+        "fall1",
+        "size0",
+        "size1",
+        "light0",
+        "light1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "no beat knob turned: g 1"
+    },
+    {
+      "metric": "value.beat",
+      "min": -0.000001,
+      "max": 0.000001,
+      "variant": [
+        "g0"
+      ],
+      "name": "g 0: no kick ring, no whirl from the music"
+    },
+    {
+      "metric": "value.beat",
+      "min": 1.999,
+      "max": 2.001,
+      "variant": [
+        "g3"
+      ],
+      "name": "g 3: the scene caps the gain at 2 (the brief)"
+    },
+    {
+      "metric": "value.w",
+      "min": 0.95,
+      "variant": [
+        "g1"
+      ],
+      "name": "the metronome: the beat path (weight 1)"
+    },
+    {
+      "metric": "value.w",
+      "max": 0.05,
+      "variant": [
+        "nobeat"
+      ],
+      "name": "?qaConfidence=0: no-beat mode (beat weight 0)"
+    },
+    {
+      "metric": "value.kicks",
+      "min": 4,
+      "variant": [
+        "g1",
+        "g3",
+        "nobeat"
+      ],
+      "name": "kicks made rings of air"
+    },
+    {
+      "metric": "value.share",
+      "min": 0.61876,
+      "max": 0.62124,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "push0",
+        "push1",
+        "colour0",
+        "colour1",
+        "breeze0",
+        "breeze1",
+        "fall0",
+        "fall1",
+        "size0",
+        "size1",
+        "light0",
+        "light1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "amount untouched (0.5): leaves in use 0.62"
+    },
+    {
+      "metric": "value.share",
+      "min": 0.15968,
+      "max": 0.16032,
+      "variant": [
+        "amount0"
+      ],
+      "name": "amount 0: leaves in use 0.16"
+    },
+    {
+      "metric": "value.share",
+      "min": 0.998,
+      "max": 1.002,
+      "variant": [
+        "amount1"
+      ],
+      "name": "amount 1: leaves in use 1"
+    },
+    {
+      "metric": "value.wind",
+      "min": 0.998,
+      "max": 1.002,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "amount0",
+        "amount1",
+        "colour0",
+        "colour1",
+        "breeze0",
+        "breeze1",
+        "fall0",
+        "fall1",
+        "size0",
+        "size1",
+        "light0",
+        "light1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "push untouched (0.5): wind factor 1"
+    },
+    {
+      "metric": "value.wind",
+      "min": 0.2495,
+      "max": 0.2505,
+      "variant": [
+        "push0"
+      ],
+      "name": "push 0: wind factor 0.25"
+    },
+    {
+      "metric": "value.wind",
+      "min": 2.5948,
+      "max": 2.6052,
+      "variant": [
+        "push1"
+      ],
+      "name": "push 1: wind factor 2.6"
+    },
+    {
+      "metric": "value.tint",
+      "min": -0.000001,
+      "max": 0.000001,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "amount0",
+        "amount1",
+        "push0",
+        "push1",
+        "breeze0",
+        "breeze1",
+        "fall0",
+        "fall1",
+        "size0",
+        "size1",
+        "light0",
+        "light1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "colour untouched (0.5): tint 0"
+    },
+    {
+      "metric": "value.tint",
+      "min": -1.002,
+      "max": -0.998,
+      "variant": [
+        "colour0"
+      ],
+      "name": "colour 0: tint -1"
+    },
+    {
+      "metric": "value.tint",
+      "min": 0.998,
+      "max": 1.002,
+      "variant": [
+        "colour1"
+      ],
+      "name": "colour 1: tint 1"
+    },
+    {
+      "metric": "value.breeze",
+      "min": 0.998,
+      "max": 1.002,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "amount0",
+        "amount1",
+        "push0",
+        "push1",
+        "colour0",
+        "colour1",
+        "fall0",
+        "fall1",
+        "size0",
+        "size1",
+        "light0",
+        "light1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "breeze untouched (0.5): breeze 1"
+    },
+    {
+      "metric": "value.breeze",
+      "min": -0.000001,
+      "max": 0.000001,
+      "variant": [
+        "breeze0"
+      ],
+      "name": "breeze 0: breeze 0"
+    },
+    {
+      "metric": "value.breeze",
+      "min": 2.5948,
+      "max": 2.6052,
+      "variant": [
+        "breeze1"
+      ],
+      "name": "breeze 1: breeze 2.6"
+    },
+    {
+      "metric": "value.fall",
+      "min": 0.998,
+      "max": 1.002,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "amount0",
+        "amount1",
+        "push0",
+        "push1",
+        "colour0",
+        "colour1",
+        "breeze0",
+        "breeze1",
+        "size0",
+        "size1",
+        "light0",
+        "light1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "fall untouched (0.5): fall speed 1"
+    },
+    {
+      "metric": "value.fall",
+      "min": 0.3493,
+      "max": 0.3507,
+      "variant": [
+        "fall0"
+      ],
+      "name": "fall 0: fall speed 0.35"
+    },
+    {
+      "metric": "value.fall",
+      "min": 2.1956,
+      "max": 2.2044,
+      "variant": [
+        "fall1"
+      ],
+      "name": "fall 1: fall speed 2.2"
+    },
+    {
+      "metric": "value.size",
+      "min": 0.998,
+      "max": 1.002,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "amount0",
+        "amount1",
+        "push0",
+        "push1",
+        "colour0",
+        "colour1",
+        "breeze0",
+        "breeze1",
+        "fall0",
+        "fall1",
+        "light0",
+        "light1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "size untouched (0.5): leaf size 1"
+    },
+    {
+      "metric": "value.size",
+      "min": 0.5988,
+      "max": 0.6012,
+      "variant": [
+        "size0"
+      ],
+      "name": "size 0: leaf size 0.6"
+    },
+    {
+      "metric": "value.size",
+      "min": 1.5968,
+      "max": 1.6032,
+      "variant": [
+        "size1"
+      ],
+      "name": "size 1: leaf size 1.6"
+    },
+    {
+      "metric": "value.light",
+      "min": 0.998,
+      "max": 1.002,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "amount0",
+        "amount1",
+        "push0",
+        "push1",
+        "colour0",
+        "colour1",
+        "breeze0",
+        "breeze1",
+        "fall0",
+        "fall1",
+        "size0",
+        "size1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "light untouched (0.5): sunlight 1"
+    },
+    {
+      "metric": "value.light",
+      "min": 0.4491,
+      "max": 0.4509,
+      "variant": [
+        "light0"
+      ],
+      "name": "light 0: sunlight 0.45"
+    },
+    {
+      "metric": "value.light",
+      "min": 1.6966,
+      "max": 1.7034,
+      "variant": [
+        "light1"
+      ],
+      "name": "light 1: sunlight 1.7"
+    },
+    {
+      "metric": "value.intensity",
+      "min": 0.59,
+      "max": 0.61,
+      "variant": [
+        "intensity0"
+      ],
+      "name": "intensity 0: exposure 0.6"
+    },
+    {
+      "metric": "value.intensity",
+      "min": 1.39,
+      "max": 1.41,
+      "variant": [
+        "intensity1"
+      ],
+      "name": "intensity 1: exposure 1.4"
+    },
+    {
+      "metric": "value.intensity",
+      "min": 0.99,
+      "max": 1.01,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "amount0",
+        "amount1",
+        "push0",
+        "push1",
+        "colour0",
+        "colour1",
+        "breeze0",
+        "breeze1",
+        "fall0",
+        "fall1",
+        "size0",
+        "size1",
+        "light0",
+        "light1"
+      ],
+      "name": "intensity untouched (0.5): exposure 1"
+    },
+    {
+      "metric": "clip",
+      "max": 1,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat"
+      ],
+      "name": "at most 1 % clipped pixels (the defaults)"
+    },
+    {
+      "metric": "clip",
+      "max": 1,
+      "report": true,
+      "variant": [
+        "amount0",
+        "amount1",
+        "push0",
+        "push1",
+        "colour0",
+        "colour1",
+        "breeze0",
+        "breeze1",
+        "fall0",
+        "fall1",
+        "size0",
+        "size1",
+        "light0",
+        "light1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "at most 1 % clipped pixels (knob ends: reported, the VJ's call)"
+    },
+    {
+      "metric": "lum.max",
+      "max": 40,
+      "report": true,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "amount0",
+        "amount1",
+        "push0",
+        "push1",
+        "colour0",
+        "colour1",
+        "breeze0",
+        "breeze1",
+        "fall0",
+        "fall1",
+        "size0",
+        "size1",
+        "light0",
+        "light1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "no frame brightens as a whole (brightest sampled frame, % of white)"
+    },
+    {
+      "metric": "fps.p05",
+      "min": 55,
+      "report": true,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "amount0",
+        "amount1",
+        "push0",
+        "push1",
+        "colour0",
+        "colour1",
+        "breeze0",
+        "breeze1",
+        "fall0",
+        "fall1",
+        "size0",
+        "size1",
+        "light0",
+        "light1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "holds 60 fps alone at 1080p"
+    },
+    {
+      "metric": "frameMs.p95",
+      "max": 16.7,
+      "report": true,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "amount0",
+        "amount1",
+        "push0",
+        "push1",
+        "colour0",
+        "colour1",
+        "breeze0",
+        "breeze1",
+        "fall0",
+        "fall1",
+        "size0",
+        "size1",
+        "light0",
+        "light1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "p95 frame time at 1080p"
+    }
+  ],
+  "shared": {
+    "variants": [
+      "g1"
+    ],
+    "default": false
+  },
+  "record": {
+    "stills": 1
+  },
+  "debug": {
+    "console": true,
+    "screenshotAtFrame": [
+      360,
+      375,
+      390,
+      405,
+      420,
+      435,
+      450,
+      465
+    ]
+  },
+  "testSet": {
+    "name": "Falling Leaves",
+    "page": "scene.html",
+    "query": {
+      "s": "52-falling-leaves"
+    }
+  }
+}

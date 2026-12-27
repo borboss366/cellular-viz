@@ -410,7 +410,7 @@ busy, the hang could wait 2 bars instead of 1; I would not change it before you 
    `CONTROLS`, `GESTURES`, `DETAIL`, `HOST`.
 6. `qa/runner/test/falling-leaves52.test.mjs`, and a fixture of the host's bands
    (`qa/runner/test/fixtures/falling-leaves52-bands.json`: the metronome and a made-up song, recorded through the host).
-7. `qa/experiments/<PR>.json` (g1, g0, nobeat, both ends of every range; testSet since the user's word, 27 Dec), `experiments/stills/52-falling-leaves.jpg`,
+7. `qa/experiments/641.json` (g1, g0, nobeat, both ends of every range; testSet since the user's word, 27 Dec), `experiments/stills/52-falling-leaves.jpg`,
    and the strip.
 
 ### 3. The controls, and what each end does
@@ -559,7 +559,7 @@ the kick moves air and turns leaves, nothing grows, no flash; with no music the 
 | `experiments/assets/52/` | `leaves.json`, `leaves.jpg`, `forest.jpg` (the prototype's, unchanged; 0.54 MB in all) and `assets.json` describing them |
 | `tools/blender/52-leaves.py`, `52-forest.py`, `52-haze.py` | the scripts that made them, each with its command at the top |
 | `qa/runner/test/falling-leaves52.test.mjs` | the flight alone, the maths, the files, the scene's life (a WebGL2 stand-in) |
-| `qa/experiments/<PR>.json` | g1, g0, g3, nobeat and both ends of every range; the testSet entry |
+| `qa/experiments/641.json` | g1, g0, g3, nobeat and both ends of every range; the testSet entry |
 | `experiments/stills/52-falling-leaves.jpg` | the catalogue's still |
 
 The prototype (`prototype/52-falling-leaves/`) stays on its branch.
