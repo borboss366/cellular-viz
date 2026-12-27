@@ -41,6 +41,8 @@ name any of them; otherwise read only what your task needs:
 - **Open:** `docs/CELLULAR_VIZ_BRIEF_CATCH_UP.md` (what is left: #598
   and the session at the projector; its habits are in
   `docs/AGENT_MAC_BUILDERS.md`),
+  `docs/CELLULAR_VIZ_BRIEF_BLENDER_TIGER.md` (47, #609; on #632 until
+  that merges),
   `docs/CELLULAR_VIZ_BRIEF_CAMERA_KIT.md` (#622),
   `docs/CELLULAR_VIZ_BRIEF_BLENDER_BADGER.md` (#609),
   `docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_ENGINE.md` (#526: its stir gesture
@@ -48,7 +50,8 @@ name any of them; otherwise read only what your task needs:
 - **Built, the reference for how things work:**
   `docs/CELLULAR_VIZ_BRIEF_SCENE_HOST.md`,
   `docs/CELLULAR_VIZ_BRIEF_CONTROLS.md` (its stage 4 is open, #514),
-  `docs/CELLULAR_VIZ_BRIEF_SETS.md`.
+  `docs/CELLULAR_VIZ_BRIEF_SETS.md`, and `docs/BLENDER_FILES.md` for
+  where Blender files live (on #638 until that merges).
 - **Not started or parked, not to be picked up without the user:**
   `docs/CELLULAR_VIZ_BRIEF_PHOTO_FACTORY.md` (#515),
   `docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_SPIN.md` (#526),
