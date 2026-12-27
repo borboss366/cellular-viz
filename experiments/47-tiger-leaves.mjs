@@ -708,7 +708,7 @@ export function createScene() {
       if (readyAt === null) readyAt = tNow;
       B.im.material.uniforms.uTime.value = tNow % 600;
       // the placeholder test (?placeholder=, 47-tiger-placeholder.mjs): built on the first drawn frame that asks for it
-      if (Q.placeholder && !PH) PH = makePlaceholder(Q.placeholder, { scene: B.scene, renderer: R3 });
+      if (Q.placeholder && !PH) PH = makePlaceholder(Q.placeholder, { scene: B.scene, renderer: R3, seed: st.seed });
       if (PH) PH.update(tNow);
       R3.setRenderTarget(target);
       if (sil) R3.setClearColor(SIL_GREY, 1); else R3.setClearColor(0x000000, 1);

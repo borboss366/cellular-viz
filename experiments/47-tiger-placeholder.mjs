@@ -7,7 +7,9 @@
 //   ?placeholder=leaves,skin,set,shadow,backdrop      any of them (a comma list; unknown names are left out)
 // The parts, at the budget's size for the whole frame at density 1 (300,000 triangles):
 //   leaves    246 leaves (47's layout at the knob's top): the front three layers' 60 at 1,500 triangles, the deep 186
-//             at 400 (164,400); four shape keys each, every leaf its own mix each frame (InstancedMesh.setMorphAt)
+//             at 400 (164,400); each leaf two single-sided shells a thickness apart (stage 1's solidified blade, whose
+//             dark underside shows where a tip rolls over), half its triangles a shell; four shape keys each, every
+//             leaf its own mix each frame (InstancedMesh.setMorphAt)
 //   skin      the tiger: one skinned mesh, 45,056 triangles, 48 bones in a chain (four weights a vertex, two in use),
 //             every bone moved each frame
 //   set       trunks, vines, ground: 8 plain trunks, 90,112 triangles, still
@@ -18,31 +20,44 @@
 import {
   Group, Mesh, InstancedMesh, SkinnedMesh, Skeleton, Bone, PlaneGeometry, CylinderGeometry, MeshLambertMaterial, MeshBasicMaterial,
   DirectionalLight, AmbientLight, DataTexture, SRGBColorSpace, LinearMipmapLinearFilter, LinearFilter, RGBAFormat, Float32BufferAttribute,
-  Uint16BufferAttribute, Object3D, Color, DoubleSide,
+  Uint16BufferAttribute, Uint32BufferAttribute, BufferGeometry, Object3D, Color,
 } from './vendor/three.module.js';
 import * as M from './47-tiger-leaves-math.mjs';
 
 export const PARTS = ['leaves', 'skin', 'set', 'shadow', 'backdrop'];
-export const SIZE = { FRONT: [25, 30], DEEP: [10, 20], KEYS: 4, SKIN: { RADIAL: 64, ALONG: 352, BONES: 48 }, TRUNKS: 8, TRUNK: [32, 176], SHADOW: 2048, TEX: [2048, 1152] };
+// FRONT, DEEP: quads across and along one shell of a leaf (two shells: 2 x 25 x 15 x 2 = 1,500 triangles, 2 x 10 x 10 x 2
+// = 400); THICK: the shells' distance as a share of the leaf's length (leaves.py's THICK)
+export const SIZE = { FRONT: [25, 15], DEEP: [10, 10], THICK: 0.01, KEYS: 4, SKIN: { RADIAL: 64, ALONG: 352, BONES: 48 }, TRUNKS: 8, TRUNK: [32, 176], SHADOW: 2048, TEX: [2048, 1152] };
 
 /** '?placeholder=' → the parts asked for, a list (null when none) */
 export function partsOf(raw) {
   if (!raw) return null;
-  const want = raw === 'all' ? PARTS : String(raw).split(',').filter(p => PARTS.includes(p));
+  const asked = raw === 'all' ? PARTS : String(raw).split(',');
+  const want = PARTS.filter(p => asked.includes(p));   // each part once, in PARTS' order, a new list
   return want.length ? want : null;   // a plain list: the host passes it through the controls
 }
 
-// a leaf card: base at the origin, up +y to 1, across x -0.5..0.5; four shape keys: push (bent back), gust (sideways),
-// droop (tip down and in), curl (edges forward)
+// a leaf: base at the origin, up +y to 1, across x -0.5..0.5, two shells: the front facing +z and the back THICK behind
+// it facing -z, each single-sided (the skill's 1a: wound outward, no DoubleSide). Four shape keys, the same offsets on
+// both shells so they bend together: push (bent back), gust (sideways), droop (tip down and in), curl (edges forward)
 function leafGeometry([sx, sy]) {
-  const g = new PlaneGeometry(1, 1, sx, sy); g.translate(0, 0.5, 0);
-  const p = g.attributes.position, n = p.count, keys = [[], [], [], []];
-  for (let i = 0; i < n; i++) {
-    const x = p.getX(i), y = p.getY(i), yy = y * y;
+  const f = new PlaneGeometry(1, 1, sx, sy); f.translate(0, 0.5, 0);
+  const fp = f.attributes.position.array, fn = f.attributes.normal.array, fu = f.attributes.uv.array, fi = f.index.array, n = fp.length / 3;
+  const pos = new Float32Array(6 * n), nor = new Float32Array(6 * n), uv = new Float32Array(4 * n), idx = new Uint32Array(2 * fi.length);
+  pos.set(fp); nor.set(fn); uv.set(fu, 0); uv.set(fu, 2 * n); idx.set(fi);
+  for (let i = 0; i < n; i++) { pos[3 * (n + i)] = fp[3 * i]; pos[3 * (n + i) + 1] = fp[3 * i + 1]; pos[3 * (n + i) + 2] = -SIZE.THICK; nor[3 * (n + i) + 2] = -1; }
+  for (let t = 0; t < fi.length; t += 3) { idx[fi.length + t] = fi[t] + n; idx[fi.length + t + 1] = fi[t + 2] + n; idx[fi.length + t + 2] = fi[t + 1] + n; }   // the back wound the other way
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new Float32BufferAttribute(uv, 2)); g.setIndex(new Uint32BufferAttribute(idx, 1));
+  const keys = [[], [], [], []];
+  for (let i = 0; i < 2 * n; i++) {
+    const x = pos[3 * i], y = pos[3 * i + 1], yy = y * y;
     keys[0].push(0, 0, -0.35 * yy); keys[1].push(0.3 * yy, 0, 0); keys[2].push(0, -0.2 * yy, -0.2 * yy); keys[3].push(0, 0, 0.25 * x * x);
   }
   g.morphAttributes.position = keys.map(k => new Float32BufferAttribute(k, 3));
   g.morphTargetsRelative = true;
+  f.dispose();
   return g;
 }
 
@@ -93,7 +108,7 @@ export function makePlaceholder(parts, { scene, renderer, seed = 1 }) {
     const L = M.layoutOf(seed), dummy = new Object3D(), keyer = { morphTargetInfluences: new Array(SIZE.KEYS).fill(0) };
     for (const [front, size] of [[true, SIZE.FRONT], [false, SIZE.DEEP]]) {
       const ls = L.filter(l => (l.layer < 3) === front), g = leafGeometry(size); geos.push(g);
-      const im = add(new InstancedMesh(g, mat(front ? '#1d5236' : '#0e2a1c', { side: DoubleSide }), ls.length)); owned.push(im);
+      const im = add(new InstancedMesh(g, mat(front ? '#1d5236' : '#0e2a1c'), ls.length)); owned.push(im);
       ls.forEach((l, i) => {
         dummy.position.set(l.x, l.y, l.z); dummy.rotation.set(0, 0, l.ang); dummy.scale.set(l.wid, l.len, 1); dummy.updateMatrix();
         im.setMatrixAt(i, dummy.matrix); im.setMorphAt(i, keyer);

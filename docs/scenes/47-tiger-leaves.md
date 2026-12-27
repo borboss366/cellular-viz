@@ -71,6 +71,28 @@ Merged in #595 (24 Dec). The box-only click test that came with it fails on the 
    - with no beat, the leaves sway, the rain falls and a flank passes now and then, so the frame is never empty.
 
 
+## The placeholder test he OKed (28 Dec, #639)
+
+The Blender jungle's step before its models (#609; the brief's "Before stage 2, the placeholder test", docs/CELLULAR_VIZ_BRIEF_BLENDER_TIGER.md on #632). The plan was OKed on 28 Dec ("1 yes. 2. agree. 3. agree").
+
+- **The switch:** `?placeholder=all`, or a comma list of `leaves,skin,set,shadow,backdrop` (experiments/47-tiger-placeholder.mjs).
+  - With it on, plain shapes of the budget's size are built on the first drawn frame and drawn in 47's own frame: its target, camera and render scale 0.5, before its final pass. 47's leaf cards are hidden while it is on, since the models will replace them.
+  - With it off, nothing is built, and 47's frozen record of GL calls is unchanged.
+- **The sizes:** 299,570 triangles in 12 draws.
+  - leaves: 246 at 47's own layout (the density knob at its top). The front three layers' 60 have 1,500 triangles each and the deep 186 have 400, which is 164,400.
+    - Each leaf is two single-sided shells a thickness apart, half its triangles a shell: stage 1's solidified blade, whose dark underside shows where a tip rolls over. This is choice (b) of the review of 28 Dec, made by t10: the same budget, faithful to stage 1.
+    - Four shape keys each, every leaf its own mix each frame.
+  - skin: the tiger, one skinned mesh, 45,056 triangles, 48 bones.
+  - set: 8 trunks, 90,112 triangles.
+  - shadow: one 2048 shadow map from the moon.
+  - backdrop: a 2048x1152 texture.
+- **The box:** qa/experiments/639.json. The shared GPU row (qa/check-shared.mjs, timer round each rAF callback at 2560x1440, p95 ≤ 7 ms and p99 ≤ 9 ms) runs on 47 today, on `ph-all` and on `ph-noshadow`.
+  - The two placeholder variants are knobEnd, so their GPU rows only report (his answer 3).
+  - One box run first. Part-alone runs only if needed, with no runner change (his answer 2).
+  - 47 today on the box (24 Dec): GPU p95 1.59 ms.
+- **The Mac:** `node experiments/47-tiger-leaves-check.mjs --gpu --placeholder`. Its timer reads differently from the box's, so only its differences count.
+- **After the box run:** the brief's budgets are corrected from the box's numbers, and the live shadow map is dropped if `ph-all` does not fit.
+
 ## His rulings
 
 - 24 Dec, the plan: build; the look loop's first round on the tiger's outline (ears in profile, a longer and heavier head, a flatter front face, a softer tail tip, a wrist flick).

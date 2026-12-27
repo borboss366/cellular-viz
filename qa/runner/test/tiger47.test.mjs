@@ -490,3 +490,14 @@ test('47 placeholder: ?placeholder= parsing; 299,570 triangles in 12 draws; the 
   assert.equal(noShadow.counts.triangles, 299570); assert.equal(renderer.shadowMap.enabled, false);
   noShadow.dispose();
 });
+test('47 placeholder through the scene: ?placeholder=all builds on a drawn frame at the budget, draws, frees every GL object on dispose', async () => {
+  const { gl, live, sc } = await started();
+  run(sc, 2); assert.equal(sc.qa.view.placeholder, undefined, 'off: no placeholder key in the view');
+  run(sc, 3, { ctl: { qa: { placeholder: ['leaves', 'skin', 'set', 'shadow', 'backdrop'] } } });
+  const v = sc.qa.view.placeholder;
+  assert.equal(v.triangles, 299570); assert.equal(v.draws, 12); assert.deepEqual(v.parts, ['leaves', 'skin', 'set', 'shadow', 'backdrop']);
+  assert.ok(sc.qa.view.calls > 12, `the parts drawn (${sc.qa.view.calls} calls)`);
+  await quiet(async () => { sc.dispose(); await tick(); });
+  clean(gl, live, 'after the placeholder');
+  assert.equal(sc.qa.glLive, 0);
+});
