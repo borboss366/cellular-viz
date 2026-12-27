@@ -1,0 +1,63 @@
+# Where Blender files live
+
+Approved by the user on 27 Dec. It writes down what 42, 44 and 51
+already do and adds a rule for bought and downloaded packs. The repo is
+public: a file committed here is handed to everyone, and git's history
+keeps it for good.
+
+| What | Where |
+|---|---|
+| The Python scripts, which are the source | `tools/blender/<scene>-<name>.py`, or a folder `tools/blender/<scene>-<name>/` when there are several; in git |
+| The baked files a scene loads (`.glb`, `.jpg`, `.webp`) | `experiments/assets/<scene>/`, in git, each described by a `.json` there |
+| The working `.blend` a script saves | `out/`, never committed; the script makes it again |
+| A `.blend` the user edited by hand | beside its script, in git, only under 10 MB and with no bought material in it |
+| Bought or downloaded packs | `~/cv-assets/<pack>/` on the user's Mac, with the licence and the receipt; never in git |
+| Stills to look at, and bakes that are not final | a side branch; main gets the final files once |
+
+No Git LFS: the files are small enough for plain git, and every clone
+(the Mac, the box, a cloud session) would need it set up.
+
+## Size
+
+- At most 6 MB a file and 12 MB a scene. A brief may set less. More
+  needs the user's word.
+- Every version stays in history. On 27 Dec, 16 versions of three
+  models came to 49 MB across all branches.
+
+## Making a bake again
+
+- One headless command, written at the top of the script:
+  `blender --background --factory-startup --python <script>`. If a
+  second step packs the file, its command is there too.
+- Blender 5.3.1, fixed seeds. Another version is a change of its own,
+  with old and new side by side for the user.
+- The `.json` says: the script and its sha256, Blender's version, the
+  file's size and counts, and for anything not made here the source and
+  its licence (`experiments/assets/51/face.json` is the example).
+- Blender's output is not promised byte-identical, so no test compares
+  a new bake to a hash. Tests check the committed file against its
+  `.json` and its budget.
+
+## Bought and downloaded packs
+
+- Read the licence before anything made with the pack goes in. If it
+  does not clearly allow it, ask the user.
+- Only finished pictures or bakes made with the pack go into the repo.
+  The pack's `.blend` files, node setups and textures do not, whatever
+  the licence says.
+- The script finds the pack through the environment variable
+  `CV_ASSETS` (default `~/cv-assets`). If the pack is missing it stops
+  and names the pack and where to get it. It never bakes without it
+  silently.
+- Only a Mac with the pack can make that bake again. The show and the
+  box need just the committed files.
+- A free source that may be passed on (CC0, like 51's MakeHuman mesh)
+  is not copied in either: the script names its address and commit.
+
+## Still to do
+
+`qa/conduct-serve.mjs` serves only `.glb` and `.json` from
+`experiments/assets/` (`ASSET_FILE`). The first scene that loads baked
+pictures (47's Blender version, 52 or 53) adds `.jpg` and `.webp`, with
+a case in `qa/runner/test/conduct-serve-assets.test.mjs`. Until then
+they are a 404 on the stage.
