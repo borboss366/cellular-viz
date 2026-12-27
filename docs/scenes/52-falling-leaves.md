@@ -154,7 +154,8 @@ Buttons: whirl; puff (a click at a seeded place).
 
 ## Look at these first: they may change the design
 
-- **Frame time.** Never measured: the user has not reported an fps. The costly parts are likely about 720,000 leaf triangles a
+- **Frame time.** The user reports 120 fps for the page on his computer (27 Dec): alone, picture size not noted. Beside
+  a second scene it is not measured, and that is how it will be played. The costly parts are likely about 720,000 leaf triangles a
   frame with 4x MSAA, then the 24 pressure steps, then the shafts' 32 samples a pixel. The page draws at 0.8 of full
   size. Run `tools/frame-time.mjs` alone and beside a second scene before polishing anything. If it is too heavy, in this
   order: the coarser model for all but the nearest leaves; not drawing leaves that are not in use (they are thrown away in the
@@ -189,6 +190,6 @@ Buttons: whirl; puff (a click at a seeded place).
 In a software renderer at 960x540, in the stepped clock. A stroke across the middle at the air's top speed: leaves within 0.6 m of
 it went at 2.35 m/s along it, those 0.6 to 1.4 m away at 0.36, those further at 0.16; 11 %, 27 % and 29 % of
 them moved against it; after 4 s more they were back at 0.1. A stroke along the ground took up about 2650 of 4060 lying
-leaves. Standing still with 3 cm of noise at 10 Hz made no wind. The user has run it on his own computer and likes it.
+leaves. Standing still with 3 cm of noise at 10 Hz made no wind. The user has run it on his own computer, at 120 fps, and likes it.
 
-Not checked: frame time on any real GPU, two scenes at once, real music, the projector, the controller, an hour-long run.
+Not checked: frame time beside a second scene or on the box, real music, the projector, the controller, an hour-long run.
