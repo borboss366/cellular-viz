@@ -1,0 +1,81 @@
+// 48 Carousel Cake's camera on the camera kit (#622 stage 2, docs/CELLULAR_VIZ_BRIEF_CAMERA_KIT.md): it runs on
+// cameraClock's beats with its own turn, so a jump of the beat clock moves nothing by itself; the tiers, candles and
+// kicks stay on the beat clock. Before, 48's step called a frame a jump only when its beats went back or on more than 4,
+// so a phase fix of up to 4 beats forward moved the eye (0.04 to 0.87 units in one frame, against a steady step of
+// 0.005 to 0.015), and its sway read the clock's beat directly.
+// On a steady clock the path is today's: tools/camera48-steady.mjs compares it with main's maths frame by frame.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as M from '../../../experiments/48-carousel-cake-math.mjs';
+import { Y_UP, TURN_MAX, ROLL_MAX, PITCH_MAX } from '../../../experiments/host/camera-kit.js';
+import * as CC from '../lib/camera-checks.mjs';
+
+const BPM = 120;
+const norm = v => { const l = Math.hypot(...v); return v.map(x => x / l); };
+// A run of 48's stepper at hz frames a second, a kick on each beat; the clock jumps by jump beats at the first frame at
+// or past beat jumpAt (of the steady clock). -> frames as camera-checks.mjs takes them, with the eye and the stepper's own
+function run({ hz = 60, beats = 96, jumpAt = null, jump = 0, ctl = {}, seed = 1 } = {}) {
+  const st = M.createStepper(); st.reset(seed);
+  const out = [], n = Math.round(beats * 60 / BPM * hz);
+  let off = 0;
+  for (let f = 0; f <= n; f++) {
+    const t = f / hz, b0 = t * BPM / 60, p0 = (f - 1) / hz * BPM / 60;
+    if (jumpAt !== null && f > 0 && b0 >= jumpAt && p0 < jumpAt) off += jump;
+    const k = f > 0 && Math.floor(b0) > Math.floor(p0) ? [0] : [];
+    const F = st.step({ t, beats: b0 + off, bpm: BPM, now: t * 1000, kicks: k, beatWeight: 1, energy: { kick: 0, level: 0.5, bands: {} }, controls: { beatGain: 1, ...ctl } });
+    const eye = M.eyeOf(F.cam), look = norm([-eye[0], F.cam[3] - eye[1], -eye[2]]);
+    // the up three's lookAt makes from y: y taken off the look
+    const up = norm([-look[0] * look[1], 1 - look[1] * look[1], -look[2] * look[1]]);
+    const crown = F.S.tiers[M.CROWN_TIER];
+    out.push({ t, b: b0, eye, look, up, fov: M.FOV, jumped: F.camera.jump, camBeats: F.camera.beats, clock: b0 + off, crownTop: [0, crown.y + M.TIERS[M.CROWN_TIER].h * crown.sy, 0] });
+  }
+  return out;
+}
+const steps = fr => fr.map((f, i) => (i ? Math.hypot(f.eye[0] - fr[i - 1].eye[0], f.eye[1] - fr[i - 1].eye[1], f.eye[2] - fr[i - 1].eye[2]) : 0));
+const JUMPS = [0.5, 2, -1, 16];
+// one place in each act of the 16-bar cycle (carousel, levitate, waltz, crown)
+const PLACES = [12.3, 20.3, 30.7, 47.9, 62.2];
+
+test('48 camera (#622): jumps of +0.5, +2, -1 and +16 beats do not make the eye jump, and it runs on smoothly after', () => {
+  const steady = run({ beats: 80 }), sSteady = steps(steady), worstSteady = Math.max(...sSteady);
+  for (const at of PLACES) for (const jump of JUMPS) {
+    const fr = run({ beats: 80, jumpAt: at, jump }), s = steps(fr), i = fr.findIndex(f => f.b >= at);
+    assert.ok(fr[i].jumped, `beat ${at}, jump ${jump}: the camera's clock saw the jump`);
+    assert.ok(Math.abs(fr[i].clock - fr[i - 1].clock - (fr[i].b - fr[i - 1].b) - jump) < 1e-9, 'the clock jumped');
+    const before = Math.max(...s.slice(i - 60, i));
+    assert.ok(s[i] <= 1.25 * before + 1e-4, `beat ${at}, jump ${jump}: the eye stepped ${s[i].toFixed(4)} at the jump (steady ${before.toFixed(4)})`);
+    const after = Math.max(...s.slice(i + 1, i + 180));
+    assert.ok(after <= 1.5 * worstSteady, `beat ${at}, jump ${jump}: the eye's largest step in the 3 s after is ${after.toFixed(4)} (steady at most ${worstSteady.toFixed(4)})`);
+  }
+});
+
+test('48 camera (#622): its beats are the clock\'s on a steady clock, and the turn holds at none of them', () => {
+  for (const hz of [60, 120]) {
+    const fr = run({ hz, beats: 512 });
+    const worst = Math.max(...fr.map(f => Math.abs(f.camBeats - f.clock)));
+    assert.ok(worst < 1e-9, `${hz} Hz: the camera's beats ${worst} from the clock's`);
+    assert.ok(!fr.some(f => f.jumped), `${hz} Hz: no jump on a steady clock`);
+  }
+});
+
+test('48 camera (#622): 60 and 120 Hz give the same look and up, with and without jumps', () => {
+  // the jump at beat 40.1 lands on a frame of both rates (t = 20.05 s)
+  for (const jump of [0, ...JUMPS]) {
+    const a = run({ hz: 60, beats: 128, jumpAt: 40.1, jump }), b = run({ hz: 120, beats: 128, jumpAt: 40.1, jump }), d = CC.apart(a, b);
+    assert.equal(d.dt, 0, 'the runs are paired');
+    assert.ok(d.look < 1e-3 && d.up < 1e-3, `jump ${jump}: 60 and 120 Hz ${d.look} rad apart in the look, ${d.up} in the up (worst at ${d.at})`);
+  }
+});
+
+test('48 camera (#622): camera-checks.mjs on every frame: level, never steep, no faster than the limits, no jerks, the cake in view', () => {
+  for (const ctl of [{}, { lift: 0, spin: 0 }, { lift: 1, spin: 1 }, { lift: 1, spin: 0 }]) for (const jump of [0, ...JUMPS]) {
+    const fr = run({ beats: 256, jumpAt: 100.3, jump, ctl }), name = `${JSON.stringify(ctl)} jump ${jump}`;
+    assert.equal(CC.steeperThan(fr, PITCH_MAX, Y_UP), null, `${name}: steeper than PITCH_MAX`);
+    assert.equal(CC.tiltedPast(fr, 1e-6, Y_UP), null, `${name}: the horizon tilted`);
+    assert.equal(CC.lookFasterThan(fr, TURN_MAX / 60), null, `${name}: the look turned faster than TURN_MAX`);
+    assert.equal(CC.upFasterThan(fr, ROLL_MAX / 60), null, `${name}: the up turned faster than ROLL_MAX`);
+    assert.equal(CC.jerks(fr), 0, `${name}: jerks in the look`);
+    assert.equal(CC.outOfView(fr, () => [0, 0, 0]), 0, `${name}: the stand's foot out of view`);
+    assert.equal(CC.outOfView(fr, f => f.crownTop), 0, `${name}: the crown's top out of view`);
+  }
+});

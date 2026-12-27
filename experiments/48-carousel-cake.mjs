@@ -35,7 +35,7 @@ import {
   ACESFilmicToneMapping, NoToneMapping, SRGBColorSpace, PCFShadowMap,
   AdditiveBlending, BackSide, FrontSide, LinearFilter, REVISION,
 } from './vendor/three.module.js';
-import { trackGL, targetComplete, makeTargets as kitTargets, floatTargets, compileGuard, FINAL_VS, DITHER } from './host/three-kit.js';
+import { trackGL, targetComplete, makeTargets as kitTargets, floatTargets, compileGuard, applyCamera, FINAL_VS, DITHER } from './host/three-kit.js';
 import * as M from './48-carousel-cake-math.mjs';
 
 export const THREE_REVISION = '187';
@@ -370,7 +370,7 @@ export function createScene() {
   function build(seed) {
     const own = [], keep = x => (own.push(x), x);
     const scene = new Scene();
-    const camera = new PerspectiveCamera(31, 16 / 9, 0.1, 50);
+    const camera = new PerspectiveCamera(M.FOV, 16 / 9, 0.1, 50);
 
     // Physical patisserie materials (single-sided FrontSide on all lit solids)
     const creamMat = keep(new MeshPhysicalMaterial({ color: 0xead6b8, roughness: 0.62, sheen: 0.35, sheenRoughness: 0.45, sheenColor: new Color('#fff0dc'), side: FrontSide }));
@@ -833,8 +833,8 @@ export function createScene() {
     setLin(Mts.tableMat.color, pal.alcove, 1.25);
 
     const [az, el, dist, ty] = F.cam, eye = M.eyeOf(F.cam);
-    B.camera.position.set(eye[0], eye[1], eye[2]);
-    B.camera.lookAt(0, ty, 0);
+    // looking at the cake's axis at height ty, y up, 31 deg (widened on a tall window, as three-kit's applyCamera does)
+    applyCamera(B.camera, { eye, look: [-eye[0], ty - eye[1], -eye[2]], up: [0, 1, 0], fov: M.FOV });
 
     const Lts = B.lights;
     const crownDripY = S.tiers[M.CROWN_TIER].y + M.TIERS[M.CROWN_TIER].h * 0.65;

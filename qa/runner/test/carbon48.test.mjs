@@ -313,7 +313,12 @@ test('48 spin integration (review 1 #612): turning spin or lift late in a set ch
   advance(10, { lift: 1, spin: 1 }, 0);
   assert.deepEqual(prevSnap.tiers, pausedBefore.tiers);
   assert.deepEqual(prevSnap.sats, pausedBefore.sats);
-  assert.equal(prevSnap.az, pausedBefore.az);
+  // the camera runs on its own beats (#622 stage 2: camera-kit's cameraClock), whose tempo follows the clock's over
+  // TEMPO_EASE: at a pause it coasts to rest (every frame's step under 0.01 rad, checked in advance) and then stays
+  advance(600, { lift: 1, spin: 1 }, 0);
+  const restAz = prevSnap.az;
+  advance(10, { lift: 1, spin: 1 }, 0);
+  assert.ok(Math.abs(prevSnap.az - restAz) < 1e-4, `the camera at rest 10 s into a pause (moved ${prevSnap.az - restAz} rad in 10 frames)`);
 });
 
 test('48 review 1 picks (#612): kick drives ratchet & nod (0 without kicks or at g0), motes fade at top/bottom wrap, lift1 & g0/g1 gates hold', () => {
