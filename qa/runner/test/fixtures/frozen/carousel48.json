@@ -2,13 +2,13 @@
   "about": "carousel48 on three r187 in node, a recording stand-in context: frozen-three.test.mjs",
   "hash": "the first 16 hex digits of the sha256 of the JSON of each frame's GL calls (index 0: init, before the first frame) and of each other part; every number rounded to float32, paths relative to the repo",
   "regenerate": "FROZEN_RECORD=<short> node --test qa/runner/test/frozen-<short>.test.mjs, only when the picture changed on purpose",
-  "recordedAt": "51351fad809597db835db76efa9975ea31eecf85",
+  "recordedAt": "738712a42964b8ace55b1489c68664f0152c68e9",
   "cases": {
     "default": {
       "calls": 228807,
       "parts": {"compiled":"b5bea41b6c623f7c","press1":"b5bea41b6c623f7c","press2":"b5bea41b6c623f7c","scale":"6b86b273ff34fce1","view":"c640d2b649c44144","metrics":"36954515acba2912","glLive":"0ef962215cc05578","leftAtDispose":"76a50887d8f1c2e9","glLiveAfter":"5feceb66ffc86f38"},
       "frames": [
-        "edeca9b012fb1383", "e54d96c83a40d97c", "fc2da33b4fec5166", "14faaface9a3cd7a", "3e59fdc80b7632f8", "173010722932422a", "63d61f22d22f9951", "59fd38aebbe0776f",
+        "ba9bf2b2ab23df79", "e54d96c83a40d97c", "fc2da33b4fec5166", "14faaface9a3cd7a", "3e59fdc80b7632f8", "173010722932422a", "63d61f22d22f9951", "59fd38aebbe0776f",
         "e3bd6983d93b26a0", "9f6fab66b3fa8779", "8a3ae779c232ffc6", "d9c696fed6f1a9c1", "f0e42874ab714254", "e3dbf2c20e24f47a", "7668f1cdbb72a3f5", "b985b6832e4f83f0",
         "5c179513c2991c3b", "47aadc486ff79f79", "2802eccfd3d4e88a", "cb03a91830df51ba", "b9c949870aae8bfa", "34df025f9ecc87ec", "ab436874933af84b", "4221806793fa4b54",
         "e61297a2c89bbd55", "972bd2353bcf4e48", "5a4aec86a7e35a99", "6fdaa850573328cf", "e84d8541847c7749", "f4c911122a472921", "e55eb56919e77ff1", "4f53cda18c2baa0c",
@@ -35,7 +35,7 @@
       "calls": 116450,
       "parts": {"compiled":"b5bea41b6c623f7c","press1":"b5bea41b6c623f7c","press2":"b5bea41b6c623f7c","scale":"6b86b273ff34fce1","view":"2df2e2eb02675690","metrics":"fc3274d0c836b5fc","glLive":"0ef962215cc05578","leftAtDispose":"76a50887d8f1c2e9","glLiveAfter":"5feceb66ffc86f38"},
       "frames": [
-        "a5f70fb9d397734d", "ffeb56572d9431ce", "5a40a95bef290bde", "5b91f22055b1b3bf", "62b4e67554b8dee1", "d54238990e7a0e0b", "bd224e1448d3b69f", "cd5e49fe083c5b21",
+        "a2e267007fc22eae", "ffeb56572d9431ce", "5a40a95bef290bde", "5b91f22055b1b3bf", "62b4e67554b8dee1", "d54238990e7a0e0b", "bd224e1448d3b69f", "cd5e49fe083c5b21",
         "f366db9301689bd6", "eb08df990de0b21c", "9a5cb5838950bad9", "d993ed68f19d0282", "f86ea643afdc7287", "899529570b3301d7", "ac27edf83e9249b8", "017709158f8462ca",
         "9c6d094defbf4d5c", "be15f524e966da93", "f035d85f216ca8fd", "deb181e634cc0d48", "617e84ee46619fdb", "95243fc52ba341f8", "660cf3d9b9a01dc1", "f81595637399ee85",
         "5033bf5288f0ed4c", "bbf9e2e55c95d88d", "f5304b9546e04979", "01e890109d402e46", "59665ec6b4bdc4ac", "73e62bfd2c61ded1", "219fde3619aeaa65", "4f53cda18c2baa0c",
