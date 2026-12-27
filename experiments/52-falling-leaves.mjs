@@ -237,7 +237,8 @@ export function createScene({ load = loadAssets } = {}) {
   function publish(K, w, fw, fh, segs) {
     const mu = st.music, g = st.gestures;
     st.view = { render: F ? [F.w, F.h] : [0, 0], canvas: [fw, fh], floatTargets: true, samples: F ? F.samples : 0, ready, model: st.model, beats: st.cc ? st.cc.b : null, lookBeats: st.cc ? st.cc.cb : null, windDemo: demo };
-    st.metrics = { w, beat: K.beat, share: K.share, wind: K.wind, fall: K.fall, tint: K.tint, size: K.size, breeze: K.breeze, light: K.light,
+    // beat: the host's gain as g (0..3, what __qa.beat shows, as every scene's) and the strength the scene uses (capped at 2)
+    st.metrics = { w, beat: { g: K.g, strength: K.beat }, share: K.share, wind: K.wind, fall: K.fall, tint: K.tint, size: K.size, breeze: K.breeze, light: K.light,
       level: st.level, rel: mu.level, bassRel: mu.fb.rel, silent: mu.silent, hangOn: mu.hang, hang: st.hang, stormOn: !!mu.storm, storms: mu.storms, storm: st.storm, gust: st.gustAt !== null, lift: st.lift,
       kicks: st.n, kicksFromEnergy: st.kicksFromEnergy, rings: st.kicks.length, puffs: st.puffN + g.puffs, segs, segsTotal: st.segs, gestures: { active: g.active, ended: g.ended, dropped: g.dropped, puffs: g.puffs, rejected: g.strokes.rejected },
       steps: st.steps, frames: st.frames, black: st.black, jumps: st.jumps };
@@ -294,6 +295,6 @@ export const HOST = {
   // until the monitor's mouse sends the wind gesture (#514)
   detail: [['renderScale', 0.25, 1, 0.8, 'real'], ['windDemo', false]],
   hud: (m, v) => ` · ${v && v.ready ? 'leaves' : '…'}${m && m.hangOn ? ' · still air' : ''}${m && m.stormOn ? ' · whirl' : m && m.gust ? ' · whirl (button)' : ''} · level ${(m && Number.isFinite(m.level) ? m.level : 0).toFixed(2)}`,
-  qa: ({ S, params, state }) => ({ get fallingLeaves() { return { ...S.metrics, ...S.view, frames: S.frames, live: S.live, knobs: { beat: params.beatKnob, amount: params.amountKnob, push: params.pushKnob, colour: params.colourKnob }, controls: state.ctlNow }; },
+  qa: ({ S, params, state }) => ({ get fallingLeaves() { return { ...S.metrics, beat: S.metrics.beat ? S.metrics.beat.strength : null, ...S.view, frames: S.frames, live: S.live, knobs: { beat: params.beatKnob, amount: params.amountKnob, push: params.pushKnob, colour: params.colourKnob }, controls: state.ctlNow }; },
     get fallingLeavesMotion() { return S.motion; }, fallingLeavesGesture: (name, ev) => S.gesture(name, ev) }),
 };

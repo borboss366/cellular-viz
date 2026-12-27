@@ -32,7 +32,7 @@ const span = (v, lo, mid, hi) => { const x = Number.isFinite(v) ? clamp01(v) : 0
 export const BEAT_MAX = 2;   // the brief: gain 0 to 2 on the kick's ring and on the whirl (the host's gain reaches 3)
 export const knobs = c => ({
   share: span(c.amount, .16, .62, 1), wind: span(c.push, .25, 1, 2.6), fall: span(c.fall, .35, 1, 2.2), tint: ((Number.isFinite(c.colour) ? clamp01(c.colour) : .5) - .5) * 2,
-  size: span(c.size, .6, 1, 1.6), beat: clamp(Number.isFinite(c.beatGain) ? c.beatGain : 1, 0, BEAT_MAX), breeze: span(c.breeze, 0, 1, 2.6), light: span(c.light, .45, 1, 1.7),
+  size: span(c.size, .6, 1, 1.6), beat: clamp(Number.isFinite(c.beatGain) ? c.beatGain : 1, 0, BEAT_MAX), g: clamp(Number.isFinite(c.beatGain) ? c.beatGain : 1, 0, 3), breeze: span(c.breeze, 0, 1, 2.6), light: span(c.light, .45, 1, 1.7),
 });
 export const intensityOf = m => 0.6 + 0.8 * (Number.isFinite(m) ? clamp01(m) : 0.5);   // exposure 0.6 to 1.4
 

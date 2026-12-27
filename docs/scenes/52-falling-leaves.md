@@ -479,6 +479,11 @@ gesture(name, ev)   // ev = { phase: 'start' | 'move' | 'end', x, y, id = 0, r =
   breakdown and one whirl at its drop; silence gives no hang; the whirl waits 16 bars before it can fire again.
 - **Clock jumps:** after a jump, no whirl left over and no kick ring from before it.
 - **Knobs:** every range's both ends reach the scene (the values the scene used, in `__qa`).
+- **The beat knob's g** (the box's g rows, viz-641-1 read -1): `__qa.beat.g` is the host's gain as it came (0..3), from
+  the scene's `metrics.beat = { g, strength }` as in every scene; `__qa.fallingLeaves.beat` stays the strength the
+  scene uses (capped at 2). `node --test qa/runner/test/falling-leaves52-values.test.mjs` loads g1, g0, g3 and nobeat
+  with the experiment file's params and its own value expressions and checks every value gate of theirs (headless
+  Chrome on the Mac): g 1 / 0 / 3 / 1, strength 1 / 0 / 2 / 1.
 - **Leaks:** init, dispose, init again: the same number of GL objects, and none left after dispose. Also after a failed
   init and a failed load.
 - **The files** match `assets.json`.

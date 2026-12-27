@@ -229,13 +229,15 @@ test('the camera is the one 52-forest.py rendered the forest with (Blender\'s z 
 
 test('the knobs: finite at both ends and for nonsense; every middle is the prototype\'s look; beat gain capped at 2', () => {
   const mid = M.knobs({ amount: .5, push: .5, colour: .5, breeze: .5, fall: .5, size: .5, light: .5, beatGain: 1 });
-  assert.deepEqual(mid, { share: .62, wind: 1, fall: 1, tint: 0, size: 1, beat: 1, breeze: 1, light: 1 });
+  assert.deepEqual(mid, { share: .62, wind: 1, fall: 1, tint: 0, size: 1, beat: 1, g: 1, breeze: 1, light: 1 });
   for (const v of [0, 1, NaN, undefined, -3, 7]) for (const g of [0, 1 / 3, 1, 3, NaN]) {
     const k = M.knobs({ amount: v, push: v, colour: v, breeze: v, fall: v, size: v, light: v, beatGain: g });
     for (const [n, x] of Object.entries(k)) assert.ok(Number.isFinite(x), `${n} at ${v}/${g}`);
     assert.ok(k.beat <= M.BEAT_MAX && k.beat >= 0);
   }
-  assert.equal(M.knobs({ beatGain: 3 }).beat, 2, 'the host\'s 3 is the brief\'s 2'); assert.equal(M.knobs({ amount: 0 }).share, .16); assert.equal(M.knobs({ amount: 1 }).share, 1);
+  assert.equal(M.knobs({ beatGain: 3 }).beat, 2, 'the host\'s 3 is the brief\'s 2');
+  // g is the host's gain as it came (what __qa.beat.g shows, the box's g rows): 0 and 3 stay, nonsense is the middle
+  assert.equal(M.knobs({ beatGain: 3 }).g, 3); assert.equal(M.knobs({ beatGain: 0 }).g, 0); assert.equal(M.knobs({}).g, 1); assert.equal(M.knobs({ amount: 0 }).share, .16); assert.equal(M.knobs({ amount: 1 }).share, 1);
   assert.equal(M.knobs({ breeze: 0 }).breeze, 0, 'breeze at 0: still air'); assert.equal(M.knobs({ colour: 0 }).tint, -1); assert.equal(M.knobs({ colour: 1 }).tint, 1);
   assert.equal(M.intensityOf(0), .6); assert.equal(M.intensityOf(1), 1.4); assert.equal(M.intensityOf(NaN), 1);
 });
