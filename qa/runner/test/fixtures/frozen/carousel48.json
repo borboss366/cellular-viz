@@ -2,7 +2,7 @@
   "about": "carousel48 on three r187 in node, a recording stand-in context: frozen-three.test.mjs",
   "hash": "the first 16 hex digits of the sha256 of the JSON of each frame's GL calls (index 0: init, before the first frame) and of each other part; every number rounded to float32, paths relative to the repo",
   "regenerate": "FROZEN_RECORD=<short> node --test qa/runner/test/frozen-<short>.test.mjs, only when the picture changed on purpose",
-  "recordedAt": "d4e228c52f008539ce423ab159cd822d9a6bcd8a",
+  "recordedAt": "51351fad809597db835db76efa9975ea31eecf85",
   "cases": {
     "default": {
       "calls": 228807,
