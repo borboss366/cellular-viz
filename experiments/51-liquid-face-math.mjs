@@ -127,10 +127,7 @@ export function viewProj(cam) {
 // Blender's .glb (tools/blender/51-bust.py): float positions and normals, the baked light 16-bit in COLOR_0, 32-bit
 // triangles. Read by the packer only
 export function readGlb(buf) {
-  const d = new DataView(buf); if (d.getUint32(0, true) !== 0x46546c67) throw new Error('not a .glb file');
-  const n = d.getUint32(12, true), j = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, n))), at = 20 + n + 8, p = j.meshes[0].primitives[0];
-  const T = { 5126: Float32Array, 5123: Uint16Array, 5125: Uint32Array }, C = { SCALAR: 1, VEC3: 3, VEC4: 4 };
-  const get = i => { const a = j.accessors[i], v = j.bufferViews[a.bufferView], A = T[a.componentType], o = at + (v.byteOffset || 0) + (a.byteOffset || 0), m = a.count * C[a.type]; return new A(buf.slice(o, o + m * A.BYTES_PER_ELEMENT)); };
+  const { json, get } = glbParts(buf), p = json.meshes[0].primitives[0];
   return { pos: get(p.attributes.POSITION), nor: get(p.attributes.NORMAL), light: get(p.attributes.COLOR_0), index: get(p.indices) };
 }
 // the packed file (tools/blender/51-pack.mjs): a standard glTF that a viewer opens (KHR_mesh_quantization):

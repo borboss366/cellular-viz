@@ -270,9 +270,15 @@ export function createScene({ load = loadFace } = {}) {
     } catch (e) { freeAll(); gl = null; throw e; }
     // the file: an answer for an older init, or after a dispose, is dropped
     Promise.resolve().then(() => load()).then(buf => { if (my !== gen || !gl || !prep) return; prep.buf = buf; st.model.loadMs = Date.now() - t0; },
-      e => { if (my !== gen || !gl) return; failed = String((e && e.message) || e); st.model.state = 'failed'; st.model.error = failed; });
+      e => { if (my !== gen || !gl) return; fail(e); });
   }
   function dispose() { gen++; freeAll(); gl = null; W = H = 0; }
+  function fail(e) {
+    failed = String((e && e.message) || e);
+    const model = st.model || {}; st.model = { ...model, state: 'error', error: failed };
+    st.view = { ...st.view, ready: false, prep: null, model: st.model };   // what __qa shows: the error, at once
+    gen++; freeAll(); W = H = 0;   // prep cleared, every GL object freed; gl kept, so a dispose still works
+  }
 
   // one step of the start, inside PREP_MS of this frame's time; true when the shape is drawn from this frame on
   function advance(lb, C0) {
@@ -301,7 +307,8 @@ export function createScene({ load = loadFace } = {}) {
     if (p.warmLeft === undefined) { p.warmLeft = Math.round(WARM_S / M.STEP); p.warmEnd = lb; st.flow = 0.9; }
     for (let i = 0; i < WARM_PER_FRAME && p.warmLeft > 0; i++, p.warmLeft--) {
       const b = p.warmEnd - p.warmLeft * M.STEP / C0.sec;
-      step({ ...C0, beats: null, lb: b, flow: 0.9, g: 0, w: 1, drips: 0, tick: false });
+      // the knob's life, not a drain's: a start in quiet keeps its warm-up paint
+      step({ ...C0, beats: null, lb: b, flow: 0.9, g: 0, w: 1, drips: 0, tick: false, tau: C0.tauKnob }); st.warmTau = C0.tauKnob;
     }
   }
 
@@ -392,9 +399,14 @@ export function createScene({ load = loadFace } = {}) {
     st.lf = M.follow(st.lf, level, dtReal, { beatsPassed: Math.max(0, cc.dB), bpb, thread });
     const C = { ...K, w, sec, bpb, beats: b, lb: cc.cb, flow: M.flowFrom(st.lf), tau: M.tauFrom(st.lf, K.tauKnob), tick: false };
     if (!ready) {
-      advance(cc.cb, C);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, tgt ? tgt.fbo : null); gl.viewport(0, 0, fw, fh); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      st.black++; st.beats = b; publish(C, 0, fw, fh); if (!ready) return;
+      // a failure in any step of the start (a corrupt file, a program that does not link, a film target the device
+      // cannot draw to) is kept: the message and the model's state say it, everything made so far is freed, and every
+      // frame from here throws it (the host's panic path) without making anything again
+      try { advance(cc.cb, C); } catch (e) { fail(e); throw new Error(failed); }
+      if (!ready) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, tgt ? tgt.fbo : null); gl.viewport(0, 0, fw, fh); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        st.black++; st.beats = b; publish(C, 0, fw, fh); return;
+      }
     }
     if (!st.drips.length) st.drips = B.places.map((p, k) => ({ ...p, k, vol: 0, on: false, thin: 1, size: 1, paint: 0, end: p.y + 0.006, at: [p.p[0], p.y, p.p[2]] }));
     // a beat lands when the clock passes one, never across a jump
@@ -431,7 +443,7 @@ export function createScene({ load = loadFace } = {}) {
     st.metrics = { w: C.w, g: C.g, rate: C.rate, runny: C.runny, tau: C.tauKnob, tauNow: C.tau, drips: C.drips, layer: C.layer, bare: C.bare, near: C.near, dist: st.cam ? st.cam.dist : null, shine: M.shineOf(shine), thread,
       level: f.loud, peak: f.peak, rel: f.rel, flowAsked: C.flow, flow: st.flow, quiet: f.quiet, threadOn: f.thread, quietBars: f.quietBeats / C.bpb, flood: st.flood, floods: st.floods,
       dripsOn: st.drips.filter(d => d.on).length, landed: st.landed, wet: st.wet.filter(x => x && x[0] > M.FILM.EDGE).length, fenceReads: st.fenceReads, syncReads: st.syncReads,
-      steps: n, frames: st.frames, black: st.black, jumps: st.jumps, beat: { g: C.g } };
+      steps: n, frames: st.frames, black: st.black, warmTau: st.warmTau ?? null, jumps: st.jumps, beat: { g: C.g } };
   }
 
   function press(slot, holdMs = 0, now = performance.now()) {

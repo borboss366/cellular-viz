@@ -127,10 +127,10 @@ test('place, colour and the camera are pure functions of the look\'s beats', () 
 });
 
 // a WebGL2 stand-in: counts what is alive, fails a framebuffer on demand, and refuses a freed object
-function fakeGL({ parallel = false } = {}) {
-  const C = { FRAMEBUFFER_COMPLETE: 36053, ACTIVE_UNIFORMS: 35718, TIMEOUT_EXPIRED: 37147, ALREADY_SIGNALED: 37146, WAIT_FAILED: 37149, MAX_SAMPLES: 36183 };
-  const dead = new Set(), live = new Set(), syncs = new Set(), buf = { w: 160, h: 90 }; let fail = 0, n = 0;
-  const made = () => { const o = { id: ++n }; live.add(o); return o; };
+function fakeGL({ parallel = false, linkFail = false } = {}) {
+  const C = { FRAMEBUFFER_COMPLETE: 36053, ACTIVE_UNIFORMS: 35718, LINK_STATUS: 35714, TIMEOUT_EXPIRED: 37147, ALREADY_SIGNALED: 37146, WAIT_FAILED: 37149, MAX_SAMPLES: 36183 };
+  const dead = new Set(), live = new Set(), syncs = new Set(), buf = { w: 160, h: 90 }, count = { made: 0 }; let fail = 0, n = 0;
+  const made = () => { const o = { id: ++n }; live.add(o); count.made++; return o; };
   const kill = o => { if (o) { if (dead.has(o)) throw new Error('freed twice'); live.delete(o); dead.add(o); } };
   const use = o => { if (o && dead.has(o)) throw new Error('a freed object was bound'); };
   const fns = {};
@@ -138,23 +138,24 @@ function fakeGL({ parallel = false } = {}) {
   Object.assign(fns, {
     bindTexture: (_, o) => use(o), bindFramebuffer: (_, o) => use(o), bindRenderbuffer: (_, o) => use(o), bindBuffer: (_, o) => use(o), bindVertexArray: o => use(o), useProgram: o => use(o),
     getExtension: k => (k === 'KHR_parallel_shader_compile' ? (parallel ? { COMPLETION_STATUS_KHR: 37297 } : null) : {}), getShaderParameter: () => true,
-    getProgramParameter: (_, k) => (k === C.ACTIVE_UNIFORMS ? 0 : true), getParameter: k => (k === C.MAX_SAMPLES ? 4 : 0), isContextLost: () => false,
+    getProgramParameter: (_, k) => (k === C.ACTIVE_UNIFORMS ? 0 : k === C.LINK_STATUS ? !linkFail : true), getShaderInfoLog: () => (linkFail ? 'ERROR: 0:1: a broken shader' : ''), getProgramInfoLog: () => '', getParameter: k => (k === C.MAX_SAMPLES ? 4 : 0), isContextLost: () => false,
     checkFramebufferStatus: () => (fail && --fail === 0 ? 0 : C.FRAMEBUFFER_COMPLETE),
     fenceSync: () => { const s = { sync: ++n }; syncs.add(s); return s; }, deleteSync: s => { if (!syncs.delete(s)) throw new Error('a sync freed twice'); }, clientWaitSync: () => C.TIMEOUT_EXPIRED,
   });
   const gl = new Proxy({}, { get: (_, k) => (k === 'drawingBufferWidth' ? buf.w : k === 'drawingBufferHeight' ? buf.h : k in fns ? fns[k] : k in C ? C[k] : /^[A-Z0-9_]+$/.test(k) ? 1000 + k.length : () => {}) });
-  return { gl, live, syncs, buf, failAt: k => { fail = k; } };
+  return { gl, live, syncs, buf, count, failAt: k => { fail = k; } };
 }
 const settle = () => new Promise(r => setTimeout(r, 0));
-const until = async (sc, ok, max = 400) => { for (let i = 0; i < max && !ok(); i++) { sc.frame({ t: i / 60, beats: i / 30 }); if (i % 8 === 0) await settle(); } };
+const until = async (sc, ok, max = 400, extra = {}) => { let i = 0; for (; i < max && !ok(); i++) { sc.frame({ t: i / 60, beats: i / 30, ...extra }); if (i % 8 === 0) await settle(); } return i; };
 
 test('the start: black until the file is in and the head is painted; then ready, and the drips read back without a fence', async () => {
   const f = fakeGL({ parallel: true }), sc = mod.createScene({ load: async () => ab(GLB) });
   sc.init(f.gl, { width: 160, height: 90 });
   sc.frame({ t: 0, beats: 0 }); assert.equal(sc.qa.ready, false);
-  await until(sc, () => sc.qa.ready);
+  const calls = 1 + await until(sc, () => sc.qa.ready);
   assert.equal(sc.qa.ready, true); assert.ok(sc.qa.metrics.black > 3, 'black frames while it made the shape');
-  assert.ok(sc.qa.metrics.steps === 0 || sc.qa.metrics.frames >= 0);
+  assert.equal(sc.qa.metrics.frames, 1, 'the frame that became ready drew the head');
+  assert.equal(sc.qa.metrics.black + sc.qa.metrics.frames, calls, 'and was not counted black too');
   for (let i = 0; i < 60; i++) sc.frame({ t: 7 + i / 60, beats: 14 + i / 30, energy: { level: 0.5 } });
   assert.ok(sc.qa.metrics.syncReads >= 3, 'the stand-in\'s fence never resolves: the reads were taken at once after 8 frames');
   assert.ok(f.syncs.size <= 1);
@@ -215,4 +216,37 @@ test('the buttons: flood, next colour, next palette, drain', async () => {
   sc.frame({ t: 9.02, beats: 18.04 });
   assert.equal(sc.qa.metrics.floods, fl + 1); assert.notEqual(sc.qa.view.palette, p0); assert.equal(sc.qa.view.paint, (c0 + 1) % 4);
   sc.dispose();
+});
+
+test('a start in silence keeps its warm-up paint: the warm-up runs on the knob\'s life, not the drain\'s', async () => {
+  const f = fakeGL(), sc = mod.createScene({ load: async () => ab(GLB) });
+  sc.init(f.gl, { width: 160, height: 90 }); await until(sc, () => sc.qa.ready, 400, { energy: { level: 0 } });
+  assert.equal(sc.qa.metrics.quiet, true, 'it opened in silence');
+  assert.ok(sc.qa.metrics.tauNow < 4, 'the live film drains');
+  assert.equal(sc.qa.metrics.warmTau, M.lastTau(0.5), 'the warm-up kept the knob\'s 55 s');
+  sc.dispose(); assert.equal(f.live.size, 0);
+});
+// a failure in the start: kept (the model says error, the message kept), everything freed, nothing made again
+async function failsOnce(f, sc, re) {
+  sc.init(f.gl, { width: 160, height: 90 });
+  let thrown = null; for (let i = 0; i < 400 && !thrown; i++) { try { sc.frame({ t: i / 60, beats: i / 30 }); } catch (e) { thrown = e; } if (i % 8 === 0) await settle(); }
+  assert.ok(thrown, 'it threw'); assert.match(thrown.message, re);
+  assert.equal(sc.qa.view.model.state, 'error'); assert.match(sc.qa.view.model.error, re);
+  assert.equal(f.live.size, 0, 'everything made so far is freed');
+  const made = f.count.made;
+  for (let i = 0; i < 5; i++) assert.throws(() => sc.frame({ t: 9 + i / 60, beats: 18 }), re, 'the panic path: the same error each frame');
+  assert.equal(f.count.made, made, 'no second allocation'); assert.equal(sc.qa.ready, false);
+  sc.dispose(); assert.equal(f.live.size, 0);
+}
+test('the start fails loud and once: a corrupt file', async () => {
+  const bad = new Uint8Array(64); bad.set([0x67, 0x6c, 0x54, 0x46], 0);
+  await failsOnce(fakeGL(), mod.createScene({ load: async () => bad.buffer }), /cut short|not a \.glb/);
+});
+test('the start fails loud and once: a program that does not link, its log kept', async () => {
+  await failsOnce(fakeGL({ linkFail: true }), mod.createScene({ load: async () => ab(GLB) }), /a broken shader/);
+});
+test('the start fails loud and once: a film target the device cannot draw to', async () => {
+  const f = fakeGL(), sc = mod.createScene({ load: async () => ab(GLB) });
+  const init = sc.init; sc.init = (g, o) => { init(g, o); f.failAt(1); };   // the next framebuffer made after init: the film's first
+  await failsOnce(f, sc, /cannot draw to these textures/);
 });
