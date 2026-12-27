@@ -226,18 +226,28 @@ says yes: `node qa/runner/scene-merge-check.mjs <PR> [--sets <dir>] [--json]`, r
 (it refuses unless it and `test-set.mjs` are the same blobs as origin/main's). It reads the PR through `gh api` GETs
 and git objects only, never checks it out or runs it, and writes nothing to GitHub. Yes, or no with every reason:
 
-- **files**: only the scene's own, tied to its number and name (`mergeOwnFile`): the box's list above, plus a wider
-  list for this check only, `tools/blender/NN-<part>.mjs` and `qa/runner/test/fixtures/<tag>NN-<part>.json`, flat.
-  A file on the wider list named (`git grep`, main's tree and the head's) by any file in `experiments/`, `qa/` or
-  `tools/` that is not the scene's own is a no. A change to the scene's own files is fine; removed or renamed is not,
-  nor a symlink. A new scene's number is no other scene's on main (`numberTaken`, the box's rule).
-- **show**: `set.json` and `test-set.json` untouched, the scene in neither, and in no named set. The named sets'
-  folder comes from `--sets <dir>` or `CONDUCTOR_SETS`, read only; neither, or the folder, a set or its JSON not
-  reading, is a no. Of a named set it prints yes or no and, on a no, the set's name: never its content or the files
-  (the user, 27 Dec; docs/AGENT_MAC_BUILDERS.md names this script as the one exception that reads the show's sets).
-- **box**: `test-pr` PASS (flaky counts) on the head commit, and `qa-ready` PASS on it without a flash notice.
-- **sizes**: `sizeCheck` above, on every file of the scene under `experiments/assets/` and `tools/blender/` in the head.
-- **hold**: no `hold` label; open, not a draft, merging cleanly.
+- **files**: only the scene's own (`mergeOwnFile`): its modules `experiments/<id>[-<part>].*` (tied to its name), its
+  still, its QA file, its tests and the box's list above (tied to its number NN), plus a wider list for this check
+  only, `tools/blender/NN-<part>.mjs` and `qa/runner/test/fixtures/<tag>NN-<part>.json`, flat. A file on the wider list
+  named (`git grep -z`, main's tree and the head's, the check's own two files left out) by any file in `experiments/`,
+  `qa/` or `tools/` that is not the scene's own is a no. A change to the scene's own files is fine; removed or renamed
+  is not (a rename's old path is checked too), nor a symlink. A new scene's number is no other scene's on main
+  (`numberTaken`, the box's rule). GitHub's file count must equal the list read, and be under its limit of 3000.
+- **show**: `set.json` and `test-set.json` untouched, and no scene of the scene's number in either or in a named set.
+  The named sets' folder comes from `--sets <dir>` or `CONDUCTOR_SETS`, read only; neither, or the folder, a set, its
+  JSON or an entry without its scene not reading, is a no. Of a named set it prints yes or no and, on a no, the set's
+  name: never its content or the files (the user, 27 Dec; docs/AGENT_MAC_BUILDERS.md names this script as the one
+  exception that reads the show's sets).
+- **box**: the box's newest `test-pr` comment on the full head sha says PASS (flaky counts), and its newest `qa-ready`
+  comment on the head (its 7 characters, its `viz-<PR>-<k>` marker) says PASS with no flash notice in any form. A box
+  comment is by the repo's owner account, has the box's exact first line, and ends with `<!-- pi -->`. The box and the
+  sessions post under the same account, so the login only shuts out other accounts; the marker and the exact first
+  line are what a session's comment does not have. Stricter than `qaVerdict`, which the box's own merge keeps.
+- **sizes**: `sizeCheck` above on the PR's files and every other file of the scene's number under
+  `experiments/assets/NN/` and `tools/blender/NN-*` in the head, any depth and type; a file over 6 MB is a no even
+  when this PR does not touch it.
+- **hold**: no `hold` label; open, into main, not a draft, merging cleanly; the head the same at the end of the read
+  as at the start, and `pull/<PR>/head` fetched to it.
 
 Anything that does not read is a no. It lists, unchecked, what the head confirms in the PR: the reviews, the user's
 OK of the look with stills, and a pack's licence note. Exit 0 yes, 1 no, 2 usage. On yes it prints the commit to

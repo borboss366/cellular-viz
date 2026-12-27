@@ -9,10 +9,14 @@
 // It checks five things and says yes, or no with every reason (it never stops at the first):
 //   files  only the scene's own (mergeOwnFile below), and nothing on the wider list is named by a file that is not
 //          the scene's own, in main's tree or the PR's head tree
-//   show   set.json and test-set.json untouched; the scene in neither, and in no named set
-//   box    test-pr PASS on the head commit, and qa-ready PASS on it with no flash notice (test-set.mjs qaVerdict)
+//   show   set.json and test-set.json untouched; no scene of the scene's number NN in either, nor in a named set
+//   box    the box's newest test-pr comment on the full head sha says PASS, and its newest qa-ready comment on the head
+//          says PASS with no flash notice. A box comment: by the repo's owner account, its first line in the box's exact
+//          form, and its last line <!-- pi -->. The box and the sessions post under the same account, so the login alone
+//          cannot tell them apart: it only shuts out other accounts; the marker and the exact form do the rest
 //   sizes  6 MB a file, 12 MB a scene (test-set.mjs sizeCheck, the box's own check), from git ls-tree of the head
-//   hold   no `hold` label; the PR open, not a draft, and merging cleanly
+//   hold   no `hold` label; the PR open, into main, not a draft, merging cleanly, and its head the same at the end of
+//          the read as at the start, with GitHub's file count equal to the list read
 // Anything it cannot read is a no. It does not judge the reviews, the stills or a pack's licence: it lists those
 // for the head to confirm in the PR.
 //
@@ -23,7 +27,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { sceneOwnFile, sceneKey, qaVerdict, sizeCheck, numberTaken, parseFiles, PLAIN, SIZE, HOST_NAME, HOST_PAGE } from './test-set.mjs';
+import { sceneOwnFile, sceneKey, sizeCheck, numberTaken, PLAIN, SIZE, HOST_NAME, HOST_PAGE, mb } from './test-set.mjs';
 
 export const SECTIONS = ['check', 'files', 'show', 'box', 'sizes', 'hold'];
 export const CONFIRM = [
@@ -33,35 +37,38 @@ export const CONFIRM = [
 ];
 const SHA = /^[0-9a-f]{40}$/;
 const OK_STATUS = new Set(['added', 'modified']);
-const mb = n => (n / 1e6).toFixed(2);
-const re = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// GitHub lists at most 3000 files of a pull request; a PR at the cap may have more than the list shows
+export const MAX_FILES = 3000;
+// the check and its tests hold scene-like names as examples and fixtures, read as text only: they never load a
+// scene's file, and a PR that changes them is not a scene PR, so they are left out of the wider-list search
+const SELF = ['qa/runner/scene-merge-check.mjs', 'qa/runner/test/scene-merge-check.test.mjs'];
+const NAME_PART = '[a-z0-9][a-z0-9-]*';
+const clean = p => typeof p === 'string' && !p.split('/').some(x => x === '' || x === '.' || x.includes('..'));
 
 /**
  * Is path one of the scene's own files, for the merge check? id: the scene (NN-name), pr: the PR's number.
  * -> 'box' (the box's own list, test-set.mjs sceneOwnFile, or the scene files below), 'wider' (the merge check's
- *    wider list only, the user's answer (a) of 27 Dec), or '' (not the scene's). Every pattern is tied to the scene's
- *    number NN, so a change to another scene, a shared test or a shared tool is never the scene's own:
- *      experiments/NN-*.html|mjs|js|json                   its modules, flat
- *      experiments/stills/NN-name.jpg                      its still
+ *    wider list only, the user's answer (a) of 27 Dec), or '' (not the scene's). The experiments/ files are tied to
+ *    the scene's name, the others to its number NN; a scene of the same number in a set is a no under "show":
+ *      experiments/<id>.html|mjs|js|json, experiments/<id>-<part>.<same>   its modules, flat
+ *      experiments/stills/<id>.jpg                         its still
  *      qa/experiments/<PR>.json                            its QA file
- *      qa/runner/test/<tag>.test.mjs                       its tests; tag: letters and dashes ending in NN, then an
- *                                                          optional -part (liquid-face51, badger44-glb)
- *      + sceneOwnFile: experiments/assets/NN/<file>, docs/scenes/NN-name.md, tools/blender/NN-*.py,
+ *      qa/runner/test/<tag>[-<part>].test.mjs              its tests; tag: letters and dashes ending in NN
+ *      + sceneOwnFile: experiments/assets/NN/<file>, docs/scenes/<id>.md, tools/blender/NN-*.py,
  *        tools/blender/NN-name/<file>
  *    wider:
- *      tools/blender/NN-<part>.mjs                         a Blender helper in node, flat (51-pack.mjs)
- *      qa/runner/test/fixtures/<tag>-<part>.json           a test's data, flat (liquid-face51-metronome.json)
+ *      tools/blender/NN-<part>.mjs                         a Blender helper in node, flat
+ *      qa/runner/test/fixtures/<tag>-<part>.json           a test's data, flat
  */
 export function mergeOwnFile(p, id, pr) {
-  const m = HOST_NAME.exec(String(id || '')) && /^(\d{2})-/.exec(id);
-  if (!m || typeof p !== 'string' || p.split('/').some(x => x === '' || x === '.' || x === '..')) return '';
-  const nn = m[1], tag = `[a-z][a-z-]*${nn}`;
-  if (new RegExp(`^experiments/${nn}-[A-Za-z0-9._-]+\\.(?:html|mjs|js|json)$`).test(p)) return 'box';
+  if (!HOST_NAME.test(String(id || '')) || !clean(p)) return '';
+  const nn = id.slice(0, 2), tag = `[a-z][a-z-]*${nn}`;
+  if (new RegExp(`^experiments/${id}(?:-${NAME_PART})?\\.(?:html|mjs|js|json)$`).test(p)) return 'box';
   if (p === `experiments/stills/${id}.jpg` || p === `qa/experiments/${pr}.json`) return 'box';
-  if (new RegExp(`^qa/runner/test/${tag}(?:-[a-z0-9-]+)?\\.test\\.mjs$`).test(p)) return 'box';
+  if (new RegExp(`^qa/runner/test/${tag}(?:-${NAME_PART})?\\.test\\.mjs$`).test(p)) return 'box';
   if (sceneOwnFile(p, id)) return 'box';
-  if (new RegExp(`^tools/blender/${nn}-[a-z0-9][a-z0-9-]*\\.mjs$`).test(p)) return 'wider';
-  if (new RegExp(`^qa/runner/test/fixtures/${tag}-[a-z0-9][a-z0-9-]*\\.json$`).test(p)) return 'wider';
+  if (new RegExp(`^tools/blender/${nn}-${NAME_PART}\\.mjs$`).test(p)) return 'wider';
+  if (new RegExp(`^qa/runner/test/fixtures/${tag}-${NAME_PART}\\.json$`).test(p)) return 'wider';
   return '';
 }
 
@@ -79,37 +86,83 @@ export function sceneOf(qa, pr) {
   return { id: s };
 }
 
-/** the newest box test-pr result on sha (qa/test-pr.sh: "**test-pr: <RESULT>** on `<sha>`" ... "<!-- pi -->"):
- *  PASS, or PASS (n flaky: ...) (qa/runner/flaky.mjs), is a yes -> { ok, why } */
-export function testPrVerdict(comments, sha) {
-  const runs = (Array.isArray(comments) ? comments : []).map(c => {
-    const body = c && typeof c.body === 'string' ? c.body : '';
-    const m = body.includes('<!-- pi -->') && /^\*\*test-pr: (.+?)\*\* on `([0-9a-f]{40})`/.exec(body);
-    return m ? { result: m[1], sha: m[2] } : null;
-  }).filter(Boolean);
+/**
+ * The box's own comments, oldest first: by the owner account, the last non-empty line exactly <!-- pi --> (qa/test-pr.sh
+ * and qa/runner/pr-comment.mjs end every comment so). comments: [{ body, login, at }]; owner: the repo's owner login.
+ * The sessions post under the same account, so the login cannot tell the box from a session; it shuts out every
+ * other account, and the exact first lines below (and the qa-ready marker) are what a session's review or answer
+ * never has.
+ */
+export function boxComments(comments, owner) {
+  return (Array.isArray(comments) ? comments : [])
+    .filter(c => c && typeof c.body === 'string' && typeof owner === 'string' && owner && c.login === owner)
+    .filter(c => { const l = c.body.split('\n').map(x => x.trim()).filter(Boolean); return l[l.length - 1] === '<!-- pi -->'; })
+    .map((c, i) => ({ ...c, i })).sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')) || a.i - b.i);
+}
+const firstLine = body => body.split('\n')[0];
+const TEST_PR = /^\*\*test-pr: ([^*\n]+)\*\* on `([0-9a-f]{40})`$/;
+const QA_READY = /^\*\*qa-ready: (PASS|FAIL)\*\* viz-(\d+)-(\d+) on `([0-9a-f]{7})`(?:: [^\n]*)?$/;
+
+/** the newest box test-pr result on the full head sha (qa/test-pr.sh:342): PASS or PASS (n flaky: ...) is a yes */
+export function testPrVerdict(comments, sha, owner) {
   if (!SHA.test(String(sha || ''))) return { ok: false, why: 'no head commit to look for a test-pr result on' };
+  const runs = boxComments(comments, owner).map(c => TEST_PR.exec(firstLine(c.body))).filter(Boolean).map(m => ({ result: m[1], sha: m[2] }));
   const mine = runs.filter(r => r.sha === sha), last = mine[mine.length - 1];
   if (!last) {
     const other = runs[runs.length - 1];
-    return { ok: false, why: `no test-pr result on the head ${sha.slice(0, 8)}${other ? ` (the newest is ${other.result} on ${other.sha.slice(0, 8)}, an older commit)` : ''}` };
+    return { ok: false, why: `no test-pr result of the box on the head ${sha.slice(0, 8)}${other ? ` (the newest is ${other.result} on ${other.sha.slice(0, 8)}, another commit)` : ''}` };
   }
-  if (!/^PASS(?: \(\d+ flaky: .+\))?$/.test(last.result)) return { ok: false, why: `test-pr ${last.result} on the head ${sha.slice(0, 8)}` };
+  if (!/^PASS(?: \(\d+ flaky: [^)]+\))?$/.test(last.result)) return { ok: false, why: `test-pr ${last.result} on the head ${sha.slice(0, 8)}` };
   return { ok: true, why: `test-pr ${last.result} on ${sha.slice(0, 8)}` };
 }
 
-/** is the scene id in a set in set.json's form (the show set, the test set)? */
-export const inShowForm = (set, id) => (set && Array.isArray(set.scenes) ? set.scenes : [])
-  .some(s => s && (sceneKey(s) === `${HOST_PAGE}:s=${id}` || s.page === `${id}.html`));
-/** is it in a named set (readNamedSets' { name, ids }; the file is { name, scenes: [{ s }] }, experiments/sets.mjs)? */
-export const inNamedSet = (set, id) => !!(set && set.ids instanceof Set && set.ids.has(id));
+/**
+ * The newest box qa-ready result on the head (qa/runner/pr-comment.mjs: "**qa-ready: PASS** viz-<PR>-<k> on `<7>`: ...",
+ * and its marker <!-- qa-ready viz-<PR>-<k> -->). The box writes 7 characters of the commit; they must be the head's.
+ * PASS with no flash notice in any form ("Flash notice", any case, bold or not) is a yes. Stricter than
+ * test-set.mjs qaVerdict, which the box's own merge keeps as it is.
+ */
+export function qaReadyVerdict(comments, sha, pr, owner) {
+  if (!SHA.test(String(sha || ''))) return { ok: false, why: 'no head commit to look for a qa-ready result on' };
+  const short = sha.slice(0, 7);
+  const runs = boxComments(comments, owner).map(c => {
+    const m = QA_READY.exec(firstLine(c.body));
+    return m && Number(m[2]) === Number(pr) && c.body.includes(`<!-- qa-ready viz-${m[2]}-${m[3]} -->`) ? { result: m[1], short: m[4], body: c.body } : null;
+  }).filter(Boolean);
+  const mine = runs.filter(r => r.short === short), last = mine[mine.length - 1];
+  if (!last) return { ok: false, why: `no qa-ready result of the box on ${short} yet` };
+  if (last.result !== 'PASS') return { ok: false, why: `the qa-ready run on ${short} failed` };
+  if (/flash\s*notice/i.test(last.body)) {
+    const m = last.body.match(/flash\s*notice\**:?\**\s*(.+?)\.(?: |$)/im);   // "60.1 % of a window [g1]. General ..."
+    return { ok: false, why: `flash notice on ${short} (${m ? m[1].trim() : 'see the result'}): the user looks before it merges` };
+  }
+  return { ok: true, why: `qa-ready PASS on ${short}, no flash notice` };
+}
+
+/** the scenes of number nn in a set in set.json's form (the show set, the test set); null when it has no list */
+export function numberInShowForm(set, nn) {
+  if (!set || !Array.isArray(set.scenes)) return null;
+  const out = [];
+  for (const s of set.scenes) {
+    const k = s && sceneKey(s);
+    const id = typeof k === 'string' && k.startsWith(`${HOST_PAGE}:s=`) ? k.slice(HOST_PAGE.length + 3) : typeof k === 'string' ? k.replace(/\.html$/, '') : '';
+    if (id.startsWith(`${nn}-`)) out.push(id);
+  }
+  return out;
+}
+/** is a scene of number nn in a named set (readNamedSets' { name, ids })? */
+export const numberInNamedSet = (set, nn) => !!(set && set.ids instanceof Set && [...set.ids].some(s => s.startsWith(`${nn}-`)));
 
 /**
  * The decision, from what gather() read; pure, so the tests need no network. Each input is null when it did not
  * read, and every such null is a no.
- *   pr; mainCopy: { ok, why }; meta: { state, merged, draft, mergeable, labels: [names], head } (gh's pulls/<PR>);
- *   files: [{ status, path }]; qa: { status: 'ok'|'missing'|'bad', json }; headTree: Map path -> size (null: not a
- *   plain file: a symlink, a submodule) of the head commit; mainFiles: main's paths; set, testSet: main's set.json and test-set.json; named: readNamedSets' { ok, why, sets: [{ name, ids }] };
- *   comments: [{ body }]; hits: [{ path, by, where }] (a wider-list file named by a file not the scene's own)
+ *   pr; owner: the repo's owner login; mainCopy: { ok, why };
+ *   meta: { state, merged, draft, mergeable, labels: [names], head, base, changedFiles } (gh's pulls/<PR>);
+ *   headAfter: the head sha read again at the end; pullHead: what pull/<PR>/head fetched to;
+ *   files: [{ status, path, previous }]; qa: { status: 'ok'|'missing'|'bad', json }; headTree: Map path -> size (null:
+ *   not a plain file: a symlink, a submodule) of the head commit; mainFiles: main's paths; set, testSet: main's
+ *   set.json and test-set.json; named: readNamedSets' { ok, why, sets: [{ name, ids }] };
+ *   comments: [{ body, login, at }]; hits: [{ path, by, where }] (a wider-list file named by a file not the scene's own)
  * -> { ok, pr, head, scene, sections: { <name>: { ok, lines: [] } }, reasons: [], confirm, assets }
  */
 export function decide(x) {
@@ -119,20 +172,30 @@ export function decide(x) {
   const pr = x.pr, meta = x.meta;
   const head = meta && SHA.test(String(meta.head || '')) ? meta.head : null;
 
-  // check: this is main's copy of the check
+  // check: this is main's copy of the check, and the PR stood still while it was read
   if (!x.mainCopy || !x.mainCopy.ok) no('check', x.mainCopy ? x.mainCopy.why : 'could not tell whether this is main\'s copy of the check');
   else yes('check', x.mainCopy.why);
 
   const scene = sceneOf(x.qa, pr);
-  const id = scene.id;
+  const id = scene.id, nn = id ? id.slice(0, 2) : null;
   const tree = x.headTree instanceof Map ? x.headTree : null;
   if (!head) no('check', 'the PR did not read from GitHub (its head commit is not known)');
-  if (head && !tree) no('check', `the head commit ${head.slice(0, 8)} did not read from git`);
+  else {
+    if (x.headAfter !== head) no('check', `the PR's head moved while it was read (${head.slice(0, 8)} at the start, ${SHA.test(String(x.headAfter || '')) ? x.headAfter.slice(0, 8) : 'unknown'} at the end): ask again`);
+    if (x.pullHead !== head) no('check', `pull/${pr}/head fetched ${SHA.test(String(x.pullHead || '')) ? x.pullHead.slice(0, 8) : 'nothing'}, not the head ${head.slice(0, 8)}: ask again in a minute`);
+    if (!tree) no('check', `the head commit ${head.slice(0, 8)} did not read from git`);
+  }
 
   // files
   const files = Array.isArray(x.files) ? x.files : null;
   if (!files) no('files', 'the PR\'s list of files did not read');
-  else if (!files.length) no('files', 'the PR changes no files');
+  else {
+    if (!files.length) no('files', 'the PR changes no files');
+    const want = meta && Number.isSafeInteger(meta.changedFiles) ? meta.changedFiles : null;
+    if (want === null) no('files', 'GitHub\'s count of the PR\'s files did not read');
+    else if (want >= MAX_FILES) no('files', `the PR changes ${want} files, at GitHub's list limit of ${MAX_FILES}: the list may be cut`);
+    else if (want !== files.length) no('files', `GitHub counts ${want} files, the list read holds ${files.length}: ask again`);
+  }
   if (!id) no('files', scene.why);
   else if (tree && !tree.has(`experiments/${id}.mjs`)) no('files', `experiments/${id}.mjs, the scene's module, is not in the head commit`);
   const wider = [];
@@ -140,19 +203,20 @@ export function decide(x) {
     for (const f of files) {
       const kind = mergeOwnFile(f.path, id, pr);
       if (!kind) no('files', `${f.path}: not the scene's own`);
-      else if (!OK_STATUS.has(f.status)) no('files', `${f.path}: ${f.status} (a scene PR adds or changes its own files; anything else goes to the user)`);
+      else if (!OK_STATUS.has(f.status)) no('files', `${f.path}: ${f.status}${f.previous ? ` from ${f.previous}` : ''} (a scene PR adds or changes its own files; anything else goes to the user)`);
       else if (tree && !tree.has(f.path)) no('files', `${f.path}: not in the head commit`);
       else if (tree && tree.get(f.path) === null) no('files', `${f.path}: not a plain file (a symlink or a submodule)`);
       else if (kind === 'wider') wider.push(f.path);
+      if (f.previous && !mergeOwnFile(f.previous, id, pr)) no('files', `${f.previous} (renamed to ${f.path}): not the scene's own`);
     }
     // a new scene takes a number no other scene has on main (test-set.mjs numberTaken, the box's rule); a change to a
     // scene that is on main keeps its own number
     const mod = files.find(f => f.path === `experiments/${id}.mjs`);
-    if (mod && mod.status === 'added') {
-      const taken = numberTaken(id.slice(0, 2), x.mainFiles);   // every file of main's counts, as for the box
-      if (taken) no('files', `the number ${id.slice(0, 2)} is another scene's: ${taken}`);
-    } else if (!mod && Array.isArray(x.mainFiles) && !x.mainFiles.includes(`experiments/${id}.mjs`)) no('files', `experiments/${id}.mjs is neither in the PR nor on main`);
-    else if (!Array.isArray(x.mainFiles)) no('files', 'main\'s files did not read');
+    if (!Array.isArray(x.mainFiles)) no('files', 'main\'s files did not read');
+    else if (mod && mod.status === 'added') {
+      const taken = numberTaken(nn, x.mainFiles);   // every file of main's counts, as for the box
+      if (taken) no('files', `the number ${nn} is another scene's: ${taken}`);
+    } else if (!mod && !x.mainFiles.includes(`experiments/${id}.mjs`)) no('files', `experiments/${id}.mjs is neither in the PR nor on main`);
   }
   if (wider.length) {
     if (!Array.isArray(x.hits)) no('files', 'could not search the trees for files that name the wider list');
@@ -163,59 +227,68 @@ export function decide(x) {
   }
   if (files && id && S.files.ok) yes('files', `${files.length} file${files.length === 1 ? '' : 's'}, all the scene's own`);
 
-  // show
+  // show: no scene of this number in a set (a scene's other modules share its number, so a set holding any NN-*
+  // stops a change to them all)
   for (const f of files || []) {
-    if (f.path === 'experiments/set.json') no('show', 'the PR touches experiments/set.json (the show set)');
-    if (f.path === 'experiments/test-set.json') no('show', 'the PR touches experiments/test-set.json (the test set)');
+    for (const p of [f.path, f.previous].filter(Boolean)) {
+      if (p === 'experiments/set.json') no('show', 'the PR touches experiments/set.json (the show set)');
+      if (p === 'experiments/test-set.json') no('show', 'the PR touches experiments/test-set.json (the test set)');
+    }
   }
+  const showIn = nn && x.set ? numberInShowForm(x.set, nn) : null, testIn = nn && x.testSet ? numberInShowForm(x.testSet, nn) : null;
   if (!x.set) no('show', 'main\'s experiments/set.json did not read');
+  else if (!Array.isArray(x.set.scenes)) no('show', 'main\'s experiments/set.json has no list of scenes');
   if (!x.testSet) no('show', 'main\'s experiments/test-set.json did not read');
-  if (id) {
-    if (x.set && inShowForm(x.set, id)) no('show', `${id} is in set.json (the show set)`);
-    if (x.testSet && inShowForm(x.testSet, id)) no('show', `${id} is in test-set.json (the test set)`);
-  }
+  else if (!Array.isArray(x.testSet.scenes)) no('show', 'main\'s experiments/test-set.json has no list of scenes');
+  if (showIn && showIn.length) no('show', `the number ${nn} is in set.json (the show set): ${showIn.join(', ')}`);
+  if (testIn && testIn.length) no('show', `the number ${nn} is in test-set.json (the test set): ${testIn.join(', ')}`);
   const named = x.named;
   // a named set's line holds yes or no and, on a no, the set's name: nothing of its content (the user, 27 Dec)
   if (!named || !named.ok) no('show', `named sets: no, ${named ? named.why : 'not read'}`);
-  else if (id) {
-    const inSets = named.sets.filter(set => inNamedSet(set, id));
-    for (const set of inSets) no('show', `named sets: no, the scene is in the set ${set.name}`);
-    if (!inSets.length) yes('show', 'named sets: yes, the scene is in none');
-    if (S.show.ok) yes('show', `${id} is in neither set.json nor test-set.json, and neither file is touched`);
+  else if (nn) {
+    const inSets = named.sets.filter(set => numberInNamedSet(set, nn));
+    for (const set of inSets) no('show', `named sets: no, the scene's number is in the set ${set.name}`);
+    if (!inSets.length) yes('show', 'named sets: yes, the scene\'s number is in none');
   }
   if (!id) no('show', 'the scene is not known, so its sets are not known');
+  else if (S.show.ok) yes('show', `no scene of number ${nn} is in set.json or test-set.json, and neither file is touched`);
 
   // box
   if (!Array.isArray(x.comments)) no('box', 'the PR\'s comments did not read');
   else if (head) {
-    const t = testPrVerdict(x.comments, head);
+    const t = testPrVerdict(x.comments, head, x.owner);
     (t.ok ? yes : no)('box', t.why);
-    const q = qaVerdict(x.comments, head);
+    const q = qaReadyVerdict(x.comments, head, pr, x.owner);
     (q.ok ? yes : no)('box', q.why);
   }
 
-  // sizes: every file of the scene under experiments/assets/ and tools/blender/ in the head commit (a change counts
-  // the scene's whole total, not only what this PR touched), and any such file the PR touches
+  // sizes: test-set.mjs sizeCheck on the PR's files (all but removed) and every other file of the scene's number under
+  // experiments/assets/NN/ and tools/blender/NN-* in the head commit, at any depth and of any type (a change counts the
+  // scene's whole total, not only what this PR touched)
   const assets = [];
-  if (tree && id) {
-    const sized = new Set();
-    for (const p of tree.keys()) if ((p.startsWith('experiments/assets/') || p.startsWith('tools/blender/')) && mergeOwnFile(p, id, pr)) sized.add(p);
-    for (const f of files || []) if (OK_STATUS.has(f.status) && (f.path.startsWith('experiments/assets/') || f.path.startsWith('tools/blender/'))) sized.add(f.path);
-    const r = sizeCheck([...sized].sort().map(p => ({ status: 'added', path: p })), new Map([...tree].filter(([, n]) => n !== null)));
+  if (tree && id && files) {
+    const mine = new Set(files.map(f => f.path));
+    const others = [...tree.keys()].filter(p => (p.startsWith(`experiments/assets/${nn}/`) || p.startsWith(`tools/blender/${nn}-`)) && !mine.has(p)).sort();
+    const sizes = new Map([...tree].filter(([, n]) => n !== null));
+    const r = sizeCheck(files, sizes, others);
     for (const why of r.reasons) no('sizes', why);
+    // sizeCheck holds only the PR's own files to SIZE.FILE (the box's rule); the head's rule is every baked file of the
+    // scene, so a kept file over it is a no here too
+    for (const row of r.rows) if (row.kept && Number.isSafeInteger(row.size) && row.size > SIZE.FILE) no('sizes', `${row.path}: ${mb(row.size)} MB (${row.size} bytes), over the ${mb(SIZE.FILE)} MB a file (a file of the scene this PR does not touch): the user decides`);
     if (r.ok && !r.rows.length) yes('sizes', 'the scene has no files in experiments/assets/ or tools/blender/');
     else if (r.ok) {
       const big = r.rows.reduce((a, b) => (b.size > (a ? a.size : -1) ? b : a), null);
       yes('sizes', `${mb(r.total)} MB of ${mb(SIZE.SCENE)} MB in ${r.rows.length} file${r.rows.length === 1 ? '' : 's'}${big ? `; largest ${big.path} ${mb(big.size)} MB of ${mb(SIZE.FILE)}` : ''}`);
     }
     for (const row of r.rows) if (/\.json$/.test(row.path) && row.path.startsWith(`experiments/assets/`)) assets.push(row.path);
-  } else no('sizes', 'the sizes could not be read (the scene or its head commit is not known)');
+  } else no('sizes', 'the sizes could not be read (the scene, its files or its head commit is not known)');
 
   // hold
   if (!meta) no('hold', 'the PR did not read from GitHub');
   else {
     if (!Array.isArray(meta.labels)) no('hold', 'the PR\'s labels did not read');
     else if (meta.labels.includes('hold')) no('hold', 'the PR has the label hold');
+    if (meta.base !== 'main') no('hold', `the PR goes into ${meta.base ? JSON.stringify(meta.base) : 'an unknown branch'}, not main`);
     if (meta.merged) no('hold', 'the PR is merged already, not open');
     else if (meta.state !== 'open') no('hold', `the PR is ${meta.state || 'in no known state'}, not open`);
     else {
@@ -223,13 +296,12 @@ export function decide(x) {
       if (meta.mergeable === false) no('hold', 'GitHub says it does not merge cleanly (a conflict)');
       else if (meta.mergeable !== true) no('hold', 'GitHub has not worked out yet whether it merges; ask again in a minute');
     }
-    if (S.hold.ok) yes('hold', 'no hold; open, not a draft, merges cleanly');
+    if (S.hold.ok) yes('hold', 'no hold; open into main, not a draft, merges cleanly');
   }
 
   const reasons = SECTIONS.flatMap(k => S[k].nos.map(l => `${k}: ${l}`));
   return { ok: !reasons.length, pr, head, scene: id || null, sections: S, reasons, confirm: CONFIRM, assets };
 }
-
 /** the result in words: the verdict, a line per section, the three for the head, and the commit to merge pinned to */
 export function format(d) {
   const L = [`scene-merge-check #${d.pr} at ${d.head ? d.head.slice(0, 12) : '?'}  scene ${d.scene || '?'}`, d.ok ? 'YES' : 'NO'];
@@ -248,22 +320,24 @@ export function format(d) {
 
 /**
  * The named sets in dir, read only (the user, 27 Dec: on the show machine this is the one script that may read the
- * stage's sets folder, given only through CONDUCTOR_SETS or --sets). Every *.json there must read as JSON, or the
- * answer is no. Only each set's name (its file name, as the stage saves <name>.json) and the scene ids it lists are
+ * stage's sets folder, given only through CONDUCTOR_SETS or --sets). Every *.json there (any case) must read as JSON,
+ * with a list of scenes each naming its scene, or the answer is no. Only each set's name (its file name, as the stage saves <name>.json) and the scene ids it lists are
  * kept; a set's content, the folder's path and its list of files are never printed (decide() prints a set's name on
  * a no, nothing else). -> { ok, why, sets: [{ name, ids: Set }] }
  */
 export function readNamedSets(dir) {
   if (!dir) return { ok: false, why: 'no folder set (--sets <dir> or CONDUCTOR_SETS)' };
   let names;
-  try { names = fs.readdirSync(dir).filter(n => n.endsWith('.json')).sort(); } catch { return { ok: false, why: 'the folder did not read' }; }
+  try { names = fs.readdirSync(dir).filter(n => /\.json$/i.test(n)).sort(); } catch { return { ok: false, why: 'the folder did not read' }; }
   const sets = [];
   for (const n of names) {
-    const name = n.slice(0, -'.json'.length);
+    const name = n.replace(/\.json$/i, '');
     let set;
     try { set = JSON.parse(fs.readFileSync(path.join(dir, n), { encoding: 'utf8', flag: 'r' })); } catch { return { ok: false, why: `the set ${name} did not read` }; }
     if (!set || typeof set !== 'object' || !Array.isArray(set.scenes)) return { ok: false, why: `the set ${name} did not read (no list of scenes)` };
-    sets.push({ name, ids: new Set(set.scenes.map(e => e && e.s).filter(v => typeof v === 'string')) });
+    // every entry names its scene ({ "s": "NN-name", ... }, experiments/sets.mjs); one that does not is unreadable
+    if (!set.scenes.every(e => e && typeof e === 'object' && typeof e.s === 'string' && e.s)) return { ok: false, why: `the set ${name} did not read (an entry without its scene)` };
+    sets.push({ name, ids: new Set(set.scenes.map(e => e.s)) });
   }
   return { ok: true, why: 'read', sets };
 }
@@ -281,6 +355,9 @@ export function parseTree(out) {
 
 const lines = s => String(s).split('\n').filter(l => l.trim());
 
+/** gh's pull files as TSV "status<TAB>path<TAB>previous" (previous empty unless renamed) -> [{ status, path, previous }] */
+export const parsePullFiles = text => lines(text).map(l => { const [status, p = '', previous = ''] = l.split('\t'); return previous ? { status, path: p, previous } : { status, path: p }; });
+
 /**
  * Read what decide() needs. run(cmd, args) -> { status, stdout }: spawnSync in the CLI, a fake in the tests.
  * Only gh api GETs and git reads (fetch, hash-object, rev-parse, cat-file, ls-tree, show, grep), so it never writes.
@@ -288,37 +365,46 @@ const lines = s => String(s).split('\n').filter(l => l.trim());
 export function gather(pr, { run, repo, root, setsDir, readSets = readNamedSets }) {
   const git = (...a) => run('git', ['-C', root, ...a]);
   const gh = (...a) => run('gh', ['api', ...a]);
-  const x = { pr };
+  const x = { pr, owner: String(repo).split('/')[0] };
+  const readMeta = () => {
+    const p = gh(`repos/${repo}/pulls/${pr}`);
+    try {
+      const j = JSON.parse(p.status === 0 ? p.stdout : '');
+      return { state: j.state, merged: !!j.merged, draft: !!j.draft, mergeable: j.mergeable, labels: Array.isArray(j.labels) ? j.labels.map(l => l && l.name) : null,
+        head: j.head && j.head.sha, base: j.base && j.base.ref, changedFiles: j.changed_files };
+    } catch { return null; }
+  };
 
-  // main's copy: this file and test-set.mjs as origin/main has them
-  const fetched = git('fetch', '-q', 'origin', 'main');
+  // main's copy: this file and test-set.mjs as origin/main has them; the refspec names origin/main, so a clone of
+  // another branch only still updates it
+  const fetched = git('fetch', '-q', 'origin', '+refs/heads/main:refs/remotes/origin/main');
   if (fetched.status !== 0) x.mainCopy = { ok: false, why: 'origin/main did not fetch, so this copy cannot be compared with it' };
   else {
     const diff = [];
-    for (const p of ['qa/runner/scene-merge-check.mjs', 'qa/runner/test-set.mjs']) {
+    for (const p of SELF.slice(0, 1).concat('qa/runner/test-set.mjs')) {
       const here = git('hash-object', '--', p), main = git('rev-parse', '-q', '--verify', `origin/main:${p}`);
       if (here.status !== 0 || main.status !== 0 || here.stdout.trim() !== main.stdout.trim()) diff.push(p);
     }
     x.mainCopy = diff.length ? { ok: false, why: `not main's copy of the check: ${diff.join(', ')} differ from origin/main's (run it from main, up to date)` } : { ok: true, why: 'main\'s copy of the check (the same blobs as origin/main)' };
   }
 
-  const p = gh(`repos/${repo}/pulls/${pr}`);
-  try {
-    const j = JSON.parse(p.status === 0 ? p.stdout : '');
-    x.meta = { state: j.state, merged: !!j.merged, draft: !!j.draft, mergeable: j.mergeable, labels: Array.isArray(j.labels) ? j.labels.map(l => l && l.name) : null, head: j.head && j.head.sha };
-  } catch { x.meta = null; }
-
-  const f = gh('--paginate', `repos/${repo}/pulls/${pr}/files?per_page=100`, '--jq', '.[] | [.status, .filename] | @tsv');
-  x.files = f.status === 0 ? parseFiles(f.stdout) : null;
-
-  const c = gh('--paginate', `repos/${repo}/issues/${pr}/comments?per_page=100`, '--jq', '.[] | {body} | tojson');
+  x.meta = readMeta();
+  const f = gh('--paginate', `repos/${repo}/pulls/${pr}/files?per_page=100`, '--jq', '.[] | [.status, .filename, (.previous_filename // "")] | @tsv');
+  x.files = f.status === 0 ? parsePullFiles(f.stdout) : null;
+  const c = gh('--paginate', `repos/${repo}/issues/${pr}/comments?per_page=100`, '--jq', '.[] | {body, login: .user.login, at: .created_at} | tojson');
   try { x.comments = c.status === 0 ? lines(c.stdout).map(l => JSON.parse(l)) : null; } catch { x.comments = null; }
 
   const head = x.meta && SHA.test(String(x.meta.head || '')) ? x.meta.head : null;
   x.headTree = null;
   x.qa = null;
+  x.pullHead = null;
   if (head) {
-    if (git('cat-file', '-e', `${head}^{commit}`).status !== 0) git('fetch', '-q', 'origin', `+pull/${pr}/head:refs/remotes/origin/pr/${pr}`);
+    // always fetch GitHub's pull ref, and check it is the head read above (a lagging ref, or a push since)
+    const ref = `refs/remotes/origin/pr/${pr}`;
+    if (git('fetch', '-q', 'origin', `+pull/${pr}/head:${ref}`).status === 0) {
+      const r = git('rev-parse', '-q', '--verify', `${ref}^{commit}`);
+      if (r.status === 0) x.pullHead = r.stdout.trim();
+    }
     if (git('cat-file', '-e', `${head}^{commit}`).status === 0) {
       const t = git('ls-tree', '-r', '-l', '-z', head);
       if (t.status === 0) x.headTree = parseTree(t.stdout);
@@ -347,32 +433,57 @@ export function gather(pr, { run, repo, root, setsDir, readSets = readNamedSets 
       const needle = path.posix.basename(fp);
       for (const [rev, where] of [['origin/main', 'main'], [head, 'the PR\'s head']]) {
         if (!rev) { x.hits = null; break; }
-        const g = git('grep', '-l', '-F', '-e', needle, rev, '--', 'experiments', 'qa', 'tools');
+        const g = git('grep', '-l', '-z', '-F', '-e', needle, rev, '--', 'experiments', 'qa', 'tools', ...SELF.map(s2 => `:(exclude)${s2}`));
         if (g.status === 1) continue;   // no file names it
         if (g.status !== 0) { x.hits = null; break; }
-        for (const l of lines(g.stdout)) {
+        for (const l of g.stdout.split('\0').filter(Boolean)) {
+          if (!l.startsWith(`${rev}:`)) { x.hits = null; break; }
           const by = l.slice(rev.length + 1);
           if (by !== fp && !mergeOwnFile(by, scene.id, pr)) x.hits.push({ path: fp, by, where });
         }
+        if (x.hits === null) break;
       }
       if (x.hits === null) break;
     }
   }
+
+  // the head once more, last: a push while the above was read is a no
+  const after = readMeta();
+  x.headAfter = after && after.head;
   return x;
 }
 
+/** the command line -> { pr, sets, json } or { usage: why }. One PR number; --sets <dir> takes the next word, which
+ *  must not be a flag; --json; anything else is a usage error. */
+export function parseArgs(argv, env = {}) {
+  let pr = null, sets = null, json = false;
+  for (let i = 0; i < argv.length; i++) {
+    const v = argv[i];
+    if (v === '--json') json = true;
+    else if (v === '--sets') {
+      const d = argv[++i];
+      if (d === undefined || d === '' || d.startsWith('-')) return { usage: '--sets needs a folder' };
+      if (sets !== null) return { usage: '--sets given twice' };
+      sets = d;
+    } else if (/^\d+$/.test(v)) {
+      if (pr !== null) return { usage: 'one PR number only' };
+      pr = Number(v);
+    } else return { usage: `unknown argument ${JSON.stringify(v)}` };
+  }
+  if (pr === null || !Number.isSafeInteger(pr) || pr < 1) return { usage: 'a PR number is needed' };
+  return { pr, json, sets: sets !== null ? sets : (env.CONDUCTOR_SETS || '') };
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const a = process.argv.slice(2);
-  const opt = k => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : undefined; };
-  const pr = a.find(v => /^\d+$/.test(v) && a[a.indexOf(v) - 1] !== '--sets');
-  if (!pr || (a.includes('--sets') && !opt('--sets'))) {
-    console.error('usage: node qa/runner/scene-merge-check.mjs <PR> [--sets <dir>] [--json]   (named sets: --sets or CONDUCTOR_SETS)');
+  const a = parseArgs(process.argv.slice(2), process.env);
+  if (a.usage) {
+    console.error(`scene-merge-check: ${a.usage}\nusage: node qa/runner/scene-merge-check.mjs <PR> [--sets <dir>] [--json]   (named sets: --sets or CONDUCTOR_SETS)`);
     process.exit(2);
   }
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
   const run = (cmd, args) => { const r = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 256 << 20 }); return { status: r.status, stdout: r.stdout || '' }; };
-  const x = gather(Number(pr), { run, repo: process.env.TEST_SET_REPO || 'borboss366/cellular-viz', root, setsDir: opt('--sets') || process.env.CONDUCTOR_SETS || '' });
+  const x = gather(a.pr, { run, repo: process.env.TEST_SET_REPO || 'borboss366/cellular-viz', root, setsDir: a.sets });
   const d = decide(x);
-  console.log(a.includes('--json') ? JSON.stringify(d, null, 2) : format(d));
+  console.log(a.json ? JSON.stringify(d, null, 2) : format(d));
   process.exit(d.ok ? 0 : 1);
 }

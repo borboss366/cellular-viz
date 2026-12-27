@@ -117,7 +117,7 @@ export const HOST_NAME = /^\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const SIZE = { FILE: 6e6, SCENE: 12e6 };
 const SIZED = p => p.startsWith('experiments/assets/') || p.startsWith('tools/blender/');
 // MB rounded up, so a file one byte over reads as over; the bytes beside it in a reason
-const mb = n => (Math.ceil(n / 1e4) / 100).toFixed(2);
+export const mb = n => (Math.ceil(n / 1e4) / 100).toFixed(2);
 /** the files a size counts for: every one the PR does not remove, under experiments/assets/ and tools/blender/ (review 2:
  *  check-size also sizes a changed or renamed asset; classify refuses those anyway) */
 export const sizedFiles = files => files.filter(f => f && f.status !== 'removed' && SIZED(f.path)).map(f => f.path);
