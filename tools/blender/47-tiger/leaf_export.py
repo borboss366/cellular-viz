@@ -6,11 +6,12 @@
 # leaf_<kind> and leaf_<kind>_light, each at the origin in the leaf's own units (stem at 0, 1 long up +y in glTF, its
 # front facing +z, the room's side); one material `leaf` and one texture, the sheet; four morph targets per mesh
 # (push, gust, droop, curl) with their normals; the vertex attribute _STEM (0 at the stem, 1 at the tip). leaves.json:
-# the scripts' hashes, Blender's version and export.py's glb_stats of the file, plus each node's triangles.
+# the scripts' hashes, Blender's version and export.py's glb_stats of the file, plus each node's triangles and the
+# sheet's layout for stage 4 (`sheet`: where the green fronts are in glTF's UVs, and the russet and underside offsets).
 import bpy, hashlib, json, os, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import HERE, KIND, log, run_alone
-from leaf_model import MODEL
+from leaf_model import MODEL, SHEET
 from export import glb_stats
 
 PARTS = ['common.py', 'leaves.py', 'leaf_sim.py', 'leaf_model.py', 'leaf_export.py', 'export.py']
@@ -44,7 +45,11 @@ def run():
     st = glb_stats(glb)
     hashes = {p: hashlib.sha256(open(os.path.join(HERE, p), 'rb').read()).hexdigest() for p in PARTS}
     meta = {'scripts': {f'tools/blender/47-tiger/{p}': h for p, h in hashes.items()}, 'blender': bpy.app.version_string,
-            **st, 'nodeTriangles': node_triangles(glb)}
+            **st, 'nodeTriangles': node_triangles(glb),
+            # the sheet in glTF's UVs (v down from the image's top: v' = 1 - v): where the green fronts are, and how a
+            # leaf reads its russet copy (v' - 0.5) and its underside (u + 0.5); leaf_turntable.mjs checks the file
+            'sheet': {'fronts': {'u': [0.0, SHEET['under_du']], 'v': [1.0 - SHEET['russet_dv'], 1.0]},
+                      'russetDv': -SHEET['russet_dv'], 'undersideDu': SHEET['under_du']}}
     with open(os.path.join(MODEL, 'leaves.json'), 'w') as f:
         json.dump(meta, f, indent=1, sort_keys=True); f.write('\n')
     log('LEAVES', json.dumps({k: meta[k] for k in ('bytes', 'byteParts', 'triangles', 'attributes', 'shapeKeys', 'textures')}))

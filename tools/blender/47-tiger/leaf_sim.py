@@ -1,17 +1,18 @@
 # 47 · the leaves' movement from a cloth simulation (#609, the brief's section 3: "the part code does worst"). Used by
 # leaf_model.py; not a part run on its own.
 #
-# A blade (one surface, before its thickness) is pinned at its stem and given to Blender's cloth: four runs, each from
-# rest, each pushed by one thing, and the frame it settles in kept as a shape key (Apply as Shape Key, the modifier
-# kept for the next run):
-#   push   a wind from the room (the blade's -y side) to its back: bent back, as a kick will push it
-#   gust   a wind across it (+x), a little from the room: rolled to one side
-#   droop  gravity alone, the blade a little heavier: heavy with rain, the tip down
-#   curl   no force: the blade's edges shrink (cloth's shrink, by a vertex group that grows with |ls|), so it cups and
+# A blade (one surface, before its thickness) is given to Blender's cloth four times, each from rest and pushed by one
+# thing; the frame it settles in becomes a shape key (Apply as Shape Key; the modifier goes, the next run adds its own):
+#   push   a steady push from the room (the blade's -y side) to its back: bent back, as a kick will push it
+#   gust   a steady push across it (+x), a little from the room: rolled to one side
+#   droop  a steady push down at half the strength: heavy with rain, the tip down
+#   curl   no push: the blade's edges shrink (cloth's shrink, by a vertex group that grows with |ls|), so it cups and
 #          its tip rolls
-# The stem's pin is a vertex group from the blade's own `lu` (0 at the stem, 1 at the tip): 1 at the stem, none past
-# PIN_TO. The scene will set each leaf's mix from its spring, the gust and the rain (stage 4). Fixed settings, no
-# randomness: the same blade gives the same keys.
+# Each push is the scene's gravity turned that way (RUN, in g; one MASS for all), so it is the same on every point.
+# The blade is held by a soft spring to its rest shape (cloth's pin group, HOLD): 1 at the stem (to PIN_TO along it),
+# then along the midrib from HOLD['rib'] down to HOLD['tip'] at the tip, less towards the edges. The scene will set
+# each leaf's mix from its spring, the gust and the rain (stage 4). Fixed settings, no randomness: the same blade gives
+# the same keys.
 import bpy
 from mathutils import Vector
 

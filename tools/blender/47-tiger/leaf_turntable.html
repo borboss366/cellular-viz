@@ -5,11 +5,14 @@
                     push, gust, droop or curl (the front size with that shape key at 1), or light (the deep size at rest)
        ?view=gpu    the GPU time of a frame at 47's render size (1280x720) from 47's camera: every leaf of 47's layout at
                     the density knob's most (layoutOf, visibleAt 1), the front size in layers 0-2 and the light one in
-                    3-4, each turned as leaves.py turns it and its keys mixed by its seed; the tiger at the drop place;
+                    the deeper ones (3-5), each turned as leaves.py turns it and its keys mixed by its seed; the tiger at the drop place;
                     the moon's 2048 shadow map, which the trunks, the tiger and the leaves cast and receive in #609's
-                    proposal. &leaves=0 without the leaves, &tiger=0 without the tiger, &shadow=0 without the map
+                    proposal. One InstancedMesh a kind and size, each leaf's key mix its own (setMorphAt: the brief's
+                    "one kind stays one draw"); &instanced=0 draws them as 246 meshes instead, for the comparison.
+                    &leaves=0 without the leaves, &tiger=0 without the tiger, &shadow=0 without the map
      window.__ready once drawn; window.__load: the loader's stats, the file's counts in three, and per node its triangles
-     and how far each key moves the tip (the point with the largest _STEM), a share of the leaf's length. -->
+     and how far each key moves the tip (the point with the largest _STEM), a share of the leaf's length, its UVs' range,
+     and the sheet's mean colour where its UVs point and where a russet leaf's point (v - 0.5 in glTF's UVs). -->
 <meta charset="utf-8">
 <title>47 leaves turntable</title>
 <style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style>
@@ -44,9 +47,27 @@ for (const [name, m] of Object.entries(nodes)) {
   const names = Object.keys(m.morphTargetDictionary || {}).sort((a, b) => m.morphTargetDictionary[a] - m.morphTargetDictionary[b]);
   tips[name] = { triangles: tri, keys: Object.fromEntries(names.map((k, j) => { const a = g.morphAttributes.position[j]; return [k, +Math.hypot(a.getX(tip), a.getY(tip), a.getZ(tip)).toFixed(3)]; })) };
 }
+// the sheet's mean colour at a node's UVs, and at the russet copy's (v - 0.5): the layout leaves.json states, read
+// from the file's own UVs and picture (glTF textures are not flipped: v 0 is the image's top row)
+let sheet = null;
+const tex = Object.values(nodes)[0]?.material.map;
+if (tex && tex.image) {
+  const cv = new OffscreenCanvas(256, 256), cx = cv.getContext('2d'); cx.drawImage(tex.image, 0, 0, 256, 256);
+  const px = cx.getImageData(0, 0, 256, 256).data;
+  const at = (u, v) => { const x = Math.min(255, Math.max(0, Math.floor(u * 256))), y = Math.min(255, Math.max(0, Math.floor(v * 256))), i = (y * 256 + x) * 4; return [px[i], px[i + 1], px[i + 2]]; };
+  sheet = {};
+  for (const [name, m] of Object.entries(nodes)) {
+    const uv = m.geometry.attributes.uv; let u0 = 1, u1 = 0, v0 = 1, v1 = 0; const own = [0, 0, 0], rus = [0, 0, 0]; let n = 0;
+    for (let i = 0; i < uv.count; i++) {
+      const u = uv.getX(i), v = uv.getY(i); u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v);
+      const a = at(u, v), b = at(u, v - 0.5); for (let c = 0; c < 3; c++) { own[c] += a[c]; rus[c] += b[c]; } n++;
+    }
+    sheet[name] = { u: [+u0.toFixed(3), +u1.toFixed(3)], v: [+v0.toFixed(3), +v1.toFixed(3)], own: own.map(x => Math.round(x / n)), russet: rus.map(x => Math.round(x / n)) };
+  }
+}
 let tiger = null;
 if (TIGER) { tiger = await loadTiger({ url: '/out/47-tiger/model/tiger.glb', renderer: R3, scene, camera: cam }); tiger.root.position.set(-2.2, CROSS.GROUND, TIGER_Z.DROP); tiger.root.scale.setScalar(CROSS.SCALE); }
-window.__load = got ? { ...got.stats, counts: got.counts, tips, wallMs: performance.now() - t0 } : null;
+window.__load = got ? { ...got.stats, counts: got.counts, tips, sheet, wallMs: performance.now() - t0 } : null;
 
 if (!GPU) {
   // one leaf: the front size with one key, or the light size at rest
@@ -66,21 +87,39 @@ if (!GPU) {
   if (tiger) tiger.root.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = SHADOW; } });
   if (got) {
     for (const m of Object.values(nodes)) m.visible = false;
-    const KINDS = ['banana', 'fan', 'monstera', 'sword', 'fern', 'round'];
+    const KINDS = ['banana', 'fan', 'monstera', 'sword', 'fern', 'round'], INSTANCED = q.get('instanced') !== '0';
+    const groups = new Map(), tmp = new T.Object3D();
     for (const leaf of layoutOf(1).filter(l => visibleAt(l, 1))) {
-      const src = nodes[`leaf_${KINDS[leaf.kind]}${leaf.layer <= 2 ? '' : '_light'}`];
-      const m = new T.Mesh(src.geometry, src.material); m.updateMorphTargets();
-      const turn = (((leaf.seed * 37) % 100) / 100 - 0.5) * 0.9, tilt = (((leaf.seed * 61) % 100) / 100 - 0.5) * 0.6;
-      m.position.set(leaf.x, leaf.y, leaf.z);
-      m.quaternion.setFromEuler(new T.Euler(tilt, turn, leaf.ang, 'ZXY'));   // leaves.py's leaf_matrix in three's axes
-      m.scale.setScalar(leaf.len);
-      m.morphTargetInfluences.forEach((_, j) => { m.morphTargetInfluences[j] = ((leaf.seed * (7 + 3 * j)) % 100) / 400; });
-      m.castShadow = m.receiveShadow = SHADOW; m.frustumCulled = true;
-      scene.add(m);
+      const key = `leaf_${KINDS[leaf.kind]}${leaf.layer <= 2 ? '' : '_light'}`;
+      if (!groups.has(key)) groups.set(key, []); groups.get(key).push(leaf);
     }
-    const field = scene.children.filter(o => o.isMesh && o.geometry.morphAttributes.position);
-    window.__load.field = { leaves: field.length, front: field.filter(o => o.geometry.index.count / 3 > 400).length,   // the light size is 400 at most
-      triangles: field.reduce((n, o) => n + o.geometry.index.count / 3, 0) };
+    const place = (o, leaf) => {
+      const turn = (((leaf.seed * 37) % 100) / 100 - 0.5) * 0.9, tilt = (((leaf.seed * 61) % 100) / 100 - 0.5) * 0.6;
+      o.position.set(leaf.x, leaf.y, leaf.z);
+      o.quaternion.setFromEuler(new T.Euler(tilt, turn, leaf.ang, 'ZXY'));   // leaves.py's leaf_matrix in three's axes
+      o.scale.setScalar(leaf.len); o.updateMatrix();
+    };
+    const mix = (o, leaf) => { o.morphTargetInfluences.forEach((_, j) => { o.morphTargetInfluences[j] = ((leaf.seed * (7 + 3 * j)) % 100) / 400; }); };
+    for (const [key, leaves] of groups) {
+      const src = nodes[key];
+      if (INSTANCED) {
+        const im = new T.InstancedMesh(src.geometry, src.material, leaves.length), keys = new T.Mesh(src.geometry);
+        keys.updateMorphTargets();
+        leaves.forEach((leaf, i) => { place(tmp, leaf); im.setMatrixAt(i, tmp.matrix); mix(keys, leaf); im.setMorphAt(i, keys); });
+        im.instanceMatrix.needsUpdate = true; im.morphTexture.needsUpdate = true;   // r187 uploads a DataTexture only when told
+        im.computeBoundingSphere(); im.castShadow = im.receiveShadow = SHADOW; im.userData.leaves = leaves.length;
+        scene.add(im);
+      } else {
+        for (const leaf of leaves) {
+          const m = new T.Mesh(src.geometry, src.material); m.updateMorphTargets(); place(m, leaf); mix(m, leaf);
+          m.castShadow = m.receiveShadow = SHADOW; m.userData.leaves = 1; scene.add(m);
+        }
+      }
+    }
+    const field = scene.children.filter(o => o.isMesh && o.geometry.morphAttributes.position && o.userData.leaves);
+    const n = o => o.userData.leaves, big = o => o.geometry.index.count / 3 > 400;   // the light size is 400 at most
+    window.__load.field = { leaves: field.reduce((a, o) => a + n(o), 0), front: field.filter(big).reduce((a, o) => a + n(o), 0),
+      triangles: field.reduce((a, o) => a + n(o) * o.geometry.index.count / 3, 0), draws: field.length, instanced: INSTANCED };
   }
   const gl = R3.getContext(), ext = gl.getExtension('EXT_disjoint_timer_query_webgl2'), pend = [], ms = [];
   window.__gpu = { ms, ext: !!ext };

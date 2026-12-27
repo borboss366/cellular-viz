@@ -1,5 +1,5 @@
 # 47 · stage 2b's leaves rendered in Blender (#609), beside which leaf_turntable.mjs draws the file in three.js. Made with
-# Blender 5.3.1, headless (leaf_model.py first):
+# Blender 5.3.1, headless, on the .blend that build.py made (stage 1's leaves.py, for stage1-<kind>), after leaf_model.py:
 #   blender --background --factory-startup --python tools/blender/47-tiger/leaf_turn.py
 # For each kind, 240x320 pictures in out/47-tiger/leafturn/, all from one camera on the leaf's own frame (its stem at the
 # origin, 1 long): from the room's side, turned 35 degrees round and 15 degrees above it, so a bend away from the room

@@ -2,7 +2,8 @@
 # (stage 1's variant 0, as the user accepted it), in the brief's two sizes, with shape keys from Blender's cloth.
 # Made with Blender 5.3.1, headless:
 #   blender --background --factory-startup --python tools/blender/47-tiger/leaf_model.py   (this part; leaves.py's code)
-# Then export.py -- --leaves writes the file, and turn.py -- --leaves renders them.
+# Then leaf_export.py writes the file (blender ... --python tools/blender/47-tiger/leaf_export.py) and leaf_turn.py
+# renders the leaves in Blender (... --python tools/blender/47-tiger/leaf_turn.py).
 #
 # Objects in the collection `leaf_model`, each in a leaf's own units (its stem at the origin, 1 long up +z, across x,
 # its front facing -y, the room's side), as leaves.py grows them:
@@ -11,14 +12,17 @@
 #   leaf_<kind>_light  the deep layers' size, LIGHT_TRIS or under, its UVs read off leaf_<kind>'s surface (uvs_from), so
 #                      both sizes read the same sheet
 # For each, in order:
-#   UVs        the six front-size blades unwrapped and packed into one quarter of the sheet; the sheet's other
-#              quarters hold the same islands' undersides (right) and their russet copies (bottom): 47's leaves are
-#              russet now and then, and a leaf's underside is darker (the scene picks the russet half per leaf, stage 4)
+#   UVs        the six front-size blades, each one island projected from the room's side, packed into one quarter of
+#              the sheet. The sheet (SHEET, in Blender's UVs, v up from the image's bottom): green in the bottom half,
+#              its russet copy in the top half (v + 0.5); fronts in the left half, the undersides in the right (u + 0.5).
+#              In glTF's UVs (v down from the image's top, v' = 1 - v) the green fronts sit at u 0-0.5, v' 0.5-1, and a
+#              russet leaf reads them at v' - 0.5 (leaves.json's `sheet`, checked against the file by
+#              leaf_turntable.mjs). 47's leaves are russet now and then (the scene picks the half per leaf, stage 4)
 #   keys       leaf_sim.py: push, gust, droop, curl, each the settled frame of its own cloth run on the front size,
 #              the midrib held; the light copy's read off its surface (keys_from)
 #   thickness  stage 1's solidify (THICK, a share of the length), applied with the keys kept: the solidified mesh is
 #              Blender's own evaluation at rest and at each key alone, so the back shell and the rim follow every key;
-#              the back shell's UVs moved to the underside quarter, and `under` marks it (as leaves.py)
+#              the back shell's UVs moved to the underside half (u + 0.5), and `under` marks it (as leaves.py)
 #   _stem      how far each point is from the stem (lu, 0 to 1), written as a vertex attribute (glTF's _STEM): the
 #              scene delays the tip behind its stem by it (the brief, section 3)
 # The sheet (`leaf_col`, 2048 px, JPEG) is baked from leaves.py's leaf_paint (its emission, at strength 1) with each
@@ -35,6 +39,8 @@ from mathutils.bvhtree import BVHTree
 from mathutils.geometry import barycentric_transform
 
 FULL_TRIS, LIGHT_TRIS = 1500, 400   # the budget's leaf, front and deep
+# the sheet's halves in Blender's UVs (v up): the russet copy above the green, the undersides right of the fronts
+SHEET = {'russet_dv': 0.5, 'under_du': 0.5}
 TEX = 2048
 MODEL = os.path.join(OUT_DIR, 'model')
 
@@ -73,7 +79,8 @@ def weld(ob):
 
 
 def unwrap_sheet(objs):
-    """the front-size blades unwrapped, packed together, then into the sheet's top-left quarter"""
+    """the front-size blades unwrapped, packed together, then into the sheet's first quarter (u, v 0-0.5 in Blender's
+    UVs: the image's bottom left)"""
     # each blade one island, projected from the room's side (its x across, z along): a blade is nearly flat seen from
     # there. Smart project split a blade into islands, and a light copy's face across a seam stretched over the sheet
     for o in objs:
@@ -165,7 +172,7 @@ def thickness_with_keys(ob):
     ob.vertex_groups.clear()
     # the underside in the sheet's right half: the back shell's faces only (a rim face joins a front edge to a back one;
     # moved with the back, it stretched across the sheet: the first bake)
-    shift_uv(ob, du=0.5, only=lambda vi: under[vi] > 0.5)
+    shift_uv(ob, du=SHEET['under_du'], only=lambda vi: under[vi] > 0.5)
     return keys
 
 
@@ -208,7 +215,8 @@ def run():
         for ob in (full[kind], light[kind]):
             thickness_with_keys(ob)
             log(f'{ob.name}: {tri_count(ob)} triangles, keys {[k.name for k in ob.data.shape_keys.key_blocks[1:]]}')
-    # the sheet: leaf_paint's emission, a middle tone, full light, the moon side up; green on top, russet below
+    # the sheet: leaf_paint's emission, a middle tone, full light, the moon side up; green in the image's bottom half,
+    # russet in its top half (Blender's v + 0.5)
     paint = bpy.data.materials.get('leaf_paint') or leaves.leaf_paint()
     src = bake_source(paint)
     if bpy.data.images.get('leaf_col'): bpy.data.images.remove(bpy.data.images['leaf_col'])
@@ -221,12 +229,12 @@ def run():
     for russet in (0.0, 1.0):
         for o in obs:
             o.color = (0.5, russet, 1.0, 1.0)
-            if russet: shift_uv(o, dv=0.5)
+            if russet: shift_uv(o, dv=SHEET['russet_dv'])
         activate(obs[0])
         for o in obs[1:]: o.select_set(True)
         bpy.ops.object.bake(type='EMIT', margin=4, use_clear=russet == 0.0)
         if russet:
-            for o in obs: shift_uv(o, dv=-0.5)
+            for o in obs: shift_uv(o, dv=-SHEET['russet_dv'])
     bpy.data.materials.remove(src)
     os.makedirs(os.path.join(MODEL, 'tex'), exist_ok=True)
     im.filepath_raw = os.path.join(MODEL, 'tex', 'leaf_col.jpg'); im.file_format = 'JPEG'; im.save(quality=92); im.pack()

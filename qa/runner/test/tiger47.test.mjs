@@ -734,7 +734,8 @@ test('47 tiger glb (2a): tiger.json within the budget, when the file is in this 
 
 // ---------------------------------------------------------------- stage 2b: the leaves as models (#609)
 test('47 tiger glb (2b): the budget the leaf turntable holds the leaves to (#609\'s proposal: two shells, four keys)', () => {
-  assert.deepEqual(LEAF_BUDGET, { front: 1500, deep: 400, keys: 4, texturePx: 2048, taskMs: 50, loadMs: 1000 });
+  assert.deepEqual(LEAF_BUDGET, { front: 1500, deep: 400, keys: ['curl', 'droop', 'gust', 'push'], textures: 1, texturePx: 2048, taskMs: 50, loadMs: 1000,
+    fileBytes: 6 * 1024 * 1024, sceneBytes: 12 * 1024 * 1024 });
 });
 const LEAVES_JSON = new URL('../../../out/47-tiger/model/leaves.json', import.meta.url);
 test('47 tiger glb (2b): leaves.json, one leaf of each kind in two sizes, within the budget, when the file is here', { skip: !fs.existsSync(LEAVES_JSON) && 'out/47-tiger/model/ is not here (the side branch holds it)' }, () => {
@@ -744,7 +745,10 @@ test('47 tiger glb (2b): leaves.json, one leaf of each kind in two sizes, within
   for (const k of kinds) {
     assert.ok(J.nodeTriangles[`leaf_${k}`] <= LEAF_BUDGET.front, k); assert.ok(J.nodeTriangles[`leaf_${k}_light`] <= LEAF_BUDGET.deep, `${k} light`);
   }
-  assert.deepEqual(J.shapeKeys, ['curl', 'droop', 'gust', 'push']);
+  assert.deepEqual(J.shapeKeys, LEAF_BUDGET.keys);
+  assert.equal(J.textures.length, LEAF_BUDGET.textures, 'one sheet for every kind and both sizes'); assert.ok(J.bytes <= LEAF_BUDGET.fileBytes);
+  // the sheet's layout for stage 4, in glTF's UVs (review 1: the words had it upside down)
+  assert.deepEqual(J.sheet, { fronts: { u: [0, 0.5], v: [0.5, 1] }, russetDv: -0.5, undersideDu: 0.5 });
   assert.ok(J.attributes.includes('_STEM'), 'how far each point is from the stem, for the tip\'s lag');
   assert.deepEqual(J.materials, ['leaf']); assert.equal(J.doubleSided, false, 'single-sided (the webgl-scene skill, 1a)');
   for (const t of J.textures) assert.ok(Math.max(...t.size) <= LEAF_BUDGET.texturePx, t.name);

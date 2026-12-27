@@ -160,7 +160,7 @@ The brief's "Stage 2", second part: the leaves, one of each kind, with their sha
 - **Assumed:** no fold shade baked into the leaves. The keys move the folds, so a baked one would sit wrong once a leaf bends; the moon's live shadow map draws it.
 - **Not in the file yet** (#656): the second and third variants, the spots and dry edges, the water beads, the moon through the leaves.
 - **The factory** (tools/blender/47-tiger/, Blender 5.3.1 headless):
-  - `leaf_model.py` grows each blade with leaves.py's geometry nodes. It makes two sizes by Blender's collapse decimation, 1,500 and 400 triangles with the thickness, and paints them onto one 2048 px sheet: green above, russet below, each underside darker on the right.
+  - `leaf_model.py` grows each blade with leaves.py's geometry nodes. It makes two sizes by Blender's collapse decimation, 1,500 and 400 triangles with the thickness, and paints them onto one 2048 px sheet. Green is in the image's bottom half and its russet copy in the top half; the undersides, darker, are in the right half. leaves.json's `sheet` gives the layout in glTF's UVs (a russet leaf reads its colour at v − 0.5), and the turntable checks it against the file's own UVs and picture.
   - `leaf_sim.py` runs the cloth four times on the front size, from rest:
     - `push`: bent back from the room;
     - `gust`: rolled to one side;
@@ -191,9 +191,9 @@ The keys: each row a kind. Push, gust, droop and curl at full strength, each in 
 | A deep leaf | 400 triangles each kind | 400 |
 | Shape keys | 4 a leaf: push, gust, droop, curl | 4 |
 | The sheet | 2048 px (406 KB JPEG), one for every kind and both sizes | 2048 px at most |
-| leaves.glb | 1.46 MB (11,400 triangles in 12 meshes) | (the tiger's is 5 MB) |
-| Load | fetch and parse 16 ms; warm 4 tasks, the longest 26.0-29.4 ms (the sheet's upload); the whole load 64 ms (median), 156 ms at most | each task 50 ms at most; the whole load under 1,000 ms |
-| GPU, this Mac, 1280x720 from 47's camera: 47's 246 leaves at the density's most (60 front size, 164,400 triangles), the tiger at the drop, the moon's 2048 shadow map | p50 2.618 / p95 2.754 ms; without the leaves 0.836 / 1.097; without the shadow map 1.129 / 1.345 | 5 ms p95 on the box for the real models (the box times the file in stage 4) |
+| leaves.glb | 1.46 MB (11,400 triangles in 12 meshes); with tiger.glb the scene's files are 4.42 MB | 6 MB a file, 12 MB a scene (#638) |
+| Load | fetch and parse 16 ms; warm 4 tasks, the longest 25.3-30.3 ms over the runs (the sheet's upload); the whole load 64-66 ms (median), 168 ms at most | each task 50 ms at most; the whole load under 1,000 ms |
+| GPU, this Mac, 1280x720 from 47's camera: 47's 246 leaves at the density's most (60 front size, 164,400 triangles), one InstancedMesh a kind and size (12 draws), the tiger at the drop, the moon's 2048 shadow map | p50 1.872 / p95 2.596 ms; as 246 separate meshes 2.127 / 2.795; without the leaves 0.986 / 1.115; without the shadow map 1.181 / 1.409 | 5 ms p95 on the box for the real models (the box times the file in stage 4) |
 
 - How far each key moves the tip, a share of the leaf's length (front size; the deep size within 0.03 of it):
   - banana: push 0.31, gust 0.32, droop 0.28, curl 0.11
@@ -202,7 +202,9 @@ The keys: each row a kind. Push, gust, droop and curl at full strength, each in 
   - sword: push 0.29, gust 0.28, droop 0.25, curl 0.10
   - fern: push 0.27, gust 0.34, droop 0.30, curl 0.27
   - round: push 0.42, gust 0.43, droop 0.40, curl 0.14
-- three.js against Blender: 134 to 640 pixels of 76,800 differ per picture, nearly all on the outline.
+- three.js against Blender: 134 to 640 pixels of 76,800 differ per picture, nearly all on the outline (at most 77 inside).
+- The bake against stage 1's leaf (the accepted look): 32 to 465 pixels per kind.
+- Drawn as one InstancedMesh a kind and size, the field looks the same as with 246 separate meshes, and costs less.
 - The round leaf crumples most under push and gust; the user's look decides whether the hold needs changing.
 
 ## His rulings
