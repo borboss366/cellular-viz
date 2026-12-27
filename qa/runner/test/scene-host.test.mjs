@@ -366,6 +366,17 @@ test('host, gestures (controls brief stage 4, #514): a scene that declares GESTU
   b.win.fire('pagehide');
   assert.deepEqual(b.log.gestures.map(([, e]) => [e.phase, e.id]), [['start', 1], ['end', 1]]); assert.equal(b.host.gestures.view.active, 0);
   b.host.dispose(); assert.equal(b.log.gestures.length, 2, 'not ended twice');
+  // review 1: no inbox for a scene that did not start (an init that throws, no WebGL2), so the monitor shows no "drag:"
+  for (const o of [{ initThrows: true }, { gl: null }]) {
+    const win = fakeWin(), doc = fakeDoc({ gl: 'gl' in o ? o.gl : {} }), { Clock } = fakeClock(), { AudioIn } = fakeAudio(), { mod } = fakeScene(A28, o);
+    mod.default.gesture = () => true;
+    const h = startHost({ window: win, document: doc, Clock, AudioIn, name: '28-aurora', mod: { ...mod, GESTURES: [{ name: 'poke' }] } });
+    assert.equal(win.__gestures, undefined, JSON.stringify(o)); h.dispose();
+  }
+  // review 1: a throw in the scene's gesture() reaches __qa.errors (and the console); the stroke still ends
+  const c = make(); c.host.scene.gesture = () => { throw new Error('gesture boom'); };
+  c.win.__gestures.event({ phase: 'start', id: 1, x: .5, y: .5 }); c.win.__gestures.event({ phase: 'end', id: 1, x: .5, y: .5 }); c.win.tick();
+  assert.ok(c.host.errors.some(e => /gesture boom/.test(e))); assert.equal(c.host.gestures.view.active, 0);
 });
 
 test('host: importing it touches no globals (no window, document, location, rAF; no new globals)', () => {

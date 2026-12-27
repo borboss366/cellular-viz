@@ -93,16 +93,19 @@ html, body { margin: 0; background: #0b0b0b; color: #bbb; font: 13px ui-monospac
   // edge; the mix picture takes none (it shows two scenes)
   function wireDrag(p) {
     const at = e => M.pointOn(p.cv.getBoundingClientRect(), e.clientX, e.clientY);
+    // one pointer per stroke: the one that pressed; another pointer (a touch or a pen beside the mouse) is ignored
+    let pid = null;
+    const mine = e => p.drag.active && e.pointerId === pid;
     p.cv.addEventListener('pointerdown', e => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || p.drag.active) return;
       const box = M.gestureInbox(p.canvas);
       if (!box) return;
-      if (p.drag.down(box, at(e))) { try { p.cv.setPointerCapture(e.pointerId); } catch (x) {} e.preventDefault(); }
+      if (p.drag.down(box, at(e))) { pid = e.pointerId; try { p.cv.setPointerCapture(e.pointerId); } catch (x) {} e.preventDefault(); }
     });
-    p.cv.addEventListener('pointermove', e => { if (p.drag.active) p.drag.move(at(e)); });
-    p.cv.addEventListener('pointerup', e => { if (p.drag.active) p.drag.up(at(e)); });
-    p.cv.addEventListener('pointercancel', () => p.drag.cancel());
-    p.cv.addEventListener('lostpointercapture', () => p.drag.cancel());
+    p.cv.addEventListener('pointermove', e => { if (mine(e)) p.drag.move(at(e)); });
+    p.cv.addEventListener('pointerup', e => { if (mine(e)) p.drag.up(at(e)); });
+    p.cv.addEventListener('pointercancel', e => { if (mine(e)) p.drag.cancel(); });
+    p.cv.addEventListener('lostpointercapture', e => { if (mine(e)) p.drag.cancel(); });
   }
   const gl = !!(mixPic && pics.A.pic && pics.B.pic);
   const qa = { stage: false, stageFps: null, mixFrames: 0 };

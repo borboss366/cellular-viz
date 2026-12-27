@@ -58,4 +58,10 @@ test('x and y are clipped to the picture; junk is dropped and counted; a scene t
   let n = 0; const boom = createGestures({ mod: { GESTURES: [{ name: 'wind' }] }, scene: { gesture() { n++; throw new Error('scene fault'); } } });
   boom.event({ phase: 'start', x: .5, y: .5 }); boom.flush(1); boom.event({ phase: 'end', x: .5, y: .5 }); boom.flush(2);
   assert.equal(n, 2); assert.equal(boom.view.active, 0); assert.equal(boom.view.ended, 1);
+  // review 1: the fault is reported (the host puts it in __qa.errors and the console), once per throw
+  const seen = [], rep = createGestures({ mod: { GESTURES: [{ name: 'wind' }] }, scene: { gesture() { throw new Error('scene fault'); } }, onError: e => seen.push(e.message) });
+  rep.event({ phase: 'start', x: .5, y: .5 }); rep.event({ phase: 'end', x: .5, y: .5 }); rep.flush(1);
+  assert.deepEqual(seen, ['scene fault', 'scene fault']); assert.equal(rep.view.active, 0);
+  const bad = createGestures({ mod: { GESTURES: [{ name: 'wind' }] }, scene: { gesture() { throw new Error('x'); } }, onError: () => { throw new Error('reporter'); } });
+  bad.event({ phase: 'start', x: .5, y: .5 }); assert.doesNotThrow(() => bad.flush(1), 'a reporter that throws changes nothing');
 });

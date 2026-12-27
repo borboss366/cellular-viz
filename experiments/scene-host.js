@@ -92,13 +92,12 @@ export function startHost({ window: win, document: doc, canvas = null, gl = null
   const pub = mod.CONTROLS === undefined ? { tick() {}, now() {} } : createPublisher({ win, resolved: mapped, name, slot, buttons: buttons.view, values });
   // controls, stage 4: a scene that declares GESTURES gets an inbox; a source (the monitor's mouse) finds it in this
   // window as window.__gestures, beside the canvas, and the loop hands its events over just before frame()
-  const gestures = createGestures({ mod, scene });
+  // a scene's fault in gesture() is reported as a frame's is (__qa.errors, the console); the stroke still ends
+  const gestures = createGestures({ mod, scene, onError: e => { if (errors.length < 20) errors.push(String(e && e.stack || e)); logError(win, e); } });
   const loop = createLoop({ win, canvas, hud, mod, adapter, params, clock, audio, state, controls: t => { const c = controls.controls(t); pub.tick(t, c, clock); return c; }, gestures, errors, now });
   const qa = fillQa({ win, name, mod, adapter, params, clock, audio, AudioIn, state, ctl: controls, loop, errors, now });
-  if (gestures) {
-    win.__gestures = { names: gestures.names.map(g => g.name), name: gestures.name, label: gestures.names[0].label, event: ev => !disposed && state.ready && gestures.event(ev) };
-    Object.defineProperty(qa, 'gestures', { get: () => ({ ...gestures.view }), configurable: true, enumerable: true });
-  }
+  if (gestures) Object.defineProperty(qa, 'gestures', { get: () => ({ ...gestures.view }), configurable: true, enumerable: true });
+  let disposed = false;
 
   if (!gl) { if (hud) hud.textContent = 'WebGL2 needed'; errors.push('no WebGL2'); calm(win, 'no WebGL2'); }
   else {
@@ -111,8 +110,10 @@ export function startHost({ window: win, document: doc, canvas = null, gl = null
     controls.sync();
     if (state.ready) { buttons.restore(); if (values) values.restore(); loop.start(); }
   }
+  // the inbox goes into the window only once the scene runs: a scene that failed to start shows no "drag:" in the
+  // monitor and takes no stroke
+  if (gestures && state.ready) win.__gestures = { names: gestures.names.map(g => g.name), name: gestures.name, label: gestures.names[0].label, event: ev => !disposed && state.ready && gestures.event(ev) };
 
-  let disposed = false;
   function dispose() {
     if (disposed) return;
     disposed = true;

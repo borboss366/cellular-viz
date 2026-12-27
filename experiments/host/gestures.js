@@ -9,7 +9,7 @@
 // A source calls event(ev) whenever it likes; the loop calls flush(t) just before the scene's frame(), and the scene
 // gets the events with that frame's t (seconds). Events go to the scene's first declared gesture.
 //   gesturesOf(mod) -> [{ name, label }] the scene declares (GESTURES, data), [] for none or junk
-//   createGestures({ mod, scene }) -> null when the scene takes none, else
+//   createGestures({ mod, scene, onError? }) -> null when the scene takes none, else (onError(e): a throw from gesture())
 //     { names, event(ev) -> true | false, flush(t), releaseAll(t), view }
 //     ev = { phase: 'start' | 'move' | 'end', id (default 0), x, y, r? }; view = { active, started, moves, ended, dropped }
 // Plain ASCII only.
@@ -22,7 +22,7 @@ export function gesturesOf(mod) {
   return g.filter(x => x && typeof x.name === 'string' && x.name).map(x => ({ name: x.name, label: typeof x.label === 'string' ? x.label : x.name }));
 }
 
-export function createGestures({ mod, scene }) {
+export function createGestures({ mod, scene, onError = null }) {
   const names = gesturesOf(mod);
   if (!names.length || !scene || typeof scene.gesture !== 'function') return null;
   const name = names[0].name;
@@ -32,7 +32,8 @@ export function createGestures({ mod, scene }) {
   const view = { active: 0, started: 0, moves: 0, ended: 0, dropped: 0 };
   let lastT = 0;
   const give = (phase, s, p, t) => {
-    try { scene.gesture(name, { phase, id: s.id, x: p.x, y: p.y, ...(p.r !== undefined ? { r: p.r } : {}), t }); } catch (e) { /* the scene's own fault; the stroke still ends */ }
+    try { scene.gesture(name, { phase, id: s.id, x: p.x, y: p.y, ...(p.r !== undefined ? { r: p.r } : {}), t }); }
+    catch (e) { if (onError) try { onError(e); } catch (x) { /* the reporter's own fault */ } }   // the stroke still ends
     if (phase === 'start') view.started++; else if (phase === 'move') view.moves++; else view.ended++;
   };
   const open = id => strokes.find(s => s.id === id && !s.end);

@@ -14,6 +14,8 @@ import { DEFAULT_CHROME, EXP, launchChrome } from '../../../tools/headless-lib.m
 
 const hasChrome = fs.existsSync(DEFAULT_CHROME);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// wait for what a step needs, not a fixed time: f() until ok(value), every 50 ms, up to ms (then the last value)
+async function until(f, ok, ms = 5000) { let v = await f(); for (const end = Date.now() + ms; !ok(v) && Date.now() < end;) { await sleep(50); v = await f(); } return v; }
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.jpg': 'image/jpeg', '.glb': 'model/gltf-binary', '.css': 'text/css' };
 
 function serve() {
@@ -62,15 +64,14 @@ test('the monitor\'s mouse: a drag on slot A\'s picture is 52\'s wind, a click i
     // a drag across the sky, 0.8 s, then on past the right edge of the picture
     const y = r.y + r.h * .4;
     await mouse('mousePressed', r.x + r.w * .1, y);
+    // the input's own pacing: a move every 16 ms (a frame), a click held 60 ms; the waits for its effect poll
     for (let i = 1; i <= 48; i++) { await sleep(16); await mouse('mouseMoved', r.x + r.w * (.1 + i * .02), y); }
-    await sleep(100);
-    const mid = await metrics();
+    const mid = await until(metrics, x => x.g.moves - before.g.moves >= 20 && x.m.gestures.active === 1);
     await mouse('mouseReleased', r.x + r.w * 1.06, y);
-    await sleep(300);
+    await until(metrics, x => x.g.ended - before.g.ended >= 1 && x.g.active === 0);
     // a click: a press and a release at one point, quickly
     await mouse('mousePressed', r.x + r.w * .5, r.y + r.h * .5); await sleep(60); await mouse('mouseReleased', r.x + r.w * .5, r.y + r.h * .5);
-    await sleep(400);
-    const after = await metrics(), sent = await mev('window.__qa.monitor.A.sent');
+    const after = await until(metrics, x => x.g.ended - before.g.ended >= 2 && x.m.puffs - before.m.puffs >= 1), sent = await mev('window.__qa.monitor.A.sent');
     t.diagnostic(`host gestures before ${JSON.stringify(before.g)}, after ${JSON.stringify(after.g)}; the monitor sent ${sent}`);
     t.diagnostic(`scene: segments ${before.m.segsTotal} -> ${after.m.segsTotal}, puffs ${before.m.puffs} -> ${after.m.puffs}, gestures ${JSON.stringify(after.m.gestures)}; mid-drag active ${mid.m.gestures.active}`);
     assert.equal(mid.m.gestures.active, 1, 'one stroke held during the drag');

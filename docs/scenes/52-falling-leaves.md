@@ -731,8 +731,8 @@ scene: no file `experiments/52-*` differs from PR 1.
 
 ## Trying it (for the user)
 
-1. Open the stage with 52 in slot A: `set.html` with 52 in the set (or `stage.html`, slot A on Falling Leaves), then
-   W for the monitor.
+1. Make a set with Falling Leaves in it in `sets.html` and use it now. On the stage, step slot A to Falling Leaves,
+   then press W for the monitor (before F: W does nothing in fullscreen).
 2. Under slot A's picture, the line reads "drag: wind", and the pointer is a cross over the picture.
 3. Drag across the picture's sky: on the projector, leaves follow the stroke, and slower drags push less. Drag
    along the ground: the lying leaves lift. A short click makes a puff where you clicked.

@@ -245,7 +245,10 @@ test('stage-monitor.html: GPU copies in the scene window\'s rAF, no stream or vi
   assert.match(src, /w\.requestAnimationFrame\(tick\)/);   // the stage's own frames decide the rate
   // gestures (#514): the pointer on slot A's and B's pictures (wireDrag runs for each layer), captured; blur and a lost
   // pointer end the drag; the mix picture takes none
-  assert.match(src, /wireDrag\(pics\[L\]\)/); assert.match(src, /M\.gestureInbox\(p\.canvas\)/); assert.match(src, /setPointerCapture/);
+  assert.match(src, /wireDrag\(pics\[L\]\)/);
+  // review 1: one pointer per stroke: the one that pressed (its id kept); a press while a stroke is held starts nothing
+  assert.match(src, /const mine = e => p\.drag\.active && e\.pointerId === pid;/); assert.match(src, /if \(e\.button !== 0 \|\| p\.drag\.active\) return;/);
+  for (const ev of ['pointermove', 'pointerup', 'pointercancel', 'lostpointercapture']) assert.match(src, new RegExp(`addEventListener\\('${ev}', e => \\{ if \\(mine\\(e\\)\\)`), ev); assert.match(src, /M\.gestureInbox\(p\.canvas\)/); assert.match(src, /setPointerCapture/);
   for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture']) assert.match(src, new RegExp(`p\\.cv\\.addEventListener\\('${ev}'`), ev);
   assert.match(src, /addEventListener\('blur', \(\) => \{ for \(const L of M\.LAYERS\) pics\[L\]\.drag\.cancel\(\); \}\)/);
   assert.doesNotMatch(code, /\$\('mix'\)\.addEventListener|mixPic.*pointer/, 'the mix takes no gestures');
