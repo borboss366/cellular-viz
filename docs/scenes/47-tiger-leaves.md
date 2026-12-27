@@ -96,7 +96,7 @@ The Blender jungle's step before its models (#609; the brief's "Before stage 2, 
 - **The box run, 27 Dec** (viz-639-1 on bf30e5e, qa/check-shared.mjs at 2560x1440): GPU p50 / p95 / p99 47 today 1.46 / 1.51 / 1.53 ms, all 2.37 / 2.46 / 2.50, all but the shadow map 1.92 / 2.02 / 2.05. All of it fits the 7 ms gate; he keeps the live shadow map ("do all", 27 Dec).
   - It failed one row: the clock booked a click late in both placeholder variants (a 375 ms frame in `ph-all`, 300 ms in `ph-noshadow`). The placeholder was built and uploaded on its first drawn frame. Fixed by the warm above.
   - On the Mac (`node experiments/47-tiger-leaves-check.mjs --hitch`, 2 rounds): the clock's longest gap was 123–140 ms before the fix and 24–32 ms after, with no click late either way. The warm takes 20 tasks, about 200 ms in all, the longest 14–27 ms.
-  - Guarded by qa/runner/test/tiger47.test.mjs: no frame draws while it warms, and no frame after the switch compiles, allocates texture storage, makes mipmaps or makes a GL object.
+  - Guarded by qa/runner/test/tiger47.test.mjs: no frame draws while it warms; its first shown frame compiles nothing, allocates no texture storage and makes no mipmaps, and sends no more buffer data and makes no more GL objects than 47's own first frame (with the hidden frame taken out, it compiles 6 shaders there and the test fails); the backdrop, each morph texture and the bone texture are uploaded in their own tasks (review 4: in r187 the last two had fallen through to the hidden frame).
 
 ## His rulings
 

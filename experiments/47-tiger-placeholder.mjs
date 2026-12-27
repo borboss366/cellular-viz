@@ -22,6 +22,7 @@ import {
   DirectionalLight, AmbientLight, DataTexture, SRGBColorSpace, LinearMipmapLinearFilter, LinearFilter, RGBAFormat, Float32BufferAttribute,
   Uint16BufferAttribute, Uint32BufferAttribute, BufferGeometry, Object3D, Color,
 } from './vendor/three.module.js';
+import { compileGuard } from './host/three-kit.js';   // the warm's compileAsync answer, dropped when it comes too late
 import * as M from './47-tiger-leaves-math.mjs';
 
 export const PARTS = ['leaves', 'skin', 'set', 'shadow', 'backdrop'];
@@ -109,7 +110,8 @@ export function makePlaceholder(parts, { scene, renderer, seed = 1 }) {
   const add = (o, cast = true) => { o.castShadow = shadow && cast; o.receiveShadow = shadow; o.frustumCulled = false; root.add(o); return o; };
   const counts = { triangles: 0, draws: 0 };
   const tris = g => (g.index ? g.index.count : g.attributes.position.count) / 3;
-  let ready = false, dead = false, live = false;
+  let ready = false, live = false;
+  const guard = compileGuard();   // one warm a placeholder; dispose drops it (the kit's generation, as 44's ?rider=glb steps)
   const goLive = () => { root.visible = true; if (shadow) renderer.shadowMap.enabled = true; live = true; };
 
   const moon = new DirectionalLight(0xbfdcff, 1.6); moon.position.set(-2, 8, 8); root.add(moon); root.add(moon.target);   // above and in front, so the faces the camera sees are lit
@@ -121,7 +123,7 @@ export function makePlaceholder(parts, { scene, renderer, seed = 1 }) {
 
   if (has('leaves')) {
     const L = M.layoutOf(seed), dummy = new Object3D(), keyer = { morphTargetInfluences: new Array(SIZE.KEYS).fill(0) };
-    for (const [front, size] of [[true, SIZE.FRONT], [false, SIZE.DEEP]]) steps.push(() => {
+    for (const [front, size] of [[true, SIZE.FRONT], [false, SIZE.DEEP]]) steps.push([front ? 'leaves front' : 'leaves deep', () => {
       const ls = L.filter(l => (l.layer < 3) === front), g = leafGeometry(size); geos.push(g);
       const im = add(new InstancedMesh(g, mat(front ? '#1d5236' : '#0e2a1c'), ls.length)); owned.push(im);
       ls.forEach((l, i) => {
@@ -137,10 +139,10 @@ export function makePlaceholder(parts, { scene, renderer, seed = 1 }) {
         });
         im.morphTexture.needsUpdate = true;
       });
-    });
+    }]);
   }
 
-  if (has('skin')) steps.push(() => {
+  if (has('skin')) steps.push(['skin', () => {
     const S = SIZE.SKIN, len = 3.6, g = tigerGeometry(S, len); geos.push(g);
     const bones = []; let prev = null;
     for (let b = 0; b < S.BONES; b++) {
@@ -152,9 +154,9 @@ export function makePlaceholder(parts, { scene, renderer, seed = 1 }) {
     sk.position.set(-2.2, -1.2, M.TIGER_Z.DROP);   // 47's drop place, the body above its ground (-2.25)
     counts.triangles += tris(g); counts.draws++;
     tick.push(t => bones.forEach((b, i) => { b.rotation.z = 0.02 * Math.sin(t * 3 + i * 0.4); b.rotation.y = 0.015 * Math.cos(t * 2 + i * 0.3); }));
-  });
+  }]);
 
-  if (has('set')) steps.push(() => {
+  if (has('set')) steps.push(['set', () => {
     const [rad, along] = SIZE.TRUNK, g = new CylinderGeometry(0.22, 0.32, 14, rad, along, true); geos.push(g);
     const m = mat('#161a14');
     for (let i = 0; i < SIZE.TRUNKS; i++) {
@@ -162,50 +164,56 @@ export function makePlaceholder(parts, { scene, renderer, seed = 1 }) {
       const tr = add(new Mesh(g, m)); tr.position.set(x, 2, z); tr.rotation.z = 0.08 * Math.sin(i * 2.1);
       counts.triangles += tris(g); counts.draws++;
     }
-  });
+  }]);
 
   if (has('backdrop')) {
     const { tex, bands } = backdropTexture(SIZE.TEX); texs.push(tex);
-    steps.push(...bands, () => {
+    steps.push(...bands.map((f, i) => [`backdrop band ${i + 1}`, f]), ['backdrop card', () => {
       const z = -6, hh = M.halfH(z) * 1.05, g = new PlaneGeometry(2 * hh * 16 / 9, 2 * hh); geos.push(g);
       const m = new MeshBasicMaterial({ map: tex }); mats.push(m);
       const card = add(new Mesh(g, m), false); card.position.set(0, 0, z); card.receiveShadow = false;   // unlit: shadows would not show on it
       counts.triangles += 2; counts.draws++;
-    });
+    }]);
   }
 
   counts.parts = parts.slice();
-  const stats = { tasks: 0, longestMs: 0, ms: 0 };
+  const stats = { tasks: 0, longestMs: 0, ms: 0, steps: [] };   // steps: each task's name, in order
   return {
     counts, stats,
     get ready() { return ready; },
     /** every step now, the parts shown and the shadow map on (node's tests: no renderer to warm) */
-    build() { for (const f of steps.splice(0)) f(); goLive(); ready = true; },
+    build() { for (const [, f] of steps.splice(0)) f(); goLive(); ready = true; },
     /**
      * the page: each step in its own task, then the programs, the textures and one hidden frame. target: () => 47's
      * render target as it is then (a resize makes a new one); stale: () => true once 47 has moved on (a dispose, an init)
      */
     async warm({ camera, target, stale = () => false, task = () => new Promise(r => setTimeout(r, 0)), now = () => performance.now() }) {
-      const t0 = now(), gone = () => dead || stale();
-      const slot = async f => { await task(); if (gone()) return false; const a = now(); f(); const ms = now() - a; stats.tasks++; stats.longestMs = Math.max(stats.longestMs, ms); return true; };
-      for (const f of steps.splice(0)) if (!await slot(f)) return;
+      const my = guard.next(), t0 = now(), gone = () => !guard.current(my) || stale();
+      const slot = async (name, f) => { await task(name); if (gone()) return false; const a = now(); f(); const ms = now() - a; stats.tasks++; stats.steps.push(name); stats.longestMs = Math.max(stats.longestMs, ms); return true; };
+      for (const [name, f] of steps.splice(0)) if (!await slot(name, f)) return;
       // the programs as they will draw: the parts shown and the shadow map on while three works out what it needs (it
       // takes the lights from the shown objects), hidden again while they compile beside the frames
       let compiling = null;
-      if (!await slot(() => { goLive(); renderer.setRenderTarget(target()); compiling = renderer.compileAsync(scene, camera); renderer.setRenderTarget(null); root.visible = false; renderer.shadowMap.enabled = false; live = false; })) return;
-      await compiling; if (gone()) return;
-      for (const t of texs) if (!await slot(() => renderer.initTexture(t))) return;
-      for (const o of owned) if (!await slot(() => {
-        if (o.isSkeleton) { o.computeBoneTexture(); renderer.initTexture(o.boneTexture); }
-        else if (o.morphTexture) renderer.initTexture(o.morphTexture);
+      if (!await slot('compile', () => { goLive(); renderer.setRenderTarget(target()); compiling = renderer.compileAsync(scene, camera); renderer.setRenderTarget(null); root.visible = false; renderer.shadowMap.enabled = false; live = false; })) return;
+      let compiled = false, failed = null;
+      await guard.settle(compiling, my, () => !stale(), () => { compiled = true; }, e => { failed = e; });
+      if (failed) throw new Error(failed);
+      if (!compiled) return;   // disposed, or 47 moved on, while it compiled
+      for (const t of texs) if (!await slot('upload backdrop', () => renderer.initTexture(t))) return;
+      // r187 (vendor/three.core.js): a Skeleton has no isSkeleton flag, and its bone texture is made by render() only
+      // when missing; setMorphAt leaves the morph texture at version 0, which initTexture skips (setTexture2D uploads
+      // only at version > 0). So each is made and marked here, and uploaded in its own task
+      for (const o of owned) if (!await slot(o instanceof Skeleton ? 'upload bones' : 'upload morphs', () => {
+        if (o instanceof Skeleton) { if (o.boneTexture === null) o.computeBoneTexture(); renderer.initTexture(o.boneTexture); }
+        else if (o.morphTexture) { o.morphTexture.needsUpdate = true; renderer.initTexture(o.morphTexture); }
       })) return;
       // the one hidden frame: the shadow map's own programs and its 2048 target are made here, out of sight
-      if (!await slot(() => { goLive(); this.update(0); renderer.setRenderTarget(target()); renderer.render(scene, camera); renderer.setRenderTarget(null); })) return;
+      if (!await slot('hidden frame', () => { goLive(); this.update(0); renderer.setRenderTarget(target()); renderer.render(scene, camera); renderer.setRenderTarget(null); })) return;
       stats.ms = now() - t0; ready = true;
     },
     update(t) { if (live) for (const f of tick) f(t); },
     dispose() {
-      dead = true; ready = false;
+      guard.drop(); ready = false;
       scene.remove(root); for (const g of geos) g.dispose(); for (const m of mats) m.dispose(); for (const x of texs) x.dispose(); for (const o of owned) o.dispose();
       if (shadow) { moon.shadow.dispose(); renderer.shadowMap.enabled = false; }
     },

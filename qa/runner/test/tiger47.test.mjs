@@ -19,7 +19,8 @@ import * as S41 from '../../../experiments/41-antelope-run.mjs';
 import { bootHost, checkAdapter, ADAPTERS } from '../../../experiments/scene-host.js';
 import { checkControls } from '../../../experiments/host/map.js';
 import { partsOf, makePlaceholder, PARTS } from '../../../experiments/47-tiger-placeholder.mjs';
-import { Scene } from '../../../experiments/vendor/three.module.js';
+import { Scene, WebGLRenderer, PerspectiveCamera } from '../../../experiments/vendor/three.module.js';
+import { trackGL } from '../../../experiments/host/three-kit.js';
 
 const require = createRequire(import.meta.url);
 const RealClock = require('../../../experiments/clock.js');
@@ -404,7 +405,7 @@ test('47 conventions: clock time, seeded, three vendored, nothing fetched, the h
   assert.ok(!/setAnimationLoop|requestAnimationFrame/.test(SCENE)); assert.ok(!/\.style\b/.test(SCENE) && /R3\.setSize\(w, h, false\)/.test(SCENE));
   assert.match(SCENE, /new WebGLRenderer\(\{ canvas: gl\.canvas, context: gl/);
   assert.deepEqual([...SCENE.matchAll(/from '([^']+)'/g)].map(x => x[1]).sort(), ['./47-tiger-leaves-math.mjs', './47-tiger-placeholder.mjs', './host/three-kit.js', './vendor/three.module.js']);   // the kit: #554; the placeholder test (#609)
-  assert.deepEqual([...PLACEHOLDER.matchAll(/from '([^']+)'/g)].map(x => x[1]).sort(), ['./47-tiger-leaves-math.mjs', './vendor/three.module.js']);
+  assert.deepEqual([...PLACEHOLDER.matchAll(/from '([^']+)'/g)].map(x => x[1]).sort(), ['./47-tiger-leaves-math.mjs', './host/three-kit.js', './vendor/three.module.js']);   // on the kit (#635): its compileGuard
   assert.deepEqual([...MATH.matchAll(/from '([^']+)'/g)], [], 'the maths imports nothing (41\'s pieces are copied)');
   assert.equal(S.THREE_REVISION, '187'); assert.match(SCENE.slice(0, 1200), /three\.js r187/);
   assert.match(SCENE.slice(0, SCENE.indexOf('import {')), /output colour space/);
@@ -527,33 +528,70 @@ test('47 placeholder, review 1 guarded: parts once and a new list; single-sided 
 });
 
 // #639's box run: built on its first drawn frame, the placeholder held the clock up 375 ms (a late click). Now it is
-// made in small tasks while the picture stays black, and no frame from the switch on makes a program, a texture's
-// storage, a mipmap chain or any GL object: the work that made that frame long
-test('47 placeholder, the load hitch (#639): warmed in tasks while black; no frame after the switch compiles, allocates or makes a GL object', async () => {
-  const { gl, live, calls, sc } = await started();
-  const ctl = { qa: { placeholder: ['leaves', 'skin', 'set', 'shadow', 'backdrop'] } };
-  const heavy = () => ['compileShader', 'linkProgram', 'texStorage2D', 'texImage2D', 'texStorage3D', 'texImage3D', 'generateMipmap', 'renderbufferStorage', 'bufferData']
-    .reduce((n, k) => n + (calls[k] || 0), 0);
-  const drawn = () => (calls.drawElements || 0) + (calls.drawArrays || 0) + (calls.drawElementsInstanced || 0) + (calls.drawArraysInstanced || 0);
-  let waitFrames = 0, drawnWhileWaiting = 0;
+// made in small tasks while the picture stays black. Its first shown frame must make no more GL work than 47's own
+// first shown frame does (47's final quad sends its buffers then): no compile, no texture storage, no mipmaps, and no
+// more buffer data or new GL objects than 47 alone. Snapshot before each frame, so the first shown one is the one
+// judged (review 4); with the warm's hidden frame taken out, this fails (the shadow map's programs and target)
+const HEAVY = ['compileShader', 'linkProgram', 'texStorage2D', 'texImage2D', 'texStorage3D', 'texImage3D', 'generateMipmap', 'renderbufferStorage', 'bufferData'];
+const drawsOf = calls => (calls.drawElements || 0) + (calls.drawArrays || 0) + (calls.drawElementsInstanced || 0) + (calls.drawArraysInstanced || 0);
+// the frames until the first shown one (the view says so after the frame), each frame's GL work beside it
+async function firstShown(sc, calls, live, ctl, shown) {
+  const snap = () => ({ ...Object.fromEntries(HEAVY.map(k => [k, calls[k] || 0])), live: live.size, draws: drawsOf(calls) });
+  const delta = (x, y) => Object.fromEntries(Object.keys(x).map(k => [k, y[k] - x[k]]));
+  let frames = 0, drawnWhileWaiting = 0, first = null;
   await quiet(async () => {
-    for (let i = 0; i < 120 && !(sc.qa.view.placeholder && sc.qa.view.placeholder.ready); i++) {
-      const d0 = drawn(); run(sc, 1, { ctl }); waitFrames++;
-      if (!sc.qa.view.placeholder.ready) drawnWhileWaiting += drawn() - d0;   // ready flips between frames (a task), never inside one
+    for (let i = 0; i < 160 && !first; i++) {
+      const s0 = snap(); run(sc, 1, { ctl }); frames++;
+      const d = delta(s0, snap());
+      if (shown()) first = d; else drawnWhileWaiting += d.draws;   // ready flips between frames (a task), never inside one
       await tick();
     }
   });
+  return { frames, drawnWhileWaiting, first };
+}
+test('47 placeholder, the load hitch (#639): warmed in tasks while black; its first shown frame makes no more GL work than 47 alone', async () => {
+  const base = await started();   // started() stops on the last black frame: the next one is 47's first shown frame
+  const b = await firstShown(base.sc, base.calls, base.live, {}, () => true);
+  await quiet(async () => { base.sc.dispose(); await tick(); });
+  const { gl, live, calls, sc } = await started();
+  const ctl = { qa: { placeholder: ['leaves', 'skin', 'set', 'shadow', 'backdrop'] } };
+  const r = await firstShown(sc, calls, live, ctl, () => !!(sc.qa.view.placeholder && sc.qa.view.placeholder.ready));
   const v = sc.qa.view.placeholder;
-  assert.equal(v.ready, true, `warmed within ${waitFrames} frames`);
-  assert.equal(drawnWhileWaiting, 0, 'black while it warms: no frame draws anything (the hidden frame is drawn outside the frames)');
-  assert.ok(v.warm.tasks >= 15, `one step a task (${v.warm.tasks}): parts, the backdrop's bands, the compile, the uploads, the hidden frame`);
-  const h0 = heavy(), l0 = live.size, d0 = drawn();
+  assert.ok(r.first, `warmed within ${r.frames} frames`);
+  assert.equal(r.drawnWhileWaiting, 0, 'black while it warms: no frame draws anything (the hidden frame is drawn in a task, not a frame)');
+  assert.ok(r.first.draws >= 12 + b.first.draws, `the parts drawn on the first shown frame (${r.first.draws} draws, 47 alone ${b.first.draws})`);
+  for (const k of ['compileShader', 'linkProgram', 'texStorage2D', 'texImage2D', 'texStorage3D', 'texImage3D', 'generateMipmap', 'renderbufferStorage'])
+    assert.equal(r.first[k], 0, `the first shown frame: no ${k} (47 alone: ${b.first[k]})`);
+  // 47's own scene sends its buffers on its first drawn frame; with the placeholder that frame was the hidden one
+  assert.ok(r.first.bufferData <= b.first.bufferData, `buffer data on the first shown frame: ${r.first.bufferData}, 47 alone ${b.first.bufferData}`);
+  assert.ok(r.first.live <= b.first.live, `new GL objects on the first shown frame: ${r.first.live}, 47 alone ${b.first.live}`);
+  assert.deepEqual(v.warm.steps.slice(-6), ['compile', 'upload backdrop', 'upload morphs', 'upload morphs', 'upload bones', 'hidden frame'], 'the compile, the uploads, then the hidden frame, each its own task');
+  const h0 = Object.fromEntries(HEAVY.map(k => [k, calls[k] || 0])), l0 = live.size;
   run(sc, 30, { ctl });
-  assert.ok(drawn() - d0 >= 30 * 12, 'the parts are drawn on every frame after the switch');
-  assert.equal(heavy() - h0, 0, 'no compile, no storage, no mipmaps, no new buffer data on a shown frame');
-  assert.equal(live.size, l0, 'no GL object made on a shown frame');
+  assert.deepEqual(Object.fromEntries(HEAVY.map(k => [k, (calls[k] || 0) - h0[k]])), Object.fromEntries(HEAVY.map(k => [k, 0])), 'and none on the 30 frames after');
+  assert.equal(live.size, l0);
   await quiet(async () => { sc.dispose(); await tick(); });
   clean(gl, live, 'after the placeholder');
+});
+// review 4: in r187 the bone and morph textures were not uploaded in their own tasks (a Skeleton has no isSkeleton; a
+// morph texture at version 0 is skipped by initTexture), so all three landed in the hidden frame. Each upload task
+// must allocate its texture's storage itself, and the hidden frame only the shadow map's
+test('47 placeholder, the warm in r187: the backdrop, each morph texture and the bone texture upload in their own tasks', async () => {
+  const F = fakeGL([960, 540]), tracked = trackGL(F.gl);
+  const R = new WebGLRenderer({ canvas: F.canvas, context: F.gl }), scene = new Scene(), cam = new PerspectiveCamera(40, 16 / 9, 0.1, 100);
+  const ph = makePlaceholder(PARTS, { scene, renderer: R });
+  const per = [], storage = () => (F.calls.texStorage2D || 0) + (F.calls.texImage2D || 0);
+  let last = storage(), name = null;
+  const task = next => { if (name !== null) per.push([name, storage() - last]); last = storage(); name = next; return new Promise(r => setTimeout(r, 0)); };
+  await quiet(() => ph.warm({ camera: cam, target: () => null, task }));
+  per.push([name, storage() - last]);
+  assert.equal(ph.ready, true);
+  const of = n => per.filter(([k]) => k === n).map(([, c]) => c);
+  assert.deepEqual(of('upload backdrop'), [1], 'the backdrop: its storage in its task');
+  assert.deepEqual(of('upload morphs'), [1, 1], 'each leaf mesh\'s morph texture in its task');
+  assert.deepEqual(of('upload bones'), [1], 'the bone texture in its task');
+  assert.ok(of('hidden frame')[0] <= 2, `the hidden frame: the shadow map's target at most, its two textures (${of('hidden frame')[0]})`);
+  ph.dispose(); R.dispose(); tracked.release();
 });
 test('47 placeholder, the load hitch: a dispose while it warms stops the warm; nothing is left', async () => {
   const { gl, live, sc } = await started();

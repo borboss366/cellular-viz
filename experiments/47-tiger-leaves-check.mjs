@@ -206,9 +206,9 @@ try {
       const res = await page.evaluate(`(() => { const v = window.__qa && __qa.tiger, p = v && v.placeholder; return { gap: window.__gap, late: window.__qa && __qa.clockLate, ph: p ? { ready: p.ready, triangles: p.triangles, warm: p.warm } : null }; })()`);
       await page.close();
       const L = res.late || {}, w = res.ph && res.ph.warm;
-      if (!L || !Number.isFinite(L.late) || L.late !== 0 || (res.ph && res.ph.ready === false)) code = 1;
+      if (!Number.isFinite(L.late) || L.late !== 0 || (extra.placeholder && !(res.ph && res.ph.ready !== false))) code = 1;   // a placeholder case with no placeholder fails too (review 4)
       console.log(`round ${r} ${label}: longest frame gap ${res.gap.all.toFixed(1)} ms (from the first shown frame ${res.gap.shown.toFixed(1)} ms, ${res.gap.frames} frames) · clockLate late ${L.late} (worst ${L.lateMaxMs} ms, max gap ${L.maxGapMs} ms, look-ahead ${L.lookAheadMs} ms)`
-        + (res.ph ? ` · placeholder ${res.ph.ready !== false ? 'ready' : 'NOT ready'}, ${res.ph.triangles} triangles, ${w ? `warmed in ${w.tasks} tasks, longest ${w.longestMs.toFixed(1)} ms, ${w.ms.toFixed(0)} ms in all` : 'no warm (built on its first frame)'}` : ''));
+        + (extra.placeholder && !res.ph ? ' · placeholder MISSING (not built)' : '') + (res.ph ? ` · placeholder ${res.ph.ready !== false ? 'ready' : 'NOT ready'}, ${res.ph.triangles} triangles, ${w ? `warmed in ${w.tasks} tasks, longest ${w.longestMs.toFixed(1)} ms, ${w.ms.toFixed(0)} ms in all` : 'no warm (built on its first frame)'}` : ''));
     }
   } else if (VALUES) {
     const X = JSON.parse(fs.readFileSync(path.resolve(VALUES), 'utf8')), rows = Object.entries(X.values);
