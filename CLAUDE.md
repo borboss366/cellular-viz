@@ -7,6 +7,10 @@ with a controller. Read your role's rules before you do anything:
   `docs/AGENT_CC_MAC.md`
 - On the user's Mac, building (Claude Code under herdr):
   `docs/AGENT_MAC_BUILDERS.md`
+- In the ideas workspace of the user's friend (a `CLAUDE.md` in a
+  folder above this checkout says so): `docs/IDEAS_WORKSPACE.md`. It
+  replaces the builders' rules and what this page says about helpers,
+  reviews and pull requests.
 
 The box is a test machine with no agent of its own since 11 Dec:
 `docs/BOX.md`. The Mac builders look after it.
