@@ -1,6 +1,7 @@
 # 51 Liquid Face (`51-liquid-face`): the brief
 
-Owner, 27 Dec, on the user's word. **Status: live, not built in the repo yet.** This page is the brief first and the
+Owner, 27 Dec, on the user's word. **Status: built on the scene host (27 Dec), waiting for its reviews, the box and the
+user's look; the brief is kept as it was, the scene's page follows it ("The scene as built").** This page is the brief first and the
 scene's page after (habit 1, `docs/AGENT_MAC_BUILDERS.md`). If 51 is taken when you start, use the next free number.
 
 ## The user's requests
@@ -136,3 +137,98 @@ everything into one skin and bakes the light. Made with Blender 5.3.1. State the
 
 It ran only in a software renderer: stills, up to 27 s of scene time, a press, a drag, and a synthetic kick track. No real GPU, no
 real music, no projector, no controller, no hour-long run.
+
+## The scene as built (27 Dec)
+
+`scene.html?s=51-liquid-face`. Files: `experiments/51-liquid-face.mjs` (the scene, the prototype's shaders unchanged),
+`experiments/51-liquid-face-math.mjs` (the numbers), `experiments/assets/51/face.glb` and `face.json`,
+`tools/blender/51-bust.py` and `tools/blender/51-pack.mjs`, `qa/runner/test/liquid-face51.test.mjs` (with a recorded
+metronome level, `qa/runner/test/fixtures/liquid-face51-metronome.json`), `experiments/stills/51-liquid-face.jpg`.
+Step 1 (the plan and its measurements) was OKed by the user on 28 Dec with all four proposals below.
+
+### Differs from the brief
+
+1. **The neighbours are not in the file.** What: a standard quantized glb (KHR_mesh_quantization: 16-bit positions,
+   8-bit normals, the light smoothed and 8-bit, 32-bit triangles), 7,605,576 B to 5,430,540 B; the neighbours are
+   worked out at load by an exact fast routine (`neighbourJob`), in slices of 4 ms across the first black frames. Why:
+   stored as 8 int32 a vertex the neighbours make the file bigger (11.4 MB), more than the triangles; at the same size
+   they need a custom reordered coding that no viewer or Blender opens. The routine takes 27-32 ms in node (the
+   prototype's 290-390 ms) and gives the prototype's table slot for slot (a test checks it on the shipped file). The
+   drip places are worked out by the packer and stored in the file's extras.
+2. **The pour reads the level against its own recent peak.** What: `follow()` in the maths: the level smoothed over
+   0.4 s, a peak that follows a rise at once and falls with a 60 s time constant, and rel = 1 at the peak, 0 at 11 dB
+   (0.16) under it, 0 under 0.05 whatever the peak (silence). The prototype's own curve (`flowOf`) runs on rel, and so do
+   its drain rule (rel under 0.12) and its flood (fast over 0.62 while slow under 0.24). After 8 bars of quiet a thin
+   thread (flow 0.1) pours again and the paint lasts as the knob says (DETAIL `thread`, default on; off keeps the
+   prototype's black). Why: the host's `energy.level` is absolute (eight band envelopes in dB, -90..-20 dB to 0..1): the
+   metronome gives 0.18-0.47, a music file 0.45-0.71 over a whole track, so the prototype's curve poured near full all
+   the time on music and never drained or flooded (step 1). The prototype's own page measured a track against its
+   recent peak too, so a steady track pours full there as here.
+3. **A drip read that waits 8 frames is read at once.** What: the read-back keeps its fence; a read the fence has not
+   let through after 8 frames is taken with a plain readPixels (one small stall). Why: WebGL updates a fence only
+   between browser tasks; the strip tool and the box's stepped stills run many frames inside one task, so without it no
+   drip ever forms there. At 60 fps the fence lets every read through (the live run: 109 fence reads, 0 at once in 8 s).
+4. **Dropped: the hand's pour, the drag to turn, the page's own render-scale steps.** Why: the host has no pointer, and
+   it owns size and scale (DETAIL `renderScale`, default 1, the prototype's full scale).
+
+Also new, inside the brief's own work list:
+- **The start.** The programs link in parallel (KHR_parallel_shader_compile where there is one); then the file is read,
+  the neighbours worked out, the textures made, and 6 s of pour run 12 steps a frame before the first frame shows: the
+  head starts painted. Black meanwhile: about 0.75 s on this Mac (ready at 732-894 ms in the live runs).
+- **Clock jumps.** The stream's place, the colour and the camera run on camera-kit's `cameraClock` (43's rule: a jump is
+  a frame whose beats go back, or on by more than 0.12 beats faster than 7.5 a second); a jump lands no beat.
+- **A failed load** throws from every frame (the host's panic path); an answer after a dispose or a new init is dropped.
+- **The stability limits** (8 x 0.085 + 8 x 0.036 = 0.968 < 1) are constants of the maths, written into the shader
+  from there, and the test holds their sum under 1.
+
+### Knobs and buttons
+
+The middle of every range is the prototype's look. Hardware knobs: beat 1, pour 2, runny 3, drips 4; the rest are
+macros (`?last=` etc.).
+
+| range | 0 | 0.5 | 1 |
+|---|---|---|---|
+| beat (beatGain) | 0 | 1 | 3 |
+| pour (volume a second) | 0.00148 | 0.0042 | 0.0119 |
+| runny (mobility) | x 0.354 | x 1 | x 2.83 |
+| drips (fill rate) | x 0.354 | x 1 | x 2.83 |
+| last (s) | 13.75 | 55 | 220 |
+| layer (lift) | 0, flat | 1.4 (the prototype's 0.7) | 2.8 |
+| shape (bare head) | 0, nothing | 0.114 (the prototype's 0.1) | 0.909 |
+| camera | far (x 1.46) | as built | near (x 0.68) |
+| intensity (exposure) | 0.6 | 1 | 1.4 |
+
+Buttons: flood, next colour, next palette, drain. DETAIL: `seed`, `renderScale` (1), `shine` (0.5), `thread` (true).
+
+### Measured (this Mac, Apple M3 Pro)
+
+- **The pour** on recorded host levels (`follow` replayed on each frame's `energy.level`):
+
+  | signal | flow p5 / p50 / p95 | no pour | 2nd stream | quiet (fast drain) | thread | floods |
+  |---|---|---|---|---|---|---|
+  | metronome, 60 s | 1.00 / 1.00 / 1.00 | 0 % | 100 % | 0 % | 0 % | 0 |
+  | a music file, 240 s | 0.00 / 1.00 / 1.00 | 7.3 % | 76.9 % | 10.5 % | 0 % | 2 |
+  | kick + noise mix, 55 s | 1.00 / 1.00 / 1.00 | 0 % | 100 % | 0 % | 0 % | 0 |
+  | synthetic song (8 full, 8 breakdown, 8 full, 16 silence, 8 full; 124 BPM), 92 s | 0.00 / 0.10 / 1.00 | 33.5 % | 49.4 % | 33.5 % | 16.7 % | 2 |
+
+  The range was chosen on these: 14 dB (0.2) left the music file's breakdowns at a thin stream (quiet 0.7 %, no
+  flood); 11 dB drains in them about as often as the prototype's own 32-bar song does (4 bars in 32).
+- **Frame time** (`tools/frame-time.mjs --size 1920x1080`, capture layout, 10 s warm-up, 30 s, canvas 1920x1080): alone p50 16.70 / p95 16.70 / p99 16.80 ms, 0 of 1800 over 17.5 ms, 60 fps; beside 16
+  Hodge: 51 p50 16.70 / p95 16.70, 0 of 1800 over, and Hodge 0 of 1800 over, both 60 fps.
+- **Beat light** (`tools/beat-light.mjs 51-liquid-face`): one-bar gap 0.000 (control 0.000), folded over 8 bars 0.000,
+  kick step -0.000: the beat does not move the frame's brightness.
+- **Tests:** `node --test qa/runner/test/liquid-face51.test.mjs`, 14 pass.
+
+### For the user to decide
+
+1. **The long silence** (the brief's question): the port and the prototype through 16 bars of digital silence, side by
+   side, are on the PR. The prototype stays black; the port drains to black too, and from 8 bars on a thin thread pours
+   and paints a patch of the crown until the music comes back and floods. `?thread=0` gives the prototype's black.
+2. The test set: no `testSet` until the user says.
+
+### Not checked
+
+- No real projector, controller or audio interface; `audio=line` uses the same band mapping but was not measured.
+- Frame time is this Mac only; the box's GPU is measured by `qa-ready`.
+- The music measure is one file from a local folder (its name kept out), read in place, nothing copied.
+- No hour-long run.
