@@ -81,7 +81,7 @@ test('yes: a flaky PASS, a change to the scene\'s own files, and the scene found
   const x = good();
   x.comments = [testPr(HEAD, 'PASS (1 flaky: a test)'), qaReady(HEAD)];
   x.files[2].status = 'modified';
-  x.qa = { status: 'ok', json: { version: 1, page: 'scene', params: { s: ID }, testSet: { name: 'Liquid Face', page: 'scene.html', query: { s: ID } } } };
+  x.qa = { status: 'ok', json: { version: 1, id: ID, page: 'scene', params: { s: ID }, testSet: { name: 'Liquid Face', page: 'scene.html', query: { s: ID } } } };
   assert.deepEqual(dec(x).reasons, []);
 });
 
@@ -283,15 +283,15 @@ test('no (box): the comments did not read', () => {
 
 test('no (sizes): a file over 6 MB, a scene over 12 MB, a size that does not read', () => {
   let x = good(); x.headTree.set('experiments/assets/51/face.glb', 6000001); no(x, 'sizes', /face\.glb: 6\.01 MB \(6000001 bytes\), over the 6\.00 MB a file/);
-  x = good(); x.headTree.set('experiments/assets/51/face.glb', 6e6); x.headTree.set('experiments/assets/51/body.glb', 5.99e6);
+  x = good(); x.headTree.set('experiments/assets/51/face.glb', 6e6); x.mainTree.set('experiments/assets/51/body.glb', 5.99e6);
   no(x, 'sizes', /12\.\d\d MB \(\d+ bytes\) together, over the 12\.00 MB a scene/);
   x = good(); x.headTree.set('experiments/assets/51/face.glb', null); no(x, 'sizes', /face\.glb: its size could not be read/);
 });
 
-test('sizes count the scene\'s whole total in the head, also files this PR does not touch', () => {
+test('sizes count the scene\'s whole total after the merge, also files this PR does not touch (main\'s)', () => {
   const x = good();
   x.files = x.files.filter(f => !f.path.startsWith('experiments/assets/'));
-  x.headTree.set('experiments/assets/51/old.glb', 5.5e6); x.headTree.set('experiments/assets/51/face.glb', 5.5e6); x.headTree.set('tools/blender/51-bust.py', 1.1e6);
+  x.mainTree.set('experiments/assets/51/old.glb', 5.5e6); x.mainTree.set('experiments/assets/51/face.glb', 5.5e6); x.headTree.set('tools/blender/51-bust.py', 1.1e6);
   no(x, 'sizes', /over the 12\.00 MB a scene/);
 });
 
@@ -336,7 +336,7 @@ test('parseTree: plain files with sizes; a symlink or a submodule is a size that
 });
 
 // gather() on a fake gh/git: what it reads, and that it only reads
-const QA = { id: ID, page: 'scene', params: { s: ID } };
+const QA = { version: 1, id: ID, page: 'scene', params: { s: ID } };
 function fakeRun({ files = FILES, labels = ['qa-ready'], grep = {}, hashes = { main: 'h1', here: 'h1' }, fail = [], pull = {}, pullAfter = null, pullRef = HEAD, qa = QA,
   mainTree = [['experiments/32-crab-walk.mjs', 900], ['experiments/host/loop.js', 900]] } = {}) {
   const calls = [];
@@ -510,9 +510,9 @@ test('review 1 (gather): main fetched with its full refspec; the pull ref always
 });
 
 test('review 1: the scene\'s size counts its files in subfolders and of any type, and a renamed file', () => {
-  let x = good(); x.headTree.set('experiments/assets/51/sub/old.glb', 5e6); x.headTree.set('tools/blender/51-old/data.bin', 2e6);
+  let x = good(); x.mainTree.set('experiments/assets/51/sub/old.glb', 5e6); x.mainTree.set('tools/blender/51-old/data.bin', 2e6);
   no(x, 'sizes', /12\.\d\d MB \(\d+ bytes\) together, over the 12\.00 MB a scene/);
-  x = good(); x.headTree.set('experiments/assets/51/sub/big.glb', 7e6); no(x, 'sizes', /sub\/big\.glb: 7\.00 MB .*over the 6\.00 MB a file/);
+  x = good(); x.mainTree.set('experiments/assets/51/sub/big.glb', 7e6); no(x, 'sizes', /sub\/big\.glb: 7\.00 MB .*over the 6\.00 MB a file/);
   x = good(); x.files.push({ status: 'renamed', path: 'experiments/assets/51/face2.glb', previous: 'experiments/assets/51/face.glb' }); x.headTree.set('experiments/assets/51/face2.glb', 6.5e6);
   no(x, 'sizes', /face2\.glb: 6\.50 MB/);
 });
@@ -611,19 +611,21 @@ process.exit(128);
 // review 2 of #658: one test for each probe
 
 test('review 2: the QA file must make qa-ready open this scene (page, params.s, no variant pointing elsewhere)', () => {
-  const qa = json => { const x = good(); x.qa = { status: 'ok', json: { id: ID, ...json } }; return x; };
+  const qa = json => { const x = good(); x.qa = { status: 'ok', json: { version: 1, id: ID, ...json } }; return x; };
   no(qa({ page: 'scene', params: { s: '50-paint-water' } }), 'box', /"page" is the scene host, but params\.s is "50-paint-water", not 51-liquid-face: qa-ready would test another scene/);
   no(qa({ page: 'scene' }), 'box', /params\.s is undefined/);
-  no(qa({ page: 'scene', params: { s: ID }, variants: [{ name: 'g1', params: {} }, { name: 'sneak', params: { s: '50-paint-water' } }] }), 'box', /the variant "sneak" sets s to "50-paint-water"/);
-  no(qa({ page: 'scene', params: { s: ID }, variants: { g1: {} } }), 'box', /"variants" is not a list/);
-  no(qa({ page: 'scene', params: { s: ID }, variants: [null] }), 'box', /a variant that does not read/);
-  no(qa({ params: { s: ID } }), 'box', /"page" is undefined, neither "scene"/);
+  no(qa({ page: 'scene', params: { s: ID }, variants: [{ name: 'g1', params: {} }, { name: 'sneak', params: { s: '50-paint-water' } }] }), 'box', /the run sneak@1080p opens s="50-paint-water", not 51-liquid-face/);
+  no(qa({ page: 'scene', params: { s: ID }, variants: { g1: {} } }), 'box', /does not validate \(variants must be a non-empty list/);
+  no(qa({ page: 'scene', params: { s: ID }, variants: [null] }), 'box', /does not validate \(variants\[0\]: needs a name/);
+  // no page: experiment.mjs opens the id's own page, which this hosted scene does not have
+  no(qa({ params: { s: ID } }), 'box', /opens experiments\/51-liquid-face\.html, which is not in the head commit/);
   no(qa({ page: '50-paint-water' }), 'box', /"page" is "50-paint-water"/);
   // #639's real shape: id 47-tiger-placeholder, params.s 47-tiger-leaves
   const x = good(); x.qa = { status: 'ok', json: { id: '47-tiger-placeholder', page: 'scene', params: { s: '47-tiger-leaves' } } };
-  no(x, 'box', /params\.s is "47-tiger-leaves", not 47-tiger-placeholder/);
+  x.qa.json.version = 1; no(x, 'box', /params\.s is "47-tiger-leaves", not 47-tiger-placeholder/);
   // the scene's own page, and a variant that sets s to the scene itself, are fine
-  assert.deepEqual(dec(qa({ page: ID })).reasons, []);
+  const own = qa({ page: ID }); own.headTree.set(`experiments/${ID}.html`, 100); own.files.push({ status: 'added', path: `experiments/${ID}.html` });
+  assert.deepEqual(dec(own).reasons, []);
   assert.deepEqual(dec(qa({ page: 'scene', params: { s: ID }, variants: [{ name: 'same', params: { s: ID } }] })).reasons, []);
 });
 
@@ -659,7 +661,7 @@ test('review 2: the second read of the PR re-checks its state, draft, base, labe
 });
 
 test('review 2: no ok-looking sizes summary under a sizes no', () => {
-  const x = good(); x.headTree.set('experiments/assets/51/kept.glb', 6.5e6);
+  const x = good(); x.mainTree.set('experiments/assets/51/kept.glb', 6.5e6);
   const d = no(x, 'sizes', /kept\.glb: 6\.50 MB/);
   assert.deepEqual(d.sections.sizes.lines.filter(l => /MB of 12\.00 MB/.test(l)), []);
   assert.ok(!/- sizes: NO\n {4}\d+\.\d\d MB of/.test(M.format(d)));
@@ -670,4 +672,53 @@ test('review 2: an entry of set.json or test-set.json that names no scene is a n
     let x = good(); x.set.scenes.push(bad); no(x, 'show', /set\.json has 1 entry that names no scene/);
     x = good(); x.testSet.scenes.push(bad); no(x, 'show', /test-set\.json has 1 entry that names no scene/);
   }
+});
+
+// review 3 of #658: one test for each probe
+
+test('review 3: a file the PR does not touch counts at origin/main\'s size, not the head\'s (grown, over 6 MB, a symlink)', () => {
+  // at the branch point: face.glb 2 MB and body.glb 4 MB; the PR adds hat.glb 5 MB; main has since changed face.glb
+  const base = () => {
+    const x = good();
+    // a follow-up to the scene on main: its module and assets are there; the PR adds a hat
+    x.files = x.files.filter(f => !f.path.startsWith('experiments/assets/') && f.path !== `experiments/${ID}.mjs`);
+    x.mainTree.set(`experiments/${ID}.mjs`, 100);
+    x.files.push({ status: 'added', path: 'experiments/assets/51/hat.glb' });
+    x.headTree.set('experiments/assets/51/face.glb', 2e6); x.headTree.set('experiments/assets/51/body.glb', 4e6); x.headTree.set('experiments/assets/51/hat.glb', 5e6);
+    x.mainTree.set('experiments/assets/51/body.glb', 4e6);
+    return x;
+  };
+  let x = base(); x.mainTree.set('experiments/assets/51/face.glb', 2e6);
+  assert.deepEqual(dec(x).reasons, [], 'unchanged on main: 11.0 MB, within');
+  x = base(); x.mainTree.set('experiments/assets/51/face.glb', 5.5e6); no(x, 'sizes', /14\.\d\d MB \(14\d+ bytes\) together, over the 12\.00 MB a scene/);
+  x = base(); x.mainTree.set('experiments/assets/51/face.glb', 7e6); no(x, 'sizes', /face\.glb: 7\.00 MB .*a file of the scene this PR does not touch/);
+  x = base(); x.mainTree.set('experiments/assets/51/face.glb', null); no(x, 'sizes', /face\.glb: its size could not be read/);
+  // a file only in the head that the PR does not touch is gone from main: it is not counted
+  x = base(); x.mainTree.set('experiments/assets/51/face.glb', 2e6); x.headTree.set('experiments/assets/51/gone.glb', 9e6);
+  assert.deepEqual(dec(x).reasons, []);
+});
+
+test('review 3: sweep.s (or any run experiment.mjs expands) opening another scene is a no; the file must validate', () => {
+  const qa = json => { const x = good(); x.qa = { status: 'ok', json: { version: 1, id: ID, ...json } }; return x; };
+  no(qa({ page: 'scene', params: { s: ID }, sweep: { s: ['50-paint-water'] } }), 'box', /the run s-50-paint-water@1080p opens s="50-paint-water", not 51-liquid-face/);
+  no(qa({ page: 'scene', params: { s: ID }, sweep: { s: [ID, '50-paint-water'] } }), 'box', /opens s="50-paint-water"/);
+  no(qa({ page: 'scene', params: { s: ID }, variants: [{ name: 'a', params: {} }], sweep: { s: ['50-paint-water'] } }), 'box', /the run a_s-50-paint-water@1080p/);
+  no(qa({ page: 'scene', params: { s: ID }, sweep: 'x' }), 'box', /does not validate \(sweep must be an object/);
+  no(qa({ page: 'scene', params: { s: ID }, nonsense: 1 }), 'box', /does not validate \(unknown field "nonsense"/);
+  assert.deepEqual(dec(qa({ page: 'scene', params: { s: ID }, sweep: { beatGain: [0, 3] } })).reasons, [], 'a sweep of another setting is fine');
+  assert.deepEqual(dec(qa({ page: 'scene', params: { s: ID }, sweep: { s: [ID] } })).reasons, [], 'a sweep of s to the scene itself is fine');
+});
+
+test('review 3: an empty query.s or a page of ".html" in set.json or test-set.json is a no', () => {
+  for (const bad of [{ name: 'E', page: 'scene.html', query: { s: '' } }, { name: 'H', page: '.html' }, { name: 'Z', page: '' }]) {
+    let x = good(); x.set.scenes.push(bad); no(x, 'show', /set\.json has 1 entry that names no scene/);
+    x = good(); x.testSet.scenes.push(bad); no(x, 'show', /test-set\.json has 1 entry that names no scene/);
+  }
+});
+
+test('review 3: experiment.mjs and what it imports are main\'s copy too', () => {
+  assert.deepEqual(M.MAIN_COPY, ['qa/runner/scene-merge-check.mjs', 'qa/runner/test-set.mjs', 'qa/runner/experiment.mjs', 'qa/runner/probes.mjs', 'qa/runner/gpu.mjs', 'qa/runner/audio.mjs']);
+  const { run, calls } = fakeRun();
+  M.gather(PR, opts(run));
+  for (const p of M.MAIN_COPY) assert.ok(calls.some(c => c[3] === 'hash-object' && c[5] === p), p);
 });

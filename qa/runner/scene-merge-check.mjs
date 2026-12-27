@@ -27,6 +27,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { validate as validateExperiment, expand as expandExperiment } from './experiment.mjs';
 import { sceneOwnFile, sceneKey, sizeCheck, numberTaken, PLAIN, SIZE, HOST_NAME, HOST_PAGE, mb } from './test-set.mjs';
 
 export const SECTIONS = ['check', 'files', 'show', 'box', 'sizes', 'hold'];
@@ -42,6 +43,8 @@ export const MAX_FILES = 3000;
 // the check and its tests hold scene-like names as examples and fixtures, read as text only: they never load a
 // scene's file, and a PR that changes them is not a scene PR, so they are left out of the wider-list search
 const SELF = ['qa/runner/scene-merge-check.mjs', 'qa/runner/test/scene-merge-check.test.mjs'];
+// the code the check runs, each compared with origin/main's: itself, and what it imports from the repo
+export const MAIN_COPY = ['qa/runner/scene-merge-check.mjs', 'qa/runner/test-set.mjs', 'qa/runner/experiment.mjs', 'qa/runner/probes.mjs', 'qa/runner/gpu.mjs', 'qa/runner/audio.mjs'];
 const NAME_PART = '[a-z0-9][a-z0-9-]*';
 const clean = p => typeof p === 'string' && !p.split('/').some(x => x === '' || x === '.' || x.includes('..'));
 
@@ -83,23 +86,25 @@ export function sceneOf(qa, pr) {
   const s = id || ts;
   if (!s) return { why: `${f} names no scene ("id" or testSet.query.s)` };
   if (!HOST_NAME.test(s)) return { why: `${f}: the scene ${JSON.stringify(s)} is not a scene name like 51-name` };
-  // what qa-ready opens is the file's page with its params (exp-run.mjs: <page>.html?<params>), so the box's PASS is
-  // this scene's only when those name it: on the scene host, params.s is the scene and no variant points elsewhere
-  // (review 2 of #658)
-  const j = qa.json, page = j.page;
-  const opens = (() => {
-    if (page === 'scene') {
-      const ps = j.params && typeof j.params === 'object' ? j.params.s : undefined;
-      if (ps !== s) return `${f}: "page" is the scene host, but params.s is ${JSON.stringify(ps)}, not ${s}: qa-ready would test another scene`;
-    } else if (page !== s) return `${f}: "page" is ${JSON.stringify(page)}, neither "scene" (with params.s ${s}) nor the scene's own page ${s}`;
-    if (j.variants !== undefined && !Array.isArray(j.variants)) return `${f}: "variants" is not a list`;
-    for (const v of j.variants || []) {
-      if (!v || typeof v !== 'object' || (v.params !== undefined && (!v.params || typeof v.params !== 'object'))) return `${f}: a variant that does not read`;
-      if (v.params && Object.prototype.hasOwnProperty.call(v.params, 's') && v.params.s !== s) return `${f}: the variant ${JSON.stringify(v.name)} sets s to ${JSON.stringify(v.params.s)}, not ${s}`;
-    }
-    return null;
-  })();
-  return opens ? { id: s, qaWhy: opens } : { id: s };
+  // what qa-ready opens: experiment.mjs (main's copy) validates the file and expands its runs (variants x sweep x
+  // resolutions; the shared passes reuse the default URL and named variants), and exp-run.mjs opens <page>.html with
+  // each run's params. The box's PASS is this scene's only when every one of those opens it: page "scene" with s the
+  // scene in the file's params and in every run, or the scene's own page (review 2 and 3 of #658)
+  let exp = null, opens = null;
+  try {
+    const v = validateExperiment(qa.json);
+    if (v.errors.length) opens = `${f} does not validate (${v.errors.slice(0, 2).join('; ')}${v.errors.length > 2 ? '; ...' : ''})`;
+    else exp = v.exp;
+  } catch { opens = `${f} does not validate`; }
+  if (exp) {
+    let runs = [];
+    try { runs = expandExperiment(exp); } catch { opens = `${f}: its runs do not expand`; }
+    if (!opens && exp.page === 'scene') {
+      if (exp.params.s !== s) opens = `${f}: "page" is the scene host, but params.s is ${JSON.stringify(exp.params.s)}, not ${s}: qa-ready would test another scene`;
+      else { const r = runs.find(x => x.params.s !== s); if (r) opens = `${f}: the run ${r.label} opens s=${JSON.stringify(r.params.s)}, not ${s} (a variant or the sweep sets s)`; }
+    } else if (!opens && exp.page !== s) opens = `${f}: "page" is ${JSON.stringify(exp.page)}, neither "scene" (with params.s ${s}) nor the scene's own page ${s}`;
+  }
+  return opens ? { id: s, qaWhy: opens } : { id: s, page: exp.page };
 }
 
 /**
@@ -165,6 +170,7 @@ export function numberInShowForm(set, nn) {
     const k = s && typeof s === 'object' ? sceneKey(s) : undefined;
     if (typeof k !== 'string' || !k || k === HOST_PAGE) { bad++; continue; }
     const id = k.startsWith(`${HOST_PAGE}:s=`) ? k.slice(HOST_PAGE.length + 3) : k.replace(/\.html$/, '');
+    if (!id) { bad++; continue; }   // an empty query.s, or a page of ".html" (review 3 of #658)
     if (id.startsWith(`${nn}-`)) ids.push(id);
   }
   return { ids, bad };
@@ -284,6 +290,7 @@ export function decide(x) {
 
   // box: the QA file must make qa-ready test this scene, or its PASS is another scene's
   if (scene.qaWhy) no('box', scene.qaWhy);
+  else if (scene.page && scene.page !== 'scene' && tree && !tree.has(`experiments/${scene.page}.html`)) no('box', `the QA file opens experiments/${scene.page}.html, which is not in the head commit`);
   if (!Array.isArray(x.comments)) no('box', 'the PR\'s comments did not read');
   else if (head) {
     const t = testPrVerdict(x.comments, head, x.owner);
@@ -298,14 +305,15 @@ export function decide(x) {
   const assets = [];
   const mainTree = x.mainTree instanceof Map ? x.mainTree : null;
   if (tree && id && files && mainTree) {
-    // the scene after the merge: the head's files of its number, and main's that the head does not have (merged to
-    // main after the PR branched; review 2 of #658), less the PR's own
+    // the scene after the merge: the PR's own files at the head's sizes, and every other file of its number at
+    // origin/main's (a file the PR does not touch is main's after the merge, whatever the head's copy says; review 3 of
+    // #658), a symlink or submodule there unread
     const mine = new Set(files.map(f => f.path));
     const of = p => p.startsWith(`experiments/assets/${nn}/`) || p.startsWith(`tools/blender/${nn}-`);
-    const fromMain = [...mainTree.keys()].filter(p => of(p) && !tree.has(p) && !mine.has(p));
-    const others = [...tree.keys()].filter(p => of(p) && !mine.has(p)).concat(fromMain).sort();
-    const sizes = new Map([...tree].filter(([, n]) => n !== null));
-    for (const p of fromMain) if (mainTree.get(p) !== null) sizes.set(p, mainTree.get(p));
+    const others = [...mainTree.keys()].filter(p => of(p) && !mine.has(p)).sort();
+    const sizes = new Map();
+    for (const f of files) if (tree.get(f.path) !== null && tree.has(f.path)) sizes.set(f.path, tree.get(f.path));
+    for (const p of others) if (mainTree.get(p) !== null) sizes.set(p, mainTree.get(p));
     const r = sizeCheck(files, sizes, others);
     for (const why of r.reasons) no('sizes', why);
     // sizeCheck holds only the PR's own files to SIZE.FILE (the box's rule); the head's rule is every baked file of the
@@ -417,7 +425,7 @@ export function gather(pr, { run, repo, root, setsDir, readSets = readNamedSets 
   if (fetched.status !== 0) x.mainCopy = { ok: false, why: 'origin/main did not fetch, so this copy cannot be compared with it' };
   else {
     const diff = [];
-    for (const p of SELF.slice(0, 1).concat('qa/runner/test-set.mjs')) {
+    for (const p of MAIN_COPY) {
       const here = git('hash-object', '--', p), main = git('rev-parse', '-q', '--verify', `origin/main:${p}`);
       if (here.status !== 0 || main.status !== 0 || here.stdout.trim() !== main.stdout.trim()) diff.push(p);
     }

@@ -223,7 +223,7 @@ in test-set.json, so it is never listed. QA box runs it once the user approves i
 
 "When the head merges a scene itself" (docs/AGENT_MAC_BUILDERS.md, the user, 27 Dec) starts only when a script
 says yes: `node qa/runner/scene-merge-check.mjs <PR> [--sets <dir>] [--json]`, run from an up-to-date main checkout
-(it refuses unless it and `test-set.mjs` are the same blobs as origin/main's). It reads the PR through `gh api` GETs
+(it refuses unless it and the runner modules it imports are the same blobs as origin/main's). It reads the PR through `gh api` GETs
 and git objects only, never checks it out or runs it, and writes nothing to GitHub. Yes, or no with every reason:
 
 - **files**: only the scene's own (`mergeOwnFile`): its modules `experiments/<id>[-<part>].*` (tied to its name), its
@@ -243,11 +243,12 @@ and git objects only, never checks it out or runs it, and writes nothing to GitH
   comment is by the repo's owner account, has the box's exact first line, and ends with `<!-- pi -->`. The box and the
   sessions post under the same account, so the login only shuts out other accounts; the marker and the exact first
   line are what a session's comment does not have. Stricter than `qaVerdict`, which the box's own merge keeps. The
-  QA file must make qa-ready open this scene: `"page": "scene"` with `params.s` the scene and no variant setting `s`
-  to another, or `page` the scene's own.
-- **sizes**: `sizeCheck` above on the PR's files and every other file of the scene's number under
-  `experiments/assets/NN/` and `tools/blender/NN-*` in the head and on main (one merged after the PR branched), any
-  depth and type; a file over 6 MB is a no even when this PR does not touch it.
+  QA file must make qa-ready open this scene: it must validate (`experiment.mjs`, main's copy), and on the scene host
+  `params.s` and every run `expand()` makes (variants, sweep) must be the scene; or its page is the scene's own and in
+  the head.
+- **sizes**: `sizeCheck` above on the scene as it will be after the merge: the PR's own files at the head's sizes,
+  and every other file of its number under `experiments/assets/NN/` and `tools/blender/NN-*` at origin/main's (any
+  depth and type; a symlink there does not read). A file over 6 MB is a no even when this PR does not touch it.
 - **hold**: no `hold` label; open, into main, not a draft, merging cleanly; the PR read again at the end with the same
   head, state, draft, base, labels and file count, and `pull/<PR>/head` fetched to the head. An entry of set.json or
   test-set.json that names no scene is a no under show.
