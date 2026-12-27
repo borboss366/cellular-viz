@@ -34,7 +34,7 @@ async function api(path, body) {
   try {
     r = await fetch(path, body instanceof Blob ? { method: 'POST', body } : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) });
   } catch { throw new Error('The Mac did not answer. Check the Wi-Fi and try again.'); }
-  if (r.status === 403 && !(r.headers.get('content-type') || '').includes('json')) throw new Error('Open your link again.');
+  if (r.status === 403 && !(r.headers.get('content-type') || '').includes('json')) throw new Error('Open your long link once more.');
   let j = {}; try { j = await r.json(); } catch {}
   if (!r.ok) throw new Error(j.error || `It did not work (${r.status}).`);
   return j.visual;
@@ -194,7 +194,7 @@ for (const v of ['dragover', 'dragleave', 'drop']) document.addEventListener(v, 
 (async () => {
   try {
     const r = await fetch('/api/state');
-    if (!r.ok) throw new Error(r.status === 403 ? 'Open your link again.' : `The Mac answered ${r.status}.`);
+    if (!r.ok) throw new Error(r.status === 403 ? 'Open your long link once more.' : `The Mac answered ${r.status}.`);
     S = await r.json();
     cur = S.visuals[0]?.id ?? null;
     if (cur === null && S.role === 'friend') pending = null;

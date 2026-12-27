@@ -84,8 +84,10 @@ Mac. So:
   addresses, and never on the show's port. No tunnel, no public link.
 - Two long random keys, one for the friend and one for the user, made at
   first start. Opening the link with the key sets a cookie (`HttpOnly`,
-  `SameSite=Strict`) and drops the key from the address. Without it,
-  every route answers 403, files included.
+  `SameSite=Lax`, so that a link tapped in a chat app opens the page;
+  the user, 28 Dec) and drops the key from the address. Without it,
+  every route answers 403, files included. No GET changes anything but
+  that cookie.
 - Every write also checks `Origin` and `Host`.
 - Uploads: JPEG, PNG, WebP, GIF, MP4, MOV, WebM, told by their first
   bytes, not their name. No SVG, no HTML. 200 MB a file, 5 GB in all.

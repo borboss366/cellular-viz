@@ -6,9 +6,11 @@
 //                                                                        prints the two links
 //
 // The page lets a web request reach a folder on this Mac (and, from PR 2, an agent that runs commands), so: one
-// address from the config, never all; two long keys, a key in the address sets an HttpOnly SameSite=Strict cookie and
+// address from the config, never all; two long keys, a key in the address sets an HttpOnly SameSite=Lax cookie and
 // is dropped from the address; without the cookie every route answers 403, files included; every request checks Host
-// and every write Origin; uploads are told by their first bytes; ids are checked before a path is made.
+// and every write Origin; no GET changes anything but that cookie (Lax sends it on a link from another site, the
+// user, 28 Dec: a link tapped in a chat app opens the page); uploads are told by their first bytes; ids are checked
+// before a path is made.
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
@@ -29,7 +31,7 @@ const SECURITY = {
 };
 export const FORBIDDEN_PAGE = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>My visuals</title></head>'
   + '<body style="font:18px/1.5 \'Helvetica Neue\',Arial,sans-serif;max-width:32em;margin:3em auto;padding:0 16px"><h1>This page needs your own link</h1>'
-  + '<p>Open the link you were given again (the long one). After that this page opens by itself on this phone or computer.</p></body></html>';
+  + '<p>Open the long link you were given, once, in this browser. After that the page opens here by itself, from a bookmark or a short link too.</p></body></html>';
 
 const digest = s => crypto.createHash('sha256').update(String(s)).digest();
 const same = (a, b) => crypto.timingSafeEqual(digest(a), digest(b));
@@ -127,11 +129,17 @@ export function createHandler({ dataDir, config, host, limits = {} }) {
         const open = () => {
           // opened here and now, so the file exists before anything can fail, and finally always removes it (review
           // #665 round 2: an open still in flight when a later chunk was refused left a .up- file behind)
-          ws = fs.createWriteStream(null, { fd: fs.openSync(tmp, 'wx', 0o600) });
+          // an open error (no space, no permission, too many files) refuses this upload; thrown here, inside the
+          // request's data handler, it would end the server (review #665 round 3)
+          let fd;
+          try { fd = fs.openSync(tmp, 'wx', 0o600); }
+          catch (e) { fail(e.code === 'ENOSPC' ? new L.TrackerError(507, 'The Mac has no room for it.') : e); return false; }
+          ws = fs.createWriteStream(null, { fd });
           ws.on('error', fail);
           ws.on('drain', () => req.resume());
           for (const c of held) ws.write(c);
           held = null;
+          return true;
         };
         function onData(c) {
           n += c.length;
@@ -139,14 +147,14 @@ export function createHandler({ dataDir, config, host, limits = {} }) {
           if (!ws) {
             head = Buffer.concat([head, c.subarray(0, 64 - head.length)]); held.push(c);
             if (head.length < 64) return;
-            if (kind()) open();
+            if (kind()) open();   // on an open error, fail() has answered
             return;
           }
           if (!ws.write(c)) req.pause();
         }
         function onEnd() {
           if (settled || ended) return; ended = true;
-          if (!ws) { if (!kind()) return; open(); }
+          if (!ws && (!kind() || !open())) return;
           ws.end(() => { if (!settled) { settled = true; stop(); resolve(); } });
         }
         req.on('data', onData); req.on('end', onEnd);
@@ -200,7 +208,7 @@ export function createHandler({ dataDir, config, host, limits = {} }) {
         if (!r || req.method !== 'GET') return forbidden(res);
         // the key sets the cookie and leaves the address (no Secure: the page is plain http on the home network)
         // always to '/': the path is never echoed (review #665: //host/ would leave the site)
-        res.writeHead(303, { ...SECURITY, location: '/', 'set-cookie': `${COOKIE}=${k}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000` });
+        res.writeHead(303, { ...SECURITY, location: '/', 'set-cookie': `${COOKIE}=${k}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000` });
         return res.end();
       }
       const role = roleOf(config.keys, cookieOf(req));

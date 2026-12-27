@@ -1,6 +1,7 @@
 // "My visuals" in Chromium, box only (Playwright from the runner settings' QA_HOME, as tiger47-click.test.mjs; skipped
 // anywhere else). The page's click test (docs/ideas-workspace/TRACKER_BRIEF.md, PR 1): every button pushed and its
-// visible result checked, on the friend's link and the user's, at 390 px and 1280 px, in light and dark. The checks
+// visible result checked, on the friend's link and the user's, at 390 px and 1280 px, in light and dark, and both
+// links opened from a page on another site (localhost against 127.0.0.1). The checks
 // themselves are clickChecks in tools/ideas-tracker/click-checks.mjs, which runs them on the Mac too.
 //   node --test qa/runner/test/ideas-tracker-click.test.mjs
 import test, { after } from 'node:test';
@@ -11,7 +12,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { heavyLock, SMOKE_TIMEOUT_MS } from './fixtures/heavy-lock.mjs';
 import { notTheBox } from './fixtures/box-only.mjs';
-import { clickChecks, seed } from '../../../tools/ideas-tracker/click-checks.mjs';
+import { clickChecks, seed, startOtherSite } from '../../../tools/ideas-tracker/click-checks.mjs';
 import { startServer } from '../../../tools/ideas-tracker/server.mjs';
 // closed when the file ends, even if the test timed out first (#231)
 const atEnd = [];
@@ -57,14 +58,19 @@ test('My visuals in Chromium: every button on both links, 390 and 1280 px, light
   // one context for every page: the cookie the links set is shared, as in one browser on the phone
   const ctx = await browser.newContext();
   const errors = [];
-  const open = async ({ width, height, dark }) => {
+  const other = await startOtherSite(srv.links);
+  t.after(() => other.close()); atEnd.push(() => other.close());
+  const open = async ({ width, height, dark, fresh }) => {
+    if (fresh) await ctx.clearCookies();
     const page = await ctx.newPage();
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ colorScheme: dark ? 'dark' : 'light' });
     page.on('pageerror', e => errors.push(String(e && e.message || e)));
-    return { goto: url => page.goto(url, { timeout: 30e3 }), evaluate: e => page.evaluate(e), close: () => page.close() };
+    // a real click on the other site's link, so the browser treats the visit as coming from that site
+    const clickNav = async sel => { await page.click(sel, { timeout: 30e3 }); await page.waitForLoadState('load'); };
+    return { goto: url => page.goto(url, { timeout: 30e3 }), evaluate: e => page.evaluate(e), clickNav, close: () => page.close() };
   };
-  const res = await clickChecks(open, srv.links);
+  const res = await clickChecks(open, srv.links, other.url);
   for (const r of res) t.diagnostic(`${r.ok ? 'ok' : 'FAIL'} ${r.name}: ${r.line}`);
   assert.deepEqual(errors, [], 'no page errors');
   for (const r of res) assert.ok(r.ok, `${r.name}: ${r.line}`);

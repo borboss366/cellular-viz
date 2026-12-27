@@ -5,12 +5,14 @@
 //
 //   node tools/ideas-tracker/click-checks.mjs        a temp data folder, the server on 127.0.0.1, every check; exit 1 on a FAIL
 //
-// clickChecks(open, links) → [{ name, ok, line }]. open({ width, height, dark }) gives a page { goto(url), evaluate(expr),
-// close() }; links: the friend's and the user's link of a server started on seed()'s data folder.
+// clickChecks(open, links, other) → [{ name, ok, line }]. open({ width, height, dark, fresh }) gives a page { goto(url),
+// evaluate(expr), clickNav(selector): click a link and wait for the page it opens, close() }; fresh: no cookies first.
+// links: the friend's and the user's link of a server started on seed()'s data folder; other: startOtherSite()'s page.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import * as L from './lib.mjs';
 // static, so qa/runner/test/headless-tools.test.mjs sees this file among the tools that start a Chrome (review #665)
@@ -66,7 +68,20 @@ const H = `(() => {
   window.__file = (b64, name, type) => { const dt = new DataTransfer(); dt.items.add(new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], name, { type })); const p = document.getElementById('pick'); p.files = dt.files; p.dispatchEvent(new Event('change', { bubbles: true })); };
   return true; })()`;
 
-export async function clickChecks(open, links) {
+/**
+ * A page on another site linking to the tracker: the key link and a plain link (the user, 28 Dec: links tapped in a chat
+ * app must open the page). Served on 127.0.0.1 and opened as http://localhost:<port>/, which is another site than
+ * 127.0.0.1 to a browser's cookies, ports aside.
+ */
+export async function startOtherSite(links) {
+  const plain = new URL(links.friend).origin + '/';
+  const page = `<!DOCTYPE html><meta charset="utf-8"><title>elsewhere</title><a id="key" href="${links.friend}">the link</a> <a id="plain" href="${plain}">a plain link</a>`;
+  const srv = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); r.end(page); });
+  await new Promise((r, j) => { srv.once('error', j); srv.listen(0, '127.0.0.1', r); });
+  return { url: `http://localhost:${srv.address().port}/`, close: () => new Promise(r => { srv.closeAllConnections(); srv.close(() => r()); }) };
+}
+
+export async function clickChecks(open, links, other) {
   const out = [], base = new URL(links.friend).origin;
   const check = async (P, name, body) => {
     let r;
@@ -209,6 +224,22 @@ export async function clickChecks(open, links) {
     return { ok: !!l && l.querySelector('b').textContent === '${O}' && !!__btn('Send'), line: l ? l.textContent : 'no note' };`);
   await P.close();
 
+  // from a page on another site, in a browser with no cookie yet: the key link, then a plain link; both open the page
+  if (other) {
+    const R = await open({ width: 1280, height: 900, dark: false, fresh: true });
+    const opened = `
+      const ok = await __w(() => document.querySelector('#list button'));
+      const h1 = document.querySelector('h1')?.textContent;
+      return { ok: !!ok && location.origin === '${base}' && location.search === '' && h1 === 'My visuals', line: location.origin + location.pathname + location.search.replace(/k=.*/, 'k=…') + ' · ' + h1 };`;
+    await R.goto(other);
+    await R.clickNav('#key');
+    await check(R, 'from a page on another site, with no cookie yet: the key link opens the page', opened);
+    await R.goto(other);
+    await R.clickNav('#plain');
+    await check(R, 'from a page on another site: a plain link opens the page too (the cookie is Lax)', opened);
+    await R.close();
+  }
+
   // phone and laptop, light and dark: no sideways scroll; the colours follow the system
   for (const [width, height, dark] of [[390, 844, false], [390, 844, true], [1280, 900, true]]) {
     const Q = await open({ width, height, dark });
@@ -234,7 +265,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const srv = await startServer({ dataDir, address: '127.0.0.1', port: 0 });
   const chrome = await launchChrome({ path: process.env.CHROME || DEFAULT_CHROME, prefix: 'ideas-click-', name: 'ideas-tracker click' });
   const errors = [];
-  const open = async ({ width, height, dark }) => {
+  const other = await startOtherSite(srv.links);
+  const open = async ({ width, height, dark, fresh }) => {
+    if (fresh) await chrome.send('Storage.clearCookies', {});
     const p = await chrome.openPage({ url: 'about:blank', width, height, domains: ['Runtime'] });
     await chrome.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }] }, p.sessionId);
     chrome.on(m => { if (m.sessionId === p.sessionId && m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text); });
@@ -243,10 +276,15 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       chrome.on(m => { if (m.sessionId === p.sessionId && m.method === 'Page.loadEventFired') { clearTimeout(to); r(); } });
       chrome.send('Page.navigate', { url }, p.sessionId);
     });
-    return { goto, evaluate: p.evaluate, close: p.close };
+    const clickNav = sel => new Promise((r, j) => {
+      const to = setTimeout(() => j(new Error(`no page after clicking ${sel}`)), 15e3);
+      chrome.on(m => { if (m.sessionId === p.sessionId && m.method === 'Page.loadEventFired') { clearTimeout(to); r(); } });
+      p.evaluate(`document.querySelector(${JSON.stringify(sel)}).click()`).catch(j);
+    });
+    return { goto, evaluate: p.evaluate, clickNav, close: p.close };
   };
   let res;
-  try { res = await clickChecks(open, srv.links); } finally { await chrome.close(); await srv.close(); }
+  try { res = await clickChecks(open, srv.links, other.url); } finally { await chrome.close(); await srv.close(); await other.close(); }
   for (const r of res) console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.name}: ${r.line}`);
   if (errors.length) console.log(`FAIL page errors: ${errors.join(' | ')}`);
   const bad = res.filter(r => !r.ok).length + (errors.length ? 1 : 0);

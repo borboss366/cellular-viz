@@ -11,6 +11,7 @@ import path from 'node:path';
 import http from 'node:http';
 import net from 'node:net';
 import { spawn, execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import * as L from '../../../tools/ideas-tracker/lib.mjs';
 import { startServer } from '../../../tools/ideas-tracker/server.mjs';
@@ -190,7 +191,7 @@ test('a malformed request target answers 400 before anything else, never 500', a
   assert.equal((await req(s.base, 'GET', '/api/state', { headers: { cookie: ck('user') } })).status, 200, 'still serving');
 });
 
-test('without the cookie every route answers 403, files included; the 403 page says to open the link again', async t => {
+test('without the cookie every route answers 403, files included; the 403 page says to open the long link once', async t => {
   const { s, as, create } = await server(t);
   const v = await create();
   const up = await as('friend', 'POST', `/api/visuals/${v.id}/refs`, { body: B.png });
@@ -199,20 +200,20 @@ test('without the cookie every route answers 403, files included; the 403 page s
     const r = await req(s.base, m, p, { headers: { origin: s.base }, body: m === 'POST' ? '{}' : null });
     assert.equal(r.status, 403, `${m} ${p}`);
     assert.equal(r.headers['x-content-type-options'], 'nosniff');
-    if (m !== 'HEAD') assert.match(r.body.toString(), /Open the link you were given again/);
+    if (m !== 'HEAD') assert.match(r.body.toString(), /Open the long link you were given, once/);
   }
   const bad = await req(s.base, 'GET', '/', { headers: { cookie: 'ik=not-a-key' } });
   assert.equal(bad.status, 403, 'a wrong cookie');
 });
 
-test('a key in the address sets an HttpOnly SameSite=Strict cookie and leaves the address; a wrong key is 403', async t => {
+test('a key in the address sets an HttpOnly SameSite=Lax cookie and leaves the address; a wrong key is 403', async t => {
   const { s } = await server(t);
   for (const r of L.ROLES) {
     const res = await req(s.base, 'GET', `/?k=${s.config.keys[r]}`);
     assert.equal(res.status, 303);
     assert.equal(res.headers.location, '/');
     const c = res.headers['set-cookie'][0];
-    assert.match(c, /^ik=[^;]+; HttpOnly; SameSite=Strict; Path=\//);
+    assert.match(c, /^ik=[^;]+; HttpOnly; SameSite=Lax; Path=\//);
     const page = await req(s.base, 'GET', '/', { headers: { cookie: c.split(';')[0] } });
     assert.equal(page.status, 200);
     assert.match(page.headers['content-type'], /^text\/html/);
@@ -227,6 +228,31 @@ test('a key in the address sets an HttpOnly SameSite=Strict cookie and leaves th
   }
   for (const k of ['wrong', '', s.config.keys.friend.slice(0, -1)]) assert.equal((await req(s.base, 'GET', `/?k=${encodeURIComponent(k)}`)).status, 403, `key ${JSON.stringify(k)}`);
   assert.equal((await req(s.base, 'POST', `/?k=${s.config.keys.friend}`, { headers: { origin: s.base }, body: '{}' })).status, 403, 'a key only on a GET');
+});
+
+// every file under the data folder: its path, size, time and hash
+function snapshot(dir) {
+  const out = []; const walk = d => { for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else { const st = fs.statSync(p); out.push(`${path.relative(dir, p)} ${st.size} ${st.mtimeMs} ${crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex')}`); } } };
+  walk(dir);
+  return out;
+}
+test('no GET or HEAD changes anything in the data folder (the cookie is the only thing a GET sets): every route, every role', async t => {
+  // the user, 28 Dec: the cookie is Lax, so a GET from another site carries it; then no GET may write
+  const { s, as, dataDir, create } = await server(t);
+  const v = await create();
+  const f = (await as('friend', 'POST', `/api/visuals/${v.id}/refs`, { body: B.png })).json.visual.refs[0].file;
+  await as('friend', 'POST', `/api/visuals/${v.id}/say`, { body: JSON.stringify({ do: 'build', text: 'Lanterns' }) });
+  const before = snapshot(dataDir);
+  const q = '?do=build&text=x&tools=3d&note=x';
+  const routes = ['/', '/page.js', '/api/state', `/files/${v.id}/refs/${f}`, '/nothing', '/api/visuals', `/api/visuals/${v.id}/say${q}`, `/api/visuals/${v.id}/user?do=scene`,
+    `/api/visuals/${v.id}/tools${q}`, `/api/visuals/${v.id}/refs`, `/api/visuals/${v.id}/refs/${f}/note${q}`, `/api/visuals/${v.id}/refs/${f}/remove`, `/api/visuals${q}`];
+  for (const role of ['friend', 'user']) for (const m of ['GET', 'HEAD']) for (const p of routes) {
+    const r = await as(role, m, p, { headers: { origin: s.base, range: 'bytes=0-3' } });
+    assert.ok([200, 206, 404].includes(r.status), `${role} ${m} ${p}: ${r.status}`);
+  }
+  for (const p of routes) assert.equal((await req(s.base, 'GET', p)).status, 403, `no cookie: ${p}`);
+  for (const r of ['friend', 'user']) assert.equal((await req(s.base, 'GET', `/api/visuals/${v.id}/say?k=${s.config.keys[r]}`)).status, 303, 'the key link sets the cookie and nothing else');
+  assert.deepEqual(snapshot(dataDir), before);
 });
 
 test('a wrong Host is refused on every request; a write with a wrong or no Origin is refused and writes nothing', async t => {
@@ -313,6 +339,24 @@ test('uploads: a large upload refused just after its first bytes leaves no temp 
   }
   const left = () => fs.readdirSync(path.join(dataDir, 'visuals', v.id, 'refs'));
   assert.ok(await waitFor(() => left().length === 0, 3000), `left behind: ${left().join(', ')}`);
+});
+
+test('uploads: an error opening the temp file (no space, no permission, too many files) refuses that upload; the server goes on', async t => {
+  const { as, dataDir, create } = await server(t);
+  const v = await create();
+  const real = fs.openSync;
+  t.after(() => { fs.openSync = real; });
+  for (const code of ['ENOSPC', 'EACCES', 'EMFILE']) {
+    // review #665 round 3: thrown inside the request's data handler, this exited the server
+    fs.openSync = (p, ...a) => { if (path.basename(String(p)).startsWith('.up-')) { const e = new Error(`${code}: injected`); e.code = code; throw e; } return real(p, ...a); };
+    const r = await as('friend', 'POST', `/api/visuals/${v.id}/refs`, { body: B.png }).catch(e => ({ status: 'cut', e }));
+    fs.openSync = real;
+    assert.ok(r.status >= 500 && r.status < 600, `${code}: refused (${r.status})`);
+    if (code === 'ENOSPC') assert.match(r.json.error, /no room/);
+    assert.equal((await as('user', 'GET', '/api/state')).status, 200, `${code}: the server still answers`);
+  }
+  assert.deepEqual(fs.readdirSync(path.join(dataDir, 'visuals', v.id, 'refs')), []);
+  assert.equal((await as('friend', 'POST', `/api/visuals/${v.id}/refs`, { body: B.png })).status, 200, 'the next upload works');
 });
 
 test('uploads: a removed file still counts toward the space in all until the bin is emptied', async t => {

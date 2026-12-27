@@ -39,9 +39,10 @@ user's. To open the page from a phone, put this Mac's home network address in `a
 | `terminal`, `checkout`, `hc` | for pull request 2: the friend's terminal's hc name, the checkout it starts in, the path of `hc` | empty, empty, `~/.local/bin/hc` |
 
 The links carry the keys: they go to the friend and the user only, never into the repo, an issue or a chat with others.
-Opening a link sets a cookie (`HttpOnly`, `SameSite=Strict`) and drops the key from the address; after that the page
-opens by itself in that browser. A bare link tapped in a chat app arrives without the cookie (that is what Strict
-does) and the page says to open the link again: the long link with the key always works, and so does a bookmark.
+Opening a link sets a cookie (`HttpOnly`, `SameSite=Lax`) and drops the key from the address; after that the page
+opens by itself in that browser: from a bookmark, and from a link tapped in a chat app or on another site (that is
+what Lax allows; the user, 28 Dec). Writes are still guarded by the `Origin` and `Host` checks, and no GET changes
+anything but that cookie. A browser that never opened the long link gets a page saying to open it once.
 
 ## The data folder
 
