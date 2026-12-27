@@ -54,10 +54,19 @@ No Git LFS: the files are small enough for plain git, and every clone
 - A free source that may be passed on (CC0, like 51's MakeHuman mesh)
   is not copied in either: the script names its address and commit.
 
-## Still to do
+## Merging with the test set
 
-`qa/conduct-serve.mjs` serves only `.glb` and `.json` from
-`experiments/assets/` (`ASSET_FILE`). The first scene that loads baked
-pictures (47's Blender version, 52 or 53) adds `.jpg` and `.webp`, with
-a case in `qa/runner/test/conduct-serve-assets.test.mjs`. Until then
-they are a 404 on the stage.
+The user, 27 Dec: a scene's own Blender files may go through the test
+set's auto-merge. That covers new files in `experiments/assets/<NN>/`,
+`docs/scenes/<NN-name>.md` and `tools/blender/<NN>-*`, within the sizes
+above. Files over those sizes, and changes to files already on main,
+wait for his merge. The runner has to allow these paths first; until
+that change is on main, he merges them by hand.
+
+## Pictures on the stage
+
+`qa/conduct-serve.mjs` serves only the types in `ASSET_FILE` from
+`experiments/assets/`; anything else is a 404 on the stage. `.glb` and
+`.json` are there, and #640 adds `.jpg`. The first scene that needs
+`.webp` adds it, with a case in
+`qa/runner/test/conduct-serve-assets.test.mjs`.
