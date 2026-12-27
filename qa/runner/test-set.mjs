@@ -23,6 +23,8 @@
 //       docs/scenes/NN-name.md                         its brief and page
 //       tools/blender/NN-*.py                          the Blender scripts that made its files
 //       tools/blender/NN-<name>/<file>                 or a folder of them (44's, 47's), one level, text files only
+//     only when NN is no other scene's number on main (no experiments/NN-*.mjs|html, assets/NN/ or tools/blender/NN-*
+//     but the PR's own), and no file it adds is a symlink
 //     and its files in experiments/assets/ and tools/blender/ are within the sizes (docs/BLENDER_FILES.md, the user
 //     28 Dec): at most SIZE.FILE a file and SIZE.SCENE all together, read from the tested commit in git (ls-tree),
 //     never from an asset's .json; a size that cannot be read refuses. Over them, the user decides. The same check on
@@ -56,17 +58,29 @@ export const DAYS = 7;
 const SCENE_FILE = /^experiments\/\d\d-[A-Za-z0-9._-]+\.(?:html|mjs|js|json)$/;
 const TEST_FILE = /^qa\/runner\/test\/[A-Za-z0-9._-]+\.test\.mjs$/;
 const STILL = /^experiments\/stills\/(\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*)\.jpg$/;
-// a scene's own files outside experiments/ (28 Dec, option a): NN its number, name its module's name (NN-name)
+// a scene's own files outside experiments/ (28 Dec, option a): NN its number, name its module's name (NN-name). A name
+// starts with a letter or digit and holds no '..' (review 1 of #640)
 const OWN_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const ownName = x => OWN_FILE.test(x) && !x.includes('..');
 export function sceneOwnFile(p, name) {
-  const m = /^(\d{2})-[a-z0-9]+(?:-[a-z0-9]+)*$/.exec(String(name || '')); if (!m) return false;
+  const m = HOST_NAME.exec(String(name || '')) && /^(\d{2})-/.exec(name); if (!m) return false;
   const nn = m[1], parts = String(p).split('/');
-  if (parts.some(x => x === '' || x === '.' || x === '..')) return false;
-  if (parts.length === 4 && parts[0] === 'experiments' && parts[1] === 'assets' && parts[2] === nn) return OWN_FILE.test(parts[3]) && /\.(?:glb|json|jpg|webp)$/.test(parts[3]);
+  if (parts.some(x => x === '' || x === '.' || x.includes('..'))) return false;
+  const rest = (x, re) => x.startsWith(`${nn}-`) && ownName(x.slice(3)) && re.test(x);
+  if (parts.length === 4 && parts[0] === 'experiments' && parts[1] === 'assets' && parts[2] === nn) return ownName(parts[3]) && /\.(?:glb|json|jpg|webp)$/.test(parts[3]);
   if (parts.length === 3 && parts[0] === 'docs' && parts[1] === 'scenes') return parts[2] === `${name}.md`;
-  if (parts.length === 3 && parts[0] === 'tools' && parts[1] === 'blender') return new RegExp(`^${nn}-[A-Za-z0-9._-]+\\.py$`).test(parts[2]);
-  if (parts.length === 4 && parts[0] === 'tools' && parts[1] === 'blender') return new RegExp(`^${nn}-[a-z0-9]+(?:-[a-z0-9]+)*$`).test(parts[2]) && OWN_FILE.test(parts[3]) && /\.(?:py|mjs|js|sh|html|json|md|txt)$/.test(parts[3]);
+  // a script, or a folder of them (44's, 47's); a node helper goes in the folder (the user, 28 Dec: not flat)
+  if (parts.length === 3 && parts[0] === 'tools' && parts[1] === 'blender') return rest(parts[2], /\.py$/);
+  if (parts.length === 4 && parts[0] === 'tools' && parts[1] === 'blender') return rest(parts[2], /^\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*$/) && ownName(parts[3]) && /\.(?:py|mjs|js|sh|html|json|md|txt)$/.test(parts[3]);
   return false;
+}
+/** NN's place is taken on main: a scene of that number (experiments/NN-*.mjs|html), its assets or its Blender files.
+ *  mainFiles: main's paths; prAdded: the PR's own new paths (not counted). null mainFiles: unknown, so taken */
+export function numberTaken(nn, mainFiles, prAdded = []) {
+  if (!Array.isArray(mainFiles)) return 'main\'s files did not read';
+  const mine = new Set(prAdded);
+  const hit = mainFiles.find(f => !mine.has(f) && (new RegExp(`^experiments/${nn}-[^/]+\\.(?:mjs|html)$`).test(f) || f.startsWith(`experiments/assets/${nn}/`) || f.startsWith(`tools/blender/${nn}-`)));
+  return hit ? `${hit} is on main` : null;
 }
 const NAMED = /experiments\/([A-Za-z0-9][A-Za-z0-9._-]*\.(?:html|mjs|js|json))/g;
 const SIBLING = /['"`](?:\.\/)?([A-Za-z0-9][A-Za-z0-9._-]*\.(?:html|mjs|js|json))['"`]/g;
@@ -115,20 +129,26 @@ export function sizeCheck(files, sizes) {
   if (!unread && total > SIZE.SCENE) reasons.push(`the scene's files in experiments/assets/ and tools/blender/: ${mb(total)} MB together, over the ${mb(SIZE.SCENE)} MB a scene (docs/BLENDER_FILES.md): the user decides`);
   return { ok: !reasons.length, rows, total, reasons };
 }
-/** the sizes of paths at rev, from git ls-tree -r -l (a blob's size; anything else, or a git failure, is left out) */
-export function gitSizes(root, rev, paths) {
+/** paths at rev, from git ls-tree -r -l: path -> { mode, size } (blobs only; a git failure gives none) */
+export function gitTree(root, rev, paths) {
   const out = new Map();
   if (!paths.length) return out;
   const r = spawnSync('git', ['-C', root, 'ls-tree', '-r', '-l', '-z', rev, '--', ...paths], { encoding: 'utf8', maxBuffer: 64 << 20 });
   if (r.status !== 0 || typeof r.stdout !== 'string') return out;
   for (const rec of r.stdout.split('\0')) {
-    const m = /^\d+ blob [0-9a-f]+ +(\d+)\t(.+)$/s.exec(rec);
-    if (m) out.set(m[2], Number(m[1]));
+    const m = /^(\d+) blob [0-9a-f]+ +(\d+)\t(.+)$/s.exec(rec);
+    if (m) out.set(m[3], { mode: m[1], size: Number(m[2]) });
   }
   return out;
 }
+/** the sizes of plain files at rev (a symlink has no size here, so it is "not read" and refuses) */
+export function gitSizes(root, rev, paths) {
+  const out = new Map();
+  for (const [p, e] of gitTree(root, rev, paths)) if (e.mode === '100644' || e.mode === '100755') out.set(p, e.size);
+  return out;
+}
 
-export function classify({ pr, files, set, qaJson, validate, sizes }) {
+export function classify({ pr, files, set, qaJson, validate, sizes, mainFiles, links }) {
   // the opt-in first: a pull request that does not ask for the test set gets one short line, not a list of its files
   if (!qaJson || !qaJson.testSet || typeof qaJson.testSet !== 'object') {
     return { ok: false, reasons: [`not a test-set PR (no "testSet" in qa/experiments/${pr}.json)`] };
@@ -141,7 +161,15 @@ export function classify({ pr, files, set, qaJson, validate, sizes }) {
     if (status !== 'added') { reasons.push(`${p}: ${status} (the test set takes new files only; a change merges by hand)`); continue; }
     const still = STILL.exec(p);
     if (still) { if (still[1] !== sceneName) reasons.push(`${p}: a still of another scene`); continue; }
-    if (!SCENE_FILE.test(p) && p !== own && !TEST_FILE.test(p) && !(HOST_NAME.test(sceneName || '') && sceneOwnFile(p, sceneName))) reasons.push(`${p}: not a scene file`);
+    if (!SCENE_FILE.test(p) && p !== own && !TEST_FILE.test(p) && !sceneOwnFile(p, sceneName)) reasons.push(`${p}: not a scene file`);
+  }
+  // a symlink is never a scene file (git mode 120000; links: the added paths that are, read from the tested commit)
+  for (const p of links ? [...links] : []) if (files.some(f => f.status === 'added' && f.path === p)) reasons.push(`${p}: a symlink (the test set takes plain files only)`);
+  // assets and Blender files under NN only when NN is this scene's alone (review 1 of #640: 44-fake into 44's folders)
+  const placed = files.filter(f => f.status === 'added' && (f.path.startsWith('experiments/assets/') || f.path.startsWith('tools/blender/')) && sceneOwnFile(f.path, sceneName));
+  if (placed.length) {
+    const why = numberTaken(String(sceneName).slice(0, 2), mainFiles, files.filter(f => f.status === 'added').map(f => f.path));
+    if (why) reasons.push(`${placed[0].path}: number ${String(sceneName).slice(0, 2)} belongs to another scene (${why}); its assets and Blender files merge by hand`);
   }
   // the sizes: from the tested commit (test-pr.sh's check reads them with gitSizes); none given refuses a sized file
   for (const r of sizeCheck(files, sizes).reasons) reasons.push(r);
@@ -192,14 +220,20 @@ export function staleScenes(testSet, today, days = DAYS) {
 }
 
 /** which of paths are still named by another file (others: { path: text }, the files outside paths) */
-export function stillNamed(paths, others) {
-  return paths.map(p => {
-    const base = path.posix.basename(p);
-    // a scene's model or picture (experiments/assets/NN/...) is kept when another file names its path (53 loading 52's)
-    const by = p.startsWith('experiments/assets/') ? Object.keys(others).find(o => String(others[o]).includes(p.slice('experiments/'.length)))
-      : p.startsWith('experiments/') ? Object.keys(others).find(o => namedFiles(others[o]).has(base)) : undefined;
-    return by ? { path: p, keep: true, by } : { path: p, keep: false };
-  });
+export function stillNamed(paths, others, own = {}) {
+  // a scene's model or picture (experiments/assets/NN/...) is kept when another file names its path (53 loading 52's);
+  // and a file kept for that names what it loads in turn (own: the texts of paths), until nothing more is kept
+  const names = (text, p) => p.startsWith('experiments/assets/') ? String(text).includes(p.slice('experiments/'.length)) : p.startsWith('experiments/') && namedFiles(text).has(path.posix.basename(p));
+  const by = {};
+  for (let more = true; more;) {
+    more = false;
+    for (const p of paths) {
+      if (by[p]) continue;
+      const o = Object.keys(others).find(k => names(others[k], p)) || paths.find(k => k !== p && by[k] && own[k] !== undefined && names(own[k], p));
+      if (o) { by[p] = o; more = true; }
+    }
+  }
+  return paths.map(p => (by[p] ? { path: p, keep: true, by: by[p] } : { path: p, keep: false }));
 }
 
 /**
@@ -251,9 +285,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const files = fs.readFileSync(tsv, 'utf8').split('\n').filter(Boolean).map(l => { const [status, ...p] = l.split('\t'); return { status, path: p.join('\t') }; });
     const set = readJson(setFile);
     if (!set) { console.log('no\tmain\'s set.json did not read'); process.exit(0); }
-    // the checkout is the tested commit (test-pr.sh: checkout --detach "$SHA"): the sizes come from its HEAD
-    const sizes = gitSizes(root, 'HEAD', sizedFiles(files));
-    const r = classify({ pr: Number(pr), files, set, qaJson: readJson(path.join(root, 'qa/experiments', `${pr}.json`)), validate: s => SetLib.validate(s), sizes });
+    // the checkout is the tested commit (test-pr.sh: checkout --detach "$SHA"): sizes and symlinks come from its HEAD;
+    // main's files from origin/main, which test-pr.sh fetches just before
+    const added = files.filter(f => f.status === 'added').map(f => f.path), tree = gitTree(root, 'HEAD', added);
+    const sizes = gitSizes(root, 'HEAD', sizedFiles(files)), links = added.filter(p => tree.has(p) && tree.get(p).mode === '120000');
+    const ls = spawnSync('git', ['-C', root, 'ls-tree', '-r', '--name-only', '-z', 'origin/main', '--', 'experiments', 'tools/blender'], { encoding: 'utf8', maxBuffer: 64 << 20 });
+    const mainFiles = ls.status === 0 ? ls.stdout.split('\0').filter(Boolean) : null;
+    const r = classify({ pr: Number(pr), files, set, qaJson: readJson(path.join(root, 'qa/experiments', `${pr}.json`)), validate: s => SetLib.validate(s), sizes, mainFiles, links });
     console.log(r.ok ? `yes\t${JSON.stringify(r.entry)}` : `no\t${r.reasons.slice(0, 5).join('; ')}${r.reasons.length > 5 ? `; and ${r.reasons.length - 5} more` : ''}`);
   } else if (cmd === 'check-size') {
     // node qa/runner/test-set.mjs check-size <PR>   (in a clone of the repo; gh signed in)
@@ -323,7 +361,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         try { others[p] = fs.readFileSync(path.join(root, p), 'utf8'); } catch { /* a folder */ }
       }
     }
-    for (const r of stillNamed(paths, others)) console.log(r.keep ? `keep\t${r.path}\t${r.by}` : `remove\t${r.path}`);
+    const own = {};
+    for (const p of paths) { try { own[p] = fs.readFileSync(path.join(root, p), 'utf8'); } catch { /* gone */ } }
+    for (const r of stillNamed(paths, others, own)) console.log(r.keep ? `keep\t${r.path}\t${r.by}` : `remove\t${r.path}`);
   } else {
     console.error('usage: test-set.mjs check <pr> <files.tsv> <root> <set.json> | check-size <pr> [--files <tsv> --rev <commit>] | add <test-set.json> <entry> [<pr> <day>] | stale <test-set.json> <day> [<days>] | remove <test-set.json> <page>... | stills <root> <key>... | unused <root> <path>...');
     process.exit(2);

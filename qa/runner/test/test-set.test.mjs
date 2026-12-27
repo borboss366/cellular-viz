@@ -154,27 +154,45 @@ test('test set, a scene\'s own files beyond experiments/ (the user, 28 Dec, opti
   const own = ['experiments/assets/52/forest.jpg', 'experiments/assets/52/leaves.webp', 'experiments/assets/52/leaves.json', 'experiments/assets/52/face.glb', 'docs/scenes/52-falling-leaves.md',
     'tools/blender/52-leaves.py', 'tools/blender/52-forest.py', 'tools/blender/52-leaves/build.py', 'tools/blender/52-leaves/clips.sh', 'tools/blender/52-leaves/turntable.html'];
   const sizes = Object.fromEntries(own.map(p => [p, 1000]));
-  const r = run([...base, ...own.map(add)], { qaJson: qa, sizes });
+  const r = run([...base, ...own.map(add)], { qaJson: qa, sizes, mainFiles: [] });
   assert.equal(r.ok, true, JSON.stringify(r.reasons));
-  const no = (files, re) => { const x = run(files, { qaJson: qa, sizes }); assert.equal(x.ok, false, files.map(f => f.path).join(', ')); assert.match(x.reasons.join('; '), re); };
+  const no = (files, re) => { const x = run(files, { qaJson: qa, sizes, mainFiles: [] }); assert.equal(x.ok, false, files.map(f => f.path).join(', ')); assert.match(x.reasons.join('; '), re); };
   // another number, another name, another type, deeper, a way out: not the scene's own
   for (const p of ['experiments/assets/51/forest.jpg', 'experiments/assets/52/forest.png', 'experiments/assets/52/x/forest.jpg', 'experiments/assets/forest.jpg', 'experiments/assets/52/..',
     'docs/scenes/52-other.md', 'docs/scenes/51-liquid-face.md', 'docs/scenes/52-falling-leaves.txt', 'docs/52-falling-leaves.md', 'docs/scenes/x/52-falling-leaves.md',
-    'tools/blender/53-leaves.py', 'tools/blender/52-leaves.blend', 'tools/blender/52-leaves/a.blend', 'tools/blender/52-leaves/x/build.py', 'tools/blender/52-Leaves/build.py', 'tools/blender/common.py', 'tools/52-leaves.py'])
+    'tools/blender/53-leaves.py', 'tools/blender/52-leaves.blend', 'tools/blender/52-leaves/a.blend', 'tools/blender/52-leaves/x/build.py', 'tools/blender/52-Leaves/build.py', 'tools/blender/common.py', 'tools/52-leaves.py',
+    // names: a letter or digit after NN-, no '..' anywhere (review 1 of #640); a node helper only in a folder (the user, 28 Dec)
+    'tools/blender/52-..py', 'tools/blender/52-.x.py', 'tools/blender/52-a..b.py', 'experiments/assets/52/a..jpg', 'experiments/assets/52/.x.jpg', 'tools/blender/52-leaves/a..py', 'tools/blender/52-x.js', 'tools/blender/52-x.sh', 'tools/blender/52-pack.mjs'])
     no([...base, add(p)], new RegExp(`${p.replace(/[.]/g, '\\.')}: not a scene file`));
   // still new files only: a change to an existing page or script merges by hand
   no([...base, mod('docs/scenes/52-falling-leaves.md')], /52-falling-leaves\.md: modified/);
   no([...base, mod('experiments/assets/52/forest.jpg')], /forest\.jpg: modified/);
-  // a page scene has no own files beyond experiments/ (it merges by hand anyway)
+  // sceneOwnFile takes a module's name (NN-name), nothing else; a page scene's PR is refused for its page anyway
   assert.equal(T.sceneOwnFile('docs/scenes/30-new.md', '30-new.html'), false);
   assert.equal(T.sceneOwnFile('docs/scenes/30-new.md', '30-new'), true);
+  // another scene's number (review 1 of #640, the reviewer's probe): 44-fake into 44's folders
+  const fake = { version: 1, id: '44-fake', testSet: { name: 'Fake', page: 'scene.html', query: { s: '44-fake' } } };
+  const fakePR = [add('experiments/44-fake.mjs'), add('qa/experiments/400.json'), add('experiments/assets/44/inject.jpg'), add('tools/blender/44-badger/inject.py')];
+  const fs44 = { 'experiments/assets/44/inject.jpg': 10, 'tools/blender/44-badger/inject.py': 10 };
+  const main = ['experiments/44-skate-park-three.mjs', 'experiments/assets/44/badger.glb', 'tools/blender/44-badger/build.py', 'experiments/52-x.json'];
+  const f1 = run(fakePR, { qaJson: fake, sizes: fs44, mainFiles: main });
+  assert.equal(f1.ok, false); assert.match(f1.reasons.join('; '), /number 44 belongs to another scene \(experiments\/44-skate-park-three\.mjs is on main\)/);
+  for (const m of [['experiments/44-old.html'], ['experiments/assets/44/x.glb'], ['tools/blender/44-cake.py']])
+    assert.match(run(fakePR, { qaJson: fake, sizes: fs44, mainFiles: m }).reasons.join('; '), /number 44 belongs to another scene/, m[0]);
+  assert.match(run(fakePR, { qaJson: fake, sizes: fs44 }).reasons.join('; '), /main's files did not read/, 'main unknown: refused');
+  assert.equal(run(fakePR, { qaJson: fake, sizes: fs44, mainFiles: ['experiments/45-x.mjs', 'experiments/44-x-math.js', 'tools/blender/45-y.py'] }).ok, true, 'a free number (a 44-*.js helper is not a scene)');
+  assert.equal(run([add('experiments/44-fake.mjs'), add('qa/experiments/400.json')], { qaJson: fake, mainFiles: main }).ok, true, 'no assets or Blender files: the number is not asked');
+  // a symlink is refused, whatever its name
+  const ln = run([...base, add('experiments/assets/52/forest.jpg')], { qaJson: qa, sizes: { 'experiments/assets/52/forest.jpg': 10 }, mainFiles: [], links: ['experiments/assets/52/forest.jpg'] });
+  assert.equal(ln.ok, false); assert.match(ln.reasons.join('; '), /forest\.jpg: a symlink/);
+  assert.match(run([...base], { qaJson: qa, mainFiles: [], links: ['experiments/52-falling-leaves.mjs'] }).reasons.join('; '), /52-falling-leaves\.mjs: a symlink/);
 });
 
 test('test set, the sizes (the user, 28 Dec; docs/BLENDER_FILES.md): 6 MB a file, 12 MB a scene, from git; over them or unread, the user decides', () => {
   const ts = { name: 'Falling Leaves', page: 'scene.html', query: { s: '52-falling-leaves' } }, qa = { version: 1, id: '52-falling-leaves', testSet: ts };
   const base = [add('experiments/52-falling-leaves.mjs'), add('qa/experiments/400.json')];
   const A = 'experiments/assets/52/leaves.json', B = 'experiments/assets/52/forest.jpg', S = 'tools/blender/52-forest.py';
-  const go = sizes => run([...base, add(A), add(B), add(S)], { qaJson: qa, sizes });
+  const go = sizes => run([...base, add(A), add(B), add(S)], { qaJson: qa, sizes, mainFiles: [] });
   assert.equal(T.SIZE.FILE, 6e6); assert.equal(T.SIZE.SCENE, 12e6);
   // one file just under and just over 6 MB
   assert.equal(go({ [A]: 6e6, [B]: 10, [S]: 10 }).ok, true, 'exactly 6 MB is within');
@@ -239,6 +257,16 @@ test('test set removal: a scene\'s assets, page and Blender scripts go with it; 
     { path: 'docs/scenes/52-falling-leaves.md', keep: false },
     { path: 'tools/blender/52-leaves.py', keep: false },
   ]);
+  // transitive (review 1 of #640): 53 imports 52-leaf-flight.mjs, and only that loads leaves.json: both stay
+  const flight = "const L = new URL('./assets/52/leaves.json', import.meta.url);";
+  assert.deepEqual(T.stillNamed(['experiments/assets/52/leaves.json', 'experiments/52-leaf-flight.mjs', 'experiments/52-falling-leaves.mjs', 'experiments/assets/52/forest.jpg'],
+    { 'experiments/53-cyber-leaves.mjs': "import { createFlight } from './52-leaf-flight.mjs';" },
+    { 'experiments/52-leaf-flight.mjs': flight, 'experiments/52-falling-leaves.mjs': "import './52-leaf-flight.mjs'; const F = './assets/52/forest.jpg';" }), [
+    { path: 'experiments/assets/52/leaves.json', keep: true, by: 'experiments/52-leaf-flight.mjs' },
+    { path: 'experiments/52-leaf-flight.mjs', keep: true, by: 'experiments/53-cyber-leaves.mjs' },
+    { path: 'experiments/52-falling-leaves.mjs', keep: false },
+    { path: 'experiments/assets/52/forest.jpg', keep: false },
+  ], 'what a removed file loads goes with it');
   // a file of the same base name somewhere else does not keep an asset (its path is what counts)
   assert.deepEqual(T.stillNamed(['experiments/assets/52/leaves.json'], { 'experiments/60-x.mjs': "fetch('leaves.json')" }), [{ path: 'experiments/assets/52/leaves.json', keep: false }]);
 });

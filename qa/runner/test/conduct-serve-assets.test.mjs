@@ -91,6 +91,10 @@ test('conduct-serve assets: a scene\'s .jpg (52 Falling Leaves) as image/jpeg an
   const webp = Buffer.from('RIFF\x1a\x00\x00\x00WEBPVP8L\x0d\x00\x00\x00\x2f\x00\x00\x00\x10\x07\x10\x11\x11\x88\x88\xfe\x07\x00', 'latin1');
   for (const f of ['forest.jpg', 'forest.png', 'forest.jpeg', 'x/forest.jpg']) fs.writeFileSync(path.join(dir, f), jpg);
   fs.writeFileSync(path.join(dir, 'leaves.webp'), webp);
+  // symlinks (review 1 of #640): a link to a file outside, a link to a file beside it, a linked scene folder: all 404
+  const outside = path.join(path.dirname(path.dirname(dir)), 'secret.jpg'); fs.writeFileSync(outside, jpg);
+  fs.symlinkSync(outside, path.join(dir, 'link-out.jpg')); fs.symlinkSync(path.join(dir, 'forest.jpg'), path.join(dir, 'link-in.jpg'));
+  fs.symlinkSync(dir, path.join(path.dirname(dir), '53'));
   await withHandler({ tracksDir: null, sessionsDir: path.join(T, 'sessions'), repo: T }, async base => {
     const r = await fetch(`${base}/experiments/assets/52/forest.jpg`);
     assert.equal(r.status, 200);
@@ -100,7 +104,7 @@ test('conduct-serve assets: a scene\'s .jpg (52 Falling Leaves) as image/jpeg an
     assert.equal(w.status, 200);
     assert.equal(w.headers.get('content-type'), 'image/webp');
     assert.ok(Buffer.from(await w.arrayBuffer()).equals(webp), 'the same bytes (webp)');
-    for (const p of ['/experiments/assets/52/forest.png', '/experiments/assets/52/forest.jpeg', '/experiments/assets/52/x/forest.jpg', '/experiments/assets/52/missing.jpg', '/experiments/assets/52/..%2F52%2Fforest.jpg'])
+    for (const p of ['/experiments/assets/52/link-out.jpg', '/experiments/assets/52/link-in.jpg', '/experiments/assets/53/forest.jpg', '/experiments/assets/52/forest.png', '/experiments/assets/52/forest.jpeg', '/experiments/assets/52/x/forest.jpg', '/experiments/assets/52/missing.jpg', '/experiments/assets/52/..%2F52%2Fforest.jpg'])
       assert.equal((await fetch(`${base}${p}`)).status, 404, p);
   });
 });

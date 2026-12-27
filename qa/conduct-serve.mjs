@@ -338,8 +338,13 @@ export function createHandler({ tracksDir, sessionsDir, repo = REPO, qaHome = pr
       }
       if ((req.method === 'GET' || req.method === 'HEAD') && parts[0] === 'experiments' && parts.length === 3 && EXPERIMENT_DIRS.includes(parts[1]) && SAFE_FILE.test(parts[2]))
         return sendFile(req, res, path.join(repo, 'experiments', parts[1], parts[2]));
-      if ((req.method === 'GET' || req.method === 'HEAD') && parts[0] === 'experiments' && parts.length === 4 && parts[1] === 'assets' && ASSET_DIR.test(parts[2]) && ASSET_FILE.test(parts[3]))
-        return sendFile(req, res, path.join(repo, 'experiments', 'assets', parts[2], parts[3]));
+      if ((req.method === 'GET' || req.method === 'HEAD') && parts[0] === 'experiments' && parts.length === 4 && parts[1] === 'assets' && ASSET_DIR.test(parts[2]) && ASSET_FILE.test(parts[3])) {
+        // never through a symlink (review 1 of #640): the folder and the file must be plain, or it is a 404
+        const dir = path.join(repo, 'experiments', 'assets', parts[2]), file = path.join(dir, parts[3]);
+        let plain = false;
+        try { plain = !fs.lstatSync(dir).isSymbolicLink() && fs.lstatSync(dir).isDirectory() && fs.lstatSync(file).isFile(); } catch { /* none */ }
+        return plain ? sendFile(req, res, file) : send(res, 404, 'not found');
+      }
       if ((req.method === 'GET' || req.method === 'HEAD') && parts[0] === 'experiments' && parts.length === 3 && parts[1] === 'stills' && STILL_FILE.test(parts[2]))
         return sendFile(req, res, path.join(repo, 'experiments', 'stills', parts[2]));
       if (req.method === 'GET' && parts[0] === 'qa' && parts.length === 2 && BROWSER_MODULES.includes(parts[1])) return sendFile(req, res, path.join(repo, 'qa', parts[1]));
