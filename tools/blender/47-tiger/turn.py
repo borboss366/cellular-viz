@@ -6,36 +6,27 @@
 #   baked-<k>.png     the light copy `tiger` with its baked maps (what the file holds), in Blender: the bake's loss alone
 # k = 0..7, the camera stepping 45 degrees round the tiger from its near side (the room's view, 0) past its front (2)
 # and its far side (4) to its back (6), 12 degrees above it, a 30 degree field, all looking at the middle of its box.
-# The light is stage 1's: a black night and one cool moon (look.py's moon_and_night, copied: look.py renders on
-# import). Cycles on the GPU (Metal), the fixed seed. It writes views.json beside the pictures: the cameras and the
-# moon in three's axes (x, z, -y of Blender's), so turntable.mjs draws the file from the very same places under the
-# same moon.
+# The light is stage 1's: a black night and one cool moon (look.py's moon_and_night). Cycles on the GPU (Metal), the
+# fixed seed. It writes views.json beside the pictures: the cameras and the moon in three's axes (x, z, -y of
+# Blender's), so turntable.mjs draws the file from the very same places under the same moon.
 import bpy, json, math, os, sys, time
 from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import OUT_DIR, BLEND, PAL, log, cycles
+from common import OUT_DIR, BLEND, log, cycles
+from look import moon_and_night
 
 W, H, FOV, ELEV, SAMPLES = 640, 400, 30.0, 12.0, 64
 TURN = os.path.join(OUT_DIR, 'turn')
 
 
-def moon_and_night(sc):
-    """look.py's: true black, one cool moon from above and a little behind, the colours as painted (Standard view)"""
-    sc.view_settings.view_transform = 'Standard'; sc.view_settings.look = 'None'; sc.view_settings.exposure = 0.0
-    w = bpy.data.worlds.get('night') or bpy.data.worlds.new('night'); sc.world = w
-    w.use_nodes = True; nt = w.node_tree; nt.nodes.clear()
-    bg = nt.nodes.new('ShaderNodeBackground'); bg.inputs['Color'].default_value = (0, 0, 0, 1); bg.inputs['Strength'].default_value = 0.0
-    out = nt.nodes.new('ShaderNodeOutputWorld'); nt.links.new(bg.outputs[0], out.inputs[0])
-    sun = bpy.data.objects.get('moon')
-    if not sun:
-        sun = bpy.data.objects.new('moon', bpy.data.lights.new('moon', 'SUN')); sc.collection.objects.link(sun)
-    sun.data.color = PAL['moon'][:3]; sun.data.energy = 2.2; sun.data.angle = math.radians(3)
-    sun.rotation_euler = Vector((0.15, -0.35, -1.0)).to_track_quat('-Z', 'Y').to_euler()
-    return sun
-
-
 def to_three(v):
+    """a point or direction in three's axes"""
     return [round(v[0], 5), round(v[2], 5), round(-v[1], 5)]
+
+
+def extent_three(v):
+    """a box's size in three's axes (a size has no sign: review 1)"""
+    return [round(v[0], 5), round(v[2], 5), round(v[1], 5)]
 
 
 def views(ob):
@@ -58,7 +49,8 @@ def run():
     sc = bpy.context.scene
     det, lo = bpy.data.objects['tiger_detail'], bpy.data.objects['tiger']
     for o in sc.objects: o.hide_render = o not in (det, lo) and o.type != 'LIGHT' and o.type != 'CAMERA'
-    moon = moon_and_night(sc)
+    moon_and_night(sc); moon = bpy.data.objects['moon']
+    bpy.context.view_layer.update()   # else matrix_world is still the unrotated sun's: straight down (review 1)
     cycles(sc, SAMPLES, W, H)
     sc.render.dither_intensity = 0.0; sc.render.film_transparent = False
     cam = bpy.data.objects.get('turn_cam') or bpy.data.objects.new('turn_cam', bpy.data.cameras.new('turn_cam'))
@@ -78,7 +70,7 @@ def run():
             t = time.time(); sc.render.filepath = os.path.join(TURN, f'{which}-{v["k"]}')
             bpy.ops.render.render(write_still=True); times.append(time.time() - t)
     with open(os.path.join(TURN, 'views.json'), 'w') as f:
-        json.dump({'size': [W, H], 'fov': FOV, 'elevation': ELEV, 'centre': to_three(centre), 'box': to_three(size),
+        json.dump({'size': [W, H], 'fov': FOV, 'elevation': ELEV, 'centre': to_three(centre), 'box': extent_three(size),
                    'views': [{'k': v['k'], 'eye': to_three(v['eye']), 'look': to_three(v['look'])} for v in vs],
                    'moon': {'dir': to_three(mdir), 'colour': list(moon.data.color), 'energy': moon.data.energy},
                    'emission': 0.78, 'samples': SAMPLES}, f, indent=1)

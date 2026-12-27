@@ -55,7 +55,7 @@ def glb_stats(path):
             'triangles': sum(acc[p['indices']]['count'] // 3 for p in prims), 'meshes': len(gj['meshes']),
             'attributes': sorted({k for p in prims for k in p['attributes']}),
             'nodes': [n['name'] for n in gj['nodes']], 'materials': [x['name'] for x in gj.get('materials', [])],
-            'textures': texs, 'emissiveFactor': [round(v, 4) for v in m.get('emissiveFactor', [0, 0, 0])],
+            'textures': texs, 'doubleSided': m.get('doubleSided', False), 'emissiveFactor': [round(v, 4) for v in m.get('emissiveFactor', [0, 0, 0])],
             'emissiveStrength': m.get('extensions', {}).get('KHR_materials_emissive_strength', {}).get('emissiveStrength', 1.0),
             'bones': len(gj.get('skins', [{}])[0].get('joints', [])) if gj.get('skins') else 0,
             'shapeKeys': sorted({n for mm in gj['meshes'] for n in mm.get('extras', {}).get('targetNames', [])}),
@@ -74,6 +74,8 @@ def run():
                               export_vertex_color='NONE', export_texcoords=True, export_normals=True, export_tangents=True,
                               export_attributes=False, export_morph=False, export_skins=False)
     st = glb_stats(glb)
+    if 'TANGENT' not in st['attributes']:   # the exporter drops them silently when an n-gon is left (review 1)
+        raise RuntimeError(f'tiger.glb has no tangents: {st["attributes"]}')
     hashes = {p: hashlib.sha256(open(os.path.join(HERE, p), 'rb').read()).hexdigest() for p in PARTS}
     meta = {'scripts': {f'tools/blender/47-tiger/{p}': h for p, h in hashes.items()}, 'blender': bpy.app.version_string, **st}
     with open(os.path.join(MODEL, 'tiger.json'), 'w') as f:

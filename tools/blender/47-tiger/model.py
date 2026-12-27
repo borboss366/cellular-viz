@@ -135,6 +135,9 @@ def final_material(col, nrm):
     p.inputs['Emission Strength'].default_value = 0.78; p.inputs['Roughness'].default_value = 0.75
     L(nm.outputs['Normal'], p.inputs['Normal'])
     out = nt.nodes.new('ShaderNodeOutputMaterial'); L(p.outputs[0], out.inputs['Surface'])
+    # single-sided, as the badger (surfaces.py): the exporter writes doubleSided false, and three does not light a back
+    # face from inside (the webgl-scene skill, 1a; review 1)
+    m.use_backface_culling = True
 
 
 def run():
@@ -173,6 +176,11 @@ def run():
         po, ps = loose_parts(me); return sum(1 for v in ps if v < TUFT_VERTS), sum(v for v in ps if v < TUFT_VERTS)
     (nt0, nv0), (nt1, nv1) = tufts(det.data), tufts(lo.data)
     log(f'tiger_detail {n} triangles -> tiger {tri_count(lo)}; tufts {nt0} of {nv0} vertices -> {nt1} of {nv1}')
+    # all triangles before the unwrap, the bakes and the export: the tufts' n-gon caps survive the decimation, and with
+    # one n-gon left the glTF exporter writes no tangents and three makes its own from screen derivatives, not the space
+    # the normal map was baked in (review 1)
+    tri = lo.modifiers.new('triangles', 'TRIANGULATE'); tri.quad_method = 'BEAUTY'; tri.ngon_method = 'BEAUTY'
+    activate(lo); bpy.ops.object.modifier_apply(modifier=tri.name)
     unwrap(lo)
     c_im, n_im = image('tiger_col', TEX_COL, True), image('tiger_nrm', TEX_NRM, False)
     lo.data.materials.clear(); lo.data.materials.append(target_material(c_im))

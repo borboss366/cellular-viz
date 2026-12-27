@@ -185,4 +185,5 @@ def main():
     log('look renders in', os.path.relpath(LOOK))
 
 
-main()
+if __name__ == '__main__':   # turn.py imports moon_and_night without rendering
+    main()
