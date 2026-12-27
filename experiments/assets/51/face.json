@@ -1,0 +1,195 @@
+{
+ "scene": "51-liquid-face",
+ "source": "MakeHuman base mesh and targets (3dobjs/base.obj, targets/), makehumancommunity/makehuman at commit a8bc2d54ff0ac92e78ff71431b1023eda42bf482",
+ "licence": "CC0 1.0 (MakeHuman assets: its LICENSE.md and the header of base.obj); MakeHuman code (AGPL) is not used",
+ "made": "an even average of the six young adult targets (nobody's likeness), eyes closed, cut to a bust on a socle and a slab, remeshed into one skin, light baked by Cycles",
+ "blender": "5.3.1",
+ "script": "tools/blender/51-bust.py",
+ "scriptSha256": "e1a9bd924d453494a223ed5ee534f8a47c0e9154e403621d854eafd7f70f1dbb",
+ "packer": "tools/blender/51-pack.mjs",
+ "packerSha256": "a4d1a3de2db4d53ae59ff8db1e42fc6b75410a53903dfa29d2105d13b2f6eacc",
+ "blenderGlbBytes": 7605576,
+ "blenderGlbSha256": "7152d29f21a901cfb0748519b36fb85f73469e0d23ab2d8b2634db1782326f35",
+ "bytes": 5430540,
+ "sha256": "f24d0d0a12716d544badb03a16f4bb0ba5d6154f0ab25dbc84df25a10ae34e46",
+ "vertices": 135990,
+ "triangles": 271070,
+ "positionMin": [
+  -1.2284109592437744,
+  -0.11498245596885681,
+  -1.2284109592437744
+ ],
+ "positionMax": [
+  1.2284109592437744,
+  2.129887819290161,
+  1.2284109592437744
+ ],
+ "attributes": {
+  "POSITION": "uint16 x3, stride 8, node translation and scale",
+  "NORMAL": "int8 x3 normalized",
+  "COLOR_0": "uint8 x4 normalized: key, rim, occlusion (smoothed)",
+  "indices": "uint32"
+ },
+ "drips": [
+  [
+   22100,
+   21971
+  ],
+  [
+   77784,
+   77704
+  ],
+  [
+   15439,
+   15371
+  ],
+  [
+   124835,
+   124677
+  ],
+  [
+   38709,
+   38621
+  ],
+  [
+   40387,
+   40227
+  ],
+  [
+   123816,
+   123571
+  ],
+  [
+   38373,
+   38350
+  ],
+  [
+   124451,
+   124374
+  ],
+  [
+   42448,
+   42311
+  ],
+  [
+   122101,
+   121901
+  ],
+  [
+   42108,
+   41981
+  ],
+  [
+   121731,
+   121580
+  ],
+  [
+   119887,
+   119685
+  ],
+  [
+   44623,
+   44378
+  ],
+  [
+   122725,
+   88404
+  ],
+  [
+   39420,
+   7842
+  ],
+  [
+   44458,
+   44356
+  ],
+  [
+   119819,
+   119679
+  ],
+  [
+   47359,
+   47221
+  ],
+  [
+   117781,
+   117662
+  ],
+  [
+   47024,
+   46844
+  ],
+  [
+   117461,
+   117300
+  ],
+  [
+   54479,
+   51117
+  ],
+  [
+   111258,
+   111027
+  ],
+  [
+   8782,
+   8679
+  ],
+  [
+   87555,
+   87471
+  ],
+  [
+   57028,
+   56896
+  ],
+  [
+   107840,
+   107704
+  ],
+  [
+   50901,
+   50735
+  ],
+  [
+   110772,
+   110623
+  ],
+  [
+   59337,
+   59186
+  ],
+  [
+   56490,
+   56355
+  ],
+  [
+   105165,
+   105102
+  ],
+  [
+   84959,
+   84829
+  ],
+  [
+   10910,
+   9621
+  ],
+  [
+   13597,
+   13398
+  ],
+  [
+   82740,
+   82523
+  ],
+  [
+   16476,
+   16758
+  ],
+  [
+   78852,
+   79045
+  ]
+ ]
+}
