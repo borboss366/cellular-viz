@@ -42,20 +42,65 @@ export const rgb = png => execFileSync('ffmpeg', ['-v', 'error', '-i', png, '-f'
 export const orange = b => { let n = 0; for (let i = 0; i < b.length; i += 3) if (b[i] > 150 && b[i + 1] > 70 && b[i + 1] < 170 && b[i + 2] < 90) n++; return n / (b.length / 3); };
 export const differ = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 3) if (Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])) > 24) n++; return n; };
 // where baked and three.js differ (review 1): on the outline (within 2 px of the black night in either: each renderer's
-// edge smoothing, the thin tufts) or inside the tiger, and there whether three.js is the darker or the brighter
-export const where = (a, b, W, H) => {
+// edge smoothing, the thin tufts) or inside, and there whether three.js is the darker or the brighter. Every pixel,
+// the frame's border too (its neighbourhood cut at the edge; 2c's review 1: the first skipped a 2 px border, so
+// outline + inside fell short of differ). classes: per pixel 0 the same, 1 outline, 2 inside three darker, 3 brighter
+export const DIFF = { same: 0, outline: 1, darker: 2, brighter: 3 };
+export const classes = (a, b, W, H) => {
   const dark = (B, x, y) => { const i = (y * W + x) * 3; return Math.max(B[i], B[i + 1], B[i + 2]) < 12; };
-  const o = { outline: 0, inside: 0, darker: 0 };
-  for (let y = 2; y < H - 2; y++) for (let x = 2; x < W - 2; x++) {
+  const c = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const i = (y * W + x) * 3;
     if (Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])) <= 24) continue;
     let e = false;
-    for (let dy = -2; dy <= 2 && !e; dy++) for (let dx = -2; dx <= 2 && !e; dx++) e = dark(a, x + dx, y + dy) || dark(b, x + dx, y + dy);
-    if (e) o.outline++; else { o.inside++; if (b[i] + b[i + 1] + b[i + 2] < a[i] + a[i + 1] + a[i + 2]) o.darker++; }
+    for (let dy = -2; dy <= 2 && !e; dy++) for (let dx = -2; dx <= 2 && !e; dx++) {
+      const u = x + dx, v = y + dy;
+      if (u >= 0 && v >= 0 && u < W && v < H) e = dark(a, u, v) || dark(b, u, v);
+    }
+    c[y * W + x] = e ? DIFF.outline : b[i] + b[i + 1] + b[i + 2] < a[i] + a[i + 1] + a[i + 2] ? DIFF.darker : DIFF.brighter;
   }
+  return c;
+};
+export const where = (a, b, W, H) => {
+  const o = { outline: 0, inside: 0, darker: 0 };
+  for (const k of classes(a, b, W, H)) { if (k === DIFF.outline) o.outline++; else if (k) { o.inside++; if (k === DIFF.darker) o.darker++; } }
   return o;
 };
+// the GPU rounds (turntable.mjs, leaf_turntable.mjs, frame.mjs; one copy: 2c's review 1): each run's page opened at
+// 47's render size, 4 s warm-up then 10 s of window.__gpu (gpu_timer.mjs) timed, `rounds` rounds; prints each round
+// (name(label, info(page)) names it) and the medians of p50 and p95 per run. Returns how many runs had no timer.
+export async function gpuRounds(open, runs, rounds, name = l => l, info = async () => null) {
+  const got = Object.fromEntries(runs.map(([l]) => [l, []])); let bad = 0;
+  for (let r = 1; r <= rounds; r++) for (const [label, qs] of runs) {
+    const page = await open(qs, 1280, 720); if (!page) continue;
+    const meta = await info(page);
+    await sleep(4000); const n0 = await page.evaluate('window.__gpu.ms.length'); await sleep(10000);
+    const res = await page.evaluate(`(() => { const g = window.__gpu; if (!g.ext) return null; const m = g.ms.slice(${n0}).sort((a, b) => a - b); return { n: m.length, p50: m[m.length >> 1], p95: m[Math.floor(m.length * 0.95)] }; })()`);
+    await page.close();
+    if (!res || !res.n) { console.log('gpu: no timer query on this GPU'); bad++; continue; }
+    got[label].push(res); console.log(`round ${r} ${name(label, meta)}: p50 ${res.p50.toFixed(3)} ms, p95 ${res.p95.toFixed(3)} ms (${res.n} frames)`);
+  }
+  for (const [label, rs] of Object.entries(got)) if (rs.length)
+    console.log(`median of ${rs.length}, ${name(label, null)}: p50 ${med(rs.map(x => x.p50)).toFixed(3)} ms, p95 ${med(rs.map(x => x.p95)).toFixed(3)} ms`);
+  return bad;
+}
 export const med = a => a.slice().sort((x, y) => x - y)[a.length >> 1];
+// stage 1's measure of a picture (compare.mjs; 2c's frame.mjs too), from its rgb bytes: the share of black (luma <= 8
+// and <= 20 of 255), the share in the tiger's orange (47-tiger-leaves-check.mjs's rule), the mean luma of the darkest
+// tenth (the brief's "the blacks are not lifted"); every luma by BT.709, as 47's check
+export function measure(b) {
+  const n = b.length / 3, lum = new Float32Array(n);
+  let k8 = 0, k20 = 0, or = 0, sum = 0;
+  for (let i = 0, j = 0; i < b.length; i += 3, j++) {
+    const r = b[i], g = b[i + 1], bl = b[i + 2], y = 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+    lum[j] = y; if (y <= 8) k8++; if (y <= 20) k20++;
+    if (r > 150 && g > 70 && g < 170 && bl < 90) or++;
+  }
+  lum.sort();
+  const tenth = Math.floor(n / 10);
+  for (let j = 0; j < tenth; j++) sum += lum[j];
+  return { black8: 100 * k8 / n, black20: 100 * k20 / n, orange: 100 * or / n, dark10: sum / tenth };
+}
 
 /** this checkout's files under `allowed` (absolute folders) on a free 127.0.0.1 port: → { base, close } */
 export async function serveFiles(allowed) {
@@ -130,19 +175,7 @@ async function main() {
     }
     // only the sheets written (none after a failed page: review 2)
     console.log(sheets.length ? `sheets: ${path.relative(ROOT, TURN)}/${sheets.join(', ')}; columns Blender, baked in Blender, three.js` : 'sheets: none written');
-    if (GPU) {
-      const got = { with: [], without: [] };
-      for (let r = 1; r <= ROUNDS; r++) for (const [label, q] of [['with', 'view=gpu'], ['without', 'view=gpu&tiger=0']]) {
-        const page = await open(q, 1280, 720); if (!page) continue;
-        await sleep(4000); const n0 = await page.evaluate('window.__gpu.ms.length'); await sleep(10000);
-        const res = await page.evaluate(`(() => { const g = window.__gpu; if (!g.ext) return null; const m = g.ms.slice(${n0}).sort((a, b) => a - b); return { n: m.length, p50: m[m.length >> 1], p95: m[Math.floor(m.length * 0.95)] }; })()`);
-        await page.close();
-        if (!res || !res.n) { console.log('gpu: no timer query on this GPU'); bad++; continue; }
-        got[label].push(res); console.log(`round ${r} ${label} the tiger: p50 ${res.p50.toFixed(3)} ms, p95 ${res.p95.toFixed(3)} ms (${res.n} frames)`);
-      }
-      for (const [label, rs] of Object.entries(got)) if (rs.length)
-        console.log(`median of ${rs.length} ${label} the tiger: p50 ${med(rs.map(x => x.p50)).toFixed(3)} ms, p95 ${med(rs.map(x => x.p95)).toFixed(3)} ms`);
-    }
+    if (GPU) bad += await gpuRounds(open, [['with', 'view=gpu'], ['without', 'view=gpu&tiger=0']], ROUNDS, l => `${l} the tiger`);
   } finally { await chrome.close(); srv.close(); }
   process.exit(bad ? 1 : 0);
 }

@@ -12,6 +12,7 @@
 <script type="module">
 import * as T from '/experiments/vendor/three.module.js';
 import { loadTiger } from '/experiments/47-tiger-leaves-glb.mjs';
+import { timeFrames } from '/tools/blender/47-tiger/gpu_timer.mjs';
 import { CAM, CROSS, TIGER_Z } from '/experiments/47-tiger-leaves-math.mjs';
 
 const q = new URLSearchParams(location.search), VIEW = q.get('view') || '0', GPU = VIEW === 'gpu', TIGER = q.get('tiger') !== '0';
@@ -42,19 +43,7 @@ window.__load = got ? { ...got.stats, counts: got.counts, wallMs: performance.no
 
 if (!GPU) { R3.render(scene, cam); window.__ready = true; }
 else {
-  // EXT_disjoint_timer_query_webgl2 round each frame's draw, as 47-tiger-leaves-check.mjs --gpu
-  const gl = R3.getContext(), ext = gl.getExtension('EXT_disjoint_timer_query_webgl2'), pend = [], ms = [];
-  window.__gpu = { ms, ext: !!ext };
-  const tick = () => {
-    for (const p of pend.slice()) if (gl.getQueryParameter(p, gl.QUERY_RESULT_AVAILABLE)) {
-      if (!gl.getParameter(ext.GPU_DISJOINT_EXT)) ms.push(gl.getQueryParameter(p, gl.QUERY_RESULT) / 1e6);
-      gl.deleteQuery(p); pend.splice(pend.indexOf(p), 1);
-    }
-    const qy = ext && gl.createQuery(); if (ext) gl.beginQuery(ext.TIME_ELAPSED_EXT, qy);
-    R3.render(scene, cam);
-    if (ext) { gl.endQuery(ext.TIME_ELAPSED_EXT); pend.push(qy); }
-    requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick); window.__ready = true;
+  // each frame's GPU time (gpu_timer.mjs)
+  timeFrames(R3, () => R3.render(scene, cam)); window.__ready = true;
 }
 </script>

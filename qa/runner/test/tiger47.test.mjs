@@ -18,13 +18,15 @@ import { createScene, MACROS, TRIGGERS, CONTROLS, DETAIL, HOST } from '../../../
 import * as S41 from '../../../experiments/41-antelope-run.mjs';
 import { bootHost, checkAdapter, ADAPTERS } from '../../../experiments/scene-host.js';
 import { checkControls } from '../../../experiments/host/map.js';
-import { loadTiger, freeTiger, countsOf, texturesOf } from '../../../experiments/47-tiger-leaves-glb.mjs';
+import { STRIP_PX, STRIP_ROWS, loadTiger, freeTiger, countsOf, texturesOf } from '../../../experiments/47-tiger-leaves-glb.mjs';
 import { partsOf, makePlaceholder, PARTS } from '../../../experiments/47-tiger-placeholder.mjs';
 import { Scene, WebGLRenderer, PerspectiveCamera, MeshStandardMaterial, Texture, DataTexture } from '../../../experiments/vendor/three.module.js';
 import { trackGL, compileGuard } from '../../../experiments/host/three-kit.js';
 import { GLTFLoader } from '../../../experiments/vendor/GLTFLoader.js';
 import { BUDGET } from '../../../tools/blender/47-tiger/turntable.mjs';
 import { LEAF_BUDGET } from '../../../tools/blender/47-tiger/leaf_turntable.mjs';
+import { FRAME_BUDGET } from '../../../tools/blender/47-tiger/frame.mjs';
+import { measure, where, differ } from '../../../tools/blender/47-tiger/turntable.mjs';
 
 const require = createRequire(import.meta.url);
 const RealClock = require('../../../experiments/clock.js');
@@ -659,6 +661,78 @@ test('47 tiger glb (2a): a texture is uploaded in its own task, before the compi
   assert.deepEqual(got.counts.textures, [{ name: 'tiger_col', size: [2, 2] }]);
   freeTiger(got.root); S2.renderer.dispose(); S2.tracked.release(); assert.equal(S2.live.size, 0, 'every GL object freed');
 });
+// 2c's review 2: a 2048 px picture in one upload took 27-33 ms, up to 98 ms with Cycles on the GPU (frame.mjs --loads);
+// a big one goes in strips, each its own task, its rows read on the CPU and uploaded from their bytes into a copy that
+// takes its place (a plain object stands in for the ImageBitmap node does not have, a stand-in reader for the canvas)
+test('47 tiger glb (2c): a big picture uploads in strips, a task each, into a copy that takes its place in every slot', async () => {
+  const S2 = glbStage(); const copies = [], gens = [];
+  const copy = S2.renderer.copyTextureToTexture.bind(S2.renderer);
+  S2.renderer.copyTextureToTexture = (src, dst, region, pos) => { copies.push([src.isDataTexture && src.image.height, region, pos.y]); gens.push(dst.mipmapsAutoUpdate); return copy(src, dst, region, pos); };
+  const big = (bytes, base) => withMap()(bytes, base).then(g => {
+    const t = new Texture({ width: 2048, height: 2048 }); t.name = 'tiger_col'; t.flipY = false; t.colorSpace = 'srgb';
+    g.scene.traverse(o => { if (o.isMesh) { o.material.map = t; o.material.emissiveMap = t; } }); return g; });
+  const read = [];
+  const readRows = (image, y, h) => { read.push([y, h]); return new Uint8Array(image.width * h * 4).fill(y >> 8); };
+  const got = await quiet(() => loadTiger({ ...S2.base, parse: big, readRows }));
+  assert.deepEqual(read, Array.from({ length: 8 }, (_, i) => [i * 256, 256]), 'each strip\'s rows read once, from the CPU');
+  const rows = Array.from({ length: 8 }, (_, i) => `upload tiger_col rows ${i * STRIP_ROWS}-${(i + 1) * STRIP_ROWS}`);
+  assert.equal(STRIP_ROWS, 256); assert.ok(STRIP_PX < 2048);
+  assert.deepEqual(got.stats.steps, ['add', 'allocate tiger_col', ...rows, 'compile', 'hidden frame']);
+  assert.deepEqual(copies, Array.from({ length: 8 }, (_, i) => [256, null, i * 256]), 'each strip uploaded from its bytes, in place');
+  assert.deepEqual(gens, [false, false, false, false, false, false, false, true], 'the mip levels made with the last strip only');
+  let m; got.root.traverse(o => { if (o.isMesh) m = o.material; });
+  assert.ok(m.map.isDataTexture && m.map === m.emissiveMap, 'the copy in both slots');
+  assert.equal(m.map.name, 'tiger_col'); assert.equal(m.map.colorSpace, 'srgb'); assert.equal(m.map.flipY, false);
+  assert.deepEqual(got.counts.textures, [{ name: 'tiger_col', size: [2048, 2048] }]);
+  freeTiger(got.root); S2.renderer.dispose(); S2.tracked.release(); assert.equal(S2.live.size, 0, 'every GL object freed');
+});
+// 2c's review 3: a big picture's bitmap is closed once its strips are up (unless the caller keeps it), on a drop or a
+// throw, and freeTiger closes every bitmap it frees; a flipped picture's strips go up flipped, placed from the bottom
+const picture = (width, height) => ({ width, height, closed: 0, close() { this.closed++; } });
+const withPicture = (img, flipY = false, extra = null) => (bytes, base) => withMap()(bytes, base).then(g => {
+  const t = new Texture(img); t.name = 'tiger_col'; t.flipY = flipY; t.colorSpace = 'srgb';
+  g.scene.traverse(o => { if (o.isMesh) { o.material.map = t; o.material.emissiveMap = extra || t; } }); return g; });
+const rowsOf = (image, y, h) => { const b = new Uint8Array(image.width * h * 4); for (let r = 0; r < h; r++) { b[r * image.width * 4] = (y + r) & 255; b[r * image.width * 4 + 1] = (y + r) >> 8; } return b; };
+test('47 tiger glb (2c): every detached bitmap is closed: after its strips, on a drop, on a throw, and by freeTiger', async () => {
+  { const S2 = glbStage(), img = picture(2048, 2048);
+    const got = await quiet(() => loadTiger({ ...S2.base, parse: withPicture(img), readRows: rowsOf }));
+    assert.equal(img.closed, 1, 'closed once its strips are up');
+    freeTiger(got.root); S2.renderer.dispose(); S2.tracked.release(); assert.equal(S2.live.size, 0); }
+  { const S2 = glbStage(), img = picture(2048, 2048);
+    const got = await quiet(() => loadTiger({ ...S2.base, parse: withPicture(img), readRows: rowsOf, keepPictures: true }));
+    let m; got.root.traverse(o => { if (o.isMesh) m = o.material; });
+    assert.equal(img.closed, 0, 'kept for the caller'); assert.equal(m.map.userData.picture, img);
+    freeTiger(got.root); assert.ok(img.closed >= 1, 'freeTiger closes the kept one'); S2.renderer.dispose(); S2.tracked.release(); }
+  { const S2 = glbStage(), img = picture(2048, 2048), guard = compileGuard(), my = guard.next(); let n = 0;
+    const got = await quiet(() => loadTiger({ ...S2.base, guard, my, parse: withPicture(img), readRows: rowsOf,
+      task: name => { if (/rows 768/.test(name)) guard.drop(); n++; return new Promise(r => setTimeout(r, 0)); } }));
+    assert.equal(got, null, 'dropped mid-strip'); assert.ok(img.closed >= 1, 'its bitmap closed (twice is harmless)'); assert.equal(S2.scene.children.length, 0);
+    S2.renderer.dispose(); S2.tracked.release(); assert.equal(S2.live.size, 0, 'the half-filled copy freed'); }
+  { const S2 = glbStage(), img = picture(2048, 2048); const init = S2.renderer.initTexture.bind(S2.renderer);
+    S2.renderer.initTexture = t => { if (t.isDataTexture && t.name === 'tiger_col') throw new Error('allocate broke'); return init(t); };
+    await assert.rejects(quiet(() => loadTiger({ ...S2.base, parse: withPicture(img), readRows: rowsOf })), /allocate broke/);
+    assert.ok(img.closed >= 1, 'closed on the throw (twice is harmless)'); assert.equal(S2.scene.children.length, 0);
+    S2.renderer.dispose(); S2.tracked.release(); assert.equal(S2.live.size, 0); }
+  { const S2 = glbStage(), small = picture(512, 512);
+    const got = await quiet(() => loadTiger({ ...S2.base, parse: withPicture(small) }));
+    assert.equal(small.closed, 0, 'a small picture stays with its texture'); assert.ok(got.stats.steps.includes('upload tiger_col'));
+    freeTiger(got.root); assert.ok(small.closed >= 1, 'freeTiger closes it'); S2.renderer.dispose(); S2.tracked.release(); }
+});
+test('47 tiger glb (2c): a flipped picture goes up in strips flipped on the CPU, placed from the bottom', async () => {
+  const S2 = glbStage(), img = picture(2048, 512), up = [];
+  const copy = S2.renderer.copyTextureToTexture.bind(S2.renderer);
+  S2.renderer.copyTextureToTexture = (src, dst, region, pos) => {
+    const d = src.image.data, w = src.image.width, row = r => d[r * w * 4] + 256 * d[r * w * 4 + 1];
+    up.push([pos.y, row(0), row(src.image.height - 1)]); return copy(src, dst, region, pos);
+  };
+  const got = await quiet(() => loadTiger({ ...S2.base, parse: withPicture(img, true), readRows: rowsOf }));
+  assert.deepEqual(up, [[256, 255, 0], [0, 511, 256]], 'the top strip at the bottom, each strip\'s rows reversed');
+  let m; got.root.traverse(o => { if (o.isMesh) m = o.material; });
+  assert.equal(m.map.flipY, false, 'the copy uploads its bytes as they are'); assert.equal(m.map.userData.flipped, true);
+  const flat = await quiet(() => loadTiger({ ...glbStage().base, parse: withPicture(picture(2048, 512), false), readRows: rowsOf }));
+  assert.ok(flat.root, 'an unflipped picture loads as before');
+  freeTiger(got.root); S2.renderer.dispose(); S2.tracked.release();
+});
 test('47 tiger glb (2a): a throw at the upload, the compile or the frame frees what it made, gives the canvas back, and rethrows (review 1)', async () => {
   const breaks = {
     upload: r => { r.initTexture = () => { throw new Error('upload broke'); }; },
@@ -717,7 +791,7 @@ test('47 tiger glb (2a): the map slots it uploads; the budget the turntable hold
   assert.deepEqual(texturesOf(m), [t1, t1, t2]);
   assert.deepEqual(BUDGET, { triangles: 45000, bones: 48, texturePx: 2048, fileBytes: 5 * 1024 * 1024, taskMs: 50, loadMs: 1000 });
   const GLBSRC = read('47-tiger-leaves-glb.mjs');
-  assert.deepEqual([...GLBSRC.matchAll(/from '([^']+)'/g)].map(x => x[1]).sort(), ['./host/three-kit.js', './vendor/GLTFLoader.js']);
+  assert.deepEqual([...GLBSRC.matchAll(/from '([^']+)'/g)].map(x => x[1]).sort(), ['./host/three-kit.js', './vendor/GLTFLoader.js', './vendor/three.module.js'], 'three itself for the strip upload\'s copy (2c review 2)');
   assert.ok(!/Math\.random\(|Date\.now\(/.test(GLBSRC));
   assert.ok(!/47-tiger-leaves-glb/.test(SCENE), 'the scene does not import it yet (stage 4): its frozen record is unchanged');
 });
@@ -754,4 +828,64 @@ test('47 tiger glb (2b): leaves.json, one leaf of each kind in two sizes, within
   assert.ok(J.attributes.includes('_STEM'), 'how far each point is from the stem, for the tip\'s lag');
   assert.deepEqual(J.materials, ['leaf']); assert.equal(J.doubleSided, false, 'single-sided (the webgl-scene skill, 1a)');
   for (const t of J.textures) assert.ok(Math.max(...t.size) <= LEAF_BUDGET.texturePx, t.name);
+});
+
+// ---------------------------------------------------------------- stage 2c: the jungle's still parts and the frame (#609)
+test('47 tiger glb (2c): the budget the frame is held to (#609\'s proposal: the whole frame at density 1, #638\'s files)', () => {
+  assert.deepEqual(FRAME_BUDGET, { triangles: 300000, texturePx: 2048, taskMs: 50, loadMs: 1000, fileBytes: 6 * 1024 * 1024, sceneBytes: 12 * 1024 * 1024 });
+});
+test('47 tiger glb (2c): stage 1\'s measure (shared by compare.mjs and frame.mjs): black, orange, the darkest tenth', () => {
+  // four pixels: black, luma 8 (grey 8), the tiger's orange, white; the darkest tenth of four is none, so 0 / 0
+  const px = Buffer.from([0, 0, 0, 8, 8, 8, 232, 134, 42, 255, 255, 255]);
+  const m = measure(px);
+  assert.equal(m.black8, 50); assert.equal(m.black20, 50); assert.equal(m.orange, 25);
+  const ten = Buffer.alloc(30); for (let i = 0; i < 10; i++) ten.fill(10 * i, 3 * i, 3 * i + 3);
+  assert.ok(Math.abs(measure(ten).dark10 - 0) < 1e-6, 'the darkest tenth of ten greys 0..90 is the 0');
+});
+test('47 tiger glb (2c): where() splits every differing pixel, the frame\'s border too (review 1: outline + inside = differ)', () => {
+  // 6x6 grey 100; three differs by 60 at a corner (0,0), an edge pixel (5,2), and the middle (2,2) darker; black at (5,4)
+  const W = 6, H = 6, a = Buffer.alloc(W * H * 3, 100), b = Buffer.from(a);
+  const set = (B, x, y, v) => B.fill(v, (y * W + x) * 3, (y * W + x) * 3 + 3);
+  set(b, 0, 0, 160); set(b, 5, 2, 160); set(b, 2, 2, 40); set(a, 5, 4, 0); set(b, 5, 4, 0);
+  const w = where(a, b, W, H);
+  assert.equal(w.outline + w.inside, differ(a, b)); assert.equal(differ(a, b), 3);
+  assert.equal(w.outline, 1, '(5,2) is within 2 px of the black (5,4)'); assert.equal(w.inside, 2); assert.equal(w.darker, 1);
+});
+const JUNGLE_JSON = new URL('../../../out/47-tiger/model/jungle.json', import.meta.url);
+test('47 tiger glb (2c): jungle.json, the trunks, vines, ground and the owl, within the budget, when the file is here', { skip: !fs.existsSync(JUNGLE_JSON) && 'out/47-tiger/model/ is not here (the side branch holds it)' }, () => {
+  const J = JSON.parse(fs.readFileSync(JUNGLE_JSON, 'utf8'));
+  assert.deepEqual(J.nodes.slice().sort(), ['jungle_ground', 'jungle_owl', 'jungle_trunk_0', 'jungle_trunk_1', 'jungle_trunk_2', 'jungle_vines']);
+  assert.equal(Object.values(J.nodeTriangles).reduce((a, b) => a + b, 0), J.triangles);
+  assert.deepEqual(J.materials, ['forest', 'watcher']); assert.deepEqual(J.shapeKeys, ['blink', 'blink_half', 'look_l', 'look_r'], 'the owl\'s keys (the brief, section 6; the lids in two: review 1)');
+  // every material's own reads, and every mesh with a normal-mapped material carries tangents (review 1: the first
+  // test read the first material and the union of the meshes' attributes)
+  for (const d of J.materialDetail) assert.equal(d.doubleSided, false, `${d.name} single-sided (the webgl-scene skill, 1a)`);
+  assert.deepEqual(Object.fromEntries(J.materialDetail.map(d => [d.name, d.emissiveFactor])), { forest: [0, 0, 0], watcher: [1, 1, 1] }, 'the forest has no glow, the owl\'s map glows at 1');
+  const normal = new Set(J.materialDetail.filter(d => d.normalMap).map(d => d.name));
+  assert.ok(normal.has('forest'));
+  for (const m of J.meshDetail) if (m.materials.some(n => normal.has(n))) assert.ok(m.attributes.includes('TANGENT'), `${m.name}: tangents for its normal map`);
+  assert.equal(J.emissiveFactor, undefined, 'no file-wide emission for a file of two materials');
+  // the lids, from the keys (jungle_model.lid_curve): open at rest, shut at the end, never inside the eyeball, and
+  // no step of a tenth shuts more than a quarter of the eye (review 1: one 90-degree key snapped from open to 88 % shut)
+  const C = J.lids.curve;
+  assert.deepEqual(J.lids.keys, ['blink_half', 'blink']); assert.equal(C.length, 11);
+  assert.equal(C[0].open, 1); assert.equal(C[C.length - 1].open, 0);
+  for (let i = 1; i < C.length; i++) {
+    assert.ok(C[i].open <= C[i - 1].open + 1e-9, `shut ${C[i].shut}: never opens again on the way`);
+    assert.ok(C[i - 1].open - C[i].open <= 0.25, `shut ${C[i].shut}: ${C[i - 1].open} -> ${C[i].open}, no snap`);
+  }
+  for (const c of C) assert.ok(c.leastR >= 1, `shut ${c.shut}: a lid at ${c.leastR} eyeball radii, inside the eye`);
+  for (const t of J.textures) assert.ok(Math.max(...t.size) <= FRAME_BUDGET.texturePx, t.name);
+  assert.ok(Math.max(...J.backdrop.size) <= FRAME_BUDGET.texturePx); assert.ok(J.bytes <= FRAME_BUDGET.fileBytes);
+  assert.equal(J.backdrop.card.z, -6); assert.equal(J.backdrop.card.gain, 0.22);
+  // the whole frame at density 1 with 2b's leaves at 47's layout and 2a's tiger, when their files are here too
+  if (fs.existsSync(SIDE) && fs.existsSync(LEAVES_JSON)) {
+    const T = JSON.parse(fs.readFileSync(SIDE, 'utf8')), L = JSON.parse(fs.readFileSync(LEAVES_JSON, 'utf8'));
+    const KINDS = ['banana', 'fan', 'monstera', 'sword', 'fern', 'round'];
+    const leaves = M.layoutOf(1).filter(l => M.visibleAt(l, 1)).reduce((a, l) => a + L.nodeTriangles[`leaf_${KINDS[l.kind]}${l.layer <= 2 ? '' : '_light'}`], 0);
+    assert.equal(leaves, 164400, '47\'s 246 leaves: 60 front size, 186 light');
+    const all = T.triangles + leaves + J.triangles + 2;   // the backdrop's card is 2 (review 1)
+    assert.ok(all <= FRAME_BUDGET.triangles, `${all} triangles`);
+    assert.ok(T.bytes + L.bytes + J.bytes + J.backdrop.bytes <= FRAME_BUDGET.sceneBytes);
+  }
 });

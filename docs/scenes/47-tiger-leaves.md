@@ -207,6 +207,76 @@ The keys: each row a kind. Push, gust, droop and curl at full strength, each in 
 - Drawn as one InstancedMesh a kind and size, the field looks the same as with 246 separate meshes, and costs less.
 - The round leaf crumples most under push and gust; the user's look decides whether the hold needs changing.
 
+## The Blender jungle, stage 2c: the jungle's still parts, and the whole frame standing still (27 Dec, #609)
+
+The brief's "Stage 2", third part: the backdrop, the trunks, the vines, the ground and the first watcher as models, then the whole frame standing still, drawn by three.js beside Blender's render, with its numbers against the budget. Each part is stage 1's as the user accepted it.
+
+- **Assumed:** the budgets proposed on #609 (the whole frame at density 1 under 300,000 triangles; 2048 px textures; warm tasks of 50 ms at most; 5 ms p95 on the box for the real models); #649.
+- **Assumed:** the first watcher is the owl (stage 1's first pair of eyes). The frog and the cat wait until the user has seen the owl in the frame, as the brief says.
+- **Assumed:** the frame keeps 2b's leaf files as they are (variant 0, #656). Each leaf takes its own tone, russet copy and depth darkening in the shader, as frame.json gives them. The side facing the moon is the baked one on every leaf.
+- **The factory** (tools/blender/47-tiger/, Blender 5.3.1 headless):
+  - `jungle_model.py` turns stage 1's parts into light copies by Blender's collapse decimation and bakes the detail onto them. The three trunks are 13,592, 13,650 and 13,644 triangles, the vines 4,978, the ground 11,842 and the owl 5,694.
+    - The trunks, vines and ground share one 2048 px atlas: colour and a normal map. On the ground, the fallen leaves and the roots are baked into the strip.
+    - The owl keeps its eyeballs and gets four lids, hidden in the skin at rest. Its keys are `blink_half` and `blink` (the lids turned 45° and 90° over the eye), `look_l` and `look_r`. Its eyes are painted, amber with the round pupil, onto a square of the map that each eyeball maps onto by its direction. Baked, a turned eye showed a dark arc where the skin cuts the eyeball.
+    - The lids come in two keys because a key moves each vertex in a straight line. With one 90° key, half-way the lids sank to 0.79 of their radius, inside the eyeball, and the eye snapped from open to shut near the end (review 1). The scene goes through the two in turn with `lid_weights(1 − eyeOpen)`: `blink_half` up to half shut, then over to `blink`. jungle.json's `lids` measures it from the keys: the lids stay at least 1.038 eyeball radii out, and seen from the front the eye shows 1.0, 0.99, 0.95, 0.89, 0.80, 0.71, 0.59, 0.46, 0.31, 0.15 and 0 at each tenth shut.
+  - `jungle_export.py` writes jungle.glb and jungle.json, and the backdrop's Cycles picture as backdrop.jpg. jungle.json gives the card it is drawn on: z −6, 1.25 times the view, unlit at gain 0.22. It also gives each material's own reads and each mesh's attributes (every mesh with a normal map carries its tangents).
+  - `frame.py` renders the whole frame from the models in Blender: the jungle with the owl, and the drop with the tiger. It writes frame.json, so three.js draws every leaf, the tiger and the owl from the same numbers. For the differences it also renders each phase with no bounce light (`direct`), with no specular (`nospec`), and with each part in a flat colour (`parts`).
+  - `node tools/blender/47-tiger/frame.mjs [--gpu]` draws the frame in three.js, makes the sheets and prints every number below.
+  - The load is timed over the whole frame. The shadow map is on before the files load, and after them the frame warms in timed tasks of its own: the leaf instances, their key textures, the frame compiled, and a hidden frame with the shadow map. Every page counts: both stills and the 246-leaf GPU frame.
+- **The files live on the side branch**: [jungle.glb, jungle.json and backdrop.jpg](https://github.com/borboss366/cellular-viz/blob/mac/blender-tiger-stills/models/47-tiger-s2c/).
+
+The jungle, held, with the owl. Top: Blender from the models, three.js. Bottom: stage 1's still (the accepted look), today's frame (47 built in code).
+
+![the frame, the jungle](https://github.com/borboss366/cellular-viz/blob/mac/blender-tiger-stills/strips/47-tiger-s2c-frame-jungle.png?raw=true)
+
+The drop, with the tiger, laid out the same way:
+
+![the frame, the drop](https://github.com/borboss366/cellular-viz/blob/mac/blender-tiger-stills/strips/47-tiger-s2c-frame-drop.png?raw=true)
+
+The owl's keys (rest, blink_half, blink, look_l, look_r). Top: Blender. Bottom: three.js.
+
+![the owl's keys](https://github.com/borboss366/cellular-viz/blob/mac/blender-tiger-stills/strips/47-tiger-s2c-owl.png?raw=true)
+
+**Their numbers** (frame.mjs --gpu, 27 Dec):
+
+| | The frame | The budget |
+|---|---|---|
+| The whole frame at density 1 | 271,678 triangles in 20 draws: the leaves 164,400 (246 in 12 draws), the tiger 43,876, the trunks 40,886, the ground 11,842, the owl 5,694, the vines 4,978, the backdrop's card 2 | 300,000 |
+| Textures | the forest's atlas 2048 px (colour 243 KB, normal 417 KB), the owl's two maps 512 px, the backdrop 2048x1152 (67 KB) | 2048 px at most |
+| jungle.glb | 3.01 MB (63,400 triangles in 6 meshes; three's count agrees with jungle.json). The scene's files (tiger, leaves, jungle, backdrop): 7.49 MB | 6 MB a file, 12 MB a scene (#638) |
+| Load | the files, the backdrop and the frame's own warm-up, on the two stills and the 246-leaf frame: the longest task 22.0 ms (the last strip of the leaves' colour map), the whole load 444 ms at most. Over 20 loads each (`frame.mjs --loads 20`, 60 pages a run), see below | each task 50 ms at most; the whole load under 1,000 ms |
+| GPU, this Mac, 1280x720 from 47's camera: the whole frame at density 1, the moon's 2048 shadow map; medians of 3 rounds | p50 2.817 / p95 3.232 ms; without the backdrop and the jungle's models (2b's frame) 2.237 / 2.612; without the shadow map 1.757 / 2.149 | 5 ms p95 on the box for the real models (the box times the file in stage 4) |
+
+- **The 50 ms mark, load after load** (`frame.mjs --loads 20`: 20 rounds, each in a fresh Chrome, the jungle, the drop and the 246-leaf frame loaded; the longest task per page):
+  - **The finding.** One run of review 1 read 62.9 ms. The loop found its cause: a 2048 px picture's upload, one texSubImage2D into sRGB storage. It takes 27–33 ms with the Mac alone, and stretches when Blender's Cycles shares the GPU. Under frame.py's renders, the same loop with the old loader read 98.3 and 86.9 ms in 8 rounds, and 1 page over 50 ms in 20 rounds (52.6 ms, the leaves' colour map). So it is the Mac's other load, but on our task. The mark is kept.
+  - **The fix** (`experiments/47-tiger-leaves-glb.mjs`, `loadTiger`): a picture over 1,024 px goes in strips of 256 rows, a task each. Each strip's rows are read on the CPU through a small 2D canvas and uploaded from those bytes into a copy that takes the picture's place; the mip levels are made with the last strip. A flipped picture (flipY) has each strip's rows reversed and placed from the bottom. The picture's bitmap is closed once its strips are up, on a drop or a throw, and by `freeTiger` (review 3); a tool that reads the picture's pixels asks for `keepPictures`. Uploading a sub-rectangle of the bitmap itself looked cheaper still, but behind the stills' antialiased canvas it stalled the GPU about 1.2 s a file, so the CPU read is the price (the whole load is about 100 ms longer). The pictures are unchanged: three.js against Blender reads the same counts as before.
+  - **After, longest task per page, min / median / p90 / max:**
+
+    | 20 loads, 60 pages | the jungle | the drop | the 246-leaf frame | over 50 ms |
+    |---|---|---|---|---|
+    | the Mac alone (load 3.9–5.2) | 12.6 / 16.5 / 22.0 / 22.0 ms | 10.4 / 21.1 / 21.5 / 21.9 | 8.0 / 9.8 / 14.4 / 14.9 | 0 of 60 |
+    | a long Cycles render on the GPU (load 13.6–25.9) | 16.4 / 23.0 / 30.2 / 40.4 | 15.3 / 22.6 / 26.7 / 30.4 | 8.9 / 15.1 / 20.3 / 22.7 | 0 of 60 |
+    | frame.py's renders on the GPU (load 9.6–13.2) | 9.5 / 22.3 / 28.5 / 34.3 | 9.5 / 22.9 / 27.0 / 28.9 | 8.9 / 15.4 / 18.7 / 22.1 | 0 of 60 |
+    | before, frame.py's renders (load 13.2–17.1) | 30.8 / 33.1 / 41.9 / 52.6 | 29.3 / 31.3 / 35.9 / 42.3 | 28.5 / 31.8 / 37.2 / 38.2 | 1 of 60 |
+
+  - The longest task is now the last strip of a 2048 px map (it makes the mip levels too) or the hidden frame.
+- **The brief's darkness rules** on the held jungle, against today's (black at luma ≤ 8 not under today's 6.5 %; the darkest tenth not brighter than today's 5.59):
+  - Blender from the models: black 7.7 %, darkest tenth 4.48;
+  - three.js: black 8.2 %, darkest tenth 3.41;
+  - (stage 1's still: black 9.4 %, darkest tenth 2.09.)
+- **The orange on the drop:** Blender from the models 5.3 %, three.js 5.2 %, stage 1's still 5.1 %, today 5.2 %.
+- **three.js against Blender** (pixels of 518,400 that differ by more than 24 levels; frame.mjs's `why` lines split them by part and take Blender's lights away one at a time):
+  - **The drop: 11,148.**
+    - 4,484 are on an outline against the night, where Cycles' pixel filter and three's edge smoothing differ.
+    - 6,664 are inside: the tiger 3,125, the leaves 3,406, the backdrop 118, the rest 15.
+    - **The tiger** (on its belly tufts and underside): 1,847 of its 3,125 go when Blender renders without bounce light. That light is what the glowing leaves and the lit ground throw back onto it, and three.js has none. Without bounce, Blender's frame moves by no more than 24 levels anywhere, but on the tiger that is enough to push these pixels over the line. Of the 1,278 left, 51 go with three's shadow map turned off; the rest come from the two shading models and the tufts' texture filtering.
+    - **The leaves** (three.js the darker in 3,354 of 3,406): 2,357 lie on a contrast edge between leaves, where each renderer's edge smoothing puts the edge a little differently. The outline counts only edges against the night, so these count as inside (review 2). The other 1,049 lie on smooth leaf surfaces, three.js darker in 1,030. With Blender's specular off, only 73 smooth leaf pixels stay with three.js darker, so about 960 are the sheen of leaves facing the moon: Blender's Principled gives more of it than three's MeshStandardMaterial with the same values (roughness 0.55, F0 0.04). Bounce light accounts for 46 of the smooth ones. The shadow map is not the cause: without it three.js differs on more leaves (4,535).
+  - **The jungle: 3,882.** 1,989 are on an outline. Of the 1,893 inside, 1,820 are leaves: 1,244 on a contrast edge between leaves, and 445 smooth with three.js darker, of which 38 stay so with Blender's specular off (the sheen again).
+  - **Not the port:** on both sides the leaf's gain and russet copy reach colour and glow alike, every material's values are the file's, and no leaf's matrix shears (three's instancing cannot turn a sheared normal). So the look is as it was. Closing the gap would take a fill light or a stronger sheen in three.js; that changes the look, and it is the user's call.
+  - **The owl's keys:** 356–454 of 76,800 each (1 on the full blink).
+  - The first version counted 3,847 and 11,084: its split skipped a 2 px border (review 1).
+- **What turning the parts into models moved:** Blender's frame from the models against stage 1's still: 78,656 pixels on the jungle, 71,140 on the drop. Most of it is the leaves: each kind's one variant stands in for its three, and every leaf faces the moon the baked way.
+
 ## His rulings
 
 - 24 Dec, the plan: build; the look loop's first round on the tiger's outline (ears in profile, a longer and heavier head, a flatter front face, a softer tail tip, a wrist flick).

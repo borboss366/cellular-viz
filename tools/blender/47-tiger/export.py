@@ -49,14 +49,24 @@ def glb_stats(path):
         b = data[bin_off + bv.get('byteOffset', 0): bin_off + bv.get('byteOffset', 0) + bv['byteLength']]
         texs.append({'name': im.get('name'), 'mime': im['mimeType'], 'bytes': len(b), 'size': image_size(b)})
     images = sum(t['bytes'] for t in texs)
-    m = gj['materials'][0]
+    mats = gj.get('materials', [])
+    # each material's own reads, and each mesh's attributes and materials (review 1 of 2c: the first material alone hid
+    # the second's); the file-wide doubleSided is true if any material is, emissiveFactor and emissiveStrength only for
+    # a file of one material (the tiger's, the leaves')
+    detail = [{'name': x['name'], 'doubleSided': x.get('doubleSided', False),
+               'emissiveFactor': [round(v, 4) for v in x.get('emissiveFactor', [0, 0, 0])],
+               'emissiveStrength': x.get('extensions', {}).get('KHR_materials_emissive_strength', {}).get('emissiveStrength', 1.0),
+               'normalMap': 'normalTexture' in x} for x in mats]
+    per_mesh = [{'name': mm.get('name'), 'attributes': sorted({k for p in mm['primitives'] for k in p['attributes']}),
+                 'materials': sorted({mats[p['material']]['name'] for p in mm['primitives'] if 'material' in p})} for mm in gj['meshes']]
+    one = {'emissiveFactor': detail[0]['emissiveFactor'], 'emissiveStrength': detail[0]['emissiveStrength']} if len(detail) == 1 else {}
     return {'bytes': len(data), 'byteParts': {'json': jlen, 'images': images, 'meshes': len(data) - jlen - images - 28},
             'vertices': sum(acc[p['attributes']['POSITION']]['count'] for p in prims),
             'triangles': sum(acc[p['indices']]['count'] // 3 for p in prims), 'meshes': len(gj['meshes']),
             'attributes': sorted({k for p in prims for k in p['attributes']}),
             'nodes': [n['name'] for n in gj['nodes']], 'materials': [x['name'] for x in gj.get('materials', [])],
-            'textures': texs, 'doubleSided': m.get('doubleSided', False), 'emissiveFactor': [round(v, 4) for v in m.get('emissiveFactor', [0, 0, 0])],
-            'emissiveStrength': m.get('extensions', {}).get('KHR_materials_emissive_strength', {}).get('emissiveStrength', 1.0),
+            'textures': texs, 'doubleSided': any(d['doubleSided'] for d in detail), **one,
+            'materialDetail': detail, 'meshDetail': per_mesh,
             'bones': len(gj.get('skins', [{}])[0].get('joints', [])) if gj.get('skins') else 0,
             'shapeKeys': sorted({n for mm in gj['meshes'] for n in mm.get('extras', {}).get('targetNames', [])}),
             'animations': len(gj.get('animations', []))}

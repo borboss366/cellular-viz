@@ -1,0 +1,158 @@
+<!doctype html>
+<!-- 47 · stage 2c's full frame in three.js (#609): the three files (tiger.glb, leaves.glb, jungle.glb), each loaded and
+     warmed by 47-tiger-leaves-glb.mjs's loadTiger, and the backdrop's picture, drawn as frame.py drew them in Blender,
+     from frame.py's frame.json (nothing placed by hand here). frame.mjs drives it.
+       ?phase=jungle|drop  960x540, the phase as frame.py renders it: the backdrop card (unlit, at its gain), the
+                    jungle's models, the leaves shown at the density knob's middle (one InstancedMesh a node, each leaf
+                    its matrix, its colour gain and its russet copy; at rest), the tiger on the drop, the owl in the
+                    jungle; the moon and its 2048 shadow map (the trunks, the tiger and the leaves cast and receive it)
+       ?view=owl&key=rest|blink_half|blink|look_l|look_r  the owl alone close up (frame.py's camera), at rest or one
+                    key full on
+       ?view=gpu    the GPU time of a frame at 47's render size (1280x720): every leaf of 47's layout at the density
+                    knob's most (frame.json's `all`, 246), its keys mixed by its seed as 2b's GPU frame, the tiger, the
+                    owl, the jungle's models, the backdrop, the shadow map. &jungle=0 without the backdrop and the
+                    jungle's models (2b's frame), &shadow=0 without the map
+     A leaf's own colour, in the shader (onBeforeCompile on the leaf material): the per-instance colour (instanceColor,
+     the gain) multiplies the emission as well as the base colour (three multiplies the base only; r187's fragment shader
+     knows it as USE_COLOR, not USE_INSTANCING_COLOR), and a per-instance
+     attribute moves its UVs to the russet copy (frame.json's russetDv in glTF's UVs).
+     The load (window.__load): each file's loadTiger stats, the backdrop's upload, and `frame`, the frame's own warm-up
+     in timed tasks after them (the leaf instances, their key textures, the frame compiled, a hidden frame with the
+     shadow map); wallMs from the first fetch to the end of that hidden frame; firstMs, the visible frame after. -->
+<meta charset="utf-8"><title>47 tiger frame (stage 2c)</title>
+<style>html, body { margin: 0; background: #000; overflow: hidden }</style>
+<script type="module">
+import * as T from '/experiments/vendor/three.module.js';
+import { loadTiger } from '/experiments/47-tiger-leaves-glb.mjs';
+import { timeFrames } from '/tools/blender/47-tiger/gpu_timer.mjs';
+
+const q = new URLSearchParams(location.search), VIEW = q.get('view') || 'still', GPU = VIEW === 'gpu', OWL = VIEW === 'owl';
+const PHASE = q.get('phase') || 'jungle', KEY = q.get('key') || 'rest';
+const F = await fetch('/out/47-tiger/frame/frame.json').then(r => r.json());
+const JJ = await fetch('/out/47-tiger/model/jungle.json').then(r => r.json());
+const [W, H] = GPU ? [1280, 720] : OWL ? F.owl.size : F.size;
+const R3 = new T.WebGLRenderer({ antialias: !GPU, preserveDrawingBuffer: !GPU, powerPreference: 'high-performance' });
+R3.setPixelRatio(1); R3.setSize(W, H); R3.outputColorSpace = T.SRGBColorSpace; R3.toneMapping = T.NoToneMapping;
+document.body.appendChild(R3.domElement);
+const scene = new T.Scene(); scene.background = new T.Color(0, 0, 0);
+const moon = new T.DirectionalLight(new T.Color().setRGB(...F.moon.colour), F.moon.energy);
+moon.position.set(...F.moon.dir.map(v => -20 * v)); moon.target.position.set(0, 0, 0); scene.add(moon, moon.target);
+const cam = new T.PerspectiveCamera(OWL ? F.owl.fov : F.fov, W / H, 0.1, 100);
+if (OWL) { cam.position.set(...F.owl.eye); cam.lookAt(...F.owl.look); } else { cam.position.set(...F.cam); cam.lookAt(0, 0, 0); }
+
+const JUNGLE = q.get('jungle') !== '0', SHADOW = !OWL && q.get('shadow') !== '0';
+// the shadow map on before anything loads: each file's compile and hidden frame are then the shadowed frame's (2c's
+// review 1: the first turned it on after the loads, so their warm-up was not the frame drawn)
+if (SHADOW) {
+  R3.shadowMap.enabled = true; moon.castShadow = true; moon.shadow.mapSize.set(2048, 2048);
+  Object.assign(moon.shadow.camera, { left: -14, right: 14, top: 10, bottom: -10, near: 1, far: 45 }); moon.shadow.camera.updateProjectionMatrix();
+}
+const t0 = performance.now(), loads = {};
+// the frame's own warm-up after the three files, in tasks as loadTiger's (each timed): the leaf instances, each
+// instanced key texture's upload, the whole frame compiled, one hidden frame drawn with the shadow map (review 1: the
+// first measured the files alone, and the instanced leaves, their patched material and the shadow pass compiled and
+// uploaded in the first visible frame)
+const warm = { tasks: 0, longestMs: 0, steps: [], stepMs: [] };
+const slot = async (name, f) => {
+  await new Promise(r => setTimeout(r, 0));
+  const a = performance.now(); f(); const ms = performance.now() - a;
+  warm.tasks++; warm.steps.push(name); warm.stepMs.push(+ms.toFixed(1)); warm.longestMs = Math.max(warm.longestMs, ms);
+};
+const load = async (name, url) => { const g = await loadTiger({ url, renderer: R3, scene, camera: cam }); loads[name] = { ...g.stats, counts: g.counts }; return g; };
+const tiger = OWL ? null : await load('tiger', '/out/47-tiger/model/tiger.glb');
+const leaves = OWL ? null : await load('leaves', '/out/47-tiger/model/leaves.glb');
+const jungle = JUNGLE || OWL ? await load('jungle', '/out/47-tiger/model/jungle.glb') : null;
+// the backdrop: its picture, uploaded in a task of its own, on its card
+let card = null;
+if (JUNGLE && !OWL) {
+  const tex = await new T.TextureLoader().loadAsync(`/out/47-tiger/model/${JJ.backdrop.file}`);
+  tex.colorSpace = T.SRGBColorSpace; tex.generateMipmaps = false; tex.minFilter = T.LinearFilter;
+  await new Promise(r => setTimeout(r, 0));
+  const a = performance.now(); R3.initTexture(tex); loads.backdrop = { uploadMs: +(performance.now() - a).toFixed(1) };
+  const c = JJ.backdrop.card;
+  card = new T.Mesh(new T.PlaneGeometry(c.width, c.height), new T.MeshBasicMaterial({ map: tex, color: new T.Color(c.gain, c.gain, c.gain), toneMapped: false }));
+  card.position.set(0, 0, c.z); card.name = 'backdrop_card'; scene.add(card);
+}
+const nodes = {};
+for (const g of [tiger, leaves, jungle]) if (g) g.root.traverse(o => { if (o.isMesh) nodes[o.name] = o; });
+
+// the leaf material with each leaf's own colour and russet copy
+const leafMat = leaves ? nodes.leaf_banana.material.clone() : null;
+if (leafMat) {
+  leafMat.onBeforeCompile = sh => {
+    sh.uniforms.russetDv = { value: F.russetDv };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aRusset;\nuniform float russetDv;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv.y += aRusset * russetDv;\n#endif\n#ifdef USE_EMISSIVEMAP\nvEmissiveMapUv.y += aRusset * russetDv;\n#endif');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n#ifdef USE_COLOR\ntotalEmissiveRadiance *= vColor.rgb;\n#endif');
+  };
+  leafMat.customProgramCacheKey = () => 'leaf-frame-gain-russet';
+}
+const leafRows = GPU ? F.all : (F.phases[PHASE] || {}).leaves || [];
+const tmp = new T.Matrix4(), col = new T.Color();
+let field = null;
+const instanced = [];
+if (leaves) await slot('leaf instances', () => {
+  for (const n of Object.keys(nodes)) if (n.startsWith('leaf_')) nodes[n].visible = false;
+  const groups = new Map();
+  leafRows.forEach((r, i) => { if (!groups.has(r.node)) groups.set(r.node, []); groups.get(r.node).push({ ...r, seed: i }); });
+  let tris = 0, n = 0;
+  for (const [node, rows] of groups) {
+    const src = nodes[node], geo = src.geometry.clone();
+    geo.setAttribute('aRusset', new T.InstancedBufferAttribute(new Float32Array(rows.map(r => r.russet)), 1));
+    const im = new T.InstancedMesh(geo, leafMat, rows.length), keys = new T.Mesh(geo);
+    keys.updateMorphTargets();
+    rows.forEach((r, i) => {
+      im.setMatrixAt(i, tmp.fromArray(r.m)); im.setColorAt(i, col.setRGB(...r.gain));
+      // at rest in the stills; in the GPU frame each leaf its own mix, as 2b's (by its place in the layout)
+      keys.morphTargetInfluences.forEach((_, j) => { keys.morphTargetInfluences[j] = GPU ? ((r.seed * (7 + 3 * j)) % 100) / 400 : 0; });
+      im.setMorphAt(i, keys);
+    });
+    im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; im.morphTexture.needsUpdate = true;   // r187 uploads a DataTexture only when told
+    im.computeBoundingSphere(); im.castShadow = im.receiveShadow = SHADOW; im.name = `${node}_instances`; scene.add(im); instanced.push(im);
+    tris += rows.length * geo.index.count / 3; n += rows.length;
+  }
+  field = { leaves: n, triangles: tris, draws: groups.size };
+});
+// the tiger, the owl
+const P = F.phases[PHASE] || {};
+if (tiger) {
+  const tp = GPU ? F.phases.drop.tiger : P.tiger;
+  tiger.root.visible = !!tp;
+  if (tp) { tiger.root.position.set(...tp.pos); tiger.root.scale.setScalar(tp.scale); }
+  tiger.root.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = SHADOW; });
+}
+if (jungle) {
+  jungle.root.visible = true;
+  for (const [n, m] of Object.entries(nodes)) if (n.startsWith('jungle_')) {
+    m.castShadow = m.receiveShadow = SHADOW && n !== 'jungle_owl';
+    if (OWL) m.visible = n === 'jungle_owl';
+    if (n === 'jungle_owl') {
+      if (!OWL) m.visible = GPU || !!P.owl;
+      m.morphTargetInfluences.fill(0);
+      if (OWL && KEY !== 'rest') m.morphTargetInfluences[m.morphTargetDictionary[KEY]] = 1;
+    }
+  }
+}
+for (const im of instanced) await slot(`upload ${im.name} keys`, () => R3.initTexture(im.morphTexture));
+let compiling = null;
+await slot('compile the frame', () => { compiling = R3.compileAsync(scene, cam); });
+await compiling;
+await slot('hidden frame (the shadow map too)', () => R3.render(scene, cam));
+loads.frame = warm;
+// what the frame holds: triangles and draws, as three counts them (the GPU frame's are the budget's)
+const meshes = []; scene.traverse(o => { if (o.isMesh) meshes.push(o); });
+const visible = o => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
+const drawn = meshes.filter(visible);
+const triOf = o => (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3 * (o.isInstancedMesh ? o.count : 1);
+window.__load = { loads, field, wallMs: +(performance.now() - t0).toFixed(0),
+  frame: { draws: drawn.length, triangles: drawn.reduce((a, o) => a + triOf(o), 0),
+    parts: Object.fromEntries(drawn.map(o => [o.name || (o.isInstancedMesh ? 'leaves' : 'mesh'), 0]).map(([k]) => [k, drawn.filter(o => (o.name || (o.isInstancedMesh ? 'leaves' : 'mesh')) === k).reduce((a, o) => a + triOf(o), 0)])) } };
+
+// the first visible frame, timed too: after the warm-up it should hold no compile or upload
+if (!GPU) { const a = performance.now(); R3.render(scene, cam); window.__load.firstMs = +(performance.now() - a).toFixed(1); window.__ready = true; }
+else {
+  // the first visible frame timed here too (review 2), then the timed loop
+  { const a = performance.now(); R3.render(scene, cam); window.__load.firstMs = +(performance.now() - a).toFixed(1); }
+  timeFrames(R3, () => R3.render(scene, cam)); window.__ready = true;
+}
+</script>
