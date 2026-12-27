@@ -100,15 +100,15 @@ export function testPrVerdict(comments, sha) {
 /** is the scene id in a set in set.json's form (the show set, the test set)? */
 export const inShowForm = (set, id) => (set && Array.isArray(set.scenes) ? set.scenes : [])
   .some(s => s && (sceneKey(s) === `${HOST_PAGE}:s=${id}` || s.page === `${id}.html`));
-/** is it in a named set ({ name, scenes: [{ s }] }, experiments/sets.mjs)? */
-export const inNamedSet = (set, id) => (set && Array.isArray(set.scenes) ? set.scenes : []).some(s => s && s.s === id);
+/** is it in a named set (readNamedSets' { name, ids }; the file is { name, scenes: [{ s }] }, experiments/sets.mjs)? */
+export const inNamedSet = (set, id) => !!(set && set.ids instanceof Set && set.ids.has(id));
 
 /**
  * The decision, from what gather() read; pure, so the tests need no network. Each input is null when it did not
  * read, and every such null is a no.
  *   pr; mainCopy: { ok, why }; meta: { state, merged, draft, mergeable, labels: [names], head } (gh's pulls/<PR>);
  *   files: [{ status, path }]; qa: { status: 'ok'|'missing'|'bad', json }; headTree: Map path -> size (null: not a
- *   plain file: a symlink, a submodule) of the head commit; mainFiles: main's paths; set, testSet: main's set.json and test-set.json; named: { ok, why, sets: [{ file, set }] };
+ *   plain file: a symlink, a submodule) of the head commit; mainFiles: main's paths; set, testSet: main's set.json and test-set.json; named: readNamedSets' { ok, why, sets: [{ name, ids }] };
  *   comments: [{ body }]; hits: [{ path, by, where }] (a wider-list file named by a file not the scene's own)
  * -> { ok, pr, head, scene, sections: { <name>: { ok, lines: [] } }, reasons: [], confirm, assets }
  */
@@ -175,10 +175,13 @@ export function decide(x) {
     if (x.testSet && inShowForm(x.testSet, id)) no('show', `${id} is in test-set.json (the test set)`);
   }
   const named = x.named;
-  if (!named || !named.ok) no('show', `named sets: ${named ? named.why : 'not read'}`);
+  // a named set's line holds yes or no and, on a no, the set's name: nothing of its content (the user, 27 Dec)
+  if (!named || !named.ok) no('show', `named sets: no, ${named ? named.why : 'not read'}`);
   else if (id) {
-    for (const { file, set } of named.sets) if (inNamedSet(set, id)) no('show', `${id} is in the named set ${file}`);
-    if (S.show.ok) yes('show', `${id} is in no set (show, test and ${named.sets.length} named), and neither set file is touched`);
+    const inSets = named.sets.filter(set => inNamedSet(set, id));
+    for (const set of inSets) no('show', `named sets: no, the scene is in the set ${set.name}`);
+    if (!inSets.length) yes('show', 'named sets: yes, the scene is in none');
+    if (S.show.ok) yes('show', `${id} is in neither set.json nor test-set.json, and neither file is touched`);
   }
   if (!id) no('show', 'the scene is not known, so its sets are not known');
 
@@ -243,16 +246,26 @@ export function format(d) {
   return L.join('\n');
 }
 
-/** the named sets in dir (read only): every *.json must read, or the answer is no */
+/**
+ * The named sets in dir, read only (the user, 27 Dec: on the show machine this is the one script that may read the
+ * stage's sets folder, given only through CONDUCTOR_SETS or --sets). Every *.json there must read as JSON, or the
+ * answer is no. Only each set's name (its file name, as the stage saves <name>.json) and the scene ids it lists are
+ * kept; a set's content, the folder's path and its list of files are never printed (decide() prints a set's name on
+ * a no, nothing else). -> { ok, why, sets: [{ name, ids: Set }] }
+ */
 export function readNamedSets(dir) {
   if (!dir) return { ok: false, why: 'no folder set (--sets <dir> or CONDUCTOR_SETS)' };
   let names;
-  try { names = fs.readdirSync(dir).filter(n => n.endsWith('.json')).sort(); } catch { return { ok: false, why: `the folder ${dir} did not read` }; }
+  try { names = fs.readdirSync(dir).filter(n => n.endsWith('.json')).sort(); } catch { return { ok: false, why: 'the folder did not read' }; }
   const sets = [];
   for (const n of names) {
-    try { sets.push({ file: n, set: JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8')) }); } catch { return { ok: false, why: `${n} in the folder did not read as JSON` }; }
+    const name = n.slice(0, -'.json'.length);
+    let set;
+    try { set = JSON.parse(fs.readFileSync(path.join(dir, n), { encoding: 'utf8', flag: 'r' })); } catch { return { ok: false, why: `the set ${name} did not read` }; }
+    if (!set || typeof set !== 'object' || !Array.isArray(set.scenes)) return { ok: false, why: `the set ${name} did not read (no list of scenes)` };
+    sets.push({ name, ids: new Set(set.scenes.map(e => e && e.s).filter(v => typeof v === 'string')) });
   }
-  return { ok: true, why: `${sets.length} read`, sets };
+  return { ok: true, why: 'read', sets };
 }
 
 /** git ls-tree -r -l -z output -> Map path -> size; null for anything not a plain file (a symlink, 120000, or a

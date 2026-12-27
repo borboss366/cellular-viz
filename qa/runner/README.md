@@ -232,7 +232,9 @@ and git objects only, never checks it out or runs it, and writes nothing to GitH
   `tools/` that is not the scene's own is a no. A change to the scene's own files is fine; removed or renamed is not,
   nor a symlink. A new scene's number is no other scene's on main (`numberTaken`, the box's rule).
 - **show**: `set.json` and `test-set.json` untouched, the scene in neither, and in no named set. The named sets'
-  folder comes from `--sets <dir>` or `CONDUCTOR_SETS`; neither, or a file there that does not read, is a no.
+  folder comes from `--sets <dir>` or `CONDUCTOR_SETS`, read only; neither, or the folder, a set or its JSON not
+  reading, is a no. Of a named set it prints yes or no and, on a no, the set's name: never its content or the files
+  (the user, 27 Dec; docs/AGENT_MAC_BUILDERS.md names this script as the one exception that reads the show's sets).
 - **box**: `test-pr` PASS (flaky counts) on the head commit, and `qa-ready` PASS on it without a flash notice.
 - **sizes**: `sizeCheck` above, on every file of the scene under `experiments/assets/` and `tools/blender/` in the head.
 - **hold**: no `hold` label; open, not a draft, merging cleanly.

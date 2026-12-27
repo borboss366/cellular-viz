@@ -34,7 +34,7 @@ function good() {
     mainFiles: ['experiments/32-crab-walk.mjs', 'experiments/host/loop.js', 'experiments/assets/44/badger.glb', 'tools/blender/44-badger/look.py'],
     set: { version: 1, scenes: [{ name: 'Crab Walk', page: 'scene.html', query: { s: '32-crab-walk' } }, { name: 'Old', page: '05-old.html' }] },
     testSet: { version: 1, scenes: [] },
-    named: { ok: true, why: '1 read', sets: [{ file: 'home.json', set: { name: 'home', scenes: [{ s: '32-crab-walk' }] } }] },
+    named: { ok: true, why: 'read', sets: [{ name: 'home', ids: new Set(['32-crab-walk']) }] },
     comments: [{ body: '**Independent review** (built by Claude Code, reviewed by Gemini), round 3' }, testPr(HEAD), qaReady(HEAD)],
     hits: [],
   };
@@ -161,29 +161,78 @@ test('no (show): the scene is in set.json (hosted, or as a page), or in test-set
   x = good(); x.testSet.scenes.push({ name: 'LF', page: 'scene.html', query: { s: ID } }); no(x, 'show', /is in test-set\.json/);
 });
 
-test('no (show): the scene is in a named set', () => {
-  const x = good(); x.named.sets.push({ file: 'friday.json', set: { name: 'friday', scenes: [{ s: ID, map: {} }] } });
-  no(x, 'show', /is in the named set friday\.json/);
+test('no (show): the scene is in a named set; the line names the set and nothing else', () => {
+  const x = good(); x.named.sets.push({ name: 'friday', ids: new Set([ID]) });
+  const d = no(x, 'show', /^show: named sets: no, the scene is in the set friday$/);
+  assert.deepEqual(d.sections.show.lines.filter(l => /named sets/.test(l)), ['named sets: no, the scene is in the set friday']);
 });
 
-test('no (show): the named sets do not read, or no folder is set; main\'s set files do not read', () => {
-  let x = good(); x.named = M.readNamedSets(''); no(x, 'show', /named sets: no folder set/);
-  x = good(); x.named = M.readNamedSets(path.join(os.tmpdir(), 'no-such-sets-folder-' + process.pid)); no(x, 'show', /named sets: the folder .* did not read/);
+test('no (show): no folder set, a folder or a set that does not read; main\'s set files do not read', () => {
+  let x = good(); x.named = M.readNamedSets(''); no(x, 'show', /^show: named sets: no, no folder set \(--sets <dir> or CONDUCTOR_SETS\)$/);
+  const gone = path.join(os.tmpdir(), 'no-such-sets-folder-' + process.pid);
+  x = good(); x.named = M.readNamedSets(gone); const d = no(x, 'show', /^show: named sets: no, the folder did not read$/);
+  assert.ok(!M.format(d).includes(gone), 'the folder\'s path is never printed');
   x = good(); x.set = null; no(x, 'show', /set\.json did not read/);
   x = good(); x.testSet = null; no(x, 'show', /test-set\.json did not read/);
 });
 
-test('readNamedSets: reads every .json read-only; one that is not JSON is a no', () => {
+/** a sets folder like the stage's (<name>.json), made read-only; f(dir) runs with every fs write spied on */
+function readOnlySets(files, f) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'smc-sets-'));
-  try {
-    fs.writeFileSync(path.join(dir, 'home.json'), JSON.stringify({ name: 'home', scenes: [{ s: ID }] }));
-    fs.writeFileSync(path.join(dir, 'notes.txt'), 'not a set');
-    const r = M.readNamedSets(dir);
-    assert.equal(r.ok, true); assert.deepEqual(r.sets.map(s => s.file), ['home.json']);
-    const x = good(); x.named = r; no(x, 'show', /in the named set home\.json/);
-    fs.writeFileSync(path.join(dir, 'bad.json'), '{');
-    assert.match(M.readNamedSets(dir).why, /bad\.json in the folder did not read as JSON/);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  for (const [n, text] of Object.entries(files)) if (text === null) fs.mkdirSync(path.join(dir, n)); else fs.writeFileSync(path.join(dir, n), text);
+  for (const n of fs.readdirSync(dir)) fs.chmodSync(path.join(dir, n), files[n] === null ? 0o555 : 0o444);
+  fs.chmodSync(dir, 0o555);
+  const before = fs.readdirSync(dir).map(n => [n, fs.statSync(path.join(dir, n)).mtimeMs]);
+  const writes = [], saved = {};
+  const WRITE = ['writeFileSync', 'writeFile', 'appendFileSync', 'appendFile', 'writeSync', 'write', 'mkdirSync', 'mkdir', 'rmSync', 'rm', 'rmdirSync',
+    'unlinkSync', 'unlink', 'renameSync', 'rename', 'copyFileSync', 'copyFile', 'cpSync', 'chmodSync', 'chmod', 'chownSync', 'truncateSync',
+    'utimesSync', 'symlinkSync', 'linkSync', 'createWriteStream', 'mkdtempSync'];
+  for (const k of WRITE) if (typeof fs[k] === 'function') { saved[k] = fs[k]; fs[k] = (...a) => { writes.push([k, String(a[0])]); throw new Error(`no write: ${k}`); }; }
+  for (const k of ['openSync', 'open']) {
+    saved[k] = fs[k];
+    fs[k] = (p, flags, ...rest) => { if (flags !== undefined && flags !== 'r' && flags !== fs.constants.O_RDONLY) writes.push([k, String(p), flags]); return saved[k](p, flags, ...rest); };
+  }
+  try { return f(dir, writes); } finally {
+    for (const [k, v] of Object.entries(saved)) fs[k] = v;
+    assert.deepEqual(fs.readdirSync(dir).map(n => [n, fs.statSync(path.join(dir, n)).mtimeMs]), before, 'the folder is as it was');
+    fs.chmodSync(dir, 0o755); fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('named sets: read only (the folder read-only, every fs write spied on: none is called); the output holds yes or no and the name', () => {
+  const home = JSON.stringify({ name: 'home', scenes: [{ s: '33-only-in-home', map: { fader4: 'dive' } }] });
+  const friday = JSON.stringify({ name: 'friday', scenes: [{ s: ID, options: { recipe: 'ink' } }] });
+  readOnlySets({ 'home.json': home, 'friday.json': friday, 'notes.txt': 'not a set' }, (dir, writes) => {
+    // the whole check, through gather (the CLI's path) with the real reader on the folder
+    const { run } = fakeRun();
+    const d = M.decide(M.gather(PR, { run, repo: 'o/r', root: '/repo', setsDir: dir }));
+    assert.deepEqual(writes, [], 'no write call');
+    assert.deepEqual(d.reasons, ['show: named sets: no, the scene is in the set friday']);
+    const out = M.format(d) + JSON.stringify(d);
+    for (const leak of [dir, 'home', '33-only-in-home', 'fader4', 'dive', 'recipe', 'ink', 'notes.txt', 'friday.json']) assert.ok(!out.includes(leak), `not printed: ${leak}`);
+    const shown = M.format(d).split('\n').filter(l => /named sets/.test(l));
+    assert.deepEqual(shown, ['    named sets: no, the scene is in the set friday']);
+  });
+  readOnlySets({ 'home.json': home }, (dir, writes) => {
+    const x = good(); x.named = M.readNamedSets(dir);
+    const d = M.decide(x);
+    assert.deepEqual(writes, []);
+    assert.equal(d.ok, true);
+    assert.deepEqual(M.format(d).split('\n').filter(l => /named sets/.test(l)), ['    named sets: yes, the scene is in none']);
+    assert.ok(!M.format(d).includes('home') && !M.format(d).includes('33-only'), 'a yes names no set');
+  });
+});
+
+test('named sets: a set that does not read is a no, named by its set only', () => {
+  for (const [text, re] of [['{', /^the set bad did not read$/], ['{"name":"bad"}', /^the set bad did not read \(no list of scenes\)$/], ['null', /did not read/]]) {
+    readOnlySets({ 'home.json': JSON.stringify({ name: 'home', scenes: [] }), 'bad.json': text }, (dir, writes) => {
+      const r = M.readNamedSets(dir);
+      assert.equal(r.ok, false); assert.match(r.why, re); assert.deepEqual(writes, []);
+    });
+  }
+  readOnlySets({ 'odd.json': null }, (dir, writes) => {
+    assert.match(M.readNamedSets(dir).why, /^the set odd did not read$/); assert.deepEqual(writes, []);
+  });
 });
 
 test('no (box): no test-pr result on the head, only a PASS on an older commit', () => {

@@ -61,6 +61,12 @@ in `docs/`. The box tests everything you write.
   `pin-set.sh` or `start-show.sh` for real; their tests use temp
   folders (`CV_SHOWS`). Port 8790 is the show's: serve a working copy
   on 8791 or higher (`conduct-serve` refuses 8790 without a pin).
+  **One exception** (the user, 27 Dec): `qa/runner/scene-merge-check.mjs`
+  may read `~/cv-shows/sets`, read-only, given through `CONDUCTOR_SETS`,
+  to answer whether a scene is in a named set; it prints yes or no and,
+  on a no, the set's name. Nothing else reads that folder. Later
+  (option c): the stage's server writes a list of the scenes in the
+  named sets where builders may read it, and the script reads only that.
 - One git worktree per worker. Two workers never share a folder.
 - Do not build while the user is in a session with the show helper or
   playing a set. He says when; without his word, ask.
