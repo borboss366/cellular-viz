@@ -112,6 +112,17 @@ a scene it was not lifted from, so it is the test of whether the
 parts are the right size. If 48 needs a part bent, say so on the
 issue before bending it.
 
+Built 27 Dec (branch `mac/camera48`). One part grew, the user's
+choice on #622: the host's clock stands still for its first frames
+and then steps, and `cameraClock` kept the camera about 3 beats
+behind for good, so 48's look changed. `cameraClock` now takes an
+optional `pull` (off by default: 43's copy, 44 and 51 unchanged): the
+camera's beats are drawn back onto the clock's, critically damped
+(`PULL`, 1 s, at most `PULL_MAX`, half the tempo, off it), and snap
+onto them exactly. 48 turns it on and seeds its tempo from the
+host's bpm. Rule 2 below then reads: a jump moves nothing at once;
+it is spread over seconds.
+
 **Stage 3. The others, when each is next opened, not as a sweep.**
 43 (its clock and `TURN_MAX`), 42, 46. Each has a frozen record: it is
 made again on the code before the move, as #606 did, and the move

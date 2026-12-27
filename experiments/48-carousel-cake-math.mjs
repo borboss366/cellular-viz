@@ -13,7 +13,7 @@
 //   spin      0 poised cathedral stillness    · 0.5 music-box waltz    · 1 whirling carousel with trailing flames
 //   colour    0 moonlit jade & silverberry    · 0.5 midnight amber/teal · 1 hearthside saffron & crimson ember
 //   intensity 0 intimate low-key (0.65x)      · 0.5 normal (1.0x)      · 1 radiant showcase (1.35x)
-import { cameraClock, turnByBeats, orbitEye, Y_UP } from './host/camera-kit.js';
+import { cameraClock, turnByBeats, orbitEye, Y_UP, PULL } from './host/camera-kit.js';
 
 export const clamp01 = x => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0);
 export const clampN = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
@@ -545,21 +545,28 @@ export function createStepper() {
     }
     st.prevY = curY;
 
-    // The camera (#622 stage 2): on its own beats (camera-kit's cameraClock), which run on at the tempo through a jump of
-    // the beat clock, with its own turn advanced by them. The tiers, candles and kicks stay on the beat clock: their own
-    // jump rule (dB outside 0..4) let a phase fix of up to 4 beats forward through, and the camera's turn and sway moved
-    // with it. The lift it frames for is the tiers' (openAt with the same glide) taken at its own beats, plus what the
-    // tiers' open differs from that, followed critically damped over CAM_OPEN_EASE: after a jump the eye eases onto the
-    // tiers as they are, from rest. On a steady clock the two lifts agree (the camera's beats are the clock's to 1e-9),
-    // so the path is today's; a knob moves both alike
-    const clk = cameraClock(st.camClk, b, dt); st.camClk = clk;
+    // The camera (#622 stage 2): on its own beats (camera-kit's cameraClock), with its own turn advanced by them. The
+    // tiers, candles and kicks stay on the beat clock: their own jump rule (dB outside 0..4) let a phase fix of up to 4
+    // beats forward through, and the camera's turn and sway moved with it. The camera's beats are pulled back onto the
+    // clock's (PULL, 2 s; the user, #622, 27 Dec): a jump is spread over seconds, the host's uneven first frames are
+    // made good, and on a steady clock they are the clock's beats exactly, so the path is today's.
+    // The lift it frames for is the tiers' (openAt with the same glide) taken at its own beats, plus what the tiers' open
+    // differs from that, followed critically damped over CAM_OPEN_EASE: after a jump the eye eases onto the tiers as they
+    // are, from rest. Once the camera's beats are the clock's and the two agree, it is the tiers' open itself
+    const clk = cameraClock(st.camClk, b, dt, { pull: PULL }); st.camClk = clk;
+    // its tempo seeded from the host's on the first frame (the state is the scene's to keep): the clock's first frames
+    // stand still and then step, and a tempo guessed from them (0.3 beats a second) left the camera 1.2 beats behind
+    if (clk.bps === null && st.camSpin === null) clk.bps = tempo / 60;
     if (clk.jump) st.camJumps++;
-    st.camSpin = st.camSpin === null ? st.spinS * clk.cb : turnByBeats(st.camSpin, clk.dC, st.spinS, false);   // the camera's beats never jump: nothing to hold
+    st.camSpin = st.camSpin === null ? st.spinS * clk.cb : turnByBeats(st.camSpin, clk.dC, st.spinS, false);   // dC never jumps: nothing to hold
     const ownTarget = openAt(cycleBeat(clk.cb), ctl.lift ?? 0.5);
     st.camOwnOpen = st.camOwnOpen === null ? ownTarget : st.camOwnOpen + (ownTarget - st.camOwnOpen) * glide;
     {   // the exact step of r'' = w^2 (x - r) - 2w r' for x held over the frame, so 60 and 120 Hz agree
       const x = open - st.camOwnOpen, w0 = 1 / CAM_OPEN_EASE, e = Math.exp(-w0 * dt), r0 = st.camOpenR - x, v0 = st.camOpenV, c = v0 + w0 * r0;
       st.camOpenR = x + (r0 + c * dt) * e; st.camOpenV = (v0 - w0 * c * dt) * e;
+    }
+    if (clk.cb === b && Math.abs(open - st.camOwnOpen) < 1e-9 && Math.abs(st.camOpenR) < 1e-9 && Math.abs(st.camOpenV) < 1e-9) {
+      st.camOwnOpen = open; st.camOpenR = st.camOpenV = 0;
     }
     const cam = camAt(clk.cb, st.camOwnOpen + st.camOpenR, st.spinS, st.camSpin);
     cam[0] += st.azOffset;

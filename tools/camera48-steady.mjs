@@ -54,4 +54,5 @@ for (const r of runs) {
   }
 }
 console.log(`camera48-steady: ${runs.length} runs, ${frames} frames, ${BEATS} beats each, against ${REF}`);
-console.log(`  largest eye difference ${worst.eye.toExponential(2)} (${worst.run}, beat ${worst.beat?.toFixed(2)}); look target ${worstLook.toExponential(2)}`);
+console.log(worst.eye === 0 && worstLook === 0 ? '  the eye and the look target identical in every frame, to the bit'
+  : `  largest eye difference ${worst.eye.toExponential(2)} (${worst.run}, beat ${worst.beat?.toFixed(2)}); look target ${worstLook.toExponential(2)}`);
