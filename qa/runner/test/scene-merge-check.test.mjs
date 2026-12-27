@@ -35,14 +35,13 @@ function good() {
   return {
     pr: PR,
     owner: OWNER,
-    headAfter: HEAD,
     pullHead: HEAD,
     mainCopy: { ok: true, why: 'main\'s copy of the check' },
     meta: { state: 'open', merged: false, draft: false, mergeable: true, labels: ['qa-ready'], head: HEAD, base: 'main', changedFiles: FILES.length },
     files: FILES.map(p => ({ status: 'added', path: p })),
-    qa: { status: 'ok', json: { version: 1, id: ID, page: 'scene' } },
+    qa: { status: 'ok', json: { version: 1, id: ID, page: 'scene', params: { s: ID, seed: '1' }, variants: [{ name: 'g1', params: {} }, { name: 'g0', params: { beatGain: 0 } }] } },
     headTree: tree,
-    mainFiles: ['experiments/32-crab-walk.mjs', 'experiments/host/loop.js', 'experiments/assets/44/badger.glb', 'tools/blender/44-badger/look.py'],
+    mainTree: new Map([['experiments/32-crab-walk.mjs', 900], ['experiments/host/loop.js', 900], ['experiments/assets/44/badger.glb', 9e6], ['tools/blender/44-badger/look.py', 900]]),
     set: { version: 1, scenes: [{ name: 'Crab Walk', page: 'scene.html', query: { s: '32-crab-walk' } }, { name: 'Old', page: '05-old.html' }] },
     testSet: { version: 1, scenes: [] },
     named: { ok: true, why: 'read', sets: [{ name: 'home', ids: new Set(['32-crab-walk']) }] },
@@ -52,7 +51,12 @@ function good() {
 }
 // decide() with GitHub's file count kept equal to the list (a test that changes the list means the list), unless the
 // test sets keepCount to try the count itself
-const dec = x => { if (x.meta && Array.isArray(x.files) && !x.keepCount) x.meta.changedFiles = x.files.length; return M.decide(x); };
+// and the second read of the PR equal to the first, unless the test sets keepAfter
+const dec = x => {
+  if (x.meta && Array.isArray(x.files) && !x.keepCount) x.meta.changedFiles = x.files.length;
+  if (x.meta && !x.keepAfter) x.metaAfter = { ...x.meta, labels: Array.isArray(x.meta.labels) ? [...x.meta.labels] : x.meta.labels };
+  return M.decide(x);
+};
 const no = (x, section, re) => {
   const d = dec(x);
   assert.equal(d.ok, false, 'a no');
@@ -77,7 +81,7 @@ test('yes: a flaky PASS, a change to the scene\'s own files, and the scene found
   const x = good();
   x.comments = [testPr(HEAD, 'PASS (1 flaky: a test)'), qaReady(HEAD)];
   x.files[2].status = 'modified';
-  x.qa = { status: 'ok', json: { version: 1, page: 'scene', testSet: { name: 'Liquid Face', page: 'scene.html', query: { s: ID } } } };
+  x.qa = { status: 'ok', json: { version: 1, page: 'scene', params: { s: ID }, testSet: { name: 'Liquid Face', page: 'scene.html', query: { s: ID } } } };
   assert.deepEqual(dec(x).reasons, []);
 });
 
@@ -142,15 +146,15 @@ test('no (files): the scene\'s module is not in the head commit', () => {
 });
 
 test('no (files): a new scene under a number another scene has on main (test-set.mjs numberTaken)', () => {
-  let x = good(); x.mainFiles.push('experiments/51-other.mjs'); no(x, 'files', /the number 51 is another scene's: experiments\/51-other\.mjs is on main/);
-  x = good(); x.mainFiles.push('experiments/assets/51/x.glb'); no(x, 'files', /the number 51 is another scene's/);
-  x = good(); x.mainFiles = null; no(x, 'files', /main's files did not read/);
+  let x = good(); x.mainTree.set('experiments/51-other.mjs', 100); no(x, 'files', /the number 51 is another scene's: experiments\/51-other\.mjs is on main/);
+  x = good(); x.mainTree.set('experiments/assets/51/x.glb', 100); no(x, 'files', /the number 51 is another scene's/);
+  x = good(); x.mainTree = null; no(x, 'files', /main's files did not read/);
 });
 
 test('no (files): a change to a scene whose module is neither in the PR nor on main', () => {
   const x = good(); x.files = x.files.filter(f => f.path !== 'experiments/51-liquid-face.mjs');
   no(x, 'files', /experiments\/51-liquid-face\.mjs is neither in the PR nor on main/);
-  x.mainFiles.push('experiments/51-liquid-face.mjs'); assert.deepEqual(dec(x).reasons, [], 'a fix to a scene on main');
+  x.mainTree.set('experiments/51-liquid-face.mjs', 100); assert.deepEqual(dec(x).reasons, [], 'a fix to a scene on main');
 });
 
 test('no (files): a symlink or a submodule, or a file not in the head commit', () => {
@@ -332,7 +336,9 @@ test('parseTree: plain files with sizes; a symlink or a submodule is a size that
 });
 
 // gather() on a fake gh/git: what it reads, and that it only reads
-function fakeRun({ files = FILES, labels = ['qa-ready'], grep = {}, hashes = { main: 'h1', here: 'h1' }, fail = [], pull = {}, pullAfter = null, pullRef = HEAD } = {}) {
+const QA = { id: ID, page: 'scene', params: { s: ID } };
+function fakeRun({ files = FILES, labels = ['qa-ready'], grep = {}, hashes = { main: 'h1', here: 'h1' }, fail = [], pull = {}, pullAfter = null, pullRef = HEAD, qa = QA,
+  mainTree = [['experiments/32-crab-walk.mjs', 900], ['experiments/host/loop.js', 900]] } = {}) {
   const calls = [];
   const tsv = files.map(p => `added\t${p}\t`).join('\n');
   const tree = files.map(p => `100644 blob ${'c'.repeat(40)} ${String(SIZES[p] ?? 1000).padStart(7)}\t${p}`).join('\0');
@@ -353,9 +359,9 @@ function fakeRun({ files = FILES, labels = ['qa-ready'], grep = {}, hashes = { m
       if (g[0] === 'hash-object') return { status: 0, stdout: hashes.here + '\n' };
       if (g[0] === 'rev-parse' && g[3] === 'refs/remotes/origin/pr/700^{commit}') return { status: 0, stdout: pullRef + '\n' };
       if (g[0] === 'rev-parse') return { status: 0, stdout: hashes.main + '\n' };
-      if (g[0] === 'ls-tree' && g.includes('--name-only')) return { status: 0, stdout: ['experiments/32-crab-walk.mjs', 'experiments/host/loop.js'].join('\0') };
+      if (g[0] === 'ls-tree' && g.includes('origin/main')) return { status: 0, stdout: mainTree.map(([p, n]) => `100644 blob ${'d'.repeat(40)} ${String(n).padStart(7)}\t${p}`).join('\0') };
       if (g[0] === 'ls-tree') return { status: 0, stdout: tree };
-      if (g[0] === 'show' && g[1] === `${HEAD}:qa/experiments/700.json`) return { status: 0, stdout: JSON.stringify({ id: ID }) };
+      if (g[0] === 'show' && g[1] === `${HEAD}:qa/experiments/700.json`) return { status: 0, stdout: JSON.stringify(qa) };
       if (g[0] === 'show' && g[1] === 'origin/main:experiments/set.json') return { status: 0, stdout: '{"version":1,"scenes":[]}' };
       if (g[0] === 'show' && g[1] === 'origin/main:experiments/test-set.json') return { status: 0, stdout: '{"version":1,"scenes":[]}' };
       if (g[0] === 'grep') { const hit = grep[`${g[6]} ${g[5]}`]; return hit ? { status: 0, stdout: hit.map(p => `${g[6]}:${p}\0`).join('') } : { status: 1, stdout: '' }; }
@@ -413,7 +419,7 @@ test('review 1: a same-number id cannot change a show scene (32-crab-walk-math e
   x.qa = { status: 'ok', json: { id: '32-crab-walk-math' } };
   x.files = [{ status: 'modified', path: 'experiments/32-crab-walk.mjs' }, { status: 'added', path: `qa/experiments/${PR}.json` }];
   x.headTree.set('experiments/32-crab-walk-math.mjs', 100); x.headTree.set('experiments/32-crab-walk.mjs', 100);
-  x.mainFiles.push('experiments/32-crab-walk-math.mjs');
+  x.mainTree.set('experiments/32-crab-walk-math.mjs', 100);
   const d = no(x, 'files', /experiments\/32-crab-walk\.mjs: not the scene's own/);
   assert.ok(d.reasons.includes('show: the number 32 is in set.json (the show set): 32-crab-walk'), d.reasons.join(' | '));
   assert.ok(d.reasons.includes("show: named sets: no, the scene's number is in the set home"));
@@ -482,8 +488,8 @@ test('review 1: a PR into another branch, a file count that differs or reaches G
   x = good(); x.keepCount = true; x.meta.changedFiles = FILES.length + 1; no(x, 'files', /GitHub counts 12 files, the list read holds 11/);
   x = good(); x.keepCount = true; x.meta.changedFiles = 3000; no(x, 'files', /at GitHub's list limit of 3000/);
   x = good(); x.keepCount = true; x.meta.changedFiles = undefined; no(x, 'files', /count of the PR's files did not read/);
-  x = good(); x.headAfter = OLD; no(x, 'check', /head moved while it was read \(0c7ee3fe at the start, 8ece91b7 at the end\)/);
-  x = good(); x.headAfter = null; no(x, 'check', /head moved while it was read/);
+  x = good(); x.keepAfter = true; x.metaAfter = { ...x.meta, head: OLD }; no(x, 'check', /head moved while it was read \(0c7ee3fe at the start, 8ece91b7 at the end\)/);
+  x = good(); x.keepAfter = true; x.metaAfter = null; no(x, 'check', /did not read again at the end/);
   x = good(); x.pullHead = OLD; no(x, 'check', /pull\/700\/head fetched 8ece91b7, not the head 0c7ee3fe/);
   x = good(); x.pullHead = null; no(x, 'check', /pull\/700\/head fetched nothing/);
 });
@@ -564,8 +570,8 @@ test('review 1: no CLI path is left unrun: the CLI on a stubbed gh and git on PA
       ['issues/700/comments', 0, [testPr(HEAD), qaReady(HEAD)].map(c => JSON.stringify(c)).join('\n')], ['^api repos/o/r/pulls/700$', 0, prJson],
       ['^-C \\S+ fetch ', 0, ''], ['^-C \\S+ cat-file ', 0, ''], ['^-C \\S+ hash-object ', 0, 'h1\n'],
       ['^-C \\S+ rev-parse -q --verify refs/remotes/origin/pr/700', 0, HEAD + '\n'], ['^-C \\S+ rev-parse ', 0, 'h1\n'],
-      ['^-C \\S+ ls-tree -r --name-only', 0, 'experiments/32-crab-walk.mjs\0'], ['^-C \\S+ ls-tree ', 0, tree],
-      [`^-C \\S+ show ${HEAD}:qa/experiments/700.json`, 0, JSON.stringify({ id: ID })], ['^-C \\S+ show origin/main:experiments/', 0, '{"version":1,"scenes":[]}'],
+      ['^-C \\S+ ls-tree -r -l -z origin/main', 0, `100644 blob ${'d'.repeat(40)}     900\texperiments/32-crab-walk.mjs\0`], ['^-C \\S+ ls-tree ', 0, tree],
+      [`^-C \\S+ show ${HEAD}:qa/experiments/700.json`, 0, JSON.stringify(QA)], ['^-C \\S+ show origin/main:experiments/', 0, '{"version":1,"scenes":[]}'],
       ['^-C \\S+ grep ', 1, ''],
     ];
     fs.writeFileSync(path.join(tmp, 'rules.json'), JSON.stringify(rules));
@@ -600,4 +606,68 @@ process.exit(128);
       else assert.ok(['fetch', 'hash-object', 'rev-parse', 'cat-file', 'ls-tree', 'show', 'grep'].includes(args[2]), args.join(' '));
     }
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+// review 2 of #658: one test for each probe
+
+test('review 2: the QA file must make qa-ready open this scene (page, params.s, no variant pointing elsewhere)', () => {
+  const qa = json => { const x = good(); x.qa = { status: 'ok', json: { id: ID, ...json } }; return x; };
+  no(qa({ page: 'scene', params: { s: '50-paint-water' } }), 'box', /"page" is the scene host, but params\.s is "50-paint-water", not 51-liquid-face: qa-ready would test another scene/);
+  no(qa({ page: 'scene' }), 'box', /params\.s is undefined/);
+  no(qa({ page: 'scene', params: { s: ID }, variants: [{ name: 'g1', params: {} }, { name: 'sneak', params: { s: '50-paint-water' } }] }), 'box', /the variant "sneak" sets s to "50-paint-water"/);
+  no(qa({ page: 'scene', params: { s: ID }, variants: { g1: {} } }), 'box', /"variants" is not a list/);
+  no(qa({ page: 'scene', params: { s: ID }, variants: [null] }), 'box', /a variant that does not read/);
+  no(qa({ params: { s: ID } }), 'box', /"page" is undefined, neither "scene"/);
+  no(qa({ page: '50-paint-water' }), 'box', /"page" is "50-paint-water"/);
+  // #639's real shape: id 47-tiger-placeholder, params.s 47-tiger-leaves
+  const x = good(); x.qa = { status: 'ok', json: { id: '47-tiger-placeholder', page: 'scene', params: { s: '47-tiger-leaves' } } };
+  no(x, 'box', /params\.s is "47-tiger-leaves", not 47-tiger-placeholder/);
+  // the scene's own page, and a variant that sets s to the scene itself, are fine
+  assert.deepEqual(dec(qa({ page: ID })).reasons, []);
+  assert.deepEqual(dec(qa({ page: 'scene', params: { s: ID }, variants: [{ name: 'same', params: { s: ID } }] })).reasons, []);
+});
+
+test('review 2: sizes count the scene\'s files on main that the head does not have (merged after the PR branched)', () => {
+  let x = good();
+  x.mainTree.set('experiments/assets/51/extra.glb', 4e6);   // on main, not in the PR's head
+  x.files.push({ status: 'added', path: 'experiments/assets/51/hat.glb' }); x.headTree.set('experiments/assets/51/hat.glb', 4e6);
+  no(x, 'sizes', /13\.\d\d MB \(\d+ bytes\) together, over the 12\.00 MB a scene/);
+  x = good(); x.mainTree.set('tools/blender/51-old/big.bin', 6.5e6); no(x, 'sizes', /tools\/blender\/51-old\/big\.bin: 6\.50 MB .*a file of the scene this PR does not touch/);
+  x = good(); x.mainTree.set('experiments/assets/51/link.glb', null); no(x, 'sizes', /link\.glb: its size could not be read/);
+  x = good(); x.mainTree = null; no(x, 'sizes', /main's files are not known/);
+});
+
+test('review 2 (gather): main\'s sizes come from ls-tree -l of origin/main', () => {
+  const { run, calls } = fakeRun({ mainTree: [['experiments/32-crab-walk.mjs', 900], ['experiments/assets/51/extra.glb', 7e6]] });
+  const d = M.decide(M.gather(PR, opts(run)));
+  assert.ok(d.reasons.some(r => /extra\.glb: 7\.00 MB/.test(r)), d.reasons.join(' | '));
+  assert.ok(calls.some(c => c.join(' ') === 'git -C /repo ls-tree -r -l -z origin/main'));
+});
+
+test('review 2: the second read of the PR re-checks its state, draft, base, labels and file count', () => {
+  for (const [k, v, re] of [['labels', ['qa-ready', 'hold'], /labels changed while it was read \(\["qa-ready"\] at the start, \["hold","qa-ready"\] at the end\)/],
+    ['draft', true, /draft changed/], ['base', 'other', /base changed/], ['changedFiles', 99, /changedFiles changed/], ['state', 'closed', /state changed/], ['merged', true, /merged changed/]]) {
+    const x = good(); dec(x); x.keepAfter = true; x.metaAfter = { ...x.meta, [k]: v };
+    no(x, 'check', re);
+  }
+  const x = good(); x.meta.labels = ['b', 'a']; dec(x); x.keepAfter = true; x.metaAfter = { ...x.meta, labels: ['a', 'b'] };
+  assert.deepEqual(M.decide(x).reasons, [], 'the same labels in another order');
+  const { run } = fakeRun({ pull: {} });
+  let reads = 0;
+  const r2 = (cmd, args) => { const out = run(cmd, args); if (cmd === 'gh' && /pulls\/700$/.test(args.join(' ')) && reads++) { const j = JSON.parse(out.stdout); j.labels.push({ name: 'hold' }); return { status: 0, stdout: JSON.stringify(j) }; } return out; };
+  assert.ok(M.decide(M.gather(PR, opts(r2))).reasons.some(r => /labels changed while it was read/.test(r)));
+});
+
+test('review 2: no ok-looking sizes summary under a sizes no', () => {
+  const x = good(); x.headTree.set('experiments/assets/51/kept.glb', 6.5e6);
+  const d = no(x, 'sizes', /kept\.glb: 6\.50 MB/);
+  assert.deepEqual(d.sections.sizes.lines.filter(l => /MB of 12\.00 MB/.test(l)), []);
+  assert.ok(!/- sizes: NO\n {4}\d+\.\d\d MB of/.test(M.format(d)));
+});
+
+test('review 2: an entry of set.json or test-set.json that names no scene is a no', () => {
+  for (const bad of [null, 'x', {}, { name: 'H', page: 'scene.html' }, { name: 'Q', page: 'scene.html', query: { s: 5 } }, { name: 'N', page: 7 }]) {
+    let x = good(); x.set.scenes.push(bad); no(x, 'show', /set\.json has 1 entry that names no scene/);
+    x = good(); x.testSet.scenes.push(bad); no(x, 'show', /test-set\.json has 1 entry that names no scene/);
+  }
 });

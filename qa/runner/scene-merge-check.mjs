@@ -83,7 +83,23 @@ export function sceneOf(qa, pr) {
   const s = id || ts;
   if (!s) return { why: `${f} names no scene ("id" or testSet.query.s)` };
   if (!HOST_NAME.test(s)) return { why: `${f}: the scene ${JSON.stringify(s)} is not a scene name like 51-name` };
-  return { id: s };
+  // what qa-ready opens is the file's page with its params (exp-run.mjs: <page>.html?<params>), so the box's PASS is
+  // this scene's only when those name it: on the scene host, params.s is the scene and no variant points elsewhere
+  // (review 2 of #658)
+  const j = qa.json, page = j.page;
+  const opens = (() => {
+    if (page === 'scene') {
+      const ps = j.params && typeof j.params === 'object' ? j.params.s : undefined;
+      if (ps !== s) return `${f}: "page" is the scene host, but params.s is ${JSON.stringify(ps)}, not ${s}: qa-ready would test another scene`;
+    } else if (page !== s) return `${f}: "page" is ${JSON.stringify(page)}, neither "scene" (with params.s ${s}) nor the scene's own page ${s}`;
+    if (j.variants !== undefined && !Array.isArray(j.variants)) return `${f}: "variants" is not a list`;
+    for (const v of j.variants || []) {
+      if (!v || typeof v !== 'object' || (v.params !== undefined && (!v.params || typeof v.params !== 'object'))) return `${f}: a variant that does not read`;
+      if (v.params && Object.prototype.hasOwnProperty.call(v.params, 's') && v.params.s !== s) return `${f}: the variant ${JSON.stringify(v.name)} sets s to ${JSON.stringify(v.params.s)}, not ${s}`;
+    }
+    return null;
+  })();
+  return opens ? { id: s, qaWhy: opens } : { id: s };
 }
 
 /**
@@ -139,16 +155,19 @@ export function qaReadyVerdict(comments, sha, pr, owner) {
   return { ok: true, why: `qa-ready PASS on ${short}, no flash notice` };
 }
 
-/** the scenes of number nn in a set in set.json's form (the show set, the test set); null when it has no list */
+/** the scenes of number nn in a set in set.json's form (the show set, the test set) -> { ids, bad } (bad: entries that
+ *  name no scene: not an object, no page, or the scene host without a query.s; review 2 of #658), or null with no list */
 export function numberInShowForm(set, nn) {
   if (!set || !Array.isArray(set.scenes)) return null;
-  const out = [];
+  const ids = [];
+  let bad = 0;
   for (const s of set.scenes) {
-    const k = s && sceneKey(s);
-    const id = typeof k === 'string' && k.startsWith(`${HOST_PAGE}:s=`) ? k.slice(HOST_PAGE.length + 3) : typeof k === 'string' ? k.replace(/\.html$/, '') : '';
-    if (id.startsWith(`${nn}-`)) out.push(id);
+    const k = s && typeof s === 'object' ? sceneKey(s) : undefined;
+    if (typeof k !== 'string' || !k || k === HOST_PAGE) { bad++; continue; }
+    const id = k.startsWith(`${HOST_PAGE}:s=`) ? k.slice(HOST_PAGE.length + 3) : k.replace(/\.html$/, '');
+    if (id.startsWith(`${nn}-`)) ids.push(id);
   }
-  return out;
+  return { ids, bad };
 }
 /** is a scene of number nn in a named set (readNamedSets' { name, ids })? */
 export const numberInNamedSet = (set, nn) => !!(set && set.ids instanceof Set && [...set.ids].some(s => s.startsWith(`${nn}-`)));
@@ -158,9 +177,9 @@ export const numberInNamedSet = (set, nn) => !!(set && set.ids instanceof Set &&
  * read, and every such null is a no.
  *   pr; owner: the repo's owner login; mainCopy: { ok, why };
  *   meta: { state, merged, draft, mergeable, labels: [names], head, base, changedFiles } (gh's pulls/<PR>);
- *   headAfter: the head sha read again at the end; pullHead: what pull/<PR>/head fetched to;
+ *   metaAfter: the same, read again at the end; pullHead: what pull/<PR>/head fetched to;
  *   files: [{ status, path, previous }]; qa: { status: 'ok'|'missing'|'bad', json }; headTree: Map path -> size (null:
- *   not a plain file: a symlink, a submodule) of the head commit; mainFiles: main's paths; set, testSet: main's
+ *   not a plain file: a symlink, a submodule) of the head commit; mainTree: Map path -> size of origin/main (as headTree); set, testSet: main's
  *   set.json and test-set.json; named: readNamedSets' { ok, why, sets: [{ name, ids }] };
  *   comments: [{ body, login, at }]; hits: [{ path, by, where }] (a wider-list file named by a file not the scene's own)
  * -> { ok, pr, head, scene, sections: { <name>: { ok, lines: [] } }, reasons: [], confirm, assets }
@@ -181,13 +200,22 @@ export function decide(x) {
   const tree = x.headTree instanceof Map ? x.headTree : null;
   if (!head) no('check', 'the PR did not read from GitHub (its head commit is not known)');
   else {
-    if (x.headAfter !== head) no('check', `the PR's head moved while it was read (${head.slice(0, 8)} at the start, ${SHA.test(String(x.headAfter || '')) ? x.headAfter.slice(0, 8) : 'unknown'} at the end): ask again`);
+    // the PR read again at the end: any change while it was read (a push, a hold, a draft, the base, the files) is a no
+    const after = x.metaAfter;
+    if (!after) no('check', 'the PR did not read again at the end, so a change while it was read cannot be ruled out: ask again');
+    else {
+      if (after.head !== head) no('check', `the PR's head moved while it was read (${head.slice(0, 8)} at the start, ${SHA.test(String(after.head || '')) ? after.head.slice(0, 8) : 'unknown'} at the end): ask again`);
+      const was = k => JSON.stringify(k === 'labels' && Array.isArray(meta.labels) ? [...meta.labels].sort() : meta[k]);
+      const now = k => JSON.stringify(k === 'labels' && Array.isArray(after.labels) ? [...after.labels].sort() : after[k]);
+      for (const k of ['state', 'merged', 'draft', 'base', 'labels', 'changedFiles']) if (was(k) !== now(k)) no('check', `the PR's ${k} changed while it was read (${was(k)} at the start, ${now(k)} at the end): ask again`);
+    }
     if (x.pullHead !== head) no('check', `pull/${pr}/head fetched ${SHA.test(String(x.pullHead || '')) ? x.pullHead.slice(0, 8) : 'nothing'}, not the head ${head.slice(0, 8)}: ask again in a minute`);
     if (!tree) no('check', `the head commit ${head.slice(0, 8)} did not read from git`);
   }
 
   // files
   const files = Array.isArray(x.files) ? x.files : null;
+  const mainFiles = x.mainTree instanceof Map ? [...x.mainTree.keys()] : null;
   if (!files) no('files', 'the PR\'s list of files did not read');
   else {
     if (!files.length) no('files', 'the PR changes no files');
@@ -212,11 +240,11 @@ export function decide(x) {
     // a new scene takes a number no other scene has on main (test-set.mjs numberTaken, the box's rule); a change to a
     // scene that is on main keeps its own number
     const mod = files.find(f => f.path === `experiments/${id}.mjs`);
-    if (!Array.isArray(x.mainFiles)) no('files', 'main\'s files did not read');
+    if (!mainFiles) no('files', 'main\'s files did not read');
     else if (mod && mod.status === 'added') {
-      const taken = numberTaken(nn, x.mainFiles);   // every file of main's counts, as for the box
+      const taken = numberTaken(nn, mainFiles);   // every file of main's counts, as for the box
       if (taken) no('files', `the number ${nn} is another scene's: ${taken}`);
-    } else if (!mod && !x.mainFiles.includes(`experiments/${id}.mjs`)) no('files', `experiments/${id}.mjs is neither in the PR nor on main`);
+    } else if (!mod && !mainFiles.includes(`experiments/${id}.mjs`)) no('files', `experiments/${id}.mjs is neither in the PR nor on main`);
   }
   if (wider.length) {
     if (!Array.isArray(x.hits)) no('files', 'could not search the trees for files that name the wider list');
@@ -240,8 +268,9 @@ export function decide(x) {
   else if (!Array.isArray(x.set.scenes)) no('show', 'main\'s experiments/set.json has no list of scenes');
   if (!x.testSet) no('show', 'main\'s experiments/test-set.json did not read');
   else if (!Array.isArray(x.testSet.scenes)) no('show', 'main\'s experiments/test-set.json has no list of scenes');
-  if (showIn && showIn.length) no('show', `the number ${nn} is in set.json (the show set): ${showIn.join(', ')}`);
-  if (testIn && testIn.length) no('show', `the number ${nn} is in test-set.json (the test set): ${testIn.join(', ')}`);
+  for (const [r, f] of [[showIn, 'set.json'], [testIn, 'test-set.json']]) if (r && r.bad) no('show', `main's experiments/${f} has ${r.bad === 1 ? '1 entry that names' : `${r.bad} entries that name`} no scene`);
+  if (showIn && showIn.ids.length) no('show', `the number ${nn} is in set.json (the show set): ${showIn.ids.join(', ')}`);
+  if (testIn && testIn.ids.length) no('show', `the number ${nn} is in test-set.json (the test set): ${testIn.ids.join(', ')}`);
   const named = x.named;
   // a named set's line holds yes or no and, on a no, the set's name: nothing of its content (the user, 27 Dec)
   if (!named || !named.ok) no('show', `named sets: no, ${named ? named.why : 'not read'}`);
@@ -253,7 +282,8 @@ export function decide(x) {
   if (!id) no('show', 'the scene is not known, so its sets are not known');
   else if (S.show.ok) yes('show', `no scene of number ${nn} is in set.json or test-set.json, and neither file is touched`);
 
-  // box
+  // box: the QA file must make qa-ready test this scene, or its PASS is another scene's
+  if (scene.qaWhy) no('box', scene.qaWhy);
   if (!Array.isArray(x.comments)) no('box', 'the PR\'s comments did not read');
   else if (head) {
     const t = testPrVerdict(x.comments, head, x.owner);
@@ -266,22 +296,28 @@ export function decide(x) {
   // experiments/assets/NN/ and tools/blender/NN-* in the head commit, at any depth and of any type (a change counts the
   // scene's whole total, not only what this PR touched)
   const assets = [];
-  if (tree && id && files) {
+  const mainTree = x.mainTree instanceof Map ? x.mainTree : null;
+  if (tree && id && files && mainTree) {
+    // the scene after the merge: the head's files of its number, and main's that the head does not have (merged to
+    // main after the PR branched; review 2 of #658), less the PR's own
     const mine = new Set(files.map(f => f.path));
-    const others = [...tree.keys()].filter(p => (p.startsWith(`experiments/assets/${nn}/`) || p.startsWith(`tools/blender/${nn}-`)) && !mine.has(p)).sort();
+    const of = p => p.startsWith(`experiments/assets/${nn}/`) || p.startsWith(`tools/blender/${nn}-`);
+    const fromMain = [...mainTree.keys()].filter(p => of(p) && !tree.has(p) && !mine.has(p));
+    const others = [...tree.keys()].filter(p => of(p) && !mine.has(p)).concat(fromMain).sort();
     const sizes = new Map([...tree].filter(([, n]) => n !== null));
+    for (const p of fromMain) if (mainTree.get(p) !== null) sizes.set(p, mainTree.get(p));
     const r = sizeCheck(files, sizes, others);
     for (const why of r.reasons) no('sizes', why);
     // sizeCheck holds only the PR's own files to SIZE.FILE (the box's rule); the head's rule is every baked file of the
     // scene, so a kept file over it is a no here too
     for (const row of r.rows) if (row.kept && Number.isSafeInteger(row.size) && row.size > SIZE.FILE) no('sizes', `${row.path}: ${mb(row.size)} MB (${row.size} bytes), over the ${mb(SIZE.FILE)} MB a file (a file of the scene this PR does not touch): the user decides`);
-    if (r.ok && !r.rows.length) yes('sizes', 'the scene has no files in experiments/assets/ or tools/blender/');
-    else if (r.ok) {
+    if (S.sizes.ok && !r.rows.length) yes('sizes', 'the scene has no files in experiments/assets/ or tools/blender/');
+    else if (S.sizes.ok) {
       const big = r.rows.reduce((a, b) => (b.size > (a ? a.size : -1) ? b : a), null);
       yes('sizes', `${mb(r.total)} MB of ${mb(SIZE.SCENE)} MB in ${r.rows.length} file${r.rows.length === 1 ? '' : 's'}${big ? `; largest ${big.path} ${mb(big.size)} MB of ${mb(SIZE.FILE)}` : ''}`);
     }
     for (const row of r.rows) if (/\.json$/.test(row.path) && row.path.startsWith(`experiments/assets/`)) assets.push(row.path);
-  } else no('sizes', 'the sizes could not be read (the scene, its files or its head commit is not known)');
+  } else no('sizes', 'the sizes could not be read (the scene, its files, its head commit or main\'s files are not known)');
 
   // hold
   if (!meta) no('hold', 'the PR did not read from GitHub');
@@ -417,8 +453,8 @@ export function gather(pr, { run, repo, root, setsDir, readSets = readNamedSets 
     }
   }
 
-  const mt = git('ls-tree', '-r', '--name-only', '-z', 'origin/main');
-  x.mainFiles = mt.status === 0 ? mt.stdout.split('\0').filter(Boolean) : null;
+  const mt = git('ls-tree', '-r', '-l', '-z', 'origin/main');
+  x.mainTree = mt.status === 0 ? parseTree(mt.stdout) : null;
 
   const show = p2 => { const s = git('show', `origin/main:${p2}`); try { return s.status === 0 ? JSON.parse(s.stdout) : null; } catch { return null; } };
   x.set = show('experiments/set.json');
@@ -448,8 +484,7 @@ export function gather(pr, { run, repo, root, setsDir, readSets = readNamedSets 
   }
 
   // the head once more, last: a push while the above was read is a no
-  const after = readMeta();
-  x.headAfter = after && after.head;
+  x.metaAfter = readMeta();
   return x;
 }
 

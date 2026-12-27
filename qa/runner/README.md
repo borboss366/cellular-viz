@@ -242,12 +242,15 @@ and git objects only, never checks it out or runs it, and writes nothing to GitH
   comment on the head (its 7 characters, its `viz-<PR>-<k>` marker) says PASS with no flash notice in any form. A box
   comment is by the repo's owner account, has the box's exact first line, and ends with `<!-- pi -->`. The box and the
   sessions post under the same account, so the login only shuts out other accounts; the marker and the exact first
-  line are what a session's comment does not have. Stricter than `qaVerdict`, which the box's own merge keeps.
+  line are what a session's comment does not have. Stricter than `qaVerdict`, which the box's own merge keeps. The
+  QA file must make qa-ready open this scene: `"page": "scene"` with `params.s` the scene and no variant setting `s`
+  to another, or `page` the scene's own.
 - **sizes**: `sizeCheck` above on the PR's files and every other file of the scene's number under
-  `experiments/assets/NN/` and `tools/blender/NN-*` in the head, any depth and type; a file over 6 MB is a no even
-  when this PR does not touch it.
-- **hold**: no `hold` label; open, into main, not a draft, merging cleanly; the head the same at the end of the read
-  as at the start, and `pull/<PR>/head` fetched to it.
+  `experiments/assets/NN/` and `tools/blender/NN-*` in the head and on main (one merged after the PR branched), any
+  depth and type; a file over 6 MB is a no even when this PR does not touch it.
+- **hold**: no `hold` label; open, into main, not a draft, merging cleanly; the PR read again at the end with the same
+  head, state, draft, base, labels and file count, and `pull/<PR>/head` fetched to the head. An entry of set.json or
+  test-set.json that names no scene is a no under show.
 
 Anything that does not read is a no. It lists, unchecked, what the head confirms in the PR: the reviews, the user's
 OK of the look with stills, and a pack's licence note. Exit 0 yes, 1 no, 2 usage. On yes it prints the commit to
