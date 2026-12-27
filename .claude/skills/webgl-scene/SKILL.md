@@ -148,6 +148,8 @@ the newest scene.
   Falling Leaves' prototype: every leaf stood still at the top) while
   the cloud's software renderer hid it. Square with a helper,
   `float sq(float x) { return x * x; }`.
+- **Never `smoothstep(a, b, x)` with `a >= b`**, also undefined in GLSL: write
+  `1. - smoothstep(b, a, x)` (52's test finds a reversed one with plain-number ends).
 - Closed files stay closed (`clock-tracker.js`). Shared files
   (`clock.js`, `audio-in.js`, `slot.js`) are not changed for a scene.
 
