@@ -217,7 +217,7 @@ Buttons: flood, next colour, next palette, drain. DETAIL: `seed`, `renderScale` 
   Hodge: 51 p50 16.70 / p95 16.70, 0 of 1800 over, and Hodge 0 of 1800 over, both 60 fps.
 - **Beat light** (`tools/beat-light.mjs 51-liquid-face`): one-bar gap 0.000 (control 0.000), folded over 8 bars 0.000,
   kick step -0.000: the beat does not move the frame's brightness.
-- **Tests:** `node --test qa/runner/test/liquid-face51.test.mjs`, 14 pass.
+- **Tests:** `node --test qa/runner/test/liquid-face51.test.mjs`, 18 pass.
 
 ### For the user to decide
 
