@@ -56,7 +56,8 @@ test('the monitor\'s mouse: a drag on slot A\'s picture is 52\'s wind, a click i
     assert.equal(named, 'wind', 'slot A\'s picture takes the wind gesture');
     assert.equal(await mev("document.querySelector('#picA .gst').textContent"), 'drag: wind');
     assert.equal(await mev("getComputedStyle(document.querySelector('#picA canvas')).cursor"), 'crosshair');
-    assert.equal(await mev("window.__qa.monitor.B.gesture"), 'wind', 'slot B runs 52 too (the set holds only it), each its own');
+    // slot B's scene starts on its own time: wait for its inbox too, as for A's (review 2)
+    assert.equal(await until(() => mev("window.__qa.monitor.B.gesture"), v => v === 'wind'), 'wind', 'slot B runs 52 too (the set holds only it), each its own');
     const r = await mev("(() => { const b = document.querySelector('#picA canvas').getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; })()");
     const metrics = () => stage.evaluate(`JSON.stringify({ m: ${SCENE}.__qa.metrics, g: ${SCENE}.__qa.gestures })`).then(JSON.parse);
     const before = await metrics();
