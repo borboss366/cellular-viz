@@ -1,0 +1,83 @@
+{
+ "animations": 0,
+ "attributes": [
+  "NORMAL",
+  "POSITION",
+  "TEXCOORD_0",
+  "_STEM"
+ ],
+ "blender": "5.3.1",
+ "bones": 0,
+ "byteParts": {
+  "images": 415506,
+  "json": 34424,
+  "meshes": 1082426
+ },
+ "bytes": 1532384,
+ "doubleSided": false,
+ "emissiveFactor": [
+  0.85,
+  0.85,
+  0.85
+ ],
+ "emissiveStrength": 1.0,
+ "materials": [
+  "leaf"
+ ],
+ "meshes": 12,
+ "nodeTriangles": {
+  "leaf_banana": 1500,
+  "leaf_banana_light": 400,
+  "leaf_fan": 1500,
+  "leaf_fan_light": 400,
+  "leaf_fern": 1500,
+  "leaf_fern_light": 400,
+  "leaf_monstera": 1500,
+  "leaf_monstera_light": 400,
+  "leaf_round": 1500,
+  "leaf_round_light": 400,
+  "leaf_sword": 1500,
+  "leaf_sword_light": 400
+ },
+ "nodes": [
+  "leaf_banana",
+  "leaf_banana_light",
+  "leaf_fan",
+  "leaf_fan_light",
+  "leaf_fern",
+  "leaf_fern_light",
+  "leaf_monstera",
+  "leaf_monstera_light",
+  "leaf_round",
+  "leaf_round_light",
+  "leaf_sword",
+  "leaf_sword_light"
+ ],
+ "scripts": {
+  "tools/blender/47-tiger/common.py": "7e1db93fcfaf6edf06234b033e097447236acb6bf487d28968a1808a53392005",
+  "tools/blender/47-tiger/export.py": "331f835f87cd8c92df3a370e1445050b4521edd7abf48da43548e31277305a70",
+  "tools/blender/47-tiger/leaf_export.py": "bb4d302eb01b5c1c313fdc4d377b69e69de291ed0fd094862ffeb08f7192cfa9",
+  "tools/blender/47-tiger/leaf_model.py": "56e5c7a601df077434f2ce4963a91812013da41a0567b8010a881bb1e66d97f9",
+  "tools/blender/47-tiger/leaf_sim.py": "757c65604b380da9a26dfd47de0063a0a2d0eb59c36f99b16ccfad80ff10c047",
+  "tools/blender/47-tiger/leaves.py": "965e75d90d264a19505f67b2a4cd244289bed055ad8f34dcc69219b93eb2ec45"
+ },
+ "shapeKeys": [
+  "curl",
+  "droop",
+  "gust",
+  "push"
+ ],
+ "textures": [
+  {
+   "bytes": 415506,
+   "mime": "image/jpeg",
+   "name": "leaf_col",
+   "size": [
+    2048,
+    2048
+   ]
+  }
+ ],
+ "triangles": 11400,
+ "vertices": 7682
+}
