@@ -41,13 +41,28 @@ const stripped = t => t.image && !t.image.data && Math.max(t.image.width, t.imag
 function stripTarget(t) {
   const d = new DataTexture(null, t.image.width, t.image.height, RGBAFormat, UnsignedByteType);
   d.source.dataReady = false;
-  for (const k of ['name', 'wrapS', 'wrapT', 'magFilter', 'minFilter', 'anisotropy', 'colorSpace', 'flipY', 'channel', 'generateMipmaps', 'premultiplyAlpha', 'unpackAlignment', 'rotation', 'matrixAutoUpdate'])
+  for (const k of ['name', 'wrapS', 'wrapT', 'magFilter', 'minFilter', 'anisotropy', 'colorSpace', 'channel', 'generateMipmaps', 'premultiplyAlpha', 'unpackAlignment', 'rotation', 'matrixAutoUpdate'])
     d[k] = t[k];
+  // its bytes go up as they are: a flipped picture (flipY, as a TextureLoader's) is flipped on the CPU, each strip's
+  // rows reversed and placed from the bottom (flipRows; 2c's review 3: the first copied flipY and placed every strip
+  // from the top, which would scramble a flipped picture)
+  d.flipY = false;
   d.offset.copy(t.offset); d.repeat.copy(t.repeat); d.center.copy(t.center); d.matrix.copy(t.matrix);
-  d.userData = { ...t.userData, strippedFrom: t.uuid };
+  d.userData = { ...t.userData, strippedFrom: t.uuid, flipped: !!t.flipY };
   d.mipmapsAutoUpdate = false; d.needsUpdate = true;
   return d;
 }
+
+/** a strip's rows in the other order (w px a row, RGBA) */
+export function flipRows(bytes, w, h) {
+  const out = new Uint8Array(bytes.length), row = 4 * w;
+  for (let r = 0; r < h; r++) out.set(bytes.subarray(r * row, (r + 1) * row), (h - 1 - r) * row);
+  return out;
+}
+
+/** an ImageBitmap's memory given back (GLTFLoader's bitmaps are not collected on their own: its comment, and 42 and
+ * 44's habit); anything else is left alone */
+export function closePicture(img) { if (img && typeof img.close === 'function') img.close(); }
 
 /** what a loaded file holds, counted in three (the numbers turntable.mjs checks against tiger.json and the budget) */
 export function countsOf(root) {
@@ -68,7 +83,8 @@ export function freeTiger(root) {
   root.traverse(o => {
     if (!o.isMesh) return;
     o.geometry.dispose();
-    for (const m of [].concat(o.material)) { for (const t of texturesOf(m)) t.dispose(); m.dispose(); }
+    // each texture, and its bitmap (or the one a big picture's copy kept): review 3 of 2c
+    for (const m of [].concat(o.material)) { for (const t of texturesOf(m)) { closePicture(t.image); closePicture(t.userData.picture); t.dispose(); } m.dispose(); }
   });
   if (root.parent) root.parent.remove(root);
 }
@@ -92,7 +108,10 @@ export async function loadTiger({ url, renderer, scene, camera, target = () => n
   const t0 = now(), stats = { tasks: 0, longestMs: 0, ms: 0, loadMs: 0, steps: [], stepMs: [] };
   let root = null;
   const gone = () => !guard.current(my) || stale();
-  const drop = () => { if (root) freeTiger(root); root = null; return null; };
+  // the bitmaps of big pictures taken out of their slots and not closed yet: closed on a drop or a throw too
+  const detached = new Set();
+  const closeDetached = () => { for (const img of detached) closePicture(img); detached.clear(); };
+  const drop = () => { closeDetached(); if (root) freeTiger(root); root = null; return null; };
   const slot = async (name, f) => {
     await task(name); if (gone()) return false;
     const a = now(); f(); const ms = now() - a; stats.tasks++; stats.steps.push(name); stats.stepMs.push(+ms.toFixed(1)); stats.longestMs = Math.max(stats.longestMs, ms);
@@ -109,23 +128,31 @@ export async function loadTiger({ url, renderer, scene, camera, target = () => n
       if (!stripped(t)) { if (!await slot(`upload ${name}`, () => renderer.initTexture(t))) return drop(); continue; }
       // a big one: its storage allocated, then its rows in strips (the mip levels made with the last), then the copy
       // takes its place in every slot that held it
-      const d = stripTarget(t), H = t.image.height, W = t.image.width;
-      if (!await slot(`allocate ${name}`, () => {
-        renderer.initTexture(d);
-        root.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) for (const k of Object.keys(m)) if (m[k] === t) m[k] = d; });
-      })) { d.dispose(); return drop(); }
+      const d = stripTarget(t), H = t.image.height, W = t.image.width, flip = !!t.flipY;
+      detached.add(t.image);
+      let placed = false;
+      try {
+        if (!await slot(`allocate ${name}`, () => {
+          renderer.initTexture(d);
+          root.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) for (const k of Object.keys(m)) if (m[k] === t) m[k] = d; });
+          placed = true;
+        })) return drop();
+      } finally { if (!placed) d.dispose(); }   // a copy never put in a slot: freed here (stale, or a throw)
       for (let y = 0; y < H; y += STRIP_ROWS) {
         const h = Math.min(STRIP_ROWS, H - y);
         if (!await slot(`upload ${name} rows ${y}-${y + h}`, () => {
-          const strip = new DataTexture(readRows(t.image, y, h), W, h, RGBAFormat, UnsignedByteType);
+          const rows = readRows(t.image, y, h);
+          const strip = new DataTexture(flip ? flipRows(rows, W, h) : rows, W, h, RGBAFormat, UnsignedByteType);
           d.mipmapsAutoUpdate = y + h >= H;
-          renderer.copyTextureToTexture(strip, d, null, new Vector2(0, y));
+          renderer.copyTextureToTexture(strip, d, null, new Vector2(0, flip ? H - y - h : y));
           strip.dispose();
         })) return drop();
       }
-      if (keepPictures) d.userData.picture = t.image;
-      t.dispose();   // the bitmap is not closed: GLTFLoader may give the same one to another texture or load
+      if (keepPictures) { d.userData.picture = t.image; detached.delete(t.image); }
+      t.dispose();
     }
+    // the detached bitmaps closed (two textures on one bitmap have one size, so both were stripped; none still draws)
+    closeDetached();
     let compiling = null;
     if (!await slot('compile', () => {
       root.visible = true; renderer.setRenderTarget(target());

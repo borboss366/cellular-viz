@@ -686,6 +686,53 @@ test('47 tiger glb (2c): a big picture uploads in strips, a task each, into a co
   assert.deepEqual(got.counts.textures, [{ name: 'tiger_col', size: [2048, 2048] }]);
   freeTiger(got.root); S2.renderer.dispose(); S2.tracked.release(); assert.equal(S2.live.size, 0, 'every GL object freed');
 });
+// 2c's review 3: a big picture's bitmap is closed once its strips are up (unless the caller keeps it), on a drop or a
+// throw, and freeTiger closes every bitmap it frees; a flipped picture's strips go up flipped, placed from the bottom
+const picture = (width, height) => ({ width, height, closed: 0, close() { this.closed++; } });
+const withPicture = (img, flipY = false, extra = null) => (bytes, base) => withMap()(bytes, base).then(g => {
+  const t = new Texture(img); t.name = 'tiger_col'; t.flipY = flipY; t.colorSpace = 'srgb';
+  g.scene.traverse(o => { if (o.isMesh) { o.material.map = t; o.material.emissiveMap = extra || t; } }); return g; });
+const rowsOf = (image, y, h) => { const b = new Uint8Array(image.width * h * 4); for (let r = 0; r < h; r++) { b[r * image.width * 4] = (y + r) & 255; b[r * image.width * 4 + 1] = (y + r) >> 8; } return b; };
+test('47 tiger glb (2c): every detached bitmap is closed: after its strips, on a drop, on a throw, and by freeTiger', async () => {
+  { const S2 = glbStage(), img = picture(2048, 2048);
+    const got = await quiet(() => loadTiger({ ...S2.base, parse: withPicture(img), readRows: rowsOf }));
+    assert.equal(img.closed, 1, 'closed once its strips are up');
+    freeTiger(got.root); S2.renderer.dispose(); S2.tracked.release(); assert.equal(S2.live.size, 0); }
+  { const S2 = glbStage(), img = picture(2048, 2048);
+    const got = await quiet(() => loadTiger({ ...S2.base, parse: withPicture(img), readRows: rowsOf, keepPictures: true }));
+    let m; got.root.traverse(o => { if (o.isMesh) m = o.material; });
+    assert.equal(img.closed, 0, 'kept for the caller'); assert.equal(m.map.userData.picture, img);
+    freeTiger(got.root); assert.ok(img.closed >= 1, 'freeTiger closes the kept one'); S2.renderer.dispose(); S2.tracked.release(); }
+  { const S2 = glbStage(), img = picture(2048, 2048), guard = compileGuard(), my = guard.next(); let n = 0;
+    const got = await quiet(() => loadTiger({ ...S2.base, guard, my, parse: withPicture(img), readRows: rowsOf,
+      task: name => { if (/rows 768/.test(name)) guard.drop(); n++; return new Promise(r => setTimeout(r, 0)); } }));
+    assert.equal(got, null, 'dropped mid-strip'); assert.ok(img.closed >= 1, 'its bitmap closed (twice is harmless)'); assert.equal(S2.scene.children.length, 0);
+    S2.renderer.dispose(); S2.tracked.release(); assert.equal(S2.live.size, 0, 'the half-filled copy freed'); }
+  { const S2 = glbStage(), img = picture(2048, 2048); const init = S2.renderer.initTexture.bind(S2.renderer);
+    S2.renderer.initTexture = t => { if (t.isDataTexture && t.name === 'tiger_col') throw new Error('allocate broke'); return init(t); };
+    await assert.rejects(quiet(() => loadTiger({ ...S2.base, parse: withPicture(img), readRows: rowsOf })), /allocate broke/);
+    assert.ok(img.closed >= 1, 'closed on the throw (twice is harmless)'); assert.equal(S2.scene.children.length, 0);
+    S2.renderer.dispose(); S2.tracked.release(); assert.equal(S2.live.size, 0); }
+  { const S2 = glbStage(), small = picture(512, 512);
+    const got = await quiet(() => loadTiger({ ...S2.base, parse: withPicture(small) }));
+    assert.equal(small.closed, 0, 'a small picture stays with its texture'); assert.ok(got.stats.steps.includes('upload tiger_col'));
+    freeTiger(got.root); assert.ok(small.closed >= 1, 'freeTiger closes it'); S2.renderer.dispose(); S2.tracked.release(); }
+});
+test('47 tiger glb (2c): a flipped picture goes up in strips flipped on the CPU, placed from the bottom', async () => {
+  const S2 = glbStage(), img = picture(2048, 512), up = [];
+  const copy = S2.renderer.copyTextureToTexture.bind(S2.renderer);
+  S2.renderer.copyTextureToTexture = (src, dst, region, pos) => {
+    const d = src.image.data, w = src.image.width, row = r => d[r * w * 4] + 256 * d[r * w * 4 + 1];
+    up.push([pos.y, row(0), row(src.image.height - 1)]); return copy(src, dst, region, pos);
+  };
+  const got = await quiet(() => loadTiger({ ...S2.base, parse: withPicture(img, true), readRows: rowsOf }));
+  assert.deepEqual(up, [[256, 255, 0], [0, 511, 256]], 'the top strip at the bottom, each strip\'s rows reversed');
+  let m; got.root.traverse(o => { if (o.isMesh) m = o.material; });
+  assert.equal(m.map.flipY, false, 'the copy uploads its bytes as they are'); assert.equal(m.map.userData.flipped, true);
+  const flat = await quiet(() => loadTiger({ ...glbStage().base, parse: withPicture(picture(2048, 512), false), readRows: rowsOf }));
+  assert.ok(flat.root, 'an unflipped picture loads as before');
+  freeTiger(got.root); S2.renderer.dispose(); S2.tracked.release();
+});
 test('47 tiger glb (2a): a throw at the upload, the compile or the frame frees what it made, gives the canvas back, and rethrows (review 1)', async () => {
   const breaks = {
     upload: r => { r.initTexture = () => { throw new Error('upload broke'); }; },
