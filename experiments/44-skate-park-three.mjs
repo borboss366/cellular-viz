@@ -31,23 +31,20 @@ import {
   WebGLRenderer, WebGLRenderTarget, Scene, PerspectiveCamera, OrthographicCamera, Mesh, Points, InstancedMesh, Object3D,
   BufferGeometry, BufferAttribute, Float32BufferAttribute, PlaneGeometry, SphereGeometry, TorusGeometry, BoxGeometry, CapsuleGeometry, LatheGeometry, ExtrudeGeometry, Shape, CircleGeometry, CylinderGeometry, ConeGeometry, Matrix4,
   MeshPhysicalMaterial, MeshStandardMaterial, MeshBasicMaterial, ShaderMaterial, DirectionalLight, HemisphereLight, PointLight,
-  PMREMGenerator, Color, Vector2, Vector3, Vector4, ACESFilmicToneMapping, NoToneMapping, SRGBColorSpace, HalfFloatType, UnsignedByteType,
+  PMREMGenerator, Color, Vector2, Vector3, Vector4, ACESFilmicToneMapping, NoToneMapping, SRGBColorSpace, UnsignedByteType,
   AdditiveBlending, FrontSide, BackSide, DoubleSide, LinearFilter, REVISION, DataTexture, RedFormat, NearestFilter,
   AnimationMixer, LoopRepeat,
 } from './vendor/three.module.js';
 import * as M from './44-skate-park-three-math.mjs';
-import { applyCamera } from './host/three-kit.js';
+import { trackGL, targetComplete, makeTargets as kitTargets, floatTargets, compileGuard, applyCamera, FINAL_VS, HASH12, DITHER } from './host/three-kit.js';
 
 export { M };
 export const THREE_REVISION = '187';
 const N_STARS = 900, RING = 10, RAIL_RADIUS = 0.075, CITY = 128, STREAKS = 8;
 
 // ---------------------------------------------------------------- shaders (each heavy function once)
-const NOISE = `float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }`;
 // a line of about px pixels at any distance (no shimmer at 960x540): the lattice, the floor's grid
 const LINE = `float pxLine(float x, float px) { float d = (0.5 - abs(fract(x) - 0.5)) / max(fwidth(x), 1e-4); return 1.0 - smoothstep(px * 0.5, px, d); }`;
-const QUAD_VS = `varying vec2 vUv;
-void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 // the sky all round: slow aurora folds, a band low on the horizon; z is up
 const SKY_VS = `varying vec3 vD;
 void main() { vD = position; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); gl_Position.z = gl_Position.w * 0.99999; }`;
@@ -118,7 +115,7 @@ uniform float uFade, uFrame, uAspect;
 uniform vec4 uStreak[${STREAKS}];   // x, y in uv, strength, -
 uniform vec3 uStreakCol;
 varying vec2 vUv;
-${NOISE}
+${HASH12}
 void main() {
   vec3 c = texture2D(tScene, vUv).rgb + texture2D(tGlow, vUv).rgb * 0.35;
   float sk = 0.0;
@@ -132,7 +129,7 @@ void main() {
   gl_FragColor = vec4(c * uFade, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
-  gl_FragColor.rgb = max(gl_FragColor.rgb + (hash12(gl_FragCoord.xy + fract(uFrame * 0.618) * 97.0) - 0.5) / 255.0, 0.0);
+  gl_FragColor.rgb = max(gl_FragColor.rgb + ${DITHER}, 0.0);
 }`;
 // the rail's light: its own colour, brighter round the rider, softer next to the camera (it passes under the lens), and
 // the kick's packets running ahead as comets with a tail (one copy, shared by the three rails' material)
@@ -157,28 +154,8 @@ float railLens(float camDist) { return mix(0.15, 1.0, smoothstep(0.8, 3.0, camDi
 const TORUS_CHUNK = `varying vec2 vTUv; uniform vec3 uLattice; uniform float uSurf, uKickL; uniform vec3 uRiderP;
 ${LINE}`;
 
-// Every GL object three makes on the host's context, so dispose can free them all (43's, as it is; #554's kit)
-const GL_KINDS = ['Texture', 'Framebuffer', 'Renderbuffer', 'Buffer', 'VertexArray', 'Shader', 'Program', 'Query', 'Sampler', 'TransformFeedback'];
-export function trackGL(gl) {
-  const made = new Map(), own = [];
-  for (const kind of GL_KINDS) {
-    const c = 'create' + kind, d = 'delete' + kind;
-    if (typeof gl[c] !== 'function' || typeof gl[d] !== 'function') continue;
-    const oc = gl[c], od = gl[d], hadC = Object.prototype.hasOwnProperty.call(gl, c), hadD = Object.prototype.hasOwnProperty.call(gl, d);
-    gl[c] = function (...a) { const o = oc.apply(gl, a); if (o) made.set(o, od); return o; };
-    gl[d] = function (o) { made.delete(o); return od.call(gl, o); };
-    own.push([c, oc, hadC], [d, od, hadD]);
-  }
-  return {
-    get live() { return made.size; },
-    release() {
-      for (const [o, del] of made) del.call(gl, o);
-      const n = made.size; made.clear();
-      for (const [k, orig, had] of own) { if (had) gl[k] = orig; else delete gl[k]; }
-      return n;
-    },
-  };
-}
+// the GL tracker (frees what renderer.dispose() leaves on the context): host/three-kit.js
+export { trackGL };
 
 // the tube of one knot's rail, rings carried along it, with the arc length per vertex; wound outward, one-sided.
 // The closing seam: a ring frame carried once round a knot comes back turned by some angle (the loop's twist), so that
@@ -467,15 +444,15 @@ export function freeRiderGlb(root) {
 // loadGlb: how ?rider=glb gets its file (loadRiderGlb; a test passes its own)
 export function createScene({ loadGlb = loadRiderGlb } = {}) {
   let model = null;   // ?rider=glb: { kind, state, loadMs, readyMs, error }, for the gates (qa.model, qa.metrics.model)
-  let gl = null, R3 = null, W = 0, H_ = 0, scale = 0.5, target = null, glow = [], targetScale = 0, floatOk = false, ready = false, readyAt = null, B = null, frames = 0, failed = null, tracked = null, leftAtDispose = 0, generation = 0;
-  const step = M.createStepper();
+  let gl = null, R3 = null, W = 0, H_ = 0, scale = 0.5, target = null, glow = [], targetScale = 0, floatOk = false, ready = false, readyAt = null, B = null, frames = 0, failed = null, tracked = null, leftAtDispose = 0;
+  const step = M.createStepper(), guard = compileGuard();
   const qa = { load: null, view: null, metrics: {}, triggerLog: [], triggerEnv: [0, 0, 0] };   // no trigger envelopes: the presses are events
 
   function build(seed) {
     const own = [], keep = x => (own.push(x), x);
     const quadGeo = keep(new PlaneGeometry(2, 2)), cam2 = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
     const pass = (fs, uniforms) => {
-      const mat = keep(new ShaderMaterial({ vertexShader: QUAD_VS, fragmentShader: fs, uniforms, depthTest: false, depthWrite: false })), s = new Scene(), q = new Mesh(quadGeo, mat);
+      const mat = keep(new ShaderMaterial({ vertexShader: FINAL_VS, fragmentShader: fs, uniforms, depthTest: false, depthWrite: false })), s = new Scene(), q = new Mesh(quadGeo, mat);
       q.frustumCulled = false; s.add(q); return { scene: s, mat, u: uniforms };
     };
     const scene = new Scene(), camera = new PerspectiveCamera(M.FOV, 16 / 9, 0.03, 300);
@@ -523,7 +500,7 @@ export function createScene({ loadGlb = loadRiderGlb } = {}) {
     put(new PlaneGeometry(30, 30), new MeshBasicMaterial({ color: new Color(0.12, 0.16, 0.18), side: DoubleSide }), [0, 0, -9]);
     const envRT = keep(pm.fromScene(env, 0.03));
     for (const o of tmp) { o.geometry.dispose(); o.material.dispose(); }
-    pm.dispose(); if (complete(envRT)) scene.environment = envRT.texture;
+    pm.dispose(); if (targetComplete(R3, gl, envRT)) scene.environment = envRT.texture;
     scene.environmentIntensity = 0.8;
 
     const down = pass(DOWN_FS, { tIn: { value: null }, uPx: { value: new Vector2() }, uFirst: { value: 0 } });
@@ -533,30 +510,20 @@ export function createScene({ loadGlb = loadRiderGlb } = {}) {
     return { own, scene, camera, cam2, track, rider, RP, riderLight, kickLight, seed, trailGeo, trailU, skyU, starU, key, hemi, down, up, fin };
   }
 
-  // 43's, as it is (#554's kit): completeness checked here, three never asks
-  function complete(t) {
-    R3.setRenderTarget(t);
-    const p = R3.properties.get(t), fbs = [p.__webglMultisampledFramebuffer, p.__webglFramebuffer].flat(2).filter(Boolean);
-    const ok = fbs.length > 0 && fbs.every(f => { gl.bindFramebuffer(gl.FRAMEBUFFER, f); return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE; });
-    R3.setRenderTarget(null); R3.resetState();
-    return ok;
-  }
   function dropTargets() { if (target) target.dispose(); target = null; for (const g of glow) g.dispose(); glow = []; }
+  // the picture and its glow, half float when the context can draw into it, else 8 bits (the final pass dithers), each
+  // checked for completeness, the picture first (host/three-kit.js); an incomplete 8-bit one is an error for the panic
+  // path, not a black frame
   function makeTargets(w, h) {
     dropTargets();
-    for (;;) {
-      const type = floatOk ? HalfFloatType : UnsignedByteType;
+    const made = kitTargets(R3, gl, floatOk, type => {
       target = new WebGLRenderTarget(w, h, { type, samples: 4, depthBuffer: true, stencilBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter });
-      let ok = complete(target);
-      if (ok) {
-        for (let i = 1, gw = w, gh = h; i <= 5; i++) { gw = Math.max(2, gw >> 1); gh = Math.max(2, gh >> 1); glow.push(new WebGLRenderTarget(gw, gh, { type, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter })); }
-        ok = glow.every(complete);
-      }
-      if (ok) return true;
-      dropTargets();
-      if (!floatOk) { failed = `44 skate park three: an 8-bit render target of ${w}x${h} or its glow is incomplete or was not made`; return false; }
-      floatOk = false;
-    }
+      for (let i = 1, gw = w, gh = h; i <= 5; i++) { gw = Math.max(2, gw >> 1); gh = Math.max(2, gh >> 1); glow.push(new WebGLRenderTarget(gw, gh, { type, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter })); }
+      return [target, ...glow];
+    }, dropTargets);
+    if (!made) { floatOk = false; failed = `44 skate park three: an 8-bit render target of ${w}x${h} or its glow is incomplete or was not made`; return false; }
+    floatOk = made.float;
+    return true;
   }
   function resize(w, h) {
     if (!R3 || !(w > 0 && h > 0) || failed) return;
@@ -573,15 +540,15 @@ export function createScene({ loadGlb = loadRiderGlb } = {}) {
     if (R3) dispose();
     scale = Number.isFinite(+renderScale) ? Math.max(0.25, Math.min(1, +renderScale)) : 0.5;
     gl = g; ready = false; readyAt = null; failed = null; frames = 0; leftAtDispose = 0;
-    const my = ++generation;
+    const my = guard.next();
     tracked = trackGL(gl);
     // where the time goes at a start, for the box (real ms; nothing in the picture reads it)
     const t0 = performance.now(); qa.load = { parallel: gl.getExtension('KHR_parallel_shader_compile') ? 1 : 0, init: -1, compile: -1, first: -1, next: -1, t0 };
     try { start(width, height, Math.max(1, Math.round(+seed) || 1), my, rider === 'glb'); qa.load.init = performance.now() - t0; }
-    catch (e) { generation++; try { teardown(); } catch (e2) { /* the first error is the one to report */ } throw e; }
+    catch (e) { guard.drop(); try { teardown(); } catch (e2) { /* the first error is the one to report */ } throw e; }
   }
   function start(width, height, seed, my, glb = false) {
-    floatOk = !!gl.getExtension('EXT_color_buffer_float');
+    floatOk = floatTargets(gl);   // EXT_color_buffer_float
     R3 = new WebGLRenderer({ canvas: gl.canvas, context: gl, antialias: false, depth: true, stencil: false, alpha: false });
     R3.setPixelRatio(1); R3.outputColorSpace = SRGBColorSpace; R3.toneMapping = NoToneMapping; R3.autoClear = false;
     R3.debug.checkShaderErrors = true;
@@ -602,10 +569,10 @@ export function createScene({ loadGlb = loadRiderGlb } = {}) {
       return Promise.all(jobs);
     };
     model = null;
-    if (!glb) { compileAll().then(() => { if (my === generation && R3) { ready = true; qa.load.compile = performance.now() - qa.load.t0; } }, e => { if (my === generation && R3) failed = String(e && e.message || e); }); return; }
+    if (!glb) { guard.settle(compileAll(), my, () => !!R3, () => { ready = true; qa.load.compile = performance.now() - qa.load.t0; }, e => { failed = e; }); return; }
     // ?rider=glb: black until the file has loaded and everything has compiled, as while the default compiles. A file that
     // does not load or is refused: the code-built rider stands in, and model.state says so
-    const mine = B, t0 = performance.now(), ms = () => Math.round(performance.now() - t0), stale = () => my !== generation || !R3 || B !== mine;
+    const mine = B, t0 = performance.now(), ms = () => Math.round(performance.now() - t0), stale = () => !guard.current(my) || !R3 || B !== mine;
     model = { kind: 'glb', state: 'loading', loadMs: null, readyMs: null, error: null };
     loadGlb().then(gltf => {
       if (stale()) { freeRiderGlb(gltf.scene); throw new Error('stale'); }
@@ -741,7 +708,7 @@ export function createScene({ loadGlb = loadRiderGlb } = {}) {
     qa.view = { ...qa.view, palette: pal.name, track: 'torus', cam: F.cam, floatTargets: floatOk, render: [target.width, target.height], canvas: [W, H_], three: REVISION };
   }
 
-  function dispose() { if (!R3 && !tracked) return; generation++; teardown(); }
+  function dispose() { if (!R3 && !tracked) return; guard.drop(); teardown(); }
   function teardown() {
     if (B && B.glb) { B.glb.mixer.stopAllAction(); B.glb.mixer.uncacheRoot(B.glb.root); freeRiderGlb(B.glb.root); B.glb = null; }
     if (B) { for (const x of B.own) x.dispose(); B.track.beads.dispose(); for (const l of [B.key, B.riderLight, B.kickLight]) l.dispose(); }

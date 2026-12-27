@@ -236,7 +236,10 @@ test('44 declarations: the host takes them; everything fits; seeded, nothing fet
   }
   const src = fs.readFileSync(new URL('../../../experiments/44-skate-park-three.mjs', import.meta.url), 'utf8');
   assert.match(src, /from '\.\/vendor\/three\.module\.js'/); assert.equal(S.THREE_REVISION, '187');
-  for (const fn of ['vec3 railLight(', 'float pxLine(', 'float hash12(']) assert.equal(src.split(fn).length - 1, 1, `${fn} defined once`);
+  for (const fn of ['vec3 railLight(', 'float pxLine(']) assert.equal(src.split(fn).length - 1, 1, `${fn} defined once`);
+  // the hash and the dither come from the three.js kit (#554): its text once in the final pass, no copy of its own
+  assert.match(src, /from '\.\/host\/three-kit\.js'/); assert.equal(src.split('float hash12(').length - 1, 0, 'no hash12 of its own');
+  for (const k of ['${HASH12}', '${DITHER}']) assert.equal(src.split(k).length - 1, 1, `${k} once`);
   assert.equal(S.HOST.hud({}), ''); assert.equal(S.HOST.hud(undefined), '');
   // the track is one object; the colour knob's middle is the house palette, its ends the other two
   assert.equal(M.paletteAt(0.5).name, 'amber'); assert.equal(M.paletteAt(0).name, 'ice'); assert.equal(M.paletteAt(1).name, 'magenta');

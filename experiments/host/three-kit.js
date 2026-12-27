@@ -91,12 +91,14 @@ export function finalPass({ fragmentShader, uniforms, vertexShader = FINAL_VS })
 
 // The guard on a late compile: compileAsync answers after the frame that asked, and a dispose or a new init may come
 // first. init takes a generation (next), dispose and a failed init move it on (drop), and settle passes the answer on
-// only while its generation is the current one and alive() (the renderer is still there).
+// only while its generation is the current one and alive() (the renderer is still there). current(my): whether my is
+// still the current one, for a start of several steps that checks at each (44's ?rider=glb: load, compile, warm).
 export function compileGuard() {
   let generation = 0;
   return {
     next: () => ++generation,
     drop() { generation++; },
+    current: my => my === generation,
     settle(promise, my, alive, onReady, onFail) {
       return promise.then(() => { if (my === generation && alive()) onReady(); }, e => { if (my === generation && alive()) onFail(String(e && e.message || e)); });
     },

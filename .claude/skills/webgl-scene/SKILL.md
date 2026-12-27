@@ -55,11 +55,15 @@ whole list is the log on #552):
   `floatTargets` (the render targets, checked, half float or else 8
   bits), `finalPass` / `fullScreenQuad` with `FINAL_VS`, `HASH12` and
   `DITHER` (the final pass), and `compileGuard` (a late
-  `compileAsync` answer dropped). `42-cake-three.mjs` (one target, a
-  final pass), `46-traveller-video.mjs` (a chain of passes on one
-  quad) and `47-tiger-leaves.mjs` use it. Do not copy any of it into
-  a scene; a test fails when `function trackGL` is written anywhere
-  else (`qa/runner/test/three-kit.test.mjs`).
+  `compileAsync` answer dropped). Every three.js scene uses it:
+  `42-cake-three.mjs` (one target, a final pass),
+  `43-shape-shifter-three.mjs` and `44-skate-park-three.mjs` (a picture
+  with its glow), `46-traveller-video.mjs` (a chain of passes on one
+  quad), `47-tiger-leaves.mjs`, `48-carousel-cake.mjs` and
+  `49-cake-three-carbon.mjs`. Do not copy any of it into a scene; a
+  test fails when `function trackGL` is written anywhere else, or when
+  a file that imports three does not import the kit
+  (`qa/runner/test/three-kit.test.mjs`).
 
 - One pinned release, copied flat into `experiments/vendor/`
   (`three.module.js`, `three.core.js`, `three.LICENSE`), its version in
@@ -96,7 +100,8 @@ whole list is the log on #552):
   that throws frees what it made, since the host skips `dispose` then.
   A `compileAsync` answer that arrives after a dispose or a new init
   is dropped: the kit's `compileGuard` (`next` at init, `drop` at
-  dispose and on a failed init, `settle` on the answer).
+  dispose and on a failed init, `settle` on the answer; `current` for
+  a start of several steps, as 44's `?rider=glb`: load, compile, warm).
 - three never checks a render target's framebuffer completeness: make
   them with the kit's `makeTargets`, and fail into the panic path when
   it gives null (even 8 bits incomplete).
