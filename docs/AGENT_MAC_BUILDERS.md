@@ -41,8 +41,11 @@ in `docs/`. The box tests everything you write.
 **Repo hygiene**
 - Specs live in `docs/`, readable from the repo alone. No "see issue
   comment" as the only source.
-- No run files, images or logs added to main (a scene's still and the
-  files it loads are the exceptions).
+- No run files, images or logs added to main. The exceptions: a
+  scene's still, and the files a scene loads at run time, in
+  `experiments/assets/<scene>/` and within the sizes in
+  `docs/BLENDER_FILES.md`. Anything else, or anything larger, needs
+  the user's word.
 - Blender scripts, bakes, `.blend` files and bought packs: where each
   goes is in `docs/BLENDER_FILES.md`.
 - No track names, track file names or the user's logs in the repo.

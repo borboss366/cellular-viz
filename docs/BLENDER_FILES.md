@@ -7,10 +7,10 @@ keeps it for good.
 
 | What | Where |
 |---|---|
-| The Python scripts, which are the source | `tools/blender/<scene>-<name>.py`, or a folder `tools/blender/<scene>-<name>/` when there are several; in git |
+| The scripts, which are the source (Python, and any node helper) | `tools/blender/<scene>-<name>.py`, or a folder `tools/blender/<scene>-<name>/` when there are several; in git |
 | The baked files a scene loads (`.glb`, `.jpg`, `.webp`) | `experiments/assets/<scene>/`, in git, each described by a `.json` there |
 | The working `.blend` a script saves | `out/`, never committed; the script makes it again |
-| A `.blend` the user edited by hand | beside its script, in git, only under 10 MB and with no bought material in it |
+| A `.blend` the user edited by hand | beside its script, in git, within the sizes below and with no bought material in it |
 | Bought or downloaded packs | `~/cv-assets/<pack>/` on the user's Mac, with the licence and the receipt; never in git |
 | Stills to look at, and bakes that are not final | a side branch; main gets the final files once |
 
@@ -19,10 +19,12 @@ No Git LFS: the files are small enough for plain git, and every clone
 
 ## Size
 
-- At most 6 MB a file and 12 MB a scene. A brief may set less. More
-  needs the user's word.
+- At most 6 MB a file and 12 MB a scene. A brief may set less. Within
+  these limits nothing needs asking; over them needs the user's word.
 - Every version stays in history. On 27 Dec, 16 versions of three
-  models came to 49 MB across all branches.
+  models came to 49 MB across all branches. Rebake in as few commits
+  as you can, and never commit a bake that is not final to main's
+  history.
 
 ## Making a bake again
 
