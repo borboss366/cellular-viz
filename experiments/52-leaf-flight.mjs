@@ -26,7 +26,7 @@
 //     .live / .dispose()      the GL objects it holds; free them all
 //   makeGestures()            the gesture's events -> strokes: .event(ev, cam) returns { puff: { x, y } } for a click,
 //                             .take(dt, now) the segments for this frame, .clear(), .active
-//   motionOf(read(), share)   the leaves in the air: how many, and their mean speed (m/s)
+//   motionOf(read())          the leaves in the air: how many, and their mean speed (m/s)
 //   COMMON, TW, TH, MAX       the hash and quaternion helpers and the state's layout, for a scene's leaf shader
 //   FLIGHT                    the defaults of what a variant may set differently (tune)
 export const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), clamp01 = x => clamp(x, 0, 1);

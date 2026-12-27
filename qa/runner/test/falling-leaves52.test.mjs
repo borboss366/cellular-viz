@@ -391,6 +391,25 @@ test('beat 0 pushes no ring (a puff keeps its place); the pictures are closed on
   assert.ok(bitmaps.slice(b0).every(b => b.closed) && bitmaps.length > b0, 'pending pictures closed by dispose');
 });
 
+test('review 2: loadAssets closes a decoded picture when another file fails; the demo stroke ends where it was; reset clears the motion read', async () => {
+  const made = [], ok = u => ({ ok: true, status: 200, json: async () => LEAVES, blob: async () => u });
+  const decode = async u => { if (String(u).includes('forest')) throw new Error('decode failed'); const b = bitmap(1, 1); made.push(b); return b; };
+  await assert.rejects(mod.loadAssets(mod.ASSETS, { fetchFn: async u => ok(u), decode }), /decode failed/);
+  assert.equal(made.length, 1); assert.equal(made[0].closed, true, 'the atlas, decoded, is closed');
+  await assert.rejects(mod.loadAssets(mod.ASSETS, { fetchFn: async u => (String(u).includes('leaves.json') ? { ok: false, status: 404 } : ok(u)), decode: async () => { const b = bitmap(1, 1); made.push(b); return b; } }), /404/);
+  assert.ok(made.slice(1).length >= 1 && made.slice(1).every(b => b.closed), 'a failed json: both pictures closed');
+  const all = await mod.loadAssets(mod.ASSETS, { fetchFn: async u => ok(u), decode: async () => bitmap(1, 1) }); assert.equal(all.leaves, LEAVES); assert.equal(all.atlas.closed, false);
+  // the demo stroke, through the gesture's events
+  const f = fakeGL(), sc = mod.createScene({ load: files });
+  sc.init(f.gl, { width: 160, height: 90, windDemo: true }); const n = await until(sc, () => sc.qa.ready);
+  let t = n / 60 + 1;
+  for (let i = 0; i < 240; i++) { t += 1 / 60; sc.frame({ t, beats: 64 + i / 30, energy: { level: .5 } }); }
+  assert.ok(sc.qa.metrics.gestures.ended >= 1, 'a stroke ended'); assert.equal(sc.qa.metrics.gestures.rejected, 0, 'no jump at its end');
+  // reset: the motion read is taken again even at the same frame count
+  const r0 = f.count.reads; sc.qa.motion; sc.reset(); sc.qa.motion; assert.equal(f.count.reads - r0, 8, 'read again after a reset');
+  sc.dispose(); assert.equal(f.live.size, 0);
+});
+
 test('no-beat mode: the clock\'s kicks weigh by the beat weight; the audio\'s own low onsets take the rest', async () => {
   const f = fakeGL(), sc = mod.createScene({ load: files });
   sc.init(f.gl, { width: 160, height: 90 }); const n = await until(sc, () => sc.qa.ready);

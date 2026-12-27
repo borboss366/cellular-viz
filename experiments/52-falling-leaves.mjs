@@ -27,10 +27,17 @@ import { cameraClock } from './host/camera-kit.js';
 export const ASSETS = { leaves: new URL('./assets/52/leaves.json', import.meta.url).href, atlas: new URL('./assets/52/leaves.jpg', import.meta.url).href, forest: new URL('./assets/52/forest.jpg', import.meta.url).href };
 // the files, fetched off the frame's thread; the pictures flipped as they are decoded (UNPACK_FLIP_Y_WEBGL does nothing to
 // an ImageBitmap: the forest came out upside down once). A test passes its own load
-export async function loadAssets(urls = ASSETS) {
-  const get = async u => { const r = await fetch(u); if (!r.ok) throw new Error(`52 falling leaves: ${u} did not load (${r.status})`); return r; };
-  const pic = async u => createImageBitmap(await (await get(u)).blob(), { imageOrientation: 'flipY' });
-  const [leaves, atlas, forest] = await Promise.all([get(urls.leaves).then(r => r.json()), pic(urls.atlas), pic(urls.forest)]);
+// (fetch and decode may be given, for a test); when one file fails, a picture already decoded is closed before the error
+export async function loadAssets(urls = ASSETS, { fetchFn = (...a) => fetch(...a), decode = (b, o) => createImageBitmap(b, o) } = {}) {
+  const get = async u => { const r = await fetchFn(u); if (!r.ok) throw new Error(`52 falling leaves: ${u} did not load (${r.status})`); return r; };
+  const pic = async u => decode(await (await get(u)).blob(), { imageOrientation: 'flipY' });
+  const got = await Promise.allSettled([get(urls.leaves).then(r => r.json()), pic(urls.atlas), pic(urls.forest)]);
+  const bad = got.find(g => g.status === 'rejected');
+  if (bad) {
+    for (const g of got.slice(1)) if (g.status === 'fulfilled' && g.value && typeof g.value.close === 'function') g.value.close();
+    throw bad.reason;
+  }
+  const [leaves, atlas, forest] = got.map(g => g.value);
   return { leaves, atlas, forest };
 }
 
@@ -234,9 +241,10 @@ export function createScene({ load = loadAssets } = {}) {
     gl.bindVertexArray(null); gl.useProgram(null); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
   function demoStep(cb, bpb, now) {
-    const p = M.demoPoint(cb, bpb), id = st.demo;
-    if (id && (!p || p.id !== id)) { gesture('wind', { phase: 'end', id, x: 1, y: 0.5, t: now }); st.demo = null; }
-    if (p) gesture('wind', { phase: st.demo ? 'move' : 'start', id: p.id, x: p.x, y: p.y, r: 1, t: now }), st.demo = p.id;
+    // a stroke ends where it last was (an end far from it would read as a jump, or as a swipe at a low frame rate)
+    const p = M.demoPoint(cb, bpb), d = st.demo;
+    if (d && (!p || p.id !== d.id)) { gesture('wind', { phase: 'end', id: d.id, x: d.x, y: d.y, t: now }); st.demo = null; }
+    if (p) { gesture('wind', { phase: st.demo ? 'move' : 'start', id: p.id, x: p.x, y: p.y, r: 1, t: now }); st.demo = { id: p.id, x: p.x, y: p.y }; }
   }
   // what __qa shows: the values the scene used this frame
   function publish(K, w, fw, fh, segs) {
@@ -264,6 +272,7 @@ export function createScene({ load = loadAssets } = {}) {
   function reset() {
     const k = { seed: st.seed, triggerLog: st.triggerLog, model: st.model, t: st.t, cc: st.cc, music: st.music };
     st = { ...fresh(), ...k };
+    motionAt = -1; motionWas = null;   // the frame count starts again: an old read would pass for a new one
     if (fl) fl.reset();
   }
   const qa = { get view() { return st.view; }, get metrics() { return st.metrics; }, get frames() { return st.frames; }, get renderScale() { return scale; }, get triggerLog() { return st.triggerLog; },

@@ -34,8 +34,9 @@ async function run(C, base, query, init) {
 }
 
 test('52 on a GPU: with pow giving NaN for a negative base the leaves still fall; the motion after 8 s', { skip: !hasChrome && `no Chrome at ${DEFAULT_CHROME}` }, async t => {
-  const srv = await serveExperiments({ port: 0 }), C = await launchChrome({ prefix: 'fl52-gpu-', name: 'fl52-gpu' });
+  let srv = null, C = null;
   try {
+    srv = await serveExperiments({ port: 0 }); C = await launchChrome({ prefix: 'fl52-gpu-', name: 'fl52-gpu' });
     const nan = await run(C, srv.base, '', PNAN);
     t.diagnostic(`pow-NaN run: ${nan.pnan.calls} pow calls in ${nan.pnan.shaders} shaders replaced; ${JSON.stringify(nan.motion)}`);
     assert.ok(nan.pnan.shaders >= 3 && nan.pnan.calls >= 10, 'the replacement reached the shaders');
@@ -46,5 +47,5 @@ test('52 on a GPU: with pow giving NaN for a negative base the leaves still fall
       t.diagnostic(`motion after ${SECS} s, ${name}: ${r.motion.flying} flying, mean speed ${r.motion.speed.toFixed(3)} m/s, nan ${r.motion.nan} (${r.frames} frames)`);
       assert.deepEqual(r.errors, []); assert.equal(r.motion.nan, false); assert.ok(r.motion.flying > min, name); assert.ok(r.motion.speed > 0.3, `${name}: over the gate's 0.3 m/s`);
     }
-  } finally { await C.close(); srv.close(); }
+  } finally { if (C) await C.close(); if (srv) srv.close(); }
 });
