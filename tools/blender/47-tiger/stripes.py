@@ -141,15 +141,19 @@ def coat():
     return m
 
 
+def dress(ob, m):
+    """the coat on one of tiger.py's bodies, with the head's places it reads (stage 2a's model.py dresses its own)"""
+    h = ob['head']
+    # tiger.py's points: head centre, cheeks r/l, ears' backs r/l, chin
+    for key, i in (('head_c', 0), ('cheek_r', 1), ('cheek_l', 2), ('ear_r', 3), ('ear_l', 4), ('chin', 5)):
+        ob[key] = list(h[i])
+    ob.data.materials.clear(); ob.data.materials.append(m)
+
+
 def run():
     m = coat()
     for name in ('tiger_drop', 'tiger_look'):
-        ob = bpy.data.objects[name]   # tiger.py builds both: a missing one is an error
-        h = ob['head']
-        # tiger.py's points: head centre, cheeks r/l, ears' backs r/l, chin
-        for key, i in (('head_c', 0), ('cheek_r', 1), ('cheek_l', 2), ('ear_r', 3), ('ear_l', 4), ('chin', 5)):
-            ob[key] = list(h[i])
-        ob.data.materials.clear(); ob.data.materials.append(m)
+        dress(bpy.data.objects[name], m)   # tiger.py builds both: a missing one is an error
     log('stripes: tiger_coat on the tigers')
 
 

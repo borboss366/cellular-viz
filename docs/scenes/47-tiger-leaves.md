@@ -98,6 +98,56 @@ The Blender jungle's step before its models (#609; the brief's "Before stage 2, 
   - On the Mac (`node experiments/47-tiger-leaves-check.mjs --hitch`, 2 rounds): the clock's longest gap was 123–140 ms before the fix and 24–32 ms after, with no click late either way. The warm takes 20 tasks, about 200 ms in all, the longest 14–27 ms.
   - Guarded by qa/runner/test/tiger47.test.mjs: no frame draws while it warms; its first shown frame compiles nothing, allocates no texture storage and makes no mipmaps, and sends no more buffer data and makes no more GL objects than 47's own first frame (with the hidden frame taken out, it compiles 6 shaders there and the test fails); the backdrop, each morph texture and the bone texture are uploaded in their own tasks (review 4: in r187 the last two had fallen through to the hidden frame).
 
+## The Blender jungle, stage 2a: the tiger as a model (27 Dec, #609)
+
+The brief's "Stage 2" (docs/CELLULAR_VIZ_BRIEF_BLENDER_TIGER.md on #632): the tiger from eight sides, drawn by three.js beside Blender's render, with its own numbers against the budget. It is stage 1's tiger as the user accepted it (the eyes 1.5x, the brow spots raised), in one standing pose.
+
+- **Assumed:** the budgets proposed on #609 (5 ms p95 on the box for the real models, warm tasks of 50 ms at most); #649.
+- **Assumed:** 2a is the still model, standing in the drop's pose with every paw down. The rig, the face's shape keys, the mouth's inside, the whiskers and the eyes' wet clear coat come in stage 3, with the movement.
+- **The factory** (tools/blender/47-tiger/, Blender 5.3.1 headless):
+  - `model.py` builds tiger.py's body in that pose, with stripes.py's coat: the detail, 255,288 triangles.
+  - It makes a light copy by Blender's collapse decimation, about 44,000 triangles. The head and the tufts keep more of theirs: the first decimation left the muzzle in flat facets and the belly tufts as spikes thinner than the brief's 0.03 units.
+  - It unwraps the light copy, shrinking the tufts' islands so the body gets the map, and bakes two maps from the detail. The colour map is the coat's painted colour darkened in its folds; the normal map holds the detail's surface and the fur bump.
+  - The fold shade in the bake sees the detail alone. Without that, the light copy darkened every fold, and the orange share came out a third under Blender's render.
+  - `export.py` writes tiger.glb and tiger.json. Base colour and emission come from the colour map, the emission at 0.78 as stage 1's coat. It is single-sided and carries tangents: the light copy is all triangles, since one n-gon left makes the exporter drop them.
+  - `turn.py` renders the eight sides and writes the cameras and the moon to views.json.
+  - `node tools/blender/47-tiger/turntable.mjs [--gpu]` draws the file in three.js from the same cameras, makes the sheets and prints every number below.
+- **The loader** (`experiments/47-tiger-leaves-glb.mjs`, stage 4's module, not imported by the scene yet):
+  - It fetches and parses the file, then warms it one step a task as #639 warms the placeholder: add, each texture's upload, compile, one hidden frame.
+  - A load the caller has left is dropped at every step.
+- **The file lives on the side branch**, as the brief keeps stage 2's files off main: [tiger.glb and tiger.json](https://github.com/borboss366/cellular-viz/blob/mac/blender-tiger-stills/models/47-tiger-s2a/).
+
+Each row: Blender with stage 1's coat (the accepted look), the baked file in Blender, the file in three.js. Sides 0 to 3: the near side (the room's view), then round past the front:
+
+![sides 0-3](https://github.com/borboss366/cellular-viz/blob/mac/blender-tiger-stills/strips/47-tiger-s2a-sides-0-3.png?raw=true)
+
+Sides 4 to 7: the far side, the back:
+
+![sides 4-7](https://github.com/borboss366/cellular-viz/blob/mac/blender-tiger-stills/strips/47-tiger-s2a-sides-4-7.png?raw=true)
+
+**Its numbers** (turntable.mjs, 27 Dec, after review 1):
+
+| | The tiger | The budget |
+|---|---|---|
+| Triangles | 43,876 | 45,000 |
+| Bones | 0 (the rig is stage 3) | 48 |
+| Textures | colour 2048 px (1,007 KB JPEG), normal 1024 px (224 KB) | 2048 px at most |
+| tiger.glb | 2.95 MB (with tangents) | 5 MB |
+| Load | fetch and parse 21-22 ms; warm 5 tasks, the longest 25.7-30.2 ms (the colour map's upload); the whole load 67-69 ms (median), 191 ms at most (a cold first page) | each task 50 ms at most; the whole load under the slot test's 1,000 ms |
+| GPU, this Mac, 1280x720 from 47's camera at the drop place | p50 0.519 / p95 0.599 ms with it, 0.179 / 0.208 without | 5 ms p95 on the box for the real models (the box cannot time the file until stage 4 brings it to main) |
+
+- three.js against the baked file in Blender: 1,766 to 4,035 pixels of 256,000 differ by more than 24 of 255 per side.
+  - About half lie on the outline (each renderer smooths its edges in its own way; the tufts are thin).
+  - Inside, three.js is mostly the darker: its light (MeshStandardMaterial) is not Cycles' Principled. The turntable has no shadows and Cycles has, which would make Blender the darker, so shadows are not the cause.
+- The bake against the accepted look: 1,525 to 3,518 pixels.
+- The tiger's orange share, Blender / baked / three.js:
+  - near side 8.88 / 8.80 / 8.67 %
+  - front 5.35 / 5.32 / 5.27 %
+  - back 4.86 / 4.80 / 4.75 %
+- Review 1 moved the pictures a little:
+  - three.js's moon now comes from where Blender's does. Before, views.json had it straight down.
+  - The tiger is single-sided, and carries the tangents its normal map was baked with.
+  - Blender's renders of the accepted look did not change.
 ## His rulings
 
 - 24 Dec, the plan: build; the look loop's first round on the tiger's outline (ears in profile, a longer and heavier head, a flatter front face, a softer tail tip, a wrist flick).
