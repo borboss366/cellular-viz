@@ -1,6 +1,6 @@
 # Test set runbook: audition and promotion (an evening at home)
 
-Moved here from `docs/MVP_RUNBOOK.md` on 13 Dec, when the Resolume route was removed (that runbook is in `docs/done/`).
+Moved here from `docs/done/MVP_RUNBOOK.md` on 13 Dec, when the Resolume route was removed (that runbook is in `docs/done/`).
 
 This is not for a show night. Do not use `?set=test` at a show.
 

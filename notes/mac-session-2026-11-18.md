@@ -1,6 +1,6 @@
 # Mac session 2 (18 Nov): test run, hold, OBS Browser Source
 
-Brief: docs/MAC_SESSION_2_BRIEF.md. Standing rules: docs/AGENT_CC_MAC.md. Week brief: docs/SATURDAY_BRIEF.md.
+Brief: docs/done/MAC_SESSION_2_BRIEF.md. Standing rules: docs/AGENT_CC_MAC.md. Week brief: docs/SATURDAY_BRIEF.md.
 Previous session: notes/resolume-setup-2026-11-16.md. Main at the start: 8ec264c (Merge #261).
 
 ## Preparation (before the user came back, about 20:45-22:50)

@@ -88,7 +88,7 @@ One verdict: X, Y, or no real difference.
 ## Reading the result
 
 - **B clearly better:** move the skill to `.claude/skills/webgl-scene/`
-  and name it in `docs/AGENT_PUGGIE.md`. The scene kit (owner's brief,
+  and name it in `docs/done/AGENT_PUGGIE.md`. The scene kit (owner's brief,
   task 2) then carries the conventions half in code, and the skill
   shrinks to the look.
 - **No real difference:** drop the skill. Keep only what the measured

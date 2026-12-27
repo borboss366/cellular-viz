@@ -1,10 +1,12 @@
+> **History.** The brief of the Mac session of 18 Nov (`notes/mac-session-2026-11-18.md`). The OBS and Resolume route was removed on 13 Dec.
+
 # Brief for Claude Code on the user's Mac: session 2 (test run, hold, OBS Browser Source)
 
 You are on the user's Mac (Apple silicon M3 Pro, macOS 14.3). On 16 Nov the user set up the route with you: Chrome scene windows -> OBS Window Capture + Crop/Pad -> DistroAV NDI Output (CV-16, CV-12, CV-06) -> Resolume Arena layers 1-3 -> projector; LCXL3 faders -> conductor bridge -> IAC Driver Bus 1 -> layer opacity. Gates 0-5 passed. Your notes of that night: notes/resolume-setup-2026-11-16.md in the repo. Read it first.
 
 Tonight has three parts, in this order. Do one step at a time. Tell the user each step in short, simple sentences. Wait until he says it is done.
 
-Repo (public): https://github.com/borboss366/cellular-viz . Also read docs/MVP_RUNBOOK.md (phases 0-7) and qa/CONDUCTOR_GUIDE.md (the conductor keys and the controller).
+Repo (public): https://github.com/borboss366/cellular-viz . Also read docs/done/MVP_RUNBOOK.md (phases 0-7) and qa/CONDUCTOR_GUIDE.md (the conductor keys and the controller).
 
 ## Part 0 - Bring the route up (use "Next time" in the notes file)
 1. Projector and LCXL3 connected. The tunnel open in its own Terminal window: `ssh -L 8790:localhost:8790 puggie@192.168.8.164`.

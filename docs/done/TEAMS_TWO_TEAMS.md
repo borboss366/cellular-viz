@@ -216,7 +216,7 @@ every tracker. No tracker's settings are changed to suit a signal.
 ## What does not change for the box
 
 Its agents, its runner, its services and its rules
-(`docs/AGENT_PUGGIE.md`) stay as they are. It loses no access. It
+(`docs/done/AGENT_PUGGIE.md`) stay as they are. It loses no access. It
 gains pull requests it did not write, to test like any other.
 
 ## The first step, and when to widen

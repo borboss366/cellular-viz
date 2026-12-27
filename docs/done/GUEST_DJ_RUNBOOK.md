@@ -4,7 +4,7 @@
 
 A guest DJ plays house on a Pioneer DDJ-FLX4. You play the visuals on the projector with the LCXL3. The music comes
 from the DJ's controller, not from the conductor page. Brief: `docs/SATURDAY_BRIEF.md`. Background:
-`docs/MVP_RUNBOOK.md` (the 16 Nov route: OBS, NDI, Resolume) and `qa/CONDUCTOR_GUIDE.md` (keys and controller).
+`docs/done/MVP_RUNBOOK.md` (the 16 Nov route: OBS, NDI, Resolume) and `qa/CONDUCTOR_GUIDE.md` (keys and controller).
 
 Rule: no DJ name, no track names and no audio in the repo. Files go to the box folder only (section 7).
 

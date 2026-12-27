@@ -1,6 +1,6 @@
 # Mac session 3 (19 Nov): set changes, offset calibration, new scenes in OBS and Resolume
 
-The user's steps for tonight (pasted at the start). Background: docs/GUEST_DJ_RUNBOOK.md,
+The user's steps for tonight (pasted at the start). Background: docs/done/GUEST_DJ_RUNBOOK.md,
 notes/mac-session-2026-11-18.md. Main at the start: e670915 (Merge #267).
 - Changes since 18 Nov:
   - #262: Open all scenes places the windows on a diagonal at 960 x 540 content;
