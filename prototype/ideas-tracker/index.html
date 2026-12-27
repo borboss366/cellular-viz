@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My visuals</title>
+<meta name="claude:search" content="A clickable draft of a tracker for music visuals. Pick a visual to see its video, stills, where it stands, what was said about it, its reference pictures and videos, and checkboxes for the tools to build it with. Add an idea, drop in references, write what to change. Also known as a scene tracker or prototype board.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#121013);--ink:light-dark(#141015,#f6f1ea);--soft:light-dark(#5d5560,#b5abb8);--line:light-dark(#d9d2dc,#40384a);--panel:light-dark(#f5f1f6,#1d1920);--y:#f4d81c;--m:light-dark(#a3147f,#f08ad6);--c:#35bcd6}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,"Helvetica Neue",Arial,sans-serif;overflow-x:clip}
+header{background:var(--y);color:#141015}
+.in{max-width:1240px;margin:auto;padding-inline:max(3vw,16px)}
+header .in{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;justify-content:space-between;padding-block:14px}
+h1{font-size:clamp(28px,4vw,38px);line-height:1.05;font-weight:800;font-stretch:115%;margin:0}
+.draft{margin:0;font-size:14px;padding-block:10px;color:var(--soft)}
+button,.btn{font:600 16px/1.2 Archivo,Arial,sans-serif;min-height:44px;padding:8px 18px;border:2px solid var(--ink);border-radius:22px;background:none;color:inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.main{background:var(--ink);color:var(--bg)}header button{border-color:#141015;background:#141015;color:#fff}
+:focus-visible{outline:3px solid var(--c);outline-offset:2px}
+.lay{display:grid;grid-template-columns:250px minmax(0,1fr);gap:32px;padding-bottom:64px}
+#list{display:flex;flex-direction:column;gap:6px}
+#list button{border:0;border-radius:6px;padding:8px;display:grid;grid-template-columns:84px minmax(0,1fr);gap:12px;justify-content:start;text-align:start}
+#list button[aria-current=true]{background:var(--panel);box-shadow:inset 0 0 0 2px var(--ink)}
+#list img,.none{width:84px;aspect-ratio:16/9;object-fit:cover;border-radius:3px;background:#0c0a0d;display:block}
+.none{background:var(--line)}
+#list small{display:block;font-weight:400;font-size:14px;color:var(--soft)}#list .turn small{color:var(--m);font-weight:700}
+h2{font-size:clamp(28px,4vw,40px);line-height:1.05;font-weight:800;font-stretch:112%;margin:0}
+h3{font-size:19px;line-height:1.2;font-weight:800;margin:0 0 10px}
+p{margin:0;overflow-wrap:anywhere}.soft{color:var(--soft);font-size:15px}
+#steps{list-style:none;margin:18px 0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;font-size:14px;line-height:1.25}
+#steps li{border-top:6px solid var(--line);padding-top:6px;color:var(--soft)}
+#steps .done{border-color:var(--ink)}#steps .now{border-color:var(--y);color:var(--ink);font-weight:700}
+.stage{background:#0c0a0d;aspect-ratio:16/9;border-radius:4px;overflow:hidden;display:grid;place-items:center;color:#cfc6d2;text-align:center}
+.stage video,.stage img{width:100%;height:100%;object-fit:contain;display:block}.stage p{padding:24px;max-width:40ch}
+.thumbs{display:flex;gap:8px;margin-top:8px;overflow-x:auto;padding:3px}
+.thumbs button{flex:none;padding:0;border:0;border-radius:3px;overflow:hidden;position:relative;width:112px;height:63px;min-height:0;background:#0c0a0d}
+.thumbs button[aria-pressed=true]{box-shadow:0 0 0 3px var(--y)}.thumbs img{width:100%;height:100%;object-fit:cover}
+.thumbs span{position:absolute;left:0;bottom:0;background:#0c0a0d;color:#fff;font-size:13px;padding:2px 6px}
+.say{background:var(--panel);border-radius:6px;padding:18px;margin-top:20px}
+textarea,input[type=text]{font:16px/1.45 Archivo,Arial,sans-serif;width:100%;color:var(--ink);background:var(--bg);border:1.5px solid var(--soft);border-radius:4px;padding:10px 12px}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px;margin-top:32px}
+#log{list-style:none;margin:0;padding:0}#log li{padding:10px 0;border-top:1px solid var(--line)}#log b{margin-right:8px}
+#refs{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px}
+.ref img,.ref video{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:4px;background:#0c0a0d;display:block}
+.ref button{border:0;padding:0;font-size:14px;font-weight:600;text-decoration:underline;color:var(--soft)}
+.ref input{margin-top:6px;font-size:16px}
+#drop{border:2px dashed var(--soft);border-radius:6px;padding:16px;text-align:center;margin-top:12px;cursor:pointer;display:block}#drop.over{border-color:var(--m);background:var(--panel)}
+#pick{position:absolute;opacity:0;width:1px;height:1px}#pick:focus-visible+#drop{outline:3px solid var(--c)}
+.tool{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:12px;padding:10px 0;border-top:1px solid var(--line);cursor:pointer;align-items:start}
+.tool input{width:22px;height:22px;margin:1px 0;accent-color:var(--m)}.tool small{display:block;font-size:14px;color:var(--soft)}
+.tag{font-size:13px;font-weight:700;background:var(--y);color:#141015;padding:2px 8px;border-radius:10px}
+dl{margin:0}dl div{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-top:1px solid var(--line)}dt{color:var(--soft)}dd{margin:0;font-weight:700;text-align:end}
+#toast{position:fixed;inset:auto 16px 16px;margin:auto;max-width:460px;background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:6px;font-weight:600}#toast:empty{display:none}
+@media(max-width:860px){.lay{grid-template-columns:minmax(0,1fr);gap:18px}#list{flex-direction:row;overflow-x:auto;padding:3px}#list button{flex:none;width:226px}}
+@media(max-width:640px){.two{grid-template-columns:minmax(0,1fr)}#steps{font-size:13px}#steps li:not(.now) span{display:none}#steps{grid-template-columns:repeat(5,auto)}#steps .now{min-width:9em}}
+</style></head><body>
+<header><div class="in"><h1>My visuals</h1><button id="new" type="button">New idea</button></div></header>
+<div class="in"><p class="draft">Draft to click through. The entries are samples, with scenes from the set standing in. Nothing you add here is kept.</p>
+<div class="lay"><nav id="list" aria-label="Your visuals"></nav><main id="view"></main></div></div>
+<div id="toast" role="status"></div>
+<script>
+{
+const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const STEPS=['Idea','Being built','Your look','With the owner','A real scene'];
+const LINE=['Tell it what you want','Being built now','Your turn: have a look','The owner is looking','In the set'];
+const TOOLS=[['3d','3D objects','Things in a room, with a camera and lights'],['field','Flowing patterns','Water, smoke, light, anything that fills the screen'],['blender','Blender models','Shapes made for this visual; takes longer'],['sketch','Drawn sketches first','A few pictures to choose from before building'],['music','My own track','Try it with your music, not only the metronome'],['carbon','Second builder, Gemini','Another take on the same idea. The owner says yes first']];
+let S={cur:'garden',items:[
+{id:'garden',name:'Singing garden',step:2,video:'singing-garden.mp4',stills:['singing-garden-1.jpg','singing-garden-3.jpg','singing-garden-5.jpg'],
+ log:[['You','Flowers that sing, each one its own note.'],['Builder','First version is up. Each flower opens on its own beat.'],['You','Too tidy. More wild, like nobody planted it.'],['Builder','Version 2: they stand at odd heights and lean. Is this wild enough?']],
+ refs:[{src:'ref-forest.svg',note:'this kind of glow'},{src:'ref-fireflies.svg',note:'small lights in the dark'}],tools:['field'],used:['field'],
+ facts:[['Version','2'],['Moves with the beat','Yes'],['Runs smoothly','Not measured yet'],['Checks for the room','After the owner says yes']]},
+{id:'antelope',name:'Antelope run',step:3,video:'antelope-run.mp4',stills:['antelope-run-1.jpg','antelope-run-3.jpg','antelope-run-5.jpg'],
+ log:[['You','A herd running, never stopping, like a cave painting.'],['You','Finished. I love it.'],['Owner','Looks great. I want to see it on the projector first.']],refs:[],tools:['field'],used:['field'],
+ facts:[['Version','4'],['Moves with the beat','Yes'],['Runs smoothly','Yes'],['Checks for the room','Waiting for the owner']]},
+{id:'water',name:'Paint in water',step:4,video:'',stills:['paint-water.jpg'],log:[['You','Paint poured into a pool, and light on the water.'],['Owner','In the set.']],refs:[],tools:['field'],used:['field'],
+ facts:[['Version','6'],['Moves with the beat','Yes'],['Runs smoothly','Yes'],['Checks for the room','Passed']]},
+{id:'lanterns',name:'Paper lanterns',step:0,video:'',stills:[],log:[['You','Lanterns going up into the night, slowly, and the music pushes them.']],refs:[],tools:['3d','sketch'],used:[],facts:[]}]};
+let show='video',timer;
+const it=()=>S.items.find(i=>i.id===S.cur);
+const say=t=>{$('toast').textContent=t;clearTimeout(timer);timer=setTimeout(()=>$('toast').textContent='',3500)};
+const list=()=>{$('list').innerHTML=S.items.map(i=>`<button type="button" data-id="${esc(i.id)}" aria-current="${i.id===S.cur}" class="${i.step===2?'turn':''}">${i.stills[0]?`<img src="${esc(i.stills[0])}" alt="">`:'<span class="none"></span>'}<span>${esc(i.name)}<small>${LINE[i.step]}</small></span></button>`).join('')};
+const stage=()=>{const i=it();if(!i.video&&!i.stills.length)return $('stage').innerHTML=`<p>${i.step?'The first version is being built. Its video shows up here.':'Nothing to see yet. Add references and tick tools if you like, then press Build it.'}</p>`;
+ if(show==='video'&&!i.video)show=0;
+ $('stage').innerHTML=show==='video'?`<video src="${esc(i.video)}" poster="${esc(i.stills[0])}" controls loop muted playsinline></video>`:`<img src="${esc(i.stills[show])}" alt="Still ${show+1} of ${esc(i.name)}">`;
+ $('thumbs').innerHTML=(i.video?`<button type="button" data-s="video" aria-pressed="${show==='video'}"><img src="${esc(i.stills[0])}" alt=""><span>Video</span></button>`:'')+i.stills.map((s,n)=>`<button type="button" data-s="${n}" aria-pressed="${show===n}" aria-label="Still ${n+1}"><img src="${esc(s)}" alt=""></button>`).join('')};
+const refs=()=>{$('refs').innerHTML=it().refs.map((r,n)=>`<div class="ref">${r.vid?`<video src="${esc(r.src)}" controls muted playsinline></video>`:`<img src="${esc(r.src)}" alt="Reference ${n+1}">`}<input type="text" id="note${n}" data-n="${n}" aria-label="What you like in reference ${n+1}" placeholder="What do you like?" value="${esc(r.note)}"><button type="button" data-del="${n}">Remove</button></div>`).join('')||'<p class="soft">None yet.</p>'};
+const log=()=>{$('log').innerHTML=[...it().log].reverse().map(([w,t])=>`<li><b>${esc(w)}</b>${esc(t)}</li>`).join('')};
+const view=()=>{const i=it(),s=i.step;$('view').innerHTML=`<h2>${esc(i.name)}</h2>
+<ol id="steps">${STEPS.map((t,n)=>`<li class="${n<s?'done':n===s?'now':''}"${n===s?' aria-current="step"':''}><span>${t}</span></li>`).join('')}</ol>
+<div class="stage" id="stage"></div><div class="thumbs" id="thumbs"></div>
+${s<3?`<section class="say"><h3><label for="msg">${s===0?'Anything to add?':'What should change?'}</label></h3><textarea id="msg" rows="2" placeholder="${s===0?'How it feels, what it does on the beat':'Too busy, sadder, more birds'}"></textarea><div class="row">${s===0?'<button type="button" class="main" data-do="build">Build it</button>':'<button type="button" class="main" data-do="change">Send</button>'}${s===2?'<button type="button" data-do="done">It’s finished, give it to the owner</button>':''}</div></section>`:''}
+<div class="two"><section><h3>What was said</h3><ul id="log"></ul></section>
+<section><h3>References</h3><div id="refs"></div><input id="pick" type="file" accept="image/*,video/*" multiple><label id="drop" for="pick"><b>Add pictures or videos</b><br><span class="soft">Drop them here, or tap to choose</span></label></section>
+<section><h3>Build it with</h3><p class="soft" style="margin-bottom:10px">Tick what you want. Leave it empty and the builder chooses.</p>${TOOLS.map(([k,t,d])=>`<label class="tool"><input type="checkbox" id="t-${k}" data-t="${k}"${i.tools.includes(k)?' checked':''}><span>${t}<small>${d}</small></span>${i.used.includes(k)?'<span class="tag">Used</span>':''}</label>`).join('')}</section>
+<section><h3>Good to know</h3>${i.facts.length?`<dl>${i.facts.map(([a,b])=>`<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>`:'<p class="soft">Fills in once the first version is there.</p>'}</section></div>`;
+ stage();refs();log()};
+const all=()=>{list();view()};
+const add=fs=>{for(const f of fs)if(/^(image|video)\//.test(f.type))it().refs.push({src:URL.createObjectURL(f),vid:f.type.startsWith('video'),note:'',tmp:1});else say('Only pictures and videos can go here.');refs()};
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const i=it(),d=b.dataset;
+ if(b.id==='new'){const id='i'+Date.now();S.items.unshift({id,name:'New idea',step:0,video:'',stills:[],log:[],refs:[],tools:[],used:[],facts:[]});S.cur=id;show='video';all();$('msg').focus()}
+ else if(d.id){S.cur=d.id;show='video';all()}
+ else if(d.s){show=d.s==='video'?'video':+d.s;stage()}
+ else if(d.del){i.refs.splice(+d.del,1);refs()}
+ else if(d.do){const t=$('msg').value.trim();if(d.do!=='done'&&!t&&!i.log.length||d.do==='change'&&!t){say('Write a few words first.');return $('msg').focus()}
+  if(t){i.log.push(['You',t]);if(i.name==='New idea')i.name=t.split(/\s+/).slice(0,4).join(' ')}
+  if(d.do==='done'){i.log.push(['You','Finished.']);i.step=3;say('The owner gets it now.')}else{i.step=1;say('The builder starts on it.')}all()}});
+document.addEventListener('change',e=>{const t=e.target;if(t.id==='pick')add(t.files);else if(t.dataset.t){const a=it().tools,k=t.dataset.t;t.checked?a.push(k):a.splice(a.indexOf(k),1)}});
+document.addEventListener('input',e=>{if(e.target.dataset.n)it().refs[+e.target.dataset.n].note=e.target.value});
+for(const v of['dragover','dragleave','drop'])document.addEventListener(v,e=>{const z=e.target.closest?.('#drop');if(v!=='dragleave')e.preventDefault();$('drop')?.classList.toggle('over',v==='dragover'&&!!z);if(v==='drop'&&z)add(e.dataTransfer.files)});
+const h=window.claude?.hot;h?.snapshot?.(()=>({cur:S.cur,items:S.items.map(i=>({...i,refs:i.refs.filter(r=>!r.tmp)}))}));
+const start=d=>{if(d?.items)S=d;all()};h?.ready?h.ready(start):start(h?.data);
+}
+</script></body></html>
