@@ -100,9 +100,10 @@ async function main() {
     }
     const longest = Math.max(...loads.map(l => l.longestMs)), maxPx = Math.max(...J.textures.map(t => Math.max(...t.size)));
     const rows = [['triangles', J.triangles, BUDGET.triangles], ['bones', J.bones, BUDGET.bones], ['texture px', maxPx, BUDGET.texturePx],
-      ['tiger.glb MB', +(J.bytes / 1048576).toFixed(2), BUDGET.fileBytes / 1048576], ['longest warm task ms', +longest.toFixed(1), BUDGET.taskMs],
+      ['tiger.glb MB', +(J.bytes / 1048576).toFixed(2), BUDGET.fileBytes / 1048576, J.bytes <= BUDGET.fileBytes], ['longest warm task ms', +longest.toFixed(1), BUDGET.taskMs],
       ['whole load ms', +Math.max(...loads.map(l => l.ms)).toFixed(0), BUDGET.loadMs]];
-    for (const [k, v, lim] of rows) { const ok = v <= lim; if (!ok) bad++; console.log(`budget ${ok ? 'ok  ' : 'OVER'} ${k}: ${v} (limit ${lim})`); }
+    // ok from the exact value where the shown one is rounded (the file's bytes, not its MB to two places: review 2)
+    for (const [k, v, lim, exact] of rows) { const ok = exact ?? v <= lim; if (!ok) bad++; console.log(`budget ${ok ? 'ok  ' : 'OVER'} ${k}: ${v} (limit ${lim})`); }
     console.log(`load (8 pages): fetch and parse ${med(loads.map(l => l.loadMs)).toFixed(0)} ms (median), warm ${loads[0].tasks} tasks [${loads[0].steps.map((n, i) => `${n} ${med(loads.map(l => l.stepMs[i])).toFixed(1)}`).join(', ')} ms, medians], longest task ${Math.min(...loads.map(l => l.longestMs)).toFixed(1)}-${longest.toFixed(1)} ms, all ${med(loads.map(l => l.ms)).toFixed(0)} ms (median)`);
     for (let k = 0; k < 8; k++) {
       const f = w => path.join(TURN, `${w}-${k}.png`);
@@ -111,13 +112,16 @@ async function main() {
       const w = where(d, t, W, H);
       console.log(`side ${k}: orange blender ${(100 * orange(b)).toFixed(2)} %, baked ${(100 * orange(d)).toFixed(2)} %, three ${(100 * orange(t)).toFixed(2)} % · pixels differ blender/baked ${differ(b, d)}, baked/three ${differ(d, t)} (of ${b.length / 3}; outline ${w.outline}, inside ${w.inside}, three darker in ${w.darker})`);
     }
+    const sheets = [];
     for (const [name, ks] of bad ? [] : [['sheet-a', [0, 1, 2, 3]], ['sheet-b', [4, 5, 6, 7]]]) {
       const ins = ks.flatMap(k => ['blender', 'baked', 'three'].map(w => path.join(TURN, `${w}-${k}.png`)));
       if (!ins.every(fs.existsSync)) continue;
+      sheets.push(`${name}.png (sides ${ks[0]}-${ks.at(-1)})`);
       const lay = ks.map((_, r) => `[${3 * r}][${3 * r + 1}][${3 * r + 2}]hstack=inputs=3[r${r}]`).join(';') + ';' + ks.map((_, r) => `[r${r}]`).join('') + `vstack=inputs=${ks.length}`;
       execFileSync('ffmpeg', ['-v', 'error', '-y', ...ins.flatMap(i => ['-i', i]), '-filter_complex', lay, path.join(TURN, `${name}.png`)]);
     }
-    console.log(`sheets: ${path.relative(ROOT, TURN)}/sheet-a.png (sides 0-3), sheet-b.png (4-7); columns Blender, baked in Blender, three.js`);
+    // only the sheets written (none after a failed page: review 2)
+    console.log(sheets.length ? `sheets: ${path.relative(ROOT, TURN)}/${sheets.join(', ')}; columns Blender, baked in Blender, three.js` : 'sheets: none written');
     if (GPU) {
       const got = { with: [], without: [] };
       for (let r = 1; r <= ROUNDS; r++) for (const [label, q] of [['with', 'view=gpu'], ['without', 'view=gpu&tiger=0']]) {

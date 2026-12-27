@@ -560,6 +560,22 @@ test('47 tiger glb (2a): left during the parse, or by the caller\'s guard, the l
     S2.renderer.dispose(); S2.tracked.release();
   }
 });
+test('47 tiger glb (2a): left while compileAsync is in flight, by stale() or the guard, dropped with no further task (review 2)', async () => {
+  for (const how of ['stale', 'guard']) {
+    const S2 = glbStage(), guard = compileGuard(), my = guard.next(); let left = false, answer, renders = 0;
+    S2.renderer.compileAsync = () => new Promise(r => { answer = r; });
+    const render = S2.renderer.render.bind(S2.renderer); S2.renderer.render = (...a) => { renders++; return render(...a); };
+    const tasks = [];
+    const going = quiet(() => loadTiger({ ...S2.base, guard, my, stale: () => left, parse: withMap(), task: name => { tasks.push(name); return new Promise(r => setTimeout(r, 0)); } }));
+    while (!answer) await new Promise(r => setTimeout(r, 0));   // the compile asked for, its answer not yet in
+    if (how === 'stale') left = true; else guard.drop();
+    answer();
+    assert.equal(await going, null, how);
+    assert.equal(tasks.length, 3, `no task after the compile (${how}): add, upload, compile`);
+    assert.equal(renders, 0, `no hidden frame drawn (${how})`); assert.equal(S2.scene.children.length, 0, `nothing left (${how})`);
+    S2.renderer.dispose(); S2.tracked.release();
+  }
+});
 test('47 tiger glb (2a): a load the caller has left is dropped at every step and leaves nothing in the scene', async () => {
   for (const cut of [0, 1, 2, 3, 'fetch']) {   // the four tasks (add, upload, compile, hidden frame), and the fetch
     const S2 = glbStage(); let n = 0, left = false;
