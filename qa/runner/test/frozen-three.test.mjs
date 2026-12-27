@@ -1,5 +1,5 @@
 // Frozen records of the three.js scenes' GL calls (#554, docs/CELLULAR_VIZ_BRIEF_CATCH_UP.md, package C): 42 Cake Three,
-// 43 Shape Shifter Three, 46 Traveller Video and 47 Tiger in the Leaves, run in node by three r187 against a recording stand-in WebGL2 context.
+// 43 Shape Shifter Three, 44 Skate Park Three, 46 Traveller Video and 47 Tiger in the Leaves, run in node by three r187 against a recording stand-in WebGL2 context.
 // Every call three and the scene make on the context, with its arguments (the shaders' source text, every uniform and
 // buffer upload, the vertex attributes' layout, every bind, clear and draw), hashed per frame by frozen-lib.mjs. Three
 // uploads only the uniforms and sets up only the attributes the linked program reports, so the stand-in reports what
@@ -7,16 +7,21 @@
 // compiler keeps, since it also lists a declared uniform the shader never reads; every one of them is uploaded with its
 // value, and so is in the record. Recorded on main before the scenes
 // moved onto experiments/host/three-kit.js (42 and 46 at 2c1960f; 47 at 5e39d86, after #600 compiled its scene for its
-// own target; 43 at 8168130, after #602's droplets and jump fix): the move must not change one call.
+// own target; 43 at 8168130, after #602's droplets and jump fix; 44 at f5a63a0, after the camera kit #625 and the
+// Blender rider #631): the move must not change one call.
 //
 // Cases per scene: the default run (init at 960x540, the compile, 150 frames with the triggers pressed, a resize, the
-// render scale to 1, dispose), and the 8-bit fallback (the first half-float framebuffer reported incomplete).
+// render scale to 1, dispose), and the 8-bit fallback (the first half-float framebuffer reported incomplete). 44 has a
+// third, rider-glb: the default run with ?rider=glb, its file the real badger.glb with the images left out (node
+// cannot decode them; qa/runner/lib/rider44-gltf.mjs, as skate44.test.mjs loads it).
 // What the record cannot see: the pixels the GPU makes of these calls (the stills, compared in the pull request).
 //
 // Regenerating (a decision that the scene's GL calls changed on purpose; say so in the pull request):
 //   FROZEN_RECORD=cake42 node --test qa/runner/test/frozen-three.test.mjs      (likewise shifter43, traveller46, tiger47, skate44)
 import test from 'node:test';
+import assert from 'node:assert/strict';
 import { frozen } from './frozen-lib.mjs';
+import { parseRiderGltf } from '../lib/rider44-gltf.mjs';
 import * as S42 from '../../../experiments/42-cake-three.mjs';
 import * as S43 from '../../../experiments/43-shape-shifter-three.mjs';
 import * as S46 from '../../../experiments/46-traveller-video.mjs';
@@ -155,22 +160,24 @@ const SCENES = [
   { short: 'shifter43', mod: S43, ctl: { beatGain: 1, pace: 0.5, relief: 0.5, colour: 0, grain: 0.5, shine: 0.5, camera: 0.5, holes: 1, drops: 0.5 }, presses: [1, 2, 3] },
   { short: 'traveller46', mod: S46, ctl: { beatGain: 1 }, presses: [1, 2, 3] },
   { short: 'tiger47', mod: S47, ctl: { beatGain: 1, density: 0.5, wind: 0.5, rain: 0.5, eyes: 0.5, tiger: 0.5 }, presses: [1, 2, 3] },
-  // 44 recorded on the camera kit (#625) with the badger's stage 2 merged in (12ea643), before ?rider=glb (#609 stage 3):
-  // the default rider, the code-built one, must not change one call
-  { short: 'skate44', mod: S44, ctl: { beat: 0.5, glide: 0.5, camera: 0.5, surface: 0.5, colour: 0.5 }, presses: [1, 2] },
+  // 44 first recorded on the camera kit (#625) at 12ea643, before ?rider=glb (#609 stage 3); recorded again at f5a63a0
+  // (the default and the fallback the same hashes), now with the Blender rider too, before 44 moved onto the kit (#554)
+  { short: 'skate44', mod: S44, ctl: { beat: 0.5, glide: 0.5, camera: 0.5, surface: 0.5, colour: 0.5 }, presses: [1, 2], glb: true },
 ];
 function frameAt(sc, f, ctl) {
   const t = f / 60, beats = f / 30, prev = (f - 1) / 30;
   const k = f > 0 && Math.floor(beats) > Math.floor(prev) ? [0] : [], h = f > 0 && Math.floor(beats + 0.5) > Math.floor(prev + 0.5) ? [0] : [];
   sc.frame({ t, beats, bpb: 4, bpm: 120, now: t * 1000, kicks: k, hats: h, beatWeight: 1, energy: { kick: 0.4 * Math.exp(-(f % 30) / 9), level: 0.5, bands: {} }, controls: ctl });
 }
-async function runCase(S, { fbStatus, frames: N = 150 } = {}) {
-  const R = recGL([960, 540], { fbStatus }), sc = S.mod.createScene(), parts = {};
+async function runCase(S, { fbStatus, frames: N = 150, glb = false } = {}) {
+  const R = recGL([960, 540], { fbStatus }), parts = {};
+  const sc = glb ? S.mod.createScene({ loadGlb: parseRiderGltf }) : S.mod.createScene();
   await quiet(async () => {
-    sc.init(R.gl, { width: 960, height: 540, seed: 1 });
+    sc.init(R.gl, { width: 960, height: 540, seed: 1, ...(glb ? { rider: 'glb' } : {}) });
     // the compile's answer (42 and 47) before the first frame, so no frame is drawn while it is pending: the record then
-    // does not depend on how long the wait took
-    for (let i = 0; i < 40 && sc.qa.compiled === false; i++) await tick();
+    // does not depend on how long the wait took (44's rider-glb: the file loaded, compiled and warmed)
+    for (let i = 0; i < 80 && sc.qa.compiled === false; i++) await tick();
+    if (glb) { const m = sc.qa.model; parts.model = m && { kind: m.kind, state: m.state, error: m.error }; }
     parts.compiled = sc.qa.compiled ?? null;
     let f = 0;
     const go = n => { for (const end = f + n; f < end; f++) { R.next(); frameAt(sc, f, S.ctl); } };
@@ -179,6 +186,8 @@ async function runCase(S, { fbStatus, frames: N = 150 } = {}) {
     R.next(); sc.resize(1280, 720); go(N - 30 - 20 * S.presses.length);
     R.next(); parts.scale = sc.setRenderScale(1); go(10);
     parts.view = sc.qa.view; parts.metrics = sc.qa.metrics; parts.glLive = sc.qa.glLive;
+    // 44's rider-glb: the model's load and ready times are real ms, so not in the record (its kind, state and error are)
+    if (parts.metrics.model) { const { loadMs, readyMs, ...m } = parts.metrics.model; parts.metrics = { ...parts.metrics, model: m }; }
     R.next(); sc.dispose();
     parts.leftAtDispose = sc.qa.leftAtDispose ?? null; parts.glLiveAfter = sc.qa.glLive;
   });
@@ -186,13 +195,18 @@ async function runCase(S, { fbStatus, frames: N = 150 } = {}) {
 }
 
 for (const S of SCENES) {
-  test(`frozen ${S.short}: three's GL calls the same as the record, call for call (default run, 8-bit fallback)`, async () => {
+  test(`frozen ${S.short}: three's GL calls the same as the record, call for call (default run, 8-bit fallback${S.glb ? ', rider-glb' : ''})`, async () => {
     const record = frozen(S.short);
     const a = await runCase(S);
     record.check('default', a.frames, a.parts);
     // the first framebuffer checked is reported incomplete: the half-float target falls back to 8 bits
     const b = await runCase(S, { fbStatus: i => (i === 0 ? 0 : 36053), frames: 60 });
     record.check('fallback-8bit', b.frames, b.parts);
+    if (S.glb) {
+      const c = await runCase(S, { glb: true });
+      assert.equal(c.parts.model && c.parts.model.state, 'ready', 'the Blender rider loaded, not the stand-in');
+      record.check('rider-glb', c.frames, c.parts);
+    }
     record.finish(`${S.short} on three r187 in node, a recording stand-in context: frozen-three.test.mjs`);
   });
 }
