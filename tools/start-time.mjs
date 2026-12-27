@@ -12,7 +12,8 @@
 // ?muted=1, closed on every exit path). 960x540, seed 1, the scene's default render scale, a stepped clock at 120 bpm,
 // 60 frames a second, a kick on each beat, every control at its default. To compare two checkouts, run each in turn
 // (main, branch, main, ...): the numbers are this machine's at that moment. Exit 1 on a page error or a scene that
-// did not compile within 30 s.
+// did not compile within 30 s (compiled is read when the wait ends; no frames are timed then, and the scene is
+// disposed on every path).
 import { DEFAULT_CHROME, serveExperiments, launchChrome } from './headless-lib.mjs';
 
 const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
@@ -26,19 +27,23 @@ const PAGE = `window.__start = async () => {
   const c = document.createElement('canvas'); c.width = ${W}; c.height = ${H}; document.body.appendChild(c);
   const gl = c.getContext('webgl2', { antialias: false, preserveDrawingBuffer: true });
   const sc = S.createScene(), t0 = performance.now();
-  sc.init(gl, { width: ${W}, height: ${H}, seed: 1 });
-  const t1 = performance.now();
-  while (!sc.qa.compiled && performance.now() - t1 < 30000) await new Promise(r => setTimeout(r, 2));
-  const t2 = performance.now(), ms = [], px = new Uint8Array(4);
-  for (let f = 0; f < 600; f++) {
-    const beats = f / 30, prev = (f - 1) / 30, t = beats / 2, k = f > 0 && Math.floor(beats) > Math.floor(prev) ? [0] : [], a = performance.now();
-    sc.frame({ t, beats, bpb: 4, bpm: 120, now: t * 1000, kicks: k, hats: [], beatWeight: 1, energy: { kick: 0, level: 0.5, bands: {} }, controls: {} });
-    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);   // waits for the GPU (Chrome's finish does not)
-    ms.push(performance.now() - a);
-  }
-  const compiled = !!sc.qa.compiled; sc.dispose();
-  const s = ms.sort((x, y) => x - y), q = p => Math.round(s[Math.floor(p * (s.length - 1))] * 100) / 100;
-  return { compiled, init: t1 - t0, compile: t2 - t1, p50: q(0.5), p95: q(0.95) };
+  try {
+    sc.init(gl, { width: ${W}, height: ${H}, seed: 1 });
+    const t1 = performance.now();
+    while (!sc.qa.compiled && performance.now() - t1 < 30000) await new Promise(r => setTimeout(r, 2));
+    // read at the wait's end: a compile that lands during the frames below would hide the timeout
+    const t2 = performance.now(), compiled = !!sc.qa.compiled, out = { compiled, init: t1 - t0, compile: t2 - t1, p50: null, p95: null };
+    if (!compiled) return out;
+    const ms = [], px = new Uint8Array(4);
+    for (let f = 0; f < 600; f++) {
+      const beats = f / 30, prev = (f - 1) / 30, t = beats / 2, k = f > 0 && Math.floor(beats) > Math.floor(prev) ? [0] : [], a = performance.now();
+      sc.frame({ t, beats, bpb: 4, bpm: 120, now: t * 1000, kicks: k, hats: [], beatWeight: 1, energy: { kick: 0, level: 0.5, bands: {} }, controls: {} });
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);   // waits for the GPU (Chrome's finish does not)
+      ms.push(performance.now() - a);
+    }
+    const s = ms.sort((x, y) => x - y), q = p => Math.round(s[Math.floor(p * (s.length - 1))] * 100) / 100;
+    return { ...out, p50: q(0.5), p95: q(0.95) };
+  } finally { sc.dispose(); }   // on a throw too (a rejected compile fails the first frame)
 };`;
 
 const srv = await serveExperiments();
@@ -52,7 +57,7 @@ try {
     await chrome.send('Page.bringToFront', {}, p.sessionId);   // a page behind is slowed
     await p.evaluate(PAGE);
     const r = await p.evaluate('window.__start()');
-    if (!r.compiled) { console.error(`run ${run}: not compiled within 30 s`); failed = 1; }
+    if (!r.compiled) { console.error(`run ${run}: not compiled within 30 s (init ${Math.round(r.init)} ms); no frames timed`); failed = 1; await p.close(); continue; }
     console.log(`${NAME} run ${run}: init ${Math.round(r.init)} ms, compiled ${Math.round(r.compile)} ms after init; frame p50 ${r.p50} ms, p95 ${r.p95} ms`);
     await p.close();
   }
