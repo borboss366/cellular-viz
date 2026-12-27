@@ -38,12 +38,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.glb': 'model/gltf-binary' };
 const ALLOWED = [path.join(ROOT, 'experiments') + path.sep, HERE + path.sep, MODEL + path.sep, TURN + path.sep];
 
-const rgb = png => execFileSync('ffmpeg', ['-v', 'error', '-i', png, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 64 << 20 });
-const orange = b => { let n = 0; for (let i = 0; i < b.length; i += 3) if (b[i] > 150 && b[i + 1] > 70 && b[i + 1] < 170 && b[i + 2] < 90) n++; return n / (b.length / 3); };
-const differ = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 3) if (Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])) > 24) n++; return n; };
+export const rgb = png => execFileSync('ffmpeg', ['-v', 'error', '-i', png, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 64 << 20 });
+export const orange = b => { let n = 0; for (let i = 0; i < b.length; i += 3) if (b[i] > 150 && b[i + 1] > 70 && b[i + 1] < 170 && b[i + 2] < 90) n++; return n / (b.length / 3); };
+export const differ = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 3) if (Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])) > 24) n++; return n; };
 // where baked and three.js differ (review 1): on the outline (within 2 px of the black night in either: each renderer's
 // edge smoothing, the thin tufts) or inside the tiger, and there whether three.js is the darker or the brighter
-const where = (a, b, W, H) => {
+export const where = (a, b, W, H) => {
   const dark = (B, x, y) => { const i = (y * W + x) * 3; return Math.max(B[i], B[i + 1], B[i + 2]) < 12; };
   const o = { outline: 0, inside: 0, darker: 0 };
   for (let y = 2; y < H - 2; y++) for (let x = 2; x < W - 2; x++) {
@@ -55,29 +55,37 @@ const where = (a, b, W, H) => {
   }
   return o;
 };
-const med = a => a.slice().sort((x, y) => x - y)[a.length >> 1];
+export const med = a => a.slice().sort((x, y) => x - y)[a.length >> 1];
+
+/** this checkout's files under `allowed` (absolute folders) on a free 127.0.0.1 port: → { base, close } */
+export async function serveFiles(allowed) {
+  const srv = http.createServer((req, res) => {
+    const p = path.normalize(path.join(ROOT, decodeURIComponent(new URL(req.url, 'http://x').pathname)));
+    if (!allowed.some(a => p.startsWith(a)) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream' }); fs.createReadStream(p).pipe(res);
+  });
+  await new Promise((r, j) => { srv.once('error', j); srv.listen(0, '127.0.0.1', r); });
+  return { base: `http://127.0.0.1:${srv.address().port}`, close: () => { srv.closeAllConnections(); srv.close(); } };
+}
+
+/** a tool page opened in `chrome` and waited on (window.__ready, 30 s): → the page, or null with its errors printed */
+export async function openTool(chrome, url, w, h) {
+  const errs = [], page = await chrome.openPage({ url, width: w, height: h, domains: ['Runtime'] });
+  chrome.on(m => { if (m.sessionId === page.sessionId && m.method === 'Runtime.exceptionThrown') errs.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text); });
+  let ok = false;
+  for (let i = 0; i < 300 && !ok && !errs.length; i++) { ok = await page.evaluate('!!window.__ready').catch(() => false); if (!ok) await sleep(100); }
+  if (!ok) { console.error(`${url}: not drawn ${errs.join(' | ').slice(0, 300)}`); await page.close(); return null; }
+  return page;
+}
 
 async function main() {
   for (const f of [path.join(MODEL, 'tiger.glb'), path.join(MODEL, 'tiger.json'), path.join(TURN, 'views.json')])
     if (!fs.existsSync(f)) { console.error(`missing ${path.relative(ROOT, f)}: run model.py, export.py and turn.py first`); process.exit(1); }
   const J = JSON.parse(fs.readFileSync(path.join(MODEL, 'tiger.json'), 'utf8'));
-  const srv = http.createServer((req, res) => {
-    const p = path.normalize(path.join(ROOT, decodeURIComponent(new URL(req.url, 'http://x').pathname)));
-    if (!ALLOWED.some(a => p.startsWith(a)) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); return res.end(); }
-    res.writeHead(200, { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream' }); fs.createReadStream(p).pipe(res);
-  });
-  await new Promise((r, j) => { srv.once('error', j); srv.listen(0, '127.0.0.1', r); });
-  const base = `http://127.0.0.1:${srv.address().port}`;
+  const srv = await serveFiles(ALLOWED), base = srv.base;
   const chrome = await launchChrome({ path: CHROME, prefix: 'tiger47-turn-', name: '47-tiger turntable' });
   let bad = 0;
-  const open = async (q, w, h) => {
-    const errs = [], page = await chrome.openPage({ url: `${base}/tools/blender/47-tiger/turntable.html?${q}`, width: w, height: h, domains: ['Runtime'] });
-    chrome.on(m => { if (m.sessionId === page.sessionId && m.method === 'Runtime.exceptionThrown') errs.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text); });
-    let ok = false;
-    for (let i = 0; i < 300 && !ok && !errs.length; i++) { ok = await page.evaluate('!!window.__ready').catch(() => false); if (!ok) await sleep(100); }
-    if (!ok) { console.error(`${q}: not drawn ${errs.join(' | ').slice(0, 300)}`); bad++; await page.close(); return null; }
-    return page;
-  };
+  const open = async (q, w, h) => { const page = await openTool(chrome, `${base}/tools/blender/47-tiger/turntable.html?${q}`, w, h); if (!page) bad++; return page; };
   const loads = [];
   try {
     const [W, H] = JSON.parse(fs.readFileSync(path.join(TURN, 'views.json'), 'utf8')).size;
@@ -135,7 +143,7 @@ async function main() {
       for (const [label, rs] of Object.entries(got)) if (rs.length)
         console.log(`median of ${rs.length} ${label} the tiger: p50 ${med(rs.map(x => x.p50)).toFixed(3)} ms, p95 ${med(rs.map(x => x.p95)).toFixed(3)} ms`);
     }
-  } finally { await chrome.close(); srv.closeAllConnections(); srv.close(); }
+  } finally { await chrome.close(); srv.close(); }
   process.exit(bad ? 1 : 0);
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) main().catch(e => { console.error(e.message); process.exit(1); });

@@ -1,0 +1,99 @@
+<!doctype html>
+<!-- 47 · stage 2b's leaves in three.js (#609): leaf_export.py's leaves.glb, loaded and warmed by 47-tiger-leaves-glb.mjs
+     as stage 4 will load it. A tool page, not the scene: driven by leaf_turntable.mjs (headless Chrome).
+       ?kind=<kind>&pose=<pose>   one leaf from leaf_turn.py's camera under its moon (leafviews.json), 240x320: pose rest,
+                    push, gust, droop or curl (the front size with that shape key at 1), or light (the deep size at rest)
+       ?view=gpu    the GPU time of a frame at 47's render size (1280x720) from 47's camera: every leaf of 47's layout at
+                    the density knob's most (layoutOf, visibleAt 1), the front size in layers 0-2 and the light one in
+                    3-4, each turned as leaves.py turns it and its keys mixed by its seed; the tiger at the drop place;
+                    the moon's 2048 shadow map, which the trunks, the tiger and the leaves cast and receive in #609's
+                    proposal. &leaves=0 without the leaves, &tiger=0 without the tiger, &shadow=0 without the map
+     window.__ready once drawn; window.__load: the loader's stats, the file's counts in three, and per node its triangles
+     and how far each key moves the tip (the point with the largest _STEM), a share of the leaf's length. -->
+<meta charset="utf-8">
+<title>47 leaves turntable</title>
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style>
+<script type="module">
+import * as T from '/experiments/vendor/three.module.js';
+import { loadTiger } from '/experiments/47-tiger-leaves-glb.mjs';
+import { CAM, CROSS, TIGER_Z, layoutOf, visibleAt } from '/experiments/47-tiger-leaves-math.mjs';
+
+const q = new URLSearchParams(location.search), GPU = q.get('view') === 'gpu';
+const KIND = q.get('kind') || 'banana', POSE = q.get('pose') || 'rest';
+const V = await fetch('/out/47-tiger/leafturn/leafviews.json').then(r => r.json());
+const [W, H] = GPU ? [1280, 720] : V.size;
+const R3 = new T.WebGLRenderer({ antialias: !GPU, preserveDrawingBuffer: !GPU, powerPreference: 'high-performance' });
+R3.setPixelRatio(1); R3.setSize(W, H); R3.outputColorSpace = T.SRGBColorSpace; R3.toneMapping = T.NoToneMapping;
+document.body.appendChild(R3.domElement);
+const scene = new T.Scene(); scene.background = new T.Color(0, 0, 0);
+const moon = new T.DirectionalLight(new T.Color().setRGB(...V.moon.colour), V.moon.energy);
+moon.position.set(...V.moon.dir.map(v => -10 * v)); moon.target.position.set(0, 0, 0); scene.add(moon, moon.target);
+const cam = GPU ? new T.PerspectiveCamera(CAM.FOV, W / H, 0.1, 100) : new T.PerspectiveCamera(V.fov, W / H, 0.05, 100);
+if (GPU) { cam.position.set(0, 0, CAM.Z); cam.lookAt(0, 0, 0); } else { cam.position.set(...V.eye); cam.lookAt(...V.look); }
+
+const LEAVES = !GPU || q.get('leaves') !== '0', TIGER = GPU && q.get('tiger') !== '0', SHADOW = GPU && q.get('shadow') !== '0';
+const t0 = performance.now();
+const got = LEAVES ? await loadTiger({ url: '/out/47-tiger/model/leaves.glb', renderer: R3, scene, camera: cam }) : null;
+const nodes = {};
+if (got) got.root.traverse(o => { if (o.isMesh) nodes[o.name] = o; });
+// per node: triangles, and each key's travel at the tip (glTF's morph targets are offsets from the rest)
+const tips = {};
+for (const [name, m] of Object.entries(nodes)) {
+  const g = m.geometry, stem = g.attributes._stem, tri = (g.index ? g.index.count : g.attributes.position.count) / 3;
+  let tip = 0; for (let i = 1; i < stem.count; i++) if (stem.getX(i) > stem.getX(tip)) tip = i;
+  const names = Object.keys(m.morphTargetDictionary || {}).sort((a, b) => m.morphTargetDictionary[a] - m.morphTargetDictionary[b]);
+  tips[name] = { triangles: tri, keys: Object.fromEntries(names.map((k, j) => { const a = g.morphAttributes.position[j]; return [k, +Math.hypot(a.getX(tip), a.getY(tip), a.getZ(tip)).toFixed(3)]; })) };
+}
+let tiger = null;
+if (TIGER) { tiger = await loadTiger({ url: '/out/47-tiger/model/tiger.glb', renderer: R3, scene, camera: cam }); tiger.root.position.set(-2.2, CROSS.GROUND, TIGER_Z.DROP); tiger.root.scale.setScalar(CROSS.SCALE); }
+window.__load = got ? { ...got.stats, counts: got.counts, tips, wallMs: performance.now() - t0 } : null;
+
+if (!GPU) {
+  // one leaf: the front size with one key, or the light size at rest
+  const want = POSE === 'light' ? `leaf_${KIND}_light` : `leaf_${KIND}`;
+  for (const [name, m] of Object.entries(nodes)) {
+    m.visible = name === want;
+    if (m.morphTargetInfluences) m.morphTargetInfluences.fill(0);
+    if (name === want && POSE !== 'rest' && POSE !== 'light') m.morphTargetInfluences[m.morphTargetDictionary[POSE]] = 1;
+  }
+  R3.render(scene, cam); window.__ready = true;
+} else {
+  if (SHADOW) {
+    R3.shadowMap.enabled = true; moon.castShadow = true; moon.shadow.mapSize.set(2048, 2048);
+    Object.assign(moon.shadow.camera, { left: -9, right: 9, top: 6, bottom: -6, near: 0.5, far: 30 }); moon.shadow.camera.updateProjectionMatrix();
+    moon.position.set(...V.moon.dir.map(v => -12 * v));
+  }
+  if (tiger) tiger.root.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = SHADOW; } });
+  if (got) {
+    for (const m of Object.values(nodes)) m.visible = false;
+    const KINDS = ['banana', 'fan', 'monstera', 'sword', 'fern', 'round'];
+    for (const leaf of layoutOf(1).filter(l => visibleAt(l, 1))) {
+      const src = nodes[`leaf_${KINDS[leaf.kind]}${leaf.layer <= 2 ? '' : '_light'}`];
+      const m = new T.Mesh(src.geometry, src.material); m.updateMorphTargets();
+      const turn = (((leaf.seed * 37) % 100) / 100 - 0.5) * 0.9, tilt = (((leaf.seed * 61) % 100) / 100 - 0.5) * 0.6;
+      m.position.set(leaf.x, leaf.y, leaf.z);
+      m.quaternion.setFromEuler(new T.Euler(tilt, turn, leaf.ang, 'ZXY'));   // leaves.py's leaf_matrix in three's axes
+      m.scale.setScalar(leaf.len);
+      m.morphTargetInfluences.forEach((_, j) => { m.morphTargetInfluences[j] = ((leaf.seed * (7 + 3 * j)) % 100) / 400; });
+      m.castShadow = m.receiveShadow = SHADOW; m.frustumCulled = true;
+      scene.add(m);
+    }
+    const field = scene.children.filter(o => o.isMesh && o.geometry.morphAttributes.position);
+    window.__load.field = { leaves: field.length, front: field.filter(o => o.geometry.index.count / 3 > 400).length,   // the light size is 400 at most
+      triangles: field.reduce((n, o) => n + o.geometry.index.count / 3, 0) };
+  }
+  const gl = R3.getContext(), ext = gl.getExtension('EXT_disjoint_timer_query_webgl2'), pend = [], ms = [];
+  window.__gpu = { ms, ext: !!ext };
+  const tick = () => {
+    for (const p of pend.slice()) if (gl.getQueryParameter(p, gl.QUERY_RESULT_AVAILABLE)) {
+      if (!gl.getParameter(ext.GPU_DISJOINT_EXT)) ms.push(gl.getQueryParameter(p, gl.QUERY_RESULT) / 1e6);
+      gl.deleteQuery(p); pend.splice(pend.indexOf(p), 1);
+    }
+    const qy = ext && gl.createQuery(); if (ext) gl.beginQuery(ext.TIME_ELAPSED_EXT, qy);
+    R3.render(scene, cam);
+    if (ext) { gl.endQuery(ext.TIME_ELAPSED_EXT); pend.push(qy); }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick); window.__ready = true;
+}
+</script>

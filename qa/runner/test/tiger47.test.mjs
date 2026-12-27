@@ -24,6 +24,8 @@ import { Scene, WebGLRenderer, PerspectiveCamera, MeshStandardMaterial, Texture,
 import { trackGL, compileGuard } from '../../../experiments/host/three-kit.js';
 import { GLTFLoader } from '../../../experiments/vendor/GLTFLoader.js';
 import { BUDGET } from '../../../tools/blender/47-tiger/turntable.mjs';
+import { LEAF_BUDGET } from '../../../tools/blender/47-tiger/leaf_turntable.mjs';
+
 const require = createRequire(import.meta.url);
 const RealClock = require('../../../experiments/clock.js');
 const RealAudioIn = require('../../../experiments/audio-in.js');
@@ -727,4 +729,23 @@ test('47 tiger glb (2a): tiger.json within the budget, when the file is in this 
   for (const t of J.textures) assert.ok(Math.max(...t.size) <= BUDGET.texturePx, t.name);
   assert.deepEqual(J.materials, ['tiger']); assert.deepEqual(J.emissiveFactor, [0.78, 0.78, 0.78]);
   assert.ok(J.attributes.includes('TANGENT'), 'tangents written: the normal map read in the space it was baked in (review 1)');
-  assert.equal(J.doubleSided, false, 'single-sided (the webgl-scene skill, 1a; review 1)');});
+  assert.equal(J.doubleSided, false, 'single-sided (the webgl-scene skill, 1a; review 1)');
+});
+
+// ---------------------------------------------------------------- stage 2b: the leaves as models (#609)
+test('47 tiger glb (2b): the budget the leaf turntable holds the leaves to (#609\'s proposal: two shells, four keys)', () => {
+  assert.deepEqual(LEAF_BUDGET, { front: 1500, deep: 400, keys: 4, texturePx: 2048, taskMs: 50, loadMs: 1000 });
+});
+const LEAVES_JSON = new URL('../../../out/47-tiger/model/leaves.json', import.meta.url);
+test('47 tiger glb (2b): leaves.json, one leaf of each kind in two sizes, within the budget, when the file is here', { skip: !fs.existsSync(LEAVES_JSON) && 'out/47-tiger/model/ is not here (the side branch holds it)' }, () => {
+  const J = JSON.parse(fs.readFileSync(LEAVES_JSON, 'utf8'));
+  const kinds = ['banana', 'fan', 'monstera', 'sword', 'fern', 'round'];
+  assert.deepEqual(J.nodes.slice().sort(), kinds.flatMap(k => [`leaf_${k}`, `leaf_${k}_light`]).sort());
+  for (const k of kinds) {
+    assert.ok(J.nodeTriangles[`leaf_${k}`] <= LEAF_BUDGET.front, k); assert.ok(J.nodeTriangles[`leaf_${k}_light`] <= LEAF_BUDGET.deep, `${k} light`);
+  }
+  assert.deepEqual(J.shapeKeys, ['curl', 'droop', 'gust', 'push']);
+  assert.ok(J.attributes.includes('_STEM'), 'how far each point is from the stem, for the tip\'s lag');
+  assert.deepEqual(J.materials, ['leaf']); assert.equal(J.doubleSided, false, 'single-sided (the webgl-scene skill, 1a)');
+  for (const t of J.textures) assert.ok(Math.max(...t.size) <= LEAF_BUDGET.texturePx, t.name);
+});
