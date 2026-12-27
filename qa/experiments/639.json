@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "id": "47-tiger-placeholder",
+  "page": "scene",
+  "note": "47's placeholder test (#609, the brief's 'Before stage 2'): plain shapes of the Blender jungle's budget in 47 behind ?placeholder= (experiments/47-tiger-placeholder.mjs): 246 leaves with four shape keys each (164,400 triangles), a skinned tiger (45,056, 48 bones), 8 trunks (90,112), one 2048 shadow map, a 2048x1152 backdrop texture: 299,570 triangles; 47's leaf cards hidden while it is on. What this file is for: the shared GPU rows (qa/check-shared.mjs) at 47's default URL (47 today, the baseline) and at ph-all and ph-noshadow, both knobEnd so their GPU rows only report (the user, 28 Dec). The value rows prove the parts were built (and that g1 builds none).",
+  "params": {
+    "s": "47-tiger-leaves",
+    "capture": "1",
+    "labels": "0",
+    "seed": "1",
+    "beatKnob": "1",
+    "densityKnob": "2",
+    "windKnob": "3",
+    "rainKnob": "4"
+  },
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 12,
+  "variants": [
+    {
+      "name": "g1",
+      "params": {}
+    },
+    {
+      "name": "ph-all",
+      "params": {
+        "placeholder": "all"
+      },
+      "knobEnd": true
+    },
+    {
+      "name": "ph-noshadow",
+      "params": {
+        "placeholder": "leaves,skin,set,backdrop"
+      },
+      "knobEnd": true
+    }
+  ],
+  "shared": {
+    "variants": [
+      "ph-all",
+      "ph-noshadow"
+    ]
+  },
+  "values": {
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
+    "compiled": "__qa.tiger && __qa.tiger.compiled ? 1 : 0",
+    "three": "__qa.tiger && __qa.tiger.three ? __qa.tiger.three : ''",
+    "phTriangles": "__qa.tiger && __qa.tiger.placeholder ? __qa.tiger.placeholder.triangles : -1",
+    "phParts": "__qa.tiger && __qa.tiger.placeholder ? __qa.tiger.placeholder.parts.length : -1"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.capture",
+      "equals": 1,
+      "name": "capture=1: the capture layout is on",
+      "variant": [
+        "g1",
+        "ph-all",
+        "ph-noshadow"
+      ]
+    },
+    {
+      "metric": "value.compiled",
+      "equals": 1,
+      "name": "three's programs compiled (compileAsync) and the scene drawn",
+      "variant": [
+        "g1",
+        "ph-all",
+        "ph-noshadow"
+      ]
+    },
+    {
+      "metric": "value.three",
+      "equals": "187",
+      "name": "three.js r187, the vendored copy",
+      "variant": [
+        "g1",
+        "ph-all",
+        "ph-noshadow"
+      ]
+    },
+    {
+      "metric": "value.phTriangles",
+      "equals": -1,
+      "name": "the switch off: no placeholder built",
+      "variant": [
+        "g1"
+      ]
+    },
+    {
+      "metric": "value.phTriangles",
+      "equals": 299570,
+      "name": "the placeholder built at the budget: 299,570 triangles",
+      "variant": [
+        "ph-all",
+        "ph-noshadow"
+      ]
+    },
+    {
+      "metric": "value.phParts",
+      "equals": 5,
+      "name": "all five parts (leaves, skin, set, shadow, backdrop)",
+      "variant": [
+        "ph-all"
+      ]
+    },
+    {
+      "metric": "value.phParts",
+      "equals": 4,
+      "name": "all but the shadow map",
+      "variant": [
+        "ph-noshadow"
+      ]
+    }
+  ],
+  "record": {
+    "stills": 1
+  }
+}
