@@ -71,6 +71,51 @@ Merged in #595 (24 Dec). The box-only click test that came with it fails on the 
    - with no beat, the leaves sway, the rain falls and a flank passes now and then, so the frame is never empty.
 
 
+## The Blender jungle, stage 2a: the tiger as a model (27 Dec, #609)
+
+The brief's "Stage 2" (docs/CELLULAR_VIZ_BRIEF_BLENDER_TIGER.md on #632): the tiger from eight sides, drawn by three.js beside Blender's render, with its own numbers against the budget. It is stage 1's tiger as the user accepted it (the eyes 1.5x, the brow spots raised), in one standing pose.
+
+- **Assumed:** the budgets proposed on #609 (5 ms p95 on the box for the real models, warm tasks of 50 ms at most); #649.
+- **Assumed:** 2a is the still model, standing in the drop's pose with every paw down. The rig, the face's shape keys, the mouth's inside, the whiskers and the eyes' wet clear coat come in stage 3, with the movement.
+- **The factory** (tools/blender/47-tiger/, Blender 5.3.1 headless):
+  - `model.py` builds tiger.py's body in that pose, with stripes.py's coat: the detail, 255,288 triangles.
+  - It makes a light copy by Blender's collapse decimation, about 44,000 triangles. The head and the tufts keep more of theirs: the first decimation left the muzzle in flat facets and the belly tufts as spikes thinner than the brief's 0.03 units.
+  - It unwraps the light copy, shrinking the tufts' islands so the body gets the map, and bakes two maps from the detail. The colour map is the coat's painted colour darkened in its folds; the normal map holds the detail's surface and the fur bump.
+  - The fold shade in the bake sees the detail alone. Without that, the light copy darkened every fold, and the orange share came out a third under Blender's render.
+  - `export.py` writes tiger.glb and tiger.json. Base colour and emission come from the colour map, the emission at 0.78 as stage 1's coat.
+  - `turn.py` renders the eight sides and writes the cameras and the moon to views.json.
+  - `node tools/blender/47-tiger/turntable.mjs [--gpu]` draws the file in three.js from the same cameras, makes the sheets and prints every number below.
+- **The loader** (`experiments/47-tiger-leaves-glb.mjs`, stage 4's module, not imported by the scene yet):
+  - It fetches and parses the file, then warms it one step a task as #639 warms the placeholder: add, each texture's upload, compile, one hidden frame.
+  - A load the caller has left is dropped at every step.
+- **The file lives on the side branch**, as the brief keeps stage 2's files off main: [tiger.glb and tiger.json](https://github.com/borboss366/cellular-viz/blob/mac/blender-tiger-stills/models/47-tiger-s2a/).
+
+Each row: Blender with stage 1's coat (the accepted look), the baked file in Blender, the file in three.js. Sides 0 to 3: the near side (the room's view), then round past the front:
+
+![sides 0-3](https://github.com/borboss366/cellular-viz/blob/mac/blender-tiger-stills/strips/47-tiger-s2a-sides-0-3.png?raw=true)
+
+Sides 4 to 7: the far side, the back:
+
+![sides 4-7](https://github.com/borboss366/cellular-viz/blob/mac/blender-tiger-stills/strips/47-tiger-s2a-sides-4-7.png?raw=true)
+
+**Its numbers** (turntable.mjs, 27 Dec):
+
+| | The tiger | The budget |
+|---|---|---|
+| Triangles | 43,876 | 45,000 |
+| Bones | 0 (the rig is stage 3) | 48 |
+| Textures | colour 2048 px (1,074 KB JPEG), normal 1024 px (220 KB) | 2048 px at most |
+| tiger.glb | 2.52 MB | 5 MB |
+| Load | fetch and parse 21 ms; warm 5 tasks, the longest 25.8-28.1 ms (the colour map's upload), 65 ms in all | each task 50 ms at most |
+| GPU, this Mac, 1280x720 from 47's camera at the drop place | p50 0.496 / p95 0.609 ms with it, 0.182 / 0.203 without | 5 ms p95 on the box for the real models (the box cannot time the file until stage 4 brings it to main) |
+
+- three.js against the baked file in Blender: 1,927 to 4,366 pixels of 256,000 differ by more than 24 of 255 per side.
+- The bake against the accepted look: 1,570 to 3,578 pixels.
+- The tiger's orange share, Blender / baked / three.js:
+  - near side 8.88 / 8.78 / 8.67 %
+  - front 5.35 / 5.32 / 5.24 %
+  - back 4.86 / 4.80 / 4.74 %
+
 ## His rulings
 
 - 24 Dec, the plan: build; the look loop's first round on the tiger's outline (ears in profile, a longer and heavier head, a flatter front face, a softer tail tip, a wrist flick).
