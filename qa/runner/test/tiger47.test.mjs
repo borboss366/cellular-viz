@@ -18,6 +18,10 @@ import { createScene, MACROS, TRIGGERS, CONTROLS, DETAIL, HOST } from '../../../
 import * as S41 from '../../../experiments/41-antelope-run.mjs';
 import { bootHost, checkAdapter, ADAPTERS } from '../../../experiments/scene-host.js';
 import { checkControls } from '../../../experiments/host/map.js';
+import { loadTiger, freeTiger, countsOf, texturesOf } from '../../../experiments/47-tiger-leaves-glb.mjs';
+import { Scene, WebGLRenderer, PerspectiveCamera, MeshStandardMaterial, Texture } from '../../../experiments/vendor/three.module.js';
+import { trackGL } from '../../../experiments/host/three-kit.js';
+import { BUDGET } from '../../../tools/blender/47-tiger/turntable.mjs';
 
 const require = createRequire(import.meta.url);
 const RealClock = require('../../../experiments/clock.js');
@@ -471,4 +475,69 @@ test('47 host: scene.html?s=47-tiger-leaves starts through bootHost with its own
   assert.equal(h.win.__qa.tiger.part, 1); assert.ok(h.win.__qa.tiger.heroX !== null, 'the held look shows the tiger');
   assert.equal(h.win.__qa.tiger.sway, 0); assert.equal(h.win.__qa.beat.g, 0);
   h.host.dispose();
+});
+
+// ---------------------------------------------------------------- stage 2a: the tiger's loader (#609)
+// 47-tiger-leaves-glb.mjs is stage 4's module; 2a puts in the tiger's loader (the turntable uses it, the scene not yet).
+// A small binary glTF (one triangle, one material, no image: node cannot decode one) stands in for export.py's tiger.glb
+// a binary glTF as export.py writes one: a JSON chunk and a BIN chunk (a data: URI would go through three's FileLoader,
+// which needs the browser's ProgressEvent)
+const GLB = () => {
+  const bin = Buffer.concat([Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer), Buffer.from(new Uint16Array([0, 1, 2, 0]).buffer)]);
+  const json = Buffer.from(JSON.stringify({
+    asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ name: 'tiger', mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1, material: 0 }] }],
+    materials: [{ name: 'tiger', pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 0.75 }, emissiveFactor: [0.78, 0.78, 0.78] }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] }, { bufferView: 1, componentType: 5123, count: 3, type: 'SCALAR' }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 36 }, { buffer: 0, byteOffset: 36, byteLength: 6 }],
+    buffers: [{ byteLength: bin.length }] }));
+  const pad = (b, c) => Buffer.concat([b, Buffer.alloc((4 - b.length % 4) % 4, c)]);
+  const J = pad(json, 0x20), B = pad(bin, 0);
+  const head = Buffer.alloc(12), jh = Buffer.alloc(8), bh = Buffer.alloc(8);
+  head.writeUInt32LE(0x46546c67, 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(12 + 8 + J.length + 8 + B.length, 8);
+  jh.writeUInt32LE(J.length, 0); jh.writeUInt32LE(0x4e4f534a, 4); bh.writeUInt32LE(B.length, 0); bh.writeUInt32LE(0x004e4942, 4);
+  const all = Buffer.concat([head, jh, J, bh, B]);
+  return all.buffer.slice(all.byteOffset, all.byteOffset + all.length);
+};
+function glbStage() {
+  const F = fakeGL([640, 400]), tracked = trackGL(F.gl);
+  const renderer = new WebGLRenderer({ canvas: F.canvas, context: F.gl }), scene = new Scene(), camera = new PerspectiveCamera(30, 1.6, 0.05, 100);
+  return { ...F, tracked, renderer, scene, camera, base: { url: '/t/tiger.glb', renderer, scene, camera, fetchBytes: async () => GLB() } };
+}
+test('47 tiger glb (2a): loaded, then warmed one step a task (add, the uploads, compile, hidden frame); counted in three; freed to nothing', async () => {
+  const S2 = glbStage(); const seen = [];
+  const got = await quiet(() => loadTiger({ ...S2.base, task: name => { seen.push(name); return new Promise(r => setTimeout(r, 0)); } }));
+  assert.deepEqual(got.stats.steps, ['add', 'compile', 'hidden frame'], 'no texture in the stand-in: no upload step');
+  assert.deepEqual(seen, got.stats.steps, 'each step its own task');
+  assert.equal(got.stats.stepMs.length, 3); assert.ok(got.stats.longestMs >= 0 && got.stats.ms >= got.stats.loadMs);
+  assert.ok(got.root.visible && got.root.parent === S2.scene, 'shown, in the caller\'s scene');
+  assert.deepEqual({ ...got.counts, textures: got.counts.textures.length }, { triangles: 1, vertices: 3, meshes: 1, bones: 0, materials: 1, textures: 0 });
+  freeTiger(got.root); assert.equal(S2.scene.children.length, 0);
+  S2.renderer.dispose(); S2.tracked.release(); assert.equal(S2.live.size, 0, 'every GL object freed');
+});
+test('47 tiger glb (2a): a load the caller has left is dropped at every step and leaves nothing in the scene', async () => {
+  for (const cut of [0, 1, 2, 'fetch']) {   // the stand-in's three tasks (add, compile, hidden frame), and the fetch
+    const S2 = glbStage(); let n = 0, left = false;
+    const got = await quiet(() => loadTiger({ ...S2.base, stale: () => left, task: () => { if (n++ === cut) left = true; return new Promise(r => setTimeout(r, 0)); },
+      fetchBytes: async () => { if (cut === 'fetch') left = true; return GLB(); } }));
+    assert.equal(got, null, `left at step ${cut}`); assert.equal(S2.scene.children.length, 0, `nothing left in the scene (step ${cut})`);
+    S2.renderer.dispose(); S2.tracked.release();
+  }
+});
+test('47 tiger glb (2a): the map slots it uploads; the budget the turntable holds the file to (the brief, as proposed on #609)', () => {
+  const t1 = new Texture(), t2 = new Texture(), m = new MeshStandardMaterial({ map: t1, emissiveMap: t1, normalMap: t2 });
+  assert.deepEqual(texturesOf(m), [t1, t1, t2]);
+  assert.deepEqual(BUDGET, { triangles: 45000, bones: 48, texturePx: 2048, fileBytes: 5 * 1024 * 1024, taskMs: 50 });
+  const GLBSRC = read('47-tiger-leaves-glb.mjs');
+  assert.deepEqual([...GLBSRC.matchAll(/from '([^']+)'/g)].map(x => x[1]).sort(), ['./host/three-kit.js', './vendor/GLTFLoader.js']);
+  assert.ok(!/Math\.random\(|Date\.now\(/.test(GLBSRC));
+  assert.ok(!/47-tiger-leaves-glb/.test(SCENE), 'the scene does not import it yet (stage 4): its frozen record is unchanged');
+});
+// the file itself lives on the side branch (the brief: the files of stages 2 and 3 are not on main): checked when it is here
+const SIDE = new URL('../../../out/47-tiger/model/tiger.json', import.meta.url);
+test('47 tiger glb (2a): tiger.json within the budget, when the file is in this checkout', { skip: !fs.existsSync(SIDE) && 'out/47-tiger/model/ is not here (the side branch holds it)' }, () => {
+  const J = JSON.parse(fs.readFileSync(SIDE, 'utf8'));
+  assert.ok(J.triangles <= BUDGET.triangles && J.bones <= BUDGET.bones && J.bytes <= BUDGET.fileBytes, JSON.stringify({ t: J.triangles, b: J.bones, bytes: J.bytes }));
+  for (const t of J.textures) assert.ok(Math.max(...t.size) <= BUDGET.texturePx, t.name);
+  assert.deepEqual(J.materials, ['tiger']); assert.deepEqual(J.emissiveFactor, [0.78, 0.78, 0.78]);
 });

@@ -1,0 +1,60 @@
+<!doctype html>
+<!-- 47 · stage 2a's tiger in three.js (#609): the file export.py wrote, loaded and warmed by 47-tiger-leaves-glb.mjs as
+     stage 4 will load it, drawn from turn.py's eight cameras under its moon (views.json). A tool page, not the scene:
+     driven by turntable.mjs (headless Chrome), never served on the stage.
+       ?view=0..7   one of the eight sides, 640x400, as turn.py renders them
+       ?view=gpu    the GPU time of a frame with the tiger at 47's drop place, from 47's camera, 1280x720 (47's render
+                    scale 0.5 of the box's 2560x1440); ?tiger=0 the same frame without it (what the clear costs)
+     window.__ready once drawn; window.__load: the loader's stats and the file's counts in three. -->
+<meta charset="utf-8">
+<title>47 tiger turntable</title>
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style>
+<script type="module">
+import * as T from '/experiments/vendor/three.module.js';
+import { loadTiger } from '/experiments/47-tiger-leaves-glb.mjs';
+import { CAM, CROSS, TIGER_Z } from '/experiments/47-tiger-leaves-math.mjs';
+
+const q = new URLSearchParams(location.search), VIEW = q.get('view') || '0', GPU = VIEW === 'gpu', TIGER = q.get('tiger') !== '0';
+const V = await fetch('/out/47-tiger/turn/views.json').then(r => r.json());
+const [W, H] = GPU ? [1280, 720] : V.size;
+const R3 = new T.WebGLRenderer({ antialias: !GPU, preserveDrawingBuffer: !GPU, powerPreference: 'high-performance' });
+R3.setPixelRatio(1); R3.setSize(W, H); R3.outputColorSpace = T.SRGBColorSpace; R3.toneMapping = T.NoToneMapping;   // Blender's Standard view: no film curve
+document.body.appendChild(R3.domElement);
+const scene = new T.Scene(); scene.background = new T.Color(0, 0, 0);
+// turn.py's moon: Blender's linear colour and its strength (W/m2: three's directional intensity is the same irradiance)
+const moon = new T.DirectionalLight(new T.Color().setRGB(...V.moon.colour), V.moon.energy);
+moon.position.set(...V.moon.dir.map(v => -v)); moon.target.position.set(0, 0, 0); scene.add(moon, moon.target);
+
+let cam;
+if (GPU) {
+  cam = new T.PerspectiveCamera(CAM.FOV, W / H, 0.1, 100); cam.position.set(0, 0, CAM.Z); cam.lookAt(0, 0, 0);
+} else {
+  const v = V.views[+VIEW];
+  cam = new T.PerspectiveCamera(V.fov, W / H, 0.05, 100); cam.position.set(...v.eye); cam.lookAt(...v.look);
+}
+const t0 = performance.now();
+let got = null;
+if (TIGER) {
+  got = await loadTiger({ url: '/out/47-tiger/model/tiger.glb', renderer: R3, scene, camera: cam });
+  if (GPU) { got.root.position.set(-2.2, CROSS.GROUND, TIGER_Z.DROP); got.root.scale.setScalar(CROSS.SCALE); }
+}
+window.__load = got ? { ...got.stats, counts: got.counts, wallMs: performance.now() - t0 } : null;
+
+if (!GPU) { R3.render(scene, cam); window.__ready = true; }
+else {
+  // EXT_disjoint_timer_query_webgl2 round each frame's draw, as 47-tiger-leaves-check.mjs --gpu
+  const gl = R3.getContext(), ext = gl.getExtension('EXT_disjoint_timer_query_webgl2'), pend = [], ms = [];
+  window.__gpu = { ms, ext: !!ext };
+  const tick = () => {
+    for (const p of pend.slice()) if (gl.getQueryParameter(p, gl.QUERY_RESULT_AVAILABLE)) {
+      if (!gl.getParameter(ext.GPU_DISJOINT_EXT)) ms.push(gl.getQueryParameter(p, gl.QUERY_RESULT) / 1e6);
+      gl.deleteQuery(p); pend.splice(pend.indexOf(p), 1);
+    }
+    const qy = ext && gl.createQuery(); if (ext) gl.beginQuery(ext.TIME_ELAPSED_EXT, qy);
+    R3.render(scene, cam);
+    if (ext) { gl.endQuery(ext.TIME_ELAPSED_EXT); pend.push(qy); }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick); window.__ready = true;
+}
+</script>

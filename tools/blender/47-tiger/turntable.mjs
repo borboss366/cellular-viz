@@ -1,0 +1,115 @@
+#!/usr/bin/env node
+// tools/blender/47-tiger/turntable.mjs: stage 2a's tiger in three.js beside Blender (#609, the brief's "Stage 2": each
+// model from eight sides, with its own numbers against the budget). After model.py, export.py and turn.py:
+//   node tools/blender/47-tiger/turntable.mjs [--gpu] [--rounds 3] [--chrome <path>]
+// Serves this checkout's experiments/, this folder and out/47-tiger/{model,turn}/ on a free 127.0.0.1 port (never the
+// show's), opens turntable.html in a headless Chrome of its own (tools/headless-lib.mjs, closed on every exit path):
+//   out/47-tiger/turn/three-<k>.png   the file drawn by three.js from turn.py's camera k (0..7), under its moon
+//   out/47-tiger/turn/sheet-a.png, sheet-b.png   sides 0-3 and 4-7: one row a side, Blender (the accepted look),
+//                                    Blender with the baked maps (the file, in Blender), three.js (the file)
+// It prints, all from the files and the pages (nothing typed in):
+//   the file: tiger.json's counts, and three's own count of the loaded file beside them (they must agree)
+//   the budget (the brief's Budgets, as proposed on #609, assumed: #649): triangles <= 45,000, bones <= 48, textures
+//   <= 2048 px, tiger.glb <= 5 MB, every warm task <= 50 ms (the longest of the eight loads)
+//   the load: fetch and parse, then the warm's tasks (the longest, the total), as 47-tiger-leaves-glb.mjs reports them
+//   per side, the share of the frame in the tiger's orange (r > 150, 70 < g < 170, b < 90: 47's check's rule) for the
+//   three renders, and how many pixels differ between Blender's two (the bake's loss) and between the baked one and
+//   three.js (the renderer's), by the max channel difference > 24 of 255
+//   --gpu: the GPU time of a frame at 47's render size (1280x720) from 47's camera, with the tiger at the drop place and
+//   without it, each round 4 s warm-up then 10 s timed, --rounds rounds; the medians of p50 and p95. This Mac's timer
+//   reads differently from the box's (42 Cake: about 4.3 ms here, 3.2 there): read the difference, not the number.
+// Exit 1 when a page fails, the counts disagree or the budget is broken. Needs ffmpeg.
+import fs from 'node:fs';
+import path from 'node:path';
+import http from 'node:http';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { DEFAULT_CHROME, launchChrome } from '../../headless-lib.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(HERE, '../../..');
+const MODEL = path.join(ROOT, 'out/47-tiger/model'), TURN = path.join(ROOT, 'out/47-tiger/turn');
+const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
+const CHROME = opt('--chrome', DEFAULT_CHROME), GPU = args.includes('--gpu'), ROUNDS = Math.max(1, +opt('--rounds', '3') || 3);
+export const BUDGET = { triangles: 45000, bones: 48, texturePx: 2048, fileBytes: 5 * 1024 * 1024, taskMs: 50 };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.glb': 'model/gltf-binary' };
+const ALLOWED = [path.join(ROOT, 'experiments') + path.sep, HERE + path.sep, MODEL + path.sep, TURN + path.sep];
+
+const rgb = png => execFileSync('ffmpeg', ['-v', 'error', '-i', png, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 64 << 20 });
+const orange = b => { let n = 0; for (let i = 0; i < b.length; i += 3) if (b[i] > 150 && b[i + 1] > 70 && b[i + 1] < 170 && b[i + 2] < 90) n++; return n / (b.length / 3); };
+const differ = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 3) if (Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])) > 24) n++; return n; };
+const med = a => a.slice().sort((x, y) => x - y)[a.length >> 1];
+
+async function main() {
+  for (const f of [path.join(MODEL, 'tiger.glb'), path.join(MODEL, 'tiger.json'), path.join(TURN, 'views.json')])
+    if (!fs.existsSync(f)) { console.error(`missing ${path.relative(ROOT, f)}: run model.py, export.py and turn.py first`); process.exit(1); }
+  const J = JSON.parse(fs.readFileSync(path.join(MODEL, 'tiger.json'), 'utf8'));
+  const srv = http.createServer((req, res) => {
+    const p = path.normalize(path.join(ROOT, decodeURIComponent(new URL(req.url, 'http://x').pathname)));
+    if (!ALLOWED.some(a => p.startsWith(a)) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream' }); fs.createReadStream(p).pipe(res);
+  });
+  await new Promise((r, j) => { srv.once('error', j); srv.listen(0, '127.0.0.1', r); });
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const chrome = await launchChrome({ path: CHROME, prefix: 'tiger47-turn-', name: '47-tiger turntable' });
+  let bad = 0;
+  const open = async (q, w, h) => {
+    const errs = [], page = await chrome.openPage({ url: `${base}/tools/blender/47-tiger/turntable.html?${q}`, width: w, height: h, domains: ['Runtime'] });
+    chrome.on(m => { if (m.sessionId === page.sessionId && m.method === 'Runtime.exceptionThrown') errs.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text); });
+    let ok = false;
+    for (let i = 0; i < 300 && !ok && !errs.length; i++) { ok = await page.evaluate('!!window.__ready').catch(() => false); if (!ok) await sleep(100); }
+    if (!ok) { console.error(`${q}: not drawn ${errs.join(' | ').slice(0, 300)}`); bad++; await page.close(); return null; }
+    return page;
+  };
+  const loads = [];
+  try {
+    const [W, H] = JSON.parse(fs.readFileSync(path.join(TURN, 'views.json'), 'utf8')).size;
+    for (let k = 0; k < 8; k++) {
+      const page = await open(`view=${k}`, W, H); if (!page) continue;
+      loads.push(await page.evaluate('window.__load'));
+      const { data } = await chrome.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: W, height: H, scale: 1 } }, page.sessionId);
+      fs.writeFileSync(path.join(TURN, `three-${k}.png`), Buffer.from(data, 'base64'));
+      await page.close();
+    }
+    // the file: tiger.json beside three's own count
+    const c = loads[0] && loads[0].counts;
+    console.log(`file: tiger.glb ${(J.bytes / 1048576).toFixed(2)} MB (images ${(J.byteParts.images / 1048576).toFixed(2)}, meshes ${(J.byteParts.meshes / 1048576).toFixed(2)}), ${J.triangles} triangles, ${J.vertices} vertices, ${J.bones} bones, ${J.shapeKeys.length} shape keys, textures ${J.textures.map(t => `${t.name} ${t.size.join('x')} ${(t.bytes / 1024).toFixed(0)} KB`).join(', ')}; emission ${J.emissiveFactor[0]}`);
+    if (c) {
+      console.log(`three: ${c.triangles} triangles, ${c.vertices} vertices, ${c.meshes} mesh, ${c.materials} material, ${c.bones} bones, textures ${c.textures.map(t => `${t.name} ${t.size && t.size.join('x')}`).join(', ')}`);
+      if (c.triangles !== J.triangles || c.vertices !== J.vertices || c.textures.length !== J.textures.length) { console.error('three and tiger.json disagree'); bad++; }
+    }
+    const longest = Math.max(...loads.map(l => l.longestMs)), maxPx = Math.max(...J.textures.map(t => Math.max(...t.size)));
+    const rows = [['triangles', J.triangles, BUDGET.triangles], ['bones', J.bones, BUDGET.bones], ['texture px', maxPx, BUDGET.texturePx],
+      ['tiger.glb MB', +(J.bytes / 1048576).toFixed(2), BUDGET.fileBytes / 1048576], ['longest warm task ms', +longest.toFixed(1), BUDGET.taskMs]];
+    for (const [k, v, lim] of rows) { const ok = v <= lim; if (!ok) bad++; console.log(`budget ${ok ? 'ok  ' : 'OVER'} ${k}: ${v} (limit ${lim})`); }
+    console.log(`load (8 pages): fetch and parse ${med(loads.map(l => l.loadMs)).toFixed(0)} ms (median), warm ${loads[0].tasks} tasks [${loads[0].steps.map((n, i) => `${n} ${med(loads.map(l => l.stepMs[i])).toFixed(1)}`).join(', ')} ms, medians], longest task ${Math.min(...loads.map(l => l.longestMs)).toFixed(1)}-${longest.toFixed(1)} ms, all ${med(loads.map(l => l.ms)).toFixed(0)} ms (median)`);
+    for (let k = 0; k < 8; k++) {
+      const f = w => path.join(TURN, `${w}-${k}.png`);
+      if (![f('blender'), f('baked'), f('three')].every(fs.existsSync)) continue;
+      const [b, d, t] = ['blender', 'baked', 'three'].map(w => rgb(f(w)));
+      console.log(`side ${k}: orange blender ${(100 * orange(b)).toFixed(2)} %, baked ${(100 * orange(d)).toFixed(2)} %, three ${(100 * orange(t)).toFixed(2)} % · pixels differ blender/baked ${differ(b, d)}, baked/three ${differ(d, t)} (of ${b.length / 3})`);
+    }
+    for (const [name, ks] of [['sheet-a', [0, 1, 2, 3]], ['sheet-b', [4, 5, 6, 7]]]) {
+      const ins = ks.flatMap(k => ['blender', 'baked', 'three'].map(w => path.join(TURN, `${w}-${k}.png`)));
+      if (!ins.every(fs.existsSync)) continue;
+      const lay = ks.map((_, r) => `[${3 * r}][${3 * r + 1}][${3 * r + 2}]hstack=inputs=3[r${r}]`).join(';') + ';' + ks.map((_, r) => `[r${r}]`).join('') + `vstack=inputs=${ks.length}`;
+      execFileSync('ffmpeg', ['-v', 'error', '-y', ...ins.flatMap(i => ['-i', i]), '-filter_complex', lay, path.join(TURN, `${name}.png`)]);
+    }
+    console.log(`sheets: ${path.relative(ROOT, TURN)}/sheet-a.png (sides 0-3), sheet-b.png (4-7); columns Blender, baked in Blender, three.js`);
+    if (GPU) {
+      const got = { with: [], without: [] };
+      for (let r = 1; r <= ROUNDS; r++) for (const [label, q] of [['with', 'view=gpu'], ['without', 'view=gpu&tiger=0']]) {
+        const page = await open(q, 1280, 720); if (!page) continue;
+        await sleep(4000); const n0 = await page.evaluate('window.__gpu.ms.length'); await sleep(10000);
+        const res = await page.evaluate(`(() => { const g = window.__gpu; if (!g.ext) return null; const m = g.ms.slice(${n0}).sort((a, b) => a - b); return { n: m.length, p50: m[m.length >> 1], p95: m[Math.floor(m.length * 0.95)] }; })()`);
+        await page.close();
+        if (!res || !res.n) { console.log('gpu: no timer query on this GPU'); bad++; continue; }
+        got[label].push(res); console.log(`round ${r} ${label} the tiger: p50 ${res.p50.toFixed(3)} ms, p95 ${res.p95.toFixed(3)} ms (${res.n} frames)`);
+      }
+      for (const [label, rs] of Object.entries(got)) if (rs.length)
+        console.log(`median of ${rs.length} ${label} the tiger: p50 ${med(rs.map(x => x.p50)).toFixed(3)} ms, p95 ${med(rs.map(x => x.p95)).toFixed(3)} ms`);
+    }
+  } finally { await chrome.close(); srv.closeAllConnections(); srv.close(); }
+  process.exit(bad ? 1 : 0);
+}
+if (process.argv[1] === fileURLToPath(import.meta.url)) main();
