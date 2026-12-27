@@ -133,8 +133,48 @@ const OTHER_TRACKERS = ['13-flow-lab-set.mjs'];
 const KIT = 'host/three-kit.js', THREE = 'vendor/three.module.js';
 // the modules a source imports, as paths under experiments/ (static import or export ... from, a bare import, a dynamic
 // import of a string): an import statement, so a comment or a string that names the file does not count
-function importsOf(rel, src) {
-  const out = new Set(), dir = path.posix.dirname(rel);
+// the source with its // and /* */ comments blanked (a block comment keeps its newlines), its strings, templates and
+// regex literals kept as they are: a // in a URL or in a shader's text is not a comment. A / starts a regex where an
+// expression may start (after an operator, a bracket or a keyword); good enough for the scenes' own sources
+function stripComments(src) {
+  let out = '', i = 0, last = '';
+  const kw = /(?:^|[^\w$])(?:return|typeof|case|do|else|in|of|new|delete|void|throw|yield|await)$/;
+  const quoted = q => { const s = i++; while (i < src.length && src[i] !== q) { if (src[i] === '\\') i++; i++; } i++; out += src.slice(s, i); };
+  const template = () => {
+    out += src[i++];
+    while (i < src.length && src[i] !== '`') {
+      if (src[i] === '\\') { out += src.slice(i, i + 2); i += 2; }
+      else if (src[i] === '$' && src[i + 1] === '{') { out += '${'; i += 2; code('}'); out += src[i++] || ''; }
+      else out += src[i++];
+    }
+    out += src[i++] || '';
+  };
+  const regex = () => {
+    const s = i++; let cls = false;
+    while (i < src.length && src[i] !== '\n' && (cls || src[i] !== '/')) { if (src[i] === '\\') i++; else if (src[i] === '[') cls = true; else if (src[i] === ']') cls = false; i++; }
+    i++; while (/[a-z]/.test(src[i] || '')) i++;
+    out += src.slice(s, i);
+  };
+  function code(close) {
+    let depth = 0;
+    while (i < src.length) {
+      const c = src[i], d = src[i + 1];
+      if (close && c === close && depth === 0) return;
+      if (c === '/' && d === '/') { while (i < src.length && src[i] !== '\n') i++; out += ' '; continue; }
+      if (c === '/' && d === '*') { const e = src.indexOf('*/', i + 2), end = e < 0 ? src.length : e + 2; out += src.slice(i, end).replace(/[^\n]/g, ' '); i = end; continue; }
+      if (c === '"' || c === "'") { quoted(c); last = 'x'; continue; }
+      if (c === '`') { template(); last = 'x'; continue; }
+      if (c === '/' && (!last || /[(,=:[!&|?{};+\-*%<>~^]/.test(last) || kw.test(out.trimEnd()))) { regex(); last = 'x'; continue; }
+      if (c === '{') depth++; else if (c === '}') depth--;
+      if (!/\s/.test(c)) last = c;
+      out += c; i++;
+    }
+  }
+  code(null);
+  return out;
+}
+function importsOf(rel, text) {
+  const out = new Set(), dir = path.posix.dirname(rel), src = stripComments(text);
   for (const m of src.matchAll(/(?:^|[\s;])(?:import|export)\s*(?:[\w*{}\s,$]+?\s*from\s*)?['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]\s*\)/gm)) {
     const spec = m[1] || m[2];
     if (spec.startsWith('.')) out.add(path.posix.normalize(path.posix.join(dir, spec)));
@@ -175,6 +215,12 @@ test('kit check: a scene with its own trackGL, or one that imports three but not
   assert.deepEqual(kitCheck({ [KIT]: kit, '93-late.mjs': "const T = await import('./vendor/three.module.js');" }).wrong, ['93-late.mjs: imports three, not the kit'], 'a dynamic import counts');
   assert.deepEqual(kitCheck({ [KIT]: kit, 'sub/94.mjs': "import * as T from '../vendor/three.module.js';\nimport { trackGL } from '../host/three-kit.js';" }), { three: ['sub/94.mjs'], wrong: [] }, 'paths resolved from the file');
   assert.deepEqual(kitCheck({ [KIT]: kit, '95-named.mjs': "// three.js r187, vendored as vendor/three.module.js\nconst f = 'three.module.js';" }), { three: [], wrong: [] }, 'naming the file is not importing it');
+  // comments are not code (review 2): a kit import commented out does not count, nor a three import, and a comment in a
+  // multi-line import does not hide it; a // inside a string (a URL, a shader's own comment) is not a comment
+  assert.deepEqual(kitCheck({ [KIT]: kit, '96-off.mjs': "import { Scene } from './vendor/three.module.js';\n// import { trackGL } from './host/three-kit.js';" }).wrong, ['96-off.mjs: imports three, not the kit'], 'a kit import commented out');
+  assert.deepEqual(kitCheck({ [KIT]: kit, '97-old.mjs': "/* import { Scene } from './vendor/three.module.js'; */\nconst u = 'http://x/y'; // a note" }), { three: [], wrong: [] }, 'a three import commented out');
+  assert.deepEqual(kitCheck({ [KIT]: kit, '98-multi.mjs': "import {\n  Scene, // the stage\n  Mesh, /* a quad */\n} from './vendor/three.module.js';" }).wrong, ['98-multi.mjs: imports three, not the kit'], 'a comment inside a multi-line import');
+  assert.deepEqual(kitCheck({ [KIT]: kit, '99-str.mjs': "const FS = `// a shader's comment\nvoid main() {}`, u = 'http://h/a.js', re = /['\"`]\\/\\//;\nimport { Scene } from './vendor/three.module.js';\nimport { trackGL } from './host/three-kit.js';" }), { three: ['99-str.mjs'], wrong: [] }, 'a // inside a string, a template or a regex is not a comment');
 });
 test('kit: `function trackGL` is written only in the kit; every file that imports three uses it; the skill points at the kit', () => {
   const files = experimentsTree(), { three, wrong } = kitCheck(files);
