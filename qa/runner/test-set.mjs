@@ -23,6 +23,10 @@
 //       docs/scenes/NN-name.md                         its brief and page
 //       tools/blender/NN-*.py                          the Blender scripts that made its files
 //       tools/blender/NN-<name>/<file>                 or a folder of them (44's, 47's), one level, text files only
+//     and its files in experiments/assets/ and tools/blender/ are within the sizes (docs/BLENDER_FILES.md, the user
+//     28 Dec): at most SIZE.FILE a file and SIZE.SCENE all together, read from the tested commit in git (ls-tree),
+//     never from an asset's .json; a size that cannot be read refuses. Over them, the user decides. The same check on
+//     a PR number, for a merge by the head: node qa/runner/test-set.mjs check-size <PR>
 //     The catalogue of scenes (experiments/scenes.json) is not in git since #555: it is made where it is needed, so a
 //     scene PR never touches it, and a PR that adds or changes it is not a scene PR
 // So it never touches set.json, test-set.json, a file that exists (shared code, the conductor, the clock, slot/set,
@@ -45,6 +49,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { spawnSync } from 'node:child_process';
 
 const require = createRequire(import.meta.url);
 export const DAYS = 7;
@@ -87,7 +92,43 @@ export const sceneKey = s => (s && s.page === HOST_PAGE && s.query && typeof s.q
 // the scene host's own name rule (experiments/host/options.js SCENE_NAME): NN-name, lower case, no path
 const HOST_NAME = /^\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-export function classify({ pr, files, set, qaJson, validate }) {
+// the sizes (docs/BLENDER_FILES.md, #638: "6 MB a file and 12 MB a scene"); MB read as 10^6 bytes, the stricter way
+export const SIZE = { FILE: 6e6, SCENE: 12e6 };
+const SIZED = p => p.startsWith('experiments/assets/') || p.startsWith('tools/blender/');
+const mb = n => (n / 1e6).toFixed(2);
+/** the added files a size counts for: under experiments/assets/ and tools/blender/ */
+export const sizedFiles = files => files.filter(f => f && f.status === 'added' && SIZED(f.path)).map(f => f.path);
+/**
+ * The size check. files: [{ status, path }]; sizes: { path: bytes } (or a Map) from the commit in git.
+ * -> { ok, rows: [{ path, size }], total, reasons }; a size that is missing or not a whole number refuses
+ */
+export function sizeCheck(files, sizes) {
+  const get = p => (sizes instanceof Map ? sizes.get(p) : sizes && Object.prototype.hasOwnProperty.call(sizes, p) ? sizes[p] : undefined);
+  const rows = [], reasons = [];
+  let total = 0, unread = false;
+  for (const p of sizedFiles(files)) {
+    const n = get(p);
+    if (!Number.isSafeInteger(n) || n < 0) { rows.push({ path: p, size: null }); unread = true; reasons.push(`${p}: its size could not be read from git, so the user decides`); continue; }
+    rows.push({ path: p, size: n }); total += n;
+    if (n > SIZE.FILE) reasons.push(`${p}: ${mb(n)} MB, over the ${mb(SIZE.FILE)} MB a file (docs/BLENDER_FILES.md): the user decides`);
+  }
+  if (!unread && total > SIZE.SCENE) reasons.push(`the scene's files in experiments/assets/ and tools/blender/: ${mb(total)} MB together, over the ${mb(SIZE.SCENE)} MB a scene (docs/BLENDER_FILES.md): the user decides`);
+  return { ok: !reasons.length, rows, total, reasons };
+}
+/** the sizes of paths at rev, from git ls-tree -r -l (a blob's size; anything else, or a git failure, is left out) */
+export function gitSizes(root, rev, paths) {
+  const out = new Map();
+  if (!paths.length) return out;
+  const r = spawnSync('git', ['-C', root, 'ls-tree', '-r', '-l', '-z', rev, '--', ...paths], { encoding: 'utf8', maxBuffer: 64 << 20 });
+  if (r.status !== 0 || typeof r.stdout !== 'string') return out;
+  for (const rec of r.stdout.split('\0')) {
+    const m = /^\d+ blob [0-9a-f]+ +(\d+)\t(.+)$/s.exec(rec);
+    if (m) out.set(m[2], Number(m[1]));
+  }
+  return out;
+}
+
+export function classify({ pr, files, set, qaJson, validate, sizes }) {
   // the opt-in first: a pull request that does not ask for the test set gets one short line, not a list of its files
   if (!qaJson || !qaJson.testSet || typeof qaJson.testSet !== 'object') {
     return { ok: false, reasons: [`not a test-set PR (no "testSet" in qa/experiments/${pr}.json)`] };
@@ -102,6 +143,8 @@ export function classify({ pr, files, set, qaJson, validate }) {
     if (still) { if (still[1] !== sceneName) reasons.push(`${p}: a still of another scene`); continue; }
     if (!SCENE_FILE.test(p) && p !== own && !TEST_FILE.test(p) && !(HOST_NAME.test(sceneName || '') && sceneOwnFile(p, sceneName))) reasons.push(`${p}: not a scene file`);
   }
+  // the sizes: from the tested commit (test-pr.sh's check reads them with gitSizes); none given refuses a sized file
+  for (const r of sizeCheck(files, sizes).reasons) reasons.push(r);
   const ts = qaJson.testSet;
   const entry = { name: ts.name, page: ts.page };
   if (ts.query !== undefined) entry.query = ts.query;
@@ -208,8 +251,37 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const files = fs.readFileSync(tsv, 'utf8').split('\n').filter(Boolean).map(l => { const [status, ...p] = l.split('\t'); return { status, path: p.join('\t') }; });
     const set = readJson(setFile);
     if (!set) { console.log('no\tmain\'s set.json did not read'); process.exit(0); }
-    const r = classify({ pr: Number(pr), files, set, qaJson: readJson(path.join(root, 'qa/experiments', `${pr}.json`)), validate: s => SetLib.validate(s) });
+    // the checkout is the tested commit (test-pr.sh: checkout --detach "$SHA"): the sizes come from its HEAD
+    const sizes = gitSizes(root, 'HEAD', sizedFiles(files));
+    const r = classify({ pr: Number(pr), files, set, qaJson: readJson(path.join(root, 'qa/experiments', `${pr}.json`)), validate: s => SetLib.validate(s), sizes });
     console.log(r.ok ? `yes\t${JSON.stringify(r.entry)}` : `no\t${r.reasons.slice(0, 5).join('; ')}${r.reasons.length > 5 ? `; and ${r.reasons.length - 5} more` : ''}`);
+  } else if (cmd === 'check-size') {
+    // node qa/runner/test-set.mjs check-size <PR>   (in a clone of the repo; gh signed in)
+    //   reads the PR's files and head commit from GitHub, fetches pull/<PR>/head, and the sizes from that commit;
+    //   prints each file, its size, the scene's total and PASS or the reasons. Exit 0 PASS, 1 refused, 2 not read.
+    //   --files <tsv> --rev <commit>: the same on a list (status<TAB>path a line) and a commit here, no GitHub
+    const opt = k => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : undefined; };
+    const pr = a[0], repo = process.env.TEST_SET_REPO || 'borboss366/cellular-viz', root = process.cwd();
+    let files, rev = opt('--rev');
+    const sh = (c, args) => spawnSync(c, args, { encoding: 'utf8', maxBuffer: 64 << 20 });
+    if (opt('--files')) {
+      try { files = fs.readFileSync(opt('--files'), 'utf8').split('\n').filter(Boolean).map(l => { const [status, ...p] = l.split('\t'); return { status, path: p.join('\t') }; }); }
+      catch { console.log('check-size: the file list did not read'); process.exit(2); }
+    } else {
+      if (!/^\d+$/.test(String(pr || ''))) { console.error('usage: test-set.mjs check-size <PR> [--files <tsv> --rev <commit>]'); process.exit(2); }
+      const head = sh('gh', ['api', `repos/${repo}/pulls/${pr}`, '--jq', '.head.sha']), list = sh('gh', ['api', '--paginate', `repos/${repo}/pulls/${pr}/files?per_page=100`, '--jq', '.[] | [.status, .filename] | @tsv']);
+      if (head.status !== 0 || list.status !== 0 || !/^[0-9a-f]{40}$/.test(head.stdout.trim())) { console.log(`check-size #${pr}: the PR did not read from GitHub, so the user decides`); process.exit(2); }
+      rev = head.stdout.trim();
+      files = list.stdout.split('\n').filter(Boolean).map(l => { const [status, ...p] = l.split('\t'); return { status, path: p.join('\t') }; });
+      if (sh('git', ['cat-file', '-e', `${rev}^{commit}`]).status !== 0) sh('git', ['fetch', '-q', 'origin', `+pull/${pr}/head:refs/remotes/origin/pr/${pr}`]);
+    }
+    if (!rev) { console.error('check-size: --files needs --rev'); process.exit(2); }
+    const r = sizeCheck(files, gitSizes(root, rev, sizedFiles(files)));
+    console.log(`check-size${pr && /^\d+$/.test(pr) ? ` #${pr}` : ''} at ${rev.slice(0, 8)} (at most ${mb(SIZE.FILE)} MB a file, ${mb(SIZE.SCENE)} MB a scene):`);
+    for (const x of r.rows) console.log(`  ${x.size === null ? '      ?' : mb(x.size).padStart(7)} MB  ${x.path}`);
+    console.log(`  ${mb(r.total).padStart(7)} MB  together (${r.rows.length} file${r.rows.length === 1 ? '' : 's'})`);
+    if (r.ok) console.log('PASS'); else { for (const x of r.reasons) console.log(`REFUSED: ${x}`); }
+    process.exit(r.ok ? 0 : 1);
   } else if (cmd === 'qa') {
     // node qa/runner/test-set.mjs qa <sha> <comments.json>  ->  "yes\t<why>" or "no\t<why>" (exit 0 both)
     // comments.json: one JSON object per line ({ body }), as gh api --paginate --jq '... | tojson' writes them
@@ -253,7 +325,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     }
     for (const r of stillNamed(paths, others)) console.log(r.keep ? `keep\t${r.path}\t${r.by}` : `remove\t${r.path}`);
   } else {
-    console.error('usage: test-set.mjs check <pr> <files.tsv> <root> <set.json> | add <test-set.json> <entry> [<pr> <day>] | stale <test-set.json> <day> [<days>] | remove <test-set.json> <page>... | stills <root> <key>... | unused <root> <path>...');
+    console.error('usage: test-set.mjs check <pr> <files.tsv> <root> <set.json> | check-size <pr> [--files <tsv> --rev <commit>] | add <test-set.json> <entry> [<pr> <day>] | stale <test-set.json> <day> [<days>] | remove <test-set.json> <page>... | stills <root> <key>... | unused <root> <path>...');
     process.exit(2);
   }
 }

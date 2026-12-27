@@ -153,9 +153,10 @@ test('test set, a scene\'s own files beyond experiments/ (the user, 28 Dec, opti
   const base = [add('experiments/52-falling-leaves.mjs'), add('experiments/52-falling-leaves-math.mjs'), add('experiments/52-leaf-flight.mjs'), add('qa/experiments/400.json'), add('qa/runner/test/falling-leaves52.test.mjs')];
   const own = ['experiments/assets/52/forest.jpg', 'experiments/assets/52/leaves.webp', 'experiments/assets/52/leaves.json', 'experiments/assets/52/face.glb', 'docs/scenes/52-falling-leaves.md',
     'tools/blender/52-leaves.py', 'tools/blender/52-forest.py', 'tools/blender/52-leaves/build.py', 'tools/blender/52-leaves/clips.sh', 'tools/blender/52-leaves/turntable.html'];
-  const r = run([...base, ...own.map(add)], { qaJson: qa });
+  const sizes = Object.fromEntries(own.map(p => [p, 1000]));
+  const r = run([...base, ...own.map(add)], { qaJson: qa, sizes });
   assert.equal(r.ok, true, JSON.stringify(r.reasons));
-  const no = (files, re) => { const x = run(files, { qaJson: qa }); assert.equal(x.ok, false, files.map(f => f.path).join(', ')); assert.match(x.reasons.join('; '), re); };
+  const no = (files, re) => { const x = run(files, { qaJson: qa, sizes }); assert.equal(x.ok, false, files.map(f => f.path).join(', ')); assert.match(x.reasons.join('; '), re); };
   // another number, another name, another type, deeper, a way out: not the scene's own
   for (const p of ['experiments/assets/51/forest.jpg', 'experiments/assets/52/forest.png', 'experiments/assets/52/x/forest.jpg', 'experiments/assets/forest.jpg', 'experiments/assets/52/..',
     'docs/scenes/52-other.md', 'docs/scenes/51-liquid-face.md', 'docs/scenes/52-falling-leaves.txt', 'docs/52-falling-leaves.md', 'docs/scenes/x/52-falling-leaves.md',
@@ -167,6 +168,66 @@ test('test set, a scene\'s own files beyond experiments/ (the user, 28 Dec, opti
   // a page scene has no own files beyond experiments/ (it merges by hand anyway)
   assert.equal(T.sceneOwnFile('docs/scenes/30-new.md', '30-new.html'), false);
   assert.equal(T.sceneOwnFile('docs/scenes/30-new.md', '30-new'), true);
+});
+
+test('test set, the sizes (the user, 28 Dec; docs/BLENDER_FILES.md): 6 MB a file, 12 MB a scene, from git; over them or unread, the user decides', () => {
+  const ts = { name: 'Falling Leaves', page: 'scene.html', query: { s: '52-falling-leaves' } }, qa = { version: 1, id: '52-falling-leaves', testSet: ts };
+  const base = [add('experiments/52-falling-leaves.mjs'), add('qa/experiments/400.json')];
+  const A = 'experiments/assets/52/leaves.json', B = 'experiments/assets/52/forest.jpg', S = 'tools/blender/52-forest.py';
+  const go = sizes => run([...base, add(A), add(B), add(S)], { qaJson: qa, sizes });
+  assert.equal(T.SIZE.FILE, 6e6); assert.equal(T.SIZE.SCENE, 12e6);
+  // one file just under and just over 6 MB
+  assert.equal(go({ [A]: 6e6, [B]: 10, [S]: 10 }).ok, true, 'exactly 6 MB is within');
+  const over = go({ [A]: 6e6 + 1, [B]: 10, [S]: 10 });
+  assert.equal(over.ok, false); assert.match(over.reasons.join('; '), /experiments\/assets\/52\/leaves\.json: 6\.00 MB, over the 6\.00 MB a file .*the user decides/);
+  // the scene just under and just over 12 MB, each file fine alone
+  assert.equal(go({ [A]: 5e6, [B]: 5e6, [S]: 2e6 }).ok, true, 'exactly 12 MB is within');
+  const both = go({ [A]: 5e6, [B]: 5e6, [S]: 2e6 + 1 });
+  assert.equal(both.ok, false); assert.match(both.reasons.join('; '), /12\.00 MB together, over the 12\.00 MB a scene .*the user decides/);
+  assert.doesNotMatch(both.reasons.join('; '), /a file/, 'no file alone is over');
+  // a size that cannot be read refuses: missing, no sizes at all, not a whole number
+  for (const sz of [{ [A]: 10, [B]: 10 }, undefined, { [A]: 10, [B]: 10, [S]: '10' }, { [A]: 10, [B]: 10, [S]: NaN }, { [A]: 10, [B]: 10, [S]: -1 }]) {
+    const x = go(sz); assert.equal(x.ok, false, JSON.stringify(sz)); assert.match(x.reasons.join('; '), /tools\/blender\/52-forest\.py: its size could not be read from git, so the user decides/);
+  }
+  // only added files under experiments/assets/ and tools/blender/ count; a scene without them needs no sizes
+  assert.deepEqual(T.sizedFiles([add(A), mod(B), add('experiments/52-x.mjs'), add(S), add('docs/scenes/52-x.md')]), [A, S]);
+  assert.equal(run(SCENE_PR).ok, true, 'a scene with no assets: no sizes needed');
+  const m = T.sizeCheck([add(A), add(S)], new Map([[A, 3], [S, 4]]));
+  assert.deepEqual(m, { ok: true, rows: [{ path: A, size: 3 }, { path: S, size: 4 }], total: 7, reasons: [] }, 'a Map works too');
+});
+
+test('test set, the sizes come from git: gitSizes reads a commit with ls-tree; check-size prints the files, the total and PASS or the reasons', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ts-size-'));
+  const git = (...x) => { const r = spawnSync('git', ['-C', dir, ...x], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
+  try {
+    git('init', '-q'); git('config', 'user.email', 't@example.invalid'); git('config', 'user.name', 't');
+    fs.mkdirSync(path.join(dir, 'experiments/assets/52'), { recursive: true }); fs.mkdirSync(path.join(dir, 'tools/blender'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'experiments/assets/52/a b.json'), Buffer.alloc(1234));
+    fs.writeFileSync(path.join(dir, 'tools/blender/52-forest.py'), Buffer.alloc(6e6 + 1));
+    git('add', '-A'); git('commit', '-q', '-m', 'one');
+    const rev = git('rev-parse', 'HEAD');
+    // the size at that commit, not on disk: a later change in the work tree does not count
+    fs.writeFileSync(path.join(dir, 'experiments/assets/52/a b.json'), Buffer.alloc(9));
+    const sz = T.gitSizes(dir, rev, ['experiments/assets/52/a b.json', 'tools/blender/52-forest.py', 'experiments/assets/52/gone.jpg']);
+    assert.deepEqual([...sz], [['experiments/assets/52/a b.json', 1234], ['tools/blender/52-forest.py', 6e6 + 1]], 'a missing file has no size');
+    assert.equal(T.gitSizes(dir, 'nope', ['tools/blender/52-forest.py']).size, 0, 'an unknown commit: nothing read');
+    const tsv = path.join(dir, 'files.tsv'), cli = (lines, r = rev) => { fs.writeFileSync(tsv, lines.join('\n') + '\n'); return spawnSync(process.execPath, [path.join(RUNNER, 'test-set.mjs'), 'check-size', '--files', tsv, '--rev', r], { cwd: dir, encoding: 'utf8' }); };
+    const ok = cli(['added\texperiments/assets/52/a b.json', 'added\texperiments/52-x.mjs']);
+    assert.equal(ok.status, 0, ok.stdout + ok.stderr); assert.match(ok.stdout, /0\.00 MB {2}experiments\/assets\/52\/a b\.json/); assert.match(ok.stdout, /together \(1 file\)/); assert.match(ok.stdout, /^PASS$/m);
+    const big = cli(['added\texperiments/assets/52/a b.json', 'added\ttools/blender/52-forest.py']);
+    assert.equal(big.status, 1); assert.match(big.stdout, /REFUSED: tools\/blender\/52-forest\.py: 6\.00 MB, over the 6\.00 MB a file/); assert.doesNotMatch(big.stdout, /^PASS$/m);
+    const unread = cli(['added\texperiments/assets/52/gone.jpg']);
+    assert.equal(unread.status, 1); assert.match(unread.stdout, /\? MB {2}experiments\/assets\/52\/gone\.jpg/); assert.match(unread.stdout, /REFUSED: .*could not be read/);
+    assert.equal(cli(['added\ttools/blender/52-forest.py'], 'nope').status, 1, 'an unknown commit refuses');
+    assert.equal(spawnSync(process.execPath, [path.join(RUNNER, 'test-set.mjs'), 'check-size', 'x'], { cwd: dir, encoding: 'utf8' }).status, 2, 'no PR number: usage');
+    // test-pr.sh's check reads the sizes from the checkout's HEAD (the tested commit)
+    fs.mkdirSync(path.join(dir, 'qa/experiments'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'qa/experiments/400.json'), JSON.stringify({ version: 1, id: '52-x', testSet: { name: 'X', page: 'scene.html', query: { s: '52-x' } } }));
+    fs.writeFileSync(path.join(dir, 'set.json'), JSON.stringify(SET));
+    fs.writeFileSync(tsv, ['added\texperiments/52-x.mjs', 'added\tqa/experiments/400.json', 'added\ttools/blender/52-forest.py'].join('\n') + '\n');
+    const chk = spawnSync(process.execPath, [path.join(RUNNER, 'test-set.mjs'), 'check', '400', tsv, dir, path.join(dir, 'set.json')], { encoding: 'utf8' });
+    assert.match(chk.stdout, /^no\t.*tools\/blender\/52-forest\.py: 6\.00 MB, over the 6\.00 MB a file/, chk.stdout + chk.stderr);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('test set removal: a scene\'s assets, page and Blender scripts go with it; an asset another file loads by its path stays', () => {

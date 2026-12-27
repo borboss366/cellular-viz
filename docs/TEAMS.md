@@ -74,6 +74,14 @@ Blender scripts that made its files, `tools/blender/NN-*.py` or a
 folder `tools/blender/NN-<name>/`. New files only, as for the rest; any
 other doc or tool still merges by hand. The 7-day removal takes them
 with the scene, unless another scene loads an asset by its path.
+Within the sizes of `docs/BLENDER_FILES.md` (the user, 28 Dec): at
+most 6 MB a file and 12 MB a scene across its files in
+`experiments/assets/` and `tools/blender/`, read from the tested
+commit in git; a file over, a total over, or a size that cannot be read
+and the user decides. The same check for a merge by the head, on a PR
+number: `node qa/runner/test-set.mjs check-size <PR>` (prints each file,
+its size, the total, and PASS or the reason; exit code non-zero when it
+refuses).
 
 ## Branches and pull requests
 
