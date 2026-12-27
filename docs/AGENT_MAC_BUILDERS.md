@@ -49,6 +49,9 @@ in `docs/`. The box tests everything you write.
 **Talking to the user**
 - Short, plain sentences. Lead with the result. One question at a
   time, only when the answer changes what you do next.
+- In a work stretch, questions do not go to him one by one: they are
+  collected on one decision page, and leftovers become issues
+  (`docs/WORK_STRETCH.md`; on trial for 47 and 52 since 27 Dec).
 
 ## This Mac is also the show machine
 

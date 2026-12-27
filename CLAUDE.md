@@ -36,7 +36,9 @@ Current work (21 Dec): the fluid. Flow Lab is split into an engine,
 moved onto the scene host and given its controls:
 `docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_ENGINE.md`. The open list is the
 repo's issues (labels `next`, `needs-user`, `rig-check`, `later`);
-an issue names its brief. Built and still the reference for how
+an issue names its brief. On trial since 27 Dec, for the open work on
+47 and 52: work in stretches, with one decision page for the user
+(`docs/WORK_STRETCH.md`). Built and still the reference for how
 things work: the scene host, the controls and the sets
 (`docs/CELLULAR_VIZ_BRIEF_SCENE_HOST.md`,
 `docs/CELLULAR_VIZ_BRIEF_CONTROLS.md`,
