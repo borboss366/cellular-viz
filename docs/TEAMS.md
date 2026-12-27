@@ -15,8 +15,9 @@ other team", it is the builders' job now.
 
 **Every pull request gets the box's QA run before it is merged,
 whoever wrote it.** Nobody merges their own work; the user merges.
-The one exception is the test set, below: the runner's script merges
-a passing new scene, never an agent.
+Two exceptions, both below: the test set, where the runner's script
+merges a passing new scene, never an agent; and a docs-only pull
+request, which skips the box unless the box's tests read the page.
 
 ## Who writes what
 
