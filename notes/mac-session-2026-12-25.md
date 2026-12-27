@@ -24,6 +24,9 @@ four new scenes (a script for the show helper). The projector was not used.
 | 12 | 44 Skate Park Three, 13 Flow Lab | (from Mac videos: the badger's trick and glide, and Flow Lab main against #599) "both are good. approved" | look approved for #601 and #599; both wait for the review (Gemini) and the box |
 | 13 | 43 Shape Shifter Three | (from the strip of #602) "the droplets look good" | look approved for #602; it waits for the review (Gemini) and the box |
 | 14 | 44 Skate Park Three | "make the honey badger with the rocket a bit bigger and make him do some actions, wave the paw to the camera, shake paws, jam a bit" | in progress in #601 (hold until he sees the new videos) |
+| 15 | 44 Skate Park Three | (after the new videos) "he waves paws too fast. Make it 3 times slower" | built in #601 (merged 26 Dec) |
+| 16 | 44 Skate Park Three | "the frequency of waving (between two waves in one waving session) is too much" | built in #601: one full back-and-forth per bar (4 beats) |
+| 17 | 44 Skate Park Three | (the newest wave, from the Mac video) "this one is fine. Let's keep it" | look approved; #601 merged 26 Dec |
 
 ## Not checked in this session
 - The projector: everything was seen on the Mac's display.
