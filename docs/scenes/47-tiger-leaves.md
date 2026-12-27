@@ -82,7 +82,7 @@ The brief's "Stage 2" (docs/CELLULAR_VIZ_BRIEF_BLENDER_TIGER.md on #632): the ti
   - It makes a light copy by Blender's collapse decimation, about 44,000 triangles. The head and the tufts keep more of theirs: the first decimation left the muzzle in flat facets and the belly tufts as spikes thinner than the brief's 0.03 units.
   - It unwraps the light copy, shrinking the tufts' islands so the body gets the map, and bakes two maps from the detail. The colour map is the coat's painted colour darkened in its folds; the normal map holds the detail's surface and the fur bump.
   - The fold shade in the bake sees the detail alone. Without that, the light copy darkened every fold, and the orange share came out a third under Blender's render.
-  - `export.py` writes tiger.glb and tiger.json. Base colour and emission come from the colour map, the emission at 0.78 as stage 1's coat.
+  - `export.py` writes tiger.glb and tiger.json. Base colour and emission come from the colour map, the emission at 0.78 as stage 1's coat. It is single-sided and carries tangents: the light copy is all triangles, since one n-gon left makes the exporter drop them.
   - `turn.py` renders the eight sides and writes the cameras and the moon to views.json.
   - `node tools/blender/47-tiger/turntable.mjs [--gpu]` draws the file in three.js from the same cameras, makes the sheets and prints every number below.
 - **The loader** (`experiments/47-tiger-leaves-glb.mjs`, stage 4's module, not imported by the scene yet):
@@ -98,23 +98,29 @@ Sides 4 to 7: the far side, the back:
 
 ![sides 4-7](https://github.com/borboss366/cellular-viz/blob/mac/blender-tiger-stills/strips/47-tiger-s2a-sides-4-7.png?raw=true)
 
-**Its numbers** (turntable.mjs, 27 Dec):
+**Its numbers** (turntable.mjs, 27 Dec, after review 1):
 
 | | The tiger | The budget |
 |---|---|---|
 | Triangles | 43,876 | 45,000 |
 | Bones | 0 (the rig is stage 3) | 48 |
-| Textures | colour 2048 px (1,074 KB JPEG), normal 1024 px (220 KB) | 2048 px at most |
-| tiger.glb | 2.52 MB | 5 MB |
-| Load | fetch and parse 21 ms; warm 5 tasks, the longest 25.8-28.1 ms (the colour map's upload), 65 ms in all | each task 50 ms at most |
-| GPU, this Mac, 1280x720 from 47's camera at the drop place | p50 0.496 / p95 0.609 ms with it, 0.182 / 0.203 without | 5 ms p95 on the box for the real models (the box cannot time the file until stage 4 brings it to main) |
+| Textures | colour 2048 px (1,007 KB JPEG), normal 1024 px (224 KB) | 2048 px at most |
+| tiger.glb | 2.95 MB (with tangents) | 5 MB |
+| Load | fetch and parse 21-22 ms; warm 5 tasks, the longest 25.7-30.2 ms (the colour map's upload); the whole load 67-69 ms (median), 191 ms at most (a cold first page) | each task 50 ms at most; the whole load under the slot test's 1,000 ms |
+| GPU, this Mac, 1280x720 from 47's camera at the drop place | p50 0.519 / p95 0.599 ms with it, 0.179 / 0.208 without | 5 ms p95 on the box for the real models (the box cannot time the file until stage 4 brings it to main) |
 
-- three.js against the baked file in Blender: 1,927 to 4,366 pixels of 256,000 differ by more than 24 of 255 per side.
-- The bake against the accepted look: 1,570 to 3,578 pixels.
+- three.js against the baked file in Blender: 1,766 to 4,035 pixels of 256,000 differ by more than 24 of 255 per side.
+  - About half lie on the outline (each renderer smooths its edges in its own way; the tufts are thin).
+  - Inside, three.js is mostly the darker: its light (MeshStandardMaterial) is not Cycles' Principled. The turntable has no shadows and Cycles has, which would make Blender the darker, so shadows are not the cause.
+- The bake against the accepted look: 1,525 to 3,518 pixels.
 - The tiger's orange share, Blender / baked / three.js:
-  - near side 8.88 / 8.78 / 8.67 %
-  - front 5.35 / 5.32 / 5.24 %
-  - back 4.86 / 4.80 / 4.74 %
+  - near side 8.88 / 8.80 / 8.67 %
+  - front 5.35 / 5.32 / 5.27 %
+  - back 4.86 / 4.80 / 4.75 %
+- Review 1 moved the pictures a little:
+  - three.js's moon now comes from where Blender's does. Before, views.json had it straight down.
+  - The tiger is single-sided, and carries the tangents its normal map was baked with.
+  - Blender's renders of the accepted look did not change.
 
 ## His rulings
 
