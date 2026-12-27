@@ -19,8 +19,9 @@ import * as S41 from '../../../experiments/41-antelope-run.mjs';
 import { bootHost, checkAdapter, ADAPTERS } from '../../../experiments/scene-host.js';
 import { checkControls } from '../../../experiments/host/map.js';
 import { loadTiger, freeTiger, countsOf, texturesOf } from '../../../experiments/47-tiger-leaves-glb.mjs';
-import { Scene, WebGLRenderer, PerspectiveCamera, MeshStandardMaterial, Texture } from '../../../experiments/vendor/three.module.js';
-import { trackGL } from '../../../experiments/host/three-kit.js';
+import { Scene, WebGLRenderer, PerspectiveCamera, MeshStandardMaterial, Texture, DataTexture } from '../../../experiments/vendor/three.module.js';
+import { trackGL, compileGuard } from '../../../experiments/host/three-kit.js';
+import { GLTFLoader } from '../../../experiments/vendor/GLTFLoader.js';
 import { BUDGET } from '../../../tools/blender/47-tiger/turntable.mjs';
 
 const require = createRequire(import.meta.url);
@@ -504,6 +505,13 @@ function glbStage() {
   const renderer = new WebGLRenderer({ canvas: F.canvas, context: F.gl }), scene = new Scene(), camera = new PerspectiveCamera(30, 1.6, 0.05, 100);
   return { ...F, tracked, renderer, scene, camera, base: { url: '/t/tiger.glb', renderer, scene, camera, fetchBytes: async () => GLB() } };
 }
+// the stand-in parsed by three, then given the colour map node cannot decode from a JPEG: a 2x2 DataTexture in its place
+const withMap = (then = () => {}) => async (bytes, base) => {
+  const gltf = await new GLTFLoader().parseAsync(bytes, base);
+  const tex = new DataTexture(new Uint8Array(16).fill(200), 2, 2); tex.name = 'tiger_col'; tex.needsUpdate = true;
+  gltf.scene.traverse(o => { if (o.isMesh) { o.material.map = tex; o.material.emissiveMap = tex; } });
+  then(); return gltf;
+};
 test('47 tiger glb (2a): loaded, then warmed one step a task (add, the uploads, compile, hidden frame); counted in three; freed to nothing', async () => {
   const S2 = glbStage(); const seen = [];
   const got = await quiet(() => loadTiger({ ...S2.base, task: name => { seen.push(name); return new Promise(r => setTimeout(r, 0)); } }));
@@ -515,10 +523,47 @@ test('47 tiger glb (2a): loaded, then warmed one step a task (add, the uploads, 
   freeTiger(got.root); assert.equal(S2.scene.children.length, 0);
   S2.renderer.dispose(); S2.tracked.release(); assert.equal(S2.live.size, 0, 'every GL object freed');
 });
+test('47 tiger glb (2a): a texture is uploaded in its own task, before the compile (review 1)', async () => {
+  const S2 = glbStage(); const uploads = [];
+  const init = S2.renderer.initTexture.bind(S2.renderer); S2.renderer.initTexture = t => { uploads.push(t.name); init(t); };
+  const got = await quiet(() => loadTiger({ ...S2.base, parse: withMap() }));
+  assert.deepEqual(got.stats.steps, ['add', 'upload tiger_col', 'compile', 'hidden frame']);
+  assert.deepEqual(uploads, ['tiger_col'], 'once, though two slots hold it');
+  assert.deepEqual(got.counts.textures, [{ name: 'tiger_col', size: [2, 2] }]);
+  freeTiger(got.root); S2.renderer.dispose(); S2.tracked.release(); assert.equal(S2.live.size, 0, 'every GL object freed');
+});
+test('47 tiger glb (2a): a throw at the upload, the compile or the frame frees what it made, gives the canvas back, and rethrows (review 1)', async () => {
+  const breaks = {
+    upload: r => { r.initTexture = () => { throw new Error('upload broke'); }; },
+    'compile call': r => { r.compileAsync = () => { throw new Error('compile broke'); }; },
+    'compile answer': r => { r.compileAsync = () => Promise.reject(new Error('compile broke late')); },
+    frame: r => { r.render = () => { throw new Error('frame broke'); }; },
+  };
+  for (const [where, brk] of Object.entries(breaks)) {
+    const S2 = glbStage(); brk(S2.renderer);
+    const target = { isWebGLRenderTarget: true }; let set = [];
+    const setRT = S2.renderer.setRenderTarget.bind(S2.renderer); S2.renderer.setRenderTarget = t => { set.push(t); if (!t) setRT(null); };
+    await assert.rejects(quiet(() => loadTiger({ ...S2.base, parse: withMap(), target: () => target })), /broke/, where);
+    assert.equal(S2.scene.children.length, 0, `nothing left in the scene (${where})`);
+    assert.equal(set.at(-1) ?? null, null, `the canvas given back (${where})`);
+    S2.renderer.dispose(); S2.tracked.release();
+  }
+});
+test('47 tiger glb (2a): left during the parse, or by the caller\'s guard, the load is dropped (review 1)', async () => {
+  { const S2 = glbStage(); let left = false;
+    const got = await quiet(() => loadTiger({ ...S2.base, stale: () => left, parse: withMap(() => { left = true; }) }));
+    assert.equal(got, null); assert.equal(S2.scene.children.length, 0); S2.renderer.dispose(); S2.tracked.release(); }
+  for (const cut of [0, 1, 2, 3]) {
+    const S2 = glbStage(), guard = compileGuard(), my = guard.next(); let n = 0;
+    const got = await quiet(() => loadTiger({ ...S2.base, guard, my, parse: withMap(), task: () => { if (n++ === cut) guard.drop(); return new Promise(r => setTimeout(r, 0)); } }));
+    assert.equal(got, null, `the guard dropped at step ${cut}`); assert.equal(S2.scene.children.length, 0);
+    S2.renderer.dispose(); S2.tracked.release();
+  }
+});
 test('47 tiger glb (2a): a load the caller has left is dropped at every step and leaves nothing in the scene', async () => {
-  for (const cut of [0, 1, 2, 'fetch']) {   // the stand-in's three tasks (add, compile, hidden frame), and the fetch
+  for (const cut of [0, 1, 2, 3, 'fetch']) {   // the four tasks (add, upload, compile, hidden frame), and the fetch
     const S2 = glbStage(); let n = 0, left = false;
-    const got = await quiet(() => loadTiger({ ...S2.base, stale: () => left, task: () => { if (n++ === cut) left = true; return new Promise(r => setTimeout(r, 0)); },
+    const got = await quiet(() => loadTiger({ ...S2.base, parse: withMap(), stale: () => left, task: () => { if (n++ === cut) left = true; return new Promise(r => setTimeout(r, 0)); },
       fetchBytes: async () => { if (cut === 'fetch') left = true; return GLB(); } }));
     assert.equal(got, null, `left at step ${cut}`); assert.equal(S2.scene.children.length, 0, `nothing left in the scene (step ${cut})`);
     S2.renderer.dispose(); S2.tracked.release();
@@ -527,7 +572,7 @@ test('47 tiger glb (2a): a load the caller has left is dropped at every step and
 test('47 tiger glb (2a): the map slots it uploads; the budget the turntable holds the file to (the brief, as proposed on #609)', () => {
   const t1 = new Texture(), t2 = new Texture(), m = new MeshStandardMaterial({ map: t1, emissiveMap: t1, normalMap: t2 });
   assert.deepEqual(texturesOf(m), [t1, t1, t2]);
-  assert.deepEqual(BUDGET, { triangles: 45000, bones: 48, texturePx: 2048, fileBytes: 5 * 1024 * 1024, taskMs: 50 });
+  assert.deepEqual(BUDGET, { triangles: 45000, bones: 48, texturePx: 2048, fileBytes: 5 * 1024 * 1024, taskMs: 50, loadMs: 1000 });
   const GLBSRC = read('47-tiger-leaves-glb.mjs');
   assert.deepEqual([...GLBSRC.matchAll(/from '([^']+)'/g)].map(x => x[1]).sort(), ['./host/three-kit.js', './vendor/GLTFLoader.js']);
   assert.ok(!/Math\.random\(|Date\.now\(/.test(GLBSRC));
@@ -540,4 +585,6 @@ test('47 tiger glb (2a): tiger.json within the budget, when the file is in this 
   assert.ok(J.triangles <= BUDGET.triangles && J.bones <= BUDGET.bones && J.bytes <= BUDGET.fileBytes, JSON.stringify({ t: J.triangles, b: J.bones, bytes: J.bytes }));
   for (const t of J.textures) assert.ok(Math.max(...t.size) <= BUDGET.texturePx, t.name);
   assert.deepEqual(J.materials, ['tiger']); assert.deepEqual(J.emissiveFactor, [0.78, 0.78, 0.78]);
+  assert.ok(J.attributes.includes('TANGENT'), 'tangents written: the normal map read in the space it was baked in (review 1)');
+  assert.equal(J.doubleSided, false, 'single-sided (the webgl-scene skill, 1a; review 1)');
 });

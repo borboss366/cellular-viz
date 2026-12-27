@@ -44,12 +44,18 @@ export function freeTiger(root) {
 /**
  * url: the .glb; renderer, scene, camera: the caller's; target: () => its render target as it is then (null: the
  * canvas, for a page that clears it before it shows anything). stale: () => true once the caller has moved on.
+ * parse: (bytes, base) => the parsed glTF (GLTFLoader's parseAsync; a test's stand-in adds what node cannot decode).
+ * guard, my: the caller's compileGuard and its ticket for this load (the webgl-scene skill, 1a): a later
+ * guard.next() or guard.drop() leaves this load as stale() does; without them the load has a guard of its own.
  * → { root, counts, stats } with root in `scene` and shown; stats: { tasks, longestMs, ms, steps, stepMs, loadMs }.
- * A stale load resolves null and leaves nothing behind.
+ * A stale load resolves null and leaves nothing behind; one that throws (the fetch, the parse, an upload, the compile,
+ * the frame) frees what it made, gives the canvas back, and rethrows.
  */
 export async function loadTiger({ url, renderer, scene, camera, target = () => null, stale = () => false,
+  guard = compileGuard(), my = undefined, parse = (bytes, base) => new GLTFLoader().parseAsync(bytes, base),
   task = () => new Promise(r => setTimeout(r, 0)), now = () => performance.now(), fetchBytes = u => fetch(u).then(r => { if (!r.ok) throw new Error(`${u}: ${r.status}`); return r.arrayBuffer(); }) }) {
-  const guard = compileGuard(), my = guard.next(), t0 = now(), stats = { tasks: 0, longestMs: 0, ms: 0, loadMs: 0, steps: [], stepMs: [] };
+  if (my === undefined) my = guard.next();
+  const t0 = now(), stats = { tasks: 0, longestMs: 0, ms: 0, loadMs: 0, steps: [], stepMs: [] };
   let root = null;
   const gone = () => !guard.current(my) || stale();
   const drop = () => { if (root) freeTiger(root); root = null; return null; };
@@ -59,18 +65,28 @@ export async function loadTiger({ url, renderer, scene, camera, target = () => n
     return true;
   };
   const bytes = await fetchBytes(url); if (gone()) return null;
-  const gltf = await new GLTFLoader().parseAsync(bytes, url.slice(0, url.lastIndexOf('/') + 1)); if (gone()) { freeTiger(gltf.scene); return null; }
+  const gltf = await parse(bytes, url.slice(0, url.lastIndexOf('/') + 1)); if (gone()) { freeTiger(gltf.scene); return null; }
   root = gltf.scene; root.name = 'tiger_glb'; stats.loadMs = now() - t0;
-  const textures = new Set(); root.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) for (const t of texturesOf(m)) textures.add(t); });
-  if (!await slot('add', () => { root.visible = false; scene.add(root); })) return drop();
-  for (const t of textures) if (!await slot(`upload ${t.name || 'texture'}`, () => renderer.initTexture(t))) return drop();
-  let compiling = null;
-  if (!await slot('compile', () => { root.visible = true; renderer.setRenderTarget(target()); compiling = renderer.compileAsync(scene, camera); renderer.setRenderTarget(null); root.visible = false; })) return drop();
-  let compiled = false, failed = null;
-  await guard.settle(compiling, my, () => !stale(), () => { compiled = true; }, e => { failed = e; });
-  if (failed) { drop(); throw new Error(failed); }
-  if (!compiled) return drop();
-  if (!await slot('hidden frame', () => { root.visible = true; renderer.setRenderTarget(target()); renderer.render(scene, camera); renderer.setRenderTarget(null); })) return drop();
+  try {
+    const textures = new Set(); root.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) for (const t of texturesOf(m)) textures.add(t); });
+    if (!await slot('add', () => { root.visible = false; scene.add(root); })) return drop();
+    for (const t of textures) if (!await slot(`upload ${t.name || 'texture'}`, () => renderer.initTexture(t))) return drop();
+    let compiling = null;
+    if (!await slot('compile', () => {
+      root.visible = true; renderer.setRenderTarget(target());
+      try { compiling = renderer.compileAsync(scene, camera); } finally { renderer.setRenderTarget(null); root.visible = false; }
+    })) return drop();
+    let compiled = false, failed = null;
+    await guard.settle(compiling, my, () => !stale(), () => { compiled = true; }, e => { failed = e; });
+    if (failed) throw failed instanceof Error ? failed : new Error(String(failed));
+    if (!compiled) return drop();
+    if (!await slot('hidden frame', () => {
+      root.visible = true; renderer.setRenderTarget(target());
+      try { renderer.render(scene, camera); } finally { renderer.setRenderTarget(null); }
+    })) return drop();
+  } catch (e) {
+    renderer.setRenderTarget(null); drop(); throw e;
+  }
   stats.ms = now() - t0;
   return { root, counts: countsOf(root), stats };
 }
