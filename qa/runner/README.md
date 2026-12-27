@@ -244,8 +244,8 @@ and git objects only, never checks it out or runs it, and writes nothing to GitH
   sessions post under the same account, so the login only shuts out other accounts; the marker and the exact first
   line are what a session's comment does not have. Stricter than `qaVerdict`, which the box's own merge keeps. The
   QA file must make qa-ready open this scene: it must validate (`experiment.mjs`, main's copy), and on the scene host
-  `params.s` and every run `expand()` makes (variants, sweep) must be the scene; or its page is the scene's own and in
-  the head.
+  `params.s`, every run `expand()` makes (variants, sweep) and every variant as it is (its shared pass and swipe, which
+  leave the sweep out) must be the scene; or its page is the scene's own and in the head.
 - **sizes**: `sizeCheck` above on the scene as it will be after the merge: the PR's own files at the head's sizes,
   and every other file of its number under `experiments/assets/NN/` and `tools/blender/NN-*` at origin/main's (any
   depth and type; a symlink there does not read). A file over 6 MB is a no even when this PR does not touch it.

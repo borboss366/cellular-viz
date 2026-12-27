@@ -77,7 +77,7 @@ test('yes: a scene PR with only its own files, in no set, box PASS on the head, 
   assert.match(out, /experiments\/assets\/51\/face\.json/, 'the asset notes the head reads for a licence');
 });
 
-test('yes: a flaky PASS, a change to the scene\'s own files, and the scene found through testSet (#640\'s way)', () => {
+test('yes: a flaky PASS, a change to the scene\'s own files, and a testSet that agrees with the id (experiment.mjs needs the id, so a testSet alone is no yes)', () => {
   const x = good();
   x.comments = [testPr(HEAD, 'PASS (1 flaky: a test)'), qaReady(HEAD)];
   x.files[2].status = 'modified';
@@ -721,4 +721,22 @@ test('review 3: experiment.mjs and what it imports are main\'s copy too', () => 
   const { run, calls } = fakeRun();
   M.gather(PR, opts(run));
   for (const p of M.MAIN_COPY) assert.ok(calls.some(c => c[3] === 'hash-object' && c[5] === p), p);
+});
+
+// review 4 of #658: the round-3 fix let a variant's own s hide behind a sweep of s
+
+const sneaky = shared => ({ page: 'scene', params: { s: ID }, variants: [{ name: 'sneak', params: { s: '50-paint-water' } }], sweep: { s: [ID] }, ...(shared ? { shared: { default: false, variants: ['sneak'] } } : {}) });
+const qa4 = json => { const x = good(); x.qa = { status: 'ok', json: { version: 1, id: ID, ...json } }; return x; };
+
+test('review 4: the reviewer\'s repro is a box no again (a variant\'s own s hidden by a sweep of s, as 9cd5e0a9 refused it)', () => {
+  for (const shared of [true, false]) {
+    const d = dec(qa4(sneaky(shared)));
+    assert.equal(d.ok, false, `shared ${shared}`); assert.equal(d.sections.box.ok, false);
+    assert.ok(d.reasons.some(r => r.startsWith('box: ') && /sneak/.test(r) && /50-paint-water/.test(r)), d.reasons.join(' | '));
+  }
+});
+
+test('review 4: the reason says why (its shared pass and swipe open its own s); s set to the scene itself is fine', () => {
+  no(qa4(sneaky(true)), 'box', /the variant "sneak" sets s to "50-paint-water", not 51-liquid-face \(its shared pass and swipe open that, whatever the sweep does\)/);
+  assert.deepEqual(dec(qa4({ page: 'scene', params: { s: ID }, variants: [{ name: 'same', params: { s: ID } }], sweep: { s: [ID] } })).reasons, []);
 });

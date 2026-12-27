@@ -14,15 +14,16 @@
 //          says PASS with no flash notice. A box comment: by the repo's owner account, its first line in the box's exact
 //          form, and its last line <!-- pi -->. The box and the sessions post under the same account, so the login alone
 //          cannot tell them apart: it only shuts out other accounts; the marker and the exact form do the rest
-//   sizes  6 MB a file, 12 MB a scene (test-set.mjs sizeCheck, the box's own check), from git ls-tree of the head
+//   sizes  6 MB a file, 12 MB a scene (test-set.mjs sizeCheck, the box's own check), on the scene after the merge:
+//          the PR's files at the head's sizes, the scene's other files at origin/main's (git ls-tree -l of each)
 //   hold   no `hold` label; the PR open, into main, not a draft, merging cleanly, and its head the same at the end of
 //          the read as at the start, with GitHub's file count equal to the list read
 // Anything it cannot read is a no. It does not judge the reviews, the stills or a pack's licence: it lists those
 // for the head to confirm in the PR.
 //
 // Main's copy, never the PR's: the PR is read only as data, through gh api and git objects (fetch, ls-tree, show,
-// grep on a commit). Nothing of it is checked out, imported or run. And this file and test-set.mjs must be the same
-// blobs as origin/main's, or the answer is no. It only reads GitHub: GET calls, no label, comment or merge.
+// grep on a commit). Nothing of it is checked out, imported or run. And this file and the runner modules it imports
+// (MAIN_COPY: test-set.mjs, experiment.mjs and its imports) must be the same blobs as origin/main's, or the answer is no. It only reads GitHub: GET calls, no label, comment or merge.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -101,7 +102,16 @@ export function sceneOf(qa, pr) {
     try { runs = expandExperiment(exp); } catch { opens = `${f}: its runs do not expand`; }
     if (!opens && exp.page === 'scene') {
       if (exp.params.s !== s) opens = `${f}: "page" is the scene host, but params.s is ${JSON.stringify(exp.params.s)}, not ${s}: qa-ready would test another scene`;
-      else { const r = runs.find(x => x.params.s !== s); if (r) opens = `${f}: the run ${r.label} opens s=${JSON.stringify(r.params.s)}, not ${s} (a variant or the sweep sets s)`; }
+      else {
+        // two ways a run's scene is set, both checked: the expanded runs (variants x sweep, what the measured runs
+        // open), and each variant as it is, file params then its own (what the shared passes and the swipe open:
+        // shared.mjs sharedPasses and exp-run.mjs merge { ...exp.params, ...v.params } without the sweep; a sweep of
+        // s can hide a variant's own s from expand(); review 4 of #658)
+        const r = runs.find(x => x.params.s !== s);
+        const v = exp.variants.find(x => ({ ...exp.params, ...(x.params || {}) }).s !== s);
+        if (r) opens = `${f}: the run ${r.label} opens s=${JSON.stringify(r.params.s)}, not ${s} (a variant or the sweep sets s)`;
+        else if (v) opens = `${f}: the variant ${JSON.stringify(v.name)} sets s to ${JSON.stringify(({ ...exp.params, ...(v.params || {}) }).s)}, not ${s} (its shared pass and swipe open that, whatever the sweep does)`;
+      }
     } else if (!opens && exp.page !== s) opens = `${f}: "page" is ${JSON.stringify(exp.page)}, neither "scene" (with params.s ${s}) nor the scene's own page ${s}`;
   }
   return opens ? { id: s, qaWhy: opens } : { id: s, page: exp.page };
@@ -299,9 +309,9 @@ export function decide(x) {
     (q.ok ? yes : no)('box', q.why);
   }
 
-  // sizes: test-set.mjs sizeCheck on the PR's files (all but removed) and every other file of the scene's number under
-  // experiments/assets/NN/ and tools/blender/NN-* in the head commit, at any depth and of any type (a change counts the
-  // scene's whole total, not only what this PR touched)
+  // sizes: test-set.mjs sizeCheck on the scene after the merge: the PR's files (all but removed) at the head's sizes,
+  // and every other file of the scene's number under experiments/assets/NN/ and tools/blender/NN-* at origin/main's,
+  // at any depth and of any type (a change counts the scene's whole total, not only what this PR touched)
   const assets = [];
   const mainTree = x.mainTree instanceof Map ? x.mainTree : null;
   if (tree && id && files && mainTree) {
@@ -419,7 +429,7 @@ export function gather(pr, { run, repo, root, setsDir, readSets = readNamedSets 
     } catch { return null; }
   };
 
-  // main's copy: this file and test-set.mjs as origin/main has them; the refspec names origin/main, so a clone of
+  // main's copy: every file of MAIN_COPY as origin/main has it; the refspec names origin/main, so a clone of
   // another branch only still updates it
   const fetched = git('fetch', '-q', 'origin', '+refs/heads/main:refs/remotes/origin/main');
   if (fetched.status !== 0) x.mainCopy = { ok: false, why: 'origin/main did not fetch, so this copy cannot be compared with it' };
