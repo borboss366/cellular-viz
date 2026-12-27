@@ -125,7 +125,9 @@ export function createHandler({ dataDir, config, host, limits = {} }) {
         const fail = e => { if (settled) return; settled = true; stop(); if (ws) ws.destroy(); reject(e); };
         const kind = () => { t = L.sniff(head); if (!t) { fail(new L.TrackerError(415, 'Only pictures (JPEG, PNG, WebP, GIF) and videos (MP4, MOV, WebM) can go here.')); return false; } return true; };
         const open = () => {
-          ws = fs.createWriteStream(tmp, { flags: 'wx', mode: 0o600 });
+          // opened here and now, so the file exists before anything can fail, and finally always removes it (review
+          // #665 round 2: an open still in flight when a later chunk was refused left a .up- file behind)
+          ws = fs.createWriteStream(null, { fd: fs.openSync(tmp, 'wx', 0o600) });
           ws.on('error', fail);
           ws.on('drain', () => req.resume());
           for (const c of held) ws.write(c);
@@ -187,9 +189,11 @@ export function createHandler({ dataDir, config, host, limits = {} }) {
   }
 
   return async function handle(req, res) {
+    // a target URL cannot parse: 400 before anything else (review #665 round 2: it answered 500)
+    let url;
+    try { url = new URL(req.url, 'http://x'); } catch { return send(res, 400, 'bad request', 'text/plain; charset=utf-8'); }
     try {
       if (req.headers.host !== host()) return forbidden(res);
-      const url = new URL(req.url, 'http://x');
       const k = url.searchParams.get('k');
       if (k != null) {
         const r = roleOf(config.keys, k);
@@ -271,10 +275,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const j = args.indexOf('--port');
   const port = j >= 0 ? Number(args[j + 1]) : undefined;
   try {
-    const first = L.loadConfig(dataDir);
-    if (port !== undefined) L.checkConfig({ ...first.config, port });   // the same rules as the config's
-    const s = await startServer({ dataDir, port });
-    if (first.created) console.log(`first start: wrote ${path.join(dataDir, 'config.json')} with two new keys (address 127.0.0.1; put this Mac's home address there and start again)`);
+    const s = await startServer({ dataDir, port });   // checks --port by the config's rules
+    if (s.created) console.log(`first start: wrote ${path.join(dataDir, 'config.json')} with two new keys (address 127.0.0.1; put this Mac's home address there and start again)`);
     console.log(`My visuals on ${s.base}  (data: ${dataDir})`);
     console.log(`  the friend's link: ${s.links.friend}`);
     console.log(`  your link:         ${s.links.user}`);

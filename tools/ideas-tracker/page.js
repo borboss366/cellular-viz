@@ -22,8 +22,12 @@ const file = (v, sub, f) => `/files/${encodeURIComponent(v.id)}/${sub}/${encodeU
 const say = t => { $('toast').textContent = t; clearTimeout(timer); timer = setTimeout(() => $('toast').textContent = '', 4000); };
 
 // the box's text survives a reload or a failed send: kept here until the server has it
-const draftKey = () => `ideas-draft:${S.role}:${cur ?? 'new'}`;
-const draft = { get: () => { try { return localStorage.getItem(draftKey()) || ''; } catch { return ''; } }, set: t => { try { t ? localStorage.setItem(draftKey(), t) : localStorage.removeItem(draftKey()); } catch {} } };
+// (by the visual's id, 'new' for one not saved yet: never "whichever is open now" once a reply comes back)
+const draftKey = id => `ideas-draft:${S.role}:${id ?? 'new'}`;
+const draft = {
+  get: (id = cur) => { try { return localStorage.getItem(draftKey(id)) || ''; } catch { return ''; } },
+  set: (t, id = cur) => { try { t ? localStorage.setItem(draftKey(id), t) : localStorage.removeItem(draftKey(id)); } catch {} },
+};
 
 async function api(path, body) {
   let r;
@@ -35,20 +39,31 @@ async function api(path, body) {
   if (!r.ok) throw new Error(j.error || `It did not work (${r.status}).`);
   return j.visual;
 }
-// ticks not saved yet ({ v: the visual, tools }): every redraw shows them, so a reply that left before the tick
-// never unticks a box (review #665: Build it pressed while two tool saves were on their way)
-let want = null;
-const put = v => { if (want && want.v.id === v.id) v.tools = want.tools; const i = S.visuals.findIndex(x => x.id === v.id); if (i < 0) S.visuals.unshift(v); else S.visuals[i] = v; };
-// the first write of a new idea makes it on the server, once: two quick ticks share one create (review #665)
-let creating = null, toolSaves = Promise.resolve();
-function ensure() {
-  if (cur !== null) return Promise.resolve(cur);
-  creating ??= (async () => {
-    const t = draft.get(), v = await api('/api/visuals');
-    draft.set(''); if (pending) pending.id = v.id; pending = null; put(v); cur = v.id; if (t) draft.set(t);
-    return cur;
-  })().finally(() => { creating = null; });
-  return creating;
+// Tool saves: one queue per visual ({ chain, want }), each save sending that visual's newest ticks; a redraw shows
+// ticks not saved yet, so a reply that left before a tick never unticks a box (review #665 rounds 1 and 2: one
+// global slot dropped a save when another visual was ticked meanwhile)
+const queues = new Map();
+const queueOf = v => {
+  if (v.id == null) return (v.q ??= { chain: Promise.resolve(), want: null });
+  if (!queues.has(v.id)) queues.set(v.id, v.q ?? { chain: Promise.resolve(), want: null });
+  return queues.get(v.id);
+};
+const put = v => { const q = queues.get(v.id); if (q?.want) v.tools = q.want; const i = S.visuals.findIndex(x => x.id === v.id); if (i < 0) S.visuals.unshift(v); else S.visuals[i] = v; };
+// The first write of a new idea makes it on the server, once (two quick ticks share one create). It answers to the
+// idea it was made for: if another visual was opened meanwhile, that one stays open, with its own draft.
+function idOf(v) {
+  if (v.id != null) return Promise.resolve(v.id);
+  v.creating ??= (async () => {
+    const made = await api('/api/visuals');
+    v.id = made.id;
+    if (v.q) queues.set(made.id, v.q);
+    const t = draft.get(null);
+    if (pending === v) { pending = null; if (t) { draft.set(t, made.id); draft.set('', null); } }
+    put(made);
+    if (cur === null && !pending) cur = made.id;
+    return made.id;
+  })().finally(() => { v.creating = null; });
+  return v.creating;
 }
 
 const list = () => {
@@ -108,8 +123,7 @@ const all = () => { list(); view(); };
 
 async function addFiles(fs) {
   const files = [...fs]; if (!files.length) return;
-  try { await ensure(); } catch (e) { return say(e.message); }
-  const id = cur;
+  let id; try { id = await idOf(it()); } catch (e) { return say(e.message); }
   for (let n = 0; n < files.length; n++) {
     if ($('dropText')) $('dropText').textContent = `Adding ${n + 1} of ${files.length}…`;
     try { put(await api(`/api/visuals/${encodeURIComponent(id)}/refs`, files[n])); }
@@ -136,12 +150,14 @@ document.addEventListener('click', async e => {
   else if (d.do) {
     const t = $('msg').value.trim();
     if ((d.do === 'build' || d.do === 'change') && !t) { say('Write a few words first.'); return $('msg').focus(); }
-    await act(async () => { await ensure(); const r = await api(`/api/visuals/${encodeURIComponent(cur)}/say`, { do: d.do, text: t }); draft.set(''); return r; },
+    const v = it();
+    await act(async () => { const id = await idOf(v); const r = await api(`/api/visuals/${encodeURIComponent(id)}/say`, { do: d.do, text: t }); draft.set('', id); return r; },
       d.do === 'done' ? `${Owner()} gets it now.` : 'Saved.');
   } else if (d.user) {
     const t = $('msg').value.trim();
     if (d.user === 'note' && !t) { say('Write a few words first.'); return $('msg').focus(); }
-    await act(async () => { const r = await api(`/api/visuals/${encodeURIComponent(cur)}/user`, { do: d.user, text: d.user === 'note' ? t : '' }); if (d.user === 'note') draft.set(''); return r; },
+    const id = cur;
+    await act(async () => { const r = await api(`/api/visuals/${encodeURIComponent(id)}/user`, { do: d.user, text: d.user === 'note' ? t : '' }); if (d.user === 'note') draft.set('', id); return r; },
       { note: 'Saved.', back: 'Back with your friend.', scene: 'Marked as a real scene.' }[d.user]);
   }
 });
@@ -149,18 +165,19 @@ document.addEventListener('change', async e => {
   const t = e.target;
   if (t.id === 'pick') { await addFiles(t.files); t.value = ''; }
   else if (t.dataset.t) {
-    // one save at a time, each sending the newest ticks: the last one always has every tick
+    // this visual's queue: one save at a time, each sending its newest ticks, so the last has every tick
     const v = it(), tools = [...document.querySelectorAll('[data-t]')].filter(x => x.checked).map(x => x.dataset.t);
-    v.tools = tools; want = { v, tools };
-    toolSaves = toolSaves.then(async () => {
-      const w = want; if (!w) return;
+    const q = queueOf(v);
+    v.tools = tools; q.want = tools;
+    q.chain = q.chain.then(async () => {
+      const w = q.want; if (!w) return;
       try {
-        const id = w.v.id ?? await ensure();
-        const r = await api(`/api/visuals/${encodeURIComponent(id)}/tools`, { tools: w.tools });
-        if (want === w) want = null;
+        const id = await idOf(v);
+        const r = await api(`/api/visuals/${encodeURIComponent(id)}/tools`, { tools: w });
+        if (q.want === w) q.want = null;
         put(r); list();
       } catch (err) {
-        if (want === w) want = null;
+        if (q.want === w) q.want = null;
         say(err.message);
         try { const r = await fetch('/api/state'); if (r.ok) S.visuals = (await r.json()).visuals; } catch {}   // show what is saved
         all();

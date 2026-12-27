@@ -163,6 +163,24 @@ export async function clickChecks(open, links) {
     const n = made ? made.visuals.length - before : -1;
     return { ok: n === 1, line: (n) + ' visual(s) made, tools ' + (made && made.visuals.find(v => v.name === 'Rain on glass').tools.join()) };`);
 
+  await check(P, 'ticks on two visuals in quick succession are both saved (one queue per visual)', `
+    __btn('Garden test').click(); document.getElementById('t-blender').click();
+    __btn('Herd test').click(); document.getElementById('t-sketch').click();
+    const ok = await __w(async () => { const s = await __state(), g = s.visuals.find(v => v.name === 'Garden test'), h = s.visuals.find(v => v.name === 'Herd test'); return g.tools.includes('blender') && h.tools.includes('sketch') && [g.tools, h.tools]; });
+    return { ok: !!ok, line: ok ? 'Garden ' + ok[0].join() + ' · Herd ' + ok[1].join() : 'a save was dropped' };`);
+  await check(P, 'opening another visual while a new idea is being made keeps that one open, with its own draft', `
+    const before = (await __state()).visuals.length;
+    document.getElementById('new').click();
+    document.getElementById('t-music').click();
+    __btn('Lanterns going up').click();
+    __type(document.getElementById('msg'), 'garden draft');
+    const made = await __w(async () => { const s = await __state(); return s.visuals.length === before + 1 && s.visuals.find(v => v.tools.includes('music')); });
+    const still = document.querySelector('h2').textContent;
+    __btn('Rain on glass').click(); __btn('Lanterns going up').click();
+    const m = document.getElementById('msg'), kept = m.value;
+    __type(m, '');
+    const listed = !!__btn('New idea') && [...document.querySelectorAll('#list button')].filter(b => b.textContent.startsWith('New idea')).length === 1;
+    return { ok: !!made && still === 'Lanterns going up slowly' && document.querySelector('h2').textContent === 'Lanterns going up slowly' && kept === 'garden draft' && listed, line: 'made ' + !!made + ', open ' + still + ', draft ' + JSON.stringify(kept) + ', listed once ' + listed };`);
   await P.goto(links.user);
   await check(P, 'the user\'s link: no New idea, no Remove, tools read-only, a note box', `
     await __w(() => document.querySelector('h2'));

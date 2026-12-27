@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import net from 'node:net';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as L from '../../../tools/ideas-tracker/lib.mjs';
@@ -91,13 +92,35 @@ test('startServer: its address and port obey the config\'s rules too; nothing li
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
 });
 
-test('writeAtomic writes every byte of a large buffer (no short write)', () => {
-  const d = tmp();
+test('writeAtomic writes every byte when the system writes fewer than asked (a short write)', () => {
+  // review #665 round 2: a disk that writes it in one go proves nothing, so writeSync is made short here (at most
+  // 1000 bytes a call); a single writeSync call keeps only the first 1000 bytes
+  const d = tmp(), real = fs.writeSync;
+  fs.writeSync = (fd, buf, off = 0, len, pos) => {
+    const b = typeof buf === 'string' ? Buffer.from(buf) : buf;
+    return real(fd, b, off, Math.min(len ?? b.length - off, 1000), pos);
+  };
   try {
-    const f = path.join(d, 'big'), data = Buffer.alloc(3 * 1024 * 1024 + 7, 7);
+    const f = path.join(d, 'big'), data = Buffer.alloc(250_007, 7);
+    data.write('the end', data.length - 7);
     L.writeAtomic(f, data);
-    assert.ok(fs.readFileSync(f).equals(data));
-  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+    L.writeJson(path.join(d, 'v.json'), { text: 'x'.repeat(5000) });
+    fs.writeSync = real;
+    assert.ok(fs.readFileSync(f).equals(data), `wrote ${fs.statSync(f).size} of ${data.length} bytes`);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(d, 'v.json'), 'utf8')).text.length, 5000);
+  } finally { fs.writeSync = real; fs.rmSync(d, { recursive: true, force: true }); }
+});
+
+test('usedBytes: a file that vanishes between the listing and its size is skipped, not an error', () => {
+  const d = tmp(), real = fs.statSync;
+  try {
+    fs.mkdirSync(path.join(d, 'visuals', 'vaaaaaaa', 'refs'), { recursive: true });
+    fs.writeFileSync(path.join(d, 'visuals', 'vaaaaaaa', 'refs', 'a'), Buffer.alloc(100));
+    fs.writeFileSync(path.join(d, 'visuals', 'vaaaaaaa', 'refs', '.up-gone'), Buffer.alloc(50));
+    // as a rename or a removal lands between readdir and stat
+    fs.statSync = (p, ...a) => { if (String(p).endsWith('.up-gone')) { const e = new Error('ENOENT: gone'); e.code = 'ENOENT'; throw e; } return real(p, ...a); };
+    assert.equal(L.usedBytes(d), 100);
+  } finally { fs.statSync = real; fs.rmSync(d, { recursive: true, force: true }); }
 });
 
 test('the data folder is refused inside a git checkout', () => {
@@ -149,6 +172,23 @@ const nothingHalfSaved = dataDir => {
   walk(dataDir);
   return all.filter(n => /\.tmp-|^\.up-/.test(n));
 };
+
+test('a malformed request target answers 400 before anything else, never 500', async t => {
+  const { s, ck } = await server(t);
+  const u = new URL(s.base);
+  for (const target of ['//[', '//a:99999/', 'http://[::1', '//['.padEnd(8, '[')]) {
+    for (const cookie of ['', `Cookie: ${ck('friend')}\r\n`]) {
+      const raw = await new Promise((resolve, reject) => {
+        const c = net.connect(+u.port, u.hostname, () => c.end(`GET ${target} HTTP/1.1\r\nHost: ${u.host}\r\n${cookie}Connection: close\r\n\r\n`));
+        let out = ''; c.on('data', d => { out += d; }); c.on('end', () => resolve(out)); c.on('error', reject);
+      });
+      const status = +(/^HTTP\/1\.1 (\d+)/.exec(raw) || [])[1];
+      // Node's parser may refuse some targets itself (400 from it); none may reach the handler's 500
+      assert.equal(status, 400, `${target} ${cookie ? 'with' : 'without'} the cookie: ${raw.split('\r\n')[0]}`);
+    }
+  }
+  assert.equal((await req(s.base, 'GET', '/api/state', { headers: { cookie: ck('user') } })).status, 200, 'still serving');
+});
 
 test('without the cookie every route answers 403, files included; the 403 page says to open the link again', async t => {
   const { s, as, create } = await server(t);
@@ -256,6 +296,23 @@ test('uploads: the size of a file and the space in all are limits (small here), 
   assert.match(r3.json.error, /space for files is full/);
   assert.equal(L.readVisual(dataDir, v.id).refs.length, 2);
   assert.ok(await waitFor(() => nothingHalfSaved(dataDir).length === 0), `a temp file is left: ${nothingHalfSaved(dataDir)}`);
+});
+
+test('uploads: a large upload refused just after its first bytes leaves no temp file (the open in flight)', async t => {
+  const { s, dataDir, create } = await server(t, { limits: { fileMax: 4000, totalMax: 1e9 } });
+  const v = await create();
+  const u = new URL(s.base), head = B.png.subarray(0, 64), big = Buffer.alloc(8000);
+  // review #665 round 2: a valid first chunk starts the temp file's open; the next chunk is over the limit before the
+  // open lands. 200 tries: a race on the old code (it left files in every run of 200 tried).
+  for (let i = 0; i < 200; i++) {
+    await new Promise(resolve => {
+      const r = http.request({ host: u.hostname, port: u.port, method: 'POST', path: `/api/visuals/${v.id}/refs`, headers: { cookie: `ik=${s.config.keys.friend}`, origin: s.base } }, res => { res.resume(); res.on('end', resolve); res.on('error', resolve); });
+      r.on('error', resolve);
+      r.write(head); r.end(big);   // two chunked frames in one write: two body chunks in one read on the server
+    });
+  }
+  const left = () => fs.readdirSync(path.join(dataDir, 'visuals', v.id, 'refs'));
+  assert.ok(await waitFor(() => left().length === 0, 3000), `left behind: ${left().join(', ')}`);
 });
 
 test('uploads: a removed file still counts toward the space in all until the bin is emptied', async t => {
@@ -403,6 +460,18 @@ test('a picture and a video added are there after a restart, and the video plays
   assert.equal((await req(s.base, 'GET', `/files/${id}/refs/${files[1].file}`, { headers: { cookie: ck, range: `bytes=${B.mp4.length}-` } })).status, 416);
 });
 
+test('the command line: --port obeys the config\'s rules (one check, in startServer)', () => {
+  const d = tmp();
+  try {
+    let err = '';
+    try { execFileSync(process.execPath, [path.join(REPO, 'tools/ideas-tracker/server.mjs'), '--data', d, '--port', '1000'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 20e3 }); } catch (e) { err = String(e.stderr); }
+    assert.match(err, /config\.json: port/);
+    assert.ok(fs.existsSync(path.join(d, 'config.json')), 'the first start still wrote the config');
+    const src = fs.readFileSync(path.join(REPO, 'tools/ideas-tracker/server.mjs'), 'utf8');
+    assert.equal((src.match(/L\.checkConfig\(/g) || []).length, 1, 'the config is checked in one place');
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+});
+
 test('the click checks wait for what they need: no fixed sleep but the poll inside __w', () => {
   const src = fs.readFileSync(path.join(REPO, 'tools/ideas-tracker/click-checks.mjs'), 'utf8');
   assert.deepEqual([...src.matchAll(/setTimeout\(r, (\d+)\)/g)].map(m => m[1]), ['40'], 'only the poll interval of __w');
@@ -430,6 +499,7 @@ test('a fresh run (first start, config, keys, a photo added) leaves its checkout
     child.on('exit', c => reject(new Error(`exited ${c}: ${out}`)));
   });
   assert.match(out, /first start: wrote .*config\.json with two new keys/);
+  assert.equal((out.match(/first start/g) || []).length, 1);
   const u = new URL(links), base = u.origin, ck = `ik=${u.searchParams.get('k')}`;
   const id = JSON.parse((await req(base, 'POST', '/api/visuals', { headers: { cookie: ck, origin: base }, body: '{}' })).body).visual.id;
   assert.equal((await req(base, 'POST', `/api/visuals/${id}/refs`, { headers: { cookie: ck, origin: base }, body: B.jpg })).status, 200);

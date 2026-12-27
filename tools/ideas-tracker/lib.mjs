@@ -71,8 +71,13 @@ export function writeAtomic(file, data) {
   const tmp = `${file}.tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
   try {
     const fd = fs.openSync(tmp, 'w', 0o600);
-    // writeFileSync on a descriptor loops until every byte is written (a single writeSync may write fewer)
-    try { fs.writeFileSync(fd, data); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    // a write may take fewer bytes than given: go on from where it stopped until every byte is written
+    try {
+      const buf = Buffer.isBuffer(data) ? data : (typeof data === 'string' ? Buffer.from(data) : null);
+      if (!buf) throw new TypeError('writeAtomic: a string or a buffer');
+      for (let off = 0; off < buf.length;) off += fs.writeSync(fd, buf, off, buf.length - off);
+      fs.fsyncSync(fd);
+    } finally { fs.closeSync(fd); }
     fs.renameSync(tmp, file);
   } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
 }
@@ -158,7 +163,7 @@ export function listVisuals(dataDir) {
 /** bytes under visuals/ and trash/ (the 5 GB "in all": a removed file still takes room until the bin is emptied) */
 export function usedBytes(dataDir) {
   let n = 0;
-  const walk = d => { let es = []; try { es = fs.readdirSync(d, { withFileTypes: true }); } catch { return; } for (const e of es) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (e.isFile()) n += fs.statSync(p).size; } };
+  const walk = d => { let es = []; try { es = fs.readdirSync(d, { withFileTypes: true }); } catch { return; } for (const e of es) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (e.isFile()) { try { n += fs.statSync(p).size; } catch (err) { if (err.code !== 'ENOENT') throw err; } } } };   // gone since the listing: a rename or a removal
   walk(visualsDir(dataDir));
   walk(path.join(dataDir, 'trash'));
   return n;
