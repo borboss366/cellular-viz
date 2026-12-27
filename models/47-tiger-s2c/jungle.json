@@ -1,0 +1,113 @@
+{
+ "animations": 0,
+ "attributes": [
+  "NORMAL",
+  "POSITION",
+  "TANGENT",
+  "TEXCOORD_0"
+ ],
+ "backdrop": {
+  "bytes": 68579,
+  "card": {
+   "gain": 0.22,
+   "height": 12.61195155515934,
+   "width": 22.42124720917216,
+   "z": -6.0
+  },
+  "file": "backdrop.jpg",
+  "size": [
+   2048,
+   1152
+  ]
+ },
+ "blender": "5.3.1",
+ "bones": 0,
+ "byteParts": {
+  "images": 701339,
+  "json": 9016,
+  "meshes": 2397293
+ },
+ "bytes": 3107676,
+ "doubleSided": false,
+ "emissiveFactor": [
+  0,
+  0,
+  0
+ ],
+ "emissiveStrength": 1.0,
+ "materials": [
+  "forest",
+  "watcher"
+ ],
+ "meshes": 6,
+ "nodeTriangles": {
+  "jungle_ground": 11842,
+  "jungle_owl": 5694,
+  "jungle_trunk_0": 13592,
+  "jungle_trunk_1": 13650,
+  "jungle_trunk_2": 13644,
+  "jungle_vines": 4978
+ },
+ "nodes": [
+  "jungle_ground",
+  "jungle_owl",
+  "jungle_trunk_0",
+  "jungle_trunk_1",
+  "jungle_trunk_2",
+  "jungle_vines"
+ ],
+ "scripts": {
+  "tools/blender/47-tiger/backdrop.py": "7edc4aa295250342f6950e377bdaa51a275859f6fc327e22ab4d0430ec5bcf7c",
+  "tools/blender/47-tiger/common.py": "7e1db93fcfaf6edf06234b033e097447236acb6bf487d28968a1808a53392005",
+  "tools/blender/47-tiger/export.py": "331f835f87cd8c92df3a370e1445050b4521edd7abf48da43548e31277305a70",
+  "tools/blender/47-tiger/forest.py": "42095b4b21c734f0455bcaee9fa8e63ce0c19989729aa65e3ce7cbcebe07fa6c",
+  "tools/blender/47-tiger/jungle_export.py": "141efa5825f81e576d3514086968464f8fd4bed1f9bacb7f73e57db42a61e3a3",
+  "tools/blender/47-tiger/jungle_model.py": "dff7d10124a14cd6c3413f3340198899dcfa703806bf71b875f99fa88181d717",
+  "tools/blender/47-tiger/watchers.py": "a9f92d1a3b7b63a5eaf7c33409152ed474b58dcce6925ada0480fafadcf69394"
+ },
+ "shapeKeys": [
+  "blink",
+  "look_l",
+  "look_r"
+ ],
+ "textures": [
+  {
+   "bytes": 427202,
+   "mime": "image/jpeg",
+   "name": "forest_nrm",
+   "size": [
+    2048,
+    2048
+   ]
+  },
+  {
+   "bytes": 249223,
+   "mime": "image/jpeg",
+   "name": "forest_col",
+   "size": [
+    2048,
+    2048
+   ]
+  },
+  {
+   "bytes": 10211,
+   "mime": "image/jpeg",
+   "name": "owl_emit",
+   "size": [
+    512,
+    512
+   ]
+  },
+  {
+   "bytes": 14703,
+   "mime": "image/jpeg",
+   "name": "owl_col",
+   "size": [
+    512,
+    512
+   ]
+  }
+ ],
+ "triangles": 63400,
+ "vertices": 39073
+}
