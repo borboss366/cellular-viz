@@ -31,6 +31,7 @@ import {
 } from './vendor/three.module.js';
 import { trackGL, makeTargets, floatTargets, finalPass, compileGuard, HASH12, DITHER } from './host/three-kit.js';
 import * as M from './47-tiger-leaves-math.mjs';
+import { partsOf, makePlaceholder } from './47-tiger-placeholder.mjs';
 
 export const THREE_REVISION = '187';
 
@@ -346,7 +347,7 @@ void main() {
 // the GL tracker (frees what renderer.dispose() leaves on the context): host/three-kit.js
 
 export function createScene() {
-  let gl = null, R3 = null, W = 0, H_ = 0, scale = 0.5, target = null, targetScale = 0, floatOk = false, ready = false, readyAt = null, B = null, frames = 0, failed = null, tracked = null;
+  let gl = null, R3 = null, W = 0, H_ = 0, scale = 0.5, target = null, targetScale = 0, floatOk = false, ready = false, readyAt = null, B = null, frames = 0, failed = null, tracked = null, PH = null;
   const guard = compileGuard();
   const qa = { view: null, metrics: {}, triggerLog: [], triggerEnv: [0, 0, 0] };
   let st = null;
@@ -652,7 +653,7 @@ export function createScene() {
     st.first = false;
     st.pushPeak = Math.max(st.pushPeak, pushPeak);
     B.im.instanceMatrix.needsUpdate = true; B.attrDyn.needsUpdate = true;
-    B.im.visible = phase !== 'stride' && !Q.noLeaves;
+    B.im.visible = phase !== 'stride' && !Q.noLeaves && !Q.placeholder;   // the placeholder's models stand in for today's leaf cards
 
     // the eyes: on each bar's downbeat, pairs open in the emptiest of a few seeded places behind the front leaves
     const barI = Math.floor(bar);
@@ -706,6 +707,9 @@ export function createScene() {
     else {
       if (readyAt === null) readyAt = tNow;
       B.im.material.uniforms.uTime.value = tNow % 600;
+      // the placeholder test (?placeholder=, 47-tiger-placeholder.mjs): built on the first drawn frame that asks for it
+      if (Q.placeholder && !PH) PH = makePlaceholder(Q.placeholder, { scene: B.scene, renderer: R3 });
+      if (PH) PH.update(tNow);
       R3.setRenderTarget(target);
       if (sil) R3.setClearColor(SIL_GREY, 1); else R3.setClearColor(0x000000, 1);
       R3.clear(true, true, false);
@@ -725,11 +729,12 @@ export function createScene() {
       passes: st.passes, verseSeen: st.verseSeen, nextPass: st.nextPass, eyePairs: st.eyePairs, eyesPeak: st.eyesPeak, eyesNow, leaves: shown, sway, gust, rain, jumps: st.jumps,
       compiled: ready, heroX, verseX, place: st.lastPlace, beat: { g: BT.g, kick: BT.kick, now: amp } };
     qa.view = { bar: barI, beats: b, leaves: shown, instances: leaves.length, render: target ? [target.width, target.height] : [0, 0], canvas: [W, H_], three: REVISION,
-      calls: st.calls, floatTargets: floatOk, eyeCount: st.eyes.length, open: Array.from(open), eyeIds: st.eyes.map(e => e.id) };
+      calls: st.calls, floatTargets: floatOk, eyeCount: st.eyes.length, open: Array.from(open), eyeIds: st.eyes.map(e => e.id), ...(PH ? { placeholder: PH.counts } : {}) };   // the key only with the switch on (the frozen record holds the view)
   }
 
   function dispose() { if (!R3 && !tracked) return; guard.drop(); teardown(); }
   function teardown() {
+    if (PH) PH.dispose(); PH = null;
     if (B) { for (const g of B.geos) g.dispose(); for (const m of B.mats) m.dispose(); B.im.dispose(); B.eyes.dispose(); B.drips.dispose(); }
     if (target) target.dispose();
     if (R3) { R3.setRenderTarget(null); R3.resetState(); R3.dispose(); }
@@ -781,11 +786,12 @@ export const HOST = {
   detail: [['renderScale', 0.25, 1, 0.5, 'real']],
   // ?qaPhase=jungle|verse|drop|look|stride (+ ?qaX=, ?qaK=0..7): held states for experiments/47-tiger-leaves-check.mjs;
   // ?qaTigerNow=1: a crossing starts at load (the box cannot press the button); ?qaClosed=1: the leaves never part,
-  // ?qaLeaves=0: no leaves drawn (the click check's tiger alone, experiments/47-tiger-leaves-check.mjs)
+  // ?qaLeaves=0: no leaves drawn (the click check's tiger alone, experiments/47-tiger-leaves-check.mjs);
+  // ?placeholder=all|<parts>: the placeholder test's plain shapes instead of the leaf cards (47-tiger-placeholder.mjs)
   setup({ q, num }) {
     const ph = q('qaPhase'), x = num('qaX', -8, 8), k = num('qaK', 0, 7), now = q('qaTigerNow') === '1';
-    const closed = q('qaClosed') === '1', noLeaves = q('qaLeaves') === '0';
-    return () => ({ qa: { phase: ph || null, x: Number.isFinite(x) ? x : undefined, k: Number.isFinite(k) ? k : 0, tigerNow: now, closed, noLeaves } });
+    const closed = q('qaClosed') === '1', noLeaves = q('qaLeaves') === '0', placeholder = partsOf(q('placeholder'));
+    return () => ({ qa: { phase: ph || null, x: Number.isFinite(x) ? x : undefined, k: Number.isFinite(k) ? k : 0, tigerNow: now, closed, noLeaves, ...(placeholder ? { placeholder } : {}) } });
   },
   hud: (m, v) => ` · drops ${m.drops} · part ${(m.part ?? 0).toFixed(2)} · beat ${(m.w ?? 0).toFixed(2)}`,
   qa: ({ S, params, state }) => ({

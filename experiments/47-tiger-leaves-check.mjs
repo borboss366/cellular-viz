@@ -7,6 +7,7 @@
 //
 //   node experiments/47-tiger-leaves-check.mjs [--out <dir>] [--port 0|8791..] [--only <prefix>]   stills + stride sheet
 //   node experiments/47-tiger-leaves-check.mjs --gpu [--port …]                                      GPU time a frame
+//   node experiments/47-tiger-leaves-check.mjs --gpu --placeholder [--rounds 3] [--port …]          the placeholder test
 //   node experiments/47-tiger-leaves-check.mjs --values <qa/experiments/N.json> [--seconds 24] [--port …]   value gates
 //   node experiments/47-tiger-leaves-check.mjs --click [--port …]                                    the click checks
 //
@@ -17,6 +18,12 @@
 // --gpu: EXT_disjoint_timer_query_webgl2 round each requestAnimationFrame callback (the scene's whole frame), the last
 // 120 frames' p50 and p95 in ms, for 47 at its default, held on the drop, at density 1, and 42 Cake Three as the
 // reference whose box number is known (scene skill, section 1a); canvas 1920x1080, render scale 0.5 (the default).
+// --gpu --placeholder: the same timer for the placeholder test (?placeholder=, 47-tiger-placeholder.mjs) as the box
+// times it: canvas 2560x1440 (?w=&h=&dpr=1, #wrap made fullscreen, as qa/check-shared.mjs), render scale 0.5, density
+// 1. Cases: 47 today, 47 without its leaf cards (?qaLeaves=0, the base every part sits on), each part alone (the
+// shadow over the set, since it needs casters), all, all but the shadow map, and 42 Cake Three. Each 8 s warm-up then
+// 12 s timed, --rounds rounds taken in turns; per round and the median of the rounds' p50 and p95. A measure on this
+// Mac, whose timer reads differently from the box's (42: about 4.3 ms here, 3.2 on the box): read the differences.
 // --values: each variant of the experiment file on this Mac (metronome clock, 1920x1080 page, the file's own params),
 // its value rows read after --seconds, and each value.* gate said pass or FAIL: a check before the box, not the box.
 // --click: clickChecks below, the same code qa/runner/test/tiger47-click.test.mjs runs on the box through Playwright.
@@ -28,7 +35,7 @@ import { ROOT, DEFAULT_CHROME, serveExperiments, launchChrome } from '../tools/h
 import { STEPPER } from '../qa/runner/test/flow-lab-proof-lib.mjs';
 
 const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
-const OUT = path.resolve(opt('--out', path.join(ROOT, 'out', 'tiger47'))), ONLY = opt('--only', null), GPU = args.includes('--gpu'), VALUES = opt('--values', null), SECS = Number(opt('--seconds', '24')), CLICK = args.includes('--click');
+const OUT = path.resolve(opt('--out', path.join(ROOT, 'out', 'tiger47'))), ONLY = opt('--only', null), GPU = args.includes('--gpu'), PLACEHOLDER = args.includes('--placeholder'), ROUNDS = Math.max(1, +opt('--rounds', '3') || 3), VALUES = opt('--values', null), SECS = Number(opt('--seconds', '24')), CLICK = args.includes('--click');
 const PORT = +opt('--port', 0) || 0;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const BASEQ = 'clock=metronome&audio=clock&capture=1&seed=1&bpm=120';
@@ -208,6 +215,27 @@ try {
           for (const p of pend.slice()) if (g.getQueryParameter(p, g.QUERY_RESULT_AVAILABLE)) { if (!g.getParameter(ext.GPU_DISJOINT_EXT)) window.__tq.ms.push(g.getQueryParameter(p, g.QUERY_RESULT) / 1e6); g.deleteQuery(p); pend.splice(pend.indexOf(p), 1); }
           const q = g.createQuery(); g.beginQuery(ext.TIME_ELAPSED_EXT, q); try { cb(t); } finally { g.endQuery(ext.TIME_ELAPSED_EXT); pend.push(q); } }); }
       return g; }; })();`;
+    if (PLACEHOLDER) {
+      const FULL = `document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = '#wrap{width:100vw !important;height:100vh !important;aspect-ratio:auto !important;margin:0 !important}'; document.head.appendChild(s); });`;
+      const T = 's=47-tiger-leaves&density=1', CASES = [['47 today', T], ['47 without its leaf cards', `${T}&qaLeaves=0`],
+        ...['leaves', 'skin', 'set', 'set,shadow', 'backdrop', 'all', 'leaves,skin,set,backdrop'].map(p => [p === 'all' ? 'all' : p === 'leaves,skin,set,backdrop' ? 'all but the shadow map' : p.replace(',', ' + ') + ' alone', `${T}&placeholder=${p}`]),
+        ['42 cake (reference)', 's=42-cake-three']];
+      const got = new Map(CASES.map(([l]) => [l, []])), med = a => a.slice().sort((x, y) => x - y)[a.length >> 1];
+      for (let r = 1; r <= ROUNDS; r++) for (const [label, q] of CASES) {
+        const page = await chrome.openPage({ url: `${srv.base}/scene.html?${q}&${BASEQ}&w=2560&h=1440&dpr=1`, width: 2560, height: 1440, init: INIT.replace(/\}\)\(\);$/, `${FULL} })();`), domains: ['Runtime'] });
+        await sleep(8000);
+        const n0 = await page.evaluate('window.__tq ? window.__tq.ms.length : 0');
+        await sleep(12000);
+        const res = await page.evaluate(`(() => { const t = window.__tq; if (!t || !t.ext) return null; const m = t.ms.slice(${n0}).sort((a, b) => a - b); const c = document.querySelector('canvas');
+          const v = window.__qa && __qa.tiger; return { n: m.length, p50: m[m.length >> 1], p95: m[Math.floor(m.length * 0.95)], canvas: [c.width, c.height], ph: v && v.placeholder ? v.placeholder.triangles : null }; })()`);
+        await page.close();
+        if (!res || !res.n) { console.log(`${label}: no timer query on this GPU`); code = 1; continue; }
+        got.get(label).push(res);
+        console.log(`round ${r} ${label}: p50 ${res.p50.toFixed(2)} ms, p95 ${res.p95.toFixed(2)} ms (${res.n} frames, canvas ${res.canvas.join('x')}${res.ph != null ? `, ${res.ph} placeholder triangles` : ''})`);
+      }
+      for (const [label, rs] of got) if (rs.length)
+        console.log(`median of ${rs.length} ${label}: p50 ${med(rs.map(x => x.p50)).toFixed(2)} ms, p95 ${med(rs.map(x => x.p95)).toFixed(2)} ms (rounds' p50 ${rs.map(x => x.p50.toFixed(2)).join(' / ')})`);
+    } else
     for (const [label, q] of [['47 default', 's=47-tiger-leaves'], ['47 held drop', 's=47-tiger-leaves&qaPhase=drop'], ['47 density 1', 's=47-tiger-leaves&density=1'], ['42 cake (reference)', 's=42-cake-three']]) {
       const page = await chrome.openPage({ url: `${srv.base}/scene.html?${q}&${BASEQ}`, width: 1920, height: 1080, init: INIT, domains: ['Runtime'] });
       await sleep(7000);
