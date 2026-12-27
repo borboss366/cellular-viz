@@ -12,6 +12,7 @@ import * as S35 from '../../../experiments/35-strawberry-cake.mjs';
 import { checkAdapter } from '../../../experiments/scene-host.js';
 import { checkControls, suggested } from '../../../experiments/host/map.js';
 import * as CC from '../lib/camera-checks.mjs';
+import { parseRiderGltf } from '../lib/rider44-gltf.mjs';
 import { Z_UP } from '../../../experiments/host/camera-kit.js';
 
 // a stepper run at hz frames a second from beat b0 to beat b1 (120 bpm: 2 beats a second); at(s, b) before each frame
@@ -662,16 +663,6 @@ async function riderGltf() {
   const tex = new Texture(stubBitmap()); tex.disposed = 0; tex.addEventListener('dispose', () => tex.disposed++);
   fur.map = tex; gltf.stub = tex;
   return gltf;
-}
-async function parseRiderGltf() {
-  const { GLTFLoader } = await import('../../../experiments/vendor/GLTFLoader.js');
-  const b = fs.readFileSync(new URL('../../../experiments/assets/44/badger.glb', import.meta.url)), jl = b.readUInt32LE(12), J = JSON.parse(b.toString('utf8', 20, 20 + jl));
-  delete J.images; delete J.textures; delete J.samplers;
-  for (const m of J.materials) { const p = m.pbrMetallicRoughness || {}; delete p.baseColorTexture; delete p.metallicRoughnessTexture; delete m.normalTexture; delete m.occlusionTexture; delete m.emissiveTexture; }
-  let js = Buffer.from(JSON.stringify(J)); js = Buffer.concat([js, Buffer.alloc((4 - js.length % 4) % 4, 0x20)]);
-  const out = Buffer.concat([Buffer.alloc(20), js, b.subarray(20 + jl)]);
-  out.write('glTF', 0); out.writeUInt32LE(2, 4); out.writeUInt32LE(out.length, 8); out.writeUInt32LE(js.length, 12); out.write('JSON', 16);
-  return new Promise((r, j) => new GLTFLoader().parse(out.buffer.slice(out.byteOffset, out.byteOffset + out.length), '', r, j));
 }
 const startGlb = (sc, gl) => quiet(async () => { sc.init(gl, { ...opts, rider: 'glb' }); for (let i = 0; i < 80 && !sc.qa.compiled; i++) await tick(); });
 test('44 rider glb: the file in place of the code-built rider, the flame kept, the rail colour on its accent and port, its actions set from the schedule; dispose frees it', async () => {

@@ -13,15 +13,15 @@
 // Cases per scene: the default run (init at 960x540, the compile, 150 frames with the triggers pressed, a resize, the
 // render scale to 1, dispose), and the 8-bit fallback (the first half-float framebuffer reported incomplete). 44 has a
 // third, rider-glb: the default run with ?rider=glb, its file the real badger.glb with the images left out (node
-// cannot decode them; as skate44.test.mjs's riderGltf loads it).
+// cannot decode them; qa/runner/lib/rider44-gltf.mjs, as skate44.test.mjs loads it).
 // What the record cannot see: the pixels the GPU makes of these calls (the stills, compared in the pull request).
 //
 // Regenerating (a decision that the scene's GL calls changed on purpose; say so in the pull request):
 //   FROZEN_RECORD=cake42 node --test qa/runner/test/frozen-three.test.mjs      (likewise shifter43, traveller46, tiger47, skate44)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { frozen } from './frozen-lib.mjs';
+import { parseRiderGltf } from '../lib/rider44-gltf.mjs';
 import * as S42 from '../../../experiments/42-cake-three.mjs';
 import * as S43 from '../../../experiments/43-shape-shifter-three.mjs';
 import * as S46 from '../../../experiments/46-traveller-video.mjs';
@@ -169,21 +169,9 @@ function frameAt(sc, f, ctl) {
   const k = f > 0 && Math.floor(beats) > Math.floor(prev) ? [0] : [], h = f > 0 && Math.floor(beats + 0.5) > Math.floor(prev + 0.5) ? [0] : [];
   sc.frame({ t, beats, bpb: 4, bpm: 120, now: t * 1000, kicks: k, hats: h, beatWeight: 1, energy: { kick: 0.4 * Math.exp(-(f % 30) / 9), level: 0.5, bands: {} }, controls: ctl });
 }
-// 44's badger.glb as GLTFLoader gives it in node: the file with its images, textures and samplers left out (node has no
-// image decoder), everything else as the browser gets it: the same as skate44.test.mjs's parseRiderGltf
-async function riderGltf() {
-  const { GLTFLoader } = await import('../../../experiments/vendor/GLTFLoader.js');
-  const b = fs.readFileSync(new URL('../../../experiments/assets/44/badger.glb', import.meta.url)), jl = b.readUInt32LE(12), J = JSON.parse(b.toString('utf8', 20, 20 + jl));
-  delete J.images; delete J.textures; delete J.samplers;
-  for (const m of J.materials) { const p = m.pbrMetallicRoughness || {}; delete p.baseColorTexture; delete p.metallicRoughnessTexture; delete m.normalTexture; delete m.occlusionTexture; delete m.emissiveTexture; }
-  let js = Buffer.from(JSON.stringify(J)); js = Buffer.concat([js, Buffer.alloc((4 - js.length % 4) % 4, 0x20)]);
-  const out = Buffer.concat([Buffer.alloc(20), js, b.subarray(20 + jl)]);
-  out.write('glTF', 0); out.writeUInt32LE(2, 4); out.writeUInt32LE(out.length, 8); out.writeUInt32LE(js.length, 12); out.write('JSON', 16);
-  return new Promise((r, j) => new GLTFLoader().parse(out.buffer.slice(out.byteOffset, out.byteOffset + out.length), '', r, j));
-}
 async function runCase(S, { fbStatus, frames: N = 150, glb = false } = {}) {
   const R = recGL([960, 540], { fbStatus }), parts = {};
-  const sc = glb ? S.mod.createScene({ loadGlb: riderGltf }) : S.mod.createScene();
+  const sc = glb ? S.mod.createScene({ loadGlb: parseRiderGltf }) : S.mod.createScene();
   await quiet(async () => {
     sc.init(R.gl, { width: 960, height: 540, seed: 1, ...(glb ? { rider: 'glb' } : {}) });
     // the compile's answer (42 and 47) before the first frame, so no frame is drawn while it is pending: the record then
@@ -207,7 +195,7 @@ async function runCase(S, { fbStatus, frames: N = 150, glb = false } = {}) {
 }
 
 for (const S of SCENES) {
-  test(`frozen ${S.short}: three's GL calls the same as the record, call for call (default run, 8-bit fallback)`, async () => {
+  test(`frozen ${S.short}: three's GL calls the same as the record, call for call (default run, 8-bit fallback${S.glb ? ', rider-glb' : ''})`, async () => {
     const record = frozen(S.short);
     const a = await runCase(S);
     record.check('default', a.frames, a.parts);

@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import { trackGL, targetComplete, floatTargets, makeTargets, fullScreenQuad, finalPass, compileGuard, applyCamera, FINAL_VS, HASH12, DITHER } from '../../../experiments/host/three-kit.js';
 import { HalfFloatType, UnsignedByteType, ShaderMaterial, PerspectiveCamera, Vector3 } from '../../../experiments/vendor/three.module.js';
 
@@ -124,29 +125,63 @@ test('kit compileGuard: an answer after a dispose, a new init or with the render
   g.drop(); assert.equal(g.current(c), false, 'after a dispose');
 });
 
-// #554's "closed when": the kit holds the only trackGL. Every three.js scene is on it (42, 46 and 47 in #606, 43 in #614,
-// 44 after the camera kit and its Blender rider; 48 and 49 were made on it): none is left outside, and a new one that
-// imports three must use the kit too (add it here).
-const THREE_SCENES = ['42-cake-three.mjs', '43-shape-shifter-three.mjs', '44-skate-park-three.mjs', '46-traveller-video.mjs', '47-tiger-leaves.mjs', '48-carousel-cake.mjs', '49-cake-three-carbon.mjs'];
+// #554's "closed when": the kit holds the only trackGL, and every file that imports three uses the kit. No list of
+// scenes: a new three.js scene's pull request holds only new files (#555), so this test finds the scenes itself.
 // not a copy of the kit's: Flow Lab's own tracker for its raw WebGL2 passes (another API: counts, disposeAll), from
 // before three.js; it imports no three. Said in #554's pull request: the brief's "closed when" did not count it.
 const OTHER_TRACKERS = ['13-flow-lab-set.mjs'];
-test('kit: `function trackGL` is written only in the kit; every three.js scene uses it; the skill points at the kit', () => {
-  const EXP = new URL('../../../experiments/', import.meta.url);
-  const files = [];
+const KIT = 'host/three-kit.js', THREE = 'vendor/three.module.js';
+// the modules a source imports, as paths under experiments/ (static import or export ... from, a bare import, a dynamic
+// import of a string): an import statement, so a comment or a string that names the file does not count
+function importsOf(rel, src) {
+  const out = new Set(), dir = path.posix.dirname(rel);
+  for (const m of src.matchAll(/(?:^|[\s;])(?:import|export)\s*(?:[\w*{}\s,$]+?\s*from\s*)?['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]\s*\)/gm)) {
+    const spec = m[1] || m[2];
+    if (spec.startsWith('.')) out.add(path.posix.normalize(path.posix.join(dir, spec)));
+  }
+  return out;
+}
+// what breaks the rule in a tree of sources ({ path under experiments/: its text }): -> { three, wrong }
+function kitCheck(files) {
+  const three = [], wrong = [];
+  for (const [f, src] of Object.entries(files)) {
+    if (/function trackGL\b/.test(src) && f !== KIT && !OTHER_TRACKERS.includes(f)) wrong.push(`${f}: a trackGL of its own`);
+    if (f === KIT) continue;
+    const im = importsOf(f, src);
+    if (!im.has(THREE)) continue;
+    three.push(f);
+    if (!im.has(KIT)) wrong.push(`${f}: imports three, not the kit`);
+  }
+  return { three: three.sort(), wrong };
+}
+const EXP = new URL('../../../experiments/', import.meta.url);
+function experimentsTree() {
+  const files = {};
   const walk = (dir, rel) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       if (e.isDirectory()) { if (e.name !== 'vendor' && e.name !== 'node_modules') walk(new URL(`${e.name}/`, dir), `${rel}${e.name}/`); }
-      else if (/\.(m?js|html)$/.test(e.name)) files.push(`${rel}${e.name}`);
+      else if (/\.(m?js|html)$/.test(e.name)) files[`${rel}${e.name}`] = fs.readFileSync(new URL(e.name, dir), 'utf8');
     }
   };
   walk(EXP, '');
-  const has = files.filter(f => /function trackGL\b/.test(fs.readFileSync(new URL(f, EXP), 'utf8')));
-  assert.deepEqual(has.sort(), ['host/three-kit.js', ...OTHER_TRACKERS].sort());
-  for (const f of OTHER_TRACKERS) assert.doesNotMatch(fs.readFileSync(new URL(f, EXP), 'utf8'), /three\.module\.js/, `${f}: raw WebGL, no three`);
-  const three = files.filter(f => f !== 'host/three-kit.js' && /three\.module\.js/.test(fs.readFileSync(new URL(f, EXP), 'utf8')));
-  assert.deepEqual(three.sort(), [...THREE_SCENES].sort(), 'the files that import three are the scenes listed here');
-  for (const f of THREE_SCENES) assert.match(fs.readFileSync(new URL(f, EXP), 'utf8'), /from '\.\/host\/three-kit\.js'/, `${f} uses the kit`);
+  return files;
+}
+test('kit check: a scene with its own trackGL, or one that imports three but not the kit, fails; a new scene on the kit passes with no list to edit', () => {
+  const kit = "import { X } from '../vendor/three.module.js';\nexport function trackGL(gl) {}";
+  const onKit = "import { Scene } from './vendor/three.module.js';\nimport { trackGL } from './host/three-kit.js';";
+  assert.deepEqual(kitCheck({ [KIT]: kit, '90-new-three.mjs': onKit }), { three: ['90-new-three.mjs'], wrong: [] }, 'a new scene file, nothing else edited');
+  assert.deepEqual(kitCheck({ [KIT]: kit, '91-own.mjs': onKit + '\nexport function trackGL(gl) { return {}; }' }).wrong, ['91-own.mjs: a trackGL of its own']);
+  assert.deepEqual(kitCheck({ [KIT]: kit, '92-bare.mjs': "import {\n  Scene,\n} from './vendor/three.module.js';" }).wrong, ['92-bare.mjs: imports three, not the kit']);
+  assert.deepEqual(kitCheck({ [KIT]: kit, '93-late.mjs': "const T = await import('./vendor/three.module.js');" }).wrong, ['93-late.mjs: imports three, not the kit'], 'a dynamic import counts');
+  assert.deepEqual(kitCheck({ [KIT]: kit, 'sub/94.mjs': "import * as T from '../vendor/three.module.js';\nimport { trackGL } from '../host/three-kit.js';" }), { three: ['sub/94.mjs'], wrong: [] }, 'paths resolved from the file');
+  assert.deepEqual(kitCheck({ [KIT]: kit, '95-named.mjs': "// three.js r187, vendored as vendor/three.module.js\nconst f = 'three.module.js';" }), { three: [], wrong: [] }, 'naming the file is not importing it');
+});
+test('kit: `function trackGL` is written only in the kit; every file that imports three uses it; the skill points at the kit', () => {
+  const files = experimentsTree(), { three, wrong } = kitCheck(files);
+  assert.deepEqual(wrong, []);
+  for (const f of OTHER_TRACKERS) assert.ok(!importsOf(f, files[f]).has(THREE), `${f}: raw WebGL, no three`);
+  // the scenes #554 moved (42, 46 and 47 in #606, 43 in #614, 44 after the camera kit and its Blender rider) are found
+  for (const f of ['42-cake-three.mjs', '43-shape-shifter-three.mjs', '44-skate-park-three.mjs', '46-traveller-video.mjs', '47-tiger-leaves.mjs']) assert.ok(three.includes(f), `${f} imports three and the kit`);
   const skill = fs.readFileSync(new URL('../../../.claude/skills/webgl-scene/SKILL.md', import.meta.url), 'utf8');
   const s1a = skill.slice(skill.indexOf('## 1a.'), skill.indexOf('## 2.'));
   assert.match(s1a, /experiments\/host\/three-kit\.js/, 'section 1a points at the kit');
