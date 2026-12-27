@@ -148,6 +148,63 @@ Sides 4 to 7: the far side, the back:
   - three.js's moon now comes from where Blender's does. Before, views.json had it straight down.
   - The tiger is single-sided, and carries the tangents its normal map was baked with.
   - Blender's renders of the accepted look did not change.
+
+## The Blender jungle, stage 2b: the leaves as models (27 Dec, #609)
+
+The brief's "Stage 2", second part: the leaves, one of each kind, with their shape keys from the cloth, drawn by three.js beside Blender's render, with their own numbers against the budget. Each is stage 1's leaf as the user accepted it (variant 0).
+
+- **Assumed:** the budgets proposed on #609 (a front leaf 1,500 triangles, a deep one 400, two shells, four keys; warm tasks of 50 ms at most); #649.
+- **Assumed:** Blender's cloth, as the brief says, but held and pushed differently from its words:
+  - The midrib is held as a soft spring to its rest shape, firm at the stem and weaker towards the tip and the edges. Pinned at the stem alone, the blade hung like a rag.
+  - Each key's push is the same on every point (the scene's gravity turned that way). Blender's wind field pushed by facing and area, so the narrow kinds hardly moved and the round one flapped.
+- **Assumed:** no fold shade baked into the leaves. The keys move the folds, so a baked one would sit wrong once a leaf bends; the moon's live shadow map draws it.
+- **Not in the file yet** (#656): the second and third variants, the spots and dry edges, the water beads, the moon through the leaves.
+- **The factory** (tools/blender/47-tiger/, Blender 5.3.1 headless):
+  - `leaf_model.py` grows each blade with leaves.py's geometry nodes. It makes two sizes by Blender's collapse decimation, 1,500 and 400 triangles with the thickness, and paints them onto one 2048 px sheet: green above, russet below, each underside darker on the right.
+  - `leaf_sim.py` runs the cloth four times on the front size, from rest:
+    - `push`: bent back from the room;
+    - `gust`: rolled to one side;
+    - `droop`: heavy, the tip down;
+    - `curl`: the edges shrink, so the blade cups and the tip rolls.
+  - The settled frame of each run becomes a shape key. The deep size moves as the front one does: its keys are read off the front blade's surface.
+  - The thickness follows every key. Each point carries how far it is from the stem (`_STEM`), for the tip's lag.
+  - `leaf_export.py` writes leaves.glb and leaves.json; `leaf_turn.py` renders each leaf in Blender.
+  - `node tools/blender/47-tiger/leaf_turntable.mjs [--gpu]` draws the file in three.js from the same camera, makes the sheets and prints every number below.
+- **Two Blender traps** found on the way:
+  - A blade with a zero-length edge (the decimation left 14 on the banana) does not move in the cloth at all, and Blender says nothing. The points are merged first.
+  - The angular bending model, Blender's default, does not keep a curved blade's rest shape: with no force, the cupped round leaf moved 0.17 of its length. The linear model moved it by nothing.
+- **The file lives on the side branch**: [leaves.glb, leaves.json and the sheet](https://github.com/borboss366/cellular-viz/blob/mac/blender-tiger-stills/models/47-tiger-s2b/).
+
+The look: each row a kind. The columns: stage 1's leaf in Blender (the accepted look), the file's front size in Blender, in three.js, then the deep size in Blender, in three.js.
+
+![the leaves, the look](https://github.com/borboss366/cellular-viz/blob/mac/blender-tiger-stills/strips/47-tiger-s2b-leaves-look.png?raw=true)
+
+The keys: each row a kind. Push, gust, droop and curl at full strength, each in Blender and then in three.js:
+
+![the leaves, the keys](https://github.com/borboss366/cellular-viz/blob/mac/blender-tiger-stills/strips/47-tiger-s2b-leaves-keys.png?raw=true)
+
+**Their numbers** (leaf_turntable.mjs --gpu, 27 Dec):
+
+| | The leaves | The budget |
+|---|---|---|
+| A front leaf | 1,500 triangles each kind, with both shells and the rim | 1,500 |
+| A deep leaf | 400 triangles each kind | 400 |
+| Shape keys | 4 a leaf: push, gust, droop, curl | 4 |
+| The sheet | 2048 px (406 KB JPEG), one for every kind and both sizes | 2048 px at most |
+| leaves.glb | 1.46 MB (11,400 triangles in 12 meshes) | (the tiger's is 5 MB) |
+| Load | fetch and parse 16 ms; warm 4 tasks, the longest 26.0-29.4 ms (the sheet's upload); the whole load 64 ms (median), 156 ms at most | each task 50 ms at most; the whole load under 1,000 ms |
+| GPU, this Mac, 1280x720 from 47's camera: 47's 246 leaves at the density's most (60 front size, 164,400 triangles), the tiger at the drop, the moon's 2048 shadow map | p50 2.618 / p95 2.754 ms; without the leaves 0.836 / 1.097; without the shadow map 1.129 / 1.345 | 5 ms p95 on the box for the real models (the box times the file in stage 4) |
+
+- How far each key moves the tip, a share of the leaf's length (front size; the deep size within 0.03 of it):
+  - banana: push 0.31, gust 0.32, droop 0.28, curl 0.11
+  - fan: push 0.24, gust 0.25, droop 0.28, curl 0.10
+  - monstera: push 0.32, gust 0.34, droop 0.33, curl 0.24
+  - sword: push 0.29, gust 0.28, droop 0.25, curl 0.10
+  - fern: push 0.27, gust 0.34, droop 0.30, curl 0.27
+  - round: push 0.42, gust 0.43, droop 0.40, curl 0.14
+- three.js against Blender: 134 to 640 pixels of 76,800 differ per picture, nearly all on the outline.
+- The round leaf crumples most under push and gust; the user's look decides whether the hold needs changing.
+
 ## His rulings
 
 - 24 Dec, the plan: build; the look loop's first round on the tiger's outline (ears in profile, a longer and heavier head, a flatter front face, a softer tail tip, a wrist flick).
