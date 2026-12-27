@@ -26,7 +26,8 @@ import * as M from './47-tiger-leaves-math.mjs';
 
 export const PARTS = ['leaves', 'skin', 'set', 'shadow', 'backdrop'];
 // FRONT, DEEP: quads across and along one shell of a leaf (two shells: 2 x 25 x 15 x 2 = 1,500 triangles, 2 x 10 x 10 x 2
-// = 400); THICK: the shells' distance as a share of the leaf's length (leaves.py's THICK)
+// = 400); THICK: the shells' distance as a share of the leaf's length (leaves.py's THICK; each instance's z scale is
+// its length)
 export const SIZE = { FRONT: [25, 15], DEEP: [10, 10], THICK: 0.01, KEYS: 4, SKIN: { RADIAL: 64, ALONG: 352, BONES: 48 }, TRUNKS: 8, TRUNK: [32, 176], SHADOW: 2048, TEX: [2048, 1152] };
 
 /** '?placeholder=' → the parts asked for, a list (null when none) */
@@ -110,7 +111,7 @@ export function makePlaceholder(parts, { scene, renderer, seed = 1 }) {
       const ls = L.filter(l => (l.layer < 3) === front), g = leafGeometry(size); geos.push(g);
       const im = add(new InstancedMesh(g, mat(front ? '#1d5236' : '#0e2a1c'), ls.length)); owned.push(im);
       ls.forEach((l, i) => {
-        dummy.position.set(l.x, l.y, l.z); dummy.rotation.set(0, 0, l.ang); dummy.scale.set(l.wid, l.len, 1); dummy.updateMatrix();
+        dummy.position.set(l.x, l.y, l.z); dummy.rotation.set(0, 0, l.ang); dummy.scale.set(l.wid, l.len, l.len); dummy.updateMatrix();   // z by the length too: THICK and the bends are shares of it
         im.setMatrixAt(i, dummy.matrix); im.setMorphAt(i, keyer);
       });
       counts.triangles += tris(g) * ls.length; counts.draws++;

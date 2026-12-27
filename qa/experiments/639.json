@@ -2,7 +2,7 @@
   "version": 1,
   "id": "47-tiger-placeholder",
   "page": "scene",
-  "note": "47's placeholder test (#609, the brief's 'Before stage 2'): plain shapes of the Blender jungle's budget in 47 behind ?placeholder= (experiments/47-tiger-placeholder.mjs): 246 leaves with four shape keys each (164,400 triangles), a skinned tiger (45,056, 48 bones), 8 trunks (90,112), one 2048 shadow map, a 2048x1152 backdrop texture: 299,570 triangles; 47's leaf cards hidden while it is on. What this file is for: the shared GPU rows (qa/check-shared.mjs) at 47's default URL (47 today, the baseline) and at ph-all and ph-noshadow, both knobEnd so their GPU rows only report (the user, 28 Dec). The value rows prove the parts were built (and that g1 builds none).",
+  "note": "47's placeholder test (#609, the brief's 'Before stage 2'): plain shapes of the Blender jungle's budget in 47 behind ?placeholder= (experiments/47-tiger-placeholder.mjs): 246 leaves with four shape keys each (164,400 triangles), a skinned tiger (45,056, 48 bones), 8 trunks (90,112), one 2048 shadow map, a 2048x1152 backdrop texture: 299,570 triangles; 47's leaf cards hidden while it is on. What this file is for: the shared GPU rows (qa/check-shared.mjs) at 47's default URL (47 today, the baseline) and at ph-all and ph-noshadow, both knobEnd so their GPU rows only report (the user, 27 Dec). The value rows prove the parts were built (and that g1 builds none).",
   "params": {
     "s": "47-tiger-leaves",
     "capture": "1",

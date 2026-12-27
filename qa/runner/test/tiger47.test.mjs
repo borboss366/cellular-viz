@@ -501,3 +501,22 @@ test('47 placeholder through the scene: ?placeholder=all builds on a drawn frame
   clean(gl, live, 'after the placeholder');
   assert.equal(sc.qa.glLive, 0);
 });
+test('47 placeholder, review 1 guarded: parts once and a new list; single-sided two-shell leaves; the seed moves the leaves', () => {
+  assert.deepEqual(partsOf('leaves,leaves,skin'), ['leaves', 'skin']); assert.notEqual(partsOf('all'), PARTS); assert.deepEqual(partsOf('all'), PARTS);
+  const leavesOf = seed => {
+    const scene = new Scene(), ph = makePlaceholder(['leaves'], { scene, renderer: { shadowMap: { enabled: false } }, seed });
+    const ims = scene.getObjectByName('placeholder').children.filter(o => o.isInstancedMesh);
+    return { ph, ims, m: Array.from(ims[0].instanceMatrix.array) };
+  };
+  const a = leavesOf(1), b = leavesOf(2);
+  assert.equal(a.ims.length, 2);
+  for (const im of a.ims) {
+    assert.equal(im.material.side, 0, 'FrontSide: single-sided (the skill, 1a)');
+    const nz = im.geometry.attributes.normal.array, half = nz.length / 2;
+    assert.ok(nz[2] === 1 && nz[half + 2] === -1, 'the front shell faces +z, the back -z');
+    assert.equal(im.geometry.morphAttributes.position.length, 4);
+  }
+  assert.notDeepEqual(a.m, b.m, 'seed 2 places the leaves elsewhere than seed 1');
+  assert.deepEqual(leavesOf(1).m, a.m, 'the same seed, the same places');
+  a.ph.dispose(); b.ph.dispose();
+});
