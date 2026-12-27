@@ -53,10 +53,11 @@ export function musicStep(prev, energy, dt, { beatsPassed = 0, bpb = 4 } = {}) {
   const m = { ...prev, hangs: prev.hangs.slice(-8) }, B = Number.isFinite(bpb) && bpb >= 1 ? bpb : 4, db = Math.max(0, Number.isFinite(beatsPassed) ? beatsPassed : 0);
   m.b += db; m.stormStart = false;
   const level = energy && Number.isFinite(energy.level) ? energy.level : NaN, bands = (energy && energy.bands) || {};
-  const bass = Number.isFinite(level) ? ((Number.isFinite(bands.sub) ? bands.sub : 0) + (Number.isFinite(bands.kick) ? bands.kick : 0)) / 2 : NaN;
+  // the bass: the two low bands' mean, or the one there is; none (no bands) is no bass, not silence, so no hang
+  const low = [bands.sub, bands.kick].filter(Number.isFinite), bass = Number.isFinite(level) && low.length ? low.reduce((a, b) => a + b, 0) / low.length : NaN;
   m.fl = follow(m.fl, level, dt, { beatsPassed: db, bpb: B, thread: false }); m.fb = follow(m.fb, bass, dt, { beatsPassed: db, bpb: B, thread: false });
   m.level = m.fl.rel; m.bass = bass; m.silent = Number.isFinite(level) && level < LEVEL.SILENT;
-  const noMusic = !Number.isFinite(level);
+  const noMusic = !Number.isFinite(level) || !Number.isFinite(bass);
   m.low = !noMusic && !m.silent && m.fb.rel < SECTION.ON ? m.low + db : 0;
   if (!m.hang && m.low >= SECTION.HANG_BARS * B) { m.hang = true; m.hangFrom = m.b - m.low; }
   if (m.hang && (noMusic || m.silent || m.fb.rel > SECTION.OFF)) { m.hang = false; m.hangs.push([m.hangFrom, m.b]); m.hangFrom = null; }

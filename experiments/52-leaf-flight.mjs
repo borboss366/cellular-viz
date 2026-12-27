@@ -12,6 +12,7 @@
 //            source pushes smoothly); only movement makes wind
 //
 // The interface (52 uses nothing else):
+//   programKit, cleanState    the GL helpers the flight uses, for a scene that draws it (compile/link/use; clean state)
 //   createFlight(gl, tune?)   compiles the programs (linking runs in parallel where the driver can), makes the state
 //                             and the wind targets. Throws (having freed what it made) when the device cannot.
 //     .linked(par)            true once every program has linked (par: KHR_parallel_shader_compile or null); throws
@@ -209,11 +210,11 @@ export function motionOf(state) {
 }
 
 // ------------------------------------------------------------------------------------------------ the GL side
-export function createFlight(gl, tune = {}) {
-  const T = tuneOf(tune), own = new Map(), WX = T.WX, WH = T.WH;
-  const keep = (o, del) => { if (o) own.set(o, del); return o; };
-  const freeAll = () => { for (const [o, d] of own) gl[d](o); own.clear(); };
-  let P = null, S = null, cur = 0, wcur = 0, start = 1, empty = null;
+// Programs, for the flight and for a scene that draws it (52, 53): compile starts the link (on the driver's threads
+// where it can); linked(par) finishes them all once KHR_parallel_shader_compile says done (par null: at once) and
+// throws a link error with its log, having freed the shaders of every program still waiting; drop() frees those
+// shaders (a dispose before the link). keep(o, 'deleteProgram') records the program with its owner
+export function programKit(gl, keep, label) {
   const pending = [];
   function compile(vs, fs, name) {
     const p = keep(gl.createProgram(), 'deleteProgram'), sh = [];
@@ -224,12 +225,35 @@ export function createFlight(gl, tune = {}) {
     const { p, sh, name } = q;
     if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) {
       const log = sh.map(x => gl.getShaderInfoLog(x) || '').join(' ') + (gl.getProgramInfoLog(p) || '');
-      sh.forEach(x => gl.deleteShader(x)); q.sh = []; throw new Error(`52 leaf flight ${name}: ${log}`);
+      throw new Error(`${label} ${name}: ${log}`);
     }
     sh.forEach(x => { gl.detachShader(p, x); gl.deleteShader(x); }); q.sh = [];
     const u = {}; for (let i = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i--;) { const n = gl.getActiveUniform(p, i).name.replace('[0]', ''); u[n] = gl.getUniformLocation(p, n); }
     q.u = u;
   }
+  const drop = () => { for (const q of pending.splice(0)) { q.sh.forEach(x => gl.deleteShader(x)); q.sh = []; } };
+  function linked(par) {
+    if (!pending.length) return true;
+    if (par && pending.some(q => !gl.getProgramParameter(q.p, par.COMPLETION_STATUS_KHR))) return false;
+    try { for (const q of pending) finish(q); } catch (e) { drop(); throw e; }
+    pending.length = 0; return true;
+  }
+  const use = (q, textures = {}, vals = {}) => { gl.useProgram(q.p); let i = 0; for (const [k, t] of Object.entries(textures)) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(q.u[k], i++); } for (const [k, v] of Object.entries(vals)) { const l = q.u[k]; if (l === undefined) continue; if (typeof v === 'number') gl.uniform1f(l, v); else if (v.length === 16) gl.uniformMatrix4fv(l, false, v); else gl['uniform' + v.length + 'fv'](l, v); } };
+  return { compile, linked, drop, use, get waiting() { return pending.length; } };
+}
+// The state a pass must not inherit from whatever drew before (the skill: "it must start clean"): another scene in the
+// slot, or the host, may leave a mask, a scissor, a stencil or blending on
+export function cleanState(gl) {
+  gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.STENCIL_TEST);
+  gl.colorMask(true, true, true, true); gl.depthMask(true);
+}
+
+export function createFlight(gl, tune = {}) {
+  const T = tuneOf(tune), own = new Map(), WX = T.WX, WH = T.WH;
+  const keep = (o, del) => { if (o) own.set(o, del); return o; };
+  const freeAll = () => { for (const [o, d] of own) gl[d](o); own.clear(); };
+  let P = null, S = null, cur = 0, wcur = 0, start = 1, empty = null;
+  const kit = programKit(gl, keep, '52 leaf flight'), { compile, use } = kit;
   // a target: textures with a framebuffer, checked; an incomplete one throws (createFlight frees everything)
   function target(w, h, fmt, n, filter) {
     const f = keep(gl.createFramebuffer(), 'deleteFramebuffer'); gl.bindFramebuffer(gl.FRAMEBUFFER, f); const t = [];
@@ -248,11 +272,10 @@ export function createFlight(gl, tune = {}) {
     P = Object.fromEntries(Object.entries(sh).map(([k, fs]) => [k, compile(FULL, fs, k)]));
     empty = keep(gl.createVertexArray(), 'deleteVertexArray');
     S = { fly: [0, 1].map(() => target(TW, TH, gl.RGBA32F, 4, gl.NEAREST)), v: [0, 1].map(() => target(WX, WH, gl.RGBA16F, 1, gl.LINEAR)), p: [0, 1].map(() => target(WX, WH, gl.RGBA16F, 1, gl.LINEAR)), c: target(WX, WH, gl.RGBA16F, 1, gl.LINEAR), d: target(WX, WH, gl.RGBA16F, 1, gl.LINEAR) };
-  } catch (e) { for (const q of pending) q.sh.forEach(x => gl.deleteShader(x)); freeAll(); throw e; }
+  } catch (e) { kit.drop(); freeAll(); throw e; }
 
-  const use = (q, textures = {}, vals = {}) => { gl.useProgram(q.p); let i = 0; for (const [k, t] of Object.entries(textures)) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(q.u[k], i++); } for (const [k, v] of Object.entries(vals)) { const l = q.u[k]; if (l === undefined) continue; if (typeof v === 'number') gl.uniform1f(l, v); else if (v.length === 16) gl.uniformMatrix4fv(l, false, v); else gl['uniform' + v.length + 'fv'](l, v); } };
   const full = o => { gl.bindFramebuffer(gl.FRAMEBUFFER, o.f); gl.viewport(0, 0, o.w, o.h); gl.bindVertexArray(empty); gl.drawArrays(gl.TRIANGLES, 0, 3); };
-  function clearWind() { for (const o of [...S.v, ...S.p]) { gl.bindFramebuffer(gl.FRAMEBUFFER, o.f); gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]); } gl.bindFramebuffer(gl.FRAMEBUFFER, null); }
+  function clearWind() { cleanState(gl); for (const o of [...S.v, ...S.p]) { gl.bindFramebuffer(gl.FRAMEBUFFER, o.f); gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]); } gl.bindFramebuffer(gl.FRAMEBUFFER, null); }
   clearWind();
 
   function wind(dt, t, I, segs) {
@@ -268,21 +291,14 @@ export function createFlight(gl, tune = {}) {
   }
   return {
     tune: T, get live() { return own.size; },
-    linked(par) {
-      if (!pending.length) return true;
-      if (par && pending.some(q => !gl.getProgramParameter(q.p, par.COMPLETION_STATUS_KHR))) return false;
-      // a link error frees the shaders of the programs not finished yet too (finish empties q.sh of those it did)
-      const all = pending.splice(0);
-      try { for (const q of all) finish(q); } catch (e) { for (const q of all) { q.sh.forEach(x => gl.deleteShader(x)); q.sh = []; } throw e; }
-      return true;
-    },
+    linked: par => kit.linked(par),
     get tex() { const A = S.fly[cur]; return { A: A.t[0], B: A.t[1], C: A.t[2], D: A.t[3], wind: S.v[wcur].t[0] }; },
     reset() { start = 1; clearWind(); },
     // the prototype's frame(), its simulation half: dt already clamped by the scene (0..0.05 s)
     step(I) {
       const dt = I.dt; if (!(dt > 0)) return 0;
       const n = dt > .021 ? 2 : 1, d = dt / n, t = I.t, push = Math.min(1.5, I.push ** .5), cam = I.cam;
-      gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.SCISSOR_TEST);
+      cleanState(gl);
       for (let i = 0; i < n; i++) {
         wind(d, t - dt + d * (i + 1), I, i ? [] : (I.segs || []).map(s => ({ ...s, vx: s.vx * push, vy: s.vy * push })));
         const A = S.fly[cur], ks = [], ksS = [];
@@ -299,6 +315,6 @@ export function createFlight(gl, tune = {}) {
       for (let i = 0; i < 4; i++) { const a = new Float32Array(MAX * 4); gl.readBuffer(gl.COLOR_ATTACHMENT0 + i); gl.readPixels(0, 0, TW, TH, gl.RGBA, gl.FLOAT, a); r.push(a); }
       gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return r;
     },
-    dispose() { for (const q of pending.splice(0)) q.sh.forEach(x => gl.deleteShader(x)); freeAll(); P = S = null; },
+    dispose() { kit.drop(); freeAll(); P = S = null; },
   };
 }

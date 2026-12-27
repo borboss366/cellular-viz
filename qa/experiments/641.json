@@ -2,7 +2,7 @@
   "version": 1,
   "id": "52-falling-leaves",
   "page": "scene",
-  "note": "Falling Leaves: autumn leaves fall in front of a forest at low sun and glow when the light comes through them; the air is a fluid that a kick, a stroke or the drop moves (raw WebGL2 on the scene host; the flight is its own module, 52-leaf-flight.mjs): scene.html?s=52-falling-leaves. Variants: g1, g0, g3, nobeat (?qaConfidence=0) and both ends (0 and 1) of every range the scene declares: amount, push, colour, breeze, fall, size, light, intensity; the box has no controller, so the knobs are set through ?amount= / ?push= / ... The values are read once, at the end, from what the scene itself used (__qa.fallingLeaves); the motion check (__qa.fallingLeavesMotion) reads the leaves back once: how many fly, their mean speed, no NaN. Render scale 0.8 by default (the prototype page's, 4x MSAA). The files (experiments/assets/52/, 0.54 MB) load first; ready and the black frames say when. The shared passes run on g1; the default pass is off because g1 is the same setting with the capture layout. Knob ends are reported, not gated, beyond reaching the scene. testSet: the user, 27 Dec.",
+  "note": "Falling Leaves: autumn leaves fall in front of a forest at low sun and glow when the light comes through them; the air is a fluid that a kick, a stroke or the drop moves (raw WebGL2 on the scene host; the flight is its own module, 52-leaf-flight.mjs): scene.html?s=52-falling-leaves. Variants: g1, g0, g3, nobeat (?qaConfidence=0) and both ends (0 and 1) of every range the scene declares: amount, push, colour, breeze, fall, size, light, intensity; the box has no controller, so the knobs are set through ?amount= / ?push= / ... The values are read once, at the end, from what the scene itself used (__qa.fallingLeaves); the motion check (__qa.fallingLeavesMotion) reads the leaves back once a frame however often it is asked (cached): how many fly, their mean speed (gate 0.3 m/s), no NaN. Render scale 0.8 by default (the prototype page's, 4x MSAA). The files (experiments/assets/52/, 0.54 MB) load first; ready and the black frames say when. The shared passes run on g1; the default pass is off because g1 is the same setting with the capture layout. Knob ends are reported, not gated, beyond reaching the scene. testSet: the user, 27 Dec.",
   "params": {
     "s": "52-falling-leaves",
     "capture": "1",
@@ -376,7 +376,7 @@
     },
     {
       "metric": "value.speed",
-      "min": 0.05,
+      "min": 0.3,
       "variant": [
         "g1",
         "g0",
@@ -399,7 +399,7 @@
         "intensity0",
         "intensity1"
       ],
-      "name": "and they move (mean speed over 0.05 m/s)"
+      "name": "and they move: mean speed over 0.3 m/s (the plan; about 1 m/s at the middle settings, 0.6 at fall 0)"
     },
     {
       "metric": "value.g",

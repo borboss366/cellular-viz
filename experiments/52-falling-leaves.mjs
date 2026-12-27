@@ -21,7 +21,7 @@
 //   a jump of the beat clock: no whirl from the music left over, no kick ring from before it (camera-kit's cameraClock)
 //   the wind gesture: GESTURES and gesture(name, ev); until the host has gestures (#514), tests and ?windDemo=1 send it
 import * as M from './52-falling-leaves-math.mjs';
-import { createFlight, makeGestures, motionOf, HEAD, FULL, COMMON, TW, MAX, FLIGHT } from './52-leaf-flight.mjs';
+import { createFlight, makeGestures, motionOf, programKit, cleanState, HEAD, FULL, COMMON, TW, MAX, FLIGHT } from './52-leaf-flight.mjs';
 import { cameraClock } from './host/camera-kit.js';
 
 export const ASSETS = { leaves: new URL('./assets/52/leaves.json', import.meta.url).href, atlas: new URL('./assets/52/leaves.jpg', import.meta.url).href, forest: new URL('./assets/52/forest.jpg', import.meta.url).href };
@@ -73,29 +73,18 @@ export const SHADERS = { leafV: LEAF_V, leafF: LEAF_F, shadeV: SHADE_V, shadeF: 
 
 export function createScene({ load = loadAssets } = {}) {
   let gl = null, P = null, fl = null, art = null, meshes = null, F = null, W = 0, H = 0, scale = 0.8, demo = false, ready = false, failed = null, gen = 0, prep = null;
-  let own = new Map(), pending = [];
+  let own = new Map(), motionAt = -1, motionWas = null;
   const fresh = () => ({ seed: 1, t: null, cc: null, music: M.musicStart(), storm: 0, hang: 0, level: 0.5, lift: 0, gustAt: null, pendGust: 0, pendPuff: 0, puffN: 0, kicks: [], n: 0, eKick: 0, kicksFromEnergy: 0,
     gestures: makeGestures(), demo: null, cam: null, frames: 0, black: 0, jumps: 0, segs: 0, steps: 0, triggerLog: [], view: {}, metrics: {}, model: null });
   let st = fresh();
   const keep = (o, del) => { if (o) own.set(o, del); return o; };
   const drop = o => { if (o && own.has(o)) { const d = own.get(o); own.delete(o); gl[d](o); } };
 
-  function compile(vs, fs, name) {
-    const p = keep(gl.createProgram(), 'deleteProgram'), sh = [];
-    for (const [t, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); gl.attachShader(p, x); sh.push(x); }
-    gl.linkProgram(p); const q = { p, sh, name, u: null }; pending.push(q); return q;
-  }
-  function finish(q) {
-    const { p, sh, name } = q;
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) {
-      const log = sh.map(x => gl.getShaderInfoLog(x) || '').join(' ') + (gl.getProgramInfoLog(p) || '');
-      sh.forEach(x => gl.deleteShader(x)); q.sh = []; throw new Error(`52 falling leaves ${name}: ${log}`);
-    }
-    sh.forEach(x => { gl.detachShader(p, x); gl.deleteShader(x); }); q.sh = [];
-    const u = {}; for (let i = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i--;) { const n = gl.getActiveUniform(p, i).name.replace('[0]', ''); u[n] = gl.getUniformLocation(p, n); }
-    q.u = u;
-  }
-  const use = (q, textures = {}, vals = {}) => { gl.useProgram(q.p); let i = 0; for (const [k, t] of Object.entries(textures)) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(q.u[k], i++); } for (const [k, v] of Object.entries(vals)) { const l = q.u[k]; if (l === undefined) continue; if (typeof v === 'number') gl.uniform1f(l, v); else if (v.length === 16) gl.uniformMatrix4fv(l, false, v); else gl['uniform' + v.length + 'fv'](l, v); } };
+  // the programs: the flight module's kit (compile, link when the driver says done, use), made in init
+  let kit = null;
+  const compile = (vs, fs, name) => kit.compile(vs, fs, name), use = (q, tex, vals) => kit.use(q, tex, vals);
+  // the decoded pictures are closed on every path: used, dropped after a dispose, or left by a failure
+  const closeFiles = f => { for (const im of f ? [f.atlas, f.forest] : []) if (im && typeof im.close === 'function') try { im.close(); } catch { /* closed */ } };
 
   // ---- the picture's targets (the prototype's sizes()): all new ones are made first, and only then replace the old;
   // a target that fails frees what was made and throws, so the old size stays and the next frame tries again
@@ -128,15 +117,17 @@ export function createScene({ load = loadAssets } = {}) {
 
   function freeAll() {
     if (!gl) return;
-    for (const q of pending) { for (const x of q.sh) gl.deleteShader(x); q.sh = []; }
+    if (kit) kit.drop();
+    if (prep) closeFiles(prep.files);
     if (fl) fl.dispose();
     for (const [o, d] of own) gl[d](o);
-    own = new Map(); pending = []; P = null; fl = null; art = null; meshes = null; F = null; prep = null; ready = false;
+    own = new Map(); kit = null; motionAt = -1; motionWas = null; P = null; fl = null; art = null; meshes = null; F = null; prep = null; ready = false;
   }
   function init(g, { width, height, seed = 1, renderScale = 0.8, windDemo = false } = {}) {
     if (gl) dispose();
     gl = g; st = fresh(); st.seed = Math.max(1, Math.round(+seed) || 1); scale = M.clamp(+renderScale || 0.8, 0.25, 1); demo = windDemo === true || windDemo === 'true' || windDemo === 1 || windDemo === '1';
     failed = null; ready = false; W = H = 0; const my = ++gen, t0 = Date.now();
+    kit = programKit(gl, keep, '52 falling leaves');
     try {
       if (!gl.getExtension('EXT_color_buffer_float')) throw new Error('52 falling leaves: this device cannot draw to float textures');
       gl.getExtension('OES_texture_float_linear');
@@ -148,7 +139,7 @@ export function createScene({ load = loadAssets } = {}) {
       st.model = { state: 'loading', loadMs: null, readyMs: null, error: null };
       resize(width, height);
     } catch (e) { freeAll(); gl = null; throw e; }
-    Promise.resolve().then(() => load()).then(files => { if (my !== gen || !gl || !prep) return; prep.files = files; st.model.loadMs = Date.now() - t0; },
+    Promise.resolve().then(() => load()).then(files => { if (my !== gen || !gl || !prep) { closeFiles(files); return; } prep.files = files; st.model.loadMs = Date.now() - t0; },
       e => { if (my !== gen || !gl) return; fail(e); });
   }
   function dispose() { gen++; freeAll(); gl = null; W = H = 0; }
@@ -161,17 +152,13 @@ export function createScene({ load = loadAssets } = {}) {
   // the start: the programs linked (the driver's threads where it can), then the files made into textures and meshes
   function advance() {
     const p = prep;
-    if (p.par && pending.some(q => !gl.getProgramParameter(q.p, p.par.COMPLETION_STATUS_KHR))) return false;
-    if (!fl.linked(p.par)) return false;
-    // on a link error freeAll frees the shaders still listed: take them off the list only once all have linked
-    for (const q of pending) finish(q);
-    pending = [];
+    if (!kit.linked(p.par) || !fl.linked(p.par)) return false;
     if (!p.files) return false;
     const { leaves, atlas, forest } = p.files;
     if (!Array.isArray(leaves) || leaves.length !== KINDS) throw new Error(`52 falling leaves: leaves.json has ${Array.isArray(leaves) ? leaves.length : 'no'} kinds, ${KINDS} wanted`);
     const pic = (im, aniso) => { const t = keep(gl.createTexture(), 'deleteTexture'); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, im); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); const x = gl.getExtension('EXT_texture_filter_anisotropic'); if (x && aniso) gl.texParameterf(gl.TEXTURE_2D, x.TEXTURE_MAX_ANISOTROPY_EXT, 4); gl.bindTexture(gl.TEXTURE_2D, null); return t; };
     art = { atlas: pic(atlas, true), forest: pic(forest) };
-    if (atlas && typeof atlas.close === 'function') atlas.close(); if (forest && typeof forest.close === 'function') forest.close();
+    closeFiles(p.files); p.files = null;
     meshes = leaves.map(k => k.lod.map(l => { const v = keep(gl.createVertexArray(), 'deleteVertexArray'), b = keep(gl.createBuffer(), 'deleteBuffer'), i = keep(gl.createBuffer(), 'deleteBuffer'); gl.bindVertexArray(v); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(l.v), gl.STATIC_DRAW); [[3, 0], [3, 12], [2, 24]].forEach(([n, o], a) => { gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, n, gl.FLOAT, false, 32, o); }); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, i); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(l.i), gl.STATIC_DRAW); return { v, n: l.i.length }; }));
     gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, null);
     prep = null; ready = true; st.model.state = 'ready'; st.model.readyMs = Date.now() - p.t0;
@@ -193,7 +180,7 @@ export function createScene({ load = loadAssets } = {}) {
     if (!ready) {
       try { advance(); } catch (e) { fail(e); throw new Error(failed); }
       if (!ready) {
-        gl.bindFramebuffer(gl.FRAMEBUFFER, tgt ? tgt.fbo : null); gl.viewport(0, 0, fw, fh); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        cleanState(gl); gl.bindFramebuffer(gl.FRAMEBUFFER, tgt ? tgt.fbo : null); gl.viewport(0, 0, fw, fh); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         st.black++; publish(K, w, fw, fh, 0); return;
       }
     }
@@ -207,7 +194,8 @@ export function createScene({ load = loadAssets } = {}) {
     const ownW = st.gustAt === null ? 0 : M.smooth((now - st.gustAt) * 2.5) * M.smooth((5.5 - now + st.gustAt) / 2.2), want = Math.max((mu.storm ? 1 : 0) * K.beat, ownW);
     st.storm += (want - st.storm) * Math.min(1, dt * (want > st.storm ? 6 : 1.1)); st.lift *= Math.exp(-dt * 5);
     // the kicks: the clock's, weighted by the beat weight; in no-beat mode the audio's own low onsets take over
-    const ring = s => { const i = st.n++; st.kicks.push({ ...M.kickAt(st.seed, i, cam, st.level, K.beat), at: now, s: s * K.beat * (.5 + .7 * st.level) }); };
+    // a ring of no strength (beat 0, or a weight near 1 in no-beat mode) is not pushed: it would take a puff's place
+    const ring = s => { const i = st.n++; if (s * K.beat > 0.01) st.kicks.push({ ...M.kickAt(st.seed, i, cam, st.level, s * K.beat), at: now }); };
     if (!cc.jump) { for (const _ of (Array.isArray(kicks) ? kicks : [])) if (w > 0.01) ring(w); }
     const ek = energy && Number.isFinite(energy.kick) ? energy.kick : 0; if (ek > 0.5 && st.eKick <= 0.5 && w < 0.99) { ring(1 - w); st.kicksFromEnergy++; } st.eKick = ek;
     for (; st.pendPuff > 0; st.pendPuff--) { const pp = M.pressPlace(st.seed, st.puffN++); st.kicks.push({ ...M.puffAt(pp.x, pp.y, cam), at: now }); }
@@ -229,7 +217,7 @@ export function createScene({ load = loadAssets } = {}) {
   const full = (o, tgt, fw, fh) => { gl.bindFramebuffer(gl.FRAMEBUFFER, o ? o.f : (tgt ? tgt.fbo : null)); gl.viewport(0, 0, o ? o.w : fw, o ? o.h : fh); gl.bindVertexArray(P.empty); gl.drawArrays(gl.TRIANGLES, 0, 3); };
   function draw(t, K, c, cam, tgt, fw, fh) {
     const X = fl.tex, sun = M.sunOnScreen(cam), crop = M.cropOf(cam), f_ = o => full(o, tgt, fw, fh);
-    gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.SCISSOR_TEST); gl.depthMask(true); gl.colorMask(true, true, true, true);
+    cleanState(gl);
     gl.bindFramebuffer(gl.FRAMEBUFFER, F.msf); gl.viewport(0, 0, F.w, F.h); gl.clear(gl.DEPTH_BUFFER_BIT); gl.bindVertexArray(P.empty);
     use(P.back, { uTex: art.forest }, { uCrop: crop, uLight: K.light, uT: t, uStill: st.hang, uS: [(sun[0] - .5) * crop[0] + .5, (sun[1] - .5) * crop[1] + .5] }); gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); use(P.shade, { uA: X.A }, { uVP: cam.vp, uSizeK: K.size }); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, MAX); gl.disable(gl.BLEND);
@@ -253,7 +241,7 @@ export function createScene({ load = loadAssets } = {}) {
   // what __qa shows: the values the scene used this frame
   function publish(K, w, fw, fh, segs) {
     const mu = st.music, g = st.gestures;
-    st.view = { render: F ? [F.w, F.h] : [0, 0], canvas: [fw, fh], samples: F ? F.samples : 0, ready, model: st.model, beats: st.cc ? st.cc.b : null, lookBeats: st.cc ? st.cc.cb : null, windDemo: demo };
+    st.view = { render: F ? [F.w, F.h] : [0, 0], canvas: [fw, fh], floatTargets: true, samples: F ? F.samples : 0, ready, model: st.model, beats: st.cc ? st.cc.b : null, lookBeats: st.cc ? st.cc.cb : null, windDemo: demo };
     st.metrics = { w, beat: K.beat, share: K.share, wind: K.wind, fall: K.fall, tint: K.tint, size: K.size, breeze: K.breeze, light: K.light,
       level: st.level, rel: mu.level, bassRel: mu.fb.rel, silent: mu.silent, hangOn: mu.hang, hang: st.hang, stormOn: !!mu.storm, storms: mu.storms, storm: st.storm, gust: st.gustAt !== null, lift: st.lift,
       kicks: st.n, kicksFromEnergy: st.kicksFromEnergy, rings: st.kicks.length, puffs: st.puffN + g.puffs, segs, segsTotal: st.segs, gestures: { active: g.active, ended: g.ended, dropped: g.dropped, puffs: g.puffs, rejected: g.strokes.rejected },
@@ -280,8 +268,9 @@ export function createScene({ load = loadAssets } = {}) {
   }
   const qa = { get view() { return st.view; }, get metrics() { return st.metrics; }, get frames() { return st.frames; }, get renderScale() { return scale; }, get triggerLog() { return st.triggerLog; },
     get live() { return own.size + (fl ? fl.live : 0); }, get ready() { return ready; },
-    // the motion check (the brief's item 6): reads the leaves back (a stall), so only when asked
-    get motion() { return ready && fl ? motionOf(fl.read()) : null; },
+    // the motion check (the brief's item 6): reads the leaves back (a stall), so only when asked, and once a frame however
+    // often it is asked (the experiment file reads three values from it)
+    get motion() { if (!ready || !fl) return null; if (motionAt !== st.frames) { motionWas = motionOf(fl.read()); motionAt = st.frames; } return motionWas; },
     gesture: (name, ev) => gesture(name, ev) };
   return { id: '52-falling-leaves', title: '52 · Falling Leaves', init, resize, frame, dispose, press, reset, gesture, release: () => true,
     setRenderScale(v) { if (Number.isFinite(v)) { scale = M.clamp(v, 0.25, 1); if (gl && W && H) resize(W, H); } return scale; },

@@ -222,10 +222,10 @@ Measured on the prototype before the port, on an M3 Pro, in its own muted headle
 ### 1. The numbers, and what each changes
 
 Every number below came from a script, run on this Mac (Apple M3 Pro, Chrome headless, ANGLE on Metal, muted, own
-ports 8796 and 8797, the clock on the metronome). The scripts are scratch files kept until you OK this plan:
-`/private/tmp/claude-501/s/587290840669/scratchpad/fl/` (`ft.sh` calls `tools/frame-time.mjs`; `drive.mjs` steps the
-prototype's own `window.__still` mode; `record.mjs`, `replay.mjs`, `plan-rule.mjs` for the music). In PR 1 the
-numbers will be measured again on the port with the repo's own tools, and those are the ones that count.
+ports 8796 and 8797, the clock on the metronome). The step-1 scripts were scratch files outside the repo
+(`tools/frame-time.mjs` on the prototype; a stepped driver of the prototype's page; a recorder and a replay of the
+host's energy for the music). The numbers that count are the port's, below in "The scene as built", measured with
+the repo's own tools and tests.
 
 #### 1.1 Frame time
 
@@ -485,8 +485,7 @@ gesture(name, ev)   // ev = { phase: 'start' | 'move' | 'end', x, y, id = 0, r =
 
 ### 6. Stills and the strip
 
-The prototype's own frames (960x540, stepped, seed 1) were looked at beside the port's strip (not in the repo).
-has them on one page. Top row: falling; 8 frames after a kick; a stroke through the air (1 s, at the air's top speed);
+The prototype's own frames (960x540, stepped, seed 1), on one page. Top row: falling; 8 frames after a kick; a stroke through the air (1 s, at the air's top speed);
 a stroke along the ground. Bottom row: still air (hang, 5 s); the whirl at 2 s; the whirl at 6 s; the frame of a kick.
 In PR 1 the port's strip shows the same moments, beside these, at the same settings.
 
@@ -559,6 +558,7 @@ the kick moves air and turns leaves, nothing grows, no flash; with no music the 
 | `experiments/assets/52/` | `leaves.json`, `leaves.jpg`, `forest.jpg` (the prototype's, unchanged; 0.54 MB in all) and `assets.json` describing them |
 | `tools/blender/52-leaves.py`, `52-forest.py`, `52-haze.py` | the scripts that made them, each with its command at the top |
 | `qa/runner/test/falling-leaves52.test.mjs` | the flight alone, the maths, the files, the scene's life (a WebGL2 stand-in) |
+| `qa/runner/test/falling-leaves52-gpu.test.mjs` | the pow-NaN run and the motion after 8 s, on a real GPU (headless Chrome on the Mac) |
 | `qa/experiments/641.json` | g1, g0, g3, nobeat and both ends of every range; the testSet entry |
 | `experiments/stills/52-falling-leaves.jpg` | the catalogue's still |
 
@@ -579,6 +579,8 @@ The prototype (`prototype/52-falling-leaves/`) stays on its branch.
   click; `.take(dt, now)` gives the segments for `step`.
 - `motionOf(read())`: the leaves in the air, their mean speed, and a NaN if there is one.
 - `COMMON`, `TW`, `TH`, `MAX`: the hash and turn helpers and the state's layout, for a scene's own leaf shader.
+- `programKit(gl, keep, label)` and `cleanState(gl)`: the GL helpers the flight uses. `programKit` compiles, links once
+  the driver says done, and `use`s a program. `cleanState` sets the state a pass must not inherit. 52 draws with the same two.
 
 ## What the port changed, and why
 
@@ -591,7 +593,9 @@ The prototype (`prototype/52-falling-leaves/`) stays on its branch.
 - **The beat gain** is capped at 2 (the brief); the host's knob reaches 3.
 - **Loading:** the module fetches the files and decodes the pictures flipped. The screen is black until the programs
   have linked and the files are in. An answer that comes after a dispose is dropped. A failed load or link throws from
-  every frame (the panic path). Every GL object is recorded and freed. A resize makes the new targets first.
+  every frame (the panic path). Every GL object is recorded and freed. A resize makes the new targets first. The decoded
+  pictures are closed on every path: used, answered after a dispose, or left by a failure. Each pass starts from a clean GL
+  state: no colour mask, scissor, stencil or blending left by whatever drew before.
 - **The gesture** `wind` (`GESTURES`, `gesture(name, ev)`), as the plan declares it. Until the host has gestures
   (#514, PR 2), the tests and `?windDemo=1` send it.
 
@@ -602,7 +606,18 @@ The prototype (`prototype/52-falling-leaves/`) stays on its branch.
 - **Beat light** (`tools/beat-light.mjs`, report-only): one-bar gap 0.042 (Y′ 0.054) at beat 3.67, control 0.000,
   folded 0.050, kick step +0.001, mean L on / off 0.162 / 0.125, beat-on range 0.010. The prototype gave 0.040, so
   the port is the same look. Most of the gap is the kick's turn to the sun (34), which the user kept on 27 Dec.
-- **The motion check** on the page after 8 s: 1205 to 1640 leaves flying at the defaults, g0, g3 and nobeat; 420 at
-  amount 0; mean speed about 1 m/s; no NaN on Apple's GPU.
+- **The motion check and the pow-NaN run**, `node --test qa/runner/test/falling-leaves52-gpu.test.mjs` (headless
+  Chrome on the Mac; skipped where there is none). With every `pow` in the page's shaders replaced by one that gives
+  NaN for a negative base (11 calls in 6 shaders), the leaves still fall: 1200 flying at 1.05 m/s, no NaN. After 8 s
+  without it: 1220 flying at 1.050 m/s at the defaults, 425 at 0.952 m/s at amount 0, and 1839 at 0.605 m/s at fall 0.
+  The experiment file fails a run under 0.3 m/s (the plan). `__qa.fallingLeavesMotion` reads the leaves back at most
+  once a frame.
 - **The strip** (`tools/scene-strip.mjs`): every range at both ends reaches the picture. The whirl and the puff are
-  not on the strip (buttons).
+  buttons, so they are not on it. **The plan's moments beside the prototype's** (section 6: falling, a kick, the two
+  strokes, still air, the whirl at 2 s and 6 s) were taken by a stepped driver of the module at the prototype's
+  settings, on the side branch `mac/falling-leaves-strip` (`52/pairs.jpg`), not on main. The port's level comes from
+  `follow()` on a steady signal (about 0.87); the prototype's page used a fixed 0.6. Still air and the whirl come
+  from the music (a breakdown, then the drop), because the port has no `hang` or `storm` input to set by hand.
+- **Strokes and noise:** 3 cm of noise at 10 Hz moves at most 0.3 m/s, just over `STROKE.STILL` (0.28, the
+  prototype's). The push eases in from there up to twice that, so the noise gives under 2 % of a 1 m/s stroke's push
+  (a test). A body's noise, up to 0.7 m/s, is its adapter's to remove (PR 3).
