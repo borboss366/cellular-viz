@@ -28,7 +28,8 @@
 //                             .take(dt, now) the segments for this frame, .clear(), .active
 //   motionOf(read())          the leaves in the air: how many, and their mean speed (m/s)
 //   COMMON, TW, TH, MAX       the hash and quaternion helpers and the state's layout, for a scene's leaf shader
-//   FLIGHT                    the defaults of what a variant may set differently (tune)
+//   FLIGHT                    the defaults of what a variant may set differently (tune); CLEAR and SINK for 53
+//   (the frame's drive between the music and step() is the maths' driveStep, 52-falling-leaves-math.mjs)
 export const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), clamp01 = x => clamp(x, 0, 1);
 export const lerp = (a, b, t) => a + (b - a) * t;
 export const smooth = x => { const t = clamp01(x); return t * t * (3 - 2 * t); };
@@ -37,8 +38,17 @@ export function rnd(seed, i, k = 0) { let h = (seed * 374761393 + i * 668265263 
 export const TW = 128, TH = 64, MAX = TW * TH;
 // what a variant may set: the prototype's numbers. near: leaves (by id) that fly close to the camera; turn: how hard a
 // kick turns a leaf's face to the sun; ring: the kick's ring of air (speed m/s, width m, decay /s, life s)
-export const FLIGHT = { WX: 192, WH: 108, PRESSURE: 24, KICKS: 4, NEAR: 36, GRAVITY: 4.2, TURN: 34, RING: { SPEED: 9, WIDTH: 0.75, DECAY: 2.6, LIFE: 1.8 } };
+// CLEAR: at the start, lying leaves within HALF m of the middle go to the sides, SHARE of them, to FROM + SPREAD x hash
+// m (HALF 0: none, the line is not written). SINK: the seconds a lying leaf waits before it sinks, [base, + hash x], in
+// the middle and at the sides, mixed over EDGE m from the middle (MID equal to SIDE: one wait, 52's own line). 53 sets
+// both (a street with a clear middle); with these defaults the shader text is 52's.
+export const FLIGHT = { WX: 192, WH: 108, PRESSURE: 24, KICKS: 4, NEAR: 36, GRAVITY: 4.2, TURN: 34, RING: { SPEED: 9, WIDTH: 0.75, DECAY: 2.6, LIFE: 1.8 },
+  CLEAR: { HALF: 0, SHARE: 0.75, FROM: 2.4, SPREAD: 3.6 }, SINK: { MID: [16, 30], SIDE: [16, 30], EDGE: [1.2, 3] } };
 const f1 = x => { const s = String(+x); return /[.e]/.test(s) ? s : s + '.'; };
+// the two lines CLEAR and SINK write into the shader; with HALF 0 and MID = SIDE they are 52's own text
+const clearLine = c => (c.HALF > 0 ? ` if (abs(p.x) < ${f1(c.HALF)} && t.z < ${f1(c.SHARE)}) p.x = sign(p.x + 1e-4) * (${f1(c.FROM)} + ${f1(c.SPREAD)} * t.w);` : '');
+const waitOf = w => `${f1(w[0])} + ${f1(w[1])} * h.y`;
+const sinkWait = k => (k.MID[0] === k.SIDE[0] && k.MID[1] === k.SIDE[1] ? waitOf(k.MID) : `mix(${waitOf(k.MID)}, ${waitOf(k.SIDE)}, smoothstep(${f1(k.EDGE[0])}, ${f1(k.EDGE[1])}, abs(p.x)))`);
 
 export const HEAD = `#version 300 es
 precision highp float; precision highp sampler2D;
@@ -86,7 +96,7 @@ void main() {
   bool live = hash(id, 5.).x < uShare || id < ${f1(T.NEAR)} && hash(id, 5.).y < .4 + .6 * uShare;
   if (uStart > .5) {   // the first picture: most lie on the ground already, some are in the air
     vec3 p = place(id, 0., 0.); vec4 q = normalize(hash(id, 9.) * 2. - 1.); bool lie = h.x > .20 && id >= ${f1(T.NEAR)}; vec4 t = hash(id, 4.);
-    if (lie) { p.y = .02; float a = t.x * 6.283; q = normalize(mul(vec4(0, sin(a), 0, cos(a)), vec4(sin(-.785), 0, 0, cos(.785)) + vec4(.16 * (t.yzw - .5), 0))); }
+    if (lie) { p.y = .02;${clearLine(T.CLEAR)} float a = t.x * 6.283; q = normalize(mul(vec4(0, sin(a), 0, cos(a)), vec4(sin(-.785), 0, 0, cos(.785)) + vec4(.16 * (t.yzw - .5), 0))); }
     oA = vec4(p, lie ? t.y * 30. : -1.); oB = vec4(0, 0, 0, 0); oC = q; oD = vec4(0); return; }
   vec3 p = A.xyz, vel = B.xyz, w = D.xyz; float lie = A.w, life = B.w, glow = D.w; vec4 q = C;
   // the wind at the leaf, read where the leaf is seen, so a stroke moves what is under it; far leaves feel it less
@@ -98,7 +108,7 @@ void main() {
   vec3 air = vec3(f, 0.) + e * (.22 * (1. - .7 * uHang) + .30 * min(gf, 5.));
   // the drop: one whirl round the middle, wide at the top, that draws the pile in and up
   vec2 r = p.xz - vec2(sin(uT * .5) * .9, -1.2); float R = length(r) + .001, core = .7 + .42 * max(p.y, 0.) + 1.1 * h.y; vec2 ta = vec2(-r.y, r.x) / R;
-  float in_ = smoothstep(9., 1.5, R); vec3 storm = vec3(ta * 6.2 * min(R / core, core / R * 1.3), 0.).xzy; storm.xz -= r / R * 1.9 * clamp(R - core, -1., 1.6); storm.y = (3.9 * exp(-sq((R - core) / 1.5)) + .9) * smoothstep(6.4, 3.2, p.y); storm.xz += r / R * 3.4 * smoothstep(3.6, 5.6, p.y); storm.y -= 2.6 * smoothstep(1.2, 2.8, R - core); air += storm * uStorm * in_ * own;
+  float in_ = 1. - smoothstep(1.5, 9., R); vec3 storm = vec3(ta * 6.2 * min(R / core, core / R * 1.3), 0.).xzy; storm.xz -= r / R * 1.9 * clamp(R - core, -1., 1.6); storm.y = (3.9 * exp(-sq((R - core) / 1.5)) + .9) * (1. - smoothstep(3.2, 6.4, p.y)); storm.xz += r / R * 3.4 * smoothstep(3.6, 5.6, p.y); storm.y -= 2.6 * smoothstep(1.2, 2.8, R - core); air += storm * uStorm * in_ * own;
   float kw = 0.;
   for (int i = 0; i < ${T.KICKS}; i++) { float a = uKick[i].w, R2 = distance(p.xy, uKick[i].xy) , ring = exp(-sq((R2 - a * ${f1(T.RING.SPEED)} - .3) / ${f1(T.RING.WIDTH)})) * exp(-a * ${f1(T.RING.DECAY)}) * uKickS[i]; kw += ring; air += vec3((p.xy - uKick[i].xy) / (R2 + .3) * vec2(1.6, .9) + vec2(0, .8), .5 * (h.z - .5)) * ring * 1.5; }
   bool flying = lie < 0.;
@@ -117,10 +127,10 @@ void main() {
     if (p.y < gy && p.z < 7. && p.y > -.5) { p.y = gy; if (vel.y < 0.) vel.y *= -.08; vel.xz *= exp(-uDt * 5.); w *= exp(-uDt * 7.);
       vec3 n = rot(q, vec3(0, 0, 1)); w += uDt * 26. * cross(n, vec3(0, sign(n.y + .001), 0)); if (length(vel) < .35 && abs(n.y) > .82 && gf < .9 && uStorm < .1) { lie = 0.; vel = vec3(0); w = vec3(0); } }
   } else {   // lying: a strong enough gust near the ground, a kick or the whirl takes it up again
-    lie += uDt * uRate; float near = smoothstep(.42, .05, s.y - .0) ; float pull = length(f) * near * (.6 + .8 * h.z) + uStorm * in_ * 6. * h2.y + kw * 1.1 * h2.w + uLift * h2.z * 4.; pull /= mass;
+    lie += uDt * uRate; float near = 1. - smoothstep(.05, .42, s.y - .0) ; float pull = length(f) * near * (.6 + .8 * h.z) + uStorm * in_ * 6. * h2.y + kw * 1.1 * h2.w + uLift * h2.z * 4.; pull /= mass;
     if (pull > 1.15 && lie > .25) { lie = -1.; vel = vec3(f.x * .4, .9 + min(pull, 5.) * .55 * (.4 + h.y), (h.w - .5) * 1.2); w = (hash(id, floor(uT * 7.)).xyz - .5) * 9.; p.y += .02; }
     else { vec3 n = rot(q, vec3(0, 0, 1)); q = normalize(q + .5 * uDt * mul(vec4(cross(n, vec3(0, sign(n.y), 0)) * 1.5 * step(.03, 1. - abs(n.y)) + vec3(0, 0, 0), 0), q)); }
-    if (lie > 16. + 30. * h.y || !live) p.y -= uDt * .05 * (live ? 1. : 3.);   // old ones sink into the litter
+    if (lie > ${sinkWait(T.SINK)} || !live) p.y -= uDt * .05 * (live ? 1. : 3.);   // old ones sink into the litter
   }
   float edge = uSpan.x * (9. - p.z) * .5 + 1.6;
   if (abs(p.x) > edge + 1.5 || p.y < (flying ? -.6 : -.16) || p.y > 14.) {
@@ -130,7 +140,7 @@ void main() {
 }`;
 // every shader of the flight, by name (a test reads them: no pow(x, 2.), the variant's numbers written in)
 export const flightShaders = (tune = {}) => { const T = tuneOf(tune); return { advect: W_ADVECT, push: W_PUSH, curl: W_CURL, force: W_FORCE, div: W_DIV, pres: W_PRES, grad: W_GRAD, fly: flyShader(T) }; };
-export const tuneOf = (tune = {}) => ({ ...FLIGHT, ...tune, RING: { ...FLIGHT.RING, ...(tune.RING || {}) } });
+export const tuneOf = (tune = {}) => ({ ...FLIGHT, ...tune, RING: { ...FLIGHT.RING, ...(tune.RING || {}) }, CLEAR: { ...FLIGHT.CLEAR, ...(tune.CLEAR || {}) }, SINK: { ...FLIGHT.SINK, ...(tune.SINK || {}) } });
 
 // ------------------------------------------------------------------------------------------------ strokes (no GL)
 // A source says where each of its points is, as often as it can: a mouse 60 times a second or more, a lidar 10. There

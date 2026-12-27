@@ -2,7 +2,7 @@
 // a kick or a puff lands, the dev option's stroke. The prototype's names are kept (falling-leaves-math.js) so the two can
 // be compared; its strokes moved into the flight module (52-leaf-flight.mjs), and are re-exported here under its names.
 import { follow, followStart, LEVEL } from './51-liquid-face-math.mjs';
-import { clamp, clamp01, lerp, smooth, rnd, STROKE, makeStrokes } from './52-leaf-flight.mjs';
+import { clamp, clamp01, lerp, smooth, rnd, STROKE, makeStrokes, FLIGHT } from './52-leaf-flight.mjs';
 export { clamp, clamp01, lerp, smooth, rnd, STROKE, makeStrokes };
 
 // the camera is the one the forest was rendered with in Blender (tools/blender/52-forest.py): change both or neither
@@ -87,4 +87,33 @@ export function demoPoint(beats, bpb = 4) {
     const u = (ph - at) / DEMO.BEATS; if (u >= 0 && u <= 1) return { id: `demo${2 * k + n}`, x: lerp(DEMO.X0, DEMO.X1, u), y, u };
   }
   return null;
+}
+
+// ---------------------------------------------------------------------------------------------- the frame's drive
+// Between the music and the flight, each frame (52's, and 53's by import): the level and the hang eased; the whirl
+// button's 5.5 s and its lift; the whirl eased up at 6/s and down at 1.1/s, the music's whirl by the beat gain; a
+// clock jump clearing the rings and the music's whirl; the kick list (the clock's kicks by the beat weight, the
+// audio's own low onsets in no-beat mode, the puffs), aged out after the ring's life and kept to the flight's KICKS.
+// The prototype's numbers. d is the scene's state (driveStart's fields); it is changed in place.
+export const DRIVE = { LEVEL_RATE: 3, HANG_RATE: 1.6, GUST_S: 5.5, GUST_IN: 2.5, GUST_OUT: 2.2, UP: 6, DOWN: 1.1, LIFT_DECAY: 5, ONSET: 0.5 };
+export const driveStart = () => ({ storm: 0, hang: 0, level: 0.5, lift: 0, gustAt: null, pendGust: 0, pendPuff: 0, puffN: 0, kicks: [], n: 0, eKick: 0, kicksFromEnergy: 0 });
+//   music  musicStep's answer (level, hang, storm);  beat  the beat gain (0..2);  weight  the beat weight (1: the
+//   clock's kicks only, 0: the audio's onsets only);  jump  the beat clock jumped this frame;  kicks  the clock's kicks
+//   this frame;  energyKick  the host's energy.kick;  seed, cam  where rings land;  ring  { LIFE, KICKS } (the flight's)
+export function driveStep(d, { dt, now, music, beat, weight = 1, jump = false, kicks = [], energyKick = 0, seed = 1, cam, ring = { LIFE: FLIGHT.RING.LIFE, KICKS: FLIGHT.KICKS } }) {
+  const D = DRIVE, lv = music && Number.isFinite(music.level) ? music.level : 0.5;
+  d.level += (clamp01(lv) - d.level) * Math.min(1, dt * D.LEVEL_RATE);
+  d.hang += ((music && music.hang ? 1 : 0) - d.hang) * Math.min(1, dt * D.HANG_RATE);
+  if (d.pendGust) { d.gustAt = now; d.lift = 1; d.pendGust = 0; }
+  if (d.gustAt !== null && now - d.gustAt > D.GUST_S) d.gustAt = null;
+  if (jump) { d.kicks = []; d.storm = 0; }   // no kick ring from before a jump, no whirl from the music left over
+  const own = d.gustAt === null ? 0 : smooth((now - d.gustAt) * D.GUST_IN) * smooth((D.GUST_S - now + d.gustAt) / D.GUST_OUT), want = Math.max((music && music.storm ? 1 : 0) * beat, own);
+  d.storm += (want - d.storm) * Math.min(1, dt * (want > d.storm ? D.UP : D.DOWN)); d.lift *= Math.exp(-dt * D.LIFT_DECAY);
+  // a ring of no strength (beat 0, or a weight near 1 in no-beat mode) is not pushed: it would take a puff's place
+  const push = s => { const i = d.n++; if (s * beat > 0.01) d.kicks.push({ ...kickAt(seed, i, cam, d.level, s * beat), at: now }); };
+  if (!jump) { for (const _ of (Array.isArray(kicks) ? kicks : [])) if (weight > 0.01) push(weight); }
+  const ek = Number.isFinite(energyKick) ? energyKick : 0; if (ek > D.ONSET && d.eKick <= D.ONSET && weight < 0.99) { push(1 - weight); d.kicksFromEnergy++; } d.eKick = ek;
+  for (; d.pendPuff > 0; d.pendPuff--) { const pp = pressPlace(seed, d.puffN++); d.kicks.push({ ...puffAt(pp.x, pp.y, cam), at: now }); }
+  d.kicks = d.kicks.filter(k => now - k.at < ring.LIFE).slice(-ring.KICKS);
+  return d;
 }

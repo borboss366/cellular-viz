@@ -571,7 +571,11 @@ The prototype (`prototype/52-falling-leaves/`) stays on its branch.
 - `createFlight(gl, tune?)`: compiles (in parallel where the driver can), makes the state and the wind. It throws, having
   freed what it made, when the device cannot. `tune` holds what a variant may set differently, `FLIGHT`'s numbers:
   the wind's grid (`WX`, `WH`), the pressure steps, gravity, the kick's turn to the sun (`TURN`), how many leaves fly
-  close (`NEAR`), the kick ring's speed, width, decay and life. They are written into the shaders.
+  close (`NEAR`), the kick ring's speed, width, decay and life. They are written into the shaders. Two more are for 53
+  (the user, 27 Dec, from 53's plan): `CLEAR { HALF, SHARE, FROM, SPREAD }` moves lying leaves out of the middle at the
+  start, and `SINK { MID, SIDE, EDGE }` gives the seconds a lying leaf waits before it sinks, in the middle and at the
+  sides. With the defaults (`HALF` 0, `MID` = `SIDE` = [16, 30]) the shader text is 52's own: no clearing line, and
+  52's wait.
 - `.linked(par)`, then `.step({ dt, t, cam, sun, share, push, fall, breeze, level, hang, storm, lift, kicks, segs })`
   once a frame. `.tex` (`A`, `B`, `C`, `D`, `wind`) holds what to draw from. `.reset()`. `.read()` reads the state back
   (for tests and the motion check). `.live`. `.dispose()`.
@@ -581,6 +585,20 @@ The prototype (`prototype/52-falling-leaves/`) stays on its branch.
 - `COMMON`, `TW`, `TH`, `MAX`: the hash and turn helpers and the state's layout, for a scene's own leaf shader.
 - `programKit(gl, keep, label)` and `cleanState(gl)`: the GL helpers the flight uses. `programKit` compiles, links once
   the driver says done, and `use`s a program. `cleanState` sets the state a pass must not inherit. 52 draws with the same two.
+- In the maths file, for 53 too: `driveStart()` and `driveStep(st, { dt, now, music, beat, weight, jump, kicks,
+  energyKick, seed, cam, ring })`. It is the frame's drive between the music and `step()`: the level and the hang
+  eased; the whirl eased up at 6/s and down at 1.1/s, the music's whirl by the beat gain; the button's 5.5 s and its
+  lift; a clock jump clearing the rings and the whirl; and the kick list, aged out and kept to `KICKS`. `DRIVE` holds
+  its numbers, the prototype's.
+
+**53's flight changes and 52's frames (27 Dec).** The three reversed `smoothstep`s (the whirl, twice, and the lift of a
+lying leaf) are `1. - smoothstep(b, a, x)`; GLSL leaves a reversed one undefined, and a test now finds any. The 11
+stepped frames of the strip's moments were taken before and after, 960x540, seed 1:
+- With the new `CLEAR`, `SINK` and `driveStep` and the old smoothsteps: all 11 pixel-identical.
+- With the smoothstep fix: the runs without kicks (both strokes, still air) are identical, or 16 pixels at most 8/255
+  apart. Where kicks lift lying leaves for 10 s, the leaves drift apart, as the two forms round differently on the
+  GPU. The look stays the same: mean luminance 98.33 → 98.58 (falling), 97.81 → 98.11 (8 frames after a kick),
+  116.15 → 116.15 (the whirl at 6 s), out of 255.
 
 ## What the port changed, and why
 

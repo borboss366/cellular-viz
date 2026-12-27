@@ -81,7 +81,7 @@ export const SHADERS = { leafV: LEAF_V, leafF: LEAF_F, shadeV: SHADE_V, shadeF: 
 export function createScene({ load = loadAssets } = {}) {
   let gl = null, P = null, fl = null, art = null, meshes = null, F = null, W = 0, H = 0, scale = 0.8, demo = false, ready = false, failed = null, gen = 0, prep = null;
   let own = new Map(), motionAt = -1, motionWas = null;
-  const fresh = () => ({ seed: 1, t: null, cc: null, music: M.musicStart(), storm: 0, hang: 0, level: 0.5, lift: 0, gustAt: null, pendGust: 0, pendPuff: 0, puffN: 0, kicks: [], n: 0, eKick: 0, kicksFromEnergy: 0,
+  const fresh = () => ({ seed: 1, t: null, cc: null, music: M.musicStart(), ...M.driveStart(),
     gestures: makeGestures(), demo: null, cam: null, frames: 0, black: 0, jumps: 0, segs: 0, steps: 0, triggerLog: [], view: {}, metrics: {}, model: null });
   let st = fresh();
   const keep = (o, del) => { if (o) own.set(o, del); return o; };
@@ -192,23 +192,10 @@ export function createScene({ load = loadAssets } = {}) {
       }
     }
     // the prototype's frame(): its numbers kept
-    const mu = st.music, lv = Number.isFinite(mu.level) ? mu.level : 0.5;
-    st.level += (M.clamp01(lv) - st.level) * Math.min(1, dt * 3);
-    st.hang += ((mu.hang ? 1 : 0) - st.hang) * Math.min(1, dt * 1.6);
-    if (st.pendGust) { st.gustAt = now; st.lift = 1; st.pendGust = 0; }
-    if (st.gustAt !== null && now - st.gustAt > 5.5) st.gustAt = null;
-    if (cc.jump) { st.kicks = []; st.storm = 0; }   // no kick ring from before a jump, no whirl from the music left over
-    const ownW = st.gustAt === null ? 0 : M.smooth((now - st.gustAt) * 2.5) * M.smooth((5.5 - now + st.gustAt) / 2.2), want = Math.max((mu.storm ? 1 : 0) * K.beat, ownW);
-    st.storm += (want - st.storm) * Math.min(1, dt * (want > st.storm ? 6 : 1.1)); st.lift *= Math.exp(-dt * 5);
-    // the kicks: the clock's, weighted by the beat weight; in no-beat mode the audio's own low onsets take over
-    // a ring of no strength (beat 0, or a weight near 1 in no-beat mode) is not pushed: it would take a puff's place
-    const ring = s => { const i = st.n++; if (s * K.beat > 0.01) st.kicks.push({ ...M.kickAt(st.seed, i, cam, st.level, s * K.beat), at: now }); };
-    if (!cc.jump) { for (const _ of (Array.isArray(kicks) ? kicks : [])) if (w > 0.01) ring(w); }
-    const ek = energy && Number.isFinite(energy.kick) ? energy.kick : 0; if (ek > 0.5 && st.eKick <= 0.5 && w < 0.99) { ring(1 - w); st.kicksFromEnergy++; } st.eKick = ek;
-    for (; st.pendPuff > 0; st.pendPuff--) { const pp = M.pressPlace(st.seed, st.puffN++); st.kicks.push({ ...M.puffAt(pp.x, pp.y, cam), at: now }); }
+    // the frame's drive (the maths' driveStep, shared with 53): level, hang, the whirl, the button's lift, the kick list
+    M.driveStep(st, { dt, now, music: st.music, beat: K.beat, weight: w, jump: cc.jump, kicks, energyKick: energy && energy.kick, seed: st.seed, cam, ring: { LIFE: FLIGHT.RING.LIFE, KICKS: FLIGHT.KICKS } });
     // the dev option's stroke, through the same door as any gesture
     if (demo) demoStep(cc.cb, bpb, now);
-    st.kicks = st.kicks.filter(k => now - k.at < FLIGHT.RING.LIFE).slice(-FLIGHT.KICKS);
     const segs = st.gestures.take(dt, now); st.segs += segs.length;
     st.steps = fl.step({ dt, t: now, cam, sun: M.SUN, share: K.share, push: K.wind, fall: K.fall, breeze: K.breeze, level: st.level, hang: st.hang, storm: st.storm, lift: st.lift, kicks: st.kicks.map(k => ({ x: k.x, y: k.y, z: k.z, age: now - k.at, s: k.s })), segs });
     draw(now, K, c, cam, tgt, fw, fh);

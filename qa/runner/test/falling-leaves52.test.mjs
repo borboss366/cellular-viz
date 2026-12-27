@@ -96,6 +96,52 @@ test('no shader uses pow(x, 2.) (NaN on Apple\'s GPUs for a negative x): the fli
   }
 });
 
+// smoothstep(a, b, x) with a >= b is undefined in GLSL (ES 3.00, 8.3): write 1. - smoothstep(b, a, x) (the brief,
+// item 3; the skill's line beside pow). Found where both ends are plain numbers, in every shader 52 and 53 compile
+const NUM = '[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[-+]?\\d+)?';
+const reversedSmoothsteps = src => [...src.replace(/\/\/[^\n]*/g, '').matchAll(new RegExp(`\\bsmoothstep\\s*\\(\\s*(${NUM})\\s*,\\s*(${NUM})\\s*,`, 'g'))].filter(m => Number(m[1]) >= Number(m[2])).map(m => m[0]);
+test('no smoothstep with its ends reversed (undefined in GLSL), in the flight\'s and the scene\'s shaders, and with 53\'s settings', () => {
+  assert.deepEqual(reversedSmoothsteps('a = smoothstep(9., 1.5, R) + smoothstep(.2, .2, x) + smoothstep(1.5, 9., R) + smoothstep(-.4, .5, y) // smoothstep(3., 1., x)'), ['smoothstep(9., 1.5,', 'smoothstep(.2, .2,'], 'the finder');
+  const tune53 = { CLEAR: { HALF: 2.6, SHARE: .75, FROM: 2.4, SPREAD: 3.6 }, SINK: { MID: [3, 7], SIDE: [14, 26], EDGE: [1.2, 3] } };
+  for (const [k, src] of Object.entries({ ...F.flightShaders(), ...mod.SHADERS, fly53: F.flightShaders(tune53).fly })) assert.deepEqual(reversedSmoothsteps(src), [], k);
+  // the scene's source too, so a shader not in SHADERS is not missed
+  for (const f of ['52-leaf-flight.mjs', '52-falling-leaves.mjs']) assert.deepEqual(reversedSmoothsteps(fs.readFileSync(path.join(REPO, 'experiments', f), 'utf8')), [], f);
+});
+test('CLEAR and SINK (for 53): the defaults write 52\'s own lines; 53\'s settings write its prototype\'s', () => {
+  const fly = F.flightShaders().fly;
+  assert.equal(F.FLIGHT.CLEAR.HALF, 0); assert.deepEqual(F.FLIGHT.SINK.MID, F.FLIGHT.SINK.SIDE);
+  assert.match(fly, /if \(lie\) \{ p\.y = \.02; float a = t\.x \* 6\.283;/, 'no clearing line');
+  assert.match(fly, /if \(lie > 16\. \+ 30\. \* h\.y \|\| !live\)/, '52\'s wait');
+  const f53 = F.flightShaders({ CLEAR: { HALF: 2.6, SHARE: .75, FROM: 2.4, SPREAD: 3.6 }, SINK: { MID: [3, 7], SIDE: [14, 26], EDGE: [1.2, 3] } }).fly;
+  assert.ok(f53.includes('if (abs(p.x) < 2.6 && t.z < 0.75) p.x = sign(p.x + 1e-4) * (2.4 + 3.6 * t.w);'));
+  assert.ok(f53.includes('if (lie > mix(3. + 7. * h.y, 14. + 26. * h.y, smoothstep(1.2, 3., abs(p.x))) || !live)'));
+  // a part given alone keeps the rest of the defaults
+  const t = F.tuneOf({ CLEAR: { HALF: 1 }, SINK: { EDGE: [1, 2] } });
+  assert.deepEqual(t.CLEAR, { HALF: 1, SHARE: .75, FROM: 2.4, SPREAD: 3.6 }); assert.deepEqual(t.SINK, { MID: [16, 30], SIDE: [16, 30], EDGE: [1, 2] });
+  assert.ok(F.flightShaders({ SINK: { EDGE: [1, 2] } }).fly.includes('if (lie > 16. + 30. * h.y || !live)'), 'EDGE alone changes nothing while MID = SIDE');
+});
+test('driveStep (the frame\'s drive, shared with 53): the whirl\'s easing, the button\'s 5.5 s and lift, a jump, the kick list', () => {
+  const cam = M.camera(16 / 9), music = (o = {}) => ({ level: .6, hang: false, storm: false, ...o }), dt = 1 / 60;
+  let d = M.driveStart(), now = 0; const go = (n, o = {}) => { for (let i = 0; i < n; i++) { now += dt; M.driveStep(d, { dt, now, music: music(o.music), beat: o.beat ?? 1, weight: o.weight ?? 1, jump: !!o.jump, kicks: o.kicks || [], energyKick: o.ek || 0, seed: 1, cam }); } };
+  go(30, { music: { storm: true } }); assert.ok(d.storm > .9 && d.storm < 1, `up at 6/s (${d.storm})`);
+  go(30); assert.ok(d.storm > .5 && d.storm < .65, `down at 1.1/s (${d.storm})`);
+  d = M.driveStart(); go(30, { music: { storm: true }, beat: .5 }); assert.ok(d.storm < .5 && d.storm > .45, 'the music\'s whirl by the beat gain');
+  // the button: 5.5 s, its lift at once, decaying at 5/s
+  d = M.driveStart(); d.pendGust = 1; go(1); assert.ok(d.lift > .9 && d.gustAt !== null);
+  go(120); assert.ok(d.storm > .95, 'the whirl full 2 s in'); assert.ok(d.lift < .001);
+  go(60 * 3.6); assert.equal(d.gustAt, null, 'over after 5.5 s'); go(240); assert.ok(d.storm < .05);
+  // the kicks: the clock's by the weight; none at beat 0; the audio's onsets in no-beat mode; puffs; a jump clears
+  d = M.driveStart(); go(1, { kicks: [0] }); assert.equal(d.kicks.length, 1); assert.equal(d.kicks[0].s, M.kickAt(1, 0, cam, d.level, 1).s);
+  go(1, { kicks: [0], beat: 0 }); assert.equal(d.kicks.length, 1, 'beat 0: none pushed'); assert.equal(d.n, 2, 'but counted');
+  go(1, { kicks: [0], weight: 0 }); assert.equal(d.kicks.length, 1, 'weight 0: the clock\'s kicks go');
+  go(1, { weight: 0, ek: .8 }); assert.equal(d.kicks.length, 2); assert.equal(d.kicksFromEnergy, 1); go(1, { weight: 0, ek: .9 }); assert.equal(d.kicksFromEnergy, 1, 'one per onset');
+  d.pendPuff = 3; go(1); assert.equal(d.kicks.length, 4, 'the puffs, kept to KICKS'); assert.equal(d.kicks.at(-1).s, M.PUFF);
+  d.storm = 1; go(1, { jump: true, kicks: [0], music: { storm: true } }); assert.equal(d.kicks.length, 0, 'a jump: no rings'); assert.ok(d.storm < .15, 'and the whirl starts again from 0');
+  go(1, { kicks: [0] }); go(Math.ceil(F.FLIGHT.RING.LIFE * 60)); assert.equal(d.kicks.length, 0, 'aged out after the ring\'s life');
+  // a missing level eases toward 0.5; the hang eases at 1.6/s
+  d = M.driveStart(); d.level = 0; go(60, { music: { level: NaN, hang: true } }); assert.ok(d.level > .45); assert.ok(d.hang > .75 && d.hang < .82, `${d.hang}`);
+});
+
 test('strokes: only movement makes wind, spread over the time to the next reading; a jump is refused; a lost point goes', () => {
   const s = F.makeStrokes(), W = CAM.wide, H = CAM.high;
   s.put([{ k: 'a', x: .2, y: .5 }], 0, W, H); assert.deepEqual(s.take(1 / 60, 0), [], 'one point: no wind');
