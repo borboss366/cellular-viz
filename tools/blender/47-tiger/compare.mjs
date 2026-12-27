@@ -22,6 +22,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -90,8 +91,16 @@ function pixDiff(p, q) {
     let d = 0; for (let c = 0; c < 3; c++) d = Math.max(d, Math.abs(a[3 * j + c] - b[3 * j + c]));
     if (d) k++; mx = Math.max(mx, d); s += d;
   }
-  return `${k} px differ (${(100 * k / n).toFixed(3)} %), mean ${(s / n).toFixed(4)}, max ${mx}`;
+  return `${k} px differ (${(100 * k / n).toFixed(3)} %), mean ${(s / n).toFixed(4)}, max ${mx}; decoded-pixel SHA-256 ${pixSha(a)} -> ${pixSha(b)}`;
 }
+// the SHA-256 of a picture's decoded pixels (first 16 hex): a PNG's own hash changes with every render, as Blender
+// writes the date into it
+const pixSha = buf => createHash('sha256').update(buf).digest('hex').slice(0, 16);
+// an earlier set's picture against this one, if that set has it (the first set has no marked copies)
+const diffBefore = (label, f) => {
+  const p = path.join(BEFORE, f);
+  console.log(`${label}${f} against the before set: ${fs.existsSync(p) ? pixDiff(p, path.join(LOOK, f)) : 'not in that set'}`);
+};
 const black8 = png => measure(png).black8.toFixed(1);   // the one luma rule (BT.709) for every share
 const fmt = m => `black ${m.black8.toFixed(1)} % (<= 8), ${m.black20.toFixed(1)} % (<= 20); orange ${m.orange.toFixed(1)} %; darkest tenth ${m.dark10.toFixed(2)}`;
 
@@ -105,7 +114,7 @@ for (const [ph, today] of PAIRS) {
   if (BEFORE) console.log(`${ph}: Blender before ${fmt(measure(path.join(BEFORE, `${ph}.png`)))}`);
   console.log(`${ph}: Blender ${fmt(measure(a))}`);
   console.log(`${ph}: Blender darkest tenth by part (marked-${ph}.png): ${darkParts(a, m)}`);
-  if (BEFORE) for (const f of [`${ph}.png`, `marked-${ph}.png`]) console.log(`${ph}: ${f} against the before set: ${pixDiff(path.join(BEFORE, f), path.join(LOOK, f))}`);
+  if (BEFORE) for (const f of [`${ph}.png`, `marked-${ph}.png`]) diffBefore(`${ph}: `, f);
   if (BEFORE) console.log(`${ph}: Blender before backdrop seen (same marks): ${backdropSeen(path.join(BEFORE, `${ph}.png`), m)}`);
   console.log(`${ph}: Blender backdrop seen: ${backdropSeen(a, m)}`);
   console.log(`${ph}: today ${today} ${fmt(measure(b))}`);
@@ -114,6 +123,6 @@ for (const [ph, today] of PAIRS) {
     `[0]scale=960:540,split[a][a2];[1]scale=960:540[m];[a2][m]blend=all_expr='A*0.45+B*0.55'[mk];[2]scale=960:540[t];` +
     `color=c=black:s=960x540,${sw}[key];[a][mk]hstack[top];[t][key]hstack[bot];[top][bot]vstack`, '-frames:v', '1', path.join(SHEETS, `${ph}.png`)]);
 }
-if (BEFORE) for (const f of ['sil-side.png', 'sil-front.png']) console.log(`${f} against the before set: ${pixDiff(path.join(BEFORE, f), path.join(LOOK, f))}`);
+if (BEFORE) for (const f of ['sil-side.png', 'sil-front.png']) diffBefore('', f);
 execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', path.join(LOOK, 'sil-side.png'), '-i', path.join(LOOK, 'sil-front.png'), '-filter_complex', 'hstack', path.join(SHEETS, 'silhouettes.png')]);
 console.log(`sheets in ${path.relative(ROOT, SHEETS)}`);
