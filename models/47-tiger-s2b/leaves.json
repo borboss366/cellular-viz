@@ -56,9 +56,9 @@
  "scripts": {
   "tools/blender/47-tiger/common.py": "7e1db93fcfaf6edf06234b033e097447236acb6bf487d28968a1808a53392005",
   "tools/blender/47-tiger/export.py": "331f835f87cd8c92df3a370e1445050b4521edd7abf48da43548e31277305a70",
-  "tools/blender/47-tiger/leaf_export.py": "bb4d302eb01b5c1c313fdc4d377b69e69de291ed0fd094862ffeb08f7192cfa9",
-  "tools/blender/47-tiger/leaf_model.py": "56e5c7a601df077434f2ce4963a91812013da41a0567b8010a881bb1e66d97f9",
-  "tools/blender/47-tiger/leaf_sim.py": "757c65604b380da9a26dfd47de0063a0a2d0eb59c36f99b16ccfad80ff10c047",
+  "tools/blender/47-tiger/leaf_export.py": "703ae9171a65935fbba20ddea74031355ba106dbbc408056eb9f4ceeffcf614c",
+  "tools/blender/47-tiger/leaf_model.py": "b5714618d9d3b3d33d66be728955da07f82c8125cddb7475d866bac2f5675848",
+  "tools/blender/47-tiger/leaf_sim.py": "b200a576d1330ffe11a6257ed81dec62e4a713cf718b966cada553ec1142a25a",
   "tools/blender/47-tiger/leaves.py": "965e75d90d264a19505f67b2a4cd244289bed055ad8f34dcc69219b93eb2ec45"
  },
  "shapeKeys": [
@@ -67,6 +67,20 @@
   "gust",
   "push"
  ],
+ "sheet": {
+  "fronts": {
+   "u": [
+    0.0,
+    0.5
+   ],
+   "v": [
+    0.5,
+    1.0
+   ]
+  },
+  "russetDv": -0.5,
+  "undersideDu": 0.5
+ },
  "textures": [
   {
    "bytes": 415506,
