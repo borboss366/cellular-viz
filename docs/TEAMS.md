@@ -105,11 +105,24 @@ Three layers. A pull request needs every layer that applies to it.
    before every pull request. They keep plain failures out of the
    box's queue. They are not a gate.
 2. **The box: the gate for everything.** The full run. Nothing merges
-   without it, from either team.
+   without it, from either team, except a docs-only pull request
+   (below).
 3. **The Mac: the gate for what only a Mac can show.** The tracker
    libraries, audio devices and `beatd` on macOS cannot be tested on
    the box. A pull request that touches `beatd/` or a tracker plug-in
    needs the Mac run as well as the box's.
+
+**A docs-only pull request** (the user, 27 Dec) changes only `.md`
+files. It skips the box: no `runner-test` label, and `ready-to-merge`
+does not wait for a run. The exception is one that changes, moves or
+deletes a page the box's tests read. That one gets the run:
+- `docs/BOX.md`, `docs/AGENT_MAC_BUILDERS.md`,
+  `docs/BEAT_RELAY_PROTOCOL.md`, `docs/BEAT_RELAY_DELAY.md`
+- `qa/CONDUCTOR_GUIDE.md`, `qa/CLOCK_CORPUS.md`,
+  `qa/runner/README.md`, `qa/experiments/README.md`
+- `.claude/skills/webgl-scene/SKILL.md`
+
+A pull request that makes a test read another `.md` file adds it here.
 
 **The Mac run** is one fixed script, `beatd/test-mac.sh` (Mac
 builders, to be written):

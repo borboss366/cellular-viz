@@ -26,7 +26,8 @@ independent review" in `docs/AGENT_MAC_BUILDERS.md`.
 
 One team writes to this repo, from the Mac; `docs/TEAMS.md` has the
 rules and their reasons. Every pull request gets the box's QA run
-before the user merges it.
+before the user merges it, except one that changes only `.md` files
+the box's tests do not read ("A docs-only pull request" there).
 
 Current work (27 Dec): the tiger's jungle in 47 (#609) and the falling
 leaves in 52, with the mouse gesture 52 needs (#514). On trial for
