@@ -32,10 +32,10 @@ import {
   CircleGeometry, PlaneGeometry, BoxGeometry, TorusGeometry,
   MeshPhysicalMaterial, MeshStandardMaterial, MeshLambertMaterial, MeshBasicMaterial, ShaderMaterial,
   DirectionalLight, PointLight, HemisphereLight, Fog, PMREMGenerator, Color, Vector2, Vector3, Matrix4, Quaternion,
-  ACESFilmicToneMapping, NoToneMapping, SRGBColorSpace, PCFShadowMap, HalfFloatType, UnsignedByteType,
+  ACESFilmicToneMapping, NoToneMapping, SRGBColorSpace, PCFShadowMap,
   AdditiveBlending, BackSide, FrontSide, LinearFilter, REVISION,
 } from './vendor/three.module.js';
-import { trackGL } from './host/three-kit.js';
+import { trackGL, targetComplete, makeTargets as kitTargets, floatTargets, compileGuard, FINAL_VS, DITHER } from './host/three-kit.js';
 import * as M from './48-carousel-cake-math.mjs';
 
 export const THREE_REVISION = '187';
@@ -256,9 +256,6 @@ function crownFinialGeometry() {
 }
 
 // ---------------------------------------------------------------- shaders (alcove backdrop, bloom chain, final pass)
-const QUAD_VS = `varying vec2 vUv;
-void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
-
 const ALCOVE_VS = `varying vec3 vDir;
 void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 
@@ -331,28 +328,17 @@ void main() {
   gl_FragColor = vec4(c * uFade, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
-  gl_FragColor.rgb = max(gl_FragColor.rgb + (hash12(gl_FragCoord.xy + fract(uFrame * 0.618) * 97.0) - 0.5) / 255.0, 0.0);
+  gl_FragColor.rgb = max(gl_FragColor.rgb + ${DITHER}, 0.0);
 }`;
 
 // ---------------------------------------------------------------- scene factory
 export function createScene() {
   let gl = null, R3 = null, W = 0, H_ = 0, scale = 0.5, target = null, glow = [], targetScale = 0;
   let floatOk = false, ready = false, readyAt = null, B = null, frames = 0, failed = null;
-  let tracked = null, leftAtDispose = 0, generation = 0;
+  let tracked = null, leftAtDispose = 0;
+  const guard = compileGuard();
   const step = M.createStepper();
   const qa = { view: null, metrics: {}, triggerLog: [], triggerEnv: [0, 0] };
-
-  function complete(t) {
-    R3.setRenderTarget(t);
-    const p = R3.properties.get(t);
-    const fbs = [p.__webglMultisampledFramebuffer, p.__webglFramebuffer].flat(2).filter(Boolean);
-    const ok = fbs.length > 0 && fbs.every(f => {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, f);
-      return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-    });
-    R3.setRenderTarget(null); R3.resetState();
-    return ok;
-  }
 
   function dropTargets() {
     if (target) target.dispose();
@@ -361,27 +347,24 @@ export function createScene() {
     glow = [];
   }
 
+  // the picture and its four glow targets, half float while the context can draw into them (the kit checks the picture
+  // first and stops at the first incomplete one), else 8 bits
   function makeTargets(w, h) {
     dropTargets();
-    for (;;) {
-      const type = floatOk ? HalfFloatType : UnsignedByteType;
+    const held = kitTargets(R3, gl, floatOk, type => {
       target = new WebGLRenderTarget(w, h, { type, samples: 4, depthBuffer: true, stencilBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter });
-      let ok = complete(target);
-      if (ok) {
-        for (let i = 1, gw = w, gh = h; i <= 4; i++) {
-          gw = Math.max(2, gw >> 1); gh = Math.max(2, gh >> 1);
-          glow.push(new WebGLRenderTarget(gw, gh, { type, depthBuffer: false, stencilBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter }));
-        }
-        ok = glow.every(complete);
+      for (let i = 1, gw = w, gh = h; i <= 4; i++) {
+        gw = Math.max(2, gw >> 1); gh = Math.max(2, gh >> 1);
+        glow.push(new WebGLRenderTarget(gw, gh, { type, depthBuffer: false, stencilBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter }));
       }
-      if (ok) return true;
-      dropTargets();
-      if (!floatOk) {
-        failed = `48 carousel cake: the ${w}x${h} 8-bit render target or its glow is incomplete or was not made`;
-        return false;
-      }
-      floatOk = false;
+      return [target, ...glow];
+    }, dropTargets);
+    if (!held) {
+      failed = `48 carousel cake: the ${w}x${h} 8-bit render target or its glow is incomplete or was not made`;
+      return false;
     }
+    floatOk = held.float;
+    return true;
   }
 
   function build(seed) {
@@ -666,13 +649,13 @@ export function createScene() {
     const envRT = keep(pmrem.fromScene(env, 0.03));
     for (const m of envTmp) { m.geometry.dispose(); m.material.dispose(); }
     pmrem.dispose();
-    if (complete(envRT)) scene.environment = envRT.texture;
+    if (targetComplete(R3, gl, envRT)) scene.environment = envRT.texture;
     scene.environmentIntensity = 0.48;
 
     // Post-processing quad passes (bloom downsample, tent upsample, tone-mapped dithered final pass)
     const quadGeo = keep(new PlaneGeometry(2, 2)), cam2 = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
     const makePass = (fs, uniforms) => {
-      const mat = keep(new ShaderMaterial({ vertexShader: QUAD_VS, fragmentShader: fs, uniforms, depthTest: false, depthWrite: false }));
+      const mat = keep(new ShaderMaterial({ vertexShader: FINAL_VS, fragmentShader: fs, uniforms, depthTest: false, depthWrite: false }));
       const s = new Scene(), q = new Mesh(quadGeo, mat);
       q.frustumCulled = false; s.add(q);
       return { scene: s, mat, u: uniforms };
@@ -713,19 +696,19 @@ export function createScene() {
     scale = Number.isFinite(+renderScale) ? Math.max(0.25, Math.min(1, +renderScale)) : 0.5;
     gl = g; ready = false; readyAt = null; failed = null; frames = 0; leftAtDispose = 0;
     qa.view = null; qa.metrics = {};
-    const my = ++generation;
+    const my = guard.next();
     tracked = trackGL(gl);
     try {
       start(width, height, Math.max(1, Math.round(+seed) || 1), my);
     } catch (e) {
-      generation++;
+      guard.drop();
       try { teardown(); } catch (e2) { /* keep first error */ }
       throw e;
     }
   }
 
   function start(width, height, seed, my) {
-    floatOk = !!gl.getExtension('EXT_color_buffer_float');
+    floatOk = floatTargets(gl);
     R3 = new WebGLRenderer({ canvas: gl.canvas, context: gl, antialias: false, depth: true, stencil: false, alpha: false });
     R3.setPixelRatio(1);
     R3.outputColorSpace = SRGBColorSpace;
@@ -754,10 +737,7 @@ export function createScene() {
     R3.setRenderTarget(null);
     jobs.push(R3.compileAsync(B.fin.scene, B.cam2));
 
-    Promise.all(jobs).then(
-      () => { if (my === generation && R3) ready = true; },
-      e => { if (my === generation && R3) failed = String((e && e.message) || e); }
-    );
+    guard.settle(Promise.all(jobs), my, () => !!R3, () => { ready = true; }, e => { failed = e; });
   }
 
   function reset() { step.reset(); }
@@ -933,7 +913,7 @@ export function createScene() {
 
   function dispose() {
     if (!R3 && !tracked) return;
-    generation++;
+    guard.drop();
     teardown();
   }
 
