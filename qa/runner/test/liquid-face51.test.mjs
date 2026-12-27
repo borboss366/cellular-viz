@@ -189,9 +189,12 @@ test('resize: a framebuffer that fails keeps the old targets and throws; every f
   sc.init(f.gl, { width: 160, height: 90 }); await until(sc, () => sc.qa.ready);
   sc.frame({ t: 9, beats: 18 }); assert.deepEqual(sc.qa.view.render, [160, 90]);
   const before = f.live.size;
-  f.buf.w = 320; f.buf.h = 180; f.failAt(2);
-  assert.throws(() => sc.resize(320, 180), /incomplete/); assert.equal(f.live.size, before, 'what the failed resize made is freed');
-  for (let i = 0; i < 3; i++) { f.failAt(2); assert.throws(() => sc.frame({ t: 9.1 + i / 60, beats: 18.2 }), /incomplete/); assert.equal(f.live.size, before); }
+  f.buf.w = 320; f.buf.h = 180;
+  // a resize checks three framebuffers (the resolve target's, the mirror's, the multisampled one's): each in turn fails
+  for (const k of [1, 2, 3]) {
+    f.failAt(k); assert.throws(() => sc.resize(320, 180), /incomplete/, `the ${k}. check fails`); assert.equal(f.live.size, before, `the ${k}. check: what the failed resize made is freed`);
+    for (let i = 0; i < 3; i++) { f.failAt(k); assert.throws(() => sc.frame({ t: 9.1 + i / 60, beats: 18.2 }), /incomplete/); assert.equal(f.live.size, before, `the ${k}. check, frame ${i + 1}: nothing kept`); }
+  }
   sc.frame({ t: 9.2, beats: 18.4 }); assert.deepEqual(sc.qa.view.render, [320, 180], 'the next frame that can, draws at the new size'); assert.equal(f.live.size, before);
   assert.equal(sc.setRenderScale(0.5), 0.5); sc.frame({ t: 9.3, beats: 18.6 }); assert.deepEqual(sc.qa.view.render, [160, 90]); assert.equal(f.live.size, before);
   sc.dispose(); assert.equal(f.live.size, 0);
@@ -235,7 +238,8 @@ async function failsOnce(f, sc, re) {
   assert.equal(f.live.size, 0, 'everything made so far is freed');
   const made = f.count.made;
   for (let i = 0; i < 5; i++) assert.throws(() => sc.frame({ t: 9 + i / 60, beats: 18 }), re, 'the panic path: the same error each frame');
-  assert.equal(f.count.made, made, 'no second allocation'); assert.equal(sc.qa.ready, false);
+  sc.resize(320, 180); sc.resize(640, 360); assert.equal(sc.setRenderScale(0.5), 0.5);   // the host resizes before its next frame
+  assert.equal(f.count.made, made, 'no second allocation, a resize after the failure included'); assert.equal(f.live.size, 0); assert.equal(sc.qa.ready, false);
   sc.dispose(); assert.equal(f.live.size, 0);
 }
 test('the start fails loud and once: a corrupt file', async () => {

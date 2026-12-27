@@ -196,7 +196,7 @@ export function createScene({ load = loadFace } = {}) {
   function frameBuffer(...ts) {
     const f = keep(gl.createFramebuffer(), 'deleteFramebuffer'); gl.bindFramebuffer(gl.FRAMEBUFFER, f); ts.forEach((t, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0)); gl.drawBuffers(ts.map((_, i) => gl.COLOR_ATTACHMENT0 + i));
     const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE || gl.isContextLost(); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    if (!ok) throw new Error('51 liquid face: this device cannot draw to these textures (framebuffer incomplete)'); return f;
+    if (!ok) { drop(f); throw new Error('51 liquid face: this device cannot draw to these textures (framebuffer incomplete)'); } return f;   // an incomplete one is freed here: no caller ever holds it
   }
   const full = (f, w, h) => { gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.viewport(0, 0, w, h); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.bindVertexArray(B.empty); gl.drawArrays(gl.TRIANGLES, 0, 3); };
   function cleanState() {
@@ -230,7 +230,7 @@ export function createScene({ load = loadFace } = {}) {
   // fails frees what was made and throws, so the old size and targets stay. frame() sizes from the drawing buffer, so
   // after a failure each frame tries again and throws, and the host's loop reports it to panic.js (#634's reviews)
   function resize(w, h) {
-    if (!gl || !(w > 0 && h > 0) || (T && W === w && H === h && T.scale === scale)) return;
+    if (!gl || failed || !(w > 0 && h > 0) || (T && W === w && H === h && T.scale === scale)) return;   // a failed scene makes nothing (the host may resize it before its next frame)
     const rw = Math.max(8, Math.round(w * scale)), rh = Math.max(8, Math.round(h * scale)), mw = Math.max(4, rw >> 1), mh = Math.max(4, rh >> 1), made = [];
     const mk = o => { made.push(o); return o; };
     let next;

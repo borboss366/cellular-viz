@@ -27,7 +27,7 @@ export const FALL = 3.4;             // units a second: the stream and what runs
 export const TOP = 3.7;              // where the stream enters, above the picture
 export const STEP = 1 / 60, SUB = 3; // the simulation's step, and its parts
 export const COLOUR_BARS = 8;
-export const BEAT = { G_MAX: 3, TAU: 0.16, GUSH: 1.6 };
+export const BEAT = { G_MAX: 3, GUSH: 1.6 };
 export const FILM = { HOLD: 0.0052, EDGE: 0.0020, LENS: 0.0085, SRC_R: 0.05 };   // the film that stays put, where paint begins to show, the height over which its edge is round
 // the film's two limits a substep (the brief, "Stability"): a vertex gives at most 8 x FLOW_MAX by flow and 8 x LEVEL_K
 // x its height by levelling. The shader uses these numbers; the test holds their sum under 1
@@ -57,7 +57,6 @@ export const shineOf = v => 2 * val(v);                               // a DETAI
 export const intensityOf = m => 0.6 + 0.8 * val(m);                   // exposure 0.6 to 1.4
 // how much of the full pour a relative level asks for: the prototype's curve, nothing below a whisper, all of it when loud
 export const flowOf = level => { const l = clamp01(level); return l < 0.06 ? 0 : 0.10 + 0.90 * smooth((l - 0.06) / 0.62); };
-export const kickEnv = ages => Math.min(1.5, ages.reduce((s, a) => s + (a >= 0 ? Math.min(1, a / 0.02) * Math.exp(-a / BEAT.TAU) : 0), 0));
 
 // ---- the music's level, as the pour reads it. The host's energy.level is the mean of eight band envelopes, each in dB
 // mapped -90..-20 to 0..1 (audio-in.js): absolute, 0.1 is 7 dB. Measured on the host (the scene's page): the metronome
