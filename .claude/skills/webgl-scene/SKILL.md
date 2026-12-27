@@ -143,6 +143,11 @@ the newest scene.
   everything in `dispose`.
 - **Errors are loud.** Check `getShaderInfoLog` and framebuffer
   completeness, and fail into the panic path, not a black frame.
+- **Never `pow(x, 2.)` with an `x` that can be negative.** GLSL leaves
+  `pow` of a negative base undefined: it gave NaN on Apple's GPU (52
+  Falling Leaves' prototype: every leaf stood still at the top) while
+  the cloud's software renderer hid it. Square with a helper,
+  `float sq(float x) { return x * x; }`.
 - Closed files stay closed (`clock-tracker.js`). Shared files
   (`clock.js`, `audio-in.js`, `slot.js`) are not changed for a scene.
 

@@ -25,7 +25,8 @@
 //                                host's modules; scene.html?s=<id> imports them, #374; vendor/, a vendored library, #552),
 //                                one level only
 //   GET  /experiments/assets/<scene dir>/<file>  a scene's model files (#609: experiments/assets/42/cake.glb and the
-//                                json beside it, made in Blender), .glb and .json only, one folder deep (ASSET_DIR)
+//                                json beside it, made in Blender) and its pictures (52's forest and leaf atlas),
+//                                .glb, .json and .jpg only, one folder deep (ASSET_DIR)
 //   GET  /experiments/stills/<scene id>.jpg  the catalogue's stills, for the sets page's cards (STILL_FILE)
 //   GET  /experiments/scenes.json  the catalogue of scenes (docs/CELLULAR_VIZ_BRIEF_SETS.md stage 1, #555): not in git;
 //                                a working copy's is made at start by its own tools/scene-catalogue.mjs (a build that
@@ -116,7 +117,9 @@ export const STILL_FILE = /^[a-z0-9][a-z0-9-]*\.jpg$/;
 // ./three.core.js beside it), a 404 here, so the scene never started on the stage or the box
 export const EXPERIMENT_DIRS = ['host', 'vendor'];
 // #609 (26 Dec): ?cake=glb loads ./assets/42/cake.glb, a 404 here, so the stage showed 42's own cake standing in
-export const ASSET_DIR = /^[a-z0-9][a-z0-9-]*$/, ASSET_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.(glb|json)$/;
+// 52 Falling Leaves (27 Dec) loads ./assets/52/forest.jpg and leaves.jpg: a 404 here would send it to the panic path
+// on the stage while every other server (the box's, a plain static one) serves them
+export const ASSET_DIR = /^[a-z0-9][a-z0-9-]*$/, ASSET_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.(glb|json|jpg)$/;
 
 /** the playable list: source tracks (corpus ids from the map) then the built mixes in renders/ (id = mix name) */
 export function listTracks(dir) {
