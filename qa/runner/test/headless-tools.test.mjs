@@ -38,7 +38,7 @@ function viaLib(s, f) {
 
 test('headless Chrome tools: each one is found, closes its Chrome on every exit path, and never names port 8790', () => {
   const names = tools.map(t => t.f);
-  for (const f of ['tools/headless-lib.mjs', 'tools/scene-stills.mjs', 'tools/scene-strip.mjs', 'tools/frame-time.mjs', 'qa/run.mjs', 'qa/check-shared.mjs', 'qa/runner/exp-run.mjs']) assert.ok(names.includes(f), `${f} starts a headless Chrome`);
+  for (const f of ['tools/headless-lib.mjs', 'tools/scene-stills.mjs', 'tools/scene-strip.mjs', 'tools/frame-time.mjs', 'qa/run.mjs', 'qa/check-shared.mjs', 'qa/runner/exp-run.mjs', 'tools/ideas-tracker/click-checks.mjs']) assert.ok(names.includes(f), `${f} starts a headless Chrome`);
   assert.ok(toolDirs().length > 0 && names.some(n => /^tools\/[^/]+\/[^/]+$/.test(n)), 'tools in a folder under tools/ are found too');
   for (const { f, s } of tools) {
     // spawns one itself: --headless on a command line it spawns, not through Playwright (review #535: by any variable)
