@@ -7,8 +7,8 @@ with a controller. Read your role's rules before you do anything:
   `docs/AGENT_CC_MAC.md`
 - On the user's Mac, building (Claude Code under herdr):
   `docs/AGENT_MAC_BUILDERS.md`
-- In the ideas workspace of the user's friend (a `CLAUDE.md` in a
-  folder above this checkout says so): `docs/IDEAS_WORKSPACE.md`. It
+- In the ideas workspace of the user's friend (a
+  `CLAUDE.local.md` here or a `CLAUDE.md` in a folder above says so): `docs/IDEAS_WORKSPACE.md`. It
   replaces the builders' rules and what this page says about helpers,
   reviews and pull requests.
 

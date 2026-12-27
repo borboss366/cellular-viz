@@ -5,8 +5,8 @@ description: Turn a friend's idea for a visual (words, a picture, a clip) into a
 
 # From an idea to a prototype
 
-For the ideas workspace only. If no `CLAUDE.md` above your checkout says
-this is it, stop and use `webgl-scene` instead. Read
+For the ideas workspace only. If no `CLAUDE.local.md` here and no
+`CLAUDE.md` in a folder above says this is it, stop and use `webgl-scene` instead. Read
 `docs/IDEAS_WORKSPACE.md` first: it says what you may do and how to talk
 to the friend.
 
@@ -35,6 +35,7 @@ one tomorrow.
 
 1. `git fetch origin`, then a worktree beside this one:
    `git worktree add --no-track -b idea/<name> ../idea-<name> origin/main`.
+   If this checkout has a `CLAUDE.local.md`, copy it into the new one.
    An idea you worked on before has one already: go on there.
 2. The scene is `experiments/NN-<name>.mjs`, with NN the first number
    from 90 to 99 that no `idea/` branch uses. The head gives it its
@@ -65,7 +66,7 @@ not look like the idea: fix it first. Commit.
 ## 5. Show it
 
 1. Serve the worktree on this workspace's address and port (the
-   `CLAUDE.md` above your checkout has them), from its top folder:
+   note that says this is the ideas workspace has them), from its top folder:
    `python3 -m http.server <port> --bind <address>`. One prototype at a
    time on that port; stop your own older server first.
 2. Open the link yourself in a muted headless browser. Then give it:

@@ -5,8 +5,10 @@ own on the user's Mac. This page is for the agent there. The friend
 describes what they want to see; you do everything else. They do not
 know the repo, git, the box or the show, and never need to.
 
-**You are in it when** the `CLAUDE.md` in a folder above your checkout
-says so (the user's Mac has one; it is not in git). This page then
+**You are in it when** a note on the user's Mac says so: a
+`CLAUDE.local.md` in your checkout, or a `CLAUDE.md` in a folder above
+it. Neither is in git. The workspace stays where it is; nothing is moved
+for this. This page then
 replaces `docs/AGENT_MAC_BUILDERS.md`, `docs/TEAMS.md` and
 `docs/WORK_STRETCH.md`, except where it names a part of them.
 
