@@ -66,7 +66,7 @@ is merged by the box after its PASS, and listed in
 - A scene is still built from the skill, with its five lines of the
   look in the pull request. Volume does not replace that.
 
-**A scene's own files beyond `experiments/` (the user, 28 Dec, option a).**
+**A scene's own files beyond `experiments/` (the user, 27 Dec, option a).**
 A test-set pull request may also add, under the scene's own number NN
 and name: its models and pictures in `experiments/assets/NN/` (`.glb`,
 `.json`, `.jpg`, `.webp`), its page `docs/scenes/NN-name.md`, and the
@@ -74,11 +74,11 @@ Blender scripts that made its files, `tools/blender/NN-*.py` or a
 folder `tools/blender/NN-<name>/` (a node helper goes in the folder).
 Only when NN is no other
 scene's number on main (no scene, assets or Blender files of that
-number), and never a symlink. New files only, as for the rest; any
+number), and only plain files (no symlink, no submodule). New files only, as for the rest; any
 other doc or tool still merges by hand. The 7-day removal takes them
 with the scene, unless another scene loads an asset by its path (or
 loads a file that does).
-Within the sizes of `docs/BLENDER_FILES.md` (the user, 28 Dec): at
+Within the sizes of `docs/BLENDER_FILES.md` (the user, 27 Dec): at
 most 6 MB a file and 12 MB a scene across its files in
 `experiments/assets/` and `tools/blender/`, read from the tested
 commit in git; a file over, a total over, or a size that cannot be read

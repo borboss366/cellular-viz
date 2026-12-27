@@ -342,7 +342,8 @@ export function createHandler({ tracksDir, sessionsDir, repo = REPO, qaHome = pr
         // never through a symlink (review 1 of #640): the folder and the file must be plain, or it is a 404
         const dir = path.join(repo, 'experiments', 'assets', parts[2]), file = path.join(dir, parts[3]);
         let plain = false;
-        try { plain = !fs.lstatSync(dir).isSymbolicLink() && fs.lstatSync(dir).isDirectory() && fs.lstatSync(file).isFile(); } catch { /* none */ }
+        // lstat: a symlink is neither a directory nor a file
+        try { plain = fs.lstatSync(dir).isDirectory() && fs.lstatSync(file).isFile(); } catch { /* none */ }
         return plain ? sendFile(req, res, file) : send(res, 404, 'not found');
       }
       if ((req.method === 'GET' || req.method === 'HEAD') && parts[0] === 'experiments' && parts.length === 3 && parts[1] === 'stills' && STILL_FILE.test(parts[2]))
