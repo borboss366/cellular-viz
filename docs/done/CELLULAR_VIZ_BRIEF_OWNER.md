@@ -1,3 +1,5 @@
+> **History.** The owner's brief of 17 Nov, moved here on 27 Dec. Current work is in `CLAUDE.md`.
+
 # cellular-viz — owner's brief, 17 Nov: put the weight on the scenes
 
 Reviewer, acting as owner and long-term maintainer (the user's
@@ -39,7 +41,7 @@ Then the Bolt and the lidar, then the dance capture.
 
 ### 1. Truth in the docs (half a day)
 - Rewrite `docs/ROADMAP.md` to the plan above. Move the old text to
-  `docs/ROADMAP_2026-10.md`.
+  `docs/done/ROADMAP_2026-10.md`.
 - A root `README.md`: what the project is, how to run the conductor
   and a scene, where the runbook and the briefs are. One screen.
 - Every "#N comment M, whose amendments win" (18 places): copy the

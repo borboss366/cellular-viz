@@ -1,7 +1,7 @@
 # cellular-viz — brief for 16 Nov: audition and the set release (box agents, while the user sets up Resolume)
 
-Reviewer, 16 Nov. Tonight the user runs docs/MVP_RUNBOOK.md on the Mac
-with Claude Code there (docs/RESOLUME_MAC_BRIEF.md). This brief is for
+Reviewer, 16 Nov. Tonight the user runs docs/done/MVP_RUNBOOK.md on the Mac
+with Claude Code there (docs/done/RESOLUME_MAC_BRIEF.md). This brief is for
 the agents on the box, for the same evening and the day after. It
 covers steps 2 and 3 of the user's plan (15 Nov): pick the solid seven
 scenes, and build a VJ set the way a DJ prepares a USB stick.

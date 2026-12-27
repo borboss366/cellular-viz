@@ -7,7 +7,7 @@ Goal: 20 minutes of music, three scenes blended in Resolume on the projector. On
 Route: Chrome scene windows -> OBS (window capture) -> DistroAV (one NDI stream per window) -> Resolume (NDI sources) -> projector.
 Fallbacks: NDI Scan Converter (one copy per window), or the OBS Syphon plugin (github.com/ryrotella/obs-syphon-plugin, "Syphon Output" filter per source).
 
-A guest DJ plays (the music comes from the DJ's controller, not the conductor): follow `docs/GUEST_DJ_RUNBOOK.md`.
+A guest DJ plays (the music comes from the DJ's controller, not the conductor): follow `docs/done/GUEST_DJ_RUNBOOK.md`.
 
 ## Phase 0 - Check the Mac (10 min)
 1. Connect the projector to HDMI. Connect the LCXL3 to USB.
@@ -125,7 +125,7 @@ What happens next:
 ### How a keep becomes a promotion
 1. VIZ dev finds the scene's `qa-ready` run on the scene's pull request. The run must show PASS on the light, flash and GPU gates.
 2. If there is no `qa-ready` run, or the run failed, VIZ dev does not open a promotion. VIZ dev starts a `qa-ready` run, or tells you why the scene cannot go into the show set.
-3. VIZ dev opens one promotion pull request. It moves the scene from `test-set.json` to `set.json`. It also adds the scene to `scene-set.test` and to the press table in `docs/GUEST_DJ_RUNBOOK.md`.
+3. VIZ dev opens one promotion pull request. It moves the scene from `test-set.json` to `set.json`. It also adds the scene to `scene-set.test` and to the press table in `docs/done/GUEST_DJ_RUNBOOK.md`.
 4. The promotion pull request links the passing `qa-ready` run. A promotion without this link is not valid.
 5. The box tests the promotion pull request (label `runner-test`).
 6. You merge the promotion pull request. Nothing merges it automatically, because it changes `set.json`.

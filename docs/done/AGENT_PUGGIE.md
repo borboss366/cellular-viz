@@ -9,7 +9,7 @@
 
 The user holds taste and the final word. The reviewer writes briefs in
 `docs/`. You build, test and report. Current brief:
-`docs/CELLULAR_VIZ_BRIEF_OWNER.md`.
+`docs/done/CELLULAR_VIZ_BRIEF_OWNER.md`.
 
 ## Two teams
 Since 27 Nov a second team builds from the user's Mac. `docs/TEAMS.md`

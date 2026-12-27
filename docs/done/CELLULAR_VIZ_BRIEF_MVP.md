@@ -1,3 +1,5 @@
+> **History.** The first set at home, 10 Nov, by way of Resolume, which was removed on 13 Dec. Current work is in `CLAUDE.md`.
+
 # cellular-viz — brief: the apartment MVP (scenes + conductor + Resolume on the Mac)
 
 Reviewer, 10 Nov. What the agents build so the user can run a set this
@@ -67,7 +69,7 @@ finding per scene.
 
 ## Task 4 — Runbook
 
-`docs/MVP_RUNBOOK.md`: the user's side above as numbered steps with the
+`docs/done/MVP_RUNBOOK.md`: the user's side above as numbered steps with the
 exact commands and query strings, tested where the box can (Task 1's
 smoke: three scenes with `?clock=shared&capture=1` plus a fake
 conductor; the panic channel; `set.html` opening the windows). BlackHole,

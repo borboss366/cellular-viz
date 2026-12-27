@@ -2,8 +2,8 @@
 
 Reviewer, 18 Nov. For Puggie and the box agents, and for Claude Code
 on the Mac. Until Sunday this brief comes before
-`docs/CELLULAR_VIZ_BRIEF_OWNER.md`. Your role's standing rules still
-apply (`docs/AGENT_PUGGIE.md`, `docs/AGENT_CC_MAC.md`).
+`docs/done/CELLULAR_VIZ_BRIEF_OWNER.md`. Your role's standing rules still
+apply (`docs/done/AGENT_PUGGIE.md`, `docs/AGENT_CC_MAC.md`).
 
 ## Change of date (the user, 19 Nov): the DJ comes on Sunday 22 Nov
 
@@ -93,7 +93,7 @@ DJ's controller. So:
 
 | When | What | Who |
 |---|---|---|
-| Wed 18 | Mac session 2 (`docs/MAC_SESSION_2_BRIEF.md`): 20 min run, hold, panic, delay. Then tag the working commit `saturday-rc1`. | user + CC |
+| Wed 18 | Mac session 2 (`docs/done/MAC_SESSION_2_BRIEF.md`): 20 min run, hold, panic, delay. Then tag the working commit `saturday-rc1`. | user + CC |
 | Thu 19 | Audition with the controller: pick 5 to 7 scenes, tune, write `set.json`. Test the audio chain with any device playing into the splitters. Box: the tasks below, merged by 23:59. | user + CC; box |
 | Fri 20 | Dress rehearsal: one hour of house from another device into the line input, cold start from the runbook only, recording on. Fix only what is on the fix list. Tag `saturday`. | user + CC; box on call |
 | Sat 21 | Setup finished by 16:00. The visit from 17:00. Notes the same evening. | user + CC |
