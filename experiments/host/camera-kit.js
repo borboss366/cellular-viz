@@ -24,6 +24,14 @@
 //
 // A move of these out of a scene changes no bit when the arithmetic keeps its order: 44 on the kit is checked against
 // its frozen record (qa/runner/test/frozen-skate44-camera.test.mjs).
+//
+// The camera clock's pull (#622 stage 2, the user's choice of 27 Dec, for 48): cameraClock alone keeps whatever a jump
+// or an uneven start put between the camera's beats and the clock's for good (the host's clock stands still for its
+// first frames, then steps, and 48's camera stayed about 3 beats behind, its look changed). With { pull } the camera's
+// beats are drawn back onto the clock's, critically damped (PULL, 1 s), at most PULL_MAX (half the tempo) off it, and
+// snap onto them exactly; with { tempo } (the host's beats a second) the first tempo is taken from the host once the
+// clock moves. Both are off unless a scene asks: 43's copy of the clock, 44 and 51 are unchanged. With the pull, the
+// rule that a jump moves nothing becomes: a jump moves nothing at once, it is spread over seconds.
 
 // ---------------------------------------------------------------- vectors
 export const clamp01 = x => Math.max(0, Math.min(1, x));
@@ -110,27 +118,34 @@ export const PULL = 1, PULL_MAX = 0.5, PULL_SNAP = 1e-4;
 // that runs steady they end exactly on the beats (48: its path is the beat clock's, and its moves stay in step with its
 // tiers; a jump is spread over seconds, not kept). Without it a jump or an uneven start (the host's clock stands still
 // for its first frames) stays in the camera's beats for good. dC then includes the pull, and shift is 0 (the camera
-// comes back: marks need not move)
-export function cameraClock(prev, b, dt, { jumpMin = CLOCK_JUMP_MIN, jumpRate = CLOCK_JUMP_RATE, ease = TEMPO_EASE, pull = 0, pullMax = PULL_MAX } = {}) {
+// comes back: marks need not move). tempo (beats a second; null, the default, is off): see below
+export function cameraClock(prev, b, dt, { jumpMin = CLOCK_JUMP_MIN, jumpRate = CLOCK_JUMP_RATE, ease = TEMPO_EASE, pull = 0, pullMax = PULL_MAX, tempo = null } = {}) {
   const prevB = prev ? prev.b : null;
   let bps = prev ? prev.bps : null, dB = prevB === null ? 0 : b - prevB;
   const jump = prevB !== null && (dB < 0 || dB > Math.max(jumpMin, dt * jumpRate));
-  if (prevB !== null && !jump && dt > 0) { const r = dB / dt; bps = bps === null ? r : bps + (r - bps) * (1 - Math.exp(-dt / ease)); }
+  if (prevB !== null && !jump && dt > 0) {
+    const r = dB / dt;
+    // tempo (beats a second, the host's): the first tempo once the clock moves, not one guessed from its first frames
+    // (the host's clock stands still for them, then steps: 0.3 beats a second at 120 bpm). While it has not moved the
+    // tempo stays unknown, and a clock paused from the start keeps the camera still
+    if (bps === null && tempo > 0) bps = dB > 0 ? tempo : null;
+    else bps = bps === null ? r : bps + (r - bps) * (1 - Math.exp(-dt / ease));
+  }
   const cb0 = prev ? prev.cb : null;
   const dC = cb0 === null ? 0 : jump ? dt * (bps ?? 2) : dt * (bps ?? dB / Math.max(dt, 1e-6));
   let cb = cb0 === null ? b : cb0 + dC, shift = jump ? dB - dC : 0;
   if (jump) dB = dC;
   if (!(pull > 0) || cb0 === null) return { jump, dB, dC, cb, bps, b, shift };
-  // the gap g's exact step of g'' = -w^2 g - 2w g' over the frame (60 and 120 Hz agree), what it closes capped. Not on
-  // a jump's own frame: the jump is known only at the frame's end, and a pull over the whole frame put it a frame early
-  // at 60 Hz and half a frame at 120 (the two parted by 2.6e-3 beats)
-  const v0 = (prev && prev.pv) || 0;
-  if (jump) return { jump, dB, dC, cb, bps, b, shift: 0, pv: v0 };
-  const g0 = b - cb, w = 1 / pull, e = Math.exp(-w * dt), c = v0 + w * g0;
-  const cap = pullMax * Math.abs(bps ?? 0) * dt, close = Math.max(-cap, Math.min(cap, g0 - (g0 + c * dt) * e));
-  let pv = close === g0 - (g0 + c * dt) * e ? (v0 - w * c * dt) * e : (dt > 0 ? -close / dt : 0);
+  // the gap g's exact step of g'' = -w^2 g - 2w g' over the frame (60 and 120 Hz agree), what it closes capped. On a
+  // jump's own frame the gap is the one from before it: the jump is known only at the frame's end (a pull of the new gap
+  // over the whole frame put the jump a frame early at 60 Hz and half a frame at 120, parting them by 2.6e-3 beats), and
+  // a pull already under way goes on through a second jump (skipping that frame dropped it to the tempo for a frame)
+  const v0 = (prev && prev.pv) || 0, g0 = jump ? prevB - cb0 : b - cb, w = 1 / pull, e = Math.exp(-w * dt), c = v0 + w * g0;
+  const free = g0 - (g0 + c * dt) * e, cap = pullMax * Math.abs(bps ?? 0) * dt, close = Math.max(-cap, Math.min(cap, free));
+  let pv = close === free ? (v0 - w * c * dt) * e : (dt > 0 ? -close / dt : 0);
   cb += close;
-  if (Math.abs(b - cb) < PULL_SNAP && Math.abs(pv) < PULL_SNAP / Math.max(dt, 1e-3)) { cb = b; pv = 0; }
+  // the gap and its rate both under the snap (the rate on the damped tail is about w x the gap, at any frame rate)
+  if (!jump && Math.abs(b - cb) < PULL_SNAP && Math.abs(pv) < PULL_SNAP / pull) { cb = b; pv = 0; }
   return { jump, dB: jump ? cb - cb0 : dB, dC: cb - cb0, cb, bps, b, shift: 0, pv };
 }
 // An angle advanced by the beats that passed this frame, at perBeat radians a beat, and held on a jump (42, 43). Never

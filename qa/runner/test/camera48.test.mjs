@@ -27,7 +27,8 @@ function run({ hz = 60, beats = 96, jumpAt = null, jump = 0, ctl = {}, seed = 1 
     // the up three's lookAt makes from y: y taken off the look
     const up = norm([-look[0] * look[1], 1 - look[1] * look[1], -look[2] * look[1]]);
     const crown = F.S.tiers[M.CROWN_TIER];
-    out.push({ t, b: b0, eye, look, up, fov: M.FOV, jumped: F.camera.jump, camBeats: F.camera.beats, clock: b0 + off, crownTop: [0, crown.y + M.TIERS[M.CROWN_TIER].h * crown.sy, 0] });
+    // jumped false: for 48 the rate rules hold on a jump's frame too (camera-checks skips a frame marked jumped)
+    out.push({ t, b: b0, eye, look, up, fov: M.FOV, jumped: false, clockJumped: F.camera.jump, camBeats: F.camera.beats, clock: b0 + off, crownTop: [0, crown.y + M.TIERS[M.CROWN_TIER].h * crown.sy, 0] });
   }
   return out;
 }
@@ -40,7 +41,7 @@ test('48 camera (#622): jumps of +0.5, +2, -1 and +16 beats do not make the eye 
   const steady = run({ beats: 80 }), sSteady = steps(steady), worstSteady = Math.max(...sSteady);
   for (const at of PLACES) for (const jump of JUMPS) {
     const fr = run({ beats: 80, jumpAt: at, jump }), s = steps(fr), i = fr.findIndex(f => f.b >= at);
-    assert.ok(fr[i].jumped, `beat ${at}, jump ${jump}: the camera's clock saw the jump`);
+    assert.ok(fr[i].clockJumped, `beat ${at}, jump ${jump}: the camera's clock saw the jump`);
     assert.ok(Math.abs(fr[i].clock - fr[i - 1].clock - (fr[i].b - fr[i - 1].b) - jump) < 1e-9, 'the clock jumped');
     const before = Math.max(...s.slice(i - 60, i));
     assert.ok(s[i] <= 1.25 * before + 1e-4, `beat ${at}, jump ${jump}: the eye stepped ${s[i].toFixed(4)} at the jump (steady ${before.toFixed(4)})`);
@@ -73,21 +74,42 @@ test('48 camera (#622): the pull spreads a jump over seconds and ends exactly on
   const st = M.createStepper(); st.reset(1); let F;
   const feed = [[0.055, -0.027], [0.138, 0], [0.221, 0], [0.505, 0.312]];
   for (const [t, beats] of feed) F = st.step({ t, beats, bpm: BPM, kicks: [], beatWeight: 1, controls: {} });
-  // 48 seeds its camera's tempo from the host's: at most 0.16 beat off, within 0.01 from 8 s, exactly on the beats
-  // after 16 s (0.312 + f / 30 as fed); a guessed tempo left it 1.2 beats off, within 0.01 only after 12 s
+  // 48 takes its camera's first tempo from the host's once the clock moves: at most 0.18 beat off, within 0.01 from
+  // 4 s, exactly on the beats after 13 s (0.312 + f / 30 as fed); a guessed tempo left it 1.2 beats off, within 0.01
+  // only after 12 s
   let worst = 0, late = 0;
   for (let f = 1; f <= 60 * 16; f++) { const t = 0.505 + f / 60, b = 0.312 + f / 30; F = st.step({ t, beats: b, bpm: BPM, kicks: [], beatWeight: 1, controls: {} });
-    const g = Math.abs(b - F.camera.beats); worst = Math.max(worst, g); if (f >= 60 * 8) late = Math.max(late, g); }
-  assert.ok(worst < 0.16 && late < 0.01, `after an uneven start the camera was up to ${worst} beats off, ${late} after 8 s`);
+    const g = Math.abs(b - F.camera.beats); worst = Math.max(worst, g); if (f >= 60 * 4) late = Math.max(late, g); }
+  assert.ok(worst < 0.18 && late < 0.01, `after an uneven start the camera was up to ${worst} beats off, ${late} after 4 s`);
   assert.equal(F.camera.beats, 0.312 + 960 / 30, 'after an uneven start the camera is on the clock\'s beats, exactly');
   assert.equal(PULL, 1, 'the time constant the pull is said to take');
+});
+
+test('48 camera (#622, review 1 of #660): a clock paused from the start keeps the camera still; a second jump mid-pull does not stall the pull', () => {
+  // paused: beats 0 every frame for 10 s while time runs (on main the camera stood still; the host's tempo is not taken
+  // until the clock moves)
+  const st = M.createStepper(); st.reset(1); let F, eye0 = null, most = 0;
+  for (let f = 0; f <= 600; f++) { F = st.step({ t: f / 60, beats: 0, bpm: BPM, kicks: [], beatWeight: 1, controls: {} });
+    const e = M.eyeOf(F.cam); if (!eye0) eye0 = e; most = Math.max(most, Math.hypot(e[0] - eye0[0], e[1] - eye0[1], e[2] - eye0[2])); }
+  assert.equal(most, 0, `the camera moved ${most} on a clock paused from the start`);
+  assert.equal(F.camera.beats, 0);
+  // +16 at beat 40.1, +2 at 46.1 while the pull is at its cap: the camera's beats a frame never dip back toward the
+  // tempo on the second jump's frame
+  const st2 = M.createStepper(); st2.reset(1);
+  const n = Math.round(120 / 2 * 60), d = [];
+  let prevC = null;
+  for (let f = 0; f <= n; f++) { const t = f / 60, b0 = 2 * t; const off = (b0 >= 40.1 ? 16 : 0) + (b0 >= 46.1 ? 2 : 0);
+    const G = st2.step({ t, beats: b0 + off, bpm: BPM, kicks: [], beatWeight: 1, controls: {} }); if (prevC !== null) d.push([b0, G.camera.beats - prevC, G.camera.jump]); prevC = G.camera.beats; }
+  const k = d.findIndex(x => x[0] >= 46.1 && x[2]);
+  assert.ok(k > 0, 'the second jump was seen');
+  assert.ok(Math.abs(d[k][1] - d[k - 1][1]) < 0.002 && Math.abs(d[k + 1][1] - d[k][1]) < 0.002, `the camera's beats a frame at the second jump: ${d[k - 1][1]}, ${d[k][1]}, ${d[k + 1][1]}`);
 });
 
 test('48 camera (#622): its beats are the clock\'s on a steady clock, and the turn holds at none of them', () => {
   for (const hz of [60, 120]) {
     const fr = run({ hz, beats: 512 });
     assert.ok(fr.every(f => f.camBeats === f.clock), `${hz} Hz: the camera's beats are the clock's, exactly`);
-    assert.ok(!fr.some(f => f.jumped), `${hz} Hz: no jump on a steady clock`);
+    assert.ok(!fr.some(f => f.clockJumped), `${hz} Hz: no jump on a steady clock`);
   }
 });
 

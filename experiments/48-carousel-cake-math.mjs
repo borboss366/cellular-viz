@@ -548,15 +548,13 @@ export function createStepper() {
     // The camera (#622 stage 2): on its own beats (camera-kit's cameraClock), with its own turn advanced by them. The
     // tiers, candles and kicks stay on the beat clock: their own jump rule (dB outside 0..4) let a phase fix of up to 4
     // beats forward through, and the camera's turn and sway moved with it. The camera's beats are pulled back onto the
-    // clock's (PULL, 2 s; the user, #622, 27 Dec): a jump is spread over seconds, the host's uneven first frames are
-    // made good, and on a steady clock they are the clock's beats exactly, so the path is today's.
+    // clock's (PULL, 1 s; the user, #622, 27 Dec), its first tempo the host's once the clock moves: a jump is spread
+    // over seconds, the host's uneven first frames are made good, a clock paused from the start keeps it still, and on a
+    // steady clock they are the clock's beats exactly, so the path is today's.
     // The lift it frames for is the tiers' (openAt with the same glide) taken at its own beats, plus what the tiers' open
     // differs from that, followed critically damped over CAM_OPEN_EASE: after a jump the eye eases onto the tiers as they
     // are, from rest. Once the camera's beats are the clock's and the two agree, it is the tiers' open itself
-    const clk = cameraClock(st.camClk, b, dt, { pull: PULL }); st.camClk = clk;
-    // its tempo seeded from the host's on the first frame (the state is the scene's to keep): the clock's first frames
-    // stand still and then step, and a tempo guessed from them (0.3 beats a second) left the camera 1.2 beats behind
-    if (clk.bps === null && st.camSpin === null) clk.bps = tempo / 60;
+    const clk = cameraClock(st.camClk, b, dt, { pull: PULL, tempo: tempo / 60 }); st.camClk = clk;
     if (clk.jump) st.camJumps++;
     st.camSpin = st.camSpin === null ? st.spinS * clk.cb : turnByBeats(st.camSpin, clk.dC, st.spinS, false);   // dC never jumps: nothing to hold
     const ownTarget = openAt(cycleBeat(clk.cb), ctl.lift ?? 0.5);

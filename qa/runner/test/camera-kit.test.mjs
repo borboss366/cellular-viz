@@ -90,6 +90,26 @@ test('camera kit clock, the pull (#622 stage 2): off by default (the same number
   c = K.cameraClock(c, c.b + 16, dt, { pull: K.PULL });
   let most = 0; for (let i = 1; i <= 600; i++) { const n = K.cameraClock(c, c.b + 2 * dt, dt, { pull: K.PULL }); most = Math.max(most, n.cb - c.cb); c = n; }
   assert.ok(Math.abs(most - (1 + K.PULL_MAX) * 2 * dt) < 1e-9, `the fastest frame ${most} beats`);
+  // the landing is the same at 60 and 120 Hz (the snap's rate test is PULL_SNAP / pull, not per frame): within 1/60 s
+  const landed = r => r.findIndex((x, i) => i > 0 && x.jump === false && x.cb === x.b && r.slice(i).every(y => y.cb === y.b));
+  const l60 = landed(r60) / 60, l120 = landed(r120) / 120;
+  assert.ok(l60 > 2 && Math.abs(l60 - l120) <= 1 / 60, `landed at ${l60} s (60 Hz) and ${l120} s (120 Hz)`);
+  // a second jump in the middle of the pull: the pull goes on through its frame (no dip to the tempo, no kick after)
+  let p = null; const ds = [];
+  for (let i = 0; i <= 60 * 12; i++) { const t = i * dt, x = 2 * t + (t >= 2 ? 16 : 0) + (t >= 5 ? 2 : 0), n = K.cameraClock(p, x, dt, { pull: K.PULL }); if (p) ds.push(n.cb - p.cb); p = n; }
+  const s5 = 5 * 60 - 1;
+  assert.ok(Math.abs(ds[s5] - ds[s5 - 1]) < 1e-9 && Math.abs(ds[s5 + 1] - ds[s5]) < 1e-9, `the camera's beats a frame at the second jump: ${ds[s5 - 1]}, ${ds[s5]}, ${ds[s5 + 1]}`);
+});
+
+test('camera kit clock, the host\'s tempo (#622, review 1 of #660): taken once the clock moves; a clock that never moves keeps the camera still; off by default', () => {
+  const dt = 1 / 60, o = { pull: K.PULL, tempo: 2 };
+  let c = null; for (let i = 0; i <= 600; i++) c = K.cameraClock(c, 0, dt, o);
+  assert.equal(c.bps, null); assert.equal(c.cb, 0, 'paused from the start: the camera stands');
+  // the host's start: still frames, then a step; the tempo is the host's from the first frame the clock moves
+  c = K.cameraClock(null, -0.027, 0.055, o); c = K.cameraClock(c, 0, 0.083, o); assert.equal(c.bps, 2);
+  c = K.cameraClock(c, 0, 0.083, o); assert.ok(c.bps < 2 && c.bps > 1.8, `a still frame eases it a little: ${c.bps}`);
+  // without the option the first moving frame's own rate is the tempo, as before
+  let d = K.cameraClock(null, -0.027, 0.055); d = K.cameraClock(d, 0, 0.083); assert.ok(Math.abs(d.bps - 0.027 / 0.083) < 1e-12);
 });
 
 test('camera kit turnByBeats: advances by the beats passed, holds on a jump and when the clock stands or goes back, never wraps with a cycle', () => {
