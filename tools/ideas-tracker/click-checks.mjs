@@ -6,7 +6,8 @@
 //   node tools/ideas-tracker/click-checks.mjs        a temp data folder, the server on 127.0.0.1, every check; exit 1 on a FAIL
 //
 // clickChecks(open, links, other) → [{ name, ok, line }]. open({ width, height, dark, fresh }) gives a page { goto(url),
-// evaluate(expr), clickNav(selector): click a link and wait for the page it opens, close() }; fresh: no cookies first.
+// evaluate(expr), clickNav(selector, origin): click a link and wait until the page navigates to that origin
+// and loads, close() }; fresh: no cookies first.
 // links: the friend's and the user's link of a server started on seed()'s data folder; other: startOtherSite()'s page.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -232,10 +233,10 @@ export async function clickChecks(open, links, other) {
       const h1 = document.querySelector('h1')?.textContent;
       return { ok: !!ok && location.origin === '${base}' && location.search === '' && h1 === 'My visuals', line: location.origin + location.pathname + location.search.replace(/k=.*/, 'k=…') + ' · ' + h1 };`;
     await R.goto(other);
-    await R.clickNav('#key');
+    await R.clickNav('#key', base);
     await check(R, 'from a page on another site, with no cookie yet: the key link opens the page', opened);
     await R.goto(other);
-    await R.clickNav('#plain');
+    await R.clickNav('#plain', base);
     await check(R, 'from a page on another site: a plain link opens the page too (the cookie is Lax)', opened);
     await R.close();
   }
@@ -276,9 +277,15 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       chrome.on(m => { if (m.sessionId === p.sessionId && m.method === 'Page.loadEventFired') { clearTimeout(to); r(); } });
       chrome.send('Page.navigate', { url }, p.sessionId);
     });
-    const clickNav = sel => new Promise((r, j) => {
-      const to = setTimeout(() => j(new Error(`no page after clicking ${sel}`)), 15e3);
-      chrome.on(m => { if (m.sessionId === p.sessionId && m.method === 'Page.loadEventFired') { clearTimeout(to); r(); } });
+    // the navigation itself: the main frame commits a page on that origin, then that page's load event (review #665, round 4)
+    const clickNav = (sel, origin) => new Promise((r, j) => {
+      const to = setTimeout(() => j(new Error(`no page on ${origin} after clicking ${sel}`)), 15e3);
+      let there = false;
+      chrome.on(m => {
+        if (m.sessionId !== p.sessionId) return;
+        if (m.method === 'Page.frameNavigated' && !m.params.frame.parentId) there = new URL(m.params.frame.url).origin === origin;
+        else if (m.method === 'Page.loadEventFired' && there) { clearTimeout(to); r(); }
+      });
       p.evaluate(`document.querySelector(${JSON.stringify(sel)}).click()`).catch(j);
     });
     return { goto, evaluate: p.evaluate, clickNav, close: p.close };

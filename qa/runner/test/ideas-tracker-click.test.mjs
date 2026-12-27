@@ -67,7 +67,11 @@ test('My visuals in Chromium: every button on both links, 390 and 1280 px, light
     await page.emulateMedia({ colorScheme: dark ? 'dark' : 'light' });
     page.on('pageerror', e => errors.push(String(e && e.message || e)));
     // a real click on the other site's link, so the browser treats the visit as coming from that site
-    const clickNav = async sel => { await page.click(sel, { timeout: 30e3 }); await page.waitForLoadState('load'); };
+    // it waits for the navigation itself, started before the click: a load state asked for after the click can be
+    // the other site's own, already loaded (review #665, round 4)
+    const clickNav = async (sel, origin) => { await Promise.all([
+      page.waitForURL(u => u.origin === origin, { waitUntil: 'load', timeout: 30e3 }),
+      page.click(sel, { timeout: 30e3 })]); };
     return { goto: url => page.goto(url, { timeout: 30e3 }), evaluate: e => page.evaluate(e), clickNav, close: () => page.close() };
   };
   const res = await clickChecks(open, srv.links, other.url);
