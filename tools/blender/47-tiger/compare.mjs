@@ -24,6 +24,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { measure as measureRgb } from './turntable.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const OUT = path.join(ROOT, 'out', '47-tiger'), LOOK = path.join(OUT, 'look'), TODAY = path.join(OUT, 'today'), SHEETS = path.join(OUT, 'sheets');
@@ -36,21 +37,8 @@ const MARK_RGB = Object.fromEntries([...Object.entries(MARKS).map(([k, c]) => [k
 const SWATCHES = Object.keys(MARKS).map(k => '0x' + MARK_RGB[k].map(v => v.toString(16).padStart(2, '0')).join(''));
 
 const rgb = png => execFileSync('ffmpeg', ['-v', 'error', '-i', png, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 64 << 20 });
-function measure(png) {
-  const b = rgb(png);
-  const n = b.length / 3;
-  let k8 = 0, k20 = 0, or = 0, sum = 0;
-  const lum = new Float32Array(n);
-  for (let i = 0, j = 0; i < b.length; i += 3, j++) {
-    const r = b[i], g = b[i + 1], bl = b[i + 2], y = 0.2126 * r + 0.7152 * g + 0.0722 * bl;
-    lum[j] = y; if (y <= 8) k8++; if (y <= 20) k20++;
-    if (r > 150 && g > 70 && g < 170 && bl < 90) or++;
-  }
-  lum.sort();
-  const tenth = Math.floor(n / 10);
-  for (let j = 0; j < tenth; j++) sum += lum[j];
-  return { black8: 100 * k8 / n, black20: 100 * k20 / n, orange: 100 * or / n, dark10: sum / tenth };
-}
+// stage 1's measure, now shared with 2c's frame.mjs (turntable.mjs)
+const measure = png => measureRgb(rgb(png));
 // which part a marked-copy pixel belongs to: the nearest mark colour (black is the empty world)
 function partAt(m, j) {
   const r = m[3 * j], g = m[3 * j + 1], bl = m[3 * j + 2];

@@ -25,6 +25,8 @@ import { trackGL, compileGuard } from '../../../experiments/host/three-kit.js';
 import { GLTFLoader } from '../../../experiments/vendor/GLTFLoader.js';
 import { BUDGET } from '../../../tools/blender/47-tiger/turntable.mjs';
 import { LEAF_BUDGET } from '../../../tools/blender/47-tiger/leaf_turntable.mjs';
+import { FRAME_BUDGET } from '../../../tools/blender/47-tiger/frame.mjs';
+import { measure } from '../../../tools/blender/47-tiger/turntable.mjs';
 
 const require = createRequire(import.meta.url);
 const RealClock = require('../../../experiments/clock.js');
@@ -754,4 +756,38 @@ test('47 tiger glb (2b): leaves.json, one leaf of each kind in two sizes, within
   assert.ok(J.attributes.includes('_STEM'), 'how far each point is from the stem, for the tip\'s lag');
   assert.deepEqual(J.materials, ['leaf']); assert.equal(J.doubleSided, false, 'single-sided (the webgl-scene skill, 1a)');
   for (const t of J.textures) assert.ok(Math.max(...t.size) <= LEAF_BUDGET.texturePx, t.name);
+});
+
+// ---------------------------------------------------------------- stage 2c: the jungle's still parts and the frame (#609)
+test('47 tiger glb (2c): the budget the frame is held to (#609\'s proposal: the whole frame at density 1, #638\'s files)', () => {
+  assert.deepEqual(FRAME_BUDGET, { triangles: 300000, texturePx: 2048, taskMs: 50, loadMs: 1000, fileBytes: 6 * 1024 * 1024, sceneBytes: 12 * 1024 * 1024 });
+});
+test('47 tiger glb (2c): stage 1\'s measure (shared by compare.mjs and frame.mjs): black, orange, the darkest tenth', () => {
+  // four pixels: black, luma 8 (grey 8), the tiger's orange, white; the darkest tenth of four is none, so 0 / 0
+  const px = Buffer.from([0, 0, 0, 8, 8, 8, 232, 134, 42, 255, 255, 255]);
+  const m = measure(px);
+  assert.equal(m.black8, 50); assert.equal(m.black20, 50); assert.equal(m.orange, 25);
+  const ten = Buffer.alloc(30); for (let i = 0; i < 10; i++) ten.fill(10 * i, 3 * i, 3 * i + 3);
+  assert.ok(Math.abs(measure(ten).dark10 - 0) < 1e-6, 'the darkest tenth of ten greys 0..90 is the 0');
+});
+const JUNGLE_JSON = new URL('../../../out/47-tiger/model/jungle.json', import.meta.url);
+test('47 tiger glb (2c): jungle.json, the trunks, vines, ground and the owl, within the budget, when the file is here', { skip: !fs.existsSync(JUNGLE_JSON) && 'out/47-tiger/model/ is not here (the side branch holds it)' }, () => {
+  const J = JSON.parse(fs.readFileSync(JUNGLE_JSON, 'utf8'));
+  assert.deepEqual(J.nodes.slice().sort(), ['jungle_ground', 'jungle_owl', 'jungle_trunk_0', 'jungle_trunk_1', 'jungle_trunk_2', 'jungle_vines']);
+  assert.equal(Object.values(J.nodeTriangles).reduce((a, b) => a + b, 0), J.triangles);
+  assert.deepEqual(J.materials, ['forest', 'watcher']); assert.deepEqual(J.shapeKeys, ['blink', 'look_l', 'look_r'], 'the owl\'s keys (the brief, section 6)');
+  assert.ok(J.attributes.includes('TANGENT'), 'tangents for the forest\'s normal map');
+  assert.equal(J.doubleSided, false, 'single-sided (the webgl-scene skill, 1a)');
+  for (const t of J.textures) assert.ok(Math.max(...t.size) <= FRAME_BUDGET.texturePx, t.name);
+  assert.ok(Math.max(...J.backdrop.size) <= FRAME_BUDGET.texturePx); assert.ok(J.bytes <= FRAME_BUDGET.fileBytes);
+  assert.equal(J.backdrop.card.z, -6); assert.equal(J.backdrop.card.gain, 0.22);
+  // the whole frame at density 1 with 2b's leaves at 47's layout and 2a's tiger, when their files are here too
+  if (fs.existsSync(SIDE) && fs.existsSync(LEAVES_JSON)) {
+    const T = JSON.parse(fs.readFileSync(SIDE, 'utf8')), L = JSON.parse(fs.readFileSync(LEAVES_JSON, 'utf8'));
+    const KINDS = ['banana', 'fan', 'monstera', 'sword', 'fern', 'round'];
+    const leaves = M.layoutOf(1).filter(l => M.visibleAt(l, 1)).reduce((a, l) => a + L.nodeTriangles[`leaf_${KINDS[l.kind]}${l.layer <= 2 ? '' : '_light'}`], 0);
+    assert.equal(leaves, 164400, '47\'s 246 leaves: 60 front size, 186 light');
+    assert.ok(T.triangles + leaves + J.triangles <= FRAME_BUDGET.triangles, `${T.triangles + leaves + J.triangles} triangles`);
+    assert.ok(T.bytes + L.bytes + J.bytes + J.backdrop.bytes <= FRAME_BUDGET.sceneBytes);
+  }
 });

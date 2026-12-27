@@ -207,6 +207,55 @@ The keys: each row a kind. Push, gust, droop and curl at full strength, each in 
 - Drawn as one InstancedMesh a kind and size, the field looks the same as with 246 separate meshes, and costs less.
 - The round leaf crumples most under push and gust; the user's look decides whether the hold needs changing.
 
+## The Blender jungle, stage 2c: the jungle's still parts, and the whole frame standing still (27 Dec, #609)
+
+The brief's "Stage 2", third part: the backdrop, the trunks, the vines, the ground and the first watcher as models, then the whole frame standing still, drawn by three.js beside Blender's render, with its numbers against the budget. Each part is stage 1's as the user accepted it.
+
+- **Assumed:** the budgets proposed on #609 (the whole frame at density 1 under 300,000 triangles; 2048 px textures; warm tasks of 50 ms at most; 5 ms p95 on the box for the real models); #649.
+- **Assumed:** the first watcher is the owl (stage 1's first pair of eyes). The frog and the cat wait until the user has seen the owl in the frame, as the brief says.
+- **Assumed:** the frame keeps 2b's leaf files as they are (variant 0, #656). Each leaf takes its own tone, russet copy and depth darkening in the shader, as frame.json gives them. The side facing the moon is the baked one on every leaf.
+- **The factory** (tools/blender/47-tiger/, Blender 5.3.1 headless):
+  - `jungle_model.py` turns stage 1's parts into light copies by Blender's collapse decimation and bakes the detail onto them. The three trunks are 13,592, 13,650 and 13,644 triangles, the vines 4,978, the ground 11,842 and the owl 5,694.
+    - The trunks, vines and ground share one 2048 px atlas: colour and a normal map. On the ground, the fallen leaves and the roots are baked into the strip.
+    - The owl keeps its eyeballs and gets four lids, hidden in the skin at rest. Its keys are `blink` (the scene drives it with 1 − eyeOpen), `look_l` and `look_r`. Its eyes are painted, amber with the round pupil, onto a square of the map that each eyeball maps onto by its direction. Baked, a turned eye showed a dark arc where the skin cuts the eyeball.
+  - `jungle_export.py` writes jungle.glb and jungle.json, and the backdrop's Cycles picture as backdrop.jpg. jungle.json gives the card it is drawn on: z −6, 1.25 times the view, unlit at gain 0.22.
+  - `frame.py` renders the whole frame from the models in Blender: the jungle with the owl, and the drop with the tiger. It writes frame.json, so three.js draws every leaf, the tiger and the owl from the same numbers.
+  - `node tools/blender/47-tiger/frame.mjs [--gpu]` draws the frame in three.js, makes the sheets and prints every number below.
+- **The files live on the side branch**: [jungle.glb, jungle.json and backdrop.jpg](https://github.com/borboss366/cellular-viz/blob/mac/blender-tiger-stills/models/47-tiger-s2c/).
+
+The jungle, held, with the owl. Top: Blender from the models, three.js. Bottom: stage 1's still (the accepted look), today's frame (47 built in code).
+
+![the frame, the jungle](https://github.com/borboss366/cellular-viz/blob/mac/blender-tiger-stills/strips/47-tiger-s2c-frame-jungle.png?raw=true)
+
+The drop, with the tiger, laid out the same way:
+
+![the frame, the drop](https://github.com/borboss366/cellular-viz/blob/mac/blender-tiger-stills/strips/47-tiger-s2c-frame-drop.png?raw=true)
+
+The owl's keys (rest, blink, look_l, look_r). Top: Blender. Bottom: three.js.
+
+![the owl's keys](https://github.com/borboss366/cellular-viz/blob/mac/blender-tiger-stills/strips/47-tiger-s2c-owl.png?raw=true)
+
+**Their numbers** (frame.mjs --gpu, 27 Dec):
+
+| | The frame | The budget |
+|---|---|---|
+| The whole frame at density 1 | 271,678 triangles in 20 draws: the leaves 164,400 (246 in 12 draws), the tiger 43,876, the trunks 40,886, the ground 11,842, the owl 5,694, the vines 4,978, the backdrop's card 2 | 300,000 |
+| Textures | the forest's atlas 2048 px (colour 243 KB, normal 417 KB), the owl's two maps 512 px, the backdrop 2048x1152 (67 KB) | 2048 px at most |
+| jungle.glb | 2.96 MB (63,400 triangles in 6 meshes; three's count agrees with jungle.json). The scene's files (tiger, leaves, jungle, backdrop): 7.44 MB | 6 MB a file, 12 MB a scene (#638) |
+| Load | each file in its own warm, one after another: the longest task 35.5 ms (in the tiger's warm), the whole load 235 ms at most over the two pages | each task 50 ms at most; the whole load under 1,000 ms |
+| GPU, this Mac, 1280x720 from 47's camera: the whole frame at density 1, the moon's 2048 shadow map; medians of 3 rounds | p50 2.836 / p95 3.273 ms; without the backdrop and the jungle's models (2b's frame) 2.256 / 2.662; without the shadow map 1.745 / 2.023 | 5 ms p95 on the box for the real models (the box times the file in stage 4) |
+
+- **The brief's darkness rules** on the held jungle, against today's (black at luma ≤ 8 not under today's 6.5 %; the darkest tenth not brighter than today's 5.59):
+  - Blender from the models: black 7.7 %, darkest tenth 4.48;
+  - three.js: black 8.2 %, darkest tenth 3.41;
+  - (stage 1's still: black 9.4 %, darkest tenth 2.09.)
+- **The orange on the drop:** Blender from the models 5.3 %, three.js 5.2 %, stage 1's still 5.1 %, today 5.2 %.
+- **three.js against Blender:**
+  - the jungle: 3,847 pixels of 518,400 differ, about half on an outline;
+  - the drop: 11,084, three.js the darker in most of those inside;
+  - the owl's keys: 356–366 of 76,800 each (1 on the blink).
+- **What turning the parts into models moved:** Blender's frame from the models against stage 1's still: 78,658 pixels on the jungle, 71,141 on the drop. Most of it is the leaves: each kind's one variant stands in for its three, and every leaf faces the moon the baked way.
+
 ## His rulings
 
 - 24 Dec, the plan: build; the look loop's first round on the tiger's outline (ears in profile, a longer and heavier head, a flatter front face, a softer tail tip, a wrist flick).

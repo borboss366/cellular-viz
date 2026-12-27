@@ -7,16 +7,19 @@
 # renders stage 1's pictures. Stage 2a adds model.py (the tiger as a model, baked) and export.py (out/47-tiger/model/
 # tiger.glb, tiger.json); turn.py then renders its eight sides. Stage 2b adds leaf_model.py (the leaves, one of each
 # kind in two sizes, with leaf_sim.py's cloth keys) and leaf_export.py (leaves.glb, leaves.json); leaf_turn.py renders
-# them. No rig, actions or sprite sheets yet.
+# them. Stage 2c adds jungle_model.py (trunks, vines, ground and the owl as models, baked) and jungle_export.py
+# (jungle.glb, jungle.json, backdrop.jpg); frame.py renders the whole frame standing still from the models. No rig,
+# actions or sprite sheets yet.
 import bpy, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import common, tiger, stripes, leaves, watchers, forest, backdrop, model, export, leaf_model, leaf_export
+import common, tiger, stripes, leaves, watchers, forest, backdrop, model, export, leaf_model, leaf_export, jungle_model, jungle_export
 
 t0 = time.time()
 bpy.ops.wm.read_factory_settings(use_empty=True)
-for part in (tiger, stripes, leaves, watchers, forest, backdrop, model, leaf_model):
+for part in (tiger, stripes, leaves, watchers, forest, backdrop, model, leaf_model, jungle_model):
     t = time.time(); part.run(); common.log(f'{part.__name__}: {time.time() - t:.1f} s')
 common.save_work()
 export.run()
 leaf_export.run()
+jungle_export.run()
 common.log(f'build: {time.time() - t0:.1f} s')

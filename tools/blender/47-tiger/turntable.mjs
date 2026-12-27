@@ -56,6 +56,22 @@ export const where = (a, b, W, H) => {
   return o;
 };
 export const med = a => a.slice().sort((x, y) => x - y)[a.length >> 1];
+// stage 1's measure of a picture (compare.mjs; 2c's frame.mjs too), from its rgb bytes: the share of black (luma <= 8
+// and <= 20 of 255), the share in the tiger's orange (47-tiger-leaves-check.mjs's rule), the mean luma of the darkest
+// tenth (the brief's "the blacks are not lifted"); every luma by BT.709, as 47's check
+export function measure(b) {
+  const n = b.length / 3, lum = new Float32Array(n);
+  let k8 = 0, k20 = 0, or = 0, sum = 0;
+  for (let i = 0, j = 0; i < b.length; i += 3, j++) {
+    const r = b[i], g = b[i + 1], bl = b[i + 2], y = 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+    lum[j] = y; if (y <= 8) k8++; if (y <= 20) k20++;
+    if (r > 150 && g > 70 && g < 170 && bl < 90) or++;
+  }
+  lum.sort();
+  const tenth = Math.floor(n / 10);
+  for (let j = 0; j < tenth; j++) sum += lum[j];
+  return { black8: 100 * k8 / n, black20: 100 * k20 / n, orange: 100 * or / n, dark10: sum / tenth };
+}
 
 /** this checkout's files under `allowed` (absolute folders) on a free 127.0.0.1 port: → { base, close } */
 export async function serveFiles(allowed) {
