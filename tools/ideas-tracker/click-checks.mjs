@@ -13,6 +13,9 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import * as L from './lib.mjs';
+// static, so qa/runner/test/headless-tools.test.mjs sees this file among the tools that start a Chrome (review #665)
+import { launchChrome, DEFAULT_CHROME } from '../headless-lib.mjs';
+import { startServer } from './server.mjs';
 
 export const USER_NAME = 'Testname';   // a stand-in for the user's name, so the page's "With <name>" words are checked
 
@@ -55,7 +58,7 @@ export function seed(dataDir) {
 
 // helpers in the page: wait for a condition, find a visible button by its words
 const H = `(() => {
-  window.__w = async (f, ms = 5000) => { const t0 = performance.now(); for (;;) { try { const r = f(); if (r) return r; } catch {} if (performance.now() - t0 > ms) return null; await new Promise(r => setTimeout(r, 40)); } };
+  window.__w = async (f, ms = 5000) => { const t0 = performance.now(); for (;;) { try { const r = await f(); if (r) return r; } catch {} if (performance.now() - t0 > ms) return null; await new Promise(r => setTimeout(r, 40)); } };
   window.__btn = t => [...document.querySelectorAll('button')].find(b => b.textContent.trim().startsWith(t) && b.offsetParent !== null);
   window.__toast = () => document.getElementById('toast').textContent;
   window.__type = (el, t) => { el.value = t; el.dispatchEvent(new Event('input', { bubbles: true })); };
@@ -123,13 +126,12 @@ export async function clickChecks(open, links) {
     const s = await __state();
     return { ok: f && ask && !!h && !!w && s.visuals.length === 3 && document.querySelector('#list [aria-current=true] small').textContent === 'Waiting for the builder', line: 'focus ' + f + ', asks ' + ask + ', ' + s.visuals.length + ' visuals' };`);
   await check(P, 'ticking a tool saves it, unticking takes it off', `
+    const tools = async () => (await __state()).visuals.find(v => v.name.startsWith('Lanterns')).tools.join();
     document.getElementById('t-3d').click();
-    await new Promise(r => setTimeout(r, 300));
-    const on = (await __state()).visuals.find(v => v.name.startsWith('Lanterns')).tools.join();
+    const on = await __w(async () => (await tools()) === '3d');
     document.getElementById('t-3d').click();
-    await new Promise(r => setTimeout(r, 300));
-    const off = (await __state()).visuals.find(v => v.name.startsWith('Lanterns')).tools.join();
-    return { ok: on === '3d' && off === '', line: 'on "' + on + '", off "' + off + '"' };`);
+    const off = await __w(async () => (await tools()) === '');
+    return { ok: !!on && !!off, line: 'on ' + !!on + ', off ' + !!off };`);
   await check(P, 'a picture added shows, and its note is saved', `
     __file('${png}', 'photo.png', 'image/png');
     const img = await __w(() => { const i = document.querySelector('#refs img'); return i && i.complete && i.naturalWidth === 48 && i; });
@@ -140,7 +142,6 @@ export async function clickChecks(open, links) {
   await check(P, 'an SVG is refused and says so', `
     __file('${svg}', 'photo.png', 'image/png');
     const t = await __w(() => /did not go up/.test(__toast()) && __toast());
-    await new Promise(r => setTimeout(r, 200));
     return { ok: !!t && document.querySelectorAll('#refs .ref').length === 1, line: t || __toast() };`);
   await check(P, 'Remove asks first: No keeps it, Yes moves it away', `
     __btn('Remove').click();
@@ -150,6 +151,17 @@ export async function clickChecks(open, links) {
     __btn('Remove').click(); __btn('Yes, remove').click();
     const gone = await __w(() => /None yet/.test(document.getElementById('refs').textContent));
     return { ok: asked && kept && !!gone && __toast() === 'Moved to the bin.', line: 'asked ' + asked + ', kept on No ' + kept + ', gone on Yes ' + !!gone };`);
+
+  await check(P, 'a new idea ticked twice quickly and built is made once on the server', `
+    const before = (await __state()).visuals.length;
+    document.getElementById('new').click();
+    document.getElementById('t-3d').click(); document.getElementById('t-field').click();
+    __type(document.getElementById('msg'), 'Rain on glass');
+    __btn('Build it').click();
+    const made = await __w(async () => { const s = await __state(); const r = s.visuals.filter(v => v.name === 'Rain on glass'); return r.length && r[0].tools.length === 2 && s; });
+    await __w(() => document.querySelector('h2').textContent === 'Rain on glass');
+    const n = made ? made.visuals.length - before : -1;
+    return { ok: n === 1, line: (n) + ' visual(s) made, tools ' + (made && made.visuals.find(v => v.name === 'Rain on glass').tools.join()) };`);
 
   await P.goto(links.user);
   await check(P, 'the user\'s link: no New idea, no Remove, tools read-only, a note box', `
@@ -198,8 +210,6 @@ export async function clickChecks(open, links) {
 
 // ---- on the Mac: node tools/ideas-tracker/click-checks.mjs ----
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { launchChrome, DEFAULT_CHROME } = await import('../headless-lib.mjs');
-  const { startServer } = await import('./server.mjs');
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ideas-click-'));
   process.on('exit', () => fs.rmSync(dataDir, { recursive: true, force: true }));
   seed(dataDir);

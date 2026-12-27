@@ -32,7 +32,7 @@ user's. To open the page from a phone, put this Mac's home network address in `a
 
 | Field | What | First start |
 |---|---|---|
-| `address` | the one address it listens on; never `0.0.0.0` | `127.0.0.1` |
+| `address` | the one IP address it listens on; never one that means all of them (`0.0.0.0`, `::` in any spelling), never a name | `127.0.0.1` |
 | `port` | not the show's port, not 8801 or 8802 (the phone clones') | `8830` |
 | `keys.friend`, `keys.user` | the two links' keys; a new key means a new link | random, 43 characters |
 | `userName` | the name the page shows for the user ("With …", "give it to …"); empty: "the owner" | empty |
@@ -54,11 +54,11 @@ git checkout, and a test proves a fresh run leaves its checkout's `git status` c
   visuals/<id>/visual.json      the visual: name, step, what was said, references, tools, facts, requests
   visuals/<id>/refs/            the friend's pictures and videos (names made by the server)
   visuals/<id>/media/           clips and stills of the builder's versions (from pull request 3)
-  trash/<id>/                   what Remove took away, with its note beside it; empty it by hand
+  trash/<id>/                   what Remove took away, with its note beside it; empty it by hand (it counts toward 5 GB)
 ```
 
-Every write goes to a temp file and is renamed, so nothing is ever half saved. Limits: 200 MB a file, 5 GB in all
-under `visuals/` (the bin is not counted). Pictures JPEG, PNG, WebP, GIF; videos MP4, MOV, WebM, told by their first
+Every write goes to a temp file and is renamed, so nothing is ever half saved. Limits: 200 MB a file, 5 GB in all,
+the bin included (a removed file takes room until the bin is emptied by hand). Pictures JPEG, PNG, WebP, GIF; videos MP4, MOV, WebM, told by their first
 bytes, never by their name; no SVG, no HTML, no HEIC (Safari's picker usually hands an iPhone photo over as a JPEG). A video this
 browser cannot play (an iPhone's HEVC in Chrome on a laptop, say) is offered as a download; nothing is converted.
 

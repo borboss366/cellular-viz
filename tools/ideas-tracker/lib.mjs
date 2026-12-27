@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import net from 'node:net';
 
 export const DEFAULT_DATA = path.join(os.homedir(), 'cv-ideas-data');
 // the show's port is one below the first port a working copy may use (tools/headless-lib.mjs); the phone clones'
@@ -70,13 +71,25 @@ export function writeAtomic(file, data) {
   const tmp = `${file}.tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
   try {
     const fd = fs.openSync(tmp, 'w', 0o600);
-    try { fs.writeSync(fd, data); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    // writeFileSync on a descriptor loops until every byte is written (a single writeSync may write fewer)
+    try { fs.writeFileSync(fd, data); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
     fs.renameSync(tmp, file);
   } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
 }
 export const writeJson = (file, obj) => writeAtomic(file, JSON.stringify(obj, null, 2) + '\n');
 
 // ---- the config ----
+// "never on all addresses": the address is an IP literal (a name could resolve to anything; '0' binds all) and not an
+// unspecified one in any spelling: 0.0.0.0/8, ::, ::0, 0:0:0:0:0:0:0:0, ::ffff:0.0.0.0 (review #665)
+const WILD = new net.BlockList();
+WILD.addSubnet('0.0.0.0', 8, 'ipv4');
+WILD.addAddress('::', 'ipv6');
+WILD.addSubnet('::ffff:0.0.0.0', 104, 'ipv6');
+export function isWildcard(a) {
+  const fam = net.isIP(String(a ?? '').replace(/^\[|\]$/g, ''));
+  if (!fam) return true;
+  try { return WILD.check(String(a).replace(/^\[|\]$/g, ''), fam === 4 ? 'ipv4' : 'ipv6'); } catch { return true; }
+}
 /** inside a git work tree? (the data folder must not be: nothing the friend adds may reach the repo) */
 export function insideGit(dir) {
   let d = path.resolve(dir);
@@ -93,7 +106,7 @@ const NAME = /^[a-z0-9_-]{1,32}$/;   // an hc terminal's name (hc run --help)
 export function checkConfig(c) {
   const bad = m => { throw new TrackerError(500, `config.json: ${m}`); };
   if (!c || typeof c !== 'object') bad('not an object');
-  if (typeof c.address !== 'string' || !c.address || c.address === '0.0.0.0' || c.address === '::' || /[\s/]/.test(c.address)) bad('address: one address of this machine, never all of them (0.0.0.0)');
+  if (typeof c.address !== 'string' || isWildcard(c.address)) bad(`address: one IP address of this machine, never all of them (got ${JSON.stringify(c.address)})`);
   if (!Number.isInteger(c.port) || c.port < 0 || c.port > 65535 || c.port === SHOW_PORT || PHONE_PORTS.includes(c.port) || (c.port !== 0 && c.port < 1024)) bad(`port: a free port, not the show's or a phone clone's (got ${c.port})`);
   for (const r of ROLES) if (typeof c.keys?.[r] !== 'string' || c.keys[r].length < 32) bad(`keys.${r}: a long random key`);
   if (c.keys.friend === c.keys.user) bad('keys: the two keys must differ');
@@ -142,11 +155,12 @@ export function listVisuals(dataDir) {
   visuals.sort((a, b) => String(b.created).localeCompare(String(a.created)));
   return { visuals, skipped };
 }
-/** bytes under visuals/ (the 5 GB limit; trash/ is the user's to empty and is not counted) */
+/** bytes under visuals/ and trash/ (the 5 GB "in all": a removed file still takes room until the bin is emptied) */
 export function usedBytes(dataDir) {
   let n = 0;
   const walk = d => { let es = []; try { es = fs.readdirSync(d, { withFileTypes: true }); } catch { return; } for (const e of es) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (e.isFile()) n += fs.statSync(p).size; } };
   walk(visualsDir(dataDir));
+  walk(path.join(dataDir, 'trash'));
   return n;
 }
 /** a removed reference goes to trash/<id>/, with its record beside it; nothing is deleted */

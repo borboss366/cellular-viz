@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
-import { pipeline } from 'node:stream/promises';
+import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import * as L from './lib.mjs';
 
@@ -52,7 +52,11 @@ const forbidden = res => send(res, 403, FORBIDDEN_PAGE, 'text/html; charset=utf-
 async function readJson(req) {
   const chunks = []; let n = 0;
   for await (const c of req) { n += c.length; if (n > JSON_MAX) throw new L.TrackerError(413, 'too long'); chunks.push(c); }
-  try { return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { throw new L.TrackerError(400, 'not JSON'); }
+  let b;
+  try { b = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { throw new L.TrackerError(400, 'not JSON'); }
+  // an object, never null, a list or a bare value (review #665: those reached body.do and answered 500)
+  if (!b || typeof b !== 'object' || Array.isArray(b)) throw new L.TrackerError(400, 'not a JSON object');
+  return b;
 }
 
 /**
@@ -76,7 +80,7 @@ export function createHandler({ dataDir, config, host, limits = {} }) {
     return update(id, v => {
       if (act === 'build') {
         if (v.step !== 0) throw new L.TrackerError(409, 'This one is already with the builder.');
-        if (!text && !v.log.length) throw new L.TrackerError(400, 'Write a few words first.');
+        if (!text) throw new L.TrackerError(400, 'Write a few words first.');   // no empty second build request (review #665)
         if (text && v.name === 'New idea') v.name = text.split(/\s+/).slice(0, 4).join(' ').slice(0, 60);
         say(v, 'friend', text); nextRequest(v, 'build', text);
       } else if (act === 'change') {
@@ -100,27 +104,53 @@ export function createHandler({ dataDir, config, host, limits = {} }) {
     });
   }
 
+  // the body is told by its first 64 bytes before anything is written (review #665: a refused file never reaches the
+  // disk); a refused kind answers 415 at once and Node throws the rest of the body away; too large cuts the connection
   async function upload(req, id) {
     const dir = path.join(L.visualDir(dataDir, id), 'refs');
     L.readVisual(dataDir, id);   // 404 before reading the body
     const len = Number(req.headers['content-length']);
     const room = () => Math.min(fileMax, totalMax - L.usedBytes(dataDir));
-    if (room() <= 0) throw new L.TrackerError(413, 'The space for files is full.');
-    if (Number.isFinite(len) && len > room()) throw new L.TrackerError(413, len > fileMax ? `At most ${Math.round(fileMax / 1048576)} MB a file.` : 'The space for files is full.');
+    const tooBig = n => new L.TrackerError(413, n > fileMax ? `At most ${Math.round(fileMax / 1048576)} MB a file.` : 'The space for files is full.');
+    const max = room();
+    if (max <= 0) throw new L.TrackerError(413, 'The space for files is full.');
+    if (Number.isFinite(len) && len > max) throw tooBig(len);
     fs.mkdirSync(dir, { recursive: true });
     const tmp = path.join(dir, `.up-${crypto.randomBytes(8).toString('hex')}`);
-    let n = 0, head = Buffer.alloc(0); const max = room();
+    let t = null;
     try {
-      await pipeline(req, async function* (src) {
-        for await (const c of src) {
+      await new Promise((resolve, reject) => {
+        let n = 0, head = Buffer.alloc(0), held = [], ws = null, settled = false, ended = false;
+        const stop = () => { req.off('data', onData); req.off('end', onEnd); };
+        const fail = e => { if (settled) return; settled = true; stop(); if (ws) ws.destroy(); reject(e); };
+        const kind = () => { t = L.sniff(head); if (!t) { fail(new L.TrackerError(415, 'Only pictures (JPEG, PNG, WebP, GIF) and videos (MP4, MOV, WebM) can go here.')); return false; } return true; };
+        const open = () => {
+          ws = fs.createWriteStream(tmp, { flags: 'wx', mode: 0o600 });
+          ws.on('error', fail);
+          ws.on('drain', () => req.resume());
+          for (const c of held) ws.write(c);
+          held = null;
+        };
+        function onData(c) {
           n += c.length;
-          if (n > max) throw new L.TrackerError(413, n > fileMax ? `At most ${Math.round(fileMax / 1048576)} MB a file.` : 'The space for files is full.');
-          if (head.length < 64) head = Buffer.concat([head, c.subarray(0, 64 - head.length)]);
-          yield c;
+          if (n > max) return fail(tooBig(n));
+          if (!ws) {
+            head = Buffer.concat([head, c.subarray(0, 64 - head.length)]); held.push(c);
+            if (head.length < 64) return;
+            if (kind()) open();
+            return;
+          }
+          if (!ws.write(c)) req.pause();
         }
-      }, fs.createWriteStream(tmp, { mode: 0o600 }));
-      const t = L.sniff(head);
-      if (!t) throw new L.TrackerError(415, 'Only pictures (JPEG, PNG, WebP, GIF) and videos (MP4, MOV, WebM) can go here.');
+        function onEnd() {
+          if (settled || ended) return; ended = true;
+          if (!ws) { if (!kind()) return; open(); }
+          ws.end(() => { if (!settled) { settled = true; stop(); resolve(); } });
+        }
+        req.on('data', onData); req.on('end', onEnd);
+        req.on('error', fail);
+        req.on('close', () => { if (!req.complete) fail(new L.TrackerError(400, 'The upload stopped.')); });
+      });
       return await locked(() => {
         const v = L.readVisual(dataDir, id);
         if (L.usedBytes(dataDir) > totalMax) throw new L.TrackerError(413, 'The space for files is full.');
@@ -146,10 +176,14 @@ export function createHandler({ dataDir, config, host, limits = {} }) {
       if (start < 0) start = 0;
       if (start > end || start >= st.size) { res.writeHead(416, { ...head, 'content-range': `bytes */${st.size}` }); return res.end(); }
       res.writeHead(206, { ...head, 'content-range': `bytes ${start}-${end}/${st.size}`, 'content-length': end - start + 1 });
-      return req.method === 'HEAD' ? res.end() : fs.createReadStream(p, { start, end }).pipe(res);
+      return req.method === 'HEAD' ? res.end() : stream(fs.createReadStream(p, { start, end }), res);
     }
     res.writeHead(200, { ...head, 'content-length': st.size });
-    return req.method === 'HEAD' ? res.end() : fs.createReadStream(p).pipe(res);
+    return req.method === 'HEAD' ? res.end() : stream(fs.createReadStream(p), res);
+  }
+  // a read error halfway (the file removed, the disk) ends that answer, never the server (review #665)
+  function stream(rs, res) {
+    pipeline(rs, res, e => { if (e && e.code !== 'ERR_STREAM_PREMATURE_CLOSE') console.error('ideas-tracker: reading a file:', e.message); });
   }
 
   return async function handle(req, res) {
@@ -161,7 +195,8 @@ export function createHandler({ dataDir, config, host, limits = {} }) {
         const r = roleOf(config.keys, k);
         if (!r || req.method !== 'GET') return forbidden(res);
         // the key sets the cookie and leaves the address (no Secure: the page is plain http on the home network)
-        res.writeHead(303, { ...SECURITY, location: url.pathname, 'set-cookie': `${COOKIE}=${k}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000` });
+        // always to '/': the path is never echoed (review #665: //host/ would leave the site)
+        res.writeHead(303, { ...SECURITY, location: '/', 'set-cookie': `${COOKIE}=${k}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000` });
         return res.end();
       }
       const role = roleOf(config.keys, cookieOf(req));
@@ -206,8 +241,8 @@ export function createHandler({ dataDir, config, host, limits = {} }) {
       const status = e instanceof L.TrackerError ? e.status : (e.code === 'ENOENT' ? 404 : 500);
       if (status === 500) console.error('ideas-tracker:', e);
       if (!res.headersSent) json(res, status, { error: e instanceof L.TrackerError ? e.message : 'Something went wrong on the Mac.' });
-      // a refused upload: stop reading the rest of a large body
-      if (status === 413 || status === 415) res.on('finish', () => req.destroy());
+      // too large: stop reading the rest of the body (a refused kind is thrown away by Node after the answer)
+      if (status === 413) res.on('finish', () => req.destroy());
     }
   };
 }
@@ -216,10 +251,12 @@ export function createHandler({ dataDir, config, host, limits = {} }) {
 export async function startServer({ dataDir = L.DEFAULT_DATA, address, port, limits } = {}) {
   const { config, created } = L.loadConfig(dataDir);
   const addr = address ?? config.address, p = port ?? config.port;
+  L.checkConfig({ ...config, address: addr, port: p });   // the overrides obey the config's rules (review #665)
   let hostName = null;
   const server = http.createServer(createHandler({ dataDir, config, limits, host: () => hostName }));
   await new Promise((r, j) => { server.once('error', j); server.listen(p, addr, r); });
   const bound = server.address();
+  if (L.isWildcard(bound.address)) { server.close(); throw new L.TrackerError(500, `listening on all addresses (${bound.address}): refused`); }
   hostName = `${bound.family === 'IPv6' ? `[${bound.address}]` : bound.address}:${bound.port}`;
   const base = `http://${hostName}`;
   const links = { friend: `${base}/?k=${config.keys.friend}`, user: `${base}/?k=${config.keys.user}` };

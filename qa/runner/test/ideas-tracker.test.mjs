@@ -69,9 +69,34 @@ test('config: the first start writes two long different keys and 127.0.0.1; bad 
     assert.equal(L.loadConfig(d).config.keys.friend, config.keys.friend);
     const ok = { ...config, terminal: 'ideas-builder' };
     assert.doesNotThrow(() => L.checkConfig(ok));
-    for (const bad of [{ address: '0.0.0.0' }, { address: '::' }, { address: '' }, { port: L.SHOW_PORT }, { port: L.PHONE_PORTS[0] }, { port: L.PHONE_PORTS[1] }, { port: 80 }, { port: 1.5 },
+    for (const bad of [{ address: '0.0.0.0' }, { address: '::' }, { address: '' }, { address: '::0' }, { address: '0:0:0:0:0:0:0:0' }, { address: '0' }, { address: '0.0' },
+      { address: '0000::0000' }, { address: '::ffff:0.0.0.0' }, { address: '[::]' }, { address: 'localhost' }, { address: 7 }, { port: L.SHOW_PORT }, { port: L.PHONE_PORTS[0] }, { port: L.PHONE_PORTS[1] }, { port: 80 }, { port: 1.5 },
       { keys: { friend: 'short', user: config.keys.user } }, { keys: { friend: config.keys.user, user: config.keys.user } }, { terminal: 'Bad Name' }, { terminal: 'x'.repeat(33) }, { userName: 7 }])
       assert.throws(() => L.checkConfig({ ...ok, ...bad }), { status: 500 }, JSON.stringify(bad));
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+});
+
+test('startServer: its address and port obey the config\'s rules too; nothing listens on a refused one', async () => {
+  const d = tmp();
+  try {
+    // the error is the config's own, before any listen: a server that starts anyway is closed at once, and the ports
+    // tried are harmless ones (never the show's or a phone clone's, even if this check regressed)
+    const refusal = async opts => { let s; try { s = await startServer({ dataDir: d, ...opts }); } catch (e) { return e.message; } await s.close(); return 'started'; };
+    for (const address of ['::0', '0:0:0:0:0:0:0:0', '0', '0.0.0.0', '::']) assert.match(await refusal({ address, port: 0 }), /^config\.json: address/, address);
+    assert.match(await refusal({ address: '127.0.0.1', port: 1000 }), /^config\.json: port/);
+    assert.match(await refusal({ address: '127.0.0.1', port: 1.5 }), /^config\.json: port/);
+    const s = await startServer({ dataDir: d, address: '127.0.0.1', port: 0 });
+    assert.match(s.base, /^http:\/\/127\.0\.0\.1:\d+$/);
+    await s.close();
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+});
+
+test('writeAtomic writes every byte of a large buffer (no short write)', () => {
+  const d = tmp();
+  try {
+    const f = path.join(d, 'big'), data = Buffer.alloc(3 * 1024 * 1024 + 7, 7);
+    L.writeAtomic(f, data);
+    assert.ok(fs.readFileSync(f).equals(data));
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
 });
 
@@ -94,9 +119,9 @@ test('writes go to a temp file and a rename: a failed write leaves the old file 
 // ---- over HTTP ----
 // http.request, so the Host header can be set (fetch never lets a caller choose it)
 function req(base, method, p, { headers = {}, body = null, chunked = false } = {}) {
-  const u = new URL(p, base);
+  const u = new URL(base);   // the path goes as written (a //host path must reach the server, not another host)
   return new Promise((resolve, reject) => {
-    const r = http.request({ host: u.hostname, port: u.port, method, path: u.pathname + u.search, headers: { ...(body && !chunked ? { 'content-length': Buffer.byteLength(body) } : {}), ...headers } }, res => {
+    const r = http.request({ host: u.hostname, port: u.port, method, path: p, headers: { ...(body && !chunked ? { 'content-length': Buffer.byteLength(body) } : {}), ...headers } }, res => {
       const cs = []; res.on('data', c => cs.push(c)); res.on('end', () => { const b = Buffer.concat(cs); let j = null; try { j = JSON.parse(b); } catch {} resolve({ status: res.statusCode, headers: res.headers, body: b, json: j }); });
     });
     r.on('error', reject);
@@ -112,6 +137,12 @@ async function server(t, opts = {}) {
   const as = (role, method, p, o = {}) => req(s.base, method, p, { ...o, headers: { cookie: ck(role), ...(method === 'POST' ? { origin: s.base } : {}), ...(o.headers || {}) } });
   const create = async () => (await as('friend', 'POST', '/api/visuals', { body: '{}' })).json.visual;
   return { s, dataDir, ck, as, create };
+}
+// wait for a condition, polling; false after ms (no fixed sleep: TEAMS.md "fix the waiting, not the deadline")
+async function waitFor(f, ms = 5000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) { if (await f()) return true; await new Promise(r => setImmediate(r)); }
+  return !!(await f());
 }
 const nothingHalfSaved = dataDir => {
   const all = []; const walk = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); e.isDirectory() ? walk(p) : all.push(e.name); } };
@@ -147,6 +178,12 @@ test('a key in the address sets an HttpOnly SameSite=Strict cookie and leaves th
     assert.match(page.headers['content-type'], /^text\/html/);
     const st = await req(s.base, 'GET', '/api/state', { headers: { cookie: c.split(';')[0] } });
     assert.equal(st.json.role, r);
+  }
+  // the redirect is always to '/': a //host path never sends the browser off the site (review #665)
+  for (const p of [`/x/..//evil.example/?k=${s.config.keys.friend}`, `//evil.example/?k=${s.config.keys.friend}`, `/api/state?k=${s.config.keys.user}`]) {
+    const res = await req(s.base, 'GET', p);
+    assert.equal(res.status, 303, p);
+    assert.equal(res.headers.location, '/', p);
   }
   for (const k of ['wrong', '', s.config.keys.friend.slice(0, -1)]) assert.equal((await req(s.base, 'GET', `/?k=${encodeURIComponent(k)}`)).status, 403, `key ${JSON.stringify(k)}`);
   assert.equal((await req(s.base, 'POST', `/?k=${s.config.keys.friend}`, { headers: { origin: s.base }, body: '{}' })).status, 403, 'a key only on a GET');
@@ -188,6 +225,20 @@ test('uploads: SVG, HTML and a file renamed to .png are refused by their first b
   assert.deepEqual(nothingHalfSaved(dataDir), []);
 });
 
+test('uploads: a refused kind is answered after its first chunk, before the rest is sent, and never reaches the disk', async t => {
+  const { s, dataDir, create } = await server(t);
+  const v = await create();
+  const u = new URL(s.base);
+  const res = await new Promise((resolve, reject) => {
+    const r = http.request({ host: u.hostname, port: u.port, method: 'POST', path: `/api/visuals/${v.id}/refs`, headers: { cookie: `ik=${s.config.keys.friend}`, origin: s.base } }, resolve);
+    r.on('error', reject);
+    r.write(B.svg);   // the first chunk only: the request stays open
+    t.after(() => r.destroy());
+  });
+  assert.equal(res.statusCode, 415);
+  assert.deepEqual(fs.readdirSync(path.join(dataDir, 'visuals', v.id, 'refs')), [], 'not even a temp file');
+});
+
 test('uploads: the size of a file and the space in all are limits (small here), and nothing is half saved', async t => {
   const { as, dataDir, create } = await server(t, { limits: { fileMax: 2000, totalMax: 5000 } });
   const v = await create();
@@ -204,8 +255,17 @@ test('uploads: the size of a file and the space in all are limits (small here), 
   assert.equal(r3.status, 413, 'over the space in all');
   assert.match(r3.json.error, /space for files is full/);
   assert.equal(L.readVisual(dataDir, v.id).refs.length, 2);
-  await new Promise(r => setTimeout(r, 100));
-  assert.deepEqual(nothingHalfSaved(dataDir), []);
+  assert.ok(await waitFor(() => nothingHalfSaved(dataDir).length === 0), `a temp file is left: ${nothingHalfSaved(dataDir)}`);
+});
+
+test('uploads: a removed file still counts toward the space in all until the bin is emptied', async t => {
+  const { as, create } = await server(t, { limits: { fileMax: 2000, totalMax: 4000 } });
+  const v = await create();
+  const ok = Buffer.concat([B.png, Buffer.alloc(1500 - B.png.length)]);
+  assert.equal((await as('friend', 'POST', `/api/visuals/${v.id}/refs`, { body: ok })).status, 200);
+  const f = (await as('friend', 'POST', `/api/visuals/${v.id}/refs`, { body: ok })).json.visual.refs[1].file;
+  assert.equal((await as('friend', 'POST', `/api/visuals/${v.id}/refs/${f}/remove`, { body: '{}' })).status, 200);
+  assert.equal((await as('friend', 'POST', `/api/visuals/${v.id}/refs`, { body: ok })).status, 413, 'upload, Remove, upload cannot grow the folder past the limit');
 });
 
 test('ids are checked before any path is made: a bad id or .. never reaches a file', async t => {
@@ -235,6 +295,29 @@ test('text over 4,000 characters is refused and nothing changes; markup is kept 
   assert.doesNotMatch(js, /\$\{e\.text\}/);
 });
 
+test('a body that is not a JSON object is refused with 400, never 500', async t => {
+  const { as, create } = await server(t);
+  const v = await create();
+  for (const body of ['null', '[]', '"build"', '7', 'true', '{bad'])
+    for (const p of [`/api/visuals/${v.id}/say`, `/api/visuals/${v.id}/tools`, '/api/visuals'])
+      assert.equal((await as('friend', 'POST', p, { body })).status, 400, `${p} ${body}`);
+  assert.equal((await as('user', 'POST', `/api/visuals/${v.id}/user`, { body: 'null' })).status, 400);
+});
+
+test('a read error halfway through a file ends that answer, not the server', async t => {
+  if (process.getuid?.() === 0) { t.skip('root reads a mode-000 file'); return; }
+  const { s, as, dataDir, create } = await server(t);
+  const v = await create();
+  const f = (await as('friend', 'POST', `/api/visuals/${v.id}/refs`, { body: B.png })).json.visual.refs[0].file;
+  const p = path.join(dataDir, 'visuals', v.id, 'refs', f);
+  fs.chmodSync(p, 0);
+  t.after(() => { try { fs.chmodSync(p, 0o600); } catch { /* the temp folder is gone already */ } });
+  const r = await as('user', 'GET', `/files/${v.id}/refs/${f}`).catch(e => ({ status: 'cut', body: Buffer.alloc(0), e }));
+  assert.ok(r.status === 'cut' || !r.body.equals(B.png), `not the file: ${r.status}`);
+  assert.equal((await as('user', 'GET', '/api/state')).status, 200, 'the server still answers');
+  assert.match(s.base, /127\.0\.0\.1/);
+});
+
 test('Send, Build it and Finished save a numbered request first; one write at a time loses none', async t => {
   const { as, dataDir, create } = await server(t);
   const v = await create();
@@ -243,6 +326,8 @@ test('Send, Build it and Finished save a numbered request first; one write at a 
   let x = L.readVisual(dataDir, v.id);
   assert.equal(x.name, 'Paper lanterns going up');
   assert.deepEqual(x.requests.map(r => [r.n, r.kind, r.state]), [[1, 'build', 'open']]);
+  assert.equal((await as('friend', 'POST', `/api/visuals/${v.id}/say`, { body: JSON.stringify({ do: 'build', text: '  ' }) })).status, 400, 'Build it again with no words: refused');
+  assert.equal(L.readVisual(dataDir, v.id).requests.length, 1, 'no empty second build request');
   assert.equal(x.step, 0, 'the agent, not the page, sets "being built" (PR 2)');
   assert.equal((await as('friend', 'POST', `/api/visuals/${v.id}/say`, { body: JSON.stringify({ do: 'done' }) })).status, 409, 'Finished only at "your look"');
   x.step = 2; L.saveVisual(dataDir, x);
@@ -316,6 +401,12 @@ test('a picture and a video added are there after a restart, and the video plays
   assert.equal(part.headers['content-range'], `bytes 4-11/${B.mp4.length}`);
   assert.equal(part.body.toString('latin1'), 'ftypmp42');
   assert.equal((await req(s.base, 'GET', `/files/${id}/refs/${files[1].file}`, { headers: { cookie: ck, range: `bytes=${B.mp4.length}-` } })).status, 416);
+});
+
+test('the click checks wait for what they need: no fixed sleep but the poll inside __w', () => {
+  const src = fs.readFileSync(path.join(REPO, 'tools/ideas-tracker/click-checks.mjs'), 'utf8');
+  assert.deepEqual([...src.matchAll(/setTimeout\(r, (\d+)\)/g)].map(m => m[1]), ['40'], 'only the poll interval of __w');
+  assert.match(src, /^import \{ launchChrome[^}]*\} from '\.\.\/headless-lib\.mjs';$/m, 'a static import, which headless-tools.test.mjs sees');
 });
 
 // the user, 27 Dec: the data folder and the keys are outside git; a fresh run leaves the checkout's git status clean

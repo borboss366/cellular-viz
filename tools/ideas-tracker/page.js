@@ -35,13 +35,20 @@ async function api(path, body) {
   if (!r.ok) throw new Error(j.error || `It did not work (${r.status}).`);
   return j.visual;
 }
-const put = v => { const i = S.visuals.findIndex(x => x.id === v.id); if (i < 0) S.visuals.unshift(v); else S.visuals[i] = v; };
-// the first write of a new idea makes it on the server
-async function ensure() {
-  if (cur !== null) return cur;
-  const t = draft.get(), v = await api('/api/visuals');
-  draft.set(''); pending = null; put(v); cur = v.id; if (t) draft.set(t);
-  return cur;
+// ticks not saved yet ({ v: the visual, tools }): every redraw shows them, so a reply that left before the tick
+// never unticks a box (review #665: Build it pressed while two tool saves were on their way)
+let want = null;
+const put = v => { if (want && want.v.id === v.id) v.tools = want.tools; const i = S.visuals.findIndex(x => x.id === v.id); if (i < 0) S.visuals.unshift(v); else S.visuals[i] = v; };
+// the first write of a new idea makes it on the server, once: two quick ticks share one create (review #665)
+let creating = null, toolSaves = Promise.resolve();
+function ensure() {
+  if (cur !== null) return Promise.resolve(cur);
+  creating ??= (async () => {
+    const t = draft.get(), v = await api('/api/visuals');
+    draft.set(''); if (pending) pending.id = v.id; pending = null; put(v); cur = v.id; if (t) draft.set(t);
+    return cur;
+  })().finally(() => { creating = null; });
+  return creating;
 }
 
 const list = () => {
@@ -127,8 +134,8 @@ document.addEventListener('click', async e => {
   else if (d.no) { askDel = null; refs(); }
   else if (d.yes) { const f = d.yes; askDel = null; await act(() => api(`/api/visuals/${encodeURIComponent(cur)}/refs/${encodeURIComponent(f)}/remove`), 'Moved to the bin.'); }
   else if (d.do) {
-    const v = it(), t = $('msg').value.trim();
-    if (d.do === 'build' && !t && !v.log.length || d.do === 'change' && !t) { say('Write a few words first.'); return $('msg').focus(); }
+    const t = $('msg').value.trim();
+    if ((d.do === 'build' || d.do === 'change') && !t) { say('Write a few words first.'); return $('msg').focus(); }
     await act(async () => { await ensure(); const r = await api(`/api/visuals/${encodeURIComponent(cur)}/say`, { do: d.do, text: t }); draft.set(''); return r; },
       d.do === 'done' ? `${Owner()} gets it now.` : 'Saved.');
   } else if (d.user) {
@@ -142,9 +149,23 @@ document.addEventListener('change', async e => {
   const t = e.target;
   if (t.id === 'pick') { await addFiles(t.files); t.value = ''; }
   else if (t.dataset.t) {
-    const tools = [...document.querySelectorAll('[data-t]')].filter(x => x.checked).map(x => x.dataset.t);
-    try { await ensure(); put(await api(`/api/visuals/${encodeURIComponent(cur)}/tools`, { tools })); list(); }
-    catch (err) { t.checked = !t.checked; say(err.message); }
+    // one save at a time, each sending the newest ticks: the last one always has every tick
+    const v = it(), tools = [...document.querySelectorAll('[data-t]')].filter(x => x.checked).map(x => x.dataset.t);
+    v.tools = tools; want = { v, tools };
+    toolSaves = toolSaves.then(async () => {
+      const w = want; if (!w) return;
+      try {
+        const id = w.v.id ?? await ensure();
+        const r = await api(`/api/visuals/${encodeURIComponent(id)}/tools`, { tools: w.tools });
+        if (want === w) want = null;
+        put(r); list();
+      } catch (err) {
+        if (want === w) want = null;
+        say(err.message);
+        try { const r = await fetch('/api/state'); if (r.ok) S.visuals = (await r.json()).visuals; } catch {}   // show what is saved
+        all();
+      }
+    });
   } else if (t.dataset.note) {
     try { put(await api(`/api/visuals/${encodeURIComponent(cur)}/refs/${encodeURIComponent(t.dataset.note)}/note`, { note: t.value })); say('Saved.'); }
     catch (err) { say(err.message); }   // the text stays in the box
