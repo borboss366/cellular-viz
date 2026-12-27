@@ -559,6 +559,7 @@ the kick moves air and turns leaves, nothing grows, no flash; with no music the 
 | `tools/blender/52-leaves.py`, `52-forest.py`, `52-haze.py` | the scripts that made them, each with its command at the top |
 | `qa/runner/test/falling-leaves52.test.mjs` | the flight alone, the maths, the files, the scene's life (a WebGL2 stand-in) |
 | `qa/runner/test/falling-leaves52-gpu.test.mjs` | the pow-NaN run and the motion after 8 s, on a real GPU (headless Chrome on the Mac) |
+| `qa/runner/test/falling-leaves52-frames.test.mjs` | the smoothstep fix on a real GPU: the 11 stepped frames with and without it |
 | `qa/experiments/641.json` | g1, g0, g3, nobeat and both ends of every range; the testSet entry |
 | `experiments/stills/52-falling-leaves.jpg` | the catalogue's still |
 
@@ -593,12 +594,24 @@ The prototype (`prototype/52-falling-leaves/`) stays on its branch.
 
 **53's flight changes and 52's frames (27 Dec).** The three reversed `smoothstep`s (the whirl, twice, and the lift of a
 lying leaf) are `1. - smoothstep(b, a, x)`; GLSL leaves a reversed one undefined, and a test now finds any. The 11
-stepped frames of the strip's moments were taken before and after, 960x540, seed 1:
-- With the new `CLEAR`, `SINK` and `driveStep` and the old smoothsteps: all 11 pixel-identical.
-- With the smoothstep fix: the runs without kicks (both strokes, still air) are identical, or 16 pixels at most 8/255
-  apart. Where kicks lift lying leaves for 10 s, the leaves drift apart, as the two forms round differently on the
-  GPU. The look stays the same: mean luminance 98.33 → 98.58 (falling), 97.81 → 98.11 (8 frames after a kick),
-  116.15 → 116.15 (the whirl at 6 s), out of 255.
+stepped frames of the strip's moments, taken with the fix and with the old form put back into the shader text, in one
+page: `node --test --test-reporter=spec qa/runner/test/falling-leaves52-frames.test.mjs` (headless Chrome on this Mac,
+960x540, seed 1; skipped where there is no Chrome). Mean luminance (out of 255) is the same to two decimals in every
+frame. 8 frames are pixel-identical: falling, 0, 3 and 8 frames after a kick, the stroke through the air at 0.5 s and
+1 s, and still air. The rest differ only where the three smoothsteps act, in the whirl and in the lift of lying leaves:
+the stroke along the ground (3 pixels at most 1/255 apart at 0.5 s, 14 at most 11/255 at 1 s), and the whirl (487
+pixels at most 14/255 at 2 s, 6,732 at most 40/255 at 6 s, of 518,400). The two forms are equal in exact arithmetic
+and round differently on the GPU. `CLEAR`, `SINK` and `driveStep` change no pixel (the same frames, old smoothsteps,
+before and after the commit; the review's check found the same).
+
+| frame | mean luminance | pixels that differ |
+|---|---|---|
+| falling | 98.58 | 0 |
+| a kick, +0 / +3 / +8 frames | 98.61 / 98.46 / 98.11 | 0 / 0 / 0 |
+| stroke through the air, 0.5 s / 1 s | 97.12 / 94.49 | 0 / 0 |
+| stroke along the ground, 0.5 s / 1 s | 106.76 / 101.83 | 3 / 14 |
+| still air, 5 s | 80.72 | 0 |
+| the whirl, 2 s / 6 s | 118.20 / 115.17 | 487 / 6,732 |
 
 ## What the port changed, and why
 
@@ -633,7 +646,7 @@ stepped frames of the strip's moments were taken before and after, 960x540, seed
 - **The strip** (`tools/scene-strip.mjs`): every range at both ends reaches the picture. The whirl and the puff are
   buttons, so they are not on it. **The plan's moments beside the prototype's** (section 6: falling, a kick, the two
   strokes, still air, the whirl at 2 s and 6 s) were taken by a stepped driver of the module at the prototype's
-  settings, on the side branch `mac/falling-leaves-strip` (`52/pairs.jpg`), not on main. The port's level comes from
+  settings (the same moments and driving as `falling-leaves52-frames.test.mjs`, which saves no pictures). They are on the side branch `mac/falling-leaves-strip` (`52/pairs.jpg`), not on main. The port's level comes from
   `follow()` on a steady signal (about 0.87); the prototype's page used a fixed 0.6. Still air and the whirl come
   from the music (a breakdown, then the drop), because the port has no `hang` or `storm` input to set by hand.
 - **Strokes and noise:** 3 cm of noise at 10 Hz moves at most 0.3 m/s, just over `STROKE.STILL` (0.28, the

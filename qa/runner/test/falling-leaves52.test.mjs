@@ -98,10 +98,15 @@ test('no shader uses pow(x, 2.) (NaN on Apple\'s GPUs for a negative x): the fli
 
 // smoothstep(a, b, x) with a >= b is undefined in GLSL (ES 3.00, 8.3): write 1. - smoothstep(b, a, x) (the brief,
 // item 3; the skill's line beside pow). Found where both ends are plain numbers, in every shader 52 and 53 compile
-const NUM = '[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[-+]?\\d+)?';
-const reversedSmoothsteps = src => [...src.replace(/\/\/[^\n]*/g, '').matchAll(new RegExp(`\\bsmoothstep\\s*\\(\\s*(${NUM})\\s*,\\s*(${NUM})\\s*,`, 'g'))].filter(m => Number(m[1]) >= Number(m[2])).map(m => m[0]);
+// a number: 1, 1., .5, 1.5e-3, 2E4, with GLSL's f/F suffix; comments, // and /* */, are skipped (review 4)
+const NUM = '[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?[fF]?';
+const numOf = x => Number(x.replace(/[fF]$/, ''));
+const reversedSmoothsteps = src => [...src.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, '').matchAll(new RegExp(`\\bsmoothstep\\s*\\(\\s*(${NUM})\\s*,\\s*(${NUM})\\s*,`, 'g'))].filter(m => numOf(m[1]) >= numOf(m[2])).map(m => m[0]);
 test('no smoothstep with its ends reversed (undefined in GLSL), in the flight\'s and the scene\'s shaders, and with 53\'s settings', () => {
   assert.deepEqual(reversedSmoothsteps('a = smoothstep(9., 1.5, R) + smoothstep(.2, .2, x) + smoothstep(1.5, 9., R) + smoothstep(-.4, .5, y) // smoothstep(3., 1., x)'), ['smoothstep(9., 1.5,', 'smoothstep(.2, .2,'], 'the finder');
+  // review 4: upper-case exponents, f/F suffixes, block comments
+  assert.deepEqual(reversedSmoothsteps('smoothstep(2E1, 3e0, x) + smoothstep(1.5e-3, 2E-3, x) + smoothstep(1.0f, 0.5F, x) + smoothstep(.5f, 1.F, x) + smoothstep(3, 2, x)'), ['smoothstep(2E1, 3e0,', 'smoothstep(1.0f, 0.5F,', 'smoothstep(3, 2,']);
+  assert.deepEqual(reversedSmoothsteps('/* smoothstep(9., 1., x)\n smoothstep(4., 2., y) */ a = smoothstep(1., 2., x); /**/ b = smoothstep(.9, .1, z);'), ['smoothstep(.9, .1,'], 'inside /* */ is skipped, after it is not');
   const tune53 = { CLEAR: { HALF: 2.6, SHARE: .75, FROM: 2.4, SPREAD: 3.6 }, SINK: { MID: [3, 7], SIDE: [14, 26], EDGE: [1.2, 3] } };
   for (const [k, src] of Object.entries({ ...F.flightShaders(), ...mod.SHADERS, fly53: F.flightShaders(tune53).fly })) assert.deepEqual(reversedSmoothsteps(src), [], k);
   // the scene's source too, so a shader not in SHADERS is not missed
