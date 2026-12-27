@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Falling Leaves</title>
+<meta name="claude:search" content="A live WebGL music visual: autumn leaves fall in front of a dark forest with a low sun behind it, and glow when the light comes through them. Drag to stir the air, click for a puff, let a pretend person walk through, play your own track or use the built-in beat, and tune wind, colour, fall and light. On the drop the leaves lift into a whirl.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#0d0906;color:#fff4e2;font:16px/1.4 "Avenir Next",Avenir,"Segoe UI",system-ui,sans-serif;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;display:block}canvas:active{cursor:grabbing}
+#dock{position:fixed;inset:auto 0 0;max-height:100%;display:flex;flex-direction:column;gap:10px;padding:10px 14px 12px;pointer-events:none}#dock>*{pointer-events:auto}
+#bar{flex:none;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,.btn{min-height:44px;padding:0 16px;border:0;border-radius:22px;background:#24180fe6;color:inherit;font:inherit;cursor:pointer;display:inline-flex;align-items:center}
+button:hover,.btn:hover{background:#46301d}button[aria-pressed=true],button[aria-expanded=true]{background:#f0b429;color:#1c1006}
+#gust{background:#b4410e}#gust:hover{background:#d0531a}
+:focus-visible,.btn:focus-within{outline:2px solid #ffd777;outline-offset:2px}.btn input{position:absolute;opacity:0;width:1px;height:1px}
+#info{margin-left:auto;font-size:13px;font-variant-numeric:tabular-nums;background:#24180fe6;border-radius:12px;padding:4px 10px}
+#panel{align-self:flex-end;width:min(350px,100%);min-height:0;overflow:auto;background:#24180ff2;border-radius:16px;padding:14px 16px}
+#panel label{display:grid;grid-template-columns:118px minmax(0,1fr) 40px;gap:10px;align-items:center;min-height:38px;font-size:15px}
+output{text-align:right;font-variant-numeric:tabular-nums;font-size:13px}input[type=range]{width:100%;accent-color:#f0b429}
+#msg{position:fixed;top:14px;left:14px;right:14px;margin:0;text-align:center;pointer-events:none;text-shadow:0 1px 6px #000;transition:opacity 1s}
+[hidden]{display:none!important}
+</style></head><body>
+<canvas id="c" aria-label="Leaves falling in an autumn forest"></canvas>
+<p id="msg">Loading the forest…</p>
+<div id="dock"><div id="panel" hidden></div>
+<div id="bar"><button id="gust">Whirl</button><button id="walk" aria-pressed="false">Fake walker</button><button id="drop">Jump to the drop</button><button id="sound" aria-pressed="false">Kick sound</button><label class="btn">Play a track<input type="file" id="file" accept="audio/*"></label><button id="stop" hidden>Stop track</button><button id="more" aria-expanded="false" aria-controls="panel">Settings</button><button id="hide">Hide</button><span id="info"></span></div></div>
+<script type="module">
+import { createScene } from './falling-leaves.js';
+import { mouseInput, walkerInput } from './inputs.js';
+import { lerp, smooth } from './falling-leaves-math.js';
+{
+const $ = id => document.getElementById(id), cv = $('c'), small = Math.min(screen.width, screen.height) < 700, scene = createScene();
+const S = { beat: ['Beat strength', .5], amount: ['Leaves', .5], wind: ['Wind strength', .5], breeze: ['Breeze', .5], fall: ['Fall speed', .5], colour: ['Green to red', .5], size: ['Leaf size', .5], light: ['Sunlight', .5], intensity: ['Brightness', .5], bpm: ['Tempo', 120, 60, 180, 1] }, val = {};
+$('panel').innerHTML = Object.entries(S).map(([k, [n, d, a = 0, b = 1, s = .01]]) => `<label for="r-${k}">${n}<input type="range" id="r-${k}" min="${a}" max="${b}" step="${s}" value="${d}"><output id="o-${k}">${d}</output></label>`).join('');
+for (const [k, [, d]] of Object.entries(S)) { val[k] = d; $('r-' + k).oninput = e => { val[k] = +e.target.value; $('o-' + k).textContent = e.target.value; }; }
+const say = (t, ms = 0) => { $('msg').style.opacity = 1; $('msg').textContent = t; clearTimeout(say.t); if (ms) say.t = setTimeout(() => { $('msg').style.opacity = 0; }, ms); };
+const gl = cv.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
+const size = () => { const r = Math.min(devicePixelRatio || 1, small ? 1.5 : 2), k = Math.min(1, 2560 / (innerWidth * r)), w = Math.max(2, Math.round(innerWidth * r * k)), h = Math.max(2, Math.round(innerHeight * r * k)); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } return [w, h]; };
+// a made-up song for the built-in beat, 32 bars: how loud it is and what part it is in
+const SONG = [[0, .42, 'Intro'], [4, .6, 'Groove'], [12, .85, 'Full'], [20, .05, 'Breakdown'], [24, 1, 'Drop'], [32, .42, '']];
+function song(beats) { const bar = beats / 4 % 32, i = SONG.findIndex((p, k) => bar >= p[0] && bar < SONG[k + 1][0]), p = SONG[i], q = SONG[Math.max(0, i - 1)]; return [i ? lerp(q[1], p[1], smooth((bar - p[0]) * (p[1] > .9 ? 8 : 1))) : p[1], p[2], bar]; }
+let scale = small ? 1 : .8, hidden = false, beats = 0, last = null, ac = null, n = 0, t0 = 0, slow = 0, track = null, sound = false;
+const audio = () => { ac = ac || new AudioContext(); return ac; };
+function thump() { if (!sound || track || !ac) return; const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(); o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(45, t + .09); g.gain.setValueAtTime(.7, t); g.gain.exponentialRampToValueAtTime(.001, t + .28); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + .3); }
+// a track: its loudness against its own recent peak, and jumps in its bass as kicks. No bass for a while is a
+// breakdown; bass coming back after one is the drop
+function listen(now, dt) {
+  const T = track; T.an.getByteFrequencyData(T.f); T.an.getFloatTimeDomainData(T.w); let e = 0, b = 0; for (const x of T.w) e += x * x; e = Math.sqrt(e / T.w.length);
+  const hz = ac.sampleRate / T.an.fftSize, a = Math.max(1, Math.round(35 / hz)), z = Math.round(130 / hz); for (let i = a; i <= z; i++) b += T.f[i] / 255; b /= z - a + 1;
+  T.peak = Math.max(.02, e, T.peak * .9997); T.level += (Math.min(1, (e / T.peak) * 1.35) - T.level) * .06; const flux = Math.max(0, b - T.b); T.b = b; T.mean += (flux - T.mean) * .03; T.bass += (b - T.bass) * Math.min(1, dt * 1.2); T.usual = Math.max(T.bass, T.usual - dt * .004);
+  const kick = flux > .035 && flux > T.mean * 3.2 && now - T.at > 210; if (kick) T.at = now; const thin = T.bass < T.usual * .62; T.thin = thin ? T.thin + dt : (T.thin > 5 ? (T.drop = now, 0) : Math.max(0, T.thin - dt * 4));
+  return { level: T.el.paused ? 0 : T.level, kick, hang: smooth((T.thin - 2.5) / 2), storm: now - T.drop < 9000 ? 1 : 0 };
+}
+const walk = walkerInput(scene), inputs = [mouseInput(cv, scene, () => { if (hidden) { hidden = false; $('bar').hidden = false; } $('msg').style.opacity = 0; }), walk];
+function frame(now) {
+  requestAnimationFrame(frame); const [w, h] = size(); scene.resize(w, h); const t = now / 1000;
+  const dt = last === null ? 0 : Math.min(.1, (now - last) / 1000); last = now; const was = Math.floor(beats); beats += dt * val.bpm / 60; let level, part, kicks = [], hang = 0, storm = 0;
+  if (track) { const a = listen(now, dt); ({ level, hang, storm } = a); part = storm ? 'Drop' : hang > .5 ? 'Breakdown' : 'Track'; if (a.kick) kicks = [0]; } else { let bar; [level, part, bar] = song(beats); hang = part === 'Breakdown' ? 1 : 0; storm = part === 'Drop' && bar < 28 ? 1 : 0; if (Math.floor(beats) > was && level > .2) { kicks = [0]; thump(); } }
+  try { for (const i of inputs) i.poll(t); scene.frame({ t, beats, kicks, energy: { level }, hang, storm, controls: { ...val, intensity: .6 + .8 * val.intensity } }); } catch (e) { say('Drawing stopped: ' + e.message); throw e; }
+  n++; if (now - t0 > 1000) { const f = Math.round(n * 1000 / (now - t0)); n = 0; t0 = now; $('info').textContent = `${part}, ${f} fps, ${scene.qa.view.render.join('×')}`; slow = f < 45 ? slow + 1 : 0; if (slow >= 3 && scale > .5) { scale = Math.max(.5, scale - .15); scene.setRenderScale(scale); slow = 0; } }
+}
+const get = async u => { const r = await fetch(u); if (!r.ok) throw new Error(u + ' did not load (' + r.status + ')'); return r; }, pic = async u => createImageBitmap(await (await get(u)).blob(), { imageOrientation: 'flipY' });
+async function start() {
+  if (!gl) return say('This browser has no WebGL2, which the scene needs.');
+  try { const [leaves, atlas, forest] = await Promise.all([get('./leaves.json').then(r => r.json()), pic('./leaves.jpg'), pic('./forest.jpg')]), [width, height] = size(); scene.init(gl, { width, height, seed: 1, renderScale: scale, leaves, atlas, forest }); window.__scene = scene; say('Drag to stir the air. Click for a puff.', 7000); if (!window.__still) requestAnimationFrame(frame); }
+  catch (e) { say('The scene could not start: ' + e.message); }
+}
+start();
+$('gust').onclick = () => scene.gust(performance.now() / 1000);
+$('walk').onclick = () => { walk.set(!walk.on); $('walk').setAttribute('aria-pressed', walk.on); if (walk.on) say('A pretend person walks through, read 10 times a second like the lidar', 4000); };
+$('drop').onclick = () => { if (track) return say('This works with the built-in beat', 3000); beats = Math.floor(beats / 128) * 128 + 92; };
+$('sound').onclick = async () => { sound = !sound; try { if (sound) await audio().resume(); $('sound').setAttribute('aria-pressed', sound); } catch (e) { say('Sound is blocked in this browser.', 4000); } };
+const stop = () => { if (!track) return; track.el.pause(); track.src.disconnect(); URL.revokeObjectURL(track.el.src); track = null; $('stop').hidden = true; };
+$('stop').onclick = stop;
+$('file').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; stop(); try { const a = audio(); await a.resume(); const el = new Audio(URL.createObjectURL(f)); el.loop = true; const src = a.createMediaElementSource(el), an = a.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = 0; src.connect(an).connect(a.destination); await el.play(); track = { el, src, an, f: new Uint8Array(an.frequencyBinCount), w: new Float32Array(an.fftSize), peak: .05, level: .3, b: 0, mean: .01, at: 0, bass: .3, usual: .3, thin: 0, drop: -1e9 }; $('stop').hidden = false; } catch (x) { say('This file could not be played.', 5000); } };
+$('more').onclick = () => { const o = $('panel').hidden; $('panel').hidden = !o; $('more').setAttribute('aria-expanded', o); };
+$('hide').onclick = () => { hidden = true; $('bar').hidden = true; $('panel').hidden = true; $('more').setAttribute('aria-expanded', false); say('Press the picture to bring the buttons back', 2000); };
+}
+</script></body></html>
