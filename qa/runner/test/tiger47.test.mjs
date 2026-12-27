@@ -482,19 +482,24 @@ test('47 placeholder: ?placeholder= parsing; 299,570 triangles in 12 draws; the 
   assert.deepEqual(partsOf('all'), PARTS); assert.deepEqual(partsOf('skin,nope,shadow'), ['skin', 'shadow']);
   const scene = new Scene(), renderer = { shadowMap: { enabled: false } };
   const ph = makePlaceholder(partsOf('all'), { scene, renderer });
+  assert.equal(ph.counts.triangles, 0, 'nothing made until build() or warm()'); assert.equal(renderer.shadowMap.enabled, false);
+  ph.build();
   assert.equal(60 * 1500 + 186 * 400 + 45056 + 90112 + 2, 299570, 'leaves front and deep, tiger, trunks, backdrop card');
   assert.equal(ph.counts.triangles, 299570); assert.equal(ph.counts.draws, 12); assert.equal(renderer.shadowMap.enabled, true);
   ph.update(1.5); ph.dispose();
   assert.equal(renderer.shadowMap.enabled, false); assert.equal(scene.children.length, 0);
-  const noShadow = makePlaceholder(partsOf('leaves,skin,set,backdrop'), { scene, renderer });
+  const noShadow = makePlaceholder(partsOf('leaves,skin,set,backdrop'), { scene, renderer }); noShadow.build();
   assert.equal(noShadow.counts.triangles, 299570); assert.equal(renderer.shadowMap.enabled, false);
   noShadow.dispose();
 });
-test('47 placeholder through the scene: ?placeholder=all builds on a drawn frame at the budget, draws, frees every GL object on dispose', async () => {
+test('47 placeholder through the scene: ?placeholder=all warms, then draws at the budget, frees every GL object on dispose', async () => {
   const { gl, live, sc } = await started();
   run(sc, 2); assert.equal(sc.qa.view.placeholder, undefined, 'off: no placeholder key in the view');
-  run(sc, 3, { ctl: { qa: { placeholder: ['leaves', 'skin', 'set', 'shadow', 'backdrop'] } } });
+  const ctl = { qa: { placeholder: ['leaves', 'skin', 'set', 'shadow', 'backdrop'] } };
+  await quiet(async () => { for (let i = 0; i < 80 && !(sc.qa.view.placeholder && sc.qa.view.placeholder.ready); i++) { run(sc, 1, { ctl }); await tick(); } });
+  run(sc, 3, { ctl });
   const v = sc.qa.view.placeholder;
+  assert.equal(v.ready, true, 'warmed');
   assert.equal(v.triangles, 299570); assert.equal(v.draws, 12); assert.deepEqual(v.parts, ['leaves', 'skin', 'set', 'shadow', 'backdrop']);
   assert.ok(sc.qa.view.calls > 12, `the parts drawn (${sc.qa.view.calls} calls)`);
   await quiet(async () => { sc.dispose(); await tick(); });
@@ -504,7 +509,7 @@ test('47 placeholder through the scene: ?placeholder=all builds on a drawn frame
 test('47 placeholder, review 1 guarded: parts once and a new list; single-sided two-shell leaves; the seed moves the leaves', () => {
   assert.deepEqual(partsOf('leaves,leaves,skin'), ['leaves', 'skin']); assert.notEqual(partsOf('all'), PARTS); assert.deepEqual(partsOf('all'), PARTS);
   const leavesOf = seed => {
-    const scene = new Scene(), ph = makePlaceholder(['leaves'], { scene, renderer: { shadowMap: { enabled: false } }, seed });
+    const scene = new Scene(), ph = makePlaceholder(['leaves'], { scene, renderer: { shadowMap: { enabled: false } }, seed }); ph.build();
     const ims = scene.getObjectByName('placeholder').children.filter(o => o.isInstancedMesh);
     return { ph, ims, m: Array.from(ims[0].instanceMatrix.array) };
   };
@@ -519,4 +524,41 @@ test('47 placeholder, review 1 guarded: parts once and a new list; single-sided 
   assert.notDeepEqual(a.m, b.m, 'seed 2 places the leaves elsewhere than seed 1');
   assert.deepEqual(leavesOf(1).m, a.m, 'the same seed, the same places');
   a.ph.dispose(); b.ph.dispose();
+});
+
+// #639's box run: built on its first drawn frame, the placeholder held the clock up 375 ms (a late click). Now it is
+// made in small tasks while the picture stays black, and no frame from the switch on makes a program, a texture's
+// storage, a mipmap chain or any GL object: the work that made that frame long
+test('47 placeholder, the load hitch (#639): warmed in tasks while black; no frame after the switch compiles, allocates or makes a GL object', async () => {
+  const { gl, live, calls, sc } = await started();
+  const ctl = { qa: { placeholder: ['leaves', 'skin', 'set', 'shadow', 'backdrop'] } };
+  const heavy = () => ['compileShader', 'linkProgram', 'texStorage2D', 'texImage2D', 'texStorage3D', 'texImage3D', 'generateMipmap', 'renderbufferStorage', 'bufferData']
+    .reduce((n, k) => n + (calls[k] || 0), 0);
+  const drawn = () => (calls.drawElements || 0) + (calls.drawArrays || 0) + (calls.drawElementsInstanced || 0) + (calls.drawArraysInstanced || 0);
+  let waitFrames = 0, drawnWhileWaiting = 0;
+  await quiet(async () => {
+    for (let i = 0; i < 120 && !(sc.qa.view.placeholder && sc.qa.view.placeholder.ready); i++) {
+      const d0 = drawn(); run(sc, 1, { ctl }); waitFrames++;
+      if (!sc.qa.view.placeholder.ready) drawnWhileWaiting += drawn() - d0;   // ready flips between frames (a task), never inside one
+      await tick();
+    }
+  });
+  const v = sc.qa.view.placeholder;
+  assert.equal(v.ready, true, `warmed within ${waitFrames} frames`);
+  assert.equal(drawnWhileWaiting, 0, 'black while it warms: no frame draws anything (the hidden frame is drawn outside the frames)');
+  assert.ok(v.warm.tasks >= 15, `one step a task (${v.warm.tasks}): parts, the backdrop's bands, the compile, the uploads, the hidden frame`);
+  const h0 = heavy(), l0 = live.size, d0 = drawn();
+  run(sc, 30, { ctl });
+  assert.ok(drawn() - d0 >= 30 * 12, 'the parts are drawn on every frame after the switch');
+  assert.equal(heavy() - h0, 0, 'no compile, no storage, no mipmaps, no new buffer data on a shown frame');
+  assert.equal(live.size, l0, 'no GL object made on a shown frame');
+  await quiet(async () => { sc.dispose(); await tick(); });
+  clean(gl, live, 'after the placeholder');
+});
+test('47 placeholder, the load hitch: a dispose while it warms stops the warm; nothing is left', async () => {
+  const { gl, live, sc } = await started();
+  const ctl = { qa: { placeholder: ['leaves', 'skin', 'backdrop'] } };
+  await quiet(async () => { run(sc, 1, { ctl }); await tick(); await tick(); sc.dispose(); for (let i = 0; i < 30; i++) await tick(); });
+  clean(gl, live, 'disposed mid-warm');
+  assert.equal(sc.qa.glLive, 0);
 });

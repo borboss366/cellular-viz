@@ -9,6 +9,7 @@
 //   node experiments/47-tiger-leaves-check.mjs --gpu [--port …]                                      GPU time a frame
 //   node experiments/47-tiger-leaves-check.mjs --gpu --placeholder [--rounds 3] [--port …]          the placeholder test
 //   node experiments/47-tiger-leaves-check.mjs --values <qa/experiments/N.json> [--seconds 24] [--port …]   value gates
+//   node experiments/47-tiger-leaves-check.mjs --hitch [--rounds 3] [--seconds 20] [--port …]       the load hitch
 //   node experiments/47-tiger-leaves-check.mjs --click [--port …]                                    the click checks
 //
 // Out (default out/tiger47/, never committed): still-1-jungle, still-2-verse, still-3-drop, still-4-look (.png) and
@@ -26,6 +27,11 @@
 // Mac, whose timer reads differently from the box's (42: about 4.3 ms here, 3.2 on the box): read the differences.
 // --values: each variant of the experiment file on this Mac (metronome clock, 1920x1080 page, the file's own params),
 // its value rows read after --seconds, and each value.* gate said pass or FAIL: a check before the box, not the box.
+// --hitch: the load hitch #639's box run found (the placeholder built on its first drawn frame: one 375 ms frame, a
+// click booked late). 47 today, ?placeholder=all and all but the shadow map, with qa/experiments/639.json's params at
+// 2560x1440 as the box: the longest gap between two requestAnimationFrame callbacks over the whole run and from the
+// first frame the placeholder is ready, the clock's own __qa.clockLate (the box's row: late must be 0), and the
+// placeholder's warm (tasks, the longest task, its total). The Mac's numbers, not the box's: the box decides.
 // --click: clickChecks below, the same code qa/runner/test/tiger47-click.test.mjs runs on the box through Playwright.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -35,7 +41,7 @@ import { ROOT, DEFAULT_CHROME, serveExperiments, launchChrome } from '../tools/h
 import { STEPPER } from '../qa/runner/test/flow-lab-proof-lib.mjs';
 
 const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
-const OUT = path.resolve(opt('--out', path.join(ROOT, 'out', 'tiger47'))), ONLY = opt('--only', null), GPU = args.includes('--gpu'), PLACEHOLDER = args.includes('--placeholder'), ROUNDS = Math.max(1, +opt('--rounds', '3') || 3), VALUES = opt('--values', null), SECS = Number(opt('--seconds', '24')), CLICK = args.includes('--click');
+const OUT = path.resolve(opt('--out', path.join(ROOT, 'out', 'tiger47'))), ONLY = opt('--only', null), GPU = args.includes('--gpu'), PLACEHOLDER = args.includes('--placeholder'), ROUNDS = Math.max(1, +opt('--rounds', '3') || 3), VALUES = opt('--values', null), SECS = Number(opt('--seconds', '24')), CLICK = args.includes('--click'), HITCH = args.includes('--hitch');
 const PORT = +opt('--port', 0) || 0;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const BASEQ = 'clock=metronome&audio=clock&capture=1&seed=1&bpm=120';
@@ -186,6 +192,24 @@ try {
     for (const r of res) console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.name}: ${r.line}`);
     if (res.some(r => !r.ok)) code = 1;
     await page.close();
+  } else if (HITCH) {
+    const X = JSON.parse(fs.readFileSync(path.join(ROOT, 'qa', 'experiments', '639.json'), 'utf8'));
+    const INIT = `(() => { let last = null; const raf = window.requestAnimationFrame.bind(window); window.__gap = { all: 0, shown: 0, frames: 0 };
+      window.requestAnimationFrame = cb => raf(t => { const g = window.__gap, now = performance.now(); if (last !== null) { const d = now - last; g.all = Math.max(g.all, d);
+        const v = window.__qa && __qa.tiger, p = v && v.placeholder; if (p ? p.ready : v && v.compiled) g.shown = Math.max(g.shown, d); } last = now; g.frames++; cb(t); });
+      document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = '#wrap{width:100vw !important;height:100vh !important;aspect-ratio:auto !important;margin:0 !important}'; document.head.appendChild(s); }); })();`;
+    const sec = Number(opt('--seconds', '20'));
+    for (let r = 1; r <= ROUNDS; r++) for (const [label, extra] of [['47 today', {}], ['all', { placeholder: 'all' }], ['all but the shadow map', { placeholder: 'leaves,skin,set,backdrop' }]]) {
+      const q = new URLSearchParams({ ...X.params, ...extra, clock: 'metronome', audio: 'clock', bpm: '120', w: '2560', h: '1440', dpr: '1' });
+      const page = await chrome.openPage({ url: `${srv.base}/scene.html?${q}`, width: 2560, height: 1440, init: INIT, domains: ['Runtime'] });
+      await sleep(sec * 1000);
+      const res = await page.evaluate(`(() => { const v = window.__qa && __qa.tiger, p = v && v.placeholder; return { gap: window.__gap, late: window.__qa && __qa.clockLate, ph: p ? { ready: p.ready, triangles: p.triangles, warm: p.warm } : null }; })()`);
+      await page.close();
+      const L = res.late || {}, w = res.ph && res.ph.warm;
+      if (!L || !Number.isFinite(L.late) || L.late !== 0 || (res.ph && res.ph.ready === false)) code = 1;
+      console.log(`round ${r} ${label}: longest frame gap ${res.gap.all.toFixed(1)} ms (from the first shown frame ${res.gap.shown.toFixed(1)} ms, ${res.gap.frames} frames) · clockLate late ${L.late} (worst ${L.lateMaxMs} ms, max gap ${L.maxGapMs} ms, look-ahead ${L.lookAheadMs} ms)`
+        + (res.ph ? ` · placeholder ${res.ph.ready !== false ? 'ready' : 'NOT ready'}, ${res.ph.triangles} triangles, ${w ? `warmed in ${w.tasks} tasks, longest ${w.longestMs.toFixed(1)} ms, ${w.ms.toFixed(0)} ms in all` : 'no warm (built on its first frame)'}` : ''));
+    }
   } else if (VALUES) {
     const X = JSON.parse(fs.readFileSync(path.resolve(VALUES), 'utf8')), rows = Object.entries(X.values);
     const inV = (g, n) => !g.variant || (Array.isArray(g.variant) ? g.variant.includes(n) : g.variant === n);

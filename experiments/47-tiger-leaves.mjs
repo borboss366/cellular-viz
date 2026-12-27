@@ -703,12 +703,19 @@ export function createScene() {
 
     // draw
     const fm = B.finalMat.uniforms, rain = M.rainOf(ctl.rain, st.close);
-    if (!ready) { R3.setRenderTarget(null); R3.setClearColor(0x000000, 1); R3.clear(true, true, false); }
+    // the placeholder test (?placeholder=, 47-tiger-placeholder.mjs): made once 47's own programs are ready and warmed
+    // in small tasks (its parts, programs, textures, one hidden frame) while the picture stays black, as 44's badger
+    // file (#631); built on its first drawn frame, it held the box's clock up 375 ms (#639)
+    if (ready && Q.placeholder && !PH) {
+      const mine = PH = makePlaceholder(Q.placeholder, { scene: B.scene, renderer: R3, seed: st.seed });
+      mine.warm({ camera: B.camera, target: () => target, stale: () => PH !== mine || !R3 || !target })
+        .catch(e => { if (PH === mine) failed = '47 placeholder: ' + String(e && e.message || e); });
+    }
+    const phWait = !!Q.placeholder && !(PH && PH.ready) && readyAt === null;
+    if (!ready || phWait) { R3.setRenderTarget(null); R3.setClearColor(0x000000, 1); R3.clear(true, true, false); }
     else {
       if (readyAt === null) readyAt = tNow;
       B.im.material.uniforms.uTime.value = tNow % 600;
-      // the placeholder test (?placeholder=, 47-tiger-placeholder.mjs): built on the first drawn frame that asks for it
-      if (Q.placeholder && !PH) PH = makePlaceholder(Q.placeholder, { scene: B.scene, renderer: R3, seed: st.seed });
       if (PH) PH.update(tNow);
       R3.setRenderTarget(target);
       if (sil) R3.setClearColor(SIL_GREY, 1); else R3.setClearColor(0x000000, 1);
@@ -729,7 +736,7 @@ export function createScene() {
       passes: st.passes, verseSeen: st.verseSeen, nextPass: st.nextPass, eyePairs: st.eyePairs, eyesPeak: st.eyesPeak, eyesNow, leaves: shown, sway, gust, rain, jumps: st.jumps,
       compiled: ready, heroX, verseX, place: st.lastPlace, beat: { g: BT.g, kick: BT.kick, now: amp } };
     qa.view = { bar: barI, beats: b, leaves: shown, instances: leaves.length, render: target ? [target.width, target.height] : [0, 0], canvas: [W, H_], three: REVISION,
-      calls: st.calls, floatTargets: floatOk, eyeCount: st.eyes.length, open: Array.from(open), eyeIds: st.eyes.map(e => e.id), ...(PH ? { placeholder: PH.counts } : {}) };   // the key only with the switch on (the frozen record holds the view)
+      calls: st.calls, floatTargets: floatOk, eyeCount: st.eyes.length, open: Array.from(open), eyeIds: st.eyes.map(e => e.id), ...(PH ? { placeholder: { ...PH.counts, ready: PH.ready, warm: PH.stats } } : {}) };   // the key only with the switch on (the frozen record holds the view)
   }
 
   function dispose() { if (!R3 && !tracked) return; guard.drop(); teardown(); }

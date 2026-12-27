@@ -74,40 +74,54 @@ function tigerGeometry({ RADIAL, ALONG, BONES }, len) {
   return g;
 }
 
-// a seeded night-jungle-ish picture, 8-bit sRGB: dark greens in soft blobs (no file: the real one is Blender's)
+// a seeded night-jungle-ish picture, 8-bit sRGB: dark greens in soft blobs (no file: the real one is Blender's). Its
+// pixels are made in bands of BAND rows, one band a task (all of them at once: 62 ms on the Mac, #639's hitch)
+const BAND = 128;
 function backdropTexture([w, h]) {
   const d = new Uint8Array(w * h * 4);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const u = x / w, v = y / h, s = Math.sin(u * 23.1 + Math.sin(v * 7.3) * 2) * Math.sin(v * 17.7 + Math.cos(u * 5.1) * 3);
-    const k = 4 * (y * w + x), g = Math.max(0, s) * 40 * (1 - v * 0.6);
-    d[k] = g * 0.25; d[k + 1] = g; d[k + 2] = g * 0.45; d[k + 3] = 255;
-  }
+  const band = y0 => {
+    for (let y = y0; y < Math.min(h, y0 + BAND); y++) for (let x = 0; x < w; x++) {
+      const u = x / w, v = y / h, s = Math.sin(u * 23.1 + Math.sin(v * 7.3) * 2) * Math.sin(v * 17.7 + Math.cos(u * 5.1) * 3);
+      const k = 4 * (y * w + x), g = Math.max(0, s) * 40 * (1 - v * 0.6);
+      d[k] = g * 0.25; d[k + 1] = g; d[k + 2] = g * 0.45; d[k + 3] = 255;
+    }
+  };
   const t = new DataTexture(d, w, h, RGBAFormat); t.colorSpace = SRGBColorSpace;
-  t.generateMipmaps = true; t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter; t.needsUpdate = true;
-  return t;
+  t.generateMipmaps = true; t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter;
+  const bands = [];
+  for (let y0 = 0; y0 < h; y0 += BAND) bands.push(() => { band(y0); if (y0 + BAND >= h) t.needsUpdate = true; });   // uploaded once whole
+  return { tex: t, bands };
 }
 
-/** builds the parts into `scene` (47's), turns the renderer's shadow map on if asked; → { update(t), counts, dispose } */
+/**
+ * the parts for `scene` (47's), made in steps; → { counts, ready, build(), warm(…), update(t), dispose() }.
+ * Nothing is made until build() (node: every step at once) or warm() (the page, #639): one step a task, then the
+ * programs compiled (compileAsync) and the textures uploaded, then one frame drawn out of sight into 47's target (which
+ * its next frame clears), so the shadow map's programs, the morph and bone textures and the shadow map are made then.
+ * Until then the parts are hidden and the shadow map is off; from then `ready` is true and nothing more is made on a
+ * drawn frame. Built on its first drawn frame instead, the box's clock booked a click late: a 375 ms frame (#639)
+ */
 export function makePlaceholder(parts, { scene, renderer, seed = 1 }) {
-  const root = new Group(); root.name = 'placeholder'; scene.add(root);
-  const geos = [], mats = [], texs = [], owned = [], tick = [];   // owned: objects with their own GPU textures (morphs, bones)
+  const root = new Group(); root.name = 'placeholder'; root.visible = false; scene.add(root);
+  const geos = [], mats = [], texs = [], owned = [], tick = [], steps = [];   // owned: objects with their own GPU textures (morphs, bones)
   const has = p => parts.includes(p), shadow = has('shadow');
   const mat = (hex, o = {}) => { const m = new MeshLambertMaterial({ color: new Color(hex), ...o }); mats.push(m); return m; };
   const add = (o, cast = true) => { o.castShadow = shadow && cast; o.receiveShadow = shadow; o.frustumCulled = false; root.add(o); return o; };
   const counts = { triangles: 0, draws: 0 };
   const tris = g => (g.index ? g.index.count : g.attributes.position.count) / 3;
+  let ready = false, dead = false, live = false;
+  const goLive = () => { root.visible = true; if (shadow) renderer.shadowMap.enabled = true; live = true; };
 
   const moon = new DirectionalLight(0xbfdcff, 1.6); moon.position.set(-2, 8, 8); root.add(moon); root.add(moon.target);   // above and in front, so the faces the camera sees are lit
   root.add(new AmbientLight(0x203028, 0.6));
   if (shadow) {
-    renderer.shadowMap.enabled = true;
     moon.castShadow = true; moon.shadow.mapSize.set(SIZE.SHADOW, SIZE.SHADOW); moon.shadow.bias = -0.0005; moon.shadow.normalBias = 0.02;
     const c = moon.shadow.camera; c.left = -10; c.right = 10; c.top = 8; c.bottom = -8; c.near = 1; c.far = 30; c.updateProjectionMatrix();
   }
 
   if (has('leaves')) {
     const L = M.layoutOf(seed), dummy = new Object3D(), keyer = { morphTargetInfluences: new Array(SIZE.KEYS).fill(0) };
-    for (const [front, size] of [[true, SIZE.FRONT], [false, SIZE.DEEP]]) {
+    for (const [front, size] of [[true, SIZE.FRONT], [false, SIZE.DEEP]]) steps.push(() => {
       const ls = L.filter(l => (l.layer < 3) === front), g = leafGeometry(size); geos.push(g);
       const im = add(new InstancedMesh(g, mat(front ? '#1d5236' : '#0e2a1c'), ls.length)); owned.push(im);
       ls.forEach((l, i) => {
@@ -123,10 +137,10 @@ export function makePlaceholder(parts, { scene, renderer, seed = 1 }) {
         });
         im.morphTexture.needsUpdate = true;
       });
-    }
+    });
   }
 
-  if (has('skin')) {
+  if (has('skin')) steps.push(() => {
     const S = SIZE.SKIN, len = 3.6, g = tigerGeometry(S, len); geos.push(g);
     const bones = []; let prev = null;
     for (let b = 0; b < S.BONES; b++) {
@@ -138,9 +152,9 @@ export function makePlaceholder(parts, { scene, renderer, seed = 1 }) {
     sk.position.set(-2.2, -1.2, M.TIGER_Z.DROP);   // 47's drop place, the body above its ground (-2.25)
     counts.triangles += tris(g); counts.draws++;
     tick.push(t => bones.forEach((b, i) => { b.rotation.z = 0.02 * Math.sin(t * 3 + i * 0.4); b.rotation.y = 0.015 * Math.cos(t * 2 + i * 0.3); }));
-  }
+  });
 
-  if (has('set')) {
+  if (has('set')) steps.push(() => {
     const [rad, along] = SIZE.TRUNK, g = new CylinderGeometry(0.22, 0.32, 14, rad, along, true); geos.push(g);
     const m = mat('#161a14');
     for (let i = 0; i < SIZE.TRUNKS; i++) {
@@ -148,21 +162,50 @@ export function makePlaceholder(parts, { scene, renderer, seed = 1 }) {
       const tr = add(new Mesh(g, m)); tr.position.set(x, 2, z); tr.rotation.z = 0.08 * Math.sin(i * 2.1);
       counts.triangles += tris(g); counts.draws++;
     }
-  }
+  });
 
   if (has('backdrop')) {
-    const tex = backdropTexture(SIZE.TEX); texs.push(tex);
-    const z = -6, hh = M.halfH(z) * 1.05, g = new PlaneGeometry(2 * hh * 16 / 9, 2 * hh); geos.push(g);
-    const m = new MeshBasicMaterial({ map: tex }); mats.push(m);
-    const card = add(new Mesh(g, m), false); card.position.set(0, 0, z); card.receiveShadow = false;   // unlit: shadows would not show on it
-    counts.triangles += 2; counts.draws++;
+    const { tex, bands } = backdropTexture(SIZE.TEX); texs.push(tex);
+    steps.push(...bands, () => {
+      const z = -6, hh = M.halfH(z) * 1.05, g = new PlaneGeometry(2 * hh * 16 / 9, 2 * hh); geos.push(g);
+      const m = new MeshBasicMaterial({ map: tex }); mats.push(m);
+      const card = add(new Mesh(g, m), false); card.position.set(0, 0, z); card.receiveShadow = false;   // unlit: shadows would not show on it
+      counts.triangles += 2; counts.draws++;
+    });
   }
 
   counts.parts = parts.slice();
+  const stats = { tasks: 0, longestMs: 0, ms: 0 };
   return {
-    counts,
-    update(t) { for (const f of tick) f(t); },
+    counts, stats,
+    get ready() { return ready; },
+    /** every step now, the parts shown and the shadow map on (node's tests: no renderer to warm) */
+    build() { for (const f of steps.splice(0)) f(); goLive(); ready = true; },
+    /**
+     * the page: each step in its own task, then the programs, the textures and one hidden frame. target: () => 47's
+     * render target as it is then (a resize makes a new one); stale: () => true once 47 has moved on (a dispose, an init)
+     */
+    async warm({ camera, target, stale = () => false, task = () => new Promise(r => setTimeout(r, 0)), now = () => performance.now() }) {
+      const t0 = now(), gone = () => dead || stale();
+      const slot = async f => { await task(); if (gone()) return false; const a = now(); f(); const ms = now() - a; stats.tasks++; stats.longestMs = Math.max(stats.longestMs, ms); return true; };
+      for (const f of steps.splice(0)) if (!await slot(f)) return;
+      // the programs as they will draw: the parts shown and the shadow map on while three works out what it needs (it
+      // takes the lights from the shown objects), hidden again while they compile beside the frames
+      let compiling = null;
+      if (!await slot(() => { goLive(); renderer.setRenderTarget(target()); compiling = renderer.compileAsync(scene, camera); renderer.setRenderTarget(null); root.visible = false; renderer.shadowMap.enabled = false; live = false; })) return;
+      await compiling; if (gone()) return;
+      for (const t of texs) if (!await slot(() => renderer.initTexture(t))) return;
+      for (const o of owned) if (!await slot(() => {
+        if (o.isSkeleton) { o.computeBoneTexture(); renderer.initTexture(o.boneTexture); }
+        else if (o.morphTexture) renderer.initTexture(o.morphTexture);
+      })) return;
+      // the one hidden frame: the shadow map's own programs and its 2048 target are made here, out of sight
+      if (!await slot(() => { goLive(); this.update(0); renderer.setRenderTarget(target()); renderer.render(scene, camera); renderer.setRenderTarget(null); })) return;
+      stats.ms = now() - t0; ready = true;
+    },
+    update(t) { if (live) for (const f of tick) f(t); },
     dispose() {
+      dead = true; ready = false;
       scene.remove(root); for (const g of geos) g.dispose(); for (const m of mats) m.dispose(); for (const x of texs) x.dispose(); for (const o of owned) o.dispose();
       if (shadow) { moon.shadow.dispose(); renderer.shadowMap.enabled = false; }
     },
