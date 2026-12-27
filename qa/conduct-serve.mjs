@@ -25,7 +25,8 @@
 //                                host's modules; scene.html?s=<id> imports them, #374; vendor/, a vendored library, #552),
 //                                one level only
 //   GET  /experiments/assets/<scene dir>/<file>  a scene's model files (#609: experiments/assets/42/cake.glb and the
-//                                json beside it, made in Blender), .glb and .json only, one folder deep (ASSET_DIR)
+//                                json beside it, made in Blender) and its pictures (52's forest and leaf atlas),
+//                                .glb, .json, .jpg and .webp only, one folder deep (ASSET_DIR)
 //   GET  /experiments/stills/<scene id>.jpg  the catalogue's stills, for the sets page's cards (STILL_FILE)
 //   GET  /experiments/scenes.json  the catalogue of scenes (docs/CELLULAR_VIZ_BRIEF_SETS.md stage 1, #555): not in git;
 //                                a working copy's is made at start by its own tools/scene-catalogue.mjs (a build that
@@ -106,7 +107,7 @@ export const SESSION_RE = /^conductor-\d{8}-\d{6}(-[a-z0-9]{1,8})?$/;
 export const MAX_POST = 4 << 20, MAX_LINE = 64 << 10;
 export const RELAY_COOKIE = 'cvrelay=1';
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
-  '.jpg': 'image/jpeg', '.glb': 'model/gltf-binary', '.flac': 'audio/flac', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.ogg': 'audio/ogg', '.aif': 'audio/aiff', '.aiff': 'audio/aiff' };
+  '.jpg': 'image/jpeg', '.webp': 'image/webp', '.glb': 'model/gltf-binary', '.flac': 'audio/flac', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.ogg': 'audio/ogg', '.aif': 'audio/aiff', '.aiff': 'audio/aiff' };
 const SAFE_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.(html|js|mjs|css|json)$/;
 // the catalogue's stills (experiments/stills/<scene id>.jpg, tools/scene-stills.mjs), for the sets page's cards
 export const STILL_FILE = /^[a-z0-9][a-z0-9-]*\.jpg$/;
@@ -116,7 +117,10 @@ export const STILL_FILE = /^[a-z0-9][a-z0-9-]*\.jpg$/;
 // ./three.core.js beside it), a 404 here, so the scene never started on the stage or the box
 export const EXPERIMENT_DIRS = ['host', 'vendor'];
 // #609 (26 Dec): ?cake=glb loads ./assets/42/cake.glb, a 404 here, so the stage showed 42's own cake standing in
-export const ASSET_DIR = /^[a-z0-9][a-z0-9-]*$/, ASSET_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.(glb|json)$/;
+// 52 Falling Leaves (27 Dec) loads ./assets/52/forest.jpg and leaves.jpg: a 404 here would send it to the panic path
+// on the stage while every other server (the box's, a plain static one) serves them. .webp too: the storage brief
+// (docs/BLENDER_FILES.md, #638) names .jpg and .webp as the pictures a scene keeps in experiments/assets
+export const ASSET_DIR = /^[a-z0-9][a-z0-9-]*$/, ASSET_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.(glb|json|jpg|webp)$/;
 
 /** the playable list: source tracks (corpus ids from the map) then the built mixes in renders/ (id = mix name) */
 export function listTracks(dir) {
@@ -334,8 +338,14 @@ export function createHandler({ tracksDir, sessionsDir, repo = REPO, qaHome = pr
       }
       if ((req.method === 'GET' || req.method === 'HEAD') && parts[0] === 'experiments' && parts.length === 3 && EXPERIMENT_DIRS.includes(parts[1]) && SAFE_FILE.test(parts[2]))
         return sendFile(req, res, path.join(repo, 'experiments', parts[1], parts[2]));
-      if ((req.method === 'GET' || req.method === 'HEAD') && parts[0] === 'experiments' && parts.length === 4 && parts[1] === 'assets' && ASSET_DIR.test(parts[2]) && ASSET_FILE.test(parts[3]))
-        return sendFile(req, res, path.join(repo, 'experiments', 'assets', parts[2], parts[3]));
+      if ((req.method === 'GET' || req.method === 'HEAD') && parts[0] === 'experiments' && parts.length === 4 && parts[1] === 'assets' && ASSET_DIR.test(parts[2]) && ASSET_FILE.test(parts[3])) {
+        // never through a symlink (review 1 of #640): the folder and the file must be plain, or it is a 404
+        const dir = path.join(repo, 'experiments', 'assets', parts[2]), file = path.join(dir, parts[3]);
+        let plain = false;
+        // lstat: a symlink is neither a directory nor a file
+        try { plain = fs.lstatSync(dir).isDirectory() && fs.lstatSync(file).isFile(); } catch { /* none */ }
+        return plain ? sendFile(req, res, file) : send(res, 404, 'not found');
+      }
       if ((req.method === 'GET' || req.method === 'HEAD') && parts[0] === 'experiments' && parts.length === 3 && parts[1] === 'stills' && STILL_FILE.test(parts[2]))
         return sendFile(req, res, path.join(repo, 'experiments', 'stills', parts[2]));
       if (req.method === 'GET' && parts[0] === 'qa' && parts.length === 2 && BROWSER_MODULES.includes(parts[1])) return sendFile(req, res, path.join(repo, 'qa', parts[1]));

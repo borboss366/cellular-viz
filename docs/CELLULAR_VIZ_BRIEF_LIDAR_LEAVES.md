@@ -1,5 +1,7 @@
 # cellular-viz — brief: falling leaves, with the lidar as the wind
 
+**27 Dec: replaced by `docs/scenes/52-falling-leaves.md` wherever the two differ.**
+
 Reviewer, 19 Nov, from the user's description; revised 29 Nov. The
 input is no longer part of this brief: the scene reads `bodies` from
 the scene host (`CELLULAR_VIZ_BRIEF_BODIES_INPUT.md`), so it is built
