@@ -19,13 +19,17 @@
 #                 are (spheres, so their keys turn them cleanly), and four lids (an upper and a lower each side, quarter
 #                 shells just outside the eyeball, hidden in the skin at rest). Its own material, `watcher`: colour and
 #                 emission maps, the skin and lids baked from watchers.py's paint, the eyes painted (amber, the round
-#                 pupil) in a square of their own that each eyeball maps onto by its direction (owl_unwrap); three keys:
-#                   blink   the lids turned over the eye (the scene drives it with 1 - eyeOpen); the key is linear, so
-#                           half-way the lids pass inside the eyeball and the eye shows until about two thirds
+#                 pupil) in a square of their own that each eyeball maps onto by its direction (owl_unwrap); four keys:
+#                   blink_half, blink   the lids turned half-way (45 degrees) and all the way (90) over the eye. A key
+#                           moves each vertex in a straight line, so one 90-degree key cut the arc's chord to 0.79 of the
+#                           lid's radius half-way, inside the eyeball, and the eye snapped open (review 1). The scene
+#                           goes through the two in turn with lid_weights(1 - eyeOpen): blink_half up to half shut,
+#                           then over to blink, so a lid follows the arc in 45-degree chords (0.92 of its radius, outside
+#                           the eyeball). lid_curve measures it from the keys: how open the eye shows at each step
 #                   look_l, look_r  both eyeballs turned LOOK_TURN about the head's upright axis, to its left / right
 # Left out: the other two watchers (the brief: the first one, and the others only if the user sees it in the frame),
 # the vines' swing (stage 3), the eyes' wet coat (glTF has an extension; it needs a mask).
-import bpy, bmesh, math, os, sys
+import bpy, bmesh, math, os, sys, json
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import OUT_DIR, PAL, log, fresh_collection, link, activate, apply_all, run_alone, tri_count
@@ -50,6 +54,7 @@ SMOOTH_FOR_UV = 30
 CAGE, RAY = 0.06, 0.2       # the bake's rays: the fallen leaves and roots stand up to 0.1 off the strip
 LID_R = 1.12                # a lid's radius, a share of its eyeball's
 LOOK_TURN = math.radians(22)
+LID_STEPS = 10              # lid_curve's steps from open to shut
 MODEL = os.path.join(OUT_DIR, 'model')
 
 
@@ -229,7 +234,6 @@ def owl(col, scratch):
     bm = bmesh.new(); bm.from_mesh(lo.data)
     part = bm.verts.layers.float.get('part')
     eye_faces = [f for f in bm.faces if all(v[part] > 0.5 for v in f.verts)]
-    eyes_bm = bmesh.new()
     # the skin alone: delete the eyes' faces, decimate; the eyes come back untouched after
     bmesh.ops.delete(bm, geom=eye_faces, context='FACES')
     bm.to_mesh(lo.data); bm.free()
@@ -289,14 +293,53 @@ def owl(col, scratch):
                 c = centres[which[v.index]]; k.data[v.index].co = c + R @ (v.co - c)
     # blink: the upper lid turns forward and down over the front (about x: +90 degrees takes its back-and-up quarter
     # to front-and-up), the lower one forward and up (-90; the first try had the two the wrong way, behind the eye)
-    key('blink', lambda n: Matrix.Rotation(math.pi / 2, 3, 'X') if n.endswith('_up') else (Matrix.Rotation(-math.pi / 2, 3, 'X') if n.endswith('_lo') else None))
+    for name, a in (('blink_half', math.pi / 4), ('blink', math.pi / 2)):
+        key(name, lambda n, a=a: Matrix.Rotation(a, 3, 'X') if n.endswith('_up') else (Matrix.Rotation(-a, 3, 'X') if n.endswith('_lo') else None))
     # looking to the owl's own left is the frame's right from the room (it faces us): about the upright (Blender z)
     key('look_l', lambda n: Matrix.Rotation(LOOK_TURN, 3, 'Z') if n.startswith('eye_') else None)
     key('look_r', lambda n: Matrix.Rotation(-LOOK_TURN, 3, 'Z') if n.startswith('eye_') else None)
+    curve = lid_curve(lo, which, tags, centres, spec['eye_r'])
+    lo['lid_curve'] = json.dumps(curve)
     for a in ('which',): me.attributes.remove(me.attributes[a])
     lo.matrix_world = src.matrix_world.copy()
-    log(f'owl: skin {tri_count(det)} triangles -> {skin_tris}; with eyes and lids {tri_count(lo)}; keys blink, look_l, look_r')
+    log(f'owl: skin {tri_count(det)} triangles -> {skin_tris}; with eyes and lids {tri_count(lo)}; keys '
+        f'{", ".join(k.name for k in me.shape_keys.key_blocks[1:])}; lids: ' + ', '.join(f'shut {c["shut"]} open {c["open"]}' for c in curve))
     return lo, det
+
+
+def lid_weights(shut):
+    """the two lid keys' weights for a shut share (1 - eyeOpen): blink_half up to half shut, then over to blink. The
+    scene (stage 3) and frame.html use the same rule (jungle.json's lids)"""
+    shut = min(1.0, max(0.0, shut))
+    return {'blink_half': 2 * shut, 'blink': 0.0} if shut <= 0.5 else {'blink_half': 2 - 2 * shut, 'blink': 2 * shut - 1}
+
+
+def lid_curve(lo, which, tags, centres, r, steps=LID_STEPS):
+    """how open the eye shows at each shut share, from the keys themselves: along the eye's middle strip (|x| < r/4
+    from its centre), the lowest point an upper lid reaches and the highest a lower lid reaches, counting only lid
+    vertices outside the eyeball (one inside it is hidden); open = the eye's height between them as the room sees it
+    from the front, (sin up - sin low) / 2 (1 at rest, 0 shut; half shut shows sin 45 = 0.71 of it), and the lids'
+    least distance from the eye's centre over the whole way, in eyeball radii"""
+    kb = lo.data.shape_keys.key_blocks
+    base = [v.co.copy() for v in kb['Basis'].data]
+    dk = {n: [kb[n].data[i].co - base[i] for i in range(len(base))] for n in ('blink_half', 'blink')}
+    out = []
+    for s in range(steps + 1):
+        shut = s / steps; w = lid_weights(shut); up, lo_, least = 90.0, -90.0, 9.0
+        for i, b in enumerate(base):
+            n = tags[which[i]]
+            if not n.startswith('lid_'): continue
+            q = b + w['blink_half'] * dk['blink_half'][i] + w['blink'] * dk['blink'][i] - centres[which[i]]
+            d = q.length / r; least = min(least, d)
+            if abs(q.x) > r / 4 or d < 1.0: continue
+            ang = math.degrees(math.atan2(q.z, -q.y))   # 0 straight at the room, +90 up, -90 down, +-180 behind
+            # straight behind is the seam: an upper lid's vertex there reads -180 or 180 by its z's last bit, so it is
+            # read as behind (up to 270), a lower lid's as behind the other way (down to -270)
+            if n.endswith('_up'): up = min(up, max(ang + 360 if ang < -90 else ang, 0.0))
+            else: lo_ = max(lo_, min(ang - 360 if ang > 90 else ang, 0.0))
+        seen = (math.sin(math.radians(up)) - math.sin(math.radians(lo_))) / 2
+        out.append({'shut': round(shut, 3), 'open': round(max(0.0, seen), 3), 'leastR': round(least, 3)})
+    return out
 
 
 def owl_unwrap(lo):

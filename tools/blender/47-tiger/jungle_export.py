@@ -5,10 +5,12 @@
 # Writes into out/47-tiger/model/ (off main until stage 4, as the tiger's and the leaves'):
 #   jungle.glb    six nodes where stage 1 put them, in glTF's axes (three's): jungle_trunk_0..2, jungle_vines,
 #                 jungle_ground (one material `forest`, its colour and normal maps) and jungle_owl (material
-#                 `watcher`, colour and emission maps; morph targets blink, look_l, look_r with their normals);
-#                 tangents for the normal map
+#                 `watcher`, colour and emission maps; morph targets blink_half, blink, look_l, look_r with their
+#                 normals); tangents on every mesh whose material has a normal map
 #   backdrop.jpg  backdrop.py's Cycles picture (packed in the .blend) as a JPEG, 2048x1152
-#   jungle.json   the scripts' hashes, Blender's version, export.py's glb_stats of jungle.glb, each node's triangles,
+#   jungle.json   the scripts' hashes, Blender's version, export.py's glb_stats of jungle.glb (each material's and each
+#                 mesh's reads), each node's triangles, `lids` (the two lid keys, the rule that drives them and
+#                 jungle_model.lid_curve's measure of how open the eye shows from open to shut),
 #                 and `backdrop`: the picture's file, bytes and size, and the card it is drawn on (its centre's z in
 #                 three, its width and height, and the gain, backdrop.py's CARD_GAIN: three draws it unlit at that)
 import bpy, hashlib, json, os, sys
@@ -19,7 +21,7 @@ from leaf_export import node_triangles
 from jungle_model import MODEL
 import backdrop
 
-PARTS = ['common.py', 'forest.py', 'watchers.py', 'backdrop.py', 'jungle_model.py', 'jungle_export.py', 'export.py']
+PARTS = ['common.py', 'forest.py', 'watchers.py', 'backdrop.py', 'jungle_model.py', 'jungle_export.py', 'export.py', 'leaf_export.py']
 NODES = ['jungle_trunk_0', 'jungle_trunk_1', 'jungle_trunk_2', 'jungle_vines', 'jungle_ground', 'jungle_owl']
 BACK_QUALITY = 90
 
@@ -58,8 +60,11 @@ def run():
                               export_attributes=False, export_morph=True, export_morph_normal=True,
                               export_morph_tangent=False, export_skins=False)
     st = glb_stats(glb)
-    if 'TANGENT' not in st['attributes']:   # the exporter drops them silently when an n-gon is left (2a's review 1)
-        raise RuntimeError(f'jungle.glb has no tangents: {st["attributes"]}')
+    # every mesh whose material has a normal map carries its tangents (the exporter drops them silently when an n-gon
+    # is left: 2a's review 1), checked a mesh at a time (review 1 of 2c: the union of all could hide one without)
+    normal = {d['name'] for d in st['materialDetail'] if d['normalMap']}
+    bare = [m['name'] for m in st['meshDetail'] if normal & set(m['materials']) and 'TANGENT' not in m['attributes']]
+    if bare: raise RuntimeError(f'jungle.glb: no tangents on {bare}')
     jpg = os.path.join(MODEL, 'backdrop.jpg')
     backdrop_jpg(jpg)
     raw = open(jpg, 'rb').read()
@@ -67,6 +72,7 @@ def run():
     hashes = {p: hashlib.sha256(open(os.path.join(HERE, p), 'rb').read()).hexdigest() for p in PARTS}
     meta = {'scripts': {f'tools/blender/47-tiger/{p}': h for p, h in hashes.items()}, 'blender': bpy.app.version_string,
             **st, 'nodeTriangles': node_triangles(glb),
+            'lids': {'keys': ['blink_half', 'blink'], 'rule': 'jungle_model.lid_weights', 'curve': json.loads(bpy.data.objects['jungle_owl']['lid_curve'])},
             'backdrop': {'file': 'backdrop.jpg', 'bytes': len(raw), 'size': image_size(raw),
                          'card': {'z': z, 'width': 2 * halfW(z) * backdrop.WIDE, 'height': 2 * halfH(z) * backdrop.WIDE,
                                   'gain': backdrop.CARD_GAIN}}}

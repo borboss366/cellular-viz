@@ -14,8 +14,12 @@
 # russet (Blender's v + 0.5), times light x the tone's gain (the paint's two palette colours mixed at the leaf's tone,
 # over the same mixed at 0.5, channel by channel; 1 for a green fern, whose paint has one colour). Its moon side
 # (`up`) is the baked one for every leaf (left for stage 4, as the second variants are, #656).
-#   blender-owl-<key>.png  the owl alone close up (320x240, from the room's side): at rest, and with blink, look_l and
-#                       look_r each full on
+#   blender-<phase>-direct.png  the same lit as three.js lights it: the moon alone, no bounce, no surface lit by another's
+#                       glow (direct_only)
+#   blender-<phase>-nospec.png  the same with every Principled's specular off (no_specular)
+#   blender-<phase>-parts.png   each part in one flat colour (PARTS), for frame.mjs's split of the differences
+#   blender-owl-<key>.png  the owl alone close up (320x240, from the room's side): at rest, and with blink_half (half
+#                       shut), blink, look_l and look_r each full on
 # It writes frame.json beside the pictures, so frame.mjs's three.js draws the very same frame: the camera, the moon in
 # three's axes (x, z, -y of Blender's), and per phase every shown leaf (its node in leaves.glb, its matrix in three's
 # axes, its colour gain and russet), the tiger's place and scale, and whether the owl shows; and `all`, every leaf of
@@ -33,7 +37,10 @@ DENSITY = 0.5               # the knob's middle, as stage 1's stills
 EMISSION = 0.85             # leaf_model.py's final material
 RUSSET_DV = 0.5             # leaf_model.py's SHEET['russet_dv'] (Blender's UVs)
 OWL_W, OWL_H, OWL_FOV, OWL_DIST = 320, 240, 30, 2.6   # the owl's close up: in front of it, toward the room
-OWL_KEYS = ['rest', 'blink', 'look_l', 'look_r']
+OWL_KEYS = ['rest', 'blink_half', 'blink', 'look_l', 'look_r']
+# the parts' flat colours (linear; sRGB 0/255 only, so a pixel's part reads back exactly), and which objects are which
+PARTS = {'leaves': (0.0, 1.0, 0.0), 'tiger': (1.0, 0.0, 0.0), 'forest': (1.0, 1.0, 0.0), 'owl': (1.0, 0.0, 1.0), 'backdrop': (0.0, 0.0, 1.0)}
+PART_OF = [('leaves', 'frame_'), ('tiger', 'tiger'), ('owl', 'jungle_owl'), ('forest', 'jungle_'), ('backdrop', 'backdrop_card')]
 C = Matrix(((1, 0, 0, 0), (0, 0, 1, 0), (0, -1, 0, 0), (0, 0, 0, 1)))   # Blender to three's axes
 
 
@@ -85,6 +92,58 @@ def frame_material():
     return m
 
 
+def direct_only(sc, phase):
+    """the frame lit as three.js lights it: the moon alone, no bounce, and no surface lighting another by its glow
+    (each material's emission still seen by the camera, as three's emissive): Cycles at 0 bounces, every material's
+    emission sampling off. frame.mjs measures three.js against it, to tell the port from Cycles' extra light"""
+    keep = (sc.cycles.max_bounces, sc.cycles.diffuse_bounces, sc.cycles.glossy_bounces, sc.cycles.transmission_bounces)
+    mats = [m for m in bpy.data.materials if m.users]
+    samp = {m.name: m.cycles.emission_sampling for m in mats}
+    sc.cycles.max_bounces = sc.cycles.diffuse_bounces = sc.cycles.glossy_bounces = sc.cycles.transmission_bounces = 0
+    for m in mats: m.cycles.emission_sampling = 'NONE'
+    sc.render.filepath = os.path.join(FRAME, f'blender-{phase}-direct.png'); bpy.ops.render.render(write_still=True)
+    for m in mats: m.cycles.emission_sampling = samp[m.name]
+    sc.cycles.max_bounces, sc.cycles.diffuse_bounces, sc.cycles.glossy_bounces, sc.cycles.transmission_bounces = keep
+
+
+def no_specular(sc, phase):
+    """the frame with every Principled's specular off (Specular IOR Level 0), the rest as rendered: how much of Blender's
+    light on a surface is its specular. three's materials from glTF (MeshStandardMaterial) keep theirs (F0 0.04, as
+    Principled's default 0.5 level); frame.mjs measures three against this too"""
+    keep = {}
+    for m in bpy.data.materials:
+        if not m.users or not m.node_tree: continue
+        for n in m.node_tree.nodes:
+            if n.type == 'BSDF_PRINCIPLED':
+                keep[(m.name, n.name)] = n.inputs['Specular IOR Level'].default_value; n.inputs['Specular IOR Level'].default_value = 0.0
+    sc.render.filepath = os.path.join(FRAME, f'blender-{phase}-nospec.png'); bpy.ops.render.render(write_still=True)
+    for (mn, nn), v in keep.items(): bpy.data.materials[mn].node_tree.nodes[nn].inputs['Specular IOR Level'].default_value = v
+
+
+def parts(sc, phase):
+    """the same view with each part in one flat colour (PARTS, emission, no light): which part each pixel is, for
+    frame.mjs's split of the differences (three.js draws the same with ?parts=1)"""
+    keep, made = {}, {}
+    for ob in bpy.context.scene.objects:
+        if ob.type != 'MESH' or ob.hide_render: continue
+        part = next((k for k, pre in PART_OF if ob.name.startswith(pre)), None)
+        if part is None: continue
+        if part not in made:
+            m = bpy.data.materials.get('part_' + part) or bpy.data.materials.new('part_' + part)
+            m.use_nodes = True; nt = m.node_tree; nt.nodes.clear()
+            em = nt.nodes.new('ShaderNodeEmission'); em.inputs['Color'].default_value = PARTS[part] + (1,)
+            nt.links.new(em.outputs[0], nt.nodes.new('ShaderNodeOutputMaterial').inputs['Surface']); made[part] = m
+        keep[ob.name] = [s.material for s in ob.material_slots]
+        for sl in ob.material_slots: sl.link = 'OBJECT'; sl.material = made[part]
+    filt = sc.render.filter_size; samp = sc.cycles.samples
+    sc.render.filter_size = 0.01; sc.cycles.samples = 1   # one flat colour a pixel, no blend at the edges
+    sc.render.filepath = os.path.join(FRAME, f'blender-{phase}-parts.png'); bpy.ops.render.render(write_still=True)
+    sc.render.filter_size = filt; sc.cycles.samples = samp
+    for name, ms in keep.items():
+        ob = bpy.data.objects[name]
+        for sl, m in zip(ob.material_slots, ms): sl.material = None; sl.link = 'DATA'
+
+
 def main():
     open_work()
     sc = bpy.context.scene
@@ -117,7 +176,8 @@ def main():
     mdir = moon.matrix_world.to_quaternion() @ Vector((0, 0, -1))
     meta = {'size': [W, H], 'fov': CAM['FOV'], 'cam': [0, 0, CAM['Z']], 'density': DENSITY,
             'moon': {'dir': [round(mdir.x, 5), round(mdir.z, 5), round(-mdir.y, 5)], 'colour': list(moon.data.color), 'energy': moon.data.energy},
-            'emission': EMISSION, 'russetDv': -RUSSET_DV, 'phases': {}}
+            'emission': EMISSION, 'russetDv': -RUSSET_DV, 'phases': {},
+            'parts': {k: [round(255 * c) for c in v] for k, v in PARTS.items()}}
     for phase in ('jungle', 'drop'):
         P = PHASES[phase]
         rows = []
@@ -138,6 +198,7 @@ def main():
         sc.render.filepath = os.path.join(FRAME, f'blender-{phase}.png')
         bpy.ops.render.render(write_still=True)
         log(f'blender-{phase}.png: {len(rows)} leaves, {time.time() - t0:.1f} s')
+        direct_only(sc, phase); no_specular(sc, phase); parts(sc, phase)
     # the owl close up, alone (the jungle's other parts hidden), at rest and with each key full on
     for ob in bpy.data.collections['jungle_model'].objects: ob.hide_render = ob is not owl
     for ob, _ in obs: ob.hide_render = True

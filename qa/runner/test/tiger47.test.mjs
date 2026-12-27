@@ -26,7 +26,7 @@ import { GLTFLoader } from '../../../experiments/vendor/GLTFLoader.js';
 import { BUDGET } from '../../../tools/blender/47-tiger/turntable.mjs';
 import { LEAF_BUDGET } from '../../../tools/blender/47-tiger/leaf_turntable.mjs';
 import { FRAME_BUDGET } from '../../../tools/blender/47-tiger/frame.mjs';
-import { measure } from '../../../tools/blender/47-tiger/turntable.mjs';
+import { measure, where, differ } from '../../../tools/blender/47-tiger/turntable.mjs';
 
 const require = createRequire(import.meta.url);
 const RealClock = require('../../../experiments/clock.js');
@@ -770,14 +770,39 @@ test('47 tiger glb (2c): stage 1\'s measure (shared by compare.mjs and frame.mjs
   const ten = Buffer.alloc(30); for (let i = 0; i < 10; i++) ten.fill(10 * i, 3 * i, 3 * i + 3);
   assert.ok(Math.abs(measure(ten).dark10 - 0) < 1e-6, 'the darkest tenth of ten greys 0..90 is the 0');
 });
+test('47 tiger glb (2c): where() splits every differing pixel, the frame\'s border too (review 1: outline + inside = differ)', () => {
+  // 6x6 grey 100; three differs by 60 at a corner (0,0), an edge pixel (5,2), and the middle (2,2) darker; black at (5,4)
+  const W = 6, H = 6, a = Buffer.alloc(W * H * 3, 100), b = Buffer.from(a);
+  const set = (B, x, y, v) => B.fill(v, (y * W + x) * 3, (y * W + x) * 3 + 3);
+  set(b, 0, 0, 160); set(b, 5, 2, 160); set(b, 2, 2, 40); set(a, 5, 4, 0); set(b, 5, 4, 0);
+  const w = where(a, b, W, H);
+  assert.equal(w.outline + w.inside, differ(a, b)); assert.equal(differ(a, b), 3);
+  assert.equal(w.outline, 1, '(5,2) is within 2 px of the black (5,4)'); assert.equal(w.inside, 2); assert.equal(w.darker, 1);
+});
 const JUNGLE_JSON = new URL('../../../out/47-tiger/model/jungle.json', import.meta.url);
 test('47 tiger glb (2c): jungle.json, the trunks, vines, ground and the owl, within the budget, when the file is here', { skip: !fs.existsSync(JUNGLE_JSON) && 'out/47-tiger/model/ is not here (the side branch holds it)' }, () => {
   const J = JSON.parse(fs.readFileSync(JUNGLE_JSON, 'utf8'));
   assert.deepEqual(J.nodes.slice().sort(), ['jungle_ground', 'jungle_owl', 'jungle_trunk_0', 'jungle_trunk_1', 'jungle_trunk_2', 'jungle_vines']);
   assert.equal(Object.values(J.nodeTriangles).reduce((a, b) => a + b, 0), J.triangles);
-  assert.deepEqual(J.materials, ['forest', 'watcher']); assert.deepEqual(J.shapeKeys, ['blink', 'look_l', 'look_r'], 'the owl\'s keys (the brief, section 6)');
-  assert.ok(J.attributes.includes('TANGENT'), 'tangents for the forest\'s normal map');
-  assert.equal(J.doubleSided, false, 'single-sided (the webgl-scene skill, 1a)');
+  assert.deepEqual(J.materials, ['forest', 'watcher']); assert.deepEqual(J.shapeKeys, ['blink', 'blink_half', 'look_l', 'look_r'], 'the owl\'s keys (the brief, section 6; the lids in two: review 1)');
+  // every material's own reads, and every mesh with a normal-mapped material carries tangents (review 1: the first
+  // test read the first material and the union of the meshes' attributes)
+  for (const d of J.materialDetail) assert.equal(d.doubleSided, false, `${d.name} single-sided (the webgl-scene skill, 1a)`);
+  assert.deepEqual(Object.fromEntries(J.materialDetail.map(d => [d.name, d.emissiveFactor])), { forest: [0, 0, 0], watcher: [1, 1, 1] }, 'the forest has no glow, the owl\'s map glows at 1');
+  const normal = new Set(J.materialDetail.filter(d => d.normalMap).map(d => d.name));
+  assert.ok(normal.has('forest'));
+  for (const m of J.meshDetail) if (m.materials.some(n => normal.has(n))) assert.ok(m.attributes.includes('TANGENT'), `${m.name}: tangents for its normal map`);
+  assert.equal(J.emissiveFactor, undefined, 'no file-wide emission for a file of two materials');
+  // the lids, from the keys (jungle_model.lid_curve): open at rest, shut at the end, never inside the eyeball, and
+  // no step of a tenth shuts more than a quarter of the eye (review 1: one 90-degree key snapped from open to 88 % shut)
+  const C = J.lids.curve;
+  assert.deepEqual(J.lids.keys, ['blink_half', 'blink']); assert.equal(C.length, 11);
+  assert.equal(C[0].open, 1); assert.equal(C[C.length - 1].open, 0);
+  for (let i = 1; i < C.length; i++) {
+    assert.ok(C[i].open <= C[i - 1].open + 1e-9, `shut ${C[i].shut}: never opens again on the way`);
+    assert.ok(C[i - 1].open - C[i].open <= 0.25, `shut ${C[i].shut}: ${C[i - 1].open} -> ${C[i].open}, no snap`);
+  }
+  for (const c of C) assert.ok(c.leastR >= 1, `shut ${c.shut}: a lid at ${c.leastR} eyeball radii, inside the eye`);
   for (const t of J.textures) assert.ok(Math.max(...t.size) <= FRAME_BUDGET.texturePx, t.name);
   assert.ok(Math.max(...J.backdrop.size) <= FRAME_BUDGET.texturePx); assert.ok(J.bytes <= FRAME_BUDGET.fileBytes);
   assert.equal(J.backdrop.card.z, -6); assert.equal(J.backdrop.card.gain, 0.22);
@@ -787,7 +812,8 @@ test('47 tiger glb (2c): jungle.json, the trunks, vines, ground and the owl, wit
     const KINDS = ['banana', 'fan', 'monstera', 'sword', 'fern', 'round'];
     const leaves = M.layoutOf(1).filter(l => M.visibleAt(l, 1)).reduce((a, l) => a + L.nodeTriangles[`leaf_${KINDS[l.kind]}${l.layer <= 2 ? '' : '_light'}`], 0);
     assert.equal(leaves, 164400, '47\'s 246 leaves: 60 front size, 186 light');
-    assert.ok(T.triangles + leaves + J.triangles <= FRAME_BUDGET.triangles, `${T.triangles + leaves + J.triangles} triangles`);
+    const all = T.triangles + leaves + J.triangles + 2;   // the backdrop's card is 2 (review 1)
+    assert.ok(all <= FRAME_BUDGET.triangles, `${all} triangles`);
     assert.ok(T.bytes + L.bytes + J.bytes + J.backdrop.bytes <= FRAME_BUDGET.sceneBytes);
   }
 });

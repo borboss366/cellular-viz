@@ -30,7 +30,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_CHROME, launchChrome } from '../../headless-lib.mjs';
-import { BUDGET, rgb, differ, where, med, serveFiles, openTool } from './turntable.mjs';
+import { BUDGET, rgb, differ, where, med, serveFiles, openTool, gpuRounds } from './turntable.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(HERE, '../../..');
 const MODEL = path.join(ROOT, 'out/47-tiger/model'), LT = path.join(ROOT, 'out/47-tiger/leafturn');
@@ -41,7 +41,6 @@ const CHROME = opt('--chrome', DEFAULT_CHROME), GPU = args.includes('--gpu'), RO
 export const LEAF_BUDGET = { front: 1500, deep: 400, keys: ['curl', 'droop', 'gust', 'push'], textures: 1, texturePx: BUDGET.texturePx,
   taskMs: BUDGET.taskMs, loadMs: BUDGET.loadMs, fileBytes: 6 * 1024 * 1024, sceneBytes: 12 * 1024 * 1024 };
 const POSES = ['rest', 'push', 'gust', 'droop', 'curl', 'light'];
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 async function main() {
   for (const f of [path.join(MODEL, 'leaves.glb'), path.join(MODEL, 'leaves.json'), path.join(LT, 'leafviews.json'), ...(GPU ? [path.join(MODEL, 'tiger.glb')] : [])])
@@ -131,18 +130,8 @@ async function main() {
     if (GPU) {
       const runs = [['the leaves instanced, the tiger, the shadow map', 'view=gpu'], ['the leaves as separate meshes, the tiger, the shadow map', 'view=gpu&instanced=0'],
         ['the tiger and the shadow map, no leaves', 'view=gpu&leaves=0'], ['the leaves instanced and the tiger, no shadow map', 'view=gpu&shadow=0']];
-      const got = Object.fromEntries(runs.map(([l]) => [l, []]));
-      for (let r = 1; r <= ROUNDS; r++) for (const [label, qs] of runs) {
-        const page = await open(qs, 1280, 720); if (!page) continue;
-        const field = await page.evaluate('window.__load && window.__load.field');
-        await sleep(4000); const n0 = await page.evaluate('window.__gpu.ms.length'); await sleep(10000);
-        const res = await page.evaluate(`(() => { const g = window.__gpu; if (!g.ext) return null; const m = g.ms.slice(${n0}).sort((a, b) => a - b); return { n: m.length, p50: m[m.length >> 1], p95: m[Math.floor(m.length * 0.95)] }; })()`);
-        await page.close();
-        if (!res || !res.n) { console.log('gpu: no timer query on this GPU'); bad++; continue; }
-        got[label].push(res); console.log(`round ${r} ${label}${field ? ` (${field.leaves} leaves, ${field.front} front size, ${field.triangles} triangles, ${field.draws} draws)` : ''}: p50 ${res.p50.toFixed(3)} ms, p95 ${res.p95.toFixed(3)} ms (${res.n} frames)`);
-      }
-      for (const [label, rs] of Object.entries(got)) if (rs.length)
-        console.log(`median of ${rs.length}, ${label}: p50 ${med(rs.map(x => x.p50)).toFixed(3)} ms, p95 ${med(rs.map(x => x.p95)).toFixed(3)} ms`);
+      bad += await gpuRounds(open, runs, ROUNDS, (l, field) => `${l}${field ? ` (${field.leaves} leaves, ${field.front} front size, ${field.triangles} triangles, ${field.draws} draws)` : ''}`,
+        page => page.evaluate('window.__load && window.__load.field'));
     }
   } finally { await chrome.close(); srv.close(); }
   process.exit(bad ? 1 : 0);
