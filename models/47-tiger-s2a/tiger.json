@@ -1,0 +1,59 @@
+{
+ "animations": 0,
+ "attributes": [
+  "NORMAL",
+  "POSITION",
+  "TEXCOORD_0"
+ ],
+ "blender": "5.3.1",
+ "bones": 0,
+ "byteParts": {
+  "images": 1325066,
+  "json": 1696,
+  "meshes": 1311802
+ },
+ "bytes": 2638592,
+ "emissiveFactor": [
+  0.78,
+  0.78,
+  0.78
+ ],
+ "emissiveStrength": 1.0,
+ "materials": [
+  "tiger"
+ ],
+ "meshes": 1,
+ "nodes": [
+  "tiger"
+ ],
+ "scripts": {
+  "tools/blender/47-tiger/common.py": "7e1db93fcfaf6edf06234b033e097447236acb6bf487d28968a1808a53392005",
+  "tools/blender/47-tiger/export.py": "59c9c99cfb279b8636c6cf90ba0567bd4666fdb7643e7e948cc1506dbd3979be",
+  "tools/blender/47-tiger/model.py": "d6a6833680bdb3ffd955a8051e0ed951a2d271b8b5666b91e6fa444111c38178",
+  "tools/blender/47-tiger/stripes.py": "a134554f84bde37f01ed7ffc1b020f86d70c1b47ea53d8348487ea5b2bddc107",
+  "tools/blender/47-tiger/tiger.py": "fa653105591213b643090b8d940377e1108c4b6e3452fbf38852105d2a6e9b53"
+ },
+ "shapeKeys": [],
+ "textures": [
+  {
+   "bytes": 1100259,
+   "mime": "image/jpeg",
+   "name": "tiger_col",
+   "size": [
+    2048,
+    2048
+   ]
+  },
+  {
+   "bytes": 224807,
+   "mime": "image/jpeg",
+   "name": "tiger_nrm",
+   "size": [
+    1024,
+    1024
+   ]
+  }
+ ],
+ "triangles": 43876,
+ "vertices": 32767
+}
