@@ -1,5 +1,5 @@
 // Frozen records of the three.js scenes' GL calls (#554, docs/CELLULAR_VIZ_BRIEF_CATCH_UP.md, package C): 42 Cake Three,
-// 43 Shape Shifter Three, 44 Skate Park Three, 46 Traveller Video and 47 Tiger in the Leaves, run in node by three r187 against a recording stand-in WebGL2 context.
+// 43 Shape Shifter Three, 44 Skate Park Three, 46 Traveller Video, 47 Tiger in the Leaves and 48 Carousel Cake, run in node by three r187 against a recording stand-in WebGL2 context.
 // Every call three and the scene make on the context, with its arguments (the shaders' source text, every uniform and
 // buffer upload, the vertex attributes' layout, every bind, clear and draw), hashed per frame by frozen-lib.mjs. Three
 // uploads only the uniforms and sets up only the attributes the linked program reports, so the stand-in reports what
@@ -8,7 +8,8 @@
 // value, and so is in the record. Recorded on main before the scenes
 // moved onto experiments/host/three-kit.js (42 and 46 at 2c1960f; 47 at 5e39d86, after #600 compiled its scene for its
 // own target; 43 at 8168130, after #602's droplets and jump fix; 44 at f5a63a0, after the camera kit #625 and the
-// Blender rider #631): the move must not change one call.
+// Blender rider #631; 48 at d4e228c, before it took the rest of its copies from the kit, #636): the move must not change
+// one call.
 //
 // Cases per scene: the default run (init at 960x540, the compile, 150 frames with the triggers pressed, a resize, the
 // render scale to 1, dispose), and the 8-bit fallback (the first half-float framebuffer reported incomplete). 44 has a
@@ -17,7 +18,7 @@
 // What the record cannot see: the pixels the GPU makes of these calls (the stills, compared in the pull request).
 //
 // Regenerating (a decision that the scene's GL calls changed on purpose; say so in the pull request):
-//   FROZEN_RECORD=cake42 node --test qa/runner/test/frozen-three.test.mjs      (likewise shifter43, traveller46, tiger47, skate44)
+//   FROZEN_RECORD=cake42 node --test qa/runner/test/frozen-three.test.mjs      (likewise shifter43, traveller46, tiger47, skate44, carousel48)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { frozen } from './frozen-lib.mjs';
@@ -27,6 +28,7 @@ import * as S43 from '../../../experiments/43-shape-shifter-three.mjs';
 import * as S46 from '../../../experiments/46-traveller-video.mjs';
 import * as S47 from '../../../experiments/47-tiger-leaves.mjs';
 import * as S44 from '../../../experiments/44-skate-park-three.mjs';
+import * as S48 from '../../../experiments/48-carousel-cake.mjs';
 
 const tick = () => new Promise(r => setTimeout(r, 15));
 const quiet = async f => { const w = console.warn, l = console.log; console.warn = () => {}; console.log = () => {}; try { return await f(); } finally { console.warn = w; console.log = l; } };
@@ -163,6 +165,8 @@ const SCENES = [
   // 44 first recorded on the camera kit (#625) at 12ea643, before ?rider=glb (#609 stage 3); recorded again at f5a63a0
   // (the default and the fallback the same hashes), now with the Blender rider too, before 44 moved onto the kit (#554)
   { short: 'skate44', mod: S44, ctl: { beat: 0.5, glide: 0.5, camera: 0.5, surface: 0.5, colour: 0.5 }, presses: [1, 2], glb: true },
+  // 48 takes trackGL from the kit; recorded at d4e228c before it took the kit's other parts (#636)
+  { short: 'carousel48', mod: S48, ctl: { beat: 0.5, lift: 0.5, spin: 0.5, colour: 0.5, intensity: 0.5 }, presses: [1, 2] },
 ];
 function frameAt(sc, f, ctl) {
   const t = f / 60, beats = f / 30, prev = (f - 1) / 30;
