@@ -13,7 +13,7 @@ import * as F from '../../../experiments/52-leaf-flight.mjs';
 import * as M from '../../../experiments/52-falling-leaves-math.mjs';
 import * as mod from '../../../experiments/52-falling-leaves.mjs';
 import { checkAdapter } from '../../../experiments/host/adapters.js';
-import { checkControls } from '../../../experiments/host/map.js';
+import { checkControls, suggested } from '../../../experiments/host/map.js';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const ASSETS = path.join(REPO, 'experiments/assets/52'), META = JSON.parse(fs.readFileSync(path.join(ASSETS, 'assets.json'), 'utf8'));
@@ -285,6 +285,9 @@ test('the host takes its adapter and its controls; the gesture is data; the knob
   assert.deepEqual(mod.TRIGGERS.map(t => t.name), ['whirl', 'puff']);
   assert.deepEqual(mod.CONTROLS.filter(c => c.kind === 'range').map(c => c.name), ['beat', 'amount', 'push', 'colour', 'breeze', 'fall', 'size', 'light', 'intensity']);
   assert.equal(mod.CONTROLS.find(c => c.name === 'push').label, 'wind strength');
+  // amount is the scene's amount control: the map puts it on fader 3, beat on fader 2, the other ranges on the knobs
+  assert.deepEqual(mod.CONTROLS.filter(c => c.amount).map(c => c.name), ['amount']);
+  const sug = suggested(mod.CONTROLS); assert.equal(sug.fader3, 'amount'); assert.equal(sug.fader2, 'beat'); assert.ok(!Object.entries(sug).some(([k, v]) => k.startsWith('knob') && v === 'amount'), 'not on a knob as well');
   assert.deepEqual(mod.HOST.knobs, { amount: 2, push: 3, colour: 4 });
   assert.deepEqual(mod.GESTURES, [{ name: 'wind', label: 'wind', ids: true, size: true }]); assert.equal(mod.default.gestures, mod.GESTURES);
   assert.deepEqual(mod.DETAIL.map(d => [d.name, d.default]), [['seed', 1], ['renderScale', 0.8], ['windDemo', false]]);

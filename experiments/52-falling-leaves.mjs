@@ -291,7 +291,8 @@ export function createScene({ load = loadAssets } = {}) {
 const RANGES = [['amount', 'leaves'], ['push', 'wind strength'], ['colour', 'green … red'], ['breeze', 'breeze'], ['fall', 'fall speed'], ['size', 'leaf size'], ['light', 'sunlight'], ['intensity', 'intensity']];
 export const MACROS = RANGES.map(([name, label], i) => ({ slot: `macro${i + 1}`, name, label, default: 0.5, quantise: 'none' }));
 export const TRIGGERS = [['whirl', 'whirl', 'Z'], ['puff', 'puff', 'X']].map(([name, label, key], i) => ({ slot: `trigger${i + 1}`, name, label, key, mode: 'tap', timing: 'now', repeats: 'restart', attackMs: 0, decayMs: 0 }));
-export const CONTROLS = [{ name: 'beat', label: 'beat strength', kind: 'range', default: 0.5 }, ...RANGES.map(([name, label]) => ({ name, label, kind: 'range', default: 0.5 })), ...TRIGGERS.map(t => ({ name: t.name, label: t.label, kind: 'action' }))];
+// amount: the scene's amount control, on fader 3 (docs/CELLULAR_VIZ_BRIEF_CONTROLS.md; the user, review 3 of #641)
+export const CONTROLS = [{ name: 'beat', label: 'beat strength', kind: 'range', default: 0.5 }, ...RANGES.map(([name, label]) => ({ name, label, kind: 'range', default: 0.5, ...(name === 'amount' ? { amount: true } : {}) })), ...TRIGGERS.map(t => ({ name: t.name, label: t.label, kind: 'action' }))];
 // the one gesture (the controls brief's kind, with the brief's id and size): data, readable without running the scene.
 // Beside CONTROLS because the host's check (host/map.js) knows no gesture kind yet; the host's gestures (#514) read it
 export const GESTURES = [{ name: 'wind', label: 'wind', ids: true, size: true }];
