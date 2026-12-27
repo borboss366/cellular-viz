@@ -229,7 +229,8 @@ and git objects only, never checks it out or runs it, and writes nothing to GitH
 - **files**: only the scene's own, tied to its number and name (`mergeOwnFile`): the box's list above, plus a wider
   list for this check only, `tools/blender/NN-<part>.mjs` and `qa/runner/test/fixtures/<tag>NN-<part>.json`, flat.
   A file on the wider list named (`git grep`, main's tree and the head's) by any file in `experiments/`, `qa/` or
-  `tools/` that is not the scene's own is a no. A change to the scene's own files is fine; removed or renamed is not.
+  `tools/` that is not the scene's own is a no. A change to the scene's own files is fine; removed or renamed is not,
+  nor a symlink. A new scene's number is no other scene's on main (`numberTaken`, the box's rule).
 - **show**: `set.json` and `test-set.json` untouched, the scene in neither, and in no named set. The named sets'
   folder comes from `--sets <dir>` or `CONDUCTOR_SETS`; neither, or a file there that does not read, is a no.
 - **box**: `test-pr` PASS (flaky counts) on the head commit, and `qa-ready` PASS on it without a flash notice.

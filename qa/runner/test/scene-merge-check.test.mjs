@@ -31,6 +31,7 @@ function good() {
     files: FILES.map(p => ({ status: 'added', path: p })),
     qa: { status: 'ok', json: { version: 1, id: ID, page: 'scene' } },
     headTree: tree,
+    mainFiles: ['experiments/32-crab-walk.mjs', 'experiments/host/loop.js', 'experiments/assets/44/badger.glb', 'tools/blender/44-badger/look.py'],
     set: { version: 1, scenes: [{ name: 'Crab Walk', page: 'scene.html', query: { s: '32-crab-walk' } }, { name: 'Old', page: '05-old.html' }] },
     testSet: { version: 1, scenes: [] },
     named: { ok: true, why: '1 read', sets: [{ file: 'home.json', set: { name: 'home', scenes: [{ s: '32-crab-walk' }] } }] },
@@ -124,6 +125,23 @@ test('no (files): no QA file, a QA file that is not JSON, no scene in it, two sc
 test('no (files): the scene\'s module is not in the head commit', () => {
   const x = good(); x.headTree.delete('experiments/51-liquid-face.mjs');
   no(x, 'files', /experiments\/51-liquid-face\.mjs, the scene's module, is not in the head commit/);
+});
+
+test('no (files): a new scene under a number another scene has on main (test-set.mjs numberTaken)', () => {
+  let x = good(); x.mainFiles.push('experiments/51-other.mjs'); no(x, 'files', /the number 51 is another scene's: experiments\/51-other\.mjs is on main/);
+  x = good(); x.mainFiles.push('experiments/assets/51/x.glb'); no(x, 'files', /the number 51 is another scene's/);
+  x = good(); x.mainFiles = null; no(x, 'files', /main's files did not read/);
+});
+
+test('no (files): a change to a scene whose module is neither in the PR nor on main', () => {
+  const x = good(); x.files = x.files.filter(f => f.path !== 'experiments/51-liquid-face.mjs');
+  no(x, 'files', /experiments\/51-liquid-face\.mjs is neither in the PR nor on main/);
+  x.mainFiles.push('experiments/51-liquid-face.mjs'); assert.deepEqual(M.decide(x).reasons, [], 'a fix to a scene on main');
+});
+
+test('no (files): a symlink or a submodule, or a file not in the head commit', () => {
+  let x = good(); x.headTree.set('experiments/51-liquid-face-math.mjs', null); no(x, 'files', /51-liquid-face-math\.mjs: not a plain file/);
+  x = good(); x.headTree.delete('docs/scenes/51-liquid-face.md'); no(x, 'files', /51-liquid-face\.md: not in the head commit/);
 });
 
 test('no (files): the list of files did not read, or is empty', () => {
@@ -234,8 +252,10 @@ test('every reason at once: three nos are all listed, not the first only', () =>
   assert.match(M.format(d), /\nNO\n[\s\S]*docs\/TEAMS\.md[\s\S]*flash notice[\s\S]*the label hold[\s\S]*the user decides/);
 });
 
-test('parseTree: blobs with sizes; anything else is a size that does not read', () => {
-  const t = M.parseTree(`100644 blob ${'a'.repeat(40)} 5430540\texperiments/assets/51/face.glb\u0000160000 commit ${'b'.repeat(40)}       -\tvendor/x\0`);
+test('parseTree: plain files with sizes; a symlink or a submodule is a size that does not read', () => {
+  const t = M.parseTree(`100644 blob ${'a'.repeat(40)} 5430540\texperiments/assets/51/face.glb\u0000160000 commit ${'b'.repeat(40)}       -\tvendor/x\u0000120000 blob ${'d'.repeat(40)}      20\texperiments/assets/51/link.glb\u0000100755 blob ${'e'.repeat(40)}      9\ttools/blender/51-run.sh\0`);
+  assert.equal(t.get('experiments/assets/51/link.glb'), null);
+  assert.equal(t.get('tools/blender/51-run.sh'), 9);
   assert.equal(t.get('experiments/assets/51/face.glb'), 5430540);
   assert.equal(t.get('vendor/x'), null);
 });
@@ -259,6 +279,7 @@ function fakeRun({ files = FILES, labels = ['qa-ready'], grep = {}, hashes = { m
       if (g[0] === 'fetch' || g[0] === 'cat-file') return { status: 0, stdout: '' };
       if (g[0] === 'hash-object') return { status: 0, stdout: hashes.here + '\n' };
       if (g[0] === 'rev-parse') return { status: 0, stdout: hashes.main + '\n' };
+      if (g[0] === 'ls-tree' && g.includes('--name-only')) return { status: 0, stdout: ['experiments/32-crab-walk.mjs', 'experiments/host/loop.js'].join('\0') };
       if (g[0] === 'ls-tree') return { status: 0, stdout: tree };
       if (g[0] === 'show' && g[1] === `${HEAD}:qa/experiments/700.json`) return { status: 0, stdout: JSON.stringify({ id: ID }) };
       if (g[0] === 'show' && g[1] === 'origin/main:experiments/set.json') return { status: 0, stdout: '{"version":1,"scenes":[]}' };

@@ -23,7 +23,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { sceneOwnFile, sceneKey, qaVerdict, sizeCheck, SIZE, HOST_NAME, HOST_PAGE } from './test-set.mjs';
+import { sceneOwnFile, sceneKey, qaVerdict, sizeCheck, numberTaken, SIZE, HOST_NAME, HOST_PAGE } from './test-set.mjs';
 
 export const SECTIONS = ['check', 'files', 'show', 'box', 'sizes', 'hold'];
 export const CONFIRM = [
@@ -108,7 +108,7 @@ export const inNamedSet = (set, id) => (set && Array.isArray(set.scenes) ? set.s
  * read, and every such null is a no.
  *   pr; mainCopy: { ok, why }; meta: { state, merged, draft, mergeable, labels: [names], head } (gh's pulls/<PR>);
  *   files: [{ status, path }]; qa: { status: 'ok'|'missing'|'bad', json }; headTree: Map path -> size (null: not a
- *   blob) of the head commit; set, testSet: main's set.json and test-set.json; named: { ok, why, sets: [{ file, set }] };
+ *   plain file: a symlink, a submodule) of the head commit; mainFiles: main's paths; set, testSet: main's set.json and test-set.json; named: { ok, why, sets: [{ file, set }] };
  *   comments: [{ body }]; hits: [{ path, by, where }] (a wider-list file named by a file not the scene's own)
  * -> { ok, pr, head, scene, sections: { <name>: { ok, lines: [] } }, reasons: [], confirm, assets }
  */
@@ -141,8 +141,18 @@ export function decide(x) {
       const kind = mergeOwnFile(f.path, id, pr);
       if (!kind) no('files', `${f.path}: not the scene's own`);
       else if (!OK_STATUS.has(f.status)) no('files', `${f.path}: ${f.status} (a scene PR adds or changes its own files; anything else goes to the user)`);
+      else if (tree && !tree.has(f.path)) no('files', `${f.path}: not in the head commit`);
+      else if (tree && tree.get(f.path) === null) no('files', `${f.path}: not a plain file (a symlink or a submodule)`);
       else if (kind === 'wider') wider.push(f.path);
     }
+    // a new scene takes a number no other scene has on main (test-set.mjs numberTaken, the box's rule); a change to a
+    // scene that is on main keeps its own number
+    const mod = files.find(f => f.path === `experiments/${id}.mjs`);
+    if (mod && mod.status === 'added') {
+      const taken = numberTaken(id.slice(0, 2), x.mainFiles, files.filter(f => f.status === 'added').map(f => f.path));
+      if (taken) no('files', `the number ${id.slice(0, 2)} is another scene's: ${taken}`);
+    } else if (!mod && Array.isArray(x.mainFiles) && !x.mainFiles.includes(`experiments/${id}.mjs`)) no('files', `experiments/${id}.mjs is neither in the PR nor on main`);
+    else if (!Array.isArray(x.mainFiles)) no('files', 'main\'s files did not read');
   }
   if (wider.length) {
     if (!Array.isArray(x.hits)) no('files', 'could not search the trees for files that name the wider list');
@@ -245,12 +255,13 @@ export function readNamedSets(dir) {
   return { ok: true, why: `${sets.length} read`, sets };
 }
 
-/** git ls-tree -r -l -z output -> Map path -> size (null for anything not a blob) */
+/** git ls-tree -r -l -z output -> Map path -> size; null for anything not a plain file (a symlink, 120000, or a
+ *  submodule), as test-set.mjs gitSizes leaves those out, so a size of one does not read */
 export function parseTree(out) {
   const m = new Map();
   for (const rec of String(out).split('\0')) {
     const r = /^\d+ (\w+) [0-9a-f]+ +(\d+|-)\t(.+)$/s.exec(rec);
-    if (r) m.set(r[3], r[1] === 'blob' && r[2] !== '-' ? Number(r[2]) : null);
+    if (r) m.set(r[3], r[1] === 'blob' && /^100(?:644|755)$/.test(rec.slice(0, 6)) && r[2] !== '-' ? Number(r[2]) : null);
   }
   return m;
 }
@@ -306,6 +317,9 @@ export function gather(pr, { run, repo, root, setsDir, readSets = readNamedSets 
       }
     }
   }
+
+  const mt = git('ls-tree', '-r', '--name-only', '-z', 'origin/main');
+  x.mainFiles = mt.status === 0 ? mt.stdout.split('\0').filter(Boolean) : null;
 
   const show = p2 => { const s = git('show', `origin/main:${p2}`); try { return s.status === 0 ? JSON.parse(s.stdout) : null; } catch { return null; } };
   x.set = show('experiments/set.json');
