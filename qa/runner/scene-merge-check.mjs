@@ -4,7 +4,7 @@
 //   node qa/runner/scene-merge-check.mjs <PR> [--sets <dir>] [--json]
 //        run from an up-to-date main checkout; gh signed in. Exit 0 yes, 1 no, 2 usage.
 //        the named sets' folder: --sets <dir>, else the environment variable CONDUCTOR_SETS (conduct-serve's name);
-//        neither is a no. There is no default folder, by the user's word (28 Dec).
+//        neither is a no. There is no default folder, by the user's word (27 Dec).
 //
 // It checks five things and says yes, or no with every reason (it never stops at the first):
 //   files  only the scene's own (mergeOwnFile below), and nothing on the wider list is named by a file that is not
@@ -39,7 +39,7 @@ const re = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /**
  * Is path one of the scene's own files, for the merge check? id: the scene (NN-name), pr: the PR's number.
  * -> 'box' (the box's own list, test-set.mjs sceneOwnFile, or the scene files below), 'wider' (the merge check's
- *    wider list only, the user's answer (a) of 28 Dec), or '' (not the scene's). Every pattern is tied to the scene's
+ *    wider list only, the user's answer (a) of 27 Dec), or '' (not the scene's). Every pattern is tied to the scene's
  *    number NN, so a change to another scene, a shared test or a shared tool is never the scene's own:
  *      experiments/NN-*.html|mjs|js|json                   its modules, flat
  *      experiments/stills/NN-name.jpg                      its still
