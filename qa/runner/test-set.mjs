@@ -23,16 +23,18 @@
 //       docs/scenes/NN-name.md                         its brief and page
 //       tools/blender/NN-*.py                          the Blender scripts that made its files
 //       tools/blender/NN-<name>/<file>                 or a folder of them (44's, 47's), one level, text files only
-//     only when NN is no other scene's number on main (no experiments/NN-*.mjs|html, assets/NN/ or tools/blender/NN-*
-//     but the PR's own), and no file it adds is a symlink
-//     and its files in experiments/assets/ and tools/blender/ are within the sizes (docs/BLENDER_FILES.md, the user
+//     only when NN is no other scene's number on main: no experiments/NN-*.mjs|html, assets/NN/ or tools/blender/NN-*
+//     there, counting every file of main's, even one the PR adds too (numberTaken; asked for any of these three)
+//   - every file it adds is a plain file in git (mode 100644 or 100755): no symlink, no gitlink (a submodule)
+//   - its files in experiments/assets/ and tools/blender/ are within the sizes (docs/BLENDER_FILES.md, the user
 //     27 Dec): at most SIZE.FILE a file and SIZE.SCENE all together, read from the tested commit in git (ls-tree),
 //     never from an asset's .json; a size that cannot be read refuses. Over them, the user decides. The same check on
-//     a PR number, for a merge by the head: node qa/runner/test-set.mjs check-size <PR>
+//     a PR number, for a merge by the head: node qa/runner/test-set.mjs check-size <PR>; it counts toward the
+//     scene's SIZE.SCENE the files of its number already in the commit too (a follow-up PR to a scene on main)
 //     The catalogue of scenes (experiments/scenes.json) is not in git since #555: it is made where it is needed, so a
 //     scene PR never touches it, and a PR that adds or changes it is not a scene PR
 // So it never touches set.json, test-set.json, a file that exists (shared code, the conductor, the clock, slot/set,
-// beatd, the runner, the docs, another scene, a test): a change to an existing scene merges by hand.
+// beatd, the runner, other docs, another scene, a test): a change to an existing scene merges by hand.
 //
 //   node qa/runner/test-set.mjs check <pr> <files.tsv> <root> <set.json>
 //        files.tsv: "<status>\t<path>" per line (GitHub's pull files); root: the PR's checkout
@@ -123,7 +125,7 @@ export const sizedFiles = files => files.filter(f => f && f.status !== 'removed'
  * The size check. files: [{ status, path }]; sizes: { path: bytes } (or a Map) from the commit in git.
  * -> { ok, rows: [{ path, size }], total, reasons }; a size that is missing or not a whole number refuses
  */
-export function sizeCheck(files, sizes) {
+export function sizeCheck(files, sizes, others = []) {
   const get = p => (sizes instanceof Map ? sizes.get(p) : sizes && Object.prototype.hasOwnProperty.call(sizes, p) ? sizes[p] : undefined);
   const rows = [], reasons = [];
   let total = 0, unread = false;
@@ -132,6 +134,12 @@ export function sizeCheck(files, sizes) {
     if (!Number.isSafeInteger(n) || n < 0) { rows.push({ path: p, size: null }); unread = true; reasons.push(`${p}: its size could not be read from git, so the user decides`); continue; }
     rows.push({ path: p, size: n }); total += n;
     if (n > SIZE.FILE) reasons.push(`${p}: ${mb(n)} MB (${n} bytes), over the ${mb(SIZE.FILE)} MB a file (docs/BLENDER_FILES.md): the user decides`);
+  }
+  // the scene's files the PR does not touch (already on main): they count toward the scene, not as the PR's files
+  for (const p of others) {
+    const n = get(p);
+    if (!Number.isSafeInteger(n) || n < 0) { rows.push({ path: p, size: null, kept: true }); unread = true; reasons.push(`${p}: its size could not be read from git, so the user decides`); continue; }
+    rows.push({ path: p, size: n, kept: true }); total += n;
   }
   if (!unread && total > SIZE.SCENE) reasons.push(`the scene's files in experiments/assets/ and tools/blender/: ${mb(total)} MB (${total} bytes) together, over the ${mb(SIZE.SCENE)} MB a scene (docs/BLENDER_FILES.md): the user decides`);
   return { ok: !reasons.length, rows, total, reasons };
@@ -156,6 +164,14 @@ export function sizesOf(tree) {
   return out;
 }
 export const gitSizes = (root, rev, paths) => sizesOf(gitTree(root, rev, paths));
+// the numbers (NN) of the sized files a PR touches, and the other files of those numbers in a commit's tree (review 3
+// of #640: 3 MB added to a scene holding 10 MB on main is 13 MB, over the 12 MB a scene)
+const NUMBER = p => (/^experiments\/assets\/(\d\d)\//.exec(p) || /^tools\/blender\/(\d\d)-/.exec(p) || [])[1];
+export function sceneOthers(treePaths, files) {
+  const mine = new Set(files.map(f => f && f.path)), nns = new Set(sizedFiles(files).map(NUMBER).filter(Boolean));
+  return [...treePaths].filter(p => SIZED(p) && nns.has(NUMBER(p)) && !mine.has(p)).sort();
+}
+export const SCENE_DIRS = ['experiments/assets', 'tools/blender'];
 
 export function classify({ pr, files, set, qaJson, validate, sizes, mainFiles, modes }) {
   // the opt-in first: a pull request that does not ask for the test set gets one short line, not a list of its files
@@ -180,11 +196,12 @@ export function classify({ pr, files, set, qaJson, validate, sizes, mainFiles, m
     const m = modeOf(p);
     if (!PLAIN.has(m)) reasons.push(`${p}: ${m === '120000' ? 'a symlink' : m === '160000' ? 'a gitlink (a submodule)' : m === undefined ? 'its mode could not be read from git' : `mode ${m}`} (the test set takes plain files only)`);
   }
-  // assets and Blender files under NN only when NN is this scene's alone (review 1 of #640: 44-fake into 44's folders)
-  const placed = files.filter(f => f.status === 'added' && SIZED(f.path) && sceneOwnFile(f.path, sceneName));
+  // assets, the page and Blender files under NN only when NN is this scene's alone (review 1 of #640: 44-fake into 44's
+  // folders; review 3: its docs/scenes/44-fake.md too)
+  const placed = files.filter(f => f.status === 'added' && sceneOwnFile(f.path, sceneName));
   if (placed.length) {
     const why = numberTaken(String(sceneName).slice(0, 2), mainFiles);
-    if (why) reasons.push(`${placed[0].path}: number ${String(sceneName).slice(0, 2)} belongs to another scene (${why}); its assets and Blender files merge by hand`);
+    if (why) reasons.push(`${placed[0].path}: number ${String(sceneName).slice(0, 2)} belongs to another scene (${why}); its assets, page and Blender files merge by hand`);
   }
   // the sizes: from the tested commit (test-pr.sh's check reads them with gitSizes); none given refuses a sized file
   for (const r of sizeCheck(files, sizes).reasons) reasons.push(r);
@@ -332,10 +349,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       }
     }
     if (!rev) { console.error('check-size: --files needs --rev'); process.exit(2); }
-    const r = sizeCheck(files, gitSizes(root, rev, sizedFiles(files)));
+    // one read of the commit's scene folders: the PR's files and the rest of its scene's (review 3 of #640)
+    const tree = gitTree(root, rev, [...new Set([...SCENE_DIRS, ...sizedFiles(files)])]);
+    const r = sizeCheck(files, sizesOf(tree), sceneOthers(tree ? tree.keys() : [], files));
     console.log(`check-size${pr && /^\d+$/.test(pr) ? ` #${pr}` : ''} at ${rev.slice(0, 8)} (at most ${mb(SIZE.FILE)} MB a file, ${mb(SIZE.SCENE)} MB a scene):`);
-    for (const x of r.rows) console.log(`  ${x.size === null ? '      ?' : mb(x.size).padStart(7)} MB  ${x.path}`);
-    console.log(`  ${mb(r.total).padStart(7)} MB  together (${r.rows.length} file${r.rows.length === 1 ? '' : 's'})`);
+    for (const x of r.rows) console.log(`  ${x.size === null ? '      ?' : mb(x.size).padStart(7)} MB  ${x.path}${x.kept ? '  (the scene\'s, not in the PR)' : ''}`);
+    const kept = r.rows.filter(x => x.kept).length, n = r.rows.length;
+    console.log(`  ${mb(r.total).padStart(7)} MB  together (${n} file${n === 1 ? '' : 's'}${kept ? `, ${kept} of them already in the scene` : ''})`);
     if (r.ok) console.log('PASS'); else { for (const x of r.reasons) console.log(`REFUSED: ${x}`); }
     process.exit(r.ok ? 0 : 1);
   } else if (cmd === 'qa') {

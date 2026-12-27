@@ -242,7 +242,7 @@ test('test set, the sizes come from git: gitSizes reads a commit with ls-tree; c
     assert.equal(T.gitSizes(dir, 'nope', ['tools/blender/52-forest.py']).size, 0, 'an unknown commit: nothing read');
     const tsv = path.join(dir, 'files.tsv'), cli = (lines, r = rev) => { fs.writeFileSync(tsv, lines.join('\n') + '\n'); return spawnSync(process.execPath, [path.join(RUNNER, 'test-set.mjs'), 'check-size', '--files', tsv, '--rev', r], { cwd: dir, encoding: 'utf8' }); };
     const ok = cli(['added\texperiments/assets/52/a b.json', 'added\texperiments/52-x.mjs']);
-    assert.equal(ok.status, 0, ok.stdout + ok.stderr); assert.match(ok.stdout, /0\.01 MB {2}experiments\/assets\/52\/a b\.json/); assert.match(ok.stdout, /together \(1 file\)/); assert.match(ok.stdout, /^PASS$/m);
+    assert.equal(ok.status, 0, ok.stdout + ok.stderr); assert.match(ok.stdout, /0\.01 MB {2}experiments\/assets\/52\/a b\.json/); assert.match(ok.stdout, /6\.01 MB {2}tools\/blender\/52-forest\.py {2}\(the scene's, not in the PR\)/); assert.match(ok.stdout, /together \(2 files, 1 of them already in the scene\)/); assert.match(ok.stdout, /^PASS$/m);
     const big = cli(['added\texperiments/assets/52/a b.json', 'added\ttools/blender/52-forest.py']);
     assert.equal(big.status, 1); assert.match(big.stdout, /REFUSED: tools\/blender\/52-forest\.py: 6\.01 MB \(6000001 bytes\), over the 6\.00 MB a file/); assert.doesNotMatch(big.stdout, /^PASS$/m);
     const unread = cli(['added\texperiments/assets/52/gone.jpg']);
@@ -294,6 +294,42 @@ test('review 2 of #640: names with \'..\' or a leading dot are no scene file any
     assert.match(cs(['added\texperiments/assets/52/link.json']).stdout, /REFUSED: .*link\.json: its size could not be read/, 'a symlink has no size');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   assert.deepEqual(T.parseFiles('added\ta b\tc\nmodified\tx\n\n'), [{ status: 'added', path: 'a b\tc' }, { status: 'modified', path: 'x' }]);
+});
+
+test('review 3 of #640: a page under another scene\'s number is refused like its assets; check-size counts the scene\'s files already on main', () => {
+  // the reviewer's probe: 44-fake with only its page in docs/scenes, while 44's scene is on main
+  const fake = { version: 1, id: '44-fake', testSet: { name: 'Fake', page: 'scene.html', query: { s: '44-fake' } } };
+  const pr = [add('experiments/44-fake.mjs'), add('docs/scenes/44-fake.md'), add('qa/experiments/400.json')];   // the probe's 901, as this file's PR 400
+  const r = run(pr, { qaJson: fake, mainFiles: ['experiments/44-skate-park-three.mjs'] });
+  assert.equal(r.ok, false); assert.match(r.reasons.join('; '), /docs\/scenes\/44-fake\.md: number 44 belongs to another scene \(experiments\/44-skate-park-three\.mjs is on main\)/);
+  assert.equal(run(pr, { qaJson: fake, mainFiles: ['experiments/45-x.mjs'] }).ok, true, 'a free number: the page is fine');
+  // the scene's other files count: sceneOthers
+  assert.deepEqual(T.sceneOthers(['experiments/assets/52/big.jpg', 'experiments/assets/52/new.jpg', 'tools/blender/52-forest.py', 'tools/blender/53-x.py', 'experiments/assets/520/x.jpg', 'experiments/52-x.mjs'], [add('experiments/assets/52/new.jpg')]),
+    ['experiments/assets/52/big.jpg', 'tools/blender/52-forest.py'], 'its own number only');
+  const sc = T.sizeCheck([add('experiments/assets/52/new.jpg')], { 'experiments/assets/52/new.jpg': 3e6, 'experiments/assets/52/big.jpg': 10e6 }, ['experiments/assets/52/big.jpg']);
+  assert.equal(sc.ok, false); assert.equal(sc.total, 13e6); assert.match(sc.reasons.join('; '), /13\.00 MB \(13000000 bytes\) together, over the 12\.00 MB a scene/);
+  assert.equal(sc.reasons.length, 1, 'the file on main is not refused for its own size');
+  // the reviewer's 10 MB + 3 MB through the CLI, in a git repo: 10 MB of the scene committed (main), then 3 MB more
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ts-r3-'));
+  const git = (...x) => { const g = spawnSync('git', ['-C', dir, ...x], { encoding: 'utf8' }); assert.equal(g.status, 0, g.stderr); return g.stdout.trim(); };
+  try {
+    git('init', '-q'); git('config', 'user.email', 't@example.invalid'); git('config', 'user.name', 't');
+    fs.mkdirSync(path.join(dir, 'experiments/assets/52'), { recursive: true }); fs.mkdirSync(path.join(dir, 'tools/blender'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'experiments/assets/52/a.jpg'), Buffer.alloc(5e6)); fs.writeFileSync(path.join(dir, 'tools/blender/52-b.py'), Buffer.alloc(5e6));
+    fs.writeFileSync(path.join(dir, 'experiments/assets/53.jpg'), Buffer.alloc(10)); fs.mkdirSync(path.join(dir, 'experiments/assets/53')); fs.writeFileSync(path.join(dir, 'experiments/assets/53/c.jpg'), Buffer.alloc(5e6));
+    git('add', '-A'); git('commit', '-q', '-m', 'main');
+    fs.writeFileSync(path.join(dir, 'experiments/assets/52/more.jpg'), Buffer.alloc(3e6)); git('add', '-A'); git('commit', '-q', '-m', 'pr');
+    const tsv = path.join(dir, 'files.tsv'); fs.writeFileSync(tsv, 'added\texperiments/assets/52/more.jpg\n');
+    const out = spawnSync(process.execPath, [path.join(RUNNER, 'test-set.mjs'), 'check-size', '--files', tsv, '--rev', 'HEAD'], { cwd: dir, encoding: 'utf8' });
+    assert.equal(out.status, 1, out.stdout + out.stderr);
+    assert.match(out.stdout, /5\.00 MB {2}experiments\/assets\/52\/a\.jpg {2}\(the scene's, not in the PR\)/); assert.match(out.stdout, /tools\/blender\/52-b\.py/);
+    assert.doesNotMatch(out.stdout, /53/, 'another scene\'s files do not count');
+    assert.match(out.stdout, /13\.00 MB {2}together \(3 files, 2 of them already in the scene\)/); assert.match(out.stdout, /REFUSED: .*over the 12\.00 MB a scene/);
+    // a small follow-up passes, counted with the rest
+    git('rm', '-q', 'experiments/assets/52/more.jpg'); fs.writeFileSync(path.join(dir, 'experiments/assets/52/more.jpg'), Buffer.alloc(1e6)); git('add', '-A'); git('commit', '-q', '-m', 'pr2');
+    const ok = spawnSync(process.execPath, [path.join(RUNNER, 'test-set.mjs'), 'check-size', '--files', tsv, '--rev', 'HEAD'], { cwd: dir, encoding: 'utf8' });
+    assert.equal(ok.status, 0, ok.stdout); assert.match(ok.stdout, /11\.00 MB {2}together/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('test set removal: a scene\'s assets, page and Blender scripts go with it; an asset another file loads by its path stays', () => {

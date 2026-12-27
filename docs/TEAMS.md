@@ -85,7 +85,8 @@ commit in git; a file over, a total over, or a size that cannot be read
 and the user decides. The same check for a merge by the head, on a PR
 number: `node qa/runner/test-set.mjs check-size <PR>` (prints each file,
 its size, the total, and PASS or the reason; exit code non-zero when it
-refuses).
+refuses). It counts the scene's files already on main toward the 12 MB
+too, so a later PR that adds to a scene is held to the scene's total.
 
 ## Branches and pull requests
 
