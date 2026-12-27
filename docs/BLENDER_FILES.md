@@ -20,11 +20,11 @@ No Git LFS: the files are small enough for plain git, and every clone
 ## Size
 
 - At most 6 MB a file and 12 MB a scene. A brief may set less. Within
-  these limits nothing needs asking; over them needs the user's word.
+  these limits nothing needs asking; over them the user decides (27 Dec:
+  "let's ask me if it goes over the limit - otherwise - fine").
 - Every version stays in history. On 27 Dec, 16 versions of three
   models came to 49 MB across all branches. Rebake in as few commits
-  as you can, and never commit a bake that is not final to main's
-  history.
+  as you can, and never bring a bake that is not final to main.
 
 ## Making a bake again
 
@@ -59,16 +59,20 @@ No Git LFS: the files are small enough for plain git, and every clone
 ## Merging with the test set
 
 The user, 27 Dec: a scene's own Blender files may go through the test
-set's auto-merge. That covers new files in `experiments/assets/<NN>/`,
-`docs/scenes/<NN-name>.md` and `tools/blender/<NN>-*`, within the sizes
-above. Files over those sizes, and changes to files already on main,
-wait for his merge. The runner has to allow these paths first; until
-that change is on main, he merges them by hand.
+set's auto-merge (`docs/TEAMS.md`; the runner takes them from #640 on).
+That covers new files only:
+
+- `experiments/assets/<NN>/`: `.glb`, `.json`, `.jpg`, `.webp`;
+- `docs/scenes/<NN-name>.md`;
+- `tools/blender/<NN>-*.py`, or a folder `tools/blender/<NN>-<name>/`.
+  A node helper goes in the folder; beside it, it is refused.
+
+Not through the auto-merge: files over the sizes above, a `.blend`, a
+change to a file already on main, and anything made with a bought or
+downloaded pack whose licence nobody has read.
 
 ## Pictures on the stage
 
 `qa/conduct-serve.mjs` serves only the types in `ASSET_FILE` from
-`experiments/assets/`; anything else is a 404 on the stage. `.glb` and
-`.json` are there, and #640 adds `.jpg`. The first scene that needs
-`.webp` adds it, with a case in
-`qa/runner/test/conduct-serve-assets.test.mjs`.
+`experiments/assets/`: `.glb` and `.json`, and from #640 on `.jpg` and
+`.webp`. Anything else is a 404 on the stage.
