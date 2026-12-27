@@ -1,0 +1,227 @@
+// tools/ideas-tracker/click-checks.mjs: the click test of "My visuals" (house rules: a page the user clicks needs a
+// headless browser that pushes each button and checks the visible result). The same checks run on the Mac from here,
+// in a muted headless Chrome of its own (tools/headless-lib.mjs), and on the box through Playwright
+// (qa/runner/test/ideas-tracker-click.test.mjs).
+//
+//   node tools/ideas-tracker/click-checks.mjs        a temp data folder, the server on 127.0.0.1, every check; exit 1 on a FAIL
+//
+// clickChecks(open, links) → [{ name, ok, line }]. open({ width, height, dark }) gives a page { goto(url), evaluate(expr),
+// close() }; links: the friend's and the user's link of a server started on seed()'s data folder.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { fileURLToPath } from 'node:url';
+import * as L from './lib.mjs';
+
+export const USER_NAME = 'Testname';   // a stand-in for the user's name, so the page's "With <name>" words are checked
+
+// a plain PNG of one colour (the seeded stills and the picture the checks add)
+export function makePng(w, h, [r, g, b]) {
+  const crcT = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = buf => { let c = 0xffffffff; for (const x of buf) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([len, td, c]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: w }, () => [r, g, b]).flat())]);
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(Buffer.concat(Array(h).fill(row)))), chunk('IEND', Buffer.alloc(0))]);
+}
+// an MP4's first bytes and nothing playable: the page must offer it as a download (as an iPhone's HEVC in Chrome)
+export const BROKEN_MP4 = Buffer.concat([Buffer.from('00000018667479706d703432000000006d70343269736f6d', 'hex'), Buffer.alloc(64)]);
+
+/** a data folder with two visuals: Garden test (your look: a clip, two stills, a reference) and Herd test (with the user) */
+export function seed(dataDir) {
+  L.loadConfig(dataDir);
+  const cfg = JSON.parse(fs.readFileSync(path.join(dataDir, 'config.json'), 'utf8'));
+  L.writeJson(path.join(dataDir, 'config.json'), { ...cfg, port: 0, userName: USER_NAME });
+  const t0 = Date.now();
+  const mk = (name, step, ageMs, extra) => {
+    const v = { ...L.newVisual(L.newId(), new Date(t0 - ageMs)), name, step, ...extra };
+    L.saveVisual(dataDir, v);
+    const d = L.visualDir(dataDir, v.id);
+    for (const s of v.media.stills) fs.writeFileSync(path.join(d, 'media', s), makePng(64, 36, [40, 160, 200]));
+    if (v.media.video) fs.writeFileSync(path.join(d, 'media', v.media.video), BROKEN_MP4);
+    for (const r of v.refs) fs.writeFileSync(path.join(d, 'refs', r.file), makePng(40, 30, [200, 120, 40]));
+    return v;
+  };
+  const garden = mk('Garden test', 2, 0, {
+    media: { video: L.newFileName('clip', 'mp4'), stills: [L.newFileName('still', 'png'), L.newFileName('still', 'png')] },
+    log: [{ who: 'friend', text: 'Flowers that sing.', at: '' }, { who: 'builder', text: 'First version is up.', at: '' }],
+    refs: [{ file: L.newFileName('ref', 'png'), kind: 'image', note: 'this glow', at: '' }],
+    tools: ['field'], used: ['field'], facts: [['Version', '2'], ['Runs smoothly', 'Not measured yet']],
+  });
+  const herd = mk('Herd test', 3, 60e3, { media: { video: null, stills: [L.newFileName('still', 'png')] }, log: [{ who: 'friend', text: 'Finished.', at: '' }] });
+  return { garden, herd };
+}
+
+// helpers in the page: wait for a condition, find a visible button by its words
+const H = `(() => {
+  window.__w = async (f, ms = 5000) => { const t0 = performance.now(); for (;;) { try { const r = f(); if (r) return r; } catch {} if (performance.now() - t0 > ms) return null; await new Promise(r => setTimeout(r, 40)); } };
+  window.__btn = t => [...document.querySelectorAll('button')].find(b => b.textContent.trim().startsWith(t) && b.offsetParent !== null);
+  window.__toast = () => document.getElementById('toast').textContent;
+  window.__type = (el, t) => { el.value = t; el.dispatchEvent(new Event('input', { bubbles: true })); };
+  window.__state = async () => (await fetch('/api/state')).json();
+  window.__file = (b64, name, type) => { const dt = new DataTransfer(); dt.items.add(new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], name, { type })); const p = document.getElementById('pick'); p.files = dt.files; p.dispatchEvent(new Event('change', { bubbles: true })); };
+  return true; })()`;
+
+export async function clickChecks(open, links) {
+  const out = [], base = new URL(links.friend).origin;
+  const check = async (P, name, body) => {
+    let r;
+    try { await P.evaluate(H); r = await P.evaluate(`(async () => { ${body} })()`); } catch (e) { r = { ok: false, line: `threw: ${e.message}` }; }
+    out.push({ name, ok: !!r?.ok, line: r?.line ?? '' });
+  };
+  const png = makePng(48, 32, [220, 60, 160]).toString('base64'), svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>').toString('base64');
+  const O = USER_NAME;
+
+  const P = await open({ width: 1280, height: 900, dark: false });
+  await P.goto(links.friend);
+  await check(P, 'the friend\'s link opens the page and the key leaves the address', `
+    const ok = await __w(() => document.querySelectorAll('#list button').length === 2 && document.querySelector('h2'));
+    return { ok: !!ok && location.search === '' && document.getElementById('new').offsetParent !== null, line: location.pathname + location.search + ' · ' + document.querySelectorAll('#list button').length + ' visuals' };`);
+  await check(P, 'a visual from the list; its clip offered as a download when it cannot play; a still; the clip again', `
+    __btn('Garden test').click();
+    const dl = await __w(() => [...document.querySelectorAll('#stage a[download]')].find(a => /Download it/.test(a.textContent)));
+    document.querySelector('[data-s="1"]').click();
+    const img = await __w(() => { const i = document.querySelector('#stage img'); return i && i.complete && i.naturalWidth > 0 && i; });
+    document.querySelector('[data-s="video"]').click();
+    const back = await __w(() => document.querySelector('#stage video, #stage a[download]'));
+    return { ok: !!dl && !!img && !!back && document.querySelector('h2').textContent === 'Garden test', line: 'download ' + !!dl + ', still ' + (img && img.naturalWidth) + ', clip again ' + !!back };`);
+  await check(P, 'Send with no words asks for words', `
+    __btn('Send').click();
+    return { ok: __toast() === 'Write a few words first.', line: __toast() };`);
+  await check(P, 'Send saves the words as a request', `
+    __type(document.getElementById('msg'), 'Too tidy, <b>wilder</b>');
+    __btn('Send').click();
+    const li = await __w(() => { const l = document.querySelector('#log li'); return l && l.textContent.includes('Too tidy, <b>wilder</b>') && l; });
+    const w = await __w(() => document.getElementById('wait'));
+    const s = await __state(), g = s.visuals.find(v => v.name === 'Garden test'), r = g.requests.at(-1);
+    return { ok: !!li && !li.querySelector('b + b') && !!w && r.kind === 'change' && r.text === 'Too tidy, <b>wilder</b>', line: (w && w.textContent) + ' · shown as text: ' + (li && !li.querySelector('b + b')) };`);
+  await check(P, 'typed text waits in the box until it is sent (kept over a reload)', `
+    __type(document.getElementById('msg'), 'half a thought');
+    return { ok: true, line: 'typed' };`);
+  await P.goto(base + '/');
+  await check(P, '… and is there after the reload', `
+    await __w(() => document.querySelector('h2'));
+    __btn('Garden test').click();
+    const m = document.getElementById('msg'), ok = m.value === 'half a thought';
+    __type(m, '');
+    return { ok, line: JSON.stringify(m.value === '' ? 'half a thought (cleared after)' : m.value) };`);
+  await check(P, 'It\'s finished gives it to the user', `
+    __btn('It’s finished').click();
+    const t = await __w(() => __toast() === '${O} gets it now.');
+    const now = document.querySelector('#steps .now').textContent, sel = document.querySelector('#list [aria-current=true] small').textContent;
+    return { ok: !!t && now === 'With ${O}' && sel === '${O} is looking' && !document.getElementById('msg'), line: now + ' · ' + sel };`);
+  await check(P, 'New idea, then Build it: empty asks for words, words save it', `
+    document.getElementById('new').click();
+    const f = document.activeElement && document.activeElement.id === 'msg' && document.querySelector('h2').textContent === 'New idea';
+    __btn('Build it').click();
+    const ask = __toast() === 'Write a few words first.';
+    __type(document.getElementById('msg'), 'Lanterns going up slowly into the night');
+    __btn('Build it').click();
+    const h = await __w(() => document.querySelector('h2').textContent === 'Lanterns going up slowly');
+    const w = await __w(() => /request 1\\)/.test(document.getElementById('wait')?.textContent || ''));
+    const s = await __state();
+    return { ok: f && ask && !!h && !!w && s.visuals.length === 3 && document.querySelector('#list [aria-current=true] small').textContent === 'Waiting for the builder', line: 'focus ' + f + ', asks ' + ask + ', ' + s.visuals.length + ' visuals' };`);
+  await check(P, 'ticking a tool saves it, unticking takes it off', `
+    document.getElementById('t-3d').click();
+    await new Promise(r => setTimeout(r, 300));
+    const on = (await __state()).visuals.find(v => v.name.startsWith('Lanterns')).tools.join();
+    document.getElementById('t-3d').click();
+    await new Promise(r => setTimeout(r, 300));
+    const off = (await __state()).visuals.find(v => v.name.startsWith('Lanterns')).tools.join();
+    return { ok: on === '3d' && off === '', line: 'on "' + on + '", off "' + off + '"' };`);
+  await check(P, 'a picture added shows, and its note is saved', `
+    __file('${png}', 'photo.png', 'image/png');
+    const img = await __w(() => { const i = document.querySelector('#refs img'); return i && i.complete && i.naturalWidth === 48 && i; });
+    const n = document.querySelector('[data-note]'); n.value = 'this pink'; n.dispatchEvent(new Event('change', { bubbles: true }));
+    const saved = await __w(() => __toast() === 'Saved.');
+    const s = await __state(), r = s.visuals.find(v => v.name.startsWith('Lanterns')).refs;
+    return { ok: !!img && !!saved && r.length === 1 && r[0].note === 'this pink' && r[0].kind === 'image', line: r.length + ' reference(s), note ' + JSON.stringify(r[0] && r[0].note) };`);
+  await check(P, 'an SVG is refused and says so', `
+    __file('${svg}', 'photo.png', 'image/png');
+    const t = await __w(() => /did not go up/.test(__toast()) && __toast());
+    await new Promise(r => setTimeout(r, 200));
+    return { ok: !!t && document.querySelectorAll('#refs .ref').length === 1, line: t || __toast() };`);
+  await check(P, 'Remove asks first: No keeps it, Yes moves it away', `
+    __btn('Remove').click();
+    const asked = !!__btn('Yes, remove');
+    __btn('No').click();
+    const kept = document.querySelectorAll('#refs .ref').length === 1 && !__btn('Yes, remove');
+    __btn('Remove').click(); __btn('Yes, remove').click();
+    const gone = await __w(() => /None yet/.test(document.getElementById('refs').textContent));
+    return { ok: asked && kept && !!gone && __toast() === 'Moved to the bin.', line: 'asked ' + asked + ', kept on No ' + kept + ', gone on Yes ' + !!gone };`);
+
+  await P.goto(links.user);
+  await check(P, 'the user\'s link: no New idea, no Remove, tools read-only, a note box', `
+    await __w(() => document.querySelector('h2'));
+    __btn('Garden test').click();
+    const ok = document.getElementById('new').offsetParent === null && !__btn('Remove') && document.getElementById('t-3d').disabled && document.querySelector('label[for=msg]').textContent === 'Your note';
+    return { ok, line: 'friend-only controls hidden: ' + ok };`);
+  await check(P, 'the user: Save note with no words asks, with words it shows', `
+    __btn('Save note').click();
+    const ask = __toast() === 'Write a few words first.';
+    __type(document.getElementById('msg'), 'Lovely, the projector next');
+    __btn('Save note').click();
+    const li = await __w(() => { const l = document.querySelector('#log li'); return l && l.textContent === 'YouLovely, the projector next' && l; });
+    return { ok: ask && !!li, line: 'asks ' + ask + ', note shown ' + !!li };`);
+  await check(P, 'the user: A real scene, then Back to your look', `
+    __btn('Garden test').click();
+    __btn('A real scene').click();
+    const s4 = await __w(() => document.querySelector('#steps .now')?.textContent === 'A real scene' && document.querySelector('#list [aria-current=true] small').textContent === 'In the set');
+    __btn('Back to').click();
+    const s2 = await __w(() => document.querySelector('#steps .now')?.textContent === 'Your look');
+    return { ok: !!s4 && !!s2 && !__btn('A real scene'), line: 'real scene ' + !!s4 + ', back ' + !!s2 };`);
+  await P.goto(links.friend);
+  await check(P, 'the friend sees the user\'s note under the user\'s name, and the visual back at "your look"', `
+    await __w(() => document.querySelector('h2'));
+    __btn('Garden test').click();
+    const l = [...document.querySelectorAll('#log li')].find(x => x.textContent.includes('Lovely'));
+    return { ok: !!l && l.querySelector('b').textContent === '${O}' && !!__btn('Send'), line: l ? l.textContent : 'no note' };`);
+  await P.close();
+
+  // phone and laptop, light and dark: no sideways scroll; the colours follow the system
+  for (const [width, height, dark] of [[390, 844, false], [390, 844, true], [1280, 900, true]]) {
+    const Q = await open({ width, height, dark });
+    await Q.goto(base + '/');
+    await check(Q, `${width} px ${dark ? 'dark' : 'light'}: no sideways scroll, on the list and on a visual; the background follows the system`, `
+      await __w(() => document.querySelector('h2'));
+      __btn('Garden test').click();
+      await __w(() => document.querySelector('#stage img, #stage video, #stage a'));
+      const wide = document.documentElement.scrollWidth, bg = getComputedStyle(document.body).backgroundColor;
+      const lum = bg.match(/\\d+/g).slice(0, 3).reduce((a, b) => a + +b, 0) / 3;
+      const okBg = ${dark} ? lum < 60 : lum > 200;
+      return { ok: wide <= innerWidth && okBg, line: 'scrollWidth ' + wide + ' / ' + innerWidth + ', background ' + bg };`);
+    await Q.close();
+  }
+  return out;
+}
+
+// ---- on the Mac: node tools/ideas-tracker/click-checks.mjs ----
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const { launchChrome, DEFAULT_CHROME } = await import('../headless-lib.mjs');
+  const { startServer } = await import('./server.mjs');
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ideas-click-'));
+  process.on('exit', () => fs.rmSync(dataDir, { recursive: true, force: true }));
+  seed(dataDir);
+  const srv = await startServer({ dataDir, address: '127.0.0.1', port: 0 });
+  const chrome = await launchChrome({ path: process.env.CHROME || DEFAULT_CHROME, prefix: 'ideas-click-', name: 'ideas-tracker click' });
+  const errors = [];
+  const open = async ({ width, height, dark }) => {
+    const p = await chrome.openPage({ url: 'about:blank', width, height, domains: ['Runtime'] });
+    await chrome.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }] }, p.sessionId);
+    chrome.on(m => { if (m.sessionId === p.sessionId && m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text); });
+    const goto = url => new Promise((r, j) => {
+      const to = setTimeout(() => j(new Error(`no load: ${url}`)), 15e3);
+      chrome.on(m => { if (m.sessionId === p.sessionId && m.method === 'Page.loadEventFired') { clearTimeout(to); r(); } });
+      chrome.send('Page.navigate', { url }, p.sessionId);
+    });
+    return { goto, evaluate: p.evaluate, close: p.close };
+  };
+  let res;
+  try { res = await clickChecks(open, srv.links); } finally { await chrome.close(); await srv.close(); }
+  for (const r of res) console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.name}: ${r.line}`);
+  if (errors.length) console.log(`FAIL page errors: ${errors.join(' | ')}`);
+  const bad = res.filter(r => !r.ok).length + (errors.length ? 1 : 0);
+  console.log(`${res.length - res.filter(r => !r.ok).length}/${res.length} checks passed${errors.length ? ', page errors' : ''}`);
+  process.exit(bad ? 1 : 0);
+}

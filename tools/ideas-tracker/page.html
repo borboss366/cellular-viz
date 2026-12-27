@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My visuals</title>
+<!-- The look and the words are the draft's (branch claude/ideas-tracker-draft, prototype/ideas-tracker/index.html),
+     ported, not redesigned. Its web font is dropped: the page never touches the internet (the user, 27 Dec). -->
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#121013);--ink:light-dark(#141015,#f6f1ea);--soft:light-dark(#5d5560,#b5abb8);--line:light-dark(#d9d2dc,#40384a);--panel:light-dark(#f5f1f6,#1d1920);--y:#f4d81c;--m:light-dark(#a3147f,#f08ad6);--c:#35bcd6;--font:"Helvetica Neue",Arial,sans-serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--font);overflow-x:clip}
+header{background:var(--y);color:#141015}
+.in{max-width:1240px;margin:auto;padding-inline:max(3vw,16px)}
+header .in{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;justify-content:space-between;padding-block:14px}
+h1{font-size:clamp(28px,4vw,38px);line-height:1.05;font-weight:800;font-stretch:115%;margin:0}
+button,.btn{font:600 16px/1.2 var(--font);min-height:44px;padding:8px 18px;border:2px solid var(--ink);border-radius:22px;background:none;color:inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+button:disabled{opacity:.5;cursor:default}
+.main{background:var(--ink);color:var(--bg)}header button{border-color:#141015;background:#141015;color:#fff}
+:focus-visible{outline:3px solid var(--c);outline-offset:2px}
+.lay{display:grid;grid-template-columns:250px minmax(0,1fr);gap:32px;padding-block:18px 64px}
+#list{display:flex;flex-direction:column;gap:6px}
+#list button{border:0;border-radius:6px;padding:8px;display:grid;grid-template-columns:84px minmax(0,1fr);gap:12px;justify-content:start;text-align:start}
+#list button[aria-current=true]{background:var(--panel);box-shadow:inset 0 0 0 2px var(--ink)}
+#list img,.none{width:84px;aspect-ratio:16/9;object-fit:cover;border-radius:3px;background:#0c0a0d;display:block}
+.none{background:var(--line)}
+#list small{display:block;font-weight:400;font-size:14px;color:var(--soft)}#list .turn small{color:var(--m);font-weight:700}
+h2{font-size:clamp(28px,4vw,40px);line-height:1.05;font-weight:800;font-stretch:112%;margin:0;overflow-wrap:anywhere}
+h3{font-size:19px;line-height:1.2;font-weight:800;margin:0 0 10px}
+p{margin:0;overflow-wrap:anywhere}.soft{color:var(--soft);font-size:15px}
+#steps{list-style:none;margin:18px 0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;font-size:14px;line-height:1.25}
+#steps li{border-top:6px solid var(--line);padding-top:6px;color:var(--soft)}
+#steps .done{border-color:var(--ink)}#steps .now{border-color:var(--y);color:var(--ink);font-weight:700}
+.stage{background:#0c0a0d;aspect-ratio:16/9;border-radius:4px;overflow:hidden;display:grid;place-items:center;color:#cfc6d2;text-align:center}
+.stage video,.stage img{width:100%;height:100%;object-fit:contain;display:block}.stage p{padding:24px;max-width:40ch}.stage a{color:#fff}
+.thumbs{display:flex;gap:8px;margin-top:8px;overflow-x:auto;padding:3px}
+.thumbs button{flex:none;padding:0;border:0;border-radius:3px;overflow:hidden;position:relative;width:112px;height:63px;min-height:0;background:#0c0a0d}
+.thumbs button[aria-pressed=true]{box-shadow:0 0 0 3px var(--y)}.thumbs img{width:100%;height:100%;object-fit:cover}
+.thumbs span{position:absolute;left:0;bottom:0;background:#0c0a0d;color:#fff;font-size:13px;padding:2px 6px}
+.say{background:var(--panel);border-radius:6px;padding:18px;margin-top:20px}
+textarea,input[type=text]{font:16px/1.45 var(--font);width:100%;color:var(--ink);background:var(--bg);border:1.5px solid var(--soft);border-radius:4px;padding:10px 12px}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+.wait{margin-top:10px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px;margin-top:32px}
+#log{list-style:none;margin:0;padding:0}#log li{padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere;white-space:pre-wrap}#log b{margin-right:8px}
+#refs{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px}
+.ref img,.ref video{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:4px;background:#0c0a0d;display:block}
+.ref button{border:0;padding:0;font-size:14px;font-weight:600;text-decoration:underline;color:var(--soft);min-height:32px}
+.ref .ask{display:flex;gap:12px;align-items:center;font-size:14px}.ref .ask b{font-weight:700}
+.ref input{margin-top:6px;font-size:16px}
+#drop{border:2px dashed var(--soft);border-radius:6px;padding:16px;text-align:center;margin-top:12px;cursor:pointer;display:block}#drop.over{border-color:var(--m);background:var(--panel)}
+#pick{position:absolute;opacity:0;width:1px;height:1px}#pick:focus-visible+#drop{outline:3px solid var(--c)}
+.tool{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:12px;padding:10px 0;border-top:1px solid var(--line);cursor:pointer;align-items:start}
+.tool input{width:22px;height:22px;margin:1px 0;accent-color:var(--m)}.tool small{display:block;font-size:14px;color:var(--soft)}
+.tool input:disabled+span{color:var(--soft)}
+.tag{font-size:13px;font-weight:700;background:var(--y);color:#141015;padding:2px 8px;border-radius:10px}
+dl{margin:0}dl div{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-top:1px solid var(--line)}dt{color:var(--soft)}dd{margin:0;font-weight:700;text-align:end}
+.empty{padding:32px 0}
+#toast{position:fixed;inset:auto 16px 16px;margin:auto;max-width:460px;background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:6px;font-weight:600}#toast:empty{display:none}
+@media(max-width:860px){.lay{grid-template-columns:minmax(0,1fr);gap:18px}#list{flex-direction:row;overflow-x:auto;padding:3px}#list button{flex:none;width:226px}}
+@media(max-width:640px){.two{grid-template-columns:minmax(0,1fr)}#steps{font-size:13px}#steps li:not(.now) span{display:none}#steps{grid-template-columns:repeat(5,auto)}#steps .now{min-width:9em}}
+</style></head><body>
+<header><div class="in"><h1>My visuals</h1><button id="new" type="button" hidden>New idea</button></div></header>
+<div class="in"><div class="lay"><nav id="list" aria-label="Your visuals"></nav><main id="view"><p class="soft empty">Loading…</p></main></div></div>
+<div id="toast" role="status"></div>
+<script src="/page.js"></script>
+</body></html>
