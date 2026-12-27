@@ -1,7 +1,8 @@
 # 52 Falling Leaves (`52-falling-leaves`): the brief
 
 Owner, 27 Dec, on the user's word. **Status (27 Dec): built in pull request #641 (open; the box's run passes all but
-the clipped-pixel limit, which is the user's to rule); the monitor's mouse in #654 (on hold).** This page is the brief
+the clipped-pixel limit); the monitor's mouse in #654.** The user, 28 Dec (decision page #662): "Keep the look; 52's
+limit becomes 12 % at the defaults", the gated row in `qa/experiments/641.json` (the box measured 10.9 % and 11.4 %). This page is the brief
 first and the scene's page after (habit 1, `docs/AGENT_MAC_BUILDERS.md`).
 
 ## See it

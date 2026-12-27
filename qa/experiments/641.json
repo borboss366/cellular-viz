@@ -840,14 +840,14 @@
     },
     {
       "metric": "clip",
-      "max": 1,
+      "max": 12,
       "variant": [
         "g1",
         "g0",
         "g3",
         "nobeat"
       ],
-      "name": "at most 1 % clipped pixels (the defaults)"
+      "name": "at most 12 % clipped pixels (the defaults): the user, 28 Dec, \"Keep the look; 52's limit becomes 12 % at the defaults\" (only the sunlit gold leaves clip, as in the approved prototype)"
     },
     {
       "metric": "clip",
