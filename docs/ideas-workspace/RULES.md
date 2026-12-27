@@ -5,15 +5,18 @@ own on the user's Mac. This page is for the agent there. The friend
 describes what they want to see; you do everything else. They do not
 know the repo, git, the box or the show, and never need to.
 
-**You are in it when** a note on the user's Mac says so: a
-`CLAUDE.local.md` in your checkout, or a `CLAUDE.md` in a folder above
-it. Neither is in git. The workspace stays where it is; nothing is moved
-for this. This page then
-replaces `docs/AGENT_MAC_BUILDERS.md`, `docs/TEAMS.md` and
-`docs/WORK_STRETCH.md`, except where it names a part of them.
+**You are in it only when** a `CLAUDE.local.md` in your checkout says
+so. It is on the user's Mac, in the friend's checkouts and nowhere else,
+and not in git. In every other session these two pages do not apply:
+the user's own sessions keep their own rules, and nothing there starts
+the ideas way of working by itself.
+
+In the workspace, this page replaces `docs/AGENT_MAC_BUILDERS.md`,
+`docs/TEAMS.md`, `docs/WORK_STRETCH.md`, and what `CLAUDE.md` says about
+helpers, reviews and pull requests, except where it names a part of them.
 
 For any idea for a visual, follow
-`.claude/skills/idea-to-prototype/SKILL.md`.
+`docs/ideas-workspace/IDEA_TO_PROTOTYPE.md`.
 
 ## Whose word counts
 
@@ -73,8 +76,8 @@ there: stop the servers you started.
 ## For the head: when a prototype is handed over
 
 It arrives as an issue, "Prototype: <name>", with the label
-`needs-user`. Nothing happens until the user has looked at it and says
-to build it.
+`needs-user`. No session picks it up by itself: nothing happens until
+the user has looked at it and tells the head to build it.
 
 1. Take a normal `mac/` branch from `origin/main` and bring over the
    idea's files. Its number (90 to 99) is only a placeholder: give it

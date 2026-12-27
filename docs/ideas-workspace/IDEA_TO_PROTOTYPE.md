@@ -1,14 +1,10 @@
----
-name: idea-to-prototype
-description: Turn a friend's idea for a visual (words, a picture, a clip) into a playable prototype scene, show it, change it with them, and hand it over. Only in the ideas workspace (docs/IDEAS_WORKSPACE.md), never in a builder's session.
----
-
 # From an idea to a prototype
 
-For the ideas workspace only. If no `CLAUDE.local.md` here and no
-`CLAUDE.md` in a folder above says this is it, stop and use `webgl-scene` instead. Read
-`docs/IDEAS_WORKSPACE.md` first: it says what you may do and how to talk
-to the friend.
+For the ideas workspace only: a `CLAUDE.local.md` in your checkout says
+so. Without one, stop: this page is not for you. Read
+`docs/ideas-workspace/RULES.md` first: it says what you may do and how
+to talk to the friend. This page is kept out of `.claude/skills/` on
+purpose, so that no other session picks it up.
 
 The aim is that they see their idea move soon, and then shape it by
 saying what they feel. A rough version today is worth more than a good
@@ -35,7 +31,7 @@ one tomorrow.
 
 1. `git fetch origin`, then a worktree beside this one:
    `git worktree add --no-track -b idea/<name> ../idea-<name> origin/main`.
-   If this checkout has a `CLAUDE.local.md`, copy it into the new one.
+   Copy this checkout's `CLAUDE.local.md` into it.
    An idea you worked on before has one already: go on there.
 2. The scene is `experiments/NN-<name>.mjs`, with NN the first number
    from 90 to 99 that no `idea/` branch uses. The head gives it its
@@ -66,7 +62,7 @@ not look like the idea: fix it first. Commit.
 ## 5. Show it
 
 1. Serve the worktree on this workspace's address and port (the
-   note that says this is the ideas workspace has them), from its top folder:
+   `CLAUDE.local.md` has them), from its top folder:
    `python3 -m http.server <port> --bind <address>`. One prototype at a
    time on that port; stop your own older server first.
 2. Open the link yourself in a muted headless browser. Then give it:
