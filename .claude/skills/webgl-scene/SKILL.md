@@ -60,10 +60,7 @@ whole list is the log on #552):
   `43-shape-shifter-three.mjs` and `44-skate-park-three.mjs` (a picture
   with its glow), `46-traveller-video.mjs` (a chain of passes on one
   quad), `47-tiger-leaves.mjs`, `48-carousel-cake.mjs` and
-  `49-cake-three-carbon.mjs`. 48 still writes its own `hash12`: the
-  same function as `HASH12` in four lines, not one, so taking it would
-  change its shader's text and its frozen record (#636 says so; the
-  user decides). Do not copy any of it into a scene;
+  `49-cake-three-carbon.mjs`. Do not copy any of it into a scene;
   a test fails when `function trackGL` is written anywhere else, or
   when a file that imports three does not import the kit
   (`qa/runner/test/three-kit.test.mjs`).

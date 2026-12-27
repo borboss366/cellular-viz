@@ -533,10 +533,11 @@ test('48 conventions & experiment file: vendored three r187 only, seeded, CONTRO
   assert.match(head, /output colour space is SRGBColorSpace/);
   assert.match(head, /ACESFilmicToneMapping/);
   assert.match(SCENE, /#include <tonemapping_fragment>[\s\S]*#include <colorspace_fragment>/);
-  // dithered with the kit's DITHER (#636); 48's hash12 is its own: the kit's HASH12 is the same function on one line
+  // dithered with the kit's DITHER and its HASH12 (#636), neither written here
   assert.equal(SCENE.split('${DITHER}').length - 1, 1, 'dithered, with the kit\'s DITHER');
-  assert.match(SCENE, /\bDITHER\b[^}]*\} from '\.\/host\/three-kit\.js'/, 'DITHER from the kit');
-  assert.equal(SCENE.split('float hash12(').length - 1, 1, 'one hash12');
+  assert.equal(SCENE.split('${HASH12}').length - 1, 1, 'the kit\'s HASH12 in the final pass');
+  assert.match(SCENE, /\bHASH12, DITHER\b[^}]*\} from '\.\/host\/three-kit\.js'/, 'HASH12 and DITHER from the kit');
+  assert.equal(SCENE.split('float hash12(').length - 1, 0, 'no hash12 of its own');
 
   assert.equal(checkControls(CONTROLS), null);
   for (const m of MACROS) assert.equal(m.default, 0.5, `${m.name} middle is 0.5`);
