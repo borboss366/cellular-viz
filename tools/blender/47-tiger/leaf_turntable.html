@@ -37,7 +37,7 @@ if (GPU) { cam.position.set(0, 0, CAM.Z); cam.lookAt(0, 0, 0); } else { cam.posi
 
 const LEAVES = !GPU || q.get('leaves') !== '0', TIGER = GPU && q.get('tiger') !== '0', SHADOW = GPU && q.get('shadow') !== '0';
 const t0 = performance.now();
-const got = LEAVES ? await loadTiger({ url: '/out/47-tiger/model/leaves.glb', renderer: R3, scene, camera: cam }) : null;
+const got = LEAVES ? await loadTiger({ url: '/out/47-tiger/model/leaves.glb', renderer: R3, scene, camera: cam, keepPictures: true }) : null;
 const nodes = {};
 if (got) got.root.traverse(o => { if (o.isMesh) nodes[o.name] = o; });
 // per node: triangles, and each key's travel at the tip (glTF's morph targets are offsets from the rest)
@@ -55,9 +55,10 @@ for (const [name, m] of Object.entries(nodes)) {
 // from leaves.json, not typed in)
 let sheet = null;
 const tex = Object.values(nodes)[0]?.material.map;
-if (tex && tex.image) {
+const pic = tex && (tex.userData.picture || tex.image);   // the loader's copy of a big picture keeps it here
+if (pic && !pic.data) {
   const L = await fetch('/out/47-tiger/model/leaves.json').then(r => r.json()), S = L.sheet;
-  const cv = new OffscreenCanvas(256, 256), cx = cv.getContext('2d'); cx.drawImage(tex.image, 0, 0, 256, 256);
+  const cv = new OffscreenCanvas(256, 256), cx = cv.getContext('2d'); cx.drawImage(pic, 0, 0, 256, 256);
   const px = cx.getImageData(0, 0, 256, 256).data;
   // null off the picture: an offset that points outside it reads nothing
   const at = (u, v) => { if (u < 0 || u > 1 || v < 0 || v > 1) return null; const x = Math.min(255, Math.floor(u * 256)), y = Math.min(255, Math.floor(v * 256)), i = (y * 256 + x) * 4; return [px[i], px[i + 1], px[i + 2]]; };

@@ -18,7 +18,7 @@ import { createScene, MACROS, TRIGGERS, CONTROLS, DETAIL, HOST } from '../../../
 import * as S41 from '../../../experiments/41-antelope-run.mjs';
 import { bootHost, checkAdapter, ADAPTERS } from '../../../experiments/scene-host.js';
 import { checkControls } from '../../../experiments/host/map.js';
-import { loadTiger, freeTiger, countsOf, texturesOf } from '../../../experiments/47-tiger-leaves-glb.mjs';
+import { STRIP_PX, STRIP_ROWS, loadTiger, freeTiger, countsOf, texturesOf } from '../../../experiments/47-tiger-leaves-glb.mjs';
 import { partsOf, makePlaceholder, PARTS } from '../../../experiments/47-tiger-placeholder.mjs';
 import { Scene, WebGLRenderer, PerspectiveCamera, MeshStandardMaterial, Texture, DataTexture } from '../../../experiments/vendor/three.module.js';
 import { trackGL, compileGuard } from '../../../experiments/host/three-kit.js';
@@ -661,6 +661,31 @@ test('47 tiger glb (2a): a texture is uploaded in its own task, before the compi
   assert.deepEqual(got.counts.textures, [{ name: 'tiger_col', size: [2, 2] }]);
   freeTiger(got.root); S2.renderer.dispose(); S2.tracked.release(); assert.equal(S2.live.size, 0, 'every GL object freed');
 });
+// 2c's review 2: a 2048 px picture in one upload took 27-33 ms, up to 98 ms with Cycles on the GPU (frame.mjs --loads);
+// a big one goes in strips, each its own task, its rows read on the CPU and uploaded from their bytes into a copy that
+// takes its place (a plain object stands in for the ImageBitmap node does not have, a stand-in reader for the canvas)
+test('47 tiger glb (2c): a big picture uploads in strips, a task each, into a copy that takes its place in every slot', async () => {
+  const S2 = glbStage(); const copies = [], gens = [];
+  const copy = S2.renderer.copyTextureToTexture.bind(S2.renderer);
+  S2.renderer.copyTextureToTexture = (src, dst, region, pos) => { copies.push([src.isDataTexture && src.image.height, region, pos.y]); gens.push(dst.mipmapsAutoUpdate); return copy(src, dst, region, pos); };
+  const big = (bytes, base) => withMap()(bytes, base).then(g => {
+    const t = new Texture({ width: 2048, height: 2048 }); t.name = 'tiger_col'; t.flipY = false; t.colorSpace = 'srgb';
+    g.scene.traverse(o => { if (o.isMesh) { o.material.map = t; o.material.emissiveMap = t; } }); return g; });
+  const read = [];
+  const readRows = (image, y, h) => { read.push([y, h]); return new Uint8Array(image.width * h * 4).fill(y >> 8); };
+  const got = await quiet(() => loadTiger({ ...S2.base, parse: big, readRows }));
+  assert.deepEqual(read, Array.from({ length: 8 }, (_, i) => [i * 256, 256]), 'each strip\'s rows read once, from the CPU');
+  const rows = Array.from({ length: 8 }, (_, i) => `upload tiger_col rows ${i * STRIP_ROWS}-${(i + 1) * STRIP_ROWS}`);
+  assert.equal(STRIP_ROWS, 256); assert.ok(STRIP_PX < 2048);
+  assert.deepEqual(got.stats.steps, ['add', 'allocate tiger_col', ...rows, 'compile', 'hidden frame']);
+  assert.deepEqual(copies, Array.from({ length: 8 }, (_, i) => [256, null, i * 256]), 'each strip uploaded from its bytes, in place');
+  assert.deepEqual(gens, [false, false, false, false, false, false, false, true], 'the mip levels made with the last strip only');
+  let m; got.root.traverse(o => { if (o.isMesh) m = o.material; });
+  assert.ok(m.map.isDataTexture && m.map === m.emissiveMap, 'the copy in both slots');
+  assert.equal(m.map.name, 'tiger_col'); assert.equal(m.map.colorSpace, 'srgb'); assert.equal(m.map.flipY, false);
+  assert.deepEqual(got.counts.textures, [{ name: 'tiger_col', size: [2048, 2048] }]);
+  freeTiger(got.root); S2.renderer.dispose(); S2.tracked.release(); assert.equal(S2.live.size, 0, 'every GL object freed');
+});
 test('47 tiger glb (2a): a throw at the upload, the compile or the frame frees what it made, gives the canvas back, and rethrows (review 1)', async () => {
   const breaks = {
     upload: r => { r.initTexture = () => { throw new Error('upload broke'); }; },
@@ -719,7 +744,7 @@ test('47 tiger glb (2a): the map slots it uploads; the budget the turntable hold
   assert.deepEqual(texturesOf(m), [t1, t1, t2]);
   assert.deepEqual(BUDGET, { triangles: 45000, bones: 48, texturePx: 2048, fileBytes: 5 * 1024 * 1024, taskMs: 50, loadMs: 1000 });
   const GLBSRC = read('47-tiger-leaves-glb.mjs');
-  assert.deepEqual([...GLBSRC.matchAll(/from '([^']+)'/g)].map(x => x[1]).sort(), ['./host/three-kit.js', './vendor/GLTFLoader.js']);
+  assert.deepEqual([...GLBSRC.matchAll(/from '([^']+)'/g)].map(x => x[1]).sort(), ['./host/three-kit.js', './vendor/GLTFLoader.js', './vendor/three.module.js'], 'three itself for the strip upload\'s copy (2c review 2)');
   assert.ok(!/Math\.random\(|Date\.now\(/.test(GLBSRC));
   assert.ok(!/47-tiger-leaves-glb/.test(SCENE), 'the scene does not import it yet (stage 4): its frozen record is unchanged');
 });

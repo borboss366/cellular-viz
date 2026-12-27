@@ -151,6 +151,8 @@ window.__load = { loads, field, wallMs: +(performance.now() - t0).toFixed(0),
 // the first visible frame, timed too: after the warm-up it should hold no compile or upload
 if (!GPU) { const a = performance.now(); R3.render(scene, cam); window.__load.firstMs = +(performance.now() - a).toFixed(1); window.__ready = true; }
 else {
+  // the first visible frame timed here too (review 2), then the timed loop
+  { const a = performance.now(); R3.render(scene, cam); window.__load.firstMs = +(performance.now() - a).toFixed(1); }
   timeFrames(R3, () => R3.render(scene, cam)); window.__ready = true;
 }
 </script>
