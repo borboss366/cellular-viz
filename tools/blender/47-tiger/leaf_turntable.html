@@ -12,7 +12,7 @@
                     &leaves=0 without the leaves, &tiger=0 without the tiger, &shadow=0 without the map
      window.__ready once drawn; window.__load: the loader's stats, the file's counts in three, and per node its triangles
      and how far each key moves the tip (the point with the largest _STEM), a share of the leaf's length, its UVs' range,
-     and the sheet's mean colour where its UVs point and where a russet leaf's point (v - 0.5 in glTF's UVs). -->
+     and the sheet measured as leaves.json lays it out: the fronts', the undersides' and the russet copy's mean colour. -->
 <meta charset="utf-8">
 <title>47 leaves turntable</title>
 <style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style>
@@ -47,22 +47,30 @@ for (const [name, m] of Object.entries(nodes)) {
   const names = Object.keys(m.morphTargetDictionary || {}).sort((a, b) => m.morphTargetDictionary[a] - m.morphTargetDictionary[b]);
   tips[name] = { triangles: tri, keys: Object.fromEntries(names.map((k, j) => { const a = g.morphAttributes.position[j]; return [k, +Math.hypot(a.getX(tip), a.getY(tip), a.getZ(tip)).toFixed(3)]; })) };
 }
-// the sheet's mean colour at a node's UVs, and at the russet copy's (v - 0.5): the layout leaves.json states, read
-// from the file's own UVs and picture (glTF textures are not flipped: v 0 is the image's top row)
+// the sheet's layout as leaves.json states it (fronts' range, russet and underside offsets in glTF's UVs), measured on
+// the file's own UVs and picture (glTF textures are not flipped: v 0 is the image's top row). Per node: its UVs'
+// range, the mean colour of its fronts (u inside the fronts' range), of its undersides (the rest), and of the fronts
+// read at the russet offset (v + russetDv), each with its count (review 2: fronts and undersides apart, the offset
+// from leaves.json, not typed in)
 let sheet = null;
 const tex = Object.values(nodes)[0]?.material.map;
 if (tex && tex.image) {
+  const L = await fetch('/out/47-tiger/model/leaves.json').then(r => r.json()), S = L.sheet;
   const cv = new OffscreenCanvas(256, 256), cx = cv.getContext('2d'); cx.drawImage(tex.image, 0, 0, 256, 256);
   const px = cx.getImageData(0, 0, 256, 256).data;
-  const at = (u, v) => { const x = Math.min(255, Math.max(0, Math.floor(u * 256))), y = Math.min(255, Math.max(0, Math.floor(v * 256))), i = (y * 256 + x) * 4; return [px[i], px[i + 1], px[i + 2]]; };
-  sheet = {};
+  // null off the picture: an offset that points outside it reads nothing
+  const at = (u, v) => { if (u < 0 || u > 1 || v < 0 || v > 1) return null; const x = Math.min(255, Math.floor(u * 256)), y = Math.min(255, Math.floor(v * 256)), i = (y * 256 + x) * 4; return [px[i], px[i + 1], px[i + 2]]; };
+  const mean = () => ({ rgb: [0, 0, 0], n: 0, off: 0 });
+  const add = (m, c) => { if (!c) { m.off++; return; } for (let k = 0; k < 3; k++) m.rgb[k] += c[k]; m.n++; };
+  const done = m => ({ rgb: m.rgb.map(x => m.n ? Math.round(x / m.n) : 0), n: m.n, off: m.off });
+  sheet = { layout: S, nodes: {} };
   for (const [name, m] of Object.entries(nodes)) {
-    const uv = m.geometry.attributes.uv; let u0 = 1, u1 = 0, v0 = 1, v1 = 0; const own = [0, 0, 0], rus = [0, 0, 0]; let n = 0;
+    const uv = m.geometry.attributes.uv; let u0 = 1, u1 = 0, v0 = 1, v1 = 0; const front = mean(), under = mean(), rus = mean();
     for (let i = 0; i < uv.count; i++) {
       const u = uv.getX(i), v = uv.getY(i); u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v);
-      const a = at(u, v), b = at(u, v - 0.5); for (let c = 0; c < 3; c++) { own[c] += a[c]; rus[c] += b[c]; } n++;
+      if (u < S.fronts.u[1]) { add(front, at(u, v)); add(rus, at(u, v + S.russetDv)); } else add(under, at(u, v));
     }
-    sheet[name] = { u: [+u0.toFixed(3), +u1.toFixed(3)], v: [+v0.toFixed(3), +v1.toFixed(3)], own: own.map(x => Math.round(x / n)), russet: rus.map(x => Math.round(x / n)) };
+    sheet.nodes[name] = { u: [+u0.toFixed(3), +u1.toFixed(3)], v: [+v0.toFixed(3), +v1.toFixed(3)], front: done(front), under: done(under), russet: done(rus) };
   }
 }
 let tiger = null;

@@ -45,7 +45,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 async function main() {
   for (const f of [path.join(MODEL, 'leaves.glb'), path.join(MODEL, 'leaves.json'), path.join(LT, 'leafviews.json'), ...(GPU ? [path.join(MODEL, 'tiger.glb')] : [])])
-    if (!fs.existsSync(f)) throw new Error(`missing ${path.relative(ROOT, f)}: run leaf_model.py, leaf_export.py and leaf_turn.py first`);
+    if (!fs.existsSync(f)) throw new Error(`missing ${path.relative(ROOT, f)}: ${f.endsWith('tiger.glb') ? 'run model.py and export.py first (--gpu draws the tiger)' : 'run leaf_model.py, leaf_export.py and leaf_turn.py first'}`);
   const J = JSON.parse(fs.readFileSync(path.join(MODEL, 'leaves.json'), 'utf8'));
   const V = JSON.parse(fs.readFileSync(path.join(LT, 'leafviews.json'), 'utf8')), [W, H] = V.size, KINDS = V.kinds;
   for (const f of fs.readdirSync(LT)) if (/^(three-|sheet-)/.test(f)) fs.rmSync(path.join(LT, f));
@@ -87,14 +87,23 @@ async function main() {
       const t = L0.tips[`leaf_${kind}`], tl = L0.tips[`leaf_${kind}_light`];
       console.log(`tip travel ${kind}: ${Object.entries(t.keys).map(([k, v]) => `${k} ${v}`).join(', ')} (light: ${Object.entries(tl.keys).map(([k, v]) => `${k} ${v}`).join(', ')})`);
     }
-    // the sheet's layout against the file: every UV within it; green at the fronts' UVs, russet at v - 0.5
-    const S = J.sheet, eps = 0.002;
-    for (const [name, sh] of Object.entries(L0.sheet || {})) {
+    // the sheet's layout (leaves.json's `sheet`, which the page read) against the file, on every mesh: every UV inside
+    // the layout; the fronts green; the undersides darker than the fronts; the fronts read at the russet offset russet,
+    // and none of them off the picture. A missing measure fails (review 2)
+    const S = J.sheet, eps = 0.002, SM = L0.sheet && L0.sheet.nodes || {};
+    const luma = c => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    if (!L0.sheet || JSON.stringify(L0.sheet.layout) !== JSON.stringify(S)) { console.error('sheet: the page did not measure leaves.json\'s layout'); bad++; }
+    for (const name of J.nodes) {
+      const sh = SM[name];
+      if (!sh) { console.error(`sheet ${name}: not measured`); bad++; continue; }
       const inside = sh.u[0] >= S.fronts.u[0] - eps && sh.u[1] <= S.fronts.u[1] + S.undersideDu + eps && sh.v[0] >= S.fronts.v[0] - eps && sh.v[1] <= S.fronts.v[1] + eps;
-      const green = sh.own[1] > sh.own[0], russet = sh.russet[0] > sh.russet[1];
-      if (!inside || !green || !russet) { console.error(`sheet ${name}: u ${sh.u}, v ${sh.v}, own ${sh.own}, russet ${sh.russet}: not as leaves.json says`); bad++; }
+      const ok = { inside, fronts: sh.front.n > 0 && sh.front.rgb[1] > sh.front.rgb[0], undersides: sh.under.n > 0 && luma(sh.under.rgb) < luma(sh.front.rgb),
+        russet: sh.russet.n === sh.front.n && sh.russet.off === 0 && sh.russet.rgb[0] > sh.russet.rgb[1] };
+      const fail = Object.entries(ok).filter(([, v]) => !v).map(([k]) => k);
+      if (fail.length) { console.error(`sheet ${name}: ${fail.join(', ')} not as leaves.json says (u ${sh.u}, v ${sh.v}, fronts ${sh.front.rgb}, undersides ${sh.under.rgb}, russet ${sh.russet.rgb} with ${sh.russet.off} off the picture)`); bad++; }
     }
-    if (L0.sheet) console.log(`sheet: as leaves.json says on all ${Object.keys(L0.sheet).length} meshes (UVs in u ${S.fronts.u[0]}-${S.fronts.u[1] + S.undersideDu}, v ${S.fronts.v.join('-')}; green there, russet at v ${S.russetDv < 0 ? "-" : "+"} ${Math.abs(S.russetDv)}; mean rgb at the fronts ${Object.values(L0.sheet)[0].own}, at the russet ${Object.values(L0.sheet)[0].russet} for ${Object.keys(L0.sheet)[0]})`);
+    const b0 = SM[J.nodes[0]];
+    if (b0) console.log(`sheet: leaves.json's layout measured on ${Object.keys(SM).length} of ${J.nodes.length} meshes (fronts u ${S.fronts.u.join('-')}, v ${S.fronts.v.join('-')}; undersides at u + ${S.undersideDu}; russet at v ${S.russetDv < 0 ? '-' : '+'} ${Math.abs(S.russetDv)}). ${J.nodes[0]}: fronts ${b0.front.rgb} (${b0.front.n} points), undersides ${b0.under.rgb} (${b0.under.n}), russet ${b0.russet.rgb} (${b0.russet.n})`);
     for (const kind of KINDS) {
       const out = [];
       for (const pose of POSES) {

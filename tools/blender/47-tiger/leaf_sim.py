@@ -31,9 +31,10 @@ RUN = {
 MASS = 0.08
 
 
-# the blade's hold (cloth's pin group, a goal spring to the rest shape): 1 at the stem, then along the midrib HOLD_RIB
-# falling to HOLD_TIP at the tip, and less towards the edges (|ls| 1) by EDGE_FREE; a leaf is held by its midrib, and a
-# blade pinned at its stem alone hung like a rag (the first try)
+# the blade's hold (cloth's pin group, a goal spring to the rest shape): 1 at the stem, then along the midrib
+# HOLD['rib'] falling to HOLD['tip'] at the tip, and less towards the edges (|ls| 1) by HOLD['edge_free'];
+# HOLD['stiffness'] is the spring's. A leaf is held by its midrib; a blade pinned at its stem alone hung like a rag
+# (the first try)
 HOLD = {'rib': 0.3, 'tip': 0.05, 'edge_free': 0.6, 'stiffness': 8.0}
 
 

@@ -747,6 +747,8 @@ test('47 tiger glb (2b): leaves.json, one leaf of each kind in two sizes, within
   }
   assert.deepEqual(J.shapeKeys, LEAF_BUDGET.keys);
   assert.equal(J.textures.length, LEAF_BUDGET.textures, 'one sheet for every kind and both sizes'); assert.ok(J.bytes <= LEAF_BUDGET.fileBytes);
+  // with the tiger's file, when it is here too: the scene's files within #638's 12 MB (review 2)
+  if (fs.existsSync(SIDE)) { const T = JSON.parse(fs.readFileSync(SIDE, 'utf8')); assert.ok(J.bytes + T.bytes <= LEAF_BUDGET.sceneBytes, `${J.bytes + T.bytes} bytes`); }
   // the sheet's layout for stage 4, in glTF's UVs (review 1: the words had it upside down)
   assert.deepEqual(J.sheet, { fronts: { u: [0, 0.5], v: [0.5, 1] }, russetDv: -0.5, undersideDu: 0.5 });
   assert.ok(J.attributes.includes('_STEM'), 'how far each point is from the stem, for the tip\'s lag');
