@@ -256,9 +256,9 @@ test('no (box): the comments did not read', () => {
 });
 
 test('no (sizes): a file over 6 MB, a scene over 12 MB, a size that does not read', () => {
-  let x = good(); x.headTree.set('experiments/assets/51/face.glb', 6000001); no(x, 'sizes', /face\.glb: 6\.00 MB, over the 6\.00 MB a file/);
+  let x = good(); x.headTree.set('experiments/assets/51/face.glb', 6000001); no(x, 'sizes', /face\.glb: 6\.01 MB \(6000001 bytes\), over the 6\.00 MB a file/);
   x = good(); x.headTree.set('experiments/assets/51/face.glb', 6e6); x.headTree.set('experiments/assets/51/body.glb', 5.99e6);
-  no(x, 'sizes', /12\.\d\d MB together, over the 12\.00 MB a scene/);
+  no(x, 'sizes', /12\.\d\d MB \(\d+ bytes\) together, over the 12\.00 MB a scene/);
   x = good(); x.headTree.set('experiments/assets/51/face.glb', null); no(x, 'sizes', /face\.glb: its size could not be read/);
 });
 

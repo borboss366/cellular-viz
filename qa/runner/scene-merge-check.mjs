@@ -23,7 +23,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { sceneOwnFile, sceneKey, qaVerdict, sizeCheck, numberTaken, SIZE, HOST_NAME, HOST_PAGE } from './test-set.mjs';
+import { sceneOwnFile, sceneKey, qaVerdict, sizeCheck, numberTaken, parseFiles, PLAIN, SIZE, HOST_NAME, HOST_PAGE } from './test-set.mjs';
 
 export const SECTIONS = ['check', 'files', 'show', 'box', 'sizes', 'hold'];
 export const CONFIRM = [
@@ -149,7 +149,7 @@ export function decide(x) {
     // scene that is on main keeps its own number
     const mod = files.find(f => f.path === `experiments/${id}.mjs`);
     if (mod && mod.status === 'added') {
-      const taken = numberTaken(id.slice(0, 2), x.mainFiles, files.filter(f => f.status === 'added').map(f => f.path));
+      const taken = numberTaken(id.slice(0, 2), x.mainFiles);   // every file of main's counts, as for the box
       if (taken) no('files', `the number ${id.slice(0, 2)} is another scene's: ${taken}`);
     } else if (!mod && Array.isArray(x.mainFiles) && !x.mainFiles.includes(`experiments/${id}.mjs`)) no('files', `experiments/${id}.mjs is neither in the PR nor on main`);
     else if (!Array.isArray(x.mainFiles)) no('files', 'main\'s files did not read');
@@ -274,7 +274,7 @@ export function parseTree(out) {
   const m = new Map();
   for (const rec of String(out).split('\0')) {
     const r = /^\d+ (\w+) [0-9a-f]+ +(\d+|-)\t(.+)$/s.exec(rec);
-    if (r) m.set(r[3], r[1] === 'blob' && /^100(?:644|755)$/.test(rec.slice(0, 6)) && r[2] !== '-' ? Number(r[2]) : null);
+    if (r) m.set(r[3], r[1] === 'blob' && PLAIN.has(rec.slice(0, 6)) && r[2] !== '-' ? Number(r[2]) : null);
   }
   return m;
 }
@@ -309,7 +309,7 @@ export function gather(pr, { run, repo, root, setsDir, readSets = readNamedSets 
   } catch { x.meta = null; }
 
   const f = gh('--paginate', `repos/${repo}/pulls/${pr}/files?per_page=100`, '--jq', '.[] | [.status, .filename] | @tsv');
-  x.files = f.status === 0 ? lines(f.stdout).map(l => { const [status, ...q] = l.split('\t'); return { status, path: q.join('\t') }; }) : null;
+  x.files = f.status === 0 ? parseFiles(f.stdout) : null;
 
   const c = gh('--paginate', `repos/${repo}/issues/${pr}/comments?per_page=100`, '--jq', '.[] | {body} | tojson');
   try { x.comments = c.status === 0 ? lines(c.stdout).map(l => JSON.parse(l)) : null; } catch { x.comments = null; }
