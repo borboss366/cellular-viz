@@ -148,6 +148,40 @@ test('test-set.json: valid (empty or not), in set.json\'s layout, shares no page
   assert.throws(() => T.staleScenes(t, 'today'), /not a day/);
 });
 
+test('test set, a scene\'s own files beyond experiments/ (the user, 28 Dec, option a): its assets, its page in docs/scenes, its Blender scripts; only under its own number and name', () => {
+  const ts = { name: 'Falling Leaves', page: 'scene.html', query: { s: '52-falling-leaves' } }, qa = { version: 1, id: '52-falling-leaves', testSet: ts };
+  const base = [add('experiments/52-falling-leaves.mjs'), add('experiments/52-falling-leaves-math.mjs'), add('experiments/52-leaf-flight.mjs'), add('qa/experiments/400.json'), add('qa/runner/test/falling-leaves52.test.mjs')];
+  const own = ['experiments/assets/52/forest.jpg', 'experiments/assets/52/leaves.webp', 'experiments/assets/52/leaves.json', 'experiments/assets/52/face.glb', 'docs/scenes/52-falling-leaves.md',
+    'tools/blender/52-leaves.py', 'tools/blender/52-forest.py', 'tools/blender/52-leaves/build.py', 'tools/blender/52-leaves/clips.sh', 'tools/blender/52-leaves/turntable.html'];
+  const r = run([...base, ...own.map(add)], { qaJson: qa });
+  assert.equal(r.ok, true, JSON.stringify(r.reasons));
+  const no = (files, re) => { const x = run(files, { qaJson: qa }); assert.equal(x.ok, false, files.map(f => f.path).join(', ')); assert.match(x.reasons.join('; '), re); };
+  // another number, another name, another type, deeper, a way out: not the scene's own
+  for (const p of ['experiments/assets/51/forest.jpg', 'experiments/assets/52/forest.png', 'experiments/assets/52/x/forest.jpg', 'experiments/assets/forest.jpg', 'experiments/assets/52/..',
+    'docs/scenes/52-other.md', 'docs/scenes/51-liquid-face.md', 'docs/scenes/52-falling-leaves.txt', 'docs/52-falling-leaves.md', 'docs/scenes/x/52-falling-leaves.md',
+    'tools/blender/53-leaves.py', 'tools/blender/52-leaves.blend', 'tools/blender/52-leaves/a.blend', 'tools/blender/52-leaves/x/build.py', 'tools/blender/52-Leaves/build.py', 'tools/blender/common.py', 'tools/52-leaves.py'])
+    no([...base, add(p)], new RegExp(`${p.replace(/[.]/g, '\\.')}: not a scene file`));
+  // still new files only: a change to an existing page or script merges by hand
+  no([...base, mod('docs/scenes/52-falling-leaves.md')], /52-falling-leaves\.md: modified/);
+  no([...base, mod('experiments/assets/52/forest.jpg')], /forest\.jpg: modified/);
+  // a page scene has no own files beyond experiments/ (it merges by hand anyway)
+  assert.equal(T.sceneOwnFile('docs/scenes/30-new.md', '30-new.html'), false);
+  assert.equal(T.sceneOwnFile('docs/scenes/30-new.md', '30-new'), true);
+});
+
+test('test set removal: a scene\'s assets, page and Blender scripts go with it; an asset another file loads by its path stays', () => {
+  const others = { 'experiments/53-cyber-leaves.mjs': "const L = new URL('./assets/52/leaves.json', import.meta.url); import { x } from './52-leaf-flight.mjs';" };
+  assert.deepEqual(T.stillNamed(['experiments/assets/52/leaves.json', 'experiments/assets/52/forest.jpg', 'experiments/52-leaf-flight.mjs', 'docs/scenes/52-falling-leaves.md', 'tools/blender/52-leaves.py'], others), [
+    { path: 'experiments/assets/52/leaves.json', keep: true, by: 'experiments/53-cyber-leaves.mjs' },
+    { path: 'experiments/assets/52/forest.jpg', keep: false },
+    { path: 'experiments/52-leaf-flight.mjs', keep: true, by: 'experiments/53-cyber-leaves.mjs' },
+    { path: 'docs/scenes/52-falling-leaves.md', keep: false },
+    { path: 'tools/blender/52-leaves.py', keep: false },
+  ]);
+  // a file of the same base name somewhere else does not keep an asset (its path is what counts)
+  assert.deepEqual(T.stillNamed(['experiments/assets/52/leaves.json'], { 'experiments/60-x.mjs': "fetch('leaves.json')" }), [{ path: 'experiments/assets/52/leaves.json', keep: false }]);
+});
+
 test('test set removal keeps a file another file still names (a module a later scene reuses); tests and QA files go', () => {
   const others = { 'experiments/31-next.mjs': "import { a } from './30-new-math.mjs';", 'experiments/10-show.html': '<script src="clock.js"></script>', 'qa/runner/test/next.test.mjs': "import '../../../experiments/31-next.mjs'" };
   assert.deepEqual(T.stillNamed(['experiments/30-new.html', 'experiments/30-new-math.mjs', 'qa/experiments/400.json', 'qa/runner/test/new30.test.mjs'], others), [

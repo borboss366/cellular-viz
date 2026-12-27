@@ -1,7 +1,8 @@
 // The stage's server serves a scene's model files (#609, docs/CELLULAR_VIZ_BRIEF_BLENDER_BADGER.md stage 0):
 // experiments/assets/<scene>/<file>.glb and .json, with the glTF content type, one folder deep and nothing else. Before
 // it, ?cake=glb on the stage (and in a pin) got a 404 for ./assets/42/cake.glb and 42's own cake stood in.
-// Since 27 Dec also .jpg (52 Falling Leaves' forest and leaf atlas), as image/jpeg; still no other picture type.
+// Since 27 Dec also .jpg (52 Falling Leaves' forest and leaf atlas) as image/jpeg, and .webp as image/webp (the storage
+// brief, docs/BLENDER_FILES.md, #638); still no other picture type.
 //   1. the route on this checkout: the bytes, the type, and what it refuses
 //   2. a pin made by tools/pin-set.sh (a temp repo of this checkout's files, CV_SHOWS and HOME in a temp folder: no
 //      test reaches ~/cv-shows) carries the folder byte for byte, and the pin's own server serves it
@@ -81,18 +82,24 @@ test('conduct-serve assets: experiments/assets/<scene>/ .glb (model/gltf-binary)
   });
 });
 
-test('conduct-serve assets: a scene\'s .jpg (52 Falling Leaves) as image/jpeg, byte for byte; .png, .jpeg and a deeper .jpg are refused', async t => {
+test('conduct-serve assets: a scene\'s .jpg (52 Falling Leaves) as image/jpeg and .webp as image/webp, byte for byte; .png, .jpeg and a deeper .jpg are refused', async t => {
   // a repo of the test's own: the route reads only experiments/assets/<dir>/<file> under the repo it is given
   const T = fs.mkdtempSync(path.join(os.tmpdir(), 'assets-jpg-')), dir = path.join(T, 'experiments/assets/52');
   t.after(() => fs.rmSync(T, { recursive: true, force: true }));
   fs.mkdirSync(path.join(dir, 'x'), { recursive: true });
   const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xd9]);
+  const webp = Buffer.from('RIFF\x1a\x00\x00\x00WEBPVP8L\x0d\x00\x00\x00\x2f\x00\x00\x00\x10\x07\x10\x11\x11\x88\x88\xfe\x07\x00', 'latin1');
   for (const f of ['forest.jpg', 'forest.png', 'forest.jpeg', 'x/forest.jpg']) fs.writeFileSync(path.join(dir, f), jpg);
+  fs.writeFileSync(path.join(dir, 'leaves.webp'), webp);
   await withHandler({ tracksDir: null, sessionsDir: path.join(T, 'sessions'), repo: T }, async base => {
     const r = await fetch(`${base}/experiments/assets/52/forest.jpg`);
     assert.equal(r.status, 200);
     assert.equal(r.headers.get('content-type'), 'image/jpeg');
     assert.ok(Buffer.from(await r.arrayBuffer()).equals(jpg), 'the same bytes');
+    const w = await fetch(`${base}/experiments/assets/52/leaves.webp`);
+    assert.equal(w.status, 200);
+    assert.equal(w.headers.get('content-type'), 'image/webp');
+    assert.ok(Buffer.from(await w.arrayBuffer()).equals(webp), 'the same bytes (webp)');
     for (const p of ['/experiments/assets/52/forest.png', '/experiments/assets/52/forest.jpeg', '/experiments/assets/52/x/forest.jpg', '/experiments/assets/52/missing.jpg', '/experiments/assets/52/..%2F52%2Fforest.jpg'])
       assert.equal((await fetch(`${base}${p}`)).status, 404, p);
   });

@@ -17,6 +17,12 @@
 //       qa/experiments/<PR>.json               its own QA file
 //       qa/runner/test/*.test.mjs              the scene's own tests
 //       experiments/stills/<s>.jpg             the scene's still for the catalogue (its own name only)
+//     and, since 28 Dec (the user's option a, docs/TEAMS.md "The test set"), with NN the scene's own number and
+//     NN-name its module's name:
+//       experiments/assets/NN/<file>.glb|json|jpg|webp   its models and pictures (one folder deep)
+//       docs/scenes/NN-name.md                         its brief and page
+//       tools/blender/NN-*.py                          the Blender scripts that made its files
+//       tools/blender/NN-<name>/<file>                 or a folder of them (44's, 47's), one level, text files only
 //     The catalogue of scenes (experiments/scenes.json) is not in git since #555: it is made where it is needed, so a
 //     scene PR never touches it, and a PR that adds or changes it is not a scene PR
 // So it never touches set.json, test-set.json, a file that exists (shared code, the conductor, the clock, slot/set,
@@ -45,6 +51,18 @@ export const DAYS = 7;
 const SCENE_FILE = /^experiments\/\d\d-[A-Za-z0-9._-]+\.(?:html|mjs|js|json)$/;
 const TEST_FILE = /^qa\/runner\/test\/[A-Za-z0-9._-]+\.test\.mjs$/;
 const STILL = /^experiments\/stills\/(\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*)\.jpg$/;
+// a scene's own files outside experiments/ (28 Dec, option a): NN its number, name its module's name (NN-name)
+const OWN_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+export function sceneOwnFile(p, name) {
+  const m = /^(\d{2})-[a-z0-9]+(?:-[a-z0-9]+)*$/.exec(String(name || '')); if (!m) return false;
+  const nn = m[1], parts = String(p).split('/');
+  if (parts.some(x => x === '' || x === '.' || x === '..')) return false;
+  if (parts.length === 4 && parts[0] === 'experiments' && parts[1] === 'assets' && parts[2] === nn) return OWN_FILE.test(parts[3]) && /\.(?:glb|json|jpg|webp)$/.test(parts[3]);
+  if (parts.length === 3 && parts[0] === 'docs' && parts[1] === 'scenes') return parts[2] === `${name}.md`;
+  if (parts.length === 3 && parts[0] === 'tools' && parts[1] === 'blender') return new RegExp(`^${nn}-[A-Za-z0-9._-]+\\.py$`).test(parts[2]);
+  if (parts.length === 4 && parts[0] === 'tools' && parts[1] === 'blender') return new RegExp(`^${nn}-[a-z0-9]+(?:-[a-z0-9]+)*$`).test(parts[2]) && OWN_FILE.test(parts[3]) && /\.(?:py|mjs|js|sh|html|json|md|txt)$/.test(parts[3]);
+  return false;
+}
 const NAMED = /experiments\/([A-Za-z0-9][A-Za-z0-9._-]*\.(?:html|mjs|js|json))/g;
 const SIBLING = /['"`](?:\.\/)?([A-Za-z0-9][A-Za-z0-9._-]*\.(?:html|mjs|js|json))['"`]/g;
 
@@ -82,7 +100,7 @@ export function classify({ pr, files, set, qaJson, validate }) {
     if (status !== 'added') { reasons.push(`${p}: ${status} (the test set takes new files only; a change merges by hand)`); continue; }
     const still = STILL.exec(p);
     if (still) { if (still[1] !== sceneName) reasons.push(`${p}: a still of another scene`); continue; }
-    if (!SCENE_FILE.test(p) && p !== own && !TEST_FILE.test(p)) reasons.push(`${p}: not a scene file`);
+    if (!SCENE_FILE.test(p) && p !== own && !TEST_FILE.test(p) && !(HOST_NAME.test(sceneName || '') && sceneOwnFile(p, sceneName))) reasons.push(`${p}: not a scene file`);
   }
   const ts = qaJson.testSet;
   const entry = { name: ts.name, page: ts.page };
@@ -134,7 +152,9 @@ export function staleScenes(testSet, today, days = DAYS) {
 export function stillNamed(paths, others) {
   return paths.map(p => {
     const base = path.posix.basename(p);
-    const by = p.startsWith('experiments/') ? Object.keys(others).find(o => namedFiles(others[o]).has(base)) : undefined;
+    // a scene's model or picture (experiments/assets/NN/...) is kept when another file names its path (53 loading 52's)
+    const by = p.startsWith('experiments/assets/') ? Object.keys(others).find(o => String(others[o]).includes(p.slice('experiments/'.length)))
+      : p.startsWith('experiments/') ? Object.keys(others).find(o => namedFiles(others[o]).has(base)) : undefined;
     return by ? { path: p, keep: true, by } : { path: p, keep: false };
   });
 }

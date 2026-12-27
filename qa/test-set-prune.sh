@@ -1,8 +1,9 @@
 #!/bin/sh
 # The test set's 7 days (docs/TEAMS.md "The test set", #359): lists the scenes in experiments/test-set.json that came in
 # 7 or more days ago and were not promoted, and with --open opens ONE pull request that removes them: their entries
-# and the files their pull request added (the page, its modules, its QA file, its tests). A file that a scene still
-# in the repo names (a module a later scene reuses) is kept, and the pull request says so. The user merges it by hand:
+# and the files their pull request added (the page, its modules, its QA file, its tests; since 28 Dec also its assets,
+# its page in docs/scenes and its Blender scripts). A file that a scene still in the repo names (a module a later
+# scene reuses, an asset another scene loads by its path) is kept, and the pull request says so. The user merges it by hand:
 # it removes files, so the test set's automatic merge never takes it (qa/runner/test-set.mjs).
 #   sh qa/test-set-prune.sh           # the list only (no GitHub writes)
 #   sh qa/test-set-prune.sh --open    # the list, then the pull request (a branch test-set-prune-<day>, labelled
