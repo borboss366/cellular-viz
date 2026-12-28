@@ -7,6 +7,7 @@
 //
 //   node experiments/47-tiger-leaves-check.mjs [--out <dir>] [--port 0|8791..] [--only <prefix>] [--jungle]   stills + stride sheet
 //     (--jungle: the Blender jungle, ?jungle=glb, the stills named -glb, two more: its growl and shake_off held, and its load's state)
+//     (--full: the stills on a 1920x1080 page, the show's size; without it the page's own size)
 //   node experiments/47-tiger-leaves-check.mjs --gpu [--port …]                                      GPU time a frame
 //   node experiments/47-tiger-leaves-check.mjs --gpu --placeholder [--rounds 3] [--port …]          the placeholder test
 //   node experiments/47-tiger-leaves-check.mjs --values <qa/experiments/N.json> [--seconds 24] [--port …]   value gates
@@ -42,7 +43,7 @@ import { ROOT, DEFAULT_CHROME, serveExperiments, launchChrome } from '../tools/h
 import { STEPPER } from '../qa/runner/test/flow-lab-proof-lib.mjs';
 
 const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
-const OUT = path.resolve(opt('--out', path.join(ROOT, 'out', 'tiger47'))), ONLY = opt('--only', null), GPU = args.includes('--gpu'), PLACEHOLDER = args.includes('--placeholder'), ROUNDS = Math.max(1, +opt('--rounds', '3') || 3), VALUES = opt('--values', null), SECS = Number(opt('--seconds', '24')), CLICK = args.includes('--click'), HITCH = args.includes('--hitch'), JUNGLE = args.includes('--jungle');
+const OUT = path.resolve(opt('--out', path.join(ROOT, 'out', 'tiger47'))), ONLY = opt('--only', null), GPU = args.includes('--gpu'), PLACEHOLDER = args.includes('--placeholder'), ROUNDS = Math.max(1, +opt('--rounds', '3') || 3), VALUES = opt('--values', null), SECS = Number(opt('--seconds', '24')), CLICK = args.includes('--click'), HITCH = args.includes('--hitch'), JUNGLE = args.includes('--jungle'), FULL_STILLS = args.includes('--full');
 const PORT = +opt('--port', 0) || 0;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const BASEQ = 'clock=metronome&audio=clock&capture=1&seed=1&bpm=120';
@@ -54,13 +55,17 @@ const JUNGLE_STATE = `(() => { const j = window.__qa && window.__qa.tiger && win
 // luma and orange shares of a PNG, from ffmpeg's raw RGB
 function shares(png) {
   const b = execFileSync('ffmpeg', ['-v', 'error', '-i', png, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 64 << 20 });
-  let k8 = 0, k20 = 0, or = 0; const n = b.length / 3;
+  let k8 = 0, k20 = 0, or = 0; const n = b.length / 3, hist = new Float64Array(256), sum = new Float64Array(256);
   for (let i = 0; i < b.length; i += 3) {
     const r = b[i], g = b[i + 1], bl = b[i + 2], y = 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+    hist[Math.min(255, Math.floor(y))]++; sum[Math.min(255, Math.floor(y))] += y;
     if (y <= 8) k8++; if (y <= 20) k20++;
     if (r > 150 && g > 70 && g < 170 && bl < 90) or++;
   }
-  return { black8: 100 * k8 / n, black20: 100 * k20 / n, orange: 100 * or / n };
+  // the mean luma of the darkest tenth (the brief's stage 2, the backdrop: the blacks not lifted)
+  let need = n / 10, tot = 0;
+  for (let v = 0; v < 256 && need > 0; v++) { const take = Math.min(need, hist[v]); tot += hist[v] ? sum[v] * take / hist[v] : 0; need -= take; }
+  return { black8: 100 * k8 / n, black20: 100 * k20 / n, orange: 100 * or / n, dark10: tot / (n / 10) };
 }
 
 // ---- the click checks: a page is { goto(url), key(k), evaluate(expr), wait(ms) }, a Playwright page or a DevTools one,
@@ -282,7 +287,8 @@ try {
       ...(JUNGLE ? [] : Array.from({ length: 8 }, (_, k) => [`stride-${k}`, 'stride', `&qaK=${k}`]))].filter(s => !ONLY || s[0].startsWith(ONLY));
     const tmp = fs.mkdtempSync(path.join(chrome.prof, 'f-'));
     for (const [name, ph, extra = ''] of shots) {
-      const page = await chrome.openPage({ url: `${srv.base}/scene.html?s=47-tiger-leaves&${BASEQ}&qaPhase=${ph}${extra}${JUNGLE ? '&jungle=glb' : ''}`, domains: ['Runtime'] });
+      // --full: the show's 1920x1080 (render scale 0.5: 540 rows drawn), for a crop at the projector's own pixels
+      const page = await chrome.openPage({ url: `${srv.base}/scene.html?s=47-tiger-leaves&${BASEQ}&qaPhase=${ph}${extra}${JUNGLE ? '&jungle=glb' : ''}`, ...(FULL_STILLS ? { width: 1920, height: 1080 } : {}), domains: ['Runtime'] });
       await sleep(JUNGLE ? 9000 : 4500);
       if (JUNGLE) console.log(`${name}: jungle ${JSON.stringify(await page.evaluate(JUNGLE_STATE))}`);
       const { data } = await chrome.send('Page.captureScreenshot', { format: 'png' }, page.sessionId);
@@ -291,7 +297,7 @@ try {
       await page.close();
       if (!name.startsWith('stride')) {
         const s = shares(file);
-        console.log(`${name}: black ${s.black8.toFixed(1)} % (luma <= 8), ${s.black20.toFixed(1)} % (<= 20); orange ${s.orange.toFixed(1)} %`);
+        console.log(`${name}: black ${s.black8.toFixed(1)} % (luma <= 8), ${s.black20.toFixed(1)} % (<= 20); orange ${s.orange.toFixed(1)} %; the darkest tenth's mean luma ${s.dark10.toFixed(2)}`);
       }
     }
     if (!JUNGLE && (!ONLY || ONLY.startsWith('stride'))) {

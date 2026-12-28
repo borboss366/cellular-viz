@@ -42,12 +42,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const rows = Object.entries(T).filter(([n]) => !n.includes('_light')).sort();
   for (const [n, t] of rows) console.log(`${n}: ${t.px.toFixed(0)} sheet px along the leaf (the beads' map: ${(t.px / 2).toFixed(0)})`);
   const min = Math.min(...rows.map(([, t]) => t.px));
-  console.log(`the front leaves: ${min.toFixed(0)} sheet px at the least; the longest front leaf on the screen ${longest.toFixed(0)} px at 960x540 (the frame drawn at 0.5: ${(longest / 2).toFixed(0)}); ${path.relative(REPO, file)}`);
+  console.log(`the front leaves: ${min.toFixed(0)} sheet px at the least; the longest front leaf ${longest.toFixed(0)} px of the frame's 540 rows (1080p at render scale 0.5); ${path.relative(REPO, file)}`);
   // each leaf of the front two layers on its own node (the scene's pick: leafNode), its sheet pixels over its pixels
-  // on the screen at the frame's 0.5: under 1, the sheet is stretched on it
-  const variants = Object.keys(T).some(n => /_v\d$/.test(n)) ? 3 : 1, has = n => !!T[n];
-  const ratios = front.map(l => ({ l, n: leafNode(l, has, variants), screen: (l.len / (2 * halfH(l.z))) * 270 })).map(r => ({ ...r, k: T[r.n].px / r.screen }));
+  // in the frame as drawn: 1080p at render scale 0.5 is 540 rows (review 1 of #691: this halved them once more).
+  // Under 1, the sheet is stretched on it
+  const variants = 1 + Math.max(0, ...Object.keys(T).map(n => +(n.match(/_v(\d)$/) || [0, 0])[1])), has = n => !!T[n];
+  const ratios = front.map(l => ({ l, n: leafNode(l, has, variants), screen: (l.len / (2 * halfH(l.z))) * 540 })).map(r => ({ ...r, k: T[r.n].px / r.screen }));
   const under = ratios.filter(r => r.k < 1).sort((a, b) => a.k - b.k);
-  console.log(`the front two layers: ${front.length} leaves; ${under.length} get fewer sheet pixels than they cover at the frame's 0.5` +
+  console.log(`the front two layers: ${front.length} leaves; ${under.length} get fewer sheet pixels than they cover in the frame as drawn (540 rows)` +
     (under.length ? ` (the least ${under[0].k.toFixed(2)}: ${under[0].n}, ${under[0].screen.toFixed(0)} px on the screen, ${T[under[0].n].px.toFixed(0)} sheet px)` : ''));
 }
