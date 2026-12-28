@@ -430,7 +430,7 @@ export async function clickChecks(open, links, other, poke) {
     n.dispatchEvent(new Event('change', { bubbles: true }));
     const all = await __w(async () => (await __state()).visuals.find(v => v.name === 'Garden test').refs[0].note === 'first and more' && !Object.keys(localStorage).some(x => x.startsWith('ideas-note:')));
     return { ok: !!saved && kept === 'first and more' && !!all, line: 'kept after the first save ' + JSON.stringify(kept) + ', then saved and cleared ' + !!all };`);
-  // review #675 round 3: a press on a second tool's words, or on Remove, is never swallowed by a section drawn again
+  // real clicks (review #675 round 3): a press on a second tool's words, or on Remove, is never swallowed
   await check(P, 'Garden test, before the real clicks', `
     const b = await __w(() => __btn('Garden test')); b.click();
     await __w(() => document.querySelector('h2')?.textContent === 'Garden test');
@@ -447,10 +447,10 @@ export async function clickChecks(open, links, other, poke) {
     const polled = await __w(() => document.querySelector('#log li')?.textContent.includes('Sketches used.'), 12000);
     return { ok: !!polled, line: 'polled ' + !!polled };`);
   await P.clickReal('#t-carbon + span');
-  await check(P, '… then a real click on another tool\'s words is still a tick; the builder\'s mark shows once the focus leaves', `
+  await check(P, '… then a real click on another tool\'s words is still a tick; the builder\'s mark shows within a refresh once the focus leaves', `
     const ticked = await __w(async () => document.getElementById('t-carbon').checked && (await __state()).visuals.find(v => v.name === 'Garden test').tools.includes('carbon'));
     document.getElementById('msg').focus();
-    const tag = await __w(() => document.getElementById('t-sketch').closest('label').querySelector('.tag'), 2000);
+    const tag = await __w(() => document.getElementById('t-sketch').closest('label').querySelector('.tag'), 7000);
     const all = ['3d', 'music', 'carbon'].every(k => document.getElementById('t-' + k).checked);
     return { ok: !!ticked && !!tag && all, line: 'carbon ' + !!ticked + ', sketch marked ' + !!tag + ', the ticks kept ' + all };`);
   await P.clickReal('[data-note]');
@@ -466,28 +466,41 @@ export async function clickChecks(open, links, other, poke) {
     const n = await __w(() => !__btn('Yes, remove') && document.querySelectorAll('#refs .ref').length === want, 2000);
     return { ok: !!asked && !!n, line: 'asked ' + !!asked + ', references ' + document.querySelectorAll('#refs .ref').length };`);
 
-  // review #675 round 2: a section a poll skipped (it had the focus) is drawn once the focus leaves it
-  await check(P, 'a tool box with the focus is left alone by a poll', `
+  // a section the user is in (the focus inside it) is skipped by the refresh, and drawn by the first refresh after the
+  // focus has left it; the words being typed, their focus and the playing clip are kept (the user's ruling, #675 round 4)
+  const leaves = `
+    const vid = document.querySelector('#stage video'), m = document.getElementById('msg');
+    m.focus(); __type(m, 'words after the box');
+    const t0 = performance.now();`;
+  const kept = `
+    const t1 = vid && vid.currentTime, on = vid && await __w(() => vid.currentTime !== t1 && !vid.paused, 3000);
+    const keep = m.value === 'words after the box' && document.activeElement === m && document.querySelector('#stage video') === vid && !!on;
+    m.value = ''; m.dispatchEvent(new Event('input', { bubbles: true }));`;
+  await check(P, 'Garden test\'s clip plays; the focus goes into the tool box, and a refresh leaves the box alone', `
+    const vid = await __w(() => document.querySelector('#stage video'));
+    if (!vid) return { ok: false, line: 'no video' };
+    vid.loop = true; vid.play().catch(() => {});
+    const playing = await __w(() => !vid.paused && vid.currentTime > 0.2, 8000);
     document.getElementById('t-blender').focus();
-    return { ok: document.activeElement.id === 't-blender', line: 'focus on a tool' };`);
+    return { ok: !!playing && document.activeElement.id === 't-blender', line: 'playing ' + !!playing + ', focus on a tool' };`);
   poke('Garden test', v => { v.used.push('blender'); v.log.push({ who: 'builder', text: 'Blender used.', at: '' }); });
-  await check(P, '… and drawn once the focus leaves it: the tool the builder used is marked', `
+  await check(P, '… the server marks a tool while the focus is in the box: the box is not drawn; the focus leaves, and the next refresh marks it, the words, focus and clip kept', `
     const polled = await __w(() => document.querySelector('#log li')?.textContent.includes('Blender used.'), 12000);
-    const before = !!document.getElementById('t-blender').closest('label').querySelector('.tag');
-    document.getElementById('msg').focus();
-    const tag = await __w(() => document.getElementById('t-blender').closest('label').querySelector('.tag'), 2000);
-    return { ok: !!polled && !before && !!tag, line: 'polled ' + !!polled + ', marked while focused ' + before + ', marked after ' + !!tag };`);
-  await check(P, 'a reference box with the focus is left alone by a poll', `
-    document.querySelector('[data-note]').focus();
+    const before = !!document.getElementById('t-blender').closest('label').querySelector('.tag');${leaves}
+    const tag = await __w(() => document.getElementById('t-blender').closest('label').querySelector('.tag'), 7000);
+    const s = ((performance.now() - t0) / 1000).toFixed(1);${kept}
+    return { ok: !!polled && !before && !!tag && keep, line: 'polled ' + !!polled + ', marked while focused ' + before + ', marked after ' + s + ' s ' + !!tag + ', words, focus and clip kept ' + keep };`);
+  await check(P, 'the focus goes into a reference\'s note', `
+    const n = document.querySelector('[data-note]'); n.focus();
     return { ok: !!document.activeElement.dataset.note, line: 'focus on a note' };`);
   poke('Garden test', (v, dir) => { const f = L.newFileName('ref', 'png'); fs.writeFileSync(path.join(dir, 'refs', f), makePng(40, 30, [90, 200, 90])); v.refs.push({ file: f, kind: 'image', note: 'from the builder', at: '' }); v.log.push({ who: 'builder', text: 'A new reference.', at: '' }); });
-  await check(P, '… and drawn once the focus leaves it: the new reference shows', `
+  await check(P, '… the server adds a reference while the focus is in a note: not drawn; the focus leaves, and the next refresh shows it, the words, focus and clip kept', `
     const polled = await __w(() => document.querySelector('#log li')?.textContent.includes('A new reference.'), 12000);
     const want = (await __state()).visuals.find(v => v.name === 'Garden test').refs.length;
-    const before = document.querySelectorAll('#refs .ref').length;
-    document.getElementById('msg').focus();
-    const two = await __w(() => document.querySelectorAll('#refs .ref').length === want, 2000);
-    return { ok: !!polled && before === want - 1 && !!two, line: 'polled ' + !!polled + ', while focused ' + before + ', after ' + document.querySelectorAll('#refs .ref').length };`);
+    const before = document.querySelectorAll('#refs .ref').length;${leaves}
+    const two = await __w(() => document.querySelectorAll('#refs .ref').length === want, 7000);
+    const s = ((performance.now() - t0) / 1000).toFixed(1);${kept}
+    return { ok: !!polled && before === want - 1 && !!two && keep, line: 'polled ' + !!polled + ', while focused ' + before + ', after ' + s + ' s ' + document.querySelectorAll('#refs .ref').length + ', words, focus and clip kept ' + keep };`);
   await P.close();
 
   // from a page on another site, in a browser with no cookie yet: the key link, then a plain link; both open the page
