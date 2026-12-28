@@ -2,7 +2,7 @@
  "version": 1,
  "id": "47-tiger-jungle-glb",
  "page": "scene",
- "note": "47's stage 4 (#609): the Blender jungle in 47 behind ?jungle=glb (experiments/47-tiger-leaves-glb.mjs): the tiger, the leaves (three variants of each kind), the backdrop, the trunks, vines and owl from experiments/assets/47/ (11.91 MB with tools/blender/47-tiger, quantized: KHR_mesh_quantization), driven by 47's clock, gait and knobs. Every variant of 47's own file (595.json) runs with ?jungle=glb; 'code' is 47 as it is (no ?jungle), the baseline. The shared passes (the light rows: flash, comfort) run on g1 and cross (a crossing at load: the walk, the growl, the look). The jungle's load is read from __qa.tiger.jungle: its state (glb when drawn, never the stand-in), its longest task while warming (the brief's 50 ms), its triangles. No testSet.",
+ "note": "47's stage 4 (#609): the Blender jungle in 47 behind ?jungle=glb (experiments/47-tiger-leaves-glb.mjs): the tiger, the leaves (three variants of each kind), the backdrop, the trunks, vines and owl from experiments/assets/47/ (11.92 MB with tools/blender/47-tiger, quantized: KHR_mesh_quantization), driven by 47's clock, gait and knobs. Every variant of 47's own file (595.json) runs with ?jungle=glb; 'code' is 47 as it is (no ?jungle), the baseline. The shared passes (the light rows: flash, comfort) run on g1 and cross (a crossing at load: the walk, the growl, the look). The jungle's load is read from __qa.tiger.jungle: its state (glb when drawn, never the stand-in), its longest task while warming (the brief's 50 ms), its triangles. No testSet.",
  "params": {
   "s": "47-tiger-leaves",
   "capture": "1",

@@ -409,10 +409,10 @@ The brief's "Stage 4": `?jungle=glb` draws the Blender tiger, the leaves, the ba
 |---|---|---|---|---|
 | Tiger, stripes, fur, face | SDF cards, IK legs | metaballs melted into one skin, a voxel remesh, fur tufts scattered by geometry nodes, stripes painted then baked, a normal map, the face's shape keys | whiskers, wet eyes, gums (#682) | |
 | Movement | 2-bone IK on 47's gait | an armature with IK and poles, NLA actions mixed by three's AnimationMixer on 47's gait, the paws checked on the ground | the belly lag (#682) | |
-| Leaves and their simulation | SDF leaf cards, springs | cloth sims baked to four keys, three variants a kind, spots and dry edges, beads baked to a normal map, the tip lagging the stem | the frog and the cat (#682) | |
-| Backdrop | black | a far jungle scattered by geometry nodes, volumetric mist and moon shafts, rendered, the Kuwahara filter, on a card | the second, nearer picture (#682) | |
+| Leaves and their simulation | SDF leaf cards, springs | cloth sims baked to four keys, three variants a kind, spots and dry edges, beads baked to a normal map, the tip lagging the stem | the leaves' tangents: 319,160 bytes more and the scene 237,979 over 12 MB (scene_size.mjs; three draws the beads from the screen's derivatives without them); the sheet's room for the variants is the page's question above | |
+| Backdrop | black | a far jungle scattered by geometry nodes, volumetric mist and moon shafts, rendered, the Kuwahara filter, on a card | the second, nearer picture: only if one looks flat, his look decides (#666) | |
 | Trunks, vines, ground | none | curves with a bevel and buttress roots, a voxel remesh, a displacement for the bark, baked; the vines' cloth bake as seven keys, played by the gust | the far vine's swing | |
-| Watchers | eye cards | an owl from metaballs, with lid and look keys; 47's eye cards kept | | |
+| Watchers | eye cards | an owl from metaballs, with lid and look keys; 47's eye cards kept | the frog and the cat: only if he can see the owl in the frame (#666) | |
 | Water, mist, breath | drip cards | Mantaflow liquid and smoke, a particle spray, drawn as sheet cards | | |
 | Light | the final pass's moon tint | a moon with a 2048 shadow map, the moon through the leaves (0.15) | | |
 
