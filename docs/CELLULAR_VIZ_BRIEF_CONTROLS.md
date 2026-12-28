@@ -267,6 +267,12 @@ paging over holding Shift: "Page down yes."
    the mouse on a slot's picture in the monitor, and the pad (two
    knobs and a button). Coordinates as above, clipped to the
    picture.
+   Built for the monitor's mouse (#514, 27 Dec, PR 2 of 52 Falling
+   Leaves; how, on `docs/scenes/52-falling-leaves.md`): a scene that
+   exports `GESTURES` (data: `[{ name, label }]`) and has
+   `gesture(name, ev)` gets the host's inbox, `host/gestures.js`. The
+   inbox enforces the rules above, and the monitor's mouse goes to the
+   scene's first declared gesture. The pad is not built yet (#653).
 
 ## Checks
 

@@ -673,3 +673,72 @@ before and after the commit; the review's check found the same).
 - **Strokes and noise:** 3 cm of noise at 10 Hz moves at most 0.3 m/s, just over `STROKE.STILL` (0.28, the
   prototype's). The push eases in from there up to twice that, so the noise gives under 2 % of a 1 m/s stroke's push
   (a test). A body's noise, up to 0.7 m/s, is its adapter's to remove (PR 3).
+
+# PR 2: the monitor's mouse (#514, the controls brief's stage 4; work stretch of 27 Dec)
+
+The user's go, 27 Dec: plan and build it in one stretch. PR 1 declared the gesture, so this PR does not change the
+scene: no file `experiments/52-*` differs from PR 1.
+
+## How a click or a drag reaches the scene
+
+1. **The monitor** (`stage-monitor.html`) already finds each slot's scene canvas through the stage's layers, to copy
+   its pixels. Now a pointer pressed on slot A's or slot B's picture becomes a gesture for the scene in that slot:
+   - x and y run 0..1 across the picture, (0, 0) top left, clipped to it;
+   - the pointer is captured, so a drag that leaves the picture keeps going, held at the edge;
+   - press: `start`; each move: `move`; release: `end`.
+   
+   The monitor sends to the scene window it found at the press. If that window goes (a slot switch), it stops
+   sending and that host ends the gesture. When the monitor window loses focus or is hidden, or the pointer is
+   cancelled, it sends the end itself. The mix picture takes no gestures, since it shows two scenes.
+2. **The scene's window** gets `window.__gestures = { names, event(ev) }` from the scene host, only when the scene
+   declares `GESTURES` and has `gesture()`. The monitor finds it beside the canvas, as it finds `__controls`. A scene
+   that declares no gesture has no inbox, and its picture keeps the plain cursor.
+3. **The host** (`host/gestures.js`, new, about 120 lines: the brief allows one file of about 200) holds the events and
+   gives them to `scene.gesture(name, ev)` at the start of the next frame, with that frame's time `t`. These are the
+   brief's rules:
+   - at most one move per frame and stroke: the latest;
+   - every start gets its end: a new start on a held id ends the old stroke first; a move or end with no start
+     is dropped; when the scene is switched away (its window's `pagehide`) or the host is disposed, every held
+     stroke is ended at once, before the scene is freed.
+4. **Which gesture:** the scene's first declared one. 52 has one, `wind`.
+
+## Files (shared files: this is not a test-set PR)
+
+| file | change |
+|---|---|
+| `experiments/host/gestures.js` | new: the inbox, one move a frame, every start gets its end |
+| `experiments/scene-host.js` | makes the inbox when the scene declares gestures; `window.__gestures`; ends held strokes on dispose and pagehide; `__qa.gestures` |
+| `experiments/host/loop.js` | gives the held events to the scene just before `frame()` |
+| `experiments/stage-monitor.js` | pure helpers: the point on a picture, the drag (start, move, end; the target fixed at the press) |
+| `experiments/stage-monitor.html` | the pointer on slot A's and B's pictures; a crosshair and "drag: wind" under a picture whose scene takes one |
+| tests | `qa/runner/test/gestures.test.mjs` (new), `qa/runner/test/monitor-gestures-gpu.test.mjs` (new, headless Chrome on the Mac); one more case each in `stage-monitor.test.mjs` and `scene-host.test.mjs` |
+| `docs/CELLULAR_VIZ_BRIEF_CONTROLS.md` | stage 4: built for the monitor's mouse; the pad is still to come |
+
+## Tests
+
+- The inbox: a click (a start and an end in one frame) reaches the scene as both, in order; ten moves in one frame
+  give one, the last; a move or an end with no start is dropped; a second start on a held id ends the first;
+  `releaseAll` ends every held stroke at once; x and y are clipped to 0..1; junk (no phase, NaN) is dropped and counted.
+- The host: a scene with `GESTURES` gets `window.__gestures`, a scene without gets none; an event reaches
+  `scene.gesture` in the next frame with that frame's `t`; dispose and pagehide end a held stroke before the scene is freed.
+- The monitor: the point under the pointer from the picture's box, clipped; a drag sends start, moves and end to the
+  target it found at the press, and nothing after that target goes; blur and cancel send the end; the page wires
+  pointerdown, move, up, cancel and lost capture on both pictures, and not on the mix.
+- 52: no diff in `experiments/52-*`. In headless Chrome (`monitor-gestures-gpu.test.mjs`, its own server, a test set
+  holding 52 only, the stage on `?set=test`, the monitor opened from it): real mouse events on slot A's picture
+  reach 52 as its wind (strokes with segments), a click as its puff, every start ends, and a drag off the edge
+  holds there with no jump refused (`__qa.metrics`, `__qa.gestures`).
+
+## Trying it (for the user)
+
+1. Make a set with Falling Leaves in it in `sets.html` and use it now. On the stage, step slot A to Falling Leaves,
+   then press W for the monitor (before F: W does nothing in fullscreen).
+2. Under slot A's picture, the line reads "drag: wind", and the pointer is a cross over the picture.
+3. Drag across the picture's sky: on the projector, leaves follow the stroke, and slower drags push less. Drag
+   along the ground: the lying leaves lift. A short click makes a puff where you clicked.
+4. Drag off the edge of the picture and back: the stroke holds at the edge and does not jump. Let go outside the
+   window: the stroke ends.
+5. Switch slot A to another scene mid-drag: nothing is left held, and the next scene gets no stray stroke.
+
+Assumed (on the decision page, not waiting): the mouse drives the scene's first gesture, with no map line for it; the
+mix picture takes no gestures; the pad (two knobs and a button), also in stage 4, is not in this PR (leftover #653).
