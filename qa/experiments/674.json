@@ -1,0 +1,1398 @@
+{
+ "version": 1,
+ "id": "53-cyber-leaves",
+ "page": "scene",
+ "note": "Cyber Leaves: 52 Falling Leaves in a neon street at night in the rain, on 52's flight module (52-leaf-flight.mjs, with 53's two settings) and 52's drive: scene.html?s=53-cyber-leaves. Variants: g1, g0, g3, nobeat (?qaConfidence=0), drop (?dropDemo=1: the breakdown at bars 2-3, the drop with its 0.8 s glitch at bar 4, then the whirl; for the flash rows on the drop) and both ends (0 and 1) of every range: amount, street, colour, push, breeze, fall, size, rain, glitch, light, intensity; the knobs are set through ?amount= / ?street= / ... The values are read once, at the end, from what the scene used (__qa.cyberLeaves); the motion check (__qa.cyberLeavesMotion) reads the leaves back once a frame however often it is asked: how many fly, their mean speed (gate 0.3 m/s), no NaN. Render scale 0.8 (the prototype page's, 4x MSAA). The files (experiments/assets/53/, 0.78 MB, and 52's leaves.json) load first; ready and the black frames say when. The general flash notice fires on the moving neon leaves (step 1, docs/scenes/53-cyber-leaves.md): the user merges 53 by hand. The shared passes (flash, comfort) run on g1 (the normal fall) and drop; the user asked for Neon 0 and 1 too, but the runner takes at most 2 shared variants (qa/runner/experiment.mjs), so the Neon ends come from the repo's stepped test (qa/runner/test/cyber-leaves53-flash.test.mjs). No testSet until the user says (27 Dec).",
+ "params": {
+  "s": "53-cyber-leaves",
+  "capture": "1",
+  "labels": "0",
+  "seed": "1",
+  "beatKnob": "1",
+  "amountKnob": "2",
+  "streetKnob": "3",
+  "colourKnob": "4"
+ },
+ "knobs": [
+  "amount",
+  "street",
+  "colour",
+  "push",
+  "breeze",
+  "fall",
+  "size",
+  "rain",
+  "glitch",
+  "light",
+  "intensity"
+ ],
+ "resolutions": [
+  "1080p"
+ ],
+ "warmup": 4,
+ "seconds": 8,
+ "variants": [
+  {
+   "name": "g1",
+   "params": {}
+  },
+  {
+   "name": "g0",
+   "params": {
+    "beatGain": 0
+   }
+  },
+  {
+   "name": "g3",
+   "params": {
+    "beatGain": 3
+   }
+  },
+  {
+   "name": "nobeat",
+   "params": {
+    "qaConfidence": 0
+   }
+  },
+  {
+   "name": "drop",
+   "params": {
+    "dropDemo": 1
+   }
+  },
+  {
+   "name": "amount0",
+   "params": {
+    "amount": 0
+   }
+  },
+  {
+   "name": "amount1",
+   "params": {
+    "amount": 1
+   }
+  },
+  {
+   "name": "street0",
+   "params": {
+    "street": 0
+   }
+  },
+  {
+   "name": "street1",
+   "params": {
+    "street": 1
+   }
+  },
+  {
+   "name": "colour0",
+   "params": {
+    "colour": 0
+   }
+  },
+  {
+   "name": "colour1",
+   "params": {
+    "colour": 1
+   }
+  },
+  {
+   "name": "push0",
+   "params": {
+    "push": 0
+   }
+  },
+  {
+   "name": "push1",
+   "params": {
+    "push": 1
+   }
+  },
+  {
+   "name": "breeze0",
+   "params": {
+    "breeze": 0
+   }
+  },
+  {
+   "name": "breeze1",
+   "params": {
+    "breeze": 1
+   }
+  },
+  {
+   "name": "fall0",
+   "params": {
+    "fall": 0
+   }
+  },
+  {
+   "name": "fall1",
+   "params": {
+    "fall": 1
+   }
+  },
+  {
+   "name": "size0",
+   "params": {
+    "size": 0
+   }
+  },
+  {
+   "name": "size1",
+   "params": {
+    "size": 1
+   }
+  },
+  {
+   "name": "rain0",
+   "params": {
+    "rain": 0
+   }
+  },
+  {
+   "name": "rain1",
+   "params": {
+    "rain": 1
+   }
+  },
+  {
+   "name": "glitch0",
+   "params": {
+    "glitch": 0
+   }
+  },
+  {
+   "name": "glitch1",
+   "params": {
+    "glitch": 1
+   }
+  },
+  {
+   "name": "light0",
+   "params": {
+    "light": 0
+   }
+  },
+  {
+   "name": "light1",
+   "params": {
+    "light": 1
+   }
+  },
+  {
+   "name": "intensity0",
+   "params": {
+    "intensity": 0
+   }
+  },
+  {
+   "name": "intensity1",
+   "params": {
+    "intensity": 1
+   }
+  }
+ ],
+ "values": {
+  "g": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
+  "w": "__qa.cyberLeaves && __qa.cyberLeaves.w !== undefined && __qa.cyberLeaves.w !== null ? __qa.cyberLeaves.w : -1",
+  "frames": "__qa.cyberLeaves && __qa.cyberLeaves.frames !== undefined && __qa.cyberLeaves.frames !== null ? __qa.cyberLeaves.frames : -1",
+  "black": "__qa.cyberLeaves && __qa.cyberLeaves.black !== undefined && __qa.cyberLeaves.black !== null ? __qa.cyberLeaves.black : -1",
+  "beat": "__qa.cyberLeaves && __qa.cyberLeaves.beat !== undefined && __qa.cyberLeaves.beat !== null ? __qa.cyberLeaves.beat : -1",
+  "share": "__qa.cyberLeaves && __qa.cyberLeaves.share !== undefined && __qa.cyberLeaves.share !== null ? __qa.cyberLeaves.share : -1",
+  "wind": "__qa.cyberLeaves && __qa.cyberLeaves.wind !== undefined && __qa.cyberLeaves.wind !== null ? __qa.cyberLeaves.wind : -1",
+  "tint": "__qa.cyberLeaves && __qa.cyberLeaves.tint !== undefined && __qa.cyberLeaves.tint !== null ? __qa.cyberLeaves.tint : -1",
+  "size": "__qa.cyberLeaves && __qa.cyberLeaves.size !== undefined && __qa.cyberLeaves.size !== null ? __qa.cyberLeaves.size : -1",
+  "breeze": "__qa.cyberLeaves && __qa.cyberLeaves.breeze !== undefined && __qa.cyberLeaves.breeze !== null ? __qa.cyberLeaves.breeze : -1",
+  "fall": "__qa.cyberLeaves && __qa.cyberLeaves.fall !== undefined && __qa.cyberLeaves.fall !== null ? __qa.cyberLeaves.fall : -1",
+  "light": "__qa.cyberLeaves && __qa.cyberLeaves.light !== undefined && __qa.cyberLeaves.light !== null ? __qa.cyberLeaves.light : -1",
+  "street": "__qa.cyberLeaves && __qa.cyberLeaves.street !== undefined && __qa.cyberLeaves.street !== null ? __qa.cyberLeaves.street : -1",
+  "rain": "__qa.cyberLeaves && __qa.cyberLeaves.rain !== undefined && __qa.cyberLeaves.rain !== null ? __qa.cyberLeaves.rain : -1",
+  "glitch": "__qa.cyberLeaves && __qa.cyberLeaves.glitch !== undefined && __qa.cyberLeaves.glitch !== null ? __qa.cyberLeaves.glitch : -1",
+  "level": "__qa.cyberLeaves && __qa.cyberLeaves.level !== undefined && __qa.cyberLeaves.level !== null ? __qa.cyberLeaves.level : -1",
+  "kicks": "__qa.cyberLeaves && __qa.cyberLeaves.kicks !== undefined && __qa.cyberLeaves.kicks !== null ? __qa.cyberLeaves.kicks : -1",
+  "storm": "__qa.cyberLeaves && __qa.cyberLeaves.storm !== undefined && __qa.cyberLeaves.storm !== null ? __qa.cyberLeaves.storm : -1",
+  "glitches": "__qa.cyberLeaves && __qa.cyberLeaves.glitches !== undefined && __qa.cyberLeaves.glitches !== null ? __qa.cyberLeaves.glitches : -1",
+  "drops": "__qa.cyberLeaves && __qa.cyberLeaves.drops !== undefined && __qa.cyberLeaves.drops !== null ? __qa.cyberLeaves.drops : -1",
+  "ready": "__qa.cyberLeaves && __qa.cyberLeaves.ready ? 1 : 0",
+  "intensity": "__qa.cyberLeaves && __qa.cyberLeaves.controls && Number.isFinite(__qa.cyberLeaves.controls.intensity) ? __qa.cyberLeaves.controls.intensity : -1",
+  "renderW": "__qa.cyberLeaves && __qa.cyberLeaves.render ? __qa.cyberLeaves.render[0] : -1",
+  "flying": "__qa.cyberLeavesMotion ? __qa.cyberLeavesMotion.flying : -1",
+  "speed": "__qa.cyberLeavesMotion && Number.isFinite(__qa.cyberLeavesMotion.speed) ? __qa.cyberLeavesMotion.speed : -1",
+  "nan": "__qa.cyberLeavesMotion ? (__qa.cyberLeavesMotion.nan ? 1 : 0) : -1",
+  "capture": "__qa.capture && __qa.capture.on ? 1 : 0"
+ },
+ "gates": [
+  {
+   "metric": "errors",
+   "max": 0
+  },
+  {
+   "metric": "value.capture",
+   "equals": 1,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "street0",
+    "street1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "rain0",
+    "rain1",
+    "glitch0",
+    "glitch1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "capture=1: the capture layout"
+  },
+  {
+   "metric": "value.ready",
+   "equals": 1,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "street0",
+    "street1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "rain0",
+    "rain1",
+    "glitch0",
+    "glitch1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "the leaves and the street loaded (ready)"
+  },
+  {
+   "metric": "value.frames",
+   "min": 60,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "street0",
+    "street1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "rain0",
+    "rain1",
+    "glitch0",
+    "glitch1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "the leaves were drawn (frames over 60)"
+  },
+  {
+   "metric": "value.black",
+   "max": 90,
+   "report": true,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "street0",
+    "street1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "rain0",
+    "rain1",
+    "glitch0",
+    "glitch1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "black while it loads: at most 90 frames (reported)"
+  },
+  {
+   "metric": "value.renderW",
+   "equals": 1536,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "street0",
+    "street1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "rain0",
+    "rain1",
+    "glitch0",
+    "glitch1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "render scale 0.8 at 1080p: 1536 wide"
+  },
+  {
+   "metric": "value.nan",
+   "equals": 0,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "street0",
+    "street1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "rain0",
+    "rain1",
+    "glitch0",
+    "glitch1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "no leaf's speed is NaN (the motion check)"
+  },
+  {
+   "metric": "value.flying",
+   "min": 200,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount1",
+    "street0",
+    "street1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "rain0",
+    "rain1",
+    "glitch0",
+    "glitch1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "leaves in the air (the motion check: over 200)"
+  },
+  {
+   "metric": "value.flying",
+   "min": 40,
+   "variant": [
+    "amount0"
+   ],
+   "name": "amount 0: still some leaves in the air"
+  },
+  {
+   "metric": "value.speed",
+   "min": 0.3,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "street0",
+    "street1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "rain0",
+    "rain1",
+    "glitch0",
+    "glitch1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "and they move: mean speed over 0.3 m/s"
+  },
+  {
+   "metric": "value.g",
+   "equals": 0,
+   "variant": [
+    "g0"
+   ],
+   "name": "?beatGain=0: g 0"
+  },
+  {
+   "metric": "value.g",
+   "equals": 3,
+   "variant": [
+    "g3"
+   ],
+   "name": "?beatGain=3: g 3 (the top of the beat knob)"
+  },
+  {
+   "metric": "value.g",
+   "equals": 1,
+   "variant": [
+    "g1",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "street0",
+    "street1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "rain0",
+    "rain1",
+    "glitch0",
+    "glitch1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "no beat knob turned: g 1"
+  },
+  {
+   "metric": "value.beat",
+   "min": -0.000001,
+   "max": 0.000001,
+   "variant": [
+    "g0"
+   ],
+   "name": "g 0: no kick ring, no lit sign, no whirl from the music"
+  },
+  {
+   "metric": "value.beat",
+   "min": 1.999,
+   "max": 2.001,
+   "variant": [
+    "g3"
+   ],
+   "name": "g 3: the scene caps the gain at 2 (the brief)"
+  },
+  {
+   "metric": "value.w",
+   "min": 0.95,
+   "variant": [
+    "g1"
+   ],
+   "name": "the metronome: the beat path (weight 1)"
+  },
+  {
+   "metric": "value.w",
+   "max": 0.05,
+   "variant": [
+    "nobeat"
+   ],
+   "name": "?qaConfidence=0: no-beat mode (beat weight 0)"
+  },
+  {
+   "metric": "value.kicks",
+   "min": 4,
+   "variant": [
+    "g1",
+    "g3",
+    "nobeat"
+   ],
+   "name": "kicks made rings of air"
+  },
+  {
+   "metric": "value.glitches",
+   "min": 1,
+   "variant": [
+    "drop"
+   ],
+   "name": "?dropDemo=1: the drop came, with its glitch (bar 4 of the demo)"
+  },
+  {
+   "metric": "value.glitches",
+   "equals": 0,
+   "variant": [
+    "g1"
+   ],
+   "name": "no drop on the metronome: no glitch"
+  },
+  {
+   "metric": "value.share",
+   "min": 0.61876,
+   "max": 0.62124,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "street0",
+    "street1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "rain0",
+    "rain1",
+    "glitch0",
+    "glitch1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "amount untouched (0.5): leaves in use 0.62"
+  },
+  {
+   "metric": "value.share",
+   "min": 0.15968,
+   "max": 0.16032,
+   "variant": [
+    "amount0"
+   ],
+   "name": "amount 0: leaves in use 0.16"
+  },
+  {
+   "metric": "value.share",
+   "min": 0.998,
+   "max": 1.002,
+   "variant": [
+    "amount1"
+   ],
+   "name": "amount 1: leaves in use 1"
+  },
+  {
+   "metric": "value.wind",
+   "min": 0.998,
+   "max": 1.002,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "street0",
+    "street1",
+    "colour0",
+    "colour1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "rain0",
+    "rain1",
+    "glitch0",
+    "glitch1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "push untouched (0.5): wind factor 1"
+  },
+  {
+   "metric": "value.wind",
+   "min": 0.2495,
+   "max": 0.2505,
+   "variant": [
+    "push0"
+   ],
+   "name": "push 0: wind factor 0.25"
+  },
+  {
+   "metric": "value.wind",
+   "min": 2.5948,
+   "max": 2.6052,
+   "variant": [
+    "push1"
+   ],
+   "name": "push 1: wind factor 2.6"
+  },
+  {
+   "metric": "value.tint",
+   "min": -0.000001,
+   "max": 0.000001,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "street0",
+    "street1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "rain0",
+    "rain1",
+    "glitch0",
+    "glitch1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "colour untouched (0.5): tint 0"
+  },
+  {
+   "metric": "value.tint",
+   "min": -1.002,
+   "max": -0.998,
+   "variant": [
+    "colour0"
+   ],
+   "name": "colour 0: tint -1"
+  },
+  {
+   "metric": "value.tint",
+   "min": 0.998,
+   "max": 1.002,
+   "variant": [
+    "colour1"
+   ],
+   "name": "colour 1: tint 1"
+  },
+  {
+   "metric": "value.breeze",
+   "min": 0.998,
+   "max": 1.002,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "street0",
+    "street1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "rain0",
+    "rain1",
+    "glitch0",
+    "glitch1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "breeze untouched (0.5): breeze 1"
+  },
+  {
+   "metric": "value.breeze",
+   "min": -0.000001,
+   "max": 0.000001,
+   "variant": [
+    "breeze0"
+   ],
+   "name": "breeze 0: breeze 0"
+  },
+  {
+   "metric": "value.breeze",
+   "min": 2.5948,
+   "max": 2.6052,
+   "variant": [
+    "breeze1"
+   ],
+   "name": "breeze 1: breeze 2.6"
+  },
+  {
+   "metric": "value.fall",
+   "min": 0.998,
+   "max": 1.002,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "street0",
+    "street1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "size0",
+    "size1",
+    "rain0",
+    "rain1",
+    "glitch0",
+    "glitch1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "fall untouched (0.5): fall speed 1"
+  },
+  {
+   "metric": "value.fall",
+   "min": 0.3493,
+   "max": 0.3507,
+   "variant": [
+    "fall0"
+   ],
+   "name": "fall 0: fall speed 0.35"
+  },
+  {
+   "metric": "value.fall",
+   "min": 2.1956,
+   "max": 2.2044,
+   "variant": [
+    "fall1"
+   ],
+   "name": "fall 1: fall speed 2.2"
+  },
+  {
+   "metric": "value.size",
+   "min": 0.998,
+   "max": 1.002,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "street0",
+    "street1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "rain0",
+    "rain1",
+    "glitch0",
+    "glitch1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "size untouched (0.5): leaf size 1"
+  },
+  {
+   "metric": "value.size",
+   "min": 0.5988,
+   "max": 0.6012,
+   "variant": [
+    "size0"
+   ],
+   "name": "size 0: leaf size 0.6"
+  },
+  {
+   "metric": "value.size",
+   "min": 1.5968,
+   "max": 1.6032,
+   "variant": [
+    "size1"
+   ],
+   "name": "size 1: leaf size 1.6"
+  },
+  {
+   "metric": "value.light",
+   "min": 0.998,
+   "max": 1.002,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "street0",
+    "street1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "rain0",
+    "rain1",
+    "glitch0",
+    "glitch1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "light untouched (0.5): neon 1"
+  },
+  {
+   "metric": "value.light",
+   "min": 0.4491,
+   "max": 0.4509,
+   "variant": [
+    "light0"
+   ],
+   "name": "light 0: neon 0.45"
+  },
+  {
+   "metric": "value.light",
+   "min": 1.6966,
+   "max": 1.7034,
+   "variant": [
+    "light1"
+   ],
+   "name": "light 1: neon 1.7"
+  },
+  {
+   "metric": "value.street",
+   "min": 0.33932,
+   "max": 0.34068,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "rain0",
+    "rain1",
+    "glitch0",
+    "glitch1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "street untouched (0.5): street light 0.34"
+  },
+  {
+   "metric": "value.street",
+   "min": 0.0998,
+   "max": 0.1002,
+   "variant": [
+    "street0"
+   ],
+   "name": "street 0: street light 0.1"
+  },
+  {
+   "metric": "value.street",
+   "min": 0.998,
+   "max": 1.002,
+   "variant": [
+    "street1"
+   ],
+   "name": "street 1: street light 1"
+  },
+  {
+   "metric": "value.rain",
+   "min": 0.499,
+   "max": 0.501,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "street0",
+    "street1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "glitch0",
+    "glitch1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "rain untouched (0.5): rain 0.5"
+  },
+  {
+   "metric": "value.rain",
+   "min": -0.000001,
+   "max": 0.000001,
+   "variant": [
+    "rain0"
+   ],
+   "name": "rain 0: rain 0"
+  },
+  {
+   "metric": "value.rain",
+   "min": 0.998,
+   "max": 1.002,
+   "variant": [
+    "rain1"
+   ],
+   "name": "rain 1: rain 1"
+  },
+  {
+   "metric": "value.glitch",
+   "min": 0.998,
+   "max": 1.002,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "street0",
+    "street1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "rain0",
+    "rain1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "glitch untouched (0.5): glitch 1"
+  },
+  {
+   "metric": "value.glitch",
+   "min": -0.000001,
+   "max": 0.000001,
+   "variant": [
+    "glitch0"
+   ],
+   "name": "glitch 0: glitch 0"
+  },
+  {
+   "metric": "value.glitch",
+   "min": 1.996,
+   "max": 2.004,
+   "variant": [
+    "glitch1"
+   ],
+   "name": "glitch 1: glitch 2"
+  },
+  {
+   "metric": "value.drops",
+   "equals": 750,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "street0",
+    "street1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "glitch0",
+    "glitch1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "rain untouched: 750 streaks"
+  },
+  {
+   "metric": "value.drops",
+   "equals": 0,
+   "variant": [
+    "rain0"
+   ],
+   "name": "rain 0: none"
+  },
+  {
+   "metric": "value.drops",
+   "equals": 1500,
+   "variant": [
+    "rain1"
+   ],
+   "name": "rain 1: 1500 streaks"
+  },
+  {
+   "metric": "value.intensity",
+   "min": 0.59,
+   "max": 0.61,
+   "variant": [
+    "intensity0"
+   ],
+   "name": "intensity 0: exposure 0.6"
+  },
+  {
+   "metric": "value.intensity",
+   "min": 1.39,
+   "max": 1.41,
+   "variant": [
+    "intensity1"
+   ],
+   "name": "intensity 1: exposure 1.4"
+  },
+  {
+   "metric": "value.intensity",
+   "min": 0.99,
+   "max": 1.01,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "street0",
+    "street1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "rain0",
+    "rain1",
+    "glitch0",
+    "glitch1",
+    "light0",
+    "light1"
+   ],
+   "name": "intensity untouched (0.5): exposure 1"
+  },
+  {
+   "metric": "clip",
+   "max": 3,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop"
+   ],
+   "name": "at most 3 % clipped pixels at the defaults (the user, 28 Dec: the measured 2.455 % on drop, rounded up)"
+  },
+  {
+   "metric": "clip",
+   "max": 1,
+   "report": true,
+   "variant": [
+    "amount0",
+    "amount1",
+    "street0",
+    "street1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "rain0",
+    "rain1",
+    "glitch0",
+    "glitch1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "at most 1 % clipped pixels (knob ends: reported, not gated)"
+  },
+  {
+   "metric": "lum.max",
+   "max": 40,
+   "report": true,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "street0",
+    "street1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "rain0",
+    "rain1",
+    "glitch0",
+    "glitch1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "no frame brightens as a whole (brightest sampled frame, % of white)"
+  },
+  {
+   "metric": "fps.p05",
+   "min": 55,
+   "report": true,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "street0",
+    "street1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "rain0",
+    "rain1",
+    "glitch0",
+    "glitch1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "holds 60 fps alone at 1080p"
+  },
+  {
+   "metric": "frameMs.p95",
+   "max": 16.7,
+   "report": true,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "street0",
+    "street1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "rain0",
+    "rain1",
+    "glitch0",
+    "glitch1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "p95 frame time at 1080p"
+  }
+ ],
+ "shared": {
+  "variants": [
+   "g1",
+   "drop"
+  ],
+  "default": false
+ },
+ "record": {
+  "stills": 1
+ },
+ "debug": {
+  "console": true,
+  "screenshotAtFrame": [
+   360,
+   375,
+   390,
+   405,
+   420,
+   435,
+   450,
+   465
+  ]
+ }
+}
