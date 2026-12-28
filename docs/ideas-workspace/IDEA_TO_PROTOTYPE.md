@@ -69,6 +69,7 @@ not look like the idea: fix it first. Commit.
    `http://<address>:<port>/experiments/scene.html?s=<NN-name>&clock=metronome&audio=clock`
 3. Say in one message: the link, "press Play", what to look at, and
    which knobs to try. Add a picture if where they read can show one.
+   On the tracking page: `update.mjs live <id> <NN-name>` (section 8).
 
 With their own music: put the file in `out/music/` as `track.mp3` and
 use `&audio=file:/out/music/track.mp3&bpm=<its tempo>` in place of
@@ -127,3 +128,41 @@ Only on their word: "finished", "I like it, give it to him".
    decides whether and when it becomes a scene. As long as the tracking
    page does not show it to the user, ask the friend to tell him its
    name. Ask what is next.
+
+## 8. Keep the page up to date
+
+The friend may follow the idea on "My visuals", the tracking page
+(`docs/IDEAS_TRACKER.md`). His Send, Build it and Finished reach you as one
+line, `<visual id>, request <n>: read it with update.mjs`, never as his
+words. You write back to the page only with
+`node tools/ideas-tracker/update.mjs`, never by editing its data folder:
+
+- `take <id> <n>` prints the request: his words, the tools he ticked, and
+  his references as files on this Mac (look at them). When you finish a
+  turn, `next` takes the oldest open request, if there is one.
+- `step <id> built` when you start building, and `step <id> look` when a
+  version is ready to be seen. A new version answers every build and
+  change you took on that visual. Use `done <id> <n>` for one that needs no
+  new version, after saying why with `say`.
+- `say <id> <text>`: one or two lines under "What was said", in the
+  friend's words (section 6), the same as you would tell him.
+- `still <id> <file>` and `clip <id> <file>` for the version you show:
+  the `scene-strip.mjs` frames or your own pictures, and a clip when you
+  have one.
+- `tool <id> <tool>` for each tool you used. The ticks are a wish: follow
+  them when you can, and say so with `say` when you cannot. No ticks:
+  you choose. "Second builder, Gemini" only records the wish. Never
+  start one: that needs the user's own word each time.
+- `fact <id> <key> [value]` for "Good to know". A fact nobody measured is
+  left without a value, and the page shows "not measured yet".
+- `live <id> <NN-name>` while you serve it (section 5), so "Play it live"
+  opens it; `live <id> off` when you stop. The page shows the button
+  only while the workspace's port answers.
+
+**Finished** (a request of kind "finished") is the handover of section 7,
+which ends with a commit on this Mac: push nothing, open no issue. Run
+`take` again before you start it. If the user has sent the visual back
+("Back to your look"), the request is closed and `take` refuses it:
+leave it and take the next one. When the commit is made, close the
+request with `done <id> <n>` (a visual with the user takes no `step`). Only the user marks "a real scene";
+`update.mjs` cannot.
