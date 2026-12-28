@@ -536,7 +536,9 @@ test('48 conventions & experiment file: vendored three r187 only, seeded, CONTRO
   // dithered with the kit's DITHER and its HASH12 (#636), neither written here
   assert.equal(SCENE.split('${DITHER}').length - 1, 1, 'dithered, with the kit\'s DITHER');
   assert.equal(SCENE.split('${HASH12}').length - 1, 1, 'the kit\'s HASH12 in the final pass');
-  assert.match(SCENE, /\bHASH12, DITHER\b[^}]*\} from '\.\/host\/three-kit\.js'/, 'HASH12 and DITHER from the kit');
+  const kitImport = SCENE.match(/import \{([^}]*)\} from '\.\/host\/three-kit\.js'/)?.[1] ?? '';
+  assert.match(kitImport, /\bHASH12\b/, 'HASH12 from the kit');
+  assert.match(kitImport, /\bDITHER\b/, 'DITHER from the kit');
   assert.equal(SCENE.split('float hash12(').length - 1, 0, 'no hash12 of its own');
 
   assert.equal(checkControls(CONTROLS), null);
