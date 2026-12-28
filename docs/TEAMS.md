@@ -129,9 +129,10 @@ A pull request that makes a test read another `.md` file adds it here;
 `qa/runner/test/docs-list.test.mjs` fails when this list and the tests
 disagree. Whoever opens a docs-only pull request runs
 `node tools/docs-check.mjs` by hand first: it fails on a rule page that
-names a repo file that is not in git. One that changes no rule page and no brief the head may merge
-itself (the user, 28 Dec: `docs/AGENT_MAC_BUILDERS.md`, "When the head
-merges a docs-only pull request itself").
+names a repo file that is not in git. One that changes no rule page and no brief the head makes ready and
+lists for the user, who merges it or says "merge PR <number>" (the
+user, 28 Dec: `docs/AGENT_MAC_BUILDERS.md`, "A docs-only pull request
+the head gets ready").
 
 **The Mac run** is one fixed script, `beatd/test-mac.sh` (Mac
 builders, to be written):
