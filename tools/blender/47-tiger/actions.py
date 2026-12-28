@@ -30,7 +30,7 @@ import bpy, math, os, sys
 from mathutils import Quaternion, Vector, Matrix
 from bpy_extras import anim_utils
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import T, log, run_alone, pose_of, paw_of, GAIT, LEGS, clamp01
+from common import T, log, run_alone, pose_of, paw_of, GAIT, LEGS, clamp01, smooth
 import rig as R
 
 FPB = 24
@@ -55,8 +55,7 @@ def side_axis(bone):
     return _SIDE[bone]
 
 
-def ease(x):
-    t = clamp01(x); return t * t * (3 - 2 * t)
+def ease(x): return smooth(0.0, 1.0, x)
 
 
 class Action:
@@ -72,6 +71,10 @@ class Action:
             idb.animation_data_create(); idb.animation_data.action = self.act
             for tr in list(idb.animation_data.nla_tracks):
                 if tr.name == name: idb.animation_data.nla_tracks.remove(tr)
+            # the other actions' tracks silent while this one is keyed: else what they move and this one does not
+            # (prowl's low hips) plays under it, the IK is solved over it and a key is remapped through it (review 1
+            # of #683: shake_off's paw lifted 0.0155 in the file)
+            for tr in idb.animation_data.nla_tracks: tr.mute = True
 
     def key_frame(self, f, bones, shapes, reach=False):
         rig = self.rig
@@ -81,7 +84,7 @@ class Action:
             if 'rot' in ch: pb.rotation_quaternion = Rq.inverted() @ ch['rot'] @ Rq
             if 'loc' in ch: pb.location = Rm.inverted() @ Vector(ch['loc'])
             if 'scl' in ch: pb.scale = Vector(ch['scl'])
-        if reach: self.reach(bones)
+        if reach: self.reach(bones, standing=reach == 'stand')
         for name, ch in bones.items():
             pb = rig.pose.bones[name]
             if 'rot' in ch: pb.keyframe_insert('rotation_quaternion', frame=f)
@@ -90,7 +93,7 @@ class Action:
         for name, v in shapes.items():
             kb = self.key.key_blocks[name]; kb.value = v; kb.keyframe_insert('value', frame=f)
 
-    def reach(self, bones):
+    def reach(self, bones, standing=False):
         """47's walk asks a leg to reach further than its two bones at the ends of a stance (its 2D ik2 clamps and draws
         the lower segment longer): here the foreleg's blade slides along the hip-to-paw line by what is missing, and a
         hind leg's hip joint moves by it (the pelvis's tilt), so Blender's IK puts the paw where pawOf does"""
@@ -101,6 +104,11 @@ class Action:
         for n in R.LEG_NAMES:
             up, lo = rig.pose.bones[f'{n}_upper'], rig.pose.bones[f'{n}_lower']
             reach = (up.bone.length + lo.bone.length) * (1 - REACH_SLACK)
+            if standing:
+                # standing, never shorter than the leg's reach at rest: the far foreleg stands almost straight, so with
+                # the slack the rest pose itself slid the blade (review 1 of #683: shake_off did not end at rest); the
+                # walks keep the slack (Blender's IK is least exact at full stretch: their stances slid more without it)
+                reach = max(reach, (rig.data.bones[f'ik_{n}'].head_local - up.bone.head_local).length)
             tgt = rig.pose.bones[f'ik_{n}'].head
             d = tgt - up.head
             if d.length <= reach: continue
@@ -134,6 +142,8 @@ class Action:
             st = tr.strips.new(self.name, 0, self.act)
             st.action_slot = next(s for s in self.act.slots if s.identifier.startswith(kind))
             st.extrapolation = 'NOTHING'
+        for idb in (self.rig, self.key):
+            for tr in idb.animation_data.nla_tracks: tr.mute = False
         log(f'actions: {self.name} {self.beats} beats ({self.n} frames){" loop" if self.loop else ""}, '
             f'{len(self.own)} bones')
 
@@ -292,10 +302,16 @@ def run():
             # the whole body: every bone is keyed (the ones the pose leaves at rest too), so each action stands alone
             def full(t, fn=fn):
                 bones, shapes = fn(t)
-                for n in deform:
-                    bones.setdefault(n, {'rot': Quaternion()})
+                for n in deform:   # a whole pose: rotation, place and size (at rest where the pose leaves them)
+                    ch = bones.setdefault(n, {})
+                    ch.setdefault('rot', Quaternion()); ch.setdefault('loc', (0.0, 0.0, 0.0)); ch.setdefault('scl', (1.0, 1.0, 1.0))
+                # and every IK target, at rest unless the pose places it: a target an action does not key keeps what
+                # the last track evaluated left there (review 1 of #683: shake_off held a walk's lifted paw)
+                for L in R.LEG_NAMES:
+                    bones.setdefault(f'ik_{L}', {'loc': (0.0, 0.0, 0.0)})
                 return bones, shapes
-            a.make(full, reach=name in ('walk', 'walk_flat', 'prowl'))
+            # the paws pinned where they stand, shake_off's too (review 1 of #683)
+            a.make(full, reach='walk' if name in ('walk', 'walk_flat', 'prowl') else 'stand')
         else:
             a.make(fn)
     rest(rig, key)
