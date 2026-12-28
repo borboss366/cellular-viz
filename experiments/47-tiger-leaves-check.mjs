@@ -278,7 +278,8 @@ try {
     fs.mkdirSync(OUT, { recursive: true });
     const shots = [['still-1-jungle', 'jungle'], ['still-2-verse', 'verse'], ['still-3-drop', 'drop'], ['still-4-look', 'look'],
       ...(JUNGLE ? [['still-5-growl', 'growl', '&qaK=4'], ['still-6-shake', 'shake', '&qaK=3']] : []),
-      ...Array.from({ length: 8 }, (_, k) => [`stride-${k}`, 'stride', `&qaK=${k}`])].filter(s => !ONLY || s[0].startsWith(ONLY));
+      // the stride sheet is the code-built tiger's (the jungle hides it): not with --jungle
+      ...(JUNGLE ? [] : Array.from({ length: 8 }, (_, k) => [`stride-${k}`, 'stride', `&qaK=${k}`]))].filter(s => !ONLY || s[0].startsWith(ONLY));
     const tmp = fs.mkdtempSync(path.join(chrome.prof, 'f-'));
     for (const [name, ph, extra = ''] of shots) {
       const page = await chrome.openPage({ url: `${srv.base}/scene.html?s=47-tiger-leaves&${BASEQ}&qaPhase=${ph}${extra}${JUNGLE ? '&jungle=glb' : ''}`, domains: ['Runtime'] });
@@ -293,7 +294,7 @@ try {
         console.log(`${name}: black ${s.black8.toFixed(1)} % (luma <= 8), ${s.black20.toFixed(1)} % (<= 20); orange ${s.orange.toFixed(1)} %`);
       }
     }
-    if (!ONLY || ONLY.startsWith('stride')) {
+    if (!JUNGLE && (!ONLY || ONLY.startsWith('stride'))) {
       const ins = [], f = [];
       for (let k = 0; k < 8; k++) { ins.push('-i', path.join(tmp, `stride-${k}.png`)); f.push(`[${k}]crop=560:300:200:230[c${k}]`); }
       execFileSync('ffmpeg', ['-v', 'error', '-y', ...ins, '-filter_complex', `${f.join(';')};[c0][c1][c2][c3]hstack=4[r0];[c4][c5][c6][c7]hstack=4[r1];[r0][r1]vstack`, path.join(OUT, 'stride-sheet.png')]);

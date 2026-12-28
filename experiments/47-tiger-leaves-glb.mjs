@@ -1,6 +1,6 @@
 // 47 · the Blender path (#609, docs/CELLULAR_VIZ_BRIEF_BLENDER_TIGER.md): stage 4's module, `?jungle=glb`, imported only
-// then. Stage 2a puts in its first piece, the tiger's loader, used today by tools/blender/47-tiger/turntable.html; the
-// scene does not import this file yet, so 47 and its frozen record are unchanged.
+// then (a dynamic import, so the default path, its frozen record, never loads it). Stage 2a put in its first piece, the
+// tiger's loader, used by tools/blender/47-tiger/turntable.html too; stage 4 adds makeJungle, below.
 //
 // loadTiger: the file (tools/blender/47-tiger/export.py's tiger.glb) fetched and parsed, then warmed the way #639 warms
 // the placeholder and #631 the badger, one step a task while the picture stays black: its textures uploaded one to a
@@ -11,7 +11,7 @@
 import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { DataTexture, RGBAFormat, UnsignedByteType, Vector2, InstancedMesh, InstancedBufferAttribute, Mesh, PlaneGeometry, ShaderMaterial,
   MeshBasicMaterial, DirectionalLight, Color, Matrix4, Quaternion, Vector3, Euler, AnimationMixer, Texture, SRGBColorSpace, LinearFilter,
-  AdditiveBlending, DynamicDrawUsage } from './vendor/three.module.js';
+  AdditiveBlending, DynamicDrawUsage, ShaderChunk } from './vendor/three.module.js';
 import * as TM from './47-tiger-leaves-math.mjs';   // stage 4: 47's own maths, read by the jungle
 import { compileGuard } from './host/three-kit.js';   // the warm's late compileAsync answer dropped (#635: on the kit)
 
@@ -207,6 +207,16 @@ const PAL = { g1: lin('#1d5236'), g2: lin('#2f7a4a'), r0: lin('#8a3b1e'), r1: li
 
 /** the node of leaves.glb a leaf of 47's layout draws: its kind, the front size in layers 0-2 and the light one deeper,
  * its variant (seed % variants; variant 0 has no suffix), falling back to variant 0 when the file has no such node */
+/** three's light loop with the directional lights let through the leaf at `translucency` (as Blender's translucent
+ * BSDF at that share: the light from behind, Lambert) */
+export function translucentLights() {
+  const src = ShaderChunk.lights_fragment_begin, at = src.indexOf('directionalLight = directionalLights[ i ];');
+  const call = 'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
+  const k = src.indexOf(call, at);
+  if (at < 0 || k < 0) throw new Error('three\'s lights_fragment_begin is not the one 47 knows');
+  return src.slice(0, k) + 'reflectedLight.directDiffuse += translucency * saturate( dot( - geometryNormal, directLight.direction ) ) * directLight.color * BRDF_Lambert( material.diffuseColor );\n\t\t' + src.slice(k);
+}
+
 export function leafNode(leaf, has = () => true, variants = 1) {
   const base = `leaf_${KIND_NAMES[leaf.kind]}${leaf.layer <= 2 ? '' : '_light'}`, v = variants > 1 ? leaf.seed % variants : 0;
   return v && has(`${base}_v${v}`) ? `${base}_v${v}` : base;
@@ -344,7 +354,10 @@ export function makeJungle({ renderer, scene, leaves, base = ASSETS_47, guard = 
       if (!await slot(`upload ${file}`, () => renderer.initTexture(tex))) return false;
     }
     if (!await slot('backdrop card', () => {
-      const c = JJ.backdrop.card, g = new PlaneGeometry(c.width, c.height), m = new MeshBasicMaterial({ map: pics.backdrop, color: new Color(c.gain, c.gain, c.gain), toneMapped: false });
+      const c = JJ.backdrop.card, g = new PlaneGeometry(c.width, c.height);
+      // the picture went up as decoded (flipY off: its top row at v 0), so the card's v is turned over
+      const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i));
+      const m = new MeshBasicMaterial({ map: pics.backdrop, color: new Color(c.gain, c.gain, c.gain), toneMapped: false });
       made.geos.push(g); made.mats.push(m);
       const card = new Mesh(g, m); card.position.set(0, 0, c.z); card.name = 'backdrop_card'; card.visible = false; scene.add(card); made.roots.push(card);
     })) return false;
@@ -358,8 +371,13 @@ export function makeJungle({ renderer, scene, leaves, base = ASSETS_47, guard = 
           .replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv.y += aRusset * russetDv;\n#endif\n#ifdef USE_EMISSIVEMAP\nvEmissiveMapUv.y += aRusset * russetDv;\n#endif');
         // the instance's gain multiplies the glow too (three multiplies the base colour only; r187 names it USE_COLOR)
         sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n#ifdef USE_COLOR\ntotalEmissiveRadiance *= vColor.rgb;\n#endif');
+        // the moon through the leaf (#656; leaves.json translucency, leaf_paint's share): the moon from behind the
+        // side we see lights it as from the front, at that share, after the leaves in between have shadowed it
+        sh.uniforms.translucency = { value: LJ.translucency || 0 };
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float translucency;')
+          .replace('#include <lights_fragment_begin>', translucentLights());
       };
-      mat.customProgramCacheKey = () => 'leaf-47-gain-russet';
+      mat.customProgramCacheKey = () => 'leaf-47-gain-russet-moon';
       made.mats.push(mat);
       const groups = new Map();
       leaves.forEach((l, i) => { const n = leafNode(l, has, variants); if (!groups.has(n)) groups.set(n, []); groups.get(n).push(i); });
