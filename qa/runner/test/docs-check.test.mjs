@@ -159,14 +159,17 @@ test('docs-check: emphasis with :line, mixed emphasis, ~~strike~~, :line:col, do
 test('docs-check #671: qa/runner/x* passes when a file in git starts with qa/runner/x, fails when none does; emphasis is as before', () => {
   const root = repo(pages([
     '`qa/runner/x*`', 'see qa/runner/x* here', '`qa/runner/gone*`', '`qa/no-such-dir/x*`', '*see qa/GONE.md*', '**see qa/GONE.md**',
-    '*qa/runner/gone*', '`qa/GONE.md*`',
+    '*qa/runner/gone*', '`qa/GONE.md*`', 'see qa/runner/x*: and qa/runner/gone*:',
+    // review: a placeholder anywhere is main's placeholder path (its folder before it checked), never a prefix
+    '`qa/<scene>/x*`', '`qa/NN-foo/x*`', '`qa/*/x*`', '`qa/{a,b}/x*`', '`<RUNNER_HOME>/qa/<id>/x*`',
   ].join('\n') + '\n'));
   try {
     const got = check({ root, known: [] }).problems.map(p => p.replace(/(: fix the path,|,|:) or list it in KNOWN in tools\/docs-check\.mjs with the reason$/, ''));
     assert.deepEqual(got, [
       '3: qa/runner/gone*: no file in git starts with qa/runner/gone', '4: qa/no-such-dir/x*: no file in git starts with qa/no-such-dir/x',
       '5: qa/GONE.md is not in git', '6: qa/GONE.md is not in git', '7: qa/runner/gone is not in git', '8: qa/GONE.md is not in git',
-    ].map(t => `${RULE_PAGES[1]}:${t}`));
+      '9: qa/runner/gone*: no file in git starts with qa/runner/gone',
+    ].map(t => `${RULE_PAGES[1]}:${t}`), 'the five placeholder paths pass, as on main');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -191,10 +194,11 @@ test('docs-check #671: no path or problem of main\'s tool is dropped, on the sam
     '~~qa/runner/gone.mjs~~', '*see qa/GONE.md*', '**see qa/GONE.md**', '**see GONE.md**', '*see GONE.md*', '`qa/GONE.md*`', '**Objects: three.js.**',
     '`qa/runner/*.mjs`', '`qa/no-such-dir/*.md`', 'qa/runner/', '`<RUNNER_HOME>/qa/gone.sh`', '<qa/GONE.md:42>', '{qa/GONE.md#a}', '_qa/GONE.md_',
     '`99-gone.mjs`', '`experiments/NN-*`', '`qa/runner/x*`', '`qa/runner/gone*`', 'qa/**GONE**.md', '<code>qa/GONE.md</code>', 'GONE.md_',
+    '`qa/<scene>/x*`', '`qa/NN-foo/x*`', '`qa/*/x*`', '`qa/{a,b}/x*`', '`<RUNNER_HOME>/qa/<id>/x*`', '`qa/no-dir/<id>/x*`',
   ].join('\n') + '\n';
   const tops = new Set(['qa', 'experiments']);
   const mine = pathsIn(text, tops), theirs = MAIN.pathsIn(text, tops);
-  assert.equal(mine.length, theirs.length, 'as many paths');
+  assert.equal(mine.length, theirs.length, 'as many paths'); assert.ok(theirs.filter(t => t.line >= 29).length >= 6, 'the placeholder paths are read by both');
   const lines = new Set(mine.filter(x => x.prefix).map(x => x.line));
   assert.deepEqual([...lines].sort((a, b) => a - b), [24, 25], 'the prefix patterns, and nothing else');
   for (const [i, t] of theirs.entries()) if (!lines.has(t.line)) assert.deepEqual(mine[i], t, `line ${t.line}: the same as main`);

@@ -10,13 +10,14 @@
 // of some file in git. A part like <scene>, *, {a,b}, NN or ... is a placeholder: then the folder before it must
 // be in git.
 // Simple Markdown is read (emphasis, strike-through, <…> and {…} around a path, :line and #anchor after it).
-// A prefix pattern (#671): a path whose last part ends in one * with no extension and no placeholder before it
+// A prefix pattern (#671): a path with no placeholder part whose last part ends in one * with no extension
 // (qa/runner/x*, written without a leading *) passes when some file in git starts with it (qa/runner/x), where it
-// used to be checked as the path qa/runner/x. Every other * is emphasis, taken off as before.
-// Exotic Markdown is not read, so not checked (#671; the test pins what the tool does on each): a path in an HTML
-// tag (<code>qa/x.md</code>, <kbd>…</kbd>; nested code spans), **bold** inside a path part (qa/**x**.md: read as a
-// placeholder, only qa/ is checked), an unclosed trailing underscore (x.md_: not read as a name), and a path split
-// by a link. Write a path plainly in backticks and it is checked.
+// used to be checked as the path qa/runner/x. Every other * is emphasis, taken off as before, and a placeholder path
+// ending in * (qa/<scene>/x*) is checked as a placeholder path, as before.
+// Exotic Markdown is not read, so not checked (#671; docs-check.test.mjs pins what the tool does on each): a path in
+// an HTML tag (<code>qa/x.md</code>, <kbd>qa/x.md</kbd>), **bold** inside a path part (qa/**x**.md: read as a
+// placeholder, only qa/ is checked), and an unclosed trailing underscore (x.md_: not read as a name). Write a path
+// plainly in backticks and it is checked.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -74,12 +75,13 @@ export function unwrap(word) {
 }
 
 /** A word as written and its path (unwrap's) -> is it a prefix pattern (qa/runner/x*, #671)? One * at its end,
- *  none at its start, nothing else taken off, and a last part with no extension and no placeholder. */
+ *  none at its start, nothing else taken off but trailing punctuation, a last part with no extension, and no
+ *  placeholder part anywhere. */
 function prefixPattern(word, p) {
-  const w = word.replace(/[.,;)\]'"!?]+$/, '');
+  const w = word.replace(TRAIL, '');   // qa/runner/x*: in prose too
   if (/^\*/.test(w) || !/[^*/]\*$/.test(w) || w.slice(0, -1) !== p || !p.includes('/')) return false;
-  const last = p.slice(p.lastIndexOf('/') + 1);
-  return !EXT.test(last) && !PLACEHOLDER_PART.test(last);
+  // a placeholder anywhere (qa/<scene>/x*, <RUNNER_HOME>/qa/<id>/x*) is main's placeholder path, checked as before
+  return !EXT.test(p.slice(p.lastIndexOf('/') + 1)) && !p.split('/').some(x => PLACEHOLDER_PART.test(x));
 }
 
 /** One page's text -> [{ line, path, bare?, prefix? }]: every word that may be a repo path (see the top of this file). */
