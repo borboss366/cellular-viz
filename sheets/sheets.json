@@ -11,6 +11,8 @@
   "frames": 24,
   "fpb": 24,
   "loop": false,
+  "file": "drop.webp",
+  "bytes": 84566,
   "atlas": [
    768,
    512
@@ -30,12 +32,14 @@
   "frames": 48,
   "fpb": 12,
   "loop": true,
+  "file": "mist.webp",
+  "bytes": 1374046,
   "atlas": [
    2048,
    768
   ],
-  "max_add_luma": 28.9,
-  "covered": 0.3642
+  "max_add_luma": 28.8,
+  "covered": 0.3635
  },
  "breath": {
   "size": [
@@ -49,6 +53,8 @@
   "frames": 32,
   "fpb": 24,
   "loop": false,
+  "file": "breath.webp",
+  "bytes": 195750,
   "atlas": [
    1024,
    512
@@ -68,11 +74,17 @@
   "frames": 24,
   "fpb": 24,
   "loop": false,
+  "file": "spray.webp",
+  "bytes": 150440,
   "atlas": [
    1536,
    512
   ],
-  "max_add_luma": 64.3,
-  "covered": 0.0654
+  "max_add_luma": 62.8,
+  "covered": 0.0647
+ },
+ "blender": "5.3.1",
+ "script": {
+  "tools/blender/47-tiger/sheets.py": "14ade26036e532329af8fc50381d3945b6ae56c5123d23d7e902ff0c8e4628b4"
  }
 }
