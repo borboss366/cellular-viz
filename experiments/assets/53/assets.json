@@ -1,0 +1,58 @@
+{
+ "scene": "53-cyber-leaves",
+ "source": "all our own: the street, its signs and the hologram made by the scripts below; the leaf outlines are 52's (tools/blender/52-leaves.py); the signs are set in M PLUS 1p Bold (SIL Open Font License), whose file is not in the repo; no outside model, photo, material or pack",
+ "blender": "5.3.1",
+ "baked": "by the prototype (branch claude/cyber-leaves, 00d9433, prototype/53-cyber-leaves/); the port commits those files unchanged (the approved look) and did not bake them again",
+ "scripts": {
+  "53-street.py": "e28d79a6c191be3e54e8c83681b5e51492a30d9c2acea4f36f0204679cdb3362",
+  "53-haze.py": "fbd93539af8b1038342b14e406812ddf48c7122c454610caf5eaaf83517ac3ae",
+  "53-circuit.py": "5ce63d07c34db079095236980bf3f20c381d0ace864a810b08d1ef1d7ddfb8c8"
+ },
+ "scriptsNote": "sha256 of the scripts as committed here (a header added in the port, and one comment pointing to the maths file that holds CAM); the bake does not depend on either",
+ "shared": {
+  "leaves.json": "the leaves' models are 52's file, experiments/assets/52/leaves.json, loaded from there (the same bytes as the prototype's copy); not a second copy"
+ },
+ "files": {
+  "circuit.jpg": {
+   "bytes": 240974,
+   "sha256": "7218b4867132c19b56422331ee294352119c6c3b4d1c5c735ed4390febf0d0cf",
+   "width": 2560,
+   "height": 512,
+   "by": "53-circuit.py",
+   "what": "the leaves' atlas, five tiles in 52's order (birch, oak, maple, cherry, ginkgo): R the traces, G how far along from the stem (light runs by it), B how deep inside the outline (0 at the edge)"
+  },
+  "pink.jpg": {
+   "bytes": 177899,
+   "sha256": "e119c54c6e699b5579e32687306615988a67906617fb63c31a90ab297dc0823f",
+   "width": 1920,
+   "height": 1080,
+   "by": "53-street.py, 53-haze.py",
+   "what": "the street lit by its pink lights alone (the hologram among them), sRGB"
+  },
+  "cyan.jpg": {
+   "bytes": 162414,
+   "sha256": "1495f8a2f4c79e9bf8b7f02371de43657d93465a5813d72c0ab2f0e1cfce1a85",
+   "width": 1920,
+   "height": 1080,
+   "by": "53-street.py, 53-haze.py",
+   "what": "the street lit by its cyan lights alone, sRGB"
+  },
+  "warm.jpg": {
+   "bytes": 165718,
+   "sha256": "98c61e3dee9d11d5fdf63a97e529dcae5a8dbec51cf7ecf18ef2316d00afd5ce",
+   "width": 1920,
+   "height": 1080,
+   "by": "53-street.py, 53-haze.py",
+   "what": "the street lit by its warm lights alone (windows, lamps), sRGB"
+  },
+  "wet.jpg": {
+   "bytes": 33948,
+   "sha256": "4984e68ac7dbb49f3280c8734466cd678398cba62dea2c663f63f533782060df",
+   "width": 960,
+   "height": 540,
+   "by": "53-street.py, 53-haze.py",
+   "what": "how wet the ground is (R), 0 where it is not ground"
+  }
+ },
+ "bytes": 780953
+}
