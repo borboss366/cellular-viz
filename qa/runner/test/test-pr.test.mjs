@@ -177,3 +177,41 @@ test('test-pr: the comment names every skipped test with its reason (the first 3
     assert.equal(comment('TAP version 13\nok 1 - ink\n# tests 1\n# skipped 0\n'), '');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// #681: a test file that dies (#661: node out of heap, SIGABRT) was printed as "error: 'test failed'" alone. Real files
+// die here under node (a capped heap, process.exit), beside a plain failure and a pass; the script's own printer lines
+// run on that TAP in sh. The dying files get their signal or exit code and the first FATAL ERROR line; the plain
+// failure's lines are the same as before.
+test('test-pr: a test file that dies is printed with its signal or exit code and node\'s FATAL ERROR line (#681)', () => {
+  const sh = fs.readFileSync(SH, 'utf8');
+  const part = sh.slice(sh.indexOf('    FAILS=$(mktemp)'), sh.indexOf('    head -n 200 "$FAILS"') + '    head -n 200 "$FAILS"'.length);
+  assert.ok(part.includes('awk ') && part.endsWith('"$FAILS"'), 'the printer was found');
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'test-pr-dies-')));
+  try {
+    const put = (name, body) => fs.writeFileSync(path.join(dir, name), `import test from 'node:test';\nimport assert from 'node:assert/strict';\n${body}\n`);
+    put('a-heap.test.mjs', "test('grows', () => { const a = []; for (;;) a.push(new Array(1e5).fill(1)); });");
+    put('b-exit.test.mjs', "test('exits', () => { process.exit(3); });");
+    put('c-fails.test.mjs', "test('one fails', () => { assert.equal(1, 2); });\ntest('one passes', () => {});");
+    // a message that quotes the two keys, after a blank line: indented under error:, not the block's own keys
+    put('d-quotes.test.mjs', "test('quotes', () => { assert.fail('header\\n\\nexitCode: 3\\nsignal: \\'SIGABRT\\''); });");
+    const files = ['a-heap', 'b-exit', 'c-fails', 'd-quotes'].map(f => `${f}.test.mjs`);
+    const env = { ...process.env }; delete env.NODE_TEST_CONTEXT;   // else the inner node --test reports to this run, not in TAP
+    const run = spawnSync(process.execPath, ['--max-old-space-size=16', '--test', '--test-reporter=tap', ...files], { cwd: dir, encoding: 'utf8', env, timeout: 60e3 });
+    const OUT = path.join(dir, 'out.tap');
+    fs.writeFileSync(OUT, run.stdout + run.stderr);
+    const r = spawnSync('sh', ['-c', `OUT='${OUT}'\n${part}\nrm -f "$FAILS"`], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    const blocks = Object.fromEntries(r.stdout.split(/^(?=not ok )/m).map(b => [b.split('\n')[0].replace(/^not ok \d+ - /, ''), b.replace(/^not ok \d+ /, 'not ok N ')]));
+    // (node words the FATAL line by where the heap ran out: "Ineffective mark-compacts near heap limit" or "Reached heap limit")
+    const heap = (blocks['a-heap.test.mjs'] || '').split('\n');
+    assert.deepEqual([heap[0], heap[1], heap[2], heap[4], heap.length], ['not ok N - a-heap.test.mjs', `location: '${dir}/${files[0]}:1:1'`, "signal: 'SIGABRT'", "error: 'test failed'", 6],
+      `out of heap: the signal, then the FATAL ERROR line\n${r.stdout}`);
+    assert.match(heap[3], /^# FATAL ERROR: .*Allocation failed - JavaScript heap out of memory$/, 'the first FATAL ERROR line, as node wrote it');
+    assert.equal(blocks['b-exit.test.mjs'], `not ok N - b-exit.test.mjs\nlocation: '${dir}/${files[1]}:1:1'\nexitCode: 3\nerror: 'test failed'\n`, 'process.exit(3): the exit code, no FATAL line');
+    // as on main: location, the message's block up to its first blank line (20 lines at most), expected, actual, operator
+    assert.equal(blocks['one fails'], `not ok N - one fails\nlocation: '${dir}/${files[2]}:3:1'\nerror: |-\nExpected values to be strictly equal:\nexpected: 2\nactual: 1\noperator: 'strictEqual'\n`, 'a plain failure: the same lines as before');
+    // (main stops the message at its first blank line; the quoted keys after it, four spaces in, are not printed)
+    assert.equal(blocks.quotes, `not ok N - quotes\nlocation: '${dir}/${files[3]}:3:1'\nerror: |-\nheader\noperator: 'fail'\n`, 'exitCode and signal quoted in a message: neither printed');
+    assert.deepEqual(Object.keys(blocks).sort(), ['a-heap.test.mjs', 'b-exit.test.mjs', 'one fails', 'quotes'], 'nothing else printed');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
