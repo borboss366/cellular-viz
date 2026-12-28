@@ -51,6 +51,7 @@ export const MANIFEST = {
   'crabwalk32-host.test.mjs': 'sample text: its brief named in a comment',
   'crabwalk32.test.mjs': 'sample text: its brief named in a comment',
   'cv-runner.test.mjs': ['docs/AGENT_MAC_BUILDERS.md', 'docs/BOX.md', 'qa/runner/README.md'],
+  'cyber-leaves53-clip.test.mjs': 'sample text: its scene page named in a comment',
   'cyber-leaves53.test.mjs': 'sample text: BLENDER_FILES.md named in an assertion message; the test reads no .md file',
   'daily.test.mjs': 'sample text: a check.md report path in a sample build',
   'dive16-smoke.test.mjs': 'sample text: TEAMS.md named in a comment',

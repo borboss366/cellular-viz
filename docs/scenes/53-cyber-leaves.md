@@ -559,7 +559,8 @@ Step 2 starts when #641 is merged and t10 says so.
 Every number comes from a script in the repo: `tools/beat-light.mjs 53-cyber-leaves` (the beat light, on the scene host
 with the metronome), `CL53_FLASH=1 node --test qa/runner/test/cyber-leaves53-flash.test.mjs` (the flash rows: stepped
 frames at 2560x1440 fed to the box's own tap and worker, the music as energy: loud level .85 / bass .7, the breakdown
-level .27 / bass .03), and `node --test qa/runner/test/cyber-leaves53-gpu.test.mjs` (the motion and the pow trap).
+level .27 / bass .03), `node --test qa/runner/test/cyber-leaves53-gpu.test.mjs` (the motion and the pow trap), and `tools/53-clip.mjs`
+(clipped pixels, below).
 
 | what | the port | the prototype (step 1) |
 |---|---|---|
@@ -576,11 +577,32 @@ The box's run decides. Its shared passes (flash and comfort) run on `g1` (the no
 two shared variants (`qa/runner/experiment.mjs`), so the box cannot measure the Neon ends the user asked for, and they come
 from the stepped test above. Clipped pixels: the box's first run (viz-674-1) measured 1.215 % at the defaults and 2.455 % on the drop, over the usual
 1 %. The user's rule of 28 Dec (#662, answer 10: an approved look that clips gets its limit at the port's measured value,
-rounded up, with the clip map) sets 53's limit at **3 %**. The port clips no more than the prototype: measured the same
-way on both (`drive53.mjs clip` on the prototype, `port53.mjs clip` on the port, kept outside the repo with step 1's
-scripts; 1920x1080, every 10th frame, the worst frame), the fall at level .6 is 1.38 % in the prototype and 1.28 % in the
-port; at .85, 1.68 % and 1.29 %; the breakdown, the drop and the whirl, 2.29 % and 1.62 %. What clips is the same in both:
-the bright neon veins of the kick-lit leaves. As in step
+rounded up, with the clip map) sets 53's limit at **3 %**. Both measurements below come from `tools/53-clip.mjs`, 53's own
+tool (its arithmetic tested in `qa/runner/test/cyber-leaves53-clip.test.mjs`).
+
+The port clips no more than the prototype: `node tools/53-clip.mjs compare <prototype-dir>`. The prototype is not in the
+repo, so the tool takes its folder (claude/cyber-leaves at 00d9433, `prototype/53-cyber-leaves/`) as an argument. Stepped,
+1920x1080, every 10th frame, the worst and the mean frame; in the drop case the prototype is given the port's own hang and
+storm frame by frame:
+
+| case | prototype, worst / mean | port, worst / mean |
+|---|---|---|
+| the fall, level .6 | 1.372 % / 0.771 % | 1.272 % / 0.637 % |
+| the fall, level .85 | 1.673 % / 0.959 % | 1.294 % / 0.631 % |
+| the breakdown, the drop, the whirl and its fade (14 s + 20 s) | 3.446 % / 1.072 % | 2.875 % / 0.757 % |
+
+The maps show the same thing clipping in both: the bright neon veins of the kick-lit leaves, and on the drop the cloud of
+leaves the whirl leaves in the air.
+
+Why the box saw 2.455 % on the drop: `node tools/53-clip.mjs box --variant drop` runs the scene host as the box does
+(`?dropDemo=1`, the metronome) and samples as `qa/runner/exp-run.mjs` does. The box samples 8 s, from 12 to 20 s after the
+page loads (warm-up 4 s, then the 8 s run). With `?dropDemo=1` the whirl runs from about 8.4 to 16.4 s and fades out
+after that, so the box's window holds the end of the whirl and the 3 to 4 s of its fade. In four runs on this Mac the
+window's worst frame was 2.742, 2.604, 2.593 and 2.408 %, every time in the fade (19.0 to 19.5 s, storm 0.03 to 0.05),
+while the whirl itself peaked at 1.51 to 1.63 %. The box's 2.455 % is in that range. g1 the same way: 1.149 % (the box:
+1.215 %). The earlier stepped drop case read 1.62 % because it stopped 10 s after the drop, inside the whirl, before the
+fade; it now runs 20 s past the drop. What in the fade makes those frames clip more than the whirl was not measured beyond
+the maps. As in step
 1, the notice fires on the many bright moving neon leaves in the normal fall, at both ends of the Neon knob, not on
 the glitch. The look is kept (the user, 27 Dec); the user merges 53 by hand.
 
