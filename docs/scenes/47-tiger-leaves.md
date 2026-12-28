@@ -378,14 +378,14 @@ The brief's "Stage 4": `?jungle=glb` draws the Blender tiger, the leaves, the ba
   | Sheet | Front leaves with fewer sheet pixels than they cover | The least (sheet px over screen px) | Bytes |
   |---|---|---|---|
   | today (one of each kind) | 5 of 21 | 0.76 | |
-  | as built: 3 variants in the quarter | 20 of 21 | 0.46 | the scene 11,918,477 |
+  | as built: 3 variants in the quarter | 20 of 21 | 0.46 | the scene 11,921,750 |
   | (a) 2 variants | 14 of 21 | 0.63 | the leaves' file about a third smaller |
   | (b) 3 variants over the sheet's left half (the russet copy not baked: the scene would tint it) | 11 of 21 | 0.63 | none |
   | (c) a second 2048 sheet for the variants | as today | 0.76 | about 650,000 more (leaf_col's JPEG): the 12 MB is passed, the user's call |
 
   [The four side by side](https://github.com/borboss366/cellular-viz/blob/mac/tiger-stage4-clips/clips/stage4/sheet-options.png?raw=true) (960x540 crops at the projector's pixels, 47-tiger-leaves-check.mjs --jungle --full, the held jungle: top today and as built, bottom (a) and (b)). The variants change which shape grows where, so the crops differ in content as well as in sharpness. In (b) the russet leaf is green, since its tint is not built. Nothing gets back to today's sharpness without (c). As built, 3 variants stay until the user picks.
 - **Assumed:** shake_off plays at the crossing's stop once the rain has stopped (over 0.15, then under 0.02), with the head left to the look. The feet may slide a little in its quarter-beat ease.
-- **The warm's longest task (the box's light rows on #691).** The jungle's hidden frame took 250 to 320 ms on the box (OpenGL on its own GPU), 110 to 119 ms on this Mac through ANGLE's OpenGL, 23 to 26 ms on Metal. A CPU profile put 77 of 127 ms in three's first use of each program, which reads its uniforms back and waits there for the link (compileAsync's answer only says the compile ended); the rest was the shadow pass compiling its depth programs in the frame, which compileAsync does not see. The warm-up now compiles those depth programs beside the frames (stand-ins of the depth material three would use, kept until the shadow pass has drawn) and first-uses every program, a few a task, before the hidden frame. Either alone was not enough on the OpenGL (first uses alone: 22 to 25 ms; the shadow programs alone: 116 ms). Drawing each mesh alone first was tried and dropped: it queued seconds of GPU work. Nothing drawn changed: every mesh keeps its material, and the hidden frame and the first shown frame compile nothing (tiger47-stage4.test.mjs).
+- **The warm's longest task (the box's light rows on #691).** The jungle's hidden frame took 250 to 320 ms on the box (OpenGL on its own GPU), up to 118.7 ms on this Mac through ANGLE's OpenGL (10 loads, median 115.9 ms, warm_tasks.mjs), 23.4 to 26.4 ms on Metal. A CPU profile put 77 of 127 ms in three's first use of each program, which reads its uniforms back and waits there for the link (compileAsync's answer only says the compile ended); the rest was the shadow pass compiling its depth programs in the frame, which compileAsync does not see. The warm-up now compiles those depth programs beside the frames (stand-ins of the depth material three would use, kept until the shadow pass has drawn) and first-uses every program, a few a task, before the hidden frame. Either alone was not enough on the OpenGL (first uses alone: 22 to 25 ms; the shadow programs alone: 116 ms). Drawing each mesh alone first was tried and dropped: it queued seconds of GPU work. Nothing drawn changed: every mesh keeps its material, and the hidden frame and the first shown frame compile nothing (tiger47-stage4.test.mjs).
 - **Assumed:** a leaf's keys are push (its spring), gust (a lagged bell), curl (0.35 of the gust) and droop (0.4 of the rain). The tip follows the gust 0.25 s behind the stem (the file's _STEM mixes the two in the shader; review 1 of #691). The breath comes once a crossing, half way through the look. The vines' weights scale with the gust over the knob's top. The owl's lids follow the most open of 47's eye pairs, and 47's eye cards stay. The drop sheet replaces the code-built drips. The mist is two loops, low.
 - **Assumed:** the moon through a leaf is the moon from behind at leaves.json's 0.15, Lambert, after its shadow (one line in three's light loop).
 
@@ -421,12 +421,12 @@ The brief's "Stage 4": `?jungle=glb` draws the Blender tiger, the leaves, the ba
 
 | | Measured | The budget |
 |---|---|---|
-| The scene's files (scene_size.mjs, as the test set counts: experiments/assets/47/ and tools/blender/47-tiger/ in git) | 11,918,477 bytes; tiger.glb 3,478,728 (4,437,808 before quantizing), leaves.glb 3,211,432 (4,126,132), jungle.glb 2,855,268 (3,772,804) | 12,000,000; 6,000,000 a file |
+| The scene's files (scene_size.mjs, as the test set counts: experiments/assets/47/ and tools/blender/47-tiger/ in git) | 11,921,750 bytes (tools/blender/47-tiger/warm_tasks.mjs counted too); tiger.glb 3,478,728 (4,437,808 before quantizing), leaves.glb 3,211,432 (4,126,132), jungle.glb 2,855,268 (3,772,804) | 12,000,000; 6,000,000 a file |
 | Triangles drawn at the most (the jungle's counts) | 272,394 | 300,000 |
 | The held jungle's dark (47-tiger-leaves-check.mjs, both paths) | luma 8 or below: 11.9 % (code-built 7.0 %); the darkest tenth's mean luma 0.44 (code-built 4.67) | not under today's; not higher than today's |
 | The tiger's orange (the same) | the drop 5.2 % (code-built 5.2 %), the look 5.2 % (code-built 6.0 %) | reported beside the code-built |
 | The load (tools/blender/47-tiger/warm_tasks.mjs, 10 fresh pages at 1080p as the box's g1, this Mac on Metal) | 670 to 714 ms; the longest task 14.9 to 18.3 ms | 1,000 ms; 50 ms |
-| The same through ANGLE's OpenGL, as the box draws (`--angle gl`) | 2,296 to 2,453 ms; the longest task 14.3 to 14.9 ms (before the fix below: 110 to 119 ms in 9 of 10 loads; the box measured 250 to 320 ms) | 50 ms |
+| The same through ANGLE's OpenGL, as the box draws (`--angle gl`) | 2,296 to 2,453 ms; the longest task 14.3 to 14.9 ms (before the warm's fix, in the notes above, one run of the same tool: 6.3 to 118.7 ms, the jungle's hidden frame the longest in 8 of 10 loads; the box measured 250 to 320 ms) | 50 ms |
 
 ## His rulings
 

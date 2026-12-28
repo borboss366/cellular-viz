@@ -113,11 +113,15 @@ export function shadowPrograms(renderer, scene, camera, meshes) {
   const casters = meshes.filter(o => o.castShadow && o.visible !== false), kept = casters.map(o => o.material), made = [];
   const standIn = (o, m) => { const d = depthStandIn(o, m, renderer.shadowMap.type); made.push(d); return d; };
   for (const o of casters) o.material = Array.isArray(o.material) ? o.material.map(m => standIn(o, m)) : standIn(o, o.material);
-  let compiling;
+  let compiling = null;
+  const ours = () => [...new Set(made)].filter(d => !casters.some(o => o.customDepthMaterial === d));
   const was = renderer.getRenderTarget(), into = new WebGLRenderTarget(1, 1);
   try { renderer.setRenderTarget(into); compiling = renderer.compileAsync(scene, camera); }
-  finally { casters.forEach((o, i) => { o.material = kept[i]; }); renderer.setRenderTarget(was); into.dispose(); }
-  return { compiling, standIns: [...new Set(made)].filter(d => !casters.some(o => o.customDepthMaterial === d)) };
+  finally {
+    casters.forEach((o, i) => { o.material = kept[i]; }); renderer.setRenderTarget(was); into.dispose();
+    if (!compiling) for (const d of ours()) d.dispose();   // a throw: the stand-ins made so far freed (an object's own customDepthMaterial is its)
+  }
+  return { compiling, standIns: ours() };
 }
 
 /** every program three has made, first used (WebGLProgram's getUniforms: its uniforms and attributes read back, which

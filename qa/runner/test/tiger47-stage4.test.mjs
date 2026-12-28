@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { quantize, readGlb, writeGlb, accessorValues } from '../../../tools/blender/47-tiger/quantize.mjs';
 import { MODELS } from '../../../tools/blender/47-tiger/assets.mjs';
 import { makeJungle, leafNode, translucentLights, lidWeights, vineWeights, shareWeight, overlayShare, headIn, TIGER, KIND_NAMES } from '../../../experiments/47-tiger-leaves-glb.mjs';
-import { ShaderChunk, Scene, WebGLRenderer, PerspectiveCamera, DataTexture, SRGBColorSpace, Texture } from '../../../experiments/vendor/three.module.js';
+import { ShaderChunk, Scene, WebGLRenderer, PerspectiveCamera, DataTexture, SRGBColorSpace, Texture, MeshDepthMaterial } from '../../../experiments/vendor/three.module.js';
 import { trackGL, compileGuard } from '../../../experiments/host/three-kit.js';
 import { measure } from '../../../tools/blender/47-tiger/paws.mjs';
 import { validate } from '../experiment.mjs';
@@ -297,7 +297,8 @@ test('47 stage 4: ?jungle=glb whose files cannot load falls back to the code-bui
 // ---------------------------------------------------------------- the light rows of #691: the warm's longest task
 test('47 stage 4: the warm compiles the shadow pass\'s programs and first-uses every program before the hidden frame, which compiles nothing; every mesh draws with its own material (#691)', async () => {
   const S = jungleStage(), marks = [];
-  const task = name => { marks.push([name, S.calls.compileShader || 0]); return new Promise(r => setTimeout(r, 0)); };
+  const shaders = () => [...S.live].filter(o => o.kind === 'Shader').length;
+  const task = name => { marks.push([name, S.calls.compileShader || 0, shaders()]); return new Promise(r => setTimeout(r, 0)); };
   let mats = null;
   const warmArgs = { ...S.warmArgs, task: name => { if (name === 'compile') { mats = new Map(); S.scene.traverse(o => { if (o.isMesh) mats.set(o, o.material); }); } return task(name); } };
   assert.equal(await quiet(() => S.j.warm(warmArgs)), true);
@@ -307,11 +308,39 @@ test('47 stage 4: the warm compiles the shadow pass\'s programs and first-uses e
   const cs = marks.findLastIndex(m => m[0] === 'compile shadow');
   assert.ok(marks[cs][1] < marks[cs + 1][1], 'the depth programs compiled in their own step');
   assert.equal((S.calls.compileShader || 0) - at('hidden frame'), 0, 'the hidden frame compiled nothing: the shadow pass found its depth programs');
+  assert.equal(marks.findLast(m => m[0] === 'hidden frame')[2], 0, 'every program first used before the hidden frame (three deletes its shaders there)');
+  assert.equal(shaders(), 0, 'and none made in it');
   frame(S, 0, { x: TM.CROSS.X0 + 2, ph: 0, go: 1, turn: 0, k: 0, stopK: 12, look: null });
   const c = S.calls.compileShader; S.renderer.render(S.scene, S.camera);
   assert.equal(S.calls.compileShader, c, 'nor the first frame shown');
   for (const [o, m] of mats) assert.equal(o.material, m, `${o.name}: its own material back`);
   const depth = []; S.scene.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) if (m.isMeshDepthMaterial) depth.push(o.name); });
   assert.deepEqual(depth, [], 'no depth stand-in left on a mesh');
-  S.j.dispose(); assert.equal(empty(S), 0, 'the stand-ins freed with the rest');
+  S.j.dispose();
+  // read before tracked.release() (which frees what three still holds): only the shadow pass's own depth material holds
+  // programs now, once each; a stand-in not freed would hold one twice, or an orphan program would be left in GL
+  const progs = S.renderer.info.programs, livePrograms = [...S.live].filter(o => o.kind === 'Program').length;
+  assert.ok(progs.length > 0 && progs.every(p => /^ ?depth,/.test(p.cacheKey) && p.usedTimes === 1), progs.map(p => `${p.cacheKey.slice(0, 12)} ${p.usedTimes}`).join());
+  assert.equal(livePrograms, progs.length, 'no GL program outside three\'s cache');
+  assert.equal(empty(S), 0, 'the stand-ins freed with the rest');
+});
+
+test('47 stage 4: a compile that throws in the shadow programs\' step frees the depth stand-ins made so far, not a mesh\'s own customDepthMaterial (#691)', async () => {
+  const S = jungleStage(), seen = new Set(), freed = new Set();
+  let own = null;
+  const compileAsync = S.renderer.compileAsync.bind(S.renderer);
+  S.renderer.compileAsync = (scene, camera) => {
+    const depth = []; scene.traverse(o => { if (o.isMesh && o.material && o.material.isMeshDepthMaterial) depth.push(o); });
+    if (!depth.length) return compileAsync(scene, camera);
+    for (const o of depth) { seen.add(o.material); o.material.addEventListener('dispose', e => freed.add(e.target)); }
+    throw new Error('stand-in: the shadow compile failed');
+  };
+  const warmArgs = { ...S.warmArgs, task: name => {
+    if (name === 'compile shadow' && !own) S.scene.traverse(o => { if (!own && o.isMesh && o.castShadow && o.visible !== false && o.name === 'tiger001') { own = new MeshDepthMaterial(); own.addEventListener('dispose', () => freed.add(own)); o.customDepthMaterial = own; } });
+    return new Promise(r => setTimeout(r, 0)); } };
+  await assert.rejects(quiet(() => S.j.warm(warmArgs)), /shadow compile failed/);
+  assert.ok(seen.size > 1, 'stand-ins were made');
+  for (const d of seen) if (d !== own) assert.ok(freed.has(d), 'a stand-in freed');
+  if (own) assert.ok(!freed.has(own), 'the mesh\'s own customDepthMaterial kept');
+  S.j.dispose(); assert.equal(empty(S), 0);
 });
