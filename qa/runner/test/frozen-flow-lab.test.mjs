@@ -37,6 +37,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import v8 from 'node:v8';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -192,6 +193,21 @@ test('Flow Lab on the host (node): a stray Math.random in a module is caught (re
     assert.notEqual(r.randoms.length, 1, 'so the case\'s own check (one caller, clock.js\'s noise) fails');
     assert.equal(Math.random, NODE_RANDOM, 'node\'s Math.random is put back after the run');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// #661: a finished run's GL record is the caller's alone. The file failed once on the box under load, at file level
+// (SIGABRT: node's 4 GB heap) because every run's ~1M recorded calls stayed reachable after it; with ~20 runs in the
+// file that came near the limit. A run's frames must be collectable once the caller lets them go
+test('Flow Lab on the host (node): a finished run\'s frames are let go (#661, the heap)', async () => {
+  v8.setFlagsFromString('--expose-gc');
+  const gc = vm.runInNewContext('gc');
+  const c = CASES.find(x => x.name === 'ink');
+  let r = await runPage(c.query, { ...c, frames: 30 });
+  assert.equal(r.frames.length, 31, 'the run ran');
+  const held = new WeakRef(r.frames);
+  r = null;
+  for (let i = 0; i < 3 && held.deref(); i++) { await new Promise(res => setImmediate(res)); gc(); }
+  assert.equal(held.deref(), undefined, 'the run\'s frames are still reachable after the run: the recorder holds them');
 });
 
 // ---------------------------------------------------------------- the hitch (#523)

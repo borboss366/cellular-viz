@@ -40,8 +40,8 @@ const ELEMENTS = [...HTML.replace(/<script[\s\S]*?<\/script>/g, '').matchAll(/<(
 const UNIFORM = /uniform\s+(?:(?:lowp|mediump|highp)\s+)?\w+\s+([^;]+);/g;
 function recordingGL() {
   const C = { TEXTURE0: 33984, COMPILE_STATUS: 'COMPILE_STATUS', LINK_STATUS: 'LINK_STATUS', ACTIVE_UNIFORMS: 'ACTIVE_UNIFORMS', FRAMEBUFFER_COMPLETE: 'FRAMEBUFFER_COMPLETE' };
-  const counts = {}, frames = [[]];
-  let cur = frames[0];
+  const counts = {};
+  let frames = [[]], cur = frames[0];
   const ser = x => {
     if (x === null || x === undefined || typeof x === 'string' || typeof x === 'boolean') return x;
     if (typeof x === 'number') return Object.is(x, -0) ? '-0' : Number.isNaN(x) ? 'NaN' : x;
@@ -77,8 +77,13 @@ function recordingGL() {
     set(t, k, v) { t[k] = v; return true; },
   });
   // aside(f): the calls f makes, kept out of the frames (the read-backs after frame 600)
+  // release(): the run is over; the recorder lets go of its frames (#661). A run's copy of the scene module stays in
+  // node's module map for good, and the recorder stayed reachable with it, so every run's ~1M recorded calls (~235 MB
+  // after a full gc) stayed too: the file's runs together came near node's 4 GB heap, and on a busy box went over it
+  // (a file-level "test failed", SIGABRT). The caller's out.frames is then the only hold on them
   return { gl, frames, mark() { frames.push(cur = []); },
-    aside(f) { const keep = cur, side = []; cur = side; try { return [f(), side]; } finally { cur = keep; } } };
+    aside(f) { const keep = cur, side = []; cur = side; try { return [f(), side]; } finally { cur = keep; } },
+    release() { frames = this.frames = null; cur = []; } };
 }
 
 // ---------------------------------------------------------------- document, elements, canvas
@@ -299,7 +304,7 @@ async function runPage(query, { morph = null, shared = false, extraModule = null
   // and not recorded, so a split that frees in another order still matches every frame it drew
   rec.aside(() => qa.dispose());
   return out;
-  } finally { restore(); }
+  } finally { rec.release(); restore(); }   // out.frames is the caller's now, and goes when the caller lets go (#661)
 }
 
 // ---------------------------------------------------------------- frame schedules (the hitch, #523)
