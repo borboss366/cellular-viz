@@ -60,6 +60,7 @@ function beatMatch(b) {
   }
   return { lanes, due: due.length, missing, dup, early, late, pass: due.length >= 20 && !missing && !dup && !early && !late };
 }
+const ERR_LIMIT_MS = 10, SETTLE_MS = 5000;   // the shared clock's last error, and how long its reading waits for a slew (#677)
 
 test('?clock=shared in Chromium: a scene follows the publisher page in the same browser, and the beat-match row holds (box only)', { timeout: SMOKE_TIMEOUT_MS }, async t => {
   { const why = notTheBox(); if (why) { t.skip(why); return; } }
@@ -94,6 +95,18 @@ test('?clock=shared in Chromium: a scene follows the publisher page in the same 
   await scene.goto(`${base}/27-eq-calibrate.html?clock=shared`, { timeout: 30e3 });
   await scene.click('#play', { timeout: 5000 });
   await scene.waitForTimeout(15e3);
+  // #677: the last error is the phase error of the newest message, before the flywheel slews it out at
+  // SHARED_SLEW (5 % of real time, clock.js). A step in the scene's heard time (currentTime − outputLatency, a late
+  // audio thread under load) reads 20–40 ms and takes ~0.5 s to slew back through 10 ms; the box's eight retries
+  // read 11–12 ms, the tail of one. So the reading waits for the slew: five messages in a row under the limit, at
+  // most SETTLE_MS (a slew is at most ¼ beat, 2.4 s at 128; over that the clock jumps). The limit is the same; a
+  // scene that does not follow never settles and fails below as before.
+  const settle = await scene.waitForFunction(lim => {
+    const s = window.__qa && window.__qa.sharedClock, w = window.__settle || (window.__settle = { msgs: -1, run: 0 });
+    if (!s || s.msgs === w.msgs) return false;
+    w.msgs = s.msgs; w.run = Number.isFinite(s.lastErrMs) && Math.abs(s.lastErrMs) < lim ? w.run + 1 : 0;
+    return w.run >= 5 && { lastErrMs: s.lastErrMs, msgs: s.msgs };
+  }, ERR_LIMIT_MS, { timeout: SETTLE_MS, polling: 10 }).then(h => h.jsonValue(), () => null);
   const got = await scene.evaluate(() => {
     const qa = window.__qa || {}, ai = qa.audioIn || {};
     return { frame: qa.frame, shared: qa.sharedClock, late: qa.clockLate, badge: (document.getElementById('clockSharedBadge') || {}).textContent || null,
@@ -104,13 +117,13 @@ test('?clock=shared in Chromium: a scene follows the publisher page in the same 
   const pubState = await pub.evaluate(() => window.__qa.publisher.state());
   const bm = got.beat ? beatMatch(got.beat) : null;
   const summary = { shared: got.shared && { state: got.shared.state, msgs: got.shared.msgs, lastErrMs: got.shared.lastErrMs, bpm: got.shared.bpm, lost: got.shared.lost },
-    badge: got.badge, clockLate: got.late, frame: got.frame, publisher: pubState, beatMatch: bm, errors: errors.length };
+    badge: got.badge, clockLate: got.late, frame: got.frame, publisher: pubState, beatMatch: bm, errors: errors.length, settle };
   t.diagnostic(`corpus: report: shared smoke ${JSON.stringify(summary).slice(0, 700)}`);
   assert.deepEqual(errors, [], 'no page errors');
   assert.ok(got.shared, `__qa.sharedClock on the scene (frame ${got.frame})`);
   assert.equal(got.shared.state, 'locked', `the scene is locked to the publisher: ${JSON.stringify(got.shared)} (frame ${got.frame})`);
   assert.ok(got.shared.msgs >= 100, `messages received: ${got.shared.msgs} (frame ${got.frame})`);
-  assert.ok(Math.abs(got.shared.lastErrMs) < 10, `last error ${got.shared.lastErrMs} ms (audio clocks tick in 128-frame quanta on both pages)`);
+  assert.ok(settle && Math.abs(settle.lastErrMs) < ERR_LIMIT_MS, `last error ${got.shared.lastErrMs} ms: not five messages in a row under ${ERR_LIMIT_MS} ms in ${SETTLE_MS} ms (audio clocks tick in 128-frame quanta on both pages)`);
   assert.equal(got.shared.bpm, 128);
   assert.equal(got.badge, 'shared', 'the badge');
   assert.ok(bm && bm.pass, `beat match under ?clock=shared: ${JSON.stringify(bm)} (frame ${got.frame})`);
