@@ -18,32 +18,15 @@
 import bpy, json, math, os, sys
 from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import OUT_DIR, BLEND, KIND, log
+from common import OUT_DIR, BLEND, KIND, log, SPRING, WIND_GUST, gust_x, spring_push
 from look import moon_and_night
 
 W, H, FPB, BARS, BPM = 960, 540, 24, 2, 120
-SPRING = {'K': 60.0, 'C': 7.0, 'KICK_V': 0.6, 'MAX_D': 0.25}   # 47's SPRING (its K, C, KICK_V and MAX_D)
-GUST_TOP = 0.3                                                # 47's WIND.GUST[2]: gustAmp at the knob's top
+GUST_TOP = WIND_GUST[2]                                       # 47's gustAmp at the knob's top
 GUST_W, GUST_LAG, CURL_OF_GUST = 0.45, 0.15, 0.35
 COL_X = (-0.9, 0.0, 0.9)                                      # the columns across the frame, in gustX's units
 KICKS = (0, 2)                                                # the beats of a bar with a kick
 OUT = os.path.join(OUT_DIR, 'clips', 'leaves-kick-gust')
-
-
-def gust_x(beats, bpb=4):
-    f = ((beats / bpb) % 1 + 1) % 1
-    return -1.4 + 2.8 * f
-
-
-def spring_run(n, dt, kicks):
-    """47's springStep on dx alone (the push), from rest: → the give at each frame"""
-    dx = vx = 0.0; out = []
-    for f in range(n):
-        if f in kicks: vx += SPRING['KICK_V']
-        vx += (-SPRING['K'] * dx - SPRING['C'] * vx) * dt
-        dx = max(-SPRING['MAX_D'], min(SPRING['MAX_D'], dx + vx * dt))
-        out.append(dx)
-    return out
 
 
 def drive():
@@ -51,8 +34,8 @@ def drive():
     dt = 60.0 / BPM / FPB
     n_in = 4 * FPB; n = 4 * FPB * BARS
     kicks = {b * FPB for b in range(4 * (BARS + 1)) if b % 4 in KICKS}
-    gives = spring_run(n_in + n, dt, kicks)
-    push_at = max(spring_run(4 * FPB, dt, {0}))
+    gives = spring_push(n_in + n, dt, kicks)
+    push_at = max(spring_push(4 * FPB, dt, {0}))
     xs = [COL_X[i % 3] for i in range(len(KIND))]   # each leaf's place across the frame (the gust's units)
     gust = [0.0] * len(KIND); frames = []
     for f in range(n_in + n):
@@ -60,7 +43,7 @@ def drive():
         gx = gust_x(beats)
         row = {}
         for i, k in enumerate(KIND):
-            want = (GUST_TOP / 0.3) * math.exp(-((xs[i] - gx) / GUST_W) ** 2)
+            want = (GUST_TOP / WIND_GUST[2]) * math.exp(-((xs[i] - gx) / GUST_W) ** 2)
             gust[i] += (want - gust[i]) * (1 - math.exp(-dt / GUST_LAG))
             row[k] = {'push': max(0.0, min(1.0, gives[f] / push_at)), 'gust': gust[i], 'droop': 0.0, 'curl': CURL_OF_GUST * gust[i]}
         if f >= n_in: frames.append(row)

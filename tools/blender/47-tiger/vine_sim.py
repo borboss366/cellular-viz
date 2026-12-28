@@ -27,7 +27,7 @@ import bpy, json, math, os, sys
 import numpy as np
 from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import OUT_DIR, BLEND, CAM, V, halfW, halfH, log, fresh_collection, link
+from common import OUT_DIR, BLEND, CAM, V, halfW, halfH, log, fresh_collection, link, gust_x
 from look import moon_and_night
 
 SWING = (0, 1)
@@ -70,6 +70,8 @@ def ropes():
 
 
 def simulate(pts, edges, pins):
+    # an earlier run's ropes and wind go first (review 1 of #683: the wind was left in the .blend)
+    for o in [o for o in bpy.data.objects if o.name.startswith(('vine_ropes', 'vine_gust'))]: bpy.data.objects.remove(o)
     sc = bpy.context.scene
     sc.render.fps = int(FPB * BPM / 60); sc.render.fps_base = 1.0   # 48: the clip's time is the music's
     col = fresh_collection('vine_sim')
@@ -95,13 +97,14 @@ def simulate(pts, edges, pins):
     for f in range(1, n + 2):
         beats = (f - 1 - n0) / FPB; ph = (beats / 4) % 1.0
         w.field.strength = GUST_STRENGTH if f > n0 else 0.0
-        w.location = Vector((hw * (-1.4 + 2.8 * ph), zmid, ymid))
+        w.location = Vector((hw * gust_x(beats), zmid, ymid))
         sc.frame_set(f)
         if f == n0 or f > n + 1 - 4 * FPB - 1:
             e = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
             a = np.array([tuple(v.co) for v in e.vertices])
             if f == n0: settled = a
             else: frames.append(a)
+    bpy.data.objects.remove(w)
     return ob, frames, settled   # the last bar's 4 FPB + 1 frames; the ropes settled with no gust
 
 
@@ -158,6 +161,8 @@ def main():
         f'{err.max():.4f} units ({err.max() * px:.2f} px), mean {err[err > 0].mean() if (err > 0).any() else 0:.5f}; the swing {amp * px:.0f} px')
     # the keys on the light copy
     if light.data.shape_keys is None: light.shape_key_add(name='Basis', from_mix=False)
+    for kb in [kb for kb in light.data.shape_keys.key_blocks if kb.name.startswith('swing_')]:
+        light.shape_key_remove(kb)    # an earlier run's keys go: it may have cut to more of them
     for k in range(KEYS):
         name = f'swing_{k}'
         kb = light.data.shape_keys.key_blocks.get(name) or light.shape_key_add(name=name, from_mix=False)
