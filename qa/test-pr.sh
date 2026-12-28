@@ -200,12 +200,17 @@ else
     # every failure with its location and assertion message (not the stack), so one run gives the whole picture
     echo "-- failures:"
     # (node writes a long or multi-line message as a YAML block, "error: |-" and indented lines under it)
+    # A file that dies (#681: out of heap, a signal, process.exit) has only "error: 'test failed'": its exitCode or
+    # signal is printed too, and node's first "# FATAL ERROR" line, which comes before the file's own test point
     FAILS=$(mktemp)
     awk 'function ind(s) { return match(s, /[^ ]/) - 1 }
+         /^# FATAL ERROR/ { if (fatal == "") fatal = $0 }
+         /^(not )?ok / { pend = fatal; fatal = "" }
          /^ *not ok/ { inf = 1; key = -1; print; next }
          !inf { next }
          key >= 0 && ind($0) > key { if (++n <= 20) print; next }
          { key = -1 }
+         /^ *(exitCode|signal): / && $2 != "~" { print; if (pend != "") print pend; pend = ""; next }
          /^ *(location|error|expected|actual|operator):/ { key = ind($0); n = 0; print; next }
          /^ *(stack:|\.\.\.$)/ { inf = 0 }' "$OUT" | sed 's/^ *//' > "$FAILS"
     head -n 200 "$FAILS"
