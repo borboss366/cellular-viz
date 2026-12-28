@@ -368,6 +368,49 @@ The brief's "Stage 3": clips from Blender at 120 bpm with a click. They show eac
 - **Left out**, as the stretch says: stage 4, `?jungle=glb`, the frog and the cat, the leaves' variants (#656).
 - **Parked** (#682): a belly lag; the vines' keys into jungle.glb; turn.py's renders. Also the face's details stage 2a put off to stage 3 and still not made: the whiskers, the eyes' wet clear coat and the gums.
 
+## The Blender jungle, stage 4: the tiger in the scene (28 Dec, #609)
+
+The brief's "Stage 4": `?jungle=glb` draws the Blender tiger, the leaves, the backdrop, the trunks, the vines and the owl in 47, driven by 47's clock, gait and knobs (experiments/47-tiger-leaves-glb.mjs, `makeJungle`; 47 imports it only with the switch on, so the default path and its frozen record are unchanged). With it, from #682 the vines' swing keys in jungle.glb, and from #656 the second and third variant of each leaf kind, the spots and dry edges, the water beads as a normal map, and the moon through the leaves. **Waits for the user's look at the clips.**
+
+- **Assumed (t10, 28 Dec): the quantizing.** The three models go into experiments/assets/47/ through tools/blender/47-tiger/quantize.mjs (glTF's KHR_mesh_quantization: normals, tangents, UVs, skin weights and morph offsets to 16 bits, positions as they were; a constant animation channel to one key; rotations to 16 bits). The leaves' normals are stored at half length, since a curling leaf turns its normal by up to 2 (three normalizes them; a strict glTF validator would complain). Every value read back is within 2.1e-5. quantize_stills.mjs draws the tiger and a leaf from both files at 960x540: the tiger differs by more than 4 levels on 273 of 518,400 pixels (single pixels on the outline and the stripes' edges), the leaf on 35. Nothing shows without the difference multiplied by 16. The stills are on the clips branch.
+- **Assumed: the variants share the sheet.** 18 front islands fit where 6 were (the texture budget allows 2048 px), so a front leaf gets 192 to 322 of the sheet's pixels along its length, where it had 323 to 486 (leaf_texels.mjs). At the frame's 0.5, 2 of the front two layers' 21 leaves now cover more pixels than their island has: 0.91 at the least, a round leaf 211 px long.
+- **Assumed:** the growl starts on the first beat that the crossing tiger's head is in the frame (on the drop's beat 0 it is outside). It plays on every crossing.
+- **Assumed:** shake_off plays at the crossing's stop once the rain has stopped (over 0.15, then under 0.02), with the head left to the look. The feet may slide a little in its quarter-beat ease.
+- **Assumed:** a leaf's keys are push (its spring), gust (a lagged bell), curl (0.35 of the gust) and droop (0.4 of the rain). The vines' weights scale with the gust over the knob's top. The owl's lids follow the most open of 47's eye pairs, and 47's eye cards stay. The drop sheet replaces the code-built drips. The mist is two loops, low.
+- **Assumed:** the moon through a leaf is the moon from behind at leaves.json's 0.15, Lambert, after its shadow (one line in three's light loop).
+
+**The clips** (tools/tiger-strip-47.mjs --clips: one song played on both pages from the start, 120 bpm, seed 1, 960x540, 30 frames a second, 8 beats round each shot; the code-built jungle and the Blender one. The strip: [strip.jpg](https://github.com/borboss366/cellular-viz/blob/mac/tiger-stage4-clips/clips/stage4/strip.jpg?raw=true)):
+
+| Shot | What it shows | Code-built | Blender-made |
+|---|---|---|---|
+| verse | the verse: the flank in the middle of the frame (prowl) | [code](https://github.com/borboss366/cellular-viz/blob/mac/tiger-stage4-clips/clips/stage4/verse-code.mp4?raw=true) | [Blender](https://github.com/borboss366/cellular-viz/blob/mac/tiger-stage4-clips/clips/stage4/verse-glb.mp4?raw=true) |
+| build | the build at its height, before the drop | [code](https://github.com/borboss366/cellular-viz/blob/mac/tiger-stage4-clips/clips/stage4/build-code.mp4?raw=true) | [Blender](https://github.com/borboss366/cellular-viz/blob/mac/tiger-stage4-clips/clips/stage4/build-glb.mp4?raw=true) |
+| drop | the drop's first bar: the crossing's growl, on the first beat its head is in the frame | [code](https://github.com/borboss366/cellular-viz/blob/mac/tiger-stage4-clips/clips/stage4/drop-code.mp4?raw=true) | [Blender](https://github.com/borboss366/cellular-viz/blob/mac/tiger-stage4-clips/clips/stage4/drop-glb.mp4?raw=true) |
+| look | the stop: the head to the room | [code](https://github.com/borboss366/cellular-viz/blob/mac/tiger-stage4-clips/clips/stage4/look-code.mp4?raw=true) | [Blender](https://github.com/borboss366/cellular-viz/blob/mac/tiger-stage4-clips/clips/stage4/look-glb.mp4?raw=true) |
+| shake | the stop after the rain stopped: shake_off (the code-built tiger stands) | [code](https://github.com/borboss366/cellular-viz/blob/mac/tiger-stage4-clips/clips/stage4/shake-code.mp4?raw=true) | [Blender](https://github.com/borboss366/cellular-viz/blob/mac/tiger-stage4-clips/clips/stage4/shake-glb.mp4?raw=true) |
+| nobeat | no beat: the music's own onsets push | [code](https://github.com/borboss366/cellular-viz/blob/mac/tiger-stage4-clips/clips/stage4/nobeat-code.mp4?raw=true) | [Blender](https://github.com/borboss366/cellular-viz/blob/mac/tiger-stage4-clips/clips/stage4/nobeat-glb.mp4?raw=true) |
+| density0 | density 0 | [code](https://github.com/borboss366/cellular-viz/blob/mac/tiger-stage4-clips/clips/stage4/density0-code.mp4?raw=true) | [Blender](https://github.com/borboss366/cellular-viz/blob/mac/tiger-stage4-clips/clips/stage4/density0-glb.mp4?raw=true) |
+| density1 | density 1 | [code](https://github.com/borboss366/cellular-viz/blob/mac/tiger-stage4-clips/clips/stage4/density1-code.mp4?raw=true) | [Blender](https://github.com/borboss366/cellular-viz/blob/mac/tiger-stage4-clips/clips/stage4/density1-glb.mp4?raw=true) |
+| wind0 | wind 0 | [code](https://github.com/borboss366/cellular-viz/blob/mac/tiger-stage4-clips/clips/stage4/wind0-code.mp4?raw=true) | [Blender](https://github.com/borboss366/cellular-viz/blob/mac/tiger-stage4-clips/clips/stage4/wind0-glb.mp4?raw=true) |
+| wind1 | wind 1 | [code](https://github.com/borboss366/cellular-viz/blob/mac/tiger-stage4-clips/clips/stage4/wind1-code.mp4?raw=true) | [Blender](https://github.com/borboss366/cellular-viz/blob/mac/tiger-stage4-clips/clips/stage4/wind1-glb.mp4?raw=true) |
+
+**The badger's table** for this stage (the last column is the user's):
+
+| Part | Blender tools used | Left out, and why | Seen at 960x540 from across a room? |
+|---|---|---|---|
+| The tiger in the scene | stage 3's actions mixed by three's AnimationMixer on 47's gait | the belly lag, the whiskers, the wet eyes and the gums (#682, not this stretch) | |
+| Leaves | cloth keys, three variants a kind, spots and dry edges in the paint, beads baked to a normal map | the frog and the cat (#682) | |
+| Trunks, vines, ground, owl | the vines' cloth bake as seven keys, played by the gust | the second backdrop (#682) | |
+| Water, mist, breath | stage 3's sheets drawn as cards | | |
+
+**Their numbers** (28 Dec):
+
+| | Measured | The budget |
+|---|---|---|
+| The scene's files (scene_size.mjs, as the test set counts: experiments/assets/47/ and tools/blender/47-tiger/ in git) | 11,916,379 bytes; tiger.glb 3,478,728 (4,437,808 before quantizing), leaves.glb 3,211,432 (4,126,132), jungle.glb 2,855,268 (3,772,804) | 12,000,000; 6,000,000 a file |
+| Triangles drawn at the most (the jungle's counts) | 272,394 | 300,000 |
+| The load (47-tiger-leaves-check.mjs --jungle: its six stills, each a fresh page on this Mac) | 672 to 717 ms; the longest task 22.8 to 24.9 ms | 1,000 ms; 50 ms |
+
 ## His rulings
 
 - 24 Dec, the plan: build; the look loop's first round on the tiger's outline (ears in profile, a longer and heavier head, a flatter front face, a softer tail tip, a wrist flick).
