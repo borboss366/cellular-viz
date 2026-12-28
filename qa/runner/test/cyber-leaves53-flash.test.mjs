@@ -21,9 +21,13 @@ import { WORKER } from '../../flash-worker.mjs';
 
 const hasChrome = fs.existsSync(DEFAULT_CHROME), on = process.env.CL53_FLASH === '1';
 const W = 2560, H = 1440;
-const cs = fs.readFileSync(new URL('../../check-shared.mjs', import.meta.url), 'utf8');
-// the tap's source as check-shared.mjs has it (a template literal there: evaluated to the same string)
-const FLASH = eval(cs.slice(cs.indexOf('const FLASH = `') + 14, cs.indexOf('})();`;', cs.indexOf('const FLASH = `')) + 5) + '`');
+// the tap's source as check-shared.mjs has it (a template literal there: evaluated to the same string); read only when
+// the test runs, so an edit there never breaks the suite's import
+function flashTap() {
+  const cs = fs.readFileSync(new URL('../../check-shared.mjs', import.meta.url), 'utf8'), i = cs.indexOf('const FLASH = `'), j = i < 0 ? -1 : cs.indexOf('})();`;', i);
+  assert.ok(i >= 0 && j > i, 'qa/check-shared.mjs still has its FLASH tap as a template literal (const FLASH = `...})();`;)');
+  return eval(cs.slice(i + 14, j + 5) + '`');
+}
 
 const PAGE = `window.__qaShared = { all: [] };
 window.__setup = async (W, H) => {
@@ -42,7 +46,7 @@ window.__D = { t: 0, beats: 0, step(o) {
   if (o.tap && window.__qaShared.tap) window.__qaShared.tap(this.t * 1000);
   return S.qa.metrics.glitchNow; } };`;
 
-async function measure(C, base, { frames, song = false, c = {} }) {
+async function measure(C, base, FLASH, { frames, song = false, c = {} }) {
   const p = await C.openPage({ url: `${base}/53-cyber-leaves.mjs`, width: W, height: H, init: PAGE });
   try {
     await p.evaluate(`window.__setup(${W}, ${H})`);
@@ -63,9 +67,9 @@ async function measure(C, base, { frames, song = false, c = {} }) {
 test('53: the flash rows on stepped frames, the fall, Neon 0 and 1, and the drop', { skip: !on ? 'set CL53_FLASH=1 (about a minute)' : !hasChrome && `no Chrome at ${DEFAULT_CHROME}`, timeout: 40 * 60e3 }, async t => {
   let srv = null, C = null;
   try {
-    srv = await serveExperiments({ port: 0 }); C = await launchChrome({ prefix: 'cl53-flash-', name: 'cl53-flash' });
+    const FLASH = flashTap(); srv = await serveExperiments({ port: 0 }); C = await launchChrome({ prefix: 'cl53-flash-', name: 'cl53-flash' });
     for (const [name, o] of [['the normal fall', { frames: 1200 }], ['Neon 0', { frames: 1200, c: { light: 0 } }], ['Neon 1', { frames: 1200, c: { light: 1 } }], ['the drop', { frames: 2400, song: true }]]) {
-      const r = await measure(C, srv.base, o), wf = r.worst.flash, wr = r.worst.red;
+      const r = await measure(C, srv.base, FLASH, o), wf = r.worst.flash, wr = r.worst.red;
       // the worker's t: seconds from flashStart (the analysed part); the glitch's: page seconds less the 10 s warm
       t.diagnostic(`${name}: general flash notice ${r.flashFail} of ${r.frames} frames, worst window ${(100 * wf.v).toFixed(1)} % at ${wf.t.toFixed(1)} s of the analysed part, at ${wf.at}; red ${r.redFail} frames (worst ${(100 * wr.v).toFixed(1)} %); comfort rows ${r.meanFail + r.winFail + r.riseFail + r.whiteFail} frames; skipped ${r.skipped}` +
         (r.glitch.length ? `; the glitch from ${(r.glitch[0] - 10).toFixed(2)} to ${(r.glitch.at(-1) - 10).toFixed(2)} s` : ''));
