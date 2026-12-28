@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { PRUNE_DAYS, pruneConfig, notDue, parseSummary, nightlyPrune, pruner, statusLine, nightMarker, lockOrFull } from '../prune.mjs';
+import { PRUNE_DAYS, PRUNE_CAP_MB, pruneConfig, notDue, parseSummary, pruneLog, nightlyPrune, pruner, statusLine, nightMarker, lockOrFull } from '../prune.mjs';
 import { guardFor, blockedBy } from '../self-update.mjs';
 import { shutdown, stopChild } from '../stop-child.mjs';
 
@@ -25,18 +25,27 @@ function deps({ guards = [], lockOk = true, result = OK } = {}) {
       cfg: pruneConfig({}), memo: {},
       guard: () => { calls.push('guard'); return guards.length ? guards.shift() : null; },
       lock: () => { calls.push('lock'); return lockOk; }, unlock: () => calls.push('unlock'),
-      prune: async days => { calls.push(`prune ${days}`); return result; },
+      prune: async (days, capMb) => { calls.push(`prune ${days} ${capMb}`); return result; },
     },
   };
 }
 
 test('prune: the day count is 3, the user\'s word; the env cannot change it; quiet hours 3 to 7 UTC by default', () => {
   assert.equal(PRUNE_DAYS, 3);
-  assert.deepEqual(pruneConfig({}), { enabled: true, hour: 3, until: 7, days: 3 });
+  assert.deepEqual(pruneConfig({}), { enabled: true, hour: 3, until: 7, days: 3, capMb: 8000 });
   assert.equal(pruneConfig({ RUNNER_PRUNE_DAYS: '30' }).days, 3);
   assert.equal(pruneConfig({ RUNNER_PRUNE: '0' }).enabled, false);
-  assert.deepEqual(pruneConfig({ RUNNER_PRUNE_HOUR: '22' }), { enabled: true, hour: 22, until: 24, days: 3 });
+  assert.deepEqual(pruneConfig({ RUNNER_PRUNE_HOUR: '22' }), { enabled: true, hour: 22, until: 24, days: 3, capMb: 8000 });
   assert.equal(pruneConfig({ RUNNER_PRUNE_HOUR: 'x', RUNNER_PRUNE_UNTIL: '2' }).until, 7, 'bad values fall back');
+});
+
+test('prune: the size cap is 8000 MB by default; RUNNER_PRUNE_CAP_MB sets it, bounded to 100..1000000', () => {
+  assert.equal(PRUNE_CAP_MB, 8000);
+  assert.equal(pruneConfig({ RUNNER_PRUNE_CAP_MB: '12000' }).capMb, 12000);
+  for (const bad of ['x', '', '-5', '0', '99', '1000001', '100GB', '100_000', '12000.5', '1e4']) assert.equal(pruneConfig({ RUNNER_PRUNE_CAP_MB: bad }).capMb, 8000, `bad value ${JSON.stringify(bad)} falls back`);
+  assert.equal(pruneConfig({ RUNNER_PRUNE_CAP_MB: '100' }).capMb, 100);
+  assert.equal(pruneConfig({ RUNNER_PRUNE_CAP_MB: ' 9000 ' }).capMb, 9000, 'spaces around the digits are fine');
+  assert.equal(pruneConfig({ RUNNER_PRUNE_HOUR: '4am' }).hour, 3, 'the hours read digits only too');
 });
 
 test('prune: due only inside the quiet hours, and once a UTC night', () => {
@@ -55,7 +64,7 @@ test('prune: idle and due → one prune of 3 days under the GPU lock; then not a
   const now = at('2026-12-26T03:05:00Z');
   const r = await nightlyPrune({ ...d, now });
   assert.deepEqual(r, { did: 'pruned', runs: 4, mb: 12, kept: 2 });
-  assert.deepEqual(calls, ['guard', 'lock', 'guard', 'prune 3', 'unlock']);
+  assert.deepEqual(calls, ['guard', 'lock', 'guard', 'prune 3 8000', 'unlock']);
   assert.equal(d.memo.day, '2026-12-26');
   calls.length = 0;
   assert.equal((await nightlyPrune({ ...d, now: at('2026-12-26T04:30:00Z') })).did, 'not-due');
@@ -109,6 +118,24 @@ test('prune: the guard is the self-update\'s: a build running or waiting at the 
 test('prune: parses prune-runs.sh\'s summary; a listing (no --delete) is not a prune', () => {
   assert.deepEqual(parseSummary(OK.out), { runs: 4, mb: 12, kept: 2 });
   assert.equal(parseSummary("prune-runs: 4 run(s) older than 3 days (12 MB) would delete (run again with --delete); each scene's newest run kept (2)"), null);
+  // the form with --cap-mb (#692), under the cap and still over it; its listing is not a prune either
+  const cap = "prune-runs: 9 run(s) (5100 MB) deleted: 4 older than 3 days (1200 MB), 5 over the cap of 8000 MB (3900 MB); 7990 MB left; each scene's newest run kept (20)";
+  assert.deepEqual(parseSummary(`deleted  a/runs/x  1 KB\n${cap}\n`), { runs: 9, mb: 5100, kept: 20, ageRuns: 4, ageMb: 1200, capRuns: 5, cap: 8000, capDeletedMb: 3900, leftMb: 7990, over: false });
+  const over = "prune-runs: 2 run(s) (10 MB) deleted: 0 older than 3 days (0 MB), 2 over the cap of 8000 MB (10 MB); 9100 MB left, over the cap; each scene's newest run kept (20)";
+  assert.deepEqual(parseSummary(over), { runs: 2, mb: 10, kept: 20, ageRuns: 0, ageMb: 0, capRuns: 2, cap: 8000, capDeletedMb: 10, leftMb: 9100, over: true });
+  assert.equal(parseSummary(cap.replace(') deleted:', ') would delete (run again with --delete):')), null);
+});
+
+test('prune: the log says how many went for age and for the cap, with the MB, and a second line when still over', () => {
+  const cfg = pruneConfig({});
+  assert.deepEqual(pruneLog(parseSummary(OK.out), cfg), ["prune: deleted 4 run(s), 12 MB, older than 3 days; each scene's newest kept (2)"], 'the old form as before');
+  const r = { runs: 2, mb: 10, kept: 20, ageRuns: 0, ageMb: 0, capRuns: 2, cap: 8000, capDeletedMb: 10, leftMb: 9100, over: true };
+  assert.deepEqual(pruneLog(r, cfg), [
+    "prune: deleted 2 run(s), 10 MB: 0 older than 3 days (0 MB), 2 oldest for the cap of 8000 MB (10 MB); 9100 MB left; each scene's newest kept (20)",
+    'prune: still over the cap: 9100 MB left, the cap is 8000 MB; only each scene\'s newest run (20) is left, and those are never deleted',
+  ]);
+  assert.equal(pruneLog({ ...r, over: false }, cfg).length, 1);
+  assert.equal(statusLine({ did: 'pruned', at: 'x', runs: 2, mb: 10, leftMb: 9100, over: true }, { ago: () => '5h ago' }), '  prune: pruned 5h ago (2 run(s), 10 MB; 9100 MB left, over the cap)');
 });
 
 test('prune: through the real qa/prune-runs.sh on a made QA tree: 3 days, the newest of each scene kept', async t => {
@@ -119,13 +146,14 @@ test('prune: through the real qa/prune-runs.sh on a made QA tree: 3 days, the ne
   const old = mk('02-lenia', '2026-12-20-0300-a'), edge = mk('02-lenia', '2026-12-23-0300-b'), newest = mk('02-lenia', '2026-12-25-0300-c');
   const lone = mk('09-riemann', '2026-12-01-0300-only');
   const { d } = deps();
-  d.prune = async days => {
-    const p = spawnSync('sh', [path.join(REPO, 'qa/prune-runs.sh'), '--qa-home', qa, '--days', String(days), '--delete', '--today', '2026-12-26'], { encoding: 'utf8' });
+  d.prune = async (days, capMb) => {
+    const p = spawnSync('sh', [path.join(REPO, 'qa/prune-runs.sh'), '--qa-home', qa, '--days', String(days), '--cap-mb', String(capMb), '--delete', '--today', '2026-12-26'], { encoding: 'utf8' });
     return { code: p.status, out: p.stdout, err: p.stderr };   // the shape of the runner's run()
   };
   const r = await nightlyPrune({ ...d, now: at('2026-12-26T03:05:00Z') });
   assert.equal(r.did, 'pruned');
   assert.equal(r.runs, 1);
+  assert.deepEqual([r.ageRuns, r.capRuns, r.over], [1, 0, false], 'a tiny tree is far under the 8000 MB cap');
   assert.equal(fs.existsSync(old), false, 'older than 3 days: gone');
   assert.equal(fs.existsSync(edge), true, 'exactly 3 days: kept');
   assert.equal(fs.existsSync(newest), true);
@@ -168,7 +196,7 @@ function runnerLike(file, over = {}) {
     cfg: pruneConfig({}), state, status, log: l => logs.push(l),
     save: () => fs.writeFileSync(file, JSON.stringify(state)),
     guard: () => null, lock: () => { calls.push('lock'); return true; }, unlock: () => calls.push('unlock'),
-    prune: async days => { calls.push(`prune ${days}`); return OK; }, ...over,
+    prune: async (days, capMb) => { calls.push(`prune ${days} ${capMb}`); return OK; }, ...over,
   });
   return { state, status, calls, logs, tick };
 }
@@ -179,6 +207,7 @@ test('prune wiring: state.prune is kept over a restart; a restarted runner does 
   const a = runnerLike(file);
   assert.equal((await a.tick(at('2026-12-26T03:05:00Z'))).did, 'pruned');
   assert.deepEqual(a.logs.slice(-1), ["prune: deleted 4 run(s), 12 MB, older than 3 days; each scene's newest kept (2)"]);
+  assert.match(a.logs.join('\n'), /deleting run folders older than 3 days, then the oldest while all of them are over 8000 MB/);
   const kept = JSON.parse(fs.readFileSync(file, 'utf8')).prune;
   assert.equal(kept.day, '2026-12-26'); assert.equal(kept.did, 'pruned'); assert.equal(kept.runs, 4); assert.equal(kept.mb, 12);
   const b = runnerLike(file);
@@ -186,6 +215,27 @@ test('prune wiring: state.prune is kept over a restart; a restarted runner does 
   assert.equal((await b.tick(at('2026-12-26T03:40:00Z'))).did, 'not-due');
   assert.deepEqual(b.calls, []);
   assert.equal((await b.tick(at('2026-12-27T03:05:00Z'))).did, 'pruned', 'the next night again');
+});
+
+test('prune wiring: a tick with the cap\'s summary keeps leftMb and over in state.json and the status, and logs the over-cap line', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prune-state-')), file = path.join(dir, 'state.json');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const out = "deleted  a/runs/x  10240 KB\nprune-runs: still over the cap: 9100 MB left, the cap is 8000 MB; what is left is each scene's newest run (20), never deleted\n"
+    + "prune-runs: 2 run(s) (10 MB) deleted: 0 older than 3 days (0 MB), 2 over the cap of 8000 MB (10 MB); 9100 MB left, over the cap; each scene's newest run kept (20)\n";
+  const a = runnerLike(file, { prune: async () => ({ code: 0, out, err: '' }) });
+  assert.equal((await a.tick(at('2026-12-26T03:05:00Z'))).did, 'pruned');
+  const onDisk = JSON.parse(fs.readFileSync(file, 'utf8')).prune;
+  assert.deepEqual([onDisk.runs, onDisk.mb, onDisk.leftMb, onDisk.over], [2, 10, 9100, true]);
+  assert.deepEqual([a.status.prune.leftMb, a.status.prune.over], [9100, true]);
+  assert.equal(statusLine(a.status.prune, { ago: () => '1m ago' }), '  prune: pruned 1m ago (2 run(s), 10 MB; 9100 MB left, over the cap)');
+  assert.deepEqual(a.logs.slice(-2), [
+    "prune: deleted 2 run(s), 10 MB: 0 older than 3 days (0 MB), 2 oldest for the cap of 8000 MB (10 MB); 9100 MB left; each scene's newest kept (20)",
+    "prune: still over the cap: 9100 MB left, the cap is 8000 MB; only each scene's newest run (20) is left, and those are never deleted",
+  ]);
+  // the next night under the cap: over goes back to false, not left from the night before
+  const b = runnerLike(file, { prune: async () => ({ code: 0, out: out.replace(', over the cap;', ';').replace('9100 MB left;', '7000 MB left;').replace('9100 MB left,', '7000 MB left,'), err: '' }) });
+  await b.tick(at('2026-12-27T03:05:00Z'));
+  assert.deepEqual([b.state.prune.leftMb, b.state.prune.over], [7000, false]);
 });
 
 test('prune wiring: a stop in the middle of the delete keeps the night "started" on disk; the restarted runner does not prune again', async t => {
@@ -219,7 +269,7 @@ test('prune wiring: with no marker, a save that fails (a full disk) marks nothin
     cfg: pruneConfig({}), state: a.state, status: a.status, log: l => a.logs.push(l),
     save: () => { if (full) { const e = new Error('ENOSPC: no space left on device, write'); e.code = 'ENOSPC'; throw e; } real(file, JSON.stringify(a.state)); },
     guard: () => null, lock: () => { a.calls.push('lock'); return true; }, unlock: () => a.calls.push('unlock'),
-    prune: async days => { a.calls.push(`prune ${days}`); return OK; },
+    prune: async (days, capMb) => { a.calls.push(`prune ${days} ${capMb}`); return OK; },
   });
   const r = await tick(at('2026-12-26T03:05:00Z'));
   assert.equal(r.did, 'error');
@@ -246,14 +296,14 @@ test('prune on a full disk: state.json cannot be saved, the marker holds the nig
       cfg: pruneConfig({}), state, status: {}, markerFile, log: l => logs.push(l),
       save: () => (full() ? enospc() : fs.writeFileSync(file, JSON.stringify(state))),
       guard: () => null, lock: () => { calls.push('lock'); return true; }, unlock: () => calls.push('unlock'),
-      prune: async days => { calls.push(`prune ${days}`); return OK; },
+      prune: async (days, capMb) => { calls.push(`prune ${days} ${capMb}`); return OK; },
     }) };
   };
   const calls = [], logs = [];
   const a = make(() => true, calls, logs);   // the marker was made at start (an empty file, mtime 0: no night yet)
   assert.equal(fs.statSync(markerFile).mtimeMs, 0);
   assert.equal((await a.tick(at('2026-12-26T03:05:00Z'))).did, 'pruned', 'it prunes although nothing can be saved');
-  assert.deepEqual(calls, ['lock', 'prune 3', 'unlock']);
+  assert.deepEqual(calls, ['lock', 'prune 3 8000', 'unlock']);
   assert.match(logs.join('\n'), /could not save the state \(ENOSPC\); the marker holds tonight, pruning to free space/);
   assert.equal(nightMarker(markerFile).day(), '2026-12-26', 'the marker\'s mtime holds the night');
   assert.equal(fs.existsSync(file), false, 'state.json was never written');
@@ -319,8 +369,9 @@ test('prune wiring: runner.mjs uses it, the delete is the runner\'s child, and s
   assert.match(src, /stopping: \(\) => stopping/);
   assert.match(src, /markerFile: path\.join\(CFG\.state, 'prune-night'\)/);
   assert.match(src, /lock: lockOrFull\(\(\) => gpuTryLock\('runner prune'\), \{ lockFile: GPU\.lock, log \}\)/);
-  const call = src.match(/^ {2}prune: days => run\('env', \[\.\.\.\(fs\.existsSync\('\/dev\/shm'\) \? \['TMPDIR=\/dev\/shm'\] : \[\]\), 'sh', path\.join\(RUNNER_HOME, 'qa', 'prune-runs\.sh'\)[^\n]*$/m);
+  const call = src.match(/^ {2}prune: \(days, capMb\) => run\('env', \[\.\.\.\(fs\.existsSync\('\/dev\/shm'\) \? \['TMPDIR=\/dev\/shm'\] : \[\]\), 'sh', path\.join\(RUNNER_HOME, 'qa', 'prune-runs\.sh'\)[^\n]*$/m);
   assert.ok(call, 'the prune\'s run() call is where this test looks for it');
+  assert.match(call[0], /'--days', String\(days\), '--cap-mb', String\(capMb\), '--delete'/, 'the cap goes to prune-runs.sh');
   assert.doesNotMatch(call[0], /quiet/, 'a quiet run is not the child stop() ends');
   assert.match(src, /await maybeSelfUpdate\(\);\n  await maybePrune\(\);/);
   const at0 = src.indexOf('async function stop(');
