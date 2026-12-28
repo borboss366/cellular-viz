@@ -1,8 +1,9 @@
 // The pages the box's tests read (docs/TEAMS.md "A docs-only pull request", #659 review 2): a docs-only pull
 // request skips the box unless it touches one of them, so that list must name every repo .md file a test here
 // reads, and nothing else. The user's ruling on #669 (after review 3): a manifest, not a parser. Every module
-// in qa/runner/test/ whose text contains ".md" (a plain text search, comments included) has an entry here:
-// the pages it reads, or 'sample text: <reason>'. Whoever adds a test that reads a page, or mentions one, adds
+// under qa/runner/test/, subfolders such as fixtures/ included (keyed by the path from there), whose text
+// contains ".md" (a plain text search, comments included) has an entry here: the pages it reads, or
+// 'sample text: <reason>'. Whoever adds a test that reads a page, or mentions one, adds
 // or updates its entry. This fails on a module that mentions .md with no entry, on an entry whose module does
 // not mention .md (or is gone), on an entry's page the module no longer names, and when the pages here differ
 // from TEAMS.md's list or a listed page is not in the repo.
@@ -26,6 +27,8 @@ export const MANIFEST = {
   'beat-relay.test.mjs': 'sample text: its brief named in a comment',
   'beat06.test.mjs': 'sample text: its brief named in a comment',
   'beatd-audio.test.mjs': 'sample text: its brief named in a comment',
+  'fixtures/clock-tracker-501cfe1.cjs': 'sample text: a frozen copy of the tracker; its brief named in a comment',
+  'fixtures/clock-tracker-b1fe5f0.cjs': 'sample text: a frozen copy of the tracker; its brief named in a comment',
   'beatd.test.mjs': ['docs/BEAT_RELAY_PROTOCOL.md'],
   'bleed24-proof.test.mjs': 'sample text: its brief named in a comment',
   'bleed24.test.mjs': 'sample text: its brief named in a comment',
@@ -137,7 +140,10 @@ function trackedFiles(repo) {
 /** -> problems, each one line saying what to do. `tracked`: the repo's files, repo-relative. */
 export function checkList({ testDir, manifest, listed, tracked }) {
   const problems = [], here = 'qa/runner/test/docs-list.test.mjs MANIFEST';
-  const modules = fs.readdirSync(testDir).filter(n => MODULE.test(n)).sort();
+  // Every module under the folder, subfolders such as fixtures/ included (#669 round 4): a helper there that a
+  // test imports may read a page too. Entries are keyed by the path from qa/runner/test/.
+  const modules = fs.readdirSync(testDir, { recursive: true }).map(n => n.split(path.sep).join('/'))
+    .filter(n => MODULE.test(n) && !n.split('/').includes('node_modules')).sort();
   for (const name of modules) {
     const text = fs.readFileSync(path.join(testDir, name), 'utf8');
     if (text.includes('.md') && !Object.hasOwn(manifest, name))
@@ -183,6 +189,8 @@ test('docs-list: each way the manifest and the list can disagree fails, one line
     w('plain.test.mjs', 'no pages here\n');                                       // entry, but no .md
     w('notes.test.mjs', '// see docs/X.md\n');
     w('helper.mjs', "export const P = 'docs/D.md';\n");                           // not only *.test.mjs
+    fs.mkdirSync(path.join(dir, 'fixtures'));
+    w('fixtures/reader.mjs', "export const read = () => fs.readFileSync(path.join(REPO, 'docs', 'F.md'));\n");   // a subfolder
     const manifest = {
       'reads.test.mjs': ['docs/A.md', 'docs/B.md', 'docs/E.md'],                  // E.md: no longer named
       'plain.test.mjs': 'sample text: none',
@@ -192,6 +200,7 @@ test('docs-list: each way the manifest and the list can disagree fails, one line
     const tracked = new Set(['docs/A.md', 'docs/E.md', 'docs/Z.md']);
     const here = 'qa/runner/test/docs-list.test.mjs MANIFEST';
     assert.deepEqual(checkList({ testDir: dir, manifest, listed: ['docs/A.md', 'docs/E.md', 'docs/Z.md', 'docs/GONE.md'], tracked }), [
+      `fixtures/reader.mjs mentions .md but has no entry in ${here}: add its pages, or 'sample text: <reason>'`,
       `helper.mjs mentions .md but has no entry in ${here}: add its pages, or 'sample text: <reason>'`,
       `new.test.mjs mentions .md but has no entry in ${here}: add its pages, or 'sample text: <reason>'`,
       `${here}: reads.test.mjs no longer names docs/E.md: fix its entry`,
