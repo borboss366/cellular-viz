@@ -429,6 +429,27 @@ export async function clickChecks(open, links, other, poke) {
     n.dispatchEvent(new Event('change', { bubbles: true }));
     const all = await __w(async () => (await __state()).visuals.find(v => v.name === 'Garden test').refs[0].note === 'first and more' && !Object.keys(localStorage).some(x => x.startsWith('ideas-note:')));
     return { ok: !!saved && kept === 'first and more' && !!all, line: 'kept after the first save ' + JSON.stringify(kept) + ', then saved and cleared ' + !!all };`);
+  // review #675 round 2: a section a poll skipped (it had the focus) is drawn once the focus leaves it
+  await check(P, 'a tool box with the focus is left alone by a poll', `
+    document.getElementById('t-blender').focus();
+    return { ok: document.activeElement.id === 't-blender', line: 'focus on a tool' };`);
+  poke('Garden test', v => { v.used.push('blender'); v.log.push({ who: 'builder', text: 'Blender used.', at: '' }); });
+  await check(P, '… and drawn once the focus leaves it: the tool the builder used is marked', `
+    const polled = await __w(() => document.querySelector('#log li')?.textContent.includes('Blender used.'), 12000);
+    const before = !!document.getElementById('t-blender').closest('label').querySelector('.tag');
+    document.getElementById('msg').focus();
+    const tag = await __w(() => document.getElementById('t-blender').closest('label').querySelector('.tag'), 2000);
+    return { ok: !!polled && !before && !!tag, line: 'polled ' + !!polled + ', marked while focused ' + before + ', marked after ' + !!tag };`);
+  await check(P, 'a reference box with the focus is left alone by a poll', `
+    document.querySelector('[data-note]').focus();
+    return { ok: !!document.activeElement.dataset.note, line: 'focus on a note' };`);
+  poke('Garden test', (v, dir) => { const f = L.newFileName('ref', 'png'); fs.writeFileSync(path.join(dir, 'refs', f), makePng(40, 30, [90, 200, 90])); v.refs.push({ file: f, kind: 'image', note: 'from the builder', at: '' }); v.log.push({ who: 'builder', text: 'A new reference.', at: '' }); });
+  await check(P, '… and drawn once the focus leaves it: the new reference shows', `
+    const polled = await __w(() => document.querySelector('#log li')?.textContent.includes('A new reference.'), 12000);
+    const before = document.querySelectorAll('#refs .ref').length;
+    document.getElementById('msg').focus();
+    const two = await __w(() => document.querySelectorAll('#refs .ref').length === 2, 2000);
+    return { ok: !!polled && before === 1 && !!two, line: 'polled ' + !!polled + ', while focused ' + before + ', after ' + document.querySelectorAll('#refs .ref').length };`);
   await P.close();
 
   // from a page on another site, in a browser with no cookie yet: the key link, then a plain link; both open the page

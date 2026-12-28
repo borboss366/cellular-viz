@@ -109,8 +109,14 @@ const thumbs = () => {
   if (!m.video && !m.stills.length) { $('thumbs').innerHTML = ''; return; }
   $('thumbs').innerHTML = (m.video ? `<button type="button" data-s="video" aria-pressed="${show === 'video'}">${m.stills[0] ? `<img src="${esc(file(v, 'media', m.stills[0]))}" alt="">` : ''}<span>Video</span></button>` : '') + m.stills.map((s, n) => `<button type="button" data-s="${n}" aria-pressed="${show === n}" aria-label="Still ${n + 1}"><img src="${esc(file(v, 'media', s))}" alt=""></button>`).join('');
 };
+// what each section that keeps the focus was last drawn from: a poll that had to skip one (its focus) leaves it
+// different, and it is drawn once the focus leaves it (review #675 round 2)
+const drawn = { refs: null, tools: null };
+const toolsKey = v => JSON.stringify([v.tools, v.used]);
+const drawTools = () => { const v = it(); $('toolsBox').innerHTML = toolsHtml(v); drawn.tools = toolsKey(v); };
 const refs = () => {
   const v = it(), mine = S.role === 'friend';
+  drawn.refs = JSON.stringify(v.refs);
   $('refs').innerHTML = v.refs.map((r, n) => {
     const src = esc(file(v, 'refs', r.file));
     const media = r.kind === 'video' ? `<video src="${src}" controls muted playsinline preload="metadata"></video>` : `<img src="${src}" alt="Reference ${n + 1}">`;
@@ -152,6 +158,7 @@ ${sayBox(v)}
 <section id="toolsBox">${toolsHtml(v)}</section>
 <section id="factsBox">${factsHtml(v)}</section></div>`;
   const m = $('msg'); if (m) m.value = draft.get();
+  drawn.tools = toolsKey(v);
   stage(); refs(); log();
 };
 
@@ -180,9 +187,9 @@ function patch(old, v) {
   const shownMedia = show === 'video' ? old.media?.video : old.media?.stills?.[show], nowMedia = show === 'video' ? v.media?.video : v.media?.stills?.[show];
   if (shownMedia !== nowMedia || !shownMedia) stage();
   else if (JSON.stringify(old.media) !== JSON.stringify(v.media)) thumbs();
-  if (JSON.stringify(old.refs) !== JSON.stringify(v.refs) && !$('refs').contains(document.activeElement)) refs();
+  if (drawn.refs !== JSON.stringify(v.refs) && !$('refs').contains(document.activeElement)) refs();
   log();
-  if (JSON.stringify([old.tools, old.used]) !== JSON.stringify([v.tools, v.used]) && !$('toolsBox').contains(document.activeElement)) $('toolsBox').innerHTML = toolsHtml(v);
+  if (drawn.tools !== toolsKey(v) && !$('toolsBox').contains(document.activeElement)) drawTools();
   $('factsBox').innerHTML = factsHtml(v);
   liveLink();
 }
@@ -279,6 +286,13 @@ document.addEventListener('change', async e => {
     try { put(await api(`/api/visuals/${encodeURIComponent(id)}/refs/${encodeURIComponent(f)}/note`, { note: sent })); if ((noteDraft.get(id, f) ?? sent) === sent) noteDraft.set(id, f, null); say('Saved.'); }
     catch (err) { say(err.message); }   // the text stays in the box, and in this browser
   }
+});
+// the focus leaves a section a poll skipped: draw it now from what the page has
+document.addEventListener('focusout', e => {
+  const v = it(), to = e.relatedTarget;
+  if (!v || !$('refs')) return;
+  if ($('refs').contains(e.target) && !$('refs').contains(to) && drawn.refs !== JSON.stringify(v.refs)) refs();
+  if ($('toolsBox').contains(e.target) && !$('toolsBox').contains(to) && drawn.tools !== toolsKey(v)) drawTools();
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'msg') draft.set(e.target.value);
