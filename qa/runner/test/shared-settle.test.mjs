@@ -5,9 +5,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SETTLE, settlePoll, under } from '../shared-settle.mjs';
 
-// each reading [msgs, lastErrMs] polled once; the poll's answers
-function polls(readings, o = { limitMs: SETTLE.limitMs, need: SETTLE.need }) {
-  delete globalThis.__settle;
+// each reading [msgs, lastErrMs] polled once; the poll's answers (keep: the state of an earlier call stays)
+function polls(readings, o = { limitMs: SETTLE.limitMs, need: SETTLE.need }, keep = false) {
+  if (!keep) delete globalThis.__settle;
   try {
     return readings.map(([msgs, lastErrMs]) => { globalThis.__qa = { sharedClock: { msgs, lastErrMs } }; return settlePoll(o); });
   } finally { delete globalThis.__qa; delete globalThis.__settle; }
@@ -52,4 +52,22 @@ test('shared-settle: a missing reading (null, NaN, undefined) never counts, and 
   assert.equal(settlePoll({ limitMs: 10, need: 5 }), false, 'no __qa at all');
   delete globalThis.__settle;
   assert.equal(under(9.99), true); assert.equal(under(-9.99), true); assert.equal(under(10), false); assert.equal(under(0), true);
+});
+
+test('shared-settle: a count that goes back starts the run again (#690 round 2)', () => {
+  // 4 under, then the count goes back (a reloaded page): a new run, as a skip is
+  const back = polls([[50, 0], [51, 0], [52, 0], [53, 0], [1, 0], [2, 0], [3, 0], [4, 0], [5, 0]]);
+  assert.equal(back.findIndex(Boolean), 8, 'settles on msgs 5: 1, 2, 3, 4, 5');
+});
+
+test('shared-settle: a second reading on the same page needs its own five in a row (#690 round 2)', () => {
+  // settled once; the next call on the same page starts from nothing, not from the five before
+  delete globalThis.__settle;
+  globalThis.__qa = { sharedClock: { msgs: 0, lastErrMs: 0 } };
+  for (let m = 1; m <= 5; m++) { globalThis.__qa.sharedClock = { msgs: m, lastErrMs: 0 }; if (m < 5) settlePoll({ limitMs: 10, need: 5 }); }
+  assert.deepEqual(settlePoll({ limitMs: 10, need: 5 }), { lastErrMs: 0, msgs: 5 });
+  assert.equal(globalThis.__settle, undefined, 'its state is cleared once it settles');
+  delete globalThis.__qa;
+  const again = polls(seq(6, [0, 0, 0, 0, 0]), undefined, true);
+  assert.deepEqual(again.map(Boolean), [false, false, false, false, true], 'the second reading: five more in a row');
 });

@@ -48,8 +48,11 @@ function cleanup() {
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { signalled = true; cleanup().finally(() => process.exit(130)); });
 
 try {
-  for (let i = 0; i < RUNS; i++) {
-    browser = await pw.chromium.launch({ headless: true, args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  for (let i = 0; i < RUNS && !signalled; i++) {
+    const b = await pw.chromium.launch({ headless: true, args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+    // a signal during the launch: its cleanup has already run, without this browser, so it is closed here
+    if (signalled) { await b.close().catch(() => {}); break; }
+    browser = b;
     try {
       const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
       const pub = await ctx.newPage(), scene = await ctx.newPage();
