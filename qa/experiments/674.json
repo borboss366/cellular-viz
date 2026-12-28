@@ -2,7 +2,7 @@
  "version": 1,
  "id": "53-cyber-leaves",
  "page": "scene",
- "note": "Cyber Leaves: 52 Falling Leaves in a neon street at night in the rain, on 52's flight module (52-leaf-flight.mjs, with 53's two settings) and 52's drive: scene.html?s=53-cyber-leaves. Variants: g1, g0, g3, nobeat (?qaConfidence=0), drop (?dropDemo=1: the breakdown at bars 2-3, the drop with its 0.8 s glitch at bar 4, then the whirl; for the flash rows on the drop) and both ends (0 and 1) of every range: amount, street, colour, push, breeze, fall, size, rain, glitch, light, intensity; the knobs are set through ?amount= / ?street= / ... The values are read once, at the end, from what the scene used (__qa.cyberLeaves); the motion check (__qa.cyberLeavesMotion) reads the leaves back once a frame however often it is asked: how many fly, their mean speed (gate 0.3 m/s), no NaN. Render scale 0.8 (the prototype page's, 4x MSAA). The files (experiments/assets/53/, 0.78 MB, and 52's leaves.json) load first; ready and the black frames say when. The general flash notice fires on the moving neon leaves (step 1, docs/scenes/53-cyber-leaves.md): the user merges 53 by hand. No testSet until the user says (27 Dec).",
+ "note": "Cyber Leaves: 52 Falling Leaves in a neon street at night in the rain, on 52's flight module (52-leaf-flight.mjs, with 53's two settings) and 52's drive: scene.html?s=53-cyber-leaves. Variants: g1, g0, g3, nobeat (?qaConfidence=0), drop (?dropDemo=1: the breakdown at bars 2-3, the drop with its 0.8 s glitch at bar 4, then the whirl; for the flash rows on the drop) and both ends (0 and 1) of every range: amount, street, colour, push, breeze, fall, size, rain, glitch, light, intensity; the knobs are set through ?amount= / ?street= / ... The values are read once, at the end, from what the scene used (__qa.cyberLeaves); the motion check (__qa.cyberLeavesMotion) reads the leaves back once a frame however often it is asked: how many fly, their mean speed (gate 0.3 m/s), no NaN. Render scale 0.8 (the prototype page's, 4x MSAA). The files (experiments/assets/53/, 0.78 MB, and 52's leaves.json) load first; ready and the black frames say when. The general flash notice fires on the moving neon leaves (step 1, docs/scenes/53-cyber-leaves.md): the user merges 53 by hand. The shared passes (flash, comfort) run on g1 (the normal fall) and drop; the user asked for Neon 0 and 1 too, but the runner takes at most 2 shared variants (qa/runner/experiment.mjs), so the Neon ends come from the repo's stepped test (qa/runner/test/cyber-leaves53-flash.test.mjs). No testSet until the user says (27 Dec).",
  "params": {
   "s": "53-cyber-leaves",
   "capture": "1",
@@ -1226,8 +1226,7 @@
   },
   {
    "metric": "clip",
-   "max": 12,
-   "report": true,
+   "max": 1,
    "variant": [
     "g1",
     "g0",
@@ -1235,7 +1234,7 @@
     "nobeat",
     "drop"
    ],
-   "name": "at most 12 % clipped pixels at the defaults (52's ruling; reported for 53: no ruling for it yet)"
+   "name": "at most 1 % clipped pixels at the defaults (the usual gate; a failure on the kept look goes to the user)"
   },
   {
    "metric": "clip",
