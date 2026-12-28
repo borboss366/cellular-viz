@@ -5,7 +5,8 @@
 //
 //   node tools/ideas-tracker/click-checks.mjs        a temp data folder, the server on 127.0.0.1, every check; exit 1 on a FAIL
 //
-// clickChecks(open, links, other, poke) → [{ name, ok, line }]. poke(name, fn(visual, dir)): change a visual on disk, as
+// clickChecks(open, links, other, poke) → [{ name, ok, line }]. A page also has clickReal(selector): a real mouse
+// press and release there (focus and pointer events as a person's). poke(name, fn(visual, dir)): change a visual on disk, as
 // the builder does (makePoke(dataDir)); here it answers a change and adds a clip or a line while the page is open. open({ width, height, dark, fresh }) gives a page { goto(url),
 // evaluate(expr), clickNav(selector, origin): click a link and wait until the page navigates to that origin
 // and loads, close() }; fresh: no cookies first.
@@ -429,6 +430,42 @@ export async function clickChecks(open, links, other, poke) {
     n.dispatchEvent(new Event('change', { bubbles: true }));
     const all = await __w(async () => (await __state()).visuals.find(v => v.name === 'Garden test').refs[0].note === 'first and more' && !Object.keys(localStorage).some(x => x.startsWith('ideas-note:')));
     return { ok: !!saved && kept === 'first and more' && !!all, line: 'kept after the first save ' + JSON.stringify(kept) + ', then saved and cleared ' + !!all };`);
+  // review #675 round 3: a press on a second tool's words, or on Remove, is never swallowed by a section drawn again
+  await check(P, 'Garden test, before the real clicks', `
+    const b = await __w(() => __btn('Garden test')); b.click();
+    await __w(() => document.querySelector('h2')?.textContent === 'Garden test');
+    for (const k of ['3d', 'music', 'carbon']) if (document.getElementById('t-' + k).checked) document.getElementById('t-' + k).click();
+    const off = await __w(async () => { const t = (await __state()).visuals.find(v => v.name === 'Garden test').tools; return !t.includes('3d') && !t.includes('music') && !t.includes('carbon'); });
+    return { ok: !!off, line: 'unticked 3D, music, carbon: ' + !!off };`);
+  await P.clickReal('#t-3d');
+  await P.clickReal('#t-music + span');
+  await check(P, 'a real click on a tool, then on a second tool\'s words: both are ticked and saved', `
+    const ok = await __w(async () => { const t = (await __state()).visuals.find(v => v.name === 'Garden test').tools; return document.getElementById('t-3d').checked && document.getElementById('t-music').checked && t.includes('3d') && t.includes('music'); });
+    return { ok: !!ok, line: '3D ' + document.getElementById('t-3d').checked + ', music ' + document.getElementById('t-music').checked };`);
+  poke('Garden test', v => { v.used.push('sketch'); v.log.push({ who: 'builder', text: 'Sketches used.', at: '' }); });
+  await check(P, '… a poll arrives while a tool has the focus (it is left alone)', `
+    const polled = await __w(() => document.querySelector('#log li')?.textContent.includes('Sketches used.'), 12000);
+    return { ok: !!polled, line: 'polled ' + !!polled };`);
+  await P.clickReal('#t-carbon + span');
+  await check(P, '… then a real click on another tool\'s words is still a tick; the builder\'s mark shows once the focus leaves', `
+    const ticked = await __w(async () => document.getElementById('t-carbon').checked && (await __state()).visuals.find(v => v.name === 'Garden test').tools.includes('carbon'));
+    document.getElementById('msg').focus();
+    const tag = await __w(() => document.getElementById('t-sketch').closest('label').querySelector('.tag'), 2000);
+    const all = ['3d', 'music', 'carbon'].every(k => document.getElementById('t-' + k).checked);
+    return { ok: !!ticked && !!tag && all, line: 'carbon ' + !!ticked + ', sketch marked ' + !!tag + ', the ticks kept ' + all };`);
+  await P.clickReal('[data-note]');
+  poke('Garden test', (v, dir) => { const f = L.newFileName('ref', 'png'); fs.writeFileSync(path.join(dir, 'refs', f), makePng(40, 30, [200, 200, 90])); v.refs.push({ file: f, kind: 'image', note: '', at: '' }); v.log.push({ who: 'builder', text: 'One more reference.', at: '' }); });
+  await check(P, '… a poll arrives while a note has the focus', `
+    const polled = await __w(() => document.querySelector('#log li')?.textContent.includes('One more reference.'), 12000);
+    return { ok: !!polled && !!document.activeElement.dataset.note, line: 'polled ' + !!polled + ', focus on a note ' + !!document.activeElement.dataset.note };`);
+  await P.clickReal('#refs .ref button[data-del]');
+  await check(P, '… then a real click on Remove still asks first (the click is not swallowed); No keeps it', `
+    const asked = await __w(() => __btn('Yes, remove'), 2000);
+    if (asked) __btn('No').click();
+    const want = (await __state()).visuals.find(v => v.name === 'Garden test').refs.length;
+    const n = await __w(() => !__btn('Yes, remove') && document.querySelectorAll('#refs .ref').length === want, 2000);
+    return { ok: !!asked && !!n, line: 'asked ' + !!asked + ', references ' + document.querySelectorAll('#refs .ref').length };`);
+
   // review #675 round 2: a section a poll skipped (it had the focus) is drawn once the focus leaves it
   await check(P, 'a tool box with the focus is left alone by a poll', `
     document.getElementById('t-blender').focus();
@@ -446,10 +483,11 @@ export async function clickChecks(open, links, other, poke) {
   poke('Garden test', (v, dir) => { const f = L.newFileName('ref', 'png'); fs.writeFileSync(path.join(dir, 'refs', f), makePng(40, 30, [90, 200, 90])); v.refs.push({ file: f, kind: 'image', note: 'from the builder', at: '' }); v.log.push({ who: 'builder', text: 'A new reference.', at: '' }); });
   await check(P, '… and drawn once the focus leaves it: the new reference shows', `
     const polled = await __w(() => document.querySelector('#log li')?.textContent.includes('A new reference.'), 12000);
+    const want = (await __state()).visuals.find(v => v.name === 'Garden test').refs.length;
     const before = document.querySelectorAll('#refs .ref').length;
     document.getElementById('msg').focus();
-    const two = await __w(() => document.querySelectorAll('#refs .ref').length === 2, 2000);
-    return { ok: !!polled && before === 1 && !!two, line: 'polled ' + !!polled + ', while focused ' + before + ', after ' + document.querySelectorAll('#refs .ref').length };`);
+    const two = await __w(() => document.querySelectorAll('#refs .ref').length === want, 2000);
+    return { ok: !!polled && before === want - 1 && !!two, line: 'polled ' + !!polled + ', while focused ' + before + ', after ' + document.querySelectorAll('#refs .ref').length };`);
   await P.close();
 
   // from a page on another site, in a browser with no cookie yet: the key link, then a plain link; both open the page
@@ -516,7 +554,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       });
       p.evaluate(`document.querySelector(${JSON.stringify(sel)}).click()`).catch(j);
     });
-    return { goto, evaluate: p.evaluate, clickNav, close: p.close };
+    // a real press and release of the mouse at the middle of what the selector names (pointer events, focus moves)
+    const clickReal = async sel => {
+      const at = await p.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return { x: b.left + Math.min(b.width / 2, 20), y: b.top + b.height / 2 }; })()`);
+      if (!at) throw new Error(`nothing to click: ${sel}`);
+      for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await chrome.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: type === 'mouseMoved' ? 0 : 1 }, p.sessionId);
+    };
+    return { goto, evaluate: p.evaluate, clickNav, clickReal, close: p.close };
   };
   let res;
   try { res = await clickChecks(open, srv.links, other.url, makePoke(dataDir)); } finally { await chrome.close(); await srv.close(); await other.close(); await play.close(); }

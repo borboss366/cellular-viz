@@ -114,6 +114,28 @@ const thumbs = () => {
 const drawn = { refs: null, tools: null };
 const toolsKey = v => JSON.stringify([v.tools, v.used]);
 const drawTools = () => { const v = it(); $('toolsBox').innerHTML = toolsHtml(v); drawn.tools = toolsKey(v); };
+// what the page itself changed in a drawn section is drawn already: the ticks, a note saved (review #675 round 3)
+const syncTools = () => { const v = it(); if (v && drawn.tools) drawn.tools = JSON.stringify([v.tools, JSON.parse(drawn.tools)[1]]); };
+const syncNote = (file, note) => { if (!drawn.refs) return; const rs = JSON.parse(drawn.refs), r = rs.find(x => x.file === file); if (r) { r.note = note; drawn.refs = JSON.stringify(rs); } };
+// A section is never drawn again in the middle of a press: a label or a button torn down between its press and its
+// release swallows the click. Behind sections are drawn after the click that ends the press (review #675 round 3).
+let pressing = false;
+function catchUp() {
+  const v = it(); if (!v || !$('refs') || pressing) return;
+  const a = document.activeElement;
+  if (!$('refs').contains(a) && drawn.refs !== JSON.stringify(v.refs)) refs();
+  if (!$('toolsBox').contains(a) && drawn.tools !== toolsKey(v)) drawTools();
+}
+document.addEventListener('pointerdown', () => { pressing = true; }, true);
+function released() {
+  if (!pressing) return;
+  let done = false;
+  const go = () => { if (done) return; done = true; document.removeEventListener('click', go, true); pressing = false; setTimeout(catchUp, 0); };
+  document.addEventListener('click', go, true);   // the click this press makes (on a phone it comes after the release)
+  setTimeout(go, 600);                            // a press that makes no click
+}
+document.addEventListener('pointerup', released, true);
+document.addEventListener('pointercancel', released, true);
 const refs = () => {
   const v = it(), mine = S.role === 'friend';
   drawn.refs = JSON.stringify(v.refs);
@@ -187,9 +209,9 @@ function patch(old, v) {
   const shownMedia = show === 'video' ? old.media?.video : old.media?.stills?.[show], nowMedia = show === 'video' ? v.media?.video : v.media?.stills?.[show];
   if (shownMedia !== nowMedia || !shownMedia) stage();
   else if (JSON.stringify(old.media) !== JSON.stringify(v.media)) thumbs();
-  if (drawn.refs !== JSON.stringify(v.refs) && !$('refs').contains(document.activeElement)) refs();
+  if (!pressing && drawn.refs !== JSON.stringify(v.refs) && !$('refs').contains(document.activeElement)) refs();
   log();
-  if (drawn.tools !== toolsKey(v) && !$('toolsBox').contains(document.activeElement)) drawTools();
+  if (!pressing && drawn.tools !== toolsKey(v) && !$('toolsBox').contains(document.activeElement)) drawTools();
   $('factsBox').innerHTML = factsHtml(v);
   liveLink();
 }
@@ -265,14 +287,14 @@ document.addEventListener('change', async e => {
     // this visual's queue: one save at a time, each sending its newest ticks, so the last has every tick
     const v = it(), tools = [...document.querySelectorAll('[data-t]')].filter(x => x.checked).map(x => x.dataset.t);
     const q = queueOf(v);
-    v.tools = tools; q.want = tools;
+    v.tools = tools; q.want = tools; if (v === it()) syncTools();
     q.chain = q.chain.then(async () => {
       const w = q.want; if (!w) return;
       try {
         const id = await idOf(v);
         const r = await api(`/api/visuals/${encodeURIComponent(id)}/tools`, { tools: w });
         if (q.want === w) q.want = null;
-        put(r); list();
+        put(r); if (v.id === cur) syncTools(); list();
       } catch (err) {
         if (q.want === w) q.want = null;
         say(err.message);
@@ -283,17 +305,13 @@ document.addEventListener('change', async e => {
   } else if (t.dataset.note) {
     const id = cur, f = t.dataset.note, sent = t.value;
     // kept aside until the server has exactly what is kept: letters typed while it was being saved stay kept
-    try { put(await api(`/api/visuals/${encodeURIComponent(id)}/refs/${encodeURIComponent(f)}/note`, { note: sent })); if ((noteDraft.get(id, f) ?? sent) === sent) noteDraft.set(id, f, null); say('Saved.'); }
+    try { put(await api(`/api/visuals/${encodeURIComponent(id)}/refs/${encodeURIComponent(f)}/note`, { note: sent })); if (id === cur) syncNote(f, sent); if ((noteDraft.get(id, f) ?? sent) === sent) noteDraft.set(id, f, null); say('Saved.'); }
     catch (err) { say(err.message); }   // the text stays in the box, and in this browser
   }
 });
 // the focus leaves a section a poll skipped: draw it now from what the page has
-document.addEventListener('focusout', e => {
-  const v = it(), to = e.relatedTarget;
-  if (!v || !$('refs')) return;
-  if ($('refs').contains(e.target) && !$('refs').contains(to) && drawn.refs !== JSON.stringify(v.refs)) refs();
-  if ($('toolsBox').contains(e.target) && !$('toolsBox').contains(to) && drawn.tools !== toolsKey(v)) drawTools();
-});
+// (from the keyboard; a press waits for its click, above)
+document.addEventListener('focusout', () => { if (!pressing) setTimeout(catchUp, 0); });
 document.addEventListener('input', e => {
   if (e.target.id === 'msg') draft.set(e.target.value);
   else if (e.target.dataset.note && cur) noteDraft.set(cur, e.target.dataset.note, e.target.value);

@@ -74,7 +74,9 @@ test('My visuals in Chromium: every button on both links, 390 and 1280 px, light
     const clickNav = async (sel, origin) => { await Promise.all([
       page.waitForURL(u => u.origin === origin, { waitUntil: 'load', timeout: 30e3 }),
       page.click(sel, { timeout: 30e3 })]); };
-    return { goto: url => page.goto(url, { timeout: 30e3 }), evaluate: e => page.evaluate(e), clickNav, close: () => page.close() };
+    // a real press and release, as a person's (review #675 round 3)
+    const clickReal = sel => page.click(sel, { timeout: 30e3, position: undefined });
+    return { goto: url => page.goto(url, { timeout: 30e3 }), evaluate: e => page.evaluate(e), clickNav, clickReal, close: () => page.close() };
   };
   const res = await clickChecks(open, srv.links, other.url, makePoke(dataDir));
   for (const r of res) t.diagnostic(`${r.ok ? 'ok' : 'FAIL'} ${r.name}: ${r.line}`);
