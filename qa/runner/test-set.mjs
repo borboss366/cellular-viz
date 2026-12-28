@@ -27,7 +27,7 @@
 //     there, counting every file of main's, even one the PR adds too (numberTaken; asked for any of these three)
 //   - every file it adds is a plain file in git (mode 100644 or 100755): no symlink, no gitlink (a submodule)
 //   - its files in experiments/assets/ and tools/blender/ are within the sizes (docs/BLENDER_FILES.md, the user
-//     27 Dec): at most SIZE.FILE a file and SIZE.SCENE all together, read from the tested commit in git (ls-tree),
+//     27 Dec): at most SIZE.FILE a file and SIZE.SCENE a scene number (#651), read from the tested commit in git (ls-tree),
 //     never from an asset's .json; a size that cannot be read refuses. Over them, the user decides. The same check on
 //     a PR number, for a merge by the head: node qa/runner/test-set.mjs check-size <PR>; it counts toward the
 //     scene's SIZE.SCENE the files of its number already in the commit too (a follow-up PR to a scene on main)
@@ -123,7 +123,9 @@ export const mb = n => (Math.ceil(n / 1e4) / 100).toFixed(2);
 export const sizedFiles = files => files.filter(f => f && f.status !== 'removed' && SIZED(f.path)).map(f => f.path);
 /**
  * The size check. files: [{ status, path }]; sizes: { path: bytes } (or a Map) from the commit in git.
- * -> { ok, rows: [{ path, size }], total, reasons }; a size that is missing or not a whole number refuses
+ * -> { ok, rows: [{ path, size }], total, scenes, reasons }; a size that is missing or not a whole number refuses.
+ * SIZE.SCENE holds per scene number (#651: two 7 MB scenes in one PR are not one 14 MB scene); scenes is
+ * [{ nn, total, files }] in number order, nn null for sized files with no number, which count as one group of their own
  */
 export function sizeCheck(files, sizes, others = []) {
   const get = p => (sizes instanceof Map ? sizes.get(p) : sizes && Object.prototype.hasOwnProperty.call(sizes, p) ? sizes[p] : undefined);
@@ -141,8 +143,14 @@ export function sizeCheck(files, sizes, others = []) {
     if (!Number.isSafeInteger(n) || n < 0) { rows.push({ path: p, size: null, kept: true }); unread = true; reasons.push(`${p}: its size could not be read from git, so the user decides`); continue; }
     rows.push({ path: p, size: n, kept: true }); total += n;
   }
-  if (!unread && total > SIZE.SCENE) reasons.push(`the scene's files in experiments/assets/ and tools/blender/: ${mb(total)} MB (${total} bytes) together, over the ${mb(SIZE.SCENE)} MB a scene (docs/BLENDER_FILES.md): the user decides`);
-  return { ok: !reasons.length, rows, total, reasons };
+  const by = new Map();
+  for (const r of rows) {
+    const nn = NUMBER(r.path) ?? null, g = by.get(nn) || { nn, total: 0, files: 0 };
+    g.files++; if (r.size !== null) g.total += r.size; by.set(nn, g);
+  }
+  const scenes = [...by.values()].sort((a, b) => (a.nn === null) - (b.nn === null) || String(a.nn).localeCompare(String(b.nn)));
+  if (!unread) for (const g of scenes) if (g.total > SIZE.SCENE) reasons.push(`${g.nn === null ? 'the files with no scene number' : `scene ${g.nn}'s files`} in experiments/assets/ and tools/blender/: ${mb(g.total)} MB (${g.total} bytes) together, over the ${mb(SIZE.SCENE)} MB a scene (docs/BLENDER_FILES.md): the user decides`);
+  return { ok: !reasons.length, rows, total, scenes, reasons };
 }
 /** paths at rev, from git ls-tree -r -l --full-tree: path -> { mode, size } (size null for a gitlink). null when git
  *  fails: the caller refuses (fail closed, review 2 of #640) */
@@ -355,7 +363,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.log(`check-size${pr && /^\d+$/.test(pr) ? ` #${pr}` : ''} at ${rev.slice(0, 8)} (at most ${mb(SIZE.FILE)} MB a file, ${mb(SIZE.SCENE)} MB a scene):`);
     for (const x of r.rows) console.log(`  ${x.size === null ? '      ?' : mb(x.size).padStart(7)} MB  ${x.path}${x.kept ? '  (the scene\'s, not in the PR)' : ''}`);
     const kept = r.rows.filter(x => x.kept).length, n = r.rows.length;
-    console.log(`  ${mb(r.total).padStart(7)} MB  together (${n} file${n === 1 ? '' : 's'}${kept ? `, ${kept} of them already in the scene` : ''})`);
+    if (r.scenes.length > 1) for (const g of r.scenes) console.log(`  ${mb(g.total).padStart(7)} MB  ${g.nn === null ? 'with no scene number' : `scene ${g.nn}`} (${g.files} file${g.files === 1 ? '' : 's'})`);
+    console.log(`  ${mb(r.total).padStart(7)} MB  together (${n} file${n === 1 ? '' : 's'}${kept ? `, ${kept} of them already in the scene` : ''})${r.scenes.length > 1 ? `; ${mb(SIZE.SCENE)} MB holds per scene` : ''}`);
     if (r.ok) console.log('PASS'); else { for (const x of r.reasons) console.log(`REFUSED: ${x}`); }
     process.exit(r.ok ? 0 : 1);
   } else if (cmd === 'qa') {
