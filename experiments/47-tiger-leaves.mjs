@@ -770,7 +770,7 @@ export function createScene() {
       compiled: ready, heroX, verseX, place: st.lastPlace, beat: { g: BT.g, kick: BT.kick, now: amp } };
     qa.view = { bar: barI, beats: b, leaves: shown, instances: leaves.length, render: target ? [target.width, target.height] : [0, 0], canvas: [W, H_], three: REVISION,
       calls: st.calls, floatTargets: floatOk, eyeCount: st.eyes.length, open: Array.from(open), eyeIds: st.eyes.map(e => e.id), ...(PH ? { placeholder: { ...PH.counts, ready: PH.ready, warm: PH.stats } } : {}),
-      ...(JG ? { jungle: { state: JG.state, error: JG.error, ms: JG.ms, ...(JG.j ? { counts: JG.j.counts, warm: { tasks: JG.j.stats.tasks, longestMs: JG.j.stats.longestMs, ms: JG.j.stats.ms, files: JG.j.stats.files, steps: JG.j.stats.steps, stepMs: JG.j.stats.stepMs }, ...JG.j.info } : {}) } } : {}) };   // the keys only with the switches on   // the key only with the switch on (the frozen record holds the view)
+      ...(JG ? { jungle: { state: JG.state, error: JG.error, ms: JG.ms, ...(JG.j ? { counts: JG.j.counts, warm: { tasks: JG.j.stats.tasks, longestMs: JG.j.stats.longestMs, ms: JG.j.stats.ms, files: JG.j.stats.files, steps: JG.j.stats.steps, stepMs: JG.j.stats.stepMs }, ...JG.j.info } : {}) } } : {}) };   // the keys only with the switches on (the frozen record holds the view)
   }
 
   function dispose() { if (!R3 && !tracked) return; guard.drop(); teardown(); }
