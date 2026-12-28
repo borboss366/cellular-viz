@@ -19,7 +19,8 @@ export const TEXT_MAX = 4000;
 export const FILE_MAX = 200 * 1024 * 1024, TOTAL_MAX = 5 * 1024 * 1024 * 1024;
 export const STEPS = ['idea', 'being built', 'your look', 'with the user', 'a real scene'];
 export const TOOLS = ['3d', 'field', 'blender', 'sketch', 'music', 'carbon'];
-export const ROLES = ['friend', 'user'];
+export const ROLES = ['friend', 'user'];   // the page's two links; the agent's key (keys.agent) is never a page's
+export const KEYS = [...ROLES, 'agent'];
 
 export class TrackerError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -31,6 +32,9 @@ export const isId = s => typeof s === 'string' && ID.test(s);
 export const newId = () => 'v' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
 // file names the server makes: <kind>-<random>.<ext>
 const FILE = /^[a-z]+-[0-9a-f]{16}\.(jpg|png|webp|gif|mp4|mov|webm)$/;
+// a scene's id, as experiments/<NN-name>.mjs (docs/ideas-workspace/IDEA_TO_PROTOTYPE.md): "Play it live" opens it
+const SCENE = /^[0-9]{2,3}-[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const isScene = s => typeof s === 'string' && s.length <= 64 && SCENE.test(s);
 export const isFileName = s => typeof s === 'string' && FILE.test(s);
 export const newFileName = (kind, ext) => `${kind}-${crypto.randomBytes(8).toString('hex')}.${ext}`;
 
@@ -95,6 +99,8 @@ export function isWildcard(a) {
   if (!fam) return true;
   try { return WILD.check(String(a).replace(/^\[|\]$/g, ''), fam === 4 ? 'ipv4' : 'ipv6'); } catch { return true; }
 }
+/** an address and a port as a URL's host: an IPv6 address in brackets */
+export const hostPort = (address, port) => (String(address).includes(':') ? `[${address}]:${port}` : `${address}:${port}`);
 /** inside a git work tree? (the data folder must not be: nothing the friend adds may reach the repo) */
 export function insideGit(dir) {
   let d = path.resolve(dir);
@@ -113,8 +119,11 @@ export function checkConfig(c) {
   if (!c || typeof c !== 'object') bad('not an object');
   if (typeof c.address !== 'string' || isWildcard(c.address)) bad(`address: one IP address of this machine, never all of them (got ${JSON.stringify(c.address)})`);
   if (!Number.isInteger(c.port) || c.port < 0 || c.port > 65535 || c.port === SHOW_PORT || PHONE_PORTS.includes(c.port) || (c.port !== 0 && c.port < 1024)) bad(`port: a free port, not the show's or a phone clone's (got ${c.port})`);
-  for (const r of ROLES) if (typeof c.keys?.[r] !== 'string' || c.keys[r].length < 32) bad(`keys.${r}: a long random key`);
-  if (c.keys.friend === c.keys.user) bad('keys: the two keys must differ');
+  for (const r of KEYS) if (typeof c.keys?.[r] !== 'string' || c.keys[r].length < 32) bad(`keys.${r}: a long random key`);
+  if (new Set(KEYS.map(r => c.keys[r])).size !== KEYS.length) bad('keys: the three keys must differ');
+  // the workspace's own port, where the agent serves a prototype ("Play it live"); 0: not set
+  const pp = c.playPort;
+  if (!Number.isInteger(pp) || pp < 0 || pp > 65535 || (pp !== 0 && (pp < 1024 || pp === SHOW_PORT || PHONE_PORTS.includes(pp) || pp === c.port))) bad(`playPort: the workspace's own port, not the show's, a phone clone's or this page's, or 0 (got ${pp})`);
   if (c.terminal !== '' && !NAME.test(c.terminal)) bad('terminal: 1-32 of a-z 0-9 - _ (an hc name), or empty');
   for (const f of ['checkout', 'userName', 'hc']) if (typeof c[f] !== 'string') bad(`${f}: text`);
   if ([...c.userName].length > 60) bad('userName: at most 60 characters');
@@ -127,12 +136,18 @@ export function loadConfig(dataDir) {
   const file = path.join(dataDir, 'config.json');
   let created = false;
   if (!fs.existsSync(file)) {
-    writeJson(file, { address: '127.0.0.1', port: DEFAULT_PORT, keys: { friend: key(), user: key() }, terminal: '', checkout: '', userName: '', hc: path.join(os.homedir(), '.local/bin/hc') });
+    writeJson(file, { address: '127.0.0.1', port: DEFAULT_PORT, playPort: 0, keys: { friend: key(), user: key(), agent: key() }, terminal: '', checkout: '', userName: '', hc: path.join(os.homedir(), '.local/bin/hc') });
     created = true;
   }
   let c;
   try { c = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { throw new TrackerError(500, `config.json: ${e.message}`); }
-  return { config: checkConfig(c), created };
+  // a config from before pull request 2 gets the agent's key and playPort, once; the two links stay as they were
+  const added = [];
+  if (c && typeof c === 'object' && c.keys && typeof c.keys === 'object' && c.keys.agent === undefined) { c.keys.agent = key(); added.push('keys.agent'); }
+  if (c && typeof c === 'object' && c.playPort === undefined) { c.playPort = 0; added.push('playPort'); }
+  checkConfig(c);
+  if (added.length) writeJson(file, c);
+  return { config: c, created, added };
 }
 
 // ---- the visuals ----
@@ -168,10 +183,11 @@ export function usedBytes(dataDir) {
   walk(path.join(dataDir, 'trash'));
   return n;
 }
-/** a removed reference goes to trash/<id>/, with its record beside it; nothing is deleted */
-export function moveToTrash(dataDir, id, file, record, now = new Date()) {
+/** a removed reference (or a replaced clip, sub 'media') goes to trash/<id>/, with its record beside it; nothing is deleted */
+export function moveToTrash(dataDir, id, file, record, now = new Date(), sub = 'refs') {
+  if (!isFileName(file) || (sub !== 'refs' && sub !== 'media')) throw new TrackerError(400, 'not a file of this page');
   const t = path.join(dataDir, 'trash', id); fs.mkdirSync(t, { recursive: true });
   const stamp = now.toISOString().replace(/[:.]/g, '-');
-  fs.renameSync(path.join(visualDir(dataDir, id), 'refs', file), path.join(t, `${stamp}-${file}`));
+  fs.renameSync(path.join(visualDir(dataDir, id), sub, file), path.join(t, `${stamp}-${file}`));
   writeJson(path.join(t, `${stamp}-${file}.json`), record);
 }

@@ -12,7 +12,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { heavyLock, SMOKE_TIMEOUT_MS } from './fixtures/heavy-lock.mjs';
 import { notTheBox } from './fixtures/box-only.mjs';
-import { clickChecks, seed, startOtherSite } from '../../../tools/ideas-tracker/click-checks.mjs';
+import { clickChecks, seed, startOtherSite, startPlaySite, makePoke } from '../../../tools/ideas-tracker/click-checks.mjs';
 import { startServer } from '../../../tools/ideas-tracker/server.mjs';
 // closed when the file ends, even if the test timed out first (#231)
 const atEnd = [];
@@ -46,7 +46,9 @@ test('My visuals in Chromium: every button on both links, 390 and 1280 px, light
   t.after(release);
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ideas-click-'));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
-  seed(dataDir);
+  const play = await startPlaySite();
+  t.after(() => play.close()); atEnd.push(() => play.close());   // stopped on a timeout too (review #675)
+  seed(dataDir, { playPort: play.port });
   const srv = await startServer({ dataDir, address: '127.0.0.1', port: 0 });
   t.after(() => srv.close()); atEnd.push(() => srv.close());
   const env = { ...process.env }, libRoot = path.join(os.homedir(), 'qa-libs/root');
@@ -72,9 +74,11 @@ test('My visuals in Chromium: every button on both links, 390 and 1280 px, light
     const clickNav = async (sel, origin) => { await Promise.all([
       page.waitForURL(u => u.origin === origin, { waitUntil: 'load', timeout: 30e3 }),
       page.click(sel, { timeout: 30e3 })]); };
-    return { goto: url => page.goto(url, { timeout: 30e3 }), evaluate: e => page.evaluate(e), clickNav, close: () => page.close() };
+    // a real press and release, as a person's (review #675 round 3)
+    const clickReal = sel => page.click(sel, { timeout: 30e3, position: undefined });
+    return { goto: url => page.goto(url, { timeout: 30e3 }), evaluate: e => page.evaluate(e), clickNav, clickReal, close: () => page.close() };
   };
-  const res = await clickChecks(open, srv.links, other.url);
+  const res = await clickChecks(open, srv.links, other.url, makePoke(dataDir));
   for (const r of res) t.diagnostic(`${r.ok ? 'ok' : 'FAIL'} ${r.name}: ${r.line}`);
   assert.deepEqual(errors, [], 'no page errors');
   for (const r of res) assert.ok(r.ok, `${r.name}: ${r.line}`);
