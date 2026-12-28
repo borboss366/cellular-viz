@@ -14,6 +14,7 @@ import * as M from '../../../experiments/52-falling-leaves-math.mjs';
 import * as mod from '../../../experiments/52-falling-leaves.mjs';
 import { checkAdapter } from '../../../experiments/host/adapters.js';
 import { checkControls, suggested } from '../../../experiments/host/map.js';
+import { validate } from '../experiment.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const ASSETS = path.join(REPO, 'experiments/assets/52'), META = JSON.parse(fs.readFileSync(path.join(ASSETS, 'assets.json'), 'utf8'));
@@ -476,4 +477,11 @@ test('no-beat mode: the clock\'s kicks weigh by the beat weight; the audio\'s ow
   const c0 = sc.qa.metrics.kicks - sc.qa.metrics.kicksFromEnergy; for (let i = 0; i < 4; i++) fr(0, true);
   assert.equal(sc.qa.metrics.kicks - sc.qa.metrics.kicksFromEnergy, c0, 'and the clock\'s kicks make no ring');
   sc.dispose();
+});
+
+test('qa/experiments/641.json passes the runner\'s own validate (viz-641-4: a gate name over 120 characters)', () => {
+  const raw = JSON.parse(fs.readFileSync(new URL('../../experiments/641.json', import.meta.url), 'utf8'));
+  assert.deepEqual(validate(raw).errors, []);
+  const clip = raw.gates.find(g => g.metric === 'clip' && !g.report);
+  assert.equal(clip.max, 12, 'the user, 28 Dec: 12 % at the defaults'); assert.match(clip.name, /the user, 28 Dec, #662/);
 });

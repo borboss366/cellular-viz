@@ -847,7 +847,7 @@
         "g3",
         "nobeat"
       ],
-      "name": "at most 12 % clipped pixels (the defaults): the user, 28 Dec, \"Keep the look; 52's limit becomes 12 % at the defaults\" (only the sunlit gold leaves clip, as in the approved prototype)"
+      "name": "at most 12 % clipped pixels (the defaults): keep the look, the user, 28 Dec, #662 (only the sunlit leaves clip)"
     },
     {
       "metric": "clip",
