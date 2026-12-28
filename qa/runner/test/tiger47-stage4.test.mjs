@@ -10,6 +10,7 @@ import { quantize, readGlb, writeGlb, accessorValues } from '../../../tools/blen
 import { MODELS } from '../../../tools/blender/47-tiger/assets.mjs';
 import { leafNode, translucentLights, lidWeights, vineWeights, shareWeight, overlayShare, headIn, TIGER, KIND_NAMES } from '../../../experiments/47-tiger-leaves-glb.mjs';
 import { ShaderChunk } from '../../../experiments/vendor/three.module.js';
+import { validate } from '../experiment.mjs';
 import * as TM from '../../../experiments/47-tiger-leaves-math.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -116,4 +117,13 @@ test('47 stage 4: the owl\'s lids, the vines\' keys, the overlays\' weights and 
   assert.equal(headIn(0), true);
   const x = TM.CROSS.X0; let first = null; for (let k = 0; k < 400 && first === null; k++) if (headIn(x + k * 0.01)) first = x + k * 0.01;
   assert.ok(first !== null && first + TM.CROSS.SCALE * TIGER.HEAD_X > -TM.halfW(TM.TIGER_Z.DROP), 'in from the edge');
+});
+
+test('47 stage 4: the box\'s file (qa/experiments/691.json) is valid, every 47 variant on ?jungle=glb but the baseline, the shared passes on g1 and cross, no testSet', () => {
+  const raw = JSON.parse(fs.readFileSync(path.join(REPO, 'qa/experiments/691.json'), 'utf8'));
+  assert.deepEqual(validate(raw).errors, []); assert.equal(raw.testSet, undefined);
+  assert.equal(raw.params.jungle, 'glb'); assert.deepEqual(raw.variants[0], { name: 'code', params: { jungle: 'off' } });
+  assert.deepEqual(raw.shared.variants, ['g1', 'cross']);
+  const own = JSON.parse(fs.readFileSync(path.join(REPO, 'qa/experiments/595.json'), 'utf8'));
+  assert.deepEqual(raw.variants.slice(1).map(v => v.name), own.variants.map(v => v.name), '47\'s own variants');
 });
