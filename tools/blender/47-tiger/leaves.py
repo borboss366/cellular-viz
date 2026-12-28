@@ -22,24 +22,27 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import V, PAL, KIND, ASPECT, SEED, layout_of, visible_at, log, fresh_collection, link, activate, node_group, material, run_alone, tri_count, Nodes
 from mathutils import Matrix
 
-VARIANTS = 2
+# stage 4 (#656): a third of each kind, so the frame stops looking like one leaf copied many times. LEAF47_VARIANTS
+# only for the page's study of the sheet's room (review 1 of #691: 1, 2 or 3 variants side by side)
+VARIANTS = int(os.environ.get('LEAF47_VARIANTS', '3'))
 # the tip rolled over towards the room (radians over the last 0.38 of the length), so the dark underside shows (review
 # 1): one variant of each broad leaf
 FOLD = {('banana', 1): 3.6, ('monstera', 1): 3.4, ('round', 1): 3.4}
 FOLD_FROM = 0.62
 # per kind and variant: cup (across), droop (back along its length), curl (the tip)
 SHAPE = {
-    'banana':   [(0.10, 0.10, 0.06), (0.16, 0.05, 0.12)],
-    'fan':      [(0.0, 0.06, 0.0), (0.0, 0.12, 0.0)],
-    'monstera': [(0.12, 0.08, 0.04), (0.08, 0.14, 0.08)],
-    'sword':    [(0.25, 0.12, 0.1), (0.25, 0.22, 0.18)],
-    'fern':     [(0.06, 0.15, 0.1), (0.1, 0.08, 0.16)],
-    'round':    [(0.18, 0.06, 0.03), (0.12, 0.1, 0.06)],
+    'banana':   [(0.10, 0.10, 0.06), (0.16, 0.05, 0.12), (0.07, 0.16, 0.03)],
+    'fan':      [(0.0, 0.06, 0.0), (0.0, 0.12, 0.0), (0.0, 0.03, 0.0)],
+    'monstera': [(0.12, 0.08, 0.04), (0.08, 0.14, 0.08), (0.15, 0.04, 0.12)],
+    'sword':    [(0.25, 0.12, 0.1), (0.25, 0.22, 0.18), (0.2, 0.06, 0.28)],
+    'fern':     [(0.06, 0.15, 0.1), (0.1, 0.08, 0.16), (0.04, 0.2, 0.05)],
+    'round':    [(0.18, 0.06, 0.03), (0.12, 0.1, 0.06), (0.22, 0.14, 0.1)],
 }
 OUTLINE_POINTS = 1000   # the outline's points (both edges): a notch 0.012 of the length wide still gets 6 of them
 # the monstera's holes by the midrib (u along, s across as a share of the half-width, radius as a share of the length)
 HOLES = {'monstera': [(0.38, 0.22, 0.022), (0.55, 0.25, 0.026), (0.72, 0.2, 0.02)]}
 THICK = 0.01   # the blade's thickness, a share of the leaf's length
+TRANSLUCENCY = 0.15   # the moon let through a leaf (leaf_paint); leaves.json gives it to the scene (stage 4, #656)
 
 
 def width_profile(n, kind, u):
@@ -173,7 +176,7 @@ def leaf_tree(kind, v):
     qx, qy, _ = n.xyz(pos)
     lw = n.op('MAXIMUM', n.op('MULTIPLY', width_profile(n, kind, qy), hw), 0.004) if kind != 'fan' else n.op('ADD', 0.7, n.op('MULTIPLY', qx, 0.0))
     geo = sub.outputs['Mesh']
-    for name, val in (('lu', qy), ('ls', n.op('DIVIDE', qx, lw)), ('lkind', float(KIND.index(kind)))):
+    for name, val in (('lu', qy), ('ls', n.op('DIVIDE', qx, lw)), ('lkind', float(KIND.index(kind))), ('lvar', float(v))):
         st = n.new('GeometryNodeStoreNamedAttribute', data_type='FLOAT', domain='POINT'); st.inputs['Name'].default_value = name
         n.L(geo, st.inputs['Geometry']); n.put(st.inputs['Value'], val); geo = st.outputs[0]
     if kind == 'fan':
@@ -254,6 +257,23 @@ def leaf_paint():
     # the moon on the outline of the half facing it, past the stalk
     edge = n.op('MULTIPLY', n.op('GREATER_THAN', n.op('ABSOLUTE', ls), 0.86), n.op('MULTIPLY', facing, n.op('GREATER_THAN', lu, 0.12)))
     col = n.mix(n.op('MULTIPLY', edge, 0.8), col, tuple(c * 0.85 for c in PAL['moon'][:3]) + (1.0,))
+    # stage 4 (#656): a few spots and dry edges, placed by the leaf's kind and variant (`lvar`), so each variant has its
+    # own: spots darker and browner, in a few cells of a Voronoi on the blade; the dry edge, russet-brown, along parts of
+    # the outline where a noise along the length is high (not on the fan's fingers nor the grass's narrow blade)
+    lvar = attr('lvar')
+    seedv = n.op('ADD', n.op('MULTIPLY', kind, 3.1), n.op('MULTIPLY', lvar, 1.7))
+    vor = n.new('ShaderNodeTexVoronoi', voronoi_dimensions='3D'); vor.inputs['Scale'].default_value = 1.0
+    n.L(n.combine(n.op('MULTIPLY', lu, 9.0), n.op('MULTIPLY', ls, 2.2), seedv), vor.inputs['Vector'])
+    cellr = n.new('ShaderNodeSeparateColor'); n.L(vor.outputs['Color'], cellr.inputs[0])
+    spot = n.op('MULTIPLY', n.op('LESS_THAN', vor.outputs['Distance'], 0.16), n.op('GREATER_THAN', cellr.outputs[0], 0.82))
+    spot = n.op('MULTIPLY', spot, n.op('GREATER_THAN', lu, 0.2))
+    col = n.mix(n.op('MULTIPLY', spot, 0.6), col, tuple(0.55 * a + 0.45 * b for a, b in zip(PAL['r1'][:3], PAL['g0'][:3])) + (1.0,))
+    dn = n.new('ShaderNodeTexNoise', noise_dimensions='2D'); dn.inputs['Scale'].default_value = 5.0
+    n.L(n.combine(n.op('MULTIPLY', lu, 1.0), seedv, 0.0), dn.inputs['Vector'])
+    dry = n.op('MULTIPLY', n.op('GREATER_THAN', n.op('ABSOLUTE', ls), n.op('SUBTRACT', 0.9, n.op('MULTIPLY', n.op('SUBTRACT', dn.outputs['Fac'], 0.5), 0.5))),
+               n.op('GREATER_THAN', dn.outputs['Fac'], 0.56))
+    dry = n.op('MULTIPLY', dry, n.op('MULTIPLY', n.op('SUBTRACT', 1.0, n.op('COMPARE', kind, 1.0, 0.1)), n.op('SUBTRACT', 1.0, n.op('COMPARE', kind, 3.0, 0.1))))
+    col = n.mix(n.op('MULTIPLY', dry, 0.75), col, tuple(0.8 * c for c in PAL['r0'][:3]) + (1.0,))
     # the underside dark; then darker deeper in (47's layer light)
     # the underside (make_kind marks it), three quarters darker
     under = attr('under')
@@ -263,7 +283,7 @@ def leaf_paint():
     lit = n.new('ShaderNodeBsdfPrincipled'); n.L(col, lit.inputs['Base Color']); lit.inputs['Roughness'].default_value = 0.55
     lit.inputs['Specular IOR Level'].default_value = 0.3
     tr = n.new('ShaderNodeBsdfTranslucent'); n.L(col, tr.inputs['Color'])
-    mx = n.new('ShaderNodeMixShader'); mx.inputs['Fac'].default_value = 0.15; n.L(lit.outputs[0], mx.inputs[1]); n.L(tr.outputs[0], mx.inputs[2])
+    mx = n.new('ShaderNodeMixShader'); mx.inputs['Fac'].default_value = TRANSLUCENCY; n.L(lit.outputs[0], mx.inputs[1]); n.L(tr.outputs[0], mx.inputs[2])
     add = n.new('ShaderNodeAddShader'); n.L(paint.outputs[0], add.inputs[0]); n.L(mx.outputs[0], add.inputs[1])
     n.L(add.outputs[0], out.inputs['Surface'])
     return m

@@ -199,16 +199,15 @@ test('47 tiger stage 3: clips.sh takes only a whole number of beats, so a repeat
 // the scene's files, sheets included, within docs/BLENDER_FILES's 12 MB counted as the test set counts (review 2 of
 // #683: MB as 10^6 bytes, the assets' .json and tools/blender/47-tiger/ in it), each in a type the stage serves (review 1:
 // the sheets were left out of the sum, and were .png, a 404 on the stage); when the files are in this checkout
-const SHEETS = path.join(REPO, 'out/47-tiger/sheets/sheets.json');
 test('47 tiger stage 3: the scene\'s files with the sheets within the test set\'s 12 MB, each a type the stage serves (when the files are here)', (t) => {
   const size = sceneSize(REPO);
-  if (!size) return t.skip('out/47-tiger/ is not here (the side branch holds it)');
-  const S = JSON.parse(fs.readFileSync(SHEETS, 'utf8'));
+  if (!size) return t.skip('experiments/assets/47/ is not complete');
+  const S = JSON.parse(fs.readFileSync(path.join(REPO, 'experiments/assets/47/sheets.json'), 'utf8'));
   const sheets = Object.values(S).filter(v => v && typeof v === 'object' && 'grid' in v);
   assert.equal(sheets.length, 4, 'the drop, the mist, the breath, the spray');
   for (const s of sheets) {
     assert.match(s.file, /\.webp$/, `${s.file}: the stage serves .glb, .json, .jpg, .webp`);
-    assert.equal(size.assets[`sheets/${s.file}`], s.bytes, `${s.file}: its bytes as sheets.json says`);
+    assert.equal(size.assets[s.file], s.bytes, `${s.file}: its bytes as sheets.json says`);
   }
   for (const f of ASSETS) assert.match(f, /\.(glb|json|jpg|webp)$/, f);
   assert.equal(S.blender, '5.3.1'); assert.match(S.script['tools/blender/47-tiger/sheets.py'], /^[0-9a-f]{64}$/);
@@ -220,9 +219,9 @@ test('47 tiger stage 3: the scene\'s files with the sheets within the test set\'
 // each file's json names the scripts that made it with their sha256: they must be today's scripts (review 3 of #683:
 // sheets.json held an older sheets.py's hash, and the test read only its shape); when the files are in this checkout
 test('47 tiger stage 3: the scripts\' hashes in tiger.json, leaves.json, jungle.json and sheets.json are today\'s scripts (when the files are here)', (t) => {
-  const made = [['out/47-tiger/model/tiger.json', 'scripts'], ['out/47-tiger/model/leaves.json', 'scripts'],
-    ['out/47-tiger/model/jungle.json', 'scripts'], ['out/47-tiger/sheets/sheets.json', 'script']].map(([f, k]) => [path.join(REPO, f), k]);
-  if (!made.every(([f]) => fs.existsSync(f))) return t.skip('out/47-tiger/ is not here (the side branch holds it)');
+  // the shipped json (experiments/assets/47, stage 4; review 1 of #691: out/ is never on the box, so this always skipped there)
+  const made = [['tiger.json', 'scripts'], ['leaves.json', 'scripts'], ['jungle.json', 'scripts'], ['sheets.json', 'script']].map(([f, k]) => [path.join(REPO, 'experiments/assets/47', f), k]);
+  if (!made.every(([f]) => fs.existsSync(f))) return t.skip('experiments/assets/47/ is not here');
   for (const [f, k] of made) {
     const scripts = JSON.parse(fs.readFileSync(f, 'utf8'))[k];
     assert.ok(scripts && Object.keys(scripts).length > 0, `${path.basename(f)} names its scripts`);

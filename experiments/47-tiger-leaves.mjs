@@ -348,6 +348,8 @@ void main() {
 
 export function createScene() {
   let gl = null, R3 = null, W = 0, H_ = 0, scale = 0.5, target = null, targetScale = 0, floatOk = false, ready = false, readyAt = null, B = null, frames = 0, failed = null, tracked = null, PH = null;
+  // ?jungle=glb (#609 stage 4, 47-tiger-leaves-glb.mjs, imported only then): { state: loading|glb|stand-in, j, error }
+  let JG = null;
   const guard = compileGuard();
   const qa = { view: null, metrics: {}, triggerLog: [], triggerEnv: [0, 0, 0] };
   let st = null;
@@ -420,6 +422,7 @@ export function createScene() {
   function setRenderScale(s) { if (Number.isFinite(s)) { scale = Math.max(0.25, Math.min(1, s)); if (R3 && W && H_) { const w = W, h = H_; W = 0; resize(w, h); } } return scale; }
 
   function reset(seed = st ? st.seed : 1) {
+    if (JG && JG.j) JG.j.reset();   // the jungle's own state too: its gusts, the crossing's growl, look and breath (review 1 of #691)
     const n = B ? B.leaves.length : 0, jumps = st ? st.jumps : 0, pend = st ? st.pend : [];   // a press survives a reset
     st = { seed, springs: B ? B.leaves.map(M.springCreate) : [], vis: new Float32Array(n), angle: new Float32Array(n), first: true,
       sec: M.sectionCreate(), onset: M.onsetCreate(), prevBeats: null, lastT: null, kickN: 0, kicks: 0, kicksFromEnergy: 0, pushes: 0, pushPeak: 0, lastPlace: null,
@@ -579,6 +582,7 @@ export function createScene() {
       if (cand.length) {
         const l = cand[Math.floor(M.unit(st.seed * 523 + 9, st.dripN++) * cand.length) % cand.length], a = st.angle[l.i];
         st.drips.push({ x: l.x + st.springs[l.i].dx - Math.sin(a) * l.len * 0.97, y: l.y + st.springs[l.i].dy + Math.cos(a) * l.len * 0.97, z: l.z + 0.02, t0: tNow, s: 0.035 * M.halfH(l.z) / M.halfH(3) });
+        if (JG && JG.j) (JG.fell || (JG.fell = [])).push(st.drips[st.drips.length - 1]);
         if (st.drips.length > M.DRIP.MAX) st.drips.shift();
         st.dripCount++;
       }
@@ -619,11 +623,14 @@ export function createScene() {
     if (phase === 'drop') { verseX = null; heroX = Number.isFinite(Q.x) ? Q.x : -2.2; heroPh = 0.35; heroGo = 1; heroTurn = 0; }
     if (phase === 'look') { verseX = null; heroX = Number.isFinite(Q.x) ? Q.x : -1.4; heroPh = 0.12; heroGo = 0.4; heroTurn = 1; }
     if (phase === 'stride') { verseX = null; heroX = 0; heroPh = (Q.k || 0) / 8; heroGo = 1; heroTurn = 0; sil = true; }
+    // the Blender tiger's growl and shake_off held (?qaK=0..7: eighths of their two beats); the code-built tiger walks or stands there
+    if (phase === 'growl') { verseX = null; heroX = Number.isFinite(Q.x) ? Q.x : -2.2; heroPh = 0.35; heroGo = 1; heroTurn = 0; }
+    if (phase === 'shake') { verseX = null; heroX = Number.isFinite(Q.x) ? Q.x : -1.4; heroPh = 0.12; heroGo = 0; heroTurn = 0; }
 
     // the leaves part while the tiger crosses (and on the button), close in on the build
     const partOn = !Q.closed && (heroX !== null || (st.partHold !== null && b - st.partHold < 8));
     st.part += ((partOn ? 1 : 0) - st.part) * (1 - Math.exp(-dt / (partOn ? 0.35 : 1.2)));
-    if (phase === 'drop' || phase === 'look') st.part = 1;
+    if (phase === 'drop' || phase === 'look' || phase === 'growl' || phase === 'shake') st.part = 1;
     if (phase === 'jungle' || phase === 'verse') st.part = 0;
     const build = phase === 'verse' ? 0.3 : st.sec.build;
     st.close += (build - st.close) * (1 - Math.exp(-dt / 1.5));
@@ -632,6 +639,7 @@ export function createScene() {
     // spring, the sway, the bar's gust, parting and closing
     const sway = M.windSway(ctl.wind), gust = M.gustAmp(ctl.wind, bass), gx = M.gustX(b, bpb);
     const dyn = B.attrDyn.array, dens = phase ? 0.5 : ctl.density;
+    const jOn = !!(JG && JG.j && JG.j.ready) && phase !== 'stride', jl = jOn ? JG.j.leafBuf : null;
     let shown = 0, pushPeak = 0;
     leaves.forEach((l, i) => {
       const S = M.springStep(st.springs[i], dt);
@@ -648,12 +656,13 @@ export function createScene() {
       _p.set(x, y, l.z); _q.setFromAxisAngle(_z, a); _s.set(v, v, 1); B.im.setMatrixAt(i, _m.compose(_p, _q, _s));
       dyn[4 * i] = 0.0125 * S.va + 0.15 * Math.sin(l.seed);
       dyn[4 * i + 3] = st.hatEnv * (l.seed % 5 === 0 ? 1 : 0);
+      if (jl) { const o = 5 * i; jl[o] = x; jl[o + 1] = y; jl[o + 2] = a; jl[o + 3] = v; jl[o + 4] = Math.hypot(S.dx, S.dy); }
     });
     _s.set(1, 1, 1);
     st.first = false;
     st.pushPeak = Math.max(st.pushPeak, pushPeak);
     B.im.instanceMatrix.needsUpdate = true; B.attrDyn.needsUpdate = true;
-    B.im.visible = phase !== 'stride' && !Q.noLeaves && !Q.placeholder;   // the placeholder's models stand in for today's leaf cards
+    B.im.visible = phase !== 'stride' && !Q.noLeaves && !Q.placeholder && !jOn;   // the placeholder's models (or the Blender jungle's) stand in for today's leaf cards
 
     // the eyes: on each bar's downbeat, pairs open in the emptiest of a few seeded places behind the front leaves
     const barI = Math.floor(bar);
@@ -678,6 +687,7 @@ export function createScene() {
       }
     }
     if (verseX !== null) placeTiger(B.verse, verseX, M.CROSS.VERSE_GROUND, M.TIGER_Z.VERSE, M.CROSS.SCALE, versePh, st.verse && st.verse.hurry ? 1 : 0.8, 0, verseDir, false);
+    if (jOn) B.hero.visible = B.verse.visible = false;   // the Blender tiger walks there instead
     // the eyes' cards
     const open = B.attrOpen.array; open.fill(0);
     let eyesNow = 0;
@@ -699,7 +709,7 @@ export function createScene() {
       B.drips.setMatrixAt(j, _m.compose(_p, _q, _s)); dk[j] = 1;
     });
     _s.set(1, 1, 1);
-    B.drips.count = M.DRIP.MAX; B.drips.instanceMatrix.needsUpdate = true; B.attrDrip.needsUpdate = true; B.drips.visible = !sil;
+    B.drips.count = M.DRIP.MAX; B.drips.instanceMatrix.needsUpdate = true; B.attrDrip.needsUpdate = true; B.drips.visible = !sil && !jOn;   // the Blender jungle: the drop sheet on each drip
 
     // draw
     const fm = B.finalMat.uniforms, rain = M.rainOf(ctl.rain, st.close);
@@ -711,7 +721,32 @@ export function createScene() {
       mine.warm({ camera: B.camera, target: () => target, stale: () => PH !== mine || !R3 || !target })
         .catch(e => { if (PH === mine) failed = '47 placeholder: ' + String(e && e.message || e); });
     }
-    const phWait = !!Q.placeholder && !(PH && PH.ready) && readyAt === null;
+    // ?jungle=glb: the Blender jungle (47-tiger-leaves-glb.mjs, imported now), made once 47's own programs are ready and
+    // warmed in tasks while the picture stays black, as the placeholder; a file that fails: today's jungle stands in
+    if (ready && Q.jungle === 'glb' && !JG) {
+      const mine = JG = { state: 'loading', j: null, error: null, ms: null, t0: performance.now() };
+      const stale = () => JG !== mine || !R3 || !target;
+      import('./47-tiger-leaves-glb.mjs').then(mod => {
+        if (stale()) return false;
+        mine.j = mod.makeJungle({ renderer: R3, scene: B.scene, leaves: B.leaves });
+        return mine.j.warm({ camera: B.camera, target: () => target, stale });
+      }).then(ok => { if (JG === mine && ok && mine.j && mine.j.ready) { mine.state = 'glb'; mine.ms = performance.now() - mine.t0; } })
+        .catch(e => {
+          if (JG !== mine) return;
+          mine.state = 'stand-in'; mine.error = String(e && e.message || e); mine.ms = performance.now() - mine.t0;
+          if (mine.j) { try { mine.j.dispose(); } catch (e2) { /* the load's error is the one to report */ } mine.j = null; }
+          if (R3) R3.setRenderTarget(null);
+        });
+    }
+    if (!jOn && JG && JG.j && JG.j.ready) JG.j.hide();   // the stride sheet: the code-built tiger alone (review 1 of #691)
+    if (jOn) {
+      JG.j.update({ t: tNow, dt, b, bpb, jumps: st.jumps, phase, gx, gust, rain, eyesOpen: eyesNow, drips: JG.fell || [], noLeaves: !!Q.noLeaves,
+        hero: heroX === null ? null : { x: heroX, ph: heroPh, go: heroGo, turn: heroTurn, k: st.cross && !st.cross.wait && !phase ? b - st.cross.b0 : null, stopK: M.CROSS.STOP_BAR * Math.max(1, bpb), look: phase === 'look' ? 2 : null },
+        verse: verseX === null ? null : { x: verseX, ph: versePh, dir: verseDir },
+        growl: phase === 'growl' ? (Q.k || 0) / 4 : null, shake: phase === 'shake' ? (Q.k || 0) / 4 : null });
+    }
+    if (JG) JG.fell = null;
+    const phWait = (!!Q.placeholder && !(PH && PH.ready) && readyAt === null) || (Q.jungle === 'glb' && !(JG && (JG.state === 'glb' || JG.state === 'stand-in')) && readyAt === null);
     if (!ready || phWait) { R3.setRenderTarget(null); R3.setClearColor(0x000000, 1); R3.clear(true, true, false); }
     else {
       if (readyAt === null) readyAt = tNow;
@@ -736,12 +771,14 @@ export function createScene() {
       passes: st.passes, verseSeen: st.verseSeen, nextPass: st.nextPass, eyePairs: st.eyePairs, eyesPeak: st.eyesPeak, eyesNow, leaves: shown, sway, gust, rain, jumps: st.jumps,
       compiled: ready, heroX, verseX, place: st.lastPlace, beat: { g: BT.g, kick: BT.kick, now: amp } };
     qa.view = { bar: barI, beats: b, leaves: shown, instances: leaves.length, render: target ? [target.width, target.height] : [0, 0], canvas: [W, H_], three: REVISION,
-      calls: st.calls, floatTargets: floatOk, eyeCount: st.eyes.length, open: Array.from(open), eyeIds: st.eyes.map(e => e.id), ...(PH ? { placeholder: { ...PH.counts, ready: PH.ready, warm: PH.stats } } : {}) };   // the key only with the switch on (the frozen record holds the view)
+      calls: st.calls, floatTargets: floatOk, eyeCount: st.eyes.length, open: Array.from(open), eyeIds: st.eyes.map(e => e.id), ...(PH ? { placeholder: { ...PH.counts, ready: PH.ready, warm: PH.stats } } : {}),
+      ...(JG ? { jungle: { state: JG.state, error: JG.error, ms: JG.ms, ...(JG.j ? { counts: JG.j.counts, warm: { tasks: JG.j.stats.tasks, longestMs: JG.j.stats.longestMs, ms: JG.j.stats.ms, files: JG.j.stats.files, steps: JG.j.stats.steps, stepMs: JG.j.stats.stepMs }, ...JG.j.info } : {}) } } : {}) };   // the keys only with the switches on (the frozen record holds the view)
   }
 
   function dispose() { if (!R3 && !tracked) return; guard.drop(); teardown(); }
   function teardown() {
     if (PH) PH.dispose(); PH = null;
+    if (JG && JG.j) JG.j.dispose(); JG = null;
     if (B) { for (const g of B.geos) g.dispose(); for (const m of B.mats) m.dispose(); B.im.dispose(); B.eyes.dispose(); B.drips.dispose(); }
     if (target) target.dispose();
     if (R3) { R3.setRenderTarget(null); R3.resetState(); R3.dispose(); }
@@ -794,11 +831,12 @@ export const HOST = {
   // ?qaPhase=jungle|verse|drop|look|stride (+ ?qaX=, ?qaK=0..7): held states for experiments/47-tiger-leaves-check.mjs;
   // ?qaTigerNow=1: a crossing starts at load (the box cannot press the button); ?qaClosed=1: the leaves never part,
   // ?qaLeaves=0: no leaves drawn (the click check's tiger alone, experiments/47-tiger-leaves-check.mjs);
-  // ?placeholder=all|<parts>: the placeholder test's plain shapes instead of the leaf cards (47-tiger-placeholder.mjs)
+  // ?placeholder=all|<parts>: the placeholder test's plain shapes instead of the leaf cards (47-tiger-placeholder.mjs);
+  // ?jungle=glb: the Blender jungle (47-tiger-leaves-glb.mjs, #609 stage 4); ?qaPhase=growl|shake: its growl or shake_off held
   setup({ q, num }) {
     const ph = q('qaPhase'), x = num('qaX', -8, 8), k = num('qaK', 0, 7), now = q('qaTigerNow') === '1';
-    const closed = q('qaClosed') === '1', noLeaves = q('qaLeaves') === '0', placeholder = partsOf(q('placeholder'));
-    return () => ({ qa: { phase: ph || null, x: Number.isFinite(x) ? x : undefined, k: Number.isFinite(k) ? k : 0, tigerNow: now, closed, noLeaves, ...(placeholder ? { placeholder } : {}) } });
+    const closed = q('qaClosed') === '1', noLeaves = q('qaLeaves') === '0', placeholder = partsOf(q('placeholder')), jungle = q('jungle') === 'glb' ? 'glb' : null;
+    return () => ({ qa: { phase: ph || null, x: Number.isFinite(x) ? x : undefined, k: Number.isFinite(k) ? k : 0, tigerNow: now, closed, noLeaves, ...(placeholder ? { placeholder } : {}), ...(jungle ? { jungle } : {}) } });
   },
   hud: (m, v) => ` · drops ${m.drops} · part ${(m.part ?? 0).toFixed(2)} · beat ${(m.w ?? 0).toFixed(2)}`,
   qa: ({ S, params, state }) => ({

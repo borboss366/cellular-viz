@@ -1,0 +1,618 @@
+{
+ "animations": 0,
+ "attributes": [
+  "NORMAL",
+  "POSITION",
+  "TEXCOORD_0",
+  "_STEM"
+ ],
+ "blender": "5.3.1",
+ "bones": 0,
+ "byteParts": {
+  "images": 752381,
+  "json": 102844,
+  "meshes": 3237375
+ },
+ "bytes": 4092628,
+ "doubleSided": false,
+ "emissiveFactor": [
+  0.85,
+  0.85,
+  0.85
+ ],
+ "emissiveStrength": 1,
+ "materialDetail": [
+  {
+   "doubleSided": false,
+   "emissiveFactor": [
+    0.85,
+    0.85,
+    0.85
+   ],
+   "emissiveStrength": 1,
+   "name": "leaf",
+   "normalMap": true
+  }
+ ],
+ "materials": [
+  "leaf"
+ ],
+ "meshDetail": [
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_banana.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_banana_light.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_banana_light_v1.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_banana_light_v2.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_banana_v1.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_banana_v2.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_fan.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_fan_light.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_fan_light_v1.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_fan_light_v2.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_fan_v1.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_fan_v2.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_fern.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_fern_light.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_fern_light_v1.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_fern_light_v2.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_fern_v1.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_fern_v2.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_monstera.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_monstera_light.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_monstera_light_v1.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_monstera_light_v2.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_monstera_v1.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_monstera_v2.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_round.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_round_light.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_round_light_v1.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_round_light_v2.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_round_v1.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_round_v2.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_sword.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_sword_light.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_sword_light_v1.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_sword_light_v2.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_sword_v1.001"
+  },
+  {
+   "attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "_STEM"
+   ],
+   "materials": [
+    "leaf"
+   ],
+   "name": "leaf_sword_v2.001"
+  }
+ ],
+ "meshes": 36,
+ "nodeTriangles": {
+  "leaf_banana": 1500,
+  "leaf_banana_light": 400,
+  "leaf_banana_light_v1": 400,
+  "leaf_banana_light_v2": 400,
+  "leaf_banana_v1": 1500,
+  "leaf_banana_v2": 1500,
+  "leaf_fan": 1500,
+  "leaf_fan_light": 400,
+  "leaf_fan_light_v1": 400,
+  "leaf_fan_light_v2": 400,
+  "leaf_fan_v1": 1500,
+  "leaf_fan_v2": 1500,
+  "leaf_fern": 1500,
+  "leaf_fern_light": 400,
+  "leaf_fern_light_v1": 400,
+  "leaf_fern_light_v2": 400,
+  "leaf_fern_v1": 1500,
+  "leaf_fern_v2": 1500,
+  "leaf_monstera": 1500,
+  "leaf_monstera_light": 400,
+  "leaf_monstera_light_v1": 400,
+  "leaf_monstera_light_v2": 400,
+  "leaf_monstera_v1": 1500,
+  "leaf_monstera_v2": 1500,
+  "leaf_round": 1500,
+  "leaf_round_light": 400,
+  "leaf_round_light_v1": 400,
+  "leaf_round_light_v2": 400,
+  "leaf_round_v1": 1500,
+  "leaf_round_v2": 1500,
+  "leaf_sword": 1500,
+  "leaf_sword_light": 400,
+  "leaf_sword_light_v1": 400,
+  "leaf_sword_light_v2": 400,
+  "leaf_sword_v1": 1500,
+  "leaf_sword_v2": 1500
+ },
+ "nodes": [
+  "leaf_banana",
+  "leaf_banana_light",
+  "leaf_banana_light_v1",
+  "leaf_banana_light_v2",
+  "leaf_banana_v1",
+  "leaf_banana_v2",
+  "leaf_fan",
+  "leaf_fan_light",
+  "leaf_fan_light_v1",
+  "leaf_fan_light_v2",
+  "leaf_fan_v1",
+  "leaf_fan_v2",
+  "leaf_fern",
+  "leaf_fern_light",
+  "leaf_fern_light_v1",
+  "leaf_fern_light_v2",
+  "leaf_fern_v1",
+  "leaf_fern_v2",
+  "leaf_monstera",
+  "leaf_monstera_light",
+  "leaf_monstera_light_v1",
+  "leaf_monstera_light_v2",
+  "leaf_monstera_v1",
+  "leaf_monstera_v2",
+  "leaf_round",
+  "leaf_round_light",
+  "leaf_round_light_v1",
+  "leaf_round_light_v2",
+  "leaf_round_v1",
+  "leaf_round_v2",
+  "leaf_sword",
+  "leaf_sword_light",
+  "leaf_sword_light_v1",
+  "leaf_sword_light_v2",
+  "leaf_sword_v1",
+  "leaf_sword_v2"
+ ],
+ "scripts": {
+  "tools/blender/47-tiger/common.py": "4965fbb15bdd6a876ad82376ceeeaab71cc0f7b2eb23a7f24693a62d30268832",
+  "tools/blender/47-tiger/export.py": "3510c40ceefc02d587aa3e6bc9d225339ab826f0ddc17b78488e2f9f2ccbc16b",
+  "tools/blender/47-tiger/leaf_export.py": "a5367bdb9ec33458efc7871530f50e645a3b3dce6962db5404b1ab3d1ef36cb6",
+  "tools/blender/47-tiger/leaf_model.py": "fd925c31012161c7addd1be5cba63099e19af50c555ba57c4beb517e0aaf6bf8",
+  "tools/blender/47-tiger/leaf_sim.py": "5599a145dd0c9e557212fe20cec67e59ae447982451c60636b40604969fb7aba",
+  "tools/blender/47-tiger/leaves.py": "016fd2ebec362644dd03a18da3bf341b843b67f9fb49133ffef5669ed04f00f6"
+ },
+ "shapeKeys": [
+  "curl",
+  "droop",
+  "gust",
+  "push"
+ ],
+ "sheet": {
+  "fronts": {
+   "u": [
+    0,
+    0.5
+   ],
+   "v": [
+    0,
+    1
+   ]
+  },
+  "russetDv": 0,
+  "undersideDu": 0.5
+ },
+ "textures": [
+  {
+   "bytes": 531471,
+   "mime": "image/jpeg",
+   "name": "leaf_col",
+   "size": [
+    2048,
+    2048
+   ]
+  },
+  {
+   "bytes": 220910,
+   "mime": "image/jpeg",
+   "name": "leaf_nrm",
+   "size": [
+    1024,
+    1024
+   ]
+  }
+ ],
+ "translucency": 0.15,
+ "triangles": 34200,
+ "variants": 3,
+ "vertices": 22971,
+ "quantized": {
+  "bytes": 3177932,
+  "sha256": "db9add523503bec9213cfb89115cda8d72c6a821a2d15b33dc4f4d84cc2d6740",
+  "before": {
+   "bytes": 4092628,
+   "sha256": "104100feee13afbfe2699c2c49645438eb6ae3b9120278c161e1dbb01737d5d3"
+  },
+  "script": "tools/blender/47-tiger/quantize.mjs",
+  "maxErr": {
+   "NORMAL": 0.00001526,
+   "TEXCOORD": 0.000007629,
+   "morph POSITION": 0.00001526,
+   "morph NORMAL": 0.00001526
+  }
+ }
+}

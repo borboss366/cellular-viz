@@ -5,7 +5,9 @@
 // checkout's experiments/ (tools/headless-lib.mjs: never the show's port, never ?muted=1, closed on every exit path),
 // under ?capture=1, the metronome clock, seed 1, the state held with the scene's ?qaPhase=.
 //
-//   node experiments/47-tiger-leaves-check.mjs [--out <dir>] [--port 0|8791..] [--only <prefix>]   stills + stride sheet
+//   node experiments/47-tiger-leaves-check.mjs [--out <dir>] [--port 0|8791..] [--only <prefix>] [--jungle]   stills + stride sheet
+//     (--jungle: the Blender jungle, ?jungle=glb, the stills named -glb, two more: its growl and shake_off held, and its load's state)
+//     (--full: the stills on a 1920x1080 page, the show's size; without it the page's own size)
 //   node experiments/47-tiger-leaves-check.mjs --gpu [--port …]                                      GPU time a frame
 //   node experiments/47-tiger-leaves-check.mjs --gpu --placeholder [--rounds 3] [--port …]          the placeholder test
 //   node experiments/47-tiger-leaves-check.mjs --values <qa/experiments/N.json> [--seconds 24] [--port …]   value gates
@@ -41,21 +43,29 @@ import { ROOT, DEFAULT_CHROME, serveExperiments, launchChrome } from '../tools/h
 import { STEPPER } from '../qa/runner/test/flow-lab-proof-lib.mjs';
 
 const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
-const OUT = path.resolve(opt('--out', path.join(ROOT, 'out', 'tiger47'))), ONLY = opt('--only', null), GPU = args.includes('--gpu'), PLACEHOLDER = args.includes('--placeholder'), ROUNDS = Math.max(1, +opt('--rounds', '3') || 3), VALUES = opt('--values', null), SECS = Number(opt('--seconds', '24')), CLICK = args.includes('--click'), HITCH = args.includes('--hitch');
+const OUT = path.resolve(opt('--out', path.join(ROOT, 'out', 'tiger47'))), ONLY = opt('--only', null), GPU = args.includes('--gpu'), PLACEHOLDER = args.includes('--placeholder'), ROUNDS = Math.max(1, +opt('--rounds', '3') || 3), VALUES = opt('--values', null), SECS = Number(opt('--seconds', '24')), CLICK = args.includes('--click'), HITCH = args.includes('--hitch'), JUNGLE = args.includes('--jungle'), FULL_STILLS = args.includes('--full');
 const PORT = +opt('--port', 0) || 0;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const BASEQ = 'clock=metronome&audio=clock&capture=1&seed=1&bpm=120';
+// --jungle: the Blender jungle's load as __qa gives it, and its warm steps over 30 ms (each file's and the jungle's own)
+const JUNGLE_STATE = `(() => { const j = window.__qa && window.__qa.tiger && window.__qa.tiger.jungle; if (!j) return null;
+  const w = j.warm, steps = w ? Object.entries(w.files).flatMap(([f, s]) => s.steps.map((n, i) => [f + ' ' + n, s.stepMs[i]])).concat(w.steps.map((n, i) => ['jungle ' + n, w.stepMs[i]])) : [];
+  return { state: j.state, error: j.error, ms: j.ms && Math.round(j.ms), longest: w && +w.longestMs.toFixed(1), tasks: w && w.tasks, tri: j.counts && j.counts.triangles, slow: steps.filter(x => x[1] > 30) }; })()`;
 
 // luma and orange shares of a PNG, from ffmpeg's raw RGB
 function shares(png) {
   const b = execFileSync('ffmpeg', ['-v', 'error', '-i', png, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 64 << 20 });
-  let k8 = 0, k20 = 0, or = 0; const n = b.length / 3;
+  let k8 = 0, k20 = 0, or = 0; const n = b.length / 3, hist = new Float64Array(256), sum = new Float64Array(256);
   for (let i = 0; i < b.length; i += 3) {
     const r = b[i], g = b[i + 1], bl = b[i + 2], y = 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+    hist[Math.min(255, Math.floor(y))]++; sum[Math.min(255, Math.floor(y))] += y;
     if (y <= 8) k8++; if (y <= 20) k20++;
     if (r > 150 && g > 70 && g < 170 && bl < 90) or++;
   }
-  return { black8: 100 * k8 / n, black20: 100 * k20 / n, orange: 100 * or / n };
+  // the mean luma of the darkest tenth (the brief's stage 2, the backdrop: the blacks not lifted)
+  let need = n / 10, tot = 0;
+  for (let v = 0; v < 256 && need > 0; v++) { const take = Math.min(need, hist[v]); tot += hist[v] ? sum[v] * take / hist[v] : 0; need -= take; }
+  return { black8: 100 * k8 / n, black20: 100 * k20 / n, orange: 100 * or / n, dark10: tot / (n / 10) };
 }
 
 // ---- the click checks: a page is { goto(url), key(k), evaluate(expr), wait(ms) }, a Playwright page or a DevTools one,
@@ -272,21 +282,25 @@ try {
   } else {
     fs.mkdirSync(OUT, { recursive: true });
     const shots = [['still-1-jungle', 'jungle'], ['still-2-verse', 'verse'], ['still-3-drop', 'drop'], ['still-4-look', 'look'],
-      ...Array.from({ length: 8 }, (_, k) => [`stride-${k}`, 'stride', `&qaK=${k}`])].filter(s => !ONLY || s[0].startsWith(ONLY));
+      ...(JUNGLE ? [['still-5-growl', 'growl', '&qaK=4'], ['still-6-shake', 'shake', '&qaK=3']] : []),
+      // the stride sheet is the code-built tiger's (the jungle hides it): not with --jungle
+      ...(JUNGLE ? [] : Array.from({ length: 8 }, (_, k) => [`stride-${k}`, 'stride', `&qaK=${k}`]))].filter(s => !ONLY || s[0].startsWith(ONLY));
     const tmp = fs.mkdtempSync(path.join(chrome.prof, 'f-'));
     for (const [name, ph, extra = ''] of shots) {
-      const page = await chrome.openPage({ url: `${srv.base}/scene.html?s=47-tiger-leaves&${BASEQ}&qaPhase=${ph}${extra}`, domains: ['Runtime'] });
-      await sleep(4500);
+      // --full: the show's 1920x1080 (render scale 0.5: 540 rows drawn), for a crop at the projector's own pixels
+      const page = await chrome.openPage({ url: `${srv.base}/scene.html?s=47-tiger-leaves&${BASEQ}&qaPhase=${ph}${extra}${JUNGLE ? '&jungle=glb' : ''}`, ...(FULL_STILLS ? { width: 1920, height: 1080 } : {}), domains: ['Runtime'] });
+      await sleep(JUNGLE ? 9000 : 4500);
+      if (JUNGLE) console.log(`${name}: jungle ${JSON.stringify(await page.evaluate(JUNGLE_STATE))}`);
       const { data } = await chrome.send('Page.captureScreenshot', { format: 'png' }, page.sessionId);
-      const file = path.join(name.startsWith('stride') ? tmp : OUT, `${name}.png`);
+      const file = path.join(name.startsWith('stride') ? tmp : OUT, `${name}${JUNGLE ? '-glb' : ''}.png`);
       fs.writeFileSync(file, Buffer.from(data, 'base64'));
       await page.close();
       if (!name.startsWith('stride')) {
         const s = shares(file);
-        console.log(`${name}: black ${s.black8.toFixed(1)} % (luma <= 8), ${s.black20.toFixed(1)} % (<= 20); orange ${s.orange.toFixed(1)} %`);
+        console.log(`${name}: black ${s.black8.toFixed(1)} % (luma <= 8), ${s.black20.toFixed(1)} % (<= 20); orange ${s.orange.toFixed(1)} %; the darkest tenth's mean luma ${s.dark10.toFixed(2)}`);
       }
     }
-    if (!ONLY || ONLY.startsWith('stride')) {
+    if (!JUNGLE && (!ONLY || ONLY.startsWith('stride'))) {
       const ins = [], f = [];
       for (let k = 0; k < 8; k++) { ins.push('-i', path.join(tmp, `stride-${k}.png`)); f.push(`[${k}]crop=560:300:200:230[c${k}]`); }
       execFileSync('ffmpeg', ['-v', 'error', '-y', ...ins, '-filter_complex', `${f.join(';')};[c0][c1][c2][c3]hstack=4[r0];[c4][c5][c6][c7]hstack=4[r1];[r0][r1]vstack`, path.join(OUT, 'stride-sheet.png')]);

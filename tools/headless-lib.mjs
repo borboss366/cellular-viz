@@ -41,13 +41,14 @@ export async function serveExperiments({ port = 0 } = {}) {
   return { base: `http://127.0.0.1:${srv.address().port}`, close: () => { srv.closeAllConnections(); srv.close(); } };
 }
 
-// one headless Chrome, muted (never the page's ?muted=1), ANGLE on Metal on the Mac, SwiftShader elsewhere.
+// one headless Chrome, muted (never the page's ?muted=1), ANGLE on Metal on the Mac, SwiftShader elsewhere (`angle`: another
+// ANGLE back end, e.g. gl or swiftshader on the Mac, for a load measured as another machine draws).
 // Resolves when its DevTools socket is open; on a Chrome that does not start: prints `<name>: Chrome did not start`
 // and exits 1 (the exit handler closes what was spawned).
-export async function launchChrome({ path: chromePath = DEFAULT_CHROME, prefix = 'headless-', name = 'headless' } = {}) {
+export async function launchChrome({ path: chromePath = DEFAULT_CHROME, prefix = 'headless-', name = 'headless', angle = process.platform === 'darwin' ? 'metal' : 'swiftshader' } = {}) {
   const prof = fs.mkdtempSync(path.join(os.tmpdir(), prefix)), port = 9300 + Math.floor(Math.random() * 500);
   const chrome = spawn(chromePath, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${prof}`, '--mute-audio',
-    '--autoplay-policy=no-user-gesture-required', '--use-angle=' + (process.platform === 'darwin' ? 'metal' : 'swiftshader'), '--enable-unsafe-swiftshader',
+    '--autoplay-policy=no-user-gesture-required', '--use-angle=' + angle, '--enable-unsafe-swiftshader',
     '--window-size=960,540', 'about:blank'], { stdio: 'ignore' });
   chrome.on('error', () => { /* no such binary: the wait below reports it */ });
   // every exit path closes it: a throw, a failed Chrome, Ctrl-C, a kill. 'exit' runs on process.exit, an uncaught error

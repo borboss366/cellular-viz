@@ -27,7 +27,7 @@
 import bpy, json, math, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import V, CAM, CROSS, TIGER_Z, PHASES, PAL, KIND, OUT_DIR, halfW, layout_of, visible_at, log, open_work, fresh_collection, cycles
-from leaves import leaf_matrix
+from leaves import leaf_matrix, VARIANTS
 from look import moon_and_night, only, camera
 from mathutils import Vector, Matrix
 
@@ -61,7 +61,9 @@ def gain(leaf):
 
 
 def node_of(leaf):
-    return f'leaf_{KIND[leaf["kind"]]}{"" if leaf["layer"] <= 2 else "_light"}'
+    # the variant as the scene picks it (47-tiger-leaves-glb.mjs leafNode: the seed's, variant 0 without a suffix)
+    v = leaf['seed'] % VARIANTS
+    return f'leaf_{KIND[leaf["kind"]]}{"" if leaf["layer"] <= 2 else "_light"}{f"_v{v}" if v else ""}'
 
 
 def placed(leaf, part):

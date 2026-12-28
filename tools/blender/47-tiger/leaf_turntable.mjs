@@ -38,7 +38,8 @@ const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf(k);
 const CHROME = opt('--chrome', DEFAULT_CHROME), GPU = args.includes('--gpu'), ROUNDS = Math.max(1, +opt('--rounds', '3') || 3);
 // #609's proposal for a leaf (two shells in the count) and its keys; one sheet for all; the texture and the load as the
 // tiger's; a file at most 6 MB and a scene's files 12 MB (#638's docs/BLENDER_FILES.md)
-export const LEAF_BUDGET = { front: 1500, deep: 400, keys: ['curl', 'droop', 'gust', 'push'], textures: 1, texturePx: BUDGET.texturePx,
+// textures 2 since stage 4: the sheet and the beads' normal map (#656)
+export const LEAF_BUDGET = { front: 1500, deep: 400, keys: ['curl', 'droop', 'gust', 'push'], textures: 2, texturePx: BUDGET.texturePx,
   taskMs: BUDGET.taskMs, loadMs: BUDGET.loadMs, fileBytes: 6 * 1024 * 1024, sceneBytes: 12 * 1024 * 1024 };
 const POSES = ['rest', 'push', 'gust', 'droop', 'curl', 'light'];
 
@@ -97,7 +98,8 @@ async function main() {
       if (!sh) { console.error(`sheet ${name}: not measured`); bad++; continue; }
       const inside = sh.u[0] >= S.fronts.u[0] - eps && sh.u[1] <= S.fronts.u[1] + S.undersideDu + eps && sh.v[0] >= S.fronts.v[0] - eps && sh.v[1] <= S.fronts.v[1] + eps;
       const ok = { inside, fronts: sh.front.n > 0 && sh.front.rgb[1] > sh.front.rgb[0], undersides: sh.under.n > 0 && luma(sh.under.rgb) < luma(sh.front.rgb),
-        russet: sh.russet.n === sh.front.n && sh.russet.off === 0 && sh.russet.rgb[0] > sh.russet.rgb[1] };
+        // no russet copy (russetDv 0, the user's pick on #691): the scene tints the russet leaf, the sheet has none to check
+        russet: S.russetDv === 0 || (sh.russet.n === sh.front.n && sh.russet.off === 0 && sh.russet.rgb[0] > sh.russet.rgb[1]) };
       const fail = Object.entries(ok).filter(([, v]) => !v).map(([k]) => k);
       if (fail.length) { console.error(`sheet ${name}: ${fail.join(', ')} not as leaves.json says (u ${sh.u}, v ${sh.v}, fronts ${sh.front.rgb}, undersides ${sh.under.rgb}, russet ${sh.russet.rgb} with ${sh.russet.off} off the picture)`); bad++; }
     }
