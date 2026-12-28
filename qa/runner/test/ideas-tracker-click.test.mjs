@@ -12,7 +12,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { heavyLock, SMOKE_TIMEOUT_MS } from './fixtures/heavy-lock.mjs';
 import { notTheBox } from './fixtures/box-only.mjs';
-import { clickChecks, seed, startOtherSite } from '../../../tools/ideas-tracker/click-checks.mjs';
+import { clickChecks, seed, startOtherSite, makePoke } from '../../../tools/ideas-tracker/click-checks.mjs';
 import { startServer } from '../../../tools/ideas-tracker/server.mjs';
 // closed when the file ends, even if the test timed out first (#231)
 const atEnd = [];
@@ -74,7 +74,7 @@ test('My visuals in Chromium: every button on both links, 390 and 1280 px, light
       page.click(sel, { timeout: 30e3 })]); };
     return { goto: url => page.goto(url, { timeout: 30e3 }), evaluate: e => page.evaluate(e), clickNav, close: () => page.close() };
   };
-  const res = await clickChecks(open, srv.links, other.url);
+  const res = await clickChecks(open, srv.links, other.url, makePoke(dataDir));
   for (const r of res) t.diagnostic(`${r.ok ? 'ok' : 'FAIL'} ${r.name}: ${r.line}`);
   assert.deepEqual(errors, [], 'no page errors');
   for (const r of res) assert.ok(r.ok, `${r.name}: ${r.line}`);

@@ -5,7 +5,8 @@
 //
 //   node tools/ideas-tracker/click-checks.mjs        a temp data folder, the server on 127.0.0.1, every check; exit 1 on a FAIL
 //
-// clickChecks(open, links, other) → [{ name, ok, line }]. open({ width, height, dark, fresh }) gives a page { goto(url),
+// clickChecks(open, links, other, poke) → [{ name, ok, line }]. poke(name, fn(visual, dir)): change a visual on disk, as
+// the builder does (makePoke(dataDir)); here it answers a change and adds a clip or a line while the page is open. open({ width, height, dark, fresh }) gives a page { goto(url),
 // evaluate(expr), clickNav(selector, origin): click a link and wait until the page navigates to that origin
 // and loads, close() }; fresh: no cookies first.
 // links: the friend's and the user's link of a server started on seed()'s data folder; other: startOtherSite()'s page.
@@ -82,7 +83,28 @@ export async function startOtherSite(links) {
   return { url: `http://localhost:${srv.address().port}/`, close: () => new Promise(r => { srv.closeAllConnections(); srv.close(() => r()); }) };
 }
 
-export async function clickChecks(open, links, other) {
+/** poke(name, fn): fn(visual, its folder) changes the visual named so, saved to disk as the builder would */
+export const makePoke = dataDir => (name, fn) => {
+  const v = L.listVisuals(dataDir).visuals.find(x => x.name === name);
+  if (!v) throw new Error(`no visual ${name}`);
+  fn(v, L.visualDir(dataDir, v.id));
+  L.saveVisual(dataDir, v);
+};
+
+// a 1.5 s WebM made in the page from a canvas, as base64 (a clip that really plays, for the refresh check)
+const RECORD = `(async () => {
+  const c = document.createElement('canvas'); c.width = 160; c.height = 90; const g = c.getContext('2d');
+  const rec = new MediaRecorder(c.captureStream(30), { mimeType: 'video/webm' }), parts = [];
+  rec.ondataavailable = e => parts.push(e.data); rec.start(100);
+  const t0 = performance.now();
+  await new Promise(done => { const f = () => { g.fillStyle = 'hsl(' + ((performance.now() - t0) / 4) + ',80%,50%)'; g.fillRect(0, 0, 160, 90); if (performance.now() - t0 < 1500) setTimeout(f, 30); else done(); }; f(); });
+  const stopped = new Promise(done => { rec.onstop = done; }); rec.stop(); await stopped;
+  const b = new Uint8Array(await new Blob(parts).arrayBuffer());
+  let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
+  return btoa(s);
+})()`;
+
+export async function clickChecks(open, links, other, poke) {
   const out = [], base = new URL(links.friend).origin;
   const check = async (P, name, body) => {
     let r;
@@ -115,6 +137,15 @@ export async function clickChecks(open, links, other) {
     const w = await __w(() => document.getElementById('wait'));
     const s = await __state(), g = s.visuals.find(v => v.name === 'Garden test'), r = g.requests.at(-1);
     return { ok: !!li && !li.querySelector('b + b') && !!w && r.kind === 'change' && r.text === 'Too tidy, <b>wilder</b>', line: (w && w.textContent) + ' · shown as text: ' + (li && !li.querySelector('b + b')) };`);
+  await check(P, 'with a change open: the list and the steps say "Waiting for the builder", and Finished is off', `
+    const sel = document.querySelector('#list [aria-current=true] small').textContent, now = document.querySelector('#steps .now').textContent;
+    const fin = __btn('It’s finished');
+    return { ok: sel === 'Waiting for the builder' && now === 'Waiting for the builder' && !!fin && fin.disabled, line: sel + ' · ' + now + ' · Finished ' + (fin ? (fin.disabled ? 'off' : 'on') : 'missing') };`);
+  // the builder answers the change (update.mjs done): the page sees it by itself
+  poke('Garden test', v => { for (const r of v.requests) if (r.kind === 'change') r.state = 'done'; v.log.push({ who: 'builder', text: 'Wilder now.', at: '' }); });
+  await check(P, '… and once the builder has answered, the page sees it by itself and Finished is on', `
+    const ok = await __w(() => { const f = __btn('It’s finished'); return f && !f.disabled && document.querySelector('#steps .now').textContent === 'Your look' && document.querySelector('#log li').textContent.includes('Wilder now.'); }, 12000);
+    return { ok: !!ok, line: document.querySelector('#steps .now').textContent + ' · ' + document.querySelector('#log li').textContent };`);
   await check(P, 'typed text waits in the box until it is sent (kept over a reload)', `
     __type(document.getElementById('msg'), 'half a thought');
     return { ok: true, line: 'typed' };`);
@@ -155,6 +186,22 @@ export async function clickChecks(open, links, other) {
     const saved = await __w(() => __toast() === 'Saved.');
     const s = await __state(), r = s.visuals.find(v => v.name.startsWith('Lanterns')).refs;
     return { ok: !!img && !!saved && r.length === 1 && r[0].note === 'this pink' && r[0].kind === 'image', line: r.length + ' reference(s), note ' + JSON.stringify(r[0] && r[0].note) };`);
+  await check(P, 'the file picker names the exact kinds (an iPhone hands over a JPEG, not a HEIC)', `
+    const a = document.getElementById('pick').accept;
+    return { ok: a === 'image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime,video/webm', line: a };`);
+  await check(P, 'a reference note is kept in this browser from the first letter (before it is saved)', `
+    const n = document.querySelector('[data-note]'); n.focus(); __type(n, 'half a note');
+    return { ok: true, line: 'typed, not saved' };`);
+  await P.goto(base + '/');
+  await check(P, '… and is there after a reload; saved, it is no longer kept aside', `
+    await __w(() => document.querySelector('h2'));
+    __btn('Lanterns going up').click();
+    const n = await __w(() => document.querySelector('[data-note]'));
+    const kept = n && n.value;
+    n.dispatchEvent(new Event('change', { bubbles: true }));
+    const saved = await __w(async () => (await __state()).visuals.find(v => v.name.startsWith('Lanterns')).refs[0].note === 'half a note');
+    const left = Object.keys(localStorage).filter(k => k.startsWith('ideas-note:'));
+    return { ok: kept === 'half a note' && !!saved && left.length === 0, line: 'after reload ' + JSON.stringify(kept) + ', saved ' + !!saved + ', kept aside ' + left.length };`);
   await check(P, 'an SVG is refused and says so', `
     __file('${svg}', 'photo.png', 'image/png');
     const t = await __w(() => /did not go up/.test(__toast()) && __toast());
@@ -223,6 +270,41 @@ export async function clickChecks(open, links, other) {
     __btn('Garden test').click();
     const l = [...document.querySelectorAll('#log li')].find(x => x.textContent.includes('Lovely'));
     return { ok: !!l && l.querySelector('b').textContent === '${O}' && !!__btn('Send'), line: l ? l.textContent : 'no note' };`);
+
+  // the page fetches its state every 5 s while it is seen, and when it comes back into view; text being typed and a
+  // playing video are left alone (the user, 28 Dec)
+  await P.evaluate(H);
+  const clip = await P.evaluate(RECORD);
+  poke('Garden test', (v, dir) => { const f = L.newFileName('clip', 'webm'); fs.writeFileSync(path.join(dir, 'media', f), Buffer.from(clip, 'base64')); v.media.video = f; });
+  await P.goto(base + '/');
+  await check(P, 'a clip plays, with words being typed', `
+    await __w(() => document.querySelector('h2'));
+    __btn('Garden test').click();
+    const vid = await __w(() => document.querySelector('#stage video'));
+    if (!vid) return { ok: false, line: 'no video' };
+    vid.play().catch(() => {});
+    const playing = await __w(() => !vid.paused && vid.currentTime > 0.2, 8000);
+    vid.__mark = 1;
+    const m = document.getElementById('msg'); m.focus(); __type(m, 'typing this now');
+    return { ok: !!playing, line: 'playing ' + !!playing + ' at ' + vid.currentTime.toFixed(2) + ' s' };`);
+  poke('Garden test', v => { v.log.push({ who: 'builder', text: 'A second version is coming.', at: '' }); v.facts.push(['Frame time', 'not measured yet']); });
+  await check(P, '… the page shows the builder\'s new line by itself, and the words, the focus and the playing clip are kept', `
+    const li = await __w(() => document.querySelector('#log li')?.textContent.includes('A second version'), 12000);
+    const vid = document.querySelector('#stage video'), m = document.getElementById('msg');
+    const t1 = vid && vid.currentTime, on = vid && await __w(() => vid.currentTime !== t1 && !vid.paused, 3000);
+    const fact = [...document.querySelectorAll('#factsBox dt')].some(d => d.textContent === 'Frame time');
+    const ok = !!li && fact && m.value === 'typing this now' && document.activeElement === m && !!vid && vid.__mark === 1 && !!on;
+    return { ok, line: 'line ' + !!li + ', fact ' + fact + ', words ' + JSON.stringify(m.value) + ', focus ' + (document.activeElement === m) + ', same clip ' + (vid && vid.__mark === 1) + ', playing ' + !!on };`);
+  await check(P, 'coming back into view, the page fetches its state at once', `
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    let asked = 0; const f0 = window.fetch; window.fetch = (...a) => { if (String(a[0]).includes('/api/state')) asked++; return f0(...a); };
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+    const ok = await __w(() => asked > 0, 1000);
+    window.fetch = f0;
+    __type(document.getElementById('msg'), '');
+    return { ok: !!ok, line: 'fetched on coming back ' + !!ok };`);
   await P.close();
 
   // from a page on another site, in a browser with no cookie yet: the key link, then a plain link; both open the page
@@ -291,7 +373,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     return { goto, evaluate: p.evaluate, clickNav, close: p.close };
   };
   let res;
-  try { res = await clickChecks(open, srv.links, other.url); } finally { await chrome.close(); await srv.close(); await other.close(); }
+  try { res = await clickChecks(open, srv.links, other.url, makePoke(dataDir)); } finally { await chrome.close(); await srv.close(); await other.close(); }
   for (const r of res) console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.name}: ${r.line}`);
   if (errors.length) console.log(`FAIL page errors: ${errors.join(' | ')}`);
   const bad = res.filter(r => !r.ok).length + (errors.length ? 1 : 0);

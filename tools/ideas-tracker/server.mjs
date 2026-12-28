@@ -76,6 +76,8 @@ export function createHandler({ dataDir, config, host, limits = {} }) {
   const now = () => new Date().toISOString();
   const nextRequest = (v, kind, text) => { const n = v.requests.reduce((m, r) => Math.max(m, r.n), 0) + 1; v.requests.push({ n, kind, text, at: now(), state: 'open' }); };
   const say = (v, who, text) => { if (text) v.log.push({ who, text, at: now() }); };
+  // a build or a change the builder has not answered yet: Finished waits for it (the user, 28 Dec)
+  const unanswered = v => v.requests.some(r => (r.kind === 'build' || r.kind === 'change') && (r.state === 'open' || r.state === 'taken'));
 
   async function friendSay(id, body) {
     const act = body.do, text = L.cleanText(body.text).trim();
@@ -91,6 +93,7 @@ export function createHandler({ dataDir, config, host, limits = {} }) {
         say(v, 'friend', text); nextRequest(v, 'change', text);
       } else if (act === 'done') {
         if (v.step !== 2) throw new L.TrackerError(409, 'Only a version waiting for your look can be finished.');
+        if (unanswered(v)) throw new L.TrackerError(409, 'Wait for the builder’s answer first.');
         say(v, 'friend', text); say(v, 'friend', 'Finished.'); nextRequest(v, 'finished', text); v.step = 3;
       } else throw new L.TrackerError(400, 'unknown action');
     });
@@ -100,7 +103,12 @@ export function createHandler({ dataDir, config, host, limits = {} }) {
     const act = body.do;
     return update(id, v => {
       if (act === 'note') say(v, 'user', L.cleanText(body.text, { required: true }).trim());
-      else if (act === 'back') { if (v.step !== 3 && v.step !== 4) throw new L.TrackerError(409, 'Not with you now.'); v.step = 2; say(v, 'user', 'Back to “your look”.'); }
+      else if (act === 'back') {
+        if (v.step !== 3 && v.step !== 4) throw new L.TrackerError(409, 'Not with you now.');
+        v.step = 2; say(v, 'user', 'Back to “your look”.');
+        // the Finished it answers is closed: the builder never takes it (the user, 28 Dec)
+        for (const r of v.requests) if (r.kind === 'finished' && (r.state === 'open' || r.state === 'taken')) { r.state = 'closed'; r.closed = now(); r.closedBy = 'user'; }
+      }
       else if (act === 'scene') { if (v.step !== 3) throw new L.TrackerError(409, 'Not with you now.'); v.step = 4; say(v, 'user', 'A real scene.'); }
       else throw new L.TrackerError(400, 'unknown action');
     });

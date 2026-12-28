@@ -7,8 +7,11 @@ const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 let S = { role: 'friend', userName: '', visuals: [], textMax: 4000 }, cur = null, pending = null, show = 'video', askDel = null, timer, busy = false;
 const owner = () => S.userName || 'the owner', Owner = () => cap(owner());
 const steps = () => ['Idea', 'Being built', 'Your look', `With ${owner()}`, 'A real scene'];
+// a build or a change not answered yet: the list and the steps say so, and Finished waits (the user, 28 Dec)
+const unanswered = v => (v.requests || []).some(r => (r.kind === 'build' || r.kind === 'change') && (r.state === 'open' || r.state === 'taken'));
+const waits = v => v.step <= 2 && unanswered(v);
 const line = v => {
-  if (v.step === 0 && v.requests?.some(r => r.state === 'open')) return 'Waiting for the builder';
+  if (waits(v)) return 'Waiting for the builder';
   return S.role === 'user'
     ? ['Your friend is telling it', 'Being built now', 'With your friend', 'Your turn: have a look', 'In the set'][v.step]
     : ['Tell it what you want', 'Being built now', 'Your turn: have a look', `${Owner()} is looking`, 'In the set'][v.step];
@@ -27,6 +30,12 @@ const draftKey = id => `ideas-draft:${S.role}:${id ?? 'new'}`;
 const draft = {
   get: (id = cur) => { try { return localStorage.getItem(draftKey(id)) || ''; } catch { return ''; } },
   set: (t, id = cur) => { try { t ? localStorage.setItem(draftKey(id), t) : localStorage.removeItem(draftKey(id)); } catch {} },
+};
+// a reference's note, kept the same way from its first letter until the server has it (null: nothing kept)
+const noteKey = (id, f) => `ideas-note:${S.role}:${id}:${f}`;
+const noteDraft = {
+  get: (id, f) => { try { return localStorage.getItem(noteKey(id, f)); } catch { return null; } },
+  set: (id, f, t) => { try { t === null ? localStorage.removeItem(noteKey(id, f)) : localStorage.setItem(noteKey(id, f), t); } catch {} },
 };
 
 async function api(path, body) {
@@ -78,6 +87,11 @@ const stage = () => {
   $('stage').innerHTML = show === 'video' ? `<video src="${esc(file(v, 'media', m.video))}"${m.stills[0] ? ` poster="${esc(file(v, 'media', m.stills[0]))}"` : ''} controls loop muted playsinline></video>` : `<img src="${esc(file(v, 'media', m.stills[show]))}" alt="Still ${show + 1} of ${esc(v.name)}">`;
   // a video this browser cannot play (an iPhone's HEVC in Chrome, say): offer the file instead
   $('stage').querySelector('video')?.addEventListener('error', () => { $('stage').innerHTML = `<p>This video does not play here. <a href="${esc(file(v, 'media', m.video))}" download>Download it</a></p>`; });
+  thumbs();
+};
+const thumbs = () => {
+  const v = it(), m = v.media || { video: null, stills: [] };
+  if (!m.video && !m.stills.length) { $('thumbs').innerHTML = ''; return; }
   $('thumbs').innerHTML = (m.video ? `<button type="button" data-s="video" aria-pressed="${show === 'video'}">${m.stills[0] ? `<img src="${esc(file(v, 'media', m.stills[0]))}" alt="">` : ''}<span>Video</span></button>` : '') + m.stills.map((s, n) => `<button type="button" data-s="${n}" aria-pressed="${show === n}" aria-label="Still ${n + 1}"><img src="${esc(file(v, 'media', s))}" alt=""></button>`).join('');
 };
 const refs = () => {
@@ -85,7 +99,7 @@ const refs = () => {
   $('refs').innerHTML = v.refs.map((r, n) => {
     const src = esc(file(v, 'refs', r.file));
     const media = r.kind === 'video' ? `<video src="${src}" controls muted playsinline preload="metadata"></video>` : `<img src="${src}" alt="Reference ${n + 1}">`;
-    const note = mine ? `<input type="text" data-note="${esc(r.file)}" maxlength="${S.textMax}" aria-label="What you like in reference ${n + 1}" placeholder="What do you like?" value="${esc(r.note)}">` : (r.note ? `<p class="soft">${esc(r.note)}</p>` : '');
+    const note = mine ? `<input type="text" data-note="${esc(r.file)}" maxlength="${S.textMax}" aria-label="What you like in reference ${n + 1}" placeholder="What do you like?" value="${esc(noteDraft.get(v.id, r.file) ?? r.note)}">` : (r.note ? `<p class="soft">${esc(r.note)}</p>` : '');
     const del = !mine ? '' : askDel === r.file
       ? `<span class="ask"><b>Remove it?</b><button type="button" data-yes="${esc(r.file)}">Yes, remove</button><button type="button" data-no="1">No</button></span>`
       : `<button type="button" data-del="${esc(r.file)}">Remove</button>`;
@@ -101,24 +115,80 @@ const sayBox = v => {
     return `<section class="say"><h3><label for="msg">Your note</label></h3><textarea id="msg" rows="2" maxlength="${S.textMax}" placeholder="Your friend sees it under What was said"></textarea><div class="row"><button type="button" class="main" data-user="note">Save note</button>${s === 3 || s === 4 ? '<button type="button" data-user="back">Back to “your look”</button>' : ''}${s === 3 ? '<button type="button" data-user="scene">A real scene</button>' : ''}</div></section>`;
   }
   if (s >= 3) return '';
-  return `<section class="say"><h3><label for="msg">${s === 0 ? 'Anything to add?' : 'What should change?'}</label></h3><textarea id="msg" rows="2" maxlength="${S.textMax}" placeholder="${s === 0 ? 'How it feels, what it does on the beat' : 'Too busy, sadder, more birds'}"></textarea><div class="row">${s === 0 ? '<button type="button" class="main" data-do="build">Build it</button>' : '<button type="button" class="main" data-do="change">Send</button>'}${s === 2 ? `<button type="button" data-do="done">It’s finished, give it to ${esc(owner())}</button>` : ''}</div>${wait}</section>`;
+  return `<section class="say"><h3><label for="msg">${s === 0 ? 'Anything to add?' : 'What should change?'}</label></h3><textarea id="msg" rows="2" maxlength="${S.textMax}" placeholder="${s === 0 ? 'How it feels, what it does on the beat' : 'Too busy, sadder, more birds'}"></textarea><div class="row">${s === 0 ? '<button type="button" class="main" data-do="build">Build it</button>' : '<button type="button" class="main" data-do="change">Send</button>'}${s === 2 ? `<button type="button" data-do="done"${unanswered(v) ? ' disabled title="Wait for the builder’s answer first"' : ''}>It’s finished, give it to ${esc(owner())}</button>` : ''}</div>${wait}</section>`;
 };
+const stepsHtml = v => steps().map((t, n) => `<li class="${n < v.step ? 'done' : n === v.step ? 'now' : ''}"${n === v.step ? ' aria-current="step"' : ''}><span>${esc(n === v.step && waits(v) ? 'Waiting for the builder' : t)}</span></li>`).join('');
+const toolsHtml = v => { const mine = S.role === 'friend'; return `<h3>Build it with</h3><p class="soft" style="margin-bottom:10px">${mine ? 'Tick what you want. Leave it empty and the builder chooses.' : 'What your friend ticked.'}</p>${TOOLS().map(([k, t, d]) => `<label class="tool"><input type="checkbox" id="t-${k}" data-t="${k}"${v.tools.includes(k) ? ' checked' : ''}${mine ? '' : ' disabled'}><span>${esc(t)}<small>${esc(d)}</small></span>${v.used.includes(k) ? '<span class="tag">Used</span>' : ''}</label>`).join('')}`; };
+const factsHtml = v => `<h3>Good to know</h3>${v.facts.length ? `<dl>${v.facts.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>` : '<p class="soft">Fills in once the first version is there.</p>'}`;
+// the exact kinds the server takes, so an iPhone hands over a JPEG, not a HEIC (the user, 28 Dec)
+const ACCEPT = 'image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime,video/webm';
 const view = () => {
   $('new').hidden = S.role !== 'friend';
   const v = it();
+  shown = v ? JSON.stringify(v) : null;
   if (!v) { $('view').innerHTML = `<p class="soft empty">${S.role === 'friend' ? 'Nothing here yet. Press New idea and say what you would like to see.' : 'Nothing here yet.'}</p>`; return; }
-  const s = v.step, mine = S.role === 'friend';
+  const mine = S.role === 'friend';
   $('view').innerHTML = `<h2>${esc(v.name)}</h2>
-<ol id="steps">${steps().map((t, n) => `<li class="${n < s ? 'done' : n === s ? 'now' : ''}"${n === s ? ' aria-current="step"' : ''}><span>${esc(t)}</span></li>`).join('')}</ol>
+<ol id="steps">${stepsHtml(v)}</ol>
 <div class="stage" id="stage"></div><div class="thumbs" id="thumbs"></div>
 ${sayBox(v)}
 <div class="two"><section><h3>What was said</h3><ul id="log"></ul></section>
-<section><h3>References</h3><div id="refs"></div>${mine ? `<input id="pick" type="file" accept="image/*,video/*" multiple><label id="drop" for="pick"><b id="dropText">Add pictures or videos</b><br><span class="soft">Drop them here, or tap to choose</span></label>` : ''}</section>
-<section><h3>Build it with</h3><p class="soft" style="margin-bottom:10px">${mine ? 'Tick what you want. Leave it empty and the builder chooses.' : 'What your friend ticked.'}</p>${TOOLS().map(([k, t, d]) => `<label class="tool"><input type="checkbox" id="t-${k}" data-t="${k}"${v.tools.includes(k) ? ' checked' : ''}${mine ? '' : ' disabled'}><span>${esc(t)}<small>${esc(d)}</small></span>${v.used.includes(k) ? '<span class="tag">Used</span>' : ''}</label>`).join('')}</section>
-<section><h3>Good to know</h3>${v.facts.length ? `<dl>${v.facts.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>` : '<p class="soft">Fills in once the first version is there.</p>'}</section></div>`;
+<section><h3>References</h3><div id="refs"></div>${mine ? `<input id="pick" type="file" accept="${ACCEPT}" multiple><label id="drop" for="pick"><b id="dropText">Add pictures or videos</b><br><span class="soft">Drop them here, or tap to choose</span></label>` : ''}</section>
+<section id="toolsBox">${toolsHtml(v)}</section>
+<section id="factsBox">${factsHtml(v)}</section></div>`;
   const m = $('msg'); if (m) m.value = draft.get();
   stage(); refs(); log();
 };
+
+// The open visual again, part by part, from what the server says now: the text box is never drawn again (what is
+// being typed and the focus stay), the video only when the clip itself changed (one playing goes on playing), the
+// references only when nothing in them has the focus (the user, 28 Dec)
+let shown = null;
+const html = h => { const t = document.createElement('template'); t.innerHTML = h; return t.content; };
+function patch(old, v) {
+  if (!old || old.id !== v.id || !$('steps')) return view();
+  shown = JSON.stringify(v);
+  if (old.name !== v.name) document.querySelector('#view h2').textContent = v.name;
+  $('steps').innerHTML = stepsHtml(v);
+  // the say box: the same box keeps its text area; only its heading, buttons and waiting line are new
+  const box = document.querySelector('#view .say'), fresh = html(sayBox(v)).querySelector('.say');
+  if (!box || !fresh || !!box.querySelector('[data-user]') !== !!fresh.querySelector('[data-user]')) {
+    if (box && fresh) box.replaceWith(fresh); else if (box) box.remove(); else if (fresh) $('thumbs').after(fresh);
+    const m = $('msg'); if (m && fresh) m.value = draft.get();
+  } else {
+    box.querySelector('h3').replaceWith(fresh.querySelector('h3'));
+    const m = $('msg'); m.placeholder = fresh.querySelector('textarea').placeholder;
+    box.querySelector('.row').replaceWith(fresh.querySelector('.row'));
+    box.querySelector('#wait')?.remove();
+    const w = fresh.querySelector('#wait'); if (w) box.append(w);
+  }
+  const shownMedia = show === 'video' ? old.media?.video : old.media?.stills?.[show], nowMedia = show === 'video' ? v.media?.video : v.media?.stills?.[show];
+  if (shownMedia !== nowMedia || !shownMedia) stage();
+  else if (JSON.stringify(old.media) !== JSON.stringify(v.media)) thumbs();
+  if (JSON.stringify(old.refs) !== JSON.stringify(v.refs) && !$('refs').contains(document.activeElement)) refs();
+  log();
+  if (JSON.stringify([old.tools, old.used]) !== JSON.stringify([v.tools, v.used]) && !$('toolsBox').contains(document.activeElement)) $('toolsBox').innerHTML = toolsHtml(v);
+  $('factsBox').innerHTML = factsHtml(v);
+}
+
+// when the page comes back into view, and every 5 s while it is seen (the user, 28 Dec)
+let fetching = false;
+async function refresh() {
+  if (document.hidden || fetching || busy) return;
+  fetching = true;
+  try {
+    const r = await fetch('/api/state'); if (!r.ok) return;
+    const j = await r.json();
+    const old = shown === null ? null : JSON.parse(shown);
+    for (const v of j.visuals) put(v);
+    S.visuals = S.visuals.filter(v => j.visuals.some(x => x.id === v.id));
+    list();
+    const v = it();
+    if (cur !== null && v && JSON.stringify(v) !== shown) patch(old, v);
+  } catch {} finally { fetching = false; }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+setInterval(refresh, 5e3);
 const all = () => { list(); view(); };
 
 async function addFiles(fs) {
@@ -184,11 +254,15 @@ document.addEventListener('change', async e => {
       }
     });
   } else if (t.dataset.note) {
-    try { put(await api(`/api/visuals/${encodeURIComponent(cur)}/refs/${encodeURIComponent(t.dataset.note)}/note`, { note: t.value })); say('Saved.'); }
-    catch (err) { say(err.message); }   // the text stays in the box
+    const id = cur, f = t.dataset.note;
+    try { put(await api(`/api/visuals/${encodeURIComponent(id)}/refs/${encodeURIComponent(f)}/note`, { note: t.value })); noteDraft.set(id, f, null); say('Saved.'); }
+    catch (err) { say(err.message); }   // the text stays in the box, and in this browser
   }
 });
-document.addEventListener('input', e => { if (e.target.id === 'msg') draft.set(e.target.value); });
+document.addEventListener('input', e => {
+  if (e.target.id === 'msg') draft.set(e.target.value);
+  else if (e.target.dataset.note && cur) noteDraft.set(cur, e.target.dataset.note, e.target.value);
+});
 for (const v of ['dragover', 'dragleave', 'drop']) document.addEventListener(v, e => { const z = e.target.closest?.('#drop'); if (v !== 'dragleave') e.preventDefault(); $('drop')?.classList.toggle('over', v === 'dragover' && !!z); if (v === 'drop' && z) addFiles(e.dataTransfer.files); });
 
 (async () => {

@@ -437,6 +437,17 @@ test('Send, Build it and Finished save a numbered request first; one write at a 
   x = L.readVisual(dataDir, v.id);
   assert.deepEqual(x.requests.map(r => r.n), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
   assert.equal(x.log.length, 11);
+  // Finished waits for the builder's answer to every build and change (the user, 28 Dec)
+  const early = await as('friend', 'POST', `/api/visuals/${v.id}/say`, { body: JSON.stringify({ do: 'done' }) });
+  assert.equal(early.status, 409, 'Finished with a change unanswered');
+  assert.equal(early.json.error, 'Wait for the builder’s answer first.');
+  assert.deepEqual(L.readVisual(dataDir, v.id), x, 'nothing changed');
+  // the builder answers all but one (as update.mjs will): still refused; then the last one
+  x.requests.forEach((r, i) => { if (i < 10) r.state = 'done'; }); L.saveVisual(dataDir, x);
+  assert.equal((await as('friend', 'POST', `/api/visuals/${v.id}/say`, { body: JSON.stringify({ do: 'done' }) })).status, 409, 'one change still open');
+  x = L.readVisual(dataDir, v.id); x.requests[10].state = 'taken'; L.saveVisual(dataDir, x);
+  assert.equal((await as('friend', 'POST', `/api/visuals/${v.id}/say`, { body: JSON.stringify({ do: 'done' }) })).status, 409, 'one change taken, not answered');
+  x = L.readVisual(dataDir, v.id); x.requests[10].state = 'done'; L.saveVisual(dataDir, x);
   assert.equal((await as('friend', 'POST', `/api/visuals/${v.id}/say`, { body: JSON.stringify({ do: 'done' }) })).status, 200);
   x = L.readVisual(dataDir, v.id);
   assert.equal(x.step, 3);
@@ -462,6 +473,30 @@ test('the two links: each does only its own actions; the user\'s change the page
   assert.equal(y.step, 2);
   assert.equal(y.requests.length, 0, 'no request from the user\'s link');
   assert.deepEqual(y.log.map(e => e.who), ['user', 'user', 'user']);
+});
+
+test('Back to "your look" closes the open Finished request: it is never open again, and the next Finished is a new one', async t => {
+  const { as, dataDir, create } = await server(t);
+  const v = await create();
+  let x = L.readVisual(dataDir, v.id); x.step = 2; L.saveVisual(dataDir, x);
+  assert.equal((await as('friend', 'POST', `/api/visuals/${v.id}/say`, { body: JSON.stringify({ do: 'done', text: 'Love it' }) })).status, 200);
+  assert.deepEqual(L.readVisual(dataDir, v.id).requests.map(r => [r.n, r.kind, r.state]), [[1, 'finished', 'open']]);
+  for (const st of ['open', 'taken']) {
+    x = L.readVisual(dataDir, v.id); x.requests.at(-1).state = st; L.saveVisual(dataDir, x);   // taken: the builder had started on it
+    assert.equal((await as('user', 'POST', `/api/visuals/${v.id}/user`, { body: '{"do":"back"}' })).status, 200);
+    x = L.readVisual(dataDir, v.id);
+    assert.equal(x.step, 2);
+    const r = x.requests.at(-1);
+    assert.equal(r.state, 'closed', `a ${st} Finished is closed by Back`);
+    assert.equal(r.closedBy, 'user');
+    assert.ok(!x.requests.some(q => q.state === 'open' || q.state === 'taken'), 'nothing left open for the builder');
+    assert.equal((await as('friend', 'POST', `/api/visuals/${v.id}/say`, { body: JSON.stringify({ do: 'done', text: 'Now it is' }) })).status, 200, 'Finished again');
+  }
+  x = L.readVisual(dataDir, v.id);
+  assert.deepEqual(x.requests.map(r => [r.n, r.kind, r.state]), [[1, 'finished', 'closed'], [2, 'finished', 'closed'], [3, 'finished', 'open']]);
+  // a real scene from "with the user" leaves the Finished as it is (the builder may still be handing it over)
+  assert.equal((await as('user', 'POST', `/api/visuals/${v.id}/user`, { body: '{"do":"scene"}' })).status, 200);
+  assert.equal(L.readVisual(dataDir, v.id).requests.at(-1).state, 'open');
 });
 
 test('Remove moves the file to trash/ with its record; nothing is deleted', async t => {
