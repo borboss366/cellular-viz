@@ -1,0 +1,78 @@
+{
+ "drop": {
+  "size": [
+   128,
+   128
+  ],
+  "grid": [
+   6,
+   4
+  ],
+  "frames": 24,
+  "fpb": 24,
+  "loop": false,
+  "atlas": [
+   768,
+   512
+  ],
+  "max_add_luma": 79.5,
+  "covered": 0.1015
+ },
+ "mist": {
+  "size": [
+   256,
+   128
+  ],
+  "grid": [
+   8,
+   6
+  ],
+  "frames": 48,
+  "fpb": 12,
+  "loop": true,
+  "atlas": [
+   2048,
+   768
+  ],
+  "max_add_luma": 28.9,
+  "covered": 0.3642
+ },
+ "breath": {
+  "size": [
+   128,
+   128
+  ],
+  "grid": [
+   8,
+   4
+  ],
+  "frames": 32,
+  "fpb": 24,
+  "loop": false,
+  "atlas": [
+   1024,
+   512
+  ],
+  "max_add_luma": 34.0,
+  "covered": 0.1481
+ },
+ "spray": {
+  "size": [
+   256,
+   128
+  ],
+  "grid": [
+   6,
+   4
+  ],
+  "frames": 24,
+  "fpb": 24,
+  "loop": false,
+  "atlas": [
+   1536,
+   512
+  ],
+  "max_add_luma": 64.3,
+  "covered": 0.0654
+ }
+}
