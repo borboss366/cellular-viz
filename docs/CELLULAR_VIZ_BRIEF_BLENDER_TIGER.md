@@ -256,7 +256,10 @@ All dim and small. Nothing here may brighten the frame.
   3 go on a side branch, as the stills do; main gets them once, with
   stage 4.
 
-**Budgets.** First numbers, to be corrected by the placeholder test:
+**Budgets.** First numbers, corrected by the placeholder test (#639;
+the user's answer on the decision page #662, 28 Dec): on the box, the
+placeholder at this budget took 2.46 ms p95 of the 7 ms gate, the live
+shadow map 0.44 ms of that, and the shadow map stays.
 
 | | Limit |
 |---|---|
@@ -266,7 +269,8 @@ All dim and small. Nothing here may brighten the frame.
 | The whole frame at density 1 | 300,000 triangles |
 | Textures | 2048 px at most; the leaves share one sheet |
 | Load on a scene switch | under the slot test's one second (the badger: 112 ms on the Mac) |
-| Frame time | the box's 7 ms gate at 1440p, half render scale |
+| Frame time | the box's 7 ms gate at 1440p, half render scale; the real models with their materials at most 5 ms p95, so 2 ms stay for the mist sheets and the backdrop |
+| Load tasks | in tasks while the picture is black, none over 50 ms; nothing compiled or uploaded on a frame that shows |
 
 No compression add-ons: each needs a decoder vendored. WebP is allowed,
 since the vendored loader reads it.

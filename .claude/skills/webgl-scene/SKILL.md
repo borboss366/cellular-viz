@@ -194,6 +194,13 @@ to make a scene darker, flatter or slower than it was kept.
   and the evidence the runner saves for a failing flash row (clips,
   the window's mean luminance, the heat map). Whether the gate is
   right about that scene is the user's ruling, not the builder's.
+- **An approved look that clips (the user, 28 Dec, decision page
+  #662).** When the prototype the user approved clips over 1 % of
+  pixels at the defaults, the scene's limit is set at what the port
+  measures, rounded up, in its own experiment file, with the clip
+  map (port beside prototype) in the pull request. The user looks
+  before the merge. The port must clip no more than the prototype
+  at the same settings.
 - **The general flash row is a notice, not a gate (the user,
   1 Dec).** It counts single pixels and fires on fine structure that
   moves. Leave the look alone and put the notice's numbers in the

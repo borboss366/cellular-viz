@@ -270,8 +270,9 @@ and has not seen your reasoning; that is its use.
     request and list it for him.
   - Three rounds (the user: two on 14 Dec, three since 24 Dec):
     review, your fixes, a second review, your fixes, a third
-    review. You do everything the first and second rounds find;
-    the third round's findings go to the user.
+    review. You do everything the three rounds find (the user,
+    28 Dec, decision page #662), except what changes a look or goes
+    against a ruling of his: that goes to him.
 - **The loop.** You start the reviews, you pick their findings up,
   you close them:
   1. Open the pull request, then launch the reviewer (the line
@@ -303,12 +304,14 @@ and has not seen your reasoning; that is its use.
      launch the reviewer on the new head (`review-<pr>-3`), with the
      same ask (a verdict on each second-round must-fix, and the
      whole diff again). No fixes pushed: no third review.
-  10. **Its findings are the user's to decide.** Do not fix
-     anything the third review finds, must-fix or not. List every
-     finding for the user, one line each, with your view of each (a
-     real fault, or not, and why), and wait. Fix only what he tells
-     you to, as new commits; then the box's runs again (step 5), and
-     no fourth review unless he asks.
+  10. **Its findings: you fix them** (the user, 28 Dec: "The head
+     fixes the third review's findings itself, unless one changes a
+     look or goes against a ruling of yours; those still come to
+     you"). Fix each as new commits, answer on the pull request,
+     then one short review of those fixes alone, and the box's runs
+     again (step 5). A finding that would change a look, or goes
+     against the brief or a ruling of his: do not fix it; list it
+     for him, one line, with your view, and wait.
 - **It stops after three rounds.** A reviewer never starts a
   builder, and you never start a fourth review. Two agents
   answering each other without him is the thing this rule
