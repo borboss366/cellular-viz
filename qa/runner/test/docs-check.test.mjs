@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { check, pathsIn, RULE_PAGES } from '../../../tools/docs-check.mjs';
+import { check, pathsIn, unwrap, RULE_PAGES } from '../../../tools/docs-check.mjs';
 
 const TOOL = fileURLToPath(new URL('../../../tools/docs-check.mjs', import.meta.url));
 
@@ -96,6 +96,41 @@ test('docs-check: placeholders under a real folder, a skill\'s own files and a k
   files['.claude/skills/demo/scripts/loop.sh'] = '';
   const root = repo(files);
   try {
-    assert.deepEqual(check({ root, known: [{ path: 'out', reason: 'tool output', builtWhenNeeded: true }] }).problems, []);
+    assert.deepEqual(check({ root, known: [{ path: 'out/strips', reason: 'tool output', builtWhenNeeded: true }] }).problems, []);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+// The dead paths #669 review 2 found skipped on d6d69730: each must fail, one line each.
+test('docs-check: digit names, _emphasis_, <x:line>, <x#anchor>, {x:line}, a wrapped placeholder, odd parts all fail', () => {
+  const root = repo(pages([
+    '`99-gone-scene.mjs`', '`52-gone.md`', '_qa/GONE.md_', '__qa/runner/gone.mjs__', '<qa/GONE.md:42>', '<qa/GONE.md#sec>',
+    '{qa/GONE.md:42}', '<qa/no-such-dir/<id>.md>', '`qa/a:b/x.mjs`', '`<RUNNER_HOME>/qa/gone.sh`', '`<home>/foo/x.mjs`',
+  ].join('\n') + '\n'));
+  try {
+    const got = check({ root, known: [] }).problems.map(p => p.replace(/(: fix the path,|,) or list it in KNOWN in tools\/docs-check\.mjs with the reason$/, ''));
+    assert.deepEqual(got, [
+      '99-gone-scene.mjs is the name of no file in git', '52-gone.md is the name of no file in git',
+      'qa/GONE.md is not in git', 'qa/runner/gone.mjs is not in git', 'qa/GONE.md is not in git', 'qa/GONE.md is not in git',
+      'qa/GONE.md is not in git', 'qa/no-such-dir/<id>.md: the folder qa/no-such-dir/ before the placeholder is not in git',
+      'qa/a:b/x.mjs: cannot read this path (the part "a:b"): write it plainly',
+      '<RUNNER_HOME>/qa/gone.sh: qa/gone.sh is not in git',
+      '<home>/foo/x.mjs: starts with a placeholder and no repo path follows, so nothing in it can be checked: name the folder',
+    ].map((t, i) => `${RULE_PAGES[1]}:${i + 1}: ${t}`));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('docs-check: KNOWN matches whole entries only, and a bare known name found anywhere in git fails', () => {
+  const known = [{ path: 'qa/later.mjs', reason: '#1, not built' }, { path: 'a.mjs', reason: '#2, not built' }];
+  const root = repo(pages('`qa/later.mjs` and `qa/later.mjs/extra`.\n'));
+  try {
+    assert.deepEqual(check({ root, known }).problems, [
+      `${RULE_PAGES[1]}:1: qa/later.mjs/extra is not in git: fix the path, or list it in KNOWN in tools/docs-check.mjs with the reason`,
+      'tools/docs-check.mjs KNOWN: a.mjs is in git now (#2, not built): take it off the list',
+    ]);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('docs-check: unwrap takes markdown and line or anchor suffixes off, and keeps a placeholder at the start', () => {
+  assert.deepEqual(['**qa/x.md**,', '_qa/x.md_', '<qa/x.md:4-9>', '{qa/x.md#a}', 'qa/x.md:12.', '<scene>/runs', 'qa/<scene>', 'qa/...'].map(unwrap),
+    ['qa/x.md', 'qa/x.md', 'qa/x.md', 'qa/x.md', 'qa/x.md', '<scene>/runs', 'qa/<scene>', 'qa/...']);
 });

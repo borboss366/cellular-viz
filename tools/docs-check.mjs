@@ -24,13 +24,14 @@ export const KNOWN = [
   { path: 'tools/fetch-reference.sh', reason: '#516, not built yet' },
   { path: 'experiments/scenes.json', reason: 'built when needed by the catalogue, not in git', builtWhenNeeded: true },
   { path: 'beatd/.venv', reason: "the trackers' Python environment, made from the pin file on the Mac", builtWhenNeeded: true },
-  { path: 'out', reason: 'tool output (scene strips, stills), gitignored', builtWhenNeeded: true },
+  { path: 'out/strips', reason: "tools/scene-strip.mjs's output, gitignored (out/)", builtWhenNeeded: true },
   { path: 'app/slopbot/main.mjs', reason: "Puggie's worker, in Puggie's own repo (docs/BOX.md history)" },
   // Bare names of files that live outside git.
   { path: 'pin.json', reason: 'written into a pinned set folder by tools/pin-set.mjs', builtWhenNeeded: true },
   { path: 'state.json', reason: "the box runner's state, in RUNNER_STATE", builtWhenNeeded: true },
   { path: 'corpus-map.json', reason: 'private, on the box only (R9)', builtWhenNeeded: true },
   { path: 'three.js', reason: "the library's name, not a file" },
+  { path: '30-neon-rain.html', reason: 'the webgl-scene skill: an example of a scene file name' },
   { path: 'CODING_STANDARDS.md', reason: 'the code-review skill: read it "when it exists"' },
   { path: 'CONTRIBUTING.md', reason: 'the code-review skill: read it "when it exists"' },
   { path: 'GLOSSARY.md', reason: 'the diagnosing-bugs skill: read it "if it exists"' },
@@ -38,26 +39,48 @@ export const KNOWN = [
 
 const EXT = /\.(md|mjs|cjs|js|json|sh|html|py|txt|yml|yaml|glb|blend|png|jpg|webp|css|ts|toml|lock|service|env)$/i;
 const PLACEHOLDER_PART = /[*<>{}$]|^\.\.\.$|^NN($|[-.])/;
-const TRAIL = /[*>}.,:;)\]'"!?]+$/;
+const TRAIL = /[.,:;)\]'"!?]+$/;
+const CLEAN_PART = /^[\w.@+-]+$/;
+const CLOSER = { '<': '>', '{': '}' };
 
-/** One page's text -> [{ line, path }]: every word that may be a repo path (see the top of this file). */
+/** A word as written -> the path inside it: markdown emphasis (*x*, **x**, _x_, __x__) and a wrapping <x> or
+ *  {x} taken off, then a trailing :line, :line-line or #anchor. A <…> or {…} that closes before the first '/'
+ *  is a placeholder (<scene>/runs) and stays. */
+export function unwrap(word) {
+  let p = word;
+  const trail = () => { while (TRAIL.test(p) && !/(^|\/)\.\.\.$/.test(p)) p = p.replace(TRAIL, ''); };
+  for (let again = true; again;) {
+    again = false;
+    const em = p.match(/^([*_]+)(.*)$/s);
+    if (em) { p = em[2]; trail(); if (p.endsWith(em[1])) p = p.slice(0, -em[1].length); again = true; continue; }
+    const close = CLOSER[p[0]];
+    if (close) {
+      const c = p.indexOf(close), sl = p.indexOf('/');
+      if (sl >= 0 && (c < 0 || c > sl)) { p = p.slice(1); trail(); p = p.replace(/(:\d+(-\d+)?|#[\w-]*)$/, ''); if (p.endsWith(close)) p = p.slice(0, -1); again = true; }
+    }
+  }
+  trail();
+  p = p.replace(/(:\d+(-\d+)?|#[\w-]*)$/, '');
+  trail();
+  return p;
+}
+
+/** One page's text -> [{ line, path, bare? }]: every word that may be a repo path (see the top of this file). */
 export function pathsIn(text, tops) {
   const out = [];
-  // A word may start with ./ and holds path characters and placeholders; never one that follows a word
-  // character, '/', '~', ':' or '@' (a URL, a home or absolute path, user@host).
-  const tok = /(?<![\w/~:@.-])(?:\.\/)?([\w.<{*$][\w./@+<>{}*$,-]*)/g;
+  // A word may start with ./ and holds path characters, placeholders and markdown; never one that follows a
+  // word character, '/', '~', ':' or '@' (a URL, a home or absolute path, user@host), nor inside a placeholder
+  // that follows a '/' (~/cv-shows/<pin>/tools/x.sh is not ours).
+  const tok = /(?<![\w/~:@.-])(?<!\/[<{])(?:\.\/)?([\w.<{*$][\w./@+<>{}*$,:#-]*)/g;
   text.split('\n').forEach((l, i) => {
     for (const m of l.matchAll(tok)) {
-      let p = m[1];
-      // Markdown around a path: **x**, *x*, <x>, {x}. Inner placeholders (<scene>, {a,b}) stay.
-      for (let w; (w = p.match(/^(\*+|<|\{)(.*?)(\*+|>|\})([.,:;)]*)$/)) && ({ '<': '>', '{': '}' }[w[1]] ?? w[1]) === w[3] && !/[<>{}*]/.test(w[2]);) p = w[2] + w[4];
-      p = p.replace(/^\*+/, '');
-      while (TRAIL.test(p) && !/\/\.\.\.$/.test(p)) p = p.replace(TRAIL, '');
-      if (!p || /^\.+$/.test(p)) continue;
+      if (m[1].includes('://')) continue;                       // a URL
+      const p = unwrap(m[1]);
+      if (!p || /^\.+$/.test(p) || /^\.\w+$/.test(p)) continue;  // dots, or an extension on its own (.md)
       if (p.includes('/')) {
         const top = p.slice(0, p.indexOf('/'));
-        if (tops.has(top) || EXT.test(p.replace(/\/$/, ''))) out.push({ line: i + 1, path: p });
-      } else if (EXT.test(p) && /^[\w-][\w.-]*$/.test(p) && !/^\d/.test(p)) out.push({ line: i + 1, path: p, bare: true });
+        if (tops.has(top) || EXT.test(p.replace(/\/$/, '')) || tops.has(top.replace(/^[*_<{]+/, ''))) out.push({ line: i + 1, path: p });
+      } else if (EXT.test(p)) out.push({ line: i + 1, path: p, bare: true });
     }
   });
   return out;
@@ -73,12 +96,14 @@ function gitFiles(root) {
 export function check({ root, known = KNOWN, pages = RULE_PAGES }) {
   const tracked = gitFiles(root), files = new Set(tracked), names = new Set(tracked.map(f => f.split('/').pop()));
   const dirs = new Set();
-  for (const f of tracked) for (let i = f.indexOf('/'); i > 0; i = f.indexOf('/', i + 1)) { dirs.add(f.slice(0, i)); names.add(f.slice(f.lastIndexOf('/', i - 1) + 1, i)); }
+  for (const f of tracked) for (let i = f.indexOf('/'); i > 0; i = f.indexOf('/', i + 1)) dirs.add(f.slice(0, i));
   const tops = new Set([...dirs].filter(d => !d.includes('/')));
   // A path names a file (no trailing '/') or a folder (with or without one).
   const inGit = p => p.endsWith('/') ? dirs.has(p.slice(0, -1)) : files.has(p) || dirs.has(p);
-  // A known entry covers its path and anything under it (out covers out/strips/<NN-name>.png).
-  const knownFor = p => known.find(k => { const q = p.replace(/\/$/, ''); return q === k.path || q.startsWith(k.path + '/'); });
+  // A known entry matches its whole path only (a folder before a placeholder is matched the same way).
+  const knownFor = p => known.find(k => k.path === p.replace(/\/$/, ''));
+  // A bare known name is "in git" when a file of that name is anywhere in git, as a bare name is checked.
+  const knownInGit = k => (k.path.includes('/') ? inGit(k.path) : names.has(k.path));
   const skillsDir = path.join(root, '.claude', 'skills');
   const skills = fs.existsSync(skillsDir)
     ? fs.readdirSync(skillsDir).map(d => `.claude/skills/${d}/SKILL.md`).filter(f => fs.existsSync(path.join(root, f))).sort()
@@ -94,18 +119,28 @@ export function check({ root, known = KNOWN, pages = RULE_PAGES }) {
     for (const { line, path: p, bare } of pathsIn(fs.readFileSync(abs, 'utf8'), tops)) {
       checked++;
       if (knownFor(p) || (own && !bare && inGit(own + p))) continue;
-      if (bare) { if (!PLACEHOLDER_PART.test(p) && !names.has(p)) problems.push(`${page}:${line}: ${p} is the name of no file in git: ${todo}`); continue; }
       const parts = p.replace(/\/$/, '').split('/'), at = parts.findIndex(x => PLACEHOLDER_PART.test(x));
-      if (at >= 0) {
+      // Fail closed: a part that is neither a plain name nor a placeholder is reported, never skipped.
+      const odd = parts.find(x => !CLEAN_PART.test(x) && !PLACEHOLDER_PART.test(x));
+      if (odd !== undefined) { problems.push(`${page}:${line}: ${p}: cannot read this path (the part "${odd}"): write it plainly, or ${todo.replace('fix the path, or ', '')}`); continue; }
+      if (bare) { if (at < 0 && !names.has(p)) problems.push(`${page}:${line}: ${p} is the name of no file in git: ${todo}`); continue; }
+      if (at === 0) {
+        // <RUNNER_HOME>/qa/x.sh: a placeholder for a checkout, then a repo path, which is checked.
+        const rest = parts.slice(1);
+        if (!rest.length || !tops.has(rest[0])) { problems.push(`${page}:${line}: ${p}: starts with a placeholder and no repo path follows, so nothing in it can be checked: name the folder, or ${todo.replace('fix the path, or ', '')}`); continue; }
+        if (!rest.some(x => PLACEHOLDER_PART.test(x)) && !inGit(rest.join('/') + (p.endsWith('/') ? '/' : ''))) problems.push(`${page}:${line}: ${p}: ${rest.join('/')} is not in git: ${todo}`);
+        continue;
+      }
+      if (at > 0) {
         const parent = parts.slice(0, at).join('/');
-        if (parent && !dirs.has(parent)) problems.push(`${page}:${line}: ${p}: the folder ${parent}/ before the placeholder is not in git: ${todo}`);
+        if (!dirs.has(parent) && !knownFor(parent) && !(own && dirs.has(own + parent))) problems.push(`${page}:${line}: ${p}: the folder ${parent}/ before the placeholder is not in git: ${todo}`);
         continue;
       }
       if (!tops.has(parts[0])) { problems.push(`${page}:${line}: ${p}: ${parts[0]}/ is not a top folder of the repo: ${todo}`); continue; }
       if (!inGit(p)) problems.push(`${page}:${line}: ${p} is not in git: ${todo}`);
     }
   }
-  for (const k of known) if (!k.builtWhenNeeded && inGit(k.path))
+  for (const k of known) if (!k.builtWhenNeeded && knownInGit(k))
     problems.push(`tools/docs-check.mjs KNOWN: ${k.path} is in git now (${k.reason}): take it off the list`);
   return { problems, checked, pages: pages.length + skills.length };
 }

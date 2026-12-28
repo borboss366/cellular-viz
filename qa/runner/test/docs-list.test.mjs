@@ -1,9 +1,10 @@
 // The pages the box's tests read (docs/TEAMS.md "A docs-only pull request", #659 review 2): a docs-only pull
 // request skips the box unless it touches one of them, so that list must name every repo .md file a test here
 // reads, and nothing else. This reads the tests as text and works out each path the way the test builds it,
-// from the test's own folder. It fails closed: every string in a test that ends in .md must either be part of a
-// path it could follow, or be a name on LOOSE_OK, or sit in a SAMPLE_TEXT file. So a new way of writing a path
-// fails here with a line to fix, instead of slipping by (#669 review 1).
+// from the test's own folder. It fails closed (#669 review 2): every `.md` in a test's code (comments aside),
+// in a string, a template, a regex or anything else, must be explained. Either it is part of a path this
+// followed to a page in the repo, or its file name is on LOOSE_OK, or its line is on EXCLUDE, or its file is
+// on SAMPLE_TEXT. Anything else fails: "unresolved .md in <file>:<line>".
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -16,8 +17,8 @@ const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(TEST_DIR, '../../..');
 const LIST_PAGE = path.join(REPO, 'docs', 'TEAMS.md');
 
-// Tests that name pages only as sample text (file lists fed to a function), never reading them. The loose
-// check skips them; a path they really build and follow still counts as read.
+// Tests that name pages only as sample text (file lists fed to a function), never reading them. Their `.md`s
+// need no explaining; a path they really build and follow still counts as read.
 const SAMPLE_TEXT = {
   'test-set.test.mjs': 'pull request file lists for qa/runner/test-set.mjs',
   'self-update.test.mjs': 'changed-file lists and a made-up repo in a temp folder',
@@ -34,9 +35,18 @@ const LOOSE_OK = {
   'a.md': 'a file committed in a temp repo (runner.test.mjs, commitPaths)',
   'b.md': 'a file committed in a temp repo (runner.test.mjs, commitPaths)',
 };
-// A string with whitespace in it is prose (a test's title or a message), not a path: no test here reads a file
-// whose path has a space in it.
-const isProse = text => /\s/.test(text);
+// Lines that name a page in text only (a test's title, an assertion message), each with its reason. Matched by
+// file and a piece of the line.
+const EXCLUDE = [
+  { file: 'corpus.test.mjs', text: "no private file names or folders in corpus.json or CLOCK_CORPUS.md'", reason: "a test's title" },
+  { file: 'ref-vote.test.mjs', text: '`${id} in CLOCK_CORPUS.md`', reason: 'an assertion message (the page is read with path.join above)' },
+  { file: 'shared.test.mjs', text: "only for a real page with a check.md'", reason: "a test's title" },
+  { file: 'test-pr.test.mjs', text: 'holds the box GPU lock (TEAMS.md step 2)', reason: "a test's title" },
+  { file: 'test-pr.test.mjs', text: 'the honest retry (TEAMS.md step 4)', reason: "a test's title" },
+  { file: 'tracker-frozen.test.mjs', text: `'CLOCK_CORPUS.md has a "Frozen tracker constants" section'`, reason: 'an assertion message (the page is read with new URL above)' },
+  { file: 'tracker-frozen.test.mjs', text: "'frozen tracker: CLOCK_CORPUS.md lists every DEFAULTS constant", reason: "a test's title" },
+  { file: 'tracker-frozen.test.mjs', text: 'the tracker is frozen (CLOCK_CORPUS.md)', reason: 'an assertion message' },
+];
 
 // ---- a small lexer: comments and regex literals blanked, string contents filled, strings kept aside ----
 
@@ -64,16 +74,17 @@ const REGEX_AFTER = /[(,=:[!&|?{};+\-*%<>~^]/;
 /** -> { code, strings }: `code` is `src` with comments and regex literals as spaces and each string's inside as
  *  'x' (same length, same lines), so a search over it never matches inside a string or a comment. */
 export function lex(src) {
-  const code = src.split(''), strings = [];
-  const fill = (a, b, ch) => { for (let k = a; k < b; k++) if (code[k] !== '\n') code[k] = ch; };
+  const code = src.split(''), plain = src.split(''), strings = [];
+  const fill = (a, b, ch, also) => { for (let k = a; k < b; k++) if (code[k] !== '\n') { code[k] = ch; if (also) plain[k] = ch; } };
   let prev = '', i = 0;
   while (i < src.length) {
     const c = src[i], n = src[i + 1];
-    if (c === '/' && n === '/') { const e = src.indexOf('\n', i); const end = e < 0 ? src.length : e; fill(i, end, ' '); i = end; continue; }
-    if (c === '/' && n === '*') { const e = src.indexOf('*/', i + 2); const end = e < 0 ? src.length : e + 2; fill(i, end, ' '); i = end; continue; }
+    if (c === '/' && n === '/') { const e = src.indexOf('\n', i); const end = e < 0 ? src.length : e; fill(i, end, ' ', true); i = end; continue; }
+    if (c === '/' && n === '*') { const e = src.indexOf('*/', i + 2); const end = e < 0 ? src.length : e + 2; fill(i, end, ' ', true); i = end; continue; }
     if (c === "'" || c === '"' || c === '`') {
       const end = skipQuoted(src, i), raw = src.slice(i + 1, end - 1);
-      strings.push({ start: i, end, quote: c, value: c === '`' && raw.includes('${') ? null : raw.replace(/\\(.)/g, '$1'), raw });
+      strings.push({ start: i, end, quote: c, value: c === '`' && raw.includes('${') ? null : raw.replace(/\\(.)/g, '$1'), raw,
+        holes: c === '`' ? holesOf(src, i, end) : [] });
       fill(i + 1, end - 1, 'x'); i = end; prev = 'a'; continue;
     }
     if (c === '/' && (prev === '' || REGEX_AFTER.test(prev) || /\b(return|typeof|in|of|case)\s*$/.test(src.slice(Math.max(0, i - 10), i)))) {
@@ -89,7 +100,25 @@ export function lex(src) {
     if (!/\s/.test(c)) prev = c;
     i++;
   }
-  return { code: code.join(''), strings };
+  return { code: code.join(''), plain: plain.join(''), strings };
+}
+
+/** The `${…}` ranges of the template literal src[start, end). */
+function holesOf(src, start, end) {
+  const out = [];
+  for (let k = start + 1; k < end - 1; k++) {
+    if (src[k] === '\\') { k++; continue; }
+    if (src[k] === '$' && src[k + 1] === '{') {
+      let depth = 0, j = k + 1;
+      for (; j < end; j++) {
+        if (src[j] === "'" || src[j] === '"' || src[j] === '`') { j = skipQuoted(src, j) - 1; continue; }
+        if (src[j] === '{') depth++;
+        else if (src[j] === '}' && --depth === 0) break;
+      }
+      out.push([k, j + 1]); k = j;
+    }
+  }
+  return out;
 }
 
 const OPEN = { '(': ')', '[': ']', '{': '}' };
@@ -139,8 +168,8 @@ const moduleCache = new Map();
 function loadModule(file) {
   file = path.resolve(file);
   if (moduleCache.has(file)) return moduleCache.get(file);
-  const src = fs.readFileSync(file, 'utf8'), { code, strings } = lex(src);
-  const m = { file, dir: path.dirname(file), src, code, strings, byStart: new Map(strings.map(s => [s.start, s])),
+  const src = fs.readFileSync(file, 'utf8'), { code, plain, strings } = lex(src);
+  const m = { file, dir: path.dirname(file), src, code, plain, strings, byStart: new Map(strings.map(s => [s.start, s])),
     pathNs: new Set(), fns: {}, env: {}, ambiguous: new Set() };
   moduleCache.set(file, m);
   for (const im of code.matchAll(/\bimport\s+([^'"`;]*?)\s*from\s*(?=['"])/g)) {
@@ -163,7 +192,7 @@ function loadModule(file) {
     }
   }
   // Every `const|let|var NAME = …` (any indent, several per statement). A name declared twice is ambiguous:
-  // nothing that uses it is followed, so what it names goes to the loose check.
+  // nothing that uses it is followed, so its .md strings stay unexplained and fail.
   const seen = new Map();
   for (const d of code.matchAll(/\b(?:const|let|var)\s+/g)) {
     let k = d.index + d[0].length;
@@ -177,6 +206,11 @@ function loadModule(file) {
       if (code[b] !== ',') break;
       k = b + 1; while (/\s/.test(code[k])) k++;
     }
+  }
+  // A name assigned again anywhere (let x = …; x = …, x += …) is ambiguous too.
+  for (const name of seen.keys()) {
+    const esc = name.replace(/\$/g, '\\$');
+    if ((code.match(new RegExp(`(?<![\\w$.])${esc}\\s*(?:[-+*/%|&?]{1,2})?=(?![=>])`, 'g')) ?? []).length > 1) { m.ambiguous.add(name); delete m.env[name]; }
   }
   return m;
 }
@@ -253,21 +287,25 @@ function loopsOf(m) {
 
 /** Helpers: const NAME = (v) => …  /  function NAME(v) { … }, with the range of the body and its parameter. */
 function helpersOf(m) {
-  const out = {};
+  const out = {}, twice = new Set();
   for (const h of m.code.matchAll(/\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*\(?\s*([A-Za-z_$][\w$]*)\s*\)?\s*=>\s*|\bfunction\s+([A-Za-z_$][\w$]*)\s*\(\s*([A-Za-z_$][\w$]*)\s*\)\s*/g)) {
     const at = h.index + h[0].length;
     const end = m.code[at] === '{' ? closeOf(m.code, at) : exprEnd(m.code, at);
-    out[h[1] ?? h[3]] = { param: h[2] ?? h[4], from: at, to: end < 0 ? m.code.length : end };
+    const name = h[1] ?? h[3];
+    if (Object.hasOwn(out, name) || m.ambiguous.has(name)) twice.add(name);
+    out[name] = { param: h[2] ?? h[4], from: at, to: end < 0 ? m.code.length : end };
   }
+  for (const n of twice) delete out[n];          // two helpers of one name: neither is followed
   return out;
 }
 
-/** One test file -> { reads: absolute paths it builds (ending in .md), loose: [{ text, line }] }. */
+/** One test file -> { reads: [{ path, uses }] for each path it builds that ends in .md (uses: the starts of the
+ *  strings it was built from), mds: [{ line, at, string, hole, tail }] for each `.md` in its code }. */
 export function scanTest(file) {
   const m = loadModule(file), { code } = m;
   const loops = loopsOf(m), helpers = helpersOf(m);
-  const reads = new Set(), taken = new Set();
-  const note = r => { for (const u of r.uses) taken.add(u); const p = typeof r.v === 'string' ? r.v : r.v?.url; if (typeof p === 'string' && p.endsWith('.md')) reads.add(p.replace(/\/$/, '')); };
+  const reads = [];
+  const note = r => { const p = typeof r.v === 'string' ? r.v : r.v?.url; if (typeof p === 'string' && p.endsWith('.md')) reads.push({ path: p.replace(/\/$/, ''), uses: r.uses }); };
 
   // Every scope a position can be in: the product of the loop variables around it, plus a helper's parameter.
   const scopesAt = (pos, extra = {}) => {
@@ -300,13 +338,15 @@ export function scanTest(file) {
     tryCall(a, b, scopesAt(a));
   }
 
-  const loose = [];
-  for (const s of m.strings) {
-    const text = s.value ?? s.raw;
-    if (!text.endsWith('.md') || taken.has(s.start)) continue;
-    loose.push({ text, line: m.src.slice(0, s.start).split('\n').length });
+  const mds = [];
+  for (const o of m.plain.matchAll(/\.md(?!\w)/g)) {
+    const str = m.strings.find(t => o.index > t.start && o.index < t.end) ?? null;
+    const hole = !!str?.holes.some(([a, b]) => o.index >= a && o.index < b);
+    // The file name the .md ends: back to a '/', a quote or the end of a ${} hole.
+    let k = o.index; while (k > (str?.start ?? 0) + 1 && !/[/'"`}\s]/.test(m.src[k - 1])) k--;
+    mds.push({ line: m.src.slice(0, o.index).split('\n').length, at: o.index, string: str, hole, tail: m.src.slice(k, o.index + 3) });
   }
-  return { reads: [...reads], loose };
+  return { reads, mds };
 }
 
 // ---- the check ----
@@ -336,17 +376,28 @@ export function listedPages(text) {
 }
 
 /** The whole check over a folder of tests -> problems, each a line saying what to do. */
-export function checkList({ repo, testDir, listed, tracked, sampleText = SAMPLE_TEXT, looseOk = LOOSE_OK }) {
+export function checkList({ repo, testDir, listed, tracked, sampleText = SAMPLE_TEXT, looseOk = LOOSE_OK, exclude = EXCLUDE }) {
   const rel = p => path.relative(repo, p).split(path.sep).join('/');
   const read = new Map(), problems = [];
   for (const name of fs.readdirSync(testDir).filter(n => /\.(mjs|js|cjs)$/.test(n)).sort()) {
-    const { reads, loose } = scanTest(path.join(testDir, name));
-    for (const p of reads) { const r = rel(p); if (tracked.has(r)) (read.get(r) ?? read.set(r, []).get(r)).push(name); }
+    const file = path.join(testDir, name), { reads, mds } = scanTest(file);
+    const explained = new Set();
+    for (const r of reads) {
+      const page = rel(r.path);
+      if (!tracked.has(page)) continue;            // a path outside the repo or to no page explains nothing
+      (read.get(page) ?? read.set(page, []).get(page)).push(name);
+      for (const u of r.uses) explained.add(u);
+    }
     if (Object.hasOwn(sampleText, name)) continue;
-    for (const l of loose) if (!isProse(l.text) && !Object.hasOwn(looseOk, l.text.split('/').pop()))
-      problems.push(`${name}:${l.line}: '${l.text}' ends in .md but this check cannot tell which file it is: build the path with path.join from a folder constant, or add it to LOOSE_OK or SAMPLE_TEXT in docs-list.test.mjs with the reason`);
+    const lines = fs.readFileSync(file, 'utf8').split('\n');
+    for (const o of mds) {
+      if (o.string && !o.hole && explained.has(o.string.start)) continue;
+      if (!o.hole && Object.hasOwn(looseOk, o.tail.replace(/\\/g, ''))) continue;   // in a string or a regex
+      if (exclude.some(x => x.file === name && lines[o.line - 1].includes(x.text))) continue;
+      problems.push(`unresolved .md in ${name}:${o.line}: ${lines[o.line - 1].trim().slice(0, 100)}: list it, resolve it, or exclude it with a reason (LOOSE_OK, EXCLUDE or SAMPLE_TEXT in docs-list.test.mjs)`);
+    }
   }
-  for (const [page, by] of read) if (!listed.includes(page))
+  for (const [page, by] of [...read].map(([p, b]) => [p, [...new Set(b)]])) if (!listed.includes(page))
     problems.push(`${page} is read by ${by.join(', ')} but not listed in docs/TEAMS.md "A docs-only pull request": add it there`);
   for (const page of listed) {
     if (!tracked.has(page)) problems.push(`${page} is listed in docs/TEAMS.md "A docs-only pull request" but is not in the repo: fix or remove the entry`);
@@ -368,6 +419,7 @@ function fakeRepo(fixture, pages) {
   const testDir = path.join(t, 'qa', 'runner', 'test');
   fs.mkdirSync(testDir, { recursive: true });
   fs.copyFileSync(path.join(TEST_DIR, 'fixtures', fixture), path.join(testDir, 'forms.test.mjs'));
+  fs.copyFileSync(path.join(TEST_DIR, 'fixtures', 'docs-list-relay-like.mjs'), path.join(testDir, 'relay-like.mjs'));
   return { t, testDir, tracked: new Set(pages) };
 }
 
@@ -375,30 +427,35 @@ test('docs-list: the forms a test writes a path in all resolve from the test\'s 
   moduleCache.clear();
   const { t, testDir } = fakeRepo('docs-list-forms.mjs', []);
   try {
-    const { reads, loose } = scanTest(path.join(testDir, 'forms.test.mjs'));
-    assert.deepEqual(reads.map(p => path.relative(t, p).split(path.sep).join('/')).sort(),
+    const { reads, mds } = scanTest(path.join(testDir, 'forms.test.mjs'));
+    assert.deepEqual([...new Set(reads.map(r => path.relative(t, r.path).split(path.sep).join('/')))].sort(),
       ['C/D.md', 'G.md', 'H/I.md', 'docs/A.md', 'docs/J.md', 'docs/K.md', 'docs/L.md', 'docs/M.md', 'docs/N.md', 'docs/O.md',
-        'qa/E.md', 'qa/F.md', 'qa/P.md', 'qa/Q.md', 'qa/experiments/B.md']);
-    assert.deepEqual(loose.map(l => l.text), ['check.md'], 'a temp file stays loose (LOOSE_OK lets it be)');
+        'docs/S.md', 'qa/E.md', 'qa/F.md', 'qa/P.md', 'qa/Q.md', 'qa/experiments/B.md']);
+    assert.equal(mds.length, 17, 'every .md in its code is seen');
   } finally { fs.rmSync(t, { recursive: true, force: true }); }
 });
 
-test('docs-list: a path it cannot follow fails, one line per string (#669 review 1 probes)', () => {
+test('docs-list: an .md it cannot follow fails, one line each (#669 reviews 1 and 2 probes)', () => {
   moduleCache.clear();
-  const { t, testDir, tracked } = fakeRepo('docs-list-slips.mjs', ['docs/ROADMAP.md']);
+  const { t, testDir, tracked } = fakeRepo('docs-list-slips.mjs', ['docs/ROADMAP.md', 'docs/BOX.md']);
   try {
     const problems = checkList({ repo: t, testDir, listed: [], tracked });
-    assert.deepEqual(problems.map(p => p.match(/^forms\.test\.mjs:(\d+): '[^']*ROADMAP\.md' ends in \.md but this check cannot tell/)?.[1]),
-      ['7', '8', '10', '11', '13'], problems.join('\n'));
+    const want = fs.readFileSync(path.join(TEST_DIR, 'fixtures', 'docs-list-slips.mjs'), 'utf8').split('\n')
+      .map((l, i) => (!l.startsWith('//') && l.includes('.md') ? String(i + 1) : null)).filter(Boolean);
+    assert.equal(want.length, 13, 'the fixture holds its 13 probes');
+    assert.deepEqual([...new Set(problems.map(p => p.match(/^unresolved \.md in forms\.test\.mjs:(\d+): /)?.[1]))], want, problems.join('\n'));
   } finally { fs.rmSync(t, { recursive: true, force: true }); }
 });
 
 test('docs-list: an unlisted read, a listed page no test reads, and a listed page not in the repo all fail', () => {
   moduleCache.clear();
   const { t, testDir } = fakeRepo('docs-list-forms.mjs', []);
+  const read = ['C/D.md', 'G.md', 'H/I.md', 'docs/A.md', 'docs/J.md', 'docs/K.md', 'docs/L.md', 'docs/M.md', 'docs/N.md', 'docs/O.md',
+    'docs/S.md', 'qa/E.md', 'qa/F.md', 'qa/P.md', 'qa/Q.md', 'qa/experiments/B.md'];
   try {
-    const tracked = new Set(['docs/A.md', 'docs/Z.md']);
-    assert.deepEqual(checkList({ repo: t, testDir, listed: ['docs/Z.md', 'docs/GONE.md'], tracked }), [
+    const tracked = new Set([...read, 'docs/Z.md']);
+    const listed = [...read.filter(p => p !== 'docs/A.md'), 'docs/Z.md', 'docs/GONE.md'];
+    assert.deepEqual(checkList({ repo: t, testDir, listed, tracked }), [
       'docs/A.md is read by forms.test.mjs but not listed in docs/TEAMS.md "A docs-only pull request": add it there',
       'docs/Z.md is listed in docs/TEAMS.md "A docs-only pull request" but no test in qa/runner/test reads it any more: remove the entry',
       'docs/GONE.md is listed in docs/TEAMS.md "A docs-only pull request" but is not in the repo: fix or remove the entry',

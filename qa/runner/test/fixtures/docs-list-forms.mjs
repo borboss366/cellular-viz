@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as R from "./relay-like.mjs";
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'); // a trailing comment
 const here = path.dirname(fileURLToPath(import.meta.url));
 const HERE = path.dirname(fileURLToPath(import.meta.url)), QA = path.resolve(HERE, '../..');
@@ -28,4 +29,5 @@ readDoc("N.md");
 fs.readFileSync(path.join(REPO, "docs", "O.md"));
 fs.readFileSync(fileURLToPath(new URL('../../P.md', import.meta.url)));
 fs.readFileSync(new URL('../../Q.md', import.meta.url).pathname);
+fs.readFileSync(path.join(R.ROOT, 'docs', 'S.md'));
 fs.writeFileSync(path.join(tmp, 'check.md'), 'x');
