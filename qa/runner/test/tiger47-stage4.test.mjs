@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { quantize, readGlb, writeGlb, accessorValues } from '../../../tools/blender/47-tiger/quantize.mjs';
 import { MODELS } from '../../../tools/blender/47-tiger/assets.mjs';
 import { makeJungle, leafNode, translucentLights, lidWeights, vineWeights, shareWeight, overlayShare, headIn, TIGER, KIND_NAMES, RUSSET_TINT, russetRef, leafGain } from '../../../experiments/47-tiger-leaves-glb.mjs';
-import { ShaderChunk, Scene, WebGLRenderer, PerspectiveCamera, DataTexture, SRGBColorSpace, Texture, MeshDepthMaterial } from '../../../experiments/vendor/three.module.js';
+import { ShaderChunk, Scene, WebGLRenderer, PerspectiveCamera, DataTexture, SRGBColorSpace, Texture, MeshDepthMaterial, ShaderLib } from '../../../experiments/vendor/three.module.js';
 import { trackGL, compileGuard } from '../../../experiments/host/three-kit.js';
 import { measure } from '../../../tools/blender/47-tiger/paws.mjs';
 import { validate } from '../experiment.mjs';
@@ -160,12 +160,12 @@ const JSONS = {
   'leaves.json': { variants: 1, translucency: 0.15, sheet: { russetDv: -0.5 } },
   'sheets.json': { mist: sheet('mist.webp', true), drop: sheet('drop.webp', false), breath: sheet('breath.webp', false), spray: sheet('spray.webp', false) },
 };
-function jungleStage(picture = null) {
+function jungleStage(picture = null, jsons = JSONS) {
   const F = fakeGL([640, 360]), tracked = trackGL(F.gl);
   const renderer = new WebGLRenderer({ canvas: F.canvas, context: F.gl }), scene = new Scene(), camera = new PerspectiveCamera(30, 16 / 9, 0.05, 100);
   const pictures = [];
   const j = makeJungle({ renderer, scene, leaves: TM.layoutOf(1), base: '/a/', guard: compileGuard(),
-    fetchJson: async u => structuredClone(JSONS[u.slice(3)]), fetchBytes: async u => FILES[u.slice(3)],
+    fetchJson: async u => structuredClone(jsons[u.slice(3)]), fetchBytes: async u => FILES[u.slice(3)],
     loadPicture: picture || (async () => { const t = new DataTexture(new Uint8Array(32).fill(90), 4, 2); t.needsUpdate = true; pictures.push(t); return t; }) });
   return { ...F, tracked, renderer, scene, camera, j, pictures, warmArgs: { camera, target: () => null } };
 }
@@ -361,4 +361,34 @@ test('47 stage 4: the leaf sheet has no russet copy (the fronts over its left ha
   const t = tint(base, russetRef(banana)); assert.ok(t[0] > 2 * t[1] && t[0] > 2 * t[2], `russet, not green: ${t.map(v => v.toFixed(3))}`);
   const dark = tint(base.map(c => c * 0.4), russetRef(banana)); assert.ok(Math.abs(dark[0] / t[0] - 0.4) < 1e-6, 'its shading kept as light and dark');
   const g = leafGain({ ...banana, tone: 0.5, light: 1 }); g.forEach(v => assert.ok(Math.abs(v - 1) < 1e-6, 'leafGain at tone 0.5: the tint as it is'));
+});
+
+test('47 stage 4: makeJungle\'s leaf shader on the shipped sheet (russetDv 0): the tint on, after the map and the glow, the glow\'s gain after it, and the russet leaves given their green base (#691, option b)', async () => {
+  const S = jungleStage(null, { ...JSONS, 'leaves.json': { ...JSONS['leaves.json'], sheet: { russetDv: 0 } } });
+  assert.equal(await quiet(() => S.j.warm(S.warmArgs)), true);
+  const ims = []; S.scene.traverse(o => { if (o.isInstancedMesh && o.name.startsWith('leaf_')) ims.push(o); });
+  assert.ok(ims.length > 0);
+  const mat = ims[0].material, sh = { uniforms: {}, vertexShader: ShaderLib.physical.vertexShader, fragmentShader: ShaderLib.physical.fragmentShader };
+  mat.onBeforeCompile(sh);
+  assert.equal(sh.uniforms.russetTintOn.value, 1, 'no russet copy: the tint on');
+  assert.deepEqual(sh.uniforms.russetTint.value.toArray().map(v => +v.toFixed(6)), RUSSET_TINT.map(v => +v.toFixed(6)));
+  const f = sh.fragmentShader, at = t => { const i = f.indexOf(t); assert.ok(i >= 0, t); return i; };
+  const tintMap = at('diffuseColor.rgb = diffuse * russetTint'), tintGlow = at('totalEmissiveRadiance = emissive * russetTint'), gain = at('totalEmissiveRadiance *= vColor.rgb');
+  assert.ok(at('#include <map_fragment>') < tintMap, 'the tint after the map is read');
+  assert.ok(at('#include <emissivemap_fragment>') < tintGlow && tintGlow < gain, 'the glow tinted, then its gain');
+  assert.ok(sh.vertexShader.includes('vRusset = aRusset;') && f.includes('varying float vRusset;'));
+  // the russet leaves carry their green base's luminance, the green ones 0
+  const L = TM.layoutOf(1); let russet = 0;
+  for (const im of ims) {
+    const a = im.geometry.getAttribute('aRusset');
+    for (let k = 0; k < a.count; k++) if (a.getX(k) > 0) russet++;
+    assert.ok([...a.array].every(v => v === 0 || v > 0.01));
+  }
+  assert.equal(russet, L.filter(l => l.russet).length, 'every russet leaf of the layout tinted, no other');
+  // the sheet with a copy (russetDv -0.5): the tint off
+  const S2 = jungleStage(); assert.equal(await quiet(() => S2.j.warm(S2.warmArgs)), true);
+  let m2 = null; S2.scene.traverse(o => { if (!m2 && o.isInstancedMesh && o.name.startsWith('leaf_')) m2 = o.material; });
+  const sh2 = { uniforms: {}, vertexShader: ShaderLib.physical.vertexShader, fragmentShader: ShaderLib.physical.fragmentShader }; m2.onBeforeCompile(sh2);
+  assert.equal(sh2.uniforms.russetTintOn.value, 0, 'a russet copy on the sheet: read, not tinted');
+  S.j.dispose(); S2.j.dispose(); assert.equal(empty(S), 0); assert.equal(empty(S2), 0);
 });

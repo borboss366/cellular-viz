@@ -380,7 +380,7 @@ The brief's "Stage 4": `?jungle=glb` draws the Blender tiger, the leaves, the ba
   | today (one of each kind) | 5 of 21 | 0.76 | |
   | 3 variants in the quarter (built before the pick) | 20 of 21 | 0.46 | the scene 11,921,750 |
   | (a) 2 variants | 14 of 21 | 0.63 | the leaves' file about a third smaller |
-  | **(b), picked and built:** 3 variants over the sheet's left half, the russet leaf tinted by the scene | 11 of 21 | 0.63 | the scene 11,888,788 |
+  | **(b), picked and built:** 3 variants over the sheet's left half, the russet leaf tinted by the scene | 11 of 21 | 0.63 | the scene 11,888,839 |
   | (c) a second 2048 sheet for the variants | as today | 0.76 | about 650,000 more (leaf_col's JPEG): the 12 MB is passed, the user's call |
 
   [The four side by side](https://github.com/borboss366/cellular-viz/blob/mac/tiger-stage4-clips/clips/stage4/sheet-options.png?raw=true) (960x540 crops at the projector's pixels, 47-tiger-leaves-check.mjs --jungle --full, the held jungle: top today and as built, bottom (a) and (b)). The variants change which shape grows where, so the crops differ in content as well as in sharpness. In that study (b)'s russet leaf was green, its tint not built yet; [with the tint](https://github.com/borboss366/cellular-viz/blob/mac/tiger-stage4-clips/clips/stage4/sheet-b-tinted.png?raw=true) it reads russet again ([the three side by side](https://github.com/borboss366/cellular-viz/blob/mac/tiger-stage4-clips/clips/stage4/russet-tint.png?raw=true): the baked russet copy, (b) untinted, (b) tinted). Nothing gets back to today's sharpness without (c).
@@ -410,7 +410,7 @@ The brief's "Stage 4": `?jungle=glb` draws the Blender tiger, the leaves, the ba
 |---|---|---|---|---|
 | Tiger, stripes, fur, face | SDF cards, IK legs | metaballs melted into one skin, a voxel remesh, fur tufts scattered by geometry nodes, stripes painted then baked, a normal map, the face's shape keys | whiskers, wet eyes, gums (#682) | |
 | Movement | 2-bone IK on 47's gait | an armature with IK and poles, NLA actions mixed by three's AnimationMixer on 47's gait, the paws checked on the ground | the belly lag (#682) | |
-| Leaves and their simulation | SDF leaf cards, springs | cloth sims baked to four keys, three variants a kind, spots and dry edges, beads baked to a normal map, the tip lagging the stem | the leaves' tangents: 319,160 bytes more and the scene 237,979 over 12 MB (scene_size.mjs; three draws the beads from the screen's derivatives without them); the sheet's room for the variants is the page's question above | |
+| Leaves and their simulation | SDF leaf cards, springs | cloth sims baked to four keys, three variants a kind, spots and dry edges, beads baked to a normal map, the tip lagging the stem | the leaves' tangents: 319,160 bytes more and the scene 237,979 over 12 MB (scene_size.mjs; three draws the beads from the screen's derivatives without them); the variants' fronts over the sheet's left half with the russet leaf tinted by the scene: the user's pick (b), 28 Dec, 11 of 21 front leaves short of sheet pixels (0.63 at the least), above | |
 | Backdrop | black | a far jungle scattered by geometry nodes, volumetric mist and moon shafts, rendered, the Kuwahara filter, on a card | the second, nearer picture: only if one looks flat, his look decides (#666) | |
 | Trunks, vines, ground | none | curves with a bevel and buttress roots, a voxel remesh, a displacement for the bark, baked; the vines' cloth bake as seven keys, played by the gust | the far vine's swing | |
 | Watchers | eye cards | an owl from metaballs, with lid and look keys; 47's eye cards kept | the frog and the cat: only if he can see the owl in the frame (#666) | |
@@ -421,7 +421,7 @@ The brief's "Stage 4": `?jungle=glb` draws the Blender tiger, the leaves, the ba
 
 | | Measured | The budget |
 |---|---|---|
-| The scene's files (scene_size.mjs, as the test set counts: experiments/assets/47/ and tools/blender/47-tiger/ in git) | 11,888,788 bytes (the leaf sheet as picked, b; tools/blender/47-tiger/warm_tasks.mjs counted too); tiger.glb 3,478,728 (4,437,808 before quantizing), leaves.glb 3,177,932 (4,092,628), jungle.glb 2,855,268 (3,772,804) | 12,000,000; 6,000,000 a file |
+| The scene's files (scene_size.mjs, as the test set counts: experiments/assets/47/ and tools/blender/47-tiger/ in git) | 11,888,839 bytes (the leaf sheet as picked, b; tools/blender/47-tiger/warm_tasks.mjs counted too); tiger.glb 3,478,728 (4,437,808 before quantizing), leaves.glb 3,177,932 (4,092,628), jungle.glb 2,855,268 (3,772,804) | 12,000,000; 6,000,000 a file |
 | Triangles drawn at the most (the jungle's counts) | 272,394 | 300,000 |
 | The held jungle's dark (47-tiger-leaves-check.mjs, both paths) | luma 8 or below: 12.2 % (code-built 7.0 %); the darkest tenth's mean luma 0.28 (code-built 4.67); the sheet as picked | not under today's; not higher than today's |
 | The tiger's orange (the same) | the drop 5.2 % (code-built 5.2 %), the look 5.2 % (code-built 6.0 %) | reported beside the code-built |

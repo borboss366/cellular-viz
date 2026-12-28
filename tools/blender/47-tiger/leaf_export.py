@@ -57,7 +57,7 @@ def run():
             'variants': leaves.VARIANTS, 'translucency': leaves.TRANSLUCENCY,
             # (the fronts' v: the whole height with FRONTS 'half', no russet copy; the bottom half's with 'quarter')
             'sheet': {'fronts': {'u': [0.0, SHEET['under_du']], 'v': [0.0 if FRONTS == 'half' else 1.0 - SHEET['russet_dv'], 1.0]},
-                      'russetDv': -SHEET['russet_dv'], 'undersideDu': SHEET['under_du']}}
+                      'russetDv': -SHEET['russet_dv'] if SHEET['russet_dv'] else 0.0, 'undersideDu': SHEET['under_du']}}   # 0.0, never -0.0
     with open(os.path.join(MODEL, 'leaves.json'), 'w') as f:
         json.dump(meta, f, indent=1, sort_keys=True); f.write('\n')
     log('LEAVES', json.dumps({k: meta[k] for k in ('bytes', 'byteParts', 'triangles', 'attributes', 'shapeKeys', 'textures')}))
