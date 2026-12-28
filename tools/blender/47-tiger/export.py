@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import HERE, log, run_alone
 from model import MODEL
 
-PARTS = ['common.py', 'tiger.py', 'stripes.py', 'model.py', 'export.py']
+PARTS = ['common.py', 'tiger.py', 'stripes.py', 'model.py', 'rig.py', 'actions.py', 'export.py']
 
 
 def image_size(b):
@@ -72,22 +72,132 @@ def glb_stats(path):
             'animations': len(gj.get('animations', []))}
 
 
+def own_channels(glb):
+    """each animation keeps only the channels its action moves (actions.ACTIONS' own bones; the face keys' weights when
+    it keys one), so a clip the scene lays over another (look over the walk, breathe while it stands) holds no other
+    bone at rest; the file is written again without the samplers and the bytes nothing reads any more"""
+    import actions
+    data = open(glb, 'rb').read()
+    jlen = struct.unpack_from('<I', data, 12)[0]
+    gj = json.loads(data[20:20 + jlen]); blen = struct.unpack_from('<I', data, 20 + jlen)[0]
+    binary = data[28 + jlen: 28 + jlen + blen]
+    names = {i: n.get('name') for i, n in enumerate(gj['nodes'])}
+    for an in gj.get('animations', []):
+        beats, loop, fn, own = actions.ACTIONS[an['name']]
+        keys = actions.LOOK_KEYS.get(an['name'], [])
+        keep = []
+        for ch in an['channels']:
+            t = ch['target']; node = names.get(t.get('node'))
+            if t['path'] == 'weights': ok = bool(keys)
+            else: ok = own is None or node in own
+            if ok: keep.append(ch)
+        used = sorted({c['sampler'] for c in keep})
+        remap = {o: i for i, o in enumerate(used)}
+        an['samplers'] = [an['samplers'][o] for o in used]
+        for c in keep: c['sampler'] = remap[c['sampler']]
+        an['channels'] = keep
+    # Blender's exporter samples the first frame of each NLA track before the IK has caught up (it held frame 1's pose,
+    # or the track before's: paws.mjs found the walk_flat's paws 0.0156 off at t = 0): a loop's first sample is set to
+    # its last, the same pose by construction; an action that is not a loop must start at rest, which is checked
+    binary = bytearray(binary)
+    REST = {'translation': [0, 0, 0], 'rotation': [0, 0, 0, 1], 'scale': [1, 1, 1]}
+    worst_rest, worst_at = 0.0, None
+    for an in gj.get('animations', []):
+        loop = actions.ACTIONS[an['name']][1]
+        for ch in an['channels']:
+            sm = an['samplers'][ch['sampler']]; a = gj['accessors'][sm['output']]; bv = gj['bufferViews'][a['bufferView']]
+            off = bv.get('byteOffset', 0) + a.get('byteOffset', 0)
+            total = a['count'] * {'SCALAR': 1, 'VEC3': 3, 'VEC4': 4}[a['type']]
+            path = ch['target']['path']
+            row = len(gj['meshes'][0]['extras']['targetNames']) if path == 'weights' else {'SCALAR': 1, 'VEC3': 3, 'VEC4': 4}[a['type']]
+            last = struct.unpack_from(f'<{row}f', binary, off + (total - row) * 4)
+            if not loop:
+                rest = [0.0] * row if path == 'weights' else gj['nodes'][ch['target']['node']].get(path, REST[path])
+                d = max(abs(x - y) for x, y in zip(last, rest))
+                if path == 'rotation': d = min(d, max(abs(x + y) for x, y in zip(last, rest)))   # q and -q: one turn
+                if d > worst_rest: worst_rest, worst_at = d, (an['name'], gj['nodes'][ch['target']['node']].get('name'), path)
+            struct.pack_into(f'<{row}f', binary, off, *last)
+    log(f'export: each first sample set to its last (the same pose for a loop; the others end {worst_rest:.5f} from rest at most, {worst_at})')
+    if worst_rest > 1e-3: raise RuntimeError(f'an action that is not a loop ends {worst_rest} from rest')
+    binary = bytes(binary)
+    # the accessors and buffer views still read, the binary packed again in their order
+    used_acc = set()
+    for m in gj['meshes']:
+        for p in m['primitives']:
+            used_acc.update(p['attributes'].values()); used_acc.add(p['indices'])
+            for tg in p.get('targets', []): used_acc.update(tg.values())
+    for sk in gj.get('skins', []):
+        if 'inverseBindMatrices' in sk: used_acc.add(sk['inverseBindMatrices'])
+    for an in gj.get('animations', []):
+        for sm in an['samplers']: used_acc.update((sm['input'], sm['output']))
+    acc_map = {o: i for i, o in enumerate(sorted(used_acc))}
+    gj['accessors'] = [gj['accessors'][o] for o in sorted(used_acc)]
+    used_bv = {a['bufferView'] for a in gj['accessors'] if 'bufferView' in a} | {im['bufferView'] for im in gj.get('images', [])}
+    bv_map, out = {}, bytearray()
+    for o in sorted(used_bv):
+        bv = gj['bufferViews'][o]; start = bv.get('byteOffset', 0)
+        while len(out) % 4: out.append(0)
+        chunk = binary[start: start + bv['byteLength']]
+        bv['byteOffset'] = len(out); out += chunk; bv_map[o] = len(bv_map)
+    gj['bufferViews'] = [gj['bufferViews'][o] for o in sorted(used_bv)]
+    for a in gj['accessors']:
+        if 'bufferView' in a: a['bufferView'] = bv_map[a['bufferView']]
+    for im in gj.get('images', []): im['bufferView'] = bv_map[im['bufferView']]
+    for m in gj['meshes']:
+        for p in m['primitives']:
+            p['attributes'] = {k: acc_map[v] for k, v in p['attributes'].items()}; p['indices'] = acc_map[p['indices']]
+            if 'targets' in p: p['targets'] = [{k: acc_map[v] for k, v in tg.items()} for tg in p['targets']]
+    for sk in gj.get('skins', []):
+        if 'inverseBindMatrices' in sk: sk['inverseBindMatrices'] = acc_map[sk['inverseBindMatrices']]
+    for an in gj.get('animations', []):
+        for sm in an['samplers']: sm['input'] = acc_map[sm['input']]; sm['output'] = acc_map[sm['output']]
+    while len(out) % 4: out.append(0)
+    gj['buffers'] = [{'byteLength': len(out)}]
+    js = json.dumps(gj, separators=(',', ':')).encode()
+    js += b' ' * ((4 - len(js) % 4) % 4)
+    body = struct.pack('<II', len(js), 0x4E4F534A) + js + struct.pack('<II', len(out), 0x004E4942) + bytes(out)
+    with open(glb, 'wb') as f: f.write(struct.pack('<III', 0x46546C67, 2, 12 + len(body)) + body)
+    log(f'export: own channels, {len(data)} -> {12 + len(body)} bytes')
+
+
 def run():
     ob = bpy.data.objects['tiger']
+    rig = bpy.data.objects.get('tiger_rig')
     os.makedirs(MODEL, exist_ok=True)
     glb = os.path.join(MODEL, 'tiger.glb')
     bpy.ops.object.select_all(action='DESELECT')
-    ob.hide_viewport = False; ob.hide_set(False); ob.select_set(True); bpy.context.view_layer.objects.active = ob
+    for o in (ob, rig):
+        if o: o.hide_viewport = False; o.hide_set(False); o.select_set(True)
+    bpy.context.view_layer.objects.active = ob
+    bpy.context.scene.render.fps = 24; bpy.context.scene.render.fps_base = 1.0   # 1 s a beat in the file
+    if rig:
+        import actions
+        actions.rest(rig, ob.data.shape_keys)
+        for idb in (rig, ob.data.shape_keys):
+            idb.animation_data.action = None
+            for tr in idb.animation_data.nla_tracks: tr.mute = False
+    # stage 3 (rig.py, actions.py): the skin, the face keys and one animation per NLA track, sampled every frame (the
+    # IK baked into the bones' turns); only the deforming bones
     bpy.ops.export_scene.gltf(filepath=glb, export_format='GLB', use_selection=True, export_apply=False, export_yup=True,
-                              export_animations=False, export_cameras=False, export_lights=False, export_extras=False,
+                              export_animations=bool(rig), export_animation_mode='NLA_TRACKS', export_force_sampling=True,
+                              export_frame_step=1, export_anim_slide_to_zero=True, export_optimize_animation_size=False,
+                              export_def_bones=True, export_morph_animation=True,
+                              export_cameras=False, export_lights=False, export_extras=False,
                               export_materials='EXPORT', export_image_format='AUTO', export_image_quality=92,
                               export_vertex_color='NONE', export_texcoords=True, export_normals=True, export_tangents=True,
-                              export_attributes=False, export_morph=False, export_skins=False)
+                              export_attributes=False, export_morph=bool(rig), export_morph_normal=False,
+                              export_morph_tangent=False, export_skins=bool(rig))
+    if rig: own_channels(glb)
     st = glb_stats(glb)
     if 'TANGENT' not in st['attributes']:   # the exporter drops them silently when an n-gon is left (review 1)
         raise RuntimeError(f'tiger.glb has no tangents: {st["attributes"]}')
     hashes = {p: hashlib.sha256(open(os.path.join(HERE, p), 'rb').read()).hexdigest() for p in PARTS}
     meta = {'scripts': {f'tools/blender/47-tiger/{p}': h for p, h in hashes.items()}, 'blender': bpy.app.version_string, **st}
+    if rig:
+        import actions
+        meta['actions'] = {n: {'beats': b, 'loop': lp, 'proposal': n in actions.PROPOSALS, 'bones': own or 'all'}
+                           for n, (b, lp, fn, own) in actions.ACTIONS.items()}
+        meta['fpb'] = actions.FPB
     with open(os.path.join(MODEL, 'tiger.json'), 'w') as f:
         json.dump(meta, f, indent=1, sort_keys=True)
         f.write('\n')
