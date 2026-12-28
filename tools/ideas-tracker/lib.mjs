@@ -99,6 +99,8 @@ export function isWildcard(a) {
   if (!fam) return true;
   try { return WILD.check(String(a).replace(/^\[|\]$/g, ''), fam === 4 ? 'ipv4' : 'ipv6'); } catch { return true; }
 }
+/** an address and a port as a URL's host: an IPv6 address in brackets */
+export const hostPort = (address, port) => (String(address).includes(':') ? `[${address}]:${port}` : `${address}:${port}`);
 /** inside a git work tree? (the data folder must not be: nothing the friend adds may reach the repo) */
 export function insideGit(dir) {
   let d = path.resolve(dir);

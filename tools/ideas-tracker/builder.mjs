@@ -80,7 +80,11 @@ export function createBuilder({ config, update, list, now = () => new Date().toI
     // marked before hc is called and saved, so a request is handed over at most once, even if the server stops
     // halfway; a refusal hc reports before typing anything (blocked, no such terminal) frees it again
     const at = now();
-    await update(w.id, v => { const r = v.requests.find(x => x.n === w.r.n); if (!r || r.sending) throw new Error('taken meanwhile'); r.sending = at; });
+    // looked at again, under the write lock: while hc get ran, the user may have closed it (Back to "your look") or the
+    // builder taken it (update.mjs); then it is not sent (review #675)
+    let still = false;
+    await update(w.id, v => { const r = v.requests.find(x => x.n === w.r.n); if (r && r.state === 'open' && !r.sending) { r.sending = at; still = true; } });
+    if (!still) return `not sent: ${w.id} ${w.r.n} is no longer open`;
     const args = state === 'waiting' ? ['send', t, msg] : ['run', '--bg', '--no-parent', '--name', t, '--cwd', dir, 'claude', msg];
     const res = await hcCall(bin, args, state === 'waiting' ? SEND_MS : RUN_MS);
     cache = null;

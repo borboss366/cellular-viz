@@ -42,7 +42,13 @@ const noteDraft = {
   set: (id, f, t) => { try { t === null ? localStorage.removeItem(noteKey(id, f)) : localStorage.setItem(noteKey(id, f), t); } catch {} },
 };
 
+// every write counts: a state fetched while one was in flight is older than what the page has (review #675)
+let writes = 0;
 async function api(path, body) {
+  writes++;
+  try { return await post(path, body); } finally { writes++; }
+}
+async function post(path, body) {
   let r;
   try {
     r = await fetch(path, body instanceof Blob ? { method: 'POST', body } : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) });
@@ -162,7 +168,7 @@ function patch(old, v) {
   // the say box: the same box keeps its text area; only its heading, buttons and waiting line are new
   const box = document.querySelector('#view .say'), fresh = html(sayBox(v)).querySelector('.say');
   if (!box || !fresh || !!box.querySelector('[data-user]') !== !!fresh.querySelector('[data-user]')) {
-    if (box && fresh) box.replaceWith(fresh); else if (box) box.remove(); else if (fresh) $('thumbs').after(fresh);
+    if (box && fresh) box.replaceWith(fresh); else if (box) box.remove(); else if (fresh) $('live').after(fresh);   // where view() puts it: after "Play it live", beside the video (review #675)
     const m = $('msg'); if (m && fresh) m.value = draft.get();
   } else {
     box.querySelector('h3').replaceWith(fresh.querySelector('h3'));
@@ -187,8 +193,10 @@ async function refresh() {
   if (document.hidden || fetching || busy) return;
   fetching = true;
   try {
+    const w0 = writes;
     const r = await fetch('/api/state'); if (!r.ok) return;
     const j = await r.json();
+    if (writes !== w0 || busy) return;   // a write began or ended meanwhile: this state may be older; the next one is not
     const old = shown === null ? null : JSON.parse(shown), playWas = S.play;
     S.builder = j.builder; S.play = j.play; builder();
     for (const v of j.visuals) put(v);
@@ -266,8 +274,9 @@ document.addEventListener('change', async e => {
       }
     });
   } else if (t.dataset.note) {
-    const id = cur, f = t.dataset.note;
-    try { put(await api(`/api/visuals/${encodeURIComponent(id)}/refs/${encodeURIComponent(f)}/note`, { note: t.value })); noteDraft.set(id, f, null); say('Saved.'); }
+    const id = cur, f = t.dataset.note, sent = t.value;
+    // kept aside until the server has exactly what is kept: letters typed while it was being saved stay kept
+    try { put(await api(`/api/visuals/${encodeURIComponent(id)}/refs/${encodeURIComponent(f)}/note`, { note: sent })); if ((noteDraft.get(id, f) ?? sent) === sent) noteDraft.set(id, f, null); say('Saved.'); }
     catch (err) { say(err.message); }   // the text stays in the box, and in this browser
   }
 });
@@ -281,7 +290,7 @@ for (const v of ['dragover', 'dragleave', 'drop']) document.addEventListener(v, 
   try {
     const r = await fetch('/api/state');
     if (!r.ok) throw new Error(r.status === 403 ? 'Open your long link once more.' : `The Mac answered ${r.status}.`);
-    S = await r.json(); last = S.play;
+    S = await r.json();
     cur = S.visuals[0]?.id ?? null;
     if (cur === null && S.role === 'friend') pending = null;
     all();

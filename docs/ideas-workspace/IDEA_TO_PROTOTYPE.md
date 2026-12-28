@@ -163,5 +163,6 @@ words. You write back to the page only with
 which ends with a commit on this Mac: push nothing, open no issue. Run
 `take` again before you start it. If the user has sent the visual back
 ("Back to your look"), the request is closed and `take` refuses it:
-leave it and take the next one. Only the user marks "a real scene";
+leave it and take the next one. When the commit is made, close the
+request with `done <id> <n>` (a visual with the user takes no `step`). Only the user marks "a real scene";
 `update.mjs` cannot.

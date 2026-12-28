@@ -47,7 +47,7 @@ test('My visuals in Chromium: every button on both links, 390 and 1280 px, light
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ideas-click-'));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   const play = await startPlaySite();
-  t.after(() => play.close());
+  t.after(() => play.close()); atEnd.push(() => play.close());   // stopped on a timeout too (review #675)
   seed(dataDir, { playPort: play.port });
   const srv = await startServer({ dataDir, address: '127.0.0.1', port: 0 });
   t.after(() => srv.close()); atEnd.push(() => srv.close());

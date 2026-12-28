@@ -70,11 +70,6 @@ const H = `(() => {
   window.__file = (b64, name, type) => { const dt = new DataTransfer(); dt.items.add(new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], name, { type })); const p = document.getElementById('pick'); p.files = dt.files; p.dispatchEvent(new Event('change', { bubbles: true })); };
   return true; })()`;
 
-/**
- * A page on another site linking to the tracker: the key link and a plain link (the user, 28 Dec: links tapped in a chat
- * app must open the page). Served on 127.0.0.1 and opened as http://localhost:<port>/, which is another site than
- * 127.0.0.1 to a browser's cookies, ports aside.
- */
 /** a stand-in for the workspace's own server, where "Play it live" points: anything that answers on 127.0.0.1 */
 export async function startPlaySite() {
   const srv = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/plain' }); r.end('a prototype'); });
@@ -82,6 +77,11 @@ export async function startPlaySite() {
   return { port: srv.address().port, close: () => new Promise(r => { srv.closeAllConnections(); srv.close(() => r()); }) };
 }
 
+/**
+ * A page on another site linking to the tracker: the key link and a plain link (the user, 28 Dec: links tapped in a chat
+ * app must open the page). Served on 127.0.0.1 and opened as http://localhost:<port>/, which is another site than
+ * 127.0.0.1 to a browser's cookies, ports aside.
+ */
 export async function startOtherSite(links) {
   const plain = new URL(links.friend).origin + '/';
   const page = `<!DOCTYPE html><meta charset="utf-8"><title>elsewhere</title><a id="key" href="${links.friend}">the link</a> <a id="plain" href="${plain}">a plain link</a>`;
@@ -390,6 +390,45 @@ export async function clickChecks(open, links, other, poke) {
     const ok = await __w(() => document.querySelector('#list [aria-current=true] small')?.textContent === 'In the set');
     return { ok: !!ok, line: document.querySelector('#steps .now')?.textContent };`);
   await as(links.friend, 'Paper boats', 'a real scene: in the set for the friend too', { line: 'In the set', step: 'A real scene', finished: 'none' });
+
+  // review #675: the say box comes back where it was; a slow fetch never undoes a newer write; a note typed while its
+  // save is under way stays kept
+  await P.goto(links.friend); await P.evaluate(H);
+  await check(P, 'Herd test with the user: the friend has no message box', `
+    const b = await __w(() => __btn('Herd test')); b.click();
+    const ok = await __w(() => document.querySelector('#steps .now')?.textContent === 'With ${O}');
+    return { ok: !!ok && !document.querySelector('#view .say'), line: 'message box ' + !!document.querySelector('#view .say') };`);
+  poke('Herd test', v => { v.step = 2; v.log.push({ who: 'user', text: 'Back to “your look”.', at: '' }); });
+  await check(P, '… sent back while the page is open: the message box comes back below "Play it live", beside the video', `
+    const box = await __w(() => document.querySelector('#view .say'), 12000);
+    const prev = box && box.previousElementSibling;
+    return { ok: !!box && !!prev && prev.id === 'live', line: 'after ' + (prev ? '#' + prev.id : 'nothing') };`);
+  await check(P, 'a state fetched slowly, while a message is sent, does not undo the message', `
+    const f0 = window.fetch; let slow = 0, done = 0;
+    window.fetch = (u, o) => { const p = f0(u, o); if (String(u) === '/api/state' && !o) { slow++; return p.then(r => new Promise(res => setTimeout(() => { done++; res(r); }, 1500))); } return p; };
+    document.dispatchEvent(new Event('visibilitychange'));
+    await __w(() => slow > 0, 1000);
+    __type(document.getElementById('msg'), 'A newer line');
+    __btn('Send').click();
+    const shown = await __w(() => document.querySelector('#log li')?.textContent.includes('A newer line'));
+    const back = await __w(() => done > 0, 4000);
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const still = document.querySelector('#log li')?.textContent.includes('A newer line'), sel = document.querySelector('#list [aria-current=true] small').textContent;
+    window.fetch = f0;
+    return { ok: !!shown && !!back && !!still && sel === 'Waiting for the builder', line: 'shown ' + !!shown + ', slow fetch back ' + !!back + ', still shown ' + !!still + ' · ' + sel };`);
+  await check(P, 'a note typed further while it is being saved stays kept in this browser', `
+    __btn('Garden test').click();
+    const n = await __w(() => document.querySelector('[data-note]'));
+    const f0 = window.fetch; let answered = 0;
+    window.fetch = (u, o) => String(u).endsWith('/note') ? new Promise(go => setTimeout(go, 800)).then(() => f0(u, o)).then(r => { answered++; return r; })   /* a slow server, made so: not a wait */ : f0(u, o);
+    n.focus(); __type(n, 'first'); n.dispatchEvent(new Event('change', { bubbles: true }));
+    __type(n, 'first and more');
+    const saved = await __w(() => answered === 1 && __toast() === 'Saved.', 5000);
+    window.fetch = f0;
+    const k = Object.keys(localStorage).find(x => x.startsWith('ideas-note:')), kept = k && localStorage.getItem(k);
+    n.dispatchEvent(new Event('change', { bubbles: true }));
+    const all = await __w(async () => (await __state()).visuals.find(v => v.name === 'Garden test').refs[0].note === 'first and more' && !Object.keys(localStorage).some(x => x.startsWith('ideas-note:')));
+    return { ok: !!saved && kept === 'first and more' && !!all, line: 'kept after the first save ' + JSON.stringify(kept) + ', then saved and cleared ' + !!all };`);
   await P.close();
 
   // from a page on another site, in a browser with no cookie yet: the key link, then a plain link; both open the page

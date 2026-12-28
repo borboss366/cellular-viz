@@ -41,14 +41,14 @@ const exit = argv[0] === 'send' ? (st.sendExit || 0) : argv[0] === 'run' ? (st.r
 fs.appendFileSync(path.join(dir, 'calls.jsonl'), JSON.stringify({ argv, saved, exit }) + '\\n');
 const set = s => fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ ...st, state: s }));
 const end = (code) => setTimeout(() => process.exit(code), st.slowMs || 0);
-if (argv[0] === 'get') {
+if (argv[0] === 'get') setTimeout(() => {   // getSlowMs: a slow hc get, for what happens meanwhile
   if (st.state === 'missing') { process.stderr.write('{"error":{"kind":"not_found"}}'); process.exit(3); }
   if (st.state === 'finished') { process.stdout.write(JSON.stringify({ state: 'finished', status: null })); process.exit(0); }
   process.stdout.write(JSON.stringify({ state: 'live', status: { app: 'claude-code', state: st.state } })); process.exit(0);
-}
+}, st.getSlowMs || 0);
 if (argv[0] === 'send') { const c = st.sendExit || 0; if (!c) set('working'); end(c); }
 else if (argv[0] === 'run') { const c = st.runExit || 0; if (!c) set('working'); end(c); }
-else process.exit(64);
+else if (argv[0] !== 'get') process.exit(64);
 `, { mode: 0o755 });
   const setState = s => fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify(s));
   const calls = () => { try { return fs.readFileSync(path.join(dir, 'calls.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)); } catch { return []; } };
@@ -58,7 +58,7 @@ else process.exit(64);
 function req(base, method, p, { headers = {}, body = null } = {}) {
   const u = new URL(base);
   return new Promise((resolve, reject) => {
-    const r = http.request({ host: u.hostname, port: u.port, method, path: p, headers: { ...(body ? { 'content-length': Buffer.byteLength(body) } : {}), ...headers } }, res => {
+    const r = http.request({ host: u.hostname.replace(/^\[|\]$/g, ''), port: u.port, method, path: p, headers: { ...(body ? { 'content-length': Buffer.byteLength(body) } : {}), ...headers } }, res => {
       const cs = []; res.on('data', c => cs.push(c)); res.on('end', () => { const b = Buffer.concat(cs); let j = null; try { j = JSON.parse(b); } catch {} resolve({ status: res.statusCode, headers: res.headers, body: b, json: j }); });
     });
     r.on('error', reject); r.end(body);
@@ -66,7 +66,7 @@ function req(base, method, p, { headers = {}, body = null } = {}) {
 }
 
 /** a server whose config names the stand-in; { s, dataDir, hc, as, agent, create, build } */
-async function setup(t, { terminal = TERMINAL, state = 'idle', kickEvery = 3600e3, config = {}, dataDir = null } = {}) {
+async function setup(t, { terminal = TERMINAL, state = 'idle', kickEvery = 3600e3, config = {}, dataDir = null, address = '127.0.0.1' } = {}) {
   const own = !dataDir;
   dataDir ??= tmp();
   const hcDir = tmp('ideas-hc-');
@@ -74,8 +74,8 @@ async function setup(t, { terminal = TERMINAL, state = 'idle', kickEvery = 3600e
   const hc = fakeHc(hcDir, dataDir);
   hc.setState({ state });
   const { config: c } = L.loadConfig(dataDir);
-  L.writeJson(path.join(dataDir, 'config.json'), { ...c, terminal, checkout: terminal ? dataDir : '', hc: hc.bin, ...config });
-  const s = await startServer({ dataDir, address: '127.0.0.1', port: 0, kickEvery, builderOpts: { freshMs: 0, log: () => {} } });
+  L.writeJson(path.join(dataDir, 'config.json'), { ...c, address, terminal, checkout: terminal ? dataDir : '', hc: hc.bin, ...config });
+  const s = await startServer({ dataDir, address, port: 0, kickEvery, builderOpts: { freshMs: 0, log: () => {} } });
   t.after(() => s.close());
   // update.mjs reaches the server by the config's address and port: the port this one listens on, never the default
   // (another page may be running there)
@@ -205,13 +205,11 @@ test('no terminal: one is started with the request as its first task; two reques
       await settle(s); await s.builder.kick();
       const runs = hc.sends();
       assert.equal(runs.length, 1, JSON.stringify(runs));
-      const first = [a, b].sort((x, y) => x.requests[0].at.localeCompare(y.requests[0].at) || 0)[0];
       assert.deepEqual(runs[0].argv.slice(0, 8), ['run', '--bg', '--no-parent', '--name', TERMINAL, '--cwd', dataDir, 'claude']);
       assert.match(runs[0].argv[8], /^v[0-9a-z]+, request 1: read it with update\.mjs$/);
       assert.equal(runs[0].argv.length, 9);
       assert.equal(runs[0].saved, true);
       assert.ok([a.id, b.id].includes(runs[0].argv[8].split(',')[0]));
-      void first;
       // the started agent takes its own request; the other one waits for it, and next gives it
       const sentId = runs[0].argv[8].split(',')[0], other = sentId === a.id ? b : a;
       await cli('take', sentId, '1');
@@ -242,6 +240,46 @@ test('hc refuses before typing (blocked, exit 9): sent later; any other failure 
     assert.match(read(v.id).requests[0].notSent, /hc send answered 1/);
     assert.equal(read(v.id).requests[0].state, 'open', 'still open: update.mjs next gets it');
   });
+});
+
+test('a request closed or taken while hc get runs is not sent (looked at again before the send)', async t => {
+  for (const how of ['closed by Back', 'taken by the builder']) {
+    await t.test(how, async t2 => {
+      const { s, hc, create, as, read, dataDir, cli } = await setup(t2, { state: 'working' });
+      const v = await create();
+      let x = read(v.id); x.step = 2; L.saveVisual(dataDir, x);
+      assert.equal((await as('friend', 'POST', `/api/visuals/${v.id}/say`, { body: JSON.stringify({ do: 'done', text: 'Love it' }) })).status, 200);
+      await settle(s);
+      assert.equal(hc.sends().length, 0, 'the builder was working');
+      hc.setState({ state: 'idle', getSlowMs: 800 });
+      const n = hc.calls().length;
+      const k = s.builder.kick();
+      // while that hc get runs
+      const t0 = Date.now();
+      while (hc.calls().length === n && Date.now() - t0 < 10e3) await new Promise(r => setTimeout(r, 10));
+      if (how === 'closed by Back') assert.equal((await as('user', 'POST', `/api/visuals/${v.id}/user`, { body: '{"do":"back"}' })).status, 200);
+      else await cli('take', v.id, '1');
+      await k;
+      assert.equal(hc.sends().length, 0, 'nothing sent');
+      x = read(v.id);
+      assert.equal(x.requests[0].state, how === 'closed by Back' ? 'closed' : 'taken');
+      assert.ok(!x.requests[0].sending && !x.requests[0].sent);
+    });
+  }
+});
+
+test('a Finished that waited while the builder was busy, then closed by Back, is never sent', async t => {
+  const { s, hc, create, as, read, dataDir } = await setup(t, { state: 'working' });
+  const v = await create();
+  const x = read(v.id); x.step = 2; L.saveVisual(dataDir, x);
+  assert.equal((await as('friend', 'POST', `/api/visuals/${v.id}/say`, { body: JSON.stringify({ do: 'done', text: 'Love it' }) })).status, 200);
+  await settle(s);
+  assert.equal(hc.sends().length, 0, 'it waits');
+  assert.equal((await as('user', 'POST', `/api/visuals/${v.id}/user`, { body: '{"do":"back"}' })).status, 200);
+  hc.setState({ state: 'idle' });
+  for (let i = 0; i < 3; i++) await s.builder.kick();
+  assert.equal(hc.sends().length, 0, 'never sent after Back');
+  assert.equal(read(v.id).requests[0].state, 'closed');
 });
 
 test('no builder set up (no terminal in the config): requests are saved, hc is never called, the line says so', async t => {
@@ -333,6 +371,12 @@ test('update.mjs refusals: bad commands, a wrong file kind, a step the user owns
   await assert.rejects(cli('still', v.id, mp4), /415: A still is a picture/);
   await assert.rejects(cli('clip', v.id, png), /415: A clip is a video/);
   await assert.rejects(cli('still', v.id, path.join(files, 'none.png')), /no such file/);
+  await assert.rejects(cli('still', v.id, files), /not a file/, 'a folder');
+  // after the command everything is its own: options are not taken from his words (review #675)
+  await cli('say', v.id, 'try', '--json', 'and', '--data', 'here');
+  assert.equal(read(v.id).log.at(-1).text, 'try --json and --data here');
+  await cli('fact', v.id, 'Flags', '--json');
+  assert.deepEqual(read(v.id).facts.at(-1), ['Flags', '--json']);
   await assert.rejects(cli('tool', v.id, 'gemini'), /400: tool: one of/);
   await assert.rejects(cli('take', v.id, '9'), /404: no request 9/);
   await assert.rejects(cli('step', 'v0zzzzzzzz', 'look'), /404/);
@@ -390,6 +434,20 @@ test('"Play it live": a link to the workspace\'s port only while something answe
   const t2 = await setup(t, { state: 'working', config: { playPort: port } });
   const w = await t2.build(); await t2.cli('live', w.id, '54-rain-glass');
   assert.equal((await t2.as('friend', 'GET', '/api/state')).json.play, null, 'nothing answers: no link');
+});
+
+test('"Play it live" on an IPv6 address: the link puts it in brackets', async t => {
+  const play = http.createServer((q, r) => r.end('ok'));
+  try { await new Promise((r, j) => { play.once('error', j); play.listen(0, '::1', r); }); }
+  catch (e) { t.skip(`no IPv6 loopback here (${e.code})`); return; }
+  t.after(() => new Promise(r => play.close(r)));
+  const port = play.address().port;
+  const { as, build, cli } = await setup(t, { state: 'working', address: '::1', config: { playPort: port } });
+  const v = await build();
+  await cli('live', v.id, '54-rain-glass');   // update.mjs reaches the server on [::1] too
+  const play2 = (await as('friend', 'GET', '/api/state')).json.play;
+  assert.equal(play2, `http://[::1]:${port}`);
+  assert.equal(new URL(`${play2}/experiments/scene.html`).port, String(port), 'a URL that parses');
 });
 
 test('createBuilder: one kick at a time (one start at a time), oldest request first', async t => {

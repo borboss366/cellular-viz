@@ -307,7 +307,7 @@ export function createHandler({ dataDir, config, host, limits = {}, builder = nu
           const { visuals, skipped } = L.listVisuals(dataDir);
           // the builder's state and whether the workspace serves a prototype: looked at, never changed
           const [state, play] = await Promise.all([builder ? builder.state() : 'none', visuals.some(v => v.live) ? playing() : false]);
-          return json(res, 200, { role, userName: config.userName, visuals, skipped, textMax: L.TEXT_MAX, fileMax, builder: state, play: play ? `http://${config.address}:${config.playPort}` : null });
+          return json(res, 200, { role, userName: config.userName, visuals, skipped, textMax: L.TEXT_MAX, fileMax, builder: state, play: play ? `http://${L.hostPort(config.address, config.playPort)}` : null });
         }
         if (parts[0] === 'files' && parts.length === 4) return serveFile(req, res, parts[1], parts[2], parts[3]);
         return send(res, 404, '{}');

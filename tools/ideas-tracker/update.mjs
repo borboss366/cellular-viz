@@ -47,10 +47,14 @@ export function parse(argv) {
 
 /** one call to the server: { status, json } */
 export function call(config, route, { body, file } = {}) {
-  const host = config.address.includes(':') ? `[${config.address}]:${config.port}` : `${config.address}:${config.port}`;
+  const host = L.hostPort(config.address, config.port);
   return new Promise((resolve, reject) => {
     let size = null;
-    if (file) { try { size = fs.statSync(file).size; } catch (e) { return reject(new L.TrackerError(2, `${file}: ${e.code === 'ENOENT' ? 'no such file' : e.message}`)); } }
+    if (file) {
+      let st; try { st = fs.statSync(file); } catch (e) { return reject(new L.TrackerError(2, `${file}: ${e.code === 'ENOENT' ? 'no such file' : e.message}`)); }
+      if (!st.isFile()) return reject(new L.TrackerError(2, `${file}: not a file`));
+      size = st.size;
+    }
     const data = file ? null : Buffer.from(JSON.stringify(body ?? {}));
     const req = http.request({
       host: config.address, port: config.port, method: 'POST', path: `/api/agent/${route}`,
@@ -60,7 +64,9 @@ export function call(config, route, { body, file } = {}) {
       res.on('end', () => { let j = {}; try { j = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch {} resolve({ status: res.statusCode, json: j }); });
     });
     req.on('error', e => reject(new L.TrackerError(3, `the page server does not answer on ${host} (${e.code || e.message}): is it running?`)));
-    if (file) fs.createReadStream(file).on('error', reject).pipe(req); else req.end(data);
+    // a file that cannot be read halfway ends the request too, so the server never waits for the rest (review #675)
+    if (file) fs.createReadStream(file).on('error', e => { req.destroy(e); reject(new L.TrackerError(2, `${file}: ${e.message}`)); }).pipe(req);
+    else req.end(data);
   });
 }
 
@@ -78,12 +84,13 @@ export function show(r) {
 }
 
 export async function main(argv, { out = console.log } = {}) {
+  // the options come before the command; after it everything is the command's own, so "say <id> --json" says it
+  // (review #675)
   const args = [...argv];
   let dataDir = L.DEFAULT_DATA, asJson = false;
-  for (let i = 0; i < args.length;) {
-    if (args[i] === '--data') { dataDir = path.resolve(args[i + 1] ?? fail('--data <folder>')); args.splice(i, 2); }
-    else if (args[i] === '--json') { asJson = true; args.splice(i, 1); }
-    else i++;
+  while (args[0] === '--data' || args[0] === '--json') {
+    if (args.shift() === '--data') dataDir = path.resolve(args.shift() ?? fail('--data <folder>'));
+    else asJson = true;
   }
   const what = parse(args);
   const { config } = L.loadConfig(dataDir);
