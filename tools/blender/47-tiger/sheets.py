@@ -19,7 +19,7 @@
 #           falling under gravity; once, one beat
 # All dim and small (the brief: nothing here may brighten the frame): each material's colour is kept low, and the
 # report gives each sheet's brightest addition.
-import bpy, json, math, os, sys, time
+import bpy, hashlib, json, math, os, sys, time
 import numpy as np
 from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -208,13 +208,17 @@ def render_frames(name, sc, first):
 def pixels(path):
     im = bpy.data.images.load(path); w, h = im.size
     a = np.empty(w * h * 4, dtype=np.float32); im.pixels.foreach_get(a); bpy.data.images.remove(im)
-    return a.reshape(h, w, 4)   # bottom row first, linear? Standard view: the PNG's values
+    return a.reshape(h, w, 4)   # bottom row first, as the file holds them (Standard view)
 
 
 def save(arr, path):
     h, w = arr.shape[:2]
     im = bpy.data.images.new('out', w, h, alpha=True); im.pixels.foreach_set(np.clip(arr, 0, 1).astype(np.float32).ravel())
-    im.filepath_raw = path; im.file_format = 'PNG'; im.save(); bpy.data.images.remove(im)
+    if path.endswith('.webp'):
+        im.file_format = 'WEBP'; im.save(filepath=path, quality=100)    # 100: lossless
+    else:
+        im.filepath_raw = path; im.file_format = 'PNG'; im.save()
+    bpy.data.images.remove(im)
 
 
 def pack(name, paths):
@@ -228,8 +232,16 @@ def pack(name, paths):
         c, r = i % cols, i // cols
         y0 = (rows - 1 - r) * fh          # the image's rows run bottom up: the first frame at the top left
         atlas[y0:y0 + fh, c * fw:(c + 1) * fw] = fr
-    save(atlas, os.path.join(SHEETS, f'{name}.png'))
+    path = os.path.join(SHEETS, f'{name}.webp'); save(atlas, path)
+    # compared as drawn (colour times alpha, and alpha): WebP may drop the colour of a fully clear pixel
+    pre = lambda x: np.concatenate([x[..., :3] * x[..., 3:], x[..., 3:]], axis=-1)
+    back = pre(pixels(path)); saved = pre(np.clip(atlas, 0, 1))
+    lost = float(np.abs(back - saved).max() * 255)
+    if lost > 0.51: raise RuntimeError(f'{name}.webp is not the render: {lost:.2f} levels off')
+    stale = os.path.join(SHEETS, f'{name}.png')
+    if os.path.exists(stale): os.remove(stale)     # the first version's type, not served on the stage
     luma = (0.2126 * atlas[..., 0] + 0.7152 * atlas[..., 1] + 0.0722 * atlas[..., 2]) * atlas[..., 3]
+    log(f'sheets: {name}.webp read back {lost:.2f} levels at most from the render (lossless)')
     return frames, float(luma.max() * 255), float((atlas[..., 3] > 0.02).mean())
 
 
@@ -256,17 +268,21 @@ def clip(name, frames):
 def main():
     meta_path = os.path.join(SHEETS, 'sheets.json')
     meta = json.load(open(meta_path)) if os.path.exists(meta_path) else {}
+    meta = {k: v for k, v in meta.items() if k in SPEC}    # the sheets an earlier run made; its version lines go
     for name in ONLY:
         first, sc = SIMS[name]()
         paths = render_frames(name, sc, first)
         frames, lum, cover = pack(name, paths)
         n = clip(name, frames)
         S = SPEC[name]
-        meta[name] = {**S, 'atlas': [S['size'][0] * S['grid'][0], S['size'][1] * S['grid'][1]], 'max_add_luma': round(lum, 1),
+        meta[name] = {**S, 'file': f'{name}.webp', 'bytes': os.path.getsize(os.path.join(SHEETS, f'{name}.webp')),
+                      'atlas': [S['size'][0] * S['grid'][0], S['size'][1] * S['grid'][1]], 'max_add_luma': round(lum, 1),
                       'covered': round(cover, 4)}
         log(f'sheets: {name} {S["frames"]} frames of {S["size"][0]}x{S["size"][1]} in {meta[name]["atlas"]}, adds at most '
             f'luma {lum:.1f} of 255, {100 * cover:.1f} % of the sheet covered; clip {n} frames')
     os.makedirs(SHEETS, exist_ok=True)
+    meta['blender'] = bpy.app.version_string
+    meta['script'] = {'tools/blender/47-tiger/sheets.py': hashlib.sha256(open(os.path.abspath(__file__), 'rb').read()).hexdigest()}
     with open(meta_path, 'w') as fh: json.dump(meta, fh, indent=1)
 
 
