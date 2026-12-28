@@ -116,7 +116,7 @@ def drop():
     f = flow(w, 'LIQUID', 'GEOMETRY'); f.use_initial_velocity = True; f.velocity_coord = (0.0, 0.0, -1.6)
     w.hide_render = True
     log(f'sheets: drop baked in {bake(dom):.1f} s')
-    dom.data.materials.append(material('water', (0.12, 0.15, 0.18), emit=0.06, spec=0.15))
+    dom.data.materials.append(material('water', (0.12, 0.15, 0.18), emit=0.06, spec=0.04))
     camera(sc, (0.0, -1.0, 0.35), (0.0, 0.0, 0.12), 0.42)
     return 6, sc
 
