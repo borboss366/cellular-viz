@@ -487,8 +487,11 @@ these hold on its current head commit:
 2. None of them is a rule page or a brief: not `CLAUDE.md`,
    `docs/AGENT_*.md`, `docs/TEAMS.md`, `docs/WORK_STRETCH.md`,
    `docs/BOX.md`, a `.claude/skills/*/SKILL.md`,
-   `docs/CELLULAR_VIZ_BRIEF_*.md` or `docs/PROPOSAL_*.md`. A scene's
-   page, a runbook, a link, a list or a typo elsewhere is fine.
+   `docs/ideas-workspace/*.md`, `docs/CELLULAR_VIZ_BRIEF_*.md` or
+   `docs/PROPOSAL_*.md`. The pages in `docs/ideas-workspace/` are the
+   rules for the user's friend's agent, so they count as rule pages
+   (the user, 28 Dec). A scene's page, a runbook, a link, a list or a
+   typo elsewhere is fine.
 3. Its review is done and its findings are answered.
 4. `node tools/docs-check.mjs` passes on it, and, if it touches a page
    the box's tests read, the box passed on that commit.
