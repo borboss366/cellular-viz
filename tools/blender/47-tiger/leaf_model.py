@@ -12,12 +12,13 @@
 #   leaf_<kind>_light  the deep layers' size, LIGHT_TRIS or under, its UVs read off leaf_<kind>'s surface (uvs_from), so
 #                      both sizes read the same sheet
 # For each, in order:
-#   UVs        the six front-size blades, each one island projected from the room's side, packed into one quarter of
-#              the sheet. The sheet (SHEET, in Blender's UVs, v up from the image's bottom): green in the bottom half,
-#              its russet copy in the top half (v + 0.5); fronts in the left half, the undersides in the right (u + 0.5).
-#              In glTF's UVs (v down from the image's top, v' = 1 - v) the green fronts sit at u 0-0.5, v' 0.5-1, and a
-#              russet leaf reads them at v' - 0.5 (leaves.json's `sheet`, checked against the file by
-#              leaf_turntable.mjs). 47's leaves are russet now and then (the scene picks the half per leaf, stage 4)
+#   UVs        the front-size blades, each one island projected from the room's side, packed into the sheet's left
+#              half (FRONTS 'half', the default since the user's pick on #691) or its bottom-left quarter ('quarter').
+#              The sheet (SHEET, in Blender's UVs, v up from the image's bottom): fronts in the left half, the
+#              undersides in the right (u + 0.5); with 'quarter', green in the bottom half and its russet copy in the
+#              top half (v + 0.5), which a russet leaf reads at v' - 0.5 in glTF's UVs (v' = 1 - v). leaves.json's
+#              `sheet` says which (checked against the file by leaf_turntable.mjs). 47's leaves are russet now and
+#              then: with 'half' the scene tints them (stage 4)
 #   keys       leaf_sim.py: push, gust, droop, curl, each the settled frame of its own cloth run on the front size,
 #              the midrib held; the light copy's read off its surface (keys_from)
 #   thickness  stage 1's solidify (THICK, a share of the length), applied with the keys kept: the solidified mesh is
@@ -44,9 +45,10 @@ FULL_TRIS, LIGHT_TRIS = 1500, 400   # the budget's leaf, front and deep
 NRM, BEAD_SCALE, BEAD_SHARE, BEAD_R, BEAD_HEIGHT = 1024, 40.0, 0.22, 0.34, 0.004
 # the sheet's halves in Blender's UVs (v up): the russet copy above the green, the undersides right of the fronts
 SHEET = {'russet_dv': 0.5, 'under_du': 0.5}
-# the page's study (review 1 of #691), never the default: LEAF47_FRONTS=half packs the fronts in two groups into the
-# sheet's whole left half (each island twice the area) and bakes no russet copy (the scene would tint the russet)
-FRONTS = os.environ.get('LEAF47_FRONTS', 'quarter')
+# the user's pick on #691 (28 Dec, option b): the fronts in two groups over the sheet's whole left half (each island
+# twice the area of the quarter's) and no russet copy baked; 47's scene tints the russet leaf itself
+# (47-tiger-leaves-glb.mjs, russetTint). LEAF47_FRONTS=quarter builds the earlier sheet (a quarter and a russet copy).
+FRONTS = os.environ.get('LEAF47_FRONTS', 'half')
 if FRONTS == 'half': SHEET = {'russet_dv': 0.0, 'under_du': 0.5}
 TEX = 2048
 MODEL = os.path.join(OUT_DIR, 'model')
@@ -86,8 +88,8 @@ def weld(ob):
 
 
 def unwrap_sheet(objs):
-    """the front-size blades unwrapped, packed together, then into the sheet's first quarter (u, v 0-0.5 in Blender's
-    UVs: the image's bottom left)"""
+    """the front-size blades unwrapped and packed into the sheet's left half: in two groups, one a quarter each (u 0-0.5,
+    v 0-0.5 and v 0.5-1 in Blender's UVs) with FRONTS 'half'; all in the bottom-left quarter with 'quarter'"""
     # each blade one island, projected from the room's side (its x across, z along): a blade is nearly flat seen from
     # there. Smart project split a blade into islands, and a light copy's face across a seam stretched over the sheet
     for o in objs:

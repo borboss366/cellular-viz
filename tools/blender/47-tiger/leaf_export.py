@@ -11,7 +11,7 @@
 import bpy, hashlib, json, os, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import HERE, KIND, log, run_alone
-from leaf_model import MODEL, SHEET, node_name
+from leaf_model import MODEL, SHEET, FRONTS, node_name
 import leaves
 from export import glb_stats
 
@@ -55,7 +55,8 @@ def run():
             # and the moon let through a leaf (leaf_paint's translucency; glTF's transmission is not that, so the scene
             # adds it in the leaves' shader)
             'variants': leaves.VARIANTS, 'translucency': leaves.TRANSLUCENCY,
-            'sheet': {'fronts': {'u': [0.0, SHEET['under_du']], 'v': [1.0 - SHEET['russet_dv'], 1.0]},
+            # (the fronts' v: the whole height with FRONTS 'half', no russet copy; the bottom half's with 'quarter')
+            'sheet': {'fronts': {'u': [0.0, SHEET['under_du']], 'v': [0.0 if FRONTS == 'half' else 1.0 - SHEET['russet_dv'], 1.0]},
                       'russetDv': -SHEET['russet_dv'], 'undersideDu': SHEET['under_du']}}
     with open(os.path.join(MODEL, 'leaves.json'), 'w') as f:
         json.dump(meta, f, indent=1, sort_keys=True); f.write('\n')

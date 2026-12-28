@@ -232,7 +232,7 @@
   "tools/blender/47-tiger/forest.py": "42095b4b21c734f0455bcaee9fa8e63ce0c19989729aa65e3ce7cbcebe07fa6c",
   "tools/blender/47-tiger/jungle_export.py": "7d31ac2350fba1af64ee84c68e58549bef913484b4d47a96402c8b69e0cb51e2",
   "tools/blender/47-tiger/jungle_model.py": "c6e0959f6a02a4330bbb88d5bb0e63035eab82ea6d82aecc39dccf14652a3649",
-  "tools/blender/47-tiger/leaf_export.py": "7b58ad226a596fea90f6e6ed9ae50a4b13f00f1fb917e733831e5f66733b9975",
+  "tools/blender/47-tiger/leaf_export.py": "9d1517eddadaa50bc4fe2d4ae51bdeedb8eadc71f71eec7bf7b2ca56faeff045",
   "tools/blender/47-tiger/look.py": "0fd8eaba38a30503ef9dd82444b3ac9501ce685b3efa2c2dcb1beefb82ede058",
   "tools/blender/47-tiger/vine_sim.py": "ff3a0c7485fddaa275f600d5f957e320b6cf186998b6dac157431cf9053dc6a1",
   "tools/blender/47-tiger/watchers.py": "a9f92d1a3b7b63a5eaf7c33409152ed474b58dcce6925ada0480fafadcf69394"
@@ -1174,10 +1174,10 @@
  },
  "quantized": {
   "bytes": 2855268,
-  "sha256": "5cc43633a62dd2a028c22f6bbd621f7b70eeffc2e25349431e913a33153c3d7c",
+  "sha256": "a76102fe75249260b8ef4c3ff0152efe8d0466885befe8d161c2da2768d9fa20",
   "before": {
    "bytes": 3772804,
-   "sha256": "235737de24144c1877e87cc3faf88abb798b586cc0626d633cff000db9b8d14a"
+   "sha256": "510e572ef688378b01615f8a1a20343b769b436a663c95ab3d86c5fd502579d3"
   },
   "script": "tools/blender/47-tiger/quantize.mjs",
   "maxErr": {

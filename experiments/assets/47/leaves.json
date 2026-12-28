@@ -9,11 +9,11 @@
  "blender": "5.3.1",
  "bones": 0,
  "byteParts": {
-  "images": 785873,
-  "json": 102856,
+  "images": 752381,
+  "json": 102844,
   "meshes": 3237375
  },
- "bytes": 4126132,
+ "bytes": 4092628,
  "doubleSided": false,
  "emissiveFactor": [
   0.85,
@@ -551,8 +551,8 @@
  "scripts": {
   "tools/blender/47-tiger/common.py": "4965fbb15bdd6a876ad82376ceeeaab71cc0f7b2eb23a7f24693a62d30268832",
   "tools/blender/47-tiger/export.py": "3510c40ceefc02d587aa3e6bc9d225339ab826f0ddc17b78488e2f9f2ccbc16b",
-  "tools/blender/47-tiger/leaf_export.py": "7b58ad226a596fea90f6e6ed9ae50a4b13f00f1fb917e733831e5f66733b9975",
-  "tools/blender/47-tiger/leaf_model.py": "555cdb4406bf2365c693eaeb45976fb94ed4b39aef76dd4acbf2cf6e6b8b9355",
+  "tools/blender/47-tiger/leaf_export.py": "9d1517eddadaa50bc4fe2d4ae51bdeedb8eadc71f71eec7bf7b2ca56faeff045",
+  "tools/blender/47-tiger/leaf_model.py": "fd925c31012161c7addd1be5cba63099e19af50c555ba57c4beb517e0aaf6bf8",
   "tools/blender/47-tiger/leaf_sim.py": "5599a145dd0c9e557212fe20cec67e59ae447982451c60636b40604969fb7aba",
   "tools/blender/47-tiger/leaves.py": "016fd2ebec362644dd03a18da3bf341b843b67f9fb49133ffef5669ed04f00f6"
  },
@@ -569,16 +569,16 @@
     0.5
    ],
    "v": [
-    0.5,
+    0,
     1
    ]
   },
-  "russetDv": -0.5,
+  "russetDv": 0,
   "undersideDu": 0.5
  },
  "textures": [
   {
-   "bytes": 648281,
+   "bytes": 531471,
    "mime": "image/jpeg",
    "name": "leaf_col",
    "size": [
@@ -587,7 +587,7 @@
    ]
   },
   {
-   "bytes": 137592,
+   "bytes": 220910,
    "mime": "image/jpeg",
    "name": "leaf_nrm",
    "size": [
@@ -601,11 +601,11 @@
  "variants": 3,
  "vertices": 22971,
  "quantized": {
-  "bytes": 3211432,
-  "sha256": "521ff3af3f6a089566dcab076fbb4b3f9db8d26a013a5c28d8d672f1ac9388e5",
+  "bytes": 3177932,
+  "sha256": "db9add523503bec9213cfb89115cda8d72c6a821a2d15b33dc4f4d84cc2d6740",
   "before": {
-   "bytes": 4126132,
-   "sha256": "7680822af317f1f0aff4f759f9601057ba704b8aaefcc1abcc0584f0c09f790a"
+   "bytes": 4092628,
+   "sha256": "104100feee13afbfe2699c2c49645438eb6ae3b9120278c161e1dbb01737d5d3"
   },
   "script": "tools/blender/47-tiger/quantize.mjs",
   "maxErr": {
