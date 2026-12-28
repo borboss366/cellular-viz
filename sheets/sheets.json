@@ -33,13 +33,13 @@
   "fpb": 12,
   "loop": true,
   "file": "mist.webp",
-  "bytes": 1374046,
+  "bytes": 1372116,
   "atlas": [
    2048,
    768
   ],
   "max_add_luma": 28.8,
-  "covered": 0.3635
+  "covered": 0.3632
  },
  "breath": {
   "size": [
@@ -75,16 +75,16 @@
   "fpb": 24,
   "loop": false,
   "file": "spray.webp",
-  "bytes": 150440,
+  "bytes": 151552,
   "atlas": [
    1536,
    512
   ],
-  "max_add_luma": 62.8,
-  "covered": 0.0647
+  "max_add_luma": 63.5,
+  "covered": 0.0653
  },
  "blender": "5.3.1",
  "script": {
-  "tools/blender/47-tiger/sheets.py": "14ade26036e532329af8fc50381d3945b6ae56c5123d23d7e902ff0c8e4628b4"
+  "tools/blender/47-tiger/sheets.py": "8fca55d1cb790390c01add211916825b0168334b2ac990fc9341305d64b05222"
  }
 }
