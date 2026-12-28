@@ -6,6 +6,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseDaily, hourOf, dailyDue, dayOf, dailyConfig } from '../daily.mjs';
 import { swipeCandidates } from '../swipe.mjs';
+import { loadFile } from '../experiment.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
 test('parseDaily: PR numbers only, no duplicates', () => {
   assert.deepEqual(parseDaily('159'), [159]);
@@ -41,4 +44,20 @@ test('swipe-ready never asks for a swipe on a daily build', () => {
   const daily = { id: 'daily-159-1', kind: 'daily', pr: 159, page: '16-hodge-kaleidoscope', commit: 'abc1234', started: '2026-11-02T08:01:00Z',
     finished: '2026-11-02T08:20:00Z', status: 'ready', swipe: null, report: 'qa/16-hodge-kaleidoscope/runs/2026-11-02-0801-pr159/check.md', gates: g };
   assert.deepEqual(swipeCandidates([daily], { now: Date.parse('2026-11-02T09:00:00Z') }), []);
+});
+
+// #573: 159.json still named experiments/16-hodge-kaleidoscope.html after the stage 2 clean-up deleted it (11 Dec), so
+// every daily run opened a 404: no __qa.audioIn, gate 1 "opened the fake capture device" 0, banner and gates 2-4 null,
+// errors 0. A daily file is re-run on main's head, so the page it names (and a hosted scene's module) must still exist.
+test('every daily experiment loads clean and names a page that exists on this tree', () => {
+  const { prs } = dailyConfig(fs.readFileSync(path.join(ROOT, 'qa', 'runner', 'daily.json'), 'utf8'), {});
+  assert.ok(prs.length, 'daily.json lists experiments');
+  for (const pr of prs) {
+    const { errors, exp } = loadFile(path.join(ROOT, 'qa', 'experiments', `${pr}.json`));
+    assert.deepEqual(errors, [], `qa/experiments/${pr}.json validates`);
+    assert.ok(fs.existsSync(path.join(ROOT, 'experiments', `${exp.page}.html`)), `qa/experiments/${pr}.json: experiments/${exp.page}.html exists`);
+    const scenes = [exp.params.s, ...exp.variants.map(v => v.params.s)].filter(s => s !== undefined);
+    if (exp.page === 'scene') assert.ok(scenes.length, `qa/experiments/${pr}.json: scene.html needs ?s=<scene>`);
+    for (const s of scenes) assert.ok(fs.existsSync(path.join(ROOT, 'experiments', `${s}.mjs`)), `qa/experiments/${pr}.json: experiments/${s}.mjs exists`);
+  }
 });

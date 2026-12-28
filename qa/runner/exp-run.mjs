@@ -174,7 +174,10 @@ async function measure(browser, run) {
   const r = { label: run.label, variant: run.variant, base: run.base, size: run.size, audio: run.audio || null, excerpt: run.audio || null, params: run.params, url: `${exp.page}.html?${query(run.params)}`, metrics: { gpuBusy: busy }, values: {}, stills: [] };
   try {
     await call('init');
-    await page.goto(`${BASE}?${query(run.params)}`, { waitUntil: 'load', timeout: 60e3 });
+    const resp = await page.goto(`${BASE}?${query(run.params)}`, { waitUntil: 'load', timeout: 60e3 });
+    // #573: a page the tree no longer has is a 404 that some Chromiums show as an empty page with no error, so the
+    // audio gates read "no device" and errors 0; say it here (newer Chromes throw instead, caught below)
+    if (resp && resp.status() >= 400) errors.push(`runner: ${exp.page}.html answered HTTP ${resp.status()} (not on this tree?)`);
     await page.addStyleTag({ content: FULL }).catch(() => {});
     await sleep(800);
     if (exp.play) await page.click('#play', { timeout: 3000 }).catch(() => {});
