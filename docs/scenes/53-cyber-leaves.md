@@ -574,8 +574,13 @@ level .27 / bass .03), and `node --test qa/runner/test/cyber-leaves53-gpu.test.m
 
 The box's run decides. Its shared passes (flash and comfort) run on `g1` (the normal fall) and `drop`: the runner takes at most
 two shared variants (`qa/runner/experiment.mjs`), so the box cannot measure the Neon ends the user asked for, and they come
-from the stepped test above. The clipped-pixel row at the defaults is the usual gate (1 %); if the box fails it on the kept
-look, the numbers go to the user (52's 12 % was a ruling for 52). As in step
+from the stepped test above. Clipped pixels: the box's first run (viz-674-1) measured 1.215 % at the defaults and 2.455 % on the drop, over the usual
+1 %. The user's rule of 28 Dec (#662, answer 10: an approved look that clips gets its limit at the port's measured value,
+rounded up, with the clip map) sets 53's limit at **3 %**. The port clips no more than the prototype: measured the same
+way on both (`drive53.mjs clip` on the prototype, `port53.mjs clip` on the port, kept outside the repo with step 1's
+scripts; 1920x1080, every 10th frame, the worst frame), the fall at level .6 is 1.38 % in the prototype and 1.28 % in the
+port; at .85, 1.68 % and 1.29 %; the breakdown, the drop and the whirl, 2.29 % and 1.62 %. What clips is the same in both:
+the bright neon veins of the kick-lit leaves. As in step
 1, the notice fires on the many bright moving neon leaves in the normal fall, at both ends of the Neon knob, not on
 the glitch. The look is kept (the user, 27 Dec); the user merges 53 by hand.
 
