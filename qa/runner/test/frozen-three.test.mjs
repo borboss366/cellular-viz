@@ -9,7 +9,8 @@
 // moved onto experiments/host/three-kit.js (42 and 46 at 2c1960f; 47 at 5e39d86, after #600 compiled its scene for its
 // own target; 43 at 8168130, after #602's droplets and jump fix; 44 at f5a63a0, after the camera kit #625 and the
 // Blender rider #631; 48 at d4e228c, before it took the rest of its copies from the kit, #636): the move must not change
-// one call.
+// one call. 48 was recorded again at 738712a, after it took the kit's HASH12 (#636): only frame 0 of each case changed,
+// the final pass's shader text.
 //
 // Cases per scene: the default run (init at 960x540, the compile, 150 frames with the triggers pressed, a resize, the
 // render scale to 1, dispose), and the 8-bit fallback (the first half-float framebuffer reported incomplete). 44 has a
@@ -165,7 +166,8 @@ const SCENES = [
   // 44 first recorded on the camera kit (#625) at 12ea643, before ?rider=glb (#609 stage 3); recorded again at f5a63a0
   // (the default and the fallback the same hashes), now with the Blender rider too, before 44 moved onto the kit (#554)
   { short: 'skate44', mod: S44, ctl: { beat: 0.5, glide: 0.5, camera: 0.5, surface: 0.5, colour: 0.5 }, presses: [1, 2], glb: true },
-  // 48 takes trackGL from the kit; recorded at d4e228c before it took the kit's other parts (#636). Its default look, as
+  // 48 first recorded at d4e228c, before it took the rest of its copies from the kit (#636; the move kept every call);
+  // recorded again at 738712a, after it took the kit's HASH12 (#636: frame 0's shader text only). Its default look, as
   // the scene reads it: beatGain 1 (the math reads beatGain, not beat) and intensity 1 (48 puts it as the exposure itself)
   { short: 'carousel48', mod: S48, ctl: { beatGain: 1, lift: 0.5, spin: 0.5, colour: 0.5, intensity: 1 }, presses: [1, 2] },
 ];

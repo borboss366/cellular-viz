@@ -69,7 +69,10 @@ needs the user's own word each time, as in the builders' rules.
 ## What stays with the user
 
 - "Finished" does the handover of `IDEA_TO_PROTOTYPE.md`, section 7, and
-  nothing else. No builder of the user's is told or started.
+  nothing else. No builder of the user's is told or started, and nothing
+  is pushed (the user, 28 Dec): the prototype stays on this Mac until he
+  tells his head to build it. His page shows the video, the stills and
+  "Play it live", so he can decide there.
 - The user has his own link to the same page. There he can write a note,
   send a visual back to "your look", or mark it "a real scene". These
   change the page only; they start nothing. "A real scene" is his click,

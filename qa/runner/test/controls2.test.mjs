@@ -487,6 +487,9 @@ test('controls 2, the monitor: a blink for an action, on / off for a switch; the
 test('controls 2-3, the limits: host/ grows by host/map.js and host/values.js; clock.js by the button, step and faders messages', () => {
   const lines = read('../../../experiments/host/map.js').split('\n').length;
   assert.ok(lines <= 233, `host/map.js: ${lines} lines`);   // 230, and #575's switch route (3 lines)
-  assert.deepEqual(fs.readdirSync(new URL('../../../experiments/host/', import.meta.url)).sort(), ['adapters.js', 'camera-kit.js', 'controls.js', 'knobs.js', 'loop.js', 'map.js', 'options.js', 'qa.js', 'three-kit.js', 'values.js']);   // three-kit.js: #554; camera-kit.js: #622
+  assert.deepEqual(fs.readdirSync(new URL('../../../experiments/host/', import.meta.url)).sort(), ['adapters.js', 'camera-kit.js', 'controls.js', 'gestures.js', 'knobs.js', 'loop.js', 'map.js', 'options.js', 'qa.js', 'three-kit.js', 'values.js']);   // three-kit.js: #554; camera-kit.js: #622; gestures.js: stage 4, #514
+  // stage 4 (gestures): the brief allows one file of about 200 lines in host/
+  const glines = read('../../../experiments/host/gestures.js').split('\n').length;
+  assert.ok(glines <= 200, `host/gestures.js: ${glines} lines`);
   assert.equal(read('../../../experiments/clock-tracker.js').length > 0, true);
 });

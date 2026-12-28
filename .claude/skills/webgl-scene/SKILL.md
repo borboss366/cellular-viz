@@ -60,10 +60,7 @@ whole list is the log on #552):
   `43-shape-shifter-three.mjs` and `44-skate-park-three.mjs` (a picture
   with its glow), `46-traveller-video.mjs` (a chain of passes on one
   quad), `47-tiger-leaves.mjs`, `48-carousel-cake.mjs` and
-  `49-cake-three-carbon.mjs`. 48 still writes its own `hash12`: the
-  same function as `HASH12` in four lines, not one, so taking it would
-  change its shader's text and its frozen record (#636 says so; the
-  user decides). Do not copy any of it into a scene;
+  `49-cake-three-carbon.mjs`. Do not copy any of it into a scene;
   a test fails when `function trackGL` is written anywhere else, or
   when a file that imports three does not import the kit
   (`qa/runner/test/three-kit.test.mjs`).
@@ -194,6 +191,13 @@ to make a scene darker, flatter or slower than it was kept.
   and the evidence the runner saves for a failing flash row (clips,
   the window's mean luminance, the heat map). Whether the gate is
   right about that scene is the user's ruling, not the builder's.
+- **An approved look that clips (the user, 28 Dec, decision page
+  #662).** When the prototype the user approved clips over 1 % of
+  pixels at the defaults, the scene's limit is set at what the port
+  measures, rounded up, in its own experiment file, with the clip
+  map (port beside prototype) in the pull request. The user looks
+  before the merge. The port must clip no more than the prototype
+  at the same settings.
 - **The general flash row is a notice, not a gate (the user,
   1 Dec).** It counts single pixels and fires on fine structure that
   moves. Leave the look alone and put the notice's numbers in the

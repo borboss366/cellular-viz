@@ -20,8 +20,9 @@ can see, never as sub-agents inside your own session. How:
 A pull request that changes code gets an independent review, by
 an agent on another model, started and answered by the builder that
 opened it; three rounds (review, fixes, review, fixes, review).
-The builder does everything the first two find, "to consider"
-included; the third review's findings go to the user to decide: "The
+The builder does everything the three rounds find, "to consider"
+included, except a finding that changes a look or goes against a
+ruling of the user's: that one goes to him (since 28 Dec). "The
 independent review" in `docs/AGENT_MAC_BUILDERS.md`.
 
 One team writes to this repo, from the Mac; `docs/TEAMS.md` has the
@@ -30,8 +31,8 @@ before the user merges it, except one that changes only `.md` files
 the box's tests do not read ("A docs-only pull request" there).
 
 Current work (27 Dec): the tiger's jungle in 47 (#609) and the falling
-leaves in 52, with the mouse gesture 52 needs (#514). On trial for
-these two: work in stretches, with one decision page for the user
+leaves in 52, with the mouse gesture 52 needs (#514). All work runs in
+stretches, with one decision page for the user
 (`docs/WORK_STRETCH.md`). The open list is the repo's issues (labels
 `next`, `needs-user`, `rig-check`, `leftover`, `later`); an issue
 names its brief.

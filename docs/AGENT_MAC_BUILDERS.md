@@ -54,9 +54,9 @@ in `docs/`. The box tests everything you write.
 **Talking to the user**
 - Short, plain sentences. Lead with the result. One question at a
   time, only when the answer changes what you do next.
-- In a work stretch, questions do not go to him one by one: they are
-  collected on one decision page, and leftovers become issues
-  (`docs/WORK_STRETCH.md`; on trial for 47 and 52 since 27 Dec).
+- Questions do not go to him one by one: they are collected on one
+  decision page, and leftovers become issues (`docs/WORK_STRETCH.md`;
+  tried on 47 and 52 on 27 Dec, for all the head's work since).
 
 ## This Mac is also the show machine
 
@@ -262,7 +262,7 @@ and has not seen your reasoning; that is its use.
 - **What you do with its comment:**
   - **Must-fix:** fix it, or answer on the pull request why it is
     not a fault, with the rule or the brief's words. Never silence.
-  - **To consider, in the first and second rounds:** do them too,
+  - **To consider, in all three rounds:** do them too,
     as you do the must-fix (the user, 26 Dec: "on the first and
     second reviews automatically do everything suggested"). If one
     would change how a scene looks, or contradicts the brief or a
@@ -270,8 +270,9 @@ and has not seen your reasoning; that is its use.
     request and list it for him.
   - Three rounds (the user: two on 14 Dec, three since 24 Dec):
     review, your fixes, a second review, your fixes, a third
-    review. You do everything the first and second rounds find;
-    the third round's findings go to the user.
+    review. You do everything the three rounds find (the user,
+    28 Dec, decision page #662), except what changes a look or goes
+    against a ruling of his: that goes to him.
 - **The loop.** You start the reviews, you pick their findings up,
   you close them:
   1. Open the pull request, then launch the reviewer (the line
@@ -303,14 +304,18 @@ and has not seen your reasoning; that is its use.
      launch the reviewer on the new head (`review-<pr>-3`), with the
      same ask (a verdict on each second-round must-fix, and the
      whole diff again). No fixes pushed: no third review.
-  10. **Its findings are the user's to decide.** Do not fix
-     anything the third review finds, must-fix or not. List every
-     finding for the user, one line each, with your view of each (a
-     real fault, or not, and why), and wait. Fix only what he tells
-     you to, as new commits; then the box's runs again (step 5), and
-     no fourth review unless he asks.
-- **It stops after three rounds.** A reviewer never starts a
-  builder, and you never start a fourth review. Two agents
+  10. **Its findings: you fix them** (the user, 28 Dec: "The head
+     fixes the third review's findings itself, unless one changes a
+     look or goes against a ruling of yours; those still come to
+     you"). Fix each as new commits, answer on the pull request,
+     then one short review of those fixes alone, and the box's runs
+     again (step 5). A finding that would change a look, or goes
+     against the brief or a ruling of his: do not fix it; list it
+     for him, one line, with your view, and wait.
+- **It stops there.** After the third round comes one short review
+  of its fixes (step 10), and nothing after that: fix a must-fix it
+  finds, with a test, and file the rest as a `leftover` or answer why
+  not. A reviewer never starts a builder. Two agents
   answering each other without him is the thing this rule
   prevents.
 - **If the reviewer cannot be started or never reports** (20 minutes
@@ -442,8 +447,9 @@ of these hold on its current head commit:
 2. **It changes nothing in the show.** No edit to `set.json` or a named
    set, and no change to a scene that is already in a set.
 3. **The three reviews are done** ("The independent review" above), and
-   the user has decided any findings of the third. If a review is
-   missing, it goes to the user.
+   their findings are answered. One that would change a look or goes
+   against a ruling is decided by the user. If a review is missing, it
+   goes to the user.
 4. **The box passed on that commit, with no flash notice.** A flash
    notice counts as a hold: the user looks first.
 5. **There is no `hold`** and no question to the user open.

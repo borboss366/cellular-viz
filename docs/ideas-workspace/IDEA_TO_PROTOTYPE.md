@@ -117,12 +117,13 @@ Only on their word: "finished", "I like it, give it to him".
 
 2. `node tools/scene-stills.mjs <NN-name>` makes its small picture,
    `experiments/stills/<NN-name>.jpg`. Commit both.
-3. Check what will be public: `git diff --stat origin/main...HEAD` shows
-   new files of this idea only, and no names, music or borrowed
-   pictures are in them, or in the commit messages.
-4. `git push -u origin idea/<name>`. No pull request.
-5. Open one issue, "Prototype: <Name>", label `needs-user`: two
-   sentences on what it is, the branch, a link to its page and its
-   picture on that branch. No names of people.
-6. Tell the friend it is with the user now, and that the user decides
-   whether and when it becomes a scene. Ask what is next.
+3. Check what would become public if the user says yes:
+   `git diff --stat origin/main...HEAD` shows new files of this idea
+   only, and no names, music or borrowed pictures are in them.
+4. **Push nothing and open no issue.** The prototype stays on this Mac
+   until the user has seen it and says yes; then his head takes the files
+   from this branch (`docs/ideas-workspace/RULES.md`, "For the head").
+5. Tell the friend it is ready for the user now, and that the user
+   decides whether and when it becomes a scene. As long as the tracking
+   page does not show it to the user, ask the friend to tell him its
+   name. Ask what is next.

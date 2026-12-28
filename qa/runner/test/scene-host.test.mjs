@@ -67,7 +67,7 @@ function fakeWin(search = '') {
     addEventListener(t, f) { (listeners[t] = listeners[t] || []).push(f); },
     removeEventListener(t, f) { listeners[t] = (listeners[t] || []).filter(x => x !== f); },
     key(key, extra = {}) { const ev = { key, repeat: false, ctrlKey: false, metaKey: false, altKey: false, target: null, prevented: false, preventDefault() { ev.prevented = true; }, ...extra }; for (const f of [...(listeners.keydown || [])]) f(ev); return ev; },
-    count: t => (listeners[t] || []).length,
+    count: t => (listeners[t] || []).length, fire(t) { for (const f of [...(listeners[t] || [])]) f({ type: t }); },
     __panic: { calm: r => calm.push(r) }, __panicError: () => { panicErrors++; },
     __qaSectionDrop: (b, S, d) => { const k = Math.floor(b / S); return b - k * S < d ? k * S + d : (k + 1) * S + d; },
     tick(dt = 1000 / 60) { T += dt; const fs = [...rafs.values()]; rafs.clear(); for (const f of fs) f(T); },
@@ -335,6 +335,48 @@ test('host: dispose stops the loop, removes its listeners, frees the scene, stop
   assert.equal(a.log.disposed, 1); assert.equal(a.clock.stopped, 1); assert.equal(a.audio.stopped, 1);
   a.host.dispose(); assert.equal(a.log.disposed, 1, 'twice is once');
   const f = setup('28-aurora', '', { scene: { initThrows: true } }); f.host.dispose(); assert.equal(f.log.disposed, 0, 'nothing to free after a failed init');
+});
+
+test('host, gestures (controls brief stage 4, #514): a scene that declares GESTURES gets window.__gestures; events reach gesture() at the next frame\'s t; dispose and pagehide end a held stroke first', () => {
+  // without GESTURES: no inbox
+  const plain = setup('28-aurora'); assert.equal(plain.win.__gestures, undefined); assert.equal(plain.host.gestures, null);
+  const make = () => {
+    const win = fakeWin(), doc = fakeDoc({ gl: {} }), { Clock } = fakeClock(), { AudioIn } = fakeAudio(), { mod, log } = fakeScene(A28);
+    log.gestures = []; const order = [];
+    mod.default.gesture = (name, ev) => { log.gestures.push([name, ev]); order.push(`g:${ev.phase}`); return true; };
+    const dispose0 = mod.default.dispose; mod.default.dispose = () => { order.push('dispose'); dispose0(); };
+    const host = startHost({ window: win, document: doc, Clock, AudioIn, name: '28-aurora', mod: { ...mod, GESTURES: [{ name: 'poke', label: 'a poke' }, { name: 'other' }] } });
+    return { win, log, host, order };
+  };
+  const a = make(), g = a.win.__gestures;
+  assert.deepEqual(g.names, ['poke', 'other']); assert.equal(g.name, 'poke'); assert.equal(g.label, 'a poke');
+  assert.equal(g.event({ phase: 'start', id: 'm', x: .2, y: 1.4 }), true);
+  for (let i = 1; i <= 5; i++) g.event({ phase: 'move', id: 'm', x: .2 + i / 10, y: .5 });
+  assert.equal(a.log.gestures.length, 0, 'nothing before the frame');
+  a.win.tick(); const t = a.log.frames.at(-1).t;
+  assert.deepEqual(a.log.gestures.map(([n, e]) => [n, e.phase, e.x, e.y, e.t]), [['poke', 'start', .2, 1, t], ['poke', 'move', .7, .5, t]], 'the first gesture, one move (the last), clipped, at the frame\'s t');
+  assert.deepEqual(a.host.qa.gestures, { active: 1, started: 1, moves: 1, ended: 0, dropped: 0 });
+  assert.equal(g.event({ phase: 'move', id: 'x', x: .5, y: .5 }), false, 'a move with no start');
+  a.host.dispose();
+  assert.deepEqual(a.order.slice(-2), ['g:end', 'dispose'], 'the held stroke ends before the scene is freed');
+  assert.equal(a.win.__gestures, null); assert.equal(g.event({ phase: 'start', id: 'm', x: .5, y: .5 }), false, 'a disposed host takes nothing');
+  // pagehide (the scene switched away) ends it too
+  const b = make(); b.win.__gestures.event({ phase: 'start', id: 1, x: .5, y: .5 }); b.win.tick();
+  assert.equal(b.host.gestures.view.active, 1);
+  b.win.fire('pagehide');
+  assert.deepEqual(b.log.gestures.map(([, e]) => [e.phase, e.id]), [['start', 1], ['end', 1]]); assert.equal(b.host.gestures.view.active, 0);
+  b.host.dispose(); assert.equal(b.log.gestures.length, 2, 'not ended twice');
+  // review 1: no inbox for a scene that did not start (an init that throws, no WebGL2), so the monitor shows no "drag:"
+  for (const o of [{ initThrows: true }, { gl: null }]) {
+    const win = fakeWin(), doc = fakeDoc({ gl: 'gl' in o ? o.gl : {} }), { Clock } = fakeClock(), { AudioIn } = fakeAudio(), { mod } = fakeScene(A28, o);
+    mod.default.gesture = () => true;
+    const h = startHost({ window: win, document: doc, Clock, AudioIn, name: '28-aurora', mod: { ...mod, GESTURES: [{ name: 'poke' }] } });
+    assert.equal(win.__gestures, undefined, JSON.stringify(o)); h.dispose();
+  }
+  // review 1: a throw in the scene's gesture() reaches __qa.errors (and the console); the stroke still ends
+  const c = make(); c.host.scene.gesture = () => { throw new Error('gesture boom'); };
+  c.win.__gestures.event({ phase: 'start', id: 1, x: .5, y: .5 }); c.win.__gestures.event({ phase: 'end', id: 1, x: .5, y: .5 }); c.win.tick();
+  assert.ok(c.host.errors.some(e => /gesture boom/.test(e))); assert.equal(c.host.gestures.view.active, 0);
 });
 
 test('host: importing it touches no globals (no window, document, location, rAF; no new globals)', () => {
