@@ -93,6 +93,11 @@ def silhouettes(sc):
     cam.data.type = 'PERSP'
 
 
+# the moon: the way its light travels (Blender's axes) and its strength; jungle_export.py writes it into jungle.json in
+# three's axes, so the scene's ?jungle=glb lights the models as Blender does (stage 4)
+MOON = {'dir': (0.15, -0.35, -1.0), 'energy': 2.2}
+
+
 def moon_and_night(sc):
     """47's light: a near-black night, one cool moon from above and a little behind, so the upper edges catch it; the
     colours are kept as painted (the Standard view, no film curve)"""
@@ -105,8 +110,8 @@ def moon_and_night(sc):
     sun = bpy.data.objects.get('moon')
     if not sun:
         sun = bpy.data.objects.new('moon', bpy.data.lights.new('moon', 'SUN')); sc.collection.objects.link(sun)
-    sun.data.color = PAL['moon'][:3]; sun.data.energy = 2.2; sun.data.angle = math.radians(3)
-    sun.rotation_euler = Vector((0.15, -0.35, -1.0)).to_track_quat('-Z', 'Y').to_euler()
+    sun.data.color = PAL['moon'][:3]; sun.data.energy = MOON['energy']; sun.data.angle = math.radians(3)
+    sun.rotation_euler = Vector(MOON['dir']).to_track_quat('-Z', 'Y').to_euler()
 
 
 def place_phase(phase):

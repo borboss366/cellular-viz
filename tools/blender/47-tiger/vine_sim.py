@@ -122,7 +122,7 @@ def bind(light, pts, edges):
     return out
 
 
-def main():
+def main(render_clip=True):
     bpy.ops.wm.open_mainfile(filepath=BLEND)
     pts, edges, pins = ropes()
     log(f'vines: ropes of {len(pts)} points, {len(edges)} edges, {len(pins)} pinned (vines {SWING})')
@@ -181,7 +181,7 @@ def main():
     col = bpy.data.collections.get('vine_sim')
     if col is not None and not col.objects: bpy.data.collections.remove(col)
     bpy.ops.wm.save_as_mainfile(filepath=BLEND, compress=True)
-    if '--no-render' in args: return
+    if not render_clip or '--no-render' in args: return
     render(light, Wt)
 
 

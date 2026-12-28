@@ -12,16 +12,22 @@
 #                 mesh's reads), each node's triangles, `lids` (the two lid keys, the rule that drives them and
 #                 jungle_model.lid_curve's measure of how open the eye shows from open to shut),
 #                 and `backdrop`: the picture's file, bytes and size, and the card it is drawn on (its centre's z in
-#                 three, its width and height, and the gain, backdrop.py's CARD_GAIN: three draws it unlit at that)
+#                 three, its width and height, and the gain, backdrop.py's CARD_GAIN: three draws it unlit at that);
+#                 stage 4 (#682): `vines`, vine_sim.py's swing (its keys swing_0 ... on jungle_vines, in the file as
+#                 morph targets, and their weights at each of the bar's frames, made at 47's gust at the wind knob's
+#                 top, gustTop), and `moon`, look.py's moon in three's axes (the way its light travels, its colour and
+#                 strength), so the scene lights the models as Blender does
 import bpy, hashlib, json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import HERE, log, run_alone, halfW, halfH
+from common import HERE, OUT_DIR, PAL, WIND_GUST, log, run_alone, halfW, halfH
+from mathutils import Vector
+import look
 from export import glb_stats, image_size
 from leaf_export import node_triangles
 from jungle_model import MODEL
 import backdrop
 
-PARTS = ['common.py', 'forest.py', 'watchers.py', 'backdrop.py', 'jungle_model.py', 'jungle_export.py', 'export.py', 'leaf_export.py']
+PARTS = ['common.py', 'forest.py', 'watchers.py', 'backdrop.py', 'jungle_model.py', 'jungle_export.py', 'export.py', 'leaf_export.py', 'vine_sim.py', 'look.py']
 NODES = ['jungle_trunk_0', 'jungle_trunk_1', 'jungle_trunk_2', 'jungle_vines', 'jungle_ground', 'jungle_owl']
 BACK_QUALITY = 90
 
@@ -43,7 +49,28 @@ def backdrop_jpg(path):
     bpy.data.images.remove(im)
 
 
+def vines_meta():
+    """vine_sim.py's keys on jungle_vines and its weights (vines.json); both must be there and agree (stage 4: the
+    scene plays the swing; #682 parked it)"""
+    path = os.path.join(OUT_DIR, 'clips', 'vines.json')
+    sk = bpy.data.objects['jungle_vines'].data.shape_keys
+    keys = [k.name for k in sk.key_blocks if k.name.startswith('swing_')] if sk else []
+    if not keys or not os.path.exists(path):
+        raise RuntimeError('jungle.glb: the vines have no swing keys (run vine_sim.py first; build.py does)')
+    v = json.load(open(path))
+    if v['keys'] != keys: raise RuntimeError(f'jungle.glb: the vines\' keys {keys} are not vines.json\'s {v["keys"]}')
+    return {'keys': keys, 'fpb': v['fpb'], 'beats': len(v['weights']) // v['fpb'], 'weights': v['weights'], 'gustTop': WIND_GUST[2],
+            'swingMax': round(v['swing_max'], 4), 'errorMax': round(v['error_max'], 4)}
+
+
+def moon_meta():
+    """look.py's moon in three's axes (x, z, -y of Blender's): the way its light travels, its colour (linear) and strength"""
+    d = Vector(look.MOON['dir']).normalized()
+    return {'dir': [round(d.x, 5), round(d.z, 5), round(-d.y, 5)], 'colour': [round(c, 6) for c in PAL['moon'][:3]], 'energy': look.MOON['energy']}
+
+
 def run():
+    vines = vines_meta()
     obs = [bpy.data.objects[n] for n in NODES]
     bpy.ops.object.select_all(action='DESELECT')
     for o in obs:
@@ -72,6 +99,7 @@ def run():
     hashes = {p: hashlib.sha256(open(os.path.join(HERE, p), 'rb').read()).hexdigest() for p in PARTS}
     meta = {'scripts': {f'tools/blender/47-tiger/{p}': h for p, h in hashes.items()}, 'blender': bpy.app.version_string,
             **st, 'nodeTriangles': node_triangles(glb),
+            'vines': vines, 'moon': moon_meta(),
             'lids': {'keys': ['blink_half', 'blink'], 'rule': 'jungle_model.lid_weights', 'curve': json.loads(bpy.data.objects['jungle_owl']['lid_curve'])},
             'backdrop': {'file': 'backdrop.jpg', 'bytes': len(raw), 'size': image_size(raw),
                          'card': {'z': z, 'width': 2 * halfW(z) * backdrop.WIDE, 'height': 2 * halfH(z) * backdrop.WIDE,

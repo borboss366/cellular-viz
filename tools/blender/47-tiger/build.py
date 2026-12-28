@@ -17,7 +17,7 @@
 # clips from their frames.
 import bpy, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import common, tiger, stripes, leaves, watchers, forest, backdrop, model, rig, actions, export, leaf_model, leaf_export, jungle_model, jungle_export
+import common, tiger, stripes, leaves, watchers, forest, backdrop, model, rig, actions, export, leaf_model, leaf_export, jungle_model, jungle_export, vine_sim
 
 t0 = time.time()
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -26,5 +26,7 @@ for part in (tiger, stripes, leaves, watchers, forest, backdrop, model, rig, act
 common.save_work()
 export.run()
 leaf_export.run()
+# the vines' swing (stage 4, #682): vine_sim.py on the saved .blend, its keys saved into it, then jungle.glb with them
+t = time.time(); vine_sim.main(render_clip=False); common.log(f'vine_sim: {time.time() - t:.1f} s')
 jungle_export.run()
 common.log(f'build: {time.time() - t0:.1f} s')

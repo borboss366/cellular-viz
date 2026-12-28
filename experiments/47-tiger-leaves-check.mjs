@@ -5,7 +5,8 @@
 // checkout's experiments/ (tools/headless-lib.mjs: never the show's port, never ?muted=1, closed on every exit path),
 // under ?capture=1, the metronome clock, seed 1, the state held with the scene's ?qaPhase=.
 //
-//   node experiments/47-tiger-leaves-check.mjs [--out <dir>] [--port 0|8791..] [--only <prefix>]   stills + stride sheet
+//   node experiments/47-tiger-leaves-check.mjs [--out <dir>] [--port 0|8791..] [--only <prefix>] [--jungle]   stills + stride sheet
+//     (--jungle: the Blender jungle, ?jungle=glb, the stills named -glb, two more: its growl and shake_off held, and its load's state)
 //   node experiments/47-tiger-leaves-check.mjs --gpu [--port …]                                      GPU time a frame
 //   node experiments/47-tiger-leaves-check.mjs --gpu --placeholder [--rounds 3] [--port …]          the placeholder test
 //   node experiments/47-tiger-leaves-check.mjs --values <qa/experiments/N.json> [--seconds 24] [--port …]   value gates
@@ -41,10 +42,14 @@ import { ROOT, DEFAULT_CHROME, serveExperiments, launchChrome } from '../tools/h
 import { STEPPER } from '../qa/runner/test/flow-lab-proof-lib.mjs';
 
 const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
-const OUT = path.resolve(opt('--out', path.join(ROOT, 'out', 'tiger47'))), ONLY = opt('--only', null), GPU = args.includes('--gpu'), PLACEHOLDER = args.includes('--placeholder'), ROUNDS = Math.max(1, +opt('--rounds', '3') || 3), VALUES = opt('--values', null), SECS = Number(opt('--seconds', '24')), CLICK = args.includes('--click'), HITCH = args.includes('--hitch');
+const OUT = path.resolve(opt('--out', path.join(ROOT, 'out', 'tiger47'))), ONLY = opt('--only', null), GPU = args.includes('--gpu'), PLACEHOLDER = args.includes('--placeholder'), ROUNDS = Math.max(1, +opt('--rounds', '3') || 3), VALUES = opt('--values', null), SECS = Number(opt('--seconds', '24')), CLICK = args.includes('--click'), HITCH = args.includes('--hitch'), JUNGLE = args.includes('--jungle');
 const PORT = +opt('--port', 0) || 0;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const BASEQ = 'clock=metronome&audio=clock&capture=1&seed=1&bpm=120';
+// --jungle: the Blender jungle's load as __qa gives it, and its warm steps over 30 ms (each file's and the jungle's own)
+const JUNGLE_STATE = `(() => { const j = window.__qa && window.__qa.tiger && window.__qa.tiger.jungle; if (!j) return null;
+  const w = j.warm, steps = w ? Object.entries(w.files).flatMap(([f, s]) => s.steps.map((n, i) => [f + ' ' + n, s.stepMs[i]])).concat(w.steps.map((n, i) => ['jungle ' + n, w.stepMs[i]])) : [];
+  return { state: j.state, error: j.error, ms: j.ms && Math.round(j.ms), longest: w && +w.longestMs.toFixed(1), tasks: w && w.tasks, tri: j.counts && j.counts.triangles, slow: steps.filter(x => x[1] > 30) }; })()`;
 
 // luma and orange shares of a PNG, from ffmpeg's raw RGB
 function shares(png) {
@@ -272,13 +277,15 @@ try {
   } else {
     fs.mkdirSync(OUT, { recursive: true });
     const shots = [['still-1-jungle', 'jungle'], ['still-2-verse', 'verse'], ['still-3-drop', 'drop'], ['still-4-look', 'look'],
+      ...(JUNGLE ? [['still-5-growl', 'growl', '&qaK=4'], ['still-6-shake', 'shake', '&qaK=3']] : []),
       ...Array.from({ length: 8 }, (_, k) => [`stride-${k}`, 'stride', `&qaK=${k}`])].filter(s => !ONLY || s[0].startsWith(ONLY));
     const tmp = fs.mkdtempSync(path.join(chrome.prof, 'f-'));
     for (const [name, ph, extra = ''] of shots) {
-      const page = await chrome.openPage({ url: `${srv.base}/scene.html?s=47-tiger-leaves&${BASEQ}&qaPhase=${ph}${extra}`, domains: ['Runtime'] });
-      await sleep(4500);
+      const page = await chrome.openPage({ url: `${srv.base}/scene.html?s=47-tiger-leaves&${BASEQ}&qaPhase=${ph}${extra}${JUNGLE ? '&jungle=glb' : ''}`, domains: ['Runtime'] });
+      await sleep(JUNGLE ? 9000 : 4500);
+      if (JUNGLE) console.log(`${name}: jungle ${JSON.stringify(await page.evaluate(JUNGLE_STATE))}`);
       const { data } = await chrome.send('Page.captureScreenshot', { format: 'png' }, page.sessionId);
-      const file = path.join(name.startsWith('stride') ? tmp : OUT, `${name}.png`);
+      const file = path.join(name.startsWith('stride') ? tmp : OUT, `${name}${JUNGLE ? '-glb' : ''}.png`);
       fs.writeFileSync(file, Buffer.from(data, 'base64'));
       await page.close();
       if (!name.startsWith('stride')) {

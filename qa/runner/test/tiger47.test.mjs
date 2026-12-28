@@ -791,9 +791,12 @@ test('47 tiger glb (2a): the map slots it uploads; the budget the turntable hold
   assert.deepEqual(texturesOf(m), [t1, t1, t2]);
   assert.deepEqual(BUDGET, { triangles: 45000, bones: 48, texturePx: 2048, fileBytes: 5 * 1024 * 1024, taskMs: 50, loadMs: 1000 });
   const GLBSRC = read('47-tiger-leaves-glb.mjs');
-  assert.deepEqual([...GLBSRC.matchAll(/from '([^']+)'/g)].map(x => x[1]).sort(), ['./host/three-kit.js', './vendor/GLTFLoader.js', './vendor/three.module.js'], 'three itself for the strip upload\'s copy (2c review 2)');
+  assert.deepEqual([...GLBSRC.matchAll(/from '([^']+)'/g)].map(x => x[1]).sort(), ['./47-tiger-leaves-math.mjs', './host/three-kit.js', './vendor/GLTFLoader.js', './vendor/three.module.js'], 'three itself for the strip upload\'s copy (2c review 2); 47\'s maths for the jungle (stage 4)');
   assert.ok(!/Math\.random\(|Date\.now\(/.test(GLBSRC));
-  assert.ok(!/47-tiger-leaves-glb/.test(SCENE), 'the scene does not import it yet (stage 4): its frozen record is unchanged');
+  // stage 4: the scene imports it only with ?jungle=glb (a dynamic import), never at the top, so the default loads no file
+  assert.ok(!/^import[^;]*47-tiger-leaves-glb/m.test(SCENE), 'no static import of the Blender path');
+  assert.equal([...SCENE.matchAll(/import\('\.\/47-tiger-leaves-glb\.mjs'\)/g)].length, 1, 'one dynamic import, behind the switch');
+  assert.match(SCENE, /if \(ready && Q\.jungle === 'glb' && !JG\)/, 'only with ?jungle=glb');
 });
 // the file itself lives on the side branch (the brief: the files of stages 2 and 3 are not on main): checked when it is here
 const SIDE = new URL('../../../out/47-tiger/model/tiger.json', import.meta.url);
@@ -859,7 +862,9 @@ test('47 tiger glb (2c): jungle.json, the trunks, vines, ground and the owl, wit
   const J = JSON.parse(fs.readFileSync(JUNGLE_JSON, 'utf8'));
   assert.deepEqual(J.nodes.slice().sort(), ['jungle_ground', 'jungle_owl', 'jungle_trunk_0', 'jungle_trunk_1', 'jungle_trunk_2', 'jungle_vines']);
   assert.equal(Object.values(J.nodeTriangles).reduce((a, b) => a + b, 0), J.triangles);
-  assert.deepEqual(J.materials, ['forest', 'watcher']); assert.deepEqual(J.shapeKeys, ['blink', 'blink_half', 'look_l', 'look_r'], 'the owl\'s keys (the brief, section 6; the lids in two: review 1)');
+  assert.deepEqual(J.materials, ['forest', 'watcher']); assert.deepEqual(J.shapeKeys, ['blink', 'blink_half', 'look_l', 'look_r', ...J.vines.keys], 'the owl\'s keys (the brief, section 6; the lids in two: review 1), and the vines\' swing (stage 4)');
+  assert.ok(J.vines.keys.length >= 1 && J.vines.weights.every(w => w.length === J.vines.keys.length), 'each frame a weight a key');
+  assert.equal(J.vines.weights.length, J.vines.fpb * J.vines.beats, 'the bar\'s frames');
   // every material's own reads, and every mesh with a normal-mapped material carries tangents (review 1: the first
   // test read the first material and the union of the meshes' attributes)
   for (const d of J.materialDetail) assert.equal(d.doubleSided, false, `${d.name} single-sided (the webgl-scene skill, 1a)`);
