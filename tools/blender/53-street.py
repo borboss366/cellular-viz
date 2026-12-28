@@ -2,7 +2,8 @@
 # the leaves' own camera (CAM in experiments/52-falling-leaves-math.mjs, 52's: change both or neither; a test compares
 # them), a wet neon street at night, a leaf hologram over its far end. Each colour of light is a render of its own
 # (pink, cyan, warm) and wet is how wet the ground is, so the scene turns each light alone. Seed 23.
-#   python3 tools/blender/53-street.py FONT.ttf out/53 1920 1080 SAMPLES [pink,cyan,warm,wet]   (the bpy 5.3.1 module)
+#   blender --background --factory-startup --python tools/blender/53-street.py -- FONT.ttf out/53 1920 1080 SAMPLES [pink,cyan,warm,wet]
+#   (or python3 tools/blender/53-street.py with the same arguments and the bpy 5.3.1 module, as the prototype was made)
 #   FONT: M PLUS 1p Bold (SIL Open Font License); the font file stays out of the repo. Writes out/53/<pass>.exr with the
 #   mist pass; then tools/blender/53-haze.py makes experiments/assets/53/pink.jpg, cyan.jpg, warm.jpg and wet.jpg
 # Renders the street behind the cyber leaves in Blender (Cycles, bpy 5.3): the leaves' own camera, a wet neon street at
@@ -10,7 +11,8 @@
 # python 53-street.py FONT.ttf OUTDIR W H SAMPLES [passes: pink,cyan,warm,wet]
 import bpy, sys, math, random, bmesh
 from mathutils import Vector, Euler
-FONT, OUT, W, H, N = sys.argv[1], sys.argv[2], *map(int, sys.argv[3:6]); PASS = (sys.argv[6] if len(sys.argv) > 6 else 'pink,cyan,warm,wet').split(',')
+A = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]   # blender --python x -- args, or python3 x args
+FONT, OUT, W, H, N = A[0], A[1], *map(int, A[2:5]); PASS = (A[5] if len(A) > 5 else 'pink,cyan,warm,wet').split(',')
 R = random.Random(23); bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene
 font = bpy.data.fonts.load(FONT); EM = []   # (emission node, strength, group)
 def mat(name, col, rough=.7, metal=0):
