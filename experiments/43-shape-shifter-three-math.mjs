@@ -6,22 +6,18 @@
 // most holes) and the buttons (next shape, hold, fly through) act at once. A morph still changes the number of holes by
 // at most one, a handle at a time (pinch, cut, absorb; or grow, close, thicken), and lands on a beat.
 // No GL, no three.js here; seeded, and the only time is the beat position and t.
+// The camera's clock, its turn by the beats passed, its orbit, the vector helpers and TURN_MAX are the camera kit's
+// (experiments/host/camera-kit.js, #622 stage 3), moved with their arithmetic unchanged: 43's camera record
+// (tools/camera-record-43.mjs) is the same to the bit. 43's own slerp (turn, below) stays: its thresholds are 1e-3, the
+// kit's 1e-4.
+import { clamp01, lerp, sub3, add3, mul3, dot3, cross3, norm3, lerp3, cameraClock, turnByBeats, orbitEye, Y_UP, TURN_MAX } from './host/camera-kit.js';
 
 export const THICK = 0.12, SPR = 0.09;
 
 // ---------- keyframes (25's) ----------
 const ease = u => u * u * (3 - 2 * u);
-const clamp01 = x => Math.max(0, Math.min(1, x));
-const lerp = (a, b, u) => a + (b - a) * u;
 const sstep = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
-const sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const add3 = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-const mul3 = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
-const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const len3 = a => Math.hypot(a[0], a[1], a[2]);
-const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const norm3 = a => { const l = len3(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
-const lerp3 = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 function hash(n) { let x = Math.imul(n | 0, 0x9E3779B1) >>> 0; x ^= x >>> 15; x = Math.imul(x, 0x85EBCA77) >>> 0; x ^= x >>> 13; return (x >>> 0) / 4294967296; }
 const smin = (a, b, k) => { const h = clamp01(0.5 + 0.5 * (b - a) / k); return b + (a - b) * h - k * h * (1 - h); };
 const smax = (a, b, k) => -smin(-a, -b, k);
@@ -175,11 +171,12 @@ export const diveGapOf = k => (k < 0.12 ? Infinity : lerp(72, 20, clamp01(k))); 
 export const DIVE_BEATS = 12;
 export const HOLE_ROOM = 0.25;                                     // the room a hole must leave round the camera to be dived through (was 0.15: a tight hole's wall swept past the lens, #574's rise gate)
 export const SKIN_BEATS = 4;                                       // beats a texture takes to dissolve into the next (was 2: its seam and new albedo swept a window faster than the box's rise gate, #574)
-export const TURN_MAX = 90 * Math.PI / 180;                     // rad/s: the fastest the camera's look turns (#574's rise gate)
 export const MORPH_MAX = 6;                                        // beats: a slow pace holds the shape, it does not crawl
-// the clock jumps when a frame's beats go back, or on faster than JUMP_RATE beats a second (450 bpm) and JUMP_MIN beats;
-// the camera's clock follows the tempo over TEMPO_EASE seconds
-export const JUMP_MIN = 0.12, JUMP_RATE = 7.5, TEMPO_EASE = 1.5;
+// TURN_MAX (rad/s, 90 deg/s): the fastest the camera's look turns (#574's rise gate). The clock jumps when a frame's beats
+// go back, or on faster than JUMP_RATE beats a second (450 bpm) and JUMP_MIN beats; the camera's clock follows the
+// tempo over TEMPO_EASE seconds. All four are the camera kit's now (its TURN_MAX, CLOCK_JUMP_MIN, CLOCK_JUMP_RATE,
+// TEMPO_EASE, the same numbers), passed on under 43's names
+export { TURN_MAX, CLOCK_JUMP_MIN as JUMP_MIN, CLOCK_JUMP_RATE as JUMP_RATE, TEMPO_EASE } from './host/camera-kit.js';
 
 // palettes, sRGB hex: a (light body), b (second), c (accent, the metal and the glow), room, rim, fill
 export const PALETTES = [
@@ -376,7 +373,7 @@ export function createStepper() {
     drips.reset(Math.max(1, Math.round(+seed) || 1));
     st = { seed: Math.max(1, Math.round(+seed) || 1), n: 0, K0: byName.sphere, K1: null, m0: 0, m1: 0, landedAt: -1e9, recent: ['sphere'], hold, want: 0, wantHole: false,
       skin, skin0: skin, skinAt: -1e9, skinAuto: null, pops: 0, morphs: 0, skins: 0, dives: 0, kicks: 0, kicksFromEnergy: 0,
-      sq: 0, vsq: 0, rings: [], flare: 0, ePrev: 0, eAt: -1e9, prevB: null, lastT: null, cb: null, bps: null, jumps: 0, az: null, reach: null, center: null, dive: null, diveAsk: false, lastDive: null, look: null, act: 0, pending: [] };
+      sq: 0, vsq: 0, rings: [], flare: 0, ePrev: 0, eAt: -1e9, prevB: null, lastT: null, clk: null, cb: null, bps: null, jumps: 0, az: null, reach: null, center: null, dive: null, diveAsk: false, lastDive: null, look: null, act: 0, pending: [] };
   }
   reset(1);
 
@@ -405,25 +402,22 @@ export function createStepper() {
   function step({ t, beats, controls: ctl = {}, now = 0, kicks, beatWeight, energy }) {
     const tNow = Number.isFinite(t) ? t : now / 1000, b = Number.isFinite(beats) ? Math.max(0, beats) : 0;
     const dt = st.lastT === null ? 1 / 60 : Math.min(0.1, Math.max(0, tNow - st.lastT)); st.lastT = tNow;
-    let dB = st.prevB === null ? 0 : b - st.prevB;
     // A jump of the clock (a phase fix of the beat tracker or the shared clock, a seek, a restart) is not play: the user saw
     // the shape jump left or right on a track with dense, syncopated percussion. The camera ran on the beats, so a jump of
     // a quarter beat or more moved the eye in one frame; a backward one also snapped the look and the morph. Now the
     // camera runs on its own clock (cb, at the tempo smoothed over seconds, so an octave flip eases in too), and every
     // mark kept in beats moves with the jump, so what was half done stays half done
-    const jump = st.prevB !== null && (dB < 0 || dB > Math.max(JUMP_MIN, dt * JUMP_RATE));
-    if (st.prevB !== null && !jump && dt > 0) { const r = dB / dt; st.bps = st.bps === null ? r : st.bps + (r - st.bps) * (1 - Math.exp(-dt / TEMPO_EASE)); }
-    const dC = st.cb === null ? 0 : jump ? dt * (st.bps ?? 2) : dt * (st.bps ?? dB / Math.max(dt, 1e-6));
-    st.cb = st.cb === null ? b : st.cb + dC;
+    // (the camera kit's cameraClock, #622 stage 3: 43's clock, lifted into the kit in stage 1; no pull, no tempo)
+    const clk = cameraClock(st.clk, b, dt); st.clk = clk; st.cb = clk.cb; st.bps = clk.bps;
+    const { jump, dC } = clk;
     if (jump) {
-      const sh = dB - dC; st.jumps++;
+      const sh = clk.shift; st.jumps++;
       for (const k of ['landedAt', 'skinAt', 'skinAuto', 'lastDive']) if (Number.isFinite(st[k])) st[k] += sh;
       if (st.K1) {   // the morph goes on from where it was, and still lands on a whole beat
         const q0 = clamp01((st.prevB - st.m0) / Math.max(0.1, st.m1 - st.m0));
         if (q0 >= 0.999) { st.m1 = b; st.m0 = b - 1; }   // as good as landed: it lands now
         else { let m1 = st.m1 + Math.round(sh); if (m1 - b < 0.5) m1 = Math.ceil(b + 0.5); st.m1 = m1; st.m0 = (b - q0 * m1) / (1 - q0); }
       }
-      dB = dC;
     }
     const w = Number.isFinite(beatWeight) ? clamp01(beatWeight) : 1, E = energy || { kick: 0, level: 0 };
     const gain = Math.max(0, Math.min(3, Number.isFinite(ctl.beatGain) ? ctl.beatGain : 1));
@@ -492,7 +486,7 @@ export function createStepper() {
     const az = az0 - 0.36 * Math.sin(2 * az0);
     const el = elOf(b), c = st.center; let D = st.reach / Math.tan(FOV / 2) * (1.13 + 0.08 * noise1(b * 0.078) + 0.05 * Math.sin(Math.PI * b / 8));
     D *= 1 + 0.3 * Math.abs(el);
-    return [c[0] + D * Math.cos(el) * Math.sin(az), c[1] + D * Math.sin(el), c[2] + D * Math.cos(el) * Math.cos(az)];
+    return orbitEye(c, az, el, D, Y_UP);   // y up: heading 0 looks from +z, turning toward +x
   }
   const herm = (p0, m0, p1, m1, u) => { const a = u * u, c = a * u, h = [2 * c - 3 * a + 1, c - 2 * a + u, -2 * c + 3 * a, c - a]; return [0, 1, 2].map(i => h[0] * p0[i] + h[1] * m0[i] + h[2] * p1[i] + h[3] * m1[i]); };
   const turn = (a, c, k) => { const th = Math.acos(Math.max(-1, Math.min(1, dot3(a, c)))); if (th < 1e-3 || k <= 0) return a; const s = Math.sin(th); return s < 1e-3 ? (k < 0.5 ? a : c) : norm3(add3(mul3(a, Math.sin((1 - k) * th) / s), mul3(c, Math.sin(k * th) / s))); };
@@ -502,7 +496,7 @@ export function createStepper() {
     // a shape that grows pulls the camera back quickly, one that shrinks lets it drift in
     st.reach += (S.reach - st.reach) * (S.reach > st.reach ? 1 - Math.exp(-dt / 0.1) : k); st.center = lerp3(st.center, S.mid, 1 - Math.exp(-dt / 0.15));
     const rate = orbitOf(knob) * 2 * Math.PI / 32;
-    if (!st.dive) st.az += rate * dC;
+    if (!st.dive) st.az = turnByBeats(st.az, dC, rate, false);   // dC, the camera's beats, never jumps: nothing to hold
     if (st.lastDive === null) st.lastDive = b;
     let eye = orbitPos(st.az, cb), tan = null, wt = 0, aim = st.center;
     // a hole wide enough, the shape at rest, the camera roughly in front of it
