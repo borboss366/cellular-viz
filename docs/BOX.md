@@ -107,8 +107,14 @@ images:
   03:00 and 07:00 UTC, and only when the runner is idle (nothing
   queued, running or waiting at the GPU gate, no test-pr run, no
   GPU lock: the self-update's guard), it holds the GPU lock and runs
-  `qa/prune-runs.sh --days 3 --delete` on `QA_HOME`: the runs older
-  than 3 days go, each scene's newest stays however old. Not idle
+  `qa/prune-runs.sh --days 3 --cap-mb <cap> --delete` on `QA_HOME`: the runs older
+  than 3 days go, each scene's newest stays however old. Then a size
+  cap (#692, after 18 GB of runs filled the disk on 28 Dec): if all
+  run folders together are still over `RUNNER_PRUNE_CAP_MB` (default
+  8000 MB), the oldest go next, by the date and time in their names,
+  until they fit (`--cap-mb`). Each scene's newest run is never
+  deleted, even when that leaves them over the cap; the log then
+  says "prune: still over the cap: N MB left, …". Not idle
   then: it tries at each idle tick until 07:00, else the next night,
   and the log says so once ("prune: skipped tonight (<day>), busy
   until 07:00 UTC (<the last reason>)"). A failure is logged and waits for the
@@ -124,9 +130,11 @@ images:
   process group and waits until it is empty (SIGKILL to the group
   after 10 s) before it gives the GPU lock back; a delete ended that
   way is not logged as a failure. The runner's log
-  has one line per prune ("prune: deleted N run(s), M MB, …"), and
+  has one line per prune ("prune: deleted N run(s), M MB: A older
+  than 3 days (… MB), C oldest for the cap of 8000 MB (… MB); L MB
+  left; …"), and
   `qa/status.sh` shows the last one ("prune: pruned 5h ago (N run(s),
-  M MB)", and what it waits for; while it deletes, "prune: started
+  M MB; L MB left)", and what it waits for; while it deletes, "prune: started
   1m ago, still deleting"). `RUNNER_PRUNE=0` in the env file
   switches it off; `RUNNER_PRUNE_HOUR` / `RUNNER_PRUNE_UNTIL` move
   the hours; the 3 days are not a setting. It is in the runner's
@@ -135,7 +143,8 @@ images:
 - By hand, the same script: `sh qa/prune-runs.sh` (from the runner's
   clone, in the container, `QA_HOME` set) lists the runs older than
   30 days (`--days <n>` for another cut), keeping each scene's
-  newest; `--delete` deletes them. It never leaves the QA tree's run
+  newest; `--cap-mb <n>` then adds the oldest while all runs are over
+  n MB; `--delete` deletes them. It never leaves the QA tree's run
   folders and refuses anything under `qa-audio`.
 - The runner no longer commits its reports in `QA_HOME`
   (`RUNNER_COMMIT`, off by default since 13 Dec): nobody pushed them
