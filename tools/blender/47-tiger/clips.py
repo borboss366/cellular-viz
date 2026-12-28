@@ -110,8 +110,13 @@ def main():
     for name in ONLY:
         beats, loop, *_r = actions.ACTIONS[name]
         play(rig, key, name); camera(sc, VIEW[name])
-        n = round(beats * actions.FPB); total = n * REPS[name] + (0 if loop else 1)
+        # n frames a pass, not n + 1: the last frame is the next pass's first, so a clip repeated stays on the click
+        # (review 1 of #683: the non-loops had one more and drifted a frame off the beat each repeat)
+        n = round(beats * actions.FPB); total = n * REPS[name]
         out = os.path.join(CLIPS, f'tiger-{name}'); os.makedirs(out, exist_ok=True)
+        if not FRAMES:   # a whole render: the frames of an earlier one go first, so none is left over
+            for old in os.listdir(out):
+                if old.endswith('.png'): os.remove(os.path.join(out, old))
         for f in (FRAMES or range(total)):
             sc.frame_set(f)
             # the walks go on over the floor at the gait's speed (the stride's phase is f / n)
