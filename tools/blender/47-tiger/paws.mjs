@@ -248,7 +248,7 @@ export function mouthOf(G, M) {
     const pos = G.acc(prim.attributes.POSITION).v, J = G.acc(prim.attributes.JOINTS_0).v, W = G.acc(prim.attributes.WEIGHTS_0).v;
     const all = Array.from({ length: pos.length / 3 }, (_, i) => i), jaw = joints.indexOf('jaw');
     if (mat === 'tiger') {
-      const jawSide = all.filter(i => [0, 1, 2, 3].some(c => J[4 * i + c] === jaw && W[4 * i + c] >= 0.5));
+      const jawSide = all.filter(i => [0, 1, 2, 3].some(c => J[4 * i + c] === jaw && W[4 * i + c] > 1e-3));   // any of the jaw's weight, as bonesOf reads a bone (review 3 of #683)
       const side = new Set(jawSide), upper = all.filter(i => !side.has(i));
       for (const k of keyNames) { out.keys[k].jawSide = keyMove(prim, jawSide, k); out.keys[k].coat = keyMove(prim, upper, k); }
     } else for (const k of keyNames) out.keys[k][mat.replace('tiger_', '')] = keyMove(prim, all, k);

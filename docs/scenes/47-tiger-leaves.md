@@ -337,14 +337,14 @@ The brief's "Stage 3": clips from Blender at 120 bpm with a click. They show eac
   - The light vines' 2,717 points: 1,648 follow the ropes. The bar's 96 frames are cut to 7 shape keys (`swing_0` …) with weights per frame. The worst error is 0.0115 units (0.99 px at 960x540), the mean 0.0006.
   - The swing is 0.374 units at most (32 px). Toward the room: 0.000. The ropes settle 0.414 units below stage 1's curve, since a real rope hangs lower than the drawn one.
   - The keys are on the light vines in the .blend. jungle.glb gets them in stage 4.
-- **The sheets** (sheets.py, sheets.json: one picture each, its frames left to right and top to bottom on a transparent film, under 47's moon. Each is lossless WebP, a type the stage serves; read back it is the render to the bit. sheets.json gives each file's bytes, Blender's version and the script's sha256):
+- **The sheets** (sheets.py, sheets.json: one picture each, its frames left to right and top to bottom on a transparent film, under 47's moon. Each is lossless WebP, a type the stage serves; read back it is the render to the bit. sheets.json gives each file's bytes, Blender's version and the script's sha256, which the test compares with today's sheets.py. Mantaflow and the particles are not bit-identical between runs: a rerun moved the mist by 0.1 % of its bytes):
 
   | Sheet | Made with | Frames | Plays | Adds to the frame at most (luma of 255) | Covered | File |
   |---|---|---|---|---|---|---|
   | a drop hitting a leaf | Mantaflow liquid, the blade held out (the scene draws its own leaf) | 24 of 128x128 (768x512) | once, 1 beat | 79.5 | 10.2 % | drop.webp, 84,566 bytes |
-  | low mist | Mantaflow smoke drifting in on a wind, churned by turbulence; two bars crossfaded into a loop | 48 of 256x128 (2048x768) | a loop, 4 beats (12 frames a beat) | 28.8 | 36.3 % | mist.webp, 1,374,046 bytes |
+  | low mist | Mantaflow smoke drifting in on a wind, churned by turbulence; two bars crossfaded into a loop | 48 of 256x128 (2048x768) | a loop, 4 beats (12 frames a beat) | 28.8 | 36.3 % | mist.webp, 1,372,116 bytes |
   | the tiger's breath | Mantaflow smoke, a sixth of a second, out to the room and a little down | 32 of 128x128 (1024x512) | once, 32 frames | 34.0 | 14.8 % | breath.webp, 195,750 bytes |
-  | spray off the fur | a particle system, 500 droplets from a body shape in its first 6 frames | 24 of 256x128 (1536x512) | once, 1 beat | 62.8 | 6.5 % | spray.webp, 150,440 bytes |
+  | spray off the fur | a particle system, 500 droplets from a body shape in its first 6 frames | 24 of 256x128 (1536x512) | once, 1 beat | 63.5 | 6.5 % | spray.webp, 151,552 bytes |
 
   The drop's and the spray's highest values are the moon's glint on a few pixels. Stage 4 sets each sheet's gain against the frame. EEVEE drew nothing of the smoke here (its grids held it), so the mist and the breath are rendered with Cycles.
 - **The badger's table** (the brief's "What the builder reports") for this stage. The last column is the user's to fill from the clips.
@@ -361,7 +361,7 @@ The brief's "Stage 3": clips from Blender at 120 bpm with a click. They show eac
 | | The file | The budget |
 |---|---|---|
 | tiger.glb | 4.23 MB with the 9 actions, as turntable.mjs counts (2a's: 2.95 MB) | 5 MB |
-| The scene, as the test set counts it (scene_size.mjs: MB as 10^6 bytes; the three models and their .json, the backdrop, the four sheets with sheets.json, and tools/blender/47-tiger/ in git) | 11,436,877 bytes, 11.44 MB; the sheets with sheets.json 1.81 MB of it. **Headroom 563,123 bytes (0.56 MB)**, for stage 4's additions (the vines' keys in jungle.glb among them) | 12 MB a scene, 6 MB a file (docs/BLENDER_FILES.md; the largest, tiger.glb, 4.44 MB) |
+| The scene, as the test set counts it (scene_size.mjs: MB as 10^6 bytes; the three models and their .json, the backdrop, the four sheets with sheets.json, and tools/blender/47-tiger/ in git) | 11,436,132 bytes, 11.44 MB; the sheets with sheets.json 1.81 MB of it. **Headroom 563,868 bytes (0.56 MB)**, for stage 4's additions (the vines' keys in jungle.glb among them) | 12 MB a scene, 6 MB a file (docs/BLENDER_FILES.md; the largest, tiger.glb, 4.44 MB) |
 | Triangles, bones | 44,592 (the mouth's inside included), 30 bones | 45,000; 48 |
 | three.js | three's count agrees with tiger.json: 4 meshes (one a material: three splits them), 4 materials, 30 bones. Warm: the longest task 14.6 ms, the whole load 130 ms | 50 ms; 1,000 ms |
 

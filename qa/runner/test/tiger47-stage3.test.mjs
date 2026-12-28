@@ -17,6 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import { execFileSync, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import { GAIT, LEGS, pawOf, gaitCreate, gaitStep, SPRING, WIND, gustX, springCreate, springStep } from '../../../experiments/47-tiger-leaves-math.mjs';
 import { sceneSize, ASSETS } from '../../../tools/blender/47-tiger/scene_size.mjs';
 import { SIZE } from '../test-set.mjs';
@@ -214,4 +215,20 @@ test('47 tiger stage 3: the scene\'s files with the sheets within the test set\'
   assert.ok(size.tools > 0 && size.toolFiles > 20, 'tools/blender/47-tiger/ counted');
   assert.ok(size.largest.bytes <= SIZE.FILE, `${size.largest.file}: ${size.largest.bytes} bytes`);
   assert.ok(size.total <= SIZE.SCENE, `the scene's files: ${size.total} bytes of ${SIZE.SCENE}`);
+});
+
+// each file's json names the scripts that made it with their sha256: they must be today's scripts (review 3 of #683:
+// sheets.json held an older sheets.py's hash, and the test read only its shape); when the files are in this checkout
+test('47 tiger stage 3: the scripts\' hashes in tiger.json, leaves.json, jungle.json and sheets.json are today\'s scripts (when the files are here)', (t) => {
+  const made = [['out/47-tiger/model/tiger.json', 'scripts'], ['out/47-tiger/model/leaves.json', 'scripts'],
+    ['out/47-tiger/model/jungle.json', 'scripts'], ['out/47-tiger/sheets/sheets.json', 'script']].map(([f, k]) => [path.join(REPO, f), k]);
+  if (!made.every(([f]) => fs.existsSync(f))) return t.skip('out/47-tiger/ is not here (the side branch holds it)');
+  for (const [f, k] of made) {
+    const scripts = JSON.parse(fs.readFileSync(f, 'utf8'))[k];
+    assert.ok(scripts && Object.keys(scripts).length > 0, `${path.basename(f)} names its scripts`);
+    for (const [script, sha] of Object.entries(scripts)) {
+      const real = crypto.createHash('sha256').update(fs.readFileSync(path.join(REPO, script))).digest('hex');
+      assert.equal(sha, real, `${path.basename(f)}: ${script} has changed since the file was made`);
+    }
+  }
 });
