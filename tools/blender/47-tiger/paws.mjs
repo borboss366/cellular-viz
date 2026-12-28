@@ -12,7 +12,7 @@
 // clip played through, every paw on the ground. Each stance also gives its height off the ground at most (the
 // ground is y 0), and the stop the paws' height while go is 0 (walk_flat's lowered paw).
 // Also the mouth's parts as the file holds them (mouthOf: their size and place in the head's frame from tiger.json,
-// the bones they hang on) and how many of the coat's loose parts move rigidly.
+// the bones they hang on, how far each face key moves them) and how many of the coat's loose parts move rigidly.
 // Writes tools/blender/47-tiger/paws.json (committed: the file lives on the side branch); the node test
 // qa/runner/test/tiger47-stage3.test.mjs checks it against 47's maths, and against the file when it is here.
 import fs from 'node:fs';
@@ -234,10 +234,24 @@ export function mouthOf(G, M) {
   const names = G.gj.nodes.map(n => n.name), joints = G.gj.skins[0].joints.map(j => names[j]);
   const at = (v, i) => [v[3 * i] - M.origin[0], v[3 * i + 1] - M.origin[1], v[3 * i + 2] - M.origin[2]];
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  const r5 = x => +x.toFixed(5), out = { lips: M.lips };
+  const r5 = x => +x.toFixed(5), out = { lips: M.lips }, keyNames = G.gj.meshes[0].extras?.targetNames || [];
+  // how far each face key moves a part at most (its morph target's largest offset), review 2 of #683: the mouth's
+  // parts move only with the head and the jaw, and snarl lifts the upper lip only (the jaw's side stays)
+  out.keys = Object.fromEntries(keyNames.map(k => [k, {}]));
+  const keyMove = (prim, which, key) => {
+    const ti = keyNames.indexOf(key), d = G.acc(prim.targets[ti].POSITION).v;
+    let m = 0; for (const i of which) m = Math.max(m, Math.hypot(d[3 * i], d[3 * i + 1], d[3 * i + 2]));
+    return r5(m);
+  };
   for (const prim of G.gj.meshes[0].primitives) {
     const mat = G.gj.materials[prim.material].name;
     const pos = G.acc(prim.attributes.POSITION).v, J = G.acc(prim.attributes.JOINTS_0).v, W = G.acc(prim.attributes.WEIGHTS_0).v;
+    const all = Array.from({ length: pos.length / 3 }, (_, i) => i), jaw = joints.indexOf('jaw');
+    if (mat === 'tiger') {
+      const jawSide = all.filter(i => [0, 1, 2, 3].some(c => J[4 * i + c] === jaw && W[4 * i + c] >= 0.5));
+      const side = new Set(jawSide), upper = all.filter(i => !side.has(i));
+      for (const k of keyNames) { out.keys[k].jawSide = keyMove(prim, jawSide, k); out.keys[k].coat = keyMove(prim, upper, k); }
+    } else for (const k of keyNames) out.keys[k][mat.replace('tiger_', '')] = keyMove(prim, all, k);
     const parts = looseParts(pos, G.acc(prim.indices).v);
     const bonesOf = i => [0, 1, 2, 3].filter(c => W[4 * i + c] > 1e-3).map(c => `${joints[J[4 * i + c]]}:${W[4 * i + c].toFixed(3)}`).sort().join(' ');
     if (mat === 'tiger') {
@@ -285,6 +299,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   console.log(`mouth: the tongue ${m.tongue.map(p => `f ${ext(p.f)} u ${ext(p.u)} s ${ext(p.s)}, top at u ${p.u[1]}, on ${p.bones}${p.whole ? ' wholly' : ''}`).join('; ')}`);
   console.log(`mouth: the teeth ${m.teeth.map(p => `u ${p.u[0]}..${p.u[1]} (mean ${p.uMean}) on ${p.bones}${p.whole ? ' wholly' : ''}`).join('; ')}`);
   console.log(`coat: ${m.coat.rigid} of ${m.coat.parts} loose parts move rigidly`);
+  console.log(`face keys, the most each moves: ${Object.entries(m.keys).map(([k, v]) => `${k} ${Object.entries(v).map(([p, x]) => `${p} ${x}`).join(' ')}`).join('; ')}`);
   fs.writeFileSync(path.join(HERE, 'paws.json'), JSON.stringify(res) + '\n');
   console.log('paws: tools/blender/47-tiger/paws.json');
 }

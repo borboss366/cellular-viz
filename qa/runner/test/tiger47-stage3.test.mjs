@@ -18,6 +18,8 @@ import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { GAIT, LEGS, pawOf, gaitCreate, gaitStep, SPRING, WIND, gustX, springCreate, springStep } from '../../../experiments/47-tiger-leaves-math.mjs';
+import { sceneSize, ASSETS } from '../../../tools/blender/47-tiger/scene_size.mjs';
+import { SIZE } from '../test-set.mjs';
 import { RUNS, FPS, TOL, PAW_LEN, goAt, runBeats, measure, readGlb, glbFaults } from '../../../tools/blender/47-tiger/paws.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -150,6 +152,14 @@ test('47 tiger stage 3: the mouth as the file holds it: the tongue below the lip
   for (const t of on('head')) assert.ok(t.uMean > (t.u[0] + t.u[1]) / 2, `upper canine tip down: ${JSON.stringify(t)}`);
   for (const t of on('jaw')) assert.ok(t.uMean < (t.u[0] + t.u[1]) / 2, `lower canine tip up: ${JSON.stringify(t)}`);
   assert.ok(M.coat.parts > 300); assert.equal(M.coat.rigid, M.coat.parts, 'every loose part of the coat (tufts, eyes, spots) moves whole');
+  // no face key moves the mouth's parts (they move with the head and the jaw only); snarl and sniff leave the jaw's
+  // side of the lips; each key still moves the coat (review 2 of #683)
+  assert.deepEqual(Object.keys(M.keys).sort(), ['blink', 'ears_back', 'snarl', 'sniff', 'squint']);
+  for (const [k, v] of Object.entries(M.keys)) {
+    for (const part of ['cavity', 'tongue', 'teeth']) assert.equal(v[part], 0, `${k} moves the ${part} by ${v[part]}`);
+    assert.ok(v.coat > 0.005, `${k} moves the coat (${v.coat})`);
+  }
+  for (const k of ['snarl', 'sniff']) assert.equal(M.keys[k].jawSide, 0, `${k} moves the jaw's side by ${M.keys[k].jawSide}`);
 });
 
 test('47 tiger stage 3: common.py\'s copies of 47\'s spring and gust are 47\'s (review 1 of #683)', (t) => {
@@ -185,21 +195,23 @@ test('47 tiger stage 3: clips.sh takes only a whole number of beats, so a repeat
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// the scene's files, sheets included, within docs/BLENDER_FILES.md's 12 MB, each in a type the stage serves (review 1
-// of #683: the sheets were left out of the sum, and were .png, a 404 on the stage); when they are in this checkout
-const MODEL = path.join(REPO, 'out/47-tiger/model'), SHEETS = path.join(REPO, 'out/47-tiger/sheets/sheets.json');
-test('47 tiger stage 3: the scene\'s files with the sheets within 12 MB, each a type the stage serves (when the files are here)', (t) => {
-  const jsons = ['tiger', 'leaves', 'jungle'].map(n => path.join(MODEL, `${n}.json`));
-  if (![...jsons, SHEETS].every(f => fs.existsSync(f))) return t.skip('out/47-tiger/ is not here (the side branch holds it)');
-  const [T, L, J] = jsons.map(f => JSON.parse(fs.readFileSync(f, 'utf8'))), S = JSON.parse(fs.readFileSync(SHEETS, 'utf8'));
+// the scene's files, sheets included, within docs/BLENDER_FILES's 12 MB counted as the test set counts (review 2 of
+// #683: MB as 10^6 bytes, the assets' .json and tools/blender/47-tiger/ in it), each in a type the stage serves (review 1:
+// the sheets were left out of the sum, and were .png, a 404 on the stage); when the files are in this checkout
+const SHEETS = path.join(REPO, 'out/47-tiger/sheets/sheets.json');
+test('47 tiger stage 3: the scene\'s files with the sheets within the test set\'s 12 MB, each a type the stage serves (when the files are here)', (t) => {
+  const size = sceneSize(REPO);
+  if (!size) return t.skip('out/47-tiger/ is not here (the side branch holds it)');
+  const S = JSON.parse(fs.readFileSync(SHEETS, 'utf8'));
   const sheets = Object.values(S).filter(v => v && typeof v === 'object' && 'grid' in v);
   assert.equal(sheets.length, 4, 'the drop, the mist, the breath, the spray');
   for (const s of sheets) {
     assert.match(s.file, /\.webp$/, `${s.file}: the stage serves .glb, .json, .jpg, .webp`);
-    assert.equal(fs.statSync(path.join(path.dirname(SHEETS), s.file)).size, s.bytes, `${s.file}: its bytes as sheets.json says`);
-    assert.ok(s.bytes <= 6 * 1024 * 1024, s.file);
+    assert.equal(size.assets[`sheets/${s.file}`], s.bytes, `${s.file}: its bytes as sheets.json says`);
   }
+  for (const f of ASSETS) assert.match(f, /\.(glb|json|jpg|webp)$/, f);
   assert.equal(S.blender, '5.3.1'); assert.match(S.script['tools/blender/47-tiger/sheets.py'], /^[0-9a-f]{64}$/);
-  const total = T.bytes + L.bytes + J.bytes + J.backdrop.bytes + sheets.reduce((a, s) => a + s.bytes, 0);
-  assert.ok(total <= 12 * 1024 * 1024, `the scene's files: ${total} bytes`);
+  assert.ok(size.tools > 0 && size.toolFiles > 20, 'tools/blender/47-tiger/ counted');
+  assert.ok(size.largest.bytes <= SIZE.FILE, `${size.largest.file}: ${size.largest.bytes} bytes`);
+  assert.ok(size.total <= SIZE.SCENE, `the scene's files: ${size.total} bytes of ${SIZE.SCENE}`);
 });
