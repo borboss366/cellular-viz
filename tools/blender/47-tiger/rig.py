@@ -153,7 +153,7 @@ def fix_pole_angles(ob):
     return worst
 
 
-def weights(ob, rig):
+def weights(ob, rig, below=(), inside=()):
     """bone heat on a closed copy of the light body, carried to `tiger` by data transfer"""
     src = ob.copy(); src.data = ob.data.copy(); src.name = 'tiger_heat'
     bpy.data.collections['tiger_model'].objects.link(src); src.hide_render = True
@@ -172,12 +172,153 @@ def weights(ob, rig):
     heat = src.data; bpy.data.objects.remove(src); bpy.data.meshes.remove(heat)
     deform = {b.name for b in rig.data.bones if b.use_deform}
     for n in [vg.name for vg in ob.vertex_groups if vg.name not in deform]: ob.vertex_groups.remove(ob.vertex_groups[n])
+    rigid_parts(ob, inside)
+    jaw_weights(ob, below, inside)
     activate(ob)
     bpy.ops.object.vertex_group_limit_total(group_select_mode='ALL', limit=LIMIT)
     bpy.ops.object.vertex_group_normalize_all(group_select_mode='ALL', lock_active=False)
     unweighted = sum(1 for v in ob.data.vertices if not v.groups)
     log(f'rig: weights on {len(ob.data.vertices)} vertices, {unweighted} without a bone, groups {len(ob.vertex_groups)}')
     return unweighted
+
+
+def rigid_parts(ob, skip=()):
+    """each loose part but the body (a tuft, an eye, the nose) takes, on all its vertices, the weights of the body's
+    vertex nearest its root (its vertex nearest the body), so it rides the body whole: by the nearest face, a tuft at
+    the tail's tip took a hind leg's weights and stayed behind when the tail flicked (the first clip)"""
+    from mathutils import kdtree
+    me = ob.data
+    part_of, parts = model.loose_parts(me)
+    body_part = max(range(len(parts)), key=lambda i: parts[i])
+    verts_of = {}
+    for p in me.polygons:
+        for vi in p.vertices: verts_of.setdefault(part_of[p.index], set()).add(vi)
+    body = sorted(verts_of[body_part])
+    kd = kdtree.KDTree(len(body))
+    for vi in body: kd.insert(me.vertices[vi].co, vi)
+    kd.balance()
+    groups = {vg.index: vg for vg in ob.vertex_groups}
+    n = 0
+    for pi, vs in verts_of.items():
+        if pi == body_part or vs & set(skip): continue
+        root = min(vs, key=lambda v: kd.find(me.vertices[v].co)[2])
+        src = kd.find(me.vertices[root].co)[1]
+        w = {g.group: g.weight for g in me.vertices[src].groups}
+        for v in vs:
+            for g in list(me.vertices[v].groups): groups[g.group].remove([v])
+            for gi, wt in w.items(): groups[gi].add([v], wt, 'REPLACE')
+        n += 1
+    log(f'rig: {n} loose parts ride the body whole')
+
+
+# ---------------------------------------------------------------- the mouth (stage 2a left it out)
+MOUTH = {'u': -0.10, 'f0': 0.16, 'fade': 0.06}    # the lips' line in the head frame: a plane at u, from f0 forward
+MOUTH_COL = {'cavity': (0.16, 0.035, 0.035), 'tongue': (0.42, 0.13, 0.14), 'teeth': (0.85, 0.82, 0.72)}
+
+
+def head_axes():
+    to_head, _ = body.head_frame(rest_pose(), 0.0)
+    hc = to_head(0, 0, 0)
+    return to_head, hc, (to_head(1, 0, 0) - hc) / HB, (to_head(0, 1, 0) - hc) / HB, (to_head(0, 0, 1) - hc) / HB
+
+
+def flat_material(name, rgb):
+    m = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    m.use_nodes = True; nt = m.node_tree; nt.nodes.clear()
+    bs = nt.nodes.new('ShaderNodeBsdfPrincipled'); bs.inputs['Base Color'].default_value = (*rgb, 1)
+    bs.inputs['Roughness'].default_value = 0.45
+    # the coat's own glow (model.py: the emission at 0.78 of its colour), so the inside reads under the moon as the coat does
+    bs.inputs['Emission Color'].default_value = (*rgb, 1); bs.inputs['Emission Strength'].default_value = 0.78
+    out = nt.nodes.new('ShaderNodeOutputMaterial'); nt.links.new(bs.outputs[0], out.inputs['Surface'])
+    return m
+
+
+def mouth(ob):
+    """the lips cut along MOUTH's plane round the muzzle (Blender's bisect, then the cut's edges split: nothing opens
+    at rest), and inside a dark cavity, a tongue and four canines; → the vertices below the lips (the jaw's)"""
+    import bmesh
+    to_head, hc, fx, ux, sx = head_axes()
+    me = ob.data; bm = bmesh.new(); bm.from_mesh(me)
+    co = Vector(to_head(0, MOUTH['u'], 0)); no = ux
+    def f_of(v): return (v - hc).dot(fx) / HB
+    faces = [fc for fc in bm.faces if f_of(fc.calc_center_median()) > MOUTH['f0'] and abs((fc.calc_center_median() - co).dot(no)) < 0.06]
+    geom = list({e for fc in faces for e in fc.edges}) + faces + list({v for fc in faces for v in fc.verts})
+    res = bmesh.ops.bisect_plane(bm, geom=geom, plane_co=co, plane_no=no, dist=1e-5)
+    cut = [e for e in res['geom_cut'] if isinstance(e, bmesh.types.BMEdge) and all(f_of(v.co) > MOUTH['f0'] for v in e.verts)]
+    bmesh.ops.split_edges(bm, edges=cut)
+    bm.to_mesh(me); bm.free()
+    # the jaw's side: below the plane, ahead of f0 (a vertex on the cut by the faces it belongs to)
+    below = set()
+    side = {}
+    for p in me.polygons:
+        c = Vector(p.center)
+        for vi in p.vertices: side.setdefault(vi, []).append((c - co).dot(no))
+    for v in me.vertices:
+        d = (v.co - co).dot(no)
+        if abs(d) < 1e-4: d = sum(side.get(v.index, [0])) 
+        if d < 0 and f_of(v.co) > MOUTH['f0'] - MOUTH['fade'] and (v.co - hc).length < 0.75 * HB: below.add(v.index)
+    # the inside, made of Blender primitives in the head frame, joined to the tiger
+    made = []
+    def prim(kind, centre, half, mat, rot=None, **kw):
+        if kind == 'ball': bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=8, radius=1.0)
+        else: bpy.ops.mesh.primitive_cone_add(vertices=8, radius1=1.0, radius2=0.0, depth=2.0)
+        o = bpy.context.active_object
+        for c in o.users_collection: c.objects.unlink(o)
+        bpy.data.collections['tiger_model'].objects.link(o)
+        o.scale = Vector(half) * HB
+        o.location = to_head(*centre)
+        if rot: o.rotation_euler = rot
+        o.data.materials.append(mat); made.append(o)
+        return o
+    cav, ton, tee = (flat_material(f'tiger_{k}', MOUTH_COL[k]) for k in ('cavity', 'tongue', 'teeth'))
+    u = MOUTH['u']
+    # the cavity fills the head behind the lips (three draws front faces only: through an open mouth it is what shows,
+    # not the skin's inside); the tongue and the canines stand a little out of its walls, so they show in the opening
+    prim('ball', (0.30, u - 0.01, 0.0), (0.2, 0.045, 0.12), cav)
+    prim('ball', (0.31, u - 0.032, 0.0), (0.16, 0.02, 0.125), ton)
+    import math as _m
+    for s_ in (1, -1):
+        prim('cone', (0.42, u - 0.022, 0.125 * s_), (0.02, 0.02, 0.04), tee)                         # upper, pointing down
+        prim('cone', (0.39, u + 0.012, 0.118 * s_), (0.017, 0.017, 0.03), tee, rot=(_m.pi, 0, 0))   # lower, pointing up
+    for o in made:
+        o.select_set(True)
+        bpy.context.view_layer.objects.active = o; bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    n_before = len(me.vertices)
+    for o in bpy.context.view_layer.objects: o.select_set(o in made or o is ob)
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.join()
+    me = ob.data
+    # no face of more than four corners (the bisect's, the cones' caps): the exporter drops the tangents silently then
+    bm = bmesh.new(); bm.from_mesh(me)
+    big = [fc for fc in bm.faces if len(fc.verts) > 4]
+    bmesh.ops.triangulate(bm, faces=big); bm.to_mesh(me); bm.free()
+    for v in me.vertices[n_before:]:
+        d = (v.co - co).dot(no)
+        if d < 0: below.add(v.index)   # the cavity's floor, the tongue and the lower canines are the jaw's
+    log(f'rig: the mouth cut along {len(cut)} edges, its inside {len(me.vertices) - n_before} vertices, the jaw\'s side {len(below)} vertices')
+    return below, set(range(n_before, len(me.vertices)))
+
+
+def jaw_weights(ob, below, inside):
+    """the jaw takes the vertices below the lips (whole at the front, less towards the hinge) and nothing else; the
+    head the rest of what the jaw had, and the inside above the lips"""
+    to_head, hc, fx, ux, sx = head_axes()
+    jaw, head = ob.vertex_groups['jaw'], ob.vertex_groups['head']
+    for v in ob.data.vertices:
+        f = (v.co - hc).dot(fx) / HB
+        if v.index in below:
+            w = 1.0 if v.index in inside else smooth01(MOUTH['f0'] - MOUTH['fade'], MOUTH['f0'] + 0.04, f)
+            for g in list(v.groups):
+                if g.group not in (jaw.index, head.index): ob.vertex_groups[g.group].remove([v.index])
+            jaw.add([v.index], w, 'REPLACE'); head.add([v.index], 1 - w, 'REPLACE') if w < 1 else head.remove([v.index])
+        else:
+            had = next((g.weight for g in v.groups if g.group == jaw.index), 0.0)
+            if v.index in inside:
+                for g in list(v.groups): ob.vertex_groups[g.group].remove([v.index])
+                head.add([v.index], 1.0, 'REPLACE')
+            elif had > 0:
+                jaw.remove([v.index]); hw = next((g.weight for g in v.groups if g.group == head.index), 0.0)
+                head.add([v.index], hw + had, 'REPLACE')
 
 
 # ---------------------------------------------------------------- the face's shape keys
@@ -264,11 +405,22 @@ def face_keys(ob):
 
 def run():
     ob = bpy.data.objects['tiger']
+    # the run starts from stage 2a's light mesh each time (kept as `tiger_2a`, a fake user): the mouth cuts it
+    base = bpy.data.meshes.get('tiger_2a')
+    if base is None:
+        base = ob.data.copy(); base.name = 'tiger_2a'; base.use_fake_user = True
+        if base.shape_keys:
+            tmp = bpy.data.objects.new('tmp_2a', base); bpy.context.scene.collection.objects.link(tmp)
+            tmp.shape_key_clear(); bpy.data.objects.remove(tmp)
+    old = ob.data; ob.data = base.copy(); ob.data.name = 'tiger'
+    if old.users == 0: bpy.data.meshes.remove(old)
+    for vg in list(ob.vertex_groups): ob.vertex_groups.remove(vg)
     if ob.data.shape_keys: ob.shape_key_clear()
     rig = armature()
     worst = fix_pole_angles(rig)
     assert worst < 1e-3, f'the IK moves the rest pose by {worst}'
-    unweighted = weights(ob, rig)
+    below, inside = mouth(ob)
+    unweighted = weights(ob, rig, below, inside)
     assert unweighted == 0, f'{unweighted} vertices without a bone'
     for md in [m for m in ob.modifiers if m.type == 'ARMATURE']: ob.modifiers.remove(md)
     md = ob.modifiers.new('rig', 'ARMATURE'); md.object = rig

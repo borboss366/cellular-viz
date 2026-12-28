@@ -44,6 +44,17 @@ def quat(axis, deg):
     return Quaternion(Vector(axis), math.radians(deg))
 
 
+_SIDE = {}
+def side_axis(bone):
+    """the axis about which a bone's tip moves to the tiger's side (Blender's y): its rest direction x y; about up for
+    a bone lying along the body, about ahead for one hanging (a yaw about up turned the hanging tail about itself: the
+    first tail_flick clip)"""
+    if bone not in _SIDE:
+        B = R.bones()[bone]; d = (B[1] - B[0]).normalized()
+        _SIDE[bone] = tuple(d.cross(Vector((0, 1, 0))).normalized())
+    return _SIDE[bone]
+
+
 def ease(x):
     t = clamp01(x); return t * t * (3 - 2 * t)
 
@@ -167,7 +178,7 @@ def gait_pose(ph, go, low=0.0, neck=0.0, head=0.0, blades=0.0):
     sw0 = R.rest_pose()['tail']
     for i in range(6):
         sw = 0.18 * math.sin(2 * math.pi * (ph - TAIL_LAG * (i + 1)) + 0.7) - sw0
-        out[f'tail{i + 1}'] = {'rot': quat((0, 0, 1), -sw * 40 / (1 + 0.15 * i)) @ quat((1, 0, 0), sw * 8)}
+        out[f'tail{i + 1}'] = {'rot': quat(side_axis(f'tail{i + 1}'), -sw * 40 / (1 + 0.15 * i))}   # + sw: to the near side, as poseOf's
     # the paws: IK targets at pawOf's places, each paw turned by its flick
     for L in P['legs']:
         w = R.body.SIDE if L['near'] else -R.body.SIDE
@@ -215,7 +226,7 @@ def tail_flick(t):
     out = {}
     for i, k in ((4, 0.0), (5, 0.06), (6, 0.12)):
         x = clamp01((t - k) / 0.7)
-        out[f'tail{i}'] = {'rot': quat((0, 0, 1), 28 * math.sin(math.pi * x) * (1 - 0.3 * x)) @ quat((1, 0, 0), 6 * math.sin(math.pi * x))}
+        out[f'tail{i}'] = {'rot': quat(side_axis(f'tail{i}'), 30 * math.sin(math.pi * x) * (1 - 0.3 * x))}
     return out, {}
 
 
@@ -223,7 +234,7 @@ def growl(t):
     b = t * 2
     o = ease(b / 0.5) if b < 1.5 else 1 - ease((b - 1.5) / 0.5)
     shiver = 1.5 * math.sin(2 * math.pi * 6 * b) * o
-    return ({'jaw': {'rot': quat((0, 1, 0), 16 * o + shiver)}, 'head': {'rot': quat((0, 1, 0), 5 * o)},
+    return ({'jaw': {'rot': quat((0, 1, 0), 11 * o + shiver)}, 'head': {'rot': quat((0, 1, 0), 5 * o)},
              'neck': {'rot': quat((0, 1, 0), -3 * o)}},
             {'snarl': o, 'ears_back': 0.8 * o, 'squint': 0.6 * o})
 
@@ -239,7 +250,7 @@ def shake_off(t):
         env = math.sin(math.pi * clamp01(x / SHAKE_LEN)) if 0 < x < SHAKE_LEN else 0.0
         amp = (22 if n == 'head' else 9 if n in ('neck', 'chest') else 6 if n.startswith('spine') or n == 'hips' else 14)
         a = amp * env * math.sin(2 * math.pi * 3 * x)
-        out[n] = {'rot': quat((1, 0, 0), a) if not n.startswith('tail') else quat((0, 0, 1), a)}
+        out[n] = {'rot': quat((1, 0, 0), a) if not n.startswith('tail') else quat(side_axis(n), a)}
     for e, k in (('ear_n', 0.1), ('ear_f', 0.12)):
         x = b - k; env = math.sin(math.pi * clamp01(x / SHAKE_LEN)) if 0 < x < SHAKE_LEN else 0.0
         out[e] = {'rot': quat((1, 0, 0), 30 * env * math.sin(2 * math.pi * 3 * x))}

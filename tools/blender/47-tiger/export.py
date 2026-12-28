@@ -201,7 +201,7 @@ def run():
     with open(os.path.join(MODEL, 'tiger.json'), 'w') as f:
         json.dump(meta, f, indent=1, sort_keys=True)
         f.write('\n')
-    log('TIGER', json.dumps({k: meta[k] for k in ('bytes', 'vertices', 'triangles', 'textures', 'emissiveFactor', 'emissiveStrength')}))
+    log('TIGER', json.dumps({k: meta.get(k) for k in ('bytes', 'vertices', 'triangles', 'textures', 'materials', 'bones', 'shapeKeys', 'animations')}))
 
 
 if __name__ == '__main__':
