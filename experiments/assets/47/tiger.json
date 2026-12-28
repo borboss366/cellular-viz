@@ -1,0 +1,284 @@
+{
+ "actions": {
+  "breathe": {
+   "beats": 4,
+   "bones": [
+    "spine2",
+    "spine3",
+    "chest"
+   ],
+   "loop": true,
+   "proposal": false
+  },
+  "ear": {
+   "beats": 1,
+   "bones": [
+    "ear_n"
+   ],
+   "loop": false,
+   "proposal": false
+  },
+  "growl": {
+   "beats": 2,
+   "bones": [
+    "jaw",
+    "head",
+    "neck"
+   ],
+   "loop": false,
+   "proposal": true
+  },
+  "look": {
+   "beats": 4,
+   "bones": [
+    "neck",
+    "head",
+    "ear_n",
+    "ear_f"
+   ],
+   "loop": false,
+   "proposal": false
+  },
+  "prowl": {
+   "beats": 4,
+   "bones": "all",
+   "loop": true,
+   "proposal": false
+  },
+  "shake_off": {
+   "beats": 2,
+   "bones": "all",
+   "loop": false,
+   "proposal": true
+  },
+  "tail_flick": {
+   "beats": 1,
+   "bones": [
+    "tail4",
+    "tail5",
+    "tail6"
+   ],
+   "loop": false,
+   "proposal": false
+  },
+  "walk": {
+   "beats": 4,
+   "bones": "all",
+   "loop": true,
+   "proposal": false
+  },
+  "walk_flat": {
+   "beats": 4,
+   "bones": "all",
+   "loop": true,
+   "proposal": false
+  }
+ },
+ "animations": 9,
+ "attributes": [
+  "JOINTS_0",
+  "NORMAL",
+  "POSITION",
+  "TANGENT",
+  "TEXCOORD_0",
+  "WEIGHTS_0"
+ ],
+ "blender": "5.3.1",
+ "bones": 30,
+ "byteParts": {
+  "images": 1260587,
+  "json": 106284,
+  "meshes": 3070909
+ },
+ "bytes": 4437808,
+ "doubleSided": false,
+ "fpb": 24,
+ "materialDetail": [
+  {
+   "doubleSided": false,
+   "emissiveFactor": [
+    0.78,
+    0.78,
+    0.78
+   ],
+   "emissiveStrength": 1,
+   "name": "tiger",
+   "normalMap": true
+  },
+  {
+   "doubleSided": false,
+   "emissiveFactor": [
+    0.1248,
+    0.0273,
+    0.0273
+   ],
+   "emissiveStrength": 1,
+   "name": "tiger_cavity",
+   "normalMap": false
+  },
+  {
+   "doubleSided": false,
+   "emissiveFactor": [
+    0.3276,
+    0.1014,
+    0.1092
+   ],
+   "emissiveStrength": 1,
+   "name": "tiger_tongue",
+   "normalMap": false
+  },
+  {
+   "doubleSided": false,
+   "emissiveFactor": [
+    0.663,
+    0.6396,
+    0.5616
+   ],
+   "emissiveStrength": 1,
+   "name": "tiger_teeth",
+   "normalMap": false
+  }
+ ],
+ "materials": [
+  "tiger",
+  "tiger_cavity",
+  "tiger_tongue",
+  "tiger_teeth"
+ ],
+ "meshDetail": [
+  {
+   "attributes": [
+    "JOINTS_0",
+    "NORMAL",
+    "POSITION",
+    "TANGENT",
+    "TEXCOORD_0",
+    "WEIGHTS_0"
+   ],
+   "materials": [
+    "tiger",
+    "tiger_cavity",
+    "tiger_teeth",
+    "tiger_tongue"
+   ],
+   "name": "tiger.001"
+  }
+ ],
+ "meshes": 1,
+ "mouth": {
+  "HB": 1.1,
+  "f": [
+   1,
+   0,
+   0
+  ],
+  "lips": -0.1,
+  "origin": [
+   1.2,
+   0.9,
+   0
+  ],
+  "s": [
+   0,
+   0,
+   1
+  ],
+  "u": [
+   0,
+   1,
+   0
+  ]
+ },
+ "nodes": [
+  "hindL_paw",
+  "hindL_lower",
+  "hindL_upper",
+  "hindR_paw",
+  "hindR_lower",
+  "hindR_upper",
+  "foreR_paw",
+  "foreR_lower",
+  "foreR_upper",
+  "blade_f",
+  "foreL_paw",
+  "foreL_lower",
+  "foreL_upper",
+  "blade_n",
+  "ear_f",
+  "ear_n",
+  "jaw",
+  "head",
+  "neck",
+  "chest",
+  "spine3",
+  "spine2",
+  "spine1",
+  "tail6",
+  "tail5",
+  "tail4",
+  "tail3",
+  "tail2",
+  "tail1",
+  "hips",
+  "tiger",
+  "tiger_rig"
+ ],
+ "scripts": {
+  "tools/blender/47-tiger/actions.py": "0c9d9f121c01bc2a80af681f5a791090999e4dc1c54e8884b518ad993c8e8f19",
+  "tools/blender/47-tiger/common.py": "4965fbb15bdd6a876ad82376ceeeaab71cc0f7b2eb23a7f24693a62d30268832",
+  "tools/blender/47-tiger/export.py": "3510c40ceefc02d587aa3e6bc9d225339ab826f0ddc17b78488e2f9f2ccbc16b",
+  "tools/blender/47-tiger/model.py": "1b9daae3f3979ad21767ed79abe6e07ec57a79cf720fb56cdd49cd9f96bbd249",
+  "tools/blender/47-tiger/rig.py": "2908fd6d1418012b5c177914dad76a3a425ecd250bd4983ebad12cb39a9b0f69",
+  "tools/blender/47-tiger/stripes.py": "5b457f83a79479efba5da4be5d2a856340e6ef43778acabd0a52924f548dd4b6",
+  "tools/blender/47-tiger/tiger.py": "1996be23c74f90491bb8ea38f2a155bca0c27d4afb6e8b03be0c4565fe8f11d1"
+ },
+ "shapeKeys": [
+  "blink",
+  "ears_back",
+  "snarl",
+  "sniff",
+  "squint"
+ ],
+ "textures": [
+  {
+   "bytes": 1031364,
+   "mime": "image/jpeg",
+   "name": "tiger_col",
+   "size": [
+    2048,
+    2048
+   ]
+  },
+  {
+   "bytes": 229223,
+   "mime": "image/jpeg",
+   "name": "tiger_nrm",
+   "size": [
+    1024,
+    1024
+   ]
+  }
+ ],
+ "triangles": 44592,
+ "vertices": 34040,
+ "quantized": {
+  "bytes": 3478728,
+  "sha256": "2b5ad93c905f31c637e84d853a070e454f9d4c688eb7a5e7a37b2b02557f8e77",
+  "before": {
+   "bytes": 4437808,
+   "sha256": "54890b8462ca6e29fb318fc269c4fe15b4502dffd23ae6eb6576a11b453bb93e"
+  },
+  "script": "tools/blender/47-tiger/quantize.mjs",
+  "maxErr": {
+   "animation one key (scale)": 0,
+   "animation one key (translation)": 0,
+   "animation one key (rotation)": 0,
+   "NORMAL": 0.00001526,
+   "TEXCOORD": 0.00000763,
+   "TANGENT": 0.00001526,
+   "WEIGHTS": 0.00002104,
+   "morph POSITION": 0.00001526,
+   "animation rotation": 0.00001526
+  }
+ }
+}
