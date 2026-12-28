@@ -361,7 +361,7 @@ The brief's "Stage 3": clips from Blender at 120 bpm with a click. They show eac
 | | The file | The budget |
 |---|---|---|
 | tiger.glb | 4.23 MB with the 9 actions, as turntable.mjs counts (2a's: 2.95 MB) | 5 MB |
-| The scene, as the test set counts it (scene_size.mjs: MB as 10^6 bytes; the three models and their .json, the backdrop, the four sheets with sheets.json, and tools/blender/47-tiger/ in git) | 11,436,877 bytes, 11.44 MB; the sheets 1.80 MB of it. **Headroom 563,123 bytes (0.56 MB)**, for stage 4's additions (the vines' keys in jungle.glb among them) | 12 MB a scene, 6 MB a file (docs/BLENDER_FILES.md; the largest, tiger.glb, 4.44 MB) |
+| The scene, as the test set counts it (scene_size.mjs: MB as 10^6 bytes; the three models and their .json, the backdrop, the four sheets with sheets.json, and tools/blender/47-tiger/ in git) | 11,436,877 bytes, 11.44 MB; the sheets with sheets.json 1.81 MB of it. **Headroom 563,123 bytes (0.56 MB)**, for stage 4's additions (the vines' keys in jungle.glb among them) | 12 MB a scene, 6 MB a file (docs/BLENDER_FILES.md; the largest, tiger.glb, 4.44 MB) |
 | Triangles, bones | 44,592 (the mouth's inside included), 30 bones | 45,000; 48 |
 | three.js | three's count agrees with tiger.json: 4 meshes (one a material: three splits them), 4 materials, 30 bones. Warm: the longest task 14.6 ms, the whole load 130 ms | 50 ms; 1,000 ms |
 
