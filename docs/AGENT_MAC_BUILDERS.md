@@ -461,7 +461,8 @@ of these hold on its current head commit:
    and what its licence allows.
 
 Everything else goes to the user: the runner, shared files, briefs and
-other docs, anything over the sizes, and any case in doubt.
+rule pages, other docs except those in the next section, anything over
+the sizes, and any case in doubt.
 
 **It starts when a script checks it.** The head that wants to merge does
 not judge points 1, 2, 4 and 7 itself: a script does, on the pull
@@ -469,6 +470,32 @@ request's number. Until that script is on main and the user has seen it
 work once, he merges by hand. The head then merges pinned to the commit
 the box tested (`PUT pulls/<N>/merge` with `sha`) and tells the user in
 one line what went in.
+
+## When the head merges a docs-only pull request itself (the user, 28 Dec)
+
+The user, on the decision page #684: "Yes: the head merges a docs-only
+pull request that changes no rule page (CLAUDE.md, docs/AGENT_*.md,
+docs/TEAMS.md, docs/WORK_STRETCH.md, docs/BOX.md, a skill) and no brief
+(docs/CELLULAR_VIZ_BRIEF_*.md, docs/PROPOSAL_*.md), after its review,
+and names it in the stretch's page."
+
+So the head may merge, without asking, a pull request when **all** of
+these hold on its current head commit:
+
+1. It is docs-only (`docs/TEAMS.md`, "A docs-only pull request"): it
+   changes only `.md` files.
+2. None of them is a rule page or a brief: not `CLAUDE.md`,
+   `docs/AGENT_*.md`, `docs/TEAMS.md`, `docs/WORK_STRETCH.md`,
+   `docs/BOX.md`, a `.claude/skills/*/SKILL.md`,
+   `docs/CELLULAR_VIZ_BRIEF_*.md` or `docs/PROPOSAL_*.md`. A scene's
+   page, a runbook, a link, a list or a typo elsewhere is fine.
+3. Its review is done and its findings are answered.
+4. `node tools/docs-check.mjs` passes on it, and, if it touches a page
+   the box's tests read, the box passed on that commit.
+5. There is no `hold` and no question to the user open.
+
+The head merges pinned to the reviewed commit (`PUT pulls/<N>/merge`
+with `sha`) and names the pull request on the stretch's decision page.
 
 ## Steered from a phone (herdr-core)
 
