@@ -182,6 +182,8 @@ test('the files: assets.json describes each, the scripts are the ones it names, 
   assert.equal(META.bytes, Object.values(META.files).reduce((s, d) => s + d.bytes, 0)); assert.ok(META.bytes <= 12e6, 'the scene within 12 MB');
   for (const [p, h] of Object.entries(META.scripts)) assert.equal(sha(fs.readFileSync(path.join(REPO, 'tools/blender', p))), h, `tools/blender/${p} changed: assets.json says which script made the files`);
   for (const p of Object.keys(META.scripts)) assert.match(fs.readFileSync(path.join(REPO, 'tools/blender', p), 'utf8').split('\n').slice(0, 8).join('\n'), /python3 tools\/blender\/53-/, `${p}: its command at the top`);
+  assert.match(fs.readFileSync(path.join(REPO, 'tools/blender/53-street.py'), 'utf8').split('\n').slice(0, 8).join('\n'), /blender --background --factory-startup --python tools\/blender\/53-street\.py -- /, 'the Blender command (docs/BLENDER_FILES.md)');
+  assert.match(fs.readFileSync(path.join(REPO, 'tools/blender/53-street.py'), 'utf8'), /sys\.argv\.index\('--'\)/, 'and it reads its arguments after --');
   assert.equal(META.blender, '5.3.1');
   const urls = Object.values(mod.ASSETS).map(u => new URL(u).pathname);
   assert.deepEqual(urls.filter(u => u.includes('/assets/53/')).map(u => path.basename(u)).sort(), Object.keys(META.files).sort(), 'the scene loads every file assets.json lists');
@@ -302,7 +304,9 @@ test('a kick lights the next sign; beat 0 lights none and pushes no ring; the pu
   const s = []; for (let i = 0; i < 5; i++) { s.push(fr({ kicks: [0] }).sign); fr(); }
   assert.deepEqual(s.slice(1).map((x, i) => (x - s[i] + 4) % 4), [1, 1, 1, 1], 'the next sign each kick');
   sc.trigger('puff'); assert.ok(fr().rings >= 1);
-  const k0 = sc.qa.metrics.kicks; for (let i = 0; i < 6; i++) fr({ kicks: [0], controls: { beatGain: 0 } }); assert.ok(sc.qa.metrics.kicks >= k0 + 6, 'counted');
+  for (let i = 0; i < 120; i++) fr();   // the rings so far age out (1.8 s)
+  const k0 = sc.qa.metrics.kicks; for (let i = 0; i < 6; i++) fr({ kicks: [0], controls: { beatGain: 0 } });
+  assert.ok(sc.qa.metrics.kicks >= k0 + 6, 'counted'); assert.equal(sc.qa.metrics.rings, 0, 'beat 0: no ring');  // (the sign it moves to is lit by signK(beat 0) = 0: the maths' test)
   assert.equal(sc.gesture('wind', { phase: 'start', id: 1, x: .3, y: .6, t }), true); sc.gesture('wind', { phase: 'end', id: 1, x: .3, y: .6, t: t + .1 }); fr(); assert.equal(sc.qa.metrics.gestures.puffs, 1, 'a click: a puff');
   sc.reset(); assert.equal(fr().glitches, 0); assert.deepEqual(sc.qa.metrics.lights.map(x => x > .5), [true, true, true]);
   sc.dispose(); assert.equal(f.live.size, 0);
@@ -317,6 +321,7 @@ test('?dropDemo=1: the breakdown and the drop without music, its glitch once eac
   assert.equal(sc.qa.metrics.glitches - g0, 1, 'one in 30 s (a cycle is 16 bars, 32 s at 120 bpm)'); assert.equal(sc.qa.view.dropDemo, true);
   const first = out.find(o => o.glitchNow > 0); assert.ok(Math.abs(first.s - 8) < .05, `the glitch at bar 4 (${first.s.toFixed(2)} s)`);
   assert.ok(out.find(o => Math.abs(o.s - 7.5) < .01).hang > .9, 'still air before it'); assert.ok(out.find(o => Math.abs(o.s - 10) < .01).storm > .9, 'the whirl after it');
+  assert.ok(out.find(o => Math.abs(o.s - 7.5) < .01).hangOn && out.find(o => Math.abs(o.s - 10) < .01).stormOn, 'and __qa (and the HUD) show the demo\'s sections');
   sc.dispose(); assert.equal(f.live.size, 0);
 });
 

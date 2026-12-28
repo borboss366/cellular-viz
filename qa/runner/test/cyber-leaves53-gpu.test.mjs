@@ -20,7 +20,7 @@ const PNAN = `window.__pnan = { shaders: 0, calls: 0 };
     + 'vec3 pnan(vec3 x, vec3 y) { return vec3(pnan(x.x, y.x), pnan(x.y, y.y), pnan(x.z, y.z)); }\\n'
     + 'vec4 pnan(vec4 x, vec4 y) { return vec4(pnan(x.x, y.x), pnan(x.y, y.y), pnan(x.z, y.z), pnan(x.w, y.w)); }\\n';
   WebGL2RenderingContext.prototype.shaderSource = function (sh, s) {
-    const n = (s.match(/\\bpow\\s*\\(/g) || []).length;
+    const n = (s.replace(/\\/\\/[^\\n]*/g, '').match(/\\bpow\\s*\\(/g) || []).length;   // live calls: a comment that names pow is not one
     if (n) { const body = s.replace(/\\bpow\\s*\\(/g, 'pnan('), m = [...body.matchAll(/precision\\s+\\w+\\s+\\w+\\s*;/g)].pop();
       if (m) { s = body.slice(0, m.index + m[0].length) + defs + body.slice(m.index + m[0].length); window.__pnan.shaders++; window.__pnan.calls += n; } }
     return src.call(this, sh, s); }; })();`;
@@ -39,7 +39,7 @@ test('53 on a GPU: with pow giving NaN for a negative base the leaves still fall
     srv = await serveExperiments({ port: 0 }); C = await launchChrome({ prefix: 'cl53-gpu-', name: 'cl53-gpu' });
     const nan = await run(C, srv.base, '', PNAN);
     t.diagnostic(`pow-NaN run: ${nan.pnan.calls} pow calls in ${nan.pnan.shaders} shaders replaced; ${JSON.stringify(nan.motion)}`);
-    assert.ok(nan.pnan.shaders >= 4 && nan.pnan.calls >= 5, 'the replacement reached the shaders (53 has 5 pow calls in 4: the flight\'s place, the leaves\' and the shadows\' size, the final tone)');
+    assert.ok(nan.pnan.shaders >= 4 && nan.pnan.calls >= 4, 'the replacement reached the shaders (53 has 4 live pow calls in 4: the flight\'s place, the leaves\' and the shadows\' size, the final tone)');
     assert.equal(nan.ready, true); assert.deepEqual(nan.errors, []);
     assert.equal(nan.motion.nan, false); assert.ok(nan.motion.flying > 200, 'leaves in the air'); assert.ok(nan.motion.speed > 0.3, 'and they move');
     for (const [name, q, min] of [['defaults', '', 200], ['amount 0', '&amount=0', 40], ['fall 0', '&fall=0', 200]]) {

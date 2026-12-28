@@ -118,7 +118,7 @@ export function createScene({ load = loadAssets } = {}) {
   let gl = null, P = null, fl = null, art = null, meshes = null, F = null, W = 0, H = 0, scale = 0.8, demo = false, drops = false, ready = false, failed = null, gen = 0, prep = null;
   let own = new Map(), motionAt = -1, motionWas = null;
   // 53's own beside the drive's fields: the glitch (glitchAt, a press waiting), the rain's fall, the lit sign, the lights
-  const own53 = () => ({ glitchAt: null, pendGlitch: 0, glitches: 0, gl: 0, rain: 0, sign: 0, signAt: null, L: [1, 1, 1], demoB: null });
+  const own53 = () => ({ glitchAt: null, pendGlitch: 0, glitches: 0, gl: 0, rain: 0, sign: 0, signAt: null, L: [1, 1, 1], demoB: null, musicNow: null });
   const fresh = () => ({ seed: 1, t: null, cc: null, music: M.musicStart(), ...M.driveStart(), ...own53(),
     gestures: makeGestures(), demo: null, cam: null, frames: 0, black: 0, jumps: 0, segs: 0, steps: 0, triggerLog: [], view: {}, metrics: {}, model: null });
   let st = fresh();
@@ -232,6 +232,7 @@ export function createScene({ load = loadAssets } = {}) {
     // the dev option's breakdown and drop take the music's place (the beat clock's own count, so a jump is no drop)
     let music = st.music;
     if (drops) { const d = M.dropDemo(cc.b, bpb, cc.jump ? null : st.demoB); st.demoB = cc.b; if (d) music = { ...music, hang: d.hang, storm: d.storm, stormStart: d.start }; }
+    st.musicNow = music;   // what the drive used: the HUD and __qa show the demo's sections too
     // the frame's drive (52's maths' driveStep): level, hang, the whirl, the button's lift, the kick list
     const n0 = st.n;
     M.driveStep(st, { dt, now, music, beat: K.beat, weight: w, jump: cc.jump, kicks, energyKick: energy && energy.kick, seed: st.seed, cam, ring: { LIFE: FLIGHT.RING.LIFE, KICKS: FLIGHT.KICKS } });
@@ -293,11 +294,11 @@ export function createScene({ load = loadAssets } = {}) {
   }
   // what __qa shows: the values the scene used this frame
   function publish(K, w, fw, fh, segs) {
-    const mu = st.music, g = st.gestures;
+    const mu = st.music, used = st.musicNow || mu, g = st.gestures;
     st.view = { render: F ? [F.w, F.h] : [0, 0], canvas: [fw, fh], floatTargets: true, samples: F ? F.samples : 0, ready, model: st.model, beats: st.cc ? st.cc.b : null, lookBeats: st.cc ? st.cc.cb : null, windDemo: demo, dropDemo: drops };
     // beat: the host's gain as g (0..3, what __qa.beat shows, as every scene's) and the strength the scene uses (capped at 2)
     st.metrics = { w, beat: { g: K.g, strength: K.beat }, share: K.share, wind: K.wind, fall: K.fall, tint: K.tint, size: K.size, breeze: K.breeze, light: K.light, street: K.street, rain: K.rain, glitch: K.glitch,
-      level: st.level, rel: mu.level, bassRel: mu.fb.rel, silent: mu.silent, hangOn: mu.hang, hang: st.hang, stormOn: !!mu.storm, storms: mu.storms, storm: st.storm, gust: st.gustAt !== null, lift: st.lift,
+      level: st.level, rel: mu.level, bassRel: mu.fb.rel, silent: mu.silent, hangOn: !!used.hang, hang: st.hang, stormOn: !!used.storm, storms: mu.storms, storm: st.storm, gust: st.gustAt !== null, lift: st.lift,
       glitchNow: st.gl, glitches: st.glitches, drops: Math.round(M.DROPS * K.rain), rainFall: st.rain, lights: st.L.slice(), sign: st.sign,
       kicks: st.n, kicksFromEnergy: st.kicksFromEnergy, rings: st.kicks.length, puffs: st.puffN + g.puffs, segs, segsTotal: st.segs, gestures: { active: g.active, ended: g.ended, dropped: g.dropped, puffs: g.puffs, rejected: g.strokes.rejected },
       steps: st.steps, frames: st.frames, black: st.black, jumps: st.jumps };
