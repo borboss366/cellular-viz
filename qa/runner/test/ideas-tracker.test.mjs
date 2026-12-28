@@ -577,7 +577,7 @@ test('a fresh run (first start, config, keys, a photo added) leaves its checkout
     child.stderr.on('data', c => { out += c; });
     child.on('exit', c => reject(new Error(`exited ${c}: ${out}`)));
   });
-  assert.match(out, /first start: wrote .*config\.json with two new keys/);
+  assert.match(out, /first start: wrote .*config\.json with new keys/);
   assert.equal((out.match(/first start/g) || []).length, 1);
   const u = new URL(links), base = u.origin, ck = `ik=${u.searchParams.get('k')}`;
   const id = JSON.parse((await req(base, 'POST', '/api/visuals', { headers: { cookie: ck, origin: base }, body: '{}' })).body).visual.id;

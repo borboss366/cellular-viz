@@ -4,12 +4,13 @@
 {
 const $ = i => document.getElementById(i), esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
-let S = { role: 'friend', userName: '', visuals: [], textMax: 4000 }, cur = null, pending = null, show = 'video', askDel = null, timer, busy = false;
+let S = { role: 'friend', userName: '', visuals: [], textMax: 4000, builder: 'none', play: null }, cur = null, pending = null, show = 'video', askDel = null, timer, busy = false;
 const owner = () => S.userName || 'the owner', Owner = () => cap(owner());
 const steps = () => ['Idea', 'Being built', 'Your look', `With ${owner()}`, 'A real scene'];
 // a build or a change not answered yet: the list and the steps say so, and Finished waits (the user, 28 Dec)
 const unanswered = v => (v.requests || []).some(r => (r.kind === 'build' || r.kind === 'change') && (r.state === 'open' || r.state === 'taken'));
-const waits = v => v.step <= 2 && unanswered(v);
+const waits = v => (v.step === 0 || v.step === 2) && unanswered(v);   // at "being built" the step itself says it
+const live = r => r.state === 'open' || r.state === 'taken';   // a request not answered yet
 const line = v => {
   if (waits(v)) return 'Waiting for the builder';
   return S.role === 'user'
@@ -22,6 +23,9 @@ const TOOLS = () => [['3d', '3D objects', 'Things in a room, with a camera and l
 const blank = () => ({ id: null, name: 'New idea', step: 0, log: [], refs: [], media: { video: null, stills: [] }, tools: [], used: [], facts: [], requests: [] });
 const it = () => cur === null ? pending : S.visuals.find(v => v.id === cur);
 const file = (v, sub, f) => `/files/${encodeURIComponent(v.id)}/${sub}/${encodeURIComponent(f)}`;
+// the builder's state, one line (TRACKER_BRIEF.md): what hc says of the friend's terminal
+const BUILDER = () => ({ working: 'Builder: working', waiting: 'Builder: waiting for you', asleep: 'Builder: asleep (a request wakes it)', needs: `Builder: needs ${owner()}`, none: 'Builder: not set up yet', unknown: 'Builder: not known just now' });
+const builder = () => { const b = $('builder'); b.textContent = BUILDER()[S.builder] || BUILDER().unknown; b.dataset.state = S.builder; };
 const say = t => { $('toast').textContent = t; clearTimeout(timer); timer = setTimeout(() => $('toast').textContent = '', 4000); };
 
 // the box's text survives a reload or a failed send: kept here until the server has it
@@ -81,13 +85,18 @@ const list = () => {
 };
 const stage = () => {
   const v = it(), m = v.media || { video: null, stills: [] };
-  if (!m.video && !m.stills.length) { $('thumbs').innerHTML = ''; return $('stage').innerHTML = `<p>${v.step ? 'The first version is being built. Its video shows up here.' : 'Nothing to see yet. Add references and tick tools if you like, then press Build it.'}</p>`; }
+  if (!m.video && !m.stills.length) { $('thumbs').innerHTML = ''; liveLink(); return $('stage').innerHTML = `<p>${v.step ? 'The first version is being built. Its video shows up here.' : 'Nothing to see yet. Add references and tick tools if you like, then press Build it.'}</p>`; }
   if (show === 'video' && !m.video) show = 0;
   if (show !== 'video' && !m.stills[show]) show = m.video ? 'video' : 0;
   $('stage').innerHTML = show === 'video' ? `<video src="${esc(file(v, 'media', m.video))}"${m.stills[0] ? ` poster="${esc(file(v, 'media', m.stills[0]))}"` : ''} controls loop muted playsinline></video>` : `<img src="${esc(file(v, 'media', m.stills[show]))}" alt="Still ${show + 1} of ${esc(v.name)}">`;
   // a video this browser cannot play (an iPhone's HEVC in Chrome, say): offer the file instead
   $('stage').querySelector('video')?.addEventListener('error', () => { $('stage').innerHTML = `<p>This video does not play here. <a href="${esc(file(v, 'media', m.video))}" download>Download it</a></p>`; });
-  thumbs();
+  thumbs(); liveLink();
+};
+// "Play it live": the prototype the workspace serves now, in a new tab (only while its port answers)
+const liveLink = () => {
+  const v = it(), playUrl = S.play && v?.live ? `${S.play}/experiments/scene.html?s=${encodeURIComponent(v.live)}&clock=metronome&audio=clock` : null;
+  $('live').innerHTML = playUrl ? `<a class="btn main" id="play" href="${esc(playUrl)}" target="_blank" rel="noopener">Play it live</a>` : '';
 };
 const thumbs = () => {
   const v = it(), m = v.media || { video: null, stills: [] };
@@ -109,8 +118,8 @@ const refs = () => {
 };
 const log = () => { $('log').innerHTML = [...it().log].reverse().map(e => `<li><b>${esc(who(e.who))}</b>${esc(e.text)}</li>`).join('') || '<li class="soft">Nothing yet.</li>'; };
 const sayBox = v => {
-  const s = v.step, open = [...(v.requests || [])].reverse().find(r => r.state === 'open');
-  const wait = open && S.role === 'friend' ? `<p class="soft wait" id="wait">Saved. Waiting for the builder (request ${esc(open.n)}).</p>` : '';
+  const s = v.step, open = [...(v.requests || [])].reverse().find(live);
+  const wait = open && S.role === 'friend' ? `<p class="soft wait" id="wait">${open.state === 'taken' ? `The builder has it (request ${esc(open.n)}).` : `Saved. Waiting for the builder (request ${esc(open.n)}).`}</p>` : '';
   if (S.role === 'user') {
     return `<section class="say"><h3><label for="msg">Your note</label></h3><textarea id="msg" rows="2" maxlength="${S.textMax}" placeholder="Your friend sees it under What was said"></textarea><div class="row"><button type="button" class="main" data-user="note">Save note</button>${s === 3 || s === 4 ? '<button type="button" data-user="back">Back to “your look”</button>' : ''}${s === 3 ? '<button type="button" data-user="scene">A real scene</button>' : ''}</div></section>`;
   }
@@ -130,7 +139,7 @@ const view = () => {
   const mine = S.role === 'friend';
   $('view').innerHTML = `<h2>${esc(v.name)}</h2>
 <ol id="steps">${stepsHtml(v)}</ol>
-<div class="stage" id="stage"></div><div class="thumbs" id="thumbs"></div>
+<div class="stage" id="stage"></div><div class="thumbs" id="thumbs"></div><div class="live" id="live"></div>
 ${sayBox(v)}
 <div class="two"><section><h3>What was said</h3><ul id="log"></ul></section>
 <section><h3>References</h3><div id="refs"></div>${mine ? `<input id="pick" type="file" accept="${ACCEPT}" multiple><label id="drop" for="pick"><b id="dropText">Add pictures or videos</b><br><span class="soft">Drop them here, or tap to choose</span></label>` : ''}</section>
@@ -169,6 +178,7 @@ function patch(old, v) {
   log();
   if (JSON.stringify([old.tools, old.used]) !== JSON.stringify([v.tools, v.used]) && !$('toolsBox').contains(document.activeElement)) $('toolsBox').innerHTML = toolsHtml(v);
   $('factsBox').innerHTML = factsHtml(v);
+  liveLink();
 }
 
 // when the page comes back into view, and every 5 s while it is seen (the user, 28 Dec)
@@ -179,17 +189,19 @@ async function refresh() {
   try {
     const r = await fetch('/api/state'); if (!r.ok) return;
     const j = await r.json();
-    const old = shown === null ? null : JSON.parse(shown);
+    const old = shown === null ? null : JSON.parse(shown), playWas = S.play;
+    S.builder = j.builder; S.play = j.play; builder();
     for (const v of j.visuals) put(v);
     S.visuals = S.visuals.filter(v => j.visuals.some(x => x.id === v.id));
     list();
     const v = it();
     if (cur !== null && v && JSON.stringify(v) !== shown) patch(old, v);
+    else if (cur !== null && v && playWas !== S.play && $('live')) liveLink();
   } catch {} finally { fetching = false; }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 setInterval(refresh, 5e3);
-const all = () => { list(); view(); };
+const all = () => { builder(); list(); view(); };
 
 async function addFiles(fs) {
   const files = [...fs]; if (!files.length) return;
@@ -269,7 +281,7 @@ for (const v of ['dragover', 'dragleave', 'drop']) document.addEventListener(v, 
   try {
     const r = await fetch('/api/state');
     if (!r.ok) throw new Error(r.status === 403 ? 'Open your long link once more.' : `The Mac answered ${r.status}.`);
-    S = await r.json();
+    S = await r.json(); last = S.play;
     cur = S.visuals[0]?.id ?? null;
     if (cur === null && S.role === 'friend') pending = null;
     all();

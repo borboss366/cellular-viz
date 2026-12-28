@@ -31,6 +31,8 @@ p{margin:0;overflow-wrap:anywhere}.soft{color:var(--soft);font-size:15px}
 #steps .done{border-color:var(--ink)}#steps .now{border-color:var(--y);color:var(--ink);font-weight:700}
 .stage{background:#0c0a0d;aspect-ratio:16/9;border-radius:4px;overflow:hidden;display:grid;place-items:center;color:#cfc6d2;text-align:center}
 .stage video,.stage img{width:100%;height:100%;object-fit:contain;display:block}.stage p{padding:24px;max-width:40ch}.stage a{color:#fff}
+#builder{margin:4px 0 0;font-size:15px;font-weight:600}#builder:empty{display:none}#builder[data-state=needs]{text-decoration:underline 3px}
+.live:empty{display:none}.live{margin-top:10px}
 .thumbs{display:flex;gap:8px;margin-top:8px;overflow-x:auto;padding:3px}
 .thumbs button{flex:none;padding:0;border:0;border-radius:3px;overflow:hidden;position:relative;width:112px;height:63px;min-height:0;background:#0c0a0d}
 .thumbs button[aria-pressed=true]{box-shadow:0 0 0 3px var(--y)}.thumbs img{width:100%;height:100%;object-fit:cover}
@@ -58,7 +60,7 @@ dl{margin:0}dl div{display:flex;justify-content:space-between;gap:16px;padding:1
 @media(max-width:860px){.lay{grid-template-columns:minmax(0,1fr);gap:18px}#list{flex-direction:row;overflow-x:auto;padding:3px}#list button{flex:none;width:226px}}
 @media(max-width:640px){.two{grid-template-columns:minmax(0,1fr)}#steps{font-size:13px}#steps li:not(.now) span{display:none}#steps{grid-template-columns:repeat(5,auto)}#steps .now{min-width:9em}}
 </style></head><body>
-<header><div class="in"><h1>My visuals</h1><button id="new" type="button" hidden>New idea</button></div></header>
+<header><div class="in"><div><h1>My visuals</h1><p id="builder" role="status"></p></div><button id="new" type="button" hidden>New idea</button></div></header>
 <div class="in"><div class="lay"><nav id="list" aria-label="Your visuals"></nav><main id="view"><p class="soft empty">Loading…</p></main></div></div>
 <div id="toast" role="status"></div>
 <script src="/page.js"></script>

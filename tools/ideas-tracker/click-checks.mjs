@@ -36,10 +36,10 @@ export function makePng(w, h, [r, g, b]) {
 export const BROKEN_MP4 = Buffer.concat([Buffer.from('00000018667479706d703432000000006d70343269736f6d', 'hex'), Buffer.alloc(64)]);
 
 /** a data folder with two visuals: Garden test (your look: a clip, two stills, a reference) and Herd test (with the user) */
-export function seed(dataDir) {
+export function seed(dataDir, { playPort = 0 } = {}) {
   L.loadConfig(dataDir);
   const cfg = JSON.parse(fs.readFileSync(path.join(dataDir, 'config.json'), 'utf8'));
-  L.writeJson(path.join(dataDir, 'config.json'), { ...cfg, port: 0, userName: USER_NAME });
+  L.writeJson(path.join(dataDir, 'config.json'), { ...cfg, port: 0, userName: USER_NAME, playPort });
   const t0 = Date.now();
   const mk = (name, step, ageMs, extra) => {
     const v = { ...L.newVisual(L.newId(), new Date(t0 - ageMs)), name, step, ...extra };
@@ -75,6 +75,13 @@ const H = `(() => {
  * app must open the page). Served on 127.0.0.1 and opened as http://localhost:<port>/, which is another site than
  * 127.0.0.1 to a browser's cookies, ports aside.
  */
+/** a stand-in for the workspace's own server, where "Play it live" points: anything that answers on 127.0.0.1 */
+export async function startPlaySite() {
+  const srv = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/plain' }); r.end('a prototype'); });
+  await new Promise((r, j) => { srv.once('error', j); srv.listen(0, '127.0.0.1', r); });
+  return { port: srv.address().port, close: () => new Promise(r => { srv.closeAllConnections(); srv.close(() => r()); }) };
+}
+
 export async function startOtherSite(links) {
   const plain = new URL(links.friend).origin + '/';
   const page = `<!DOCTYPE html><meta charset="utf-8"><title>elsewhere</title><a id="key" href="${links.friend}">the link</a> <a id="plain" href="${plain}">a plain link</a>`;
@@ -295,6 +302,15 @@ export async function clickChecks(open, links, other, poke) {
     const fact = [...document.querySelectorAll('#factsBox dt')].some(d => d.textContent === 'Frame time');
     const ok = !!li && fact && m.value === 'typing this now' && document.activeElement === m && !!vid && vid.__mark === 1 && !!on;
     return { ok, line: 'line ' + !!li + ', fact ' + fact + ', words ' + JSON.stringify(m.value) + ', focus ' + (document.activeElement === m) + ', same clip ' + (vid && vid.__mark === 1) + ', playing ' + !!on };`);
+  await check(P, 'the builder\'s state in one line, on the friend\'s link (no terminal in the config: not set up)', `
+    const b = document.getElementById('builder');
+    return { ok: b.textContent === 'Builder: not set up yet' && b.offsetParent !== null, line: b.textContent };`);
+  poke('Garden test', v => { v.live = '54-rain-glass'; });
+  await check(P, '"Play it live" beside the clip, once the builder serves the prototype: the scene on the workspace\'s port, in a new tab', `
+    const a = await __w(() => document.getElementById('play'), 12000);
+    const u = a && new URL(a.href);
+    const ok = !!a && u.hostname === '127.0.0.1' && u.port !== location.port && u.pathname === '/experiments/scene.html' && u.search === '?s=54-rain-glass&clock=metronome&audio=clock' && a.target === '_blank' && a.rel === 'noopener' && !!document.querySelector('#stage video');
+    return { ok, line: a ? a.href.replace(/:\d+/, ':<port>') : 'no link' };`);
   await check(P, 'coming back into view, the page fetches its state at once', `
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
     document.dispatchEvent(new Event('visibilitychange'));
@@ -305,6 +321,75 @@ export async function clickChecks(open, links, other, poke) {
     window.fetch = f0;
     __type(document.getElementById('msg'), '');
     return { ok: !!ok, line: 'fetched on coming back ' + !!ok };`);
+
+  // the whole story through the page's own words, on both links, the builder played by poke (the user, 28 Dec)
+  const words = (name, want) => `
+    const b = await __w(() => __btn('${name}'));
+    if (!b) return { ok: false, line: 'no ${name}' };
+    b.click();
+    const w = ${JSON.stringify(want)};
+    const got = () => { const f = __btn('It’s finished'); return { line: document.querySelector('#list [aria-current=true] small')?.textContent, step: document.querySelector('#steps .now')?.textContent, finished: f ? (f.disabled ? 'off' : 'on') : 'none', back: !!__btn('Back to'), scene: !!__btn('A real scene') }; };
+    const ok = await __w(() => { const g = got(); return Object.keys(w).every(k => g[k] === w[k]); }, 12000);
+    return { ok: !!ok, line: JSON.stringify(got()) };`;
+  const as = async (link, name, what, want) => { await P.goto(link); await P.evaluate(H); await check(P, `the story, ${what}`, words(name, want)); };
+  await P.goto(links.friend);
+  await check(P, 'the story: a new idea, built', `
+    await __w(() => document.querySelector('h2'));
+    document.getElementById('new').click();
+    __type(document.getElementById('msg'), 'Paper boats');
+    __btn('Build it').click();
+    const ok = await __w(() => document.querySelector('h2').textContent === 'Paper boats');
+    return { ok: !!ok, line: document.querySelector('h2').textContent };`);
+  const W = 'Waiting for the builder';
+  await as(links.friend, 'Paper boats', 'built: the friend waits', { line: W, step: W });
+  await as(links.user, 'Paper boats', 'built: the user sees it waiting', { line: W, step: W, back: false, scene: false });
+  poke('Paper boats', v => { v.requests[0].state = 'taken'; v.step = 1; });
+  await as(links.user, 'Paper boats', 'taken: being built', { line: 'Being built now', step: 'Being built' });
+  poke('Paper boats', v => { v.requests[0].state = 'done'; v.step = 2; v.log.push({ who: 'builder', text: 'First version.', at: '' }); });
+  await as(links.user, 'Paper boats', 'the first version: with the friend', { line: 'With your friend', step: 'Your look' });
+  await as(links.friend, 'Paper boats', 'the first version: the friend\'s turn, Finished on', { line: 'Your turn: have a look', step: 'Your look', finished: 'on' });
+  await check(P, 'the story: a change sent', `
+    __type(document.getElementById('msg'), 'Bigger waves');
+    __btn('Send').click();
+    const ok = await __w(() => document.getElementById('wait'));
+    return { ok: !!ok, line: ok ? ok.textContent : 'no waiting line' };`);
+  await as(links.friend, 'Paper boats', 'a change open: waiting, Finished off', { line: W, step: W, finished: 'off' });
+  await as(links.user, 'Paper boats', 'a change open: the user sees it waiting', { line: W, step: W });
+  poke('Paper boats', v => { for (const r of v.requests) r.state = 'done'; });
+  await as(links.friend, 'Paper boats', 'the new version: Finished on again', { line: 'Your turn: have a look', finished: 'on' });
+  await check(P, 'the story: Finished', `
+    __btn('It’s finished').click();
+    const ok = await __w(() => __toast() === '${O} gets it now.');
+    return { ok: !!ok, line: __toast() };`);
+  await as(links.friend, 'Paper boats', 'finished: the user is looking', { line: `${O} is looking`, step: `With ${O}`, finished: 'none' });
+  await as(links.user, 'Paper boats', 'finished: the user\'s turn, Back and A real scene', { line: 'Your turn: have a look', step: `With ${O}`, back: true, scene: true });
+  await check(P, 'the story: sent back', `
+    __btn('Back to').click();
+    const ok = await __w(() => document.querySelector('#steps .now')?.textContent === 'Your look');
+    const s = await __state(), r = s.visuals.find(v => v.name === 'Paper boats').requests.at(-1);
+    return { ok: !!ok && r.kind === 'finished' && r.state === 'closed', line: r.kind + ' ' + r.state };`);
+  await as(links.user, 'Paper boats', 'sent back: with the friend', { line: 'With your friend', step: 'Your look', back: false, scene: false });
+  await as(links.friend, 'Paper boats', 'sent back: the friend\'s turn, Finished on (the closed one waits for nothing)', { line: 'Your turn: have a look', step: 'Your look', finished: 'on' });
+  await check(P, 'the story: a change, answered, then Finished', `
+    __type(document.getElementById('msg'), 'Slower');
+    __btn('Send').click();
+    const ok = await __w(() => __btn('It’s finished')?.disabled);
+    return { ok: !!ok, line: 'Finished off while it waits: ' + !!ok };`);
+  poke('Paper boats', v => { for (const r of v.requests) if (r.kind === 'change') r.state = 'done'; });
+  await check(P, 'the story: Finished again', `
+    const f = await __w(() => { const b = __btn('It’s finished'); return b && !b.disabled && b; }, 12000);
+    if (!f) return { ok: false, line: 'Finished stayed off' };
+    f.click();
+    const ok = await __w(() => __toast() === '${O} gets it now.');
+    return { ok: !!ok, line: __toast() };`);
+  await P.goto(links.user); await P.evaluate(H);
+  await check(P, 'the story: a real scene, the user\'s click', `
+    const b = await __w(() => __btn('Paper boats')); b.click();
+    await __w(() => __btn('A real scene'));
+    __btn('A real scene').click();
+    const ok = await __w(() => document.querySelector('#list [aria-current=true] small')?.textContent === 'In the set');
+    return { ok: !!ok, line: document.querySelector('#steps .now')?.textContent };`);
+  await as(links.friend, 'Paper boats', 'a real scene: in the set for the friend too', { line: 'In the set', step: 'A real scene', finished: 'none' });
   await P.close();
 
   // from a page on another site, in a browser with no cookie yet: the key link, then a plain link; both open the page
@@ -344,7 +429,8 @@ export async function clickChecks(open, links, other, poke) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ideas-click-'));
   process.on('exit', () => fs.rmSync(dataDir, { recursive: true, force: true }));
-  seed(dataDir);
+  const play = await startPlaySite();
+  seed(dataDir, { playPort: play.port });
   const srv = await startServer({ dataDir, address: '127.0.0.1', port: 0 });
   const chrome = await launchChrome({ path: process.env.CHROME || DEFAULT_CHROME, prefix: 'ideas-click-', name: 'ideas-tracker click' });
   const errors = [];
@@ -373,7 +459,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     return { goto, evaluate: p.evaluate, clickNav, close: p.close };
   };
   let res;
-  try { res = await clickChecks(open, srv.links, other.url, makePoke(dataDir)); } finally { await chrome.close(); await srv.close(); await other.close(); }
+  try { res = await clickChecks(open, srv.links, other.url, makePoke(dataDir)); } finally { await chrome.close(); await srv.close(); await other.close(); await play.close(); }
   for (const r of res) console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.name}: ${r.line}`);
   if (errors.length) console.log(`FAIL page errors: ${errors.join(' | ')}`);
   const bad = res.filter(r => !r.ok).length + (errors.length ? 1 : 0);
