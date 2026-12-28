@@ -514,6 +514,29 @@ No auto mode exception is written for these merges (#687): the
 checker is not documented to see a command's output, so it cannot
 check the list of files.
 
+## The merge list (the user, 28 Dec)
+
+The user, 28 Dec: "At the end of a stretch, and whenever three or more
+pull requests are ready, give me one list: number, one line on what it
+does, review and box state. I answer with the numbers to merge, and you
+merge exactly those, each pinned to its reviewed commit. Pull requests
+on hold for my look are never on that list."
+
+- **When:** at the end of a stretch (on its decision page, under "Ready
+  for you to merge"), and in the head's report as soon as three or more
+  pull requests carry `ready-to-merge`.
+- **One line each:** the number, what it does, its review state (rounds
+  done, findings answered) and its box state (passed on which commit).
+- **Never on it:** a pull request with `hold`, above all one that waits
+  for his look.
+- **His answer is the numbers.** The head merges exactly those, no
+  more, each pinned to the commit that was reviewed and passed the box
+  (`gh pr merge <N> --match-head-commit <sha>`). If main has moved
+  since, the head merges main in and reruns the non-browser tests first,
+  as for `ready-to-merge`, and tells him before it merges a new commit.
+- If auto mode or a prompt blocks one of those merges, the head leaves
+  it to him and says so. It never looks for another way to merge.
+
 ## Steered from a phone (herdr-core)
 
 Since 7 Dec some builder sessions run under herdr-core (`hc`) and
