@@ -332,7 +332,9 @@ export function decide(x) {
     if (S.sizes.ok && !r.rows.length) yes('sizes', 'the scene has no files in experiments/assets/ or tools/blender/');
     else if (S.sizes.ok) {
       const big = r.rows.reduce((a, b) => (b.size > (a ? a.size : -1) ? b : a), null);
-      yes('sizes', `${mb(r.total)} MB of ${mb(SIZE.SCENE)} MB in ${r.rows.length} file${r.rows.length === 1 ? '' : 's'}${big ? `; largest ${big.path} ${mb(big.size)} MB of ${mb(SIZE.FILE)}` : ''}`);
+      // a PR with files of more than one number (files already says no): each number against its own 12 MB (#651)
+      const per = r.scenes.length > 1 ? r.scenes.map(g => `${g.nn === null ? 'no number' : `scene ${g.nn}`} ${mb(g.total)} MB`).join(', ') + ` (each of ${mb(SIZE.SCENE)} MB)` : `${mb(r.total)} MB of ${mb(SIZE.SCENE)} MB`;
+      yes('sizes', `${per} in ${r.rows.length} file${r.rows.length === 1 ? '' : 's'}${big ? `; largest ${big.path} ${mb(big.size)} MB of ${mb(SIZE.FILE)}` : ''}`);
     }
     for (const row of r.rows) if (/\.json$/.test(row.path) && row.path.startsWith(`experiments/assets/`)) assets.push(row.path);
   } else no('sizes', 'the sizes could not be read (the scene, its files, its head commit or main\'s files are not known)');
