@@ -42,8 +42,10 @@ test('prune: the day count is 3, the user\'s word; the env cannot change it; qui
 test('prune: the size cap is 8000 MB by default; RUNNER_PRUNE_CAP_MB sets it, bounded to 100..1000000', () => {
   assert.equal(PRUNE_CAP_MB, 8000);
   assert.equal(pruneConfig({ RUNNER_PRUNE_CAP_MB: '12000' }).capMb, 12000);
-  for (const bad of ['x', '', '-5', '0', '99', '1000001']) assert.equal(pruneConfig({ RUNNER_PRUNE_CAP_MB: bad }).capMb, 8000, `bad value ${JSON.stringify(bad)} falls back`);
+  for (const bad of ['x', '', '-5', '0', '99', '1000001', '100GB', '100_000', '12000.5', '1e4']) assert.equal(pruneConfig({ RUNNER_PRUNE_CAP_MB: bad }).capMb, 8000, `bad value ${JSON.stringify(bad)} falls back`);
   assert.equal(pruneConfig({ RUNNER_PRUNE_CAP_MB: '100' }).capMb, 100);
+  assert.equal(pruneConfig({ RUNNER_PRUNE_CAP_MB: ' 9000 ' }).capMb, 9000, 'spaces around the digits are fine');
+  assert.equal(pruneConfig({ RUNNER_PRUNE_HOUR: '4am' }).hour, 3, 'the hours read digits only too');
 });
 
 test('prune: due only inside the quiet hours, and once a UTC night', () => {
@@ -118,16 +120,16 @@ test('prune: parses prune-runs.sh\'s summary; a listing (no --delete) is not a p
   assert.equal(parseSummary("prune-runs: 4 run(s) older than 3 days (12 MB) would delete (run again with --delete); each scene's newest run kept (2)"), null);
   // the form with --cap-mb (#692), under the cap and still over it; its listing is not a prune either
   const cap = "prune-runs: 9 run(s) (5100 MB) deleted: 4 older than 3 days (1200 MB), 5 over the cap of 8000 MB (3900 MB); 7990 MB left; each scene's newest run kept (20)";
-  assert.deepEqual(parseSummary(`deleted  a/runs/x  1 KB\n${cap}\n`), { runs: 9, mb: 5100, kept: 20, ageRuns: 4, ageMb: 1200, capRuns: 5, cap: 8000, capMb: 3900, leftMb: 7990, over: false });
+  assert.deepEqual(parseSummary(`deleted  a/runs/x  1 KB\n${cap}\n`), { runs: 9, mb: 5100, kept: 20, ageRuns: 4, ageMb: 1200, capRuns: 5, cap: 8000, capDeletedMb: 3900, leftMb: 7990, over: false });
   const over = "prune-runs: 2 run(s) (10 MB) deleted: 0 older than 3 days (0 MB), 2 over the cap of 8000 MB (10 MB); 9100 MB left, over the cap; each scene's newest run kept (20)";
-  assert.deepEqual(parseSummary(over), { runs: 2, mb: 10, kept: 20, ageRuns: 0, ageMb: 0, capRuns: 2, cap: 8000, capMb: 10, leftMb: 9100, over: true });
+  assert.deepEqual(parseSummary(over), { runs: 2, mb: 10, kept: 20, ageRuns: 0, ageMb: 0, capRuns: 2, cap: 8000, capDeletedMb: 10, leftMb: 9100, over: true });
   assert.equal(parseSummary(cap.replace(') deleted:', ') would delete (run again with --delete):')), null);
 });
 
 test('prune: the log says how many went for age and for the cap, with the MB, and a second line when still over', () => {
   const cfg = pruneConfig({});
   assert.deepEqual(pruneLog(parseSummary(OK.out), cfg), ["prune: deleted 4 run(s), 12 MB, older than 3 days; each scene's newest kept (2)"], 'the old form as before');
-  const r = { runs: 2, mb: 10, kept: 20, ageRuns: 0, ageMb: 0, capRuns: 2, cap: 8000, capMb: 10, leftMb: 9100, over: true };
+  const r = { runs: 2, mb: 10, kept: 20, ageRuns: 0, ageMb: 0, capRuns: 2, cap: 8000, capDeletedMb: 10, leftMb: 9100, over: true };
   assert.deepEqual(pruneLog(r, cfg), [
     "prune: deleted 2 run(s), 10 MB: 0 older than 3 days (0 MB), 2 oldest for the cap of 8000 MB (10 MB); 9100 MB left; each scene's newest kept (20)",
     'prune: still over the cap: 9100 MB left, the cap is 8000 MB; only each scene\'s newest run (20) is left, and those are never deleted',
@@ -213,6 +215,27 @@ test('prune wiring: state.prune is kept over a restart; a restarted runner does 
   assert.equal((await b.tick(at('2026-12-26T03:40:00Z'))).did, 'not-due');
   assert.deepEqual(b.calls, []);
   assert.equal((await b.tick(at('2026-12-27T03:05:00Z'))).did, 'pruned', 'the next night again');
+});
+
+test('prune wiring: a tick with the cap\'s summary keeps leftMb and over in state.json and the status, and logs the over-cap line', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prune-state-')), file = path.join(dir, 'state.json');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const out = "deleted  a/runs/x  10240 KB\nprune-runs: still over the cap: 9100 MB left, the cap is 8000 MB; what is left is each scene's newest run (20), never deleted\n"
+    + "prune-runs: 2 run(s) (10 MB) deleted: 0 older than 3 days (0 MB), 2 over the cap of 8000 MB (10 MB); 9100 MB left, over the cap; each scene's newest run kept (20)\n";
+  const a = runnerLike(file, { prune: async () => ({ code: 0, out, err: '' }) });
+  assert.equal((await a.tick(at('2026-12-26T03:05:00Z'))).did, 'pruned');
+  const onDisk = JSON.parse(fs.readFileSync(file, 'utf8')).prune;
+  assert.deepEqual([onDisk.runs, onDisk.mb, onDisk.leftMb, onDisk.over], [2, 10, 9100, true]);
+  assert.deepEqual([a.status.prune.leftMb, a.status.prune.over], [9100, true]);
+  assert.equal(statusLine(a.status.prune, { ago: () => '1m ago' }), '  prune: pruned 1m ago (2 run(s), 10 MB; 9100 MB left, over the cap)');
+  assert.deepEqual(a.logs.slice(-2), [
+    "prune: deleted 2 run(s), 10 MB: 0 older than 3 days (0 MB), 2 oldest for the cap of 8000 MB (10 MB); 9100 MB left; each scene's newest kept (20)",
+    "prune: still over the cap: 9100 MB left, the cap is 8000 MB; only each scene's newest run (20) is left, and those are never deleted",
+  ]);
+  // the next night under the cap: over goes back to false, not left from the night before
+  const b = runnerLike(file, { prune: async () => ({ code: 0, out: out.replace(', over the cap;', ';').replace('9100 MB left;', '7000 MB left;').replace('9100 MB left,', '7000 MB left,'), err: '' }) });
+  await b.tick(at('2026-12-27T03:05:00Z'));
+  assert.deepEqual([b.state.prune.leftMb, b.state.prune.over], [7000, false]);
 });
 
 test('prune wiring: a stop in the middle of the delete keeps the night "started" on disk; the restarted runner does not prune again', async t => {

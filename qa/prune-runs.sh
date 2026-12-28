@@ -55,7 +55,7 @@ day_of() {   # a run folder -> YYYYMMDD from its name, else from its mtime
 }
 
 refuse() { echo "prune-runs: refused: $1" >&2; exit 3; }
-TAB=$(printf '\t')
+TAB=$(printf '\t'); NL=$(printf '\nx'); NL=${NL%x}
 CAND=$(mktemp); LIST=$(mktemp); trap 'rm -f "$CAND" "$LIST"' EXIT
 kept=0; total=0   # total: KB of every run folder, measured only with --cap-mb
 # 1. collect and check every candidate; nothing is deleted until all of them pass
@@ -80,6 +80,8 @@ for runs in "$REAL"/qa/*/runs; do
       [ "$CAPSET" = 1 ] && total=$((total + $(du -sk "$r" | cut -f1)))
       continue
     fi
+    # the lists below are tab-separated lines: a tab or a newline in a name would split a record
+    case "$r" in *"$TAB"*|*"$NL"*) refuse "a run folder in $runs has a tab or a newline in its name" ;; esac
     d=$(day_of "$r")
     if [ "$d" -lt "$CUT" ]; then why=age; elif [ "$CAPSET" = 1 ]; then why=cap; else continue; fi
     rr=$(cd "$r" && pwd -P)
@@ -87,7 +89,7 @@ for runs in "$REAL"/qa/*/runs; do
     # exactly <QA_HOME>/qa/<scene>/runs/<run>, one name each, after resolving
     [ "$(dirname "$rr")" = "$REAL/qa/$scene/runs" ] || refuse "$rr is not a run folder of $REAL"
     case "$scene/$(basename "$rr")" in */*/*|.*|*/.|*/..) refuse "$rr" ;; esac
-    case "$rr" in *"$TAB"*) refuse "$rr has a tab in its name" ;; esac
+    case "$rr" in *"$TAB"*|*"$NL"*) refuse "$rr has a tab or a newline in its path" ;; esac
     kb=$(du -sk "$rr" | cut -f1); total=$((total + kb))
     # why=age sorts before why=cap: the old runs first, then the cap's, oldest first
     printf '%s\t%s-%s\t%s\t%s\t%s\n' "$why" "$d" "$(basename "$rr")" "$kb" "$scene" "$rr" >> "$CAND"
@@ -118,9 +120,9 @@ if [ "$CAPSET" = 0 ]; then
   echo "prune-runs: $listed run(s) older than $DAYS days ($((bytes / 1024)) MB) $verb; each scene's newest run kept ($kept)"
   exit 0
 fi
-over=""
+over=""; left_mb=$((left / 1024))
 if [ "$left" -gt $((CAP * 1024)) ]; then
-  over=", over the cap"
-  echo "prune-runs: still over the cap: $((left / 1024)) MB left, the cap is $CAP MB; what is left is each scene's newest run ($kept), never deleted"
+  over=", over the cap"; left_mb=$(((left + 1023) / 1024))   # rounded up: never "N MB left, the cap is N MB"
+  echo "prune-runs: still over the cap: $left_mb MB left, the cap is $CAP MB; what is left is each scene's newest run ($kept), never deleted"
 fi
-echo "prune-runs: $listed run(s) ($((bytes / 1024)) MB) $verb: $age_n older than $DAYS days ($((age_kb / 1024)) MB), $cap_n over the cap of $CAP MB ($((cap_kb / 1024)) MB); $((left / 1024)) MB left$over; each scene's newest run kept ($kept)"
+echo "prune-runs: $listed run(s) ($((bytes / 1024)) MB) $verb: $age_n older than $DAYS days ($((age_kb / 1024)) MB), $cap_n over the cap of $CAP MB ($((cap_kb / 1024)) MB); $left_mb MB left$over; each scene's newest run kept ($kept)"

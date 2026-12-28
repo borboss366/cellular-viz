@@ -34,7 +34,8 @@ import fs from 'node:fs';
 export const PRUNE_DAYS = 3;   // the user's word, 25 Dec; not a setting
 export const PRUNE_CAP_MB = 8000;   // the run folders held 18 GB when the 98 GB disk filled (28 Dec); the audio is not ours
 
-const int = (v, d, lo, hi) => { const n = Number.parseInt(v, 10); return Number.isInteger(n) && n >= lo && n <= hi ? n : d; };
+// digits only: '100GB' or '100_000' falls back to the default, never to 100
+const int = (v, d, lo, hi) => { if (!/^\s*\d+\s*$/.test(String(v ?? ''))) return d; const n = Number(v); return n >= lo && n <= hi ? n : d; };
 export function pruneConfig(env = {}) {
   const hour = int(env.RUNNER_PRUNE_HOUR, 3, 0, 23);
   return { enabled: env.RUNNER_PRUNE !== '0', hour, until: int(env.RUNNER_PRUNE_UNTIL, Math.min(24, hour + 4), hour + 1, 24), days: PRUNE_DAYS, capMb: int(env.RUNNER_PRUNE_CAP_MB, PRUNE_CAP_MB, 100, 1000000) };
@@ -56,13 +57,13 @@ const windowOver = (day, now, until) => dayOf(now) > day || new Date(now).getUTC
 
 /**
  * prune-runs.sh's summary line → {runs, mb, kept}, or null (a listing without --delete is not a prune). With --cap-mb
- * (the runner's since #692) also: ageRuns/ageMb (older than the days), capRuns/capMb (taken for the cap), cap, leftMb
+ * (the runner's since #692) also: ageRuns/ageMb (older than the days), capRuns/capDeletedMb (taken for the cap), cap (the limit), leftMb
  * (all run folders after it), over (true: still over the cap, only the scenes' newest runs left).
  */
 export function parseSummary(out) {
   const t = String(out || '');
   const c = t.match(/prune-runs: (\d+) run\(s\) \((\d+) MB\) deleted: (\d+) older than \d+ days \((\d+) MB\), (\d+) over the cap of (\d+) MB \((\d+) MB\); (\d+) MB left(, over the cap)?; each scene's newest run kept \((\d+)\)/);
-  if (c) return { runs: +c[1], mb: +c[2], kept: +c[10], ageRuns: +c[3], ageMb: +c[4], capRuns: +c[5], cap: +c[6], capMb: +c[7], leftMb: +c[8], over: !!c[9] };
+  if (c) return { runs: +c[1], mb: +c[2], kept: +c[10], ageRuns: +c[3], ageMb: +c[4], capRuns: +c[5], cap: +c[6], capDeletedMb: +c[7], leftMb: +c[8], over: !!c[9] };
   const m = t.match(/prune-runs: (\d+) run\(s\) older than \d+ days \((\d+) MB\) deleted; each scene's newest run kept \((\d+)\)/);
   return m ? { runs: +m[1], mb: +m[2], kept: +m[3] } : null;
 }
@@ -70,7 +71,7 @@ export function parseSummary(out) {
 /** the runner's log line(s) for a prune → [line, ...]: the counts by reason, and a second line when still over the cap */
 export function pruneLog(r, cfg) {
   if (r.capRuns === undefined) return [`prune: deleted ${r.runs} run(s), ${r.mb} MB, older than ${cfg.days} days; each scene's newest kept (${r.kept})`];
-  const lines = [`prune: deleted ${r.runs} run(s), ${r.mb} MB: ${r.ageRuns} older than ${cfg.days} days (${r.ageMb} MB), ${r.capRuns} oldest for the cap of ${r.cap} MB (${r.capMb} MB); ${r.leftMb} MB left; each scene's newest kept (${r.kept})`];
+  const lines = [`prune: deleted ${r.runs} run(s), ${r.mb} MB: ${r.ageRuns} older than ${cfg.days} days (${r.ageMb} MB), ${r.capRuns} oldest for the cap of ${r.cap} MB (${r.capDeletedMb} MB); ${r.leftMb} MB left; each scene's newest kept (${r.kept})`];
   if (r.over) lines.push(`prune: still over the cap: ${r.leftMb} MB left, the cap is ${r.cap} MB; only each scene's newest run (${r.kept}) is left, and those are never deleted`);
   return lines;
 }
