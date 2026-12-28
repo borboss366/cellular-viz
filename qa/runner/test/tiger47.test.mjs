@@ -602,12 +602,12 @@ const withMap = (then = () => {}) => async (bytes, base) => {
   gltf.scene.traverse(o => { if (o.isMesh) { o.material.map = tex; o.material.emissiveMap = tex; } });
   then(); return gltf;
 };
-test('47 tiger glb (2a): loaded, then warmed one step a task (add, the uploads, compile, hidden frame); counted in three; freed to nothing', async () => {
+test('47 tiger glb (2a): loaded, then warmed one step a task (add, the uploads, compile, each program first used, hidden frame); counted in three; freed to nothing', async () => {
   const S2 = glbStage(); const seen = [];
   const got = await quiet(() => loadTiger({ ...S2.base, task: name => { seen.push(name); return new Promise(r => setTimeout(r, 0)); } }));
-  assert.deepEqual(got.stats.steps, ['add', 'compile', 'hidden frame'], 'no texture in the stand-in: no upload step');
+  assert.deepEqual(got.stats.steps, ['add', 'compile', 'first use of program 1 of 1', 'hidden frame'], 'no texture in the stand-in: no upload step');
   assert.deepEqual(seen, got.stats.steps, 'each step its own task');
-  assert.equal(got.stats.stepMs.length, 3); assert.ok(got.stats.longestMs >= 0 && got.stats.ms >= got.stats.loadMs);
+  assert.equal(got.stats.stepMs.length, 4); assert.ok(got.stats.longestMs >= 0 && got.stats.ms >= got.stats.loadMs);
   assert.ok(got.root.visible && got.root.parent === S2.scene, 'shown, in the caller\'s scene');
   assert.deepEqual({ ...got.counts, textures: got.counts.textures.length }, { triangles: 1, vertices: 3, meshes: 1, bones: 0, materials: 1, textures: 0 });
   freeTiger(got.root); assert.equal(S2.scene.children.length, 0);
@@ -617,7 +617,7 @@ test('47 tiger glb (2a): a texture is uploaded in its own task, before the compi
   const S2 = glbStage(); const uploads = [];
   const init = S2.renderer.initTexture.bind(S2.renderer); S2.renderer.initTexture = t => { uploads.push(t.name); init(t); };
   const got = await quiet(() => loadTiger({ ...S2.base, parse: withMap() }));
-  assert.deepEqual(got.stats.steps, ['add', 'upload tiger_col', 'compile', 'hidden frame']);
+  assert.deepEqual(got.stats.steps, ['add', 'upload tiger_col', 'compile', 'first use of program 1 of 1', 'hidden frame']);
   assert.deepEqual(uploads, ['tiger_col'], 'once, though two slots hold it');
   assert.deepEqual(got.counts.textures, [{ name: 'tiger_col', size: [2, 2] }]);
   freeTiger(got.root); S2.renderer.dispose(); S2.tracked.release(); assert.equal(S2.live.size, 0, 'every GL object freed');
@@ -638,7 +638,7 @@ test('47 tiger glb (2c): a big picture uploads in strips, a task each, into a co
   assert.deepEqual(read, Array.from({ length: 8 }, (_, i) => [i * 256, 256]), 'each strip\'s rows read once, from the CPU');
   const rows = Array.from({ length: 8 }, (_, i) => `upload tiger_col rows ${i * STRIP_ROWS}-${(i + 1) * STRIP_ROWS}`);
   assert.equal(STRIP_ROWS, 256); assert.ok(STRIP_PX < 2048);
-  assert.deepEqual(got.stats.steps, ['add', 'allocate tiger_col', ...rows, 'compile', 'hidden frame']);
+  assert.deepEqual(got.stats.steps, ['add', 'allocate tiger_col', ...rows, 'compile', 'first use of program 1 of 1', 'hidden frame']);
   assert.deepEqual(copies, Array.from({ length: 8 }, (_, i) => [256, null, i * 256]), 'each strip uploaded from its bytes, in place');
   assert.deepEqual(gens, [false, false, false, false, false, false, false, true], 'the mip levels made with the last strip only');
   let m; got.root.traverse(o => { if (o.isMesh) m = o.material; });

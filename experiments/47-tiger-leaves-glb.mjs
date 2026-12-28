@@ -11,7 +11,7 @@
 import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { DataTexture, RGBAFormat, UnsignedByteType, Vector2, InstancedMesh, InstancedBufferAttribute, Mesh, PlaneGeometry, ShaderMaterial,
   MeshBasicMaterial, DirectionalLight, Color, Matrix4, Quaternion, Vector3, Euler, AnimationMixer, Texture, SRGBColorSpace, LinearFilter,
-  AdditiveBlending, DynamicDrawUsage, ShaderChunk, Box2 } from './vendor/three.module.js';
+  AdditiveBlending, DynamicDrawUsage, ShaderChunk, Box2, WebGLRenderTarget, MeshDepthMaterial, FrontSide, BackSide, DoubleSide, VSMShadowMap } from './vendor/three.module.js';
 import * as TM from './47-tiger-leaves-math.mjs';   // stage 4: 47's own maths, read by the jungle
 import { compileGuard } from './host/three-kit.js';   // the warm's late compileAsync answer dropped (#635: on the kit)
 
@@ -79,6 +79,63 @@ export function countsOf(root) {
   });
   return { triangles, vertices, meshes, bones, materials: materials.size,
     textures: [...textures].map(t => ({ name: t.name, size: t.image ? [t.image.width, t.image.height] : null })) };
+}
+
+// The hidden frame did more than draw (#691's light rows: a task of 250-320 ms on the box's OpenGL, 110-117 ms on the
+// Mac's; tools/blender/47-tiger/warm_tasks.mjs): each program's first use read its uniforms back and waited there for
+// its link to end (compileAsync's answer only says the compile did), and the shadow pass compiled its depth programs then
+// and there, which compileAsync never sees. So the warm-up compiles those beside the frames too (shadowPrograms) and
+// first-uses every program, a few a task (firstUses), before the hidden frame. What is drawn is not changed: only when
+// the work is done.
+
+// a stand-in for the depth material three's shadow pass draws `object` with (WebGLShadowMap's getDepthMaterial, r187:
+// the object's customDepthMaterial, else a MeshDepthMaterial given the material's side, maps, alpha test, clipping and
+// displacement), so its program, keyed by those, is the one the shadow pass will ask for
+const SHADOW_SIDE = { [FrontSide]: BackSide, [BackSide]: FrontSide, [DoubleSide]: DoubleSide };
+function depthStandIn(object, material, type) {
+  if (object.customDepthMaterial) return object.customDepthMaterial;
+  const d = new MeshDepthMaterial();
+  d.visible = material.visible; d.wireframe = material.wireframe;
+  d.side = material.shadowSide !== null ? material.shadowSide : type === VSMShadowMap ? material.side : SHADOW_SIDE[material.side];
+  d.alphaMap = material.alphaMap; d.alphaTest = material.alphaToCoverage === true ? 0.5 : material.alphaTest; d.map = material.map;
+  d.clipShadows = material.clipShadows; d.clippingPlanes = material.clippingPlanes; d.clipIntersection = material.clipIntersection;
+  d.displacementMap = material.displacementMap; d.displacementScale = material.displacementScale; d.displacementBias = material.displacementBias;
+  return d;
+}
+
+/** the shadow pass's depth programs of `meshes` (those that cast) compiled by compileAsync: → { compiling, standIns }.
+ * Each caster's material is swapped for its depth stand-in while compile() runs (synchronously, inside compileAsync),
+ * then put back. They are compiled into a render target of their own, as the shadow pass draws into its map (a program
+ * drawn into a target is keyed linear, one drawn to the canvas by the canvas's colour space). The caller keeps the stand-ins until the shadow pass has drawn once, then disposes them: three deletes
+ * a program when no material uses it, so a stand-in freed sooner takes its program with it, and the shadow pass
+ * compiles it again in the frame (seen on the Mac's OpenGL, #691). */
+export function shadowPrograms(renderer, scene, camera, meshes) {
+  const casters = meshes.filter(o => o.castShadow && o.visible !== false), kept = casters.map(o => o.material), made = [];
+  const standIn = (o, m) => { const d = depthStandIn(o, m, renderer.shadowMap.type); made.push(d); return d; };
+  for (const o of casters) o.material = Array.isArray(o.material) ? o.material.map(m => standIn(o, m)) : standIn(o, o.material);
+  let compiling;
+  const was = renderer.getRenderTarget(), into = new WebGLRenderTarget(1, 1);
+  try { renderer.setRenderTarget(into); compiling = renderer.compileAsync(scene, camera); }
+  finally { casters.forEach((o, i) => { o.material = kept[i]; }); renderer.setRenderTarget(was); into.dispose(); }
+  return { compiling, standIns: [...new Set(made)].filter(d => !casters.some(o => o.customDepthMaterial === d)) };
+}
+
+/** every program three has made, first used (WebGLProgram's getUniforms: its uniforms and attributes read back, which
+ * waits for the link to end; compileAsync's answer only says the compile did), as many in one task as fit in
+ * FIRST_USE_MS, at least one; one used before costs nothing. A CPU profile of the hidden frame's draws on the Mac's
+ * OpenGL put 77 of their 127 ms there (#691). → false when the slot says the load is gone. */
+export const FIRST_USE_MS = 8;
+export async function firstUses(renderer, slot, now = () => performance.now()) {
+  const progs = (renderer.info && renderer.info.programs) || [];
+  for (let i = 0; i < progs.length;) {
+    const from = i;
+    if (!await slot(`first use of program ${i + 1} of ${progs.length}`, () => {
+      const a = now();
+      do { const p = progs[i++]; if (p && p.getUniforms) { p.getUniforms(); p.getAttributes(); } } while (i < progs.length && now() - a < FIRST_USE_MS);
+    })) return false;
+    if (i === from) i++;   // a slot that ran nothing (a test's stand-in) still moves on
+  }
+  return true;
 }
 
 /** frees what a loaded file made (geometry, materials, textures) */
@@ -166,6 +223,7 @@ export async function loadTiger({ url, renderer, scene, camera, target = () => n
     await guard.settle(compiling, my, () => !stale(), () => { compiled = true; }, e => { failed = e; });
     if (failed) throw failed instanceof Error ? failed : new Error(String(failed));
     if (!compiled) return drop();
+    if (!await firstUses(renderer, slot, now)) return drop();
     if (!await slot('hidden frame', () => {
       root.visible = true; renderer.setRenderTarget(target());
       try { renderer.render(scene, camera); } finally { renderer.setRenderTarget(null); }
@@ -459,18 +517,35 @@ export function makeJungle({ renderer, scene, leaves, base = ASSETS_47, guard = 
       show(true); renderer.setRenderTarget(target());
       try { compiling = renderer.compileAsync(scene, camera); } finally { renderer.setRenderTarget(null); show(false); }
     })) return false;
+    // the shadow pass's depth programs too, their stand-ins kept (and freed by free() on a drop) until it has drawn
+    let shadowing = null, standIns = new Set();
+    if (!await slot('compile shadow', () => {
+      show(true);
+      try { const sp = shadowPrograms(renderer, scene, camera, liveMeshes()); standIns = new Set(sp.standIns); made.mats.push(...standIns); shadowing = sp.compiling; }
+      finally { show(false); }
+    })) return false;
     let compiled = false, failed = null;
-    await guard.settle(compiling, my, () => !stale(), () => { compiled = true; }, e => { failed = e; });
+    await guard.settle(Promise.all([compiling, shadowing]), my, () => !stale(), () => { compiled = true; }, e => { failed = e; });
     if (failed) throw failed instanceof Error ? failed : new Error(String(failed));
     if (!compiled) return false;
+    if (!await firstUses(renderer, slot, now)) return false;
     if (!await slot('hidden frame', () => {
       show(true); renderer.setRenderTarget(target());
       try { renderer.render(scene, camera); } finally { renderer.setRenderTarget(null); }
+      for (const m of standIns) m.dispose();   // the shadow pass's own depth material holds their programs now
+      made.mats = made.mats.filter(m => !standIns.has(m));
     })) return false;
     stats.ms = now() - t0; ready = true;
     return true;
   }
 
+  // the meshes the shown frame draws (with show(true): the leaves' file's own leaf_ meshes hidden, the instances drawn)
+  function liveMeshes() {
+    const out = [];
+    for (const r of made.roots) r.traverse(o => { if (o.isMesh && o.visible) out.push(o); });
+    for (const im of made.ims) if (im.visible) out.push(im);
+    return out;
+  }
   function show(on) {
     live = on;
     for (const r of made.roots) r.visible = on;

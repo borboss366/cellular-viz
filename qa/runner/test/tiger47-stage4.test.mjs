@@ -293,3 +293,25 @@ test('47 stage 4: ?jungle=glb whose files cannot load falls back to the code-bui
   assert.ok(sc.qa.compiled);
   sc.dispose(); assert.equal(sc.qa.glLive, 0, 'every GL object freed');
 });
+
+// ---------------------------------------------------------------- the light rows of #691: the warm's longest task
+test('47 stage 4: the warm compiles the shadow pass\'s programs and first-uses every program before the hidden frame, which compiles nothing; every mesh draws with its own material (#691)', async () => {
+  const S = jungleStage(), marks = [];
+  const task = name => { marks.push([name, S.calls.compileShader || 0]); return new Promise(r => setTimeout(r, 0)); };
+  let mats = null;
+  const warmArgs = { ...S.warmArgs, task: name => { if (name === 'compile') { mats = new Map(); S.scene.traverse(o => { if (o.isMesh) mats.set(o, o.material); }); } return task(name); } };
+  assert.equal(await quiet(() => S.j.warm(warmArgs)), true);
+  const steps = S.j.stats.steps, at = n => marks.findLast(m => m[0] === n)[1];   // the jungle's own steps (each file has a hidden frame too)
+  assert.ok(steps.includes('compile shadow') && steps.some(n => n.startsWith('first use of program')), steps.join());
+  assert.ok(steps.indexOf('compile shadow') < steps.indexOf('hidden frame') && steps.findLastIndex(n => n.startsWith('first use')) < steps.indexOf('hidden frame'));
+  const cs = marks.findLastIndex(m => m[0] === 'compile shadow');
+  assert.ok(marks[cs][1] < marks[cs + 1][1], 'the depth programs compiled in their own step');
+  assert.equal((S.calls.compileShader || 0) - at('hidden frame'), 0, 'the hidden frame compiled nothing: the shadow pass found its depth programs');
+  frame(S, 0, { x: TM.CROSS.X0 + 2, ph: 0, go: 1, turn: 0, k: 0, stopK: 12, look: null });
+  const c = S.calls.compileShader; S.renderer.render(S.scene, S.camera);
+  assert.equal(S.calls.compileShader, c, 'nor the first frame shown');
+  for (const [o, m] of mats) assert.equal(o.material, m, `${o.name}: its own material back`);
+  const depth = []; S.scene.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) if (m.isMeshDepthMaterial) depth.push(o.name); });
+  assert.deepEqual(depth, [], 'no depth stand-in left on a mesh');
+  S.j.dispose(); assert.equal(empty(S), 0, 'the stand-ins freed with the rest');
+});
