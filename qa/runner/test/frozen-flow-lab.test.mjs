@@ -207,7 +207,9 @@ test('Flow Lab on the host (node): a finished run\'s frames are let go (#661, th
   const held = new WeakRef(r.frames);
   r = null;
   for (let i = 0; i < 3 && held.deref(); i++) { await new Promise(res => setImmediate(res)); gc(); }
-  assert.equal(held.deref(), undefined, 'the run\'s frames are still reachable after the run: the recorder holds them');
+  // a boolean, never the frames: an AssertionError holding the live record (as actual) would keep it, and printing it
+  // takes long enough for the run to be killed with the message lost (review 1 of #680)
+  assert.equal(held.deref() === undefined, true, 'the run\'s frames are still reachable after the run: the recorder holds them');
 });
 
 // ---------------------------------------------------------------- the hitch (#523)
