@@ -27,7 +27,7 @@
 import bpy, math, os, sys
 from mathutils import Vector, Matrix
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import T, log, activate, run_alone, pose_of
+from common import T, log, activate, run_alone, pose_of, smooth as smooth01
 import model, tiger as body
 
 LIMIT = 4
@@ -172,8 +172,8 @@ def weights(ob, rig, below=(), inside=()):
     heat = src.data; bpy.data.objects.remove(src); bpy.data.meshes.remove(heat)
     deform = {b.name for b in rig.data.bones if b.use_deform}
     for n in [vg.name for vg in ob.vertex_groups if vg.name not in deform]: ob.vertex_groups.remove(ob.vertex_groups[n])
-    rigid_parts(ob, inside)
     jaw_weights(ob, below, inside)
+    rigid_parts(ob, inside)   # after the jaw's: a spot on the muzzle rides whole too (review 1 of #683: six blended)
     activate(ob)
     bpy.ops.object.vertex_group_limit_total(group_select_mode='ALL', limit=LIMIT)
     bpy.ops.object.vertex_group_normalize_all(group_select_mode='ALL', lock_active=False)
@@ -205,7 +205,7 @@ def rigid_parts(ob, skip=()):
         src = kd.find(me.vertices[root].co)[1]
         w = {g.group: g.weight for g in me.vertices[src].groups}
         for v in vs:
-            for g in list(me.vertices[v].groups): groups[g.group].remove([v])
+            for gi in [g.group for g in me.vertices[v].groups]: groups[gi].remove([v])
             for gi, wt in w.items(): groups[gi].add([v], wt, 'REPLACE')
         n += 1
     log(f'rig: {n} loose parts ride the body whole')
@@ -260,27 +260,40 @@ def mouth(ob):
         if d < 0 and f_of(v.co) > MOUTH['f0'] - MOUTH['fade'] and (v.co - hc).length < 0.75 * HB: below.add(v.index)
     # the inside, made of Blender primitives in the head frame, joined to the tiger
     made = []
-    def prim(kind, centre, half, mat, rot=None, **kw):
+    def prim(kind, centre, half, mat, bone, point=None):
+        """a ball or a cone (its tip along `point`, a head-frame axis) in the head frame: half sizes along (f, u, s),
+        placed by the head's own axes (review 1 of #683: Blender's scale took them as x, y, z, which swapped the
+        height and the width); its vertices tagged for the bone that carries it whole ('head', 'jaw') or 'split' (by
+        the lips' plane), through a vertex group that survives the join"""
         if kind == 'ball': bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=8, radius=1.0)
-        else: bpy.ops.mesh.primitive_cone_add(vertices=8, radius1=1.0, radius2=0.0, depth=2.0)
+        else: bpy.ops.mesh.primitive_cone_add(vertices=8, radius1=1.0, radius2=0.0, depth=2.0)   # its tip at +z
         o = bpy.context.active_object
         for c in o.users_collection: c.objects.unlink(o)
         bpy.data.collections['tiger_model'].objects.link(o)
-        o.scale = Vector(half) * HB
-        o.location = to_head(*centre)
-        if rot: o.rotation_euler = rot
+        hf, hu, hs = (h * HB for h in half)
+        if kind == 'ball':
+            cols = (fx * hf, ux * hu, sx * hs)
+        else:   # z along the tip, x along f; y completes a right-handed frame (the cone's normals stay outward)
+            z = point.normalized(); x = (fx - z * fx.dot(z)).normalized(); y = z.cross(x)
+            cols = (x * hf, y * hs, z * hu)
+        m = Matrix.Identity(4)
+        for j, col in enumerate(cols): m.col[j][:3] = col
+        m.col[3][:3] = to_head(*centre)
+        o.matrix_world = m
         o.data.materials.append(mat); made.append(o)
+        o.vertex_groups.new(name=f'mouth_{bone}').add(list(range(len(o.data.vertices))), 1.0, 'REPLACE')
         return o
     cav, ton, tee = (flat_material(f'tiger_{k}', MOUTH_COL[k]) for k in ('cavity', 'tongue', 'teeth'))
     u = MOUTH['u']
     # the cavity fills the head behind the lips (three draws front faces only: through an open mouth it is what shows,
-    # not the skin's inside); the tongue and the canines stand a little out of its walls, so they show in the opening
-    prim('ball', (0.30, u - 0.01, 0.0), (0.2, 0.045, 0.12), cav)
-    prim('ball', (0.31, u - 0.032, 0.0), (0.16, 0.02, 0.125), ton)
-    import math as _m
+    # not the skin's inside), its roof the head's and its floor the jaw's; the tongue lies on the floor, below the lips'
+    # plane, the jaw's; the canines stand a little out of the walls, so they show in the opening: the upper two the
+    # head's, tips down, the lower two the jaw's, tips up
+    prim('ball', (0.30, u - 0.01, 0.0), (0.2, 0.045, 0.12), cav, 'split')
+    prim('ball', (0.31, u - 0.032, 0.0), (0.16, 0.02, 0.125), ton, 'jaw')
     for s_ in (1, -1):
-        prim('cone', (0.42, u - 0.022, 0.125 * s_), (0.02, 0.02, 0.04), tee)                         # upper, pointing down
-        prim('cone', (0.39, u + 0.012, 0.118 * s_), (0.017, 0.017, 0.03), tee, rot=(_m.pi, 0, 0))   # lower, pointing up
+        prim('cone', (0.42, u - 0.022, 0.125 * s_), (0.02, 0.04, 0.02), tee, 'head', point=-ux)
+        prim('cone', (0.39, u + 0.012, 0.118 * s_), (0.017, 0.03, 0.017), tee, 'jaw', point=ux)
     for o in made:
         o.select_set(True)
         bpy.context.view_layer.objects.active = o; bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
@@ -293,9 +306,11 @@ def mouth(ob):
     bm = bmesh.new(); bm.from_mesh(me)
     big = [fc for fc in bm.faces if len(fc.verts) > 4]
     bmesh.ops.triangulate(bm, faces=big); bm.to_mesh(me); bm.free()
+    tag = {g.index: g.name for g in ob.vertex_groups if g.name.startswith('mouth_')}
     for v in me.vertices[n_before:]:
-        d = (v.co - co).dot(no)
-        if d < 0: below.add(v.index)   # the cavity's floor, the tongue and the lower canines are the jaw's
+        role = next((tag[g.group] for g in v.groups if g.group in tag), 'mouth_split')
+        if role == 'mouth_jaw' or (role == 'mouth_split' and (v.co - co).dot(no) < 0): below.add(v.index)
+    for gi in sorted(tag, reverse=True): ob.vertex_groups.remove(ob.vertex_groups[gi])
     log(f'rig: the mouth cut along {len(cut)} edges, its inside {len(me.vertices) - n_before} vertices, the jaw\'s side {len(below)} vertices')
     return below, set(range(n_before, len(me.vertices)))
 
@@ -309,13 +324,13 @@ def jaw_weights(ob, below, inside):
         f = (v.co - hc).dot(fx) / HB
         if v.index in below:
             w = 1.0 if v.index in inside else smooth01(MOUTH['f0'] - MOUTH['fade'], MOUTH['f0'] + 0.04, f)
-            for g in list(v.groups):
-                if g.group not in (jaw.index, head.index): ob.vertex_groups[g.group].remove([v.index])
+            for gi in [g.group for g in v.groups]:
+                if gi not in (jaw.index, head.index): ob.vertex_groups[gi].remove([v.index])
             jaw.add([v.index], w, 'REPLACE'); head.add([v.index], 1 - w, 'REPLACE') if w < 1 else head.remove([v.index])
         else:
             had = next((g.weight for g in v.groups if g.group == jaw.index), 0.0)
             if v.index in inside:
-                for g in list(v.groups): ob.vertex_groups[g.group].remove([v.index])
+                for gi in [g.group for g in v.groups]: ob.vertex_groups[gi].remove([v.index])
                 head.add([v.index], 1.0, 'REPLACE')
             elif had > 0:
                 jaw.remove([v.index]); hw = next((g.weight for g in v.groups if g.group == head.index), 0.0)
@@ -324,10 +339,6 @@ def jaw_weights(ob, below, inside):
 
 # ---------------------------------------------------------------- the face's shape keys
 EYES = [(0.27, 0.08, 0.15), (0.27, 0.08, -0.15)]   # tiger.py's EYE and its mirror, before it is put on the surface
-
-
-def smooth01(a, b, x):
-    t = max(0.0, min(1.0, (x - a) / (b - a))); return t * t * (3 - 2 * t)
 
 
 def face_keys(ob):

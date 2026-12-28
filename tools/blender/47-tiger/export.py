@@ -1,14 +1,20 @@
-# 47 · the export (#609 stage 2a): the tiger as a glTF binary, and a json of what is in it. Made with Blender 5.3.1:
-#   blender --background --factory-startup --python tools/blender/47-tiger/export.py    (model.py first)
+# 47 · the export (#609 stages 2a and 3): the tiger as a glTF binary, and a json of what is in it. Made with Blender
+# 5.3.1:
+#   blender --background --factory-startup --python tools/blender/47-tiger/export.py    (model.py, rig.py, actions.py first)
 #
 # Writes out/47-tiger/model/tiger.glb and tiger.json (never committed: the brief keeps the files of stages 2 and 3 on a
-# side branch, as the stills; main gets them once, with stage 4, in experiments/assets/47/). The file holds one node,
-# `tiger` (model.py's light copy, in the tiger's units, y up as glTF wants: x ahead, its paws on y = 0), one material
-# `tiger` (base colour and emission from the colour map, the emission at 0.78, roughness 0.75, the normal map), two
-# JPEG textures, tangents (so three reads the normal map in the space Blender baked it in). No rig, no shape keys and
-# no animation yet (stage 3). No compression add-on (Draco, KTX): each would need a decoder vendored.
-# tiger.json: the scripts' hashes, Blender's version, the file's size and counts, its node, material, textures and
-# where the bytes go; tools/blender/47-tiger/turntable.mjs reads the same file in three.js and checks it against
+# side branch, as the stills; main gets them once, with stage 4, in experiments/assets/47/). The file holds the mesh
+# `tiger` (model.py's light copy, cut for the mouth by rig.py, in the tiger's units, y up as glTF wants: x ahead, its
+# paws on y = 0) skinned to `tiger_rig`'s 30 deforming bones (no controls), its five face keys, and actions.py's nine
+# actions, one animation each, sampled at 24 frames a beat (1 s a beat in the file). Four materials: `tiger` (base
+# colour and emission from the colour map, the emission at 0.78, roughness 0.75, the normal map) and the mouth's
+# flat `tiger_cavity`, `tiger_tongue`, `tiger_teeth`, all single-sided; two JPEG textures, tangents (so three reads the
+# normal map in the space Blender baked it in). After Blender's exporter, own_channels() keeps in each animation only
+# its own bones (and the face keys' weights only where the action has them), sets each channel's first sample to its
+# last, checks that an action that is not a loop ends at rest, and packs the binary again (the sparse shape keys'
+# views kept). No compression add-on (Draco, KTX): each would need a decoder vendored.
+# tiger.json: the scripts' hashes, Blender's version, the file's size and counts, its nodes, materials, textures,
+# actions (beats, loop, proposal, bones) and where the bytes go; tools/blender/47-tiger/turntable.mjs reads the same file in three.js and checks it against
 # this, and the budget (the brief's Budgets, as proposed on #609). Blender's output is not promised byte-identical
 # between versions: nothing hashes the .glb.
 import bpy, hashlib, json, os, struct, sys
@@ -206,6 +212,15 @@ def run():
         meta['actions'] = {n: {'beats': b, 'loop': lp, 'proposal': n in actions.PROPOSALS, 'bones': own or 'all'}
                            for n, (b, lp, fn, own) in actions.ACTIONS.items()}
         meta['fpb'] = actions.FPB
+        # the head's frame in the file's own coordinates (the mesh's, y up), so a check can read the mouth's parts in
+        # it: f ahead, u up, s to the near side, unit vectors; a point's (f, u, s) is (p - origin) . axis / HB; the lips'
+        # plane is u = lips (paws.mjs's mouth check, review 1 of #683)
+        import rig as R_
+        to_head, hc, fx, ux, sx = R_.head_axes()
+        inv = ob.matrix_world.inverted(); rot = inv.to_3x3()
+        gl = lambda v: [round(v[0], 6), round(v[2], 6), round(-v[1], 6)]
+        meta['mouth'] = {'origin': gl(inv @ hc), 'f': gl((rot @ fx).normalized()), 'u': gl((rot @ ux).normalized()),
+                         's': gl((rot @ sx).normalized()), 'HB': R_.HB, 'lips': R_.MOUTH['u']}
     with open(os.path.join(MODEL, 'tiger.json'), 'w') as f:
         json.dump(meta, f, indent=1, sort_keys=True)
         f.write('\n')
