@@ -201,18 +201,19 @@ else
     echo "-- failures:"
     # (node writes a long or multi-line message as a YAML block, "error: |-" and indented lines under it)
     # A file that dies (#681: out of heap, a signal, process.exit) has only "error: 'test failed'": its exitCode or
-    # signal is printed too, and node's first "# FATAL ERROR" line, which comes before the file's own test point
+    # signal is printed too (a key of the entry's own block, two spaces in: not a line of a quoted message), and node's
+    # first "# FATAL ERROR" line, which comes before the file's own test point
     FAILS=$(mktemp)
     awk 'function ind(s) { return match(s, /[^ ]/) - 1 }
          /^# FATAL ERROR/ { if (fatal == "") fatal = $0 }
          /^(not )?ok / { pend = fatal; fatal = "" }
-         /^ *not ok/ { inf = 1; key = -1; print; next }
+         /^ *not ok/ { inf = 1; key = -1; yind = ind($0) + 2; print; next }
          !inf { next }
          key >= 0 && ind($0) > key { if (++n <= 20) print; next }
          { key = -1 }
-         /^ *(exitCode|signal): / && $2 != "~" { print; if (pend != "") print pend; pend = ""; next }
+         /^ *(exitCode|signal): / && ind($0) == yind && $2 != "~" { print; if (pend != "") print pend; pend = ""; next }
          /^ *(location|error|expected|actual|operator):/ { key = ind($0); n = 0; print; next }
-         /^ *(stack:|\.\.\.$)/ { inf = 0 }' "$OUT" | sed 's/^ *//' > "$FAILS"
+         /^ *(stack:|\.\.\.$)/ { inf = 0; pend = "" }' "$OUT" | sed 's/^ *//' > "$FAILS"
     head -n 200 "$FAILS"
     # Each file that failed runs again, alone (docs/TEAMS.md "The gate must mean something", step 4). Its printed
     # lines (console.log lands as TAP comments) show here, as before. It is also the honest retry, when every failing
