@@ -740,3 +740,17 @@ test('review 4: the reason says why (its shared pass and swipe open its own s); 
   no(qa4(sneaky(true)), 'box', /the variant "sneak" sets s to "50-paint-water", not 51-liquid-face \(its shared pass and swipe open that, whatever the sweep does\)/);
   assert.deepEqual(dec(qa4({ page: 'scene', params: { s: ID }, variants: [{ name: 'same', params: { s: ID } }], sweep: { s: [ID] } })).reasons, []);
 });
+
+// #651 review 1: sizeCheck holds 12 MB per scene number, so a PR with two numbers' files has no one total to show
+test('sizes (#651): a PR with files of two numbers shows each number against its 12 MB, never one sum "of 12.00 MB"; a single scene\'s line is as before', () => {
+  const one = dec(good()).sections.sizes.lines.join('\n');
+  assert.match(one, /5\.46 MB of 12\.00 MB in 4 files; largest experiments\/assets\/51\/face\.glb 5\.44 MB of 6\.00/, one);
+  const x = good();
+  for (const [p, n] of [['experiments/assets/51/face2.glb', 5e6], ['experiments/assets/53/a.glb', 4e6], ['tools/blender/53-b.py', 4e6]]) { x.files.push({ status: 'added', path: p }); x.headTree.set(p, n); }
+  const d = dec(x);
+  assert.equal(d.ok, false); assert.equal(d.sections.files.ok, false, 'another scene\'s files: files says no');
+  assert.equal(d.sections.sizes.ok, true, 'each number within its 12 MB (18.45 MB together)');
+  const lines = d.sections.sizes.lines.join('\n');
+  assert.match(lines, /scene 51 10\.46 MB, scene 53 8\.00 MB \(each of 12\.00 MB\) in 7 files/, lines);
+  assert.doesNotMatch(lines, /MB of 12\.00 MB/);
+});
