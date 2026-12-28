@@ -182,17 +182,23 @@ def weights(ob, rig, below=(), inside=()):
     return unweighted
 
 
+def part_vertices(me):
+    """the mesh's loose parts: → (each part's size, {part: its vertex numbers})"""
+    part_of, parts = model.loose_parts(me)
+    verts_of = {}
+    for p in me.polygons:
+        for vi in p.vertices: verts_of.setdefault(part_of[p.index], set()).add(vi)
+    return parts, verts_of
+
+
 def rigid_parts(ob, skip=()):
     """each loose part but the body (a tuft, an eye, the nose) takes, on all its vertices, the weights of the body's
     vertex nearest its root (its vertex nearest the body), so it rides the body whole: by the nearest face, a tuft at
     the tail's tip took a hind leg's weights and stayed behind when the tail flicked (the first clip)"""
     from mathutils import kdtree
     me = ob.data
-    part_of, parts = model.loose_parts(me)
+    parts, verts_of = part_vertices(me)
     body_part = max(range(len(parts)), key=lambda i: parts[i])
-    verts_of = {}
-    for p in me.polygons:
-        for vi in p.vertices: verts_of.setdefault(part_of[p.index], set()).add(vi)
     body = sorted(verts_of[body_part])
     kd = kdtree.KDTree(len(body))
     for vi in body: kd.insert(me.vertices[vi].co, vi)
@@ -341,22 +347,21 @@ def jaw_weights(ob, below, inside):
 EYES = [(0.27, 0.08, 0.15), (0.27, 0.08, -0.15)]   # tiger.py's EYE and its mirror, before it is put on the surface
 
 
-def face_keys(ob):
-    """the brief's five face keys, from rules on the rest head (head frame: f ahead, u up, s near)"""
+def face_keys(ob, inside=(), below=()):
+    """the brief's five face keys, from rules on the rest head (head frame: f ahead, u up, s near). The mouth's
+    parts (`inside`: the cavity, the tongue, the canines) move only with the head and the jaw, never by a key; the
+    jaw's side of the lips (`below`) is left out of `snarl`, which lifts the upper lip (review 2 of #683: snarl
+    stretched the canines and lifted the tongue and the lower lip)"""
     me = ob.data
     if me.shape_keys is None: ob.shape_key_add(name='Basis', from_mix=False)
-    to_head, _ = body.head_frame(rest_pose(), 0.0)
-    hc = to_head(0, 0, 0); fx, ux, sx = to_head(1, 0, 0) - hc, to_head(0, 1, 0) - hc, to_head(0, 0, 1) - hc
-    fx, ux, sx = fx / HB, ux / HB, sx / HB      # unit axes (to_head scales by HEAD_BIG)
+    to_head, hc, fx, ux, sx = head_axes()
+    inside, below = set(inside), set(below)
 
     def local(v):
         d = v - hc; return d.dot(fx) / HB, d.dot(ux) / HB, d.dot(sx) / HB
 
     # the eyeballs: the loose parts whose centre is nearest each eye's place
-    part_of, parts = model.loose_parts(me)
-    verts_of = {}
-    for p in me.polygons:
-        for vi in p.vertices: verts_of.setdefault(part_of[p.index], set()).add(vi)
+    parts, verts_of = part_vertices(me)
     eye_parts = []
     for e in EYES:
         want = to_head(*e)
@@ -365,9 +370,10 @@ def face_keys(ob):
         eye_parts.append(best)
     rest = [v.co.copy() for v in me.vertices]
 
-    def key(name, move):
+    def key(name, move, keep=frozenset()):
         kb = ob.shape_key_add(name=name, from_mix=False)
-        for i, c in enumerate(rest): kb.data[i].co = c + move(i, c)
+        still = inside | keep
+        for i, c in enumerate(rest): kb.data[i].co = c if i in still else c + move(i, c)
         return kb
 
     def eye_move(depth):
@@ -390,7 +396,7 @@ def face_keys(ob):
         # lifted (up), drawn back towards the cheeks at the corners (|s| large), wrinkled: a little ripple along f
         return (ux * 0.035 + fx * (-0.02 * smooth01(0.1, 0.25, abs(s))) + ux * 0.008 * math.sin(f * 60)) * w * HB
 
-    key('snarl', snarl)
+    key('snarl', snarl, keep=below)
     ears = [head_point(-0.18, 0.28, 0.24), head_point(-0.18, 0.28, -0.24)]
 
     def ears_back(i, c):
@@ -410,7 +416,7 @@ def face_keys(ob):
         w = smooth01(0.35, 0.55, f) * smooth01(-0.15, 0.0, u)
         return (ux * 0.025 + fx * 0.006) * w * HB
 
-    key('sniff', sniff)
+    key('sniff', sniff, keep=below)   # the nose's: below the lips it would move the jaw's side
     for kb in me.shape_keys.key_blocks: kb.value = 0.0
     log(f'rig: face keys {[k.name for k in me.shape_keys.key_blocks[1:]]}, eyes parts {[parts[i] for i in eye_parts]} vertices')
 
@@ -437,7 +443,7 @@ def run():
     for md in [m for m in ob.modifiers if m.type == 'ARMATURE']: ob.modifiers.remove(md)
     md = ob.modifiers.new('rig', 'ARMATURE'); md.object = rig
     ob.parent = rig; ob.matrix_parent_inverse.identity()
-    face_keys(ob)
+    face_keys(ob, inside, below)
     n = sum(1 for b in rig.data.bones if b.use_deform)
     log(f'rig: {n} deforming bones, {len(rig.data.bones) - n} controls')
 
