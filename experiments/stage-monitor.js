@@ -46,6 +46,13 @@
 //   MonitorLib.parseFps(search) -> 15 | 30 | null (null: automatic)
 //   MonitorLib.createRate({ fixed, high, low, slowMs, window, share, run }) -> { push(intervalMs, skip) -> fps, fps,
 //     reason, seen }: the rate choice from the stage's frame intervals
+// Gestures (controls brief, stage 4; #514): a press on slot A's or B's picture is a gesture for the scene in that slot.
+//   MonitorLib.pointOn(rect, clientX, clientY) -> { x, y } 0..1 across the picture, (0, 0) top left, clipped to it
+//   MonitorLib.gestureInbox(canvas) -> the scene window's window.__gestures ({ names, name, label, event }) | null: the
+//     scene host makes it only for a scene that declares GESTURES
+//   MonitorLib.createDrag({ id }) -> { down(inbox, p), move(p), up(p), cancel(), active, sent }: a drag sends start,
+//     moves and end to the inbox found at the press, and nothing after that inbox is gone from its window (a slot
+//     switch: that host ends the stroke itself); cancel() ends it at the last point (blur, a hidden window, a lost pointer)
 // Plain ASCII only (#205).
 (function (root) {
   'use strict';
@@ -180,8 +187,39 @@
     return api;
   }
 
+  const clip01 = v => (v > 0 ? (v < 1 ? v : 1) : 0);
+  function pointOn(rect, cx, cy) {
+    const w = rect && rect.width > 0 ? rect.width : 1, h = rect && rect.height > 0 ? rect.height : 1;
+    const x = (cx - (rect ? rect.left : 0)) / w, y = (cy - (rect ? rect.top : 0)) / h;
+    return { x: Number.isFinite(x) ? clip01(x) : 0, y: Number.isFinite(y) ? clip01(y) : 0 };
+  }
+  function gestureInbox(c) {
+    try { const w = sceneWindow(c), g = w && w.__gestures; return g && typeof g.event === 'function' ? g : null; } catch (e) { return null; }
+  }
+  function createDrag(o) {
+    const id = (o && o.id) || 'mouse';
+    let inbox = null, last = null, sent = 0;
+    const send = (phase, p) => {
+      if (!inbox) return false;
+      let ok = false;
+      try { ok = inbox.event({ phase, id, x: p.x, y: p.y }) !== false; } catch (e) { ok = false; }
+      if (ok) sent++;
+      else if (phase !== 'start') inbox = null;   // the scene went (or refused): its host ends the stroke, so stop here
+      return ok;
+    };
+    return {
+      down(box, p) { if (inbox) this.cancel(); inbox = box || null; last = p; if (!send('start', p)) inbox = null; return !!inbox; },
+      move(p) { if (!inbox) return false; last = p; return send('move', p); },
+      up(p) { if (!inbox) return false; last = p || last; const ok = send('end', last); inbox = null; return ok; },
+      cancel() { if (!inbox) return false; const ok = send('end', last); inbox = null; return ok; },
+      get active() { return !!inbox; },
+      get sent() { return sent; },
+    };
+  }
+
   const api = { FPS_HIGH, FPS_LOW, SLOW_MS, WINDOW, SLOW_SHARE, SLOW_RUN, GAP_MS, LIVE_MIN, LAYERS, REARM_MS,
-    findStage, slotOf, findCanvas, slotState, sceneControls, controlRows, buttonRows, NOT_HOSTED, level, isLive, label, mixBlend, due, sceneWindow, createPicture, parseFps, createRate };
+    findStage, slotOf, findCanvas, slotState, sceneControls, controlRows, buttonRows, NOT_HOSTED, level, isLive, label, mixBlend, due, sceneWindow, createPicture, parseFps, createRate,
+    pointOn, gestureInbox, createDrag };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.MonitorLib = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

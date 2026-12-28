@@ -31,8 +31,8 @@ before the user merges it, except one that changes only `.md` files
 the box's tests do not read ("A docs-only pull request" there).
 
 Current work (27 Dec): the tiger's jungle in 47 (#609) and the falling
-leaves in 52, with the mouse gesture 52 needs (#514). On trial for
-these two: work in stretches, with one decision page for the user
+leaves in 52, with the mouse gesture 52 needs (#514). All work runs in
+stretches, with one decision page for the user
 (`docs/WORK_STRETCH.md`). The open list is the repo's issues (labels
 `next`, `needs-user`, `rig-check`, `leftover`, `later`); an issue
 names its brief.

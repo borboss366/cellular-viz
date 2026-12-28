@@ -6,9 +6,9 @@ for them. They do a lot of stuff - then generate me a page with all
 questions, feedbacks and stuff. I fill it and they continue. Also
 track all of the leftover issues, so nothing is half baked."
 
-**Status: on trial for one stretch, the open work on 47 and 52.** Work
-outside that stretch runs as before. After it, the user says whether
-this stays, and what changes.
+**Status: for all the head's work.** Tried on 27 Dec on the open work
+on 47 and 52 (the first page is #662). Work that runs beside the stretch
+follows it too: its questions go on the same page.
 
 ## The cycle
 
@@ -51,6 +51,12 @@ Sort it into one of three:
 
 - **Before you ask:** look for the answer in the rules, the brief and
   the scene's page. If he answered it once, it is not a question.
+- **If he could not see, hear or feel the difference, it is not a
+  question either** (two ways to write the same function, say). Take
+  your pick and name it in the report.
+- **"Not in this stretch" is a stop.** When the listed work is done
+  early, write the page. Go on past the list only on his word, and
+  quote that word in the pull request.
 - **Never assumed, whatever the pick:** a merge, a change to a set or
   the show, a purchase, an install outside the repo folder, deleting
   something that is not in git. These wait for his word.
@@ -59,8 +65,8 @@ Sort it into one of three:
 - Work built on an assumption goes in its own commits or its own
   branch, so that another answer redoes that piece only.
 - The stops in `docs/AGENT_MAC_BUILDERS.md` still hold: a second fix
-  that patches the first, three failures with the same cause, the third
-  review's findings. Stopping means that item stops. Its question goes
+  that patches the first, three failures with the same cause, a review
+  finding that would change a look or goes against a ruling. Stopping means that item stops. Its question goes
   on the page and the head takes the next item.
 
 ## The decision page
@@ -78,6 +84,9 @@ its boxes can be ticked there.
 - The repo is public: no track, artist or people's names, as everywhere.
 - **The head writes the page once.** After that only the user edits it,
   so that no tick is lost. A correction goes in a comment.
+- An answer he gives somewhere else (in the terminal, in a chat) goes
+  on the page the same hour, as a comment with his words, so that the
+  page always shows what is still open.
 - **No session ever ticks a box.** Sessions post under the user's
   account, so a session's comment carries its signature line, and an
   answer is a tick or an unsigned comment from the user's account.
@@ -120,7 +129,7 @@ Questions of a kind that came up more than once. Your answer becomes a rule.
 
 ## 5. Leftovers (<N> open), oldest first
 No tick: it stays parked.
-- <issue>: <what is unfinished, and what it costs to leave it>
+- <issue>: <what is unfinished, and what it costs to leave it>. My pick: <do, drop or keep, and why>
   - [ ] do it next
   - [ ] drop it
 ```
@@ -153,4 +162,8 @@ report. An idea for something new is not one: that is `later`, as today.
   scene share one issue.
 - **The cap: no new scene starts while more than ten are open.** The
   head says so and proposes which to do or drop.
-- The user gives the verdict on the page: do, drop or keep parked.
+- **A small one that changes nothing he can see** (a check, a tool, a
+  test that failed once) needs no verdict: the head does it at the
+  start of the next stretch.
+- The user gives the verdict on the rest, on the page: do, drop or keep
+  parked.
