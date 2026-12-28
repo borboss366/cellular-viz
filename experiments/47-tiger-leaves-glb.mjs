@@ -318,7 +318,7 @@ export function makeJungle({ renderer, scene, leaves, base = ASSETS_47, guard = 
   const leafBuf = new Float32Array(5 * N);
   let ready = false, live = false, J = null, moon = null, tiger = null, owl = null, vines = null, vineInfo = null, mixer = null, acts = {}, ims = [], sheets = {};
   const gustLag = new Float32Array(N), gustTip = new Float32Array(N), keysOut = [0, 0, 0, 0];
-  const life = { rainHigh: false, shakePending: false, shakeAt: null, growlAt: null, crossB0: null, lastBar: null, ear: null, tail: null, breathed: false, breaths: 0 };
+  const life = { rainHigh: false, shakePending: false, shakeAt: null, growlAt: null, crossB0: null, lastBar: null, ear: null, tail: null, breathed: false, breaths: 0, sprayed: false, sprays: 0 };
   const _m = new Matrix4(), _keys = { morphTargetInfluences: [0, 0, 0, 0] }, twists = leaves.map(l => leafTwist(l));
   const setShadow = on => { renderer.shadowMap.enabled = on; if (moon) moon.castShadow = on; };
 
@@ -368,12 +368,14 @@ export function makeJungle({ renderer, scene, leaves, base = ASSETS_47, guard = 
       // a big one (the backdrop, the mist): its storage first, then its rows in strips straight from the bitmap (three's
       // copyTextureToTexture with a source region), then the bitmap closed
       const d = stripTarget(tex); made.texs.push(d); pics[k] = d;
-      let ok = await slot(`allocate ${file}`, () => renderer.initTexture(d));
-      for (let y = 0; ok && y < tex.image.height; y += STRIP_ROWS) {
-        const h = Math.min(STRIP_ROWS, tex.image.height - y);
-        ok = await slot(`upload ${file} rows ${y}-${y + h}`, () => { d.mipmapsAutoUpdate = y + h >= tex.image.height; renderer.copyTextureToTexture(tex, d, new Box2(new Vector2(0, y), new Vector2(tex.image.width, y + h)), new Vector2(0, y)); });
-      }
-      closePicture(tex.image); tex.dispose();
+      let ok = false;
+      try {
+        ok = await slot(`allocate ${file}`, () => renderer.initTexture(d));
+        for (let y = 0; ok && y < tex.image.height; y += STRIP_ROWS) {
+          const h = Math.min(STRIP_ROWS, tex.image.height - y);
+          ok = await slot(`upload ${file} rows ${y}-${y + h}`, () => { d.mipmapsAutoUpdate = y + h >= tex.image.height; renderer.copyTextureToTexture(tex, d, new Box2(new Vector2(0, y), new Vector2(tex.image.width, y + h)), new Vector2(0, y)); });
+        }
+      } finally { closePicture(tex.image); tex.dispose(); }   // the bitmap closed on every path, a throw too (review 2 of #691)
       if (!ok) return false;
     }
     if (!await slot('backdrop card', () => {
@@ -479,7 +481,7 @@ export function makeJungle({ renderer, scene, leaves, base = ASSETS_47, guard = 
 
   function reset() {
     gustLag.fill(0); gustTip.fill(0);
-    Object.assign(life, { rainHigh: false, shakePending: false, shakeAt: null, growlAt: null, crossB0: null, lastBar: null, ear: null, tail: null, breathed: false, breaths: 0 });
+    Object.assign(life, { rainHigh: false, shakePending: false, shakeAt: null, growlAt: null, crossB0: null, lastBar: null, ear: null, tail: null, breathed: false, breaths: 0, sprayed: false, sprays: 0 });
     for (const s of Object.values(sheets)) s.cards.length = 0;
   }
 
@@ -568,7 +570,7 @@ export function makeJungle({ renderer, scene, leaves, base = ASSETS_47, guard = 
       let growlT = null, lookT = null, shakeT = null;
       if (H.k !== null && H.k !== undefined) {
         const C0 = b - H.k;
-        if (life.crossB0 !== C0) { life.crossB0 = C0; life.growlAt = null; life.shakeAt = null; life.breathed = false; }
+        if (life.crossB0 !== C0) { life.crossB0 = C0; life.growlAt = null; life.shakeAt = null; life.breathed = false; life.sprayed = false; }
         if (life.growlAt === null && headIn(H.x)) life.growlAt = Math.ceil(H.k - 1e-6);
         if (life.growlAt !== null) growlT = H.k - life.growlAt;
         lookT = H.k - H.stopK;
@@ -579,8 +581,12 @@ export function makeJungle({ renderer, scene, leaves, base = ASSETS_47, guard = 
       if (lookT !== null && lookT >= 0 && lookT <= TIGER.LOOK_BEATS) set('look', lookT, shareWeight(overlayShare(lookT, TIGER.LOOK_BEATS)));
       if (shakeT !== null && shakeT >= 0 && shakeT <= TIGER.SHAKE_BEATS) {
         set('shake_body', shakeT, shareWeight(overlayShare(shakeT, TIGER.SHAKE_BEATS)));
-        if (shakeT < 0.05 && !life.sprayed) { life.sprayed = true; sheetCard('spray', [H.x, TM.CROSS.GROUND + 1.0 * TM.CROSS.SCALE, TM.TIGER_Z.DROP + 0.4], SHEETS.spray.w, b); }
-      } else life.sprayed = false;
+        // the spray once as shake_off starts: on a live crossing, the first frame inside its window, whatever the frame rate
+        // (review 2 of #691: a 0.05-beat slot was skipped at 30 fps or on a slow frame); the held ?qaPhase=shake picture
+        // keeps its rule exactly (a spray at its first 0.05 beat, again each time it is held from there)
+        const live = H.k !== null && H.k !== undefined;
+        if (!life.sprayed && (live || shakeT < 0.05)) { life.sprayed = true; life.sprays++; sheetCard('spray', [H.x, TM.CROSS.GROUND + 1.0 * TM.CROSS.SCALE, TM.TIGER_Z.DROP + 0.4], SHEETS.spray.w, b); }
+      } else if (H.k === null || H.k === undefined) life.sprayed = false;
       if (H.go < 1) set('breathe', (b % 4 + 4) % 4, shareWeight(0.6 * (1 - H.go)));
       // the breath once, while it looks at the room (the brief's stage 3; review 1 of #691: it came twice, on the stop's
       // bar lines): half way through the look, at its mouth. A held look (qa) breathes once each time it is held
@@ -626,7 +632,7 @@ export function makeJungle({ renderer, scene, leaves, base = ASSETS_47, guard = 
   return {
     warm, update, reset, dispose, counts, stats, leafBuf, hide: () => { if (live) show(false); },
     get ready() { return ready; },
-    get info() { return { growlAt: life.growlAt, shakeAt: life.shakeAt, breaths: life.breaths, shakePending: life.shakePending, live, sheets: Object.fromEntries(Object.entries(sheets).map(([k, s]) => [k, s.cards.length])) }; },
+    get info() { return { growlAt: life.growlAt, shakeAt: life.shakeAt, breaths: life.breaths, sprays: life.sprays, shakePending: life.shakePending, live, sheets: Object.fromEntries(Object.entries(sheets).map(([k, s]) => [k, s.cards.length])) }; },
   };
 }
 

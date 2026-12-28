@@ -14,6 +14,8 @@ import { trackGL, compileGuard } from '../../../experiments/host/three-kit.js';
 import { measure } from '../../../tools/blender/47-tiger/paws.mjs';
 import { validate } from '../experiment.mjs';
 import * as TM from '../../../experiments/47-tiger-leaves-math.mjs';
+import * as S47 from '../../../experiments/47-tiger-leaves.mjs';
+import { fakeGL, quiet } from './tiger47-gl.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const ASSETS = path.join(REPO, 'experiments/assets/47');
@@ -131,48 +133,7 @@ test('47 stage 4: the box\'s file (qa/experiments/691.json) is valid, every 47 v
 });
 
 // ---------------------------------------------------------------- makeJungle on stand-in files (review 1 of #691)
-// the GL stand-in tiger47.test.mjs uses (three r187 runs on it; every object made is counted, so a leak shows)
-function fakeGL(size = [960, 540], { fbStatus = () => 36053, attrsThrow = false, neverCompiles = false, framebuffers = Infinity } = {}) {
-  const live = new Set(), calls = {};
-  const canvas = { width: size[0], height: size[1], style: {}, addEventListener() {}, removeEventListener() {} };
-  const P = { VERSION: 'WebGL 2.0 (stand-in)', SHADING_LANGUAGE_VERSION: 'WebGL GLSL ES 3.00', MAX_TEXTURE_IMAGE_UNITS: 16, MAX_VERTEX_TEXTURE_IMAGE_UNITS: 16,
-    MAX_TEXTURE_SIZE: 8192, MAX_CUBE_MAP_TEXTURE_SIZE: 8192, MAX_VERTEX_ATTRIBS: 16, MAX_VERTEX_UNIFORM_VECTORS: 1024, MAX_VARYING_VECTORS: 30,
-    MAX_FRAGMENT_UNIFORM_VECTORS: 1024, MAX_SAMPLES: 4, MAX_COMBINED_TEXTURE_IMAGE_UNITS: 32, SCISSOR_BOX: [0, 0, ...size], VIEWPORT: [0, 0, ...size],
-    MAX_3D_TEXTURE_SIZE: 2048, MAX_ARRAY_TEXTURE_LAYERS: 2048 };
-  const ids = { FRAMEBUFFER_COMPLETE: 36053, COMPILE_STATUS: 35713, LINK_STATUS: 35714, ACTIVE_UNIFORMS: 35718, TEXTURE0: 33984 };
-  let n = 1, fbCalls = 0;
-  const gl = new Proxy({}, {
-    get(T, k) {
-      if (Object.prototype.hasOwnProperty.call(T, k)) return T[k];
-      if (typeof k !== 'string') return undefined;
-      if (k === 'canvas') return canvas;
-      if (k === 'drawingBufferWidth') return canvas.width;
-      if (k === 'drawingBufferHeight') return canvas.height;
-      if (/^[A-Z0-9_]+$/.test(k)) return (ids[k] ??= 20000 + n++);
-      if (k.startsWith('create')) return () => {
-        if (k === 'createFramebuffer' && framebuffers-- <= 0) return null;   // a framebuffer that could not be made
-        const o = { kind: k.slice(6) }; live.add(o); return o;
-      };
-      if (k.startsWith('delete')) return o => { if (o) live.delete(o); };
-      if (k === 'getParameter') return p => { const name = Object.keys(ids).find(x => ids[x] === p); return name in P ? P[name] : 0; };
-      if (k === 'getContextAttributes') return () => { if (attrsThrow) throw new Error('stand-in: no attributes'); return { alpha: false, antialias: false, depth: true, stencil: false, premultipliedAlpha: true }; };
-      if (k === 'getShaderPrecisionFormat') return () => ({ precision: 23, rangeMin: 127, rangeMax: 127 });
-      if (k === 'getSupportedExtensions') return () => ['EXT_color_buffer_float'];
-      if (k === 'getExtension') return name => (['EXT_color_buffer_float', 'OES_texture_float_linear', 'EXT_color_buffer_half_float'].includes(name) ? {}
-        : neverCompiles && name === 'KHR_parallel_shader_compile' ? { COMPLETION_STATUS_KHR: 37297 } : null);
-      if (k === 'getShaderParameter' || k === 'getProgramParameter') return (o, p) => (p === ids.ACTIVE_UNIFORMS || p === ids.ACTIVE_ATTRIBUTES ? 0 : p === 37297 ? !neverCompiles : true);
-      if (k === 'checkFramebufferStatus') return () => fbStatus(fbCalls++);
-      if (k === 'getShaderInfoLog' || k === 'getProgramInfoLog') return () => '';
-      if (k === 'getError') return () => 0;
-      if (k === 'isContextLost') return () => false;
-      if (k === 'getActiveUniform' || k === 'getActiveAttrib') return () => null;
-      return () => { calls[k] = (calls[k] || 0) + 1; };
-    },
-  });
-  return { gl, live, calls, canvas };
-}
 
-const quiet = async f => { const w = console.warn, l = console.log; console.warn = () => {}; console.log = () => {}; try { return await f(); } finally { console.warn = w; console.log = l; } };
 // one triangle a node, the names, morph targets and actions makeJungle reads
 function standIn(nodes, animations = []) {
   const f = a => Buffer.from(new Float32Array(a).buffer), parts = [f([0, 0, 0, 1, 0, 0, 0, 1, 0]), f([0, 0, 0.1, 0, 0, 0.1, 0, 0, 0.1]), f([0, 0.5, 1]), f([0, 1]), f([0, 0, 0, 1, 0, 0, 0, 1]), Buffer.from(new Uint16Array([0, 1, 2, 0]).buffer)];
@@ -270,4 +231,65 @@ test('47 stage 4: a big picture (the backdrop, the mist) goes up in strips strai
   assert.deepEqual(regions.slice(0, 2), [[0, 256, 0], [256, 512, 256]], 'each strip from the same rows of the bitmap');
   assert.equal(closed, 5, 'every bitmap closed once uploaded'); assert.ok(made.every(t => t.colorSpace === SRGBColorSpace));
   S.j.dispose(); assert.equal(empty(S), 0, 'every GL object freed');
+});
+
+// ---------------------------------------------------------------- review 2 of #691
+test('47 stage 4: a big picture whose upload throws still has its bitmap closed (the allocate or a strip; review 2 of #691)', async () => {
+  for (const where of ['allocate', 'strip']) {
+    let closed = 0, opened = 0;
+    const big = async () => { opened++; const t = new Texture({ width: 2048, height: 1152, close: () => { closed++; } }); t.flipY = false; return t; };
+    const S = jungleStage(big);
+    if (where === 'allocate') { const init = S.renderer.initTexture.bind(S.renderer); S.renderer.initTexture = t => { if (t.userData && t.userData.strippedFrom) throw new Error('stand-in: allocate failed'); return init(t); }; }
+    else S.renderer.copyTextureToTexture = () => { throw new Error('stand-in: strip failed'); };
+    await assert.rejects(quiet(() => S.j.warm(S.warmArgs)), /stand-in/);
+    assert.equal(opened, 1, `${where}: the first big picture failed`); assert.equal(closed, 1, `${where}: its bitmap closed`);
+    assert.equal(S.scene.children.length, 0, `${where}: nothing left in the scene`);
+    S.j.dispose(); assert.equal(empty(S), 0, `${where}: every GL object freed`);
+  }
+});
+
+test('47 stage 4: the first frame shown compiles nothing and uploads no new texture (the brief\'s Budgets; review 2 of #691)', async () => {
+  const S = jungleStage();
+  assert.equal(await quiet(() => S.j.warm(S.warmArgs)), true);
+  const before = { compile: S.calls.compileShader || 0, storage: S.calls.texStorage2D || 0, image: S.calls.texImage2D || 0, live: S.live.size };
+  frame(S, 0, { x: TM.CROSS.X0 + 2, ph: 0, go: 1, turn: 0, k: 0, stopK: 12, look: null });
+  S.renderer.render(S.scene, S.camera);
+  assert.deepEqual({ compile: S.calls.compileShader || 0, storage: S.calls.texStorage2D || 0, image: S.calls.texImage2D || 0, live: S.live.size }, before,
+    'no shader compiled, no texture allocated, no GL object made on the first frame shown');
+  S.j.dispose(); assert.equal(empty(S), 0);
+});
+
+test('47 stage 4: the spray comes once as shake_off starts on a live crossing, at 30 fps too, and reset or a new crossing clears it; the held picture keeps its rule (review 2 of #691)', async () => {
+  const S = jungleStage();
+  assert.equal(await quiet(() => S.j.warm(S.warmArgs)), true);
+  const stopK = 12, X0 = TM.CROSS.X0;
+  const cross = (b0, fps) => { for (let f = 0; f <= 24 * fps / 2; f++) {
+    // the frames 0.055 beat off the beat grid: the first one inside shake_off's window is past the old 0.05-beat slot
+    const k = f / fps * 2 + 0.055, go = k >= stopK && k < stopK + 4 ? 0 : 1, x = X0 + Math.min(k, stopK) * 0.35 + Math.max(0, k - stopK - 4) * 0.35;
+    frame(S, b0 + k, { x, ph: k / 4, go, turn: 0, k, stopK, look: null }, { rain: k < 4 ? 0.5 : 0 });
+  } };
+  cross(0, 30);
+  assert.ok(S.j.info.shakeAt !== null, 'shake_off at the stop after the rain stopped'); assert.equal(S.j.info.sprays, 1, 'one spray at 30 fps');
+  cross(100, 30); assert.equal(S.j.info.sprays, 2, 'a new crossing sprays again');
+  S.j.reset(); assert.equal(S.j.info.sprays, 0);
+  // the held ?qaPhase=shake: as before, a spray at its first 0.05 beat, again each time it is held from there
+  const held = sh => frame(S, 300, { x: 0, ph: 0, go: 0, turn: 0, k: null, stopK, look: null }, { shake: sh });
+  held(0); held(0.5); assert.equal(S.j.info.sprays, 1); held(3); held(0.02); assert.equal(S.j.info.sprays, 2);
+  S.j.dispose(); assert.equal(empty(S), 0);
+});
+
+test('47 stage 4: ?jungle=glb whose files cannot load falls back to the code-built jungle (stand-in), drawing on, and dispose frees all (review 2 of #691)', async () => {
+  const F = fakeGL([960, 540]), sc = S47.createScene();
+  const step = (n, ctl) => { for (let f = 0; f < n; f++) { const b = (sc._f = (sc._f || 0) + 1) / 30;
+    sc.frame({ t: b / 2, beats: b, bpb: 4, bpm: 120, now: b * 500, kicks: [], hats: [], beatWeight: 1, energy: { kick: 0, level: 0, bands: {} },
+      controls: { beatGain: 1, density: 0.5, wind: 0.5, rain: 0.5, eyes: 0.5, tiger: 0.5, ...ctl } }); } };
+  await quiet(async () => {
+    sc.init(F.gl, { width: 960, height: 540, seed: 1 });
+    for (let i = 0; i < 200 && !(sc.qa.view && sc.qa.view.jungle && sc.qa.view.jungle.state !== 'loading'); i++) { step(1, { qa: { jungle: 'glb' } }); await new Promise(r => setTimeout(r, 10)); }
+  });
+  const j = sc.qa.view.jungle;
+  assert.equal(j.state, 'stand-in', 'node cannot fetch the files: the stand-in'); assert.ok(j.error, 'its error kept');
+  assert.doesNotThrow(() => step(30, { qa: { jungle: 'glb' } }), 'the code-built jungle draws on');
+  assert.ok(sc.qa.compiled);
+  sc.dispose(); assert.equal(sc.qa.glLive, 0, 'every GL object freed');
 });
