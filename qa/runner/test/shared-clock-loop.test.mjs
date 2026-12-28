@@ -19,12 +19,13 @@ exports.chromium = { launch: () => { note('launch'); return new Promise(r => set
 
 test('shared-clock-loop: a signal during the launch closes the launched browser and removes the temp folder (#690 round 3)', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'loop-test-'));
+  let child = null;
   try {
     const pw = path.join(dir, 'pw'), tmp = path.join(dir, 'tmp'), log = path.join(dir, 'log');
     fs.mkdirSync(path.join(pw, 'node_modules/playwright'), { recursive: true }); fs.mkdirSync(tmp);
     fs.writeFileSync(path.join(pw, 'node_modules/playwright/index.js'), STUB);
     fs.writeFileSync(log, '');
-    const child = spawn(process.execPath, [path.join(ROOT, 'tools/shared-clock-loop.mjs'), '1'],
+    child = spawn(process.execPath, [path.join(ROOT, 'tools/shared-clock-loop.mjs'), '1'],
       { cwd: ROOT, env: { ...process.env, PLAYWRIGHT_FROM: pw, STUB_LOG: log, TMPDIR: tmp }, stdio: ['ignore', 'ignore', 'pipe'] });
     let err = ''; child.stderr.on('data', d => { err += d; });
     const exited = new Promise(r => child.on('exit', (code, signal) => r({ code, signal })));
@@ -40,5 +41,9 @@ test('shared-clock-loop: a signal during the launch closes the launched browser 
     assert.deepEqual(lines().slice(0, 2), ['launch', 'launched']);
     assert.ok(lines().includes('close'), `the launched browser was closed before the exit: ${lines()}`);
     assert.deepEqual(fs.readdirSync(tmp).filter(f => f.startsWith('shared-loop-')), [], 'the temp folder is gone');
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally {
+    // an assertion that fails before the signal leaves the tool waiting on the stub's newContext: it is stopped here
+    if (child && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
