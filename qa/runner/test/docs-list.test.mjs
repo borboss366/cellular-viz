@@ -56,6 +56,7 @@ export const MANIFEST = {
   'daily.test.mjs': 'sample text: a check.md report path in a sample build',
   'dive16-smoke.test.mjs': 'sample text: TEAMS.md named in a comment',
   'docs-check.test.mjs': 'sample text: made-up rule pages in a temp repo',
+  'fixtures/docs-check-main-f8b182ce.mjs': 'sample text: a frozen copy of main\'s docs-check, run on made-up pages',
   'docs-list.test.mjs': ['docs/TEAMS.md'],
   'events.test.mjs': 'sample text: a check.md report path in a sample build',
   'exp-view.test.mjs': 'sample text: check.md and report.md names in a sample run listing',

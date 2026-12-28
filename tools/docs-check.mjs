@@ -10,8 +10,13 @@
 // of some file in git. A part like <scene>, *, {a,b}, NN or ... is a placeholder: then the folder before it must
 // be in git.
 // Simple Markdown is read (emphasis, strike-through, <…> and {…} around a path, :line and #anchor after it).
-// Exotic Markdown is not: a path split by a link, nested code spans, HTML tags, or emphasis inside a path. Write a
-// path plainly in backticks and it is checked.
+// A prefix pattern (#671): a path whose last part ends in one * with no extension and no placeholder before it
+// (qa/runner/x*, written without a leading *) passes when some file in git starts with it (qa/runner/x), where it
+// used to be checked as the path qa/runner/x. Every other * is emphasis, taken off as before.
+// Exotic Markdown is not read, so not checked (#671; the test pins what the tool does on each): a path in an HTML
+// tag (<code>qa/x.md</code>, <kbd>…</kbd>; nested code spans), **bold** inside a path part (qa/**x**.md: read as a
+// placeholder, only qa/ is checked), an unclosed trailing underscore (x.md_: not read as a name), and a path split
+// by a link. Write a path plainly in backticks and it is checked.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -68,7 +73,16 @@ export function unwrap(word) {
   return p;
 }
 
-/** One page's text -> [{ line, path, bare? }]: every word that may be a repo path (see the top of this file). */
+/** A word as written and its path (unwrap's) -> is it a prefix pattern (qa/runner/x*, #671)? One * at its end,
+ *  none at its start, nothing else taken off, and a last part with no extension and no placeholder. */
+function prefixPattern(word, p) {
+  const w = word.replace(/[.,;)\]'"!?]+$/, '');
+  if (/^\*/.test(w) || !/[^*/]\*$/.test(w) || w.slice(0, -1) !== p || !p.includes('/')) return false;
+  const last = p.slice(p.lastIndexOf('/') + 1);
+  return !EXT.test(last) && !PLACEHOLDER_PART.test(last);
+}
+
+/** One page's text -> [{ line, path, bare?, prefix? }]: every word that may be a repo path (see the top of this file). */
 export function pathsIn(text, tops) {
   const out = [];
   // A word may start with ./ and holds path characters, placeholders and markdown; never one that follows a
@@ -84,7 +98,7 @@ export function pathsIn(text, tops) {
       if (p.includes('/')) {
         const top = p.slice(0, p.indexOf('/'));
         const second = p.split('/')[1] ?? '';
-        if (tops.has(top) || EXT.test(p.replace(/\/$/, '')) || (PLACEHOLDER_PART.test(top) && tops.has(second))) out.push({ line: i + 1, path: p });
+        if (tops.has(top) || EXT.test(p.replace(/\/$/, '')) || (PLACEHOLDER_PART.test(top) && tops.has(second))) out.push({ line: i + 1, path: p, ...(prefixPattern(m[1], p) ? { prefix: true } : {}) });
       } else if (EXT.test(p)) out.push({ line: i + 1, path: p, bare: true });
     }
   });
@@ -121,13 +135,15 @@ export function check({ root, known = KNOWN, pages = RULE_PAGES }) {
     if (!fs.existsSync(abs)) { problems.push(`${page}: the page itself is missing: fix RULE_PAGES in tools/docs-check.mjs`); continue; }
     // A skill names its own files from its folder (scripts/x.sh in .claude/skills/<name>/).
     const own = page.startsWith('.claude/skills/') ? path.posix.dirname(page) + '/' : null;
-    for (const { line, path: p, bare } of pathsIn(fs.readFileSync(abs, 'utf8'), tops)) {
+    for (const { line, path: p, bare, prefix } of pathsIn(fs.readFileSync(abs, 'utf8'), tops)) {
       checked++;
       if (knownFor(p) || (own && !bare && inGit(own + p))) continue;
       const parts = p.replace(/\/$/, '').split('/'), at = parts.findIndex(x => PLACEHOLDER_PART.test(x));
       // Fail closed: a part that is neither a plain name nor a placeholder is reported, never skipped.
       const odd = parts.find(x => !CLEAN_PART.test(x) && !PLACEHOLDER_PART.test(x));
       if (odd !== undefined) { problems.push(`${page}:${line}: ${p}: cannot read this path (the part "${odd}"): write it plainly, or ${todo.replace('fix the path, or ', '')}`); continue; }
+      // qa/runner/x*: some file in git starts with qa/runner/x (#671)
+      if (prefix) { if (!tracked.some(f => f.startsWith(p) || (own && f.startsWith(own + p)))) problems.push(`${page}:${line}: ${p}*: no file in git starts with ${p}: ${todo}`); continue; }
       if (bare) { if (at < 0 && !names.has(p)) problems.push(`${page}:${line}: ${p} is the name of no file in git: ${todo}`); continue; }
       // <RUNNER_HOME>/qa/x.sh: a placeholder for a checkout, then a repo path, checked like any other.
       let q = parts;
