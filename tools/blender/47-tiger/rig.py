@@ -230,6 +230,7 @@ def flat_material(name, rgb):
     # the coat's own glow (model.py: the emission at 0.78 of its colour), so the inside reads under the moon as the coat does
     bs.inputs['Emission Color'].default_value = (*rgb, 1); bs.inputs['Emission Strength'].default_value = 0.78
     out = nt.nodes.new('ShaderNodeOutputMaterial'); nt.links.new(bs.outputs[0], out.inputs['Surface'])
+    m.use_backface_culling = True   # single-sided in the file (the webgl-scene skill, 1a): closed shapes, seen from outside
     return m
 
 

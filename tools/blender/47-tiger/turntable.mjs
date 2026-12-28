@@ -146,7 +146,7 @@ async function main() {
     if (!loads.length) throw new Error('no side was drawn');
     // the file: tiger.json beside three's own count
     const c = loads[0] && loads[0].counts;
-    console.log(`file: tiger.glb ${(J.bytes / 1048576).toFixed(2)} MB (images ${(J.byteParts.images / 1048576).toFixed(2)}, meshes ${(J.byteParts.meshes / 1048576).toFixed(2)}), ${J.triangles} triangles, ${J.vertices} vertices, ${J.bones} bones, ${J.shapeKeys.length} shape keys, textures ${J.textures.map(t => `${t.name} ${t.size.join('x')} ${(t.bytes / 1024).toFixed(0)} KB`).join(', ')}; emission ${J.emissiveFactor[0]}`);
+    console.log(`file: tiger.glb ${(J.bytes / 1048576).toFixed(2)} MB (images ${(J.byteParts.images / 1048576).toFixed(2)}, meshes ${(J.byteParts.meshes / 1048576).toFixed(2)}), ${J.triangles} triangles, ${J.vertices} vertices, ${J.bones} bones, ${J.shapeKeys.length} shape keys, textures ${J.textures.map(t => `${t.name} ${t.size.join('x')} ${(t.bytes / 1024).toFixed(0)} KB`).join(', ')}; emission ${(J.emissiveFactor || J.materialDetail.find(m => m.name === 'tiger').emissiveFactor)[0]}${J.materials.length > 1 ? `, materials ${J.materials.join(', ')}` : ''}`);
     if (c) {
       console.log(`three: ${c.triangles} triangles, ${c.vertices} vertices, ${c.meshes} mesh, ${c.materials} material, ${c.bones} bones, textures ${c.textures.map(t => `${t.name} ${t.size && t.size.join('x')}`).join(', ')}`);
       if (c.triangles !== J.triangles || c.vertices !== J.vertices || c.textures.length !== J.textures.length) { console.error('three and tiger.json disagree'); bad++; }

@@ -41,10 +41,41 @@ export function goAt(kind, beat) {
 }
 export const runBeats = kind => (kind === 'walk' ? 8 : 14);
 
+// every buffer view inside the binary and every accessor, its sparse indices and values included, inside its view:
+// what three's GLTFLoader needs to make its typed arrays (export.py's repack once dropped the sparse shape keys' views:
+// three refused the file while this reader, which reads only the animations, did not notice; 28 Dec). → the faults
+const COMP = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
+const ITEMS = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
+export function glbFaults(gj, binLength) {
+  const faults = [], views = gj.bufferViews || [];
+  views.forEach((bv, i) => { if ((bv.byteOffset || 0) + bv.byteLength > binLength) faults.push(`bufferView ${i} past the binary`); });
+  const fits = (what, vi, off, bytes) => {
+    const bv = views[vi];
+    if (!bv) faults.push(`${what}: no bufferView ${vi}`);
+    else if (off + bytes > bv.byteLength) faults.push(`${what}: ${off + bytes} bytes in a view of ${bv.byteLength}`);
+  };
+  (gj.accessors || []).forEach((a, i) => {
+    const el = COMP[a.componentType] * ITEMS[a.type];
+    if (a.bufferView !== undefined) {
+      const stride = views[a.bufferView] && views[a.bufferView].byteStride || el;
+      fits(`accessor ${i}`, a.bufferView, a.byteOffset || 0, a.count ? (a.count - 1) * stride + el : 0);
+    }
+    if (a.sparse) {
+      const { count, indices, values } = a.sparse;
+      fits(`accessor ${i} sparse indices`, indices.bufferView, indices.byteOffset || 0, count * COMP[indices.componentType]);
+      fits(`accessor ${i} sparse values`, values.bufferView, values.byteOffset || 0, count * el);
+    }
+  });
+  (gj.images || []).forEach((im, i) => { if (im.bufferView !== undefined && !views[im.bufferView]) faults.push(`image ${i}: no bufferView`); });
+  return faults;
+}
+
 export function readGlb(file) {
   const data = fs.readFileSync(file);
   const jlen = data.readUInt32LE(12), gj = JSON.parse(data.subarray(20, 20 + jlen).toString());
   const blen = data.readUInt32LE(20 + jlen), bin = data.subarray(28 + jlen, 28 + jlen + blen);
+  const faults = glbFaults(gj, blen);
+  if (faults.length) throw new Error(`${file}: ${faults.slice(0, 3).join('; ')}${faults.length > 3 ? ` and ${faults.length - 3} more` : ''}`);
   const acc = i => {
     const a = gj.accessors[i], bv = gj.bufferViews[a.bufferView];
     if (a.componentType !== 5126) throw new Error(`accessor ${i}: not float`);

@@ -105,7 +105,9 @@ def own_channels(glb):
     for an in gj.get('animations', []):
         loop = actions.ACTIONS[an['name']][1]
         for ch in an['channels']:
-            sm = an['samplers'][ch['sampler']]; a = gj['accessors'][sm['output']]; bv = gj['bufferViews'][a['bufferView']]
+            sm = an['samplers'][ch['sampler']]; a = gj['accessors'][sm['output']]
+            if 'sparse' in a: raise RuntimeError(f"{an['name']}: a sparse animation output; the first sample cannot be set in place")
+            bv = gj['bufferViews'][a['bufferView']]
             off = bv.get('byteOffset', 0) + a.get('byteOffset', 0)
             total = a['count'] * {'SCALAR': 1, 'VEC3': 3, 'VEC4': 4}[a['type']]
             path = ch['target']['path']
@@ -132,7 +134,11 @@ def own_channels(glb):
         for sm in an['samplers']: used_acc.update((sm['input'], sm['output']))
     acc_map = {o: i for i, o in enumerate(sorted(used_acc))}
     gj['accessors'] = [gj['accessors'][o] for o in sorted(used_acc)]
-    used_bv = {a['bufferView'] for a in gj['accessors'] if 'bufferView' in a} | {im['bufferView'] for im in gj.get('images', [])}
+    # the shape keys are sparse accessors: their indices and values are buffer views too (left out, three could not read
+    # the file: turntable.mjs found it, 28 Dec)
+    sparse = [a['sparse'] for a in gj['accessors'] if 'sparse' in a]
+    used_bv = ({a['bufferView'] for a in gj['accessors'] if 'bufferView' in a} | {im['bufferView'] for im in gj.get('images', [])}
+               | {sp[k]['bufferView'] for sp in sparse for k in ('indices', 'values')})
     bv_map, out = {}, bytearray()
     for o in sorted(used_bv):
         bv = gj['bufferViews'][o]; start = bv.get('byteOffset', 0)
@@ -142,6 +148,8 @@ def own_channels(glb):
     gj['bufferViews'] = [gj['bufferViews'][o] for o in sorted(used_bv)]
     for a in gj['accessors']:
         if 'bufferView' in a: a['bufferView'] = bv_map[a['bufferView']]
+    for sp in sparse:
+        for k in ('indices', 'values'): sp[k]['bufferView'] = bv_map[sp[k]['bufferView']]
     for im in gj.get('images', []): im['bufferView'] = bv_map[im['bufferView']]
     for m in gj['meshes']:
         for p in m['primitives']:

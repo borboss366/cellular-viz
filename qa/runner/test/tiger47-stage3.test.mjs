@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GAIT, LEGS, pawOf, gaitCreate, gaitStep } from '../../../experiments/47-tiger-leaves-math.mjs';
-import { RUNS, FPS, TOL, PAW_LEN, goAt, runBeats, measure, readGlb } from '../../../tools/blender/47-tiger/paws.mjs';
+import { RUNS, FPS, TOL, PAW_LEN, goAt, runBeats, measure, readGlb, glbFaults } from '../../../tools/blender/47-tiger/paws.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const P = JSON.parse(fs.readFileSync(path.join(REPO, 'tools/blender/47-tiger/paws.json'), 'utf8'));
@@ -104,4 +104,21 @@ test('47 tiger stage 3: paws.mjs on the file here gives paws.json (skipped when 
   const G = readGlb(GLB);
   if (G.sha256 !== P.file.sha256) return t.skip(`tiger.glb here is another build (${G.sha256.slice(0, 12)})`);
   assert.deepEqual(JSON.parse(JSON.stringify(measure(GLB))), P);
+});
+
+test('47 tiger stage 3: the file\'s accessors, sparse shape keys included, fit their views, as three\'s loader needs', () => {
+  // a small file the shape of tiger.glb's: a dense accessor, a sparse one (a shape key), a buffer view each
+  const ok = () => ({
+    bufferViews: [{ byteOffset: 0, byteLength: 120 }, { byteOffset: 120, byteLength: 8 }, { byteOffset: 128, byteLength: 24 }],
+    accessors: [{ bufferView: 0, componentType: 5126, type: 'VEC3', count: 10 },
+      { componentType: 5126, type: 'VEC3', count: 10, sparse: { count: 2, indices: { bufferView: 1, componentType: 5125 }, values: { bufferView: 2 } } }],
+  });
+  assert.deepEqual(glbFaults(ok(), 152), []);
+  // the repack's old fault: the sparse views dropped, the views renumbered under them (three: "Invalid typed array length")
+  const dropped = ok(); dropped.bufferViews = [dropped.bufferViews[0], dropped.bufferViews[2]];
+  assert.deepEqual(glbFaults(dropped, 152), ['accessor 1 sparse values: no bufferView 2']);
+  const short = ok(); short.accessors[0].count = 11;
+  assert.deepEqual(glbFaults(short, 152), ['accessor 0: 132 bytes in a view of 120']);
+  assert.deepEqual(glbFaults(ok(), 140), ['bufferView 2 past the binary']);
+  if (fs.existsSync(GLB)) assert.doesNotThrow(() => readGlb(GLB), 'the file here: readGlb runs glbFaults');
 });
