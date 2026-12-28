@@ -268,6 +268,19 @@ export const KIND_NAMES = ['banana', 'fan', 'monstera', 'sword', 'fern', 'round'
 const lin = hex => { const c = new Color(hex); return [c.r, c.g, c.b]; };
 const PAL = { g1: lin('#1d5236'), g2: lin('#2f7a4a'), r0: lin('#8a3b1e'), r1: lin('#5a2412') };
 
+// The russet leaf on a sheet with no russet copy (the user's pick on #691, option b: leaves.json's sheet.russetDv 0).
+// The sheet is the paint baked green at tone 0.5, so a russet leaf's texel is drawn as the russet base at tone 0.5
+// (what the copy was baked with) times the texel's luminance over the green base's it was baked from: the veins, the
+// spots, the dry edges and the moon side stay as light and dark, in russet. leafGain then takes it to the leaf's tone
+// and light, as it did over the copy. The green base is leaves.py's: the two greens at 0.5, a fern's its own (g2 x 1.15).
+const LUMA = [0.2126, 0.7152, 0.0722], luma = c => c[0] * LUMA[0] + c[1] * LUMA[1] + c[2] * LUMA[2];
+export const RUSSET_TINT = [0, 1, 2].map(i => (PAL.r1[i] + PAL.r0[i]) / 2);
+/** the green base's luminance a russet leaf's texels were baked from (0 for a green leaf: no tint) */
+export function russetRef(leaf) {
+  if (!leaf.russet) return 0;
+  return leaf.kind === TM.KIND.FERN ? luma(PAL.g2.map(c => c * 1.15)) : luma([0, 1, 2].map(i => (PAL.g1[i] + PAL.g2[i]) / 2));
+}
+
 /** three's light loop with the directional lights let through the leaf at `translucency` (as Blender's translucent
  * BSDF at that share: the light from behind, Lambert) */
 export function translucentLights() {
@@ -454,25 +467,33 @@ export function makeJungle({ renderer, scene, leaves, base = ASSETS_47, guard = 
       const src = nodes.leaf_banana.material, mat = src.clone();
       mat.onBeforeCompile = sh => {
         sh.uniforms.russetDv = { value: LJ.sheet.russetDv };
-        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aRusset;\nattribute float aGustTip;\nattribute float _stem;\nuniform float russetDv;')
+        // no russet copy on the sheet: the scene tints the russet leaf (RUSSET_TINT; aRusset is its green base's luminance)
+        sh.uniforms.russetTint = { value: new Color().setRGB(...RUSSET_TINT) }; sh.uniforms.russetTintOn = { value: LJ.sheet.russetDv === 0 ? 1 : 0 };
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aRusset;\nattribute float aGustTip;\nattribute float _stem;\nuniform float russetDv;\nvarying float vRusset;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRusset = aRusset;')
           // the tip lags the stem (the brief's stage 3): the gust and the curl mixed from the stem's to the tip's by _STEM
           .replace('#include <morphinstance_vertex>', `#include <morphinstance_vertex>\n#ifdef USE_INSTANCING_MORPH\nmorphTargetInfluences[1] = mix(morphTargetInfluences[1], aGustTip, _stem);\nmorphTargetInfluences[3] = mix(morphTargetInfluences[3], ${KEYS.CURL_OF_GUST.toFixed(3)} * aGustTip, _stem);\n#endif`)
-          .replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv.y += aRusset * russetDv;\n#endif\n#ifdef USE_EMISSIVEMAP\nvEmissiveMapUv.y += aRusset * russetDv;\n#endif');
-        // the instance's gain multiplies the glow too (three multiplies the base colour only; r187 names it USE_COLOR)
-        sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n#ifdef USE_COLOR\ntotalEmissiveRadiance *= vColor.rgb;\n#endif');
+          .replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv.y += step(1e-4, aRusset) * russetDv;\n#endif\n#ifdef USE_EMISSIVEMAP\nvEmissiveMapUv.y += step(1e-4, aRusset) * russetDv;\n#endif');
+        const TINT = (out, base, texel) => `if (russetTintOn > 0.5 && vRusset > 0.0) ${out} = ${base} * russetTint * (dot(${texel}.rgb, vec3(${LUMA.join(', ')})) / vRusset);`;
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vRusset;\nuniform vec3 russetTint;\nuniform float russetTintOn;')
+          .replace('#include <map_fragment>', `#include <map_fragment>\n#ifdef USE_MAP\n${TINT('diffuseColor.rgb', 'diffuse', 'sampledDiffuseColor')}\n#endif`)
+          .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n#ifdef USE_EMISSIVEMAP\n${TINT('totalEmissiveRadiance', 'emissive', 'emissiveColor')}\n#endif`);
+        // the instance's gain multiplies the glow too, after the tint (three multiplies the base colour only; r187 names
+        // it USE_COLOR)
+        sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', '#ifdef USE_COLOR\ntotalEmissiveRadiance *= vColor.rgb;\n#endif\n#include <lights_fragment_begin>');
         // the moon through the leaf (#656; leaves.json translucency, leaf_paint's share): the moon from behind the
         // side we see lights it as from the front, at that share, after the leaves in between have shadowed it
         sh.uniforms.translucency = { value: LJ.translucency || 0 };
         sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float translucency;')
           .replace('#include <lights_fragment_begin>', translucentLights());
       };
-      mat.customProgramCacheKey = () => 'leaf-47-gain-russet-moon';
+      mat.customProgramCacheKey = () => 'leaf-47-gain-russet-tint-moon';
       made.mats.push(mat);
       const groups = new Map();
       leaves.forEach((l, i) => { const n = leafNode(l, has, variants); if (!groups.has(n)) groups.set(n, []); groups.get(n).push(i); });
       for (const [name, idx] of groups) {
         const geo = nodes[name].geometry.clone(); made.geos.push(geo);
-        geo.setAttribute('aRusset', new InstancedBufferAttribute(new Float32Array(idx.map(i => (leaves[i].russet ? 1 : 0))), 1));
+        geo.setAttribute('aRusset', new InstancedBufferAttribute(new Float32Array(idx.map(i => russetRef(leaves[i]))), 1));
         const tip = new InstancedBufferAttribute(new Float32Array(idx.length), 1); tip.setUsage(DynamicDrawUsage); geo.setAttribute('aGustTip', tip);
         const im = new InstancedMesh(geo, mat, idx.length); im.name = `${name}_instances`; im.frustumCulled = false;
         im.instanceMatrix.setUsage(DynamicDrawUsage); im.castShadow = im.receiveShadow = true; im.visible = false;

@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { quantize, readGlb, writeGlb, accessorValues } from '../../../tools/blender/47-tiger/quantize.mjs';
 import { MODELS } from '../../../tools/blender/47-tiger/assets.mjs';
-import { makeJungle, leafNode, translucentLights, lidWeights, vineWeights, shareWeight, overlayShare, headIn, TIGER, KIND_NAMES } from '../../../experiments/47-tiger-leaves-glb.mjs';
+import { makeJungle, leafNode, translucentLights, lidWeights, vineWeights, shareWeight, overlayShare, headIn, TIGER, KIND_NAMES, RUSSET_TINT, russetRef, leafGain } from '../../../experiments/47-tiger-leaves-glb.mjs';
 import { ShaderChunk, Scene, WebGLRenderer, PerspectiveCamera, DataTexture, SRGBColorSpace, Texture, MeshDepthMaterial } from '../../../experiments/vendor/three.module.js';
 import { trackGL, compileGuard } from '../../../experiments/host/three-kit.js';
 import { measure } from '../../../tools/blender/47-tiger/paws.mjs';
@@ -343,4 +343,22 @@ test('47 stage 4: a compile that throws in the shadow programs\' step frees the 
   for (const d of seen) if (d !== own) assert.ok(freed.has(d), 'a stand-in freed');
   if (own) assert.ok(!freed.has(own), 'the mesh\'s own customDepthMaterial kept');
   S.j.dispose(); assert.equal(empty(S), 0);
+});
+
+// ---------------------------------------------------------------- the user's pick on the leaf sheet (#691, option b)
+test('47 stage 4: the leaf sheet has no russet copy (the fronts over its left half) and the scene tints the russet leaf: its green-baked texel drawn russet (#691, option b)', () => {
+  const LJ = JSON.parse(fs.readFileSync(new URL('../../../experiments/assets/47/leaves.json', import.meta.url), 'utf8'));
+  assert.equal(LJ.sheet.russetDv, 0, 'no russet copy to read');
+  assert.deepEqual(LJ.sheet.fronts, { u: [0, 0.5], v: [0, 1] }, 'the fronts over the left half');
+  const lin = h => { const n = parseInt(h.slice(1), 16), f = c => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }; return [f(n >> 16), f((n >> 8) & 255), f(n & 255)]; };
+  const g1 = lin('#1d5236'), g2 = lin('#2f7a4a'), L = [0.2126, 0.7152, 0.0722], lum = c => c[0] * L[0] + c[1] * L[1] + c[2] * L[2];
+  const tint = (texel, ref) => RUSSET_TINT.map(c => c * lum(texel) / ref);   // the shader's TINT, diffuse white
+  const banana = { kind: TM.KIND.BANANA, russet: true }, fern = { kind: TM.KIND.FERN, russet: true };
+  assert.equal(russetRef({ kind: TM.KIND.BANANA, russet: false }), 0, 'a green leaf: no tint');
+  const base = [0, 1, 2].map(i => (g1[i] + g2[i]) / 2);
+  tint(base, russetRef(banana)).forEach((c, i) => assert.ok(Math.abs(c - RUSSET_TINT[i]) < 1e-6, 'the green base drawn as the russet base'));
+  tint(g2.map(c => c * 1.15), russetRef(fern)).forEach((c, i) => assert.ok(Math.abs(c - RUSSET_TINT[i]) < 1e-6, 'a fern: its own green base'));
+  const t = tint(base, russetRef(banana)); assert.ok(t[0] > 2 * t[1] && t[0] > 2 * t[2], `russet, not green: ${t.map(v => v.toFixed(3))}`);
+  const dark = tint(base.map(c => c * 0.4), russetRef(banana)); assert.ok(Math.abs(dark[0] / t[0] - 0.4) < 1e-6, 'its shading kept as light and dark');
+  const g = leafGain({ ...banana, tone: 0.5, light: 1 }); g.forEach(v => assert.ok(Math.abs(v - 1) < 1e-6, 'leafGain at tone 0.5: the tint as it is'));
 });
