@@ -76,6 +76,8 @@ export const MANIFEST = {
   'glyphrain30.test.mjs': 'sample text: its brief named in a comment',
   'headless-tools.test.mjs': 'sample text: its brief and a session note named in comments',
   'host-proof-lattice-gas.test.mjs': 'sample text: its brief named in a comment',
+  'ideas-tracker-click.test.mjs': 'sample text: its brief named in a comment',
+  'ideas-tracker.test.mjs': 'sample text: its brief and TEAMS.md named in comments',
   'levels.test.mjs': ['docs/BEAT_RELAY_PROTOCOL.md'],
   'liquid-face51.test.mjs': 'sample text: its scene page named in a comment',
   'midi-controller.test.mjs': 'sample text: its brief and a session note named in comments',
