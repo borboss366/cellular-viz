@@ -34,6 +34,27 @@ TIGER_Z = {'DROP': 1.6, 'VERSE': 3.6}
 CROSS = {'SCALE': 1.35, 'GROUND': -2.25}
 FRONT_MAX, DENSITY_MAX = 1.15, 1.5
 GAIT = {'STRIDE': 1.5, 'DUTY': 0.68, 'LIFT': 0.16}
+# 47's leaf spring and the bar's gust (experiments/47-tiger-leaves-math.mjs: SPRING, WIND.GUST, gustX, springStep);
+# tiger47-stage3.test.mjs checks these copies against it (review 1 of #683: leaf_clips.py had its own)
+SPRING = {'K': 60.0, 'C': 7.0, 'KICK_V': 0.6, 'MAX_D': 0.25}
+WIND_GUST = [0.0, 0.12, 0.3]
+
+
+def gust_x(beats, bpb=4):
+    """47's gustX: off the left edge on the downbeat to off the right edge by the bar's end (-1.4 ... 1.4)"""
+    b = max(1, bpb); f = ((beats / b) % 1 + 1) % 1
+    return -1.4 + 2.8 * f
+
+
+def spring_push(n, dt, kicks):
+    """47's springStep on dx alone, from rest, a kick (KICK_V at full size) at each frame in `kicks`: → dx a frame"""
+    dt = max(0.0, min(0.05, dt)); dx = vx = 0.0; out = []
+    for f in range(n):
+        if f in kicks: vx += SPRING['KICK_V']
+        vx += (-SPRING['K'] * dx - SPRING['C'] * vx) * dt
+        dx = max(-SPRING['MAX_D'], min(SPRING['MAX_D'], dx + vx * dt))
+        out.append(dx)
+    return out
 FLICK = {'FORE': 1.9, 'HIND': 0.7, 'END': 0.74}
 LEGS = [
     {'name': 'hindL', 'off': 0.0, 'hip': (-0.6, 0.9), 'a': 0.5, 'b': 0.55, 'bend': 1, 'near': True},

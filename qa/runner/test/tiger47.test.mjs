@@ -801,7 +801,10 @@ test('47 tiger glb (2a): tiger.json within the budget, when the file is in this 
   const J = JSON.parse(fs.readFileSync(SIDE, 'utf8'));
   assert.ok(J.triangles <= BUDGET.triangles && J.bones <= BUDGET.bones && J.bytes <= BUDGET.fileBytes, JSON.stringify({ t: J.triangles, b: J.bones, bytes: J.bytes }));
   for (const t of J.textures) assert.ok(Math.max(...t.size) <= BUDGET.texturePx, t.name);
-  assert.deepEqual(J.materials, ['tiger']); assert.deepEqual(J.emissiveFactor, [0.78, 0.78, 0.78]);
+  // the coat first; stage 3 adds the mouth's three flat materials (the cavity, the tongue, the teeth)
+  assert.ok(['tiger', 'tiger,tiger_cavity,tiger_tongue,tiger_teeth'].includes(J.materials.join()), J.materials.join());
+  const coat = J.materialDetail ? J.materialDetail.find(m => m.name === 'tiger') : J;
+  assert.deepEqual(coat.emissiveFactor, [0.78, 0.78, 0.78]);
   assert.ok(J.attributes.includes('TANGENT'), 'tangents written: the normal map read in the space it was baked in (review 1)');
   assert.equal(J.doubleSided, false, 'single-sided (the webgl-scene skill, 1a; review 1)');
 });
