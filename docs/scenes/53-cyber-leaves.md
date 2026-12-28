@@ -556,23 +556,26 @@ Step 2 starts when #641 is merged and t10 says so.
 
 ### The numbers of the port (28 Dec, this Mac)
 
-Every number comes from a named script: the node tests, `qa/runner/test/cyber-leaves53-gpu.test.mjs`, and `port53.mjs`
-(it drives the module directly, in stepped frames, with the same arithmetic as step 1's `drive53.mjs`; it is kept with
-the step's other scripts outside the repo and named in the pull request). The music is 52's test signal (level .6,
-bass .6 with a beat's wobble; breakdown level .27, bass .03), not a fixed level as the prototype's page used.
+Every number comes from a script in the repo: `tools/beat-light.mjs 53-cyber-leaves` (the beat light, on the scene host
+with the metronome), `CL53_FLASH=1 node --test qa/runner/test/cyber-leaves53-flash.test.mjs` (the flash rows: stepped
+frames at 2560x1440 fed to the box's own tap and worker, the music as energy: loud level .85 / bass .7, the breakdown
+level .27 / bass .03), and `node --test qa/runner/test/cyber-leaves53-gpu.test.mjs` (the motion and the pow trap).
 
 | what | the port | the prototype (step 1) |
 |---|---|---|
-| beat light, the one-bar gap (limit 0.03) | **0.026** (control 0.00002; the step after a kick 0.0022) | 0.020 at level 0.6, 0.025 at 0.85 |
+| beat light, the one-bar gap (limit 0.03) | **0.021** at beat 4.33 (control 0.001; Y′ 0.033; the step after a kick +0.002; mean L 0.079 on, 0.060 off) | 0.020 at level 0.6, 0.025 at 0.85 |
 | general flash notice, the normal fall (1,200 frames) | 1,163 failing; worst window 66.5 % at 9.8 s | 1,163; 71.4 % |
 | the same, Neon (`light`) 0 | 1,163; 66.1 % at 7.4 s | – |
-| the same, Neon 1 | 1,163; 71.6 % at 9.9 s | – |
+| the same, Neon 1 | 1,163; 71.6 % at 9.8 s | – |
 | the same, the song with the drop (2,400 frames) | 1,998; 99.3 % at 26.2 s, in the whirl. The glitch ran 20.78 to 21.58 s | 1,953; 99.8 % at 25.5 s |
 | red flash | 0 frames, all four runs (worst 0.8 %) | 0 |
 | comfort rows (mean, window, rise, white) | 0 frames, all four runs | 0 |
 | the leaves after 8 s on a GPU (defaults; amount 0; fall 0) | 1,817 flying at 1.13 m/s; 572 at 1.07; 2,446 at 0.67. No NaN, also with `pow` made NaN for a negative base | – |
 
-The flash runs are stepped frames at 2560x1440 fed to the box's own tap and worker; the box's run decides. As in step
+The box's run decides. Its shared passes (flash and comfort) run on `g1` (the normal fall) and `drop`: the runner takes at most
+two shared variants (`qa/runner/experiment.mjs`), so the box cannot measure the Neon ends the user asked for, and they come
+from the stepped test above. The clipped-pixel row at the defaults is the usual gate (1 %); if the box fails it on the kept
+look, the numbers go to the user (52's 12 % was a ruling for 52). As in step
 1, the notice fires on the many bright moving neon leaves in the normal fall, at both ends of the Neon knob, not on
 the glitch. The look is kept (the user, 27 Dec); the user merges 53 by hand.
 
