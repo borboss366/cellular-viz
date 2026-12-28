@@ -531,9 +531,14 @@ on hold for my look are never on that list."
   for his look.
 - **His answer is the numbers.** The head merges exactly those, no
   more, each pinned to the commit that was reviewed and passed the box
-  (`gh pr merge <N> --match-head-commit <sha>`). If main has moved
-  since, the head merges main in and reruns the non-browser tests first,
-  as for `ready-to-merge`, and tells him before it merges a new commit.
+  (`gh pr merge <N> --match-head-commit <sha>`).
+- **If main has moved since** (the user, 28 Dec), his numbers also cover
+  the pull request brought up to date: the head merges main in, and when
+  that merge was clean (no conflicts, and no new commit but the merge
+  itself) and the non-browser tests pass on the new head, it merges
+  pinned to that new head and says in its merge report that main was
+  merged in. With a conflict, a failed test or any other new commit, it
+  stops and tells him before merging.
 - If auto mode or a prompt blocks one of those merges, the head leaves
   it to him and says so. It never looks for another way to merge.
 
