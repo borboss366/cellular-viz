@@ -8,7 +8,11 @@
 // the ground when 47's pawOf says so. For each paw and each time it stands, the largest distance it moves from where
 // it landed (body units, in the world) and the largest turn (degrees).
 // Runs: walk and prowl at 90, 120 and 174 bpm; walk_flat at 120; a stop at 120 bpm (go from 1 to 0 over two beats,
-// walk and walk_flat mixed by go at the same phase, as the scene will), and the start again.
+// walk and walk_flat mixed by go at the same phase, as the scene will), and the start again; shake_off standing, its
+// clip played through, every paw on the ground. Each stance also gives its height off the ground at most (the
+// ground is y 0), and the stop the paws' height while go is 0 (walk_flat's lowered paw).
+// Also the mouth's parts as the file holds them (mouthOf: their size and place in the head's frame from tiger.json,
+// the bones they hang on) and how many of the coat's loose parts move rigidly.
 // Writes tools/blender/47-tiger/paws.json (committed: the file lives on the side branch); the node test
 // qa/runner/test/tiger47-stage3.test.mjs checks it against 47's maths, and against the file when it is here.
 import fs from 'node:fs';
@@ -30,6 +34,7 @@ export const RUNS = [
   ...[90, 120, 174].map(bpm => ({ action: 'prowl', bpm, go: 'walk' })),
   { action: 'walk_flat', bpm: 120, go: 'walk' },
   { action: 'walk+walk_flat', bpm: 120, go: 'stop' },
+  { action: 'shake_off', bpm: 120, go: 'stand' },   // standing: every paw on the ground throughout (review 1 of #683)
 ];
 // go over the run's beats: 'walk' 1 throughout (two strides); 'stop' 1 for a stride, down to 0 over two beats, still
 // for two beats, up to 1 over two beats, and a stride
@@ -39,7 +44,7 @@ export function goAt(kind, beat) {
   if (beat < 4) return 1; if (beat < 6) return 1 - s(c((beat - 4) / 2)); if (beat < 8) return 0;
   if (beat < 10) return s(c((beat - 8) / 2)); return 1;
 }
-export const runBeats = kind => (kind === 'walk' ? 8 : 14);
+export const runBeats = kind => ({ walk: 8, stop: 14, stand: 2 })[kind];
 
 // every buffer view inside the binary and every accessor, its sparse indices and values included, inside its view:
 // what three's GLTFLoader needs to make its typed arrays (export.py's repack once dropped the sparse shape keys' views:
@@ -76,13 +81,27 @@ export function readGlb(file) {
   const blen = data.readUInt32LE(20 + jlen), bin = data.subarray(28 + jlen, 28 + jlen + blen);
   const faults = glbFaults(gj, blen);
   if (faults.length) throw new Error(`${file}: ${faults.slice(0, 3).join('; ')}${faults.length > 3 ? ` and ${faults.length - 3} more` : ''}`);
+  // an accessor's values as numbers (floats; integers as they are, or normalized to 0..1 when the accessor says so),
+  // its sparse entries applied; tightly packed views only (what Blender writes)
+  const TYPED = { 5121: Uint8Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array };
+  const NORM = { 5121: 255, 5123: 65535 };
   const acc = i => {
-    const a = gj.accessors[i], bv = gj.bufferViews[a.bufferView];
-    if (a.componentType !== 5126) throw new Error(`accessor ${i}: not float`);
-    const n = { SCALAR: 1, VEC3: 3, VEC4: 4, MAT4: 16 }[a.type];
-    const off = (bv.byteOffset || 0) + (a.byteOffset || 0);
-    const buf = bin.buffer.slice(bin.byteOffset + off, bin.byteOffset + off + a.count * n * 4);
-    return { n, count: a.count, v: new Float32Array(buf) };
+    const a = gj.accessors[i], T = TYPED[a.componentType];
+    if (!T) throw new Error(`accessor ${i}: component type ${a.componentType}`);
+    const n = ITEMS[a.type];
+    const read = (vi, byteOffset, count, K = T) => {
+      const bv = gj.bufferViews[vi], off = (bv.byteOffset || 0) + (byteOffset || 0);
+      return new K(bin.buffer.slice(bin.byteOffset + off, bin.byteOffset + off + count * K.BYTES_PER_ELEMENT));
+    };
+    let v = a.bufferView === undefined ? new T(a.count * n) : read(a.bufferView, a.byteOffset, a.count * n);
+    if (a.normalized || a.sparse) v = Float32Array.from(v, x => (a.normalized ? x / NORM[a.componentType] : x));
+    if (a.sparse) {
+      const { count, indices, values } = a.sparse;
+      const at = read(indices.bufferView, indices.byteOffset, count, TYPED[indices.componentType]);
+      const val = read(values.bufferView, values.byteOffset, count * n);
+      for (let k = 0; k < count; k++) for (let c = 0; c < n; c++) v[at[k] * n + c] = a.normalized ? val[k * n + c] / NORM[a.componentType] : val[k * n + c];
+    }
+    return { n, count: a.count, v };
   };
   return { gj, acc, sha256: crypto.createHash('sha256').update(data).digest('hex'), bytes: data.length };
 }
@@ -156,32 +175,86 @@ export function worldOf(G, mixes, names) {
   return Object.fromEntries(names.map(nm => [nm, world(idx[nm])]));
 }
 
-// one run: → for each paw, its stances [first frame, last frame, slide, turn]
+// one run: → for each paw, its stances [first frame, last frame, slide, turn, height off the ground at most], and the
+// paws' height at most while go is 0 (the lifted paw lowered by walk_flat; null when go never is)
 export function play(G, run) {
   const anims = Object.fromEntries(G.gj.animations.map(a => [a.name, a]));
   const beatsOf = name => { const T = G.acc(anims[name].samplers[0].input).v; return T[T.length - 1]; };
-  const g = gaitCreate(0), bps = run.bpm / 60, dt = 1 / FPS, beats = runBeats(run.go);
+  const g = gaitCreate(0), bps = run.bpm / 60, dt = 1 / FPS, beats = runBeats(run.go), stand = run.go === 'stand';
   const paws = LEGS.map(L => `${L.name}_paw`);
   const stances = Object.fromEntries(LEGS.map(L => [L.name, []]));
-  const open = {};
+  const open = {}, row = o => [o.f0, o.f1, +o.slide.toFixed(6), +o.turn.toFixed(4), +o.y.toFixed(6)];
+  let stillY = null;
   for (let f = 0, beat = 0; beat <= beats + 1e-9; f++) {
-    const go = goAt(run.go, beat);
-    if (f > 0) { gaitStep(g, dt, bps, go); beat += dt * bps; }
+    const go = stand ? 0 : goAt(run.go, beat);
+    if (f > 0) { if (!stand) gaitStep(g, dt, bps, go); beat += dt * bps; }
     const ph = ((g.ph % 1) + 1) % 1;
-    const mixes = run.action === 'walk+walk_flat'
-      ? [[anims.walk_flat, ph * beatsOf('walk_flat'), 1 - go], [anims.walk, ph * beatsOf('walk'), go]]
-      : [[anims[run.action], ph * beatsOf(run.action), 1]];
+    const mixes = stand ? [[anims[run.action], Math.min(beat, beatsOf(run.action)), 1]]
+      : run.action === 'walk+walk_flat'
+        ? [[anims.walk_flat, ph * beatsOf('walk_flat'), 1 - go], [anims.walk, ph * beatsOf('walk'), go]]
+        : [[anims[run.action], ph * beatsOf(run.action), 1]];
     const W = worldOf(G, mixes, paws);
     LEGS.forEach((L, i) => {
-      const m = W[paws[i]], p = [m[12] + g.x, m[13], m[14]], down = pawOf(g.ph + L.off).down;
+      const m = W[paws[i]], p = [m[12] + g.x, m[13], m[14]], down = stand || pawOf(g.ph + L.off).down;
+      if (!stand && go === 0) stillY = Math.max(stillY ?? 0, Math.abs(p[1]));
       const o = open[L.name];
-      if (down && !o) open[L.name] = { f0: f, p0: p, m0: m, slide: 0, turn: 0, f1: f };
-      else if (down) { o.slide = Math.max(o.slide, Math.hypot(p[0] - o.p0[0], p[1] - o.p0[1], p[2] - o.p0[2])); o.turn = Math.max(o.turn, turnDeg(o.m0, m)); o.f1 = f; }
-      else if (o) { stances[L.name].push([o.f0, o.f1, +o.slide.toFixed(6), +o.turn.toFixed(4)]); delete open[L.name]; }
+      if (down && !o) open[L.name] = { f0: f, p0: p, m0: m, slide: 0, turn: 0, y: Math.abs(p[1]), f1: f };
+      else if (down) {
+        o.slide = Math.max(o.slide, Math.hypot(p[0] - o.p0[0], p[1] - o.p0[1], p[2] - o.p0[2])); o.turn = Math.max(o.turn, turnDeg(o.m0, m));
+        o.y = Math.max(o.y, Math.abs(p[1])); o.f1 = f;
+      }
+      else if (o) { stances[L.name].push(row(o)); delete open[L.name]; }
     });
   }
-  for (const [n, o] of Object.entries(open)) stances[n].push([o.f0, o.f1, +o.slide.toFixed(6), +o.turn.toFixed(4)]);
-  return stances;
+  for (const [n, o] of Object.entries(open)) stances[n].push(row(o));
+  return { stances, stillY: stillY === null ? null : +stillY.toFixed(6) };
+}
+
+// the file's loose parts in one primitive (vertices joined by its triangles, and by sharing a place: the exporter
+// splits a vertex at a hard edge) → arrays of vertex numbers
+function looseParts(pos, idx) {
+  const n = pos.length / 3, up = Int32Array.from({ length: n }, (_, i) => i);
+  const root = i => { while (up[i] !== i) { up[i] = up[up[i]]; i = up[i]; } return i; };
+  const join = (a, b) => { a = root(a); b = root(b); if (a !== b) up[a] = b; };
+  for (let t = 0; t < idx.length; t += 3) { join(idx[t], idx[t + 1]); join(idx[t], idx[t + 2]); }
+  const at = new Map();
+  for (let i = 0; i < n; i++) {
+    const k = `${Math.round(pos[3 * i] * 1e5)},${Math.round(pos[3 * i + 1] * 1e5)},${Math.round(pos[3 * i + 2] * 1e5)}`;
+    if (at.has(k)) join(i, at.get(k)); else at.set(k, i);
+  }
+  const parts = new Map();
+  for (let i = 0; i < n; i++) { const r = root(i); if (!parts.has(r)) parts.set(r, []); parts.get(r).push(i); }
+  return [...parts.values()];
+}
+// the mouth's parts read from the file (review 1 of #683): for each part of the cavity, the tongue and the teeth, its
+// extent along the head's f, u and s (head units, tiger.json's `mouth` frame), how it sits against the lips' plane, the
+// bones it hangs on and whether it hangs on one bone wholly; and of the coat's loose parts (tufts, eyes, claws: all
+// but the body), how many move rigidly (every vertex with the same bones and weights)
+export function mouthOf(G, M) {
+  const names = G.gj.nodes.map(n => n.name), joints = G.gj.skins[0].joints.map(j => names[j]);
+  const at = (v, i) => [v[3 * i] - M.origin[0], v[3 * i + 1] - M.origin[1], v[3 * i + 2] - M.origin[2]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const r5 = x => +x.toFixed(5), out = { lips: M.lips };
+  for (const prim of G.gj.meshes[0].primitives) {
+    const mat = G.gj.materials[prim.material].name;
+    const pos = G.acc(prim.attributes.POSITION).v, J = G.acc(prim.attributes.JOINTS_0).v, W = G.acc(prim.attributes.WEIGHTS_0).v;
+    const parts = looseParts(pos, G.acc(prim.indices).v);
+    const bonesOf = i => [0, 1, 2, 3].filter(c => W[4 * i + c] > 1e-3).map(c => `${joints[J[4 * i + c]]}:${W[4 * i + c].toFixed(3)}`).sort().join(' ');
+    if (mat === 'tiger') {
+      const body = parts.reduce((a, b) => (b.length > a.length ? b : a));
+      const loose = parts.filter(p => p !== body);
+      out.coat = { parts: loose.length, rigid: loose.filter(p => p.every(i => bonesOf(i) === bonesOf(p[0]))).length };
+      continue;
+    }
+    out[mat.replace('tiger_', '')] = parts.map(p => {
+      const fus = p.map(i => { const d = at(pos, i); return [dot(d, M.f) / M.HB, dot(d, M.u) / M.HB, dot(d, M.s) / M.HB]; });
+      const ext = k => [r5(Math.min(...fus.map(x => x[k]))), r5(Math.max(...fus.map(x => x[k])))];
+      const bones = [...new Set(p.flatMap(i => [0, 1, 2, 3].filter(c => W[4 * i + c] > 1e-3).map(c => joints[J[4 * i + c]])))].sort();
+      return { vertices: p.length, f: ext(0), u: ext(1), s: ext(2), uMean: r5(fus.reduce((a, x) => a + x[1], 0) / fus.length),
+        bones, whole: p.every(i => Math.max(W[4 * i], W[4 * i + 1], W[4 * i + 2], W[4 * i + 3]) > 0.999) };
+    }).sort((a, b) => a.s[0] - b.s[0] || a.u[0] - b.u[0]);
+  }
+  return out;
 }
 
 export function measure(file) {
@@ -196,7 +269,8 @@ export function measure(file) {
   return { file: { sha256: G.sha256, bytes: G.bytes }, fps: FPS, tol: TOL,
     bones: G.gj.skins[0].joints.map(j => names[j]),
     shapeKeys: G.gj.meshes[0].extras?.targetNames || [], animations,
-    runs: RUNS.map(r => ({ ...r, stances: play(G, r) })) };
+    runs: RUNS.map(r => ({ ...r, ...play(G, r) })),
+    mouth: mouthOf(G, JSON.parse(fs.readFileSync(path.join(path.dirname(file), 'tiger.json'), 'utf8')).mouth) };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -204,8 +278,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const res = measure(file);
   for (const r of res.runs) {
     const all = Object.values(r.stances).flat();
-    console.log(`paws, ${r.action} at ${r.bpm} bpm (${r.go}): ${all.length} stances, slide at most ${Math.max(...all.map(s => s[2])).toFixed(5)} units, turn at most ${Math.max(...all.map(s => s[3])).toFixed(3)} degrees`);
+    console.log(`paws, ${r.action} at ${r.bpm} bpm (${r.go}): ${all.length} stances, slide at most ${Math.max(...all.map(s => s[2])).toFixed(5)} units, turn at most ${Math.max(...all.map(s => s[3])).toFixed(3)} degrees, off the ground at most ${Math.max(...all.map(s => s[4])).toFixed(5)}${r.stillY === null ? '' : `; at go 0 the paws ${r.stillY.toFixed(5)} off the ground at most`}`);
   }
+  const m = res.mouth, ext = x => (x[1] - x[0]).toFixed(3);
+  console.log(`mouth: the lips' plane at u ${m.lips}; the cavity ${m.cavity.map(p => `f ${ext(p.f)} u ${ext(p.u)} s ${ext(p.s)} on ${p.bones}`).join('; ')}`);
+  console.log(`mouth: the tongue ${m.tongue.map(p => `f ${ext(p.f)} u ${ext(p.u)} s ${ext(p.s)}, top at u ${p.u[1]}, on ${p.bones}${p.whole ? ' wholly' : ''}`).join('; ')}`);
+  console.log(`mouth: the teeth ${m.teeth.map(p => `u ${p.u[0]}..${p.u[1]} (mean ${p.uMean}) on ${p.bones}${p.whole ? ' wholly' : ''}`).join('; ')}`);
+  console.log(`coat: ${m.coat.rigid} of ${m.coat.parts} loose parts move rigidly`);
   fs.writeFileSync(path.join(HERE, 'paws.json'), JSON.stringify(res) + '\n');
   console.log('paws: tools/blender/47-tiger/paws.json');
 }

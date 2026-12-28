@@ -15,7 +15,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { GAIT, LEGS, pawOf, gaitCreate, gaitStep } from '../../../experiments/47-tiger-leaves-math.mjs';
+import os from 'node:os';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { GAIT, LEGS, pawOf, gaitCreate, gaitStep, SPRING, WIND, gustX, springCreate, springStep } from '../../../experiments/47-tiger-leaves-math.mjs';
 import { RUNS, FPS, TOL, PAW_LEN, goAt, runBeats, measure, readGlb, glbFaults } from '../../../tools/blender/47-tiger/paws.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -26,11 +28,12 @@ const GLB = path.join(REPO, 'out/47-tiger/model/tiger.glb');
 function stancesOf(run) {
   const g = gaitCreate(0), bps = run.bpm / 60, dt = 1 / FPS, beats = runBeats(run.go), out = {}, open = {};
   for (const L of LEGS) out[L.name] = [];
+  const stand = run.go === 'stand';   // standing (shake_off): every paw down throughout
   for (let f = 0, beat = 0; beat <= beats + 1e-9; f++) {
-    const go = goAt(run.go, beat);
-    if (f > 0) { gaitStep(g, dt, bps, go); beat += dt * bps; }
+    const go = stand ? 0 : goAt(run.go, beat);
+    if (f > 0) { if (!stand) gaitStep(g, dt, bps, go); beat += dt * bps; }
     for (const L of LEGS) {
-      const down = pawOf(g.ph + L.off).down;
+      const down = stand || pawOf(g.ph + L.off).down;
       if (down && !open[L.name]) open[L.name] = [f, f];
       else if (down) open[L.name][1] = f;
       else if (open[L.name]) { out[L.name].push(open[L.name]); delete open[L.name]; }
@@ -40,7 +43,8 @@ function stancesOf(run) {
   return out;
 }
 
-test('47 tiger stage 3: paws.json has the brief\'s runs: walk and prowl at 90, 120 and 174 bpm, walk_flat, a stop mixed by go', () => {
+test('47 tiger stage 3: paws.json has the brief\'s runs: walk and prowl at 90, 120 and 174 bpm, walk_flat, a stop mixed by go, shake_off standing', () => {
+  assert.ok(P.runs.some(r => r.action === 'shake_off' && r.go === 'stand'), 'shake_off with its paws pinned (review 1 of #683)');
   assert.deepEqual(P.runs.map(r => [r.action, r.bpm, r.go]), RUNS.map(r => [r.action, r.bpm, r.go]));
   for (const bpm of [90, 120, 174]) for (const a of ['walk', 'prowl']) assert.ok(P.runs.some(r => r.action === a && r.bpm === bpm), `${a} at ${bpm}`);
   assert.equal(P.fps, 60);
@@ -54,7 +58,8 @@ test('47 tiger stage 3: every stance is where 47\'s maths puts it (gaitStep, paw
     const want = stancesOf(r);
     for (const L of LEGS) {
       assert.deepEqual(r.stances[L.name].map(s => [s[0], s[1]]), want[L.name], `${r.action} ${r.bpm} ${r.go} ${L.name}`);
-      assert.ok(want[L.name].length >= 2, 'at least two stances a leg');
+      if (r.go === 'stand') assert.equal(want[L.name].length, 1, 'standing: one stance through the clip');
+      else assert.ok(want[L.name].length >= 2, 'at least two stances a leg');
     }
   }
   // the stop holds every paw down while go is 0 (the walk_flat's paws are never lifted; the stride's phase stands still)
@@ -64,10 +69,15 @@ test('47 tiger stage 3: every stance is where 47\'s maths puts it (gaitStep, paw
 
 test('47 tiger stage 3: a paw on the ground does not slide or turn on the file\'s own skeleton, at 90, 120 and 174 bpm', () => {
   for (const r of P.runs) {
-    for (const [leg, st] of Object.entries(r.stances)) for (const [f0, f1, slide, turn] of st) {
+    for (const [leg, st] of Object.entries(r.stances)) for (const [f0, f1, slide, turn, y] of st) {
       assert.ok(slide <= TOL.slide, `${r.action} ${r.bpm} ${leg} frames ${f0}-${f1}: slid ${slide}`);
       assert.ok(turn <= TOL.turn, `${r.action} ${r.bpm} ${leg} frames ${f0}-${f1}: turned ${turn} degrees`);
+      // on the ground (y 0), not hovering over it or sunk in it, within the slide's pixel (review 1 of #683)
+      assert.ok(y <= TOL.slide, `${r.action} ${r.bpm} ${leg} frames ${f0}-${f1}: ${y} off the ground`);
     }
+    // the stop: while go is 0, walk_flat lowers the lifted paw, so every paw is on the ground
+    if (r.go === 'stop') assert.ok(r.stillY !== null && r.stillY <= TOL.slide, `at go 0 a paw ${r.stillY} off the ground`);
+    else assert.equal(r.stillY, null);
   }
   // and where the file's frames fall on the scene's (90 and 120 bpm), far less than a pixel
   for (const r of P.runs.filter(x => x.bpm <= 120 && x.go === 'walk')) {
@@ -121,4 +131,75 @@ test('47 tiger stage 3: the file\'s accessors, sparse shape keys included, fit t
   assert.deepEqual(glbFaults(short, 152), ['accessor 0: 132 bytes in a view of 120']);
   assert.deepEqual(glbFaults(ok(), 140), ['bufferView 2 past the binary']);
   if (fs.existsSync(GLB)) assert.doesNotThrow(() => readGlb(GLB), 'the file here: readGlb runs glbFaults');
+});
+
+test('47 tiger stage 3: the mouth as the file holds it: the tongue below the lips on the jaw, a wide cavity, each canine on one bone (review 1 of #683)', () => {
+  const M = P.mouth, ext = x => x[1] - x[0];
+  assert.equal(M.tongue.length, 1);
+  const [tg] = M.tongue;
+  assert.ok(tg.u[1] < M.lips, `the tongue's top at u ${tg.u[1]}, the lips' plane at ${M.lips}`);
+  assert.ok(ext(tg.u) < ext(tg.s) / 3, 'the tongue lies flat: thin up and down, wide across');
+  assert.deepEqual(tg.bones, ['jaw']); assert.ok(tg.whole);
+  assert.equal(M.cavity.length, 1);
+  assert.ok(ext(M.cavity[0].s) > 2 * ext(M.cavity[0].u), 'the cavity wider than it is tall');
+  assert.deepEqual(M.cavity[0].bones, ['head', 'jaw'], 'its roof the head\'s, its floor the jaw\'s');
+  assert.equal(M.teeth.length, 4, 'four canines');
+  const on = b => M.teeth.filter(t => t.whole && t.bones.length === 1 && t.bones[0] === b);
+  assert.equal(on('head').length, 2, 'two upper canines wholly on the head'); assert.equal(on('jaw').length, 2, 'two lower wholly on the jaw');
+  // a cone's mean is near its base: an upper canine's tip is below its base (tip down), a lower one's above
+  for (const t of on('head')) assert.ok(t.uMean > (t.u[0] + t.u[1]) / 2, `upper canine tip down: ${JSON.stringify(t)}`);
+  for (const t of on('jaw')) assert.ok(t.uMean < (t.u[0] + t.u[1]) / 2, `lower canine tip up: ${JSON.stringify(t)}`);
+  assert.ok(M.coat.parts > 300); assert.equal(M.coat.rigid, M.coat.parts, 'every loose part of the coat (tufts, eyes, spots) moves whole');
+});
+
+test('47 tiger stage 3: common.py\'s copies of 47\'s spring and gust are 47\'s (review 1 of #683)', (t) => {
+  const py = spawnSync('python3', ['--version']);
+  if (py.status !== 0) return t.skip('no python3 here');
+  // common.py needs Blender's modules only to load: stand-ins for them
+  const code = `import sys, types, json
+sys.modules['bpy'] = types.ModuleType('bpy'); mu = types.ModuleType('mathutils'); mu.Vector = lambda *a: a; sys.modules['mathutils'] = mu
+sys.path.insert(0, ${JSON.stringify(path.join(REPO, 'tools/blender/47-tiger'))})
+import common as c
+print(json.dumps({'SPRING': c.SPRING, 'GUST': c.WIND_GUST, 'GAIT': c.GAIT, 'gx': [c.gust_x(b) for b in (0, 1.3, 3.99, 4, 9.5, -0.5)],
+  'push': c.spring_push(96, 1 / 48, {0, 48})}))`;
+  const got = JSON.parse(execFileSync('python3', ['-c', code], { encoding: 'utf8' }));
+  for (const k of Object.keys(got.SPRING)) assert.equal(got.SPRING[k], SPRING[k], `SPRING.${k}`);
+  assert.deepEqual(got.GUST, WIND.GUST);
+  for (const k of Object.keys(got.GAIT)) assert.equal(got.GAIT[k], GAIT[k], `GAIT.${k}`);
+  [0, 1.3, 3.99, 4, 9.5, -0.5].forEach((b, i) => assert.ok(Math.abs(got.gx[i] - gustX(b)) < 1e-12, `gustX(${b})`));
+  const S = springCreate(), want = [];
+  for (let f = 0; f < 96; f++) { if (f === 0 || f === 48) S.vx += SPRING.KICK_V; springStep(S, 1 / 48); want.push(S.dx); }
+  got.push.forEach((x, i) => assert.ok(Math.abs(x - want[i]) < 1e-12, `the push at frame ${i}: ${x} against ${want[i]}`));
+});
+
+test('47 tiger stage 3: clips.sh takes only a whole number of beats, so a repeat stays on the click (review 1 of #683)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tiger47-clips-'));
+  try {
+    const frames = (name, n) => { const d = path.join(dir, name); fs.mkdirSync(d); for (let i = 0; i < n; i++) fs.writeFileSync(path.join(d, `${String(i).padStart(4, '0')}.png`), ''); return d; };
+    const sh = d => spawnSync('sh', [path.join(REPO, 'tools/blender/47-tiger/clips.sh'), '--check', d], { encoding: 'utf8' });
+    assert.equal(sh(frames('beat', 24)).status, 0, 'one beat');
+    assert.equal(sh(frames('two-bars', 192)).status, 0, 'two bars');
+    const off = sh(frames('one-more', 25));
+    assert.notEqual(off.status, 0, 'a beat and a frame: refused'); assert.match(off.stderr, /25 frames, not a whole number of beats/);
+    assert.notEqual(sh(frames('none', 0)).status, 0, 'no frames: refused');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// the scene's files, sheets included, within docs/BLENDER_FILES.md's 12 MB, each in a type the stage serves (review 1
+// of #683: the sheets were left out of the sum, and were .png, a 404 on the stage); when they are in this checkout
+const MODEL = path.join(REPO, 'out/47-tiger/model'), SHEETS = path.join(REPO, 'out/47-tiger/sheets/sheets.json');
+test('47 tiger stage 3: the scene\'s files with the sheets within 12 MB, each a type the stage serves (when the files are here)', (t) => {
+  const jsons = ['tiger', 'leaves', 'jungle'].map(n => path.join(MODEL, `${n}.json`));
+  if (![...jsons, SHEETS].every(f => fs.existsSync(f))) return t.skip('out/47-tiger/ is not here (the side branch holds it)');
+  const [T, L, J] = jsons.map(f => JSON.parse(fs.readFileSync(f, 'utf8'))), S = JSON.parse(fs.readFileSync(SHEETS, 'utf8'));
+  const sheets = Object.values(S).filter(v => v && typeof v === 'object' && 'grid' in v);
+  assert.equal(sheets.length, 4, 'the drop, the mist, the breath, the spray');
+  for (const s of sheets) {
+    assert.match(s.file, /\.webp$/, `${s.file}: the stage serves .glb, .json, .jpg, .webp`);
+    assert.equal(fs.statSync(path.join(path.dirname(SHEETS), s.file)).size, s.bytes, `${s.file}: its bytes as sheets.json says`);
+    assert.ok(s.bytes <= 6 * 1024 * 1024, s.file);
+  }
+  assert.equal(S.blender, '5.3.1'); assert.match(S.script['tools/blender/47-tiger/sheets.py'], /^[0-9a-f]{64}$/);
+  const total = T.bytes + L.bytes + J.bytes + J.backdrop.bytes + sheets.reduce((a, s) => a + s.bytes, 0);
+  assert.ok(total <= 12 * 1024 * 1024, `the scene's files: ${total} bytes`);
 });

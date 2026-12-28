@@ -282,14 +282,14 @@ The owl's keys (rest, blink_half, blink, look_l, look_r). Top: Blender. Bottom: 
 The brief's "Stage 3": clips from Blender at 120 bpm with a click. They show each of the tiger's actions, the leaves' shape keys driven by a kick and a gust, the sheets, and the vines' swing (parked in #666 at stage 2c, taken here). **The user picks the actions.** Nothing is in the scene's code yet: that is stage 4.
 
 - **Assumed:** the mouth is new in the model. The 2a tiger had no lips to open, so `growl` stretched its chin. rig.py now cuts the lips along a plane round the muzzle (nothing opens at rest) and puts a dark cavity, a tongue and four canines inside. They are three flat, single-sided materials, glowing at the coat's 0.78.
-- **Assumed:** the walk reaches. 47's gait puts a paw up to 0.99 from its hip at the ends of a stance, but the legs reach 0.93. So the shoulder blade slides (fore) and the hip shifts (hind) by what is missing. Without this, a paw slid 0.07.
+- **Assumed:** the walk reaches. 47's gait puts a paw up to 0.99 from its hip at the ends of a stance, but the legs reach 0.93. So the shoulder blade slides (fore) and the hip shifts (hind) by what is missing. Without this, a paw slid 0.07. `shake_off` does the same, with its paws pinned where they stand; standing, a leg's reach is never shorter than its reach at rest, so the rest pose stays rest.
 - **Assumed:** the turn tolerance is 1.5° (paws.mjs, `TOL`): the angle at which a paw's toe (0.17 long) moves as far as the slide tolerance, 0.0045 units, which is a pixel at 960x540. At 174 bpm the hind paw turns 0.96° at lift-off. That turn comes from the file's sampling (24 frames a beat), not from the rig.
 - **Assumed:** the swing is on the two nearer vines (`SWING` 0 and 1; the far one stays still). Their gust is 47's at the wind knob's top.
 - **Assumed:** how the leaves' keys are driven (below) is this clip's proposal for stage 4.
 - **Assumed:** the vines' clip is a study. In the frame's own light the vines are near black on black, so their swing is drawn in plain grey.
 - `growl` and `shake_off` are the brief's proposals, marked so in tiger.json.
 
-**The clips** (mp4, 960x540, 48 frames a second, the click on the beats, the bar's first higher. A loop plays twice, a one-beat action four times, a two-beat one twice):
+**The clips** (mp4, 960x540, 48 frames a second, the click on the beats, the bar's first higher. Every clip is a whole number of beats: n frames a pass, not n + 1, so a repeat stays on the click, and clips.sh refuses any other count. A loop plays twice, a one-beat action four times, a two-beat one twice):
 
 | Clip | What it shows |
 |---|---|
@@ -310,10 +310,10 @@ The brief's "Stage 3": clips from Blender at 120 bpm with a click. They show eac
 | [sheet-spray](https://github.com/borboss366/cellular-viz/blob/mac/tiger-stage3-clips/clips/sheet-spray.mp4?raw=true) | spray off the fur, once a bar |
 
 - **The factory** (tools/blender/47-tiger/, Blender 5.3.1 headless; build.py runs rig.py and actions.py before export.py):
-  - `rig.py`: 30 deforming bones (hips, spine 1–3, chest, neck, head, jaw, two ears, six tail bones, two shoulder blades, and an upper, a lower and a paw on each leg, through 47's hip, knee and paw points) and 9 controls (the root, an IK target and a pole per leg). The weights come from Blender's bone heat on a voxel copy, transferred onto the mesh. Each loose part (the tufts, the eyes, the canines) takes the weights of the nearest body vertex, so it moves rigidly. The face's keys are `blink`, `squint`, `snarl`, `ears_back` and `sniff`.
-  - `actions.py`: the brief's table, keyed at 24 frames a beat, one NLA track an action. The walk is 47's `gaitStep` and `pawOf`: the paws are pinned by IK. The weight rolls through the hips and the chest, and the spine sways. The neck and the head undo the body's nod, so the head stays level. The tail lags (`TAIL_LAG`).
+  - `rig.py`: 30 deforming bones (hips, spine 1–3, chest, neck, head, jaw, two ears, six tail bones, two shoulder blades, and an upper, a lower and a paw on each leg, through 47's hip, knee and paw points) and 9 controls (the root, an IK target and a pole per leg). The weights come from Blender's bone heat on a voxel copy, transferred onto the mesh. Each loose part of the coat (the tufts, the eyes, the spots) takes the weights of the nearest body vertex, so it moves rigidly. The mouth's parts are placed by the head's own axes: the cavity is wide and flat, its roof on the head and its floor on the jaw. The tongue lies on the floor below the lips' plane, wholly on the jaw. The upper canines hang tip down, wholly on the head; the lower stand tip up, wholly on the jaw. The face's keys are `blink`, `squint`, `snarl`, `ears_back` and `sniff`.
+  - `actions.py`: the brief's table, keyed at 24 frames a beat, one NLA track an action. The walk is 47's `gaitStep` and `pawOf`: the paws are pinned by IK. The weight rolls through the hips and the chest, and the spine sways. The neck and the head undo the body's nod, so the head stays level. The tail lags (`TAIL_LAG`). A whole-body action keys a whole pose on every frame: every bone's turn, place and size, and every IK target. The other actions' tracks are muted while it is keyed. Without this, prowl's low hips played under `shake_off`, and its paw lifted 0.0155 in the file.
   - `export.py` writes tiger.glb with the actions. Then it keeps in each action only its own bones (a standing action never holds the legs). It sets each channel's first sample to its last, because Blender samples a track's first frame before the IK has caught up. It checks that an action that is not a loop ends at rest. tiger.json lists the actions: beats, loop, proposal, bones.
-  - `paws.mjs` (node) plays the file's own skeleton as three's mixer would, the clip's time set from 47's gait phase, at 60 frames a second. It measures every paw while it is on the ground and writes paws.json. It refuses a file three could not read (`glbFaults`).
+  - `paws.mjs` (node) plays the file's own skeleton as three's mixer would, the clip's time set from 47's gait phase, at 60 frames a second. It measures every paw while it is on the ground (its slide, its turn, its height off the ground) and writes paws.json. It also measures the mouth's parts in the head's frame (from tiger.json) and the coat's loose parts: 352 of 352 move rigidly. It refuses a file three could not read (`glbFaults`).
   - `leaf_clips.py`, `vine_sim.py`, `sheets.py` and `clips.py` render the frames; `clips.sh` makes the clips.
 - **The paws on the ground** (paws.mjs, paws.json; tiger47-stage3.test.mjs checks every stance against 47's maths and every number against the tolerance: slide 0.005 units, turn 1.5°):
 
@@ -322,9 +322,10 @@ The brief's "Stage 3": clips from Blender at 120 bpm with a click. They show eac
   | `walk` at 90 / 120 / 174 bpm | 0.00053 / 0.00037 / 0.00417 | 0.018 / 0.018 / 0.959 |
   | `prowl` at 90 / 120 / 174 bpm | 0.00082 / 0.00055 / 0.00406 | 0.018 / 0.018 / 0.959 |
   | `walk_flat` at 120 bpm | 0.00057 | 0.000 |
-  | a stop at 120 bpm: `walk` and `walk_flat` mixed by `go` at the same phase, `go` 1 → 0 over two beats, still, and back | 0.00346 | 0.184 |
+  | a stop at 120 bpm: `walk` and `walk_flat` mixed by `go` at the same phase, `go` 1 → 0 over two beats, still, and back. At `go` 0 every paw is 0.00039 off the ground at most | 0.00346 | 0.184 |
+  | `shake_off` at 120 bpm, standing | 0.00148 | 0.054 |
 
-  At 174 bpm the largest slide is the hind paw at lift-off, the same 24-frames-a-beat sampling as the turn.
+  At 174 bpm the largest slide is the hind paw at lift-off, the same 24-frames-a-beat sampling as the turn. A paw on the ground stands 0.0028 off it at most (the walk at 174 bpm, and the stop), 0.0007 at most in the walks at 120 bpm and below, 0.0013 in `shake_off`. `shake_off`'s 0.0015 is the same sampling of a shake at three cycles a beat.
 - **The file** (export.py, tiger.json; turntable.mjs draws it in three.js from eight sides): see "Their numbers" below.
 - **The leaves' keys** (leaf_clips.py, leaves-kick-gust.json, every key at every frame), from 47's own maths:
   - `push` is 47's leaf spring (K 60, C 7) kicked on beats 1 and 3 at the kick's full size: the spring's give over the largest give one kick makes on a still spring (0.0388).
@@ -336,14 +337,14 @@ The brief's "Stage 3": clips from Blender at 120 bpm with a click. They show eac
   - The light vines' 2,717 points: 1,648 follow the ropes. The bar's 96 frames are cut to 7 shape keys (`swing_0` …) with weights per frame. The worst error is 0.0115 units (0.99 px at 960x540), the mean 0.0006.
   - The swing is 0.374 units at most (32 px). Toward the room: 0.000. The ropes settle 0.414 units below stage 1's curve, since a real rope hangs lower than the drawn one.
   - The keys are on the light vines in the .blend. jungle.glb gets them in stage 4.
-- **The sheets** (sheets.py, sheets.json: one picture each, its frames left to right and top to bottom on a transparent film, under 47's moon):
+- **The sheets** (sheets.py, sheets.json: one picture each, its frames left to right and top to bottom on a transparent film, under 47's moon. Each is lossless WebP, a type the stage serves; read back it is the render to the bit. sheets.json gives each file's bytes, Blender's version and the script's sha256):
 
-  | Sheet | Made with | Frames | Plays | Adds to the frame at most (luma of 255) | Covered |
-  |---|---|---|---|---|---|
-  | a drop hitting a leaf | Mantaflow liquid, the blade held out (the scene draws its own leaf) | 24 of 128x128 (768x512) | once, 1 beat | 79.5 | 10.2 % |
-  | low mist | Mantaflow smoke drifting in on a wind, churned by turbulence; two bars crossfaded into a loop | 48 of 256x128 (2048x768) | a loop, 4 beats (12 frames a beat) | 28.9 | 36.4 % |
-  | the tiger's breath | Mantaflow smoke, a sixth of a second, out to the room and a little down | 32 of 128x128 (1024x512) | once, 32 frames | 34.0 | 14.8 % |
-  | spray off the fur | a particle system, 500 droplets from a body shape in its first 6 frames | 24 of 256x128 (1536x512) | once, 1 beat | 64.3 | 6.5 % |
+  | Sheet | Made with | Frames | Plays | Adds to the frame at most (luma of 255) | Covered | File |
+  |---|---|---|---|---|---|---|
+  | a drop hitting a leaf | Mantaflow liquid, the blade held out (the scene draws its own leaf) | 24 of 128x128 (768x512) | once, 1 beat | 79.5 | 10.2 % | drop.webp, 84,566 bytes |
+  | low mist | Mantaflow smoke drifting in on a wind, churned by turbulence; two bars crossfaded into a loop | 48 of 256x128 (2048x768) | a loop, 4 beats (12 frames a beat) | 28.8 | 36.3 % | mist.webp, 1,374,046 bytes |
+  | the tiger's breath | Mantaflow smoke, a sixth of a second, out to the room and a little down | 32 of 128x128 (1024x512) | once, 32 frames | 34.0 | 14.8 % | breath.webp, 195,750 bytes |
+  | spray off the fur | a particle system, 500 droplets from a body shape in its first 6 frames | 24 of 256x128 (1536x512) | once, 1 beat | 62.8 | 6.5 % | spray.webp, 150,440 bytes |
 
   The drop's and the spray's highest values are the moon's glint on a few pixels. Stage 4 sets each sheet's gain against the frame. EEVEE drew nothing of the smoke here (its grids held it), so the mist and the breath are rendered with Cycles.
 - **The badger's table** (the brief's "What the builder reports") for this stage. The last column is the user's to fill from the clips.
@@ -359,11 +360,12 @@ The brief's "Stage 3": clips from Blender at 120 bpm with a click. They show eac
 
 | | The file | The budget |
 |---|---|---|
-| tiger.glb | 4.30 MB with the 9 actions (2a's: 2.95 MB). The scene's files (tiger, leaves, jungle, backdrop, by their json: export.py, leaf_export.py, jungle_export.py): 8.83 MB | 5 MB a file, 12 MB a scene (#638) |
+| tiger.glb | 4.26 MB with the 9 actions (2a's: 2.95 MB). The scene's files (tiger, leaves, jungle, backdrop and the four sheets, by their json: export.py, leaf_export.py, jungle_export.py, sheets.py): 10.51 MB, the sheets 1.72 MB of it | 5 MB a file, 12 MB a scene (docs/BLENDER_FILES.md) |
 | Triangles, bones | 44,592 (the mouth's inside included), 30 bones | 45,000; 48 |
-| three.js | three's count agrees with tiger.json: 4 meshes (one a material: three splits them), 4 materials, 30 bones. Warm: the longest task 15.3 ms, the whole load 129 ms | 50 ms; 1,000 ms |
+| three.js | three's count agrees with tiger.json: 4 meshes (one a material: three splits them), 4 materials, 30 bones. Warm: the longest task 15.0 ms, the whole load 123 ms | 50 ms; 1,000 ms |
 
 - **Left out**, as the stretch says: stage 4, `?jungle=glb`, the frog and the cat, the leaves' variants (#656).
+- **Parked** (#682): a belly lag; the vines' keys into jungle.glb; turn.py's renders. Also the face's details stage 2a put off to stage 3 and still not made: the whiskers, the eyes' wet clear coat and the gums.
 
 ## His rulings
 
