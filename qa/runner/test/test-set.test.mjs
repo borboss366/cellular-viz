@@ -243,6 +243,21 @@ test('#651: 12 MB a scene holds per scene number, not for all of a PR\'s files t
   // sized files with no scene number are a group of their own
   const loose = T.sizeCheck([add('tools/blender/helper.py'), add(a52)], { 'tools/blender/helper.py': 12e6 + 1, [a52]: 1 });
   assert.equal(loose.ok, false); assert.match(loose.reasons.join('; '), /the files with no scene number in .*12\.01 MB/);
+  // review 1: the 12 MB a scene alone, every file within 6 MB: three 4.5 MB in 52 (13.5 MB) beside 7 MB in 53
+  const c52 = 'experiments/assets/52/c.jpg', only = T.sizeCheck([add(a52), add(b52), add(c52), add(a53), add(b53)], { [a52]: 4.5e6, [b52]: 4.5e6, [c52]: 4.5e6, [a53]: 3.5e6, [b53]: 3.5e6 });
+  assert.equal(only.ok, false); assert.equal(only.reasons.length, 1, only.reasons.join('; '));
+  assert.match(only.reasons[0], /^scene 52's files .*13\.50 MB \(13500000 bytes\) together, over the 12\.00 MB a scene/);
+  // and files with no number, each within 6 MB, 13.5 MB together (two cannot pass 12 MB: three)
+  const loose3 = ['tools/blender/helper.py', 'tools/blender/pack.mjs', 'experiments/assets/shared.jpg'];
+  const three0 = T.sizeCheck(loose3.map(add), Object.fromEntries(loose3.map(p => [p, 4.5e6])));
+  assert.equal(three0.ok, false); assert.equal(three0.reasons.length, 1, three0.reasons.join('; '));
+  assert.match(three0.reasons[0], /^the files with no scene number .*13\.50 MB \(13500000 bytes\) together, over the 12\.00 MB a scene/);
+  // review 1: an unread file is its own scene's (no total, null); another scene is still held to its 12 MB
+  const un = T.sizeCheck([add(a52), add(b52), add(c52), add(a53)], { [a52]: 4.5e6, [b52]: 4.5e6, [c52]: 4.5e6 });
+  assert.equal(un.ok, false);
+  assert.deepEqual(un.scenes, [{ nn: '52', total: 13.5e6, files: 3 }, { nn: '53', total: null, files: 1 }]);
+  assert.match(un.reasons.join('; '), /experiments\/assets\/53\/c\.jpg: its size could not be read/);
+  assert.match(un.reasons.join('; '), /scene 52's files .*13\.50 MB/, 'the unread file in 53 does not hide 52 over its 12 MB');
   // through the CLI: one line per scene, PASS
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ts-651-'));
   const git = (...x) => { const g = spawnSync('git', ['-C', dir, ...x], { encoding: 'utf8' }); assert.equal(g.status, 0, g.stderr); return g.stdout.trim(); };
@@ -257,6 +272,10 @@ test('#651: 12 MB a scene holds per scene number, not for all of a PR\'s files t
     assert.equal(out.status, 0, out.stdout + out.stderr);
     assert.match(out.stdout, /7\.00 MB {2}scene 52 \(2 files\)/); assert.match(out.stdout, /7\.00 MB {2}scene 53 \(2 files\)/);
     assert.match(out.stdout, /14\.00 MB {2}together \(4 files\); 12\.00 MB holds per scene/); assert.match(out.stdout, /^PASS$/m);
+    // a scene with a file not in the commit: '?' for that scene, not a part sum
+    fs.writeFileSync(tsv, [...files.map(f => `added\t${f.path}`), 'added\texperiments/assets/53/gone.jpg'].join('\n') + '\n');
+    const gone = spawnSync(process.execPath, [path.join(RUNNER, 'test-set.mjs'), 'check-size', '--files', tsv, '--rev', 'HEAD'], { cwd: dir, encoding: 'utf8' });
+    assert.equal(gone.status, 1, gone.stdout); assert.match(gone.stdout, /^ +\? MB {2}scene 53 \(3 files\)$/m); assert.match(gone.stdout, /7\.00 MB {2}scene 52 \(2 files\)/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

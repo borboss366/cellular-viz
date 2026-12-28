@@ -125,7 +125,8 @@ export const sizedFiles = files => files.filter(f => f && f.status !== 'removed'
  * The size check. files: [{ status, path }]; sizes: { path: bytes } (or a Map) from the commit in git.
  * -> { ok, rows: [{ path, size }], total, scenes, reasons }; a size that is missing or not a whole number refuses.
  * SIZE.SCENE holds per scene number (#651: two 7 MB scenes in one PR are not one 14 MB scene); scenes is
- * [{ nn, total, files }] in number order, nn null for sized files with no number, which count as one group of their own
+ * [{ nn, total, files }] in number order, nn null for sized files with no number, which count as one group of their own;
+ * total null for a group with a file whose size could not be read (that file refuses; the other groups are still checked)
  */
 export function sizeCheck(files, sizes, others = []) {
   const get = p => (sizes instanceof Map ? sizes.get(p) : sizes && Object.prototype.hasOwnProperty.call(sizes, p) ? sizes[p] : undefined);
@@ -146,10 +147,11 @@ export function sizeCheck(files, sizes, others = []) {
   const by = new Map();
   for (const r of rows) {
     const nn = NUMBER(r.path) ?? null, g = by.get(nn) || { nn, total: 0, files: 0 };
-    g.files++; if (r.size !== null) g.total += r.size; by.set(nn, g);
+    g.files++; if (r.size === null) g.total = null; else if (g.total !== null) g.total += r.size; by.set(nn, g);
   }
   const scenes = [...by.values()].sort((a, b) => (a.nn === null) - (b.nn === null) || String(a.nn).localeCompare(String(b.nn)));
-  if (!unread) for (const g of scenes) if (g.total > SIZE.SCENE) reasons.push(`${g.nn === null ? 'the files with no scene number' : `scene ${g.nn}'s files`} in experiments/assets/ and tools/blender/: ${mb(g.total)} MB (${g.total} bytes) together, over the ${mb(SIZE.SCENE)} MB a scene (docs/BLENDER_FILES.md): the user decides`);
+  // a group with an unread file has no total (null, its own reason above); every other group is still held to 12 MB
+  for (const g of scenes) if (g.total !== null && g.total > SIZE.SCENE) reasons.push(`${g.nn === null ? 'the files with no scene number' : `scene ${g.nn}'s files`} in experiments/assets/ and tools/blender/: ${mb(g.total)} MB (${g.total} bytes) together, over the ${mb(SIZE.SCENE)} MB a scene (docs/BLENDER_FILES.md): the user decides`);
   return { ok: !reasons.length, rows, total, scenes, reasons };
 }
 /** paths at rev, from git ls-tree -r -l --full-tree: path -> { mode, size } (size null for a gitlink). null when git
@@ -363,7 +365,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.log(`check-size${pr && /^\d+$/.test(pr) ? ` #${pr}` : ''} at ${rev.slice(0, 8)} (at most ${mb(SIZE.FILE)} MB a file, ${mb(SIZE.SCENE)} MB a scene):`);
     for (const x of r.rows) console.log(`  ${x.size === null ? '      ?' : mb(x.size).padStart(7)} MB  ${x.path}${x.kept ? '  (the scene\'s, not in the PR)' : ''}`);
     const kept = r.rows.filter(x => x.kept).length, n = r.rows.length;
-    if (r.scenes.length > 1) for (const g of r.scenes) console.log(`  ${mb(g.total).padStart(7)} MB  ${g.nn === null ? 'with no scene number' : `scene ${g.nn}`} (${g.files} file${g.files === 1 ? '' : 's'})`);
+    if (r.scenes.length > 1) for (const g of r.scenes) console.log(`  ${g.total === null ? '      ?' : mb(g.total).padStart(7)} MB  ${g.nn === null ? 'with no scene number' : `scene ${g.nn}`} (${g.files} file${g.files === 1 ? '' : 's'})`);
     console.log(`  ${mb(r.total).padStart(7)} MB  together (${n} file${n === 1 ? '' : 's'}${kept ? `, ${kept} of them already in the scene` : ''})${r.scenes.length > 1 ? `; ${mb(SIZE.SCENE)} MB holds per scene` : ''}`);
     if (r.ok) console.log('PASS'); else { for (const x of r.reasons) console.log(`REFUSED: ${x}`); }
     process.exit(r.ok ? 0 : 1);
