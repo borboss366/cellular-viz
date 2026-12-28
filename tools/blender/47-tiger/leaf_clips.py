@@ -4,7 +4,8 @@
 # Opens out/47-tiger.blend and renders the six kinds at the front layers' size (stage 2b's leaf_<kind>, their cloth
 # keys), in two rows of three (banana, fan palm, monstera above; sword grass, fern, round leaf below), from the room, under 47's moon, 24 frames a beat at 120 bpm for two bars, 960x540, with EEVEE, into
 # out/47-tiger/clips/leaves-kick-gust/NNNN.png; clips.sh makes the clip with its click.
-# What moves the keys is 47's own maths (experiments/47-tiger-leaves-math.mjs, copied here as numbers):
+# What moves the keys is 47's own maths (experiments/47-tiger-leaves-math.mjs; common.py's SPRING, WIND_GUST, gust_x
+# and spring_push, which tiger47-stage3.test.mjs checks against it):
 #   push   a kick on each bar's first and third beat, through 47's leaf spring (SPRING: K 60, C 7, a kick's push
 #          KICK_V 0.6, at its full size here, every leaf at the kick's place), integrated at the clip's frames; the
 #          key is the spring's give over PUSH_AT, the largest give one kick makes on a still spring (so a kick bends

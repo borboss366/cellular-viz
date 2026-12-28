@@ -3,10 +3,12 @@
 # jungle's is needed):
 #   blender --background --factory-startup --python tools/blender/47-tiger/sheets.py [-- --only drop,mist]
 # Each sheet: a simulation baked by Blender (Mantaflow for the fluid and the smoke, a particle system for the spray),
-# every frame rendered small (EEVEE; Cycles for the smoke, which EEVEE did not draw) on a transparent film under one cool moon (47's), the frames packed left to
-# right, top to bottom into one picture (out/47-tiger/sheets/<name>.png, never committed: the side branch) with
-# sheets.json (its frame size, grid, frames, frames a beat at which the scene plays it, loop or once, and the most it
-# adds to the frame: its brightest pixel's luma times its alpha, 0-255). Then a clip of the sheet playing at 120 bpm
+# every frame rendered small (EEVEE; Cycles for the smoke, which EEVEE did not draw) on a transparent film under one
+# cool moon (47's), the frames packed left to right, top to bottom into one picture: out/47-tiger/sheets/<name>.webp,
+# never committed (the side branch). WebP because the stage serves .webp and not .png (docs/BLENDER_FILES.md),
+# lossless (Blender's quality 100), checked on reading it back. sheets.json: Blender's version, this script's sha256,
+# and for each sheet its file and bytes, frame size, grid, frames, frames a beat at which the scene plays it, loop or
+# once, and the most it adds to the frame (its brightest pixel's luma times its alpha, 0-255). Then a clip of the sheet playing at 120 bpm
 # over black, scaled up to the clip's frame (out/47-tiger/clips/sheet-<name>/, clips.sh makes the clip):
 #   drop    a drop hitting a leaf: Mantaflow liquid, a drop falling onto a tilted blade (an obstacle, held out of the
 #           picture: the scene draws its own leaf), the splash; once, one beat (24 frames)

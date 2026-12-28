@@ -72,6 +72,7 @@ def ropes():
 def simulate(pts, edges, pins):
     # an earlier run's ropes and wind go first (review 1 of #683: the wind was left in the .blend)
     for o in [o for o in bpy.data.objects if o.name.startswith(('vine_ropes', 'vine_gust'))]: bpy.data.objects.remove(o)
+    for m in [m for m in bpy.data.meshes if m.name.startswith('vine_ropes') and m.users == 0]: bpy.data.meshes.remove(m)
     sc = bpy.context.scene
     sc.render.fps = int(FPB * BPM / 60); sc.render.fps_base = 1.0   # 48: the clip's time is the music's
     col = fresh_collection('vine_sim')
@@ -95,7 +96,7 @@ def simulate(pts, edges, pins):
     hw = halfW(-zmid); ymid = sum(p.z for p in pts) / len(pts)
     frames, settled = [], None
     for f in range(1, n + 2):
-        beats = (f - 1 - n0) / FPB; ph = (beats / 4) % 1.0
+        beats = (f - 1 - n0) / FPB
         w.field.strength = GUST_STRENGTH if f > n0 else 0.0
         w.location = Vector((hw * gust_x(beats), zmid, ymid))
         sc.frame_set(f)
@@ -175,7 +176,10 @@ def main():
            'error_max': float(err.max()), 'gust': {'r': GUST_R, 'dir': GUST_DIR, 'strength': GUST_STRENGTH}, 'cloth': CLOTH}
     os.makedirs(CLIPS, exist_ok=True)
     with open(os.path.join(CLIPS, 'vines.json'), 'w') as fh: json.dump(out, fh)
-    bpy.data.objects.remove(ob)
+    # the simulation's ropes, their mesh and their collection go before the .blend is saved: only the keys stay
+    rope_mesh = ob.data; bpy.data.objects.remove(ob); bpy.data.meshes.remove(rope_mesh)
+    col = bpy.data.collections.get('vine_sim')
+    if col is not None and not col.objects: bpy.data.collections.remove(col)
     bpy.ops.wm.save_as_mainfile(filepath=BLEND, compress=True)
     if '--no-render' in args: return
     render(light, Wt)
