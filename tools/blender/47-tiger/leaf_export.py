@@ -36,6 +36,8 @@ def run():
     bpy.context.view_layer.objects.active = obs[0]
     os.makedirs(MODEL, exist_ok=True)
     glb = os.path.join(MODEL, 'leaves.glb')
+    # no tangents (review 1 of #691 asked): three draws leaf_nrm from the screen's derivatives without them; with them
+    # the leaves' file is 319,160 bytes bigger quantized and the scene 237,979 bytes over its 12 MB (scene_size.mjs)
     bpy.ops.export_scene.gltf(filepath=glb, export_format='GLB', use_selection=True, export_apply=False, export_yup=True,
                               export_animations=False, export_cameras=False, export_lights=False, export_extras=False,
                               export_materials='EXPORT', export_image_format='AUTO', export_image_quality=92,

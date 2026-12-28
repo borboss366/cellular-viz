@@ -22,7 +22,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import V, PAL, KIND, ASPECT, SEED, layout_of, visible_at, log, fresh_collection, link, activate, node_group, material, run_alone, tri_count, Nodes
 from mathutils import Matrix
 
-VARIANTS = 3   # stage 4 (#656): a third of each kind, so the frame stops looking like one leaf copied many times
+# stage 4 (#656): a third of each kind, so the frame stops looking like one leaf copied many times. LEAF47_VARIANTS
+# only for the page's study of the sheet's room (review 1 of #691: 1, 2 or 3 variants side by side)
+VARIANTS = int(os.environ.get('LEAF47_VARIANTS', '3'))
 # the tip rolled over towards the room (radians over the last 0.38 of the length), so the dark underside shows (review
 # 1): one variant of each broad leaf
 FOLD = {('banana', 1): 3.6, ('monstera', 1): 3.4, ('round', 1): 3.4}

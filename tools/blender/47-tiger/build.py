@@ -14,7 +14,10 @@
 # paws.mjs (the paws on the ground at 90, 120 and 174 bpm, paws.json), vine_sim.py (the vines' swing: the shape keys
 # on the light vines and a study clip), leaf_clips.py (the leaves' keys by a kick and a gust), clips.py (the tiger's
 # actions) and, from an empty file, sheets.py (the water, the mist, the breath and the spray); clips.sh makes the
-# clips from their frames.
+# clips from their frames. Stage 4 adds the vines' keys into jungle.glb (vine_sim.py, then jungle_export.py, both run
+# here) and the leaves' variants; then a second step packs the scene's files (the three models quantized, the backdrop,
+# the sheets) into experiments/assets/47/, where ?jungle=glb reads them:
+#   node tools/blender/47-tiger/assets.mjs
 import bpy, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common, tiger, stripes, leaves, watchers, forest, backdrop, model, rig, actions, export, leaf_model, leaf_export, jungle_model, jungle_export, vine_sim

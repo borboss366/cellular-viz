@@ -44,6 +44,10 @@ FULL_TRIS, LIGHT_TRIS = 1500, 400   # the budget's leaf, front and deep
 NRM, BEAD_SCALE, BEAD_SHARE, BEAD_R, BEAD_HEIGHT = 1024, 40.0, 0.22, 0.34, 0.004
 # the sheet's halves in Blender's UVs (v up): the russet copy above the green, the undersides right of the fronts
 SHEET = {'russet_dv': 0.5, 'under_du': 0.5}
+# the page's study (review 1 of #691), never the default: LEAF47_FRONTS=half packs the fronts in two groups into the
+# sheet's whole left half (each island twice the area) and bakes no russet copy (the scene would tint the russet)
+FRONTS = os.environ.get('LEAF47_FRONTS', 'quarter')
+if FRONTS == 'half': SHEET = {'russet_dv': 0.0, 'under_du': 0.5}
 TEX = 2048
 MODEL = os.path.join(OUT_DIR, 'model')
 
@@ -90,12 +94,14 @@ def unwrap_sheet(objs):
         me = o.data; uv = (me.uv_layers.get('UVMap') or me.uv_layers.new(name='UVMap')).data
         for loop in me.loops:
             co = me.vertices[loop.vertex_index].co; uv[loop.index].uv = (co.x, co.z)
-    activate(objs[0])
-    for o in objs[1:]: o.select_set(True)
-    bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.select_all(action='SELECT')
-    bpy.ops.uv.pack_islands(margin=0.01, rotate=True)
-    bpy.ops.object.mode_set(mode='OBJECT')
-    for o in objs: shift_uv(o, scale=0.5)
+    groups = [objs] if FRONTS != 'half' else [objs[0::2], objs[1::2]]
+    for g, group in enumerate(groups):
+        bpy.ops.object.select_all(action='DESELECT'); activate(group[0])
+        for o in group[1:]: o.select_set(True)
+        bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.select_all(action='SELECT')
+        bpy.ops.uv.pack_islands(margin=0.01, rotate=True)
+        bpy.ops.object.mode_set(mode='OBJECT')
+        for o in group: shift_uv(o, scale=0.5, dv=0.5 * g)
 
 
 def shift_uv(ob, du=0.0, dv=0.0, scale=1.0, only=None):
@@ -265,7 +271,7 @@ def run():
     if sc.world is None: sc.world = bpy.data.worlds.new('world')
     obs = list(full.values())
     for o in obs: o.data.materials.clear(); o.data.materials.append(src)
-    for russet in (0.0, 1.0):
+    for russet in ((0.0, 1.0) if SHEET['russet_dv'] else (0.0,)):
         for o in obs:
             o.color = (0.5, russet, 1.0, 1.0)
             if russet: shift_uv(o, dv=SHEET['russet_dv'])

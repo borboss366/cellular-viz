@@ -551,10 +551,10 @@
  "scripts": {
   "tools/blender/47-tiger/common.py": "4965fbb15bdd6a876ad82376ceeeaab71cc0f7b2eb23a7f24693a62d30268832",
   "tools/blender/47-tiger/export.py": "3510c40ceefc02d587aa3e6bc9d225339ab826f0ddc17b78488e2f9f2ccbc16b",
-  "tools/blender/47-tiger/leaf_export.py": "f02d3988da264cb8abae49f067f3b182ebfbf5de1204555041824a725b33afce",
-  "tools/blender/47-tiger/leaf_model.py": "51f50d6e7241fd4d32721f3b6b85a5a97a9224e52a1dac8c0d36bddda19f7b18",
+  "tools/blender/47-tiger/leaf_export.py": "7b58ad226a596fea90f6e6ed9ae50a4b13f00f1fb917e733831e5f66733b9975",
+  "tools/blender/47-tiger/leaf_model.py": "555cdb4406bf2365c693eaeb45976fb94ed4b39aef76dd4acbf2cf6e6b8b9355",
   "tools/blender/47-tiger/leaf_sim.py": "5599a145dd0c9e557212fe20cec67e59ae447982451c60636b40604969fb7aba",
-  "tools/blender/47-tiger/leaves.py": "2052fddf9299b2d9dd9f4b1d12c77ac448cafb08c4c9d6306465a02647937fc2"
+  "tools/blender/47-tiger/leaves.py": "016fd2ebec362644dd03a18da3bf341b843b67f9fb49133ffef5669ed04f00f6"
  },
  "shapeKeys": [
   "curl",
