@@ -35,7 +35,7 @@ import {
   ACESFilmicToneMapping, NoToneMapping, SRGBColorSpace, PCFShadowMap,
   AdditiveBlending, BackSide, FrontSide, LinearFilter, REVISION,
 } from './vendor/three.module.js';
-import { trackGL, targetComplete, makeTargets as kitTargets, floatTargets, compileGuard, applyCamera, FINAL_VS, DITHER } from './host/three-kit.js';
+import { trackGL, targetComplete, makeTargets as kitTargets, floatTargets, compileGuard, applyCamera, FINAL_VS, HASH12, DITHER } from './host/three-kit.js';
 import * as M from './48-carousel-cake-math.mjs';
 
 export const THREE_REVISION = '187';
@@ -316,11 +316,7 @@ void main() {
 const FINAL_FS = `uniform sampler2D tScene, tGlow;
 uniform float uFade, uFrame;
 varying vec2 vUv;
-float hash12(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
-}
+${HASH12}
 void main() {
   vec3 c = texture2D(tScene, vUv).rgb + texture2D(tGlow, vUv).rgb * 0.24;
   float d = length(vUv - 0.5) * 1.42;
