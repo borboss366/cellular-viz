@@ -275,7 +275,7 @@ test('#651: 12 MB a scene holds per scene number, not for all of a PR\'s files t
     // a scene with a file not in the commit: '?' for that scene, not a part sum
     fs.writeFileSync(tsv, [...files.map(f => `added\t${f.path}`), 'added\texperiments/assets/53/gone.jpg'].join('\n') + '\n');
     const gone = spawnSync(process.execPath, [path.join(RUNNER, 'test-set.mjs'), 'check-size', '--files', tsv, '--rev', 'HEAD'], { cwd: dir, encoding: 'utf8' });
-    assert.equal(gone.status, 1, gone.stdout); assert.match(gone.stdout, /^ +\? MB {2}scene 53 \(3 files\)$/m); assert.match(gone.stdout, /7\.00 MB {2}scene 52 \(2 files\)/);
+    assert.equal(gone.status, 1, gone.stdout); assert.match(gone.stdout, /^ +\? MB {2}scene 53 \(3 files\)$/m); assert.match(gone.stdout, /7\.00 MB {2}scene 52 \(2 files\)/); assert.match(gone.stdout, /^ +\? MB {2}together \(5 files\)/m, 'no part sum together');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

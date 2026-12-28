@@ -131,17 +131,17 @@ export const sizedFiles = files => files.filter(f => f && f.status !== 'removed'
 export function sizeCheck(files, sizes, others = []) {
   const get = p => (sizes instanceof Map ? sizes.get(p) : sizes && Object.prototype.hasOwnProperty.call(sizes, p) ? sizes[p] : undefined);
   const rows = [], reasons = [];
-  let total = 0, unread = false;
+  let total = 0;
   for (const p of sizedFiles(files)) {
     const n = get(p);
-    if (!Number.isSafeInteger(n) || n < 0) { rows.push({ path: p, size: null }); unread = true; reasons.push(`${p}: its size could not be read from git, so the user decides`); continue; }
+    if (!Number.isSafeInteger(n) || n < 0) { rows.push({ path: p, size: null }); reasons.push(`${p}: its size could not be read from git, so the user decides`); continue; }
     rows.push({ path: p, size: n }); total += n;
     if (n > SIZE.FILE) reasons.push(`${p}: ${mb(n)} MB (${n} bytes), over the ${mb(SIZE.FILE)} MB a file (docs/BLENDER_FILES.md): the user decides`);
   }
   // the scene's files the PR does not touch (already on main): they count toward the scene, not as the PR's files
   for (const p of others) {
     const n = get(p);
-    if (!Number.isSafeInteger(n) || n < 0) { rows.push({ path: p, size: null, kept: true }); unread = true; reasons.push(`${p}: its size could not be read from git, so the user decides`); continue; }
+    if (!Number.isSafeInteger(n) || n < 0) { rows.push({ path: p, size: null, kept: true }); reasons.push(`${p}: its size could not be read from git, so the user decides`); continue; }
     rows.push({ path: p, size: n, kept: true }); total += n;
   }
   const by = new Map();
@@ -366,7 +366,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     for (const x of r.rows) console.log(`  ${x.size === null ? '      ?' : mb(x.size).padStart(7)} MB  ${x.path}${x.kept ? '  (the scene\'s, not in the PR)' : ''}`);
     const kept = r.rows.filter(x => x.kept).length, n = r.rows.length;
     if (r.scenes.length > 1) for (const g of r.scenes) console.log(`  ${g.total === null ? '      ?' : mb(g.total).padStart(7)} MB  ${g.nn === null ? 'with no scene number' : `scene ${g.nn}`} (${g.files} file${g.files === 1 ? '' : 's'})`);
-    console.log(`  ${mb(r.total).padStart(7)} MB  together (${n} file${n === 1 ? '' : 's'}${kept ? `, ${kept} of them already in the scene` : ''})${r.scenes.length > 1 ? `; ${mb(SIZE.SCENE)} MB holds per scene` : ''}`);
+    // an unread file anywhere: no sum together either ('?'), as for its scene
+    console.log(`  ${r.rows.some(x => x.size === null) ? '      ?' : mb(r.total).padStart(7)} MB  together (${n} file${n === 1 ? '' : 's'}${kept ? `, ${kept} of them already in the scene` : ''})${r.scenes.length > 1 ? `; ${mb(SIZE.SCENE)} MB holds per scene` : ''}`);
     if (r.ok) console.log('PASS'); else { for (const x of r.reasons) console.log(`REFUSED: ${x}`); }
     process.exit(r.ok ? 0 : 1);
   } else if (cmd === 'qa') {
