@@ -3,10 +3,15 @@
 # build's reports, stills and clips into (6.3 GB on 13 Dec). Lists the runs older than the cut (30 days by default),
 # keeping each scene's newest run however old; deletes them only with --delete. A run's age is the date its name starts
 # with (YYYY-MM-DD-HHMM-..., the runner's names), else its folder's mtime.
+# With --cap-mb N (#692, the disk filled on 28 Dec with 18 GB of runs): if the runs left after that are still above N MB
+# in all, the oldest go next, one by one, until they fit. "Oldest" is the same key as the age and "newest": the date
+# from the name (else the mtime), then the name, so YYYY-MM-DD-HHMM-... sorts by its time; never the mtime of a named
+# run. Each scene's newest run is never taken, even when that leaves the total over the cap: a line says so.
 #
 #   sh qa/prune-runs.sh                       list what would go (QA_HOME from the environment)
 #   sh qa/prune-runs.sh --delete              delete those runs
-#   options: --qa-home <dir> (default $QA_HOME), --days <n> (default 30), --today YYYY-MM-DD (tests)
+#   options: --qa-home <dir> (default $QA_HOME), --days <n> (default 30), --cap-mb <n> (default none),
+#            --today YYYY-MM-DD (tests)
 #
 # It never leaves QA_HOME's run folders: a link anywhere in a runs/ folder is refused, every path it would delete is
 # checked to be <QA_HOME>/qa/<scene>/runs/<run> after resolving, all of them before the first is deleted, and it refuses
@@ -15,18 +20,23 @@
 # shows a pruned run's report as missing).
 set -eu
 
-QA=${QA_HOME:-}; DAYS=30; DELETE=0; TODAY=""
+QA=${QA_HOME:-}; DAYS=30; DELETE=0; TODAY=""; CAP=""; CAPSET=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --qa-home) QA=${2:-}; shift 2 ;;
     --days) DAYS=${2:-}; shift 2 ;;
     --today) TODAY=${2:-}; shift 2 ;;
+    --cap-mb) CAP=${2-}; CAPSET=1; shift; [ $# -gt 0 ] && shift ;;
     --delete) DELETE=1; shift ;;
-    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     *) echo "prune-runs: unknown option $1" >&2; exit 2 ;;
   esac
 done
 case "$DAYS" in ''|*[!0-9]*) echo "prune-runs: --days takes a whole number" >&2; exit 2 ;; esac
+if [ "$CAPSET" = 1 ]; then   # 1 to 9999999 MB: no 0 by a slip (it would leave only the newest runs), no overflow
+  case "$CAP" in ''|*[!0-9]*|0*) echo "prune-runs: --cap-mb takes a whole number of MB, 1 or more" >&2; exit 2 ;; esac
+  [ ${#CAP} -le 7 ] || { echo "prune-runs: --cap-mb $CAP is too large" >&2; exit 2; }
+fi
 [ -n "$QA" ] || { echo "prune-runs: no QA tree (set QA_HOME or --qa-home)" >&2; exit 2; }
 [ -d "$QA/qa" ] || { echo "prune-runs: $QA has no qa/ folder: not a QA tree" >&2; exit 2; }
 REAL=$(cd "$QA" && pwd -P)
@@ -45,8 +55,9 @@ day_of() {   # a run folder -> YYYYMMDD from its name, else from its mtime
 }
 
 refuse() { echo "prune-runs: refused: $1" >&2; exit 3; }
-LIST=$(mktemp); trap 'rm -f "$LIST"' EXIT
-kept=0
+TAB=$(printf '\t')
+CAND=$(mktemp); LIST=$(mktemp); trap 'rm -f "$CAND" "$LIST"' EXIT
+kept=0; total=0   # total: KB of every run folder, measured only with --cap-mb
 # 1. collect and check every candidate; nothing is deleted until all of them pass
 for runs in "$REAL"/qa/*/runs; do
   [ -e "$runs" ] || continue
@@ -64,23 +75,52 @@ for runs in "$REAL"/qa/*/runs; do
   done
   for r in "$runs"/*; do
     [ -d "$r" ] || continue
-    [ "$r" = "$newest" ] && { kept=$((kept + 1)); continue; }
-    [ "$(day_of "$r")" -lt "$CUT" ] || continue
+    if [ "$r" = "$newest" ]; then
+      kept=$((kept + 1))
+      [ "$CAPSET" = 1 ] && total=$((total + $(du -sk "$r" | cut -f1)))
+      continue
+    fi
+    d=$(day_of "$r")
+    if [ "$d" -lt "$CUT" ]; then why=age; elif [ "$CAPSET" = 1 ]; then why=cap; else continue; fi
     rr=$(cd "$r" && pwd -P)
     case "$rr/" in */qa-audio/*) refuse "$rr is under qa-audio" ;; esac
     # exactly <QA_HOME>/qa/<scene>/runs/<run>, one name each, after resolving
     [ "$(dirname "$rr")" = "$REAL/qa/$scene/runs" ] || refuse "$rr is not a run folder of $REAL"
     case "$scene/$(basename "$rr")" in */*/*|.*|*/.|*/..) refuse "$rr" ;; esac
-    printf '%s\t%s\n' "$scene" "$rr" >> "$LIST"
+    case "$rr" in *"$TAB"*) refuse "$rr has a tab in its name" ;; esac
+    kb=$(du -sk "$rr" | cut -f1); total=$((total + kb))
+    # why=age sorts before why=cap: the old runs first, then the cap's, oldest first
+    printf '%s\t%s-%s\t%s\t%s\t%s\n' "$why" "$d" "$(basename "$rr")" "$kb" "$scene" "$rr" >> "$CAND"
   done
 done
+# 1b. what goes: every old run; then, while the rest is over the cap, the oldest of the others
+age_n=0; age_kb=0; cap_n=0; cap_kb=0; left=$total
+LC_ALL=C sort -t "$TAB" -k1,1 -k2,2 -o "$CAND" "$CAND"
+while IFS="$TAB" read -r why key kb scene rr; do
+  [ -n "$rr" ] || continue
+  if [ "$why" = cap ]; then
+    [ "$left" -gt $((CAP * 1024)) ] || continue
+    cap_n=$((cap_n + 1)); cap_kb=$((cap_kb + kb))
+  else age_n=$((age_n + 1)); age_kb=$((age_kb + kb)); fi
+  left=$((left - kb))
+  printf '%s\t%s\t%s\n' "$kb" "$scene" "$rr" >> "$LIST"
+done < "$CAND"
 # 2. list or delete
 listed=0; bytes=0
-while IFS="$(printf '\t')" read -r scene rr; do
+while IFS="$TAB" read -r kb scene rr; do
   [ -n "$rr" ] || continue
-  kb=$(du -sk "$rr" | cut -f1); bytes=$((bytes + kb)); listed=$((listed + 1))
+  bytes=$((bytes + kb)); listed=$((listed + 1))
   if [ "$DELETE" = 1 ]; then rm -rf -- "$rr"; echo "deleted  $scene/runs/$(basename "$rr")  ${kb} KB"
   else echo "would go $scene/runs/$(basename "$rr")  ${kb} KB"; fi
 done < "$LIST"
 verb=$([ "$DELETE" = 1 ] && echo deleted || echo "would delete (run again with --delete)")
-echo "prune-runs: $listed run(s) older than $DAYS days ($((bytes / 1024)) MB) $verb; each scene's newest run kept ($kept)"
+if [ "$CAPSET" = 0 ]; then
+  echo "prune-runs: $listed run(s) older than $DAYS days ($((bytes / 1024)) MB) $verb; each scene's newest run kept ($kept)"
+  exit 0
+fi
+over=""
+if [ "$left" -gt $((CAP * 1024)) ]; then
+  over=", over the cap"
+  echo "prune-runs: still over the cap: $((left / 1024)) MB left, the cap is $CAP MB; what is left is each scene's newest run ($kept), never deleted"
+fi
+echo "prune-runs: $listed run(s) ($((bytes / 1024)) MB) $verb: $age_n older than $DAYS days ($((age_kb / 1024)) MB), $cap_n over the cap of $CAP MB ($((cap_kb / 1024)) MB); $((left / 1024)) MB left$over; each scene's newest run kept ($kept)"

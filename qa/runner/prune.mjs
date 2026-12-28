@@ -1,7 +1,10 @@
 // The runner prunes its own run folders every night (the user, 25 Dec, after the box's disk filled twice: the run
 // folders QA_HOME/qa/<scene>/runs had reached 9 GB). "Older than 3 days, every night, keeping each scene's newest run."
+// And a size cap (the user, 28 Dec, #692, after 18 GB of runs filled the disk again): when the runs left are still over
+// RUNNER_PRUNE_CAP_MB (default 8000 MB) in all, the oldest go next until they fit; each scene's newest run is never
+// deleted, even when that leaves the total over the cap (then the log says so, with the numbers).
 //
-// The deleting is qa/prune-runs.sh's, unchanged, with its own safety checks (only <QA_HOME>/qa/<scene>/runs/<run>,
+// The deleting is qa/prune-runs.sh's (--days 3 --cap-mb <cap>), with its own safety checks (only <QA_HOME>/qa/<scene>/runs/<run>,
 // never a link, never under qa-audio; tested in cv-runner.test.mjs). This file only decides when it runs:
 //   - once a UTC night, in the quiet hours RUNNER_PRUNE_HOUR (default 3) up to RUNNER_PRUNE_UNTIL (default 7) UTC;
 //   - only when the runner is idle: the same guard as the self-update (self-update.mjs guardFor: nothing queued,
@@ -25,14 +28,16 @@
 // the job at its GPU gate; a timer would see the locks only. And it reaches the box with the self-update, no unit to
 // install.
 //   RUNNER_PRUNE=0   off
+//   RUNNER_PRUNE_CAP_MB=<n>   the cap on all run folders together, 100 to 1000000 MB (default 8000: the head's pick, 28 Dec)
 import fs from 'node:fs';
 
 export const PRUNE_DAYS = 3;   // the user's word, 25 Dec; not a setting
+export const PRUNE_CAP_MB = 8000;   // the run folders held 18 GB when the 98 GB disk filled (28 Dec); the audio is not ours
 
 const int = (v, d, lo, hi) => { const n = Number.parseInt(v, 10); return Number.isInteger(n) && n >= lo && n <= hi ? n : d; };
 export function pruneConfig(env = {}) {
   const hour = int(env.RUNNER_PRUNE_HOUR, 3, 0, 23);
-  return { enabled: env.RUNNER_PRUNE !== '0', hour, until: int(env.RUNNER_PRUNE_UNTIL, Math.min(24, hour + 4), hour + 1, 24), days: PRUNE_DAYS };
+  return { enabled: env.RUNNER_PRUNE !== '0', hour, until: int(env.RUNNER_PRUNE_UNTIL, Math.min(24, hour + 4), hour + 1, 24), days: PRUNE_DAYS, capMb: int(env.RUNNER_PRUNE_CAP_MB, PRUNE_CAP_MB, 100, 1000000) };
 }
 
 export const dayOf = now => new Date(now).toISOString().slice(0, 10);
@@ -49,10 +54,25 @@ export function notDue({ now, last = {}, hour, until }) {
 /** has the window of the night `day` ended at `now`? */
 const windowOver = (day, now, until) => dayOf(now) > day || new Date(now).getUTCHours() >= until;
 
-/** prune-runs.sh's last line → {runs, mb, kept}, or null */
+/**
+ * prune-runs.sh's summary line → {runs, mb, kept}, or null (a listing without --delete is not a prune). With --cap-mb
+ * (the runner's since #692) also: ageRuns/ageMb (older than the days), capRuns/capMb (taken for the cap), cap, leftMb
+ * (all run folders after it), over (true: still over the cap, only the scenes' newest runs left).
+ */
 export function parseSummary(out) {
-  const m = String(out || '').match(/prune-runs: (\d+) run\(s\) older than \d+ days \((\d+) MB\) deleted; each scene's newest run kept \((\d+)\)/);
+  const t = String(out || '');
+  const c = t.match(/prune-runs: (\d+) run\(s\) \((\d+) MB\) deleted: (\d+) older than \d+ days \((\d+) MB\), (\d+) over the cap of (\d+) MB \((\d+) MB\); (\d+) MB left(, over the cap)?; each scene's newest run kept \((\d+)\)/);
+  if (c) return { runs: +c[1], mb: +c[2], kept: +c[10], ageRuns: +c[3], ageMb: +c[4], capRuns: +c[5], cap: +c[6], capMb: +c[7], leftMb: +c[8], over: !!c[9] };
+  const m = t.match(/prune-runs: (\d+) run\(s\) older than \d+ days \((\d+) MB\) deleted; each scene's newest run kept \((\d+)\)/);
   return m ? { runs: +m[1], mb: +m[2], kept: +m[3] } : null;
+}
+
+/** the runner's log line(s) for a prune → [line, ...]: the counts by reason, and a second line when still over the cap */
+export function pruneLog(r, cfg) {
+  if (r.capRuns === undefined) return [`prune: deleted ${r.runs} run(s), ${r.mb} MB, older than ${cfg.days} days; each scene's newest kept (${r.kept})`];
+  const lines = [`prune: deleted ${r.runs} run(s), ${r.mb} MB: ${r.ageRuns} older than ${cfg.days} days (${r.ageMb} MB), ${r.capRuns} oldest for the cap of ${r.cap} MB (${r.capMb} MB); ${r.leftMb} MB left; each scene's newest kept (${r.kept})`];
+  if (r.over) lines.push(`prune: still over the cap: ${r.leftMb} MB left, the cap is ${r.cap} MB; only each scene's newest run (${r.kept}) is left, and those are never deleted`);
+  return lines;
 }
 
 /**
@@ -87,14 +107,14 @@ export function lockOrFull(tryLock, { lockFile, log = () => {} }) {
 /**
  * One look, and the prune when it is due and allowed. Every outside effect is passed in, as in self-update.mjs:
  *   guard() → null or a reason; lock() → true when the GPU lock was taken; unlock()
- *   prune(days) → {code, out, err}: qa/prune-runs.sh --qa-home <QA_HOME> --days <days> --delete
+ *   prune(days, capMb) → {code, out, err}: qa/prune-runs.sh --qa-home <QA_HOME> --days <days> --cap-mb <capMb> --delete
  *   memo: the night's record, kept by the caller across restarts (state.json): {day, blocked?: {day, why}, did, ...}
  *   persist(): saves the memo; called before the delete starts, and whenever the memo changes. If it throws (a full
  *     disk: ENOSPC, the very thing this prunes for), the memo is put back as it was and the error goes to the caller,
  *     except at the start of a delete when the marker held the night: then it prunes, to free the space.
  *   marker: nightMarker(); the night is done when state.json or the marker says so
  *   stopping() → true when the runner is stopping: a delete it ended is not a result (the memo stays 'started')
- * → {did: 'off'|'not-due'|'blocked'|'pruned'|'failed'|'stopped', why?, runs?, mb?, kept?}
+ * → {did: 'off'|'not-due'|'blocked'|'pruned'|'failed'|'stopped', why?, runs?, mb?, kept?, ...parseSummary's cap fields}
  */
 export async function nightlyPrune({ now = Date.now(), cfg, memo, guard, lock, unlock, prune, persist = () => {}, stopping = () => false, marker = nightMarker(null), log = () => {} }) {
   if (!cfg.enabled) return { did: 'off', why: 'RUNNER_PRUNE=0' };
@@ -129,7 +149,7 @@ export async function nightlyPrune({ now = Date.now(), cfg, memo, guard, lock, u
     if (why) return blocked(why);
     // the night is done from here on, even if this process stops in the middle (the next night takes what is left)
     const start = m => {
-      Object.assign(m, { day: dayOf(now), did: 'started', at: new Date(now).toISOString(), runs: null, mb: null, why: null });
+      Object.assign(m, { day: dayOf(now), did: 'started', at: new Date(now).toISOString(), runs: null, mb: null, leftMb: null, over: null, why: null });
       delete m.blocked; delete m.skipped;   // a skipped night stays in the log; the status shows the newest news
     };
     const held = marker.touch(now);
@@ -138,8 +158,8 @@ export async function nightlyPrune({ now = Date.now(), cfg, memo, guard, lock, u
       start(memo);          // in memory: this process does not prune again tonight; the marker says so after a restart
       log(`prune: could not save the state (${e.code || e.message}); the marker holds tonight, pruning to free space`);
     }
-    log(`prune: the runner is idle; deleting run folders older than ${cfg.days} days (qa/prune-runs.sh)`);
-    r = await prune(cfg.days);
+    log(`prune: the runner is idle; deleting run folders older than ${cfg.days} days, then the oldest while all of them are over ${cfg.capMb} MB (qa/prune-runs.sh)`);
+    r = await prune(cfg.days, cfg.capMb);
   } finally { unlock(); }
   if (stopping()) return { did: 'stopped', why: 'the runner stopped during the delete; the next night takes what is left' };
   const s = parseSummary(r.out);
@@ -165,9 +185,9 @@ export function pruner({ cfg, state, status, save, guard, lock, unlock, prune, s
     try { r = await nightlyPrune({ now, cfg, memo, guard, lock, unlock, prune, log, stopping, persist, marker }); }
     catch (e) { log(`prune: ${e.message}`); r = { did: 'error', why: e.message }; }
     if (r.did === 'pruned' || r.did === 'failed') {
-      Object.assign(memo, { did: r.did, at: new Date(now).toISOString(), runs: r.runs ?? null, mb: r.mb ?? null, why: r.why || null });
+      Object.assign(memo, { did: r.did, at: new Date(now).toISOString(), runs: r.runs ?? null, mb: r.mb ?? null, leftMb: r.leftMb ?? null, over: r.over ?? null, why: r.why || null });
       try { save(); } catch (e) { log(`prune: could not save the result: ${e.message}`); }   // the night was saved before the delete
-      log(r.did === 'pruned' ? `prune: deleted ${r.runs} run(s), ${r.mb} MB, older than ${cfg.days} days; each scene's newest kept (${r.kept})` : `prune: failed: ${r.why}`);
+      for (const l of r.did === 'pruned' ? pruneLog(r, cfg) : [`prune: failed: ${r.why}`]) log(l);
     }
     if (r.did === 'stopped') log(`prune: ${r.why}`);   // state.json keeps 'started': the night is done, the delete was not
     status.prune = { ...memo, waiting: r.did === 'blocked' ? r.why : null };
@@ -180,7 +200,7 @@ export function statusLine(p, { ago = t => t, short = s => s } = {}) {
   if (p === undefined) return '  prune: not reported (a runner from before the nightly prune)';
   p = p || {};
   const last = !p.did ? 'not yet'
-    : p.did === 'pruned' ? `pruned ${ago(p.at)} (${p.runs} run(s), ${p.mb} MB)`
+    : p.did === 'pruned' ? `pruned ${ago(p.at)} (${p.runs} run(s), ${p.mb} MB${p.leftMb != null ? `; ${p.leftMb} MB left${p.over ? ', over the cap' : ''}` : ''})`
     : p.did === 'started' ? (p.deleting ? `started ${ago(p.at)}, still deleting` : `started ${ago(p.at)}, not finished (the runner stopped during it)`)
     : `${p.did} ${ago(p.at)}${p.why ? `: ${short(p.why, 80)}` : ''}`;
   return `  prune: ${last}${p.skipped ? `; night ${p.skipped} skipped (busy)` : ''}${p.waiting ? `; waits: ${short(p.waiting, 60)}` : ''}`;
