@@ -78,8 +78,8 @@ function recordingGL() {
   });
   // aside(f): the calls f makes, kept out of the frames (the read-backs after frame 600)
   // release(): the run is over; the recorder lets go of its frames (#661). A run's copy of the scene module stays in
-  // node's module map for good, and the recorder stayed reachable with it, so every run's ~1M recorded calls (~235 MB
-  // after a full gc) stayed too: the file's runs together came near node's 4 GB heap, and on a busy box went over it
+  // node's module map for good, and the recorder stayed reachable with it, so every run's ~1M recorded calls
+  // stayed too: the file's runs together came near node's 4 GB heap, and on a busy box went over it
   // (a file-level "test failed", SIGABRT). The caller's out.frames is then the only hold on them
   return { gl, frames, mark() { frames.push(cur = []); },
     aside(f) { const keep = cur, side = []; cur = side; try { return [f(), side]; } finally { cur = keep; } },
