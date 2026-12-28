@@ -265,6 +265,27 @@ test('Ctrl+C before the first test packet sends nothing at all, in rate, beat an
   }
 });
 
+test('latency: a Ctrl+C while the server is still starting stops it, closes the socket, and no packet goes out', async () => {
+  const l = recorder({ state: { on: true, brightness: 50, colour: [9, 9, 9] } }), lines = [];
+  let release, opening, stop;
+  const opened = new Promise(r => { opening = r; });
+  l.open = () => { opening(); return new Promise(r => { release = r; }); }; // the start waits here until released
+  l.close = () => l.got.push(['close']);
+  const p = parseArgs(['--host', '127.0.0.1', 'latency', '--port', '0']);
+  const ran = run(p, { light: l, say: m => lines.push(m), onStop: f => { stop = f; } });
+  await opened;
+  stop(); // srv is still null here
+  release();
+  let timer;
+  const out = await Promise.race([ran.then(() => 'returned'), new Promise(r => { timer = setTimeout(() => r('still running'), 2000); })]);
+  clearTimeout(timer);
+  await new Promise(r => setTimeout(r, 50)); // past the schedule's first timer, had it been left running
+  assert.deepEqual(l.got, [['close']], JSON.stringify(l.got)); // no colour, no restore: only the socket closed
+  assert.equal(out, 'returned');
+  assert.ok(lines.some(m => /no test packet was sent/.test(m)));
+  assert.ok(!lines.some(m => /latency page:|packet \d/.test(m)), lines.join('\n'));
+});
+
 test('the latency port check is one helper: 8792, 8793 and 0 only', () => {
   for (const p of [8792, 8793, 0]) assert.equal(checkLatencyPort(p), p);
   for (const p of [8790, 8791, 80, 8794]) assert.throws(() => checkLatencyPort(p), UsageError);

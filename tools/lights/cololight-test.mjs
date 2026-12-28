@@ -247,6 +247,9 @@ export async function run(p, { light, say = console.log, onStop = () => {} }) {
       const before = await capture(light, say);
       if (stopped) { await restore(light, before, say, false); return; }
       srv = await startLatencyServer({ light, port, log: say });
+      // a Ctrl+C while the start was awaiting light.open() or server.listen() found srv still null: stop here, before
+      // the schedule's first packet (it fires on a timer, so none has gone out yet), and close the server and socket
+      if (stopped) { await srv.stop(); light.close(); await restore(light, before, say, srv.packets() > 0); return; }
       say(`latency page: ${srv.url} (open it full screen beside the light; Ctrl+C ends)`);
       say('one packet a second: light white ↔ deep red, square white ↔ black; film both in slow motion and count frames from the square changing to the light changing');
       try { await srv.done; } finally { await srv.stop(); await restore(light, before, say, srv.packets() > 0); }
