@@ -11,7 +11,7 @@
 import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { DataTexture, RGBAFormat, UnsignedByteType, Vector2, InstancedMesh, InstancedBufferAttribute, Mesh, PlaneGeometry, ShaderMaterial,
   MeshBasicMaterial, DirectionalLight, Color, Matrix4, Quaternion, Vector3, Euler, AnimationMixer, Texture, SRGBColorSpace, LinearFilter,
-  AdditiveBlending, DynamicDrawUsage, ShaderChunk } from './vendor/three.module.js';
+  AdditiveBlending, DynamicDrawUsage, ShaderChunk, Box2 } from './vendor/three.module.js';
 import * as TM from './47-tiger-leaves-math.mjs';   // stage 4: 47's own maths, read by the jungle
 import { compileGuard } from './host/three-kit.js';   // the warm's late compileAsync answer dropped (#635: on the kit)
 
@@ -86,6 +86,7 @@ export function freeTiger(root) {
   root.traverse(o => {
     if (!o.isMesh) return;
     o.geometry.dispose();
+    if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose();   // its bone texture (review 1 of #691)
     // each texture, and its bitmap (or the one a big picture's copy kept): review 3 of 2c
     for (const m of [].concat(o.material)) { for (const t of texturesOf(m)) { closePicture(t.image); closePicture(t.userData.picture); t.dispose(); } m.dispose(); }
   });
@@ -205,8 +206,6 @@ export const KIND_NAMES = ['banana', 'fan', 'monstera', 'sword', 'fern', 'round'
 const lin = hex => { const c = new Color(hex); return [c.r, c.g, c.b]; };
 const PAL = { g1: lin('#1d5236'), g2: lin('#2f7a4a'), r0: lin('#8a3b1e'), r1: lin('#5a2412') };
 
-/** the node of leaves.glb a leaf of 47's layout draws: its kind, the front size in layers 0-2 and the light one deeper,
- * its variant (seed % variants; variant 0 has no suffix), falling back to variant 0 when the file has no such node */
 /** three's light loop with the directional lights let through the leaf at `translucency` (as Blender's translucent
  * BSDF at that share: the light from behind, Lambert) */
 export function translucentLights() {
@@ -217,6 +216,8 @@ export function translucentLights() {
   return src.slice(0, k) + 'reflectedLight.directDiffuse += translucency * saturate( dot( - geometryNormal, directLight.direction ) ) * directLight.color * BRDF_Lambert( material.diffuseColor );\n\t\t' + src.slice(k);
 }
 
+/** the node of leaves.glb a leaf of 47's layout draws: its kind, the front size in layers 0-2 and the light one deeper,
+ * its variant (seed % variants; variant 0 has no suffix), falling back to variant 0 when the file has no such node */
 export function leafNode(leaf, has = () => true, variants = 1) {
   const base = `leaf_${KIND_NAMES[leaf.kind]}${leaf.layer <= 2 ? '' : '_light'}`, v = variants > 1 ? leaf.seed % variants : 0;
   return v && has(`${base}_v${v}`) ? `${base}_v${v}` : base;
@@ -245,7 +246,9 @@ export function leafPose(leaf, twist, x, y, a, v, out = new Matrix4()) {
 // full size makes on a still spring (PUSH_AT, 47's springStep at 60 frames a second); gust the bar's gust as the leaf
 // feels it (a bell GUST_W wide round gustX, at gustAmp over the knob's top, followed with a lag of GUST_LAG s); curl
 // CURL_OF_GUST of the gust; droop the rain's (DROOP_OF_RAIN of 47's rainOf)
-export const KEYS = { GUST_W: 0.45, GUST_LAG: 0.15, CURL_OF_GUST: 0.35, DROOP_OF_RAIN: 0.4 };
+// TIP_LAG (review 1 of #691, the brief's stage 3: "delay by it in the shader"): a leaf's tip follows the gust this much
+// later than its stem; the shader mixes the two by the file's _STEM (0 at the stem, 1 at the tip). Assumed: 0.25 s
+export const KEYS = { GUST_W: 0.45, GUST_LAG: 0.15, TIP_LAG: 0.25, CURL_OF_GUST: 0.35, DROOP_OF_RAIN: 0.4 };
 export const PUSH_AT = (() => { const S = TM.springCreate(); S.vx = TM.SPRING.KICK_V; let m = 0; for (let f = 0; f < 120; f++) { TM.springStep(S, 1 / 60); m = Math.max(m, Math.abs(S.dx)); } return m; })();
 export function leafKeys(S, gustNow, rain, out = [0, 0, 0, 0]) {
   out[0] = TM.clamp01(Math.hypot(S.dx, S.dy) / PUSH_AT); out[1] = gustNow; out[2] = KEYS.DROOP_OF_RAIN * Math.max(0, rain); out[3] = KEYS.CURL_OF_GUST * gustNow;
@@ -256,7 +259,7 @@ export const lidWeights = shut => { const s = TM.clamp01(shut); return s <= 0.5 
 /** the vines' key weights at beat b of the bar (vines.json's frames, the bar's loop, linear between frames), scaled by
  * the gust over the one they were made at (the knob's top) */
 export function vineWeights(V, b, bpb, gust, out = []) {
-  const n = V.weights.length, f = ((((b / Math.max(1, bpb)) % 1) + 1) % 1) * n, i = Math.floor(f) % n, j = (i + 1) % n, t = f - Math.floor(f), k = gust / V.gustTop;
+  const n = V.weights.length, f = ((((b / Math.max(1, bpb)) % 1) + 1) % 1) * n, i = Math.floor(f) % n, j = (i + 1) % n, t = f - Math.floor(f), k = TM.clamp01(gust / V.gustTop);   // the swing as made at the knob's top, never past it
   for (let q = 0; q < V.keys.length; q++) out[q] = k * (V.weights[i][q] * (1 - t) + V.weights[j][q] * t);
   return out;
 }
@@ -301,7 +304,8 @@ export const MIST = [{ z: 0.6, y: -0.62, w: 1.15, ph: 0 }, { z: -1.6, y: -0.5, w
 
 /**
  * the Blender jungle for 47's scene. leaves: 47's layoutOf (its leaves in its order); base: the assets' folder.
- * → { warm({ camera, target, stale, task, now }), update(J), reset(), dispose(), ready, counts, stats, leafBuf, info }.
+ * → { warm({ camera, target, stale, task, now }), update(J), reset(), hide(), dispose(), ready, counts, stats, leafBuf, info }.
+ * update shows it; hide() hides it until the next update.
  * Nothing is fetched or made until warm(); until it ends the jungle is hidden and the shadow map off.
  */
 export function makeJungle({ renderer, scene, leaves, base = ASSETS_47, guard = compileGuard(),
@@ -313,11 +317,12 @@ export function makeJungle({ renderer, scene, leaves, base = ASSETS_47, guard = 
   // per leaf, filled by 47's frame: x, y, angle, grown share, push key
   const leafBuf = new Float32Array(5 * N);
   let ready = false, live = false, J = null, moon = null, tiger = null, owl = null, vines = null, vineInfo = null, mixer = null, acts = {}, ims = [], sheets = {};
-  const gustLag = new Float32Array(N), keysOut = [0, 0, 0, 0];
-  const life = { rainHigh: false, shakePending: false, shakeAt: null, growlAt: null, crossB0: null, lastBar: null, ear: null, tail: null, breathBar: null, drips: 0 };
+  const gustLag = new Float32Array(N), gustTip = new Float32Array(N), keysOut = [0, 0, 0, 0];
+  const life = { rainHigh: false, shakePending: false, shakeAt: null, growlAt: null, crossB0: null, lastBar: null, ear: null, tail: null, breathed: false, breaths: 0 };
   const _m = new Matrix4(), _keys = { morphTargetInfluences: [0, 0, 0, 0] }, twists = leaves.map(l => leafTwist(l));
   const setShadow = on => { renderer.shadowMap.enabled = on; if (moon) moon.castShadow = on; };
 
+  let W = null;
   async function warm({ camera, target, stale = () => false, task = () => new Promise(r => setTimeout(r, 0)), now = () => performance.now() }) {
     const my = guard.next(), t0 = now(), gone = () => !guard.current(my) || stale();
     const slot = async (name, f) => {
@@ -325,6 +330,13 @@ export function makeJungle({ renderer, scene, leaves, base = ASSETS_47, guard = 
       const a = now(); f(); const ms = now() - a; stats.tasks++; stats.steps.push(name); stats.stepMs.push(+ms.toFixed(1)); stats.longestMs = Math.max(stats.longestMs, ms);
       return true;
     };
+    W = { camera, target, stale, task, now, my, gone, slot, t0 };
+    let ok = false;
+    try { ok = await load(); } finally { if (!ok) free(); }   // a load dropped or failed: what it made so far is freed (review 1 of #691)
+    return ok;
+  }
+  async function load() {
+    const { camera, target, stale, task, now, my, gone, slot, t0 } = W;
     const [JJ, LJ, SJ] = await Promise.all(['jungle.json', 'leaves.json', 'sheets.json'].map(f => fetchJson(base + f)));
     if (gone()) return false;
     // the moon first, its shadow map on, so each file's compile and hidden frame are the shadowed frame's (2c's review 1)
@@ -348,10 +360,21 @@ export function makeJungle({ renderer, scene, leaves, base = ASSETS_47, guard = 
     // the backdrop's card and the sheets' pictures, decoded off the main thread, each uploaded in a task of its own
     const pics = {};
     for (const [k, file] of [['backdrop', JJ.backdrop.file], ...Object.keys(SHEETS).map(s => [s, SJ[s].file])]) {
-      const tex = await loadPicture(base + file); if (gone()) { tex.dispose(); return false; }
-      made.texs.push(tex); pics[k] = tex;
-      if (k === 'backdrop') tex.colorSpace = SRGBColorSpace;
-      if (!await slot(`upload ${file}`, () => renderer.initTexture(tex))) return false;
+      const tex = await loadPicture(base + file); if (gone()) { closePicture(tex.image); tex.dispose(); return false; }
+      // every picture is sRGB (the backdrop's JPEG, the sheets' WebP): decoded to linear as it is read, as the frame is
+      // linear until its last pass (review 1 of #691: the sheets were read as linear, then made sRGB again, too bright)
+      tex.colorSpace = SRGBColorSpace;
+      if (!stripped(tex)) { made.texs.push(tex); pics[k] = tex; if (!await slot(`upload ${file}`, () => renderer.initTexture(tex))) return false; continue; }
+      // a big one (the backdrop, the mist): its storage first, then its rows in strips straight from the bitmap (three's
+      // copyTextureToTexture with a source region), then the bitmap closed
+      const d = stripTarget(tex); made.texs.push(d); pics[k] = d;
+      let ok = await slot(`allocate ${file}`, () => renderer.initTexture(d));
+      for (let y = 0; ok && y < tex.image.height; y += STRIP_ROWS) {
+        const h = Math.min(STRIP_ROWS, tex.image.height - y);
+        ok = await slot(`upload ${file} rows ${y}-${y + h}`, () => { d.mipmapsAutoUpdate = y + h >= tex.image.height; renderer.copyTextureToTexture(tex, d, new Box2(new Vector2(0, y), new Vector2(tex.image.width, y + h)), new Vector2(0, y)); });
+      }
+      closePicture(tex.image); tex.dispose();
+      if (!ok) return false;
     }
     if (!await slot('backdrop card', () => {
       const c = JJ.backdrop.card, g = new PlaneGeometry(c.width, c.height);
@@ -367,7 +390,9 @@ export function makeJungle({ renderer, scene, leaves, base = ASSETS_47, guard = 
       const src = nodes.leaf_banana.material, mat = src.clone();
       mat.onBeforeCompile = sh => {
         sh.uniforms.russetDv = { value: LJ.sheet.russetDv };
-        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aRusset;\nuniform float russetDv;')
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aRusset;\nattribute float aGustTip;\nattribute float _stem;\nuniform float russetDv;')
+          // the tip lags the stem (the brief's stage 3): the gust and the curl mixed from the stem's to the tip's by _STEM
+          .replace('#include <morphinstance_vertex>', `#include <morphinstance_vertex>\n#ifdef USE_INSTANCING_MORPH\nmorphTargetInfluences[1] = mix(morphTargetInfluences[1], aGustTip, _stem);\nmorphTargetInfluences[3] = mix(morphTargetInfluences[3], ${KEYS.CURL_OF_GUST.toFixed(3)} * aGustTip, _stem);\n#endif`)
           .replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv.y += aRusset * russetDv;\n#endif\n#ifdef USE_EMISSIVEMAP\nvEmissiveMapUv.y += aRusset * russetDv;\n#endif');
         // the instance's gain multiplies the glow too (three multiplies the base colour only; r187 names it USE_COLOR)
         sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n#ifdef USE_COLOR\ntotalEmissiveRadiance *= vColor.rgb;\n#endif');
@@ -384,12 +409,13 @@ export function makeJungle({ renderer, scene, leaves, base = ASSETS_47, guard = 
       for (const [name, idx] of groups) {
         const geo = nodes[name].geometry.clone(); made.geos.push(geo);
         geo.setAttribute('aRusset', new InstancedBufferAttribute(new Float32Array(idx.map(i => (leaves[i].russet ? 1 : 0))), 1));
+        const tip = new InstancedBufferAttribute(new Float32Array(idx.length), 1); tip.setUsage(DynamicDrawUsage); geo.setAttribute('aGustTip', tip);
         const im = new InstancedMesh(geo, mat, idx.length); im.name = `${name}_instances`; im.frustumCulled = false;
         im.instanceMatrix.setUsage(DynamicDrawUsage); im.castShadow = im.receiveShadow = true; im.visible = false;
         const col = new Color();
         idx.forEach((i, k) => { im.setColorAt(k, col.setRGB(...leafGain(leaves[i]))); im.setMatrixAt(k, leafPose(leaves[i], twists[i], leaves[i].x, leaves[i].y, leaves[i].ang, 1, _m)); im.setMorphAt(k, _keys); });
         im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true;
-        scene.add(im); made.ims.push(im); ims.push({ im, idx });
+        scene.add(im); made.ims.push(im); ims.push({ im, idx, tip });
         counts.triangles += idx.length * geo.index.count / 3; counts.draws++;
       }
       counts.nodes = groups.size;
@@ -452,8 +478,8 @@ export function makeJungle({ renderer, scene, leaves, base = ASSETS_47, guard = 
   }
 
   function reset() {
-    gustLag.fill(0);
-    Object.assign(life, { rainHigh: false, shakePending: false, shakeAt: null, growlAt: null, crossB0: null, lastBar: null, ear: null, tail: null, breathBar: null });
+    gustLag.fill(0); gustTip.fill(0);
+    Object.assign(life, { rainHigh: false, shakePending: false, shakeAt: null, growlAt: null, crossB0: null, lastBar: null, ear: null, tail: null, breathed: false, breaths: 0 });
     for (const s of Object.values(sheets)) s.cards.length = 0;
   }
 
@@ -477,7 +503,7 @@ export function makeJungle({ renderer, scene, leaves, base = ASSETS_47, guard = 
   }
 
   /**
-   * one frame. J: { t, dt, b, bpb, jumps, phase, gx, gust, rain, eyesOpen, eyeBar, hero, verse, drips } where hero:
+   * one frame. J: { t, dt, b, bpb, jumps, phase, gx, gust, rain, eyesOpen, eyeBar, hero, verse, drips, noLeaves } where hero:
    * { x, ph, go, turn, k (beats since the crossing began; null held), stopK, look (beats into the look; held) } or
    * null, verse: { x, ph, dir } or null, drips: the drips that fell this frame ({ x, y, z }); leafBuf holds each leaf's x,
    * y, angle, grown share and push key, written by 47's frame before this
@@ -489,18 +515,19 @@ export function makeJungle({ renderer, scene, leaves, base = ASSETS_47, guard = 
     const { b, bpb } = J, dt = Number.isFinite(J.dt) ? J.dt : 1 / 60;
     if (life.jumps !== J.jumps) { if (life.jumps !== undefined) reset(); life.jumps = J.jumps; }
     // the leaves
-    const lag = 1 - Math.exp(-dt / KEYS.GUST_LAG), gTop = TM.WIND.GUST[2];
-    for (const { im, idx } of ims) {
+    const lag = 1 - Math.exp(-dt / KEYS.GUST_LAG), lagTip = 1 - Math.exp(-dt / KEYS.TIP_LAG), gTop = TM.WIND.GUST[2];
+    for (const { im, idx, tip } of ims) {
+      im.visible = !J.noLeaves;
       idx.forEach((i, k) => {
         const o = 5 * i, l = leaves[i];
         im.setMatrixAt(k, leafPose(l, twists[i], leafBuf[o], leafBuf[o + 1], leafBuf[o + 2], leafBuf[o + 3], _m));
-        const fx = l.x / TM.halfW(l.z), want = (J.gust / gTop) * Math.exp(-(((fx - J.gx) / KEYS.GUST_W) ** 2));
-        gustLag[i] += (want - gustLag[i]) * lag;
+        const fx = l.x / TM.halfW(l.z), want = TM.clamp01(J.gust / gTop) * Math.exp(-(((fx - J.gx) / KEYS.GUST_W) ** 2));
+        gustLag[i] += (want - gustLag[i]) * lag; gustTip[i] += (gustLag[i] - gustTip[i]) * lagTip; tip.array[k] = gustTip[i];
         const kk = leafKeys({ dx: leafBuf[o + 4], dy: 0 }, gustLag[i], J.rain, keysOut);
         for (let q = 0; q < 4; q++) _keys.morphTargetInfluences[q] = kk[q];
         im.setMorphAt(k, _keys);
       });
-      im.instanceMatrix.needsUpdate = true; im.morphTexture.needsUpdate = true;
+      im.instanceMatrix.needsUpdate = true; im.morphTexture.needsUpdate = true; tip.needsUpdate = true;
     }
     // the vines' swing, the owl's lids
     if (vines && vineInfo && vines.morphTargetDictionary) {
@@ -514,7 +541,7 @@ export function makeJungle({ renderer, scene, leaves, base = ASSETS_47, guard = 
       I[D.look_l] = I[D.look_r] = 0; I[D[side]] = 0.6 * TM.clamp01(J.eyesOpen);
       owl.visible = J.phase !== 'drop' && J.phase !== 'look';
     }
-    tigerFrame(b, bpb, dt);
+    tigerFrame(b, bpb);
     // a drop sheet on each drip that fell (the hats)
     for (const d of J.drips || []) sheetCard('drop', [d.x, d.y, d.z + 0.03], SHEETS.drop.w * TM.halfH(d.z) / TM.halfH(3), b);
     // the mist: its loops
@@ -523,7 +550,7 @@ export function makeJungle({ renderer, scene, leaves, base = ASSETS_47, guard = 
   }
 
   // the tiger: which of the two is shown, where, and its actions' times and weights
-  function tigerFrame(b, bpb, dt) {
+  function tigerFrame(b, bpb) {
     const H = J.hero, V = J.verse, beat = Math.max(1, bpb);
     // the rain stopped: shake_off at the next stop (the rain was on, now it is off)
     if (J.rain > TIGER.RAIN_ON) life.rainHigh = true;
@@ -541,7 +568,7 @@ export function makeJungle({ renderer, scene, leaves, base = ASSETS_47, guard = 
       let growlT = null, lookT = null, shakeT = null;
       if (H.k !== null && H.k !== undefined) {
         const C0 = b - H.k;
-        if (life.crossB0 !== C0) { life.crossB0 = C0; life.growlAt = null; life.shakeAt = null; }
+        if (life.crossB0 !== C0) { life.crossB0 = C0; life.growlAt = null; life.shakeAt = null; life.breathed = false; }
         if (life.growlAt === null && headIn(H.x)) life.growlAt = Math.ceil(H.k - 1e-6);
         if (life.growlAt !== null) growlT = H.k - life.growlAt;
         lookT = H.k - H.stopK;
@@ -555,10 +582,11 @@ export function makeJungle({ renderer, scene, leaves, base = ASSETS_47, guard = 
         if (shakeT < 0.05 && !life.sprayed) { life.sprayed = true; sheetCard('spray', [H.x, TM.CROSS.GROUND + 1.0 * TM.CROSS.SCALE, TM.TIGER_Z.DROP + 0.4], SHEETS.spray.w, b); }
       } else life.sprayed = false;
       if (H.go < 1) set('breathe', (b % 4 + 4) % 4, shareWeight(0.6 * (1 - H.go)));
-      // the breath once a bar while it stands at the stop, at its mouth
-      const bar = Math.floor(b / beat);
-      if (H.go < 0.5 && life.breathBar !== bar && b - bar * beat < 0.1) {
-        life.breathBar = bar;
+      // the breath once, while it looks at the room (the brief's stage 3; review 1 of #691: it came twice, on the stop's
+      // bar lines): half way through the look, at its mouth. A held look (qa) breathes once each time it is held
+      if (lookT === null || lookT < TIGER.LOOK_BEATS / 2) { if (H.k === null || H.k === undefined) life.breathed = false; }
+      if (!life.breathed && lookT !== null && lookT >= TIGER.LOOK_BEATS / 2 && lookT <= TIGER.LOOK_BEATS) {
+        life.breathed = true; life.breaths++;
         const mouth = new Vector3(1.45, 0.82, 0).multiplyScalar(TM.CROSS.SCALE).add(tiger.position);
         sheetCard('breath', [mouth.x + 0.25, mouth.y, mouth.z + 0.2], SHEETS.breath.w, b);
       }
@@ -568,22 +596,24 @@ export function makeJungle({ renderer, scene, leaves, base = ASSETS_47, guard = 
     }
     tiger.scale.setScalar(TM.CROSS.SCALE);
     // now and then: an ear on a bar's second beat, a tail flick on its third (seeded by the bar)
-    const bar = Math.floor(b / beat), bb = b - bar * beat;
+    const bar = Math.floor(b / beat);
     if (life.lastBar !== bar) { life.lastBar = bar; life.ear = TM.unit(29, bar) < TIGER.LIFE_CHANCE ? bar * beat + 1 : life.ear; life.tail = TM.unit(31, bar) < TIGER.LIFE_CHANCE ? bar * beat + 2 : life.tail; }
     if (life.ear !== null && b - life.ear >= 0 && b - life.ear <= 1) set('ear', b - life.ear, shareWeight(overlayShare(b - life.ear, 1, 0.85)));
     if (life.tail !== null && b - life.tail >= 0 && b - life.tail <= 1) set('tail_flick', b - life.tail, shareWeight(overlayShare(b - life.tail, 1, 0.85)));
-    void bb;
     mixer.update(0);
   }
 
-  function dispose() {
-    guard.drop(); ready = false;
+  function free() {
+    ready = false; live = false;
     if (mixer) { mixer.stopAllAction(); if (tiger) mixer.uncacheRoot(tiger); }
     for (const r of made.roots) { if (r.name === 'backdrop_card') scene.remove(r); else freeTiger(r); }
     r3Free(made);
     if (moon) { scene.remove(moon, moon.target); moon.shadow.dispose(); moon.dispose(); }
     renderer.shadowMap.enabled = false;
-    tiger = owl = vines = mixer = moon = null; ims = []; sheets = {}; acts = {};
+    tiger = owl = vines = mixer = moon = null; ims = []; sheets = {}; acts = {}; made.mixer = null;
+  }
+  function dispose() {
+    guard.drop(); free();
   }
   function r3Free(m) {
     for (const im of m.ims) { scene.remove(im); im.dispose(); }
@@ -594,9 +624,9 @@ export function makeJungle({ renderer, scene, leaves, base = ASSETS_47, guard = 
   }
 
   return {
-    warm, update, reset, dispose, counts, stats, leafBuf,
+    warm, update, reset, dispose, counts, stats, leafBuf, hide: () => { if (live) show(false); },
     get ready() { return ready; },
-    get info() { return { growlAt: life.growlAt, shakeAt: life.shakeAt, shakePending: life.shakePending, live, sheets: Object.fromEntries(Object.entries(sheets).map(([k, s]) => [k, s.cards.length])) }; },
+    get info() { return { growlAt: life.growlAt, shakeAt: life.shakeAt, breaths: life.breaths, shakePending: life.shakePending, live, sheets: Object.fromEntries(Object.entries(sheets).map(([k, s]) => [k, s.cards.length])) }; },
   };
 }
 

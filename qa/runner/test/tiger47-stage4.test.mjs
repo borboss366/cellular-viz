@@ -8,8 +8,10 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { quantize, readGlb, writeGlb, accessorValues } from '../../../tools/blender/47-tiger/quantize.mjs';
 import { MODELS } from '../../../tools/blender/47-tiger/assets.mjs';
-import { leafNode, translucentLights, lidWeights, vineWeights, shareWeight, overlayShare, headIn, TIGER, KIND_NAMES } from '../../../experiments/47-tiger-leaves-glb.mjs';
-import { ShaderChunk } from '../../../experiments/vendor/three.module.js';
+import { makeJungle, leafNode, translucentLights, lidWeights, vineWeights, shareWeight, overlayShare, headIn, TIGER, KIND_NAMES } from '../../../experiments/47-tiger-leaves-glb.mjs';
+import { ShaderChunk, Scene, WebGLRenderer, PerspectiveCamera, DataTexture, SRGBColorSpace, Texture } from '../../../experiments/vendor/three.module.js';
+import { trackGL, compileGuard } from '../../../experiments/host/three-kit.js';
+import { measure } from '../../../tools/blender/47-tiger/paws.mjs';
 import { validate } from '../experiment.mjs';
 import * as TM from '../../../experiments/47-tiger-leaves-math.mjs';
 
@@ -126,4 +128,146 @@ test('47 stage 4: the box\'s file (qa/experiments/691.json) is valid, every 47 v
   assert.deepEqual(raw.shared.variants, ['g1', 'cross']);
   const own = JSON.parse(fs.readFileSync(path.join(REPO, 'qa/experiments/595.json'), 'utf8'));
   assert.deepEqual(raw.variants.slice(1).map(v => v.name), own.variants.map(v => v.name), '47\'s own variants');
+});
+
+// ---------------------------------------------------------------- makeJungle on stand-in files (review 1 of #691)
+// the GL stand-in tiger47.test.mjs uses (three r187 runs on it; every object made is counted, so a leak shows)
+function fakeGL(size = [960, 540], { fbStatus = () => 36053, attrsThrow = false, neverCompiles = false, framebuffers = Infinity } = {}) {
+  const live = new Set(), calls = {};
+  const canvas = { width: size[0], height: size[1], style: {}, addEventListener() {}, removeEventListener() {} };
+  const P = { VERSION: 'WebGL 2.0 (stand-in)', SHADING_LANGUAGE_VERSION: 'WebGL GLSL ES 3.00', MAX_TEXTURE_IMAGE_UNITS: 16, MAX_VERTEX_TEXTURE_IMAGE_UNITS: 16,
+    MAX_TEXTURE_SIZE: 8192, MAX_CUBE_MAP_TEXTURE_SIZE: 8192, MAX_VERTEX_ATTRIBS: 16, MAX_VERTEX_UNIFORM_VECTORS: 1024, MAX_VARYING_VECTORS: 30,
+    MAX_FRAGMENT_UNIFORM_VECTORS: 1024, MAX_SAMPLES: 4, MAX_COMBINED_TEXTURE_IMAGE_UNITS: 32, SCISSOR_BOX: [0, 0, ...size], VIEWPORT: [0, 0, ...size],
+    MAX_3D_TEXTURE_SIZE: 2048, MAX_ARRAY_TEXTURE_LAYERS: 2048 };
+  const ids = { FRAMEBUFFER_COMPLETE: 36053, COMPILE_STATUS: 35713, LINK_STATUS: 35714, ACTIVE_UNIFORMS: 35718, TEXTURE0: 33984 };
+  let n = 1, fbCalls = 0;
+  const gl = new Proxy({}, {
+    get(T, k) {
+      if (Object.prototype.hasOwnProperty.call(T, k)) return T[k];
+      if (typeof k !== 'string') return undefined;
+      if (k === 'canvas') return canvas;
+      if (k === 'drawingBufferWidth') return canvas.width;
+      if (k === 'drawingBufferHeight') return canvas.height;
+      if (/^[A-Z0-9_]+$/.test(k)) return (ids[k] ??= 20000 + n++);
+      if (k.startsWith('create')) return () => {
+        if (k === 'createFramebuffer' && framebuffers-- <= 0) return null;   // a framebuffer that could not be made
+        const o = { kind: k.slice(6) }; live.add(o); return o;
+      };
+      if (k.startsWith('delete')) return o => { if (o) live.delete(o); };
+      if (k === 'getParameter') return p => { const name = Object.keys(ids).find(x => ids[x] === p); return name in P ? P[name] : 0; };
+      if (k === 'getContextAttributes') return () => { if (attrsThrow) throw new Error('stand-in: no attributes'); return { alpha: false, antialias: false, depth: true, stencil: false, premultipliedAlpha: true }; };
+      if (k === 'getShaderPrecisionFormat') return () => ({ precision: 23, rangeMin: 127, rangeMax: 127 });
+      if (k === 'getSupportedExtensions') return () => ['EXT_color_buffer_float'];
+      if (k === 'getExtension') return name => (['EXT_color_buffer_float', 'OES_texture_float_linear', 'EXT_color_buffer_half_float'].includes(name) ? {}
+        : neverCompiles && name === 'KHR_parallel_shader_compile' ? { COMPLETION_STATUS_KHR: 37297 } : null);
+      if (k === 'getShaderParameter' || k === 'getProgramParameter') return (o, p) => (p === ids.ACTIVE_UNIFORMS || p === ids.ACTIVE_ATTRIBUTES ? 0 : p === 37297 ? !neverCompiles : true);
+      if (k === 'checkFramebufferStatus') return () => fbStatus(fbCalls++);
+      if (k === 'getShaderInfoLog' || k === 'getProgramInfoLog') return () => '';
+      if (k === 'getError') return () => 0;
+      if (k === 'isContextLost') return () => false;
+      if (k === 'getActiveUniform' || k === 'getActiveAttrib') return () => null;
+      return () => { calls[k] = (calls[k] || 0) + 1; };
+    },
+  });
+  return { gl, live, calls, canvas };
+}
+
+const quiet = async f => { const w = console.warn, l = console.log; console.warn = () => {}; console.log = () => {}; try { return await f(); } finally { console.warn = w; console.log = l; } };
+// one triangle a node, the names, morph targets and actions makeJungle reads
+function standIn(nodes, animations = []) {
+  const f = a => Buffer.from(new Float32Array(a).buffer), parts = [f([0, 0, 0, 1, 0, 0, 0, 1, 0]), f([0, 0, 0.1, 0, 0, 0.1, 0, 0, 0.1]), f([0, 0.5, 1]), f([0, 1]), f([0, 0, 0, 1, 0, 0, 0, 1]), Buffer.from(new Uint16Array([0, 1, 2, 0]).buffer)];
+  let off = 0; const views = parts.map(p => { const v = { buffer: 0, byteOffset: off, byteLength: p.length }; off += p.length; return v; });
+  const accessors = [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] }, { bufferView: 1, componentType: 5126, count: 3, type: 'VEC3' },
+    { bufferView: 2, componentType: 5126, count: 3, type: 'SCALAR' }, { bufferView: 3, componentType: 5126, count: 2, type: 'SCALAR', min: [0], max: [1] }, { bufferView: 4, componentType: 5126, count: 2, type: 'VEC4' }, { bufferView: 5, componentType: 5123, count: 3, type: 'SCALAR' }];
+  const G = { asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: nodes.map((_, i) => i) }], buffers: [{ byteLength: off }], bufferViews: views, accessors,
+    materials: [{ name: 'm' }],
+    meshes: nodes.map(n => ({ extras: { targetNames: n.keys || [] }, primitives: [{ attributes: { POSITION: 0, ...(n.stem ? { _STEM: 2 } : {}) }, material: 0, indices: 5, ...(n.keys ? { targets: n.keys.map(() => ({ POSITION: 1 })) } : {}) }] })),
+    nodes: nodes.map((n, i) => ({ name: n.name, mesh: i })),
+    ...(animations.length ? { animations: animations.map(a => ({ name: a, samplers: [{ input: 3, output: 4 }], channels: [{ sampler: 0, target: { node: 0, path: 'rotation' } }] })) } : {}) };
+  const b = writeGlb(G, Buffer.concat(parts)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length);
+}
+const LEAF_KEYS = ['push', 'gust', 'droop', 'curl'];
+const FILES = {
+  'tiger.glb': standIn([{ name: 'tiger' }], ['walk', 'walk_flat', 'prowl', 'look', 'breathe', 'ear', 'tail_flick', 'growl', 'shake_off']),
+  'leaves.glb': standIn(KIND_NAMES.flatMap(k => [{ name: `leaf_${k}`, keys: LEAF_KEYS, stem: true }, { name: `leaf_${k}_light`, keys: LEAF_KEYS, stem: true }])),
+  'jungle.glb': standIn([{ name: 'jungle_ground' }, { name: 'jungle_owl', keys: ['blink', 'blink_half', 'look_l', 'look_r'] }, { name: 'jungle_vines', keys: ['swing_0'] }]),
+};
+const sheet = (file, loop) => ({ file, size: [4, 2], grid: [2, 1], frames: 2, fpb: 1, loop });
+const JSONS = {
+  'jungle.json': { moon: { colour: [0.3, 0.5, 0.5], dir: [0.14, -0.93, 0.33], energy: 2.2 }, backdrop: { file: 'backdrop.jpg', card: { width: 22, height: 12, z: -6, gain: 0.22 } },
+    vines: { keys: ['swing_0'], weights: [[0], [1]], gustTop: 0.3 } },
+  'leaves.json': { variants: 1, translucency: 0.15, sheet: { russetDv: -0.5 } },
+  'sheets.json': { mist: sheet('mist.webp', true), drop: sheet('drop.webp', false), breath: sheet('breath.webp', false), spray: sheet('spray.webp', false) },
+};
+function jungleStage(picture = null) {
+  const F = fakeGL([640, 360]), tracked = trackGL(F.gl);
+  const renderer = new WebGLRenderer({ canvas: F.canvas, context: F.gl }), scene = new Scene(), camera = new PerspectiveCamera(30, 16 / 9, 0.05, 100);
+  const pictures = [];
+  const j = makeJungle({ renderer, scene, leaves: TM.layoutOf(1), base: '/a/', guard: compileGuard(),
+    fetchJson: async u => structuredClone(JSONS[u.slice(3)]), fetchBytes: async u => FILES[u.slice(3)],
+    loadPicture: picture || (async () => { const t = new DataTexture(new Uint8Array(32).fill(90), 4, 2); t.needsUpdate = true; pictures.push(t); return t; }) });
+  return { ...F, tracked, renderer, scene, camera, j, pictures, warmArgs: { camera, target: () => null } };
+}
+const empty = S => { S.renderer.dispose(); S.tracked.release(); return S.live.size; };
+const frame = (S, b, hero, extra = {}) => S.j.update({ t: b / 2, dt: 1 / 60, b, bpb: 4, jumps: 0, phase: null, gx: 0, gust: 0.2, rain: 0.5, eyesOpen: 0.5, drips: [], hero, verse: null, ...extra });
+
+test('47 stage 4: makeJungle warms in tasks, draws a crossing (the growl once its head is in, one breath while it looks), and dispose frees every GL object', async () => {
+  const S = jungleStage();
+  assert.equal(await quiet(() => S.j.warm(S.warmArgs)), true); assert.ok(S.j.ready);
+  assert.ok(S.j.stats.steps.includes('leaf instances') && S.j.stats.steps.at(-1) === 'hidden frame', S.j.stats.steps.join());
+  assert.ok(S.pictures.every(t => t.colorSpace === SRGBColorSpace), 'every picture read as sRGB (review 1: the sheets were not)');
+  assert.ok(S.renderer.shadowMap.enabled, 'the moon\'s shadow');
+  // a crossing from beat 0, 4 beats a bar, its stop on beat 12, walked at the scene's pace
+  const stopK = 12, X0 = TM.CROSS.X0;
+  for (let f = 0; f <= 32 * 60; f += 5) {
+    const k = f / 60 / 2 * 2, go = k >= stopK && k < stopK + 4 ? 0 : 1, x = X0 + Math.min(k, stopK) * 0.35 + Math.max(0, k - stopK - 4) * 0.35;
+    frame(S, k, { x, ph: k / 4, go, turn: 0, k, stopK, look: null });
+  }
+  const info = S.j.info;
+  assert.ok(info.growlAt !== null && headIn(X0 + info.growlAt * 0.35), 'the growl on a beat with its head in the frame');
+  assert.equal(info.breaths, 1, 'one breath a crossing, while it looks (review 1: two at the stop\'s bar lines)');
+  S.j.reset(); assert.equal(S.j.info.breaths, 0); assert.equal(S.j.info.growlAt, null, 'reset forgets the crossing');
+  S.j.dispose();
+  assert.equal(S.scene.children.length, 0, 'nothing left in the scene'); assert.equal(S.renderer.shadowMap.enabled, false);
+  assert.equal(empty(S), 0, 'every GL object freed');
+});
+
+test('47 stage 4: makeJungle dropped at any step (stale) returns false and frees what it made so far, the shadow map off (review 1 of #691)', async () => {
+  const total = (await (async () => { const S = jungleStage(); await quiet(() => S.j.warm(S.warmArgs)); const n = S.j.stats.tasks; S.j.dispose(); empty(S); return n; })());
+  assert.ok(total > 10);
+  for (const at of [1, 2, 5, Math.floor(total / 2), total - 2, total - 1]) {
+    const S = jungleStage(); let n = 0;
+    const ok = await quiet(() => S.j.warm({ ...S.warmArgs, stale: () => n >= at, task: () => { n++; return new Promise(r => setTimeout(r, 0)); } }));
+    assert.equal(ok, false, `stale at task ${at}`); assert.equal(S.j.ready, false);
+    assert.equal(S.scene.children.length, 0, `task ${at}: nothing left in the scene`); assert.equal(S.renderer.shadowMap.enabled, false, `task ${at}: the shadow map off`);
+    S.j.dispose(); assert.equal(empty(S), 0, `task ${at}: every GL object freed`);
+  }
+});
+
+test('47 stage 4: the quantized tiger.glb in experiments/assets/47 keeps every paw on the ground as paws.json says (when it is here)', (t) => {
+  const file = path.join(ASSETS, 'tiger.glb');
+  if (!fs.existsSync(file)) return t.skip('experiments/assets/47/ is not here');
+  const P = JSON.parse(fs.readFileSync(path.join(REPO, 'tools/blender/47-tiger/paws.json'), 'utf8')), Q = measure(file);
+  assert.deepEqual(Q.animations, P.animations, 'the actions\' lengths and bones');
+  Q.runs.forEach((r, i) => { for (const [leg, st] of Object.entries(r.stances)) st.forEach(([f0, f1, slide, turn, y], j) => {
+    const o = P.runs[i].stances[leg][j];
+    assert.deepEqual([f0, f1], [o[0], o[1]], `${r.action} ${r.bpm} ${leg}: the same stance`);
+    assert.ok(slide <= P.tol.slide && turn <= P.tol.turn && y <= P.tol.slide, `${r.action} ${r.bpm} ${leg} ${f0}-${f1}: ${slide} ${turn} ${y}`);
+    assert.ok(Math.abs(slide - o[2]) <= 2e-4, `${r.action} ${r.bpm} ${leg}: ${slide} against ${o[2]} before the quantizing`);
+  }); });
+});
+
+test('47 stage 4: a big picture (the backdrop, the mist) goes up in strips straight from its bitmap, a task each, then its bitmap is closed (review 1 of #691)', async () => {
+  let closed = 0; const made = [];
+  const big = async url => { const t = new Texture({ width: 2048, height: url.endsWith('.jpg') ? 1152 : 768, close: () => { closed++; } }); t.flipY = false; made.push(t); return t; };
+  const S = jungleStage(big), regions = [];
+  const copy = S.renderer.copyTextureToTexture.bind(S.renderer);
+  S.renderer.copyTextureToTexture = (src, dst, region, pos) => { regions.push([region.min.y, region.max.y, pos.y]); return copy(src, dst, region, pos); };
+  assert.equal(await quiet(() => S.j.warm(S.warmArgs)), true);
+  const steps = S.j.stats.steps.filter(n => n.startsWith('upload backdrop.jpg rows'));
+  assert.deepEqual(steps, ['upload backdrop.jpg rows 0-256', 'upload backdrop.jpg rows 256-512', 'upload backdrop.jpg rows 512-768', 'upload backdrop.jpg rows 768-1024', 'upload backdrop.jpg rows 1024-1152']);
+  assert.ok(S.j.stats.steps.includes('upload mist.webp rows 512-768'));
+  assert.deepEqual(regions.slice(0, 2), [[0, 256, 0], [256, 512, 256]], 'each strip from the same rows of the bitmap');
+  assert.equal(closed, 5, 'every bitmap closed once uploaded'); assert.ok(made.every(t => t.colorSpace === SRGBColorSpace));
+  S.j.dispose(); assert.equal(empty(S), 0, 'every GL object freed');
 });

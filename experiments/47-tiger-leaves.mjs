@@ -422,6 +422,7 @@ export function createScene() {
   function setRenderScale(s) { if (Number.isFinite(s)) { scale = Math.max(0.25, Math.min(1, s)); if (R3 && W && H_) { const w = W, h = H_; W = 0; resize(w, h); } } return scale; }
 
   function reset(seed = st ? st.seed : 1) {
+    if (JG && JG.j) JG.j.reset();   // the jungle's own state too: its gusts, the crossing's growl, look and breath (review 1 of #691)
     const n = B ? B.leaves.length : 0, jumps = st ? st.jumps : 0, pend = st ? st.pend : [];   // a press survives a reset
     st = { seed, springs: B ? B.leaves.map(M.springCreate) : [], vis: new Float32Array(n), angle: new Float32Array(n), first: true,
       sec: M.sectionCreate(), onset: M.onsetCreate(), prevBeats: null, lastT: null, kickN: 0, kicks: 0, kicksFromEnergy: 0, pushes: 0, pushPeak: 0, lastPlace: null,
@@ -737,8 +738,9 @@ export function createScene() {
           if (R3) R3.setRenderTarget(null);
         });
     }
+    if (!jOn && JG && JG.j && JG.j.ready) JG.j.hide();   // the stride sheet: the code-built tiger alone (review 1 of #691)
     if (jOn) {
-      JG.j.update({ t: tNow, dt, b, bpb, jumps: st.jumps, phase, gx, gust, rain, eyesOpen: eyesNow, drips: JG.fell || [],
+      JG.j.update({ t: tNow, dt, b, bpb, jumps: st.jumps, phase, gx, gust, rain, eyesOpen: eyesNow, drips: JG.fell || [], noLeaves: !!Q.noLeaves,
         hero: heroX === null ? null : { x: heroX, ph: heroPh, go: heroGo, turn: heroTurn, k: st.cross && !st.cross.wait && !phase ? b - st.cross.b0 : null, stopK: M.CROSS.STOP_BAR * Math.max(1, bpb), look: phase === 'look' ? 2 : null },
         verse: verseX === null ? null : { x: verseX, ph: versePh, dir: verseDir },
         growl: phase === 'growl' ? (Q.k || 0) / 4 : null, shake: phase === 'shake' ? (Q.k || 0) / 4 : null });
