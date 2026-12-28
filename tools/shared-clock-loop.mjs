@@ -34,12 +34,14 @@ const srv = http.createServer(S.createHandler({ tracksDir: path.join(root, 'trac
 await new Promise(r => srv.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${srv.address().port}/experiments`;
 const load = Array.from({ length: LOAD }, () => spawn('yes', [], { stdio: 'ignore' }));
-let browser = null, cleaning = null, signalled = false;
+let browser = null, launching = null, cleaning = null, signalled = false;
 // what it started goes on every way out, once (a signal and the loop's own end wait for the same cleanup): the busy
-// loops, the browser, the server, the temp folder
+// loops, the browser (one still launching too: cleanup waits for it and closes it, #690 round 3), the server, the
+// temp folder
 function cleanup() {
   return cleaning || (cleaning = (async () => {
     for (const p of load) p.kill();
+    if (launching) await launching.then(b => b.close(), () => {}).catch(() => {});
     if (browser) await browser.close().catch(() => {});
     if (srv.closeAllConnections) srv.closeAllConnections();
     srv.close(); fs.rmSync(root, { recursive: true, force: true });
@@ -49,8 +51,10 @@ for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { signa
 
 try {
   for (let i = 0; i < RUNS && !signalled; i++) {
-    const b = await pw.chromium.launch({ headless: true, args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-    // a signal during the launch: its cleanup has already run, without this browser, so it is closed here
+    launching = pw.chromium.launch({ headless: true, args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+    const b = await launching;
+    launching = null;
+    // a signal during the launch: cleanup closes this browser too (it waits for the launch); the loop stops here
     if (signalled) { await b.close().catch(() => {}); break; }
     browser = b;
     try {
