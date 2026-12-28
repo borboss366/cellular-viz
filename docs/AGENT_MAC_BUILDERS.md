@@ -461,8 +461,8 @@ of these hold on its current head commit:
    and what its licence allows.
 
 Everything else goes to the user: the runner, shared files, briefs and
-rule pages, other docs except those in the next section, anything over
-the sizes, and any case in doubt.
+rule pages, other docs (the next section says how a docs-only one is
+made ready), anything over the sizes, and any case in doubt.
 
 **It starts when a script checks it.** The head that wants to merge does
 not judge points 1, 2, 4 and 7 itself: a script does, on the pull
@@ -471,16 +471,17 @@ work once, he merges by hand. The head then merges pinned to the commit
 the box tested (`PUT pulls/<N>/merge` with `sha`) and tells the user in
 one line what went in.
 
-## When the head merges a docs-only pull request itself (the user, 28 Dec)
+## A docs-only pull request the head gets ready (the user, 28 Dec)
 
-The user, on the decision page #684: "Yes: the head merges a docs-only
-pull request that changes no rule page (CLAUDE.md, docs/AGENT_*.md,
-docs/TEAMS.md, docs/WORK_STRETCH.md, docs/BOX.md, a skill) and no brief
-(docs/CELLULAR_VIZ_BRIEF_*.md, docs/PROPOSAL_*.md), after its review,
-and names it in the stretch's page."
+The user, on the decision page #684, first let the head merge a
+docs-only pull request that changes no rule page and no brief (#685).
+The same day he narrowed it (#687): "finish its review and checks,
+label it ready-to-merge and list it for me. I merge it, or I tell you
+'merge PR <number>' and you do, pinned to the reviewed commit. If auto
+mode still blocks it, leave it to me; don't look for another way."
 
-So the head may merge, without asking, a pull request when **all** of
-these hold on its current head commit:
+A pull request is such a one when **all** of these hold on its current
+head commit:
 
 1. It is docs-only (`docs/TEAMS.md`, "A docs-only pull request"): it
    changes only `.md` files.
@@ -497,8 +498,49 @@ these hold on its current head commit:
    the box's tests read, the box passed on that commit.
 5. There is no `hold` and no question to the user open.
 
-The head merges pinned to the reviewed commit (`PUT pulls/<N>/merge`
-with `sha`) and names the pull request on the stretch's decision page.
+Then the head:
+
+- labels it `ready-to-merge` and lists it for the user (in the
+  stretch's decision page, under "Ready for you to merge", and in its
+  report);
+- does **not** merge it on its own. The user merges it, or says
+  "merge PR <number>". Then the head merges it pinned to the reviewed
+  commit (`gh pr merge <N> --match-head-commit <sha>`, or
+  `PUT pulls/<N>/merge` with `sha`);
+- if auto mode or a prompt still blocks that merge, leaves it to the
+  user and says so. It never looks for another way to merge.
+
+No auto mode exception is written for these merges (#687): the
+checker is not documented to see a command's output, so it cannot
+check the list of files.
+
+## The merge list (the user, 28 Dec)
+
+The user, 28 Dec: "At the end of a stretch, and whenever three or more
+pull requests are ready, give me one list: number, one line on what it
+does, review and box state. I answer with the numbers to merge, and you
+merge exactly those, each pinned to its reviewed commit. Pull requests
+on hold for my look are never on that list."
+
+- **When:** at the end of a stretch (on its decision page, under "Ready
+  for you to merge"), and in the head's report as soon as three or more
+  pull requests carry `ready-to-merge`.
+- **One line each:** the number, what it does, its review state (rounds
+  done, findings answered) and its box state (passed on which commit).
+- **Never on it:** a pull request with `hold`, above all one that waits
+  for his look.
+- **His answer is the numbers.** The head merges exactly those, no
+  more, each pinned to the commit that was reviewed and passed the box
+  (`gh pr merge <N> --match-head-commit <sha>`).
+- **If main has moved since** (the user, 28 Dec), his numbers also cover
+  the pull request brought up to date: the head merges main in, and when
+  that merge was clean (no conflicts, and no new commit but the merge
+  itself) and the non-browser tests pass on the new head, it merges
+  pinned to that new head and says in its merge report that main was
+  merged in. With a conflict, a failed test or any other new commit, it
+  stops and tells him before merging.
+- If auto mode or a prompt blocks one of those merges, the head leaves
+  it to him and says so. It never looks for another way to merge.
 
 ## Steered from a phone (herdr-core)
 
