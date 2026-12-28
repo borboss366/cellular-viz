@@ -38,7 +38,8 @@ const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf(k);
 const CHROME = opt('--chrome', DEFAULT_CHROME), GPU = args.includes('--gpu'), ROUNDS = Math.max(1, +opt('--rounds', '3') || 3);
 // #609's proposal for a leaf (two shells in the count) and its keys; one sheet for all; the texture and the load as the
 // tiger's; a file at most 6 MB and a scene's files 12 MB (#638's docs/BLENDER_FILES.md)
-export const LEAF_BUDGET = { front: 1500, deep: 400, keys: ['curl', 'droop', 'gust', 'push'], textures: 1, texturePx: BUDGET.texturePx,
+// textures 2 since stage 4: the sheet and the beads' normal map (#656)
+export const LEAF_BUDGET = { front: 1500, deep: 400, keys: ['curl', 'droop', 'gust', 'push'], textures: 2, texturePx: BUDGET.texturePx,
   taskMs: BUDGET.taskMs, loadMs: BUDGET.loadMs, fileBytes: 6 * 1024 * 1024, sceneBytes: 12 * 1024 * 1024 };
 const POSES = ['rest', 'push', 'gust', 'droop', 'curl', 'light'];
 

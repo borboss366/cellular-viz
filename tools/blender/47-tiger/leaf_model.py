@@ -39,17 +39,20 @@ from mathutils.bvhtree import BVHTree
 from mathutils.geometry import barycentric_transform
 
 FULL_TRIS, LIGHT_TRIS = 1500, 400   # the budget's leaf, front and deep
+# the beads' normal map (#656): its size, the cells a leaf's length, the share of cells with a bead, a bead's radius in
+# its cell, its height (the bump's distance, a share of the leaf's length)
+NRM, BEAD_SCALE, BEAD_SHARE, BEAD_R, BEAD_HEIGHT = 1024, 40.0, 0.22, 0.34, 0.004
 # the sheet's halves in Blender's UVs (v up): the russet copy above the green, the undersides right of the fronts
 SHEET = {'russet_dv': 0.5, 'under_du': 0.5}
 TEX = 2048
 MODEL = os.path.join(OUT_DIR, 'model')
 
 
-def blade(col, kind, name):
-    """stage 1's blade (variant 0), before its thickness, with lu, ls and lkind"""
+def blade(col, kind, name, v=0):
+    """stage 1's blade (variant v), before its thickness, with lu, ls, lkind and lvar"""
     me = bpy.data.meshes.new(name)
     ob = link(bpy.data.objects.new(name, me), col)
-    md = ob.modifiers.new('grow', 'NODES'); md.node_group = leaves.leaf_tree(kind, 0)
+    md = ob.modifiers.new('grow', 'NODES'); md.node_group = leaves.leaf_tree(kind, v)
     apply_all(ob)
     return ob
 
@@ -183,13 +186,48 @@ def bake_source(paint):
     return m
 
 
-def final_material(im):
+def node_name(kind, v, light=False):
+    """a model's name (and the file's node): leaf_<kind>[_light], and _v<v> after it for the second and third variants"""
+    return f'leaf_{kind}{"_light" if light else ""}{f"_v{v}" if v else ""}'
+
+
+def bead_source():
+    """the water beads (#656) as a bump on the blade, for a tangent-space normal bake: round drops in a few cells of a
+    Voronoi over the blade's own coordinates (BEAD_SCALE cells a leaf's length; one in BEAD_SHARE of them a bead), each a
+    dome BEAD_R of its cell; the rest flat"""
+    m = bpy.data.materials.new('leaf_beads_bake'); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear(); L = nt.links.new
+    tc = nt.nodes.new('ShaderNodeTexCoord')
+    at = nt.nodes.new('ShaderNodeAttribute'); at.attribute_type = 'GEOMETRY'; at.attribute_name = 'lvar'
+    ak = nt.nodes.new('ShaderNodeAttribute'); ak.attribute_type = 'GEOMETRY'; ak.attribute_name = 'lkind'
+    sc_ = nt.nodes.new('ShaderNodeVectorMath'); sc_.operation = 'SCALE'; sc_.inputs['Scale'].default_value = BEAD_SCALE; L(tc.outputs['Object'], sc_.inputs[0])
+    sd = nt.nodes.new('ShaderNodeMath'); sd.operation = 'MULTIPLY_ADD'; L(ak.outputs['Fac'], sd.inputs[0]); sd.inputs[1].default_value = 7.3; L(at.outputs['Fac'], sd.inputs[2])
+    off = nt.nodes.new('ShaderNodeCombineXYZ'); L(sd.outputs[0], off.inputs['Y'])
+    add = nt.nodes.new('ShaderNodeVectorMath'); add.operation = 'ADD'; L(sc_.outputs[0], add.inputs[0]); L(off.outputs[0], add.inputs[1])
+    vo = nt.nodes.new('ShaderNodeTexVoronoi'); vo.voronoi_dimensions = '3D'; L(add.outputs[0], vo.inputs['Vector'])
+    sep = nt.nodes.new('ShaderNodeSeparateColor'); L(vo.outputs['Color'], sep.inputs[0])
+    on = nt.nodes.new('ShaderNodeMath'); on.operation = 'LESS_THAN'; L(sep.outputs[0], on.inputs[0]); on.inputs[1].default_value = BEAD_SHARE
+    r = nt.nodes.new('ShaderNodeMath'); r.operation = 'DIVIDE'; L(vo.outputs['Distance'], r.inputs[0]); r.inputs[1].default_value = BEAD_R
+    r2 = nt.nodes.new('ShaderNodeMath'); r2.operation = 'MULTIPLY'; L(r.outputs[0], r2.inputs[0]); L(r.outputs[0], r2.inputs[1])
+    h = nt.nodes.new('ShaderNodeMath'); h.operation = 'SUBTRACT'; h.use_clamp = True; h.inputs[0].default_value = 1.0; L(r2.outputs[0], h.inputs[1])
+    dome = nt.nodes.new('ShaderNodeMath'); dome.operation = 'SQRT'; L(h.outputs[0], dome.inputs[0])
+    hh = nt.nodes.new('ShaderNodeMath'); hh.operation = 'MULTIPLY'; L(dome.outputs[0], hh.inputs[0]); L(on.outputs[0], hh.inputs[1])
+    bump = nt.nodes.new('ShaderNodeBump'); bump.inputs['Strength'].default_value = 1.0; bump.inputs['Distance'].default_value = BEAD_HEIGHT; L(hh.outputs[0], bump.inputs['Height'])
+    p = nt.nodes.new('ShaderNodeBsdfPrincipled'); L(bump.outputs[0], p.inputs['Normal'])
+    out = nt.nodes.new('ShaderNodeOutputMaterial'); L(p.outputs[0], out.inputs['Surface'])
+    return m
+
+
+def final_material(im, nrm=None):
     m = bpy.data.materials.get('leaf') or bpy.data.materials.new('leaf')
     m.use_nodes = True; nt = m.node_tree; nt.nodes.clear(); L = nt.links.new
     t = nt.nodes.new('ShaderNodeTexImage'); t.image = im
     p = nt.nodes.new('ShaderNodeBsdfPrincipled')
     L(t.outputs['Color'], p.inputs['Base Color']); L(t.outputs['Color'], p.inputs['Emission Color'])
     p.inputs['Emission Strength'].default_value = 0.85; p.inputs['Roughness'].default_value = 0.55
+    if nrm is not None:   # the beads (#656): the baked normal map, tangent space
+        tn = nt.nodes.new('ShaderNodeTexImage'); tn.image = nrm
+        nm = nt.nodes.new('ShaderNodeNormalMap'); nm.space = 'TANGENT'; nm.uv_map = 'UVMap'
+        L(tn.outputs['Color'], nm.inputs['Color']); L(nm.outputs['Normal'], p.inputs['Normal'])
     out = nt.nodes.new('ShaderNodeOutputMaterial'); L(p.outputs[0], out.inputs['Surface'])
     # single-sided: the blade is two shells and a rim (the webgl-scene skill, 1a; as the tiger, #655 review 1)
     m.use_backface_culling = True
@@ -200,24 +238,25 @@ def run():
     sc = bpy.context.scene
     col = fresh_collection('leaf_model')
     full, light = {}, {}
-    for kind in KIND:
-        det = blade(col, kind, f'leaf_{kind}')
+    MODELS = [(kind, v) for kind in KIND for v in range(leaves.VARIANTS)]   # stage 4 (#656): every variant
+    for kind, v in MODELS:
+        det = blade(col, kind, node_name(kind, v), v)
         n0 = tri_count(det)
-        lo = det.copy(); lo.data = det.data.copy(); lo.name = lo.data.name = f'leaf_{kind}_light'; col.objects.link(lo)
+        lo = det.copy(); lo.data = det.data.copy(); lo.name = lo.data.name = node_name(kind, v, light=True); col.objects.link(lo)
         decimate_to(det, FULL_TRIS); decimate_to(lo, LIGHT_TRIS); weld(det); weld(lo)
-        full[kind], light[kind] = det, lo
-        log(f'leaf {kind}: stage 1 blade {n0} triangles -> full {tri_count(det)}, light {tri_count(lo)} (before the thickness)')
+        full[kind, v], light[kind, v] = det, lo
+        log(f'leaf {kind} {v}: stage 1 blade {n0} triangles -> full {tri_count(det)}, light {tri_count(lo)} (before the thickness)')
     unwrap_sheet(list(full.values()))
-    for kind in KIND: uvs_from(light[kind], full[kind])
-    for kind in KIND:
-        leaf_sim.shape_keys(full[kind])           # the cloth on the front size
-        keys_from(light[kind], full[kind])        # the deep size moves as it does
-        for ob in (full[kind], light[kind]):
+    for kv in MODELS: uvs_from(light[kv], full[kv])
+    for kv in MODELS:
+        leaf_sim.shape_keys(full[kv])             # the cloth on the front size
+        keys_from(light[kv], full[kv])            # the deep size moves as it does
+        for ob in (full[kv], light[kv]):
             thickness_with_keys(ob)
             log(f'{ob.name}: {tri_count(ob)} triangles, keys {[k.name for k in ob.data.shape_keys.key_blocks[1:]]}')
     # the sheet: leaf_paint's emission, a middle tone, full light, the moon side up; green in the image's bottom half,
     # russet in its top half (Blender's v + 0.5)
-    paint = bpy.data.materials.get('leaf_paint') or leaves.leaf_paint()
+    paint = bpy.data.materials.get('leaf_paint') or leaves.leaf_paint()   # build.py's leaves.run made it with today's paint
     src = bake_source(paint)
     if bpy.data.images.get('leaf_col'): bpy.data.images.remove(bpy.data.images['leaf_col'])
     im = bpy.data.images.new('leaf_col', TEX, TEX, alpha=False); im.colorspace_settings.name = 'sRGB'; im.generated_color = (0, 0, 0, 1)
@@ -238,14 +277,24 @@ def run():
     bpy.data.materials.remove(src)
     os.makedirs(os.path.join(MODEL, 'tex'), exist_ok=True)
     im.filepath_raw = os.path.join(MODEL, 'tex', 'leaf_col.jpg'); im.file_format = 'JPEG'; im.save(quality=92); im.pack()
-    m = final_material(im)
-    for kind in KIND:
-        for o in (full[kind], light[kind]):
+    # the beads' normal map (#656), baked from bead_source on the front sizes (the light ones read the same UVs)
+    if bpy.data.images.get('leaf_nrm'): bpy.data.images.remove(bpy.data.images['leaf_nrm'])
+    nrm = bpy.data.images.new('leaf_nrm', NRM, NRM, alpha=False); nrm.colorspace_settings.name = 'Non-Color'; nrm.generated_color = (0.5, 0.5, 1.0, 1)
+    bsrc = bead_source(); bn = bsrc.node_tree.nodes.new('ShaderNodeTexImage'); bn.image = nrm; bsrc.node_tree.nodes.active = bn
+    for o in obs: o.data.materials.clear(); o.data.materials.append(bsrc)
+    activate(obs[0])
+    for o in obs[1:]: o.select_set(True)
+    bpy.ops.object.bake(type='NORMAL', normal_space='TANGENT', margin=4, use_clear=True)
+    bpy.data.materials.remove(bsrc)
+    nrm.filepath_raw = os.path.join(MODEL, 'tex', 'leaf_nrm.jpg'); nrm.file_format = 'JPEG'; nrm.save(quality=90); nrm.pack()
+    m = final_material(im, nrm)
+    for kv in MODELS:
+        for o in (full[kv], light[kv]):
             o.data.materials.clear(); o.data.materials.append(m); o.color = (1, 1, 1, 1)
     # side by side for the .blend (the file writes each at the origin)
-    for i, kind in enumerate(KIND):
-        full[kind].location = (1.4 * i, 0, 0); light[kind].location = (1.4 * i, 0, -1.5)
-    log('leaf models: ' + ', '.join(f'{k} {tri_count(full[k])}/{tri_count(light[k])}' for k in KIND))
+    for i, (kind, v) in enumerate(MODELS):
+        full[kind, v].location = (1.4 * i, 0, 0); light[kind, v].location = (1.4 * i, 0, -1.5)
+    log('leaf models: ' + ', '.join(f'{k} {v} {tri_count(full[k, v])}/{tri_count(light[k, v])}' for k, v in MODELS))
 
 
 if __name__ == '__main__':
