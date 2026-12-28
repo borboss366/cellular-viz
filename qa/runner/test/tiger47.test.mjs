@@ -799,8 +799,8 @@ test('47 tiger glb (2a): the map slots it uploads; the budget the turntable hold
   assert.match(SCENE, /if \(ready && Q\.jungle === 'glb' && !JG\)/, 'only with ?jungle=glb');
 });
 // the file itself lives on the side branch (the brief: the files of stages 2 and 3 are not on main): checked when it is here
-const SIDE = new URL('../../../out/47-tiger/model/tiger.json', import.meta.url);
-test('47 tiger glb (2a): tiger.json within the budget, when the file is in this checkout', { skip: !fs.existsSync(SIDE) && 'out/47-tiger/model/ is not here (the side branch holds it)' }, () => {
+const SIDE = new URL('../../../experiments/assets/47/tiger.json', import.meta.url);   // the shipped json (stage 4; review 1 of #691: out/ is not on the box)
+test('47 tiger glb (2a): tiger.json within the budget, when the file is in this checkout', { skip: !fs.existsSync(SIDE) && 'experiments/assets/47/ is not here' }, () => {
   const J = JSON.parse(fs.readFileSync(SIDE, 'utf8'));
   assert.ok(J.triangles <= BUDGET.triangles && J.bones <= BUDGET.bones && J.bytes <= BUDGET.fileBytes, JSON.stringify({ t: J.triangles, b: J.bones, bytes: J.bytes }));
   for (const t of J.textures) assert.ok(Math.max(...t.size) <= BUDGET.texturePx, t.name);
@@ -817,8 +817,8 @@ test('47 tiger glb (2b): the budget the leaf turntable holds the leaves to (#609
   assert.deepEqual(LEAF_BUDGET, { front: 1500, deep: 400, keys: ['curl', 'droop', 'gust', 'push'], textures: 2, texturePx: 2048, taskMs: 50, loadMs: 1000,
     fileBytes: 6 * 1024 * 1024, sceneBytes: 12 * 1024 * 1024 });
 });
-const LEAVES_JSON = new URL('../../../out/47-tiger/model/leaves.json', import.meta.url);
-test('47 tiger glb (2b): leaves.json, one leaf of each kind in two sizes, within the budget, when the file is here', { skip: !fs.existsSync(LEAVES_JSON) && 'out/47-tiger/model/ is not here (the side branch holds it)' }, () => {
+const LEAVES_JSON = new URL('../../../experiments/assets/47/leaves.json', import.meta.url);   // the shipped json (stage 4; review 1 of #691: out/ is not on the box)
+test('47 tiger glb (2b): leaves.json, one leaf of each kind in two sizes, within the budget, when the file is here', { skip: !fs.existsSync(LEAVES_JSON) && 'experiments/assets/47/ is not here' }, () => {
   const J = JSON.parse(fs.readFileSync(LEAVES_JSON, 'utf8'));
   const kinds = ['banana', 'fan', 'monstera', 'sword', 'fern', 'round'];
   // stage 4 (#656): three variants of each kind, variant 0 without a suffix (leaf_model.node_name)
@@ -860,8 +860,8 @@ test('47 tiger glb (2c): where() splits every differing pixel, the frame\'s bord
   assert.equal(w.outline + w.inside, differ(a, b)); assert.equal(differ(a, b), 3);
   assert.equal(w.outline, 1, '(5,2) is within 2 px of the black (5,4)'); assert.equal(w.inside, 2); assert.equal(w.darker, 1);
 });
-const JUNGLE_JSON = new URL('../../../out/47-tiger/model/jungle.json', import.meta.url);
-test('47 tiger glb (2c): jungle.json, the trunks, vines, ground and the owl, within the budget, when the file is here', { skip: !fs.existsSync(JUNGLE_JSON) && 'out/47-tiger/model/ is not here (the side branch holds it)' }, () => {
+const JUNGLE_JSON = new URL('../../../experiments/assets/47/jungle.json', import.meta.url);   // the shipped json (stage 4; review 1 of #691: out/ is not on the box)
+test('47 tiger glb (2c): jungle.json, the trunks, vines, ground and the owl, within the budget, when the file is here', { skip: !fs.existsSync(JUNGLE_JSON) && 'experiments/assets/47/ is not here' }, () => {
   const J = JSON.parse(fs.readFileSync(JUNGLE_JSON, 'utf8'));
   assert.deepEqual(J.nodes.slice().sort(), ['jungle_ground', 'jungle_owl', 'jungle_trunk_0', 'jungle_trunk_1', 'jungle_trunk_2', 'jungle_vines']);
   assert.equal(Object.values(J.nodeTriangles).reduce((a, b) => a + b, 0), J.triangles);

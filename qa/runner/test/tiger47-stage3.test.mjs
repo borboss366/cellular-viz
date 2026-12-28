@@ -219,9 +219,9 @@ test('47 tiger stage 3: the scene\'s files with the sheets within the test set\'
 // each file's json names the scripts that made it with their sha256: they must be today's scripts (review 3 of #683:
 // sheets.json held an older sheets.py's hash, and the test read only its shape); when the files are in this checkout
 test('47 tiger stage 3: the scripts\' hashes in tiger.json, leaves.json, jungle.json and sheets.json are today\'s scripts (when the files are here)', (t) => {
-  const made = [['out/47-tiger/model/tiger.json', 'scripts'], ['out/47-tiger/model/leaves.json', 'scripts'],
-    ['out/47-tiger/model/jungle.json', 'scripts'], ['out/47-tiger/sheets/sheets.json', 'script']].map(([f, k]) => [path.join(REPO, f), k]);
-  if (!made.every(([f]) => fs.existsSync(f))) return t.skip('out/47-tiger/ is not here (the side branch holds it)');
+  // the shipped json (experiments/assets/47, stage 4; review 1 of #691: out/ is never on the box, so this always skipped there)
+  const made = [['tiger.json', 'scripts'], ['leaves.json', 'scripts'], ['jungle.json', 'scripts'], ['sheets.json', 'script']].map(([f, k]) => [path.join(REPO, 'experiments/assets/47', f), k]);
+  if (!made.every(([f]) => fs.existsSync(f))) return t.skip('experiments/assets/47/ is not here');
   for (const [f, k] of made) {
     const scripts = JSON.parse(fs.readFileSync(f, 'utf8'))[k];
     assert.ok(scripts && Object.keys(scripts).length > 0, `${path.basename(f)} names its scripts`);

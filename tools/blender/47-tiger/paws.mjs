@@ -81,25 +81,29 @@ export function readGlb(file) {
   const blen = data.readUInt32LE(20 + jlen), bin = data.subarray(28 + jlen, 28 + jlen + blen);
   const faults = glbFaults(gj, blen);
   if (faults.length) throw new Error(`${file}: ${faults.slice(0, 3).join('; ')}${faults.length > 3 ? ` and ${faults.length - 3} more` : ''}`);
-  // an accessor's values as numbers (floats; integers as they are, or normalized to 0..1 when the accessor says so),
-  // its sparse entries applied; tightly packed views only (what Blender writes)
-  const TYPED = { 5121: Uint8Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array };
-  const NORM = { 5121: 255, 5123: 65535 };
+  // an accessor's values as numbers (floats; integers as they are, or normalized when the accessor says so: to 0..1,
+  // signed to -1..1), its sparse entries applied; a view's byteStride honoured (stage 4's quantized files pad rows)
+  const TYPED = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array };
+  const NORM = { 5120: 127, 5121: 255, 5122: 32767, 5123: 65535 };
+  const norm = (ct, x) => Math.max(x / NORM[ct], -1);
   const acc = i => {
     const a = gj.accessors[i], T = TYPED[a.componentType];
     if (!T) throw new Error(`accessor ${i}: component type ${a.componentType}`);
     const n = ITEMS[a.type];
-    const read = (vi, byteOffset, count, K = T) => {
-      const bv = gj.bufferViews[vi], off = (bv.byteOffset || 0) + (byteOffset || 0);
-      return new K(bin.buffer.slice(bin.byteOffset + off, bin.byteOffset + off + count * K.BYTES_PER_ELEMENT));
+    const read = (vi, byteOffset, count, K = T, per = 1) => {
+      const bv = gj.bufferViews[vi], off = (bv.byteOffset || 0) + (byteOffset || 0), row = per * K.BYTES_PER_ELEMENT, stride = bv.byteStride || row;
+      if (stride === row) return new K(bin.buffer.slice(bin.byteOffset + off, bin.byteOffset + off + count * K.BYTES_PER_ELEMENT));
+      const out = new K(count), rows = count / per;
+      for (let r = 0; r < rows; r++) out.set(new K(bin.buffer.slice(bin.byteOffset + off + r * stride, bin.byteOffset + off + r * stride + row)), r * per);
+      return out;
     };
-    let v = a.bufferView === undefined ? new T(a.count * n) : read(a.bufferView, a.byteOffset, a.count * n);
-    if (a.normalized || a.sparse) v = Float32Array.from(v, x => (a.normalized ? x / NORM[a.componentType] : x));
+    let v = a.bufferView === undefined ? new T(a.count * n) : read(a.bufferView, a.byteOffset, a.count * n, T, n);
+    if (a.normalized || a.sparse) v = Float32Array.from(v, x => (a.normalized ? norm(a.componentType, x) : x));
     if (a.sparse) {
       const { count, indices, values } = a.sparse;
       const at = read(indices.bufferView, indices.byteOffset, count, TYPED[indices.componentType]);
       const val = read(values.bufferView, values.byteOffset, count * n);
-      for (let k = 0; k < count; k++) for (let c = 0; c < n; c++) v[at[k] * n + c] = a.normalized ? val[k * n + c] / NORM[a.componentType] : val[k * n + c];
+      for (let k = 0; k < count; k++) for (let c = 0; c < n; c++) v[at[k] * n + c] = a.normalized ? norm(a.componentType, val[k * n + c]) : val[k * n + c];
     }
     return { n, count: a.count, v };
   };
@@ -143,7 +147,7 @@ function sampleAnim(G, an, t) {
     const T = inp.v, n = outp.n, tt = Math.max(T[0], Math.min(T[T.length - 1], t));
     let i = 0; while (i < T.length - 2 && T[i + 1] <= tt) i++;
     const f = T[i + 1] > T[i] ? (tt - T[i]) / (T[i + 1] - T[i]) : 0;
-    const a = Array.from(outp.v.subarray(i * n, i * n + n)), b = Array.from(outp.v.subarray((i + 1) * n, (i + 1) * n + n));
+    const a = Array.from(outp.v.subarray(i * n, i * n + n)), b = T.length > 1 ? Array.from(outp.v.subarray((i + 1) * n, (i + 1) * n + n)) : a;   // one key: the same at every time (quantize.mjs)
     const v = sm.interpolation === 'STEP' ? a : ch.target.path === 'rotation' ? slerp(a, b, f) : lerp(a, b, f);
     (out[ch.target.node] ||= {})[ch.target.path] = v;
   }
@@ -179,7 +183,7 @@ export function worldOf(G, mixes, names) {
 // paws' height at most while go is 0 (the lifted paw lowered by walk_flat; null when go never is)
 export function play(G, run) {
   const anims = Object.fromEntries(G.gj.animations.map(a => [a.name, a]));
-  const beatsOf = name => { const T = G.acc(anims[name].samplers[0].input).v; return T[T.length - 1]; };
+  const beatsOf = name => Math.max(...anims[name].samplers.map(sm => { const T = G.acc(sm.input).v; return T[T.length - 1]; }));
   const g = gaitCreate(0), bps = run.bpm / 60, dt = 1 / FPS, beats = runBeats(run.go), stand = run.go === 'stand';
   const paws = LEGS.map(L => `${L.name}_paw`);
   const stances = Object.fromEntries(LEGS.map(L => [L.name, []]));
@@ -275,7 +279,8 @@ export function measure(file) {
   const G = readGlb(file);
   const names = G.gj.nodes.map(n => n.name);
   const animations = Object.fromEntries(G.gj.animations.map(a => {
-    const T = G.acc(a.samplers[0].input).v;
+    // the longest input (a quantized file's constant channels hold one key)
+    const T = a.samplers.map(sm => G.acc(sm.input).v).reduce((x, y) => (y.length > x.length ? y : x));
     return [a.name, { seconds: +T[T.length - 1].toFixed(4), samples: T.length,
       nodes: [...new Set(a.channels.filter(c => c.target.path !== 'weights').map(c => names[c.target.node]))].sort(),
       weights: a.channels.some(c => c.target.path === 'weights') }];
