@@ -1,10 +1,11 @@
 // The pages the box's tests read (docs/TEAMS.md "A docs-only pull request", #659 review 2): a docs-only pull
 // request skips the box unless it touches one of them, so that list must name every repo .md file a test here
-// reads, and nothing else. This reads the tests as text and works out each path the way the test builds it,
-// from the test's own folder. It fails closed (#669 review 2): every `.md` in a test's code (comments aside),
-// in a string, a template, a regex or anything else, must be explained. Either it is part of a path this
-// followed to a page in the repo, or its file name is on LOOSE_OK, or its line is on EXCLUDE, or its file is
-// on SAMPLE_TEXT. Anything else fails: "unresolved .md in <file>:<line>".
+// reads, and nothing else. The user's ruling on #669 (after review 3): a manifest, not a parser. Every module
+// in qa/runner/test/ whose text contains ".md" (a plain text search, comments included) has an entry here:
+// the pages it reads, or 'sample text: <reason>'. Whoever adds a test that reads a page, or mentions one, adds
+// or updates its entry. This fails on a module that mentions .md with no entry, on an entry whose module does
+// not mention .md (or is gone), on an entry's page the module no longer names, and when the pages here differ
+// from TEAMS.md's list or a listed page is not in the repo.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -17,353 +18,105 @@ const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(TEST_DIR, '../../..');
 const LIST_PAGE = path.join(REPO, 'docs', 'TEAMS.md');
 
-// Tests that name pages only as sample text (file lists fed to a function), never reading them. Their `.md`s
-// need no explaining; a path they really build and follow still counts as read.
-const SAMPLE_TEXT = {
-  'test-set.test.mjs': 'pull request file lists for qa/runner/test-set.mjs',
-  'self-update.test.mjs': 'changed-file lists and a made-up repo in a temp folder',
-  'scene-merge-check.test.mjs': 'pull request file lists for the merge check',
-  'docs-list.test.mjs': "this check's own expected lists for its fixtures",
-  'docs-check.test.mjs': 'made-up rule pages in a temp repo',
+export const MANIFEST = {
+  'audition.test.mjs': 'sample text: check.md files in a temp qa home; its brief named in a comment',
+  'aurora28.test.mjs': 'sample text: its brief named in a comment',
+  'badger44-glb.test.mjs': 'sample text: its brief named in a comment',
+  'bakeoff.test.mjs': 'sample text: its brief named in a comment',
+  'beat-relay.test.mjs': 'sample text: its brief named in a comment',
+  'beat06.test.mjs': 'sample text: its brief named in a comment',
+  'beatd-audio.test.mjs': 'sample text: its brief named in a comment',
+  'beatd.test.mjs': ['docs/BEAT_RELAY_PROTOCOL.md'],
+  'bleed24-proof.test.mjs': 'sample text: its brief named in a comment',
+  'bleed24.test.mjs': 'sample text: its brief named in a comment',
+  'builds-view.test.mjs': 'sample text: check.md report paths in sample builds and a temp run folder',
+  'camera-kit.test.mjs': 'sample text: its brief named in a comment',
+  'camera48.test.mjs': 'sample text: its brief named in a comment',
+  'clock-ext.test.mjs': 'sample text: its brief named in a comment',
+  'clock-line.test.mjs': 'sample text: its brief named in a comment',
+  'conduct-guest.test.mjs': 'sample text: its brief named in a comment',
+  'conduct-page.test.mjs': ['qa/CONDUCTOR_GUIDE.md'],
+  'conduct-rec.test.mjs': 'sample text: its brief named in a comment',
+  'conduct-serve-assets.test.mjs': 'sample text: briefs named in comments',
+  'controls-map.test.mjs': 'sample text: briefs named in comments',
+  'controls2-beat-run.mjs': 'sample text: its brief named in a comment',
+  'controls2.test.mjs': 'sample text: briefs named in comments',
+  'controls3-host.test.mjs': 'sample text: its brief named in a comment',
+  'controls3.test.mjs': 'sample text: its brief named in a comment',
+  'corpus.test.mjs': ['qa/CLOCK_CORPUS.md'],
+  'corrections.test.mjs': ['qa/CONDUCTOR_GUIDE.md'],
+  'crabwalk32-host.test.mjs': 'sample text: its brief named in a comment',
+  'crabwalk32.test.mjs': 'sample text: its brief named in a comment',
+  'cv-runner.test.mjs': ['docs/AGENT_MAC_BUILDERS.md', 'docs/BOX.md', 'qa/runner/README.md'],
+  'daily.test.mjs': 'sample text: a check.md report path in a sample build',
+  'dive16-smoke.test.mjs': 'sample text: TEAMS.md named in a comment',
+  'docs-check.test.mjs': 'sample text: made-up rule pages in a temp repo',
+  'docs-list.test.mjs': ['docs/TEAMS.md'],
+  'events.test.mjs': 'sample text: a check.md report path in a sample build',
+  'exp-view.test.mjs': 'sample text: check.md and report.md names in a sample run listing',
+  'flaky.test.mjs': 'sample text: TEAMS.md named in a comment',
+  'flow-lab-controls.test.mjs': 'sample text: its brief named in a comment',
+  'flow-lab-engine.test.mjs': 'sample text: its brief named in a comment',
+  'flow-lab-proof-lib.mjs': 'sample text: its brief named in a comment',
+  'flowlab13.test.mjs': 'sample text: its brief named in a comment',
+  'frozen-aurora.test.mjs': 'sample text: its brief named in a comment',
+  'frozen-bang2.test.mjs': 'sample text: its brief named in a comment',
+  'frozen-flow-lab.test.mjs': 'sample text: its brief named in a comment',
+  'frozen-hodge.test.mjs': 'sample text: its brief named in a comment',
+  'frozen-lenia.test.mjs': 'sample text: its brief named in a comment',
+  'frozen-lib.mjs': 'sample text: its brief named in a comment',
+  'frozen-neon-lines.test.mjs': 'sample text: its brief named in a comment',
+  'frozen-neon.test.mjs': 'sample text: its brief named in a comment',
+  'frozen-skate44-camera.test.mjs': 'sample text: its brief named in a comment',
+  'frozen-three.test.mjs': 'sample text: its brief named in a comment',
+  'gaugelattice31.test.mjs': 'sample text: its brief named in a comment',
+  'glyphrain30.test.mjs': 'sample text: its brief named in a comment',
+  'headless-tools.test.mjs': 'sample text: its brief and a session note named in comments',
+  'host-proof-lattice-gas.test.mjs': 'sample text: its brief named in a comment',
+  'levels.test.mjs': ['docs/BEAT_RELAY_PROTOCOL.md'],
+  'liquid-face51.test.mjs': 'sample text: its scene page named in a comment',
+  'midi-controller.test.mjs': 'sample text: its brief and a session note named in comments',
+  'neontunnel29.test.mjs': 'sample text: its brief named in a comment',
+  'pin-set.test.mjs': 'sample text: its brief named in a comment',
+  'pr-comment.test.mjs': 'sample text: check.md report paths in sample builds and the links made from them',
+  'prune.test.mjs': 'sample text: check.md files written into temp run folders',
+  'ref-vote.test.mjs': ['qa/CLOCK_CORPUS.md'],
+  'relay-delay.test.mjs': ['docs/BEAT_RELAY_DELAY.md'],
+  'relay-lib.test.mjs': 'sample text: its brief named in a comment',
+  'relay-smoke.test.mjs': 'sample text: briefs named in comments',
+  'runner.test.mjs': ['qa/experiments/README.md'],
+  'scene-catalogue.test.mjs': ['qa/runner/README.md'],
+  'scene-host-module.test.mjs': 'sample text: its brief named in a comment',
+  'scene-host-seams.test.mjs': 'sample text: its brief named in a comment',
+  'scene-host.test.mjs': 'sample text: its brief named in a comment',
+  'scene-merge-check.test.mjs': 'sample text: pull request file lists for the merge check',
+  'scene-strip.test.mjs': 'sample text: the webgl-scene skill named in a comment',
+  'self-update.test.mjs': 'sample text: changed-file lists and a made-up repo in a temp folder',
+  'set-guide.test.mjs': 'sample text: its brief named in a comment',
+  'sets-map.test.mjs': 'sample text: its brief named in a comment',
+  'sets-page-serve.test.mjs': 'sample text: its brief named in a comment',
+  'sets-page-smoke.test.mjs': 'sample text: its brief named in a comment',
+  'sets-page.test.mjs': 'sample text: its brief named in a comment',
+  'sets-serve.test.mjs': 'sample text: its brief named in a comment',
+  'sets.test.mjs': 'sample text: its brief named in a comment',
+  'shared-link.test.mjs': 'sample text: its brief named in a comment',
+  'shared.test.mjs': 'sample text: check.md files written into temp run folders',
+  'sources.test.mjs': 'sample text: its brief named in a comment',
+  'stage-mix.test.mjs': 'sample text: its brief named in a comment',
+  'stage-monitor.test.mjs': 'sample text: its brief named in a comment',
+  'stage.test.mjs': 'sample text: its brief named in a comment',
+  'start-show.test.mjs': 'sample text: its brief named in a comment',
+  'stored.test.mjs': 'sample text: its brief named in a comment',
+  'swipe.test.mjs': 'sample text: check.md report paths in sample builds',
+  'test-pr.test.mjs': ['qa/runner/README.md'],
+  'test-set.test.mjs': 'sample text: pull request file lists for qa/runner/test-set.mjs',
+  'three-kit.test.mjs': ['.claude/skills/webgl-scene/SKILL.md'],
+  'tracker-frozen.test.mjs': ['qa/CLOCK_CORPUS.md'],
+  'tracker-hold.test.mjs': 'sample text: its brief named in a comment',
 };
 
-// File names a test may use for its own made-up files (temp run folders, sample builds, a temp repo), matched
-// against the last part of the string. None of them is a page on the list.
-const LOOSE_OK = {
-  'check.md': "the runner's check report, written into temp run folders and named in sample builds",
-  'report.md': "the runner's run report, written into temp run folders",
-  'a.md': 'a file committed in a temp repo (runner.test.mjs, commitPaths)',
-  'b.md': 'a file committed in a temp repo (runner.test.mjs, commitPaths)',
-};
-// Lines that name a page in text only (a test's title, an assertion message), each with its reason. Matched by
-// file and a piece of the line.
-const EXCLUDE = [
-  { file: 'corpus.test.mjs', text: "no private file names or folders in corpus.json or CLOCK_CORPUS.md'", reason: "a test's title" },
-  { file: 'ref-vote.test.mjs', text: '`${id} in CLOCK_CORPUS.md`', reason: 'an assertion message (the page is read with path.join above)' },
-  { file: 'shared.test.mjs', text: "only for a real page with a check.md'", reason: "a test's title" },
-  { file: 'test-pr.test.mjs', text: 'holds the box GPU lock (TEAMS.md step 2)', reason: "a test's title" },
-  { file: 'test-pr.test.mjs', text: 'the honest retry (TEAMS.md step 4)', reason: "a test's title" },
-  { file: 'tracker-frozen.test.mjs', text: `'CLOCK_CORPUS.md has a "Frozen tracker constants" section'`, reason: 'an assertion message (the page is read with new URL above)' },
-  { file: 'tracker-frozen.test.mjs', text: "'frozen tracker: CLOCK_CORPUS.md lists every DEFAULTS constant", reason: "a test's title" },
-  { file: 'tracker-frozen.test.mjs', text: 'the tracker is frozen (CLOCK_CORPUS.md)', reason: 'an assertion message' },
-];
-
-// ---- a small lexer: comments and regex literals blanked, string contents filled, strings kept aside ----
-
-/** From an opening quote at i, the index just past its closing quote (backslash escapes, `${}` in templates). */
-function skipQuoted(src, i) {
-  const q = src[i];
-  for (let k = i + 1; k < src.length; k++) {
-    const c = src[k];
-    if (c === '\\') { k++; continue; }
-    if (c === q) return k + 1;
-    if (q !== '`' && c === '\n') return k;          // an unclosed string ends at the line
-    if (q === '`' && c === '$' && src[k + 1] === '{') {
-      let depth = 0;
-      for (k++; k < src.length; k++) {
-        if (src[k] === "'" || src[k] === '"' || src[k] === '`') { k = skipQuoted(src, k) - 1; continue; }
-        if (src[k] === '{') depth++;
-        else if (src[k] === '}' && --depth === 0) break;
-      }
-    }
-  }
-  return src.length;
-}
-
-const REGEX_AFTER = /[(,=:[!&|?{};+\-*%<>~^]/;
-/** -> { code, strings }: `code` is `src` with comments and regex literals as spaces and each string's inside as
- *  'x' (same length, same lines), so a search over it never matches inside a string or a comment. */
-export function lex(src) {
-  const code = src.split(''), plain = src.split(''), strings = [];
-  const fill = (a, b, ch, also) => { for (let k = a; k < b; k++) if (code[k] !== '\n') { code[k] = ch; if (also) plain[k] = ch; } };
-  let prev = '', i = 0;
-  while (i < src.length) {
-    const c = src[i], n = src[i + 1];
-    if (c === '/' && n === '/') { const e = src.indexOf('\n', i); const end = e < 0 ? src.length : e; fill(i, end, ' ', true); i = end; continue; }
-    if (c === '/' && n === '*') { const e = src.indexOf('*/', i + 2); const end = e < 0 ? src.length : e + 2; fill(i, end, ' ', true); i = end; continue; }
-    if (c === "'" || c === '"' || c === '`') {
-      const end = skipQuoted(src, i), raw = src.slice(i + 1, end - 1);
-      strings.push({ start: i, end, quote: c, value: c === '`' && raw.includes('${') ? null : raw.replace(/\\(.)/g, '$1'), raw,
-        holes: c === '`' ? holesOf(src, i, end) : [] });
-      fill(i + 1, end - 1, 'x'); i = end; prev = 'a'; continue;
-    }
-    if (c === '/' && (prev === '' || REGEX_AFTER.test(prev) || /\b(return|typeof|in|of|case)\s*$/.test(src.slice(Math.max(0, i - 10), i)))) {
-      let k = i + 1, cls = false;
-      for (; k < src.length && src[k] !== '\n'; k++) {
-        if (src[k] === '\\') { k++; continue; }
-        if (src[k] === '[') cls = true; else if (src[k] === ']') cls = false;
-        else if (src[k] === '/' && !cls) break;
-      }
-      k++; while (/[a-z]/.test(src[k] ?? '')) k++;
-      fill(i, k, ' '); i = k; prev = 'a'; continue;
-    }
-    if (!/\s/.test(c)) prev = c;
-    i++;
-  }
-  return { code: code.join(''), plain: plain.join(''), strings };
-}
-
-/** The `${…}` ranges of the template literal src[start, end). */
-function holesOf(src, start, end) {
-  const out = [];
-  for (let k = start + 1; k < end - 1; k++) {
-    if (src[k] === '\\') { k++; continue; }
-    if (src[k] === '$' && src[k + 1] === '{') {
-      let depth = 0, j = k + 1;
-      for (; j < end; j++) {
-        if (src[j] === "'" || src[j] === '"' || src[j] === '`') { j = skipQuoted(src, j) - 1; continue; }
-        if (src[j] === '{') depth++;
-        else if (src[j] === '}' && --depth === 0) break;
-      }
-      out.push([k, j + 1]); k = j;
-    }
-  }
-  return out;
-}
-
-const OPEN = { '(': ')', '[': ']', '{': '}' };
-/** In lexed code, from an opening bracket at i, the index just past its match, or -1. */
-function closeOf(code, i) {
-  const stack = [];
-  for (let k = i; k < code.length; k++) {
-    const c = code[k];
-    if (c === "'" || c === '"' || c === '`') { k = skipQuoted(code, k) - 1; continue; }
-    if (OPEN[c]) stack.push(OPEN[c]);
-    else if (c === ')' || c === ']' || c === '}') { if (stack.pop() !== c) return -1; if (!stack.length) return k + 1; }
-  }
-  return -1;
-}
-
-/** In lexed code, the end of the expression starting at i: a top-level ',' ';' or line end, or a closing bracket. */
-function exprEnd(code, i) {
-  for (let k = i; k < code.length; k++) {
-    const c = code[k];
-    if (c === "'" || c === '"' || c === '`') { k = skipQuoted(code, k) - 1; continue; }
-    if (OPEN[c]) { const e = closeOf(code, k); if (e < 0) return code.length; k = e - 1; continue; }
-    if (c === ',' || c === ';' || c === ')' || c === ']' || c === '}') return k;
-    if (c === '\n' && code.slice(i, k).trim() && !/^\s*[.?:+]/.test(code.slice(k + 1))) return k;
-  }
-  return code.length;
-}
-
-/** Top-level comma ranges of code[a, b). */
-function splitAt(code, a, b) {
-  const out = []; let from = a;
-  for (let k = a; k < b; k++) {
-    const c = code[k];
-    if (c === "'" || c === '"' || c === '`') { k = skipQuoted(code, k) - 1; continue; }
-    if (OPEN[c]) { const e = closeOf(code, k); if (e < 0 || e > b) return null; k = e - 1; continue; }
-    if (c === ',') { out.push([from, k]); from = k + 1; }
-  }
-  if (code.slice(from, b).trim()) out.push([from, b]);
-  return out;
-}
-
-// ---- one module: its imports, its constants, and the value of a path expression ----
-
-const PATH_OPS = ['join', 'resolve', 'dirname'];
-const moduleCache = new Map();
-
-/** A module (a test, or a local module it imports) -> its lexed text, bindings and exports. */
-function loadModule(file) {
-  file = path.resolve(file);
-  if (moduleCache.has(file)) return moduleCache.get(file);
-  const src = fs.readFileSync(file, 'utf8'), { code, plain, strings } = lex(src);
-  const m = { file, dir: path.dirname(file), src, code, plain, strings, byStart: new Map(strings.map(s => [s.start, s])),
-    pathNs: new Set(), fns: {}, env: {}, ambiguous: new Set() };
-  moduleCache.set(file, m);
-  for (const im of code.matchAll(/\bimport\s+([^'"`;]*?)\s*from\s*(?=['"])/g)) {
-    const spec = m.byStart.get(im.index + im[0].length)?.value;
-    if (spec == null) continue;
-    const clause = im[1], named = clause.match(/\{([^}]*)\}/)?.[1] ?? '';
-    const ns = clause.replace(/\{[^}]*\}/, '').replace(/\*\s*as\s*/, '').split(',').map(s => s.trim()).filter(Boolean);
-    const pairs = named.split(',').map(s => s.trim()).filter(Boolean).map(s => { const [a, b = a] = s.split(/\s+as\s+/); return [a, b]; });
-    if (spec === 'node:path' || spec === 'path') {
-      for (const n of ns) m.pathNs.add(n);
-      for (const [a, b] of pairs) if (PATH_OPS.includes(a)) m.fns[b] = a;
-    } else if (spec === 'node:url' || spec === 'url') {
-      for (const [a, b] of pairs) if (a === 'fileURLToPath') m.fns[b] = 'fileURLToPath';
-    } else if (spec.startsWith('.')) {
-      const sub = path.resolve(m.dir, spec);
-      if (!fs.existsSync(sub) || !/\.(mjs|js|cjs)$/.test(sub)) continue;
-      const se = loadModule(sub).env;
-      for (const n of ns) for (const [k, v] of Object.entries(se)) if (!k.includes('.')) m.env[`${n}.${k}`] = v;
-      for (const [a, b] of pairs) if (se[a]) m.env[b] = se[a];
-    }
-  }
-  // Every `const|let|var NAME = …` (any indent, several per statement). A name declared twice is ambiguous:
-  // nothing that uses it is followed, so its .md strings stay unexplained and fail.
-  const seen = new Map();
-  for (const d of code.matchAll(/\b(?:const|let|var)\s+/g)) {
-    let k = d.index + d[0].length;
-    for (;;) {
-      const nm = code.slice(k).match(/^([A-Za-z_$][\w$]*)\s*=\s*/);
-      if (!nm) break;
-      const a = k + nm[0].length, b = exprEnd(code, a);
-      seen.set(nm[1], (seen.get(nm[1]) ?? 0) + 1);
-      if (seen.get(nm[1]) > 1) { m.ambiguous.add(nm[1]); delete m.env[nm[1]]; }
-      else { const v = evalAt(m, a, b, {}); if (v) m.env[nm[1]] = v; }
-      if (code[b] !== ',') break;
-      k = b + 1; while (/\s/.test(code[k])) k++;
-    }
-  }
-  // A name assigned again anywhere (let x = …; x = …, x += …) is ambiguous too.
-  for (const name of seen.keys()) {
-    const esc = name.replace(/\$/g, '\\$');
-    if ((code.match(new RegExp(`(?<![\\w$.])${esc}\\s*(?:[-+*/%|&?]{1,2})?=(?![=>])`, 'g')) ?? []).length > 1) { m.ambiguous.add(name); delete m.env[name]; }
-  }
-  return m;
-}
-
-const trimRange = (code, a, b) => { while (a < b && /\s/.test(code[a])) a++; while (b > a && /\s/.test(code[b - 1])) b--; return [a, b]; };
-const urlResolve = (rel, base) => {
-  const dir = base.endsWith('/') ? base : path.dirname(base) + '/';
-  return path.resolve(dir, rel) + (/(^|\/)\.{0,2}$/.test(rel) || rel.endsWith('/') ? '/' : '');
-};
-
-/** code[a, b) -> { v, uses } or null. v: a string (a path or a name), { url } or an array of strings; uses: the
- *  starts of the strings it was built from. `scope` binds loop and helper variables. */
-function evalAt(m, a, b, scope) {
-  [a, b] = trimRange(m.code, a, b);
-  const code = m.code, e = code.slice(a, b);
-  if (!e) return null;
-  const s = m.byStart.get(a);
-  if (s && s.end === b) return s.value == null ? null : { v: s.value, uses: [a] };
-  if (/^\(/.test(e) && closeOf(code, a) === b) return evalAt(m, a + 1, b - 1, scope);
-  if (e === 'import.meta.url') return { v: { url: m.file }, uses: [] };
-  if (e === 'import.meta.dirname') return { v: m.dir, uses: [] };
-  if (e === 'import.meta.filename') return { v: m.file, uses: [] };
-  if (/^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)?$/.test(e)) {
-    if (Object.hasOwn(scope, e)) return scope[e];
-    return m.ambiguous.has(e) ? null : m.env[e] ?? null;
-  }
-  if (e[0] === '[' && closeOf(code, a) === b) {
-    const parts = splitAt(code, a + 1, b - 1);
-    if (!parts) return null;
-    const vals = parts.map(([x, y]) => evalAt(m, x, y, scope));
-    if (vals.some(v => !v || typeof v.v !== 'string')) return null;
-    return { v: vals.map(v => v.v), uses: vals.flatMap(v => v.uses) };
-  }
-  const pn = e.match(/^(.*)\.pathname$/s);
-  if (pn) { const u = evalAt(m, a, a + pn[1].length, scope); return u && u.v.url ? { v: u.v.url.replace(/(.)\/$/, '$1'), uses: u.uses } : null; }
-  const call = e.match(/^(new\s+URL|[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)\s*\(/);
-  if (!call) return null;
-  const open = a + call[0].length - 1;
-  if (closeOf(code, open) !== b) return null;
-  const parts = splitAt(code, open + 1, b - 1);
-  if (!parts) return null;
-  const args = parts.map(([x, y]) => evalAt(m, x, y, scope));
-  if (args.some(v => !v)) return null;
-  const uses = args.flatMap(v => v.uses), vals = args.map(v => v.v);
-  const callee = call[1].replace(/\s+/g, ' ');
-  const [ns, fn] = callee.includes('.') ? callee.split('.') : [null, callee];
-  const op = ns ? (m.pathNs.has(ns) && PATH_OPS.includes(fn) ? fn : null) : m.fns[fn] ?? (callee === 'new URL' ? 'URL' : null);
-  if (op === 'URL') {
-    if (vals.length !== 2 || typeof vals[0] !== 'string' || !vals[1]?.url) return null;
-    return { v: { url: urlResolve(vals[0], vals[1].url) }, uses };
-  }
-  if (op === 'fileURLToPath') return vals[0]?.url ? { v: vals[0].url.replace(/(.)\/$/, '$1'), uses } : null;
-  if (!op || !vals.length || vals.some(v => typeof v !== 'string')) return null;
-  if (op === 'dirname') return { v: path.dirname(vals[0]), uses };
-  if (!path.isAbsolute(vals[0])) return null;
-  return { v: path[op](...vals), uses };
-}
-
-// ---- one test file: what it reads, and the .md strings nothing explained ----
-
-/** The loops in a module: for (const v of <array>) <body>, with the range of the body. */
-function loopsOf(m) {
-  const out = [];
-  for (const l of m.code.matchAll(/\bfor\s*\(\s*(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s+of\s+/g)) {
-    const head = m.code.lastIndexOf('(', l.index + l[0].length), headEnd = closeOf(m.code, head);
-    if (headEnd < 0) continue;
-    const list = evalAt(m, l.index + l[0].length, headEnd - 1, {});
-    let k = headEnd; while (/\s/.test(m.code[k] ?? '')) k++;
-    const end = m.code[k] === '{' ? closeOf(m.code, k) : exprEnd(m.code, k);
-    out.push({ name: l[1], items: Array.isArray(list?.v) ? list.v : null, uses: list?.uses ?? [], from: headEnd, to: end < 0 ? m.code.length : end });
-  }
-  return out;
-}
-
-/** Helpers: const NAME = (v) => …  /  function NAME(v) { … }, with the range of the body and its parameter. */
-function helpersOf(m) {
-  const out = {}, twice = new Set();
-  for (const h of m.code.matchAll(/\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*\(?\s*([A-Za-z_$][\w$]*)\s*\)?\s*=>\s*|\bfunction\s+([A-Za-z_$][\w$]*)\s*\(\s*([A-Za-z_$][\w$]*)\s*\)\s*/g)) {
-    const at = h.index + h[0].length;
-    const end = m.code[at] === '{' ? closeOf(m.code, at) : exprEnd(m.code, at);
-    const name = h[1] ?? h[3];
-    if (Object.hasOwn(out, name) || m.ambiguous.has(name)) twice.add(name);
-    out[name] = { param: h[2] ?? h[4], from: at, to: end < 0 ? m.code.length : end };
-  }
-  for (const n of twice) delete out[n];          // two helpers of one name: neither is followed
-  return out;
-}
-
-/** One test file -> { reads: [{ path, uses }] for each path it builds that ends in .md (uses: the starts of the
- *  strings it was built from), mds: [{ line, at, string, hole, tail }] for each `.md` in its code }. */
-export function scanTest(file) {
-  const m = loadModule(file), { code } = m;
-  const loops = loopsOf(m), helpers = helpersOf(m);
-  const reads = [];
-  const note = r => { const p = typeof r.v === 'string' ? r.v : r.v?.url; if (typeof p === 'string' && p.endsWith('.md')) reads.push({ path: p.replace(/\/$/, ''), uses: r.uses }); };
-
-  // Every scope a position can be in: the product of the loop variables around it, plus a helper's parameter.
-  const scopesAt = (pos, extra = {}) => {
-    let scopes = [{ ...extra }];
-    for (const l of loops) if (pos >= l.from && pos < l.to && l.items) {
-      scopes = scopes.flatMap(s => l.items.map(it => ({ ...s, [l.name]: { v: it, uses: l.uses } })));
-    }
-    return scopes;
-  };
-  const tryCall = (a, b, scopes) => { for (const s of scopes) { const r = evalAt(m, a, b, s); if (r) note(r); } };
-
-  const calleeRe = /\b(new\s+URL|[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)\s*\(/g;
-  for (const c of code.matchAll(calleeRe)) {
-    const a = c.index, open = a + c[0].length - 1, b = closeOf(code, open);
-    if (b < 0) continue;
-    const name = c[1];
-    if (Object.hasOwn(helpers, name)) {
-      const h = helpers[name], parts = splitAt(code, open + 1, b - 1) ?? [];
-      if (!parts.length) continue;
-      for (const s of scopesAt(a)) {
-        const arg = evalAt(m, parts[0][0], parts[0][1], s);
-        if (!arg) continue;
-        for (const inner of code.slice(h.from, h.to).matchAll(calleeRe)) {
-          const ia = h.from + inner.index, ib = closeOf(code, ia + inner[0].length - 1);
-          if (ib > 0) tryCall(ia, ib, scopesAt(ia, { [h.param]: arg }));
-        }
-      }
-      continue;
-    }
-    tryCall(a, b, scopesAt(a));
-  }
-
-  const mds = [];
-  for (const o of m.plain.matchAll(/\.md(?!\w)/g)) {
-    const str = m.strings.find(t => o.index > t.start && o.index < t.end) ?? null;
-    const hole = !!str?.holes.some(([a, b]) => o.index >= a && o.index < b);
-    // The file name the .md ends: back to a '/', a quote or the end of a ${} hole.
-    let k = o.index; while (k > (str?.start ?? 0) + 1 && !/[/'"`}\s]/.test(m.src[k - 1])) k--;
-    mds.push({ line: m.src.slice(0, o.index).split('\n').length, at: o.index, string: str, hole, tail: m.src.slice(k, o.index + 3) });
-  }
-  return { reads, mds };
-}
-
-// ---- the check ----
-
-function trackedPages(repo) {
-  const r = spawnSync('git', ['ls-files', '-z', '--', '*.md'], { cwd: repo, encoding: 'utf8' });
-  if (r.status === 0) return new Set(r.stdout.split('\0').filter(Boolean));
-  // No git (a copied tree): every .md on disk outside node_modules.
-  const out = new Set();
-  const walk = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-    if (e.name === 'node_modules' || e.name === '.git') continue;
-    const p = path.join(d, e.name);
-    if (e.isDirectory()) walk(p); else if (e.name.endsWith('.md')) out.add(path.relative(repo, p).split(path.sep).join('/'));
-  } };
-  walk(repo);
-  return out;
-}
+const MODULE = /\.(mjs|js|cjs)$/;
+const SAMPLE = /^sample text: \S/;
 
 /** The pages listed under "A docs-only pull request": the bullets after "gets the run:". */
 export function listedPages(text) {
@@ -375,90 +128,79 @@ export function listedPages(text) {
   return [...text.slice(from, to).matchAll(/`([^`\s]+\.md)`/g)].map(m => m[1]);
 }
 
-/** The whole check over a folder of tests -> problems, each a line saying what to do. */
-export function checkList({ repo, testDir, listed, tracked, sampleText = SAMPLE_TEXT, looseOk = LOOSE_OK, exclude = EXCLUDE }) {
-  const rel = p => path.relative(repo, p).split(path.sep).join('/');
-  const read = new Map(), problems = [];
-  for (const name of fs.readdirSync(testDir).filter(n => /\.(mjs|js|cjs)$/.test(n)).sort()) {
-    const file = path.join(testDir, name), { reads, mds } = scanTest(file);
-    const explained = new Set();
-    for (const r of reads) {
-      const page = rel(r.path);
-      if (!tracked.has(page)) continue;            // a path outside the repo or to no page explains nothing
-      (read.get(page) ?? read.set(page, []).get(page)).push(name);
-      for (const u of r.uses) explained.add(u);
+function trackedFiles(repo) {
+  const r = spawnSync('git', ['ls-files', '-z'], { cwd: repo, encoding: 'utf8', maxBuffer: 64 << 20 });
+  if (r.status !== 0) throw new Error(`docs-list: git ls-files failed in ${repo}: ${r.stderr.trim()}`);
+  return new Set(r.stdout.split('\0').filter(Boolean));
+}
+
+/** -> problems, each one line saying what to do. `tracked`: the repo's files, repo-relative. */
+export function checkList({ testDir, manifest, listed, tracked }) {
+  const problems = [], here = 'qa/runner/test/docs-list.test.mjs MANIFEST';
+  const modules = fs.readdirSync(testDir).filter(n => MODULE.test(n)).sort();
+  for (const name of modules) {
+    const text = fs.readFileSync(path.join(testDir, name), 'utf8');
+    if (text.includes('.md') && !Object.hasOwn(manifest, name))
+      problems.push(`${name} mentions .md but has no entry in ${here}: add its pages, or 'sample text: <reason>'`);
+  }
+  const pages = new Set();
+  for (const [name, entry] of Object.entries(manifest)) {
+    const file = path.join(testDir, name);
+    if (!fs.existsSync(file)) { problems.push(`${here}: ${name} is not in qa/runner/test: remove its entry`); continue; }
+    const text = fs.readFileSync(file, 'utf8');
+    if (!text.includes('.md')) { problems.push(`${here}: ${name} does not mention .md: remove its entry`); continue; }
+    if (typeof entry === 'string') {
+      if (!SAMPLE.test(entry)) problems.push(`${here}: ${name}: an entry is its pages or 'sample text: <reason>', not '${entry}'`);
+      continue;
     }
-    if (Object.hasOwn(sampleText, name)) continue;
-    const lines = fs.readFileSync(file, 'utf8').split('\n');
-    for (const o of mds) {
-      if (o.string && !o.hole && explained.has(o.string.start)) continue;
-      if (!o.hole && Object.hasOwn(looseOk, o.tail.replace(/\\/g, ''))) continue;   // in a string or a regex
-      if (exclude.some(x => x.file === name && lines[o.line - 1].includes(x.text))) continue;
-      problems.push(`unresolved .md in ${name}:${o.line}: ${lines[o.line - 1].trim().slice(0, 100)}: list it, resolve it, or exclude it with a reason (LOOSE_OK, EXCLUDE or SAMPLE_TEXT in docs-list.test.mjs)`);
+    if (!Array.isArray(entry) || !entry.length) { problems.push(`${here}: ${name}: give its pages, or 'sample text: <reason>'`); continue; }
+    for (const page of entry) {
+      pages.add(page);
+      if (!text.includes(page.split('/').pop())) problems.push(`${here}: ${name} no longer names ${page}: fix its entry`);
     }
   }
-  for (const [page, by] of [...read].map(([p, b]) => [p, [...new Set(b)]])) if (!listed.includes(page))
-    problems.push(`${page} is read by ${by.join(', ')} but not listed in docs/TEAMS.md "A docs-only pull request": add it there`);
+  for (const page of [...pages].sort()) if (!listed.includes(page))
+    problems.push(`${page} is read by a test (${here}) but not listed in docs/TEAMS.md "A docs-only pull request": add it there`);
   for (const page of listed) {
     if (!tracked.has(page)) problems.push(`${page} is listed in docs/TEAMS.md "A docs-only pull request" but is not in the repo: fix or remove the entry`);
-    else if (!read.has(page)) problems.push(`${page} is listed in docs/TEAMS.md "A docs-only pull request" but no test in qa/runner/test reads it any more: remove the entry`);
+    else if (!pages.has(page)) problems.push(`${page} is listed in docs/TEAMS.md "A docs-only pull request" but no entry in ${here} reads it: remove it from the list, or add it to the test's entry`);
   }
   return problems;
 }
 
-test('docs-list: every page the tests read is on TEAMS.md\'s docs-only list, and the list holds nothing else', () => {
+test('docs-list: every test that mentions .md has an entry, and the entries\' pages are TEAMS.md\'s docs-only list', () => {
   const listed = listedPages(fs.readFileSync(LIST_PAGE, 'utf8'));
-  const problems = checkList({ repo: REPO, testDir: TEST_DIR, listed, tracked: trackedPages(REPO) });
+  const problems = checkList({ testDir: TEST_DIR, manifest: MANIFEST, listed, tracked: trackedFiles(REPO) });
   assert.deepEqual(problems, [], '\n' + problems.join('\n'));
 });
 
-// A made-up repo: <tmp>/qa/runner/test/<the fixture>, with the pages it names. Each fixture line is one way of
-// writing a path; docs-list-forms.mjs holds the ones to follow, docs-list-slips.mjs the ones that must fail.
-function fakeRepo(fixture, pages) {
-  const t = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-list-'));
-  const testDir = path.join(t, 'qa', 'runner', 'test');
-  fs.mkdirSync(testDir, { recursive: true });
-  fs.copyFileSync(path.join(TEST_DIR, 'fixtures', fixture), path.join(testDir, 'forms.test.mjs'));
-  fs.copyFileSync(path.join(TEST_DIR, 'fixtures', 'docs-list-relay-like.mjs'), path.join(testDir, 'relay-like.mjs'));
-  return { t, testDir, tracked: new Set(pages) };
-}
-
-test('docs-list: the forms a test writes a path in all resolve from the test\'s own folder', () => {
-  moduleCache.clear();
-  const { t, testDir } = fakeRepo('docs-list-forms.mjs', []);
+test('docs-list: each way the manifest and the list can disagree fails, one line each', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-list-'));
   try {
-    const { reads, mds } = scanTest(path.join(testDir, 'forms.test.mjs'));
-    assert.deepEqual([...new Set(reads.map(r => path.relative(t, r.path).split(path.sep).join('/')))].sort(),
-      ['C/D.md', 'G.md', 'H/I.md', 'docs/A.md', 'docs/J.md', 'docs/K.md', 'docs/L.md', 'docs/M.md', 'docs/N.md', 'docs/O.md',
-        'docs/S.md', 'qa/E.md', 'qa/F.md', 'qa/P.md', 'qa/Q.md', 'qa/experiments/B.md']);
-    assert.equal(mds.length, 17, 'every .md in its code is seen');
-  } finally { fs.rmSync(t, { recursive: true, force: true }); }
-});
-
-test('docs-list: an .md it cannot follow fails, one line each (#669 reviews 1 and 2 probes)', () => {
-  moduleCache.clear();
-  const { t, testDir, tracked } = fakeRepo('docs-list-slips.mjs', ['docs/ROADMAP.md', 'docs/BOX.md']);
-  try {
-    const problems = checkList({ repo: t, testDir, listed: [], tracked });
-    const want = fs.readFileSync(path.join(TEST_DIR, 'fixtures', 'docs-list-slips.mjs'), 'utf8').split('\n')
-      .map((l, i) => (!l.startsWith('//') && l.includes('.md') ? String(i + 1) : null)).filter(Boolean);
-    assert.equal(want.length, 13, 'the fixture holds its 13 probes');
-    assert.deepEqual([...new Set(problems.map(p => p.match(/^unresolved \.md in forms\.test\.mjs:(\d+): /)?.[1]))], want, problems.join('\n'));
-  } finally { fs.rmSync(t, { recursive: true, force: true }); }
-});
-
-test('docs-list: an unlisted read, a listed page no test reads, and a listed page not in the repo all fail', () => {
-  moduleCache.clear();
-  const { t, testDir } = fakeRepo('docs-list-forms.mjs', []);
-  const read = ['C/D.md', 'G.md', 'H/I.md', 'docs/A.md', 'docs/J.md', 'docs/K.md', 'docs/L.md', 'docs/M.md', 'docs/N.md', 'docs/O.md',
-    'docs/S.md', 'qa/E.md', 'qa/F.md', 'qa/P.md', 'qa/Q.md', 'qa/experiments/B.md'];
-  try {
-    const tracked = new Set([...read, 'docs/Z.md']);
-    const listed = [...read.filter(p => p !== 'docs/A.md'), 'docs/Z.md', 'docs/GONE.md'];
-    assert.deepEqual(checkList({ repo: t, testDir, listed, tracked }), [
-      'docs/A.md is read by forms.test.mjs but not listed in docs/TEAMS.md "A docs-only pull request": add it there',
-      'docs/Z.md is listed in docs/TEAMS.md "A docs-only pull request" but no test in qa/runner/test reads it any more: remove the entry',
+    const w = (n, t) => fs.writeFileSync(path.join(dir, n), t);
+    w('reads.test.mjs', "read(path.join(REPO, 'docs', 'A.md')); read(path.join(REPO, 'docs', 'B.md'));\n");
+    w('new.test.mjs', "read(path.join(REPO, 'docs', 'C.md'));\n");               // mentions .md, no entry
+    w('plain.test.mjs', 'no pages here\n');                                       // entry, but no .md
+    w('notes.test.mjs', '// see docs/X.md\n');
+    w('helper.mjs', "export const P = 'docs/D.md';\n");                           // not only *.test.mjs
+    const manifest = {
+      'reads.test.mjs': ['docs/A.md', 'docs/B.md', 'docs/E.md'],                  // E.md: no longer named
+      'plain.test.mjs': 'sample text: none',
+      'gone.test.mjs': ['docs/A.md'],
+      'notes.test.mjs': 'a comment',                                              // not the form
+    };
+    const tracked = new Set(['docs/A.md', 'docs/E.md', 'docs/Z.md']);
+    const here = 'qa/runner/test/docs-list.test.mjs MANIFEST';
+    assert.deepEqual(checkList({ testDir: dir, manifest, listed: ['docs/A.md', 'docs/E.md', 'docs/Z.md', 'docs/GONE.md'], tracked }), [
+      `helper.mjs mentions .md but has no entry in ${here}: add its pages, or 'sample text: <reason>'`,
+      `new.test.mjs mentions .md but has no entry in ${here}: add its pages, or 'sample text: <reason>'`,
+      `${here}: reads.test.mjs no longer names docs/E.md: fix its entry`,
+      `${here}: plain.test.mjs does not mention .md: remove its entry`,
+      `${here}: gone.test.mjs is not in qa/runner/test: remove its entry`,
+      `${here}: notes.test.mjs: an entry is its pages or 'sample text: <reason>', not 'a comment'`,
+      `docs/B.md is read by a test (${here}) but not listed in docs/TEAMS.md "A docs-only pull request": add it there`,
+      `docs/Z.md is listed in docs/TEAMS.md "A docs-only pull request" but no entry in ${here} reads it: remove it from the list, or add it to the test's entry`,
       'docs/GONE.md is listed in docs/TEAMS.md "A docs-only pull request" but is not in the repo: fix or remove the entry',
     ]);
-  } finally { fs.rmSync(t, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

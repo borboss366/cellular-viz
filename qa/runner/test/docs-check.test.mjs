@@ -134,3 +134,23 @@ test('docs-check: unwrap takes markdown and line or anchor suffixes off, and kee
   assert.deepEqual(['**qa/x.md**,', '_qa/x.md_', '<qa/x.md:4-9>', '{qa/x.md#a}', 'qa/x.md:12.', '<scene>/runs', 'qa/<scene>', 'qa/...'].map(unwrap),
     ['qa/x.md', 'qa/x.md', 'qa/x.md', 'qa/x.md', 'qa/x.md', '<scene>/runs', 'qa/<scene>', 'qa/...']);
 });
+
+// The dead paths #669 review 3 found skipped on ece96a4f (the simple cases the user ruled in): one line each.
+test('docs-check: emphasis with :line, mixed emphasis, ~~strike~~, :line:col, dotted anchors, paths after <PLACEHOLDER>/ all fail', () => {
+  const root = repo(pages([
+    '**qa/GONE.md**:12', '(**qa/GONE.md**:12)', '**_qa/GONE.md_**', '_**qa/GONE.md**_', '**qa/GONE.md*', '~~qa/runner/gone.mjs~~',
+    '`qa/gone.mjs:10:5`', '`GONE.md#sec.1`', '`<RUNNER_HOME>/qa/no-such-dir/<id>.md`', '`<RUNNER_HOME>/qa/no-such-dir/*.md`',
+    '`<RUNNER_HOME>/qa/no-such-dir/`', '`gone.timer`',
+  ].join('\n') + '\n'));
+  try {
+    const got = check({ root, known: [] }).problems.map(p => p.replace(/: fix the path, or list it in KNOWN in tools\/docs-check\.mjs with the reason$/, ''));
+    assert.deepEqual(got, [
+      'qa/GONE.md is not in git', 'qa/GONE.md is not in git', 'qa/GONE.md is not in git', 'qa/GONE.md is not in git', 'qa/GONE.md is not in git',
+      'qa/runner/gone.mjs is not in git', 'qa/gone.mjs is not in git', 'GONE.md is the name of no file in git',
+      '<RUNNER_HOME>/qa/no-such-dir/<id>.md: the folder qa/no-such-dir/ before the placeholder is not in git',
+      '<RUNNER_HOME>/qa/no-such-dir/*.md: the folder qa/no-such-dir/ before the placeholder is not in git',
+      '<RUNNER_HOME>/qa/no-such-dir/: qa/no-such-dir/ is not in git',
+      'gone.timer is the name of no file in git',
+    ].map((t, i) => `${RULE_PAGES[1]}:${i + 1}: ${t}`));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
