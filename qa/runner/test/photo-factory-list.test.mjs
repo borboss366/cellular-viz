@@ -93,6 +93,10 @@ test('photo factory list: a bad item is skipped and counted with its reason, the
     { ...ok, src: 'data:image/png;base64,AAAA' }, { ...ok, src: 'file:///etc/passwd' }, { ...ok, src: '//evil.example/a.jpg' },
     { ...ok, src: 'a\\b.jpg' }, { ...ok, src: 'a b.jpg' }, { ...ok, w: 0 }, { ...ok, h: 1.5 }, { ...ok, w: '10' }, { ...ok, h: L.MAX_SIDE + 1 },
     { ...ok, text: 5 },
+    // review 1 of #722: a scheme without //host, encoded steps and separators, addresses URL parsing refuses
+    { ...ok, src: 'http:../secret.jpg' }, { ...ok, src: 'http:..' }, { ...ok, src: 'https:a.jpg' }, { ...ok, src: 'a/%2e/b.jpg' }, { ...ok, src: 'a/%2E%2E/b.jpg' },
+    { ...ok, src: '..%2fsecret.jpg' }, { ...ok, src: 'a%5cb.jpg' }, { ...ok, src: 'http://' }, { ...ok, src: 'http://[::1' }, { ...ok, src: 'http://127.0.0.1:99999/a.jpg' },
+    { ...ok, src: 'http://h/a/../b.jpg' }, { ...ok, src: './a.jpg' }, { ...ok, src: 'HTTP://h/../x' },
   ];
   const good = [ok, { ...ok, id: 'b', kind: 'video', src: '/approved/b', text: undefined }, { ...ok, id: 'c', src: 'https://127.0.0.1:9/approved/c?x=1' }];
   const { items, skipped } = L.checkList({ v: 1, items: [good[0], ...bad, good[1], { ...ok }, good[2]] });
@@ -130,4 +134,23 @@ test('photo factory list: loadList makes each src absolute against the list\'s a
   await assert.rejects(L.loadList('http://x/l.json', async () => ({ ok: false, status: 404 })), L.ListError);
   await assert.rejects(L.loadList('http://x/l.json', async () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError('x'); } })), L.ListError);
   await assert.rejects(L.loadList('http://x/l.json', async () => ({ ok: true, status: 200, json: async () => ({ v: 9 }) })), L.ListError);
+
+  // review 1 of #722: pictures are found where the list was found, after a redirect (res.url)
+  const moved = await L.loadList('http://127.0.0.1:9/old/list.json', async () => ({ ok: true, status: 200, url: 'http://127.0.0.1:9/new/list.json', json: async () => json }));
+  assert.equal(moved.items[0].src, 'http://127.0.0.1:9/new/a.jpg');
+  // a relative list address is read against the page's; with no page (node) it is a ListError, never a TypeError
+  await assert.rejects(L.loadList('./list.json', ok), L.ListError);
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'location');
+  Object.defineProperty(globalThis, 'location', { value: { href: 'http://127.0.0.1:9/experiments/scene.html?s=57' }, configurable: true });
+  try {
+    let asked = null;
+    const rel = await L.loadList('./assets/photo-factory/list.json', async u => { asked = u; return { ok: true, status: 200, json: async () => json }; });
+    assert.equal(asked, 'http://127.0.0.1:9/experiments/assets/photo-factory/list.json');
+    assert.equal(rel.items[0].src, 'http://127.0.0.1:9/experiments/assets/photo-factory/a.jpg');
+  } finally { if (had) Object.defineProperty(globalThis, 'location', had); else delete globalThis.location; }
+});
+
+test('photo factory list: srcProblem allows the three kinds of address and nothing else (review 1 of #722)', () => {
+  for (const s of ['face.jpg', 'sub/face.jpg', '/approved/k3x9', 'http://127.0.0.1:8100/approved/k3x9', 'https://h.example/a.jpg?x=1#y', 'a.jpg?v=%20x'])
+    assert.equal(L.srcProblem(s), null, s);
 });

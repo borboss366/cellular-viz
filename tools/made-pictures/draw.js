@@ -1,7 +1,7 @@
 // The Photo Factory's made test pictures (docs/CELLULAR_VIZ_BRIEF_PHOTO_FACTORY.md, "Guests' photos are private data"),
 // drawn by script in a page: tools/made-pictures/make.mjs runs this in its own headless Chrome and saves the results.
 // Guests' photos are never used to build or test; these stand in for them everywhere (the box, stills, clips).
-// Exposes window.MADE = { pictures: { name: canvas }, clipFrame(i, n): canvas }. No randomness: every run draws the same.
+// Exposes window.MADE = { pictures: { name: canvas }, clipFrame(i, n, fps): canvas (frame i of n, at fps frames a second) }. No randomness: every run draws the same.
 (() => {
   function cv(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; }
   function circle(g, x, y, r, col) { g.fillStyle = col; g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI); g.fill(); }

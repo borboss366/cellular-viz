@@ -25,8 +25,9 @@
 //                                host's modules; scene.html?s=<id> imports them, #374; vendor/, a vendored library, #552),
 //                                one level only
 //   GET  /experiments/assets/<scene dir>/<file>  a scene's model files (#609: experiments/assets/42/cake.glb and the
-//                                json beside it, made in Blender) and its pictures (52's forest and leaf atlas),
-//                                .glb, .json, .jpg and .webp only, one folder deep (ASSET_DIR)
+//                                json beside it, made in Blender), its pictures (52's forest and leaf atlas) and
+//                                the Photo Factory's made test clip (#515 step 1), .glb, .json, .jpg, .webp and .mp4
+//                                only, one folder deep (ASSET_DIR)
 //   GET  /experiments/stills/<scene id>.jpg  the catalogue's stills, for the sets page's cards (STILL_FILE)
 //   GET  /experiments/scenes.json  the catalogue of scenes (docs/CELLULAR_VIZ_BRIEF_SETS.md stage 1, #555): not in git;
 //                                a working copy's is made at start by its own tools/scene-catalogue.mjs (a build that

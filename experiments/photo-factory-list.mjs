@@ -27,16 +27,28 @@ export function cleanText(s) {
   return Array.from(t).slice(0, MAX_TEXT).join('').trim();
 }
 
-/** a picture address the scene may load: a file beside the list, a path on the list's own server, or http(s). Never
- *  another scheme (javascript:, data:, file:), a '..' step, a backslash, or a protocol-relative '//host'. */
+/** a picture address the scene may load: a file beside the list, a path on the list's own server, or an http(s)
+ *  address with a host. Never another scheme (javascript:, data:, file:), a scheme without its '//host' ('http:a.jpg'),
+ *  a '.' or '..' step, a backslash, a protocol-relative '//host', an encoded dot, slash or backslash (%2e, %2f, %5c:
+ *  URL parsing would turn them into a step), or an address URL parsing refuses. */
 export function srcProblem(src) {
   if (typeof src !== 'string' || !src || src.length > 2048) return 'src: not a non-empty string under 2048 characters';
-  if (/[\\\s\u0000-\u001f]/.test(src)) return 'src: a backslash, a space or a control character';
+  if (/[\\\s\u0000-\u001f\u007f]/.test(src)) return 'src: a backslash, a space or a control character';
+  if (/%(2e|2f|5c)/i.test(src)) return 'src: an encoded dot, slash or backslash';
   if (src.startsWith('//')) return 'src: protocol-relative';
   const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(src);
-  if (scheme && !/^https?$/i.test(scheme[1])) return `src: scheme ${scheme[1]}: is not http or https`;
-  const pathPart = src.replace(/^https?:\/\/[^/]*/i, '').split(/[?#]/)[0];
-  if (pathPart.split('/').some(p => p === '..' || p === '.' || /^%2e%2e$/i.test(p) || /^\.%2e$|^%2e\.$/i.test(p))) return "src: a '.' or '..' step";
+  let u;
+  if (scheme) {
+    if (!/^https?$/i.test(scheme[1])) return `src: scheme ${scheme[1]}: is not http or https`;
+    if (!/^https?:\/\/[^/?#]/i.test(src)) return 'src: http(s) without //host';
+    try { u = new URL(src); } catch { return 'src: not an address'; }
+    if (!u.host) return 'src: no host';
+  } else {
+    try { u = new URL(src, 'http://list.invalid/a/b/'); } catch { return 'src: not an address'; }
+  }
+  // the steps as written (URL parsing removes them, so they are read from the text)
+  const pathPart = scheme ? src.replace(/^https?:\/\/[^/?#]*/i, '') : src;
+  if (pathPart.split(/[?#]/)[0].split('/').some(p => p === '..' || p === '.')) return "src: a '.' or '..' step";
   return null;
 }
 
@@ -72,11 +84,21 @@ export function checkList(list) {
 /** fetch a list and check it; each item's src is made absolute against the list's own address, so the scene loads
  *  pictures from wherever the list came from. A failed fetch or a list that is not JSON is a ListError. */
 export async function loadList(url, fetchFn = globalThis.fetch) {
+  // a relative list address is read against the page's own (a scene may pass './assets/…/list.json')
+  let listUrl;
+  try { listUrl = new URL(url, globalThis.location && globalThis.location.href).href; } catch { throw new ListError(`the list's address is not an address: ${url}`, { url }); }
   let res;
-  try { res = await fetchFn(url, { cache: 'no-store' }); } catch (e) { throw new ListError(`the list did not load: ${e.message}`, { url }); }
-  if (!res.ok) throw new ListError(`the list answered ${res.status}`, { url, status: res.status });
+  try { res = await fetchFn(listUrl, { cache: 'no-store' }); } catch (e) { throw new ListError(`the list did not load: ${e.message}`, { url: listUrl }); }
+  if (!res.ok) throw new ListError(`the list answered ${res.status}`, { url: listUrl, status: res.status });
   let json;
-  try { json = await res.json(); } catch { throw new ListError('the list is not JSON', { url }); }
+  try { json = await res.json(); } catch { throw new ListError('the list is not JSON', { url: listUrl }); }
   const { items, skipped } = checkList(json);
-  return { items: items.map(it => ({ ...it, src: new URL(it.src, url).href })), skipped };
+  // pictures are found where the list was found, after any redirect
+  const base = typeof res.url === 'string' && res.url ? res.url : listUrl, out = [];
+  items.forEach(it => {
+    let src;
+    try { src = new URL(it.src, base).href; } catch { skipped.push({ index: -1, id: it.id, why: 'src: does not resolve against the list' }); return; }
+    out.push({ ...it, src });
+  });
+  return { items: out, skipped };
 }

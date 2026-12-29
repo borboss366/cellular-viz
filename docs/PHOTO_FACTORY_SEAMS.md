@@ -43,8 +43,10 @@ The stage's server (`qa/conduct-serve.mjs`) serves `.mp4` from
 - `id`: letters, digits, `_` and `-`, at most 64, unique in the list.
 - `kind`: `photo` or `video`.
 - `src`: a file beside the list, a path on the list's own server
-  (`/approved/<id>`, the inbox in step 6), or an `http(s)` address.
-  Never another scheme, a `..` step, a backslash, or `//host`.
+  (`/approved/<id>`, the inbox in step 6), or an `http(s)` address
+  with its `//host`. Never another scheme, a `.` or `..` step, a
+  backslash, `//host` alone, an encoded dot, slash or backslash, or an
+  address the browser cannot parse.
 - `text`: the guest's line, drawn only as text into a picture, never
   put into a page as HTML. Cleaned on reading: control characters, line
   breaks and bidirectional overrides removed, at most 80 characters.
@@ -55,7 +57,8 @@ The stage's server (`qa/conduct-serve.mjs`) serves `.mp4` from
 The code is `experiments/photo-factory-list.mjs`: `checkList(list)`
 and `loadList(url)`. A list of another version or shape is refused
 whole. A bad item is skipped and counted, and the rest still play. Each
-`src` is made absolute against the list's own address. The scene knows
+`src` is made absolute against the list's own address (after any
+redirect; a relative list address is read against the page's). The scene knows
 nothing else about where a picture came from: the made pictures' file
 today, the folder and the inbox later, all give this shape.
 Test: `qa/runner/test/photo-factory-list.test.mjs`.
