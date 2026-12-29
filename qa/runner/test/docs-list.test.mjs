@@ -42,7 +42,6 @@ export const MANIFEST = {
   'conduct-rec.test.mjs': 'sample text: its brief named in a comment',
   'conduct-serve-assets.test.mjs': 'sample text: briefs named in comments',
   'photo-factory-list.test.mjs': 'sample text: briefs named in comments',
-  'darkroom57.test.mjs': 'sample text: its pages named in comments',
   'controls-map.test.mjs': 'sample text: briefs named in comments',
   'controls2-beat-run.mjs': 'sample text: its brief named in a comment',
   'controls2.test.mjs': 'sample text: briefs named in comments',

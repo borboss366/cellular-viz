@@ -243,8 +243,11 @@ const VIDEO_MAX_S = 10;   // the brief: a video plays once, muted, at most 10 s
 export function createScene() {
   let gl = null, W = 0, H = 0, progs = null, T = null, sim = null, scale = 0.5;
   let texs = new Set(), fbos = new Set();
-  const fresh = () => ({ seed: 1, frames: 0, time: 0, lastT: null, acc: 0, beats: null, warmed: false, kicks: [], hits: [], jets: [], view: {}, metrics: {},
-    triggerLog: [], drops: 0, kickN: 0, quietN: 0, pending: 0, skip: 0, lastN: null, list: { state: 'loading', items: [], skipped: [], error: null }, black: 0, held: 0 });
+  const fresh = () => ({ seed: 1, frames: 0, time: 0, lastT: null, acc: 0, beats: null, warmed: false, hits: [], jets: [], view: {}, metrics: {},
+    triggerLog: [], drops: 0, kickN: 0, quietN: 0, energyN: 0, eHigh: false, pending: 0, skip: 0, offset: 0, turns: null, lastN: null, idx: -1, prevIdx: -1,
+    list: { state: 'loading', items: [], skipped: [], error: null }, waiting: 0, held: 0, played: 0 });
+  let only = '';   // ?only=<id>: that item alone, every turn (the box's runs of one picture's light; rehearsal)
+  let gen = 0;     // which init a list load belongs to: one from before a dispose is dropped, the same context or not
   let st = fresh();
   const cache = new Map();   // item id -> { tex, w, h, kind, state, el, cap }
   let blank = null;
@@ -313,12 +316,13 @@ export function createScene() {
   // the line, drawn as text into a canvas: its alpha is what the final pass reads
   function captionTexture(text) {
     if (!text || !doc) return null;
-    const c = doc.createElement('canvas'), g = c.getContext('2d'), px0 = 52;
+    const c = doc.createElement('canvas'), g = c.getContext('2d'), px0 = 52, MAX_W = 2048;
     g.font = `italic ${px0}px Georgia, 'Times New Roman', serif`;
-    const w = Math.min(2048, Math.ceil(g.measureText(text).width) + 24);
+    const w = Math.min(MAX_W, Math.ceil(g.measureText(text).width) + 24);
     c.width = w; c.height = Math.round(px0 * 1.45);
     g.font = `italic ${px0}px Georgia, 'Times New Roman', serif`; g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.textAlign = 'center';
-    g.fillText(text, w / 2, c.height / 2);
+    // a line wider than the canvas is drawn narrower, never cut (fillText's maxWidth)
+    g.fillText(text, w / 2, c.height / 2, w - 24);
     return { ...picTexture(c, false), aspect: w / c.height };
   }
   function ensure(it) {
@@ -366,8 +370,10 @@ export function createScene() {
     if (T) [T.scene, ...T.down, ...T.up].forEach(free);
     T = next; W = w; H = h;
   }
-  function init(g, { width, height, seed = 1, renderScale = 0.5 }) {
+  function init(g, { width, height, seed = 1, renderScale = 0.5, only: one = '' }) {
     gl = g; st = fresh(); st.seed = Math.max(1, Math.round(+seed) || 1); scale = M.clamp(+renderScale || 0.5, 0.25, 1);
+    only = typeof one === 'string' ? one : '';
+    const mine = ++gen;
     try {
       if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) throw new Error('57 darkroom: needs float render targets');
       progs = {}; for (const [k, s] of Object.entries(SRC)) progs[k] = compile(s, k);
@@ -377,11 +383,14 @@ export function createScene() {
       blank = picTexture(null, false);
       resize(width, height);
     } catch (e) { freeAll(); gl = null; throw e; }
-    const myGl = gl;
-    loadList(LIST_URL).then(r => { if (gl !== myGl) return; st.list = { state: 'ready', items: r.items, skipped: r.skipped, error: null }; },
-      e => { if (gl !== myGl) return; st.list = { state: 'failed', items: [], skipped: [], error: String(e && e.message || e) }; });
+    loadList(LIST_URL).then(r => {
+      if (gen !== mine || !gl) return;
+      // ?only=<id>: that item alone, when the list has it; else the whole list
+      const one = only && r.items.filter(i => i.id === only);
+      st.list = { state: 'ready', items: one && one.length ? one : r.items, skipped: r.skipped, error: null };
+    }, e => { if (gen !== mine || !gl) return; st.list = { state: 'failed', items: [], skipped: [], error: String(e && e.message || e) }; });
   }
-  function dispose() { freeAll(); gl = null; W = H = 0; }
+  function dispose() { gen++; freeAll(); gl = null; W = H = 0; }
   function reset() { const keep = { seed: st.seed, triggerLog: st.triggerLog, list: st.list }; st = { ...fresh(), ...keep }; }
 
   const U = { J: new Float32Array(NJ * 4), Hh: new Float32Array(NH * 4), Z: new Float32Array(NH * 4), B: new Float32Array(NB * 4), BD: new Float32Array(NB * 3) };
@@ -401,8 +410,9 @@ export function createScene() {
   }
   function waves(hits, rect, shield) {
     U.Hh.fill(0); hits.slice(0, NH).forEach((h, i) => U.Hh.set([h.x, h.y, h.r, h.h], i * 4));
-    // the wave speed keeps c·dt/dx near 0.6 (uK 0.36): above 0.5 the 2-D scheme blows up (it did, in the first strip)
-    const dx = A() / WAVE[0], c = 0.6 * dx / (STEP / 2), dt = STEP / 2, uK = (c * dt / dx) ** 2;
+    // uK is (c·dt/dx)²: the wave speed is set by its Courant number, 0.6 (uK 0.36), at any size; above about 0.7 the 2-D
+    // scheme blows up (it did, in the first strip)
+    const COURANT = 0.6, uK = COURANT * COURANT, dt = STEP / 2;
     for (let i = 0; i < 2; i++) { pass('wave', sim.wave.b, { uA: A(), uW: sim.wave.a, uPx: px(sim.wave.a), uK, uDamp: Math.exp(-3.2 * dt), uShield: shield, uRect: rect, uHit: i ? U.Z : U.Hh }); sim.wave.swap(); }
   }
   // a tray that has been worked in already: pigment of the darkroom's own colours, stirred a while
@@ -418,7 +428,7 @@ export function createScene() {
   function press(slot, holdMs = 0, now = performance.now()) {
     st.triggerLog.push({ t: now, slot: `trigger${slot}` }); if (st.triggerLog.length > 256) st.triggerLog.shift();
     if (slot === 1) { st.pending++; return true; }      // a drop beside the picture
-    if (slot === 2) { st.skip++; return true; }         // the next picture at the next turn
+    if (slot === 2) { st.skip++; return true; }         // skip the picture due next: the one after it comes at the next turn
     return false;
   }
 
@@ -431,31 +441,44 @@ export function createScene() {
     if (!st.warmed) { st.warmed = true; warm(C.wild * 0.22); }
 
     // which picture, and where it is in its life
-    const items = st.list.items, tl = M.timeline(b, { bpb, hold: C.hold });
-    if (st.lastN !== null && tl.n !== st.lastN && st.skip > 0) { st.offset = (st.offset || 0) + st.skip; st.skip = 0; }
+    const items = st.list.items, turn = M.turnAt(st.turns, b, { bpb, hold: C.hold }), tl = turn.tl;
+    st.turns = turn.keep;
+    if (tl.n !== st.lastN || st.idx < 0 || st.idx >= items.length) {
+      // a new turn (or the list just came): its item, with the skips asked for, never the one before
+      if (st.lastN !== null && tl.n !== st.lastN) { st.prevIdx = st.idx; st.offset += st.skip; st.skip = 0; }
+      const p = M.pickItem(tl.n, st.offset, items.length, st.prevIdx); st.offset = p.offset; st.idx = p.idx;
+    }
     st.lastN = tl.n;
-    const idx = M.itemAt(tl.n + (st.offset || 0), items.length), it = idx >= 0 ? items[idx] : null;
-    const nextIt = items.length ? items[M.itemAt(tl.n + (st.offset || 0) + 1, items.length)] : null;
+    const idx = st.idx, it = idx >= 0 ? items[idx] : null;
+    // the one due next, the skips pressed so far counted, is loaded meanwhile
+    const nx = M.pickItem(tl.n + 1, st.offset + st.skip, items.length, idx), nextIt = nx.idx >= 0 && nx.idx !== idx ? items[nx.idx] : null;
     ensure(it); ensure(nextIt);
     for (const id of [...cache.keys()]) if (id !== (it && it.id) && id !== (nextIt && nextIt.id)) forget(id);
     const e = it ? cache.get(it.id) : null, has = !!(e && e.state === 'ready' && e.tex);
     const rect = it ? M.printRect(it.w, it.h, fw, fh) : { x: 0.5, y: 0.5, w: 0, h: 0 }, R = [rect.x, rect.y, rect.w, rect.h];
-    // the video plays clear while it holds, once, from its start, at most 10 s; before, its first frame
+    // the video plays clear while it holds, once, from its start, at most 10 s. Each turn it arrives on its first frame:
+    // at a new turn it goes back to the start (a video kept in the cache from its last turn would show its last frame)
     if (has && e.kind === KIND.video && e.el) {
-      const v = e.el;
-      if (tl.phase === M.PHASE.hold && !e.started) { e.started = true; try { v.currentTime = 0; const p = v.play(); if (p && p.catch) p.catch(() => {}); } catch { /* not playable: its first frame stays */ } }
+      const v = e.el, upload = () => { gl.bindTexture(gl.TEXTURE_2D, e.tex.t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, v); gl.bindTexture(gl.TEXTURE_2D, null); };
+      if (e.turn !== tl.n) { e.turn = tl.n; e.started = false; e.rewound = false; if (!v.paused) v.pause(); if (v.currentTime > 0) { try { v.currentTime = 0; } catch { /* its frame stays */ } } }
+      if (!e.rewound && !v.seeking && v.readyState >= 2) { e.rewound = true; upload(); }    // the first frame, for the threads
+      if (tl.phase === M.PHASE.hold && !e.started) { e.started = true; try { const p = v.play(); if (p && p.catch) p.catch(() => {}); } catch { /* not playable: its first frame stays */ } }
       if ((tl.phase !== M.PHASE.hold || v.currentTime >= VIDEO_MAX_S) && !v.paused) v.pause();
-      if (v.readyState >= 2 && !v.paused) { gl.bindTexture(gl.TEXTURE_2D, e.tex.t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, v); gl.bindTexture(gl.TEXTURE_2D, null); }
+      if (v.readyState >= 2 && !v.paused) { upload(); st.played = Math.max(st.played, v.currentTime); }
     }
-    if (e && e.kind === KIND.video && tl.phase !== M.PHASE.hold) e.started = false;
 
-    // the drops: one beside the picture on each kick; in no-beat mode one every few beats, and the music's own kicks
+    // the drops: one beside the picture on each kick. Below the beat's confidence they fade to the energy envelope over
+    // the host's bar (the skill, section 2): a drop on each rise of the kick band, weighted 1 - w; and in silence, one
+    // every few beats
     const last = st.beats; st.beats = b;
-    const land = (k, strength) => { if (C.drops * strength <= 0.01) return; const d = M.dropAt(k, seed, it ? rect : null, fa); st.hits.push({ x: d.x, y: d.y, r: d.r, h: 0.0042 * d.h * C.drops * strength }); st.jets.push({ x: d.x, y: d.y, r: 0.05, k: 0.25 * strength, left: 0.15 }); st.drops++; };
+    const land = (k, strength) => { if (C.drops * strength <= 0.01) return; const d = M.dropAt(k, seed, it ? rect : null); st.hits.push({ x: d.x, y: d.y, r: d.r, h: 0.0042 * d.h * C.drops * strength }); st.jets.push({ x: d.x, y: d.y, r: 0.05, k: 0.25 * strength, left: 0.15 }); st.drops++; };
     for (const age of kicks) { st.kickN++; land(st.kickN, Math.min(M.BEAT.G_MAX, g) * w); }
     if (last !== null && b > last && b - last < 1 && w < 0.98) {
       for (let k = Math.floor(last / M.QUIET_BEATS) + 1; k <= Math.floor(b / M.QUIET_BEATS); k++) { st.quietN++; land(100000 + k, 1 - w); }
     }
+    const eKick = M.clamp01((energy && energy.kick) || 0);
+    if (w < 0.98 && eKick > M.BEAT.ENERGY_ON && !st.eHigh) { st.energyN++; land(200000 + st.energyN, 1 - w); }
+    st.eHigh = eKick > M.BEAT.ENERGY_ON || (st.eHigh && eKick > M.BEAT.ENERGY_OFF);
     while (st.pending > 0) { st.pending--; st.kickN++; land(st.kickN, 1.4); }
 
     // the steps of the simulation, at 60 a second whatever the frame rate
@@ -477,7 +500,8 @@ export function createScene() {
     pass('tray', T.scene, { uA: fa, uSurf: sim.surf, uPig: sim.pig.a, uLight: C.light, uTime: st.time });
     let src = T.scene; T.down.forEach((d, i) => { pass('down', d, { uA: fa, uT: src, uPx: px(src), uKnee: i ? 0 : 0.6 }); src = d; });
     for (let i = T.up.length - 1; i >= 0; i--) { pass('up', T.up[i], { uA: fa, uT: src, uAdd: T.down[i], uPx: px(src) }); src = T.up[i]; }
-    const cap = has && e.cap ? e.cap : null, capH = 0.05, capW = cap ? Math.min(0.9, capH * cap.aspect / fa) : 0;
+    // the line keeps its shape: on a narrow frame it is made smaller as a whole, never squashed
+    const cap = has && e.cap ? e.cap : null, capW0 = cap ? 0.05 * cap.aspect / fa : 0, shrink = capW0 > 0.9 ? 0.9 / capW0 : 1, capH = 0.05 * shrink, capW = capW0 * shrink;
     const capRect = [0.5 - capW / 2, rect.y - 0.02 - capH, capW, capH];
     const hold = has && tl.phase === M.PHASE.hold ? 1 : 0;
     pass('final', { f: tgt ? tgt.fbo : null, w: fw, h: fh }, { uA: fa, uT: T.scene, uBloom: src, uPic: has ? e.tex : blank, uPig: sim.pig.a, uCap: cap || blank,
@@ -487,11 +511,11 @@ export function createScene() {
     for (let i = 4; i >= 0; i--) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, null); }
     gl.useProgram(null); st.frames++;
     if (hold) st.held++;
-    if (!has && st.list.state === 'loading') st.black++;
-    st.view = { beats: b, phase: tl.phase, n: tl.n, item: it ? it.id : null, kind: it ? it.kind : null, rect, render: [T.scene.w, T.scene.h], floatTargets: true };
+    if (!has && st.list.state === 'loading') st.waiting++;   // frames with the tray alone, the list not yet loaded
+    st.view = { beats: b, phase: tl.phase, n: tl.n, item: it ? it.id : null, kind: it ? it.kind : null, rect, videoAt: e && e.el ? e.el.currentTime : null, render: [T.scene.w, T.scene.h], floatTargets: true };
     st.metrics = { w, g, hold: C.hold, wild: C.wild, drops: C.drops, light: C.light, lock: tl.lock, swirl: tl.swirl, leave: tl.leave, exact: hold === 1,
       list: st.list.state, items: items.length, skipped: st.list.skipped.length, listError: st.list.error, ready: has || st.list.state === 'failed' || (st.list.state === 'ready' && !items.length),
-      kicks: st.kickN, quiet: st.quietN, drawn: st.drops, frames: st.frames, held: st.held, black: st.black, steps: n, beat: { g, w } };
+      kicks: st.kickN, quiet: st.quietN, drawn: st.drops, frames: st.frames, held: st.held, waiting: st.waiting, played: st.played, energyDrops: st.energyN, turn: tl.n, steps: n, beat: { g, w } };
   }
 
   return {
@@ -514,7 +538,7 @@ export default { ...createScene(), inputs: [...MACROS.map(m => ({ name: m.name, 
 export const HOST = {
   title: '57 · The Darkroom', hudName: '57 darkroom', surface: 'tray',
   theme: { text: '#f1e6dc', h3: '#ffb46a', label: '#c29a86', border: '#3a1410', button: '#120605', on: '#3a1410', onBorder: '#ffb46a', link: '#ff8a6a' },
-  drop: [16, 0], lanes: ['kick'], knobs: { wild: 2, drops: 3, light: 4 }, macroAliases: RANGES.map(r => r[0]), detail: [['renderScale', 0.25, 1, 0.5, 'real']],
+  drop: [16, 0], lanes: ['kick'], knobs: { wild: 2, drops: 3, light: 4 }, macroAliases: RANGES.map(r => r[0]), detail: [['renderScale', 0.25, 1, 0.5, 'real'], ['only', 'text']],
   hud: (m, v) => ` · ${(v && v.item) || '…'} ${(v && v.phase) || ''} · beat ${(m && Number.isFinite(m.w) ? m.w : 1).toFixed(2)}`,
   qa: ({ S, params, state }) => ({ get darkroom() { return { ...S.metrics, ...S.view, frames: S.frames, knobs: { beat: params.beatKnob, wild: params.wildKnob, drops: params.dropsKnob, light: params.lightKnob }, controls: state.ctlNow }; } }),
 };

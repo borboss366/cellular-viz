@@ -1,14 +1,15 @@
-// 57 The Darkroom (#515; docs/scenes/57-darkroom.md): the brief's rules for the finished picture, checked.
+// 57 The Darkroom (#515; its scene page in docs/scenes): the brief's rules for the finished picture, checked.
 //   1. its place: uncropped, its own shape, at most 60 % of the height, in the frame (M.printRect), for every made
 //      picture and for extreme shapes
 //   2. its life: while it holds, lock is exactly 1 and the swirl exactly 0 (no displacement), on any beat, at any hold
 //      length; lock reaches 1 on the downbeat that starts the hold; the leaving starts from the held picture
-//   3. never the same picture twice in a row; the drops land beside the print, never on it
+//   3. never the same picture twice in a row, with any skips of the next action; the drops land beside the print, never
+//      on it; a change of the hold takes effect at the next turn, never cutting a picture
 //   4. the shaders: the hold branch draws the picture where it lies, scaled only by the peak light; no pow(x, 2.0), no
 //      smoothstep with reversed number ends; the scene reads only the Photo Factory's list
 //   5. in a browser (headless Chrome of the test's own, muted; skipped without Chrome): two frames of one hold, seconds
 //      apart while the tray moves, have the same pixels over the print, and the test card's bars come out as sent,
-//      scaled by the peak light
+//      scaled by the peak light; the made clip plays in its hold and arrives again on its first frame (?only=clip)
 //   node --test qa/runner/test/darkroom57.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,6 +19,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import * as M from '../../../experiments/57-darkroom-math.mjs';
 import { DEFAULT_CHROME, serveExperiments, launchChrome } from '../../../tools/headless-lib.mjs';
+import { STEPPER } from './flow-lab-proof-lib.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const SRC = fs.readFileSync(path.join(REPO, 'experiments/57-darkroom.mjs'), 'utf8');
@@ -72,6 +74,42 @@ test('darkroom 57: never the same picture twice in a row; the drops land beside 
   }
 });
 
+test('darkroom 57: the next action never brings the picture just shown back; the one due next is the one loaded', () => {
+  for (const count of [2, 3, 7]) for (let skips = 0; skips < 12; skips++) {
+    let offset = 0, prev = -1, idx = -1;
+    for (let n = 0; n < 40; n++) {
+      if (n === 5) offset += skips;                                   // presses during turn 4, applied at turn 5
+      const p = M.pickItem(n, offset, count, prev); offset = p.offset;
+      assert.notEqual(p.idx, prev, `count ${count}, ${skips} skips, turn ${n}`);
+      assert.ok(p.idx >= 0 && p.idx < count);
+      prev = idx = p.idx;
+    }
+  }
+  assert.deepEqual(M.pickItem(3, 0, 0, -1), { idx: -1, offset: 0 });
+  assert.equal(M.pickItem(3, 0, 1, 0).idx, 0, 'one item: it, every turn');
+});
+
+test('darkroom 57: a change of the hold takes effect at the next turn; the held picture is never cut', () => {
+  for (const bpb of [3, 4]) {
+    let keep = null, prev = null, changedAt = null;
+    for (let b = 0; b < 120; b += 1 / 30) {
+      const hold = b < 13 ? 4 : 8, r = M.turnAt(keep, b, { bpb, hold }); keep = r.keep;
+      if (prev && prev.phase === M.PHASE.hold && r.tl.n === prev.n) assert.notEqual(r.tl.phase, M.PHASE.arrive, `${b}: not back to arriving`);
+      if (prev && r.tl.n === prev.n) assert.ok(r.tl.u >= prev.u - 1e-9, `${b}: a turn runs forward`);
+      if (prev && r.tl.n !== prev.n) { assert.equal(r.tl.n, prev.n + 1, `${b}: one turn after another`); assert.equal(prev.phase, M.PHASE.leave, `${b}: a turn ends after leaving`); }
+      if (hold === 8 && changedAt === null) changedAt = r.tl.n;
+      if (b >= 13 && r.tl.n > changedAt) assert.equal(keep.hold, 8, `${b}: the new hold from the next turn`);
+      if (r.tl.n === 0) assert.equal(keep.hold, 4, `${b}: turn 0 keeps its hold`);
+      prev = r.tl;
+    }
+  }
+  // unchanged, it is the timeline itself; a jump of the clock starts again from the beats
+  let keep = null;
+  for (let b = 0; b < 300; b += 0.37) { const r = M.turnAt(keep, b, { hold: 4 }); keep = r.keep; const t = M.timeline(b, { hold: 4 }); assert.equal(r.tl.n, t.n); assert.equal(r.tl.phase, t.phase); assert.ok(Math.abs(r.tl.lock - t.lock) < 1e-9); }
+  const j = M.turnAt(keep, 1000, { hold: 8 }); assert.equal(j.tl.n, M.timeline(1000, { hold: 8 }).n);
+  const back = M.turnAt(j.keep, 12, { hold: 8 }); assert.equal(back.tl.n, M.timeline(12, { hold: 8 }).n);
+});
+
 test('darkroom 57: the shaders: the hold draws the picture where it lies, only scaled by the peak light; GLSL rules; the list is the only source', () => {
   assert.ok(M.PEAK > 0.5 && M.PEAK < 0.95, 'a peak light limit below white');
   // the hold branch: pic() at the pixel's own place in the print, times uPeak (and the slot's opacity), returned at once
@@ -93,6 +131,8 @@ test('darkroom 57: the module: its HOST passes the host\'s check; the ranges and
   assert.deepEqual(mod.MACROS.map(m => m.name), ['hold', 'wild', 'drops', 'light', 'intensity']);
   assert.equal(mod.MACROS.find(m => m.name === 'hold').default, 0, 'hold at 4 bars by default');
   assert.deepEqual(mod.TRIGGERS.map(t => t.name), ['drop', 'next']);
+  assert.deepEqual(mod.HOST.detail.find(d => d[0] === 'only'), ['only', 'text'], '?only=<id>: one item, every turn');
+  assert.match(SRC, /energy && energy\.kick/, 'below the beat\'s confidence, the energy envelope');
   assert.match(mod.LIST_URL, /\/experiments\/assets\/photo-factory\/list\.json$/);
 });
 
@@ -157,26 +197,34 @@ test('darkroom 57: in a browser, two frames of one hold have the same pixels ove
   }
 });
 
-test('darkroom 57: in a browser, the made clip plays in its hold, clear: its frames change over the print', { skip: !hasChrome && `no Chrome at ${DEFAULT_CHROME}` }, async () => {
+test('darkroom 57: in a browser, ?only=clip: the made clip plays in its hold, clear, and the next turn arrives on its first frame', { skip: !hasChrome && `no Chrome at ${DEFAULT_CHROME}` }, async () => {
   const srv = await serveExperiments({ port: 0 });
   let chrome = null;
   try {
     chrome = await launchChrome({ prefix: 'darkroom57v-', name: 'darkroom57.test.mjs', limitMs: CHROME_LIMIT_MS });
-    // the clip is the list's seventh item: turn 6, whose hold starts at bar 6 × 8 + 3 = 51 (4-bar hold, 8 bars a turn)
-    const clipTurn = LIST.items.findIndex(i => i.kind === 'video'), bar = clipTurn * (M.ARRIVE_BARS + 4 + M.LEAVE_BARS) + M.ARRIVE_BARS;
-    const page = await chrome.openPage({ url: `${srv.base}/scene.html?s=57-darkroom&clock=metronome&audio=clock&capture=1&seed=1&bpm=120&startBar=${bar}`, width: 960, height: 540 });
+    // stepped time (headless Chrome here starts no audio clock; the beats then run from the page's start, 60 frames a
+    // second as stepped). Turn 0 holds bars 3-6 (8 s at 120 bpm): from bar 5, two bars of it, then the leave and turn 1.
+    // The video plays in real time, so each step waits about a frame.
+    const page = await chrome.openPage({ url: `${srv.base}/scene.html?s=57-darkroom&capture=1&seed=1&bpm=120&startBar=5&only=clip`, width: 960, height: 540, init: STEPPER });
     const read = () => page.evaluate('JSON.stringify((window.__qa && window.__qa.darkroom) || null)').then(JSON.parse).catch(e => { if (chrome.failed) throw chrome.failed; return null; });
+    const step = async (n = 1, ms = 16) => { for (let i = 0; i < n; i++) { await page.evaluate('window.__flowStep && (__flowStep.advance(), __flowStep.frame())'); if (ms) await sleep(ms); } };
     let q = null;
-    for (let i = 0; i < 200 && !(q && q.exact && q.kind === 'video'); i++) { await sleep(50); q = await read(); }
-    assert.ok(q && q.exact && q.kind === 'video', `the clip holds (${JSON.stringify(q && { item: q.item, phase: q.phase })})`);
+    for (let i = 0; i < 400 && !(q && q.exact && q.kind === 'video'); i++) { await step(1, 25); q = await read(); }
+    assert.ok(q && q.exact && q.kind === 'video' && q.items === 1, `the clip alone, in its hold (${JSON.stringify(q && { item: q.item, phase: q.phase, items: q.items })})`);
     const shot = async () => { const { data } = await chrome.send('Page.captureScreenshot', { format: 'png' }, page.sessionId); return readPng(Buffer.from(data, 'base64')); };
-    await sleep(400);
-    const a = await shot(); await sleep(1200); const b = await shot(), qb = await read();
-    assert.ok(qb.exact && qb.kind === 'video' && qb.n === q.n, 'still the same hold');
+    await step(20);
+    const a = await shot(); await step(60); const b = await shot(), qb = await read();
+    assert.ok(qb.exact && qb.kind === 'video' && qb.turn === q.turn, `still the same hold (${qb.beats})`);
     const r = q.rect, x0 = Math.ceil(r.x * a.w) + 1, x1 = Math.floor((r.x + r.w) * a.w) - 1, y0 = Math.ceil((1 - r.y - r.h) * a.h) + 1, y1 = Math.floor((1 - r.y) * a.h) - 1;
     let changed = 0;
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = (y * a.w + x) * a.ch; if (Math.abs(a.px[i] - b.px[i]) + Math.abs(a.px[i + 1] - b.px[i + 1]) + Math.abs(a.px[i + 2] - b.px[i + 2]) > 30) changed++; }
     assert.ok(changed > 200, `the clip moved over the print (${changed} pixels changed)`);
+    assert.ok(qb.played > 0.5, `it played (${qb.played} s)`);
+    // the next turn: the same clip again (the only item), arriving on its first frame
+    let n = null;
+    for (let i = 0; i < 900 && !(n && n.turn === q.turn + 1 && n.phase === 'arrive' && n.videoAt === 0); i++) { await step(1, 4); n = await read(); }
+    assert.ok(n && n.turn === q.turn + 1 && n.phase === 'arrive', `the next turn arrives (${JSON.stringify(n && { turn: n.turn, phase: n.phase, beats: n.beats })})`);
+    assert.equal(n.videoAt, 0, 'on the clip\'s first frame');
     await page.close();
   } finally {
     try { if (chrome) await chrome.close(); } finally { srv.close(); }

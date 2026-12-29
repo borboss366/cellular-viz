@@ -62,10 +62,36 @@ export function timeline(beats, { bpb = 4, hold = 4 } = {}) {
  *  more (the brief: "never the same one twice in a row"); -1 with none */
 export const itemAt = (n, count) => (count > 0 ? ((n % count) + count) % count : -1);
 
+/** the turns as the scene keeps them: a change of the hold takes effect at the next turn, never cutting the picture
+ *  that holds (review 1 of #725: from the total beats alone, a new hold jumped turns). keep: the last call's, or null.
+ *  A jump of the clock (back, or more than a bar ahead) starts again from the beats alone, with the hold as it is.
+ *  -> { keep, tl } (tl as timeline's, its n the turn counted from the start). */
+export function turnAt(keep, beats, { bpb = 4, hold = 4 } = {}) {
+  const B = Math.max(1, Math.round(bpb) || 4), b = Number.isFinite(beats) ? beats : 0;
+  const jumped = !keep || b < keep.last - 1e-6 || b - keep.last > B;
+  // the hold as kept, except after a jump, or once a turn has ended (the new hold from that turn's start)
+  let k = jumped ? { b0: 0, n0: 0, hold, last: b } : { ...keep, last: b };
+  let tl = timeline(b - k.b0, { bpb: B, hold: k.hold });
+  if (tl.n !== 0) {
+    k = { b0: k.b0 + tl.n * tl.len, n0: k.n0 + tl.n, hold: jumped ? k.hold : hold, last: b };
+    tl = timeline(b - k.b0, { bpb: B, hold: k.hold });
+  }
+  return { keep: k, tl: { ...tl, n: k.n0 + tl.n } };
+}
+
+/** the item a turn shows, with the skips the next action asked for: never the one the turn before showed, when there
+ *  are two or more (a skip of count - 1 would land on it: one more then). -> { idx, offset } (offset to keep) */
+export function pickItem(n, offset, count, prevIdx) {
+  if (!(count > 0)) return { idx: -1, offset };
+  let idx = itemAt(n + offset, count);
+  if (count > 1 && idx === prevIdx) { offset += 1; idx = itemAt(n + offset, count); }
+  return { idx, offset };
+}
+
 // ---- the drops: beside the picture, never on it
 export const DROP_MARGIN = 0.05;   // uv kept clear round the print
 /** where drop k lands, in uv, outside the print (with its margin) and inside the frame; its ring's size and height */
-export function dropAt(k, seed, rect, fa = 16 / 9) {
+export function dropAt(k, seed, rect) {
   for (let tries = 0; tries < 16; tries++) {
     const x = lerp(0.06, 0.94, rnd(seed, k, 21 + tries * 2)), y = lerp(0.08, 0.92, rnd(seed, k, 22 + tries * 2));
     if (!rect || x < rect.x - DROP_MARGIN || x > rect.x + rect.w + DROP_MARGIN || y < rect.y - DROP_MARGIN || y > rect.y + rect.h + DROP_MARGIN)
@@ -79,7 +105,7 @@ export function dropAt(k, seed, rect, fa = 16 / 9) {
 export const QUIET_BEATS = 6;
 
 // ---- the beat
-export const BEAT = { G_MAX: 2, KICK_TAU: 0.18 };
+export const BEAT = { G_MAX: 2, ENERGY_ON: 0.5, ENERGY_OFF: 0.25 };   // energy: the kick band's rise and fall (50's)
 export const beatGain = g => clamp(Number.isFinite(g) ? g : 1, 0, 3);
 
 // ---- the ranges: 0..1, the middle is the look as built

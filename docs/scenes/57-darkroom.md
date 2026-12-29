@@ -26,7 +26,8 @@ list's address moves; nothing else in the scene changes.
    (1 bar), hold (4 bars), pour off (1 bar). What pours off becomes the pigment that the next picture's threads
    start from, so each guest is painted from the one before.
 5. **Kick and silence.** A drop lands beside the picture. Its ring bends the light around the print, never across it.
-   No beat: a slow swell, and a drop now and then.
+   Below the beat's confidence the drops come from the music's energy instead (each rise of the kick band, weighted
+   as the beat fades). No music: a slow swell, and a drop now and then.
 
 ## The finished picture (the brief's rules, and how each is held)
 
@@ -39,7 +40,8 @@ list's address moves; nothing else in the scene changes.
 - **At most 60 % of the height.** 56 % when the shape allows, less for a wide one, uncropped (`M.printRect`).
 - **The waves never cross it.** A sponge at the print's edge absorbs them, and the drops land beside it
   (`M.dropAt`, with a margin).
-- **A video plays clear.** On its turn, its first frame arrives as the threads. In the hold it plays from the
+- **A video plays clear.** On each turn, its first frame arrives as the threads, even when it stayed loaded from
+  the turn before. In the hold it plays from the
   start, once, muted, at most 10 s, with no water over it. If it is longer than the hold, it stops at the hold's end.
 - **The line** is drawn as text into a canvas, never as HTML; markup arrives as its letters.
 
@@ -47,13 +49,17 @@ list's address moves; nothing else in the scene changes.
 
 | Control | 0 | 1 |
 |---|---|---|
-| `hold` | 4 bars (the default, the brief's) | 8 bars |
+| `hold` | 4 bars (the default, the brief's) | 8 bars; a change takes effect at the next turn, never cutting a picture |
 | `wild` (knob 2) | slow, calm currents | strong currents |
 | `drops` (knob 3) | no rings | high rings |
 | `light` (knob 4) | a dim lamp | a bright lamp: more glints and caustics |
 | `intensity` | exposure 0.6 | exposure 1.4 |
 
-Actions: `drop` (a drop beside the picture), `next` (the next picture at the next turn).
+Actions: `drop` (a drop beside the picture), `next` (skip the picture due next: the one after it comes at the next
+turn). Pressed any number of times, it never brings back the picture just shown.
+
+Page option `?only=<id>`: that item of the list alone, every turn (rehearsal, and the box's runs of the bright card and
+the clip). An id the list does not have means the whole list.
 
 ## Building it
 

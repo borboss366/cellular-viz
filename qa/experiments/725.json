@@ -2,7 +2,7 @@
  "version": 1,
  "id": "57-darkroom",
  "page": "scene",
- "note": "The Darkroom (#515, the Photo Factory's shader version; docs/scenes/57-darkroom.md): scene.html?s=57-darkroom. It reads only the made list (experiments/assets/photo-factory/list.json: six made pictures and a made clip, no guest's photo). Variants: g1, g0, g3, nobeat (?qaConfidence=0), bright (?startBar=17: the window is the bright card's hold and leave, the brief's light case), clip (?startBar=49: the made clip's hold, playing, and leave) and both ends of every range (hold 1 only: 0 is the default). The values are read once, at the end, from __qa.darkroom. The shared passes (flash, comfort, GPU) run on g1 and bright. The finished picture's rules are proved by the repo's test (qa/runner/test/darkroom57.test.mjs: identical pixels over the print across a hold, the card's bars × 0.88). On hold for the user's look.",
+ "note": "The Darkroom (#515, the Photo Factory's shader version; docs/scenes/57-darkroom.md): scene.html?s=57-darkroom. It reads only the made list (experiments/assets/photo-factory/list.json: six made pictures and a made clip, no guest's photo). Variants: g1, g0, g3, nobeat (?qaConfidence=0), bright (?only=bright: the bright card alone, every turn, the brief's light case), clip (?only=clip: the made clip alone, playing in each hold) and both ends of every range (hold 1 only: 0 is the default). The values are read once, at the end, from __qa.darkroom. The shared passes (flash, comfort, GPU) run on g1 and bright. The finished picture's rules are proved by the repo's test (qa/runner/test/darkroom57.test.mjs: identical pixels over the print across a hold, the card's bars × 0.88). On hold for the user's look.",
  "params": {
   "s": "57-darkroom",
   "capture": "1",
@@ -51,13 +51,13 @@
   {
    "name": "bright",
    "params": {
-    "startBar": 17
+    "only": "bright"
    }
   },
   {
    "name": "clip",
    "params": {
-    "startBar": 49
+    "only": "clip"
    }
   },
   {
@@ -119,7 +119,9 @@
   "g": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
   "w": "__qa.darkroom && __qa.darkroom.w !== undefined && __qa.darkroom.w !== null ? __qa.darkroom.w : -1",
   "frames": "__qa.darkroom && __qa.darkroom.frames !== undefined && __qa.darkroom.frames !== null ? __qa.darkroom.frames : -1",
-  "black": "__qa.darkroom && __qa.darkroom.black !== undefined && __qa.darkroom.black !== null ? __qa.darkroom.black : -1",
+  "waiting": "__qa.darkroom && __qa.darkroom.waiting !== undefined && __qa.darkroom.waiting !== null ? __qa.darkroom.waiting : -1",
+  "played": "__qa.darkroom && __qa.darkroom.played !== undefined && __qa.darkroom.played !== null ? __qa.darkroom.played : -1",
+  "energyDrops": "__qa.darkroom && __qa.darkroom.energyDrops !== undefined && __qa.darkroom.energyDrops !== null ? __qa.darkroom.energyDrops : -1",
   "held": "__qa.darkroom && __qa.darkroom.held !== undefined && __qa.darkroom.held !== null ? __qa.darkroom.held : -1",
   "kicks": "__qa.darkroom && __qa.darkroom.kicks !== undefined && __qa.darkroom.kicks !== null ? __qa.darkroom.kicks : -1",
   "drawn": "__qa.darkroom && __qa.darkroom.drawn !== undefined && __qa.darkroom.drawn !== null ? __qa.darkroom.drawn : -1",
@@ -132,7 +134,6 @@
   "light": "__qa.darkroom && __qa.darkroom.light !== undefined && __qa.darkroom.light !== null ? __qa.darkroom.light : -1",
   "ready": "__qa.darkroom && __qa.darkroom.ready ? 1 : 0",
   "listOk": "__qa.darkroom && __qa.darkroom.list === 'ready' ? 1 : 0",
-  "exactNow": "__qa.darkroom && __qa.darkroom.exact ? 1 : 0",
   "item": "__qa.darkroom && __qa.darkroom.item ? __qa.darkroom.item : 'none'",
   "intensity": "__qa.darkroom && __qa.darkroom.controls && Number.isFinite(__qa.darkroom.controls.intensity) ? __qa.darkroom.controls.intensity : -1",
   "renderW": "__qa.darkroom && __qa.darkroom.render ? __qa.darkroom.render[0] : -1",
@@ -195,8 +196,6 @@
     "g0",
     "g3",
     "nobeat",
-    "bright",
-    "clip",
     "hold1",
     "wild0",
     "wild1",
@@ -276,7 +275,7 @@
    "name": "drawn (frames over 60)"
   },
   {
-   "metric": "value.black",
+   "metric": "value.waiting",
    "max": 90,
    "variant": [
     "g1",
@@ -295,7 +294,7 @@
     "intensity0",
     "intensity1"
    ],
-   "name": "before the list: at most 90 frames without a picture (reported)",
+   "name": "the list loads: at most 90 frames of the tray alone (reported)",
    "report": true
   },
   {
@@ -325,7 +324,16 @@
    "variant": [
     "bright"
    ],
-   "name": "startBar 17: the bright card (its turn)"
+   "name": "?only=bright: the bright card"
+  },
+  {
+   "metric": "value.items",
+   "equals": 1,
+   "variant": [
+    "bright",
+    "clip"
+   ],
+   "name": "?only: one item"
   },
   {
    "metric": "value.item",
@@ -333,7 +341,15 @@
    "variant": [
     "clip"
    ],
-   "name": "startBar 49: the made clip (its turn)"
+   "name": "?only=clip: the made clip"
+  },
+  {
+   "metric": "value.played",
+   "min": 1,
+   "variant": [
+    "clip"
+   ],
+   "name": "the clip played in its hold (s)"
   },
   {
    "metric": "value.renderW",
