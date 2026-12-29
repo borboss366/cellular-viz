@@ -90,14 +90,15 @@ export async function runNoBeat(page, { phaseSecs = 30, outDir = null, gotoPhase
 }
 
 // --nobeat-audio <corpus id>[@start-end s]: what the no-beat phases play instead of the metronome (the locked phase
-// keeps the page's own clock source). Corpus ids only (R9); the default is born-slippy's beatless intro (the tracker
-// locks only at ~116 s).
-export const NOBEAT_AUDIO_DEFAULT = 'born-slippy@0-90';
+// keeps the page's own clock source). Corpus ids only (R9). No default (#713): the repo is public and names no track,
+// so the caller names the excerpt, or `none` for the metronome.
+export const NOBEAT_AUDIO_EXAMPLE = 'house-01@0-90';
 export const NOBEAT_AUDIO_ROUTE = '/nobeat-audio/';
-export function parseNobeatAudio(spec = NOBEAT_AUDIO_DEFAULT) {
+export function parseNobeatAudio(spec) {
+  if (spec === undefined || spec === null || spec === '' || spec === true) throw new Error(`--nobeat-audio is required: a corpus id with an optional @start-end in seconds, like ${NOBEAT_AUDIO_EXAMPLE}, or none for the metronome`);
   if (spec === 'none' || spec === 'metronome') return null;
   const m = /^([a-z0-9][a-z0-9-]*)(?:@(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?))?$/.exec(String(spec));
-  if (!m) throw new Error(`--nobeat-audio: a corpus id with an optional @start-end in seconds, like ${NOBEAT_AUDIO_DEFAULT} (got ${spec})`);
+  if (!m) throw new Error(`--nobeat-audio: a corpus id with an optional @start-end in seconds, like ${NOBEAT_AUDIO_EXAMPLE} (got ${spec})`);
   const from = m[2] === undefined ? 0 : +m[2], to = m[3] === undefined ? null : +m[3];
   if (to !== null && !(to > from)) throw new Error(`--nobeat-audio: the end (${to}) must come after the start (${from})`);
   return { id: m[1], from, to };
