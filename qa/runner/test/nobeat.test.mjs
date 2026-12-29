@@ -174,21 +174,30 @@ test('the no-beat stills on the grading page: /grade lists the run, its page has
   } finally { child.kill(); fs.rmSync(home, { recursive: true, force: true }); }
 });
 
-test('--nobeat-audio: corpus id with an optional excerpt (default born-slippy 0-90 s); the no-beat phases load the file source, the locked phase the clock; audio-in plays the excerpt', async () => {
-  assert.deepEqual(NB.parseNobeatAudio(), { id: 'born-slippy', from: 0, to: 90 });
-  assert.deepEqual(NB.parseNobeatAudio('children@12.5-40'), { id: 'children', from: 12.5, to: 40 });
-  assert.deepEqual(NB.parseNobeatAudio('opus'), { id: 'opus', from: 0, to: null });
+test('--nobeat-audio: corpus id with an optional excerpt, required (no default, #713); the no-beat phases load the file source, the locked phase the clock; audio-in plays the excerpt', async () => {
+  for (const missing of [undefined, null, '', '  ', true, false, 0]) assert.throws(() => NB.parseNobeatAudio(missing), /--nobeat-audio is required/, 'no default (#713)');
+  assert.deepEqual(NB.parseNobeatAudio(NB.NOBEAT_AUDIO_EXAMPLE), { id: 'house-01', from: 0, to: 90 });
+  assert.deepEqual(NB.parseNobeatAudio('hc-02@12.5-40'), { id: 'hc-02', from: 12.5, to: 40 });
+  assert.deepEqual(NB.parseNobeatAudio('house-03'), { id: 'house-03', from: 0, to: null });
   assert.equal(NB.parseNobeatAudio('none'), null, 'the metronome throughout');
-  for (const bad of ['../x', 'Born Slippy.flac', 'opus@40-10', 'opus@x-y']) assert.throws(() => NB.parseNobeatAudio(bad), /--nobeat-audio/);
-  const a = NB.parseNobeatAudio(), [p1, locked, p3] = NB.PHASES;
+  for (const bad of ['../x', 'A Track.flac', 'house-03@40-10', 'house-03@x-y']) assert.throws(() => NB.parseNobeatAudio(bad), /--nobeat-audio/, bad);
+  const a = NB.parseNobeatAudio(NB.NOBEAT_AUDIO_EXAMPLE), [p1, locked, p3] = NB.PHASES;
   const q = NB.phaseQuery('capture=1', p1, a), u = new URLSearchParams(q);
-  assert.equal(u.get('capture'), '1'); assert.equal(u.get('audio'), 'file:/nobeat-audio/born-slippy');
+  assert.equal(u.get('capture'), '1'); assert.equal(u.get('audio'), 'file:/nobeat-audio/house-01');
   assert.deepEqual([u.get('audioFrom'), u.get('audioTo')], ['0', '90']);
   assert.equal(NB.phaseQuery('capture=1', locked, a), 'capture=1', 'locked: the clock\'s own source');
   assert.equal(NB.phaseQuery('capture=1', p3, a), q);
   assert.equal(NB.phaseQuery('capture=1', p1, null), 'capture=1');
   const cli = fs.readFileSync(path.join(QA, 'check-nobeat.mjs'), 'utf8');
-  assert.match(cli, /arg\('nobeat-audio', NOBEAT_AUDIO_DEFAULT\)/);
+  assert.match(cli, /parseNobeatAudio\(arg\('nobeat-audio'\)\)/, 'no default in the CLI either (#713)');
+  assert.doesNotMatch(cli + fs.readFileSync(path.join(QA, 'nobeat.mjs'), 'utf8'), /NOBEAT_AUDIO_DEFAULT/);
+  assert.match(cli, /usage: --page NN-name\.html --nobeat-audio <corpus id>/, 'the usage line names the required flag');
+  // the CLI's arg(): a flag followed by another flag has no value
+  const argSrc = /const arg = .*;/.exec(cli)[0], argOf = argv => new Function('process', `${argSrc}; return arg;`)({ argv });
+  assert.equal(argOf(['node', 'x', '--nobeat-audio', '--secs', '30'])('nobeat-audio'), undefined);
+  assert.equal(argOf(['node', 'x', '--nobeat-audio'])('nobeat-audio'), undefined);
+  assert.equal(argOf(['node', 'x', '--nobeat-audio', 'house-01'])('nobeat-audio'), 'house-01');
+  assert.equal(argOf(['node', 'x'])('secs', '30'), '30');
   assert.match(cli, /pn !== NOBEAT_AUDIO_ROUTE \+ AUDIO\.id/, 'the excerpt is served by corpus id only');
   // audio-in's file source starts at the excerpt and loops inside it
   const started = [], src = { buffer: null, loop: false, loopStart: 0, loopEnd: 0, connect() {}, disconnect() {}, start(w, off) { started.push([w, off]); } };
@@ -196,7 +205,7 @@ test('--nobeat-audio: corpus id with an optional excerpt (default born-slippy 0-
     createAnalyser: () => ({ fftSize: 2048, frequencyBinCount: 1024, smoothingTimeConstant: 0, connect() {}, getFloatFrequencyData() {}, getFloatTimeDomainData() {} }),
     decodeAudioData: async () => ({ duration: 200 }) };
   const clock = { ctx, master: null, settings: { bpb: 4 }, playing: true, read: () => ({ confidence: 1, bpm: 120, beats: 1, kick: 0, snare: 0, hat: 0, level: 0 }) };
-  const ai = AudioIn.create({ clock, source: 'file:/nobeat-audio/born-slippy', storage: null, device: null, fileFrom: 30, fileTo: 60, fetch: async () => ({ arrayBuffer: async () => new ArrayBuffer(8) }) }).start();
+  const ai = AudioIn.create({ clock, source: 'file:/nobeat-audio/house-01', storage: null, device: null, fileFrom: 30, fileTo: 60, fetch: async () => ({ arrayBuffer: async () => new ArrayBuffer(8) }) }).start();
   for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
   assert.equal(ai.status, 'file');
   assert.deepEqual(started, [[0, 30]]);
