@@ -62,7 +62,11 @@ def glb_stats(path):
     detail = [{'name': x['name'], 'doubleSided': x.get('doubleSided', False),
                'emissiveFactor': [round(v, 4) for v in x.get('emissiveFactor', [0, 0, 0])],
                'emissiveStrength': x.get('extensions', {}).get('KHR_materials_emissive_strength', {}).get('emissiveStrength', 1.0),
-               'normalMap': 'normalTexture' in x} for x in mats]
+               'normalMap': 'normalTexture' in x,
+               # the finish (#682, #666): an emission map and the wet coat, named only where a material has them
+               **({'emissiveMap': True} if 'emissiveTexture' in x else {}),
+               **({'clearcoat': {k: round(x['extensions']['KHR_materials_clearcoat'].get(k, 0.0), 4) for k in ('clearcoatFactor', 'clearcoatRoughnessFactor')}}
+                  if 'KHR_materials_clearcoat' in x.get('extensions', {}) else {})} for x in mats]
     per_mesh = [{'name': mm.get('name'), 'attributes': sorted({k for p in mm['primitives'] for k in p['attributes']}),
                  'materials': sorted({mats[p['material']]['name'] for p in mm['primitives'] if 'material' in p})} for mm in gj['meshes']]
     one = {'emissiveFactor': detail[0]['emissiveFactor'], 'emissiveStrength': detail[0]['emissiveStrength']} if len(detail) == 1 else {}

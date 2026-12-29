@@ -12,9 +12,13 @@
 #                 decimated to GROUND_TRIS; the leaves and roots are baked onto it, colour and normal
 #   All four share one material, `forest`, and one map atlas (unwrapped by smart projection on a smoothed copy, packed
 #   together, texels by surface): colour (the paint's base colour, Cycles' diffuse colour pass) and a normal map from
-#   the detail, in the light copy's tangent space. No emission map: the fallen leaves' paint glows, but at 0.85 x their
-#   layer light 0.1 x their dark colour the first bake of it was black to the last bit. No fold shade in the colour:
-#   these surfaces have no glow, so only the moon lights them, and three draws its shadow live.
+#   the detail, in the light copy's tangent space. The emission map (#666, forest_glow): the fallen leaves' own glow
+#   (their paint's emission, 0.85 x their layer light 0.1 x their colour), baked from the ground's detail, black
+#   elsewhere. Its values are tiny (a leaf's texel 3/255 in sRGB at the middle, 42 at most): in an 8-bit map stored
+#   linear (Non-Color) they round to 0 to 6, which is the likeliest reading of stage 2c's first bake, "black to the last
+#   bit" (its code was never committed); stored sRGB, as the owl's, they keep. GLOW_TEX px, a PNG. No fold shade in the
+#   colour: these surfaces have no glow of their own but the fallen leaves', so the moon lights them, and three draws
+#   its shadow live.
 #   jungle_owl    watchers.py's owl rebuilt with its parts apart: the skin decimated to OWL_TRIS, the eyeballs as they
 #                 are (spheres, so their keys turn them cleanly), and four lids (an upper and a lower each side, quarter
 #                 shells just outside the eyeball, hidden in the skin at rest). Its own material, `watcher`: colour and
@@ -27,8 +31,12 @@
 #                           then over to blink, so a lid follows the arc in 45-degree chords (0.92 of its radius, outside
 #                           the eyeball). lid_curve measures it from the keys: how open the eye shows at each step
 #                   look_l, look_r  both eyeballs turned LOOK_TURN about the head's upright axis, to its left / right
+#   The owl's eyeballs (#666, owl_wet_eyes) on their own material `watcher_eye`, watcher's with the coat layer on top
+#   (rig.EYE_COAT; glTF's KHR_materials_clearcoat, which three reads): stage 1's wet eyes, without a mask.
+# The finish (#682, #666) alone on the saved .blend, without baking the rest again:
+#   blender --background --factory-startup --python tools/blender/47-tiger/jungle_model.py -- finish
 # Left out: the other two watchers (the brief: the first one, and the others only if the user sees it in the frame),
-# the vines' swing (stage 3), the eyes' wet coat (glTF has an extension; it needs a mask).
+# the vines' swing (stage 3).
 import bpy, bmesh, math, os, sys, json
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -42,6 +50,8 @@ GROUND_TRIS = 12000
 OWL_TRIS = 4000             # the skin; the eyes and lids add theirs
 TEX_COL, TEX_NRM = 2048, 2048   # the forest's atlas (the budget: 2048 px at most)
 TEX_OWL = 512               # the owl's colour and emission
+GLOW_TEX = 1024             # the forest's emission map: the fallen leaves' glow (at 2048 a JPEG was 67,669 bytes, at
+                            # 1024 a PNG 17,076: the scene's budget had 111,161 left)
 OWL_MARGIN = 6
 SKIN_FIT = 0.74                # the owl's skin islands in [0, 0.74] of its map; its eyes painted in EYE_SQUARE
 EYE_SQUARE = (0.76, 0.76, 0.24)   # (u, v, size)
@@ -440,8 +450,46 @@ def run():
     final_material('watcher', oc, None, oe, 0.6, [ow])
     for ob in los + [ow]: ob['stage'] = '2c'
     bpy.data.collections.remove(scratch)
+    finish()
     log('jungle_model: ' + ', '.join(f'{o.name} {tri_count(o)}' for o in los + [ow]) + f'; all {sum(tri_count(o) for o in los + [ow])} triangles')
 
 
+def forest_glow():
+    """the fallen leaves' glow baked from the ground's detail into the forest's emission map (black on the trunks and
+    vines: no glow of their own), sRGB bytes; the forest's material gets it at strength 1"""
+    sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.device = 'CPU'; sc.cycles.samples = 16
+    lo, det = bpy.data.objects['jungle_ground'], bpy.data.objects['ground']
+    tex = os.path.join(MODEL, 'tex'); os.makedirs(tex, exist_ok=True)
+    em = image('forest_emit', GLOW_TEX, True)
+    tgt = bake_target('forest_glow_bake', [lo])
+    bake('EMIT', lo, det, em, True)
+    a = np.empty(len(em.pixels), np.float32); em.pixels.foreach_get(a); a = np.round(a.reshape(-1, 4)[:, :3] * 255)
+    if a.max() <= 1: raise RuntimeError(f'forest_glow: the bake is black (max {a.max()})')
+    em.filepath_raw = os.path.join(tex, 'forest_emit.png'); em.file_format = 'PNG'; em.save(); em.pack()
+    los = [bpy.data.objects[n] for n in ('jungle_trunk_0', 'jungle_trunk_1', 'jungle_trunk_2', 'jungle_vines', 'jungle_ground')]
+    bpy.data.materials.remove(tgt)
+    final_material('forest', bpy.data.images['forest_col'], bpy.data.images['forest_nrm'], em, 0.85, los)
+    log(f'forest_glow: {GLOW_TEX} px, {int((a.max(1) > 0).sum())} texels lit, the brightest {int(a.max())}/255 (sRGB)')
+
+
+def owl_wet_eyes():
+    """the owl's eyeballs' faces (`part` 1) on `watcher_eye`: watcher's maps with the coat layer (rig.coat_material)"""
+    from rig import coat_material, EYE_COAT
+    ow = bpy.data.objects['jungle_owl']; me = ow.data
+    part = [0.0] * len(me.vertices); me.attributes['part'].data.foreach_get('value', part)
+    while len(me.materials) > 1: me.materials.pop()
+    me.materials.append(coat_material(bpy.data.materials['watcher'], 'watcher_eye'))
+    n = 0
+    for p in me.polygons:
+        eye = all(0.5 < part[v] < 1.5 for v in p.vertices); p.material_index = 1 if eye else 0; n += eye
+    log(f'owl_wet_eyes: {n} faces on watcher_eye (coat {EYE_COAT})')
+
+
+def finish():
+    forest_glow()
+    owl_wet_eyes()
+
+
 if __name__ == '__main__':
-    run_alone(run)
+    if 'finish' in (sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []): run_alone(finish)
+    else: run_alone(run)

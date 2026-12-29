@@ -10,13 +10,15 @@
 #                              the near blade riding up over its planted foreleg, the spine swaying, the head held
 #                              almost level (it moves by poseOf's nod and bob only: the neck and the head undo the
 #                              body's pitch), the tail swinging as poseOf's, each bone a little later than the one
-#                              before (the lag)
+#                              before (the lag), and the belly lagging the body (#682: BELLY_LAG of the stride
+#                              behind its bob and its sway, a pendulum under spine2)
 #   walk_flat   4 beats, loop  the same steps at go 0: the paws not lifted, no flick, no drop, no bob; the scene mixes
 #                              walk and walk_flat by `go` at the same phase, so a stop can land with a paw in the air
 #   prowl       4 beats, loop  the same steps, the body PROWL['low'] lower, the head down, the blades high
 #   look        4 beats        one beat to turn the head to the room, two to hold, one back; ears forward, a slow
 #                              blink. Neck, head, ears and the blink only (no leg bone, no body bone)
-#   breathe     4 beats, loop  the flanks and the chest (spine2, spine3, chest scaled), added while it stands
+#   breathe     4 beats, loop  the flanks, the belly and the chest (spine2, spine3, belly, chest scaled), added while it
+#                              stands
 #   ear         1 beat         the near ear flicks back and forward again
 #   tail_flick  1 beat         the tail's last three bones flick to the side and back
 #   growl       2 beats        a proposal: the jaw opens, the lips lift (snarl), the ears go back; no lunge
@@ -38,6 +40,10 @@ PROWL = {'low': 0.1, 'neck': 14.0, 'head': -4.0, 'blades': 0.05}
 REACH_SLACK = 0.002  # a leg reaches to this share short of its two bones' length (the IK's own slack)
 TAIL_LAG = 0.03       # each tail bone follows the one before it by this share of the stride
 SWAY = 0.035          # the spine's sway (radians, each of its three bones)
+# the belly (#682): it follows the body BELLY_LAG of the stride late, up and down (the hips' bob as it was then, against
+# now) and to the side (the spine's sway as it was then, a turn about the body's length of BELLY_SWING degrees);
+# shake_off's roll reaches it BELLY_SHAKE beats after spine2's
+BELLY_LAG, BELLY_SWING, BELLY_SHAKE = 0.08, 5.0, 0.15
 
 
 def quat(axis, deg):
@@ -184,6 +190,10 @@ def gait_pose(ph, go, low=0.0, neck=0.0, head=0.0, blades=0.0):
     out['neck'] = {'rot': q_neck}
     acc = q_hips @ sway[0] @ sway[1] @ sway[2] @ q_chest @ q_neck
     out['head'] = {'rot': acc.inverted() @ quat((0, 1, 0), head)}
+    # the belly, late: where the body's bob was BELLY_LAG ago, and the sway as it was then
+    then = pose_of(ph - BELLY_LAG, go)
+    out['belly'] = {'loc': (0.0, 0.0, then['bob'] - bob),
+                    'rot': quat((1, 0, 0), BELLY_SWING * go * math.sin(2 * math.pi * (ph - BELLY_LAG) - 0.6))}
     # the tail: poseOf's swing (sideways and a little up and back), each bone later by TAIL_LAG of the stride
     sw0 = R.rest_pose()['tail']
     for i in range(6):
@@ -224,7 +234,7 @@ def breathe(t):
     # one breath over the four beats: in for 1.6 beats, out for 2.4
     b = t * 4; s = ease(b / 1.6) if b < 1.6 else 1 - ease((b - 1.6) / 2.4)
     return ({'spine2': {'scl': (1 + 0.05 * s, 1, 1 + 0.03 * s)}, 'spine3': {'scl': (1 + 0.045 * s, 1, 1 + 0.035 * s)},
-             'chest': {'scl': (1 + 0.03 * s, 1, 1 + 0.03 * s)}}, {})
+             'chest': {'scl': (1 + 0.03 * s, 1, 1 + 0.03 * s)}, 'belly': {'scl': (1 + 0.04 * s, 1, 1 + 0.02 * s)}}, {})
 
 
 def ear(t):
@@ -261,6 +271,9 @@ def shake_off(t):
         amp = (22 if n == 'head' else 9 if n in ('neck', 'chest') else 6 if n.startswith('spine') or n == 'hips' else 14)
         a = amp * env * math.sin(2 * math.pi * 3 * x)
         out[n] = {'rot': quat((1, 0, 0), a) if not n.startswith('tail') else quat(side_axis(n), a)}
+    x = b - 0.07 * SHAKE.index('spine2') - BELLY_SHAKE
+    env = math.sin(math.pi * clamp01(x / SHAKE_LEN)) if 0 < x < SHAKE_LEN else 0.0
+    out['belly'] = {'rot': quat((1, 0, 0), 8 * env * math.sin(2 * math.pi * 3 * x))}
     for e, k in (('ear_n', 0.1), ('ear_f', 0.12)):
         x = b - k; env = math.sin(math.pi * clamp01(x / SHAKE_LEN)) if 0 < x < SHAKE_LEN else 0.0
         out[e] = {'rot': quat((1, 0, 0), 30 * env * math.sin(2 * math.pi * 3 * x))}
@@ -271,7 +284,7 @@ ACTIONS = {
     # name: (beats, loop, the pose, the bones it keeps: None for the whole body)
     'walk': (4, True, walk, None), 'walk_flat': (4, True, walk_flat, None), 'prowl': (4, True, prowl, None),
     'look': (4, False, look, ['neck', 'head', 'ear_n', 'ear_f']),
-    'breathe': (4, True, breathe, ['spine2', 'spine3', 'chest']),
+    'breathe': (4, True, breathe, ['spine2', 'spine3', 'belly', 'chest']),
     'ear': (1, False, ear, ['ear_n']),
     'tail_flick': (1, False, tail_flick, ['tail4', 'tail5', 'tail6']),
     'growl': (2, False, growl, ['jaw', 'head', 'neck']),

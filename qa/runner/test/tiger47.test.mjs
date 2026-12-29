@@ -765,8 +765,11 @@ test('47 tiger glb (2a): tiger.json within the budget, when the file is in this 
   const J = JSON.parse(fs.readFileSync(SIDE, 'utf8'));
   assert.ok(J.triangles <= BUDGET.triangles && J.bones <= BUDGET.bones && J.bytes <= BUDGET.fileBytes, JSON.stringify({ t: J.triangles, b: J.bones, bytes: J.bytes }));
   for (const t of J.textures) assert.ok(Math.max(...t.size) <= BUDGET.texturePx, t.name);
-  // the coat first; stage 3 adds the mouth's three flat materials (the cavity, the tongue, the teeth)
-  assert.ok(['tiger', 'tiger,tiger_cavity,tiger_tongue,tiger_teeth'].includes(J.materials.join()), J.materials.join());
+  // the coat first; stage 3 adds the mouth's three flat materials (the cavity, the tongue, the teeth); the finish (#682)
+  // the gums and the eyes' own, the coat's with the wet clear coat
+  assert.ok(['tiger', 'tiger,tiger_cavity,tiger_tongue,tiger_teeth', 'tiger,tiger_cavity,tiger_tongue,tiger_teeth,tiger_gums,tiger_eye'].includes(J.materials.join()), J.materials.join());
+  const eye = J.materialDetail && J.materialDetail.find(m => m.name === 'tiger_eye');
+  if (eye) { assert.deepEqual(eye.clearcoat, { clearcoatFactor: 1, clearcoatRoughnessFactor: 0.05 }, 'the eyes\' wet coat (KHR_materials_clearcoat)'); assert.deepEqual(eye.emissiveFactor, [0.78, 0.78, 0.78], 'the eyes glow as the coat'); }
   const coat = J.materialDetail ? J.materialDetail.find(m => m.name === 'tiger') : J;
   assert.deepEqual(coat.emissiveFactor, [0.78, 0.78, 0.78]);
   assert.ok(J.attributes.includes('TANGENT'), 'tangents written: the normal map read in the space it was baked in (review 1)');
@@ -826,17 +829,22 @@ test('47 tiger glb (2c): jungle.json, the trunks, vines, ground and the owl, wit
   const J = JSON.parse(fs.readFileSync(JUNGLE_JSON, 'utf8'));
   assert.deepEqual(J.nodes.slice().sort(), ['jungle_ground', 'jungle_owl', 'jungle_trunk_0', 'jungle_trunk_1', 'jungle_trunk_2', 'jungle_vines']);
   assert.equal(Object.values(J.nodeTriangles).reduce((a, b) => a + b, 0), J.triangles);
-  assert.deepEqual(J.materials, ['forest', 'watcher']); assert.deepEqual(J.shapeKeys, ['blink', 'blink_half', 'look_l', 'look_r', ...J.vines.keys], 'the owl\'s keys (the brief, section 6; the lids in two: review 1), and the vines\' swing (stage 4)');
+  assert.deepEqual(J.materials, ['forest', 'watcher', 'watcher_eye'], 'the owl\'s eyes on their own material (the wet coat, #666)'); assert.deepEqual(J.shapeKeys, ['blink', 'blink_half', 'look_l', 'look_r', ...J.vines.keys], 'the owl\'s keys (the brief, section 6; the lids in two: review 1), and the vines\' swing (stage 4)');
   assert.ok(J.vines.keys.length >= 1 && J.vines.weights.every(w => w.length === J.vines.keys.length), 'each frame a weight a key');
   assert.equal(J.vines.weights.length, J.vines.fpb * J.vines.beats, 'the bar\'s frames');
   // every material's own reads, and every mesh with a normal-mapped material carries tangents (review 1: the first
   // test read the first material and the union of the meshes' attributes)
   for (const d of J.materialDetail) assert.equal(d.doubleSided, false, `${d.name} single-sided (the webgl-scene skill, 1a)`);
-  assert.deepEqual(Object.fromEntries(J.materialDetail.map(d => [d.name, d.emissiveFactor])), { forest: [0, 0, 0], watcher: [1, 1, 1] }, 'the forest has no glow, the owl\'s map glows at 1');
+  assert.deepEqual(Object.fromEntries(J.materialDetail.map(d => [d.name, d.emissiveFactor])), { forest: [1, 1, 1], watcher: [1, 1, 1], watcher_eye: [1, 1, 1] }, 'each map glows at 1: the owl\'s and the forest\'s (the fallen leaves\' glow, #666)');
+  for (const n of ['forest', 'watcher', 'watcher_eye']) assert.ok(J.materialDetail.find(d => d.name === n).emissiveMap, `${n}: an emission map`);
+  const glow = J.textures.find(t => t.name === 'forest_emit');
+  assert.ok(glow && glow.mime === 'image/png' && Math.max(...glow.size) <= 1024, 'the fallen leaves\' glow: a PNG of 1024 at most (jungle_model.GLOW_TEX)');
+  assert.deepEqual(J.materialDetail.find(d => d.name === 'watcher_eye').clearcoat, { clearcoatFactor: 1, clearcoatRoughnessFactor: 0.05 }, 'the owl\'s wet eyes (KHR_materials_clearcoat)');
+  assert.equal(J.materialDetail.find(d => d.name === 'watcher').clearcoat, undefined, 'the coat on the eyes only');
   const normal = new Set(J.materialDetail.filter(d => d.normalMap).map(d => d.name));
   assert.ok(normal.has('forest'));
   for (const m of J.meshDetail) if (m.materials.some(n => normal.has(n))) assert.ok(m.attributes.includes('TANGENT'), `${m.name}: tangents for its normal map`);
-  assert.equal(J.emissiveFactor, undefined, 'no file-wide emission for a file of two materials');
+  assert.equal(J.emissiveFactor, undefined, 'no file-wide emission for a file of several materials');
   // the lids, from the keys (jungle_model.lid_curve): open at rest, shut at the end, never inside the eyeball, and
   // no step of a tenth shuts more than a quarter of the eye (review 1: one 90-degree key snapped from open to 88 % shut)
   const C = J.lids.curve;

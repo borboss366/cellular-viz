@@ -5,7 +5,8 @@
 # The armature `tiger_rig` on stage 2a's light copy `tiger`, in the tiger's own units (common.T: x ahead, z up, -y its
 # near side, the room), its rest pose the model's (47's poseOf at the drop's phase with go 0: every paw down):
 #   hips, spine1-3, chest, neck, head, jaw, two ears, a tail of six, two shoulder blades that slide (each foreleg hangs
-#   from its blade), four legs of three (upper, lower, paw): 30 deforming bones (the budget: 48)
+#   from its blade), four legs of three (upper, lower, paw), and the belly (#682: hanging from spine2 under the flanks,
+#   so the belly can lag the body, the brief's section 2): 31 deforming bones (the budget: 48)
 # and the controls that do not deform and are not exported: `root`, an IK target and a pole for each leg.
 # The legs are 47's: each leg's bones run hip -> joint -> paw through the very points the model was built on (47's
 # LEGS lengths a and b, its ik2 joint, the paw on the ground), so Blender's IK (a chain of two, to the lower bone's
@@ -24,6 +25,9 @@
 #   snarl      the muzzle's skin over the upper teeth lifted and wrinkled towards the nose, the lip corners drawn back
 #   ears_back  the ears turned back and flat (a key, so the scene can add it to any action)
 #   sniff      the nose's tip lifted, the muzzle drawn a little up
+# The finish (#682): gums along the teeth (two flat arcs, the upper the head's and the lower the jaw's, their own
+# material `tiger_gums`); the eyeballs on their own material `tiger_eye`, the coat's with Blender's coat layer on top
+# (glTF's KHR_materials_clearcoat, which three reads): stage 1's wet eyes; the belly's weights (belly_weights).
 import bpy, math, os, sys
 from mathutils import Vector, Matrix
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -32,6 +36,11 @@ import model, tiger as body
 
 LIMIT = 4
 HB = body.HEAD_BIG
+# the belly bone (#682): hangs from under spine2 to the belly's underline (the body's lowest point there is z 0.55 at
+# x 0); it takes a share of the spine's weights on the body below `flank`, between `back` and `front` along the body
+# (eased over `ease`), fading in over `fade` below the flank, so the legs' vertices (on the legs' bones) keep theirs
+BELLY = {'x': -0.05, 'top': 0.92, 'low': 0.56, 'flank': 0.82, 'fade': 0.2, 'back': -0.45, 'front': 0.38, 'ease': 0.18, 'top_w': 0.85}
+SPINE_GROUPS = ('hips', 'spine1', 'spine2', 'spine3', 'chest')
 
 
 def rest_pose():
@@ -64,6 +73,7 @@ def bones():
         'neck':   (T(0.68, 1.02), head_point(-0.25, 0.0), 'chest'),
         'head':   (head_point(-0.25, 0.0), head_point(0.55, 0.0), 'neck'),
         'jaw':    (head_point(-0.05, -0.12), head_point(0.40, -0.24), 'head'),
+        'belly':  (T(BELLY['x'], BELLY['top']), T(BELLY['x'], BELLY['low']), 'spine2'),
     }
     for tag, s in (('n', 1), ('f', -1)):
         out[f'ear_{tag}'] = (head_point(-0.18, 0.28, 0.24 * s), head_point(-0.19, 0.46, 0.25 * s), 'head')
@@ -163,7 +173,10 @@ def weights(ob, rig, below=(), inside=()):
     activate(src); bpy.ops.object.modifier_apply(modifier=rm.name)
     bpy.ops.object.select_all(action='DESELECT'); src.select_set(True); rig.select_set(True)
     bpy.context.view_layer.objects.active = rig
+    # the belly takes its weights by rule (belly_weights), not by heat: heat would share the spine's out to it everywhere
+    rig.data.bones['belly'].use_deform = False
     bpy.ops.object.parent_set(type='ARMATURE_AUTO')
+    rig.data.bones['belly'].use_deform = True
     for vg in list(ob.vertex_groups): ob.vertex_groups.remove(vg)
     bpy.ops.object.select_all(action='DESELECT'); src.select_set(True); ob.select_set(True)
     bpy.context.view_layer.objects.active = src
@@ -173,6 +186,7 @@ def weights(ob, rig, below=(), inside=()):
     deform = {b.name for b in rig.data.bones if b.use_deform}
     for n in [vg.name for vg in ob.vertex_groups if vg.name not in deform]: ob.vertex_groups.remove(ob.vertex_groups[n])
     jaw_weights(ob, below, inside)
+    belly_weights(ob)         # before rigid_parts: a tuft under the belly rides it too
     rigid_parts(ob, inside)   # after the jaw's: a spot on the muzzle rides whole too (review 1 of #683: six blended)
     activate(ob)
     bpy.ops.object.vertex_group_limit_total(group_select_mode='ALL', limit=LIMIT)
@@ -180,6 +194,27 @@ def weights(ob, rig, below=(), inside=()):
     unweighted = sum(1 for v in ob.data.vertices if not v.groups)
     log(f'rig: weights on {len(ob.data.vertices)} vertices, {unweighted} without a bone, groups {len(ob.vertex_groups)}')
     return unweighted
+
+
+def belly_weights(ob):
+    """the belly bone's share of the spine's weights on the body (its largest loose part) under the flanks: BELLY's
+    window along the body, fading in below the flank line; each spine bone keeps (1 - w) of its own"""
+    me = ob.data
+    parts, verts_of = part_vertices(me)
+    body_part = max(range(len(parts)), key=lambda i: parts[i])
+    bg = ob.vertex_groups.get('belly') or ob.vertex_groups.new(name='belly')
+    spine = {ob.vertex_groups[n].index for n in SPINE_GROUPS}
+    B = BELLY; n = 0; top = 0.0
+    for vi in verts_of[body_part]:
+        v = me.vertices[vi]; x, z = v.co.x, v.co.z
+        w = B['top_w'] * smooth01(B['flank'], B['flank'] - B['fade'], z) * smooth01(B['back'], B['back'] + B['ease'], x) * (1 - smooth01(B['front'] - B['ease'], B['front'], x))
+        if w <= 1e-3: continue
+        S = 0.0
+        for g in v.groups:
+            if g.group in spine: S += g.weight; ob.vertex_groups[g.group].add([vi], g.weight * (1 - w), 'REPLACE')
+        if S <= 1e-3: continue
+        bg.add([vi], w * S, 'REPLACE'); n += 1; top = max(top, w * S)
+    log(f'rig: the belly takes a share of the spine on {n} vertices (at most {top:.2f})')
 
 
 def part_vertices(me):
@@ -219,7 +254,11 @@ def rigid_parts(ob, skip=()):
 
 # ---------------------------------------------------------------- the mouth (stage 2a left it out)
 MOUTH = {'u': -0.10, 'f0': 0.16, 'fade': 0.06}    # the lips' line in the head frame: a plane at u, from f0 forward
-MOUTH_COL = {'cavity': (0.16, 0.035, 0.035), 'tongue': (0.42, 0.13, 0.14), 'teeth': (0.85, 0.82, 0.72)}
+MOUTH_COL = {'cavity': (0.16, 0.035, 0.035), 'tongue': (0.42, 0.13, 0.14), 'teeth': (0.85, 0.82, 0.72), 'gums': (0.30, 0.06, 0.07)}
+# the gums (#682): flat arcs through the canines' roots, an ellipse across the mouth (half sizes f, u, s) whose front
+# runs through the canines' places; GUM_SEG x GUM_RINGS low: 2 x 72 triangles of the 408 the budget had left
+GUMS = {'up': ((0.40, 0.016, 0.0), (0.075, 0.012, 0.15)), 'lo': ((0.375, -0.016, 0.0), (0.075, 0.01, 0.14))}
+GUM_SEG, GUM_RINGS = 12, 4
 
 
 def head_axes():
@@ -272,12 +311,13 @@ def mouth(ob):
         height and the width); its vertices tagged for the bone that carries it whole ('head', 'jaw') or 'split' (by
         the lips' plane), through a vertex group that survives the join"""
         if kind == 'ball': bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=8, radius=1.0)
+        elif kind == 'gum': bpy.ops.mesh.primitive_uv_sphere_add(segments=GUM_SEG, ring_count=GUM_RINGS, radius=1.0)
         else: bpy.ops.mesh.primitive_cone_add(vertices=8, radius1=1.0, radius2=0.0, depth=2.0)   # its tip at +z
         o = bpy.context.active_object
         for c in o.users_collection: c.objects.unlink(o)
         bpy.data.collections['tiger_model'].objects.link(o)
         hf, hu, hs = (h * HB for h in half)
-        if kind == 'ball':
+        if kind in ('ball', 'gum'):
             cols = (fx * hf, ux * hu, sx * hs)
         else:   # z along the tip, x along f; y completes a right-handed frame (the cone's normals stay outward)
             z = point.normalized(); x = (fx - z * fx.dot(z)).normalized(); y = z.cross(x)
@@ -289,7 +329,7 @@ def mouth(ob):
         o.data.materials.append(mat); made.append(o)
         o.vertex_groups.new(name=f'mouth_{bone}').add(list(range(len(o.data.vertices))), 1.0, 'REPLACE')
         return o
-    cav, ton, tee = (flat_material(f'tiger_{k}', MOUTH_COL[k]) for k in ('cavity', 'tongue', 'teeth'))
+    cav, ton, tee, gum = (flat_material(f'tiger_{k}', MOUTH_COL[k]) for k in ('cavity', 'tongue', 'teeth', 'gums'))
     u = MOUTH['u']
     # the cavity fills the head behind the lips (three draws front faces only: through an open mouth it is what shows,
     # not the skin's inside), its roof the head's and its floor the jaw's; the tongue lies on the floor, below the lips'
@@ -300,6 +340,11 @@ def mouth(ob):
     for s_ in (1, -1):
         prim('cone', (0.42, u - 0.022, 0.125 * s_), (0.02, 0.04, 0.02), tee, 'head', point=-ux)
         prim('cone', (0.39, u + 0.012, 0.118 * s_), (0.017, 0.03, 0.017), tee, 'jaw', point=ux)
+    # the gums along the teeth: the upper over the upper canines' roots (above the lips, the head's), the lower under
+    # the lower ones' (the jaw's); hidden at rest, they show with the teeth when the mouth opens
+    for side, bone in (('up', 'head'), ('lo', 'jaw')):
+        (cf, cu, cs), half = GUMS[side]
+        prim('gum', (cf, u + cu, cs), half, gum, bone)
     for o in made:
         o.select_set(True)
         bpy.context.view_layer.objects.active = o; bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
@@ -347,6 +392,44 @@ def jaw_weights(ob, below, inside):
 EYES = [(0.27, 0.08, 0.15), (0.27, 0.08, -0.15)]   # tiger.py's EYE and its mirror, before it is put on the surface
 
 
+def eye_parts_of(me, parts, verts_of):
+    """the eyeballs: the loose parts whose centre is nearest each eye's place"""
+    to_head = head_axes()[0]
+    out = []
+    for e in EYES:
+        want = to_head(*e)
+        out.append(min((i for i, n in enumerate(parts) if 150 < n < 2000),
+                       key=lambda i: (sum((me.vertices[v].co for v in verts_of[i]), Vector()) / len(verts_of[i]) - want).length))
+    return out
+
+
+# the eyes' wet coat (#682, stage 1's still): Blender's coat layer, glTF's KHR_materials_clearcoat
+EYE_COAT = {'weight': 1.0, 'roughness': 0.05, 'ior': 1.5}
+
+
+def coat_material(src, name):
+    """a copy of src (its Principled's maps and values) with the coat layer on, as the glTF exporter reads it"""
+    m = bpy.data.materials.get(name)
+    if m: bpy.data.materials.remove(m)
+    m = src.copy(); m.name = name
+    p = next(n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+    p.inputs['Coat Weight'].default_value = EYE_COAT['weight']; p.inputs['Coat Roughness'].default_value = EYE_COAT['roughness']
+    p.inputs['Coat IOR'].default_value = EYE_COAT['ior']
+    return m
+
+
+def wet_eyes(ob):
+    """the eyeballs' faces on `tiger_eye`, the coat's material with the coat layer"""
+    me = ob.data
+    parts, verts_of = part_vertices(me)
+    eyes = set().union(*(verts_of[i] for i in eye_parts_of(me, parts, verts_of)))
+    me.materials.append(coat_material(bpy.data.materials['tiger'], 'tiger_eye')); k = len(me.materials) - 1
+    n = 0
+    for p in me.polygons:
+        if all(v in eyes for v in p.vertices): p.material_index = k; n += 1
+    log(f'rig: {n} faces of the eyes on tiger_eye (coat {EYE_COAT})')
+
+
 def face_keys(ob, inside=(), below=()):
     """the brief's five face keys, from rules on the rest head (head frame: f ahead, u up, s near). The mouth's
     parts (`inside`: the cavity, the tongue, the canines) move only with the head and the jaw, never by a key; the
@@ -360,14 +443,8 @@ def face_keys(ob, inside=(), below=()):
     def local(v):
         d = v - hc; return d.dot(fx) / HB, d.dot(ux) / HB, d.dot(sx) / HB
 
-    # the eyeballs: the loose parts whose centre is nearest each eye's place
     parts, verts_of = part_vertices(me)
-    eye_parts = []
-    for e in EYES:
-        want = to_head(*e)
-        best = min((i for i, n in enumerate(parts) if 150 < n < 2000),
-                   key=lambda i: (sum((me.vertices[v].co for v in verts_of[i]), Vector()) / len(verts_of[i]) - want).length)
-        eye_parts.append(best)
+    eye_parts = eye_parts_of(me, parts, verts_of)
     rest = [v.co.copy() for v in me.vertices]
 
     def key(name, move, keep=frozenset()):
@@ -444,6 +521,7 @@ def run():
     md = ob.modifiers.new('rig', 'ARMATURE'); md.object = rig
     ob.parent = rig; ob.matrix_parent_inverse.identity()
     face_keys(ob, inside, below)
+    wet_eyes(ob)
     n = sum(1 for b in rig.data.bones if b.use_deform)
     log(f'rig: {n} deforming bones, {len(rig.data.bones) - n} controls')
 

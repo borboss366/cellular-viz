@@ -29,6 +29,7 @@
     0.85,
     0.85
    ],
+   "emissiveMap": true,
    "emissiveStrength": 1,
    "name": "leaf",
    "normalMap": true
@@ -550,7 +551,7 @@
  ],
  "scripts": {
   "tools/blender/47-tiger/common.py": "4965fbb15bdd6a876ad82376ceeeaab71cc0f7b2eb23a7f24693a62d30268832",
-  "tools/blender/47-tiger/export.py": "3510c40ceefc02d587aa3e6bc9d225339ab826f0ddc17b78488e2f9f2ccbc16b",
+  "tools/blender/47-tiger/export.py": "06ed33c06340da84509cf8bc9e01e972415777336d05ba1b2a6ec52d41475bfe",
   "tools/blender/47-tiger/leaf_export.py": "a5367bdb9ec33458efc7871530f50e645a3b3dce6962db5404b1ab3d1ef36cb6",
   "tools/blender/47-tiger/leaf_model.py": "fd925c31012161c7addd1be5cba63099e19af50c555ba57c4beb517e0aaf6bf8",
   "tools/blender/47-tiger/leaf_sim.py": "5599a145dd0c9e557212fe20cec67e59ae447982451c60636b40604969fb7aba",

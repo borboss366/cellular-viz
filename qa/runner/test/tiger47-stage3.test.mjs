@@ -152,13 +152,25 @@ test('47 tiger stage 3: the mouth as the file holds it: the tongue below the lip
   // a cone's mean is near its base: an upper canine's tip is below its base (tip down), a lower one's above
   for (const t of on('head')) assert.ok(t.uMean > (t.u[0] + t.u[1]) / 2, `upper canine tip down: ${JSON.stringify(t)}`);
   for (const t of on('jaw')) assert.ok(t.uMean < (t.u[0] + t.u[1]) / 2, `lower canine tip up: ${JSON.stringify(t)}`);
-  assert.ok(M.coat.parts > 300); assert.equal(M.coat.rigid, M.coat.parts, 'every loose part of the coat (tufts, eyes, spots) moves whole');
+  assert.ok(M.coat.parts > 300); assert.equal(M.coat.rigid, M.coat.parts, 'every loose part of the coat (tufts, spots) moves whole');
+  // the finish (#682): the gums, an upper arc wholly on the head over the upper canines' roots and a lower one wholly
+  // on the jaw, both inside the mouth (ahead of the lips' start, within the cavity's width); the eyeballs on their own
+  // material (the wet coat), each whole on one bone set
+  assert.equal(M.gums.length, 2, 'two gums');
+  const gu = M.gums.find(g => g.bones.length === 1 && g.bones[0] === 'head'), gl = M.gums.find(g => g.bones.length === 1 && g.bones[0] === 'jaw');
+  assert.ok(gu && gu.whole && gl && gl.whole, 'the upper gum the head\'s, the lower the jaw\'s, each wholly');
+  assert.ok(gu.u[0] > M.lips && gl.u[1] < M.lips, `the upper gum above the lips' plane (${gu.u}), the lower below (${gl.u})`);
+  for (const t of on('head')) assert.ok(t.u[1] >= gu.u[0] && t.u[1] <= gu.u[1] + 0.01, `an upper canine's root in the upper gum (${t.u}, ${gu.u})`);
+  for (const t of on('jaw')) assert.ok(t.u[0] <= gl.u[1] && t.u[0] >= gl.u[0] - 0.01, `a lower canine's root in the lower gum (${t.u}, ${gl.u})`);
+  assert.equal(M.eye.length, 2, 'two eyeballs on tiger_eye'); assert.ok(M.eye.every(e => e.whole), 'each eye on one bone wholly');
   // no face key moves the mouth's parts (they move with the head and the jaw only); snarl and sniff leave the jaw's
   // side of the lips; each key still moves the coat (review 2 of #683)
   assert.deepEqual(Object.keys(M.keys).sort(), ['blink', 'ears_back', 'snarl', 'sniff', 'squint']);
   for (const [k, v] of Object.entries(M.keys)) {
-    for (const part of ['cavity', 'tongue', 'teeth']) assert.equal(v[part], 0, `${k} moves the ${part} by ${v[part]}`);
-    assert.ok(v.coat > 0.005, `${k} moves the coat (${v.coat})`);
+    for (const part of ['cavity', 'tongue', 'teeth', 'gums']) assert.equal(v[part], 0, `${k} moves the ${part} by ${v[part]}`);
+    // blink and squint move the eyeballs only, which have their own material since the finish (#682)
+    const moved = ['blink', 'squint'].includes(k) ? v.eye : v.coat;
+    assert.ok(moved > 0.005, `${k} moves the ${['blink', 'squint'].includes(k) ? 'eyes' : 'coat'} (${moved})`);
   }
   for (const k of ['snarl', 'sniff']) assert.equal(M.keys[k].jawSide, 0, `${k} moves the jaw's side by ${M.keys[k].jawSide}`);
 });
