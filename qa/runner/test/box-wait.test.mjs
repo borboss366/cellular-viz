@@ -1,27 +1,40 @@
-// tools/box-wait.mjs: the box's result lines, the commit match, the stops (the user, 29 Dec).
+// tools/box-wait.mjs: the box's result comments, the commit match, the stops and the loop (the user, 29 Dec).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resultOf, sameSha, wanted, judge, parseArgs } from '../../../tools/box-wait.mjs';
+import { fromBox, resultOf, sameSha, wanted, judge, parseArgs, run } from '../../../tools/box-wait.mjs';
 
+const OWNER = 'owner1';
 const SHA = 'f78ecf5a47823b75ad0d6a72eeec0e98deaed9d4';
-const TP_PASS = `**test-pr: PASS** on \`${SHA}\`\n\n- tests: tests 2171, pass 2162, fail 0`;
-const TP_FLAKY = `**test-pr: PASS (1 flaky: ?clock=shared in Chromium (box only))** on \`${SHA}\``;
-const TP_FAIL = `**test-pr: FAIL** on \`${SHA}\``;
-const TP_BUSY = `**test-pr: GPU busy, will retry** on \`${SHA}\``;
-const QA_PASS = '**qa-ready: PASS** viz-691-7 on `f78ecf5`: 62/62 gates, 2 report-only rows would fail\n\nmore';
-const QA_FAIL = '**qa-ready: FAIL** viz-691-4 on `f78ecf5`: 59/62 gates, 1 report-only row would fail';
+const box = first => ({ login: OWNER, body: `${first}\n\n- tests: 2171\n\nqa/test-pr.sh on the box.\n<!-- pi -->\n` });
+const qa = (first, id) => ({ login: OWNER, body: `${first}\n\nmore\n<!-- qa-ready ${id} -->\n<!-- pi -->\n` });
+const TP_PASS = box(`**test-pr: PASS** on \`${SHA}\``);
+const TP_FLAKY = box(`**test-pr: PASS (1 flaky: ?clock=shared in Chromium (box only))** on \`${SHA}\``);
+const TP_FAIL = box(`**test-pr: FAIL** on \`${SHA}\``);
+const TP_BUSY = box(`**test-pr: GPU busy, will retry** on \`${SHA}\``);
+const QA_PASS = qa('**qa-ready: PASS** viz-691-7 on `f78ecf5`: 62/62 gates, 2 report-only rows would fail', 'viz-691-7');
+const QA_FAIL = qa('**qa-ready: FAIL** viz-691-4 on `f78ecf5`: 59/62 gates, 1 report-only row would fail', 'viz-691-4');
 const OPEN = { state: 'OPEN', headRefOid: SHA };
-const c = (...bodies) => bodies.map(body => ({ body }));
+const j = (comments, want = ['test-pr', 'qa-ready'], pr = OPEN) => judge({ pr, comments, sha: SHA, want, n: '691', owner: OWNER });
 
-test('resultOf reads the box\'s two result lines and nothing else', () => {
-  assert.deepEqual(resultOf(TP_PASS), { kind: 'test-pr', ok: true, sha: SHA, line: `**test-pr: PASS** on \`${SHA}\`` });
-  assert.equal(resultOf(TP_FLAKY).ok, true);
-  assert.equal(resultOf(TP_FAIL).ok, false);
-  assert.equal(resultOf(TP_BUSY), null, 'a retry notice is not a result');
-  assert.deepEqual([resultOf(QA_PASS).kind, resultOf(QA_PASS).ok, resultOf(QA_PASS).sha], ['qa-ready', true, 'f78ecf5']);
-  assert.equal(resultOf(QA_FAIL).ok, false);
-  assert.equal(resultOf('Ready to merge on f78ecf5a: test-pr PASS, qa-ready PASS'), null, 'a person\'s comment is not a result');
-  assert.equal(resultOf(`quoted: **test-pr: PASS** on \`${SHA}\``), null, 'only a first line that starts with the result');
+test('fromBox: the owner account and the last line <!-- pi --> only', () => {
+  assert.ok(fromBox(TP_PASS, OWNER));
+  assert.ok(!fromBox({ ...TP_PASS, login: 'someone' }, OWNER));
+  assert.ok(!fromBox({ login: OWNER, body: `**test-pr: PASS** on \`${SHA}\`` }, OWNER), 'no <!-- pi -->: a session\'s comment');
+});
+
+test('resultOf reads exactly the box\'s lines', () => {
+  assert.deepEqual(resultOf(TP_PASS, 691, OWNER), { kind: 'test-pr', ok: true, sha: SHA, line: `**test-pr: PASS** on \`${SHA}\`` });
+  assert.equal(resultOf(TP_FLAKY, 691, OWNER).ok, true);
+  assert.equal(resultOf(TP_FAIL, 691, OWNER).ok, false);
+  assert.equal(resultOf(TP_BUSY, 691, OWNER), null, 'a retry notice is not a result');
+  assert.equal(resultOf(box(`**test-pr: PASS? no, FAIL** on \`${SHA}\``), 691, OWNER), null, 'only PASS, PASS (n flaky: ...) or FAIL');
+  assert.equal(resultOf(box(`**test-pr: PASS** on \`${SHA}\` trailing`), 691, OWNER), null, 'anchored at the end');
+  assert.equal(resultOf(box('**test-pr: PASS** on `f78ecf5`'), 691, OWNER), null, 'test-pr writes the full commit');
+  assert.deepEqual([resultOf(QA_PASS, 691, OWNER).kind, resultOf(QA_PASS, 691, OWNER).ok, resultOf(QA_PASS, 691, OWNER).sha], ['qa-ready', true, 'f78ecf5']);
+  assert.equal(resultOf(QA_FAIL, '691', OWNER).ok, false);
+  assert.equal(resultOf(QA_PASS, 700, OWNER), null, 'another PR\'s build');
+  assert.equal(resultOf(qa('**qa-ready: PASS** viz-691-7 on `f78ecf5`: 62/62 gates', 'viz-691-6'), 691, OWNER), null, 'the marker must match');
+  assert.equal(resultOf({ login: OWNER, body: 'Ready to merge on f78ecf5a: test-pr PASS\n<!-- pi -->' }, 691, OWNER), null);
 });
 
 test('sameSha matches a short and a full id, and nothing shorter than 7', () => {
@@ -30,7 +43,7 @@ test('sameSha matches a short and a full id, and nothing shorter than 7', () => 
   assert.ok(!sameSha('f78ec', SHA));
 });
 
-test('wanted: the box labels, or --want', () => {
+test('wanted: the box labels, or --want; test-pr first', () => {
   assert.deepEqual(wanted(['hold', 'qa-ready', 'runner-test'], null), ['test-pr', 'qa-ready']);
   assert.deepEqual(wanted(['runner-test'], null), ['test-pr']);
   assert.deepEqual(wanted(['hold'], null), []);
@@ -38,36 +51,76 @@ test('wanted: the box labels, or --want', () => {
 });
 
 test('judge waits until every asked result is on the commit, then passes', () => {
-  const want = ['test-pr', 'qa-ready'];
-  assert.equal(judge({ pr: OPEN, comments: c(TP_PASS), sha: SHA, want, n: 691 }).done, false, 'qa-ready still missing');
-  assert.equal(judge({ pr: OPEN, comments: c(TP_BUSY, QA_PASS), sha: SHA, want, n: 691 }).done, false, 'a retry notice does not count');
-  const j = judge({ pr: OPEN, comments: c(TP_FLAKY, QA_PASS), sha: SHA, want, n: 691 });
-  assert.deepEqual([j.done, j.code], [true, 0]);
-  assert.match(j.line, /^box-wait #691 f78ecf5a: PASS · test-pr: PASS \(1 flaky.*\) · qa-ready: PASS viz-691-7: 62\/62 gates/);
+  assert.equal(j([TP_PASS]).done, false, 'qa-ready still missing');
+  assert.equal(j([TP_BUSY, QA_PASS]).done, false, 'a retry notice does not count');
+  const r = j([TP_FLAKY, QA_PASS]);
+  assert.deepEqual([r.done, r.code], [true, 0]);
+  assert.match(r.line, /^box-wait #691 f78ecf5a: PASS · test-pr: PASS \(1 flaky.*\) · qa-ready: PASS viz-691-7: 62\/62 gates/);
 });
 
-test('judge: one failure fails; a result on another commit does not count; the last result wins', () => {
-  const want = ['test-pr', 'qa-ready'];
-  assert.equal(judge({ pr: OPEN, comments: c(TP_PASS, QA_FAIL), sha: SHA, want, n: 691 }).code, 1);
-  const other = '**qa-ready: PASS** viz-691-5 on `39284bd`: 62/62 gates';
-  assert.equal(judge({ pr: OPEN, comments: c(TP_PASS, other), sha: SHA, want, n: 691 }).done, false);
-  assert.equal(judge({ pr: OPEN, comments: c(TP_FAIL, TP_PASS), sha: SHA, want: ['test-pr'], n: 691 }).code, 0, 'a re-run after a failure');
+test('judge: one failure fails; another commit does not count; the last result wins', () => {
+  assert.equal(j([TP_PASS, QA_FAIL]).code, 1);
+  const other = qa('**qa-ready: PASS** viz-691-5 on `39284bd`: 62/62 gates', 'viz-691-5');
+  assert.equal(j([TP_PASS, other]).done, false);
+  assert.equal(j([TP_FAIL, TP_PASS], ['test-pr']).code, 0, 'a re-run after a failure');
 });
 
-test('judge stops when the head moves or the PR is no longer open', () => {
-  const moved = judge({ pr: { state: 'OPEN', headRefOid: '87dcb021aaaa' }, comments: c(TP_PASS), sha: SHA, want: ['test-pr'], n: 691 });
-  assert.deepEqual([moved.done, moved.code], [true, 2]);
-  assert.match(moved.line, /the head moved to 87dcb021/);
-  const merged = judge({ pr: { state: 'MERGED', headRefOid: SHA }, comments: c(), sha: SHA, want: ['test-pr'], n: 691 });
-  assert.deepEqual([merged.code, /the PR is merged/.test(merged.line)], [4, true]);
+test('judge stops when the PR closes, the head moves, or nothing is asked', () => {
+  const moved = j([TP_PASS], ['test-pr'], { state: 'OPEN', headRefOid: '87dcb021aaaa' });
+  assert.deepEqual([moved.code, /the head moved to 87dcb021/.test(moved.line)], [2, true]);
+  assert.deepEqual([j([], ['test-pr'], { state: 'MERGED', headRefOid: SHA }).code], [4]);
+  assert.equal(j([], [], { state: 'MERGED', headRefOid: SHA }).code, 4, 'merged comes before nothing to wait for');
+  assert.equal(j([], [], { state: 'OPEN', headRefOid: 'aaaaaaa1' }).code, 2, 'a moved head comes before it too');
+  assert.equal(j([], []).code, 5);
 });
 
 test('parseArgs: the PR and commit, the options, and bad input', () => {
   const o = parseArgs(['702', 'a8feba24', '--limit-min', '90', '--notify', 't10']);
   assert.deepEqual([o.n, o.sha, o.limitMin, o.everyS, o.notify, o.want], ['702', 'a8feba24', 90, 60, 't10', null]);
-  assert.throws(() => parseArgs(['702']), /usage/);
-  assert.throws(() => parseArgs(['702', 'zz']), /usage/);
-  assert.throws(() => parseArgs(['702', 'a8feba24', '--limit-min', '0']), /positive/);
-  assert.throws(() => parseArgs(['702', 'a8feba24', '--want', 'flash']), /--want takes/);
-  assert.throws(() => parseArgs(['702', 'a8feba24', '--bogus']), /unknown option/);
+  for (const [args, re] of [[['702'], /usage/], [['702', 'zz'], /usage/], [['702', 'a8feba24', 'extra'], /usage/],
+    [['702', 'a8feba24', '-notify', 't10'], /unknown option/], [['702', 'a8feba24', '--limit-min', '0'], /limit-min/],
+    [['702', 'a8feba24', '--limit-min', 'Infinity'], /limit-min/], [['702', 'a8feba24', '--every-s', 'Infinity'], /every-s/],
+    [['702', 'a8feba24', '--want', ','], /--want takes/], [['702', 'a8feba24', '--want', 'flash'], /--want takes/]]) {
+    assert.throws(() => parseArgs(args), re, args.join(' '));
+  }
+});
+
+// the loop with a fake GitHub, clock and hc
+function fakeIo(looks, { sendFails = false } = {}) {
+  let t = 0, i = 0;
+  const io = { logs: [], errs: [], sent: [], sleeps: 0,
+    look() { const x = looks[Math.min(i++, looks.length - 1)]; if (x instanceof Error) throw x; return x; },
+    send(to, line) { if (sendFails) throw Object.assign(new Error('Command failed: hc send'), { stderr: 'no such terminal t99' }); io.sent.push([to, line]); },
+    sleep: async ms => { io.sleeps++; t += ms; }, now: () => t,
+    log: s => io.logs.push(s), err: s => io.errs.push(s) };
+  return io;
+}
+const L = (comments, labels = ['runner-test', 'qa-ready'], pr = OPEN) => ({ owner: OWNER, pr, labels, comments });
+
+test('run: looks again each minute until both are in, then passes and notifies', async () => {
+  const io = fakeIo([L([]), L([TP_PASS]), L([TP_PASS, QA_PASS], [])]);
+  assert.equal(await run(['691', SHA, '--notify', 't10'], io), 0);
+  assert.equal(io.sleeps, 2);
+  assert.match(io.logs[0], /waiting for test-pr and qa-ready, every 60 s/);
+  assert.deepEqual(io.sent.map(s => s[0]), ['t10']);
+  assert.match(io.sent[0][1], /^box-wait #691 f78ecf5a: PASS/);
+});
+
+test('run: the time limit, the head moving, GitHub errors, and a failed hc send', async () => {
+  const limit = fakeIo([L([TP_PASS])]);
+  assert.equal(await run(['691', SHA, '--limit-min', '3'], limit), 3);
+  assert.match(limit.logs.at(-1), /stopped after 3 min; still missing: qa-ready/);
+  assert.equal(limit.sleeps, 3);
+  assert.equal(await run(['691', SHA], fakeIo([L([]), L([], undefined, { state: 'OPEN', headRefOid: 'bbbbbbb2' })])), 2);
+  assert.equal(await run(['691', SHA], fakeIo([new Error('gh: HTTP 502')])), 5, 'the first look fails');
+  const flaky = fakeIo([L([]), new Error('a'), new Error('b'), L([TP_PASS, QA_PASS])]);
+  assert.equal(await run(['691', SHA], flaky), 0, 'two errors in a row are tried again');
+  assert.equal(flaky.errs.length, 2);
+  const dead = fakeIo([L([]), ...Array(5).fill(Object.assign(new Error('Command failed: gh'), { stderr: 'HTTP 401: Bad credentials' }))]);
+  assert.equal(await run(['691', SHA], dead), 5);
+  assert.match(dead.logs.at(-1), /GitHub failed 5 times running: HTTP 401: Bad credentials/, 'gh\'s own words');
+  const send = fakeIo([L([TP_PASS, QA_PASS])], { sendFails: true });
+  assert.equal(await run(['691', SHA, '--notify', 't99'], send), 0, 'the result stands when hc send fails');
+  assert.match(send.errs[0], /hc send to t99 failed: no such terminal t99/);
+  assert.equal(await run(['691', SHA], fakeIo([L([], ['hold'])])), 5, 'no box label, no --want');
 });
