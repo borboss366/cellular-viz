@@ -3,7 +3,8 @@
 // dive's progress, with what rides on the camera's clock (the drops' count, the jumps counted, the morph and the jelly),
 // at the camera knob 0, 0.5 and 1, with and without four jumps of the clock, at 60 and 120 Hz. A next shape and a dive
 // are pressed in every run, the dive late (beat 230): asked for on a shape whose holes are too tight, it holds the shape
-// for good, and the runs' own dives (1 to 3 each) come before it. A move of pure functions with their arithmetic in the
+// for good. Before it the runs dive by themselves 0 times at camera 0 (it never does), 1 or 2 at 0.5 and 3 at 1; with
+// the press, 1, 2 or 3 and 3 (counted from runOf's dive column). A move of pure functions with their arithmetic in the
 // same order changes no bit, so the record holds a sha256 of each run's Float64 numbers, not values within a tolerance (as tools/camera-record-44.mjs).
 // The jumps: at the song's beats 50, 100, 150 and 200 the clock moves by +0.5, -1, +2 and +16 beats (a phase fix, a
 // step back, a seek forward, a forceDrop's size).

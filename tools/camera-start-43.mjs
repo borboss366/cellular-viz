@@ -6,6 +6,9 @@
 // camera's beats: orbitOf(knob) turns in 8 bars), and in the phase of its distance's breathing (sin(pi x beats / 8), a
 // 16-beat cycle, on the camera's beats too, as its elevation's noise). The morphs land on the clock's beats. A fact
 // for the user, not a gate: nothing here changes 43.
+// It drives the kit's cameraClock itself, not 43's stepper (which does not report its camera's beats), with 43's call
+// copied: the beats floored at 0, dt from t (1/60 on a first frame, at most 0.1), no options. If 43's call changes, this
+// copy must follow it.
 //
 //   node tools/camera-start-43.mjs
 import { cameraClock } from '../experiments/host/camera-kit.js';

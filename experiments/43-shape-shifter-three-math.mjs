@@ -373,7 +373,7 @@ export function createStepper() {
     drips.reset(Math.max(1, Math.round(+seed) || 1));
     st = { seed: Math.max(1, Math.round(+seed) || 1), n: 0, K0: byName.sphere, K1: null, m0: 0, m1: 0, landedAt: -1e9, recent: ['sphere'], hold, want: 0, wantHole: false,
       skin, skin0: skin, skinAt: -1e9, skinAuto: null, pops: 0, morphs: 0, skins: 0, dives: 0, kicks: 0, kicksFromEnergy: 0,
-      sq: 0, vsq: 0, rings: [], flare: 0, ePrev: 0, eAt: -1e9, prevB: null, lastT: null, clk: null, cb: null, bps: null, jumps: 0, az: null, reach: null, center: null, dive: null, diveAsk: false, lastDive: null, look: null, act: 0, pending: [] };
+      sq: 0, vsq: 0, rings: [], flare: 0, ePrev: 0, eAt: -1e9, prevB: null, lastT: null, clk: null, jumps: 0, az: null, reach: null, center: null, dive: null, diveAsk: false, lastDive: null, look: null, act: 0, pending: [] };
   }
   reset(1);
 
@@ -408,7 +408,7 @@ export function createStepper() {
     // camera runs on its own clock (cb, at the tempo smoothed over seconds, so an octave flip eases in too), and every
     // mark kept in beats moves with the jump, so what was half done stays half done
     // (the camera kit's cameraClock, #622 stage 3: 43's clock, lifted into the kit in stage 1; no pull, no tempo)
-    const clk = cameraClock(st.clk, b, dt); st.clk = clk; st.cb = clk.cb; st.bps = clk.bps;
+    const clk = cameraClock(st.clk, b, dt); st.clk = clk;
     const { jump, dC } = clk;
     if (jump) {
       const sh = clk.shift; st.jumps++;
@@ -465,9 +465,9 @@ export function createStepper() {
     st.sq = Math.max(-0.16, Math.min(0.16, st.sq));
 
     const S = shapeAt(st.K0, st.K1 || st.K0, q, st.sq);
-    const camS = camera(S, b, st.cb, dC, dt, cam, tNow, w);
+    const camS = camera(S, b, clk.cb, dC, dt, cam, tNow, w);
     const seek = st.prevB !== null && !(b - st.prevB >= -0.5 && b - st.prevB <= 4);
-    const drops = drips.step({ S, b, prevB: st.prevB, cb: st.cb, t: tNow, bps: st.bps ?? 2, jump, seek, knob: val('drops', 0.5), kicks: nk, skin: [st.skin0, st.skin, clamp01((b - st.skinAt) / SKIN_BEATS)] });
+    const drops = drips.step({ S, b, prevB: st.prevB, cb: clk.cb, t: tNow, bps: clk.bps ?? 2, jump, seek, knob: val('drops', 0.5), kicks: nk, skin: [st.skin0, st.skin, clamp01((b - st.skinAt) / SKIN_BEATS)] });
     st.prevB = b;
     const A = 0.055 * Math.min(2, gain);
     return {
