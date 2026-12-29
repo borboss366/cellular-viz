@@ -151,7 +151,8 @@ the next scene started without the fix. Now they live in one place.
   tall window and taking it would change its look. 46 Traveller Video
   uses neither `applyCamera` nor `orbitEye`: its eye multiplies in
   another order, so the move could not be bit for bit, and its drift
-  follows the bars, so it breaks rule 2 today. That fix is a look
+  is read from the bars, so it breaks rules 1 and 2
+  today. That fix is a look
   change and the user's to decide (#622). A new scene does not copy
   either of them.
 
