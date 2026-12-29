@@ -28,7 +28,7 @@ import {
   Color, Vector2, Vector3, Vector4, ACESFilmicToneMapping, NoToneMapping, SRGBColorSpace, NoColorSpace, PCFShadowMap, RGBADepthPacking,
   AdditiveBlending, FrontSide, DoubleSide, BackSide, RGBAFormat, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, DynamicDrawUsage, REVISION,
 } from './vendor/three.module.js';
-import { trackGL, targetComplete, makeTargets as kitTargets, floatTargets, compileGuard, FINAL_VS, HASH12, DITHER } from './host/three-kit.js';
+import { trackGL, targetComplete, makeTargets as kitTargets, floatTargets, compileGuard, FINAL_VS, HASH12, DITHER, applyCamera } from './host/three-kit.js';
 import * as M from './43-shape-shifter-three-math.mjs';
 
 export { M };
@@ -644,8 +644,7 @@ export function createScene() {
     // the camera, and the lights that go round with it
     const C = B.camera, [ex, ey, ez] = F.cam.eye;
     _f.set(...F.cam.look); _r.crossVectors(_f, _u.set(0, 1, 0)).normalize(); _u.crossVectors(_r, _f).multiplyScalar(Math.cos(F.cam.roll)).addScaledVector(_r, Math.sin(F.cam.roll));
-    C.up.copy(_u); C.position.set(ex, ey, ez); C.lookAt(ex + _f.x, ey + _f.y, ez + _f.z);
-    C.fov = F.cam.fov * (C.aspect < 1 ? Math.min(2, 1 / C.aspect) : 1); C.updateProjectionMatrix();
+    applyCamera(C, { eye: F.cam.eye, look: F.cam.look, up: [_u.x, _u.y, _u.z], fov: F.cam.fov });   // the view widened on a tall window
     const az = Math.atan2(ex - S.center[0], ez - S.center[2]);
     const aim = (l, a, el, d) => { l.position.set(S.center[0] + d * Math.cos(el) * Math.sin(az + a), S.center[1] + d * Math.sin(el), S.center[2] + d * Math.cos(el) * Math.cos(az + a)); l.target.position.set(...S.center); };
     aim(B.key, -0.75, 0.85, 4.5); aim(B.rim, Math.PI - 0.5, 0.35, 4.5); aim(B.fill, 1.35, -0.1, 4.5);

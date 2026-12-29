@@ -2,11 +2,11 @@
   "about": "experiments/scene.html?s=13-flow-lab in node against a recording stand-in WebGL2 (frozen-flow-lab.test.mjs): every recipe, a morph, the three show-set entries and the old entry's address, 600 frames each",
   "hash": "the first 16 hex digits of the sha256 of the JSON of each frame's GL calls (index 0: init, before the first frame) and of each other part; every number rounded to float32, paths relative to the repo",
   "regenerate": "FROZEN_RECORD=<short> node --test qa/runner/test/frozen-<short>.test.mjs, only when the picture changed on purpose",
-  "recordedAt": "7190a24dd6db0c8ef1da16fb1426b1290e9786d3",
+  "recordedAt": "c34d0336abe6d8ba34717bf5c2208818e001db70",
   "cases": {
     "vortex": {
       "calls": 1028408,
-      "parts": {"qaKeys":"26251cb54b23537f","strouhal":"1aa4ee56aff605a5","divergenceRMS":"3248361158d487ae","divergenceCalls":"0abb77213c0e105a","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"5ab60a1c28f1bae2","randomCallers":"4542bfdb21385ca8"},
+      "parts": {"qaKeys":"24c563e1f7674d9b","strouhal":"1aa4ee56aff605a5","divergenceRMS":"3248361158d487ae","divergenceCalls":"0abb77213c0e105a","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"5ab60a1c28f1bae2","randomCallers":"4542bfdb21385ca8"},
       "frames": [
         "7bc24ed7d9e863dd", "fb2ad729e35cd229", "a1e66dff46c36107", "8cb896cda3906177", "98eb74cad876ed5d", "7932e4630305c7b9", "4c120f6fac2179c3", "8d983db616286551",
         "f9bdc1b9496c57a2", "e7b7e1ee88ccbe7c", "b2e2bc8b43d6fd59", "09ba5f28e25b54c2", "d46f31b36e1d7b85", "66428d9ea6106ea7", "ce94341f7d1df1ac", "73149a76d8326e42",
@@ -88,7 +88,7 @@
     },
     "kh": {
       "calls": 1031965,
-      "parts": {"qaKeys":"26251cb54b23537f","strouhal":"1aa4ee56aff605a5","divergenceRMS":"2c6b8f25db7a663b","divergenceCalls":"43b8529cb480133c","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"5ab60a1c28f1bae2","randomCallers":"4542bfdb21385ca8"},
+      "parts": {"qaKeys":"24c563e1f7674d9b","strouhal":"1aa4ee56aff605a5","divergenceRMS":"2c6b8f25db7a663b","divergenceCalls":"43b8529cb480133c","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"5ab60a1c28f1bae2","randomCallers":"4542bfdb21385ca8"},
       "frames": [
         "7bc24ed7d9e863dd", "a5c06f0bb4b5b698", "2c44ced3c7f9f470", "7db434798f3a413b", "8356747e4fd8385d", "959308ea656d46f2", "c9a4d8f39545da4f", "7a4f3d7bab0df79e",
         "91ac74b61d8558f0", "e95cea16cb1e0513", "27a35d1447ebb4d8", "178ac40432fdbd55", "2421db10d9185f64", "2b0c7377f1d7ed08", "ac44219181d4d84e", "19b253291a9b8f32",
@@ -170,7 +170,7 @@
     },
     "plume": {
       "calls": 1037976,
-      "parts": {"qaKeys":"26251cb54b23537f","strouhal":"1aa4ee56aff605a5","divergenceRMS":"2c6b8f25db7a663b","divergenceCalls":"43b8529cb480133c","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"5ab60a1c28f1bae2","randomCallers":"4542bfdb21385ca8"},
+      "parts": {"qaKeys":"24c563e1f7674d9b","strouhal":"1aa4ee56aff605a5","divergenceRMS":"2c6b8f25db7a663b","divergenceCalls":"43b8529cb480133c","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"5ab60a1c28f1bae2","randomCallers":"4542bfdb21385ca8"},
       "frames": [
         "7bc24ed7d9e863dd", "04afc0ead32f1988", "df382b5caa9305ab", "dff62de140a0af64", "455a8f540058b9a0", "b90367c082484f63", "5c0fb37700ae12a4", "6fe793d83cf6a7ff",
         "baf14bbba7ff0add", "8a6f01fc11444c0d", "2eb2daa4d14c47a6", "15d289355b996c20", "e97afaf0858acc6d", "648bc3cc7c1aa282", "d84167035cbeb061", "93a9e776cc1cd632",
@@ -252,7 +252,7 @@
     },
     "ink": {
       "calls": 1020749,
-      "parts": {"qaKeys":"26251cb54b23537f","strouhal":"1aa4ee56aff605a5","divergenceRMS":"2c6b8f25db7a663b","divergenceCalls":"b35313af4e88b0ad","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"5ab60a1c28f1bae2","randomCallers":"4542bfdb21385ca8"},
+      "parts": {"qaKeys":"24c563e1f7674d9b","strouhal":"1aa4ee56aff605a5","divergenceRMS":"2c6b8f25db7a663b","divergenceCalls":"b35313af4e88b0ad","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"5ab60a1c28f1bae2","randomCallers":"4542bfdb21385ca8"},
       "frames": [
         "7bc24ed7d9e863dd", "a5c06f0bb4b5b698", "551ca291a9310e14", "47c88793a35d0ffd", "d3d3e85a24266aac", "61cdb8088036e7a5", "7bccecd4aee76c68", "9dc8b0653a97466b",
         "a113e8ff2025ee42", "5f22646a11c64d18", "85e0560a5892a997", "cc5feb5495d581d0", "8562184e58774716", "4d467e0b36b08b1a", "1b51f91056669f23", "96a52470afbb6b09",
@@ -334,7 +334,7 @@
     },
     "rocks": {
       "calls": 1028792,
-      "parts": {"qaKeys":"26251cb54b23537f","strouhal":"38e51944785e5ca9","divergenceRMS":"5e19330d5c0fdf26","divergenceCalls":"0abb77213c0e105a","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"5ab60a1c28f1bae2","randomCallers":"4542bfdb21385ca8"},
+      "parts": {"qaKeys":"24c563e1f7674d9b","strouhal":"38e51944785e5ca9","divergenceRMS":"5e19330d5c0fdf26","divergenceCalls":"0abb77213c0e105a","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"5ab60a1c28f1bae2","randomCallers":"4542bfdb21385ca8"},
       "frames": [
         "7bc24ed7d9e863dd", "7abb44da79b7b17d", "2f857c7f88a85e9f", "a566bcac3eeaccd6", "a9bdfc8d066d25d6", "70929c0dd8b47907", "47952846027447d0", "4a9af3676a37960f",
         "209deb44d6c049f9", "e58c2a6dd00bc124", "cbf7fe5e98eecc0c", "fdd2bb680ec3725a", "d6f9b24cc07ffeeb", "90dfc13b938e2529", "93ebbaccad43849f", "bce8a04bb0cb5b81",
@@ -416,7 +416,7 @@
     },
     "curl": {
       "calls": 68794,
-      "parts": {"qaKeys":"26251cb54b23537f","strouhal":"1aa4ee56aff605a5","divergenceRMS":"6ebb5db1a00bda03","divergenceCalls":"b35313af4e88b0ad","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"5ab60a1c28f1bae2","randomCallers":"4542bfdb21385ca8"},
+      "parts": {"qaKeys":"24c563e1f7674d9b","strouhal":"1aa4ee56aff605a5","divergenceRMS":"6ebb5db1a00bda03","divergenceCalls":"b35313af4e88b0ad","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"5ab60a1c28f1bae2","randomCallers":"4542bfdb21385ca8"},
       "frames": [
         "7bc24ed7d9e863dd", "04afc0ead32f1988", "27f4ae6291683e66", "59233e8ad40c698f", "e2d3e679c706544e", "3a9109f181e49859", "caf99ca33c773cb7", "c6d0eb0c84baed7e",
         "8a0606f8e630b2db", "20c6c07cb84841aa", "042bc63c84cf0b64", "58069b9e40ddf890", "bfd18d9da423598f", "53484be8fc4b0e3e", "7bc1aba5446a5591", "92022b13734d4247",
@@ -498,7 +498,7 @@
     },
     "morph ink->vortex": {
       "calls": 1029248,
-      "parts": {"qaKeys":"26251cb54b23537f","strouhal":"1aa4ee56aff605a5","divergenceRMS":"3248361158d487ae","divergenceCalls":"ecb7a7362fddf661","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"5ab60a1c28f1bae2","randomCallers":"4542bfdb21385ca8"},
+      "parts": {"qaKeys":"24c563e1f7674d9b","strouhal":"1aa4ee56aff605a5","divergenceRMS":"3248361158d487ae","divergenceCalls":"ecb7a7362fddf661","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"5ab60a1c28f1bae2","randomCallers":"4542bfdb21385ca8"},
       "frames": [
         "7bc24ed7d9e863dd", "a5c06f0bb4b5b698", "551ca291a9310e14", "47c88793a35d0ffd", "d3d3e85a24266aac", "61cdb8088036e7a5", "7bccecd4aee76c68", "9dc8b0653a97466b",
         "a113e8ff2025ee42", "5f22646a11c64d18", "85e0560a5892a997", "cc5feb5495d581d0", "8562184e58774716", "4d467e0b36b08b1a", "1b51f91056669f23", "96a52470afbb6b09",
@@ -580,7 +580,7 @@
     },
     "entry Flow Lab ink": {
       "calls": 1020653,
-      "parts": {"qaKeys":"26251cb54b23537f","strouhal":"1aa4ee56aff605a5","divergenceRMS":"2c6b8f25db7a663b","divergenceCalls":"43b8529cb480133c","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"38f6361900e37b98","randomCallers":"4542bfdb21385ca8"},
+      "parts": {"qaKeys":"24c563e1f7674d9b","strouhal":"1aa4ee56aff605a5","divergenceRMS":"2c6b8f25db7a663b","divergenceCalls":"43b8529cb480133c","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"38f6361900e37b98","randomCallers":"4542bfdb21385ca8"},
       "frames": [
         "7bc24ed7d9e863dd", "80d2939f241bd8bf", "845cefaa874b69cb", "0fa86806c8e256cc", "255ac2b056c1a37f", "35702e64bb88a481", "c24484af7e740497", "8d4ba4cef75e8d7c",
         "7905decb54f5bab7", "651878a367976e3f", "a3799fabb85814f7", "7e34fe0692bccfa9", "94a4796060e08663", "e4dd9cf9f6397e11", "a7bcfdb3c1262cd2", "c50be2a52eaa6d60",
@@ -662,7 +662,7 @@
     },
     "entry Flow Lab vortex": {
       "calls": 1028408,
-      "parts": {"qaKeys":"26251cb54b23537f","strouhal":"1aa4ee56aff605a5","divergenceRMS":"3248361158d487ae","divergenceCalls":"0abb77213c0e105a","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"5ab60a1c28f1bae2","randomCallers":"4542bfdb21385ca8"},
+      "parts": {"qaKeys":"24c563e1f7674d9b","strouhal":"1aa4ee56aff605a5","divergenceRMS":"3248361158d487ae","divergenceCalls":"0abb77213c0e105a","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"5ab60a1c28f1bae2","randomCallers":"4542bfdb21385ca8"},
       "frames": [
         "7bc24ed7d9e863dd", "14d773d8522cc46f", "777553c3d0bc3280", "4143a2c8706ffcdc", "63c6cb01b36f82c8", "c0cdd09e6cdf1351", "c509f88ef610c529", "33393cb14b29f5a5",
         "f7e791787f29c499", "7beb1f22de44882f", "997778bf10f0b439", "9a02a247ee2e0702", "9962622381e508f0", "ac1c933ffb71298c", "03f427cc14839d00", "82974543bb0e9285",
@@ -744,7 +744,7 @@
     },
     "entry Flow Lab kh": {
       "calls": 1031453,
-      "parts": {"qaKeys":"26251cb54b23537f","strouhal":"1aa4ee56aff605a5","divergenceRMS":"2c6b8f25db7a663b","divergenceCalls":"43b8529cb480133c","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"5ab60a1c28f1bae2","randomCallers":"4542bfdb21385ca8"},
+      "parts": {"qaKeys":"24c563e1f7674d9b","strouhal":"1aa4ee56aff605a5","divergenceRMS":"2c6b8f25db7a663b","divergenceCalls":"43b8529cb480133c","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"5ab60a1c28f1bae2","randomCallers":"4542bfdb21385ca8"},
       "frames": [
         "7bc24ed7d9e863dd", "80d2939f241bd8bf", "314730bb5a7f1094", "11eb7a70d75745d7", "b775741bcdcc9eef", "5e65cf36152a2801", "6fb22a13473cb2a5", "98dfe9963a32a643",
         "a47a22983aef67a3", "9e853ad3aabefb8f", "8e7c1a7d39b91810", "be004da2e264861e", "43f9431de746592c", "b487a9329dc7e57c", "b9cfe9d9024d20e9", "eeee95b65ecac792",
@@ -826,7 +826,7 @@
     },
     "old entry Flow Lab ink": {
       "calls": 1020653,
-      "parts": {"qaKeys":"26251cb54b23537f","strouhal":"1aa4ee56aff605a5","divergenceRMS":"2c6b8f25db7a663b","divergenceCalls":"43b8529cb480133c","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"38f6361900e37b98","randomCallers":"4542bfdb21385ca8"},
+      "parts": {"qaKeys":"24c563e1f7674d9b","strouhal":"1aa4ee56aff605a5","divergenceRMS":"2c6b8f25db7a663b","divergenceCalls":"43b8529cb480133c","dyeMass":"5feceb66ffc86f38","dyeMassCalls":"38f6361900e37b98","randomCallers":"4542bfdb21385ca8"},
       "frames": [
         "7bc24ed7d9e863dd", "80d2939f241bd8bf", "845cefaa874b69cb", "0fa86806c8e256cc", "255ac2b056c1a37f", "35702e64bb88a481", "c24484af7e740497", "8d4ba4cef75e8d7c",
         "7905decb54f5bab7", "651878a367976e3f", "a3799fabb85814f7", "7e34fe0692bccfa9", "94a4796060e08663", "e4dd9cf9f6397e11", "a7bcfdb3c1262cd2", "c50be2a52eaa6d60",
