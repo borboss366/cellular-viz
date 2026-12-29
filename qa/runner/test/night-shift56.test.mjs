@@ -286,8 +286,8 @@ test('56 scene: init, the list through the seam, two sections; the centre holds 
   assert.ok(doc.videos.every(v => v.paused));
 });
 
-test('56 scene: a clip that has not played flies out as its first-frame still, never a black VideoTexture; live once it showed a frame', async () => {
-  const { sc } = await start();
+test('56 scene: a clip that has not played flies out as its first-frame still, never a black VideoTexture; live once it showed a frame; each round from its start', async () => {
+  const { sc, doc } = await start();
   run(sc, 0, 1); for (let i = 0; i < 5; i++) { await tick(); run(sc, 0, 0.25); }
   run(sc, 0.5, 0.25);
   let m = sc.qa.metrics;
@@ -297,6 +297,16 @@ test('56 scene: a clip that has not played flies out as its first-frame still, n
   run(sc, hold, 2, 0.25);
   m = sc.qa.metrics;
   assert.equal(m.stage, 'hold'); assert.equal(m.centre, 'clip'); assert.equal(m.centreLive, true, 'played in the hold: its own frame');
+  // the next round of the clip (job 13): its flight in rewinds it and its hold starts on the still, never last round's end frame
+  const v = doc.videos[0];
+  run(sc, hold + 4, 12, 0.5);   // to the hold's end: the clip at its end
+  assert.ok(v.currentTime > 5, `the clip ran to its end (${v.currentTime})`);
+  const r2 = 13 * 64 + 44 + 1;   // job 13's flight in (bar 11 of its section)
+  run(sc, r2, 0.25);
+  m = sc.qa.metrics;
+  assert.equal(m.stage, 'in'); assert.equal(m.centre, 'clip'); assert.equal(m.centreLive, false); assert.equal(v.currentTime, 0, 'rewound in its flight in');
+  run(sc, 13 * 64 + 48, 0.25);
+  assert.equal(sc.qa.metrics.stage, 'hold'); assert.equal(sc.qa.metrics.centreLive, false, 'the hold\'s first frame: the still, not last round\'s end frame');
   sc.dispose();
 });
 

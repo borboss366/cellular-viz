@@ -90,7 +90,7 @@ function createPictures(doc) {
   function need(item, now) {
     let e = cache.get(item.id);
     if (!e) {
-      e = { id: item.id, item, state: 'loading', tex: null, still: null, video: null, img: null, freed: false, used: now, text: null, mats: {}, played: false };
+      e = { id: item.id, item, state: 'loading', tex: null, still: null, video: null, img: null, freed: false, used: now, text: null, mats: {}, played: false, playK: null };
       cache.set(item.id, e);
       if (item.kind === 'video') loadVideo(e, item); else loadPhoto(e, item);
     }
@@ -550,6 +550,10 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
       let live = false;
       if (it.kind === 'video' && e && e.state === 'ready' && e.video) {
         const v = e.video, dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : M.VIDEO_MAX_S, end = Math.min(M.VIDEO_MAX_S, dur);
+        // a new round of this clip (another job): what it showed last round does not count, and its flight in takes it
+        // back to the start, so the texture never shows the last round's end frame (the brief: no flashing)
+        if (e.playK !== fl.k) { e.playK = fl.k; e.played = false; }
+        if (fl.stage === 'in' && !e.played && v.currentTime > 0.05) v.currentTime = 0;
         if (fl.stage === 'hold') {
           const want = Math.min(end, fl.held * 60 / (bpm > 0 ? bpm : 120));
           videoT = want;

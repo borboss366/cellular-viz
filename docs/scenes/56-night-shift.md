@@ -40,6 +40,11 @@ orthographic side-on camera, toon shading (three tones).
 | the wall | two wires on the left, 8 cells; job j hangs in cell j mod 8; a list shorter than 8 shows each item once. Full from the first second |
 | the belts' load | the amount knob: empty trays on the photo belt, one-frame film offcuts on the video belt, between the jobs |
 
+Not in PR 1, and next: a belt goes on working the next piece while its item waits in the press (the look: "the
+other one waits in its mouth of the press with its lamp lit while its belt goes on working the next piece"). PR 1
+carries one job a belt, so while a job waits in its mouth its belt has no piece behind it for the stations; more than
+one job a belt comes with the next machines (#724, round 3).
+
 Not in PR 1, each a pull request of its own, shown to the user: the bath, the inspector, the mangle, the hamster, the
 scissors, the test lamp, the foreman (34's octopus).
 
@@ -70,7 +75,8 @@ No buttons yet. The brief's `approve`, `reject`, `qr` and `next` come with steps
   standing through the joiner's stop, the line clear of the press, the press's
   order, the 4-bar hold, the centre's size and room, the wall, the slicer and the joiner through the station seam, the
   scene on 47's GL stand-in (the list through the seam, the centre in order, one video at most, a failed list, dispose
-  frees everything), the conventions.
+  frees everything; a clip that has not played shows its first-frame still, never a black texture, and each round of
+  it starts from its start; `beat.g` is the knob's gain, 0..3, while the scene's terms cap at 2), the conventions.
 - `qa/experiments/724.json`: the gates at the defaults, the hold of the colour card, the bright, tall and wide cards
   and the clip (each run's `firstHeld`), the slicer's cut (from bar 10) and the joiner's stop (from bar 18), a missing list, the knob ends (reported), and the test-set opt-in.
 - Clips, on the made test pictures only: branch `mac/factory-nightshift-clips`, `clips/724/`.
