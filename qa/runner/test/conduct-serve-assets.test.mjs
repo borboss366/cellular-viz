@@ -169,7 +169,8 @@ test('conduct-serve assets: ?cake=glb draws the file on the stage server and fro
       try {
         let model = null;
         for (let i = 0; i < 300; i++) {
-          model = await page.evaluate(`(window.__qa && window.__qa.cake && window.__qa.cake.model) || null`).catch(() => null);
+          // a page not ready yet reads null; a Chrome past its limit (or gone) fails the test at once, with this file's name
+          model = await page.evaluate(`(window.__qa && window.__qa.cake && window.__qa.cake.model) || null`).catch(e => { if (chrome.failed) throw chrome.failed; return null; });
           if (model && (model.state === 'ready' || model.state === 'stand-in')) break;
           await sleep(100);
         }

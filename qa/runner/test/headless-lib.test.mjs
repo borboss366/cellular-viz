@@ -25,6 +25,10 @@ const srv = http.createServer((q, s) => {
   else { s.statusCode = 404; s.end(); }
 });
 srv.on('upgrade', (q, sock) => {
+  sock.on('error', () => {});
+  // refuse: the upgrade is answered 403; stall: it is never answered (review #715)
+  if (process.env.STUB_MODE === 'refuse') { sock.end('HTTP/1.1 403 Forbidden\\r\\n\\r\\n'); return; }
+  if (process.env.STUB_MODE === 'stall') return;
   const k = crypto.createHash('sha1').update(q.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
   sock.write('HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: ' + k + '\\r\\n\\r\\n');
   sock.on('error', () => {});
@@ -70,14 +74,15 @@ test('past limitMs: the Chrome is killed, its profile removed, and the pending c
   const s = stubChrome('silent');
   let C = null;
   try {
+    const t0 = Date.now();   // the limit runs from the spawn
     C = await launchChrome({ path: s.bin, prefix: 'lib-test-', name: FILE, limitMs: 1500 });
     const { pid, argv } = s.stub(), prof = argv.find(a => a.startsWith('--user-data-dir=')).slice('--user-data-dir='.length);
-    const t0 = Date.now();
     await assert.rejects(C.send('Runtime.evaluate', { expression: 'new Promise(() => {})', awaitPromise: true }), new RegExp(`^Error: ${FILE}: time limit of 2 s reached, Chrome killed$`));
     assert.ok(Date.now() - t0 >= 1400 && Date.now() - t0 < 5000, `failed after ${Date.now() - t0} ms`);
     assert.ok(await gone(pid), 'the Chrome is gone');
     assert.ok(!fs.existsSync(prof), 'its temp profile is gone');
     await assert.rejects(C.send('Browser.getVersion'), /time limit of 2 s reached/);
+    assert.match(C.failed?.message || '', /time limit of 2 s reached/, 'failed: the reason, for a caller that polls');
   } finally { if (C) await C.close(); fs.rmSync(s.dir, { recursive: true, force: true }); }
 });
 
@@ -93,4 +98,18 @@ test('a Chrome closed in time: the limit never fires (its timer is cleared, and 
     assert.deepEqual(said.filter(l => /time limit/.test(l)), []);
     assert.ok(await gone(pid), 'the Chrome is gone');
   } finally { console.error = err; if (C) await C.close(); fs.rmSync(s.dir, { recursive: true, force: true }); }
+});
+
+test('a socket that will not open: the launch fails and its Chrome is killed (refused, and never answered past limitMs)', { timeout: 20000 }, async () => {
+  for (const [mode, limitMs, want] of [['refuse', null, /the DevTools socket did not open/], ['stall', 1500, /time limit of 2 s reached, Chrome killed/]]) {
+    const s = stubChrome(mode);
+    try {
+      const t0 = Date.now();
+      await assert.rejects(launchChrome({ path: s.bin, prefix: 'lib-test-', name: FILE, limitMs }), new RegExp(`^Error: ${FILE}: ${want.source}`), mode);
+      assert.ok(Date.now() - t0 < 8000, `${mode}: failed in ${Date.now() - t0} ms`);
+      const { pid, argv } = s.stub(), prof = argv.find(a => a.startsWith('--user-data-dir=')).slice('--user-data-dir='.length);
+      assert.ok(await gone(pid), `${mode}: the Chrome is gone`);
+      assert.ok(!fs.existsSync(prof), `${mode}: its temp profile is gone`);
+    } finally { fs.rmSync(s.dir, { recursive: true, force: true }); }
+  }
 });

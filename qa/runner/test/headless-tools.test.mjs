@@ -83,34 +83,69 @@ test('headless Chrome tools: the scene-check patterns find what they should', ()
 // node:test's timeout ends the test but leaves the Chrome and the child, and with them the run. So every test file
 // that starts one through the lib gives it a limit (launchChrome's limitMs: past it the Chrome is killed and the
 // test fails with the name given), and every test that spawns one of the tools found above does it through
-// spawnLimited (qa/runner/test/child-limit.mjs), never a bare spawn.
+// spawnLimited (tools/child-limit.mjs, labelled with the file's name; it refuses a limit that is not a number of ms
+// above 0), or a sync spawn with its own timeout:, never a bare spawn.
+// The tools a piece of code names: by its path in one string ('tools/x.mjs'), or its folder and file as two
+// ('tools', 'x.mjs'), or through a const that holds either (const TOOL = path.join(ROOT, 'tools', 'x.mjs')).
+function toolsNamed(text, toolPaths, held = {}) {
+  const direct = toolPaths.filter(t => text.includes(`'${t}'`) || (text.includes(`'${path.basename(t)}'`) && text.includes(`'${path.dirname(t).split('/').pop()}'`)));
+  const via = Object.entries(held).filter(([v]) => new RegExp(`\\b${v}\\b`).test(text)).flatMap(([, ts]) => ts);
+  return [...new Set([...direct, ...via])];
+}
+export function unlimitedSpawns(f, code, toolPaths) {
+  const problems = [], held = {}, strings = {};
+  for (const m of code.matchAll(/\b(?:const|let)\s+(\w+)\s*=\s*([^;\n]+)/g)) { const ts = toolsNamed(m[2], toolPaths); if (ts.length) held[m[1]] = ts; }
+  for (const m of code.matchAll(/\b(\w+)\s*=\s*'([^'\n]*)'/g)) strings[m[1]] = m[2];
+  for (const m of code.matchAll(/\b(spawn|spawnSync|execFile|execFileSync)\(/g)) {
+    const line = code.slice(m.index, code.indexOf('\n', m.index) < 0 ? undefined : code.indexOf('\n', m.index));
+    const named = toolsNamed(line, toolPaths, held);
+    if (!named.length) continue;
+    // the call: the 600 characters after it, as far as the next call
+    const call = code.slice(m.index, m.index + 600).split(/\b(?:spawn|spawnSync|execFile|execFileSync)\(/)[1];
+    const sync = m[1].endsWith('Sync');
+    if (!(sync && /\btimeout:/.test(call))) problems.push(`${f}: ${m[1]} of ${named.join(', ')} with no time limit; ${sync ? 'give it a timeout' : 'use spawnLimited (tools/child-limit.mjs)'}`);
+  }
+  // the label of a spawnLimited that starts one of the tools (child-limit.test.mjs gives a bad one on purpose)
+  for (const m of code.matchAll(/\bspawnLimited\(\s*(?:'([^']*)'|(\w+))/g)) {
+    if (!toolsNamed(code.slice(m.index, code.indexOf('\n', m.index) < 0 ? undefined : code.indexOf('\n', m.index)), toolPaths, held).length) continue;
+    const label = m[1] ?? strings[m[2]];
+    if (label !== path.basename(f)) problems.push(`${f}: spawnLimited's label is the file's name, ${path.basename(f)} (got ${label ?? m[2]})`);
+  }
+  return problems;
+}
+
 test('tests that start a headless Chrome, or a tool that does: each under a time limit (#707)', () => {
   const tests = files('qa/runner/test').filter(f => f.endsWith('.test.mjs')).map(f => ({ f, s: fs.readFileSync(path.join(ROOT, f), 'utf8') }));
   const toolPaths = tools.map(t => t.f).filter(f => f !== 'tools/headless-lib.mjs');
-  let viaLibTests = 0, spawning = 0;
+  let viaLibTests = 0, spawning = 0, held = 0;
   for (const { f, s } of tests) {
     const code = codeOf(s);
-    const calls = [...code.matchAll(/\blaunchChrome\(\{([^}]*)\}\)/g)];
-    // the lib's own test starts stand-ins, some without a limit on purpose (the socket that goes is what fails them)
-    if (f === 'qa/runner/test/headless-lib.test.mjs') continue;
-    if (viaLib(s, f)) {
-      viaLibTests++;
-      assert.ok(calls.length && calls.every(m => /\blimitMs:/.test(m[1])), `${f}: launchChrome({ ..., limitMs }) on every call`);
-      const name = path.basename(f);
-      assert.ok(calls.every(m => m[1].includes(`name: '${name}'`)), `${f}: launchChrome's name is the file's, ${name}`);
-    }
-    // a spawn whose first line names one of those tools: an async one only through spawnLimited, a sync one
-    // (spawnSync, execFileSync) with its own timeout: in the call (the 600 characters after it, as far as the next call)
-    for (const m of code.matchAll(/\b(spawn|spawnSync|execFile|execFileSync)\(/g)) {
-      const line = code.slice(m.index, code.indexOf('\n', m.index));
-      const named = toolPaths.filter(t => line.includes(`'${t}'`) || line.includes(`'${path.basename(t)}'`) && line.includes(`'${path.dirname(t).split('/').pop()}'`));
-      if (!named.length) continue;
-      const call = code.slice(m.index, m.index + 600).split(/\b(?:spawn|spawnSync|execFile|execFileSync)\(/)[1];
-      const sync = m[1].endsWith('Sync');
-      assert.ok(sync && /\btimeout:/.test(call), `${f}: ${m[1]} of ${named.join(', ')} with no time limit; ${sync ? 'give it a timeout' : 'use spawnLimited (qa/runner/test/child-limit.mjs)'}`);
-    }
+    assert.deepEqual(unlimitedSpawns(f, code, toolPaths), []);
     if (/\bspawnLimited\(/.test(code)) spawning++;
+    if (/\bTOOL\b/.test(code) && toolsNamed(code, toolPaths).length) held++;
+    // the lib's own test starts stand-ins, some without a limit on purpose (the socket that goes is what fails them)
+    if (f === 'qa/runner/test/headless-lib.test.mjs' || !viaLib(s, f)) continue;
+    viaLibTests++;
+    const calls = [...code.matchAll(/\blaunchChrome\(\{([^}]*)\}\)/g)];
+    assert.ok(calls.length && calls.every(m => /\blimitMs:/.test(m[1])), `${f}: launchChrome({ ..., limitMs }) on every call`);
+    assert.ok(calls.every(m => m[1].includes(`name: '${path.basename(f)}'`)), `${f}: launchChrome's name is the file's, ${path.basename(f)}`);
   }
   assert.ok(viaLibTests >= 8, `the lib's tests were found (${viaLibTests})`);
   assert.ok(spawning >= 2, `scene-strip and shared-clock-loop spawn theirs under a limit (${spawning})`);
+  assert.ok(held >= 1, 'a tool held in a const (flow-lab-shed.test) is seen');
+});
+
+// on samples, so each way of naming a tool is known to be caught (review #715: a path held in a const was missed)
+test('the time-limit check: a tool named in one string, in two, or through a const; sync with a timeout; the label', () => {
+  const T = ['tools/x-tool.mjs'], F = 'qa/runner/test/s.test.mjs';
+  const bad = c => unlimitedSpawns(F, c, T);
+  assert.equal(bad("spawn(process.execPath, [path.join(ROOT, 'tools/x-tool.mjs')]);").length, 1, 'one string');
+  assert.equal(bad("spawn(process.execPath, [path.join(ROOT, 'tools', 'x-tool.mjs')]);").length, 1, 'two strings');
+  assert.equal(bad("const TOOL = path.join(ROOT, 'tools', 'x-tool.mjs');\nconst run = a => spawn(process.execPath, [TOOL, ...a]);").length, 1, 'through a const');
+  assert.equal(bad("const TOOL = path.join(ROOT, 'tools', 'x-tool.mjs');\nconst r = spawnSync(process.execPath, [TOOL], { encoding: 'utf8' });").length, 1, 'sync, no timeout');
+  assert.deepEqual(bad("const TOOL = path.join(ROOT, 'tools', 'x-tool.mjs');\nconst r = spawnSync(process.execPath, [TOOL], { encoding: 'utf8', timeout: 20000 });"), [], 'sync with a timeout');
+  assert.deepEqual(bad("spawn(process.execPath, [path.join(ROOT, 'tools/other.mjs')]);"), [], 'another tool');
+  assert.deepEqual(bad("const FILE = 's.test.mjs';\nspawnLimited(FILE, process.execPath, [path.join(ROOT, 'tools/x-tool.mjs')], {}, 30000);"), [], 'spawnLimited, labelled');
+  assert.match(bad("spawnLimited('other.test.mjs', process.execPath, [path.join(ROOT, 'tools/x-tool.mjs')], {}, 30000);")[0], /label is the file's name, s\.test\.mjs/);
+  assert.deepEqual(bad("spawnLimited('', process.execPath, [kid], {}, 5000);"), [], 'not a tool: not checked here');
 });

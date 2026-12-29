@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnLimited } from './child-limit.mjs';
+import { spawnLimited } from '../../../tools/child-limit.mjs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, rangesOf, stripPlan, framesTo, missed, notOnStrip, shiftPage, barsToShift, readyCheck } from '../../../tools/scene-strip-frames.mjs';
 import { createRequire } from 'node:module';
