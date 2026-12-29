@@ -20,7 +20,10 @@
 //     buttons. The recipe buttons, the sliders, Save, the saved looks and Copy setup are gone as UI: every slider's value
 //     is still an address option (?curl=, ?dissipation=, ?viscosity=, ?pressureIters=, ?splatRadius=, ?wind=,
 //     ?noiseScale=, ?morphBars= ...), and the knobs (?curlKnob, ?fadeKnob, ?windKnob) work as before. Drag to stir is
-//     the page's own pointer listener on the stage, as before.
+//     the gesture 'stir' since stage 7 (#526, 13-flow-lab-stir.mjs): GESTURES and gesture(name, ev), through the host's
+//     inbox (host/gestures.js) from the monitor's mouse; the page's own pointer listener on the stage feeds the same
+//     inbox (window.__gestures), so a drag on the page and one in the monitor are one path. ?stirDemo=1: a scripted
+//     stroke through that inbox (the box's runs, the clips).
 //   - The controls (stage 6, the user's rulings of 22 Dec): CONTROLS below, what each does per recipe in
 //     13-flow-lab-controls.mjs. A range's value comes from clock.knob(n), n its ?<name>Knob: under the set's ?map the
 //     host's held value at the range's place (host/values.js, beat = 1, up to 12), on an old line (no ?map: curlKnob,
@@ -40,6 +43,7 @@ import * as RECIPES from './13-flow-lab-recipes.mjs';
 import * as ENGINE from './13-flow-lab-engine.mjs';
 import * as MUSIC from './13-flow-lab-music.mjs';
 import * as CTL from './13-flow-lab-controls.mjs';
+import * as STIR from './13-flow-lab-stir.mjs';
 
 const { BASE, PRESETS, RANGES, RAND, clone, toHex } = RECIPES;
 // the recipe's choices: the three show-set recipes first (the brief), then the others as the engine has them
@@ -72,6 +76,7 @@ export function createScene() {
                wake: [], massRef: null, massLog: [], sourcesOn: true, lastMass: 0, steps: 0, idleBeat: -1, nudgeWake: true, tuneFrames: 0, iters: 40 };
   let frames = 0, fps = 0, lastFpsTime = 0, lastHud = 0, lastNow = 0, curBars = 0, lastMassCheck = 0, hudText = 'loading…';
   let disposed = false, win = null;
+  let stirIn = STIR.createStir(), demo = null;   // the stir gesture's strokes; ?stirDemo=1's stroke now ({ id, x, y })
   const listening = new AbortController();
   // errors are loud: the panic path (calm, with the page's reason) and a throw the host's error path takes (__qa.errors,
   // the HUD), not a black frame
@@ -92,6 +97,7 @@ export function createScene() {
     if (pick && PRESETS[pick]) st.cur = clone(PRESETS[pick]);
     for (const k of Object.keys(BASE)) { const v = parseFloat(q(k)); if (Number.isFinite(v)) st.cur.params[k] = v; }
     for (const k of ['bpm', 'res', 'morphBars', 'Uref', 'fNat', 'dtSim', 'maxSteps', 'omega', 'lock']) { const v = parseFloat(q(k)); if (Number.isFinite(v)) settings[k] = v; }
+    settings.stirDemo = q('stirDemo') === '1';
     settings.probe = q('probe') === '1'; settings.conserve = q('conserve') !== '0'; settings.muted = q('muted') === '1'; settings.adaptive = q('adaptive') !== '0';
   }
   const qNum = (q, k, lo, hi) => { const v = parseFloat(q(k)); return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : null; };
@@ -261,23 +267,47 @@ export function createScene() {
     const c = eff.palette[Math.floor(rnd() * eff.palette.length)];
     splat(F.dye, x, y, c.map(v => v * 2.2), rr * 2.5);
   }
-  // drag to stir: velocity and dye along the stroke (the page's own listener on the stage)
+  // the stir gesture (stage 7, 13-flow-lab-stir.mjs): the strokes' drops and pushes, once a frame before the steps. A
+  // push is the page's old drag move (velocity along it, dye laid on it, the same sizes); a start drops dye there.
+  // The dye's colour turns through the palette by the frame's time (the page's 700 ms), not the wall clock.
+  function stirOps(eff, now) {
+    const ops = stirIn.take();
+    if (!ops.length) return;
+    const c = eff.palette[Math.floor(now / 700) % eff.palette.length], r = eff.params.splatRadius;
+    for (const o of ops) {
+      const x = o.x, y = 1 - o.y;
+      if (o.kind === 'drop') { splat(F.dye, x, y, c.map(v => v * STIR_DROP.GAIN), r * STIR_DROP.R); continue; }
+      splat(F.vel, x, y, [o.dx * F.simW * 40, -o.dy * F.simH * 40, 0], r * 0.001);
+      splat(F.dye, x, y, c.map(v => v * 0.8), r * 0.0012);
+    }
+  }
+  function gesture(name, ev) {
+    if (disposed || name !== 'stir' || !ev) return false;
+    return stirIn.event(ev);
+  }
+  // ?stirDemo=1: one stroke on the beats (STIR.demoPoint), sent through the host's inbox like the monitor's mouse
+  function demoStir(bars) {
+    const inbox = win && win.__gestures;
+    if (!settings.stirDemo || !inbox || typeof inbox.event !== 'function') return;
+    const p = STIR.demoPoint(bars);
+    if (demo && (!p || p.id !== demo.id)) { inbox.event({ phase: 'end', id: demo.id, x: demo.x, y: demo.y }); demo = null; }
+    if (p) { inbox.event({ phase: demo ? 'move' : 'start', id: p.id, x: p.x, y: p.y }); demo = p; }
+  }
+  // drag to stir on the page: its own pointer listener on the stage, into the host's inbox (the same path as the
+  // monitor's mouse: one move a frame, every start its end). Coordinates 0..1 across #wrap, (0, 0) top left
   function stir(wrap) {
     if (!wrap || typeof wrap.addEventListener !== 'function') return;
     if (wrap.style) wrap.style.touchAction = 'none';
     const listen = (ev, f) => wrap.addEventListener(ev, f, { signal: listening.signal });
-    let drag = null;
-    listen('pointerdown', e => { drag = { x: e.offsetX, y: e.offsetY }; if (wrap.setPointerCapture) wrap.setPointerCapture(e.pointerId); });
-    listen('pointerup', () => { drag = null; });
-    listen('pointermove', e => {
-      if (!drag || !F || !F.simW) return;
-      const w = wrap.clientWidth, h = wrap.clientHeight, dx = e.offsetX - drag.x, dy = e.offsetY - drag.y;
-      const x = e.offsetX / w, y = 1 - e.offsetY / h, eff = controlled(effective(curBars));
-      splat(F.vel, x, y, [dx / w * F.simW * 40, -dy / h * F.simH * 40, 0], eff.params.splatRadius * 0.001);
-      const c = eff.palette[Math.floor(now0() / 700) % eff.palette.length];
-      splat(F.dye, x, y, c.map(v => v * 0.8), eff.params.splatRadius * 0.0012);
-      drag = { x: e.offsetX, y: e.offsetY };
-    });
+    const send = (phase, e) => {
+      const inbox = win && win.__gestures, w = wrap.clientWidth, h = wrap.clientHeight;
+      if (!inbox || typeof inbox.event !== 'function' || !(w > 0) || !(h > 0)) return false;
+      return inbox.event({ phase, id: `page${e.pointerId === undefined ? '' : e.pointerId}`, x: e.offsetX / w, y: e.offsetY / h });
+    };
+    let held = null;
+    listen('pointerdown', e => { if (send('start', e)) { held = e.pointerId; if (wrap.setPointerCapture) wrap.setPointerCapture(e.pointerId); } });
+    listen('pointermove', e => { if (held !== null && e.pointerId === held) send('move', e); });
+    for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) listen(k, e => { if (held !== null && e.pointerId === held) { send('end', e); held = null; } });
   }
 
   // ---------- the frame (the page's draw) ----------
@@ -301,6 +331,7 @@ export function createScene() {
     // (audio.due(lanes): the host's loop calls it each frame, before this, and logs the hits in __qa.beatLog)
     const beats = Math.max(0, metronome.playing && L.beats >= 0 ? L.beats : (now - clockStart) / 1000 * settings.bpm / 60);
     curBars = beats / settings.bpb; st.beats = beats;
+    demoStir(curBars);
     const eff = effective(curBars);
     // the controls (stage 6, 13-flow-lab-controls.mjs) onto this frame's params and palette (copies), and the music's
     // factors; untouched, every value is null and nothing changes. Then the gain's terms (energy on the pushes), the
@@ -339,6 +370,7 @@ export function createScene() {
       for (const ob of st.cur.obstacles) splat(F.vel, ob.x + 1.5 * ob.r * F.simH / F.simW, ob.y + 0.3 * ob.r, [0, 60, 0], ob.r * ob.r * 0.5);
     }
     for (; st.splatQ > 0; st.splatQ--) buttonSplat(eff);   // the splat button's presses since the last frame
+    stirOps(eff, now);   // the stir gesture's drops and pushes since the last frame
     // the sim clock runs at simRate(): this frame owes it dt x simRate(), paid in steps sized to the frame
     // (13-flow-lab-set.mjs stepPlan; whole fixed steps froze or doubled frames away from 120 BPM, #523): one step a
     // frame at 60 Hz, dtSim exactly at 120 BPM. At most maxSteps a frame, the rest dropped rather than caught up later
@@ -394,6 +426,7 @@ export function createScene() {
     if (disposed) return glT ? glT.counts() : null;
     disposed = true;
     listening.abort();
+    stirIn.clear(); demo = null;   // the host ended every held stroke before this; nothing is owed to a freed fluid
     try { if (metronome && metronome.playing) metronome.stop(); } catch (e) {}
     try { if (audio) audio.stop(); } catch (e) {}
     if (!glT) return null;
@@ -439,12 +472,14 @@ export function createScene() {
         // the controls (stage 6): this frame's values and factors, a stand-in value, the buttons as pressed
         get values() { return { ...SS.values }; }, get factors() { return { ...st.C }; }, get palShift() { return st.palShift; },
         fakeControl: (name, v) => { SS.fakeKnobs[name] = v === null || v === undefined || !Number.isFinite(+v) ? null : Math.max(0, Math.min(1, +v)); return SS.fakeKnobs[name]; },
+        // the stir gesture (stage 7): its strokes held, drops, pushes, ends and dropped events
+        get stir() { return { ...stirIn.view, demo: !!settings.stirDemo }; },
       },
     };
   }
 
   return {
-    init, resize, frame, dispose, configure, qaRows, stir, settings, signal: listening.signal,
+    init, resize, frame, dispose, configure, qaRows, stir, gesture, settings, signal: listening.signal,
     // the host's triggers: 1 morph -> next, 2 🎲 (the page's two buttons); stage 6: 3 splat, 4 clear, 5 palette
     press(i) {
       if (i === 1) { morphNext(); return true; } if (i === 2) { randomise(); return true; }
@@ -460,7 +495,12 @@ export function createScene() {
   };
 }
 
+// a start's drop of dye: 1.5 x the radius of the dye a push lays, at the same level (own: a drop that reads as the
+// stroke's beginning and no brighter than its line)
+const STIR_DROP = { GAIN: 0.8, R: 0.0018 };
 export const MACROS = [];
+// the gesture (the controls brief's stage 4; host/gestures.js reads it): data, readable without running the scene
+export const GESTURES = [{ name: 'stir', label: 'stir' }];
 const tap = { mode: 'tap', timing: 'now', repeats: 'restart', attackMs: 0, decayMs: 0 };
 export const TRIGGERS = [
   { slot: 'trigger1', name: 'morph', label: 'morph → next', key: 'Z', ...tap },

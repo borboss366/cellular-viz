@@ -400,7 +400,7 @@ test('flowlab13 page: ten loads in a slot, each disposed on pagehide: no GL obje
     const h = P.frames(60);
     assert.ok(h.length === 60 && P.qa.steps > 0, `${preset}: running`);
     // the scene's own listeners (drag to stir, on the stage) and its pagehide; the host's (its buttons, keys, pagehide)
-    assert.ok(P.G.live.size > 10 && P.wrapListeners() === 3 && P.D.listeners.size > 5 && P.raf === 1 && P.winListeners === 3);
+    assert.ok(P.G.live.size > 10 && P.wrapListeners() === 5 && P.D.listeners.size > 5 && P.raf === 1 && P.winListeners === 3);
     P.pagehide();
     assert.equal(P.G.live.size, 0, `${preset} #${i + 1}: left after dispose: ${[...P.G.live].map(o => o.kind).join(', ')}`);
     assert.equal(P.wrapListeners(), 0, 'the scene\'s listeners removed'); assert.equal(P.clock.stopCalls, 1); assert.equal(P.audio.stopped, 1);
@@ -661,4 +661,80 @@ test('flowlab13 stepPlan: one step of the frame\'s owed time, the fixed step to 
   { const k = 1 + SET.STEPS.SLACK + 0.01, p = P(0, k * D, D, 2, 2, true); assert.equal(p.n, 2); assert.ok(Math.abs(p.h - k * D / 2) < 1e-15); assert.equal(p.acc, 0); }
   // within the slack at maxSteps: carried, not dropped; past it: dropped as before
   { const p = P(0, 2 * 2 * D * (1 + SET.STEPS.SLACK / 2), D, 1, 2, true); assert.equal(p.n, 2); assert.equal(p.h, 2 * D); assert.ok(p.acc > 0); assert.equal(p.dropped, 0); }
+});
+
+// stage 7 (#526, with the controls brief's stage 4, #514): the stir gesture on the real scene through the host's inbox.
+// A start drops dye at the point (one dye splat there, y up in the fluid); moves push the flow along the drag, one push
+// a frame however many moves came; the end stops it; a scene switched away mid-drag has its stroke ended by the host,
+// with nothing drawn after. The page's own pointer listener goes into the same inbox.
+const splatsAt = (log, x, y) => log.filter(c => c[0] === 'uniform2f' && Math.abs(c[2] - x) < 1e-9 && Math.abs(c[3] - y) < 1e-9).length;
+const pushes = log => log.filter(c => c[0] === 'uniform3fv' && Array.isArray(c[2]) && c[2].length === 3 && c[2][2] === 0 && (c[2][0] !== 0 || c[2][1] !== 0));
+test('flowlab13 stir: start drops dye, moves push along the drag (one a frame), end stops it', async () => {
+  const P = await load({ search: '?recipe=ink&clock=shared&capture=1', playing: true, poisonRandom: true });
+  P.frames(5);
+  const g = P.win.__gestures, view = () => P.qa.flow.stir;
+  assert.deepEqual(g.names, ['stir']); assert.equal(g.label, 'stir');
+  let log = P.G.startLog();
+  assert.equal(g.event({ phase: 'start', id: 'm', x: 0.25, y: 0.25 }), true);
+  P.frames(1);
+  assert.equal(splatsAt(log, 0.25, 0.75), 1, 'one dye drop at the start point, y up in the fluid');
+  assert.deepEqual({ ...view() }, { active: 1, drops: 1, pushes: 0, ended: 0, dropped: 0, demo: false });
+  // three moves in one frame: one push, to the latest point, along the drag (right and up on the picture)
+  log = P.G.startLog();
+  for (const x of [0.3, 0.35, 0.4]) g.event({ phase: 'move', id: 'm', x, y: 0.2 });
+  P.frames(1);
+  assert.equal(view().pushes, 1, 'one push a frame');
+  assert.equal(splatsAt(log, 0.4, 0.8), 2, 'the push and the dye laid with it, at the latest point');
+  const v = pushes(log).map(c => c[2]).filter(a => a[0] > 0);
+  assert.ok(v.length >= 1 && v.some(a => a[0] > 0 && a[1] > 0), `pushed right and up: ${JSON.stringify(v)}`);
+  P.frames(3); assert.equal(view().pushes, 1, 'no move, no push');
+  // the end: the last bit pushed, then nothing
+  g.event({ phase: 'end', id: 'm', x: 0.5, y: 0.2 });
+  P.frames(1);
+  assert.deepEqual({ ...view() }, { active: 0, drops: 1, pushes: 2, ended: 1, dropped: 0, demo: false });
+  log = P.G.startLog(); P.frames(5);
+  assert.equal(splatsAt(log, 0.5, 0.8), 0, 'nothing after the end');
+  assert.equal(g.event({ phase: 'move', id: 'm', x: 0.6, y: 0.2 }), false, 'a move after the end is dropped by the inbox');
+  assert.equal(P.qa.errors.length, 0, P.qa.errors.join('; '));
+  // the page's own pointer listener on the stage: the same inbox (0..1 across #wrap, 960x540 in the stand-in)
+  const wrap = P.D.el('wrap'), fire = (ev, e) => { for (const L of [...P.D.listeners]) if (L.e === wrap && L.ev === ev) L.f(e); };
+  const started = P.host.gestures.view.started;
+  fire('pointerdown', { pointerId: 1, offsetX: 480, offsetY: 135 }); fire('pointermove', { pointerId: 1, offsetX: 576, offsetY: 135 });
+  log = P.G.startLog(); P.frames(1);
+  assert.equal(P.host.gestures.view.started, started + 1, 'the page\'s drag went through the host\'s inbox');
+  assert.equal(splatsAt(log, 0.5, 0.75), 1, 'its drop at the pointer'); assert.equal(splatsAt(log, 0.6, 0.75), 2, 'its push');
+  fire('pointerup', { pointerId: 1, offsetX: 576, offsetY: 135 }); P.frames(1);
+  assert.equal(view().active, 0); assert.equal(P.host.gestures.view.active, 0);
+  P.pagehide(); P.host.dispose();
+});
+
+test('flowlab13 stir: a scene switched away mid-drag gets its end, and nothing is drawn after', async () => {
+  for (const away of ['pagehide', 'dispose']) {
+    const P = await load({ search: '?recipe=vortex&clock=shared&capture=1', playing: true });
+    P.frames(3);
+    const g = P.win.__gestures;
+    g.event({ phase: 'start', id: 7, x: 0.5, y: 0.5 }); P.frames(1); g.event({ phase: 'move', id: 7, x: 0.6, y: 0.5 }); P.frames(1);
+    assert.equal(P.host.gestures.view.active, 1); assert.equal(P.qa.flow.stir.active, 1);
+    g.event({ phase: 'move', id: 7, x: 0.7, y: 0.5 });   // a move still in the inbox when the scene goes
+    const draws = P.G.calls.drawArrays;
+    if (away === 'pagehide') P.pagehide(); else P.host.dispose();
+    assert.equal(P.host.gestures.view.ended, 1, `${away}: the host ended the stroke`); assert.equal(P.host.gestures.view.active, 0);
+    assert.equal(P.qa.flow.stir.active, 0, `${away}: the scene holds no stroke`);
+    P.frames(3); assert.equal(P.G.calls.drawArrays, draws, `${away}: nothing drawn after`);
+    assert.equal(P.G.live.size, 0, `${away}: every GL object freed`);
+    assert.equal(P.qa.errors.length, 0, P.qa.errors.join('; '));
+    P.host.dispose();
+  }
+});
+
+test('flowlab13 stir: ?stirDemo=1 strokes through the host\'s inbox on the beats (from bar 1, one bar on, one off)', async () => {
+  const P = await load({ search: '?recipe=kh&clock=shared&capture=1&stirDemo=1', playing: true });
+  P.frames(110);   // before bar 1 (120 bpm: 2 s a bar, bar 1 from 2 s on the clock, frame 120)
+  assert.equal(P.host.gestures.view.started, 0);
+  P.frames(150);   // bar 1 (120 frames) and into bar 2, the rest
+  const v = P.qa.flow.stir, h = P.host.gestures.view;
+  assert.equal(h.started, 1); assert.equal(h.ended, 1); assert.equal(v.drops, 1); assert.equal(v.ended, 1); assert.equal(v.demo, true);
+  assert.ok(v.pushes >= 110 && v.pushes <= 120, `a push a frame through the bar: ${v.pushes}`);
+  assert.equal(P.qa.errors.length, 0, P.qa.errors.join('; '));
+  P.pagehide(); P.host.dispose();
 });
