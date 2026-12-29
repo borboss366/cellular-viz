@@ -24,6 +24,8 @@ const srv = http.createServer((q, s) => {
   if (q.url === '/json/version') s.end(JSON.stringify({ webSocketDebuggerUrl: 'ws://127.0.0.1:' + srv.address().port + '/devtools/browser/stub' }));
   else { s.statusCode = 404; s.end(); }
 });
+// stubborn: ignores SIGTERM, as a stuck Chrome may (review #715: close() must still end it)
+if (process.env.STUB_MODE === 'stubborn') process.on('SIGTERM', () => {});
 srv.on('upgrade', (q, sock) => {
   sock.on('error', () => {});
   // refuse: the upgrade is answered 403; stall: it is never answered (review #715)
@@ -112,4 +114,27 @@ test('a socket that will not open: the launch fails and its Chrome is killed (re
       assert.ok(!fs.existsSync(prof), `${mode}: its temp profile is gone`);
     } finally { fs.rmSync(s.dir, { recursive: true, force: true }); }
   }
+});
+
+test('close(): a Chrome that ignores SIGTERM gets SIGKILL, and its profile goes', { timeout: 20000 }, async () => {
+  const s = stubChrome('stubborn');
+  try {
+    const C = await launchChrome({ path: s.bin, prefix: 'lib-test-', name: FILE });
+    const { pid, argv } = s.stub(), prof = argv.find(a => a.startsWith('--user-data-dir=')).slice('--user-data-dir='.length);
+    const t0 = Date.now();
+    await C.close();
+    assert.ok(!alive(pid), `gone when close() returns (${Date.now() - t0} ms)`);
+    assert.ok(Date.now() - t0 < 5000, `close() took ${Date.now() - t0} ms`);
+    assert.ok(!fs.existsSync(prof), 'its temp profile is gone');
+  } finally { fs.rmSync(s.dir, { recursive: true, force: true }); }
+});
+
+test('limitMs given: a number of ms above 0 (or null); undefined, 0, NaN or a string throws before any Chrome starts', async () => {
+  const s = stubChrome('silent');
+  try {
+    for (const bad of [undefined, 0, -5, NaN, Infinity, '180000']) {
+      await assert.rejects(launchChrome({ path: s.bin, prefix: 'lib-test-', name: FILE, limitMs: bad }), new RegExp(`^Error: ${FILE}: limitMs must be a number of ms above 0`), String(bad));
+    }
+    assert.ok(!fs.existsSync(path.join(s.dir, 'stub.json')), 'no Chrome was started');
+  } finally { fs.rmSync(s.dir, { recursive: true, force: true }); }
 });

@@ -47,7 +47,12 @@ export async function serveExperiments({ port = 0 } = {}) {
 // and exits 1 (the exit handler closes what was spawned).
 // `limitMs` (a test passes one, #707): past it the Chrome is killed and every call to it, pending or later, fails with
 // `<name>: time limit of N s reached, Chrome killed`, so a test that would wait forever fails with its name instead.
-export async function launchChrome({ path: chromePath = DEFAULT_CHROME, prefix = 'headless-', name = 'headless', angle = process.platform === 'darwin' ? 'metal' : 'swiftshader', limitMs = null } = {}) {
+export async function launchChrome(opts = {}) {
+  const { path: chromePath = DEFAULT_CHROME, prefix = 'headless-', name = 'headless', angle = process.platform === 'darwin' ? 'metal' : 'swiftshader' } = opts;
+  // limitMs left out or null: no limit (a tool's long run). Given, it must be a number of ms above 0: a limit given as
+  // undefined, 0, NaN or a string is a typo that would switch the test's limit off without a word (review #715)
+  const limitMs = opts.limitMs ?? null;
+  if ('limitMs' in opts && !(opts.limitMs === null || (Number.isFinite(opts.limitMs) && opts.limitMs > 0))) throw new Error(`${name}: limitMs must be a number of ms above 0, or null (got ${opts.limitMs})`);
   // DevTools port 0: Chrome takes a free port and writes it in the profile's DevToolsActivePort, so the socket is always
   // this Chrome's own. A port of our choosing (it was 9300 + a random 0..499) collides when the suite starts several
   // Chromes at once: the second Chrome cannot bind it and runs on without DevTools, its tool drives the FIRST one, and
@@ -136,10 +141,15 @@ export async function launchChrome({ path: chromePath = DEFAULT_CHROME, prefix =
     };
     return { targetId, sessionId, evaluate, close: () => send('Target.closeTarget', { targetId }).catch(() => {}) };
   }
+  // SIGTERM, then SIGKILL if it is still running 2 s later: a Chrome that ignores the SIGTERM would otherwise hold the
+  // test's process open with its limit already cleared (review #715)
   async function close() {
     clearTimeout(limit); fail(`${name}: Chrome was closed`);
     sock.close(); if (running()) chrome.kill();
-    await sleep(300); fs.rmSync(prof, { recursive: true, force: true });
+    for (let i = 0; i < 20 && running(); i++) await sleep(100);
+    if (running()) try { chrome.kill('SIGKILL'); } catch { /* gone */ }
+    for (let i = 0; i < 10 && running(); i++) await sleep(100);
+    await sleep(100); fs.rmSync(prof, { recursive: true, force: true });
   }
   return { send, on: f => listeners.push(f), openPage, close, prof, get failed() { return dead; } };
 }

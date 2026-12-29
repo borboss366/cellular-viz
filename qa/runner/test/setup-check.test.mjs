@@ -11,6 +11,8 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url)), REPO = path.join(here, '..', '..', '..');
+// every run of the script has a timeout: it names headless Chrome (it looks for one; it starts none), and a test that
+// spawns such a tool waits under a limit (#707, qa/runner/test/headless-tools.test.mjs)
 const EXP = path.join(REPO, 'experiments'), SCRIPT = path.join(REPO, 'tools', 'mac-check.sh');
 const S = await import('../../../experiments/setup-check.mjs');
 
@@ -183,14 +185,14 @@ function fakeMac({ pin = '{"pinned":true,"name":"party-dec","set":"show","commit
 }
 
 test('mac-check.sh: sh -n passes; with a fake Mac --json parses, every row has a status, and a FAIL makes exit code 1', () => {
-  const n = spawnSync('sh', ['-n', SCRIPT], { encoding: 'utf8' });
+  const n = spawnSync('sh', ['-n', SCRIPT], { encoding: 'utf8', timeout: 60e3 });
   assert.equal(n.status, 0, `sh -n: ${n.stderr}`);
   const src = fs.readFileSync(SCRIPT, 'utf8');
   assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(src), 'plain ASCII');
   assert.match(src, /\(fallback: the tunnel, \$TUNNEL\)/); assert.match(src, /TUNNEL='ssh -L 8790:localhost:8790 puggie@192\.168\.8\.164'/);
   const a = fakeMac();
   try {
-    const r = spawnSync('sh', [SCRIPT, '--json', '--no-open'], { encoding: 'utf8', env: a.env });
+    const r = spawnSync('sh', [SCRIPT, '--json', '--no-open'], { encoding: 'utf8', env: a.env, timeout: 60e3 });
     let j;
     assert.doesNotThrow(() => { j = JSON.parse(r.stdout); }, `--json output parses: ${r.stdout} ${r.stderr}`);
     assert.equal(j.tool, 'mac-check');
@@ -208,7 +210,7 @@ test('mac-check.sh: sh -n passes; with a fake Mac --json parses, every row has a
   } finally { fs.rmSync(a.d, { recursive: true, force: true }); }
   const b = fakeMac({ noBlackHole: true, pages404: ['/experiments/24-paint-pour.html'] });   // a page of set.json (12 left the set, 19 Nov; Hodge and Lenia on scene.html since 10 Dec)
   try {
-    const r = spawnSync('sh', [SCRIPT, '--no-open'], { encoding: 'utf8', env: b.env });
+    const r = spawnSync('sh', [SCRIPT, '--no-open'], { encoding: 'utf8', env: b.env, timeout: 60e3 });
     assert.equal(r.status, 1, 'a FAIL: exit code 1');
     assert.match(r.stdout, /^FAIL BlackHole 2ch: not found\. Install BlackHole 2ch from existential\.audio$/m);
     assert.match(r.stdout, /^FAIL Page 24-paint-pour\.html: HTTP 404\. /m);
@@ -225,7 +227,7 @@ test('mac-check.sh: the show server line says what serves 8790 (a pin, the box t
   ];
   for (const [pin, want] of cases) {
     const m = fakeMac({ pin });
-    try { assert.match(spawnSync('sh', [SCRIPT, '--no-open'], { encoding: 'utf8', env: m.env }).stdout, want); }
+    try { assert.match(spawnSync('sh', [SCRIPT, '--no-open'], { encoding: 'utf8', env: m.env, timeout: 60e3 }).stdout, want); }
     finally { fs.rmSync(m.d, { recursive: true, force: true }); }
   }
 });
@@ -234,11 +236,11 @@ test('mac-check.sh: nothing on 8790 is a FAIL with the start-show step (the tunn
   const c = fakeMac({ wifiOn: true, obs: '30.2.3' });
   try {
     fs.rmSync(path.join(c.env.MAC_CHECK_FAKE, 'tunnel'));
-    const r = spawnSync('sh', [SCRIPT, '--no-open'], { encoding: 'utf8', env: c.env });
+    const r = spawnSync('sh', [SCRIPT, '--no-open'], { encoding: 'utf8', env: c.env, timeout: 60e3 });
     assert.equal(r.status, 1);
     assert.match(r.stdout, /^FAIL Show server: nothing serves port 8790 on localhost\. Start the show from its pin: sh tools\/start-show\.sh <pin> \(fallback: the tunnel, ssh -L 8790:localhost:8790 puggie@192\.168\.8\.164\)$/m);
     assert.doesNotMatch(r.stdout, /Wi-Fi|OBS|NDI|Resolume/, 'an old OBS and Wi-Fi on: no rows (13 Dec)');
-    assert.equal(spawnSync('sh', [SCRIPT, '--bogus'], { encoding: 'utf8', env: c.env }).status, 2);
+    assert.equal(spawnSync('sh', [SCRIPT, '--bogus'], { encoding: 'utf8', env: c.env, timeout: 60e3 }).status, 2);
   } finally { fs.rmSync(c.d, { recursive: true, force: true }); }
 });
 
@@ -246,7 +248,7 @@ test('mac-check.sh: nothing on 8790 is a FAIL with the start-show step (the tunn
 function macRows(opts) {
   const m = fakeMac(opts);
   try {
-    const r = spawnSync('sh', [SCRIPT, '--json', '--no-open'], { encoding: 'utf8', env: m.env });
+    const r = spawnSync('sh', [SCRIPT, '--json', '--no-open'], { encoding: 'utf8', env: m.env, timeout: 60e3 });
     return Object.fromEntries(JSON.parse(r.stdout).results.map(x => [x.item, x]));
   } finally { fs.rmSync(m.d, { recursive: true, force: true }); }
 }
@@ -284,7 +286,7 @@ test('mac-check.sh: Chrome occlusion is PASS with --disable-backgrounding-occlud
   // the text output: the WARN line with its fix step
   const m = fakeMac({ chromePs: ps(MAIN) });
   try {
-    const r = spawnSync('sh', [SCRIPT, '--no-open'], { encoding: 'utf8', env: m.env });
+    const r = spawnSync('sh', [SCRIPT, '--no-open'], { encoding: 'utf8', env: m.env, timeout: 60e3 });
     assert.match(r.stdout, /^WARN Chrome occlusion: Chrome runs without --disable-backgrounding-occluded-windows: .*\. Quit Chrome\. Run: open -na "Google Chrome" --args --disable-backgrounding-occluded-windows$/m);
   } finally { fs.rmSync(m.d, { recursive: true, force: true }); }
 });
@@ -338,7 +340,7 @@ test('mac-check.sh: "Line input" names the inputs other than BlackHole and the b
   assert.equal(macRows({})['Line input'].detail, 'USB Audio CODEC');
   const m = fakeMac({ lineIn: null, mic: true });
   try {
-    const r = spawnSync('sh', [SCRIPT, '--no-open'], { encoding: 'utf8', env: m.env });
+    const r = spawnSync('sh', [SCRIPT, '--no-open'], { encoding: 'utf8', env: m.env, timeout: 60e3 });
     assert.match(r.stdout, /^WARN Line input: only BlackHole 2ch, MacBook Pro Microphone\. Connect the USB audio interface\. Then run this tool again\. Fallback: the built-in microphone$/m);
   } finally { fs.rmSync(m.d, { recursive: true, force: true }); }
 });

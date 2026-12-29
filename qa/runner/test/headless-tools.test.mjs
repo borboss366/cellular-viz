@@ -92,22 +92,59 @@ function toolsNamed(text, toolPaths, held = {}) {
   const via = Object.entries(held).filter(([v]) => new RegExp(`\\b${v}\\b`).test(text)).flatMap(([, ts]) => ts);
   return [...new Set([...direct, ...via])];
 }
+// from i, the index of the first stop character outside strings and brackets, or of the bracket that closes the one
+// i is inside (a call's end); strings in ' " and ` with ${} in them are skipped (review #715: a call ends at its ')',
+// not 600 characters on, where another test's timeout: was read as the call's)
+export function scanTo(code, i, stops = '') {
+  const modes = [];   // a stack: 'code' | quote char | '${' (code inside a template)
+  let depth = 0;
+  for (; i < code.length; i++) {
+    const c = code[i], mode = modes[modes.length - 1];
+    if (mode === "'" || mode === '"') { if (c === '\\') i++; else if (c === mode || c === '\n') modes.pop(); continue; }
+    if (mode === '`') { if (c === '\\') i++; else if (c === '`') modes.pop(); else if (c === '$' && code[i + 1] === '{') { modes.push('${'); i++; } continue; }
+    if (c === "'" || c === '"' || c === '`') { modes.push(c); continue; }
+    if (mode === '${') { if (c === '{') modes.push('{'); else if (c === '}') modes.pop(); continue; }
+    if (mode === '{') { if (c === '{') modes.push('{'); else if (c === '}') modes.pop(); continue; }
+    if ('([{'.includes(c)) depth++;
+    else if (')]}'.includes(c)) { if (depth === 0) return i; depth--; }
+    else if (depth === 0 && stops.includes(c)) return i;
+  }
+  return code.length;
+}
+// the text of a call whose '(' ends at index open - 1: up to its own ')'
+const callAt = (code, open) => code.slice(open, scanTo(code, open));
+// every name = value of a const / let / var statement, comma-declared ones too (const LIMIT = 30000, FILE = '...')
+export function declarations(code) {
+  const out = [];
+  for (const m of code.matchAll(/\b(?:const|let|var)\s+/g)) {
+    let i = m.index + m[0].length;
+    for (;;) {
+      const d = /^\s*(\w+)\s*=(?!=)\s*/.exec(code.slice(i, i + 200));
+      if (!d) break;
+      const from = i + d[0].length, to = scanTo(code, from, ',;\n');
+      out.push([d[1], code.slice(from, to)]);
+      if (code[to] !== ',') break;
+      i = to + 1;
+    }
+  }
+  return out;
+}
 export function unlimitedSpawns(f, code, toolPaths) {
   const problems = [], held = {}, strings = {};
-  for (const m of code.matchAll(/\b(?:const|let)\s+(\w+)\s*=\s*([^;\n]+)/g)) { const ts = toolsNamed(m[2], toolPaths); if (ts.length) held[m[1]] = ts; }
-  for (const m of code.matchAll(/\b(\w+)\s*=\s*'([^'\n]*)'/g)) strings[m[1]] = m[2];
+  for (const [name, expr] of declarations(code)) {
+    const ts = toolsNamed(expr, toolPaths); if (ts.length) held[name] = ts;
+    const str = /^'([^'\n]*)'$/.exec(expr.trim()); if (str) strings[name] = str[1];
+  }
   for (const m of code.matchAll(/\b(spawn|spawnSync|execFile|execFileSync)\(/g)) {
-    const line = code.slice(m.index, code.indexOf('\n', m.index) < 0 ? undefined : code.indexOf('\n', m.index));
-    const named = toolsNamed(line, toolPaths, held);
+    const call = callAt(code, m.index + m[0].length);
+    const named = toolsNamed(call, toolPaths, held);
     if (!named.length) continue;
-    // the call: the 600 characters after it, as far as the next call
-    const call = code.slice(m.index, m.index + 600).split(/\b(?:spawn|spawnSync|execFile|execFileSync)\(/)[1];
     const sync = m[1].endsWith('Sync');
     if (!(sync && /\btimeout:/.test(call))) problems.push(`${f}: ${m[1]} of ${named.join(', ')} with no time limit; ${sync ? 'give it a timeout' : 'use spawnLimited (tools/child-limit.mjs)'}`);
   }
   // the label of a spawnLimited that starts one of the tools (child-limit.test.mjs gives a bad one on purpose)
   for (const m of code.matchAll(/\bspawnLimited\(\s*(?:'([^']*)'|(\w+))/g)) {
-    if (!toolsNamed(code.slice(m.index, code.indexOf('\n', m.index) < 0 ? undefined : code.indexOf('\n', m.index)), toolPaths, held).length) continue;
+    if (!toolsNamed(callAt(code, m.index + 'spawnLimited('.length), toolPaths, held).length) continue;
     const label = m[1] ?? strings[m[2]];
     if (label !== path.basename(f)) problems.push(`${f}: spawnLimited's label is the file's name, ${path.basename(f)} (got ${label ?? m[2]})`);
   }
@@ -148,4 +185,11 @@ test('the time-limit check: a tool named in one string, in two, or through a con
   assert.deepEqual(bad("const FILE = 's.test.mjs';\nspawnLimited(FILE, process.execPath, [path.join(ROOT, 'tools/x-tool.mjs')], {}, 30000);"), [], 'spawnLimited, labelled');
   assert.match(bad("spawnLimited('other.test.mjs', process.execPath, [path.join(ROOT, 'tools/x-tool.mjs')], {}, 30000);")[0], /label is the file's name, s\.test\.mjs/);
   assert.deepEqual(bad("spawnLimited('', process.execPath, [kid], {}, 5000);"), [], 'not a tool: not checked here');
+  // review #715 round 2: a timeout: after the call's end is not the call's; a call over several lines; a comma declaration
+  assert.equal(bad("const r = spawnSync(process.execPath, [path.join(ROOT, 'tools/x-tool.mjs')], { encoding: 'utf8' });\ntest('x', { timeout: 5000 }, () => {});").length, 1, 'a later timeout: is not the call\'s');
+  assert.equal(bad("const kid = spawn(\n  process.execPath,\n  [path.join(ROOT, 'tools', 'x-tool.mjs')],\n  { stdio: 'ignore' });").length, 1, 'a call over several lines');
+  assert.equal(bad("const LIMIT = 30000, TOOL = path.join(ROOT, 'tools', 'x-tool.mjs');\nspawn(process.execPath, [TOOL]);").length, 1, 'a comma declaration');
+  assert.deepEqual(bad("const LIMIT = 30000, FILE = 's.test.mjs';\nspawnLimited(FILE,\n  process.execPath, [path.join(ROOT, 'tools/x-tool.mjs')], {}, LIMIT);"), [], 'a comma-declared label, the call over two lines');
+  assert.deepEqual(bad("const r = spawnSync(process.execPath, [path.join(ROOT, 'tools/x-tool.mjs'), `a ${f(')')} b`, 'x)'], { encoding: 'utf8', timeout: 9 });"), [], 'brackets in strings and templates');
+  assert.deepEqual(declarations("const A = f(1, 2), B = 'b';\nlet C = [3, 4];"), [['A', 'f(1, 2)'], ['B', "'b'"], ['C', '[3, 4]']]);
 });
