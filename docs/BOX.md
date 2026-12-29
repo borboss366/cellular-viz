@@ -101,9 +101,13 @@ images:
 
 ### Housekeeping
 
-- Old run folders: **the runner prunes them itself every night**
-  (the user, 25 Dec, after the disk filled twice that day with 9 GB
-  of run folders; `qa/runner/prune.mjs`). Once a UTC night, between
+- Old run folders: **the nightly prune is off since 29 Dec** (the
+  user: "Let's not delete anything now. if it starts growing, then we
+  can reintroduce"), after the box's root disk was grown from 100 GB to
+  the whole internal NVMe. Nothing is deleted. `RUNNER_PRUNE=1` in the
+  env file turns it back on, as it was built (the user, 25 Dec, after
+  the disk filled twice that day with 9 GB of run folders;
+  `qa/runner/prune.mjs`). When on: once a UTC night, between
   03:00 and 07:00 UTC, and only when the runner is idle (nothing
   queued, running or waiting at the GPU gate, no test-pr run, no
   GPU lock: the self-update's guard), it holds the GPU lock and runs
@@ -135,8 +139,10 @@ images:
   left; …"), and
   `qa/status.sh` shows the last one ("prune: pruned 5h ago (N run(s),
   M MB; L MB left)", and what it waits for; while it deletes, "prune: started
-  1m ago, still deleting"). `RUNNER_PRUNE=0` in the env file
-  switches it off; `RUNNER_PRUNE_HOUR` / `RUNNER_PRUNE_UNTIL` move
+  1m ago, still deleting"). It is off unless `RUNNER_PRUNE=1`
+  is in the env file, and then `qa/status.sh` says "prune: off
+  (RUNNER_PRUNE=1 turns it on)", with the last prune after it if there
+  was one; `RUNNER_PRUNE_HOUR` / `RUNNER_PRUNE_UNTIL` move
   the hours; the 3 days are not a setting. It is in the runner's
   loop, not a systemd timer, because only the runner knows its own
   queue and the job at its GPU gate.
