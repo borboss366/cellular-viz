@@ -9,9 +9,9 @@
 // windows run as they are. A page with both keeps its hook: the drop is measured.
 // When a page gets its hook or its declaration, drop it from LEGACY in the same PR, so a lost one fails again.
 
-export const LEGACY = new Set(['01-gray-scott', '02-lenia', '03-lenia-audio', '04-lenia-metronome', '05-flow-lenia', '06-lenia-effects', '07-particle-lenia',
+export const LEGACY = new Set(['01-gray-scott', '05-flow-lenia', '06-lenia-effects', '07-particle-lenia',
   '09-riemann', '10-bsd', '11-riemann-show',
-  '16-hodge-kaleidoscope']);   // 08, 17, 19 left with #703 (29 Dec): their pages went to trash/ at the user's word
+  '16-hodge-kaleidoscope']);   // 02, 03, 04, 08, 17, 19 left with #703 (29 Dec): their pages went to trash/ at the user's word
                                // 12, 14, 18 left with #94 (29c3e9c, 29 Oct); 23, 25 left with #127 (30 Oct): they have __qa.forceDrop;
                                // 13 left with #372 (29 Nov): it declares __qa.noDrop (no musical drop)
 // 06-lenia-effects.html and 16-hodge-kaleidoscope.html were deleted 11 Dec (027c3e57; #703): their modules run on the
