@@ -393,10 +393,10 @@ export function createStepper() {
     const cup = s => s.body.cav > 0.1, onTop = s => s.slots.slice(0, s.genus).some(h => h.d[1] > 0.6 * len3(h.d));
     c = c.filter(s => !(cup(s) && onTop(st.K0)) && !(cup(st.K0) && onTop(s)));
     if (g > maxG) c = c.filter(s => s.genus < g);
-    // a fly-through asked for: a shape the camera can fly through; with none in reach, a shape with no hole first, the only
-    // way out of the trefoils, none of which can be flown through (#701); with no hole allowed, any shape
-    if (st.wantHole) { const r = c.filter(canDive), z = c.filter(s => s.genus === 0), h = c.filter(s => s.genus > 0);
-      c = r.length ? r : z.length && st.K0.genus > 0 ? z : h.length ? h : c; }
+    // a fly-through asked for: a shape the camera can fly through; with none in reach, one hole fewer, down to a shape with
+    // no hole, the only way out of the trefoils, none of which can be flown through (#701); with no hole allowed, any shape
+    if (st.wantHole) { const r = c.filter(canDive), z = c.filter(s => s.genus < g), h = c.filter(s => s.genus > 0);
+      c = r.length ? r : z.length ? z : h.length ? h : c; }
     const fresh = c.filter(s => !st.recent.includes(s.name)); if (fresh.length) c = fresh;
     // holes are the point: a shape counts double for each one, unless we are already at the top
     const w = c.map(s => (s.genus > g ? 3 : s.genus === g ? 1.5 : 1)), sum = w.reduce((a, x) => a + x, 0);

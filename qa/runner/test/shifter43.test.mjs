@@ -265,6 +265,13 @@ test('43 fly-through press: it flies through, also from a tight shape and from t
     assert.equal(r.pressShape, want[at]); assert.equal(r.pressNext, null);
     if (at === 9) assert.ok(r.shapes.some(n => !tre(n) && byName[n].genus > 0), 'out of the trefoils');
   }
+  // from a trefoil with two or three holes it steps straight down, a hole a shape, then to one it can fly through (review 2)
+  for (const at of [17, 25]) {
+    const r = run701(at, { camera: 0 }), i = r.shapes.indexOf(r.pressShape), j = r.shapes.findIndex((n, k) => k > i && fly.has(n));
+    const path = r.shapes.slice(i, j + 1), g = path.map(n => byName[n].genus);
+    assert.ok(g[0] >= 2 && tre(path[0]), `beat ${at}: ${path[0]}`);
+    assert.ok(g.slice(0, -1).every((x, k) => k === 0 || x === g[k - 1] - 1) && g.at(-2) === 0, `beat ${at}: ${path.join(' > ')}`);
+  }
   // every trefoil the seeds bring, pressed on: out of the trefoils and through a hole, at camera 0
   let pressed = 0;
   for (let seed = 1; seed <= 8; seed++) {
