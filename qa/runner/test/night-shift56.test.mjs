@@ -227,6 +227,7 @@ test('56 scene: init, the list through the seam, two sections; the centre holds 
     assert.ok(m.playing <= 1);
   }
   assert.deepEqual(held, LIST.map(i => i.id), 'the press takes the list in its order');
+  assert.equal(sc.qa.metrics.firstHeld, LIST[0].id, 'the first item held is kept for the box (its values are read at the end of a run)');
   const m = sc.qa.metrics;
   assert.equal(m.list, 'loaded'); assert.equal(m.items, LIST.length); assert.equal(m.playingMax, 1, 'the clip played, alone');
   assert.ok(doc.videos.every(v => v.muted && v.attrs.muted === ''), 'muted');
