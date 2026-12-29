@@ -1,0 +1,526 @@
+{
+  "version": 1,
+  "id": "54-flow-lenia",
+  "page": "scene",
+  "note": "54 Flow Lenia (Glass Plankton, #716): 3-species mass-conserving Flow-Lenia rebuilt in raw WebGL2 on the scene host, scene.html?s=54-flow-lenia, using the five rule settings picked on 29 Dec (#21 ecosystem, #17 shells, #9 worms, #5 mitotic, #11 coils). Native 480x270 16:9 torus (RGBA32F state + 48x27 mass summary, RGBA16F growth and MRT flow), default renderScale 0.75 (1440x810 at 1080p). Variants cover g1, g0, g3, nobeat (?qaConfidence=0) and 0/1 ends of every declared range: species, drift, current, glass, deep, intensity. Includes testSet opt-in per the 29 Dec set ruling.",
+  "params": {
+    "s": "54-flow-lenia",
+    "capture": "1",
+    "labels": "0",
+    "seed": "1",
+    "beatKnob": "1",
+    "speciesKnob": "2",
+    "driftKnob": "3",
+    "currentKnob": "4"
+  },
+  "knobs": [
+    "species",
+    "drift",
+    "current",
+    "glass",
+    "deep",
+    "intensity"
+  ],
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "g1",
+      "params": {}
+    },
+    {
+      "name": "g0",
+      "params": {
+        "beatGain": 0
+      }
+    },
+    {
+      "name": "g3",
+      "params": {
+        "beatGain": 3
+      }
+    },
+    {
+      "name": "nobeat",
+      "params": {
+        "qaConfidence": 0
+      }
+    },
+    {
+      "name": "species0",
+      "params": {
+        "species": 0
+      }
+    },
+    {
+      "name": "species1",
+      "params": {
+        "species": 1
+      }
+    },
+    {
+      "name": "drift0",
+      "params": {
+        "drift": 0
+      }
+    },
+    {
+      "name": "drift1",
+      "params": {
+        "drift": 1
+      }
+    },
+    {
+      "name": "current0",
+      "params": {
+        "current": 0
+      }
+    },
+    {
+      "name": "current1",
+      "params": {
+        "current": 1
+      }
+    },
+    {
+      "name": "glass0",
+      "params": {
+        "glass": 0
+      }
+    },
+    {
+      "name": "glass1",
+      "params": {
+        "glass": 1
+      }
+    },
+    {
+      "name": "deep0",
+      "params": {
+        "deep": 0
+      }
+    },
+    {
+      "name": "deep1",
+      "params": {
+        "deep": 1
+      }
+    },
+    {
+      "name": "intensity0",
+      "params": {
+        "intensity": 0
+      }
+    },
+    {
+      "name": "intensity1",
+      "params": {
+        "intensity": 1
+      }
+    }
+  ],
+  "values": {
+    "g": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
+    "w": "__qa.flowLenia && __qa.flowLenia.w !== undefined && __qa.flowLenia.w !== null ? __qa.flowLenia.w : -1",
+    "frames": "__qa.flowLenia && __qa.flowLenia.frames !== undefined && __qa.flowLenia.frames !== null ? __qa.flowLenia.frames : -1",
+    "floatTargets": "__qa.flowLenia && __qa.flowLenia.floatTargets ? 1 : 0",
+    "renderW": "__qa.flowLenia && __qa.flowLenia.render ? __qa.flowLenia.render[0] : -1",
+    "gridW": "__qa.flowLenia && __qa.flowLenia.grid ? __qa.flowLenia.grid[0] : -1",
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
+    "kicks": "__qa.flowLenia && __qa.flowLenia.kicks !== undefined && __qa.flowLenia.kicks !== null ? __qa.flowLenia.kicks : -1",
+    "fromEnergy": "__qa.flowLenia && __qa.flowLenia.kicksFromEnergy !== undefined && __qa.flowLenia.kicksFromEnergy !== null ? __qa.flowLenia.kicksFromEnergy : -1",
+    "speciesCount": "__qa.flowLenia && __qa.flowLenia.speciesCount !== undefined ? __qa.flowLenia.speciesCount : -1",
+    "ember": "__qa.flowLenia && __qa.flowLenia.ember !== undefined ? __qa.flowLenia.ember : -1",
+    "driftRate": "__qa.flowLenia && __qa.flowLenia.driftRate !== undefined ? __qa.flowLenia.driftRate : -1",
+    "current": "__qa.flowLenia && __qa.flowLenia.current !== undefined ? __qa.flowLenia.current : -1",
+    "glass": "__qa.flowLenia && __qa.flowLenia.glass !== undefined ? __qa.flowLenia.glass : -1",
+    "deep": "__qa.flowLenia && __qa.flowLenia.deep !== undefined ? __qa.flowLenia.deep : -1",
+    "intensity": "__qa.flowLenia && __qa.flowLenia.controls && Number.isFinite(__qa.flowLenia.controls.intensity) ? __qa.flowLenia.controls.intensity : -1",
+    "massMean": "__qa.flowLeniaMass && Number.isFinite(__qa.flowLeniaMass.mean) ? __qa.flowLeniaMass.mean : -1",
+    "massNan": "__qa.flowLeniaMass ? (__qa.flowLeniaMass.nan ? 1 : 0) : -1"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.capture",
+      "equals": 1,
+      "name": "capture=1: the capture layout is on"
+    },
+    {
+      "metric": "value.frames",
+      "min": 60,
+      "name": "the slide was drawn (frames counted by the scene)"
+    },
+    {
+      "metric": "value.floatTargets",
+      "equals": 1,
+      "name": "float simulation and half-float HDR display targets"
+    },
+    {
+      "metric": "value.gridW",
+      "equals": 480,
+      "name": "native 480x270 16:9 simulation torus"
+    },
+    {
+      "metric": "value.renderW",
+      "equals": 1440,
+      "name": "render scale 0.75 at 1080p (1440 wide)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 0,
+      "variant": [
+        "g0"
+      ],
+      "name": "?beatGain=0: g 0"
+    },
+    {
+      "metric": "value.g",
+      "equals": 3,
+      "variant": [
+        "g3"
+      ],
+      "name": "?beatGain=3: g 3 (the top of the beat knob)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "nobeat",
+        "species0",
+        "species1",
+        "drift0",
+        "drift1",
+        "current0",
+        "current1",
+        "glass0",
+        "glass1",
+        "deep0",
+        "deep1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "no beat knob turned: g 1"
+    },
+    {
+      "metric": "value.w",
+      "min": 0.95,
+      "variant": [
+        "g1"
+      ],
+      "name": "the metronome: the beat path (weight 1)"
+    },
+    {
+      "metric": "value.w",
+      "max": 0.05,
+      "variant": [
+        "nobeat"
+      ],
+      "name": "?qaConfidence=0: no-beat mode (beat weight 0)"
+    },
+    {
+      "metric": "value.kicks",
+      "min": 8,
+      "variant": [
+        "g1"
+      ],
+      "name": "the clock's kicks arrive"
+    },
+    {
+      "metric": "value.fromEnergy",
+      "min": 1,
+      "report": true,
+      "variant": [
+        "nobeat"
+      ],
+      "name": "no-beat: low-band audio onsets launch current rings"
+    },
+    {
+      "metric": "value.massNan",
+      "equals": 0,
+      "name": "no NaN or Inf in the 3-species mass field"
+    },
+    {
+      "metric": "value.massMean",
+      "min": 0.01,
+      "max": 0.6,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat"
+      ],
+      "name": "total mass across the 3 species stays alive and conserved"
+    },
+    {
+      "metric": "value.speciesCount",
+      "equals": 3,
+      "variant": [
+        "g1",
+        "species1"
+      ],
+      "name": "species >= 0.5: all 3 species active"
+    },
+    {
+      "metric": "value.speciesCount",
+      "equals": 1,
+      "variant": [
+        "species0"
+      ],
+      "name": "species 0: solo ice-blue species"
+    },
+    {
+      "metric": "value.ember",
+      "min": 0.99,
+      "max": 1.01,
+      "variant": [
+        "g1"
+      ],
+      "name": "species untouched (0.5): ember nuclei 1.0"
+    },
+    {
+      "metric": "value.ember",
+      "min": 0.34,
+      "max": 0.36,
+      "variant": [
+        "species0"
+      ],
+      "name": "species 0: faint ember 0.35"
+    },
+    {
+      "metric": "value.ember",
+      "min": 1.74,
+      "max": 1.76,
+      "variant": [
+        "species1"
+      ],
+      "name": "species 1: symbiotic ember 1.75"
+    },
+    {
+      "metric": "value.driftRate",
+      "min": 0.062,
+      "max": 0.063,
+      "variant": [
+        "g1"
+      ],
+      "name": "drift untouched (0.5): 1 setting per 16 bars (0.0625)"
+    },
+    {
+      "metric": "value.driftRate",
+      "equals": 0,
+      "variant": [
+        "drift0"
+      ],
+      "name": "drift 0: rule locked on the base setting"
+    },
+    {
+      "metric": "value.driftRate",
+      "min": 0.332,
+      "max": 0.334,
+      "variant": [
+        "drift1"
+      ],
+      "name": "drift 1: 1 setting per 3 bars (0.3333)"
+    },
+    {
+      "metric": "value.current",
+      "min": 0.315,
+      "max": 0.325,
+      "variant": [
+        "g1"
+      ],
+      "name": "current untouched (0.5): drift current 0.32"
+    },
+    {
+      "metric": "value.current",
+      "equals": 0,
+      "variant": [
+        "current0"
+      ],
+      "name": "current 0: still water (0)"
+    },
+    {
+      "metric": "value.current",
+      "min": 1.045,
+      "max": 1.055,
+      "variant": [
+        "current1"
+      ],
+      "name": "current 1: brisk ocean current (1.05)"
+    },
+    {
+      "metric": "value.glass",
+      "min": 0.995,
+      "max": 1.005,
+      "variant": [
+        "g1"
+      ],
+      "name": "glass untouched (0.5): rim and glint 1.0"
+    },
+    {
+      "metric": "value.glass",
+      "min": 0.375,
+      "max": 0.385,
+      "variant": [
+        "glass0"
+      ],
+      "name": "glass 0: satin glass (0.38)"
+    },
+    {
+      "metric": "value.glass",
+      "min": 1.745,
+      "max": 1.755,
+      "variant": [
+        "glass1"
+      ],
+      "name": "glass 1: crisp refraction and glint (1.75)"
+    },
+    {
+      "metric": "value.deep",
+      "min": 0.995,
+      "max": 1.005,
+      "variant": [
+        "g1"
+      ],
+      "name": "deep untouched (0.5): deep water layer 1.0"
+    },
+    {
+      "metric": "value.deep",
+      "equals": 0,
+      "variant": [
+        "deep0"
+      ],
+      "name": "deep 0: pure black water outside colonies (0)"
+    },
+    {
+      "metric": "value.deep",
+      "min": 2.095,
+      "max": 2.105,
+      "variant": [
+        "deep1"
+      ],
+      "name": "deep 1: rich deep microscope bokeh (2.1)"
+    },
+    {
+      "metric": "value.intensity",
+      "min": 0.59,
+      "max": 0.61,
+      "variant": [
+        "intensity0"
+      ],
+      "name": "intensity 0: exposure 0.6"
+    },
+    {
+      "metric": "value.intensity",
+      "min": 0.99,
+      "max": 1.01,
+      "variant": [
+        "g1"
+      ],
+      "name": "intensity untouched (0.5): exposure 1.0"
+    },
+    {
+      "metric": "value.intensity",
+      "min": 1.39,
+      "max": 1.41,
+      "variant": [
+        "intensity1"
+      ],
+      "name": "intensity 1: exposure 1.4"
+    },
+    {
+      "metric": "clip",
+      "max": 1,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat"
+      ],
+      "name": "at most 1 % clipped pixels (default middle settings)"
+    },
+    {
+      "metric": "clip",
+      "max": 1,
+      "report": true,
+      "variant": [
+        "species0",
+        "species1",
+        "drift0",
+        "drift1",
+        "current0",
+        "current1",
+        "glass0",
+        "glass1",
+        "deep0",
+        "deep1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "at most 1 % clipped pixels (knob ends: reported, the VJ's call)"
+    },
+    {
+      "metric": "lum.mean",
+      "max": 25,
+      "report": true,
+      "name": "dark (mean luminance, % of white)"
+    },
+    {
+      "metric": "lum.max",
+      "max": 25,
+      "report": true,
+      "name": "no frame brightens as a whole (brightest sampled frame, % of white)"
+    },
+    {
+      "metric": "fps.p05",
+      "min": 55,
+      "report": true,
+      "name": "holds 60 fps alone at 1080p"
+    },
+    {
+      "metric": "frameMs.p95",
+      "max": 16.7,
+      "report": true,
+      "name": "p95 frame time at 1080p"
+    }
+  ],
+  "shared": {
+    "variants": [
+      "g1"
+    ],
+    "default": false
+  },
+  "record": {
+    "stills": 1
+  },
+  "debug": {
+    "console": true,
+    "screenshotAtFrame": [
+      360,
+      375,
+      390,
+      405,
+      420,
+      435,
+      450,
+      465
+    ]
+  },
+  "testSet": {
+    "name": "Flow Lenia",
+    "page": "scene.html",
+    "query": {
+      "s": "54-flow-lenia",
+      "speciesKnob": "2",
+      "driftKnob": "3",
+      "currentKnob": "4"
+    }
+  }
+}
