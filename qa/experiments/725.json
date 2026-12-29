@@ -461,6 +461,23 @@
    "name": "no beat: a drop now and then"
   },
   {
+   "metric": "value.energyDrops",
+   "min": 1,
+   "variant": [
+    "nobeat"
+   ],
+   "name": "no beat: the music's own kicks make drops",
+   "report": true
+  },
+  {
+   "metric": "value.energyDrops",
+   "equals": 0,
+   "variant": [
+    "g0"
+   ],
+   "name": "beat gain 0: no drop from the energy either"
+  },
+  {
    "metric": "value.hold",
    "equals": 4,
    "variant": [

@@ -131,7 +131,13 @@ test('darkroom 57: the module: its HOST passes the host\'s check; the ranges and
   assert.deepEqual(mod.MACROS.map(m => m.name), ['hold', 'wild', 'drops', 'light', 'intensity']);
   assert.equal(mod.MACROS.find(m => m.name === 'hold').default, 0, 'hold at 4 bars by default');
   assert.deepEqual(mod.TRIGGERS.map(t => t.name), ['drop', 'next']);
-  assert.deepEqual(mod.HOST.detail.find(d => d[0] === 'only'), ['only', 'text'], '?only=<id>: one item, every turn');
+  assert.deepEqual(mod.HOST.detail.find(d => d[0] === 'only'), ['only', ''], '?only=<id>: one item, every turn; none without it');
+  // the host's reading of it (review 2 of #725: ['only', 'text'] made 'text' the default)
+  const { readOptions } = await import('../../../experiments/host/options.js');
+  assert.equal(readOptions('', { MACROS: mod.MACROS, adapter: mod.HOST }).params.only, '');
+  assert.equal(readOptions('?only=bright', { MACROS: mod.MACROS, adapter: mod.HOST }).params.only, 'bright');
+  assert.match(SRC, /land\(200000 \+ st\.energyN, Math\.min\(M\.BEAT\.G_MAX, g\) \* \(1 - w\)\)/, 'the beat knob scales the energy drops');
+  assert.match(SRC, /max\(uRect\.zw, vec2\(1e-4\)\)/); assert.match(SRC, /max\(uCapRect\.zw, vec2\(1e-4\)\)/);
   assert.match(SRC, /energy && energy\.kick/, 'below the beat\'s confidence, the energy envelope');
   assert.match(mod.LIST_URL, /\/experiments\/assets\/photo-factory\/list\.json$/);
 });

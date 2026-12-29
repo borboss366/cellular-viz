@@ -27,7 +27,7 @@ list's address moves; nothing else in the scene changes.
    start from, so each guest is painted from the one before.
 5. **Kick and silence.** A drop lands beside the picture. Its ring bends the light around the print, never across it.
    Below the beat's confidence the drops come from the music's energy instead (each rise of the kick band, weighted
-   as the beat fades). No music: a slow swell, and a drop now and then.
+   as the beat fades, and scaled by the beat knob as the kicks are). No music: a slow swell, and a drop now and then.
 
 ## The finished picture (the brief's rules, and how each is held)
 

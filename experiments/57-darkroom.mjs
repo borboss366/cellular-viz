@@ -201,8 +201,9 @@ vec2 gX, gY;
 vec3 pic(vec2 pu) { return textureGrad(uPic, vec2(pu.x, 1.0 - pu.y), gX, gY).rgb; }
 vec3 enc(vec3 c) { return mix(12.92 * c, 1.055 * pow(max(c, 1e-5), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
 void main() {
-  vec2 pu0 = (vUv - uRect.xy) / uRect.zw; gX = dFdx(pu0) * vec2(1.0, -1.0); gY = dFdy(pu0) * vec2(1.0, -1.0);
-  vec2 cu0 = (vUv - uCapRect.xy) / uCapRect.zw, cX = dFdx(cu0) * vec2(1.0, -1.0), cY = dFdy(cu0) * vec2(1.0, -1.0);
+  vec2 pu0 = (vUv - uRect.xy) / max(uRect.zw, vec2(1e-4));   // no picture yet, or no line: a zero-size rect, never a NaN
+  gX = dFdx(pu0) * vec2(1.0, -1.0); gY = dFdy(pu0) * vec2(1.0, -1.0);
+  vec2 cu0 = (vUv - uCapRect.xy) / max(uCapRect.zw, vec2(1e-4)), cX = dFdx(cu0) * vec2(1.0, -1.0), cY = dFdy(cu0) * vec2(1.0, -1.0);
   // the picture while it holds: the original where it lies, no displacement, one scale for the peak light, no dither
   if (uHas > 0.5 && uHold > 0.5 && inRect(vUv, uRect)) { o = vec4(pic((vUv - uRect.xy) / uRect.zw) * uPeak * uOpacity, 1.0); return; }
   vec3 c = (texture(uT, vUv).rgb + texture(uBloom, vUv).rgb * 0.14) * uExposure;
@@ -246,7 +247,7 @@ export function createScene() {
   const fresh = () => ({ seed: 1, frames: 0, time: 0, lastT: null, acc: 0, beats: null, warmed: false, hits: [], jets: [], view: {}, metrics: {},
     triggerLog: [], drops: 0, kickN: 0, quietN: 0, energyN: 0, eHigh: false, pending: 0, skip: 0, offset: 0, turns: null, lastN: null, idx: -1, prevIdx: -1,
     list: { state: 'loading', items: [], skipped: [], error: null }, waiting: 0, held: 0, played: 0 });
-  let only = '';   // ?only=<id>: that item alone, every turn (the box's runs of one picture's light; rehearsal)
+  let only = '';   // ?only=<id> (the host's text option, '' without it): that item alone, every turn (the box's runs of one picture's light; rehearsal)
   let gen = 0;     // which init a list load belongs to: one from before a dispose is dropped, the same context or not
   let st = fresh();
   const cache = new Map();   // item id -> { tex, w, h, kind, state, el, cap }
@@ -391,7 +392,11 @@ export function createScene() {
     }, e => { if (gen !== mine || !gl) return; st.list = { state: 'failed', items: [], skipped: [], error: String(e && e.message || e) }; });
   }
   function dispose() { gen++; freeAll(); gl = null; W = H = 0; }
-  function reset() { const keep = { seed: st.seed, triggerLog: st.triggerLog, list: st.list }; st = { ...fresh(), ...keep }; }
+  function reset() {
+    const keep = { seed: st.seed, triggerLog: st.triggerLog, list: st.list }; st = { ...fresh(), ...keep };
+    // a video kept in the cache starts over too: the next turn 0 rewinds it, arrives on its first frame and plays
+    for (const e of cache.values()) if (e.el) { e.turn = undefined; e.started = false; e.rewound = false; try { e.el.pause(); } catch { /* gone */ } }
+  }
 
   const U = { J: new Float32Array(NJ * 4), Hh: new Float32Array(NH * 4), Z: new Float32Array(NH * 4), B: new Float32Array(NB * 4), BD: new Float32Array(NB * 3) };
   const A = () => (W > 0 && H > 0 ? W / H : 16 / 9);
@@ -477,7 +482,7 @@ export function createScene() {
       for (let k = Math.floor(last / M.QUIET_BEATS) + 1; k <= Math.floor(b / M.QUIET_BEATS); k++) { st.quietN++; land(100000 + k, 1 - w); }
     }
     const eKick = M.clamp01((energy && energy.kick) || 0);
-    if (w < 0.98 && eKick > M.BEAT.ENERGY_ON && !st.eHigh) { st.energyN++; land(200000 + st.energyN, 1 - w); }
+    if (w < 0.98 && eKick > M.BEAT.ENERGY_ON && !st.eHigh) { st.energyN++; land(200000 + st.energyN, Math.min(M.BEAT.G_MAX, g) * (1 - w)); }   // the beat knob scales these as it does the kicks
     st.eHigh = eKick > M.BEAT.ENERGY_ON || (st.eHigh && eKick > M.BEAT.ENERGY_OFF);
     while (st.pending > 0) { st.pending--; st.kickN++; land(st.kickN, 1.4); }
 
@@ -538,7 +543,7 @@ export default { ...createScene(), inputs: [...MACROS.map(m => ({ name: m.name, 
 export const HOST = {
   title: '57 · The Darkroom', hudName: '57 darkroom', surface: 'tray',
   theme: { text: '#f1e6dc', h3: '#ffb46a', label: '#c29a86', border: '#3a1410', button: '#120605', on: '#3a1410', onBorder: '#ffb46a', link: '#ff8a6a' },
-  drop: [16, 0], lanes: ['kick'], knobs: { wild: 2, drops: 3, light: 4 }, macroAliases: RANGES.map(r => r[0]), detail: [['renderScale', 0.25, 1, 0.5, 'real'], ['only', 'text']],
+  drop: [16, 0], lanes: ['kick'], knobs: { wild: 2, drops: 3, light: 4 }, macroAliases: RANGES.map(r => r[0]), detail: [['renderScale', 0.25, 1, 0.5, 'real'], ['only', '']],
   hud: (m, v) => ` · ${(v && v.item) || '…'} ${(v && v.phase) || ''} · beat ${(m && Number.isFinite(m.w) ? m.w : 1).toFixed(2)}`,
   qa: ({ S, params, state }) => ({ get darkroom() { return { ...S.metrics, ...S.view, frames: S.frames, knobs: { beat: params.beatKnob, wild: params.wildKnob, drops: params.dropsKnob, light: params.lightKnob }, controls: state.ctlNow }; } }),
 };
