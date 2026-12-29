@@ -70,6 +70,9 @@ for runs in "$REAL"/qa/*/runs; do
     [ -e "$r" ] || [ -L "$r" ] || continue
     [ -L "$r" ] && refuse "$r is a link (a run folder is a plain folder)"
     [ -d "$r" ] || continue
+    # the lists below are tab-separated lines: a tab or a newline in a name would split a record. Checked here, on
+    # every run folder before day_of or du -sk reads it, the newest included (#695)
+    case "$r" in *"$TAB"*|*"$NL"*) refuse "a run folder in $runs has a tab or a newline in its name" ;; esac
     k="$(day_of "$r")-$(basename "$r")"
     if [ -z "$newest_key" ] || [ "$k" \> "$newest_key" ]; then newest_key=$k; newest=$r; fi
   done
@@ -80,8 +83,6 @@ for runs in "$REAL"/qa/*/runs; do
       [ "$CAPSET" = 1 ] && total=$((total + $(du -sk "$r" | cut -f1)))
       continue
     fi
-    # the lists below are tab-separated lines: a tab or a newline in a name would split a record
-    case "$r" in *"$TAB"*|*"$NL"*) refuse "a run folder in $runs has a tab or a newline in its name" ;; esac
     d=$(day_of "$r")
     if [ "$d" -lt "$CUT" ]; then why=age; elif [ "$CAPSET" = 1 ]; then why=cap; else continue; fi
     rr=$(cd "$r" && pwd -P)
