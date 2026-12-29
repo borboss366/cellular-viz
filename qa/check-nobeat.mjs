@@ -1,6 +1,6 @@
 // No-beat mode QA row for any scene page (the apartment MVP, Task 3). On the box's 780M, as check-shared.mjs:
 //   node qa/check-nobeat.mjs --page 24-paint-pour.html [--secs 30] [--query 'capture=1'] [--out dir]
-//        [--nobeat-audio <corpus id>[@start-end] | none]   (default born-slippy@0-90: its beatless intro)
+//        --nobeat-audio <corpus id>[@start-end] | none   (required, no default: #713; e.g. a beatless intro, 0-90)
 // The no-beat phases load the page with audio-in's file source playing that excerpt from the box's tracks (served
 // here under /nobeat-audio/<corpus id>, never by file name), so the energy path hears music without a beat, not the
 // metronome; the locked phase loads it with the clock's own source. --nobeat-audio none keeps the metronome throughout.
@@ -16,18 +16,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { runNoBeat, verdict, gradeRun, parseNobeatAudio, phaseQuery, NOBEAT_AUDIO_DEFAULT, NOBEAT_AUDIO_ROUTE } from './nobeat.mjs';
+import { runNoBeat, verdict, gradeRun, parseNobeatAudio, phaseQuery, NOBEAT_AUDIO_ROUTE } from './nobeat.mjs';
 import { audioDir, sourceTracks, TYPES } from './runner/audio.mjs';
 import { loadMap } from './corpus.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
+// a flag followed by another flag, or by nothing, has no value (#717: `--nobeat-audio --secs 30` is a missing value)
+const arg = (k, d) => { const i = process.argv.indexOf('--' + k), v = i > 0 ? process.argv[i + 1] : undefined; return v === undefined || v.startsWith('--') ? d : v; };
 const expDir = path.resolve(arg('experiments', path.join(here, '..', 'experiments')));
 const pageName = arg('page');
-if (!pageName || !/^[\w.-]+\.html$/.test(pageName)) { console.error('usage: --page NN-name.html [--secs 30] [--query capture=1]'); process.exit(2); }
+if (!pageName || !/^[\w.-]+\.html$/.test(pageName)) { console.error('usage: --page NN-name.html --nobeat-audio <corpus id>[@start-end] | none [--secs 30] [--query capture=1]'); process.exit(2); }
 const SECS = +arg('secs', 30), query = arg('query', 'capture=1');
 // the no-beat phases play this excerpt instead of the metronome (corpus id, R9); --nobeat-audio none: the metronome
-const AUDIO = parseNobeatAudio(arg('nobeat-audio', NOBEAT_AUDIO_DEFAULT));
+let AUDIO;
+try { AUDIO = parseNobeatAudio(arg('nobeat-audio')); } catch (e) { console.error(e.message); process.exit(2); }
 /** the corpus id's source file in the box's tracks folder (never named in a URL or a report), or a reason */
 function trackOf(cid) {
   const dir = audioDir();
