@@ -93,7 +93,7 @@ test('prune: the GPU lock taken by someone, or test-pr starting between the look
   assert.deepEqual(calls, ['guard', 'lock', 'guard', 'unlock']);
 });
 
-test('prune: a failed prune-runs.sh is logged once and waits for the next night; RUNNER_PRUNE=0 is off', async () => {
+test('prune: a failed prune-runs.sh is logged once and waits for the next night; RUNNER_PRUNE=0 and the default are off', async () => {
   const { calls, d } = deps({ result: { code: 3, out: '', err: 'prune-runs: refused: /x is a link\n' } });
   const r = await nightlyPrune({ ...d, now: at('2026-12-26T03:05:00Z') });
   assert.equal(r.did, 'failed');
@@ -104,6 +104,9 @@ test('prune: a failed prune-runs.sh is logged once and waits for the next night;
   const off = deps(); off.d.cfg = pruneConfig({ RUNNER_PRUNE: '0' });
   assert.equal((await nightlyPrune({ ...off.d, now: at('2026-12-26T03:05:00Z') })).did, 'off');
   assert.deepEqual(off.calls, []);
+  const dflt = deps(); dflt.d.cfg = pruneConfig({});
+  assert.deepEqual(await nightlyPrune({ ...dflt.d, now: at('2026-12-26T03:05:00Z') }), { did: 'off', why: 'off unless RUNNER_PRUNE=1' }, 'off by default (the user, 29 Dec)');
+  assert.deepEqual(dflt.calls, []);
 });
 
 test('prune: the guard is the self-update\'s: a build running or waiting at the GPU gate, or a live GPU lock, blocks', t => {
@@ -353,6 +356,8 @@ test('prune wiring: the guard reads the runner\'s live queue, running build and 
 test('prune wiring: the status line', () => {
   const ago = () => '5h ago', short = s => s;
   assert.equal(statusLine(undefined), '  prune: not reported (a runner from before the nightly prune)');
+  assert.equal(statusLine({ off: true }), '  prune: off (RUNNER_PRUNE=1 turns it on)');
+  assert.equal(statusLine({ off: true, did: 'pruned', at: 'x', runs: 2, mb: 10 }, { ago: () => '1d ago' }), '  prune: off (RUNNER_PRUNE=1 turns it on); the last: pruned 1d ago (2 run(s), 10 MB)');
   assert.equal(statusLine(null), '  prune: not yet');
   assert.equal(statusLine({ did: 'pruned', at: 'x', runs: 41, mb: 6200, waiting: null }, { ago, short }), '  prune: pruned 5h ago (41 run(s), 6200 MB)');
   assert.equal(statusLine({ did: 'failed', at: 'x', why: 'exit 3', waiting: '2 jobs queued' }, { ago, short }), '  prune: failed 5h ago: exit 3; waits: 2 jobs queued');
@@ -445,4 +450,14 @@ test('prune wiring: /api/status shows the prune live while it deletes, and "stop
   assert.equal(a.status.prune.did, 'pruned');
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).prune.deleting, undefined, 'deleting is never saved');
   assert.equal(statusLine({ did: 'started', at: 'x' }, { ago: () => '2h ago' }), '  prune: started 2h ago, not finished (the runner stopped during it)');
+});
+
+test('prune off (the default since 29 Dec): the runner\'s status says off and keeps the last prune; nothing runs', async () => {
+  const calls = [], state = { prune: { day: '2026-12-28', did: 'pruned', at: '2026-12-28T03:10:00Z', runs: 2, mb: 10 } }, status = {};
+  const tick = pruner({ cfg: pruneConfig({}), state, status, save: () => calls.push('save'), guard: () => null,
+    lock: () => { calls.push('lock'); return true; }, unlock: () => calls.push('unlock'), prune: async () => { calls.push('prune'); return { code: 0, out: '' }; } });
+  assert.equal((await tick(Date.parse('2026-12-29T03:05:00Z'))).did, 'off');
+  assert.deepEqual(calls, []);
+  assert.equal(status.prune.off, true);
+  assert.equal(statusLine(status.prune, { ago: () => '1d ago' }), '  prune: off (RUNNER_PRUNE=1 turns it on); the last: pruned 1d ago (2 run(s), 10 MB)');
 });

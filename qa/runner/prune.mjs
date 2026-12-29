@@ -192,7 +192,7 @@ export function pruner({ cfg, state, status, save, guard, lock, unlock, prune, s
       for (const l of r.did === 'pruned' ? pruneLog(r, cfg) : [`prune: failed: ${r.why}`]) log(l);
     }
     if (r.did === 'stopped') log(`prune: ${r.why}`);   // state.json keeps 'started': the night is done, the delete was not
-    status.prune = { ...memo, waiting: r.did === 'blocked' ? r.why : null };
+    status.prune = { ...memo, waiting: r.did === 'blocked' ? r.why : null, ...(r.did === 'off' ? { off: true } : {}) };   // off: qa/status.sh says so
     return r;
   };
 }
@@ -205,5 +205,6 @@ export function statusLine(p, { ago = t => t, short = s => s } = {}) {
     : p.did === 'pruned' ? `pruned ${ago(p.at)} (${p.runs} run(s), ${p.mb} MB${p.leftMb != null ? `; ${p.leftMb} MB left${p.over ? ', over the cap' : ''}` : ''})`
     : p.did === 'started' ? (p.deleting ? `started ${ago(p.at)}, still deleting` : `started ${ago(p.at)}, not finished (the runner stopped during it)`)
     : `${p.did} ${ago(p.at)}${p.why ? `: ${short(p.why, 80)}` : ''}`;
+  if (p.off) return `  prune: off (RUNNER_PRUNE=1 turns it on)${p.did ? `; the last: ${last}` : ''}`;
   return `  prune: ${last}${p.skipped ? `; night ${p.skipped} skipped (busy)` : ''}${p.waiting ? `; waits: ${short(p.waiting, 60)}` : ''}`;
 }

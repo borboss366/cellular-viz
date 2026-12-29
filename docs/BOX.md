@@ -140,7 +140,9 @@ images:
   `qa/status.sh` shows the last one ("prune: pruned 5h ago (N run(s),
   M MB; L MB left)", and what it waits for; while it deletes, "prune: started
   1m ago, still deleting"). It is off unless `RUNNER_PRUNE=1`
-  is in the env file; `RUNNER_PRUNE_HOUR` / `RUNNER_PRUNE_UNTIL` move
+  is in the env file, and then `qa/status.sh` says "prune: off
+  (RUNNER_PRUNE=1 turns it on)", with the last prune after it if there
+  was one; `RUNNER_PRUNE_HOUR` / `RUNNER_PRUNE_UNTIL` move
   the hours; the 3 days are not a setting. It is in the runner's
   loop, not a systemd timer, because only the runner knows its own
   queue and the job at its GPU gate.
