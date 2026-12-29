@@ -143,7 +143,7 @@ function standIn(nodes, animations = []) {
   const G = { asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: nodes.map((_, i) => i) }], buffers: [{ byteLength: off }], bufferViews: views, accessors,
     materials: [{ name: 'm' }],
     // n.prims: that many primitives (the owl's skin and its eyes since #666's wet coat), each with the node's keys
-    meshes: nodes.map(n => ({ extras: { targetNames: n.keys || [] }, primitives: Array.from({ length: n.prims || 1 }, () => ({ attributes: { POSITION: 0, ...(n.stem ? { _STEM: 2 } : {}) }, material: 0, indices: 5, ...(n.keys ? { targets: n.keys.map(() => ({ POSITION: 1 })) } : {}) })) })),
+    meshes: nodes.map(n => ({ name: n.name, extras: { targetNames: n.keys || [] }, primitives: Array.from({ length: n.prims || 1 }, () => ({ attributes: { POSITION: 0, ...(n.stem ? { _STEM: 2 } : {}) }, material: 0, indices: 5, ...(n.keys ? { targets: n.keys.map(() => ({ POSITION: 1 })) } : {}) })) })),
     nodes: nodes.map((n, i) => ({ name: n.name, mesh: i })),
     ...(animations.length ? { animations: animations.map(a => ({ name: a, samplers: [{ input: 3, output: 4 }], channels: [{ sampler: 0, target: { node: 0, path: 'rotation' } }] })) } : {}) };
   const b = writeGlb(G, Buffer.concat(parts)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length);

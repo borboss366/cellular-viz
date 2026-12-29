@@ -23,7 +23,7 @@ const OUT = path.join(ROOT, 'out', '47-tiger', 'whiskers'), W = 1920, H = 1080;
 const OPTIONS = ['none', 'cards', 'lines'], SHOTS = [{ name: 'look', phase: 'look' }, { name: 'drop', phase: 'drop' }];
 // in the head's frame (f ahead, u up, s to the near side; head units, tiger.json's mouth.HB): the roots on the muzzle's
 // pad, each whisker out to the side, fanned from up to down, LEN long, ROOT_W wide at the root (cards) tapering to 0
-export const WHISKERS = { n: 5, root: { f: 0.47, u: -0.03, s: 0.13 }, rootStep: 0.018, len: 0.5, fan: [0.35, -0.3], ahead: 0.15, droop: 0.06,
+const WHISKERS = { n: 5, root: { f: 0.47, u: -0.03, s: 0.13 }, rootStep: 0.018, len: 0.5, fan: [0.35, -0.3], ahead: 0.15, droop: 0.06,
   rootW: 0.012, colour: [0.82, 0.78, 0.68] };
 const J = JSON.parse(fs.readFileSync(path.join(ROOT, 'experiments/assets/47/tiger.json'), 'utf8')).mouth;
 

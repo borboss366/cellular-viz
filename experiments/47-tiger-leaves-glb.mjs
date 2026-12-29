@@ -524,7 +524,9 @@ export function makeJungle({ renderer, scene, leaves, base = ASSETS_47, guard = 
       owl = owlNode ? (owlNode.isMesh ? [owlNode] : owlNode.children.filter(o => o.isMesh && o.morphTargetDictionary)) : null;
       if (owl && !owl.length) owl = null;
       vines = nodes.jungle_vines; vineInfo = JJ.vines;
-      for (const [n, m] of Object.entries(nodes)) if (n.startsWith('jungle_')) { m.castShadow = m.receiveShadow = !(owl && owl.includes(m)); }
+      // every mesh of the jungle's file casts and takes the moon's shadow but the owl's (by object, not by name: three
+      // names a group's meshes after the mesh, review 2 of #718)
+      files.jungle.root.traverse(m => { if (m.isMesh) m.castShadow = m.receiveShadow = !(owl && owl.includes(m)); });
       counts.triangles += Object.values(files).filter(f => f !== files.leaves).reduce((a, f) => a + f.counts.triangles, 0) + 2;
       counts.draws += files.tiger.counts.meshes + files.jungle.counts.meshes + 1;
     })) return false;
