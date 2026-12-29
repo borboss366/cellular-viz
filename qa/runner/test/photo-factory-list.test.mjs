@@ -98,13 +98,20 @@ test('photo factory list: a bad item is skipped and counted with its reason, the
     { ...ok, src: '..%2fsecret.jpg' }, { ...ok, src: 'a%5cb.jpg' }, { ...ok, src: 'http://' }, { ...ok, src: 'http://[::1' }, { ...ok, src: 'http://127.0.0.1:99999/a.jpg' },
     { ...ok, src: 'http://h/a/../b.jpg' }, { ...ok, src: './a.jpg' }, { ...ok, src: 'HTTP://h/../x' },
   ];
+  // each bad item has an id of its own (review 2 of #722: with ok's id they were all skipped as repeated, whatever the
+  // address check said), so each is skipped for its own fault
+  const own = bad.map((b, i) => (b && typeof b === 'object' && b.id === ok.id ? { ...b, id: `bad${i}` } : b));
   const good = [ok, { ...ok, id: 'b', kind: 'video', src: '/approved/b', text: undefined }, { ...ok, id: 'c', src: 'https://127.0.0.1:9/approved/c?x=1' }];
-  const { items, skipped } = L.checkList({ v: 1, items: [good[0], ...bad, good[1], { ...ok }, good[2]] });
+  const { items, skipped } = L.checkList({ v: 1, items: [good[0], ...own, good[1], { ...ok }, good[2]] });
   assert.deepEqual(items.map(i => i.id), ['a', 'b', 'c']);
   assert.equal(items[1].text, '', 'a missing line is an empty one');
   assert.equal(skipped.length, bad.length + 1);
   assert.ok(skipped.every(s => typeof s.why === 'string' && s.why), 'each with its reason');
+  assert.deepEqual(skipped.slice(0, -1).filter(s => s.why === 'id: repeated'), [], 'no bad item skipped only as a repeated id');
+  assert.deepEqual(skipped.map(s => s.index), [...bad.map((_, i) => i + 1), bad.length + 2], 'each at its own place in the list');
   assert.equal(skipped.at(-1).why, 'id: repeated');
+  // and the address check itself, on every bad src
+  for (const b of bad) if (b && typeof b === 'object' && typeof b.src === 'string' && b.src !== ok.src) assert.ok(L.srcProblem(b.src), `srcProblem refuses ${JSON.stringify(b.src)}`);
   // only the six fields come back
   const extra = L.checkList({ v: 1, items: [{ ...ok, secret: 'x', __proto__: { y: 1 } }] }).items[0];
   assert.deepEqual(Object.keys(extra).sort(), ['h', 'id', 'kind', 'src', 'text', 'w']);
@@ -148,6 +155,14 @@ test('photo factory list: loadList makes each src absolute against the list\'s a
     assert.equal(asked, 'http://127.0.0.1:9/experiments/assets/photo-factory/list.json');
     assert.equal(rel.items[0].src, 'http://127.0.0.1:9/experiments/assets/photo-factory/a.jpg');
   } finally { if (had) Object.defineProperty(globalThis, 'location', had); else delete globalThis.location; }
+});
+
+test('photo factory list: an item whose src does not resolve against the list is skipped at its own index, the rest kept (review 2 of #722)', async () => {
+  const json = { v: 1, items: [{ id: 'x', kind: 'photo', src: 'https://127.0.0.1:9/x.jpg', text: '', w: 1, h: 1 }, { id: 'y', kind: 'photo', src: 'y.jpg', text: '', w: 1, h: 1 }] };
+  // a list from a non-hierarchical address: a relative src has nothing to resolve against, an absolute one still does
+  const r = await L.loadList('data:application/json,{}', async () => ({ ok: true, status: 200, json: async () => json }));
+  assert.deepEqual(r.items.map(i => i.id), ['x']);
+  assert.deepEqual(r.skipped, [{ index: 1, id: 'y', why: 'src: does not resolve against the list' }]);
 });
 
 test('photo factory list: srcProblem allows the three kinds of address and nothing else (review 1 of #722)', () => {

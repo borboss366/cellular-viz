@@ -97,7 +97,7 @@ export async function loadList(url, fetchFn = globalThis.fetch) {
   const base = typeof res.url === 'string' && res.url ? res.url : listUrl, out = [];
   items.forEach(it => {
     let src;
-    try { src = new URL(it.src, base).href; } catch { skipped.push({ index: -1, id: it.id, why: 'src: does not resolve against the list' }); return; }
+    try { src = new URL(it.src, base).href; } catch { skipped.push({ index: json.items.findIndex(x => x && x.id === it.id), id: it.id, why: 'src: does not resolve against the list' }); return; }
     out.push({ ...it, src });
   });
   return { items: out, skipped };
