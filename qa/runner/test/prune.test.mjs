@@ -456,6 +456,8 @@ test('prune off (the default since 29 Dec): the runner\'s status says off and ke
   const calls = [], state = { prune: { day: '2026-12-28', did: 'pruned', at: '2026-12-28T03:10:00Z', runs: 2, mb: 10 } }, status = {};
   const tick = pruner({ cfg: pruneConfig({}), state, status, save: () => calls.push('save'), guard: () => null,
     lock: () => { calls.push('lock'); return true; }, unlock: () => calls.push('unlock'), prune: async () => { calls.push('prune'); return { code: 0, out: '' }; } });
+  assert.equal(status.prune.off, true, 'off from the start, before the first tick');
+  assert.equal(status.prune.did, 'pruned');
   assert.equal((await tick(Date.parse('2026-12-29T03:05:00Z'))).did, 'off');
   assert.deepEqual(calls, []);
   assert.equal(status.prune.off, true);

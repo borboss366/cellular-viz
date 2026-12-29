@@ -177,6 +177,8 @@ export async function nightlyPrune({ now = Date.now(), cfg, memo, guard, lock, u
  */
 export function pruner({ cfg, state, status, save, guard, lock, unlock, prune, stopping = () => false, markerFile = null, log = () => {} }) {
   const marker = nightMarker(markerFile);
+  // off: the status says so from the start, not only after the first tick (a build can run long before it)
+  if (!cfg.enabled) status.prune = { ...(state.prune && typeof state.prune === 'object' ? state.prune : {}), waiting: null, off: true };
   return async (now = Date.now()) => {
     if (!state.prune || typeof state.prune !== 'object') state.prune = {};
     const memo = state.prune;
