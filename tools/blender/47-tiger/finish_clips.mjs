@@ -8,6 +8,10 @@
 // stacked, 960x1080, H.264). Prints per shot, from the pictures: the pixels that moved (by more than 4 and by more than
 // 24 of 255 in a channel; turntable.mjs's differ for the latter), and before -> after the share of black (luma <= 8),
 // the share in the tiger's orange (47's check's rule) and the mean luma of the darkest tenth (turntable.mjs's measure).
+// --head <shot>:<x>,<y>,<w>,<h> (again for each shot): that box of the shot's frames as they move (the strip's PNGs, at
+// the show's 960x540), three times larger, before above and after below, as <shot>-head.mp4, and per frame the pixels
+// in the box that differ by more than 24 between the two (the whiskers', #682): their least, middle and most, and the
+// middle of their change from one frame to the next (a shimmer shows as that change against the count).
 // Needs ffmpeg.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -44,5 +48,19 @@ for (const s of SHOTS) {
   const vb = path.join(BEFORE, `${s}-glb.mp4`), va = path.join(AFTER, `${s}-glb.mp4`);
   if (fs.existsSync(vb) && fs.existsSync(va)) ff(['-i', vb, '-i', va, '-filter_complex', 'vstack', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '23', '-movflags', '+faststart', path.join(OUT, `${s}.mp4`)]);
   console.log(`${s}: ${moved} px moved by > 4 (${differ(B, A)} by > 24) of ${W * H}${moved ? `, in x ${x0}-${x1}, y ${y0}-${y1}` : ''}; black ${f('black8')} %, orange ${f('orange')} %, darkest tenth ${f('dark10')}`);
+}
+const heads = args.flatMap((k, i) => (k === '--head' ? [args[i + 1]] : []));
+for (const h of heads) {
+  const [s, box] = h.split(':'), [x, y, w, hh] = box.split(',').map(Number), db = path.join(BEFORE, `${s}-glb`), da = path.join(AFTER, `${s}-glb`);
+  const frames = fs.readdirSync(da).filter(f => f.endsWith('.png') && fs.existsSync(path.join(db, f))).sort();
+  const counts = frames.map(f => { const B = rgb(path.join(db, f)), A = rgb(path.join(da, f)); let n = 0;
+    for (let yy = y; yy < y + hh; yy++) for (let xx = x; xx < x + w; xx++) { const i = 3 * (yy * W + xx);
+      if (Math.max(Math.abs(B[i] - A[i]), Math.abs(B[i + 1] - A[i + 1]), Math.abs(B[i + 2] - A[i + 2])) > 24) n++; }
+    return n; });
+  const med = a => a.slice().sort((p, q) => p - q)[Math.floor(a.length / 2)], step = counts.slice(1).map((c, i) => Math.abs(c - counts[i]));
+  const c = `crop=${w}:${hh}:${x}:${y},scale=${3 * w}:${3 * hh}:flags=neighbor`, fps = 30;
+  ff(['-framerate', `${fps}`, '-i', path.join(db, '%04d.png'), '-framerate', `${fps}`, '-i', path.join(da, '%04d.png'), '-filter_complex', `[0]${c}[p];[1]${c}[q];[p][q]vstack`,
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '16', '-movflags', '+faststart', path.join(OUT, `${s}-head.mp4`)]);
+  console.log(`${s} head ${w}x${hh} at ${x},${y}, ${frames.length} frames: pixels differing by > 24 least ${Math.min(...counts)}, middle ${med(counts)}, most ${Math.max(...counts)}; frame to frame middle change ${med(step)}, most ${Math.max(...step)}`);
 }
 console.log(`finish_clips: ${path.relative(ROOT, OUT)}`);

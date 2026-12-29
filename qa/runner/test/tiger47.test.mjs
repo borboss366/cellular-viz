@@ -20,7 +20,7 @@ import { bootHost, checkAdapter, ADAPTERS } from '../../../experiments/scene-hos
 import { checkControls } from '../../../experiments/host/map.js';
 import { STRIP_PX, STRIP_ROWS, loadTiger, freeTiger, countsOf, texturesOf } from '../../../experiments/47-tiger-leaves-glb.mjs';
 import { partsOf, makePlaceholder, PARTS } from '../../../experiments/47-tiger-placeholder.mjs';
-import { Scene, WebGLRenderer, PerspectiveCamera, MeshStandardMaterial, Texture, DataTexture } from '../../../experiments/vendor/three.module.js';
+import { Scene, WebGLRenderer, PerspectiveCamera, MeshStandardMaterial, Texture, DataTexture, BufferGeometry, Float32BufferAttribute, LineSegments, LineBasicMaterial } from '../../../experiments/vendor/three.module.js';
 import { trackGL, compileGuard } from '../../../experiments/host/three-kit.js';
 import { GLTFLoader } from '../../../experiments/vendor/GLTFLoader.js';
 import { BUDGET } from '../../../tools/blender/47-tiger/turntable.mjs';
@@ -609,9 +609,21 @@ test('47 tiger glb (2a): loaded, then warmed one step a task (add, the uploads, 
   assert.deepEqual(seen, got.stats.steps, 'each step its own task');
   assert.equal(got.stats.stepMs.length, 4); assert.ok(got.stats.longestMs >= 0 && got.stats.ms >= got.stats.loadMs);
   assert.ok(got.root.visible && got.root.parent === S2.scene, 'shown, in the caller\'s scene');
-  assert.deepEqual({ ...got.counts, textures: got.counts.textures.length }, { triangles: 1, vertices: 3, meshes: 1, bones: 0, materials: 1, textures: 0 });
+  assert.deepEqual({ ...got.counts, textures: got.counts.textures.length }, { triangles: 1, vertices: 3, meshes: 1, lines: 0, bones: 0, materials: 1, textures: 0 });
   freeTiger(got.root); assert.equal(S2.scene.children.length, 0);
   S2.renderer.dispose(); S2.tracked.release(); assert.equal(S2.live.size, 0, 'every GL object freed');
+});
+test('47 finish: the whiskers\' lines (#682) counted as lines, not triangles; their program warmed with the rest; freed to nothing', async () => {
+  const S2 = glbStage();
+  const parse = async (bytes, base) => {
+    const gltf = await new GLTFLoader().parseAsync(bytes, base);
+    const g = new BufferGeometry(); g.setAttribute('position', new Float32BufferAttribute([0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 1, 0], 3));
+    gltf.scene.add(new LineSegments(g, new LineBasicMaterial({ color: 0xd0c8b0 }))); return gltf;
+  };
+  const got = await quiet(() => loadTiger({ ...S2.base, parse }));
+  assert.deepEqual({ ...got.counts, textures: got.counts.textures.length }, { triangles: 1, vertices: 7, meshes: 1, lines: 2, bones: 0, materials: 2, textures: 0 });
+  assert.deepEqual(got.stats.steps, ['add', 'compile', 'first use of program 1 of 2', 'hidden frame'], 'two programs (the lines\' one) first used in the warm-up (one task holds both), not in a shown frame');
+  freeTiger(got.root); S2.renderer.dispose(); S2.tracked.release(); assert.equal(S2.live.size, 0, 'every GL object freed, the lines\' too');
 });
 test('47 tiger glb (2a): a texture is uploaded in its own task, before the compile (review 1)', async () => {
   const S2 = glbStage(); const uploads = [];
@@ -766,8 +778,13 @@ test('47 tiger glb (2a): tiger.json within the budget, when the file is in this 
   assert.ok(J.triangles <= BUDGET.triangles && J.bones <= BUDGET.bones && J.bytes <= BUDGET.fileBytes, JSON.stringify({ t: J.triangles, b: J.bones, bytes: J.bytes }));
   for (const t of J.textures) assert.ok(Math.max(...t.size) <= BUDGET.texturePx, t.name);
   // the coat first; stage 3 adds the mouth's three flat materials (the cavity, the tongue, the teeth); the finish (#682)
-  // the gums and the eyes' own, the coat's with the wet clear coat
-  assert.ok(['tiger', 'tiger,tiger_cavity,tiger_tongue,tiger_teeth', 'tiger,tiger_cavity,tiger_tongue,tiger_teeth,tiger_gums,tiger_eye'].includes(J.materials.join()), J.materials.join());
+  // the gums and the eyes' own, the coat's with the wet clear coat, and the whiskers' (GL lines, the user's pick)
+  assert.ok(['tiger', 'tiger,tiger_cavity,tiger_tongue,tiger_teeth', 'tiger,tiger_cavity,tiger_tongue,tiger_teeth,tiger_gums,tiger_eye,tiger_whiskers'].includes(J.materials.join()), J.materials.join());
+  if (J.materials.includes('tiger_whiskers')) {
+    assert.equal(J.lines, 40, 'the whiskers: 5 a side, 4 segments each (rig.WHISKERS), as LINES: no triangles');
+    assert.ok(J.nodes.includes('tiger_whiskers'));
+    assert.deepEqual(J.meshDetail.find(m => m.name === 'tiger_whiskers').materials, ['tiger_whiskers']);
+  }
   const eye = J.materialDetail && J.materialDetail.find(m => m.name === 'tiger_eye');
   if (eye) { assert.deepEqual(eye.clearcoat, { clearcoatFactor: 1, clearcoatRoughnessFactor: 0.05 }, 'the eyes\' wet coat (KHR_materials_clearcoat)'); assert.deepEqual(eye.emissiveFactor, [0.78, 0.78, 0.78], 'the eyes glow as the coat'); }
   const coat = J.materialDetail ? J.materialDetail.find(m => m.name === 'tiger') : J;
@@ -835,10 +852,12 @@ test('47 tiger glb (2c): jungle.json, the trunks, vines, ground and the owl, wit
   // every material's own reads, and every mesh with a normal-mapped material carries tangents (review 1: the first
   // test read the first material and the union of the meshes' attributes)
   for (const d of J.materialDetail) assert.equal(d.doubleSided, false, `${d.name} single-sided (the webgl-scene skill, 1a)`);
-  assert.deepEqual(Object.fromEntries(J.materialDetail.map(d => [d.name, d.emissiveFactor])), { forest: [1, 1, 1], watcher: [1, 1, 1], watcher_eye: [1, 1, 1] }, 'each map glows at 1: the owl\'s and the forest\'s (the fallen leaves\' glow, #666)');
-  for (const n of ['forest', 'watcher', 'watcher_eye']) assert.ok(J.materialDetail.find(d => d.name === n).emissiveMap, `${n}: an emission map`);
-  const glow = J.textures.find(t => t.name === 'forest_emit');
-  assert.ok(glow && glow.mime === 'image/png' && Math.max(...glow.size) <= 1024, 'the fallen leaves\' glow: a PNG of 1024 at most (jungle_model.GLOW_TEX)');
+  // the owl's maps glow at 1; the forest has no glow (the fallen leaves' baked glow moved no pixel at the show's size:
+  // dropped on the user's pick, 29 Dec)
+  assert.deepEqual(Object.fromEntries(J.materialDetail.map(d => [d.name, d.emissiveFactor])), { forest: [0, 0, 0], watcher: [1, 1, 1], watcher_eye: [1, 1, 1] }, 'the owl\'s maps glow at 1, the forest none');
+  for (const n of ['watcher', 'watcher_eye']) assert.ok(J.materialDetail.find(d => d.name === n).emissiveMap, `${n}: an emission map`);
+  assert.equal(J.materialDetail.find(d => d.name === 'forest').emissiveMap, undefined, 'the forest: no emission map');
+  assert.equal(J.textures.find(t => t.name === 'forest_emit'), undefined, 'no glow map in the file');
   assert.deepEqual(J.materialDetail.find(d => d.name === 'watcher_eye').clearcoat, { clearcoatFactor: 1, clearcoatRoughnessFactor: 0.05 }, 'the owl\'s wet eyes (KHR_materials_clearcoat)');
   assert.equal(J.materialDetail.find(d => d.name === 'watcher').clearcoat, undefined, 'the coat on the eyes only');
   const normal = new Set(J.materialDetail.filter(d => d.normalMap).map(d => d.name));

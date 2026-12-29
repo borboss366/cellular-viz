@@ -88,12 +88,13 @@
  "bones": 31,
  "byteParts": {
   "images": 1260587,
-  "json": 115304,
-  "meshes": 3104213
+  "json": 116184,
+  "meshes": 3104973
  },
- "bytes": 4480132,
+ "bytes": 4481772,
  "doubleSided": false,
  "fpb": 24,
+ "lines": 40,
  "materialDetail": [
   {
    "doubleSided": false,
@@ -166,6 +167,17 @@
    "emissiveStrength": 1,
    "name": "tiger_eye",
    "normalMap": true
+  },
+  {
+   "doubleSided": false,
+   "emissiveFactor": [
+    0,
+    0,
+    0
+   ],
+   "emissiveStrength": 1,
+   "name": "tiger_whiskers",
+   "normalMap": false
   }
  ],
  "materials": [
@@ -174,7 +186,8 @@
   "tiger_tongue",
   "tiger_teeth",
   "tiger_gums",
-  "tiger_eye"
+  "tiger_eye",
+  "tiger_whiskers"
  ],
  "meshDetail": [
   {
@@ -194,10 +207,19 @@
     "tiger_teeth",
     "tiger_tongue"
    ],
-   "name": "tiger.001"
+   "name": "tiger"
+  },
+  {
+   "attributes": [
+    "POSITION"
+   ],
+   "materials": [
+    "tiger_whiskers"
+   ],
+   "name": "tiger_whiskers"
   }
  ],
- "meshes": 1,
+ "meshes": 2,
  "mouth": {
   "HB": 1.1,
   "f": [
@@ -241,6 +263,7 @@
   "ear_f",
   "ear_n",
   "jaw",
+  "tiger_whiskers",
   "head",
   "neck",
   "chest",
@@ -258,11 +281,11 @@
   "tiger_rig"
  ],
  "scripts": {
-  "tools/blender/47-tiger/actions.py": "8cb623dbfa1631dd00d610f832dbde4450d83f50276e98cbe1aa15531f6c0521",
+  "tools/blender/47-tiger/actions.py": "213ccfa977ba74a1de95222a4a827e7012082c20023a6358c3d952e5e0322002",
   "tools/blender/47-tiger/common.py": "4965fbb15bdd6a876ad82376ceeeaab71cc0f7b2eb23a7f24693a62d30268832",
-  "tools/blender/47-tiger/export.py": "06ed33c06340da84509cf8bc9e01e972415777336d05ba1b2a6ec52d41475bfe",
+  "tools/blender/47-tiger/export.py": "9d3a3c9130587710821367c6cfb06ebd5640154e46a112ab51a5a5a90fc13822",
   "tools/blender/47-tiger/model.py": "1b9daae3f3979ad21767ed79abe6e07ec57a79cf720fb56cdd49cd9f96bbd249",
-  "tools/blender/47-tiger/rig.py": "08e32cc042d5271b1f9ba07fc140ccf0609c93b99ef683b34ad02fb57ebeec86",
+  "tools/blender/47-tiger/rig.py": "ca77e36c8b71b629b6e892f885339059a1311422177ec518f511a8894aaa6958",
   "tools/blender/47-tiger/stripes.py": "5b457f83a79479efba5da4be5d2a856340e6ef43778acabd0a52924f548dd4b6",
   "tools/blender/47-tiger/tiger.py": "1996be23c74f90491bb8ea38f2a155bca0c27d4afb6e8b03be0c4565fe8f11d1"
  },
@@ -294,13 +317,13 @@
   }
  ],
  "triangles": 44736,
- "vertices": 34376,
+ "vertices": 34426,
  "quantized": {
-  "bytes": 3512380,
-  "sha256": "b09969db96950f9f23e99cb6fb35dc25749c7dbc2bce1b6651c987c19caae96d",
+  "bytes": 3514020,
+  "sha256": "54607ee68cffea328e45c18fd48a6e1071599269eaca679fcfef32e1fec14617",
   "before": {
-   "bytes": 4480132,
-   "sha256": "e669ee3ff2fa9320f403e156c5d84c35bb3af67fdc341c083e76991bbec841ce"
+   "bytes": 4481772,
+   "sha256": "eb4c3b34deec4e915ec41762fc2a878abd07edcaa683d46134894b20fd9870a2"
   },
   "script": "tools/blender/47-tiger/quantize.mjs",
   "maxErr": {

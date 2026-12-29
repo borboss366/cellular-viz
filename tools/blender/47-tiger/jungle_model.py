@@ -12,13 +12,11 @@
 #                 decimated to GROUND_TRIS; the leaves and roots are baked onto it, colour and normal
 #   All four share one material, `forest`, and one map atlas (unwrapped by smart projection on a smoothed copy, packed
 #   together, texels by surface): colour (the paint's base colour, Cycles' diffuse colour pass) and a normal map from
-#   the detail, in the light copy's tangent space. The emission map (#666, forest_glow): the fallen leaves' own glow
-#   (their paint's emission, 0.85 x their layer light 0.1 x their colour), baked from the ground's detail, black
-#   elsewhere. Its values are tiny (a leaf's texel 3/255 in sRGB at the middle, 42 at most): in an 8-bit map stored
-#   linear (Non-Color) they round to 0 to 6, which is the likeliest reading of stage 2c's first bake, "black to the last
-#   bit" (its code was never committed); stored sRGB, as the owl's, they keep. GLOW_TEX px, a PNG. No fold shade in the
-#   colour: these surfaces have no glow of their own but the fallen leaves', so the moon lights them, and three draws
-#   its shadow live.
+#   the detail, in the light copy's tangent space. No emission map: the fallen leaves' paint glows, at 0.85 x their
+#   layer light 0.1 x their colour, and the finish (#666) baked it (stage 2c's first bake, black to the last bit, was
+#   most likely stored as an 8-bit linear map: docs/scenes/47-tiger-leaves.md, the finish), but at the show's size it
+#   moved no pixel, so the user's pick (t10's, 29 Dec) dropped it for its 17 KB. No fold shade in the colour: these
+#   surfaces have no glow, so only the moon lights them, and three draws its shadow live.
 #   jungle_owl    watchers.py's owl rebuilt with its parts apart: the skin decimated to OWL_TRIS, the eyeballs as they
 #                 are (spheres, so their keys turn them cleanly), and four lids (an upper and a lower each side, quarter
 #                 shells just outside the eyeball, hidden in the skin at rest). Its own material, `watcher`: colour and
@@ -33,7 +31,8 @@
 #                   look_l, look_r  both eyeballs turned LOOK_TURN about the head's upright axis, to its left / right
 #   The owl's eyeballs (#666, owl_wet_eyes) on their own material `watcher_eye`, watcher's with the coat layer on top
 #   (rig.EYE_COAT; glTF's KHR_materials_clearcoat, which three reads): stage 1's wet eyes, without a mask.
-# The finish (#682, #666) alone on the saved .blend, without baking the rest again:
+# The finish (#682, #666) alone on the saved .blend, without baking the rest again (the owl's coat; the forest's
+# material as run() leaves it, with no emission map):
 #   blender --background --factory-startup --python tools/blender/47-tiger/jungle_model.py -- finish
 # Left out: the other two watchers (the brief: the first one, and the others only if the user sees it in the frame),
 # the vines' swing (stage 3).
@@ -50,8 +49,6 @@ GROUND_TRIS = 12000
 OWL_TRIS = 4000             # the skin; the eyes and lids add theirs
 TEX_COL, TEX_NRM = 2048, 2048   # the forest's atlas (the budget: 2048 px at most)
 TEX_OWL = 512               # the owl's colour and emission
-GLOW_TEX = 1024             # the forest's emission map: the fallen leaves' glow (at 2048 a JPEG was 67,669 bytes, at
-                            # 1024 a PNG 17,076: the scene's budget had 111,161 left)
 OWL_MARGIN = 6
 SKIN_FIT = 0.74                # the owl's skin islands in [0, 0.74] of its map; its eyes painted in EYE_SQUARE
 EYE_SQUARE = (0.76, 0.76, 0.24)   # (u, v, size)
@@ -454,22 +451,12 @@ def run():
     log('jungle_model: ' + ', '.join(f'{o.name} {tri_count(o)}' for o in los + [ow]) + f'; all {sum(tri_count(o) for o in los + [ow])} triangles')
 
 
-def forest_glow():
-    """the fallen leaves' glow baked from the ground's detail into the forest's emission map (black on the trunks and
-    vines: no glow of their own), sRGB bytes; the forest's material gets it at strength 1"""
-    sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.device = 'CPU'; sc.cycles.samples = 16
-    lo, det = bpy.data.objects['jungle_ground'], bpy.data.objects['ground']
-    tex = os.path.join(MODEL, 'tex'); os.makedirs(tex, exist_ok=True)
-    em = image('forest_emit', GLOW_TEX, True)
-    tgt = bake_target('forest_glow_bake', [lo])
-    bake('EMIT', lo, det, em, True)
-    a = np.empty(len(em.pixels), np.float32); em.pixels.foreach_get(a); a = np.round(a.reshape(-1, 4)[:, :3] * 255)
-    if a.max() <= 1: raise RuntimeError(f'forest_glow: the bake is black (max {a.max()})')
-    em.filepath_raw = os.path.join(tex, 'forest_emit.png'); em.file_format = 'PNG'; em.save(); em.pack()
+def forest_material():
+    """the forest's material with its colour and normal maps and no emission map (as run() makes it; the finish's glow
+    bake, dropped, had put one on), and any emission image left from it gone"""
     los = [bpy.data.objects[n] for n in ('jungle_trunk_0', 'jungle_trunk_1', 'jungle_trunk_2', 'jungle_vines', 'jungle_ground')]
-    bpy.data.materials.remove(tgt)
-    final_material('forest', bpy.data.images['forest_col'], bpy.data.images['forest_nrm'], em, 0.85, los)
-    log(f'forest_glow: {GLOW_TEX} px, {int((a.max(1) > 0).sum())} texels lit, the brightest {int(a.max())}/255 (sRGB)')
+    final_material('forest', bpy.data.images['forest_col'], bpy.data.images['forest_nrm'], None, 0.85, los)
+    if bpy.data.images.get('forest_emit'): bpy.data.images.remove(bpy.data.images['forest_emit'])
 
 
 def owl_wet_eyes():
@@ -486,7 +473,7 @@ def owl_wet_eyes():
 
 
 def finish():
-    forest_glow()
+    forest_material()
     owl_wet_eyes()
 
 

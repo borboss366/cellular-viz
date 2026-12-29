@@ -114,6 +114,12 @@ test('47 tiger stage 3: the actions are the brief\'s table; walk and walk_flat m
   assert.ok(BW.zMax < 0.82 + 1e-3, `no vertex above the flank line takes it (z ${BW.zMax})`);
   assert.ok(BW.xMin > -0.45 - 1e-3 && BW.xMax < 0.38 + 1e-3, `only between the legs (x ${BW.xMin} to ${BW.xMax})`);
   assert.deepEqual(BW.materials, ['tiger'], 'the coat only (not the mouth, nor the eyes)');
+  // breathe swells it on its own axes (ahead, down, side: it hangs): sideways and down, never front to back (review 1
+  // of #718: it had the spine's axes)
+  const [ahead, down, side] = BW.breathe;
+  assert.deepEqual(ahead, [1, 1], 'no stretch front to back'); assert.ok(down[1] > 1.015 && side[1] > 1.035 && down[0] === 1 && side[0] === 1, JSON.stringify(BW.breathe));
+  // the whiskers (#682, GL lines): a node on the head's joint, not skinned, lines only
+  assert.deepEqual(P.whiskers, { parent: 'head', skinned: false, modes: [1], segments: 40 });
   for (const b of ['hips', 'spine1', 'spine2', 'spine3', 'chest', 'neck', 'belly', 'head', 'jaw', 'ear_n', 'ear_f', 'blade_n', 'blade_f',
     ...[1, 2, 3, 4, 5, 6].map(i => `tail${i}`), ...LEGS.flatMap(L => ['upper', 'lower', 'paw'].map(p => `${L.name}_${p}`))])
     assert.ok(P.bones.includes(b), `the brief's skeleton: ${b}`);

@@ -267,6 +267,47 @@ def head_axes():
     return to_head, hc, (to_head(1, 0, 0) - hc) / HB, (to_head(0, 1, 0) - hc) / HB, (to_head(0, 0, 1) - hc) / HB
 
 
+# the whiskers (#682, the user's pick of the three stills: GL lines, 29 Dec): WHISKERS.n each side, in the head frame (f
+# ahead, u up, s to the near side, head units), from the muzzle's pad out to the side, fanned from up to down, drooping
+# along their length; loose edges (glTF LINES, three's LineSegments: one pixel of the render target at any distance, no
+# triangles) in their own object, `tiger_whiskers`, on the head bone (three does not skin lines: the file makes it a
+# child of the head's joint, so it turns with the head)
+WHISKERS = {'n': 5, 'root': (0.47, -0.03, 0.13), 'rootStep': 0.018, 'len': 0.5, 'fan': (0.35, -0.3), 'ahead': 0.15,
+            'droop': 0.06, 'seg': 4, 'colour': (0.82, 0.78, 0.68)}
+
+
+def whiskers(rig):
+    to_head, hc, fx, ux, sx = head_axes()
+    W = WHISKERS; rf, ru, rs = W['root']; verts, edges = [], []
+    for side in (1, -1):
+        for i in range(W['n']):
+            t = i / (W['n'] - 1); up = W['fan'][0] + (W['fan'][1] - W['fan'][0]) * t
+            p0 = Vector(to_head(rf - 0.01 * i, ru - W['rootStep'] * (i - (W['n'] - 1) / 2), side * rs))
+            d = (sx * side + fx * W['ahead'] + ux * up).normalized()
+            for k in range(W['seg'] + 1):
+                q = k / W['seg']
+                verts.append(p0 + d * (W['len'] * HB * q) - ux * (W['droop'] * HB * q * q))
+                if k: edges.append((len(verts) - 2, len(verts) - 1))
+    old = bpy.data.objects.get('tiger_whiskers')
+    if old: bpy.data.objects.remove(old)
+    if bpy.data.meshes.get('tiger_whiskers'): bpy.data.meshes.remove(bpy.data.meshes['tiger_whiskers'])   # the name kept
+    me = bpy.data.meshes.new('tiger_whiskers'); me.from_pydata([tuple(v) for v in verts], edges, [])
+    m = bpy.data.materials.get('tiger_whiskers') or bpy.data.materials.new('tiger_whiskers')
+    m.use_nodes = True; nt = m.node_tree; nt.nodes.clear()
+    bs = nt.nodes.new('ShaderNodeBsdfPrincipled'); bs.inputs['Base Color'].default_value = (*W['colour'], 1)
+    out = nt.nodes.new('ShaderNodeOutputMaterial'); nt.links.new(bs.outputs[0], out.inputs['Surface'])
+    m.use_backface_culling = True   # single-sided as the file's others (lines have no sides; the file-wide check)
+    me.materials.append(m)
+    ob = bpy.data.objects.new('tiger_whiskers', me)
+    for c in bpy.data.objects['tiger'].users_collection: c.objects.link(ob)
+    # on the head bone at rest, where they were built
+    was = rig.data.pose_position; rig.data.pose_position = 'REST'; bpy.context.view_layer.update()
+    ob.parent = rig; ob.parent_type = 'BONE'; ob.parent_bone = 'head'
+    bpy.context.view_layer.update(); ob.matrix_world = Matrix.Identity(4)
+    rig.data.pose_position = was; bpy.context.view_layer.update()
+    log(f'whiskers: {len(edges)} line segments, {len(verts)} vertices, on the head bone')
+
+
 def flat_material(name, rgb):
     m = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     m.use_nodes = True; nt = m.node_tree; nt.nodes.clear()
@@ -522,6 +563,7 @@ def run():
     ob.parent = rig; ob.matrix_parent_inverse.identity()
     face_keys(ob, inside, below)
     wet_eyes(ob)
+    whiskers(rig)
     n = sum(1 for b in rig.data.bones if b.use_deform)
     log(f'rig: {n} deforming bones, {len(rig.data.bones) - n} controls')
 

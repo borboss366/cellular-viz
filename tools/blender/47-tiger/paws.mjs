@@ -289,7 +289,16 @@ export function measure(file) {
     bones: G.gj.skins[0].joints.map(j => names[j]),
     shapeKeys: G.gj.meshes[0].extras?.targetNames || [], animations,
     runs: RUNS.map(r => ({ ...r, ...play(G, r) })),
-    mouth: mouthOf(G, JSON.parse(fs.readFileSync(path.join(path.dirname(file), 'tiger.json'), 'utf8')).mouth), belly: bellyOf(G) };
+    mouth: mouthOf(G, JSON.parse(fs.readFileSync(path.join(path.dirname(file), 'tiger.json'), 'utf8')).mouth), belly: bellyOf(G), whiskers: whiskersOf(G) };
+}
+
+// the whiskers (#682): their node's parent in the file (three skins no lines: they ride the head's joint) and their
+// primitives' modes and segments
+export function whiskersOf(G) {
+  const i = G.gj.nodes.findIndex(n => n.name === 'tiger_whiskers'); if (i < 0) return null;
+  const parent = G.gj.nodes.find(n => (n.children || []).includes(i)), prims = G.gj.meshes[G.gj.nodes[i].mesh].primitives;
+  return { parent: parent ? parent.name : null, skinned: 'skin' in G.gj.nodes[i], modes: prims.map(p => p.mode ?? 4),
+    segments: prims.reduce((a, p) => a + G.gj.accessors[p.indices].count / 2, 0) };
 }
 
 // the belly bone's weights as the file holds them (#682, review 1 of #718): how many vertices take it, its largest
@@ -306,7 +315,13 @@ export function bellyOf(G) {
       out.xMin = Math.min(out.xMin, pos[3 * i]); out.xMax = Math.max(out.xMax, pos[3 * i]); out.zMax = Math.max(out.zMax, pos[3 * i + 1]);
     }
   }
-  return { ...out, max: r5(out.max), xMin: r5(out.xMin), xMax: r5(out.xMax), zMax: r5(out.zMax), materials: [...mats].sort() };
+  // breathe's scale on the belly, each of the bone's own axes' least and most (the exporter keeps Blender's bone axes:
+  // x ahead, y down along the bone, z to the side)
+  const br = G.gj.animations.find(a => a.name === 'breathe'), node = names.indexOf('belly');
+  const ch = br && br.channels.find(c => c.target.node === node && c.target.path === 'scale');
+  let breathe = null;
+  if (ch) { const v = G.acc(br.samplers[ch.sampler].output).v; breathe = [0, 1, 2].map(k => { let lo = Infinity, hi = -Infinity; for (let i = k; i < v.length; i += 3) { lo = Math.min(lo, v[i]); hi = Math.max(hi, v[i]); } return [r5(lo), r5(hi)]; }); }
+  return { ...out, max: r5(out.max), xMin: r5(out.xMin), xMax: r5(out.xMax), zMax: r5(out.zMax), materials: [...mats].sort(), breathe };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -66,7 +66,8 @@ def ease(x): return smooth(0.0, 1.0, x)
 
 class Action:
     """an action keyed every frame from `pose(f)`: {bone: {'rot': Q (armature axes, after the parent's), 'loc': v
-    (armature axes), 'scl': (side, along, up)}}, {'ik_<leg>': place}, and {shape key: value}"""
+    (armature axes), 'scl': the bone's own (x, along, z): (side, along, up) for a bone lying along the body, (ahead, down,
+    side) for the hanging belly}}, {'ik_<leg>': place}, and {shape key: value}"""
 
     def __init__(self, rig, ob, name, beats, loop, own):
         self.rig, self.ob, self.key, self.name, self.beats, self.loop, self.own = rig, ob, ob.data.shape_keys, name, beats, loop, own
@@ -234,7 +235,9 @@ def breathe(t):
     # one breath over the four beats: in for 1.6 beats, out for 2.4
     b = t * 4; s = ease(b / 1.6) if b < 1.6 else 1 - ease((b - 1.6) / 2.4)
     return ({'spine2': {'scl': (1 + 0.05 * s, 1, 1 + 0.03 * s)}, 'spine3': {'scl': (1 + 0.045 * s, 1, 1 + 0.035 * s)},
-             'chest': {'scl': (1 + 0.03 * s, 1, 1 + 0.03 * s)}, 'belly': {'scl': (1 + 0.04 * s, 1, 1 + 0.02 * s)}}, {})
+             'chest': {'scl': (1 + 0.03 * s, 1, 1 + 0.03 * s)}, 'belly': {'scl': (1, 1 + 0.02 * s, 1 + 0.04 * s)}}, {})
+# the belly hangs: its own axes are (ahead, down, side), so it swells 4 % sideways and 2 % down (review 1 of #718: it had
+# the spine's (side, along, up) and stretched front to back)
 
 
 def ear(t):

@@ -69,15 +69,17 @@ export function closePicture(img) { if (img && typeof img.close === 'function') 
 
 /** what a loaded file holds, counted in three (the numbers turntable.mjs checks against tiger.json and the budget) */
 export function countsOf(root) {
-  let triangles = 0, vertices = 0, meshes = 0, bones = 0; const textures = new Set(), materials = new Set();
+  let triangles = 0, vertices = 0, meshes = 0, bones = 0, lines = 0; const textures = new Set(), materials = new Set();
   root.traverse(o => {
-    if (!o.isMesh) return;
-    meshes++; const g = o.geometry;
-    triangles += (g.index ? g.index.count : g.attributes.position.count) / 3; vertices += g.attributes.position.count;
+    if (!o.isMesh && !o.isLineSegments) return;
+    const g = o.geometry, n = g.index ? g.index.count : g.attributes.position.count;
+    // the tiger's whiskers (#682) are glTF LINES: three's LineSegments, two indices a segment, no triangles
+    if (o.isMesh) { meshes++; triangles += n / 3; } else lines += n / 2;
+    vertices += g.attributes.position.count;
     if (o.isSkinnedMesh) bones = Math.max(bones, o.skeleton.bones.length);
     for (const m of [].concat(o.material)) { materials.add(m); for (const t of texturesOf(m)) textures.add(t); }
   });
-  return { triangles, vertices, meshes, bones, materials: materials.size,
+  return { triangles, vertices, meshes, lines, bones, materials: materials.size,
     textures: [...textures].map(t => ({ name: t.name, size: t.image ? [t.image.width, t.image.height] : null })) };
 }
 
@@ -145,7 +147,7 @@ export async function firstUses(renderer, slot, now = () => performance.now()) {
 /** frees what a loaded file made (geometry, materials, textures) */
 export function freeTiger(root) {
   root.traverse(o => {
-    if (!o.isMesh) return;
+    if (!o.isMesh && !o.isLine) return;   // the whiskers' lines too (#682)
     o.geometry.dispose();
     if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose();   // its bone texture (review 1 of #691)
     // each texture, and its bitmap (or the one a big picture's copy kept): review 3 of 2c
