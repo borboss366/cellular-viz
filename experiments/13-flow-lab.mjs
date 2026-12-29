@@ -304,20 +304,27 @@ export function createScene() {
     if (!wrap || typeof wrap.addEventListener !== 'function') return;
     if (wrap.style) wrap.style.touchAction = 'none';
     const listen = (ev, f) => wrap.addEventListener(ev, f, { signal: listening.signal });
-    const send = (phase, e) => {
-      const inbox = win && win.__gestures, w = wrap.clientWidth, h = wrap.clientHeight;
-      if (!inbox || typeof inbox.event !== 'function' || !(w > 0) || !(h > 0)) return false;
-      return inbox.event({ phase, id: `page${e.pointerId === undefined ? '' : e.pointerId}`, x: e.offsetX / w, y: e.offsetY / h });
+    // the point under the pointer, 0..1 across #wrap; null when the event carries none
+    const pointOf = e => { const w = wrap.clientWidth, h = wrap.clientHeight, x = e.offsetX / w, y = e.offsetY / h; return w > 0 && h > 0 && Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null; };
+    let held = null, last = null;   // the held pointer, and its stroke's last point sent
+    const send = (phase, e, p) => {
+      const inbox = win && win.__gestures;
+      if (!inbox || typeof inbox.event !== 'function' || !p) return false;
+      return inbox.event({ phase, id: `page${e.pointerId === undefined ? '' : e.pointerId}`, x: p.x, y: p.y });
     };
     // one pointer at a time, the primary button only (as stage-monitor.html): a second pointer while one is held is
     // ignored, so the held one's up still ends its stroke
-    let held = null;
     listen('pointerdown', e => {
       if (held !== null || (e.button !== undefined && e.button !== 0)) return;
-      if (send('start', e)) { held = e.pointerId; try { if (wrap.setPointerCapture) wrap.setPointerCapture(e.pointerId); } catch (x) { /* capture refused: the drag still ends on up */ } }
+      const p = pointOf(e);
+      if (send('start', e, p)) { held = e.pointerId; last = p; try { if (wrap.setPointerCapture) wrap.setPointerCapture(e.pointerId); } catch (x) { /* capture refused: the drag still ends on up */ } }
     });
-    listen('pointermove', e => { if (held !== null && e.pointerId === held) send('move', e); });
-    for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) listen(k, e => { if (held !== null && e.pointerId === held) { send('end', e); held = null; } });
+    listen('pointermove', e => { if (held === null || e.pointerId !== held) return; const p = pointOf(e); if (p && send('move', e, p)) last = p; });
+    // up ends where the pointer is (or where it last was, if the event has no point); a cancel or a lost capture can carry
+    // zeros or no numbers, so it ends at the last point sent (as stage-monitor.js cancel())
+    const end = (e, p) => { if (held === null || e.pointerId !== held) return; send('end', e, p || last); held = null; last = null; };
+    listen('pointerup', e => end(e, pointOf(e)));
+    for (const k of ['pointercancel', 'lostpointercapture']) listen(k, e => end(e, null));
   }
 
   // ---------- the frame (the page's draw) ----------

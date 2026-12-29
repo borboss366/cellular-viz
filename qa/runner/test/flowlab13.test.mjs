@@ -718,6 +718,20 @@ test('flowlab13 stir: start drops dye, moves push along the drag (one a frame), 
   assert.equal(view().active, 1, 'the drag started though the capture was refused');
   fire('pointerup', { pointerId: 4, offsetX: 500, offsetY: 270 }); P.frames(1);
   assert.equal(view().active, 0); assert.equal(P.host.gestures.view.active, 0);
+  // review 2: a cancel or a lost capture ends the stroke at its last point, whatever numbers the event carries (zeros,
+  // none): no push toward the corner, no end dropped by the inbox
+  wrap.setPointerCapture = () => {};
+  for (const [k, junk] of [['pointercancel', { offsetX: 0, offsetY: 0 }], ['lostpointercapture', {}]]) {
+    const ended = P.host.gestures.view.ended, dropped = P.host.gestures.view.dropped;
+    fire('pointerdown', { pointerId: 5, button: 0, offsetX: 480, offsetY: 270 }); P.frames(1);
+    fire('pointermove', { pointerId: 5, offsetX: 576, offsetY: 270 }); P.frames(1);
+    log = P.G.startLog();
+    fire(k, { pointerId: 5, ...junk }); P.frames(1);
+    assert.equal(P.host.gestures.view.ended, ended + 1, `${k}: the stroke ended`); assert.equal(P.host.gestures.view.dropped, dropped, `${k}: no event dropped`);
+    assert.equal(view().active, 0, `${k}: nothing held`);
+    assert.equal(log.filter(c => c[0] === 'uniform2f' && c[2] === 0 && c[3] === 1).length, 0, `${k}: no splat at the corner`);
+    assert.equal(pushes(log).length, 0, `${k}: no push (the end is where the stroke last was)`);
+  }
   assert.equal(P.qa.errors.length, 0, P.qa.errors.join('; '));
   P.pagehide(); P.host.dispose();
 });
