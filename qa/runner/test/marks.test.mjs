@@ -51,45 +51,45 @@ test('marksFromLog: schema v1 records, the last mark of each name per corpus id 
   const g = grid(100), mk = (ctx, idx, name, ms) => K.markRecord(ctx, idx, K.snapMark(g, name, ms));
   const recs = [
     { type: 'session', ctx: 0, v: 1, id: 's1', input: 'line:page' },
-    { type: 'track', ctx: 1, idx: 0, event: 'load', id: 'opus' },
+    { type: 'track', ctx: 1, idx: 0, event: 'load', id: 'tr-04' },
     { type: 'track', ctx: 2, idx: 1, event: 'load', file: '/private/tracks/some-artist-secret-title.flac' },
     { type: 'track', ctx: 3, idx: 2, event: 'load', file: '/private/tracks/unmapped.flac' },
     mk(10, 0, 'kickIn', truth(30) + 100), mk(20, 0, 'kickIn', truth(31) - 60), mk(21, 0, 'bar1', truth(32) + 20),
     mk(30, 1, 'bar1', truth(8) - 120), mk(40, 2, 'kickIn', truth(3)),
   ];
   const parsed = parseLog(toJsonl(recs));   // the page's records pass the scorer's schema check
-  const { marks, problems } = A.marksFromLog(parsed, { idOfStem: { 'some-artist-secret-title': 'one-more-time' } });
+  const { marks, problems } = A.marksFromLog(parsed, { idOfStem: { 'some-artist-secret-title': 'tr-07' } });
   const by = Object.fromEntries(marks.map(m => [`${m.id}/${m.name}`, m]));
-  assert.deepEqual(Object.keys(by).sort(), ['one-more-time/bar1', 'opus/bar1', 'opus/kickIn']);
-  assert.equal(by['opus/kickIn'].beat, 31, 'the later press wins');
-  assert.equal(by['opus/kickIn'].atMs, truth(31));
-  assert.equal(by['one-more-time/bar1'].beat, 8);
+  assert.deepEqual(Object.keys(by).sort(), ['tr-04/bar1', 'tr-04/kickIn', 'tr-07/bar1']);
+  assert.equal(by['tr-04/kickIn'].beat, 31, 'the later press wins');
+  assert.equal(by['tr-04/kickIn'].atMs, truth(31));
+  assert.equal(by['tr-07/bar1'].beat, 8);
   assert.equal(problems.length, 1);
   assert.match(problems[0], /track 2: no corpus id/);
   assert.ok(!JSON.stringify(marks).includes('secret'), 'no file name in the marks (R9)');
-  const refit = A.refit(marks, id => (id === 'opus' ? grid(100, 0) : null));
-  assert.equal(refit.find(m => m.id === 'opus' && m.name === 'kickIn').beat, 31, 'refit keeps the beat');
+  const refit = A.refit(marks, id => (id === 'tr-04' ? grid(100, 0) : null));
+  assert.equal(refit.find(m => m.id === 'tr-04' && m.name === 'kickIn').beat, 31, 'refit keeps the beat');
 });
 
 test('applyToCorpus: markAt on the one row, every other line byte-identical, warnings for unknown ids and unlisted names', () => {
   const text = fs.readFileSync(path.join(QA, 'corpus.json'), 'utf8');
   const marks = [
-    { id: 'opus', name: 'kickIn', beat: 412, atMs: 196321.4, rawMs: 196402, markSource: 'key' },
-    { id: 'opus', name: 'dropIn', beat: 600, atMs: 285700, rawMs: 285650, markSource: 'key' },
+    { id: 'tr-04', name: 'kickIn', beat: 412, atMs: 196321.4, rawMs: 196402, markSource: 'key' },
+    { id: 'tr-04', name: 'dropIn', beat: 600, atMs: 285700, rawMs: 285650, markSource: 'key' },
     { id: 'no-such-track', name: 'kickIn', beat: 1, atMs: 1000, rawMs: 990, markSource: 'key' },
-    { id: 'one-more-time', name: 'bar1', beat: 3, atMs: 1700, rawMs: 1690, markSource: 'key' },
+    { id: 'tr-07', name: 'bar1', beat: 3, atMs: 1700, rawMs: 1690, markSource: 'key' },
   ];
   const r = A.applyToCorpus(text, marks);
   const before = text.split('\n'), after = r.text.split('\n');
   assert.equal(after.length, before.length);
   const changed = before.map((l, i) => (l === after[i] ? null : i)).filter(i => i !== null);
-  assert.equal(changed.length, 1, 'only the opus row changes');
-  const row = JSON.parse(r.text).find(x => x.id === 'opus');
+  assert.equal(changed.length, 1, 'only the tr-04 row changes');
+  const row = JSON.parse(r.text).find(x => x.id === 'tr-04');
   assert.deepEqual(row.markAt.kickIn, { beat: 412, atMs: 196321.4, rawMs: 196402, markSource: 'key' });
   assert.equal(row.markAt.dropIn.beat, 600);
   assert.equal(r.changes.length, 2);
   assert.ok(r.warnings.some(w => /no-such-track: not a corpus.json row/.test(w)));
-  assert.ok(r.warnings.some(w => /opus: dropIn is not in its marks list/.test(w)));
+  assert.ok(r.warnings.some(w => /tr-04: dropIn is not in its marks list/.test(w)));
   assert.ok(!r.changes.some(c => /bar1/.test(c)), 'bar1 belongs to the mixes');
   const again = A.applyToCorpus(r.text, [{ ...marks[0], beat: 413, atMs: 196797 }]);
   assert.match(again.changes[0], /196321\.4 ms \(beat 412\) → 196797 ms \(beat 413/);
@@ -98,10 +98,10 @@ test('applyToCorpus: markAt on the one row, every other line byte-identical, war
 test('applyToMixes: bar1 → bar1At (s) on every mode A side of that id; mode B lines untouched; the recipes still load', () => {
   const text = fs.readFileSync(path.join(QA, 'mixes.json'), 'utf8');
   const marks = [
-    { id: 'one-more-time', name: 'bar1', beat: 3, atMs: 61734.56, rawMs: 61800, markSource: 'key' },
-    { id: 'opus', name: 'bar1', beat: 7, atMs: 300456.7, rawMs: 300400, markSource: 'key' },
-    { id: 'sandstorm', name: 'bar1', beat: 1, atMs: 1000, rawMs: 1000, markSource: 'key' },
-    { id: 'opus', name: 'kickIn', beat: 2, atMs: 900, rawMs: 900, markSource: 'key' },
+    { id: 'tr-07', name: 'bar1', beat: 3, atMs: 61734.56, rawMs: 61800, markSource: 'key' },
+    { id: 'tr-04', name: 'bar1', beat: 7, atMs: 300456.7, rawMs: 300400, markSource: 'key' },
+    { id: 'tr-01', name: 'bar1', beat: 1, atMs: 1000, rawMs: 1000, markSource: 'key' },
+    { id: 'tr-04', name: 'kickIn', beat: 2, atMs: 900, rawMs: 900, markSource: 'key' },
   ];
   const r = A.applyToMixes(text, marks);
   const before = text.split('\n'), after = r.text.split('\n');
@@ -109,7 +109,7 @@ test('applyToMixes: bar1 → bar1At (s) on every mode A side of that id; mode B 
   const doc = JSON.parse(r.text), a = doc.mixes.find(m => m.mode === 'A'), b = doc.mixes.find(m => m.mode === 'B');
   assert.deepEqual([a.out.bar1At, a.in.bar1At], [61.7346, 300.4567]);
   assert.ok(!('bar1At' in b.out) && !('bar1At' in b.in), 'mode B has no bar1At and gets none');
-  assert.ok(r.warnings.some(w => /sandstorm: no mix side with a bar1At/.test(w)));
+  assert.ok(r.warnings.some(w => /tr-01: no mix side with a bar1At/.test(w)));
   assert.equal(r.changes.length, 2);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'marks-mixes-'));
   try {
@@ -125,14 +125,14 @@ test('the CLI: a dry run prints the changes and writes nothing; no file name in 
     const g = grid(400), log = path.join(tmp, 'session.jsonl');
     fs.writeFileSync(log, toJsonl([
       { type: 'session', ctx: 0, v: 1, id: 's', input: 'line:page' },
-      { type: 'track', ctx: 1, idx: 0, event: 'load', id: 'opus', file: '/private/secret-file.flac' },
+      { type: 'track', ctx: 1, idx: 0, event: 'load', id: 'tr-04', file: '/private/secret-file.flac' },
       K.markRecord(2, 0, K.snapMark(g, 'kickIn', truth(100) + 70)),
       K.markRecord(3, 0, K.snapMark(g, 'bar1', truth(120) - 50)),
     ]));
     const corpus = fs.readFileSync(path.join(QA, 'corpus.json'), 'utf8'), mixes = fs.readFileSync(path.join(QA, 'mixes.json'), 'utf8');
     const out = execFileSync(process.execPath, [path.join(QA, 'marks-apply.mjs'), log], { encoding: 'utf8' });
-    assert.match(out, /corpus opus\.markAt\.kickIn: 50250 ms \(beat 100/);
-    assert.match(out, /mixes opus bar1At: null → 60\.25 s \(beat 120/);
+    assert.match(out, /corpus tr-04\.markAt\.kickIn: 50250 ms \(beat 100/);
+    assert.match(out, /mixes tr-04 bar1At: null → 60\.25 s \(beat 120/);
     assert.match(out, /dry run/);
     assert.ok(!/secret/.test(out), 'no file name (R9)');
     assert.equal(fs.readFileSync(path.join(QA, 'corpus.json'), 'utf8'), corpus, 'corpus.json untouched');

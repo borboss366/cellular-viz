@@ -111,7 +111,7 @@ Add `--no-open --json` for Claude Code.
 scp ~/Downloads/<session>.jsonl puggie@192.168.8.164:/home/puggie/pi-durable-worker/data/conductor-logs/
 ssh puggie@192.168.8.164 ls -l /home/puggie/pi-durable-worker/data/conductor-logs/
 ```
-- The 20-minute run and the hold test (corpus id `gasolina`) are two separate downloads. Copy both and write both
+- The 20-minute run and the hold test (corpus id `tr-17`) are two separate downloads. Copy both and write both
   names below.
 - Never put a log in the repo.
 
@@ -163,7 +163,7 @@ What the log counts (read on the Mac, the box scores it):
   **fix:controller**, ctx 2970-2985 s; each tap landed as a jump. Upper button 1 (hold) and lower button 1 (tap) both
   reach the clock as controller presses.
 
-### Hold test on the corpus id `gasolina` (on its own, auto-hold OFF)
+### Hold test on the corpus id `tr-17` (on its own, auto-hold OFF)
 1. Check that auto-hold says "off" (Shift+U toggles it).
 2. Play from the start. Wait for "locked" and a beat that is right.
 3. Hold (Shift+L): write the track time and the bpm.
@@ -276,7 +276,7 @@ Expected:
 
 - **Hold and SUSPECT (the user, 18 Nov): "SUSPECT comes super rarely, hold fixes the rare problems. Not worth
   investing more. With code we reached a reasonable maximum."**
-  - The hold test on `gasolina` was played by ear. No per-event track times were written down: the user judged it from
+  - The hold test on `tr-17` was played by ear. No per-event track times were written down: the user judged it from
     playing.
   - For the box agents: no more work on hold, SUSPECT or the tracker's beat logic before Saturday.
 

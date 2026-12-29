@@ -135,16 +135,17 @@ or isn't on the checks ref, is a failed gate.
 
 ### Real tracks (clock truth (b), #95)
 
-Four copyrighted tracks live only on the QA box, in `QA_AUDIO_DIR` (default
-`/home/puggie/pi-durable-worker/data/qa-audio/tracks`), never in git, a run folder or a report. Fixed names, each as
-`.flac`, `.wav`, `.m4a` or `.mp3` (looked up in that order): `darude-sandstorm`, `prodigy-voodoo-people`,
-`massive-attack-teardrop`, `james-brown`.
+The copyrighted tracks live only on the QA box, in `QA_AUDIO_DIR` (default
+`/home/puggie/pi-durable-worker/data/qa-audio/tracks`), never in git, a run folder or a report. An experiment names
+a track by its corpus id (`qa/corpus.json`, e.g. `tr-01`); the box's `corpus-map.json` beside the tracks folder
+gives its file stem, and the file is that stem as `.flac`, `.wav`, `.m4a` or `.mp3` (looked up in that order).
 
-- The page loads one from `/qa-audio/<name>` on the run's 127.0.0.1 server (nothing else serves them). Pass the name
-  as `params.track` (or in a variant or sweep), so the runner knows which runs need it.
-- A run whose `params.track` is missing isn't run, and its gates are skipped (an ℹ️ row, "skipped: track missing"),
-  never failed. A gate can name its track itself with `"track": "<name>"`.
-- `results.json` lists each used track as its file name, sha256, format, sample rate and, for `.m4a`/`.mp3`, the
+- The page loads one from `/qa-audio/<corpus id>` on the run's 127.0.0.1 server (nothing else serves them). Pass
+  the id as `params.track` (or in a variant or sweep), so the runner knows which runs need it.
+- A run whose track is missing isn't run, and its gates are skipped by name, never failed and never silently: an ℹ️
+  row and a note "track tr-01 not in corpus-map.json: skipped" (the map has no key for it) or "track tr-01 has no
+  file in the tracks folder: skipped". A gate can name its track itself with `"track": "<corpus id>"`.
+- `results.json` lists each used track as its corpus id (never its file name), sha256, format, sample rate and, for `.m4a`/`.mp3`, the
   encoder delay read from the file (LAME tag, iTunSMPB or the edit list), because a decoder offset matters against
   40 ms gates. Never the audio or the folder.
 

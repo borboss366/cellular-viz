@@ -52,7 +52,7 @@ export function expRunBody(exp, stamp, d, has = () => true, { sharedDirs = ['sha
     const size = r.size && r.size.w ? ` <span class="m">${r.size.w}×${r.size.h}</span>` : '';
     const vals = Object.entries(r.values || {}).map(([k, v]) => `${esc(k)} ${esc((JSON.stringify(v) ?? '—').slice(0, 80))}`).join(' · ');
     return `<div class="card"><b>${esc(r.label)}</b>${size}
-      ${r.skipped ? `<div class="m">skipped: track missing (${esc(r.skipped)})</div>` : ''}
+      ${r.skipped ? `<div class="m">${r.skipLine ? esc(r.skipLine) : `skipped: track missing (${esc(r.skipped)})`}</div>` : ''}
       ${nums ? `<div class="m">${nums}</div>` : ''}${vals ? `<div class="m">${vals}</div>` : ''}
       ${(r.errors || []).length ? `<div class="m">⚠ ${esc(r.errors.slice(0, 3).join(' / '))}</div>` : ''}
       ${stills}</div>`;

@@ -67,7 +67,19 @@ test('the id map: read from beside tracks/, missing is empty, resolve lists the 
     assert.deepEqual(got, [['a', 'artist-a', true, null], ['b', 'artist-b', false, 'no grid'], ['c', null, false, 'not in the map']]);
     fs.writeFileSync(path.join(root, 'corpus-map.json'), JSON.stringify({ tracks: {} }));
     assert.throws(() => C.loadMap(tracks), /version/);
+    for (const bad of [null, [], 'x']) {   // typeof null is 'object': refused too
+      fs.writeFileSync(path.join(root, 'corpus-map.json'), JSON.stringify({ version: 1, tracks: bad }));
+      assert.throws(() => C.loadMap(tracks), /version/, JSON.stringify(bad));
+    }
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('idOfStem: stem → corpus id, corpus ids only; a key the corpus lacks never wins, before or after its twin (#721)', () => {
+  // an old key kept beside its new one with the same stem, in both orders; a stray key; a non-string stem
+  const tracks = { 'old-a': 'stem-a', 'tr-01': 'stem-a', 'tr-12': 'stem-b', 'old-b': 'stem-b', stray: 'stem-c', 'tr-13': 7 };
+  assert.deepEqual(C.idOfStem(tracks), { 'stem-a': 'tr-01', 'stem-b': 'tr-12' });
+  assert.deepEqual(C.idOfStem(tracks, new Set(['old-a'])), { 'stem-a': 'old-a' }, 'the id set can be given');
+  assert.deepEqual(C.idOfStem(null), {});
 });
 
 test('checkBpm: gate rows within 1 % of the corpus BPM, bpmFitCore first, never medianBpm, skips say why', () => {

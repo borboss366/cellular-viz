@@ -210,7 +210,8 @@ No script or timer does these:
   - `qa/conduct-serve.mjs` through `conductor.sh` (`CONDUCTOR_TRACKS`,
     `CONDUCTOR_SESSIONS`).
   - The runner (`QA_AUDIO_DIR`, `qa/runner/audio.mjs`): audio checks
-    need the fixed tracks there and serve them only on 127.0.0.1.
+    find a track by corpus id through `corpus-map.json` beside that
+    folder and serve it only on 127.0.0.1.
 
 ### The QA tree (`QA_HOME`)
 

@@ -910,7 +910,9 @@ if (!CFG.once) {
 }
 if (!fs.existsSync(BUILDS_CLI)) log(`warning: ${BUILDS_CLI} not found; set QA_HOME to QA box's working copy`);
 log(`runner up at ${RUNNER_AT ? RUNNER_AT.slice(0, 7) : 'an unknown commit'}: ${CFG.repo}, checks from ${CFG.checksRef}, authors ${CFG.authors.join(',')}, label ${CFG.label}, every ${CFG.poll} s, state ${CFG.state}, GPU idle ≤ ${GPU.idleMax} % (${GPU.file})`);
-{ const a = scanTracks(CFG.audioDir); log(`tracks (QA_AUDIO_DIR ${CFG.audioDir}): ${a.present.length}/4 present${a.missing.length ? `, missing ${a.missing.join(', ')} (their gates are skipped)` : ''}`); }
+{ const a = scanTracks(CFG.audioDir), by = w => a.missing.filter(id => a.why[id] === w);
+  const gone = [...new Set(Object.values(a.why))].map(w => `${w}: ${by(w).join(', ')}`).join('; ');
+  log(`tracks (QA_AUDIO_DIR ${CFG.audioDir}): ${a.present.length}/${a.present.length + a.missing.length} corpus ids present${gone ? `; ${gone} (their runs and gates are skipped by name)` : ''}`); }
 if (state.queue.length) log(`resuming ${state.queue.length} queued build(s)`);
 // builds finished before settleBuild existed (e.g. viz-155-4, viz-159-1 on 1 Nov) still say "running": settle them once
 if (!CFG.once) {

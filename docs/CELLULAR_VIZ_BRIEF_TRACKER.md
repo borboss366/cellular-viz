@@ -94,7 +94,7 @@ Shift+1 button.
 ### D4. What stays global
 One tempo prior (120, σ 0.7), one onset threshold rule, one slew bound,
 one acquisition threshold. No per-track numbers. Predicted and accepted:
-Teardrop (~78 BPM) octave-doubles like Queen did; that is the ÷2 button's
+The slow track `tr-13` (~78 BPM) octave-doubles like an earlier slow test track did; that is the ÷2 button's
 demonstration, not a tuning job. If a second slow track at a real party
 matters, widening the prior is a numbered finding with its own truth.
 
@@ -154,6 +154,6 @@ changing any page.
 ## Done when
 
 Node suite green; `line` on main with the authority table; audio jobs
-(a) hard-green, (b) numbers printed for all four tracks with the Teardrop
+(a) hard-green, (b) numbers printed for all four tracks with the `tr-13`
 octave recorded as predicted, (c) re-lock printed; the user has heard the
 click sit and the hand fixes hold against the tracker.

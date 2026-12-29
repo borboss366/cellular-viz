@@ -89,7 +89,7 @@ test('#159: null samples are skipped, a row counts only with ≥ 3 s of them, an
 });
 
 test('#159: v2 excerpts end in 2 s of silence and have their own name', () => {
-  assert.equal(AC.excerptName({ track: 'darude-sandstorm', from: 30, len: 14 }), 'darude-sandstorm.30-14.v2.wav');
+  assert.equal(AC.excerptName({ track: 'tr-01', from: 30, len: 14 }), 'tr-01.30-14.v2.wav');
   const pcm = new Int16Array([5, -5, 7, -7]);   // 2 stereo frames
   const out = AC.padSilence(pcm, 10, 2);
   assert.equal(out.length, 4 + 2 * 10 * 2); assert.deepEqual(Array.from(out.subarray(0, 4)), [5, -5, 7, -7]);
@@ -99,18 +99,18 @@ test('#159: v2 excerpts end in 2 s of silence and have their own name', () => {
 });
 
 const AUDIO_EXP = extra => ({ version: 1, id: '16-hodge-kaleidoscope', kind: 'audio', warmup: 2, seconds: 16,
-  audio: { track: 'darude-sandstorm', from: 30, len: 16, noloop: true, via: 'fake' }, ...extra });
+  audio: { track: 'tr-01', from: 30, len: 16, noloop: true, via: 'fake' }, ...extra });
 
 test('experiment: kind and audio fields, the run window, and report-only gates', () => {
   assert.deepEqual(validate({ version: 1, id: '16-hodge-kaleidoscope' }).exp.kind, 'both');
   const ok = validate(AUDIO_EXP({ gates: [{ metric: 'audio.levelDuringDb', min: -40, report: true }] }));
   assert.deepEqual(ok.errors, []);
-  assert.deepEqual(ok.exp.audio, { track: 'darude-sandstorm', from: 30, len: 16, noloop: true, via: 'fake' });
+  assert.deepEqual(ok.exp.audio, { track: 'tr-01', from: 30, len: 16, noloop: true, via: 'fake' });
   const errs = raw => validate(raw).errors.join(' | ');
   assert.match(errs(AUDIO_EXP({ seconds: 10 })), /1\.5 s past the excerpt/);
-  assert.match(errs(AUDIO_EXP({ audio: { track: 'darude-sandstorm', len: 8, via: 'loop' } })), /audio-loop\.sh/);
+  assert.match(errs(AUDIO_EXP({ audio: { track: 'tr-01', len: 8, via: 'loop' } })), /audio-loop\.sh/);
   assert.match(errs(AUDIO_EXP({ audio: { track: 'some-other-song', len: 8 } })), /audio\.track/);
-  assert.match(errs({ version: 1, id: '16-hodge-kaleidoscope', audio: { track: 'darude-sandstorm', len: 8 } }), /only with kind "audio"/);
+  assert.match(errs({ version: 1, id: '16-hodge-kaleidoscope', audio: { track: 'tr-01', len: 8 } }), /only with kind "audio"/);
   assert.match(errs({ version: 1, id: '16-hodge-kaleidoscope', kind: 'gpu' }), /kind: one of/);
   assert.match(errs(AUDIO_EXP({ gates: [{ metric: 'audio.levelDuringDb', min: -40, report: 'yes' }] })), /report/);
 
@@ -119,8 +119,8 @@ test('experiment: kind and audio fields, the run window, and report-only gates',
   assert.equal(rows[0].ok, null); assert.equal(rows[0].skipped, true, 'report-only: an ℹ️ row, never a fail');
   assert.match(rows[0].value, /^would fail/); assert.match(rows[0].name, /report-only/);
   const missing = evalGates(validate(AUDIO_EXP({ gates: [{ metric: 'audio.levelDuringDb', min: -40 }] })).exp,
-    [{ ...run, metrics: {}, values: {}, skipped: 'darude-sandstorm' }], { missing: ['darude-sandstorm'] });
-  assert.equal(missing[0].skipped, true); assert.match(missing[0].value, /track missing/);
+    [{ ...run, metrics: {}, values: {}, skipped: 'tr-01' }], { missing: ['tr-01'] });
+  assert.equal(missing[0].skipped, true); assert.match(missing[0].value, /^track tr-01 is missing: skipped$/);
 });
 
 // ---------- audio-in's per-frame log ----------

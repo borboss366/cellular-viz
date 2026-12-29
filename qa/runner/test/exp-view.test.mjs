@@ -8,7 +8,8 @@ const d = {
   runs: [
     { label: 'default@1080p', size: { w: 1920, h: 1080 }, url: '26-lattice-gas.html?qa=1', metrics: { fps: 60.01, 'frameMs.p95': 17.2, errors: 0 }, values: { mass: 1234 },
       stills: ['stills/default@1080p-1.png', 'stills/default@1080p-2.png'], errors: [] },
-    { label: 'track@1080p', skipped: 'darude-sandstorm.flac', metrics: {}, values: {}, stills: [], errors: [] },
+    { label: 'track@1080p', skipped: 'tr-01.flac', metrics: {}, values: {}, stills: [], errors: [] },
+    { label: 'mapped@1080p', skipped: 'tr-12', skipLine: 'track tr-12 not in corpus-map.json: skipped', metrics: {}, values: {}, stills: [], errors: [] },
   ],
   checks: [{ script: 'check-events', dir: 'checks/check-events', gates: [] }],
   swipe: null,
@@ -40,7 +41,8 @@ test('expRunBody: stills that exist, URL-encoded \'@\', check links, failing gat
   assert.doesNotMatch(html, /shared-fast\/check\.md/);                         // its check.md isn't there
   assert.match(html, /<b>1\/2 gates pass<\/b>/);
   assert.ok(html.indexOf('errors = 0') < html.indexOf('fps ≥ 58'), 'the failing gate is listed first');
-  assert.match(html, /skipped: track missing \(darude-sandstorm\.flac\)/);
+  assert.match(html, /skipped: track missing \(tr-01\.flac\)/);   // an older run folder without skipLine
+  assert.match(html, /track tr-12 not in corpus-map\.json: skipped/);   // exp-run's own line when the run has one
   assert.match(html, /No swipe run in this folder/);
 });
 
