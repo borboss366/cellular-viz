@@ -29,7 +29,7 @@ export function checkPort(raw) {
 }
 
 // a plain static server over experiments/ (127.0.0.1 only)
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.wasm': 'application/wasm' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.mp4': 'video/mp4', '.wasm': 'application/wasm' };
 export async function serveExperiments({ port = 0 } = {}) {
   port = checkPort(port);
   const srv = http.createServer((req, res) => {

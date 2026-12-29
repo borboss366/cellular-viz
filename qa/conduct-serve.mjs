@@ -107,7 +107,7 @@ export const SESSION_RE = /^conductor-\d{8}-\d{6}(-[a-z0-9]{1,8})?$/;
 export const MAX_POST = 4 << 20, MAX_LINE = 64 << 10;
 export const RELAY_COOKIE = 'cvrelay=1';
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
-  '.jpg': 'image/jpeg', '.webp': 'image/webp', '.glb': 'model/gltf-binary', '.flac': 'audio/flac', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.ogg': 'audio/ogg', '.aif': 'audio/aiff', '.aiff': 'audio/aiff' };
+  '.jpg': 'image/jpeg', '.webp': 'image/webp', '.mp4': 'video/mp4', '.glb': 'model/gltf-binary', '.flac': 'audio/flac', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.ogg': 'audio/ogg', '.aif': 'audio/aiff', '.aiff': 'audio/aiff' };
 const SAFE_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.(html|js|mjs|css|json)$/;
 // the catalogue's stills (experiments/stills/<scene id>.jpg, tools/scene-stills.mjs), for the sets page's cards
 export const STILL_FILE = /^[a-z0-9][a-z0-9-]*\.jpg$/;
@@ -120,7 +120,9 @@ export const EXPERIMENT_DIRS = ['host', 'vendor'];
 // 52 Falling Leaves (27 Dec) loads ./assets/52/forest.jpg and leaves.jpg: a 404 here would send it to the panic path
 // on the stage while every other server (the box's, a plain static one) serves them. .webp too: the storage brief
 // (docs/BLENDER_FILES.md, #638) names .jpg and .webp as the pictures a scene keeps in experiments/assets
-export const ASSET_DIR = /^[a-z0-9][a-z0-9-]*$/, ASSET_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.(glb|json|jpg|webp)$/;
+// The Photo Factory's made test clip (#515 step 1, experiments/assets/photo-factory/clip.mp4): .mp4 as video/mp4, served
+// with ranges by sendFile, as a <video> asks for them
+export const ASSET_DIR = /^[a-z0-9][a-z0-9-]*$/, ASSET_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.(glb|json|jpg|webp|mp4)$/;
 
 /** the playable list: source tracks (corpus ids from the map) then the built mixes in renders/ (id = mix name) */
 export function listTracks(dir) {
