@@ -142,7 +142,8 @@ function standIn(nodes, animations = []) {
     { bufferView: 2, componentType: 5126, count: 3, type: 'SCALAR' }, { bufferView: 3, componentType: 5126, count: 2, type: 'SCALAR', min: [0], max: [1] }, { bufferView: 4, componentType: 5126, count: 2, type: 'VEC4' }, { bufferView: 5, componentType: 5123, count: 3, type: 'SCALAR' }];
   const G = { asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: nodes.map((_, i) => i) }], buffers: [{ byteLength: off }], bufferViews: views, accessors,
     materials: [{ name: 'm' }],
-    meshes: nodes.map(n => ({ extras: { targetNames: n.keys || [] }, primitives: [{ attributes: { POSITION: 0, ...(n.stem ? { _STEM: 2 } : {}) }, material: 0, indices: 5, ...(n.keys ? { targets: n.keys.map(() => ({ POSITION: 1 })) } : {}) }] })),
+    // n.prims: that many primitives (the owl's skin and its eyes since #666's wet coat), each with the node's keys
+    meshes: nodes.map(n => ({ extras: { targetNames: n.keys || [] }, primitives: Array.from({ length: n.prims || 1 }, () => ({ attributes: { POSITION: 0, ...(n.stem ? { _STEM: 2 } : {}) }, material: 0, indices: 5, ...(n.keys ? { targets: n.keys.map(() => ({ POSITION: 1 })) } : {}) })) })),
     nodes: nodes.map((n, i) => ({ name: n.name, mesh: i })),
     ...(animations.length ? { animations: animations.map(a => ({ name: a, samplers: [{ input: 3, output: 4 }], channels: [{ sampler: 0, target: { node: 0, path: 'rotation' } }] })) } : {}) };
   const b = writeGlb(G, Buffer.concat(parts)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length);
@@ -160,12 +161,12 @@ const JSONS = {
   'leaves.json': { variants: 1, translucency: 0.15, sheet: { russetDv: -0.5 } },
   'sheets.json': { mist: sheet('mist.webp', true), drop: sheet('drop.webp', false), breath: sheet('breath.webp', false), spray: sheet('spray.webp', false) },
 };
-function jungleStage(picture = null, jsons = JSONS) {
+function jungleStage(picture = null, jsons = JSONS, files = FILES) {
   const F = fakeGL([640, 360]), tracked = trackGL(F.gl);
   const renderer = new WebGLRenderer({ canvas: F.canvas, context: F.gl }), scene = new Scene(), camera = new PerspectiveCamera(30, 16 / 9, 0.05, 100);
   const pictures = [];
   const j = makeJungle({ renderer, scene, leaves: TM.layoutOf(1), base: '/a/', guard: compileGuard(),
-    fetchJson: async u => structuredClone(jsons[u.slice(3)]), fetchBytes: async u => FILES[u.slice(3)],
+    fetchJson: async u => structuredClone(jsons[u.slice(3)]), fetchBytes: async u => files[u.slice(3)],
     loadPicture: picture || (async () => { const t = new DataTexture(new Uint8Array(32).fill(90), 4, 2); t.needsUpdate = true; pictures.push(t); return t; }) });
   return { ...F, tracked, renderer, scene, camera, j, pictures, warmArgs: { camera, target: () => null } };
 }
@@ -191,6 +192,26 @@ test('47 stage 4: makeJungle warms in tasks, draws a crossing (the growl once it
   S.j.dispose();
   assert.equal(S.scene.children.length, 0, 'nothing left in the scene'); assert.equal(S.renderer.shadowMap.enabled, false);
   assert.equal(empty(S), 0, 'every GL object freed');
+});
+
+test('47 finish: an owl of two primitives (its eyes on their own material, #666): both take the lids and the look, neither casts a shadow (review 1 of #718)', async () => {
+  const keys = ['blink', 'blink_half', 'look_l', 'look_r'];
+  const S = jungleStage(null, JSONS, { ...FILES, 'jungle.glb': standIn([{ name: 'jungle_ground' }, { name: 'jungle_owl', keys, prims: 2 }, { name: 'jungle_vines', keys: ['swing_0'] }]) });
+  assert.equal(await quiet(() => S.j.warm(S.warmArgs)), true);
+  let node = null; S.scene.traverse(o => { if (o.name === 'jungle_owl') node = o; });
+  assert.ok(node && !node.isMesh, 'three loads the two primitives as a group');
+  const parts = node.children.filter(o => o.isMesh);
+  assert.equal(parts.length, 2);
+  for (const [open, half, shut] of [[1, 0, 0], [0.5, 1, 0], [0, 0, 1]]) {
+    frame(S, 2, { x: TM.CROSS.X0, ph: 0, go: 0, turn: 0, k: 0, stopK: 12, look: null }, { eyesOpen: open });
+    for (const o of parts) {
+      const D = o.morphTargetDictionary, I = o.morphTargetInfluences;
+      assert.deepEqual([I[D.blink_half], I[D.blink]], [half, shut], `eyes open ${open}: the lids on ${o.name}`);
+      assert.ok(Math.abs(I[D.look_l] + I[D.look_r] - 0.6 * open) < 1e-9, `eyes open ${open}: the look on ${o.name}`);
+      assert.equal(o.castShadow, false); assert.equal(o.receiveShadow, false);
+    }
+  }
+  S.j.dispose(); assert.equal(empty(S), 0, 'every GL object freed');
 });
 
 test('47 stage 4: makeJungle dropped at any step (stale) returns false and frees what it made so far, the shadow map off (review 1 of #691)', async () => {

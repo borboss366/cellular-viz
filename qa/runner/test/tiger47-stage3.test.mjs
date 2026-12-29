@@ -100,12 +100,21 @@ test('47 tiger stage 3: the actions are the brief\'s table; walk and walk_flat m
   assert.deepEqual(A.walk.nodes, A.walk_flat.nodes, 'go mixes the whole body');
   assert.deepEqual(A.walk.nodes, A.prowl.nodes);
   assert.equal(A.walk.nodes.length, P.bones.length, 'the walks hold every bone');
-  const legOrBody = /^(hind|fore)|^(hips|spine\d|chest|blade_)/;
+  const legOrBody = /^(hind|fore)|^(hips|spine\d|chest|blade_|belly)/;
   assert.deepEqual(A.look.nodes.filter(n => legOrBody.test(n)), [], 'look: no leg bone, no body bone');
   assert.ok(A.look.nodes.includes('head') && A.look.weights, 'look turns the head and blinks');
   for (const n of ['breathe', 'ear', 'tail_flick']) assert.deepEqual(A[n].nodes.filter(x => /^(hind|fore)/.test(x)), [], `${n}: no leg bone`);
   assert.ok(P.bones.length <= 48, `bones ${P.bones.length} (the budget: 48)`);
-  for (const b of ['hips', 'spine1', 'spine2', 'spine3', 'chest', 'neck', 'head', 'jaw', 'ear_n', 'ear_f', 'blade_n', 'blade_f',
+  // the belly (#682): in every action that moves the body (the walks, breathe, shake_off), in no other
+  for (const n of Object.keys(A)) assert.equal(A[n].nodes.includes('belly'), ['walk', 'walk_flat', 'prowl', 'breathe', 'shake_off'].includes(n), `${n} and the belly`);
+  // its weights: on the coat under the flanks only (rig.belly_weights), a share of the spine's, never all of a vertex
+  const BW = P.belly;
+  assert.ok(BW.vertices > 1000, `the belly weighs on ${BW.vertices} vertices (the body's and the tufts riding it)`);
+  assert.ok(BW.max > 0.1 && BW.max < 0.9, `the belly's largest weight ${BW.max}: a share`);
+  assert.ok(BW.zMax < 0.82 + 1e-3, `no vertex above the flank line takes it (z ${BW.zMax})`);
+  assert.ok(BW.xMin > -0.45 - 1e-3 && BW.xMax < 0.38 + 1e-3, `only between the legs (x ${BW.xMin} to ${BW.xMax})`);
+  assert.deepEqual(BW.materials, ['tiger'], 'the coat only (not the mouth, nor the eyes)');
+  for (const b of ['hips', 'spine1', 'spine2', 'spine3', 'chest', 'neck', 'belly', 'head', 'jaw', 'ear_n', 'ear_f', 'blade_n', 'blade_f',
     ...[1, 2, 3, 4, 5, 6].map(i => `tail${i}`), ...LEGS.flatMap(L => ['upper', 'lower', 'paw'].map(p => `${L.name}_${p}`))])
     assert.ok(P.bones.includes(b), `the brief's skeleton: ${b}`);
   assert.deepEqual(P.shapeKeys, ['blink', 'squint', 'snarl', 'ears_back', 'sniff']);

@@ -443,7 +443,7 @@ Before (main) and after, the Blender jungle at the strip's shots (tools/tiger-st
 
 | | Measured (29 Dec) | The budget |
 |---|---|---|
-| The scene's files (scene_size.mjs) | 11,969,844 bytes, headroom 30,156 (was 11,888,839): tiger.glb 3,478,728 -> 3,512,380 (gums, the eyes' material, the belly's weights and channels), jungle.glb 2,855,268 -> 2,876,176 (the glow's PNG 17,244 in it, the owl's eyes' material), tools/blender/47-tiger/ 471,372 -> 496,768 (whiskers.mjs, finish_clips.mjs, the scripts' additions), the .json files the rest | 12,000,000 |
+| The scene's files (scene_size.mjs) | 11,971,574 bytes, headroom 28,426 (was 11,888,839): tiger.glb 3,478,728 -> 3,512,380 (gums, the eyes' material, the belly's weights and channels), jungle.glb 2,855,268 -> 2,876,176 (the glow's PNG 17,244 in it, the owl's eyes' material), tools/blender/47-tiger/ 471,372 -> 498,395 (whiskers.mjs, finish_clips.mjs, the scripts' additions), the .json files the rest | 12,000,000 |
 | The tiger (tiger.json) | 44,736 triangles (264 left), 31 bones | 45,000; 48 |
 | The strip's pictures before -> after (finish_clips.mjs) | at most 2,731 pixels of 518,400 moved by more than 4 (the look); black, orange and the darkest tenth within 0.02 % and 0.01 luma at every shot | |
 | The load (warm_tasks.mjs, 10 fresh pages at 1080p, Metal) | the load median 688 ms (main 682), the longest task median 16.8 ms (main 16.2) | 1,000 ms; 50 ms |
