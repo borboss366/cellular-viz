@@ -234,7 +234,7 @@ function fakeDoc({ failPictures = false } = {}) {
     }
     if (tag === 'video') {
       const ls = {};
-      const v = { videoWidth: 64, videoHeight: 36, duration: 6, currentTime: 0, paused: true, muted: false, plays: 0, attrs: {},
+      const v = { videoWidth: 64, videoHeight: 36, duration: 6, currentTime: 0, readyState: 4, seeking: false, paused: true, muted: false, plays: 0, attrs: {},
         setAttribute(k, x) { v.attrs[k] = x; }, removeAttribute(k) { delete v.attrs[k]; },
         addEventListener(t, f) { (ls[t] = ls[t] || []).push(f); }, load() { if (v.src) setTimeout(() => (ls.loadeddata || []).forEach(f => f()), 1); },
         play() { v.paused = false; v.plays++; return Promise.resolve(); }, pause() { v.paused = true; }, requestVideoFrameCallback() { return 0; } };
@@ -246,8 +246,8 @@ function fakeDoc({ failPictures = false } = {}) {
   return { createElement, videos };
 }
 const listOf = items => async () => ({ items: items.map(i => ({ ...i })), skipped: [] });
-function run(sc, from, beats, step = 0.25, bpm = 120) {
-  for (let B = from; B < from + beats; B += step) sc.frame({ t: B * 60 / bpm, beats: B, bpb: BPB, bpm, now: B * 60000 / bpm, kicks: B % 1 === 0 ? [0] : [], beatWeight: 1, energy: 0, controls: { beatGain: 1, intensity: 1, load: 0.5, neon: 0.5, opacity: 1 } });
+function run(sc, from, beats, step = 0.25, bpm = 120, beatGain = 1) {
+  for (let B = from; B < from + beats; B += step) sc.frame({ t: B * 60 / bpm, beats: B, bpb: BPB, bpm, now: B * 60000 / bpm, kicks: B % 1 === 0 ? [0] : [], beatWeight: 1, energy: 0, controls: { beatGain, intensity: 1, load: 0.5, neon: 0.5, opacity: 1 } });
 }
 async function start(opts = {}) {
   const F = fakeGL([1920, 1080]), doc = fakeDoc(opts), sc = createScene({ listFn: opts.listFn || listOf(LIST), doc });
@@ -284,6 +284,29 @@ test('56 scene: init, the list through the seam, two sections; the centre holds 
   sc.dispose();
   assert.equal(F.live.size, 0, `left after dispose: ${[...F.live].map(o => o.kind).join(', ')}`);
   assert.ok(doc.videos.every(v => v.paused));
+});
+
+test('56 scene: a clip that has not played flies out as its first-frame still, never a black VideoTexture; live once it showed a frame', async () => {
+  const { sc } = await start();
+  run(sc, 0, 1); for (let i = 0; i < 5; i++) { await tick(); run(sc, 0, 0.25); }
+  run(sc, 0.5, 0.25);
+  let m = sc.qa.metrics;
+  assert.equal(m.stage, 'out'); assert.equal(m.centreKind, 'video', 'bar 0: the clip (job -1) flies out');
+  assert.equal(m.centreLive, false, 'not played here yet: its still');
+  const hold = 6 * 64 + 48;   // job 6, the clip: its hold from bar 12
+  run(sc, hold, 2, 0.25);
+  m = sc.qa.metrics;
+  assert.equal(m.stage, 'hold'); assert.equal(m.centre, 'clip'); assert.equal(m.centreLive, true, 'played in the hold: its own frame');
+  sc.dispose();
+});
+
+test('56 scene: beat.g is the knob\'s gain (0..3) for host/qa.js; the scene\'s terms cap at 2', async () => {
+  const { sc } = await start();
+  run(sc, 0, 1, 0.25, 120, 3);
+  assert.equal(sc.qa.metrics.beat.g, 3); assert.equal(sc.qa.metrics.g, 2); assert.equal(sc.qa.metrics.beat.capped, 2);
+  run(sc, 1, 1, 0.25, 120, 0);
+  assert.equal(sc.qa.metrics.beat.g, 0); assert.equal(sc.qa.metrics.g, 0);
+  sc.dispose();
 });
 
 test('56 scene: a list that fails, or pictures that fail, leave an empty factory running (no throw, never a black frame from it)', async () => {

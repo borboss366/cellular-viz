@@ -10,8 +10,9 @@
 //   - a section of 16 bars finishes one item (a "job"): the press releases job k at bar 11 of section k, it flies to
 //     the centre in that bar, holds bars 12 to 15 (4 bars), then flies to the wall of prints in bar 0 of the next;
 //   - in the 4 hold bars every belt steps once a bar only (the belts slow while the factory looks at the picture);
-//   - job k rides its own belt TRIP steps to the press's mouth and arrives WAIT steps before its release, so it waits
-//     there with its lamp lit, as the look shows; job k + 1 enters at the left during job k's hold.
+//   - each belt carries its next job of its kind as soon as the one before it on that belt has left the press; the job
+//     rides TRIP steps to the press's mouth and waits there with its lamp lit until its release (at least WAIT steps;
+//     sections when its turn is later), as the look shows: both belts busy (jobTag, jobOnBelt).
 // The press takes the list's items in its order (the approval order): job k is item k mod n.
 
 export const ASPECT = 16 / 9;

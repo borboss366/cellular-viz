@@ -80,13 +80,17 @@ function createPictures(doc) {
       const t = new VideoTexture(v); t.colorSpace = SRGBColorSpace; t.minFilter = LinearFilter; t.generateMipmaps = false;
       e.still = s; e.tex = t; e.state = 'ready'; loads++;
     });
+    // three's VideoTexture updates only from requestVideoFrameCallback while it plays; a seek or the first data must
+    // upload too, or it draws black
+    const upload = () => { if (e.tex && e.tex.isVideoTexture) e.tex.needsUpdate = true; };
+    v.addEventListener('loadeddata', upload); v.addEventListener('seeked', upload);
     v.addEventListener('error', () => { if (!e.freed) { e.state = 'failed'; fails++; } });
     v.src = item.src; v.load(); e.video = v;
   }
   function need(item, now) {
     let e = cache.get(item.id);
     if (!e) {
-      e = { id: item.id, item, state: 'loading', tex: null, still: null, video: null, img: null, freed: false, used: now, text: null, mats: {} };
+      e = { id: item.id, item, state: 'loading', tex: null, still: null, video: null, img: null, freed: false, used: now, text: null, mats: {}, played: false };
       cache.set(item.id, e);
       if (item.kind === 'video') loadVideo(e, item); else loadPhoto(e, item);
     }
@@ -327,7 +331,7 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
 
     const fin = finalPass({ fragmentShader: FINAL_FS, uniforms: { tScene: { value: null }, uFade: { value: 1 }, uFrame: { value: 0 } } });
     Mt(fin.material); G(fin.geometry);
-    return { scene, over, camera, own, Mt, belts, stations, press, ramG, lamps, pEyes, dust, cells, photoJob, videoJob, trays, offcuts, emptyWin, flyG, flyCard, flyPic, textMesh, textM, spot, key, hemi, fin };
+    return { scene, over, camera, own, belts, stations, ramG, lamps, pEyes, dust, cells, photoJob, videoJob, trays, offcuts, emptyWin, flyG, flyCard, flyPic, textMesh, textM, spot, key, hemi, fin };
   }
 
   // ------------------------------------------------------------ targets, size, init
@@ -398,6 +402,11 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
   function release() { return true; }
 
   // ------------------------------------------------------------ one frame
+  // a film strip (filmOnBelt's) laid out w wide: its base with sprockets one a height, its windows left to right
+  function layFilm(strip, w, fs, mat) {
+    strip.base.scale.set(w, fs.h, 1); strip.base.material.map.repeat.set(w / fs.h, 1);
+    strip.wins.forEach((m, i) => { m.material = mat; m.scale.set(fs.frame.w, fs.frame.h, 1); m.position.set(-w / 2 + L.film.gap + fs.frame.w / 2 + i * (fs.frame.w + L.film.gap), 0, 0); });
+  }
   // a picture's material for an item (its still, or its playing clip for the centre); a blank card's grey until it loads
   function picMat(e, live = false) {
     const key = live ? 'live' : 'still', tex = e && e.state === 'ready' ? (live ? e.tex : e.still) : null;
@@ -482,8 +491,7 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
     if (vj) {
       const e = pics.get(vj.item.id), fs = M.filmSize(vj.item), mat = picMat(e);
       VJ.g.visible = true; VJ.g.position.set(vj.x, L.videoY + 0.004 + fs.h / 2, 0.09);
-      VJ.base.scale.set(fs.w, fs.h, 1); VJ.base.material.map.repeat.set(fs.w / fs.h, 1);
-      VJ.wins.forEach((m, i) => { m.material = mat; m.scale.set(fs.frame.w, fs.frame.h, 1); m.position.set(-fs.w / 2 + L.film.gap + fs.frame.w / 2 + i * (fs.frame.w + L.film.gap), 0, 0); });
+      layFilm(VJ, fs.w, fs, mat);
     } else VJ.g.visible = false;
 
     // ---- the belts' load: trays and film offcuts between the jobs
@@ -494,8 +502,7 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
     const offMat = lastVideo ? picMat(lastVideo) : B.emptyWin, ofs = M.filmSize(lastVideo ? lastVideo.item : null), ow = ofs.frame.w + 2 * L.film.gap;
     B.offcuts.forEach((o, i) => {
       const f = vf[i]; o.g.visible = !!f; if (!f) return;
-      o.g.position.set(f.x, L.videoY + 0.004 + ofs.h / 2, 0.08); o.base.scale.set(ow, ofs.h, 1); o.base.material.map.repeat.set(ow / ofs.h, 1);
-      o.wins.forEach((m, k) => { m.material = offMat; m.scale.set(ofs.frame.w, ofs.frame.h, 1); m.position.set(-ow / 2 + L.film.gap + ofs.frame.w / 2 + k * (ofs.frame.w + L.film.gap), 0, 0); });
+      o.g.position.set(f.x, L.videoY + 0.004 + ofs.h / 2, 0.08); layFilm(o, ow, ofs, offMat);
     });
 
     // ---- the press: the ram slams on the release, taps on the kick; the lamps of the waiting jobs
@@ -524,7 +531,7 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
     }
 
     // ---- the flight and the finished print (drawn last, as sent)
-    let centreH = 0, playing = 0, videoT = null;
+    let centreH = 0, playing = 0, videoT = null, centreLive = false;
     // the overlay comes up with the final pass's fade (the first half second after the programs are ready), not before it
     const fadeIn = ready && readyAt !== null ? M.smooth(0, 0.5, tNow - readyAt) : 0;
     const fl = F.flight;
@@ -545,15 +552,19 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
         const v = e.video, dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : M.VIDEO_MAX_S, end = Math.min(M.VIDEO_MAX_S, dur);
         if (fl.stage === 'hold') {
           const want = Math.min(end, fl.held * 60 / (bpm > 0 ? bpm : 120));
-          live = true; videoT = want;
+          videoT = want;
           if (want >= end - 0.05) { if (!v.paused) v.pause(); if (Math.abs(v.currentTime - end) > 0.1) v.currentTime = Math.max(0, end - 0.04); }
           else {
             if (Math.abs(v.currentTime - want) > 0.3) v.currentTime = want;
             if (v.paused) { const p = v.play(); if (p && p.catch) p.catch(() => {}); }
           }
-        } else if (fl.stage === 'out') live = true;   // it leaves showing where it stopped
+        }
+        // the clip's own frame only once it has shown one (it played, or seeked, here); before that its first-frame still,
+        // never the black of a VideoTexture with nothing uploaded (a start or a seek straight into its flight out)
+        if (!e.played && v.readyState >= 2 && v.currentTime > 0 && !v.seeking) e.played = true;
+        live = e.played && (fl.stage === 'hold' || fl.stage === 'out');   // it leaves showing where it stopped
       }
-      const m = overMat(e, live);
+      const m = overMat(e, live); centreLive = live;
       B.flyG.visible = true; B.flyG.position.set(at.x, at.y, 0); B.flyG.rotation.z = fl.stage === 'hold' ? 0 : spin;
       B.flyCard.scale.set(at.w + 2 * bd * (at.w / cs.w), at.h + 2 * bd * (at.h / cs.h), 1);
       B.flyCard.material.color.set(HEX.card).multiplyScalar(M.PRINT_LIGHT * opacity * fadeIn);
@@ -599,11 +610,12 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
       w, g: BT.g, frames, compiled: ready, list: list.state, listError: list.error, items: items.length, skipped: list.skipped,
       ready: ready && list.state !== 'loading' && loadedNeeded, loads: pics.loads, fails: pics.fails,
       job: F.sec.k, sb: F.sec.sb, stage: fl ? fl.stage : 'trip', centre: fl && fl.item ? fl.item.id : null, centreKind: fl && fl.item ? fl.item.kind : null,
-      centreH, centreMaxH: tally.centreMaxH, firstHeld: tally.firstHeld, playing, playingMax: tally.playingMax, videoT,
+      centreH, centreMaxH: tally.centreMaxH, firstHeld: tally.firstHeld, playing, playingMax: tally.playingMax, videoT, centreLive,
       photoPos: F.photo.pos, videoPos: F.video.pos, photoSteps: tally.photoSteps, videoSteps: tally.videoSteps,
       cuts: tally.cuts, fixes: tally.fixes, releases: tally.releases, holds: tally.holds, look: F.look, slam: F.press.slam, lamps: { ...F.press.lamps },
       wall: F.wall.length, load, neon, intensity: light, kicks, dust, stop, stops: tally.stops,
-      beat: { g: BT.g, overshoot: BT.overshoot, strike: BT.strike },   // host/qa.js reads beat.g for __qa.beat.g
+      // host/qa.js gives beat.g as __qa.beat.g: the knob's own gain (0..3); the scene's terms cap it at 2 (g above)
+      beat: { g: Number.isFinite(ctl.beatGain) ? ctl.beatGain : 1, capped: BT.g, overshoot: BT.overshoot, strike: BT.strike },
     };
     qa.view = { render: target ? [target.width, target.height] : [0, 0], canvas: [W, H_], floatTargets: floatOk, three: REVISION, calls: R3.info.render.calls };
   }
