@@ -593,16 +593,15 @@ stills."
   not what it shows:
   - every frame of the scene's strip (`tools/scene-strip.mjs`), made
     on main and on the pull request's head, has the same pixels;
-  - the scene's frozen record (`frozen-three`) is the same, call for
-    call.
-- **The pull request says so,** with the command that compared the
-  frames, its count ("22 of 22 the same"), and a link to the stills
-  of both.
+  - the scene's frozen record (its `qa/runner/test/frozen-*.test.mjs`)
+    is the same.
+- **The pull request says so and links the stills** of both.
 - **Then no `hold` for his look.** It goes `ready-to-merge` as any
   other pull request: the reviews done, the box passed on the head, no
   question open.
-- **Not covered:** a scene with no frozen record, or a strip with any
-  frame that differs. Those wait for his look as before.
+- **Not covered:** a scene with no frozen record, a frozen record that
+  changed, or a strip with any frame that differs. Those wait for his
+  look as before.
 
 ## Steered from a phone (herdr-core)
 
