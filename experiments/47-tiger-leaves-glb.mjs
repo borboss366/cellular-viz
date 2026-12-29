@@ -69,15 +69,17 @@ export function closePicture(img) { if (img && typeof img.close === 'function') 
 
 /** what a loaded file holds, counted in three (the numbers turntable.mjs checks against tiger.json and the budget) */
 export function countsOf(root) {
-  let triangles = 0, vertices = 0, meshes = 0, bones = 0; const textures = new Set(), materials = new Set();
+  let triangles = 0, vertices = 0, meshes = 0, bones = 0, lines = 0; const textures = new Set(), materials = new Set();
   root.traverse(o => {
-    if (!o.isMesh) return;
-    meshes++; const g = o.geometry;
-    triangles += (g.index ? g.index.count : g.attributes.position.count) / 3; vertices += g.attributes.position.count;
+    if (!o.isMesh && !o.isLineSegments) return;
+    const g = o.geometry, n = g.index ? g.index.count : g.attributes.position.count;
+    // the tiger's whiskers (#682) are glTF LINES: three's LineSegments, two indices a segment, no triangles
+    if (o.isMesh) { meshes++; triangles += n / 3; } else lines += n / 2;
+    vertices += g.attributes.position.count;
     if (o.isSkinnedMesh) bones = Math.max(bones, o.skeleton.bones.length);
     for (const m of [].concat(o.material)) { materials.add(m); for (const t of texturesOf(m)) textures.add(t); }
   });
-  return { triangles, vertices, meshes, bones, materials: materials.size,
+  return { triangles, vertices, meshes, lines, bones, materials: materials.size,
     textures: [...textures].map(t => ({ name: t.name, size: t.image ? [t.image.width, t.image.height] : null })) };
 }
 
@@ -145,7 +147,7 @@ export async function firstUses(renderer, slot, now = () => performance.now()) {
 /** frees what a loaded file made (geometry, materials, textures) */
 export function freeTiger(root) {
   root.traverse(o => {
-    if (!o.isMesh) return;
+    if (!o.isMesh && !o.isLine) return;   // the whiskers' lines too (#682)
     o.geometry.dispose();
     if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose();   // its bone texture (review 1 of #691)
     // each texture, and its bitmap (or the one a big picture's copy kept): review 3 of 2c
@@ -518,8 +520,15 @@ export function makeJungle({ renderer, scene, leaves, base = ASSETS_47, guard = 
       shake.tracks = shake.tracks.filter(t => { const n = t.name.split('.')[0]; return !TIGER.HEAD.includes(n) && !t.name.endsWith('morphTargetInfluences'); });
       clips.shake_body = shake;
       for (const [k, c] of Object.entries(clips)) { const a = mixer.clipAction(c); a.play(); a.setEffectiveWeight(0); a.paused = true; acts[k] = a; }
-      owl = nodes.jungle_owl; vines = nodes.jungle_vines; vineInfo = JJ.vines;
-      for (const [n, m] of Object.entries(nodes)) if (n.startsWith('jungle_')) { m.castShadow = m.receiveShadow = n !== 'jungle_owl'; }
+      // the owl: one mesh, or (since its eyes have their own material, the wet coat of #666) a group of one a material,
+      // every one with the same keys
+      const owlNode = files.jungle.root.getObjectByName('jungle_owl');
+      owl = owlNode ? (owlNode.isMesh ? [owlNode] : owlNode.children.filter(o => o.isMesh && o.morphTargetDictionary)) : null;
+      if (owl && !owl.length) owl = null;
+      vines = nodes.jungle_vines; vineInfo = JJ.vines;
+      // every mesh of the jungle's file casts and takes the moon's shadow but the owl's (by object, not by name: three
+      // names a group's meshes after the mesh, review 2 of #718)
+      files.jungle.root.traverse(m => { if (m.isMesh) m.castShadow = m.receiveShadow = !(owl && owl.includes(m)); });
       counts.triangles += Object.values(files).filter(f => f !== files.leaves).reduce((a, f) => a + f.counts.triangles, 0) + 2;
       counts.draws += files.tiger.counts.meshes + files.jungle.counts.meshes + 1;
     })) return false;
@@ -637,11 +646,13 @@ export function makeJungle({ renderer, scene, leaves, base = ASSETS_47, guard = 
       vineInfo.keys.forEach((k, q) => { vines.morphTargetInfluences[vines.morphTargetDictionary[k]] = w[q]; });
     }
     if (owl) {
-      const D = owl.morphTargetDictionary, I = owl.morphTargetInfluences, [h, s] = lidWeights(1 - TM.clamp01(J.eyesOpen));
-      I[D.blink_half] = h; I[D.blink] = s;
-      const side = TM.unit(17, Math.floor(b / Math.max(1, bpb))) < 0.5 ? 'look_l' : 'look_r';
-      I[D.look_l] = I[D.look_r] = 0; I[D[side]] = 0.6 * TM.clamp01(J.eyesOpen);
-      owl.visible = J.phase !== 'drop' && J.phase !== 'look';
+      const [h, s] = lidWeights(1 - TM.clamp01(J.eyesOpen)), side = TM.unit(17, Math.floor(b / Math.max(1, bpb))) < 0.5 ? 'look_l' : 'look_r';
+      for (const o of owl) {
+        const D = o.morphTargetDictionary, I = o.morphTargetInfluences;
+        I[D.blink_half] = h; I[D.blink] = s;
+        I[D.look_l] = I[D.look_r] = 0; I[D[side]] = 0.6 * TM.clamp01(J.eyesOpen);
+        o.visible = J.phase !== 'drop' && J.phase !== 'look';
+      }
     }
     tigerFrame(b, bpb);
     // a drop sheet on each drip that fell (the hats)
