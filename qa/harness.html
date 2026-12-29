@@ -42,21 +42,15 @@
   <label>Experiment</label>
   <select id="exp">
     <option value="01-gray-scott.html">01 Gray-Scott</option>
-    <option value="02-lenia.html">02 Lenia</option>
-    <option value="03-lenia-audio.html">03 Lenia audio</option>
-    <option value="04-lenia-metronome.html">04 Lenia metronome</option>
     <option value="05-flow-lenia.html">05 Flow Lenia</option>
-    <option value="06-lenia-effects.html" selected>06 Lenia effects</option>
+    <option value="scene.html?s=06-lenia-effects" selected>06 Lenia effects</option>
     <option value="09-riemann.html">09 Riemann zeta</option>
     <option value="11-riemann-show.html">11 Riemann show</option>
     <option value="12-mass-gap.html">12 Mass Gap</option>
     <option value="scene.html?s=13-flow-lab">13 Flow Lab</option>
-    <option value="14-round-point.html">14 Round Point</option>
-    <option value="16-hodge-kaleidoscope.html">16b Hodge Kaleidoscope</option>
-    <option value="18-little-bang.html">18 Little Bang</option>
-    <option value="19-skate-park.html">19 Skate Park</option>
+    <option value="scene.html?s=16-hodge-kaleidoscope">16b Hodge Kaleidoscope</option>
+    <option value="scene.html?s=18-little-bang-2">18b Little Bang 2</option>
     <option value="23-shape-shifter.html">23 Shape Shifter</option>
-    <option value="25-shape-shifter-2.html">25 Shape Shifter II</option>
     <option value="custom">custom URL below</option>
   </select>
   <label>Custom URL (only for "custom")</label>
@@ -234,7 +228,10 @@ async function runOne(v, i, n) {
   results.push({ label: v.label, url, agg, score: sc, videoUrl, videoSize, verdict: '', series });
 }
 
-function fname(label) { return ($('exp').value.replace('.html','') + '_' + label).replace(/[^\w-]+/g, '-') + '.webm'; }
+// the experiment as a name: a page without .html, a hosted scene by its module (scene.html?s=06-lenia-effects ->
+// 06-lenia-effects), as qa/run-exp.mjs names it
+function expName() { const v = $('exp').value; return v.match(/^scene\.html\?(?:.*&)?s=([\w-]+)/)?.[1] || v.replace('.html', ''); }
+function fname(label) { return (expName() + '_' + label).replace(/[^\w-]+/g, '-') + '.webm'; }
 
 function render() {
   const rows = results.map((r, i) => {
@@ -257,7 +254,7 @@ function render() {
 }
 
 function report() {
-  const exp = $('exp').value.replace('.html','');
+  const exp = expName();
   let md = `QA sweep · ${exp} · ${new Date().toISOString().slice(0,16)}\n`;
   md += `| variant | score | cover | motion | pulse | colour | fps | verdict |\n|---|---|---|---|---|---|---|---|\n`;
   for (const r of results) {

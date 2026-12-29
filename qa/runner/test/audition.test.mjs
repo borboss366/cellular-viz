@@ -1,4 +1,4 @@
-// The audition page (docs/CELLULAR_VIZ_BRIEF_SET_RELEASE.md Task 1): qa/audition.mjs's rules on the repo's real pages
+// The audition page (docs/done/CELLULAR_VIZ_BRIEF_SET_RELEASE.md Task 1): qa/audition.mjs's rules on the repo's real pages
 // and on fake check results, and conduct-serve's /api/audition routes (the rows, the verdict file in the sessions
 // folder). No browser.
 //   node --test qa/runner/test/audition.test.mjs
@@ -18,7 +18,7 @@ const src = f => fs.readFileSync(path.join(EXP, f), 'utf8');
 test('audition: a scene page is NN-name.html that loads panic.js; the tool pages are not; the set\'s scenes are', () => {
   const all = fs.readdirSync(EXP).filter(f => f.endsWith('.html'));
   const scenes = all.filter(f => A.isScenePage(f, src(f)));
-  assert.ok(scenes.length >= 20, `${scenes.length} scenes`);
+  assert.ok(scenes.length >= 12, `${scenes.length} scenes`);   // 12 since eight old pages went to trash/ (#703)
   for (const f of ['clock-conductor.html', 'set.html', 'setup-check.html', 'audition.html', 'clock-publish.html', 'clock-truth.html']) assert.ok(!scenes.includes(f), `${f} is not a scene`);
   const set = JSON.parse(src('set.json'));
   // a hosted scene (scene.html?s=<id>, #374) is not an NN-name.html page; its module is experiments/<id>.mjs

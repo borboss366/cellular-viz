@@ -86,7 +86,7 @@ test('sharedTarget: the page itself, else the scene host, else the page as befor
     assert.deepEqual(sharedTarget(dir, '13-flow-lab'), { page: 'scene', query: 's=13-flow-lab' });
     put('13-flow-lab.html');   // before #567: the page is still there and is what the shared gates open
     assert.deepEqual(sharedTarget(dir, '13-flow-lab'), { page: '13-flow-lab', query: '' });
-    assert.deepEqual(sharedTarget(dir, '14-round-point'), { page: '14-round-point', query: '' });
+    assert.deepEqual(sharedTarget(dir, '23-shape-shifter'), { page: '23-shape-shifter', query: '' });
     fs.rmSync(path.join(dir, 'scene.html')); fs.rmSync(path.join(dir, '13-flow-lab.html'));
     assert.deepEqual(sharedTarget(dir, '13-flow-lab'), { page: '13-flow-lab', query: '' });
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }

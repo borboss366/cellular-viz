@@ -2,7 +2,10 @@
 // qa/<exp-folder>/runs/<YYYY-MM-DD-HHMM>/ with results.json, report.md,
 // one PNG still per variant, console.log and (git-ignored) .webm videos.
 //
-//   node qa/run.mjs --exp 06-lenia-effects.html [--variants file.txt] [--warm 4] [--dur 12]
+//   node qa/run.mjs --exp scene.html?s=06-lenia-effects [--variants file.txt] [--warm 4] [--dur 12]
+//
+// --exp: a page in experiments/, or a scene module on the scene host (scene.html?s=<id>; 06's own page was
+// deleted when its script became 06-lenia-effects.mjs).
 //
 // --variants: same lines as the harness textarea (label :: query ::tap).
 // Without it the harness defaults are used.
@@ -12,6 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { expName } from './run-exp.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '..');
@@ -21,16 +25,18 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((a, x, i, all) => {
   if (x.startsWith('--')) a.push([x.slice(2), all[i + 1] && !all[i + 1].startsWith('--') ? all[i + 1] : true]);
   return a;
 }, []));
-const exp = args.exp || '06-lenia-effects.html';
+const exp = args.exp || 'scene.html?s=06-lenia-effects';
 const warm = +(args.warm ?? 4), dur = +(args.dur ?? 12);
 const variants = args.variants ? fs.readFileSync(args.variants, 'utf8') : null;
 const expRoot = args.experiments ? path.resolve(args.experiments) : null;
 const tag = args.tag ? String(args.tag).replace(/[^\w-]+/g, '-') : '';
 
-// qa folder: existing one with the same number prefix, else the experiment name
-const num = exp.slice(0, 3);
+// qa folder: existing one with the same number prefix, else the experiment name (qa/run-exp.mjs: a hosted scene by
+// its module, scene.html?s=06-lenia-effects -> 06-...)
+const name = expName(exp);
+const num = name.slice(0, 3);
 const expDir = fs.readdirSync(here).find(d => d.startsWith(num) && fs.statSync(path.join(here, d)).isDirectory())
-  || exp.replace(/\.html$/, '');
+  || name;
 const pad = n => String(n).padStart(2, '0');
 const now = new Date();
 const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;

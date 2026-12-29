@@ -1,4 +1,4 @@
-// 24 Paint Pour, paint that bleeds on a shaking surface (docs/CELLULAR_VIZ_BRIEF_PAINT_POUR_BLEED.md): the maths the
+// 24 Paint Pour, paint that bleeds on a shaking surface (docs/done/CELLULAR_VIZ_BRIEF_PAINT_POUR_BLEED.md): the maths the
 // scene runs on the CPU every frame, apart from drawing so node can test it. Display only: none of it touches an op's
 // fields, the op log or the float64 trace (24-marble.mjs), so the area and topology truths never see it.
 //

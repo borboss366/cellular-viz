@@ -16,7 +16,7 @@ test('06 beat gain: g = 1, untouched or no beatGain() yet draws exactly as today
   const fxBulge = 0.5, fxBloom = 0.6, fxZoom = 1.006, now = 12345.678;
   for (const k of grid) for (const s of grid) for (const h of [0, 0.4, 1]) {
     const T = B.beatTerms(1, k, s, h);
-    // today's 06-lenia-effects.html terms, verbatim
+    // the terms of the deleted 06-lenia-effects.html (now in 06-lenia-effects.mjs), verbatim
     assert.equal(fxBulge * k * 0.02 * T.bulge, fxBulge * k * 0.02, 'bulge');
     assert.equal(fxBloom * (1 + T.bloomKick), fxBloom * (1 + 1.5 * k), 'bloom pump');
     assert.equal(0.8 + T.light + 0.1 * now / 1000, 0.8 + 1.2 * s + 0.1 * now / 1000, 'light swing');
@@ -66,7 +66,7 @@ test('06 beat gain: the knob top (g 3, clamped to 2) stays under the caps; the h
   assert.ok(perSec <= 3, `snare flashes of 10 % or more: ${perSec} a second`);
 });
 
-// the backbeat hold (docs/CELLULAR_VIZ_BRIEF_LENIA_RISE.md, stage 2; option C, the user's ruling of 24 Dec): a pixel
+// the backbeat hold (docs/done/CELLULAR_VIZ_BRIEF_LENIA_RISE.md, stage 2; option C, the user's ruling of 24 Dec): a pixel
 // as the display shader builds it (06-lenia-effects.mjs: mass colour, ring-glow bloom at its base and pumped, the hat's
 // sparkle, the snare's flash), then the hold
 const Y = c => B.Y709.reduce((a, w, i) => a + w * c[i], 0), lin = c => c.map(v => { v = Math.min(1, Math.max(0, v)); return v >= 0.04045 ? ((v + 0.055) / 1.055) ** 2.4 : v / 12.92; });

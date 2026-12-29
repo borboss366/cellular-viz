@@ -1,7 +1,7 @@
 {
   "version": 1,
   "id": "13-flow-lab",
-  "note": "13 Flow Lab, the box's hand-over on #366, split per docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_KH.md: the gate plumbing only (__qa.noDrop = true; __qa.perf, the page's own GPU time of every whole frame, append only; the adaptive solver under the gate, 5-6.5 ms, 16-32 iterations). Every recipe's look is main's. Runs and shared passes at the test set's exact queries for ink and vortex (the two to promote), on the metronome clock. kh is the brief's own work, not run here.",
+  "note": "13 Flow Lab, the box's hand-over on #366, split per docs/done/CELLULAR_VIZ_BRIEF_FLOW_LAB_KH.md: the gate plumbing only (__qa.noDrop = true; __qa.perf, the page's own GPU time of every whole frame, append only; the adaptive solver under the gate, 5-6.5 ms, 16-32 iterations). Every recipe's look is main's. Runs and shared passes at the test set's exact queries for ink and vortex (the two to promote), on the metronome clock. kh is the brief's own work, not run here.",
   "params": {
     "clock": "shared",
     "audio": "line",

@@ -265,7 +265,7 @@ const beatMatchView = qa => ({ hits: (qa.events || []).filter(e => e && e.type =
   audioIn: qa.audioIn && { now: qa.audioIn.now, source: qa.audioIn.source, fallback: qa.audioIn.fallback, error: qa.audioIn.error } });
 // live.maxRelF (how far a drawn laser lies from the drawn surface, relative) is round-off itself: 1.31e-14 on arm64,
 // 1.49e-14 on x86_64 in case "bar", at any precision. The record holds whether it is under the box's gate
-// (qa/experiments/124.json, max 1e-8), not its value (the user's word, 11 Dec, #489)
+// (qa/experiments/retired/124.json, max 1e-8), not its value (the user's word, 11 Dec, #489)
 const MAX_REL_F = 1e-8;
 function comparedQa(host) {
   const forced = /[?&]qaConfidence=/.test(host.win.location.search);

@@ -33,11 +33,11 @@ test('clockLate: a page that loads clock.js but reports no __qa.clockLate fails'
   assert.equal(loadsClock(['/cellular-viz/experiments/clock.js']), true);
   assert.equal(loadsClock(['clock-tracker.js', 'myclock.js', 'clock.json', '']), false);
   assert.equal(loadsClock(null), false);
-  // every page in experiments/ that has <script src="clock.js"> is seen as on the clock (24 today)
+  // every page in experiments/ that has <script src="clock.js"> is seen as on the clock (17 since eight old pages went to trash/, #703)
   const dir = path.join(here, '..', '..', '..', 'experiments');
   const pages = fs.readdirSync(dir).filter(f => f.endsWith('.html'));
   const onClock = pages.filter(f => loadsClock([...fs.readFileSync(path.join(dir, f), 'utf8').matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map(m => m[1])));
-  assert.ok(onClock.length >= 20, `${onClock.length} pages on the clock`);
+  assert.ok(onClock.length >= 17, `${onClock.length} pages on the clock`);
   assert.ok(onClock.includes('scene.html') && onClock.includes('26-lattice-gas.html'));   // the scene host; a page of its own
 });
 
@@ -68,7 +68,7 @@ test('clockLate: every page that loads clock.js exposes __qa.clockLate (AudioIn.
     if (!SETS_CLOCK_LATE_RE.test(src) && !viaHost) missing.push(f);
   }
   assert.deepEqual(missing, [], `pages on the clock without __qa.clockLate: ${missing.join(', ')}`);
-  assert.ok(onClock >= 24, `${onClock} pages on the clock`);
+  assert.ok(onClock >= 17, `${onClock} pages on the clock`);   // 17 since eight old pages went to trash/ (#703)
   // the rule itself: a wiring-only page's own getter counts, a bare mention in a comment does not
   assert.ok(SETS_CLOCK_LATE_RE.test("Object.defineProperty(window.__qa, 'clockLate', { get: () => clock.lateStats })"));
   assert.ok(SETS_CLOCK_LATE_RE.test('window.__qa = AudioIn.qa(audio, window.__qa || {});'));

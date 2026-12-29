@@ -15,7 +15,7 @@ import { shutdown, stopChild } from '../stop-child.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const at = iso => Date.parse(iso);
-const OK = { code: 0, out: "deleted  02-lenia/runs/x  10 KB\nprune-runs: 4 run(s) older than 3 days (12 MB) deleted; each scene's newest run kept (2)\n", err: '' };
+const OK = { code: 0, out: "deleted  01-gray-scott/runs/x  10 KB\nprune-runs: 4 run(s) older than 3 days (12 MB) deleted; each scene's newest run kept (2)\n", err: '' };
 
 function deps({ guards = [], lockOk = true, result = OK } = {}) {
   const calls = [];
@@ -148,7 +148,7 @@ test('prune: through the real qa/prune-runs.sh on a made QA tree: 3 days, the ne
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const qa = path.join(root, 'qa-home');
   const mk = (scene, run) => { const p = path.join(qa, 'qa', scene, 'runs', run); fs.mkdirSync(p, { recursive: true }); fs.writeFileSync(path.join(p, 'check.md'), 'x'); return p; };
-  const old = mk('02-lenia', '2026-12-20-0300-a'), edge = mk('02-lenia', '2026-12-23-0300-b'), newest = mk('02-lenia', '2026-12-25-0300-c');
+  const old = mk('01-gray-scott', '2026-12-20-0300-a'), edge = mk('01-gray-scott', '2026-12-23-0300-b'), newest = mk('01-gray-scott', '2026-12-25-0300-c');
   const lone = mk('09-riemann', '2026-12-01-0300-only');
   const { d } = deps();
   d.prune = async (days, capMb) => {

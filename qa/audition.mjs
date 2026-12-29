@@ -1,4 +1,4 @@
-// The audition page's rules (docs/CELLULAR_VIZ_BRIEF_SET_RELEASE.md Task 1): which pages are scenes, the facts the
+// The audition page's rules (docs/done/CELLULAR_VIZ_BRIEF_SET_RELEASE.md Task 1): which pages are scenes, the facts the
 // repo and the box's check results already hold about each, the controller's next / previous buttons and the user's
 // verdicts. Pure and browser-safe: experiments/audition.html imports it through conduct-serve (BROWSER_MODULES), and
 // conduct-serve's GET /api/audition uses it on the files it reads. Nothing here ranks or scores a scene: the verdict

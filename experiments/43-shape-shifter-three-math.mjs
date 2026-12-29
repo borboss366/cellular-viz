@@ -1,6 +1,6 @@
 // 43 · Shape Shifter Three: the shapes, the morph and the camera, apart from the drawing (node can run all of it).
 //
-// The shapes are 25's (25-shape-shifter-2.html): the keyframe table, the body and handle distance fields and the anchor
+// The shapes are 25's (trash/25-shape-shifter-2/experiments/25-shape-shifter-2.html since #703): the keyframe table, the body and handle distance fields and the anchor
 // search below are copied from it unchanged, so a mug here is 25's mug. What is new is the order they come in: 25 is a
 // pure function of the bar over a fixed 32-bar song; here a small sequencer picks the next shape, so the knobs (pace,
 // most holes) and the buttons (next shape, hold, fly through) act at once. A morph still changes the number of holes by
