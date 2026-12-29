@@ -5,6 +5,7 @@
 // no-beat mode, the jump trigger, the knobs' glide, the orbit's steady turn, the fade after a seek), so 42 moves as 35
 // does and only the drawing differs. No GL, no three.js here.
 import * as M from './35-strawberry-cake-math.mjs';
+import { turnByBeats, orbitEye, shake, Y_UP } from './host/camera-kit.js';
 
 export { M };
 
@@ -36,9 +37,7 @@ export function placement(n, k, v) {
 
 // the camera from 35's [azimuth, elevation, distance, target y]: the eye on a sphere round (0, ty, 0); azimuth 0 looks
 // from +z, the azimuth turns towards +x
-export function eyeOf([az, el, dist, ty]) {
-  return [dist * Math.cos(el) * Math.sin(az), ty + dist * Math.sin(el), dist * Math.cos(el) * Math.cos(az)];
-}
+export const eyeOf = ([az, el, dist, ty]) => orbitEye([0, ty, 0], az, el, dist, Y_UP);
 
 /** the choreography's state across frames: reset, press (a trigger), step (one frame's input -> what to draw) */
 export function createStepper() {
@@ -106,11 +105,13 @@ export function createStepper() {
     st.prevPieces = S.pieces; st.prevN = S.n;
     // the camera: the keys' sway, the orbit knob's steady turn, a small shake on each beat the cake cracks itself
     const orbit = M.orbitRate(ctl.orbit ?? 0.5);
-    if (!jumped && dB > 0) st.az = (st.az + dB * orbit * 2 * Math.PI / M.BEATS) % (2 * Math.PI);
+    // the kit's turn with its hold on a seek (turnByBeats), fed this frame's angle in 42's own order: dB x perBeat, with
+    // perBeat = orbit x 2 pi / BEATS, rounds an ulp apart (up to 1.1e-15 rad from frame 4946; tools/camera-record-42.mjs)
+    st.az = turnByBeats(st.az, dB * orbit * 2 * Math.PI / M.BEATS, 1, jumped || !(dB > 0)) % (2 * Math.PI);
     const cam = S.cam.slice();
     cam[0] += st.az;
     const chop = M.CHOPS.find(c => cb >= c && cb < c + 0.6);
-    if (chop !== undefined) { const tau = cb - chop; cam[0] += BT.shake * w * Math.exp(-tau * 10) * Math.sin(tau * 60); }
+    if (chop !== undefined) cam[0] += shake(cb - chop, BT.shake * w);
     // the light: the rim on each kick, the bokeh on the kick and the section's crash; without a beat, the music's own kick
     const eEnv = st.eKickAt === null ? 0 : st.eAmp * Math.exp(-Math.max(0, b - st.eKickAt) * 5);
     const rim = BT.rim * (w * st.kickEnv + (1 - w) * eEnv);
