@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { rgb, differ, measure } from './turntable.mjs';
+import { rgb, differ, measure, med } from './turntable.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
@@ -57,7 +57,7 @@ for (const h of heads) {
     for (let yy = y; yy < y + hh; yy++) for (let xx = x; xx < x + w; xx++) { const i = 3 * (yy * W + xx);
       if (Math.max(Math.abs(B[i] - A[i]), Math.abs(B[i + 1] - A[i + 1]), Math.abs(B[i + 2] - A[i + 2])) > 24) n++; }
     return n; });
-  const med = a => a.slice().sort((p, q) => p - q)[Math.floor(a.length / 2)], step = counts.slice(1).map((c, i) => Math.abs(c - counts[i]));
+  const step = counts.slice(1).map((c, i) => Math.abs(c - counts[i]));
   const c = `crop=${w}:${hh}:${x}:${y},scale=${3 * w}:${3 * hh}:flags=neighbor`, fps = 30;
   ff(['-framerate', `${fps}`, '-i', path.join(db, '%04d.png'), '-framerate', `${fps}`, '-i', path.join(da, '%04d.png'), '-filter_complex', `[0]${c}[p];[1]${c}[q];[p][q]vstack`,
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '16', '-movflags', '+faststart', path.join(OUT, `${s}-head.mp4`)]);
