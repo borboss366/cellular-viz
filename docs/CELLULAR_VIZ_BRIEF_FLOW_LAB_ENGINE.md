@@ -228,6 +228,22 @@ kind (`docs/CELLULAR_VIZ_BRIEF_CONTROLS.md`, stage 4; issue #514) and
 is built with it, from the monitor window. Not before stage 6 is
 tried at the rig.
 
+**Stage 7: built (29 Dec, in the user's work stretch, before the rig
+try of stage 6; the rig try of the stir is still to come).**
+`GESTURES = [{ name: 'stir' }]` and `gesture(name, ev)` in
+`experiments/13-flow-lab.mjs`, the strokes as plain numbers in
+`experiments/13-flow-lab-stir.mjs`, delivered by the host's inbox
+(`host/gestures.js`) as for 52's wind. A start drops dye at the point;
+each move (at most one a frame) pushes the flow along the drag and lays
+dye on it, at the old drag's sizes; the end pushes the last bit and
+stops; a scene switched away mid-drag gets its end from the host and
+draws nothing after. "Drag to stir stays" (22 Dec): the page's own
+pointer listener on the stage now feeds the same inbox, so the page's
+drag and the monitor's are one path. `?stirDemo=1` is a scripted
+stroke through the inbox (every other bar from bar 1), for the box's
+runs; `tools/flow-lab-stir-clips.mjs` makes the clips with the
+monitor's own drag code.
+
 ### Checks for 5 to 7
 
 - The box's gates for the three recipes, unchanged thresholds.

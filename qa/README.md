@@ -62,9 +62,13 @@ home server, presses Play in each variant, and writes
 
 ```
 cd qa && npm install && npx playwright install chromium
-node run.mjs --exp 06-lenia-effects.html                  # harness defaults
+node run.mjs --exp 26-lattice-gas.html                    # always pass --exp (see below)
 node run.mjs --exp 04-lenia-metronome.html --variants v.txt --warm 4 --dur 12
 ```
+
+Pass `--exp` every time: `run.mjs`'s default page, 06's old page, was deleted
+in stage 2's clean-up (#489), so a run without it finds no page. The hosted
+scenes run as `scene.html?s=<id>` and have no page of their own here.
 
 The box runs in a container without root or a GPU: missing Chromium libs are
 unpacked from Debian .debs into `~/qa-libs` (with a `fonts.conf`) and

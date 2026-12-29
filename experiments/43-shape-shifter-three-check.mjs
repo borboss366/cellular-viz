@@ -86,8 +86,11 @@ function counts() {
 async function jumps() {
   const ref = opt('--ref', null), HZ = Number(opt('--hz', '60'));
   let mod = M;
-  if (ref) { const f = path.join(tempDir('shifter43-jumps-'), 'math.mjs');
-    fs.writeFileSync(f, execFileSync('git', ['-C', ROOT, 'show', `${ref}:experiments/43-shape-shifter-three-math.mjs`])); mod = await import(f); cleanUp(); }
+  if (ref) { const d = tempDir('shifter43-jumps-'), f = path.join(d, 'math.mjs');
+    // the math file imports the camera kit (#622 stage 3): the ref's own kit beside it, where the ref has one
+    const show = p => execFileSync('git', ['-C', ROOT, 'show', `${ref}:${p}`], { stdio: ['ignore', 'pipe', 'ignore'] });
+    try { const kit = show('experiments/host/camera-kit.js'); fs.mkdirSync(path.join(d, 'host')); fs.writeFileSync(path.join(d, 'host', 'camera-kit.js'), kit); } catch { /* an older ref has no kit, nor imports it */ }
+    fs.writeFileSync(f, show('experiments/43-shape-shifter-three-math.mjs')); mod = await import(f); cleanUp(); }
   const onScreen = mod.onScreen || M.onScreen;   // an older math file has none: this checkout's, the same camera
   const CASES = { steady: [], tempo: [[20, { bpm: 128 }], [40, { bpm: 96 }]], octave: [[20, { bpm: 240 }], [40, { bpm: 120 }]], confDrop: [[20, { w: 0 }], [30, { w: 1 }], [40, { w: 0.3 }]],
     denseOnsets: [[10, { w: 0.2, dense: true }]], fwdQuarter: [[20, { jump: 0.3 }], [30, { jump: 0.3 }], [40, { jump: 0.3 }]], fwdHalf: [[20, { jump: 0.5 }], [30, { jump: 0.5 }]],

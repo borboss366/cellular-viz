@@ -1,0 +1,110 @@
+{
+  "version": 1,
+  "id": "13-flow-lab",
+  "page": "scene",
+  "note": "Flow Lab, stage 7 (docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_ENGINE.md, 'Stage 7, with controls stage 4: stir'; #526, #514): the stir gesture through the host's inbox. The three show-set recipes as they are (nobody stirs: the frozen records hold them call for call) and each with ?stirDemo=1, a scripted stroke through the host's gesture inbox, one bar on and one bar off from bar 1 (1.25 turns round the middle), so every window of the box's passes holds a stroke. Gates as 569.json (no errors, a finite field, frame time p95 at check-13's 1080p gate), the shared light, flash and GPU passes on ink-stir and kh-stir (the runner takes two; vortex's is the default pass, without a stir, and vortex-stir has the rows of its own), and one row that the stroke reached the scene (__qa.flow.stir: drops and pushes on the stir variants, none on the plain ones; at most the demo's own stroke held).",
+  "params": {
+    "s": "13-flow-lab",
+    "capture": "1",
+    "beatKnob": "1",
+    "clock": "metronome",
+    "audio": "clock"
+  },
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 16,
+  "variants": [
+    {
+      "name": "ink",
+      "params": {
+        "recipe": "ink"
+      }
+    },
+    {
+      "name": "ink-stir",
+      "params": {
+        "recipe": "ink",
+        "stirDemo": "1"
+      }
+    },
+    {
+      "name": "vortex",
+      "params": {
+        "recipe": "vortex"
+      }
+    },
+    {
+      "name": "vortex-stir",
+      "params": {
+        "recipe": "vortex",
+        "stirDemo": "1"
+      }
+    },
+    {
+      "name": "kh",
+      "params": {
+        "recipe": "kh"
+      }
+    },
+    {
+      "name": "kh-stir",
+      "params": {
+        "recipe": "kh",
+        "stirDemo": "1"
+      }
+    }
+  ],
+  "values": {
+    "pageErrors": "__qa.errors ? __qa.errors.length : -1",
+    "nonFinite": "(() => { const { F, readTarget } = __qa.flow; let n = 0; for (const t of [F.vel.a, F.dye.a, F.temp.a]) { const a = readTarget(t); for (let i = 0; i < a.length; i++) if (!Number.isFinite(a[i])) n++; } return n; })()",
+    "divRel": "__qa.divergenceRMS().rel",
+    "stir": "(() => { const s = __qa.flow.stir; return s.demo ? s.drops > 0 && s.pushes > 0 && s.active <= 1 : s.drops === 0 && s.pushes === 0; })()",
+    "stirCounts": "JSON.stringify(__qa.flow.stir)"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.pageErrors",
+      "equals": 0,
+      "name": "the page reports no error (__qa.errors)"
+    },
+    {
+      "metric": "value.nonFinite",
+      "equals": 0,
+      "name": "velocity, dye and temperature all finite"
+    },
+    {
+      "metric": "value.stir",
+      "equals": true,
+      "name": "the stroke reached the scene (stir variants), none without it"
+    },
+    {
+      "metric": "value.divRel",
+      "max": 0.5,
+      "report": true,
+      "name": "divergence left after the projection (rms / mean speed)"
+    },
+    {
+      "metric": "frameMs.p95",
+      "max": 16.8,
+      "name": "frame time p95 (check-13's 1080p gate)"
+    }
+  ],
+  "shared": {
+    "variants": [
+      "ink-stir",
+      "kh-stir"
+    ]
+  },
+  "record": {
+    "stills": 1
+  },
+  "debug": {
+    "console": true
+  }
+}
