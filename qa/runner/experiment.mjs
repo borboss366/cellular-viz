@@ -437,6 +437,12 @@ export function checkMd(title, gates, notes = []) {
     + (notes.length ? '\n' + notes.map(([k, v]) => `| ${cell(k)} | ℹ️ | ${cell(v)} |`).join('\n') : '') + '\n';
 }
 
+/** #573: throws when the page answered an HTTP error (resp: Playwright's goto result; null, a same-document goto, passes) */
+export function assertPageServed(resp, page) {
+  const status = resp ? resp.status() : 0;
+  if (status >= 400) throw new Error(`${page}.html answered HTTP ${status} (not on this tree?)`);
+}
+
 export function loadFile(file) {
   let raw;
   try { raw = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return { errors: [`${path.basename(file)} is not valid JSON: ${e.message}`], exp: null }; }

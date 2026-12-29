@@ -7,13 +7,12 @@
 // Writes into --out: results.json, check.md (the gates, read by qa/builds.mjs finish), report.md, stills/, debug/, checks/<script>/.
 // With "swipe" it also records the old and new pages through qa/run.mjs into one run folder for the grading page,
 // and names it in results.json (swipe.dir). Prints the --out folder as its last line.
-import { chromium } from 'playwright';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
-import { loadFile, expand, query, evalGates, gatesFromMd, checkMd, readExpr, METRICS, readSets } from './experiment.mjs';
+import { loadFile, expand, query, evalGates, gatesFromMd, checkMd, readExpr, METRICS, readSets, assertPageServed } from './experiment.mjs';
 import { PROBES } from './probes.mjs';
 import { readGpuBusy } from './gpu.mjs';
 import { audioDir, serveAudio, tracksUsed, trackInfo, describe } from './audio.mjs';
@@ -23,6 +22,8 @@ import { handleWrite, privacyRow } from './privacy.mjs';
 import * as TRUTH from './truth.mjs';
 import { excerptPath, excerptName, wavBytes, readWav, analyse, audioMetrics, audioGateMetrics, writeAtomic, padSilence, PAD_S, ROW_MIN_S, DEVICE } from './audiocheck.mjs';
 
+// Playwright as qa/ resolves it (the box), or the path in PLAYWRIGHT (the Mac: tools/fake-capture-run.mjs passes it)
+const { chromium } = await import(process.env.PLAYWRIGHT || 'playwright');
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 && i + 1 < process.argv.length ? process.argv[i + 1] : d; };
 const FILE = arg('file'), EXP_DIR = path.resolve(arg('experiments', '')), OLD_DIR = arg('experiments-old') ? path.resolve(arg('experiments-old')) : null;
 const QA = path.resolve(arg('qa', '')), OUT = path.resolve(arg('out', '')), PR = arg('pr', ''), SHA = arg('sha', ''), VS = arg('vs', '');
@@ -71,6 +72,8 @@ const BASE = `http://127.0.0.1:${server.address().port}/${exp.page}.html`;
 // ---- browser: the same GPU set-up as qa/run.mjs (kind "render": SwiftShader, the CPU renderer, #141) ----
 const renderNode = '/dev/dri/renderD128', hasGpu = exp.kind !== 'render' && fs.existsSync(renderNode);
 const flags = ['--autoplay-policy=no-user-gesture-required'];
+// EXP_RUN_MUTE=1: no sound out of this Chrome (the Mac's rule, set by tools/fake-capture-run.mjs); the fake capture is input
+if (process.env.EXP_RUN_MUTE === '1') flags.push('--mute-audio');
 if (hasGpu) flags.push('--use-angle=gl-egl', '--ignore-gpu-blocklist', '--enable-gpu-rasterization');
 else flags.push('--use-angle=swiftshader', '--enable-unsafe-swiftshader');
 const env = { ...process.env }, libRoot = path.join(os.homedir(), 'qa-libs/root');
@@ -103,7 +106,7 @@ const offlineFor = (x, sm) => {
 const truthName = a => a.synth ? `${a.synth}-${a.bpm}-${a.len}.t1.wav` : `${a.track}.${a.from}-${a.len}${a.step ? '.x' + a.step : ''}.t1.wav`;
 // the decoded cut [from, from + len) of a track with Chromium's own decoder (no ffmpeg) → { sr, ch, pcm: Int16Array }
 async function decodeCut(a) {
-  const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'], env });
+  const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', ...(process.env.EXP_RUN_MUTE === '1' ? ['--mute-audio'] : [])], env });
   try {
     const page = await b.newPage();
     await page.goto(BASE.replace(/\/[^/]*$/, '/'), { timeout: 30e3 }).catch(() => {});   // the same origin as /qa-audio/
@@ -174,7 +177,9 @@ async function measure(browser, run) {
   const r = { label: run.label, variant: run.variant, base: run.base, size: run.size, audio: run.audio || null, excerpt: run.audio || null, params: run.params, url: `${exp.page}.html?${query(run.params)}`, metrics: { gpuBusy: busy }, values: {}, stills: [] };
   try {
     await call('init');
-    await page.goto(`${BASE}?${query(run.params)}`, { waitUntil: 'load', timeout: 60e3 });
+    // #573: a page the tree no longer has answers 404; Playwright's Chromium shows it as an empty page with no error, so
+    // the run went on and the audio gates read "no device" with errors 0. Throw, as a newer Chrome's goto does.
+    assertPageServed(await page.goto(`${BASE}?${query(run.params)}`, { waitUntil: 'load', timeout: 60e3 }), exp.page);
     await page.addStyleTag({ content: FULL }).catch(() => {});
     await sleep(800);
     if (exp.play) await page.click('#play', { timeout: 3000 }).catch(() => {});
