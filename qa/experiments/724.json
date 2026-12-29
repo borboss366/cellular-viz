@@ -2,7 +2,7 @@
  "version": 1,
  "id": "56-night-shift",
  "page": "scene",
- "note": "56 The Night Shift, Photo Factory version A, first look (#515; docs/scenes/56-night-shift.md): scene.html?s=56-night-shift, on the made test pictures of #722 only (experiments/assets/photo-factory/list.json through experiments/photo-factory-list.mjs). A section of 16 bars finishes one item: the press releases job k at bar 11, it holds in the centre bars 12-15, then goes to the wall. Variants: g1, g0, g3, nobeat (?qaConfidence=0), the hold of five items from startBar 10 + 32k (warm-up 4 s = 2 bars, so the measured 8 s are the 4-bar hold): hold (job 0, the colour card), bright (job 2), tall (job 4), wide (job 5), video (job 6, the clip plays muted); nolist (?list=missing.json: the list fails, the factory runs empty); the ends of load, neon and intensity (macro3), reported. The shared passes (flash, comfort) run on g1 and bright (the brightest picture in the centre). Merges after #722 (stacked on it); hold for the user's look.",
+ "note": "56 The Night Shift, Photo Factory version A, first look (#515; docs/scenes/56-night-shift.md): scene.html?s=56-night-shift, on the made test pictures of #722 only (experiments/assets/photo-factory/list.json through experiments/photo-factory-list.mjs). A section of 16 bars finishes one item: the press releases job k at bar 11, it holds in the centre bars 12-15, then goes to the wall. Variants: g1, g0, g3, nobeat (?qaConfidence=0), joiner (startBar 18: job 1 under the joiner at bar 21.5, the floor stops a beat), the hold of five items from startBar 10 + 16k (warm-up 4 s = 2 bars, so the measured 8 s are the 4-bar hold): hold (job 0, the colour card), bright (job 2), tall (job 4), wide (job 5), video (job 6, the clip plays muted); nolist (?list=missing.json: the list fails, the factory runs empty); the ends of load, neon and intensity (macro3), reported. The shared passes (flash, comfort) run on g1 and bright (the brightest picture in the centre). Merges after #722 (stacked on it); hold for the user's look.",
  "params": {
   "s": "56-night-shift",
   "capture": "1",
@@ -10,7 +10,8 @@
   "seed": "1",
   "beatKnob": "1",
   "loadKnob": "2",
-  "neonKnob": "3"
+  "neonKnob": "3",
+  "bpm": "120"
  },
  "knobs": [
   "load",
@@ -42,6 +43,12 @@
    "name": "nobeat",
    "params": {
     "qaConfidence": 0
+   }
+  },
+  {
+   "name": "joiner",
+   "params": {
+    "startBar": 18
    }
   },
   {
@@ -142,7 +149,9 @@
   "three": "__qa.nightShift && __qa.nightShift.three ? __qa.nightShift.three : 'none'",
   "beatG": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
   "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
-  "firstHeld": "__qa.nightShift && __qa.nightShift.firstHeld ? __qa.nightShift.firstHeld : 'none'"
+  "firstHeld": "__qa.nightShift && __qa.nightShift.firstHeld ? __qa.nightShift.firstHeld : 'none'",
+  "stops": "__qa.nightShift && __qa.nightShift.stops !== undefined && __qa.nightShift.stops !== null ? __qa.nightShift.stops : -1",
+  "fixes": "__qa.nightShift && __qa.nightShift.fixes !== undefined && __qa.nightShift.fixes !== null ? __qa.nightShift.fixes : -1"
  },
  "gates": [
   {
@@ -169,7 +178,8 @@
     "neon0",
     "neon1",
     "intensity0",
-    "intensity1"
+    "intensity1",
+    "joiner"
    ],
    "name": "capture=1: the capture layout"
   },
@@ -192,7 +202,8 @@
     "neon0",
     "neon1",
     "intensity0",
-    "intensity1"
+    "intensity1",
+    "joiner"
    ],
    "name": "three's programs compiled"
   },
@@ -215,7 +226,8 @@
     "neon0",
     "neon1",
     "intensity0",
-    "intensity1"
+    "intensity1",
+    "joiner"
    ],
    "name": "ready: the list answered and the pictures near now loaded (or failed)"
   },
@@ -238,7 +250,8 @@
     "neon0",
     "neon1",
     "intensity0",
-    "intensity1"
+    "intensity1",
+    "joiner"
    ],
    "name": "three.js r187, the vendored release"
   },
@@ -261,7 +274,8 @@
     "neon0",
     "neon1",
     "intensity0",
-    "intensity1"
+    "intensity1",
+    "joiner"
    ],
    "name": "half render scale at 1080p: 960 wide"
   },
@@ -284,7 +298,8 @@
     "neon0",
     "neon1",
     "intensity0",
-    "intensity1"
+    "intensity1",
+    "joiner"
    ],
    "name": "the factory drew (frames over 60)"
   },
@@ -306,7 +321,8 @@
     "neon0",
     "neon1",
     "intensity0",
-    "intensity1"
+    "intensity1",
+    "joiner"
    ],
    "name": "the made pictures' list loaded through the seam's module"
   },
@@ -328,7 +344,8 @@
     "neon0",
     "neon1",
     "intensity0",
-    "intensity1"
+    "intensity1",
+    "joiner"
    ],
    "name": "seven made items in the list"
   },
@@ -397,7 +414,8 @@
     "neon0",
     "neon1",
     "intensity0",
-    "intensity1"
+    "intensity1",
+    "joiner"
    ],
    "name": "no beat knob turned: g 1"
   },
@@ -436,7 +454,8 @@
     "neon0",
     "neon1",
     "intensity0",
-    "intensity1"
+    "intensity1",
+    "joiner"
    ],
    "name": "the photo belt steps (2 a bar, 1 a bar in the hold)"
   },
@@ -459,7 +478,8 @@
     "neon0",
     "neon1",
     "intensity0",
-    "intensity1"
+    "intensity1",
+    "joiner"
    ],
    "name": "the video belt steps"
   },
@@ -479,7 +499,8 @@
     "neon0",
     "neon1",
     "intensity0",
-    "intensity1"
+    "intensity1",
+    "joiner"
    ],
    "name": "the clock's kicks arrive"
   },
@@ -487,9 +508,25 @@
    "metric": "value.cuts",
    "min": 1,
    "variant": [
-    "g1"
+    "hold"
    ],
-   "name": "from bar 0: the slicer cut job 0's print"
+   "name": "from bar 10: the slicer cuts job 1's print (bar 15)"
+  },
+  {
+   "metric": "value.stops",
+   "variant": [
+    "joiner"
+   ],
+   "min": 1,
+   "name": "from bar 18: the joiner stops the floor a beat (job 1, bar 21.5)"
+  },
+  {
+   "metric": "value.fixes",
+   "variant": [
+    "joiner"
+   ],
+   "min": 1,
+   "name": "... and the strips come right"
   },
   {
    "metric": "value.firstHeld",
@@ -550,7 +587,8 @@
     "neon0",
     "neon1",
     "intensity0",
-    "intensity1"
+    "intensity1",
+    "joiner"
    ],
    "name": "the finished print with its border at most 60 % of the height (the brief)"
   },
@@ -585,7 +623,8 @@
     "neon0",
     "neon1",
     "intensity0",
-    "intensity1"
+    "intensity1",
+    "joiner"
    ],
    "name": "only one video plays at a time (the brief)"
   },
@@ -615,7 +654,8 @@
     "neon0",
     "neon1",
     "intensity0",
-    "intensity1"
+    "intensity1",
+    "joiner"
    ],
    "name": "the wall of prints is full from the first second (7 items: 7 prints)"
   },
@@ -635,7 +675,8 @@
     "neon0",
     "neon1",
     "intensity0",
-    "intensity1"
+    "intensity1",
+    "joiner"
    ],
    "name": "load untouched: 0.5"
   },
@@ -672,7 +713,8 @@
     "load0",
     "load1",
     "intensity0",
-    "intensity1"
+    "intensity1",
+    "joiner"
    ],
    "name": "neon untouched: 1"
   },
@@ -711,7 +753,8 @@
     "load0",
     "load1",
     "neon0",
-    "neon1"
+    "neon1",
+    "joiner"
    ],
    "name": "intensity untouched: the factory's lights at 1"
   },
@@ -743,7 +786,8 @@
     "bright",
     "tall",
     "wide",
-    "video"
+    "video",
+    "joiner"
    ],
    "name": "at most 1 % clipped pixels at the defaults (the bright card in the centre included)"
   },
@@ -783,7 +827,8 @@
     "neon0",
     "neon1",
     "intensity0",
-    "intensity1"
+    "intensity1",
+    "joiner"
    ],
    "name": "no frame brightens as a whole (brightest sampled frame, % of white)"
   },
@@ -807,7 +852,8 @@
     "neon0",
     "neon1",
     "intensity0",
-    "intensity1"
+    "intensity1",
+    "joiner"
    ],
    "name": "dark (mean luminance, % of white)"
   },

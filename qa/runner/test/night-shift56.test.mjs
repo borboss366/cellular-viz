@@ -1,7 +1,8 @@
 // 56 · The Night Shift (Photo Factory version A, #515): what node can check.
 //   - the maths (experiments/56-night-shift-math.mjs): the photo belt steps on beats 1 and 3, the video belt on 2 and 4,
 //     once a bar in the hold; a job reaches the press's mouth before its release and waits there; one job a belt at a
-//     time; the press takes the list in its order; the centre print at most 60 % of the height and clear of the wall
+//     time, each riding as soon as its belt is free, so both belts are busy; the belts stand through the joiner's stop; the
+//     press takes the list in its order; the centre print at most 60 % of the height and clear of the wall
 //     and the press; the hold is 4 bars; the slicer cuts on the beat after the print stopped; the joiner first puts the
 //     strips in the wrong order, then right; the wall shows each item once; the gain capped at 2; no state (the same
 //     beat, the same factory)
@@ -62,15 +63,21 @@ test('56 belts: stepped they stand still between steps (the machines work then);
 });
 
 // ---------------------------------------------------------------- the jobs, the press, the centre, the wall
-test('56 jobs: each reaches the press\'s mouth WAIT steps before its release and waits there, lamp lit; one job a belt at a time', () => {
+test('56 jobs: each reaches the press\'s mouth at least WAIT steps before its release and waits there, lamp lit; one job a belt at a time', () => {
   const items = LIST;
   for (let k = 0; k < 2 * items.length + 2; k++) {
     const belt = M.beltOf(M.itemOf(items, k)), rel = M.releaseBeat(k);
     const atRelease = M.factoryAt(rel - 0.01, items)[belt].jobs.find(j => j.k === k);
     assert.ok(atRelease && atRelease.waiting && atRelease.u === M.TRIP, `job ${k} waits in the mouth before its release`);
-    const before = M.factoryAt(M.stepStart(belt, M.stepsBefore(belt, rel) - M.WAIT - 1) - 0.01, items)[belt].jobs.find(j => j.k === k);
-    assert.ok(before && before.u < M.TRIP, `job ${k} is still riding ${M.WAIT} steps before`);
+    const early = M.factoryAt(M.stepStart(belt, M.stepsBefore(belt, rel) - M.WAIT) - 0.01, items)[belt].jobs.find(j => j.k === k);
+    assert.ok(early && early.waiting, `job ${k} is in the mouth ${M.WAIT} steps before`);
     assert.equal(M.factoryAt(rel - 0.01, items).press.lamps[belt], 1);
+    // it rode in as soon as the job before it on its belt left the press
+    const p = M.prevOnBelt(items, k, belt), left = M.releaseBeat(p) + M.LEAVE_AT;
+    assert.equal(M.jobOnBelt(left + 0.01, items, belt), k, `job ${k} is next on the ${belt} belt once job ${p} left`);
+    const tag = M.jobTag(k, belt, BPB, items), inAt = M.stepStart(belt, tag - 1) + M.STEP_LEN;   // step n - 1 brings the belt to n: here u 0
+    assert.ok(inAt - left < 2 * BPB, `job ${k} rides in within two bars of job ${p} leaving`);
+    assert.equal(M.factoryAt(inAt, items)[belt].jobs[0].u, 0);
   }
   for (let B = 0; B < 16 * BPB * 9; B += 0.25) {
     const F = M.factoryAt(B, items);
@@ -78,6 +85,42 @@ test('56 jobs: each reaches the press\'s mouth WAIT steps before its release and
     // a standing job's slot is where it stands (the stations time themselves by it)
     for (const belt of M.BELTS) for (const j of F[belt].jobs) if (F[belt].dwell > M.STEP_LEN && j.u >= 0) assert.equal(j.slot, Math.round(j.u), `${belt} job ${j.k} at ${B}`);
   }
+});
+
+test('56 jobs: both belts busy (the look: the other one waits in its mouth with its lamp lit while its belt goes on working)', () => {
+  let both = 0, bothLit = 0, videoWaits = 0, n = 0;
+  for (let B = 0; B < 16 * BPB * LIST.length; B += 0.5, n++) {
+    const F = M.factoryAt(B, LIST);
+    if (F.photo.jobs.length && F.video.jobs.length) both++;
+    if (F.press.lamps.photo && F.press.lamps.video) bothLit++;
+    if (F.video.jobs.length && F.video.jobs[0].waiting) videoWaits++;
+  }
+  assert.ok(both / n > 0.8, `both belts carry a job most of the time (${both} of ${n})`);
+  assert.ok(bothLit > 0, 'both lamps are lit together at times');
+  assert.ok(videoWaits / n > 0.5, `the one clip in seven waits in its mouth for most of the list's round (${videoWaits} of ${n})`);
+  // a list of one kind: the other belt carries no job
+  const photos = LIST.filter(i => i.kind === 'photo');
+  for (let B = 0; B < 16 * BPB * 3; B += 1) assert.equal(M.factoryAt(B, photos).video.jobs.length, 0);
+  assert.equal(M.jobOnBelt(10, [], 'photo'), null);
+});
+
+test('56 joiner stop: the belts stand still through the joiner\'s stopping beat (the video belt steps after it)', () => {
+  const at = STATIONS.find(s => s.module.name === 'joiner').at;
+  let seen = 0;
+  for (let k = 0; k < 2 * LIST.length; k++) {
+    if (M.beltOf(M.itemOf(LIST, k)) !== 'photo') continue;
+    const tag = M.jobTag(k, 'photo', BPB, LIST), land = M.stepStart('photo', tag + at - 1);   // the step that takes it under the joiner
+    for (const B of [land + M.STEP_LEN, land + 0.5, land + 1 - 1e-6]) {
+      const F = M.factoryAt(B, LIST), F0 = M.factoryAt(land + M.STEP_LEN, LIST);
+      assert.equal(F.photo.jobs[0].slot, at); assert.equal(F.video.pos, F0.video.pos, `video belt still at ${B}`); assert.equal(F.photo.pos, F0.photo.pos);
+    }
+    seen++;
+  }
+  assert.ok(seen >= 6);
+});
+
+test('56 the finished print\'s line stays clear of the press', () => {
+  assert.ok(M.LAYOUT.centre.x + M.TEXT_MAX_W / 2 <= M.LAYOUT.press.x0 - 0.02);
 });
 
 test('56 press: it takes the list in its order (the approval order); the hold is 4 bars; the flight is in, hold, out', () => {
@@ -165,7 +208,7 @@ test('56 joiner: wrong order first, everybody stops a beat, it shakes, then righ
 });
 
 test('56 maths: no state (the same beat gives the same factory); fillers never touch a job', () => {
-  for (const B of [0, 17.3, 44.75, 300.1, 1000]) assert.deepEqual(M.factoryAt(B, LIST, { k: 0.9 }), M.factoryAt(B, LIST, { k: 0.9 }));
+  for (const B of [0, 17.3, 44.75, 300.1, 1000]) assert.deepEqual(M.factoryAt(B, LIST, { over: 0.9 }), M.factoryAt(B, LIST, { over: 0.9 }));
   for (let pos = 0; pos < 200; pos += 0.5) {
     const tags = [Math.floor(pos) - 10];
     for (const f of M.fillerTags('photo', pos, 1, 1, tags)) assert.ok(Math.abs(f.m - tags[0]) >= 3);
@@ -232,6 +275,12 @@ test('56 scene: init, the list through the seam, two sections; the centre holds 
   assert.equal(m.list, 'loaded'); assert.equal(m.items, LIST.length); assert.equal(m.playingMax, 1, 'the clip played, alone');
   assert.ok(doc.videos.every(v => v.muted && v.attrs.muted === ''), 'muted');
   assert.equal(sc.qa.view.three, '187'); assert.deepEqual(sc.qa.view.render, [960, 540], 'half scale by default');
+  assert.equal(m.beat.g, 1, 'metrics.beat.g: what host/qa.js gives as __qa.beat.g');
+  // the joiner's stop: job 1 under the joiner, the floor stops a beat
+  const land = M.stepStart('photo', M.jobTag(1, 'photo', BPB, LIST) + STATIONS.find(s => s.module.name === 'joiner').at - 1);
+  let stopped = 0;
+  for (let B = land; B < land + 2; B += 0.1) { run(sc, B, 0.1, 0.1); if (sc.qa.metrics.stop >= 1) stopped++; }
+  assert.ok(stopped >= 5 && sc.qa.metrics.stops >= 1, `the floor stopped (${stopped} frames, ${sc.qa.metrics.stops} stops)`);
   sc.dispose();
   assert.equal(F.live.size, 0, `left after dispose: ${[...F.live].map(o => o.kind).join(', ')}`);
   assert.ok(doc.videos.every(v => v.paused));

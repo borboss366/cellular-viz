@@ -31,10 +31,10 @@ orthographic side-on camera, toon shading (three tones).
 | part | what it does |
 |---|---|
 | the list | read only through `experiments/photo-factory-list.mjs` (the seam), from `experiments/assets/photo-factory/list.json`; `?list=<name>.json` another list in that folder (a name only). A list that fails leaves an empty factory working |
-| the jobs | a section of 16 bars finishes one item; the press takes the list in its order (the approval order): job k is item k mod n, so never the same one twice in a row with two or more |
-| photo belt | a print of the picture rides 22 steps to the press's mouth, arrives 3 steps early and waits there with its amber lamp lit |
+| the jobs | a section of 16 bars finishes one item; the press takes the list in its order (the approval order): job k is item k mod n, so never the same one twice in a row with two or more. Each belt carries its next item of its kind as soon as the one before it on that belt has left the press, so both belts are busy: the item whose turn is later waits in its mouth of the press with its lamp lit (the look: "the other one waits in its mouth with its lamp lit while its belt goes on working"). A list of one kind leaves the other belt to its load |
+| photo belt | a print of the picture rides 22 steps to the press's mouth and waits there with its amber lamp lit (at least 3 steps; 5 when the photo before it was the last job) |
 | video belt | a film strip with the clip's first frame in its four windows, the same way, cyan lamp |
-| stations | `experiments/56-night-shift-stations.mjs` lists them in order; each is its own module with the seam's four entries (`name`, `bars`, `start(piece)`, `draw(piece, beat)`): `56-station-slicer.mjs` (a comb of four knives, one on each line between two strips, drops through the print on the beat after it stopped under it: five strips that ride apart), `56-station-joiner.mjs` (the strips close up in the wrong order, everybody stops a beat, "!" then "?", it shakes, then right) |
+| stations | `experiments/56-night-shift-stations.mjs` lists them in order; each is its own module with the seam's four entries (`name`, `bars`, `start(piece)`, `draw(piece, beat)`): `56-station-slicer.mjs` (a comb of four knives, one on each line between two strips, drops through the print on the beat after it stopped under it: five strips that ride apart), `56-station-joiner.mjs` (the strips close up in the wrong order, everybody stops a beat, "!" then "?", it shakes, then right). Everybody: while the joiner stops, no machine taps the kick (blade, nozzle, ram, dust), the strips stop bobbing and the press's eyes turn to the joiner; the belts stand then anyway (the video belt's step comes after that beat) |
 | the press | its ram slams at bar 11 of the section, the print flies to the centre in that bar |
 | the centre | the picture as sent: drawn last, at the canvas's own resolution (not the render scale), no tone mapping, vignette or dither, at a fixed 0.88 of its light; at most 0.54 of the height plus a 0.012 border (under 0.6); its line under it in letters drawn into a picture. A clip plays there once, muted, at most 10 s, its time following the clock; only one plays at a time |
 | the wall | two wires on the left, 8 cells; job j hangs in cell j mod 8; a list shorter than 8 shows each item once. Full from the first second |
@@ -66,10 +66,11 @@ No buttons yet. The brief's `approve`, `reject`, `qr` and `next` come with steps
 
 ## Tests and QA
 
-- `qa/runner/test/night-shift56.test.mjs`: the steps' beats, one job a belt, the waiting at the mouth, the press's
+- `qa/runner/test/night-shift56.test.mjs`: the steps' beats, one job a belt, the waiting at the mouth, both belts busy, the belts
+  standing through the joiner's stop, the line clear of the press, the press's
   order, the 4-bar hold, the centre's size and room, the wall, the slicer and the joiner through the station seam, the
   scene on 47's GL stand-in (the list through the seam, the centre in order, one video at most, a failed list, dispose
   frees everything), the conventions.
 - `qa/experiments/724.json`: the gates at the defaults, the hold of the colour card, the bright, tall and wide cards
-  and the clip (each run's `firstHeld`), a missing list, the knob ends (reported), and the test-set opt-in.
+  and the clip (each run's `firstHeld`), the slicer's cut (from bar 10) and the joiner's stop (from bar 18), a missing list, the knob ends (reported), and the test-set opt-in.
 - Clips, on the made test pictures only: branch `mac/factory-nightshift-clips`, `clips/724/`.

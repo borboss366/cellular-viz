@@ -36,6 +36,7 @@ import { trackGL, makeTargets, floatTargets, finalPass, compileGuard, HASH12, DI
 import { loadList, cleanText } from './photo-factory-list.mjs';
 import * as M from './56-night-shift-math.mjs';
 import { STATIONS } from './56-night-shift-stations.mjs';
+import { GAP as SLICER_GAP } from './56-station-slicer.mjs';
 
 export const THREE_REVISION = '187';
 export const LIST_URL = new URL('./assets/photo-factory/list.json', import.meta.url).href;
@@ -45,6 +46,9 @@ const HEX = { steel: '#1b2a3a', steelHi: '#3d5873', amber: '#ffb030', cyan: '#4f
 // how many pictures may be loaded at once (the jobs around now: the belts, the centre, the wall)
 const CACHE_MAX = 20;
 const FILLERS = 14;
+// where the press's eyes look while the joiner stops the floor: its glue nozzle
+const JOINER_AT = (() => { const j = STATIONS.find(s => s.module.name === 'joiner'); return { x: L.x0 + (j ? j.at : 16) * M.STEP_DX, y: L.photoY + 0.1 }; })();
+const TEXT_MAX_W = M.TEXT_MAX_W;
 
 // ---------------------------------------------------------------- the pictures
 // one entry per list item: its picture as a texture (a photo), or its clip's video element with a still of its first
@@ -193,7 +197,7 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
   let list = { state: 'none', items: [], skipped: 0, error: null, url: null }, pics = null, seed = 1, lastKick = -1e9, kicks = 0, readyAt = null;
   const guard = compileGuard();
   const qa = { view: null, metrics: {}, triggerLog: [], triggerEnv: [0, 0] };
-  const tally = { cuts: 0, fixes: 0, releases: 0, holds: 0, centreMaxH: 0, playingMax: 0, photoSteps: 0, videoSteps: 0, lastCut: null, lastFix: null, lastRelease: null, firstHeld: null };
+  const tally = { stops: 0, lastStop: null, cuts: 0, fixes: 0, releases: 0, holds: 0, centreMaxH: 0, playingMax: 0, photoSteps: 0, videoSteps: 0, lastCut: null, lastFix: null, lastRelease: null, firstHeld: null };
   const doc = () => docIn || globalThis.document;
 
   // ------------------------------------------------------------ building the factory
@@ -208,7 +212,7 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
     const basic = (hex, extra = {}) => Mt(new MeshBasicMaterial({ color: new Color(hex), ...extra }));
     const box = G(new BoxGeometry(1, 1, 1)), plane = G(new PlaneGeometry(1, 1)), cyl = G(new CylinderGeometry(0.5, 0.5, 1, 24)), ball = G(new SphereGeometry(0.5, 20, 14)), disc = G(new CircleGeometry(0.5, 24));
     const strips = Array.from({ length: M.STRIPS }, (_, i) => G(stripGeometry(i, M.STRIPS)));
-    const steel = toon(HEX.steel), rimM = basic(HEX.steelHi), cardM = toon(HEX.card), filmM = Mt(new MeshBasicMaterial({ map: Tx(filmTexture()), color: 0xffffff }));
+    const steel = toon(HEX.steel), rimM = basic(HEX.steelHi), cardM = toon(HEX.card), filmMat = () => Mt(new MeshBasicMaterial({ map: Tx(filmTexture()), color: 0xffffff }));   // one each: a strip sets its texture's repeat
     const at = (geo, mat, x, y, z, sx, sy, sz, parent = scene) => { const m = new Mesh(geo, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); parent.add(m); return m; };
     // a steel part with a thin lit edge behind it, so a dark machine still reads on a projector (33's lit edges)
     const part = (x, y, z, w, h, d, parent = scene, mat = steel) => {
@@ -216,7 +220,6 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
       at(box, mat, 0, 0, 0, w, h, d, g); at(box, rimM, 0, 0, -d / 2 - 0.002, w + 0.008, h + 0.008, 0.001, g);
       return g;
     };
-    const eyes = [];
     const eye = (x, y, z, r, parent) => {
       const g = new Group(); g.position.set(x, y, z); parent.add(g);
       at(ball, basic(HEX.eye), 0, 0, 0, 2 * r, 2 * r, r, g);
@@ -255,7 +258,7 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
         part: (x, y, z, w, h, d, parent = group) => part(x, y, z, w, h, d, parent),
         mesh: (geo, mat, x, y, z, sx, sy, sz, parent = group) => at(geo, mat, x, y, z, sx, sy, sz, parent),
         child: (x, y, z) => { const g = new Group(); g.position.set(x, y, z); group.add(g); return g; },
-        eye: (x, y, z, r) => { const e = eye(x, y, z, r, group); eyes.push(e); return e; },
+        eye: (x, y, z, r) => eye(x, y, z, r, group),
         sign: (ch, x, y) => at(plane, signMat(ch), x, y, 0.1, 0.03, 0.045, 1, group),
         lookAt: (es, look) => lookAtCentre(es, look, L.centre.x, L.centre.y),
       };
@@ -298,7 +301,7 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
     // a film strip on the video belt: film base with sprockets, frames of the clip's first frame in its windows
     const filmOnBelt = n => {
       const g = new Group(); g.position.z = 0.09; scene.add(g);
-      const base = at(plane, filmM, 0, 0, -0.002, 1, 1, 1, g), wins = Array.from({ length: n }, () => at(plane, basic('#ffffff'), 0, 0, 0, 1, 1, 1, g));
+      const base = at(plane, filmMat(), 0, 0, -0.002, 1, 1, 1, g), wins = Array.from({ length: n }, () => at(plane, basic('#ffffff'), 0, 0, 0, 1, 1, 1, g));
       g.visible = false;
       return { g, base, wins };
     };
@@ -408,12 +411,14 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
     if (!e.mats[key]) e.mats[key] = new MeshBasicMaterial({ map: tex, color: new Color(1, 1, 1), toneMapped: false, depthTest: false, depthWrite: false });
     return e.mats[key];
   }
-  const lookAtCentre = (eyes, look, toX, toY) => {
+  // eyes look from where they look now (down at the belt, or with from > 0 already where they were turned) toward (toX, toY)
+  const lookAtCentre = (eyes, look, toX, toY, from = 0) => {
     for (const E of eyes) {
       const wx = E.g.parent.position.x + E.g.position.x, wy = E.g.parent.position.y + E.g.position.y;
       const dx = toX - wx, dy = toY - wy, d = Math.hypot(dx, dy) || 1;
-      // idle: looking down at the belt; turned: at the picture
-      const ix = 0, iy = -1, ox = M.mix(ix, dx / d, look), oy = M.mix(iy, dy / d, look), od = Math.hypot(ox, oy) || 1;
+      const pr = Math.hypot(E.p.position.x, E.p.position.y) || 1;
+      const ix = from > 0 ? E.p.position.x / pr : 0, iy = from > 0 ? E.p.position.y / pr : -1;
+      const ox = M.mix(ix, dx / d, look), oy = M.mix(iy, dy / d, look), od = Math.hypot(ox, oy) || 1;
       E.p.position.x = (ox / od) * E.r * 0.45; E.p.position.y = (oy / od) * E.r * 0.45;
     }
   };
@@ -427,11 +432,12 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
     if (Array.isArray(kickAges) && kickAges.length) { lastKick = tNow - Math.min(...kickAges); kicks += kickAges.length; }
     const dust = M.dustOf(tNow - lastKick) * BT.strike, load = M.loadOf(ctl.load), neon = M.neonOf(ctl.neon), light = Number.isFinite(ctl.intensity) ? ctl.intensity : 1;
     const opacity = Number.isFinite(ctl.opacity) ? M.clamp01(ctl.opacity) : 1;
-    const items = list.items, F = M.factoryAt(b, items, { bpb: bp, w, k: BT.overshoot });
+    const items = list.items, F = M.factoryAt(b, items, { bpb: bp, w, over: BT.overshoot });
 
     // the pictures the jobs around now need (the belts, the centre, the wall), loaded; the rest may go
     const keep = new Set();
     for (let j = F.sec.k - M.WALL_CELLS - 1; j <= F.sec.k + 1 && items.length; j++) { const it = M.itemOf(items, j); keep.add(it.id); pics.need(it, frames); }
+    for (const name of M.BELTS) for (const j of F[name].jobs) { keep.add(j.item.id); pics.need(j.item, frames); }   // a job can ride sections ahead of its turn
     pics.trim(keep);
 
     // the light: the key and the neon scaled by the intensity macro (never the pictures)
@@ -447,7 +453,12 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
 
     // ---- the photo belt's job: a print the stations work on (56-night-shift-stations.mjs), each in turn
     const pj = F.photo.jobs[0], PJ = B.photoJob, st = F.photo;
-    const run = M.runStations(B.stations, pj ? pj.u : null, pj ? pj.slot : 0, { dwell: st.dwell, gap: st.gap, w, dust, look: F.look, strike: BT.strike }, pj ? M.beltSize(pj.item).w : undefined);
+    const stationsAt = d => M.runStations(B.stations, pj ? pj.u : null, pj ? pj.slot : 0, { dwell: st.dwell, gap: st.gap, w, dust: d, look: F.look, strike: BT.strike }, pj ? M.beltSize(pj.item).w : undefined);
+    let run = stationsAt(dust);
+    // a station that stops the floor (the joiner's beat: "everybody stops one beat"): no machine taps the kick, the strips
+    // stop bobbing, the press's eyes turn to it. The belts are still then anyway: the video belt steps after that beat
+    const stop = Math.max(0, ...run.results.map(r => r.stop || 0)), hush = dust * (1 - stop);
+    if (stop > 0) run = stationsAt(hush);
     const piece = run.piece;
     if (pj) {
       const e = pics.get(pj.item.id), s = M.beltSize(pj.item), bd = L.belt.border;
@@ -456,13 +467,14 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
       const mat = picMat(e);
       PJ.parts.forEach((p, i) => {
         const cx = -total / 2 + sw / 2 + piece.place[i] * (sw + piece.gap) + (i % 2 ? shake : -shake);
-        const bob = piece.cut ? 0.003 * Math.sin(b * Math.PI + i * 1.7) * piece.gap / 0.014 : 0;
+        const bob = piece.cut ? 0.003 * Math.sin(b * Math.PI + i * 1.7) * (piece.gap / SLICER_GAP) * (1 - stop) : 0;
         p.pic.material = mat; p.pic.position.set(cx, bob, 0); p.pic.scale.set(sw, s.h, 1);
         const edgeL = piece.place[i] < 0.5 ? bd : 0, edgeR = piece.place[i] > M.STRIPS - 1.5 ? bd : 0;
         p.card.position.set(cx + (edgeR - edgeL) / 2, bob, -0.004); p.card.scale.set(sw + edgeL + edgeR + 0.0005, s.h + 2 * bd, 0.004);
       });
       if (piece.cut && tally.lastCut !== pj.k) { tally.cuts++; tally.lastCut = pj.k; }
       if (piece.fixed && tally.lastFix !== pj.k) { tally.fixes++; tally.lastFix = pj.k; }
+      if (stop >= 1 && tally.lastStop !== pj.k) { tally.stops++; tally.lastStop = pj.k; }
     } else PJ.g.visible = false;
 
     // ---- the video belt's job: a film strip of the clip's first frame
@@ -476,25 +488,25 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
 
     // ---- the belts' load: trays and film offcuts between the jobs
     const lastVideo = (() => { for (let j = F.sec.k; j > F.sec.k - 64 && items.length; j--) { const it = M.itemOf(items, j); if (it.kind === 'video') return pics.get(it.id); } return null; })();
-    const tagsOf = belt => [F.sec.k, F.sec.k + 1].filter(k => items.length && M.beltOf(M.itemOf(items, k)) === belt).map(k => M.jobTag(k, belt, bp));
+    const tagsOf = belt => F[belt].jobs.map(j => j.tag);
     const pf = M.fillerTags('photo', F.photo.pos, load, seed, tagsOf('photo')), vf = M.fillerTags('video', F.video.pos, load, seed, tagsOf('video'));
     B.trays.forEach((g, i) => { const f = pf[i]; g.visible = !!f; if (f) g.position.set(f.x, L.photoY, 0.08); });
     const offMat = lastVideo ? picMat(lastVideo) : B.emptyWin, ofs = M.filmSize(lastVideo ? lastVideo.item : null), ow = ofs.frame.w + 2 * L.film.gap;
     B.offcuts.forEach((o, i) => {
       const f = vf[i]; o.g.visible = !!f; if (!f) return;
-      o.g.position.set(f.x, L.videoY + 0.004 + ofs.h / 2, 0.08); o.base.scale.set(ow, ofs.h, 1);
+      o.g.position.set(f.x, L.videoY + 0.004 + ofs.h / 2, 0.08); o.base.scale.set(ow, ofs.h, 1); o.base.material.map.repeat.set(ow / ofs.h, 1);
       o.wins.forEach((m, k) => { m.material = offMat; m.scale.set(ofs.frame.w, ofs.frame.h, 1); m.position.set(-ow / 2 + L.film.gap + ofs.frame.w / 2 + k * (ofs.frame.w + L.film.gap), 0, 0); });
     });
 
     // ---- the press: the ram slams on the release, taps on the kick; the lamps of the waiting jobs
-    B.ramG.position.y = 0.6 - 0.09 * F.press.slam - 0.01 * dust;
+    B.ramG.position.y = 0.6 - 0.09 * F.press.slam - 0.01 * hush;
     B.lamps.photo.material.color.set(HEX.amber).multiplyScalar(F.press.lamps.photo ? 1.0 : 0.1);
     B.lamps.video.material.color.set(HEX.cyan).multiplyScalar(F.press.lamps.video ? 1.0 : 0.1);
     const rb = b - M.releaseBeat(F.sec.k, bp);
     if (rb >= 0 && rb < 4 && tally.lastRelease !== F.sec.k) { tally.releases++; tally.lastRelease = F.sec.k; }
 
     // ---- dust: from the blade's foot on a cut, from the press on its slam (seeded directions)
-    const sDust = run.results.find(r => r.dust), dSrc = sDust ? [sDust.dust.x, sDust.dust.y, sDust.dust.t] : F.press.slam > 0 ? [L.press.x0 + 0.03, 0.56, rb] : null;
+    const sDust = stop > 0 ? null : run.results.find(r => r.dust), dSrc = sDust ? [sDust.dust.x, sDust.dust.y, sDust.dust.t] : F.press.slam > 0 ? [L.press.x0 + 0.03, 0.56, rb] : null;
     B.dust.forEach((m, i) => {
       if (!dSrc || dSrc[2] < 0 || dSrc[2] > 1.2) { m.visible = false; return; }
       const a = M.unit(seed, 500 + i) * Math.PI, r = (0.02 + 0.05 * M.unit(seed, 600 + i)) * Math.min(1, dSrc[2] * 2) * BT.strike;
@@ -503,10 +515,8 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
     B.dust[0].material.opacity = dSrc ? 0.8 * (1 - M.smooth(0.4, 1.2, dSrc[2])) : 0;
 
     // ---- the wall of prints
-    const flyingOut = F.flight && F.flight.stage === 'out' ? F.flight.k : null;
     B.cells.forEach(c => { c.g.visible = false; });
     for (const wj of F.wall) {
-      if (wj.j === flyingOut) continue;
       const c = B.cells[wj.cell], e = pics.get(wj.item.id), bd = 0.006;
       c.g.visible = true; c.g.position.set(wj.x, wj.y, -0.25); c.g.rotation.z = (M.unit(seed, 900 + wj.j) - 0.5) * 0.06;
       c.card.scale.set(wj.w + 2 * bd, wj.h + 2 * bd, 0.004); c.pic.scale.set(wj.w, wj.h, 1); c.pic.material = picMat(e);
@@ -515,6 +525,8 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
 
     // ---- the flight and the finished print (drawn last, as sent)
     let centreH = 0, playing = 0, videoT = null;
+    // the overlay comes up with the final pass's fade (the first half second after the programs are ready), not before it
+    const fadeIn = ready && readyAt !== null ? M.smooth(0, 0.5, tNow - readyAt) : 0;
     const fl = F.flight;
     for (const e of pics.all()) if (e.video && !(fl && fl.item && fl.item.id === e.id && fl.stage === 'hold')) { if (!e.video.paused) e.video.pause(); }
     if (fl && fl.item) {
@@ -544,8 +556,8 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
       const m = overMat(e, live);
       B.flyG.visible = true; B.flyG.position.set(at.x, at.y, 0); B.flyG.rotation.z = fl.stage === 'hold' ? 0 : spin;
       B.flyCard.scale.set(at.w + 2 * bd * (at.w / cs.w), at.h + 2 * bd * (at.h / cs.h), 1);
-      B.flyCard.material.color.set(HEX.card).multiplyScalar(M.PRINT_LIGHT * opacity);
-      B.flyPic.visible = !!m; if (m) { B.flyPic.material = m; m.color.setScalar(M.PRINT_LIGHT * opacity); }
+      B.flyCard.material.color.set(HEX.card).multiplyScalar(M.PRINT_LIGHT * opacity * fadeIn);
+      B.flyPic.visible = !!m; if (m) { B.flyPic.material = m; m.color.setScalar(M.PRINT_LIGHT * opacity * fadeIn); }
       B.flyPic.scale.set(at.w, at.h, 1);
       if (fl.stage === 'hold') { centreH = at.h + 2 * bd; tally.centreMaxH = Math.max(tally.centreMaxH, centreH); if (tally.firstHeld === null) tally.firstHeld = it.id; }
       // the line under it, while it holds
@@ -553,9 +565,9 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
       if (e && it.text) {
         if (!e.text) e.text = textTexture(doc(), it.text);
         B.textM.map = e.text.tex; B.textM.needsUpdate = B.textM.userData.tex !== e.text.tex; B.textM.userData.tex = e.text.tex;
-        const th = 0.06; B.textMesh.scale.set(Math.min(1.2, th * e.text.aspect), Math.min(1.2, th * e.text.aspect) / e.text.aspect, 1);
+        const th = 0.06, tw = Math.min(TEXT_MAX_W, th * e.text.aspect); B.textMesh.scale.set(tw, tw / e.text.aspect, 1);
         B.textMesh.position.y = Math.min(L.textY, L.centre.y - cs.h / 2 - bd - 0.05);
-        B.textM.opacity = tf * opacity; B.textMesh.visible = tf > 0.001;
+        B.textM.opacity = tf * opacity * fadeIn; B.textMesh.visible = tf > 0.001;
       } else B.textMesh.visible = false;
       B.spot.material.color.setScalar(0.06 * F.look * light);
       B.spot.scale.set(cs.w + 0.5, cs.h + 0.5, 1);
@@ -563,8 +575,9 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
     for (const e of pics.all()) if (e.video && !e.video.paused) playing++;
     tally.playingMax = Math.max(tally.playingMax, playing);
     if (fl && fl.stage === 'hold' && fl.t < 0.02) tally.holds = Math.max(tally.holds, fl.k + 1);
-    // every eye turns to the picture
+    // every eye turns to the picture; while the joiner stops the floor, the press's eyes turn to the joiner
     lookAtCentre(B.pEyes, F.look, L.centre.x, L.centre.y);
+    if (stop > 0) lookAtCentre(B.pEyes, stop, JOINER_AT.x, JOINER_AT.y, F.look);
 
     // ---- draw
     if (!ready) {
@@ -575,7 +588,7 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
       R3.render(B.scene, B.camera);
       R3.setRenderTarget(null);
       const u = B.fin.material.uniforms;
-      u.tScene.value = target.texture; u.uFade.value = opacity * M.smooth(0, 0.5, tNow - readyAt); u.uFrame.value = frames % 1024;
+      u.tScene.value = target.texture; u.uFade.value = opacity * fadeIn; u.uFrame.value = frames % 1024;
       R3.render(B.fin.scene, B.fin.camera);
       R3.clear(false, true, false);
       R3.render(B.over, B.camera);
@@ -589,7 +602,8 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
       centreH, centreMaxH: tally.centreMaxH, firstHeld: tally.firstHeld, playing, playingMax: tally.playingMax, videoT,
       photoPos: F.photo.pos, videoPos: F.video.pos, photoSteps: tally.photoSteps, videoSteps: tally.videoSteps,
       cuts: tally.cuts, fixes: tally.fixes, releases: tally.releases, holds: tally.holds, look: F.look, slam: F.press.slam, lamps: { ...F.press.lamps },
-      wall: F.wall.length, load, neon, intensity: light, kicks, dust,
+      wall: F.wall.length, load, neon, intensity: light, kicks, dust, stop, stops: tally.stops,
+      beat: { g: BT.g, overshoot: BT.overshoot, strike: BT.strike },   // host/qa.js reads beat.g for __qa.beat.g
     };
     qa.view = { render: target ? [target.width, target.height] : [0, 0], canvas: [W, H_], floatTargets: floatOk, three: REVISION, calls: R3.info.render.calls };
   }

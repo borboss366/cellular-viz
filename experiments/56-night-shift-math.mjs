@@ -34,6 +34,8 @@ export const LAYOUT = {
   // the wall of prints: two wires on the left, 4 cells each; job j hangs in cell j mod 8
   wall: { rows: [0.735, 0.47], x0: 0.03, cellW: 0.125, cellH: 0.17, perRow: 4 },
 };
+// the finished print's line: at most this wide, so it stays clear of the press (centre to the press's left side, less a margin)
+export const TEXT_MAX_W = 2 * (LAYOUT.press.x0 - LAYOUT.centre.x - 0.03);
 export const WALL_CELLS = LAYOUT.wall.rows.length * LAYOUT.wall.perRow;
 export const STEP_DX = (LAYOUT.mouthX - LAYOUT.x0) / TRIP;
 // the slicer's five strips; the joiner first puts them in this wrong order
@@ -86,10 +88,10 @@ export function stepEase(t, k = 0) {
   return 1 + (k + 1) * s * s * s + k * s * s;
 }
 // the belt's position in steps at beat B: stepped on the beat (w 1) or a smooth crawl at the same mean speed (w 0, no
-// beat); overshoot k from the beat's strength. dwell: beats since the last step began (what a machine times itself by)
-export function beltAt(belt, B, bpb = 4, w = 1, k = 0) {
+// beat); overshoot over from the beat's strength. dwell: beats since the last step began (what a machine times itself by)
+export function beltAt(belt, B, bpb = 4, w = 1, over = 0) {
   const n = stepsBefore(belt, B, bpb), sp = stepStart(belt, n - 1, bpb), sn = stepStart(belt, n, bpb);
-  const stepped = stepEase((B - sp) / STEP_LEN, k * w), lin = (B - sp) / (sn - sp);
+  const stepped = stepEase((B - sp) / STEP_LEN, over * w), lin = (B - sp) / (sn - sp);
   return { pos: n - 1 + mix(lin, stepped, clamp01(w)), n, dwell: B - sp, gap: sn - sp };
 }
 
@@ -97,10 +99,35 @@ export function beltAt(belt, B, bpb = 4, w = 1, k = 0) {
 export const itemOf = (items, k) => (items && items.length ? items[fmod(k, items.length)] : null);
 export const beltOf = item => (item && item.kind === 'video' ? 'video' : 'photo');
 export const releaseBeat = (k, bpb = 4) => (k * SECTION + RELEASE_BAR) * bpb;
-// job k's tag on its belt: the belt position at which it is at the far left (u = pos - tag)
-export const jobTag = (k, belt, bpb = 4) => stepsBefore(belt, releaseBeat(k, bpb), bpb) - WAIT - TRIP;
 // the press opens on the release's first beat; the item leaves its mouth half a beat later
 export const LEAVE_AT = 0.5;
+// the soonest a job can enter: the earliest tag that still arrives WAIT steps before its release
+const soonest = (k, belt, bpb) => stepsBefore(belt, releaseBeat(k, bpb), bpb) - WAIT - TRIP;
+// the job on a belt before job k: the last one of the same kind (null when the list has none in the n before it)
+export function prevOnBelt(items, k, belt) {
+  const n = items && items.length ? items.length : 0;
+  for (let j = k - 1; j >= k - n; j--) if (beltOf(itemOf(items, j)) === belt) return j;
+  return null;
+}
+// job k's tag on its belt: the belt position at which it is at the far left (u = pos - tag). Each belt carries its next
+// job as soon as the one before it on that belt has left the press (the look: "the other one waits in its mouth of the
+// press with its lamp lit while its belt goes on working"), so a job whose turn is sections away rides at once and waits
+// in the mouth (back-to-back jobs of one kind wait 5 steps there). With no job before it on its belt (a list without
+// another of its kind), it enters as late as arriving WAIT steps early allows. items null: the job before is k - 1
+export function jobTag(k, belt, bpb = 4, items = null) {
+  const own = soonest(k, belt, bpb), p = items ? prevOnBelt(items, k, belt) : k - 1;
+  if (p === null) return own;
+  return Math.min(own, stepsBefore(belt, releaseBeat(p, bpb) + LEAVE_AT, bpb) + 1);
+}
+// the job a belt carries at beat B: its first of that kind not yet out of the press (null: none of that kind)
+export function jobOnBelt(B, items, belt, bpb = 4) {
+  const n = items && items.length ? items.length : 0;
+  if (!n) return null;
+  let j = Math.floor(B / bpb / SECTION) - 1;
+  while (B >= releaseBeat(j, bpb) + LEAVE_AT) j++;
+  for (let i = 0; i < n; i++, j++) if (beltOf(itemOf(items, j)) === belt) return j;
+  return null;
+}
 
 // the section's clock: which job is where. B: beats
 export function sectionAt(B, bpb = 4) {
@@ -180,20 +207,16 @@ export function runStations(stations, u, slot, beat, w) {
 // ---------------------------------------------------------------- one frame of the factory
 // What the scene draws at beat B, from the list (items, in approval order) and the beat terms. No state: the same B
 // gives the same factory. -> { photo, video: { pos, dwell, gap, jobs: [{ k, item, u, x }] }, flight, wall: [{ j, item,
-// x, y, w, h }], press: { slam, lamps: { photo, video } }, look (0..1: everybody turns to the centre) }
-export function factoryAt(B, items, { bpb = 4, w = 1, k: over = 0 } = {}) {
+// x, y, w, h }], press: { slam, lamps: { photo, video } }, look (0..1: everybody turns to the centre) }. A belt carries at
+// most one job: jobOnBelt's, with its tag
+export function factoryAt(B, items, { bpb = 4, w = 1, over = 0 } = {}) {
   const sec = sectionAt(B, bpb), belts = {};
   for (const belt of BELTS) {
-    const b = beltAt(belt, B, bpb, w, over), jobs = [];
-    for (const k of [sec.k, sec.k + 1]) {
-      const item = itemOf(items, k);
-      if (!item || beltOf(item) !== belt) continue;
-      if (B >= releaseBeat(k, bpb) + LEAVE_AT) continue;   // out of the press: the flight draws it
-      const u = Math.min(TRIP, b.pos - jobTag(k, belt, bpb));
-      if (u < -0.5) continue;
-      const tag = jobTag(k, belt, bpb);
+    const b = beltAt(belt, B, bpb, w, over), jobs = [], k = jobOnBelt(B, items, belt, bpb);
+    if (k !== null) {
+      const tag = jobTag(k, belt, bpb, items), u = Math.min(TRIP, b.pos - tag);
       // slot: where the current step takes it (pos = n - 1 + the moving step's ease, so n once it stands)
-      jobs.push({ k, item, u, slot: Math.min(TRIP, b.n - tag), x: LAYOUT.x0 + u * STEP_DX, waiting: u >= TRIP - 1e-6 });
+      if (u >= -0.5) jobs.push({ k, item: itemOf(items, k), tag, u, slot: Math.min(TRIP, b.n - tag), x: LAYOUT.x0 + u * STEP_DX, waiting: u >= TRIP - 1e-6 });
     }
     belts[belt] = { ...b, jobs };
   }

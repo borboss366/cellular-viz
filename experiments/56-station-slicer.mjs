@@ -11,7 +11,8 @@
 import { LAYOUT, STEP_DX, STRIPS, smooth } from './56-night-shift-math.mjs';
 
 export const name = 'slicer', bars = 0.5;
-const GAP = 0.014, CUT_LINE = 0.003;   // the strips' gap riding apart, and the hairline right after the cut
+export const GAP = 0.014;
+const CUT_LINE = 0.003;   // the strips' gap riding apart, and the hairline right after the cut
 // the comb at rest clears the tallest print on the belt (0.1 + its border); down, its knives' tips touch the belt
 const REST = 0.135, DROP = 0.128;
 // the blade: 0 up .. 1 down; down over the fifth of a beat before the cut, up slowly after it
