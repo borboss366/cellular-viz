@@ -242,8 +242,21 @@ def snapped(bpm, n=400, fps=50, start=0.37, missed=(17, 18, 90, 201, 333), extra
     return out
 
 
+def ids_of_stems(m, ids):
+    """corpus-map.json's content -> {stem: corpus id}, or None when it is not the shape qa/corpus.mjs loadMap accepts
+    ({"version": 1, "tracks": {id: stem}}). corpus.json ids only, string stems only: an old id kept beside its new
+    one with the same stem never wins (#721)."""
+    if not isinstance(m, dict) or m.get('version') != 1 or not isinstance(m.get('tracks'), dict):
+        return None
+    return {stem: i for i, stem in m['tracks'].items() if i in ids and isinstance(stem, str)}
+
+
 def selftest():
     cases = []
+    ids = {'tr-01', 'tr-12'}
+    cases.append(('map: old key beside the new, either order', ids_of_stems({'version': 1, 'tracks': {'old-a': 's-a', 'tr-01': 's-a', 'tr-12': 's-b', 'old-b': 's-b'}}, ids) == {'s-a': 'tr-01', 's-b': 'tr-12'}))
+    cases.append(('map: a non-string stem is left out', ids_of_stems({'version': 1, 'tracks': {'tr-01': 7}}, ids) == {}))
+    cases.append(('map: null, a list, no version refused', all(ids_of_stems(m, ids) is None for m in ({'version': 1, 'tracks': None}, {'version': 1, 'tracks': []}, {'tracks': {}}, [], None))))
     # a fast track: Beat This! and madmom at 200, essentia at 100 (folded x2): all three agree
     v = vote({'A': 200.0, 'B': 199.6, 'C': 100.1}); cases.append(('octave fold', v['agree'] and v['pick'] == 'A' and v['octaveSplit'] is True and len(v['pairs']) == 3))
     v = vote({'A': 200.0, 'B': 199.6, 'C': 200.3}); cases.append(('same octave', v['agree'] and v['octaveSplit'] is False))
@@ -480,10 +493,13 @@ def main():
         rows = {r['id']: r for r in json.load(f)}
     try:
         with open(os.path.join(os.path.dirname(os.path.abspath(a.dir)), 'corpus-map.json')) as f:
-            # corpus.json ids only: an old id kept beside its new one (same stem) never wins (#721)
-            id_of = {stem: i for i, stem in json.load(f)['tracks'].items() if i in rows}
-    except (OSError, ValueError, KeyError):
+            m = json.load(f)
+    except (OSError, ValueError):
         print('vote: no corpus-map.json beside the tracks folder: nothing to do (ids only, R9)')
+        return 1
+    id_of = ids_of_stems(m, rows)
+    if id_of is None:
+        print('vote: corpus-map.json is not {"version": 1, "tracks": {id: stem}}: nothing to do')
         return 1
     tracks = [(id_of[s], s, p) for s, p, _ in source_tracks(a.dir) if s in id_of]
     # the vote rows first (the hc batch), then the rest as a report

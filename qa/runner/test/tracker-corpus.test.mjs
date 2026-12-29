@@ -318,8 +318,9 @@ function voteRefs() {
   if (!fs.existsSync(dir)) return { skip: 'no tracks folder here' };
   const map = C.loadMap(dir);
   if (map.missing) return { skip: 'no corpus-map.json beside the tracks' };
-  const out = [];
-  for (const [id, stem] of Object.entries(map.tracks).sort((a, b) => a[0].localeCompare(b[0]))) {
+  // corpus.json ids only: the map keeps old ids beside their new ones with the same stems (#721); those never run
+  const ids = new Set(C.loadCorpus().map(r => r.id)), out = [];
+  for (const [id, stem] of Object.entries(map.tracks).filter(([id]) => ids.has(id)).sort((a, b) => a[0].localeCompare(b[0]))) {
     try {
       const v = JSON.parse(fs.readFileSync(path.join(dir, `${stem}.vote.json`), 'utf8'));
       if (v.toolVersion === 3 && v.accepted && v.bpm > 0) out.push({ id, ref: v.bpm });
