@@ -5,6 +5,15 @@ already do and adds a rule for bought and downloaded packs. The repo is
 public: a file committed here is handed to everyone, and git's history
 keeps it for good.
 
+**Blender stays the tool (the user, 29 Dec).** The test of #609 (a
+model made in Blender, loaded by a three.js scene: 42's cake, 44's
+badger, 47's tiger and jungle) is answered: "Fine. I would say lets
+keep blender as the tool. With note that it takes quite some time."
+So a model or a bake made in Blender is a normal way to build a scene.
+The note: it takes quite some time (47's tiger took four stages and
+several review rounds each), so a brief that picks Blender plans for
+that. No scene moves to Blender because of this rule alone.
+
 | What | Where |
 |---|---|
 | The scripts, which are the source (Python, and any node helper) | `tools/blender/<scene>-<name>.py`, or a folder `tools/blender/<scene>-<name>/` when there are several; in git |
