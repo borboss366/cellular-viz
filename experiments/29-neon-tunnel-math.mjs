@@ -3,7 +3,7 @@
 // rings slide to the turn and the far end stays in sight), the eased target with its comfort caps, the
 // banking roll and the view width, the rings locked to the beat at each speed, the seeded path and the change knob,
 // the kicks as electric impulses on a few rings, the colour runs and sets, the ring shapes and the knobs. No clock or
-// unseeded random source here. Brief: docs/CELLULAR_VIZ_BRIEF_NEON_TUNNEL.md (#329), part 1 (the scene, its own path
+// unseeded random source here. Brief: docs/done/CELLULAR_VIZ_BRIEF_NEON_TUNNEL.md (#329), part 1 (the scene, its own path
 // and the turn knob) and part 3 (the change knob, the impulses).
 
 const TAU = 2 * Math.PI;

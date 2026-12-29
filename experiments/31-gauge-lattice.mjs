@@ -1,6 +1,6 @@
 // 31 · Gauge Lattice: the scene as a #85 module (init / resize / frame / press / release / dispose / reset, qa), hosted
 // by scene-host.js with no page of its own: scene.html?s=31-gauge-lattice. Its adapter is the HOST export at the end.
-// For Yang-Mills (docs/CELLULAR_VIZ_BRIEF_GAUGE_LATTICE.md), the successor of 12-mass-gap.html as a set scene. It is
+// For Yang-Mills (docs/done/CELLULAR_VIZ_BRIEF_GAUGE_LATTICE.md), the successor of 12-mass-gap.html as a set scene. It is
 // an honest analogy, not a simulation of the strong force: one scalar field on a lattice with a mass term, the gap
 // as a threshold for whole lumps, and sparks that carry three colour charges by the picture's own rules (the maths
 // module's header says what is real and what is borrowed).

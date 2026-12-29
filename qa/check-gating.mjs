@@ -13,7 +13,10 @@ export const LEGACY = new Set(['01-gray-scott', '02-lenia', '03-lenia-audio', '0
   '08-blend', '09-riemann', '10-bsd', '11-riemann-show', '17-bsd-skater', '19-skate-park',
   '16-hodge-kaleidoscope']);   // 12, 14, 18 left with #94 (29c3e9c, 29 Oct); 23, 25 left with #127 (30 Oct): they have __qa.forceDrop;
                                // 13 left with #372 (29 Nov): it declares __qa.noDrop (no musical drop)
-// by file name only (VIZ research's ruling on #124): 16b (#84) was in flight before #88; 16-neon-lines (16c) and every
+// 06-lenia-effects.html and 16-hodge-kaleidoscope.html were deleted 11 Dec (027c3e57; #703): their modules run on the
+// scene host, which check-shared names 'scene', so those two entries match no page now. They stay, as the record of
+// the ruling, until the user says otherwise.
+// by file name only (VIZ research's ruling on #124): 16b (#84) was in flight before #88; 16-neon-lines (16c, its page deleted 11 Dec) and every
 // later page are new scenes, so their flash and GPU rows are hard gates (❌), never ⚠️
 
 export const DROP_ROW = '__qa.forceDrop() puts a drop inside the measured 60 s';

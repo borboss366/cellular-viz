@@ -1,4 +1,4 @@
-// 31 · Gauge Lattice (docs/CELLULAR_VIZ_BRIEF_GAUGE_LATTICE.md): the brief's maths checks on
+// 31 · Gauge Lattice (docs/done/CELLULAR_VIZ_BRIEF_GAUGE_LATTICE.md): the brief's maths checks on
 // experiments/31-gauge-lattice-math.mjs, each with its tolerance (a plane wave's frequency against the dispersion
 // relation; the energy held with no damping; a hit below the gap adds no lump, at or above exactly one; three
 // different charges at a bead give one neutral spark; the same seed gives the same run), the view's caps and the

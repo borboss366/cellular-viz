@@ -1,5 +1,5 @@
 // No-beat mode QA row for any scene page (the apartment MVP, Task 3). On the box's 780M, as check-shared.mjs:
-//   node qa/check-nobeat.mjs --page 16-hodge-kaleidoscope.html [--secs 30] [--query 'capture=1'] [--out dir]
+//   node qa/check-nobeat.mjs --page 24-paint-pour.html [--secs 30] [--query 'capture=1'] [--out dir]
 //        [--nobeat-audio <corpus id>[@start-end] | none]   (default born-slippy@0-90: its beatless intro)
 // The no-beat phases load the page with audio-in's file source playing that excerpt from the box's tracks (served
 // here under /nobeat-audio/<corpus id>, never by file name), so the energy path hears music without a beat, not the

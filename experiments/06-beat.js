@@ -62,7 +62,7 @@
     s.amp = amp;
     return { amp, x: LIGHTS.SPOTS[k][0], y: LIGHTS.SPOTS[k][1], col: LIGHTS.COLS[k] };
   }
-  // The backbeat hold (docs/CELLULAR_VIZ_BRIEF_LENIA_RISE.md, stage 2; the user's ruling of 24 Dec, option C): where a
+  // The backbeat hold (docs/done/CELLULAR_VIZ_BRIEF_LENIA_RISE.md, stage 2; the user's ruling of 24 Dec, option C): where a
   // kick and a snare land together, the snare's flash multiplied the kick's pumped bloom and both rose in one frame:
   // the comfort row's window rose 0.46-0.49 in 100 ms (limit 0.25) and the frame mean reached 0.6245 (limit 0.60).
   // The rule, per pixel, on the gate's own luminance (sRGB decoded, Rec. 709 weights, as qa/check-shared.mjs reads

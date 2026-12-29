@@ -1,5 +1,5 @@
 // 29 · Neon Tunnel: a #85 module (init / resize / frame / press / release / dispose / reset, qa), built with the scene
-// skill (.claude/skills/webgl-scene/SKILL.md) from docs/CELLULAR_VIZ_BRIEF_NEON_TUNNEL.md (#329), part 1 (the scene with
+// skill (.claude/skills/webgl-scene/SKILL.md) from docs/done/CELLULAR_VIZ_BRIEF_NEON_TUNNEL.md (#329), part 1 (the scene with
 // its own seeded path and the turn knob) and part 3 (the change knob, the beat as electric impulses). Maths in
 // 29-neon-tunnel-math.mjs.
 // The look (the brief's five lines, as part 3 leaves them):

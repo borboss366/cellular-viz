@@ -10,8 +10,8 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 git fetch -q origin "$branch"
 git archive FETCH_HEAD experiments | tar -x -C "$tmp"
-printf 'look-dream :: preset=four&sigma=0.02&look=dream$x ::tap\nlook-glow :: preset=four&sigma=0.02&look=glow$x ::tap\n' > "$tmp/v.txt"
-out=$(node qa/run.mjs --exp 06-lenia-effects.html --variants "$tmp/v.txt" --warm 4 --dur "$dur" \
+printf 'look-dream :: preset=four&sigma=0.02&look=dream%s ::tap\nlook-glow :: preset=four&sigma=0.02&look=glow%s ::tap\n' "$x" "$x" > "$tmp/v.txt"
+out=$(node qa/run.mjs --exp 'scene.html?s=06-lenia-effects' --variants "$tmp/v.txt" --warm 4 --dur "$dur" \
   --experiments "$tmp/experiments" --tag "$branch-$(git rev-parse --short FETCH_HEAD)$(printf %s "${extra:+-$extra}" | tr -c "[:alnum:].\n-" -)" | tail -1)
 echo "$out"
 sed -n '/Cover over time/,$p' "$out/report.md"

@@ -62,13 +62,16 @@ home server, presses Play in each variant, and writes
 
 ```
 cd qa && npm install && npx playwright install chromium
-node run.mjs --exp 26-lattice-gas.html                    # always pass --exp (see below)
-node run.mjs --exp 04-lenia-metronome.html --variants v.txt --warm 4 --dur 12
+node run.mjs                                              # 06 on the scene host, the harness defaults
+node run.mjs --exp 26-lattice-gas.html
+node run.mjs --exp 'scene.html?s=16-hodge-kaleidoscope' --variants v.txt --warm 4 --dur 12
 ```
 
-Pass `--exp` every time: `run.mjs`'s default page, 06's old page, was deleted
-in stage 2's clean-up (#489), so a run without it finds no page. The hosted
-scenes run as `scene.html?s=<id>` and have no page of their own here.
+`--exp` is a page in `experiments/`, or a hosted scene as `scene.html?s=<id>`
+(its runs go to the `qa/` folder of its number, as a page's do). With no
+`--exp`, `run.mjs` opens `scene.html?s=06-lenia-effects`: 06's own page was
+deleted in stage 2's clean-up (#489) and the harness's default variants are
+06's (#703).
 
 The box runs in a container without root or a GPU: missing Chromium libs are
 unpacked from Debian .debs into `~/qa-libs` (with a `fonts.conf`) and

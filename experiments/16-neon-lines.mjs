@@ -31,12 +31,12 @@ import * as K from './16-clebsch.mjs';
 
 // the beat gain: caps on the added terms: the beams' light (width +0.55, halo +0.3, intensity +0.75: at most 1.75x the
 // beam), the diamonds' size +0.25 and glow +1.0, the halo +0.55 and the camera punch 4 % (PUNCH x g x pulseK x
-// pulse): the halo and the punch caps keep the window rise under the flash gate (296.json g1 / g3)
+// pulse): the halo and the punch caps keep the window rise under the flash gate (qa/experiments/retired/296.json g1 / g3)
 // Sunday 22 Nov (the user, Saturday's Mac session): at knob 1 / 5 = 100 the lines about 10x thicker on the beat, a
 // glow around them that jumps with the beat, and a thickness knob (knob 2 / slot B 6, ?thickKnob from set.json).
 // The beam's width goes x (1 + THICK x g x pulseK x pulse), capped at x10 (g 3); its core light goes down with the
 // width, (1 + thick)^-CORE_EXP, so a 10x wider beam carries 10^0.4 = 2.5x the light, not 10x (the window-rise gate,
-// 296.json: <= 0.25 in 100 ms; the old width + intensity terms carried 2.7x at g 3). The beat intensity term is gone
+// retired/296.json: <= 0.25 in 100 ms; the old width + intensity terms carried 2.7x at g 3). The beat intensity term is gone
 // (the width carries the beat now). The halo's light jumps by 1 + GLOW x g x pulseK x pulse (cap +0.7) on top of the
 // halo width (HALO, as before). The thickness knob widens the base beam x THICK_MIN .. x THICK_MAX (4^(2k - 1), the
 // knob's middle = today) and divides the core light by the same factor above 1, so a thicker beam never adds light

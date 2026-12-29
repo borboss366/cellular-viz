@@ -1,4 +1,4 @@
-// 30 · Glyph Rain (docs/CELLULAR_VIZ_BRIEF_GLYPH_RAIN.md): the brief's maths checks on experiments/30-glyph-rain-math.mjs
+// 30 · Glyph Rain (docs/done/CELLULAR_VIZ_BRIEF_GLYPH_RAIN.md): the brief's maths checks on experiments/30-glyph-rain-math.mjs
 // (same seed same streams, one cell per division, a ring's radius against time, the push cap, two rings in a row
 // apart, the break's shards back exactly, the density floor), the scene module against a stand-in WebGL2 context, and
 // the scene host's contract as the other hosted scenes meet it (bootHost with stand-ins, through the module's HOST).

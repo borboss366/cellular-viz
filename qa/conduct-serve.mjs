@@ -50,7 +50,7 @@
 //                                the box has), the WAV header rewritten after each chunk; the first chunk (N = 0) also
 //                                writes <session>.wav.json { sampleRate, channels, startCtx: the log's ctx time of sample 0 }
 //   GET  /rec/<session>          that .wav.json
-//   GET  /api/audition           the audition page's rows (docs/CELLULAR_VIZ_BRIEF_SET_RELEASE.md Task 1): every scene page
+//   GET  /api/audition           the audition page's rows (docs/done/CELLULAR_VIZ_BRIEF_SET_RELEASE.md Task 1): every scene page
 //                                in experiments/ (qa/audition.mjs isScenePage) with the facts its source and the box's
 //                                newest check results hold (qa/<id>/checks/ under QA_HOME, or --qa-home), else 'unknown'
 //   POST /api/audition/<stamp>   the user's verdicts ({ version: 1, stamp, verdicts }) to <sessions>/<stamp>.json

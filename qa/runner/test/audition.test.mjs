@@ -1,4 +1,4 @@
-// The audition page (docs/CELLULAR_VIZ_BRIEF_SET_RELEASE.md Task 1): qa/audition.mjs's rules on the repo's real pages
+// The audition page (docs/done/CELLULAR_VIZ_BRIEF_SET_RELEASE.md Task 1): qa/audition.mjs's rules on the repo's real pages
 // and on fake check results, and conduct-serve's /api/audition routes (the rows, the verdict file in the sessions
 // folder). No browser.
 //   node --test qa/runner/test/audition.test.mjs
