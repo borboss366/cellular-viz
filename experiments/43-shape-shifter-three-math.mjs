@@ -360,16 +360,20 @@ export function onScreen(F) {
   return { x: dot3(d, r) / z / k / (16 / 9) / 2, y: dot3(d, up) / z / k / 2, z };
 }
 
+// a hole the camera can fly through: HOLE_ROOM round the lens. A hole's room is the shape's, whatever the squash, so which
+// shapes have one is known once: most with holes have none (bagel, urn, every trefoil), and a fly-through asked for on
+// one of those waited for good and held the shape (#701)
+export const holeRoom = s => s.R - s.Rk - s.r;
+const flyable = s => s.closed && holeRoom(s) > HOLE_ROOM;
+export const FLY_THROUGH = new Set(SHAPES.filter(K => shapeAt(K, K, 0).slots.some(flyable)).map(K => K.name));
+const canDive = K => !!K && FLY_THROUGH.has(K.name);
+
 // ---------- the show: which shape, when; the skin; the jelly; the camera ----------
 export function createStepper() {
   let st;
   const drips = createDrips();
   const byName = Object.fromEntries(SHAPES.map(s => [s.name, s]));
   const rnd = k => hash(st.seed * 7919 + k * 104729);
-  // a shape the camera can fly through: a hole with HOLE_ROOM round the lens (a hole's room is the shape's, whatever the
-  // squash). Most shapes with holes have none: a fly-through asked for on one waited for good and held the shape (#701)
-  const roomy = new Map(SHAPES.map(K => [K.name, shapeAt(K, K, 0).slots.some(s => s.closed && s.R - s.Rk - s.r > HOLE_ROOM)]));
-  const canDive = K => !!K && roomy.get(K.name);
   // an init starts clean; the Play button starts the show again and keeps what the performer has set (the hold switch is the
   // host's, which does not tell it again, and the texture)
   function reset(seed = st ? st.seed : 1, { keep = false } = {}) {
@@ -389,7 +393,10 @@ export function createStepper() {
     const cup = s => s.body.cav > 0.1, onTop = s => s.slots.slice(0, s.genus).some(h => h.d[1] > 0.6 * len3(h.d));
     c = c.filter(s => !(cup(s) && onTop(st.K0)) && !(cup(st.K0) && onTop(s)));
     if (g > maxG) c = c.filter(s => s.genus < g);
-    if (st.wantHole) { const h = c.filter(s => s.genus > 0), r = h.filter(canDive); if (r.length) c = r; else if (h.length) c = h; }
+    // a fly-through asked for: a shape the camera can fly through; with none in reach, a shape with no hole first, the only
+    // way out of the trefoils, none of which can be flown through (#701); with no hole allowed, any shape
+    if (st.wantHole) { const r = c.filter(canDive), z = c.filter(s => s.genus === 0), h = c.filter(s => s.genus > 0);
+      c = r.length ? r : z.length && st.K0.genus > 0 ? z : h.length ? h : c; }
     const fresh = c.filter(s => !st.recent.includes(s.name)); if (fresh.length) c = fresh;
     // holes are the point: a shape counts double for each one, unless we are already at the top
     const w = c.map(s => (s.genus > g ? 3 : s.genus === g ? 1.5 : 1)), sum = w.reduce((a, x) => a + x, 0);
@@ -430,7 +437,7 @@ export function createStepper() {
     for (const { slot, e } of st.pending.splice(0)) {
       if (slot === 1) st.want++;
       else if (slot === 2) setSkin((st.skin + 1) % SKINS.length, b);
-      else { st.diveAsk = true; if (!canDive(st.K0) && !canDive(st.K1)) { st.wantHole = true; st.want++; } }
+      else { st.diveAsk = true; if (!canDive(st.K1 || st.K0)) { st.wantHole = true; st.want++; } }
       if (e) { e.fired = true; e.firedAt = now; }
     }
 
@@ -507,7 +514,7 @@ export function createStepper() {
     // and not while a texture dissolves: flying in close, its glowing seam swept the frame faster than the box's rise gate (#574)
     if (!st.dive && !st.K1 && b - st.landedAt >= 0.5 && b - st.skinAt >= SKIN_BEATS && (st.diveAsk || (!st.hold && b - st.lastDive > diveGapOf(knob)))) {
       const from = norm3(sub3(eye, st.center));
-      const open = S.slots.filter(s => s.closed && s.R - s.Rk - s.r > HOLE_ROOM).map(s => ({ s, room: s.R - s.Rk - s.r, f: Math.abs(dot3(s.n, from)) })).filter(x => x.f > (st.diveAsk ? 0.3 : 0.72)).sort((x, y) => y.room - x.room);
+      const open = S.slots.filter(flyable).map(s => ({ s, room: holeRoom(s), f: Math.abs(dot3(s.n, from)) })).filter(x => x.f > (st.diveAsk ? 0.3 : 0.72)).sort((x, y) => y.room - x.room);
       if (open.length) {
         const s = open[0].s, sg = dot3(s.n, from) > 0 ? -1 : 1, out = mul3(s.n, sg), az1 = Math.atan2(out[0], out[2]) + 0.75;
         st.dive = { j: s.slot, sg, b0: cb, p0: eye, v0: mul3(sub3(orbitPos(st.az + rate * 0.01, cb + 0.01), eye), 100), az1 };
