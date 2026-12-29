@@ -580,6 +580,29 @@ on hold for my look are never on that list."
 - If auto mode or a prompt blocks one of those merges, the head leaves
   it to him and says so. It never looks for another way to merge.
 
+## A scene change with the same pixels (the user, 29 Dec)
+
+The user answered on decision page #708 (question 6, "decide once"),
+after 43 and 42 went onto the camera kit with identical stills:
+"From now on, such a pull request goes ready to merge without my look,
+when all of its strip's frames have the same pixels as main and its
+frozen record is the same; the pull request says so and links the
+stills."
+
+- **When it applies:** a pull request that changes a scene's code but
+  not what it shows:
+  - every frame of the scene's strip (`tools/scene-strip.mjs`), made
+    on main and on the pull request's head, has the same pixels;
+  - the scene's frozen record (its `qa/runner/test/frozen-*.test.mjs`)
+    is the same.
+- **The pull request says so and links the stills** of both.
+- **Then no `hold` for his look.** It goes `ready-to-merge` as any
+  other pull request: the reviews done, the box passed on the head, no
+  question open.
+- **Not covered:** a scene with no frozen record, a frozen record that
+  changed, or a strip with any frame that differs. Those wait for his
+  look as before.
+
 ## Steered from a phone (herdr-core)
 
 Since 7 Dec some builder sessions run under herdr-core (`hc`) and
