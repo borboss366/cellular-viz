@@ -3,7 +3,7 @@
 // scorer's parseLog. One JSON object per line, each with `type` and `ctx` (AudioContext seconds).
 //
 //   const log = new ConductLog({ id: sessionId(), now: () => ctx.currentTime, post: lines => fetch(...) });
-//   log.add('track', { idx: 0, event: 'play', id: 'opus', posMs: 0 });   // ctx filled from now() unless given
+//   log.add('track', { idx: 0, event: 'play', id: 'tr-04', posMs: 0 });   // ctx filled from now() unless given
 //   setInterval(() => log.flush(), 1000);                                 // POSTs the new lines (qa/conduct-serve.mjs)
 //   log.toJsonl()                                                         // the whole session, for the download
 // v2 (the user 10 Nov 22:27): adds 'wheel' records (the phase-wheel hint when it changes) and sample.wheel { kind, ms }

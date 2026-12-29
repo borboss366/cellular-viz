@@ -33,7 +33,7 @@ const round3 = x => Math.round(x * 1000) / 1000;
 // ---- grid summary fields (#188; VIZ research R15, #188 6736333312) ----
 // Beat This! places beats on 20 ms frames, and its beat list can carry extra beats (a double-time run, a spurious
 // off-beat) or miss some. A line through time against beat index bends with every extra or missing beat (the
-// fields-1 bug: Sandstorm read 149.9 for 136), so the tempo is the mean of the INLIER inter-beat intervals (IBIs):
+// fields-1 bug: tr-01 read 149.9 for 136), so the tempo is the mean of the INLIER inter-beat intervals (IBIs):
 // those within ±12.5 % of the median IBI. Doubled runs, missed beats and gaps contribute nothing, and averaging n
 // quantised IBIs keeps the resolution (σ ≈ 20 ms / √(12 n)). Bumping FIELDS makes ensureGrids convert every
 // sidecar again (hand edits are kept), so the fields reach grids made before them.

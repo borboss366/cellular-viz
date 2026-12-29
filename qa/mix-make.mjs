@@ -43,7 +43,7 @@ export const SR = 48000, RENDERS = 'renders', PREFIX = 'mix-';
 // or a beat under 0.5 confidence), drift ≥ 0.3 %, and mode A's incoming window also when it is gridSuspect (R15's
 // rules over the window's own beats). A side with allowDrift: true in mixes.json (never mode A's incoming) skips the
 // drift refusal and is fitted piecewise (6728321330: drifting sources are welcome as mode A's outgoing side and in B).
-// R17 (#188 6740153327): Beat This!'s own localisation jitter is ~8 ms on top of the frame (One More Time reads rms 10.0
+// R17 (#188 6740153327): Beat This!'s own localisation jitter is ~8 ms on top of the frame (tr-07 reads rms 10.0
 // ms, excessRms 8.19), so a residual limit measures the detector, not the music. excessRms is REPORTED only (and an
 // excessFloor across the run's windows); steadiness is tested in the tempo domain: drift < 0.3 %, ≥ 64 inliers, no
 // masked span, extraFrac ≤ 2 %, inlierFrac ≥ 0.9 (over the window's own beats), mode A's incoming gridSuspect false,

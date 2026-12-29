@@ -134,18 +134,18 @@ test('experiment files: a list of named excerpts, variants pick one, a plain sin
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'truth-exp-')), f = path.join(dir, 'x.json');
   const write = o => { fs.writeFileSync(f, JSON.stringify(o)); return loadFile(f); };
   const base = { version: 1, id: '00-clock-truth', page: 'clock-truth', kind: 'audio', resolutions: ['1080p'], warmup: 1, seconds: 40, gates: [{ metric: 'truth.phaseP90Ms', max: 15 }] };
-  const ok = write({ ...base, audio: [{ name: 'a', synth: 'metronome', bpm: 120, len: 20 }, { name: 'step', track: 'darude-sandstorm', from: 30, len: 16, truth: true, step: 1.067 }],
+  const ok = write({ ...base, audio: [{ name: 'a', synth: 'metronome', bpm: 120, len: 20 }, { name: 'step', track: 'tr-01', from: 30, len: 16, truth: true, step: 1.067 }],
     variants: [{ name: 'metronome', audio: 'a' }, { name: 'step', audio: 'step' }, { name: 'r4', audio: 'a', params: { offset: 60 } }] });
   assert.deepEqual(ok.errors, []);
   assert.equal(ok.exp.audios.length, 2); assert.equal(ok.exp.audios[0].truth, true); assert.equal(ok.exp.audios[1].step, 1.067);
   assert.deepEqual(expand(ok.exp).map(r => [r.variant, r.audio]), [['metronome', 'a'], ['step', 'step'], ['r4', 'a']]);
   const bad = write({ ...base, audio: [{ name: 'a', synth: 'metronome', len: 20 }, { name: 'a', track: 'nope', len: 4, step: 1.5 }], variants: [{ name: 'v', audio: 'zz' }] });
-  for (const want of ['bpm: 60–180', 'track: one of', 'step: a tempo factor', 'names must be unique', 'variants[0].audio: one of'])
+  for (const want of ['bpm: 60–180', 'track: a qa/corpus.json id', 'step: a tempo factor', 'names must be unique', 'variants[0].audio: one of'])
     assert.ok(bad.errors.some(e => e.includes(want)), `error mentions "${want}": ${bad.errors.join(' | ')}`);
-  const long = write({ ...base, seconds: 10, audio: [{ name: 's', track: 'darude-sandstorm', from: 0, len: 16, truth: true, step: 1.067 }] });
+  const long = write({ ...base, seconds: 10, audio: [{ name: 's', track: 'tr-01', from: 0, len: 16, truth: true, step: 1.067 }] });
   assert.ok(long.errors.some(e => e.includes('must reach 1.5 s past')), 'a run shorter than lead + cut + step is refused');
-  const plain = write({ ...base, gates: [], seconds: 16, audio: { track: 'darude-sandstorm', from: 30, len: 14 } });
-  assert.deepEqual(plain.exp.audio, { track: 'darude-sandstorm', from: 30, len: 14, noloop: true, via: 'fake' });
+  const plain = write({ ...base, gates: [], seconds: 16, audio: { track: 'tr-01', from: 30, len: 14 } });
+  assert.deepEqual(plain.exp.audio, { track: 'tr-01', from: 30, len: 14, noloop: true, via: 'fake' });
   assert.equal(expand(plain.exp)[0].audio, 'default');
   fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -156,7 +156,7 @@ test('R4 pairing: the ?offset run finds its offset-0 partner on the same excerpt
   const run = (label, audio, params, lat) => ({ label, variant: label.split('@')[0], base: label.split('@')[0], size, audio,
     params: { audio: 'line', device: 'fake', clock: 'line', ...params }, truth: { anchored: true }, metrics: { 'truth.latencyP90Ms': lat } });
   const runs = [run('a-metronome@1080p', 'metronome', {}, -6.4), run('a-offset60@1080p', 'metronome', { offset: 60 }, -6.1),
-    run('b-sandstorm@1080p', 'sandstorm', {}, 216.4), { label: 'b-hot@1080p', size, audio: 'hot', params: {}, skipped: 'james-brown', metrics: {} }];
+    run('b-tr-01@1080p', 'tr-01', {}, 216.4), { label: 'b-tr-10@1080p', size, audio: 'tr-10', params: {}, skipped: 'tr-10', metrics: {} }];
   const p = TR.r4Diffs(runs);
   assert.equal(p.length, 1);
   assert.deepEqual(p[0], { label: 'a-offset60@1080p', base: 'a-metronome@1080p', a: -6.1, b: -6.4, diff: 0.3, candidates: ['a-metronome@1080p'] });
@@ -169,7 +169,7 @@ test('R4 pairing: the ?offset run finds its offset-0 partner on the same excerpt
   // as exp-run really leaves them (viz-183-4): `audio` overwritten with each run's audio numbers (a fresh object),
   // the excerpt's name in `excerpt`; and a different excerpt at offset 0 is not a partner
   const real = (label, ex, params, lat) => ({ ...run(label, ex, params, lat), audio: { status: 'live', logged: 900 }, excerpt: ex });
-  const p2 = TR.r4Diffs([real('a-metronome@1080p', 'metronome', {}, 1.6), real('b-sandstorm@1080p', 'sandstorm', {}, -189.7), real('a-offset60@1080p', 'metronome', { offset: 60 }, 1.6)]);
+  const p2 = TR.r4Diffs([real('a-metronome@1080p', 'metronome', {}, 1.6), real('b-tr-01@1080p', 'tr-01', {}, -189.7), real('a-offset60@1080p', 'metronome', { offset: 60 }, 1.6)]);
   assert.deepEqual(p2, [{ label: 'a-offset60@1080p', base: 'a-metronome@1080p', a: 1.6, b: 1.6, diff: 0, candidates: ['a-metronome@1080p'] }]);
 });
 

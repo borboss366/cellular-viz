@@ -1,10 +1,10 @@
-// #188 6766497000, Sandstorm fixes (a) and (c) on the real corpus: the tracker alone (the conductor's shadow, R3: no
+// #188 6766497000, tr-01 fixes (a) and (c) on the real corpus: the tracker alone (the conductor's shadow, R3: no
 // fix() ever reaches it) on whole tracks decoded by Chromium's own decoder (no ffmpeg, as exp-run and mix-make). On the
 // box only: Playwright from the runner settings' QA_HOME (as conduct-smoke), the tracks folder and corpus-map.json
 // beside it; skipped anywhere else, with the reason. R9: tracks are named by corpus id only, never by file or stem.
-//   (a) tempo rows, sandstorm (136) and gasolina (96): the tracker alone within 1 % from its first lock to the end, #214
+//   (a) tempo rows, tr-01 (136) and tr-17 (96): the tracker alone within 1 % from its first lock to the end, #214
 //       beside main b1fe5f0 (vendored in fixtures/) in one row; report-only for two runs, then >= 95 % and >= main - 2
-//   (c) gasolina: a right hold armed after 2 s within 1 % of 96 never releases in 60 s; a wrong x2 hold (192)
+//   (c) tr-17: a right hold armed after 2 s within 1 % of 96 never releases in 60 s; a wrong x2 hold (192)
 //       releases to 96 within 8 beats through the new evidence path (a 128 hold is printed beside it)
 //   (i) re-lock cost of the 2 s tempo hysteresis on real crossfades, report-only, main b1fe5f0 beside #214
 //   node --test qa/runner/test/*.test.mjs
@@ -157,17 +157,17 @@ async function tempoRow(t, id, ref, secs, { watch = null } = {}) {
   }
 }
 
-test('(a) tempo row sandstorm: within 1 % of 136 from the first lock, #214 beside main b1fe5f0 (report-only for two runs; box only)', async (t) => {
+test('(a) tempo row tr-01: within 1 % of 136 from the first lock, #214 beside main b1fe5f0 (report-only for two runs; box only)', async (t) => {
   await heavy(t);   // one heavy box test at a time (fixtures/heavy-lock.mjs)
-  await tempoRow(t, 'sandstorm', 136, 240, { watch: 136 * 4 / 3 });
+  await tempoRow(t, 'tr-01', 136, 240, { watch: 136 * 4 / 3 });
 });
 
-test('(a) tempo row gasolina: within 1 % of 96 from the first lock, #214 beside main b1fe5f0, the 128 stretch logged (report-only for two runs; box only)', async (t) => {
+test('(a) tempo row tr-17: within 1 % of 96 from the first lock, #214 beside main b1fe5f0, the 128 stretch logged (report-only for two runs; box only)', async (t) => {
   await heavy(t);   // one heavy box test at a time (fixtures/heavy-lock.mjs)
-  await tempoRow(t, 'gasolina', 96, 240, { watch: 128 });
+  await tempoRow(t, 'tr-17', 96, 240, { watch: 128 });
 });
 
-// (c) on Gasolina, both cases start from the tracker reading 96 within 1 % for >= 2 s (test 305 at 469ac5a set its
+// (c) on tr-17, both cases start from the tracker reading 96 within 1 % for >= 2 s (test 305 at 469ac5a set its
 // hold while the tracker read 128.09, a 4:3 lock, and the old fold release rightly let it go)
 const REF_G = 96;
 function untilRight(tr, tt, st) {   // the first sample, after the lock, with the tracker within 1 % of 96 for 2 s
@@ -176,9 +176,9 @@ function untilRight(tr, tt, st) {   // the first sample, after the lock, with th
   if (Math.abs(tr.ownBpm / REF_G - 1) <= 0.01) { if (st.okSince === null) st.okSince = tt; if (tt - st.okSince >= 2) st.rightAt = tt; } else st.okSince = null;
 }
 
-test('(c) gasolina: a right hold, armed after 2 s within 1 % of 96, never releases over 60 s (box only)', async (t) => {
+test('(c) tr-17: a right hold, armed after 2 s within 1 % of 96, never releases over 60 s (box only)', async (t) => {
   await heavy(t);   // one heavy box test at a time (fixtures/heavy-lock.mjs)
-  const d = await audio('gasolina', 240);
+  const d = await audio('tr-17', 240);
   if (d.skip) { t.skip(d.skip); return; }
   const st = { lockT: null, okSince: null, rightAt: null };
   let heldAt = null, worst = null;
@@ -193,7 +193,7 @@ test('(c) gasolina: a right hold, armed after 2 s within 1 % of 96, never releas
     }
   });
   const rel = tr.notes.filter(n => n.kind === 'octave-release'), span = heldAt === null ? 0 : Math.min(60, d.mono.length / SR - heldAt);
-  const line = `gasolina right hold: lock ${st.lockT === null ? 'never' : st.lockT.toFixed(2) + ' s'}, 96 for 2 s at ${st.rightAt === null ? 'never' : st.rightAt.toFixed(1) + ' s'}, hold at ${heldAt === null ? '-' : heldAt.toFixed(1) + ' s'} for ${span.toFixed(1)} s; releases ${rel.map(n => `${n.why || 'fold'}@${n.t.toFixed(1)} (lock ${n.lock.toFixed(1)}, raw ${n.raw.toFixed(1)})`).join(', ') || 'none'}; bpm min ${bpms.length ? Math.min(...bpms).toFixed(2) : '-'} max ${bpms.length ? Math.max(...bpms).toFixed(2) : '-'}; lock now ${tr.octaveLock}; worst check ${JSON.stringify(worst)}`;
+  const line = `tr-17 right hold: lock ${st.lockT === null ? 'never' : st.lockT.toFixed(2) + ' s'}, 96 for 2 s at ${st.rightAt === null ? 'never' : st.rightAt.toFixed(1) + ' s'}, hold at ${heldAt === null ? '-' : heldAt.toFixed(1) + ' s'} for ${span.toFixed(1)} s; releases ${rel.map(n => `${n.why || 'fold'}@${n.t.toFixed(1)} (lock ${n.lock.toFixed(1)}, raw ${n.raw.toFixed(1)})`).join(', ') || 'none'}; bpm min ${bpms.length ? Math.min(...bpms).toFixed(2) : '-'} max ${bpms.length ? Math.max(...bpms).toFixed(2) : '-'}; lock now ${tr.octaveLock}; worst check ${JSON.stringify(worst)}`;
   say(t, line);
   assert.ok(st.lockT !== null, `the tracker locks: ${line}`);
   assert.ok(heldAt !== null, `the tracker never read 96 within 1 % for 2 s in the 60 s after its lock, so no right hold could be armed: ${line}`);
@@ -220,15 +220,15 @@ function forcedHold(mono, f) {
   return { heldAt, relAt, backAt, first, evAtRel, line };
 }
 
-test('(c) gasolina: a wrong x2 hold (192) holds through its 16-bar protection, then releases to 96 within 8 beats through the new path; a 128 hold printed (box only)', async (t) => {
+test('(c) tr-17: a wrong x2 hold (192) holds through its 16-bar protection, then releases to 96 within 8 beats through the new path; a 128 hold printed (box only)', async (t) => {
   await heavy(t);   // one heavy box test at a time (fixtures/heavy-lock.mjs)
-  const d = await audio('gasolina', 240);
+  const d = await audio('tr-17', 240);
   if (d.skip) { t.skip(d.skip); return; }
   // the user's option 2 (15:36): the hand hold is protected T.HOLD_PROTECT_BARS bars of the held 192 (64 beats, 20 s)
   const x2 = forcedHold(d.mono, 2), h128 = forcedHold(d.mono, 128 / 96), eight = 8 * 60 / REF_G, protectS = T.HOLD_PROTECT_BARS * 4 * 60 / 192;
   const pEnd = x2.heldAt === null ? null : x2.heldAt + protectS;
-  say(t, `gasolina wrong hold x2 (protected ${protectS.toFixed(1)} s, to +${protectS.toFixed(1)} s): ${x2.line}`);
-  say(t, `gasolina wrong hold 128 (report: 0.415 octave is below the new path's 0.75, so only the old >20 % fold path can release it): ${h128.line}`);
+  say(t, `tr-17 wrong hold x2 (protected ${protectS.toFixed(1)} s, to +${protectS.toFixed(1)} s): ${x2.line}`);
+  say(t, `tr-17 wrong hold 128 (report: 0.415 octave is below the new path's 0.75, so only the old >20 % fold path can release it): ${h128.line}`);
   assert.ok(x2.heldAt !== null, `the tracker never read 96 within 1 % for 2 s in the 60 s after its lock: ${x2.line}`);
   assert.ok(x2.relAt !== null && x2.relAt >= pEnd - 0.2, `held through the protection: ${x2.line}`);
   assert.ok(x2.relAt - pEnd <= eight, `released within 8 beats (${eight.toFixed(2)} s) after the protection ended (+${(x2.relAt - pEnd).toFixed(2)} s): ${x2.line}`);
@@ -240,9 +240,9 @@ test('(c) gasolina: a wrong x2 hold (192) holds through its 16-bar protection, t
 // ---------------------------------------------------------------- the cost of ruling (i): re-lock on real crossfades
 // (the user, 10 Nov 14:54). REPORT-ONLY: main b1fe5f0 beside #214 on the same audio, the 8-beat budget beside each
 // figure, OVER when above it. None of the #17 mixes (qa/mixes.json) changes tempo by more than 3 %: mode A resamples
-// the incoming to the outgoing tempo, and mode B (one-more-time -> opus) is 122.9 -> 126.0, +2.5 %. So the row on the
+// the incoming to the outgoing tempo, and mode B (tr-07 -> tr-04) is 122.9 -> 126.0, +2.5 %. So the row on the
 // mode B render is printed for what it is, and a test-made crossfade from two corpus tracks gives the > 3 % case:
-// one-more-time (122.9) -> sandstorm (136, +10.7 %), 8 s equal-power, no resample.
+// tr-07 (122.9) -> tr-01 (136, +10.7 %), 8 s equal-power, no resample.
 function readWavMono(file) {
   const b = fs.readFileSync(file);
   let p = 12, sr = 0, ch = 0, bits = 0, data = null;
@@ -277,13 +277,13 @@ test('(i) re-lock cost on real crossfades, report-only: the #17 mode B render an
   if (!fs.existsSync(dir)) { t.skip('no tracks folder here'); return; }
   const corpus = JSON.parse(fs.readFileSync(new URL('../../corpus.json', import.meta.url), 'utf8')), bpmOf = id => (corpus.find(r => r.id === id) || {}).bpm;
   // the #17 mode B render (mix-make writes it under renders/, named by corpus ids)
-  const base = path.join(dir, 'renders', 'mix-one-more-time-opus-b');
+  const base = path.join(dir, 'renders', 'mix-tr-07-tr-04-b');
   if (fs.existsSync(base + '.wav') && fs.existsSync(base + '.mix.json')) {
     const mj = JSON.parse(fs.readFileSync(base + '.mix.json', 'utf8')), w = readWavMono(base + '.wav');
-    say(t, mixRow('#17 mix-one-more-time-opus-b (mode B, under 3 %: the hysteresis does not engage)', w.mono, w.sr, mj.overlap.midS, mj.inputs.out.fit.bpm, mj.inputs.in.fit.bpm));
-  } else say(t, 're-lock #17 mix-one-more-time-opus-b: not rendered on this box (qa/mix-make.sh), row skipped');
-  // the test-made crossfade: one-more-time [60, 90) s -> sandstorm [30, 70) s, 8 s equal-power from mix 22 s
-  const a = await audio('one-more-time', 100), b = await audio('sandstorm', 240);
+    say(t, mixRow('#17 mix-tr-07-tr-04-b (mode B, under 3 %: the hysteresis does not engage)', w.mono, w.sr, mj.overlap.midS, mj.inputs.out.fit.bpm, mj.inputs.in.fit.bpm));
+  } else say(t, 're-lock #17 mix-tr-07-tr-04-b: not rendered on this box (qa/mix-make.sh), row skipped');
+  // the test-made crossfade: tr-07 [60, 90) s -> tr-01 [30, 70) s, 8 s equal-power from mix 22 s
+  const a = await audio('tr-07', 100), b = await audio('tr-01', 240);
   if (a.skip || b.skip) { say(t, `re-lock test-made crossfade: skipped (${a.skip || b.skip})`); return; }
   const o0 = 60 * SR, i0 = 30 * SR, fadeA = 22 * SR, fadeB = 30 * SR, n = 62 * SR, mix = new Float32Array(n);
   for (let k = 0; k < n; k++) {
@@ -291,7 +291,7 @@ test('(i) re-lock cost on real crossfades, report-only: the #17 mode B render an
     const u = Math.min(1, Math.max(0, (k - fadeA) / (fadeB - fadeA)));
     mix[k] = vo * Math.cos(Math.PI * u / 2) + vi * Math.sin(Math.PI * u / 2);
   }
-  say(t, mixRow('test-made crossfade one-more-time -> sandstorm (8 s, no resample)', mix, SR, 26, bpmOf('one-more-time'), bpmOf('sandstorm')));
+  say(t, mixRow('test-made crossfade tr-07 -> tr-01 (8 s, no resample)', mix, SR, 26, bpmOf('tr-07'), bpmOf('tr-01')));
 });
 
 // ---------------------------------------------------------------- F3 harness (the user 14 Nov 02:41: F2 parked, F3 next)
@@ -302,7 +302,7 @@ test('(i) re-lock cost on real crossfades, report-only: the #17 mode B render an
 // HARD: the tracker under test never more than 2 points below main per track. Report-only: >= 95 %. Ids only (R9).
 const BASE501 = require('./fixtures/clock-tracker-501cfe1.cjs');
 const SHADOW_SECS = 180;
-const RECOVERY = ['voodoo-people', 'children', 'block-rockin-beats', 'hc-06'];   // the F2 losses; target >= 60 % after F4
+const RECOVERY = ['tr-12', 'tr-02', 'tr-11', 'hc-06'];   // the F2 losses; target >= 60 % after F4
 // the user (14 Nov 12:00): where main itself is below this share within 2 % of the ref, the no-regression check is
 // report-only (main barely tracks it; today hc-02, hc-04, hc-09, hc-11); every other track stays hard
 const NOREG_MAIN_MIN_PCT = 25;
@@ -311,7 +311,7 @@ const NOREG_MAIN_MIN_PCT = 25;
 const isHouse = id => /^house-\d+$/.test(id);
 const NOREG_WAIVERS = {
   'hc-12': 'user 14 Nov: no kick, jazz',
-  'sandstorm': 'user 15 Nov: F3 tempo row -2.1 after fix A3 re-lock guard; phase inside-gate 39.7 -> 55.1',
+  'tr-01': 'user 15 Nov: F3 tempo row -2.1 after fix A3 re-lock guard; phase inside-gate 39.7 -> 55.1',
 };
 function voteRefs() {
   const dir = A.audioDir();
@@ -328,8 +328,8 @@ function voteRefs() {
   return { refs: out };
 }
 // the F3 row's own measure (time within 2 % of the vote tempo, from the first lock) per 60 s of track time, with the
-// share of that time in free-run: where a row's points go (Orchestrator 15 Nov: sandstorm 92.5 vs main 94.6 on 81fe31a)
-const F3_WIN_DIAG = ['sandstorm'];
+// share of that time in free-run: where a row's points go (Orchestrator 15 Nov: tr-01 92.5 vs main 94.6 on 81fe31a)
+const F3_WIN_DIAG = ['tr-01'];
 const F3_WIN_S = 60;
 function shadowRow(mono, ref, lib) {
   let lockT = null, n = 0, inN = 0, run = 0, longest = 0, firstLockBpm = null;
@@ -454,8 +454,8 @@ function gateRun(mono, lib) {
 }
 // c1c (the moves were the period, not phase pulls): the tracker's bpm against the reference grid's local bpm, per
 // step s, with every writer of the period in the window (count, net bpm change, largest single change)
-// #242 trace follow-up (#243, the fit-step confirmations): sincere's 30 s and dj-set-brejcha's 140 s excursions, Sandstorm 140-176 s
-const TEMPO_DIAG = { 'house-01': [40, 95, 1], 'house-02': [55, 80, 1], 'sicko-mode': [0, GATE_SECS, 15], 'sincere': [24, 40, 1], 'dj-set-brejcha': [130, 160, 1], 'sandstorm': [140, 176, 1] };
+// #242 trace follow-up (#243, the fit-step confirmations): tr-14's 30 s and set-01's 140 s excursions, tr-01 140-176 s
+const TEMPO_DIAG = { 'house-01': [40, 95, 1], 'house-02': [55, 80, 1], 'tr-19': [0, GATE_SECS, 15], 'tr-14': [24, 40, 1], 'set-01': [130, 160, 1], 'tr-01': [140, 176, 1] };
 function gridSecs(gridBeats) { return (gridBeats || []).map(b => (b && Number.isFinite(b.ms) ? b.ms / 1000 : NaN)).filter(Number.isFinite).sort((p, q) => p - q); }
 function refBpm(G, t0, t1) {   // beats of the grid in [t0, t1) over their span; null with fewer than 2
   const B = G.filter(x => x >= t0 && x < t1);
@@ -547,8 +547,8 @@ function decisionCtx(tr, r, kind) {
   return { at: r.at, kind: r.path ? `${kind}-${r.path}` : kind, size: r.d, med3: last3.length === 3 ? last3[1] : null,
     onsets: ons.map((o, i) => `${o.t.toFixed(2)}s s${o.s.toFixed(2)} e${e[i] >= 0 ? '+' : ''}${e[i].toFixed(3)}`) };
 }
-// re-rewind (Orchestrator 15 Nov, 81fe31a: refused-free-run@110.6 -0.42, relock@111.5 +0.09, then -0.48 to the end)
-const DECIDE_DIAG = ['re-rewind'];
+// tr-15 (Orchestrator 15 Nov, 81fe31a: refused-free-run@110.6 -0.42, relock@111.5 +0.09, then -0.48 to the end)
+const DECIDE_DIAG = ['tr-15'];
 function decidedText(run) {
   const D = run.decided || [];
   if (!D.length) return 'no re-lock or refused jump';
@@ -579,10 +579,10 @@ function gateScore(run, id, row, grid, secs) {
 // the half-beat diagnosis (Orchestrator 19:06, after #232's box run): on these tracks the side at the first lock is
 // clear, yet p90 sits near half a beat. Per 15 s window: the median SIGNED error of the nearest output beat to each
 // reference beat (ms and in beats; +-0.5 = the other side), the inside-gate share; then every move while locked
-const SIDE_DIAG = ['cafe-del-mar', 'sincere', 'dj-set-brejcha', 'sandstorm', 're-rewind', 'billie-jean', 'voodoo-people', 'sicko-mode'];
+const SIDE_DIAG = ['tr-03', 'tr-14', 'set-01', 'tr-01', 'tr-15', 'tr-05', 'tr-12', 'tr-19'];
 const SIDE_WIN_S = 15;
-// the slow walk while locked (sincere; billie-jean as the control): the PLL's cumulative applied phase correction
-const PHASE_DIAG = ['sincere', 'billie-jean'];
+// the slow walk while locked (tr-14; tr-05 as the control): the PLL's cumulative applied phase correction
+const PHASE_DIAG = ['tr-14', 'tr-05'];
 function appliedText(run) {
   const A = run.applied || [];
   if (!A.length) return 'applied phase correction: none logged';

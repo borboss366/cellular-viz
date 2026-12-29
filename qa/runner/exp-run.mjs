@@ -3,7 +3,7 @@
 //   node qa/runner/exp-run.mjs --file <exp.json> --experiments <PR pages> --qa <tree>/qa --out <result dir>
 //                              [--experiments-old <older pages> --vs <sha>] [--pr N] [--sha <sha>] [--audio-dir <dir>]
 // The real tracks (audio.mjs, #95 truth (b)) are served from --audio-dir / $QA_AUDIO_DIR under /qa-audio/<name> on this
-// 127.0.0.1 server only; runs and gates on a missing track are skipped, and reports keep only file names and sha256.
+// 127.0.0.1 server only; runs and gates on a missing track are skipped, and reports keep only corpus ids and sha256 (no file names).
 // Writes into --out: results.json, check.md (the gates, read by qa/builds.mjs finish), report.md, stills/, debug/, checks/<script>/.
 // With "swipe" it also records the old and new pages through qa/run.mjs into one run folder for the grading page,
 // and names it in results.json (swipe.dir). Prints the --out folder as its last line.
@@ -15,7 +15,8 @@ import { spawn } from 'node:child_process';
 import { loadFile, expand, query, evalGates, gatesFromMd, checkMd, readExpr, METRICS, readSets, assertPageServed } from './experiment.mjs';
 import { PROBES } from './probes.mjs';
 import { readGpuBusy } from './gpu.mjs';
-import { audioDir, serveAudio, tracksUsed, trackInfo, describe } from './audio.mjs';
+import { audioDir, serveAudio, tracksUsed, trackInfo, describe, findTrack, skipText } from './audio.mjs';
+import { loadMap } from '../corpus.mjs';
 import { ensureGrids, parseRefBeats } from '../beatgrid.mjs';
 import { ensureRenders } from './renders.mjs';
 import { handleWrite, privacyRow } from './privacy.mjs';
@@ -39,11 +40,22 @@ const safe = s => String(s).replace(/[^\w.@-]+/g, '-');
 const AUDIO_DIR = audioDir(arg('audio-dir'));
 process.env.QA_AUDIO_DIR = AUDIO_DIR;   // the check scripts below inherit it
 const tracks = await Promise.all(tracksUsed(exp).map(n => trackInfo(n, AUDIO_DIR)));
-const missing = tracks.filter(t => t.missing).map(t => t.name);
+const missing = tracks.filter(t => t.missing).map(t => t.name), why = Object.fromEntries(tracks.filter(t => t.missing).map(t => [t.name, t.why]));
 if (tracks.length) note(`tracks: ${describe(tracks)}`);
 // the rehearsal grids (#173): each <track>.ref.beats (Beat This!, qa/ref-beats.sh) → <track>.beatgrid.json when the
 // grid is missing or older; served at /qa-audio/<track>.beatgrid.json for the clock's file: source. Hand edits kept.
-if (tracks.length) for (const g of ensureGrids(AUDIO_DIR)) note(g.error ? `grid ${g.name}: ${g.error}` : `grid ${g.name}: ${g.beats} beats from Beat This!${g.orphaned ? `, ${g.orphaned} orphaned edits` : ''}`);
+// notes name a grid by its corpus id (a stem is a file name, R9); grids of files the map lacks are only counted
+if (tracks.length) {
+  let idOf = {};
+  try { idOf = Object.fromEntries(Object.entries(loadMap(AUDIO_DIR).tracks).map(([id, stem]) => [stem, id])); } catch { /* a broken map: count them all */ }
+  let other = 0;
+  for (const g of ensureGrids(AUDIO_DIR)) {
+    const id = idOf[g.name];
+    if (!id) { other++; continue; }
+    note(g.error ? `grid ${id}: ${g.error}` : `grid ${id}: ${g.beats} beats from Beat This!${g.orphaned ? `, ${g.orphaned} orphaned edits` : ''}`);
+  }
+  if (other) note(`grids: ${other} converted for files not in corpus-map.json`);
+}
 // the conductor truths' node renders (#188 PR1b): metronomes with exact grids and the Q7 playlist, in renders/
 if (exp.renders) { try { const made = ensureRenders(AUDIO_DIR); note(made.length ? `renders: made ${made.join(', ')}` : 'renders: up to date'); } catch (e) { note(`renders: ${e.message}`); } }
 // Q10 (#188): every request the server sees, the page's requests to other origins and its WebSockets
@@ -58,7 +70,7 @@ const server = http.createServer((req, res) => {
       onLines: t => fs.appendFileSync(path.join(OUT, 'debug', 'conductor-log.jsonl'), t) })) return;
     REQS.push({ type: 'http', method: req.method, path: new URL(req.url, 'http://x').pathname, ok: true });
   }
-  if (serveAudio(req, res, AUDIO_DIR)) return;   // /qa-audio/<name>: the fixed track names only
+  if (serveAudio(req, res, AUDIO_DIR)) return;   // /qa-audio/<corpus id>: only ids the box's map names
   const rel = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/^\/+/, '');
   const p = path.resolve(EXP_DIR, rel);
   if (!p.startsWith(EXP_DIR + path.sep) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); return res.end(); }
@@ -132,8 +144,8 @@ async function makeTruthExcerpt(a) {
     let made, sr;
     if (a.synth) { sr = 48000; made = TRUTH.synthMetronome(sr, a.bpm, a.len); made.stepAt = null; }
     else {
-      const refFile = path.join(AUDIO_DIR, a.track + '.ref.beats');
-      if (!fs.existsSync(refFile)) throw new Error(`no ${a.track}.ref.beats (qa/ref-beats.sh) for the references`);
+      const src = findTrack(a.track, AUDIO_DIR), refFile = src && path.join(AUDIO_DIR, src.stem + '.ref.beats');
+      if (!refFile || !fs.existsSync(refFile)) throw new Error(`no .ref.beats for ${a.track} (qa/ref-beats.sh) for the references`);
       const cut = await decodeCut(a); sr = cut.sr;
       made = TRUTH.trackTruth(TRUTH.toMono(cut.pcm, cut.ch), sr, parseRefBeats(fs.readFileSync(refFile, 'utf8')), a.from, a.len, a.step);
     }
@@ -289,7 +301,7 @@ if (exp.seconds > 0) {
     for (const run of list) {
       const skip = missing.includes(run.params.track) ? run.params.track : a && a.track && missing.includes(a.track) ? a.track : a && !x ? (a.track || a.synth) : null;
       if (skip) {   // never a fail: the user hasn't copied that track to the box yet (or its excerpt could not be made)
-        note(`${run.label}: skipped, ${a && !x && !missing.includes(skip) ? 'no excerpt' : 'track missing'} (${skip})`);
+        note(a && !x && !missing.includes(skip) ? `${run.label}: skipped, no excerpt (${skip})` : `${run.label}: ${skipText(skip, why[skip])}`);
         runs.push({ label: run.label, variant: run.variant, base: run.base, size: run.size, audio: run.audio || null, excerpt: run.audio || null, params: run.params, skipped: skip, metrics: {}, values: {}, stills: [], errors: [] });
         continue;
       }
@@ -366,7 +378,7 @@ if (exp.swipe) {
 
 // ---- 4. results ----
 // knob ends (the user's rule, 1 Dec): the PR's set files name the page's knobs, so light and frame-cost gates bind at the middle only
-const gates = [...evalGates(exp, runs, { missing, sets: readSets(EXP_DIR) }), ...checks.flatMap(c => c.gates)];
+const gates = [...evalGates(exp, runs, { missing, why, sets: readSets(EXP_DIR) }), ...checks.flatMap(c => c.gates)];
 // --swipe-optional: the runner's default swipe (the file asked for none): a failed recording is a note, not a fail
 if (exp.privacy) {
   const row = privacyRow(REQS);
@@ -380,7 +392,7 @@ const info = [['PR', `#${PR} @${SHA.slice(0, 7)}`], ['GPU', hasGpu ? `${renderNo
 fs.writeFileSync(path.join(OUT, 'check.md'), checkMd(`${exp.id} · experiment for #${PR} @${SHA.slice(0, 7)}`, gates, info));
 fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify({ id: exp.id, page: exp.page, kind: exp.kind || 'both', pr: +PR || null, sha: SHA, vs: VS || null, at: new Date().toISOString(),
   host: os.hostname(), hasGpu, runs, checks: checks.map(({ gates, ...c }) => ({ ...c, gates })), swipe, gates, notes,
-  tracks: tracks.map(({ path: _p, ...t }) => t) }, null, 1));   // file names and sha256 only, never the folder or the audio
+  tracks: tracks.map(({ path: _p, ...t }) => t) }, null, 1));   // corpus ids and sha256 only, never a file name, the folder or the audio
 const keys = Object.keys(METRICS).filter(k => runs.some(r => r.metrics[k] !== undefined && r.metrics[k] !== null));
 const vkeys = Object.keys(exp.values);
 fs.writeFileSync(path.join(OUT, 'report.md'), `# ${exp.id} · #${PR} @${SHA.slice(0, 7)}\n\n${exp.note ? exp.note + '\n\n' : ''}`

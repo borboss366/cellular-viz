@@ -106,7 +106,7 @@ test('the sidecar carries the fields, barOk false and barOkCleared null; FIELDS 
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// R15 (#188 6736333312): fields 1 fitted time against beat index, so every extra beat moved the line (Sandstorm read
+// R15 (#188 6736333312): fields 1 fitted time against beat index, so every extra beat moved the line (tr-01 read
 // 149.9 for 136). The robust fit must recover a synthetic 120.00 grid within 0.1 % under each defect, and flag the
 // grid (gridSuspect) for the ones that put beats where none belong: (b) and (d), not (a) or (c).
 const rng = seed => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };

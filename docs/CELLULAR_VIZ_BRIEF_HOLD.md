@@ -86,7 +86,7 @@ stated here, not tuned per track.
    - a real 120 to 128 step under hold: nothing moves, `holdSuspect`
      raises within 16 beats;
    - hold off: every existing tracker test passes unchanged.
-6. Box, report-only: the five house rows and Sandstorm with the script
+6. Box, report-only: the five house rows and `tr-01` with the script
    "lock, flip if the side is wrong, hold". Print inside-gate % held
    against today's free rows, and the number of hand presses per track.
 

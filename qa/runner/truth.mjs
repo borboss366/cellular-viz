@@ -2,7 +2,7 @@
 //   (a) the metronome rendered to a WAV here, so every onset is known to the sample: phase p90 ≤ 15 ms and latency
 //       p90 ≤ 40 ms, hard; R3: the onset bias after ANALYSIS_DELAY_MS within ±5 ms; R4: visual offset 0 and +60 give
 //       the same latency numbers within 1 ms.
-//   (b) the four tracks against their Beat This! references (<track>.ref.beats): Sandstorm hard (phase p90 ≤ 35 ms),
+//   (b) the four tracks against their Beat This! references (<track>.ref.beats): tr-01 hard (phase p90 ≤ 35 ms),
 //       the other three report-only; octave results reported against the predictions, never gated.
 //   (c) a tempo step: an excerpt, then the same excerpt resampled by 1.067, concatenated: re-lock and the confidence
 //       dip are printed.
@@ -119,7 +119,7 @@ function nearest(xs, t, tol) {
  *   basis / fitResMs  a straight line (beat index → time) is fitted to the references over the measured span only;
  *                   when its RMS residual fitResMs ≤ FIT_MAX_MS the hits are measured against the fitted grid (basis
  *                   'fit': Beat This!'s own jitter leaves the number), above it against Beat This! itself ('beatthis':
- *                   a live drummer, Hot). Beat indices are counted gap by gap, so a missed beat or a period a few %
+ *                   a live drummer, tr-10). Beat indices are counted gap by gap, so a missed beat or a period a few %
  *                   off the median gap never shifts the numbering (2 Nov: the median-period index gave 118.8 ms)
  *   phase*Ms        hit − ref at each reference beat from lock + LOCK_SETTLE_BEATS on, to one beat before the clip's
  *                   end (or to the step), leaving out ±JUMP_GUARD_S around every jump; nearest kick hit within ±½

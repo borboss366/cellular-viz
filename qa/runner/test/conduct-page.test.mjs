@@ -94,24 +94,24 @@ test('conduct-serve: mark names from corpus.json in /api/tracks, a line over 64 
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'conduct-page-')), tracks = path.join(root, 'tracks');
   fs.mkdirSync(tracks);
   fs.writeFileSync(path.join(tracks, 'some-stem.flac'), Buffer.alloc(16));
-  fs.writeFileSync(path.join(root, 'corpus-map.json'), JSON.stringify({ version: 1, tracks: { 'one-more-time': 'some-stem' } }));
+  fs.writeFileSync(path.join(root, 'corpus-map.json'), JSON.stringify({ version: 1, tracks: { 'tr-07': 'some-stem' } }));
   const srv = http.createServer(S.createHandler({ tracksDir: tracks, sessionsDir: path.join(root, 'sessions') }));
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${srv.address().port}`;
   try {
     const [t] = await (await fetch(`${base}/api/tracks`)).json();
-    assert.deepEqual([t.id, t.marks], ['one-more-time', ['breakdownIn', 'kickBack']]);
+    assert.deepEqual([t.id, t.marks], ['tr-07', ['breakdownIn', 'kickBack']]);
     const big = JSON.stringify({ type: 'key', ctx: 1, shown: false, pad: 'x'.repeat(70000) });
     const r = await fetch(`${base}/log/conductor-20261109-170000`, { method: 'POST', body: big + '\n' });
     assert.equal(r.status, 400);
     assert.match((await r.json()).lines[0], /over 64 KB/);
     assert.equal((await fetch(`${base}/experiments/conductor.mjs`)).status, 200, 'the page\'s module is served');
   } finally { await new Promise(r => srv.close(r)); fs.rmSync(root, { recursive: true, force: true }); }
-  const marks = [{ id: 'opus', name: 'barOk', beat: 96, atMs: 45000, rawMs: 45020, markSource: 'key' }];
+  const marks = [{ id: 'tr-04', name: 'barOk', beat: 96, atMs: 45000, rawMs: 45020, markSource: 'key' }];
   const text = fs.readFileSync(path.join(REPO, 'qa', 'corpus.json'), 'utf8');
   const c = A.applyToCorpus(text, marks);
   assert.equal(c.text, text, 'barOk never goes to corpus.json');
-  assert.deepEqual(A.barOkLines(marks), ['grid opus: barOk confirmed with Shift+S on beat 96 (set barOk: true in its sidecar on the box)']);
+  assert.deepEqual(A.barOkLines(marks), ['grid tr-04: barOk confirmed with Shift+S on beat 96 (set barOk: true in its sidecar on the box)']);
 });
 
 test('clock-conductor.html: its module imports are files the server serves, the inline module compiles, the scripts it loads exist', () => {

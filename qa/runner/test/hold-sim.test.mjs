@@ -32,9 +32,9 @@ const A = await import('../audio.mjs');
 const SCORE = await import('../../conduct-score.mjs');
 const CD = await import('../../../experiments/conductor.mjs');
 
-// opus is out (#240 probe): its reference grid is unusable in the first 180 s (ref bpm 176, 107, 130, 81 ... per 8 beats)
-export const SIM_IDS = ['house-01', 'house-02', 'house-03', 'house-04', 'house-05', 'sandstorm', 'sicko-mode', 're-rewind',
-  'voodoo-people', 'sincere', 'dj-set-brejcha'];
+// tr-04 is out (#240 probe): its reference grid is unusable in the first 180 s (ref bpm 176, 107, 130, 81 ... per 8 beats)
+export const SIM_IDS = ['house-01', 'house-02', 'house-03', 'house-04', 'house-05', 'tr-01', 'tr-19', 'tr-15',
+  'tr-12', 'tr-14', 'set-01'];
 export const MODES = ['free', 'off', 'on'];
 const SIM_SECS = 180, REACT_BARS = 2, FLIP_BEATS = 4, TEMPO_BEATS = 8, TEMPO_TOL = 0.03, SIDE = 0.375, COOL_BEATS = 16, UNDO_S = 60, RELEASE_BEATS = 8;
 const QA = { origin: 'qa' };

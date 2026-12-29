@@ -16,7 +16,7 @@ nothing here changes it.
 - The rekordbox helper (rkbx_link) may or may not run on her laptop.
 - The user has a DJ controller at home for now and can make his own
   recordings.
-- Her music includes Flume-style tracks: syncopated, half-time, far
+- Her music includes tracks in a future-bass style: syncopated, half-time, far
   from four-on-the-floor. The corpus has little of that.
 
 ## Inputs (private folder on the box, never the repo)
