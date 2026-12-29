@@ -394,9 +394,9 @@ export function createStepper() {
     c = c.filter(s => !(cup(s) && onTop(st.K0)) && !(cup(st.K0) && onTop(s)));
     if (g > maxG) c = c.filter(s => s.genus < g);
     // a fly-through asked for: a shape the camera can fly through; with none in reach, one hole fewer, down to a shape with
-    // no hole, the only way out of the trefoils, none of which can be flown through (#701); with no hole allowed, any shape
-    if (st.wantHole) { const r = c.filter(canDive), z = c.filter(s => s.genus < g), h = c.filter(s => s.genus > 0);
-      c = r.length ? r : z.length ? z : h.length ? h : c; }
+    // no hole, the only way out of the trefoils, none of which can be flown through (#701); at no hole (nothing to fly
+    // through, as with the holes knob at 0) the next shape is chosen as ever
+    if (st.wantHole) { const r = c.filter(canDive), z = c.filter(s => s.genus < g); c = r.length ? r : z.length ? z : c; }
     const fresh = c.filter(s => !st.recent.includes(s.name)); if (fresh.length) c = fresh;
     // holes are the point: a shape counts double for each one, unless we are already at the top
     const w = c.map(s => (s.genus > g ? 3 : s.genus === g ? 1.5 : 1)), sum = w.reduce((a, x) => a + x, 0);
