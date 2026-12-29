@@ -95,7 +95,7 @@ export async function runNoBeat(page, { phaseSecs = 30, outDir = null, gotoPhase
 export const NOBEAT_AUDIO_EXAMPLE = 'house-01@0-90';
 export const NOBEAT_AUDIO_ROUTE = '/nobeat-audio/';
 export function parseNobeatAudio(spec) {
-  if (spec === undefined || spec === null || spec === '' || spec === true) throw new Error(`--nobeat-audio is required: a corpus id with an optional @start-end in seconds, like ${NOBEAT_AUDIO_EXAMPLE}, or none for the metronome`);
+  if (typeof spec !== 'string' || !spec.trim()) throw new Error(`--nobeat-audio is required: a corpus id with an optional @start-end in seconds, like ${NOBEAT_AUDIO_EXAMPLE}, or none for the metronome`);
   if (spec === 'none' || spec === 'metronome') return null;
   const m = /^([a-z0-9][a-z0-9-]*)(?:@(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?))?$/.exec(String(spec));
   if (!m) throw new Error(`--nobeat-audio: a corpus id with an optional @start-end in seconds, like ${NOBEAT_AUDIO_EXAMPLE} (got ${spec})`);

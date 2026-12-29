@@ -175,7 +175,7 @@ test('the no-beat stills on the grading page: /grade lists the run, its page has
 });
 
 test('--nobeat-audio: corpus id with an optional excerpt, required (no default, #713); the no-beat phases load the file source, the locked phase the clock; audio-in plays the excerpt', async () => {
-  for (const missing of [undefined, null, '', true]) assert.throws(() => NB.parseNobeatAudio(missing), /--nobeat-audio is required/, 'no default (#713)');
+  for (const missing of [undefined, null, '', '  ', true, false, 0]) assert.throws(() => NB.parseNobeatAudio(missing), /--nobeat-audio is required/, 'no default (#713)');
   assert.deepEqual(NB.parseNobeatAudio(NB.NOBEAT_AUDIO_EXAMPLE), { id: 'house-01', from: 0, to: 90 });
   assert.deepEqual(NB.parseNobeatAudio('hc-02@12.5-40'), { id: 'hc-02', from: 12.5, to: 40 });
   assert.deepEqual(NB.parseNobeatAudio('house-03'), { id: 'house-03', from: 0, to: null });
@@ -191,6 +191,13 @@ test('--nobeat-audio: corpus id with an optional excerpt, required (no default, 
   const cli = fs.readFileSync(path.join(QA, 'check-nobeat.mjs'), 'utf8');
   assert.match(cli, /parseNobeatAudio\(arg\('nobeat-audio'\)\)/, 'no default in the CLI either (#713)');
   assert.doesNotMatch(cli + fs.readFileSync(path.join(QA, 'nobeat.mjs'), 'utf8'), /NOBEAT_AUDIO_DEFAULT/);
+  assert.match(cli, /usage: --page NN-name\.html --nobeat-audio <corpus id>/, 'the usage line names the required flag');
+  // the CLI's arg(): a flag followed by another flag has no value
+  const argSrc = /const arg = .*;/.exec(cli)[0], argOf = argv => new Function('process', `${argSrc}; return arg;`)({ argv });
+  assert.equal(argOf(['node', 'x', '--nobeat-audio', '--secs', '30'])('nobeat-audio'), undefined);
+  assert.equal(argOf(['node', 'x', '--nobeat-audio'])('nobeat-audio'), undefined);
+  assert.equal(argOf(['node', 'x', '--nobeat-audio', 'house-01'])('nobeat-audio'), 'house-01');
+  assert.equal(argOf(['node', 'x'])('secs', '30'), '30');
   assert.match(cli, /pn !== NOBEAT_AUDIO_ROUTE \+ AUDIO\.id/, 'the excerpt is served by corpus id only');
   // audio-in's file source starts at the excerpt and loops inside it
   const started = [], src = { buffer: null, loop: false, loopStart: 0, loopEnd: 0, connect() {}, disconnect() {}, start(w, off) { started.push([w, off]); } };

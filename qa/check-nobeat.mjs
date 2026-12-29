@@ -21,10 +21,11 @@ import { audioDir, sourceTracks, TYPES } from './runner/audio.mjs';
 import { loadMap } from './corpus.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
+// a flag followed by another flag, or by nothing, has no value (#717: `--nobeat-audio --secs 30` is a missing value)
+const arg = (k, d) => { const i = process.argv.indexOf('--' + k), v = i > 0 ? process.argv[i + 1] : undefined; return v === undefined || v.startsWith('--') ? d : v; };
 const expDir = path.resolve(arg('experiments', path.join(here, '..', 'experiments')));
 const pageName = arg('page');
-if (!pageName || !/^[\w.-]+\.html$/.test(pageName)) { console.error('usage: --page NN-name.html [--secs 30] [--query capture=1]'); process.exit(2); }
+if (!pageName || !/^[\w.-]+\.html$/.test(pageName)) { console.error('usage: --page NN-name.html --nobeat-audio <corpus id>[@start-end] | none [--secs 30] [--query capture=1]'); process.exit(2); }
 const SECS = +arg('secs', 30), query = arg('query', 'capture=1');
 // the no-beat phases play this excerpt instead of the metronome (corpus id, R9); --nobeat-audio none: the metronome
 let AUDIO;
