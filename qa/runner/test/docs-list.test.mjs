@@ -74,6 +74,7 @@ export const MANIFEST = {
   'frozen-lib.mjs': 'sample text: its brief named in a comment',
   'frozen-neon-lines.test.mjs': 'sample text: its brief named in a comment',
   'frozen-neon.test.mjs': 'sample text: its brief named in a comment',
+  'frozen-shifter43-camera.test.mjs': 'sample text: its brief named in a comment',
   'frozen-skate44-camera.test.mjs': 'sample text: its brief named in a comment',
   'frozen-three.test.mjs': 'sample text: its brief named in a comment',
   'gaugelattice31.test.mjs': 'sample text: its brief named in a comment',
