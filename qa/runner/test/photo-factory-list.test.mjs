@@ -165,6 +165,16 @@ test('photo factory list: an item whose src does not resolve against the list is
   assert.deepEqual(r.skipped, [{ index: 1, id: 'y', why: 'src: does not resolve against the list' }]);
 });
 
+test('photo factory list: the resolve skip carries the item\'s own index, even when an earlier skipped entry shares its id (review 3 of #722)', async () => {
+  const bad = { id: 'y', kind: 'photo', src: 'javascript:x', text: '', w: 1, h: 1 };     // skipped by the check, id y
+  const y = { id: 'y', kind: 'photo', src: 'y.jpg', text: '', w: 1, h: 1 };             // kept, then no base to resolve
+  const json = { v: 1, items: [{ id: 'x', kind: 'photo', src: 'https://127.0.0.1:9/x.jpg', text: '', w: 1, h: 1 }, bad, y] };
+  const r = await L.loadList('data:application/json,{}', async () => ({ ok: true, status: 200, json: async () => json }));
+  assert.deepEqual(r.items.map(i => i.id), ['x']);
+  assert.deepEqual(r.skipped.map(s => [s.index, s.id]), [[1, 'y'], [2, 'y']]);
+  assert.equal(r.skipped[1].why, 'src: does not resolve against the list');
+});
+
 test('photo factory list: srcProblem allows the three kinds of address and nothing else (review 1 of #722)', () => {
   for (const s of ['face.jpg', 'sub/face.jpg', '/approved/k3x9', 'http://127.0.0.1:8100/approved/k3x9', 'https://h.example/a.jpg?x=1#y', 'a.jpg?v=%20x'])
     assert.equal(L.srcProblem(s), null, s);

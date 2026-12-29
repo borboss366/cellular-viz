@@ -66,10 +66,17 @@ export function itemProblem(it) {
 /** a parsed list -> { items, skipped: [{ index, id, why }] }. Throws ListError when it is not a list of this version.
  *  Items come back clean: only the six fields, the text cleaned, in the list's order; a repeated id is skipped. */
 export function checkList(list) {
+  const { items, skipped } = checkIndexed(list);
+  return { items, skipped };
+}
+
+// checkList with each kept item's place in list.items beside it (at[i] for items[i]), so a later skip names its own
+// index, never one searched for by id (review 3 of #722: an earlier skipped entry may share the id)
+function checkIndexed(list) {
   if (!list || typeof list !== 'object' || Array.isArray(list)) throw new ListError('the list is not an object');
   if (list.v !== LIST_VERSION) throw new ListError(`the list's version is ${JSON.stringify(list.v)}, not ${LIST_VERSION}`, { v: list.v });
   if (!Array.isArray(list.items)) throw new ListError('the list has no items array');
-  const items = [], skipped = [], seen = new Set();
+  const items = [], at = [], skipped = [], seen = new Set();
   list.items.forEach((it, index) => {
     const id = it && typeof it.id === 'string' ? it.id : null;
     if (index >= MAX_ITEMS) return skipped.push({ index, id, why: `past the first ${MAX_ITEMS}` });
@@ -77,8 +84,9 @@ export function checkList(list) {
     if (why) return skipped.push({ index, id, why });
     seen.add(it.id);
     items.push({ id: it.id, kind: it.kind, src: it.src, text: cleanText(it.text), w: it.w, h: it.h });
+    at.push(index);
   });
-  return { items, skipped };
+  return { items, at, skipped };
 }
 
 /** fetch a list and check it; each item's src is made absolute against the list's own address, so the scene loads
@@ -92,12 +100,12 @@ export async function loadList(url, fetchFn = globalThis.fetch) {
   if (!res.ok) throw new ListError(`the list answered ${res.status}`, { url: listUrl, status: res.status });
   let json;
   try { json = await res.json(); } catch { throw new ListError('the list is not JSON', { url: listUrl }); }
-  const { items, skipped } = checkList(json);
+  const { items, at, skipped } = checkIndexed(json);
   // pictures are found where the list was found, after any redirect
   const base = typeof res.url === 'string' && res.url ? res.url : listUrl, out = [];
-  items.forEach(it => {
+  items.forEach((it, i) => {
     let src;
-    try { src = new URL(it.src, base).href; } catch { skipped.push({ index: json.items.findIndex(x => x && x.id === it.id), id: it.id, why: 'src: does not resolve against the list' }); return; }
+    try { src = new URL(it.src, base).href; } catch { skipped.push({ index: at[i], id: it.id, why: 'src: does not resolve against the list' }); return; }
     out.push({ ...it, src });
   });
   return { items: out, skipped };
