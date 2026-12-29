@@ -15,7 +15,7 @@ import { spawn } from 'node:child_process';
 import { loadFile, expand, query, evalGates, gatesFromMd, checkMd, readExpr, METRICS, readSets, assertPageServed } from './experiment.mjs';
 import { PROBES } from './probes.mjs';
 import { readGpuBusy } from './gpu.mjs';
-import { audioDir, serveAudio, tracksUsed, trackInfo, describe, findTrack, skipText } from './audio.mjs';
+import { audioDir, serveAudio, tracksUsed, trackInfo, describe, findTrack, skipText, gridNotes } from './audio.mjs';
 import { loadMap, idOfStem } from '../corpus.mjs';
 import { ensureGrids, parseRefBeats } from '../beatgrid.mjs';
 import { ensureRenders } from './renders.mjs';
@@ -44,17 +44,11 @@ const missing = tracks.filter(t => t.missing).map(t => t.name), why = Object.fro
 if (tracks.length) note(`tracks: ${describe(tracks)}`);
 // the rehearsal grids (#173): each <track>.ref.beats (Beat This!, qa/ref-beats.sh) → <track>.beatgrid.json when the
 // grid is missing or older; served at /qa-audio/<track>.beatgrid.json for the clock's file: source. Hand edits kept.
-// notes name a grid by its corpus id (a stem is a file name, R9); grids of files no corpus id maps to are only counted
+// notes name a grid by its corpus id (audio.mjs gridNotes: a stem is a file name, R9)
 if (tracks.length) {
   let idOf = {};
   try { idOf = idOfStem(loadMap(AUDIO_DIR).tracks); } catch { /* a broken map: count them all */ }
-  let other = 0;
-  for (const g of ensureGrids(AUDIO_DIR)) {
-    const id = idOf[g.name];
-    if (!id) { other++; continue; }
-    note(g.error ? `grid ${id}: ${g.error}` : `grid ${id}: ${g.beats} beats from Beat This!${g.orphaned ? `, ${g.orphaned} orphaned edits` : ''}`);
-  }
-  if (other) note(`grids: ${other} for files no corpus id maps to in corpus-map.json`);
+  gridNotes(ensureGrids(AUDIO_DIR), idOf).forEach(note);
 }
 // the conductor truths' node renders (#188 PR1b): metronomes with exact grids and the Q7 playlist, in renders/
 if (exp.renders) { try { const made = ensureRenders(AUDIO_DIR); note(made.length ? `renders: made ${made.join(', ')}` : 'renders: up to date'); } catch (e) { note(`renders: ${e.message}`); } }

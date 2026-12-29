@@ -251,7 +251,10 @@ export function convertFile(refPath, outPath) {
   return side;
 }
 
-/** every <name>.ref.beats in dir whose <name>.beatgrid.json is missing or older → converted. Returns [{ name, beats, orphaned }]. */
+/**
+ * every <name>.ref.beats in dir whose <name>.beatgrid.json is missing or older → converted. Returns [{ name, beats,
+ * orphaned }] or, for one that failed, [{ name, error }]; name is always the stem, so a caller can map it to its id.
+ */
 export function ensureGrids(dir) {
   const done = [];
   let names = [];
@@ -263,8 +266,9 @@ export function ensureGrids(dir) {
       stale = fs.statSync(out).mtimeMs < fs.statSync(ref).mtimeMs || JSON.parse(fs.readFileSync(out, 'utf8')).fields !== FIELDS;
     } catch {}
     if (!stale) continue;
-    try { const s = convertFile(ref, out); done.push({ name: f.replace(/\.ref\.beats$/, ''), beats: s.beats.length, orphaned: s.orphaned.length }); }
-    catch (e) { done.push({ name: f, error: String(e.message || e) }); }
+    const name = f.replace(/\.ref\.beats$/, '');
+    try { const s = convertFile(ref, out); done.push({ name, beats: s.beats.length, orphaned: s.orphaned.length }); }
+    catch (e) { done.push({ name, error: String(e.message || e) }); }
   }
   return done;
 }

@@ -178,6 +178,26 @@ test('gates on a missing track are skipped, not failed, and render as ℹ️', (
   assert.equal(E.gatesFromMd(md).length, 1);   // qa/builds.mjs only gates ✅/❌ rows: the skipped ones never fail a build
 });
 
+test('gridNotes: a failed grid is noted by its corpus id, its error without the stem or a path; others only counted', async () => {
+  const { ensureGrids } = await import('../../beatgrid.mjs');
+  const g = fs.mkdtempSync(path.join(os.tmpdir(), 'audio-grids-'));
+  try {
+    fs.mkdirSync(path.join(g, 'stem-a.ref.beats'));                                  // a mapped track whose conversion fails
+    fs.writeFileSync(path.join(g, 'stem-b.ref.beats'), '0.5\t1\n1.0\t2\n1.5\t3\n2.0\t4\n');   // a mapped track that converts
+    fs.writeFileSync(path.join(g, 'stem-z.ref.beats'), '0.5\t1\n1.0\t2\n');                   // no corpus id maps to it
+    const res = ensureGrids(g);
+    assert.deepEqual(res.map(r => r.name).sort(), ['stem-a', 'stem-b', 'stem-z'], 'every result is named by its stem, a failed one too');
+    const notes = A.gridNotes(res, { 'stem-a': 'tr-01', 'stem-b': 'tr-12' });
+    assert.ok(notes.some(n => /^grid tr-01: /.test(n)), `the failed grid by id: ${notes.join(' | ')}`);
+    assert.ok(notes.includes('grid tr-12: 4 beats from Beat This!'), notes.join(' | '));
+    assert.ok(notes.includes('grids: 1 for files no corpus id maps to in corpus-map.json'), notes.join(' | '));
+    // an error that quotes the file's path loses the path and the stem
+    const leak = A.gridNotes([{ name: 'stem-a', error: `EACCES: permission denied, open '${path.join(g, 'stem-a.ref.beats')}'; stem-a again` }], { 'stem-a': 'tr-01' });
+    assert.deepEqual(leak, ["grid tr-01: EACCES: permission denied, open '…'; tr-01 again"]);
+    assert.ok(!notes.concat(leak).some(n => /stem-/.test(n)), 'no stem in any note');
+  } finally { fs.rmSync(g, { recursive: true, force: true }); }
+});
+
 test('serveAudio: /qa-audio/<corpus id> through the map only, with Range; everything else falls through', async () => {
   const server = http.createServer((req, res) => { if (!A.serveAudio(req, res, dir)) { res.writeHead(418); res.end(); } });
   await new Promise(r => server.listen(0, '127.0.0.1', r));

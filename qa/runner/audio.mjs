@@ -85,6 +85,24 @@ export function locateTrack(name, dir) {
   return { name: base, why: WHY.noFile };
 }
 
+/**
+ * qa/beatgrid.mjs ensureGrids' results → the run's notes, by corpus id (a stem is a file name, R9). idOf: stem → id
+ * (qa/corpus.mjs idOfStem). A failed grid's error loses any quoted path and its stem; grids of files no corpus id maps
+ * to are only counted.
+ */
+export function gridNotes(results, idOf) {
+  const out = [];
+  let other = 0;
+  for (const g of results) {
+    const id = Object.hasOwn(idOf, g.name) ? idOf[g.name] : null;
+    if (!id) { other++; continue; }
+    out.push(g.error ? `grid ${id}: ${String(g.error).replace(/'[^']*'/g, "'…'").split(g.name).join(id)}`
+      : `grid ${id}: ${g.beats} beats from Beat This!${g.orphaned ? `, ${g.orphaned} orphaned edits` : ''}`);
+  }
+  if (other) out.push(`grids: ${other} for files no corpus id maps to in corpus-map.json`);
+  return out;
+}
+
 /** a corpus id's file in dir ({ name, stem, ext, path }), or null */
 export function findTrack(name, dir) {
   const t = locateTrack(name, dir);
