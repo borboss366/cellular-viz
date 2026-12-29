@@ -10,7 +10,9 @@
 // own target; 43 at 8168130, after #602's droplets and jump fix; 44 at f5a63a0, after the camera kit #625 and the
 // Blender rider #631; 48 at d4e228c, before it took the rest of its copies from the kit, #636): the move must not change
 // one call. 48 was recorded again at 738712a, after it took the kit's HASH12 (#636): only frame 0 of each case changed,
-// the final pass's shader text.
+// the final pass's shader text. 43 was recorded again at #701 (a fly-through press no longer holds a shape whose holes
+// are too tight): everything up to press 3 and the 21 frames drawn after it (f 70 to 90) stayed the same; the first to
+// change is f 91 (slot 96 of the default run, 97 of the 8-bit fallback), and the parts view and metrics at the end.
 //
 // Cases per scene: the default run (init at 960x540, the compile, 150 frames with the triggers pressed, a resize, the
 // render scale to 1, dispose), and the 8-bit fallback (the first half-float framebuffer reported incomplete). 44 has a
