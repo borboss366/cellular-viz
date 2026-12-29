@@ -22,7 +22,7 @@ function deps({ guards = [], lockOk = true, result = OK } = {}) {
   return {
     calls,
     d: {
-      cfg: pruneConfig({}), memo: {},
+      cfg: pruneConfig({ RUNNER_PRUNE: '1' }), memo: {},
       guard: () => { calls.push('guard'); return guards.length ? guards.shift() : null; },
       lock: () => { calls.push('lock'); return lockOk; }, unlock: () => calls.push('unlock'),
       prune: async (days, capMb) => { calls.push(`prune ${days} ${capMb}`); return result; },
@@ -32,10 +32,12 @@ function deps({ guards = [], lockOk = true, result = OK } = {}) {
 
 test('prune: the day count is 3, the user\'s word; the env cannot change it; quiet hours 3 to 7 UTC by default', () => {
   assert.equal(PRUNE_DAYS, 3);
-  assert.deepEqual(pruneConfig({}), { enabled: true, hour: 3, until: 7, days: 3, capMb: 8000 });
+  assert.deepEqual(pruneConfig({}), { enabled: false, hour: 3, until: 7, days: 3, capMb: 8000 }, 'off by default (the user, 29 Dec)');
+  assert.equal(pruneConfig({ RUNNER_PRUNE: '1' }).enabled, true);
+  for (const v of ['', 'yes', 'true', '2']) assert.equal(pruneConfig({ RUNNER_PRUNE: v }).enabled, false, `RUNNER_PRUNE=${v}`);
   assert.equal(pruneConfig({ RUNNER_PRUNE_DAYS: '30' }).days, 3);
   assert.equal(pruneConfig({ RUNNER_PRUNE: '0' }).enabled, false);
-  assert.deepEqual(pruneConfig({ RUNNER_PRUNE_HOUR: '22' }), { enabled: true, hour: 22, until: 24, days: 3, capMb: 8000 });
+  assert.deepEqual(pruneConfig({ RUNNER_PRUNE: '1', RUNNER_PRUNE_HOUR: '22' }), { enabled: true, hour: 22, until: 24, days: 3, capMb: 8000 });
   assert.equal(pruneConfig({ RUNNER_PRUNE_HOUR: 'x', RUNNER_PRUNE_UNTIL: '2' }).until, 7, 'bad values fall back');
 });
 
@@ -91,7 +93,7 @@ test('prune: the GPU lock taken by someone, or test-pr starting between the look
   assert.deepEqual(calls, ['guard', 'lock', 'guard', 'unlock']);
 });
 
-test('prune: a failed prune-runs.sh is logged once and waits for the next night; RUNNER_PRUNE=0 is off', async () => {
+test('prune: a failed prune-runs.sh is logged once and waits for the next night; RUNNER_PRUNE=0 and the default are off', async () => {
   const { calls, d } = deps({ result: { code: 3, out: '', err: 'prune-runs: refused: /x is a link\n' } });
   const r = await nightlyPrune({ ...d, now: at('2026-12-26T03:05:00Z') });
   assert.equal(r.did, 'failed');
@@ -102,6 +104,9 @@ test('prune: a failed prune-runs.sh is logged once and waits for the next night;
   const off = deps(); off.d.cfg = pruneConfig({ RUNNER_PRUNE: '0' });
   assert.equal((await nightlyPrune({ ...off.d, now: at('2026-12-26T03:05:00Z') })).did, 'off');
   assert.deepEqual(off.calls, []);
+  const dflt = deps(); dflt.d.cfg = pruneConfig({});
+  assert.deepEqual(await nightlyPrune({ ...dflt.d, now: at('2026-12-26T03:05:00Z') }), { did: 'off', why: 'off unless RUNNER_PRUNE=1' }, 'off by default (the user, 29 Dec)');
+  assert.deepEqual(dflt.calls, []);
 });
 
 test('prune: the guard is the self-update\'s: a build running or waiting at the GPU gate, or a live GPU lock, blocks', t => {
@@ -127,7 +132,7 @@ test('prune: parses prune-runs.sh\'s summary; a listing (no --delete) is not a p
 });
 
 test('prune: the log says how many went for age and for the cap, with the MB, and a second line when still over', () => {
-  const cfg = pruneConfig({});
+  const cfg = pruneConfig({ RUNNER_PRUNE: '1' });
   assert.deepEqual(pruneLog(parseSummary(OK.out), cfg), ["prune: deleted 4 run(s), 12 MB, older than 3 days; each scene's newest kept (2)"], 'the old form as before');
   const r = { runs: 2, mb: 10, kept: 20, ageRuns: 0, ageMb: 0, capRuns: 2, cap: 8000, capDeletedMb: 10, leftMb: 9100, over: true };
   assert.deepEqual(pruneLog(r, cfg), [
@@ -193,7 +198,7 @@ function runnerLike(file, over = {}) {
   const status = { running: null, waiting: null, prune: state.prune || null };
   const calls = [], logs = [];
   const tick = pruner({
-    cfg: pruneConfig({}), state, status, log: l => logs.push(l),
+    cfg: pruneConfig({ RUNNER_PRUNE: '1' }), state, status, log: l => logs.push(l),
     save: () => fs.writeFileSync(file, JSON.stringify(state)),
     guard: () => null, lock: () => { calls.push('lock'); return true; }, unlock: () => calls.push('unlock'),
     prune: async (days, capMb) => { calls.push(`prune ${days} ${capMb}`); return OK; }, ...over,
@@ -266,7 +271,7 @@ test('prune wiring: with no marker, a save that fails (a full disk) marks nothin
   const a = runnerLike(file);
   const real = fs.writeFileSync;
   const tick = pruner({
-    cfg: pruneConfig({}), state: a.state, status: a.status, log: l => a.logs.push(l),
+    cfg: pruneConfig({ RUNNER_PRUNE: '1' }), state: a.state, status: a.status, log: l => a.logs.push(l),
     save: () => { if (full) { const e = new Error('ENOSPC: no space left on device, write'); e.code = 'ENOSPC'; throw e; } real(file, JSON.stringify(a.state)); },
     guard: () => null, lock: () => { a.calls.push('lock'); return true; }, unlock: () => a.calls.push('unlock'),
     prune: async (days, capMb) => { a.calls.push(`prune ${days} ${capMb}`); return OK; },
@@ -282,7 +287,7 @@ test('prune wiring: with no marker, a save that fails (a full disk) marks nothin
   // the blocked note rolls back the same way
   full = true;
   const m = { day: '2026-12-26', did: 'pruned' };
-  await assert.rejects(nightlyPrune({ cfg: pruneConfig({}), memo: m, now: at('2026-12-27T03:05:00Z'), guard: () => 'busy', lock: () => true, unlock() {}, prune: async () => OK, persist: () => { throw new Error('ENOSPC'); } }), /ENOSPC/);
+  await assert.rejects(nightlyPrune({ cfg: pruneConfig({ RUNNER_PRUNE: '1' }), memo: m, now: at('2026-12-27T03:05:00Z'), guard: () => 'busy', lock: () => true, unlock() {}, prune: async () => OK, persist: () => { throw new Error('ENOSPC'); } }), /ENOSPC/);
   assert.deepEqual(m, { day: '2026-12-26', did: 'pruned' });
 });
 
@@ -293,7 +298,7 @@ test('prune on a full disk: state.json cannot be saved, the marker holds the nig
   const make = (full, calls, logs) => {
     const state = (() => { try { return { queue: [], ...JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch { return { queue: [] }; } })();
     return { state, tick: pruner({
-      cfg: pruneConfig({}), state, status: {}, markerFile, log: l => logs.push(l),
+      cfg: pruneConfig({ RUNNER_PRUNE: '1' }), state, status: {}, markerFile, log: l => logs.push(l),
       save: () => (full() ? enospc() : fs.writeFileSync(file, JSON.stringify(state))),
       guard: () => null, lock: () => { calls.push('lock'); return true; }, unlock: () => calls.push('unlock'),
       prune: async (days, capMb) => { calls.push(`prune ${days} ${capMb}`); return OK; },
@@ -317,7 +322,7 @@ test('prune on a full disk: state.json cannot be saved, the marker holds the nig
   assert.equal((await b.tick(at('2026-12-27T03:05:00Z'))).did, 'pruned', 'the next night again');
   // neither the save nor the marker can be written: no prune at all
   const c3 = [];
-  const n = pruner({ cfg: pruneConfig({}), state: { queue: [] }, status: {}, markerFile: path.join(dir, 'no-such-dir', 'm'), save: enospc,
+  const n = pruner({ cfg: pruneConfig({ RUNNER_PRUNE: '1' }), state: { queue: [] }, status: {}, markerFile: path.join(dir, 'no-such-dir', 'm'), save: enospc,
     guard: () => null, lock: () => { c3.push('lock'); return true; }, unlock: () => c3.push('unlock'), prune: async () => { c3.push('prune'); return OK; } });
   assert.equal((await n(at('2026-12-26T03:05:00Z'))).did, 'error');
   assert.deepEqual(c3, ['lock', 'unlock']);
@@ -351,6 +356,8 @@ test('prune wiring: the guard reads the runner\'s live queue, running build and 
 test('prune wiring: the status line', () => {
   const ago = () => '5h ago', short = s => s;
   assert.equal(statusLine(undefined), '  prune: not reported (a runner from before the nightly prune)');
+  assert.equal(statusLine({ off: true }), '  prune: off (RUNNER_PRUNE=1 turns it on)');
+  assert.equal(statusLine({ off: true, did: 'pruned', at: 'x', runs: 2, mb: 10 }, { ago: () => '1d ago' }), '  prune: off (RUNNER_PRUNE=1 turns it on); the last: pruned 1d ago (2 run(s), 10 MB)');
   assert.equal(statusLine(null), '  prune: not yet');
   assert.equal(statusLine({ did: 'pruned', at: 'x', runs: 41, mb: 6200, waiting: null }, { ago, short }), '  prune: pruned 5h ago (41 run(s), 6200 MB)');
   assert.equal(statusLine({ did: 'failed', at: 'x', why: 'exit 3', waiting: '2 jobs queued' }, { ago, short }), '  prune: failed 5h ago: exit 3; waits: 2 jobs queued');
@@ -443,4 +450,16 @@ test('prune wiring: /api/status shows the prune live while it deletes, and "stop
   assert.equal(a.status.prune.did, 'pruned');
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).prune.deleting, undefined, 'deleting is never saved');
   assert.equal(statusLine({ did: 'started', at: 'x' }, { ago: () => '2h ago' }), '  prune: started 2h ago, not finished (the runner stopped during it)');
+});
+
+test('prune off (the default since 29 Dec): the runner\'s status says off and keeps the last prune; nothing runs', async () => {
+  const calls = [], state = { prune: { day: '2026-12-28', did: 'pruned', at: '2026-12-28T03:10:00Z', runs: 2, mb: 10 } }, status = {};
+  const tick = pruner({ cfg: pruneConfig({}), state, status, save: () => calls.push('save'), guard: () => null,
+    lock: () => { calls.push('lock'); return true; }, unlock: () => calls.push('unlock'), prune: async () => { calls.push('prune'); return { code: 0, out: '' }; } });
+  assert.equal(status.prune.off, true, 'off from the start, before the first tick');
+  assert.equal(status.prune.did, 'pruned');
+  assert.equal((await tick(Date.parse('2026-12-29T03:05:00Z'))).did, 'off');
+  assert.deepEqual(calls, []);
+  assert.equal(status.prune.off, true);
+  assert.equal(statusLine(status.prune, { ago: () => '1d ago' }), '  prune: off (RUNNER_PRUNE=1 turns it on); the last: pruned 1d ago (2 run(s), 10 MB)');
 });
