@@ -132,6 +132,14 @@ test('47 stage 4: the box\'s file (qa/experiments/691.json) is valid, every 47 v
   assert.deepEqual(raw.variants.slice(1).map(v => v.name), own.variants.map(v => v.name), '47\'s own variants');
 });
 
+test('47 finish: the box\'s file (qa/experiments/718.json) is valid and is 691.json\'s page, variants and gates (only the note differs), no testSet', () => {
+  const read = n => JSON.parse(fs.readFileSync(path.join(REPO, `qa/experiments/${n}.json`), 'utf8'));
+  const raw = read(718), old = read(691);
+  assert.deepEqual(validate(raw).errors, []); assert.equal(raw.testSet, undefined);
+  assert.match(raw.note, /#718/);
+  delete raw.note; delete old.note; assert.deepEqual(raw, old);
+});
+
 // ---------------------------------------------------------------- makeJungle on stand-in files (review 1 of #691)
 
 // one triangle a node, the names, morph targets and actions makeJungle reads
