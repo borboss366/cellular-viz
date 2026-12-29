@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseDaily, hourOf, dailyDue, dayOf, dailyConfig } from '../daily.mjs';
 import { swipeCandidates } from '../swipe.mjs';
-import { loadFile } from '../experiment.mjs';
+import { loadFile, expand } from '../experiment.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
@@ -48,16 +48,37 @@ test('swipe-ready never asks for a swipe on a daily build', () => {
 
 // #573: 159.json still named experiments/16-hodge-kaleidoscope.html after the stage 2 clean-up deleted it (11 Dec), so
 // every daily run opened a 404: no __qa.audioIn, gate 1 "opened the fake capture device" 0, banner and gates 2-4 null,
-// errors 0. A daily file is re-run on main's head, so the page it names (and a hosted scene's module) must still exist.
-test('every daily experiment loads clean and names a page that exists on this tree', () => {
+// errors 0. A daily file is re-run on main's head, so the page it opens must still exist, and on scene.html every URL
+// it opens (each expanded run, sweep included, and the shared gates' default pass) must name a scene module that exists.
+function pagesMissing(exp, root) {
+  const miss = [];
+  if (!fs.existsSync(path.join(root, 'experiments', `${exp.page}.html`))) miss.push(`experiments/${exp.page}.html`);
+  if (exp.page === 'scene') {
+    const urls = [...expand(exp).map(r => [r.label, r.params]), ...(exp.shared && exp.shared.default ? [['shared default', exp.params]] : [])];
+    for (const [label, q] of urls) {
+      if (typeof q.s !== 'string' || !q.s) miss.push(`${label}: scene.html with no ?s=`);
+      else if (!fs.existsSync(path.join(root, 'experiments', `${q.s}.mjs`))) miss.push(`${label}: experiments/${q.s}.mjs`);
+    }
+  }
+  return miss;
+}
+
+test('every daily experiment loads clean and opens only pages that exist on this tree', () => {
   const { prs } = dailyConfig(fs.readFileSync(path.join(ROOT, 'qa', 'runner', 'daily.json'), 'utf8'), {});
   assert.ok(prs.length, 'daily.json lists experiments');
   for (const pr of prs) {
     const { errors, exp } = loadFile(path.join(ROOT, 'qa', 'experiments', `${pr}.json`));
     assert.deepEqual(errors, [], `qa/experiments/${pr}.json validates`);
-    assert.ok(fs.existsSync(path.join(ROOT, 'experiments', `${exp.page}.html`)), `qa/experiments/${pr}.json: experiments/${exp.page}.html exists`);
-    const scenes = [exp.params.s, ...exp.variants.map(v => v.params.s)].filter(s => s !== undefined);
-    if (exp.page === 'scene') assert.ok(scenes.length, `qa/experiments/${pr}.json: scene.html needs ?s=<scene>`);
-    for (const s of scenes) assert.ok(fs.existsSync(path.join(ROOT, 'experiments', `${s}.mjs`)), `qa/experiments/${pr}.json: experiments/${s}.mjs exists`);
+    assert.deepEqual(pagesMissing(exp, ROOT), [], `qa/experiments/${pr}.json opens only pages that exist`);
   }
+});
+
+test('pagesMissing: a gone page, a scene run with no or a gone ?s=, a sweep and the shared default pass', () => {
+  const base = { page: 'scene', params: {}, variants: [{ name: 'default', params: { s: '16-hodge-kaleidoscope' } }], sweep: null, sizes: [{ name: '1080p' }], shared: null };
+  assert.deepEqual(pagesMissing(base, ROOT), []);
+  assert.deepEqual(pagesMissing({ ...base, page: '16-hodge-kaleidoscope' }, ROOT), ['experiments/16-hodge-kaleidoscope.html'], 'the old page; s is not read off scene.html');
+  assert.deepEqual(pagesMissing({ ...base, variants: [...base.variants, { name: 'b', params: {} }] }, ROOT), ['b@1080p: scene.html with no ?s='], 'one variant without s');
+  assert.deepEqual(pagesMissing({ ...base, sweep: { s: ['16-hodge-kaleidoscope', '18-little-bang'] } }, ROOT), ['s-18-little-bang@1080p: experiments/18-little-bang.mjs'], 'a sweep of s');
+  assert.deepEqual(pagesMissing({ ...base, shared: { variants: [], default: true } }, ROOT), ['shared default: scene.html with no ?s='], 'the shared pass opens the bare params');
+  assert.deepEqual(pagesMissing({ ...base, params: { s: '16-hodge-kaleidoscope' }, variants: [{ name: 'default', params: {} }], shared: { variants: [], default: true } }, ROOT), []);
 });
