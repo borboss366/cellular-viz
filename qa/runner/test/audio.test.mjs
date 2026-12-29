@@ -178,7 +178,7 @@ test('gates on a missing track are skipped, not failed, and render as ℹ️', (
   assert.equal(E.gatesFromMd(md).length, 1);   // qa/builds.mjs only gates ✅/❌ rows: the skipped ones never fail a build
 });
 
-test('gridNotes: a failed grid is noted by its corpus id, its error without the stem or a path; others only counted', async () => {
+test('gridNotes: a failed grid is noted by its corpus id with a fixed line, never its error text; others only counted', async () => {
   const { ensureGrids } = await import('../../beatgrid.mjs');
   const g = fs.mkdtempSync(path.join(os.tmpdir(), 'audio-grids-'));
   try {
@@ -188,12 +188,14 @@ test('gridNotes: a failed grid is noted by its corpus id, its error without the 
     const res = ensureGrids(g);
     assert.deepEqual(res.map(r => r.name).sort(), ['stem-a', 'stem-b', 'stem-z'], 'every result is named by its stem, a failed one too');
     const notes = A.gridNotes(res, { 'stem-a': 'tr-01', 'stem-b': 'tr-12' });
-    assert.ok(notes.some(n => /^grid tr-01: /.test(n)), `the failed grid by id: ${notes.join(' | ')}`);
+    assert.ok(notes.includes(`grid tr-01: ${A.GRID_FAILED}`), `the failed grid by id: ${notes.join(' | ')}`);
     assert.ok(notes.includes('grid tr-12: 4 beats from Beat This!'), notes.join(' | '));
     assert.ok(notes.includes('grids: 1 for files no corpus id maps to in corpus-map.json'), notes.join(' | '));
-    // an error that quotes the file's path loses the path and the stem
-    const leak = A.gridNotes([{ name: 'stem-a', error: `EACCES: permission denied, open '${path.join(g, 'stem-a.ref.beats')}'; stem-a again` }], { 'stem-a': 'tr-01' });
-    assert.deepEqual(leak, ["grid tr-01: EACCES: permission denied, open '…'; tr-01 again"]);
+    // a stem with an apostrophe and an error quoting two paths: exactly the fixed line, nothing of the error
+    const odd = "it's-a", leak = A.gridNotes([{ name: odd,
+      error: `ENOENT: no such file or directory, rename '${path.join(g, odd + '.beatgrid.json.tmp')}' -> '${path.join(g, odd + '.beatgrid.json')}'` }], { [odd]: 'tr-01' });
+    assert.deepEqual(leak, ["grid tr-01: conversion failed (details in the box's run log)"]);
+    assert.ok(!leak.some(n => n.includes(odd) || n.includes(g) || n.includes('ENOENT')), 'no stem, path or error text');
     assert.ok(!notes.concat(leak).some(n => /stem-/.test(n)), 'no stem in any note');
   } finally { fs.rmSync(g, { recursive: true, force: true }); }
 });

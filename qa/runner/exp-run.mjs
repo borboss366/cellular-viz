@@ -48,7 +48,10 @@ if (tracks.length) note(`tracks: ${describe(tracks)}`);
 if (tracks.length) {
   let idOf = {};
   try { idOf = idOfStem(loadMap(AUDIO_DIR).tracks); } catch { /* a broken map: count them all */ }
-  gridNotes(ensureGrids(AUDIO_DIR), idOf).forEach(note);
+  const grids = ensureGrids(AUDIO_DIR);
+  // the raw errors go to the box's run log (stderr) only: they can quote a path or a stem, so never to the notes
+  for (const g of grids) if (g.error) console.error(`grid conversion failed: ${g.error}`);
+  gridNotes(grids, idOf).forEach(note);
 }
 // the conductor truths' node renders (#188 PR1b): metronomes with exact grids and the Q7 playlist, in renders/
 if (exp.renders) { try { const made = ensureRenders(AUDIO_DIR); note(made.length ? `renders: made ${made.join(', ')}` : 'renders: up to date'); } catch (e) { note(`renders: ${e.message}`); } }

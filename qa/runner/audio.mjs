@@ -87,16 +87,18 @@ export function locateTrack(name, dir) {
 
 /**
  * qa/beatgrid.mjs ensureGrids' results → the run's notes, by corpus id (a stem is a file name, R9). idOf: stem → id
- * (qa/corpus.mjs idOfStem). A failed grid's error loses any quoted path and its stem; grids of files no corpus id maps
- * to are only counted.
+ * (qa/corpus.mjs idOfStem). A failed grid gets one fixed line (GRID_FAILED), never its error text: an error can quote
+ * a path or a stem in any form, so none of it reaches check.md or results.json. Grids of files no corpus id maps to
+ * are only counted.
  */
+export const GRID_FAILED = "conversion failed (details in the box's run log)";
 export function gridNotes(results, idOf) {
   const out = [];
   let other = 0;
   for (const g of results) {
     const id = Object.hasOwn(idOf, g.name) ? idOf[g.name] : null;
     if (!id) { other++; continue; }
-    out.push(g.error ? `grid ${id}: ${String(g.error).replace(/'[^']*'/g, "'…'").split(g.name).join(id)}`
+    out.push(g.error ? `grid ${id}: ${GRID_FAILED}`
       : `grid ${id}: ${g.beats} beats from Beat This!${g.orphaned ? `, ${g.orphaned} orphaned edits` : ''}`);
   }
   if (other) out.push(`grids: ${other} for files no corpus id maps to in corpus-map.json`);
