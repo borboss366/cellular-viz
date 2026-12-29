@@ -129,6 +129,7 @@
   "waiting": "__qa.darkroom && __qa.darkroom.waiting !== undefined && __qa.darkroom.waiting !== null ? __qa.darkroom.waiting : -1",
   "played": "__qa.darkroom && __qa.darkroom.played !== undefined && __qa.darkroom.played !== null ? __qa.darkroom.played : -1",
   "energyDrops": "__qa.darkroom && __qa.darkroom.energyDrops !== undefined && __qa.darkroom.energyDrops !== null ? __qa.darkroom.energyDrops : -1",
+  "energyRises": "__qa.darkroom && __qa.darkroom.energyRises !== undefined && __qa.darkroom.energyRises !== null ? __qa.darkroom.energyRises : -1",
   "held": "__qa.darkroom && __qa.darkroom.held !== undefined && __qa.darkroom.held !== null ? __qa.darkroom.held : -1",
   "kicks": "__qa.darkroom && __qa.darkroom.kicks !== undefined && __qa.darkroom.kicks !== null ? __qa.darkroom.kicks : -1",
   "drawn": "__qa.darkroom && __qa.darkroom.drawn !== undefined && __qa.darkroom.drawn !== null ? __qa.darkroom.drawn : -1",
@@ -494,6 +495,14 @@
     "nobeatg0"
    ],
    "name": "no beat, beat gain 0: no drop from the energy (drops counted as they land)"
+  },
+  {
+   "metric": "value.energyRises",
+   "min": 1,
+   "variant": [
+    "nobeatg0"
+   ],
+   "name": "and the music did rise meanwhile: the 0 above is the knob, not a quiet window"
   },
   {
    "metric": "value.hold",

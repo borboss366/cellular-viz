@@ -45,9 +45,9 @@ list's address moves; nothing else in the scene changes.
   the turn before. In the hold it plays from the
   start, once, muted, at most 10 s, with no water over it. If it is longer than the hold, it stops at the hold's end.
 - **The line** is drawn as text into a canvas, never as HTML; markup arrives as its letters.
-- **A picture late for its hold** (a slow load, a late list, a jump of the clock) never appears at full light in one
-  frame. When it is ready it arrives as threads and locks over two beats, then holds as sent. One still not ready
-  when the leave starts stays out for that turn.
+- **A picture late for its turn** (not ready on the turn's first frame: a slow load, a late list, a jump of the
+  clock) never appears at full light in one frame, in any phase. When it is ready it arrives as threads and locks
+  over two beats, then holds as sent. One still not ready when the leave starts stays out for that turn.
 
 ## Controls
 

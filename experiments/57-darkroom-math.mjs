@@ -100,18 +100,27 @@ export function threadsOf(tl) {
   return 1;
 }
 
-/** a picture not ready on its hold's first frame (a slow load, a late list, a jump of the clock into a hold) never
- *  appears at full light in one frame (review 3 of #725; the brief: no flashing while it holds): when it is ready it
- *  arrives as threads and locks over LATE_BEATS, then holds as sent; one still not ready by the leave stays out.
- *  keep: the last call's, or null. -> { keep, show, lock } (lock null: the timeline's own) */
+/** a picture not ready on its turn's first frame (a slow load, a late list, a jump of the clock into the turn) never
+ *  appears at full light in one frame (reviews 3 and 4 of #725; the brief: no flashing): from the frame it is ready it
+ *  arrives as threads and locks over LATE_BEATS, whatever the phase; one still not ready when the leave starts stays
+ *  out for the turn. keep: the last call's, or null. -> { keep, show, lock } (lock null: the timeline's own) */
 export const LATE_BEATS = 2;
 export function lateEntry(keep, { n, phase, ready, beats }) {
-  let k = keep && keep.n === n ? { ...keep } : { n, seenHold: false, late: false, at: null };
-  if (phase === PHASE.hold && !k.seenHold) { k.seenHold = true; k.late = !ready; }
+  const k = keep && keep.n === n ? { ...keep } : { n, first: true, late: false, at: null };
+  if (k.first) { k.first = false; k.late = !ready; }
   if (!k.late) return { keep: k, show: ready, lock: null };
-  if (ready && k.at === null && phase === PHASE.hold) k.at = beats;
+  if (ready && k.at === null && phase !== PHASE.leave) k.at = beats;
   if (k.at === null) return { keep: k, show: false, lock: 0 };
   return { keep: k, show: ready, lock: smooth(clamp01((beats - k.at) / LATE_BEATS)) };
+}
+
+/** what the passes draw from the timeline and a late picture's own arrival: each of lock, threads and line the lesser
+ *  of the two, so neither path can jump the other up in one frame (the leave's first frame included) */
+export function viewOf(tl, lateLock) {
+  const threads = threadsOf(tl);
+  if (lateLock === null || lateLock === undefined) return { ...tl, threads };
+  const lock = Math.min(tl.lock, lateLock);
+  return { ...tl, lock, swirl: 1 - lock, caption: Math.min(tl.caption, lateLock), threads: Math.min(threads, clamp01(lateLock / THREAD_IN)) };
 }
 
 // ---- the drops: beside the picture, never on it

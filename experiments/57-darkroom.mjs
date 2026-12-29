@@ -464,10 +464,8 @@ export function createScene() {
     if (late.keep.late && !(st.late && st.late.n === tl.n && st.late.late)) st.lateN++;   // turns whose picture came late
     st.late = late.keep;
     const has = late.show;
-    // what the passes draw: the timeline's, or a late picture's own quick arrival (threads, then locked)
-    const tv = late.lock === null ? tl : tl.phase === M.PHASE.hold
-      ? { ...tl, lock: late.lock, swirl: 1 - late.lock, caption: Math.min(tl.caption, late.lock), threads: M.clamp01(late.lock / M.THREAD_IN) }
-      : { ...tl, lock: Math.min(tl.lock, late.lock), swirl: 1 - Math.min(tl.lock, late.lock) };
+    // what the passes draw: the timeline's, or with a late picture's own quick arrival, the lesser of the two
+    const tv = M.viewOf(tl, late.lock);
     const rect = it ? M.printRect(it.w, it.h, fw, fh) : { x: 0.5, y: 0.5, w: 0, h: 0 }, R = [rect.x, rect.y, rect.w, rect.h];
     // the video plays clear while it holds, once, from its start, at most 10 s. Each turn it arrives on its first frame:
     // at a new turn it goes back to the start (a video kept in the cache from its last turn would show its last frame)
@@ -520,7 +518,7 @@ export function createScene() {
     const hold = has && tl.phase === M.PHASE.hold && tv.lock >= 1 ? 1 : 0;
     pass('final', { f: tgt ? tgt.fbo : null, w: fw, h: fh }, { uA: fa, uT: T.scene, uBloom: src, uPic: has ? e.tex : blank, uPig: sim.pig.a, uCap: cap || blank,
       uExposure: Number.isFinite(ctl.intensity) ? ctl.intensity : 1, uOpacity: ctl.opacity ?? 1, uFrame: st.frames % 1024, uTime: st.time,
-      uHas: has ? 1 : 0, uHold: hold, uLock: tv.lock, uSwirl: tv.swirl, uArrive: tv.arrive, uLeave: tv.leave, uThreads: tv.threads ?? M.threadsOf(tl), uCapA: cap ? tv.caption : 0, uPeak: M.PEAK,
+      uHas: has ? 1 : 0, uHold: hold, uLock: tv.lock, uSwirl: tv.swirl, uArrive: tv.arrive, uLeave: tv.leave, uThreads: tv.threads, uCapA: cap ? tv.caption : 0, uPeak: M.PEAK,
       uRect: R, uCapRect: capRect, uSeed: [M.rnd(seed, tl.n, 31) * 30, M.rnd(seed, tl.n, 32) * 30] });
     for (let i = 4; i >= 0; i--) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, null); }
     gl.useProgram(null); st.frames++;
@@ -529,7 +527,7 @@ export function createScene() {
     st.view = { beats: b, phase: tl.phase, n: tl.n, item: it ? it.id : null, kind: it ? it.kind : null, rect, videoAt: e && e.el ? e.el.currentTime : null, render: [T.scene.w, T.scene.h], floatTargets: true };
     st.metrics = { w, g, hold: C.hold, wild: C.wild, drops: C.drops, light: C.light, lock: tv.lock, swirl: tv.swirl, leave: tl.leave, exact: hold === 1,
       list: st.list.state, items: items.length, skipped: st.list.skipped.length, listError: st.list.error, ready: has || st.list.state === 'failed' || (st.list.state === 'ready' && !items.length),
-      kicks: st.kickN, quiet: st.quietN, drawn: st.drops, frames: st.frames, held: st.held, waiting: st.waiting, played: st.played, energyDrops: st.energyN, lateTurns: st.lateN, turn: tl.n, steps: n, beat: { g, w } };
+      kicks: st.kickN, quiet: st.quietN, drawn: st.drops, frames: st.frames, held: st.held, waiting: st.waiting, played: st.played, energyDrops: st.energyN, energyRises: st.eRise, lateTurns: st.lateN, turn: tl.n, steps: n, beat: { g, w } };
   }
 
   return {

@@ -123,6 +123,7 @@ test('darkroom 57: the threads never jump at a turn: they fade out into the pigm
   assert.equal(M.threadsOf({ phase: M.PHASE.leave, leave: 1 }), 0);
   assert.equal(M.threadsOf({ phase: M.PHASE.arrive, arrive: 0 }), 0);
   assert.match(SRC, /\* 0\.95 \* uThreads;/, 'the final pass multiplies the threads in');
+  assert.match(SRC, /uThreads: tv\.threads,/); assert.match(SRC, /const tv = M\.viewOf\(tl, late\.lock\);/);
 });
 
 test('darkroom 57: a picture late for its hold arrives as threads over two beats, never at full light in one frame', () => {
@@ -141,6 +142,26 @@ test('darkroom 57: a picture late for its hold arrives as threads over two beats
   assert.equal(r.show, false);
   r = M.lateEntry(r.keep, { n: 3, phase: A, ready: true, beats: 96 }); assert.deepEqual([r.show, r.lock], [true, null]);
   assert.match(SRC, /const hold = has && tl\.phase === M\.PHASE\.hold && tv\.lock >= 1 \? 1 : 0;/, 'exact only once locked');
+});
+
+test('darkroom 57: the late path, frame by frame: ready at any point of a turn, its lock, threads and line never jump (review 4 of #725)', () => {
+  const bpb = 4, hold = 4, len = (M.ARRIVE_BARS + hold + M.LEAVE_BARS) * bpb, dt = 1 / 30;
+  // the turn's first frame without the picture; ready from readyAt (beats into the turn) on
+  for (let readyAt = 0.5; readyAt < len; readyAt += 0.25) {
+    let keep = null, prev = null, held = false;
+    for (let u = 0; u < len - 1e-9; u += dt) {
+      const tl = M.timeline(len + u, { bpb, hold }), r = M.lateEntry(keep, { n: tl.n, phase: tl.phase, ready: u >= readyAt, beats: len + u }); keep = r.keep;
+      const v = r.show ? M.viewOf(tl, r.lock) : { lock: 0, threads: 0, caption: 0 };
+      if (prev) for (const k of ['lock', 'threads', 'caption']) assert.ok(v[k] - prev[k] < 0.08, `ready at ${readyAt}, beat ${u.toFixed(3)} (${tl.phase}): ${k} ${prev[k]} -> ${v[k]}`);
+      if (r.show && tl.phase === M.PHASE.hold && v.lock >= 1) held = true;
+      prev = v;
+    }
+    // ready by two beats before the hold ends: it holds as sent before the leave
+    if (readyAt < M.ARRIVE_BARS * bpb + hold * bpb - M.LATE_BEATS - 0.1) assert.ok(held, `ready at ${readyAt}: it held`);
+  }
+  // ready in time (on the turn's first frame): the timeline's own
+  const tl = M.timeline(12, { hold: 4 }), r = M.lateEntry(null, { n: tl.n, phase: tl.phase, ready: true, beats: 12 });
+  assert.equal(r.lock, null); assert.deepEqual(M.viewOf(tl, r.lock), { ...tl, threads: 1 });
 });
 
 test('darkroom 57: the shaders: the hold draws the picture where it lies, only scaled by the peak light; GLSL rules; the list is the only source', () => {
