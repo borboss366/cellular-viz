@@ -285,17 +285,6 @@ export function stillNamed(paths, others, own = {}) {
  * ("**qa-ready: PASS** viz-N-k on `<7>`", marker <!-- qa-ready ... -->) must be a PASS without a "**Flash notice:**"
  * line. The newest such comment counts. -> { ok, why }
  */
-/**
- * A PR on hold never merges by itself (the user, 29 Dec; found on #724: the box's merge did not read labels, so a new
- * scene on hold for his look could join the test set before he saw it). labels: the PR's label names, or null when
- * they could not be read (then it refuses too). -> { ok, why }
- */
-export function holdVerdict(labels) {
-  if (!Array.isArray(labels)) return { ok: false, why: "the PR's labels did not read: the user merges" };
-  if (labels.includes('hold')) return { ok: false, why: 'the PR is on hold (it waits for the user): the user merges it' };
-  return { ok: true, why: 'not on hold' };
-}
-
 export function qaVerdict(comments, sha) {
   const short = String(sha || '').slice(0, 7);
   if (!/^[0-9a-f]{7}$/.test(short)) return { ok: false, why: 'no commit to look for' };
@@ -309,6 +298,17 @@ export function qaVerdict(comments, sha) {
     return { ok: false, why: `flash notice on ${short} (${m ? m[1].trim() : 'see the result'}): the user looks before it merges` };
   }
   return { ok: true, why: `qa-ready PASS on ${short}, no flash notice` };
+}
+
+/**
+ * A PR on hold never merges by itself (the user, 29 Dec; found on #724: the box's merge did not read labels, so a new
+ * scene on hold for his look could join the test set before he saw it). labels: the PR's label names, or null when
+ * they could not be read (then it refuses too). -> { ok, why }
+ */
+export function holdVerdict(labels) {
+  if (!Array.isArray(labels)) return { ok: false, why: "the PR's labels did not read: the user merges" };
+  if (labels.includes('hold')) return { ok: false, why: 'the PR is on hold (it waits for the user): the user merges it' };
+  return { ok: true, why: 'not on hold' };
 }
 
 /** a set file's text in set.json's layout: one key per line, one scene per line (a promotion's diff is one line) */
@@ -433,7 +433,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     for (const p of paths) { try { own[p] = fs.readFileSync(path.join(root, p), 'utf8'); } catch { /* gone */ } }
     for (const r of stillNamed(paths, others, own)) console.log(r.keep ? `keep\t${r.path}\t${r.by}` : `remove\t${r.path}`);
   } else {
-    console.error('usage: test-set.mjs check <pr> <files.tsv> <root> <set.json> | check-size <pr> [--files <tsv> --rev <commit>] | add <test-set.json> <entry> [<pr> <day>] | stale <test-set.json> <day> [<days>] | remove <test-set.json> <page>... | stills <root> <key>... | unused <root> <path>...');
+    console.error('usage: test-set.mjs check <pr> <files.tsv> <root> <set.json> | check-size <pr> [--files <tsv> --rev <commit>] | qa <sha> <comments.json> | hold <labels.txt> | add <test-set.json> <entry> [<pr> <day>] | stale <test-set.json> <day> [<days>] | remove <test-set.json> <page>... | stills <root> <key>... | unused <root> <path>...');
     process.exit(2);
   }
 }
