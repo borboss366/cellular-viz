@@ -180,7 +180,8 @@ test('prune-runs --cap-mb: links and qa-audio are still refused before anything 
 // name comes first, so it is the same clean refusal, with and without --cap-mb, and nothing goes
 test('prune-runs: a tab or a newline in the newest run\'s name is refused (exit 3) before anything reads it', () => {
   const { root, qa, run } = tree();
-  const early = run('00-first', '2026-11-01-0000-a');
+  // early is old and not its scene's newest: a real candidate in another scene, still there after each refusal
+  const early = run('00-first', '2026-11-01-0000-a'); run('00-first', '2026-12-12-0000-b');
   for (const odd of ['2026-12-12-0000-new\nb', '2026-12-12-0000-new\tb', '.2026-12-12-0000-dot\nb']) {
     const old = run('28-aurora', '2026-11-01-0000-old');
     const w = run('28-aurora', odd);
