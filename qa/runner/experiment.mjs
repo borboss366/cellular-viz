@@ -377,13 +377,14 @@ export function metricOf(run, m) { return m.startsWith('value.') ? run.values?.[
 /**
  * gates against measured runs: [{name, ok, value}] (value: the worst run). missing: corpus ids with no file (why: id →
  * the reason, audio.mjs WHY: not in corpus-map.json, or no file). A gate with a missing track, or whose runs were all
- * skipped for one, is {ok: null, skipped: true} with skipText as its value: a report-only row, never a fail.
+ * skipped for one, is {ok: null, skipped: true} with skipText as its value (a skipped run's own skipLine first, e.g. an
+ * excerpt that could not be made): a report-only row, never a fail.
  * sets: the set files (readSets) for knob ends: a light or frame-cost gate (KNOB_END_METRIC) gates only the runs at the
  * middle setting; its knob-end runs are reported ("would fail" / "would pass"), and a gate with only knob-end runs is
  * a report-only row marked KNOB_END.
  */
 export function evalGates(exp, runs, { missing = [], why = {}, sets = [] } = {}) {
-  const skipped = id => skipText(id, why[id] || WHY.noFile);
+  const skipped = id => skipText(id, why[id] || WHY.unknown);
   const ends = knobEnds(exp, sets);
   return exp.gates.map(g => {
     const vs = g.variant === undefined ? null : list(g.variant), rs = g.resolution === undefined ? null : list(g.resolution).map(r => size(r).name);
@@ -393,7 +394,7 @@ export function evalGates(exp, runs, { missing = [], why = {}, sets = [] } = {})
     const name = g.name || `${g.metric} ${bar}${vs ? ` (${vs.join(', ')})` : ''}${rs ? ` @${rs.join(', ')}` : ''}`;
     if (g.track && missing.includes(g.track)) return { name, ok: null, skipped: true, value: skipped(g.track) };
     if (exp.audio && (exp.audios || []).length <= 1 && missing.includes(exp.audio.track) && g.metric.startsWith('audio.')) return { name, ok: null, skipped: true, value: skipped(exp.audio.track) };
-    if (!mine.length && matched.length) return { name, ok: null, skipped: true, value: [...new Set(matched.map(r => r.skipped))].map(skipped).join('; ') };
+    if (!mine.length && matched.length) return { name, ok: null, skipped: true, value: [...new Set(matched.map(r => r.skipLine || skipped(r.skipped)))].join('; ') };
     if (!mine.length) return { name, ok: false, value: 'no run matches this gate' };
     const fails = [], seen = [];
     for (const r of mine) {

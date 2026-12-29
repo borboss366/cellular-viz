@@ -120,7 +120,7 @@ test('experiment: kind and audio fields, the run window, and report-only gates',
   assert.match(rows[0].value, /^would fail/); assert.match(rows[0].name, /report-only/);
   const missing = evalGates(validate(AUDIO_EXP({ gates: [{ metric: 'audio.levelDuringDb', min: -40 }] })).exp,
     [{ ...run, metrics: {}, values: {}, skipped: 'tr-01' }], { missing: ['tr-01'] });
-  assert.equal(missing[0].skipped, true); assert.match(missing[0].value, /^track tr-01 has no file in the tracks folder: skipped$/);
+  assert.equal(missing[0].skipped, true); assert.match(missing[0].value, /^track tr-01 is missing: skipped$/);
 });
 
 // ---------- audio-in's per-frame log ----------

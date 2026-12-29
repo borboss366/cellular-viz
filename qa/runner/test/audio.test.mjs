@@ -34,8 +34,9 @@ function mp3Bytes() {
 function m4aBytes() {
   return Buffer.concat([Buffer.alloc(32), Buffer.from('----mean....com.apple.iTunes....name....iTunSMPB....data........ 00000000 00000840 000001CA 00000000003F31F6 00000000', 'latin1')]);
 }
-// the box's private map beside the tracks folder (qa/corpus.mjs loadMap): corpus id → file stem. tr-10 has a key but
-// no file yet; tr-13's file is there under a stem the map does not name for it; tr-05 has no key at all.
+// the box's private map beside the tracks folder (qa/corpus.mjs loadMap): corpus id → file stem. tr-01, tr-12 and
+// tr-13 have a key and a file; tr-10 has a key but no file yet; tr-05 has a file named like its id but no key; tr-02 and
+// tr-03 have stems that are not bare file names.
 fs.writeFileSync(path.join(tmp, 'corpus-map.json'), JSON.stringify({ version: 1, tracks: {
   'tr-01': 'stem-a', 'tr-12': 'stem-b', 'tr-13': 'stem-c', 'tr-10': 'stem-d', 'tr-02': '../secret', 'tr-03': '.hidden' } }));
 fs.writeFileSync(path.join(dir, 'stem-a.flac'), flacBytes());
@@ -97,6 +98,10 @@ test('locateTrack and skipText: an id the map lacks says so by name, never a sil
   // a broken map: the same, not a crash
   fs.writeFileSync(path.join(bare, 'corpus-map.json'), '{ not json');
   assert.deepEqual(A.locateTrack('tr-01', bt), { name: 'tr-01', why: A.WHY.notInMap });
+  // "tracks": null (typeof null is 'object'): refused by loadMap, read as no key, never a TypeError
+  fs.writeFileSync(path.join(bare, 'corpus-map.json'), JSON.stringify({ version: 1, tracks: null }));
+  assert.deepEqual(A.locateTrack('tr-01', bt), { name: 'tr-01', why: A.WHY.notInMap });
+  fs.rmSync(bare, { recursive: true, force: true });
 });
 
 test('scanTracks lists present and missing ids, each missing one with its reason', () => {
@@ -165,8 +170,11 @@ test('gates on a missing track are skipped, not failed, and render as ℹ️', (
   assert.equal(g[2].skipped, true); assert.equal(g[2].value, 'track tr-10 not in corpus-map.json: skipped');
   const md = E.checkMd('t', g);
   assert.match(md, /\| fps ≥ 50 \(jb\) \| ℹ️ \| track tr-10 not in corpus-map\.json: skipped/);
-  // no reason given (an older caller): the "no file" line, still by name
-  assert.equal(E.evalGates(exp, runs, { missing: ['tr-10'] })[1].value, 'track tr-10 has no file in the tracks folder: skipped');
+  // no reason given: still by name, and no reason made up
+  assert.equal(E.evalGates(exp, runs, { missing: ['tr-10'] })[1].value, 'track tr-10 is missing: skipped');
+  // a run skipped because its excerpt could not be made carries its own line, not "no file"
+  const noEx = [runs[0], { ...runs[1], skipLine: 'audio jb (tr-10): no excerpt made: skipped' }];
+  assert.equal(E.evalGates(exp, noEx, { missing: [] })[1].value, 'audio jb (tr-10): no excerpt made: skipped');
   assert.equal(E.gatesFromMd(md).length, 1);   // qa/builds.mjs only gates ✅/❌ rows: the skipped ones never fail a build
 });
 

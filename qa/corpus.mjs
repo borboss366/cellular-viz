@@ -23,8 +23,18 @@ export function loadMap(tracksDir) {
   const f = path.join(path.dirname(path.resolve(tracksDir)), 'corpus-map.json');
   let raw;
   try { raw = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return { file: f, tracks: {}, missing: true }; }
-  if (!raw || raw.version !== 1 || typeof raw.tracks !== 'object') throw new Error(`${f}: expected {"version": 1, "tracks": {id: stem}}`);
+  if (!raw || raw.version !== 1 || !raw.tracks || typeof raw.tracks !== 'object' || Array.isArray(raw.tracks)) throw new Error(`${f}: expected {"version": 1, "tracks": {id: stem}}`);
   return { file: f, tracks: raw.tracks, missing: false };
+}
+
+/**
+ * the map inverted, stem → corpus id, for qa/corpus.json ids only. The map may keep an old id beside its new one with
+ * the same stem (the rename of the named ids, #721): a key the corpus lacks never wins, whatever its place in the file.
+ */
+export function idOfStem(tracks, ids = new Set(loadCorpus().map(r => r.id))) {
+  const out = {};
+  for (const [id, stem] of Object.entries(tracks || {})) if (ids.has(id) && typeof stem === 'string') out[stem] = id;
+  return out;
 }
 
 /** each corpus row → { id, stem, grid (the parsed sidecar) | null, reason } */

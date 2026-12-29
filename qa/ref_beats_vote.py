@@ -480,7 +480,8 @@ def main():
         rows = {r['id']: r for r in json.load(f)}
     try:
         with open(os.path.join(os.path.dirname(os.path.abspath(a.dir)), 'corpus-map.json')) as f:
-            id_of = {stem: i for i, stem in json.load(f)['tracks'].items()}
+            # corpus.json ids only: an old id kept beside its new one (same stem) never wins (#721)
+            id_of = {stem: i for i, stem in json.load(f)['tracks'].items() if i in rows}
     except (OSError, ValueError, KeyError):
         print('vote: no corpus-map.json beside the tracks folder: nothing to do (ids only, R9)')
         return 1

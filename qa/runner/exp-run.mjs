@@ -16,7 +16,7 @@ import { loadFile, expand, query, evalGates, gatesFromMd, checkMd, readExpr, MET
 import { PROBES } from './probes.mjs';
 import { readGpuBusy } from './gpu.mjs';
 import { audioDir, serveAudio, tracksUsed, trackInfo, describe, findTrack, skipText } from './audio.mjs';
-import { loadMap } from '../corpus.mjs';
+import { loadMap, idOfStem } from '../corpus.mjs';
 import { ensureGrids, parseRefBeats } from '../beatgrid.mjs';
 import { ensureRenders } from './renders.mjs';
 import { handleWrite, privacyRow } from './privacy.mjs';
@@ -44,17 +44,17 @@ const missing = tracks.filter(t => t.missing).map(t => t.name), why = Object.fro
 if (tracks.length) note(`tracks: ${describe(tracks)}`);
 // the rehearsal grids (#173): each <track>.ref.beats (Beat This!, qa/ref-beats.sh) → <track>.beatgrid.json when the
 // grid is missing or older; served at /qa-audio/<track>.beatgrid.json for the clock's file: source. Hand edits kept.
-// notes name a grid by its corpus id (a stem is a file name, R9); grids of files the map lacks are only counted
+// notes name a grid by its corpus id (a stem is a file name, R9); grids of files no corpus id maps to are only counted
 if (tracks.length) {
   let idOf = {};
-  try { idOf = Object.fromEntries(Object.entries(loadMap(AUDIO_DIR).tracks).map(([id, stem]) => [stem, id])); } catch { /* a broken map: count them all */ }
+  try { idOf = idOfStem(loadMap(AUDIO_DIR).tracks); } catch { /* a broken map: count them all */ }
   let other = 0;
   for (const g of ensureGrids(AUDIO_DIR)) {
     const id = idOf[g.name];
     if (!id) { other++; continue; }
     note(g.error ? `grid ${id}: ${g.error}` : `grid ${id}: ${g.beats} beats from Beat This!${g.orphaned ? `, ${g.orphaned} orphaned edits` : ''}`);
   }
-  if (other) note(`grids: ${other} converted for files not in corpus-map.json`);
+  if (other) note(`grids: ${other} for files no corpus id maps to in corpus-map.json`);
 }
 // the conductor truths' node renders (#188 PR1b): metronomes with exact grids and the Q7 playlist, in renders/
 if (exp.renders) { try { const made = ensureRenders(AUDIO_DIR); note(made.length ? `renders: made ${made.join(', ')}` : 'renders: up to date'); } catch (e) { note(`renders: ${e.message}`); } }
@@ -301,8 +301,10 @@ if (exp.seconds > 0) {
     for (const run of list) {
       const skip = missing.includes(run.params.track) ? run.params.track : a && a.track && missing.includes(a.track) ? a.track : a && !x ? (a.track || a.synth) : null;
       if (skip) {   // never a fail: the user hasn't copied that track to the box yet (or its excerpt could not be made)
-        note(a && !x && !missing.includes(skip) ? `${run.label}: skipped, no excerpt (${skip})` : `${run.label}: ${skipText(skip, why[skip])}`);
-        runs.push({ label: run.label, variant: run.variant, base: run.base, size: run.size, audio: run.audio || null, excerpt: run.audio || null, params: run.params, skipped: skip, metrics: {}, values: {}, stills: [], errors: [] });
+        // the track is there but its excerpt could not be made (no .ref.beats, a decode error; the note above says why)
+        const skipLine = a && !x && !missing.includes(skip) ? `audio ${a.name} (${skip}): no excerpt made: skipped` : skipText(skip, why[skip]);
+        note(`${run.label}: ${skipLine}`);
+        runs.push({ label: run.label, variant: run.variant, base: run.base, size: run.size, audio: run.audio || null, excerpt: run.audio || null, params: run.params, skipped: skip, skipLine, metrics: {}, values: {}, stills: [], errors: [] });
         continue;
       }
       if (!browser) browser = await chromium.launch({ args: x ? [...flags, ...audioFlags(x)] : flags, env });

@@ -17,9 +17,9 @@ export const AUDIO_DIR_DEFAULT = '/home/puggie/pi-durable-worker/data/qa-audio/t
 /** the ids an experiment may name: every qa/corpus.json row */
 export const TRACKS = loadCorpus().map(r => r.id);
 /** why a named track is not played */
-export const WHY = Object.freeze({ notInMap: 'not in corpus-map.json', noFile: 'has no file in the tracks folder' });
+export const WHY = Object.freeze({ notInMap: 'not in corpus-map.json', noFile: 'has no file in the tracks folder', unknown: 'is missing' });
 /** the one line a skipped track gets, in the run's notes and its check.md rows */
-export const skipText = (id, why = WHY.noFile) => `track ${id} ${why}: skipped`;
+export const skipText = (id, why = WHY.unknown) => `track ${id} ${why}: skipped`;
 export const EXTS = ['.flac', '.wav', '.m4a', '.mp3'];   // the order a name is looked up in
 export const TYPES = { '.flac': 'audio/flac', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.mp3': 'audio/mpeg' };
 const LOSSY = new Set(['.m4a', '.mp3']);
@@ -63,9 +63,8 @@ export function audioDir(explicit) {
 
 /** the map's stem for a corpus id, or null: a missing or broken map, no key, or a stem that is not a bare file name */
 function stemOf(id, dir) {
-  let tracks = {};
-  try { tracks = loadMap(dir).tracks; } catch { return null; }
-  const s = Object.hasOwn(tracks, id) ? tracks[id] : null;
+  let s = null;
+  try { const tracks = loadMap(dir).tracks; s = Object.hasOwn(tracks, id) ? tracks[id] : null; } catch { return null; }
   return typeof s === 'string' && s && s === path.basename(s) && !s.startsWith('.') ? s : null;
 }
 
