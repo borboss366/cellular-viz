@@ -17,6 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseLog } from './conduct-score.mjs';
 import { BAR1, MARK_NAME, beatTimes, fittedBeatMs } from './marks.mjs';
+import { idOfStem as invertMap, loadMap } from './corpus.mjs';
 
 // Shift+S on the conductor page (A7b): a `barOk` mark = "the bar lamp showed on the 1". It belongs to the track's grid
 // (barOk on the box's sidecar), not to corpus.json, so it is only reported here.
@@ -111,10 +112,12 @@ async function main(argv) {
   if (opt('--dir')) {
     const dir = path.resolve(opt('--dir'));
     try {
-      const map = JSON.parse(fs.readFileSync(path.join(path.dirname(dir), 'corpus-map.json'), 'utf8')).tracks || {};
-      idOfStem = Object.fromEntries(Object.entries(map).map(([id, stem]) => [stem, id]));
-      gridOf = id => { try { return map[id] ? JSON.parse(fs.readFileSync(path.join(dir, `${map[id]}.beatgrid.json`), 'utf8')) : null; } catch { return null; } };
-    } catch { console.log('marks-apply: no corpus-map.json beside the tracks folder; ids come from the log only'); }
+      const m = loadMap(dir);   // the same checks as every other reader: version 1, tracks an object
+      if (m.missing) throw new Error('no corpus-map.json beside the tracks folder');
+      const map = m.tracks;
+      idOfStem = invertMap(map);
+      gridOf = id => { try { return typeof map[id] === 'string' ? JSON.parse(fs.readFileSync(path.join(dir, `${map[id]}.beatgrid.json`), 'utf8')) : null; } catch { return null; } };
+    } catch (e) { console.log(`marks-apply: ${e.message}; ids come from the log only`); }
   }
   const got = marksFromLog(records, { idOfStem });
   const marks = refit(got.marks, gridOf);

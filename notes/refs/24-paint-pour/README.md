@@ -1,6 +1,6 @@
 # 24 Paint Pour: reference frames
 
-The user's three phone screenshots of Tame Impala's "The Less I Know The Better" video (dir. CANADA), the look source for 24 Paint Pour (#87). The video picture is rotated 90° inside portrait screenshots, with black letterbox bars and the vevo bug on the left. The picture area is rows 311–1257 of 1568 in frames 1 and 3, and rows 317–1181 in frame 2.
+The user's three phone screenshots of a band's music video, the look source for 24 Paint Pour (#87). The video picture is rotated 90° inside portrait screenshots, with black letterbox bars and the vevo bug on the left. The picture area is rows 311–1257 of 1568 in frames 1 and 3, and rows 317–1181 in frame 2.
 
 | file | what it shows | spec points it backs (#87) |
 |---|---|---|

@@ -677,7 +677,7 @@ async function main(argv) {
   let dir = opt('--grids');
   if (!dir) { const A = await import('./runner/audio.mjs'); dir = A.audioDir(); }
   const records = parseLog(fs.readFileSync(file, 'utf8')), S = readSession(records);
-  const rows = new Map(C.loadCorpus().map(r => [r.id, r])), map = C.loadMap(dir), byStem = new Map(Object.entries(map.tracks).map(([id, stem]) => [stem, id]));
+  const rows = new Map(C.loadCorpus().map(r => [r.id, r])), map = C.loadMap(dir), byStem = new Map(Object.entries(C.idOfStem(map.tracks, new Set(rows.keys()))));
   const info = {};
   for (const tr of S.tracks.values()) {
     const stem = tr.file ? path.basename(String(tr.file)).replace(/\.[^.]+$/, '') : null, id = stem ? byStem.get(stem) || null : null;

@@ -1,17 +1,25 @@
 // The real music tracks for the clock's truth (b) (#95): copyrighted, so they live only in a private folder on the
 // QA box (QA_AUDIO_DIR) and never in git, a run folder, a report or anything served beyond 127.0.0.1.
-// Reports keep a track's file name and sha256, never the audio.
+// Reports keep a track's corpus id and sha256, never its file name or the audio.
 //
-// Fixed names, each as .flac, .wav, .m4a or .mp3 (lossless preferred; lossy ones arrive as they are, never re-encoded):
-//   darude-sandstorm · prodigy-voodoo-people · massive-attack-teardrop · james-brown
+// An experiment names a track by its corpus id (qa/corpus.json); the box's corpus-map.json beside the tracks folder
+// (qa/corpus.mjs loadMap) gives the file stem, and the file is <stem> with .flac, .wav, .m4a or .mp3 (lossless
+// preferred; lossy ones arrive as they are, never re-encoded). An id the map lacks, or whose file is not there, is
+// skipped by name (skipText), never a fail and never silent.
 // For a lossy file the encoder delay is read from the file (MP3 LAME tag; M4A iTunSMPB or the edit list), because a
 // decoder offset of ~25–50 ms matters against the 40 ms gates.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { loadCorpus, loadMap } from '../corpus.mjs';
 
 export const AUDIO_DIR_DEFAULT = '/home/puggie/pi-durable-worker/data/qa-audio/tracks';
-export const TRACKS = ['darude-sandstorm', 'prodigy-voodoo-people', 'massive-attack-teardrop', 'james-brown'];
+/** the ids an experiment may name: every qa/corpus.json row */
+export const TRACKS = loadCorpus().map(r => r.id);
+/** why a named track is not played */
+export const WHY = Object.freeze({ notInMap: 'not in corpus-map.json', noFile: 'has no file in the tracks folder', unknown: 'is missing' });
+/** the one line a skipped track gets, in the run's notes and its check.md rows */
+export const skipText = (id, why = WHY.unknown) => `track ${id} ${why}: skipped`;
 export const EXTS = ['.flac', '.wav', '.m4a', '.mp3'];   // the order a name is looked up in
 export const TYPES = { '.flac': 'audio/flac', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.mp3': 'audio/mpeg' };
 const LOSSY = new Set(['.m4a', '.mp3']);
@@ -53,16 +61,54 @@ export function audioDir(explicit) {
   return path.resolve(explicit || (e !== undefined && e !== '' ? e : AUDIO_DIR_DEFAULT));
 }
 
-/** a fixed track name (with or without one of EXTS) → its file in dir, or null. Anything else (paths, other names) → null. */
-export function findTrack(name, dir) {
+/** the map's stem for a corpus id, or null: a missing or broken map, no key, or a stem that is not a bare file name */
+function stemOf(id, dir) {
+  let s = null;
+  try { const tracks = loadMap(dir).tracks; s = Object.hasOwn(tracks, id) ? tracks[id] : null; } catch { return null; }
+  return typeof s === 'string' && s && s === path.basename(s) && !s.startsWith('.') ? s : null;
+}
+
+/**
+ * a corpus id (with or without one of EXTS) → { name: id, stem, ext, path } in dir, or { name: id, why } when the map
+ * lacks it or its file is not there; null for anything that is not a corpus id (paths, other names).
+ */
+export function locateTrack(name, dir) {
   if (typeof name !== 'string') return null;
   const ext = EXTS.find(x => name.endsWith(x)), base = ext ? name.slice(0, -ext.length) : name;
   if (!TRACKS.includes(base)) return null;
+  const stem = stemOf(base, dir);
+  if (!stem) return { name: base, why: WHY.notInMap };
   for (const x of ext ? [ext] : EXTS) {
-    const p = path.join(dir, base + x);
-    try { if (fs.statSync(p).isFile()) return { name: base, file: base + x, ext: x, path: p }; } catch {}
+    const p = path.join(dir, stem + x);
+    try { if (fs.statSync(p).isFile()) return { name: base, stem, ext: x, path: p }; } catch {}
   }
-  return null;
+  return { name: base, why: WHY.noFile };
+}
+
+/**
+ * qa/beatgrid.mjs ensureGrids' results → the run's notes, by corpus id (a stem is a file name, R9). idOf: stem → id
+ * (qa/corpus.mjs idOfStem). A failed grid gets one fixed line (GRID_FAILED), never its error text: an error can quote
+ * a path or a stem in any form, so none of it reaches check.md or results.json. Grids of files no corpus id maps to
+ * are only counted.
+ */
+export const GRID_FAILED = "conversion failed (details in the box's run log)";
+export function gridNotes(results, idOf) {
+  const out = [];
+  let other = 0;
+  for (const g of results) {
+    const id = Object.hasOwn(idOf, g.name) ? idOf[g.name] : null;
+    if (!id) { other++; continue; }
+    out.push(g.error ? `grid ${id}: ${GRID_FAILED}`
+      : `grid ${id}: ${g.beats} beats from Beat This!${g.orphaned ? `, ${g.orphaned} orphaned edits` : ''}`);
+  }
+  if (other) out.push(`grids: ${other} for files no corpus id maps to in corpus-map.json`);
+  return out;
+}
+
+/** a corpus id's file in dir ({ name, stem, ext, path }), or null */
+export function findTrack(name, dir) {
+  const t = locateTrack(name, dir);
+  return t && t.path ? t : null;
 }
 
 /** sha256 of a file, streamed */
@@ -123,19 +169,23 @@ function headTail(p, n = 1 << 20) {   // the first and last n bytes (an M4A's mo
   } finally { fs.closeSync(fd); }
 }
 
-/** one track's report entry: {name, file, sha256, bytes, format, lossy, sampleRate, encoderDelay} or {name, missing: true} */
+/**
+ * one track's report entry by corpus id: {name, sha256, bytes, format, lossy, sampleRate, encoderDelay} (no file name),
+ * or {name, missing: true, why}
+ */
 export async function trackInfo(name, dir) {
-  const t = findTrack(name, dir);
-  if (!t) return { name, missing: true };
+  const t = locateTrack(name, dir);
+  if (!t || !t.path) return { name, missing: true, why: t ? t.why : WHY.notInMap };
   const buf = headTail(t.path), lossy = LOSSY.has(t.ext);
-  return { name, file: t.file, sha256: await sha256(t.path), bytes: fs.statSync(t.path).size, format: t.ext.slice(1), lossy,
+  return { name, sha256: await sha256(t.path), bytes: fs.statSync(t.path).size, format: t.ext.slice(1), lossy,
     sampleRate: sampleRate(buf, t.ext), encoderDelay: lossy ? (t.ext === '.mp3' ? lameDelay(buf) : m4aDelay(buf)) : null };
 }
 
-/** which tracks are present (names only, no hashing): {present: [..], missing: [..]} */
+/** which corpus ids have a file (no hashing): {present: [..], missing: [..], why: {id: WHY}} */
 export function scanTracks(dir) {
-  const present = TRACKS.filter(n => findTrack(n, dir));
-  return { dir, present, missing: TRACKS.filter(n => !present.includes(n)) };
+  const present = [], missing = [], why = {};
+  for (const id of TRACKS) { const t = locateTrack(id, dir); if (t.path) present.push(id); else { missing.push(id); why[id] = t.why; } }
+  return { dir, present, missing, why };
 }
 
 /** the tracks an experiment uses: params.track in the experiment or a variant, and gates[].track */
@@ -153,12 +203,12 @@ export function tracksUsed(exp) {
 
 /** a one-line summary for logs and reports: names and short hashes, never the audio */
 export function describe(infos) {
-  return infos.map(i => i.missing ? `${i.name}: missing` : `${i.file} sha256 ${i.sha256.slice(0, 12)}${i.sampleRate ? ` ${i.sampleRate} Hz` : ''}`
+  return infos.map(i => i.missing ? skipText(i.name, i.why) : `${i.name} ${i.format} sha256 ${i.sha256.slice(0, 12)}${i.sampleRate ? ` ${i.sampleRate} Hz` : ''}`
     + (i.lossy ? ` · encoder delay ${i.encoderDelay ? `${i.encoderDelay.delay} samples (${i.encoderDelay.from})` : 'unknown'}` : '')).join(' · ');
 }
 
 /**
- * HTTP handler for /qa-audio/<name>[.<ext>]: only the fixed names, only from dir, with Range support (an <audio>
+ * HTTP handler for /qa-audio/<corpus id>[.<ext>]: only corpus ids the map names, only from dir, with Range support (an <audio>
  * element seeks with it). Returns false when the URL isn't under /qa-audio/, so the caller serves it as usual.
  * The caller's server must listen on 127.0.0.1 only.
  */
@@ -173,10 +223,10 @@ export function serveAudio(req, res, dir) {
     if (!RENDER_FILE_RE.test(f) || !fs.existsSync(p)) { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('render missing'); return true; }
     return sendFile(req, res, p, f.endsWith('.json') ? 'application/json' : 'audio/wav');
   }
-  // the track's rehearsal grid (#173): /qa-audio/<track>[.<ext>].beatgrid.json → <dir>/<track>.beatgrid.json, made
+  // the track's rehearsal grid (#173): /qa-audio/<id>[.<ext>].beatgrid.json → <dir>/<stem>.beatgrid.json, made
   // by qa/beatgrid.mjs from Beat This!'s .ref.beats. Beat times only, no audio.
   if (rest.endsWith('.beatgrid.json')) {
-    const g = findTrack(rest.slice(0, -'.beatgrid.json'.length), dir), p = g && path.join(dir, g.name + '.beatgrid.json');
+    const g = findTrack(rest.slice(0, -'.beatgrid.json'.length), dir), p = g && path.join(dir, g.stem + '.beatgrid.json');
     if (!p || !fs.existsSync(p)) { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('grid missing'); return true; }
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
     if (req.method === 'HEAD') { res.end(); return true; }

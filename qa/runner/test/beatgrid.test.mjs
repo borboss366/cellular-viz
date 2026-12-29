@@ -116,9 +116,9 @@ test('edits: move, setOne and nudge replay on top; x2 is kept unapplied; an edit
 test('re-conversion keeps the sidecar\'s edits; ensureGrids converts only missing or older sidecars', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'beatgrid-'));
   try {
-    const ref = path.join(dir, 'darude-sandstorm.ref.beats'), out = path.join(dir, 'darude-sandstorm.beatgrid.json');
+    const ref = path.join(dir, 'tr-01.ref.beats'), out = path.join(dir, 'tr-01.beatgrid.json');
     fs.writeFileSync(ref, tsv(steady(136.4, 30)));
-    assert.deepEqual(ensureGrids(dir).map(r => r.name), ['darude-sandstorm']);
+    assert.deepEqual(ensureGrids(dir).map(r => r.name), ['tr-01']);
     assert.deepEqual(ensureGrids(dir), [], 'up to date: nothing converted');
     const side = JSON.parse(fs.readFileSync(out, 'utf8'));
     side.edits.push({ kind: 'setOne', atMs: side.beats[5].ms, by: 'user' });
@@ -129,7 +129,7 @@ test('re-conversion keeps the sidecar\'s edits; ensureGrids converts only missin
     assert.equal(again.edits.length, 1, 'the user edit survived the re-conversion');
     assert.equal(again.beats[5].pos, 1, 'and was replayed');
     assert.equal(again.source.from, 'beat-this');
-    assert.deepEqual(fs.readdirSync(dir).sort(), ['darude-sandstorm.beatgrid.json', 'darude-sandstorm.ref.beats'], 'no temp files left');
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['tr-01.beatgrid.json', 'tr-01.ref.beats'], 'no temp files left');
     assert.equal(convertFile(ref).beats.length, again.beats.length);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

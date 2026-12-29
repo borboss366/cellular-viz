@@ -93,7 +93,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { sourceTracks, audioDir } from './runner/audio.mjs';
-import { loadMap } from './corpus.mjs';
+import { loadMap, idOfStem } from './corpus.mjs';
 import { checkRecord } from './conduct-score.mjs';
 import * as AU from './audition.mjs';
 import { wavHeader } from './conduct-rec.mjs';
@@ -127,7 +127,7 @@ export function listTracks(dir) {
   if (!dir) return [];  // guest mode: no tracks folder
   let map = { tracks: {} };
   try { map = loadMap(dir); } catch { /* a broken map: no ids */ }
-  const idOf = Object.fromEntries(Object.entries(map.tracks || {}).map(([id, stem]) => [stem, id]));
+  const idOf = idOfStem(map.tracks);
   const out = sourceTracks(dir).map(t => ({ stem: t.stem, path: path.join(dir, t.file), id: idOf[t.stem] || null, kind: 'track', gridPath: path.join(dir, `${t.stem}.beatgrid.json`) }));
   const rd = path.join(dir, 'renders');
   let mixes = [];

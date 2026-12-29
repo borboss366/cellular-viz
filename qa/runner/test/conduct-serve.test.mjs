@@ -23,7 +23,7 @@ function fixture() {
   fs.writeFileSync(path.join(tracks, 'notes.txt'), 'x');
   fs.writeFileSync(path.join(tracks, 'renders', 'mix-a-b-a.wav'), Buffer.alloc(32, 1));
   fs.writeFileSync(path.join(tracks, 'renders', 'mix-a-b-a.beatgrid.json'), JSON.stringify({ version: 2, beats: [], derived: true }));
-  fs.writeFileSync(path.join(root, 'corpus-map.json'), JSON.stringify({ version: 1, tracks: { 'track-a': 'artist-a' } }));
+  fs.writeFileSync(path.join(root, 'corpus-map.json'), JSON.stringify({ version: 1, tracks: { 'tr-01': 'artist-a', 'old-a': 'artist-a' } }));   // an old id kept beside its new one (#721): the corpus id wins
   return { root, tracks, sessions: path.join(root, 'sessions') };
 }
 async function withServer(fx, fn) {
@@ -38,7 +38,7 @@ test('conduct-log: schema v1 records with ctx from the audio clock, a session he
   const sent = [];
   let fail = true;
   const log = new L.ConductLog({ id: 'conductor-20261109-160000', now: () => t, post: async body => { if (fail) throw new Error('offline'); sent.push(body); } });
-  log.add('track', { idx: 0, event: 'play', id: 'track-a', posMs: 0 });
+  log.add('track', { idx: 0, event: 'play', id: 'tr-01', posMs: 0 });
   t = 2.5;
   log.add('beat', { src: 'clock', beatInBar: 1, ctx: 2.75 });
   assert.equal(log.all[0].type, 'session');
@@ -59,7 +59,7 @@ test('conduct-serve /api/tracks: sources then built mixes, corpus ids from the m
   await withServer(fx, async base => {
     const list = await (await fetch(`${base}/api/tracks`)).json();
     assert.deepEqual(list.map(t => [t.idx, t.label, t.id, t.kind, t.grid]),
-      [[0, 'artist-a', 'track-a', 'track', true], [1, 'artist-b', null, 'track', false], [2, 'mix-a-b-a', 'mix-a-b-a', 'mix', true]]);
+      [[0, 'artist-a', 'tr-01', 'track', true], [1, 'artist-b', null, 'track', false], [2, 'mix-a-b-a', 'mix-a-b-a', 'mix', true]]);
     assert.ok(!JSON.stringify(list).includes(fx.root), 'no folder in the list');
   });
 });
@@ -128,7 +128,7 @@ test('conduct-serve /log: schema v1 lines appended and read back; a bad line is 
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
     } });
     log.add('latency', { outputLatency: 0.02, baseLatency: 0.005, clockLatency: 0.025, visualOffsetMs: 0, analysisDelayMs: 12, sampleRate: 48000 });
-    log.add('track', { idx: 0, event: 'play', id: 'track-a', posMs: 0 });
+    log.add('track', { idx: 0, event: 'play', id: 'tr-01', posMs: 0 });
     t = 5; log.add('pair', { idx: 0, posMs: 5000 });
     log.add('sample', { clock: { bpm: 120, conf: 0.9, state: 'locked' }, shadow: { bpm: 120, conf: 0.9, state: 'locked' } });
     log.add('fix', { id: 1, kind: 'flip', origin: 'key' });

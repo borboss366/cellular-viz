@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PROBES, readExpr } from './probes.mjs';
-import { TRACKS } from './audio.mjs';
+import { TRACKS, WHY, skipText } from './audio.mjs';
 export { readExpr };
 
 export const VERSION = 1;
@@ -153,7 +153,7 @@ export function validate(raw) {
     if (!isObj(g)) return errs.push(`${w}: must be an object like {"metric": "fps.p05", "min": 60}`);
     for (const k of Object.keys(g)) if (!['metric', 'min', 'max', 'equals', 'variant', 'resolution', 'name', 'track', 'report'].includes(k)) errs.push(`${w}: unknown field "${k}"`);
     if (g.report !== undefined && typeof g.report !== 'boolean') errs.push(`${w}.report: true (a report-only row, never a fail) or false`);
-    if (g.track !== undefined && !TRACKS.includes(g.track)) errs.push(`${w}.track: one of ${TRACKS.join(', ')} (a real track in QA_AUDIO_DIR; the gate is skipped when it is missing)`);
+    if (g.track !== undefined && !TRACKS.includes(g.track)) errs.push(`${w}.track: a qa/corpus.json id (its file comes from the box's corpus-map.json; the gate is skipped when it is missing)`);
     const m = g.metric;
     const known = typeof m === 'string' && (METRICS[m] || (m.startsWith('value.') && isObj(values) && m.slice(6) in values));
     if (!known) errs.push(`${w}: metric "${m}" is not measured (${Object.keys(METRICS).join(', ')}, or value.<name> from values)`);
@@ -233,7 +233,7 @@ export function validate(raw) {
         if (x.track !== null) errs.push(`${w}: synth or track, not both`);
         if (!isNum(x.bpm, 60, 180)) errs.push(`${w}.bpm: 60–180 for synth`);
         if (x.step !== null) errs.push(`${w}.step: only on a track excerpt`);
-      } else if (!TRACKS.includes(x.track)) errs.push(`${w}.track: one of ${TRACKS.join(', ')} (in QA_AUDIO_DIR; the runs are skipped when it is missing)`);
+      } else if (!TRACKS.includes(x.track)) errs.push(`${w}.track: a qa/corpus.json id (its file comes from the box's corpus-map.json; the runs are skipped when it is missing)`);
       if (!Number.isInteger(x.from) || x.from < 0 || x.from > 3600) errs.push(`${w}.from: whole seconds into the track, 0–3600`);
       if (!Number.isInteger(x.len) || x.len < 2 || x.len > 120) errs.push(`${w}.len: whole seconds of excerpt, 2–120`);
       if (typeof x.noloop !== 'boolean') errs.push(`${w}.noloop: true or false`);
@@ -375,14 +375,16 @@ export function readSets(dir) {
 export function metricOf(run, m) { return m.startsWith('value.') ? run.values?.[m.slice(6)] : run.metrics?.[m]; }
 
 /**
- * gates against measured runs: [{name, ok, value}] (value: the worst run). missing: track names absent from
- * QA_AUDIO_DIR. A gate with a missing track, or whose runs were all skipped for one, is {ok: null, skipped: true}:
- * a report-only row, never a fail.
+ * gates against measured runs: [{name, ok, value}] (value: the worst run). missing: corpus ids with no file (why: id →
+ * the reason, audio.mjs WHY: not in corpus-map.json, or no file). A gate with a missing track, or whose runs were all
+ * skipped for one, is {ok: null, skipped: true} with skipText as its value (a skipped run's own skipLine first, e.g. an
+ * excerpt that could not be made): a report-only row, never a fail.
  * sets: the set files (readSets) for knob ends: a light or frame-cost gate (KNOB_END_METRIC) gates only the runs at the
  * middle setting; its knob-end runs are reported ("would fail" / "would pass"), and a gate with only knob-end runs is
  * a report-only row marked KNOB_END.
  */
-export function evalGates(exp, runs, { missing = [], sets = [] } = {}) {
+export function evalGates(exp, runs, { missing = [], why = {}, sets = [] } = {}) {
+  const skipped = id => skipText(id, why[id] || WHY.unknown);
   const ends = knobEnds(exp, sets);
   return exp.gates.map(g => {
     const vs = g.variant === undefined ? null : list(g.variant), rs = g.resolution === undefined ? null : list(g.resolution).map(r => size(r).name);
@@ -390,9 +392,9 @@ export function evalGates(exp, runs, { missing = [], sets = [] } = {}) {
     const mine = matched.filter(r => !r.skipped);
     const bar = [g.min !== undefined && `≥ ${g.min}`, g.max !== undefined && `≤ ${g.max}`, g.equals !== undefined && `= ${g.equals}`].filter(Boolean).join(' ');
     const name = g.name || `${g.metric} ${bar}${vs ? ` (${vs.join(', ')})` : ''}${rs ? ` @${rs.join(', ')}` : ''}`;
-    if (g.track && missing.includes(g.track)) return { name, ok: null, skipped: true, value: `skipped: track missing (${g.track})` };
-    if (exp.audio && (exp.audios || []).length <= 1 && missing.includes(exp.audio.track) && g.metric.startsWith('audio.')) return { name, ok: null, skipped: true, value: `skipped: track missing (${exp.audio.track})` };
-    if (!mine.length && matched.length) return { name, ok: null, skipped: true, value: `skipped: track missing (${[...new Set(matched.map(r => r.skipped))].join(', ')})` };
+    if (g.track && missing.includes(g.track)) return { name, ok: null, skipped: true, value: skipped(g.track) };
+    if (exp.audio && (exp.audios || []).length <= 1 && missing.includes(exp.audio.track) && g.metric.startsWith('audio.')) return { name, ok: null, skipped: true, value: skipped(exp.audio.track) };
+    if (!mine.length && matched.length) return { name, ok: null, skipped: true, value: [...new Set(matched.map(r => r.skipLine || skipped(r.skipped)))].join('; ') };
     if (!mine.length) return { name, ok: false, value: 'no run matches this gate' };
     const fails = [], seen = [];
     for (const r of mine) {

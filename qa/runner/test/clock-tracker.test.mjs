@@ -237,7 +237,7 @@ test('R5 tap escape: a correct tap gives no override for 32 bars', () => {
 
 // ---------------------------------------------------------------- 3c: the steering lane on an off-beat bass
 // The reviewer's risk (#173, 2 Nov): R picks the lane, not the phase in it. A trance off-beat bass in the low band
-// (here a kick-like 45–60 Hz hit at 0.9 of the kick, Sandstorm's low band is ~1.08 kick/bass) plus loud open hats on
+// (here a kick-like 45–60 Hz hit at 0.9 of the kick, tr-01's low band is ~1.08 kick/bass) plus loud open hats on
 // the off-beat and soft closed hats on the beat. Reported: which lane wins, R per lane, and where the lock sits
 // against the kicks (bias 0 = on the kick, ±0.5 = on the off-beat). Gated only on what the selector promises: it
 // locks, beats never rewind, and the side moves at most once while locked (timing is broadband; the low lane picks the side).
@@ -271,10 +271,10 @@ test('lane: snapshot().lane carries the lane, R per lane, switches and the state
   assert.equal('offbeat' in o.tr.snapshot(), false, 'the off-beat rules are gone');
 });
 
-// ---------------------------------------------------------------- #188 6766497000: Sandstorm fixes (a) and (c)
+// ---------------------------------------------------------------- #188 6766497000: tr-01 fixes (a) and (c)
 // (a) the 4:3 lock: estimate() also scores the chosen lag's non-octave relatives (4/3, 3/2, 2/3, 3/4) by ACF x prior x
 // onset concentration. (c) the octave hold releases on evidence: the estimate as heard is >= 0.75 octave away and the
-// onsets back its octave for > 2 s. The real-audio halves (Sandstorm, Gasolina) are in tracker-corpus.test.mjs.
+// onsets back its octave for > 2 s. The real-audio halves (tr-01, tr-17) are in tracker-corpus.test.mjs.
 function clickTrack(bpm, seconds, { offbeatVel = null, beatVel = 1, seed = 1360 } = {}) {
   const P = 60 / bpm, beats = [], hits = [];
   for (let t = 0.5; t < seconds - 0.6; t += P) beats.push(t);

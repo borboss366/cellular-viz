@@ -2,7 +2,7 @@
 // Spec: VIZ research, #87 (body; comments 6478248242, 6478277852, 6479691254). Maths: 24-marble.mjs (float64, also
 // run by node).
 //
-// Tame Impala-style poured acrylic (CANADA's "The Less I Know The Better"): exact closed-form marbling. The ops list
+// Poured acrylic after a band's music video (the look source, notes/refs/24-paint-pour): exact closed-form marbling. The ops list
 // (drops, tine combs, vortices, circular tines; ≤ opsMax live) is traced backwards per pixel in one fragment pass:
 // the newest drop that holds the traced point gives the colour, else the point moves by each op's inverse, down to
 // the baked base layer. On top, in the same pass: coloured veins along every boundary and a thick-paint look (a

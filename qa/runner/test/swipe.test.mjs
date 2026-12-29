@@ -19,7 +19,7 @@ test('default swipe: the first variant, new vs base, 30 s; and the file stays va
 
 test('swipe-only file: no runs, gates, checks or audio; the file\'s own swipe wins; it validates', () => {
   const raw = { version: 1, id: '16-hodge-kaleidoscope', kind: 'audio', warmup: 2, seconds: 16,
-    audio: { track: 'darude-sandstorm', from: 30, len: 14 }, shared: { variants: ['x'] }, checks: ['check-16'],
+    audio: { track: 'tr-01', from: 30, len: 14 }, shared: { variants: ['x'] }, checks: ['check-16'],
     values: { a: '__qa.x' }, gates: [{ metric: 'value.a', min: 1 }], debug: {} };
   const s = swipeOnlyRaw(raw);
   assert.equal(s.seconds, 0); assert.deepEqual(s.gates, []); assert.deepEqual(s.checks, []); assert.equal(s.kind, 'both');

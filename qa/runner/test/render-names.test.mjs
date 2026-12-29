@@ -16,7 +16,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 
 // source tracks: the 4 truth tracks and the corpus uploads (artist-title.flac)
 const SOURCES = [
-  'darude-sandstorm.flac', 'prodigy-voodoo-people.flac', 'massive-attack-teardrop.flac', 'james-brown.flac',
+  'tr-01.flac', 'tr-12.flac', 'tr-13.flac', 'tr-10.flac',
 ];
 // shapes of artist-title names the corpus uploads use: digits, dots, feat., remix brackets, upper-case extension
 const SOURCE_SHAPES = [
@@ -32,15 +32,15 @@ const SOURCE_SHAPES = [
 // renders the runner and scripts made: excerpts (audiocheck v1/v2), truth clips (.t1, with .x<step>), synth truth,
 // metronome/playlist renders, and the sidecars next to them
 const RENDERS = [
-  'darude-sandstorm.30-14.wav', 'darude-sandstorm.30-14.v2.wav', 'prodigy-voodoo-people.45-20.v2.wav',
-  'darude-sandstorm.30-14.t1.wav', 'darude-sandstorm.30-14.x1.067.t1.wav', 'massive-attack-teardrop.60-30.t1.wav',
-  'metronome-120-30.t1.wav', 'metronome-128-60.wav', 'playlist-120-128.wav', 'james-brown.12.5-20.wav',
-  'darude-sandstorm.x1.067.wav',
+  'tr-01.30-14.wav', 'tr-01.30-14.v2.wav', 'tr-12.45-20.v2.wav',
+  'tr-01.30-14.t1.wav', 'tr-01.30-14.x1.067.t1.wav', 'tr-13.60-30.t1.wav',
+  'metronome-120-30.t1.wav', 'metronome-128-60.wav', 'playlist-120-128.wav', 'tr-10.12.5-20.wav',
+  'tr-01.x1.067.wav',
 ];
 // not audio at all: sidecars, grids, hidden and partial files
 const OTHER = [
-  'darude-sandstorm.ref.beats', 'darude-sandstorm.ref.json', 'darude-sandstorm.beatgrid.json',
-  'darude-sandstorm.30-14.t1.json', '.hidden.flac', 'upload.flac.part', 'notes.txt', '.flac',
+  'tr-01.ref.beats', 'tr-01.ref.json', 'tr-01.beatgrid.json',
+  'tr-01.30-14.t1.json', '.hidden.flac', 'upload.flac.part', 'notes.txt', '.flac',
 ];
 
 test('isRender: every render name is a render, no source name is', () => {
@@ -60,7 +60,7 @@ function folder() {
   fs.mkdirSync(path.join(dir, 'renders'));
   fs.writeFileSync(path.join(dir, 'renders', 'metronome-128-60.wav'), '');
   fs.writeFileSync(path.join(dir, 'renders', 'someone-else.flac'), '');   // subfolders are not read
-  fs.writeFileSync(path.join(dir, 'james-brown.mp3'), '');                 // one stem, two files: the .flac wins
+  fs.writeFileSync(path.join(dir, 'tr-10.mp3'), '');                 // one stem, two files: the .flac wins
   return dir;
 }
 const stemOf = f => f.slice(0, -path.extname(f).length);
@@ -72,7 +72,7 @@ test('sourceTracks: exactly the source files, one per stem, sorted, top level on
     const got = A.sourceTracks(dir).map(t => [t.stem, t.file]);
     assert.deepEqual(got, EXPECTED);
     assert.equal(got.length, SOURCES.length + SOURCE_SHAPES.length);
-    assert.equal(A.sourceTracks(dir).find(t => t.stem === 'james-brown').ext, '.flac');
+    assert.equal(A.sourceTracks(dir).find(t => t.stem === 'tr-10').ext, '.flac');
     assert.deepEqual(A.sourceTracks(path.join(dir, 'missing')), []);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

@@ -28,8 +28,8 @@ function rampMs(b0, b1, t0, t1, lenS) {
 }
 const grid = ms => ({ beats: ms.map(m => ({ ms: m })) });
 const near = (a, b, rel) => Math.abs(a - b) / Math.abs(b) <= rel;
-const RECIPE_A = { name: 'mix-a-b-a', mode: 'A', fadeBars: 16, out: { id: 'one-more-time', from: 60, to: 150, bar1At: null }, in: { id: 'opus', from: 300, to: 390, bar1At: null } };
-const RECIPE_B = { name: 'mix-a-b-b', mode: 'B', fadeS: 8, out: { id: 'one-more-time', from: 60, to: 150 }, in: { id: 'opus', from: 300, to: 390 } };
+const RECIPE_A = { name: 'mix-a-b-a', mode: 'A', fadeBars: 16, out: { id: 'tr-07', from: 60, to: 150, bar1At: null }, in: { id: 'tr-04', from: 300, to: 390, bar1At: null } };
+const RECIPE_B = { name: 'mix-a-b-b', mode: 'B', fadeS: 8, out: { id: 'tr-07', from: 60, to: 150 }, in: { id: 'tr-04', from: 300, to: 390 } };
 const OUT = grid(beatsMs(123, 200)), IN = grid(beatsMs(126, 450));
 
 test('windowFit: a fitted line, never a median (A1′); extra off-beats dropped (R15); a drifting window fits piecewise', () => {
@@ -85,12 +85,12 @@ test('R16/R17: excessRms = √(rms² − frameMs²/12), reported; refusals: < 64
   assert.equal(M.excessRms(5, 20), 0, 'under the frame floor: none');
   assert.ok(Math.abs(M.excessRms(5, 0) - 5) < 1e-12, 'unquantised: all of it');
   const drifting = grid(rampMs(126, 130, 300, 390, 450));
-  assert.throws(() => M.planMix(RECIPE_A, OUT, drifting), /refused: .*in opus 300–390 s: drift [\d.]+ % ≥ 0\.3/);
-  assert.throws(() => M.planMix(RECIPE_B, OUT, drifting), /refused: in opus .*drift/, 'R16: drift refused by default');
+  assert.throws(() => M.planMix(RECIPE_A, OUT, drifting), /refused: .*in tr-04 300–390 s: drift [\d.]+ % ≥ 0\.3/);
+  assert.throws(() => M.planMix(RECIPE_B, OUT, drifting), /refused: in tr-04 .*drift/, 'R16: drift refused by default');
   const why = 'a live band, the drift is the test';
   assert.equal(M.planMix({ ...RECIPE_B, in: { ...RECIPE_B.in, allowDrift: true, why } }, OUT, drifting).in.fit.fitMode, 'piecewise', 'allowDrift: piecewise (6728321330)');
   assert.throws(() => M.planMix({ ...RECIPE_A, in: { ...RECIPE_A.in, allowDrift: true, why } }, OUT, drifting), /never allowed on mode A's incoming/);
-  assert.throws(() => M.planMix({ ...RECIPE_A, out: { ...RECIPE_A.out, from: 60, to: 85 } }, OUT, IN), /out one-more-time 60–85 s: inlier beats \d+ < 64/);
+  assert.throws(() => M.planMix({ ...RECIPE_A, out: { ...RECIPE_A.out, from: 60, to: 85 } }, OUT, IN), /out tr-07 60–85 s: inlier beats \d+ < 64/);
   const gapped = grid(beatsMs(126, 450).filter(m => m < 340000 || m > 343000));
   assert.throws(() => M.planMix(RECIPE_B, OUT, gapped), /masked span [\d.]+–[\d.]+ s \([^)]*gap/);
   const extras = grid(beatsMs(126, 450, { every: 5 }));
@@ -120,7 +120,7 @@ test('R16a: allowDrift needs a one-line why (else refused); mix.json reports gri
   assert.deepEqual([p.in.allowDrift, p.in.why, p.out.allowDrift, p.out.why], [true, 'drift on purpose', false, null]);
   const flaggedFile = { ...IN, gridSuspect: true };
   const q = M.planMix(RECIPE_A, OUT, flaggedFile);
-  assert.deepEqual([q.in.gridSuspect, q.in.gridSuspectFile, q.out.gridSuspectFile], [false, true, null], 'the window is clean although the whole file is flagged (Opus\'s build)');
+  assert.deepEqual([q.in.gridSuspect, q.in.gridSuspectFile, q.out.gridSuspectFile], [false, true, null], 'the window is clean although the whole file is flagged (tr-04\'s build)');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mixes-why-'));
   try {
     const f = path.join(dir, 'm.json'), m = M.loadMixes()[1];
@@ -165,9 +165,9 @@ test('renderMix: outgoing untouched before the fade, the resampled incoming clic
 
 test('recipes and names: qa/mixes.json by corpus id, mix- names are renders (never gridded), served from renders/ only', () => {
   const mixes = M.loadMixes();
-  assert.deepEqual(mixes.map(m => [m.name, m.mode, m.slot]), [['mix-one-more-time-opus-a', 'A', 'T13'], ['mix-one-more-time-opus-b', 'B', 'T7']]);
+  assert.deepEqual(mixes.map(m => [m.name, m.mode, m.slot]), [['mix-tr-07-tr-04-a', 'A', 'T13'], ['mix-tr-07-tr-04-b', 'B', 'T7']]);
   assert.deepEqual([mixes[0].fadeBars, mixes[1].fadeS], [16, 8]);
-  for (const n of ['mix-one-more-time-opus-a.wav', 'mix-one-more-time-opus-a.beatgrid.json', 'mix-one-more-time-opus-b.mix.json']) {
+  for (const n of ['mix-tr-07-tr-04-a.wav', 'mix-tr-07-tr-04-a.beatgrid.json', 'mix-tr-07-tr-04-b.mix.json']) {
     assert.equal(isRender(n), true, n);
     assert.equal(isSourceTrack(n), false, n);
     assert.equal(RENDER_FILE_RE.test(n), true, n);
@@ -178,7 +178,7 @@ test('recipes and names: qa/mixes.json by corpus id, mix- names are renders (nev
     const bad = (m, re) => { const f = path.join(dir, 'm.json'); fs.writeFileSync(f, JSON.stringify({ version: 1, mixes: [m] })); assert.throws(() => M.loadMixes(f), re); };
     bad({ ...mixes[0], out: { ...mixes[0].out, id: 'no-such-id' } }, /not a corpus\.json id/);
     bad({ ...mixes[0], fadeBars: 7 }, /even fadeBars/);
-    bad({ ...mixes[0], name: 'one-more-time-opus' }, /must start with "mix-"/);
+    bad({ ...mixes[0], name: 'tr-07-tr-04' }, /must start with "mix-"/);
     bad({ ...mixes[1], fadeS: undefined }, /mode B needs fadeS/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -213,7 +213,7 @@ test('the box: Playwright resolves for qa/mix-make.sh from the runner settings\'
   assert.equal(typeof pw.chromium?.launch, 'function', 'playwright.chromium.launch');
 });
 
-// R17 (#188 6740153327): the first real run refused One More Time 60–150 s on excessRms 8.19 ms > 5 (rms 10.02 ms), the
+// R17 (#188 6740153327): the first real run refused tr-07 60–150 s on excessRms 8.19 ms > 5 (rms 10.02 ms), the
 // Beat This! jitter every clean grid shows. Steadiness is now tested in the tempo domain; excessRms is reported only.
 test('R17: ~8 ms detector jitter is not refused (excessRms reported, excessFloor); refusals: extraFrac, inlierFrac, 25 ms jitter guard', () => {
   let seed = 12345;
@@ -222,7 +222,7 @@ test('R17: ~8 ms detector jitter is not refused (excessRms reported, excessFloor
   const jittered = (bpm, lenS, sMs) => { const out = [], P = 60 / bpm; for (let t = 0.25; t < lenS; t += P) out.push(q20(t + gauss(sMs) / 1000) * 1000); return grid(out); };
   const OUTJ = jittered(123, 200, 8), INJ = jittered(126, 450, 8);
   const f = M.windowFit(OUTJ.beats, 60, 150);
-  assert.ok(f.rmsMs > 8.5 && f.rmsMs < 11.5, `rms like One More Time's 10.0 ms: ${f.rmsMs}`);
+  assert.ok(f.rmsMs > 8.5 && f.rmsMs < 11.5, `rms like tr-07's 10.0 ms: ${f.rmsMs}`);
   assert.ok(f.excessRms > 5, `excessRms over the old 5 ms limit: ${f.excessRms}`);
   assert.equal(f.fitMode, 'linear', `drift ${f.driftPct} % decides, not rms`);
   assert.ok(f.driftPct < 0.05, `halves drift sits far under 0.3 %: ${f.driftPct}`);
@@ -258,7 +258,7 @@ test('R17a: a curved window (equal halves, ~0.55 % 64-beat block spread) refuses
   assert.ok(f.blockDrift64Pct >= 0.3, `64-beat blocks see the bulge: ${f.blockDrift64Pct} %`);
   assert.equal(f.fitMode, 'piecewise');
   assert.match(M.windowRefusals(f).join('; '), /drift [\d.]+ % ≥ 0\.3 \(64-beat blocks\) \(noise [\d.]+ %\)/);
-  assert.throws(() => M.planMix(RECIPE_B, C, IN), /refused: out one-more-time 60–150 s: drift .*64-beat blocks/);
+  assert.throws(() => M.planMix(RECIPE_B, C, IN), /refused: out tr-07 60–150 s: drift .*64-beat blocks/);
   assert.deepEqual(M.windowRefusals(f, { strict: false }), [], 'allowDrift (R16a) is the only way to a piecewise window');
   const short = M.windowFit(C.beats, 60, 110);
   assert.equal(short.blockDrift64Pct, null, `under 128 inliers (${short.n}) the halves test alone decides`);
