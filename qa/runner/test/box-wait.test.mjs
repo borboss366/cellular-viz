@@ -78,7 +78,8 @@ test('parseArgs: the PR and commit, the options, and bad input', () => {
   const o = parseArgs(['702', 'a8feba24', '--limit-min', '90', '--notify', 't10']);
   assert.deepEqual([o.n, o.sha, o.limitMin, o.everyS, o.notify, o.want], ['702', 'a8feba24', 90, 60, 't10', null]);
   for (const [args, re] of [[['702'], /usage/], [['702', 'zz'], /usage/], [['702', 'a8feba24', 'extra'], /usage/],
-    [['702', 'a8feba24', '-notify', 't10'], /unknown option/], [['702', 'a8feba24', '--limit-min', '0'], /limit-min/],
+    [['702', 'a8feba24', '-notify', 't10'], /unknown option/], [['702', 'a8feba24', '--limit-min', '0'], /limit-min/], [['702', 'a8feba24', '--limit-min', '0.5'], /limit-min/],
+    [['702', 'a8feba24', '--notify', ''], /needs a value/], [['702', 'a8feba24', '--notify', '--want'], /needs a value/], [['702', 'a8feba24', '--notify'], /needs a value/],
     [['702', 'a8feba24', '--limit-min', 'Infinity'], /limit-min/], [['702', 'a8feba24', '--every-s', 'Infinity'], /every-s/],
     [['702', 'a8feba24', '--want', ','], /--want takes/], [['702', 'a8feba24', '--want', 'flash'], /--want takes/]]) {
     assert.throws(() => parseArgs(args), re, args.join(' '));

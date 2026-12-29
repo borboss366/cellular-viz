@@ -82,7 +82,7 @@ export function judge({ pr, comments, sha, want, n, owner }) {
 export function parseArgs(argv) {
   const o = { want: null, limitMin: 180, everyS: 60, notify: null, pos: [] };
   for (let i = 0; i < argv.length; i++) {
-    const a = argv[i], v = () => { if (i + 1 >= argv.length) throw new Error(`${a} needs a value`); return argv[++i]; };
+    const a = argv[i], v = () => { const x = argv[i + 1]; if (x === undefined || x === '' || x.startsWith('-')) throw new Error(`${a} needs a value`); i++; return x; };
     if (a === '--want') o.want = v();
     else if (a === '--limit-min') o.limitMin = Number(v());
     else if (a === '--every-s') o.everyS = Number(v());
@@ -92,7 +92,7 @@ export function parseArgs(argv) {
   }
   const [n, sha] = o.pos;
   if (o.pos.length !== 2 || !/^\d+$/.test(n) || !/^[0-9a-f]{7,40}$/.test(sha)) throw new Error('usage: box-wait.mjs <PR> <head commit> [options]');
-  if (!(Number.isFinite(o.limitMin) && o.limitMin > 0 && o.limitMin <= 24 * 60)) throw new Error('--limit-min takes 1 to 1440 minutes');
+  if (!(Number.isFinite(o.limitMin) && o.limitMin >= 1 && o.limitMin <= 24 * 60)) throw new Error('--limit-min takes 1 to 1440 minutes');
   if (!(Number.isFinite(o.everyS) && o.everyS >= 1 && o.everyS <= 3600)) throw new Error('--every-s takes 1 to 3600 seconds');
   if (o.want !== null) {
     const ks = String(o.want).split(',').map(s => s.trim()).filter(Boolean);
