@@ -233,6 +233,25 @@ test('43 fly-through for the rise gate: roomy holes only, never during a texture
   assert.equal(M.HOLE_ROOM, 0.25); assert.equal(Math.round(M.TURN_MAX * 180 / Math.PI), 90); assert.equal(M.SKIN_BEATS, 4);  // the dissolve takes 4 beats (was 2)
 });
 
+// #701: a fly-through asked for on a shape whose holes are all too small to dive through held that shape for good: the
+// sequencer waited for a dive the camera would never start (seed 1, a press at beat 80: 10 morphs in 256 beats, not 29)
+test('43 fly-through press on a shape with no roomy hole: the morphs go on, and the press still flies through (#701)', () => {
+  const run = (pressAt, ctl = {}) => { const s = M.createStepper(); s.reset(1); let F; const shapes = new Set();
+    for (let i = 0; i < 256 * 30; i++) { const b = i / 30; if (pressAt.includes(i / 30)) s.press(3);
+      F = s.step({ t: b / 2, beats: b, controls: { beatGain: 1, camera: 1, ...ctl } }); shapes.add(F.metrics.shape); }
+    return { m: F.metrics, shapes: shapes.size }; };
+  const free = run([]);
+  for (const at of [80, 96, 120]) {
+    const { m, shapes } = run([at]);
+    assert.ok(m.morphs >= free.m.morphs - 2, `press at ${at}: ${m.morphs} morphs in 256 beats (${free.m.morphs} with no press)`);
+    assert.ok(m.dives > free.m.dives || m.dives >= 1, `press at ${at}: it flew through (${m.dives} dives)`);
+    assert.ok(shapes > 8, `press at ${at}: ${shapes} shapes`);
+  }
+  // with the holes knob at 0 no shape has a hole: a press changes nothing and holds nothing
+  const flat = run([80], { holes: 0 });
+  assert.ok(flat.m.morphs >= run([], { holes: 0 }).m.morphs - 1, `holes 0: ${flat.m.morphs} morphs`); assert.equal(flat.m.dives, 0);
+});
+
 // The user, 25 Dec: "the shape suddenly jumps left or right", on a track with dense, syncopated percussion. The clock
 // jumps there (the tracker's or the shared clock's phase fixes of a quarter beat or more); the camera took a jump as play
 // and a backward one as a seek that snapped the look and the morph. The clock below jumps the way those fixes do
