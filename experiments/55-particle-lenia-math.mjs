@@ -19,6 +19,8 @@ export const WARM_STEPS = 240;
 export const SECTION_BARS = 16;
 export const MORPH_BEATS = 8;        // 2-bar smooth parameter walk into the next October figure
 export const SPOKES = 16;            // bar turn: 1 spoke (2*pi / 16) per bar
+export const PIVOT_ITERS = 4;        // strided consensus mean-shift passes so each rosette (and any joined pair) shares one axle
+export const pivotSigmaOf = muK => 1.75 * Math.max(1.5, Number.isFinite(muK) ? muK : 3);
 
 export const BEAT = Object.freeze({
   G_MAX: 3,
@@ -59,10 +61,13 @@ export function rnd(seed, i, salt = 0) {
 }
 
 // Smoothly walk between the four October figures every SECTION_BARS (16 bars), morphing over MORPH_BEATS (2 bars).
+// When fixedFigure pins one of the four figures, figureOffset = 0 holds it steady across sections while X / Z steps from it.
 export function figureAtBeats(beats, bpb = 4, figureOffset = 0, fixedFigure = 'auto') {
   if (fixedFigure && fixedFigure !== 'auto' && Object.prototype.hasOwnProperty.call(FIGURES, fixedFigure)) {
-    const F = FIGURES[fixedFigure];
-    return { ...F, name: fixedFigure, morph: 0 };
+    const baseIdx = FIGURE_NAMES.indexOf(fixedFigure);
+    const idx = ((baseIdx + (figureOffset | 0)) % FIGURE_NAMES.length + FIGURE_NAMES.length) % FIGURE_NAMES.length;
+    const name = FIGURE_NAMES[idx];
+    return { ...FIGURES[name], name, morph: 0 };
   }
   const secBeats = Math.max(4, SECTION_BARS * Math.max(1, bpb));
   const b = Math.max(0, Number.isFinite(beats) ? beats : 0);
@@ -89,6 +94,37 @@ export function figureAtBeats(beats, bpb = 4, figureOffset = 0, fixedFigure = 'a
     steps: B.steps,
     name: FIGURE_NAMES[curIdx],
     morph: k,
+  };
+}
+
+// Timed smooth parameter morph triggered when X (figure) or Z (burst) steps to the next figure mid-section.
+export function startFigureMorph(currentFig) {
+  if (!currentFig) return null;
+  const { muK, sigK, wK, muG, sigG, rep } = currentFig;
+  return { from: { muK, sigK, wK, muG, sigG, rep }, elapsed: 0 };
+}
+
+export function stepFigureMorph(morphState, targetFig, dBeats, durationBeats = MORPH_BEATS) {
+  if (!morphState || !morphState.from) return { fig: targetFig, morphState: null };
+  const span = Math.max(1e-3, durationBeats);
+  const nextElapsed = morphState.elapsed + Math.max(0, Number.isFinite(dBeats) ? dBeats : 0);
+  if (nextElapsed >= span) return { fig: targetFig, morphState: null };
+  const k = smooth01(nextElapsed / span);
+  const A = morphState.from, B = targetFig;
+  return {
+    fig: {
+      muK: lerp(A.muK, B.muK, k),
+      sigK: lerp(A.sigK, B.sigK, k),
+      wK: lerp(A.wK, B.wK, k),
+      muG: lerp(A.muG, B.muG, k),
+      sigG: lerp(A.sigG, B.sigG, k),
+      rep: lerp(A.rep, B.rep, k),
+      dt: B.dt,
+      steps: B.steps,
+      name: B.name,
+      morph: k,
+    },
+    morphState: { from: A, elapsed: nextElapsed },
   };
 }
 
@@ -133,7 +169,7 @@ export const intensityOf = v => 0.6 + 0.8 * mid(v);
 
 // Base vertical half-height of the 16:9 stage for a given satellite count and zoom multiplier.
 export function stageHalfHeight(satCount, muK = 3, zoomScale = 1, repScale = 1) {
-  const base = satCount <= 0 ? 8.8 : satCount <= 2 ? 13.4 : satCount <= 4 ? 15.2 : 16.8;
+  const base = satCount <= 0 ? 8.8 : satCount <= 2 ? 13.6 : satCount <= 4 ? 15.4 : 17.6;
   const openGrow = 1 + 0.12 * Math.max(0, repScale - 1);
   return zoomScale * openGrow * (base + 0.35 * (muK - 3));
 }
@@ -162,7 +198,8 @@ export function hitEnv(ages, attack = 0.008, release = 0.14) {
   return clamp01(e);
 }
 
-export const kickEnv = ages => hitEnv(ages, 0.008, 0.15);
+export const kickEnv = ages => hitEnv(ages, 0.008, 0.21);
+export const kickWaveRadius = age => clamp(0.35 + Math.max(0, Number.isFinite(age) ? age : 2) * 21.0, 0.35, 14.5);
 export const snareEnv = ages => hitEnv(ages, 0.006, 0.16);
 export const hatEnv = ages => hitEnv(ages, 0.004, 0.055);
 
@@ -259,20 +296,21 @@ export const PALETTE = Object.freeze({
   turquoise: '#38E0D0',
 });
 
-// Satellite rosette centres on the 16:9 stage, separated by >= 7.5 units gap (> mu_K + 4*sig_K = 5.8) in both 4-sat and 6-sat layouts:
+// Satellite rosette centres on the 16:9 stage, separated by >= 6.0 units clear outer-rim gap (> mu_K + 4*sig_K = 5.8)
+// in both 4-sat and 6-sat layouts so separate medallions live separate lives until drifted or stirred together:
 export const SAT_ANCHORS_4 = Object.freeze([
-  [-19.2,  7.4],
-  [ 19.2, -7.4],
-  [-18.4, -7.6],
-  [ 18.4,  7.6],
+  [-19.8,  8.0],
+  [ 19.8, -8.0],
+  [-19.2, -8.2],
+  [ 19.2,  8.2],
 ]);
 export const SAT_ANCHORS_6 = Object.freeze([
-  [-14.4,  9.9],
-  [ 14.4, -9.9],
-  [-14.4, -9.9],
-  [ 14.4,  9.9],
-  [-24.0,  0.0],
-  [ 24.0,  0.0],
+  [-15.6,  11.2],
+  [ 15.6, -11.2],
+  [-15.6, -11.2],
+  [ 15.6,  11.2],
+  [-26.0,   0.0],
+  [ 26.0,   0.0],
 ]);
 
 export function anchorsFor(satCount) {
@@ -314,6 +352,102 @@ export function seedRosettes(satCount = 4, seed = 1) {
   return { N, satCount: sats, data, centers };
 }
 
+// Seed and locally warm a contiguous range of satellite slots [startSlot, endSlot) in isolation (64 beads per slot),
+// so adjusting the rosettes knob mid-set adds satellites without reseeding the central rosette or running O(N^2) warm-up.
+export function warmSatelliteRange(satCount, startSlot, endSlot, seed = 1, P = FIGURES['small-ring'], steps = 120) {
+  const sats = clamp(satCount | 0, 0, MAX_SATS);
+  const lo = clamp(startSlot | 0, 0, sats);
+  const hi = clamp(endSlot | 0, lo, sats);
+  const slotCount = hi - lo;
+  const beadCount = slotCount * SAT_N;
+  const out = new Float32Array(beadCount * 4);
+  if (slotCount <= 0) return { xOffset: CENTER_N + lo * SAT_N, beadCount: 0, data: out };
+
+  const centers = satelliteCenters(seed, sats);
+  const satSide = 9.0 * Math.sqrt(SAT_N / 200);
+  const sub = {
+    N: SAT_N,
+    satCount: 1,
+    data: new Float32Array(SAT_N * 4),
+    scratch: {
+      sU: new Float64Array(SAT_N),
+      gUx: new Float64Array(SAT_N),
+      gUy: new Float64Array(SAT_N),
+      gRx: new Float64Array(SAT_N),
+      gRy: new Float64Array(SAT_N),
+    },
+    cam: { x: 0, y: 0, half: 15.2, speedRef: 0.22 },
+  };
+  for (let s = lo; s < hi; s++) {
+    const [cx, cy] = centers[s % centers.length];
+    const base = CENTER_N + s * SAT_N;
+    sub.data.fill(0);
+    for (let k = 0; k < SAT_N; k++) {
+      const idx = base + k;
+      sub.data[k * 4] = cx + (rnd(seed, idx, 43) - 0.5) * satSide;
+      sub.data[k * 4 + 1] = cy + (rnd(seed, idx, 61) - 0.5) * satSide;
+    }
+    for (let stp = 0; stp < steps; stp++) stepCpuCloud(sub, P.dt, P);
+    out.set(sub.data, (s - lo) * SAT_N * 4);
+  }
+  return { xOffset: CENTER_N + lo * SAT_N, beadCount, data: out };
+}
+
+function rotVec2(x, y, a) {
+  const c = Math.cos(a), s = Math.sin(a);
+  return [c * x - s * y, s * x + c * y];
+}
+
+// 5-pass Gaussian consensus mean-shift over active bead positions: every isolated rosette converges to its own live
+// centre of mass (spread < 1e-4), and any two rosettes that drift close and join smoothly coalesce onto ONE shared
+// axle so they turn together as one unified wheel with zero bead-index dependence.
+export function computeConsensusPivots(data, N, muK = 3, out = null) {
+  const piv = out instanceof Float32Array && out.length >= MAX_N * 4 ? out : new Float32Array(MAX_N * 4);
+  const count = clamp(N | 0, 0, MAX_N);
+  const sig = pivotSigmaOf(muK), invSig2 = 1 / (sig * sig), cut2 = sig * sig * 9;
+  let px = new Float64Array(count), py = new Float64Array(count);
+  let nx = new Float64Array(count), ny = new Float64Array(count);
+  for (let i = 0; i < count; i++) {
+    px[i] = data[i * 4];
+    py[i] = data[i * 4 + 1];
+  }
+  for (let it = 0; it < PIVOT_ITERS; it++) {
+    for (let i = 0; i < count; i++) {
+      const xi = px[i], yi = py[i];
+      let wx = 0, wy = 0, ws = 0;
+      for (let j = 0; j < count; j += 2) {
+        const dx = xi - px[j], dy = yi - py[j];
+        const d2 = dx * dx + dy * dy;
+        if (d2 > cut2) continue;
+        const w = Math.exp(-d2 * invSig2);
+        wx += w * px[j];
+        wy += w * py[j];
+        ws += w;
+      }
+      nx[i] = ws > 1e-6 ? wx / ws : xi;
+      ny[i] = ws > 1e-6 ? wy / ws : yi;
+    }
+    [px, nx] = [nx, px];
+    [py, ny] = [ny, py];
+  }
+  for (let i = 0; i < count; i++) {
+    piv[i * 4] = px[i];
+    piv[i * 4 + 1] = py[i];
+    piv[i * 4 + 3] = 1;
+  }
+  return piv;
+}
+
+// JS mirror of VIEW_POS_GLSL: rotates a bead around its live consensus rosette pivot by +ang relative to camPos.
+export function rosetteViewPos(wx, wy, pivX, pivY, camX = 0, camY = 0, ang = 0) {
+  const r = rotVec2(wx - pivX, wy - pivY, ang);
+  return [pivX - camX + r[0], pivY - camY + r[1]];
+}
+
+export function rosetteViewDeltaToWorld(dvx, dvy, ang = 0) {
+  return rotVec2(dvx, dvy, -ang);
+}
+
 // Exact local potential & energy at (x, y) for finite-difference verification of the analytic gradient.
 export function localFieldAt(data, N, x, y, P, skipIndex = -1) {
   const cut = P.muK + 4 * P.sigK, cut2 = cut * cut, inv = 1 / P.sigK;
@@ -338,18 +472,20 @@ export function localFieldAt(data, N, x, y, P, skipIndex = -1) {
   const zg = (U - P.muG) / P.sigG;
   const G = Math.exp(-zg * zg);
   const R = P.rep * sR;
-  // Soft 16:9 stage-edge confinement potential outside elliptical radius 1.0 (half-axes 28.5 x 15.8):
-  const ex = x / 28.5, ey = y / 15.8, er = Math.hypot(ex, ey);
-  const wallE = er > 1 ? 0.09 * ((er - 1) ** 2) * (28.5 * 15.8 * 0.5) : 0;
+  // Soft 16:9 stage-edge confinement potential outside elliptical radius 1.0 (half-axes 30.5 x 16.8):
+  const ex = x / 30.5, ey = y / 16.8, er = Math.hypot(ex, ey);
+  const wallE = er > 1 ? 0.09 * ((er - 1) ** 2) * (30.5 * 16.8 * 0.5) : 0;
   return { U, G, R, E: R - G, wallE };
 }
 
 export function createCpuCloud(satCount = 4, seed = 1) {
   const { N, data } = seedRosettes(satCount, seed);
+  const pivots = computeConsensusPivots(data, N, 3);
   return {
     N,
     satCount,
     data,
+    pivots,
     scratch: {
       sU: new Float64Array(MAX_N),
       gUx: new Float64Array(MAX_N),
@@ -391,16 +527,31 @@ export function stepCpuCloud(cloud, dt, P, extra = {}) {
   }
   const selfK = Math.exp(-((P.muK * inv) ** 2));
   const burst = extra.burst || 0, stir = extra.stir || null, confine = extra.confine !== false;
+  const viewAngle = Number.isFinite(extra.viewAngle) ? extra.viewAngle : 0;
+  const kick = extra.kick || 0, kickRadius = Number.isFinite(extra.kickRadius) ? extra.kickRadius : 0.35;
+  const pivots = cloud.pivots || null;
   for (let i = 0; i < N; i++) {
     let xi = data[i * 4], yi = data[i * 4 + 1];
+    const pivX = pivots ? pivots[i * 4] : 0, pivY = pivots ? pivots[i * 4 + 1] : 0;
+    const fhx = xi - pivX, fhy = yi - pivY, rHeart = Math.hypot(fhx, fhy);
+    const uWave = (rHeart - kickRadius) / 1.32;
+    const inRosette = smooth01((3.05 * P.muK - rHeart) / Math.max(0.85 * P.muK, 0.5));
+    const kShell = kick > 1e-4 ? Math.exp(-(uWave * uWave)) * inRosette : 0;
+    const kAmp = Math.min(kick, 1.25) * kShell;
+    const localRep = P.rep * (1 + 0.95 * kAmp);
     const u = P.wK * (sU[i] + selfK);
     const zg = (u - P.muG) / P.sigG;
     const G = Math.exp(-zg * zg);
     const dG = -2 * zg / P.sigG * G;
-    let vx = -P.rep * gRx[i] + dG * P.wK * gUx[i];
-    let vy = -P.rep * gRy[i] + dG * P.wK * gUy[i];
+    let vx = -localRep * gRx[i] + dG * P.wK * gUx[i];
+    let vy = -localRep * gRy[i] + dG * P.wK * gUy[i];
+    if (kAmp > 1e-4 && rHeart > 0.06) {
+      const wavePush = kAmp * (0.52 * uWave);
+      vx += (fhx / rHeart) * wavePush;
+      vy += (fhy / rHeart) * wavePush;
+    }
     if (confine) {
-      const ex = xi / 28.5, ey = yi / 15.8, er = Math.hypot(ex, ey);
+      const ex = xi / 30.5, ey = yi / 16.8, er = Math.hypot(ex, ey);
       if (er > 1) {
         const pull = 0.38 * (er - 1) / er;
         vx -= pull * ex;
@@ -415,12 +566,28 @@ export function stepCpuCloud(cloud, dt, P, extra = {}) {
     xi += dt * vx;
     yi += dt * vy;
     if (stir && stir.active > 0) {
-      const dsx = xi - stir.x, dsy = yi - stir.y, rs = Math.hypot(dsx, dsy);
-      if (rs < stir.r) {
-        const t = 1 - (rs / stir.r) ** 2, w = t * t;
-        const invR = 1 / Math.max(rs, 0.15);
-        xi += stir.vx * w + dsx * invR * (0.05 * stir.active * w);
-        yi += stir.vy * w + dsy * invR * (0.05 * stir.active * w);
+      if (stir.nx !== undefined) {
+        const vp = rosetteViewPos(xi, yi, pivX, pivY, cam.x, cam.y, viewAngle);
+        const stirX = stir.nx * cam.half, stirY = stir.ny * cam.half;
+        const stirR = Math.max(stir.nr * cam.half, 1e-3);
+        const dsx = vp[0] - stirX, dsy = vp[1] - stirY, rs = Math.hypot(dsx, dsy);
+        if (rs < stirR) {
+          const t = 1 - (rs / stirR) ** 2, w = t * t;
+          const invR = 1 / Math.max(rs, 0.15);
+          const dvx = (stir.dnx * cam.half) * w + dsx * invR * (0.05 * stir.active * w);
+          const dvy = (stir.dny * cam.half) * w + dsy * invR * (0.05 * stir.active * w);
+          const dw = rosetteViewDeltaToWorld(dvx, dvy, viewAngle);
+          xi += dw[0];
+          yi += dw[1];
+        }
+      } else {
+        const dsx = xi - stir.x, dsy = yi - stir.y, rs = Math.hypot(dsx, dsy);
+        if (rs < stir.r) {
+          const t = 1 - (rs / stir.r) ** 2, w = t * t;
+          const invR = 1 / Math.max(rs, 0.15);
+          xi += stir.vx * w + dsx * invR * (0.05 * stir.active * w);
+          yi += stir.vy * w + dsy * invR * (0.05 * stir.active * w);
+        }
       }
     }
     data[i * 4] = xi;
@@ -430,8 +597,9 @@ export function stepCpuCloud(cloud, dt, P, extra = {}) {
   }
 }
 
-export function measureCpuCloud(cloud, stepDt = STEP_DT, muK = 3, zoomScale = 1) {
+export function measureCpuCloud(cloud, stepDt = STEP_DT, muK = 3, zoomScale = 1, repScale = 1) {
   const { N, satCount, data, cam, stats } = cloud;
+  if (cloud.pivots) computeConsensusPivots(data, N, muK, cloud.pivots);
   const cCount = Math.min(N, CENTER_N);
   let cx = 0, cy = 0, sp = 0, ft = 0;
   for (let i = 0; i < cCount; i++) { cx += data[i * 4]; cy += data[i * 4 + 1]; }
@@ -446,7 +614,7 @@ export function measureCpuCloud(cloud, stepDt = STEP_DT, muK = 3, zoomScale = 1)
   Object.assign(stats, { cx, cy, rms, speed: sp / N, fit: ft / N });
   const targetX = satCount > 0 ? cx * 0.35 : cx;
   const targetY = satCount > 0 ? cy * 0.35 : cy;
-  const targetHalf = satCount > 0 ? stageHalfHeight(satCount, muK, zoomScale) : zoomScale * Math.max(5.2, 1.46 * rms + 0.48 * muK);
+  const targetHalf = satCount > 0 ? stageHalfHeight(satCount, muK, zoomScale, repScale) : zoomScale * Math.max(5.2, 1.46 * rms + 0.48 * muK);
   const aPos = 1 - Math.exp(-3.6 * stepDt), aHalf = 1 - Math.exp(-2.0 * stepDt), aSpd = 1 - Math.exp(-6.0 * stepDt);
   cam.x = lerp(cam.x, targetX, aPos);
   cam.y = lerp(cam.y, targetY, aPos);
@@ -455,10 +623,38 @@ export function measureCpuCloud(cloud, stepDt = STEP_DT, muK = 3, zoomScale = 1)
   return stats;
 }
 
-// Convert normalized monitor gesture point (0..1, top-left origin) into unrotated world coordinates.
-export function screenToWorld(u, v, camX, camY, camHalf, aspect = 16 / 9, viewAngle = 0) {
+// Convert normalized monitor gesture point (0..1, top-left origin) into unrotated world coordinates,
+// inverting around the nearest live consensus rosette pivot (or anchor list when satCount is given).
+export function screenToWorld(u, v, camX, camY, camHalf, aspect = 16 / 9, viewAngle = 0, pivotsOrSatCount = 0, N = 0) {
   const sx = (clamp01(u) * 2 - 1) * aspect * camHalf;
   const sy = (1 - clamp01(v) * 2) * camHalf;
-  const ca = Math.cos(-viewAngle), sa = Math.sin(-viewAngle);
-  return [camX + sx * ca - sy * sa, camY + sx * sa + sy * ca];
+  const vxWorld = sx + camX, vyWorld = sy + camY;
+  if (pivotsOrSatCount instanceof Float32Array && N > 0) {
+    let bestX = camX, bestY = camY, bestD = 10.5, found = false;
+    for (let i = 0; i < N; i += 8) {
+      const px = pivotsOrSatCount[i * 4], py = pivotsOrSatCount[i * 4 + 1];
+      const d = Math.hypot(vxWorld - px, vyWorld - py);
+      if (d < bestD) { bestD = d; bestX = px; bestY = py; found = true; }
+    }
+    if (found) {
+      const r = rotVec2(vxWorld - bestX, vyWorld - bestY, -viewAngle);
+      return [bestX + r[0], bestY + r[1]];
+    }
+  } else if (typeof pivotsOrSatCount === 'number' && pivotsOrSatCount > 0 && Math.hypot(sx, sy) > 10.5) {
+    const sats = clamp(pivotsOrSatCount | 0, 0, MAX_SATS);
+    const list = anchorsFor(sats);
+    let bestS = -1, bestD = 9.0;
+    for (let s = 0; s < sats; s++) {
+      const anc = list[s];
+      const d = Math.hypot(vxWorld - anc[0], vyWorld - anc[1]);
+      if (d < bestD) { bestD = d; bestS = s; }
+    }
+    if (bestS >= 0) {
+      const anc = list[bestS];
+      const r = rotVec2(vxWorld - anc[0], vyWorld - anc[1], -viewAngle);
+      return [anc[0] + r[0], anc[1] + r[1]];
+    }
+  }
+  const d = rotVec2(sx, sy, -viewAngle);
+  return [camX + d[0], camY + d[1]];
 }

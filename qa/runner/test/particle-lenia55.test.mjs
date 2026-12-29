@@ -146,9 +146,9 @@ test('beatGain multiplies only into beat terms, caps cleanly, and fades to audio
 });
 
 function fakeGL({ floatExt = true } = {}) {
-  const C = { FRAMEBUFFER_COMPLETE: 36053, ACTIVE_UNIFORMS: 35718, SAMPLER_2D: 35678, FLOAT: 5126, INT: 5124, BOOL: 35670, FLOAT_VEC2: 35664, FLOAT_VEC3: 35665, FLOAT_VEC4: 35666 };
-  const dead = new Set(), live = new Set(), buf = { w: 192, h: 108 };
-  let failAtCount = 0, id = 0;
+  const C = { FRAMEBUFFER_COMPLETE: 36053, ACTIVE_UNIFORMS: 35718, LINK_STATUS: 35714, COMPILE_STATUS: 35713, SAMPLER_2D: 35678, FLOAT: 5126, INT: 5124, BOOL: 35670, FLOAT_VEC2: 35664, FLOAT_VEC3: 35665, FLOAT_VEC4: 35666 };
+  const dead = new Set(), live = new Set(), buf = { w: 192, h: 108 }, subUploads = [];
+  let failAtCount = 0, failShaderAt = 0, failLinkAt = 0, id = 0;
   const make = kind => () => { const o = { kind, id: ++id }; live.add(o); return o; };
   const kill = o => { if (o) { live.delete(o); dead.add(o); } };
   const checkLive = o => { if (o && dead.has(o)) throw new Error(`bound freed ${o.kind} #${o.id}`); };
@@ -167,15 +167,26 @@ function fakeGL({ floatExt = true } = {}) {
     bindFramebuffer: (_, o) => checkLive(o),
     bindVertexArray: o => checkLive(o),
     useProgram: o => checkLive(o),
+    texSubImage2D: (_t, _l, xoff, _yoff, w) => { subUploads.push({ xoff, w }); },
     getExtension: name => (floatExt && name === 'EXT_color_buffer_float' ? {} : null),
-    getShaderParameter: () => true,
-    getProgramParameter: (_, k) => (k === C.ACTIVE_UNIFORMS ? 0 : true),
+    getShaderParameter: () => !(failShaderAt && --failShaderAt === 0),
+    getShaderInfoLog: () => 'injected shader error',
+    getProgramParameter: (_, k) => (k === C.ACTIVE_UNIFORMS ? 0 : !(k === C.LINK_STATUS && failLinkAt && --failLinkAt === 0)),
+    getProgramInfoLog: () => 'injected link error',
     checkFramebufferStatus: () => (failAtCount && --failAtCount === 0 ? 0 : C.FRAMEBUFFER_COMPLETE),
   };
   const gl = new Proxy({}, {
     get: (_, k) => (k === 'drawingBufferWidth' ? buf.w : k === 'drawingBufferHeight' ? buf.h : k in fns ? fns[k] : k in C ? C[k] : /^[A-Z0-9_]+$/.test(k) ? 1000 + k.length : () => {}),
   });
-  return { gl, live, buf, failAt: n => { failAtCount = n; } };
+  return {
+    gl,
+    live,
+    buf,
+    subUploads,
+    failAt: n => { failAtCount = n; },
+    failShader: n => { failShaderAt = n; },
+    failLink: n => { failLinkAt = n; },
+  };
 }
 
 test('WebGL2 lifecycle: GPU float path, triggers, stir gesture, fallback recovery and clean dispose', () => {
@@ -273,4 +284,209 @@ test('qa/experiments file for 55-particle-lenia validates and qualifies for test
     modes,
   });
   assert.equal(verdict.ok, true, `test-set classify: ${(verdict.reasons || []).join('; ')}`);
+});
+
+test('round 1 (#723 items 1 & 8): figure (X) and burst (Z) morph parameters smoothly without jumping, and X steps pinned ?figure=<name>', () => {
+  const f = fakeGL({ floatExt: true }), sc = mod.createScene();
+  sc.init(f.gl, { width: 192, height: 108, seed: 1 });
+  sc.frame({ t: 10.0, beats: 20.0 });
+  assert.equal(sc.qa.view.figure, 'small-ring');
+  assert.equal(sc.qa.metrics.muK, 3.0);
+
+  // Press X (next figure): target name switches to hard-rep, while muK starts smoothly from 3.0 without jumping to 3.85
+  assert.equal(sc.press(2), true);
+  sc.frame({ t: 10.01, beats: 20.02 });
+  assert.equal(sc.qa.view.figure, 'hard-rep');
+  assert.ok(Math.abs(sc.qa.metrics.muK - 3.0) < 0.005, `muK ${sc.qa.metrics.muK} does not jump on X press`);
+
+  // Step forward 4 beats (half-way through 8-beat morph) and then 4.5 more beats (completed)
+  for (let i = 1; i <= 40; i++) sc.frame({ t: 10.01 + i * 0.05, beats: 20.02 + i * 0.1 });
+  assert.ok(sc.qa.metrics.muK > 3.35 && sc.qa.metrics.muK < 3.50, `mid-morph muK ${sc.qa.metrics.muK}`);
+  assert.ok(sc.qa.metrics.morph > 0.4 && sc.qa.metrics.morph < 0.6);
+  for (let i = 41; i <= 85; i++) sc.frame({ t: 10.01 + i * 0.05, beats: 20.02 + i * 0.1 });
+  assert.equal(sc.qa.metrics.muK, 3.85);
+  assert.equal(sc.qa.metrics.morph, 0);
+
+  // Press Z (burst): scatters and starts smooth morph from hard-rep (3.85) toward dense (3.30) without jumping
+  assert.equal(sc.press(1), true);
+  sc.frame({ t: 14.30, beats: 28.55 });
+  assert.equal(sc.qa.view.figure, 'dense');
+  assert.ok(Math.abs(sc.qa.metrics.muK - 3.85) < 0.01, `muK ${sc.qa.metrics.muK} does not jump on Z press`);
+  sc.dispose();
+
+  // Item 8: pinned ?figure=loose stays pinned across 16-bar boundaries, and X steps smoothly to the next figure
+  const fp = fakeGL({ floatExt: true }), scp = mod.createScene();
+  scp.init(fp.gl, { width: 192, height: 108, seed: 1, figure: 'loose' });
+  scp.frame({ t: 0.0, beats: 0.0 });
+  assert.equal(scp.qa.view.figure, 'loose');
+  scp.frame({ t: 0.05, beats: 80.0 });
+  assert.equal(scp.qa.view.figure, 'loose', 'pinned figure holds across section boundaries');
+  assert.equal(scp.press(2), true);
+  scp.frame({ t: 0.06, beats: 80.02 });
+  assert.equal(scp.qa.view.figure, 'small-ring', 'X advances pinned figure to next figure');
+  assert.ok(Math.abs(scp.qa.metrics.muK - 3.85) < 0.01, 'pinned X morph starts smoothly from loose muK 3.85');
+  scp.dispose();
+  assert.equal(fp.live.size, 0);
+});
+
+test('round 1 (#723 item 3): failed shader compile or link on the last program in init frees all earlier programs', () => {
+  // 10 programs x 2 shaders = 20 shader compiles; fail shader #20 (fragment shader of final program #10)
+  const f1 = fakeGL({ floatExt: true }), sc1 = mod.createScene();
+  f1.failShader(20);
+  assert.throws(() => sc1.init(f1.gl, { width: 160, height: 90 }), /final shader/);
+  assert.equal(f1.live.size, 0, 'all 9 previously linked programs and shaders freed when 10th shader fails');
+
+  // Fail link #10 (final program #10)
+  const f2 = fakeGL({ floatExt: true }), sc2 = mod.createScene();
+  f2.failLink(10);
+  assert.throws(() => sc2.init(f2.gl, { width: 160, height: 90 }), /final link/);
+  assert.equal(f2.live.size, 0, 'all 9 previously linked programs freed when 10th link fails');
+});
+
+test('round 1 (#723 item 4): moving the rosettes knob mid-set keeps the central rosette untouched and avoids full-cloud warm-up', () => {
+  const f = fakeGL({ floatExt: true }), sc = mod.createScene();
+  sc.init(f.gl, { width: 192, height: 108, seed: 2 });
+  sc.frame({ t: 0.016, beats: 0.1, controls: { rosettes: 0.5 } }); // initial warm: 4 satellites (N=456)
+  const stepsAfterInit = sc.qa.metrics.simSteps;
+  f.subUploads.length = 0;
+
+  // Turn rosettes down 4 -> 2: zero uploads, zero warm-up steps
+  sc.frame({ t: 0.033, beats: 0.2, controls: { rosettes: 0.25 } });
+  assert.equal(sc.qa.view.rosettes, 3);
+  assert.equal(sc.qa.view.N, 328);
+  assert.equal(f.subUploads.length, 0, 'decreasing satellites re-uploads nothing');
+  assert.ok(sc.qa.metrics.simSteps - stepsAfterInit <= 15, 'no 240-step re-warm ran');
+
+  // Turn rosettes up 2 -> 4 -> 6: uploads only touch satellite slots (xoff >= CENTER_N = 200), never the centre
+  sc.frame({ t: 0.050, beats: 0.3, controls: { rosettes: 0.5 } });
+  assert.equal(sc.qa.view.rosettes, 5);
+  assert.ok(f.subUploads.length > 0 && f.subUploads.every(u => u.xoff === 328 && u.w === 128), '2->4 splices only slots 2..3');
+  f.subUploads.length = 0;
+
+  sc.frame({ t: 0.066, beats: 0.4, controls: { rosettes: 1.0 } });
+  assert.equal(sc.qa.view.rosettes, 7);
+  assert.ok(f.subUploads.length > 0 && f.subUploads.every(u => u.xoff >= M.CENTER_N), '4->6 never touches central rosette 0..199');
+  sc.dispose();
+});
+
+test('round 1 (#723 item 6): stir maps accurately over turning satellites and shifted camera across a 16-bar turn', () => {
+  const P = M.FIGURES['small-ring'];
+  const cloud = M.createCpuCloud(4, 1);
+  for (let k = 0; k < 120; k++) M.stepCpuCloud(cloud, P.dt, P);
+  M.computeConsensusPivots(cloud.data, cloud.N, P.muK, cloud.pivots);
+  // Shift camera off-origin and rotate view halfway through a 16-bar turn (ang = pi)
+  cloud.cam.x = 2.4;
+  cloud.cam.y = -1.6;
+  cloud.cam.half = 15.2;
+  const aspect = 16 / 9, ang = Math.PI;
+
+  const satIdx = M.CENTER_N;
+  const wx0 = cloud.data[satIdx * 4], wy0 = cloud.data[satIdx * 4 + 1];
+  const pivX = cloud.pivots[satIdx * 4], pivY = cloud.pivots[satIdx * 4 + 1];
+  const vpBefore = M.rosetteViewPos(wx0, wy0, pivX, pivY, cloud.cam.x, cloud.cam.y, ang);
+  const nx = vpBefore[0] / cloud.cam.half, ny = vpBefore[1] / cloud.cam.half;
+  const u = (nx / aspect + 1) * 0.5, v = (1 - ny) * 0.5;
+
+  // screenToWorld with live consensus pivots inverts satellite 0's turn and camera shift directly onto the bead
+  const [wx, wy] = M.screenToWorld(u, v, cloud.cam.x, cloud.cam.y, cloud.cam.half, aspect, ang, cloud.pivots, cloud.N);
+  assert.ok(Math.hypot(wx - wx0, wy - wy0) < 1e-4, `screenToWorld landed at (${wx}, ${wy}) vs (${wx0}, ${wy0})`);
+
+  // Dragging right (+dnx > 0, dny = 0) moves the satellite bead right in drawn view space even at ang = pi
+  const noForces = { ...P, wK: 0, rep: 0 };
+  M.stepCpuCloud(cloud, 0.0, noForces, {
+    confine: false,
+    viewAngle: ang,
+    stir: { nx, ny, nr: 0.24, active: 1, dnx: 0.12, dny: 0 },
+  });
+  const vpAfter = M.rosetteViewPos(cloud.data[satIdx * 4], cloud.data[satIdx * 4 + 1], pivX, pivY, cloud.cam.x, cloud.cam.y, ang);
+  assert.ok(vpAfter[0] - vpBefore[0] > 1.5, `satellite bead moved right on screen (${vpBefore[0]} -> ${vpAfter[0]})`);
+  assert.ok(Math.abs(vpAfter[1] - vpBefore[1]) < 1e-4, 'vertical screen position stayed aligned with horizontal drag');
+});
+
+test('round 1 (#723 item 2): open=1 keeps steady stageHalfHeight camera breathing room across subsequent frames', () => {
+  const f = fakeGL({ floatExt: true }), sc = mod.createScene();
+  sc.init(f.gl, { width: 192, height: 108, seed: 1 });
+  sc.frame({ t: 0.0, beats: 0.0, controls: { open: 1.0, rosettes: 0.5, zoom: 0.5 } });
+  const h0 = sc.qa.metrics.stageHalf;
+  assert.ok(Math.abs(h0 - 16.324) < 1e-3, `initial open=1 stageHalf ${h0} includes repScale breathing room`);
+  for (let i = 1; i <= 90; i++) {
+    sc.frame({ t: i / 60, beats: i / 30, controls: { open: 1.0, rosettes: 0.5, zoom: 0.5 } });
+  }
+  assert.equal(sc.qa.metrics.stageHalf, h0, 'open=1 stageHalf stays rock-steady instead of shrinking to 15.2');
+  sc.dispose();
+});
+
+test('round 1 (#723 item 5): rosettes that drift close and join coalesce onto one consensus axle and turn together as one', () => {
+  for (const name of ['SPLAT_VS', 'FAR_FS', 'BEAD_VS']) {
+    assert.doesNotMatch(mod.SHADERS[name], /ANCHORS[46]/, `${name} has zero fixed-index anchor rotation`);
+  }
+  const P = M.FIGURES['small-ring'];
+  const cloud = M.createCpuCloud(4, 1);
+  for (let k = 0; k < 240; k++) M.stepCpuCloud(cloud, P.dt, P);
+
+  // Push satellite 0 (200..263) and satellite 2 (328..391) together until they join into one left-wing rosette
+  for (let i = 200; i < 264; i++) cloud.data[i * 4 + 1] -= 5.8;
+  for (let i = 328; i < 392; i++) cloud.data[i * 4 + 1] += 5.8;
+  for (let k = 0; k < 80; k++) M.stepCpuCloud(cloud, P.dt, P);
+  M.computeConsensusPivots(cloud.data, cloud.N, P.muK, cloud.pivots);
+
+  const joined = [];
+  for (let i = 200; i < 264; i++) joined.push(i);
+  for (let i = 328; i < 392; i++) joined.push(i);
+  let mx = 0, my = 0;
+  for (const i of joined) { mx += cloud.pivots[i * 4]; my += cloud.pivots[i * 4 + 1]; }
+  mx /= joined.length; my /= joined.length;
+  let maxSpread = 0;
+  for (const i of joined) maxSpread = Math.max(maxSpread, Math.hypot(cloud.pivots[i * 4] - mx, cloud.pivots[i * 4 + 1] - my));
+  assert.ok(maxSpread < 0.01, `all 128 beads of joined rosette share one pivot within ${maxSpread} units`);
+
+  // Verify pairwise distances between beads from sat0 and sat2 stay rigid under a 180-degree (ang = pi) turn
+  const a = 210, b = 340;
+  const worldDist = Math.hypot(cloud.data[a * 4] - cloud.data[b * 4], cloud.data[a * 4 + 1] - cloud.data[b * 4 + 1]);
+  const va = M.rosetteViewPos(cloud.data[a * 4], cloud.data[a * 4 + 1], cloud.pivots[a * 4], cloud.pivots[a * 4 + 1], 0, 0, Math.PI);
+  const vb = M.rosetteViewPos(cloud.data[b * 4], cloud.data[b * 4 + 1], cloud.pivots[b * 4], cloud.pivots[b * 4 + 1], 0, 0, Math.PI);
+  const viewDist = Math.hypot(va[0] - vb[0], va[1] - vb[1]);
+  assert.ok(Math.abs(viewDist - worldDist) < 1e-3, `joined beads keep rigid distance (${worldDist} vs ${viewDist}) at 180 deg turn`);
+});
+
+test('round 1 (#723 item 7): kick repulsion wave starts physically in the rosette heart and runs outward ring by ring', () => {
+  const P = M.FIGURES['small-ring'];
+  const kicked = M.createCpuCloud(0, 1);
+  for (let k = 0; k < 360; k++) M.stepCpuCloud(kicked, P.dt, P);
+  M.computeConsensusPivots(kicked.data, kicked.N, P.muK, kicked.pivots);
+  const pivX = kicked.pivots[0], pivY = kicked.pivots[1];
+  const initR = new Float64Array(kicked.N);
+  for (let i = 0; i < kicked.N; i++) initR[i] = Math.hypot(kicked.data[i * 4] - pivX, kicked.data[i * 4 + 1] - pivY);
+
+  const unkicked = { ...kicked, data: new Float32Array(kicked.data), pivots: new Float32Array(kicked.pivots) };
+
+  const stepBoth = (age) => {
+    const kick = M.kickEnv([age]);
+    const kickRadius = M.kickWaveRadius(age);
+    for (let s = 0; s < 5; s++) {
+      M.stepCpuCloud(kicked, P.dt, P, { kick, kickRadius });
+      M.stepCpuCloud(unkicked, P.dt, P, { kick: 0, kickRadius });
+    }
+    let inExp = 0, inN = 0, outExp = 0, outN = 0;
+    for (let i = 0; i < kicked.N; i++) {
+      const rK = Math.hypot(kicked.data[i * 4] - pivX, kicked.data[i * 4 + 1] - pivY);
+      const rU = Math.hypot(unkicked.data[i * 4] - pivX, unkicked.data[i * 4 + 1] - pivY);
+      if (initR[i] < 3.6) { inExp += rK - rU; inN++; }
+      else if (initR[i] > 6.2) { outExp += rK - rU; outN++; }
+    }
+    return { inner: inExp / Math.max(1, inN), outer: outExp / Math.max(1, outN) };
+  };
+
+  const f0 = stepBoth(0.01);
+  assert.ok(f0.inner > 0.03 && f0.inner > Math.abs(f0.outer) * 10, `frame 0 starts in heart: inner=${f0.inner}, outer=${f0.outer}`);
+
+  let peakInner = f0.inner, outerAt16 = 0, innerAt34 = 0;
+  for (let f = 1; f <= 34; f++) {
+    const cur = stepBoth(f / 60);
+    if (cur.inner > peakInner) peakInner = cur.inner;
+    if (f === 16) outerAt16 = cur.outer;
+    if (f === 34) innerAt34 = cur.inner;
+  }
+  assert.ok(outerAt16 > Math.abs(f0.outer) * 10 && outerAt16 > 0.04, `wave reaches outer crown later: f0=${f0.outer} -> f16=${outerAt16}`);
+  assert.ok(innerAt34 < peakInner * 0.78, `inner ring steps back after wave passes: peak=${peakInner} -> f34=${innerAt34}`);
 });

@@ -72,13 +72,50 @@ vec3 oklabMix(vec3 a, vec3 b, float t) {
 }
 `;
 
-// GPU Particle Lenia step: one texel per bead (i = int(gl_FragCoord.x)).
-const SIM_FS = GLSL_COMMON + `
-uniform sampler2D uPts, uCam;
+// View-space spoke turn: rotates every rosette in place by +uAngle (1 spoke per bar) around its live consensus
+// cluster pivot (PIVOT_FS), so wing medallions stay framed on 16:9 and any two rosettes that drift close and join
+// share one axle and turn together as one unified wheel (zero bead-index dependence).
+const VIEW_POS_GLSL = `
+vec2 rosetteViewPos(vec2 worldPos, vec2 pivotPos, vec2 camPos, float ang) {
+  return pivotPos - camPos + rot2(worldPos - pivotPos, ang);
+}
+vec2 rosetteViewDeltaToWorld(vec2 deltaView, float ang) {
+  return rot2(deltaView, -ang);
+}
+`;
+
+// 4-pass strided (j += 2) 1D Gaussian consensus mean-shift over active bead positions -> live cluster axle per bead.
+const PIVOT_FS = GLSL_COMMON + `
+uniform sampler2D uPiv;
 uniform int uN;
-uniform float uDt, uMuK, uSigK, uWK, uMuG, uSigG, uRep, uBurst;
-uniform vec4 uStir;    // world x, y, radius, active
-uniform vec2 uStirV;   // world delta this step
+uniform float uInvSig2, uCut2;
+out vec4 o;
+void main() {
+  int i = int(gl_FragCoord.x);
+  if (i >= uN) { o = vec4(0.0); return; }
+  vec2 pi = texelFetch(uPiv, ivec2(i, 0), 0).xy;
+  vec2 acc = vec2(0.0);
+  float ws = 0.0;
+  for (int j = 0; j < ${M.MAX_N}; j += 2) {
+    if (j >= uN) break;
+    vec2 pj = texelFetch(uPiv, ivec2(j, 0), 0).xy;
+    vec2 d = pi - pj;
+    float d2 = dot(d, d);
+    if (d2 > uCut2) continue;
+    float w = exp(-d2 * uInvSig2);
+    acc += w * pj;
+    ws += w;
+  }
+  o = vec4(ws > 1e-6 ? acc / ws : pi, 0.0, 1.0);
+}`;
+
+// GPU Particle Lenia step: one texel per bead (i = int(gl_FragCoord.x)).
+const SIM_FS = GLSL_COMMON + VIEW_POS_GLSL + `
+uniform sampler2D uPts, uPiv, uCam;
+uniform int uN;
+uniform float uDt, uMuK, uSigK, uWK, uMuG, uSigG, uRep, uBurst, uAngle, uKick, uKickRadius;
+uniform vec4 uStir;    // view-normalized (x*aspect, y, radius/camHalf, active)
+uniform vec2 uStirV;   // view-normalized delta/camHalf this step
 out vec4 o;
 void main() {
   int i = int(gl_FragCoord.x);
@@ -105,15 +142,28 @@ void main() {
       gR -= q * d;
     }
   }
+  vec2 piv = texelFetch(uPiv, ivec2(i, 0), 0).xy;
+  vec2 fromHeart = xi - piv;
+  float rHeart = length(fromHeart);
+  float uWave = (rHeart - uKickRadius) / 1.32;
+  float inT = clamp((3.05 * uMuK - rHeart) / max(0.85 * uMuK, 0.5), 0.0, 1.0);
+  float inRosette = inT * inT * (3.0 - 2.0 * inT);
+  float kShell = uKick > 1e-4 ? exp(-uWave * uWave) * inRosette : 0.0;
+  float kAmp = min(uKick, 1.25) * kShell;
+  float localRep = uRep * (1.0 + 0.95 * kAmp);
+
   float selfK = exp(-sq(uMuK * inv));
   float u = uWK * (sU + selfK);
   float zg = (u - uMuG) / uSigG;
   float G = exp(-zg * zg);
   float dG = -2.0 * zg / uSigG * G;
-  vec2 v = -uRep * gR + dG * uWK * gU;
+  vec2 v = -localRep * gR + dG * uWK * gU;
+  if (kAmp > 1e-4 && rHeart > 0.06) {
+    v += (fromHeart / rHeart) * (kAmp * (0.52 * uWave));
+  }
 
-  // Soft 16:9 stage-edge confinement outside elliptical radius (28.5 x 15.8) so satellites stay on the wall.
-  vec2 ell = xi / vec2(28.5, 15.8);
+  // Soft 16:9 stage-edge confinement outside elliptical radius (30.5 x 16.8) so satellites stay on the wall.
+  vec2 ell = xi / vec2(30.5, 16.8);
   float er = length(ell);
   if (er > 1.0) {
     v -= (0.38 * (er - 1.0) / er) * ell;
@@ -127,11 +177,16 @@ void main() {
   }
   xi += uDt * v;
   if (uStir.w > 0.0) {
-    vec2 ds = xi - uStir.xy;
+    vec4 cam = texelFetch(uCam, ivec2(0, 0), 0);
+    vec2 viewXi = rosetteViewPos(xi, piv, cam.xy, uAngle);
+    vec2 stirPos = uStir.xy * cam.z;
+    float stirRad = max(uStir.z * cam.z, 1e-3);
+    vec2 ds = viewXi - stirPos;
     float rs = length(ds);
-    if (rs < uStir.z) {
-      float w = sq(1.0 - sq(rs / max(uStir.z, 1e-3)));
-      xi += uStirV * w + (ds / max(rs, 0.15)) * (0.05 * uStir.w * w);
+    if (rs < stirRad) {
+      float w = sq(1.0 - sq(rs / stirRad));
+      vec2 dView = (uStirV * cam.z) * w + (ds / max(rs, 0.15)) * (0.05 * uStir.w * w);
+      xi += rosetteViewDeltaToWorld(dView, uAngle);
     }
   }
   xi = clamp(xi, vec2(-256.0), vec2(256.0));
@@ -184,52 +239,21 @@ void main() {
   );
 }`;
 
-// View-space spoke turn: rotates the central rosette in place by uAngle (1 spoke per bar) and counter-turns each
-// satellite wing around its 16:9 wing anchor so every medallion turns smoothly without swinging satellites off 16:9.
-const VIEW_POS_GLSL = `
-const vec2 ANCHORS4[4] = vec2[4](
-  vec2(-19.2,  7.4),
-  vec2( 19.2, -7.4),
-  vec2(-18.4, -7.6),
-  vec2( 18.4,  7.6)
-);
-const vec2 ANCHORS6[6] = vec2[6](
-  vec2(-14.4,  9.9),
-  vec2( 14.4, -9.9),
-  vec2(-14.4, -9.9),
-  vec2( 14.4,  9.9),
-  vec2(-24.0,  0.0),
-  vec2( 24.0,  0.0)
-);
-vec2 rosetteViewPos(vec2 worldPos, int idx, int satCount, vec2 camPos, float ang) {
-  if (idx < ${M.CENTER_N}) {
-    return rot2(worldPos - camPos, ang);
-  }
-  int s = clamp((idx - ${M.CENTER_N}) / ${M.SAT_N}, 0, 5);
-  vec2 anc = satCount >= 5 ? ANCHORS6[s] : ANCHORS4[min(s, 3)];
-  float signTurn = (s & 1) == 0 ? -1.0 : 1.0;
-  float nearCenter = 1.0 - smoothstep(8.5, 13.5, length(worldPos - camPos));
-  vec2 satTurned = anc + rot2(worldPos - anc, signTurn * ang * 1.25) - camPos;
-  vec2 cenTurned = rot2(worldPos - camPos, ang);
-  return mix(satTurned, cenTurned, nearCenter);
-}
-`;
-
 // Pass 1a: Instanced local potential splatting (U, R, U*speed, core density) into 480x270 RGBA16F.
 const SPLAT_VS = GLSL_COMMON + VIEW_POS_GLSL + `
-uniform sampler2D uPts, uCam;
-uniform int uSatCount;
+uniform sampler2D uPts, uPiv, uCam;
 uniform float uAspect, uAngle, uMuK, uSigK;
 out vec2 vLocal;
 out float vSpd;
 void main() {
   vec4 cam = texelFetch(uCam, ivec2(0, 0), 0);
   vec4 p = texelFetch(uPts, ivec2(gl_InstanceID, 0), 0);
+  vec2 piv = texelFetch(uPiv, ivec2(gl_InstanceID, 0), 0).xy;
   vec2 corner = vec2((gl_VertexID & 1) == 0 ? -1.0 : 1.0, (gl_VertexID & 2) == 0 ? -1.0 : 1.0);
   float cut = uMuK + 3.6 * uSigK;
   vLocal = corner * cut;
   vSpd = clamp(p.z / max(cam.w, 0.06), 0.0, 1.0);
-  vec2 viewPos = rosetteViewPos(p.xy, gl_InstanceID, uSatCount, cam.xy, uAngle) + vLocal;
+  vec2 viewPos = rosetteViewPos(p.xy, piv, cam.xy, uAngle) + vLocal;
   vec2 ndc = viewPos / vec2(cam.z * uAspect, cam.z);
   gl_Position = vec4(ndc, 0.0, 1.0);
 }`;
@@ -255,8 +279,8 @@ void main() {
 // ~60 taps x 14,400 texels < 0.05 ms, with zero quad-edge seams anywhere on the 16:9 wall).
 const FAR_FS = GLSL_COMMON + VIEW_POS_GLSL + `
 in vec2 vUv;
-uniform sampler2D uPts, uCam;
-uniform int uN, uSatCount;
+uniform sampler2D uPts, uPiv, uCam;
+uniform int uN;
 uniform float uAspect, uAngle, uPotPack;
 out vec4 o;
 void main() {
@@ -266,7 +290,8 @@ void main() {
   for (int i = 0; i < ${M.MAX_N}; i += 6) {
     if (i >= uN) break;
     vec2 p = texelFetch(uPts, ivec2(i, 0), 0).xy;
-    vec2 vp = rosetteViewPos(p, i, uSatCount, cam.xy, uAngle);
+    vec2 piv = texelFetch(uPiv, ivec2(i, 0), 0).xy;
+    vec2 vp = rosetteViewPos(p, piv, cam.xy, uAngle);
     float r = distance(viewWorld, vp);
     acc += exp(-r / 4.4);
   }
@@ -370,9 +395,8 @@ void main() {
 // Pass 3: Instanced 3D glass-ball beads (lit upper-left side, internal refracted caustic belly, gold Fresnel rim,
 // crisp HDR specular glint; amber #FF9D2E & ruby #C2183C when settled, turquoise #38E0D0 accent when moving fast).
 const BEAD_VS = GLSL_COMMON + VIEW_POS_GLSL + `
-uniform sampler2D uPts, uCam;
-uniform int uSatCount;
-uniform float uAspect, uAngle, uPxHeight, uKick, uKickRadius, uSnare, uSnareAngle, uSnareRadius, uSparkle, uSparkTick, uSeed;
+uniform sampler2D uPts, uPiv, uCam;
+uniform float uAspect, uAngle, uPxHeight, uSnare, uSnareAngle, uSnareRadius, uSparkle, uSparkTick, uSeed;
 out vec2 vLocal;
 out float vSpeed;
 out float vFit;
@@ -382,6 +406,7 @@ out float vTwinkle;
 void main() {
   vec4 cam = texelFetch(uCam, ivec2(0, 0), 0);
   vec4 p = texelFetch(uPts, ivec2(gl_InstanceID, 0), 0);
+  vec2 piv = texelFetch(uPiv, ivec2(gl_InstanceID, 0), 0).xy;
   vec2 corner = vec2((gl_VertexID & 1) == 0 ? -1.0 : 1.0, (gl_VertexID & 2) == 0 ? -1.0 : 1.0);
 
   vSpeed = clamp(p.z / max(cam.w, 0.06), 0.0, 1.0);
@@ -392,12 +417,8 @@ void main() {
   float h = h21(vec2(float(gl_InstanceID) * 0.73 + uSeed * 0.17, uSparkTick));
   vTwinkle = clamp(uSparkle * (h - 0.485) * 2.0, -0.50, 0.68);
 
-  vec2 viewCenter = rosetteViewPos(p.xy, gl_InstanceID, uSatCount, cam.xy, uAngle);
+  vec2 viewCenter = rosetteViewPos(p.xy, piv, cam.xy, uAngle);
   float rCenter = length(viewCenter);
-
-  // Kick repulsion wave steps each ring of beads outward and back as it passes from the heart.
-  float wave = exp(-sq((rCenter - uKickRadius) / 1.25));
-  vec2 radialStep = rCenter > 0.08 ? (viewCenter / rCenter) * (0.44 * uKick * wave) : vec2(0.0);
 
   // Snare single-spoke light catches the beads along that spoke as it runs outward.
   float ang = atan(viewCenter.y, viewCenter.x);
@@ -408,7 +429,7 @@ void main() {
   float worldR = max(baseR, minWorldR) * (1.0 + 0.26 * vTwinkle + 0.10 * vSpokeLit);
 
   vLocal = corner;
-  vec2 world = viewCenter + radialStep + corner * worldR;
+  vec2 world = viewCenter + corner * worldR;
   vec2 ndc = world / vec2(cam.z * uAspect, cam.z);
   gl_Position = vec4(ndc, 0.0, 1.0);
 }`;
@@ -539,12 +560,14 @@ export function createScene() {
   let gl = null, W = 0, H = 0, scale = 0.75, figureMode = 'auto';
   let floatSim = false, floatColor = false;
   let progs = null, vao = null, sim = null, T = null, cpuCloud = null;
-  let texs = new Set(), fbos = new Set(), vaos = new Set();
+  let texs = new Set(), fbos = new Set(), vaos = new Set(), progSet = new Set();
 
   const fresh = () => ({
     seed: 1,
     reseedCount: 0,
     figureOffset: 0,
+    figMorph: null,
+    curFigure: null,
     satCount: 4,
     frames: 0,
     time: 0,
@@ -567,7 +590,6 @@ export function createScene() {
     burstVel: 0,
     energyTr: M.createEnergyTracker(),
     stir: { active: 0, id: null, u: 0.5, v: 0.5, prevU: 0.5, prevV: 0.5, drops: 0, moves: 0, ended: 0, demo: false },
-    approxCam: { x: 0, y: 0, half: 12.8 },
     triggerLog: [],
     view: {},
     metrics: {},
@@ -576,23 +598,28 @@ export function createScene() {
 
   function compileProgram(vsSrc, fsSrc, name) {
     const p = gl.createProgram();
+    progSet.add(p);
     for (const [type, src] of [[gl.VERTEX_SHADER, vsSrc], [gl.FRAGMENT_SHADER, fsSrc]]) {
       const s = gl.createShader(type);
-      gl.shaderSource(s, src);
-      gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
-        const log = gl.getShaderInfoLog(s);
+      try {
+        gl.shaderSource(s, src);
+        gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+          const log = gl.getShaderInfoLog(s);
+          gl.deleteProgram(p);
+          progSet.delete(p);
+          throw new Error(`55 particle lenia ${name} shader: ${log}`);
+        }
+        gl.attachShader(p, s);
+      } finally {
         gl.deleteShader(s);
-        gl.deleteProgram(p);
-        throw new Error(`55 particle lenia ${name} shader: ${log}`);
       }
-      gl.attachShader(p, s);
-      gl.deleteShader(s);
     }
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
       const log = gl.getProgramInfoLog(p);
       gl.deleteProgram(p);
+      progSet.delete(p);
       throw new Error(`55 particle lenia ${name} link: ${log}`);
     }
     const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
@@ -700,8 +727,8 @@ export function createScene() {
     for (const t of texs) gl.deleteTexture(t);
     for (const f of fbos) gl.deleteFramebuffer(f);
     for (const v of vaos) gl.deleteVertexArray(v);
-    for (const p of Object.values(progs || {})) gl.deleteProgram(p.p);
-    texs = new Set(); fbos = new Set(); vaos = new Set();
+    for (const p of progSet) gl.deleteProgram(p);
+    texs = new Set(); fbos = new Set(); vaos = new Set(); progSet = new Set();
     progs = null; vao = null; sim = null; T = null; cpuCloud = null;
   }
 
@@ -754,20 +781,35 @@ export function createScene() {
     H = h;
   }
 
+  function updateGpuPivots(activeN, muK) {
+    const sig = M.pivotSigmaOf(muK);
+    const invSig2 = 1 / (sig * sig), cut2 = sig * sig * 9;
+    for (let it = 0; it < M.PIVOT_ITERS; it++) {
+      quadPass('piv', sim.piv.b, {
+        uPiv: it === 0 ? sim.pts.a : sim.piv.a,
+        uN: activeN,
+        uInvSig2: invSig2,
+        uCut2: cut2,
+      }, activeN, 1);
+      sim.piv.swap();
+    }
+  }
+
   function seedAndWarm(openKnob = 0.5, rosettesKnob = 0.5, zoomKnob = 0.5, cb = 0, bpb = 4) {
     const satCount = M.satelliteCountOf(rosettesKnob);
     st.satCount = satCount;
     const activeN = M.activeBeadCount(satCount);
     const F0 = M.figureAtBeats(cb, bpb, st.figureOffset, figureMode);
+    st.figMorph = null;
+    st.curFigure = F0;
     const ob = M.openBalance(openKnob), zoom = M.zoomScaleOf(zoomKnob);
     const P = { ...F0, muG: F0.muG * ob.muGScale, sigG: F0.sigG * ob.sigGScale, rep: F0.rep * ob.repScale };
     const runSeed = st.seed + st.reseedCount * 7919;
     const stageHalf = M.stageHalfHeight(satCount, P.muK, zoom, ob.repScale);
-    st.approxCam = { x: 0, y: 0, half: stageHalf };
 
     if (floatSim) {
       const { data } = M.seedRosettes(satCount, runSeed);
-      for (const side of [sim.pts.a, sim.pts.b]) {
+      for (const side of [sim.pts.a, sim.pts.b, sim.piv.a, sim.piv.b]) {
         gl.bindTexture(gl.TEXTURE_2D, side.t);
         gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, M.MAX_N, 1, gl.RGBA, gl.FLOAT, data);
       }
@@ -780,12 +822,13 @@ export function createScene() {
       cleanState();
       for (let k = 0; k < M.WARM_STEPS; k++) {
         quadPass('sim', sim.pts.b, {
-          uPts: sim.pts.a, uCam: sim.cam.a, uN: activeN, uDt: P.dt,
+          uPts: sim.pts.a, uPiv: sim.piv.a, uCam: sim.cam.a, uN: activeN, uDt: P.dt,
           uMuK: P.muK, uSigK: P.sigK, uWK: P.wK, uMuG: P.muG, uSigG: P.sigG, uRep: P.rep,
-          uBurst: 0, uStir: [0, 0, 1, 0], uStirV: [0, 0],
+          uBurst: 0, uAngle: 0, uKick: 0, uKickRadius: 0.35, uStir: [0, 0, 0.24, 0], uStirV: [0, 0],
         }, activeN, 1);
         sim.pts.swap();
       }
+      updateGpuPivots(activeN, P.muK);
       quadPass('cam', sim.cam.b, {
         uPts: sim.pts.a, uCam: sim.cam.a, uN: activeN, uSatCount: satCount,
         uDt: 1, uMuK: P.muK, uZoom: zoom, uStageHalf: stageHalf, uSnap: 1,
@@ -794,22 +837,51 @@ export function createScene() {
     } else {
       cpuCloud = M.createCpuCloud(satCount, runSeed);
       for (let k = 0; k < M.WARM_STEPS; k++) M.stepCpuCloud(cpuCloud, P.dt, P);
-      M.measureCpuCloud(cpuCloud, 10, P.muK, zoom);
+      M.measureCpuCloud(cpuCloud, 10, P.muK, zoom, ob.repScale);
       uploadCpuFallback();
     }
     st.simSteps = M.WARM_STEPS;
     st.warmed = true;
   }
 
+  // Live rosettes-knob adjustment: never reseeds the central rosette, and within each anchor layout (1..4 or 5..6)
+  // keeps existing satellites untouched while locally warming only newly added 64-bead satellite slots.
+  function adjustSatellites(newSats, P) {
+    const oldSats = st.satCount;
+    st.satCount = newSats;
+    const activeN = M.activeBeadCount(newSats);
+    const sameLayout = oldSats > 0 && newSats > 0 && ((oldSats >= 5) === (newSats >= 5));
+    const keepSats = newSats <= 0 ? 0 : sameLayout ? Math.min(oldSats, newSats) : 0;
+    const runSeed = st.seed + st.reseedCount * 7919;
+    const slice = newSats > keepSats ? M.warmSatelliteRange(newSats, keepSats, newSats, runSeed, P) : null;
+    if (floatSim) {
+      if (slice && slice.beadCount > 0) {
+        for (const side of [sim.pts.a, sim.pts.b]) {
+          gl.bindTexture(gl.TEXTURE_2D, side.t);
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, slice.xOffset, 0, slice.beadCount, 1, gl.RGBA, gl.FLOAT, slice.data);
+        }
+        gl.bindTexture(gl.TEXTURE_2D, null);
+      }
+      updateGpuPivots(activeN, P.muK);
+    } else if (cpuCloud) {
+      if (slice && slice.beadCount > 0) cpuCloud.data.set(slice.data, slice.xOffset * 4);
+      cpuCloud.satCount = newSats;
+      cpuCloud.N = activeN;
+      M.computeConsensusPivots(cpuCloud.data, activeN, P.muK, cpuCloud.pivots);
+      uploadCpuFallback();
+    }
+  }
+
   function uploadCpuFallback() {
     if (!cpuCloud || !sim) return;
     gl.bindTexture(gl.TEXTURE_2D, sim.ptsTex.t);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, M.MAX_N, 1, gl.RGBA, gl.FLOAT, cpuCloud.data);
+    gl.bindTexture(gl.TEXTURE_2D, sim.pivTex.t);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, M.MAX_N, 1, gl.RGBA, gl.FLOAT, cpuCloud.pivots);
     const c = cpuCloud.cam;
     gl.bindTexture(gl.TEXTURE_2D, sim.camTex.t);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.FLOAT, new Float32Array([c.x, c.y, c.half, c.speedRef]));
     gl.bindTexture(gl.TEXTURE_2D, null);
-    st.approxCam = { x: c.x, y: c.y, half: c.half };
   }
 
   function init(g, { width, height, seed = 1, renderScale = 0.75, figure = 'auto' } = {}) {
@@ -822,6 +894,7 @@ export function createScene() {
       const hasFloatExt = !!gl.getExtension('EXT_color_buffer_float');
       progs = {
         sim: compileProgram(QUAD_VS, SIM_FS, 'sim'),
+        piv: compileProgram(QUAD_VS, PIVOT_FS, 'piv'),
         cam: compileProgram(QUAD_VS, CAM_FS, 'cam'),
         splat: compileProgram(SPLAT_VS, SPLAT_FS, 'splat'),
         far: compileProgram(QUAD_VS, FAR_FS, 'far'),
@@ -838,12 +911,14 @@ export function createScene() {
       if (hasFloatExt) {
         const simSpec = { internalFormat: gl.RGBA32F, format: gl.RGBA, type: gl.FLOAT, filter: gl.NEAREST };
         const pts = makePair(M.MAX_N, 1, simSpec);
-        const cam = pts ? makePair(1, 1, simSpec) : null;
-        if (pts && cam) {
+        const piv = pts ? makePair(M.MAX_N, 1, simSpec) : null;
+        const cam = piv ? makePair(1, 1, simSpec) : null;
+        if (pts && piv && cam) {
           floatSim = true;
-          sim = { pts, cam };
+          sim = { pts, piv, cam };
         } else {
           if (pts) { freeTarget(pts.a); freeTarget(pts.b); }
+          if (piv) { freeTarget(piv.a); freeTarget(piv.b); }
           floatSim = false;
         }
       } else {
@@ -852,6 +927,7 @@ export function createScene() {
       if (!floatSim) {
         sim = {
           ptsTex: makeDataTex(M.MAX_N, 1, gl.RGBA32F, gl.RGBA, gl.FLOAT, new Float32Array(M.MAX_N * 4)),
+          pivTex: makeDataTex(M.MAX_N, 1, gl.RGBA32F, gl.RGBA, gl.FLOAT, new Float32Array(M.MAX_N * 4)),
           camTex: makeDataTex(1, 1, gl.RGBA32F, gl.RGBA, gl.FLOAT, new Float32Array([0, 0, 12.8, 0.22])),
         };
       }
@@ -878,19 +954,22 @@ export function createScene() {
     st.triggerLog.push({ t: now, slot: `trigger${slot}`, holdMs });
     if (st.triggerLog.length > 256) st.triggerLog.shift();
     if (slot === 1) {
-      // Big moment: scatter the beads across the wall and step to the next October figure so they reform into it.
+      // Big moment: scatter the beads across the wall and smoothly morph parameters into the next October figure.
       st.burstVel = Math.min(7.5, st.burstVel + 5.2);
+      if (st.warmed && st.curFigure) st.figMorph = M.startFigureMorph(st.curFigure);
       st.figureOffset = (st.figureOffset + 1) % M.FIGURE_NAMES.length;
       st.bursts++;
       return true;
     }
     if (slot === 2) {
+      if (st.warmed && st.curFigure) st.figMorph = M.startFigureMorph(st.curFigure);
       st.figureOffset = (st.figureOffset + 1) % M.FIGURE_NAMES.length;
       return true;
     }
     if (slot === 3) {
       st.reseedCount++;
       st.warmed = false;
+      st.figMorph = null;
       return true;
     }
     return false;
@@ -924,16 +1003,15 @@ export function createScene() {
     return false;
   }
 
-  function stepSim(P, activeN, satCount, pace, zoom, stageHalf, aspect, nSub) {
+  function stepSim(P, activeN, satCount, pace, zoom, repScale, stageHalf, aspect, kickWave, kickRadius, nSub) {
     const dt = P.dt * pace;
     const S = st.stir;
-    let stirVec = [0, 0, 1, 0], stirDelta = [0, 0];
+    let stirNorm = [0, 0, 0.24, 0], stirDeltaNorm = [0, 0];
     if (S.active > 0) {
-      const [wx, wy] = M.screenToWorld(S.u, S.v, st.approxCam.x, st.approxCam.y, st.approxCam.half, aspect, st.viewAngle);
-      const [px0, py0] = M.screenToWorld(S.prevU, S.prevV, st.approxCam.x, st.approxCam.y, st.approxCam.half, aspect, st.viewAngle);
-      const rad = 0.24 * st.approxCam.half;
-      stirVec = [wx, wy, rad, 1];
-      stirDelta = [(wx - px0) / Math.max(1, nSub), (wy - py0) / Math.max(1, nSub)];
+      const nx = (M.clamp01(S.u) * 2 - 1) * aspect, ny = 1 - M.clamp01(S.v) * 2;
+      const px0 = (M.clamp01(S.prevU) * 2 - 1) * aspect, py0 = 1 - M.clamp01(S.prevV) * 2;
+      stirNorm = [nx, ny, 0.24, 1];
+      stirDeltaNorm = [(nx - px0) / Math.max(1, nSub), (ny - py0) / Math.max(1, nSub)];
       S.prevU = S.u;
       S.prevV = S.v;
     }
@@ -941,9 +1019,10 @@ export function createScene() {
     if (floatSim) {
       for (let s = 0; s < nSub; s++) {
         quadPass('sim', sim.pts.b, {
-          uPts: sim.pts.a, uCam: sim.cam.a, uN: activeN, uDt: dt,
+          uPts: sim.pts.a, uPiv: sim.piv.a, uCam: sim.cam.a, uN: activeN, uDt: dt,
           uMuK: P.muK, uSigK: P.sigK, uWK: P.wK, uMuG: P.muG, uSigG: P.sigG, uRep: P.rep,
-          uBurst: st.burstVel, uStir: stirVec, uStirV: stirDelta,
+          uBurst: st.burstVel, uAngle: st.viewAngle, uKick: kickWave, uKickRadius: kickRadius,
+          uStir: stirNorm, uStirV: stirDeltaNorm,
         }, activeN, 1);
         sim.pts.swap();
         st.simSteps++;
@@ -958,13 +1037,16 @@ export function createScene() {
       cpuCloud.N = activeN;
       const extra = {
         burst: st.burstVel,
-        stir: S.active > 0 ? { x: stirVec[0], y: stirVec[1], r: stirVec[2], active: 1, vx: stirDelta[0], vy: stirDelta[1] } : null,
+        viewAngle: st.viewAngle,
+        kick: kickWave,
+        kickRadius,
+        stir: S.active > 0 ? { nx: stirNorm[0], ny: stirNorm[1], nr: stirNorm[2], active: 1, dnx: stirDeltaNorm[0], dny: stirDeltaNorm[1] } : null,
       };
       for (let s = 0; s < nSub; s++) {
         M.stepCpuCloud(cpuCloud, dt, P, extra);
         st.simSteps++;
       }
-      M.measureCpuCloud(cpuCloud, M.STEP_DT, P.muK, zoom);
+      M.measureCpuCloud(cpuCloud, M.STEP_DT, P.muK, zoom, repScale);
       uploadCpuFallback();
     }
     st.burstVel *= Math.exp(-M.STEP_DT / 0.24);
@@ -995,7 +1077,7 @@ export function createScene() {
     const zoom = M.zoomScaleOf(ctl.zoom);
     const exposure = Number.isFinite(ctl.intensity) ? ctl.intensity : 1;
 
-    if (!st.warmed || satCount !== st.satCount) seedAndWarm(ctl.open, ctl.rosettes, ctl.zoom, cb, bpb);
+    if (!st.warmed) seedAndWarm(ctl.open, ctl.rosettes, ctl.zoom, cb, bpb);
 
     // Bar turn: smoothly advance view rotation by one spoke per bar (view transform only, zero jump on clock seeks).
     st.viewAngle = (st.viewAngle + M.spokeTurnDelta(st.camClk.dC, bpb, pace)) % (2 * Math.PI);
@@ -1041,7 +1123,15 @@ export function createScene() {
       energy: eLanes,
     });
 
-    const F = M.figureAtBeats(cb, bpb, st.figureOffset, figureMode);
+    const targetF = M.figureAtBeats(cb, bpb, st.figureOffset, figureMode);
+    const dMorphBeats = st.camClk.dC > 1e-6 ? st.camClk.dC : rawDt * (Math.max(30, bpm) / 60);
+    const steppedMorph = M.stepFigureMorph(st.figMorph, targetF, dMorphBeats, M.MORPH_BEATS);
+    const F = steppedMorph.fig;
+    st.figMorph = steppedMorph.morphState;
+    st.curFigure = F;
+    if (satCount !== st.satCount) {
+      adjustSatellites(satCount, { ...F, muG: F.muG * ob.muGScale, sigG: F.sigG * ob.sigGScale, rep: F.rep * ob.repScale });
+    }
     const pad = M.padAt(cb, bpb, 2);
     const baseRep = F.rep * ob.repScale;
     const effP = {
@@ -1050,25 +1140,31 @@ export function createScene() {
       wK: F.wK,
       muG: Math.max(0.12, F.muG * ob.muGScale + M.BEAT.PAD_MUG * (2 * pad - 1)),
       sigG: F.sigG * ob.sigGScale,
-      rep: baseRep * (1 + M.BEAT.KICK_REP * sig.kick),
+      rep: baseRep,
       dt: F.dt,
       steps: F.steps,
     };
 
+    const clockKickAge = st.kicks.length ? Math.max(0, st.time - st.kicks[st.kicks.length - 1]) : 2;
+    const kickAge = w >= 0.5 ? clockKickAge : Math.max(0, st.time - st.lastEnergyKickAt);
+    const kickRadius = M.kickWaveRadius(kickAge);
+    const kickShow = Math.min(1.2, sig.kick);
+
     const aspect = fw / Math.max(1, fh);
-    const stageHalf = M.stageHalfHeight(satCount, effP.muK, zoom);
-    st.approxCam.half = M.lerp(st.approxCam.half, stageHalf, 1 - Math.exp(-2.0 * rawDt));
+    const stageHalf = M.stageHalfHeight(satCount, effP.muK, zoom, ob.repScale);
 
     st.acc += rawDt;
     let stepsRun = 0;
     while (st.acc >= M.STEP_DT * 0.999 && stepsRun < 3) {
-      stepSim(effP, activeN, satCount, pace, zoom, stageHalf, aspect, effP.steps);
+      stepSim(effP, activeN, satCount, pace, zoom, ob.repScale, stageHalf, aspect, sig.kick, kickRadius, effP.steps);
       st.acc -= M.STEP_DT;
       stepsRun++;
     }
     if (stepsRun === 3) st.acc = 0;
+    if (floatSim && stepsRun > 0) updateGpuPivots(activeN, effP.muK);
 
     const ptsRef = floatSim ? sim.pts.a : sim.ptsTex;
+    const pivRef = floatSim ? sim.piv.a : sim.pivTex;
     const camRef = floatSim ? sim.cam.a : sim.camTex;
     const potPack = floatColor ? 1.0 : 0.35;
     const potUnpack = 1.0 / potPack;
@@ -1081,7 +1177,7 @@ export function createScene() {
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE);
     setUniforms(progs.splat, {
-      uPts: ptsRef, uCam: camRef, uSatCount: satCount, uAspect: aspect, uAngle: st.viewAngle,
+      uPts: ptsRef, uPiv: pivRef, uCam: camRef, uAspect: aspect, uAngle: st.viewAngle,
       uMuK: effP.muK, uSigK: effP.sigK, uWK: effP.wK, uBaseRep: baseRep, uPotPack: potPack,
     });
     gl.bindVertexArray(vao);
@@ -1090,15 +1186,10 @@ export function createScene() {
 
     // 1b. Evaluate smooth far-out stone-ripple distance potential into T.far (160x90, zero quad-edge seams).
     quadPass('far', T.far, {
-      uPts: ptsRef, uCam: camRef, uN: activeN, uSatCount: satCount, uAspect: aspect, uAngle: st.viewAngle, uPotPack: potPack,
+      uPts: ptsRef, uPiv: pivRef, uCam: camRef, uN: activeN, uAspect: aspect, uAngle: st.viewAngle, uPotPack: potPack,
     });
 
     // 2. Render rose-window gold wire filigree, ruby stained-glass fill & stone ripples into T.scene.
-    const clockKickAge = st.kicks.length ? Math.max(0, st.time - st.kicks[st.kicks.length - 1]) : 2;
-    const kickAge = w >= 0.5 ? clockKickAge : Math.max(0, st.time - st.lastEnergyKickAt);
-    const kickRadius = M.clamp(1.2 + kickAge * 22.0, 1.2, 16.0);
-    const kickShow = Math.min(1.2, sig.kick);
-
     const snareAge = Math.max(0, st.time - st.lastSnareAt);
     const snareRadius = M.clamp(1.5 + snareAge * 20.0, 1.5, 11.0);
     const snareAngle = (st.snareSpoke / M.SPOKES) * 2 * Math.PI + st.viewAngle;
@@ -1117,8 +1208,7 @@ export function createScene() {
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     setUniforms(progs.beads, {
-      uPts: ptsRef, uCam: camRef, uSatCount: satCount, uAspect: aspect, uAngle: st.viewAngle, uPxHeight: T.scene.h,
-      uKick: kickShow, uKickRadius: kickRadius,
+      uPts: ptsRef, uPiv: pivRef, uCam: camRef, uAspect: aspect, uAngle: st.viewAngle, uPxHeight: T.scene.h,
       uSnare: Math.min(1.2, sig.snare), uSnareAngle: snareAngle, uSnareRadius: snareRadius,
       uSparkle: sig.hat, uSparkTick: Math.floor(cb * 4), uSeed: st.seed,
     });
@@ -1170,11 +1260,15 @@ export function createScene() {
       repScale: Math.round(ob.repScale * 1000) / 1000,
       rosettes: 1 + satCount,
       N: activeN,
+      muK: Math.round(effP.muK * 1000) / 1000,
       muG: Math.round(effP.muG * 1000) / 1000,
       rep: Math.round(effP.rep * 1000) / 1000,
+      morph: Math.round((F.morph || 0) * 1000) / 1000,
       pace: Math.round(pace * 1000) / 1000,
       wire: Math.round(wire * 1000) / 1000,
       zoom: Math.round(zoom * 1000) / 1000,
+      stageHalf: Math.round(stageHalf * 1000) / 1000,
+      kickRadius: Math.round(kickRadius * 1000) / 1000,
       kicks: st.kickN,
       kicksFromEnergy: st.energyKickN,
       bursts: st.bursts,
@@ -1264,7 +1358,7 @@ export const DETAIL = [
   { name: 'figure', type: 'text', default: 'auto', values: ['auto', ...M.FIGURE_NAMES] },
 ];
 
-export const SHADERS = Object.freeze({ QUAD_VS, SIM_FS, CAM_FS, SPLAT_VS, SPLAT_FS, FAR_FS, FIELD_FS, BEAD_VS, BEAD_FS, DOWN_FS, UP_FS, FINAL_FS });
+export const SHADERS = Object.freeze({ QUAD_VS, PIVOT_FS, SIM_FS, CAM_FS, SPLAT_VS, SPLAT_FS, FAR_FS, FIELD_FS, BEAD_VS, BEAD_FS, DOWN_FS, UP_FS, FINAL_FS });
 
 export default {
   ...createScene(),

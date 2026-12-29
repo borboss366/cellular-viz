@@ -7,9 +7,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_CHROME, serveExperiments, launchChrome } from '../../../tools/headless-lib.mjs';
+import { STEPPER } from './flow-lab-proof-lib.mjs';
 
 const CHROME_LIMIT_MS = 180e3;
-const hasChrome = fs.existsSync(DEFAULT_CHROME), SECS = 5;
+const hasChrome = fs.existsSync(DEFAULT_CHROME), FRAMES = 360;
 const EXP_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../experiments');
 
 function loadSpec() {
@@ -43,8 +44,14 @@ test('55: experiment value.* rows pass in headless Chrome across core variants',
         clock: 'metronome',
         audio: 'clock',
       });
-      const p = await C.openPage({ url: `${srv.base}/scene.html?${q}`, width: 1920, height: 1080 });
-      await new Promise(r => setTimeout(r, SECS * 1000));
+      const p = await C.openPage({ url: `${srv.base}/scene.html?${q}`, width: 1920, height: 1080, init: STEPPER });
+      let ready = false;
+      for (let i = 0; i < 100 && !ready; i++) {
+        ready = await p.evaluate(`!!(window.__flowStep && window.__qa && __qa.clock && __qa.particleLenia && document.readyState === 'complete')`).catch(() => false);
+        if (!ready) await new Promise(r => setTimeout(r, 50));
+      }
+      assert.ok(ready, `${name}: scene started`);
+      await p.evaluate(`(() => { for (let i = 0; i < ${FRAMES}; i++) { __flowStep.advance(); __flowStep.frame(); } })()`);
       const vals = JSON.parse(await p.evaluate(`(() => { const __qa = window.__qa; return ${read}; })()`));
       await p.close();
       t.diagnostic(`${name}: g ${vals.g}, w ${vals.w}, rosettes ${vals.rosettes} (N ${vals.N}), figure ${vals.figure}, kicks ${vals.kicks}, stirOk ${vals.stirOk}`);
