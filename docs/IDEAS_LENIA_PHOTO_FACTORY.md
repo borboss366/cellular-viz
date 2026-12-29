@@ -235,7 +235,8 @@ second mode later.
 3. **Glass Plankton's sheet of 24 settings**, for his pick; shading
    after.
 4. **The Darkroom**, then **The Night Shift**. The Darkroom starts from
-   existing code; the comic one is many small pieces and is never late.
+   existing code; the comic one is many small pieces and can grow one
+   machine at a time.
 
 Before code, each gets its five lines agreed with him, as the skill
 says.
