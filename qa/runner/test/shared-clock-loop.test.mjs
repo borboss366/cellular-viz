@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawnLimited } from './child-limit.mjs';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -25,10 +25,11 @@ test('shared-clock-loop: a signal during the launch closes the launched browser 
     fs.mkdirSync(path.join(pw, 'node_modules/playwright'), { recursive: true }); fs.mkdirSync(tmp);
     fs.writeFileSync(path.join(pw, 'node_modules/playwright/index.js'), STUB);
     fs.writeFileSync(log, '');
-    child = spawn(process.execPath, [path.join(ROOT, 'tools/shared-clock-loop.mjs'), '1'],
-      { cwd: ROOT, env: { ...process.env, PLAYWRIGHT_FROM: pw, STUB_LOG: log, TMPDIR: tmp }, stdio: ['ignore', 'ignore', 'pipe'] });
+    // under a time limit (#707): the tool starts a Chromium for real, here a stub's
+    child = spawnLimited('shared-clock-loop.test.mjs', process.execPath, [path.join(ROOT, 'tools/shared-clock-loop.mjs'), '1'],
+      { cwd: ROOT, env: { ...process.env, PLAYWRIGHT_FROM: pw, STUB_LOG: log, TMPDIR: tmp }, stdio: ['ignore', 'ignore', 'pipe'] }, 30000);
     let err = ''; child.stderr.on('data', d => { err += d; });
-    const exited = new Promise(r => child.on('exit', (code, signal) => r({ code, signal })));
+    const exited = child.exited;
     const lines = () => fs.readFileSync(log, 'utf8').split('\n').filter(Boolean);
     for (let t = Date.now(); !lines().includes('launch'); ) {
       assert.ok(Date.now() - t < 10e3, `the stub's launch was never called: ${err}`);

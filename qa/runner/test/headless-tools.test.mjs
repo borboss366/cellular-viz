@@ -78,3 +78,39 @@ test('headless Chrome tools: the scene-check patterns find what they should', ()
   assert.ok(!viaLib("import { launchChrome } from '../headless-lib.mjs';", 'experiments/99-x-check.mjs'), 'no other path from a scene check');
   assert.ok(!viaLib("import { other } from '../tools/headless-lib.mjs';", 'experiments/99-x-check.mjs'), 'not without launchChrome');
 });
+
+// #707: suite runs hung for hours on a test's headless Chrome (in the test's own node, and in a tool a test spawned);
+// node:test's timeout ends the test but leaves the Chrome and the child, and with them the run. So every test file
+// that starts one through the lib gives it a limit (launchChrome's limitMs: past it the Chrome is killed and the
+// test fails with the name given), and every test that spawns one of the tools found above does it through
+// spawnLimited (qa/runner/test/child-limit.mjs), never a bare spawn.
+test('tests that start a headless Chrome, or a tool that does: each under a time limit (#707)', () => {
+  const tests = files('qa/runner/test').filter(f => f.endsWith('.test.mjs')).map(f => ({ f, s: fs.readFileSync(path.join(ROOT, f), 'utf8') }));
+  const toolPaths = tools.map(t => t.f).filter(f => f !== 'tools/headless-lib.mjs');
+  let viaLibTests = 0, spawning = 0;
+  for (const { f, s } of tests) {
+    const code = codeOf(s);
+    const calls = [...code.matchAll(/\blaunchChrome\(\{([^}]*)\}\)/g)];
+    // the lib's own test starts stand-ins, some without a limit on purpose (the socket that goes is what fails them)
+    if (f === 'qa/runner/test/headless-lib.test.mjs') continue;
+    if (viaLib(s, f)) {
+      viaLibTests++;
+      assert.ok(calls.length && calls.every(m => /\blimitMs:/.test(m[1])), `${f}: launchChrome({ ..., limitMs }) on every call`);
+      const name = path.basename(f);
+      assert.ok(calls.every(m => m[1].includes(`name: '${name}'`)), `${f}: launchChrome's name is the file's, ${name}`);
+    }
+    // a spawn whose first line names one of those tools: an async one only through spawnLimited, a sync one
+    // (spawnSync, execFileSync) with its own timeout: in the call (the 600 characters after it, as far as the next call)
+    for (const m of code.matchAll(/\b(spawn|spawnSync|execFile|execFileSync)\(/g)) {
+      const line = code.slice(m.index, code.indexOf('\n', m.index));
+      const named = toolPaths.filter(t => line.includes(`'${t}'`) || line.includes(`'${path.basename(t)}'`) && line.includes(`'${path.dirname(t).split('/').pop()}'`));
+      if (!named.length) continue;
+      const call = code.slice(m.index, m.index + 600).split(/\b(?:spawn|spawnSync|execFile|execFileSync)\(/)[1];
+      const sync = m[1].endsWith('Sync');
+      assert.ok(sync && /\btimeout:/.test(call), `${f}: ${m[1]} of ${named.join(', ')} with no time limit; ${sync ? 'give it a timeout' : 'use spawnLimited (qa/runner/test/child-limit.mjs)'}`);
+    }
+    if (/\bspawnLimited\(/.test(code)) spawning++;
+  }
+  assert.ok(viaLibTests >= 8, `the lib's tests were found (${viaLibTests})`);
+  assert.ok(spawning >= 2, `scene-strip and shared-clock-loop spawn theirs under a limit (${spawning})`);
+});

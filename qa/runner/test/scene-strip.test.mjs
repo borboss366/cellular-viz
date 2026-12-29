@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawnLimited } from './child-limit.mjs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, rangesOf, stripPlan, framesTo, missed, notOnStrip, shiftPage, barsToShift, readyCheck } from '../../../tools/scene-strip-frames.mjs';
 import { createRequire } from 'node:module';
@@ -135,11 +135,13 @@ function stubChrome() {
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function gone(pid) { for (let i = 0; i < 50 && alive(pid); i++) await sleep(100); return !alive(pid); }
-const runTool = (bin, ...a) => spawn(process.execPath, [path.join(ROOT, 'tools/scene-strip.mjs'), '42-cake-three', '--chrome', bin, ...a], { stdio: ['ignore', 'pipe', 'pipe'] });
-const exitOf = kid => new Promise(r => kid.on('exit', (code, signal) => r({ code, signal })));
+// a time limit on every child (#707): a run of the suite once hung 1 h 48 min on this tool, past node:test's timeout
+const LIMIT = 30000, FILE = 'scene-strip.test.mjs';
+const runTool = (bin, ...a) => spawnLimited(FILE, process.execPath, [path.join(ROOT, 'tools/scene-strip.mjs'), '42-cake-three', '--chrome', bin, ...a], { stdio: ['ignore', 'pipe', 'pipe'] }, LIMIT);
+const exitOf = kid => kid.exited;
 const profileOf = stub => stub.argv.find(a => a.startsWith('--user-data-dir=')).slice('--user-data-dir='.length);
 
-test('clean-up: a Chrome that never starts is killed and its profile removed when the tool gives up', { timeout: 30000 }, async () => {
+test('clean-up: a Chrome that never starts is killed and its profile removed when the tool gives up', { timeout: 40000 }, async () => {
   const s = stubChrome();
   try {
     const kid = runTool(s.bin);
@@ -154,7 +156,7 @@ test('clean-up: a Chrome that never starts is killed and its profile removed whe
   } finally { fs.rmSync(s.dir, { recursive: true, force: true }); }
 });
 
-test('clean-up: SIGTERM and SIGINT to the tool kill its Chrome and remove the profile', { timeout: 30000 }, async () => {
+test('clean-up: SIGTERM and SIGINT to the tool kill its Chrome and remove the profile', { timeout: 40000 }, async () => {
   for (const sig of ['SIGTERM', 'SIGINT']) {
     const s = stubChrome();
     try {
@@ -172,11 +174,11 @@ test('clean-up: SIGTERM and SIGINT to the tool kill its Chrome and remove the pr
   }
 });
 
-test('bad arguments exit 2 before any Chrome starts', async () => {
+test('bad arguments exit 2 before any Chrome starts', { timeout: 40000 }, async () => {
   const s = stubChrome();
   try {
     for (const a of [['16-hodge-kaleidoscope', '--port', '8790'], ['99-no-such-scene'], []]) {
-      const kid = spawn(process.execPath, [path.join(ROOT, 'tools/scene-strip.mjs'), ...a, '--chrome', s.bin], { stdio: 'ignore' });
+      const kid = spawnLimited(FILE, process.execPath, [path.join(ROOT, 'tools/scene-strip.mjs'), ...a, '--chrome', s.bin], { stdio: 'ignore' }, LIMIT);
       assert.equal((await exitOf(kid)).code, 2, a.join(' '));
     }
     assert.ok(!fs.existsSync(s.out), 'no Chrome was started');

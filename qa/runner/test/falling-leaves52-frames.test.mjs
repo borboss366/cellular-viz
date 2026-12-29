@@ -11,6 +11,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DEFAULT_CHROME, serveExperiments, launchChrome } from '../../../tools/headless-lib.mjs';
+// its Chrome is killed past this and the test fails with its name, never hangs the suite (#707); 3x its time alone, 180 s at least
+const CHROME_LIMIT_MS = 180e3;
 
 const hasChrome = fs.existsSync(DEFAULT_CHROME);
 // the form before 27 Dec, put back when window.__oldSmooth is set (checked as each shader is given)
@@ -67,7 +69,7 @@ const MOMENTS = [
 test('52 on a GPU: the smoothstep fix leaves the 11 stepped frames the same look (mean luminance, pixels that differ)', { skip: !hasChrome && `no Chrome at ${DEFAULT_CHROME}` }, async t => {
   let srv = null, C = null;
   try {
-    srv = await serveExperiments({ port: 0 }); C = await launchChrome({ prefix: 'fl52-frames-', name: 'fl52-frames' });
+    srv = await serveExperiments({ port: 0 }); C = await launchChrome({ prefix: 'fl52-frames-', name: 'falling-leaves52-frames.test.mjs', limitMs: CHROME_LIMIT_MS });
     const p = await C.openPage({ url: `${srv.base}/52-falling-leaves.mjs`, width: 960, height: 540, init: INIT });
     await p.evaluate(PAGE);
     let rows = 0;

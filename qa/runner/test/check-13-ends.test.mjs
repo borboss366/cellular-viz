@@ -30,7 +30,9 @@ function run(middle, other) {
   const out = path.join(tmp, 'out');
   const r = spawnSync(process.execPath, ['--import', pathToFileURL(path.join(tmp, 'reg.mjs')).href, path.join(root, 'qa', 'check-13-ends.mjs'),
     '--seconds', '8', '--recipes', 'vortex', '--only', 'energy 1', '--out', out],
-  { env: { ...process.env, MOCK_PW: pathToFileURL(path.join(tmp, 'pw.mjs')).href, MOCK_ENDS: JSON.stringify({ middle, other }) }, encoding: 'utf8' });
+  // a time limit (#707): the script starts a Chromium for real, here a stand-in's
+  { env: { ...process.env, MOCK_PW: pathToFileURL(path.join(tmp, 'pw.mjs')).href, MOCK_ENDS: JSON.stringify({ middle, other }) }, encoding: 'utf8', timeout: 60e3 });
+  if (r.error?.code === 'ETIMEDOUT') throw new Error(`check-13-ends.test.mjs: qa/check-13-ends.mjs ran past its time limit of 60 s and was stopped`);
   const json = JSON.parse(fs.readFileSync(path.join(out, 'ends.json'), 'utf8'));
   fs.rmSync(tmp, { recursive: true, force: true });
   return { code: r.status, cases: json.recipes.vortex.cases, middle: json.recipes.vortex.middle, log: r.stdout + r.stderr };
