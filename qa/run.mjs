@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { expName } from './run-exp.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '..');
@@ -30,12 +31,12 @@ const variants = args.variants ? fs.readFileSync(args.variants, 'utf8') : null;
 const expRoot = args.experiments ? path.resolve(args.experiments) : null;
 const tag = args.tag ? String(args.tag).replace(/[^\w-]+/g, '-') : '';
 
-// qa folder: existing one with the same number prefix, else the experiment name. A scene on the host is named by
-// its module (scene.html?s=06-lenia-effects -> 06-...), not by scene.html.
-const expName = exp.match(/^scene\.html\?(?:.*&)?s=([\w-]+)/)?.[1] || exp.replace(/\.html$/, '');
-const num = expName.slice(0, 3);
+// qa folder: existing one with the same number prefix, else the experiment name (qa/run-exp.mjs: a hosted scene by
+// its module, scene.html?s=06-lenia-effects -> 06-...)
+const name = expName(exp);
+const num = name.slice(0, 3);
 const expDir = fs.readdirSync(here).find(d => d.startsWith(num) && fs.statSync(path.join(here, d)).isDirectory())
-  || expName;
+  || name;
 const pad = n => String(n).padStart(2, '0');
 const now = new Date();
 const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;

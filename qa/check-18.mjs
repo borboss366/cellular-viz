@@ -1,5 +1,5 @@
 // RETIRED (#703): 18 Little Bang's page and module (18-little-bang.html, .mjs) were deleted 11 Dec (027c3e57), so this
-// check has nothing to open: it says so and exits 2. Kept as the record of what the page was checked for; its successor,
+// check has nothing to open: it says so and exits 2 (Playwright is loaded only after that check). Kept as the record of what the page was checked for; its successor,
 // 18-little-bang-2 on the scene host, is not this physics. qa/runner/experiment.mjs and its test still use the name
 // "check-18" as an example of the checks field.
 // Was: physics + speed check for 18 Little Bang.   node qa/check-18.mjs [--experiments dir]
@@ -20,7 +20,6 @@
 //  9–12. #75: beamline camera on axis, bunches cross on the downbeat, Mach cone angle, jets on snares (see block 9–12).
 //  7. fps (vsync p95, frames > 20 ms) at 1080p, 1440p and 4K for collide and quench at
 //     n = 150k and 1M, plus strings and auto at default.
-import { chromium } from 'playwright';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -34,6 +33,7 @@ if (!fs.existsSync(path.join(expDir, '18-little-bang.html'))) {
   console.error(`qa/check-18.mjs is retired: ${path.join(expDir, '18-little-bang.html')} is not there (the page was deleted 11 Dec, #703)`);
   process.exit(2);
 }
+const { chromium } = await import('playwright');   // after the retirement check, so that it runs with no Playwright installed
 const server = http.createServer((q, res) => { const p = path.join(expDir, path.basename(new URL(q.url, 'http://x').pathname)); if (!fs.existsSync(p)) { res.writeHead(404); return res.end(); } res.writeHead(200, { 'content-type': ({ '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css' })[path.extname(p).toLowerCase()] || 'text/html; charset=utf-8' }); fs.createReadStream(p).pipe(res); });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}/18-little-bang.html`;
