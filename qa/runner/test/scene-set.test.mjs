@@ -169,7 +169,7 @@ test('the conductor: B and ` send blackout / calm to every scene, the same again
 
 test('every numbered scene loads panic.js and takes ?clock= (so the set\'s query reaches its clock)', () => {
   const pages = fs.readdirSync(EX).filter(f => /^\d\d-.*\.html$/.test(f));
-  assert.ok(pages.length >= 20);
+  assert.ok(pages.length >= 15, `${pages.length} pages`);   // 15 since five old pages went to trash/ (#703)
   for (const f of pages) assert.match(fs.readFileSync(path.join(EX, f), 'utf8'), /<script src="panic\.js"><\/script>/, f);
 });
 

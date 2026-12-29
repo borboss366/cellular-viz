@@ -18,7 +18,7 @@ const src = f => fs.readFileSync(path.join(EXP, f), 'utf8');
 test('audition: a scene page is NN-name.html that loads panic.js; the tool pages are not; the set\'s scenes are', () => {
   const all = fs.readdirSync(EXP).filter(f => f.endsWith('.html'));
   const scenes = all.filter(f => A.isScenePage(f, src(f)));
-  assert.ok(scenes.length >= 20, `${scenes.length} scenes`);
+  assert.ok(scenes.length >= 15, `${scenes.length} scenes`);   // 15 since five old pages went to trash/ (#703)
   for (const f of ['clock-conductor.html', 'set.html', 'setup-check.html', 'audition.html', 'clock-publish.html', 'clock-truth.html']) assert.ok(!scenes.includes(f), `${f} is not a scene`);
   const set = JSON.parse(src('set.json'));
   // a hosted scene (scene.html?s=<id>, #374) is not an NN-name.html page; its module is experiments/<id>.mjs

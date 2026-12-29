@@ -68,7 +68,7 @@ test('clockLate: every page that loads clock.js exposes __qa.clockLate (AudioIn.
     if (!SETS_CLOCK_LATE_RE.test(src) && !viaHost) missing.push(f);
   }
   assert.deepEqual(missing, [], `pages on the clock without __qa.clockLate: ${missing.join(', ')}`);
-  assert.ok(onClock >= 24, `${onClock} pages on the clock`);
+  assert.ok(onClock >= 20, `${onClock} pages on the clock`);   // 20 since five old pages went to trash/ (#703)
   // the rule itself: a wiring-only page's own getter counts, a bare mention in a comment does not
   assert.ok(SETS_CLOCK_LATE_RE.test("Object.defineProperty(window.__qa, 'clockLate', { get: () => clock.lateStats })"));
   assert.ok(SETS_CLOCK_LATE_RE.test('window.__qa = AudioIn.qa(audio, window.__qa || {});'));
