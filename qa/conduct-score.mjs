@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The conductor scorer (#188 Task 2; docs/CELLULAR_VIZ_BRIEF_CONDUCTOR.md, rulings R2–R8, A1–A7, R5′, R14, R15).
+// The conductor scorer (#188 Task 2; docs/done/CELLULAR_VIZ_BRIEF_CONDUCTOR.md, rulings R2–R8, A1–A7, R5′, R14, R15).
 // A session JSONL from the conductor page plus each track's reference grid (the Beat This! sidecar) → per-track and
 // session numbers for the CONDUCTED clock (with the user's fixes) and the TRACKER ALONE (the shadow, R3), the error
 // episodes and the verdict on every fix, the crossfade windows, and the gate (R7). Pure functions, node-tested in

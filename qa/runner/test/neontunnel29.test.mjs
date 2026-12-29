@@ -1,4 +1,4 @@
-// 29 · Neon Tunnel (docs/CELLULAR_VIZ_BRIEF_NEON_TUNNEL.md, parts 1 and 3): the maths in experiments/29-neon-tunnel-math.mjs
+// 29 · Neon Tunnel (docs/done/CELLULAR_VIZ_BRIEF_NEON_TUNNEL.md, parts 1 and 3): the maths in experiments/29-neon-tunnel-math.mjs
 // (the bend, the comfort caps, the ride on the beat, the path and the change knob, the kicks as electric impulses), the
 // scene module run against a stand-in WebGL2 context (init, frames, dispose frees everything). The page's wiring is the
 // scene host's since stage 2 (29-neon-tunnel.html deleted; frozen-neon.test.mjs).

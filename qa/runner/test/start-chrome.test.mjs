@@ -21,12 +21,13 @@ function run(psLines, args = []) {
   const ps = path.join(d, 'ps');
   fs.writeFileSync(ps, ['/sbin/launchd', ...psLines, ''].join('\n'));
   try {
-    return spawnSync('sh', [SCRIPT, '--dry-run', ...args], { encoding: 'utf8', env: { ...process.env, START_CHROME_PS: ps } });
+    // --dry-run starts no Chrome; the timeout is the suite's rule for any test that spawns a Chrome tool (#707)
+    return spawnSync('sh', [SCRIPT, '--dry-run', ...args], { encoding: 'utf8', env: { ...process.env, START_CHROME_PS: ps }, timeout: 20000 });
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
 }
 
 test('start-chrome.sh: the syntax', () => {
-  assert.equal(spawnSync('sh', ['-n', SCRIPT]).status, 0);
+  assert.equal(spawnSync('sh', ['-n', SCRIPT], { timeout: 20000 }).status, 0);
 });
 
 test('start-chrome.sh: not running -> start with the flags (and the URLs)', () => {

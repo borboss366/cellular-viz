@@ -1,4 +1,4 @@
-// The bleed's same-picture proof (docs/CELLULAR_VIZ_BRIEF_PAINT_POUR_BLEED.md, Checks: "with knob 4 at the bottom and
+// The bleed's same-picture proof (docs/done/CELLULAR_VIZ_BRIEF_PAINT_POUR_BLEED.md, Checks: "with knob 4 at the bottom and
 // beat gain 0, the frames are identical to today's", in the host proofs' style). 24 Paint Pour's page runs in node
 // against a recording WebGL2 (paint24-run.mjs): every GL call of every frame, with its arguments, compared with
 // Object.is, no tolerance.

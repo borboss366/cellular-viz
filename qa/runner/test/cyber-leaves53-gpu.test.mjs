@@ -10,6 +10,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DEFAULT_CHROME, serveExperiments, launchChrome } from '../../../tools/headless-lib.mjs';
+// its Chrome is killed past this and the test fails with its name, never hangs the suite (#707); 3x its time alone, 180 s at least
+const CHROME_LIMIT_MS = 180e3;
 
 const hasChrome = fs.existsSync(DEFAULT_CHROME), SECS = 8;
 // pnan: pow, but NaN for a negative base; defined after the shader's last precision line, overloaded for vec2..vec4
@@ -36,7 +38,7 @@ async function run(C, base, query, init) {
 test('53 on a GPU: with pow giving NaN for a negative base the leaves still fall; the motion after 8 s', { skip: !hasChrome && `no Chrome at ${DEFAULT_CHROME}` }, async t => {
   let srv = null, C = null;
   try {
-    srv = await serveExperiments({ port: 0 }); C = await launchChrome({ prefix: 'cl53-gpu-', name: 'cl53-gpu' });
+    srv = await serveExperiments({ port: 0 }); C = await launchChrome({ prefix: 'cl53-gpu-', name: 'cyber-leaves53-gpu.test.mjs', limitMs: CHROME_LIMIT_MS });
     const nan = await run(C, srv.base, '', PNAN);
     t.diagnostic(`pow-NaN run: ${nan.pnan.calls} pow calls in ${nan.pnan.shaders} shaders replaced; ${JSON.stringify(nan.motion)}`);
     assert.ok(nan.pnan.shaders >= 4 && nan.pnan.calls >= 4, 'the replacement reached the shaders (53 has 4 live pow calls in 4: the flight\'s place, the leaves\' and the shadows\' size, the final tone)');

@@ -1,5 +1,5 @@
 // tools/lenia-ab.mjs: 06 Lenia Effects' backbeat hold, today's picture against the held one on the same frame
-// (docs/CELLULAR_VIZ_BRIEF_LENIA_RISE.md, stage 2; #590). The scene module is served patched, in memory (nothing on disk
+// (docs/done/CELLULAR_VIZ_BRIEF_LENIA_RISE.md, stage 2; #590). The scene module is served patched, in memory (nothing on disk
 // changes): every frame is drawn a second time with the hold skipped (uAB = 1, which leaves today's lines as they are),
 // both are read back, and the page compares them on the gate's luminance (sRGB decoded, Rec. 709, as
 // qa/check-shared.mjs): pixels that differ, the frame mean, the 91 10° windows (160×120 at step 40 on the stage's

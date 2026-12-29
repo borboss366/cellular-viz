@@ -98,7 +98,7 @@ test('prune-runs --cap-mb: under the cap nothing more goes; over it the oldest g
   // 2 MB a run, and every cap half a run away from a total: du adds 0 KB a folder on APFS, 4 KB on ext4 (the box)
   const mb2 = 2048;   // run(..., kb)
   const a1 = run('28-aurora', '2026-12-01-0900-pr400', mb2), a2 = run('28-aurora', '2026-12-11-0900-pr410', mb2), a3 = run('28-aurora', '2026-12-12-2300-pr420', mb2);
-  const b1 = run('02-lenia', '2026-12-11-1000-pr411', mb2), b2 = run('02-lenia', '2026-12-12-0800-pr419', mb2);
+  const b1 = run('01-gray-scott', '2026-12-11-1000-pr411', mb2), b2 = run('01-gray-scott', '2026-12-12-0800-pr419', mb2);
   fs.utimesSync(a2, new Date('2026-12-13T00:00:00Z'), new Date('2026-12-13T00:00:00Z'));   // a fresh mtime does not save a named run
   // 10 MB in all; 30 days: nothing is that old. A cap of 11: nothing goes
   let r = prune(['--qa-home', qa, '--cap-mb', '11', '--delete', '--today', '2026-12-13']);
@@ -109,14 +109,14 @@ test('prune-runs --cap-mb: under the cap nothing more goes; over it the oldest g
   r = prune(['--qa-home', qa, '--days', '10', '--cap-mb', '5', '--delete', '--today', '2026-12-13']);
   assert.equal(r.status, 0, r.stderr);
   const gone = [...r.stdout.matchAll(/^deleted {2}(\S+)/gm)].map(m => m[1]);
-  assert.deepEqual(gone, ['28-aurora/runs/2026-12-01-0900-pr400', '28-aurora/runs/2026-12-11-0900-pr410', '02-lenia/runs/2026-12-11-1000-pr411'], 'the old one, then the oldest for the cap');
+  assert.deepEqual(gone, ['28-aurora/runs/2026-12-01-0900-pr400', '28-aurora/runs/2026-12-11-0900-pr410', '01-gray-scott/runs/2026-12-11-1000-pr411'], 'the old one, then the oldest for the cap');
   assert.match(r.stdout, /3 run\(s\) \(6 MB\) deleted: 1 older than 10 days \(2 MB\), 2 over the cap of 5 MB \(4 MB\); 4 MB left; each scene's newest run kept \(2\)/);
   assert.doesNotMatch(r.stdout, /still over the cap/);
   assert.ok(fs.existsSync(a3) && fs.existsSync(b2), 'each scene\'s newest stays');
   // a listing (no --delete) lists the same way and deletes nothing
-  const c = run('02-lenia', '2026-12-01-0000-old', mb2);
+  const c = run('01-gray-scott', '2026-12-01-0000-old', mb2);
   r = prune(['--qa-home', qa, '--days', '30', '--cap-mb', '5', '--today', '2026-12-13']);
-  assert.match(r.stdout, /would go 02-lenia\/runs\/2026-12-01-0000-old/);
+  assert.match(r.stdout, /would go 01-gray-scott\/runs\/2026-12-01-0000-old/);
   assert.match(r.stdout, /would delete \(run again with --delete\): 0 older than 30 days/);
   assert.ok(fs.existsSync(c));
   fs.rmSync(root, { recursive: true, force: true });
@@ -125,7 +125,7 @@ test('prune-runs --cap-mb: under the cap nothing more goes; over it the oldest g
 test('prune-runs --cap-mb: each scene\'s newest is kept even when that leaves it over the cap, and it says so', () => {
   const { root, qa, run } = tree();
   // sizes off the MB boundaries, so the rounding is the same with ext4's 4 KB a folder: 4000 (4008) KB left → 4 MB
-  const n1 = run('28-aurora', '2026-12-12-0900-pr420', 2000), n2 = run('02-lenia', '2026-11-01-0000-only', 2000);
+  const n1 = run('28-aurora', '2026-12-12-0900-pr420', 2000), n2 = run('01-gray-scott', '2026-11-01-0000-only', 2000);
   const o = run('28-aurora', '2026-12-10-0900-pr410', 1500);
   const r = prune(['--qa-home', qa, '--cap-mb', '1', '--delete', '--today', '2026-12-13']);
   assert.equal(r.status, 0, r.stderr);
@@ -172,6 +172,28 @@ test('prune-runs --cap-mb: links and qa-audio are still refused before anything 
     assert.equal(r.status, 3, JSON.stringify(odd) + r.stdout + r.stderr); assert.match(r.stderr, /tab or a newline/);
     assert.ok(fs.existsSync(w) && fs.existsSync(early));
     fs.rmSync(w, { recursive: true });
+  }
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+// #695: a scene's newest run (or a dot-named one) is never a candidate, but day_of and du -sk read it: the check on its
+// name comes first, so it is the same clean refusal, with and without --cap-mb, and nothing goes
+test('prune-runs: a tab or a newline in the newest run\'s name is refused (exit 3) before anything reads it', () => {
+  const { root, qa, run } = tree();
+  // early is old and not its scene's newest: a real candidate in another scene, still there after each refusal
+  const early = run('00-first', '2026-11-01-0000-a'); run('00-first', '2026-12-12-0000-b');
+  for (const odd of ['2026-12-12-0000-new\nb', '2026-12-12-0000-new\tb', '.2026-12-12-0000-dot\nb']) {
+    const old = run('28-aurora', '2026-11-01-0000-old');
+    const w = run('28-aurora', odd);
+    for (const cap of [['--cap-mb', '1'], []]) {
+      const r = prune(['--qa-home', qa, ...cap, '--delete', '--today', '2026-12-13']);
+      const what = `${JSON.stringify(odd)} ${cap.join(' ')}: ${r.stdout}${r.stderr}`;
+      assert.equal(r.status, 3, what);
+      assert.match(r.stderr, /^prune-runs: refused: a run folder in .*28-aurora\/runs has a tab or a newline in its name\n$/, what);
+      assert.equal(r.stdout, '', what);
+      assert.ok(fs.existsSync(w) && fs.existsSync(old) && fs.existsSync(early), `nothing deleted: ${what}`);
+    }
+    fs.rmSync(path.join(qa, 'qa', '28-aurora'), { recursive: true });
   }
   fs.rmSync(root, { recursive: true, force: true });
 });

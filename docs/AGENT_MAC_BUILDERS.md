@@ -251,7 +251,9 @@ and has not seen your reasoning; that is its use.
 - **Which pull requests:** any that change code. Not docs, notes, a
   one-line promotion in a set file, or a run vehicle.
 - **When:** after your own tests pass and the pull request is up.
-  It runs beside the box's runs; do not wait for the box.
+  The box comes after it: its labels go on the final head, once the
+  reviews are done ("Box results wake the head", under "Working on
+  the box"; the user, 29 Dec).
 - **How**, under herdr-core, from the pull request's worktree:
   `hc run --bg --name review-<pr> --cwd <worktree> reviewer "Pull request #<n>. Brief: <path>, section <name>. Base: origin/main. Report with hc send $HC_TERMINAL_ID when your comment is posted."`
   with your own address filled in. `hc templates` must list
@@ -287,9 +289,9 @@ and has not seen your reasoning; that is its use.
   4. Answer on the pull request in one comment: each finding with
      "fixed in <sha>" or "done in <sha>", or why it is not a fault
      or was left for the user.
-  5. The head moved, so the box's results are for the old commit:
-     put `runner-test` back, and `qa-ready` if the picture could
-     have changed.
+  5. No box labels yet: the head is not final while a review round
+     is still to come. If a label is already on (a pull request
+     opened with `runner-test`), take it off until the reviews end.
   6. `hc kill review-<pr>`, `hc rm review-<pr>`.
   7. **The second review**, when you pushed fixes after the first: launch the reviewer again on the new head
      (`review-<pr>-2`). Tell it the first review is on the pull
@@ -299,7 +301,7 @@ and has not seen your reasoning; that is its use.
      second review.
   8. **Its findings are yours again**, as steps 3 to 6: fix the
      must-fix and do the "to consider" (or answer why not), answer
-     on the pull request, the box's runs again.
+     on the pull request.
   9. **The third review**, when you pushed fixes after the second:
      launch the reviewer on the new head (`review-<pr>-3`), with the
      same ask (a verdict on each second-round must-fix, and the
@@ -308,8 +310,9 @@ and has not seen your reasoning; that is its use.
      fixes the third review's findings itself, unless one changes a
      look or goes against a ruling of yours; those still come to
      you"). Fix each as new commits, answer on the pull request,
-     then one short review of those fixes alone, and the box's runs
-     again (step 5). A finding that would change a look, or goes
+     then one short review of those fixes alone. When a round is
+     clean, or after that short review, the head is final: now the
+     box labels and the waiter ("Box results wake the head"). A finding that would change a look, or goes
      against the brief or a ruling of his: do not fix it; list it
      for him, one line, with your view, and wait.
 - **It stops there.** After the third round comes one short review
@@ -404,6 +407,41 @@ read with that in mind.
 **If the box is silent** (no result on a labelled pull request for
 30 minutes): `qa/status.sh` first; then tell the user what it shows.
 A loaded ollama model holds the GPU; that is his to stop.
+
+### Box results wake the head (the user, 29 Dec)
+
+On #691 the box's last result was posted at 01:15 and the pull
+request was marked ready at 01:39: a finished run went unnoticed,
+and the box also spent about 24 minutes finishing runs of a commit
+that was already old.
+
+- **The box labels go on the final commit only.** `runner-test` and
+  `qa-ready` go on when the reviews are done and nothing more is
+  coming for that head. Not while a fix is still on its way: a push
+  after the label sends the box a run nobody will use.
+- **Every time you put `runner-test` or `qa-ready` on a pull request,
+  start one waiter for it in its own terminal**, after both labels the
+  head needs are on (it waits for the labels it finds when it starts):
+  `hc run --bg --name box-<PR> --cwd <your worktree> node tools/box-wait.mjs <PR> <head commit> --notify $HC_TERMINAL_ID`.
+  It reads GitHub once a minute until every result asked for on that
+  commit is posted (the box labels on the PR when it starts, or
+  `--want`), then prints pass or fail and exits. It also stops, saying
+  why, when the head moves, when the PR is merged or closed, or after
+  `--limit-min` (180 by default). Only the box's own comments count
+  (the owner's account, the box's exact first line, the last line
+  `<!-- pi -->`, and qa-ready's marker). Its line reaches you twice: through
+  `--notify`, as a message, and as the terminal's exit note. Both
+  arrive when your current tool call ends, so they reach you while
+  you work on something else. No `until … sleep` loops in your own
+  shell for this.
+- **When a result arrives, the next step on that pull request comes
+  first**, before anything else you were doing: ready-to-merge, the
+  fix, or telling the user.
+- One waiter per pull request. A waiter whose head moved is replaced
+  by a new one for the new head, when that head is final. If
+  `box-<PR>` is still there (live or finished), `hc kill box-<PR>`
+  and `hc rm box-<PR>` before starting the new one; when its result
+  is read, `hc rm box-<PR>`.
 
 ## Getting work in
 
@@ -541,6 +579,29 @@ on hold for my look are never on that list."
   stops and tells him before merging.
 - If auto mode or a prompt blocks one of those merges, the head leaves
   it to him and says so. It never looks for another way to merge.
+
+## A scene change with the same pixels (the user, 29 Dec)
+
+The user answered on decision page #708 (question 6, "decide once"),
+after 43 and 42 went onto the camera kit with identical stills:
+"From now on, such a pull request goes ready to merge without my look,
+when all of its strip's frames have the same pixels as main and its
+frozen record is the same; the pull request says so and links the
+stills."
+
+- **When it applies:** a pull request that changes a scene's code but
+  not what it shows:
+  - every frame of the scene's strip (`tools/scene-strip.mjs`), made
+    on main and on the pull request's head, has the same pixels;
+  - the scene's frozen record (its `qa/runner/test/frozen-*.test.mjs`)
+    is the same.
+- **The pull request says so and links the stills** of both.
+- **Then no `hold` for his look.** It goes `ready-to-merge` as any
+  other pull request: the reviews done, the box passed on the head, no
+  question open.
+- **Not covered:** a scene with no frozen record, a frozen record that
+  changed, or a strip with any frame that differs. Those wait for his
+  look as before.
 
 ## Steered from a phone (herdr-core)
 

@@ -1,4 +1,4 @@
-// 24 Paint Pour, paint that bleeds on a shaking surface (docs/CELLULAR_VIZ_BRIEF_PAINT_POUR_BLEED.md): the brief's maths
+// 24 Paint Pour, paint that bleeds on a shaking surface (docs/done/CELLULAR_VIZ_BRIEF_PAINT_POUR_BLEED.md): the brief's maths
 // tests (experiments/24-bleed.mjs), knob 4 and its pick-up, the beat gain's cap on the shake, the no-beat kicks, and the
 // float64 trace the area and topology truths read, unchanged by any of it (the page run in node, paint24-run.mjs).
 import test from 'node:test';

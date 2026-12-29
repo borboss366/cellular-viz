@@ -1,6 +1,6 @@
 // 30 · Glyph Rain: the scene as a #85 module (init / resize / frame / press / release / dispose / reset, qa), hosted
 // by scene-host.js with no page of its own: scene.html?s=30-glyph-rain. Its adapter is the HOST export at the end.
-// The look (.claude/skills/webgl-scene/SKILL.md, section 1; docs/CELLULAR_VIZ_BRIEF_GLYPH_RAIN.md):
+// The look (.claude/skills/webgl-scene/SKILL.md, section 1; docs/done/CELLULAR_VIZ_BRIEF_GLYPH_RAIN.md):
 //   reference  a wall of terminal text seen through a pane of water: columns of characters streaming down, and every
 //              bass hit sends a ripple across the pane that bends the text
 //   palette    one hue at a time on true black (amber #ffb347, cyan #3fe0ff, magenta #ff4fa3, green #59ff8a, violet

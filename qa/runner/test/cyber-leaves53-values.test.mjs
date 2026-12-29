@@ -8,6 +8,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DEFAULT_CHROME, serveExperiments, launchChrome } from '../../../tools/headless-lib.mjs';
+// its Chrome is killed past this and the test fails with its name, never hangs the suite (#707); 3x its time alone, 180 s at least
+const CHROME_LIMIT_MS = 360e3;   // 109 s alone on the Mac (29 Dec)
 
 const hasChrome = fs.existsSync(DEFAULT_CHROME), SECS = 12;   // the drop variant's glitch is at bar 4, 8 s in
 const DIR = new URL('../../experiments/', import.meta.url);
@@ -22,7 +24,7 @@ function passes(g, v) {
 test('53: the experiment file\'s value rows read real values for g1, g0, g3, nobeat, drop and some knob ends', { skip: !hasChrome && `no Chrome at ${DEFAULT_CHROME}` }, async t => {
   let srv = null, C = null;
   try {
-    srv = await serveExperiments({ port: 0 }); C = await launchChrome({ prefix: 'cl53-values-', name: 'cl53-values' });
+    srv = await serveExperiments({ port: 0 }); C = await launchChrome({ prefix: 'cl53-values-', name: 'cyber-leaves53-values.test.mjs', limitMs: CHROME_LIMIT_MS });
     const read = `JSON.stringify({ ${Object.entries(SPEC.values).map(([k, e]) => `${JSON.stringify(k)}: (() => { try { return ${e}; } catch (e) { return 'throws'; } })()`).join(', ')} })`;
     for (const name of VARIANTS) {
       const v = SPEC.variants.find(x => x.name === name);

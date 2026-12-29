@@ -233,6 +233,61 @@ test('43 fly-through for the rise gate: roomy holes only, never during a texture
   assert.equal(M.HOLE_ROOM, 0.25); assert.equal(Math.round(M.TURN_MAX * 180 / Math.PI), 90); assert.equal(M.SKIN_BEATS, 4);  // the dissolve takes 4 beats (was 2)
 });
 
+// #701: a fly-through asked for on a shape whose holes are all too small to dive through held that shape for good: the
+// sequencer waited for a dive the camera would never start (seed 1, a press at beat 80: 10 morphs in 256 beats, not 29)
+const run701 = (pressAt, ctl = {}) => { const s = M.createStepper(); s.reset(1); let F, firstDive = null, pressShape = null, pressNext = null; const shapes = [];
+  for (let i = 0; i < 256 * 30; i++) { const b = i / 30;
+    if (pressAt === b) { pressShape = F.metrics.shape; pressNext = F.metrics.next; s.press(3); }
+    F = s.step({ t: b / 2, beats: b, controls: { beatGain: 1, camera: 1, ...ctl } });
+    if (shapes.at(-1) !== F.metrics.shape) shapes.push(F.metrics.shape);
+    if (pressAt !== null && b >= pressAt && firstDive === null && F.metrics.diving) firstDive = b; }
+  return { m: F.metrics, shapes, firstDive, pressShape, pressNext }; };
+test('43 fly-through press on a shape with no roomy hole: the morphs go on (#701)', () => {
+  const free = run701(null);
+  for (const at of [80, 96, 120]) {
+    const { m, shapes } = run701(at);
+    assert.ok(m.morphs >= free.m.morphs - 2, `press at ${at}: ${m.morphs} morphs in 256 beats (${free.m.morphs} with no press)`);
+    assert.ok(new Set(shapes).size > 8, `press at ${at}: ${new Set(shapes).size} shapes`);
+  }
+});
+test('43 fly-through press: it flies through, also from a tight shape and from the trefoils (#701 review 1)', () => {
+  // at camera 0 the camera never flies through by itself, so every dive is the press's
+  assert.equal(run701(null, { camera: 0 }).m.dives, 0);
+  const fly = M.FLY_THROUGH, tre = n => byName[n].variant === 1;
+  assert.ok(['bagel', 'urn', 'trefoil'].every(n => !fly.has(n)) && ['key ring', 'glasses'].every(n => fly.has(n)));
+  // at rest on a trefoil (9), the bagel (81), the amphora (89), and the glasses (105, one it can fly through)
+  const want = { 9: 'trefoil', 81: 'bagel', 89: 'amphora', 105: 'glasses' };
+  for (const at of [9, 81, 89, 105]) {
+    const r = run701(at, { camera: 0 });
+    assert.equal(r.m.dives, 1, `press at ${at} on ${r.pressShape}: ${r.m.dives} dives`);
+    assert.ok(r.firstDive - at < 40, `press at ${at} on ${r.pressShape}: the dive starts at ${r.firstDive}`);
+    assert.ok(r.m.morphs >= run701(null, { camera: 0 }).m.morphs - 2, `press at ${at}: ${r.m.morphs} morphs`);
+    assert.equal(r.pressShape, want[at]); assert.equal(r.pressNext, null);
+    if (at === 9) assert.ok(r.shapes.some(n => !tre(n) && byName[n].genus > 0), 'out of the trefoils');
+  }
+  // from a trefoil with two or three holes it steps straight down, a hole a shape, then to one it can fly through (review 2)
+  for (const at of [17, 25]) {
+    const r = run701(at, { camera: 0 }), i = r.shapes.indexOf(r.pressShape), j = r.shapes.findIndex((n, k) => k > i && fly.has(n));
+    const path = r.shapes.slice(i, j + 1), g = path.map(n => byName[n].genus);
+    assert.ok(g[0] >= 2 && tre(path[0]), `beat ${at}: ${path[0]}`);
+    assert.ok(g.slice(0, -1).every((x, k) => k === 0 || x === g[k - 1] - 1) && g.at(-2) === 0, `beat ${at}: ${path.join(' > ')}`);
+  }
+  // every trefoil the seeds bring, pressed on: out of the trefoils and through a hole, at camera 0
+  let pressed = 0;
+  for (let seed = 1; seed <= 8; seed++) {
+    const s = M.createStepper(); s.reset(seed); let F, at = null;
+    for (let i = 0; i < 200 * 30; i++) { const b = i / 30; F = s.step({ t: b / 2, beats: b, controls: { beatGain: 1, camera: 0 } });
+      if (at === null && !F.metrics.next && tre(F.metrics.shape)) { at = b; s.press(3); } }
+    if (at !== null) { pressed++; assert.ok(F.metrics.dives >= 1, `seed ${seed}: a press at ${at.toFixed(2)} on a trefoil, ${F.metrics.dives} dives`); }
+  }
+  assert.ok(pressed >= 3, `${pressed} seeds with a trefoil`);
+});
+test('43 fly-through press with no hole allowed (holes 0): it brings the next shape at once, as before, and holds nothing (#701)', () => {
+  const flat = run701(80, { holes: 0 }), none = run701(null, { holes: 0 });
+  assert.equal(flat.m.dives, 0); assert.ok(flat.m.morphs >= none.m.morphs, `${flat.m.morphs} morphs (${none.m.morphs} with no press)`);
+  assert.ok(flat.shapes.every(n => byName[n].genus === 0));
+});
+
 // The user, 25 Dec: "the shape suddenly jumps left or right", on a track with dense, syncopated percussion. The clock
 // jumps there (the tracker's or the shared clock's phase fixes of a quarter beat or more); the camera took a jump as play
 // and a backward one as a seek that snapped the look and the morph. The clock below jumps the way those fixes do

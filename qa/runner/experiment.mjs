@@ -3,7 +3,7 @@
 // It is data only. The runner, the measuring code and the check scripts never come from the PR (see README.md).
 // The format is in qa/experiments/README.md; this file validates it, expands it into runs and turns results into gates.
 //
-//   node qa/runner/experiment.mjs qa/experiments/57.json     → "ok: 6 runs, 5 gates" or the errors, exit 1
+//   node qa/runner/experiment.mjs qa/experiments/641.json    → "ok: 52-falling-leaves, 20 runs, 47 gates, 0 checks" or the errors, exit 1
 //
 // A new debug probe is one entry in probes.mjs; this file only asks probes.mjs whether a debug field is valid.
 import fs from 'node:fs';
@@ -435,6 +435,12 @@ export function checkMd(title, gates, notes = []) {
   return `# ${title}\n\n| gate | result | detail |\n|---|---|---|\n`
     + gates.map(g => `| ${cell(g.name)} | ${g.skipped ? 'ℹ️' : g.ok ? '✅' : '❌'} | ${cell(g.value)} |`).join('\n')
     + (notes.length ? '\n' + notes.map(([k, v]) => `| ${cell(k)} | ℹ️ | ${cell(v)} |`).join('\n') : '') + '\n';
+}
+
+/** #573: throws when the page answered an HTTP error (resp: Playwright's goto result; null, a same-document goto, passes) */
+export function assertPageServed(resp, page) {
+  const status = resp ? resp.status() : 0;
+  if (status >= 400) throw new Error(`${page}.html answered HTTP ${status} (not on this tree?)`);
 }
 
 export function loadFile(file) {

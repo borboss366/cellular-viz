@@ -1,5 +1,5 @@
 // The scene host: a scene module that brings its own adapter (`export const HOST`), so a new hosted scene is new files
-// only (docs/CELLULAR_VIZ_BRIEF_GLYPH_RAIN.md, "How it ships"). A stand-in module with HOST runs through bootHost; a
+// only (docs/done/CELLULAR_VIZ_BRIEF_GLYPH_RAIN.md, "How it ships"). A stand-in module with HOST runs through bootHost; a
 // bad HOST fails with the field named; a name with neither fails as before; the three listed scenes keep ADAPTERS.
 import test from 'node:test';
 import assert from 'node:assert/strict';

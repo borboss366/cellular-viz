@@ -4,7 +4,7 @@
 //   branch: the PR's head branch when the runner knew it (the viewer's live link, #162); null on older lines
 //   status: queued → running → failed | ready → merged      waitingOn: dev | qa-box | user
 //
-//   node qa/builds.mjs start  --page 25-shape-shifter-2 --pr 57 --commit acef3bb [--kind viz] [--branch page-25]  → prints the build id (status queued)
+//   node qa/builds.mjs start  --page 23-shape-shifter --pr 57 --commit acef3bb [--kind viz] [--branch page-23]  → prints the build id (status queued)
 //   node qa/builds.mjs set    --id <id> --status running
 //   node qa/builds.mjs finish --id <id> --check qa/<page>/checks/<stamp> [--swipe /run/<exp>/<stamp>/compare]
 //                             → gates from that check.md, status failed (waiting on dev) or ready (waiting on user)
