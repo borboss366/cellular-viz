@@ -105,9 +105,11 @@ export function createStepper() {
     st.prevPieces = S.pieces; st.prevN = S.n;
     // the camera: the keys' sway, the orbit knob's steady turn, a small shake on each beat the cake cracks itself
     const orbit = M.orbitRate(ctl.orbit ?? 0.5);
-    // the kit's turn with its hold on a seek (turnByBeats), fed this frame's angle in 42's own order: dB x perBeat, with
-    // perBeat = orbit x 2 pi / BEATS, rounds an ulp apart (up to 1.1e-15 rad from frame 4946; tools/camera-record-42.mjs)
-    st.az = turnByBeats(st.az, dB * orbit * 2 * Math.PI / M.BEATS, 1, jumped || !(dB > 0)) % (2 * Math.PI);
+    // the kit's turn with its hold on a seek (turnByBeats). It is given this frame's angle, worked out in 42's own order,
+    // and a perBeat of 1, because the kit's dB x perBeat (perBeat = orbit x 2 pi / BEATS) rounds an ulp apart from it: the
+    // heading moved up to 2.2e-16 rad and the eye 1.1e-15 units, on 1 to 9 frames in 5 of tools/camera-record-42.mjs's
+    // 12 runs, the first at frame 4946. The angle is above 0 exactly when dB is (orbit >= 0), so the kit's hold is 42's
+    st.az = turnByBeats(st.az, dB * orbit * 2 * Math.PI / M.BEATS, 1, jumped) % (2 * Math.PI);
     const cam = S.cam.slice();
     cam[0] += st.az;
     const chop = M.CHOPS.find(c => cb >= c && cb < c + 0.6);
