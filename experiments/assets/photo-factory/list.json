@@ -1,0 +1,61 @@
+{
+  "v": 1,
+  "items": [
+    {
+      "id": "colour-card",
+      "kind": "photo",
+      "src": "colour-card.jpg",
+      "text": "test card: every bar should look its own colour",
+      "w": 800,
+      "h": 600
+    },
+    {
+      "id": "face",
+      "kind": "photo",
+      "src": "face.jpg",
+      "text": "happy new year from table 4!",
+      "w": 640,
+      "h": 800
+    },
+    {
+      "id": "bright",
+      "kind": "photo",
+      "src": "bright.jpg",
+      "text": "a very bright card",
+      "w": 800,
+      "h": 600
+    },
+    {
+      "id": "dark",
+      "kind": "photo",
+      "src": "dark.jpg",
+      "text": "",
+      "w": 800,
+      "h": 600
+    },
+    {
+      "id": "tall",
+      "kind": "photo",
+      "src": "tall.jpg",
+      "text": "<b>markup arrives as letters</b> & stays text",
+      "w": 450,
+      "h": 1000
+    },
+    {
+      "id": "wide",
+      "kind": "photo",
+      "src": "wide.jpg",
+      "text": "a wide one, and a line of exactly eighty letters, to show the longest text fits.",
+      "w": 1200,
+      "h": 400
+    },
+    {
+      "id": "clip",
+      "kind": "video",
+      "src": "clip.mp4",
+      "text": "a made test clip, six seconds",
+      "w": 640,
+      "h": 360
+    }
+  ]
+}
