@@ -67,6 +67,7 @@ export const MANIFEST = {
   'flowlab13.test.mjs': 'sample text: its brief named in a comment',
   'frozen-aurora.test.mjs': 'sample text: its brief named in a comment',
   'frozen-bang2.test.mjs': 'sample text: its brief named in a comment',
+  'frozen-cake42-camera.test.mjs': 'sample text: its brief named in a comment',
   'frozen-flow-lab.test.mjs': 'sample text: its brief named in a comment',
   'frozen-hodge.test.mjs': 'sample text: its brief named in a comment',
   'frozen-lenia.test.mjs': 'sample text: its brief named in a comment',
