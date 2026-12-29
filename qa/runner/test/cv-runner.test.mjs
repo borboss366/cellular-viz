@@ -175,3 +175,24 @@ test('prune-runs --cap-mb: links and qa-audio are still refused before anything 
   }
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+// #695: a scene's newest run (or a dot-named one) is never a candidate, but day_of and du -sk read it: the check on its
+// name comes first, so it is the same clean refusal, with and without --cap-mb, and nothing goes
+test('prune-runs: a tab or a newline in the newest run\'s name is refused (exit 3) before anything reads it', () => {
+  const { root, qa, run } = tree();
+  const early = run('00-first', '2026-11-01-0000-a');
+  for (const odd of ['2026-12-12-0000-new\nb', '2026-12-12-0000-new\tb', '.2026-12-12-0000-dot\nb']) {
+    const old = run('28-aurora', '2026-11-01-0000-old');
+    const w = run('28-aurora', odd);
+    for (const cap of [['--cap-mb', '1'], []]) {
+      const r = prune(['--qa-home', qa, ...cap, '--delete', '--today', '2026-12-13']);
+      const what = `${JSON.stringify(odd)} ${cap.join(' ')}: ${r.stdout}${r.stderr}`;
+      assert.equal(r.status, 3, what);
+      assert.match(r.stderr, /^prune-runs: refused: a run folder in .*28-aurora\/runs has a tab or a newline in its name\n$/, what);
+      assert.equal(r.stdout, '', what);
+      assert.ok(fs.existsSync(w) && fs.existsSync(old) && fs.existsSync(early), `nothing deleted: ${what}`);
+    }
+    fs.rmSync(path.join(qa, 'qa', '28-aurora'), { recursive: true });
+  }
+  fs.rmSync(root, { recursive: true, force: true });
+});
