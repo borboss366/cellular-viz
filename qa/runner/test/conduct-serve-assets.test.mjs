@@ -20,6 +20,8 @@ import net from 'node:net';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import * as S from '../../conduct-serve.mjs';
 import { DEFAULT_CHROME, launchChrome } from '../../../tools/headless-lib.mjs';
+// its Chrome is killed past this and the test fails with its name, never hangs the suite (#707); 3x its time alone, 180 s at least
+const CHROME_LIMIT_MS = 180e3;
 
 const REPO = S.REPO, GLB = path.join(REPO, 'experiments/assets/42/cake.glb');
 // a free port on 127.0.0.1 (as start-show.test.mjs's), never the show's (8790) or the phones' preview port (8801)
@@ -161,13 +163,14 @@ test('conduct-serve assets: ?cake=glb draws the file on the stage server and fro
     servers.push(await startServer(REPO, devPort, pin.T));
     const pinPort = await testPort();
     servers.push(await startServer(pin.dir, pinPort, pin.T));
-    chrome = await launchChrome({ prefix: 'assets-test-', name: 'conduct-serve-assets' });
+    chrome = await launchChrome({ prefix: 'assets-test-', name: 'conduct-serve-assets.test.mjs', limitMs: CHROME_LIMIT_MS });
     for (const [label, port] of [['working copy', devPort], ['pin', pinPort]]) {
       const page = await chrome.openPage({ url: `http://127.0.0.1:${port}/experiments/scene.html?s=42-cake-three&cake=glb&clock=metronome&audio=clock` });
       try {
         let model = null;
         for (let i = 0; i < 300; i++) {
-          model = await page.evaluate(`(window.__qa && window.__qa.cake && window.__qa.cake.model) || null`).catch(() => null);
+          // a page not ready yet reads null; a Chrome past its limit (or gone) fails the test at once, with this file's name
+          model = await page.evaluate(`(window.__qa && window.__qa.cake && window.__qa.cake.model) || null`).catch(e => { if (chrome.failed) throw chrome.failed; return null; });
           if (model && (model.state === 'ready' || model.state === 'stand-in')) break;
           await sleep(100);
         }

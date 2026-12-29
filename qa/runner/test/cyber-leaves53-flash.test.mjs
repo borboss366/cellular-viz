@@ -17,6 +17,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DEFAULT_CHROME, serveExperiments, launchChrome } from '../../../tools/headless-lib.mjs';
+// its Chrome is killed past this and the test fails with its name, never hangs the suite (#707); 3x its time alone, 180 s at least
+const CHROME_LIMIT_MS = 300e3;   // about a minute alone (its skip line)
 import { WORKER } from '../../flash-worker.mjs';
 
 const hasChrome = fs.existsSync(DEFAULT_CHROME), on = process.env.CL53_FLASH === '1';
@@ -67,7 +69,7 @@ async function measure(C, base, FLASH, { frames, song = false, c = {} }) {
 test('53: the flash rows on stepped frames, the fall, Neon 0 and 1, and the drop', { skip: !on ? 'set CL53_FLASH=1 (about a minute)' : !hasChrome && `no Chrome at ${DEFAULT_CHROME}`, timeout: 40 * 60e3 }, async t => {
   let srv = null, C = null;
   try {
-    const FLASH = flashTap(); srv = await serveExperiments({ port: 0 }); C = await launchChrome({ prefix: 'cl53-flash-', name: 'cl53-flash' });
+    const FLASH = flashTap(); srv = await serveExperiments({ port: 0 }); C = await launchChrome({ prefix: 'cl53-flash-', name: 'cyber-leaves53-flash.test.mjs', limitMs: CHROME_LIMIT_MS });
     for (const [name, o] of [['the normal fall', { frames: 1200 }], ['Neon 0', { frames: 1200, c: { light: 0 } }], ['Neon 1', { frames: 1200, c: { light: 1 } }], ['the drop', { frames: 2400, song: true }]]) {
       const r = await measure(C, srv.base, FLASH, o), wf = r.worst.flash, wr = r.worst.red;
       // the worker's t: seconds from flashStart (the analysed part); the glitch's: page seconds less the 10 s warm

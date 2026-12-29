@@ -11,6 +11,8 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { DEFAULT_CHROME, EXP, launchChrome } from '../../../tools/headless-lib.mjs';
+// its Chrome is killed past this and the test fails with its name, never hangs the suite (#707); 3x its time alone, 180 s at least
+const CHROME_LIMIT_MS = 180e3;
 
 const hasChrome = fs.existsSync(DEFAULT_CHROME);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -36,7 +38,7 @@ function serve() {
 test('the monitor\'s mouse: a drag on slot A\'s picture is 52\'s wind, a click its puff; every start ends; off the edge holds', { skip: !hasChrome && `no Chrome at ${DEFAULT_CHROME}` }, async t => {
   let srv = null, C = null;
   try {
-    srv = await serve(); C = await launchChrome({ prefix: 'mon-gest-', name: 'mon-gest' });
+    srv = await serve(); C = await launchChrome({ prefix: 'mon-gest-', name: 'monitor-gestures-gpu.test.mjs', limitMs: CHROME_LIMIT_MS });
     const stage = await C.openPage({ url: `${srv.base}/stage.html?set=test`, width: 960, height: 540 });
     const SCENE = 'window.__stage.layers.A.contentWindow.__slot.frame.contentWindow';
     let ready = false;

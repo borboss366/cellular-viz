@@ -9,6 +9,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DEFAULT_CHROME, serveExperiments, launchChrome } from '../../../tools/headless-lib.mjs';
+// its Chrome is killed past this and the test fails with its name, never hangs the suite (#707); 3x its time alone, 180 s at least
+const CHROME_LIMIT_MS = 180e3;
 
 const hasChrome = fs.existsSync(DEFAULT_CHROME), SECS = 6;
 const SPEC = JSON.parse(fs.readFileSync(new URL('../../experiments/641.json', import.meta.url), 'utf8'));
@@ -22,7 +24,7 @@ function passes(g, v) {
 test('52: the experiment file\'s value rows read real values (g 0 / 3 / 1, not -1) for g1, g0, g3, nobeat', { skip: !hasChrome && `no Chrome at ${DEFAULT_CHROME}` }, async t => {
   let srv = null, C = null;
   try {
-    srv = await serveExperiments({ port: 0 }); C = await launchChrome({ prefix: 'fl52-values-', name: 'fl52-values' });
+    srv = await serveExperiments({ port: 0 }); C = await launchChrome({ prefix: 'fl52-values-', name: 'falling-leaves52-values.test.mjs', limitMs: CHROME_LIMIT_MS });
     const read = `JSON.stringify({ ${Object.entries(SPEC.values).map(([k, e]) => `${JSON.stringify(k)}: (() => { try { return ${e}; } catch (e) { return 'throws'; } })()`).join(', ')} })`;
     for (const name of VARIANTS) {
       const v = SPEC.variants.find(x => x.name === name);
