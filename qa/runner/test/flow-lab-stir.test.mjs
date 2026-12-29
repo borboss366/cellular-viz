@@ -60,3 +60,17 @@ test('stir: ?stirDemo=1\'s stroke is one bar every DEMO.EVERY bars from DEMO.FRO
   }
   assert.deepEqual(demoPoint(DEMO.FROM + 0.3), demoPoint(DEMO.FROM + 0.3));
 });
+
+test('stir (review 1): an end followed by clear() or settle() counts as ended; settle() keeps a held stroke for its end', () => {
+  const s = createStir();
+  s.event({ phase: 'start', id: 1, x: 0.1, y: 0.1 }); s.take();
+  s.event({ phase: 'end', id: 1, x: 0.2, y: 0.1 }); s.clear();
+  assert.equal(s.view.ended, 1); assert.equal(s.view.active, 0);
+  // settle (dispose): what is owed goes, a held stroke stays, and its later end is counted at the next settle
+  s.event({ phase: 'start', id: 2, x: 0.5, y: 0.5 }); s.event({ phase: 'move', id: 2, x: 0.6, y: 0.5 });
+  const drops = s.view.drops, pushes = s.view.pushes;
+  s.settle(); assert.equal(s.view.active, 1); assert.deepEqual(s.take(), [], 'the drop and push owed were dropped');
+  assert.equal(s.view.drops, drops); assert.equal(s.view.pushes, pushes);
+  assert.equal(s.event({ phase: 'end', id: 2, x: 0.7, y: 0.5 }), true); s.settle();
+  assert.equal(s.view.ended, 2); assert.equal(s.view.active, 0); assert.deepEqual(s.take(), [], 'nothing owed after settle');
+});

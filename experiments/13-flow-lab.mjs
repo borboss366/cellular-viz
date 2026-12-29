@@ -23,7 +23,8 @@
 //     the gesture 'stir' since stage 7 (#526, 13-flow-lab-stir.mjs): GESTURES and gesture(name, ev), through the host's
 //     inbox (host/gestures.js) from the monitor's mouse; the page's own pointer listener on the stage feeds the same
 //     inbox (window.__gestures), so a drag on the page and one in the monitor are one path. ?stirDemo=1: a scripted
-//     stroke through that inbox (the box's runs, the clips).
+//     stroke through that inbox, for the box's runs (qa/experiments/702.json); the clips drive the monitor's drag code
+//     instead (tools/flow-lab-stir-clips.mjs).
 //   - The controls (stage 6, the user's rulings of 22 Dec): CONTROLS below, what each does per recipe in
 //     13-flow-lab-controls.mjs. A range's value comes from clock.knob(n), n its ?<name>Knob: under the set's ?map the
 //     host's held value at the range's place (host/values.js, beat = 1, up to 12), on an old line (no ?map: curlKnob,
@@ -281,9 +282,13 @@ export function createScene() {
       splat(F.dye, x, y, c.map(v => v * 0.8), r * 0.0012);
     }
   }
+  // after dispose only an end is taken: on pagehide Flow Lab's own listener (HOST.setup) disposes before the host's
+  // releaseAll() sends the held strokes' ends; the end is counted and nothing is drawn (no frame comes)
   function gesture(name, ev) {
-    if (disposed || name !== 'stir' || !ev) return false;
-    return stirIn.event(ev);
+    if (name !== 'stir' || !ev) return false;
+    if (!disposed) return stirIn.event(ev);
+    if (ev.phase !== 'end') return false;
+    const ok = stirIn.event(ev); stirIn.settle(); return ok;
   }
   // ?stirDemo=1: one stroke on the beats (STIR.demoPoint), sent through the host's inbox like the monitor's mouse
   function demoStir(bars) {
@@ -304,8 +309,13 @@ export function createScene() {
       if (!inbox || typeof inbox.event !== 'function' || !(w > 0) || !(h > 0)) return false;
       return inbox.event({ phase, id: `page${e.pointerId === undefined ? '' : e.pointerId}`, x: e.offsetX / w, y: e.offsetY / h });
     };
+    // one pointer at a time, the primary button only (as stage-monitor.html): a second pointer while one is held is
+    // ignored, so the held one's up still ends its stroke
     let held = null;
-    listen('pointerdown', e => { if (send('start', e)) { held = e.pointerId; if (wrap.setPointerCapture) wrap.setPointerCapture(e.pointerId); } });
+    listen('pointerdown', e => {
+      if (held !== null || (e.button !== undefined && e.button !== 0)) return;
+      if (send('start', e)) { held = e.pointerId; try { if (wrap.setPointerCapture) wrap.setPointerCapture(e.pointerId); } catch (x) { /* capture refused: the drag still ends on up */ } }
+    });
     listen('pointermove', e => { if (held !== null && e.pointerId === held) send('move', e); });
     for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) listen(k, e => { if (held !== null && e.pointerId === held) { send('end', e); held = null; } });
   }
@@ -426,7 +436,9 @@ export function createScene() {
     if (disposed) return glT ? glT.counts() : null;
     disposed = true;
     listening.abort();
-    stirIn.clear(); demo = null;   // the host ended every held stroke before this; nothing is owed to a freed fluid
+    // nothing owed is drawn into a freed fluid; a held stroke stays held until the host's end (host.dispose sends it
+    // before this, pagehide after: gesture() above)
+    stirIn.settle(); demo = null;
     try { if (metronome && metronome.playing) metronome.stop(); } catch (e) {}
     try { if (audio) audio.stop(); } catch (e) {}
     if (!glT) return null;

@@ -703,8 +703,22 @@ test('flowlab13 stir: start drops dye, moves push along the drag (one a frame), 
   log = P.G.startLog(); P.frames(1);
   assert.equal(P.host.gestures.view.started, started + 1, 'the page\'s drag went through the host\'s inbox');
   assert.equal(splatsAt(log, 0.5, 0.75), 1, 'its drop at the pointer'); assert.equal(splatsAt(log, 0.6, 0.75), 2, 'its push');
+  // review 1: a second pointer while one is held is ignored, so the first one's up still ends its stroke
+  fire('pointerdown', { pointerId: 2, button: 0, offsetX: 96, offsetY: 400 }); fire('pointermove', { pointerId: 2, offsetX: 192, offsetY: 400 });
+  P.frames(1); assert.equal(P.host.gestures.view.started, started + 1, 'the second pointer started nothing');
+  fire('pointerup', { pointerId: 2, offsetX: 192, offsetY: 400 }); P.frames(1);
+  assert.equal(view().active, 1, 'the second pointer\'s up does not end the first one\'s stroke');
   fire('pointerup', { pointerId: 1, offsetX: 576, offsetY: 135 }); P.frames(1);
+  assert.equal(view().active, 0); assert.equal(P.host.gestures.view.active, 0); assert.equal(P.host.gestures.view.ended, P.host.gestures.view.started);
+  // review 1: a button other than the primary starts nothing; a refused pointer capture does not stop the drag
+  fire('pointerdown', { pointerId: 3, button: 2, offsetX: 480, offsetY: 270 }); P.frames(1);
+  assert.equal(P.host.gestures.view.started, started + 1, 'the right button started nothing');
+  wrap.setPointerCapture = () => { throw new Error('InvalidPointerId'); };
+  fire('pointerdown', { pointerId: 4, button: 0, offsetX: 480, offsetY: 270 }); P.frames(1);
+  assert.equal(view().active, 1, 'the drag started though the capture was refused');
+  fire('pointerup', { pointerId: 4, offsetX: 500, offsetY: 270 }); P.frames(1);
   assert.equal(view().active, 0); assert.equal(P.host.gestures.view.active, 0);
+  assert.equal(P.qa.errors.length, 0, P.qa.errors.join('; '));
   P.pagehide(); P.host.dispose();
 });
 
@@ -713,6 +727,9 @@ test('flowlab13 stir: a scene switched away mid-drag gets its end, and nothing i
     const P = await load({ search: '?recipe=vortex&clock=shared&capture=1', playing: true });
     P.frames(3);
     const g = P.win.__gestures;
+    // what the scene's gesture() answered (the host calls it through the scene object)
+    const said = [], gesture0 = P.host.scene.gesture;
+    P.host.scene.gesture = (name, ev) => { const r = gesture0(name, ev); said.push([ev.phase, r]); return r; };
     g.event({ phase: 'start', id: 7, x: 0.5, y: 0.5 }); P.frames(1); g.event({ phase: 'move', id: 7, x: 0.6, y: 0.5 }); P.frames(1);
     assert.equal(P.host.gestures.view.active, 1); assert.equal(P.qa.flow.stir.active, 1);
     g.event({ phase: 'move', id: 7, x: 0.7, y: 0.5 });   // a move still in the inbox when the scene goes
@@ -720,6 +737,9 @@ test('flowlab13 stir: a scene switched away mid-drag gets its end, and nothing i
     if (away === 'pagehide') P.pagehide(); else P.host.dispose();
     assert.equal(P.host.gestures.view.ended, 1, `${away}: the host ended the stroke`); assert.equal(P.host.gestures.view.active, 0);
     assert.equal(P.qa.flow.stir.active, 0, `${away}: the scene holds no stroke`);
+    // review 1: a real end, taken by the scene (on pagehide Flow Lab's own listener disposes before the host's releaseAll)
+    assert.deepEqual(said.at(-1), ['end', true], `${away}: the scene took the end: ${JSON.stringify(said)}`);
+    assert.equal(P.qa.flow.stir.ended, 1, `${away}: the scene counted the end`); assert.equal(P.qa.disposed, true);
     P.frames(3); assert.equal(P.G.calls.drawArrays, draws, `${away}: nothing drawn after`);
     assert.equal(P.G.live.size, 0, `${away}: every GL object freed`);
     assert.equal(P.qa.errors.length, 0, P.qa.errors.join('; '));

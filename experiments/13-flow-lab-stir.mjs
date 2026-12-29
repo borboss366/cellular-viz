@@ -1,4 +1,4 @@
-// 13 · Flow Lab's stir (docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_ENGINE.md, "Stage 7, with controls stage 4: stir"; #526, #514):
+// 13 - Flow Lab's stir (docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_ENGINE.md, "Stage 7, with controls stage 4: stir"; #526, #514):
 // the gesture 'stir' as plain numbers, so node can check it without GL. 13-flow-lab.mjs turns what take() gives into
 // splats on the fluid, at the start of its frame.
 //   - start: a drop of dye at the point, and the stroke is held (the push starts)
@@ -6,13 +6,17 @@
 //     laid along it (what the page's drag did on every pointermove); at most one push a frame and stroke: moves that
 //     arrive in one frame are one push, to the latest point (the host's inbox gives one already)
 //   - end: the last bit of the drag is pushed (its point is the latest one, host/gestures.js), then nothing more
-//   - clear(): the scene is going (dispose): every held stroke is dropped with nothing owed
+//   - settle(): the scene is going (dispose): what is owed (drops, pushes) is dropped, a stroke already ended counts as
+//     ended and goes; a held stroke stays held, so the host's end, which can come after the scene's dispose (pagehide:
+//     Flow Lab's own listener runs before the host's), still finds it
+//   - clear(): every stroke goes, an ended one counted as ended
 // Points are the gesture's: x, y 0..1 across the picture, (0, 0) top left. A push's d is in the same units.
 //
-//   createStir() -> { event(ev) -> true | false, take() -> ops, clear(), view }
+//   createStir() -> { event(ev) -> true | false, take() -> ops, settle(), clear(), view }
 //     ev = { phase: 'start' | 'move' | 'end', id?, x, y }; ops = [{ kind: 'drop', x, y } | { kind: 'push', x, y, dx, dy }]
 //     view = { active, drops, pushes, ended, dropped }
-//   demoPoint(bars) -> null | { id, x, y }: ?stirDemo=1's scripted stroke (the box's runs and the clips): one bar of
+//   demoPoint(bars) -> null | { id, x, y }: ?stirDemo=1's scripted stroke (qa/experiments/702.json, the box's runs; the
+//     clips drive the monitor's drag instead, tools/flow-lab-stir-clips.mjs): one bar of
 //     1.25 turns round the middle of the picture every DEMO.EVERY bars, from bar DEMO.FROM; in beats, so it is the same
 //     stroke on every run
 // Plain ASCII only.
@@ -51,8 +55,13 @@ export function createStir() {
     view.active = strokes.length;
     return ops;
   }
-  function clear() { strokes = []; view.active = 0; }
-  return { event, take, clear, view };
+  function settle() {
+    for (const s of strokes) { s.drop = false; s.to = null; if (s.ending) view.ended++; }
+    strokes = strokes.filter(s => !s.ending);
+    view.active = strokes.length;
+  }
+  function clear() { for (const s of strokes) if (s.ending) view.ended++; strokes = []; view.active = 0; }
+  return { event, take, settle, clear, view };
 }
 
 // every other bar from bar 1, so any window of the box's passes (4 s and up at 120 bpm) holds a stroke
