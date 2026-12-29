@@ -1,8 +1,10 @@
 {
   "version": 1,
   "id": "16-hodge-kaleidoscope",
+  "page": "scene",
+  "params": { "s": "16-hodge-kaleidoscope" },
   "kind": "audio",
-  "note": "First audio job (#141, kind audio, via fake): 16b hears 14 s of darude-sandstorm from 30 s as its line input through Chromium's fake capture, once (noloop). Re-run on #167: the excerpt is the v2 WAV with 2 s of silence after it, and 16b logs normalised row glow with nulls, so rowCorr is taken over the counted rows only. All audio gates were report-only for their first week; hard since 8 Nov 2026 after clean daily runs 2-8 Nov (#95 6564383139).",
+  "note": "First audio job (#141, kind audio, via fake): 16b hears 14 s of darude-sandstorm from 30 s as its line input through Chromium's fake capture, once (noloop). Re-run on #167: the excerpt is the v2 WAV with 2 s of silence after it, and 16b logs normalised row glow with nulls, so rowCorr is taken over the counted rows only. All audio gates were report-only for their first week; hard since 8 Nov 2026 after clean daily runs 2-8 Nov (#95 6564383139). Since #573 (29 Dec) it opens the hosted scene, scene.html?s=16-hodge-kaleidoscope: the stage 2 clean-up deleted 16-hodge-kaleidoscope.html on 11 Dec, and every daily run after it opened a 404 (gate 1: 0).",
   "resolutions": ["1080p"],
   "warmup": 2,
   "seconds": 16,
