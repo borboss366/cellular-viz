@@ -586,7 +586,7 @@ test('holdVerdict: a PR on hold never merges by itself into the test set (the us
   assert.equal(T.holdVerdict([]).ok, true);
   // the CLI, as test-pr.sh calls it
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hold-')), f = path.join(dir, 'labels.txt');
-  const cli = args => spawnSync(process.execPath, [path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'test-set.mjs'), 'hold', ...args], { encoding: 'utf8' }).stdout.trim();
+  const cli = args => spawnSync(process.execPath, [path.join(RUNNER, 'test-set.mjs'), 'hold', ...args], { encoding: 'utf8' }).stdout.trim();
   fs.writeFileSync(f, 'runner-test\nhold\n');
   assert.match(cli([f]), /^no\tthe PR is on hold/);
   fs.writeFileSync(f, 'runner-test\n');
@@ -594,6 +594,6 @@ test('holdVerdict: a PR on hold never merges by itself into the test set (the us
   assert.match(cli([path.join(dir, 'missing.txt')]), /^no\tthe PR's labels did not read/);
   fs.rmSync(dir, { recursive: true, force: true });
   // test-pr.sh asks before the qa-ready look and the merge
-  const sh = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'test-pr.sh'), 'utf8');
+  const sh = fs.readFileSync(path.join(RUNNER, '..', 'test-pr.sh'), 'utf8');
   assert.ok(sh.indexOf('test-set.mjs" hold') > 0 && sh.indexOf('test-set.mjs" hold') < sh.indexOf('pulls/$PR/merge'), 'the hold check comes before the merge');
 });
