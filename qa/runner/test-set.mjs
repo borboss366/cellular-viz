@@ -285,6 +285,17 @@ export function stillNamed(paths, others, own = {}) {
  * ("**qa-ready: PASS** viz-N-k on `<7>`", marker <!-- qa-ready ... -->) must be a PASS without a "**Flash notice:**"
  * line. The newest such comment counts. -> { ok, why }
  */
+/**
+ * A PR on hold never merges by itself (the user, 29 Dec; found on #724: the box's merge did not read labels, so a new
+ * scene on hold for his look could join the test set before he saw it). labels: the PR's label names, or null when
+ * they could not be read (then it refuses too). -> { ok, why }
+ */
+export function holdVerdict(labels) {
+  if (!Array.isArray(labels)) return { ok: false, why: "the PR's labels did not read: the user merges" };
+  if (labels.includes('hold')) return { ok: false, why: 'the PR is on hold (it waits for the user): the user merges it' };
+  return { ok: true, why: 'not on hold' };
+}
+
 export function qaVerdict(comments, sha) {
   const short = String(sha || '').slice(0, 7);
   if (!/^[0-9a-f]{7}$/.test(short)) return { ok: false, why: 'no commit to look for' };
@@ -377,6 +388,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     try { text = fs.readFileSync(a[1], 'utf8'); } catch { /* none */ }
     const comments = text.split('\n').filter(l => l.trim()).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
     const r = qaVerdict(comments, a[0]);
+    console.log(`${r.ok ? 'yes' : 'no'}\t${r.why}`);
+  } else if (cmd === 'hold') {
+    // node qa/runner/test-set.mjs hold <labels.txt>  ->  "yes\t<why>" or "no\t<why>" (exit 0 both)
+    // labels.txt: one label name per line, as gh api --jq '.[].name' writes them; a missing file refuses
+    let labels = null;
+    try { labels = fs.readFileSync(a[0], 'utf8').split('\n').map(s => s.trim()).filter(Boolean); } catch { /* refused below */ }
+    const r = holdVerdict(labels);
     console.log(`${r.ok ? 'yes' : 'no'}\t${r.why}`);
   } else if (cmd === 'add') {
     const t = need(readJson(a[0]), a[0]);
