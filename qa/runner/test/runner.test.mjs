@@ -21,7 +21,7 @@ const E = await import('../experiment.mjs');
 const G = await import('../gpu.mjs');
 const { PROBES } = await import('../probes.mjs');
 const example = JSON.parse(fs.readFileSync(path.join(here, '..', '..', 'experiments', 'example.json'), 'utf8'));
-const min = { version: 1, id: '25-shape-shifter-2' };
+const min = { version: 1, id: '23-shape-shifter' };
 
 test('the example is valid and expands to variants × resolutions', () => {
   const { errors, exp } = E.validate(example);
@@ -38,7 +38,7 @@ test('the example is valid and expands to variants × resolutions', () => {
 test('defaults fill in', () => {
   const { errors, exp } = E.validate(min);
   assert.deepEqual(errors, []);
-  assert.equal(exp.page, '25-shape-shifter-2');
+  assert.equal(exp.page, '23-shape-shifter');
   assert.equal(exp.seconds, 12);
   assert.equal(exp.warmup, 4);
   assert.deepEqual(E.expand(exp).map(r => r.label), ['default@1080p']);
@@ -258,13 +258,13 @@ test('board: plan follows the rules and leaves hand moves alone', () => {
 });
 
 test('post: commit message, dirs and sh quoting', () => {
-  const b = bl(57, '25-shape-shifter-2', 7, 'failed', { gates: [{ name: 'fps', ok: true }, { name: 'clip ≤ 1', ok: false }],
-    report: 'qa/25-shape-shifter-2/runs/2026-10-27-1130-pr57/check.md', swipe: '/run/25-shape-shifter-2/2026-10-27-1130-pr57-swipe/compare' });
+  const b = bl(57, '23-shape-shifter', 7, 'failed', { gates: [{ name: 'fps', ok: true }, { name: 'clip ≤ 1', ok: false }],
+    report: 'qa/23-shape-shifter/runs/2026-10-27-1130-pr57/check.md', swipe: '/run/23-shape-shifter/2026-10-27-1130-pr57-swipe/compare' });
   const msg = P.messageFor(b);
-  assert.match(msg, /^qa: #57 25-shape-shifter-2 @abc1234 failed 1\/2 \(viz-57-7\)\n/);
+  assert.match(msg, /^qa: #57 23-shape-shifter @abc1234 failed 1\/2 \(viz-57-7\)\n/);
   assert.match(msg, /Failed: clip ≤ 1/);
   assert.match(msg, /Made-by: QA runner/);
-  assert.deepEqual(P.buildDirs(b), ['qa/25-shape-shifter-2/runs/2026-10-27-1130-pr57', 'qa/25-shape-shifter-2/runs/2026-10-27-1130-pr57-swipe']);
+  assert.deepEqual(P.buildDirs(b), ['qa/23-shape-shifter/runs/2026-10-27-1130-pr57', 'qa/23-shape-shifter/runs/2026-10-27-1130-pr57-swipe']);
   assert.equal(P.shLine('node', ['a b', "it's", '--x=1']), `node 'a b' 'it'\\''s' --x=1`);
 });
 

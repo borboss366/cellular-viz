@@ -10,7 +10,7 @@ Merged in #591 (24 Dec). In progress: the rider becomes a honey badger on a rock
 
 > New scene: 44 Skate Park Three, the old 19-skate-park.html built again in three.js on the scene host. The user picked it on 24 Dec. PLAN FIRST: send the plan and three stills, then stop until the user OKs them.
 > 
-> Read first: .claude/skills/webgl-scene/SKILL.md (1, 1a, 2, 3, 5, 6), experiments/19-skate-park.html (the original), 43-shape-shifter-three.mjs and 42-cake-three.mjs (house three.js pattern), docs/CELLULAR_VIZ_BRIEF_CONTROLS.md. Take 44 only if no other branch holds it.
+> Read first: .claude/skills/webgl-scene/SKILL.md (1, 1a, 2, 3, 5, 6), experiments/19-skate-park.html (the original; in trash/19-skate-park/ since 29 Dec, #703), 43-shape-shifter-three.mjs and 42-cake-three.mjs (house three.js pattern), docs/CELLULAR_VIZ_BRIEF_CONTROLS.md. Take 44 only if no other branch holds it.
 > 
 > What the user liked in 19: a slow glide along a glowing rail, the camera low and close behind, rare slow tricks. It beat 17 in both of his rounds. Keep that pace: glide 0.5 units a beat, a trick lasts 8 bars.
 > What must be better: too much black. The guest DJ dislikes empty scenes. Most of the frame must carry something, on every track.

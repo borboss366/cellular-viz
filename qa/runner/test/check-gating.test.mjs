@@ -22,7 +22,9 @@ test('gating: a page from before #88 is gated once it has __qa.forceDrop or decl
   assert.equal(LEGACY.has('13-flow-lab'), false);
   assert.equal(gating('13-flow-lab').gated, true);
   for (const id of ['01-gray-scott', '09-riemann', '10-bsd', '11-riemann-show', '16-hodge-kaleidoscope']) assert.ok(LEGACY.has(id), `${id} stays legacy (not in scope)`);
-  for (const id of ['12-mass-gap', '14-round-point', '18-little-bang', '23-shape-shifter', '25-shape-shifter-2']) assert.ok(!LEGACY.has(id), `${id} left LEGACY before`);
+  for (const id of ['12-mass-gap', '18-little-bang', '23-shape-shifter']) assert.ok(!LEGACY.has(id), `${id} left LEGACY before`);
+  // #703: 08, 17, 19 went to trash/ (with 14 and 25, which were already off the list), so their names left it too
+  for (const id of ['08-blend', '14-round-point', '17-bsd-skater', '19-skate-park', '25-shape-shifter-2']) assert.ok(!LEGACY.has(id), `${id} is in trash/, off LEGACY`);
 });
 
 test('the drop row: measured with a hook, ℹ️ not measured with __qa.noDrop, ⚠️ on a legacy page with neither, ❌ on a new one', () => {

@@ -7,3 +7,5 @@ Records of old runs, kept, not re-run (#703). Each one opens a page this tree no
 and 481 (`s=18-little-bang`). The runner reads only `qa/experiments/<PR>.json` of an open PR and the numbers in
 `qa/runner/daily.json`, so nothing here runs. `../example.json` stays where it is: `qa/runner/test/runner.test.mjs`
 reads it.
+
+Also here: 57 (`25-shape-shifter-2`) and 68 (`14-round-point`), whose pages went to `trash/` on #703 (29 Dec).
