@@ -7,8 +7,8 @@
 //      on it; a change of the hold takes effect at the next turn, never cutting a picture
 //   4. the shaders: the hold branch draws the picture where it lies, scaled only by the peak light; no pow(x, 2.0), no
 //      smoothstep with reversed number ends; the scene reads only the Photo Factory's list
-//   5. in a browser (headless Chrome of the test's own, muted; skipped without Chrome): two frames of one hold, seconds
-//      apart while the tray moves, have the same pixels over the print, and the test card's bars come out as sent,
+//   5. in a browser (headless Chrome of the test's own, muted; skipped without Chrome; stepped time): two frames of one
+//      hold, 1.5 s apart while the tray moves, have the same pixels over the print, and the test card's bars come out as sent,
 //      scaled by the peak light; the made clip plays in its hold and arrives again on its first frame (?only=clip)
 //   node --test qa/runner/test/darkroom57.test.mjs
 import test from 'node:test';
@@ -110,6 +110,39 @@ test('darkroom 57: a change of the hold takes effect at the next turn; the held 
   const back = M.turnAt(j.keep, 12, { hold: 8 }); assert.equal(back.tl.n, M.timeline(12, { hold: 8 }).n);
 });
 
+test('darkroom 57: the threads never jump at a turn: they fade out into the pigment by the leave\'s end and grow from 0 in the next arrival', () => {
+  for (const hold of [4, 8]) {
+    let prev = null;
+    for (let b = 0; b < 4 * (M.ARRIVE_BARS + hold + M.LEAVE_BARS) * 4; b += 1 / 30) {
+      const tl = M.timeline(b, { hold }), th = M.threadsOf(tl);
+      assert.ok(th >= 0 && th <= 1);
+      if (prev !== null) assert.ok(Math.abs(th - prev) < 0.06, `beat ${b.toFixed(3)}: ${prev} -> ${th}`);
+      prev = th;
+    }
+  }
+  assert.equal(M.threadsOf({ phase: M.PHASE.leave, leave: 1 }), 0);
+  assert.equal(M.threadsOf({ phase: M.PHASE.arrive, arrive: 0 }), 0);
+  assert.match(SRC, /\* 0\.95 \* uThreads;/, 'the final pass multiplies the threads in');
+});
+
+test('darkroom 57: a picture late for its hold arrives as threads over two beats, never at full light in one frame', () => {
+  const H = M.PHASE.hold, L = M.PHASE.leave, A = M.PHASE.arrive;
+  // ready in time: the timeline's own
+  let r = M.lateEntry(null, { n: 0, phase: A, ready: true, beats: 1 }); r = M.lateEntry(r.keep, { n: 0, phase: H, ready: true, beats: 12 });
+  assert.deepEqual([r.show, r.lock], [true, null]);
+  // not ready on the hold's first frame: out, then from the beat it is ready, lock 0 to 1 over LATE_BEATS
+  r = M.lateEntry(null, { n: 1, phase: H, ready: false, beats: 44 }); assert.deepEqual([r.show, r.lock], [false, 0]);
+  r = M.lateEntry(r.keep, { n: 1, phase: H, ready: true, beats: 45 }); assert.deepEqual([r.show, r.lock], [true, 0]);
+  let k = r.keep, prev = 0;
+  for (let b = 45; b <= 45 + M.LATE_BEATS + 1; b += 1 / 30) { const x = M.lateEntry(k, { n: 1, phase: H, ready: true, beats: b }); k = x.keep; assert.ok(x.lock >= prev - 1e-12 && x.lock - prev < 0.05, `${b}: a gradual lock`); prev = x.lock; }
+  assert.equal(prev, 1);
+  // still not ready when the leave starts: it stays out for the turn; the next turn starts afresh
+  r = M.lateEntry(null, { n: 2, phase: H, ready: false, beats: 76 }); r = M.lateEntry(r.keep, { n: 2, phase: L, ready: true, beats: 92 });
+  assert.equal(r.show, false);
+  r = M.lateEntry(r.keep, { n: 3, phase: A, ready: true, beats: 96 }); assert.deepEqual([r.show, r.lock], [true, null]);
+  assert.match(SRC, /const hold = has && tl\.phase === M\.PHASE\.hold && tv\.lock >= 1 \? 1 : 0;/, 'exact only once locked');
+});
+
 test('darkroom 57: the shaders: the hold draws the picture where it lies, only scaled by the peak light; GLSL rules; the list is the only source', () => {
   assert.ok(M.PEAK > 0.5 && M.PEAK < 0.95, 'a peak light limit below white');
   // the hold branch: pic() at the pixel's own place in the print, times uPeak (and the slot's opacity), returned at once
@@ -136,7 +169,7 @@ test('darkroom 57: the module: its HOST passes the host\'s check; the ranges and
   const { readOptions } = await import('../../../experiments/host/options.js');
   assert.equal(readOptions('', { MACROS: mod.MACROS, adapter: mod.HOST }).params.only, '');
   assert.equal(readOptions('?only=bright', { MACROS: mod.MACROS, adapter: mod.HOST }).params.only, 'bright');
-  assert.match(SRC, /land\(200000 \+ st\.energyN, Math\.min\(M\.BEAT\.G_MAX, g\) \* \(1 - w\)\)/, 'the beat knob scales the energy drops');
+  assert.match(SRC, /if \(land\(200000 \+ st\.eRise, Math\.min\(M\.BEAT\.G_MAX, g\) \* \(1 - w\)\)\) st\.energyN\+\+/, 'the beat knob scales the energy drops; only a drop that landed counts');
   assert.match(SRC, /max\(uRect\.zw, vec2\(1e-4\)\)/); assert.match(SRC, /max\(uCapRect\.zw, vec2\(1e-4\)\)/);
   assert.match(SRC, /energy && energy\.kick/, 'below the beat\'s confidence, the energy envelope');
   assert.match(mod.LIST_URL, /\/experiments\/assets\/photo-factory\/list\.json$/);
@@ -169,16 +202,18 @@ test('darkroom 57: in a browser, two frames of one hold have the same pixels ove
   let chrome = null;
   try {
     chrome = await launchChrome({ prefix: 'darkroom57-', name: 'darkroom57.test.mjs', limitMs: CHROME_LIMIT_MS });
-    // startBar 3: the first picture (the test card) is in its hold from the start, for 4 bars (8 s at 120 bpm)
+    // stepped time (headless Chrome here starts no audio clock): from bar 2, the test card's lock bar, into its hold
+    // (bars 3-6); the picture loads in real time, so each step waits a little
     const W = 1280, H = 720;
-    const page = await chrome.openPage({ url: `${srv.base}/scene.html?s=57-darkroom&clock=metronome&audio=clock&capture=1&seed=1&bpm=120&startBar=3`, width: W, height: H });
+    const page = await chrome.openPage({ url: `${srv.base}/scene.html?s=57-darkroom&capture=1&seed=1&bpm=120&startBar=2`, width: W, height: H, init: STEPPER });
     const read = () => page.evaluate('JSON.stringify((window.__qa && window.__qa.darkroom) || null)').then(JSON.parse).catch(e => { if (chrome.failed) throw chrome.failed; return null; });
+    const step = async (n = 1, ms = 16) => { for (let i = 0; i < n; i++) { await page.evaluate('window.__flowStep && (__flowStep.advance(), __flowStep.frame())'); if (ms) await sleep(ms); } };
     let q = null;
-    for (let i = 0; i < 200 && !(q && q.exact && q.item === 'colour-card'); i++) { await sleep(50); q = await read(); }
+    for (let i = 0; i < 400 && !(q && q.exact && q.item === 'colour-card'); i++) { await step(1, 25); q = await read(); }
     assert.ok(q && q.exact && q.item === 'colour-card', `the test card holds (${JSON.stringify(q && { item: q.item, phase: q.phase, list: q.list })})`);
     const shot = async () => { const { data } = await chrome.send('Page.captureScreenshot', { format: 'png' }, page.sessionId); return readPng(Buffer.from(data, 'base64')); };
     const a = await shot(), qa = await read();
-    await sleep(1500);
+    await step(90, 0);
     const b = await shot(), qb = await read();
     assert.ok(qa.exact && qb.exact && qa.item === qb.item && qa.n === qb.n, `both frames in the same hold (${qa.beats} and ${qb.beats})`);
     // the print's pixels in the screenshot (uv y up; one pixel in from each edge for the scaled canvas)

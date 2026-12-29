@@ -2,7 +2,7 @@
  "version": 1,
  "id": "57-darkroom",
  "page": "scene",
- "note": "The Darkroom (#515, the Photo Factory's shader version; docs/scenes/57-darkroom.md): scene.html?s=57-darkroom. It reads only the made list (experiments/assets/photo-factory/list.json: six made pictures and a made clip, no guest's photo). Variants: g1, g0, g3, nobeat (?qaConfidence=0), bright (?only=bright: the bright card alone, every turn, the brief's light case), clip (?only=clip: the made clip alone, playing in each hold) and both ends of every range (hold 1 only: 0 is the default). The values are read once, at the end, from __qa.darkroom. The shared passes (flash, comfort, GPU) run on g1 and bright. The finished picture's rules are proved by the repo's test (qa/runner/test/darkroom57.test.mjs: identical pixels over the print across a hold, the card's bars × 0.88). On hold for the user's look.",
+ "note": "The Darkroom (#515, the Photo Factory's shader version; docs/scenes/57-darkroom.md): scene.html?s=57-darkroom. It reads only the made list (experiments/assets/photo-factory/list.json: six made pictures and a made clip, no guest's photo). Variants: g1, g0, g3, nobeat (?qaConfidence=0), nobeatg0 (no beat and beat gain 0: the energy's drops silenced), bright (?only=bright: the bright card alone, every turn, the brief's light case), clip (?only=clip: the made clip alone, playing in each hold) and both ends of every range (hold 1 only: 0 is the default). The values are read once, at the end, from __qa.darkroom. The shared passes (flash, comfort, GPU) run on g1 and bright. The finished picture's rules are proved by the repo's test (qa/runner/test/darkroom57.test.mjs: identical pixels over the print across a hold, the card's bars × 0.88). On hold for the user's look.",
  "params": {
   "s": "57-darkroom",
   "capture": "1",
@@ -46,6 +46,13 @@
    "name": "nobeat",
    "params": {
     "qaConfidence": 0
+   }
+  },
+  {
+   "name": "nobeatg0",
+   "params": {
+    "qaConfidence": 0,
+    "beatGain": 0
    }
   },
   {
@@ -152,6 +159,7 @@
     "g0",
     "g3",
     "nobeat",
+    "nobeatg0",
     "bright",
     "clip",
     "hold1",
@@ -174,6 +182,7 @@
     "g0",
     "g3",
     "nobeat",
+    "nobeatg0",
     "bright",
     "clip",
     "hold1",
@@ -196,6 +205,7 @@
     "g0",
     "g3",
     "nobeat",
+    "nobeatg0",
     "hold1",
     "wild0",
     "wild1",
@@ -216,6 +226,7 @@
     "g0",
     "g3",
     "nobeat",
+    "nobeatg0",
     "bright",
     "clip",
     "hold1",
@@ -238,6 +249,7 @@
     "g0",
     "g3",
     "nobeat",
+    "nobeatg0",
     "bright",
     "clip",
     "hold1",
@@ -260,6 +272,7 @@
     "g0",
     "g3",
     "nobeat",
+    "nobeatg0",
     "bright",
     "clip",
     "hold1",
@@ -282,6 +295,7 @@
     "g0",
     "g3",
     "nobeat",
+    "nobeatg0",
     "bright",
     "clip",
     "hold1",
@@ -305,6 +319,7 @@
     "g0",
     "g3",
     "nobeat",
+    "nobeatg0",
     "bright",
     "clip",
     "wild0",
@@ -359,6 +374,7 @@
     "g0",
     "g3",
     "nobeat",
+    "nobeatg0",
     "bright",
     "clip",
     "hold1",
@@ -377,7 +393,8 @@
    "metric": "value.g",
    "equals": 0,
    "variant": [
-    "g0"
+    "g0",
+    "nobeatg0"
    ],
    "name": "?beatGain=0: g 0"
   },
@@ -421,7 +438,8 @@
    "metric": "value.w",
    "max": 0.05,
    "variant": [
-    "nobeat"
+    "nobeat",
+    "nobeatg0"
    ],
    "name": "?qaConfidence=0: no-beat mode (beat weight 0)"
   },
@@ -473,9 +491,9 @@
    "metric": "value.energyDrops",
    "equals": 0,
    "variant": [
-    "g0"
+    "nobeatg0"
    ],
-   "name": "beat gain 0: no drop from the energy either"
+   "name": "no beat, beat gain 0: no drop from the energy (drops counted as they land)"
   },
   {
    "metric": "value.hold",
@@ -485,6 +503,7 @@
     "g0",
     "g3",
     "nobeat",
+    "nobeatg0",
     "bright",
     "clip",
     "wild0",
@@ -515,6 +534,7 @@
     "g0",
     "g3",
     "nobeat",
+    "nobeatg0",
     "bright",
     "clip",
     "hold1",
@@ -554,6 +574,7 @@
     "g0",
     "g3",
     "nobeat",
+    "nobeatg0",
     "bright",
     "clip",
     "hold1",
@@ -592,6 +613,7 @@
     "g0",
     "g3",
     "nobeat",
+    "nobeatg0",
     "bright",
     "clip",
     "hold1",
@@ -649,6 +671,7 @@
     "g0",
     "g3",
     "nobeat",
+    "nobeatg0",
     "bright",
     "clip",
     "hold1",
@@ -670,7 +693,8 @@
     "bright",
     "clip",
     "g0",
-    "g3"
+    "g3",
+    "nobeatg0"
    ],
    "name": "at most 1 % clipped pixels"
   },
@@ -699,6 +723,7 @@
     "g0",
     "g3",
     "nobeat",
+    "nobeatg0",
     "bright",
     "clip",
     "hold1",
@@ -722,6 +747,7 @@
     "g0",
     "g3",
     "nobeat",
+    "nobeatg0",
     "bright",
     "clip",
     "hold1",
@@ -745,6 +771,7 @@
     "g0",
     "g3",
     "nobeat",
+    "nobeatg0",
     "bright",
     "clip",
     "hold1",

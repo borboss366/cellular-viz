@@ -194,7 +194,7 @@ void main() { vec3 c = vec3(0.0); for (int y = -1; y <= 1; y++) for (int x = -1;
 // ---- the final pass: the tray encoded (50's shoulder, sRGB by hand), then the picture and its line, in sRGB
 const FINAL_FS = HEAD + `
 uniform sampler2D uT, uBloom, uPic, uPig, uCap; uniform float uExposure, uOpacity, uFrame, uTime;
-uniform float uHas, uHold, uLock, uSwirl, uArrive, uLeave, uCapA, uPeak; uniform vec4 uRect, uCapRect; uniform vec2 uSeed;
+uniform float uHas, uHold, uLock, uSwirl, uArrive, uLeave, uThreads, uCapA, uPeak; uniform vec4 uRect, uCapRect; uniform vec2 uSeed;
 // the picture's and the line's reads take their gradients from here, worked out before any branch: inside a branch the
 // GPU has none at the print's edge, picks a far mip level, and the edge pixels showed the picture's average colour
 vec2 gX, gY;
@@ -224,7 +224,7 @@ void main() {
       vec4 P = texture(uPig, vUv); vec3 river = enc(exp(-P.rgb / max(P.a, 1e-3))) * smoothstep(0.02, 0.4, P.a);
       // the first threads are in the colours of the pigment already in the tray, and slide to the picture's own
       vec3 own = pic(su) * uPeak;
-      th = mix(river * 0.8 + own * 0.25, own, uArrive) * tm * fall * 0.95;
+      th = mix(river * 0.8 + own * 0.25, own, uArrive) * tm * fall * 0.95 * uThreads;
     }
     float lock = 0.0;
     if (inside) { vec3 p0 = pic(pu); float lum = dot(p0, vec3(0.2126, 0.7152, 0.0722));
@@ -245,7 +245,7 @@ export function createScene() {
   let gl = null, W = 0, H = 0, progs = null, T = null, sim = null, scale = 0.5;
   let texs = new Set(), fbos = new Set();
   const fresh = () => ({ seed: 1, frames: 0, time: 0, lastT: null, acc: 0, beats: null, warmed: false, hits: [], jets: [], view: {}, metrics: {},
-    triggerLog: [], drops: 0, kickN: 0, quietN: 0, energyN: 0, eHigh: false, pending: 0, skip: 0, offset: 0, turns: null, lastN: null, idx: -1, prevIdx: -1,
+    triggerLog: [], drops: 0, kickN: 0, quietN: 0, energyN: 0, eRise: 0, eHigh: false, late: null, lateN: 0, pending: 0, skip: 0, offset: 0, turns: null, lastN: null, idx: -1, prevIdx: -1,
     list: { state: 'loading', items: [], skipped: [], error: null }, waiting: 0, held: 0, played: 0 });
   let only = '';   // ?only=<id> (the host's text option, '' without it): that item alone, every turn (the box's runs of one picture's light; rehearsal)
   let gen = 0;     // which init a list load belongs to: one from before a dispose is dropped, the same context or not
@@ -459,7 +459,15 @@ export function createScene() {
     const nx = M.pickItem(tl.n + 1, st.offset + st.skip, items.length, idx), nextIt = nx.idx >= 0 && nx.idx !== idx ? items[nx.idx] : null;
     ensure(it); ensure(nextIt);
     for (const id of [...cache.keys()]) if (id !== (it && it.id) && id !== (nextIt && nextIt.id)) forget(id);
-    const e = it ? cache.get(it.id) : null, has = !!(e && e.state === 'ready' && e.tex);
+    const e = it ? cache.get(it.id) : null, ready = !!(e && e.state === 'ready' && e.tex);
+    const late = M.lateEntry(st.late, { n: tl.n, phase: tl.phase, ready, beats: b });
+    if (late.keep.late && !(st.late && st.late.n === tl.n && st.late.late)) st.lateN++;   // turns whose picture came late
+    st.late = late.keep;
+    const has = late.show;
+    // what the passes draw: the timeline's, or a late picture's own quick arrival (threads, then locked)
+    const tv = late.lock === null ? tl : tl.phase === M.PHASE.hold
+      ? { ...tl, lock: late.lock, swirl: 1 - late.lock, caption: Math.min(tl.caption, late.lock), threads: M.clamp01(late.lock / M.THREAD_IN) }
+      : { ...tl, lock: Math.min(tl.lock, late.lock), swirl: 1 - Math.min(tl.lock, late.lock) };
     const rect = it ? M.printRect(it.w, it.h, fw, fh) : { x: 0.5, y: 0.5, w: 0, h: 0 }, R = [rect.x, rect.y, rect.w, rect.h];
     // the video plays clear while it holds, once, from its start, at most 10 s. Each turn it arrives on its first frame:
     // at a new turn it goes back to the start (a video kept in the cache from its last turn would show its last frame)
@@ -476,13 +484,14 @@ export function createScene() {
     // the host's bar (the skill, section 2): a drop on each rise of the kick band, weighted 1 - w; and in silence, one
     // every few beats
     const last = st.beats; st.beats = b;
-    const land = (k, strength) => { if (C.drops * strength <= 0.01) return; const d = M.dropAt(k, seed, it ? rect : null); st.hits.push({ x: d.x, y: d.y, r: d.r, h: 0.0042 * d.h * C.drops * strength }); st.jets.push({ x: d.x, y: d.y, r: 0.05, k: 0.25 * strength, left: 0.15 }); st.drops++; };
-    for (const age of kicks) { st.kickN++; land(st.kickN, Math.min(M.BEAT.G_MAX, g) * w); }
+    const land = (k, strength) => { if (C.drops * strength <= 0.01) return false; const d = M.dropAt(k, seed, it ? rect : null); st.hits.push({ x: d.x, y: d.y, r: d.r, h: 0.0042 * d.h * C.drops * strength }); st.jets.push({ x: d.x, y: d.y, r: 0.05, k: 0.25 * strength, left: 0.15 }); st.drops++; return true; };
+    // each hit comes once, on the frame it falls due (host/loop.js, audio.due): its age, a few ms, does not move a drop
+    for (let i = 0; i < kicks.length; i++) { st.kickN++; land(st.kickN, Math.min(M.BEAT.G_MAX, g) * w); }
     if (last !== null && b > last && b - last < 1 && w < 0.98) {
       for (let k = Math.floor(last / M.QUIET_BEATS) + 1; k <= Math.floor(b / M.QUIET_BEATS); k++) { st.quietN++; land(100000 + k, 1 - w); }
     }
     const eKick = M.clamp01((energy && energy.kick) || 0);
-    if (w < 0.98 && eKick > M.BEAT.ENERGY_ON && !st.eHigh) { st.energyN++; land(200000 + st.energyN, Math.min(M.BEAT.G_MAX, g) * (1 - w)); }   // the beat knob scales these as it does the kicks
+    if (w < 0.98 && eKick > M.BEAT.ENERGY_ON && !st.eHigh) { st.eRise++; if (land(200000 + st.eRise, Math.min(M.BEAT.G_MAX, g) * (1 - w))) st.energyN++; }   // the beat knob scales these as it does the kicks; energyN counts the drops that landed
     st.eHigh = eKick > M.BEAT.ENERGY_ON || (st.eHigh && eKick > M.BEAT.ENERGY_OFF);
     while (st.pending > 0) { st.pending--; st.kickN++; land(st.kickN, 1.4); }
 
@@ -508,19 +517,19 @@ export function createScene() {
     // the line keeps its shape: on a narrow frame it is made smaller as a whole, never squashed
     const cap = has && e.cap ? e.cap : null, capW0 = cap ? 0.05 * cap.aspect / fa : 0, shrink = capW0 > 0.9 ? 0.9 / capW0 : 1, capH = 0.05 * shrink, capW = capW0 * shrink;
     const capRect = [0.5 - capW / 2, rect.y - 0.02 - capH, capW, capH];
-    const hold = has && tl.phase === M.PHASE.hold ? 1 : 0;
+    const hold = has && tl.phase === M.PHASE.hold && tv.lock >= 1 ? 1 : 0;
     pass('final', { f: tgt ? tgt.fbo : null, w: fw, h: fh }, { uA: fa, uT: T.scene, uBloom: src, uPic: has ? e.tex : blank, uPig: sim.pig.a, uCap: cap || blank,
       uExposure: Number.isFinite(ctl.intensity) ? ctl.intensity : 1, uOpacity: ctl.opacity ?? 1, uFrame: st.frames % 1024, uTime: st.time,
-      uHas: has ? 1 : 0, uHold: hold, uLock: tl.lock, uSwirl: tl.swirl, uArrive: tl.arrive, uLeave: tl.leave, uCapA: cap ? tl.caption : 0, uPeak: M.PEAK,
+      uHas: has ? 1 : 0, uHold: hold, uLock: tv.lock, uSwirl: tv.swirl, uArrive: tv.arrive, uLeave: tv.leave, uThreads: tv.threads ?? M.threadsOf(tl), uCapA: cap ? tv.caption : 0, uPeak: M.PEAK,
       uRect: R, uCapRect: capRect, uSeed: [M.rnd(seed, tl.n, 31) * 30, M.rnd(seed, tl.n, 32) * 30] });
     for (let i = 4; i >= 0; i--) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, null); }
     gl.useProgram(null); st.frames++;
     if (hold) st.held++;
     if (!has && st.list.state === 'loading') st.waiting++;   // frames with the tray alone, the list not yet loaded
     st.view = { beats: b, phase: tl.phase, n: tl.n, item: it ? it.id : null, kind: it ? it.kind : null, rect, videoAt: e && e.el ? e.el.currentTime : null, render: [T.scene.w, T.scene.h], floatTargets: true };
-    st.metrics = { w, g, hold: C.hold, wild: C.wild, drops: C.drops, light: C.light, lock: tl.lock, swirl: tl.swirl, leave: tl.leave, exact: hold === 1,
+    st.metrics = { w, g, hold: C.hold, wild: C.wild, drops: C.drops, light: C.light, lock: tv.lock, swirl: tv.swirl, leave: tl.leave, exact: hold === 1,
       list: st.list.state, items: items.length, skipped: st.list.skipped.length, listError: st.list.error, ready: has || st.list.state === 'failed' || (st.list.state === 'ready' && !items.length),
-      kicks: st.kickN, quiet: st.quietN, drawn: st.drops, frames: st.frames, held: st.held, waiting: st.waiting, played: st.played, energyDrops: st.energyN, turn: tl.n, steps: n, beat: { g, w } };
+      kicks: st.kickN, quiet: st.quietN, drawn: st.drops, frames: st.frames, held: st.held, waiting: st.waiting, played: st.played, energyDrops: st.energyN, lateTurns: st.lateN, turn: tl.n, steps: n, beat: { g, w } };
   }
 
   return {

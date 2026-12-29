@@ -24,7 +24,8 @@ list's address moves; nothing else in the scene changes.
 4. **Motion.** Beat: a drop falls beside the picture. Bar: the pigment currents turn. One picture's life, 8 bars at
    the defaults: its colours swirl in as threads (2 bars), fold together and lock into the picture on a downbeat
    (1 bar), hold (4 bars), pour off (1 bar). What pours off becomes the pigment that the next picture's threads
-   start from, so each guest is painted from the one before.
+   start from, so each guest is painted from the one before. The old picture's threads fade into that pigment by
+   the end of its leave, and the next picture's grow out of it, so nothing jumps at a turn.
 5. **Kick and silence.** A drop lands beside the picture. Its ring bends the light around the print, never across it.
    Below the beat's confidence the drops come from the music's energy instead (each rise of the kick band, weighted
    as the beat fades, and scaled by the beat knob as the kicks are). No music: a slow swell, and a drop now and then.
@@ -44,6 +45,9 @@ list's address moves; nothing else in the scene changes.
   the turn before. In the hold it plays from the
   start, once, muted, at most 10 s, with no water over it. If it is longer than the hold, it stops at the hold's end.
 - **The line** is drawn as text into a canvas, never as HTML; markup arrives as its letters.
+- **A picture late for its hold** (a slow load, a late list, a jump of the clock) never appears at full light in one
+  frame. When it is ready it arrives as threads and locks over two beats, then holds as sent. One still not ready
+  when the leave starts stays out for that turn.
 
 ## Controls
 

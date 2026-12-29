@@ -88,6 +88,32 @@ export function pickItem(n, offset, count, prevIdx) {
   return { idx, offset };
 }
 
+/** how strong the picture's own threads are drawn (the final pass multiplies them in). B1: what pours off becomes the
+ *  pigment the next picture's threads start from, so nothing jumps at a turn (review 3 of #725: at a leave's end the
+ *  old threads were at full strength and the next frame drew new ones). Arriving they grow from 0 out of the pigment
+ *  over the first THREAD_IN of the arrival; leaving they fade to 0 over its second half, once poured into the pigment. */
+export const THREAD_IN = 0.35;
+export function threadsOf(tl) {
+  if (!tl) return 0;
+  if (tl.phase === PHASE.arrive) return smooth(clamp01(tl.arrive / THREAD_IN));
+  if (tl.phase === PHASE.leave) return 1 - smooth(clamp01((tl.leave - 0.5) / 0.5));
+  return 1;
+}
+
+/** a picture not ready on its hold's first frame (a slow load, a late list, a jump of the clock into a hold) never
+ *  appears at full light in one frame (review 3 of #725; the brief: no flashing while it holds): when it is ready it
+ *  arrives as threads and locks over LATE_BEATS, then holds as sent; one still not ready by the leave stays out.
+ *  keep: the last call's, or null. -> { keep, show, lock } (lock null: the timeline's own) */
+export const LATE_BEATS = 2;
+export function lateEntry(keep, { n, phase, ready, beats }) {
+  let k = keep && keep.n === n ? { ...keep } : { n, seenHold: false, late: false, at: null };
+  if (phase === PHASE.hold && !k.seenHold) { k.seenHold = true; k.late = !ready; }
+  if (!k.late) return { keep: k, show: ready, lock: null };
+  if (ready && k.at === null && phase === PHASE.hold) k.at = beats;
+  if (k.at === null) return { keep: k, show: false, lock: 0 };
+  return { keep: k, show: ready, lock: smooth(clamp01((beats - k.at) / LATE_BEATS)) };
+}
+
 // ---- the drops: beside the picture, never on it
 export const DROP_MARGIN = 0.05;   // uv kept clear round the print
 /** where drop k lands, in uv, outside the print (with its margin) and inside the frame; its ring's size and height */
