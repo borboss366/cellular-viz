@@ -1,0 +1,80 @@
+# 55 Particle Lenia (`55-particle-lenia`, "Living Rosette")
+
+The scene's page (habit 1, `docs/AGENT_MAC_BUILDERS.md`). Dated 29 Dec; no track, artist, people's or device names.
+
+## State
+
+Branch `mac/lenia-particle` for #716 (29 Dec): `experiments/07-particle-lenia.html` rebuilt on the scene host as `scene.html?s=55-particle-lenia`, in raw WebGL2 GPU shaders under the approved "Living Rosette" direction, with a `testSet` opt-in in its experiment file. `experiments/07-particle-lenia.html` is untouched.
+
+## Where it came from
+
+- 29 Dec, after 20 s clips of the five Lenia pages (`clips/703/` on `mac/703-stills`, #703 item 3): "particle and flow are fine to keep. LEt's do them", "yes turn to set", and "also shaders for the flow and particle lenia and lets rebuild it using carbon".
+- 29 Dec, project ideas (`docs/IDEAS_LENIA_PHOTO_FACTORY.md`, section 2, "Living Rosette"): keeping Flow Lenia ("soft cold glass") and Particle Lenia ("hard warm jewels: Living Rosette") visually distinct, using the user's four October swipe-run figures (`small-ring`, `hard-rep`, `dense`, `loose`). The user accepted the direction ("Both yes") and approved the 1080p look still ("particle also").
+
+## The look: five lines (`.claude/skills/webgl-scene/SKILL.md`, section 1)
+
+1. **Reference.** A living cathedral rose window of 3D glass beads and spun gold wire, self-organised by Particle Lenia's four October figures (`small-ring`, `hard-rep`, `dense`, `loose`)—one grand central 16-spoked rosette flanked by smaller 7-spoked satellite medallions across the 16:9 wall.
+2. **Palette.** True black `#000000` ground (deep warm obsidian `#060305` strictly inside active rosette basins); spun gold wire `#D9A441`, deep stained-glass ruby `#C2183C` and warm amber `#FF9D2E` across settled glass beads; electric turquoise `#38E0D0` accent strictly on fast-moving beads.
+3. **Light.** Upper-left key light giving each bead a 3D glass sphere normal with a lit hemisphere, lower-right internal refracted caustic crescent, gold Fresnel bezel and a pinpoint linear-HDR specular glint fed into a 5-level bloom chain; `fwidth`-antialiased metallic gold-wire leading between beads, and faint concentric golden stone-ripples reaching the 16:9 edges.
+4. **Motion at three scales.** Beat: a repulsion wave opens the rosette rings outward and back. Bar: the view turns smoothly in place by one spoke (view transform on `cameraClock`, zero force, zero clock-jump snap). Section (16 bars): parameters morph smoothly over 2 bars (`8` beats) to the next October figure and the glass beads walk organically into the new shape.
+5. **Kick and silence.** Kick starts a radial repulsion wave from the heart (each ring of beads steps outward and back while inner beads surge turquoise `#38E0D0`), and snare runs a highlight outward along one spoke—keeping whole-frame mean luminance flat. In silence and no-beat mode (fading to audio energy envelopes below confidence 0.4), the rosettes breathe slowly and turn.
+
+## What was taken from "Living Rosette" and what was bounded
+
+- **Taken:**
+  - Warm-jewel rose-window palette (`#000000`, gold wire `#D9A441`, ruby `#C2183C`, amber `#FF9D2E`, turquoise `#38E0D0` accent on fast beads), mixed in Oklab in linear light.
+  - 3D glass-ball optics per bead (upper-left diffuse hemisphere, internal lower-right caustic focus, gold Fresnel rim, sharp HDR specular glint) + metallic gold-wire leading threads + concentric outer stone-ripples reaching the 16:9 edges.
+  - Company: 1 grand central rosette (`200` beads) flanked by 4 smaller satellite rosettes (`4 × 64` beads, `N = 456` total) by default (`rosettes = 0.5`), adjustable from 1 solo central rosette (`N = 200` at `rosettes = 0`) up to 1 + 6 rosettes (`N = 584` at `rosettes = 1`).
+  - The user's four October figures (`small-ring`, `hard-rep`, `dense`, `loose`), density-matched to a fixed bead pool so every 16 bars the existing beads walk smoothly into the next figure without respawning.
+  - One-spoke-per-bar turn implemented purely in view coordinates (zero artificial physics torque), counter-turning wing medallions around their 16:9 wing anchors so satellites stay framed on 16:9.
+  - Kick radial repulsion wave, snare single-spoke travelling glint, zero-mean Hoskins hi-hat twinkle, `RGBA32F` GPU pair pass, additive `RGBA16F` potential splatting, seeded `WARM_STEPS = 240` GPU warm-up at `init`, and full-wall scatter-and-reform on the `burst` button.
+- **Bounded / left out, and why:**
+  1. **Bead count bounded to `N = 456` default (`1 + 4` rosettes) / `N = 584` max (`1 + 6` rosettes) instead of `2,000`:** WebGL2 `TIME_ELAPSED_EXT` measurements on the Mac at 5 substeps/frame showed `N = 2,000` (`20M` pairs/frame) takes `2.18 ms` p50 / `2.55 ms` p95 in the pair loop alone and `4.37 ms` p50 / `5.20 ms` p95 with wide splats before field, beads and bloom—leaving too little headroom under the box's `7.0 ms` p95 solo GPU gate (and two-scene stage playback). At `N = 456` (`1 + 4` rosettes), the entire pipeline runs in `1.74 ms` p50 / `1.96 ms` p95, and every bead remains `16–34 px` wide at 1080p so its 3D glass hemisphere, caustic crescent and specular glint read across a room rather than shrinking to dots.
+  2. **Full-wall burst scatter kept on the `burst` action button rather than automatic clock drops:** automatic 16-bar transitions walk smoothly between the four October figures over 2 bars so no automatic transition sweeps bright beads fast enough to spike a 10° window's 100 ms luminance rise (`<= 0.25`), while the VJ triggers the full-wall scatter at will with `burst` (`Z`).
+  3. **Differences from `07-particle-lenia.html`:** native isotropic 16:9 multi-rosette framing (`07` was built for a `1:1` square without `uAspect`), warm jewel glass + gold wire aesthetic in linear HDR with 5-level bloom and `±0.5/255` dithering (`07` used an `RGBA8` `256×256` field and flat `gl.POINTS`), deterministic seeding + warm-up at `init`, and localised beat/snare responses replacing `07`'s `col *= 1.0 + 0.5 * uFlash` whole-frame multiplier (per the 25 Dec whole-screen brightness rule).
+
+## Knobs, buttons, gesture and options
+
+Every range has `0.5` as the default look.
+
+| range | 0 | 1 |
+|---|---|---|
+| `beat` | `beatGain = 0`: no kick repulsion wave, snare spoke glint or hat twinkle; rosettes turn and walk calmly | `beatGain = 3`: strong radial ring breathing, turquoise inner surges and vivid spoke glints (capped) |
+| `open` | tight jewel medallion (`rep × 0.62`, `muG × 1.15`: compact multi-layered ruby-gold arches) | wide cathedral tracery (`rep × 1.50`, `muG × 0.90`: airy open lancet windows) |
+| `rosettes` | `1` grand solo central rosette (`N = 200` beads, framed large in the centre) | `7` rosettes: `1` central + `6` wing medallions (`N = 584` beads across the 16:9 wall) |
+| `pace` | `0.45×` walk & turn rate: poised, meditative jewel turn | `2.0×` walk & turn rate: lively bead flow with richer turquoise `#38E0D0` fast accents |
+| `wire` | `0.45×` gold wire & ripples: dark velvet ground, emphasis on pure 3D glass marbles | `1.65×` gold wire & ripples: gleaming gilded leading, ruby stained glass and outer stone-ripples |
+| `zoom` | `1.28×` half-height: wide cathedral view with concentric gold ripples | `0.78×` half-height: close-up into the central rosette's glass beads and gold wire |
+| `intensity` | exposure `0.6`: subdued dark-room jewel glow, true blacks preserved | exposure `1.4`: luminous beads and rich gold filigree, rolled off smoothly below clip |
+
+Buttons (`TRIGGERS`): **`burst`** (`Z`, scatters beads across the wall and steps to the next October figure so they reform into it), **`figure`** (`X`, walks smoothly to the next of `small-ring`, `hard-rep`, `dense`, `loose`), **`reseed`** (`C`, fresh deterministic constellation warmed at once).
+
+Gesture (`GESTURES`): **`stir`** — dragging on the stage monitor stirs glass beads under the cursor and can push neighbouring rosettes close enough to join.
+
+Options (`DETAIL` / `HOST.detail`): `renderScale` (`0.25..1`, default `0.75`), `figure` (`auto` default — walks all four every 16 bars — or pinned `small-ring`, `hard-rep`, `dense`, `loose`), `seed` (`1..1e6`, default `1`).
+
+## Look loop and change log (`.claude/skills/webgl-scene/SKILL.md`, section 5)
+
+- **Prototype still rounds** (`own` + `sheet`): built initial Living Rosette GPU shaders (`RGBA32F` pair sim, `480×270` `RGBA16F` potential splat, `160×90` far-ripple field, 3D glass sphere beads, metallic gold-wire `fwidth` contours, 5-level bloom, shoulder tone map, Hoskins dither). First 1080p capture showed warming inactive satellites `[4..5]` overlapped `[0..3]` and full-screen view rotation swung 16:9 wing satellites off top/bottom; fixed by warming active satellites only, rotating each wing medallion in place around its 16:9 anchor, replacing oscillating far splats with a smooth monotonic distance potential `D(x) = sum exp(-r / 4.4)`, and raising the turquoise speed threshold so `#38E0D0` stays a ~15% fast-bead accent while ~85% of beads gleam ruby, gold and amber. Still approved by the user ("particle also").
+- **Strip round 1** (`loop`): `node tools/scene-strip.mjs 55-particle-lenia` — all 26 frames lit (`brightest luma 233..250`), `beat-light` one-bar gap `0.006`. Strip inspection of the knob ends spotted two geometric crowding issues: at `rosettes = 1` (`6` satellites), equatorial anchors `(±22.6, 0)` sat within `2.4` units gap (`< cut 5.8`) of `(±17.8, ±7.1)` and merged into left/right bands; at `open = 1` (`repScale = 1.72`), the expanded central wheel grazed the upper-left satellite.
+- **Strip round 2** (`loop`): separated the 6-satellite crown to `(±14.4, ±9.9)` and `(±24.0, 0.0)` (`>= 7.5` units clear gap between every pair, `> cut 5.8`), widened 4-satellite wing anchors to `(±19.2, ±7.4)` / `(±18.4, ∓7.6)`, and set `open = 1` to `repScale = 1.50` with a gentle `stageHalfHeight` growth factor so both `rosettes = 1` and `open = 1` keep crisp, well-framed rosettes.
+- **What still looks imperfect in stills:** stills cannot show the counter-turning clockwork rotation of the central wheel against the wing medallions, the outward travel of the snare's single-spoke glint, or the 2-bar walk from one October figure into the next at bar 16.
+
+## Measures (29 Dec, on the Mac)
+
+- GPU cost (`EXT_disjoint_timer_query_webgl2` at `1920×1080`, `renderScale = 0.75`, 5 substeps/frame): complete pipeline `N = 200` (`rosettes = 0`) p50 `1.32 ms` / p95 `1.72 ms`; `N = 456` (`rosettes = 0.5`, default `1 + 4` rosettes) p50 `1.74 ms` / p95 `1.96 ms`; `N = 584` (`rosettes = 1.0`, `1 + 6` rosettes) p50 `1.96 ms` / p95 `2.28 ms` (box solo GPU gate: p95 `<= 7.0 ms`).
+- Strip: `node tools/scene-strip.mjs 55-particle-lenia` — 26 frames, 0 errors, brightest luma `234..250`, lit in `0.03–0.11 s` real at beat `0.100`, settled at beat `0.600`, pushed to `mac/lenia-particle-clips`.
+- Catalogue still: `node tools/scene-stills.mjs 55-particle-lenia` → `experiments/stills/55-particle-lenia.jpg` (320 px wide).
+- Beat light: `node tools/beat-light.mjs 55-particle-lenia` — one-bar largest gap `0.005` of white at beat `3.03` (limit `0.030`), repeatable (`control 0.000`); display luma `Y'` gap `0.005`; folded 8-bar gap `0.003` at beat `1.87`, swing gap `0.003`; 100 ms kick step `+0.003`, kick + snare step `+0.004`; mean `L` on `0.064` / off `0.065`.
+- Frame time, `node tools/frame-time.mjs --seconds 15 --warmup 5 --size 1920x1080`: alone p50 `16.70 ms`, p95 `16.80 ms`, p99 `16.80 ms`, `0` of `900` frames over `17.5 ms` (`60.0 fps`, `0` errors); beside `16-hodge-kaleidoscope` (each in its own headless Chrome) both scenes p50 `16.70 ms`, p95 `16.70 ms`, p99 `16.80 ms`, `0` of `900` frames over `17.5 ms` (`60.0 fps`, `0` errors).
+- Box gates: `qa/experiments/<PR>.json` (`20` runs, `46` gates, validated with `node qa/runner/experiment.mjs`).
+
+## His rulings
+
+- 29 Dec, on `07-particle-lenia.html`'s 20 s clip (#703 item 3): "particle and flow are fine to keep. LEt's do them", "yes turn to set", rebuilt with shaders on Carbon (#716).
+- 29 Dec, on the "Living Rosette" direction (`docs/IDEAS_LENIA_PHOTO_FACTORY.md`, section 2): "Both yes".
+- 29 Dec, on the 1080p Living Rosette look still (`clips/55/living-rosette-1080p.jpg` on `mac/lenia-particle-clips`): "particle also" (approved, colours included).
+
+## Rig comments
+
+- None yet.

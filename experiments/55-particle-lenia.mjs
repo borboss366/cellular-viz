@@ -1,0 +1,1317 @@
+// 55 · Particle Lenia ("Living Rosette"): 07-particle-lenia.html rebuilt as a GPU shader scene on the scene host,
+// scene.html?s=55-particle-lenia. Raw WebGL2 (a particle-field scene: .claude/skills/webgl-scene/SKILL.md, section 1a).
+// The look (.claude/skills/webgl-scene/SKILL.md, section 1; the scene's page, docs/scenes/55-particle-lenia.md):
+//   reference  a living cathedral rose window of 3D glass beads and spun gold wire, self-organised by Particle Lenia's
+//              four October figures—one grand central rosette flanked by smaller satellite rosettes across the wall
+//   palette    true black #000000 ground; spun gold wire #D9A441, deep stained-glass ruby #C2183C and warm amber
+//              #FF9D2E on settled glass beads; electric turquoise #38E0D0 accent strictly on fast-moving beads
+//   light      upper-left key light giving each glass bead a lit hemisphere, internal refracted caustic crescent, gold
+//              Fresnel rim and linear-HDR specular glint; gold wire threads between beads and faint ripples to the edges
+//   motion     beat: a repulsion wave opens the rosette rings outward and back; bar: view turns smoothly by one spoke;
+//              16 bars: parameters morph over 2 bars to the next October figure and the beads walk into the new shape
+//   kick       starts a radial repulsion wave from the heart (inner beads surge turquoise #38E0D0) while snares run a
+//              glint along one spoke, never raising whole-screen brightness; no-beat mode breathes and turns smoothly
+//
+// The GPU passes:
+//   sim        ping-pong MAX_N x 1 RGBA32F: exact closed-form -grad E pair loop + soft 16:9 bowl, burst and stir
+//   cam        ping-pong 1 x 1 RGBA32F: central rosette centre, RMS radius and mean speed -> dt-smoothed framing
+//   splat      additive instanced bead kernels into 480x270 RGBA16F potential target (U, R, U*speed, bead density)
+//   far        additive instanced stone-ripple kernels into 160x90 RGBA16F target (interference rings to 16:9 edges)
+//   field      linear-light ruby stained-glass pockets, fwidth-antialiased gold wire #D9A441 filigree & spoke light
+//   beads      instanced 3D glass spheres (lit side, caustic belly, Fresnel rim, HDR glint; Oklab #FF9D2E/#C2183C -> #38E0D0)
+//   down / up  5-level 13-tap soft-knee downsample and 3x3 tent upsample bloom chain (RGBA16F, RGBA8 fallback)
+//   final      hue-preserving shoulder tone map, corner vignette to true black, linear->sRGB, +-0.5/255 Hoskins dither
+import * as M from './55-particle-lenia-math.mjs';
+import { cameraClock, PULL } from './host/camera-kit.js';
+
+const QUAD_VS = `#version 300 es
+out vec2 vUv;
+void main() {
+  vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+  vUv = p;
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+const GLSL_COMMON = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+float sq(float x) { return x * x; }
+float h21(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+vec2 rot2(vec2 p, float a) {
+  float c = cos(a), s = sin(a);
+  return vec2(p.x * c - p.y * s, p.x * s + p.y * c);
+}
+vec3 linearToOklab(vec3 c) {
+  float l = pow(max(0.41222147 * c.r + 0.53633254 * c.g + 0.05144599 * c.b, 0.0), 1.0 / 3.0);
+  float m = pow(max(0.21190350 * c.r + 0.68069955 * c.g + 0.10739696 * c.b, 0.0), 1.0 / 3.0);
+  float s = pow(max(0.08830246 * c.r + 0.28171884 * c.g + 0.62997870 * c.b, 0.0), 1.0 / 3.0);
+  return vec3(
+    0.21045426 * l + 0.79361779 * m - 0.00407205 * s,
+    1.97799850 * l - 2.42859221 * m + 0.45059371 * s,
+    0.02590404 * l + 0.78277177 * m - 0.80867577 * s
+  );
+}
+vec3 oklabToLinear(vec3 lab) {
+  float l = lab.x + 0.39633778 * lab.y + 0.21580376 * lab.z;
+  float m = lab.x - 0.10556135 * lab.y - 0.06385417 * lab.z;
+  float s = lab.x - 0.08948418 * lab.y - 1.29148555 * lab.z;
+  float l3 = l * l * l, m3 = m * m * m, s3 = s * s * s;
+  return max(vec3(
+     4.07674166 * l3 - 3.30771159 * m3 + 0.23096993 * s3,
+    -1.26843800 * l3 + 2.60975740 * m3 - 0.34131940 * s3,
+    -0.00419609 * l3 - 0.70341861 * m3 + 1.70761470 * s3
+  ), 0.0);
+}
+vec3 oklabMix(vec3 a, vec3 b, float t) {
+  return oklabToLinear(mix(linearToOklab(a), linearToOklab(b), clamp(t, 0.0, 1.0)));
+}
+`;
+
+// GPU Particle Lenia step: one texel per bead (i = int(gl_FragCoord.x)).
+const SIM_FS = GLSL_COMMON + `
+uniform sampler2D uPts, uCam;
+uniform int uN;
+uniform float uDt, uMuK, uSigK, uWK, uMuG, uSigG, uRep, uBurst;
+uniform vec4 uStir;    // world x, y, radius, active
+uniform vec2 uStirV;   // world delta this step
+out vec4 o;
+void main() {
+  int i = int(gl_FragCoord.x);
+  if (i >= uN) { o = vec4(0.0); return; }
+  vec4 pi = texelFetch(uPts, ivec2(i, 0), 0);
+  vec2 xi = pi.xy;
+  float cut = uMuK + 4.0 * uSigK, cut2 = cut * cut, inv = 1.0 / uSigK;
+  float sU = 0.0;
+  vec2 gU = vec2(0.0), gR = vec2(0.0);
+  for (int j = 0; j < ${M.MAX_N}; j++) {
+    if (j >= uN) break;
+    if (j == i) continue;
+    vec2 d = xi - texelFetch(uPts, ivec2(j, 0), 0).xy;
+    float d2 = dot(d, d);
+    if (d2 > cut2) continue;
+    float r = max(sqrt(d2), 1e-6);
+    float z = (r - uMuK) * inv;
+    float k = exp(-z * z);
+    sU += k;
+    float dk = -2.0 * z * inv * k / r;
+    gU += dk * d;
+    if (r < 1.0) {
+      float q = (1.0 - r) / r;
+      gR -= q * d;
+    }
+  }
+  float selfK = exp(-sq(uMuK * inv));
+  float u = uWK * (sU + selfK);
+  float zg = (u - uMuG) / uSigG;
+  float G = exp(-zg * zg);
+  float dG = -2.0 * zg / uSigG * G;
+  vec2 v = -uRep * gR + dG * uWK * gU;
+
+  // Soft 16:9 stage-edge confinement outside elliptical radius (28.5 x 15.8) so satellites stay on the wall.
+  vec2 ell = xi / vec2(28.5, 15.8);
+  float er = length(ell);
+  if (er > 1.0) {
+    v -= (0.38 * (er - 1.0) / er) * ell;
+  }
+
+  if (abs(uBurst) > 1e-6) {
+    vec2 center = texelFetch(uCam, ivec2(0, 0), 0).xy;
+    vec2 rc = xi - center;
+    float rl = max(length(rc), 0.25);
+    v += uBurst * (rc / rl);
+  }
+  xi += uDt * v;
+  if (uStir.w > 0.0) {
+    vec2 ds = xi - uStir.xy;
+    float rs = length(ds);
+    if (rs < uStir.z) {
+      float w = sq(1.0 - sq(rs / max(uStir.z, 1e-3)));
+      xi += uStirV * w + (ds / max(rs, 0.15)) * (0.05 * uStir.w * w);
+    }
+  }
+  xi = clamp(xi, vec2(-256.0), vec2(256.0));
+  o = vec4(xi, length(v), G);
+}`;
+
+// 1x1 GPU reduction & dt-invariant stage camera tracker: (camX, camY, camHalf, speedRef).
+const CAM_FS = GLSL_COMMON + `
+uniform sampler2D uPts, uCam;
+uniform int uN, uSatCount;
+uniform float uDt, uMuK, uZoom, uStageHalf, uSnap;
+out vec4 o;
+void main() {
+  int cN = min(uN, ${M.CENTER_N});
+  float fc = float(max(cN, 1)), fn = float(max(uN, 1));
+  vec2 c = vec2(0.0);
+  for (int i = 0; i < ${M.CENTER_N}; i++) {
+    if (i >= cN) break;
+    c += texelFetch(uPts, ivec2(i, 0), 0).xy;
+  }
+  c /= fc;
+  float sp = 0.0;
+  for (int i = 0; i < ${M.MAX_N}; i++) {
+    if (i >= uN) break;
+    sp += texelFetch(uPts, ivec2(i, 0), 0).z;
+  }
+  sp /= fn;
+  float r2 = 0.0;
+  for (int i = 0; i < ${M.CENTER_N}; i++) {
+    if (i >= cN) break;
+    vec2 d = texelFetch(uPts, ivec2(i, 0), 0).xy - c;
+    r2 += dot(d, d);
+  }
+  float rms = max(sqrt(r2 / fc), 1.0);
+  vec2 targetPos = uSatCount > 0 ? c * 0.32 : c;
+  float targetHalf = uSatCount > 0 ? uStageHalf : uZoom * max(5.2, 1.46 * rms + 0.48 * uMuK);
+  float targetSpd = max(0.14, 4.5 * sp);
+  vec4 prev = texelFetch(uCam, ivec2(0, 0), 0);
+  if (uSnap > 0.5) {
+    o = vec4(targetPos, targetHalf, targetSpd);
+    return;
+  }
+  float aPos = 1.0 - exp(-3.6 * uDt);
+  float aHalf = 1.0 - exp(-2.0 * uDt);
+  float aSpd = 1.0 - exp(-6.0 * uDt);
+  o = vec4(
+    mix(prev.xy, targetPos, aPos),
+    mix(prev.z, targetHalf, aHalf),
+    mix(prev.w, targetSpd, aSpd)
+  );
+}`;
+
+// View-space spoke turn: rotates the central rosette in place by uAngle (1 spoke per bar) and counter-turns each
+// satellite wing around its 16:9 wing anchor so every medallion turns smoothly without swinging satellites off 16:9.
+const VIEW_POS_GLSL = `
+const vec2 ANCHORS4[4] = vec2[4](
+  vec2(-19.2,  7.4),
+  vec2( 19.2, -7.4),
+  vec2(-18.4, -7.6),
+  vec2( 18.4,  7.6)
+);
+const vec2 ANCHORS6[6] = vec2[6](
+  vec2(-14.4,  9.9),
+  vec2( 14.4, -9.9),
+  vec2(-14.4, -9.9),
+  vec2( 14.4,  9.9),
+  vec2(-24.0,  0.0),
+  vec2( 24.0,  0.0)
+);
+vec2 rosetteViewPos(vec2 worldPos, int idx, int satCount, vec2 camPos, float ang) {
+  if (idx < ${M.CENTER_N}) {
+    return rot2(worldPos - camPos, ang);
+  }
+  int s = clamp((idx - ${M.CENTER_N}) / ${M.SAT_N}, 0, 5);
+  vec2 anc = satCount >= 5 ? ANCHORS6[s] : ANCHORS4[min(s, 3)];
+  float signTurn = (s & 1) == 0 ? -1.0 : 1.0;
+  float nearCenter = 1.0 - smoothstep(8.5, 13.5, length(worldPos - camPos));
+  vec2 satTurned = anc + rot2(worldPos - anc, signTurn * ang * 1.25) - camPos;
+  vec2 cenTurned = rot2(worldPos - camPos, ang);
+  return mix(satTurned, cenTurned, nearCenter);
+}
+`;
+
+// Pass 1a: Instanced local potential splatting (U, R, U*speed, core density) into 480x270 RGBA16F.
+const SPLAT_VS = GLSL_COMMON + VIEW_POS_GLSL + `
+uniform sampler2D uPts, uCam;
+uniform int uSatCount;
+uniform float uAspect, uAngle, uMuK, uSigK;
+out vec2 vLocal;
+out float vSpd;
+void main() {
+  vec4 cam = texelFetch(uCam, ivec2(0, 0), 0);
+  vec4 p = texelFetch(uPts, ivec2(gl_InstanceID, 0), 0);
+  vec2 corner = vec2((gl_VertexID & 1) == 0 ? -1.0 : 1.0, (gl_VertexID & 2) == 0 ? -1.0 : 1.0);
+  float cut = uMuK + 3.6 * uSigK;
+  vLocal = corner * cut;
+  vSpd = clamp(p.z / max(cam.w, 0.06), 0.0, 1.0);
+  vec2 viewPos = rosetteViewPos(p.xy, gl_InstanceID, uSatCount, cam.xy, uAngle) + vLocal;
+  vec2 ndc = viewPos / vec2(cam.z * uAspect, cam.z);
+  gl_Position = vec4(ndc, 0.0, 1.0);
+}`;
+
+const SPLAT_FS = GLSL_COMMON + `
+uniform float uMuK, uSigK, uWK, uBaseRep, uPotPack;
+in vec2 vLocal;
+in float vSpd;
+out vec4 o;
+void main() {
+  float r = length(vLocal);
+  float cut = uMuK + 3.6 * uSigK;
+  if (r > cut) discard;
+  float z = (r - uMuK) / uSigK;
+  float k = exp(-z * z);
+  float uTerm = uWK * k;
+  float rTerm = r < 1.0 ? 0.5 * uBaseRep * sq(1.0 - r) : 0.0;
+  float link = exp(-sq(r / 1.35)) * 0.035;
+  o = vec4(uTerm, rTerm, uTerm * vSpd, link) * uPotPack;
+}`;
+
+// Pass 1b: Coarse 160x90 RGBA16F full-screen monotonic distance-potential D(x) = sum exp(-r / 4.4) (strided over beads:
+// ~60 taps x 14,400 texels < 0.05 ms, with zero quad-edge seams anywhere on the 16:9 wall).
+const FAR_FS = GLSL_COMMON + VIEW_POS_GLSL + `
+in vec2 vUv;
+uniform sampler2D uPts, uCam;
+uniform int uN, uSatCount;
+uniform float uAspect, uAngle, uPotPack;
+out vec4 o;
+void main() {
+  vec4 cam = texelFetch(uCam, ivec2(0, 0), 0);
+  vec2 viewWorld = (vUv * 2.0 - 1.0) * vec2(uAspect, 1.0) * cam.z;
+  float acc = 0.0;
+  for (int i = 0; i < ${M.MAX_N}; i += 6) {
+    if (i >= uN) break;
+    vec2 p = texelFetch(uPts, ivec2(i, 0), 0).xy;
+    vec2 vp = rosetteViewPos(p, i, uSatCount, cam.xy, uAngle);
+    float r = distance(viewWorld, vp);
+    acc += exp(-r / 4.4);
+  }
+  o = vec4(acc * 0.075 * uPotPack, 0.0, 0.0, 1.0);
+}`;
+
+// Pass 2: Full-scale linear-light rose-window field: ruby #C2183C stained-glass pockets, fwidth gold wire #D9A441
+// filigree between beads, snare single-spoke glint, and faint stone-ripples out to the 16:9 edges.
+const FIELD_FS = GLSL_COMMON + `
+in vec2 vUv;
+uniform sampler2D uPot, uFar, uCam;
+uniform float uAspect, uMuG, uSigG, uWire, uRipplePhase, uKick, uKickRadius, uSnare, uSnareAngle, uSnareRadius, uPotUnpack;
+out vec4 o;
+
+// Linear-light palette constants from Living Rosette hex stops:
+//   gold wire #D9A441 -> (0.694, 0.371, 0.053)
+//   ruby      #C2183C -> (0.539, 0.009, 0.045)
+//   amber     #FF9D2E -> (1.000, 0.337, 0.027)
+//   turquoise #38E0D0 -> (0.040, 0.745, 0.631)
+const vec3 GOLD_LIN = vec3(0.694, 0.371, 0.053);
+const vec3 GOLD_HI  = vec3(1.120, 0.760, 0.240);
+const vec3 RUBY_LIN = vec3(0.539, 0.009, 0.045);
+const vec3 AMBER_LIN = vec3(1.000, 0.337, 0.027);
+const vec3 TURQ_LIN = vec3(0.040, 0.745, 0.631);
+
+void main() {
+  vec4 cam = texelFetch(uCam, ivec2(0, 0), 0);
+  vec2 qScreen = (vUv * 2.0 - 1.0) * vec2(uAspect, 1.0);
+  vec2 viewWorld = qScreen * cam.z;
+
+  vec4 pot = texture(uPot, vUv) * uPotUnpack;
+  vec2 far = texture(uFar, vUv).xy * uPotUnpack;
+  float U = pot.x, R = pot.y, link = pot.w;
+  float fastShare = clamp(pot.z / max(U, 1e-4), 0.0, 1.0);
+
+  float zg = (U - uMuG) / uSigG;
+  float G = exp(-zg * zg);
+  float ridge = sq(G);
+
+  // Potential gradient for metallic directional lighting on the spun gold wire (#D9A441).
+  vec2 dU = vec2(dFdx(U), dFdy(U));
+  float gradLen = length(dU);
+  vec2 gradDir = gradLen > 1e-5 ? dU / gradLen : vec2(0.0, 1.0);
+  float metalLit = 0.52 + 0.48 * dot(gradDir, normalize(vec2(-0.58, 0.81)));
+  vec3 goldMetal = mix(GOLD_LIN * 0.62, GOLD_HI, sq(metalLit));
+
+  // Thin spun-gold filigree threads between beads:
+  //   1) primary leading wires cradling the growth peak (U = 0.74*muG and 1.18*muG)
+  //   2) fine rose-window contour tracery (4.5 rings per muG), antialiased in screen pixels via fwidth
+  float uNorm = U / max(uMuG, 0.08);
+  float fwU = max(fwidth(uNorm), 0.008);
+  float leadInner = 1.0 - smoothstep(0.35, 1.55, abs(uNorm - 0.74) / fwU);
+  float leadOuter = 1.0 - smoothstep(0.35, 1.55, abs(uNorm - 1.16) / fwU);
+  float traceryQ = uNorm * 4.5;
+  float fwT = max(fwidth(traceryQ), 0.028);
+  float tracery = (1.0 - smoothstep(0.38, 1.62, abs(fract(traceryQ + 0.5) - 0.5) / fwT)) * smoothstep(0.03, 0.14, U);
+  // Subtle gold web connecting neighbouring beads along spokes (ridges of link density)
+  float fwL = max(fwidth(link * 5.0), 0.030);
+  float spokeWeb = (1.0 - smoothstep(0.4, 1.6, abs(fract(link * 5.0 + 0.5) - 0.5) / fwL)) * smoothstep(0.06, 0.25, link);
+
+  float wireMask = clamp(0.68 * (leadInner + leadOuter) + 0.44 * tracery + 0.34 * spokeWeb, 0.0, 1.25);
+
+  // Far-out stone ripples reaching the edges of the 16:9 wall: smooth logarithmic level sets of D(x) = far.x
+  // draw crisp concentric golden-amber rings round every rosette over true black #000000 troughs.
+  float farD = max(far.x, 1e-6);
+  float approxDist = -4.4 * log(farD);
+  float rippleArg = approxDist * 0.38 - uRipplePhase * 0.159155;
+  float fwRip = max(fwidth(rippleArg), 0.020);
+  float dRip = abs(fract(rippleArg + 0.5) - 0.5) / fwRip;
+  float outerMask = smoothstep(0.00015, 0.014, far.x) * (1.0 - smoothstep(0.03, 0.18, U));
+  float rippleLine = (1.0 - smoothstep(0.35, 1.75, dRip)) * outerMask;
+  float rippleBand = (0.5 + 0.5 * cos(6.2831853 * rippleArg)) * outerMask;
+  vec3 farRipples = GOLD_LIN * (0.115 * rippleLine) + mix(RUBY_LIN, GOLD_LIN, 0.65) * (0.014 * rippleBand);
+
+  // Kick repulsion wave: outward crest + balanced inner trough so total frame luminance stays level (< 0.03 beat-light).
+  float rCenter = length(viewWorld);
+  float kDist = (rCenter - uKickRadius) / 1.15;
+  float kickWave = uKick * (exp(-sq(kDist)) - 0.84 * exp(-sq(kDist * 0.55))) * smoothstep(0.02, 0.25, G + outerMask);
+
+  // Snare single-spoke light: runs a warm gold-turquoise glint outward along ONE spoke of the central rosette.
+  float ang = atan(viewWorld.y, viewWorld.x);
+  float spokeAlign = smoothstep(0.962, 0.997, cos(ang - uSnareAngle));
+  float spokePulse = uSnare * spokeAlign * exp(-sq((rCenter - uSnareRadius) / 1.9)) * smoothstep(0.8, 2.2, rCenter);
+
+  // Velvety ruby #C2183C stained-glass fill in the arches, warming toward amber #FF9D2E on fast/active crests.
+  float fillKeep = 1.0 - 0.07 * uKick - 0.03 * uSnare;
+  vec3 stainedGlass = RUBY_LIN * (0.24 * G * fillKeep + 0.48 * min(R, 1.4)) + AMBER_LIN * (0.09 * ridge * G);
+  stainedGlass = mix(stainedGlass, TURQ_LIN * 0.28 * G, 0.32 * fastShare);
+
+  vec3 wires = goldMetal * wireMask * 0.62;
+  vec3 beatAccents = mix(GOLD_HI, TURQ_LIN, 0.35) * (0.42 * max(kickWave, 0.0) + 0.85 * spokePulse)
+                   - RUBY_LIN * (0.18 * max(-kickWave, 0.0));
+
+  // Subtle warm obsidian depth (#060305) strictly beneath active rosettes; true black #000000 everywhere else.
+  vec3 obsidian = vec3(0.0022, 0.0009, 0.0015) * smoothstep(0.01, 0.16, U);
+
+  vec3 col = obsidian + uWire * max(stainedGlass + wires + farRipples + beatAccents, vec3(0.0));
+  o = vec4(max(col, 0.0), 1.0);
+}`;
+
+// Pass 3: Instanced 3D glass-ball beads (lit upper-left side, internal refracted caustic belly, gold Fresnel rim,
+// crisp HDR specular glint; amber #FF9D2E & ruby #C2183C when settled, turquoise #38E0D0 accent when moving fast).
+const BEAD_VS = GLSL_COMMON + VIEW_POS_GLSL + `
+uniform sampler2D uPts, uCam;
+uniform int uSatCount;
+uniform float uAspect, uAngle, uPxHeight, uKick, uKickRadius, uSnare, uSnareAngle, uSnareRadius, uSparkle, uSparkTick, uSeed;
+out vec2 vLocal;
+out float vSpeed;
+out float vFit;
+out float vTint;
+out float vSpokeLit;
+out float vTwinkle;
+void main() {
+  vec4 cam = texelFetch(uCam, ivec2(0, 0), 0);
+  vec4 p = texelFetch(uPts, ivec2(gl_InstanceID, 0), 0);
+  vec2 corner = vec2((gl_VertexID & 1) == 0 ? -1.0 : 1.0, (gl_VertexID & 2) == 0 ? -1.0 : 1.0);
+
+  vSpeed = clamp(p.z / max(cam.w, 0.06), 0.0, 1.0);
+  vFit = clamp(p.w, 0.0, 1.0);
+  vTint = h21(vec2(float(gl_InstanceID) * 0.37 + uSeed * 0.11, 4.7));
+
+  // Zero-mean Hoskins hash twinkle on hi-hats (half expand slightly, half tighten -> steady frame luminance).
+  float h = h21(vec2(float(gl_InstanceID) * 0.73 + uSeed * 0.17, uSparkTick));
+  vTwinkle = clamp(uSparkle * (h - 0.485) * 2.0, -0.50, 0.68);
+
+  vec2 viewCenter = rosetteViewPos(p.xy, gl_InstanceID, uSatCount, cam.xy, uAngle);
+  float rCenter = length(viewCenter);
+
+  // Kick repulsion wave steps each ring of beads outward and back as it passes from the heart.
+  float wave = exp(-sq((rCenter - uKickRadius) / 1.25));
+  vec2 radialStep = rCenter > 0.08 ? (viewCenter / rCenter) * (0.44 * uKick * wave) : vec2(0.0);
+
+  // Snare single-spoke light catches the beads along that spoke as it runs outward.
+  float ang = atan(viewCenter.y, viewCenter.x);
+  vSpokeLit = uSnare * smoothstep(0.955, 0.996, cos(ang - uSnareAngle)) * exp(-sq((rCenter - uSnareRadius) / 1.9));
+
+  float minWorldR = 3.4 * (2.0 * cam.z / max(uPxHeight, 64.0));
+  float baseR = gl_InstanceID < ${M.CENTER_N} ? 0.42 : 0.38;
+  float worldR = max(baseR, minWorldR) * (1.0 + 0.26 * vTwinkle + 0.10 * vSpokeLit);
+
+  vLocal = corner;
+  vec2 world = viewCenter + radialStep + corner * worldR;
+  vec2 ndc = world / vec2(cam.z * uAspect, cam.z);
+  gl_Position = vec4(ndc, 0.0, 1.0);
+}`;
+
+const BEAD_FS = GLSL_COMMON + `
+in vec2 vLocal;
+in float vSpeed;
+in float vFit;
+in float vTint;
+in float vSpokeLit;
+in float vTwinkle;
+out vec4 o;
+
+const vec3 GOLD_LIN  = vec3(0.694, 0.371, 0.053);
+const vec3 RUBY_LIN  = vec3(0.539, 0.009, 0.045);
+const vec3 AMBER_LIN = vec3(1.000, 0.337, 0.027);
+const vec3 TURQ_LIN  = vec3(0.040, 0.745, 0.631);
+const vec3 KEY_L     = normalize(vec3(-0.52, 0.58, 0.63));
+const vec3 HALF_H    = normalize(vec3(-0.52, 0.58, 1.63));
+const vec3 CAUSTIC_D = normalize(vec3(0.46, -0.50, 0.34));
+
+void main() {
+  float r = length(vLocal);
+  if (r > 1.04) discard;
+  float aa = max(fwidth(r), 0.035);
+  float alpha = (1.0 - smoothstep(0.92 - aa, 0.98 + aa, r)) * 0.97;
+
+  // 3D glass sphere normal (+x right, +y up on screen, +z toward viewer).
+  float rClamped = min(r, 0.998);
+  float z = sqrt(max(1.0 - rClamped * rClamped, 0.0));
+  vec3 N = vec3(vLocal.x, vLocal.y, z);
+
+  // Settled glass colour: rich ruby #C2183C, spun gold #D9A441 and warm amber #FF9D2E across ~85% of the wheel;
+  // turquoise #38E0D0 is reserved strictly as an accent on genuinely fast-moving beads.
+  float jewelPick = clamp(0.42 * (1.0 - vFit) + 0.72 * vTint, 0.0, 1.0);
+  vec3 settledGlass = jewelPick < 0.46
+    ? oklabMix(AMBER_LIN, GOLD_LIN * 1.15, jewelPick / 0.46)
+    : oklabMix(GOLD_LIN * 1.05, RUBY_LIN * 1.25, (jewelPick - 0.46) / 0.54);
+  float fastMask = smoothstep(0.56, 0.98, vSpeed);
+  vec3 glassCol = oklabMix(settledGlass, TURQ_LIN, fastMask);
+
+  // Glass sphere optics: dark translucent interior, lit upper-left side, lower-right internal caustic focus,
+  // gold-wire Fresnel bezel, and a tiny linear-HDR specular glint that feeds the bloom chain.
+  float diff = max(dot(N, KEY_L), 0.0);
+  float caustic = sq(max(dot(N, CAUSTIC_D), 0.0)) * smoothstep(0.18, 0.82, rClamped);
+  float fres = pow(max(1.0 - z, 0.0), 2.5);
+  float glint = pow(max(dot(N, HALF_H), 0.0), 46.0);
+  float softSpec = pow(max(dot(N, HALF_H), 0.0), 10.0);
+
+  vec3 body = glassCol * (0.14 + 0.86 * diff + 0.22 * softSpec)
+            + mix(glassCol, AMBER_LIN, 0.38) * (0.78 * caustic)
+            + mix(GOLD_LIN, glassCol, 0.35) * (0.44 * fres);
+
+  vec3 glintCol = mix(vec3(1.0, 0.93, 0.80), TURQ_LIN + vec3(0.45), 0.35 * fastMask);
+  vec3 col = body + glintCol * (1.58 * glint * (1.0 + 0.25 * vTwinkle))
+           + mix(GOLD_LIN, TURQ_LIN, 0.45) * (0.65 * vSpokeLit * (0.4 + 0.6 * fres));
+
+  o = vec4(col * alpha, alpha);
+}`;
+
+// 5-level 13-tap soft-knee bloom downsample & 3x3 tent upsample.
+const DOWN_FS = GLSL_COMMON + `
+in vec2 vUv;
+uniform sampler2D uT;
+uniform vec2 uPx;
+uniform float uKnee;
+out vec4 o;
+void main() {
+  vec3 a = texture(uT, vUv + uPx * vec2(-1.0, -1.0)).rgb;
+  vec3 b = texture(uT, vUv + uPx * vec2( 1.0, -1.0)).rgb;
+  vec3 c = texture(uT, vUv + uPx * vec2(-1.0,  1.0)).rgb;
+  vec3 d = texture(uT, vUv + uPx * vec2( 1.0,  1.0)).rgb;
+  vec3 e = texture(uT, vUv).rgb;
+  vec3 f = texture(uT, vUv + uPx * vec2(-2.0,  0.0)).rgb;
+  vec3 g = texture(uT, vUv + uPx * vec2( 2.0,  0.0)).rgb;
+  vec3 h = texture(uT, vUv + uPx * vec2( 0.0, -2.0)).rgb;
+  vec3 k = texture(uT, vUv + uPx * vec2( 0.0,  2.0)).rgb;
+  vec3 col = min((a + b + c + d) * 0.125 + e * 0.25 + (f + g + h + k) * 0.0625, vec3(16.0));
+  if (uKnee > 0.0) {
+    float m = max(col.r, max(col.g, col.b));
+    col *= smoothstep(uKnee * 0.35, uKnee * 2.2, m);
+  }
+  o = vec4(col, 1.0);
+}`;
+
+const UP_FS = GLSL_COMMON + `
+in vec2 vUv;
+uniform sampler2D uT, uAdd;
+uniform vec2 uPx;
+out vec4 o;
+void main() {
+  vec3 c = vec3(0.0);
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      float w = float((2 - abs(x)) * (2 - abs(y)));
+      c += texture(uT, vUv + uPx * vec2(float(x), float(y))).rgb * w;
+    }
+  }
+  o = vec4(c / 16.0 * 0.72 + texture(uAdd, vUv).rgb, 1.0);
+}`;
+
+// Final pass: bloom composite, hue-preserving shoulder rolloff, subtle corner vignette to true black, sRGB, dither.
+const FINAL_FS = GLSL_COMMON + `
+in vec2 vUv;
+uniform sampler2D uT, uBloom;
+uniform float uExposure, uBloomAmt, uOpacity, uFrame;
+out vec4 o;
+void main() {
+  vec3 c = (texture(uT, vUv).rgb + texture(uBloom, vUv).rgb * uBloomAmt) * uExposure;
+  float m = max(c.r, max(c.g, c.b));
+  float shoulder = m <= 0.56 ? m : 0.56 + 0.422 * (1.0 - exp(-(m - 0.56) / 0.54));
+  c *= shoulder / max(m, 1e-5);
+  c = mix(c, vec3(shoulder), 0.50 * smoothstep(1.45, 4.0, m));
+
+  // Gentle corner vignette so far-out ripples reach the 16:9 sides while extreme corners settle to true #000000.
+  vec2 v = (vUv - 0.5) * vec2(1.02, 1.02);
+  c *= 1.0 - 0.72 * smoothstep(0.46, 0.92, length(v));
+
+  vec3 srgb = mix(12.92 * c, 1.055 * pow(max(c, vec3(1e-5)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+  float dither = (h21(gl_FragCoord.xy + fract(uFrame * 0.618034) * 97.0) - 0.5) / 255.0;
+  o = vec4(clamp(srgb * uOpacity + dither, 0.0, 1.0), 1.0);
+}`;
+
+const POT_W = 480, POT_H = 270;
+const FAR_W = 160, FAR_H = 90;
+
+export function createScene() {
+  let gl = null, W = 0, H = 0, scale = 0.75, figureMode = 'auto';
+  let floatSim = false, floatColor = false;
+  let progs = null, vao = null, sim = null, T = null, cpuCloud = null;
+  let texs = new Set(), fbos = new Set(), vaos = new Set();
+
+  const fresh = () => ({
+    seed: 1,
+    reseedCount: 0,
+    figureOffset: 0,
+    satCount: 4,
+    frames: 0,
+    time: 0,
+    lastT: null,
+    acc: 0,
+    simSteps: 0,
+    warmed: false,
+    camClk: null,
+    viewAngle: 0,
+    ripplePhase: 0,
+    kicks: [],
+    snares: [],
+    hats: [],
+    kickN: 0,
+    energyKickN: 0,
+    lastEnergyKickAt: -10,
+    lastSnareAt: -10,
+    snareSpoke: 0,
+    bursts: 0,
+    burstVel: 0,
+    energyTr: M.createEnergyTracker(),
+    stir: { active: 0, id: null, u: 0.5, v: 0.5, prevU: 0.5, prevV: 0.5, drops: 0, moves: 0, ended: 0, demo: false },
+    approxCam: { x: 0, y: 0, half: 12.8 },
+    triggerLog: [],
+    view: {},
+    metrics: {},
+  });
+  let st = fresh();
+
+  function compileProgram(vsSrc, fsSrc, name) {
+    const p = gl.createProgram();
+    for (const [type, src] of [[gl.VERTEX_SHADER, vsSrc], [gl.FRAGMENT_SHADER, fsSrc]]) {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+        const log = gl.getShaderInfoLog(s);
+        gl.deleteShader(s);
+        gl.deleteProgram(p);
+        throw new Error(`55 particle lenia ${name} shader: ${log}`);
+      }
+      gl.attachShader(p, s);
+      gl.deleteShader(s);
+    }
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      const log = gl.getProgramInfoLog(p);
+      gl.deleteProgram(p);
+      throw new Error(`55 particle lenia ${name} link: ${log}`);
+    }
+    const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+    for (let i = 0; i < n; i++) {
+      const a = gl.getActiveUniform(p, i);
+      if (!a) continue;
+      u[a.name.replace(/\[0\]$/, '')] = { at: gl.getUniformLocation(p, a.name), type: a.type };
+    }
+    return { p, u };
+  }
+
+  function makeTarget(w, h, { internalFormat, format = gl.RGBA, type, filter = gl.LINEAR, data = null }) {
+    const t = gl.createTexture();
+    texs.add(t);
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, w, h, 0, format, type, data);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const f = gl.createFramebuffer();
+    fbos.add(f);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    if (ok && data === null) {
+      gl.viewport(0, 0, w, h);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    if (!ok) {
+      freeTarget({ t, f });
+      return null;
+    }
+    return { t, f, w, h };
+  }
+
+  function makeDataTex(w, h, internalFormat, format, type, data) {
+    const t = gl.createTexture();
+    texs.add(t);
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, w, h, 0, format, type, data);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    return { t, f: null, w, h };
+  }
+
+  const freeTarget = x => {
+    if (!x || !gl) return;
+    if (x.t) { gl.deleteTexture(x.t); texs.delete(x.t); }
+    if (x.f) { gl.deleteFramebuffer(x.f); fbos.delete(x.f); }
+  };
+
+  function makePair(w, h, spec) {
+    const a = makeTarget(w, h, spec);
+    if (!a) return null;
+    const b = makeTarget(w, h, spec);
+    if (!b) { freeTarget(a); return null; }
+    return { a, b, swap() { [this.a, this.b] = [this.b, this.a]; } };
+  }
+
+  function setUniforms(prog, vals) {
+    const { p, u } = prog;
+    gl.useProgram(p);
+    let unit = 0;
+    for (const [k, v] of Object.entries(vals)) {
+      const q = u[k];
+      if (!q || v === undefined) continue;
+      if (q.type === gl.SAMPLER_2D) {
+        gl.activeTexture(gl.TEXTURE0 + unit);
+        gl.bindTexture(gl.TEXTURE_2D, v.t);
+        gl.uniform1i(q.at, unit++);
+      } else if (q.type === gl.INT || q.type === gl.BOOL) gl.uniform1i(q.at, v);
+      else if (q.type === gl.FLOAT) gl.uniform1f(q.at, v);
+      else if (q.type === gl.FLOAT_VEC2) gl.uniform2fv(q.at, v);
+      else if (q.type === gl.FLOAT_VEC3) gl.uniform3fv(q.at, v);
+      else gl.uniform4fv(q.at, v);
+    }
+    return unit;
+  }
+
+  function quadPass(name, out, vals, vw = out.w, vh = out.h) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, out.f);
+    gl.viewport(0, 0, vw, vh);
+    setUniforms(progs[name], vals);
+    gl.bindVertexArray(vao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  const px = x => [1 / x.w, 1 / x.h];
+
+  function cleanState() {
+    for (const k of [gl.DEPTH_TEST, gl.BLEND, gl.SCISSOR_TEST, gl.CULL_FACE, gl.STENCIL_TEST]) gl.disable(k);
+    gl.colorMask(true, true, true, true);
+    gl.bindVertexArray(null);
+  }
+
+  function freeAll() {
+    if (!gl) return;
+    for (const t of texs) gl.deleteTexture(t);
+    for (const f of fbos) gl.deleteFramebuffer(f);
+    for (const v of vaos) gl.deleteVertexArray(v);
+    for (const p of Object.values(progs || {})) gl.deleteProgram(p.p);
+    texs = new Set(); fbos = new Set(); vaos = new Set();
+    progs = null; vao = null; sim = null; T = null; cpuCloud = null;
+  }
+
+  function colorSpec(wantFloat) {
+    return wantFloat
+      ? { internalFormat: gl.RGBA16F, format: gl.RGBA, type: gl.HALF_FLOAT, filter: gl.LINEAR }
+      : { internalFormat: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE, filter: gl.LINEAR };
+  }
+
+  function buildScreenTargets(rw, rh, wantFloat) {
+    const spec = colorSpec(wantFloat), made = [];
+    const take = (w, h) => {
+      const x = makeTarget(w, h, spec);
+      if (!x) { made.forEach(freeTarget); return null; }
+      made.push(x);
+      return x;
+    };
+    const scene = take(rw, rh);
+    if (!scene) return null;
+    const pot = take(POT_W, POT_H);
+    if (!pot) return null;
+    const far = take(FAR_W, FAR_H);
+    if (!far) return null;
+    const down = [], up = [];
+    for (let i = 1; i <= 5; i++) {
+      const dw = Math.max(2, rw >> i), dh = Math.max(2, rh >> i);
+      const d = take(dw, dh);
+      if (!d) return null;
+      down.push(d);
+      if (i < 5) {
+        const u = take(dw, dh);
+        if (!u) return null;
+        up.push(u);
+      }
+    }
+    return { scale, float: wantFloat, scene, pot, far, down, up, all: made };
+  }
+
+  function resize(w, h) {
+    if (!gl || !(w > 0 && h > 0) || (T && W === w && H === h && T.scale === scale)) return;
+    const rw = Math.max(8, Math.round(w * scale)), rh = Math.max(8, Math.round(h * scale));
+    const canFloat = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
+    let next = canFloat ? buildScreenTargets(rw, rh, true) : null;
+    if (!next) next = buildScreenTargets(rw, rh, false);
+    if (!next) throw new Error(`55 particle lenia: framebuffer ${rw}x${rh} incomplete (half-float and 8-bit)`);
+    if (T) T.all.forEach(freeTarget);
+    T = next;
+    floatColor = next.float;
+    W = w;
+    H = h;
+  }
+
+  function seedAndWarm(openKnob = 0.5, rosettesKnob = 0.5, zoomKnob = 0.5, cb = 0, bpb = 4) {
+    const satCount = M.satelliteCountOf(rosettesKnob);
+    st.satCount = satCount;
+    const activeN = M.activeBeadCount(satCount);
+    const F0 = M.figureAtBeats(cb, bpb, st.figureOffset, figureMode);
+    const ob = M.openBalance(openKnob), zoom = M.zoomScaleOf(zoomKnob);
+    const P = { ...F0, muG: F0.muG * ob.muGScale, sigG: F0.sigG * ob.sigGScale, rep: F0.rep * ob.repScale };
+    const runSeed = st.seed + st.reseedCount * 7919;
+    const stageHalf = M.stageHalfHeight(satCount, P.muK, zoom, ob.repScale);
+    st.approxCam = { x: 0, y: 0, half: stageHalf };
+
+    if (floatSim) {
+      const { data } = M.seedRosettes(satCount, runSeed);
+      for (const side of [sim.pts.a, sim.pts.b]) {
+        gl.bindTexture(gl.TEXTURE_2D, side.t);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, M.MAX_N, 1, gl.RGBA, gl.FLOAT, data);
+      }
+      const camInit = new Float32Array([0, 0, stageHalf, 0.22]);
+      for (const side of [sim.cam.a, sim.cam.b]) {
+        gl.bindTexture(gl.TEXTURE_2D, side.t);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.FLOAT, camInit);
+      }
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      cleanState();
+      for (let k = 0; k < M.WARM_STEPS; k++) {
+        quadPass('sim', sim.pts.b, {
+          uPts: sim.pts.a, uCam: sim.cam.a, uN: activeN, uDt: P.dt,
+          uMuK: P.muK, uSigK: P.sigK, uWK: P.wK, uMuG: P.muG, uSigG: P.sigG, uRep: P.rep,
+          uBurst: 0, uStir: [0, 0, 1, 0], uStirV: [0, 0],
+        }, activeN, 1);
+        sim.pts.swap();
+      }
+      quadPass('cam', sim.cam.b, {
+        uPts: sim.pts.a, uCam: sim.cam.a, uN: activeN, uSatCount: satCount,
+        uDt: 1, uMuK: P.muK, uZoom: zoom, uStageHalf: stageHalf, uSnap: 1,
+      }, 1, 1);
+      sim.cam.swap();
+    } else {
+      cpuCloud = M.createCpuCloud(satCount, runSeed);
+      for (let k = 0; k < M.WARM_STEPS; k++) M.stepCpuCloud(cpuCloud, P.dt, P);
+      M.measureCpuCloud(cpuCloud, 10, P.muK, zoom);
+      uploadCpuFallback();
+    }
+    st.simSteps = M.WARM_STEPS;
+    st.warmed = true;
+  }
+
+  function uploadCpuFallback() {
+    if (!cpuCloud || !sim) return;
+    gl.bindTexture(gl.TEXTURE_2D, sim.ptsTex.t);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, M.MAX_N, 1, gl.RGBA, gl.FLOAT, cpuCloud.data);
+    const c = cpuCloud.cam;
+    gl.bindTexture(gl.TEXTURE_2D, sim.camTex.t);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.FLOAT, new Float32Array([c.x, c.y, c.half, c.speedRef]));
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    st.approxCam = { x: c.x, y: c.y, half: c.half };
+  }
+
+  function init(g, { width, height, seed = 1, renderScale = 0.75, figure = 'auto' } = {}) {
+    gl = g;
+    st = fresh();
+    st.seed = Math.max(1, Math.round(+seed) || 1);
+    scale = M.clamp(+renderScale || 0.75, 0.25, 1);
+    figureMode = figure === 'auto' || M.FIGURE_NAMES.includes(figure) ? figure : 'auto';
+    try {
+      const hasFloatExt = !!gl.getExtension('EXT_color_buffer_float');
+      progs = {
+        sim: compileProgram(QUAD_VS, SIM_FS, 'sim'),
+        cam: compileProgram(QUAD_VS, CAM_FS, 'cam'),
+        splat: compileProgram(SPLAT_VS, SPLAT_FS, 'splat'),
+        far: compileProgram(QUAD_VS, FAR_FS, 'far'),
+        field: compileProgram(QUAD_VS, FIELD_FS, 'field'),
+        beads: compileProgram(BEAD_VS, BEAD_FS, 'beads'),
+        down: compileProgram(QUAD_VS, DOWN_FS, 'down'),
+        up: compileProgram(QUAD_VS, UP_FS, 'up'),
+        final: compileProgram(QUAD_VS, FINAL_FS, 'final'),
+      };
+      vao = gl.createVertexArray();
+      vaos.add(vao);
+      cleanState();
+
+      if (hasFloatExt) {
+        const simSpec = { internalFormat: gl.RGBA32F, format: gl.RGBA, type: gl.FLOAT, filter: gl.NEAREST };
+        const pts = makePair(M.MAX_N, 1, simSpec);
+        const cam = pts ? makePair(1, 1, simSpec) : null;
+        if (pts && cam) {
+          floatSim = true;
+          sim = { pts, cam };
+        } else {
+          if (pts) { freeTarget(pts.a); freeTarget(pts.b); }
+          floatSim = false;
+        }
+      } else {
+        floatSim = false;
+      }
+      if (!floatSim) {
+        sim = {
+          ptsTex: makeDataTex(M.MAX_N, 1, gl.RGBA32F, gl.RGBA, gl.FLOAT, new Float32Array(M.MAX_N * 4)),
+          camTex: makeDataTex(1, 1, gl.RGBA32F, gl.RGBA, gl.FLOAT, new Float32Array([0, 0, 12.8, 0.22])),
+        };
+      }
+      resize(width, height);
+    } catch (e) {
+      freeAll();
+      gl = null;
+      throw e;
+    }
+  }
+
+  function dispose() {
+    freeAll();
+    gl = null;
+    W = H = 0;
+  }
+
+  function reset() {
+    const keep = { seed: st.seed, figureOffset: st.figureOffset, triggerLog: st.triggerLog };
+    st = { ...fresh(), ...keep };
+  }
+
+  function press(slot, holdMs = 0, now = 0) {
+    st.triggerLog.push({ t: now, slot: `trigger${slot}`, holdMs });
+    if (st.triggerLog.length > 256) st.triggerLog.shift();
+    if (slot === 1) {
+      // Big moment: scatter the beads across the wall and step to the next October figure so they reform into it.
+      st.burstVel = Math.min(7.5, st.burstVel + 5.2);
+      st.figureOffset = (st.figureOffset + 1) % M.FIGURE_NAMES.length;
+      st.bursts++;
+      return true;
+    }
+    if (slot === 2) {
+      st.figureOffset = (st.figureOffset + 1) % M.FIGURE_NAMES.length;
+      return true;
+    }
+    if (slot === 3) {
+      st.reseedCount++;
+      st.warmed = false;
+      return true;
+    }
+    return false;
+  }
+
+  function gesture(name, ev) {
+    if (!ev) return false;
+    const S = st.stir;
+    if (ev.phase === 'start') {
+      S.active = 1;
+      S.id = ev.id;
+      S.u = S.prevU = M.clamp01(ev.x);
+      S.v = S.prevV = M.clamp01(ev.y);
+      S.drops++;
+      return true;
+    }
+    if (ev.phase === 'move' && S.active && S.id === ev.id) {
+      S.u = M.clamp01(ev.x);
+      S.v = M.clamp01(ev.y);
+      S.moves++;
+      return true;
+    }
+    if (ev.phase === 'end' && S.active && (S.id === ev.id || ev.id === undefined)) {
+      S.u = M.clamp01(ev.x);
+      S.v = M.clamp01(ev.y);
+      S.active = 0;
+      S.id = null;
+      S.ended++;
+      return true;
+    }
+    return false;
+  }
+
+  function stepSim(P, activeN, satCount, pace, zoom, stageHalf, aspect, nSub) {
+    const dt = P.dt * pace;
+    const S = st.stir;
+    let stirVec = [0, 0, 1, 0], stirDelta = [0, 0];
+    if (S.active > 0) {
+      const [wx, wy] = M.screenToWorld(S.u, S.v, st.approxCam.x, st.approxCam.y, st.approxCam.half, aspect, st.viewAngle);
+      const [px0, py0] = M.screenToWorld(S.prevU, S.prevV, st.approxCam.x, st.approxCam.y, st.approxCam.half, aspect, st.viewAngle);
+      const rad = 0.24 * st.approxCam.half;
+      stirVec = [wx, wy, rad, 1];
+      stirDelta = [(wx - px0) / Math.max(1, nSub), (wy - py0) / Math.max(1, nSub)];
+      S.prevU = S.u;
+      S.prevV = S.v;
+    }
+
+    if (floatSim) {
+      for (let s = 0; s < nSub; s++) {
+        quadPass('sim', sim.pts.b, {
+          uPts: sim.pts.a, uCam: sim.cam.a, uN: activeN, uDt: dt,
+          uMuK: P.muK, uSigK: P.sigK, uWK: P.wK, uMuG: P.muG, uSigG: P.sigG, uRep: P.rep,
+          uBurst: st.burstVel, uStir: stirVec, uStirV: stirDelta,
+        }, activeN, 1);
+        sim.pts.swap();
+        st.simSteps++;
+      }
+      quadPass('cam', sim.cam.b, {
+        uPts: sim.pts.a, uCam: sim.cam.a, uN: activeN, uSatCount: satCount,
+        uDt: M.STEP_DT, uMuK: P.muK, uZoom: zoom, uStageHalf: stageHalf, uSnap: 0,
+      }, 1, 1);
+      sim.cam.swap();
+    } else if (cpuCloud) {
+      cpuCloud.satCount = satCount;
+      cpuCloud.N = activeN;
+      const extra = {
+        burst: st.burstVel,
+        stir: S.active > 0 ? { x: stirVec[0], y: stirVec[1], r: stirVec[2], active: 1, vx: stirDelta[0], vy: stirDelta[1] } : null,
+      };
+      for (let s = 0; s < nSub; s++) {
+        M.stepCpuCloud(cpuCloud, dt, P, extra);
+        st.simSteps++;
+      }
+      M.measureCpuCloud(cpuCloud, M.STEP_DT, P.muK, zoom);
+      uploadCpuFallback();
+    }
+    st.burstVel *= Math.exp(-M.STEP_DT / 0.24);
+    if (st.burstVel < 1e-3) st.burstVel = 0;
+  }
+
+  function frame({ target: tgt = null, t, beats, bpb = 4, bpm = 120, controls: ctl = {}, beatWeight, energy, kicks = [], snares = [], hats = [] } = {}) {
+    if (!gl) return;
+    const fw = tgt ? tgt.width : gl.drawingBufferWidth || W;
+    const fh = tgt ? tgt.height : gl.drawingBufferHeight || H;
+    resize(fw, fh);
+    cleanState();
+
+    const now = Number.isFinite(t) ? t : 0;
+    const rawDt = st.lastT === null ? M.STEP_DT : M.clamp(now - st.lastT, 0, 0.1);
+    st.lastT = now;
+    st.time += rawDt;
+
+    const b = Number.isFinite(beats) ? beats : 0;
+    st.camClk = cameraClock(st.camClk, b, rawDt, { pull: PULL, tempo: Math.max(30, bpm) / 60 });
+    const cb = st.camClk.cb;
+
+    const ob = M.openBalance(ctl.open);
+    const satCount = M.satelliteCountOf(ctl.rosettes);
+    const activeN = M.activeBeadCount(satCount);
+    const pace = M.paceScale(ctl.pace);
+    const wire = M.wireScaleOf(ctl.wire);
+    const zoom = M.zoomScaleOf(ctl.zoom);
+    const exposure = Number.isFinite(ctl.intensity) ? ctl.intensity : 1;
+
+    if (!st.warmed || satCount !== st.satCount) seedAndWarm(ctl.open, ctl.rosettes, ctl.zoom, cb, bpb);
+
+    // Bar turn: smoothly advance view rotation by one spoke per bar (view transform only, zero jump on clock seeks).
+    st.viewAngle = (st.viewAngle + M.spokeTurnDelta(st.camClk.dC, bpb, pace)) % (2 * Math.PI);
+    st.ripplePhase = (st.ripplePhase + rawDt * (1.35 + 0.55 * pace)) % (2 * Math.PI);
+
+    // Optional scripted stir for QA (?stirDemo=1): one bar on, one bar off from bar 1.
+    if (ctl.qaStirDemo) {
+      st.stir.demo = true;
+      const barNum = Math.floor(cb / Math.max(1, bpb));
+      if (barNum >= 1 && barNum % 2 === 1) {
+        const ph = (cb % Math.max(1, bpb)) / Math.max(1, bpb);
+        const u = 0.5 + 0.20 * Math.cos(2 * Math.PI * ph);
+        const v = 0.5 + 0.20 * Math.sin(2 * Math.PI * ph);
+        if (!st.stir.active) gesture('stir', { phase: 'start', id: 'demo', x: u, y: v });
+        else gesture('stir', { phase: 'move', id: 'demo', x: u, y: v });
+      } else if (st.stir.active && st.stir.id === 'demo') {
+        gesture('stir', { phase: 'end', id: 'demo', x: st.stir.u, y: st.stir.v });
+      }
+    }
+
+    for (const age of kicks) { st.kicks.push(st.time - age); st.kickN++; }
+    for (const age of snares) {
+      st.snares.push(st.time - age);
+      st.lastSnareAt = st.time - age;
+      st.snareSpoke = (st.snareSpoke + 5) % M.SPOKES;
+    }
+    for (const age of hats) st.hats.push(st.time - age);
+    st.kicks = st.kicks.filter(k => st.time - k < 1.5).slice(-8);
+    st.snares = st.snares.filter(k => st.time - k < 1.5).slice(-8);
+    st.hats = st.hats.filter(k => st.time - k < 0.8).slice(-12);
+
+    const eLanes = M.stepEnergyTracker(st.energyTr, energy, rawDt);
+    const w = Number.isFinite(beatWeight) ? M.clamp01(beatWeight) : 1;
+    if (w < 0.98 && eLanes.kickOnset) { st.energyKickN++; st.lastEnergyKickAt = st.time; }
+    if (w < 0.5 && eLanes.snareOnset) { st.lastSnareAt = st.time; st.snareSpoke = (st.snareSpoke + 5) % M.SPOKES; }
+
+    const sig = M.mixBeatSignals({
+      g: ctl.beatGain,
+      w,
+      clockKick: M.kickEnv(st.kicks.map(k => st.time - k)),
+      clockSnare: M.snareEnv(st.snares.map(k => st.time - k)),
+      clockHat: M.hatEnv(st.hats.map(k => st.time - k)),
+      energy: eLanes,
+    });
+
+    const F = M.figureAtBeats(cb, bpb, st.figureOffset, figureMode);
+    const pad = M.padAt(cb, bpb, 2);
+    const baseRep = F.rep * ob.repScale;
+    const effP = {
+      muK: F.muK,
+      sigK: F.sigK,
+      wK: F.wK,
+      muG: Math.max(0.12, F.muG * ob.muGScale + M.BEAT.PAD_MUG * (2 * pad - 1)),
+      sigG: F.sigG * ob.sigGScale,
+      rep: baseRep * (1 + M.BEAT.KICK_REP * sig.kick),
+      dt: F.dt,
+      steps: F.steps,
+    };
+
+    const aspect = fw / Math.max(1, fh);
+    const stageHalf = M.stageHalfHeight(satCount, effP.muK, zoom);
+    st.approxCam.half = M.lerp(st.approxCam.half, stageHalf, 1 - Math.exp(-2.0 * rawDt));
+
+    st.acc += rawDt;
+    let stepsRun = 0;
+    while (st.acc >= M.STEP_DT * 0.999 && stepsRun < 3) {
+      stepSim(effP, activeN, satCount, pace, zoom, stageHalf, aspect, effP.steps);
+      st.acc -= M.STEP_DT;
+      stepsRun++;
+    }
+    if (stepsRun === 3) st.acc = 0;
+
+    const ptsRef = floatSim ? sim.pts.a : sim.ptsTex;
+    const camRef = floatSim ? sim.cam.a : sim.camTex;
+    const potPack = floatColor ? 1.0 : 0.35;
+    const potUnpack = 1.0 / potPack;
+
+    // 1a. Splat local particle kernels (U, R, U*speed, spoke link) into T.pot (480x270).
+    gl.bindFramebuffer(gl.FRAMEBUFFER, T.pot.f);
+    gl.viewport(0, 0, T.pot.w, T.pot.h);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    setUniforms(progs.splat, {
+      uPts: ptsRef, uCam: camRef, uSatCount: satCount, uAspect: aspect, uAngle: st.viewAngle,
+      uMuK: effP.muK, uSigK: effP.sigK, uWK: effP.wK, uBaseRep: baseRep, uPotPack: potPack,
+    });
+    gl.bindVertexArray(vao);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, activeN);
+    gl.disable(gl.BLEND);
+
+    // 1b. Evaluate smooth far-out stone-ripple distance potential into T.far (160x90, zero quad-edge seams).
+    quadPass('far', T.far, {
+      uPts: ptsRef, uCam: camRef, uN: activeN, uSatCount: satCount, uAspect: aspect, uAngle: st.viewAngle, uPotPack: potPack,
+    });
+
+    // 2. Render rose-window gold wire filigree, ruby stained-glass fill & stone ripples into T.scene.
+    const clockKickAge = st.kicks.length ? Math.max(0, st.time - st.kicks[st.kicks.length - 1]) : 2;
+    const kickAge = w >= 0.5 ? clockKickAge : Math.max(0, st.time - st.lastEnergyKickAt);
+    const kickRadius = M.clamp(1.2 + kickAge * 22.0, 1.2, 16.0);
+    const kickShow = Math.min(1.2, sig.kick);
+
+    const snareAge = Math.max(0, st.time - st.lastSnareAt);
+    const snareRadius = M.clamp(1.5 + snareAge * 20.0, 1.5, 11.0);
+    const snareAngle = (st.snareSpoke / M.SPOKES) * 2 * Math.PI + st.viewAngle;
+
+    quadPass('field', T.scene, {
+      uPot: T.pot, uFar: T.far, uCam: camRef, uAspect: aspect,
+      uMuG: effP.muG, uSigG: effP.sigG, uWire: wire, uRipplePhase: st.ripplePhase,
+      uKick: kickShow, uKickRadius: kickRadius,
+      uSnare: Math.min(1.2, sig.snare), uSnareAngle: snareAngle, uSnareRadius: snareRadius,
+      uPotUnpack: potUnpack,
+    });
+
+    // 3. Draw instanced 3D glass-ball beads over T.scene (premultiplied alpha).
+    gl.bindFramebuffer(gl.FRAMEBUFFER, T.scene.f);
+    gl.viewport(0, 0, T.scene.w, T.scene.h);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    setUniforms(progs.beads, {
+      uPts: ptsRef, uCam: camRef, uSatCount: satCount, uAspect: aspect, uAngle: st.viewAngle, uPxHeight: T.scene.h,
+      uKick: kickShow, uKickRadius: kickRadius,
+      uSnare: Math.min(1.2, sig.snare), uSnareAngle: snareAngle, uSnareRadius: snareRadius,
+      uSparkle: sig.hat, uSparkTick: Math.floor(cb * 4), uSeed: st.seed,
+    });
+    gl.bindVertexArray(vao);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, activeN);
+    gl.disable(gl.BLEND);
+
+    // 4. 5-level bloom downsample & 4-level 3x3 tent upsample chain.
+    let src = T.scene;
+    T.down.forEach((d, i) => {
+      quadPass('down', d, { uT: src, uPx: px(src), uKnee: i === 0 ? 0.56 : 0.0 });
+      src = d;
+    });
+    for (let i = 3; i >= 0; i--) {
+      quadPass('up', T.up[i], { uT: src, uAdd: T.down[i], uPx: px(src) });
+      src = T.up[i];
+    }
+
+    // 5. Final pass to canvas / target.fbo.
+    quadPass('final', { f: tgt ? tgt.fbo : null, w: fw, h: fh }, {
+      uT: T.scene, uBloom: src, uExposure: exposure, uBloomAmt: 0.13 * (0.55 + 0.45 * wire),
+      uOpacity: ctl.opacity ?? 1, uFrame: st.frames % 1024,
+    });
+
+    for (let i = 3; i >= 0; i--) {
+      gl.activeTexture(gl.TEXTURE0 + i);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    }
+    gl.bindVertexArray(null);
+    gl.useProgram(null);
+    st.frames++;
+
+    st.view = {
+      beats: b,
+      cameraBeats: cb,
+      figure: F.name,
+      rosettes: 1 + satCount,
+      N: activeN,
+      render: [T.scene.w, T.scene.h],
+      floatTargets: floatColor,
+      gpuSim: floatSim,
+    };
+    st.metrics = {
+      w: sig.w,
+      g: sig.g,
+      kick: sig.kick,
+      snare: sig.snare,
+      hat: sig.hat,
+      repScale: Math.round(ob.repScale * 1000) / 1000,
+      rosettes: 1 + satCount,
+      N: activeN,
+      muG: Math.round(effP.muG * 1000) / 1000,
+      rep: Math.round(effP.rep * 1000) / 1000,
+      pace: Math.round(pace * 1000) / 1000,
+      wire: Math.round(wire * 1000) / 1000,
+      zoom: Math.round(zoom * 1000) / 1000,
+      kicks: st.kickN,
+      kicksFromEnergy: st.energyKickN,
+      bursts: st.bursts,
+      simSteps: st.simSteps,
+      stir: { active: st.stir.active, drops: st.stir.drops, moves: st.stir.moves, ended: st.stir.ended, demo: st.stir.demo },
+      beat: { g: sig.g, kick: sig.kick, snare: sig.snare, hat: sig.hat },
+    };
+  }
+
+  return {
+    id: '55-particle-lenia',
+    title: '55 · Particle Lenia',
+    init,
+    resize,
+    frame,
+    dispose,
+    press,
+    reset,
+    gesture,
+    release: () => true,
+    setRenderScale(v) {
+      if (Number.isFinite(v)) {
+        scale = M.clamp(v, 0.25, 1);
+        if (gl && W > 0 && H > 0) resize(W, H);
+      }
+      return scale;
+    },
+    trigger(name) {
+      const i = TRIGGERS.findIndex(x => x.name === name);
+      return i >= 0 ? press(i + 1) : false;
+    },
+    qa: {
+      get view() { return st.view; },
+      get metrics() { return st.metrics; },
+      get frames() { return st.frames; },
+      get renderScale() { return scale; },
+      get triggerLog() { return st.triggerLog; },
+    },
+  };
+}
+
+const RANGES = [
+  ['open', 'how far it opens'],
+  ['rosettes', 'number of rosettes'],
+  ['pace', 'walk & turn pace'],
+  ['wire', 'gold wire & ripples'],
+  ['zoom', 'framing'],
+  ['intensity', 'intensity'],
+];
+
+export const MACROS = RANGES.map(([name, label], i) => ({
+  slot: `macro${i + 1}`,
+  name,
+  label,
+  default: 0.5,
+  quantise: 'none',
+}));
+
+export const TRIGGERS = [
+  ['burst', 'burst & reform', 'Z'],
+  ['figure', 'next figure', 'X'],
+  ['reseed', 'reseed rosettes', 'C'],
+].map(([name, label, key], i) => ({
+  slot: `trigger${i + 1}`,
+  name,
+  label,
+  key,
+  mode: 'tap',
+  timing: 'now',
+  repeats: 'restart',
+  attackMs: 0,
+  decayMs: 0,
+}));
+
+export const CONTROLS = [
+  { name: 'beat', label: 'beat strength', kind: 'range', default: 0.5 },
+  ...RANGES.map(([name, label]) => ({ name, label, kind: 'range', default: 0.5 })),
+  ...TRIGGERS.map(t => ({ name: t.name, label: t.label, kind: 'action' })),
+];
+
+export const GESTURES = [{ name: 'stir', label: 'stir the beads' }];
+export const intensityOf = M.intensityOf;
+
+export const DETAIL = [
+  { name: 'seed', type: 'long', default: 1, min: 1, max: 1e6 },
+  { name: 'renderScale', type: 'float', default: 0.75, min: 0.25, max: 1 },
+  { name: 'figure', type: 'text', default: 'auto', values: ['auto', ...M.FIGURE_NAMES] },
+];
+
+export const SHADERS = Object.freeze({ QUAD_VS, SIM_FS, CAM_FS, SPLAT_VS, SPLAT_FS, FAR_FS, FIELD_FS, BEAD_VS, BEAD_FS, DOWN_FS, UP_FS, FINAL_FS });
+
+export default {
+  ...createScene(),
+  inputs: [...MACROS.map(m => ({ name: m.name, type: 'float', default: m.default, min: 0, max: 1, quantise: m.quantise })), ...DETAIL],
+  pin: ['seed'],
+  outputs: [],
+  macros: MACROS,
+  triggers: TRIGGERS,
+  perf: { soloScale: 1, blendScale: 1 },
+};
+
+export const HOST = {
+  title: '55 · Particle Lenia',
+  hudName: '55 particle lenia',
+  surface: 'rosette',
+  theme: {
+    text: '#f5efe6',
+    h3: '#d9a441',
+    label: '#cbb899',
+    border: '#3f2c14',
+    button: '#140c06',
+    on: '#3d2214',
+    onBorder: '#d9a441',
+    link: '#38e0d0',
+  },
+  drop: [M.SECTION_BARS, 0],
+  lanes: ['kick', 'snare', 'hat'],
+  knobs: { open: 2, rosettes: 3, wire: 4 },
+  macroAliases: RANGES.map(r => r[0]),
+  detail: [
+    ['renderScale', 0.25, 1, 0.75, 'real'],
+    ['figure', 'auto', ['auto', ...M.FIGURE_NAMES]],
+  ],
+  setup({ q }) {
+    const qaStirDemo = q('stirDemo') === '1';
+    return () => (qaStirDemo ? { qaStirDemo: true } : {});
+  },
+  hud: (m, v) => ` · ${(v && v.figure) || 'small-ring'} · ${(v && v.rosettes) || 5} rosettes (${(v && v.N) || 456}) · beat ${(m && Number.isFinite(m.w) ? m.w : 1).toFixed(2)} · kick ${(m && Number.isFinite(m.kick) ? m.kick : 0).toFixed(2)}`,
+  qa: ({ S, params, state }) => ({
+    get particleLenia() {
+      return {
+        ...S.metrics,
+        ...S.view,
+        frames: S.frames,
+        knobs: { beat: params.beatKnob, open: params.openKnob, rosettes: params.rosettesKnob, wire: params.wireKnob },
+        controls: state.ctlNow,
+      };
+    },
+  }),
+};
