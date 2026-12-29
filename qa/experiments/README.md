@@ -18,7 +18,7 @@ runner (systemd on the box) polls the open PRs ──▶ label qa-ready + new he
 ```
 
 A new commit on a labelled PR runs again. Changing the file (a gate, a debug probe) is a new commit, so it runs again too.
-Check a file before pushing: `node qa/runner/experiment.mjs qa/experiments/57.json`.
+Check a file before pushing: `node qa/runner/experiment.mjs qa/experiments/641.json` (57, the PR in the picture above, is in `retired/` now).
 
 Old files that open deleted pages are kept in [`retired/`](retired/README.md) (#703); nothing runs them.
 
