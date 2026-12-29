@@ -27,7 +27,8 @@
 // It lives in the runner's loop, not in a systemd timer, because only the runner knows its queue, its running build and
 // the job at its GPU gate; a timer would see the locks only. And it reaches the box with the self-update, no unit to
 // install.
-//   RUNNER_PRUNE=0   off
+//   RUNNER_PRUNE=1   on. Off by default since 29 Dec (the user: "Let's not delete anything now. if it starts growing,
+//                    then we can reintroduce"), after the box's disk was grown to the whole NVMe.
 //   RUNNER_PRUNE_CAP_MB=<n>   the cap on all run folders together, 100 to 1000000 MB (default 8000: the head's pick, 28 Dec)
 import fs from 'node:fs';
 
@@ -38,7 +39,7 @@ export const PRUNE_CAP_MB = 8000;   // the run folders held 18 GB when the 98 GB
 const int = (v, d, lo, hi) => { if (!/^\s*\d+\s*$/.test(String(v ?? ''))) return d; const n = Number(v); return n >= lo && n <= hi ? n : d; };
 export function pruneConfig(env = {}) {
   const hour = int(env.RUNNER_PRUNE_HOUR, 3, 0, 23);
-  return { enabled: env.RUNNER_PRUNE !== '0', hour, until: int(env.RUNNER_PRUNE_UNTIL, Math.min(24, hour + 4), hour + 1, 24), days: PRUNE_DAYS, capMb: int(env.RUNNER_PRUNE_CAP_MB, PRUNE_CAP_MB, 100, 1000000) };
+  return { enabled: env.RUNNER_PRUNE === '1', hour, until: int(env.RUNNER_PRUNE_UNTIL, Math.min(24, hour + 4), hour + 1, 24), days: PRUNE_DAYS, capMb: int(env.RUNNER_PRUNE_CAP_MB, PRUNE_CAP_MB, 100, 1000000) };
 }
 
 export const dayOf = now => new Date(now).toISOString().slice(0, 10);
@@ -118,7 +119,7 @@ export function lockOrFull(tryLock, { lockFile, log = () => {} }) {
  * → {did: 'off'|'not-due'|'blocked'|'pruned'|'failed'|'stopped', why?, runs?, mb?, kept?, ...parseSummary's cap fields}
  */
 export async function nightlyPrune({ now = Date.now(), cfg, memo, guard, lock, unlock, prune, persist = () => {}, stopping = () => false, marker = nightMarker(null), log = () => {} }) {
-  if (!cfg.enabled) return { did: 'off', why: 'RUNNER_PRUNE=0' };
+  if (!cfg.enabled) return { did: 'off', why: 'off unless RUNNER_PRUNE=1' };
   const change = mutate => {   // mutate the memo, save it, or put it back and throw
     const was = JSON.parse(JSON.stringify(memo));
     mutate(memo);
