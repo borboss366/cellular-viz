@@ -110,6 +110,70 @@ whole list is the log on #552):
   as 35 and 42 do; 42 at full scale with 4× MSAA and four passes was
   11 ms, at half scale 3.2 ms.
 
+## 1b. A camera that moves (#622)
+
+The bugs of the 3D scenes were under the camera's path: a picture that
+jumped when the beat clock jumped, a turn that cut back every 16 bars,
+a picture upside down in one frame. Each was fixed in one scene, and
+the next scene started without the fix. Now they live in one place.
+
+- **The path is yours, the parts under it are the kit's,
+  `experiments/host/camera-kit.js`.** Plain maths, no three.js, so a
+  ray-marched scene can use it too. It keeps no state: your scene keeps
+  its camera's state and passes it in. Its parts:
+  - `cameraClock`: the camera's own beats, which run on at the tempo
+    through a jump of the beat clock. With its `pull` (#660, as 48 has
+    it), the camera's beats are drawn back onto the clock's, so a jump
+    moves nothing at once and is spread over seconds;
+  - `turnByBeats`: an angle advanced by the beats passed, held on a
+    jump;
+  - `orbitEye`: the eye round a target, by heading, elevation and
+    distance;
+  - `panTilt`, `carry` and `followUp`: the look turned as a tripod head
+    turns, and the up that cannot flip;
+  - `holdPitch`, `holdOffset` and `holdEye`: the look, and an eye round
+    its subject, held under the steepest angle and capped in rate;
+  - `capAim` and `keepInView`: the aim kept near its subject, a point
+    kept in view;
+  - `follow` and `jumpLag`: the lag, and the lag split at a jump of its
+    target;
+  - `shake`: a shake that dies away, one hit one shake.
+
+  Every part that uses the vertical takes the axis (`Y_UP` or `Z_UP`).
+  The limits (`TURN_MAX`, `ROLL_MAX`, `PITCH_MAX` and the rest) are the
+  defaults, each with its reason; pass your own if you must. On three,
+  `applyCamera` in the three-kit puts the eye, the look, the up and the
+  field of view on the camera, widening the view on a tall window.
+- **And the checks, `qa/runner/lib/camera-checks.mjs`.** Your scene's
+  test steps it frame by frame and asks: never too steep, the horizon
+  level, the look and the up no faster than their limits, 60 and
+  120 Hz the same, the subject in view. A few lines; 44's and 48's
+  tests are the pattern. A camera that moves gets them.
+- **The three rules a moving camera follows**
+  (`docs/CELLULAR_VIZ_BRIEF_CAMERA_KIT.md`):
+  1. A turn advances by the beats that passed this frame. It is never
+     computed from the beat within a cycle.
+  2. A jump of the clock moves nothing by itself. What was half done
+     stays half done.
+  3. The look, the up and an eye round its subject each have a fastest
+     rate. The light rows are why: a fast turn sweeps a bright thing
+     across the frame.
+- **Two older scenes are not wholly on it, on purpose (#622).** A new
+  scene copies neither of them.
+  - 42 Cake Three takes the kit's eye, turn and shake. It does not
+    take `cameraClock`: it keeps its own rule that a frame's beats
+    outside 0 to 4 are a seek. It does not take `applyCamera` either:
+    42 keeps its field of view on a tall window, and the widening would
+    change its look.
+  - 46 Traveller Video uses none of the kit:
+    - `orbitEye` multiplies in another order from 46's eye, so the move
+      could not be bit for bit;
+    - `applyCamera` would widen the view, and 46 keeps a fixed 40°
+      field of view on a tall window;
+    - its drift is read from the bars, not advanced by the beats
+      passed, so it breaks rules 1 and 2 today. Fixing that is a look
+      change, and the user's to decide.
+
 ## 2. House conventions (copy the wiring, do not invent it)
 
 Take `24-paint-pour.html` + `24-paint-pour.mjs` as the pattern; it is
