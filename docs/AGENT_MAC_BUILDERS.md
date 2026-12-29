@@ -405,6 +405,35 @@ read with that in mind.
 30 minutes): `qa/status.sh` first; then tell the user what it shows.
 A loaded ollama model holds the GPU; that is his to stop.
 
+### Box results wake the head (the user, 29 Dec)
+
+On #691 the box's last result was posted at 01:15 and the pull
+request was marked ready at 01:39: a finished run went unnoticed,
+and the box also spent about 24 minutes finishing runs of a commit
+that was already old.
+
+- **The box labels go on the final commit only.** `runner-test` and
+  `qa-ready` go on when the reviews are done and nothing more is
+  coming for that head. Not while a fix is still on its way: a push
+  after the label sends the box a run nobody will use.
+- **Every time you put `runner-test` or `qa-ready` on a pull request,
+  start one waiter for it in its own terminal:**
+  `hc run --bg --name box-<PR> --cwd <your worktree> node tools/box-wait.mjs <PR> <head commit> --notify $HC_TERMINAL_ID`.
+  It reads GitHub once a minute until every result asked for on that
+  commit is posted (the box labels on the PR when it starts, or
+  `--want`), then prints pass or fail and exits. It also stops, saying
+  why, when the head moves, when the PR is merged or closed, or after
+  `--limit-min` (180 by default). Its line reaches you twice: through
+  `--notify`, as a message, and as the terminal's exit note. Both
+  arrive when your current tool call ends, so they reach you while
+  you work on something else. No `until … sleep` loops in your own
+  shell for this.
+- **When a result arrives, the next step on that pull request comes
+  first**, before anything else you were doing: ready-to-merge, the
+  fix, or telling the user.
+- A waiter whose head moved is replaced by a new one for the new
+  head, when that head is final.
+
 ## Getting work in
 
 - Branches start with `mac/`. One pull request per task, saying at
