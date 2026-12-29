@@ -7,11 +7,12 @@
 //   PLAYWRIGHT=~/cv-phone/slot-smoke-local/qa/node_modules/playwright/index.mjs \
 //     node tools/fake-capture-run.mjs --out <dir outside the repo> [--file qa/experiments/159.json]
 //
-// The tone (toneWav): 60 s, 48 kHz, stereo, a 60 Hz pulse twice a second, a slowly swept sine and short noise bursts,
+// The tone (tonePcm): 60 s, 48 kHz, stereo, a 60 Hz pulse twice a second, a slowly swept sine and short noise bursts,
 // from a fixed seed, so every band moves and every run hears the same samples. Each excerpt is cut from it here with
 // audiocheck.mjs's own helpers (exp-run skips its own cut when the file exists: on this Mac's Chrome that cut cannot
 // fetch from the empty 404 page it starts on). exp-run then runs with EXP_RUN_MUTE=1 (no sound out, the Mac's rule) in
-// Playwright's own Chromium, as on the box. Prints the run's gate rows from check.md and the --out folder.
+// Playwright's own Chromium, as on the box. Prints check.md's gate rows (gateRows: every ✅/❌ row, and the errors
+// rows, whose detail row is ℹ️) and the --out folder.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -45,6 +46,8 @@ export function toneExcerpt(a, tone = TONE, pcm = tonePcm(tone)) {
   const cut = pcm.slice(a.from * tone.sr * tone.ch, (a.from + a.len) * tone.sr * tone.ch);
   return wavBytes(padSilence(cut, tone.sr, tone.ch), tone.sr, tone.ch);
 }
+/** check.md's table rows that gate (✅ or ❌, whatever the gate is called) and the errors rows (the detail one is ℹ️) */
+export const gateRows = md => md.split('\n').filter(l => /^\| [^|]+ \| (?:✅|❌) \|/.test(l) || /^\| errors\b/.test(l));
 /** true when p is inside the repo (the folder --out must not be) */
 export const insideRepo = p => { const rel = path.relative(ROOT, path.resolve(p)); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); };
 
@@ -69,6 +72,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     '--qa', path.join(ROOT, 'qa'), '--out', run, '--audio-dir', audio], { env: { ...process.env, EXP_RUN_MUTE: '1' }, stdio: ['ignore', 'inherit', 'inherit'] });
   const md = path.join(run, 'check.md');
   if (!fs.existsSync(md)) { console.error(`fake-capture-run: exp-run exited ${r.status} with no check.md`); process.exit(1); }
-  for (const l of fs.readFileSync(md, 'utf8').split('\n')) if (/^\| (gate|errors)/.test(l)) console.log(l);
+  for (const l of gateRows(fs.readFileSync(md, 'utf8'))) console.log(l);
   console.log(run);
 }

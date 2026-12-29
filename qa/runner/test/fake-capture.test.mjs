@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { assertPageServed } from '../experiment.mjs';
 import { readWav, PAD_S } from '../audiocheck.mjs';
-import { TONE, tonePcm, toneExcerpt, insideRepo } from '../../../tools/fake-capture-run.mjs';
+import { TONE, tonePcm, toneExcerpt, insideRepo, gateRows } from '../../../tools/fake-capture-run.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const resp = status => ({ status: () => status });
@@ -41,4 +41,16 @@ test('fake-capture-run: the tone is fixed, the excerpt is the runner\'s shape, -
   assert.throws(() => toneExcerpt({ from: 50, len: 14 }, TONE, a), /ends at 64 s/);
   assert.ok(insideRepo(ROOT) && insideRepo(path.join(ROOT, 'qa', 'x')));
   assert.ok(!insideRepo(path.dirname(ROOT)) && !insideRepo('/tmp/x') && !insideRepo(ROOT + '-other'));
+});
+
+test('fake-capture-run: gateRows prints every ✅/❌ row whatever its name, and the errors rows', () => {
+  const md = ['# check', '| gate | result | detail |', '|---|---|---|',
+    '| gate 1: the page opened the fake capture device | ✅ | default@1080p 1 |',
+    '| level while the excerpt plays > -40 dBFS | ❌ | fails on default@1080p · default@1080p null |',
+    '| frames ≥ 100 | ✅ | default@1080p 812 |',
+    '| errors ≤ 0 | ❌ | fails on default@1080p · default@1080p 1 |',
+    '| errors default@1080p | ℹ️ | runner: x.html answered HTTP 404 (not on this tree?) |',
+    '| knob end, the user\'s call | ℹ️ | would pass |', 'gate 1 in prose', '- ✅ a list row'].join('\n');
+  assert.deepEqual(gateRows(md).map(l => l.split(' | ')[0].slice(2)),
+    ['gate 1: the page opened the fake capture device', 'level while the excerpt plays > -40 dBFS', 'frames ≥ 100', 'errors ≤ 0', 'errors default@1080p']);
 });
