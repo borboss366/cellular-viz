@@ -110,6 +110,51 @@ whole list is the log on #552):
   as 35 and 42 do; 42 at full scale with 4× MSAA and four passes was
   11 ms, at half scale 3.2 ms.
 
+## 1b. A camera that moves (#622)
+
+The bugs of the 3D scenes were under the camera's path: a picture that
+jumped when the beat clock jumped, a turn that cut back every 16 bars,
+a picture upside down in one frame. Each was fixed in one scene, and
+the next scene started without the fix. Now they live in one place.
+
+- **The path is yours, the parts under it are the kit's,
+  `experiments/host/camera-kit.js`.** Plain maths, no three.js, so a
+  ray-marched scene can use it too. It keeps no state: your scene keeps
+  its camera's state and passes it in. It holds the camera's own clock
+  (`cameraClock`), the turn by the beats passed (`turnByBeats`), the eye
+  round a target (`orbitEye`), the look and the up that cannot flip
+  (`panTilt`, `followUp`), the held pitch, the capped eye round its
+  subject, the aim kept in view, the lag split at a jump, and the
+  shake. Every part that uses the vertical takes the axis (`Y_UP` or
+  `Z_UP`). The limits (`TURN_MAX`, `ROLL_MAX`, `PITCH_MAX` and the rest)
+  are the defaults, each with its reason; pass your own if you must.
+  On three, `applyCamera` in the three-kit puts the eye, the look, the
+  up and the field of view on the camera, widening the view on a tall
+  window.
+- **And the checks, `qa/runner/lib/camera-checks.mjs`.** Your scene's
+  test steps it frame by frame and asks: never too steep, the horizon
+  level, the look and the up no faster than their limits, 60 and
+  120 Hz the same, the subject in view. A few lines; 44's and 48's
+  tests are the pattern. A camera that moves gets them.
+- **The three rules a moving camera follows**
+  (`docs/CELLULAR_VIZ_BRIEF_CAMERA_KIT.md`):
+  1. A turn advances by the beats that passed this frame. It is never
+     computed from the beat within a cycle.
+  2. A jump of the clock moves nothing by itself. What was half done
+     stays half done. (With `cameraClock`'s `pull`, as 48 has, a jump
+     moves nothing at once: it is spread over seconds.)
+  3. The look, the up and an eye round its subject each have a fastest
+     rate. The light rows are why: a fast turn sweeps a bright thing
+     across the frame.
+- **Two older scenes are not wholly on it, on purpose.** 42 Cake Three
+  does not use `applyCamera`, because 42 does not widen its view on a
+  tall window and taking it would change its look. 46 Traveller Video
+  uses neither `applyCamera` nor `orbitEye`: its eye multiplies in
+  another order, so the move could not be bit for bit, and its drift
+  follows the bars, so it breaks rule 2 today. That fix is a look
+  change and the user's to decide (#622). A new scene does not copy
+  either of them.
+
 ## 2. House conventions (copy the wiring, do not invent it)
 
 Take `24-paint-pour.html` + `24-paint-pour.mjs` as the pattern; it is
