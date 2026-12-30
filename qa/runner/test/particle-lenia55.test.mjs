@@ -231,17 +231,37 @@ test('WebGL2 lifecycle: GPU float path, triggers, stir gesture, fallback recover
   sc2.dispose();
   assert.equal(f2.live.size, 0, 'dispose frees every GL object');
 
+  // Partial MRT framebuffer failure during init cleanly frees partial sim targets and falls back to CPU sim
+  const f3 = fakeGL({ floatExt: true }), sc3 = mod.createScene();
+  f3.failAt(5);
+  sc3.init(f3.gl, { width: 160, height: 90 });
+  sc3.frame({ t: 0.016, beats: 0.1 });
+  assert.equal(sc3.qa.view.gpuSim, false, 'falls back to CPU sim when MRT float FBO is incomplete');
+  sc3.dispose();
+  assert.equal(f3.live.size, 0, 'dispose frees every GL object after MRT fallback');
+
   sc.dispose();
   assert.equal(f.live.size, 0, 'dispose frees every GL object on primary instance');
 });
 
-test('WebGL2 8-bit fallback without EXT_color_buffer_float runs cleanly and frees everything on dispose', () => {
+test('WebGL2 8-bit fallback without EXT_color_buffer_float runs cleanly, avoids double uploads, and frees everything on dispose', () => {
   const f = fakeGL({ floatExt: false }), sc = mod.createScene();
   sc.init(f.gl, { width: 160, height: 90, seed: 2, figure: 'loose' });
   sc.frame({ t: 0.016, beats: 0.25, kicks: [0.005], beatWeight: 0, energy: { kick: 0.7, bands: { mid: 0.4, presence: 0.5 } } });
   assert.equal(sc.qa.view.floatTargets, false);
   assert.equal(sc.qa.view.gpuSim, false);
   assert.equal(sc.qa.view.figure, 'loose');
+
+  // Stepped frame uploads ptsTex, camTex and offTex once each (no redundant re-upload after stepViewOffsets)
+  f.subUploads.length = 0;
+  sc.frame({ t: 0.033, beats: 0.50 });
+  assert.deepEqual(f.subUploads.map(u => u.w), [M.MAX_N, 1, M.MAX_PIV_TEX]);
+
+  // Unstepped intermediate frame uploads only offTex
+  f.subUploads.length = 0;
+  sc.frame({ t: 0.038, beats: 0.58 });
+  assert.deepEqual(f.subUploads.map(u => u.w), [M.MAX_PIV_TEX]);
+
   sc.dispose();
   assert.equal(f.live.size, 0);
 });
@@ -330,17 +350,17 @@ test('round 1 (#723 items 1 & 8): figure (X) and burst (Z) morph parameters smoo
 });
 
 test('round 1 (#723 item 3): failed shader compile or link on the last program in init frees all earlier programs', () => {
-  // 11 programs x 2 shaders = 22 shader compiles; fail shader #22 (fragment shader of final program #11)
+  // 10 programs x 2 shaders = 20 shader compiles; fail shader #20 (fragment shader of final program #10)
   const f1 = fakeGL({ floatExt: true }), sc1 = mod.createScene();
-  f1.failShader(22);
+  f1.failShader(20);
   assert.throws(() => sc1.init(f1.gl, { width: 160, height: 90 }), /final shader/);
-  assert.equal(f1.live.size, 0, 'all 10 previously linked programs and shaders freed when 11th shader fails');
+  assert.equal(f1.live.size, 0, 'all 9 previously linked programs and shaders freed when 10th shader fails');
 
-  // Fail link #11 (final program #11)
+  // Fail link #10 (final program #10)
   const f2 = fakeGL({ floatExt: true }), sc2 = mod.createScene();
-  f2.failLink(11);
+  f2.failLink(10);
   assert.throws(() => sc2.init(f2.gl, { width: 160, height: 90 }), /final link/);
-  assert.equal(f2.live.size, 0, 'all 10 previously linked programs freed when 11th link fails');
+  assert.equal(f2.live.size, 0, 'all 9 previously linked programs freed when 10th link fails');
 });
 
 test('round 1 (#723 item 4): moving the rosettes knob mid-set keeps the central rosette untouched and avoids full-cloud warm-up', () => {

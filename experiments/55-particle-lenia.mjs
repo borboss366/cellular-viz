@@ -14,6 +14,7 @@
 //
 // The GPU passes:
 //   sim        ping-pong MAX_N x 1 RGBA32F: exact closed-form -grad E pair loop + soft 16:9 bowl, burst and stir
+//   piv        MRT MAX_PIV_TEX x 1 RGBA32F: pipelined 4-pass consensus rosette pivots (out 0) + 4 s view offsets (out 1)
 //   cam        ping-pong 1 x 1 RGBA32F: central rosette centre, RMS radius and mean speed -> dt-smoothed framing
 //   splat      additive instanced bead kernels into 480x270 RGBA16F potential target (U, R, U*speed, bead density)
 //   far        additive instanced stone-ripple kernels into 160x90 RGBA16F target (interference rings to 16:9 edges)
@@ -73,8 +74,8 @@ vec3 oklabMix(vec3 a, vec3 b, float t) {
 `;
 
 // View-space spoke turn: rotates every rosette in place by +uAngle (1 spoke per bar) using each bead's incrementally
-// slewed view offset (OFFSET_FS, 4 s relaxation toward (I - R(ang)) * piv_i), so steady spoke turns are exact, wing
-// medallions stay framed on 16:9, joined rosettes turn as one wheel, and burst (Z) / joins never snap near ang = pi.
+// slewed view offset (PIVOT_FS MRT out 1, 4 s relaxation toward (I - R(ang)) * piv_i), so steady spoke turns keep rate,
+// wing medallions stay framed on 16:9, joined rosettes turn as one wheel, and burst (Z) / joins never snap near ang = pi.
 const VIEW_POS_GLSL = `
 vec2 fetchPairVec2(sampler2D pairTex, int idx) {
   vec4 p = texelFetch(pairTex, ivec2(idx >> 1, 0), 0);
@@ -88,17 +89,41 @@ vec2 rosetteViewDeltaToWorld(vec2 deltaView, float ang) {
 }
 `;
 
-// Packed 2-beads-per-texel (MAX_PIV_TEX x 1 RGBA32F) compact quartic (1 - d^2 / cut^2)^4 consensus mean-shift pass:
-// evaluates 2 bead pivots per fragment and fetches 2 pivots per texelFetch (2x fewer fragments, 4x fewer fetches on stages 1-3).
+// Packed 2-beads-per-texel (MAX_PIV_TEX x 1 RGBA32F) fused consensus pivot + incremental view-offset MRT pass:
+//   oPiv (location 0): compact quartic (1 - d^2 / cut^2)^4 mean-shift (2 bead pivots/fragment, 4x fewer fetches on stages 1-3).
+//   oOff (location 1): per-bead view offset evolved by +(R(uPrevAngle) - R(uAngle)) * piv_i with 4 s relaxation toward
+//                      (I - R(uAngle)) * piv_i, avoiding a separate render pass while keeping steady spoke turns unchanged
+//                      and eliminating screen snaps on bar-8 burst (Z) or rosette joins.
+// uOffMode: 0 = step oOff from uPubPiv (stages 0..2), 1 = step oOff from newPiv (stage 3 publish),
+//           2 = pivot-only warm pass (oOff unused), 3 = snap oOff >= uStartPair to newPiv, 4 = offset-only step (unstepped frame).
 const PIVOT_FS = GLSL_COMMON + `
-uniform sampler2D uPiv;
-uniform int uN, uFromPts;
-uniform float uInvCut2, uCut2;
-out vec4 o;
+uniform sampler2D uPiv, uPubPiv, uOff;
+uniform int uN, uFromPts, uOffMode, uStartPair;
+uniform float uInvCut2, uCut2, uPrevAngle, uAngle, uAlpha;
+layout(location = 0) out vec4 oPiv;
+layout(location = 1) out vec4 oOff;
+vec2 stepOneOffset(vec2 prevOff, vec2 piv, bool snap) {
+  vec2 r1 = rot2(piv, uAngle);
+  vec2 target = piv - r1;
+  if (snap) return target;
+  vec2 r0 = rot2(piv, uPrevAngle);
+  vec2 turned = prevOff + (r0 - r1);
+  return mix(turned, target, uAlpha);
+}
 void main() {
   int k = int(gl_FragCoord.x);
   int i0 = k << 1, i1 = i0 + 1;
-  if (i0 >= uN) { o = vec4(0.0); return; }
+  if (i0 >= uN) { oPiv = vec4(0.0); oOff = vec4(0.0); return; }
+  if (uOffMode == 4) {
+    vec4 prev = texelFetch(uOff, ivec2(k, 0), 0);
+    vec4 pubPiv = texelFetch(uPubPiv, ivec2(k, 0), 0);
+    oPiv = pubPiv;
+    oOff = vec4(
+      stepOneOffset(prev.xy, pubPiv.xy, false),
+      stepOneOffset(prev.zw, pubPiv.zw, false)
+    );
+    return;
+  }
   vec2 p0, p1;
   if (uFromPts != 0) {
     p0 = texelFetch(uPiv, ivec2(i0, 0), 0).xy;
@@ -135,35 +160,23 @@ void main() {
       if (d21b < uCut2) { float t = 1.0 - d21b * uInvCut2; float t2 = t * t; float w = t2 * t2; acc1 += w * qb; ws1 += w; }
     }
   }
-  o = vec4(ws0 > 1e-6 ? acc0 / ws0 : p0, ws1 > 1e-6 ? acc1 / ws1 : p1);
-}`;
-
-// Packed 2-beads-per-texel (MAX_PIV_TEX x 1 RGBA32F) incremental view-space pivot offset with 4 s relaxation:
-// evolves off_i by +(R(uPrevAngle) - R(uAngle)) * piv_i so steady spoke rotation around any stationary pivot is exact,
-// while sudden pivot shifts during burst (Z) or rosette joins relax smoothly over tau = 4 s without screen snaps.
-const OFFSET_FS = GLSL_COMMON + `
-uniform sampler2D uOff, uPiv;
-uniform int uN, uSnap, uStartPair;
-uniform float uPrevAngle, uAngle, uAlpha;
-out vec4 o;
-vec2 stepOneOffset(vec2 prevOff, vec2 piv, bool snap) {
-  vec2 r1 = rot2(piv, uAngle);
-  vec2 target = piv - r1;
-  if (snap) return target;
-  vec2 r0 = rot2(piv, uPrevAngle);
-  vec2 turned = prevOff + (r0 - r1);
-  return mix(turned, target, uAlpha);
-}
-void main() {
-  int k = int(gl_FragCoord.x);
-  if ((k << 1) >= uN) { o = vec4(0.0); return; }
+  vec4 newPiv = vec4(ws0 > 1e-6 ? acc0 / ws0 : p0, ws1 > 1e-6 ? acc1 / ws1 : p1);
+  oPiv = newPiv;
+  if (uOffMode == 2) {
+    oOff = vec4(0.0);
+    return;
+  }
   vec4 prev = texelFetch(uOff, ivec2(k, 0), 0);
-  if (uSnap != 0 && k < uStartPair) { o = prev; return; }
-  vec4 piv = texelFetch(uPiv, ivec2(k, 0), 0);
-  bool snap = uSnap != 0;
-  o = vec4(
-    stepOneOffset(prev.xy, piv.xy, snap),
-    stepOneOffset(prev.zw, piv.zw, snap)
+  if (uOffMode == 3) {
+    oOff = k < uStartPair
+      ? prev
+      : vec4(stepOneOffset(prev.xy, newPiv.xy, true), stepOneOffset(prev.zw, newPiv.zw, true));
+    return;
+  }
+  vec4 effPiv = uOffMode == 1 ? newPiv : texelFetch(uPubPiv, ivec2(k, 0), 0);
+  oOff = vec4(
+    stepOneOffset(prev.xy, effPiv.xy, false),
+    stepOneOffset(prev.zw, effPiv.zw, false)
   );
 }`;
 
@@ -848,69 +861,90 @@ export function createScene() {
     H = h;
   }
 
-  function updateGpuPivotsFull(activeN, muK) {
+  function buildPivotOffsetMrt() {
+    const zero = new Float32Array(M.MAX_PIV_TEX * 4);
+    const pivPool = [], offPool = [], mrtFbos = [];
+    const free = () => {
+      for (const f of mrtFbos) { gl.deleteFramebuffer(f); fbos.delete(f); }
+      for (const x of pivPool) freeTarget(x);
+      for (const x of offPool) freeTarget(x);
+    };
+    for (let i = 0; i < 3; i++) pivPool.push(makeDataTex(M.MAX_PIV_TEX, 1, gl.RGBA32F, gl.RGBA, gl.FLOAT, zero));
+    for (let j = 0; j < 2; j++) offPool.push(makeDataTex(M.MAX_PIV_TEX, 1, gl.RGBA32F, gl.RGBA, gl.FLOAT, zero));
+    const mrt = [[], [], []];
+    for (let i = 0; i < 3; i++) {
+      for (let j = 0; j < 2; j++) {
+        const f = gl.createFramebuffer();
+        fbos.add(f);
+        mrtFbos.push(f);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, pivPool[i].t, 0);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, offPool[j].t, 0);
+        gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+        const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        if (!ok) { free(); return null; }
+        mrt[i][j] = { f, w: M.MAX_PIV_TEX, h: 1 };
+      }
+    }
+    return { pivPool, offPool, mrt, free };
+  }
+
+  function runGpuPivotMrt(activeN, fromPts, invCut2, cut2, offMode, startPair, prevAngle, angle, alpha) {
+    quadPass('piv', sim.mrt[sim.workWrite][sim.offWrite], {
+      uPiv: fromPts ? sim.pts.a : sim.pivPool[sim.workRead],
+      uPubPiv: sim.pivPool[sim.pub],
+      uOff: sim.offPool[sim.offRead],
+      uN: activeN,
+      uFromPts: fromPts,
+      uOffMode: offMode,
+      uStartPair: startPair,
+      uInvCut2: invCut2,
+      uCut2: cut2,
+      uPrevAngle: prevAngle,
+      uAngle: angle,
+      uAlpha: alpha,
+    }, M.MAX_PIV_TEX, 1);
+  }
+
+  function updateGpuPivotsAndOffsets(activeN, muK, snapOffsets, startPair, angle) {
     const sig = M.pivotSigmaOf(muK);
     const cut2 = 4.84 * sig * sig, invCut2 = 1 / cut2;
     for (let it = 0; it < M.PIVOT_ITERS; it++) {
-      quadPass('piv', sim.pivWork.b, {
-        uPiv: it === 0 ? sim.pts.a : sim.pivWork.a,
-        uN: activeN,
-        uFromPts: it === 0 ? 1 : 0,
-        uInvCut2: invCut2,
-        uCut2: cut2,
-      }, M.MAX_PIV_TEX, 1);
-      sim.pivWork.swap();
+      const last = it === M.PIVOT_ITERS - 1;
+      const offMode = last && snapOffsets ? 3 : 2;
+      runGpuPivotMrt(activeN, it === 0 ? 1 : 0, invCut2, cut2, offMode, startPair, angle, angle, 1);
+      if (!last) {
+        [sim.workRead, sim.workWrite] = [sim.workWrite, sim.workRead];
+      } else {
+        [sim.pub, sim.workWrite] = [sim.workWrite, sim.pub];
+        if (snapOffsets) [sim.offRead, sim.offWrite] = [sim.offWrite, sim.offRead];
+      }
     }
-    [sim.piv, sim.pivWork.a] = [sim.pivWork.a, sim.piv];
     st.pivotStage = 0;
   }
 
-  // Pipelined 1-pass-per-frame packed pivot update: spreads the 4 consensus passes across 4 frames on MAX_PIV_TEX x 1
-  // (2 bead pivots per RGBA32F texel -> 2x fewer fragments, 4x fewer texelFetch calls on stages 1-3) and publishes atomically.
-  function stepGpuPivotPipeline(activeN, muK) {
+  // Pipelined 1-pass-per-frame packed pivot + view-offset MRT update: spreads the 4 consensus passes across 4 frames on
+  // MAX_PIV_TEX x 1 (out 0 = consensus pivot, out 1 = 4 s slewed view offset) in one render pass, publishing atomically.
+  function stepGpuPivotAndOffsets(activeN, muK, stepsRun, prevAngle, angle, rawDt) {
+    const alpha = M.viewOffsetAlpha(rawDt);
+    if (stepsRun <= 0) {
+      runGpuPivotMrt(activeN, 0, 1, 1, 4, 0, prevAngle, angle, alpha);
+      [sim.offRead, sim.offWrite] = [sim.offWrite, sim.offRead];
+      return;
+    }
     const sig = M.pivotSigmaOf(muK);
     const cut2 = 4.84 * sig * sig, invCut2 = 1 / cut2;
     const stage = st.pivotStage % M.PIVOT_ITERS;
-    quadPass('piv', sim.pivWork.b, {
-      uPiv: stage === 0 ? sim.pts.a : sim.pivWork.a,
-      uN: activeN,
-      uFromPts: stage === 0 ? 1 : 0,
-      uInvCut2: invCut2,
-      uCut2: cut2,
-    }, M.MAX_PIV_TEX, 1);
-    sim.pivWork.swap();
+    const publish = stage === M.PIVOT_ITERS - 1;
+    runGpuPivotMrt(activeN, stage === 0 ? 1 : 0, invCut2, cut2, publish ? 1 : 0, 0, prevAngle, angle, alpha);
     st.pivotStage = (stage + 1) % M.PIVOT_ITERS;
-    if (st.pivotStage === 0) {
-      [sim.piv, sim.pivWork.a] = [sim.pivWork.a, sim.piv];
+    if (publish) {
+      [sim.pub, sim.workWrite] = [sim.workWrite, sim.pub];
+    } else {
+      [sim.workRead, sim.workWrite] = [sim.workWrite, sim.workRead];
     }
-  }
-
-  function snapGpuViewOffsets(activeN, startPair, angle) {
-    quadPass('off', sim.off.b, {
-      uOff: sim.off.a,
-      uPiv: sim.piv,
-      uN: activeN,
-      uSnap: 1,
-      uStartPair: startPair,
-      uPrevAngle: angle,
-      uAngle: angle,
-      uAlpha: 1,
-    }, M.MAX_PIV_TEX, 1);
-    sim.off.swap();
-  }
-
-  function stepGpuViewOffsets(activeN, prevAngle, angle, rawDt) {
-    quadPass('off', sim.off.b, {
-      uOff: sim.off.a,
-      uPiv: sim.piv,
-      uN: activeN,
-      uSnap: 0,
-      uStartPair: 0,
-      uPrevAngle: prevAngle,
-      uAngle: angle,
-      uAlpha: M.viewOffsetAlpha(rawDt),
-    }, M.MAX_PIV_TEX, 1);
-    sim.off.swap();
+    [sim.offRead, sim.offWrite] = [sim.offWrite, sim.offRead];
   }
 
   function seedAndWarm(openKnob = 0.5, rosettesKnob = 0.5, zoomKnob = 0.5, cb = 0, bpb = 4) {
@@ -932,12 +966,12 @@ export function createScene() {
         gl.bindTexture(gl.TEXTURE_2D, side.t);
         gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, M.MAX_N, 1, gl.RGBA, gl.FLOAT, data);
       }
-      for (const side of [sim.piv, sim.pivWork.a, sim.pivWork.b]) {
+      for (const side of sim.pivPool) {
         gl.bindTexture(gl.TEXTURE_2D, side.t);
         gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, M.MAX_PIV_TEX, 1, gl.RGBA, gl.FLOAT, packedPiv);
       }
       const zeroOff = new Float32Array(M.MAX_PIV_TEX * 4);
-      for (const side of [sim.off.a, sim.off.b]) {
+      for (const side of sim.offPool) {
         gl.bindTexture(gl.TEXTURE_2D, side.t);
         gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, M.MAX_PIV_TEX, 1, gl.RGBA, gl.FLOAT, zeroOff);
       }
@@ -950,14 +984,13 @@ export function createScene() {
       cleanState();
       for (let k = 0; k < M.WARM_STEPS; k++) {
         quadPass('sim', sim.pts.b, {
-          uPts: sim.pts.a, uPiv: sim.piv, uOff: sim.off.a, uCam: sim.cam.a, uN: activeN, uDt: P.dt,
+          uPts: sim.pts.a, uPiv: sim.curPiv(), uOff: sim.curOff(), uCam: sim.cam.a, uN: activeN, uDt: P.dt,
           uMuK: P.muK, uSigK: P.sigK, uWK: P.wK, uMuG: P.muG, uSigG: P.sigG, uRep: P.rep,
           uBurst: [0, 0, 1], uAngle: 0, uKick: 0, uKickRadius: 0.35, uStir: [0, 0, 0.24, 0], uStirV: [0, 0],
         }, activeN, 1);
         sim.pts.swap();
       }
-      updateGpuPivotsFull(activeN, P.muK);
-      snapGpuViewOffsets(activeN, 0, st.viewAngle);
+      updateGpuPivotsAndOffsets(activeN, P.muK, true, 0, st.viewAngle);
       quadPass('cam', sim.cam.b, {
         uPts: sim.pts.a, uCam: sim.cam.a, uN: activeN, uSatCount: satCount,
         uDt: 1, uMuK: P.muK, uZoom: zoom, uStageHalf: stageHalf, uSnap: 1,
@@ -1003,15 +1036,15 @@ export function createScene() {
         cleanState();
         for (let k = 0; k < M.SAT_WARM_STEPS; k++) {
           quadPass('sim', sim.pts.b, {
-            uPts: sim.pts.a, uPiv: sim.piv, uOff: sim.off.a, uCam: sim.cam.a, uN: activeN, uDt: P.dt,
+            uPts: sim.pts.a, uPiv: sim.curPiv(), uOff: sim.curOff(), uCam: sim.cam.a, uN: activeN, uDt: P.dt,
             uMuK: P.muK, uSigK: P.sigK, uWK: P.wK, uMuG: P.muG, uSigG: P.sigG, uRep: P.rep,
             uBurst: [0, 0, 1], uAngle: 0, uKick: 0, uKickRadius: 0.35, uStir: [0, 0, 0.24, 0], uStirV: [0, 0],
           }, slice.beadCount, 1, slice.xOffset);
           sim.pts.swap();
         }
       }
-      updateGpuPivotsFull(activeN, P.muK);
-      if (slice && slice.beadCount > 0) snapGpuViewOffsets(activeN, slice.xOffset >> 1, snapAngle);
+      const hasAdded = !!(slice && slice.beadCount > 0);
+      updateGpuPivotsAndOffsets(activeN, P.muK, hasAdded, hasAdded ? (slice.xOffset >> 1) : 0, snapAngle);
     } else if (cpuCloud) {
       const slice = newSats > keepSats ? M.warmSatelliteRange(newSats, keepSats, newSats, runSeed, P) : null;
       if (slice && slice.beadCount > 0) cpuCloud.data.set(slice.data, slice.xOffset * 4);
@@ -1025,16 +1058,26 @@ export function createScene() {
     }
   }
 
-  function uploadCpuFallback() {
+  function uploadCpuPtsAndCam() {
     if (!cpuCloud || !sim) return;
     gl.bindTexture(gl.TEXTURE_2D, sim.ptsTex.t);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, M.MAX_N, 1, gl.RGBA, gl.FLOAT, cpuCloud.data);
-    gl.bindTexture(gl.TEXTURE_2D, sim.offTex.t);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, M.MAX_PIV_TEX, 1, gl.RGBA, gl.FLOAT, M.packPivotPairs(cpuCloud.viewOffsets));
     const c = cpuCloud.cam;
     gl.bindTexture(gl.TEXTURE_2D, sim.camTex.t);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.FLOAT, new Float32Array([c.x, c.y, c.half, c.speedRef]));
     gl.bindTexture(gl.TEXTURE_2D, null);
+  }
+
+  function uploadCpuOffsets() {
+    if (!cpuCloud || !sim) return;
+    gl.bindTexture(gl.TEXTURE_2D, sim.offTex.t);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, M.MAX_PIV_TEX, 1, gl.RGBA, gl.FLOAT, M.packPivotPairs(cpuCloud.viewOffsets));
+    gl.bindTexture(gl.TEXTURE_2D, null);
+  }
+
+  function uploadCpuFallback() {
+    uploadCpuPtsAndCam();
+    uploadCpuOffsets();
   }
 
   function init(g, { width, height, seed = 1, renderScale = 0.75, figure = 'auto' } = {}) {
@@ -1048,7 +1091,6 @@ export function createScene() {
       progs = {
         sim: compileProgram(QUAD_VS, SIM_FS, 'sim'),
         piv: compileProgram(QUAD_VS, PIVOT_FS, 'piv'),
-        off: compileProgram(QUAD_VS, OFFSET_FS, 'off'),
         cam: compileProgram(QUAD_VS, CAM_FS, 'cam'),
         splat: compileProgram(SPLAT_VS, SPLAT_FS, 'splat'),
         far: compileProgram(QUAD_VS, FAR_FS, 'far'),
@@ -1065,18 +1107,27 @@ export function createScene() {
       if (hasFloatExt) {
         const simSpec = { internalFormat: gl.RGBA32F, format: gl.RGBA, type: gl.FLOAT, filter: gl.NEAREST };
         const pts = makePair(M.MAX_N, 1, simSpec);
-        const piv = pts ? makeTarget(M.MAX_PIV_TEX, 1, simSpec) : null;
-        const pivWork = piv ? makePair(M.MAX_PIV_TEX, 1, simSpec) : null;
-        const off = pivWork ? makePair(M.MAX_PIV_TEX, 1, simSpec) : null;
-        const cam = off ? makePair(1, 1, simSpec) : null;
-        if (pts && piv && pivWork && off && cam) {
+        const pivOff = pts ? buildPivotOffsetMrt() : null;
+        const cam = pivOff ? makePair(1, 1, simSpec) : null;
+        if (pts && pivOff && cam) {
           floatSim = true;
-          sim = { pts, piv, pivWork, off, cam };
+          sim = {
+            pts,
+            cam,
+            pivPool: pivOff.pivPool,
+            offPool: pivOff.offPool,
+            mrt: pivOff.mrt,
+            pub: 0,
+            workRead: 1,
+            workWrite: 2,
+            offRead: 0,
+            offWrite: 1,
+            curPiv() { return this.pivPool[this.pub]; },
+            curOff() { return this.offPool[this.offRead]; },
+          };
         } else {
           if (pts) { freeTarget(pts.a); freeTarget(pts.b); }
-          if (piv) freeTarget(piv);
-          if (pivWork) { freeTarget(pivWork.a); freeTarget(pivWork.b); }
-          if (off) { freeTarget(off.a); freeTarget(off.b); }
+          if (pivOff) pivOff.free();
           floatSim = false;
         }
       } else {
@@ -1182,7 +1233,7 @@ export function createScene() {
       for (let s = 0; s < nSub; s++) {
         if (s === 0) {
           quadPass('sim', sim.pts.b, {
-            uPts: sim.pts.a, uPiv: sim.piv, uOff: sim.off.a, uCam: sim.cam.a, uN: activeN, uDt: dt,
+            uPts: sim.pts.a, uPiv: sim.curPiv(), uOff: sim.curOff(), uCam: sim.cam.a, uN: activeN, uDt: dt,
             uMuK: P.muK, uSigK: P.sigK, uWK: P.wK, uMuG: P.muG, uSigG: P.sigG, uRep: P.rep,
             uBurst: burstVec, uAngle: st.viewAngle, uKick: kickWave, uKickRadius: kickRadius,
             uStir: stirNorm, uStirV: stirDeltaNorm,
@@ -1216,7 +1267,7 @@ export function createScene() {
         st.simSteps++;
       }
       M.measureCpuCloud(cpuCloud, M.STEP_DT, P.muK, zoom, repScale);
-      uploadCpuFallback();
+      uploadCpuPtsAndCam();
     }
   }
 
@@ -1332,15 +1383,14 @@ export function createScene() {
     }
     if (stepsRun === 3) st.acc = 0;
     if (floatSim) {
-      if (stepsRun > 0) stepGpuPivotPipeline(activeN, effP.muK);
-      stepGpuViewOffsets(activeN, prevAngle, st.viewAngle, rawDt);
+      stepGpuPivotAndOffsets(activeN, effP.muK, stepsRun, prevAngle, st.viewAngle, rawDt);
     } else if (cpuCloud) {
       M.stepViewOffsets(cpuCloud.viewOffsets, cpuCloud.pivots, activeN, prevAngle, st.viewAngle, rawDt);
-      uploadCpuFallback();
+      uploadCpuOffsets();
     }
 
     const ptsRef = floatSim ? sim.pts.a : sim.ptsTex;
-    const offRef = floatSim ? sim.off.a : sim.offTex;
+    const offRef = floatSim ? sim.curOff() : sim.offTex;
     const camRef = floatSim ? sim.cam.a : sim.camTex;
     const potPack = floatColor ? 1.0 : 0.35;
     const potUnpack = 1.0 / potPack;
@@ -1534,7 +1584,7 @@ export const DETAIL = [
   { name: 'figure', type: 'text', default: 'auto', values: ['auto', ...M.FIGURE_NAMES] },
 ];
 
-export const SHADERS = Object.freeze({ QUAD_VS, PIVOT_FS, OFFSET_FS, SIM_FS, CAM_FS, SPLAT_VS, SPLAT_FS, FAR_FS, FIELD_FS, BEAD_VS, BEAD_FS, DOWN_FS, UP_FS, FINAL_FS });
+export const SHADERS = Object.freeze({ QUAD_VS, PIVOT_FS, SIM_FS, CAM_FS, SPLAT_VS, SPLAT_FS, FAR_FS, FIELD_FS, BEAD_VS, BEAD_FS, DOWN_FS, UP_FS, FINAL_FS });
 
 export default {
   ...createScene(),
