@@ -1,0 +1,926 @@
+{
+ "version": 1,
+ "id": "56-night-shift",
+ "page": "scene",
+ "note": "56 The Night Shift, Photo Factory version A, first look (#515; docs/scenes/56-night-shift.md): scene.html?s=56-night-shift, on the made test pictures of #722 only (experiments/assets/photo-factory/list.json through experiments/photo-factory-list.mjs). A section of 16 bars finishes one item: the press releases job k at bar 11, it holds in the centre bars 12-15, then goes to the wall. Variants: g1, g0, g3, nobeat (?qaConfidence=0), joiner (startBar 18: job 1 under the joiner at bar 21.5, the floor stops a beat), the hold of five items from startBar 10 + 16k (warm-up 4 s = 2 bars, so the measured 8 s are the 4-bar hold): hold (job 0, the colour card), bright (job 2), tall (job 4), wide (job 5), video (job 6, the clip plays muted); nolist (?list=missing.json: the list fails, the factory runs empty); the ends of load, neon and intensity (macro3), reported. The shared passes (flash, comfort) run on g1 and bright (the brightest picture in the centre). Merges after #722 (stacked on it); hold for the user's look.",
+ "params": {
+  "s": "56-night-shift",
+  "capture": "1",
+  "labels": "0",
+  "seed": "1",
+  "beatKnob": "1",
+  "loadKnob": "2",
+  "neonKnob": "3",
+  "bpm": "120"
+ },
+ "knobs": [
+  "load",
+  "neon"
+ ],
+ "resolutions": [
+  "1080p"
+ ],
+ "warmup": 4,
+ "seconds": 8,
+ "variants": [
+  {
+   "name": "g1",
+   "params": {}
+  },
+  {
+   "name": "g0",
+   "params": {
+    "beatGain": 0
+   }
+  },
+  {
+   "name": "g3",
+   "params": {
+    "beatGain": 3
+   }
+  },
+  {
+   "name": "nobeat",
+   "params": {
+    "qaConfidence": 0
+   }
+  },
+  {
+   "name": "joiner",
+   "params": {
+    "startBar": 18
+   }
+  },
+  {
+   "name": "hold",
+   "params": {
+    "startBar": 10
+   }
+  },
+  {
+   "name": "bright",
+   "params": {
+    "startBar": 42
+   }
+  },
+  {
+   "name": "tall",
+   "params": {
+    "startBar": 74
+   }
+  },
+  {
+   "name": "wide",
+   "params": {
+    "startBar": 90
+   }
+  },
+  {
+   "name": "video",
+   "params": {
+    "startBar": 106
+   }
+  },
+  {
+   "name": "nolist",
+   "params": {
+    "list": "missing.json"
+   }
+  },
+  {
+   "name": "load0",
+   "params": {
+    "load": 0
+   }
+  },
+  {
+   "name": "load1",
+   "params": {
+    "load": 1
+   }
+  },
+  {
+   "name": "neon0",
+   "params": {
+    "neon": 0
+   }
+  },
+  {
+   "name": "neon1",
+   "params": {
+    "neon": 1
+   }
+  },
+  {
+   "name": "intensity0",
+   "params": {
+    "macro3": 0
+   },
+   "knobEnd": true
+  },
+  {
+   "name": "intensity1",
+   "params": {
+    "macro3": 1
+   },
+   "knobEnd": true
+  }
+ ],
+ "values": {
+  "w": "__qa.nightShift && __qa.nightShift.w !== undefined && __qa.nightShift.w !== null ? __qa.nightShift.w : -1",
+  "g": "__qa.nightShift && __qa.nightShift.g !== undefined && __qa.nightShift.g !== null ? __qa.nightShift.g : -1",
+  "frames": "__qa.nightShift && __qa.nightShift.frames !== undefined && __qa.nightShift.frames !== null ? __qa.nightShift.frames : -1",
+  "items": "__qa.nightShift && __qa.nightShift.items !== undefined && __qa.nightShift.items !== null ? __qa.nightShift.items : -1",
+  "centreMaxH": "__qa.nightShift && __qa.nightShift.centreMaxH !== undefined && __qa.nightShift.centreMaxH !== null ? __qa.nightShift.centreMaxH : -1",
+  "playingMax": "__qa.nightShift && __qa.nightShift.playingMax !== undefined && __qa.nightShift.playingMax !== null ? __qa.nightShift.playingMax : -1",
+  "photoSteps": "__qa.nightShift && __qa.nightShift.photoSteps !== undefined && __qa.nightShift.photoSteps !== null ? __qa.nightShift.photoSteps : -1",
+  "videoSteps": "__qa.nightShift && __qa.nightShift.videoSteps !== undefined && __qa.nightShift.videoSteps !== null ? __qa.nightShift.videoSteps : -1",
+  "cuts": "__qa.nightShift && __qa.nightShift.cuts !== undefined && __qa.nightShift.cuts !== null ? __qa.nightShift.cuts : -1",
+  "releases": "__qa.nightShift && __qa.nightShift.releases !== undefined && __qa.nightShift.releases !== null ? __qa.nightShift.releases : -1",
+  "wall": "__qa.nightShift && __qa.nightShift.wall !== undefined && __qa.nightShift.wall !== null ? __qa.nightShift.wall : -1",
+  "load": "__qa.nightShift && __qa.nightShift.load !== undefined && __qa.nightShift.load !== null ? __qa.nightShift.load : -1",
+  "neon": "__qa.nightShift && __qa.nightShift.neon !== undefined && __qa.nightShift.neon !== null ? __qa.nightShift.neon : -1",
+  "intensity": "__qa.nightShift && __qa.nightShift.intensity !== undefined && __qa.nightShift.intensity !== null ? __qa.nightShift.intensity : -1",
+  "kicks": "__qa.nightShift && __qa.nightShift.kicks !== undefined && __qa.nightShift.kicks !== null ? __qa.nightShift.kicks : -1",
+  "list": "__qa.nightShift && __qa.nightShift.list ? __qa.nightShift.list : 'none'",
+  "compiled": "__qa.nightShift && __qa.nightShift.compiled ? 1 : 0",
+  "ready": "__qa.nightShift && __qa.nightShift.ready ? 1 : 0",
+  "renderW": "__qa.nightShift && __qa.nightShift.render ? __qa.nightShift.render[0] : -1",
+  "three": "__qa.nightShift && __qa.nightShift.three ? __qa.nightShift.three : 'none'",
+  "beatG": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
+  "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
+  "firstHeld": "__qa.nightShift && __qa.nightShift.firstHeld ? __qa.nightShift.firstHeld : 'none'",
+  "stops": "__qa.nightShift && __qa.nightShift.stops !== undefined && __qa.nightShift.stops !== null ? __qa.nightShift.stops : -1",
+  "fixes": "__qa.nightShift && __qa.nightShift.fixes !== undefined && __qa.nightShift.fixes !== null ? __qa.nightShift.fixes : -1",
+  "firstScale": "__qa.nightShift && __qa.nightShift.firstScale !== undefined && __qa.nightShift.firstScale !== null ? __qa.nightShift.firstScale : -1"
+ },
+ "gates": [
+  {
+   "metric": "errors",
+   "max": 0,
+   "name": "no page errors"
+  },
+  {
+   "metric": "value.capture",
+   "equals": 1,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "hold",
+    "bright",
+    "tall",
+    "wide",
+    "video",
+    "nolist",
+    "load0",
+    "load1",
+    "neon0",
+    "neon1",
+    "intensity0",
+    "intensity1",
+    "joiner"
+   ],
+   "name": "capture=1: the capture layout"
+  },
+  {
+   "metric": "value.compiled",
+   "equals": 1,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "hold",
+    "bright",
+    "tall",
+    "wide",
+    "video",
+    "nolist",
+    "load0",
+    "load1",
+    "neon0",
+    "neon1",
+    "intensity0",
+    "intensity1",
+    "joiner"
+   ],
+   "name": "three's programs compiled"
+  },
+  {
+   "metric": "value.ready",
+   "equals": 1,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "hold",
+    "bright",
+    "tall",
+    "wide",
+    "video",
+    "nolist",
+    "load0",
+    "load1",
+    "neon0",
+    "neon1",
+    "intensity0",
+    "intensity1",
+    "joiner"
+   ],
+   "name": "ready: the list answered and the pictures near now loaded (or failed)"
+  },
+  {
+   "metric": "value.three",
+   "equals": "187",
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "hold",
+    "bright",
+    "tall",
+    "wide",
+    "video",
+    "nolist",
+    "load0",
+    "load1",
+    "neon0",
+    "neon1",
+    "intensity0",
+    "intensity1",
+    "joiner"
+   ],
+   "name": "three.js r187, the vendored release"
+  },
+  {
+   "metric": "value.renderW",
+   "equals": 960,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "hold",
+    "bright",
+    "tall",
+    "wide",
+    "video",
+    "nolist",
+    "load0",
+    "load1",
+    "neon0",
+    "neon1",
+    "intensity0",
+    "intensity1",
+    "joiner"
+   ],
+   "name": "half render scale at 1080p: 960 wide"
+  },
+  {
+   "metric": "value.frames",
+   "min": 60,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "hold",
+    "bright",
+    "tall",
+    "wide",
+    "video",
+    "nolist",
+    "load0",
+    "load1",
+    "neon0",
+    "neon1",
+    "intensity0",
+    "intensity1",
+    "joiner"
+   ],
+   "name": "the factory drew (frames over 60)"
+  },
+  {
+   "metric": "value.list",
+   "equals": "loaded",
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "hold",
+    "bright",
+    "tall",
+    "wide",
+    "video",
+    "load0",
+    "load1",
+    "neon0",
+    "neon1",
+    "intensity0",
+    "intensity1",
+    "joiner"
+   ],
+   "name": "the made pictures' list loaded through the seam's module"
+  },
+  {
+   "metric": "value.items",
+   "equals": 7,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "hold",
+    "bright",
+    "tall",
+    "wide",
+    "video",
+    "load0",
+    "load1",
+    "neon0",
+    "neon1",
+    "intensity0",
+    "intensity1",
+    "joiner"
+   ],
+   "name": "seven made items in the list"
+  },
+  {
+   "metric": "value.list",
+   "equals": "error",
+   "variant": [
+    "nolist"
+   ],
+   "name": "?list=missing.json: the list fails ..."
+  },
+  {
+   "metric": "value.items",
+   "equals": 0,
+   "variant": [
+    "nolist"
+   ],
+   "name": "... and the factory runs empty (no items, no page error)"
+  },
+  {
+   "metric": "value.photoSteps",
+   "min": 8,
+   "variant": [
+    "nolist"
+   ],
+   "name": "... its belts still step"
+  },
+  {
+   "metric": "value.beatG",
+   "equals": 0,
+   "variant": [
+    "g0"
+   ],
+   "name": "?beatGain=0: g 0"
+  },
+  {
+   "metric": "value.beatG",
+   "equals": 3,
+   "variant": [
+    "g3"
+   ],
+   "name": "?beatGain=3: g 3 (the knob's top; the scene caps it at 2)"
+  },
+  {
+   "metric": "value.g",
+   "equals": 2,
+   "variant": [
+    "g3"
+   ],
+   "name": "g 3: the scene's beat terms capped at 2"
+  },
+  {
+   "metric": "value.beatG",
+   "equals": 1,
+   "variant": [
+    "g1",
+    "nobeat",
+    "hold",
+    "bright",
+    "tall",
+    "wide",
+    "video",
+    "nolist",
+    "load0",
+    "load1",
+    "neon0",
+    "neon1",
+    "intensity0",
+    "intensity1",
+    "joiner"
+   ],
+   "name": "no beat knob turned: g 1"
+  },
+  {
+   "metric": "value.w",
+   "min": 0.95,
+   "variant": [
+    "g1"
+   ],
+   "name": "the metronome: the beat path (weight 1)"
+  },
+  {
+   "metric": "value.w",
+   "max": 0.05,
+   "variant": [
+    "nobeat"
+   ],
+   "name": "?qaConfidence=0: no-beat mode, the belts crawl (weight 0)"
+  },
+  {
+   "metric": "value.photoSteps",
+   "min": 8,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "hold",
+    "bright",
+    "tall",
+    "wide",
+    "video",
+    "nolist",
+    "load0",
+    "load1",
+    "neon0",
+    "neon1",
+    "intensity0",
+    "intensity1",
+    "joiner"
+   ],
+   "name": "the photo belt steps (2 a bar, 1 a bar in the hold)"
+  },
+  {
+   "metric": "value.videoSteps",
+   "min": 8,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "hold",
+    "bright",
+    "tall",
+    "wide",
+    "video",
+    "nolist",
+    "load0",
+    "load1",
+    "neon0",
+    "neon1",
+    "intensity0",
+    "intensity1",
+    "joiner"
+   ],
+   "name": "the video belt steps"
+  },
+  {
+   "metric": "value.kicks",
+   "min": 8,
+   "variant": [
+    "g1",
+    "hold",
+    "bright",
+    "tall",
+    "wide",
+    "video",
+    "nolist",
+    "load0",
+    "load1",
+    "neon0",
+    "neon1",
+    "intensity0",
+    "intensity1",
+    "joiner"
+   ],
+   "name": "the clock's kicks arrive"
+  },
+  {
+   "metric": "value.cuts",
+   "min": 1,
+   "variant": [
+    "hold"
+   ],
+   "name": "from bar 10: the slicer cuts job 1's print (bar 15)"
+  },
+  {
+   "metric": "value.stops",
+   "variant": [
+    "joiner"
+   ],
+   "min": 1,
+   "name": "from bar 18: the joiner stops the floor a beat (job 1, bar 21.5)"
+  },
+  {
+   "metric": "value.fixes",
+   "variant": [
+    "joiner"
+   ],
+   "min": 1,
+   "name": "... and the strips come right"
+  },
+  {
+   "metric": "value.firstHeld",
+   "equals": "colour-card",
+   "variant": [
+    "hold"
+   ],
+   "name": "hold (job 0): the colour card the first held in the centre, the list's first"
+  },
+  {
+   "metric": "value.firstHeld",
+   "equals": "bright",
+   "variant": [
+    "bright"
+   ],
+   "name": "first held: bright (job 2): the bright card"
+  },
+  {
+   "metric": "value.firstHeld",
+   "equals": "tall",
+   "variant": [
+    "tall"
+   ],
+   "name": "first held: tall (job 4): the tall one"
+  },
+  {
+   "metric": "value.firstHeld",
+   "equals": "wide",
+   "variant": [
+    "wide"
+   ],
+   "name": "first held: wide (job 5): the wide one"
+  },
+  {
+   "metric": "value.firstHeld",
+   "equals": "clip",
+   "variant": [
+    "video"
+   ],
+   "name": "first held: video (job 6): the made test clip"
+  },
+  {
+   "metric": "value.firstScale",
+   "min": 0.8,
+   "max": 0.86,
+   "variant": [
+    "bright"
+   ],
+   "name": "the bright card capped: its light under 0.88, so its brightest 10-degree window stays at 0.78 (the user, 30 Dec)"
+  },
+  {
+   "metric": "value.firstScale",
+   "min": 0.88,
+   "max": 0.88,
+   "variant": [
+    "hold",
+    "tall",
+    "wide",
+    "video"
+   ],
+   "name": "every other made picture at 0.88 of its light, as before the cap"
+  },
+  {
+   "metric": "value.centreMaxH",
+   "max": 0.6,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "hold",
+    "bright",
+    "tall",
+    "wide",
+    "video",
+    "nolist",
+    "load0",
+    "load1",
+    "neon0",
+    "neon1",
+    "intensity0",
+    "intensity1",
+    "joiner"
+   ],
+   "name": "the finished print with its border at most 60 % of the height (the brief)"
+  },
+  {
+   "metric": "value.centreMaxH",
+   "min": 0.25,
+   "variant": [
+    "hold",
+    "bright",
+    "tall",
+    "wide",
+    "video"
+   ],
+   "name": "a print was in the centre"
+  },
+  {
+   "metric": "value.playingMax",
+   "max": 1,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "hold",
+    "bright",
+    "tall",
+    "wide",
+    "video",
+    "nolist",
+    "load0",
+    "load1",
+    "neon0",
+    "neon1",
+    "intensity0",
+    "intensity1",
+    "joiner"
+   ],
+   "name": "only one video plays at a time (the brief)"
+  },
+  {
+   "metric": "value.playingMax",
+   "equals": 1,
+   "variant": [
+    "video"
+   ],
+   "name": "the clip played in the centre"
+  },
+  {
+   "metric": "value.wall",
+   "equals": 7,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "hold",
+    "bright",
+    "tall",
+    "wide",
+    "video",
+    "load0",
+    "load1",
+    "neon0",
+    "neon1",
+    "intensity0",
+    "intensity1",
+    "joiner"
+   ],
+   "name": "the wall of prints is full from the first second (7 items: 7 prints)"
+  },
+  {
+   "metric": "value.load",
+   "equals": 0.5,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "hold",
+    "bright",
+    "tall",
+    "wide",
+    "video",
+    "neon0",
+    "neon1",
+    "intensity0",
+    "intensity1",
+    "joiner"
+   ],
+   "name": "load untouched: 0.5"
+  },
+  {
+   "metric": "value.load",
+   "equals": 0,
+   "variant": [
+    "load0"
+   ],
+   "name": "load 0: empty belts but the jobs"
+  },
+  {
+   "metric": "value.load",
+   "equals": 1,
+   "variant": [
+    "load1"
+   ],
+   "name": "load 1: busy belts"
+  },
+  {
+   "metric": "value.neon",
+   "min": 0.999,
+   "max": 1.001,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "hold",
+    "bright",
+    "tall",
+    "wide",
+    "video",
+    "load0",
+    "load1",
+    "intensity0",
+    "intensity1",
+    "joiner"
+   ],
+   "name": "neon untouched: 1"
+  },
+  {
+   "metric": "value.neon",
+   "min": 0.599,
+   "max": 0.601,
+   "variant": [
+    "neon0"
+   ],
+   "name": "neon 0: 0.6"
+  },
+  {
+   "metric": "value.neon",
+   "min": 1.399,
+   "max": 1.401,
+   "variant": [
+    "neon1"
+   ],
+   "name": "neon 1: 1.4"
+  },
+  {
+   "metric": "value.intensity",
+   "min": 0.99,
+   "max": 1.01,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "hold",
+    "bright",
+    "tall",
+    "wide",
+    "video",
+    "load0",
+    "load1",
+    "neon0",
+    "neon1",
+    "joiner"
+   ],
+   "name": "intensity untouched: the factory's lights at 1"
+  },
+  {
+   "metric": "value.intensity",
+   "min": 0.59,
+   "max": 0.61,
+   "variant": [
+    "intensity0"
+   ],
+   "name": "intensity 0: 0.6"
+  },
+  {
+   "metric": "value.intensity",
+   "min": 1.39,
+   "max": 1.41,
+   "variant": [
+    "intensity1"
+   ],
+   "name": "intensity 1: 1.4"
+  },
+  {
+   "metric": "clip",
+   "max": 1,
+   "variant": [
+    "g1",
+    "nobeat",
+    "hold",
+    "bright",
+    "tall",
+    "wide",
+    "video",
+    "joiner"
+   ],
+   "name": "at most 1 % clipped pixels at the defaults (the bright card in the centre included)"
+  },
+  {
+   "metric": "clip",
+   "max": 1,
+   "report": true,
+   "variant": [
+    "g0",
+    "g3",
+    "load0",
+    "load1",
+    "neon0",
+    "neon1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "at most 1 % clipped pixels (knob ends: reported, the VJ's call)"
+  },
+  {
+   "metric": "lum.max",
+   "max": 40,
+   "report": true,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "hold",
+    "bright",
+    "tall",
+    "wide",
+    "video",
+    "nolist",
+    "load0",
+    "load1",
+    "neon0",
+    "neon1",
+    "intensity0",
+    "intensity1",
+    "joiner"
+   ],
+   "name": "no frame brightens as a whole (brightest sampled frame, % of white)"
+  },
+  {
+   "metric": "lum.mean",
+   "max": 25,
+   "report": true,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "hold",
+    "bright",
+    "tall",
+    "wide",
+    "video",
+    "nolist",
+    "load0",
+    "load1",
+    "neon0",
+    "neon1",
+    "intensity0",
+    "intensity1",
+    "joiner"
+   ],
+   "name": "dark (mean luminance, % of white)"
+  },
+  {
+   "metric": "fps.p05",
+   "min": 55,
+   "report": true,
+   "variant": [
+    "g1",
+    "video"
+   ],
+   "name": "holds 60 fps alone at 1080p"
+  },
+  {
+   "metric": "frameMs.p95",
+   "max": 16.7,
+   "report": true,
+   "variant": [
+    "g1",
+    "hold",
+    "video"
+   ],
+   "name": "p95 frame time at 1080p"
+  }
+ ],
+ "shared": {
+  "variants": [
+   "g1",
+   "bright"
+  ],
+  "default": false
+ },
+ "record": {
+  "stills": 1
+ },
+ "debug": {
+  "console": true
+ },
+ "testSet": {
+  "name": "The Night Shift",
+  "page": "scene.html",
+  "query": {
+   "s": "56-night-shift",
+   "loadKnob": "2",
+   "neonKnob": "3"
+  }
+ }
+}
