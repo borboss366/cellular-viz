@@ -29,7 +29,7 @@ import { pathOf } from '../experiments/bodies-fake.mjs';
 import { ROW } from '../experiments/host/bodies.js';
 import { camera } from '../experiments/52-falling-leaves-math.mjs';
 
-const W = 960, H = 540, FPS = 60, T0 = 1;   // the STEPPER's clock starts at 1000 ms: the host's t is 1 s at the first frame
+const W = 960, H = 540, FPS = 60;
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.jpg': 'image/jpeg', '.png': 'image/png', '.glb': 'model/gltf-binary' };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -187,21 +187,22 @@ async function walk(C, srv, o) {
 async function clip(C, srv, o) {
   const page = await open(C, `${srv.base}/0/scene.html?${query({ walkers: String(o.people) })}`);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bodies-clip-'));
-  await to(page, o.from);
   const n = Math.round(o.seconds * 30);
-  for (let i = 0; i < n; i++) {
-    const t = o.from + i / 30;
-    const rings = [...Array(o.people).keys()].map(w => pathOf(w, t)).filter(p => p && Math.abs(p.x) <= 1).map(p => (p.x + 1) / 2);
-    const png = await to(page, t, `(() => { const c = document.createElement('canvas'), w = ${W}, h = ${H}; c.width = w; c.height = h;
-      const g = c.getContext('2d'); g.drawImage(document.getElementById('c'), 0, 0, w, h);
-      g.strokeStyle = 'rgba(255,255,255,0.7)'; g.lineWidth = 2; for (const x of ${JSON.stringify(rings)}) { g.beginPath(); g.arc(x * w, ${ROW} * h, h * 0.03, 0, 7); g.stroke(); }
-      g.fillStyle = 'rgba(255,255,255,0.8)'; g.font = '14px sans-serif'; g.fillText('52 + ${o.people} fake walker${o.people > 1 ? 's' : ''} (ring: where the walker is, drawn by the clip tool) t ' + ${t.toFixed(2)}.toFixed(1) + ' s', 10, h - 12);
-      return c.toDataURL('image/png').split(',')[1]; })()`);
-    fs.writeFileSync(path.join(dir, `f${String(i).padStart(4, '0')}.png`), Buffer.from(png, 'base64'));
-  }
-  await page.close();
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '30', '-i', path.join(dir, 'f%04d.png'), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '24', o.out]);
-  fs.rmSync(dir, { recursive: true, force: true });
+  try {
+    await to(page, o.from);
+    for (let i = 0; i < n; i++) {
+      const t = o.from + i / 30;
+      const rings = [...Array(o.people).keys()].map(w => pathOf(w, t)).filter(p => p && Math.abs(p.x) <= 1).map(p => (p.x + 1) / 2);
+      const png = await to(page, t, `(() => { const c = document.createElement('canvas'), w = ${W}, h = ${H}; c.width = w; c.height = h;
+        const g = c.getContext('2d'); g.drawImage(document.getElementById('c'), 0, 0, w, h);
+        g.strokeStyle = 'rgba(255,255,255,0.7)'; g.lineWidth = 2; for (const x of ${JSON.stringify(rings)}) { g.beginPath(); g.arc(x * w, ${ROW} * h, h * 0.03, 0, 7); g.stroke(); }
+        g.fillStyle = 'rgba(255,255,255,0.8)'; g.font = '14px sans-serif'; g.fillText('52 + ${o.people} fake walker${o.people > 1 ? 's' : ''} (ring: where the walker is, drawn by the clip tool) t ' + ${t.toFixed(2)}.toFixed(1) + ' s', 10, h - 12);
+        return c.toDataURL('image/png').split(',')[1]; })()`);
+      fs.writeFileSync(path.join(dir, `f${String(i).padStart(4, '0')}.png`), Buffer.from(png, 'base64'));
+    }
+    await page.close();
+    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '30', '-i', path.join(dir, 'f%04d.png'), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '24', o.out]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }   // the frames go, whatever happened
   console.log(`${o.out}: ${n} frames, ${o.seconds} s from host time ${o.from} s, ${fs.statSync(o.out).size} bytes`);
   return 0;
 }

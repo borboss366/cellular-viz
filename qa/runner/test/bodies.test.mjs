@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bodiesOf, createBodiesAdapter, SENSOR, PICTURE_WIDE, BODIES_MAX, ROW } from '../../../experiments/host/bodies.js';
-import { fakeWalkers, pathOf, FAULTS, WALK } from '../../../experiments/bodies-fake.mjs';
+import { fakeWalkers, pathOf, FAULTS, WALK, WALKS, WAVE } from '../../../experiments/bodies-fake.mjs';
 import { camera } from '../../../experiments/52-falling-leaves-math.mjs';
 import { makeGestures, GESTURE, STROKE } from '../../../experiments/52-leaf-flight.mjs';
 
@@ -61,7 +61,9 @@ test('bodies message: v1 checked; a bad body skipped and counted; at most 32; an
 test('bodies adapter: the picture\'s metres are 52\'s at 16:9, so its limits and the scene\'s guards agree', () => {
   assert.ok(Math.abs(camera(16 / 9).wide - PICTURE_WIDE) < 0.001, `${camera(16 / 9).wide} vs ${PICTURE_WIDE}`);
   assert.equal(SENSOR.JUMP, STROKE.JUMP, 'the jump is the scene\'s');
-  assert.throws(() => createBodiesAdapter({ event: () => true, wide: 0 }), /metres/);
+  for (const wide of [0, -1, Infinity, NaN, '11']) assert.throws(() => createBodiesAdapter({ event: () => true, wide }), /metres/, String(wide));
+  for (const row of [NaN, -0.1, 1.1, Infinity]) assert.throws(() => createBodiesAdapter({ event: () => true, row }), /row/, String(row));
+  for (const r of [NaN, 0, -1, Infinity]) assert.throws(() => createBodiesAdapter({ event: () => true, r }), /size/, String(r));
   assert.throws(() => createBodiesAdapter({}), /event/);
 });
 
@@ -73,7 +75,7 @@ test('fake walkers: deterministic per seed; 10 readings a second; their faults a
   assert.equal(msgs, 600, '10 a second'); assert.ok(differ > same, 'another seed, other noise and dropouts');
   // over 1000 s of one walker: dropouts at about 5 % of the readings it could give, a lost stretch and a jump each crossing
   const one = fakeWalkers({ people: 1, seed: 1 });
-  let could = 0, missing = 0, lostRuns = 0, jumps = 0, run = 0, prev = null;
+  let could = 0, missing = 0, lostRuns = 0, jumps = 0, run = 0;
   for (let s = 0; s < 10000; s++) {
     const T = s / 10, p = pathOf(0, T), m = one.read(T), seen = m.bodies[0];
     const inLost = p && p.q >= FAULTS.LOST_AT && p.q < FAULTS.LOST_AT + FAULTS.LOST_S / p.P;
@@ -81,7 +83,6 @@ test('fake walkers: deterministic per seed; 10 readings a second; their faults a
     if (p && inLost) run++; else { if (run >= FAULTS.LOST_S * 10 - 1) lostRuns++; run = 0; }
     if (seen && p && Math.abs(seen.x - p.x) > FAULTS.JUMP * 0.9) jumps++;
     if (seen) assert.ok(Math.abs(seen.x - p.x) <= FAULTS.NOISE + 1e-9 || Math.abs(seen.x - p.x) > FAULTS.JUMP * 0.9, 'noise within its bound');
-    prev = seen;
   }
   const crossings = 1000 / WALK.PERIOD;
   assert.ok(Math.abs(missing / could - FAULTS.DROP) < 0.015, `dropouts ${(missing / could).toFixed(3)}`);
@@ -164,6 +165,66 @@ test('bodies adapter: an end for every start, no click from a body, over a minut
   }
 });
 
+test('fake walkers: the bodies brief\'s five scenes, every body valid; a crowd of eight; an empty room; two merging and splitting with a new k', () => {
+  for (const walks of WALKS) {
+    const f = fakeWalkers({ walks, seed: 1 }); let most = 0, msgs = 0;
+    for (let f60 = 0; f60 < 120 * FPS; f60++) { const m = f.at(f60 / FPS); if (!m) continue; msgs++; const b = bodiesOf(m); assert.equal(b.bad, 0, `${walks}: every body valid`); most = Math.max(most, b.bodies.length); }
+    assert.equal(msgs, 1200, `${walks}: 10 a second`);
+    assert.ok({ one: most === 1, two: most === 2, crowd: most >= 6 && most <= 8, empty: most === 0, wave: most === 1 }[walks], `${walks}: at most ${most} at once`);
+  }
+  assert.throws(() => fakeWalkers({ walks: 'many' }), /one of/);
+  // two: where they pass they are one body (both truly in the picture, one reading); after it walker 1 has a new k
+  const two = fakeWalkers({ walks: 'two', seed: 1 }); let merges = 0, newK = 0, before = null;
+  for (let s = 0; s < 1200; s++) {
+    const m = two.read(s / 10), truth = two.truth(s / 10).filter(p => Math.abs(p.x) <= 1);
+    if (truth.length === 2 && Math.abs(truth[0].x - truth[1].x) < FAULTS.MERGE_X && m.bodies.length === 1) merges++;
+    const k1 = m.bodies.map(b => b.k).filter(k => k % 1000 % 100 === 1 || k % 1000 % 100 === 0);
+    if (before !== null && m.bodies.some(b => b.k >= 1000)) newK++;
+    before = k1;
+  }
+  assert.ok(merges >= 3, `merged readings: ${merges}`); assert.ok(newK > 0, 'a new k after a split');
+  // the crowd mills inside the picture and the room, and its people merge now and then too
+  const crowd = fakeWalkers({ walks: 'crowd', seed: 2 }); let splitK = 0;
+  for (let s = 0; s < 3000; s++) for (const b of crowd.read(s / 10).bodies) if (b.k >= 1000) splitK++;
+  assert.ok(splitK > 0, 'a crowd member came back from a merge with a new k');
+});
+
+test('bodies adapter, the easing band: a body walking at 1.05 m/s is never pushed for from more than 0.5 m behind it (an end only closes a stroke where it was)', () => {
+  const xOf = T => -0.95 + mps(1.05) * T, { rec, ad } = run(tenHz(T => (xOf(T) <= 0.95 ? xOf(T) : null)), 12);
+  assert.ok(ad.view.lag >= 3, `new strokes where it fell behind: ${ad.view.lag}`);
+  for (const e of rec.ev.filter(q => q.phase !== 'end')) { const body = (xOf(e.frame / FPS) + 1) / 2; assert.ok(Math.abs(body - e.x) * PICTURE_WIDE <= SENSOR.LAG + 0.1, `${e.phase} at ${(e.frame / FPS).toFixed(2)} s: ${((body - e.x) * PICTURE_WIDE).toFixed(2)} m behind`); }
+  assert.deepEqual(rec.faults, []);
+});
+
+test('bodies adapter: the click guard counts from the start the scene was given, not from the reading', () => {
+  const rec = recorder(), ad = createBodiesAdapter({ event: rec.event });
+  rec.setFrame(0); ad.message(msg(0, [body(1, 0)]), 0); ad.message(msg(0.1, [body(1, mps(2) / 10)]), 0.1);   // readings, no frame yet
+  rec.setFrame(Math.round(0.3 * FPS)); ad.frame(0.3);   // the scene gets the start at 0.3 s
+  for (let f = Math.round(0.3 * FPS) + 1; f < 1.5 * FPS; f++) { rec.setFrame(f); ad.frame(f / FPS); }   // then it is lost
+  const st = rec.ev.find(e => e.phase === 'start'), end = rec.ev.find(e => e.phase === 'end');
+  assert.ok(end && (end.frame - st.frame) / FPS >= SENSOR.MIN_AGE, `end ${((end.frame - st.frame) / FPS).toFixed(2)} s after the start`);
+  assert.deepEqual(rec.faults, []);
+});
+
+test('bodies adapter, a gap in the readings\' own times: over 0.35 s between two measurements ends the stroke even if they arrive close together', () => {
+  const rec = recorder(), ad = createBodiesAdapter({ event: rec.event });
+  const feed = (tm, x, now) => { ad.message(msg(tm, [body(1, x)]), now); rec.setFrame(Math.round(now * FPS)); ad.frame(now); };
+  let now = 0;
+  for (let i = 0; i <= 10; i++, now += 0.1) feed(i / 10, -0.5 + mps(2) * i / 10, now);
+  feed(1.6, -0.5 + mps(2) * 1.6, now); now += 0.1; feed(1.7, -0.5 + mps(2) * 1.7, now);   // measured 0.6 s later, arrived 0.1 s later
+  for (let f = 0; f < 60; f++) { now += 1 / FPS; rec.setFrame(Math.round(now * FPS)); ad.frame(now); }
+  assert.equal(rec.count('start'), 2, 'a new stroke after the gap'); assert.equal(ad.view.lost, 2, 'the gap, then the silence at the end'); assert.deepEqual(rec.faults, []);
+});
+
+test('bodies adapter, its metres: with half the picture\'s width, the same motion is half as fast, so the limits move with wide', () => {
+  assert.equal(run(tenHz(T => -0.8 + mps(1.3) * T), 3).rec.count('start'), 1, 'the default: 1.3 m/s, a stroke');
+  assert.equal(run(tenHz(T => -0.8 + mps(1.3) * T), 3, { wide: PICTURE_WIDE / 2 }).rec.count('start'), 0, 'half as wide: 0.65 m/s, no stroke');
+  // walking at 2 m/s with one step of 1 m between two readings: 12 m/s at the default width (no jump), 24 m/s at twice it (a jump)
+  const step = () => tenHz(T => -0.8 + mps(2) * T + (T >= 1 ? mps(1) : 0));
+  assert.equal(run(step(), 2).ad.view.jumps, 0);
+  assert.equal(run(step(), 2, { wide: PICTURE_WIDE * 2 }).ad.view.jumps, 1);
+});
+
 // ---------------------------------------------------------------- into the scene's own gesture (52's makeGestures, no GL)
 test('bodies adapter into 52\'s gesture: standing noise makes no wind; a crossing makes wind; the scene refuses no jump and makes no puff', () => {
   const cam = camera(16 / 9);
@@ -181,6 +242,10 @@ test('bodies adapter into 52\'s gesture: standing noise makes no wind; a crossin
   const noise = s => (((s * 2654435761) >>> 0) / 4294967296 - 0.5) * 2 * FAULTS.NOISE;
   const stand = through(t => { const s = Math.floor(t * 10); if (s === tick) return null; tick = s; return msg(s / 10, [body(1, noise(s))]); }, 20);
   assert.equal(stand.segs, 0, 'no wind from standing');
+  // one person standing and waving (8 cm at 1.5 Hz): its push against one crossing walker's, over the same 30 s
+  const wave = fakeWalkers({ walks: 'wave', seed: 1 }), wv = through(t => wave.at(t), 30), one = fakeWalkers({ walks: 'one', seed: 1 }), cross = through(t => one.at(t), 30);
+  assert.ok(wv.push < cross.push * 0.02, `waving pushes ${wv.push.toFixed(2)} m against a crossing's ${cross.push.toFixed(1)} m`);
+  assert.equal(wv.puffs, 0);
   for (const people of [1, 2]) {
     const fake = fakeWalkers({ people, seed: 1 }), w = through(t => fake.at(t), 30);
     assert.ok(w.segs > 300 && w.push > 10, `${people}: ${w.segs} segments, push ${w.push.toFixed(1)} m`);

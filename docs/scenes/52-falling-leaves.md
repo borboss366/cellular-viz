@@ -773,8 +773,8 @@ file `experiments/52-*` differs from main: the walkers reach the scene the way t
 | file | what it is |
 |---|---|
 | `experiments/host/bodies.js` | `bodiesOf(m)`: the message of `docs/CELLULAR_VIZ_BRIEF_BODIES_INPUT.md`, checked (a bad body skipped and counted, at most 32). `createBodiesAdapter({ event, wide, row, r })`: bodies into gesture events, with the sensor's limits |
-| `experiments/bodies-fake.mjs` | `fakeWalkers({ people, seed })`: the prototype's walkers as `bodies` messages, seeded, runnable in node, faults on |
-| `experiments/scene-host.js`, `experiments/host/loop.js` | `?walkers=1` or `2`: that many fake walkers through the adapter into the inbox, each frame before the gestures are given. Off by default: without it nothing is made. `__qa.bodies` |
+| `experiments/bodies-fake.mjs` | `fakeWalkers({ walks, seed })`: the bodies brief's five scenes as `bodies` messages, seeded, runnable in node, faults on |
+| `experiments/scene-host.js`, `experiments/host/loop.js` | `?walkers=one`, `two`, `crowd`, `empty` or `wave` (`1` and `2` are one and two): that scene of fake walkers through the adapter into the inbox, each frame before the gestures are given. Off by default: without it nothing is made. `__qa.bodies` |
 | `qa/runner/test/bodies.test.mjs` | the message, the walkers, each of the adapter's limits, and the adapter's strokes through 52's own `makeGestures` |
 | `qa/runner/test/scene-host.test.mjs` | one more case: walkers on and off; switched away or disposed, every start gets its end |
 | `tools/bodies-walk.mjs` | the proof on a real GPU: `same` (walkers off against main), `walk` (the leaves' answer), `clip` |
@@ -789,22 +789,32 @@ on purpose: the real bridge may later know the room and pass its own (a choice m
 - Under 0.7 m/s a body is noise or standing: its stroke's point does not move. Above it, the point follows the body by
   `smooth((v - 0.7) / 0.7)` of each step, so the push eases in up to 1.4 m/s.
 - Over 14 m/s is two bodies swapped or a new one: the stroke ends and the body starts afresh where it now is.
-- A gap of over 0.35 s with no reading ends the stroke.
+- A gap of over 0.35 s with no reading ends the stroke: on the frame clock, or in the readings' own times (a sensor
+  gap whose messages then arrive close together).
+- In the easing band the stroke's point moves less than the body and falls behind; more than 0.5 m behind (or held
+  at an edge), the stroke ends and a new one starts where the body is (review round 1).
 - A body under 0.7 m/s for 0.5 s ends its stroke, and the next movement starts a new one where the body is, so a stroke
   never trails behind its body (a choice of this PR: the page does not say).
 - An end for every start; one move per frame and id (the readings are held and given at the frame, the latest only).
-- A body never makes the scene's click (a puff): a stroke starts only on movement, and its end waits until it is
-  0.45 s old.
+- A body never makes the scene's click (a puff): a stroke starts only on movement, and its end waits until the scene
+  has had its start for 0.45 s.
+- `wide` must be a finite number above 0, `row` 0..1 and `r` above 0, or the adapter is not made.
 - The point on the picture: x from the body's x; **y is a fixed row, 0.6** (the prototype's walkers, at chest height),
   because a body's `y` is its distance from the wall, which the picture does not show; r is 2 (a person). The row
   and how depth could be used are open (below).
 
 ## The fake walkers
 
-The prototype's paths: walker n crosses every 9 + 3.7 n s, walking 62 % of the time, about 2.4 m/s on average across
-the picture, then gone a while, then back the other way. Faults always on (`FAULTS`): 10 readings a second, noise of
-up to 0.6 % of the half width (about 3.5 cm), 5 % of readings dropped, a 0.6 s loss once a crossing, a ghost reading
-half the picture away once a crossing (one walker), the two walkers' `k` swapped for the rest of a crossing (two).
+The bodies brief's five scenes, all built (`?walkers=` names them): **one** crossing (the prototype's walker: every
+9 s, walking 62 % of the time, about 2.4 m/s on average across the picture, then gone a while, then back the other
+way); **two** crossing (the prototype's walkers 0 and 1, at nearly the same distance from the wall); a **crowd** of
+eight milling on slow curves; an **empty** room (an empty list ten times a second); one person standing and
+**wave**-ing (8 cm at 1.5 Hz). Faults always on (`FAULTS`): 10 readings a second, noise of up to 0.6 % of the half
+width (about 3.5 cm), 5 % of readings dropped, a 0.6 s loss once a crossing, a ghost reading half the picture away
+once a crossing (one), the two walkers' `k` swapped for the rest of a crossing (two), and two bodies close together
+seen as one at their middle, the other coming back with a new `k` when they part (two, crowd). The clips and the
+numbers below use one and two; the node tests use all five (waving pushes under 2 % of what a crossing does, through
+52's own gesture code).
 
 ## Measured (this Mac, an M3 Pro; headless Chrome, muted; stepped clock, 60 frames a second; 960x540 window, canvas 1920x1080; seed 1)
 
@@ -821,16 +831,21 @@ half the picture away once a crossing (one walker), the two walkers' `k` swapped
   still go against it, and the leaves further up keep the breeze's own way.
   Settling: the mean horizontal speed of the leaves in the air is 0.371 m/s against 0.258 with walkers off at 14 s,
   as the walker leaves the picture; 0.319 / 0.276 at 15 s; 0.322 / 0.307 at 16.5 s; 0.309 / 0.300 at 17 s.
-- **Two walkers** (`--people 2`), crossing in opposite directions: while they are apart (10.5 to 12 s), the leaves on
-  each one's line go its own way, walker 0's at 1.05 to 1.50 m/s and walker 1's at 0.60 to 1.29 m/s, each 0 to 18 %
-  against it: two strokes, two streams. Settling: 0.396 / 0.276 at 15 s (a walker still in the picture), 0.343 /
-  0.302 at 16 s, 0.324 / 0.300 at 17 s.
+- **Two walkers** (`--people 2`), crossing in opposite directions and merging where they pass: while they are apart
+  (10.5 to 12 s), the leaves on each one's line go its own way, walker 0's at 1.08 to 1.40 m/s and walker 1's at
+  0.45 to 1.29 m/s, each 0 to 11 % against it: two strokes, two streams. Settling: 0.391 / 0.276 at 15 s (a walker
+  still in the picture), 0.359 / 0.302 at 16 s, 0.350 / 0.300 at 17 s, 0.333 / 0.300 at 18 s.
 - In both runs the adapter refused nothing and the inbox dropped nothing; every start ended (one walker: 6 strokes,
-  4 jumps and 4 losses taken; two: 10 strokes, 2 jumps, 8 losses).
+  4 jumps and 4 losses taken; two: 11 strokes, 2 jumps, 9 losses). Measured again after review round 1: walkers off
+  and one walker gave the same numbers; two walkers changed by the merge.
 - The clips for the user, 20 s each: the branch `mac/bodies-adapter-clips` (`52-one-walker.mp4`, `52-two-walkers.mp4`;
   `node tools/bodies-walk.mjs clip --people 1|2 --out <file>`). The ring in them is the tool's, not the scene's.
 
 ## Not in this PR
 
-The relay and `shared-link` do not carry `bodies` yet: the fake walkers run inside the scene's window. Carrying it, the
-pad and replay of the bodies brief, and the bridge come with the device. No scene changes, no other scene.
+Of the bodies brief, built here: the message, the fake walkers (all five scenes, every fault named there) and the one
+adapter of "One input". **Not built, a stated deviation:** the relay and `shared-link` do not carry `bodies` yet (the
+fake walkers run inside the scene's window), and the brief's pad, replay and `host/bodies.js` prediction and fading
+(`bodies(now)`, the per-slot switch) are not here: 52's "One input" puts the bodies through the gesture instead, and
+the scene's own move-spreading does the smoothing. Carrying the message, the pad, replay and the bridge come with the
+device. No scene changes, no other scene.

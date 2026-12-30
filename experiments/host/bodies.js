@@ -15,19 +15,22 @@
 //     follows the body by smooth((v - STILL) / STILL) of each step, so the push eases in up to twice that
 //   - over SENSOR.JUMP (14 m/s) is two bodies swapped or a new one: the stroke ends and the body starts afresh there,
 //     never one long push
-//   - a gap of over SENSOR.LOST (0.35 s) with no reading ends the stroke
+//   - a gap of over SENSOR.LOST (0.35 s) with no reading ends the stroke: in arrival (the frame clock) or in the
+//     readings' own times (a sensor gap whose messages then arrive close together)
+//   - in the easing band the stroke's point moves less than the body, so it falls behind; past SENSOR.LAG (0.5 m)
+//     behind, the stroke ends and a new one starts where the body is (a lagging point never pushes far from the body)
 //   - a body that stays under STILL for SENSOR.HOLD (0.5 s) ends its stroke; the next move starts a new one where the
 //     body is, so a stroke's point never trails far behind its body
 //   - an end for every start: releaseAll() (the scene switched away, the host disposed) ends every stroke at once
 //   - one move per frame and id: readings are held and given in frame(now), the latest only
 //   - a body never makes a click (the scene's puff: a start and an end under 400 ms and 1.2 % of the picture): a stroke
-//     is started only by movement, and its end waits until it is SENSOR.MIN_AGE old
+//     is started only by movement, and its end waits until the scene has had its start for SENSOR.MIN_AGE
 // The gesture's point: x = (body x + 1) / 2; y = `row` (default 0.6, the prototype's walkers at chest height: a body's
 // y is its distance from the wall, which the picture does not show); r = `r` (2, a person).
 //   createBodiesAdapter({ event, wide?, row?, r? }) -> { message(m, now), frame(now), releaseAll(now), view }
 //     event(ev): the inbox's (host/gestures.js event); now: the host's frame time in s; view: what it did
 export const BODIES_MAX = 32;
-export const SENSOR = { STILL: 0.7, JUMP: 14, LOST: 0.35, HOLD: 0.5, MIN_AGE: 0.45 };   // m/s, s
+export const SENSOR = { STILL: 0.7, JUMP: 14, LOST: 0.35, HOLD: 0.5, MIN_AGE: 0.45, LAG: 0.5 };   // m/s, s, m
 // 52's picture, metres across at 16:9 (camera(16 / 9).wide in experiments/52-falling-leaves-math.mjs; a test pins it).
 // The scene's own guards (STROKE) are in the same metres, so the two agree. A bridge that knows the room may pass its own.
 export const PICTURE_WIDE = 11.682;
@@ -49,11 +52,13 @@ export function bodiesOf(m) {
 
 export function createBodiesAdapter({ event, wide = PICTURE_WIDE, row = ROW, r = BODY_R }) {
   if (typeof event !== 'function') throw new Error('createBodiesAdapter: event(ev) is needed');
-  if (!(wide > 0)) throw new Error(`createBodiesAdapter: wide must be metres across the picture (got ${wide})`);
+  if (!(fin(wide) && wide > 0)) throw new Error(`createBodiesAdapter: wide must be metres across the picture (got ${wide})`);
+  if (!(fin(row) && row >= 0 && row <= 1)) throw new Error(`createBodiesAdapter: row must be 0..1 down the picture (got ${row})`);
+  if (!(fin(r) && r > 0)) throw new Error(`createBodiesAdapter: r must be a size above 0 (got ${r})`);
   const tracks = new Map();   // `${producer}:${k}` -> { x, tm (s, measured), seen (s, arrived), g }
   let closing = [];           // strokes asked to end, waiting for MIN_AGE
   let n = 0;
-  const view = { messages: 0, refused: 0, bad: 0, cut: 0, bodies: 0, active: 0, starts: 0, moves: 0, ends: 0, jumps: 0, lost: 0, still: 0 };
+  const view = { messages: 0, refused: 0, bad: 0, cut: 0, bodies: 0, active: 0, starts: 0, moves: 0, ends: 0, jumps: 0, lost: 0, still: 0, lag: 0 };
   const send = (phase, g) => { if (event({ phase, id: g.id, x: g.x, y: row, r })) view[phase === 'start' ? 'starts' : phase === 'move' ? 'moves' : 'ends']++; };
   const close = tr => { if (tr.g) { closing.push(tr.g); tr.g = null; } };
 
@@ -67,15 +72,17 @@ export function createBodiesAdapter({ event, wide = PICTURE_WIDE, row = ROW, r =
       if (!tr) { tracks.set(key, { x, tm, seen: now, g: null }); continue; }
       const dt = tm - tr.tm;
       if (!(dt > 0.004)) continue;   // the same reading again, or one out of order
-      if (now - tr.seen > SENSOR.LOST) { view.lost++; close(tr); Object.assign(tr, { x, tm, seen: now }); continue; }
+      if (now - tr.seen > SENSOR.LOST || dt > SENSOR.LOST) { if (tr.g) view.lost++; close(tr); Object.assign(tr, { x, tm, seen: now }); continue; }
       const dx = x - tr.x, v = Math.abs(dx) * wide / dt;
       if (v > SENSOR.JUMP) { view.jumps++; close(tr); Object.assign(tr, { x, tm, seen: now }); continue; }
       const k = smooth((v - SENSOR.STILL) / SENSOR.STILL);
       if (!tr.g) {
-        if (k > 0) tr.g = { id: `body:${key}.${n++}`, x: Math.max(0, Math.min(1, tr.x + k * dx)), t0: now, quiet: null, started: false, moved: false };
+        if (k > 0) tr.g = { id: `body:${key}.${n++}`, x: Math.max(0, Math.min(1, tr.x + k * dx)), t0: null, quiet: null, started: false, moved: false };
       } else {
         if (k > 0) { tr.g.x = Math.max(0, Math.min(1, tr.g.x + k * dx)); tr.g.moved = true; tr.g.quiet = null; }
         else if (tr.g.quiet === null) tr.g.quiet = now;
+        // fallen too far behind (the easing band, or held at an edge): a new stroke where the body is
+        if (Math.abs(x - tr.g.x) * wide > SENSOR.LAG) { view.lag++; close(tr); tr.g = { id: `body:${key}.${n++}`, x, t0: null, quiet: null, started: false, moved: false }; }
       }
       Object.assign(tr, { x, tm, seen: now });
     }
@@ -89,7 +96,7 @@ export function createBodiesAdapter({ event, wide = PICTURE_WIDE, row = ROW, r =
       if (tr.g && tr.g.quiet !== null && now - tr.g.quiet > SENSOR.HOLD) { view.still++; close(tr); continue; }
       const g = tr.g;
       if (!g) continue;
-      if (!g.started) { send('start', g); g.started = true; g.moved = false; }
+      if (!g.started) { send('start', g); g.started = true; g.moved = false; g.t0 = now; }
       else if (g.moved) { send('move', g); g.moved = false; }
     }
     const wait = [];

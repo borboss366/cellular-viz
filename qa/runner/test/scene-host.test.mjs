@@ -379,7 +379,7 @@ test('host, gestures (controls brief stage 4, #514): a scene that declares GESTU
   assert.ok(c.host.errors.some(e => /gesture boom/.test(e))); assert.equal(c.host.gestures.view.active, 0);
 });
 
-test('host, bodies (52\'s page, PR 3): ?walkers=1 or 2 sends fake walkers through the adapter into the inbox; off by default; switched away or disposed, every start gets its end', () => {
+test('host, bodies (52\'s page, PR 3): ?walkers=1, 2 or a scene\'s name sends fake walkers through the adapter into the inbox; off by default; switched away or disposed, every start gets its end', () => {
   const make = search => {
     const win = fakeWin(search), doc = fakeDoc({ gl: {} }), { Clock } = fakeClock(), { AudioIn } = fakeAudio(), { mod, log } = fakeScene(A28);
     log.gestures = []; const order = [];
@@ -390,7 +390,7 @@ test('host, bodies (52\'s page, PR 3): ?walkers=1 or 2 sends fake walkers throug
   };
   const ends = l => { const open = new Set(); for (const [, e] of l) { if (e.phase === 'start') open.add(e.id); else if (e.phase === 'end') { assert.ok(open.has(e.id), `an end with no start ${e.id}`); open.delete(e.id); } else assert.ok(open.has(e.id), `a move with no start ${e.id}`); } return open; };
   // off: no adapter, nothing sent, no __qa.bodies; junk is ignored
-  for (const q of ['', '?walkers=0', '?walkers=3', '?walkers=x']) {
+  for (const q of ['', '?walkers=0', '?walkers=3', '?walkers=x', '?walkers=crowds']) {
     const o = make(q); for (let i = 0; i < 600; i++) o.win.tick();
     assert.equal(o.log.gestures.length, 0, q); assert.equal(o.host.qa.bodies, undefined, q); o.host.dispose();
   }
@@ -402,7 +402,7 @@ test('host, bodies (52\'s page, PR 3): ?walkers=1 or 2 sends fake walkers throug
     const starts = a.log.gestures.filter(([, e]) => e.phase === 'start');
     assert.ok(starts.length >= 3, `${n}: ${starts.length} strokes in 20 s`);
     assert.ok(a.log.gestures.every(([name, e]) => name === 'wind' && e.r === 2 && Number.isFinite(e.t)));
-    assert.equal(a.host.qa.bodies.walkers, n); assert.ok(a.host.qa.bodies.messages >= 199, JSON.stringify(a.host.qa.bodies));
+    assert.equal(a.host.qa.bodies.walkers, n === 1 ? 'one' : 'two'); assert.ok(a.host.qa.bodies.messages >= 199, JSON.stringify(a.host.qa.bodies));
     // switched away mid-stroke: run on to a held one, then pagehide
     let i = 0; while (!a.host.gestures.view.active && i++ < 600) a.win.tick();
     assert.ok(a.host.gestures.view.active > 0, 'a stroke held');

@@ -20,7 +20,7 @@ import { resolveMap, createPublisher, slotOf, createButtons } from './host/map.j
 import { createValues } from './host/values.js';
 import { createGestures, createPad } from './host/gestures.js';
 import { createBodiesAdapter } from './host/bodies.js';
-import { fakeWalkers } from './bodies-fake.mjs';
+import { fakeWalkers, WALKS } from './bodies-fake.mjs';
 
 export { validSceneName, ADAPTERS, adapterFor, checkAdapter };
 
@@ -84,11 +84,12 @@ export function startHost({ window: win, document: doc, canvas = null, gl = null
   // the pad (#653): only with a "pad" line in the map; it takes its two knobs and its button out of the map's list
   // before the values and the buttons are made from it (host/gestures.js createPad)
   const pad = createPad({ search: search0, mod, resolved: mapped, gestures, slot, report: m => logError(win, m), now, changed: tellSlot, live: () => state.ready });
-  // bodies (docs/scenes/52-falling-leaves.md, PR 3): ?walkers=1 or 2 runs that many fake walkers (bodies-fake.mjs) through
-  // the bodies adapter (host/bodies.js) into the inbox, for a test or a clip. Off by default: without it nothing is made
-  const walkers = gestures ? walkersOf(q('walkers'), win) : 0;
+  // bodies (docs/scenes/52-falling-leaves.md, PR 3): ?walkers=one|two|crowd|empty|wave (1 and 2: one and two) runs that
+  // scene of fake walkers (bodies-fake.mjs) through the bodies adapter (host/bodies.js) into the inbox, for a test or a
+  // clip. Off by default: without it nothing is made
+  const walkers = gestures ? walkersOf(q('walkers'), win) : null;
   const bodies = walkers ? (() => {
-    const fake = fakeWalkers({ people: walkers, seed: params.seed }), ad = createBodiesAdapter({ event: ev => gestures.event(ev) });
+    const fake = fakeWalkers({ walks: walkers, seed: params.seed }), ad = createBodiesAdapter({ event: ev => gestures.event(ev) });
     return { adapter: ad, frame(t) { const m = fake.at(t); if (m) ad.message(m, t); ad.frame(t); } };
   })() : null;
   // controls, stage 3: under the set's map the host holds the knobs' values and reads the faders (host/values.js); the
@@ -147,12 +148,14 @@ export function startHost({ window: win, document: doc, canvas = null, gl = null
   return { name, params, clock, audio, scene, loop, controls, buttons, gestures, pad, state, errors, qa, dispose, get disposed() { return disposed; } };
 }
 
-// ?walkers=: 1 or 2 fake walkers; absent or 0 none; anything else is reported and ignored
+// ?walkers=: a scene of fake walkers (bodies-fake.mjs WALKS; 1 and 2 are one and two); absent or 0 none; anything else
+// is reported and ignored
 function walkersOf(v, win) {
-  if (v === null || v === undefined || v === '' || v === '0') return 0;
-  if (v === '1' || v === '2') return Number(v);
-  logError(win, `walkers=${v}: 1 or 2 fake walkers; ignored`);
-  return 0;
+  if (v === null || v === undefined || v === '' || v === '0') return null;
+  const w = v === '1' ? 'one' : v === '2' ? 'two' : v;
+  if (WALKS.includes(w)) return w;
+  logError(win, `walkers=${v}: one of ${WALKS.join(', ')} (or 1, 2); ignored`);
+  return null;
 }
 
 // the panic path before a scene runs: the message in __qa.errors, on the HUD and in panic.js's calm tag
