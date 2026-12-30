@@ -843,6 +843,43 @@ numbers below use one and two; the node tests use all five (waving pushes under 
 - The clips for the user, 20 s each: the branch `mac/bodies-adapter-clips` (`52-one-walker.mp4`, `52-two-walkers.mp4`;
   `node tools/bodies-walk.mjs clip --people 1|2 --out <file>`). The ring in them is the tool's, not the scene's.
 
+## The scan step (a second pull request, stacked on the first)
+
+The user, 30 Dec 23:30: lidar recordings for the preparation, raw scan to bodies, tested offline from a file. One
+scan at a time becomes the people in it, then a `bodies` message, then the adapter above. Still nothing reads a device.
+
+| file | what it is |
+|---|---|
+| `experiments/bodies-scan.mjs` | `createScanTracker()`: the empty room learnt per beam (the 0.8 quantile of its last 100 returns), the beams nearer than it grouped into blobs, two leg-sized blobs under 0.6 m apart taken as one person, the blobs tracked (a k confirmed after 3 hits, dropped after 0.5 s unseen or 1.5 s while hidden behind someone or inside one blob with them). `toBodies(tracks, t, area)`: a `bodies` message |
+| `experiments/bodies-fake-scan.mjs` | `fakeScans({ walks })`: a made-up room and people, ray-cast in the C1's shape (500 beams of 0.72 deg, mm, 0 for no return, 12 m), with range noise and missing returns |
+| `qa/runner/test/bodies-scan.test.mjs` | the tracker on the fake scans, and scans through to the adapter |
+
+**The area.** `toBodies` needs `area`, a rectangle in the sensor's metres that becomes the picture (x to -1..1, the
+distance to 0..1). It is an option with no default; nothing is saved, and there is no procedure to find it. Where the
+device sits and how the rectangle is found are the calibration's (t10, 30 Dec), not this PR's.
+
+**On the fake scans** (`node --test qa/runner/test/bodies-scan.test.mjs`): an empty room gives no body; one walker is
+one body with one k, tracked in all but at most 3 of its scans, about 3 cm off; a person standing for 6 s stays one
+body; two people crossing at one point at one moment stay two bodies with no false body in 20 of 20 seeds, and each
+keeps its own k in 17 of 20 (the other 3 swap or renew a k where they meet). That crossing is the hard case.
+
+**On private recordings, checked by hand, not in the repo** (their source states no licence, so no file, excerpt,
+number as a fixture, picture or clip of them is in the repo or the pull request; summary numbers only):
+- Two recordings of one person walking past a still lidar, a different sensor thinned to the C1's 10 scans a second
+  and 500 beams. That lidar stands at leg height, so a person is two leg blobs up to about half a metre apart: the
+  leg merge was widened from 0.45 to 0.6 m after this check. The diagonal walk: never more than one body at once;
+  three passes, each one k; one extra track of 2 scans. The walk along a line: at most two bodies at once (12 scans
+  of 439); its last two passes keep one k each (6.6 s and 12 s); the first, beside something standing still where it
+  starts, breaks into three ks over 3 s; two extra tracks (9 scans and 1).
+- Three recordings of several people at once, from a sensor that is not an RPLIDAR (about 5.6 m and 255 degrees), so
+  they test telling people apart and keeping their ks, not the C1's noise. They were picked by the project's
+  coordinator to go with the user's "use this data for the preparations"; the user did not name these three himself.
+  The one described as about three people with two crossing later: three bodies at once at the start (25 scans), the
+  two later people tracked side by side for 3 s with no k changing hands; 3 extra tracks under 10 scans. The second:
+  at most three at once, 12 ks over four bursts of movement, 2 extra tracks under 10 scans; with no ground truth, how
+  many of the 12 are the same person again cannot be told. The third: people mostly standing still, so after the
+  first 7 s the learnt room takes them in and there is no body (by design: standing makes no wind).
+
 ## Not in this PR
 
 Of the bodies brief, built here: the message, the fake walkers (all five scenes, every fault named there) and the one
