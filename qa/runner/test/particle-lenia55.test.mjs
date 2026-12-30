@@ -495,7 +495,7 @@ test('round 1 (#723 item 7): kick repulsion wave starts physically in the rosett
   assert.ok(outerAt54 < peakOuter * 0.25, `outer crown steps back after wave passes: peak=${peakOuter} -> f54=${outerAt54}`);
 });
 
-test('round 2 (#723 items 3 & 6): GPU-path 4<->5 satellite layout change runs zero CPU warm loop, and the sim keeps wall-clock speed at any display rate', () => {
+test('round 2 item 3 + review 3 item 3 (#723): GPU-path 4<->5 satellite layout change runs zero CPU warm loop, and the sim keeps wall-clock speed at any display rate', () => {
   const f = fakeGL({ floatExt: true }), sc = mod.createScene();
   sc.init(f.gl, { width: 192, height: 108, seed: 1 });
   sc.frame({ t: 0.0, beats: 0.0, controls: { rosettes: 0.5 } });

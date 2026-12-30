@@ -355,7 +355,8 @@ export function seedRosettes(satCount = 4, seed = 1) {
 }
 
 // Deterministic un-warmed seeding for a contiguous satellite range [startSlot, endSlot), used by the GPU path so
-// satellite warm-up runs directly in SIM_FS on the GPU (< 0.3 ms) instead of blocking JS for 20-38 ms on the CPU.
+// satellite warm-up runs in SIM_FS on the GPU (< 0.1 ms of JS, but 43-49 ms of GPU on the crossing frame at 1080p,
+// #723 review 3; spreading it is leftover #729).
 export function seedSatelliteRange(satCount, startSlot, endSlot, seed = 1) {
   const sats = clamp(satCount | 0, 0, MAX_SATS);
   const lo = clamp(startSlot | 0, 0, sats);
