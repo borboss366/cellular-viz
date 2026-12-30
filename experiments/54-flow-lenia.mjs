@@ -66,7 +66,7 @@ void main() {
   ivec2 s = textureSize(uState, 0);
   vec3 u = vec3(0.0);
   for (int dy = -uLoopR; dy <= uLoopR; dy++) {
-    int w = int(floor(sqrt(max(0.0, float(uLoopR * uLoopR - dy * dy))) + 1e-4));
+    int w = int(floor(sqrt(max(0.0, float(uLoopR * uLoopR - dy * dy)))));
     for (int dx = -w; dx <= w; dx++) {
       float k = texelFetch(uKernel, ivec2(dx + uMaxR, dy + uMaxR), 0).r;
       u += k * texelFetch(uState, wrapCell(p + ivec2(dx, dy), s), 0).rgb;
@@ -315,7 +315,6 @@ const vec3 EMB = vec3(1.0000, 0.2542, 0.0452);
 const vec3 DEEP_WATER = vec3(0.0006, 0.0018, 0.0037); // #02060c in linear light
 
 // Clamped Catmull-Rom cubic interpolation + C1 analytical thickness slope from one 4x4 (16-texel) patch on the torus.
-int wrap1(int q, int n) { return q < 0 ? q + n : (q >= n ? q - n : q); }
 
 vec4 cubicStateAndGrad(vec2 tc, ivec2 s, out vec3 dx3, out vec3 dy3) {
   vec2 p = tc - 0.5;
@@ -331,8 +330,9 @@ vec4 cubicStateAndGrad(vec2 tc, ivec2 s, out vec3 dx3, out vec3 dy3) {
   vec2 dw2 = 0.5 + 4.0 * f - 4.5 * f2;
   vec2 dw3 = -1.0 * f + 1.5 * f2;
 
-  int x0 = wrap1(i.x - 1, s.x), x1 = wrap1(i.x, s.x), x2 = wrap1(i.x + 1, s.x), x3 = wrap1(i.x + 2, s.x);
-  int y0 = wrap1(i.y - 1, s.y), y1 = wrap1(i.y, s.y), y2 = wrap1(i.y + 1, s.y), y3 = wrap1(i.y + 2, s.y);
+  ivec2 a0 = wrapCell(i - 1, s), a1 = wrapCell(i, s), a2 = wrapCell(i + 1, s), a3 = wrapCell(i + 2, s);
+  int x0 = a0.x, x1 = a1.x, x2 = a2.x, x3 = a3.x;
+  int y0 = a0.y, y1 = a1.y, y2 = a2.y, y3 = a3.y;
 
   vec4 t00 = texelFetch(uState, ivec2(x0, y0), 0), t10 = texelFetch(uState, ivec2(x1, y0), 0);
   vec4 t20 = texelFetch(uState, ivec2(x2, y0), 0), t30 = texelFetch(uState, ivec2(x3, y0), 0);
@@ -728,7 +728,6 @@ export function createScene() {
 
   function buildSim() {
     const hasF32 = !!gl.getExtension('EXT_color_buffer_float');
-    const hasF16 = !!gl.getExtension('EXT_color_buffer_half_float');
     if (!hasF32) throw new Error('54 flow lenia: EXT_color_buffer_float required for mass-conserving RGBA32F state');
 
     const gw = M.GRID_W, gh = M.GRID_H;
@@ -750,9 +749,7 @@ export function createScene() {
 
     const auxCandidates = [
       { rgba: gl.RGBA16F, rg: gl.RG16F, type: gl.HALF_FLOAT, linear: true },
-      { rgba: gl.RGBA32F, rg: gl.RG32F, type: gl.FLOAT, linear: !!gl.getExtension('OES_texture_float_linear') },
     ];
-    if (!hasF16 && !hasF32) auxCandidates.length = 0;
 
     let growT = null, flowMrt = null;
     for (const c of auxCandidates) {
