@@ -136,8 +136,7 @@ export function resolveMap({ search, mod, adapter = {}, slot = null, report = ()
       const x = n && list.find(y => y.name === n);
       if (!x || BUTTONS.includes(control)) continue;
       x.control = control;
-      if (KNOBS.includes(control)) Object.assign(x, knobAt(control, slot));
-      else x.fader = FADERS.indexOf(control) + 2 + off;
+      if (KNOBS.includes(control)) Object.assign(x, knobAt(control, slot)); else x.fader = FADERS.indexOf(control) + 2 + off;
       if (virt.has(n)) x.virt = virt.get(n);
     }
   } else for (const x of list) if (x.knob) x.control = 'knob' + (x.knob - off >= 1 ? x.knob - off : x.knob);
