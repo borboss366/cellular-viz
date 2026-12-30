@@ -227,7 +227,7 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
   let list = { state: 'none', items: [], skipped: 0, error: null, url: null }, pics = null, seed = 1, lastKick = -1e9, kicks = 0, readyAt = null;
   const guard = compileGuard();
   const qa = { view: null, metrics: {}, triggerLog: [], triggerEnv: [0, 0] };
-  const tally = { stops: 0, lastStop: null, cuts: 0, fixes: 0, releases: 0, holds: 0, centreMaxH: 0, playingMax: 0, photoSteps: 0, videoSteps: 0, lastCut: null, lastFix: null, lastRelease: null, firstHeld: null };
+  const tally = { stops: 0, lastStop: null, cuts: 0, fixes: 0, releases: 0, holds: 0, centreMaxH: 0, playingMax: 0, photoSteps: 0, videoSteps: 0, lastCut: null, lastFix: null, lastRelease: null, firstHeld: null, firstScale: null };
   const doc = () => docIn || globalThis.document;
 
   // ------------------------------------------------------------ building the factory
@@ -601,7 +601,7 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
       B.flyCard.material.color.set(HEX.card).multiplyScalar(printLight * opacity * fadeIn);
       B.flyPic.visible = !!m; if (m) { B.flyPic.material = m; m.color.setScalar(printLight * opacity * fadeIn); }
       B.flyPic.scale.set(at.w, at.h, 1);
-      if (fl.stage === 'hold') { centreH = at.h + 2 * bd; tally.centreMaxH = Math.max(tally.centreMaxH, centreH); if (tally.firstHeld === null) tally.firstHeld = it.id; }
+      if (fl.stage === 'hold') { centreH = at.h + 2 * bd; tally.centreMaxH = Math.max(tally.centreMaxH, centreH); if (tally.firstHeld === null) { tally.firstHeld = it.id; tally.firstScale = printLight; } }
       // the line under it, while it holds
       const tf = fl.stage === 'hold' ? M.smooth(0, 0.06, fl.t) * (1 - M.smooth(0.94, 1, fl.t)) : 0;
       if (e && it.text) {
@@ -641,7 +641,7 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
       w, g: BT.g, frames, compiled: ready, list: list.state, listError: list.error, items: items.length, skipped: list.skipped,
       ready: ready && list.state !== 'loading' && loadedNeeded, loads: pics.loads, fails: pics.fails,
       job: F.sec.k, sb: F.sec.sb, stage: fl ? fl.stage : 'trip', centre: fl && fl.item ? fl.item.id : null, centreKind: fl && fl.item ? fl.item.kind : null,
-      centreH, centreMaxH: tally.centreMaxH, firstHeld: tally.firstHeld, firstScale: (fh => (fh && fh.state === 'ready' ? fh.scale : null))(tally.firstHeld !== null && pics ? pics.get(tally.firstHeld) : null), playing, playingMax: tally.playingMax, videoT, centreLive, centreScale,
+      centreH, centreMaxH: tally.centreMaxH, firstHeld: tally.firstHeld, firstScale: tally.firstScale, playing, playingMax: tally.playingMax, videoT, centreLive, centreScale,
       photoPos: F.photo.pos, videoPos: F.video.pos, photoSteps: tally.photoSteps, videoSteps: tally.videoSteps,
       cuts: tally.cuts, fixes: tally.fixes, releases: tally.releases, holds: tally.holds, look: F.look, slam: F.press.slam, lamps: { ...F.press.lamps },
       wall: F.wall.length, load, neon, intensity: light, kicks, dust, stop, stops: tally.stops,

@@ -222,13 +222,13 @@ test('56 maths: no state (the same beat gives the same factory); fillers never t
 // a document good enough for the scene: 2D canvases (the line, the signs, a clip's first frame), pictures that load at
 // once, videos that load at once and count their plays
 const BRIGHT_BYTE = 247, lin = b => ((b / 255 + 0.055) / 1.055) ** 2.4;
-function fakeDoc({ failPictures = false } = {}) {
+function fakeDoc({ failPictures = false, failRead = false } = {}) {
   const videos = [];
   // a picture read back: the bright card (bright.jpg) almost white (sRGB 247), any other picture mid grey (120)
   let drawn = null;
   const ctx = { font: '', textAlign: '', textBaseline: '', fillStyle: '', measureText: s => ({ width: 30 * String(s).length }), fillText() {}, fillRect() {},
     drawImage(src) { drawn = src; },
-    getImageData(x, y, w, h) { return { data: new Uint8ClampedArray(w * h * 4).fill(drawn && /bright\.jpg$/.test(drawn.src || '') ? BRIGHT_BYTE : 120) }; } };
+    getImageData(x, y, w, h) { if (failRead) throw new Error('the canvas is tainted'); return { data: new Uint8ClampedArray(w * h * 4).fill(drawn && /bright\.jpg$/.test(drawn.src || '') ? BRIGHT_BYTE : 120) }; } };
   const createElement = tag => {
     if (tag === 'canvas') return { width: 300, height: 150, getContext: () => ctx };
     if (tag === 'img') {
@@ -319,6 +319,17 @@ test('56 scene: the bright card held at its capped light, every other picture at
   assert.ok('bright' in seen, 'the list has the bright card');
   assert.ok(Math.abs(seen.bright - M.PRINT_WIN / lin(BRIGHT_BYTE)) < 1e-6 && seen.bright < M.PRINT_LIGHT, `bright: ${seen.bright}`);
   for (const [id, v] of Object.entries(seen)) if (id !== 'bright') assert.equal(v, M.PRINT_LIGHT, `${id}: as before`);
+  // the gated firstScale: the first held item's light, kept once (the picture cache may drop it later)
+  assert.equal(sc.qa.metrics.firstScale, seen[sc.qa.metrics.firstHeld], 'firstScale is the first held item\'s light');
+  sc.dispose();
+});
+
+test('56 scene: a picture whose pixels cannot be read counts as white, so the cap holds for it (#724 short review)', async () => {
+  const { sc } = await start({ failRead: true });
+  run(sc, 0, 1); for (let i = 0; i < 5; i++) { await tick(); run(sc, 0, 0.25); }
+  run(sc, 52, 4, 0.25); await tick(); run(sc, 53, 1, 0.25);
+  const m = sc.qa.metrics; assert.equal(m.stage, 'hold');
+  assert.ok(Math.abs(m.centreScale - M.PRINT_WIN) < 1e-9, `unread picture held at ${m.centreScale}, the cap for white`);
   sc.dispose();
 });
 
