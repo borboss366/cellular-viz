@@ -495,7 +495,7 @@ test('round 1 (#723 item 7): kick repulsion wave starts physically in the rosett
   assert.ok(outerAt54 < peakOuter * 0.25, `outer crown steps back after wave passes: peak=${peakOuter} -> f54=${outerAt54}`);
 });
 
-test('round 2 (#723 items 3 & 6): GPU-path 4<->5 satellite layout change runs zero CPU warm loop, and 60 Hz jitter never fires catch-up ticks', () => {
+test('round 2 (#723 items 3 & 6): GPU-path 4<->5 satellite layout change runs zero CPU warm loop, and the sim keeps wall-clock speed at any display rate', () => {
   const f = fakeGL({ floatExt: true }), sc = mod.createScene();
   sc.init(f.gl, { width: 192, height: 108, seed: 1 });
   sc.frame({ t: 0.0, beats: 0.0, controls: { rosettes: 0.5 } });
@@ -507,16 +507,19 @@ test('round 2 (#723 items 3 & 6): GPU-path 4<->5 satellite layout change runs ze
   assert.equal(sc.qa.view.rosettes, 6);
   assert.ok(elapsedMs < 8, `GPU-path 4->5 crossing took ${elapsedMs.toFixed(2)} ms in JS (< 8 ms)`);
 
-  // Item 6: 120 frames with +0.6 ms 60 Hz vblank jitter (17.27 ms/frame) run strictly <= 1 tick (P.steps substeps) per frame
+  // Review 3: the sim keeps wall-clock speed at 60, 57.9, 50 and 40 Hz (ticks of P.steps substeps, at most 3 a frame)
   const subPerTick = M.FIGURES['small-ring'].steps;
-  let prevSteps = sc.qa.metrics.simSteps;
   let nowT = 0.017;
-  for (let i = 1; i <= 120; i++) {
-    nowT += 0.01727;
-    sc.frame({ t: nowT, beats: i * 0.034, controls: { rosettes: 0.5 } });
-    const dSteps = sc.qa.metrics.simSteps - prevSteps;
-    assert.ok(dSteps <= subPerTick, `frame ${i} with 60 Hz jitter ran ${dSteps} sim steps (never 2x or 3x catch-up steps)`);
-    prevSteps = sc.qa.metrics.simSteps;
+  for (const dt of [1 / 60, 0.01727, 0.02, 0.025]) {
+    const before = sc.qa.metrics.simSteps;
+    for (let i = 1; i <= 120; i++) {
+      nowT += dt;
+      const s0 = sc.qa.metrics.simSteps;
+      sc.frame({ t: nowT, beats: nowT * 2, controls: { rosettes: 0.5 } });
+      assert.ok(sc.qa.metrics.simSteps - s0 <= 3 * subPerTick, `dt ${dt}: frame ${i} ran more than 3 ticks`);
+    }
+    const ticks = (sc.qa.metrics.simSteps - before) / subPerTick, want = (120 * dt) / M.STEP_DT;
+    assert.ok(Math.abs(ticks - want) <= 1.5, `dt ${dt}: ${ticks} ticks over 120 frames, wall clock wants ${want.toFixed(1)}`);
   }
   sc.dispose();
 });

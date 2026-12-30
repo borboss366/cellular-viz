@@ -526,7 +526,7 @@ void main() {
   o = vec4(col * alpha, alpha);
 }`;
 
-// 4-level 5-tap Dual-Kawase soft-knee bloom downsample & 4-tap bilinear tent upsample.
+// 3-level 5-tap Dual-Kawase soft-knee bloom downsample & 4-tap bilinear tent upsample.
 const DOWN_FS = GLSL_COMMON + `
 in vec2 vUv;
 uniform sampler2D uT;
@@ -905,7 +905,8 @@ export function createScene() {
 
   // Live rosettes-knob adjustment: never reseeds the central rosette, and within each anchor layout (1..4 or 5..6)
   // keeps existing satellites untouched. On the GPU path, newly added satellite slots warm directly in SIM_FS via
-  // viewport-restricted draws (< 0.3 ms GPU, < 0.1 ms CPU) rather than running an O(N^2) warm-up loop in JS.
+  // viewport-restricted draws (< 0.1 ms CPU), not a warm-up loop in JS. The GPU still spends about 43-49 ms on the
+  // crossing frame at 1080p (#723 review 3: about 3 dropped frames, as before in JS); spreading it is a leftover.
   function adjustSatellites(newSats, P) {
     const oldSats = st.satCount;
     st.satCount = newSats;
@@ -1239,17 +1240,16 @@ export function createScene() {
     const aspect = fw / Math.max(1, fh);
     const stageHalf = M.stageHalfHeight(satCount, effP.muK, zoom, ob.repScale);
 
-    // Cap simulation catch-up to 1 tick per 60 Hz frame (2 ticks only on <=30 Hz frames, rawDt >= 26 ms) so 60 Hz
-    // vblank jitter never triggers a 2x/3x (10-15 pass) GPU tail spike; advance 1 pipelined pivot pass per stepped frame.
-    st.acc = Math.min(st.acc + rawDt, M.STEP_DT * 2.2);
-    const maxTicks = rawDt >= 0.026 ? 2 : 1;
+    // Wall-clock speed: as many 60 Hz ticks as the frame's time holds, at most 3 (a longer gap is dropped), so the sim
+    // keeps its speed on a 50 Hz or 40 Hz display too (#723 review 3: the 6.78 ms tail was not catch-up frames).
+    st.acc += rawDt;
     let stepsRun = 0;
-    while (st.acc >= M.STEP_DT * 0.98 && stepsRun < maxTicks) {
+    while (st.acc >= M.STEP_DT * 0.999 && stepsRun < 3) {
       stepSim(effP, activeN, satCount, pace, zoom, ob.repScale, stageHalf, aspect, sig.kick, kickRadius, effP.steps);
-      st.acc = Math.max(0, st.acc - M.STEP_DT);
+      st.acc -= M.STEP_DT;
       stepsRun++;
     }
-    if (maxTicks === 1 && st.acc > M.STEP_DT * 0.5) st.acc = M.STEP_DT * 0.5;
+    if (stepsRun === 3) st.acc = 0;
     if (floatSim && stepsRun > 0) stepGpuPivotPipeline(activeN, effP.muK);
 
     const ptsRef = floatSim ? sim.pts.a : sim.ptsTex;
