@@ -23,7 +23,7 @@ function recorder() {
     ev.push({ ...e, frame });
     const o = open.get(e.id);
     // 52's guard (GESTURE.GUARD): an open stroke silent for 0.7 s is dropped by the scene, so it must never be (review 3)
-    if (o && (frame - o.last) / FPS >= GESTURE.GUARD) faults.push(`silent ${((frame - o.last) / FPS).toFixed(2)} s before its ${e.phase} ${e.id}`);
+    if (o && !flagged.has(e.id) && (frame - o.last) / FPS >= GESTURE.GUARD) faults.push(`silent ${((frame - o.last) / FPS).toFixed(2)} s before its ${e.phase} ${e.id}`);
     if (o) o.last = frame;
     if (e.phase === 'start') { if (o || done.has(e.id)) faults.push(`start again ${e.id}`); open.set(e.id, { t0: frame, x0: e.x, far: 0, last: frame }); return true; }
     if (!o) { faults.push(`${e.phase} with no start ${e.id}`); return false; }
@@ -33,7 +33,10 @@ function recorder() {
     if ((frame - o.t0) / FPS * 1000 < GESTURE.CLICK_MS && o.far < GESTURE.CLICK_FAR) faults.push(`a click from a body ${e.id}`);
     return true;
   };
-  return { ev, open, done, faults, event, setFrame(f) { frame = f; }, count: p => ev.filter(e => e.phase === p).length };
+  // an open stroke silent for the guard with no later event is caught at the frame too, once per stroke
+  const flagged = new Set();
+  const setFrame = f => { frame = f; for (const [id, o] of open) if (!flagged.has(id) && (frame - o.last) / FPS >= GESTURE.GUARD) { flagged.add(id); faults.push(`silent ${((frame - o.last) / FPS).toFixed(2)} s, still open ${id}`); } };
+  return { ev, open, done, faults, event, setFrame, count: p => ev.filter(e => e.phase === p).length };
 }
 // runs the adapter at 60 frames a second over a source of messages (t -> message or null), for `seconds`
 function run(source, seconds, opts = {}) {
@@ -262,25 +265,25 @@ test('bodies adapter into 52\'s gesture: standing noise makes no wind; a crossin
 test('bodies adapter (review 3): a short gap, then standing, ends the stroke 0.5 s after its last event, inside 52\'s 0.7 s guard', () => {
   // walk at 2 m/s, then no reading for 0.3 s (1.1 and 1.2 missing; under LOST), then stand still: the stroke ends 0.5 s after its last move
   const xOf = T => -0.5 + mps(2) * Math.min(T, 1);
-  const { rec, ad } = run(tenHz(T => (T > 1 && T < 1.25 ? undefined : xOf(T))), 4);
+  const { rec, ad } = run(tenHz(T => (T > 1 && T < 1.25 ? null : xOf(T))), 4);
   const lastMove = rec.ev.filter(e => e.phase === 'move').at(-1), end = rec.ev.find(e => e.phase === 'end' && e.id === lastMove.id);
   assert.ok(end, 'the stroke ended');
   const gap = (end.frame - lastMove.frame) / FPS;
   assert.ok(gap <= SENSOR.HOLD + 2 / FPS && gap < GESTURE.GUARD, `end ${gap.toFixed(2)} s after the last move`);
-  assert.equal(ad.view.still, 1); assert.deepEqual(rec.faults, []);
+  assert.equal(ad.view.still, 1); assert.equal(ad.view.bad, 0); assert.deepEqual(rec.faults, []);
 });
 
 test('bodies adapter (review 3): fallen behind past 0.5 m while slowing under 0.7 m/s ends the stroke and starts none until it moves again', () => {
-  // ease in at 1.05 m/s long enough to fall behind, then slow to 0.3 m/s: the lag ends the stroke, no new one starts
-  const xOf = T => -0.95 + mps(1.05) * Math.min(T, 4) + mps(0.3) * Math.max(0, T - 4);
+  // ease in at 1.05 m/s long enough to fall behind, then slow to 0.3 m/s from 3.9 s: the lag fires on a slow reading
+  const xOf = T => -0.95 + mps(1.05) * Math.min(T, 3.9) + mps(0.3) * Math.max(0, T - 3.9);
   const rec = recorder(), ad = createBodiesAdapter({ event: rec.event });
   let lagAt = null;
   for (let f = 0; f < 8 * FPS; f++) {
     const t = f / FPS; rec.setFrame(f);
-    if (Math.abs(t * 10 - Math.round(t * 10)) < 1e-6) { const lag0 = ad.view.lag; ad.message(msg(t, [body(1, xOf(t))]), t); if (t > 4 && ad.view.lag > lag0 && lagAt === null) lagAt = f; }
+    if (f % (FPS / 10) === 0) { const lag0 = ad.view.lag; ad.message(msg(t, [body(1, xOf(t))]), t); if (t > 3.9 && ad.view.lag > lag0 && lagAt === null) lagAt = f; }
     ad.frame(t);
   }
-  if (lagAt !== null) assert.equal(rec.ev.filter(e => e.phase === 'start' && e.frame > lagAt).length, 0, 'no stroke started under 0.7 m/s after the lag');
-  assert.ok(rec.ev.filter(e => e.phase === 'start' && e.frame > 4.3 * FPS).length === 0, 'slow walking starts no stroke');
+  assert.ok(lagAt !== null, 'the lag fired on a reading under 0.7 m/s');
+  assert.equal(rec.ev.filter(e => e.phase === 'start' && e.frame >= lagAt).length, 0, 'no stroke started under 0.7 m/s from the lag on');
   assert.deepEqual(rec.faults, []);
 });
