@@ -74,7 +74,7 @@ export function suggested(controls) {
 export function layoutOf(controls, lines, report) {
   const layout = suggested(controls), placed = new Map(), kind = new Map(controls.map(c => [c.name, c.kind]));
   for (const [control, name] of lines) {
-    if (!(control in layout)) { report(`map: ${control} is not a control of the slot (knob1-knob12, fader2-fader4, button1-button4; fader1 is the level; the pad comes in stage 4)`); continue; }
+    if (!(control in layout)) { if (control !== 'pad') report(`map: ${control} is not a control of the slot (knob1-knob12, fader2-fader4, button1-button4, pad; fader1 is the level)`); continue; }   // the pad: host/gestures.js createPad
     if (name !== null && !kind.has(name)) { report(`map: ${control} -> "${name}": the scene declares no such control; ignored`); continue; }
     if (name !== null && !takes(control, kind.get(name))) { report(`map: ${control} -> "${name}" is a ${kind.get(name)}; ${BUTTONS.includes(control) ? 'a button takes an action, a switch or a choice' : KNOBS.includes(control) ? 'a knob takes a range or a choice' : 'a fader takes a range'}`); continue; }
     if (placed.has(control)) { report(`map: ${control} twice; the first line holds`); continue; }
@@ -168,7 +168,7 @@ function valueOf(x, c, clock) {
 export function createPublisher({ win, resolved, name, slot, buttons = () => [], values = null }) {
   let seq = 0, last = -Infinity, c0 = null, k0 = null;
   const on = resolved.list.filter(x => x.knob || x.fader);
-  const value = (x, c, clock) => (values ? values.shown(x.name) : valueOf(x, c, clock));
+  const value = (x, c, clock) => (x.get ? x.get() : values ? values.shown(x.name) : valueOf(x, c, clock));   // x.get: the pad's knobs (host/gestures.js)
   const publish = (c, clock) => {
     c0 = c; k0 = clock;
     win.__controls = { v: 1, seq: seq++, slot, scene: name, problems: resolved.problems.slice(), buttons: buttons(),

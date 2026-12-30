@@ -272,7 +272,19 @@ paging over holding Shift: "Page down yes."
    exports `GESTURES` (data: `[{ name, label }]`) and has
    `gesture(name, ev)` gets the host's inbox, `host/gestures.js`. The
    inbox enforces the rules above, and the monitor's mouse goes to the
-   scene's first declared gesture. The pad is not built yet (#653).
+   scene's first declared gesture.
+   The pad (#653, 30 Dec; the user tries it at the rig): a map line
+   `"pad": "<gesture>"` puts two knobs (x, y) and a button on that
+   gesture, by `createPad` in `host/gestures.js`. The press is a start
+   at the knobs' point (the mouse's coordinates, clipped; it starts in
+   the middle; x turned right goes right, y turned right goes up), a
+   turn while held is a move, the release an end; a switch away or a
+   reload while held ends it. It takes the last two knobs and the last
+   button the scene's layout leaves free (knob11, knob12 and button4
+   for every gesture scene but Flow Lab, whose four buttons are full:
+   its button4, recipe, goes to no control while a pad line is in its
+   map). A name the scene does not declare as a gesture is reported and
+   ignored. No pad line, nothing changes (`qa/runner/test/pad.test.mjs`).
 
 ## Checks
 
