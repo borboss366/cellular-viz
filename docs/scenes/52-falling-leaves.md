@@ -792,7 +792,7 @@ on purpose: the real bridge may later know the room and pass its own (a choice m
 - A gap of over 0.35 s with no reading ends the stroke: on the frame clock, or in the readings' own times (a sensor
   gap whose messages then arrive close together).
 - In the easing band the stroke's point moves less than the body and falls behind; more than 0.5 m behind (or held
-  at an edge), the stroke ends and a new one starts where the body is (review round 1).
+  at an edge), the stroke ends and, if the body is still moving, a new one starts where it is (review rounds 1-2).
 - A body under 0.7 m/s for 0.5 s ends its stroke, and the next movement starts a new one where the body is, so a stroke
   never trails behind its body (a choice of this PR: the page does not say).
 - An end for every start; one move per frame and id (the readings are held and given at the frame, the latest only).

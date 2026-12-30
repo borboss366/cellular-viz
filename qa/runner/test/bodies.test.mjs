@@ -174,15 +174,16 @@ test('fake walkers: the bodies brief\'s five scenes, every body valid; a crowd o
   }
   assert.throws(() => fakeWalkers({ walks: 'many' }), /one of/);
   // two: where they pass they are one body (both truly in the picture, one reading); after it walker 1 has a new k
-  const two = fakeWalkers({ walks: 'two', seed: 1 }); let merges = 0, newK = 0, before = null;
+  const two = fakeWalkers({ walks: 'two', seed: 1 }); let merges = 0, newK = 0, seenBefore = new Set();
   for (let s = 0; s < 1200; s++) {
     const m = two.read(s / 10), truth = two.truth(s / 10).filter(p => Math.abs(p.x) <= 1);
     if (truth.length === 2 && Math.abs(truth[0].x - truth[1].x) < FAULTS.MERGE_X && m.bodies.length === 1) merges++;
-    const k1 = m.bodies.map(b => b.k).filter(k => k % 1000 % 100 === 1 || k % 1000 % 100 === 0);
-    if (before !== null && m.bodies.some(b => b.k >= 1000)) newK++;
-    before = k1;
+    for (const b of m.bodies) {
+      if (b.k >= 1000) { assert.ok(merges > 0, `a split k ${b.k} before any merge`); if (!seenBefore.has(b.k)) newK++; }
+      else if (merges === 0) seenBefore.add(b.k);
+    }
   }
-  assert.ok(merges >= 3, `merged readings: ${merges}`); assert.ok(newK > 0, 'a new k after a split');
+  assert.ok(merges >= 3, `merged readings: ${merges}`); assert.ok(newK > 0, 'a k never seen before the merges, after a split');
   // the crowd mills inside the picture and the room, and its people merge now and then too
   const crowd = fakeWalkers({ walks: 'crowd', seed: 2 }); let splitK = 0;
   for (let s = 0; s < 3000; s++) for (const b of crowd.read(s / 10).bodies) if (b.k >= 1000) splitK++;

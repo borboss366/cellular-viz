@@ -411,6 +411,12 @@ test('host, bodies (52\'s page, PR 3): ?walkers=1, 2 or a scene\'s name sends fa
     a.host.dispose();
     assert.equal(ends(a.log.gestures).size, 0);
   }
+  // a scene by its name: the crowd (eight milling) and the empty room
+  const c = make('?walkers=crowd'); for (let i = 0; i < 20 * 60; i++) c.win.tick();
+  assert.equal(c.host.qa.bodies.walkers, 'crowd'); assert.ok(c.log.gestures.some(([, e]) => e.phase === 'start'), 'the crowd makes strokes');
+  c.win.fire('pagehide'); assert.equal(ends(c.log.gestures).size, 0); c.host.dispose();
+  const e = make('?walkers=empty'); for (let i = 0; i < 300; i++) e.win.tick();
+  assert.equal(e.host.qa.bodies.walkers, 'empty'); assert.ok(e.host.qa.bodies.messages >= 49); assert.equal(e.log.gestures.length, 0, 'nobody, no stroke'); e.host.dispose();
   // disposed while held: the ends come before the scene is freed
   const b = make('?walkers=1'); let i = 0; while (!b.host.gestures.view.active && i++ < 1200) b.win.tick();
   assert.ok(b.host.gestures.view.active > 0); b.host.dispose();

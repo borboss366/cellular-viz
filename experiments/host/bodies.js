@@ -18,7 +18,8 @@
 //   - a gap of over SENSOR.LOST (0.35 s) with no reading ends the stroke: in arrival (the frame clock) or in the
 //     readings' own times (a sensor gap whose messages then arrive close together)
 //   - in the easing band the stroke's point moves less than the body, so it falls behind; past SENSOR.LAG (0.5 m)
-//     behind, the stroke ends and a new one starts where the body is (a lagging point never pushes far from the body)
+//     behind, the stroke ends and, if the body is still moving, a new one starts where it is (a lagging point never
+//     pushes far from the body; a body that has slowed under STILL starts its next stroke when it moves again)
 //   - a body that stays under STILL for SENSOR.HOLD (0.5 s) ends its stroke; the next move starts a new one where the
 //     body is, so a stroke's point never trails far behind its body
 //   - an end for every start: releaseAll() (the scene switched away, the host disposed) ends every stroke at once
@@ -27,7 +28,7 @@
 //     is started only by movement, and its end waits until the scene has had its start for SENSOR.MIN_AGE
 // The gesture's point: x = (body x + 1) / 2; y = `row` (default 0.6, the prototype's walkers at chest height: a body's
 // y is its distance from the wall, which the picture does not show); r = `r` (2, a person).
-//   createBodiesAdapter({ event, wide?, row?, r? }) -> { message(m, now), frame(now), releaseAll(now), view }
+//   createBodiesAdapter({ event, wide?, row?, r? }) -> { message(m, now), frame(now), releaseAll(), view }
 //     event(ev): the inbox's (host/gestures.js event); now: the host's frame time in s; view: what it did
 export const BODIES_MAX = 32;
 export const SENSOR = { STILL: 0.7, JUMP: 14, LOST: 0.35, HOLD: 0.5, MIN_AGE: 0.45, LAG: 0.5 };   // m/s, s, m
@@ -82,7 +83,7 @@ export function createBodiesAdapter({ event, wide = PICTURE_WIDE, row = ROW, r =
         if (k > 0) { tr.g.x = Math.max(0, Math.min(1, tr.g.x + k * dx)); tr.g.moved = true; tr.g.quiet = null; }
         else if (tr.g.quiet === null) tr.g.quiet = now;
         // fallen too far behind (the easing band, or held at an edge): a new stroke where the body is
-        if (Math.abs(x - tr.g.x) * wide > SENSOR.LAG) { view.lag++; close(tr); tr.g = { id: `body:${key}.${n++}`, x, t0: null, quiet: null, started: false, moved: false }; }
+        if (Math.abs(x - tr.g.x) * wide > SENSOR.LAG) { view.lag++; close(tr); if (k > 0) tr.g = { id: `body:${key}.${n++}`, x, t0: null, quiet: null, started: false, moved: false }; }
       }
       Object.assign(tr, { x, tm, seen: now });
     }
