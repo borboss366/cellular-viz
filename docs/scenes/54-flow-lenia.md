@@ -28,7 +28,7 @@ rewritten five lines below before shading and build.
    (clear jewel interiors, bright thin refracting rims, tight wet specular glints into a 5-level bloom chain, shoulder
    tone-map, sRGB and Hoskins dither), with out-of-focus deep creatures and shimmer-free Airy bokeh specks between
    colonies.
-4. **Motion.** Beat: a divergence-free ring of current shoves and 3-lobe-dents passing creatures without creating or
+4. **Motion.** Beat: an expanding ring of current shoves and 3-lobe-dents passing creatures without creating or
    destroying mass. Bar: the ambient current turns 90° and the kick ring's origin steps to a new quadrant. Sixteen bars:
    the rule drifts smoothly round `#21 -> #17 -> #9 -> #5 -> #11` while 4 regional gyres gather colonies over 4 bars
    and spin them out into filaments on the section downbeat.
@@ -37,10 +37,10 @@ rewritten five lines below before shading and build.
    creatures divide and swim on their own.
 
 Raw WebGL2, since it is a field (the skill's section 1a): three passes per simulation step on a `480x270` 16:9 torus
-(`RGBA32F` persistent state and `48x27` mass-summary target; `RGBA16F` transient growth and 2-attachment MRT flow
-targets; continuous-radius `25x25` `R32F` ring kernel), followed by a linear-HDR dark-field glass pass at default
-`renderScale` 0.75 (`1440x810` at `1080p`), a 5-level soft-knee downsample / 9-tap tent upsample bloom chain, and a
-final tone-map, sRGB and Hoskins dither pass.
+(`RGBA32F` persistent state, background warm-up stage and `48x27` mass-summary target; `RGBA16F` transient growth and
+2-attachment `RGBA16F` + `RG16F` MRT flow targets; continuous-radius `25x25` `R32F` ring kernel), followed by a
+linear-HDR dark-field glass pass at default `renderScale` 0.75 (`1440x810` at `1080p`), a 5-level soft-knee downsample /
+9-tap tent upsample bloom chain, and a final tone-map, sRGB and Hoskins dither pass.
 
 ## Where the port differs from `05-flow-lenia.html` (and what was kept or left out)
 
@@ -50,8 +50,9 @@ final tone-map, sRGB and Hoskins dither pass.
 - **Three coupled species and 2 s biological pre-warm.** `05`'s default `calm` preset (`mu 0.15, sigma 0.015, R 13`)
   seeds one scalar species in a `64x64` centre square that begins as raw noise. `54` runs three mass-conserving species
   in R, G and B (`#7fd4ff`, `#8a5cff`, `#2fd6a0`) with shared crowding pressure `alpha = clamp(A_tot^2, 0, 1)` so
-  colonies press and wrap around one another without averaging to grey, pre-warmed 120 steps (2.0 s) on `init` and
-  `reseed` so slot cuts open on formed medusae, worms and dividing cells on frame 1.
+  colonies press and wrap around one another without averaging to grey, pre-warmed 120 steps (2.0 s) across progressive
+  3-step frames on `init` (output black until ready at ~0.67 s) and in a 1-step/frame background staging buffer on
+  `reseed` / `nextSetting` so neither initial load nor button presses stall the shared GPU.
 - **Dark-field glass optics vs `05`'s 5-stop sRGB ramp.** `05` maps scalar mass directly through a 5-stop colour ramp.
   `54` reconstructs smooth membranes with clamped Catmull-Rom cubic interpolation, derives a 3D surface normal from
   thickness slope, lights it from a grazing side condenser in linear light, confines `#ff8a3c` ember to wide dense
@@ -78,9 +79,10 @@ final tone-map, sRGB and Hoskins dither pass.
   side condenser light precesses `+/- 0.38 rad` over 4 bars.
 - **Sixteen-bar regional drop gyres** (`sectionGyres`): over bars 12–16 of each 16-bar section, four quadrant gyres
   gather nearby plankton inward; on the section downbeat (bars 0–2), reverse-pitch 4-lobe shear eddies spin the
-  gathered colonies back out into ribbons and droplets.
-- **No beat**: as `beatWeight` fades below confidence 0.4, clock kicks hand off to `energy.kick` onsets (`1 - w`) and
-  ambient current scales gently with `energy.level`.
+  gathered colonies back out into ribbons and droplets. Scheduled gyres scale by `beatGain * beatWeight`.
+- **No beat**: as `beatWeight` fades below confidence 0.4, scheduled section gyres fade to zero, clock kicks hand off to
+  `energy.kick` onsets (`1 - w`), ambient current scales gently with `energy.level`, and in silence colonies drift and
+  divide by themselves.
 
 ## Knobs and buttons
 
@@ -89,19 +91,20 @@ Every range has `0.5` as the look as built.
 | range | 0 | 1 |
 |---|---|---|
 | beat | gain 0: no kick current rings and no scheduled section gyres | gain 3 (effective 2.2): strong local current rings denting passing colonies and full section gyres |
-| species | 1 solo species in ice blue `#7fd4ff`, 0 cross-coupling, faint ember (`0.35`) | all 3 species (`#7fd4ff`, `#8a5cff`, `#2fd6a0`) with `+0.20` symbiotic cross-coupling and rich `#ff8a3c` nuclei (`1.75`) |
-| drift | 0 cycles/bar: locked indefinitely on the chosen setting | 1 setting every 3 bars: brisk morphological metamorphosis round `#21 -> #17 -> #9 -> #5 -> #11` |
+| species | 1 solo species simulated in channel 0 (`#7fd4ff`, `mu_0`, `sigma_0`, 0 cross-coupling, channels 1 & 2 folded into 0 with mass conserved), faint ember (`0.35`) | all 3 species (`#7fd4ff`, `#8a5cff`, `#2fd6a0`) with `+0.20` symbiotic cross-coupling and rich `#ff8a3c` nuclei (`1.75`) |
+| drift | 0 cycles/bar: holds the current rule position without snapping back | 1 setting every 3 bars: brisk morphological metamorphosis round `#21 -> #17 -> #9 -> #5 -> #11` |
 | current | `0.45x` simulation `dt` and 0 ambient drift current (still water) | `1.55x` simulation `dt` and strong (`1.05`) bar-turning ocean current |
 | glass | soft satin membranes (`0.38x` rim scatter and wet glint) | crisp high-refraction dark-field rims and bright wet specular glints (`1.75x`) |
 | deep | pure `#000000` water outside colonies (no deep-water bokeh or specks) | rich multi-plane microscope column (`2.1x` soft out-of-focus deep plankton and Airy specks, capped below haze) |
 | intensity | exposure `0.6`: darker jewel tones, true blacks preserved | exposure `1.4`: brighter glass rims held below clip by the hue-preserving shoulder |
 
 Buttons: **current ring** (`Z`, fires a local current ring at a fresh spot), **next setting** (`X`, steps through
-`#21 -> #17 -> #9 -> #5 -> #11` and pre-warms a fresh slide), **regional gyres** (`C`, triggers a 4.5 s 4-gyre gather
-and filament release), **reseed slide** (`V`, reseeds and pre-warms the current setting with a deterministic salt).
+`#21 -> #17 -> #9 -> #5 -> #11` and warms the new slide in the background while keeping the live slide swimming),
+**regional gyres** (`C`, triggers a 4.5 s 4-gyre gather and filament release), **reseed slide** (`V`, warms a fresh
+deterministic salt of the current setting in the background and swaps it in when ready).
 
-Gesture: **stir** (pointer drag pushes divergence-free finger velocity into `FLOW_FS`; a tap launches a current ring at
-the tap point).
+Gesture: **stir** (pointer drag pushes local finger velocity into `FLOW_FS`, with mass conserved by reintegration
+tracking; a tap launches a current ring at the tap point).
 
 Options: `seed` (default `1`), `renderScale` (default `0.75`), `setting` (default `'ecosystem'`), `warmSteps` (default
 `120`).
@@ -112,7 +115,7 @@ Options: `seed` (default `1`), `renderScale` (default `0.75`), `setting` (defaul
   `mac/lenia-flow-clips`) before writing shading; the user picked `#5, #9, #11, #17, #21` and 4 regional gyres.
 - `loop` (Round 1 -> Round 2) — Round 1's strip showed sharp 5-tap background ghost copies in `deepColumn`, `1.5 px`
   specks prone to shimmer at fractional render scale, and omnidirectional rim scatter washing green and violet rims
-  toward white. Replaced background taps with an 8-tap wide disc filter over `uGrowth.a` (`U_tot`, already `25x25`
+  toward white. Replaced background taps with a 7-tap wide hex-disc filter over `uGrowth.a` (`U_tot`, already `25x25`
   ring-convolved) so deep creatures read as soft microscope bokeh, widened specks to `>= 3 px` Airy discs, made side
   condenser rim lighting directional (`side1 * sqrt(side1)`), and tightened the wet glint exponent to `78`.
 - `loop` (Round 2 -> Round 3) — Round 2's strip showed `#ff8a3c` ember bleeding into narrow sea-green worm ridges where
@@ -121,15 +124,21 @@ Options: `seed` (default `1`), `renderScale` (default `0.75`), `setting` (defaul
   from `2.45` to `3.45` while verifying `beat-light` stayed at `0.002`.
 - `own` — Removed an unused `RGBA8` display-target fallback in `resize` so incomplete float framebuffers fail loudly
   and atomically preserve live targets.
+- `review` (PR #727 round 1) — Made `species = 0` truly simulate one species (`cross = 0`, `mu/sigma` collapsed to
+  species 0, channels 1 & 2 folded into channel 0 with mass-conserving live `1 <-> 2 <-> 3` remap), scaled scheduled
+  16-bar gyres by `beatWeight` so no-beat mode drifts without gyres, held `driftPos` when `drift` is turned to `0`,
+  spread the 120-step pre-warm across frames (3/frame on boot, 1/frame in a background stage on `V` / `X`) to eliminate
+  360 ms single-frame stalls, narrowed MRT attachment 1 to `RG16F`, and added explicit GPU mass-conservation gates.
 - **What is still imperfect.** Where two or three species press tightly against one another inside a shared colony,
   central-difference membrane slopes can produce thin double-ridged inner creases at triple junctions, and on the
   `480x270` simulation grid the finest cilia tips still quantize slightly into cell-sized beads when viewed close up at
   `1080p`.
 
-## Measures (29 Dec, on the Mac)
+## Measures (30 Dec, on the Mac)
 
-- Strip: `node tools/scene-strip.mjs 54-flow-lenia` (26 frames, 0 problems, brightest luma `223..244`), pushed to
-  `clips/54-flow-lenia/strip-r3-half.jpg` and `clips/54-flow-lenia/strip-r3-quarter.jpg` on `mac/lenia-flow-clips`.
+- Strip: `node tools/scene-strip.mjs 54-flow-lenia` (26 frames, 0 problems, brightest luma `224..242`), pushed to
+  `clips/54-flow-lenia/strip-round1-half.jpg` and `clips/54-flow-lenia/strip-round1-quarter.jpg` on
+  `mac/lenia-flow-clips`.
 - Side-by-side & solo 20 s clips (seed 1, 120 bpm stepped clock): `clips/54-flow-lenia/05-vs-54.mp4`,
   `clips/54-flow-lenia/05-vs-54.jpg` and `clips/54-flow-lenia/54-flow-lenia.mp4` on `mac/lenia-flow-clips`.
 - Frame time, `node tools/frame-time.mjs --seconds 20 --warmup 6 --size 1920x1080`:
@@ -139,10 +148,13 @@ Options: `seed` (default `1`), `renderScale` (default `0.75`), `setting` (defaul
     its own Chrome at `1920x1080`): `54-flow-lenia` p50 `16.70 ms`, p95 `16.80 ms`, p99 `16.80 ms`, `0` of `1200`
     frames over `17.5 ms` (`0.0 %`), `60.0 fps`; `16-hodge-kaleidoscope` p95 `16.70 ms`, `0` frames over `17.5 ms`,
     `60.0 fps`.
-- Beat light, `node tools/beat-light.mjs 54-flow-lenia`: one-bar largest gap `0.002` of white at beat `4.33` (limit
+  - Wall-clock `gl.finish()` probe (`1920x1080`): first frame `29.6 ms`, boot warm avg `9.70 ms`, normal frames
+    `7.94 ms`, frame after `reseed` (`V`) `16.4 ms` (stage avg `13.45 ms`), frame after `nextSetting` (`X`) `18.0 ms`
+    (stage avg `13.37 ms`).
+- Beat light, `node tools/beat-light.mjs 54-flow-lenia`: one-bar largest gap `0.001` of white at beat `4.37` (limit
   `0.030`), repeatable (`control 0.000`), display luma `Y'` one-bar gap `0.004`, folded 8-bar gap `0.001`, folded
-  swing gap `0.000`, kick step `+0.000`, kick + snare step `+0.000`, mean `L` on `0.089` / off `0.087`.
-- The box's light, flash and GPU rows: `qa/experiments/flow54.json` (to be renamed to `<PR>.json`), run pending.
+  swing gap `0.000`, kick step `+0.000`, kick + snare step `+0.000`, mean `L` on `0.089` / off `0.089`.
+- The box's light, flash and GPU rows: `qa/experiments/727.json`, run pending.
 
 ## His rulings
 

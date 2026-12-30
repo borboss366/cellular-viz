@@ -174,6 +174,15 @@ test('seeding is deterministic across all seed kinds and fills trail alpha = r +
     for (let i = 0; i < a.length; i += 4) {
       assert.ok(Math.abs(a[i + 3] - (a[i] + a[i + 1] + a[i + 2])) < 1e-5);
     }
+    const solo = M.buildSeedField(96, 54, kind, 7, 2, 1);
+    const soloTot = M.speciesTotals(solo, 4);
+    assert.equal(soloTot.sums[1], 0, `${kind} speciesCount=1 zeroes channel 1`);
+    assert.equal(soloTot.sums[2], 0, `${kind} speciesCount=1 zeroes channel 2`);
+    assert.ok(Math.abs(soloTot.total - tot.total) / tot.total < 1e-6, `${kind} speciesCount=1 preserves total mass`);
+    const duo = M.buildSeedField(96, 54, kind, 7, 2, 2);
+    const duoTot = M.speciesTotals(duo, 4);
+    assert.equal(duoTot.sums[2], 0, `${kind} speciesCount=2 zeroes channel 2`);
+    assert.ok(Math.abs(duoTot.total - tot.total) / tot.total < 1e-6, `${kind} speciesCount=2 preserves total mass`);
   }
 });
 
@@ -237,14 +246,21 @@ test('every range, rule drift, bar ring origin and 16-bar regional gyre choreogr
   assert.equal(M.beatEffective(1).eff, 1);
   assert.ok(Math.abs(M.beatEffective(3).eff - 2.2) < 1e-9);
 
-  // Rule loop holds for first 55% then interpolates smoothly around the 5 settings
-  const rHold = M.ruleAt(0, 0.40, 0);
+  // Solo species (species = 0) collapses mu & sigma to species 0 and zeroes cross-coupling
+  const rSolo = M.ruleAt(0, 0, 0);
+  assert.equal(rSolo.cross, 0, 'species=0 has 0 cross-coupling');
+  assert.deepEqual(rSolo.mu, [0.15, 0.15, 0.15], 'species=0 uses species 0 mu only');
+  assert.deepEqual(rSolo.sigma, [0.016, 0.016, 0.016], 'species=0 uses species 0 sigma only');
+
+  // Rule loop holds for first 55% then interpolates smoothly around the 5 settings at default species = 0.5
+  const rHold = M.ruleAt(0, 0.40, 0.5);
   assert.equal(rHold.blend, 0);
   assert.equal(rHold.activeKey, 'ecosystem');
-  const rMid = M.ruleAt(0, 0.80, 0.05);
+  assert.ok(Math.abs(rHold.cross - 0.12) < 1e-9);
+  const rMid = M.ruleAt(0, 0.80, 1.0);
   assert.ok(rMid.blend > 0 && rMid.blend < 1);
-  assert.ok(rMid.cross > 0.17);
-  const rWrap = M.ruleAt(4, 1.0, 0);
+  assert.ok(rMid.cross > 0.32);
+  const rWrap = M.ruleAt(4, 1.0, 0.5);
   assert.equal(rWrap.activeKey, 'ecosystem');
 
   // Consecutive bars step across all 4 quadrants of the 16:9 slide
@@ -275,11 +291,19 @@ test('WebGL2 lifecycle: init, pre-warm, kicks, no-beat, buttons, stir gesture, m
     t += 1 / 60;
     sc.frame({ t, beats: t * 2, energy: { level: 0.4, kick: 0 }, ...extra });
   };
+  // Progressive initial warm-up: warmSteps=8 takes 3 frames (3 + 3 + 2 steps), never > 3 steps in a single frame
   fr();
+  assert.equal(sc.qa.view.ready, false, 'frame 1: still warming, output black');
+  assert.equal(sc.qa.metrics.steps, 3);
+  fr();
+  assert.equal(sc.qa.view.ready, false, 'frame 2: still warming');
+  assert.equal(sc.qa.metrics.steps, 3);
+  fr();
+  assert.equal(sc.qa.view.ready, true, 'frame 3: initial warm finished, lit');
   assert.deepEqual(sc.qa.view.render, [120, 68], 'default renderScale 0.75');
   assert.deepEqual(sc.qa.view.grid, [480, 270], 'native 480x270 16:9 torus');
   assert.equal(sc.qa.view.floatTargets, true);
-  assert.ok(sc.qa.metrics.totalSteps >= 9, '8 warmSteps + 1 frame step');
+  assert.equal(sc.qa.metrics.totalSteps, 8, 'exact 8 warmSteps with no extra spike on frame 3');
 
   // Beat 0 counts kicks without launching rings
   for (let i = 0; i < 4; i++) fr({ kicks: [0], controls: { beatGain: 0 } });
@@ -294,6 +318,16 @@ test('WebGL2 lifecycle: init, pre-warm, kicks, no-beat, buttons, stir gesture, m
   assert.equal(sc.qa.metrics.jumps, 1);
   assert.equal(sc.qa.metrics.beat.rings, 0, 'clock jump clears stale rings');
 
+  // At bar 14 (beats = 56), scheduled section gyres run with beatWeight=1 and vanish in no-beat mode (beatWeight=0)
+  sc.reset();
+  for (let i = 0; i < 3; i++) { t += 1 / 60; sc.frame({ t, beats: 56 + i / 30 }); }
+  t += 1 / 60;
+  sc.frame({ t, beats: 56.2, beatWeight: 1, controls: { beatGain: 1 } });
+  assert.ok(sc.qa.metrics.gyreGather > 0.5, 'locked beat at bar 14 gathers regional gyres');
+  t += 1 / 60;
+  sc.frame({ t, beats: 56.25, beatWeight: 0, controls: { beatGain: 1 } });
+  assert.equal(sc.qa.metrics.gyreGather, 0, 'no-beat mode suppresses scheduled section gyres');
+
   // No-beat mode: audio-in low-band onsets launch rings via kicksFromEnergy
   let hi = false;
   for (let i = 0; i < 12; i++) {
@@ -303,20 +337,50 @@ test('WebGL2 lifecycle: init, pre-warm, kicks, no-beat, buttons, stir gesture, m
   }
   assert.ok(sc.qa.metrics.kicksFromEnergy >= 5, 'audio onsets trigger rings in no-beat mode');
 
-  // All 4 action buttons + unknown slot
+  // Turning drift to 0 after drifting to another setting holds the reached setting without snapping back
+  let driftBeat = 100;
+  for (let i = 0; i < 180; i++) {
+    t += 1 / 60;
+    driftBeat += 0.08;
+    sc.frame({ t, beats: driftBeat, controls: { drift: 1 } });
+  }
+  const driftedSetting = sc.qa.view.setting;
+  assert.notEqual(driftedSetting, 'ecosystem', 'drifted away from base setting');
+  t += 1 / 60;
+  sc.frame({ t, beats: driftBeat + 0.08, controls: { drift: 0 } });
+  assert.equal(sc.qa.view.setting, driftedSetting, 'drift=0 holds current drifted position without snapping');
+  sc.reset();
+  for (let i = 0; i < 3; i++) fr();
+
+  // Live species knob transitions 3 -> 1 -> 2 -> 3 remap channels without throwing or leaking
+  fr({ controls: { species: 0 } });
+  assert.equal(sc.qa.metrics.speciesCount, 1);
+  assert.equal(sc.qa.metrics.cross, 0);
+  fr({ controls: { species: 0.25 } });
+  assert.equal(sc.qa.metrics.speciesCount, 2);
+  fr({ controls: { species: 0.5 } });
+  assert.equal(sc.qa.metrics.speciesCount, 3);
+
+  // All 4 action buttons + background staging warm-up on nextSetting & reseed (no single-frame 120-step freeze)
   assert.equal(sc.trigger('ring'), true);
   fr();
   assert.ok(sc.qa.metrics.ringPushes >= 1);
   assert.equal(sc.trigger('nextSetting'), true);
   fr();
-  assert.equal(sc.qa.view.setting, 'shells', 'stepped from #21 ecosystem to #17 shells');
+  assert.equal(sc.qa.view.ready, true, 'live slide stays lit while nextSetting warms in background stage');
+  assert.equal(sc.qa.view.warming, true);
+  assert.equal(sc.qa.view.setting, 'ecosystem', 'still showing old slide on frame 1 of background warm');
+  for (let i = 0; i < 7; i++) fr();
+  assert.equal(sc.qa.view.warming, false, '8 frames * 1 stage step = 8 warmSteps done');
+  assert.equal(sc.qa.view.setting, 'shells', 'swapped cleanly to #17 shells once warmed');
   assert.equal(sc.trigger('gyre'), true);
   fr();
   assert.ok(sc.qa.metrics.gyreGather > 0 || sc.qa.metrics.gyreBurst > 0);
   const reseedsBefore = sc.qa.metrics.reseeds;
   assert.equal(sc.trigger('reseed'), true);
-  fr();
+  for (let i = 0; i < 8; i++) fr();
   assert.equal(sc.qa.metrics.reseeds, reseedsBefore + 1);
+  assert.equal(sc.qa.view.warming, false);
   assert.equal(sc.press(9), false);
 
   // Stir gesture: drag stroke + tap ring
@@ -362,7 +426,7 @@ test('failed init and failed resize free partial objects; resize retries every f
     () => fakeGL({ linkFail: true }),
     () => fakeGL({ noFloat: true }),
     () => { const g = fakeGL(); g.failFrom(2); return g; },
-    () => { const g = fakeGL(); g.failAt(6); return g; },
+    () => { const g = fakeGL(); g.failAt(8); return g; },
   ]) {
     const g = bad(), s = mod.createScene();
     assert.throws(() => s.init(g.gl, { width: 160, height: 90, warmSteps: 0 }));
@@ -409,13 +473,19 @@ test('qa/experiments file for 54-flow-lenia passes experiment.mjs validate and t
   assert.deepEqual(validate(hit.raw).errors, []);
 
   const prNum = /^\d+\.json$/.test(hit.file) ? Number(hit.file.replace(/\.json$/, '')) : 9999;
+  const sceneDocs = fs.readdirSync(path.join(REPO, 'docs/scenes'))
+    .filter(f => f.startsWith('54-flow-lenia.'))
+    .map(f => `docs/scenes/${f}`);
+  assert.equal(sceneDocs.length, 1, 'includes the scene page in docs/scenes/');
   const files = [
+    ...sceneDocs,
     'experiments/54-flow-lenia-math.mjs',
     'experiments/54-flow-lenia.mjs',
     'experiments/stills/54-flow-lenia.jpg',
     `qa/experiments/${prNum}.json`,
     'qa/runner/test/flow-lenia54.test.mjs',
   ].map(p => ({ status: 'added', path: p }));
+  assert.equal(files.length, 6, 'all six PR files are checked by classify');
   const modes = new Map(files.map(f => [f.path, '100644']));
   const set = JSON.parse(fs.readFileSync(path.join(REPO, 'experiments/set.json'), 'utf8'));
   const res = classify({
@@ -463,6 +533,7 @@ test('54: every hard value.* gate in qa/experiments passes on a real GPU in head
     C = await launchChrome({ prefix: 'fl54-values-', name: 'flow-lenia54.test.mjs', limitMs: CHROME_LIMIT_MS });
     const readExprs = `JSON.stringify({ ${Object.entries(SPEC.values).map(([k, e]) => `${JSON.stringify(k)}: (() => { try { return ${e}; } catch (e) { return 'throws'; } })()`).join(', ')} })`;
 
+    const massByVariant = {};
     for (const v of SPEC.variants) {
       const q = new URLSearchParams({
         ...SPEC.params,
@@ -470,7 +541,7 @@ test('54: every hard value.* gate in qa/experiments passes on a real GPU in head
         clock: 'metronome',
         audio: 'clock',
       });
-      const steps = (v.name === 'g1' || v.name === 'nobeat') ? 300 : 90;
+      const steps = (v.name === 'g1' || v.name === 'nobeat') ? 300 : 100;
       const p = await C.openPage({ url: `${srv.base}/scene.html?${q}`, width: 1920, height: 1080, init: STEPPER });
       for (let i = 0; i < 100; i++) {
         const up = await p.evaluate(`!!(window.__flowStep && window.__qa && window.__qa.clock && document.readyState === 'complete')`).catch(() => false);
@@ -483,12 +554,17 @@ test('54: every hard value.* gate in qa/experiments passes on a real GPU in head
         return ${readExprs};
       })()`));
       await p.close();
-      t.diagnostic(`${v.name}: g=${vals.g} w=${vals.w} frames=${vals.frames} kicks=${vals.kicks} mass=${vals.massMean}`);
+      massByVariant[v.name] = vals.massMean;
+      t.diagnostic(`${v.name}: g=${vals.g} w=${vals.w} frames=${vals.frames} kicks=${vals.kicks} mass=${vals.massMean} drift=${vals.massDrift} otherSp=${vals.otherSpeciesMass}`);
       const gates = SPEC.gates.filter(g => g.metric.startsWith('value.') && !g.report && (!g.variant || [].concat(g.variant).includes(v.name)));
       for (const g of gates) {
         const k = g.metric.slice(6);
         assert.ok(gatePasses(g, vals[k]), `${v.name}: "${g.name || g.metric}" read ${JSON.stringify(vals[k])}`);
       }
+    }
+    // Cross-variant GPU mass conservation check (g1, nobeat, species0, species1 all conserve seed 1's total mass)
+    for (const k of ['nobeat', 'species0', 'species1', 'drift1', 'current1']) {
+      assert.ok(Math.abs(massByVariant[k] - massByVariant.g1) < 1e-4, `GPU massMean(${k})=${massByVariant[k]} matches g1=${massByVariant.g1}`);
     }
   } finally {
     if (C) await C.close();

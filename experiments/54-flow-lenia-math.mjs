@@ -5,7 +5,7 @@
 export const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 export const clamp01 = x => clamp(x, 0, 1);
 export const lerp = (a, b, t) => a + (b - a) * t;
-const val = (v, d = 0.5) => (Number.isFinite(v) ? clamp01(v) : d);
+export const val = (v, d = 0.5) => (Number.isFinite(v) ? clamp01(v) : d);
 const smooth01 = t => { const x = clamp01(t); return x * x * (3 - 2 * x); };
 
 export const GRID_W = 480;
@@ -107,7 +107,8 @@ export function crossMatrix(cross = 0) {
 }
 
 // Deterministic 3-species seeding on a gw x gh 16:9 torus (rgb = 3 species, a = total trail).
-export function buildSeedField(gw = GRID_W, gh = GRID_H, kind = 'ecosystem', seed = 1, salt = 0) {
+// When speciesCount < 3, folds inactive species' initial mass into active species so total mass is identical across 1..3.
+export function buildSeedField(gw = GRID_W, gh = GRID_H, kind = 'ecosystem', seed = 1, salt = 0, speciesCount = 3) {
   const W = Math.max(32, Math.round(gw));
   const H = Math.max(18, Math.round(gh));
   const sx = W / GRID_W, sy = H / GRID_H, sr = Math.min(sx, sy);
@@ -170,7 +171,21 @@ export function buildSeedField(gw = GRID_W, gh = GRID_H, kind = 'ecosystem', see
     }
     for (let k = 0; k < 18; k++) putDisc(next() * W, next() * H, (10 + next() * 8) * sr, 2, 1.0);
   }
-  for (let i = 0; i < W * H; i++) data[i * 4 + 3] = data[i * 4] + data[i * 4 + 1] + data[i * 4 + 2];
+  for (let i = 0; i < W * H; i++) {
+    const o = i * 4;
+    const r = data[o], g = data[o + 1], b = data[o + 2];
+    const tot = r + g + b;
+    if (speciesCount <= 1) {
+      data[o] = tot;
+      data[o + 1] = 0;
+      data[o + 2] = 0;
+    } else if (speciesCount === 2) {
+      data[o] = r + 0.5 * b;
+      data[o + 1] = g + 0.5 * b;
+      data[o + 2] = 0;
+    }
+    data[o + 3] = tot;
+  }
   return data;
 }
 
@@ -229,7 +244,10 @@ export function beatEffective(g) {
 
 // Rule interpolation strictly along the closed loop of the 5 user-picked settings (#21 -> #17 -> #9 -> #5 -> #11).
 // Within each setting's window, holds steady for the first 55%, then eases smoothly over the remaining 45% into the next.
-export function ruleAt(baseIndex, driftPos = 0, symbiosisAdd = 0) {
+// `sp` may be a speciesState(v) object or a raw species knob value in [0, 1] (default 0.5): at species=0 (1 solo species),
+// mu and sigma collapse to species 0's rule and cross-coupling is 0; at species=0.5, all 3 rules and setting cross run.
+export function ruleAt(baseIndex, driftPos = 0, sp = 0.5) {
+  const S = sp && typeof sp === 'object' ? sp : speciesState(sp);
   const N = SETTING_KEYS.length;
   const pos = (((baseIndex + (Number.isFinite(driftPos) ? driftPos : 0)) % N) + N) % N;
   const i0 = Math.floor(pos);
@@ -238,6 +256,15 @@ export function ruleAt(baseIndex, driftPos = 0, symbiosisAdd = 0) {
   const A = SETTINGS[SETTING_KEYS[i0]];
   const B = SETTINGS[SETTING_KEYS[i1]];
   const t = frac <= 0.55 ? 0 : smooth01((frac - 0.55) / 0.45);
+  const mu0 = lerp(A.mu[0], B.mu[0], t);
+  const mu1 = lerp(A.mu[1], B.mu[1], t);
+  const mu2 = lerp(A.mu[2], B.mu[2], t);
+  const sig0 = lerp(A.sigma[0], B.sigma[0], t);
+  const sig1 = lerp(A.sigma[1], B.sigma[1], t);
+  const sig2 = lerp(A.sigma[2], B.sigma[2], t);
+  const div = clamp01(S.diversity ?? 1);
+  const sym = Number.isFinite(S.symbiosis) ? S.symbiosis : 0;
+  const baseCross = lerp(A.cross, B.cross, t);
   return {
     fromKey: A.key,
     toKey: B.key,
@@ -245,11 +272,11 @@ export function ruleAt(baseIndex, driftPos = 0, symbiosisAdd = 0) {
     activeKey: t < 0.5 ? A.key : B.key,
     sheetId: t < 0.5 ? A.sheetId : B.sheetId,
     R: lerp(A.R, B.R, t),
-    mu: [lerp(A.mu[0], B.mu[0], t), lerp(A.mu[1], B.mu[1], t), lerp(A.mu[2], B.mu[2], t)],
-    sigma: [lerp(A.sigma[0], B.sigma[0], t), lerp(A.sigma[1], B.sigma[1], t), lerp(A.sigma[2], B.sigma[2], t)],
+    mu: [mu0, lerp(mu0, mu1, div), lerp(mu0, mu2, div)],
+    sigma: [sig0, lerp(sig0, sig1, div), lerp(sig0, sig2, div)],
     dt: lerp(A.dt, B.dt, t),
     s: lerp(A.s, B.s, t),
-    cross: clamp(lerp(A.cross, B.cross, t) + symbiosisAdd, 0, 0.55),
+    cross: S.count === 1 ? 0 : clamp(baseCross * div + sym, 0, 0.55),
   };
 }
 

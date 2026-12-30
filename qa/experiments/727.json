@@ -133,6 +133,8 @@
     "kicks": "__qa.flowLenia && __qa.flowLenia.kicks !== undefined && __qa.flowLenia.kicks !== null ? __qa.flowLenia.kicks : -1",
     "fromEnergy": "__qa.flowLenia && __qa.flowLenia.kicksFromEnergy !== undefined && __qa.flowLenia.kicksFromEnergy !== null ? __qa.flowLenia.kicksFromEnergy : -1",
     "speciesCount": "__qa.flowLenia && __qa.flowLenia.speciesCount !== undefined ? __qa.flowLenia.speciesCount : -1",
+    "cross": "__qa.flowLenia && __qa.flowLenia.cross !== undefined ? __qa.flowLenia.cross : -1",
+    "gyreGather": "__qa.flowLenia && __qa.flowLenia.gyreGather !== undefined ? __qa.flowLenia.gyreGather : -1",
     "ember": "__qa.flowLenia && __qa.flowLenia.ember !== undefined ? __qa.flowLenia.ember : -1",
     "driftRate": "__qa.flowLenia && __qa.flowLenia.driftRate !== undefined ? __qa.flowLenia.driftRate : -1",
     "current": "__qa.flowLenia && __qa.flowLenia.current !== undefined ? __qa.flowLenia.current : -1",
@@ -140,6 +142,8 @@
     "deep": "__qa.flowLenia && __qa.flowLenia.deep !== undefined ? __qa.flowLenia.deep : -1",
     "intensity": "__qa.flowLenia && __qa.flowLenia.controls && Number.isFinite(__qa.flowLenia.controls.intensity) ? __qa.flowLenia.controls.intensity : -1",
     "massMean": "__qa.flowLeniaMass && Number.isFinite(__qa.flowLeniaMass.mean) ? __qa.flowLeniaMass.mean : -1",
+    "massDrift": "__qa.flowLeniaMass && Number.isFinite(__qa.flowLeniaMass.drift) ? __qa.flowLeniaMass.drift : -1",
+    "otherSpeciesMass": "__qa.flowLeniaMass && Number.isFinite(__qa.flowLeniaMass.otherSpecies) ? __qa.flowLeniaMass.otherSpecies : -1",
     "massNan": "__qa.flowLeniaMass ? (__qa.flowLeniaMass.nan ? 1 : 0) : -1"
   },
   "gates": [
@@ -249,15 +253,23 @@
     },
     {
       "metric": "value.massMean",
-      "min": 0.01,
-      "max": 0.6,
+      "min": 0.1025,
+      "max": 0.1038,
+      "name": "total GPU mass matches seed 1 across g1, nobeat, species0/1 and all knob ends"
+    },
+    {
+      "metric": "value.massDrift",
+      "max": 0.002,
+      "name": "GPU total mass conserved within 0.2 % of t=0 seeded mass"
+    },
+    {
+      "metric": "value.gyreGather",
+      "equals": 0,
       "variant": [
-        "g1",
         "g0",
-        "g3",
         "nobeat"
       ],
-      "name": "total mass across the 3 species stays alive and conserved"
+      "name": "g0 and nobeat: no scheduled section gyres"
     },
     {
       "metric": "value.speciesCount",
@@ -275,6 +287,31 @@
         "species0"
       ],
       "name": "species 0: solo ice-blue species"
+    },
+    {
+      "metric": "value.cross",
+      "equals": 0,
+      "variant": [
+        "species0"
+      ],
+      "name": "species 0: cross-species coupling is 0"
+    },
+    {
+      "metric": "value.otherSpeciesMass",
+      "equals": 0,
+      "variant": [
+        "species0"
+      ],
+      "name": "species 0: channels 1 and 2 carry 0 mass on the GPU"
+    },
+    {
+      "metric": "value.otherSpeciesMass",
+      "min": 0.04,
+      "variant": [
+        "g1",
+        "species1"
+      ],
+      "name": "species >= 0.5: species 2 and 3 carry live mass on the GPU"
     },
     {
       "metric": "value.ember",

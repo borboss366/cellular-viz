@@ -11,7 +11,7 @@
 //              #7fd4ff, violet #8a5cff and sea green #2fd6a0, plus warm ember #ff8a3c only inside dense nuclei
 //   light      side dark-field condenser light: mass is glass thickness whose slope gives the normal (clear bodies,
 //              thin bright rims, small wet glints into a linear bloom chain), faint specks and soft deep creatures
-//   motion     beat: a divergence-free ring of current shoves and dents passing creatures; bar: current turns and the
+//   motion     beat: an expanding ring of current shoves and dents passing creatures; bar: current turns and the
 //              ring's origin moves; 16 bars: rule drifts across #21/#17/#9/#5/#11, 4 regional gyres gather and release
 //   kick       launches one local mass-conserving current ring from that bar's spot, never whole-screen brightness;
 //              below confidence 0.4 kicks fade to audio-in's low-band onsets, and in silence they divide on their own
@@ -19,6 +19,8 @@ import * as M from './54-flow-lenia-math.mjs';
 import { cameraClock, PULL } from './host/camera-kit.js';
 
 const MAX_RINGS = 3;
+const INIT_WARM_BATCH = 3;   // ~9.6 ms/frame while output is black on boot (120 steps / 3 = 40 frames = 0.67 s)
+const STAGE_WARM_BATCH = 1;  // 1 background step + 1 live step + draw/bloom (~12 ms/frame) on reseed / nextSetting
 
 const VS = `#version 300 es
 out vec2 vUv;
@@ -80,13 +82,13 @@ uniform sampler2D uState;
 uniform sampler2D uGrowth;
 uniform vec3 uCurrent;                     // x = driftAmp, y = cos(turnAng), z = sin(turnAng)
 uniform vec4 uRing[${MAX_RINGS}];          // x, y (0..1), radius (0..1), pushAmp (cells/step)
-uniform vec2 uRingPhase[${MAX_RINGS}];     // x = azimuthal phase, y = unused
+uniform float uRingPhase[${MAX_RINGS}];    // azimuthal 3-lobe phase per active ring
 uniform vec4 uGyre[4];                     // x, y (0..1), spinAmp, radialAmp (+outward / -inward)
 uniform vec4 uBrush;                       // stroke endpoints in cells
 uniform float uStirR;                      // brush radius in cells, 0 = off
 uniform vec2 uStirVel;                     // finger velocity in cells per dt
 layout(location = 0) out vec4 oF01;
-layout(location = 1) out vec4 oF2;
+layout(location = 1) out vec2 oF2;
 ${COMMON}
 vec3 G3(ivec2 q, ivec2 s) { return texelFetch(uGrowth, wrapCell(q, s), 0).rgb; }
 float Atot(ivec2 q, ivec2 s) {
@@ -140,8 +142,8 @@ void main() {
     if (abs(band) < 3.4) {
       float env = exp(-sq(band));
       float th = atan(da.y, da.x);
-      float dent = 0.72 + 0.35 * cos(3.0 * th + uRingPhase[i].x);
-      ext += amp * env * (rad * (1.0 - 2.0 * sq(band)) * dent + tanv * sin(3.0 * th + uRingPhase[i].x) * 0.55);
+      float dent = 0.72 + 0.35 * cos(3.0 * th + uRingPhase[i]);
+      ext += amp * env * (rad * (1.0 - 2.0 * sq(band)) * dent + tanv * sin(3.0 * th + uRingPhase[i]) * 0.55);
     }
   }
 
@@ -174,7 +176,7 @@ void main() {
   vec2 f1 = (1.0 - alpha) * vec2(gx.y, gy.y) - alpha * gradA + ext;
   vec2 f2 = (1.0 - alpha) * vec2(gx.z, gy.z) - alpha * gradA + ext;
   oF01 = vec4(f0, f1);
-  oF2 = vec4(f2, (length(f0) + length(f1) + length(f2)) * 0.3333, aHere);
+  oF2 = f2;
 }`;
 
 // Pass 3: 3-species 7x7 reintegration tracking; each species' total mass is conserved step after step.
@@ -220,6 +222,46 @@ void main() {
   acc *= invArea;
   float tot = acc.x + acc.y + acc.z;
   o = vec4(acc, max(tot, here.a * uTrail));
+}`;
+
+// Mass-conserving species-count transition (runs only when the species knob crosses 1 <-> 2 <-> 3):
+// folding sums inactive channels into active ones; splitting partitions colonies smoothly so sum(rgb) is invariant.
+export const REMAP_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uState;
+uniform int uFromCount;
+uniform int uToCount;
+uniform float uPhase;
+out vec4 o;
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  ivec2 s = textureSize(uState, 0);
+  vec4 h = texelFetch(uState, p, 0);
+  vec3 c = h.rgb;
+  vec2 uv = (vec2(p) + 0.5) / vec2(s);
+  if (uToCount == 1) {
+    c = vec3(c.x + c.y + c.z, 0.0, 0.0);
+  } else if (uToCount == 2) {
+    if (uFromCount == 3) {
+      c = vec3(c.x + 0.5 * c.z, c.y + 0.5 * c.z, 0.0);
+    } else if (uFromCount == 1) {
+      float w1 = smoothstep(-0.18, 0.18, sin(6.2831853 * (2.0 * uv.x + uv.y) + uPhase));
+      c = vec3(c.x * (1.0 - w1), c.x * w1, 0.0);
+    }
+  } else if (uToCount == 3) {
+    if (uFromCount == 1) {
+      float a1 = sin(6.2831853 * (2.0 * uv.x + uv.y) + uPhase);
+      float a2 = cos(6.2831853 * (uv.x - 2.0 * uv.y) - uPhase * 0.7);
+      float w1 = smoothstep(0.05, 0.35, a1);
+      float w2 = (1.0 - w1) * smoothstep(0.05, 0.35, a2);
+      float w0 = 1.0 - w1 - w2;
+      c = vec3(c.x * w0, c.x * w1, c.x * w2);
+    } else if (uFromCount == 2) {
+      float w2 = 0.45 * smoothstep(-0.15, 0.25, cos(6.2831853 * (uv.x - 2.0 * uv.y) + uPhase));
+      c = vec3(c.x * (1.0 - w2), c.y * (1.0 - w2), (c.x + c.y) * w2);
+    }
+  }
+  o = vec4(c, h.a);
 }`;
 
 // On-demand 48x27 mass summary (10x10 blocks of 480x270) so __qa.flowLeniaMass never stalls live playback.
@@ -325,11 +367,12 @@ vec3 speciesTint(vec3 a, vec3 c1, vec3 c2) {
 vec3 deepColumn(vec2 uv, ivec2 s, vec2 sz, float fgMask, vec3 c1, vec3 c2) {
   if (uDeep <= 0.001 || fgMask > 0.96) return vec3(0.0);
   // Half-torus shifted + slowly drifting out-of-focus layer sampled from uGrowth.a (U_tot, already 25x25 ring-blurred)
-  // with an 8-tap wide disc filter so background creatures are true soft microscope bokeh, never sharp ghost copies.
+  // with a 7-tap wide hex-disc filter so background creatures are true soft microscope bokeh, never sharp ghost copies.
   vec2 deepUv = fract(uv + vec2(0.5, 0.5) + vec2(uTime * 0.0042, -uTime * 0.0031));
   vec2 dtc = deepUv * sz;
-  float uBlur = bilinearTex(uGrowth, dtc, s).a * 0.24;
-  vec3 cBlur = max(bilinearTex(uGrowth, dtc, s).rgb * 0.5 + 0.5, vec3(0.0)) * 0.24;
+  vec4 g0 = bilinearTex(uGrowth, dtc, s);
+  float uBlur = g0.a * 0.24;
+  vec3 cBlur = max(g0.rgb * 0.5 + 0.5, vec3(0.0)) * 0.24;
   const vec2 OFF[6] = vec2[6](
     vec2( 8.5,  0.0), vec2( 4.25,  7.36), vec2(-4.25,  7.36),
     vec2(-8.5,  0.0), vec2(-4.25, -7.36), vec2( 4.25, -7.36)
@@ -526,7 +569,7 @@ void main() {
 }`;
 
 export const SHADERS = {
-  vs: VS, grow: GROW_FS, flow: FLOW_FS, move: MOVE_FS, stats: STATS_FS,
+  vs: VS, grow: GROW_FS, flow: FLOW_FS, move: MOVE_FS, remap: REMAP_FS, stats: STATS_FS,
   draw: DRAW_FS, down: DOWN_FS, up: UP_FS, final: FINAL_FS,
 };
 
@@ -536,9 +579,10 @@ export function createScene() {
   let simPrecision = '', renderFloat = false, massAt = -1, massCache = null;
 
   const fresh = () => ({
-    seed: 1, baseIdx: 0, driftPos: 0, reseedSalt: 0,
+    seed: 1, baseIdx: 0, driftPos: 0, reseedSalt: 0, initialMass: 0,
     frames: 0, steps: 0, time: 0, lastT: null, acc: 0, cc: null,
-    warmed: false, rings: [], gyreAt: -1e9,
+    seeded: false, initWarmLeft: M.WARM_DEFAULT, stageJob: null,
+    rings: [], gyreAt: -1e9,
     kickN: 0, energyN: 0, eHigh: false, jumps: 0, ringPushes: 0, gyrePushes: 0, reseeds: 0,
     strokes: new Map(), pendingStroke: null,
     triggerLog: [], view: {}, metrics: {},
@@ -617,9 +661,9 @@ export function createScene() {
     return { t, f, w, h, type, internalFormat };
   }
 
-  function makeMrtFlowTarget(w, h, internalFormat, type) {
-    const t0 = allocTex(w, h, internalFormat, gl.RGBA, type, gl.NEAREST);
-    const t1 = allocTex(w, h, internalFormat, gl.RGBA, type, gl.NEAREST);
+  function makeMrtFlowTarget(w, h, rgbaIfmt, rgIfmt, type) {
+    const t0 = allocTex(w, h, rgbaIfmt, gl.RGBA, type, gl.NEAREST);
+    const t1 = allocTex(w, h, rgIfmt, gl.RG, type, gl.NEAREST);
     const f = keep(gl.createFramebuffer(), 'deleteFramebuffer');
     gl.bindFramebuffer(gl.FRAMEBUFFER, f);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t0, 0);
@@ -670,7 +714,10 @@ export function createScene() {
         gl.uniform1i(q.at, unit++);
       } else if (q.type === gl.INT) gl.uniform1i(q.at, v);
       else if (q.type === gl.INT_VEC2) gl.uniform2iv(q.at, v);
-      else if (q.type === gl.FLOAT) gl.uniform1f(q.at, v);
+      else if (q.type === gl.FLOAT) {
+        if (typeof v === 'number') gl.uniform1f(q.at, v);
+        else gl.uniform1fv(q.at, v);
+      }
       else if (q.type === gl.FLOAT_VEC2) gl.uniform2fv(q.at, v);
       else if (q.type === gl.FLOAT_VEC3) gl.uniform3fv(q.at, v);
       else if (q.type === gl.FLOAT_MAT3) gl.uniformMatrix3fv(q.at, false, v);
@@ -699,24 +746,26 @@ export function createScene() {
     for (const c of stateCandidates) {
       const s0 = makeTarget(gw, gh, c.ifmt, gl.RGBA, c.type, gl.NEAREST);
       const s1 = makeTarget(gw, gh, c.ifmt, gl.RGBA, c.type, gl.NEAREST);
+      const w0 = makeTarget(gw, gh, c.ifmt, gl.RGBA, c.type, gl.NEAREST);
+      const w1 = makeTarget(gw, gh, c.ifmt, gl.RGBA, c.type, gl.NEAREST);
       const stT = makeTarget(statsW, statsH, c.ifmt, gl.RGBA, c.type, gl.NEAREST);
-      if (s0 && s1 && stT) {
-        sList = [s0, s1, stT];
+      if (s0 && s1 && w0 && w1 && stT) {
+        sList = [s0, s1, w0, w1, stT];
         chosenLabel = c.label;
         break;
       }
-      [s0, s1, stT].forEach(freeTarget);
+      [s0, s1, w0, w1, stT].forEach(freeTarget);
     }
     if (!sList) throw new Error(`54 flow lenia: simulation state framebuffers (${gw}x${gh}) incomplete`);
 
     const auxCandidates = [];
-    if (hasF32 || hasF16) auxCandidates.push({ ifmt: gl.RGBA16F, type: gl.HALF_FLOAT });
-    if (hasF32) auxCandidates.push({ ifmt: gl.RGBA32F, type: gl.FLOAT });
+    if (hasF32 || hasF16) auxCandidates.push({ rgba: gl.RGBA16F, rg: gl.RG16F, type: gl.HALF_FLOAT });
+    if (hasF32) auxCandidates.push({ rgba: gl.RGBA32F, rg: gl.RG32F, type: gl.FLOAT });
 
     let growT = null, flowMrt = null;
     for (const c of auxCandidates) {
-      const gT = makeTarget(gw, gh, c.ifmt, gl.RGBA, c.type, gl.NEAREST);
-      const fM = makeMrtFlowTarget(gw, gh, c.ifmt, c.type);
+      const gT = makeTarget(gw, gh, c.rgba, gl.RGBA, c.type, gl.NEAREST);
+      const fM = makeMrtFlowTarget(gw, gh, c.rgba, c.rg, c.type);
       if (gT && fM) {
         growT = gT;
         flowMrt = fM;
@@ -746,9 +795,12 @@ export function createScene() {
       h: gh,
       state: [sList[0], sList[1]],
       cur: 0,
+      speciesCount: 3,
+      stage: [sList[2], sList[3]],
+      stageCur: 0,
       growth: growT,
       flow: flowMrt,
-      stats: sList[2],
+      stats: sList[4],
       statsBlock: [Math.round(gw / statsW), Math.round(gh / statsH)],
       statsBuf: new Float32Array(statsW * statsH * 4),
       kernel: { t: kTex, R: kern.R, loopR: kern.loopR, maxR: M.R_MAX },
@@ -811,51 +863,78 @@ export function createScene() {
 
   const U = {
     rings: new Float32Array(MAX_RINGS * 4),
-    ringPhases: new Float32Array(MAX_RINGS * 2),
+    ringPhases: new Float32Array(MAX_RINGS),
     gyres: new Float32Array(16),
+    zeroRings: new Float32Array(MAX_RINGS * 4),
+    zeroPhases: new Float32Array(MAX_RINGS),
+    zeroGyres: new Float32Array(16),
   };
 
-  function uploadSeed() {
-    if (!gl || !sim) return;
-    const key = M.SETTING_KEYS[st.baseIdx] || 'ecosystem';
+  function seedBank(bank, baseIdx, salt, speciesCount) {
+    const key = M.SETTING_KEYS[baseIdx] || 'ecosystem';
     const cfg = M.SETTINGS[key];
-    const data = M.buildSeedField(sim.w, sim.h, cfg.seed, st.seed, st.reseedSalt);
-    for (const s of sim.state) {
+    const data = M.buildSeedField(sim.w, sim.h, cfg.seed, st.seed, salt, speciesCount);
+    for (const s of bank) {
       gl.bindTexture(gl.TEXTURE_2D, s.t);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, sim.w, sim.h, gl.RGBA, gl.FLOAT, data);
     }
     gl.bindTexture(gl.TEXTURE_2D, null);
-    for (const fbo of [sim.growth.f, sim.flow.f]) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-      gl.viewport(0, 0, sim.w, sim.h);
-      gl.clearColor(0, 0, 0, 0);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-    }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     massAt = -1;
+    return M.speciesTotals(data, 4).mean;
   }
 
-  function simStep({ rule, dt, currentVec = [0, 1, 0], rings = U.rings, ringPhases = U.ringPhases, gyres = U.gyres, stroke = null }) {
-    const cur = sim.state[sim.cur];
-    const next = sim.state[1 - sim.cur];
+  function runGrow(stateTarget, rule) {
     ensureKernel(rule.R);
+    pass('grow', sim.growth, {
+      uState: stateTarget,
+      uKernel: sim.kernel,
+      uLoopR: sim.kernel.loopR,
+      uMaxR: sim.kernel.maxR,
+      uMu: rule.mu,
+      uSigma: rule.sigma,
+      uCross: M.crossMatrix(rule.cross),
+    });
+  }
+
+  function remapBank(bank, curIdx, fromCount, toCount) {
+    if (fromCount === toCount) return curIdx;
     cleanState();
+    const nextIdx = 1 - curIdx;
+    pass('remap', bank[nextIdx], {
+      uState: bank[curIdx],
+      uFromCount: fromCount,
+      uToCount: toCount,
+      uPhase: M.rnd(st.seed, st.frames + 1, 73) * Math.PI * 2,
+    });
+    massAt = -1;
+    return nextIdx;
+  }
 
+  function packRings(atTime, forDisplay = false) {
+    U.rings.fill(0);
+    U.ringPhases.fill(0);
+    const live = st.rings.filter(rg => atTime - rg.at >= 0 && atTime - rg.at < M.BEAT.RING_LIFE);
+    live.slice(-MAX_RINGS).forEach((rg, i) => {
+      const prog = M.clamp01((atTime - rg.at) / M.BEAT.RING_LIFE);
+      const rad = 0.035 + 0.42 * prog;
+      const env = Math.sin(Math.PI * prog) * (1 - 0.30 * prog);
+      const amp = forDisplay ? env * Math.min(1.6, rg.strength) : M.BEAT.RING_PUSH * rg.strength * env;
+      U.rings.set([rg.x, rg.y, rad, amp], i * 4);
+      U.ringPhases[i] = rg.phase;
+    });
+  }
+
+  function stepBank(bank, curIdx, {
+    rule, dt, currentVec = [0, 1, 0], rings = U.zeroRings, ringPhases = U.zeroPhases, gyres = U.zeroGyres, stroke = null,
+  }) {
+    const cur = bank[curIdx];
+    const next = bank[1 - curIdx];
+    cleanState();
     if (dt > 0) {
-      pass('grow', sim.growth, {
-        uState: cur,
-        uKernel: sim.kernel,
-        uLoopR: sim.kernel.loopR,
-        uMaxR: sim.kernel.maxR,
-        uMu: rule.mu,
-        uSigma: rule.sigma,
-        uCross: M.crossMatrix(rule.cross),
-      });
-
+      runGrow(cur, rule);
       const stirR = stroke ? stroke.r * sim.h : 0;
       const brush = stroke ? [stroke.x0 * sim.w, stroke.y0 * sim.h, stroke.x1 * sim.w, stroke.y1 * sim.h] : [0, 0, 0, 0];
       const stirVel = stroke && dt > 0 ? [(brush[2] - brush[0]) / dt, (brush[3] - brush[1]) / dt] : [0, 0];
-
       pass('flow', sim.flow, {
         uState: cur,
         uGrowth: sim.growth,
@@ -868,7 +947,6 @@ export function createScene() {
         uStirVel: stirVel,
       });
     }
-
     pass('move', next, {
       uState: cur,
       uFlow01: sim.flow.t0,
@@ -878,32 +956,9 @@ export function createScene() {
       uSpread: rule.s,
       uTrail: dt > 0 ? 0.92 : 1.0,
     });
-    sim.cur = 1 - sim.cur;
     st.steps++;
     massAt = -1;
-  }
-
-  function warmSlide(speciesKnob = 0.5) {
-    uploadSeed();
-    const sp = M.speciesState(speciesKnob);
-    const rule = M.ruleAt(st.baseIdx, 0, sp.symbiosis);
-    U.rings.fill(0);
-    U.ringPhases.fill(0);
-    U.gyres.fill(0);
-    const n = Math.max(0, warmSteps);
-    for (let i = 0; i < n; i++) simStep({ rule, dt: rule.dt });
-    // Ensure uGrowth is fresh after the last move step so DRAW_FS sees accurate U_tot on frame 1.
-    ensureKernel(rule.R);
-    pass('grow', sim.growth, {
-      uState: sim.state[sim.cur],
-      uKernel: sim.kernel,
-      uLoopR: sim.kernel.loopR,
-      uMaxR: sim.kernel.maxR,
-      uMu: rule.mu,
-      uSigma: rule.sigma,
-      uCross: M.crossMatrix(rule.cross),
-    });
-    st.warmed = true;
+    return 1 - curIdx;
   }
 
   function init(g, { width, height, seed = 1, renderScale = 0.75, setting = 'ecosystem', warmSteps: ws = M.WARM_DEFAULT } = {}) {
@@ -915,11 +970,13 @@ export function createScene() {
     st.baseIdx = idx >= 0 ? idx : 0;
     scale = M.clamp(+renderScale || 0.75, 0.25, 1);
     warmSteps = Number.isFinite(+ws) ? M.clamp(Math.round(+ws), 0, 300) : M.WARM_DEFAULT;
+    st.initWarmLeft = warmSteps;
     try {
       progs = {
         grow: compile(GROW_FS, 'grow'),
         flow: compile(FLOW_FS, 'flow'),
         move: compile(MOVE_FS, 'move'),
+        remap: compile(REMAP_FS, 'remap'),
         stats: compile(STATS_FS, 'stats'),
         draw: compile(DRAW_FS, 'draw'),
         down: compile(DOWN_FS, 'down'),
@@ -946,8 +1003,29 @@ export function createScene() {
 
   function reset() {
     const keepState = { seed: st.seed, baseIdx: st.baseIdx, triggerLog: st.triggerLog };
-    st = { ...fresh(), ...keepState };
+    st = { ...fresh(), ...keepState, initWarmLeft: warmSteps };
     massAt = -1;
+  }
+
+  function queueSlide(nextBaseIdx) {
+    st.reseedSalt++;
+    st.reseeds++;
+    if (!st.seeded || st.initWarmLeft > 0) {
+      st.baseIdx = nextBaseIdx;
+      st.driftPos = 0;
+      st.seeded = false;
+      st.initWarmLeft = warmSteps;
+      st.stageJob = null;
+      return;
+    }
+    st.stageJob = {
+      baseIdx: nextBaseIdx,
+      salt: st.reseedSalt,
+      seeded: false,
+      speciesCount: 3,
+      initialMass: 0,
+      left: warmSteps,
+    };
   }
 
   function launchRing(origin, strength) {
@@ -966,11 +1044,8 @@ export function createScene() {
       return true;
     }
     if (slot === 2) {
-      st.baseIdx = (st.baseIdx + 1) % M.SETTING_KEYS.length;
-      st.driftPos = 0;
-      st.reseedSalt++;
-      st.reseeds++;
-      st.warmed = false;
+      const curBase = st.stageJob ? st.stageJob.baseIdx : st.baseIdx;
+      queueSlide((curBase + 1) % M.SETTING_KEYS.length);
       return true;
     }
     if (slot === 3) {
@@ -979,9 +1054,8 @@ export function createScene() {
       return true;
     }
     if (slot === 4) {
-      st.reseedSalt++;
-      st.reseeds++;
-      st.warmed = false;
+      const curBase = st.stageJob ? st.stageJob.baseIdx : st.baseIdx;
+      queueSlide(curBase);
       return true;
     }
     return false;
@@ -1031,7 +1105,10 @@ export function createScene() {
     const cells = sim.w * sim.h;
     const meanSpecies = s.sums.map(v => (blocks > 0 ? v / blocks : 0));
     const mean = meanSpecies[0] + meanSpecies[1] + meanSpecies[2];
-    massCache = { mean, total: mean * cells, species: meanSpecies, max: maxVal, nan: s.nan };
+    const initialMean = st.initialMass > 0 ? st.initialMass : mean;
+    const drift = initialMean > 0 ? Math.abs(mean - initialMean) / initialMean : 0;
+    const otherSpecies = meanSpecies[1] + meanSpecies[2];
+    massCache = { mean, initialMean, drift, otherSpecies, total: mean * cells, species: meanSpecies, max: maxVal, nan: s.nan };
     massAt = st.frames;
     return massCache;
   }
@@ -1066,40 +1143,146 @@ export function createScene() {
     const deep = M.deepOf(ctl.deep);
     const exposure = Number.isFinite(ctl.intensity) ? ctl.intensity : 1;
 
-    if (!st.warmed) warmSlide(ctl.species);
+    if (!st.seeded) {
+      st.initialMass = seedBank(sim.state, st.baseIdx, st.reseedSalt, sp.count);
+      sim.cur = 0;
+      sim.speciesCount = sp.count;
+      st.seeded = true;
+      if (st.initWarmLeft === 0) runGrow(sim.state[sim.cur], M.ruleAt(st.baseIdx, st.driftPos, sp));
+    }
+    if (sim.speciesCount !== sp.count) {
+      sim.cur = remapBank(sim.state, sim.cur, sim.speciesCount, sp.count);
+      sim.speciesCount = sp.count;
+    }
 
-    // Advance rule drift strictly by continuous camera-clock bars passed (never jumps on a clock seek).
+    // Advance rule drift strictly by continuous camera-clock bars passed; turning drift to 0 holds the current position.
     const barsPassed = Math.max(0, cc.dC) / bpb;
-    if (dRate === 0) st.driftPos = 0;
-    else st.driftPos = (st.driftPos + barsPassed * dRate) % M.SETTING_KEYS.length;
+    if (dRate > 0) st.driftPos = (st.driftPos + barsPassed * dRate) % M.SETTING_KEYS.length;
 
-    const rule = M.ruleAt(st.baseIdx, st.driftPos, sp.symbiosis);
+    const rule = M.ruleAt(st.baseIdx, st.driftPos, sp);
     const barIdx = Math.floor(cc.cb / bpb);
     const barOrig = M.barRingOrigin(st.seed, barIdx);
 
     for (const age of kicks) {
       const kAge = Number.isFinite(age) ? M.clamp(age, 0, 0.25) : 0;
       st.kickN++;
-      if (B.eff * w > 0.01) {
+      if (st.initWarmLeft === 0 && B.eff * w > 0.01) {
         launchRing(barOrig, B.eff * w);
         if (kAge > 0 && st.rings.length) st.rings[st.rings.length - 1].at -= kAge;
       }
     }
     if (w < 0.98 && eKick > 0.45 && !st.eHigh) {
       st.energyN++;
-      if (B.eff * (1 - w) > 0.01) launchRing(barOrig, B.eff * (1 - w));
+      if (st.initWarmLeft === 0 && B.eff * (1 - w) > 0.01) launchRing(barOrig, B.eff * (1 - w));
     }
     st.eHigh = eKick > 0.45 || (st.eHigh && eKick > 0.25);
+
+    // Progressive initial biological pre-warm (INIT_WARM_BATCH steps/frame while output is black, zero 380 ms GPU stall).
+    let justWarmed = false;
+    if (st.initWarmLeft > 0) {
+      const warmRule = M.ruleAt(st.baseIdx, 0, sp);
+      const n = Math.min(INIT_WARM_BATCH, st.initWarmLeft);
+      for (let i = 0; i < n; i++) {
+        sim.cur = stepBank(sim.state, sim.cur, { rule: warmRule, dt: warmRule.dt });
+      }
+      st.initWarmLeft -= n;
+      if (st.initWarmLeft > 0) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, tgt ? tgt.fbo : null);
+        gl.viewport(0, 0, fw, fh);
+        gl.clearColor(0, 0, 0, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.bindVertexArray(null);
+        gl.useProgram(null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        st.frames++;
+        st.view = {
+          beats: b,
+          lookBeats: cc.cb,
+          setting: rule.activeKey,
+          sheetId: rule.sheetId,
+          grid: [sim.w, sim.h],
+          simPrecision,
+          render: [T.scene.w, T.scene.h],
+          canvas: [fw, fh],
+          floatTargets: simPrecision !== '' && renderFloat,
+          ready: false,
+          warming: true,
+        };
+        st.metrics = {
+          w,
+          beat: { g: B.g, eff: B.eff, rings: 0 },
+          speciesCount: sp.count,
+          diversity: Math.round(sp.diversity * 1000) / 1000,
+          ember: Math.round(sp.ember * 1000) / 1000,
+          driftRate: Math.round(dRate * 10000) / 10000,
+          current: Math.round(curP.driftFlow * 1000) / 1000,
+          dt: Math.round(rule.dt * 10000) / 10000,
+          glass: Math.round(glass * 1000) / 1000,
+          deep: Math.round(deep * 1000) / 1000,
+          R: Math.round(rule.R * 100) / 100,
+          cross: Math.round(rule.cross * 1000) / 1000,
+          gyreGather: 0,
+          gyreBurst: 0,
+          kicks: st.kickN,
+          kicksFromEnergy: st.energyN,
+          steps: n,
+          totalSteps: st.steps,
+          jumps: st.jumps,
+          ringPushes: st.ringPushes,
+          gyrePushes: st.gyrePushes,
+          reseeds: st.reseeds,
+        };
+        return;
+      }
+      runGrow(sim.state[sim.cur], rule);
+      st.acc = 0;
+      justWarmed = true;
+    }
+
+    // Background stage warm-up on reseed (V) or nextSetting (X): keeps the live slide swimming at 60 fps until ready.
+    if (st.stageJob) {
+      const job = st.stageJob;
+      if (!job.seeded) {
+        job.initialMass = seedBank(sim.stage, job.baseIdx, job.salt, sp.count);
+        sim.stageCur = 0;
+        job.speciesCount = sp.count;
+        job.seeded = true;
+      }
+      if (job.speciesCount !== sp.count) {
+        sim.stageCur = remapBank(sim.stage, sim.stageCur, job.speciesCount, sp.count);
+        job.speciesCount = sp.count;
+      }
+      const stageRule = M.ruleAt(job.baseIdx, 0, sp);
+      const n = Math.min(STAGE_WARM_BATCH, job.left);
+      for (let i = 0; i < n; i++) {
+        sim.stageCur = stepBank(sim.stage, sim.stageCur, { rule: stageRule, dt: stageRule.dt });
+      }
+      job.left -= n;
+      if (job.left <= 0) {
+        [sim.state, sim.stage] = [sim.stage, sim.state];
+        [sim.cur, sim.stageCur] = [sim.stageCur, sim.cur];
+        sim.speciesCount = job.speciesCount;
+        st.initialMass = job.initialMass;
+        st.baseIdx = job.baseIdx;
+        st.driftPos = 0;
+        st.rings = [];
+        st.stageJob = null;
+        massAt = -1;
+        runGrow(sim.state[sim.cur], M.ruleAt(st.baseIdx, 0, sp));
+      }
+    }
+
+    const activeRule = M.ruleAt(st.baseIdx, st.driftPos, sp);
 
     // Bar-turning ambient current: turns 90 deg per bar on the continuous clock; follows audio level in no-beat mode.
     const turnAng = (cc.cb / bpb) * (Math.PI * 0.5);
     const curAmp = curP.driftFlow * (w + (1 - w) * (0.65 + 0.7 * eLevel));
     const currentVec = [curAmp, Math.cos(turnAng), Math.sin(turnAng)];
 
-    // 16-bar regional drop gyres (scaled by beat gain when driven by the section clock; manual button always runs).
+    // 16-bar regional drop gyres: scale by beat gain * beat weight w so no-beat mode drifts and divides without gyres.
     const manualAge = st.time - st.gyreAt;
     const gyre = M.sectionGyres(cc.cb, st.seed, bpb, manualAge);
-    const gyreBeatScale = manualAge >= 0 && manualAge < 4.5 ? 1 : Math.min(1.5, B.eff);
+    const gyreBeatScale = manualAge >= 0 && manualAge < 4.5 ? 1 : Math.min(1.5, B.eff) * w;
     U.gyres.fill(0);
     if (gyre.active && gyreBeatScale > 0.01) {
       gyre.centres.forEach((c, i) => {
@@ -1109,25 +1292,15 @@ export function createScene() {
       });
     }
 
-    const dtSim = M.clamp(rule.dt * curP.dtScale * (1 + 0.22 * M.clamp01((valOr(ctl.drift) - 0.5) * 2)), 0.05, 0.46);
+    const dtSim = M.clamp(activeRule.dt * curP.dtScale * (1 + 0.22 * M.clamp01((M.val(ctl.drift) - 0.5) * 2)), 0.05, 0.46);
 
-    st.acc += realDt;
+    if (!justWarmed) st.acc += realDt;
     let stepped = 0;
     while (st.acc >= M.STEP * 0.999 && stepped < 3) {
       st.time += M.STEP;
-      U.rings.fill(0);
-      U.ringPhases.fill(0);
-      const liveRings = st.rings.filter(rg => st.time - rg.at >= 0 && st.time - rg.at < M.BEAT.RING_LIFE);
-      liveRings.slice(-MAX_RINGS).forEach((rg, i) => {
-        const prog = M.clamp01((st.time - rg.at) / M.BEAT.RING_LIFE);
-        const rad = 0.035 + 0.42 * prog;
-        const env = Math.sin(Math.PI * prog) * (1 - 0.30 * prog);
-        U.rings.set([rg.x, rg.y, rad, M.BEAT.RING_PUSH * rg.strength * env], i * 4);
-        U.ringPhases.set([rg.phase, 0], i * 2);
-      });
-
-      simStep({
-        rule,
+      packRings(st.time, false);
+      sim.cur = stepBank(sim.state, sim.cur, {
+        rule: activeRule,
         dt: dtSim,
         currentVec,
         rings: U.rings,
@@ -1140,16 +1313,12 @@ export function createScene() {
       stepped++;
     }
     if (stepped === 3) st.acc = 0;
+    // If background stage warm-up swapped or stepped == 0, ensure uGrowth reflects current sim.state before DRAW_FS.
+    if (stepped === 0 || st.stageJob) runGrow(sim.state[sim.cur], activeRule);
     st.rings = st.rings.filter(rg => st.time - rg.at < M.BEAT.RING_LIFE);
 
     // Pack rings at display time for the subtle glass-normal ripple
-    U.rings.fill(0);
-    st.rings.slice(-MAX_RINGS).forEach((rg, i) => {
-      const prog = M.clamp01(Math.max(0, st.time - rg.at) / M.BEAT.RING_LIFE);
-      const rad = 0.035 + 0.42 * prog;
-      const env = Math.sin(Math.PI * prog) * (1 - 0.30 * prog) * Math.min(1.6, rg.strength);
-      U.rings.set([rg.x, rg.y, rad, env], i * 4);
-    });
+    packRings(st.time, true);
 
     // Side dark-field condenser angle precesses gently (+/-0.38 rad over 4 bars) around upper-left (2.35 rad).
     const lightAng = 2.35 + 0.38 * Math.sin((2 * Math.PI * cc.cb) / (4 * bpb));
@@ -1197,13 +1366,15 @@ export function createScene() {
     st.view = {
       beats: b,
       lookBeats: cc.cb,
-      setting: rule.activeKey,
-      sheetId: rule.sheetId,
+      setting: activeRule.activeKey,
+      sheetId: activeRule.sheetId,
       grid: [sim.w, sim.h],
       simPrecision,
       render: [T.scene.w, T.scene.h],
       canvas: [fw, fh],
       floatTargets: simPrecision !== '' && renderFloat,
+      ready: true,
+      warming: !!st.stageJob,
     };
     st.metrics = {
       w,
@@ -1216,10 +1387,10 @@ export function createScene() {
       dt: Math.round(dtSim * 10000) / 10000,
       glass: Math.round(glass * 1000) / 1000,
       deep: Math.round(deep * 1000) / 1000,
-      R: Math.round(rule.R * 100) / 100,
-      cross: Math.round(rule.cross * 1000) / 1000,
-      gyreGather: Math.round(gyre.gather * 1000) / 1000,
-      gyreBurst: Math.round(gyre.burst * 1000) / 1000,
+      R: Math.round(activeRule.R * 100) / 100,
+      cross: Math.round(activeRule.cross * 1000) / 1000,
+      gyreGather: Math.round(gyre.gather * gyreBeatScale * 1000) / 1000,
+      gyreBurst: Math.round(gyre.burst * gyreBeatScale * 1000) / 1000,
       kicks: st.kickN,
       kicksFromEnergy: st.energyN,
       steps: stepped,
@@ -1265,8 +1436,6 @@ export function createScene() {
     },
   };
 }
-
-const valOr = v => (Number.isFinite(v) ? M.clamp01(v) : 0.5);
 
 const RANGES = [
   ['species', 'species (1 … 3 + symbiosis)'],
