@@ -275,5 +275,29 @@ export const intensityOf = m => 0.6 + 0.8 * clamp01(Number.isFinite(m) ? m : 0.5
 // the finished print's light: a fixed uniform scale of the picture as sent (no colour change; the brief's peak-light
 // limit; the look's mock-ups used the same 0.88)
 export const PRINT_LIGHT = 0.88;
+// ...capped per picture (the user's pick, 30 Dec, after the box's comfort row failed on the bright card): the box's
+// 10-degree window (qa/check-shared.mjs, "comfort"; tools/light-probe.mjs: a quarter of the width, 4:3, so at 16:9 a
+// third of the height high and 4/9 of it wide) may average at most 0.80 of white. A print whose brightest window would
+// pass PRINT_WIN at PRINT_LIGHT gets one lower uniform scale, worked out once when it loads; every other picture keeps
+// PRINT_LIGHT exactly. Still one scale on every pixel and channel: no colour change.
+export const COMFORT_WIN = { w: 4 / 9, h: 1 / 3 };
+export const PRINT_WIN = 0.78;
+/** a print's light from its brightest window's mean (linear, 0..1, at full light): PRINT_LIGHT, or less for a bright
+ *  one. A picture that could not be read (peak null) counts as white: the cap holds for it too */
+export const printScale = peak => Math.min(PRINT_LIGHT, PRINT_WIN / (Number.isFinite(peak) && peak >= 0 ? Math.min(1, peak) : 1));
+/** the brightest comfort window's mean over a print: lum, its linear luminance (0..1) on a gw x gh grid covering the
+ *  print with its card, which is pw x ph screen heights on screen. A window taller or wider than the print is cut to it:
+ *  its mean over the print alone, never less than the screen's own (the dark round it only lowers that) */
+export function brightestWindow(lum, gw, gh, pw, ph) {
+  const ww = Math.max(1, Math.min(gw, Math.floor(COMFORT_WIN.w / pw * gw))), wh = Math.max(1, Math.min(gh, Math.floor(COMFORT_WIN.h / ph * gh)));
+  const S = new Float64Array((gw + 1) * (gh + 1));   // summed area
+  for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) S[(y + 1) * (gw + 1) + x + 1] = lum[y * gw + x] + S[y * (gw + 1) + x + 1] + S[(y + 1) * (gw + 1) + x] - S[y * (gw + 1) + x];
+  let best = 0;
+  for (let y = 0; y + wh <= gh; y++) for (let x = 0; x + ww <= gw; x++) {
+    const s = S[(y + wh) * (gw + 1) + x + ww] - S[y * (gw + 1) + x + ww] - S[(y + wh) * (gw + 1) + x] + S[y * (gw + 1) + x];
+    if (s > best) best = s;
+  }
+  return best / (ww * wh);
+}
 // the longest a video plays in the centre (the brief), seconds
 export const VIDEO_MAX_S = 10;

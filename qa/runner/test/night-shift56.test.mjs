@@ -4,8 +4,8 @@
 //     time, each riding as soon as its belt is free, so both belts are busy; the belts stand through the joiner's stop; the
 //     press takes the list in its order; the centre print at most 60 % of the height and clear of the wall
 //     and the press; the hold is 4 bars; the slicer cuts on the beat after the print stopped; the joiner first puts the
-//     strips in the wrong order, then right; the wall shows each item once; the gain capped at 2; no state (the same
-//     beat, the same factory)
+//     strips in the wrong order, then right; the wall shows each item once; the gain capped at 2; the print light at
+//     0.88, capped per picture by its brightest 10-degree window; no state (the same beat, the same factory)
 //   - three.js r187 running the scene in node against 47's GL stand-in (no pixels): init, a list through the seam, two
 //     sections of frames, the centre item in the list's order, one video at most playing, a list that fails leaves an
 //     empty factory running, dispose freeing every GL object
@@ -221,9 +221,14 @@ test('56 maths: no state (the same beat gives the same factory); fillers never t
 // ---------------------------------------------------------------- the scene on the GL stand-in
 // a document good enough for the scene: 2D canvases (the line, the signs, a clip's first frame), pictures that load at
 // once, videos that load at once and count their plays
+const BRIGHT_BYTE = 247, lin = b => ((b / 255 + 0.055) / 1.055) ** 2.4;
 function fakeDoc({ failPictures = false } = {}) {
   const videos = [];
-  const ctx = { font: '', textAlign: '', textBaseline: '', fillStyle: '', measureText: s => ({ width: 30 * String(s).length }), fillText() {}, drawImage() {} };
+  // a picture read back: the bright card (bright.jpg) almost white (sRGB 247), any other picture mid grey (120)
+  let drawn = null;
+  const ctx = { font: '', textAlign: '', textBaseline: '', fillStyle: '', measureText: s => ({ width: 30 * String(s).length }), fillText() {}, fillRect() {},
+    drawImage(src) { drawn = src; },
+    getImageData(x, y, w, h) { return { data: new Uint8ClampedArray(w * h * 4).fill(drawn && /bright\.jpg$/.test(drawn.src || '') ? BRIGHT_BYTE : 120) }; } };
   const createElement = tag => {
     if (tag === 'canvas') return { width: 300, height: 150, getContext: () => ctx };
     if (tag === 'img') {
@@ -284,6 +289,37 @@ test('56 scene: init, the list through the seam, two sections; the centre holds 
   sc.dispose();
   assert.equal(F.live.size, 0, `left after dispose: ${[...F.live].map(o => o.kind).join(', ')}`);
   assert.ok(doc.videos.every(v => v.paused));
+});
+
+test('56 maths: the print light capped per picture by its brightest comfort window; every other picture at PRINT_LIGHT exactly', () => {
+  assert.equal(M.PRINT_LIGHT, 0.88);
+  for (const peak of [0, 0.1, 0.5, M.PRINT_WIN / M.PRINT_LIGHT]) assert.equal(M.printScale(peak), M.PRINT_LIGHT, `peak ${peak}: as before`);
+  assert.equal(M.printScale(1), M.PRINT_WIN); assert.equal(M.printScale(null), M.PRINT_WIN, 'unread: counted as white');
+  assert.ok(Math.abs(M.printScale(0.934) * 0.934 - M.PRINT_WIN) < 1e-12, 'a bright card: its brightest window lands on PRINT_WIN');
+  assert.ok(M.PRINT_WIN < 0.80, 'under the box\'s 0.80');
+  // the window: a uniform print gives its own value; a bright spot smaller than the window is averaged with its dark
+  const gw = 80, gh = 60, flat = new Float32Array(gw * gh).fill(0.7);
+  assert.ok(Math.abs(M.brightestWindow(flat, gw, gh, 0.72, 0.54) - 0.7) < 1e-6);
+  const spot = new Float32Array(gw * gh); for (let y = 0; y < 10; y++) for (let x = 0; x < 10; x++) spot[y * gw + x] = 1;
+  const ww = Math.floor(M.COMFORT_WIN.w / 0.72 * gw), wh = Math.floor(M.COMFORT_WIN.h / 0.54 * gh);
+  assert.ok(Math.abs(M.brightestWindow(spot, gw, gh, 0.72, 0.54) - 100 / (ww * wh)) < 1e-9, 'the spot averaged over one window');
+  // a print smaller than the window: its own mean (never less than the screen's)
+  const half = new Float32Array(gw * gh).map((_, i) => (i % gw < gw / 2 ? 1 : 0));
+  assert.ok(Math.abs(M.brightestWindow(half, gw, gh, 0.2, 0.15) - 0.5) < 1e-9);
+});
+
+test('56 scene: the bright card held at its capped light, every other picture at 0.88 exactly, as before', async () => {
+  const { sc } = await start();
+  run(sc, 0, 1); for (let i = 0; i < 5; i++) { await tick(); run(sc, 0, 0.25); }
+  const seen = {};
+  for (let sec = 0; sec < LIST.length; sec++) {
+    run(sc, sec * 64 + 52, 4, 0.25); await tick(); run(sc, sec * 64 + 53, 1, 0.25);
+    const m = sc.qa.metrics; assert.equal(m.stage, 'hold'); seen[m.centre] = m.centreScale;
+  }
+  assert.ok('bright' in seen, 'the list has the bright card');
+  assert.ok(Math.abs(seen.bright - M.PRINT_WIN / lin(BRIGHT_BYTE)) < 1e-6 && seen.bright < M.PRINT_LIGHT, `bright: ${seen.bright}`);
+  for (const [id, v] of Object.entries(seen)) if (id !== 'bright') assert.equal(v, M.PRINT_LIGHT, `${id}: as before`);
+  sc.dispose();
 });
 
 test('56 scene: a clip that has not played flies out as its first-frame still, never a black VideoTexture; live once it showed a frame; each round from its start', async () => {

@@ -151,7 +151,8 @@
   "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
   "firstHeld": "__qa.nightShift && __qa.nightShift.firstHeld ? __qa.nightShift.firstHeld : 'none'",
   "stops": "__qa.nightShift && __qa.nightShift.stops !== undefined && __qa.nightShift.stops !== null ? __qa.nightShift.stops : -1",
-  "fixes": "__qa.nightShift && __qa.nightShift.fixes !== undefined && __qa.nightShift.fixes !== null ? __qa.nightShift.fixes : -1"
+  "fixes": "__qa.nightShift && __qa.nightShift.fixes !== undefined && __qa.nightShift.fixes !== null ? __qa.nightShift.fixes : -1",
+  "firstScale": "__qa.nightShift && __qa.nightShift.firstScale !== undefined && __qa.nightShift.firstScale !== null ? __qa.nightShift.firstScale : -1"
  },
  "gates": [
   {
@@ -567,6 +568,27 @@
     "video"
    ],
    "name": "first held: video (job 6): the made test clip"
+  },
+  {
+   "metric": "value.firstScale",
+   "min": 0.8,
+   "max": 0.86,
+   "variant": [
+    "bright"
+   ],
+   "name": "the bright card capped: its light under 0.88, so its brightest 10-degree window stays at 0.78 (the user, 30 Dec)"
+  },
+  {
+   "metric": "value.firstScale",
+   "min": 0.88,
+   "max": 0.88,
+   "variant": [
+    "hold",
+    "tall",
+    "wide",
+    "video"
+   ],
+   "name": "every other made picture at 0.88 of its light, as before the cap"
   },
   {
    "metric": "value.centreMaxH",

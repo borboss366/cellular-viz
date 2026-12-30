@@ -66,8 +66,13 @@ No buttons yet. The brief's `approve`, `reject`, `qr` and `next` come with steps
   factory. A pace that changes at a section's start is possible later.
 - **The centre is right of the frame's middle** (x 0.95 of 1.78), so the widest print clears the wall of prints and
   the press. The look's mock-up put it the same way.
-- **The finished picture is at 0.88 of its light**, the mock-ups' uniform scale: no colour change, and the bright card
-  stays under the clip limit.
+- **The finished picture is at 0.88 of its light**, the mock-ups' uniform scale: no colour change. **A very bright one
+  is capped** (the user's pick, 30 Dec, after the box's 10-degree window row failed on the bright card at 0.822): when a
+  picture loads, the scene reads its brightest 10-degree window (a third of the height by 4/9 of it, as the box's), and
+  a picture whose window would pass 0.78 at 0.88 gets one lower uniform scale, `0.78 / that window`. Every other
+  picture keeps 0.88 exactly. The cap holds wherever the picture is drawn (belt, centre, wall). A picture the page cannot
+  read back counts as white. A clip is measured on its first frame; a clip that brightens later is for the box's video
+  run to catch. Of the made test pictures only the bright card is capped, at 0.832.
 
 ## Tests and QA
 
@@ -76,7 +81,8 @@ No buttons yet. The brief's `approve`, `reject`, `qr` and `next` come with steps
   order, the 4-bar hold, the centre's size and room, the wall, the slicer and the joiner through the station seam, the
   scene on 47's GL stand-in (the list through the seam, the centre in order, one video at most, a failed list, dispose
   frees everything; a clip that has not played shows its first-frame still, never a black texture, and each round of
-  it starts from its start; `beat.g` is the knob's gain, 0..3, while the scene's terms cap at 2), the conventions.
+  it starts from its start; `beat.g` is the knob's gain, 0..3, while the scene's terms cap at 2; the bright card held
+  at its capped light, every other picture at 0.88 exactly), the print light's cap and its window, the conventions.
 - `qa/experiments/724.json`: the gates at the defaults, the hold of the colour card, the bright, tall and wide cards
-  and the clip (each run's `firstHeld`), the slicer's cut (from bar 10) and the joiner's stop (from bar 18), a missing list, the knob ends (reported), and the test-set opt-in.
+  and the clip (each run's `firstHeld`, and its light `firstScale`: the bright card's under 0.88, the others' 0.88), the slicer's cut (from bar 10) and the joiner's stop (from bar 18), a missing list, the knob ends (reported), and the test-set opt-in.
 - Clips, on the made test pictures only: branch `mac/factory-nightshift-clips`, `clips/724/`.

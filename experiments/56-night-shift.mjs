@@ -20,7 +20,8 @@
 //              level. No beat: the belts crawl
 // The finished picture is shown as sent: drawn last, straight to the canvas at the canvas's own resolution (not the
 // render scale), with no tone mapping, no vignette and no dither, at a fixed uniform PRINT_LIGHT of its light (the brief's
-// peak-light limit), at most 0.54 of the height. Pictures come only from the list (experiments/photo-factory-list.mjs,
+// peak-light limit), capped per picture so its brightest 10-degree window stays under the box's comfort limit
+// (M.printScale, worked out once on load: only a very bright picture comes out lower), at most 0.54 of the height. Pictures come only from the list (experiments/photo-factory-list.mjs,
 // the seam); a list that does not load leaves an empty factory working, never a black frame.
 // three.js r187, vendored flat in experiments/vendor/. Colour: three's linear sRGB working space; the factory renders
 // into a 4x multisampled half-float target at the render scale, then one final pass to the canvas (the corners' vignette,
@@ -53,6 +54,28 @@ const TEXT_MAX_W = M.TEXT_MAX_W;
 // ---------------------------------------------------------------- the pictures
 // one entry per list item: its picture as a texture (a photo), or its clip's video element with a still of its first
 // frame (a video). Loaded when a job near now needs it; the oldest unneeded entries are freed past CACHE_MAX
+// sRGB byte -> linear light (the box's and tools/light-probe.mjs's reading of a frame)
+const LIN = Float32Array.from({ length: 256 }, (_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+const MEASURE_MAX = 512;   // the longest side of the copy measured: fine detail is averaged in linear light, not by the canvas
+// a print's brightest comfort window at full light (M.brightestWindow), read once from a copy of the picture inside its
+// card as the centre shows it; M.printScale caps the print's light by it. A picture the page cannot read back (another
+// server without CORS, or no 2D canvas) gives null, which the cap treats as white
+function measurePrint(doc, src, item) {
+  try {
+    const cs = M.centreSize(item), bd = L.centre.border, pw = cs.w + 2 * bd, ph = cs.h + 2 * bd;
+    const nw = src.naturalWidth || src.videoWidth || src.width || item.w, px = nw * pw / cs.w;   // the card's width in the picture's pixels
+    const scale = Math.min(1, MEASURE_MAX / Math.max(px, px * ph / pw, 1));
+    const gw = Math.max(8, Math.round(px * scale)), gh = Math.max(8, Math.round(px * scale * ph / pw));
+    const c = doc.createElement('canvas'); c.width = gw; c.height = gh;
+    const x = c.getContext('2d');
+    x.fillStyle = HEX.card; x.fillRect(0, 0, gw, gh);
+    const bx = bd / pw * gw, by = bd / ph * gh;
+    x.drawImage(src, bx, by, gw - 2 * bx, gh - 2 * by);
+    const d = x.getImageData(0, 0, gw, gh).data, lum = new Float32Array(gw * gh);
+    for (let i = 0; i < gw * gh; i++) lum[i] = 0.2126 * LIN[d[4 * i]] + 0.7152 * LIN[d[4 * i + 1]] + 0.0722 * LIN[d[4 * i + 2]];
+    return M.brightestWindow(lum, gw, gh, pw, ph);
+  } catch { return null; }
+}
 function createPictures(doc) {
   const cache = new Map();
   let loads = 0, fails = 0;
@@ -62,6 +85,7 @@ function createPictures(doc) {
     img.onload = () => {
       if (e.freed) return;
       const t = new Texture(img); t.colorSpace = SRGBColorSpace; t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
+      e.peak = measurePrint(doc, img, item); e.scale = M.printScale(e.peak);
       e.tex = t; e.still = t; e.state = 'ready'; loads++;
     };
     img.onerror = () => { if (!e.freed) { e.state = 'failed'; fails++; } };
@@ -78,6 +102,8 @@ function createPictures(doc) {
       c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
       const s = new CanvasTexture(c); s.colorSpace = SRGBColorSpace; s.minFilter = LinearMipmapLinearFilter; s.generateMipmaps = true;
       const t = new VideoTexture(v); t.colorSpace = SRGBColorSpace; t.minFilter = LinearFilter; t.generateMipmaps = false;
+      // the cap from the first frame (the stations' frame too); a clip that brightens later is the box's video run's to see
+      e.peak = measurePrint(doc, c, item); e.scale = M.printScale(e.peak);
       e.still = s; e.tex = t; e.state = 'ready'; loads++;
     });
     // three's VideoTexture updates only from requestVideoFrameCallback while it plays; a seek or the first data must
@@ -90,7 +116,7 @@ function createPictures(doc) {
   function need(item, now) {
     let e = cache.get(item.id);
     if (!e) {
-      e = { id: item.id, item, state: 'loading', tex: null, still: null, video: null, img: null, freed: false, used: now, text: null, mats: {}, played: false, playK: null };
+      e = { id: item.id, item, state: 'loading', peak: null, scale: M.PRINT_LIGHT, tex: null, still: null, video: null, img: null, freed: false, used: now, text: null, mats: {}, played: false, playK: null };
       cache.set(item.id, e);
       if (item.kind === 'video') loadVideo(e, item); else loadPhoto(e, item);
     }
@@ -411,7 +437,7 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
   function picMat(e, live = false) {
     const key = live ? 'live' : 'still', tex = e && e.state === 'ready' ? (live ? e.tex : e.still) : null;
     if (!tex) return built.emptyWin;
-    if (!e.mats[key]) e.mats[key] = new MeshBasicMaterial({ map: tex, color: new Color(M.PRINT_LIGHT, M.PRINT_LIGHT, M.PRINT_LIGHT) });
+    if (!e.mats[key]) e.mats[key] = new MeshBasicMaterial({ map: tex, color: new Color(e.scale, e.scale, e.scale) });
     return e.mats[key];
   }
   function overMat(e, live) {
@@ -531,7 +557,7 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
     }
 
     // ---- the flight and the finished print (drawn last, as sent)
-    let centreH = 0, playing = 0, videoT = null, centreLive = false;
+    let centreH = 0, playing = 0, videoT = null, centreLive = false, centreScale = null;
     // the overlay comes up with the final pass's fade (the first half second after the programs are ready), not before it
     const fadeIn = ready && readyAt !== null ? M.smooth(0, 0.5, tNow - readyAt) : 0;
     const fl = F.flight;
@@ -571,8 +597,9 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
       const m = overMat(e, live); centreLive = live;
       B.flyG.visible = true; B.flyG.position.set(at.x, at.y, 0); B.flyG.rotation.z = fl.stage === 'hold' ? 0 : spin;
       B.flyCard.scale.set(at.w + 2 * bd * (at.w / cs.w), at.h + 2 * bd * (at.h / cs.h), 1);
-      B.flyCard.material.color.set(HEX.card).multiplyScalar(M.PRINT_LIGHT * opacity * fadeIn);
-      B.flyPic.visible = !!m; if (m) { B.flyPic.material = m; m.color.setScalar(M.PRINT_LIGHT * opacity * fadeIn); }
+      const printLight = e ? e.scale : M.PRINT_LIGHT; centreScale = printLight;
+      B.flyCard.material.color.set(HEX.card).multiplyScalar(printLight * opacity * fadeIn);
+      B.flyPic.visible = !!m; if (m) { B.flyPic.material = m; m.color.setScalar(printLight * opacity * fadeIn); }
       B.flyPic.scale.set(at.w, at.h, 1);
       if (fl.stage === 'hold') { centreH = at.h + 2 * bd; tally.centreMaxH = Math.max(tally.centreMaxH, centreH); if (tally.firstHeld === null) tally.firstHeld = it.id; }
       // the line under it, while it holds
@@ -614,7 +641,7 @@ export function createScene({ listFn = loadList, doc: docIn = null } = {}) {
       w, g: BT.g, frames, compiled: ready, list: list.state, listError: list.error, items: items.length, skipped: list.skipped,
       ready: ready && list.state !== 'loading' && loadedNeeded, loads: pics.loads, fails: pics.fails,
       job: F.sec.k, sb: F.sec.sb, stage: fl ? fl.stage : 'trip', centre: fl && fl.item ? fl.item.id : null, centreKind: fl && fl.item ? fl.item.kind : null,
-      centreH, centreMaxH: tally.centreMaxH, firstHeld: tally.firstHeld, playing, playingMax: tally.playingMax, videoT, centreLive,
+      centreH, centreMaxH: tally.centreMaxH, firstHeld: tally.firstHeld, firstScale: (fh => (fh && fh.state === 'ready' ? fh.scale : null))(tally.firstHeld !== null && pics ? pics.get(tally.firstHeld) : null), playing, playingMax: tally.playingMax, videoT, centreLive, centreScale,
       photoPos: F.photo.pos, videoPos: F.video.pos, photoSteps: tally.photoSteps, videoSteps: tally.videoSteps,
       cuts: tally.cuts, fixes: tally.fixes, releases: tally.releases, holds: tally.holds, look: F.look, slam: F.press.slam, lamps: { ...F.press.lamps },
       wall: F.wall.length, load, neon, intensity: light, kicks, dust, stop, stops: tally.stops,
