@@ -283,7 +283,7 @@ paging over holding Shift: "Page down yes."
    button the scene's layout leaves free (knob11, knob12 and button4
    for every gesture scene but Flow Lab, whose four buttons are full:
    its button4, recipe, goes to no control while a pad line is in its
-   map). A name the scene does not declare as a gesture is reported and
+   map: only its key Z on the stage, or a map line, reaches it). A name the scene does not declare as a gesture is reported and
    ignored. No pad line, nothing changes (`qa/runner/test/pad.test.mjs`).
 
 ## Checks

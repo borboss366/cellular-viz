@@ -354,7 +354,7 @@ function drawEntry() {
   const out = $('outside'); out.textContent = '';
   // a line on no place of the picture: refused (knob13, a bad pad line) in red; a good "pad" line (#653) plainly, the
   // host picks its two knobs and its button
-  for (const o of v.outside) { const x = document.createElement('span'); x.className = 'chip' + (o.problem ? ' bad' : ''); x.textContent = o.problem ? `not this slot's: ${o.place} -> ${o.name}` : `${o.place} -> ${o.name}`; x.title = o.problem || (o.place === 'pad' ? 'the pad: two knobs (x, y) and a button on this gesture; the scene host picks the ones its layout leaves free' : ''); out.appendChild(x); }
+  for (const o of v.outside) { const x = document.createElement('span'); x.className = 'chip' + (o.problem ? ' bad' : ''); x.textContent = o.problem && o.place !== 'pad' ? `not this slot's: ${o.place} -> ${o.name}` : `${o.place} -> ${o.name}`; x.title = o.problem || (o.place === 'pad' ? 'the pad: two knobs (x, y) and a button on this gesture; the scene host picks the ones its layout leaves free' : ''); out.appendChild(x); }
   // the controls, each with its short list (sets-map.mjs choices: only what checkMap and layoutOf allow)
   const box2 = $('ctls'); box2.textContent = '';
   for (const c of ctls) {

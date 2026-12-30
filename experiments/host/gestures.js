@@ -85,7 +85,8 @@ export function createGestures({ mod, scene, onError = null }) {
 //     right goes right, y turned right goes up.
 //   - Which controls: the last two knobs (knob12 down) and the last button (button4 down) the scene's layout leaves
 //     free; with none free, the last ones no map line names, and what the scene's layout had there goes to no control
-//     (pad.moved; the monitor can still press or set it). No pad line: nothing here runs, nothing changes.
+//     (pad.moved): not on the controller or the monitor's list, only its key on the stage, or a map line that puts it on
+//     another control (Flow Lab's recipe: Z, or "button3": "nextRecipe"). No pad line: nothing here runs, nothing changes.
 //   - A name the scene does not declare as a gesture, a scene that takes none, or no knob or button left is reported
 //     (console, __controls.problems) and ignored, as any bad map line.
 //   createPad({ search, mod, resolved, gestures, slot, report, now, changed, live }) -> null, or (before createValues and

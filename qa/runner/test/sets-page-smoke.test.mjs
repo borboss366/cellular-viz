@@ -148,11 +148,16 @@ test('sets.html: 40 preview clicks, one frame and one live WebGL context at the 
     save: document.getElementById('save').disabled, saveAs: document.getElementById('saveAs').disabled, use: document.getElementById('use').disabled }));
   // #653: a good "pad" line (52's wind) is no problem: drawn beside the picture plainly, not as a red chip; Save as and Use stay on
   fs.writeFileSync(path.join(root, 'sets', 'pad.json'), JSON.stringify({ name: 'pad', scenes: [{ s: '52-falling-leaves', map: { pad: 'wind' } }] }));
+  // review 2: a bad pad line is red, but the pad is this slot's: no "not this slot's"
+  fs.writeFileSync(path.join(root, 'sets', 'badpad.json'), JSON.stringify({ name: 'badpad', scenes: [{ s: '52-falling-leaves', map: { pad: 'gust' } }] }));
   await page.goto(`${base}/sets.html?set=pad&open=1`, { timeout: 30e3 });
   await page.waitForFunction(() => window.__qa && window.__qa.sets && window.__qa.sets.entry, null, { timeout: 20e3 });
   const pad = await page.evaluate(() => ({ entry: window.__qa.sets.entry, mapProblems: window.__qa.sets.mapProblems, chips: [...document.querySelectorAll('#outside .chip')].map(c => [c.textContent, c.className]),
     saveAs: document.getElementById('saveAs').disabled, use: document.getElementById('use').disabled }));
-  t.diagnostic(`corpus: report: sets page smoke ${JSON.stringify({ clicks: urls.length, cards: n, stills, q, iso, heard, wide, opened, saved, clash, pad, sheet: { steps: sheet.steps.length, rows: sheet.rows.length }, back, nullmap, slow, glWarnings: glWarnings.slice(0, 3), errors: errors.slice(0, 3) })}`);
+  await page.goto(`${base}/sets.html?set=badpad&open=1`, { timeout: 30e3 });
+  await page.waitForFunction(() => window.__qa && window.__qa.sets && window.__qa.sets.entry, null, { timeout: 20e3 });
+  const badpad = await page.evaluate(() => ({ mapProblems: window.__qa.sets.mapProblems, chips: [...document.querySelectorAll('#outside .chip')].map(c => [c.textContent, c.className]) }));
+  t.diagnostic(`corpus: report: sets page smoke ${JSON.stringify({ clicks: urls.length, cards: n, stills, q, iso, heard, wide, opened, saved, clash, pad, badpad, sheet: { steps: sheet.steps.length, rows: sheet.rows.length }, back, nullmap, slow, glWarnings: glWarnings.slice(0, 3), errors: errors.slice(0, 3) })}`);
   assert.deepEqual(errors, [], 'no page errors');
   assert.equal(urls.length, CLICKS);
   assert.deepEqual(slow, [], `every preview made its canvas context within ${PREVIEW_WAIT_MS / 1000} s`);
@@ -172,6 +177,7 @@ test('sets.html: 40 preview clicks, one frame and one live WebGL context at the 
   assert.ok(clash.entry.problems >= 1 && clash.mapProblems === 1, 'one entry with a problem');
   assert.deepEqual([clash.save, clash.saveAs, clash.use], [true, true, true], 'Save, Save as and Use it now are off while it stands');
   assert.deepEqual([pad.mapProblems, pad.entry.problems, pad.entry.outside, pad.entry.outsideBad], [0, 0, 1, 0], 'the pad line: no problem, beside the picture, not red');
+  assert.deepEqual(badpad, { mapProblems: 1, chips: [['pad -> gust', 'chip bad']] }, 'a bad pad line: red, and named as the slot\'s');
   assert.deepEqual(pad.chips, [['pad -> wind', 'chip']]); assert.deepEqual([pad.saveAs, pad.use], [false, false], 'Save as and Use it now on');
   for (const w of wide) assert.ok(w.scroll <= w.view, `no sideways scroll at 390 px on the ${w.tab} tab (${w.scroll} > ${w.view})`);
   assert.equal(q.preview.frames, 1, 'one preview frame');
