@@ -10,5 +10,5 @@ on the PR's branch, in headless Chrome on the Mac.
 
 The thin white ring is where the walker truly is, drawn by the clip tool, not by the scene. The walkers have a
 sensor's faults on: noise, 10 readings a second, short dropouts, a 0.6 s loss once a crossing, a jump (one walker) or
-two walkers' ids swapped (two). The scene is unchanged: the walkers reach it through the bodies adapter as its `wind`
+two walkers' ids swapped and, where they pass, the two seen as one and then parting with a new id (two). The two-walker clip was remade after round 1 of the review, when the merge was added. The scene is unchanged: the walkers reach it through the bodies adapter as its `wind`
 gesture, as the monitor's mouse does.
