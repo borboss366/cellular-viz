@@ -850,7 +850,7 @@ scan at a time becomes the people in it, then a `bodies` message, then the adapt
 
 | file | what it is |
 |---|---|
-| `experiments/bodies-scan.mjs` | `createScanTracker()`: the empty room learnt per beam (a beam missing in 90 % or more of its last 100 readings is open, a doorway; otherwise the 0.8 quantile of its returns), the beams nearer than it grouped into blobs (read round the whole circle, up to 2 missing returns bridged), leg-sized blobs under 0.6 m apart paired nearest first as one person, the blobs tracked (a k confirmed after 3 hits, dropped after 0.6 s unseen or 1.5 s while hidden, before a scan is matched, so a gap in the scans ends every k (0.6 s: before round 2 the drop came after matching, so 0.5 s was 0.6 s in effect) behind someone or inside one blob with them; place and velocity smoothed). A bad scan, a repeated one, one from the past or one under 4 ms after the last gives no body. `toBodies(tracks, t, area)`: a `bodies` message |
+| `experiments/bodies-scan.mjs` | `createScanTracker()`: the empty room learnt per beam (a beam missing in 90 % or more of its last 100 readings is open, a doorway; otherwise the 0.8 quantile of its returns), the beams nearer than it grouped into blobs (read round the whole circle, up to 2 missing returns bridged), leg-sized blobs under 0.6 m apart paired nearest first as one person, the blobs tracked (a k confirmed after 3 hits, dropped after 0.6 s unseen, or 1.5 s while hidden behind someone or inside one blob with them; the drop comes before a scan is matched, so a gap in the scans ends every k (0.6 s: before review round 2 the drop came after matching, so 0.5 s was 0.6 s in effect); place and velocity smoothed). A bad scan, a repeated one, one from the past or one under 4 ms after the last gives no body. `toBodies(tracks, t, area)`: a `bodies` message |
 | `experiments/bodies-fake-scan.mjs` | `fakeScans({ walks, legs })`: a made-up room and people, ray-cast in the C1's shape (500 beams of 0.72 deg, mm, 0 for no return, 12 m), with range noise and missing returns; people as torsos, or as two swinging legs; scenes: one, cross, stand, empty, a doorway, two side by side, one behind the sensor (across -180/180 deg), one leaving someone's side |
 | `qa/runner/test/bodies-scan.test.mjs` | the tracker on the fake scans, and scans through to the adapter |
 | `tools/scan-check.mjs` | a check by hand on a recording: `node tools/scan-check.mjs <file.jsonl>` prints summary numbers only (scans by bodies in them, ks by length, the tracker's counts); it writes nothing and prints no scan or place |
@@ -866,8 +866,9 @@ is seen both ways; at leg height a walker is one body (two without the leg merge
 two; a person straight behind the sensor is one blob, not two halves; one who leaves someone's side is dropped 0.65 s
 after (0.6 s and a scan), not 1.6; after a 3 s gap in the scans a walker comes back with a new k. Two people crossing at one point at one moment stay two bodies with no false body, and each keeps
 its own k, in 20 of seeds 1-20 (the test asks 19) and in 99 of seeds 1-100 (in the other, one of them gets a
-new k as they part, 0.64 m apart; no k changes hands). That crossing is the hard case. On the tracker before review round 1 (d99e921e) six of these tests
-fail (the crossing, the doorway, legs and the seam, leaving, bad scans, a standing person's stroke) and four pass.
+new k as they part, 0.64 m apart; no k changes hands). That crossing is the hard case. On the tracker before review round 1 (d99e921e) nine of these tests
+fail (the crossing, the doorway, legs and the seam, leaving, bad scans, a standing person's stroke, and round 2's gap,
+90 % boundary and 4 ms tests) and five pass.
 
 **On private recordings, checked by hand with `tools/scan-check.mjs`, not in the repo** (their source states no
 licence, so no file, excerpt, number as a fixture, picture or clip of them is in the repo or the pull request; summary
