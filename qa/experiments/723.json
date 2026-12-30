@@ -1,0 +1,517 @@
+{
+  "version": 1,
+  "id": "55-particle-lenia",
+  "page": "scene",
+  "note": "55 Particle Lenia ('Living Rosette', #716): 07-particle-lenia.html rebuilt as a raw WebGL2 GPU shader scene on the scene host (scene.html?s=55-particle-lenia). A cathedral rose window of 3D glass beads and spun gold wire (#D9A441, ruby #C2183C, amber #FF9D2E, turquoise #38E0D0 accent on fast beads), self-organised by the user's four October figures (small-ring, hard-rep, dense, loose) walking every 16 bars, with 1 grand central rosette + 4 smaller wing rosettes by default (N=456; 1 solo at rosettes=0, 1+6 at rosettes=1). Render scale 0.75 by default (1440x810 at 1080p). Variants test g1, g0, g3, nobeat, stir (?stirDemo=1), sec2 (?startBar=16: 16-bar walk to hard-rep), dense, loose, and both ends of every declared range. Shared passes run on g1. Includes testSet opt-in.",
+  "params": {
+    "s": "55-particle-lenia",
+    "capture": "1",
+    "labels": "0",
+    "seed": "1",
+    "beatKnob": "1",
+    "openKnob": "2",
+    "rosettesKnob": "3",
+    "wireKnob": "4"
+  },
+  "knobs": [
+    "open",
+    "rosettes",
+    "pace",
+    "wire",
+    "zoom",
+    "intensity"
+  ],
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "g1",
+      "params": {}
+    },
+    {
+      "name": "g0",
+      "params": {
+        "beatGain": 0
+      }
+    },
+    {
+      "name": "g3",
+      "params": {
+        "beatGain": 3
+      }
+    },
+    {
+      "name": "nobeat",
+      "params": {
+        "qaConfidence": 0
+      }
+    },
+    {
+      "name": "stir",
+      "params": {
+        "stirDemo": "1"
+      }
+    },
+    {
+      "name": "sec2",
+      "params": {
+        "startBar": 16
+      }
+    },
+    {
+      "name": "dense",
+      "params": {
+        "figure": "dense"
+      }
+    },
+    {
+      "name": "loose",
+      "params": {
+        "figure": "loose"
+      }
+    },
+    {
+      "name": "open0",
+      "params": {
+        "open": 0
+      }
+    },
+    {
+      "name": "open1",
+      "params": {
+        "open": 1
+      }
+    },
+    {
+      "name": "rosettes0",
+      "params": {
+        "rosettes": 0
+      }
+    },
+    {
+      "name": "rosettes1",
+      "params": {
+        "rosettes": 1
+      }
+    },
+    {
+      "name": "pace0",
+      "params": {
+        "pace": 0
+      }
+    },
+    {
+      "name": "pace1",
+      "params": {
+        "pace": 1
+      }
+    },
+    {
+      "name": "wire0",
+      "params": {
+        "wire": 0
+      }
+    },
+    {
+      "name": "wire1",
+      "params": {
+        "wire": 1
+      }
+    },
+    {
+      "name": "zoom0",
+      "params": {
+        "zoom": 0
+      }
+    },
+    {
+      "name": "zoom1",
+      "params": {
+        "zoom": 1
+      }
+    },
+    {
+      "name": "intensity0",
+      "params": {
+        "intensity": 0
+      }
+    },
+    {
+      "name": "intensity1",
+      "params": {
+        "intensity": 1
+      }
+    }
+  ],
+  "values": {
+    "g": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
+    "w": "__qa.particleLenia && Number.isFinite(__qa.particleLenia.w) ? __qa.particleLenia.w : -1",
+    "frames": "__qa.particleLenia && Number.isFinite(__qa.particleLenia.frames) ? __qa.particleLenia.frames : -1",
+    "simSteps": "__qa.particleLenia && Number.isFinite(__qa.particleLenia.simSteps) ? __qa.particleLenia.simSteps : -1",
+    "N": "__qa.particleLenia && Number.isFinite(__qa.particleLenia.N) ? __qa.particleLenia.N : -1",
+    "rosettes": "__qa.particleLenia && Number.isFinite(__qa.particleLenia.rosettes) ? __qa.particleLenia.rosettes : -1",
+    "figure": "__qa.particleLenia && __qa.particleLenia.figure ? __qa.particleLenia.figure : ''",
+    "floatTargets": "__qa.particleLenia && __qa.particleLenia.floatTargets ? 1 : 0",
+    "gpuSim": "__qa.particleLenia && __qa.particleLenia.gpuSim ? 1 : 0",
+    "renderW": "__qa.particleLenia && __qa.particleLenia.render ? __qa.particleLenia.render[0] : -1",
+    "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
+    "kicks": "__qa.particleLenia && Number.isFinite(__qa.particleLenia.kicks) ? __qa.particleLenia.kicks : -1",
+    "fromEnergy": "__qa.particleLenia && Number.isFinite(__qa.particleLenia.kicksFromEnergy) ? __qa.particleLenia.kicksFromEnergy : -1",
+    "repScale": "__qa.particleLenia && Number.isFinite(__qa.particleLenia.repScale) ? __qa.particleLenia.repScale : -1",
+    "pace": "__qa.particleLenia && Number.isFinite(__qa.particleLenia.pace) ? __qa.particleLenia.pace : -1",
+    "wire": "__qa.particleLenia && Number.isFinite(__qa.particleLenia.wire) ? __qa.particleLenia.wire : -1",
+    "zoom": "__qa.particleLenia && Number.isFinite(__qa.particleLenia.zoom) ? __qa.particleLenia.zoom : -1",
+    "intensity": "__qa.particleLenia && __qa.particleLenia.controls && Number.isFinite(__qa.particleLenia.controls.intensity) ? __qa.particleLenia.controls.intensity : -1",
+    "stirOk": "(() => { const s = __qa.particleLenia && __qa.particleLenia.stir; return s ? (s.demo ? s.drops > 0 && s.moves > 0 : s.drops === 0 && s.moves === 0) : false; })()"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.capture",
+      "equals": 1,
+      "name": "capture=1: the capture layout is on"
+    },
+    {
+      "metric": "value.frames",
+      "min": 60,
+      "name": "the rosettes were drawn (frames counted by the scene)"
+    },
+    {
+      "metric": "value.simSteps",
+      "min": 300,
+      "name": "GPU simulation warmed and stepped across the run"
+    },
+    {
+      "metric": "value.floatTargets",
+      "equals": 1,
+      "name": "half-float scene and bloom targets"
+    },
+    {
+      "metric": "value.gpuSim",
+      "equals": 1,
+      "name": "RGBA32F GPU particle simulation active"
+    },
+    {
+      "metric": "value.renderW",
+      "equals": 1440,
+      "name": "render scale 0.75 at 1080p (1440 wide)"
+    },
+    {
+      "metric": "value.rosettes",
+      "equals": 5,
+      "variant": "g1",
+      "name": "default company (rosettes 0.5): 1 central + 4 satellite rosettes"
+    },
+    {
+      "metric": "value.N",
+      "equals": 456,
+      "variant": "g1",
+      "name": "default company (rosettes 0.5): 456 glass beads"
+    },
+    {
+      "metric": "value.rosettes",
+      "equals": 1,
+      "variant": "rosettes0",
+      "name": "rosettes 0: 1 solo central rosette (200 beads)"
+    },
+    {
+      "metric": "value.N",
+      "equals": 200,
+      "variant": "rosettes0",
+      "name": "rosettes 0: 200 glass beads"
+    },
+    {
+      "metric": "value.rosettes",
+      "equals": 7,
+      "variant": "rosettes1",
+      "name": "rosettes 1: 1 central + 6 satellite rosettes (584 beads)"
+    },
+    {
+      "metric": "value.N",
+      "equals": 584,
+      "variant": "rosettes1",
+      "name": "rosettes 1: 584 glass beads"
+    },
+    {
+      "metric": "value.figure",
+      "equals": "small-ring",
+      "variant": "g1",
+      "name": "section 1 (bars 0..15): October figure small-ring"
+    },
+    {
+      "metric": "value.figure",
+      "equals": "hard-rep",
+      "variant": "sec2",
+      "name": "section 2 (from bar 16): walked to October figure hard-rep"
+    },
+    {
+      "metric": "value.figure",
+      "equals": "dense",
+      "variant": "dense",
+      "name": "?figure=dense: October figure dense"
+    },
+    {
+      "metric": "value.figure",
+      "equals": "loose",
+      "variant": "loose",
+      "name": "?figure=loose: October figure loose"
+    },
+    {
+      "metric": "value.stirOk",
+      "equals": true,
+      "name": "stir gesture reached the scene on stir variant, idle otherwise"
+    },
+    {
+      "metric": "value.g",
+      "equals": 0,
+      "variant": "g0",
+      "name": "?beatGain=0: g 0"
+    },
+    {
+      "metric": "value.g",
+      "equals": 3,
+      "variant": "g3",
+      "name": "?beatGain=3: g 3 (top of the beat knob)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 1,
+      "variant": [
+        "g1",
+        "nobeat",
+        "stir",
+        "sec2",
+        "dense",
+        "loose",
+        "open0",
+        "open1",
+        "rosettes0",
+        "rosettes1",
+        "pace0",
+        "pace1",
+        "wire0",
+        "wire1",
+        "zoom0",
+        "zoom1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "no beat knob turned: g 1"
+    },
+    {
+      "metric": "value.w",
+      "min": 0.95,
+      "variant": "g1",
+      "name": "metronome locked: beat weight 1"
+    },
+    {
+      "metric": "value.w",
+      "max": 0.05,
+      "variant": "nobeat",
+      "name": "?qaConfidence=0: no-beat mode (beat weight 0)"
+    },
+    {
+      "metric": "value.kicks",
+      "min": 8,
+      "variant": "g1",
+      "name": "the clock's kicks arrive"
+    },
+    {
+      "metric": "value.fromEnergy",
+      "min": 1,
+      "report": true,
+      "variant": "nobeat",
+      "name": "no-beat: audio energy kicks drive the rosettes"
+    },
+    {
+      "metric": "value.repScale",
+      "equals": 1,
+      "variant": "g1",
+      "name": "open untouched (0.5): repulsion scale 1"
+    },
+    {
+      "metric": "value.repScale",
+      "equals": 0.62,
+      "variant": "open0",
+      "name": "open 0: tight jewel medallion (repulsion scale 0.62)"
+    },
+    {
+      "metric": "value.repScale",
+      "equals": 1.5,
+      "variant": "open1",
+      "name": "open 1: wide cathedral tracery (repulsion scale 1.5)"
+    },
+    {
+      "metric": "value.pace",
+      "equals": 1,
+      "variant": "g1",
+      "name": "pace untouched (0.5): speed 1x"
+    },
+    {
+      "metric": "value.pace",
+      "equals": 0.45,
+      "variant": "pace0",
+      "name": "pace 0: slow turn and drift (0.45x)"
+    },
+    {
+      "metric": "value.pace",
+      "equals": 2,
+      "variant": "pace1",
+      "name": "pace 1: lively walk and turn (2x)"
+    },
+    {
+      "metric": "value.wire",
+      "equals": 1.05,
+      "variant": "g1",
+      "name": "wire untouched (0.5): gold wire & ripples 1.05"
+    },
+    {
+      "metric": "value.wire",
+      "equals": 0.45,
+      "variant": "wire0",
+      "name": "wire 0: subdued leading, pure glass beads (0.45)"
+    },
+    {
+      "metric": "value.wire",
+      "equals": 1.65,
+      "variant": "wire1",
+      "name": "wire 1: vivid gold filigree & outer ripples (1.65)"
+    },
+    {
+      "metric": "value.zoom",
+      "equals": 1,
+      "variant": "g1",
+      "name": "zoom untouched (0.5): framing 1x"
+    },
+    {
+      "metric": "value.zoom",
+      "equals": 1.28,
+      "variant": "zoom0",
+      "name": "zoom 0: wide rose-window view (1.28x)"
+    },
+    {
+      "metric": "value.zoom",
+      "equals": 0.78,
+      "variant": "zoom1",
+      "name": "zoom 1: central jewel close-up (0.78x)"
+    },
+    {
+      "metric": "value.intensity",
+      "min": 0.59,
+      "max": 0.61,
+      "variant": "intensity0",
+      "name": "intensity 0: exposure 0.6"
+    },
+    {
+      "metric": "value.intensity",
+      "min": 0.99,
+      "max": 1.01,
+      "variant": "g1",
+      "name": "intensity untouched (0.5): exposure 1"
+    },
+    {
+      "metric": "value.intensity",
+      "min": 1.39,
+      "max": 1.41,
+      "variant": "intensity1",
+      "name": "intensity 1: exposure 1.4"
+    },
+    {
+      "metric": "clip",
+      "max": 1,
+      "variant": [
+        "g1",
+        "g0",
+        "g3",
+        "nobeat",
+        "stir",
+        "sec2",
+        "dense",
+        "loose"
+      ],
+      "name": "at most 1 % clipped pixels at defaults"
+    },
+    {
+      "metric": "clip",
+      "max": 1,
+      "report": true,
+      "variant": [
+        "open0",
+        "open1",
+        "rosettes0",
+        "rosettes1",
+        "pace0",
+        "pace1",
+        "wire0",
+        "wire1",
+        "zoom0",
+        "zoom1",
+        "intensity0",
+        "intensity1"
+      ],
+      "name": "clipped pixels at knob ends (reported, the VJ's call)"
+    },
+    {
+      "metric": "lum.mean",
+      "max": 25,
+      "report": true,
+      "name": "dark (mean luminance, % of white)"
+    },
+    {
+      "metric": "lum.max",
+      "max": 25,
+      "report": true,
+      "name": "no frame brightens as a whole (brightest sampled frame, % of white)"
+    },
+    {
+      "metric": "fps.p05",
+      "min": 55,
+      "report": true,
+      "name": "holds 60 fps alone at 1080p"
+    },
+    {
+      "metric": "frameMs.p95",
+      "max": 16.7,
+      "report": true,
+      "name": "p95 frame time at 1080p"
+    }
+  ],
+  "shared": {
+    "variants": [
+      "g1"
+    ],
+    "default": false
+  },
+  "record": {
+    "stills": 1
+  },
+  "debug": {
+    "console": true,
+    "screenshotAtFrame": [
+      360,
+      375,
+      390,
+      405,
+      420,
+      435,
+      450,
+      465
+    ]
+  },
+  "testSet": {
+    "name": "Particle Lenia",
+    "page": "scene.html",
+    "query": {
+      "s": "55-particle-lenia",
+      "openKnob": "2",
+      "rosettesKnob": "3",
+      "wireKnob": "4"
+    }
+  }
+}
