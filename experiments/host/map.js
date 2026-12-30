@@ -74,7 +74,7 @@ export function suggested(controls) {
 export function layoutOf(controls, lines, report) {
   const layout = suggested(controls), placed = new Map(), kind = new Map(controls.map(c => [c.name, c.kind]));
   for (const [control, name] of lines) {
-    if (!(control in layout)) { report(`map: ${control} is not a control of the slot (knob1-knob12, fader2-fader4, button1-button4; fader1 is the level; the pad comes in stage 4)`); continue; }
+    if (!(control in layout)) { if (control !== 'pad') report(`map: ${control} is not a control of the slot (knob1-knob12, fader2-fader4, button1-button4, pad; fader1 is the level)`); continue; }   // the pad: host/gestures.js createPad
     if (name !== null && !kind.has(name)) { report(`map: ${control} -> "${name}": the scene declares no such control; ignored`); continue; }
     if (name !== null && !takes(control, kind.get(name))) { report(`map: ${control} -> "${name}" is a ${kind.get(name)}; ${BUTTONS.includes(control) ? 'a button takes an action, a switch or a choice' : KNOBS.includes(control) ? 'a knob takes a range or a choice' : 'a fader takes a range'}`); continue; }
     if (placed.has(control)) { report(`map: ${control} twice; the first line holds`); continue; }
@@ -136,8 +136,7 @@ export function resolveMap({ search, mod, adapter = {}, slot = null, report = ()
       const x = n && list.find(y => y.name === n);
       if (!x || BUTTONS.includes(control)) continue;
       x.control = control;
-      if (KNOBS.includes(control)) { const i = KNOBS.indexOf(control); Object.assign(x, { knob: (i % 4) + 1 + off, row: Math.floor(i / 4) + 1 }); }
-      else x.fader = FADERS.indexOf(control) + 2 + off;
+      if (KNOBS.includes(control)) Object.assign(x, knobAt(control, slot)); else x.fader = FADERS.indexOf(control) + 2 + off;
       if (virt.has(n)) x.virt = virt.get(n);
     }
   } else for (const x of list) if (x.knob) x.control = 'knob' + (x.knob - off >= 1 ? x.knob - off : x.knob);
@@ -148,6 +147,7 @@ export function resolveMap({ search, mod, adapter = {}, slot = null, report = ()
   return { search: s ? '?' + s : '', map: hasMap, layout, list, problems };
 }
 
+export const knobAt = (control, slot) => { const i = KNOBS.indexOf(control); return { knob: (i % 4) + 1 + (slot === 'B' ? 4 : 0), row: Math.floor(i / 4) + 1 }; };   // knob1-12 on the device: column (1-8, B's half in), row; also the pad's
 // the conductor's shape (slot.js's controls message): [{ knob, name }] by knob (stage 3: row 1's)
 export const knobList = resolved => resolved.list.filter(x => x.knob && (x.row || 1) === 1).map(x => ({ knob: x.knob, name: x.name })).sort((a, b) => a.knob - b.knob);
 
@@ -168,7 +168,7 @@ function valueOf(x, c, clock) {
 export function createPublisher({ win, resolved, name, slot, buttons = () => [], values = null }) {
   let seq = 0, last = -Infinity, c0 = null, k0 = null;
   const on = resolved.list.filter(x => x.knob || x.fader);
-  const value = (x, c, clock) => (values ? values.shown(x.name) : valueOf(x, c, clock));
+  const value = (x, c, clock) => (x.get ? x.get() : values ? values.shown(x.name) : valueOf(x, c, clock));   // x.get: the pad's knobs (host/gestures.js)
   const publish = (c, clock) => {
     c0 = c; k0 = clock;
     win.__controls = { v: 1, seq: seq++, slot, scene: name, problems: resolved.problems.slice(), buttons: buttons(),

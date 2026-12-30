@@ -54,6 +54,11 @@ is merged by the box after its PASS, and listed in
   file, the conductor, the clock, `beatd`, the runner or other docs is
   never merged this way.
 - FAIL never merges. `PASS (n flaky: ...)` does.
+- **A pull request on `hold` never merges by itself** (the user,
+  29 Dec): it waits for him even after a PASS (`test-set.mjs`
+  `holdVerdict`, asked by `qa/test-pr.sh` before the merge). Found on
+  #724, a new scene on hold for his look that the box would have
+  merged.
 - **The test set is not the show.** The show's slots read `set.json`.
   `set.html?set=test` and `slot.html?set=test` open the test set for
   the user's audition only; the show never uses that option. Nothing

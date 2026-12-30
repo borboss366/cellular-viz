@@ -110,6 +110,8 @@ test('controls 1, the set walk: every hosted scene declares CONTROLS; every map 
     if (e.query.s !== '13-flow-lab') others.forEach((c, i) => { assert.equal(c.label, mod.TRIGGERS[i].label); assert.equal(c.trigger || c.name, mod.TRIGGERS[i].name); });
     assert.ok(!Object.keys(e.query).some(k => /Knob$/.test(k)), `${at}: no *Knob params, the map says the knobs`);
     for (const [k, v] of Object.entries(e.map || {})) {
+      // the pad (stage 4, #653) names one of the scene's gestures
+      if (k === 'pad') { assert.ok(v === null || (mod.GESTURES || []).some(g => g.name === v), `${at}: map pad -> ${v} is a declared gesture`); continue; }
       assert.match(k, /^(knob([1-9]|1[0-2])|fader[2-4]|button[1-4])$/, at);
       const kind = v !== null && C.find(c => c.name === v)?.kind;
       if (v !== null) assert.ok(k.startsWith('knob') ? ['range', 'choice'].includes(kind) : k.startsWith('fader') ? kind === 'range' : ['action', 'switch', 'choice'].includes(kind), `${at}: map ${k} -> ${v} is declared, of a kind ${k} takes`);
@@ -182,18 +184,18 @@ test('controls 1: an unknown name is reported once and ignored; so are a non-ran
   assert.deepEqual(parseMap('knob2.speed_knob3.-').lines, [['knob2', 'speed'], ['knob3', null]]);
 });
 
-test('controls 3: what a slot does not have (fader1, the other half, the pad, knob13+, button5+) is refused with a clear message', () => {
+test('controls 3: what a slot does not have (fader1, the other half, knob13+, button5+) is refused with a clear message; the pad is host/gestures.js\'s (#653)', () => {
   const r = run('?map=fader1.speed_fader5.speed_button5.burst_pad.speed_knob13.speed');
   assert.deepEqual(r.layout, suggested(MOD.CONTROLS));
-  assert.equal(r.said.length, 5);
-  for (const m of r.said) assert.match(m, /is not a control of the slot \(knob1-knob12, fader2-fader4, button1-button4; fader1 is the level; the pad comes in stage 4\)/);
+  assert.equal(r.said.length, 4, 'the pad line is not layoutOf\'s to refuse: createPad checks it (pad.test.mjs)');
+  for (const m of r.said) assert.match(m, /is not a control of the slot \(knob1-knob12, fader2-fader4, button1-button4, pad; fader1 is the level\)/);
   assert.match(run('?map=fader3.colours').said[0], /is a choice; a fader takes a range/);
   assert.deepEqual(run('?map=knob6.colours').said, [], 'a choice on a knob');
   // set.js refuses it in the set too
   const bad = { version: 1, scenes: [{ page: 'scene.html', query: { s: '29-neon-tunnel' }, map: { fader1: 'speed', knob3: 'x y', knob2: null, knob12: 'turn', fader4: 'speed' } }, { page: '13-flow-lab.html', map: { knob2: 'curl' } }] };
   const errs = SetLib.validate(bad);
   assert.equal(errs.length, 3, errs.join(' | '));
-  assert.match(errs[0], /scenes\[0\]\.map\.fader1: a map names knob1-knob12, fader2-fader4 and button1-button4 \(fader1 is the slot's level; the pad comes in stage 4\)/);
+  assert.match(errs[0], /scenes\[0\]\.map\.fader1: a map names knob1-knob12, fader2-fader4, button1-button4 and pad \(fader1 is the slot's level\)/);
   assert.match(errs[1], /map\.knob3: a control's name/);
   assert.match(errs[2], /scenes\[1\]\.map: only a scene on the scene host/);
 });

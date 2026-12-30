@@ -335,7 +335,7 @@ test('controls 2, mapping: no map: actions and switches on buttons 1-4 in declar
   pub.now(); assert.equal(win.__controls.seq, 1, 'published at once on a press');
   // set.js: a map may name buttons now
   assert.deepEqual(SetLib.validate({ version: 1, scenes: [{ page: 'scene.html', query: { s: '26-lattice-gas' }, map: { button1: 'freeze', button4: null } }] }), []);
-  assert.match(SetLib.validate({ version: 1, scenes: [{ page: 'scene.html', query: { s: '26-lattice-gas' }, map: { button5: 'freeze' } }] })[0], /a map names knob1-knob12, fader2-fader4 and button1-button4/);
+  assert.match(SetLib.validate({ version: 1, scenes: [{ page: 'scene.html', query: { s: '26-lattice-gas' }, map: { button5: 'freeze' } }] })[0], /a map names knob1-knob12, fader2-fader4, button1-button4 and pad/);
   // CONTROLS: hold on an off switch only; trigger names a TRIGGERS entry of an action or switch
   const bad = d => resolveMap({ search: '?map=knob2.x', mod: { CONTROLS: [MOD.CONTROLS[0], d] }, report: () => {} }).problems[0] || '';
   assert.match(bad({ name: 'x', label: 'x', kind: 'action', hold: true }), /hold: true, on a switch that is off by default/);
@@ -369,6 +369,7 @@ test('controls 2, the set walk: every map names only what its scene declares, of
     const s = e.query.s, C2 = MODS[s].CONTROLS;
     for (const [k, v] of Object.entries(e.map || {})) {
       if (v === null) continue;
+      if (k === 'pad') { assert.ok((MODS[s].GESTURES || []).some(g => g.name === v), `${e.name}: pad -> ${v} is a declared gesture`); continue; }
       const kind = C2.find(c => c.name === v)?.kind;
       assert.ok(k.startsWith('button') ? ['action', 'switch', 'choice'].includes(kind) : kind === 'range', `${e.name}: ${k} -> ${v} (${kind})`);
     }
