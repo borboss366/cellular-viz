@@ -75,6 +75,10 @@ linear-HDR dark-field glass pass at default `renderScale` 0.75 (`1440x810` at `1
 - **Kick current rings** (`barRingOrigin`, `FLOW_FS`): each kick launches an expanding zero-integral radial and 3-lobe
   curl current ring (`RING_LIFE = 0.62 s`) from an origin that steps to a new quadrant every bar. Mass is shoved and
   dented locally while total mass per species stays invariant.
+- **Mass over time (round 3 of #727):** the flow conserves mass, but the float reintegration loses about 1.5e-7 of it
+  a step, whatever the flow does (720 steps read the same drift in the gyre, nobeat and g0 variants). That is about
+  3 % an hour at 60 steps a second: not visible within a set. The box's 0.2 % gate is reached only after about
+  3.5 minutes, so its 24 s runs never come near it; a long-run check would need its own run.
 - **Bar-turning current and condenser precession**: a gentle divergence-free ocean drift turns 90° every bar while the
   side condenser light precesses `+/- 0.38 rad` over 4 bars.
 - **Sixteen-bar regional drop gyres** (`sectionGyres`): over bars 12–16 of each 16-bar section, four quadrant gyres

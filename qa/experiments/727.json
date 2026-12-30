@@ -2,7 +2,7 @@
   "version": 1,
   "id": "54-flow-lenia",
   "page": "scene",
-  "note": "54 Flow Lenia (Glass Plankton, #716): 3-species mass-conserving Flow-Lenia rebuilt in raw WebGL2 on the scene host, scene.html?s=54-flow-lenia, using the five rule settings picked on 29 Dec (#21 ecosystem, #17 shells, #9 worms, #5 mitotic, #11 coils). Native 480x270 16:9 torus (RGBA32F state + 48x27 mass summary, RGBA16F growth and MRT flow), default renderScale 0.75 (1440x810 at 1080p). Variants cover g1, g0, g3, nobeat (?qaConfidence=0) and 0/1 ends of every declared range: species, drift, current, glass, deep, intensity. Includes testSet opt-in per the 29 Dec set ruling.",
+  "note": "54 Flow Lenia (Glass Plankton, #716): 3-species mass-conserving Flow-Lenia rebuilt in raw WebGL2 on the scene host, scene.html?s=54-flow-lenia, using the five rule settings picked on 29 Dec (#21 ecosystem, #17 shells, #9 worms, #5 mitotic, #11 coils). Native 480x270 16:9 torus (RGBA32F state + 48x27 mass summary, RGBA16F growth and MRT flow), default renderScale 0.75 (1440x810 at 1080p). Variants cover g1, g0, g3, nobeat (?qaConfidence=0) and 0/1 ends of every declared range: species, drift, current, glass, deep, intensity. g0, nobeat and gyre start at ?startBar=12, because the scheduled section gyres gather over bars 12..16 and burst on bar 16's downbeat: gyre proves they run (gather and burst peaks), g0 and nobeat that they stay off without the beat. Includes testSet opt-in per the 29 Dec set ruling.",
   "params": {
     "s": "54-flow-lenia",
     "capture": "1",
@@ -143,6 +143,7 @@
     "speciesCount": "__qa.flowLenia && __qa.flowLenia.speciesCount !== undefined ? __qa.flowLenia.speciesCount : -1",
     "cross": "__qa.flowLenia && __qa.flowLenia.cross !== undefined ? __qa.flowLenia.cross : -1",
     "gyrePeak": "__qa.flowLenia && __qa.flowLenia.gyrePeak !== undefined ? __qa.flowLenia.gyrePeak : -1",
+    "burstPeak": "__qa.flowLenia && __qa.flowLenia.burstPeak !== undefined ? __qa.flowLenia.burstPeak : -1",
     "ember": "__qa.flowLenia && __qa.flowLenia.ember !== undefined ? __qa.flowLenia.ember : -1",
     "driftRate": "__qa.flowLenia && __qa.flowLenia.driftRate !== undefined ? __qa.flowLenia.driftRate : -1",
     "current": "__qa.flowLenia && __qa.flowLenia.current !== undefined ? __qa.flowLenia.current : -1",
@@ -271,7 +272,7 @@
     {
       "metric": "value.massDrift",
       "max": 0.002,
-      "name": "GPU total mass conserved within 0.2 % of t=0 mass (gyre gather and burst included)"
+      "name": "GPU total mass within 0.2 % of t=0 (a slow float loss, about 1.5e-7 a step, not the flow: scene page)"
     },
     {
       "metric": "value.gyrePeak",
@@ -279,7 +280,15 @@
       "variant": [
         "gyre"
       ],
-      "name": "?startBar=12: scheduled section gyres gather and burst"
+      "name": "?startBar=12: scheduled section gyres gather (gather or burst peak)"
+    },
+    {
+      "metric": "value.burstPeak",
+      "min": 0.9,
+      "variant": [
+        "gyre"
+      ],
+      "name": "?startBar=12: the section downbeat bursts the gyres out (burst peak after bar 16)"
     },
     {
       "metric": "value.gyrePeak",
