@@ -100,7 +100,8 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 520px)
 #pic .cell.moved { border-color: #5b86b5; }
 #pic .cell.bad { border-color: #d55; background: #3a1d1d; }
 #outside { margin-top: 6px; gap: 4px; }
-#outside .chip { background: #3a1d1d; border: 1px solid #d55; border-radius: 4px; padding: 1px 6px; font-size: 12px; }
+#outside .chip { border: 1px solid #5b86b5; border-radius: 4px; padding: 1px 6px; font-size: 12px; }
+#outside .chip.bad { background: #3a1d1d; border-color: #d55; }
 #ctls { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
 #ctls .c { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 #ctls .c .lb { flex: 1; min-width: 8em; }
@@ -351,7 +352,9 @@ function drawEntry() {
     el.append(lb, pl); pic.appendChild(el);
   }
   const out = $('outside'); out.textContent = '';
-  for (const o of v.outside) { const x = document.createElement('span'); x.className = 'chip'; x.textContent = `not this slot's: ${o.place} -> ${o.name}`; x.title = o.problem || ''; out.appendChild(x); }
+  // a line on no place of the picture: refused (knob13, a bad pad line) in red; a good "pad" line (#653) plainly, the
+  // host picks its two knobs and its button
+  for (const o of v.outside) { const x = document.createElement('span'); x.className = 'chip' + (o.problem ? ' bad' : ''); x.textContent = o.problem ? `not this slot's: ${o.place} -> ${o.name}` : `${o.place} -> ${o.name}`; x.title = o.problem || (o.place === 'pad' ? 'the pad: two knobs (x, y) and a button on this gesture; the scene host picks the ones its layout leaves free' : ''); out.appendChild(x); }
   // the controls, each with its short list (sets-map.mjs choices: only what checkMap and layoutOf allow)
   const box2 = $('ctls'); box2.textContent = '';
   for (const c of ctls) {
@@ -503,7 +506,7 @@ function qaEntry() {
   const cells = [...document.querySelectorAll('#pic .cell')].filter(el => el.dataset.place !== MAP.LEVEL);
   const labeled = cells.filter(el => v.layout[el.dataset.place] && el.querySelector('.lb').textContent === label.get(v.layout[el.dataset.place])).length;
   return { ...base, cells: cells.length, placed: cells.filter(el => v.layout[el.dataset.place]).length, labeled, layout: v.layout,
-    problems: v.problems.length, outside: v.outside.length, menus: menus.length, menusOn: on.length };
+    problems: v.problems.length, outside: v.outside.length, outsideBad: document.querySelectorAll('#outside .chip.bad').length, menus: menus.length, menusOn: on.length };
 }
 
 // ---------- start ----------

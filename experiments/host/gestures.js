@@ -15,7 +15,7 @@
 //     ev = { phase: 'start' | 'move' | 'end', id (default 0), x, y, r?, name? }; view = { active, started, moves, ended, dropped }
 // The pad (#653): createPad, below.
 // Plain ASCII only.
-import { parseMap, KNOBS, BUTTONS } from './map.js';
+import { parseMap, knobAt, KNOBS, BUTTONS } from './map.js';
 import { CHANGED_MS } from './values.js';
 const PHASES = new Set(['start', 'move', 'end']);
 const clip01 = v => Math.max(0, Math.min(1, v));
@@ -85,12 +85,12 @@ export function createGestures({ mod, scene, onError = null }) {
 //     right goes right, y turned right goes up.
 //   - Which controls: the last two knobs (knob12 down) and the last button (button4 down) the scene's layout leaves
 //     free; with none free, the last ones no map line names, and what the scene's layout had there goes to no control
-//     (resolved.pad.moved; the monitor can still press or set it). No pad line: nothing here runs, nothing changes.
+//     (pad.moved; the monitor can still press or set it). No pad line: nothing here runs, nothing changes.
 //   - A name the scene does not declare as a gesture, a scene that takes none, or no knob or button left is reported
 //     (console, __controls.problems) and ignored, as any bad map line.
 //   createPad({ search, mod, resolved, gestures, slot, report, now, changed, live }) -> null, or (before createValues and
 //     createButtons: it takes its controls out of resolved.list and puts its two knob rows in, kind 'gesture')
-//     { name, x, y, button (the controls' names), message(m) -> true when it was the pad's, row(): its button's row
+//     { name, x, y, button (the controls' names), moved: [{ control, name }], message(m) -> true when it was the pad's, row(): its button's row
 //       for the buttons' view (kind 'gesture', lit while held),
 //       releaseAll(), dispose(), view: { x, y, down, starts, moves, ends } }
 export const PAD_ID = 'pad';
@@ -116,11 +116,10 @@ export function createPad({ search, mod, resolved, gestures, slot = null, report
     for (const k of ['control', 'knob', 'row', 'fader', 'virt', 'button']) delete x[k];
     if (resolved.layout) resolved.layout[c] = null;
   }
-  const off = slot === 'B' ? 4 : 0, at = c => { const i = KNOBS.indexOf(c); return { knob: (i % 4) + 1 + off, row: Math.floor(i / 4) + 1 }; };
+  const off = slot === 'B' ? 4 : 0, at = c => knobAt(c, slot);
   const view = { x: 0.5, y: 0.5, down: false, starts: 0, moves: 0, ends: 0 };
   resolved.list.push({ name: name + ' x', label: decl.label + ' x (pad)', kind: 'gesture', control: knobs[0], ...at(knobs[0]), get: () => view.x },
     { name: name + ' y', label: decl.label + ' y (pad)', kind: 'gesture', control: knobs[1], ...at(knobs[1]), get: () => view.y });
-  resolved.pad = { gesture: name, x: knobs[0], y: knobs[1], button, moved };
   const n = BUTTONS.indexOf(button) + 1;
   let last = -Infinity, pending = null;
   const send = phase => { if (gestures.event({ phase, id: PAD_ID, name, x: view.x, y: view.y })) view[phase === 'start' ? 'starts' : phase === 'move' ? 'moves' : 'ends']++; };
@@ -148,7 +147,7 @@ export function createPad({ search, mod, resolved, gestures, slot = null, report
     tell(false);
     return true;
   }
-  return { name, x: knobs[0], y: knobs[1], button, message, view,
+  return { name, x: knobs[0], y: knobs[1], button, moved, message, view,
     row: () => ({ control: button, button: n + off, name, label: decl.label + ' (pad)', kind: 'gesture', value: view.down, lit: view.down }),
     releaseAll() { if (view.down) { view.down = false; send('end'); } },
     dispose() { if (pending !== null) { clearTimeout(pending); pending = null; } } };

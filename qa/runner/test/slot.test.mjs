@@ -253,6 +253,10 @@ test('slot B\'s scene gets knobs 5-8 in its URL (slot A and "Open all scenes" as
   A.load('locked', page([[1, 'beat'], [2, 'dive'], [3, 'glint']]));
   assert.deepEqual({ ...A.posted[1], controls: slim(A.posted[1].controls) }, { type: 'controls', v: 1, slot: 'A', scene: 'Hodge Kaleidoscope', at: hodge + 1, of: SET.scenes.length, steps: 0, w: 'w1', n: 2, t: 1e12, controls: [{ knob: 1, name: 'beat' }, { knob: 2, name: 'dive' }, { knob: 3, name: 'glint' }], buttons: [], faders: [] });
   assert.deepEqual(A.posted[1].controls[1], { knob: 2, row: 1, name: 'dive', control: 'knob2', value: null });
+  // the pad's button (#653, kind 'gesture'): fully lit while held, as a switch that is on; an action is never 'on'
+  const btns = [{ button: 1, name: 'burst', kind: 'action', lit: true }, { button: 3, name: 'lights', kind: 'switch', value: true }, { button: 4, name: 'wind', kind: 'gesture', lit: true, value: true }, { button: 2, name: 'wind', kind: 'gesture', lit: false }];
+  A.load('locked', { __controls: { v: 1, seq: 1, controls: [], buttons: btns } });
+  assert.deepEqual(A.posted.at(-1).buttons.map(b => [b.button, b.on]), [[1, false], [3, true], [4, true], [2, false]]);
   const B = world({ slot: 'B', inLabel: 'USB Audio' });
   B.s.show(hodge);
   const src = B.stage.children[0].src;

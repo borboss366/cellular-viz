@@ -136,7 +136,7 @@ export function resolveMap({ search, mod, adapter = {}, slot = null, report = ()
       const x = n && list.find(y => y.name === n);
       if (!x || BUTTONS.includes(control)) continue;
       x.control = control;
-      if (KNOBS.includes(control)) { const i = KNOBS.indexOf(control); Object.assign(x, { knob: (i % 4) + 1 + off, row: Math.floor(i / 4) + 1 }); }
+      if (KNOBS.includes(control)) Object.assign(x, knobAt(control, slot));
       else x.fader = FADERS.indexOf(control) + 2 + off;
       if (virt.has(n)) x.virt = virt.get(n);
     }
@@ -148,6 +148,7 @@ export function resolveMap({ search, mod, adapter = {}, slot = null, report = ()
   return { search: s ? '?' + s : '', map: hasMap, layout, list, problems };
 }
 
+export const knobAt = (control, slot) => { const i = KNOBS.indexOf(control); return { knob: (i % 4) + 1 + (slot === 'B' ? 4 : 0), row: Math.floor(i / 4) + 1 }; };   // knob1-12 on the device: column (1-8, B's half in), row; also the pad's
 // the conductor's shape (slot.js's controls message): [{ knob, name }] by knob (stage 3: row 1's)
 export const knobList = resolved => resolved.list.filter(x => x.knob && (x.row || 1) === 1).map(x => ({ knob: x.knob, name: x.name })).sort((a, b) => a.knob - b.knob);
 

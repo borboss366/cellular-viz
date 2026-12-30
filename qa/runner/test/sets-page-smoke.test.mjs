@@ -7,7 +7,8 @@
 //   - at phone width (390 px) the page has no sideways scroll, on the Scenes tab, the Set tab, and the Set tab with an
 //     entry open (stage 5: its controls and the picture)
 //   - stage 5: an entry opened, one control moved from its menu, Save as: the server's file has the map the page made;
-//     a hand-written clash loaded from the sets folder is marked on the picture and Save is off
+//     a hand-written clash loaded from the sets folder is marked on the picture and Save is off; a "pad" line (#653) is
+//     no problem, and its chip is not red
 //   - stage 6: Print on home shows the sheet in place of the page (one step and one table row per scene), at 390 px
 //     too, and Back brings the page back; a hand-written "map": null is a problem and Save is off (#549 review)
 //   - no WebSocket opened and no message posted on a BroadcastChannel by any preview; the stage page hears nothing
@@ -145,7 +146,13 @@ test('sets.html: 40 preview clicks, one frame and one live WebGL context at the 
   await page.waitForFunction(() => window.__qa && window.__qa.sets && window.__qa.sets.entry, null, { timeout: 20e3 });
   const clash = await page.evaluate(() => ({ entry: window.__qa.sets.entry, mapProblems: window.__qa.sets.mapProblems, bad: [...document.querySelectorAll('#pic .cell.bad')].map(c => c.dataset.place),
     save: document.getElementById('save').disabled, saveAs: document.getElementById('saveAs').disabled, use: document.getElementById('use').disabled }));
-  t.diagnostic(`corpus: report: sets page smoke ${JSON.stringify({ clicks: urls.length, cards: n, stills, q, iso, heard, wide, opened, saved, clash, sheet: { steps: sheet.steps.length, rows: sheet.rows.length }, back, nullmap, slow, glWarnings: glWarnings.slice(0, 3), errors: errors.slice(0, 3) })}`);
+  // #653: a good "pad" line (52's wind) is no problem: drawn beside the picture plainly, not as a red chip; Save as and Use stay on
+  fs.writeFileSync(path.join(root, 'sets', 'pad.json'), JSON.stringify({ name: 'pad', scenes: [{ s: '52-falling-leaves', map: { pad: 'wind' } }] }));
+  await page.goto(`${base}/sets.html?set=pad&open=1`, { timeout: 30e3 });
+  await page.waitForFunction(() => window.__qa && window.__qa.sets && window.__qa.sets.entry, null, { timeout: 20e3 });
+  const pad = await page.evaluate(() => ({ entry: window.__qa.sets.entry, mapProblems: window.__qa.sets.mapProblems, chips: [...document.querySelectorAll('#outside .chip')].map(c => [c.textContent, c.className]),
+    saveAs: document.getElementById('saveAs').disabled, use: document.getElementById('use').disabled }));
+  t.diagnostic(`corpus: report: sets page smoke ${JSON.stringify({ clicks: urls.length, cards: n, stills, q, iso, heard, wide, opened, saved, clash, pad, sheet: { steps: sheet.steps.length, rows: sheet.rows.length }, back, nullmap, slow, glWarnings: glWarnings.slice(0, 3), errors: errors.slice(0, 3) })}`);
   assert.deepEqual(errors, [], 'no page errors');
   assert.equal(urls.length, CLICKS);
   assert.deepEqual(slow, [], `every preview made its canvas context within ${PREVIEW_WAIT_MS / 1000} s`);
@@ -164,6 +171,8 @@ test('sets.html: 40 preview clicks, one frame and one live WebGL context at the 
   assert.deepEqual(clash.bad, ['knob2', 'fader4'], 'the clash on both its places');
   assert.ok(clash.entry.problems >= 1 && clash.mapProblems === 1, 'one entry with a problem');
   assert.deepEqual([clash.save, clash.saveAs, clash.use], [true, true, true], 'Save, Save as and Use it now are off while it stands');
+  assert.deepEqual([pad.mapProblems, pad.entry.problems, pad.entry.outside, pad.entry.outsideBad], [0, 0, 1, 0], 'the pad line: no problem, beside the picture, not red');
+  assert.deepEqual(pad.chips, [['pad -> wind', 'chip']]); assert.deepEqual([pad.saveAs, pad.use], [false, false], 'Save as and Use it now on');
   for (const w of wide) assert.ok(w.scroll <= w.view, `no sideways scroll at 390 px on the ${w.tab} tab (${w.scroll} > ${w.view})`);
   assert.equal(q.preview.frames, 1, 'one preview frame');
   assert.ok(iso.live <= 1, `at most one live WebGL context after ${CLICKS} clicks: ${iso.live} of ${iso.made}`);

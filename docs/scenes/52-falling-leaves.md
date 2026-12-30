@@ -751,8 +751,9 @@ testable on the box: the controller.
 
 1. In the set file, give Falling Leaves' entry `"map": { "pad": "wind" }` (the sets page keeps the line, but has no
    place on its picture to set it), use the set now, step slot A to Falling Leaves, page down on the controller.
-2. The monitor lists "wind x (pad)" on knob11, "wind y (pad)" on knob12 and "wind (pad)" on button4; the display
-   names them when touched, and the two knobs are lit.
+2. Under slot A's picture the monitor lists "wind x" on knob11, "wind y" on knob12 and "wind" on button4 (hover:
+   "(pad)"). Turning either knob, the device's display names it ("A wind x" and the value); button 4 is lit dimly, and
+   fully while held. The two knobs are lit.
 3. Turn the two knobs to aim (nothing moves on the projector yet), then hold button 4 and turn: the leaves follow,
    as with a mouse drag. Let go: the stroke ends. A short press is a puff where the knobs point.
 4. Hold button 4 and step slot A to another scene: nothing is left held there.

@@ -13,6 +13,8 @@ import { createGestures, createPad, PAD_ID } from '../../../experiments/host/ges
 import { CHANGED_MS } from '../../../experiments/host/values.js';
 import { checkMap } from '../../../experiments/sets.mjs';
 import * as SetsMap from '../../../experiments/sets-map.mjs';
+import { cards } from '../../../experiments/sets-page.mjs';
+import { CAT } from './fixtures/catalogue.mjs';
 import * as F13 from '../../../experiments/13-flow-lab.mjs';
 import * as L52 from '../../../experiments/52-falling-leaves.mjs';
 import * as C53 from '../../../experiments/53-cyber-leaves.mjs';
@@ -110,7 +112,7 @@ test('the pad\'s controls: the ones the layout leaves free, from the end; else t
   const FULL = { ...MOD, CONTROLS: [...MOD.CONTROLS, { name: 'spin', label: 'spin', kind: 'action' }, { name: 'drop', label: 'drop', kind: 'action' }], TRIGGERS: [...MOD.TRIGGERS, { name: 'spin' }, { name: 'drop' }] };
   const F = rig({ mod: FULL });
   assert.equal(F.pad.button, 'button4');
-  assert.deepEqual(F.resolved.pad.moved, [{ control: 'button4', name: 'drop' }]);
+  assert.deepEqual(F.pad.moved, [{ control: 'button4', name: 'drop' }]);
   const drop = F.resolved.list.find(x => x.name === 'drop');
   assert.ok(!('button' in drop) && !('control' in drop), 'drop is on no control now');
   assert.equal(F.resolved.layout.button4, null);
@@ -160,6 +162,15 @@ test('the set files: set.js and sets.mjs take a "pad" line; sets.mjs checks its 
   assert.deepEqual(SetsMap.place(ctl, { pad: 'wind' }, 'turn', 'knob5'), { pad: 'wind', knob5: 'turn' });
   assert.equal(SetsMap.place([...ctl, { name: 'wind', label: 'wind', kind: 'range', default: 0.5 }], { pad: 'wind', knob5: 'wind' }, 'wind', null).pad, 'wind', 'a control named as the gesture does not take the pad\'s line with it');
   assert.ok(SetsMap.choices(ctl, { pad: 'wind' }, 'turn', g).some(c => c.place === 'knob5'), 'choices with the pad line in the map');
+  // round 1: the catalogue lists the gestures of the scenes that take them, and the sets page's cards carry them (the
+  // page found none before, and drew 52's good pad line as a problem)
+  const byId = id => CAT.scenes.find(c => c.id === id), card = id => cards(CAT).find(c => c.id === id);
+  assert.deepEqual(byId('52-falling-leaves').gestures, [{ name: 'wind', label: 'wind' }]);
+  assert.deepEqual(byId('13-flow-lab').gestures, [{ name: 'stir', label: 'stir' }]);
+  assert.equal(byId('16-hodge-kaleidoscope').gestures, undefined, 'none: no field');
+  assert.deepEqual(card('52-falling-leaves').gestures, [{ name: 'wind', label: 'wind' }]); assert.deepEqual(card('16-hodge-kaleidoscope').gestures, []);
+  const c52 = card('52-falling-leaves');
+  assert.deepEqual(SetsMap.view(c52.controls, { pad: 'wind' }, c52.gestures).problems, [], '52\'s pad line, as the page checks it');
 });
 
 test('the pad on the monitor and the device: its two knobs and its button are rows like the other mapped controls', () => {
