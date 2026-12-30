@@ -200,12 +200,22 @@ export const hexLinear = h => [1, 3, 5].map(i => srgbToLinear(parseInt(h.slice(i
 // species: 0 = 1 solo species (all plankton coloured ice blue, 0 cross-coupling);
 //          0.5 = all 3 species (#7fd4ff, #8a5cff, #2fd6a0) with the setting's own cross-coupling & ember nuclei;
 //          1 = all 3 species with boosted symbiotic cross-coupling (+0.20) & warm ember nuclei.
-export function speciesState(v) {
+export const SPECIES_HYST = 0.025; // > 3 MIDI 7-bit steps (3.2 / 127) so resting on a threshold never flickers
+
+export function speciesCountOf(v, prevCount = null) {
+  const x = val(v);
+  if (prevCount === 1) return x >= 0.34 + SPECIES_HYST ? 3 : x >= 0.17 + SPECIES_HYST ? 2 : 1;
+  if (prevCount === 2) return x <= 0.17 - SPECIES_HYST ? 1 : x >= 0.34 + SPECIES_HYST ? 3 : 2;
+  if (prevCount === 3) return x <= 0.17 - SPECIES_HYST ? 1 : x <= 0.34 - SPECIES_HYST ? 2 : 3;
+  return x < 0.17 ? 1 : x < 0.34 ? 2 : 3;
+}
+
+export function speciesState(v, prevCount = null) {
   const x = val(v);
   const diversity = clamp01(x * 2);                          // 0 -> 1 over 0..0.5, stays 1 over 0.5..1
   const symbiosis = x <= 0.5 ? 0 : (x - 0.5) * 2 * 0.20;     // 0 at <=0.5 -> +0.20 at 1
   const ember = x <= 0.5 ? lerp(0.35, 1.0, x * 2) : lerp(1.0, 1.75, (x - 0.5) * 2);
-  const count = x < 0.17 ? 1 : x < 0.34 ? 2 : 3;
+  const count = speciesCountOf(x, prevCount);
   return { diversity, symbiosis, ember, count };
 }
 

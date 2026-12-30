@@ -582,7 +582,7 @@ export function createScene() {
     seed: 1, baseIdx: 0, driftPos: 0, reseedSalt: 0, initialMass: 0,
     frames: 0, steps: 0, time: 0, lastT: null, acc: 0, cc: null,
     seeded: false, initWarmLeft: M.WARM_DEFAULT, stageJob: null,
-    rings: [], gyreAt: -1e9,
+    rings: [], gyreAt: -1e9, gyrePeak: 0,
     kickN: 0, energyN: 0, eHigh: false, jumps: 0, ringPushes: 0, gyrePushes: 0, reseeds: 0,
     strokes: new Map(), pendingStroke: null,
     triggerLog: [], view: {}, metrics: {},
@@ -1136,7 +1136,7 @@ export function createScene() {
     const eKick = M.clamp01((energy && energy.kick) || 0);
     const eLevel = M.clamp01((energy && energy.level) || 0);
 
-    const sp = M.speciesState(ctl.species);
+    const sp = M.speciesState(ctl.species, st.seeded && sim ? sim.speciesCount : null);
     const dRate = M.driftRate(ctl.drift);
     const curP = M.currentParams(ctl.current);
     const glass = M.glassOf(ctl.glass);
@@ -1223,6 +1223,7 @@ export function createScene() {
           cross: Math.round(rule.cross * 1000) / 1000,
           gyreGather: 0,
           gyreBurst: 0,
+          gyrePeak: Math.round(st.gyrePeak * 1000) / 1000,
           kicks: st.kickN,
           kicksFromEnergy: st.energyN,
           steps: n,
@@ -1283,6 +1284,8 @@ export function createScene() {
     const manualAge = st.time - st.gyreAt;
     const gyre = M.sectionGyres(cc.cb, st.seed, bpb, manualAge);
     const gyreBeatScale = manualAge >= 0 && manualAge < 4.5 ? 1 : Math.min(1.5, B.eff) * w;
+    const gyreNow = Math.max(gyre.gather, gyre.burst) * gyreBeatScale;
+    if (gyreNow > st.gyrePeak) st.gyrePeak = gyreNow;
     U.gyres.fill(0);
     if (gyre.active && gyreBeatScale > 0.01) {
       gyre.centres.forEach((c, i) => {
@@ -1391,6 +1394,7 @@ export function createScene() {
       cross: Math.round(activeRule.cross * 1000) / 1000,
       gyreGather: Math.round(gyre.gather * gyreBeatScale * 1000) / 1000,
       gyreBurst: Math.round(gyre.burst * gyreBeatScale * 1000) / 1000,
+      gyrePeak: Math.round(st.gyrePeak * 1000) / 1000,
       kicks: st.kickN,
       kicksFromEnergy: st.energyN,
       steps: stepped,

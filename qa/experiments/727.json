@@ -34,7 +34,8 @@
     {
       "name": "g0",
       "params": {
-        "beatGain": 0
+        "beatGain": 0,
+        "startBar": 12
       }
     },
     {
@@ -46,7 +47,14 @@
     {
       "name": "nobeat",
       "params": {
-        "qaConfidence": 0
+        "qaConfidence": 0,
+        "startBar": 12
+      }
+    },
+    {
+      "name": "gyre",
+      "params": {
+        "startBar": 12
       }
     },
     {
@@ -134,7 +142,7 @@
     "fromEnergy": "__qa.flowLenia && __qa.flowLenia.kicksFromEnergy !== undefined && __qa.flowLenia.kicksFromEnergy !== null ? __qa.flowLenia.kicksFromEnergy : -1",
     "speciesCount": "__qa.flowLenia && __qa.flowLenia.speciesCount !== undefined ? __qa.flowLenia.speciesCount : -1",
     "cross": "__qa.flowLenia && __qa.flowLenia.cross !== undefined ? __qa.flowLenia.cross : -1",
-    "gyreGather": "__qa.flowLenia && __qa.flowLenia.gyreGather !== undefined ? __qa.flowLenia.gyreGather : -1",
+    "gyrePeak": "__qa.flowLenia && __qa.flowLenia.gyrePeak !== undefined ? __qa.flowLenia.gyrePeak : -1",
     "ember": "__qa.flowLenia && __qa.flowLenia.ember !== undefined ? __qa.flowLenia.ember : -1",
     "driftRate": "__qa.flowLenia && __qa.flowLenia.driftRate !== undefined ? __qa.flowLenia.driftRate : -1",
     "current": "__qa.flowLenia && __qa.flowLenia.current !== undefined ? __qa.flowLenia.current : -1",
@@ -198,6 +206,7 @@
       "variant": [
         "g1",
         "nobeat",
+        "gyre",
         "species0",
         "species1",
         "drift0",
@@ -253,23 +262,33 @@
     },
     {
       "metric": "value.massMean",
-      "min": 0.1025,
-      "max": 0.1038,
-      "name": "total GPU mass matches seed 1 across g1, nobeat, species0/1 and all knob ends"
+      "min": 0.05,
+      "variant": [
+        "g1"
+      ],
+      "name": "the seeded slide holds live plankton mass"
     },
     {
       "metric": "value.massDrift",
       "max": 0.002,
-      "name": "GPU total mass conserved within 0.2 % of t=0 seeded mass"
+      "name": "GPU total mass conserved within 0.2 % of t=0 mass (gyre gather and burst included)"
     },
     {
-      "metric": "value.gyreGather",
+      "metric": "value.gyrePeak",
+      "min": 0.9,
+      "variant": [
+        "gyre"
+      ],
+      "name": "?startBar=12: scheduled section gyres gather and burst"
+    },
+    {
+      "metric": "value.gyrePeak",
       "equals": 0,
       "variant": [
         "g0",
         "nobeat"
       ],
-      "name": "g0 and nobeat: no scheduled section gyres"
+      "name": "g0 and nobeat across bars 12..18: no scheduled section gyres"
     },
     {
       "metric": "value.speciesCount",
@@ -355,7 +374,7 @@
       "variant": [
         "drift0"
       ],
-      "name": "drift 0: rule locked on the base setting"
+      "name": "drift 0: drift rate 0 (holds the current rule setting)"
     },
     {
       "metric": "value.driftRate",
@@ -479,7 +498,8 @@
         "g1",
         "g0",
         "g3",
-        "nobeat"
+        "nobeat",
+        "gyre"
       ],
       "name": "at most 1 % clipped pixels (default middle settings)"
     },

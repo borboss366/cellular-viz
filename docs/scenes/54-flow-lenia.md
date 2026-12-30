@@ -129,6 +129,9 @@ Options: `seed` (default `1`), `renderScale` (default `0.75`), `setting` (defaul
   16-bar gyres by `beatWeight` so no-beat mode drifts without gyres, held `driftPos` when `drift` is turned to `0`,
   spread the 120-step pre-warm across frames (3/frame on boot, 1/frame in a background stage on `V` / `X`) to eliminate
   360 ms single-frame stalls, narrowed MRT attachment 1 to `RG16F`, and added explicit GPU mass-conservation gates.
+- `review` (PR #727 round 2) — Added `+/- 0.025` hysteresis (> 3 7-bit MIDI steps) on `species` count thresholds (`0.17`
+  and `0.34`) so resting on a threshold cannot flicker `REMAP_FS`, and added `?startBar=12` (`gyre`, `g0`, `nobeat`)
+  `gyrePeak` and full-gyre `massDrift` gates in `qa/experiments/727.json`.
 - **What is still imperfect.** Where two or three species press tightly against one another inside a shared colony,
   central-difference membrane slopes can produce thin double-ridged inner creases at triple junctions, and on the
   `480x270` simulation grid the finest cilia tips still quantize slightly into cell-sized beads when viewed close up at

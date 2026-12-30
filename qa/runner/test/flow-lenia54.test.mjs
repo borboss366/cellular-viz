@@ -235,6 +235,15 @@ test('every range, rule drift, bar ring origin and 16-bar regional gyre choreogr
   assert.equal(M.speciesState(0.5).count, 3);
   assert.equal(M.speciesState(0.5).symbiosis, 0);
   assert.ok(Math.abs(M.speciesState(1).symbiosis - 0.20) < 1e-9);
+  // Hysteresis on species count thresholds (0.17 and 0.34 +/- 0.025): 7-bit MIDI jitter at 21..22/127 or 43..44/127 holds steady
+  assert.equal(M.speciesCountOf(22 / 127, 1), 1, 'from 1, 22/127 (0.173) stays 1');
+  assert.equal(M.speciesCountOf(21 / 127, 2), 2, 'from 2, 21/127 (0.165) stays 2');
+  assert.equal(M.speciesCountOf(0.20, 1), 2, 'past +0.025 deadband steps 1 -> 2');
+  assert.equal(M.speciesCountOf(0.14, 2), 1, 'past -0.025 deadband steps 2 -> 1');
+  assert.equal(M.speciesCountOf(44 / 127, 2), 2, 'from 2, 44/127 (0.346) stays 2');
+  assert.equal(M.speciesCountOf(43 / 127, 3), 3, 'from 3, 43/127 (0.339) stays 3');
+  assert.equal(M.speciesCountOf(0.37, 2), 3, 'past +0.025 deadband steps 2 -> 3');
+  assert.equal(M.speciesCountOf(0.31, 3), 2, 'past -0.025 deadband steps 3 -> 2');
   assert.equal(M.driftRate(0), 0);
   assert.ok(Math.abs(M.driftRate(0.5) - 1 / 16) < 1e-9);
   assert.ok(Math.abs(M.driftRate(1) - 1 / 3) < 1e-9);
@@ -352,12 +361,20 @@ test('WebGL2 lifecycle: init, pre-warm, kicks, no-beat, buttons, stir gesture, m
   sc.reset();
   for (let i = 0; i < 3; i++) fr();
 
-  // Live species knob transitions 3 -> 1 -> 2 -> 3 remap channels without throwing or leaking
+  // Live species knob transitions 3 -> 1 -> 2 -> 3 remap channels without throwing, and MIDI boundary jitter does not flicker
   fr({ controls: { species: 0 } });
   assert.equal(sc.qa.metrics.speciesCount, 1);
   assert.equal(sc.qa.metrics.cross, 0);
+  for (let i = 0; i < 10; i++) {
+    fr({ controls: { species: (i % 2 === 0 ? 21 : 22) / 127 } });
+    assert.equal(sc.qa.metrics.speciesCount, 1, 'MIDI jitter across 21..22/127 holds count=1');
+  }
   fr({ controls: { species: 0.25 } });
   assert.equal(sc.qa.metrics.speciesCount, 2);
+  for (let i = 0; i < 10; i++) {
+    fr({ controls: { species: (i % 2 === 0 ? 43 : 44) / 127 } });
+    assert.equal(sc.qa.metrics.speciesCount, 2, 'MIDI jitter across 43..44/127 holds count=2');
+  }
   fr({ controls: { species: 0.5 } });
   assert.equal(sc.qa.metrics.speciesCount, 3);
 
@@ -473,19 +490,14 @@ test('qa/experiments file for 54-flow-lenia passes experiment.mjs validate and t
   assert.deepEqual(validate(hit.raw).errors, []);
 
   const prNum = /^\d+\.json$/.test(hit.file) ? Number(hit.file.replace(/\.json$/, '')) : 9999;
-  const sceneDocs = fs.readdirSync(path.join(REPO, 'docs/scenes'))
-    .filter(f => f.startsWith('54-flow-lenia.'))
-    .map(f => `docs/scenes/${f}`);
-  assert.equal(sceneDocs.length, 1, 'includes the scene page in docs/scenes/');
+  // The scene page under docs/scenes is omitted here so this test names no docs page (docs-list); test-set's own suite checks scene pages.
   const files = [
-    ...sceneDocs,
     'experiments/54-flow-lenia-math.mjs',
     'experiments/54-flow-lenia.mjs',
     'experiments/stills/54-flow-lenia.jpg',
     `qa/experiments/${prNum}.json`,
     'qa/runner/test/flow-lenia54.test.mjs',
   ].map(p => ({ status: 'added', path: p }));
-  assert.equal(files.length, 6, 'all six PR files are checked by classify');
   const modes = new Map(files.map(f => [f.path, '100644']));
   const set = JSON.parse(fs.readFileSync(path.join(REPO, 'experiments/set.json'), 'utf8'));
   const res = classify({
@@ -541,7 +553,7 @@ test('54: every hard value.* gate in qa/experiments passes on a real GPU in head
         clock: 'metronome',
         audio: 'clock',
       });
-      const steps = (v.name === 'g1' || v.name === 'nobeat') ? 300 : 100;
+      const steps = v.name === 'gyre' ? 540 : (v.name === 'g1' || v.name === 'nobeat') ? 300 : 180;
       const p = await C.openPage({ url: `${srv.base}/scene.html?${q}`, width: 1920, height: 1080, init: STEPPER });
       for (let i = 0; i < 100; i++) {
         const up = await p.evaluate(`!!(window.__flowStep && window.__qa && window.__qa.clock && document.readyState === 'complete')`).catch(() => false);
@@ -555,15 +567,15 @@ test('54: every hard value.* gate in qa/experiments passes on a real GPU in head
       })()`));
       await p.close();
       massByVariant[v.name] = vals.massMean;
-      t.diagnostic(`${v.name}: g=${vals.g} w=${vals.w} frames=${vals.frames} kicks=${vals.kicks} mass=${vals.massMean} drift=${vals.massDrift} otherSp=${vals.otherSpeciesMass}`);
+      t.diagnostic(`${v.name}: g=${vals.g} w=${vals.w} gyrePeak=${vals.gyrePeak} mass=${vals.massMean} drift=${vals.massDrift} otherSp=${vals.otherSpeciesMass}`);
       const gates = SPEC.gates.filter(g => g.metric.startsWith('value.') && !g.report && (!g.variant || [].concat(g.variant).includes(v.name)));
       for (const g of gates) {
         const k = g.metric.slice(6);
         assert.ok(gatePasses(g, vals[k]), `${v.name}: "${g.name || g.metric}" read ${JSON.stringify(vals[k])}`);
       }
     }
-    // Cross-variant GPU mass conservation check (g1, nobeat, species0, species1 all conserve seed 1's total mass)
-    for (const k of ['nobeat', 'species0', 'species1', 'drift1', 'current1']) {
+    // Cross-variant GPU mass conservation check (gyre gather+burst, g1, nobeat, species0/1 all conserve seed 1's total mass)
+    for (const k of ['gyre', 'nobeat', 'species0', 'species1', 'drift1', 'current1']) {
       assert.ok(Math.abs(massByVariant[k] - massByVariant.g1) < 1e-4, `GPU massMean(${k})=${massByVariant[k]} matches g1=${massByVariant.g1}`);
     }
   } finally {
