@@ -793,15 +793,17 @@ on purpose: the real bridge may later know the room and pass its own (a choice m
   gap whose messages then arrive close together).
 - In the easing band the stroke's point moves less than the body and falls behind; more than 0.5 m behind (or held
   at an edge), the stroke ends and, if the body is still moving, a new one starts where it is (review rounds 1-2).
-- A body under 0.7 m/s for 0.5 s ends its stroke, and the next movement starts a new one where the body is, so a stroke
-  never trails behind its body (a choice of this PR: the page does not say).
+- A stroke that has given the scene nothing for 0.5 s since its last start or move ends (a body standing under 0.7 m/s,
+  or a short gap in the readings and then standing), so 52's 0.7 s guard never drops it; the next movement starts a new
+  one where the body is, so a stroke never trails behind its body (a choice of this PR: the page does not say).
 - An end for every start; one move per frame and id (the readings are held and given at the frame, the latest only).
 - A body never makes the scene's click (a puff): a stroke starts only on movement, and its end waits until the scene
   has had its start for 0.45 s.
 - `wide` must be a finite number above 0, `row` 0..1 and `r` above 0, or the adapter is not made.
 - The point on the picture: x from the body's x; **y is a fixed row, 0.6** (the prototype's walkers, at chest height),
-  because a body's `y` is its distance from the wall, which the picture does not show; r is 2 (a person). The row
-  and how depth could be used are open (below).
+  because a body's `y` is its distance from the wall, which the picture does not show; r is 2 (a person). The row,
+  and whether a body's distance from the wall should move its stroke up or down the picture, are the user's to decide
+  (asked on PR 731).
 
 ## The fake walkers
 
