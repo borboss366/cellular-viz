@@ -574,7 +574,7 @@ test('54: every hard value.* gate in qa/experiments passes on a real GPU in head
         assert.ok(gatePasses(g, vals[k]), `${v.name}: "${g.name || g.metric}" read ${JSON.stringify(vals[k])}`);
       }
     }
-    // Cross-variant GPU mass conservation check (gyre gather+burst, g1, nobeat, species0/1 all conserve seed 1's total mass)
+    // Cross-variant GPU mass check: every listed variant ends within 1e-4 of g1's mass (the slow float loss is the same in each; scene page, "Mass over time")
     for (const k of ['gyre', 'nobeat', 'species0', 'species1', 'drift1', 'current1']) {
       assert.ok(Math.abs(massByVariant[k] - massByVariant.g1) < 1e-4, `GPU massMean(${k})=${massByVariant[k]} matches g1=${massByVariant.g1}`);
     }
