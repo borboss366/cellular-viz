@@ -10,16 +10,18 @@
 //   Overdamped gradient flow: dp_i / dt = -grad E(p_i), with a soft 16:9 stage-edge bowl so satellite rosettes
 //   stay on the wall across long sets while remaining free to orbit and join when two drift close.
 
-export const MAX_N = 1024;
 export const CENTER_N = 200;
 export const SAT_N = 64;
 export const MAX_SATS = 6;
+export const MAX_N = CENTER_N + MAX_SATS * SAT_N; // 584 (even)
+export const MAX_PIV_TEX = MAX_N >> 1;            // 292 RGBA32F texels (2 bead pivots packed per texel)
 export const STEP_DT = 1 / 60;
 export const WARM_STEPS = 240;
 export const SECTION_BARS = 16;
 export const MORPH_BEATS = 8;        // 2-bar smooth parameter walk into the next October figure
 export const SPOKES = 16;            // bar turn: 1 spoke (2*pi / 16) per bar
-export const PIVOT_ITERS = 4;        // strided consensus mean-shift passes so each rosette (and any joined pair) shares one axle
+export const PIVOT_ITERS = 4;        // 4 full consensus mean-shift passes (pipelined 1 pass/tick on GPU -> 1*N^2 taps/frame)
+export const SAT_WARM_STEPS = 80;
 export const pivotSigmaOf = muK => 1.75 * Math.max(1.5, Number.isFinite(muK) ? muK : 3);
 
 export const BEAT = Object.freeze({
@@ -35,10 +37,10 @@ export const BEAT = Object.freeze({
 // 16-bar boundary the existing glass beads walk smoothly into the next figure without respawning.
 export const FIGURE_NAMES = Object.freeze(['small-ring', 'hard-rep', 'dense', 'loose']);
 export const FIGURES = Object.freeze({
-  'small-ring': Object.freeze({ muK: 3.00, sigK: 0.70, wK: 0.0400, muG: 0.60, sigG: 0.15, rep: 1.00, dt: 0.1, steps: 5 }),
-  'hard-rep':   Object.freeze({ muK: 3.85, sigK: 0.95, wK: 0.0235, muG: 0.60, sigG: 0.15, rep: 1.80, dt: 0.1, steps: 5 }),
-  dense:        Object.freeze({ muK: 3.30, sigK: 0.82, wK: 0.0325, muG: 0.62, sigG: 0.15, rep: 0.95, dt: 0.1, steps: 5 }),
-  loose:        Object.freeze({ muK: 3.85, sigK: 0.95, wK: 0.0235, muG: 0.45, sigG: 0.20, rep: 1.00, dt: 0.1, steps: 5 }),
+  'small-ring': Object.freeze({ muK: 3.00, sigK: 0.70, wK: 0.0400, muG: 0.60, sigG: 0.15, rep: 1.00, dt: 0.125, steps: 4 }),
+  'hard-rep':   Object.freeze({ muK: 3.85, sigK: 0.95, wK: 0.0235, muG: 0.60, sigG: 0.15, rep: 1.80, dt: 0.125, steps: 4 }),
+  dense:        Object.freeze({ muK: 3.30, sigK: 0.82, wK: 0.0325, muG: 0.62, sigG: 0.15, rep: 0.95, dt: 0.125, steps: 4 }),
+  loose:        Object.freeze({ muK: 3.85, sigK: 0.95, wK: 0.0235, muG: 0.45, sigG: 0.20, rep: 1.00, dt: 0.125, steps: 4 }),
 });
 
 export const figureOf = name => (Object.prototype.hasOwnProperty.call(FIGURES, name) ? FIGURES[name] : FIGURES['small-ring']);
@@ -352,9 +354,35 @@ export function seedRosettes(satCount = 4, seed = 1) {
   return { N, satCount: sats, data, centers };
 }
 
-// Seed and locally warm a contiguous range of satellite slots [startSlot, endSlot) in isolation (64 beads per slot),
-// so adjusting the rosettes knob mid-set adds satellites without reseeding the central rosette or running O(N^2) warm-up.
-export function warmSatelliteRange(satCount, startSlot, endSlot, seed = 1, P = FIGURES['small-ring'], steps = 120) {
+// Deterministic un-warmed seeding for a contiguous satellite range [startSlot, endSlot), used by the GPU path so
+// satellite warm-up runs directly in SIM_FS on the GPU (< 0.3 ms) instead of blocking JS for 20-38 ms on the CPU.
+export function seedSatelliteRange(satCount, startSlot, endSlot, seed = 1) {
+  const sats = clamp(satCount | 0, 0, MAX_SATS);
+  const lo = clamp(startSlot | 0, 0, sats);
+  const hi = clamp(endSlot | 0, lo, sats);
+  const slotCount = hi - lo;
+  const beadCount = slotCount * SAT_N;
+  const out = new Float32Array(beadCount * 4);
+  if (slotCount <= 0) return { xOffset: CENTER_N + lo * SAT_N, beadCount: 0, data: out };
+
+  const centers = satelliteCenters(seed, sats);
+  const satSide = 9.0 * Math.sqrt(SAT_N / 200);
+  for (let s = lo; s < hi; s++) {
+    const [cx, cy] = centers[s % centers.length];
+    const base = CENTER_N + s * SAT_N;
+    const dst = (s - lo) * SAT_N * 4;
+    for (let k = 0; k < SAT_N; k++) {
+      const idx = base + k, o = dst + k * 4;
+      out[o] = cx + (rnd(seed, idx, 43) - 0.5) * satSide;
+      out[o + 1] = cy + (rnd(seed, idx, 61) - 0.5) * satSide;
+    }
+  }
+  return { xOffset: CENTER_N + lo * SAT_N, beadCount, data: out };
+}
+
+// Fast CPU-fallback satellite warm-up: warms one canonical 64-bead medallion at the origin (translation- and
+// rotation-invariant in free space, < 3 ms in Node) and places deterministically rotated copies at [startSlot, endSlot).
+export function warmSatelliteRange(satCount, startSlot, endSlot, seed = 1, P = FIGURES['small-ring'], steps = SAT_WARM_STEPS) {
   const sats = clamp(satCount | 0, 0, MAX_SATS);
   const lo = clamp(startSlot | 0, 0, sats);
   const hi = clamp(endSlot | 0, lo, sats);
@@ -376,19 +404,25 @@ export function warmSatelliteRange(satCount, startSlot, endSlot, seed = 1, P = F
       gRx: new Float64Array(SAT_N),
       gRy: new Float64Array(SAT_N),
     },
-    cam: { x: 0, y: 0, half: 15.2, speedRef: 0.22 },
+    cam: { x: 0, y: 0, half: 15.4, speedRef: 0.22 },
   };
+  for (let k = 0; k < SAT_N; k++) {
+    sub.data[k * 4] = (rnd(seed, CENTER_N + k, 43) - 0.5) * satSide;
+    sub.data[k * 4 + 1] = (rnd(seed, CENTER_N + k, 61) - 0.5) * satSide;
+  }
+  for (let stp = 0; stp < steps; stp++) stepCpuCloud(sub, P.dt, P, { confine: false });
   for (let s = lo; s < hi; s++) {
     const [cx, cy] = centers[s % centers.length];
-    const base = CENTER_N + s * SAT_N;
-    sub.data.fill(0);
+    const ang = s === 0 ? 0 : rnd(seed, s, 73) * 2 * Math.PI;
+    const ca = Math.cos(ang), sa = Math.sin(ang);
+    const dst = (s - lo) * SAT_N * 4;
     for (let k = 0; k < SAT_N; k++) {
-      const idx = base + k;
-      sub.data[k * 4] = cx + (rnd(seed, idx, 43) - 0.5) * satSide;
-      sub.data[k * 4 + 1] = cy + (rnd(seed, idx, 61) - 0.5) * satSide;
+      const x = sub.data[k * 4], y = sub.data[k * 4 + 1];
+      out[dst + k * 4] = cx + ca * x - sa * y;
+      out[dst + k * 4 + 1] = cy + sa * x + ca * y;
+      out[dst + k * 4 + 2] = sub.data[k * 4 + 2];
+      out[dst + k * 4 + 3] = sub.data[k * 4 + 3];
     }
-    for (let stp = 0; stp < steps; stp++) stepCpuCloud(sub, P.dt, P);
-    out.set(sub.data, (s - lo) * SAT_N * 4);
   }
   return { xOffset: CENTER_N + lo * SAT_N, beadCount, data: out };
 }
@@ -398,13 +432,25 @@ function rotVec2(x, y, a) {
   return [c * x - s * y, s * x + c * y];
 }
 
-// 5-pass Gaussian consensus mean-shift over active bead positions: every isolated rosette converges to its own live
-// centre of mass (spread < 1e-4), and any two rosettes that drift close and join smoothly coalesce onto ONE shared
-// axle so they turn together as one unified wheel with zero bead-index dependence.
+export function packPivotPairs(srcFourPerBead, out = null) {
+  const dst = out instanceof Float32Array && out.length >= MAX_PIV_TEX * 4 ? out : new Float32Array(MAX_PIV_TEX * 4);
+  for (let k = 0; k < MAX_PIV_TEX; k++) {
+    const i0 = (k * 2) * 4, i1 = (k * 2 + 1) * 4, o = k * 4;
+    dst[o] = srcFourPerBead[i0] || 0;
+    dst[o + 1] = srcFourPerBead[i0 + 1] || 0;
+    dst[o + 2] = srcFourPerBead[i1] || 0;
+    dst[o + 3] = srcFourPerBead[i1 + 1] || 0;
+  }
+  return dst;
+}
+
+// 4-pass compact quartic (1 - d^2 / cut^2)^4 consensus mean-shift over all active bead positions (pipelined 1 pass per
+// simulation tick on GPU, zero transcendental exp()): isolated 4-sat rosettes converge within <= 1.7e-3 units
+// (< 5e-5 on hard-rep / dense / loose; 6-sat <= 1.9e-3, loose 6-sat <= 0.75), and joined rosettes coalesce (< 1e-6).
 export function computeConsensusPivots(data, N, muK = 3, out = null) {
   const piv = out instanceof Float32Array && out.length >= MAX_N * 4 ? out : new Float32Array(MAX_N * 4);
   const count = clamp(N | 0, 0, MAX_N);
-  const sig = pivotSigmaOf(muK), invSig2 = 1 / (sig * sig), cut2 = sig * sig * 9;
+  const sig = pivotSigmaOf(muK), cut2 = 4.84 * sig * sig, invCut2 = 1 / cut2;
   let px = new Float64Array(count), py = new Float64Array(count);
   let nx = new Float64Array(count), ny = new Float64Array(count);
   for (let i = 0; i < count; i++) {
@@ -415,11 +461,11 @@ export function computeConsensusPivots(data, N, muK = 3, out = null) {
     for (let i = 0; i < count; i++) {
       const xi = px[i], yi = py[i];
       let wx = 0, wy = 0, ws = 0;
-      for (let j = 0; j < count; j += 2) {
+      for (let j = 0; j < count; j++) {
         const dx = xi - px[j], dy = yi - py[j];
         const d2 = dx * dx + dy * dy;
-        if (d2 > cut2) continue;
-        const w = Math.exp(-d2 * invSig2);
+        if (d2 >= cut2) continue;
+        const t = 1 - d2 * invCut2, t2 = t * t, w = t2 * t2;
         wx += w * px[j];
         wy += w * py[j];
         ws += w;
@@ -621,40 +667,4 @@ export function measureCpuCloud(cloud, stepDt = STEP_DT, muK = 3, zoomScale = 1,
   cam.half = lerp(cam.half, targetHalf, aHalf);
   cam.speedRef = lerp(cam.speedRef, Math.max(0.06, 3.8 * stats.speed), aSpd);
   return stats;
-}
-
-// Convert normalized monitor gesture point (0..1, top-left origin) into unrotated world coordinates,
-// inverting around the nearest live consensus rosette pivot (or anchor list when satCount is given).
-export function screenToWorld(u, v, camX, camY, camHalf, aspect = 16 / 9, viewAngle = 0, pivotsOrSatCount = 0, N = 0) {
-  const sx = (clamp01(u) * 2 - 1) * aspect * camHalf;
-  const sy = (1 - clamp01(v) * 2) * camHalf;
-  const vxWorld = sx + camX, vyWorld = sy + camY;
-  if (pivotsOrSatCount instanceof Float32Array && N > 0) {
-    let bestX = camX, bestY = camY, bestD = 10.5, found = false;
-    for (let i = 0; i < N; i += 8) {
-      const px = pivotsOrSatCount[i * 4], py = pivotsOrSatCount[i * 4 + 1];
-      const d = Math.hypot(vxWorld - px, vyWorld - py);
-      if (d < bestD) { bestD = d; bestX = px; bestY = py; found = true; }
-    }
-    if (found) {
-      const r = rotVec2(vxWorld - bestX, vyWorld - bestY, -viewAngle);
-      return [bestX + r[0], bestY + r[1]];
-    }
-  } else if (typeof pivotsOrSatCount === 'number' && pivotsOrSatCount > 0 && Math.hypot(sx, sy) > 10.5) {
-    const sats = clamp(pivotsOrSatCount | 0, 0, MAX_SATS);
-    const list = anchorsFor(sats);
-    let bestS = -1, bestD = 9.0;
-    for (let s = 0; s < sats; s++) {
-      const anc = list[s];
-      const d = Math.hypot(vxWorld - anc[0], vyWorld - anc[1]);
-      if (d < bestD) { bestD = d; bestS = s; }
-    }
-    if (bestS >= 0) {
-      const anc = list[bestS];
-      const r = rotVec2(vxWorld - anc[0], vyWorld - anc[1], -viewAngle);
-      return [anc[0] + r[0], anc[1] + r[1]];
-    }
-  }
-  const d = rotVec2(sx, sy, -viewAngle);
-  return [camX + d[0], camY + d[1]];
 }

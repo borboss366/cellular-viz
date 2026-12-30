@@ -379,17 +379,19 @@ test('round 1 (#723 item 6): stir maps accurately over turning satellites and sh
   cloud.cam.y = -1.6;
   cloud.cam.half = 15.2;
   const aspect = 16 / 9, ang = Math.PI;
+  assert.equal('screenToWorld' in M, false, 'unused screenToWorld removed');
 
   const satIdx = M.CENTER_N;
   const wx0 = cloud.data[satIdx * 4], wy0 = cloud.data[satIdx * 4 + 1];
   const pivX = cloud.pivots[satIdx * 4], pivY = cloud.pivots[satIdx * 4 + 1];
   const vpBefore = M.rosetteViewPos(wx0, wy0, pivX, pivY, cloud.cam.x, cloud.cam.y, ang);
   const nx = vpBefore[0] / cloud.cam.half, ny = vpBefore[1] / cloud.cam.half;
-  const u = (nx / aspect + 1) * 0.5, v = (1 - ny) * 0.5;
+  void aspect;
 
-  // screenToWorld with live consensus pivots inverts satellite 0's turn and camera shift directly onto the bead
-  const [wx, wy] = M.screenToWorld(u, v, cloud.cam.x, cloud.cam.y, cloud.cam.half, aspect, ang, cloud.pivots, cloud.N);
-  assert.ok(Math.hypot(wx - wx0, wy - wy0) < 1e-4, `screenToWorld landed at (${wx}, ${wy}) vs (${wx0}, ${wy0})`);
+  // rosetteViewDeltaToWorld inverts any view-space displacement back into world space at every turn angle
+  const dw = M.rosetteViewDeltaToWorld(1.75, -0.6, ang);
+  const vpMoved = M.rosetteViewPos(wx0 + dw[0], wy0 + dw[1], pivX, pivY, cloud.cam.x, cloud.cam.y, ang);
+  assert.ok(Math.hypot((vpMoved[0] - vpBefore[0]) - 1.75, (vpMoved[1] - vpBefore[1]) - (-0.6)) < 1e-6);
 
   // Dragging right (+dnx > 0, dny = 0) moves the satellite bead right in drawn view space even at ang = pi
   const noForces = { ...P, wK: 0, rep: 0 };
@@ -463,7 +465,7 @@ test('round 1 (#723 item 7): kick repulsion wave starts physically in the rosett
   const stepBoth = (age) => {
     const kick = M.kickEnv([age]);
     const kickRadius = M.kickWaveRadius(age);
-    for (let s = 0; s < 5; s++) {
+    for (let s = 0; s < P.steps; s++) {
       M.stepCpuCloud(kicked, P.dt, P, { kick, kickRadius });
       M.stepCpuCloud(unkicked, P.dt, P, { kick: 0, kickRadius });
     }
@@ -480,13 +482,41 @@ test('round 1 (#723 item 7): kick repulsion wave starts physically in the rosett
   const f0 = stepBoth(0.01);
   assert.ok(f0.inner > 0.03 && f0.inner > Math.abs(f0.outer) * 10, `frame 0 starts in heart: inner=${f0.inner}, outer=${f0.outer}`);
 
-  let peakInner = f0.inner, outerAt16 = 0, innerAt34 = 0;
-  for (let f = 1; f <= 34; f++) {
+  let peakInner = f0.inner, peakOuter = f0.outer, outerAt16 = 0, innerAt54 = 0, outerAt54 = 0;
+  for (let f = 1; f <= 54; f++) {
     const cur = stepBoth(f / 60);
     if (cur.inner > peakInner) peakInner = cur.inner;
+    if (cur.outer > peakOuter) peakOuter = cur.outer;
     if (f === 16) outerAt16 = cur.outer;
-    if (f === 34) innerAt34 = cur.inner;
+    if (f === 54) { innerAt54 = cur.inner; outerAt54 = cur.outer; }
   }
   assert.ok(outerAt16 > Math.abs(f0.outer) * 10 && outerAt16 > 0.04, `wave reaches outer crown later: f0=${f0.outer} -> f16=${outerAt16}`);
-  assert.ok(innerAt34 < peakInner * 0.78, `inner ring steps back after wave passes: peak=${peakInner} -> f34=${innerAt34}`);
+  assert.ok(innerAt54 < peakInner * 0.55, `inner ring steps back after wave passes: peak=${peakInner} -> f54=${innerAt54}`);
+  assert.ok(outerAt54 < peakOuter * 0.25, `outer crown steps back after wave passes: peak=${peakOuter} -> f54=${outerAt54}`);
+});
+
+test('round 2 (#723 items 3 & 6): GPU-path 4<->5 satellite layout change runs zero CPU warm loop, and 60 Hz jitter never fires catch-up ticks', () => {
+  const f = fakeGL({ floatExt: true }), sc = mod.createScene();
+  sc.init(f.gl, { width: 192, height: 108, seed: 1 });
+  sc.frame({ t: 0.0, beats: 0.0, controls: { rosettes: 0.5 } });
+
+  // Item 3: 4 -> 5 layout crossing warms newly seeded satellites via GPU SIM_FS draws rather than blocking JS for 20-38 ms
+  const t0 = performance.now();
+  sc.frame({ t: 0.017, beats: 0.05, controls: { rosettes: 0.75 } }); // satCount 4 -> 5
+  const elapsedMs = performance.now() - t0;
+  assert.equal(sc.qa.view.rosettes, 6);
+  assert.ok(elapsedMs < 8, `GPU-path 4->5 crossing took ${elapsedMs.toFixed(2)} ms in JS (< 8 ms)`);
+
+  // Item 6: 120 frames with +0.6 ms 60 Hz vblank jitter (17.27 ms/frame) run strictly <= 1 tick (P.steps substeps) per frame
+  const subPerTick = M.FIGURES['small-ring'].steps;
+  let prevSteps = sc.qa.metrics.simSteps;
+  let nowT = 0.017;
+  for (let i = 1; i <= 120; i++) {
+    nowT += 0.01727;
+    sc.frame({ t: nowT, beats: i * 0.034, controls: { rosettes: 0.5 } });
+    const dSteps = sc.qa.metrics.simSteps - prevSteps;
+    assert.ok(dSteps <= subPerTick, `frame ${i} with 60 Hz jitter ran ${dSteps} sim steps (never 2x or 3x catch-up steps)`);
+    prevSteps = sc.qa.metrics.simSteps;
+  }
+  sc.dispose();
 });
