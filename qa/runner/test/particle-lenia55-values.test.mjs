@@ -36,7 +36,7 @@ const VARIANTS = ['g1', 'g0', 'g3', 'nobeat', 'stir', 'sec2', 'rosettes0', 'rose
 async function runGpuTimers() {
   if (!hasChrome) throw new Error(`no Chrome at ${DEFAULT_CHROME}`);
   const srv = await serveExperiments({ port: 0 });
-  const C = await launchChrome({ prefix: 'pl55-gpu-', name: 'particle-lenia55-gpu-timers', limitMs: CHROME_LIMIT_MS });
+  const C = await launchChrome({ prefix: 'pl55-gpu-', name: 'particle-lenia55-values.test.mjs', limitMs: CHROME_LIMIT_MS });
   try {
     // Open each target viewport in its own clean document (no competing background scene.html WebGL2 loop, 1:1 viewport)
     // and drive one query per rAF callback (sequential, never nested, polled on later rAFs — matching qa/check-shared.mjs).
