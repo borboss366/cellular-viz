@@ -22,6 +22,8 @@ export const MORPH_BEATS = 8;        // 2-bar smooth parameter walk into the nex
 export const SPOKES = 16;            // bar turn: 1 spoke (2*pi / 16) per bar
 export const PIVOT_ITERS = 4;        // 4 full consensus mean-shift passes (pipelined 1 pass/tick on GPU -> 1*N^2 taps/frame)
 export const SAT_WARM_STEPS = 80;
+export const VIEW_OFFSET_TAU = 4.0;  // 4 s view-offset relaxation so burst (Z) and rosette joins never snap on screen
+export const viewOffsetAlpha = (dt, tau = VIEW_OFFSET_TAU) => (dt > 0 && tau > 0 ? 1 - Math.exp(-dt / tau) : 0);
 export const pivotSigmaOf = muK => 1.75 * Math.max(1.5, Number.isFinite(muK) ? muK : 3);
 
 export const BEAT = Object.freeze({
@@ -204,6 +206,17 @@ export const kickEnv = ages => hitEnv(ages, 0.008, 0.21);
 export const kickWaveRadius = age => clamp(0.35 + Math.max(0, Number.isFinite(age) ? age : 2) * 21.0, 0.35, 14.5);
 export const snareEnv = ages => hitEnv(ages, 0.006, 0.16);
 export const hatEnv = ages => hitEnv(ages, 0.004, 0.055);
+
+// Biphasic per-rosette burst-and-reform envelope (age in seconds since Z / burst):
+// 0..0.25 s scatters each rosette outward into a swirling 2D jewel cloud on screen (~2.0 max 1-frame step);
+// 0.18..1.28 s gently gathers outer stragglers (rHeart > 4.2) back into Lenia's self-organisation basin.
+export function burstEnvelopeAt(ageSec) {
+  if (!(Number.isFinite(ageSec) && ageSec >= 0 && ageSec < 1.6)) return { out: 0, gather: 0 };
+  const out = 2.90 * Math.exp(-ageSec / 0.072);
+  const u = clamp01((ageSec - 0.18) / 1.10);
+  const s = Math.sin(Math.PI * u);
+  return { out, gather: 1.15 * s * s };
+}
 
 // Audio energy stand-ins for no-beat mode (below confidence 0.4, beatWeight fades 1 -> 0 over one bar).
 export function createEnergyTracker() {
@@ -485,10 +498,51 @@ export function computeConsensusPivots(data, N, muK = 3, out = null) {
   return piv;
 }
 
-// JS mirror of VIEW_POS_GLSL: rotates a bead around its live consensus rosette pivot by +ang relative to camPos.
+// JS mirror of VIEW_POS_GLSL: steady-state view position around piv, plus incremental per-bead view-offset helpers
+// (off_i evolves by +(R(prevAng) - R(nextAng)) * piv_i with tau = 4 s relaxation toward (I - R(nextAng)) * piv_i).
 export function rosetteViewPos(wx, wy, pivX, pivY, camX = 0, camY = 0, ang = 0) {
   const r = rotVec2(wx - pivX, wy - pivY, ang);
   return [pivX - camX + r[0], pivY - camY + r[1]];
+}
+
+export function rosetteViewPosFromOffset(wx, wy, offX, offY, camX = 0, camY = 0, ang = 0) {
+  const r = rotVec2(wx, wy, ang);
+  return [r[0] + offX - camX, r[1] + offY - camY];
+}
+
+export function initViewOffsetRange(pivots, startBead, beadCount, ang = 0, out = null) {
+  const dst = out instanceof Float32Array && out.length >= MAX_N * 4 ? out : new Float32Array(MAX_N * 4);
+  const lo = clamp(startBead | 0, 0, MAX_N);
+  const hi = clamp(lo + (beadCount | 0), lo, MAX_N);
+  for (let i = lo; i < hi; i++) {
+    const px = pivots[i * 4], py = pivots[i * 4 + 1];
+    const r = rotVec2(px, py, ang);
+    dst[i * 4] = px - r[0];
+    dst[i * 4 + 1] = py - r[1];
+    dst[i * 4 + 3] = 1;
+  }
+  dst.angle = ang;
+  return dst;
+}
+
+export function initViewOffsets(pivots, N, ang = 0, out = null) {
+  return initViewOffsetRange(pivots, 0, N, ang, out);
+}
+
+export function stepViewOffsets(offsets, pivots, N, prevAng, nextAng, dt = STEP_DT, tau = VIEW_OFFSET_TAU) {
+  const count = clamp(N | 0, 0, MAX_N);
+  const alpha = viewOffsetAlpha(dt, tau);
+  for (let i = 0; i < count; i++) {
+    const px = pivots[i * 4], py = pivots[i * 4 + 1];
+    const r0 = rotVec2(px, py, prevAng), r1 = rotVec2(px, py, nextAng);
+    const turnedX = offsets[i * 4] + (r0[0] - r1[0]);
+    const turnedY = offsets[i * 4 + 1] + (r0[1] - r1[1]);
+    const targetX = px - r1[0], targetY = py - r1[1];
+    offsets[i * 4] = turnedX + alpha * (targetX - turnedX);
+    offsets[i * 4 + 1] = turnedY + alpha * (targetY - turnedY);
+  }
+  offsets.angle = nextAng;
+  return offsets;
 }
 
 export function rosetteViewDeltaToWorld(dvx, dvy, ang = 0) {
@@ -528,11 +582,13 @@ export function localFieldAt(data, N, x, y, P, skipIndex = -1) {
 export function createCpuCloud(satCount = 4, seed = 1) {
   const { N, data } = seedRosettes(satCount, seed);
   const pivots = computeConsensusPivots(data, N, 3);
+  const viewOffsets = initViewOffsets(pivots, N, 0);
   return {
     N,
     satCount,
     data,
     pivots,
+    viewOffsets,
     scratch: {
       sU: new Float64Array(MAX_N),
       gUx: new Float64Array(MAX_N),
@@ -573,7 +629,7 @@ export function stepCpuCloud(cloud, dt, P, extra = {}) {
     sU[i] += ui; gUx[i] += gxi; gUy[i] += gyi; gRx[i] += rxi; gRy[i] += ryi;
   }
   const selfK = Math.exp(-((P.muK * inv) ** 2));
-  const burst = extra.burst || 0, stir = extra.stir || null, confine = extra.confine !== false;
+  const burst = extra.burst || 0, burstEnv = extra.burstEnv || null, stir = extra.stir || null, confine = extra.confine !== false;
   const viewAngle = Number.isFinite(extra.viewAngle) ? extra.viewAngle : 0;
   const kick = extra.kick || 0, kickRadius = Number.isFinite(extra.kickRadius) ? extra.kickRadius : 0.35;
   const pivots = cloud.pivots || null;
@@ -605,7 +661,17 @@ export function stepCpuCloud(cloud, dt, P, extra = {}) {
         vy -= pull * ey;
       }
     }
-    if (burst !== 0) {
+    if (burstEnv && (burstEnv.out > 1e-5 || burstEnv.gather > 1e-5)) {
+      const rl = Math.max(rHeart, 0.25);
+      const ux = fhx / rl, uy = fhy / rl;
+      const salt = (burstEnv.salt | 0) || 1;
+      const h1 = rnd(salt, i, 97), h2 = rnd(salt, i, 131) - 0.5;
+      const scatter = burstEnv.out * (0.38 + 0.86 * h1);
+      const swirl = burstEnv.out * 0.65 * h2;
+      const gather = burstEnv.gather * clamp01((rHeart - 4.2) / 5.0);
+      vx += ux * (scatter - gather) - uy * swirl;
+      vy += uy * (scatter - gather) + ux * swirl;
+    } else if (burst !== 0) {
       const rx = xi - cam.x, ry = yi - cam.y, rl = Math.max(Math.hypot(rx, ry), 0.25);
       vx += burst * (rx / rl);
       vy += burst * (ry / rl);
@@ -614,7 +680,11 @@ export function stepCpuCloud(cloud, dt, P, extra = {}) {
     yi += dt * vy;
     if (stir && stir.active > 0) {
       if (stir.nx !== undefined) {
-        const vp = rosetteViewPos(xi, yi, pivX, pivY, cam.x, cam.y, viewAngle);
+        const vo = cloud.viewOffsets;
+        const useOff = vo && Number.isFinite(vo.angle) && Math.abs(vo.angle - viewAngle) < 0.05;
+        const vp = useOff
+          ? rosetteViewPosFromOffset(xi, yi, vo[i * 4], vo[i * 4 + 1], cam.x, cam.y, viewAngle)
+          : rosetteViewPos(xi, yi, pivX, pivY, cam.x, cam.y, viewAngle);
         const stirX = stir.nx * cam.half, stirY = stir.ny * cam.half;
         const stirR = Math.max(stir.nr * cam.half, 1e-3);
         const dsx = vp[0] - stirX, dsy = vp[1] - stirY, rs = Math.hypot(dsx, dsy);

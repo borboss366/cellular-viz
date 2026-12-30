@@ -62,8 +62,8 @@ async function runGpuTimers() {
           const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
           if (!ext) throw new Error('EXT_disjoint_timer_query_webgl2 unavailable');
 
-          // Tag created programs in init() compile order: 0 sim, 1 piv, 2 cam, 3 splat, 4 far, 5 field, 6 beads, 7 down, 8 up, 9 final
-          const stageNames = ['sim', 'piv', 'sim', 'pot', 'pot', 'shade', 'shade', 'bloomFinal', 'bloomFinal', 'bloomFinal'];
+          // Tag created programs in init() compile order: 0 sim, 1 piv, 2 off, 3 cam, 4 splat, 5 far, 6 field, 7 beads, 8 down, 9 up, 10 final
+          const stageNames = ['sim', 'piv', 'piv', 'sim', 'pot', 'pot', 'shade', 'shade', 'bloomFinal', 'bloomFinal', 'bloomFinal'];
           const progStage = new Map();
           let progIdx = 0;
           const origCreate = gl.createProgram.bind(gl);

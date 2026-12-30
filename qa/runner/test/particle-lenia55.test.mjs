@@ -330,17 +330,17 @@ test('round 1 (#723 items 1 & 8): figure (X) and burst (Z) morph parameters smoo
 });
 
 test('round 1 (#723 item 3): failed shader compile or link on the last program in init frees all earlier programs', () => {
-  // 10 programs x 2 shaders = 20 shader compiles; fail shader #20 (fragment shader of final program #10)
+  // 11 programs x 2 shaders = 22 shader compiles; fail shader #22 (fragment shader of final program #11)
   const f1 = fakeGL({ floatExt: true }), sc1 = mod.createScene();
-  f1.failShader(20);
+  f1.failShader(22);
   assert.throws(() => sc1.init(f1.gl, { width: 160, height: 90 }), /final shader/);
-  assert.equal(f1.live.size, 0, 'all 9 previously linked programs and shaders freed when 10th shader fails');
+  assert.equal(f1.live.size, 0, 'all 10 previously linked programs and shaders freed when 11th shader fails');
 
-  // Fail link #10 (final program #10)
+  // Fail link #11 (final program #11)
   const f2 = fakeGL({ floatExt: true }), sc2 = mod.createScene();
-  f2.failLink(10);
+  f2.failLink(11);
   assert.throws(() => sc2.init(f2.gl, { width: 160, height: 90 }), /final link/);
-  assert.equal(f2.live.size, 0, 'all 9 previously linked programs freed when 10th link fails');
+  assert.equal(f2.live.size, 0, 'all 10 previously linked programs freed when 11th link fails');
 });
 
 test('round 1 (#723 item 4): moving the rosettes knob mid-set keeps the central rosette untouched and avoids full-cloud warm-up', () => {
@@ -522,4 +522,134 @@ test('round 2 item 3 + review 3 item 3 (#723): GPU-path 4<->5 satellite layout c
     assert.ok(Math.abs(ticks - want) <= 1.5, `dt ${dt}: ${ticks} ticks over 120 frames, wall clock wants ${want.toFixed(1)}`);
   }
   sc.dispose();
+});
+
+test('round 2 (#723 items 1 & 2): incremental view-offset slew with 4 s relaxation keeps steady turn exact, bar-8 burst step ~2.0, and join slide <0.05/frame', () => {
+  const P = M.FIGURES['small-ring'];
+  const dt = M.STEP_DT;
+  const dAng = M.spokeTurnDelta(2 / 60, 4, 1); // 120 bpm, 1 spoke per 4-beat bar
+
+  // 1) Steady turn unchanged: across a full 16-bar turn around stationary pivots, incremental view offsets match rosetteViewPos
+  const steady = M.createCpuCloud(4, 1);
+  for (let k = 0; k < 240; k++) M.stepCpuCloud(steady, P.dt, P);
+  M.computeConsensusPivots(steady.data, steady.N, P.muK, steady.pivots);
+  M.initViewOffsets(steady.pivots, steady.N, 0, steady.viewOffsets);
+  let ang = 0;
+  for (let f = 0; f < 16 * 120; f++) {
+    const nextAng = (ang + dAng) % (2 * Math.PI);
+    M.stepViewOffsets(steady.viewOffsets, steady.pivots, steady.N, ang, nextAng, dt);
+    ang = nextAng;
+  }
+  let maxSteadyDiff = 0;
+  for (let i = 0; i < steady.N; i++) {
+    const exact = M.rosetteViewPos(steady.data[i * 4], steady.data[i * 4 + 1], steady.pivots[i * 4], steady.pivots[i * 4 + 1], 0, 0, ang);
+    const slewed = M.rosetteViewPosFromOffset(steady.data[i * 4], steady.data[i * 4 + 1], steady.viewOffsets[i * 4], steady.viewOffsets[i * 4 + 1], 0, 0, ang);
+    maxSteadyDiff = Math.max(maxSteadyDiff, Math.hypot(exact[0] - slewed[0], exact[1] - slewed[1]));
+  }
+  assert.ok(maxSteadyDiff < 1e-5, `steady 16-bar turn stays exact within ${maxSteadyDiff}`);
+
+  // 2) Item 1 — burst (Z) near bar 8 (ang = pi): largest drawn step is ~2.0 units (matching bar 0), never 8-23 units
+  const measureSceneBurstMaxStep = framesBeforeBurst => {
+    let lastPts = null, lastOff = null, lastCam = null;
+    const base = fakeGL({ floatExt: false });
+    const origSub = base.gl.texSubImage2D;
+    const gl = new Proxy(base.gl, {
+      get(target, k) {
+        if (k === 'texSubImage2D') {
+          return (tgt, lvl, xoff, yoff, w, h, fmt, typ, data) => {
+            origSub(tgt, lvl, xoff, yoff, w, h, fmt, typ, data);
+            if (w === M.MAX_N) lastPts = new Float32Array(data);
+            else if (w === M.MAX_PIV_TEX && data) lastOff = new Float32Array(data);
+            else if (w === 1 && data) lastCam = new Float32Array(data);
+          };
+        }
+        return target[k];
+      },
+    });
+    const sc = mod.createScene();
+    sc.init(gl, { width: 192, height: 108, seed: 1 });
+    let curAng = 0;
+    for (let f = 0; f < framesBeforeBurst; f++) {
+      sc.frame({ t: f / 60, beats: (f * 2) / 60 });
+      curAng = (sc.qa.view.cameraBeats / 4) * (2 * Math.PI / M.SPOKES);
+    }
+    const readDrawn = a => {
+      const N = sc.qa.view.N, cx = lastCam[0], cy = lastCam[1], out = [];
+      for (let i = 0; i < N; i++) {
+        const pair = i >> 1, ox = lastOff[pair * 4 + (i & 1) * 2], oy = lastOff[pair * 4 + (i & 1) * 2 + 1];
+        out.push(M.rosetteViewPosFromOffset(lastPts[i * 4], lastPts[i * 4 + 1], ox, oy, cx, cy, a));
+      }
+      return out;
+    };
+    let prev = readDrawn(curAng);
+    sc.press(1); // Z: burst & reform
+    let worstStep = 0;
+    for (let f = 0; f < 60; f++) {
+      const idx = framesBeforeBurst + f;
+      sc.frame({ t: idx / 60, beats: (idx * 2) / 60 });
+      curAng = (sc.qa.view.cameraBeats / 4) * (2 * Math.PI / M.SPOKES);
+      const cur = readDrawn(curAng);
+      for (let i = 0; i < cur.length; i++) {
+        worstStep = Math.max(worstStep, Math.hypot(cur[i][0] - prev[i][0], cur[i][1] - prev[i][1]));
+      }
+      prev = cur;
+    }
+    sc.dispose();
+    return worstStep;
+  };
+  const burstBar0 = measureSceneBurstMaxStep(10);
+  const burstBar8 = measureSceneBurstMaxStep(960); // bar 8 @ 120 bpm -> ang ~ pi
+  assert.ok(burstBar8 > 1.7 && burstBar8 < 2.35, `bar-8 burst largest drawn step is ~2.0 (got ${burstBar8.toFixed(3)})`);
+  assert.ok(Math.abs(burstBar8 - burstBar0) < 0.15, `bar-8 burst step (${burstBar8.toFixed(3)}) matches bar-0 (${burstBar0.toFixed(3)})`);
+
+  // 3) Item 2 — join slide near bar 8 (ang = pi): two copies of satellite 0 narrowing 12.5 -> 9.5 units
+  //    moves the shared pivot ~5.3 units, while per-frame screen slide stays < 0.05 units/frame
+  let sx = 0, sy = 0;
+  for (let i = 200; i < 264; i++) { sx += steady.data[i * 4]; sy += steady.data[i * 4 + 1]; }
+  sx /= 64; sy /= 64;
+  const two = new Float32Array(M.MAX_N * 4), piv = new Float32Array(M.MAX_N * 4), off = new Float32Array(M.MAX_N * 4);
+  const setSep = sep => {
+    for (let k = 0; k < 64; k++) {
+      const rx = steady.data[(200 + k) * 4] - sx, ry = steady.data[(200 + k) * 4 + 1] - sy;
+      two[k * 4] = -19.5 + rx; two[k * 4 + 1] = sep / 2 + ry;
+      two[(64 + k) * 4] = -19.5 + rx; two[(64 + k) * 4 + 1] = -sep / 2 + ry;
+    }
+  };
+  setSep(12.5);
+  M.computeConsensusPivots(two, 128, P.muK, piv);
+  const startPivY = piv[1];
+  let joinAng = Math.PI - 30 * dAng;
+  M.initViewOffsets(piv, 128, joinAng, off);
+  const medCenterView = a => {
+    let vx = 0, vy = 0;
+    for (let i = 0; i < 64; i++) {
+      const v = M.rosetteViewPosFromOffset(two[i * 4], two[i * 4 + 1], off[i * 4], off[i * 4 + 1], 0, 0, a);
+      vx += v[0]; vy += v[1];
+    }
+    return [vx / 64, vy / 64];
+  };
+  let prevCenter = medCenterView(joinAng), prevWorldY = 12.5 / 2;
+  let maxPivotSlidePerFrame = 0, maxScreenMovePerFrame = 0;
+  const JOIN_FRAMES = 60;
+  for (let f = 1; f <= JOIN_FRAMES; f++) {
+    const sep = 12.5 - 3.0 * (f / JOIN_FRAMES);
+    const dWorldY = sep / 2 - prevWorldY;
+    prevWorldY = sep / 2;
+    setSep(sep);
+    M.computeConsensusPivots(two, 128, P.muK, piv);
+    const nextAng = joinAng + dAng;
+    M.stepViewOffsets(off, piv, 128, joinAng, nextAng, dt);
+    const curCenter = medCenterView(nextAng);
+    const physWalk = M.rosetteViewDeltaToWorld(0, dWorldY, -nextAng); // R(+nextAng) * (0, dWorldY)
+    const pivotSlide = Math.hypot((curCenter[0] - prevCenter[0]) - physWalk[0], (curCenter[1] - prevCenter[1]) - physWalk[1]);
+    const screenMove = Math.hypot(curCenter[0] - prevCenter[0], curCenter[1] - prevCenter[1]);
+    maxPivotSlidePerFrame = Math.max(maxPivotSlidePerFrame, pivotSlide);
+    maxScreenMovePerFrame = Math.max(maxScreenMovePerFrame, screenMove);
+    prevCenter = curCenter;
+    joinAng = nextAng;
+  }
+  const pivotShift = Math.abs(startPivY - piv[1]);
+  assert.ok(pivotShift > 5.0, `consensus pivot moved ${pivotShift.toFixed(2)} units (> 5.0) across coalescence`);
+  assert.ok(maxPivotSlidePerFrame < 0.05, `join pivot slide ${maxPivotSlidePerFrame.toFixed(4)}/frame stays < 0.05`);
+  assert.ok(maxScreenMovePerFrame < 0.05, `join total medallion screen move ${maxScreenMovePerFrame.toFixed(4)}/frame stays < 0.05`);
 });
