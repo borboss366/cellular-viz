@@ -300,6 +300,17 @@ export function qaVerdict(comments, sha) {
   return { ok: true, why: `qa-ready PASS on ${short}, no flash notice` };
 }
 
+/**
+ * A PR on hold never merges by itself (the user, 29 Dec; found on #724: the box's merge did not read labels, so a new
+ * scene on hold for his look could join the test set before he saw it). labels: the PR's label names, or null when
+ * they could not be read (then it refuses too). -> { ok, why }
+ */
+export function holdVerdict(labels) {
+  if (!Array.isArray(labels)) return { ok: false, why: "the PR's labels did not read: the user merges" };
+  if (labels.includes('hold')) return { ok: false, why: 'the PR is on hold (it waits for the user): the user merges it' };
+  return { ok: true, why: 'not on hold' };
+}
+
 /** a set file's text in set.json's layout: one key per line, one scene per line (a promotion's diff is one line) */
 export function formatSet(t) {
   const fmt = v => v && typeof v === 'object' && !Array.isArray(v)
@@ -378,6 +389,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const comments = text.split('\n').filter(l => l.trim()).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
     const r = qaVerdict(comments, a[0]);
     console.log(`${r.ok ? 'yes' : 'no'}\t${r.why}`);
+  } else if (cmd === 'hold') {
+    // node qa/runner/test-set.mjs hold <labels.txt>  ->  "yes\t<why>" or "no\t<why>" (exit 0 both)
+    // labels.txt: one label name per line, as gh api --jq '.[].name' writes them; a missing file refuses
+    let labels = null;
+    try { labels = fs.readFileSync(a[0], 'utf8').split('\n').map(s => s.trim()).filter(Boolean); } catch { /* refused below */ }
+    const r = holdVerdict(labels);
+    console.log(`${r.ok ? 'yes' : 'no'}\t${r.why}`);
   } else if (cmd === 'add') {
     const t = need(readJson(a[0]), a[0]);
     const entry = JSON.parse(a[1]);
@@ -415,7 +433,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     for (const p of paths) { try { own[p] = fs.readFileSync(path.join(root, p), 'utf8'); } catch { /* gone */ } }
     for (const r of stillNamed(paths, others, own)) console.log(r.keep ? `keep\t${r.path}\t${r.by}` : `remove\t${r.path}`);
   } else {
-    console.error('usage: test-set.mjs check <pr> <files.tsv> <root> <set.json> | check-size <pr> [--files <tsv> --rev <commit>] | add <test-set.json> <entry> [<pr> <day>] | stale <test-set.json> <day> [<days>] | remove <test-set.json> <page>... | stills <root> <key>... | unused <root> <path>...');
+    console.error('usage: test-set.mjs check <pr> <files.tsv> <root> <set.json> | check-size <pr> [--files <tsv> --rev <commit>] | qa <sha> <comments.json> | hold <labels.txt> | add <test-set.json> <entry> [<pr> <day>] | stale <test-set.json> <day> [<days>] | remove <test-set.json> <page>... | stills <root> <key>... | unused <root> <path>...');
     process.exit(2);
   }
 }

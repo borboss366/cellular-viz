@@ -39,6 +39,8 @@ export function cards(catalogue) {
     options: Array.isArray(c.options) ? c.options : [],
     // stage 5: the declared controls a hosted scene's map places (null: none declared, a fixed layout)
     controls: Array.isArray(c.controls) ? c.controls : null,
+    // the gestures a "pad" map line may name (controls stage 4, #653), [] for none
+    gestures: Array.isArray(c.gestures) ? c.gestures : [],
     choices: (c.options || []).filter(o => Array.isArray(o.values) && o.values.length > 1
       && (c.layout === 'fixed' || !Array.isArray(c.controls) || c.controls.some(x => x && x.name === o.name && x.kind === 'choice'))).map(o => ({ name: o.name, values: o.values.slice() })),
     oldOptions: c.oldOptions && typeof c.oldOptions === 'object' ? { ...c.oldOptions } : {},

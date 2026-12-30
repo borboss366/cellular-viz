@@ -712,7 +712,7 @@ scene: no file `experiments/52-*` differs from PR 1.
 | `experiments/stage-monitor.js` | pure helpers: the point on a picture, the drag (start, move, end; the target fixed at the press) |
 | `experiments/stage-monitor.html` | the pointer on slot A's and B's pictures; a crosshair and "drag: wind" under a picture whose scene takes one |
 | tests | `qa/runner/test/gestures.test.mjs` (new), `qa/runner/test/monitor-gestures-gpu.test.mjs` (new, headless Chrome on the Mac); one more case each in `stage-monitor.test.mjs` and `scene-host.test.mjs` |
-| `docs/CELLULAR_VIZ_BRIEF_CONTROLS.md` | stage 4: built for the monitor's mouse; the pad is still to come |
+| `docs/CELLULAR_VIZ_BRIEF_CONTROLS.md` | stage 4: built for the monitor's mouse; the pad came later (#653, below) |
 
 ## Tests
 
@@ -742,3 +742,20 @@ scene: no file `experiments/52-*` differs from PR 1.
 
 Assumed (on the decision page, not waiting): the mouse drives the scene's first gesture, with no map line for it; the
 mix picture takes no gestures; the pad (two knobs and a button), also in stage 4, is not in this PR (leftover #653).
+
+## Trying the pad (#653, for the user at the rig)
+
+The pad came after this PR: a map line `"pad": "wind"` in Falling Leaves' set entry puts row 3's last two knobs of
+the slot (x and y) and its fourth scene button on the wind (`docs/CELLULAR_VIZ_BRIEF_CONTROLS.md`, stage 4). Not
+testable on the box: the controller.
+
+1. In the set file, give Falling Leaves' entry `"map": { "pad": "wind" }` (the sets page keeps the line, but has no
+   place on its picture to set it), use the set now, step slot A to Falling Leaves, page down on the controller.
+2. Under slot A's picture the monitor lists "wind x" on knob11, "wind y" on knob12 and "wind" on button4 (hover:
+   "(pad)"). Turning either knob, the device's display names it ("A wind x" and the value); button 4 is lit dimly, and
+   fully while held. The two knobs are lit.
+3. Turn the two knobs to aim (nothing moves on the projector yet), then hold button 4 and turn: the leaves follow,
+   as with a mouse drag. Let go: the stroke ends. A short press is a puff where the knobs point.
+4. Hold button 4 and step slot A to another scene: nothing is left held there.
+5. Say whether x and y turn the right way (x right goes right, y right goes up), and whether a full turn across the
+   picture is too much or too little.
