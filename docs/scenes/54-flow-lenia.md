@@ -75,10 +75,12 @@ linear-HDR dark-field glass pass at default `renderScale` 0.75 (`1440x810` at `1
 - **Kick current rings** (`barRingOrigin`, `FLOW_FS`): each kick launches an expanding zero-integral radial and 3-lobe
   curl current ring (`RING_LIFE = 0.62 s`) from an origin that steps to a new quadrant every bar. Mass is shoved and
   dented locally while total mass per species stays invariant.
-- **Mass over time (round 3 of #727):** the flow conserves mass, but the float reintegration loses about 1.5e-7 of it
-  a step, whatever the flow does (720 steps read the same drift in the gyre, nobeat and g0 variants). That is about
-  3 % an hour at 60 steps a second: not visible within a set. The box's 0.2 % gate is reached only after about
-  3.5 minutes, so its 24 s runs never come near it; a long-run check would need its own run.
+- **Mass over time (round 3 & box fix of #727):** `wrapCell` wraps torus coordinates with branchless vector comparisons
+  (`q + ivec2(lessThan(q, ivec2(0))) * s - ivec2(greaterThanEqual(q, s)) * s`) rather than signed integer `%` (whose
+  result on negative operands is undefined in GLSL ES 3.00 §5.9 and lowered to unsigned modulo on the box, duplicating
+  left/bottom-border mass by ~19–22 % over a 24 s run), and `buildSim` requires `RGBA32F` for persistent state. With
+  defined torus wrap and `RGBA32F` state, the flow conserves mass and float reintegration loses only ~1.5e-7 of it per
+  step (~0.02 % over 1,500 steps, ~3 % an hour at 60 steps/s).
 - **Bar-turning current and condenser precession**: a gentle divergence-free ocean drift turns 90° every bar while the
   side condenser light precesses `+/- 0.38 rad` over 4 bars.
 - **Sixteen-bar regional drop gyres** (`sectionGyres`): over bars 12–16 of each 16-bar section, four quadrant gyres
@@ -136,10 +138,22 @@ Options: `seed` (default `1`), `renderScale` (default `0.75`), `setting` (defaul
 - `review` (PR #727 round 2) — Added `+/- 0.025` hysteresis (> 3 7-bit MIDI steps) on `species` count thresholds (`0.17`
   and `0.34`) so resting on a threshold cannot flicker `REMAP_FS`, and added `?startBar=12` (`gyre`, `g0`, `nobeat`)
   `gyrePeak` and full-gyre `massDrift` gates in `qa/experiments/727.json`.
+- `box` (PR #727 `viz-727-1` diagnosis & fix, 30 Dec) — Fixed three box findings without dimming or loosening gates:
+  (1) `massDrift` (`0.187` on `g1`, `0.215` on `g0` on the box vs `0.0001` on the Mac): replaced undefined negative
+  signed `%` in `wrapCell` (GLSL ES 3.00 §5.9) with branchless add/subtract and removed the `RGBA16F` state fallback
+  (`1,500`-step `massDrift`: `0.204–0.235` under unsigned-`%` reproduction -> `0.0002`);
+  (2) `1440p` GPU `p95` (`7.15 ms` vs `7.00 ms` limit on the box): computed clamped Catmull-Rom `st` and its analytical
+  $C^1$ thickness derivatives from a single `4x4` (`16`-texel) `uState` patch instead of 5 `cubicState` calls (`80 -> 16`
+  `RGBA32F` fetches/pixel) and enabled hardware `LINEAR` + `REPEAT` filtering on `RGBA16F` `uGrowth` (`32 -> 8` fetches
+  in `DRAW_FS`), cutting `2560x1440` `gl.finish()` frame time on the Mac from `p50 11.40 / p95 12.20 / p99 12.70 ms`
+  down to `p50 2.80 / p95 3.00 / p99 3.00 ms` (`-75 %`, mean luminance `16.171 % -> 16.177 %`, pixel MAE `1.33 / 255`);
+  (3) `g1@1080p` `fps.p05 = 15.02` (`frameMs.p95 = 66.6 ms`): removed the 8-frame synchronous `toDataURL` debug probe
+  (`screenshotAtFrame: [360..465]`) that landed inside cold-compiled `g1`'s measured window while finishing during
+  warm-up on `g0..intensity1` (`20 s` real-time `g1@1080p` on the Mac: `fps 60.00`, `fps.p05 59.52`, `p95 16.8 ms`,
+  `massDrift 0.000163`; `g0@1080p`: `fps 60.00`, `fps.p05 59.88`, `p95 16.7 ms`, `massDrift 0.000165`).
 - **What is still imperfect.** Where two or three species press tightly against one another inside a shared colony,
-  central-difference membrane slopes can produce thin double-ridged inner creases at triple junctions, and on the
-  `480x270` simulation grid the finest cilia tips still quantize slightly into cell-sized beads when viewed close up at
-  `1080p`.
+  Catmull-Rom membrane slopes can produce thin double-ridged inner creases at triple junctions, and on the `480x270`
+  simulation grid the finest cilia tips still quantize slightly into cell-sized beads when viewed close up at `1080p`.
 
 ## Measures (30 Dec, on the Mac)
 
@@ -158,9 +172,9 @@ Options: `seed` (default `1`), `renderScale` (default `0.75`), `setting` (defaul
   - Wall-clock `gl.finish()` probe (`1920x1080`): first frame `29.6 ms`, boot warm avg `9.70 ms`, normal frames
     `7.94 ms`, frame after `reseed` (`V`) `16.4 ms` (stage avg `13.45 ms`), frame after `nextSetting` (`X`) `18.0 ms`
     (stage avg `13.37 ms`).
-- Beat light, `node tools/beat-light.mjs 54-flow-lenia`: one-bar largest gap `0.001` of white at beat `4.37` (limit
-  `0.030`), repeatable (`control 0.000`), display luma `Y'` one-bar gap `0.004`, folded 8-bar gap `0.001`, folded
-  swing gap `0.000`, kick step `+0.000`, kick + snare step `+0.000`, mean `L` on `0.089` / off `0.089`.
+- Beat light, `node tools/beat-light.mjs 54-flow-lenia`: one-bar largest gap `0.002` of white at beat `1.00` (limit
+  `0.030`), repeatable (`control 0.000`), display luma `Y'` one-bar gap `0.003`, folded 8-bar gap `0.001`, folded
+  swing gap `0.000`, kick step `-0.000`, kick + snare step `+0.000`, mean `L` on `0.088` / off `0.089`.
 - The box's light, flash and GPU rows: `qa/experiments/727.json`, run pending.
 
 ## His rulings

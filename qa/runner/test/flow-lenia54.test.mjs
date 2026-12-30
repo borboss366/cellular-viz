@@ -115,7 +115,7 @@ const reversedSmoothsteps = src => [
     .matchAll(new RegExp(`\\bsmoothstep\\s*\\(\\s*(${NUM})\\s*,\\s*(${NUM})\\s*,`, 'g')),
 ].filter(m => numOf(m[1]) >= numOf(m[2])).map(m => m[0]);
 
-test('no shader uses pow(x, 2.), sin-based hash, or smoothstep with reversed literal ends', () => {
+test('no shader uses pow(x, 2.), sin-based hash, integer modulo %, or smoothstep with reversed literal ends', () => {
   for (const [k, src] of Object.entries(mod.SHADERS)) {
     const s = src.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, '');
     for (const m of s.matchAll(/\bpow\s*\(/g)) {
@@ -129,7 +129,10 @@ test('no shader uses pow(x, 2.), sin-based hash, or smoothstep with reversed lit
       const exp = s.slice(comma + 1, i).trim();
       assert.ok(!/^2(\.0*)?$/.test(exp), `${k}: pow(${s.slice(m.index + m[0].length, i)})`);
     }
+    assert.match(src, /^[\x09\x0a\x0d\x20-\x7e]*$/, `${k}: strict 7-bit ASCII for WebGL2 shaderSource`);
+    assert.doesNotMatch(s, /\bNaN\b|\bundefined\b/, `${k}: no template-interpolation NaN or undefined`);
     assert.doesNotMatch(s, /fract\(\s*sin\(/, `${k}: no sin hash`);
+    assert.doesNotMatch(s, /%/, `${k}: no GLSL integer % (undefined on negative operands in ESSL 3.00 sec. 5.9)`);
     assert.deepEqual(reversedSmoothsteps(src), [], `${k}: smoothstep order`);
   }
   const fullSrc = fs.readFileSync(path.join(REPO, 'experiments/54-flow-lenia.mjs'), 'utf8');

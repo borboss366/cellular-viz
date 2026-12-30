@@ -135,6 +135,7 @@
     "w": "__qa.flowLenia && __qa.flowLenia.w !== undefined && __qa.flowLenia.w !== null ? __qa.flowLenia.w : -1",
     "frames": "__qa.flowLenia && __qa.flowLenia.frames !== undefined && __qa.flowLenia.frames !== null ? __qa.flowLenia.frames : -1",
     "floatTargets": "__qa.flowLenia && __qa.flowLenia.floatTargets ? 1 : 0",
+    "simPrec": "__qa.flowLenia && __qa.flowLenia.simPrecision ? __qa.flowLenia.simPrecision : ''",
     "renderW": "__qa.flowLenia && __qa.flowLenia.render ? __qa.flowLenia.render[0] : -1",
     "gridW": "__qa.flowLenia && __qa.flowLenia.grid ? __qa.flowLenia.grid[0] : -1",
     "capture": "__qa.capture && __qa.capture.on ? 1 : 0",
@@ -174,6 +175,11 @@
       "metric": "value.floatTargets",
       "equals": 1,
       "name": "float simulation and half-float HDR display targets"
+    },
+    {
+      "metric": "value.simPrec",
+      "equals": "f32",
+      "name": "RGBA32F persistent simulation state (f32)"
     },
     {
       "metric": "value.gridW",
@@ -567,17 +573,7 @@
     "stills": 1
   },
   "debug": {
-    "console": true,
-    "screenshotAtFrame": [
-      360,
-      375,
-      390,
-      405,
-      420,
-      435,
-      450,
-      465
-    ]
+    "console": true
   },
   "testSet": {
     "name": "Flow Lenia",

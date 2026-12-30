@@ -37,7 +37,10 @@ float h21(vec2 p) {
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
 }
-ivec2 wrapCell(ivec2 q, ivec2 s) { return ((q % s) + s) % s; }
+// Torus cell wrap for q in [-s, 2*s - 1]: branchless add/subtract, avoiding GLSL ES 3.00 sec. 5.9 undefined negative modulo.
+ivec2 wrapCell(ivec2 q, ivec2 s) {
+  return q + ivec2(lessThan(q, ivec2(0))) * s - ivec2(greaterThanEqual(q, s)) * s;
+}
 float strokeDist(vec2 c, vec4 seg, vec2 size) {
   vec2 q = c - seg.xy;
   q -= size * round(q / size);
@@ -63,7 +66,7 @@ void main() {
   ivec2 s = textureSize(uState, 0);
   vec3 u = vec3(0.0);
   for (int dy = -uLoopR; dy <= uLoopR; dy++) {
-    int w = int(sqrt(max(0.0, float(uLoopR * uLoopR - dy * dy))));
+    int w = int(floor(sqrt(max(0.0, float(uLoopR * uLoopR - dy * dy))) + 1e-4));
     for (int dx = -w; dx <= w; dx++) {
       float k = texelFetch(uKernel, ivec2(dx + uMaxR, dy + uMaxR), 0).r;
       u += k * texelFetch(uState, wrapCell(p + ivec2(dx, dy), s), 0).rgb;
@@ -141,7 +144,7 @@ void main() {
     float band = (dist - uRing[i].z) / 0.046;
     if (abs(band) < 3.4) {
       float env = exp(-sq(band));
-      float th = atan(da.y, da.x);
+      float th = dot(da, da) > 1e-10 ? atan(da.y, da.x) : 0.0;
       float dent = 0.72 + 0.35 * cos(3.0 * th + uRingPhase[i]);
       ext += amp * env * (rad * (1.0 - 2.0 * sq(band)) * dent + tanv * sin(3.0 * th + uRingPhase[i]) * 0.55);
     }
@@ -155,8 +158,8 @@ void main() {
     d -= round(d);
     vec2 da = d * asp;
     float r2 = dot(da, da);
-    if (r2 < 0.36) {
-      float r = sqrt(max(r2, 1e-8));
+    if (r2 > 1e-10 && r2 < 0.36) {
+      float r = sqrt(r2);
       vec2 rad = da / r;
       vec2 tanv = vec2(-rad.y, rad.x);
       float env = exp(-r2 / 0.048) * smoothstep(0.0, 0.035, r);
@@ -311,50 +314,53 @@ const vec3 SEA = vec3(0.0284, 0.6724, 0.3515);
 const vec3 EMB = vec3(1.0000, 0.2542, 0.0452);
 const vec3 DEEP_WATER = vec3(0.0006, 0.0018, 0.0037); // #02060c in linear light
 
-// Clamped Catmull-Rom cubic interpolation on the 16:9 torus (smooth curved glass membranes, zero overshoot).
-vec4 cubicState(vec2 tc, ivec2 s) {
+// Clamped Catmull-Rom cubic interpolation + C1 analytical thickness slope from one 4x4 (16-texel) patch on the torus.
+int wrap1(int q, int n) { return q < 0 ? q + n : (q >= n ? q - n : q); }
+
+vec4 cubicStateAndGrad(vec2 tc, ivec2 s, out vec3 dx3, out vec3 dy3) {
   vec2 p = tc - 0.5;
   ivec2 i = ivec2(floor(p));
   vec2 f = p - vec2(i);
-  vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
-  vec2 w1 = vec2(1.0 + sq(f.x) * (-2.5 + 1.5 * f.x), 1.0 + sq(f.y) * (-2.5 + 1.5 * f.y));
-  vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
-  vec2 w3 = vec2(sq(f.x) * (-0.5 + 0.5 * f.x), sq(f.y) * (-0.5 + 0.5 * f.y));
+  vec2 f2 = f * f, f3 = f2 * f;
+  vec2 w0 = -0.5 * f + f2 - 0.5 * f3;
+  vec2 w1 = 1.0 - 2.5 * f2 + 1.5 * f3;
+  vec2 w2 = 0.5 * f + 2.0 * f2 - 1.5 * f3;
+  vec2 w3 = -0.5 * f2 + 0.5 * f3;
+  vec2 dw0 = -0.5 + 2.0 * f - 1.5 * f2;
+  vec2 dw1 = -5.0 * f + 4.5 * f2;
+  vec2 dw2 = 0.5 + 4.0 * f - 4.5 * f2;
+  vec2 dw3 = -1.0 * f + 1.5 * f2;
 
-  vec4 r0 = texelFetch(uState, wrapCell(i + ivec2(-1, -1), s), 0) * w0.x
-          + texelFetch(uState, wrapCell(i + ivec2( 0, -1), s), 0) * w1.x
-          + texelFetch(uState, wrapCell(i + ivec2( 1, -1), s), 0) * w2.x
-          + texelFetch(uState, wrapCell(i + ivec2( 2, -1), s), 0) * w3.x;
-  vec4 c00 = texelFetch(uState, wrapCell(i + ivec2(0, 0), s), 0);
-  vec4 c10 = texelFetch(uState, wrapCell(i + ivec2(1, 0), s), 0);
-  vec4 r1 = texelFetch(uState, wrapCell(i + ivec2(-1, 0), s), 0) * w0.x
-          + c00 * w1.x + c10 * w2.x
-          + texelFetch(uState, wrapCell(i + ivec2( 2, 0), s), 0) * w3.x;
-  vec4 c01 = texelFetch(uState, wrapCell(i + ivec2(0, 1), s), 0);
-  vec4 c11 = texelFetch(uState, wrapCell(i + ivec2(1, 1), s), 0);
-  vec4 r2 = texelFetch(uState, wrapCell(i + ivec2(-1, 1), s), 0) * w0.x
-          + c01 * w1.x + c11 * w2.x
-          + texelFetch(uState, wrapCell(i + ivec2( 2, 1), s), 0) * w3.x;
-  vec4 r3 = texelFetch(uState, wrapCell(i + ivec2(-1, 2), s), 0) * w0.x
-          + texelFetch(uState, wrapCell(i + ivec2( 0, 2), s), 0) * w1.x
-          + texelFetch(uState, wrapCell(i + ivec2( 1, 2), s), 0) * w2.x
-          + texelFetch(uState, wrapCell(i + ivec2( 2, 2), s), 0) * w3.x;
+  int x0 = wrap1(i.x - 1, s.x), x1 = wrap1(i.x, s.x), x2 = wrap1(i.x + 1, s.x), x3 = wrap1(i.x + 2, s.x);
+  int y0 = wrap1(i.y - 1, s.y), y1 = wrap1(i.y, s.y), y2 = wrap1(i.y + 1, s.y), y3 = wrap1(i.y + 2, s.y);
+
+  vec4 t00 = texelFetch(uState, ivec2(x0, y0), 0), t10 = texelFetch(uState, ivec2(x1, y0), 0);
+  vec4 t20 = texelFetch(uState, ivec2(x2, y0), 0), t30 = texelFetch(uState, ivec2(x3, y0), 0);
+  vec4 t01 = texelFetch(uState, ivec2(x0, y1), 0), c00 = texelFetch(uState, ivec2(x1, y1), 0);
+  vec4 c10 = texelFetch(uState, ivec2(x2, y1), 0), t31 = texelFetch(uState, ivec2(x3, y1), 0);
+  vec4 t02 = texelFetch(uState, ivec2(x0, y2), 0), c01 = texelFetch(uState, ivec2(x1, y2), 0);
+  vec4 c11 = texelFetch(uState, ivec2(x2, y2), 0), t32 = texelFetch(uState, ivec2(x3, y2), 0);
+  vec4 t03 = texelFetch(uState, ivec2(x0, y3), 0), t13 = texelFetch(uState, ivec2(x1, y3), 0);
+  vec4 t23 = texelFetch(uState, ivec2(x2, y3), 0), t33 = texelFetch(uState, ivec2(x3, y3), 0);
+
+  vec4 r0 = t00 * w0.x + t10 * w1.x + t20 * w2.x + t30 * w3.x;
+  vec4 r1 = t01 * w0.x + c00 * w1.x + c10 * w2.x + t31 * w3.x;
+  vec4 r2 = t02 * w0.x + c01 * w1.x + c11 * w2.x + t32 * w3.x;
+  vec4 r3 = t03 * w0.x + t13 * w1.x + t23 * w2.x + t33 * w3.x;
+
+  vec3 dr0 = t00.rgb * dw0.x + t10.rgb * dw1.x + t20.rgb * dw2.x + t30.rgb * dw3.x;
+  vec3 dr1 = t01.rgb * dw0.x + c00.rgb * dw1.x + c10.rgb * dw2.x + t31.rgb * dw3.x;
+  vec3 dr2 = t02.rgb * dw0.x + c01.rgb * dw1.x + c11.rgb * dw2.x + t32.rgb * dw3.x;
+  vec3 dr3 = t03.rgb * dw0.x + t13.rgb * dw1.x + t23.rgb * dw2.x + t33.rgb * dw3.x;
+
+  // Scale 1.16 matches central differences at +/-0.65 cell across smoothed Lenia membranes without 4 extra 4x4 fetches.
+  dx3 = 1.16 * (dr0 * w0.y + dr1 * w1.y + dr2 * w2.y + dr3 * w3.y);
+  dy3 = 1.16 * (r0.rgb * dw0.y + r1.rgb * dw1.y + r2.rgb * dw2.y + r3.rgb * dw3.y);
 
   vec4 res = r0 * w0.y + r1 * w1.y + r2 * w2.y + r3 * w3.y;
   vec4 lo = min(min(c00, c10), min(c01, c11));
   vec4 hi = max(max(c00, c10), max(c01, c11));
   return clamp(res, lo, hi);
-}
-
-vec4 bilinearTex(sampler2D tex, vec2 tc, ivec2 s) {
-  vec2 p = tc - 0.5;
-  ivec2 i = ivec2(floor(p));
-  vec2 f = p - vec2(i);
-  vec4 v00 = texelFetch(tex, wrapCell(i, s), 0);
-  vec4 v10 = texelFetch(tex, wrapCell(i + ivec2(1, 0), s), 0);
-  vec4 v01 = texelFetch(tex, wrapCell(i + ivec2(0, 1), s), 0);
-  vec4 v11 = texelFetch(tex, wrapCell(i + ivec2(1, 1), s), 0);
-  return mix(mix(v00, v10, f.x), mix(v01, v11, f.x), f.y);
 }
 
 vec3 speciesTint(vec3 a, vec3 c1, vec3 c2) {
@@ -364,13 +370,12 @@ vec3 speciesTint(vec3 a, vec3 c1, vec3 c2) {
 
 // Soft out-of-focus deep plankton + faint drifting bokeh specks in the dark water (steady, never beat-pumped;
 // clear gaps between them stay true #000000 black so slot crossfades have zero grey haze).
-vec3 deepColumn(vec2 uv, ivec2 s, vec2 sz, float fgMask, vec3 c1, vec3 c2) {
+vec3 deepColumn(vec2 uv, vec2 invSz, float fgMask, vec3 c1, vec3 c2) {
   if (uDeep <= 0.001 || fgMask > 0.96) return vec3(0.0);
   // Half-torus shifted + slowly drifting out-of-focus layer sampled from uGrowth.a (U_tot, already 25x25 ring-blurred)
-  // with a 7-tap wide hex-disc filter so background creatures are true soft microscope bokeh, never sharp ghost copies.
+  // with a 7-tap wide hex-disc filter (hardware RGBA16F bilinear + REPEAT) so background creatures are soft bokeh.
   vec2 deepUv = fract(uv + vec2(0.5, 0.5) + vec2(uTime * 0.0042, -uTime * 0.0031));
-  vec2 dtc = deepUv * sz;
-  vec4 g0 = bilinearTex(uGrowth, dtc, s);
+  vec4 g0 = texture(uGrowth, deepUv);
   float uBlur = g0.a * 0.24;
   vec3 cBlur = max(g0.rgb * 0.5 + 0.5, vec3(0.0)) * 0.24;
   const vec2 OFF[6] = vec2[6](
@@ -378,7 +383,7 @@ vec3 deepColumn(vec2 uv, ivec2 s, vec2 sz, float fgMask, vec3 c1, vec3 c2) {
     vec2(-8.5,  0.0), vec2(-4.25, -7.36), vec2( 4.25, -7.36)
   );
   for (int i = 0; i < 6; i++) {
-    vec4 gTap = bilinearTex(uGrowth, dtc + OFF[i], s);
+    vec4 gTap = texture(uGrowth, deepUv + OFF[i] * invSz);
     uBlur += gTap.a * 0.1267;
     cBlur += max(gTap.rgb * 0.5 + 0.5, vec3(0.0)) * 0.1267;
   }
@@ -420,8 +425,9 @@ void main() {
   vec3 col1 = mix(ICE, VIO, clamp(uDiversity * 1.4, 0.0, 1.0));
   vec3 col2 = mix(ICE, SEA, clamp((uDiversity - 0.25) / 0.75, 0.0, 1.0));
 
-  vec4 st = cubicState(tc, s);
-  vec4 gr = bilinearTex(uGrowth, tc, s);
+  vec3 dx3, dy3;
+  vec4 st = cubicStateAndGrad(tc, s, dx3, dy3);
+  vec4 gr = texture(uGrowth, vUv);
 
   float aTot = st.r + st.g + st.b;
   float trail = st.a;
@@ -429,14 +435,6 @@ void main() {
   float thick = 1.0 - exp(-1.55 * aTot);
   float fgMask = smoothstep(0.004, 0.048, 1.0 - exp(-1.5 * rawM));
 
-  // Glass thickness slope & inter-species membrane slope (central differences at +/-0.65 cell)
-  vec3 pxA = cubicState(tc + vec2(0.65, 0.0), s).rgb;
-  vec3 mxA = cubicState(tc - vec2(0.65, 0.0), s).rgb;
-  vec3 pyA = cubicState(tc + vec2(0.0, 0.65), s).rgb;
-  vec3 myA = cubicState(tc - vec2(0.0, 0.65), s).rgb;
-
-  vec3 dx3 = pxA - mxA;
-  vec3 dy3 = pyA - myA;
   vec2 gradTot = vec2(dx3.x + dx3.y + dx3.z, dy3.x + dy3.y + dy3.z);
   float memSlope = max(length(vec2(dx3.x, dy3.x)), max(length(vec2(dx3.y, dy3.y)), length(vec2(dx3.z, dy3.z))));
   float totSlope = length(gradTot);
@@ -499,7 +497,7 @@ void main() {
   float nuc = smoothstep(0.46, 0.80, peak) * smoothstep(0.18, 0.34, gr.a) * (1.0 - 0.58 * rim);
   glassCol += EMB * (nuc * 1.05 * uEmber) * fgMask;
 
-  vec3 deep = deepColumn(vUv, s, sz, fgMask, col1, col2);
+  vec3 deep = deepColumn(vUv, 1.0 / sz, fgMask, col1, col2);
   o = vec4(max(glassCol + deep, vec3(0.0)), 1.0);
 }`;
 
@@ -731,40 +729,34 @@ export function createScene() {
   function buildSim() {
     const hasF32 = !!gl.getExtension('EXT_color_buffer_float');
     const hasF16 = !!gl.getExtension('EXT_color_buffer_half_float');
-    if (!hasF32 && !hasF16) throw new Error('54 flow lenia: device cannot render to float textures');
+    if (!hasF32) throw new Error('54 flow lenia: EXT_color_buffer_float required for mass-conserving RGBA32F state');
 
     const gw = M.GRID_W, gh = M.GRID_H;
     const statsW = 48, statsH = 27;
 
-    // Prefer RGBA32F for persistent state + stats readback (exact 32-bit mass conservation) and RGBA16F for transient
-    // growth & MRT flow buffers (half bandwidth in the 7x7 reintegration read); fall back cleanly if needed.
-    const stateCandidates = [];
-    if (hasF32) stateCandidates.push({ ifmt: gl.RGBA32F, type: gl.FLOAT, label: 'f32' });
-    if (hasF32 || hasF16) stateCandidates.push({ ifmt: gl.RGBA16F, type: gl.FLOAT, label: 'f16' });
-
-    let sList = null, chosenLabel = '';
-    for (const c of stateCandidates) {
-      const s0 = makeTarget(gw, gh, c.ifmt, gl.RGBA, c.type, gl.NEAREST);
-      const s1 = makeTarget(gw, gh, c.ifmt, gl.RGBA, c.type, gl.NEAREST);
-      const w0 = makeTarget(gw, gh, c.ifmt, gl.RGBA, c.type, gl.NEAREST);
-      const w1 = makeTarget(gw, gh, c.ifmt, gl.RGBA, c.type, gl.NEAREST);
-      const stT = makeTarget(statsW, statsH, c.ifmt, gl.RGBA, c.type, gl.NEAREST);
-      if (s0 && s1 && w0 && w1 && stT) {
-        sList = [s0, s1, w0, w1, stT];
-        chosenLabel = c.label;
-        break;
-      }
+    // Require RGBA32F for persistent state + stats readback (RGBA16F loses ~3e-4 mass/step and cannot conserve mass),
+    // while using linear-filterable RGBA16F (+ RG16F MRT) for transient growth & flow buffers.
+    const s0 = makeTarget(gw, gh, gl.RGBA32F, gl.RGBA, gl.FLOAT, gl.NEAREST);
+    const s1 = makeTarget(gw, gh, gl.RGBA32F, gl.RGBA, gl.FLOAT, gl.NEAREST);
+    const w0 = makeTarget(gw, gh, gl.RGBA32F, gl.RGBA, gl.FLOAT, gl.NEAREST);
+    const w1 = makeTarget(gw, gh, gl.RGBA32F, gl.RGBA, gl.FLOAT, gl.NEAREST);
+    const stT = makeTarget(statsW, statsH, gl.RGBA32F, gl.RGBA, gl.FLOAT, gl.NEAREST);
+    if (!(s0 && s1 && w0 && w1 && stT)) {
       [s0, s1, w0, w1, stT].forEach(freeTarget);
+      throw new Error(`54 flow lenia: simulation state framebuffers (${gw}x${gh}) incomplete`);
     }
-    if (!sList) throw new Error(`54 flow lenia: simulation state framebuffers (${gw}x${gh}) incomplete`);
+    const sList = [s0, s1, w0, w1, stT];
+    const chosenLabel = 'f32';
 
-    const auxCandidates = [];
-    if (hasF32 || hasF16) auxCandidates.push({ rgba: gl.RGBA16F, rg: gl.RG16F, type: gl.HALF_FLOAT });
-    if (hasF32) auxCandidates.push({ rgba: gl.RGBA32F, rg: gl.RG32F, type: gl.FLOAT });
+    const auxCandidates = [
+      { rgba: gl.RGBA16F, rg: gl.RG16F, type: gl.HALF_FLOAT, linear: true },
+      { rgba: gl.RGBA32F, rg: gl.RG32F, type: gl.FLOAT, linear: !!gl.getExtension('OES_texture_float_linear') },
+    ];
+    if (!hasF16 && !hasF32) auxCandidates.length = 0;
 
     let growT = null, flowMrt = null;
     for (const c of auxCandidates) {
-      const gT = makeTarget(gw, gh, c.rgba, gl.RGBA, c.type, gl.NEAREST);
+      const gT = makeTarget(gw, gh, c.rgba, gl.RGBA, c.type, c.linear ? gl.LINEAR : gl.NEAREST, gl.REPEAT);
       const fM = makeMrtFlowTarget(gw, gh, c.rgba, c.rg, c.type);
       if (gT && fM) {
         growT = gT;
