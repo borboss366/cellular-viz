@@ -1,0 +1,820 @@
+{
+ "version": 1,
+ "id": "57-darkroom",
+ "page": "scene",
+ "note": "The Darkroom (#515, the Photo Factory's shader version; docs/scenes/57-darkroom.md): scene.html?s=57-darkroom. It reads only the made list (experiments/assets/photo-factory/list.json: six made pictures and a made clip, no guest's photo). Variants: g1, g0, g3, nobeat (?qaConfidence=0), nobeatg0 (no beat and beat gain 0: the energy's drops silenced), bright (?only=bright: the bright card alone, every turn, the brief's light case), clip (?only=clip: the made clip alone, playing in each hold) and both ends of every range (hold 1 only: 0 is the default). The values are read once, at the end, from __qa.darkroom. The shared passes (flash, comfort, GPU) run on g1 and bright. The finished picture's rules are proved by the repo's test (qa/runner/test/darkroom57.test.mjs: identical pixels over the print across a hold, the card's bars × 0.88). On hold for the user's look.",
+ "params": {
+  "s": "57-darkroom",
+  "capture": "1",
+  "labels": "0",
+  "seed": "1",
+  "beatKnob": "1",
+  "wildKnob": "2",
+  "dropsKnob": "3",
+  "lightKnob": "4"
+ },
+ "knobs": [
+  "hold",
+  "wild",
+  "drops",
+  "light",
+  "intensity"
+ ],
+ "resolutions": [
+  "1080p"
+ ],
+ "warmup": 4,
+ "seconds": 8,
+ "variants": [
+  {
+   "name": "g1",
+   "params": {}
+  },
+  {
+   "name": "g0",
+   "params": {
+    "beatGain": 0
+   }
+  },
+  {
+   "name": "g3",
+   "params": {
+    "beatGain": 3
+   }
+  },
+  {
+   "name": "nobeat",
+   "params": {
+    "qaConfidence": 0
+   }
+  },
+  {
+   "name": "nobeatg0",
+   "params": {
+    "qaConfidence": 0,
+    "beatGain": 0
+   }
+  },
+  {
+   "name": "bright",
+   "params": {
+    "only": "bright"
+   }
+  },
+  {
+   "name": "clip",
+   "params": {
+    "only": "clip"
+   }
+  },
+  {
+   "name": "hold1",
+   "params": {
+    "hold": 1
+   }
+  },
+  {
+   "name": "wild0",
+   "params": {
+    "wild": 0
+   }
+  },
+  {
+   "name": "wild1",
+   "params": {
+    "wild": 1
+   }
+  },
+  {
+   "name": "drops0",
+   "params": {
+    "drops": 0
+   }
+  },
+  {
+   "name": "drops1",
+   "params": {
+    "drops": 1
+   }
+  },
+  {
+   "name": "light0",
+   "params": {
+    "light": 0
+   }
+  },
+  {
+   "name": "light1",
+   "params": {
+    "light": 1
+   }
+  },
+  {
+   "name": "intensity0",
+   "params": {
+    "intensity": 0
+   }
+  },
+  {
+   "name": "intensity1",
+   "params": {
+    "intensity": 1
+   }
+  }
+ ],
+ "values": {
+  "g": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
+  "w": "__qa.darkroom && __qa.darkroom.w !== undefined && __qa.darkroom.w !== null ? __qa.darkroom.w : -1",
+  "frames": "__qa.darkroom && __qa.darkroom.frames !== undefined && __qa.darkroom.frames !== null ? __qa.darkroom.frames : -1",
+  "waiting": "__qa.darkroom && __qa.darkroom.waiting !== undefined && __qa.darkroom.waiting !== null ? __qa.darkroom.waiting : -1",
+  "played": "__qa.darkroom && __qa.darkroom.played !== undefined && __qa.darkroom.played !== null ? __qa.darkroom.played : -1",
+  "energyDrops": "__qa.darkroom && __qa.darkroom.energyDrops !== undefined && __qa.darkroom.energyDrops !== null ? __qa.darkroom.energyDrops : -1",
+  "energyRises": "__qa.darkroom && __qa.darkroom.energyRises !== undefined && __qa.darkroom.energyRises !== null ? __qa.darkroom.energyRises : -1",
+  "held": "__qa.darkroom && __qa.darkroom.held !== undefined && __qa.darkroom.held !== null ? __qa.darkroom.held : -1",
+  "kicks": "__qa.darkroom && __qa.darkroom.kicks !== undefined && __qa.darkroom.kicks !== null ? __qa.darkroom.kicks : -1",
+  "drawn": "__qa.darkroom && __qa.darkroom.drawn !== undefined && __qa.darkroom.drawn !== null ? __qa.darkroom.drawn : -1",
+  "quiet": "__qa.darkroom && __qa.darkroom.quiet !== undefined && __qa.darkroom.quiet !== null ? __qa.darkroom.quiet : -1",
+  "items": "__qa.darkroom && __qa.darkroom.items !== undefined && __qa.darkroom.items !== null ? __qa.darkroom.items : -1",
+  "skipped": "__qa.darkroom && __qa.darkroom.skipped !== undefined && __qa.darkroom.skipped !== null ? __qa.darkroom.skipped : -1",
+  "hold": "__qa.darkroom && __qa.darkroom.hold !== undefined && __qa.darkroom.hold !== null ? __qa.darkroom.hold : -1",
+  "wild": "__qa.darkroom && __qa.darkroom.wild !== undefined && __qa.darkroom.wild !== null ? __qa.darkroom.wild : -1",
+  "drops": "__qa.darkroom && __qa.darkroom.drops !== undefined && __qa.darkroom.drops !== null ? __qa.darkroom.drops : -1",
+  "light": "__qa.darkroom && __qa.darkroom.light !== undefined && __qa.darkroom.light !== null ? __qa.darkroom.light : -1",
+  "ready": "__qa.darkroom && __qa.darkroom.ready ? 1 : 0",
+  "listOk": "__qa.darkroom && __qa.darkroom.list === 'ready' ? 1 : 0",
+  "item": "__qa.darkroom && __qa.darkroom.item ? __qa.darkroom.item : 'none'",
+  "intensity": "__qa.darkroom && __qa.darkroom.controls && Number.isFinite(__qa.darkroom.controls.intensity) ? __qa.darkroom.controls.intensity : -1",
+  "renderW": "__qa.darkroom && __qa.darkroom.render ? __qa.darkroom.render[0] : -1",
+  "capture": "__qa.capture && __qa.capture.on ? 1 : 0"
+ },
+ "gates": [
+  {
+   "metric": "errors",
+   "max": 0
+  },
+  {
+   "metric": "value.capture",
+   "equals": 1,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "nobeatg0",
+    "bright",
+    "clip",
+    "hold1",
+    "wild0",
+    "wild1",
+    "drops0",
+    "drops1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "capture=1: the capture layout"
+  },
+  {
+   "metric": "value.listOk",
+   "equals": 1,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "nobeatg0",
+    "bright",
+    "clip",
+    "hold1",
+    "wild0",
+    "wild1",
+    "drops0",
+    "drops1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "the made list loaded (experiments/assets/photo-factory/list.json)"
+  },
+  {
+   "metric": "value.items",
+   "equals": 7,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "nobeatg0",
+    "hold1",
+    "wild0",
+    "wild1",
+    "drops0",
+    "drops1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "seven made items: six pictures and the clip"
+  },
+  {
+   "metric": "value.skipped",
+   "equals": 0,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "nobeatg0",
+    "bright",
+    "clip",
+    "hold1",
+    "wild0",
+    "wild1",
+    "drops0",
+    "drops1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "no item skipped"
+  },
+  {
+   "metric": "value.ready",
+   "equals": 1,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "nobeatg0",
+    "bright",
+    "clip",
+    "hold1",
+    "wild0",
+    "wild1",
+    "drops0",
+    "drops1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "the picture loaded (ready)"
+  },
+  {
+   "metric": "value.frames",
+   "min": 60,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "nobeatg0",
+    "bright",
+    "clip",
+    "hold1",
+    "wild0",
+    "wild1",
+    "drops0",
+    "drops1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "drawn (frames over 60)"
+  },
+  {
+   "metric": "value.waiting",
+   "max": 90,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "nobeatg0",
+    "bright",
+    "clip",
+    "hold1",
+    "wild0",
+    "wild1",
+    "drops0",
+    "drops1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "the list loads: at most 90 frames of the tray alone (reported)",
+   "report": true
+  },
+  {
+   "metric": "value.held",
+   "min": 30,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "nobeatg0",
+    "bright",
+    "clip",
+    "wild0",
+    "wild1",
+    "drops0",
+    "drops1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "a picture held, as sent, for 30 frames or more"
+  },
+  {
+   "metric": "value.item",
+   "equals": "bright",
+   "variant": [
+    "bright"
+   ],
+   "name": "?only=bright: the bright card"
+  },
+  {
+   "metric": "value.items",
+   "equals": 1,
+   "variant": [
+    "bright",
+    "clip"
+   ],
+   "name": "?only: one item"
+  },
+  {
+   "metric": "value.item",
+   "equals": "clip",
+   "variant": [
+    "clip"
+   ],
+   "name": "?only=clip: the made clip"
+  },
+  {
+   "metric": "value.played",
+   "min": 1,
+   "variant": [
+    "clip"
+   ],
+   "name": "the clip played in its hold (s)"
+  },
+  {
+   "metric": "value.renderW",
+   "equals": 960,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "nobeatg0",
+    "bright",
+    "clip",
+    "hold1",
+    "wild0",
+    "wild1",
+    "drops0",
+    "drops1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "render scale 0.5 at 1080p: 960 wide"
+  },
+  {
+   "metric": "value.g",
+   "equals": 0,
+   "variant": [
+    "g0",
+    "nobeatg0"
+   ],
+   "name": "?beatGain=0: g 0"
+  },
+  {
+   "metric": "value.g",
+   "equals": 3,
+   "variant": [
+    "g3"
+   ],
+   "name": "?beatGain=3: g 3"
+  },
+  {
+   "metric": "value.g",
+   "equals": 1,
+   "variant": [
+    "g1",
+    "nobeat",
+    "bright",
+    "clip",
+    "hold1",
+    "wild0",
+    "wild1",
+    "drops0",
+    "drops1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "no beat knob turned: g 1"
+  },
+  {
+   "metric": "value.w",
+   "min": 0.95,
+   "variant": [
+    "g1"
+   ],
+   "name": "the metronome: the beat path (weight 1)"
+  },
+  {
+   "metric": "value.w",
+   "max": 0.05,
+   "variant": [
+    "nobeat",
+    "nobeatg0"
+   ],
+   "name": "?qaConfidence=0: no-beat mode (beat weight 0)"
+  },
+  {
+   "metric": "value.kicks",
+   "min": 4,
+   "variant": [
+    "g1",
+    "g3"
+   ],
+   "name": "kicks seen"
+  },
+  {
+   "metric": "value.drawn",
+   "min": 4,
+   "variant": [
+    "g1",
+    "g3"
+   ],
+   "name": "kicks made drops beside the picture"
+  },
+  {
+   "metric": "value.drawn",
+   "equals": 0,
+   "variant": [
+    "g0",
+    "drops0"
+   ],
+   "name": "beat gain 0, drops 0: no drop"
+  },
+  {
+   "metric": "value.quiet",
+   "min": 1,
+   "variant": [
+    "nobeat"
+   ],
+   "name": "no beat: a drop now and then"
+  },
+  {
+   "metric": "value.energyDrops",
+   "min": 1,
+   "variant": [
+    "nobeat"
+   ],
+   "name": "no beat: the music's own kicks make drops",
+   "report": true
+  },
+  {
+   "metric": "value.energyDrops",
+   "equals": 0,
+   "variant": [
+    "nobeatg0"
+   ],
+   "name": "no beat, beat gain 0: no drop from the energy (drops counted as they land)"
+  },
+  {
+   "metric": "value.energyRises",
+   "min": 1,
+   "variant": [
+    "nobeatg0"
+   ],
+   "name": "and the music did rise meanwhile: the 0 above is the knob, not a quiet window"
+  },
+  {
+   "metric": "value.hold",
+   "equals": 4,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "nobeatg0",
+    "bright",
+    "clip",
+    "wild0",
+    "wild1",
+    "drops0",
+    "drops1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "hold untouched: 4 bars (the brief)"
+  },
+  {
+   "metric": "value.hold",
+   "equals": 8,
+   "variant": [
+    "hold1"
+   ],
+   "name": "hold 1: 8 bars"
+  },
+  {
+   "metric": "value.wild",
+   "min": 0.999,
+   "max": 1.001,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "nobeatg0",
+    "bright",
+    "clip",
+    "hold1",
+    "drops0",
+    "drops1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "wild untouched: currents 1"
+  },
+  {
+   "metric": "value.wild",
+   "min": 0.349,
+   "max": 0.351,
+   "variant": [
+    "wild0"
+   ],
+   "name": "wild 0: currents 0.35"
+  },
+  {
+   "metric": "value.wild",
+   "min": 1.649,
+   "max": 1.651,
+   "variant": [
+    "wild1"
+   ],
+   "name": "wild 1: currents 1.65"
+  },
+  {
+   "metric": "value.drops",
+   "min": 0.999,
+   "max": 1.001,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "nobeatg0",
+    "bright",
+    "clip",
+    "hold1",
+    "wild0",
+    "wild1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "drops untouched: ring height 1"
+  },
+  {
+   "metric": "value.drops",
+   "equals": 0,
+   "variant": [
+    "drops0"
+   ],
+   "name": "drops 0: no rings"
+  },
+  {
+   "metric": "value.drops",
+   "min": 1.999,
+   "max": 2.001,
+   "variant": [
+    "drops1"
+   ],
+   "name": "drops 1: ring height 2"
+  },
+  {
+   "metric": "value.light",
+   "min": 0.999,
+   "max": 1.001,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "nobeatg0",
+    "bright",
+    "clip",
+    "hold1",
+    "wild0",
+    "wild1",
+    "drops0",
+    "drops1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "light untouched: lamp 1"
+  },
+  {
+   "metric": "value.light",
+   "min": 0.449,
+   "max": 0.451,
+   "variant": [
+    "light0"
+   ],
+   "name": "light 0: lamp 0.45"
+  },
+  {
+   "metric": "value.light",
+   "min": 1.549,
+   "max": 1.551,
+   "variant": [
+    "light1"
+   ],
+   "name": "light 1: lamp 1.55"
+  },
+  {
+   "metric": "value.intensity",
+   "min": 0.59,
+   "max": 0.61,
+   "variant": [
+    "intensity0"
+   ],
+   "name": "intensity 0: exposure 0.6"
+  },
+  {
+   "metric": "value.intensity",
+   "min": 1.39,
+   "max": 1.41,
+   "variant": [
+    "intensity1"
+   ],
+   "name": "intensity 1: exposure 1.4"
+  },
+  {
+   "metric": "value.intensity",
+   "min": 0.99,
+   "max": 1.01,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "nobeatg0",
+    "bright",
+    "clip",
+    "hold1",
+    "wild0",
+    "wild1",
+    "drops0",
+    "drops1",
+    "light0",
+    "light1"
+   ],
+   "name": "intensity untouched: exposure 1"
+  },
+  {
+   "metric": "clip",
+   "max": 1,
+   "variant": [
+    "g1",
+    "nobeat",
+    "bright",
+    "clip",
+    "g0",
+    "g3",
+    "nobeatg0"
+   ],
+   "name": "at most 1 % clipped pixels"
+  },
+  {
+   "metric": "clip",
+   "max": 1,
+   "variant": [
+    "hold1",
+    "wild0",
+    "wild1",
+    "drops0",
+    "drops1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "at most 1 % clipped pixels (knob ends: reported, not gated)",
+   "report": true
+  },
+  {
+   "metric": "lum.max",
+   "max": 40,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "nobeatg0",
+    "bright",
+    "clip",
+    "hold1",
+    "wild0",
+    "wild1",
+    "drops0",
+    "drops1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "no frame brightens as a whole (brightest sampled frame, % of white)",
+   "report": true
+  },
+  {
+   "metric": "fps.p05",
+   "min": 55,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "nobeatg0",
+    "bright",
+    "clip",
+    "hold1",
+    "wild0",
+    "wild1",
+    "drops0",
+    "drops1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "holds 60 fps alone at 1080p",
+   "report": true
+  },
+  {
+   "metric": "frameMs.p95",
+   "max": 16.7,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "nobeatg0",
+    "bright",
+    "clip",
+    "hold1",
+    "wild0",
+    "wild1",
+    "drops0",
+    "drops1",
+    "light0",
+    "light1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "p95 frame time at 1080p",
+   "report": true
+  }
+ ],
+ "shared": {
+  "variants": [
+   "g1",
+   "bright"
+  ],
+  "default": false
+ },
+ "record": {
+  "stills": 1
+ },
+ "testSet": {
+  "name": "The Darkroom",
+  "page": "scene.html",
+  "query": {
+   "s": "57-darkroom",
+   "wildKnob": "2",
+   "dropsKnob": "3",
+   "lightKnob": "4"
+  }
+ }
+}

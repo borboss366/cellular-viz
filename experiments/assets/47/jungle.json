@@ -24,10 +24,10 @@
  "bones": 0,
  "byteParts": {
   "images": 701969,
-  "json": 13548,
-  "meshes": 3057259
+  "json": 16352,
+  "meshes": 3054843
  },
- "bytes": 3772804,
+ "bytes": 3773192,
  "doubleSided": false,
  "lids": {
   "curve": [
@@ -112,14 +112,32 @@
     1,
     1
    ],
+   "emissiveMap": true,
    "emissiveStrength": 1,
    "name": "watcher",
+   "normalMap": false
+  },
+  {
+   "clearcoat": {
+    "clearcoatFactor": 1,
+    "clearcoatRoughnessFactor": 0.05
+   },
+   "doubleSided": false,
+   "emissiveFactor": [
+    1,
+    1,
+    1
+   ],
+   "emissiveMap": true,
+   "emissiveStrength": 1,
+   "name": "watcher_eye",
    "normalMap": false
   }
  ],
  "materials": [
   "forest",
-  "watcher"
+  "watcher",
+  "watcher_eye"
  ],
  "meshDetail": [
   {
@@ -142,7 +160,8 @@
     "TEXCOORD_0"
    ],
    "materials": [
-    "watcher"
+    "watcher",
+    "watcher_eye"
    ],
    "name": "jungle_owl"
   },
@@ -228,12 +247,13 @@
  "scripts": {
   "tools/blender/47-tiger/backdrop.py": "7edc4aa295250342f6950e377bdaa51a275859f6fc327e22ab4d0430ec5bcf7c",
   "tools/blender/47-tiger/common.py": "4965fbb15bdd6a876ad82376ceeeaab71cc0f7b2eb23a7f24693a62d30268832",
-  "tools/blender/47-tiger/export.py": "3510c40ceefc02d587aa3e6bc9d225339ab826f0ddc17b78488e2f9f2ccbc16b",
+  "tools/blender/47-tiger/export.py": "9d3a3c9130587710821367c6cfb06ebd5640154e46a112ab51a5a5a90fc13822",
   "tools/blender/47-tiger/forest.py": "42095b4b21c734f0455bcaee9fa8e63ce0c19989729aa65e3ce7cbcebe07fa6c",
-  "tools/blender/47-tiger/jungle_export.py": "7d31ac2350fba1af64ee84c68e58549bef913484b4d47a96402c8b69e0cb51e2",
-  "tools/blender/47-tiger/jungle_model.py": "c6e0959f6a02a4330bbb88d5bb0e63035eab82ea6d82aecc39dccf14652a3649",
+  "tools/blender/47-tiger/jungle_export.py": "08a86e99efd7f2324531c660437aff5cb30bbcd8b9fb1e7528922cc632a0e64e",
+  "tools/blender/47-tiger/jungle_model.py": "e6b671edf6bdad14d070efd4f66458b8d2b919e3abf0ca6163c2f1a1505fd095",
   "tools/blender/47-tiger/leaf_export.py": "a5367bdb9ec33458efc7871530f50e645a3b3dce6962db5404b1ab3d1ef36cb6",
   "tools/blender/47-tiger/look.py": "0fd8eaba38a30503ef9dd82444b3ac9501ce685b3efa2c2dcb1beefb82ede058",
+  "tools/blender/47-tiger/rig.py": "ca77e36c8b71b629b6e892f885339059a1311422177ec518f511a8894aaa6958",
   "tools/blender/47-tiger/vine_sim.py": "ff3a0c7485fddaa275f600d5f957e320b6cf186998b6dac157431cf9053dc6a1",
   "tools/blender/47-tiger/watchers.py": "a9f92d1a3b7b63a5eaf7c33409152ed474b58dcce6925ada0480fafadcf69394"
  },
@@ -1173,11 +1193,11 @@
   ]
  },
  "quantized": {
-  "bytes": 2855268,
-  "sha256": "1ead30c775fc565fffcc3db52df0d43b1f5a28c6ea9e70f206b8f4e66467397c",
+  "bytes": 2858736,
+  "sha256": "e1d3c4d8762b29ef73261f8c1b4a8d552282d692d08b2c1bda6523516a2ac5f1",
   "before": {
-   "bytes": 3772804,
-   "sha256": "795a69921adb240dfa1c29c9080783d1556a22621ed83e34b0942fca34acccc6"
+   "bytes": 3773192,
+   "sha256": "646ba206a491c35cb3946bab49794802cfef53e536ee1836c2581cc28b4aca65"
   },
   "script": "tools/blender/47-tiger/quantize.mjs",
   "maxErr": {

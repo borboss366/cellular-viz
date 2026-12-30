@@ -62,13 +62,19 @@ def glb_stats(path):
     detail = [{'name': x['name'], 'doubleSided': x.get('doubleSided', False),
                'emissiveFactor': [round(v, 4) for v in x.get('emissiveFactor', [0, 0, 0])],
                'emissiveStrength': x.get('extensions', {}).get('KHR_materials_emissive_strength', {}).get('emissiveStrength', 1.0),
-               'normalMap': 'normalTexture' in x} for x in mats]
+               'normalMap': 'normalTexture' in x,
+               # the finish (#682, #666): an emission map and the wet coat, named only where a material has them
+               **({'emissiveMap': True} if 'emissiveTexture' in x else {}),
+               **({'clearcoat': {k: round(x['extensions']['KHR_materials_clearcoat'].get(k, 0.0), 4) for k in ('clearcoatFactor', 'clearcoatRoughnessFactor')}}
+                  if 'KHR_materials_clearcoat' in x.get('extensions', {}) else {})} for x in mats]
     per_mesh = [{'name': mm.get('name'), 'attributes': sorted({k for p in mm['primitives'] for k in p['attributes']}),
                  'materials': sorted({mats[p['material']]['name'] for p in mm['primitives'] if 'material' in p})} for mm in gj['meshes']]
     one = {'emissiveFactor': detail[0]['emissiveFactor'], 'emissiveStrength': detail[0]['emissiveStrength']} if len(detail) == 1 else {}
     return {'bytes': len(data), 'byteParts': {'json': jlen, 'images': images, 'meshes': len(data) - jlen - images - 28},
             'vertices': sum(acc[p['attributes']['POSITION']]['count'] for p in prims),
-            'triangles': sum(acc[p['indices']]['count'] // 3 for p in prims), 'meshes': len(gj['meshes']),
+            'triangles': sum(acc[p['indices']]['count'] // 3 for p in prims if p.get('mode', 4) == 4), 'meshes': len(gj['meshes']),
+            # the whiskers' loose edges (#682): glTF LINES, two indices a segment, no triangles
+            **({'lines': sum(acc[p['indices']]['count'] // 2 for p in prims if p.get('mode', 4) == 1)} if any(p.get('mode', 4) == 1 for p in prims) else {}),
             'attributes': sorted({k for p in prims for k in p['attributes']}),
             'nodes': [n['name'] for n in gj['nodes']], 'materials': [x['name'] for x in gj.get('materials', [])],
             'textures': texs, 'doubleSided': any(d['doubleSided'] for d in detail), **one,
@@ -180,7 +186,7 @@ def run():
     os.makedirs(MODEL, exist_ok=True)
     glb = os.path.join(MODEL, 'tiger.glb')
     bpy.ops.object.select_all(action='DESELECT')
-    for o in (ob, rig):
+    for o in (ob, rig, bpy.data.objects.get('tiger_whiskers')):
         if o: o.hide_viewport = False; o.hide_set(False); o.select_set(True)
     bpy.context.view_layer.objects.active = ob
     bpy.context.scene.render.fps = 24; bpy.context.scene.render.fps_base = 1.0   # 1 s a beat in the file
@@ -200,7 +206,8 @@ def run():
                               export_materials='EXPORT', export_image_format='AUTO', export_image_quality=92,
                               export_vertex_color='NONE', export_texcoords=True, export_normals=True, export_tangents=True,
                               export_attributes=False, export_morph=bool(rig), export_morph_normal=False,
-                              export_morph_tangent=False, export_skins=bool(rig))
+                              export_morph_tangent=False, export_skins=bool(rig),
+                              use_mesh_edges=True)   # the whiskers' loose edges as LINES (#682)
     if rig: own_channels(glb)
     st = glb_stats(glb)
     if 'TANGENT' not in st['attributes']:   # the exporter drops them silently when an n-gon is left (review 1)

@@ -298,6 +298,21 @@ if [ $FAIL -eq 0 ] && [ "${TEST_SET_MERGE:-1}" = 1 ] && [ "${TEST_PR_POST:-1}" !
       *) TS_CHECK="no	author ${TS_AUTHOR:-unknown} is not on TEST_SET_AUTHORS ($TS_AUTHORS)" ;;
     esac
   fi
+  # a PR on hold never merges by itself (the user, 29 Dec): it waits for him, even after a PASS
+  case "$TS_CHECK" in
+    yes*)
+      TS_LB=$(mktemp)
+      if gh api --paginate "repos/$REPO/issues/$PR/labels?per_page=100" --jq '.[].name' > "$TS_LB" 2>/dev/null; then
+        TS_HOLD=$(node "$HERE/runner/test-set.mjs" hold "$TS_LB" 2>&1)
+      else
+        TS_HOLD=$(printf 'no\t%s' "the PR's labels did not read: the user merges")
+      fi
+      rm -f "$TS_LB"
+      case "$TS_HOLD" in
+        yes*) ;;
+        *) TS_CHECK=$(printf 'no\t%s' "$(printf '%s' "$TS_HOLD" | cut -f2-)") ;;
+      esac ;;
+  esac
   # the shared gates too (the user, 1 Dec, #427): general flash is a notice, not a gate, so a scene merges by itself only
   # after the runner's qa-ready PASS on this very commit with no flash notice in it (test-set.mjs qaVerdict). Otherwise
   # the user looks first; runner-test again after the qa-ready run merges it.

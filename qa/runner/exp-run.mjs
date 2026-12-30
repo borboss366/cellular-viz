@@ -60,7 +60,7 @@ const REQS = [];
 let ORIGIN = null;
 
 // ---- static server: the PR's experiments/ folder (or the old one under /old/) ----
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.glsl': 'text/plain' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.mp4': 'video/mp4', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.glsl': 'text/plain' };
 const server = http.createServer((req, res) => {
   if (exp.privacy) {   // writes: only a same-origin POST /log of JSON lines ≤ 64 KB is taken (privacy.mjs); GETs are logged
     if (handleWrite(req, res, { serverOrigin: ORIGIN, record: e => REQS.push(e),
