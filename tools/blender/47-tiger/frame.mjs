@@ -130,7 +130,9 @@ async function main() {
     const L0 = loads[0], c = L0.loads.jungle.counts;
     console.log(`file: jungle.glb ${(J.bytes / 1048576).toFixed(2)} MB (images ${(J.byteParts.images / 1048576).toFixed(2)}, meshes ${(J.byteParts.meshes / 1048576).toFixed(2)}), ${J.triangles} triangles in ${J.nodes.length} nodes (${Object.entries(J.nodeTriangles).map(([k, v]) => `${k.replace('jungle_', '')} ${v}`).join(', ')}), ${J.vertices} vertices, materials ${J.materials.join(', ')}, keys ${J.shapeKeys.join(', ')}, textures ${J.textures.map(t => `${t.name} ${t.size.join('x')} ${(t.bytes / 1024).toFixed(0)} KB`).join(', ')}; backdrop.jpg ${J.backdrop.size.join('x')} ${(J.backdrop.bytes / 1024).toFixed(0)} KB`);
     console.log(`three: ${c.triangles} triangles, ${c.vertices} vertices, ${c.meshes} meshes, ${c.materials} materials, textures ${c.textures.map(t => `${t.name} ${t.size && t.size.join('x')}`).join(', ')}`);
-    if (c.triangles !== J.triangles || c.vertices !== J.vertices || c.meshes !== J.nodes.length || c.textures.length !== J.textures.length) { console.error('three and jungle.json disagree'); bad++; }
+    // three makes a mesh of each primitive: one a material of each node (the owl's two since its eyes' wet coat, #666)
+    const prims = J.meshDetail.reduce((a, m) => a + Math.max(1, m.materials.length), 0);
+    if (c.triangles !== J.triangles || c.vertices !== J.vertices || c.meshes !== prims || c.textures.length !== J.textures.length) { console.error('three and jungle.json disagree'); bad++; }
     // the whole frame at the density's most, as the GPU page builds it (opened once here for its counts)
     if (bad) { console.error('three and jungle.json disagree: no measures or sheets'); process.exitCode = 1; return; }
     const gp = await open('view=gpu', 1280, 720), G = gp ? await gp.evaluate('window.__load') : null; if (gp) await gp.close();

@@ -27,7 +27,7 @@ from leaf_export import node_triangles
 from jungle_model import MODEL
 import backdrop
 
-PARTS = ['common.py', 'forest.py', 'watchers.py', 'backdrop.py', 'jungle_model.py', 'jungle_export.py', 'export.py', 'leaf_export.py', 'vine_sim.py', 'look.py']
+PARTS = ['common.py', 'forest.py', 'watchers.py', 'backdrop.py', 'jungle_model.py', 'jungle_export.py', 'export.py', 'leaf_export.py', 'vine_sim.py', 'look.py', 'rig.py']   # rig.py: the owl's wet coat (coat_material, EYE_COAT)
 NODES = ['jungle_trunk_0', 'jungle_trunk_1', 'jungle_trunk_2', 'jungle_vines', 'jungle_ground', 'jungle_owl']
 BACK_QUALITY = 90
 

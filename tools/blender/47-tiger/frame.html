@@ -123,10 +123,12 @@ if (tiger) {
 }
 if (jungle) {
   jungle.root.visible = true;
+  // the owl: one mesh, or one a material (jungle_owl_1, _2: its eyes' own since #666's wet coat)
   for (const [n, m] of Object.entries(nodes)) if (n.startsWith('jungle_')) {
-    m.castShadow = m.receiveShadow = SHADOW && n !== 'jungle_owl';
-    if (OWL) m.visible = n === 'jungle_owl';
-    if (n === 'jungle_owl') {
+    const isOwl = n.startsWith('jungle_owl');
+    m.castShadow = m.receiveShadow = SHADOW && !isOwl;
+    if (OWL) m.visible = isOwl;
+    if (isOwl) {
       if (!OWL) m.visible = GPU || !!P.owl;
       m.morphTargetInfluences.fill(0);
       if (OWL && KEY !== 'rest') m.morphTargetInfluences[m.morphTargetDictionary[KEY]] = 1;

@@ -12,9 +12,11 @@
 #                 decimated to GROUND_TRIS; the leaves and roots are baked onto it, colour and normal
 #   All four share one material, `forest`, and one map atlas (unwrapped by smart projection on a smoothed copy, packed
 #   together, texels by surface): colour (the paint's base colour, Cycles' diffuse colour pass) and a normal map from
-#   the detail, in the light copy's tangent space. No emission map: the fallen leaves' paint glows, but at 0.85 x their
-#   layer light 0.1 x their dark colour the first bake of it was black to the last bit. No fold shade in the colour:
-#   these surfaces have no glow, so only the moon lights them, and three draws its shadow live.
+#   the detail, in the light copy's tangent space. No emission map: the fallen leaves' paint glows, at 0.85 x their
+#   layer light 0.1 x their colour, and the finish (#666) baked it (stage 2c's first bake, black to the last bit, was
+#   most likely stored as an 8-bit linear map: docs/scenes/47-tiger-leaves.md, the finish), but at the show's size it
+#   moved no pixel, so the user's pick (t10's, 29 Dec) dropped it for its 17 KB. No fold shade in the colour: these
+#   surfaces have no glow, so only the moon lights them, and three draws its shadow live.
 #   jungle_owl    watchers.py's owl rebuilt with its parts apart: the skin decimated to OWL_TRIS, the eyeballs as they
 #                 are (spheres, so their keys turn them cleanly), and four lids (an upper and a lower each side, quarter
 #                 shells just outside the eyeball, hidden in the skin at rest). Its own material, `watcher`: colour and
@@ -27,8 +29,13 @@
 #                           then over to blink, so a lid follows the arc in 45-degree chords (0.92 of its radius, outside
 #                           the eyeball). lid_curve measures it from the keys: how open the eye shows at each step
 #                   look_l, look_r  both eyeballs turned LOOK_TURN about the head's upright axis, to its left / right
+#   The owl's eyeballs (#666, owl_wet_eyes) on their own material `watcher_eye`, watcher's with the coat layer on top
+#   (rig.EYE_COAT; glTF's KHR_materials_clearcoat, which three reads): stage 1's wet eyes, without a mask.
+# The finish (#682, #666) alone on the saved .blend, without baking the rest again (the owl's coat; the forest's
+# material as run() leaves it, with no emission map):
+#   blender --background --factory-startup --python tools/blender/47-tiger/jungle_model.py -- finish
 # Left out: the other two watchers (the brief: the first one, and the others only if the user sees it in the frame),
-# the vines' swing (stage 3), the eyes' wet coat (glTF has an extension; it needs a mask).
+# the vines' swing (stage 3).
 import bpy, bmesh, math, os, sys, json
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -440,8 +447,36 @@ def run():
     final_material('watcher', oc, None, oe, 0.6, [ow])
     for ob in los + [ow]: ob['stage'] = '2c'
     bpy.data.collections.remove(scratch)
+    finish()
     log('jungle_model: ' + ', '.join(f'{o.name} {tri_count(o)}' for o in los + [ow]) + f'; all {sum(tri_count(o) for o in los + [ow])} triangles')
 
 
+def forest_material():
+    """the forest's material with its colour and normal maps and no emission map (as run() makes it; the finish's glow
+    bake, dropped, had put one on), and any emission image left from it gone"""
+    los = [bpy.data.objects[n] for n in ('jungle_trunk_0', 'jungle_trunk_1', 'jungle_trunk_2', 'jungle_vines', 'jungle_ground')]
+    final_material('forest', bpy.data.images['forest_col'], bpy.data.images['forest_nrm'], None, 0.85, los)
+    if bpy.data.images.get('forest_emit'): bpy.data.images.remove(bpy.data.images['forest_emit'])
+
+
+def owl_wet_eyes():
+    """the owl's eyeballs' faces (`part` 1) on `watcher_eye`: watcher's maps with the coat layer (rig.coat_material)"""
+    from rig import coat_material, EYE_COAT
+    ow = bpy.data.objects['jungle_owl']; me = ow.data
+    part = [0.0] * len(me.vertices); me.attributes['part'].data.foreach_get('value', part)
+    while len(me.materials) > 1: me.materials.pop()
+    me.materials.append(coat_material(bpy.data.materials['watcher'], 'watcher_eye'))
+    n = 0
+    for p in me.polygons:
+        eye = all(0.5 < part[v] < 1.5 for v in p.vertices); p.material_index = 1 if eye else 0; n += eye
+    log(f'owl_wet_eyes: {n} faces on watcher_eye (coat {EYE_COAT})')
+
+
+def finish():
+    forest_material()
+    owl_wet_eyes()
+
+
 if __name__ == '__main__':
-    run_alone(run)
+    if 'finish' in (sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []): run_alone(finish)
+    else: run_alone(run)

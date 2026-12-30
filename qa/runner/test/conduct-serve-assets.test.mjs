@@ -2,7 +2,8 @@
 // experiments/assets/<scene>/<file>.glb and .json, with the glTF content type, one folder deep and nothing else. Before
 // it, ?cake=glb on the stage (and in a pin) got a 404 for ./assets/42/cake.glb and 42's own cake stood in.
 // Since 27 Dec also .jpg (52 Falling Leaves' forest and leaf atlas) as image/jpeg, and .webp as image/webp (the storage
-// brief, docs/BLENDER_FILES.md, #638); still no other picture type.
+// brief, docs/BLENDER_FILES.md, #638); still no other picture type. Since 29 Dec .mp4 as video/mp4 (the Photo Factory's made
+// test clip, #515 step 1, docs/PHOTO_FACTORY_SEAMS.md).
 //   1. the route on this checkout: the bytes, the type, and what it refuses
 //   2. a pin made by tools/pin-set.sh (a temp repo of this checkout's files, CV_SHOWS and HOME in a temp folder: no
 //      test reaches ~/cv-shows) carries the folder byte for byte, and the pin's own server serves it
@@ -107,6 +108,31 @@ test('conduct-serve assets: a scene\'s .jpg (52 Falling Leaves) as image/jpeg an
     assert.equal(w.headers.get('content-type'), 'image/webp');
     assert.ok(Buffer.from(await w.arrayBuffer()).equals(webp), 'the same bytes (webp)');
     for (const p of ['/experiments/assets/52/link-out.jpg', '/experiments/assets/52/link-in.jpg', '/experiments/assets/53/forest.jpg', '/experiments/assets/52/forest.png', '/experiments/assets/52/forest.jpeg', '/experiments/assets/52/x/forest.jpg', '/experiments/assets/52/missing.jpg', '/experiments/assets/52/..%2F52%2Fforest.jpg'])
+      assert.equal((await fetch(`${base}${p}`)).status, 404, p);
+  });
+});
+
+test('conduct-serve assets: the Photo Factory\'s made clip (.mp4) as video/mp4, byte for byte and by range; .mov and a deeper .mp4 are refused', async t => {
+  const CLIP = path.join(REPO, 'experiments/assets/photo-factory/clip.mp4');
+  assert.ok(fs.existsSync(CLIP), 'the made clip is in the repo');
+  const T = fs.mkdtempSync(path.join(os.tmpdir(), 'assets-mp4-')), dir = path.join(T, 'experiments/assets/photo-factory');
+  t.after(() => fs.rmSync(T, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(dir, 'x'), { recursive: true });
+  const bytes = fs.readFileSync(CLIP);
+  for (const f of ['clip.mp4', 'clip.mov', 'x/clip.mp4']) fs.writeFileSync(path.join(dir, f), bytes);
+  await withHandler({ tracksDir: null, sessionsDir: path.join(T, 'sessions'), repo: T }, async base => {
+    const r = await fetch(`${base}/experiments/assets/photo-factory/clip.mp4`);
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('content-type'), 'video/mp4');
+    assert.equal(r.headers.get('accept-ranges'), 'bytes');
+    assert.ok(Buffer.from(await r.arrayBuffer()).equals(bytes), 'the same bytes');
+    // a <video> reads by ranges: the first 100 bytes, then the tail
+    const a = await fetch(`${base}/experiments/assets/photo-factory/clip.mp4`, { headers: { range: 'bytes=0-99' } });
+    assert.equal(a.status, 206); assert.equal(a.headers.get('content-type'), 'video/mp4');
+    assert.ok(Buffer.from(await a.arrayBuffer()).equals(bytes.subarray(0, 100)));
+    const z = await fetch(`${base}/experiments/assets/photo-factory/clip.mp4`, { headers: { range: 'bytes=-50' } });
+    assert.equal(z.status, 206); assert.ok(Buffer.from(await z.arrayBuffer()).equals(bytes.subarray(bytes.length - 50)));
+    for (const p of ['/experiments/assets/photo-factory/clip.mov', '/experiments/assets/photo-factory/x/clip.mp4', '/experiments/assets/photo-factory/missing.mp4'])
       assert.equal((await fetch(`${base}${p}`)).status, 404, p);
   });
 });
