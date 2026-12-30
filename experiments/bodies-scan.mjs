@@ -25,13 +25,14 @@
 //      alpha-beta filter: a reading moves the place by POS of its error and the velocity by VEL of it a second). Only
 //      confirmed tracks are reported, each with its own k
 //   A bad scan (not a scan, another number of beams than the first, a value that is not a distance) or one whose t is
-//   not after the last scan's is counted (view.bad, view.stale) and gives no bodies.
+//   not at least MIN_DT s after the last scan's is counted (view.bad, view.stale) and gives no bodies. Tracks unseen
+//   too long are dropped before a scan's blobs are matched, so after a gap in the scans nobody comes back with an old k.
 //   createScanTracker(opts?) -> { scan(s) -> [{ k, x, y, vx, vy, r, age }] (metres, m/s), view }
 //   toBodies(tracks, t, area, id?) -> a bodies message: `area` = { x0, x1, y0, y1 } in the sensor's metres, required
 //     (no default: which part of the room is the picture is the calibration's to say); x0..x1 -> -1..1, y0..y1 -> 0..1
 //     (the distance from the wall). A track outside the area is left out.
 export const BEAMS = 500, ANGLE0 = -180, STEP = 0.72;
-export const SCAN = { BG_N: 100, BG_Q: 0.8, BG_MIN: 10, BG_EVERY: 5, NEAR: 0.3, MIN_R: 0.15, MAX_R: 12, GAP: 0.25, SKIP: 2, WIDE_MIN: 0.05, WIDE_MAX: 0.9, LEG: 0.25, MERGE: 0.6, DEEP: 0.2, GATE: 0.6, GROW: 0.5, GATE_MAX: 1, OPEN: 0.9, HITS: 3, LOST: 0.5, HIDDEN: 1.5, POS: 0.8, VEL: 0.35 };
+export const SCAN = { BG_N: 100, BG_Q: 0.8, BG_MIN: 10, BG_EVERY: 5, NEAR: 0.3, MIN_R: 0.15, MAX_R: 12, GAP: 0.25, SKIP: 2, WIDE_MIN: 0.05, WIDE_MAX: 0.9, LEG: 0.25, MERGE: 0.6, DEEP: 0.2, GATE: 0.6, GROW: 0.5, GATE_MAX: 1, OPEN: 0.9, HITS: 3, LOST: 0.6, HIDDEN: 1.5, POS: 0.8, VEL: 0.35, MIN_DT: 0.004 };
 
 const rad = i => (ANGLE0 + STEP * i) * Math.PI / 180;
 export const beamXY = (i, d) => [d * Math.cos(rad(i)), d * Math.sin(rad(i))];
@@ -52,7 +53,7 @@ export function createScanTracker(opts = {}) {
     if (seen % P.BG_EVERY === 0 || seen < P.BG_MIN) {
       for (let i = 0; i < n; i++) {
         const w = ring[i].filter(Number.isFinite);
-        if (w.length < 3 || w.length < ring[i].length * (1 - P.OPEN)) { room[i] = Infinity; continue; }   // mostly open: no wall there
+        if (w.length < 3 || ring[i].length - w.length >= ring[i].length * P.OPEN) { room[i] = Infinity; continue; }   // mostly open: no wall there
         const s = w.sort((a, b) => a - b); room[i] = s[Math.min(s.length - 1, Math.floor(P.BG_Q * s.length))];
       }
     }
@@ -98,14 +99,20 @@ export function createScanTracker(opts = {}) {
     }
     return [...cands.filter((_, i) => !used.has(i)), ...merged];
   }
+  function prune(t) {
+    const keep = [];
+    for (const T of tracks) { if (t - T.t > (T.hidden ? P.HIDDEN : P.LOST) + 1e-6) { if (T.k) view.dropped++; } else keep.push(T); }
+    tracks = keep;
+  }
   const predict = (T, t) => { const dt = t - T.t; return [T.x + T.vx * dt, T.y + T.vy * dt, dt]; };
   function scan(s) {
     if (!s || !Number.isFinite(s.t) || !Array.isArray(s.mm) || !s.mm.length || (beams && s.mm.length !== beams) || !s.mm.every(v => Number.isFinite(v) && v >= 0)) { view.bad++; return []; }
-    if (s.t <= lastT) { view.stale++; return []; }   // the same scan again, or one out of order
+    if (!(s.t - lastT >= P.MIN_DT)) { view.stale++; return []; }   // the same scan again, one out of order, or one too soon to give a speed
     beams = s.mm.length; lastT = s.t;
     view.scans++; seen++;
     learn(s.mm);
     if (seen < P.BG_MIN) return [];
+    prune(s.t);   // a track unseen too long is gone before it can match (after a gap in the scans too)
     const cands = blobs(s.mm); view.candidates += cands.length;
     const pairs = [];
     for (let ti = 0; ti < tracks.length; ti++) {
@@ -144,9 +151,7 @@ export function createScanTracker(opts = {}) {
       const i = ((Math.round((Math.atan2(py, px) * 180 / Math.PI - ANGLE0) / STEP) % n) + n) % n, d = s.mm[i] / 1000;
       T.hidden = T.merged || (s.mm[i] !== 0 && d >= P.MIN_R && d < Math.hypot(px, py) - P.NEAR);
     }
-    const keep = [];
-    for (const T of tracks) { if (s.t - T.t > (T.hidden ? P.HIDDEN : P.LOST)) { if (T.k) view.dropped++; } else keep.push(T); }
-    tracks = keep;
+    prune(s.t);
     return tracks.filter(T => T.k && T.t === s.t).map(T => ({ k: T.k, x: T.x, y: T.y, vx: T.vx, vy: T.vy, r: T.r, age: T.t - T.t0 }));
   }
   return { scan, view };

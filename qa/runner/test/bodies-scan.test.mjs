@@ -3,9 +3,16 @@
 // recordings checked by hand are private and stay out of the repo.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createScanTracker, toBodies, BEAMS, beamXY } from '../../../experiments/bodies-scan.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { createScanTracker, toBodies, BEAMS, beamXY, SCAN } from '../../../experiments/bodies-scan.mjs';
 import { fakeScans, FAKE_SCAN, PEOPLE } from '../../../experiments/bodies-fake-scan.mjs';
 import { bodiesOf, createBodiesAdapter } from '../../../experiments/host/bodies.js';
+
+const TOOL = fileURLToPath(new URL('../../../tools/scan-check.mjs', import.meta.url));
 
 // runs the tracker over `seconds` of a fake: per person, the scans it was in, those it was tracked in (the nearest body
 // within 0.4 m), the ks it got (not counted while another person is within 0.5 m: there the two are one blob, and
@@ -56,8 +63,8 @@ test('scan to bodies: an empty room gives no body; one walker is one body, track
 });
 
 // two people meeting at one point at one moment are one blob there; which of them comes out with which k is the hard
-// case of any tracker. Measured (bodies-scan.mjs as committed): 20 of seeds 1-20 keep both ks; over seeds 1-100, 97 (in
-// the other 3 one of them gets a new k as they part; no k changes hands)
+// case of any tracker. Measured (bodies-scan.mjs as committed): 20 of seeds 1-20 keep both ks; over seeds 1-100, 99 (in
+// the other one of them gets a new k as they part; no k changes hands)
 test('scan to bodies: two people crossing stay two bodies; in at least 19 of 20 seeds each keeps its own k through the crossing', () => {
   let kept = 0;
   for (let seed = 1; seed <= 20; seed++) {
@@ -94,10 +101,46 @@ test('scan to bodies: at leg height a walker is two leg blobs and one body; two 
   assert.ok(seam.view.candidates <= seam.per[0].in + 2, `${seam.view.candidates} candidates in ${seam.per[0].in} scans: one a scan, not two halves`);
 });
 
+test('scan to bodies: after a gap in the scans longer than LOST, a walker comes back with a new k, the old one dropped first', () => {
+  const f = fakeScans({ walks: 'one' }), tr = createScanTracker(), ks = [];
+  for (let s = 0; s <= 30; s++) for (const b of tr.scan(f.at(s / 10))) ks.push(b.k);
+  for (let s = 60; s <= 70; s++) for (const b of tr.scan(f.at(s / 10))) ks.push(b.k);   // 3 s with no scan, over HIDDEN
+  assert.equal(tr.view.dropped, 1); assert.equal(new Set(ks).size, 2, `ks ${[...new Set(ks)]}`);
+});
+
+test('scan to bodies: a beam is open at 90 % of its readings missing, exactly too', () => {
+  // a made-up scan: a wall 3 m away all round, beams 100-111 open (0); then someone at 1.5 m across them
+  const scanOf = (t, person) => ({ t, mm: Array.from({ length: BEAMS }, (_, i) => (i >= 100 && i < 112 ? (person ? 1500 : 0) : 3000)) });
+  const tr = createScanTracker({ BG_EVERY: 1 });
+  for (let s = 0; s < 90; s++) tr.scan(scanOf(s / 10, false));
+  for (let s = 90; s < 99; s++) tr.scan(scanOf(s / 10, true));
+  const c0 = tr.view.candidates; tr.scan(scanOf(9.9, true));   // this scan's history: 90 missing, 10 returns
+  assert.equal(tr.view.candidates - c0, 1, 'still open, the person still seen');
+});
+
+test('scan to bodies: a scan under MIN_DT after the last is stale, so no speed spikes from it', () => {
+  const f = fakeScans({ walks: 'one' }), tr = createScanTracker();
+  for (let s = 0; s <= 30; s++) tr.scan(f.at(s / 10));
+  const near = f.at(3.1); assert.deepEqual(tr.scan({ t: 3 + 1e-4, mm: near.mm }), []); assert.equal(tr.view.stale, 1);
+  const [b] = tr.scan(f.at(3.1)); assert.ok(Math.hypot(b.vx, b.vy) < 2, `speed ${Math.hypot(b.vx, b.vy).toFixed(2)} m/s`);
+});
+
+test('tools/scan-check.mjs: summary numbers only, from a file of fake scans', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-check-')), file = path.join(dir, 'fake.jsonl'), f = fakeScans({ walks: 'cross' });
+  try {
+    fs.writeFileSync(file, [JSON.stringify({ header: 'fake' }), ...Array.from({ length: 140 }, (_, s) => JSON.stringify(f.at(s / 10)))].join('\n') + '\n');
+    const out = execFileSync(process.execPath, [TOOL, file], { encoding: 'utf8' }).trim().split('\n');
+    assert.match(out[0], /^fake\.jsonl: 140 scans; scans by bodies in them \{.*\}; 2 ks, 0 of them under 10 scans$/);
+    assert.ok(out.slice(1, 3).every(l => /^  k: \d+ scans, [\d.]+ s, [\d.]+ m walked$/.test(l)), out.join('\n'));
+    assert.match(out[3], /^  tracker: \{.*\}$/); assert.equal(out.length, 4);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  assert.throws(() => execFileSync(process.execPath, [TOOL], { stdio: 'pipe' }), e => e.status === 2);
+});
+
 test('scan to bodies: one who shared a blob with someone and then left is dropped after LOST, not kept hidden', () => {
   const r = run('leave', 12, 1), w = PEOPLE.leave[1], gone = w.t0 + Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) / w.v;
   const after = r.droppedAt.find(t => t > gone) - gone;
-  assert.ok(after <= 0.5 + 0.15, `dropped ${after.toFixed(2)} s after leaving`);
+  assert.ok(after <= SCAN.LOST + 0.1 && after < SCAN.HIDDEN, `dropped ${after.toFixed(2)} s after leaving`);
 });
 
 test('scan to bodies: a person standing for 6 s stays one body (the room learnt over 10 s does not swallow them)', () => {
