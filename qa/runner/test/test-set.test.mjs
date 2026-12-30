@@ -578,3 +578,22 @@ test('test-pr.sh asks qaVerdict before a test-set merge, with the PR\'s comments
   const r = spawnSync(process.execPath, [path.join(RUNNER, 'test-set.mjs'), 'qa', 'abcdef1234', f], { encoding: 'utf8' });
   assert.equal(r.stdout, 'yes\tqa-ready PASS on abcdef1, no flash notice\n');
 });
+
+test('holdVerdict: a PR on hold never merges by itself into the test set (the user, 29 Dec, #724)', () => {
+  assert.equal(T.holdVerdict(['runner-test', 'qa-ready']).ok, true);
+  assert.deepEqual(T.holdVerdict(['runner-test', 'hold']), { ok: false, why: 'the PR is on hold (it waits for the user): the user merges it' });
+  assert.equal(T.holdVerdict(null).ok, false, 'labels that did not read refuse');
+  assert.equal(T.holdVerdict([]).ok, true);
+  // the CLI, as test-pr.sh calls it
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hold-')), f = path.join(dir, 'labels.txt');
+  const cli = args => spawnSync(process.execPath, [path.join(RUNNER, 'test-set.mjs'), 'hold', ...args], { encoding: 'utf8' }).stdout.trim();
+  fs.writeFileSync(f, 'runner-test\nhold\n');
+  assert.match(cli([f]), /^no\tthe PR is on hold/);
+  fs.writeFileSync(f, 'runner-test\n');
+  assert.match(cli([f]), /^yes\t/);
+  assert.match(cli([path.join(dir, 'missing.txt')]), /^no\tthe PR's labels did not read/);
+  fs.rmSync(dir, { recursive: true, force: true });
+  // test-pr.sh asks before the qa-ready look and the merge
+  const sh = fs.readFileSync(path.join(RUNNER, '..', 'test-pr.sh'), 'utf8');
+  assert.ok(sh.indexOf('test-set.mjs" hold') > 0 && sh.indexOf('test-set.mjs" hold') < sh.indexOf('pulls/$PR/merge'), 'the hold check comes before the merge');
+});

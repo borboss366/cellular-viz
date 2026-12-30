@@ -379,6 +379,44 @@ test('host, gestures (controls brief stage 4, #514): a scene that declares GESTU
   assert.ok(c.host.errors.some(e => /gesture boom/.test(e))); assert.equal(c.host.gestures.view.active, 0);
 });
 
+test('host, the pad (controls stage 4, #653): a "pad" map line takes the slot\'s knob and button messages; switched away (pagehide, the slot reloading) or disposed while held, the gesture ends', () => {
+  const make = (search = '?map=pad.poke') => {
+    const win = fakeWin(search), doc = fakeDoc({ gl: {} }), { Clock } = fakeClock(), { AudioIn } = fakeAudio(), { mod, log } = fakeScene(A28);
+    log.gestures = []; const order = [];
+    mod.default.gesture = (name, ev) => { log.gestures.push([name, ev.phase, ev.id, +ev.x.toFixed(3), +ev.y.toFixed(3)]); order.push(`g:${ev.phase}`); return true; };
+    const dispose0 = mod.default.dispose; mod.default.dispose = () => { order.push('dispose'); dispose0(); };
+    const host = startHost({ window: win, document: doc, Clock, AudioIn, name: '28-aurora', mod: { ...mod, GESTURES: [{ name: 'wind' }, { name: 'poke', label: 'a poke' }] } });
+    const btn = down => host.clock.onButton({ type: 'button', v: 1, slot: 'A', n: 4, down }), step = (control, delta) => host.clock.onStep({ type: 'step', v: 1, slot: 'A', control, steps: 1, delta });
+    return { win, log, host, order, btn, step };
+  };
+  const a = make();
+  assert.deepEqual([a.host.pad.x, a.host.pad.y, a.host.pad.button], ['knob11', 'knob12', 'button4'], 'Aurora\'s layout leaves them free');
+  assert.equal(a.step('knob11', 0.2), true); assert.equal(a.btn(true), true);
+  a.win.tick(); a.step('knob12', 0.1); a.step('knob12', 0.1); a.win.tick();
+  assert.deepEqual(a.log.gestures, [['poke', 'start', 'pad', 0.7, 0.5], ['poke', 'move', 'pad', 0.7, 0.3]], 'the map line\'s gesture (not the first declared), one move a frame');
+  assert.equal(a.step('knob1', 0.1), true, 'another knob still goes to the values'); assert.equal(a.host.pad.view.x, 0.7);
+  assert.deepEqual(a.win.__controls.buttons.map(b => [b.control, b.kind, b.lit]), [['button1', 'action', false], ['button2', 'action', false], ['button4', 'gesture', true]], 'published at once: the pad\'s button lit while held');
+  a.btn(false); a.win.tick();
+  assert.deepEqual(a.log.gestures.at(-1), ['poke', 'end', 'pad', 0.7, 0.3]);
+  // switched away while held: pagehide ends it, once
+  const b = make(); b.btn(true); b.win.tick(); b.step('knob11', -0.1);
+  b.win.fire('pagehide');
+  assert.deepEqual(b.log.gestures.map(g => g[1]), ['start', 'end']); assert.equal(b.host.gestures.view.active, 0);
+  b.btn(false); b.win.tick(); b.host.dispose();
+  assert.equal(b.log.gestures.length, 2, 'the release after it, and dispose, end nothing more');
+  // disposed while held: the end before the scene is freed
+  const c = make(); c.btn(true); c.win.tick(); c.host.dispose();
+  assert.deepEqual(c.order.slice(-2), ['g:end', 'dispose']);
+  assert.equal(c.host.clock.onButton, null); assert.equal(c.host.clock.onStep, null);
+  // pressed and switched away in one frame: the scene never saw the start, so it gets no end either
+  const d = make(); d.btn(true); d.win.fire('pagehide'); d.win.tick(); assert.deepEqual(d.log.gestures, []);
+  // a bad name: reported, no pad, the buttons as before
+  const e = make('?map=pad.nope');
+  assert.equal(e.host.pad, null); assert.match(e.win.__controls.problems[0], /pad -> "nope": the scene declares no such gesture \(wind, poke\); ignored/);
+  // no pad line: no pad
+  assert.equal(make('?map=').host.pad, null); assert.equal(make('').host.pad, null);
+});
+
 test('host: importing it touches no globals (no window, document, location, rAF; no new globals)', () => {
   const probe = `
     const seen = [];

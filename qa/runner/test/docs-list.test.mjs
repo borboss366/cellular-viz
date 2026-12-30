@@ -90,6 +90,7 @@ export const MANIFEST = {
   'liquid-face51.test.mjs': 'sample text: its scene page named in a comment',
   'midi-controller.test.mjs': 'sample text: its brief and a session note named in comments',
   'neontunnel29.test.mjs': 'sample text: its brief named in a comment',
+  'pad.test.mjs': 'sample text: its brief named in a comment',
   'pin-set.test.mjs': 'sample text: its brief named in a comment',
   'pr-comment.test.mjs': 'sample text: check.md report paths in sample builds and the links made from them',
   'prune.test.mjs': 'sample text: check.md files written into temp run folders',

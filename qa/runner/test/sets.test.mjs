@@ -260,8 +260,10 @@ test('review #536, round 2: overlapping "use it now" calls: only the newest one\
 });
 
 test('review #536: a map naming a control the slot does not have is refused on save, prototype names too', () => {
-  for (const k of ['toString', 'constructor', '__proto__', 'hasOwnProperty', 'knob13', 'fader1', 'pad', 'button5'])
+  for (const k of ['toString', 'constructor', '__proto__', 'hasOwnProperty', 'knob13', 'fader1', 'button5'])
     assert.match(checkSet(JSON.parse(`{"name":"home","scenes":[{"s":"16-hodge-kaleidoscope","map":{"${k}":"beat"}}]}`), CAT).join(), /is not a control of the slot/, k);
+  // the pad is a control since #653: it names a gesture, which Hodge does not declare
+  assert.match(checkSet({ name: 'home', scenes: [{ s: '16-hodge-kaleidoscope', map: { pad: 'beat' } }] }, CAT).join(), /pad -> "beat": the scene declares no such gesture \(none\)/);
 });
 
 test('the monitor names the set in use and the place in it; the show set as before', () => {

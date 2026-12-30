@@ -1,6 +1,7 @@
 // Sets by name (docs/CELLULAR_VIZ_BRIEF_SETS.md, "A set is a list with a name", stage 3). The user's own sets ("home",
 // "friday", "kids") are small files beside the session logs, outside the repo; the show set stays experiments/set.json.
-// checkMap(controls, map) -> the problems with a hosted entry's map (host/map.js layoutOf's rules, strict).
+// checkMap(controls, map, gestures?) -> the problems with a hosted entry's map (host/map.js layoutOf's rules, strict;
+// a "pad" line names one of the scene's gestures, the catalogue's, as host/gestures.js createPad takes it).
 // One module for the page server (qa/conduct-serve.mjs, on save), the pin (tools/pin-set.mjs) and the slots
 // (slot.html, on load), so the three refuse the same files for the same reasons.
 //
@@ -8,7 +9,8 @@
 //                    { "s": "16-hodge-kaleidoscope", "map": { "fader4": "dive" } },
 //                    { "s": "13-flow-lab", "options": { "recipe": "ink" } } ] }
 //   s        an id in experiments/scenes.json (the catalogue), hosted or fixed; the same scene may be there twice
-//   map      a hosted scene only: control -> one of its declared controls (or null), as host/map.js lays it out
+//   map      a hosted scene only: control -> one of its declared controls (or null), as host/map.js lays it out;
+//            "pad" -> one of its gestures (controls stage 4, #653)
 //   options  only the options the catalogue lists for that scene, each value of the option's type (a fixed scene: one
 //            of the values the catalogue lists); an old name the scene still takes (the catalogue's oldOptions: Flow Lab's
 //            preset, now recipe) is checked and written under its new name
@@ -24,22 +26,30 @@
 //                            addresses the same way, in one place (SetLib.buildUrl, through SlotLib)
 //   A set's options and map are the starting layout, written into each scene's address and nowhere else: nothing here
 //   stores a value; the controller's next message wins, as on the show set.
-import { layoutOf, NAME, BUTTONS, VIRTUAL } from './host/map.js';
-// the controls a set's map may name: as experiments/set.js MAP_CONTROL (knob1-12, fader2-4, button1-4)
-const MAP_CONTROL = /^(?:knob(?:[1-9]|1[0-2])|fader[2-4]|button[1-4])$/;
+import { layoutOf, NAME, KNOBS, BUTTONS, VIRTUAL } from './host/map.js';
+// the controls a set's map may name: as experiments/set.js MAP_CONTROL (knob1-12, fader2-4, button1-4, the pad)
+const MAP_CONTROL = /^(?:knob(?:[1-9]|1[0-2])|fader[2-4]|button[1-4]|pad)$/;
 
 // a set entry's map ({ control: name | null }) against the scene's declared controls (the catalogue's): every line
 // host/map.js layoutOf would refuse when the page loads, as a problem in words, so a set is refused on save instead of
 // a line being ignored on the stage. [] when every line stands. Here, not in host/map.js: that file is at its size limit
 // (controls2.test.mjs)
-export function checkMap(controls, map) {
+export function checkMap(controls, map, gestures = []) {
   const problems = [], lines = [];
   for (const [control, name] of Object.entries(map || {})) {
     // review #536: checked here, not by layoutOf's `in` (which takes "toString" from the prototype)
-    if (!MAP_CONTROL.test(control)) { problems.push(`map: ${control} is not a control of the slot (knob1-knob12, fader2-fader4, button1-button4; fader1 is the level; the pad comes in stage 4)`); continue; }
+    if (!MAP_CONTROL.test(control)) { problems.push(`map: ${control} is not a control of the slot (knob1-knob12, fader2-fader4, button1-button4, pad; fader1 is the level)`); continue; }
     if (name !== null && !(typeof name === 'string' && NAME.test(name))) { problems.push(`map.${control}: a control's name like "speed", or null for nothing`); continue; }
+    if (control === 'pad') {
+      const g = (Array.isArray(gestures) ? gestures : []).map(x => x && x.name);
+      if (name !== null && !g.includes(name)) problems.push(`map: pad -> "${name}": the scene declares no such gesture (${g.join(', ') || 'none'})`);
+      continue;
+    }
     lines.push([control, name]);
   }
+  // the pad takes two knobs and a button no map line names (host/gestures.js createPad)
+  if (map && typeof map.pad === 'string' && (lines.filter(([c]) => KNOBS.includes(c)).length > KNOBS.length - 2 || lines.filter(([c]) => BUTTONS.includes(c)).length >= BUTTONS.length))
+    problems.push(`map: pad -> "${map.pad}": every knob or every button is on a map line`);
   const layout = layoutOf(controls, lines, m => problems.push(m.replace(/; (?:ignored|the first line holds|the first holds)$/, '')));
   // a range past the VIRTUAL-th (12th) cannot be read through the page's *Knob options (host/map.js resolveMap says so)
   const ranges = controls.filter(c => c.kind === 'range').map(c => c.name);
@@ -121,7 +131,7 @@ export function checkSet(file, catalogue, { name = null } = {}) {
       if (sc.layout !== 'host') errs.push(`${at2}.map: a fixed scene takes no map (it is not on the scene host; its knobs are its own)`);
       else if (!obj(e.map)) errs.push(`${at2}.map: an object like { "knob2": "speed" }`);
       else if (!Array.isArray(sc.controls) || !sc.controls.length) errs.push(`${at2}.map: the scene declares no controls to map`);
-      else for (const p of checkMap(sc.controls, e.map)) errs.push(`${at2}.${p}`);
+      else for (const p of checkMap(sc.controls, e.map, sc.gestures)) errs.push(`${at2}.${p}`);
     }
   });
   return errs;
