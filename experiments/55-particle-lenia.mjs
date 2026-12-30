@@ -96,6 +96,8 @@ vec2 rosetteViewDeltaToWorld(vec2 deltaView, float ang) {
 //                      and eliminating screen snaps on bar-8 burst (Z) or rosette joins.
 // uOffMode: 0 = step oOff from uPubPiv (stages 0..2), 1 = step oOff from newPiv (stage 3 publish),
 //           2 = pivot-only warm pass (oOff unused), 3 = snap oOff >= uStartPair to newPiv, 4 = offset-only step (unstepped frame).
+// the modes by name, for the JS calls and the shader alike (#723 short review of d9c4f16b)
+const OFF = { FROM_PUB: 0, FROM_NEW: 1, PIVOT_ONLY: 2, SNAP: 3, OFFSET_ONLY: 4 };
 const PIVOT_FS = GLSL_COMMON + `
 uniform sampler2D uPiv, uPubPiv, uOff;
 uniform int uN, uFromPts, uOffMode, uStartPair;
@@ -114,7 +116,7 @@ void main() {
   int k = int(gl_FragCoord.x);
   int i0 = k << 1, i1 = i0 + 1;
   if (i0 >= uN) { oPiv = vec4(0.0); oOff = vec4(0.0); return; }
-  if (uOffMode == 4) {
+  if (uOffMode == ${OFF.OFFSET_ONLY}) {
     vec4 prev = texelFetch(uOff, ivec2(k, 0), 0);
     vec4 pubPiv = texelFetch(uPubPiv, ivec2(k, 0), 0);
     oPiv = pubPiv;
@@ -162,18 +164,18 @@ void main() {
   }
   vec4 newPiv = vec4(ws0 > 1e-6 ? acc0 / ws0 : p0, ws1 > 1e-6 ? acc1 / ws1 : p1);
   oPiv = newPiv;
-  if (uOffMode == 2) {
+  if (uOffMode == ${OFF.PIVOT_ONLY}) {
     oOff = vec4(0.0);
     return;
   }
   vec4 prev = texelFetch(uOff, ivec2(k, 0), 0);
-  if (uOffMode == 3) {
+  if (uOffMode == ${OFF.SNAP}) {
     oOff = k < uStartPair
       ? prev
       : vec4(stepOneOffset(prev.xy, newPiv.xy, true), stepOneOffset(prev.zw, newPiv.zw, true));
     return;
   }
-  vec4 effPiv = uOffMode == 1 ? newPiv : texelFetch(uPubPiv, ivec2(k, 0), 0);
+  vec4 effPiv = uOffMode == ${OFF.FROM_NEW} ? newPiv : texelFetch(uPubPiv, ivec2(k, 0), 0);
   oOff = vec4(
     stepOneOffset(prev.xy, effPiv.xy, false),
     stepOneOffset(prev.zw, effPiv.zw, false)
@@ -912,7 +914,7 @@ export function createScene() {
     const cut2 = 4.84 * sig * sig, invCut2 = 1 / cut2;
     for (let it = 0; it < M.PIVOT_ITERS; it++) {
       const last = it === M.PIVOT_ITERS - 1;
-      const offMode = last && snapOffsets ? 3 : 2;
+      const offMode = last && snapOffsets ? OFF.SNAP : OFF.PIVOT_ONLY;
       runGpuPivotMrt(activeN, it === 0 ? 1 : 0, invCut2, cut2, offMode, startPair, angle, angle, 1);
       if (!last) {
         [sim.workRead, sim.workWrite] = [sim.workWrite, sim.workRead];
@@ -929,7 +931,7 @@ export function createScene() {
   function stepGpuPivotAndOffsets(activeN, muK, stepsRun, prevAngle, angle, rawDt) {
     const alpha = M.viewOffsetAlpha(rawDt);
     if (stepsRun <= 0) {
-      runGpuPivotMrt(activeN, 0, 1, 1, 4, 0, prevAngle, angle, alpha);
+      runGpuPivotMrt(activeN, 0, 1, 1, OFF.OFFSET_ONLY, 0, prevAngle, angle, alpha);
       [sim.offRead, sim.offWrite] = [sim.offWrite, sim.offRead];
       return;
     }
@@ -937,7 +939,7 @@ export function createScene() {
     const cut2 = 4.84 * sig * sig, invCut2 = 1 / cut2;
     const stage = st.pivotStage % M.PIVOT_ITERS;
     const publish = stage === M.PIVOT_ITERS - 1;
-    runGpuPivotMrt(activeN, stage === 0 ? 1 : 0, invCut2, cut2, publish ? 1 : 0, 0, prevAngle, angle, alpha);
+    runGpuPivotMrt(activeN, stage === 0 ? 1 : 0, invCut2, cut2, publish ? OFF.FROM_NEW : OFF.FROM_PUB, 0, prevAngle, angle, alpha);
     st.pivotStage = (stage + 1) % M.PIVOT_ITERS;
     if (publish) {
       [sim.pub, sim.workWrite] = [sim.workWrite, sim.pub];
