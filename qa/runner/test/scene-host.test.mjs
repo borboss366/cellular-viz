@@ -379,6 +379,45 @@ test('host, gestures (controls brief stage 4, #514): a scene that declares GESTU
   assert.ok(c.host.errors.some(e => /gesture boom/.test(e))); assert.equal(c.host.gestures.view.active, 0);
 });
 
+test('host, bodies (52\'s page, PR 3): ?walkers=1 or 2 sends fake walkers through the adapter into the inbox; off by default; switched away or disposed, every start gets its end', () => {
+  const make = search => {
+    const win = fakeWin(search), doc = fakeDoc({ gl: {} }), { Clock } = fakeClock(), { AudioIn } = fakeAudio(), { mod, log } = fakeScene(A28);
+    log.gestures = []; const order = [];
+    mod.default.gesture = (name, ev) => { log.gestures.push([name, ev]); order.push(`g:${ev.phase}`); return true; };
+    const dispose0 = mod.default.dispose; mod.default.dispose = () => { order.push('dispose'); dispose0(); };
+    const host = startHost({ window: win, document: doc, Clock, AudioIn, name: '28-aurora', search, mod: { ...mod, GESTURES: [{ name: 'wind' }] } });
+    return { win, log, host, order };
+  };
+  const ends = l => { const open = new Set(); for (const [, e] of l) { if (e.phase === 'start') open.add(e.id); else if (e.phase === 'end') { assert.ok(open.has(e.id), `an end with no start ${e.id}`); open.delete(e.id); } else assert.ok(open.has(e.id), `a move with no start ${e.id}`); } return open; };
+  // off: no adapter, nothing sent, no __qa.bodies; junk is ignored
+  for (const q of ['', '?walkers=0', '?walkers=3', '?walkers=x']) {
+    const o = make(q); for (let i = 0; i < 600; i++) o.win.tick();
+    assert.equal(o.log.gestures.length, 0, q); assert.equal(o.host.qa.bodies, undefined, q); o.host.dispose();
+  }
+  // a scene with no gesture: no walkers either
+  const plain = setup('28-aurora', '?walkers=1'); for (let i = 0; i < 300; i++) plain.win.tick(); assert.equal(plain.host.qa.bodies, undefined);
+  for (const n of [1, 2]) {
+    const a = make(`?walkers=${n}`);
+    for (let i = 0; i < 20 * 60; i++) a.win.tick();
+    const starts = a.log.gestures.filter(([, e]) => e.phase === 'start');
+    assert.ok(starts.length >= 3, `${n}: ${starts.length} strokes in 20 s`);
+    assert.ok(a.log.gestures.every(([name, e]) => name === 'wind' && e.r === 2 && Number.isFinite(e.t)));
+    assert.equal(a.host.qa.bodies.walkers, n); assert.ok(a.host.qa.bodies.messages >= 199, JSON.stringify(a.host.qa.bodies));
+    // switched away mid-stroke: run on to a held one, then pagehide
+    let i = 0; while (!a.host.gestures.view.active && i++ < 600) a.win.tick();
+    assert.ok(a.host.gestures.view.active > 0, 'a stroke held');
+    a.win.fire('pagehide');
+    assert.equal(ends(a.log.gestures).size, 0, 'every start ended at pagehide');
+    a.host.dispose();
+    assert.equal(ends(a.log.gestures).size, 0);
+  }
+  // disposed while held: the ends come before the scene is freed
+  const b = make('?walkers=1'); let i = 0; while (!b.host.gestures.view.active && i++ < 1200) b.win.tick();
+  assert.ok(b.host.gestures.view.active > 0); b.host.dispose();
+  assert.equal(ends(b.log.gestures).size, 0); assert.deepEqual(b.order.slice(-2), ['g:end', 'dispose']);
+  const n = b.log.gestures.length; b.win.tick(); assert.equal(b.log.gestures.length, n, 'nothing after dispose');
+});
+
 test('host, the pad (controls stage 4, #653): a "pad" map line takes the slot\'s knob and button messages; switched away (pagehide, the slot reloading) or disposed while held, the gesture ends', () => {
   const make = (search = '?map=pad.poke') => {
     const win = fakeWin(search), doc = fakeDoc({ gl: {} }), { Clock } = fakeClock(), { AudioIn } = fakeAudio(), { mod, log } = fakeScene(A28);

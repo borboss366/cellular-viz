@@ -19,6 +19,8 @@ import { adapterFor, ADAPTERS, checkAdapter } from './host/adapters.js';
 import { resolveMap, createPublisher, slotOf, createButtons } from './host/map.js';
 import { createValues } from './host/values.js';
 import { createGestures, createPad } from './host/gestures.js';
+import { createBodiesAdapter } from './host/bodies.js';
+import { fakeWalkers } from './bodies-fake.mjs';
 
 export { validSceneName, ADAPTERS, adapterFor, checkAdapter };
 
@@ -82,6 +84,13 @@ export function startHost({ window: win, document: doc, canvas = null, gl = null
   // the pad (#653): only with a "pad" line in the map; it takes its two knobs and its button out of the map's list
   // before the values and the buttons are made from it (host/gestures.js createPad)
   const pad = createPad({ search: search0, mod, resolved: mapped, gestures, slot, report: m => logError(win, m), now, changed: tellSlot, live: () => state.ready });
+  // bodies (docs/scenes/52-falling-leaves.md, PR 3): ?walkers=1 or 2 runs that many fake walkers (bodies-fake.mjs) through
+  // the bodies adapter (host/bodies.js) into the inbox, for a test or a clip. Off by default: without it nothing is made
+  const walkers = gestures ? walkersOf(q('walkers'), win) : 0;
+  const bodies = walkers ? (() => {
+    const fake = fakeWalkers({ people: walkers, seed: params.seed }), ad = createBodiesAdapter({ event: ev => gestures.event(ev) });
+    return { adapter: ad, frame(t) { const m = fake.at(t); if (m) ad.message(m, t); ad.frame(t); } };
+  })() : null;
   // controls, stage 3: under the set's map the host holds the knobs' values and reads the faders (host/values.js); the
   // page's knob reads go to them (clock.knobs, knob, beatGain), and a turned knob tells the slot window (the display)
   const values = mapped.map ? createValues({ resolved: mapped, mod, clock, Clock, params, adapter, scene, slot, store, key: `cellular-viz.values.${slot || '-'}.${name}`, now, changed: tellSlot }).install() : null;
@@ -99,9 +108,10 @@ export function startHost({ window: win, document: doc, canvas = null, gl = null
   // a scene that declares no CONTROLS publishes no window.__controls (Flow Lab did not until its stage 6): the slot then
   // keeps its entry's *Knob params for the conductor and the monitor shows its "not on the scene host" line, as for a page
   const pub = mod.CONTROLS === undefined ? { tick() {}, now() {} } : createPublisher({ win, resolved: mapped, name, slot, buttons: pad ? () => [...buttons.view(), pad.row()] : buttons.view, values });
-  const loop = createLoop({ win, canvas, hud, mod, adapter, params, clock, audio, state, controls: t => { const c = controls.controls(t); pub.tick(t, c, clock); return c; }, gestures, errors, now });
+  const loop = createLoop({ win, canvas, hud, mod, adapter, params, clock, audio, state, controls: t => { const c = controls.controls(t); pub.tick(t, c, clock); return c; }, gestures, bodies, errors, now });
   const qa = fillQa({ win, name, mod, adapter, params, clock, audio, AudioIn, state, ctl: controls, loop, errors, now });
   if (gestures) Object.defineProperty(qa, 'gestures', { get: () => ({ ...gestures.view }), configurable: true, enumerable: true });
+  if (bodies) Object.defineProperty(qa, 'bodies', { get: () => ({ walkers, ...bodies.adapter.view }), configurable: true, enumerable: true });
   let disposed = false;
 
   if (!gl) { if (hud) hud.textContent = 'WebGL2 needed'; errors.push('no WebGL2'); calm(win, 'no WebGL2'); }
@@ -125,6 +135,7 @@ export function startHost({ window: win, document: doc, canvas = null, gl = null
     buttons.releaseAll(); clock.onButton = null; clock.onStep = null; if (values) values.dispose();
     // every held stroke ends before the scene is freed (the brief: every start gets its end)
     if (pad) { pad.releaseAll(); pad.dispose(); }
+    if (bodies) bodies.adapter.releaseAll();   // its ends go to the inbox, which gives them below
     if (gestures) { if (state.ready) gestures.releaseAll(); if (win.__gestures && win.__gestures.name === gestures.name) win.__gestures = null; }
     loop.stop(); controls.dispose();
     if (state.ready) { state.ready = false; try { scene.dispose(); } catch (e) { errors.push(String(e && e.stack || e)); } }
@@ -132,8 +143,16 @@ export function startHost({ window: win, document: doc, canvas = null, gl = null
     try { if (typeof audio.stop === 'function') audio.stop(); } catch (e) {}
   }
   // a scene switched out (the slot loads about:blank) lets go of what its held buttons hold
-  if (typeof win.addEventListener === 'function') win.addEventListener('pagehide', () => { buttons.releaseAll(); if (pad) pad.releaseAll(); if (gestures && state.ready) gestures.releaseAll(); });
+  if (typeof win.addEventListener === 'function') win.addEventListener('pagehide', () => { buttons.releaseAll(); if (pad) pad.releaseAll(); if (bodies) bodies.adapter.releaseAll(); if (gestures && state.ready) gestures.releaseAll(); });
   return { name, params, clock, audio, scene, loop, controls, buttons, gestures, pad, state, errors, qa, dispose, get disposed() { return disposed; } };
+}
+
+// ?walkers=: 1 or 2 fake walkers; absent or 0 none; anything else is reported and ignored
+function walkersOf(v, win) {
+  if (v === null || v === undefined || v === '' || v === '0') return 0;
+  if (v === '1' || v === '2') return Number(v);
+  logError(win, `walkers=${v}: 1 or 2 fake walkers; ignored`);
+  return 0;
 }
 
 // the panic path before a scene runs: the message in __qa.errors, on the HUD and in panic.js's calm tag

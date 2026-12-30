@@ -14,7 +14,7 @@
 // audio-in's energy and its kick-onset detector. The loop then does not call readEnergy() as well: a second step in
 // the same frame leaves the envelopes alone (dt 0) but feeds the onset detector a zero flux, which pulls its mean and
 // threshold down. input.energy is then the last frame's energy, unstepped.
-export function createLoop({ win, canvas, hud, mod, adapter, params, clock, audio, state, controls, gestures = null, errors, now }) {
+export function createLoop({ win, canvas, hud, mod, adapter, params, clock, audio, state, controls, gestures = null, bodies = null, errors, now }) {
   const scene = mod.default;
   const lanes = adapter.lanes;
   const [maxW, maxH] = adapter.maxSize || [3840, 2160];
@@ -65,6 +65,7 @@ export function createLoop({ win, canvas, hud, mod, adapter, params, clock, audi
     win.__qaNowBars = beats / params.bpb;
     let input = { target: null, t: t / 1000, beats, bpb: params.bpb, bpm: params.bpm, controls: controls(t), now: t, ...ins, beatWeight: w, energy };
     if (adapter.beforeFrame) input = adapter.beforeFrame(input, { t, beats, hits, audio, clock, params, state });
+    if (bodies) bodies.frame(input.t);   // the fake walkers (?walkers=), through the bodies adapter into the inbox
     if (gestures) gestures.flush(input.t);   // controls, stage 4: the gestures since the last frame, at this frame's t
     scene.frame(input);
     frames++;
