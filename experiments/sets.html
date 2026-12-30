@@ -100,7 +100,8 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 520px)
 #pic .cell.moved { border-color: #5b86b5; }
 #pic .cell.bad { border-color: #d55; background: #3a1d1d; }
 #outside { margin-top: 6px; gap: 4px; }
-#outside .chip { background: #3a1d1d; border: 1px solid #d55; border-radius: 4px; padding: 1px 6px; font-size: 12px; }
+#outside .chip { border: 1px solid #5b86b5; border-radius: 4px; padding: 1px 6px; font-size: 12px; }
+#outside .chip.bad { background: #3a1d1d; border-color: #d55; }
 #ctls { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
 #ctls .c { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 #ctls .c .lb { flex: 1; min-width: 8em; }
@@ -322,7 +323,7 @@ function entryProblems(e) {
   // #549 review: a hand-written "map": null is refused by the server (sets.mjs checkSet), so Save is off here too
   if (!e.entry.map || typeof e.entry.map !== 'object' || Array.isArray(e.entry.map)) return ['map: an object like { "knob2": "speed" }'];
   if (!MAP.remappable(e.card)) return ['a fixed scene takes no map (it is not on the scene host, or declares no controls)'];
-  return MAP.view(e.card.controls, e.entry.map).problems;
+  return MAP.view(e.card.controls, e.entry.map, e.card.gestures).problems;
 }
 const mapProblems = () => (st.model ? st.model.entries.map((e, i) => ({ i, e, p: entryProblems(e) })).filter(x => x.p.length) : []);
 function openEntry(key) { st.open = key; drawSet(); }
@@ -337,7 +338,7 @@ function drawEntry() {
   $('entryProblems').textContent = probs.length ? ['Save is off until this is fixed:'].concat(probs).join('\n') : '';
   if (!can) { $('entryNote').textContent = 'fixed layout, cannot be remapped' + (card && card.layout === 'host' ? ' (the scene declares no controls)' : ' (not on the scene host: its knobs are its own)'); return; }
   $('entryNote').textContent = ro ? 'read-only here: the map and the picture are shown, nothing can be changed' : 'choose a place for a control; the picture shows the slot\'s half of the controller';
-  const ctls = card.controls, map = e.entry.map, v = MAP.view(ctls, map), byName = new Map(ctls.map(c => [c.name, c]));
+  const ctls = card.controls, map = e.entry.map, v = MAP.view(ctls, map, card.gestures), byName = new Map(ctls.map(c => [c.name, c]));
   // the picture: the device's column numbers on top (slot B's half is 4 columns over), then the slot's places
   const pic = $('pic'); pic.textContent = '';
   for (const n of MAP.columns(st.slot)) { const h = document.createElement('div'); h.className = 'colh'; h.textContent = `column ${n}`; pic.appendChild(h); }
@@ -351,7 +352,9 @@ function drawEntry() {
     el.append(lb, pl); pic.appendChild(el);
   }
   const out = $('outside'); out.textContent = '';
-  for (const o of v.outside) { const x = document.createElement('span'); x.className = 'chip'; x.textContent = `not this slot's: ${o.place} -> ${o.name}`; x.title = o.problem || ''; out.appendChild(x); }
+  // a line on no place of the picture: refused (knob13, a bad pad line) in red; a good "pad" line (#653) plainly, the
+  // host picks its two knobs and its button
+  for (const o of v.outside) { const x = document.createElement('span'); x.className = 'chip' + (o.problem ? ' bad' : ''); x.textContent = o.problem && o.place !== 'pad' ? `not this slot's: ${o.place} -> ${o.name}` : `${o.place} -> ${o.name}`; x.title = o.problem || (o.place === 'pad' ? 'the pad: two knobs (x, y) and a button on this gesture; the scene host picks the ones its layout leaves free' : ''); out.appendChild(x); }
   // the controls, each with its short list (sets-map.mjs choices: only what checkMap and layoutOf allow)
   const box2 = $('ctls'); box2.textContent = '';
   for (const c of ctls) {
@@ -359,7 +362,7 @@ function drawEntry() {
     const lb = document.createElement('span'); lb.className = 'lb'; lb.textContent = c.label;
     const k = document.createElement('span'); k.className = 'k'; k.textContent = `${c.name}, ${c.kind}`; lb.appendChild(k);
     const sel = document.createElement('select'); sel.disabled = ro; sel.dataset.control = c.name;
-    const list = ro ? [] : MAP.choices(ctls, map, c.name), cur = MAP.whereIs(ctls, map, c.name);
+    const list = ro ? [] : MAP.choices(ctls, map, c.name, card.gestures), cur = MAP.whereIs(ctls, map, c.name);
     if (!list.some(x => (x.place || '') === (cur || ''))) sel.append(new Option(cur || 'not mapped', cur || ''));
     for (const x of list) {
       const there = x.now && x.now !== c.name ? byName.get(x.now) : null;
@@ -499,11 +502,11 @@ function qaEntry() {
   const menus = document.querySelectorAll('#ctls select'), on = document.querySelectorAll('#ctls select:not([disabled])');
   const base = { s: e.entry.s, fixed: !MAP.remappable(e.card), note: $('entryNote').textContent, map: e.entry.map === undefined ? null : e.entry.map };
   if (base.fixed) return { ...base, menus: $('entryBody').hidden ? 0 : menus.length, menusOn: $('entryBody').hidden ? 0 : on.length };
-  const v = MAP.view(e.card.controls, e.entry.map), label = new Map(e.card.controls.map(c => [c.name, c.label]));
+  const v = MAP.view(e.card.controls, e.entry.map, e.card.gestures), label = new Map(e.card.controls.map(c => [c.name, c.label]));
   const cells = [...document.querySelectorAll('#pic .cell')].filter(el => el.dataset.place !== MAP.LEVEL);
   const labeled = cells.filter(el => v.layout[el.dataset.place] && el.querySelector('.lb').textContent === label.get(v.layout[el.dataset.place])).length;
   return { ...base, cells: cells.length, placed: cells.filter(el => v.layout[el.dataset.place]).length, labeled, layout: v.layout,
-    problems: v.problems.length, outside: v.outside.length, menus: menus.length, menusOn: on.length };
+    problems: v.problems.length, outside: v.outside.length, outsideBad: document.querySelectorAll('#outside .chip.bad').length, menus: menus.length, menusOn: on.length };
 }
 
 // ---------- start ----------

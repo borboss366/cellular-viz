@@ -17,11 +17,13 @@
 //                              button1-4; the slot's own places, the same for slot A and slot B (B is 4 columns over)
 //   remappable(card)           a hosted scene with controls (else "fixed layout, cannot be remapped")
 //   layout(controls, map)      place -> control name | null, as the scene host lays it out
-//   view(controls, map)        { layout, own, cells: rows of { place, name, label, kind, level, moved, problem },
+//   view(controls, map, gestures?) { layout, own, cells: rows of { place, name, label, kind, level, moved, problem },
 //                              outside: [{ place, name, problem }] (a line on no place of the picture: knob13, pad),
 //                              problems: checkMap's, each also on its place (a clash on both of its places) }
-//   choices(controls, map, n)  [{ place (null: not mapped), map, now (the control there now) }] for control n
+//   choices(controls, map, n, gestures?) [{ place (null: not mapped), map, now (the control there now) }] for control n
 //   place(controls, map, n, p) the map with control n on place p (null: on none), differences only; undefined: no map
+//                              (a "pad" line stays: it is no place of the picture, and the host takes it, #653)
+//   gestures: the card's (the scene's GESTURES), for a "pad" line (sets.mjs checkMap)
 //   columns(slot)              the device's column numbers the picture's four columns are, for slot A or B
 import { layoutOf, KNOBS, FADERS, BUTTONS } from './host/map.js';
 import { checkMap } from './sets.mjs';
@@ -42,8 +44,8 @@ const linesOf = map => Object.entries(map || {}).filter(([k]) => PLACES.includes
 export const layout = (controls, map) => layoutOf(controls, linesOf(map), () => {});
 const same = (a, b) => PLACES.every(p => a[p] === b[p]);
 
-export function view(controls, map) {
-  const lay = layout(controls, map), base = layout(controls, null), problems = checkMap(controls, map);
+export function view(controls, map, gestures = []) {
+  const lay = layout(controls, map), base = layout(controls, null), problems = checkMap(controls, map, gestures);
   const byName = new Map(controls.map(c => [c.name, c]));
   const at = new Map();   // place -> its first problem
   for (const p of problems) {
@@ -66,21 +68,22 @@ export function view(controls, map) {
 // every line that changes nothing in the resulting layout is dropped, one at a time in the map's order
 export function place(controls, map, n, p) {
   const next = {};
-  for (const [k, v] of Object.entries(map || {})) if (v !== n) next[k] = v;
+  for (const [k, v] of Object.entries(map || {})) if (v !== n || k === 'pad') next[k] = v;   // the pad names a gesture, not a control
   if (p) next[p] = n;
   else for (const [k, v] of Object.entries(layout(controls, next))) if (v === n) next[k] = null;
   const want = layout(controls, next);
   for (const k of Object.keys(next)) {
+    if (k === 'pad') continue;
     const trial = { ...next }; delete trial[k];
     if (same(layout(controls, trial), want)) delete next[k];
   }
   return Object.keys(next).length ? next : undefined;
 }
 
-export function choices(controls, map, n) {
+export function choices(controls, map, n, gestures = []) {
   if (!controls.some(c => c.name === n)) return [];
   const now = layout(controls, map), out = [];
-  const ok = m => checkMap(controls, m).length === 0;
+  const ok = m => checkMap(controls, m, gestures).length === 0;
   for (const p of PLACES) {
     const m = place(controls, map, n, p);
     if (ok(m) && layout(controls, m)[p] === n) out.push({ place: p, map: m, now: now[p] || null });

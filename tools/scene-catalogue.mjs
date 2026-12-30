@@ -17,7 +17,7 @@
 //   Nothing outside experiments/ is looked at, so trash/ is never in it.
 // Per scene: its address (s, or page + query), title, one line of what it is, its declared controls with the place the
 // scene's own layout gives each, the options it takes with their defaults (its adapter's detail, as host/options.js parses them, then the module's
-// DETAIL), its still, and seen.
+// DETAIL), its gestures (a scene that takes them: what a set's "pad" line may name, #653), its still, and seen.
 //   title: the name a set in the repo gives it, else HOST.title without its number ("39 · Psy Pulse" -> "Psy Pulse");
 //          a fixed page's: its <title> without the number
 //   line: the "reference" line of the look in the module's header (skill section 1), else the sentence on its "The
@@ -98,6 +98,7 @@ function readSet(file) {
 export async function catalogue() {
   const { ADAPTERS } = await import(pathToFileURL(path.join(EXP, 'host', 'adapters.js')).href);
   const { checkControls, suggested } = await import(pathToFileURL(path.join(EXP, 'host', 'map.js')).href);
+  const { gesturesOf } = await import(pathToFileURL(path.join(EXP, 'host', 'gestures.js')).href);
   const show = readSet('set.json');
   const showHosted = new Set(((show && show.scenes) || []).filter(e => e.page === 'scene.html').map(e => e.query && e.query.s));
   // the name the show set gives a scene, when one line plays it; several lines (Flow Lab ink, vortex, kh: one scene, three
@@ -127,6 +128,8 @@ export async function catalogue() {
       controls: controls ? controls.map(c => ({ name: c.name, label: c.label, kind: c.kind, ...(c.values ? { values: c.values } : {}),
         ...(c.default !== undefined ? { default: c.default } : {}), ...(c.amount === true ? { amount: true } : {}), ...(c.fader4 === true ? { fader4: true } : {}), on: placeOf(c.name) })) : null,
       options: optionsOf(adapter, mod),
+      // the gestures a set's "pad" line may name (controls stage 4, #653): only a scene that takes them (gesture())
+      ...(gesturesOf(mod).length && mod.default && typeof mod.default.gesture === 'function' ? { gestures: gesturesOf(mod) } : {}),
       // old option names the scene still reads, as { old: new } (HOST.oldOptions: Flow Lab's preset -> recipe), so a
       // user's set saved with the old name is checked and written under the new one (experiments/sets.mjs)
       ...(adapter && adapter.oldOptions && typeof adapter.oldOptions === 'object' ? { oldOptions: { ...adapter.oldOptions } } : {}),

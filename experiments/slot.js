@@ -144,12 +144,12 @@
       } catch (e) { return []; }
     }
     const knobsNow = () => pageControls() || (cur ? controls(cur.set, cur.entry, slot) : controls(set, set.scenes[index], slot));
-    // controls, stage 2: the scene's buttons (1-8, slot B's half in) and whether each is lit (a switch on), for the
+    // controls, stage 2: the scene's buttons (1-8, slot B's half in) and whether each is lit (a switch on; the pad's while held, #653), for the
     // conductor's lower-row lights on the scene page; none until the scene runs
     function pageButtons() {
       try {
         const c = frame && frame.contentWindow && frame.contentWindow.__controls;
-        return c && Array.isArray(c.buttons) ? c.buttons.filter(x => x && Number.isInteger(x.button)).map(x => ({ button: x.button, name: x.name, kind: x.kind, on: x.kind === 'switch' && x.value === true })) : [];
+        return c && Array.isArray(c.buttons) ? c.buttons.filter(x => x && Number.isInteger(x.button)).map(x => ({ button: x.button, name: x.name, kind: x.kind, on: (x.kind === 'switch' && x.value === true) || (x.kind === 'gesture' && x.lit === true) })) : [];
       } catch (e) { return []; }
     }
     // the scene's knobs and buttons to the conductor (its controls line, the LEDs)
