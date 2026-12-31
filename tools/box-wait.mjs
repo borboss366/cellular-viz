@@ -163,10 +163,10 @@ export async function run(argv, io) {
     if (old.some(c => !goodId(c.id))) return end(5, noIds);
     const done = new Set(old.map(c => resultOf(c, o.n, seen.owner).kind));
     if (want.includes('qa-ready') && done.has('qa-ready')) { want = want.filter(k => k !== 'qa-ready'); note = '; qa-ready already has a result on this commit and the box does not run it again'; }
-    skip = new Set(old.map(c => c.id));
+    skip = new Set(old.filter(c => want.includes(resultOf(c, o.n, seen.owner).kind)).map(c => c.id));
   }
   if (o.fresh && !want.length) return end(5, `box-wait #${o.n} ${short}: --new has nothing to wait for${note || ' (no runner-test or qa-ready label, no --want)'}`);
-  if (want.length) io.log(`box-wait #${o.n} ${short}: waiting for ${o.fresh ? 'a new ' : ''}${want.join(' and ')}, every ${o.everyS} s, up to ${o.limitMin} min${skip && skip.size ? ` (${skip.size} earlier result${skip.size > 1 ? 's' : ''} left out${note})` : ''}`);
+  if (want.length) io.log(`box-wait #${o.n} ${short}: waiting for ${o.fresh ? 'a new ' : ''}${want.join(' and ')}, every ${o.everyS} s, up to ${o.limitMin} min${skip && skip.size ? ` (${skip.size} earlier result${skip.size > 1 ? 's' : ''} left out)` : ''}${note}`);
   const stop = io.now() + o.limitMin * 60e3;
   for (let errors = 0; ;) {
     if (o.fresh && !stopOf(seen.pr, o.sha, o.n) && idless()) return end(5, noIds);

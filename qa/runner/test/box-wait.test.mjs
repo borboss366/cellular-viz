@@ -165,6 +165,10 @@ test('run --new with qa-ready still labelled: waits for the rerun\'s test-pr onl
   const io = fakeIo([L(before), L(before), L([...before, withId(TP_PASS, 't2')])]);
   assert.equal(await run(['691', SHA, '--new'], io), 0);
   assert.match(io.logs[0], /waiting for a new test-pr, .*qa-ready already has a result on this commit/);
+  assert.match(io.logs[0], /\(1 earlier result left out\); qa-ready already/, 'the count is the test-pr results only');
+  const onlyQa = fakeIo([L([withId(QA_PASS, 'q1')])]);
+  await run(['691', SHA, '--new', '--limit-min', '1'], onlyQa);
+  assert.match(onlyQa.logs[0], /up to 1 min; qa-ready already has a result/, 'no test-pr result yet: nothing counted as left out');
   assert.match(io.logs.at(-1), /PASS · test-pr: PASS$/);
   const first = fakeIo([L([withId(TP_FAIL, 't1')]), L([withId(TP_FAIL, 't1'), withId(TP_PASS, 't2'), withId(QA_PASS, 'q1')])]);
   assert.equal(await run(['691', SHA, '--new'], first), 0, 'a qa-ready with no result yet is still waited for');
@@ -178,6 +182,7 @@ test('run --new: an empty or missing id stops it (5), at the start or later', as
   for (const id of ['', undefined, 7]) {
     const io = fakeIo([L([withId(TP_FAIL, id)], ['runner-test'])]);
     assert.equal(await run(['691', SHA, '--new'], io), 5, `id ${JSON.stringify(id)}`);
+    assert.match(io.logs.at(-1), /--new needs the comments' ids/, `id ${JSON.stringify(id)}: for that reason`);
   }
   const later = fakeIo([L([withId(TP_FAIL, 't1')], ['runner-test']), L([{ ...TP_FAIL }], ['runner-test'])]);
   assert.equal(await run(['691', SHA, '--new'], later), 5, 'the old result comes back without its id: not counted as new');
