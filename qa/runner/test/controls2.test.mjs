@@ -359,6 +359,7 @@ const LAYOUT = {
   '34-octopus-boots': ['bit', 'nextOutfit'],
   '33-sushi-factory': ['order', 'menu'],
   '13-flow-lab': ['splat', 'clear', 'palette', 'nextRecipe'],
+  '58-new-year-snow': ['midnight', 'firework', 'puff'],
 };
 const entrySearch = (entry, slot) => new URL(SetLib.buildUrl(SET, entry, slot ? SlotLib.slotKnobs(SET, entry, slot) : undefined), 'http://x/').search;
 
