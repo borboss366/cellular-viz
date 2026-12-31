@@ -160,7 +160,7 @@ test('the host takes its adapter and its controls; the knobs and buttons are the
   const sug = suggested(mod.CONTROLS); assert.equal(sug.fader3, 'amount'); assert.equal(sug.fader2, 'beat');
   assert.deepEqual(mod.GESTURES, [{ name: 'wind', label: 'wind', ids: true, size: true }]); assert.equal(mod.default.gestures, mod.GESTURES);
   assert.deepEqual(mod.HOST.bodies, { eddy: { R: .035, T: 2.2, AFTER: .5, FRESH: .5 } }, 'the prototype\'s eddy');
-  assert.equal(mod52.HOST.bodies, undefined, '52 asks for none'); assert.equal(mod53.HOST.bodies, undefined, '53 asks for none');
+  assert.deepEqual(mod52.HOST.bodies, { eddy: M.EDDY }, '52 asks for 58\'s eddy (#740)'); assert.deepEqual(mod53.HOST.bodies, { eddy: M.EDDY }, '53 asks for 58\'s eddy (#740)');
   assert.match(mod.HOST.hud({ clock: -5, level: .5 }, { ready: true }), /23:55/); assert.match(mod.HOST.hud({ clock: 0 }, {}), /00:00/); assert.doesNotThrow(() => mod.HOST.hud(undefined, undefined));
   assert.equal(mod.default.testSet, undefined);
 });

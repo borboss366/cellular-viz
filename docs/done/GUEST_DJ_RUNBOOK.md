@@ -45,14 +45,14 @@ Gate: no FAIL, "Line input" PASS.
 8. In a new tab, open http://localhost:8790/experiments/set.html?in=<interface>
 9. Check that the "Input" field shows `<interface>`.
 10. Push "Open all scenes".
-11. Check the scene windows: "Open all scenes" opens the set's nineteen scenes (Hodge Kaleidoscope, Lenia Effects,
+11. Check the scene windows: "Open all scenes" opens the set's twenty-one scenes (Hodge Kaleidoscope, Lenia Effects,
     Paint Pour, Riemann Ribbon, EQ Calibrate, Neon Lines, Aurora, Little Bang Tunnel,
     Neon Tunnel, Lattice Gas, Glyph Rain, Crab Walk, Gauge Lattice, Flow Lab ink, Flow Lab vortex, Flow Lab kh,
-    Octopus in Boots, Sushi Factory, New Year Snow; experiments/set.json) at 960 x 603 pt
+    Octopus in Boots, Sushi Factory, New Year Snow, Falling Leaves, Cyber Leaves; experiments/set.json) at 960 x 603 pt
     on a diagonal. Move one only if it does not fit. EQ Calibrate (scene 5, the kick square on) is for setting the
     mixer's EQ; it needs no OBS source. Neon Lines (scene 6), Aurora (scene 7), Little Bang Tunnel
     (scene 8), Neon Tunnel (scene 9), Lattice Gas (scene 10), Glyph Rain (scene 11), Crab Walk (scene 12), Gauge Lattice (scene 13) and Flow Lab ink, vortex and kh (scenes
-    14 to 16, one page), Octopus in Boots (scene 17), Sushi Factory (scene 18) and New Year Snow (scene 19) are shown through the slot windows below; this fallback
+    14 to 16, one page), Octopus in Boots (scene 17), Sushi Factory (scene 18), New Year Snow (scene 19), Falling Leaves (scene 20) and Cyber Leaves (scene 21) are shown through the slot windows below; this fallback
     path has no OBS source for them.
 12. In each scene window, push a key one time.
 Gate: the scenes move with the music. Shift+F on the conductor flips all of them at the same bar.
@@ -60,34 +60,39 @@ Gate: the scenes move with the music. Shift+F on the conductor flips all of them
 The slot windows (instead of steps 10 to 12; "Open all scenes" stays the fallback):
 1. On set.html, push "Open slots". Two windows open on the diagonal: slot A (starts on scene 1) and slot B (scene 2).
    Each shows one scene of the set at a time.
-2. Step through the set (nineteen scenes since New Year Snow joined it on 31 Dec; the ends wrap around). One half
+2. Step through the set (twenty-one scenes since New Year Snow, Falling Leaves and Cyber Leaves joined it on 31 Dec; the ends wrap around). One half
    of the controller per slot: upper buttons 3 / 4 = slot A previous / next, 7 / 8 = slot B previous / next (upper
    1 / 2 stay hold / auto-hold; 5 / 6 select the previous / next beat source on the conductor, lit yellow / orange).
    Presses from each slot's start:
 
    | Scene | Slot A (starts on 1) | Slot B (starts on 2) |
    |---|---|---|
-   | 5 EQ Calibrate | 4 x button 4, or 15 x 3 | 3 x button 8, or 16 x 7 |
-   | 6 Neon Lines | 5 x button 4, or 14 x 3 | 4 x button 8, or 15 x 7 |
-   | 7 Aurora | 6 x button 4, or 13 x 3 | 5 x button 8, or 14 x 7 |
-   | 8 Little Bang Tunnel | 7 x button 4, or 12 x 3 | 6 x button 8, or 13 x 7 |
-   | 9 Neon Tunnel | 8 x button 4, or 11 x 3 | 7 x button 8, or 12 x 7 |
-   | 10 Lattice Gas | 9 x button 4, or 10 x 3 | 8 x button 8, or 11 x 7 |
-   | 11 Glyph Rain | 9 x button 3, or 10 x 4 | 9 x button 8, or 10 x 7 |
-   | 12 Crab Walk | 8 x button 3, or 11 x 4 | 9 x button 7, or 10 x 8 |
-   | 13 Gauge Lattice | 7 x button 3, or 12 x 4 | 8 x button 7, or 11 x 8 |
-   | 14 Flow Lab ink | 6 x button 3, or 13 x 4 | 7 x button 7, or 12 x 8 |
-   | 15 Flow Lab vortex | 5 x button 3, or 14 x 4 | 6 x button 7, or 13 x 8 |
-   | 16 Flow Lab kh | 4 x button 3, or 15 x 4 | 5 x button 7, or 14 x 8 |
-   | 17 Octopus in Boots | 3 x button 3, or 16 x 4 | 4 x button 7, or 15 x 8 |
-   | 18 Sushi Factory | 2 x button 3, or 17 x 4 | 3 x button 7, or 16 x 8 |
-   | 19 New Year Snow | 1 x button 3, or 18 x 4 | 2 x button 7, or 17 x 8 |
+   | 5 EQ Calibrate | 4 x button 4, or 17 x 3 | 3 x button 8, or 18 x 7 |
+   | 6 Neon Lines | 5 x button 4, or 16 x 3 | 4 x button 8, or 17 x 7 |
+   | 7 Aurora | 6 x button 4, or 15 x 3 | 5 x button 8, or 16 x 7 |
+   | 8 Little Bang Tunnel | 7 x button 4, or 14 x 3 | 6 x button 8, or 15 x 7 |
+   | 9 Neon Tunnel | 8 x button 4, or 13 x 3 | 7 x button 8, or 14 x 7 |
+   | 10 Lattice Gas | 9 x button 4, or 12 x 3 | 8 x button 8, or 13 x 7 |
+   | 11 Glyph Rain | 10 x button 4, or 11 x 3 | 9 x button 8, or 12 x 7 |
+   | 12 Crab Walk | 10 x button 3, or 11 x 4 | 10 x button 8, or 11 x 7 |
+   | 13 Gauge Lattice | 9 x button 3, or 12 x 4 | 10 x button 7, or 11 x 8 |
+   | 14 Flow Lab ink | 8 x button 3, or 13 x 4 | 9 x button 7, or 12 x 8 |
+   | 15 Flow Lab vortex | 7 x button 3, or 14 x 4 | 8 x button 7, or 13 x 8 |
+   | 16 Flow Lab kh | 6 x button 3, or 15 x 4 | 7 x button 7, or 14 x 8 |
+   | 17 Octopus in Boots | 5 x button 3, or 16 x 4 | 6 x button 7, or 15 x 8 |
+   | 18 Sushi Factory | 4 x button 3, or 17 x 4 | 5 x button 7, or 16 x 8 |
+   | 19 New Year Snow | 3 x button 3, or 18 x 4 | 4 x button 7, or 17 x 8 |
+   | 20 Falling Leaves | 2 x button 3, or 19 x 4 | 3 x button 7, or 18 x 8 |
+   | 21 Cyber Leaves | 1 x button 3, or 20 x 4 | 2 x button 7, or 19 x 8 |
 
    In a slot window the left / right arrow keys do the same. A switch is
    black for about a second, until the new scene is on the beat. A blackout stays black across a switch.
    New Year Snow (19) takes people from the lidar's bridge on this Mac (`bodies=1`, `node lidar/bridge.mjs`, port
    8794); without the bridge it runs with the mouse. Its buttons: Z midnight (the whirl, the clock strikes twelve,
    fireworks), X a firework, C a puff of air.
+   Falling Leaves (20) and Cyber Leaves (21) take people from the same bridge (`bodies=1`): walking blows the leaves,
+   and a person standing still gets a slow eddy round them, as in New Year Snow. Falling Leaves' buttons: Z whirl, X
+   puff. Cyber Leaves' buttons: Z whirl, X puff, C glitch now.
 3. OBS: two Window Capture sources, the window "slot A" and the window "slot B", with DistroAV NDI Output CV-A and
    CV-B (hide the four scene sources).
 4. Resolume: CV-A in layer 1 (fader 1), CV-B in layer 2; map fader 5 (IAC, CC 9) to layer 2's opacity. The fallback
