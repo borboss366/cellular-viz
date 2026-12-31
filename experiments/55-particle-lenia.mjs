@@ -650,6 +650,7 @@ export function createScene() {
     figMorph: null,
     curFigure: null,
     satCount: 4,
+    satWarm: null,
     frames: 0,
     time: 0,
     lastT: null,
@@ -952,6 +953,7 @@ export function createScene() {
   function seedAndWarm(openKnob = 0.5, rosettesKnob = 0.5, zoomKnob = 0.5, cb = 0, bpb = 4) {
     const satCount = M.satelliteCountOf(rosettesKnob);
     st.satCount = satCount;
+    st.satWarm = null;
     const activeN = M.activeBeadCount(satCount);
     const F0 = M.figureAtBeats(cb, bpb, st.figureOffset, figureMode);
     st.figMorph = null;
@@ -1009,45 +1011,31 @@ export function createScene() {
     st.warmed = true;
   }
 
-  // Live rosettes-knob adjustment: never reseeds the central rosette, and within each anchor layout (1..4 or 5..6)
-  // keeps existing satellites untouched. On the GPU path, newly added satellite slots warm directly in SIM_FS via
-  // viewport-restricted draws (< 0.1 ms CPU), not a warm-up loop in JS. The GPU still spends about 43-49 ms on the
-  // crossing frame at 1080p (#723 review 3: about 3 dropped frames, as before in JS); spreading it is a leftover.
-  function adjustSatellites(newSats, P, snapAngle = st.viewAngle) {
-    const oldSats = st.satCount;
+  // Live rosettes-knob change: never reseeds the central rosette, and within each anchor layout (1..4 or 5..6) keeps
+  // the existing satellites untouched. Fewer satellites, or the CPU fallback (its warm is a few ms of JS), change at
+  // once. On the GPU path added satellites are seeded into sim.warm and warmed there, SAT_WARM_PER_FRAME SIM_FS passes
+  // a frame against the live beads they will join, while the live cloud plays on with the satellites it had; when the
+  // SAT_WARM_STEPS are done they are copied in and drawn (#729; the numbers are at M.SAT_WARM_PER_FRAME).
+  function updateSatellites(wantSats, P, snapAngle) {
+    if (wantSats === st.satCount) { st.satWarm = null; return; }
+    const keepSats = M.keptSatellites(st.satCount, wantSats);
+    if (!floatSim || wantSats <= keepSats) {
+      st.satWarm = null;
+      adjustSatellitesNow(wantSats, keepSats, P, snapAngle);
+      return;
+    }
+    if (!st.satWarm || st.satWarm.target !== wantSats) startSatWarm(wantSats, keepSats);
+    stepSatWarm(P);
+    if (st.satWarm.steps >= M.SAT_WARM_STEPS) spliceSatWarm(P, snapAngle);
+  }
+
+  function adjustSatellitesNow(newSats, keepSats, P, snapAngle) {
     st.satCount = newSats;
     const activeN = M.activeBeadCount(newSats);
-    const sameLayout = oldSats > 0 && newSats > 0 && ((oldSats >= 5) === (newSats >= 5));
-    const keepSats = newSats <= 0 ? 0 : sameLayout ? Math.min(oldSats, newSats) : 0;
-    const runSeed = st.seed + st.reseedCount * 7919;
     if (floatSim) {
-      const slice = newSats > keepSats ? M.seedSatelliteRange(newSats, keepSats, newSats, runSeed) : null;
-      if (slice && slice.beadCount > 0) {
-        if (slice.xOffset > 0) {
-          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, sim.pts.a.f);
-          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, sim.pts.b.f);
-          gl.blitFramebuffer(0, 0, slice.xOffset, 1, 0, 0, slice.xOffset, 1, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
-          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
-        }
-        for (const side of [sim.pts.a, sim.pts.b]) {
-          gl.bindTexture(gl.TEXTURE_2D, side.t);
-          gl.texSubImage2D(gl.TEXTURE_2D, 0, slice.xOffset, 0, slice.beadCount, 1, gl.RGBA, gl.FLOAT, slice.data);
-        }
-        gl.bindTexture(gl.TEXTURE_2D, null);
-        cleanState();
-        for (let k = 0; k < M.SAT_WARM_STEPS; k++) {
-          quadPass('sim', sim.pts.b, {
-            uPts: sim.pts.a, uPiv: sim.curPiv(), uOff: sim.curOff(), uCam: sim.cam.a, uN: activeN, uDt: P.dt,
-            uMuK: P.muK, uSigK: P.sigK, uWK: P.wK, uMuG: P.muG, uSigG: P.sigG, uRep: P.rep,
-            uBurst: [0, 0, 1], uAngle: 0, uKick: 0, uKickRadius: 0.35, uStir: [0, 0, 0.24, 0], uStirV: [0, 0],
-          }, slice.beadCount, 1, slice.xOffset);
-          sim.pts.swap();
-        }
-      }
-      const hasAdded = !!(slice && slice.beadCount > 0);
-      updateGpuPivotsAndOffsets(activeN, P.muK, hasAdded, hasAdded ? (slice.xOffset >> 1) : 0, snapAngle);
+      updateGpuPivotsAndOffsets(activeN, P.muK, false, 0, snapAngle);
     } else if (cpuCloud) {
+      const runSeed = st.seed + st.reseedCount * 7919;
       const slice = newSats > keepSats ? M.warmSatelliteRange(newSats, keepSats, newSats, runSeed, P) : null;
       if (slice && slice.beadCount > 0) cpuCloud.data.set(slice.data, slice.xOffset * 4);
       cpuCloud.satCount = newSats;
@@ -1058,6 +1046,55 @@ export function createScene() {
       }
       uploadCpuFallback();
     }
+  }
+
+  function copyBeads(from, to, x, n) {
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, from.f);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to.f);
+    gl.blitFramebuffer(x, 0, x + n, 1, x, 0, x + n, 1, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+  }
+
+  function startSatWarm(target, keepSats) {
+    const runSeed = st.seed + st.reseedCount * 7919;
+    const slice = M.seedSatelliteRange(target, keepSats, target, runSeed);
+    for (const side of [sim.warm.a, sim.warm.b]) {
+      gl.bindTexture(gl.TEXTURE_2D, side.t);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, slice.xOffset, 0, slice.beadCount, 1, gl.RGBA, gl.FLOAT, slice.data);
+    }
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    st.satWarm = { target, xOffset: slice.xOffset, beadCount: slice.beadCount, steps: 0 };
+  }
+
+  // One frame's share of the warm. The beads the new ones will sit beside are copied in fresh from the live cloud
+  // first, so the new satellites warm against where those are now, held still during the passes as before.
+  function stepSatWarm(P) {
+    const job = st.satWarm, activeN = M.activeBeadCount(job.target);
+    if (job.xOffset > 0) {
+      copyBeads(sim.pts.a, sim.warm.a, 0, job.xOffset);
+      copyBeads(sim.pts.a, sim.warm.b, 0, job.xOffset);
+    }
+    cleanState();
+    const n = Math.min(M.SAT_WARM_PER_FRAME, M.SAT_WARM_STEPS - job.steps);
+    for (let k = 0; k < n; k++) {
+      quadPass('sim', sim.warm.b, {
+        uPts: sim.warm.a, uPiv: sim.curPiv(), uOff: sim.curOff(), uCam: sim.cam.a, uN: activeN, uDt: P.dt,
+        uMuK: P.muK, uSigK: P.sigK, uWK: P.wK, uMuG: P.muG, uSigG: P.sigG, uRep: P.rep,
+        uBurst: [0, 0, 1], uAngle: 0, uKick: 0, uKickRadius: 0.35, uStir: [0, 0, 0.24, 0], uStirV: [0, 0],
+      }, job.beadCount, 1, job.xOffset);
+      sim.warm.swap();
+    }
+    job.steps += n;
+  }
+
+  function spliceSatWarm(P, snapAngle) {
+    const job = st.satWarm;
+    copyBeads(sim.warm.a, sim.pts.a, job.xOffset, job.beadCount);
+    copyBeads(sim.warm.a, sim.pts.b, job.xOffset, job.beadCount);
+    st.satCount = job.target;
+    st.satWarm = null;
+    updateGpuPivotsAndOffsets(M.activeBeadCount(job.target), P.muK, true, job.xOffset >> 1, snapAngle);
   }
 
   function uploadCpuPtsAndCam() {
@@ -1111,11 +1148,14 @@ export function createScene() {
         const pts = makePair(M.MAX_N, 1, simSpec);
         const pivOff = pts ? buildPivotOffsetMrt() : null;
         const cam = pivOff ? makePair(1, 1, simSpec) : null;
-        if (pts && pivOff && cam) {
+        // Where added satellites warm over frames (#729) while the live cloud plays on without them.
+        const warm = cam ? makePair(M.MAX_N, 1, simSpec) : null;
+        if (pts && pivOff && cam && warm) {
           floatSim = true;
           sim = {
             pts,
             cam,
+            warm,
             pivPool: pivOff.pivPool,
             offPool: pivOff.offPool,
             mrt: pivOff.mrt,
@@ -1130,6 +1170,7 @@ export function createScene() {
         } else {
           if (pts) { freeTarget(pts.a); freeTarget(pts.b); }
           if (pivOff) pivOff.free();
+          if (cam) { freeTarget(cam.a); freeTarget(cam.b); }
           floatSim = false;
         }
       } else {
@@ -1290,8 +1331,6 @@ export function createScene() {
     const cb = st.camClk.cb;
 
     const ob = M.openBalance(ctl.open);
-    const satCount = M.satelliteCountOf(ctl.rosettes);
-    const activeN = M.activeBeadCount(satCount);
     const pace = M.paceScale(ctl.pace);
     const wire = M.wireScaleOf(ctl.wire);
     const zoom = M.zoomScaleOf(ctl.zoom);
@@ -1350,9 +1389,13 @@ export function createScene() {
     const F = steppedMorph.fig;
     st.figMorph = steppedMorph.morphState;
     st.curFigure = F;
-    if (satCount !== st.satCount) {
-      adjustSatellites(satCount, { ...F, muG: F.muG * ob.muGScale, sigG: F.sigG * ob.sigGScale, rep: F.rep * ob.repScale }, prevAngle);
+    const wantSats = M.satelliteCountOf(ctl.rosettes);
+    if (wantSats !== st.satCount || st.satWarm) {
+      updateSatellites(wantSats, { ...F, muG: F.muG * ob.muGScale, sigG: F.sigG * ob.sigGScale, rep: F.rep * ob.repScale }, prevAngle);
     }
+    // Drawn and simulated: the satellites that are warmed (a crossing's new ones join when their warm ends).
+    const satCount = st.satCount;
+    const activeN = M.activeBeadCount(satCount);
     const pad = M.padAt(cb, bpb, 2);
     const baseRep = F.rep * ob.repScale;
     const effP = {
