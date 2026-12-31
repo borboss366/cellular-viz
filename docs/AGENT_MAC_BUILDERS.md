@@ -442,6 +442,14 @@ that was already old.
   `box-<PR>` is still there (live or finished), `hc kill box-<PR>`
   and `hc rm box-<PR>` before starting the new one; when its result
   is read, `hc rm box-<PR>`.
+- **A rerun on the same head** (`runner-test` taken off and put back,
+  for instance after a qa-ready PASS that test-pr had not yet seen):
+  start the waiter with `--new` after the label is back on. It leaves
+  out the box's results already on that commit when it starts, by
+  their comment ids, and waits for new ones. The box runs qa-ready
+  only once per commit, so a qa-ready that already has a result there
+  is not waited for again (the waiter says so). No hand-made watcher
+  for this either.
 
 ## Getting work in
 
@@ -658,6 +666,34 @@ are on (Wi-Fi, or the VPN from outside):
 If the user wants a thing shared outside the home, he publishes it
 from his own account and sets who may open it. A session does not
 do that for him.
+
+### Clips in a pull request: a GIF beside each mp4 (the user, 31 Dec)
+
+GitHub opens an mp4 as a download, so on a phone a clip cannot be
+watched from the pull request. The user, 31 Dec, asked for a way to
+see it without downloading and answered "Gif yes". So every pull
+request that comes with clips gets, beside each mp4 on its clips
+branch, a short GIF made from that mp4, and the GIF is embedded in the
+pull request's text so that it plays there. The mp4s stay as they are,
+the full clips.
+
+- **Small enough to load on a phone:** about 4 MB or less. The part
+  that matters only (about 10 s), 360 pixels wide, 10 frames a second,
+  64 colours. A scene full of fine motion makes big GIFs; cut the time
+  first, then the frame rate, never the scene.
+  `ffmpeg -ss 2 -t 10 -i clip.mp4 -vf "fps=10,scale=360:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle" -loop 0 clip.gif`
+- **Embedded by its raw address**, with a width, so that it plays in
+  the text:
+  `<img src="https://raw.githubusercontent.com/borboss366/cellular-viz/<clips branch>/<name>.gif" width="480" alt="<what it shows>">`.
+  Say what part of the clip it is, and keep the link to the mp4.
+- **Check that it plays before saying it is there:** open the pull
+  request in a headless Chrome, see that each GIF has loaded
+  (`naturalWidth` above 0) and that two screenshots of it a second
+  apart differ.
+- The clips branch's README lists the GIFs and how they were made.
+- The same limits as every clip: no track, artist or people's names;
+  nothing from the lidar recordings or any other private material; no
+  photo or video of the user's or a guest's.
 
 ## When something goes wrong
 

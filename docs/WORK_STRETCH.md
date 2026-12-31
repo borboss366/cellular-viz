@@ -80,7 +80,9 @@ its boxes can be ticked there.
 - Each question can be answered from the page alone, without opening
   a pull request. Plain words, no commit hashes in the question.
 - A question about the look has its picture in the page: today's above,
-  the new one below. For movement, a link to a clip or a live page.
+  the new one below. For movement, a link to a clip or a live page,
+  and the clip's GIF in the page so that it plays there
+  (`docs/AGENT_MAC_BUILDERS.md`, "Clips in a pull request").
 - The repo is public: no track, artist or people's names, as everywhere.
 - **The head writes the page once.** After that only the user edits it,
   so that no tick is lost. A correction goes in a comment.

@@ -12,6 +12,9 @@
     { "name": "Hoop Masks", "page": "scene.html", "query": { "s": "40-hoop-masks", "paintKnob": "2", "swayKnob": "3" }, "pr": 547, "added": "2026-12-21" },
     { "name": "Antelope Run", "page": "scene.html", "query": { "s": "41-antelope-run", "leapKnob": "2", "windKnob": "3" }, "pr": 548, "added": "2026-12-21" },
     { "name": "Strawberry Cake (Carbon)", "page": "scene.html", "query": { "s": "49-cake-three-carbon", "orbitKnob": "2", "spreadKnob": "3", "colourKnob": "4" }, "pr": 620, "added": "2026-12-26" },
-    { "name": "The Night Shift", "page": "scene.html", "query": { "s": "56-night-shift", "loadKnob": "2", "neonKnob": "3" }, "pr": 724, "added": "2026-12-30" }
+    { "name": "The Night Shift", "page": "scene.html", "query": { "s": "56-night-shift", "loadKnob": "2", "neonKnob": "3" }, "pr": 724, "added": "2026-12-30" },
+    { "name": "The Darkroom", "page": "scene.html", "query": { "s": "57-darkroom", "wildKnob": "2", "dropsKnob": "3", "lightKnob": "4" }, "pr": 725, "added": "2026-12-30" },
+    { "name": "Flow Lenia", "page": "scene.html", "query": { "s": "54-flow-lenia", "speciesKnob": "2", "driftKnob": "3", "currentKnob": "4" }, "pr": 727, "added": "2026-12-30" },
+    { "name": "Particle Lenia", "page": "scene.html", "query": { "s": "55-particle-lenia", "openKnob": "2", "rosettesKnob": "3", "wireKnob": "4" }, "pr": 723, "added": "2026-12-30" }
   ]
 }
