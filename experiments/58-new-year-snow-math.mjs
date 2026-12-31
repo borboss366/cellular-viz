@@ -101,7 +101,7 @@ export function driveStep(d, { dt, now, music, beat, works = 1, weight = 1, jump
   d.was = on; if (!on) d.party *= Math.exp(-dt / D.PARTY_S); d.clock.step(dt, d.hang, on);
   const push = s => {
     const i = d.n++; d.pulse[i % 4] = beat * (.45 + .55 * d.level);
-    if (s * beat > 0.01) d.kicks.push({ ...kickAt(seed, i, cam, d.level, s * beat), at: now });
+    if (s * beat > 0.01) d.kicks.push({ ...kickAt(seed, i, cam, d.level, s * beat), at: now, beat: true });   // beat: a wiggle, not a ring (31 Dec)
     const every = Math.max(1, Math.round((d.party > .75 ? 2 : 4) / Math.max(.01, works))); if (works > 0 && d.party > .3 && i % every === 0) fire.push({ wait: 0 });
   };
   if (!jump) { for (const _ of (Array.isArray(kicks) ? kicks : [])) if (weight > 0.01) push(weight); }

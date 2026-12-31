@@ -11,9 +11,9 @@
 //   reference  a snowy European old town square on New Year's Eve: gabled houses, a tree, market huts, a clock tower
 //   palette    deep blue night, amber windows, white crystals; the fireworks are the only other colours
 //   light      the town lights itself and warms the flakes that pass its lamps; it stays dimmer than the snow
-//   motion     kick: a ring of air. Breakdown: the snow hangs, the town dims, the clock runs from 23:55 to midnight.
+//   motion     kick: the snow wiggles in place (31 Dec; it was a ring of air). Breakdown: the snow hangs, the town dims, the clock runs from 23:55 to midnight.
 //              Drop: it strikes twelve, fireworks, a whirl of snow
-//   kick       turns the crystals in its ring to the viewer and lights one bulb in four. With no beat it snows
+//   kick       a short wiggle of every flake, each its own way, and one bulb in four lit; a click still puffs. With no beat it snows
 // What the port adds, as 52's and 53's: the files loaded by the module, black until ready; an answer after a dispose
 // dropped; a failed load or link throws from every frame (the panic path); every GL object recorded and freed; the
 // music by 52's musicStep; a clock jump leaves no ring or whirl; the wind gesture; ?dropDemo=1 (53's) shows the
@@ -49,7 +49,7 @@ const COMMON = COMMON52 + `bool isCrystal(float id) { return id < ${NEAR}. || ha
 // Two things GLSL leaves undefined and Apple's GPUs punish: pow of a negative number, smoothstep with its ends swapped.
 const FLY = HEAD + COMMON + `
 layout(location=0) out vec4 oA; layout(location=1) out vec4 oB; layout(location=2) out vec4 oC; layout(location=3) out vec4 oD;
-uniform sampler2D uA, uB, uC, uD, uW; uniform mat4 uVP; uniform vec2 uSpan; uniform float uDt, uT, uFall, uShare, uHang, uStorm, uRate, uGust, uLift, uStart, uTop; uniform vec4 uKick[${KICKS}]; uniform float uKickS[${KICKS}]; uniform vec3 uFace;
+uniform sampler2D uA, uB, uC, uD, uW; uniform mat4 uVP; uniform vec2 uSpan; uniform float uDt, uT, uFall, uShare, uHang, uStorm, uRate, uGust, uLift, uStart, uTop; uniform vec4 uKick[${KICKS}]; uniform float uKickS[${KICKS}]; uniform vec3 uFace; uniform float uWig;
 float sq(float x) { return x * x; }
 float n3(vec3 p) { return sin(p.x + 1.7 * sin(p.y * .8 + p.z)) * cos(p.y * 1.1 - .6 * p.z + sin(p.x * .7)); }
 float topAt(float z) { return 1.7 + (9. - z) * uTop + .4; }   // the height where the picture ends, z metres from us
@@ -72,6 +72,8 @@ void main() {
   float in_ = 1. - smoothstep(2., 11., R); vec3 storm = vec3(ta * 6.0 * min(R / core, core / R * 1.3), 0.).xzy; storm.xz -= r / R * 1.7 * clamp(R - core, -1., 1.6); storm.y = (3.6 * exp(-sq((R - core) / 1.7)) + .9) * (1. - smoothstep(4., 7.6, p.y)); storm.xz += r / R * 3.4 * smoothstep(4.6, 7., p.y); storm.y -= 2.2 * smoothstep(1.4, 3.2, R - core); air += storm * uStorm * in_ * own;
   float kw = 0.;
   for (int i = 0; i < ${KICKS}; i++) { float a = uKick[i].w, R2 = distance(p.xy, uKick[i].xy), ring = exp(-sq((R2 - a * 9. - .3) / .75)) * exp(-a * 2.6) * uKickS[i]; kw += ring; air += vec3((p.xy - uKick[i].xy) / (R2 + .3) * vec2(1.6, .9) + vec2(0, .8), .5 * (h.z - .5)) * ring * 1.3; }
+  // the kick (the user, 31 Dec): no ring of air any more, the snow wiggles in place, each flake its own way
+  air += vec3(sin(uT * 14. + h.x * 6.283), .55 * cos(uT * 11. + h.y * 6.283), .4 * sin(uT * 9. + h.z * 6.283)) * uWig * 2.2;
   bool flying = lie < 0.;
   if (flying) {
     for (int k = 0; k < 2; k++) { float dt = uDt * .5; vec3 rel = air - vel; float sp = length(rel);
@@ -267,9 +269,10 @@ export function createScene({ load = loadAssets } = {}) {
     for (let i = 0; i < n; i++) {
       wind(d, t - dt + d * (i + 1), K, i ? [] : segs.map(s => ({ ...s, vx: s.vx * push, vy: s.vy * push })), cam);
       const A = S.fly[cur], ks = [], kS = [];
-      for (let j = 0; j < KICKS; j++) { const k = st.kicks[j]; ks.push(...(k ? [k.x, k.y, k.z, t - k.at] : [0, 0, 0, 9])); kS.push(k ? k.s : 0); }
+      const rings = st.kicks.filter(k => !k.beat), wig = st.kicks.reduce((a, k) => k.beat ? a + k.s * Math.exp(-(t - k.at) * 5) : a, 0);
+      for (let j = 0; j < KICKS; j++) { const k = rings[j]; ks.push(...(k ? [k.x, k.y, k.z, t - k.at] : [0, 0, 0, 9])); kS.push(k ? k.s : 0); }
       use(P.fly, { uA: A.t[0], uB: A.t[1], uC: A.t[2], uD: A.t[3], uW: S.v[wcur].t[0] }, { uVP: cam.vp, uSpan: [2 * cam.tx, 2 * cam.ty], uTop: cam.top, uDt: d, uT: t, uFall: K.fall, uShare: Math.min(1, K.share * (.88 + .2 * st.level)), uHang: st.hang, uStorm: st.storm, uRate: 1, uGust: K.wind, uLift: st.lift, uStart: start, uFace: M.FACE });
-      gl.uniform4fv(P.fly.u.uKick, ks); gl.uniform1fv(P.fly.u.uKickS, kS); full(S.fly[1 - cur]); cur = 1 - cur; start = 0;
+      gl.uniform4fv(P.fly.u.uKick, ks); gl.uniform1fv(P.fly.u.uKickS, kS); gl.uniform1f(P.fly.u.uWig, Math.min(2, wig)); full(S.fly[1 - cur]); cur = 1 - cur; start = 0;
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     return n;
