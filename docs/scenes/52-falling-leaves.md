@@ -843,6 +843,60 @@ numbers below use one and two; the node tests use all five (waving pushes under 
 - The clips for the user, 20 s each: the branch `mac/bodies-adapter-clips` (`52-one-walker.mp4`, `52-two-walkers.mp4`;
   `node tools/bodies-walk.mjs clip --people 1|2 --out <file>`). The ring in them is the tool's, not the scene's.
 
+## The scan step (a second pull request, stacked on the first)
+
+The user, 30 Dec 23:30: lidar recordings for the preparation, raw scan to bodies, tested offline from a file. One
+scan at a time becomes the people in it, then a `bodies` message, then the adapter above. Still nothing reads a device.
+
+| file | what it is |
+|---|---|
+| `experiments/bodies-scan.mjs` | `createScanTracker()`: the empty room learnt per beam (a beam missing in 90 % or more of its last 100 readings is open, a doorway; otherwise the 0.8 quantile of its returns), the beams nearer than it grouped into blobs (read round the whole circle, up to 2 missing returns bridged), leg-sized blobs under 0.6 m apart paired nearest first as one person, the blobs tracked (a k confirmed after 3 hits, dropped after 0.6 s unseen, or 1.5 s while hidden behind someone or inside one blob with them; the drop comes before a scan is matched, so a gap in the scans ends every k (0.6 s: before review round 2 the drop came after matching, so 0.5 s was 0.6 s in effect); place and velocity smoothed). A bad scan, a repeated one, one from the past or one under 4 ms after the last gives no body. `toBodies(tracks, t, area)`: a `bodies` message |
+| `experiments/bodies-fake-scan.mjs` | `fakeScans({ walks, legs })`: a made-up room and people, ray-cast in the C1's shape (500 beams of 0.72 deg, mm, 0 for no return, 12 m), with range noise and missing returns; people as torsos, or as two swinging legs; scenes: one, cross, stand, empty, a doorway, two side by side, one behind the sensor (across -180/180 deg), one leaving someone's side |
+| `qa/runner/test/bodies-scan.test.mjs` | the tracker on the fake scans, and scans through to the adapter |
+| `tools/scan-check.mjs` | a check by hand on a recording: `node tools/scan-check.mjs <file.jsonl>` prints summary numbers only (scans by bodies in them, ks by length, the tracker's counts); it writes nothing and prints no scan or place |
+
+**The area.** `toBodies` needs `area`, a rectangle in the sensor's metres that becomes the picture (x to -1..1, the
+distance to 0..1). It is an option with no default; nothing is saved, and there is no procedure to find it. Where the
+device sits and how the rectangle is found are the calibration's (t10, 30 Dec), not this PR's.
+
+**On the fake scans** (`node --test qa/runner/test/bodies-scan.test.mjs`): an empty room gives no body; one walker is
+one body with one k, tracked in all but at most 3 of its scans, about 3 cm off; a person standing for 6 s stays one
+body and makes no stroke through the adapter (20 seeds); a person passing an open doorway after 20 s of an empty room
+is seen both ways; at leg height a walker is one body (two without the leg merge) and two people side by side stay
+two; a person straight behind the sensor is one blob, not two halves; one who leaves someone's side is dropped 0.65 s
+after (0.6 s and a scan), not 1.6; after a 3 s gap in the scans a walker comes back with a new k. Two people crossing at one point at one moment stay two bodies with no false body, and each keeps
+its own k, in 20 of seeds 1-20 (the test asks 19) and in 99 of seeds 1-100 (in the other, one of them gets a
+new k as they part, 0.64 m apart; no k changes hands). That crossing is the hard case. On the tracker before review round 1 (d99e921e) nine of these tests
+fail (the crossing, the doorway, legs and the seam, leaving, bad scans, a standing person's stroke, and round 2's gap,
+90 % boundary and 4 ms tests) and five pass.
+
+**On private recordings, checked by hand with `tools/scan-check.mjs`, not in the repo** (their source states no
+licence, so no file, excerpt, number as a fixture, picture or clip of them is in the repo or the pull request; summary
+numbers only, on this tracker (after review round 2) and, in brackets, on the one before review round 1):
+- Two recordings of one person walking past a still lidar, a different sensor thinned to the C1's 10 scans a second
+  and 500 beams. That lidar stands at leg height, so a person is two leg blobs up to about half a metre apart: the
+  leg merge was widened from 0.45 to 0.6 m after the first check. The diagonal walk: 300 of 532 scans with a body
+  (270), at most two at once in 2 scans (never), 6 ks (4), 1 of them under 10 scans (1), the longest two 13.2 s and
+  10.9 s (16.4 s and 8.8 s). The walk along a line: 209 of 439 scans with a body (180), 9 ks (7), 2 under 10 scans
+  (3), the longest two 7.6 s and 4.7 s (12.0 s and 6.6 s): here a long pass now breaks where it did not before.
+- Three recordings of several people at once, from a sensor that is not an RPLIDAR (about 5.6 m and 255 degrees), so
+  they test telling people apart and keeping their ks, not the C1's noise. They were picked by the project's
+  coordinator to go with the user's "use this data for the preparations"; the user did not name these three himself.
+  The one described as about three people with two crossing later: 197 of 315 scans with a body (157), three at once
+  in 41 (25), 6 ks (8), 1 under 10 scans (3). The second: 315 of 377 scans with a body (277), three at once in 22 (4),
+  14 ks (12), 3 under 10 scans (2); with no ground truth, how many ks are the same person again cannot be told. The
+  third, people mostly standing: 155 of 372 scans with a body (53), 8 ks (2), 3 under 10 scans (1). Review round 2's
+  fix of the open-beam boundary (exactly 90 % missing is open now) costs the diagonal walk one k (5 before it).
+- A limit to check on the C1's first recording: a beam counts as open while 90 % or more of its last 100 readings are
+  missing, so someone standing still in an open doorway becomes the room after about 1 s (10 scans), where against a
+  wall it takes over 6 s. A person walking through is seen.
+- The old tracker learnt beams with no return as nothing, so on beams that are mostly open it took the people as the
+  room; the new one sees people in more scans of every recording. Calling a beam open only when 90 % of its
+  readings are missing (not half, the first try) came from these recordings: with half, beams that this sensor
+  reads only now and then counted as open, and their returns came out as ks (19 ks on the diagonal walk). The gate
+  went from 0.45 to 0.6 m for the same reason (the line walk's long pass broke at 0.45); the fake crossings keep their
+  ks in 99 of 100 seeds with it.
+
 ## Not in this PR
 
 Of the bodies brief, built here: the message, the fake walkers (all five scenes, every fault named there) and the one
