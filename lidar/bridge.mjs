@@ -12,6 +12,9 @@ import fs from 'node:fs'; import http from 'node:http'; import os from 'node:os'
 import { spawn } from 'node:child_process'; import { createInterface } from 'node:readline'; import { fileURLToPath } from 'node:url';
 import { createScanTracker, toBodies, STEP } from '../experiments/bodies-scan.mjs'; import { fakeScans } from '../experiments/bodies-fake-scan.mjs';
 
+// the empty room is learnt over ~1500 scans (about 3.5 min at an A1's 7 a second), not the tracker's default 100
+// (15 s): someone standing still stays a person for about 3 minutes instead of fading into the room after 12 s
+export const ROOM = { BG_N: 1500 };
 export const PORT = 8794, AREA = { x0: -2.5, x1: 2.5, y0: 0.3, y1: 4, turn: 0 };
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.join(HERE, '..');
 export const areaOf = a => a && ['x0', 'x1', 'y0', 'y1', 'turn'].every(k => Number.isFinite(a[k])) && Math.abs(a.x1 - a.x0) > 0.2 && Math.abs(a.y1 - a.y0) > 0.2 ? { x0: a.x0, x1: a.x1, y0: a.y0, y1: a.y1, turn: a.turn } : null;
@@ -19,9 +22,9 @@ export const areaOf = a => a && ['x0', 'x1', 'y0', 'y1', 'turn'].every(k => Numb
 export const turned = (mm, deg) => { const n = mm.length, k = ((Math.round(deg / STEP) % n) + n) % n; return k ? [...mm.slice(n - k), ...mm.slice(0, n - k)] : mm; };
 
 export function createBridge({ area = AREA, save = () => {} } = {}) {
-  let tracker = createScanTracker(), now = areaOf(area) || AREA; const out = new Set(), view = { scans: 0, people: 0 };
+  let tracker = createScanTracker(ROOM), now = areaOf(area) || AREA; const out = new Set(), view = { scans: 0, people: 0 };
   return { view, get area() { return now; },
-    setArea(a) { const b = areaOf(a); if (!b) return false; if (b.turn !== now.turn) tracker = createScanTracker(); now = b; save(b); return true; },   // turned: the empty room is learnt again
+    setArea(a) { const b = areaOf(a); if (!b) return false; if (b.turn !== now.turn) tracker = createScanTracker(ROOM); now = b; save(b); return true; },   // turned: the empty room is learnt again
     scan(s) { if (!s || !Array.isArray(s.mm)) return null; const mm = turned(s.mm, now.turn), tracks = tracker.scan({ t: s.t, mm }), m = toBodies(tracks, s.t, now); view.scans++; view.people = m.bodies.length;
       const a = `data: ${JSON.stringify(m)}\n\n`; let b = null; for (const c of out) c.write(c.scans ? a + (b ??= `event: scan\ndata: ${JSON.stringify({ mm, tracks: tracks.map(({ k, x, y }) => ({ k, x, y })) })}\n\n`) : a); return m; },
     join(res, scans) { res.scans = scans; out.add(res); res.on('close', () => out.delete(res)); } };
