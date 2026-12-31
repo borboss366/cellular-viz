@@ -4,7 +4,7 @@ The scene's page (docs/CELLULAR_VIZ_BRIEF_CATCH_UP.md, package A). Dated; no tra
 
 ## State
 
-Merged in #595 (24 Dec). The box-only click test that came with it fails on the box because the test's own reads stall the page; fixed in #600 (the stepped clock), open. Not in set.json or the test set.
+Merged in #595 (24 Dec). The box-only click test that came with it fails on the box because the test's own reads stall the page; fixed in #600 (the stepped clock), open. In set.json since 31 Dec as scene 22, with the Blender jungle (`jungle=glb`), on the user's word; not in the test set.
 
 ## The user's brief (24 Dec, in his words; names taken out)
 

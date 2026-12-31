@@ -24,6 +24,7 @@
     { "name": "Sushi Factory", "page": "scene.html", "query": { "s": "33-sushi-factory" } },
     { "name": "New Year Snow", "page": "scene.html", "query": { "s": "58-new-year-snow", "bodies": "1" } },
     { "name": "Falling Leaves", "page": "scene.html", "query": { "s": "52-falling-leaves", "bodies": "1" } },
-    { "name": "Cyber Leaves", "page": "scene.html", "query": { "s": "53-cyber-leaves", "bodies": "1" } }
+    { "name": "Cyber Leaves", "page": "scene.html", "query": { "s": "53-cyber-leaves", "bodies": "1" } },
+    { "name": "Tiger in the Leaves", "page": "scene.html", "query": { "s": "47-tiger-leaves", "jungle": "glb" } }
   ]
 }

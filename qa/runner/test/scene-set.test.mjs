@@ -192,7 +192,7 @@ test('set.json is valid and its URLs are right: each scene with ?clock=shared&au
   // scene 8 (27 Nov): 18 Little Bang 2 (#326) as "Little Bang Tunnel"; on the scene host since 8 Dec
   // (scene.html?s=18-little-bang-2, stage 2; frozen-bang2.test.mjs holds this entry's own query)
   assert.deepEqual(set.scenes.map(s => s.page), ['scene.html', 'scene.html', '24-paint-pour.html', '11-riemann-show.html', '27-eq-calibrate.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html',
-    'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html']);
+    'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html', 'scene.html']);
   // scenes 14-16: 13 Flow Lab ink, vortex and kh, on the scene host since its brief's stage 5 (scene.html?s=13-flow-lab
   // with ?recipe=; frozen-flow-lab.test.mjs holds the three entries' own queries against the old page's record); mapped
   // since its stage 6 (its controls); since #579 with no map: fade on fader4 is the scene's own layout
@@ -215,8 +215,9 @@ test('set.json is valid and its URLs are right: each scene with ?clock=shared&au
   // scene 19 (31 Dec): 58 New Year Snow on the scene host with ?bodies=1 (the lidar's bridge), on the user's word with no
   // box run (#738); amount 2, town 3, colour 4
   // scenes 20-21 (31 Dec): 52 Falling Leaves and 53 Cyber Leaves with ?bodies=1 and 58's presence eddy, on the user's word
+  // scene 22 (31 Dec): 47 Tiger in the Leaves with the Blender jungle (?jungle=glb, #691, #718), on the user's word
   assert.deepEqual(set.scenes.slice(6).map(s => s.name), ['Aurora', 'Little Bang Tunnel', 'Neon Tunnel', 'Lattice Gas', 'Glyph Rain', 'Crab Walk',
-    'Gauge Lattice', 'Flow Lab ink', 'Flow Lab vortex', 'Flow Lab kh', 'Octopus in Boots', 'Sushi Factory', 'New Year Snow', 'Falling Leaves', 'Cyber Leaves']);
+    'Gauge Lattice', 'Flow Lab ink', 'Flow Lab vortex', 'Flow Lab kh', 'Octopus in Boots', 'Sushi Factory', 'New Year Snow', 'Falling Leaves', 'Cyber Leaves', 'Tiger in the Leaves']);
   // the knobs per slot (20 Nov 15:34; slot B adds 4, slot.js): 1 = the beat (defaults; clock.beatGain), then each
   // scene's own from 2 (a hosted scene's by its map, controls stage 1: controls-map.test.mjs turns them into the old numbers): Hodge dive 2 + glints 3, Paint Pour pulse 2 + tilt 3 (21 Nov), Little Bang Tunnel speed 2; 27 EQ has no beat knob
   assert.equal(set.defaults.beatKnob, '1');
@@ -228,7 +229,8 @@ test('set.json is valid and its URLs are right: each scene with ?clock=shared&au
     '&beatKnob=1&s=33-sushi-factory&map=',
     '&beatKnob=1&s=58-new-year-snow&bodies=1&map=',
     '&beatKnob=1&s=52-falling-leaves&bodies=1&map=',
-    '&beatKnob=1&s=53-cyber-leaves&bodies=1&map='];
+    '&beatKnob=1&s=53-cyber-leaves&bodies=1&map=',
+    '&beatKnob=1&s=47-tiger-leaves&jungle=glb&map='];
   const urls = set.scenes.map(s => SetLib.buildUrl(set, s));
   for (const [i, u] of urls.entries()) {
     assert.equal(u, `${set.scenes[i].page}?clock=shared&audio=line&in=BlackHole&capture=1${extra[i]}`);

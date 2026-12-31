@@ -362,6 +362,7 @@ const LAYOUT = {
   '58-new-year-snow': ['midnight', 'firework', 'puff'],
   '52-falling-leaves': ['whirl', 'puff'],
   '53-cyber-leaves': ['whirl', 'puff', 'glitchNow'],
+  '47-tiger-leaves': ['tigerNow', 'eyesOpen', 'part'],
 };
 const entrySearch = (entry, slot) => new URL(SetLib.buildUrl(SET, entry, slot ? SlotLib.slotKnobs(SET, entry, slot) : undefined), 'http://x/').search;
 
