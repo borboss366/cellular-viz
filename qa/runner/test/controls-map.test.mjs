@@ -69,8 +69,8 @@ const pageReads = (set, entry, slot) => {
 };
 
 test('controls 3, the layout table: every hosted entry, slot A and B: beat on the slot\'s 2nd fader, the knobs from knob1 with no gap, a place for each range the page reads', () => {
-  // the entries on main then, plus the scenes added to the set since with their own layout (31 Dec: 58, 52, 53, #738, #740)
-  const SINCE = ['58-new-year-snow', '52-falling-leaves', '53-cyber-leaves'];
+  // the entries on main then, plus the scenes added to the set since with their own layout (31 Dec: 58, 52, 53, #738, #740; 47)
+  const SINCE = ['58-new-year-snow', '52-falling-leaves', '53-cyber-leaves', '47-tiger-leaves'];
   assert.equal(hosted.filter(e => !SINCE.includes(e.query.s)).length, MAIN.length, 'the same hosted entries as on main, and the ones added since');
   const table = [];
   for (const [name] of MAIN) {
