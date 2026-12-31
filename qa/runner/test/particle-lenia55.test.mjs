@@ -147,7 +147,7 @@ test('beatGain multiplies only into beat terms, caps cleanly, and fades to audio
 
 function fakeGL({ floatExt = true } = {}) {
   const C = { FRAMEBUFFER_COMPLETE: 36053, ACTIVE_UNIFORMS: 35718, LINK_STATUS: 35714, COMPILE_STATUS: 35713, SAMPLER_2D: 35678, FLOAT: 5126, INT: 5124, BOOL: 35670, FLOAT_VEC2: 35664, FLOAT_VEC3: 35665, FLOAT_VEC4: 35666 };
-  const dead = new Set(), live = new Set(), buf = { w: 192, h: 108 }, subUploads = [];
+  const dead = new Set(), live = new Set(), buf = { w: 192, h: 108 }, subUploads = [], counts = { draws: 0, instanced: [] };
   let failAtCount = 0, failShaderAt = 0, failLinkAt = 0, id = 0;
   const make = kind => () => { const o = { kind, id: ++id }; live.add(o); return o; };
   const kill = o => { if (o) { live.delete(o); dead.add(o); } };
@@ -168,6 +168,8 @@ function fakeGL({ floatExt = true } = {}) {
     bindVertexArray: o => checkLive(o),
     useProgram: o => checkLive(o),
     texSubImage2D: (_t, _l, xoff, _yoff, w) => { subUploads.push({ xoff, w }); },
+    drawArrays: () => { counts.draws++; },
+    drawArraysInstanced: (_m, _f, _c, n) => { counts.instanced.push(n); },
     getExtension: name => (floatExt && name === 'EXT_color_buffer_float' ? {} : null),
     getShaderParameter: () => !(failShaderAt && --failShaderAt === 0),
     getShaderInfoLog: () => 'injected shader error',
@@ -183,6 +185,7 @@ function fakeGL({ floatExt = true } = {}) {
     live,
     buf,
     subUploads,
+    counts,
     failAt: n => { failAtCount = n; },
     failShader: n => { failShaderAt = n; },
     failLink: n => { failLinkAt = n; },
@@ -377,13 +380,15 @@ test('round 1 (#723 item 4): moving the rosettes knob mid-set keeps the central 
   assert.equal(f.subUploads.length, 0, 'decreasing satellites re-uploads nothing');
   assert.ok(sc.qa.metrics.simSteps - stepsAfterInit <= 15, 'no 240-step re-warm ran');
 
-  // Turn rosettes up 2 -> 4 -> 6: uploads only touch satellite slots (xoff >= CENTER_N = 200), never the centre
-  sc.frame({ t: 0.050, beats: 0.3, controls: { rosettes: 0.5 } });
+  // Turn rosettes up 2 -> 4 -> 6: uploads only touch satellite slots (xoff >= CENTER_N = 200), never the centre.
+  // Added satellites are drawn once their warm, spread over frames (#729), is done.
+  let t = 0.050;
+  for (let i = 0; i < M.satWarmFrames(); i++, t += 1 / 60) sc.frame({ t, beats: t * 2, controls: { rosettes: 0.5 } });
   assert.equal(sc.qa.view.rosettes, 5);
   assert.ok(f.subUploads.length > 0 && f.subUploads.every(u => u.xoff === 328 && u.w === 128), '2->4 splices only slots 2..3');
   f.subUploads.length = 0;
 
-  sc.frame({ t: 0.066, beats: 0.4, controls: { rosettes: 1.0 } });
+  for (let i = 0; i < M.satWarmFrames(); i++, t += 1 / 60) sc.frame({ t, beats: t * 2, controls: { rosettes: 1.0 } });
   assert.equal(sc.qa.view.rosettes, 7);
   assert.ok(f.subUploads.length > 0 && f.subUploads.every(u => u.xoff >= M.CENTER_N), '4->6 never touches central rosette 0..199');
   sc.dispose();
@@ -524,12 +529,13 @@ test('round 2 item 3 + review 3 item 3 (#723): GPU-path 4<->5 satellite layout c
   const t0 = performance.now();
   sc.frame({ t: 0.017, beats: 0.05, controls: { rosettes: 0.75 } }); // satCount 4 -> 5
   const elapsedMs = performance.now() - t0;
+  for (let i = 1; i < M.satWarmFrames(); i++) sc.frame({ t: 0.017 + i / 60, beats: 0.05 + i / 30, controls: { rosettes: 0.75 } });
   assert.equal(sc.qa.view.rosettes, 6);
   assert.ok(elapsedMs < 8, `GPU-path 4->5 crossing took ${elapsedMs.toFixed(2)} ms in JS (< 8 ms)`);
 
   // Review 3: the sim keeps wall-clock speed at 60, 57.9, 50 and 40 Hz (ticks of P.steps substeps, at most 3 a frame)
   const subPerTick = M.FIGURES['small-ring'].steps;
-  let nowT = 0.017;
+  let nowT = 0.017 + (M.satWarmFrames() - 1) / 60;
   for (const dt of [1 / 60, 0.01727, 0.02, 0.025]) {
     const before = sc.qa.metrics.simSteps;
     for (let i = 1; i <= 120; i++) {
@@ -672,4 +678,69 @@ test('round 2 (#723 items 1 & 2): incremental view-offset slew with 4 s relaxati
   assert.ok(pivotShift > 5.0, `consensus pivot moved ${pivotShift.toFixed(2)} units (> 5.0) across coalescence`);
   assert.ok(maxPivotSlidePerFrame < 0.05, `join pivot slide ${maxPivotSlidePerFrame.toFixed(4)}/frame stays < 0.05`);
   assert.ok(maxScreenMovePerFrame < 0.05, `join total medallion screen move ${maxScreenMovePerFrame.toFixed(4)}/frame stays < 0.05`);
+});
+
+test('#729: a rosettes crossing warms its new satellites over frames, at most SAT_WARM_PER_FRAME passes a frame, and draws them only once warmed', () => {
+  const f = fakeGL({ floatExt: true }), sc = mod.createScene();
+  sc.init(f.gl, { width: 192, height: 108, seed: 1 });
+  let t = 0;
+  const step = r => {
+    f.counts.draws = 0;
+    f.counts.instanced.length = 0;
+    sc.frame({ t, beats: t * 2, controls: { rosettes: r } });
+    t += 1 / 60;
+    return { draws: f.counts.draws, inst: [...f.counts.instanced] };
+  };
+  for (let i = 0; i < 30; i++) step(0.5);
+  // A steady frame's full-screen passes, sim ticks included (1 tick of P.steps substeps a frame at 60 Hz, 2 at most).
+  const base = Math.max(...Array.from({ length: 12 }, () => step(0.5).draws));
+  // The warm's passes and the splice's PIVOT_ITERS pivot passes are all a crossing frame may add.
+  const bound = base + M.SAT_WARM_PER_FRAME + M.PIVOT_ITERS;
+  assert.equal(M.satWarmFrames(), Math.ceil(M.SAT_WARM_STEPS / M.SAT_WARM_PER_FRAME));
+
+  const cross = (from, to, nFrom, nTo) => {
+    for (let i = 0; i < 30; i++) step(from);
+    assert.equal(sc.qa.view.N, nFrom, `${nFrom}: settled before the crossing`);
+    let frames = 0, most = 0;
+    for (;;) {
+      const r = step(to);
+      frames++;
+      most = Math.max(most, r.draws);
+      if (sc.qa.view.N === nTo) {
+        assert.ok(r.inst.length > 0 && r.inst.every(n => n === nTo), `${nFrom}->${nTo}: drawn with the new beads from the splice frame`);
+        break;
+      }
+      assert.ok(r.inst.length > 0 && r.inst.every(n => n === nFrom), `${nFrom}->${nTo}: frame ${frames} draws only the ${nFrom} warmed beads`);
+      assert.ok(frames < 40, `${nFrom}->${nTo}: the new satellites never came`);
+    }
+    assert.ok(most <= bound, `${nFrom}->${nTo}: a frame drew ${most} passes, a steady frame ${base} (at most ${bound}: ${M.SAT_WARM_PER_FRAME} warm passes a frame)`);
+    assert.equal(frames, M.satWarmFrames(), `${nFrom}->${nTo}: the new satellites are drawn on the frame their ${M.SAT_WARM_STEPS} warm passes end`);
+  };
+  cross(0.5, 0.75, 456, 520);  // 4 -> 5: the 5..6 layout, all five seeded and warmed
+  cross(0.75, 0.5, 520, 456);  // 5 -> 4: back to the 1..4 layout
+  cross(0.75, 1.0, 520, 584);  // 5 -> 6: one satellite added
+  cross(0.0, 0.25, 200, 328);  // 0 -> 2
+
+  // Fewer satellites within a layout change at once, with no warm pass.
+  for (let i = 0; i < 30; i++) step(0.5);
+  const down = step(0.25);
+  assert.equal(sc.qa.view.N, 328);
+  assert.ok(down.draws <= base + M.PIVOT_ITERS, 'a 4 -> 2 change runs no warm pass');
+
+  // The knob moved on during a warm: the warm starts again for the new count; moved back, it is dropped.
+  for (let i = 0; i < 30; i++) step(0.5);
+  for (let i = 0; i < 3; i++) step(0.75);
+  assert.equal(sc.qa.view.N, 456, 'a 4 -> 5 warm under way draws the four');
+  let frames = 0;
+  while (sc.qa.view.N !== 584 && frames < 40) { step(1.0); frames++; }
+  assert.equal(frames, M.satWarmFrames(), 'turned on to 6 mid-warm: a full warm for 6 from then');
+  for (let i = 0; i < 30; i++) step(0.5);
+  for (let i = 0; i < 3; i++) step(0.75);
+  for (let i = 0; i < 5; i++) {
+    const r = step(0.5);
+    assert.equal(sc.qa.view.N, 456);
+    assert.ok(r.draws <= base, 'turned back mid-warm: the warm is dropped');
+  }
+  sc.dispose();
+  assert.equal(f.live.size, 0, 'dispose frees the warm targets too');
 });

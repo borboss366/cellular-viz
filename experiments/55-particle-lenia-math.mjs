@@ -22,6 +22,11 @@ export const MORPH_BEATS = 8;        // 2-bar smooth parameter walk into the nex
 export const SPOKES = 16;            // bar turn: 1 spoke (2*pi / 16) per bar
 export const PIVOT_ITERS = 4;        // 4 full consensus mean-shift passes (pipelined 1 pass/tick on GPU -> 1*N^2 taps/frame)
 export const SAT_WARM_STEPS = 80;
+// The GPU path spreads a crossing's SAT_WARM_STEPS over frames, this many SIM_FS passes a frame (#729): at 1080p one
+// pass costs about 0.4..0.7 ms of GPU whatever the slice's size, so 8 keep a warming frame near 8 ms instead of the
+// 31..59 ms of all 80 in one frame. The new satellites are drawn from the frame their warm ends: 10 frames later.
+export const SAT_WARM_PER_FRAME = 8;
+export const satWarmFrames = (steps = SAT_WARM_STEPS, perFrame = SAT_WARM_PER_FRAME) => Math.ceil(steps / perFrame);
 export const VIEW_OFFSET_TAU = 4.0;  // 4 s view-offset relaxation so burst (Z) and rosette joins never snap on screen
 export const viewOffsetAlpha = (dt, tau = VIEW_OFFSET_TAU) => (dt > 0 && tau > 0 ? 1 - Math.exp(-dt / tau) : 0);
 export const pivotSigmaOf = muK => 1.75 * Math.max(1.5, Number.isFinite(muK) ? muK : 3);
@@ -367,9 +372,15 @@ export function seedRosettes(satCount = 4, seed = 1) {
   return { N, satCount: sats, data, centers };
 }
 
+// Satellites a rosettes-knob change keeps as they are: within one anchor layout (1..4 or 5..6) the lower slots; across
+// layouts, or from or to 0, none (the new layout is seeded whole). The central rosette is always kept.
+export function keptSatellites(oldSats, newSats) {
+  const sameLayout = oldSats > 0 && newSats > 0 && ((oldSats >= 5) === (newSats >= 5));
+  return newSats <= 0 ? 0 : sameLayout ? Math.min(oldSats, newSats) : 0;
+}
+
 // Deterministic un-warmed seeding for a contiguous satellite range [startSlot, endSlot), used by the GPU path so
-// satellite warm-up runs in SIM_FS on the GPU (< 0.1 ms of JS, but 43-49 ms of GPU on the crossing frame at 1080p,
-// #723 review 3; spreading it is leftover #729).
+// satellite warm-up runs in SIM_FS on the GPU, SAT_WARM_PER_FRAME passes a frame (#729).
 export function seedSatelliteRange(satCount, startSlot, endSlot, seed = 1) {
   const sats = clamp(satCount | 0, 0, MAX_SATS);
   const lo = clamp(startSlot | 0, 0, sats);
