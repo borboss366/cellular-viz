@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The lidar's bridge (docs/CELLULAR_VIZ_BRIEF_BODIES_INPUT.md, stage 3, the smallest that works): scans -> people
 // (experiments/bodies-scan.mjs) -> the `bodies` message, as server-sent events on this machine only. No packages.
-//   node lidar/bridge.mjs --from c1 [--serial /dev/cu...] [--python python3] | --from fake[:cross] | --from scans.jsonl
+//   node lidar/bridge.mjs --from c1 [--serial /dev/cu...] [--baud N] [--python python3] | --from fake[:cross] | --from scans.jsonl
 //                         [--port 8794] [--area ~/.cv-lidar-area.json]
 //   /          the viewer: the scan from above, the people found, and the rectangle that is the picture: drag it, it is saved
 //   /events    `bodies` messages, for a scene (?bodies=1 on the scene host); /events?scans=1 the scans too, for the viewer
@@ -55,7 +55,7 @@ async function main(argv) {
   const bridge = createBridge({ area, save: a => fs.writeFileSync(at, JSON.stringify(a)) }), srv = await serve(bridge, +opt('port', PORT));
   console.log(`lidar bridge: http://localhost:${srv.address().port}/  the snow: http://localhost:${srv.address().port}/snow/?bodies=1`);
   setInterval(() => { console.log(`${(bridge.view.scans / 10).toFixed(1)} scans a second, ${bridge.view.people} people in the picture`); bridge.view.scans = 0; }, 10000);
-  if (from === 'c1') { const run = () => { const p = spawn(opt('python', 'python3'), [path.join(HERE, 'c1.py'), ...(opt('serial') ? [opt('serial')] : [])], { stdio: ['ignore', 'pipe', 'inherit'] }); createInterface({ input: p.stdout }).on('line', l => { try { bridge.scan(JSON.parse(l)); } catch (e) { console.error('a bad line from c1.py:', e.message); } }); p.on('error', e => console.error(e.message)); p.on('close', c => { console.error(`c1.py stopped (${c}); again in 2 s`); setTimeout(run, 2000); }); for (const s of ['SIGINT', 'SIGTERM']) process.once(s, () => { p.kill('SIGINT'); process.exit(0); }); }; run(); }
+  if (from === 'c1') { const run = () => { const p = spawn(opt('python', 'python3'), [path.join(HERE, 'c1.py'), ...(opt('serial') ? [opt('serial')] : []), ...(opt('baud') ? ['--baud', opt('baud')] : [])], { stdio: ['ignore', 'pipe', 'inherit'] }); createInterface({ input: p.stdout }).on('line', l => { try { bridge.scan(JSON.parse(l)); } catch (e) { console.error('a bad line from c1.py:', e.message); } }); p.on('error', e => console.error(e.message)); p.on('close', c => { console.error(`c1.py stopped (${c}); again in 2 s`); setTimeout(run, 2000); }); for (const s of ['SIGINT', 'SIGTERM']) process.once(s, () => { p.kill('SIGINT'); process.exit(0); }); }; run(); }
   else if (from.startsWith('fake')) { const f = fakeScans({ walks: from.split(':')[1] || 'cross' }), t0 = Date.now(); let n = 0; setInterval(() => { n++; const t = n / 10; bridge.scan({ t, mm: f.at(t % 24).mm }); }, 100); }
   else { const L = fs.readFileSync(from, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)).filter(s => Array.isArray(s.mm)); let n = 0; setInterval(() => { n++; bridge.scan({ t: n / 10, mm: L[n % L.length].mm }); }, 100); }
 }
