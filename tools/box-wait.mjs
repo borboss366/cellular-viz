@@ -3,7 +3,7 @@
 // posted at 01:15 and the PR was marked ready at 01:39; finished box runs went unnoticed).
 //
 //   node tools/box-wait.mjs <PR> <head commit> [--want test-pr,qa-ready] [--limit-min 180] [--every-s 60]
-//                           [--notify <hc terminal>]
+//                           [--notify <hc terminal>] [--new]
 //
 // It reads the pull request on GitHub once a minute (gh, the Mac's login) until every box result asked for on
 // that commit is posted, then prints one line (pass or fail) and exits. The results asked for are the box labels
@@ -19,7 +19,9 @@
 // review's comment out.
 //
 // It also stops, saying why, when the PR is merged or closed, when its head moves off that commit, or at the time
-// limit. --notify <t>: before it exits it sends its line to that hc terminal (hc send), so the head reads it as a
+// limit. --new: only results posted after it starts count; results already on that commit when it starts are left
+// out, by their comment ids, so it can wait for a rerun on the same head (31 Dec: three reruns had needed hand-made
+// watchers, and one died on a network error). --notify <t>: before it exits it sends its line to that hc terminal (hc send), so the head reads it as a
 // message while busy with other work (docs/AGENT_MAC_BUILDERS.md, "Box results wake the head"); started as its own
 // hc terminal, its exit is a note to its parent as well.
 //
@@ -66,13 +68,13 @@ export function wanted(labels, want) {
  * One look at the PR. pr: {state, headRefOid}; comments: [{body, login}] in posting order; sha: the commit waited
  * for; want: kinds; owner: the repo owner. → {done, code, line, results}; done false means look again.
  */
-export function judge({ pr, comments, sha, want, n, owner }) {
+export function judge({ pr, comments, sha, want, n, owner, skip = null }) {
   const short = sha.slice(0, 8);
   if (pr.state && pr.state !== 'OPEN') return { done: true, code: 4, results: {}, line: `box-wait #${n} ${short}: stopped, the PR is ${pr.state.toLowerCase()}` };
   if (!sameSha(pr.headRefOid, sha)) return { done: true, code: 2, results: {}, line: `box-wait #${n} ${short}: stopped, the head moved to ${String(pr.headRefOid).slice(0, 8)}` };
   if (!want.length) return { done: true, code: 5, results: {}, line: `box-wait #${n} ${short}: nothing to wait for (no runner-test or qa-ready label, no --want)` };
   const results = {};
-  for (const c of comments) { const r = resultOf(c, n, owner); if (r && want.includes(r.kind) && sameSha(r.sha, sha)) results[r.kind] = r; }  // the last one wins
+  for (const c of comments) { if (skip && skip.has(c.id)) continue; const r = resultOf(c, n, owner); if (r && want.includes(r.kind) && sameSha(r.sha, sha)) results[r.kind] = r; }  // the last one wins
   if (!want.every(k => results[k])) return { done: false, results };
   const ok = want.every(k => results[k].ok);
   const parts = want.map(k => results[k].line.replace(/\*\*/g, '').replace(/ on `[0-9a-f]+`/, ''));
@@ -80,13 +82,14 @@ export function judge({ pr, comments, sha, want, n, owner }) {
 }
 
 export function parseArgs(argv) {
-  const o = { want: null, limitMin: 180, everyS: 60, notify: null, pos: [] };
+  const o = { want: null, limitMin: 180, everyS: 60, notify: null, fresh: false, pos: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], v = () => { const x = argv[i + 1]; if (x === undefined || x === '' || x.startsWith('-')) throw new Error(`${a} needs a value`); i++; return x; };
     if (a === '--want') o.want = v();
     else if (a === '--limit-min') o.limitMin = Number(v());
     else if (a === '--every-s') o.everyS = Number(v());
     else if (a === '--notify') o.notify = v();
+    else if (a === '--new') o.fresh = true;
     else if (a.startsWith('-')) throw new Error(`unknown option ${a}`);
     else o.pos.push(a);
   }
@@ -112,7 +115,7 @@ export function realIo() {
       if (!owner) owner = gh(['repo', 'view', '--json', 'owner']).owner.login;
       const pr = gh(['pr', 'view', n, '--json', 'state,headRefOid,labels,comments']);   // one call: head and comments agree
       return { owner, pr: { state: pr.state, headRefOid: pr.headRefOid }, labels: pr.labels.map(l => l.name),
-        comments: pr.comments.map(c => ({ body: c.body, login: c.author && c.author.login })) };
+        comments: pr.comments.map(c => ({ id: c.id, body: c.body, login: c.author && c.author.login })) };
     },
     send(t, line) { execFileSync('hc', ['send', t, line], { timeout: CALL_MS, stdio: ['ignore', 'ignore', 'pipe'] }); },
     sleep: ms => new Promise(r => setTimeout(r, ms)),
@@ -135,10 +138,17 @@ export async function run(argv, io) {
   let seen;
   try { seen = io.look(o.n); } catch (e) { return end(5, `box-wait #${o.n} ${short}: GitHub error: ${why(e)}`); }
   const want = wanted(seen.labels, o.want);
-  if (want.length) io.log(`box-wait #${o.n} ${short}: waiting for ${want.join(' and ')}, every ${o.everyS} s, up to ${o.limitMin} min`);
+  // --new: the box's results already on this commit are left out; an id-less comment cannot be told apart later
+  let skip = null;
+  if (o.fresh) {
+    const old = seen.comments.filter(c => { const r = resultOf(c, o.n, seen.owner); return r && sameSha(r.sha, o.sha); });
+    if (old.some(c => c.id == null)) return end(5, `box-wait #${o.n} ${short}: --new needs comment ids, and GitHub gave none`);
+    skip = new Set(old.map(c => c.id));
+  }
+  if (want.length) io.log(`box-wait #${o.n} ${short}: waiting for ${o.fresh ? 'a new ' : ''}${want.join(' and ')}, every ${o.everyS} s, up to ${o.limitMin} min${skip && skip.size ? ` (${skip.size} earlier result${skip.size > 1 ? 's' : ''} left out)` : ''}`);
   const stop = io.now() + o.limitMin * 60e3;
   for (let errors = 0; ;) {
-    const j = judge({ ...seen, sha: o.sha, want, n: o.n });
+    const j = judge({ ...seen, sha: o.sha, want, n: o.n, skip });
     if (j.done) return end(j.code, j.line);
     if (io.now() >= stop) return end(3, `box-wait #${o.n} ${short}: stopped after ${o.limitMin} min; still missing: ${want.filter(k => !j.results[k]).join(', ')}`);
     await io.sleep(Math.min(o.everyS * 1000, Math.max(0, stop - io.now())));

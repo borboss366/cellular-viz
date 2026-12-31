@@ -125,3 +125,36 @@ test('run: the time limit, the head moving, GitHub errors, and a failed hc send'
   assert.match(send.errs[0], /hc send to t99 failed: no such terminal t99/);
   assert.equal(await run(['691', SHA], fakeIo([L([], ['hold'])])), 5, 'no box label, no --want');
 });
+
+// --new (31 Dec): a rerun on the same head; results already on the commit when it starts are left out, by comment id
+const withId = (c, id) => ({ ...c, id });
+
+test('judge leaves out the comment ids it is told to skip', () => {
+  const old = withId(TP_FAIL, 'c1'), rerun = withId(TP_PASS, 'c2');
+  assert.equal(j([old], ['test-pr']).code, 1, 'without skip the old failure counts');
+  assert.equal(judge({ pr: OPEN, comments: [old], sha: SHA, want: ['test-pr'], n: '691', owner: OWNER, skip: new Set(['c1']) }).done, false);
+  const r = judge({ pr: OPEN, comments: [old, rerun], sha: SHA, want: ['test-pr'], n: '691', owner: OWNER, skip: new Set(['c1']) });
+  assert.equal(r.code, 0);
+});
+
+test('run --new: waits past the results already there, for the rerun', async () => {
+  const before = [withId(TP_FAIL, 'c1'), withId(QA_PASS, 'c2'), withId(box('a person\'s note'), 'c3')];
+  const io = fakeIo([L(before, ['runner-test']), L(before, ['runner-test']), L([...before, withId(TP_PASS, 'c4')], ['runner-test'])]);
+  assert.equal(await run(['691', SHA, '--new', '--notify', 't10'], io), 0);
+  assert.equal(io.sleeps, 2, 'the old FAIL did not end it');
+  assert.match(io.logs[0], /waiting for a new test-pr, every 60 s, up to 180 min \(2 earlier results left out\)/);
+  assert.match(io.sent[0][1], /^box-wait #691 f78ecf5a: PASS · test-pr: PASS$/);
+  const plain = fakeIo([L(before, ['runner-test'])]);
+  assert.equal(await run(['691', SHA], plain), 1, 'without --new the old FAIL answers at once');
+  const other = fakeIo([L([withId(box('**test-pr: FAIL** on `' + 'a'.repeat(40) + '`'), 'x1')], ['runner-test']), L([withId(box('**test-pr: FAIL** on `' + 'a'.repeat(40) + '`'), 'x1'), withId(TP_PASS, 'x2')], ['runner-test'])]);
+  assert.equal(await run(['691', SHA, '--new'], other), 0, 'another commit\'s result is not counted as earlier');
+  assert.doesNotMatch(other.logs[0], /left out/);
+  const noIds = fakeIo([L([TP_FAIL], ['runner-test'])]);
+  assert.equal(await run(['691', SHA, '--new'], noIds), 5, 'no ids: it cannot tell old from new, so it says so');
+  assert.match(noIds.logs.at(-1), /--new needs comment ids/);
+});
+
+test('parseArgs: --new takes no value', () => {
+  assert.equal(parseArgs(['691', SHA, '--new']).fresh, true);
+  assert.equal(parseArgs(['691', SHA]).fresh, false);
+});
