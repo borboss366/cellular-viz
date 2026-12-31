@@ -360,6 +360,8 @@ const LAYOUT = {
   '33-sushi-factory': ['order', 'menu'],
   '13-flow-lab': ['splat', 'clear', 'palette', 'nextRecipe'],
   '58-new-year-snow': ['midnight', 'firework', 'puff'],
+  '52-falling-leaves': ['whirl', 'puff'],
+  '53-cyber-leaves': ['whirl', 'puff', 'glitchNow'],
 };
 const entrySearch = (entry, slot) => new URL(SetLib.buildUrl(SET, entry, slot ? SlotLib.slotKnobs(SET, entry, slot) : undefined), 'http://x/').search;
 

@@ -353,7 +353,9 @@ export const HOST = {
   drop: [16, 0], lanes: ['kick'], knobs: { amount: 2, street: 3, colour: 4 }, macroAliases: RANGES.map(r => r[0]),
   // renderScale 0.8: the prototype page's; windDemo: 52's stroke every 8 bars; dropDemo: the breakdown and the drop
   // every 16 bars without music (bars 2-3 still air, bar 4 the glitch and the whirl)
-  detail: [['renderScale', 0.25, 1, 0.8, 'real'], ['windDemo', false], ['dropDemo', false]],
+  detail: [['renderScale', 0.25, 1, 0.8, 'real'], ['windDemo', false], ['dropDemo', false], ['bodies', '']],
+  // people (?bodies=1, ?walkers=): the presence eddy round each one standing in the picture (host/bodies.js `eddy`; 58's numbers)
+  bodies: { eddy: { R: 0.035, T: 2.2, AFTER: 0.5, FRESH: 0.5 } },
   hud: (m, v) => ` · ${v && v.ready ? 'leaves' : '…'}${m && m.hangOn ? ' · power down' : ''}${m && m.glitchNow > 0 ? ' · glitch' : ''}${m && m.stormOn ? ' · whirl' : m && m.gust ? ' · whirl (button)' : ''} · level ${(m && Number.isFinite(m.level) ? m.level : 0).toFixed(2)}`,
   qa: ({ S, params, state }) => ({ get cyberLeaves() { return { ...S.metrics, beat: S.metrics.beat ? S.metrics.beat.strength : null, ...S.view, frames: S.frames, live: S.live, knobs: { beat: params.beatKnob, amount: params.amountKnob, street: params.streetKnob, colour: params.colourKnob }, controls: state.ctlNow }; },
     get cyberLeavesMotion() { return S.motion; }, cyberLeavesGesture: (name, ev) => S.gesture(name, ev) }),

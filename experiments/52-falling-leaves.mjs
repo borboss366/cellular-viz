@@ -293,7 +293,9 @@ export const HOST = {
   drop: [16, 0], lanes: ['kick'], knobs: { amount: 2, push: 3, colour: 4 }, macroAliases: RANGES.map(r => r[0]),
   // renderScale 0.8: the prototype page's; windDemo: a stroke through the air and one along the ground every 8 bars,
   // until the monitor's mouse sends the wind gesture (#514)
-  detail: [['renderScale', 0.25, 1, 0.8, 'real'], ['windDemo', false]],
+  detail: [['renderScale', 0.25, 1, 0.8, 'real'], ['windDemo', false], ['bodies', '']],
+  // people (?bodies=1, ?walkers=): the presence eddy round each one standing in the picture (host/bodies.js `eddy`; 58's numbers)
+  bodies: { eddy: { R: 0.035, T: 2.2, AFTER: 0.5, FRESH: 0.5 } },
   hud: (m, v) => ` · ${v && v.ready ? 'leaves' : '…'}${m && m.hangOn ? ' · still air' : ''}${m && m.stormOn ? ' · whirl' : m && m.gust ? ' · whirl (button)' : ''} · level ${(m && Number.isFinite(m.level) ? m.level : 0).toFixed(2)}`,
   qa: ({ S, params, state }) => ({ get fallingLeaves() { return { ...S.metrics, beat: S.metrics.beat ? S.metrics.beat.strength : null, ...S.view, frames: S.frames, live: S.live, knobs: { beat: params.beatKnob, amount: params.amountKnob, push: params.pushKnob, colour: params.colourKnob }, controls: state.ctlNow }; },
     get fallingLeavesMotion() { return S.motion; }, fallingLeavesGesture: (name, ev) => S.gesture(name, ev) }),
