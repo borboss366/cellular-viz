@@ -118,7 +118,7 @@ void main() { if (vI.x < 0.) { float r = length(vQ), a = (1. - smoothstep(.25, 1
   vec2 u = clamp(vQ * .5 + .5, .004, .996); vec3 T = texture(uTex, (u + vec2(mod(vI.x, 3.), floor(vI.x / 3.))) / vec2(3., 2.)).rgb; float f = abs(dot(vN, uFace)), g = pow(f, 18.);
   // ice: thin where it is a plate, bright on its ridges; it glints when its face is turned to us
   float a = clamp(T.r * 1.25, 0., 1.) * vI.z * .92; vec3 c = vL * (.62 + .85 * T.g + .35 * g) + vec3(.75, .88, 1.) * (T.g + .25 * T.r) * (g * .35 + vI.y * f * .9); o = vec4(c * a, a); }`;
-const BACK = HEAD + `in vec2 v; out vec4 o; uniform sampler2D uNight, uWarm, uFairy, uFire; uniform vec2 uCrop, uC0, uCx, uCy, uHands; uniform float uNL, uWL, uFL, uT, uChime, uAsp, uMus; uniform vec3 uFireC, uFairyC;
+const BACK = HEAD + `in vec2 v; out vec4 o; uniform sampler2D uNight, uWarm, uFairy, uFire; uniform vec2 uCrop, uC0, uCx, uCy, uHands; uniform float uNL, uWL, uFL, uT, uChime, uAsp, uMus, uGlow, uKn; uniform vec3 uFireC, uFairyC;
 vec3 tx(sampler2D s, vec2 q) { return pow(max(texture(s, q).rgb, 0.), vec3(2.2)); }
 float h1(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float hand(vec2 p, float a, float l, float w) { vec2 d = vec2(sin(a), cos(a)); float u = clamp(dot(p, d), -.16, l), e = length(p - d * u) - w * (1. - .55 * max(u, 0.) / l); return 1. - smoothstep(-.012, .018, e); }
@@ -131,19 +131,22 @@ void main() { vec2 q = (v - .5) * uCrop + .5; vec3 n = tx(uNight, q), w = tx(uWa
   c += w * uWL + f * uFL * uFairyC + fl * uFireC * (1. - sky);
   // the windows breathe with the music (the user, 31 Dec): each patch of window light at its own slow pace, by the
   // music's level, so the town glows warmer when the music is full and calms in silence; never all at once
-  { vec2 wc = floor(q * vec2(64., 36.)); float hh = h1(wc + 41.); c += w * uWL * uMus * .32 * (.35 + .65 * (.5 + .5 * sin(uT * (1.3 + 2.2 * hh) + hh * 40.))); }
+  { vec2 wc = floor(q * vec2(64., 36.)); float hh = h1(wc + 41.); c += w * uWL * uMus * .32 * (.35 + .65 * (.5 + .5 * sin(uT * (1.3 + 2.2 * hh) + hh * 40.)));
+    // each kick: about one patch of windows in four, a new choice each kick, glows up and fades in a third of a second
+    c += w * uWL * uGlow * .55 * step(.74, h1(wc + 13. + uKn * 7.13)); }
   if (R < 1.) { c += vec3(1., .66, .26) * uChime * .28; float m = max(hand(p, uHands.x, .50, .062), hand(p, uHands.y, .78, .045)); m = max(m, 1. - smoothstep(.06, .085, R)); c = mix(c, vec3(.012, .011, .014), m * .95); }
   c += vec3(1., .60, .22) * uChime * .16 * exp(-max(R - 1., 0.) * 1.8) * step(1., R);
   o = vec4(c, sky); }`;
 // the fairy lights the camera sees: where they are came out of Blender with the picture. n, each bulb's own number, is
 // an integer hash (the prototype's was a sin hash: the skill)
-const BULB_V = HEAD + `layout(location=0) in vec4 aP; uniform mat4 uVP; uniform vec3 uEye, uR, uU, uTone; uniform float uPx, uT, uBeats, uLit, uMus, uPulse[4]; out vec2 v; flat out vec3 c;
+const BULB_V = HEAD + `layout(location=0) in vec4 aP; uniform mat4 uVP; uniform vec3 uEye, uR, uU, uTone; uniform float uPx, uT, uBeats, uLit, uMus, uGlow, uKn, uPulse[4]; out vec2 v; flat out vec3 c;
 vec3 hue(float h) { return clamp(abs(fract(h + vec3(0., .667, .333)) * 6. - 3.) - 1., 0., 1.); }
 float h0(uint x) { x ^= x >> 16; x *= 2246822519u; x ^= x >> 13; x *= 3266489917u; x ^= x >> 16; return float(x) / 4294967295.; }
 void main() { vec2 q = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2. - 1.; float i = float(gl_InstanceID), dist = length(uEye - aP.xyz), s = max(.062, uPx * dist * 1.5); v = q; float n = h0(uint(gl_InstanceID) + 17u);
   // a slow light runs along each string; a kick lights one bulb in four
   float run = .5 + .5 * sin(aP.x * 1.1 - uBeats * 1.5708 + aP.w * 2. + (aP.w == 1. ? aP.y * 2.4 : 0.)), k = uPulse[gl_InstanceID % 4]; float b = (.34 + .42 * run * run + .12 * sin(uT * (1. + n * 2.) + n * 40.)) * uLit + 1.25 * k;
   b += .30 * uMus * (.5 + .5 * sin(uT * (2. + 3. * fract(n * 7.3)) + n * 91.)) * uLit;   // the bulbs twinkle with the music, each its own way
+  b += .9 * uGlow * step(.6, fract(n * 13.7 + uKn * .618)) * uLit;   // each kick: a new two bulbs in five flare and fade
   vec3 gold = vec3(1., .58, .20), many = mix(vec3(1), hue(floor(n * 5.) / 5. + .02), .82); c = mix(mix(gold, vec3(.62, .82, 1.), uTone.x), many, uTone.y) * b * 2.1; gl_Position = uVP * vec4(aP.xyz + (uR * q.x + uU * q.y) * s, 1.); }`;
 const BULB_F = HEAD + `in vec2 v; flat in vec3 c; out vec4 o; void main() { float r = length(v), a = 1. - smoothstep(.2, 1., r); o = vec4(c * a * a + c.ggg * .35 * (1. - smoothstep(0., .45, r)), 0.); }`;
 // fireworks: every spark is a short streak between where it was and where it is. uShell: place, age (< 0 still rising)
@@ -305,6 +308,8 @@ export function createScene({ load = loadAssets } = {}) {
     if (drops) { const d = M.dropDemo(cc.b, bpb, cc.jump ? null : st.demoB); st.demoB = cc.b; if (d) music = { ...music, hang: d.hang, storm: d.storm, stormStart: d.start }; }
     st.musicNow = music;
     const fire = M.driveStep(st, { dt, now, music, beat: K.beat, works: K.works, weight: w, jump: cc.jump, kicks, energyKick: energy && energy.kick, seed: st.seed, cam });
+    // the lights' kick (31 Dec): every kick the clock gives, whatever the beat knob, lights a new few windows and bulbs
+    st.glow = Math.max((st.glow || 0) * Math.exp(-real * 3.5), kicks.length && !cc.jump ? 1 : 0); if (kicks.length && !cc.jump) st.kn = (st.kn || 0) + 1;
     for (const f of fire) shell(now, f.wait, cam);
     st.shells = st.shells.filter(s => now - s.at < s.life);
     const segs = st.gestures.take(dt, now); st.segs += segs.length;
@@ -319,10 +324,10 @@ export function createScene({ load = loadAssets } = {}) {
     const light = [0, 0, 0]; for (const s of st.shells) { const a = t - s.at; if (a < 0) continue; const k = M.smooth(a / .12) * Math.exp(-a * 1.9) * (s.kind === 1 ? .8 : 1); (s.kind === 1 ? [1, .7, .42] : s.tint).forEach((x, i) => { light[i] += (x * .5 + .5) * k; }); } const most = Math.max(...light, 1e-6), fire = light.map(x => x / most * (1 - Math.exp(-most)) * K.works ** .5);
     const clk = art.clock, [x0, xr, xu] = [[0, 0], [clk[3], 0], [0, clk[3]]].map(([a, b]) => M.project(cam, [clk[0] + a, clk[1] + b, clk[2]])), sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
     cleanState(gl);
-    use(P.back, { uNight: art.night, uWarm: art.warm, uFairy: art.fairy, uFire: art.fire }, { uCrop: crop, uNL: 1.12 * K.town ** .6, uWL: K.town * (.80 + .02 * Math.sin(t * .7)) * (.45 + .55 * off), uFL: K.town * (.34 + .30 * off), uT: t, uMus: M.clamp01(st.level || 0), uChime: chime, uAsp: fw / fh, uFireC: fire.map(x => x * .26 * K.town ** .5), uFairyC: [M.lerp(1, .75, K.ice), M.lerp(1, 1.1, K.ice), M.lerp(1, 2.6, K.ice)], uC0: x0, uCx: sub(xr, x0), uCy: sub(xu, x0), uHands: M.handsOf(st.clock.min) }); f_(F.main);
+    use(P.back, { uNight: art.night, uWarm: art.warm, uFairy: art.fairy, uFire: art.fire }, { uCrop: crop, uNL: 1.12 * K.town ** .6, uWL: K.town * (.80 + .02 * Math.sin(t * .7)) * (.45 + .55 * off), uFL: K.town * (.34 + .30 * off), uT: t, uMus: M.clamp01(st.level || 0), uGlow: st.glow || 0, uKn: (st.kn || 0) % 97, uChime: chime, uAsp: fw / fh, uFireC: fire.map(x => x * .26 * K.town ** .5), uFairyC: [M.lerp(1, .75, K.ice), M.lerp(1, 1.1, K.ice), M.lerp(1, 2.6, K.ice)], uC0: x0, uCx: sub(xr, x0), uCy: sub(xu, x0), uHands: M.handsOf(st.clock.min) }); f_(F.main);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.bindVertexArray(P.empty);
     if (st.shells.length) { const s6 = [...Array(SHELLS)].map((_, i) => st.shells[i]); use(P.fire, { uMask: art.fire }, { uVP: cam.vp, uRes: [F.w, F.h], uCrop: crop }); gl.uniform4fv(P.fire.u.uShell, s6.flatMap(s => s ? [...s.p, t - s.at < -1.1 ? 99 : t - s.at] : [0, 0, 0, 99])); gl.uniform4fv(P.fire.u.uLook, s6.flatMap(s => s ? [s.seed, s.kind, s.life, s.size] : [0, 0, 1, 1])); gl.uniform3fv(P.fire.u.uTint, s6.flatMap(s => s ? s.tint : [0, 0, 0])); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, SHELLS * SPARKS); }
-    gl.bindVertexArray(bulbs.v); use(P.bulb, {}, { uVP: cam.vp, uEye: M.CAM.eye, uR: cam.r, uU: cam.u, uPx: px, uT: t, uBeats: beats, uMus: M.clamp01(st.level || 0), uLit: (.35 + .65 * off) * K.town ** .5, uTone: [K.ice, K.many, 0] }); gl.uniform1fv(P.bulb.u.uPulse, st.pulse); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, bulbs.n);
+    gl.bindVertexArray(bulbs.v); use(P.bulb, {}, { uVP: cam.vp, uEye: M.CAM.eye, uR: cam.r, uU: cam.u, uPx: px, uT: t, uBeats: beats, uMus: M.clamp01(st.level || 0), uGlow: st.glow || 0, uKn: (st.kn || 0) % 97, uLit: (.35 + .65 * off) * K.town ** .5, uTone: [K.ice, K.many, 0] }); gl.uniform1fv(P.bulb.u.uPulse, st.pulse); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, bulbs.n);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.bindVertexArray(P.empty); use(P.flake, { uA: A.t[0], uB: A.t[1], uC: A.t[2], uD: A.t[3], uTex: art.flakes }, { uVP: cam.vp, uEye: M.CAM.eye, uR: cam.r, uU: cam.u, uPx: px, uSizeK: K.size, uFace: M.FACE, uFire: fire, uWarm: K.town ** .5 * (.5 + .5 * off) }); gl.uniform4fv(P.flake.u.uLamp, LAMPS.flat());
     gl.uniform1i(P.flake.u.uBase, NEAR); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, MAX - NEAR);
     // the few flakes close to the camera, out of focus
