@@ -12,3 +12,7 @@ The thin white ring is where the walker truly is, drawn by the clip tool, not by
 sensor's faults on: noise, 10 readings a second, short dropouts, a 0.6 s loss once a crossing, a jump (one walker) or
 two walkers' ids swapped and, where they pass, the two seen as one and then parting with a new id (two). The two-walker clip was remade after round 1 of the review, when the merge was added. The scene is unchanged: the walkers reach it through the bodies adapter as its `wind`
 gesture, as the monitor's mouse does.
+
+GIFs to watch in the PR text without a download (made from the mp4s above, nothing else): `52-one-walker.gif` and
+`52-two-walkers.gif`, the crossing only (clip time 2 to 12 s), 360x203, 10 frames a second, 64 colours, made with
+ffmpeg's palettegen/paletteuse. The mp4s stay the full-size clips.
