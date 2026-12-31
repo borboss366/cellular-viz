@@ -88,7 +88,7 @@ export function startHost({ window: win, document: doc, canvas = null, gl = null
   // bodies (docs/scenes/52-falling-leaves.md, PR 3): ?walkers=one|two|crowd|empty|wave (1 and 2: one and two) runs that
   // scene of fake walkers (bodies-fake.mjs) through the bodies adapter (host/bodies.js) into the inbox, for a test or a
   // clip. Off by default: without it nothing is made
-  // a scene's own options for the adapter (HOST.bodies: 58's presence eddy); none for 52 and 53
+  // a scene's own options for the adapter (HOST.bodies: the presence eddy of 58, 52 and 53)
   const bodiesOpts = adapter.bodies && adapter.bodies.eddy ? { eddy: adapter.bodies.eddy } : {};
   const walkers = gestures ? walkersOf(q('walkers'), win) : null;
   const bodies = walkers ? (() => {

@@ -22,6 +22,8 @@
     { "name": "Flow Lab kh", "page": "scene.html", "query": { "s": "13-flow-lab", "recipe": "kh" } },
     { "name": "Octopus in Boots", "page": "scene.html", "query": { "s": "34-octopus-boots" } },
     { "name": "Sushi Factory", "page": "scene.html", "query": { "s": "33-sushi-factory" } },
-    { "name": "New Year Snow", "page": "scene.html", "query": { "s": "58-new-year-snow", "bodies": "1" } }
+    { "name": "New Year Snow", "page": "scene.html", "query": { "s": "58-new-year-snow", "bodies": "1" } },
+    { "name": "Falling Leaves", "page": "scene.html", "query": { "s": "52-falling-leaves", "bodies": "1" } },
+    { "name": "Cyber Leaves", "page": "scene.html", "query": { "s": "53-cyber-leaves", "bodies": "1" } }
   ]
 }
