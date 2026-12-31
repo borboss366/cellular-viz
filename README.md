@@ -6,7 +6,7 @@
   On the branch the new satellites come 9 frames (150 ms at 60 fps) after main's. The clip is drawn on a stepped
   clock, so it shows the look, not main's dropped frames.
   Made with `node tools/lenia55-warm.mjs clip` (on the PR's branch, `--ref main`).
-- `clips/729/side-by-side.gif`: seconds 2 to 8 of the mp4 (the 4→5 and 5→6 crossings), 720 px wide, 10 fps,
-  64 colours:
-  `ffmpeg -ss 2 -t 6 -i side-by-side.mp4 -vf "fps=10,scale=720:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle" -loop 0 side-by-side.gif`
+- `clips/729/side-by-side.gif`: seconds 2.5 to 7.5 of the mp4 (the 4→5 crossing at 3 s and 5→6 at 7 s), 720 px
+  wide, 8 fps, 64 colours, 3.5 MB (3,526,834 bytes). Cut to 5 s and 8 fps to stay under about 4 MB (#737 round 1):
+  `ffmpeg -ss 2.5 -t 5 -i side-by-side.mp4 -vf "fps=8,scale=720:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle" -loop 0 side-by-side.gif`
   (720 px rather than 360 because it holds two pictures side by side.)
