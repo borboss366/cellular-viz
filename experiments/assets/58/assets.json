@@ -1,0 +1,61 @@
+{
+ "scene": "58-new-year-snow",
+ "source": "all our own: the town, its lights and the crystals made by the scripts below; no real building copied; no outside model, photo, material or pack",
+ "blender": "5.3.1",
+ "baked": "by the prototype (prototype/58-new-year-snow/ on branch claude/new-year-snow); the port commits those files unchanged (the approved look) and did not bake them again",
+ "scripts": {
+  "58-town.py": "2811c72bba7e0dbdb76d3bf4898c8bc0fb431fc5436a49f2c5c0a4a08d99c5d0",
+  "58-haze.py": "773873560c6fd065cfb6d39ed78c0c6c684f05660470b56323ceda49e5b5a8bd",
+  "58-flakes.py": "6b479e5039f16eb3ee9be67e99722ca242d17ea42f02d01a39d476d5d08fb053"
+ },
+ "scriptsNote": "sha256 of the scripts as committed here, the prototype's unchanged (its own command lines at their tops; CAM in 58-town.py and experiments/58-new-year-snow-math.mjs: change both or neither)",
+ "bytes": 1355579,
+ "files": {
+  "night.jpg": {
+   "bytes": 176414,
+   "sha256": "66ac9b3ec2db3a05879b2627fc56ab87b969a41804a89be4758d0db8f43a9860",
+   "width": 1920,
+   "height": 1080,
+   "by": "58-town.py, 58-haze.py",
+   "what": "the town lit by the night alone (moon, sky), sRGB"
+  },
+  "warm.jpg": {
+   "bytes": 205573,
+   "sha256": "cf8d692d47531464a310b46b95d35c62f61b9c1691957fde50fe8af0d7bd9b8a",
+   "width": 1920,
+   "height": 1080,
+   "by": "58-town.py, 58-haze.py",
+   "what": "the town lit by its lamps and windows alone, sRGB"
+  },
+  "fairy.jpg": {
+   "bytes": 210149,
+   "sha256": "e4aa7128ceeca436209a3bfa4c31c88f449cb58357a3f5a4ad37d4f5f2721474",
+   "width": 1920,
+   "height": 1080,
+   "by": "58-town.py, 58-haze.py",
+   "what": "the town lit by its fairy lights alone, sRGB"
+  },
+  "fire.jpg": {
+   "bytes": 384300,
+   "sha256": "fa154ac2e5211b1e5ac34a29fb69dc8e591a0af4f8ca5e3ebe5de7e76a95c744",
+   "width": 1920,
+   "height": 1080,
+   "by": "58-town.py",
+   "what": "R what fireworks light up, G where the sky is (the fireworks' mask)"
+  },
+  "flakes.jpg": {
+   "bytes": 367337,
+   "sha256": "9f11a22fcb730acd21ae5cf7880ad48b91b745ff75726cda818b0cb4685d3d20",
+   "width": 1536,
+   "height": 1024,
+   "by": "58-flakes.py",
+   "what": "six crystals in a 3 x 2 atlas: R the ice, G the ridges"
+  },
+  "lights.json": {
+   "bytes": 11806,
+   "sha256": "a5e3f05264dd0fb5473578fbfa3823ed8b93959458a7485d292d7dd4ab8c29ef",
+   "by": "58-town.py",
+   "what": "the bulbs the camera sees (x, y, z, string; 527) and the clock's place and radius, out of Blender"
+  }
+ }
+}

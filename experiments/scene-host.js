@@ -88,13 +88,15 @@ export function startHost({ window: win, document: doc, canvas = null, gl = null
   // bodies (docs/scenes/52-falling-leaves.md, PR 3): ?walkers=one|two|crowd|empty|wave (1 and 2: one and two) runs that
   // scene of fake walkers (bodies-fake.mjs) through the bodies adapter (host/bodies.js) into the inbox, for a test or a
   // clip. Off by default: without it nothing is made
+  // a scene's own options for the adapter (HOST.bodies: 58's presence eddy); none for 52 and 53
+  const bodiesOpts = adapter.bodies && adapter.bodies.eddy ? { eddy: adapter.bodies.eddy } : {};
   const walkers = gestures ? walkersOf(q('walkers'), win) : null;
   const bodies = walkers ? (() => {
-    const fake = fakeWalkers({ walks: walkers, seed: params.seed }), ad = createBodiesAdapter({ event: ev => gestures.event(ev) });
+    const fake = fakeWalkers({ walks: walkers, seed: params.seed }), ad = createBodiesAdapter({ event: ev => gestures.event(ev), ...bodiesOpts });
     return { adapter: ad, frame(t) { const m = fake.at(t); if (m) ad.message(m, t); ad.frame(t); } };
   })() : gestures && q('bodies') && portOf(q('bodies')) && win.EventSource ? (() => {
     // ?bodies=1 (or the bridge's port): real people, from the lidar's bridge on this machine (lidar/bridge.mjs)
-    const live = liveBodies({ port: portOf(q('bodies')), Source: win.EventSource }), ad = createBodiesAdapter({ event: ev => gestures.event(ev) });
+    const live = liveBodies({ port: portOf(q('bodies')), Source: win.EventSource }), ad = createBodiesAdapter({ event: ev => gestures.event(ev), ...bodiesOpts });
     return { adapter: ad, live, frame(t) { live.frame(ad, t); }, close: live.close };
   })() : null;
   // controls, stage 3: under the set's map the host holds the knobs' values and reads the faders (host/values.js); the

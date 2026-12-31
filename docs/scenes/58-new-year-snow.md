@@ -1,6 +1,6 @@
 # 58 New Year Snow (`58-new-year-snow`): the brief
 
-Owner, 31 Dec, on the user's word. **Status: a prototype he approved; not a hosted scene yet.** If 58 is taken, use the
+Owner, 31 Dec, on the user's word. **Status (31 Dec, evening): hosted, `scene.html?s=58-new-year-snow`, in the show set with `bodies=1` on the user's word ("just do it like with all other scenes and put it"); the prototype stays the reference.** The port: `experiments/58-new-year-snow.mjs` and `-math.mjs`, files in `experiments/assets/58/` (the prototype's bytes, `assets.json`), scripts in `tools/blender/58-*.py`; the wind's shaders and the gesture are 52's (imported); the presence eddy is the bodies adapter's `eddy` option (`host/bodies.js`), asked for by this scene's `HOST.bodies` only. Measured before the user stopped the proof work: beat-light one-bar gap 0.008 (`tools/beat-light.mjs`, limit 0.03); the flash rows were not run. If 58 is taken, use the
 next free number. Read `docs/scenes/52-falling-leaves.md` first: the wind, the input and the port's traps are there.
 
 ## The user's requests
