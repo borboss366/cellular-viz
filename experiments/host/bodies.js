@@ -30,7 +30,12 @@
 //     is started only by movement, and its end waits until the scene has had its start for SENSOR.MIN_AGE
 // The gesture's point: x = (body x + 1) / 2; y = `row` (default 0.6, the prototype's walkers at chest height: a body's
 // y is its distance from the wall, which the picture does not show); r = `r` (2, a person).
-//   createBodiesAdapter({ event, wide?, row?, r? }) -> { message(m, now), frame(now), releaseAll(), view }
+// The presence eddy (`eddy`, off unless a scene asks: 58 New Year Snow's HOST.bodies, the user's night of 31 Dec): while
+// a body is in the picture, a stroke of its own circles the body's place, R of the picture's width round, one turn in T
+// s, from AFTER s after it was first heard until it has not been heard for FRESH s; a still person keeps a slow swirl.
+// Its point moves every frame, so the scene's own guards never take it for a standing body, and its end waits for
+// MIN_AGE as every stroke's does. The body's own strokes are made as without it.
+//   createBodiesAdapter({ event, wide?, row?, r?, eddy? }) -> { message(m, now), frame(now), releaseAll(), view }
 //     event(ev): the inbox's (host/gestures.js event); now: the host's frame time in s; view: what it did
 export const BODIES_MAX = 32;
 export const SENSOR = { STILL: 0.7, JUMP: 14, LOST: 0.35, HOLD: 0.5, MIN_AGE: 0.45, LAG: 0.5 };   // m/s, s, m
@@ -53,16 +58,18 @@ export function bodiesOf(m) {
   return { id: m.id, t: m.t, bodies, cut: Math.max(0, m.bodies.length - BODIES_MAX), bad };
 }
 
-export function createBodiesAdapter({ event, wide = PICTURE_WIDE, row = ROW, r = BODY_R }) {
+export function createBodiesAdapter({ event, wide = PICTURE_WIDE, row = ROW, r = BODY_R, eddy = null }) {
   if (typeof event !== 'function') throw new Error('createBodiesAdapter: event(ev) is needed');
   if (!(fin(wide) && wide > 0)) throw new Error(`createBodiesAdapter: wide must be metres across the picture (got ${wide})`);
   if (!(fin(row) && row >= 0 && row <= 1)) throw new Error(`createBodiesAdapter: row must be 0..1 down the picture (got ${row})`);
   if (!(fin(r) && r > 0)) throw new Error(`createBodiesAdapter: r must be a size above 0 (got ${r})`);
+  if (eddy !== null && !(eddy && ['R', 'T', 'AFTER', 'FRESH'].every(k => fin(eddy[k]) && eddy[k] >= 0) && eddy.T > 0)) throw new Error('createBodiesAdapter: eddy must be { R, T, AFTER, FRESH }, numbers (T above 0), or null');
+  const here = new Map();     // eddy: `${producer}:${k}` -> { k, x, since, at (s, arrived), g }
   const tracks = new Map();   // `${producer}:${k}` -> { x, tm (s, measured), seen (s, arrived), g }
   let closing = [];           // strokes asked to end, waiting for MIN_AGE
-  let n = 0;
-  const view = { messages: 0, refused: 0, bad: 0, cut: 0, bodies: 0, active: 0, starts: 0, moves: 0, ends: 0, jumps: 0, lost: 0, still: 0, lag: 0 };
-  const send = (phase, g, now) => { if (phase !== 'end') g.last = now; if (event({ phase, id: g.id, x: g.x, y: row, r })) view[phase === 'start' ? 'starts' : phase === 'move' ? 'moves' : 'ends']++; };
+  let n = 0, en = 0;   // stroke numbers: the bodies', the eddies' (apart, so a body's ids are the same with or without eddies)
+  const view = { messages: 0, refused: 0, bad: 0, cut: 0, bodies: 0, active: 0, starts: 0, moves: 0, ends: 0, jumps: 0, lost: 0, still: 0, lag: 0, ...(eddy ? { eddies: 0 } : {}) };
+  const send = (phase, g, now) => { if (phase !== 'end') g.last = now; if (event({ phase, id: g.id, x: g.x, y: g.y === undefined ? row : g.y, r })) view[phase === 'start' ? 'starts' : phase === 'move' ? 'moves' : 'ends']++; };
   const close = tr => { if (tr.g) { closing.push(tr.g); tr.g = null; } };
 
   function message(m, now) {
@@ -72,6 +79,7 @@ export function createBodiesAdapter({ event, wide = PICTURE_WIDE, row = ROW, r =
     const tm = b.t / 1000;
     for (const body of b.bodies) {
       const key = `${b.id}:${body.k}`, x = (body.x + 1) / 2, tr = tracks.get(key);
+      if (eddy) { const o = here.get(key); if (o) Object.assign(o, { x, at: now }); else here.set(key, { k: body.k, x, since: now, at: now, g: null }); }
       if (!tr) { tracks.set(key, { x, tm, seen: now, g: null }); continue; }
       const dt = tm - tr.tm;
       if (!(dt > 0.004)) continue;   // the same reading again, or one out of order
@@ -101,6 +109,13 @@ export function createBodiesAdapter({ event, wide = PICTURE_WIDE, row = ROW, r =
       if (!g.started) { send('start', g, now); g.started = true; g.moved = false; g.t0 = now; }
       else if (g.moved) { send('move', g, now); g.moved = false; }
     }
+    if (eddy) for (const [key, o] of here) {
+      if (now - o.at > eddy.FRESH) { if (o.g) closing.push(o.g); here.delete(key); continue; }
+      if (now - o.since < eddy.AFTER) continue;
+      const a = (now - o.since) * 2 * Math.PI / eddy.T + (o.k % 7), x = o.x + eddy.R * Math.cos(a), y = row + eddy.R * 16 / 9 * Math.sin(a);
+      if (!o.g) { o.g = { id: `eddy:${key}.${en++}`, x, y, t0: now, last: null, started: true }; send('start', o.g, now); view.eddies++; }
+      else { o.g.x = x; o.g.y = y; send('move', o.g, now); }
+    }
     const wait = [];
     for (const g of closing) {
       if (!g.started) continue;   // asked to end before the scene saw it start: nothing was given, nothing to end
@@ -108,13 +123,14 @@ export function createBodiesAdapter({ event, wide = PICTURE_WIDE, row = ROW, r =
     }
     closing = wait;
     view.bodies = tracks.size;
-    view.active = [...tracks.values()].filter(tr => tr.g && tr.g.started).length + closing.length;
+    view.active = [...tracks.values()].filter(tr => tr.g && tr.g.started).length + [...here.values()].filter(o => o.g).length + closing.length;
   }
 
   function releaseAll() {
     for (const tr of tracks.values()) close(tr);
+    for (const o of here.values()) if (o.g) closing.push(o.g);
     for (const g of closing) if (g.started) send('end', g, null);
-    closing = []; tracks.clear();
+    closing = []; tracks.clear(); here.clear();
     view.bodies = 0; view.active = 0;
   }
   return { message, frame, releaseAll, view };

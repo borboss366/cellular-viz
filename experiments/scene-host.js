@@ -21,6 +21,7 @@ import { createValues } from './host/values.js';
 import { createGestures, createPad } from './host/gestures.js';
 import { createBodiesAdapter } from './host/bodies.js';
 import { fakeWalkers, WALKS } from './bodies-fake.mjs';
+import { liveBodies, portOf } from './host/bodies-live.js';
 
 export { validSceneName, ADAPTERS, adapterFor, checkAdapter };
 
@@ -87,10 +88,16 @@ export function startHost({ window: win, document: doc, canvas = null, gl = null
   // bodies (docs/scenes/52-falling-leaves.md, PR 3): ?walkers=one|two|crowd|empty|wave (1 and 2: one and two) runs that
   // scene of fake walkers (bodies-fake.mjs) through the bodies adapter (host/bodies.js) into the inbox, for a test or a
   // clip. Off by default: without it nothing is made
+  // a scene's own options for the adapter (HOST.bodies: 58's presence eddy); none for 52 and 53
+  const bodiesOpts = adapter.bodies && adapter.bodies.eddy ? { eddy: adapter.bodies.eddy } : {};
   const walkers = gestures ? walkersOf(q('walkers'), win) : null;
   const bodies = walkers ? (() => {
-    const fake = fakeWalkers({ walks: walkers, seed: params.seed }), ad = createBodiesAdapter({ event: ev => gestures.event(ev) });
+    const fake = fakeWalkers({ walks: walkers, seed: params.seed }), ad = createBodiesAdapter({ event: ev => gestures.event(ev), ...bodiesOpts });
     return { adapter: ad, frame(t) { const m = fake.at(t); if (m) ad.message(m, t); ad.frame(t); } };
+  })() : gestures && q('bodies') && portOf(q('bodies')) && win.EventSource ? (() => {
+    // ?bodies=1 (or the bridge's port): real people, from the lidar's bridge on this machine (lidar/bridge.mjs)
+    const live = liveBodies({ port: portOf(q('bodies')), Source: win.EventSource }), ad = createBodiesAdapter({ event: ev => gestures.event(ev), ...bodiesOpts });
+    return { adapter: ad, live, frame(t) { live.frame(ad, t); }, close: live.close };
   })() : null;
   // controls, stage 3: under the set's map the host holds the knobs' values and reads the faders (host/values.js); the
   // page's knob reads go to them (clock.knobs, knob, beatGain), and a turned knob tells the slot window (the display)
@@ -112,7 +119,7 @@ export function startHost({ window: win, document: doc, canvas = null, gl = null
   const loop = createLoop({ win, canvas, hud, mod, adapter, params, clock, audio, state, controls: t => { const c = controls.controls(t); pub.tick(t, c, clock); return c; }, gestures, bodies, errors, now });
   const qa = fillQa({ win, name, mod, adapter, params, clock, audio, AudioIn, state, ctl: controls, loop, errors, now });
   if (gestures) Object.defineProperty(qa, 'gestures', { get: () => ({ ...gestures.view }), configurable: true, enumerable: true });
-  if (bodies) Object.defineProperty(qa, 'bodies', { get: () => ({ walkers, ...bodies.adapter.view }), configurable: true, enumerable: true });
+  if (bodies) Object.defineProperty(qa, 'bodies', { get: () => ({ walkers, ...(bodies.live ? { live: { ...bodies.live.view } } : {}), ...bodies.adapter.view }), configurable: true, enumerable: true });
   let disposed = false;
 
   if (!gl) { if (hud) hud.textContent = 'WebGL2 needed'; errors.push('no WebGL2'); calm(win, 'no WebGL2'); }
@@ -136,7 +143,7 @@ export function startHost({ window: win, document: doc, canvas = null, gl = null
     buttons.releaseAll(); clock.onButton = null; clock.onStep = null; if (values) values.dispose();
     // every held stroke ends before the scene is freed (the brief: every start gets its end)
     if (pad) { pad.releaseAll(); pad.dispose(); }
-    if (bodies) bodies.adapter.releaseAll();   // its ends go to the inbox, which gives them below
+    if (bodies) { bodies.adapter.releaseAll(); if (bodies.close) bodies.close(); }   // its ends go to the inbox, which gives them below
     if (gestures) { if (state.ready) gestures.releaseAll(); if (win.__gestures && win.__gestures.name === gestures.name) win.__gestures = null; }
     loop.stop(); controls.dispose();
     if (state.ready) { state.ready = false; try { scene.dispose(); } catch (e) { errors.push(String(e && e.stack || e)); } }
