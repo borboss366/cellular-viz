@@ -442,11 +442,14 @@ that was already old.
   `box-<PR>` is still there (live or finished), `hc kill box-<PR>`
   and `hc rm box-<PR>` before starting the new one; when its result
   is read, `hc rm box-<PR>`.
-- **A rerun on the same head** (the label taken off and put back, or
-  a result read before another one it needs): start the waiter with
-  `--new`. It leaves out the box's results already on that commit
-  when it starts, by their comment ids, and waits for new ones. No
-  hand-made watcher for this either.
+- **A rerun on the same head** (`runner-test` taken off and put back,
+  for instance after a qa-ready PASS that test-pr had not yet seen):
+  start the waiter with `--new` after the label is back on. It leaves
+  out the box's results already on that commit when it starts, by
+  their comment ids, and waits for new ones. The box runs qa-ready
+  only once per commit, so a qa-ready that already has a result there
+  is not waited for again (the waiter says so). No hand-made watcher
+  for this either.
 
 ## Getting work in
 
