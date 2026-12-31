@@ -1015,7 +1015,7 @@ export function createScene() {
   // the existing satellites untouched. Fewer satellites, or the CPU fallback (its warm is a few ms of JS), change at
   // once. On the GPU path added satellites are seeded into sim.warm and warmed there, SAT_WARM_PER_FRAME SIM_FS passes
   // a frame against the live beads they will join, while the live cloud plays on with the satellites it had; when the
-  // SAT_WARM_STEPS are done they are copied in and drawn (#729: all 80 in one frame cost 31..59 ms of GPU at 1080p).
+  // SAT_WARM_STEPS are done they are copied in and drawn (#729; the numbers are at M.SAT_WARM_PER_FRAME).
   function updateSatellites(wantSats, P, snapAngle) {
     if (wantSats === st.satCount) { st.satWarm = null; return; }
     const keepSats = M.keptSatellites(st.satCount, wantSats);
@@ -1064,7 +1064,7 @@ export function createScene() {
       gl.texSubImage2D(gl.TEXTURE_2D, 0, slice.xOffset, 0, slice.beadCount, 1, gl.RGBA, gl.FLOAT, slice.data);
     }
     gl.bindTexture(gl.TEXTURE_2D, null);
-    st.satWarm = { target, xOffset: slice.xOffset, beadCount: slice.beadCount, steps: 0, frames: 0 };
+    st.satWarm = { target, xOffset: slice.xOffset, beadCount: slice.beadCount, steps: 0 };
   }
 
   // One frame's share of the warm. The beads the new ones will sit beside are copied in fresh from the live cloud
@@ -1086,7 +1086,6 @@ export function createScene() {
       sim.warm.swap();
     }
     job.steps += n;
-    job.frames++;
   }
 
   function spliceSatWarm(P, snapAngle) {

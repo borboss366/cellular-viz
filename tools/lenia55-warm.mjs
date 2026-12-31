@@ -5,7 +5,7 @@
 //       GPU time of every frame around each crossing (EXT_disjoint_timer_query_webgl2, one TIME_ELAPSED query per
 //       requestAnimationFrame callback, renderScale 0.75, t = f/60: the method of #723 review 3 and of
 //       qa/runner/test/particle-lenia55-values.test.mjs --gpu-timers). Prints, per crossing, the crossing frame, the
-//       largest frame over the 30 frames from the crossing on, and the frames until the new satellites are drawn
+//       largest frame over the 31 frames from the crossing on (the crossing frame and the 30 after it), and the frames until the new satellites are drawn
 //       (qa.view.N); and the steady p50/p95 of 240 frames with no crossing. Median over --runs.
 //   node tools/lenia55-warm.mjs pixels [--ref main] [--frames 600] [--size 960x540]
 //       The ref and the working tree drawn side by side on the stepped clock (t = f/60, 120 bpm, the same kicks,
@@ -59,14 +59,16 @@ const FRAME_ARGS = `
 `;
 
 async function withPage(width, height, body) {
+  // The server is closed whatever fails after it starts, launching Chrome included, so Node never hangs on it.
   const srv = await serveExperiments({ port: 0 });
-  const C = await launchChrome({ prefix: 'pl55-warm-', name: 'lenia55-warm.mjs' });
+  let C = null;
   try {
+    C = await launchChrome({ prefix: 'pl55-warm-', name: 'lenia55-warm.mjs' });
     const p = await C.openPage({ url: `${srv.base}/55-particle-lenia.mjs`, width, height });
     await p.evaluate(`window.__SRC = ${JSON.stringify(SOURCES)}; true`);
     return await body(p, srv.base);
   } finally {
-    await C.close();
+    if (C) await C.close();
     srv.close();
   }
 }

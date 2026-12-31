@@ -146,8 +146,11 @@ test('beatGain multiplies only into beat terms, caps cleanly, and fades to audio
 });
 
 function fakeGL({ floatExt = true } = {}) {
-  const C = { FRAMEBUFFER_COMPLETE: 36053, ACTIVE_UNIFORMS: 35718, LINK_STATUS: 35714, COMPILE_STATUS: 35713, SAMPLER_2D: 35678, FLOAT: 5126, INT: 5124, BOOL: 35670, FLOAT_VEC2: 35664, FLOAT_VEC3: 35665, FLOAT_VEC4: 35666 };
+  const C = { FRAMEBUFFER_COMPLETE: 36053, ACTIVE_UNIFORMS: 35718, LINK_STATUS: 35714, COMPILE_STATUS: 35713, SAMPLER_2D: 35678, FLOAT: 5126, INT: 5124, BOOL: 35670, FLOAT_VEC2: 35664, FLOAT_VEC3: 35665, FLOAT_VEC4: 35666, FRAMEBUFFER: 36160, READ_FRAMEBUFFER: 36008, DRAW_FRAMEBUFFER: 36009, COLOR_ATTACHMENT0: 36064, COLOR_ATTACHMENT1: 36065 };
   const dead = new Set(), live = new Set(), buf = { w: 192, h: 108 }, subUploads = [], counts = { draws: 0, instanced: [] };
+  // Where each write lands (#729 round 1): the bound texture of an upload, the colour texture of the framebuffer a
+  // pass draws into or a blit copies into, with its x range.
+  const bound = { tex: null, read: null, draw: null, vx: 0, vw: 0 }, attached = new Map(), writes = [];
   let failAtCount = 0, failShaderAt = 0, failLinkAt = 0, id = 0;
   const make = kind => () => { const o = { kind, id: ++id }; live.add(o); return o; };
   const kill = o => { if (o) { live.delete(o); dead.add(o); } };
@@ -163,12 +166,27 @@ function fakeGL({ floatExt = true } = {}) {
     deleteProgram: kill,
     deleteShader: kill,
     deleteVertexArray: kill,
-    bindTexture: (_, o) => checkLive(o),
-    bindFramebuffer: (_, o) => checkLive(o),
+    bindTexture: (_, o) => { checkLive(o); bound.tex = o; },
+    bindFramebuffer: (k, o) => {
+      checkLive(o);
+      if (k !== C.DRAW_FRAMEBUFFER) bound.read = o;
+      if (k !== C.READ_FRAMEBUFFER) bound.draw = o;
+    },
+    framebufferTexture2D: (_k, at, _tt, tex) => { if (at === C.COLOR_ATTACHMENT0) attached.set(bound.draw, tex); },
+    viewport: (x, _y, w) => { bound.vx = x; bound.vw = w; },
+    blitFramebuffer: (sx0, _a, sx1, _b, dx0, _c, dx1) => {
+      writes.push({ kind: 'blit', tex: attached.get(bound.draw), from: attached.get(bound.read), x0: dx0, x1: dx1 });
+    },
     bindVertexArray: o => checkLive(o),
     useProgram: o => checkLive(o),
-    texSubImage2D: (_t, _l, xoff, _yoff, w) => { subUploads.push({ xoff, w }); },
-    drawArrays: () => { counts.draws++; },
+    texSubImage2D: (_t, _l, xoff, _yoff, w) => {
+      subUploads.push({ xoff, w });
+      writes.push({ kind: 'upload', tex: bound.tex, x0: xoff, x1: xoff + w });
+    },
+    drawArrays: () => {
+      counts.draws++;
+      writes.push({ kind: 'draw', tex: attached.get(bound.draw), x0: bound.vx, x1: bound.vx + bound.vw });
+    },
     drawArraysInstanced: (_m, _f, _c, n) => { counts.instanced.push(n); },
     getExtension: name => (floatExt && name === 'EXT_color_buffer_float' ? {} : null),
     getShaderParameter: () => !(failShaderAt && --failShaderAt === 0),
@@ -186,6 +204,7 @@ function fakeGL({ floatExt = true } = {}) {
     buf,
     subUploads,
     counts,
+    writes,
     failAt: n => { failAtCount = n; },
     failShader: n => { failShaderAt = n; },
     failLink: n => { failLinkAt = n; },
@@ -691,6 +710,10 @@ test('#729: a rosettes crossing warms its new satellites over frames, at most SA
     t += 1 / 60;
     return { draws: f.counts.draws, inst: [...f.counts.instanced] };
   };
+  // The live cloud's two bead textures: the two that the first frame's seed uploads whole (MAX_N wide, from x 0).
+  step(0.5);
+  const livePts = new Set(f.writes.filter(w => w.kind === 'upload' && w.x0 === 0 && w.x1 === M.MAX_N).map(w => w.tex));
+  assert.equal(livePts.size, 2, 'init seeds the two live bead textures');
   for (let i = 0; i < 30; i++) step(0.5);
   // A steady frame's full-screen passes, sim ticks included (1 tick of P.steps substeps a frame at 60 Hz, 2 at most).
   const base = Math.max(...Array.from({ length: 12 }, () => step(0.5).draws));
@@ -703,13 +726,23 @@ test('#729: a rosettes crossing warms its new satellites over frames, at most SA
     assert.equal(sc.qa.view.N, nFrom, `${nFrom}: settled before the crossing`);
     let frames = 0, most = 0;
     for (;;) {
+      f.writes.length = 0;
       const r = step(to);
+      const satSlots = w => w.x1 > M.CENTER_N;
+      const intoLive = f.writes.filter(w => livePts.has(w.tex) && w.kind !== 'draw');
+      // Warm passes: the narrow sim draws over satellite slots only; they must never land in the live cloud.
+      const warmDraws = f.writes.filter(w => w.kind === 'draw' && w.x0 >= M.CENTER_N && w.x1 - w.x0 < M.MAX_N && (w.x1 - w.x0) % M.SAT_N === 0);
+      assert.ok(warmDraws.every(w => !livePts.has(w.tex)), `${nFrom}->${nTo}: frame ${frames + 1}: a warm pass drew into the live cloud`);
+      assert.equal(warmDraws.length, M.SAT_WARM_PER_FRAME, `${nFrom}->${nTo}: frame ${frames + 1} runs ${M.SAT_WARM_PER_FRAME} warm passes`);
       frames++;
       most = Math.max(most, r.draws);
       if (sc.qa.view.N === nTo) {
         assert.ok(r.inst.length > 0 && r.inst.every(n => n === nTo), `${nFrom}->${nTo}: drawn with the new beads from the splice frame`);
+        assert.ok(intoLive.length === 2 && intoLive.every(w => w.kind === 'blit' && !livePts.has(w.from) && satSlots(w)),
+          `${nFrom}->${nTo}: the splice copies the warmed satellites into both live textures, from the warm one`);
         break;
       }
+      assert.deepEqual(intoLive.filter(satSlots), [], `${nFrom}->${nTo}: frame ${frames}: nothing reaches the live cloud's satellite slots before the warm ends`);
       assert.ok(r.inst.length > 0 && r.inst.every(n => n === nFrom), `${nFrom}->${nTo}: frame ${frames} draws only the ${nFrom} warmed beads`);
       assert.ok(frames < 40, `${nFrom}->${nTo}: the new satellites never came`);
     }
@@ -741,6 +774,21 @@ test('#729: a rosettes crossing warms its new satellites over frames, at most SA
     assert.equal(sc.qa.view.N, 456);
     assert.ok(r.draws <= base, 'turned back mid-warm: the warm is dropped');
   }
+  // Turned down below where it was mid-warm (4 -> 5, then 2): the two kept satellites at once, the warm dropped.
+  for (let i = 0; i < 3; i++) step(0.75);
+  const down2 = step(0.25);
+  assert.equal(sc.qa.view.N, 328, '4 -> 5 mid-warm, then 2: two satellites at once');
+  assert.ok(down2.draws <= base + M.PIVOT_ITERS, 'and no warm pass');
+  for (let i = 0; i < 5; i++) assert.ok(step(0.25).draws <= base, 'the dropped warm runs no more passes');
+  // Disposed mid-warm: every GL object freed, the warm texture included, and a new init starts clean.
+  for (let i = 0; i < 30; i++) step(0.5);
+  for (let i = 0; i < 3; i++) step(0.75);
+  assert.equal(sc.qa.view.N, 456, 'a warm is under way');
+  sc.dispose();
+  assert.equal(f.live.size, 0, 'dispose mid-warm frees everything');
+  sc.init(f.gl, { width: 192, height: 108, seed: 1 });
+  step(0.75);
+  assert.equal(sc.qa.view.N, 520, 'after a new init the knob\'s count is seeded and warmed whole, no warm left over');
   sc.dispose();
   assert.equal(f.live.size, 0, 'dispose frees the warm targets too');
 });
