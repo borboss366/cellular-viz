@@ -387,7 +387,8 @@ export const HOST = {
   theme: { text: '#eef4ff', h3: '#ffc861', label: '#a9c4ff', border: '#24345f', button: '#121c38', on: '#24345f', onBorder: '#ffc861', link: '#ffe1a0' },
   drop: [16, 0], lanes: ['kick'], knobs: { amount: 2, town: 3, colour: 4 }, macroAliases: RANGES.map(r => r[0]),
   // renderScale 0.8: the prototype page's; dropDemo: 53's breakdown and drop every 16 bars without music
-  detail: [['renderScale', 0.25, 1, 0.8, 'real'], ['dropDemo', false]],
+  // bodies: the host's own ?bodies= (1, or the bridge's port; host/bodies-live.js portOf), listed so a set line may give it
+  detail: [['renderScale', 0.25, 1, 0.8, 'real'], ['dropDemo', false], ['bodies', '']],
   // people (?bodies=1, ?walkers=): the presence eddy round each one standing in the picture (host/bodies.js `eddy`)
   bodies: { eddy: M.EDDY },
   hud: (m, v) => ` · ${v && v.ready ? 'snow' : '…'}${m && m.hangOn ? ' · breakdown' : ''}${m && m.stormOn ? ' · midnight' : m && m.gust ? ' · midnight (button)' : ''} · ${clockText(m && m.clock)} · level ${(m && Number.isFinite(m.level) ? m.level : 0).toFixed(2)}`,
