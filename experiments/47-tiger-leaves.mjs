@@ -827,7 +827,8 @@ export const HOST = {
   title: '47 · Tiger in the Leaves', hudName: '47 tiger leaves', surface: 'jungle',
   theme: { text: '#e8f0e0', h3: '#e8862a', label: '#9cc7a4', border: '#14301f', button: '#08140d', on: '#2a1608', onBorder: '#e8862a', link: '#ffc23d' },
   drop: [32, 0], lanes: ['kick', 'hat'], knobs: { density: 2, wind: 3, rain: 4 }, macroAliases: MACROS.map(m => m.name),
-  detail: [['renderScale', 0.25, 1, 0.5, 'real']],
+  // jungle: listed so a set line may give it (the show set's ?jungle=glb, #745); read in setup() below
+  detail: [['renderScale', 0.25, 1, 0.5, 'real'], ['jungle', '', ['', 'glb']]],
   // ?qaPhase=jungle|verse|drop|look|stride (+ ?qaX=, ?qaK=0..7): held states for experiments/47-tiger-leaves-check.mjs;
   // ?qaTigerNow=1: a crossing starts at load (the box cannot press the button); ?qaClosed=1: the leaves never part,
   // ?qaLeaves=0: no leaves drawn (the click check's tiger alone, experiments/47-tiger-leaves-check.mjs);
