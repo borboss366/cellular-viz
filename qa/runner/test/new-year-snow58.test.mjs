@@ -132,14 +132,23 @@ test('the wind is 52\'s, not a copy; the flight and the picture are the prototyp
   const proto = fs.readFileSync(path.join(REPO, 'prototype/58-new-year-snow/new-year-snow.js'), 'utf8');
   const body = s => s.slice(s.indexOf('void main()'));
   const grab = name => { const i = proto.indexOf(`const ${name} = `), j = proto.indexOf('`;', i); return proto.slice(i, j); };
-  // the user's changes on the wall, 31 Dec (#742 the kick's wiggle, #743 and #744 the windows with the music and the kick):
-  // each must be there once; taken out, the rest is still the prototype's, character for character
-  const LIVE = { fly: ["  // the kick (the user, 31 Dec): no ring of air any more, the snow wiggles in place, each flake its own way\n", "  air += vec3(sin(uT * 14. + h.x * 6.283), .55 * cos(uT * 11. + h.y * 6.283), .4 * sin(uT * 9. + h.z * 6.283)) * uWig * 2.2;\n"],
-    back: ["  // the windows breathe with the music (the user, 31 Dec): each patch of window light at its own slow pace, by the\n  // music's level, so the town glows warmer when the music is full and calms in silence; never all at once\n  { vec2 wc = floor(q * vec2(64., 36.)); float hh = h1(wc + 41.); c += w * uWL * uMus * .32 * (.35 + .65 * (.5 + .5 * sin(uT * (1.3 + 2.2 * hh) + hh * 40.)));\n    // each kick: about one patch of windows in four, a new choice each kick, glows up and fades in a third of a second\n    c += w * uWL * uGlow * .55 * step(.74, h1(wc + 13. + uKn * 7.13)); }\n", "uChime, uAsp, uMus, uGlow, uKn"] };
-  const undo = (k, s) => (LIVE[k] || []).reduce((x, a) => { assert.equal(x.split(a).length, 2, `${k}: the 31 Dec change, once: ${a.slice(0, 60)}`); return x.replace(a, a.startsWith('uChime') ? 'uChime, uAsp' : ''); }, s);
+  // the user's changes on the wall, 31 Dec (#742 the kick's wiggle, #743 and #744 the windows and the bulbs with the
+  // music and the kick), as [what is in the scene, what the prototype has]: each must be there once; put back, the rest
+  // is still the prototype's, character for character (bulbV: also the sin hash swapped for an integer one, the skill)
+  const LIVE = {
+    fly: [["uniform vec3 uFace; uniform float uWig;", "uniform vec3 uFace;"],
+      ["  // the kick (the user, 31 Dec): no ring of air any more, the snow wiggles in place, each flake its own way\n  air += vec3(sin(uT * 14. + h.x * 6.283), .55 * cos(uT * 11. + h.y * 6.283), .4 * sin(uT * 9. + h.z * 6.283)) * uWig * 2.2;\n", ""]],
+    back: [["  // the windows breathe with the music (the user, 31 Dec): each patch of window light at its own slow pace, by the\n  // music's level, so the town glows warmer when the music is full and calms in silence; never all at once\n  { vec2 wc = floor(q * vec2(64., 36.)); float hh = h1(wc + 41.); c += w * uWL * uMus * .32 * (.35 + .65 * (.5 + .5 * sin(uT * (1.3 + 2.2 * hh) + hh * 40.)));\n    // each kick: about one patch of windows in four, a new choice each kick, glows up and fades in a third of a second\n    c += w * uWL * uGlow * .55 * step(.74, h1(wc + 13. + uKn * 7.13)); }\n", ""],
+      ["uChime, uAsp, uMus, uGlow, uKn", "uChime, uAsp"]],
+    bulbV: [["uLit, uMus, uGlow, uKn, uPulse[4]", "uLit, uPulse[4]"],
+      ["float h0(uint x) { x ^= x >> 16; x *= 2246822519u; x ^= x >> 13; x *= 3266489917u; x ^= x >> 16; return float(x) / 4294967295.; }\n", ""],
+      ["float n = h0(uint(gl_InstanceID) + 17u);", "float n = fract(sin(i * 12.9898) * 43758.5453);"],
+      ["  b += .30 * uMus * (.5 + .5 * sin(uT * (2. + 3. * fract(n * 7.3)) + n * 91.)) * uLit;   // the bulbs twinkle with the music, each its own way\n  b += .9 * uGlow * step(.6, fract(n * 13.7 + uKn * .618)) * uLit;   // each kick: a new two bulbs in five flare and fade\n", ""]],
+  };
+  const undo = (k, s) => (LIVE[k] || []).reduce((x, [now, was]) => { assert.equal(x.split(now).length, 2, `${k}: the 31 Dec change, once: ${now.slice(0, 60)}`); return x.replace(now, was); }, s);
   assert.equal(body(undo('fly', mod.SHADERS.fly)), body(grab('FLY')).replace(/\$\{TW\}/g, '128').replace(/\$\{NEAR\}/g, '70').replace(/\$\{KICKS\}/g, '4'), 'the flight\'s main, unchanged');
   const after = x => x.slice(x.indexOf('sampler2D;\n') + 11);
-  for (const [k, p] of [['flakeF', 'FLAKE_F'], ['back', 'BACK'], ['fireF', 'FIRE_F'], ['blur', 'BLUR'], ['bulbF', 'BULB_F']]) assert.equal(after(undo(k, mod.SHADERS[k])), grab(p).slice(grab(p).indexOf('`') + 1), `${k} unchanged`);
+  for (const [k, p] of [['flakeF', 'FLAKE_F'], ['back', 'BACK'], ['fireF', 'FIRE_F'], ['blur', 'BLUR'], ['bulbV', 'BULB_V'], ['bulbF', 'BULB_F']]) assert.equal(after(undo(k, mod.SHADERS[k])), grab(p).slice(grab(p).indexOf('`') + 1), `${k} unchanged`);
   assert.match(mod.SHADERS.final, /uOpacity/); assert.match(mod.SHADERS.final, /h21\(gl_FragCoord\.xy\)/);
 });
 
