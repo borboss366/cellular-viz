@@ -1,0 +1,169 @@
+diff --git a/src/depth/mod.rs b/src/depth/mod.rs
+index 19e1ffa..ee57173 100644
+--- a/src/depth/mod.rs
++++ b/src/depth/mod.rs
+@@ -19,7 +19,7 @@ pub mod stages;
+ pub mod wire;
+ 
+ pub use mode::{ModeInfo, WireFormat};
+-pub use pipeline::{DepthEngine, DepthOptions};
++pub use pipeline::{BoltFrame, DepthEngine, DepthOptions};
+ 
+ #[derive(Debug, thiserror::Error, PartialEq, Eq)]
+ pub enum DepthError {
+diff --git a/src/depth/pipeline.rs b/src/depth/pipeline.rs
+index 1616e25..e84046b 100644
+--- a/src/depth/pipeline.rs
++++ b/src/depth/pipeline.rs
+@@ -54,6 +54,20 @@ struct FrequencyCal {
+     p0: Vec<f32>,
+ }
+ 
++/// A Femto Bolt frame: nine sensor planes with no plane headers and no footer.
++/// The caller reads the temperatures from the frame's MIPI header.
++pub struct BoltFrame<'a> {
++    pub data: &'a [u8],
++    pub packing: wire::BoltPacking,
++    pub sensor_temp_c: f32,
++    pub laser_temp_c: f32,
++}
++
++enum Source<'a> {
++    Wire(&'a [u8]),
++    Bolt(&'a BoltFrame<'a>),
++}
++
+ /// Per-mode depth engine: create once per stream (it precomputes calibration
+ /// tables and the lens cos-map), then call [`process`](Self::process) per capture.
+ pub struct DepthEngine {
+@@ -153,8 +167,11 @@ impl DepthEngine {
+         (self.info.width * self.info.height) as usize
+     }
+ 
+-    fn load_tap(&mut self, raw: &[u8], f: u32, t: usize) -> Result<()> {
+-        let p = wire::decode_plane(&self.info, raw, f, t as u32)?;
++    fn load_tap(&mut self, src: &Source, f: u32, t: usize) -> Result<()> {
++        let p = match src {
++            Source::Wire(raw) => wire::decode_plane(&self.info, raw, f, t as u32)?,
++            Source::Bolt(b) => wire::decode_bolt_plane(&self.info, b.data, b.packing, f, t as u32)?,
++        };
+         for (inv, &s) in self.invalid.iter_mut().zip(&p.saturated) {
+             *inv |= s * INVALID_SATURATED;
+         }
+@@ -167,6 +184,34 @@ impl DepthEngine {
+     ///
+     /// For passive IR, `depth_mm` must be `None`.
+     pub fn process(&mut self, raw: &[u8], depth_mm: Option<&mut [u16]>, ir: Option<&mut [u16]>) -> Result<Footer> {
++        let footer = wire::footer(&self.info, raw);
++        self.process_source(Source::Wire(raw), footer, depth_mm, ir)
++    }
++
++    /// As [`process`](Self::process), for a Femto Bolt frame.
++    pub fn process_bolt(
++        &mut self,
++        frame: &BoltFrame,
++        depth_mm: Option<&mut [u16]>,
++        ir: Option<&mut [u16]>,
++    ) -> Result<Footer> {
++        let footer = Footer {
++            center_of_exposure_ticks: 0,
++            sensor_temp_c: frame.sensor_temp_c,
++            laser_temp0_c: frame.laser_temp_c,
++            laser_temp1_c: 0.0,
++            usb_sof_tick: 0,
++        };
++        self.process_source(Source::Bolt(frame), Ok(footer), depth_mm, ir)
++    }
++
++    fn process_source(
++        &mut self,
++        src: Source,
++        footer: Result<Footer>,
++        depth_mm: Option<&mut [u16]>,
++        ir: Option<&mut [u16]>,
++    ) -> Result<Footer> {
+         let n = self.pixel_count();
+         if depth_mm.as_ref().is_some_and(|d| d.len() < n) || ir.as_ref().is_some_and(|d| d.len() < n) {
+             return Err(DepthError::Arg("output buffer smaller than frame"));
+@@ -174,14 +219,13 @@ impl DepthEngine {
+         if depth_mm.is_none() && ir.is_none() {
+             return Err(DepthError::Arg("no output requested"));
+         }
+-        let footer = wire::footer(&self.info, raw);
+         self.invalid.fill(0);
+ 
+         if self.info.calibration_mode.is_none() {
+             if depth_mm.is_some() {
+                 return Err(DepthError::Arg("passive IR has no depth"));
+             }
+-            self.load_tap(raw, 0, 0)?;
++            self.load_tap(&src, 0, 0)?;
+             let out = ir.expect("checked above");
+             for ((o, &inv), &s) in out[..n].iter_mut().zip(&self.invalid).zip(&self.taps[0]) {
+                 *o = if inv != 0 { PASSIVE_IR_MAX } else { to_u16(s as f64, PASSIVE_IR_MAX as f64) };
+@@ -203,7 +247,7 @@ impl DepthEngine {
+         let dims = (self.info.width, self.info.height);
+         for f in 0..3usize {
+             for t in 0..3 {
+-                self.load_tap(raw, f as u32, t)?;
++                self.load_tap(&src, f as u32, t)?;
+             }
+             let cal = &self.freq[f];
+             let gain = cal.captures.each_ref().map(|c| stages::temp_poly(&c.amplitude_coeff, &temps));
+diff --git a/src/depth/wire.rs b/src/depth/wire.rs
+index dbf8cb2..c215239 100644
+--- a/src/depth/wire.rs
++++ b/src/depth/wire.rs
+@@ -199,6 +199,52 @@ pub fn decode_plane(info: &ModeInfo, raw: &[u8], freq: u32, tap: u32) -> Result<
+     Ok(p)
+ }
+ 
++/// How a Femto Bolt stores one sample. Its frames arrive with the MIPI packing
++/// already undone, in 16-bit words. Which bits hold the 12-bit code is NOT yet
++/// confirmed on a camera, so the caller chooses.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum BoltPacking {
++    /// 12-bit compact-float code, shifted left by this many bits.
++    Code(u32),
++    /// Plain signed 16-bit counts.
++    Linear,
++    /// 8-bit DPCM (WFOV unbinned only), as on the Azure Kinect.
++    Dpcm8,
++}
++
++/// Decode plane (`freq`, `tap`) of a Femto Bolt frame: nine planes back to back.
++pub fn decode_bolt_plane(info: &ModeInfo, data: &[u8], packing: BoltPacking, freq: u32, tap: u32) -> Result<Plane> {
++    let n = info.sensor_pixels();
++    let bytes = if packing == BoltPacking::Dpcm8 { n } else { 2 * n };
++    let index = (freq * 3 + tap) as usize;
++    let need = bytes * (index + 1);
++    if data.len() < need {
++        return Err(DepthError::FrameTooShort { need, got: data.len() });
++    }
++    let body = &data[index * bytes..need];
++    let mut p = match packing {
++        BoltPacking::Dpcm8 => decode_e8_dpcm(body, info.sensor_width)?,
++        BoltPacking::Linear => Plane {
++            samples: body.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as i32).collect(),
++            saturated: vec![0; n],
++        },
++        BoltPacking::Code(shift) => {
++            let (samples, saturated) = body
++                .chunks_exact(2)
++                .map(|b| {
++                    let (v, s) = decode_11bit((u16::from_le_bytes([b[0], b[1]]) as u32 >> shift) & 0xfff);
++                    (v, s as u8)
++                })
++                .unzip();
++            Plane { samples, saturated }
++        }
++    };
++    if info.host_bin == 2 {
++        p = bin_2x2(&p, info.sensor_width, info.sensor_height)?;
++    }
++    Ok(p)
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;

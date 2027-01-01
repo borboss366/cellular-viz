@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.10)
+project(bolt_capture CXX)
+add_executable(bolt_capture bolt_capture.cpp)
+set_property(TARGET bolt_capture PROPERTY CXX_STANDARD 11)
+target_link_libraries(bolt_capture ob::${OB_SDK_LIB_NAME})

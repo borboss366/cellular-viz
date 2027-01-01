@@ -1,0 +1,15 @@
+[package]
+name = "bolt-depthengine"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[lib]
+name = "depthengine"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+k4a = { path = "../kinect_dk", default-features = false }
+
+[profile.release]
+opt-level = 3

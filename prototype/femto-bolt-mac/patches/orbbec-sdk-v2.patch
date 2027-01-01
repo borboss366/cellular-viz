@@ -1,0 +1,45 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 33aab3e..8974443 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -146,3 +146,8 @@ add_subdirectory(scripts)
+ 
+ ob_print_summary()
+ 
++
++# Femto Bolt first test
++if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/bolt_capture/CMakeLists.txt")
++    add_subdirectory(bolt_capture)
++endif()
+diff --git a/src/platform/usb/enumerator/UsbEnumeratorLibusb.cpp b/src/platform/usb/enumerator/UsbEnumeratorLibusb.cpp
+index 4fdd923..1be7668 100644
+--- a/src/platform/usb/enumerator/UsbEnumeratorLibusb.cpp
++++ b/src/platform/usb/enumerator/UsbEnumeratorLibusb.cpp
+@@ -377,11 +377,7 @@ const std::vector<UsbInterfaceInfo> &UsbEnumeratorLibusb::queryUsbInterfaces() {
+         }
+ 
+ #if defined(OS_MACOS)
+-        // filter out Femto Bolt device
+-        if((desc.idProduct == 0x066B) && (desc.idVendor = ORBBEC_DEVICE_VID)) {
+-            LOG_WARN("Femto Bolt is unavailable on macOS duo to Depth Engine");
+-            continue;
+-        }
++        // Femto Bolt is let through: extensions/depthengine holds a stand-in depth engine.
+ #else
+         // todo: remove interface info from devInterfaceList_ when device is removed
+         auto path  = getDevicePath(device);
+diff --git a/src/platform/usb/pal/mac/MacUsbPal.cpp b/src/platform/usb/pal/mac/MacUsbPal.cpp
+index 513cfd3..b5e4dea 100644
+--- a/src/platform/usb/pal/mac/MacUsbPal.cpp
++++ b/src/platform/usb/pal/mac/MacUsbPal.cpp
+@@ -93,10 +93,6 @@ bool checkDevice(libusb_device *device) {
+         return false;
+     }
+ 
+-    if(desc.idProduct == 0x066B && desc.idVendor == ORBBEC_DEVICE_VID) {
+-        LOG_WARN("Femto Bolt is unavailable on macOS duo to Depth Engine");
+-        return false;
+-    }
+     if(!isSupportedDevice(desc.idVendor, desc.idProduct)) {
+         return false;
+     }
