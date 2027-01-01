@@ -23,8 +23,9 @@ import { STEPPER } from '../qa/runner/test/flow-lab-proof-lib.mjs';
 const USAGE = 'usage: node tools/beat-light-clips.mjs <NN-name>[?query] --out <file.mp4> [--from-bar 4] [--bars 8] [--chrome path]';
 const W = 960, H = 540, FPB = 30;
 
-/** the arguments (throws on a bad line), and the page's query: the row's fixed values (clock, audio, capture, seed,
- *  bpm), then the scene's own, which win where they name the same key */
+/** the arguments (throws on a bad line), and the page's query: the scene's own values, then the row's fixed ones on
+ *  top (clock, audio, capture, seed, bpm: the stepped clock's 30 frames a beat needs 120 bpm), and never ?muted=1 (the
+ *  scene would see no drums), as qa/beat-light.mjs builds its page (review 2 of #747) */
 export function parseArgs(argv) {
   const a = { scene: null, out: null, fromBar: 4, bars: 8, chrome: DEFAULT_CHROME };
   for (let i = 0; i < argv.length; i++) {
@@ -39,8 +40,10 @@ export function parseArgs(argv) {
   if (!a.out) throw new Error('--out is needed');
   if (!(Number.isInteger(a.fromBar) && a.fromBar >= 0) || !(Number.isInteger(a.bars) && a.bars > 0)) throw new Error('--from-bar and --bars are whole bars');
   const [name, extra = ''] = a.scene.split('?');
-  const q = new URLSearchParams({ s: name, clock: 'metronome', audio: 'clock', capture: '1', seed: '1', bpm: '120' });
-  for (const [k, val] of new URLSearchParams(extra)) q.set(k, val);
+  const q = new URLSearchParams(extra);
+  for (const k of ['muted', 'w', 'h', 'dpr']) q.delete(k);   // the capture layout sizes the stage itself, as the row's page
+  // the limiter stays as the stage has it (the row turns it off to measure; a clip is for the look on the wall)
+  for (const [k, val] of Object.entries({ s: name, clock: 'metronome', audio: 'clock', capture: '1', seed: '1', bpm: '120' })) q.set(k, val);
   a.query = q.toString();
   return a;
 }

@@ -252,10 +252,10 @@ test('26 the kick\'s flare (#598): a spot round the newest kick, never the frame
     sc.init(gl, { width: 960, height: 540, seed: 1, lattice: 1024 });
     const m = run(sc, 900, { ctl: { beatGain: g } });
     const flares = l => l.filter(e => e[1] === 'uFlare').map(e => e.slice(2)), u4 = flares(log), ug = uniform(log, 'uFlareGain');
-    assert.ok(u4.length > 0 && ug.length > 0, 'the flare\'s uniforms are set every frame');
+    assert.ok(u4.length >= 900 && ug.length >= 900, 'the flare\'s uniforms are set every frame');
     if (g === 0) { assert.ok(u4.every(v => v[3] === 0) && ug.every(v => v === 0), 'gain 0: no flare'); assert.equal(m.beat.look.flare[3], 0); }
     else { assert.ok(u4.some(v => v[3] > 0) && u4.every(v => v[2] <= FLARE.MAX_W), 'gain 1: a flare, a spot'); assert.ok(ug.some(v => v > 0)); }
-    if (g === 1) { sc.reset(); run(sc, 1, { f0: 901, ctl: { beatGain: 1 }, kicks: () => 0, extra: () => ({ kick: 1 }) }); assert.equal(flares(log).at(-1)[3], 0, 'a reset forgets the last kick\'s site'); }
+    if (g === 1) { sc.reset(); run(sc, 1, { f0: 901, ctl: { beatGain: 1 }, kicks: () => 0, extra: () => ({ kick: 1 }) }); assert.equal(flares(log).at(-1)[3], 0, 'a reset forgets the last kick\'s site'); assert.equal(uniform(log, 'uFlareGain').at(-1), 0, 'and its gain lift'); }
     sc.dispose();
   }
 });
