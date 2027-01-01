@@ -39,7 +39,10 @@ fn plugin() -> Plugin {
     unsafe { p.assume_init() }
 }
 
+/// Through kinect_dk's own engine, for an exact comparison; tests/fast.rs covers the fast one.
 fn run(mode: i32, blob: &mut [u8], data: &mut [u8]) -> Vec<u16> {
+    // every test here sets the same value
+    unsafe { std::env::set_var("BOLT_THREADS", "0") };
     let p = plugin();
     let mut ctx = std::ptr::null_mut();
     let null = std::ptr::null_mut();

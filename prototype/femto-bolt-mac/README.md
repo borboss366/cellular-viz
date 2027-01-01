@@ -9,6 +9,10 @@ replaces that one library. Not for main, not part of the show.
 - `prebuilt/`: the library from `plugin/`, built in the cloud for Apple Silicon, for a Mac without Rust.
 - `setup-mac.sh`: fetches both at fixed commits and builds in `~/femto-bolt/depth`. `run.sh` there needs sudo, since macOS holds the camera otherwise.
 
-Tested: the same made-up capture packed both ways gives the same depth and infrared (`cargo test --release` in `plugin/`).
-**Not known until a real frame is read:** which bits of a 16-bit word hold the sample (`BOLT_PACKING`), and whether the
-calibration has the Azure Kinect's format. Raw frames and the calibration stay on the Mac, never in the repo.
+It works (2 Jan 2027, M3 Pro, camera firmware 1.1.3, USB 3): depth and infrared at 640x576. The Bolt's words hold
+the Azure Kinect's 12-bit code in their low bits, and its calibration has the same format.
+
+`plugin/src/fast.rs` does the same maths as kinect_dk in 32-bit floats and few threads (`BOLT_THREADS`, default 4;
+0 uses kinect_dk's own engine). On made-up frames the two agree within 1 mm (`cargo test --release` in `plugin/`).
+
+Raw frames, pictures and the calibration stay on the Mac, never in the repo.

@@ -4,9 +4,12 @@
 //! Environment:
 //!   BOLT_DUMP_DIR     save the calibration, raw frames and their facts here
 //!   BOLT_DUMP_FRAMES  how many raw frames to save (default 6)
+//!   BOLT_THREADS      threads for the fast engine (default 4); 0 uses kinect_dk's own engine
 //!   BOLT_PACKING      code0..code4, linear: which bits of a 16-bit word hold the sample (default code0)
 //!
 //! When the calibration can't be read, the infrared picture is still made, without calibration.
+
+pub mod fast;
 
 use k4a::depth::wire::{self, BoltPacking};
 use k4a::depth::{BoltFrame, DepthEngine, DepthOptions, ModeInfo};
@@ -57,6 +60,7 @@ pub struct Context {
     mode: i32,
     packing: BoltPacking,
     engine: Option<DepthEngine>,
+    fast: Option<fast::FastEngine>,
     dump: Option<Dump>,
     failures: u32,
 }
@@ -151,7 +155,12 @@ unsafe extern "C" fn create(
                 None
             }
         };
-        Some(Context { info: ModeInfo::of(depth), mode, packing, engine, dump, failures: 0 })
+        let threads = std::env::var("BOLT_THREADS").ok().and_then(|s| s.parse().ok()).unwrap_or(4usize);
+        let fast = (engine.is_some() && threads > 0 && packing == BoltPacking::Code(0))
+            .then(|| fast::FastEngine::new(blob, depth, threads).ok())
+            .flatten();
+        note(&dump, &if fast.is_some() { format!("fast engine, {threads} threads") } else { "kinect_dk's engine".into() });
+        Some(Context { info: ModeInfo::of(depth), mode, packing, engine, fast, dump, failures: 0 })
     });
     match made {
         Ok(Some(c)) => {
@@ -192,12 +201,16 @@ impl Context {
             })
         } else {
             let (depth, ir) = out.split_at_mut(n);
-            match &mut self.engine {
-                Some(e) => {
+            match (&mut self.fast, &mut self.engine) {
+                (Some(e), _) => {
+                    let words: Vec<u16> = data.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
+                    e.process(&words, temps.0, temps.1, depth, ir)
+                }
+                (None, Some(e)) => {
                     let frame = BoltFrame { data, packing: self.packing, sensor_temp_c: temps.0, laser_temp_c: temps.1 };
                     e.process_bolt(&frame, Some(depth), Some(ir)).map(|_| ())
                 }
-                None => plain_infrared(&self.info, data, self.packing, ir),
+                (None, None) => plain_infrared(&self.info, data, self.packing, ir),
             }
         };
         if let Err(e) = result {

@@ -7,6 +7,7 @@ name = "bolt-depthengine"
 version = "0.1.0"
 dependencies = [
  "k4a",
+ "rayon",
 ]
 
 [[package]]
