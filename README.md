@@ -1,7 +1,8 @@
 # Clips for the beat-light rework of 26 Lattice Gas and 45 Zeta Canyon (#598, branch mac/beat-light-26-45)
 
 Made with `node tools/beat-light-clips.mjs` (on the branch; the same file copied into a copy of main 63454eb8 for the
-"before"): scene.html on the metronome clock, stepped (1/60 s a frame, 120 bpm, a kick on every beat, the snare on 2
+"before"; 26's "after" clips remade on c029187e, after review 1's flare fix; 45's "after" on 3c9c416b, its scene
+unchanged since): scene.html on the metronome clock, stepped (1/60 s a frame, 120 bpm, a kick on every beat, the snare on 2
 and 4), seed 1, capture=1, 960x540, every second frame (30 fps). The clock the beat-light row
 (`tools/beat-light.mjs`) measures on. Both checkouts give the same frames but for what the branch changes.
 
@@ -19,5 +20,7 @@ GIFs, one beside each mp4, 10 s each, 64 colours:
 - `26-side-by-side.gif` (seconds 8 to 18), `45-side-by-side.gif` (seconds 2 to 12): 720 px (two pictures), 8 fps.
 
 `ffmpeg -ss <s> -t 10 -i <clip>.mp4 -vf "fps=<10|8>,scale=<360|720>:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle" -loop 0 <clip>.gif`
+
+The limiter as the stage has it (the row measures with it off).
 
 No track, artist or people's names; nothing private: the metronome only.
