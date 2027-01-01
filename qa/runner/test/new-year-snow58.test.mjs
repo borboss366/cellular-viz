@@ -130,7 +130,7 @@ test('the wind is 52\'s, not a copy; the flight and the picture are the prototyp
   const src = fs.readFileSync(path.join(REPO, 'experiments/58-new-year-snow.mjs'), 'utf8');
   for (const k of ['W_ADVECT', 'W_PRES', 'W_CURL', 'function makeStrokes']) assert.ok(!src.includes(k), `no copy of 52's ${k}`);
   const proto = fs.readFileSync(path.join(REPO, 'prototype/58-new-year-snow/new-year-snow.js'), 'utf8');
-  const body = s => s.slice(s.indexOf('void main()'));
+  const body = s => s.slice(s.indexOf('layout(location=0)'));   // the flight from its first line after the shared head: uniforms, helpers and main
   const grab = name => { const i = proto.indexOf(`const ${name} = `), j = proto.indexOf('`;', i); return proto.slice(i, j); };
   // the user's changes on the wall, 31 Dec (#742 the kick's wiggle, #743 and #744 the windows and the bulbs with the
   // music and the kick), as [what is in the scene, what the prototype has]: each must be there once; put back, the rest
@@ -146,7 +146,7 @@ test('the wind is 52\'s, not a copy; the flight and the picture are the prototyp
       ["  b += .30 * uMus * (.5 + .5 * sin(uT * (2. + 3. * fract(n * 7.3)) + n * 91.)) * uLit;   // the bulbs twinkle with the music, each its own way\n  b += .9 * uGlow * step(.6, fract(n * 13.7 + uKn * .618)) * uLit;   // each kick: a new two bulbs in five flare and fade\n", ""]],
   };
   const undo = (k, s) => (LIVE[k] || []).reduce((x, [now, was]) => { assert.equal(x.split(now).length, 2, `${k}: the 31 Dec change, once: ${now.slice(0, 60)}`); return x.replace(now, was); }, s);
-  assert.equal(body(undo('fly', mod.SHADERS.fly)), body(grab('FLY')).replace(/\$\{TW\}/g, '128').replace(/\$\{NEAR\}/g, '70').replace(/\$\{KICKS\}/g, '4'), 'the flight\'s main, unchanged');
+  assert.equal(body(undo('fly', mod.SHADERS.fly)), body(grab('FLY')).replace(/\$\{TW\}/g, '128').replace(/\$\{NEAR\}/g, '70').replace(/\$\{KICKS\}/g, '4'), 'the flight, unchanged');
   const after = x => x.slice(x.indexOf('sampler2D;\n') + 11);
   for (const [k, p] of [['flakeF', 'FLAKE_F'], ['back', 'BACK'], ['fireF', 'FIRE_F'], ['blur', 'BLUR'], ['bulbV', 'BULB_V'], ['bulbF', 'BULB_F']]) assert.equal(after(undo(k, mod.SHADERS[k])), grab(p).slice(grab(p).indexOf('`') + 1), `${k} unchanged`);
   assert.match(mod.SHADERS.final, /uOpacity/); assert.match(mod.SHADERS.final, /h21\(gl_FragCoord\.xy\)/);

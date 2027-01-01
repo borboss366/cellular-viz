@@ -32,8 +32,9 @@ test('58 on a GPU: the snow falls and moves at the experiment\'s worst knob ends
     srv = await serveExperiments({ port: 0 }); C = await launchChrome({ prefix: 'snow58-gpu-', name: 'new-year-snow58-gpu.test.mjs', limitMs: CHROME_LIMIT_MS });
     for (const [name, variant, q] of [['defaults', 'g1', ''], ['amount 0', 'amount0', '&amount=0'], ['fall 1', 'fall1', '&fall=1'], ['drop', 'drop', '&dropDemo=1']]) {
       const r = await run(C, srv.base, q), fly = minOf('value.flying', variant), speed = minOf('value.speed', variant);
+      assert.deepEqual(r.errors, [], name); assert.equal(r.ready, true, `${name}: ready`); assert.ok(r.motion, `${name}: the motion check answered`);
       t.diagnostic(`motion after ${SECS} s, ${name}: ${r.motion.flying} flying, mean speed ${r.motion.speed.toFixed(3)} m/s, nan ${r.motion.nan}, shells ${r.fired}, struck ${r.struck} (${r.frames} frames)`);
-      assert.deepEqual(r.errors, []); assert.equal(r.ready, true); assert.equal(r.motion.nan, false, name);
+      assert.equal(r.motion.nan, false, name);
       assert.ok(r.motion.flying > fly, `${name}: over the gate's ${fly} flying`); assert.ok(r.motion.speed > speed, `${name}: over the gate's ${speed} m/s`);
       if (variant === 'drop') { assert.equal(r.struck, true, 'the drop strikes twelve'); assert.ok(r.fired >= minOf('value.fired', 'drop'), 'and fires its shells'); }
       if (variant === 'g1') assert.equal(r.fired, 0, 'no drop on the metronome: no fireworks');
