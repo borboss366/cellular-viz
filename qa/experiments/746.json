@@ -1,0 +1,1188 @@
+{
+ "version": 1,
+ "id": "58-new-year-snow",
+ "page": "scene",
+ "note": "New Year Snow: a snowy old town on New Year's Eve, 52's wind and drive on 58's own flight: scene.html?s=58-new-year-snow (docs/scenes/58-new-year-snow.md). The checks after New Year (#746): the user put 58 on the wall on 31 Dec with no box run. Variants: g1, g0, g3, nobeat (?qaConfidence=0), drop (?dropDemo=1: the breakdown at bars 2-3, the drop at bar 4: the clock strikes twelve, fireworks, the whirl) and both ends (0 and 1) of every range: amount, town, colour, push, breeze, fall, size, fireworks, intensity; the knobs are set through ?amount= / ?town= / ... The values are read once, at the end, from what the scene used (__qa.newYearSnow); the motion check (__qa.newYearSnowMotion) reads the flakes back once a frame however often it is asked: how many fly, their mean speed, no NaN. Render scale 0.8 (the prototype page's). The files (experiments/assets/58/) load first; ready and the black frames say when. The shared passes (flash, comfort, GPU) run on g1 (the normal snow) and drop (the fireworks). No testSet: 58 is in the show set (experiments/set.json). The look is the one the user approved on the wall on 31 Dec: a light row that fails on it is reported, not retuned.",
+ "params": {
+  "s": "58-new-year-snow",
+  "capture": "1",
+  "labels": "0",
+  "seed": "1",
+  "beatKnob": "1",
+  "amountKnob": "2",
+  "townKnob": "3",
+  "colourKnob": "4"
+ },
+ "knobs": [
+  "amount",
+  "town",
+  "colour",
+  "push",
+  "breeze",
+  "fall",
+  "size",
+  "fireworks",
+  "intensity"
+ ],
+ "resolutions": [
+  "1080p"
+ ],
+ "warmup": 4,
+ "seconds": 8,
+ "variants": [
+  {
+   "name": "g1",
+   "params": {}
+  },
+  {
+   "name": "g0",
+   "params": {
+    "beatGain": 0
+   }
+  },
+  {
+   "name": "g3",
+   "params": {
+    "beatGain": 3
+   }
+  },
+  {
+   "name": "nobeat",
+   "params": {
+    "qaConfidence": 0
+   }
+  },
+  {
+   "name": "drop",
+   "params": {
+    "dropDemo": 1
+   }
+  },
+  {
+   "name": "amount0",
+   "params": {
+    "amount": 0
+   }
+  },
+  {
+   "name": "amount1",
+   "params": {
+    "amount": 1
+   }
+  },
+  {
+   "name": "town0",
+   "params": {
+    "town": 0
+   }
+  },
+  {
+   "name": "town1",
+   "params": {
+    "town": 1
+   }
+  },
+  {
+   "name": "colour0",
+   "params": {
+    "colour": 0
+   }
+  },
+  {
+   "name": "colour1",
+   "params": {
+    "colour": 1
+   }
+  },
+  {
+   "name": "push0",
+   "params": {
+    "push": 0
+   }
+  },
+  {
+   "name": "push1",
+   "params": {
+    "push": 1
+   }
+  },
+  {
+   "name": "breeze0",
+   "params": {
+    "breeze": 0
+   }
+  },
+  {
+   "name": "breeze1",
+   "params": {
+    "breeze": 1
+   }
+  },
+  {
+   "name": "fall0",
+   "params": {
+    "fall": 0
+   }
+  },
+  {
+   "name": "fall1",
+   "params": {
+    "fall": 1
+   }
+  },
+  {
+   "name": "size0",
+   "params": {
+    "size": 0
+   }
+  },
+  {
+   "name": "size1",
+   "params": {
+    "size": 1
+   }
+  },
+  {
+   "name": "fireworks0",
+   "params": {
+    "fireworks": 0
+   }
+  },
+  {
+   "name": "fireworks1",
+   "params": {
+    "fireworks": 1
+   }
+  },
+  {
+   "name": "intensity0",
+   "params": {
+    "intensity": 0
+   }
+  },
+  {
+   "name": "intensity1",
+   "params": {
+    "intensity": 1
+   }
+  }
+ ],
+ "values": {
+  "g": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1",
+  "w": "__qa.newYearSnow && Number.isFinite(__qa.newYearSnow.w) ? __qa.newYearSnow.w : -1",
+  "frames": "__qa.newYearSnow && Number.isFinite(__qa.newYearSnow.frames) ? __qa.newYearSnow.frames : -1",
+  "black": "__qa.newYearSnow && Number.isFinite(__qa.newYearSnow.black) ? __qa.newYearSnow.black : -1",
+  "beat": "__qa.newYearSnow && Number.isFinite(__qa.newYearSnow.beat) ? __qa.newYearSnow.beat : -1",
+  "share": "__qa.newYearSnow && Number.isFinite(__qa.newYearSnow.share) ? __qa.newYearSnow.share : -1",
+  "wind": "__qa.newYearSnow && Number.isFinite(__qa.newYearSnow.wind) ? __qa.newYearSnow.wind : -1",
+  "fall": "__qa.newYearSnow && Number.isFinite(__qa.newYearSnow.fall) ? __qa.newYearSnow.fall : -1",
+  "ice": "__qa.newYearSnow && Number.isFinite(__qa.newYearSnow.ice) ? __qa.newYearSnow.ice : -1",
+  "many": "__qa.newYearSnow && Number.isFinite(__qa.newYearSnow.many) ? __qa.newYearSnow.many : -1",
+  "size": "__qa.newYearSnow && Number.isFinite(__qa.newYearSnow.size) ? __qa.newYearSnow.size : -1",
+  "breeze": "__qa.newYearSnow && Number.isFinite(__qa.newYearSnow.breeze) ? __qa.newYearSnow.breeze : -1",
+  "town": "__qa.newYearSnow && Number.isFinite(__qa.newYearSnow.town) ? __qa.newYearSnow.town : -1",
+  "works": "__qa.newYearSnow && Number.isFinite(__qa.newYearSnow.works) ? __qa.newYearSnow.works : -1",
+  "level": "__qa.newYearSnow && Number.isFinite(__qa.newYearSnow.level) ? __qa.newYearSnow.level : -1",
+  "kicks": "__qa.newYearSnow && Number.isFinite(__qa.newYearSnow.kicks) ? __qa.newYearSnow.kicks : -1",
+  "storm": "__qa.newYearSnow && Number.isFinite(__qa.newYearSnow.storm) ? __qa.newYearSnow.storm : -1",
+  "fired": "__qa.newYearSnow && Number.isFinite(__qa.newYearSnow.fired) ? __qa.newYearSnow.fired : -1",
+  "ready": "__qa.newYearSnow && __qa.newYearSnow.ready ? 1 : 0",
+  "struck": "__qa.newYearSnow && __qa.newYearSnow.struck ? 1 : 0",
+  "intensity": "__qa.newYearSnow && __qa.newYearSnow.controls && Number.isFinite(__qa.newYearSnow.controls.intensity) ? __qa.newYearSnow.controls.intensity : -1",
+  "renderW": "__qa.newYearSnow && __qa.newYearSnow.render ? __qa.newYearSnow.render[0] : -1",
+  "flying": "__qa.newYearSnowMotion ? __qa.newYearSnowMotion.flying : -1",
+  "speed": "__qa.newYearSnowMotion && Number.isFinite(__qa.newYearSnowMotion.speed) ? __qa.newYearSnowMotion.speed : -1",
+  "nan": "__qa.newYearSnowMotion ? (__qa.newYearSnowMotion.nan ? 1 : 0) : -1",
+  "capture": "__qa.capture && __qa.capture.on ? 1 : 0"
+ },
+ "gates": [
+  {
+   "metric": "errors",
+   "max": 0
+  },
+  {
+   "metric": "value.capture",
+   "equals": 1,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "town0",
+    "town1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "fireworks0",
+    "fireworks1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "capture=1: the capture layout"
+  },
+  {
+   "metric": "value.ready",
+   "equals": 1,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "town0",
+    "town1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "fireworks0",
+    "fireworks1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "the town and the flakes loaded (ready)"
+  },
+  {
+   "metric": "value.frames",
+   "min": 60,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "town0",
+    "town1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "fireworks0",
+    "fireworks1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "the snow was drawn (frames over 60)"
+  },
+  {
+   "metric": "value.black",
+   "max": 90,
+   "report": true,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "town0",
+    "town1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "fireworks0",
+    "fireworks1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "black while it loads: at most 90 frames (reported)"
+  },
+  {
+   "metric": "value.renderW",
+   "equals": 1536,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "town0",
+    "town1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "fireworks0",
+    "fireworks1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "render scale 0.8 at 1080p: 1536 wide"
+  },
+  {
+   "metric": "value.nan",
+   "equals": 0,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "town0",
+    "town1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "fireworks0",
+    "fireworks1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "no flake's speed is NaN (the motion check)"
+  },
+  {
+   "metric": "value.flying",
+   "min": 2000,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount1",
+    "town0",
+    "town1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "fireworks0",
+    "fireworks1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "flakes in the air (the motion check: over 2000 of 16384)"
+  },
+  {
+   "metric": "value.flying",
+   "min": 1000,
+   "variant": [
+    "amount0"
+   ],
+   "name": "amount 0: still snow in the air (over 1000)"
+  },
+  {
+   "metric": "value.speed",
+   "min": 0.3,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "town0",
+    "town1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "fireworks0",
+    "fireworks1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "and they move: mean speed over 0.3 m/s"
+  },
+  {
+   "metric": "value.g",
+   "equals": 0,
+   "variant": [
+    "g0"
+   ],
+   "name": "?beatGain=0: g 0"
+  },
+  {
+   "metric": "value.g",
+   "equals": 3,
+   "variant": [
+    "g3"
+   ],
+   "name": "?beatGain=3: g 3 (the top of the beat knob)"
+  },
+  {
+   "metric": "value.g",
+   "equals": 1,
+   "variant": [
+    "g1",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "town0",
+    "town1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "fireworks0",
+    "fireworks1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "no beat knob turned: g 1"
+  },
+  {
+   "metric": "value.beat",
+   "min": -0.000001,
+   "max": 0.000001,
+   "variant": [
+    "g0"
+   ],
+   "name": "g 0: beat strength 0"
+  },
+  {
+   "metric": "value.beat",
+   "min": 1.996,
+   "max": 2.004,
+   "variant": [
+    "g3"
+   ],
+   "name": "g 3: the scene caps the gain at 2 (BEAT_MAX)"
+  },
+  {
+   "metric": "value.w",
+   "min": 0.95,
+   "variant": [
+    "g1"
+   ],
+   "name": "the metronome: the beat path (weight 1)"
+  },
+  {
+   "metric": "value.w",
+   "max": 0.05,
+   "variant": [
+    "nobeat"
+   ],
+   "name": "?qaConfidence=0: no-beat mode (beat weight 0)"
+  },
+  {
+   "metric": "value.kicks",
+   "min": 4,
+   "variant": [
+    "g1",
+    "g3",
+    "nobeat"
+   ],
+   "name": "kicks counted"
+  },
+  {
+   "metric": "value.fired",
+   "min": 3,
+   "variant": [
+    "drop"
+   ],
+   "name": "?dropDemo=1: the drop came: midnight, three shells at least"
+  },
+  {
+   "metric": "value.struck",
+   "equals": 1,
+   "variant": [
+    "drop"
+   ],
+   "name": "?dropDemo=1: the clock struck twelve"
+  },
+  {
+   "metric": "value.fired",
+   "equals": 0,
+   "variant": [
+    "g1"
+   ],
+   "name": "no drop on the metronome: no fireworks"
+  },
+  {
+   "metric": "value.share",
+   "min": 0.61876,
+   "max": 0.62124,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "town0",
+    "town1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "fireworks0",
+    "fireworks1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "amount untouched (0.5): snow in use 0.62"
+  },
+  {
+   "metric": "value.share",
+   "min": 0.11976,
+   "max": 0.12024,
+   "variant": [
+    "amount0"
+   ],
+   "name": "amount 0: snow in use 0.12"
+  },
+  {
+   "metric": "value.share",
+   "min": 0.998,
+   "max": 1.002,
+   "variant": [
+    "amount1"
+   ],
+   "name": "amount 1: snow in use 1"
+  },
+  {
+   "metric": "value.town",
+   "min": 0.998,
+   "max": 1.002,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "fireworks0",
+    "fireworks1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "town untouched (0.5): town light 1"
+  },
+  {
+   "metric": "value.town",
+   "min": 0.2994,
+   "max": 0.3006,
+   "variant": [
+    "town0"
+   ],
+   "name": "town 0: town light 0.3"
+  },
+  {
+   "metric": "value.town",
+   "min": 1.8962,
+   "max": 1.9038,
+   "variant": [
+    "town1"
+   ],
+   "name": "town 1: town light 1.9"
+  },
+  {
+   "metric": "value.wind",
+   "min": 0.998,
+   "max": 1.002,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "town0",
+    "town1",
+    "colour0",
+    "colour1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "fireworks0",
+    "fireworks1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "push untouched (0.5): wind factor 1"
+  },
+  {
+   "metric": "value.wind",
+   "min": 0.2495,
+   "max": 0.2505,
+   "variant": [
+    "push0"
+   ],
+   "name": "push 0: wind factor 0.25"
+  },
+  {
+   "metric": "value.wind",
+   "min": 2.5948,
+   "max": 2.6052,
+   "variant": [
+    "push1"
+   ],
+   "name": "push 1: wind factor 2.6"
+  },
+  {
+   "metric": "value.breeze",
+   "min": 0.998,
+   "max": 1.002,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "town0",
+    "town1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "fireworks0",
+    "fireworks1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "breeze untouched (0.5): breeze 1"
+  },
+  {
+   "metric": "value.breeze",
+   "min": -0.000001,
+   "max": 0.000001,
+   "variant": [
+    "breeze0"
+   ],
+   "name": "breeze 0: breeze 0"
+  },
+  {
+   "metric": "value.breeze",
+   "min": 2.5948,
+   "max": 2.6052,
+   "variant": [
+    "breeze1"
+   ],
+   "name": "breeze 1: breeze 2.6"
+  },
+  {
+   "metric": "value.fall",
+   "min": 0.998,
+   "max": 1.002,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "town0",
+    "town1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "size0",
+    "size1",
+    "fireworks0",
+    "fireworks1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "fall untouched (0.5): fall speed 1"
+  },
+  {
+   "metric": "value.fall",
+   "min": 0.3493,
+   "max": 0.3507,
+   "variant": [
+    "fall0"
+   ],
+   "name": "fall 0: fall speed 0.35"
+  },
+  {
+   "metric": "value.fall",
+   "min": 2.1956,
+   "max": 2.2044,
+   "variant": [
+    "fall1"
+   ],
+   "name": "fall 1: fall speed 2.2"
+  },
+  {
+   "metric": "value.size",
+   "min": 0.998,
+   "max": 1.002,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "town0",
+    "town1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "fireworks0",
+    "fireworks1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "size untouched (0.5): flake size 1"
+  },
+  {
+   "metric": "value.size",
+   "min": 0.5988,
+   "max": 0.6012,
+   "variant": [
+    "size0"
+   ],
+   "name": "size 0: flake size 0.6"
+  },
+  {
+   "metric": "value.size",
+   "min": 1.6966,
+   "max": 1.7034,
+   "variant": [
+    "size1"
+   ],
+   "name": "size 1: flake size 1.7"
+  },
+  {
+   "metric": "value.works",
+   "min": 0.998,
+   "max": 1.002,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "town0",
+    "town1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "fireworks untouched (0.5): fireworks 1"
+  },
+  {
+   "metric": "value.works",
+   "min": -0.000001,
+   "max": 0.000001,
+   "variant": [
+    "fireworks0"
+   ],
+   "name": "fireworks 0: fireworks 0"
+  },
+  {
+   "metric": "value.works",
+   "min": 1.996,
+   "max": 2.004,
+   "variant": [
+    "fireworks1"
+   ],
+   "name": "fireworks 1: fireworks 2"
+  },
+  {
+   "metric": "value.intensity",
+   "min": 0.998,
+   "max": 1.002,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "town0",
+    "town1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "fireworks0",
+    "fireworks1"
+   ],
+   "name": "intensity untouched (0.5): exposure 1"
+  },
+  {
+   "metric": "value.intensity",
+   "min": 0.5988,
+   "max": 0.6012,
+   "variant": [
+    "intensity0"
+   ],
+   "name": "intensity 0: exposure 0.6"
+  },
+  {
+   "metric": "value.intensity",
+   "min": 1.3972,
+   "max": 1.4028,
+   "variant": [
+    "intensity1"
+   ],
+   "name": "intensity 1: exposure 1.4"
+  },
+  {
+   "metric": "value.ice",
+   "min": -0.000001,
+   "max": 0.000001,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "town0",
+    "town1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "fireworks0",
+    "fireworks1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "colour untouched (0.5): ice 0"
+  },
+  {
+   "metric": "value.many",
+   "min": -0.000001,
+   "max": 0.000001,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "town0",
+    "town1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "fireworks0",
+    "fireworks1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "colour untouched (0.5): many colours 0"
+  },
+  {
+   "metric": "value.ice",
+   "min": 0.998,
+   "max": 1.002,
+   "variant": [
+    "colour0"
+   ],
+   "name": "colour 0: ice 1"
+  },
+  {
+   "metric": "value.many",
+   "min": -0.000001,
+   "max": 0.000001,
+   "variant": [
+    "colour0"
+   ],
+   "name": "colour 0: many colours 0"
+  },
+  {
+   "metric": "value.ice",
+   "min": -0.000001,
+   "max": 0.000001,
+   "variant": [
+    "colour1"
+   ],
+   "name": "colour 1: ice 0"
+  },
+  {
+   "metric": "value.many",
+   "min": 0.998,
+   "max": 1.002,
+   "variant": [
+    "colour1"
+   ],
+   "name": "colour 1: many colours 1"
+  },
+  {
+   "metric": "clip",
+   "max": 1,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop"
+   ],
+   "name": "at most 1 % clipped pixels at the defaults"
+  },
+  {
+   "metric": "clip",
+   "max": 1,
+   "report": true,
+   "variant": [
+    "amount0",
+    "amount1",
+    "town0",
+    "town1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "fireworks0",
+    "fireworks1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "at most 1 % clipped pixels (knob ends: reported, not gated)"
+  },
+  {
+   "metric": "lum.max",
+   "max": 40,
+   "report": true,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "town0",
+    "town1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "fireworks0",
+    "fireworks1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "no frame brightens as a whole (brightest sampled frame, % of white)"
+  },
+  {
+   "metric": "fps.p05",
+   "min": 55,
+   "report": true,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "town0",
+    "town1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "fireworks0",
+    "fireworks1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "holds 60 fps alone at 1080p"
+  },
+  {
+   "metric": "frameMs.p95",
+   "max": 16.7,
+   "report": true,
+   "variant": [
+    "g1",
+    "g0",
+    "g3",
+    "nobeat",
+    "drop",
+    "amount0",
+    "amount1",
+    "town0",
+    "town1",
+    "colour0",
+    "colour1",
+    "push0",
+    "push1",
+    "breeze0",
+    "breeze1",
+    "fall0",
+    "fall1",
+    "size0",
+    "size1",
+    "fireworks0",
+    "fireworks1",
+    "intensity0",
+    "intensity1"
+   ],
+   "name": "p95 frame time at 1080p"
+  }
+ ],
+ "shared": {
+  "variants": [
+   "g1",
+   "drop"
+  ],
+  "default": false
+ },
+ "record": {
+  "stills": 1
+ },
+ "debug": {
+  "console": true,
+  "screenshotAtFrame": [
+   360,
+   375,
+   390,
+   405,
+   420,
+   435,
+   450,
+   465
+  ]
+ }
+}
