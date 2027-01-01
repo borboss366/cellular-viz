@@ -55,7 +55,7 @@ const digest = (log, sc) => crypto.createHash('sha1').update(JSON.stringify(log)
 test('26 beat gain: g 0 turns every beat term off, g 1 is today\'s coefficient exactly, g 3 stops at each cap', () => {
   for (const p of [0, 0.25, 0.5, 0.7, 1]) for (const h of [0, 3 / 7, 1]) {
     const one = beatTerms(1, p, h);
-    assert.equal(one.bloom, 0.5 * p); assert.equal(one.gain, 0.25 * p); assert.equal(one.sat, 0.3 * p); assert.equal(one.hat, 0.9 * h); assert.equal(one.kick, 1);
+    assert.equal(one.bloom, 1 * p); assert.equal(one.gain, 0.5 * p);   // #598: the flare's lifts (round the newest kick only) assert.equal(one.sat, 0.3 * p); assert.equal(one.hat, 0.9 * h); assert.equal(one.kick, 1);
     const zero = beatTerms(0, p, h);
     assert.deepEqual([zero.bloom, zero.gain, zero.sat, zero.hat, zero.kick], [0, 0, 0, 0, 0]);
     const top = beatTerms(3, p, h);
@@ -63,7 +63,7 @@ test('26 beat gain: g 0 turns every beat term off, g 1 is today\'s coefficient e
     assert.equal(top.kick, BEAT.KICK_CAP);
   }
   const t = beatTerms(3, 1, 1);
-  assert.deepEqual([t.bloom, t.gain, t.sat, t.hat], [1, 0.4, 0.6, 1.8], 'g 3 at a full kick and hat: the caps');
+  assert.deepEqual([t.bloom, t.gain, t.sat, t.hat], [2, 0.8, 0.6, 1.8], 'g 3 at a full kick and hat: the caps');
   assert.deepEqual([beatTerms(undefined).g, beatTerms(NaN).g, beatTerms(9).g, beatTerms(-1).g], [1, 1, 3, 0]);
   // the knob: ?beatGain wins, else clock.beatGain(n), else 1; clamped to 0..3 (clock.js BEAT_GAIN_MAX)
   assert.equal(beatGainOf(null, 1, 2.5), 2.5); assert.equal(beatGainOf(null, 1, 7), 3); assert.equal(beatGainOf(null, 1, null), 1);
@@ -90,8 +90,11 @@ test('26 at gain 1 the scene is exactly as before: the same GL calls and uniform
     assert.ok(sa.qa.rings.filter(r => r.cause.startsWith('kick')).length >= 90, 'the kicks burst and stir');
     // and they are today's expressions of the kick envelope and the hats
     const kick = Math.exp(-(1499 % 15) / 9), hat = (1499 % 7) / 7, m = sb.qa.metrics.beat;
-    assert.equal(m.look.bloom, 1.6 * (1 + 0.5 * kick)); assert.equal(m.look.gain, 1 + 0.25 * kick); assert.equal(m.look.sat, 1.45 * (1 + 0.3 * kick));
-    assert.equal(uniform(b.log, 'uBloomGain').at(-1), 1.6 * (1 + 0.5 * kick));
+    // #598: the whole picture's bloom and gain no longer follow the kick; its lifts are the flare's, round the newest kick
+    assert.equal(m.look.bloom, 1.6); assert.equal(m.look.gain, 1); assert.equal(m.look.sat, 1.45 * (1 + 0.3 * kick));
+    assert.equal(m.look.flare[3], 1 * kick); assert.equal(m.look.flareGain, 0.5 * kick);
+    assert.ok(m.look.flare[2] > 0 && m.look.flare[2] < 0.5, 'the flare is a spot, not the frame');
+    assert.equal(uniform(b.log, 'uBloomGain').at(-1), 1.6);
     assert.equal(m.hat, 0.9 * hat);
     sa.dispose(); sb.dispose();
   });
