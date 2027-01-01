@@ -126,15 +126,20 @@ test('no smoothstep with its ends reversed, in 58\'s shaders and its source', ()
   for (const [k, src] of Object.entries(mod.SHADERS)) assert.deepEqual(reversedSmoothsteps(src), [], k);
   for (const f of ['58-new-year-snow.mjs', '58-new-year-snow-math.mjs']) assert.deepEqual(reversedSmoothsteps(fs.readFileSync(path.join(REPO, 'experiments', f), 'utf8')), [], f);
 });
-test('the wind is 52\'s, not a copy; the flight and the picture are the prototype\'s, but for the two hashes and the opacity', () => {
+test('the wind is 52\'s, not a copy; the flight and the picture are the prototype\'s, but for the two hashes, the opacity and the 31 Dec changes', () => {
   const src = fs.readFileSync(path.join(REPO, 'experiments/58-new-year-snow.mjs'), 'utf8');
   for (const k of ['W_ADVECT', 'W_PRES', 'W_CURL', 'function makeStrokes']) assert.ok(!src.includes(k), `no copy of 52's ${k}`);
   const proto = fs.readFileSync(path.join(REPO, 'prototype/58-new-year-snow/new-year-snow.js'), 'utf8');
   const body = s => s.slice(s.indexOf('void main()'));
   const grab = name => { const i = proto.indexOf(`const ${name} = `), j = proto.indexOf('`;', i); return proto.slice(i, j); };
-  assert.equal(body(mod.SHADERS.fly), body(grab('FLY')).replace(/\$\{TW\}/g, '128').replace(/\$\{NEAR\}/g, '70').replace(/\$\{KICKS\}/g, '4'), 'the flight\'s main, unchanged');
+  // the user's changes on the wall, 31 Dec (#742 the kick's wiggle, #743 and #744 the windows with the music and the kick):
+  // each must be there once; taken out, the rest is still the prototype's, character for character
+  const LIVE = { fly: ["  // the kick (the user, 31 Dec): no ring of air any more, the snow wiggles in place, each flake its own way\n", "  air += vec3(sin(uT * 14. + h.x * 6.283), .55 * cos(uT * 11. + h.y * 6.283), .4 * sin(uT * 9. + h.z * 6.283)) * uWig * 2.2;\n"],
+    back: ["  // the windows breathe with the music (the user, 31 Dec): each patch of window light at its own slow pace, by the\n  // music's level, so the town glows warmer when the music is full and calms in silence; never all at once\n  { vec2 wc = floor(q * vec2(64., 36.)); float hh = h1(wc + 41.); c += w * uWL * uMus * .32 * (.35 + .65 * (.5 + .5 * sin(uT * (1.3 + 2.2 * hh) + hh * 40.)));\n    // each kick: about one patch of windows in four, a new choice each kick, glows up and fades in a third of a second\n    c += w * uWL * uGlow * .55 * step(.74, h1(wc + 13. + uKn * 7.13)); }\n", "uChime, uAsp, uMus, uGlow, uKn"] };
+  const undo = (k, s) => (LIVE[k] || []).reduce((x, a) => { assert.equal(x.split(a).length, 2, `${k}: the 31 Dec change, once: ${a.slice(0, 60)}`); return x.replace(a, a.startsWith('uChime') ? 'uChime, uAsp' : ''); }, s);
+  assert.equal(body(undo('fly', mod.SHADERS.fly)), body(grab('FLY')).replace(/\$\{TW\}/g, '128').replace(/\$\{NEAR\}/g, '70').replace(/\$\{KICKS\}/g, '4'), 'the flight\'s main, unchanged');
   const after = x => x.slice(x.indexOf('sampler2D;\n') + 11);
-  for (const [k, p] of [['flakeF', 'FLAKE_F'], ['back', 'BACK'], ['fireF', 'FIRE_F'], ['blur', 'BLUR'], ['bulbF', 'BULB_F']]) assert.equal(after(mod.SHADERS[k]), grab(p).slice(grab(p).indexOf('`') + 1), `${k} unchanged`);
+  for (const [k, p] of [['flakeF', 'FLAKE_F'], ['back', 'BACK'], ['fireF', 'FIRE_F'], ['blur', 'BLUR'], ['bulbF', 'BULB_F']]) assert.equal(after(undo(k, mod.SHADERS[k])), grab(p).slice(grab(p).indexOf('`') + 1), `${k} unchanged`);
   assert.match(mod.SHADERS.final, /uOpacity/); assert.match(mod.SHADERS.final, /h21\(gl_FragCoord\.xy\)/);
 });
 
