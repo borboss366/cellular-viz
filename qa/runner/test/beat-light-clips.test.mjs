@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseArgs } from '../../../tools/beat-light-clips.mjs';
 
-test('beat-light-clips: the row\'s clock and seed, the scene\'s own query on top, whole bars', () => {
+test('beat-light-clips: the row\'s clock and seed, the scene\'s own query under them, whole bars', () => {
   const a = parseArgs(['26-lattice-gas', '--out', 'x.mp4']);
   assert.deepEqual([a.scene, a.out, a.fromBar, a.bars], ['26-lattice-gas', 'x.mp4', 4, 8]);
   assert.deepEqual(Object.fromEntries(new URLSearchParams(a.query)), { s: '26-lattice-gas', clock: 'metronome', audio: 'clock', capture: '1', seed: '1', bpm: '120' });
