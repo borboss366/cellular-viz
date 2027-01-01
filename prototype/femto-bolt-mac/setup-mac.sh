@@ -34,7 +34,7 @@ cmake -S "$work/OrbbecSDK_v2" -B "$work/build" -DCMAKE_BUILD_TYPE=Release \
 cmake --build "$work/build" -j"$(getconf _NPROCESSORS_ONLN)" > "$work/build.log" 2>&1 || { tail -40 "$work/build.log"; exit 1; }
 
 bin="$(find "$work/build" -type f -name bolt_capture -perm -u+x | head -1)"
-ext="$(find "$work/build" -type d -name extensions -path '*/extensions' | while read -r d; do [ -d "$d/filters" ] && echo "$d"; done | head -1)"
+ext="$(find "$work/build" -type d -name extensions -path '*/extensions' | while read -r d; do if [ -d "$d/filters" ]; then echo "$d"; fi; done | head -1)"
 [ -n "$bin" ] && [ -n "$ext" ] || { echo "the build left no bolt_capture or extensions folder"; exit 1; }
 mkdir -p "$ext/depthengine"
 cp "$engine" "$ext/depthengine/"
