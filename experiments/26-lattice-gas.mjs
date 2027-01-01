@@ -399,8 +399,21 @@ export const huesAt = (name, L) => (HUES[name] || HUES.prism).map(c => { const k
 // sitesAcross / 10). Below BEAT.ON a kick makes no edit.
 export const BEAT = { G_MAX: 3, BLOOM: 1, BLOOM_CAP: 2, GAIN: 0.5, GAIN_CAP: 0.8, SAT: 0.3, SAT_CAP: 0.6, HAT: 0.9, HAT_CAP: 1.8,
   KICK_CAP: 1.5, STIR: 0.45, STIR_CAP: 0.6, STIR_R_CAP: 1.2, ON: 0.05 };
-// the flare's radius: SIGMA × the kick's own radius (a burst's disc, a stir's vortex), at least MIN sites
-export const FLARE = { SIGMA: 1.25, MIN: 3 };
+// the flare's radius: SIGMA × the kick's own radius (a burst's disc, a stir's vortex), at least MIN sites, kept as a
+// share of the view's width at the kick (flareSite), so it keeps its size on the screen when the view zooms with no
+// new kick (review 1 of #747: kept in sites, a fluid view's stir of ~158 sites covered 3 widths of the micro view);
+// at most MAX_W of the width (a burst at g 3, 1.5 × 8 sites × 1.25 of 64 across, is 0.23; a fluid stir 0.10 to 0.125)
+export const FLARE = { SIGMA: 1.25, MIN: 3, MAX_W: 0.25 };
+const FLARE_OFF = [0.5, 0.5, 0.01, 0];
+/** the kick's site for the flare: [world x, y, radius in view widths], from its axial centre and radius in sites */
+export const flareSite = (cq, cr, R, sitesAcross) => [cq + cr / 2, cr * F.S3, Math.max(FLARE.MIN, FLARE.SIGMA * R) / Math.max(1, sitesAcross)];
+/** the flare's uniform (uv x, y, radius in view widths, bloom lift) from the kick's site (flareSite; null: none yet),
+ *  the view's centre (cx, cy), its width in sites and its size in pixels */
+export function flareOf(fa, cx, cy, sitesAcross, fw, fh, bloom) {
+  if (!fa || !(sitesAcross > 0)) return FLARE_OFF.slice();
+  const vh = sitesAcross * fh / Math.max(1, fw);
+  return [(fa[0] - cx) / sitesAcross + 0.5, (fa[1] - cy) / vh + 0.5, Math.min(FLARE.MAX_W, fa[2]), bloom];
+}
 const clamp01 = x => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0);
 const clampG = g => Math.max(0, Math.min(BEAT.G_MAX, g));
 export function beatGainOf(clock, n, fixed) {   // fixed (?beatGain) wins, else clock.beatGain(n), else 1
@@ -779,7 +792,7 @@ export function createScene() {
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, fx.bl[0].t); gl.uniform1i(u.uBloom, 1);
     gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uCore, look.core); gl.uniform1f(u.uBloomGain, look.bloom);
     gl.uniform1f(u.uGain, look.gain); gl.uniform1f(u.uSat, look.sat); gl.uniform1f(u.uExposure, look.exposure);
-    const fl4 = look.flare || [0.5, 0.5, 0.01, 0]; gl.uniform4f(u.uFlare, fl4[0], fl4[1], fl4[2], fl4[3]); gl.uniform1f(u.uFlareGain, look.flareGain || 0);
+    const fl4 = look.flare || FLARE_OFF; gl.uniform4f(u.uFlare, fl4[0], fl4[1], fl4[2], fl4[3]); gl.uniform1f(u.uFlareGain, look.flareGain || 0);
     gl.bindVertexArray(vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.activeTexture(gl.TEXTURE0);
   }
@@ -943,7 +956,7 @@ export function createScene() {
   }
   // a fresh start (Play): an opening burst in the middle, so the scene never opens static
   function reset() {
-    Object.assign(st, { first: true, lastBeats: null, lastSection: null, trig: [], frozen: false, lastBeatsStep: null, stepAcc: 0, reseed: 0.15 });
+    Object.assign(st, { first: true, lastBeats: null, lastSection: null, trig: [], frozen: false, lastBeatsStep: null, stepAcc: 0, reseed: 0.15, flareAt: null });
     const c = viewCentreAxial(); burst(c[0], c[1], 6, 0.85, 'open', performance.now());
   }
 
@@ -1088,7 +1101,7 @@ export function createScene() {
       if (!K) { st.beat.skipped = (st.beat.skipped || 0) + 1; return; }
       if (z > 0.5) stir(c[0], c[1], K.stirR, spin * K.stirSpin, cause, now);
       else burst(c[0], c[1], K.burstR, 0.95, cause, now);
-      st.flareAt = [c[0] + c[1] / 2, c[1] * F.S3, z > 0.5 ? K.stirR : K.burstR];   // world x, y and radius: the flare's spot
+      st.flareAt = flareSite(c[0], c[1], z > 0.5 ? K.stirR : K.burstR, sitesAcross);   // the flare's spot
       st.beat.kicks = (st.beat.kicks || 0) + 1; if (cause === 'energy') st.beat.fromEnergy = (st.beat.fromEnergy || 0) + 1;
     };
     for (let k = 0; k < kicks && !quiet; k++) kickAt(w, 'kick');
@@ -1167,8 +1180,7 @@ export function createScene() {
     // (× the beat gain, each lift capped: beatTerms; in no-beat mode the energy's kick envelope)
     const pulse = BT.pulse;
     // #598: the bloom and gain lift only in the flare round the newest kick's site (before: over the whole picture)
-    const fa = st.flareAt, vh = sitesAcross * fh / Math.max(1, fw);
-    const flare = fa ? [(fa[0] - cx) / sitesAcross + 0.5, (fa[1] - cy) / vh + 0.5, Math.max(FLARE.MIN, FLARE.SIGMA * fa[2]) / sitesAcross, BT.bloom] : [0.5, 0.5, 0.01, 0];
+    const fa = st.flareAt, flare = flareOf(fa, cx, cy, sitesAcross, fw, fh, BT.bloom);
     const look = { core: ctl.core, bloom: ctl.bloom, gain: 1, sat: ctl.sat * (1 + BT.sat), exposure: ctl.exposure, flare, flareGain: fa ? BT.gain : 0 };
     composite(target ? target.fbo : null, fw, fh, next, look);
     if (st.frameNo % 30 === 15) lumSample(next, look);

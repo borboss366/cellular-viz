@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
-import { createScene, BEAT, ENERGY, beatGainOf, beatTerms, kickEdit, mixBeat, energyOnset, pickup, pickupCreate, knobOr,
+import { createScene, BEAT, ENERGY, FLARE, flareOf, flareSite, beatGainOf, beatTerms, kickEdit, mixBeat, energyOnset, pickup, pickupCreate, knobOr,
   densityOf, mixOf, MACROS } from '../../../experiments/26-lattice-gas.mjs';
 
 const read = f => fs.readFileSync(new URL(`../../../experiments/${f}`, import.meta.url), 'utf8');
@@ -55,7 +55,8 @@ const digest = (log, sc) => crypto.createHash('sha1').update(JSON.stringify(log)
 test('26 beat gain: g 0 turns every beat term off, g 1 is today\'s coefficient exactly, g 3 stops at each cap', () => {
   for (const p of [0, 0.25, 0.5, 0.7, 1]) for (const h of [0, 3 / 7, 1]) {
     const one = beatTerms(1, p, h);
-    assert.equal(one.bloom, 1 * p); assert.equal(one.gain, 0.5 * p);   // #598: the flare's lifts (round the newest kick only) assert.equal(one.sat, 0.3 * p); assert.equal(one.hat, 0.9 * h); assert.equal(one.kick, 1);
+    // #598: bloom and gain are the flare's lifts (round the newest kick only)
+    assert.equal(one.bloom, 1 * p); assert.equal(one.gain, 0.5 * p); assert.equal(one.sat, 0.3 * p); assert.equal(one.hat, 0.9 * h); assert.equal(one.kick, 1);
     const zero = beatTerms(0, p, h);
     assert.deepEqual([zero.bloom, zero.gain, zero.sat, zero.hat, zero.kick], [0, 0, 0, 0, 0]);
     const top = beatTerms(3, p, h);
@@ -228,4 +229,33 @@ test('26 page: the set\'s defaults (shared clock and audio, capture), no-beat in
   assert.ok(PAGE.includes('<button id="play">'));
   const panic = read('panic.js');
   assert.ok(panic.includes("get('capture') === '1'") && panic.includes('play.click()'));
+});
+
+test('26 the kick\'s flare (#598): a spot round the newest kick, never the frame; off at gain 0 and after a reset', () => {
+  // the spot: the kick's site in the view's uv, its radius 1.25 x the kick's (at least 3 sites) as a share of the width
+  // at the kick, at most 0.25 of the width
+  assert.deepEqual(flareOf(null, 0, 0, 64, 960, 540, 1), [0.5, 0.5, 0.01, 0]);
+  const site = flareSite(8, 4, 8, 64);   // axial (8, 4): world (10, 4 sqrt 3)
+  assert.ok(Math.abs(site[0] - 10) < 1e-12 && Math.abs(site[2] - 10 / 64) < 1e-12, 'a burst of 8 sites: 10 sites of 64');
+  assert.equal(flareSite(0, 0, 1, 64)[2], 3 / 64, 'at least 3 sites');
+  const f = flareOf([10, 5, 10 / 64], 0, 0, 64, 960, 540, 0.7);
+  assert.ok(Math.abs(f[0] - (10 / 64 + 0.5)) < 1e-12 && Math.abs(f[1] - (5 / 36 + 0.5)) < 1e-12 && f[2] === 10 / 64 && f[3] === 0.7);
+  // review 1: a fluid view's stir (~158 sites of ~1900 across) kept into the micro view (64 across) with no new kick
+  // keeps its size on the screen, it does not grow to 3 widths
+  const stale = flareSite(0, 0, 158, 1900);
+  assert.equal(flareOf(stale, 0, 0, 64, 960, 540, 1)[2], stale[2]); assert.ok(stale[2] < 0.15);
+  assert.equal(flareOf([0, 0, 3], 0, 0, 64, 960, 540, 1)[2], FLARE.MAX_W, 'and never above the cap');
+  assert.ok(flareSite(0, 0, 1.5 * 8, 64)[2] <= FLARE.MAX_W, 'a g 3 burst is under the cap');
+  // in the scene: uFlare and uFlareGain carry it; at gain 0 both lifts are 0 whatever the kick
+  for (const g of [0, 1]) {
+    const { gl, log } = fakeGL(), sc = createScene();
+    sc.init(gl, { width: 960, height: 540, seed: 1, lattice: 1024 });
+    const m = run(sc, 900, { ctl: { beatGain: g } });
+    const flares = l => l.filter(e => e[1] === 'uFlare').map(e => e.slice(2)), u4 = flares(log), ug = uniform(log, 'uFlareGain');
+    assert.ok(u4.length > 0 && ug.length > 0, 'the flare\'s uniforms are set every frame');
+    if (g === 0) { assert.ok(u4.every(v => v[3] === 0) && ug.every(v => v === 0), 'gain 0: no flare'); assert.equal(m.beat.look.flare[3], 0); }
+    else { assert.ok(u4.some(v => v[3] > 0) && u4.every(v => v[2] <= FLARE.MAX_W), 'gain 1: a flare, a spot'); assert.ok(ug.some(v => v > 0)); }
+    if (g === 1) { sc.reset(); run(sc, 1, { f0: 901, ctl: { beatGain: 1 }, kicks: () => 0, extra: () => ({ kick: 1 }) }); assert.equal(flares(log).at(-1)[3], 0, 'a reset forgets the last kick\'s site'); }
+    sc.dispose();
+  }
 });

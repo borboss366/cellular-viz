@@ -11,55 +11,87 @@
 // bars. The same clock and seed from run to run, so two checkouts give the same frames but for what they change: run it
 // in each and put the two side by side. Its own muted headless Chrome over this checkout's experiments/
 // (tools/headless-lib.mjs: never the show's port, never ?muted=1, closed on every exit path). Needs ffmpeg. Exit 1 on
-// a page error, 2 on bad arguments.
+// a page error (and no clip then), 2 on bad arguments. parseArgs is exported for its test (qa/runner/test/beat-light-clips.test.mjs).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { DEFAULT_CHROME, serveExperiments, launchChrome } from './headless-lib.mjs';
 import { STEPPER } from '../qa/runner/test/flow-lab-proof-lib.mjs';
 
-const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
-const scene = args.find((a, i) => !a.startsWith('--') && (i === 0 || !args[i - 1].startsWith('--')));
-const OUT = opt('--out', null), FROM = +opt('--from-bar', 4), BARS = +opt('--bars', 8), CHROME = opt('--chrome', DEFAULT_CHROME);
-if (!scene || !/^\d\d-[\w-]+(\?.*)?$/.test(scene) || !OUT || !(FROM >= 0) || !(BARS > 0)) {
-  console.error('usage: node tools/beat-light-clips.mjs <NN-name>[?query] --out <file.mp4> [--from-bar 4] [--bars 8]'); process.exit(2);
-}
+const USAGE = 'usage: node tools/beat-light-clips.mjs <NN-name>[?query] --out <file.mp4> [--from-bar 4] [--bars 8] [--chrome path]';
 const W = 960, H = 540, FPB = 30;
+
+/** the arguments (throws on a bad line), and the page's query: the row's fixed values (clock, audio, capture, seed,
+ *  bpm), then the scene's own, which win where they name the same key */
+export function parseArgs(argv) {
+  const a = { scene: null, out: null, fromBar: 4, bars: 8, chrome: DEFAULT_CHROME };
+  for (let i = 0; i < argv.length; i++) {
+    const k = argv[i], v = () => { if (i + 1 >= argv.length) throw new Error(`${k} needs a value`); return argv[++i]; };
+    if (k === '--out') a.out = v(); else if (k === '--from-bar') a.fromBar = +v(); else if (k === '--bars') a.bars = +v();
+    else if (k === '--chrome') a.chrome = v();
+    else if (k.startsWith('--')) throw new Error(`unknown option ${k}`);
+    else if (a.scene) throw new Error(`one scene only: ${k}`);
+    else a.scene = k;
+  }
+  if (!a.scene || !/^\d\d-[\w-]+(\?.*)?$/.test(a.scene)) throw new Error(`not a scene id: ${a.scene}`);
+  if (!a.out) throw new Error('--out is needed');
+  if (!(Number.isInteger(a.fromBar) && a.fromBar >= 0) || !(Number.isInteger(a.bars) && a.bars > 0)) throw new Error('--from-bar and --bars are whole bars');
+  const [name, extra = ''] = a.scene.split('?');
+  const q = new URLSearchParams({ s: name, clock: 'metronome', audio: 'clock', capture: '1', seed: '1', bpm: '120' });
+  for (const [k, val] of new URLSearchParams(extra)) q.set(k, val);
+  a.query = q.toString();
+  return a;
+}
+
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const STEP = n => `(() => { for (let i = 0; i < ${n}; i++) { __flowStep.advance(); __flowStep.frame(); } return __qa.beats; })()`;
 
-const [name, extra = ''] = scene.split('?');
-const q = new URLSearchParams({ s: name, clock: 'metronome', audio: 'clock', capture: '1', seed: '1', bpm: '120' });
-for (const [k, v] of new URLSearchParams(extra)) q.set(k, v);
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'blclip-'));
-const srv = await serveExperiments();
-const chrome = await launchChrome({ path: CHROME, prefix: 'blclip-', name: 'beat-light-clips' });
-const thrown = [];
-chrome.on(m => { if (m.method === 'Runtime.exceptionThrown') { const d = m.params.exceptionDetails; thrown.push((d.exception && d.exception.description) || d.text); } });
-let failed = 0;
-try {
-  const p = await chrome.openPage({ url: `${srv.base}/scene.html?${q}`, width: W, height: H, init: STEPPER, domains: ['Runtime'] });
+async function main(a) {
+  let tmp = null, srv = null, chrome = null, failed = 0;
+  const thrown = [];
+  // the frames' folder goes on every exit path, a signal too (headless-lib's handlers end in process.exit)
+  const dropTmp = () => { if (tmp) try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* the OS cleans tmp */ } };
+  process.on('exit', dropTmp);
   try {
-    let up = false;
-    for (let i = 0; i < 150 && !up; i++) { up = await p.evaluate(`!!(window.__flowStep && window.__qa && __qa.clock && document.readyState === 'complete')`).catch(() => false); if (!up) await sleep(100); }
-    if (!up) throw new Error(`the scene did not start (${thrown.join(' | ').slice(0, 300)})`);
-    let beats = await p.evaluate(STEP(1));
-    const f0 = Math.round((FROM * 4 - beats) * FPB);
-    if (f0 > 0) beats = await p.evaluate(STEP(f0));
-    let shot = 0;
-    for (let f = 0; f < BARS * 4 * FPB; f++) {
-      if (f % 2 === 0) {
-        const { data } = await chrome.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: W, height: H, scale: 1 } }, p.sessionId);
-        fs.writeFileSync(path.join(tmp, `${String(shot++).padStart(4, '0')}.png`), Buffer.from(data, 'base64'));
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'blclip-'));
+    srv = await serveExperiments();
+    chrome = await launchChrome({ path: a.chrome, prefix: 'blclip-', name: 'beat-light-clips' });
+    chrome.on(m => { if (m.method === 'Runtime.exceptionThrown') { const d = m.params.exceptionDetails; thrown.push((d.exception && d.exception.description) || d.text); } });
+    const p = await chrome.openPage({ url: `${srv.base}/scene.html?${a.query}`, width: W, height: H, init: STEPPER, domains: ['Runtime'] });
+    try {
+      let up = false;
+      for (let i = 0; i < 150 && !up; i++) {
+        if (chrome.failed) throw chrome.failed;   // a dead Chrome is not a page still loading
+        up = await p.evaluate(`!!(window.__flowStep && window.__qa && __qa.clock && document.readyState === 'complete')`).catch(() => false);
+        if (!up) await sleep(100);
       }
-      beats = await p.evaluate(STEP(1));
-    }
-    if (thrown.length) { failed = 1; console.error(`page error: ${thrown.map(e => e.split('\n')[0]).join(' | ').slice(0, 400)}`); }
-    fs.mkdirSync(path.dirname(path.resolve(OUT)), { recursive: true });
-    execFileSync('ffmpeg', ['-v', 'error', '-y', '-framerate', '30', '-i', path.join(tmp, '%04d.png'), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '18', '-movflags', '+faststart', OUT]);
-    console.log(`${scene}: bars ${FROM} to ${FROM + BARS}, ${shot} frames, beats ${(+beats).toFixed(2)} at the end → ${OUT} (${fs.statSync(OUT).size} bytes)`);
-  } finally { await p.close(); }
-} catch (e) { failed = 1; console.error(String(e && e.message || e)); }
-finally { srv.close(); await chrome.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
-process.exit(failed);
+      if (!up) throw new Error(`the scene did not start (${thrown.join(' | ').slice(0, 300)})`);
+      let beats = await p.evaluate(STEP(1));
+      const f0 = Math.round((a.fromBar * 4 - beats) * FPB);
+      if (f0 > 0) beats = await p.evaluate(STEP(f0));
+      let shot = 0;
+      for (let f = 0; f < a.bars * 4 * FPB; f++) {
+        if (f % 2 === 0) {
+          const { data } = await chrome.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: W, height: H, scale: 1 } }, p.sessionId);
+          fs.writeFileSync(path.join(tmp, `${String(shot++).padStart(4, '0')}.png`), Buffer.from(data, 'base64'));
+        }
+        beats = await p.evaluate(STEP(1));
+      }
+      // a page error makes no clip: the frames after it are not the scene's
+      if (thrown.length) throw new Error(`page error: ${thrown.map(e => e.split('\n')[0]).join(' | ').slice(0, 400)}`);
+      fs.mkdirSync(path.dirname(path.resolve(a.out)), { recursive: true });
+      execFileSync('ffmpeg', ['-v', 'error', '-y', '-framerate', '30', '-i', path.join(tmp, '%04d.png'), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '18', '-movflags', '+faststart', a.out]);
+      console.log(`${a.scene}: bars ${a.fromBar} to ${a.fromBar + a.bars}, ${shot} frames, beats ${(+beats).toFixed(2)} at the end → ${a.out} (${fs.statSync(a.out).size} bytes)`);
+    } finally { await p.close().catch(() => {}); }
+  } catch (e) { failed = 1; console.error(String((e && e.message) || e)); }
+  finally { if (srv) srv.close(); if (chrome) await chrome.close(); dropTmp(); }
+  return failed;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  let a;
+  try { a = parseArgs(process.argv.slice(2)); } catch (e) { console.error(`${e.message}\n${USAGE}`); process.exit(2); }
+  process.exit(await main(a));
+}
