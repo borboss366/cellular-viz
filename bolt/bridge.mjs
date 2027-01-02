@@ -15,7 +15,7 @@ export const UDP_PORT = 8796;
 export const LIMB_AT = { lh: 10, rh: 11, lf: 17, rf: 18 }, CONF = 300;
 export const LENS = { CX: 320, CY: 288, F: 504 };   // the narrow mode's nominal lens, pixels
 export const RANGE = [500, 6000];   // mm, a distance a person can have
-export const FLOOR = { START: 0.9, FOOT: 0.08, N: 150, ASK: 0.9, FROM: 1.9 };   // m; learnt only from FROM on (nearer, a tilted camera reads the floor wrong); an ankle is FOOT over the floor; N readings kept
+export const FLOOR = { START: 0.9, FOOT: 0.08, N: 150, ASK: 0.9, FROM: 1.9, NEAR: 600 };   // m, NEAR mm: the ankle's own distance agrees with the body's (a dirty camera's does not); learnt only from FROM on (nearer, a tilted camera reads the floor wrong); an ankle is FOOT over the floor; N readings kept
 
 // every limb is placed at its body's distance: a wrist's own depth jumps to what is behind it
 export function createPlacer({ height = null } = {}) {
@@ -31,10 +31,10 @@ export function createPlacer({ height = null } = {}) {
       const z = ok ? (was ? was + 0.3 * (a[1] / 1000 - was) : a[1] / 1000) : was; far.set(k, z);
       const limbs = {};
       for (const [n, i] of Object.entries(LIMB_AT)) {
-        const [u, v, , c] = a.slice(2 + 4 * i, 6 + 4 * i);
+        const [u, v, own, c] = a.slice(2 + 4 * i, 6 + 4 * i);
         if (!(c > CONF)) continue;
         const down = (v / 10 - LENS.CY) / LENS.F * z;
-        if (height === null && n[1] === 'f' && z > FLOOR.FROM) { low.push(down); if (low.length > FLOOR.N) low.shift();
+        if (height === null && n[1] === 'f' && ok && z > FLOOR.FROM && Math.abs(own - a[1]) < FLOOR.NEAR) { low.push(down); if (low.length > FLOOR.N) low.shift();
           const s = [...low].sort((x, y) => x - y), to = s[Math.floor(FLOOR.ASK * (s.length - 1))] + FLOOR.FOOT; h += (learnt++ < 120 ? 0.05 : 0.02) * (to - h); }
         limbs[n] = [+((LENS.CX - u / 10) / LENS.F * z).toFixed(4), down];   // mirrored: the dancer's left is the picture's left
       }
