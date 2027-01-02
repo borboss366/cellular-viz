@@ -279,6 +279,6 @@ export function createFluid(gl, opts = {}) {
 
   return {
     F, P, get obsU() { return obsU; }, get obsN() { return obsN; },
-    allocate, target, pass, splat, step, project, readTarget, solidAt, divergenceRMS, dyeMass, probe, dispose,
+    allocate, target, program, pass, splat, step, project, readTarget, solidAt, divergenceRMS, dyeMass, probe, dispose,
   };
 }

@@ -92,12 +92,12 @@ export function onHit(h, eff, amp, rnd, st, fluid) {
     for (let i = 0; i < 8; i++) { const x = (i + 0.5) / 8; splat(F.vel, x, 0.5, [0, A * Math.sin(2 * Math.PI * k * x + rnd()), 0], 0.0015 * C.nudgeW); }
   }
   if (act === 'splat' || act === 'bigsplat') {
-    const big = act === 'bigsplat', n = big ? 3 : 1;
+    const big = act === 'bigsplat', n = big ? 3 : 1, B = st.blobs === undefined ? 1 : st.blobs;   // ?blobs=: weaker beside a dancer
     for (let i = 0; i < n; i++) {
-      const x = 0.15 + 0.7 * rnd(), y = 0.15 + 0.7 * rnd(), a = 2 * Math.PI * rnd(), sp = (big ? 900 : 450) * h.vel * amp * T.splat;
+      const x = 0.15 + 0.7 * rnd(), y = 0.15 + 0.7 * rnd(), a = 2 * Math.PI * rnd(), sp = (big ? 900 : 450) * h.vel * amp * T.splat * B;
       splat(F.vel, x, y, [Math.cos(a) * sp, Math.sin(a) * sp, 0], rr * (big ? 2 : 1));
       const c = pal[Math.floor(rnd() * pal.length)];
-      splat(F.dye, x, y, c.map(v => v * (big ? 2.2 : 1.2) * amp * C.E), rr * (big ? 2.5 : 1.2));
+      splat(F.dye, x, y, c.map(v => v * (big ? 2.2 : 1.2) * amp * C.E * B), rr * (big ? 2.5 : 1.2));
     }
   }
 }

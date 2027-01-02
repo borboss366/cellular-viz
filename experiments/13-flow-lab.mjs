@@ -45,6 +45,7 @@ import * as ENGINE from './13-flow-lab-engine.mjs';
 import * as MUSIC from './13-flow-lab-music.mjs';
 import * as CTL from './13-flow-lab-controls.mjs';
 import * as STIR from './13-flow-lab-stir.mjs';
+import { createBody } from './13-flow-lab-body.mjs';
 
 const { BASE, PRESETS, RANGES, RAND, clone, toHex } = RECIPES;
 // the recipe's choices: the three show-set recipes first (the brief), then the others as the engine has them
@@ -77,7 +78,7 @@ export function createScene() {
                wake: [], massRef: null, massLog: [], sourcesOn: true, lastMass: 0, steps: 0, idleBeat: -1, nudgeWake: true, tuneFrames: 0, iters: 40 };
   let frames = 0, fps = 0, lastFpsTime = 0, lastHud = 0, lastNow = 0, curBars = 0, lastMassCheck = 0, hudText = 'loading…';
   let disposed = false, win = null;
-  let stirIn = STIR.createStir(), demo = null;   // the stir gesture's strokes; ?stirDemo=1's stroke now ({ id, x, y })
+  let body = null, stirIn = STIR.createStir(), demo = null;   // the stir gesture's strokes; ?stirDemo=1's stroke now ({ id, x, y })
   const listening = new AbortController();
   // errors are loud: the panic path (calm, with the page's reason) and a throw the host's error path takes (__qa.errors,
   // the HUD), not a black frame
@@ -99,6 +100,8 @@ export function createScene() {
     for (const k of Object.keys(BASE)) { const v = parseFloat(q(k)); if (Number.isFinite(v)) st.cur.params[k] = v; }
     for (const k of ['bpm', 'res', 'morphBars', 'Uref', 'fNat', 'dtSim', 'maxSteps', 'omega', 'lock']) { const v = parseFloat(q(k)); if (Number.isFinite(v)) settings[k] = v; }
     settings.stirDemo = q('stirDemo') === '1';
+    // the beat's own blobs, 0..1 of their strength: weak while a dancer stirs (?skeleton=), so the trails are the dancer's
+    const blobs = qNum(q, 'blobs', 0, 1); if (blobs !== null) st.blobs = blobs; else if (q('skeleton') && q('skeleton') !== '0') st.blobs = 0.15;
     settings.probe = q('probe') === '1'; settings.conserve = q('conserve') !== '0'; settings.muted = q('muted') === '1'; settings.adaptive = q('adaptive') !== '0';
   }
   const qNum = (q, k, lo, hi) => { const v = parseFloat(q(k)); return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : null; };
@@ -290,6 +293,8 @@ export function createScene() {
     if (ev.phase !== 'end') return false;
     const ok = stirIn.event(ev); stirIn.settle(); return ok;
   }
+  // the dancers' shape, from the host just before a frame (?skeleton=); the smoke is made when the first one comes
+  function silhouette(shape) { if (disposed || !fluid) return; body = body || createBody(gl, fluid); body.set(shape, now0()); }
   // ?stirDemo=1: one stroke on the beats (STIR.demoPoint), sent through the host's inbox like the monitor's mouse
   function demoStir(bars) {
     const inbox = win && win.__gestures;
@@ -387,6 +392,7 @@ export function createScene() {
       for (const ob of st.cur.obstacles) splat(F.vel, ob.x + 1.5 * ob.r * F.simH / F.simW, ob.y + 0.3 * ob.r, [0, 60, 0], ob.r * ob.r * 0.5);
     }
     for (; st.splatQ > 0; st.splatQ--) buttonSplat(eff);   // the splat button's presses since the last frame
+    if (body) body.draw(dt, now, eff.palette);   // the dancer's shape (?skeleton=), under the strokes
     stirOps(eff, now);   // the stir gesture's drops and pushes since the last frame
     // the sim clock runs at simRate(): this frame owes it dt x simRate(), paid in steps sized to the frame
     // (13-flow-lab-set.mjs stepPlan; whole fixed steps froze or doubled frames away from 120 BPM, #523): one step a
@@ -417,6 +423,7 @@ export function createScene() {
     }
 
     drawDisplay(null, eff, uKick, uHat);
+    if (body) body.light(now, eff.palette, uKick);
     gpuTimer.end();
     if (QL.every) qaLogFrame(now, eff, uKick, uHat);   // QA only (?qaLog=N), after the timed span
     if (++st.tuneFrames >= 30) { st.tuneFrames = 0; tuneIters(); }
@@ -498,7 +505,7 @@ export function createScene() {
   }
 
   return {
-    init, resize, frame, dispose, configure, qaRows, stir, gesture, settings, signal: listening.signal,
+    init, resize, frame, dispose, configure, qaRows, stir, gesture, silhouette, settings, signal: listening.signal,
     // the host's triggers: 1 morph -> next, 2 🎲 (the page's two buttons); stage 6: 3 splat, 4 clear, 5 palette
     press(i) {
       if (i === 1) { morphNext(); return true; } if (i === 2) { randomise(); return true; }

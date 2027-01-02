@@ -15,11 +15,13 @@
 //   - a missing limb goes on for LIMB.COAST, slowing down, then waits; after LIMB.LOST its stroke ends
 //   - under LIMB.STILL the stroke does not move (no dye from a resting hand); it eases in up to twice that. A stroke
 //     with nothing to give for LIMB.HOLD ends; one more than LIMB.LAG behind its limb starts again at the limb
+//   - a person is nobody until seen in LIMB.SURE pictures running: furniture is taken for one now and then, for one
+//     or two pictures at a time
 //   - between two pictures the point glides (LIMB.GLIDE), so a 60 or 120 Hz screen gets a line and not beads
 //   createSkeletonAdapter({ event, wide?, aspect? }) -> { message(m, now), frame(now), releaseAll(), view }
 //     event(ev): the inbox's; now: the host's frame time in s; wide: the picture's width in metres of the dancer's room
 export const SKELETON_PORT = 8795, PEOPLE_MAX = 8, LIMBS = ['lh', 'rh', 'lf', 'rf'], WIDE = 3.8;
-export const LIMB = { OFF: 0.35, COAST: 0.1, LOST: 0.35, STILL: 0.3, HOLD: 0.5, LAG: 0.25, GLIDE: 0.02, MIN_AGE: 0.1 };   // m, s, m/s
+export const LIMB = { OFF: 0.35, COAST: 0.1, LOST: 0.35, STILL: 0.3, HOLD: 0.5, LAG: 0.25, GLIDE: 0.02, MIN_AGE: 0.1, SURE: 4 };   // m, s, m/s, pictures
 export const FILTER = { MIN: 1.5, BETA: 2, DV: 2 };   // Hz, Hz per m/s, Hz
 
 const fin = Number.isFinite, clip01 = v => Math.max(0, Math.min(1, v));
@@ -44,7 +46,7 @@ export function skeletonsOf(m) {
 export function createSkeletonAdapter({ event, wide = WIDE, aspect = 16 / 9 }) {
   if (typeof event !== 'function') throw new Error('createSkeletonAdapter: event(ev) is needed');
   if (!(fin(wide) && wide > 0 && fin(aspect) && aspect > 0)) throw new Error('createSkeletonAdapter: wide and aspect must be above 0');
-  const high = wide / aspect, limbs = new Map();   // `${producer}:${k}:${limb}` -> its state, metres and seconds
+  const high = wide / aspect, limbs = new Map(), sure = new Map();   // `${producer}:${k}:${limb}` -> its state, metres and seconds
   let closing = [], n = 0;
   const view = { messages: 0, refused: 0, bad: 0, people: 0, active: 0, starts: 0, moves: 0, ends: 0, off: 0, moved: 0, lost: 0 };
   const send = (phase, g) => { if (event({ phase, id: g.id, x: clip01(0.5 + g.x / wide), y: clip01(1 - g.y / high) })) view[phase === 'start' ? 'starts' : phase === 'move' ? 'moves' : 'ends']++; };
@@ -82,10 +84,15 @@ export function createSkeletonAdapter({ event, wide = WIDE, aspect = 16 / 9 }) {
     if (!b || !fin(now)) { view.refused++; return false; }
     view.messages++; view.bad += b.bad; view.people = b.people.length;
     const tm = b.t / 1000, here = new Map(b.people.map(p => [`${b.id}:${p.k}`, p]));
-    for (const [who, p] of here) for (const l of LIMBS) {
+    for (const who of sure.keys()) if (!here.has(who) && who.startsWith(b.id + ':') && ![...limbs.values()].some(s => s.who === who)) sure.delete(who);
+    for (const [who, p] of here) {
+      const c = (sure.get(who) || 0) + 1; sure.set(who, c);
+      if (c < LIMB.SURE) { here.delete(who); continue; }
+      for (const l of LIMBS) {
       const key = `${who}:${l}`;
       if (!limbs.has(key) && p.limbs[l]) { limbs.set(key, { who, l, g: null, ...fresh({}, p.limbs[l][0], p.limbs[l][1], tm, now) }); continue; }
       if (limbs.has(key)) step(limbs.get(key), key, p.limbs[l] || null, tm, now);
+      }
     }
     for (const [key, s] of limbs) if (!here.has(s.who) && s.who.startsWith(b.id + ':')) step(s, key, null, tm, now);
     return true;
@@ -111,7 +118,22 @@ export function createSkeletonAdapter({ event, wide = WIDE, aspect = 16 / 9 }) {
   function releaseAll() {
     for (const s of limbs.values()) close(s);
     for (const g of closing) if (g.t0 !== null) send('end', g);
-    closing = []; limbs.clear(); last = null; view.active = 0; view.people = 0;
+    closing = []; limbs.clear(); sure.clear(); last = null; view.active = 0; view.people = 0;
   }
   return { message, frame, releaseAll, view };
+}
+
+// The dancers' shape: { type: 'silhouette', v: 1, id, t, w, h, x0, x1, y0, y1, b }, one message a picture beside the
+// skeletons. b: base64, one bit a cell, rows from the top, left to right, the highest bit first; x0, x1 the picture's
+// metres (as a limb's) at the left and right edge of the cells (x0 > x1 when the camera's picture is the other way
+// round), y0, y1 at the top and bottom. A shape only, never a camera's picture.
+//   silhouetteOf(m, wide?, aspect?) -> { w, h, cells (Uint8Array, 0 or 255), box: [x0, y0, x1, y1] 0..1 across the picture, (0, 0) top left } or null
+const B64 = new Uint8Array(128); [...'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'].forEach((c, i) => { B64[c.charCodeAt(0)] = i; });
+export function silhouetteOf(m, wide = WIDE, aspect = 16 / 9) {
+  if (!m || m.type !== 'silhouette' || m.v !== 1 || typeof m.b !== 'string') return null;
+  const { w, h } = m, int = n => Number.isInteger(n) && n > 7 && n <= 320 && n % 8 === 0;
+  if (!int(w) || !int(h) || ![m.x0, m.x1, m.y0, m.y1].every(fin) || m.x0 === m.x1 || m.y0 === m.y1 || m.b.length < Math.ceil(w * h / 6)) return null;
+  const cells = new Uint8Array(w * h), high = wide / aspect;
+  for (let i = 0; i < cells.length; i++) if (B64[m.b.charCodeAt((i / 6) | 0) & 127] >> (5 - i % 6) & 1) cells[i] = 255;
+  return { w, h, cells, box: [0.5 + m.x0 / wide, 1 - m.y0 / high, 0.5 + m.x1 / wide, 1 - m.y1 / high] };
 }

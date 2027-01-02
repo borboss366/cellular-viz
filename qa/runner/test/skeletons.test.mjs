@@ -1,9 +1,9 @@
 // A dancer's hands and feet as strokes (experiments/host/skeletons.js), on the made-up dancer and on single faults.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSkeletonAdapter, skeletonsOf, skeletonPortOf, LIMB, WIDE } from '../../../experiments/host/skeletons.js';
+import { createSkeletonAdapter, silhouetteOf, skeletonsOf, skeletonPortOf, LIMB, WIDE } from '../../../experiments/host/skeletons.js';
 import http from 'node:http';
-import { createPlacer, serve } from '../../../bolt/bridge.mjs';
+import { createPlacer, serve, shapeOf } from '../../../bolt/bridge.mjs';
 import { fakeDancer, truth, DANCE } from '../../../experiments/skeletons-fake.mjs';
 
 const H = WIDE * 9 / 16, T0 = 100;
@@ -94,4 +94,18 @@ test('the bridge serves this machine and the experiments folder only', async () 
     assert.equal(await get('/experiments/%2e%2e/CLAUDE.md'), 404); assert.equal(await get('/experiments/scene.html', { host: 'evil.test' }), 403);
     assert.equal(await get('/events', { origin: 'http://evil.test' }), 403);
   } finally { s.srv.close(); s.srv.closeAllConnections(); }
+});
+test('furniture taken for a person for two pictures gives no stroke', () => {
+  const { ev, ad } = rig();
+  for (let i = 0; i < 90; i++) { const t = i / 30; ad.message({ type: 'skeletons', v: 1, id: 'x', t: 1000 * t, people: i % 10 < 2 ? [{ k: 1 + (i / 10 | 0) % 2, limbs: { rh: [0.3 * (i % 2), 1] } }] : [] }, T0 + t); ad.frame(T0 + t); }
+  assert.equal(ev.length, 0);
+});
+test('the shape: bits in the right place, mirrored by its box, junk refused', () => {
+  const bits = Buffer.alloc(2880); bits[0] = 0x80; bits[2879] = 1;   // the first and the last cell
+  const m = shapeOf({ t: 5, n: 1, m: { w: 160, h: 144, z: 2520, b: bits.toString('base64') } }, 1), s = silhouetteOf(m);
+  assert.equal(s.cells.reduce((a, c) => a + c, 0), 510); assert.equal(s.cells[0], 255); assert.equal(s.cells[23039], 255);
+  assert.ok(Math.abs(m.x0 - 1.6) < 1e-9 && Math.abs(m.x1 + 1.6) < 1e-9 && Math.abs(m.y0 - 2.44) < 1e-9);
+  assert.ok(s.box[0] > s.box[2] && s.box[1] < s.box[3]);
+  assert.equal(silhouetteOf({ ...m, b: 'AA' }), null); assert.equal(silhouetteOf({ ...m, w: 7 }), null); assert.equal(shapeOf({ t: 1, m: { z: 0 } }, 1), null);
+  assert.ok(silhouetteOf(fakeDancer().shape(30)).cells.filter(Boolean).length > 1000);
 });

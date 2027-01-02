@@ -44,6 +44,16 @@ export function createPlacer({ height = null } = {}) {
   } };
 }
 
+// the window's shape { t, capture?, m: { w, h, z, b } } -> the `silhouette` message: cells over the whole 640 x 576
+// picture, placed at z (mm, the nearest person's distance) as the limbs are
+export function shapeOf(d, height) {
+  const m = d && d.m;
+  if (!m || !(m.z > 0) || typeof m.b !== 'string' || m.b.length > 8000) return null;
+  const k = m.z / 1000 / LENS.F;
+  return { type: 'silhouette', v: 1, id: 'bolt', t: Math.round(Number.isFinite(d.capture) ? d.capture : d.t * 1000), w: m.w, h: m.h,
+    x0: LENS.CX * k, x1: (LENS.CX - 640) * k, y0: height + LENS.CY * k, y1: height - (576 - LENS.CY) * k, b: m.b };
+}
+
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = fs.realpathSync(path.join(HERE, '..', 'experiments'));
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.jpg': 'image/jpeg', '.png': 'image/png', '.wasm': 'application/wasm' };
 export function serve(port = SKELETON_PORT) {
@@ -67,10 +77,10 @@ export function serve(port = SKELETON_PORT) {
 async function main(argv) {
   const opt = (k, d) => { const i = argv.indexOf('--' + k); return i >= 0 ? argv[i + 1] : d; }, file = opt('replay'), h = opt('height');
   if (h !== undefined && !(+h > 0 && +h < 4)) { console.error('--height is metres over the floor, 0 to 4'); process.exit(2); }
-  const placer = createPlacer({ height: h === undefined ? null : +h }), s = await serve(+opt('port', SKELETON_PORT)); let n = 0, people = 0, bad = 0;
-  const take = d => { const m = placer.line(d); if (!m) { bad++; return; } n++; people = m.people.length; s.give(m); };
-  console.log(`the dancer in Flow Lab: http://localhost:${s.port}/experiments/scene.html?s=13-flow-lab&recipe=ink&clock=metronome&skeleton=${s.port === SKELETON_PORT ? 1 : s.port}`);
-  setInterval(() => { console.log(`${(n / 5).toFixed(0)} pictures a second, ${people} people, camera ${placer.height.toFixed(2)} m over the floor${bad ? `, ${bad} bad lines` : ''}`); n = 0; }, 5000);
+  const placer = createPlacer({ height: h === undefined ? null : +h }), s = await serve(+opt('port', SKELETON_PORT)); let n = 0, people = 0, bad = 0, shapes = 0;
+  const take = d => { if (d && d.m) { const w = shapeOf(d, placer.height); if (w) { shapes++; s.give(w); } else bad++; return; } const m = placer.line(d); if (!m) { bad++; return; } n++; people = m.people.length; s.give(m); };
+  console.log(`the dancer in Flow Lab: http://localhost:${s.port}/experiments/scene.html?s=13-flow-lab&recipe=ink&clock=metronome&muted=1&capture=1&skeleton=${s.port === SKELETON_PORT ? 1 : s.port}`);
+  setInterval(() => { console.log(`${(n / 5).toFixed(0)} pictures a second, ${people} people, ${(shapes / 5).toFixed(0)} shapes a second, camera ${placer.height.toFixed(2)} m over the floor${bad ? `, ${bad} bad lines` : ''}`); n = 0; shapes = 0; }, 5000);
   if (file) {
     const L = fs.readFileSync(file, 'utf8').split('\n').flatMap(l => { try { const d = JSON.parse(l); return Number.isFinite(d.t) && Array.isArray(d.p) ? [d] : []; } catch { return []; } });
     if (!L.length) { console.error('no joints in that file'); process.exit(2); }

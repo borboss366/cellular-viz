@@ -35,5 +35,18 @@ export function fakeDancer({ people = 1, seed = 1, faults = true } = {}) {
     }
     return { type: 'skeletons', v: 1, id: 'fake', t: 1000 * t, people: list };
   }
-  return { read, truth, at(t) { const i = Math.floor(t * DANCE.RATE + 1e-9); if (i === last) return null; last = i; return read(i); } };
+  // the same dancers as a shape (host/skeletons.js, silhouette): capsules from limb to limb, 160 x 144 cells over 4 x 2.4 m
+  function shape(i) {
+    const W = 160, H = 144, t = i / DANCE.RATE, bits = new Uint8Array(W * H / 8), caps = [];
+    for (let p = 0; p < people; p++) {
+      const l = truth(t, p), c = (l.lf[0] + l.rf[0]) / 2, hip = [c, 0.95], neck = [c * 0.9 + (l.lh[0] + l.rh[0]) * 0.05, 1.5];
+      caps.push([hip, neck, 0.17], [neck, [neck[0], 1.68], 0.1], [[neck[0] - 0.18, 1.42], l.lh, 0.055], [[neck[0] + 0.18, 1.42], l.rh, 0.055], [[c - 0.08, 0.9], l.lf, 0.075], [[c + 0.08, 0.9], l.rf, 0.075]);
+    }
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const X = 2 - 4 * (x + 0.5) / W, Y = 2.4 - 2.4 * (y + 0.5) / H;   // the camera's way round, as the real one
+      for (const [a, b, r] of caps) { const dx = b[0] - a[0], dy = b[1] - a[1], u = Math.max(0, Math.min(1, ((X - a[0]) * dx + (Y - a[1]) * dy) / (dx * dx + dy * dy || 1))); if (Math.hypot(X - a[0] - u * dx, Y - a[1] - u * dy) < r) { bits[(y * W + x) >> 3] |= 128 >> (x & 7); break; } }
+    }
+    return { type: 'silhouette', v: 1, id: 'fake', t: 1000 * t, w: W, h: H, x0: 2, x1: -2, y0: 2.4, y1: 0, b: btoa(String.fromCharCode(...bits)) };
+  }
+  return { read, shape, truth, at(t) { const i = Math.floor(t * DANCE.RATE + 1e-9); if (i === last) return null; last = i; return read(i); } };
 }
