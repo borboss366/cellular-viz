@@ -22,6 +22,8 @@ the limit and the new ones near it.
   54 (0.002), 55 (0.003), 56 (0.000), 57 (0.000).
 - Every other scene measured the same as on 25 Dec.
 
+**The user's marks (2 Jan):** rework 26 and 45, leave 52 and 44. Both reworks merged in #747; their new numbers are in the mark column, the measured columns stay as measured on 31 Dec.
+
 Still open from 25 Dec: none of the first table's rows has a mark yet; 26 Lattice Gas (0.078) and 45 Zeta Canyon
 (0.036) are over the limit as then; 06 Lenia Effects is still inconclusive.
 
@@ -38,7 +40,7 @@ Still open from 25 Dec: none of the first table's rows has a mark yet; 26 Lattic
 | 28-aurora | set | 0.010 | 2.13 | +0.008 | +0.009 | 0.013 | 0.042 / 0.038 | 0.010 |  |  |
 | 18-little-bang-2 | set | 0.010 | 3.07 | +0.009 | +0.009 | 0.014 | 0.032 / 0.029 | 0.010 |  |  |
 | 29-neon-tunnel | set | 0.003 | 1.17 | +0.001 | +0.000 | 0.007 | 0.029 / 0.029 | 0.003 |  |  |
-| 26-lattice-gas | set | **0.078** | 1.03 | +0.030 | +0.025 | 0.068 | 0.216 / 0.186 | 0.078 | the kick lifts the final pass's bloom gain ×1.5 and gain ×1.25 over the whole picture: a pumped bloom (25 Dec) |  |
+| 26-lattice-gas | set | **0.078** | 1.03 | +0.030 | +0.025 | 0.068 | 0.216 / 0.186 | 0.078 | the kick lifts the final pass's bloom gain ×1.5 and gain ×1.25 over the whole picture: a pumped bloom (25 Dec) | rework, the user 2 Jan: done in #747 (0.034 on the Mac, 0.031 on the box; kick step +0.005; what is left is the bursts' own level) |
 | 30-glyph-rain | set | 0.005 | 1.23 | +0.004 | +0.002 | 0.006 | 0.032 / 0.029 | 0.005 |  |  |
 | 32-crab-walk | set | 0.005 | 1.00 | +0.003 | +0.002 | 0.006 | 0.036 / 0.035 | 0.005 |  |  |
 | 31-gauge-lattice | set | 0.012 | 2.00 | +0.007 | +0.003 | 0.010 | 0.041 / 0.034 | 0.012 |  |  |
@@ -61,14 +63,14 @@ Still open from 25 Dec: none of the first table's rows has a mark yet; 26 Lattic
 | 55-particle-lenia | test-set | 0.003 | 1.93 | +0.001 | +0.001 | 0.004 | 0.061 / 0.062 | new |  |  |
 | 39-psy-pulse | neither | 0.003 | 3.13 | +0.003 | +0.002 | 0.004 | 0.053 / 0.051 | 0.003 |  |  |
 | 43-shape-shifter-three | neither | 0.009 | 2.00 | +0.003 | +0.003 | 0.009 | 0.051 / 0.046 | 0.009 |  |  |
-| 44-skate-park-three | neither | **0.032** | 1.40 | +0.008 | +0.009 | 0.032 | 0.045 / 0.034 | 0.030 | a light packet runs along the rail every beat, so the rail is always lit: a level about 0.01 higher, small swing (25 Dec) |  |
-| 45-zeta-canyon | neither | **0.036** | 3.97 | -0.006 | -0.008 | 0.125 | 0.312 / 0.299 | 0.036 | the kick lifts the ground and lights every crest, and the crests cover much of the frame (25 Dec) |  |
+| 44-skate-park-three | neither | **0.032** | 1.40 | +0.008 | +0.009 | 0.032 | 0.045 / 0.034 | 0.030 | a light packet runs along the rail every beat, so the rail is always lit: a level about 0.01 higher, small swing (25 Dec) | leave (the user, 2 Jan) |
+| 45-zeta-canyon | neither | **0.036** | 3.97 | -0.006 | -0.008 | 0.125 | 0.312 / 0.299 | 0.036 | the kick lifts the ground and lights every crest, and the crests cover much of the frame (25 Dec) | rework, the user 2 Jan: done in #747 (0.023, under the limit; the kick lights only this beat's ring crest) |
 | 46-traveller-video | neither | 0.013 | 2.00 | +0.008 | +0.008 | 0.015 | 0.041 / 0.036 | 0.013 |  |  |
 | 47-tiger-leaves | neither | 0.002 | 4.20 | +0.000 | +0.000 | 0.005 | 0.046 / 0.046 | 0.002 |  |  |
 | 48-carousel-cake | neither | 0.002 | 1.20 | +0.000 | +0.000 | 0.003 | 0.029 / 0.028 | new |  |  |
 | 50-paint-water | neither | 0.022 | 1.63 | +0.001 | -0.000 | 0.018 | 0.169 / 0.155 | new | under the limit |  |
 | 51-liquid-face | neither | 0.000 | 4.97 | -0.000 | -0.000 | 0.002 | 0.008 / 0.008 | new |  |  |
-| 52-falling-leaves | neither | **0.042** | 3.67 | +0.001 | +0.002 | 0.010 | 0.162 / 0.125 | new | the kick turns leaves face-on to the sun, so more light comes through them; a level, not a pulse: the frame stays about 0.04 brighter all bar (range in the bar 0.010, kick step +0.001) |  |
+| 52-falling-leaves | neither | **0.042** | 3.67 | +0.001 | +0.002 | 0.010 | 0.162 / 0.125 | new | the kick turns leaves face-on to the sun, so more light comes through them; a level, not a pulse: the frame stays about 0.04 brighter all bar (range in the bar 0.010, kick step +0.001) | leave (the user, 2 Jan) |
 | 53-cyber-leaves | neither | 0.021 | 2.50 | +0.002 | +0.002 | 0.006 | 0.079 / 0.060 | new | under the limit; 52's leaf turning, in 53's look |  |
 
 The unit question of 25 Dec stands: in display luma (Y′) instead of linear L, the dark scenes' numbers are larger
