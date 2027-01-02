@@ -48,7 +48,9 @@ name any of them; otherwise read only what your task needs:
   `docs/CELLULAR_VIZ_BRIEF_CAMERA_KIT.md` (#622),
   `docs/CELLULAR_VIZ_BRIEF_BLENDER_BADGER.md` (#609),
   `docs/CELLULAR_VIZ_BRIEF_FLOW_LAB_ENGINE.md` (#526: its stir gesture
-  and the look at the rig).
+  and the look at the rig),
+  `docs/CELLULAR_VIZ_BRIEF_LIDAR_MQTT.md` (the lidar's people for the
+  home too; stage 3 waits for the user).
 - **Built, the reference for how things work:**
   `docs/CELLULAR_VIZ_BRIEF_SCENE_HOST.md`,
   `docs/CELLULAR_VIZ_BRIEF_CONTROLS.md` (its stage 4 is open, #514),

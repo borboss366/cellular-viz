@@ -2,6 +2,10 @@
 
 **27 Dec: `docs/scenes/52-falling-leaves.md` changes how a scene receives bodies ("One input": a scene declares one gesture, `wind`, and an adapter turns bodies into it). The message, the fake walkers with their faults and the lidar bridge stay as written here.**
 
+**2 Jan: `docs/CELLULAR_VIZ_BRIEF_LIDAR_MQTT.md` adds a second way out
+of the lidar's bridge, for the home. The `bodies` message stays as
+written here.**
+
 Owner, 29 Nov, on the user's request. He wants to start the lidar
 scenes before the lidar is on the wall, and to use the same input in
 the leaves, the flow scenes and the tunnel, "like a knob".
