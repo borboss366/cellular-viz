@@ -84,64 +84,140 @@ struct FloorLine {
   }
 }
 
-/// The people's shape as one mask of 160 x 144 cells (4 x 4 depth pixels each), not mirrored: what stands at each person's
-/// distance and hangs together with their joints, without the floor.
+/// The people's shape as a mask of 160 x 144 cells (4 x 4 depth pixels each), not mirrored: what stands at each person's own
+/// distance, hangs together with their joints and is near their skeleton, without the floor. `mask` gives it as the camera sees
+/// it, for the window. What is sent (`sent`) is one grid at the farthest person's distance, with everybody at their true place.
 final class Silhouette {
   static let w = W / 4, h = H / 4, cells = w * h
   static let DEPTH = 450.0, PIXELS_NEEDED: UInt8 = 8     // mm each way from the body; of a cell's 16 pixels
   static let UNDER_ANKLE = 50.0, LENS = 504.0            // mm: the floor is 80 under the ankle, and 30 over it goes too; pixels
   static let HOLE = 12, SPECK = 6                        // cells: smaller holes are filled, smaller loose bits dropped
-  private var far: [Int: Double] = [:], floor: [Int: (z: Double, down: Double)] = [:]   // per person: smoothed distance; the lowest ankle, mm
-  private var previous: Set<Int> = []                    // the people of the picture before
+  static let JUMP = 400.0, AGREE = 350.0, HOLD = 0.3     // mm: a distance that changes more is not believed for HOLD s; torso joints this close agree
+  static let GROWTH = 1.6, NEWCOMER = 0.5                // times the usual size; s someone new must last while others are there: false people are short
+  static let ZONE_CONFIDENCE = 100                       // thousandths: a weak joint still says where a hand or foot may be
+  /// From the skeleton outwards, mm: hair, clothes, hands and feet fit in. A bone with a missing end counts as its other joint.
+  private static let torsoR = 300.0, headR = 250.0, limbR = 180.0, thighR = 230.0, footR = 230.0
+  private static let index = Dictionary(uniqueKeysWithValues: joints.enumerated().map { ($1.0, $0) })
+  private static let zone: [(Int, Int, Double)] = ([("neck", "body centre", torsoR), ("left shoulder", "left hip", torsoR), ("right shoulder", "right hip", torsoR),
+    ("left shoulder", "right shoulder", torsoR), ("left hip", "right hip", torsoR), ("neck", "nose", headR), ("nose", "nose", headR), ("left ear", "right ear", headR),
+    ("left shoulder", "left elbow", limbR), ("left elbow", "left wrist", limbR), ("right shoulder", "right elbow", limbR), ("right elbow", "right wrist", limbR),
+    ("left hip", "left knee", thighR), ("left knee", "left ankle", limbR), ("right hip", "right knee", thighR), ("right knee", "right ankle", limbR),
+    ("left ankle", "left ankle", footR), ("right ankle", "right ankle", footR)] as [(String, String, Double)]).map { (index[$0.0]!, index[$0.1]!, $0.2) }
+  /// Where the next joint is missing the limb may still go on from here: joint, the missing one, mm
+  private static let open: [(Int, Int, Double)] = [("left hip", "left knee", 600.0), ("right hip", "right knee", 600.0), ("left elbow", "left wrist", 400.0), ("right elbow", "right wrist", 400.0), ("left knee", "left ankle", 550.0), ("right knee", "right ankle", 550.0)].map { (index[$0.0]!, index[$0.1]!, $0.2) }
+
+  private final class Known {
+    var first: Double, last: Double, z: Double?, strange: Double?, floor: (z: Double, down: Double)?, usual = 0.0, grown: Double?
+    var places = [(x: Double, y: Double, at: Double)?](repeating: nil, count: joints.count)
+    var before = [UInt8](repeating: 0, count: cells), before2 = [UInt8](repeating: 0, count: cells), out = [UInt8](repeating: 0, count: cells)
+    var reach = [Float](repeating: .infinity, count: cells), box = (0, 0, -1, -1)   // distance to the skeleton over what is allowed there, 1 is the limit; the cells within
+    init(_ t: Double) { first = t; last = t }
+  }
+  private var known: [Int: Known] = [:], lastFrame: UInt32 = 0
   var line = FloorLine()
-  private var before = [UInt8](repeating: 0, count: cells), before2 = [UInt8](repeating: 0, count: cells), lastFrame: UInt32 = 0
   var always = false                                     // for tests on single pictures
-  private(set) var nearest = 0, times: [Double] = []
+  private(set) var farthest = 0, sent: [UInt8] = [], times: [Double] = []
 
   /// nil when nobody has a distance
   func mask(_ p: Packet, _ people: [Person]) -> [UInt8]? {
     let start = ProcessInfo.processInfo.systemUptime
     defer { times.append((ProcessInfo.processInfo.systemUptime - start) * 1000); if times.count > 20000 { times.removeFirst(10000) } }
-    if p.frame < lastFrame || p.frame > lastFrame + 2 { for i in 0..<Self.cells { before[i] = 0; before2[i] = 0 }; previous = [] }
-    lastFrame = p.frame
-    let here = Set(people.map { $0.number }); far = far.filter { here.contains($0.key) }; floor = floor.filter { here.contains($0.key) }
-    var all = [UInt8](repeating: 0, count: Self.cells), any = false; nearest = Int.max
-    defer { previous = here }
-    // someone not in the picture before gets no shape yet: false people last one picture
-    for who in people where previous.contains(who.number) || always {
-      if let mm = who.torsoMM.map(Double.init) { far[who.number] = far[who.number].map { $0 + 0.5 * (mm - $0) } ?? mm }
-      guard let z = far[who.number] else { continue }
-      any = true; nearest = min(nearest, Int(z.rounded()))
+    if p.frame < lastFrame || p.frame > lastFrame + 2 { known = [:] }
+    lastFrame = p.frame; known = known.filter { p.time - $0.value.last <= FORGET_SECONDS }
+    var here: [(Known, Double)] = []
+    for who in people {
+      let isNew = known[who.number] == nil, k = known[who.number] ?? Known(p.time), others = known.contains { $0.key != who.number && p.time - $0.value.last < 0.5 && $0.value.first < k.first }
+      known[who.number] = k; if p.time - k.last > 0.1 { clear(k) }
+      k.last = p.time; steady(k, who, p.time)
+      // someone new gets no shape yet: most false people last one picture, those on the wall behind a dancer up to a third of a second
+      if !always && (isNew || others && p.time - k.first < Self.NEWCOMER) { continue }
+      guard let z = k.z else { continue }
       var low: (z: Double, down: Double)? = nil
       for name in ["left ankle", "right ankle"] {
         guard let a = who.joints[name] else { continue }
-        let distance = a.mm.map(Double.init) ?? z, under: Double = (a.y - Double(H) / 2) / Self.LENS * distance
+        let own = a.mm.map(Double.init), distance = own.map { abs($0 - z) < Self.JUMP ? $0 : z } ?? z, under: Double = (a.y - Double(H) / 2) / Self.LENS * distance
         if under > low?.down ?? -.infinity { low = (distance, under) }
       }
-      if let low { floor[who.number] = low; if who.joints.count > 12 { line.add(low.z, low.down) } }
-      add(who, p.depth, z, floor[who.number], &all)
+      if let low { k.floor = low; if who.joints.count > 12 { line.add(low.z, low.down) } }
+      reach(k, who, z, p.time); k.out = [UInt8](repeating: 0, count: Self.cells)
+      add(who, p.depth, z, k); here.append((k, z))
     }
-    guard any else { return nil }
-    fillHoles(&all)
-    // A cell that was there in both pictures before stays for one more: no flicker, and nothing appears late.
-    var out = all
-    for i in 0..<Self.cells where before[i] & before2[i] == 1 { out[i] = 1 }
-    before2 = before; before = all
-    return out
+    guard !here.isEmpty else { return nil }
+    // what two people both claim is the one's whose skeleton is nearer
+    if here.count > 1 { for i in 0..<Self.cells {
+      var best = -1; for (n, a) in here.enumerated() where a.0.out[i] == 1 { if best < 0 { best = n } else if a.0.reach[i] < here[best].0.reach[i] { here[best].0.out[i] = 0; best = n } else { a.0.out[i] = 0 } }
+    } }
+    for (k, z) in here {
+      fillHoles(&k.out); let now = k.out
+      // A cell that was there in both pictures before stays for one more: no flicker, and nothing appears late.
+      for i in 0..<Self.cells where k.before[i] & k.before2[i] == 1 { k.out[i] = 1 }
+      // a shape that suddenly grows has caught something else: the one before stays, for HOLD s at most
+      let size = Double(now.reduce(0) { $0 + Int($1) }) * z * z
+      if k.usual > 0, size > Self.GROWTH * k.usual, p.time - (k.grown ?? p.time) < Self.HOLD { k.grown = k.grown ?? p.time; k.out = k.before; continue }
+      k.usual = k.grown != nil && size > Self.GROWTH * k.usual ? size : max(size, k.usual * 0.995); k.grown = nil
+      k.before2 = k.before; k.before = now
+    }
+    var all = [UInt8](repeating: 0, count: Self.cells)
+    for (k, _) in here { for i in 0..<Self.cells { all[i] |= k.out[i] } }
+    let far = here.map { $0.1 }.max()!; farthest = Int(far.rounded())
+    if here.count == 1 { sent = all } else {
+      sent = [UInt8](repeating: 0, count: Self.cells)
+      for (k, z) in here { place(k.out, far / z) }
+      fillHoles(&sent)
+    }
+    return all
   }
 
-  private func add(_ who: Person, _ depth: [UInt16], _ z: Double, _ floor: (z: Double, down: Double)?, _ all: inout [UInt8]) {
-    let w = Self.w, h = Self.h, lo = UInt16(max(1, z - Self.DEPTH)), hi = z + Self.DEPTH
+  private func clear(_ k: Known) { for i in 0..<Self.cells { k.before[i] = 0; k.before2[i] = 0 } }
+
+  /// The person's distance: the torso joints that agree, smoothed; a jump counts only once it has lasted.
+  private func steady(_ k: Known, _ who: Person, _ t: Double) {
+    guard var mm = who.torsoMM.map(Double.init) else { return }
+    let v = torso.compactMap { who.joints[$0]?.mm.map(Double.init) }.sorted()
+    if v.count > 2 {
+      var best: ArraySlice<Double> = []
+      for i in v.indices { let group = v[i...].prefix { $0 - v[i] <= Self.AGREE }; if group.count > best.count || group.count == best.count && k.z != nil && abs(group.first! - k.z!) < abs(best.first! - k.z!) { best = group } }
+      if mm < best.first! || mm > best.last! { mm = best[best.startIndex + best.count / 2] }
+    }
+    guard let z = k.z else { k.z = mm; return }
+    if abs(mm - z) > Self.JUMP { k.strange = k.strange ?? t; if t - k.strange! < Self.HOLD { return }; k.z = mm } else { k.z = z + 0.5 * (mm - z) }
+    k.strange = nil
+  }
+
+  /// How far each cell is from the skeleton. A joint that is missing keeps its last place for HOLD s.
+  private func reach(_ k: Known, _ who: Person, _ z: Double, _ t: Double) {
+    for i in joints.indices where who.row[i * 4 + 3] > Self.ZONE_CONFIDENCE { k.places[i] = (Double(who.row[i * 4]) / 40, Double(who.row[i * 4 + 1]) / 40, t) }   // in cells
+    let at = k.places.map { q in q.flatMap { t - $0.at <= Self.HOLD ? $0 : nil } }, scale = Self.LENS / z / 4
+    for i in 0..<Self.cells { k.reach[i] = .infinity }
+    k.box = (Self.w, Self.h, -1, -1)
+    func bone(_ a: (x: Double, y: Double, at: Double), _ b: (x: Double, y: Double, at: Double), _ mm: Double) {
+      let r = Float(mm * scale), ax = Float(a.x), ay = Float(a.y), dx = Float(b.x) - ax, dy = Float(b.y) - ay, l = max(dx * dx + dy * dy, 1e-6)
+      let x0 = max(0, Int(min(ax, ax + dx) - r)), x1 = min(Self.w - 1, Int(max(ax, ax + dx) + r)), y0 = max(0, Int(min(ay, ay + dy) - r)), y1 = min(Self.h - 1, Int(max(ay, ay + dy) + r))
+      guard x0 <= x1, y0 <= y1 else { return }
+      k.box = (min(k.box.0, x0), min(k.box.1, y0), max(k.box.2, x1), max(k.box.3, y1))
+      k.reach.withUnsafeMutableBufferPointer { o in for y in y0...y1 { for x in x0...x1 {
+        let px = Float(x) + 0.5 - ax, py = Float(y) + 0.5 - ay, s = min(1, max(0, (px * dx + py * dy) / l)), ex = px - s * dx, ey = py - s * dy, d = (ex * ex + ey * ey) / (r * r)
+        if d < o[y * Self.w + x] { o[y * Self.w + x] = d }   // squared
+      } } }
+    }
+    for (a, b, r) in Self.zone { if let p = at[a] ?? at[b] { bone(p, at[b] ?? p, r) } }
+    for (a, b, r) in Self.open where at[b] == nil { if let p = at[a] { bone(p, p, r) } }
+  }
+
+  private func add(_ who: Person, _ depth: [UInt16], _ z: Double, _ k: Known) {
+    let w = Self.w, h = Self.h, lo = UInt16(max(1, z - Self.DEPTH)), hi = z + Self.DEPTH, (x0, y0, x1, y1) = k.box
+    guard x0 <= x1, y0 <= y1 else { return }
     var near = [UInt8](repeating: 0, count: Self.cells)
     depth.withUnsafeBufferPointer { d in near.withUnsafeMutableBufferPointer { n in
-      for v in 0..<H {
+      for v in y0 * 4..<(y1 + 1) * 4 {
         // the floor as a limit on the depth in this row: (v - middle) / LENS * depth <= its height there
         var far = hi; let drop = Double(v - H / 2) / Self.LENS - line.slope
-        if let f = floor, v > H / 2, drop > 0.02 { far = min(far, max(0, f.down + Self.UNDER_ANKLE - line.slope * f.z) / drop) }
+        if let f = k.floor, v > H / 2, drop > 0.02 { far = min(far, max(0, f.down + Self.UNDER_ANKLE - line.slope * f.z) / drop) }
         if far < Double(lo) { continue }
         let top = UInt16(min(65534, far)), span = top - lo, row = v * W, cell = v / 4 * w
-        for u in 0..<W { n[cell + u >> 2] &+= (d[row + u] &- lo) <= span ? 1 : 0 }
+        for u in x0 * 4..<(x1 + 1) * 4 { n[cell + u >> 2] &+= (d[row + u] &- lo) <= span ? 1 : 0 }
       }
+      for i in 0..<Self.cells where k.reach[i] > 1 { n[i] = 0 }
     } }
     // from the joints outwards, over cells that touch, also at a corner
     var seen = [Bool](repeating: false, count: Self.cells), list: [Int] = []; list.reserveCapacity(6000)
@@ -153,11 +229,20 @@ final class Silhouette {
       while at < list.count {
         let i = list[at], x = i % w, y = i / w; at += 1
         for yy in max(0, y - 1)...min(h - 1, y + 1) { for xx in max(0, x - 1)...min(w - 1, x + 1) {
-          let k = yy * w + xx; if near[k] >= Self.PIXELS_NEEDED && !seen[k] { seen[k] = true; list.append(k) }
+          let q = yy * w + xx; if near[q] >= Self.PIXELS_NEEDED && !seen[q] { seen[q] = true; list.append(q) }
         } }
       }
-      if list.count >= Self.SPECK { for i in list { all[i] = 1 } }
+      if list.count >= Self.SPECK { for i in list { k.out[i] = 1 } }
     }
+  }
+
+  /// One person's mask into `sent`, `f` times nearer to the picture's middle; looked up backwards and between cells, so no holes.
+  private func place(_ m: [UInt8], _ f: Double) {
+    let w = Self.w, h = Self.h, cx = Double(w) / 2, cy = Double(h) / 2
+    for y in 0..<h { let v = (Double(y) + 0.5 - cy) * f + cy - 0.5; if v <= -1 || v >= Double(h) { continue }; let y0 = Int(v.rounded(.down)), b = v - Double(y0)
+      for x in 0..<w { let u = (Double(x) + 0.5 - cx) * f + cx - 0.5; if u <= -1 || u >= Double(w) { continue }; let x0 = Int(u.rounded(.down)), a = u - Double(x0)
+        func at(_ i: Int, _ j: Int) -> Double { m[min(h - 1, max(0, j)) * w + min(w - 1, max(0, i))] == 1 ? 1 : 0 }
+        if (1 - b) * ((1 - a) * at(x0, y0) + a * at(x0 + 1, y0)) + b * ((1 - a) * at(x0, y0 + 1) + a * at(x0 + 1, y0 + 1)) >= 0.5 { sent[y * w + x] = 1 } } }
   }
 
   private func fillHoles(_ m: inout [UInt8]) {
@@ -181,7 +266,7 @@ final class Silhouette {
   func message(_ p: Packet, _ m: [UInt8]) -> [UInt8] {
     var bits = Data(count: Self.cells / 8)
     bits.withUnsafeMutableBytes { (b: UnsafeMutableRawBufferPointer) in for i in 0..<Self.cells where m[i] == 1 { b[i >> 3] |= 0x80 >> UInt8(i & 7) } }
-    return Array((String(format: "{\"t\":%.3f,\"capture\":%.1f,\"n\":%u,\"m\":{\"w\":%d,\"h\":%d,\"z\":%d,\"b\":\"", p.time, p.time * 1000, p.frame, Self.w, Self.h, nearest)
+    return Array((String(format: "{\"t\":%.3f,\"capture\":%.1f,\"n\":%u,\"m\":{\"w\":%d,\"h\":%d,\"z\":%d,\"b\":\"", p.time, p.time * 1000, p.frame, Self.w, Self.h, farthest)
       + bits.base64EncodedString() + "\"}}\n").utf8)
   }
 
@@ -495,14 +580,22 @@ final class Screen: NSView {
     s.draw(at: NSPoint(x: x + (width - s.size(withAttributes: a).width) / 2, y: y), withAttributes: a)
   }
   static let CORNER = NSSize(width: 360, height: 384)
-  var corner = false, note = ""   // note: a line from dance.sh --video
+  var corner = false, note = "", music = ""   // lines from dance.sh --video and --music
   /// The picture with the skeleton, and one line under it.
   private func drawCorner() {
     let big = CGRect(x: 0, y: 0, width: 360, height: 324), bar = CGRect(x: 0, y: 324, width: 360, height: 60)
     guard let s = shown else { text(message, 14, 340, 18); return }
     put(s.ir, big); if let o = s.outline { put(o, big) }
     people(s, big, line: 2, dot: 3)
-    if !note.isEmpty {
+    if !music.isEmpty {
+      let y: CGFloat = note.isEmpty ? 0 : 34
+      NSColor.black.withAlphaComponent(0.7).setFill(); CGRect(x: 0, y: y, width: 360, height: 30).fill()
+      centred(music, 0, y + 5, 360, 16, music.hasSuffix("BPM") ? .systemGreen : music.hasSuffix("LISTENING") ? .white : .systemOrange)
+    }
+    if note.hasPrefix("REC IN ") {   // large, to be read from where they dance
+      NSColor.black.withAlphaComponent(0.55).setFill(); CGRect(x: 0, y: 0, width: 360, height: 324).fill()
+      centred(String(note.suffix(1)), 0, 20, 360, 230, .systemRed)
+    } else if !note.isEmpty {
       NSColor.black.withAlphaComponent(0.7).setFill(); CGRect(x: 0, y: 0, width: 360, height: 34).fill()
       centred((note == "REC" ? "● " : "") + note, 0, 4, 360, 21, note == "REC" ? .systemRed : note == "VIDEO SAVED" ? .systemGreen : .white)
     }
@@ -592,8 +685,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     receiver.onStop = { self.session.save(); DispatchQueue.main.async { self.view.message = "The camera stopped"; self.view.needsDisplay = true } }
     receiver.start()
     if corner {
-      let path = (CommandLine.arguments[2] as NSString).deletingLastPathComponent + "/video.status"
-      Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [view] _ in view.note = (try? String(contentsOfFile: path, encoding: .utf8)) ?? "" }
+      let path = (CommandLine.arguments[2] as NSString).deletingLastPathComponent + "/"
+      Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [view] _ in view.note = (try? String(contentsOfFile: path + "video.status", encoding: .utf8)) ?? ""
+        view.music = (try? String(contentsOfFile: path + "music.status", encoding: .utf8)) ?? "" }
     }
     let t = Thread { self.work() }; t.qualityOfService = .userInteractive; t.start()
     if let (path, after) = shot { DispatchQueue.main.asyncAfter(deadline: .now() + after) { self.save(path) } }
@@ -614,7 +708,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
       let everyone = people + all.filter { $0.joints.isEmpty }  // number 0: only weak joints, not shown
       live.send(jointLine(p, everyone, limit: MAX_DATAGRAM))
       let mask = people.isEmpty ? nil : shape.mask(p, people)
-      if let m = mask { live.send(shape.message(p, m)) }
+      if mask != nil { live.send(shape.message(p, shape.sent)) }
       recorder.add(p, everyone); check.update(p, people); saver?.add(p, people)
       times.append(end); times.removeAll { end - $0 > 2 }
       let fps = times.count > 1 ? Double(times.count - 1) / (end - times[0]) : 0
@@ -668,6 +762,22 @@ if args.count >= 4, args[1] == "--mask" {
   guard let m = shape.mask(pair, who) else { fail("nobody with a distance") }
   try! Data(m).write(to: URL(fileURLWithPath: args[3]))
   print(String(decoding: jointLine(pair, who), as: UTF8.self)); exit(0)
+}
+// For tests: viewer --masks   stdin: length (4 bytes), a joints line, the depth, and so on; stdout: distance (4 bytes), ms (4, float), the mask that is sent, the mask as seen
+if args.count == 2, args[1] == "--masks" {
+  let shape = Silhouette(), input = FileHandle.standardInput, output = FileHandle.standardOutput
+  while let n = try? input.read(upToCount: 4), n.count == 4 {
+    let size = Int(n.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }); let l = try! input.read(upToCount: size)!, d = try! input.read(upToCount: PIXELS * 2)!
+    let o = try! JSONSerialization.jsonObject(with: l) as! [String: Any], p = Packet(time: o["t"] as! Double, frame: UInt32(o["n"] as! Int), depth: d.withUnsafeBytes { Array($0.bindMemory(to: UInt16.self)) }, ir: [])
+    let who = (o["p"] as! [[Int]]).filter { $0[0] > 0 }.map { a -> Person in
+      var f: [String: Found] = [:]
+      for (i, j) in joints.enumerated() where a[5 + i * 4] > 300 { f[j.0] = Found(x: Double(a[2 + i * 4]) / 10, y: Double(a[3 + i * 4]) / 10, confidence: Float(a[5 + i * 4]) / 1000, mm: POSSIBLE.contains(a[4 + i * 4]) ? a[4 + i * 4] : nil) }
+      return Person(joints: f, torsoMM: a[1] > 0 ? a[1] : nil, row: Array(a[2...]), number: a[0])
+    }
+    let m = who.isEmpty ? nil : shape.mask(p, who); var z = Int32(m == nil ? 0 : shape.farthest), ms = Float(who.isEmpty ? 0 : shape.times.last!)
+    output.write(Data(bytes: &z, count: 4) + Data(bytes: &ms, count: 4) + Data(m == nil ? [UInt8](repeating: 0, count: Silhouette.cells) : shape.sent) + Data(m ?? [UInt8](repeating: 0, count: Silhouette.cells)))
+  }
+  exit(0)
 }
 guard args.count >= 3 else { fail("viewer <socket> <session.json> [--quiet] [--shot <file.png> <seconds>] [--max-mb <n>] [--save-far <folder>]") }
 let shotAt = args.firstIndex(of: "--shot").flatMap { $0 + 2 < args.count ? (args[$0 + 1], Double(args[$0 + 2]) ?? 5) : nil }
