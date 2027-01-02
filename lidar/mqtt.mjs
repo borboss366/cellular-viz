@@ -17,13 +17,15 @@ export const prefixOf = name => { if (!NAME.test(name || '')) throw new Error(`-
 
 export function createMqttOut({ client, name = 'room', maxBuffer = MQTT.MAX_BUFFER }) {
   const prefix = prefixOf(name), kept = new Map(), view = { sent: 0, kept: 0, dropped: 0, again: 0, faults: 0 };
+  let closing = false;   // once offline is said, nothing after it: it must stay the last status
   const pub = (topic, body, retain) => { try { client.publish(topic, body, { qos: retain ? 1 : 0, retain }); view.sent++; } catch { view.faults++; } };
   const busy = () => (client.stream?.writableLength || 0) > maxBuffer;
-  client.on('connect', () => { for (const [topic, body] of kept) { pub(topic, body, true); view.again++; } });
+  client.on('connect', () => { if (closing) return; for (const [topic, body] of kept) { pub(topic, body, true); view.again++; } });
   client.on('error', () => { view.faults++; });   // a refused name or password, a broker gone: counted, never thrown
   return {
     view, prefix,
     send(messages) {
+      if (closing) return;
       for (const m of messages || []) {
         const topic = prefix + m.topic, body = m.payload === null ? '' : JSON.stringify(m.payload);   // null: the retained value cleared
         if (m.retain) { kept.set(topic, body); view.kept = kept.size; if (client.connected) pub(topic, body, true); }
@@ -33,7 +35,7 @@ export function createMqttOut({ client, name = 'room', maxBuffer = MQTT.MAX_BUFF
     },
     // a clean stop: offline said (retained), then the client ended; the last will says the same if the process dies
     close(now = Date.now()) {
-      const body = JSON.stringify({ v: 1, t: now, state: 'offline' });
+      closing = true; const body = JSON.stringify({ v: 1, t: now, state: 'offline' });
       kept.set(prefix + 'status', body);
       // resolves once, in CLOSE_MS at most, whatever the broker does after the publish
       return new Promise(ok => {

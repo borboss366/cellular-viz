@@ -33,6 +33,7 @@ test('the last will: offline, retained, on status; a clean stop says offline its
   assert.equal(o.username, 'u'); assert.equal(o.password, 'p'); assert.equal(o.queueQoSZero, false); assert.equal(o.clean, true);
   const c = new Client(), out = createMqttOut({ client: c, name: 'room' }); await out.close(W0);
   assert.deepEqual(c.sent.at(-1), { topic: 'cv/lidar/room/status', body: JSON.stringify({ v: 1, t: W0, state: 'offline' }), qos: 1, retain: true }); assert.ok(c.ended);
+  const n = c.sent.length; out.send([{ topic: 'status', payload: { v: 1, t: W0 + 1, state: 'no-scans' }, retain: true }]); c.emit('connect'); assert.equal(c.sent.length, n, 'nothing after offline');
 });
 
 test('the broker away: nothing queues, people dropped; back: the last of each retained topic, once', () => {

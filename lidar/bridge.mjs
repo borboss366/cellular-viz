@@ -16,7 +16,7 @@
 //   /events?scans=1 also carries `event: home` (at most 5 a second), for the viewer
 // With --mqtt (stage 2, lidar/mqtt.mjs, the `mqtt` package in lidar/package.json, loaded only then): the home's messages
 // under cv/lidar/<name>/ as well. The broker missing, slow or stopped changes nothing on the port: nothing waits for it.
-//   The name and password come from --mqtt-auth, or ~/.cv-lidar-mqtt.json if it is there (JSON, chmod 600, not in the repo)
+//   The name and password are needed: --mqtt-auth <file>, else ~/.cv-lidar-mqtt.json (JSON, chmod 600, not in the repo)
 // It writes the area's file, and with --home the room's and the zones' files, and nothing else: no scan is kept.
 import fs from 'node:fs'; import http from 'node:http'; import os from 'node:os'; import path from 'node:path';
 import { spawn } from 'node:child_process'; import { createInterface } from 'node:readline'; import { fileURLToPath } from 'node:url';
@@ -101,7 +101,7 @@ async function main(argv) {
   const home = argv.includes('--home') || argv.includes('--mqtt') ? homeFromFiles(opt) : null, quit = [];
   if (argv.includes('--mqtt')) {
     const { connectMqtt, createMqttOut } = await import('./mqtt.mjs'), name = opt('mqtt-name', 'room'), dflt = path.join(os.homedir(), '.cv-lidar-mqtt.json');
-    let out; try { const client = await connectMqtt({ url: opt('mqtt', ''), name, authFile: opt('mqtt-auth', fs.existsSync(dflt) ? dflt : null) }); out = createMqttOut({ client, name }); let said = ''; client.on('connect', () => { said = ''; console.log(`mqtt: connected, ${out.prefix}`); }); client.on('offline', () => console.log('mqtt: not connected; trying again')); client.on('error', e => { if (e.message !== said) console.error(`mqtt: ${said = e.message}`); }); }
+    let out; try { const client = await connectMqtt({ url: opt('mqtt', ''), name, authFile: opt('mqtt-auth', fs.existsSync(dflt) ? dflt : null) }); out = createMqttOut({ client, name }); let said = ''; client.on('connect', () => { said = ''; console.log(`mqtt: connected, ${out.prefix}`); }); client.on('offline', () => console.log('mqtt: not connected; trying again')); client.on('error', e => { const m = e.message || e.code || String(e); if (m !== said) console.error(`mqtt: ${said = m}`); }); }
     catch (e) { console.error(e.message); process.exit(2); }
     const log = home.send; home.send = ms => { log(ms); out.send(ms); }; quit.push(() => out.close());
     setInterval(() => { if (out.view.dropped) console.log(`mqtt: ${out.view.dropped} people messages dropped (not connected, or the broker slow)`); out.view.dropped = 0; }, 60000);
