@@ -5,7 +5,7 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import { EventEmitter } from 'node:events'; import { createHash } from 'node:crypto';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { createMqttOut, mqttOptions, readAuth, prefixOf } from '../../../lidar/mqtt.mjs'; import { createBridge } from '../../../lidar/bridge.mjs';
-import { createHome, roomFile } from '../../../lidar/home.mjs'; import { learnRoom } from '../../../experiments/bodies-scan.mjs'; import { fakeScans } from '../../../experiments/bodies-fake-scan.mjs';
+import { createHome, roomFile } from '../../../lidar/home.mjs'; import { learnRoom } from '../../../experiments/bodies-scan.mjs'; import { fakeScans } from '../../../experiments/bodies-fake-scan.mjs'; import { mainBridge, showHash, AREAS } from './lidar-main.mjs';
 
 const W0 = 1.7e12, room = roomFile(learnRoom(Array.from({ length: 300 }, (_, i) => fakeScans({ walks: 'empty' }).at(i / 10))));
 // a made-up client: connected or not, a socket buffer of a given size (a slow broker: a full one), publishes recorded
@@ -53,15 +53,18 @@ test('a slow broker: people dropped while the socket\'s buffer is full; retained
   out.send(out.home.setZones([], W0 + 11000)); assert.deepEqual(c.sent.at(-1), { topic: 'cv/lidar/room/zones/sofa', body: '', qos: 1, retain: true });
 });
 
-// the show's bodies with MQTT on, whatever the broker does, as the hashes in lidar-home.test.mjs (main 6f7a2731)
-const MAIN = { 'one/room': '502585f115b0b2b9', 'cross+legs/room': '6f1235c8c32f1aa3', 'stand/turned': 'd5e2c1124117ee19', 'leave/room': '8c9919a791620147' };
-const AREAS = { room: { x0: -3, x1: 6, y0: 0, y1: 5, turn: 0 }, turned: { x0: -2.5, x1: 2.5, y0: 0.3, y1: 4, turn: 30 } };
-test('the broker missing, slow, refusing or stopped: the show\'s bodies are main\'s, byte for byte, and never wait', () => {
-  for (const [key, want] of Object.entries(MAIN)) for (const kind of ['up', 'missing', 'slow', 'throws', 'stops']) {
-    const [name, an] = key.split('/'), c = new Client({ connected: kind !== 'missing', buffered: kind === 'slow' ? 1e6 : 0, throws: kind === 'throws' }), out = createMqttOut({ client: c, name: 'room' });
-    const b = createBridge({ area: AREAS[an], home: createHome({ room }), send: ms => out.send(ms) }), f = fakeScans({ walks: name.replace('+legs', ''), legs: name.endsWith('+legs') }), h = createHash('sha256');
-    for (let i = 0; i < 300; i++) { if (kind === 'stops' && i === 150) c.down(); h.update(JSON.stringify(b.scan({ t: i / 10, mm: f.at(i / 10).mm, wall: W0 + i * 100 })) + '\n'); }
-    assert.equal(h.digest('hex').slice(0, 16), want, `${key}, broker ${kind}`); assert.equal(b.view.homeFaults, 0, `${key} ${kind}`);
+// the show's bodies with MQTT on, whatever the broker does: as main's bridge gives them on this machine
+// (qa/runner/test/lidar-main.mjs), for four walks
+test('the broker missing, slow, refusing or stopped: the show\'s bodies are main\'s, byte for byte, and never wait', async () => {
+  const mainCreate = await mainBridge();
+  for (const key of ['one/room', 'cross+legs/room', 'stand/turned', 'leave/room']) {
+    const [name, an] = key.split('/'), f = fakeScans({ walks: name.replace('+legs', ''), legs: name.endsWith('+legs') }), scans = Array.from({ length: 300 }, (_, i) => f.at(i / 10));
+    const want = showHash(mainCreate({ area: AREAS[an] }), scans);
+    for (const kind of ['up', 'missing', 'slow', 'throws', 'stops']) {
+      const c = new Client({ connected: kind !== 'missing', buffered: kind === 'slow' ? 1e6 : 0, throws: kind === 'throws' }), out = createMqttOut({ client: c, name: 'room' });
+      const b = createBridge({ area: AREAS[an], home: createHome({ room }), send: ms => { out.send(ms); if (kind === 'stops' && c.sent.length > 40) c.down(); } });
+      assert.equal(showHash(b, scans), want, `${key}, broker ${kind}`); assert.equal(b.view.homeFaults, 0, `${key} ${kind}`);
+    }
   }
 });
 
