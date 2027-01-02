@@ -105,7 +105,7 @@ export function createHome({ room = null, zones = [], turn = 0, opts = {}, saveR
 
   function scan(s) {
     const out = [], w = s?.wall;
-    if (!s || !Array.isArray(s.mm) || !Number.isFinite(w)) return out;
+    if (!s || !Array.isArray(s.mm) || !Number.isFinite(w) || !Number.isFinite(s.t)) return out;   // not a scan: not a sign of life either
     lastScan = w; started ??= w; view.scans++;
     if (capture && (s.mm.length === capture.beams || !capture.scans.length)) { capture.beams = s.mm.length; capture.scans.push({ mm: s.mm }); }
     endCapture(w);
@@ -145,7 +145,6 @@ export function createHome({ room = null, zones = [], turn = 0, opts = {}, saveR
     get state() { return state; }, get zones() { return Z; }, get room() { return R; },
     // the room is empty now: the next CAPTURE s of scans become the saved room (done({ ok, scans }) when it ends)
     startCapture(w, done) { if (capture) return false; capture = { t0: w, scans: [], beams: 0, done }; return true; },
-    setRoom(f) { if (!roomOf(f)) return false; setRoomNow(f); return true; },
     setTurn(d) { if (!Number.isFinite(d) || d === deg) return; deg = d; tracker = trackerOf(); for (const r of regions.values()) r.s.reset(); moves.clear(); },
     // new zones: a zone taken away is cleared (payload null: an empty retained message, in stage 2)
     setZones(z, w) {

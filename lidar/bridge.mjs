@@ -102,7 +102,7 @@ async function main(argv) {
   setInterval(() => { console.log(`${(bridge.view.scans / 10).toFixed(1)} scans a second, ${bridge.view.people} people in the picture`); bridge.view.scans = 0; }, 10000);
   if (from === 'c1') {
     // c1.py switches the motor off as it stops: wait for it (3 s at most) before this process goes, and start no new one
-    let p = null, quitting = false; const bye = () => { quitting = true; if (!p || p.exitCode !== null) process.exit(0); setTimeout(() => process.exit(0), 3000).unref(); p.once('exit', () => process.exit(0)); p.kill('SIGINT'); };
+    let p = null, quitting = false; const bye = () => { if (quitting) return; quitting = true; if (!p || p.exitCode !== null || p.signalCode !== null) process.exit(0); setTimeout(() => process.exit(0), 3000).unref(); p.once('exit', () => process.exit(0)); p.kill('SIGINT'); };
     for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(s, bye);
     const run = () => { p = spawn(opt('python', 'python3'), [path.join(HERE, 'c1.py'), ...(opt('serial') ? [opt('serial')] : []), ...(opt('baud') ? ['--baud', opt('baud')] : [])], { stdio: ['ignore', 'pipe', 'inherit'] }); createInterface({ input: p.stdout }).on('line', l => { try { bridge.scan(JSON.parse(l)); } catch (e) { console.error('a bad line from c1.py:', e.message); } }); p.on('error', e => console.error(e.message)); p.on('close', c => { if (quitting) return; console.error(`c1.py stopped (${c}); again in 2 s`); setTimeout(run, 2000); }); }; run(); }
   else if (from.startsWith('fake')) { const f = fakeScans({ walks: from.split(':')[1] || 'cross' }), t0 = Date.now(); let n = 0; setInterval(() => { n++; const t = n / 10; bridge.scan({ t, mm: f.at(t % 24).mm }); }, 100); }

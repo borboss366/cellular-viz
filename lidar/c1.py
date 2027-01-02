@@ -137,6 +137,12 @@ class Tty:
 def stop(s, how, tty=None, say=None):
     """The scan ended (A5 25), the motor off, HUPCL off, then the port closed. -> what was read back of the line."""
     tty = tty or Tty(); say = say or (lambda m: print(m, file=sys.stderr, flush=True))
+    # a second Ctrl-C (the terminal's, then the bridge's own) must not cut the stop short: signals are ignored from here
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        try:
+            signal.signal(sig, signal.SIG_IGN)
+        except (ValueError, OSError):     # not the main thread: nothing to ignore there
+            pass
     got = {}
     for step, f in (("scan", lambda: s.write(b"\xa5\x25")), ("motor", lambda: stop_motor(s, how)),
                     ("hupcl_off", lambda: tty.hupcl_off(s)), ("dtr", lambda: tty.dtr(s))):

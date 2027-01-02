@@ -235,6 +235,27 @@ test('round 1 of #749: a capture with no scans ends on a tick; a missed scan kee
   assert.ok(n <= 100, `${n} people messages in 10 s`);
 });
 
+test('round 2 of #749: a second Ctrl-C during the stop does not cut it short; a scan without a time is no sign of life', () => {
+  const py = `
+import sys, json, os, signal; sys.path.insert(0, 'lidar'); import c1
+c1.time.sleep = lambda s: None
+log = []
+class Tty:
+    def hupcl_off(self, s): log.append('hupcl_off'); return True
+    def dtr(self, s): return s.dtr
+class Dev:
+    dtr = False
+    def write(self, b):
+        log.append(bytes(b).hex())
+        if b == b'\\xa5\\x25': os.kill(os.getpid(), signal.SIGINT)     # the bridge's own SIGINT, just after the terminal's
+    def close(self): log.append('close')
+d = Dev(); c1.stop(d, 'DTR', tty=Tty(), say=lambda m: None); print(json.dumps([log, d.dtr]))`;
+  assert.deepEqual(JSON.parse(execFileSync('python3', ['-c', py], { cwd: new URL('../../../', import.meta.url), encoding: 'utf8' })), [['a525', 'hupcl_off', 'close'], true]);
+  const h = createHome({ room: roomFor() }), f = fakeScans({ walks: 'empty' }); let out = [];
+  for (let i = 0; i < 150; i++) out.push(...h.scan({ t: NaN, mm: f.at(i / 10).mm, wall: W0 + i * 100 }), ...h.tick(W0 + i * 100));
+  assert.ok(!out.some(m => m.payload?.occupied === false), 'never occupied false'); assert.equal(out.find(m => m.topic === 'status')?.payload.state, 'no-scans');
+});
+
 test('HOME\'s numbers are the brief\'s', () => {
   assert.deepEqual({ ON: HOME.ON, OFF: HOME.OFF, MOVE: HOME.MOVE, MOVE_FOR: HOME.MOVE_FOR, NO_SCANS: HOME.NO_SCANS, PEOPLE_EVERY: HOME.PEOPLE_EVERY, CAPTURE: HOME.CAPTURE }, { ON: 0.5, OFF: 10, MOVE: 0.3, MOVE_FOR: 1, NO_SCANS: 2, PEOPLE_EVERY: 0.1, CAPTURE: 30 });
 });
