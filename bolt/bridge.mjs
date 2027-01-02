@@ -14,7 +14,7 @@ export const UDP_PORT = 8796;
 // pixel of the 640 x 576 picture, (0, 0) top left, not mirrored; k 0 is nobody sure; confidence 0..1000
 export const LIMB_AT = { lh: 10, rh: 11, lf: 17, rf: 18 }, CONF = 300;
 export const LENS = { CX: 320, CY: 288, F: 504 };   // the narrow mode's nominal lens, pixels
-export const FLOOR = { START: 1.0, FOOT: 0.08, N: 150, ASK: 0.9 };   // m; an ankle is FOOT over the floor; N readings kept
+export const FLOOR = { START: 0.9, FOOT: 0.08, N: 150, ASK: 0.9 };   // m; an ankle is FOOT over the floor; N readings kept
 
 // every limb is placed at its body's distance: a wrist's own depth jumps to what is behind it
 export function createPlacer({ height = null } = {}) {
@@ -33,7 +33,7 @@ export function createPlacer({ height = null } = {}) {
         if (!(c > CONF)) continue;
         const down = (v / 10 - LENS.CY) / LENS.F * z;
         if (height === null && n[1] === 'f') { low.push(down); if (low.length > FLOOR.N) low.shift();
-          const s = [...low].sort((x, y) => x - y), to = s[Math.floor(FLOOR.ASK * (s.length - 1))] + FLOOR.FOOT; h += (learnt++ < 30 ? 1 : 0.02) * (to - h); }
+          const s = [...low].sort((x, y) => x - y), to = s[Math.floor(FLOOR.ASK * (s.length - 1))] + FLOOR.FOOT; h += (learnt++ < 120 ? 0.05 : 0.02) * (to - h); }
         limbs[n] = [+((LENS.CX - u / 10) / LENS.F * z).toFixed(4), down];   // mirrored: the dancer's left is the picture's left
       }
       for (const l of Object.values(limbs)) l[1] = +(h - l[1]).toFixed(4);

@@ -80,7 +80,10 @@ test('the bridge: the window\'s line becomes limbs on the picture, mirrored, ove
   const line = { t: 10, capture: 10005.4, n: 1, p: [[2, 2400, ...new Array(76).fill(0)], [0, 2400, ...new Array(76).fill(0)]] };
   const put = (i, u, v, c = 800, z = 2400) => line.p[0].splice(2 + 4 * i, 4, u * 10, v * 10, z, c);
   put(10, 420, 288); put(11, 220, 183, 800, -3100); put(17, 340, 498); put(18, 300, 498, 200);
-  const pl = createPlacer(), m = pl.line(line), l = m.people[0].limbs;
+  const pl = createPlacer(); let m = pl.line(line), was = pl.height;
+  assert.ok(Math.abs(was - 0.9) < 0.02, 'eased in, no jump');
+  for (let i = 0; i < 300; i++) m = pl.line(line);
+  const l = m.people[0].limbs;
   assert.equal(m.t, 10005); assert.equal(m.people.length, 1, 'person 0 is nobody');
   assert.ok(l.lh[0] < -0.4 && l.rh[0] > 0.4, 'the dancer\'s left is the picture\'s left');
   assert.ok(Math.abs(l.lf[1] - 0.08) < 0.001 && !('rf' in l), 'an unsure joint is left out');
