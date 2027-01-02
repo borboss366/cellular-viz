@@ -72,6 +72,8 @@ test('the name and password: a file outside the repo, its owner\'s only; the URL
     assert.throws(() => readAuth(new URL('../../../lidar/package.json', import.meta.url).pathname), /inside the repo/);
     const { connectMqtt } = await import('../../../lidar/mqtt.mjs');
     await assert.rejects(connectMqtt({ url: 'mqtt://u:p@host' }), /no name or password/);
+    await assert.rejects(connectMqtt({ url: 'mqtt://host' }), /name and password are needed/);
+    fs.writeFileSync(f, JSON.stringify({ username: 'u', password: '' })); assert.throws(() => readAuth(f), /needs/);
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
 });
 

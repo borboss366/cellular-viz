@@ -8,7 +8,7 @@
 //   a late listener gets the last values at once (retained); a wrong password is refused
 //   the listeners' page's example prints "sofa: on" and the lamp's message
 //   the broker stopped for 5 s and started again (empty): the bridge connects again and the broker has everything again
-//   the broker slow (the bridge's socket not read for 5 s): people dropped, nothing waits
+//   the broker slow (the bridge's socket not read for 5 s): nothing waits (dropping people is lidar-mqtt.test.mjs's)
 //   the port (server-sent `bodies`, 10 a second) the same in each phase: up, slow, stopped, and with no broker at all
 //   a killed bridge gives `offline` (the last will); a stopped one says `offline` itself
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import net from 'node:net'; import http from 'node:http';
@@ -41,7 +41,7 @@ function startBridge(mqttPort) {
 }
 // the port's bodies: how many in `ms`
 async function bodiesIn(port, ms) {
-  let n = 0; const r = http.get({ port, path: '/events' }, res => res.on('data', c => { n += (String(c).match(/^data: /mg) || []).length; }));
+  let n = 0; const r = http.get({ host: '127.0.0.1', port, path: '/events' }, res => res.on('data', c => { n += (String(c).match(/^data: /mg) || []).length; }));
   await sleep(ms); r.destroy(); return n;
 }
 function listen(port, { password = AUTH.password } = {}) {
@@ -60,7 +60,8 @@ try {
   // a late listener
   const L = listen(B.port); await L.ready; await sleep(500);
   const st = L.last('status'), cnt = L.last('count'), all = L.last('zones/all'), retained = L.got.filter(g => g.retain).map(g => g.topic.slice(14)).sort();
-  ok('a late listener gets the last values at once, retained', st?.state === 'ready' && cnt?.n === 1 && all?.occupied === true, `retained ${retained.join(', ')}; status ${st?.state}, count ${cnt?.n}, all ${all?.occupied}`);
+  const want = ['count', 'status', 'zones/all', 'zones/sofa'];
+  ok('a late listener gets the last values at once, retained', st?.state === 'ready' && cnt?.n === 1 && all?.occupied === true && L.last('zones/sofa')?.occupied === true && want.every(t => retained.includes(t)), `retained ${retained.join(', ')}; status ${st?.state}, count ${cnt?.n}, all ${all?.occupied}`);
   await sleep(1000); const ppl = L.got.filter(g => g.topic.endsWith('/people'));
   ok('people come each scan, not retained', ppl.length >= 8 && ppl.every(g => !g.retain), `${ppl.length} in about 1.5 s`);
   L.end();
@@ -77,7 +78,8 @@ try {
   await B.stop(); const stopped = await bodiesIn(port, 5000);
   B = await startBroker(B.port); await sleep(3500);
   const L2 = listen(B.port); await L2.ready; await sleep(500);
-  ok('the broker back (empty): the bridge connects again and it has everything again', L2.last('status')?.state === 'ready' && L2.last('count')?.n === 1 && L2.last('zones/all')?.occupied === true,
+  const back = L2.got.filter(g => g.retain).map(g => g.topic.slice(14));
+  ok('the broker back (empty): the bridge connects again and it has everything again', L2.last('status')?.state === 'ready' && L2.last('count')?.n === 1 && L2.last('zones/all')?.occupied === true && L2.last('zones/sofa')?.occupied === true && want.every(t => back.includes(t)),
     `status ${L2.last('status')?.state}, count ${L2.last('count')?.n}, all ${L2.last('zones/all')?.occupied}; connected ${(bridge.text.match(/mqtt: connected/g) || []).length} times`);
   // killed: the last will
   bridge.p.kill('SIGKILL'); await sleep(1000);

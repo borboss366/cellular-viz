@@ -30,7 +30,7 @@ Metres and metres a second, the lidar at 0, 0, as the viewer shows the room afte
 | `zones/<zone>` | `{ v, t, occupied, n, moving, since }` | on change, retained, QoS 1; `all` is always there, the whole view; an empty message clears a zone that was taken away |
 
 - **Read `status` first.** In any state but `ready`, `occupied`, `n` and `moving` are `null`: no data is never
-  "nobody". After a crash the old values are still retained, and only `status` says `offline` (the last will, whose
+  "nobody". After a crash or a stop the old values are still retained, and only `status` says `offline` (the last will, whose
   `t` is the time the bridge connected).
 - **Settled values.** A zone is occupied once someone has been in it for 0.5 s, and empty once nobody has been for
   10 s; `count` the same. `moving` counts people over 0.3 m/s for 1 s. After a restart, or after `no-scans`, a value

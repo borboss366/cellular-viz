@@ -35,11 +35,12 @@ export function createMqttOut({ client, name = 'room', maxBuffer = MQTT.MAX_BUFF
     close(now = Date.now()) {
       const body = JSON.stringify({ v: 1, t: now, state: 'offline' });
       kept.set(prefix + 'status', body);
+      // resolves once, in CLOSE_MS at most, whatever the broker does after the publish
       return new Promise(ok => {
-        const done = () => { try { client.end(true); } catch {} ok(); };
-        if (!client.connected) return done();
-        const t = setTimeout(done, MQTT.CLOSE_MS);
-        try { client.publish(prefix + 'status', body, { qos: 1, retain: true }, () => { clearTimeout(t); client.end(false, {}, ok); }); } catch { clearTimeout(t); done(); }
+        let over = false; const once = () => { if (over) return; over = true; clearTimeout(t); ok(); };
+        const force = () => { try { client.end(true); } catch {} once(); }, t = setTimeout(force, MQTT.CLOSE_MS);
+        if (!client.connected) return force();
+        try { client.publish(prefix + 'status', body, { qos: 1, retain: true }, () => { try { client.end(false, {}, once); } catch { force(); } }); } catch { force(); }
       });
     },
   };
@@ -58,13 +59,15 @@ export function readAuth(file) {
   if (f === REPO || f.startsWith(REPO + path.sep)) throw new Error(`--mqtt-auth: ${file} is inside the repo; keep it outside (e.g. ~/.cv-lidar-mqtt.json)`);
   const st = fs.statSync(f); if (st.mode & 0o077) throw new Error(`--mqtt-auth: ${file} can be read by others: chmod 600 it`);
   const a = JSON.parse(fs.readFileSync(f, 'utf8'));
-  if (typeof a?.username !== 'string' || typeof a?.password !== 'string' || !a.username) throw new Error(`--mqtt-auth: ${file} needs { "username": "...", "password": "..." }`);
+  if (typeof a?.username !== 'string' || typeof a?.password !== 'string' || !a.username || !a.password) throw new Error(`--mqtt-auth: ${file} needs { "username": "...", "password": "..." }`);
   return { username: a.username, password: a.password };
 }
 
 export async function connectMqtt({ url, name = 'room', authFile = null }) {
   if (!/^mqtts?:\/\/[^/@\s]+$/.test(url || '')) throw new Error(`--mqtt: mqtt://host[:port] or mqtts://host[:port], with no name or password in it (got ${url})`);
   let mqtt; try { mqtt = (await import('mqtt')).default; } catch { throw new Error('--mqtt: the mqtt package is missing: npm ci --prefix lidar'); }
-  const auth = authFile ? readAuth(authFile) : null;
+  // the broker takes a name and password (the brief's rules): no file, no connection
+  if (!authFile) throw new Error('--mqtt: the name and password are needed: ~/.cv-lidar-mqtt.json or --mqtt-auth <file>, { "username": "...", "password": "..." }, chmod 600');
+  const auth = readAuth(authFile);
   return mqtt.connect(url, mqttOptions({ name, auth }));
 }

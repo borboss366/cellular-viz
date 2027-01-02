@@ -101,7 +101,7 @@ async function main(argv) {
   const home = argv.includes('--home') || argv.includes('--mqtt') ? homeFromFiles(opt) : null, quit = [];
   if (argv.includes('--mqtt')) {
     const { connectMqtt, createMqttOut } = await import('./mqtt.mjs'), name = opt('mqtt-name', 'room'), dflt = path.join(os.homedir(), '.cv-lidar-mqtt.json');
-    let out; try { const client = await connectMqtt({ url: opt('mqtt', ''), name, authFile: opt('mqtt-auth', fs.existsSync(dflt) ? dflt : null) }); out = createMqttOut({ client, name }); client.on('connect', () => console.log(`mqtt: connected, ${out.prefix}`)); client.on('offline', () => console.log('mqtt: not connected; trying again')); }
+    let out; try { const client = await connectMqtt({ url: opt('mqtt', ''), name, authFile: opt('mqtt-auth', fs.existsSync(dflt) ? dflt : null) }); out = createMqttOut({ client, name }); let said = ''; client.on('connect', () => { said = ''; console.log(`mqtt: connected, ${out.prefix}`); }); client.on('offline', () => console.log('mqtt: not connected; trying again')); client.on('error', e => { if (e.message !== said) console.error(`mqtt: ${said = e.message}`); }); }
     catch (e) { console.error(e.message); process.exit(2); }
     const log = home.send; home.send = ms => { log(ms); out.send(ms); }; quit.push(() => out.close());
     setInterval(() => { if (out.view.dropped) console.log(`mqtt: ${out.view.dropped} people messages dropped (not connected, or the broker slow)`); out.view.dropped = 0; }, 60000);
