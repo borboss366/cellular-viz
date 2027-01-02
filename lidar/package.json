@@ -1,0 +1,15 @@
+{
+  "name": "cellular-viz-lidar",
+  "private": true,
+  "type": "module",
+  "description": "Packages for the lidar bridge's MQTT side only (docs/CELLULAR_VIZ_BRIEF_LIDAR_MQTT.md, stage 2). The bridge runs without them unless --mqtt is given.",
+  "scripts": {
+    "check:broker": "node mqtt-broker-check.mjs"
+  },
+  "dependencies": {
+    "mqtt": "^5.18.1"
+  },
+  "devDependencies": {
+    "aedes": "^2.2.1"
+  }
+}

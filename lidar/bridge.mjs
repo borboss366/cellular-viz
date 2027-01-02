@@ -4,6 +4,7 @@
 //   node lidar/bridge.mjs --from c1 [--serial /dev/cu...] [--baud N] [--python python3] | --from fake[:cross] | --from scans.jsonl
 //                         [--port 8794] [--area ~/.cv-lidar-area.json]
 //                         [--home [--room ~/.cv-lidar-room.json] [--zones ~/.cv-lidar-zones.json]]
+//                         [--mqtt mqtt://host[:port] [--mqtt-name room] [--mqtt-auth ~/.cv-lidar-mqtt.json]]   (--home too)
 //   /          the viewer: the scan from above, the people found, and the rectangle that is the picture: drag it, it is saved
 //   /events    `bodies` messages, for a scene (?bodies=1 on the scene host); /events?scans=1 the scans too, for the viewer
 //   /area      the rectangle { x0, x1, y0, y1 } in metres and `turn` in degrees (how the lidar is turned)
@@ -13,6 +14,9 @@
 //   /home      GET: its state, people and zones, for the viewer; POST /home/room: the room is empty now (CAPTURE s of
 //              scans become the saved room); POST /home/zones: the zones [{ name, x0, x1, y0, y1 }] in metres
 //   /events?scans=1 also carries `event: home` (at most 5 a second), for the viewer
+// With --mqtt (stage 2, lidar/mqtt.mjs, the `mqtt` package in lidar/package.json, loaded only then): the home's messages
+// under cv/lidar/<name>/ as well. The broker missing, slow or stopped changes nothing on the port: nothing waits for it.
+//   The name and password come from --mqtt-auth, or ~/.cv-lidar-mqtt.json if it is there (JSON, chmod 600, not in the repo)
 // It writes the area's file, and with --home the room's and the zones' files, and nothing else: no scan is kept.
 import fs from 'node:fs'; import http from 'node:http'; import os from 'node:os'; import path from 'node:path';
 import { spawn } from 'node:child_process'; import { createInterface } from 'node:readline'; import { fileURLToPath } from 'node:url';
@@ -94,15 +98,23 @@ async function main(argv) {
   const opt = (k, d) => { const i = argv.indexOf('--' + k); return i >= 0 ? argv[i + 1] : d; }, from = opt('from', ''), at = opt('area', path.join(os.homedir(), '.cv-lidar-area.json'));
   if (!from) { console.error('usage: node lidar/bridge.mjs --from c1 | fake[:cross] | scans.jsonl [--serial /dev/cu...] [--port 8794]'); process.exit(2); }
   let area = AREA; try { area = areaOf(JSON.parse(fs.readFileSync(at, 'utf8'))) || AREA; } catch {}
-  if (argv.includes('--mqtt')) { console.error('--mqtt: not in this bridge yet (stage 2 of docs/CELLULAR_VIZ_BRIEF_LIDAR_MQTT.md)'); process.exit(2); }
-  const home = argv.includes('--home') ? homeFromFiles(opt) : null;
+  const home = argv.includes('--home') || argv.includes('--mqtt') ? homeFromFiles(opt) : null, quit = [];
+  if (argv.includes('--mqtt')) {
+    const { connectMqtt, createMqttOut } = await import('./mqtt.mjs'), name = opt('mqtt-name', 'room'), dflt = path.join(os.homedir(), '.cv-lidar-mqtt.json');
+    let out; try { const client = await connectMqtt({ url: opt('mqtt', ''), name, authFile: opt('mqtt-auth', fs.existsSync(dflt) ? dflt : null) }); out = createMqttOut({ client, name }); client.on('connect', () => console.log(`mqtt: connected, ${out.prefix}`)); client.on('offline', () => console.log('mqtt: not connected; trying again')); }
+    catch (e) { console.error(e.message); process.exit(2); }
+    const log = home.send; home.send = ms => { log(ms); out.send(ms); }; quit.push(() => out.close());
+    setInterval(() => { if (out.view.dropped) console.log(`mqtt: ${out.view.dropped} people messages dropped (not connected, or the broker slow)`); out.view.dropped = 0; }, 60000);
+  }
+  let stopping = null; const stop = () => stopping ??= Promise.all(quit.map(f => f())).then(() => process.exit(0));
   const bridge = createBridge({ area, save: a => fs.writeFileSync(at, JSON.stringify(a)), ...home }), srv = await serve(bridge, +opt('port', PORT));
   if (home) { setInterval(() => bridge.tick(), 250); console.log(`home: ${home.home.room ? 'the empty room from ' + home.roomAt : 'no empty room saved yet: open the viewer, "The room is empty now"'}; ${home.home.zones.length} zones`); }
   console.log(`lidar bridge: http://localhost:${srv.address().port}/  the snow: http://localhost:${srv.address().port}/snow/?bodies=1`);
   setInterval(() => { console.log(`${(bridge.view.scans / 10).toFixed(1)} scans a second, ${bridge.view.people} people in the picture`); bridge.view.scans = 0; }, 10000);
+  if (from !== 'c1') for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, stop);
   if (from === 'c1') {
     // c1.py switches the motor off as it stops: wait for it (3 s at most) before this process goes, and start no new one
-    let p = null, quitting = false; const bye = () => { if (quitting) return; quitting = true; if (!p || p.exitCode !== null || p.signalCode !== null) process.exit(0); setTimeout(() => process.exit(0), 3000).unref(); p.once('exit', () => process.exit(0)); p.kill('SIGINT'); };
+    let p = null, quitting = false; const bye = () => { if (quitting) return; quitting = true; if (!p || p.exitCode !== null || p.signalCode !== null) return stop(); setTimeout(stop, 3000).unref(); p.once('exit', stop); p.kill('SIGINT'); };
     for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, bye);   // on, not once: a second Ctrl-C finds bye, which waits
     const run = () => { p = spawn(opt('python', 'python3'), [path.join(HERE, 'c1.py'), ...(opt('serial') ? [opt('serial')] : []), ...(opt('baud') ? ['--baud', opt('baud')] : [])], { stdio: ['ignore', 'pipe', 'inherit'] }); createInterface({ input: p.stdout }).on('line', l => { try { bridge.scan(JSON.parse(l)); } catch (e) { console.error('a bad line from c1.py:', e.message); } }); p.on('error', e => console.error(e.message)); p.on('close', c => { if (quitting) return; console.error(`c1.py stopped (${c}); again in 2 s`); setTimeout(run, 2000); }); }; run(); }
   else if (from.startsWith('fake')) { const f = fakeScans({ walks: from.split(':')[1] || 'cross' }), t0 = Date.now(); let n = 0; setInterval(() => { n++; const t = n / 10; bridge.scan({ t, mm: f.at(t % 24).mm }); }, 100); }
