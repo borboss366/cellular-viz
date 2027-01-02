@@ -27,7 +27,9 @@
 //   A bad scan (not a scan, another number of beams than the first, a value that is not a distance) or one whose t is
 //   not at least MIN_DT s after the last scan's is counted (view.bad, view.stale) and gives no bodies. Tracks unseen
 //   too long are dropped before a scan's blobs are matched, so after a gap in the scans nobody comes back with an old k.
-//   createScanTracker(opts?) -> { scan(s) -> [{ k, x, y, vx, vy, r, age }] (metres, m/s), view }
+//   createScanTracker(opts?) -> { scan(s) -> [{ k, x, y, vx, vy, r, age }] (metres, m/s), view }; opts.room: a fixed
+//     room (metres per beam, Infinity = open, as learnRoom(scans) gives), never learnt again: step 1 is skipped
+//   learnRoom(scans, opts?) -> the room of those scans by step 1's rule, all of them at once
 //   toBodies(tracks, t, area, id?) -> a bodies message: `area` = { x0, x1, y0, y1 } in the sensor's metres, required
 //     (no default: which part of the room is the picture is the calibration's to say); x0..x1 -> -1..1, y0..y1 -> 0..1
 //     (the distance from the wall). A track outside the area is left out.
@@ -37,9 +39,25 @@ export const SCAN = { BG_N: 100, BG_Q: 0.8, BG_MIN: 10, BG_EVERY: 5, NEAR: 0.3, 
 const rad = i => (ANGLE0 + STEP * i) * Math.PI / 180;
 export const beamXY = (i, d) => [d * Math.cos(rad(i)), d * Math.sin(rad(i))];
 
+// one beam's room from its readings (metres, Infinity = open): mostly open or under 3 returns is no wall there; else the
+// BG_Q quantile of its returns
+export function wallOf(r, P = SCAN) {
+  const w = r.filter(Number.isFinite);
+  if (w.length < 3 || r.length - w.length >= r.length * P.OPEN) return Infinity;
+  const s = w.sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(P.BG_Q * s.length))];
+}
+// a room learnt once from a list of scans (the same rule as the tracker's own, over all of them), for opts.room
+export function learnRoom(scans, opts = {}) {
+  const P = { ...SCAN, ...opts }, n = scans[0]?.mm?.length || 0, ring = Array.from({ length: n }, () => []);
+  for (const s of scans) { if (!Array.isArray(s?.mm) || s.mm.length !== n) continue; for (let i = 0; i < n; i++) { const d = s.mm[i] / 1000; if (s.mm[i] !== 0 && d < P.MIN_R) continue; ring[i].push(s.mm[i] === 0 || d > P.MAX_R ? Infinity : d); } }
+  return Float64Array.from(ring, r => wallOf(r, P));
+}
+
 export function createScanTracker(opts = {}) {
   const P = { ...SCAN, ...opts };
-  let ring = null, room = null, seen = 0, tracks = [], nextK = 1, beams = 0, lastT = -Infinity;
+  // opts.room (metres per beam, Infinity = open): a room given once and never learnt again (lidar/home.mjs)
+  const fixed = opts.room ? Float64Array.from(opts.room) : null;
+  let ring = null, room = fixed, seen = 0, tracks = [], nextK = 1, beams = fixed ? fixed.length : 0, lastT = -Infinity;
   const view = { scans: 0, candidates: 0, started: 0, confirmed: 0, dropped: 0, bad: 0, stale: 0 };
 
   function learn(mm) {
@@ -50,13 +68,7 @@ export function createScanTracker(opts = {}) {
       if (mm[i] !== 0 && d < P.MIN_R) continue;   // too near to tell: neither wall nor open
       const r = ring[i]; r.push(mm[i] === 0 || d > P.MAX_R ? Infinity : d); if (r.length > P.BG_N) r.shift();
     }
-    if (seen % P.BG_EVERY === 0 || seen < P.BG_MIN) {
-      for (let i = 0; i < n; i++) {
-        const w = ring[i].filter(Number.isFinite);
-        if (w.length < 3 || ring[i].length - w.length >= ring[i].length * P.OPEN) { room[i] = Infinity; continue; }   // mostly open: no wall there
-        const s = w.sort((a, b) => a - b); room[i] = s[Math.min(s.length - 1, Math.floor(P.BG_Q * s.length))];
-      }
-    }
+    if (seen % P.BG_EVERY === 0 || seen < P.BG_MIN) for (let i = 0; i < n; i++) room[i] = wallOf(ring[i], P);
   }
   function blobs(mm) {
     const n = mm.length, out = [], d = i => mm[i] / 1000;
@@ -110,8 +122,7 @@ export function createScanTracker(opts = {}) {
     if (!(s.t - lastT >= P.MIN_DT)) { view.stale++; return []; }   // the same scan again, one out of order, or one too soon to give a speed
     beams = s.mm.length; lastT = s.t;
     view.scans++; seen++;
-    learn(s.mm);
-    if (seen < P.BG_MIN) return [];
+    if (!fixed) { learn(s.mm); if (seen < P.BG_MIN) return []; }
     prune(s.t);   // a track unseen too long is gone before it can match (after a gap in the scans too)
     const cands = blobs(s.mm); view.candidates += cands.length;
     const pairs = [];

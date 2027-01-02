@@ -10,7 +10,8 @@
 //     one: a walker across the room; cross: two whose paths cross in its middle at the same moment; stand: one standing;
 //     empty: nobody; door: nobody for 20 s, then one walking in front of the doorway, there and back;
 //     pair: two walking side by side 0.7 m apart; seam: one standing straight behind the sensor (at -180/180 deg);
-//     leave: one standing, another passing close beside them and gone just after
+//     leave: one standing, another passing close beside them and gone just after; sit: one sitting still from the start,
+//     for ever (lidar/home.mjs: a still person stays there)
 //   faults: range noise of NOISE (a share of the distance, uniform), DROP of the returns missing, no return past 12 m
 //   fakeScans({ walks = 'one', seed = 1, legs = false }) -> { at(t) -> a scan, truth(t) -> [{ id, x, y }] }
 import { BEAMS, ANGLE0, STEP } from './bodies-scan.mjs';
@@ -28,6 +29,7 @@ export const PEOPLE = {
   pair: [{ a: [-2.5, 1.65], b: [5.5, 1.65], t0: 2, v: 1.2 }, { a: [-2.5, 2.35], b: [5.5, 2.35], t0: 2, v: 1.2 }],
   seam: [{ a: [-2, 0], b: [-2, 0], t0: 2, v: 0, hold: 8 }],
   leave: [{ a: [1.5, 2.5], b: [1.5, 2.5], t0: 2, v: 0, hold: 10 }, { a: [1.65, 0.5], b: [1.65, 2.6], t0: 4, v: 1.2 }],
+  sit: [{ a: [1.5, 2.5], b: [1.5, 2.5], t0: 0, v: 0, hold: 1e9 }],
 };
 export const ROOM_OF = { door: DOOR };
 
