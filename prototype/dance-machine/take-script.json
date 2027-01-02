@@ -1,0 +1,364 @@
+{
+ "bpm": 120,
+ "beats": 574,
+ "parts": [
+  {
+   "kind": "walk",
+   "from": 0,
+   "n": 30,
+   "title": "Walk to your place",
+   "how": "2.5 m from the camera, facing it",
+   "move": null
+  },
+  {
+   "kind": "do",
+   "from": 30,
+   "n": 8,
+   "title": "Clap above your head",
+   "how": "Clap on the big numbers, arms wide in between",
+   "move": "clap"
+  },
+  {
+   "kind": "watch",
+   "from": 38,
+   "n": 8,
+   "title": "Arms up, arms down",
+   "how": "Both arms up on one beat, down on the next",
+   "move": "arms-up"
+  },
+  {
+   "kind": "do",
+   "from": 46,
+   "n": 16,
+   "title": "Arms up, arms down",
+   "how": "Both arms up on one beat, down on the next",
+   "move": "arms-up"
+  },
+  {
+   "kind": "watch",
+   "from": 62,
+   "n": 8,
+   "title": "Side punches",
+   "how": "One arm straight out to the side, then the other",
+   "move": "side-punch"
+  },
+  {
+   "kind": "do",
+   "from": 70,
+   "n": 16,
+   "title": "Side punches",
+   "how": "One arm straight out to the side, then the other",
+   "move": "side-punch"
+  },
+  {
+   "kind": "watch",
+   "from": 86,
+   "n": 8,
+   "title": "Step side to side",
+   "how": "A big step to one side, feet together, and back",
+   "move": "step-touch"
+  },
+  {
+   "kind": "do",
+   "from": 94,
+   "n": 16,
+   "title": "Step side to side",
+   "how": "A big step to one side, feet together, and back",
+   "move": "step-touch"
+  },
+  {
+   "kind": "watch",
+   "from": 110,
+   "n": 8,
+   "title": "Disco point",
+   "how": "One arm points up and out, then down across the body",
+   "move": "disco"
+  },
+  {
+   "kind": "do",
+   "from": 118,
+   "n": 16,
+   "title": "Disco point",
+   "how": "One arm points up and out, then down across the body",
+   "move": "disco"
+  },
+  {
+   "kind": "watch",
+   "from": 134,
+   "n": 8,
+   "title": "Knee lifts",
+   "how": "Lift one knee high, then the other. Elbows out",
+   "move": "knees"
+  },
+  {
+   "kind": "do",
+   "from": 142,
+   "n": 16,
+   "title": "Knee lifts",
+   "how": "Lift one knee high, then the other. Elbows out",
+   "move": "knees"
+  },
+  {
+   "kind": "watch",
+   "from": 158,
+   "n": 8,
+   "title": "Arms wave overhead",
+   "how": "Both arms up, sway them from side to side",
+   "move": "wave"
+  },
+  {
+   "kind": "do",
+   "from": 166,
+   "n": 16,
+   "title": "Arms wave overhead",
+   "how": "Both arms up, sway them from side to side",
+   "move": "wave"
+  },
+  {
+   "kind": "watch",
+   "from": 182,
+   "n": 8,
+   "title": "Star and close",
+   "how": "Arms and legs wide open, then everything closed",
+   "move": "star"
+  },
+  {
+   "kind": "do",
+   "from": 190,
+   "n": 16,
+   "title": "Star and close",
+   "how": "Arms and legs wide open, then everything closed",
+   "move": "star"
+  },
+  {
+   "kind": "watch",
+   "from": 206,
+   "n": 8,
+   "title": "Robot arms",
+   "how": "Elbows out. One hand up and one down, then swap",
+   "move": "robot"
+  },
+  {
+   "kind": "do",
+   "from": 214,
+   "n": 16,
+   "title": "Robot arms",
+   "how": "Elbows out. One hand up and one down, then swap",
+   "move": "robot"
+  },
+  {
+   "kind": "watch",
+   "from": 230,
+   "n": 8,
+   "tag": "late",
+   "size": 1,
+   "late": 0.5,
+   "title": "Too late: side punches",
+   "how": "Same move, but half a beat behind the kick",
+   "move": "side-punch"
+  },
+  {
+   "kind": "do",
+   "from": 238,
+   "n": 16,
+   "tag": "late",
+   "size": 1,
+   "late": 0.5,
+   "title": "Too late: side punches",
+   "how": "Same move, but half a beat behind the kick",
+   "move": "side-punch"
+  },
+  {
+   "kind": "watch",
+   "from": 254,
+   "n": 8,
+   "tag": "late",
+   "size": 1,
+   "late": 0.5,
+   "title": "Too late: robot arms",
+   "how": "Same move, but half a beat behind the kick",
+   "move": "robot"
+  },
+  {
+   "kind": "do",
+   "from": 262,
+   "n": 16,
+   "tag": "late",
+   "size": 1,
+   "late": 0.5,
+   "title": "Too late: robot arms",
+   "how": "Same move, but half a beat behind the kick",
+   "move": "robot"
+  },
+  {
+   "kind": "watch",
+   "from": 278,
+   "n": 8,
+   "tag": "late",
+   "size": 1,
+   "late": 0.5,
+   "title": "Too late: knee lifts",
+   "how": "Same move, but half a beat behind the kick",
+   "move": "knees"
+  },
+  {
+   "kind": "do",
+   "from": 286,
+   "n": 16,
+   "tag": "late",
+   "size": 1,
+   "late": 0.5,
+   "title": "Too late: knee lifts",
+   "how": "Same move, but half a beat behind the kick",
+   "move": "knees"
+  },
+  {
+   "kind": "watch",
+   "from": 302,
+   "n": 8,
+   "tag": "small",
+   "size": 0.5,
+   "late": 0,
+   "title": "Small and lazy: side punches",
+   "how": "Same move at half size, on the beat",
+   "move": "side-punch"
+  },
+  {
+   "kind": "do",
+   "from": 310,
+   "n": 16,
+   "tag": "small",
+   "size": 0.5,
+   "late": 0,
+   "title": "Small and lazy: side punches",
+   "how": "Same move at half size, on the beat",
+   "move": "side-punch"
+  },
+  {
+   "kind": "watch",
+   "from": 326,
+   "n": 8,
+   "tag": "small",
+   "size": 0.5,
+   "late": 0,
+   "title": "Small and lazy: robot arms",
+   "how": "Same move at half size, on the beat",
+   "move": "robot"
+  },
+  {
+   "kind": "do",
+   "from": 334,
+   "n": 16,
+   "tag": "small",
+   "size": 0.5,
+   "late": 0,
+   "title": "Small and lazy: robot arms",
+   "how": "Same move at half size, on the beat",
+   "move": "robot"
+  },
+  {
+   "kind": "watch",
+   "from": 350,
+   "n": 8,
+   "tag": "small",
+   "size": 0.5,
+   "late": 0,
+   "title": "Small and lazy: knee lifts",
+   "how": "Same move at half size, on the beat",
+   "move": "knees"
+  },
+  {
+   "kind": "do",
+   "from": 358,
+   "n": 16,
+   "tag": "small",
+   "size": 0.5,
+   "late": 0,
+   "title": "Small and lazy: knee lifts",
+   "how": "Same move at half size, on the beat",
+   "move": "knees"
+  },
+  {
+   "kind": "watch",
+   "from": 374,
+   "n": 8,
+   "tag": "other",
+   "size": 1,
+   "late": 0,
+   "title": "Wrong side: side punches",
+   "how": "Start with the other arm or leg than the dancer",
+   "move": "side-punch"
+  },
+  {
+   "kind": "do",
+   "from": 382,
+   "n": 16,
+   "tag": "other",
+   "size": 1,
+   "late": 0,
+   "title": "Wrong side: side punches",
+   "how": "Start with the other arm or leg than the dancer",
+   "move": "side-punch"
+  },
+  {
+   "kind": "watch",
+   "from": 398,
+   "n": 8,
+   "tag": "other",
+   "size": 1,
+   "late": 0,
+   "title": "Wrong side: robot arms",
+   "how": "Start with the other arm or leg than the dancer",
+   "move": "robot"
+  },
+  {
+   "kind": "do",
+   "from": 406,
+   "n": 16,
+   "tag": "other",
+   "size": 1,
+   "late": 0,
+   "title": "Wrong side: robot arms",
+   "how": "Start with the other arm or leg than the dancer",
+   "move": "robot"
+  },
+  {
+   "kind": "watch",
+   "from": 422,
+   "n": 8,
+   "tag": "other",
+   "size": 1,
+   "late": 0,
+   "title": "Wrong side: knee lifts",
+   "how": "Start with the other arm or leg than the dancer",
+   "move": "knees"
+  },
+  {
+   "kind": "do",
+   "from": 430,
+   "n": 16,
+   "tag": "other",
+   "size": 1,
+   "late": 0,
+   "title": "Wrong side: knee lifts",
+   "how": "Start with the other arm or leg than the dancer",
+   "move": "knees"
+  },
+  {
+   "kind": "free",
+   "from": 446,
+   "n": 120,
+   "title": "Dance how you like",
+   "how": "One minute. Turn, move about, use the room",
+   "move": null
+  },
+  {
+   "kind": "do",
+   "from": 566,
+   "n": 8,
+   "title": "Clap above your head",
+   "how": "Clap on the big numbers, arms wide in between",
+   "move": "clap"
+  }
+ ]
+}
