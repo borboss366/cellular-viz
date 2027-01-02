@@ -47,7 +47,7 @@ export function createPlacer({ height = null } = {}) {
 }
 
 // the window's shape { t, capture?, m: { w, h, z, b } } -> the `silhouette` message: cells over the whole 640 x 576
-// picture, placed at z (mm, the nearest person's distance) as the limbs are
+// picture, placed at z (mm, the farthest person's distance; the window scales the others to it) as the limbs are
 export function shapeOf(d, height) {
   const m = d && d.m;
   if (!m || !(m.z > RANGE[0] && m.z < RANGE[1]) || typeof m.b !== 'string' || m.b.length > 8000) return null;
