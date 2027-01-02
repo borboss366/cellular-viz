@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "id": "00-beat-light-26-45",
+  "page": "scene",
+  "note": "The beat-light rework of 26 Lattice Gas and 45 Zeta Canyon (#598, #747): the kick no longer lights the whole frame (26: the bloom and gain on the kick only in a spot round the newest kick; 45: the kick lights only this beat's ring crest). Both scenes on the scene host at their defaults (no knob moved, beat gain 1), one variant each with its own ?s=, and both are shared passes, so the box's flash, light (comfort) and GPU rows run and bind on each scene. The default pass is off because scene.html with no ?s= is not a scene. The scenes' own checks stay in their own files (26: 473.json, 45: 592.json); this one adds only the gates at the defaults. No testSet: this PR changes two scenes already on main (26 is in the show set; 45 is in neither set file, its page says so), so neither joins the test set from here.",
+  "params": {
+    "capture": "1",
+    "labels": "0",
+    "seed": "1",
+    "beatKnob": "1"
+  },
+  "resolutions": [
+    "1080p"
+  ],
+  "warmup": 4,
+  "seconds": 8,
+  "variants": [
+    {
+      "name": "lattice-gas",
+      "params": {
+        "s": "26-lattice-gas"
+      }
+    },
+    {
+      "name": "zeta-canyon",
+      "params": {
+        "s": "45-zeta-canyon"
+      }
+    }
+  ],
+  "shared": {
+    "variants": [
+      "lattice-gas",
+      "zeta-canyon"
+    ],
+    "default": false
+  },
+  "values": {
+    "hostErrors": "__qa.errors ? __qa.errors.length : -1",
+    "g": "__qa.beat && __qa.beat.g !== undefined ? __qa.beat.g : -1"
+  },
+  "gates": [
+    {
+      "metric": "errors",
+      "max": 0
+    },
+    {
+      "metric": "value.hostErrors",
+      "equals": 0,
+      "name": "the host reports no error (__qa.errors)"
+    },
+    {
+      "metric": "value.g",
+      "equals": 1,
+      "name": "no beat knob turned: g 1 (the defaults)"
+    },
+    {
+      "metric": "fps.p05",
+      "min": 55,
+      "resolution": "1080p",
+      "report": true,
+      "name": "fps p05 at 1080p (report only)"
+    }
+  ],
+  "record": {
+    "stills": 1
+  },
+  "debug": {
+    "console": true
+  }
+}

@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
-import { createScene, BEAT, ENERGY, beatGainOf, beatTerms, kickEdit, mixBeat, energyOnset, pickup, pickupCreate, knobOr,
+import { createScene, BEAT, ENERGY, FLARE, flareOf, flareSite, beatGainOf, beatTerms, kickEdit, mixBeat, energyOnset, pickup, pickupCreate, knobOr,
   densityOf, mixOf, MACROS } from '../../../experiments/26-lattice-gas.mjs';
 
 const read = f => fs.readFileSync(new URL(`../../../experiments/${f}`, import.meta.url), 'utf8');
@@ -55,7 +55,8 @@ const digest = (log, sc) => crypto.createHash('sha1').update(JSON.stringify(log)
 test('26 beat gain: g 0 turns every beat term off, g 1 is today\'s coefficient exactly, g 3 stops at each cap', () => {
   for (const p of [0, 0.25, 0.5, 0.7, 1]) for (const h of [0, 3 / 7, 1]) {
     const one = beatTerms(1, p, h);
-    assert.equal(one.bloom, 0.5 * p); assert.equal(one.gain, 0.25 * p); assert.equal(one.sat, 0.3 * p); assert.equal(one.hat, 0.9 * h); assert.equal(one.kick, 1);
+    // #598: bloom and gain are the flare's lifts (round the newest kick only)
+    assert.equal(one.bloom, 1 * p); assert.equal(one.gain, 0.5 * p); assert.equal(one.sat, 0.3 * p); assert.equal(one.hat, 0.9 * h); assert.equal(one.kick, 1);
     const zero = beatTerms(0, p, h);
     assert.deepEqual([zero.bloom, zero.gain, zero.sat, zero.hat, zero.kick], [0, 0, 0, 0, 0]);
     const top = beatTerms(3, p, h);
@@ -63,7 +64,7 @@ test('26 beat gain: g 0 turns every beat term off, g 1 is today\'s coefficient e
     assert.equal(top.kick, BEAT.KICK_CAP);
   }
   const t = beatTerms(3, 1, 1);
-  assert.deepEqual([t.bloom, t.gain, t.sat, t.hat], [1, 0.4, 0.6, 1.8], 'g 3 at a full kick and hat: the caps');
+  assert.deepEqual([t.bloom, t.gain, t.sat, t.hat], [2, 0.8, 0.6, 1.8], 'g 3 at a full kick and hat: the caps');
   assert.deepEqual([beatTerms(undefined).g, beatTerms(NaN).g, beatTerms(9).g, beatTerms(-1).g], [1, 1, 3, 0]);
   // the knob: ?beatGain wins, else clock.beatGain(n), else 1; clamped to 0..3 (clock.js BEAT_GAIN_MAX)
   assert.equal(beatGainOf(null, 1, 2.5), 2.5); assert.equal(beatGainOf(null, 1, 7), 3); assert.equal(beatGainOf(null, 1, null), 1);
@@ -90,8 +91,11 @@ test('26 at gain 1 the scene is exactly as before: the same GL calls and uniform
     assert.ok(sa.qa.rings.filter(r => r.cause.startsWith('kick')).length >= 90, 'the kicks burst and stir');
     // and they are today's expressions of the kick envelope and the hats
     const kick = Math.exp(-(1499 % 15) / 9), hat = (1499 % 7) / 7, m = sb.qa.metrics.beat;
-    assert.equal(m.look.bloom, 1.6 * (1 + 0.5 * kick)); assert.equal(m.look.gain, 1 + 0.25 * kick); assert.equal(m.look.sat, 1.45 * (1 + 0.3 * kick));
-    assert.equal(uniform(b.log, 'uBloomGain').at(-1), 1.6 * (1 + 0.5 * kick));
+    // #598: the whole picture's bloom and gain no longer follow the kick; its lifts are the flare's, round the newest kick
+    assert.equal(m.look.bloom, 1.6); assert.equal(m.look.gain, 1); assert.equal(m.look.sat, 1.45 * (1 + 0.3 * kick));
+    assert.equal(m.look.flare[3], 1 * kick); assert.equal(m.look.flareGain, 0.5 * kick);
+    assert.ok(m.look.flare[2] > 0 && m.look.flare[2] < 0.5, 'the flare is a spot, not the frame');
+    assert.equal(uniform(b.log, 'uBloomGain').at(-1), 1.6);
     assert.equal(m.hat, 0.9 * hat);
     sa.dispose(); sb.dispose();
   });
@@ -225,4 +229,33 @@ test('26 page: the set\'s defaults (shared clock and audio, capture), no-beat in
   assert.ok(PAGE.includes('<button id="play">'));
   const panic = read('panic.js');
   assert.ok(panic.includes("get('capture') === '1'") && panic.includes('play.click()'));
+});
+
+test('26 the kick\'s flare (#598): a spot round the newest kick, never the frame; off at gain 0 and after a reset', () => {
+  // the spot: the kick's site in the view's uv, its radius 1.25 x the kick's (at least 3 sites) as a share of the width
+  // at the kick, at most 0.25 of the width
+  assert.deepEqual(flareOf(null, 0, 0, 64, 960, 540, 1), [0.5, 0.5, 0.01, 0]);
+  const site = flareSite(8, 4, 8, 64);   // axial (8, 4): world (10, 4 sqrt 3)
+  assert.ok(Math.abs(site[0] - 10) < 1e-12 && Math.abs(site[2] - 10 / 64) < 1e-12, 'a burst of 8 sites: 10 sites of 64');
+  assert.equal(flareSite(0, 0, 1, 64)[2], 3 / 64, 'at least 3 sites');
+  const f = flareOf([10, 5, 10 / 64], 0, 0, 64, 960, 540, 0.7);
+  assert.ok(Math.abs(f[0] - (10 / 64 + 0.5)) < 1e-12 && Math.abs(f[1] - (5 / 36 + 0.5)) < 1e-12 && f[2] === 10 / 64 && f[3] === 0.7);
+  // review 1: a fluid view's stir (~158 sites of ~1900 across) kept into the micro view (64 across) with no new kick
+  // keeps its size on the screen, it does not grow to 3 widths
+  const stale = flareSite(0, 0, 158, 1900);
+  assert.equal(flareOf(stale, 0, 0, 64, 960, 540, 1)[2], stale[2]); assert.ok(stale[2] < 0.15);
+  assert.equal(flareOf([0, 0, 3], 0, 0, 64, 960, 540, 1)[2], FLARE.MAX_W, 'and never above the cap');
+  assert.ok(flareSite(0, 0, 1.5 * 8, 64)[2] <= FLARE.MAX_W, 'a g 3 burst is under the cap');
+  // in the scene: uFlare and uFlareGain carry it; at gain 0 both lifts are 0 whatever the kick
+  for (const g of [0, 1]) {
+    const { gl, log } = fakeGL(), sc = createScene();
+    sc.init(gl, { width: 960, height: 540, seed: 1, lattice: 1024 });
+    const m = run(sc, 900, { ctl: { beatGain: g } });
+    const flares = l => l.filter(e => e[1] === 'uFlare').map(e => e.slice(2)), u4 = flares(log), ug = uniform(log, 'uFlareGain');
+    assert.ok(u4.length >= 900 && ug.length >= 900, 'the flare\'s uniforms are set every frame');
+    if (g === 0) { assert.ok(u4.every(v => v[3] === 0) && ug.every(v => v === 0), 'gain 0: no flare'); assert.equal(m.beat.look.flare[3], 0); }
+    else { assert.ok(u4.some(v => v[3] > 0) && u4.every(v => v[2] <= FLARE.MAX_W), 'gain 1: a flare, a spot'); assert.ok(ug.some(v => v > 0)); }
+    if (g === 1) { sc.reset(); run(sc, 1, { f0: 901, ctl: { beatGain: 1 }, kicks: () => 0, extra: () => ({ kick: 1 }) }); assert.equal(flares(log).at(-1)[3], 0, 'a reset forgets the last kick\'s site'); assert.equal(uniform(log, 'uFlareGain').at(-1), 0, 'and its gain lift'); }
+    sc.dispose();
+  }
 });

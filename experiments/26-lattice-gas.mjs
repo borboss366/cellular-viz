@@ -13,7 +13,7 @@
 // luminance step of 0.1 (the general-flash transition): saturated hues at a fixed linear luminance (dotLum), on
 // near black. Sparks are white but small and short, and dim themselves above 16 steps a second.
 // The set (the user's task of 29 Nov, wired as 24 Paint Pour and 29 Neon Tunnel): controls.beatGain g scales only the
-// beat terms (beatTerms: the kick envelope's bloom, gain and saturation lift, the hats' sparks, the kick bursts and
+// beat terms (beatTerms: the kick envelope's saturation lift and its bloom and gain lift in a flare round the newest kick's site (#598), the hats' sparks, the kick bursts and
 // stirs), each with its own cap; at g 1 every one is today's value bit for bit. frame()'s beatWeight w (audio-in's
 // no-beat weight, absent = 1) fades them over a bar to the music's energy: the energy kick envelope for the lift,
 // the highs for the sparks, the energy's own onsets for the bursts. The knobs (knobOr, the pick-up) stand in for
@@ -361,11 +361,18 @@ precision highp float;
 uniform sampler2D uAcc, uBloom;
 uniform vec2 uRes;
 uniform float uCore, uBloomGain, uGain, uSat, uExposure;
+// the kick's flare (#598): the bloom and gain lift, only round the newest kick's site. xy its place in the view (uv),
+// z its radius (in view widths), w the bloom lift; uFlareGain the gain lift. Outside the spot the picture is as with
+// no beat, so the frame's mean no longer pumps with the kick (it was ×1.5 bloom, ×1.25 gain over the whole picture)
+uniform vec4 uFlare;
+uniform float uFlareGain;
 out vec4 o;
 void main() {
   vec2 uv = gl_FragCoord.xy / uRes;
   vec3 c = mix(vec3(0.0010, 0.0012, 0.0040), vec3(0.0024, 0.0016, 0.0060), uv.y);
-  c += texture(uAcc, uv).rgb * uCore + texture(uBloom, uv).rgb * uBloomGain * uGain;
+  vec2 fd = (uv - uFlare.xy) * vec2(1.0, uRes.y / uRes.x);
+  float spot = exp(-dot(fd, fd) / max(1.0e-6, 2.0 * uFlare.z * uFlare.z));
+  c += texture(uAcc, uv).rgb * uCore + texture(uBloom, uv).rgb * uBloomGain * (1.0 + uFlare.w * spot) * uGain * (1.0 + uFlareGain * spot);
   float L = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c = max(vec3(0.0), vec3(L) + (c - vec3(L)) * uSat);
   c = 0.94 * (1.0 - exp(-c * uExposure / 0.94));   // linear below ~0.2, never above 0.94: no clipped white
@@ -384,13 +391,29 @@ const lumOf = c => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 export const huesAt = (name, L) => (HUES[name] || HUES.prism).map(c => { const k = L / lumOf(c); return c.map(v => v * k); });
 
 // ---------------------------------------------------------------- the set: beat gain, no-beat, knobs
-// g = clock.beatGain(?beatKnob) (1 untouched, 0 the knob down, 3 its top) or ?beatGain. Each beat term is today's
-// coefficient × g, capped: the kick envelope's bloom lift 0.5 (cap 1), gain lift 0.25 (cap 0.4), saturation lift 0.3
-// (cap 0.6); the hats' spark lift 0.9 (cap 1.8); a kick burst's or stir's size × min(g, 1.5) (a burst at most
+// g = clock.beatGain(?beatKnob) (1 untouched, 0 the knob down, 3 its top) or ?beatGain. Each beat term is the
+// coefficient × g, capped: the kick envelope's bloom lift 1 (cap 2) and gain lift 0.5 (cap 0.8), both only in the
+// flare round the newest kick's site (FLARE; #598: they were 0.5 and 0.25 over the whole picture), saturation lift 0.3
+// (cap 0.6, the colour at the same luminance); the hats' spark lift 0.9 (cap 1.8); a kick burst's or stir's size × min(g, 1.5) (a burst at most
 // 1.5 × burstSize, under the drop's 1.6 ×; a stir's spin at most the drop's 0.6, its radius at most the drop's
 // sitesAcross / 10). Below BEAT.ON a kick makes no edit.
-export const BEAT = { G_MAX: 3, BLOOM: 0.5, BLOOM_CAP: 1, GAIN: 0.25, GAIN_CAP: 0.4, SAT: 0.3, SAT_CAP: 0.6, HAT: 0.9, HAT_CAP: 1.8,
+export const BEAT = { G_MAX: 3, BLOOM: 1, BLOOM_CAP: 2, GAIN: 0.5, GAIN_CAP: 0.8, SAT: 0.3, SAT_CAP: 0.6, HAT: 0.9, HAT_CAP: 1.8,
   KICK_CAP: 1.5, STIR: 0.45, STIR_CAP: 0.6, STIR_R_CAP: 1.2, ON: 0.05 };
+// the flare's radius: SIGMA × the kick's own radius (a burst's disc, a stir's vortex), at least MIN sites, kept as a
+// share of the view's width at the kick (flareSite), so it keeps its size on the screen when the view zooms with no
+// new kick (review 1 of #747: kept in sites, a fluid view's stir of ~158 sites covered 3 widths of the micro view);
+// at most MAX_W of the width (a burst at g 3, 1.5 × 8 sites × 1.25 of 64 across, is 0.23; a fluid stir 0.10 to 0.125)
+export const FLARE = { SIGMA: 1.25, MIN: 3, MAX_W: 0.25 };
+const FLARE_OFF = [0.5, 0.5, 0.01, 0];
+/** the kick's site for the flare: [world x, y, radius in view widths], from its axial centre and radius in sites */
+export const flareSite = (cq, cr, R, sitesAcross) => [cq + cr / 2, cr * F.S3, Math.max(FLARE.MIN, FLARE.SIGMA * R) / Math.max(1, sitesAcross)];
+/** the flare's uniform (uv x, y, radius in view widths, bloom lift) from the kick's site (flareSite; null: none yet),
+ *  the view's centre (cx, cy), its width in sites and its size in pixels */
+export function flareOf(fa, cx, cy, sitesAcross, fw, fh, bloom) {
+  if (!fa || !(sitesAcross > 0)) return FLARE_OFF.slice();
+  const vh = sitesAcross * fh / Math.max(1, fw);
+  return [(fa[0] - cx) / sitesAcross + 0.5, (fa[1] - cy) / vh + 0.5, Math.min(FLARE.MAX_W, fa[2]), bloom];
+}
 const clamp01 = x => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0);
 const clampG = g => Math.max(0, Math.min(BEAT.G_MAX, g));
 export function beatGainOf(clock, n, fixed) {   // fixed (?beatGain) wins, else clock.beatGain(n), else 1
@@ -453,7 +476,7 @@ export function createScene() {
   const P = {}, U = {};
   const st = {
     seed: 1, cur: 0, simStep: 0, base: 0, spb: null, f: 0, first: true, frozen: false, frozenF: 0,
-    lastBeats: null, lastSection: null, burstEnv: 0, burstAt: [0, 0, 1], rng: F.rng(1),
+    lastBeats: null, lastSection: null, burstEnv: 0, burstAt: [0, 0, 1], flareAt: null, rng: F.rng(1),
     mass: null, massAt: -1, pq: 0, pr: 0, srcP: 0, sinkP: 0, frameNo: 0, pending: null,
     rings: [], triggerLog: [], triggerEnv: [0, 0, 0, 0], trig: [], view: {}, metrics: {}, conserve: false, qaCache: {}, massHistory: [],
     lumMean: null, lumHistory: [], lumPending: null,
@@ -580,7 +603,7 @@ export function createScene() {
     program('advect', ADVECT, ['uDyeOld', 'uEma', 'uLat', 'uSteps', 'uReseed', 'uPat', 'uPatA', 'uPatB', 'uPatSalt'], VS2);
     program('down', DOWN, ['uSrc', 'uTexel'], VS2);
     program('blur', BLUR, ['uSrc', 'uStep'], VS2);
-    program('comp', COMP, ['uAcc', 'uBloom', 'uRes', 'uCore', 'uBloomGain', 'uGain', 'uSat', 'uExposure']);
+    program('comp', COMP, ['uAcc', 'uBloom', 'uRes', 'uCore', 'uBloomGain', 'uGain', 'uSat', 'uExposure', 'uFlare', 'uFlareGain']);
     fx.half = !!gl.getExtension('EXT_color_buffer_float');
     lumPbo = gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, lumPbo); gl.bufferData(gl.PIXEL_PACK_BUFFER, LUM_W * LUM_H * 4, gl.STREAM_READ); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
     // the gas starts in the low-Mach equilibrium of a flow, so the zoom out finds one to show. #165 grade ("random
@@ -769,6 +792,7 @@ export function createScene() {
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, fx.bl[0].t); gl.uniform1i(u.uBloom, 1);
     gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uCore, look.core); gl.uniform1f(u.uBloomGain, look.bloom);
     gl.uniform1f(u.uGain, look.gain); gl.uniform1f(u.uSat, look.sat); gl.uniform1f(u.uExposure, look.exposure);
+    const fl4 = look.flare || FLARE_OFF; gl.uniform4f(u.uFlare, fl4[0], fl4[1], fl4[2], fl4[3]); gl.uniform1f(u.uFlareGain, look.flareGain || 0);
     gl.bindVertexArray(vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.activeTexture(gl.TEXTURE0);
   }
@@ -932,7 +956,7 @@ export function createScene() {
   }
   // a fresh start (Play): an opening burst in the middle, so the scene never opens static
   function reset() {
-    Object.assign(st, { first: true, lastBeats: null, lastSection: null, trig: [], frozen: false, lastBeatsStep: null, stepAcc: 0, reseed: 0.15 });
+    Object.assign(st, { first: true, lastBeats: null, lastSection: null, trig: [], frozen: false, lastBeatsStep: null, stepAcc: 0, reseed: 0.15, flareAt: null });
     const c = viewCentreAxial(); burst(c[0], c[1], 6, 0.85, 'open', performance.now());
   }
 
@@ -1077,6 +1101,7 @@ export function createScene() {
       if (!K) { st.beat.skipped = (st.beat.skipped || 0) + 1; return; }
       if (z > 0.5) stir(c[0], c[1], K.stirR, spin * K.stirSpin, cause, now);
       else burst(c[0], c[1], K.burstR, 0.95, cause, now);
+      st.flareAt = flareSite(c[0], c[1], z > 0.5 ? K.stirR : K.burstR, sitesAcross);   // the flare's spot
       st.beat.kicks = (st.beat.kicks || 0) + 1; if (cause === 'energy') st.beat.fromEnergy = (st.beat.fromEnergy || 0) + 1;
     };
     for (let k = 0; k < kicks && !quiet; k++) kickAt(w, 'kick');
@@ -1150,11 +1175,13 @@ export function createScene() {
     blit('down', next, fx.bl[0], v => gl.uniform2f(v.uTexel, 1 / fw, 1 / fh));
     blit('blur', fx.bl[0], fx.bl[1], v => gl.uniform2f(v.uStep, 1.5 / fx.bl[0].w, 0));
     blit('blur', fx.bl[1], fx.bl[0], v => gl.uniform2f(v.uStep, 0, 1.5 / fx.bl[0].h));
-    // the beat (#155 ruling 1): audio-in's kick envelope (τ 150 ms) lifts the bloom's gain and the saturation; the
-    // core is left alone, so a dot's own step stays under the flash transition
+    // the beat (#155 ruling 1, #598): audio-in's kick envelope (τ 150 ms) lifts the saturation, and the bloom's gain
+    // in the flare round the newest kick only; the core is left alone, so a dot's own step stays under the flash transition
     // (× the beat gain, each lift capped: beatTerms; in no-beat mode the energy's kick envelope)
     const pulse = BT.pulse;
-    const look = { core: ctl.core, bloom: ctl.bloom * (1 + BT.bloom), gain: 1 + BT.gain, sat: ctl.sat * (1 + BT.sat), exposure: ctl.exposure };
+    // #598: the bloom and gain lift only in the flare round the newest kick's site (before: over the whole picture)
+    const fa = st.flareAt, flare = flareOf(fa, cx, cy, sitesAcross, fw, fh, BT.bloom);
+    const look = { core: ctl.core, bloom: ctl.bloom, gain: 1, sat: ctl.sat * (1 + BT.sat), exposure: ctl.exposure, flare, flareGain: fa ? BT.gain : 0 };
     composite(target ? target.fbo : null, fw, fh, next, look);
     if (st.frameNo % 30 === 15) lumSample(next, look);
     pollLum();
@@ -1166,7 +1193,7 @@ export function createScene() {
       frozen: st.frozen, conserve: st.conserve, bars: beats / bpb, section, spark: +sparkGain.toFixed(3),
       pulse: +pulse.toFixed(3), decay: +decay.toFixed(4), lumMean: st.lumMean, lumMedian: st.lumMedian, fxFormat: fx.half ? 'RGBA16F' : 'RGBA8',
       contrast: +contrast.toFixed(2), mix: ctl.mix, force: force ? +force.amp.toExponential(2) : 0 };
-    Object.assign(st.beat, { g: BT.g, w, kick: BT.kick, bloom: BT.bloom, gain: BT.gain, sat: BT.sat, hat: BT.hat, pulse: BT.pulse, look: { bloom: look.bloom, gain: look.gain, sat: look.sat }, spark: sparkGain });
+    Object.assign(st.beat, { g: BT.g, w, kick: BT.kick, bloom: BT.bloom, gain: BT.gain, sat: BT.sat, hat: BT.hat, pulse: BT.pulse, look: { bloom: look.bloom, gain: look.gain, sat: look.sat, flare: look.flare.slice(), flareGain: look.flareGain }, spark: sparkGain });
     st.metrics = { mass: st.mass, massAt: st.massAt, momentum: [st.pq, st.pr], srcP: st.srcP, sinkP: st.sinkP, bursts: st.rings.length, beat: { ...st.beat } };
   }
 

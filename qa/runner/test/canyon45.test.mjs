@@ -326,7 +326,10 @@ test('45 conventions: clock time, seeded, nothing downloaded, loud errors, no la
   assert.match(SCENE, /if \(shade\) \{ w1 \*= smoothstep/);
   // the lift's near fade: ground distance from the eye, over LIFT_NEAR0..LIFT_NEAR1 (2..9: the pit under the camera, ~5 out, keeps ~0.4), in both height functions
   assert.equal(S.LIGHT.LIFT_NEAR0, 2); assert.equal(S.LIGHT.LIFT_NEAR1, 9);
-  assert.equal((SCENE.match(/\* liftNear\(/g) || []).length, 2); assert.match(SCENE, /smoothstep\(LIFT_NEAR0, LIFT_NEAR1, length\(xz - uEye\.xz\)\)/); assert.match(SCENE, /ripple\(uBox\.xy \+ vUv \* uBox\.zw, false\)/); assert.match(SCENE, /vec3 r = ripple\(xz, false\);/);
+  assert.equal((SCENE.match(/\* liftNear\(/g) || []).length, 2); assert.match(SCENE, /smoothstep\(LIFT_NEAR0, LIFT_NEAR1, length\(xz - uEye\.xz\)\)/); assert.match(SCENE, /ripple\(uBox\.xy \+ vUv \* uBox\.zw, false\)/); assert.match(SCENE, /vec3 r = ripple\(xz, false\)\.xyz;/);
+  // #598: the kick lights only this beat's ring crest (ripple's w), not every crest
+  assert.match(SCENE, /crest \* 0\.55 \+ crest1 \* CREST_K \* uKick/); assert.match(SCENE, /float crest1 = min\(1\.0, rr\.w\);/);
+  assert.match(SCENE, /c1 \+= exp\(-a1 \* a1\) \* w1;/, 'crest1 is this beat\'s ring (a1) alone'); assert.match(SCENE, /return vec4\(s, dmin, c, c1\);/); assert.doesNotMatch(SCENE, /crest \* \(0\.55 \+ CREST_K \* uKick\)/);
   assert.match(SCENE, /cos\(lz\.y\), sin\(lz\.y\)/, 'the phase is baked as cos and sin (no seam on the critical line)');
   assert.equal(M.T_BAKE, 170); assert.equal(M.NB_GPU, 160);
   assert.match(SCENE, /checkFramebufferStatus/); assert.match(SCENE, /getShaderInfoLog/); assert.match(SCENE, /EXT_color_buffer_float/);

@@ -56,3 +56,11 @@ Open as #592; the box passed it 41/41 on 2228eeb (25 Dec). Not in set.json or th
 ## Rig comments
 
 - 25 Dec, Mac session: "for riemann canyon let's add the intensity similar to the one on the hoop masks". State: built in #592 (3cdf0d4; knob 4 in 2228eeb's line).
+
+## Beat light (#598, 2 Jan)
+
+- The user's word of 2 Jan: rework 45 for the beat-light rule (the beat never drives the whole screen's brightness).
+  The kick no longer lights every ring crest (`CREST_K · kick` on all of them); it lights only the crest of this beat's
+  ring, one band moving out from each pit. The crests' steady light, the pits, the lift and the camera's bob are as
+  they were. One bar, beat on against off (`node tools/beat-light.mjs 45-zeta-canyon`): 0.036 → 0.023 of white.
+  On hold for his look at the clips (the pull request's).

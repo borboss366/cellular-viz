@@ -70,9 +70,10 @@ void main() {
 
 const RIPPLE_GLSL = `
 // shade false: the lift (the bump bake and the exact heights), at full weight from the beat; shade true: the glow at a
-// shaded pixel, the rings growing in and their crests' sum (z)
-vec3 ripple(vec2 xz, bool shade) {
-  float beat = fract(uRingBeats), bar = fract(uRingBeats / 4.0), s = 0.0, c = 0.0, dmin = 1e3;   // the beats from the kick at or after the beat (kickAlignStep)
+// shaded pixel, the rings growing in and their crests' sum (z), and the crest of this beat's ring alone (w: the one
+// band the kick lights, #598)
+vec4 ripple(vec2 xz, bool shade) {
+  float beat = fract(uRingBeats), bar = fract(uRingBeats / 4.0), s = 0.0, c = 0.0, c1 = 0.0, dmin = 1e3;   // the beats from the kick at or after the beat (kickAlignStep)
   for (int k = 0; k < 8; k++) {
     float d = length(vec2(xz.x, xz.y - uZ[k]));
     dmin = min(dmin, d);
@@ -84,12 +85,12 @@ vec3 ripple(vec2 xz, bool shade) {
     // on the beat (the brief's keep), so only the light is eased
     if (shade) { w1 *= smoothstep(0.0, ${LIGHT.RING_IN.toFixed(3)}, beat); w3 *= smoothstep(0.0, ${LIGHT.BAR_IN.toFixed(3)}, bar); }
     s += exp(-a1 * a1) * w1 + exp(-a2 * a2) * w2 + exp(-a3 * a3) * w3;
-    if (shade) { a1 *= 2.6; a2 *= 2.6; a3 *= 2.6; c += exp(-a1 * a1) * w1 + exp(-a2 * a2) * w2 + exp(-a3 * a3) * w3; }   // the same rings, their crests only
+    if (shade) { a1 *= 2.6; a2 *= 2.6; a3 *= 2.6; c += exp(-a1 * a1) * w1 + exp(-a2 * a2) * w2 + exp(-a3 * a3) * w3; c1 += exp(-a1 * a1) * w1; }   // the same rings, their crests only
   }
   float ab = (dmin - 1.2 - uBigAge * 14.0) * 1.2;
   s += uBig * exp(-ab * ab) * 2.0;   // the button's big ring, from the nearest pit
   if (shade) { ab *= 2.6; c += uBig * exp(-ab * ab) * 2.0; }
-  return vec3(s, dmin, c);
+  return vec4(s, dmin, c, c1);
 }`;
 
 const BUMP_FS = `#version 300 es
@@ -101,7 +102,7 @@ in vec2 vUv;
 out vec4 o;
 ${RIPPLE_GLSL}
 void main() {
-  vec3 r = ripple(uBox.xy + vUv * uBox.zw, false);
+  vec3 r = ripple(uBox.xy + vUv * uBox.zw, false).xyz;
   o = vec4(uLift * r.x * (0.6 + uKick), smoothstep(0.0, 1.2, r.y), r.x, 1.0);
 }`;
 
@@ -135,7 +136,7 @@ vec3 lzAt(vec2 xz) {   // (log|ζ|, cos arg, sin arg)
 float liftNear(vec2 xz) { return smoothstep(LIFT_NEAR0, LIFT_NEAR1, length(xz - uEye.xz)); }
 float baseH(vec2 xz) { return clamp(lzAt(xz).x, -6.0, 3.0) * 0.7 * (1.0 + 0.12 * uKick); }
 float H(vec2 xz) {
-  vec3 r = ripple(xz, false);
+  vec3 r = ripple(xz, false).xyz;
   float goose = uHat * 0.06 * sin(xz.x * 9.0) * sin(xz.y * 9.0 + uBeats * 3.0);
   return baseH(xz) + min(BUMP_MAX, uLift * r.x * (0.6 + uKick) + goose) * smoothstep(0.0, 1.2, r.y) * liftNear(xz);
 }
@@ -189,7 +190,7 @@ void main() {
     p = uEye + rd * b;
     vec2 e = vec2(0.04, 0.0);
     vec3 n = normalize(vec3(H(p.xz - e.xy) - H(p.xz + e.xy), 2.0 * e.x, H(p.xz - e.yx) - H(p.xz + e.yx)));
-    vec3 rr = ripple(p.xz, true);
+    vec4 rr = ripple(p.xz, true);
     vec3 lz = lzAt(p.xz);
     float ph = atan(lz.z, lz.y) / (2.0 * PI);
     float band = fract(lz.x / 0.6931);
@@ -211,9 +212,11 @@ void main() {
     // the lines of light (the rings, the snare's bands) come in over the first metres from the eye: a line a few metres
     // away is a band across the lower frame, and a ring passing there lit a whole 10-degree window within 100 ms
     float near = smoothstep(NEAR0, NEAR1, b);
-    // the rings' light on the slopes (steady) and their crests (the kick's light): the old page multiplied both by
-    // (0.55 + 1.4 kick) and then the whole ground by (1 + 0.45 kick), a pump on the frame
-    col += hsv(ph + uPad + 0.08, 0.6, 1.0) * (BROAD * broad * BROAD_K + crest * (0.55 + CREST_K * uKick)) * near
+    // the rings' light on the slopes (steady) and their crests (steady); the kick lights only the crest of this beat's
+    // ring, one band moving out from each pit (#598: CREST_K · kick on every crest lit much of the frame on each kick;
+    // the old page multiplied both by (0.55 + 1.4 kick) and then the whole ground by (1 + 0.45 kick), a pump on the frame)
+    float crest1 = min(1.0, rr.w);
+    col += hsv(ph + uPad + 0.08, 0.6, 1.0) * (BROAD * broad * BROAD_K + crest * 0.55 + crest1 * CREST_K * uKick) * near
          + hsv(ph + uPad + 0.08, 0.6, 1.0) * FILL * (1.0 - near);   // near the eye, the rings' light as a steady fill at its usual level
     col += vec3(0.7, 0.8, 1.0) * uSnare * smoothstep(0.92, 1.0, sin(p.z * 1.3 - uBeats * 6.2832)) * 0.8 * near;
     col += vec3(1.0) * uHat * step(0.985, hash2(floor(p.xz * 14.0) + floor(uBeats * 4.0))) * 0.9;
