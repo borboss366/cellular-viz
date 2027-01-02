@@ -593,7 +593,7 @@ export const HOST = {
   },
   // the recipe choice (a map's knob or button): a morph to the recipe it lands on
   set(name, v) { if (name !== 'recipe') return false; scene.morphTo(v); return true; },
-  beforeFrame(input, { clock, audio, state }) { page.clock = clock; return { now: input.now, clock, audio, clockStart: state.clockStart }; },
+  beforeFrame(input, { clock, audio, state }) { page.clock = clock; return { t: input.t, now: input.now, clock, audio, clockStart: state.clockStart }; },
   hud: () => '',
   hudLine: () => scene.hudText,
   qa: () => scene.qaRows(),

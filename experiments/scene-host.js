@@ -22,6 +22,8 @@ import { createGestures, createPad } from './host/gestures.js';
 import { createBodiesAdapter } from './host/bodies.js';
 import { fakeWalkers, WALKS } from './bodies-fake.mjs';
 import { liveBodies, portOf } from './host/bodies-live.js';
+import { createSkeletonAdapter, skeletonPortOf } from './host/skeletons.js';
+import { fakeDancer } from './skeletons-fake.mjs';
 
 export { validSceneName, ADAPTERS, adapterFor, checkAdapter };
 
@@ -98,7 +100,7 @@ export function startHost({ window: win, document: doc, canvas = null, gl = null
     // ?bodies=1 (or the bridge's port): real people, from the lidar's bridge on this machine (lidar/bridge.mjs)
     const live = liveBodies({ port: portOf(q('bodies')), Source: win.EventSource }), ad = createBodiesAdapter({ event: ev => gestures.event(ev), ...bodiesOpts });
     return { adapter: ad, live, frame(t) { live.frame(ad, t); }, close: live.close };
-  })() : null;
+  })() : gestures && q('skeleton') ? dancers(q('skeleton'), win, gestures, params.seed) : null;
   // controls, stage 3: under the set's map the host holds the knobs' values and reads the faders (host/values.js); the
   // page's knob reads go to them (clock.knobs, knob, beatGain), and a turned knob tells the slot window (the display)
   const values = mapped.map ? createValues({ resolved: mapped, mod, clock, Clock, params, adapter, scene, slot, store, key: `cellular-viz.values.${slot || '-'}.${name}`, now, changed: tellSlot }).install() : null;
@@ -153,6 +155,20 @@ export function startHost({ window: win, document: doc, canvas = null, gl = null
   // a scene switched out (the slot loads about:blank) lets go of what its held buttons hold
   if (typeof win.addEventListener === 'function') win.addEventListener('pagehide', () => { buttons.releaseAll(); if (pad) pad.releaseAll(); if (bodies) bodies.adapter.releaseAll(); if (gestures && state.ready) gestures.releaseAll(); });
   return { name, params, clock, audio, scene, loop, controls, buttons, gestures, pad, state, errors, qa, dispose, get disposed() { return disposed; } };
+}
+
+// ?skeleton=1 (or a port): a dancer's hands and feet as strokes, from the depth camera's bridge on this machine
+// (bolt/bridge.mjs, host/skeletons.js); demo and demo2: one and two made-up dancers. Off by default
+function dancers(v, win, gestures, seed) {
+  const ad = createSkeletonAdapter({ event: ev => gestures.event(ev) });
+  if (v === 'demo' || v === 'demo2') {
+    const fake = fakeDancer({ people: v === 'demo2' ? 2 : 1, seed });
+    return { adapter: ad, frame(t) { const m = fake.at(t); if (m) ad.message(m, t); ad.frame(t); } };
+  }
+  const port = skeletonPortOf(v);
+  if (!port || !win.EventSource) { if (v !== '0') logError(win, `skeleton=${v}: 1, a port, demo or demo2; ignored`); return null; }
+  const live = liveBodies({ port, Source: win.EventSource });
+  return { adapter: ad, live, frame(t) { live.frame(ad, t); }, close: live.close };
 }
 
 // ?walkers=: a scene of fake walkers (bodies-fake.mjs WALKS; 1 and 2 are one and two); absent or 0 none; anything else
