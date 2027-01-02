@@ -88,6 +88,8 @@ test('the bridge: the window\'s line becomes limbs on the picture, mirrored, ove
   assert.ok(l.lh[0] < -0.4 && l.rh[0] > 0.4, 'the dancer\'s left is the picture\'s left');
   assert.ok(Math.abs(l.lf[1] - 0.08) < 0.001 && !('rf' in l), 'an unsure joint is left out');
   assert.ok(Math.abs(l.rh[1] - l.lh[1] - 0.5) < 0.001); assert.ok(Math.abs(pl.height - 1.08) < 0.001);
+  const h0 = pl.height; for (const z of [50, 15000]) { line.p[0][1] = z; assert.deepEqual(pl.line(line).people[0].limbs, l, 'a nonsense distance keeps the last good one'); }
+  assert.ok(Math.abs(pl.height - h0) < 0.001); assert.equal(createPlacer().line(line).people.length, 0);
   assert.equal(pl.line({}), null); assert.ok(skeletonsOf(m));
 });
 test('the bridge serves this machine and the experiments folder only', async () => {

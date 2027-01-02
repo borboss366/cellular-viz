@@ -14,6 +14,7 @@ export const UDP_PORT = 8796;
 // pixel of the 640 x 576 picture, (0, 0) top left, not mirrored; k 0 is nobody sure; confidence 0..1000
 export const LIMB_AT = { lh: 10, rh: 11, lf: 17, rf: 18 }, CONF = 300;
 export const LENS = { CX: 320, CY: 288, F: 504 };   // the narrow mode's nominal lens, pixels
+export const RANGE = [500, 6000];   // mm, a distance a person can have
 export const FLOOR = { START: 0.9, FOOT: 0.08, N: 150, ASK: 0.9, FROM: 1.9 };   // m; learnt only from FROM on (nearer, a tilted camera reads the floor wrong); an ankle is FOOT over the floor; N readings kept
 
 // every limb is placed at its body's distance: a wrist's own depth jumps to what is behind it
@@ -25,8 +26,9 @@ export function createPlacer({ height = null } = {}) {
     for (const a of d.p) {
       if (!Array.isArray(a) || a.length < 78 || !(a[0] > 0)) continue;
       const k = a[0], was = far.get(k); seen.add(k);
-      if (!(a[1] > 0) && !was) continue;
-      const z = a[1] > 0 ? (was ? was + 0.3 * (a[1] / 1000 - was) : a[1] / 1000) : was; far.set(k, z);
+      const ok = a[1] > RANGE[0] && a[1] < RANGE[1];   // a body measured at 5 cm or 15 m is a bad signal
+      if (!ok && !was) continue;
+      const z = ok ? (was ? was + 0.3 * (a[1] / 1000 - was) : a[1] / 1000) : was; far.set(k, z);
       const limbs = {};
       for (const [n, i] of Object.entries(LIMB_AT)) {
         const [u, v, , c] = a.slice(2 + 4 * i, 6 + 4 * i);
@@ -48,7 +50,7 @@ export function createPlacer({ height = null } = {}) {
 // picture, placed at z (mm, the nearest person's distance) as the limbs are
 export function shapeOf(d, height) {
   const m = d && d.m;
-  if (!m || !(m.z > 0) || typeof m.b !== 'string' || m.b.length > 8000) return null;
+  if (!m || !(m.z > RANGE[0] && m.z < RANGE[1]) || typeof m.b !== 'string' || m.b.length > 8000) return null;
   const k = m.z / 1000 / LENS.F;
   return { type: 'silhouette', v: 1, id: 'bolt', t: Math.round(Number.isFinite(d.capture) ? d.capture : d.t * 1000), w: m.w, h: m.h,
     x0: LENS.CX * k, x1: (LENS.CX - 640) * k, y0: height + LENS.CY * k, y1: height - (576 - LENS.CY) * k, b: m.b };
