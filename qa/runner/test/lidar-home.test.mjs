@@ -1,31 +1,28 @@
 // The lidar's people for the home (docs/CELLULAR_VIZ_BRIEF_LIDAR_MQTT.md, stage 1, lidar/home.mjs), on fake walkers only:
-// the show's `bodies` the same byte for byte with the home side on and off and as on main; someone still for 20 minutes
+// the show's `bodies` the same byte for byte with the home side on and off and as main's bridge gives them here; someone still for 20 minutes
 // stays occupied, also across a restart; no scans is never "nobody"; the empty room, the zones, the settling, the HTTP
 // routes of the viewer; c1.py switching the motor off on every way it stops, on a made-up port.
 import test from 'node:test'; import assert from 'node:assert/strict'; import http from 'node:http'; import { createHash } from 'node:crypto';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { execFileSync, spawn } from 'node:child_process';
 import { createBridge, serve } from '../../../lidar/bridge.mjs'; import { createHome, createSettle, roomFile, roomOf, zonesOf, HOME } from '../../../lidar/home.mjs';
-import { learnRoom } from '../../../experiments/bodies-scan.mjs'; import { fakeScans } from '../../../experiments/bodies-fake-scan.mjs';
+import { learnRoom } from '../../../experiments/bodies-scan.mjs'; import { fakeScans, PEOPLE } from '../../../experiments/bodies-fake-scan.mjs'; import { mainBridge, showHash, AREAS } from './lidar-main.mjs';
 
 const W0 = 1.7e12;   // a wall time (ms): any will do
 const ROOMS = {}; const roomFor = (walks = 'empty') => ROOMS[walks] ??= roomFile(learnRoom(Array.from({ length: 300 }, (_, i) => fakeScans({ walks: walks === 'door' ? 'empty' : walks }).at(i / 10))));
-const AREAS = { room: { x0: -3, x1: 6, y0: 0, y1: 5, turn: 0 }, turned: { x0: -2.5, x1: 2.5, y0: 0.3, y1: 4, turn: 30 } };
 
-// the show's `bodies` from the bridge on main (6f7a2731), sha256 of the 300 messages of 30 s of each fake walk, its first
-// 16 hex digits: the same scans through the bridge before and after, with the home side on and off
-const MAIN = {"empty/room":"a0c93085ba8ef688","empty/turned":"a0c93085ba8ef688","empty+legs/room":"a0c93085ba8ef688","empty+legs/turned":"a0c93085ba8ef688","one/room":"502585f115b0b2b9","one/turned":"6deec7987e184346","one+legs/room":"65eff1ffb39c54ef","one+legs/turned":"dd92c7272d431b2f","cross/room":"73737b3b60b4e36c","cross/turned":"3e2e20c10bf52b60","cross+legs/room":"6f1235c8c32f1aa3","cross+legs/turned":"49b10570e96deec2","stand/room":"9b5c61dca128bee9","stand/turned":"d5e2c1124117ee19","stand+legs/room":"6452ca50666f71d1","stand+legs/turned":"da119f911817be86","door/room":"06f9eec785b74421","door/turned":"a0c93085ba8ef688","door+legs/room":"7bdfc6c9e27e078f","door+legs/turned":"a0c93085ba8ef688","pair/room":"9ab319c98052a786","pair/turned":"6566f3e9174e21f8","pair+legs/room":"8e0ab77b122a92d7","pair+legs/turned":"82f0ad55e14bdb8b","seam/room":"4807b42f39880afd","seam/turned":"a0c93085ba8ef688","seam+legs/room":"e179d8f544a6e90c","seam+legs/turned":"a0c93085ba8ef688","leave/room":"8c9919a791620147","leave/turned":"3ee2982dcba6dac8","leave+legs/room":"fda74eeb9bc35294","leave+legs/turned":"69b31db40f326c39"};
-
-test('the show\'s bodies are byte for byte main\'s, for every fake walk, with the home side off and on', () => {
-  for (const [key, want] of Object.entries(MAIN)) {
-    const [name, an] = key.split('/'), [walks, legs] = [name.replace('+legs', ''), name.endsWith('+legs')];
-    for (const on of [false, true]) {
-      let sent = 0; const home = on ? createHome({ room: roomFor(walks), zones: [{ name: 'sofa', x0: 1, x1: 2, y0: 2, y1: 3 }] }) : null;
-      const b = createBridge({ area: AREAS[an], home, send: m => { sent += m.length; } }), f = fakeScans({ walks, legs }), h = createHash('sha256');
-      for (let i = 0; i < 300; i++) h.update(JSON.stringify(b.scan({ t: i / 10, mm: f.at(i / 10).mm, wall: W0 + i * 100 })) + '\n');
-      assert.equal(h.digest('hex').slice(0, 16), want, `${key}, home ${on ? 'on' : 'off'}`);
-      if (on) { assert.ok(sent > 250, `${key}: the home side sent ${sent}`); assert.equal(b.view.homeFaults, 0); }
-    }
+// the same scans through main's bridge (made here from main's code, qa/runner/test/lidar-main.mjs) and through this one,
+// with the home side off and on: every fake walk, with and without legs, at the room's area and at a turned one
+test('the show\'s bodies are byte for byte main\'s, for every fake walk, with the home side off and on', async () => {
+  const mainCreate = await mainBridge(); let cases = 0;
+  for (const walks of Object.keys(PEOPLE)) for (const legs of [false, true]) for (const [an, area] of Object.entries(AREAS)) {
+    const key = `${walks}${legs ? '+legs' : ''}/${an}`, f = fakeScans({ walks, legs }), scans = Array.from({ length: 300 }, (_, i) => f.at(i / 10));
+    const want = showHash(mainCreate({ area }), scans);
+    assert.equal(showHash(createBridge({ area }), scans), want, `${key}, home off`);
+    let sent = 0; const b = createBridge({ area, home: createHome({ room: roomFor(walks), zones: [{ name: 'sofa', x0: 1, x1: 2, y0: 2, y1: 3 }] }), send: m => { sent += m.length; } });
+    assert.equal(showHash(b, scans), want, `${key}, home on`); assert.ok(sent > 250, `${key}: the home side sent ${sent}`); assert.equal(b.view.homeFaults, 0);
+    cases++;
   }
+  assert.equal(cases, Object.keys(PEOPLE).length * 4);
 });
 
 test('a home side that throws never changes the show\'s bodies', () => {
