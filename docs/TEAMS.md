@@ -127,7 +127,7 @@ deletes a page the box's tests read. That one gets the run:
 - `docs/BOX.md`, `docs/AGENT_MAC_BUILDERS.md`, `docs/TEAMS.md`,
   `docs/BEAT_RELAY_PROTOCOL.md`, `docs/BEAT_RELAY_DELAY.md`
 - `qa/CONDUCTOR_GUIDE.md`, `qa/CLOCK_CORPUS.md`,
-  `qa/runner/README.md`, `qa/experiments/README.md`
+  `qa/runner/README.md`, `qa/experiments/README.md`, `lidar/README.md`
 - `.claude/skills/webgl-scene/SKILL.md`
 
 A pull request that makes a test read another `.md` file adds it here;

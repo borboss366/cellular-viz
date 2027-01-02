@@ -89,6 +89,7 @@ export const MANIFEST = {
   'levels.test.mjs': ['docs/BEAT_RELAY_PROTOCOL.md'],
   'lidar-c1.test.mjs': 'sample text: its scene page named in a comment',
   'lidar-home.test.mjs': 'sample text: its brief named in a comment',
+  'lidar-mqtt.test.mjs': ['lidar/README.md'],
   'lidar-view-click.test.mjs': 'sample text: its brief named in a comment',
   'liquid-face51.test.mjs': 'sample text: its scene page named in a comment',
   'midi-controller.test.mjs': 'sample text: its brief and a session note named in comments',
