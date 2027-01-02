@@ -93,7 +93,7 @@ test('the settling: occupied after ON s, empty after OFF s of nobody; nothing be
   const e = createSettle(0.5, 10); for (let w = 0; w < 9.9; w += 0.1) e.push(W0 + w * 1000, 0, 0); assert.equal(e.value(W0 + 9800), null, 'empty only after 10 s');
   e.push(W0 + 10000, 0, 0); assert.equal(e.value(W0 + 10000).n, 0);
   // a flicker under ON is not someone
-  const g = createSettle(0.5, 10); push.call(null, 0, 0, 0); for (let w = 0; w < 12; w += 0.1) g.push(W0 + w * 1000, Math.round(w * 10) % 4 === 0 ? 1 : 0, 0); assert.equal(g.value(W0 + 12000).n, 0);
+  const g = createSettle(0.5, 10); for (let w = 0; w < 12; w += 0.1) g.push(W0 + w * 1000, Math.round(w * 10) % 4 === 0 ? 1 : 0, 0); assert.equal(g.value(W0 + 12000).n, 0);
 });
 
 test('zones: who is in which; a zone taken away is cleared; bad zones are refused', () => {
@@ -112,7 +112,7 @@ test('people: metres, at most 10 a second, moving after 1 s over 0.3 m/s; the me
   const h = createHome({ room: roomFor() }), f = fakeScans({ walks: 'one' }), out = [];
   for (let i = 0; i < 400; i++) out.push(...h.scan({ t: i / 20, mm: f.at(i / 20).mm, wall: W0 + i * 50 }));
   const people = out.filter(m => m.topic === 'people');
-  assert.ok(people.length <= 201 && people.length >= 195, `${people.length} people messages in 20 s of 20 scans a second`);
+  assert.ok(people.length <= 200 && people.length >= 195, `${people.length} people messages in 20 s of 20 scans a second`);
   assert.ok(people.every(m => m.retain === false && m.payload.v === 1 && Number.isInteger(m.payload.t)));
   const p = people.flatMap(m => m.payload.people); assert.ok(p.length > 50);
   assert.deepEqual(Object.keys(p[0]).sort(), ['age', 'k', 'moving', 'r', 'vx', 'vy', 'x', 'y']);
@@ -222,6 +222,17 @@ print(json.dumps(res))`;
   // the lidar reporting an error before the motor is started: DTR set all the same (connect cleared it, which starts an A1)
   for (const m of ['a1', 'a2pwm', 's2']) assert.deepEqual(r[`${m}/health`].slice(0, 2), ['exit', ['a525', 'hupcl_off', 'close']], m);
   assert.equal(r['a1/health'][2], true);
+});
+
+test('round 1 of #749: a capture with no scans ends on a tick; a missed scan keeps still and moving; at most 10 people a second', () => {
+  let r = null; const h = createHome({ room: roomFor() }); assert.ok(h.startCapture(W0, x => { r = x; }));
+  for (let t = 0; t <= 31; t += 0.25) h.tick(W0 + t * 1000);
+  assert.deepEqual(r, { ok: false, scans: 0 }); assert.equal(h.look(W0 + 31000).capture, null); assert.ok(h.startCapture(W0 + 31000), 'it may be tried again');
+  const g = createHome({ room: roomFor() }), f = fakeScans({ walks: 'sit' }), empty = fakeScans({ walks: 'empty' }); let still = [];
+  for (let i = 0; i < 700; i++) { const t = i / 10, s = i === 600 ? empty.at(t) : f.at(t); g.scan({ t, mm: s.mm, wall: W0 + i * 100 }); still.push(g.look(0).people[0]?.still ?? null); }
+  assert.ok(still[599] > 55, `still ${still[599]} s before the missed scan`); assert.equal(still[600], null, 'not in the missed scan'); assert.ok(still[601] > 55, `still ${still[601]} s after it`);
+  const p = createHome({ room: roomFor() }); let n = 0; for (let i = 0; i < 1000; i++) n += p.scan({ t: i / 100, mm: f.at(i / 100).mm, wall: W0 + i * 10 + (i % 3) }).filter(m => m.topic === 'people').length;
+  assert.ok(n <= 100, `${n} people messages in 10 s`);
 });
 
 test('HOME\'s numbers are the brief\'s', () => {

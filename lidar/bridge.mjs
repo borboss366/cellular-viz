@@ -94,13 +94,17 @@ async function main(argv) {
   const opt = (k, d) => { const i = argv.indexOf('--' + k); return i >= 0 ? argv[i + 1] : d; }, from = opt('from', ''), at = opt('area', path.join(os.homedir(), '.cv-lidar-area.json'));
   if (!from) { console.error('usage: node lidar/bridge.mjs --from c1 | fake[:cross] | scans.jsonl [--serial /dev/cu...] [--port 8794]'); process.exit(2); }
   let area = AREA; try { area = areaOf(JSON.parse(fs.readFileSync(at, 'utf8'))) || AREA; } catch {}
-  const home = argv.includes('--home') || argv.includes('--mqtt') ? homeFromFiles(opt) : null;
+  if (argv.includes('--mqtt')) { console.error('--mqtt: not in this bridge yet (stage 2 of docs/CELLULAR_VIZ_BRIEF_LIDAR_MQTT.md)'); process.exit(2); }
+  const home = argv.includes('--home') ? homeFromFiles(opt) : null;
   const bridge = createBridge({ area, save: a => fs.writeFileSync(at, JSON.stringify(a)), ...home }), srv = await serve(bridge, +opt('port', PORT));
   if (home) { setInterval(() => bridge.tick(), 250); console.log(`home: ${home.home.room ? 'the empty room from ' + home.roomAt : 'no empty room saved yet: open the viewer, "The room is empty now"'}; ${home.home.zones.length} zones`); }
   console.log(`lidar bridge: http://localhost:${srv.address().port}/  the snow: http://localhost:${srv.address().port}/snow/?bodies=1`);
   setInterval(() => { console.log(`${(bridge.view.scans / 10).toFixed(1)} scans a second, ${bridge.view.people} people in the picture`); bridge.view.scans = 0; }, 10000);
-  if (from === 'c1') { let p = null; for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(s, () => { p?.kill('SIGINT'); process.exit(0); });   // c1.py switches the motor off as it stops
-    const run = () => { p = spawn(opt('python', 'python3'), [path.join(HERE, 'c1.py'), ...(opt('serial') ? [opt('serial')] : []), ...(opt('baud') ? ['--baud', opt('baud')] : [])], { stdio: ['ignore', 'pipe', 'inherit'] }); createInterface({ input: p.stdout }).on('line', l => { try { bridge.scan(JSON.parse(l)); } catch (e) { console.error('a bad line from c1.py:', e.message); } }); p.on('error', e => console.error(e.message)); p.on('close', c => { console.error(`c1.py stopped (${c}); again in 2 s`); setTimeout(run, 2000); }); }; run(); }
+  if (from === 'c1') {
+    // c1.py switches the motor off as it stops: wait for it (3 s at most) before this process goes, and start no new one
+    let p = null, quitting = false; const bye = () => { quitting = true; if (!p || p.exitCode !== null) process.exit(0); setTimeout(() => process.exit(0), 3000).unref(); p.once('exit', () => process.exit(0)); p.kill('SIGINT'); };
+    for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(s, bye);
+    const run = () => { p = spawn(opt('python', 'python3'), [path.join(HERE, 'c1.py'), ...(opt('serial') ? [opt('serial')] : []), ...(opt('baud') ? ['--baud', opt('baud')] : [])], { stdio: ['ignore', 'pipe', 'inherit'] }); createInterface({ input: p.stdout }).on('line', l => { try { bridge.scan(JSON.parse(l)); } catch (e) { console.error('a bad line from c1.py:', e.message); } }); p.on('error', e => console.error(e.message)); p.on('close', c => { if (quitting) return; console.error(`c1.py stopped (${c}); again in 2 s`); setTimeout(run, 2000); }); }; run(); }
   else if (from.startsWith('fake')) { const f = fakeScans({ walks: from.split(':')[1] || 'cross' }), t0 = Date.now(); let n = 0; setInterval(() => { n++; const t = n / 10; bridge.scan({ t, mm: f.at(t % 24).mm }); }, 100); }
   else { const L = fs.readFileSync(from, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)).filter(s => Array.isArray(s.mm)); let n = 0; setInterval(() => { n++; bridge.scan({ t: n / 10, mm: L[n % L.length].mm }); }, 100); }
 }

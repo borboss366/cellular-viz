@@ -174,11 +174,16 @@ def motor_check(s, model):
     opening the port again sets DTR by itself (the tty and pyserial do), and on an A1 on 2 Jan a reopen and a scan at
     once read nothing even when the port had been closed with the motor left on, so a reopen cannot tell."""
     say = lambda m: print(f"c1 motor check: {m}", file=sys.stderr, flush=True)
-    how = start_motor(s, model); time.sleep(1.5)
-    say(f"motor on by {how}: {'%d readings, %d turns in 3 s' % turns(s, 3)}")
-    stop_motor(s, how); time.sleep(1.5)
-    say(f"motor off: {'%d readings, %d turns in 3 s' % turns(s, 3)}")
-    stop(s, how, say=say)
+    how = "DTR"
+    try:
+        how = start_motor(s, model); time.sleep(1.5)
+        say(f"motor on by {how}: {'%d readings, %d turns in 3 s' % turns(s, 3)}")
+        stop_motor(s, how); time.sleep(1.5)
+        say(f"motor off: {'%d readings, %d turns in 3 s' % turns(s, 3)}")
+    except KeyboardInterrupt:
+        pass
+    finally:
+        stop(s, how, say=say)
 
 
 def _stop_signal(sig, frame):

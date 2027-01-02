@@ -17,8 +17,9 @@
 import { createScanTracker, learnRoom, STEP } from '../experiments/bodies-scan.mjs';
 
 export const V = 1;
-export const HOME = { ON: 0.5, OFF: 10, MOVE: 0.3, MOVE_FOR: 1, NO_SCANS: 2, PEOPLE_EVERY: 0.1, CAPTURE: 30, CAPTURE_MIN: 50 };
-export const STATES = /** @type {const} */ (['ready', 'no-room', 'no-scans', 'offline']);
+// FORGET: a person's moving and still are kept this long after the tracker last gave them, longer than it keeps an
+// unseen track (bodies-scan.mjs LOST 0.6 s, HIDDEN 1.5 s), so a scan that misses them resets neither
+export const HOME = { ON: 0.5, OFF: 10, MOVE: 0.3, MOVE_FOR: 1, NO_SCANS: 2, PEOPLE_EVERY: 0.1, CAPTURE: 30, CAPTURE_MIN: 50, FORGET: 2 };
 const ALL = 'all', NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
 // the scan as if the lidar were turned by `deg`, counter-clockwise (the bridge's "Turn")
@@ -71,8 +72,10 @@ export function createHome({ room = null, zones = [], turn = 0, opts = {}, saveR
 
   const trackerOf = () => R ? createScanTracker({ room: turned(R.mm, deg).map(d => d ? d / 1000 : Infinity) }) : null;
   tracker = trackerOf();
-  // the regions: `all` and each zone, with its settling and the last value sent
+  // the regions: `all` and each zone, with its settling and the last value sent (undefined: none yet; null: no data;
+  // else { n, moving })
   function region(name, z) { const r = { name, z, s: createSettle(z?.on ?? P.ON, z?.off ?? P.OFF), sent: undefined, since: null }; regions.set(name, r); return r; }
+  const occupiedOf = v => v === undefined ? undefined : v === null ? null : v.n > 0;
   region(ALL, null); for (const z of Z) region(z.name, z);
 
   const msg = (topic, payload, retain) => { view.messages++; return { topic, payload, retain }; };
@@ -84,17 +87,17 @@ export function createHome({ room = null, zones = [], turn = 0, opts = {}, saveR
     for (const r of regions.values()) sendRegion(r, w, null, out);
   }
   function sendRegion(r, w, v, out) {
-    const key = v ? `${v.n}|${v.moving}` : 'null';
-    if (key === r.sent) return;
-    const occ = v ? v.n > 0 : null, was = r.sent === undefined || r.sent === 'null' ? null : +r.sent.split('|')[0] > 0;
-    if (occ !== was || r.since === null) r.since = w;
-    r.sent = key;
+    const now = v ? { n: v.n, moving: v.moving } : null, was = r.sent;
+    if (was !== undefined && (now === null ? was === null : was !== null && was.n === now.n && was.moving === now.moving)) return;
+    const occ = occupiedOf(now);
+    if (occ !== (occupiedOf(was) ?? null) || r.since === null) r.since = w;
+    r.sent = now;
     out.push(msg(`zones/${r.name}`, { v: V, t: w, occupied: occ, n: v ? v.n : null, moving: v ? v.moving : null, since: r.since }, true));
     if (r.name === ALL) out.push(msg('count', { v: V, t: w, n: v ? v.n : null, moving: v ? v.moving : null }, true));
   }
   // moving: over MOVE m/s for MOVE_FOR s; still: how long since it last went over MOVE
   function moving(T, w) {
-    let m = moves.get(T.k); if (!m) moves.set(T.k, m = { fast: null, slow: null, on: false, last: w });
+    let m = moves.get(T.k); if (!m) moves.set(T.k, m = { fast: null, slow: null, on: false, last: w }); m.seen = w;
     if (Math.hypot(T.vx, T.vy) > P.MOVE) { m.slow = null; m.fast ??= w; m.last = w; if (w - m.fast >= P.MOVE_FOR * 1000) m.on = true; }
     else { m.fast = null; m.slow ??= w; if (w - m.slow >= P.MOVE_FOR * 1000) m.on = false; }
     return m;
@@ -104,31 +107,32 @@ export function createHome({ room = null, zones = [], turn = 0, opts = {}, saveR
     const out = [], w = s?.wall;
     if (!s || !Array.isArray(s.mm) || !Number.isFinite(w)) return out;
     lastScan = w; started ??= w; view.scans++;
-    if (capture) {
-      if (s.mm.length === capture.beams || !capture.scans.length) { capture.beams = s.mm.length; capture.scans.push({ mm: s.mm }); }
-      if (w - capture.t0 >= P.CAPTURE * 1000) {
-        const c = capture; capture = null;
-        if (c.scans.length >= P.CAPTURE_MIN) { const f = roomFile(learnRoom(c.scans)); view.captures++; saveRoom(f); setRoomNow(f); c.done?.({ ok: true, scans: c.scans.length }); }
-        else c.done?.({ ok: false, scans: c.scans.length });
-      }
-    }
+    if (capture && (s.mm.length === capture.beams || !capture.scans.length)) { capture.beams = s.mm.length; capture.scans.push({ mm: s.mm }); }
+    endCapture(w);
     if (!R || s.mm.length !== R.beams) { setState('no-room', w, out); people = []; return out; }
     setState('ready', w, out);
-    const tracks = tracker.scan({ t: s.t, mm: turned(s.mm, deg) }), seen = new Set();
-    people = tracks.map(T => { const m = moving(T, w); seen.add(T.k); return { k: T.k, x: r3(T.x), y: r3(T.y), vx: r3(T.vx), vy: r3(T.vy), r: r3(T.r), age: r3(T.age), moving: m.on, still: r3((w - m.last) / 1000) }; });
-    for (const k of moves.keys()) if (!seen.has(k)) moves.delete(k);
+    const tracks = tracker.scan({ t: s.t, mm: turned(s.mm, deg) });
+    people = tracks.map(T => { const m = moving(T, w); return { k: T.k, x: r3(T.x), y: r3(T.y), vx: r3(T.vx), vy: r3(T.vy), r: r3(T.r), age: r3(T.age), moving: m.on, still: r3((w - m.last) / 1000) }; });
+    for (const [k, m] of moves) if (w - m.seen > P.FORGET * 1000) moves.delete(k);
     for (const r of regions.values()) {
       const inR = r.z ? people.filter(p => inside(r.z, p)) : people;
       r.s.push(w, inR.length, inR.filter(p => p.moving).length);
       const v = r.s.value(w); if (v) sendRegion(r, w, v, out);
     }
-    if (w - lastPeople >= P.PEOPLE_EVERY * 1000 - 1) { lastPeople = w; out.push(msg('people', { v: V, t: w, people: people.map(({ still, ...p }) => p) }, false)); }
+    if (w - lastPeople >= P.PEOPLE_EVERY * 1000) { lastPeople = w; out.push(msg('people', { v: V, t: w, people: people.map(({ still, ...p }) => p) }, false)); }
     return out;
+  }
+  // the room's capture ends after CAPTURE s, by a scan or by a tick (no scans: it ends with too few, and may be tried again)
+  function endCapture(w) {
+    if (!capture || w - capture.t0 < P.CAPTURE * 1000) return;
+    const c = capture; capture = null;
+    if (c.scans.length >= P.CAPTURE_MIN) { const f = roomFile(learnRoom(c.scans)); view.captures++; saveRoom(f); setRoomNow(f); c.done?.({ ok: true, scans: c.scans.length }); }
+    else c.done?.({ ok: false, scans: c.scans.length });
   }
   function tick(w) {
     const out = [];
     if (!Number.isFinite(w)) return out;
-    started ??= w;
+    started ??= w; endCapture(w);
     if (!R) { setState('no-room', w, out); return out; }
     if (w - (lastScan ?? started) > P.NO_SCANS * 1000) { setState('no-scans', w, out); people = []; }
     return out;
@@ -141,7 +145,6 @@ export function createHome({ room = null, zones = [], turn = 0, opts = {}, saveR
     get state() { return state; }, get zones() { return Z; }, get room() { return R; },
     // the room is empty now: the next CAPTURE s of scans become the saved room (done({ ok, scans }) when it ends)
     startCapture(w, done) { if (capture) return false; capture = { t0: w, scans: [], beams: 0, done }; return true; },
-    capturing(w) { return capture ? Math.max(0, P.CAPTURE - (w - capture.t0) / 1000) : null; },
     setRoom(f) { if (!roomOf(f)) return false; setRoomNow(f); return true; },
     setTurn(d) { if (!Number.isFinite(d) || d === deg) return; deg = d; tracker = trackerOf(); for (const r of regions.values()) r.s.reset(); moves.clear(); },
     // new zones: a zone taken away is cleared (payload null: an empty retained message, in stage 2)
@@ -156,7 +159,7 @@ export function createHome({ room = null, zones = [], turn = 0, opts = {}, saveR
     look(w) {
       return { state, capture: capture ? Math.max(0, Math.ceil(P.CAPTURE - (w - capture.t0) / 1000)) : null, room: !!R,
         people: people.map(({ k, x, y, moving: m, still }) => ({ k, x, y, moving: m, still })),
-        zones: [...regions.values()].map(r => ({ name: r.name, ...(r.z || {}), occupied: r.sent === undefined ? undefined : r.sent === 'null' ? null : +r.sent.split('|')[0] > 0, n: r.sent && r.sent !== 'null' ? +r.sent.split('|')[0] : null })) };
+        zones: [...regions.values()].map(r => ({ name: r.name, ...(r.z || {}), occupied: occupiedOf(r.sent), n: r.sent ? r.sent.n : null })) };
     },
   };
 }
